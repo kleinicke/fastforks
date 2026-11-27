@@ -687,13 +687,21 @@ def test_scene_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: P
     monkeypatch.setattr(scene, "load", lambda *_a, **_k: Multi())
     opts = {"voxel_size": 0.0, "min_agree": 3, "tolerance": 0.02, "min_weight": 2.0, "remove_islands": 0, "smooth": 0}
     kw = {"images": torch.rand(2, 8, 8, 3), "reference_view": 1, "filename_prefix": "fastforks/mesh", **base, **opts}
-    depth, cams, path = scene.MultiviewMesh().run(format="glb", **kw)
+    depth, cams, path, model_3d = scene.MultiviewMesh().run(format="glb", **kw)
+    assert model_3d == path  # no comfy_api (an older ComfyUI): the path
     assert depth.shape == (2, 8, 8, 3)
     assert json.loads(cams)["views"] == [0, 3]
     assert Path(path) == tmp_path / "out" / "fastforks" / "mesh_00001.glb"
     assert Path(path).read_bytes()[:4] == b"glTF"
     assert (seen["voxel_size"], seen["min_agree"], seen["tolerance"], seen["min_weight"]) == (None, 1, 0.02, 2.0)
     assert scene.MultiviewMesh().run(format="stl", **kw)[2].endswith("mesh_00001.stl")
+    types = SimpleNamespace(File3D=lambda p: ("File3D", p))  # ComfyUI's FILE_3D, for Preview 3D (Advanced)
+    monkeypatch.setitem(sys.modules, "comfy_api", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "comfy_api.latest", SimpleNamespace(Types=types))
+    assert scene.MultiviewMesh().run(format="obj", **kw)[3] == (
+        "File3D",
+        str(tmp_path / "out/fastforks/mesh_00001.obj"),
+    )
     with pytest.raises(ValueError, match="reference_view: 5"):
         scene.MultiviewMesh().run(format="ply", **{**kw, "reference_view": 5})
 
@@ -706,7 +714,10 @@ def test_scene_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: P
     monkeypatch.setattr(scene.multiview, "video_scene", video_scene)
     vkw = {"step": 0.0, "max_gap": 30, "window": 8, "overlap": 4, "voxel_size": 0.5, **base}
     vkw |= {"filename_prefix": "fastforks/video"}
-    depth, cams, scene_path, mesh_path = scene.VideoScene().run(frames=frames, export="colmap_scene", mesh="ply", **vkw)
+    depth, cams, scene_path, mesh_path, model_3d = scene.VideoScene().run(
+        frames=frames, export="colmap_scene", mesh="ply", **vkw
+    )
+    assert model_3d == ("File3D", mesh_path)
     assert depth.shape == (16, 8, 8, 3)  # at most 16 previewed keyframes
     assert seen["step"] is None  # 0: every frame
     assert (seen["window"], seen["overlap"], seen["voxel_size"], seen["r"]) == (8, 4, 0.5, ("moved", "cpu"))
@@ -718,7 +729,7 @@ def test_scene_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: P
     for name in ("b.png", "a.jpg", "notes.txt"):
         (tmp_path / "in" / "clip" / name).touch()
     out = scene.VideoScene().run(frames_folder="clip", export="none", mesh="none", **vkw)
-    assert out[2:] == ("", "")
+    assert out[2:] == ("", "", None)
     assert [Path(p).name for p in seen["seq"]] == ["a.jpg", "b.png"]  # sorted, frames only
     with pytest.raises(ValueError, match="empty"):
         scene.VideoScene().run(export="none", mesh="none", **vkw)

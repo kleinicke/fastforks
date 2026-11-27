@@ -66,7 +66,10 @@ def rectify_uncalibrated(
             raise InputError(msg)
         orientation.append(np.sign(np.linalg.det(m) * z[0]))  # the sign of the warp's Jacobian determinant
     if orientation[0] != orientation[1]:
-        msg = "the matches put the photos in mirrored orientations: check that both are photos of the same scene"
+        msg = (
+            "the matches put the photos in mirrored orientations (a strong turn between them, or two scenes): take"
+            " them closer together, of the same scene"
+        )
         raise InputError(msg)
     d = _apply(hr1, x1)[:, 0] - _apply(hr2, x2)[:, 0]
     # the side of camera 2, seen in rectified image 1 (oriented: image points keep a positive w)

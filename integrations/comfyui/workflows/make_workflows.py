@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, cast
 if TYPE_CHECKING:
     from types import FunctionType
 
-PRIMS = {"STRING", "INT", "FLOAT", "BOOLEAN", "COLORCODE", "COMBO"}
+PRIMS = {"STRING", "INT", "FLOAT", "BOOLEAN", "COLORCODE", "COMBO", "LOAD_3D"}  # LOAD_3D: the 3D viewer widget
 OI: dict[str, Any] = {}  # ComfyUI's /object_info, read in `main`
 Node = dict[str, Any]
 Src = tuple[Node, int]  # (source node, output slot)
@@ -120,6 +120,11 @@ def preview(  # noqa: PLR0913 - position, output slot and kind of the previewed 
         src, slot = m, 0
         x += 230
     return g.add("PreviewImage", x, y, size=(300, 300), images=(src, slot))
+
+
+def preview_3d(g: WF, src: Node, x: int, y: int, *, slot: int) -> Node:
+    """ComfyUI's Preview 3D (Advanced) of the FILE_3D output `slot` of `src`."""
+    return g.add("Preview3DAdvanced", x, y, size=(500, 600), model_3d=(src, slot), viewport_state="")
 
 
 def shootout(  # noqa: PLR0913 - layout knobs of the one helper all shoot-outs share
@@ -687,7 +692,7 @@ def w20_multiview_mesh() -> WF:
         g,
         "Multi-view mesh: the model (here MapAnything, Apache-2.0; VGGT, LingBot-Map, ... in the dropdown) predicts "
         "depth and cameras of the batched views, the depth maps are fused (TSDF) and meshed (marching cubes). The GLB "
-        "lands under output/fastforks/mesh_00001.glb: open it in Blender or any glTF viewer. "
+        "lands under output/fastforks/mesh_00001.glb and shows in Preview 3D: open it in Blender or any glTF viewer. "
         "Use views from around the scene (here clip0..clip3); more views give a fuller mesh.",
     )
     imgs = [load(g, f"clip{i}.png", 0, y) for i, y in enumerate([0, 360, 720, 1080])]
@@ -698,6 +703,7 @@ def w20_multiview_mesh() -> WF:
     preview(g, n, 1020, 0)
     g.add("PreviewAny", 1020, 400, size=(300, 100), source=(n, 2), title="mesh path")
     g.add("PreviewAny", 1020, 560, size=(300, 200), source=(n, 1), title="cameras")
+    preview_3d(g, n, 1360, 0, slot=3)
     return g
 
 
@@ -711,13 +717,15 @@ def w21_video_scene() -> WF:
         "input/video_frames/%05d.png) into ComfyUI's input/video_frames folder. Keyframes are picked by camera "
         "motion, the model runs on overlapping windows of them and the windows are joined into one scene. Writes "
         "a COLMAP scene (images, cameras, poses, points: for gsplat / nerfstudio training) under "
-        "output/fastforks/video_scene_00001 and a GLB mesh. Scale long 4K videos down first; it is a batch job.",
+        "output/fastforks/video_scene_00001 and a GLB mesh (shown in Preview 3D). Scale long 4K videos down "
+        "first; it is a batch job.",
     )
     n = g.add("FastforksVideoScene", 0, 0, size=(400, 520), model="mapanything-apache", frames_folder="video_frames")
     preview(g, n, 460, 0)
     g.add("PreviewAny", 460, 400, size=(300, 100), source=(n, 2), title="scene folder")
     g.add("PreviewAny", 460, 560, size=(300, 100), source=(n, 3), title="mesh path")
     g.add("PreviewAny", 460, 720, size=(300, 200), source=(n, 1), title="cameras")
+    preview_3d(g, n, 800, 0, slot=4)
     return g
 
 
@@ -757,7 +765,7 @@ def w19_stabilize_two_photos() -> WF:
         g,
         "Stabilize: optical flow follows the camera through the frames (clip0.png .. clip3.png), the smoothed path "
         "is applied and the borders are cropped. Depth from two photos: two shots of one scene from a step apart "
-        "(here the first and last frame) are matched, rectified and run through a stereo net; give focal_px and "
+        "(here the first two frames) are matched, rectified and run through a stereo net; give focal_px and "
         "the baseline for metric depth and a point cloud.",
     )
     imgs = [load(g, f"clip{i}.png", 0, i * 360) for i in range(4)]
@@ -767,7 +775,7 @@ def w19_stabilize_two_photos() -> WF:
     st = g.add("FastforksStabilize", 600, 0, size=(330, 300), frames=(b, 0))
     preview(g, st, 960, 0)
     g.add("PreviewAny", 960, 340, size=(300, 160), source=(st, 2), title="stats")
-    d = g.add("FastforksTwoPhotoDepth", 600, 760, size=(330, 360), first=(imgs[0], 0), second=(imgs[3], 0))
+    d = g.add("FastforksTwoPhotoDepth", 600, 760, size=(330, 360), first=(imgs[0], 0), second=(imgs[1], 0))
     preview(g, d, 960, 760)
     g.add("PreviewAny", 960, 1100, size=(300, 160), source=(d, 1), title="cameras")
     return g

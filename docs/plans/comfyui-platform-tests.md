@@ -2,12 +2,12 @@
 
 Status 2026-11-27. The new nodes (Calibrate, OCR, Feature map, Match, Multi-view, Depth completion, SfM, Volume, and the
 pipeline nodes Stitch panorama, Stabilize video, Measure objects, Depth from two photos) are unit-tested on Linux with
-stubs for ComfyUI and the models. Nothing below has run in a real ComfyUI yet.
+stubs for ComfyUI and the models. On Linux they also ran in a real ComfyUI (see Linux); the rest is open.
 
 ## All platforms
 
-- Run workflows w15 (SfM), w16 (Match), w17 (Volume), w18 (panorama + measure), w19 (stabilize + depth from two photos)
-  from `integrations/comfyui/workflows/` in a real ComfyUI.
+- Run workflows w15 (SfM), w16 (Match), w17 (Volume), w18 (panorama + measure), w19 (stabilize + depth from two photos),
+  w20 / w21 (mesh in Preview 3D (Advanced)) from `integrations/comfyui/workflows/` in a real ComfyUI (done on Linux).
 - Stabilize on a long clip from a Load Video node (VideoHelperSuite): RAM of the uint8 frames, the output batch size,
   Cancel during the flow pass.
 - Depth from two photos: the `.ply` under output/fastforks opens in MeshLab / Blender (colours, metric scale).
@@ -26,6 +26,9 @@ stubs for ComfyUI and the models. Nothing below has run in a real ComfyUI yet.
 
 ## Linux
 
+- Real ComfyUI 7c78b56 (frontend 1.59.15, RTX 5060 Ti), 2026-11-27, 017 results/2026-11-27_comfyui_real_run.md: all
+  nodes load; w02, w05, w06, w09, w15-w21 run via /prompt; w20 also from the real UI. The `model_3d` mesh renders in
+  Preview 3D (Advanced); `mesh_path` works in the deprecated Preview 3D (absolute subfolder in /view: check on Windows).
 - pycolmap wheels exist for x86_64 only. On aarch64 the requirement marker skips it; the SfM node then says to install
   pycolmap by hand (build from source). Check the message.
 - `incremental_mapping` and `global_mapping` both exist in pycolmap 4.2.1 (checked on Linux only).
