@@ -18,7 +18,7 @@ from PIL import Image
 
 from fastforks._core.arguments import renamed_attributes
 from fastforks._core.errors import InputError
-from fastforks._core.image import _as_tensor, is_batch, is_url
+from fastforks._core.image import _as_tensor, image_size, is_batch, is_url
 from fastforks._core.io import atomic_write, write_map
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Model
@@ -255,11 +255,11 @@ def _peek(first: ImageLike | None) -> tuple[int, int, int] | None:
     try:
         if isinstance(first, (str, os.PathLike)) and not is_url(first):  # a URL is not downloaded twice
             with Image.open(first) as im:
-                (w, h), c = im.size, len(im.getbands())
+                (w, h), c = image_size(first), len(im.getbands())
             return h, w, h * w * (2 * c + 4)  # two decoded images and a float32 map
         if isinstance(first, (bytes, bytearray, io.BytesIO)):
             with Image.open(io.BytesIO(first) if not isinstance(first, io.BytesIO) else first) as im:
-                (w, h), c = im.size, len(im.getbands())
+                (w, h), c = image_size(first), len(im.getbands())
             return h, w, h * w * (2 * c + 4)
         if isinstance(first, (np.ndarray, torch.Tensor)):
             t = _as_tensor(first)

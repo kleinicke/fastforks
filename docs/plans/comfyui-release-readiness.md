@@ -20,7 +20,7 @@ Results: `results/2026-11-27_comfyui_validation*.md`, `results/2026-11-27_comfyu
   than Open3D on the GPU with higher recall but 2.9x slower on the CPU and needs the sensor origin as cloud origin;
   relative / absolute pose match PoseLib at AUC@5 (97.1 / 98.6) at 0.056 / 0.016 ms per pair, 0.5-0.6 points lower at AUC@1.
 - Library risks from the reviews (`results/2026-11-27_pipelines_review1.md`, `_review2.md`): `stitch` multiband memory at
-  the 64 MP limit (~5-6 GB estimated, not measured); EXIF orientation not applied; `measure` height is biased by depth
+  the 64 MP limit (~5-6 GB estimated, not measured); EXIF orientation: applied by the shared file decoder (v0.3.1); `measure` height is biased by depth
   noise and metric scale is only as good as the model (cup length 0.12-0.48 m across models); `fuse` auto bounds can be
   inflated by far background; keyframe gap can approach 2 x `max_gap`; connected components on a large CT can need
   several GB on the GPU.
@@ -31,7 +31,7 @@ Results: `results/2026-11-27_comfyui_validation*.md`, `results/2026-11-27_comfyu
   review (017 `results/2026-11-28_scanner_review.md`) fixed: page corners outside the photo, dark backgrounds,
   non-documents being turned, CJK lost in the PDF, PDF pages 2.6 x A4, and save into a missing folder. Still open
   (documented): one page and one column per photo, close-ups with cut corners, curved pages without `dewarp`,
-  BiRefNet lite missing dense tables, EXIF not applied, small pages misread, 1D codes need about 2 px per bar.
+  BiRefNet lite missing dense tables, small pages misread, 1D codes need about 2 px per bar.
 - Video, locate and effect nodes (pipelines 3a, 3b, 4; reviews in `results/2026-11-27_pipelines_review3a.md`,
   `_review3b.md`, `_review4.md`):
   - Re-measured with the real kernel cache (017 `results/2026-11-28_gaps.md`): 5-40 % faster, no regressions.
