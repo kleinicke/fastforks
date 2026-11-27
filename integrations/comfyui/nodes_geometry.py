@@ -208,7 +208,7 @@ class DepthCompletion(_Node):
 
     DESCRIPTION = (
         "Completes a measured depth map (LiDAR, ToF, SfM points; holes = 0 / NaN) to a dense map at the image's"
-        " resolution. The depth file is a .npy / .npz, .tif or 16-bit .png in ComfyUI's input folder. Output: the dense"
+        " resolution. Prompt Depth Anything needs a hole-free (low-resolution) map. The depth file is a .npy / .npz, .tif or 16-bit .png in ComfyUI's input folder. Output: the dense"
         " depth as a gray map (near = white)."
     )
     RETURN_TYPES = ("IMAGE",)
