@@ -172,7 +172,8 @@ def _consistent(  # noqa: PLR0913, PLR0917
     """Pixels whose point agrees with the depth of at least `min_agree` of the nearest views."""
     v, h, w = d.shape
     centres = c2w[:, :3, 3]
-    order = torch.cdist(centres, centres).argsort(dim=1)[:, 1 : _NEIGHBOURS + 1].tolist()
+    dist = torch.cdist(centres, centres).fill_diagonal_(torch.inf)  # never itself, even next to a same-centre view
+    order = dist.argsort(dim=1)[:, : min(_NEIGHBOURS, v - 1)].tolist()
     points = unproject(d, k, c2w).reshape(v, -1, 3)
     flat_d, flat_valid = d.reshape(v, -1), valid.reshape(v, -1)
     keep = torch.zeros_like(flat_valid)
