@@ -13,12 +13,31 @@ import torch
 
 import fastforks
 from fastforks import volume
+from fastforks.stereo.geometry.mesh import Mesh
 
 from . import convert
 from .nodes import _mm, _Node, _out_device, common, load, node_errors
 from .nodes_geometry import _folder
+from .nodes_scene import _MODEL_3D_TIP, file_3d
 
 _SLICES = ("middle", "most_labelled")
+
+
+def _palette(top: int) -> np.ndarray:
+    """`[top + 1, 3]` float colours in [0.2, 1], one per label value (the preview's and the combined mesh's)."""
+    return np.random.default_rng(0).uniform(0.2, 1.0, (top + 1, 3)).astype(np.float32)
+
+
+def combined(parts: dict[int, Mesh]) -> Mesh:
+    """All label meshes in one, each coloured like its label in the preview."""
+    palette = torch.from_numpy((_palette(max(parts)) * 255).round().astype(np.uint8))
+    vertices, faces, colors, n = [], [], [], 0
+    for label, mesh in parts.items():
+        vertices.append(mesh.vertices)
+        faces.append(mesh.faces + n)
+        colors.append(palette[label].to(mesh.vertices.device).expand(len(mesh.vertices), 3))
+        n += len(mesh.vertices)
+    return Mesh(torch.cat(vertices), torch.cat(faces), torch.cat(colors))
 
 
 def preview(vol: np.ndarray, labels: np.ndarray, which: str) -> torch.Tensor:
@@ -29,8 +48,7 @@ def preview(vol: np.ndarray, labels: np.ndarray, which: str) -> torch.Tensor:
     gray = np.clip((sl - lo) / max(float(hi - lo), 1e-6), 0, 1)
     img = np.repeat(gray[None], 3, axis=0)
     lab = labels[z].astype(np.int64)
-    rng = np.random.default_rng(0)
-    palette = rng.uniform(0.2, 1.0, (int(labels.max()) + 1, 3)).astype(np.float32)  # same label, same colour
+    palette = _palette(int(labels.max()))
     on = lab > 0
     img[:, on] = 0.5 * img[:, on] + 0.5 * palette[lab[on]].T
     return torch.from_numpy(np.ascontiguousarray(img))
@@ -114,13 +132,14 @@ class VolumePost(_Node):
         " uses LPS: x and y flipped) in a folder of ComfyUI's output folder. Needs `nibabel`. Not a medical device."
     )
     NO_MODEL = "it cleans, measures and meshes a label file"
-    RETURN_TYPES = ("STRING", "STRING", "STRING", "IMAGE")
-    RETURN_NAMES = ("labels_path", "statistics", "meshes_folder", "preview")
+    RETURN_TYPES = ("STRING", "STRING", "STRING", "IMAGE", "FILE_3D")
+    RETURN_NAMES = ("labels_path", "statistics", "meshes_folder", "preview", "model_3d")
     OUTPUT_TOOLTIPS = (
         "The cleaned labels (NIfTI, the input's grid), or the input path when nothing is cleaned.",
         "JSON {class name: {label, voxels, volume_ml, bbox, centroid, intensity, intensity_std}}.",
         "",
         "",
+        _MODEL_3D_TIP + " All labels in one file next to the folder, coloured as in the preview (stl: no colours).",
     )
     OUTPUT_NODE = True
 
@@ -185,7 +204,7 @@ class VolumePost(_Node):
         preview_slice: str,
         label_names: str | None = None,
         volume_path: str = "",
-    ) -> tuple[str, str, str, torch.Tensor]:
+    ) -> tuple[str, str, str, torch.Tensor, object]:
         """Clean, measure and mesh the labels."""
         src = convert.resolve_path(labels_path, "labels_path")
         names = {int(k): str(v) for k, v in json.loads(label_names).items()} if label_names else {}
@@ -208,18 +227,23 @@ class VolumePost(_Node):
                 volume.write_nifti(out, labels, meta)
             stats = volume.statistics(labels, None if image is None else torch.from_numpy(image), meta=meta)
             table = {names.get(s.label, name): dataclasses.asdict(s) for name, s in stats.items()}
-            folder = ""
+            folder, model = "", None
             if meshes != "none":
                 dest = convert.unique_path(out_dir, f"{prefix.name}_meshes")
                 dest.mkdir()
-                for name, mesh in volume.meshes(labels, smooth=smooth, meta=meta).items():
-                    mesh.save(dest / f"{_UNSAFE.sub('_', names.get(int(name), name))}.{meshes}")
+                parts = {int(k): m for k, m in volume.meshes(labels, smooth=smooth, meta=meta).items()}
+                for label, mesh in parts.items():
+                    mesh.save(dest / f"{_UNSAFE.sub('_', names.get(label, str(label)))}.{meshes}")
                 folder = str(dest)
+                if parts:
+                    whole = dest.parent / f"{dest.name}.{meshes}"
+                    combined(parts).save(whole)
+                    model = file_3d(str(whole))
         lab = labels.cpu().numpy()
         shown = preview(np.zeros(lab.shape, np.float32) if image is None else image, lab, preview_slice)
         del labels
         _mm().soft_empty_cache()
-        return out, convert.to_json(table), folder, convert.to_image([shown], _out_device())
+        return out, convert.to_json(table), folder, convert.to_image([shown], _out_device()), model
 
 
 NODES = (

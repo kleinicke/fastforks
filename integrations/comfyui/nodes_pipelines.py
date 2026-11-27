@@ -33,6 +33,7 @@ from .nodes import (
     unlisted,
 )
 from .nodes_geometry import _folder
+from .nodes_scene import _MODEL_3D_TIP, file_3d
 from .nodes_sfm import BACKENDS, _backend_error, _helper
 
 _SIZE_TIP = "Longest side the images are scaled down to for the models, in pixels (0: full size)."
@@ -526,9 +527,14 @@ class TwoPhotoDepth(_Pipeline):
         " point cloud can be saved; without it the map is a projective disparity (near = bright within a region, not"
         " to scale). The maps are at the working size (max_size)."
     )
-    RETURN_TYPES = ("IMAGE", "STRING", "STRING")
-    RETURN_NAMES = ("depth", "cameras", "path")
-    OUTPUT_TOOLTIPS = (_PREVIEW_TIP, "JSON.", "The saved .ply under ComfyUI's output folder, or empty.")
+    RETURN_TYPES = ("IMAGE", "STRING", "STRING", "FILE_3D")
+    RETURN_NAMES = ("depth", "cameras", "path", "model_3d")
+    OUTPUT_TOOLTIPS = (
+        _PREVIEW_TIP,
+        "JSON.",
+        "The saved .ply under ComfyUI's output folder, or empty.",
+        _MODEL_3D_TIP + " The saved point cloud (save_ply), else none.",
+    )
     TASK = "stereo"
     DEFAULT = "raft-stereo-sceneflow"  # the library's default (MIT, any disparity range)
     TAKES = frozenset({"left", "right"})
@@ -612,7 +618,7 @@ class TwoPhotoDepth(_Pipeline):
         max_size: int,
         save_ply: bool,
         filename_prefix: str,
-    ) -> tuple[torch.Tensor, str, str]:
+    ) -> tuple[torch.Tensor, str, str, object]:
         """Depth of the pair."""
         for name, t in (("first", first), ("second", second)):
             if t.shape[0] != 1:
@@ -663,7 +669,7 @@ class TwoPhotoDepth(_Pipeline):
         else:
             preview = convert.depth_image(None, torch.as_tensor(r.stereo.disparity).float(), clip=_STEREO_CLIP)
             info |= {"fundamental": g.F.tolist(), "H1": r.H1.tolist(), "H2": r.H2.tolist()}  # ty: ignore[possibly-missing-attribute]
-        return convert.to_image([preview], _out_device()), convert.to_json(info), path
+        return convert.to_image([preview], _out_device()), convert.to_json(info), path, file_3d(path) if path else None
 
 
 NODES = (

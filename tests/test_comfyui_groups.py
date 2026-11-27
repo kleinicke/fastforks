@@ -605,7 +605,7 @@ def test_two_photo_depth_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_pa
     assert node.VALIDATE_INPUTS(matcher="no-such-model") is not True
     kw = {"model": model, "matcher": matcher, "backend": "auto", "dtype": "auto", "max_size": 1280}
     a, b = torch.rand(1, 6, 8, 3), torch.rand(1, 10, 12, 3)
-    depth, cameras, path = node().run(
+    depth, cameras, path, model_3d = node().run(
         first=a, second=b, focal_px=7.0, baseline=0.1, save_ply=True, filename_prefix="fastforks/pair", **kw
     )
     assert seen["k1"].tolist() == [[7.0, 0.0, 3.5], [0.0, 7.0, 2.5], [0.0, 0.0, 1.0]]
@@ -619,12 +619,13 @@ def test_two_photo_depth_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_pa
     assert (info["calibrated"], info["matches"], info["inliers"], info["size"]) == (True, 40, 30, [4, 3])
     assert Path(path) == tmp_path / "fastforks" / "pair_00001.ply"
     assert Path(path).read_text() == "ply"
+    assert model_3d == path  # FILE_3D outside ComfyUI: the path
     seen.clear()
-    depth, cameras, path = node().run(
+    depth, cameras, path, model_3d = node().run(
         first=a, second=b, focal_px=0.0, baseline=1.0, save_ply=False, filename_prefix="x", **kw
     )
     assert "k1" not in seen
-    assert path == ""
+    assert (path, model_3d) == ("", None)
     assert json.loads(cameras)["fundamental"] == [[0.0] * 3] * 3
     with pytest.raises(ValueError, match="save_ply: a point cloud needs the scale"):
         node().run(first=a, second=b, focal_px=0.0, baseline=1.0, save_ply=True, filename_prefix="x", **kw)
@@ -753,18 +754,27 @@ def test_volume_post_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: 
     monkeypatch.setattr(vol_mod.volume, "write_nifti", lambda path, lab, _m: written.append((path, lab.clone())))
     kw = {"labels_path": "labels.nii.gz", "smooth": 0, "filename_prefix": "fastforks/labels"}
     kw |= {"preview_slice": "most_labelled", "largest": False, "fill_holes": False}
-    path, stats, folder, shown = vol_mod.VolumePost().run(min_ml=0.0, meshes="none", **kw)
-    assert (Path(path), folder, written) == (tmp_path / "in" / "labels.nii.gz", "", [])  # nothing cleaned
+    monkeypatch.setitem(sys.modules, "comfy_api", SimpleNamespace())
+    types_ = SimpleNamespace(File3D=lambda p: ("File3D", p))
+    monkeypatch.setitem(sys.modules, "comfy_api.latest", SimpleNamespace(Types=types_))
+    path, stats, folder, shown, model = vol_mod.VolumePost().run(min_ml=0.0, meshes="none", **kw)
+    assert (Path(path), folder, written, model) == (tmp_path / "in" / "labels.nii.gz", "", [], None)  # nothing cleaned
     assert json.loads(stats)["3"]["voxels"] == 65
     assert shown.shape == (1, 8, 8, 3)
-    path, stats, folder, _ = vol_mod.VolumePost().run(
-        min_ml=0.01, meshes="stl", label_names='{"3": "liver/left"}', **kw
+    path, stats, folder, _, model = vol_mod.VolumePost().run(
+        min_ml=0.01, meshes="ply", label_names='{"3": "liver/left"}', **kw
     )
     assert Path(path) == tmp_path / "out" / "fastforks" / "labels_00001.nii.gz" == Path(written[0][0])
     got = json.loads(stats)["liver/left"]
     assert (got["voxels"], got["intensity"]) == (64, None)
     assert got["volume_ml"] == pytest.approx(0.128)
-    assert [p.name for p in Path(folder).iterdir()] == ["liver_left.stl"]
+    assert [p.name for p in Path(folder).iterdir()] == ["liver_left.ply"]
+    assert model == ("File3D", str(Path(folder).parent / f"{Path(folder).name}.ply"))  # all labels, next to the folder
+    tri = vol_mod.Mesh(torch.zeros(3, 3), torch.tensor([[0, 1, 2]]))
+    whole = vol_mod.combined({3: tri, 1: vol_mod.Mesh(torch.ones(3, 3), torch.tensor([[0, 2, 1]]))})
+    assert whole.faces.tolist() == [[0, 1, 2], [3, 5, 4]]
+    palette = (vol_mod._palette(3) * 255).round()
+    assert whole.colors.tolist() == [palette[3].tolist()] * 3 + [palette[1].tolist()] * 3  # the preview's colours
 
 
 def _locate(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:  # noqa: F811
