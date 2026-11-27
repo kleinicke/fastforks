@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import struct
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -14,6 +15,8 @@ from PIL import Image
 from fastforks._core.errors import InputError
 from fastforks.matching import Localizer, localize, read_colmap_model
 from fastforks.matching.localize import _unturn
+
+localize_module = importlib.import_module("fastforks.matching.localize")  # `matching.localize` is the function
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -207,6 +210,21 @@ def test_localizer_zoomed_query_finds_the_focal_length(tmp_path: Path) -> None:
     assert pose.intrinsics == "model camera 1"
     np.testing.assert_allclose(pose.K, kz, rtol=3e-3)  # the last step: 0.55 %
     _check(pose, *QUERY, deg=0.1, atol=0.01)
+
+
+def test_localizer_keeps_the_model_focal_length_on_noise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Noisy matches whose cost minimum lies 0.5 % off the model camera: its own focal length is kept."""
+    _write(tmp_path, binary=True)
+    m = _Matcher(K * np.array([1.005, 1.005, 1]))
+    m.query += np.random.default_rng(4).normal(0, 1.0, m.query.shape)
+    loc = Localizer(tmp_path, matcher=m, retrieval=None, mode="portable")
+    pose = loc(np.zeros((H, W, 3), np.uint8), threshold=2.0)
+    np.testing.assert_array_equal(pose.K, K)
+    _check(pose, *QUERY, deg=0.3, atol=0.03)
+    monkeypatch.setattr(localize_module, "_MODEL_FOCAL_MARGIN", 0.0)
+    camera = loc.model.cameras[1].resized((H, W))
+    k, _ = localize_module._focal_search(pose.points2d, pose.points3d, K, camera, 2.0, "portable")
+    assert k[0, 0] != K[0, 0]  # the plain minimum moves
 
 
 @pytest.mark.parametrize("turns", [0, 1, 2, 3])
