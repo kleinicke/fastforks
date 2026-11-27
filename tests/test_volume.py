@@ -164,6 +164,7 @@ def folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return d
 
 
+@pytest.mark.slow
 def test_local_folder_compile_uses_patch_network(folder: Path) -> None:
     """The normal volume API dispatches each fold through a compiled network with unchanged labels."""
     from torch._dynamo.testing import CompileCounter  # noqa: PLC0415 - only compile tests need Dynamo
@@ -669,6 +670,7 @@ def test_unsupported_networks() -> None:
         _nnunet.read_plan(_plans(), _DATASET, "2d")
 
 
+@pytest.mark.slow
 def test_nninteractive_cover_boxes() -> None:
     """The box prompt's cover (summed-area counts) covers every object voxel; box sums match brute force."""
     rng = np.random.default_rng(0)
