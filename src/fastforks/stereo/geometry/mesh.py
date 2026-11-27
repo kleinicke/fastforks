@@ -381,9 +381,9 @@ def _obj(path: Path, v: np.ndarray, f: np.ndarray, c: np.ndarray | None) -> None
     with path.open("w", encoding="ascii") as fh:
         fh.write(f"# {_version()}\n")
         if c is None:
-            np.savetxt(fh, v, fmt="v %.7g %.7g %.7g")
+            np.savetxt(fh, v, fmt="v %.9g %.9g %.9g")  # float32 round trip
         else:
-            np.savetxt(fh, np.hstack([v, c / 255.0]), fmt="v %.7g %.7g %.7g %.4g %.4g %.4g")
+            np.savetxt(fh, np.hstack([v, c / 255.0]), fmt="v %.9g %.9g %.9g %.4g %.4g %.4g")
         np.savetxt(fh, f + 1, fmt="f %d %d %d")
 
 

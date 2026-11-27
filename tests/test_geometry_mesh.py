@@ -203,6 +203,10 @@ def test_writers(tmp_path):
         mesh.save(tmp_path / "m.xyz")
     with pytest.raises(InputError, match="no faces"):
         marching_cubes(np.zeros((3, 3, 3))).save(tmp_path / "e.ply")
+    far = Mesh(mesh.vertices + torch.tensor([512_345.6, -4_321.0, 98.7]), mesh.faces)  # e.g. UTM metres
+    far.save(tmp_path / "far.obj")
+    back = [ln.split()[1:4] for ln in (tmp_path / "far.obj").read_text().splitlines() if ln.startswith("v ")]
+    assert torch.equal(torch.tensor(np.array(back, np.float32)), far.vertices)  # float32 round trip
     broken = mesh.vertices.clone()
     broken[0, 1] = float("nan")  # would be NaN in the GLB JSON (not JSON) and in the PLY
     for suffix in (".ply", ".glb"):
