@@ -4,6 +4,7 @@ segment_instances`, `pose.track_poses` (+ OpenPose JSON), `pose.anonymize`, and 
 from __future__ import annotations
 
 import json
+import warnings
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -321,6 +322,92 @@ def test_anonymize_video_holds_missed_faces() -> None:
     assert [len(f) for f in held.faces] == [1] * 10  # one region per frame (the tracked face is not drawn twice)
     late = pose.anonymize(video, faces=_Faces(vx=2.0, missing=(6, 7, 8, 9)), video=True, hold=2)
     assert [len(f) for f in late.faces[6:]] == [1, 1, 0, 0]
+
+
+class _FaceRows(_Faces):
+    """Faces from a function of the frame index: `rows(t) -> [(box, score)]`."""
+
+    def __init__(self, rows: Any) -> None:
+        self.rows = rows
+
+    def __call__(self, x: torch.Tensor) -> list[Any]:
+        out = []
+        for k in range(x.shape[0]):
+            rows = self.rows(_frame(x[k]))
+            boxes = torch.tensor([r[0] for r in rows], dtype=torch.float32).reshape(-1, 4)
+            out.append(SimpleNamespace(boxes=boxes, scores=torch.tensor([r[1] for r in rows], dtype=torch.float32)))
+        return out
+
+
+@pytest.mark.parametrize("side", ["left", "right", "top"])
+def test_anonymize_covers_faces_cut_by_the_image_border(side: str) -> None:
+    """A face half outside the image: its visible part is covered like the same part of a whole face."""
+    box = {
+        "left": [-10.0, 20.0, 14.0, 44.0],
+        "right": [W - 14.0, 20.0, W + 10.0, 44.0],
+        "top": [40.0, -12.0, 60.0, 12.0],
+    }
+    out = pose.anonymize(_video(1), faces=_FaceRows(lambda _: [(box[side], 0.9)]))
+    inner = {
+        "left": (slice(24, 41), slice(0, 12)),
+        "right": (slice(24, 41), slice(W - 12, W)),
+        "top": (slice(0, 10), slice(44, 57)),
+    }
+    assert out.mask[0][inner[side]].all()
+
+
+def test_anonymize_blurs_a_face_sliver_at_the_border_with_the_face_cell_size() -> None:
+    """Only 4 px of a 24 px wide face are in the image: the cells are the face's (not 8 across the sliver)."""
+    video = _video(1)
+    out = pose.anonymize(video, faces=_FaceRows(lambda _: [([-20.0, 20.0, 4.0, 44.0], 0.9)]), method="pixelate")
+    before = (video[0, :, 26:38, 0:4] * 255).std(dim=(1, 2)).mean()
+    assert out.images[0, :, 26:38, 0:4].float().std(dim=(1, 2)).mean() < 0.5 * before
+
+
+def test_anonymize_video_holds_flickering_and_weak_faces() -> None:
+    """A face seen every other frame, or only at a score just above `score_threshold`, is held in the frames between."""
+    video = _video(10)
+    flicker = pose.anonymize(video, faces=_FaceRows(lambda t: [(_FACE, 0.9)] if t % 2 else []), video=True)
+    assert [bool(m[32, 50]) for m in flicker.mask[1:]] == [True] * 9
+    weak = pose.anonymize(video, faces=_FaceRows(lambda t: [(_FACE, 0.55)] if t < 5 else []), video=True)
+    assert [bool(m[32, 50]) for m in weak.mask] == [True] * 10
+
+
+def test_anonymize_warns_when_a_loaded_face_model_cuts_above_score_threshold() -> None:
+    """A loaded face model keeps its own threshold (RetinaFace 0.8): weaker faces would silently stay visible."""
+    image = _video(1)[0]
+    strict = _Faces()
+    strict.options = {"score_threshold": 0.8}
+    with pytest.warns(UserWarning, match="score_threshold=0.8"):
+        pose.anonymize(image, faces=strict)
+    strict.options = {"score_threshold": 0.1}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        pose.anonymize(image, faces=strict, video=True)
+
+
+class _AnchorLimited:
+    """Like RetinaFace: finds the face of a `_BIG` px image only where it is at most 500 px in the model input."""
+
+    device = torch.device("cpu")
+    options: dict[str, float] = {}  # noqa: RUF012
+
+    def __call__(self, x: torch.Tensor) -> list[Any]:
+        box = [v * x.shape[-1] / _BIG for v in _BIG_FACE]
+        found = box[2] - box[0] <= 500
+        boxes = torch.tensor([box] if found else []).reshape(-1, 4)
+        return [SimpleNamespace(boxes=boxes, scores=torch.full((int(found),), 0.9))] * x.shape[0]
+
+
+_BIG, _BIG_FACE = 1200, [200.0, 250.0, 750.0, 800.0]
+
+
+def test_anonymize_finds_faces_larger_than_the_detector_anchors_on_a_smaller_copy() -> None:
+    """A 550 px face in a 1200 px image, missed at full size: found on the 1024 px copy and covered."""
+    out = pose.anonymize(torch.rand(3, _BIG, _BIG, generator=torch.Generator().manual_seed(0)), faces=_AnchorLimited())
+    assert len(out.faces[0]) == 1
+    np.testing.assert_allclose(out.faces[0][0].numpy(), _BIG_FACE, atol=2.0)
+    assert out.mask[0, 525, 475]
 
 
 def test_anonymize_single_image_and_bad_options() -> None:

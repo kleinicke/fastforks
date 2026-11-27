@@ -270,7 +270,7 @@ class TrackPoses(_Tracking):
     RETURN_NAMES = ("preview", "keypoints", "openpose")
     OUTPUT_TOOLTIPS = (
         "The skeletons on black.",
-        "JSON: one list per frame of {id, box, keypoints, keypoint_scores, keypoint_names}.",
+        "JSON: one list per frame of {id, box, keypoints: {name: [x, y, score]}} (smoothed).",
         "JSON: one OpenPose dict per frame (people with pose_keypoints_2d and person_id).",
     )
     NAME = "Track poses"
@@ -378,9 +378,11 @@ class Anonymize(_Tracking):
     """Faces (and optionally whole people) blurred or pixelated, in photos or a video."""
 
     DESCRIPTION = (
-        "Blurs or pixelates every face (RetinaFace / YuNet) and, with a people detector, every person. With video on,"
-        " the faces are tracked so a face the detector misses in a few frames stays covered. Licence plates are not"
-        " covered. Outputs: the images, the mask of the covered pixels and the face boxes as JSON."
+        "Blurs or pixelates the faces RetinaFace / YuNet detects and, with a people detector, the people. With video"
+        " on, the faces are tracked so a face the detector misses in a few frames stays covered. Licence plates are not"
+        " covered. No guarantee: a missed face stays visible (RetinaFace ResNet-50 on WIDER FACE: 96 % of the easy,"
+        " 77 % of the hard faces, 48 % of those 10-16 px high); check the mask. Outputs: the images, the mask of the"
+        " covered pixels and the face boxes as JSON."
     )
     RETURN_TYPES = ("IMAGE", "MASK", "STRING")
     RETURN_NAMES = ("images", "mask", "faces")

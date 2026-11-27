@@ -4,13 +4,15 @@ Steps: a face detector (RetinaFace, MIT; YuNet, BSD-3) per image -> each face bo
 scaled down to `blocks` cells across its shorter side and back up (bilinear: blur; nearest: pixelate), blended in
 through a feathered ellipse. `people`: a detection model with instance masks (RF-DETR Seg) whose "person" masks are
 treated the same way, slightly dilated. `video=True` tracks the faces (ByteTrack) and keeps covering a face the
-detector misses for up to `hold` frames at its predicted box, so a face does not flash up in single frames.
+detector misses for up to `hold` frames at its predicted box, so a face seen once does not flash up in single
+frames. A face the detector never finds stays visible: there is no guarantee (recall: docs/usage.md).
 Licence plates are not covered (no plate detector in fastforks yet).
 """
 
 from __future__ import annotations
 
 import math
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -21,7 +23,7 @@ import torch.nn.functional as tf
 
 from fastforks._core.errors import InputError
 from fastforks._core.outputs import short_repr
-from fastforks.detection._tracks import LOW_SCORE, ByteTracker, box_iou
+from fastforks.detection._tracks import LOW_SCORE, NEW_TRACK_MARGIN, ByteTracker, box_iou
 from fastforks.detection._video import BATCH, as_frames, clip_boxes, query
 
 if TYPE_CHECKING:
@@ -36,6 +38,7 @@ __all__ = ["Anonymized", "anonymize"]
 _FEATHER = 0.15  # of the ellipse radius: the blend ramps from 1 to 0 over the outer 15 %
 _DILATE = 0.03  # of a person's shorter box side: how far the person mask is widened
 _DUPLICATE = 0.5  # IoU above which a tracked face is the same as a detected one (drawn once)
+_DETECT_SIDE = 1024  # longer side of a second detection pass on large images (faces above the anchors, ~500 px)
 
 
 @dataclass(frozen=True)
@@ -75,7 +78,7 @@ def anonymize(  # noqa: PLR0913 - the images, the models and the look
     ```python
     out = pose.anonymize("street.jpg")  # RetinaFace ResNet-50 (MIT), blurred faces
     out.images[0]  # [3, H, W] uint8
-    out = pose.anonymize("clip/frames", video=True, method="pixelate")  # tracked: no face flashes up
+    out = pose.anonymize("clip/frames", video=True, method="pixelate")  # tracked: held over missed frames
     out = pose.anonymize(photos, people="rf-detr-seg-s-coco")  # whole people too (Apache-2.0)
     ```
 
@@ -83,17 +86,18 @@ def anonymize(  # noqa: PLR0913 - the images, the models and the look
         images: One image (path, PIL, numpy HWC, torch CHW), a list, a `[T, H, W, 3]` / `[T, 3, H, W]` batch or a
             folder of images (natural order; one size).
         faces: Face detector id (`retinaface-resnet50`, `retinaface-mobilenet0.25`, `yunet-n`, `yunet-s`) or a
-            loaded face `PoseModel` (it keeps its own `score_threshold` option: for `video=True` load it with 0.1,
-            so tracked faces can follow weak detections).
+            loaded face `PoseModel` (it keeps its own `score_threshold` option, a warning if it is higher; for
+            `video=True` load it with 0.1, so tracked faces can follow weak detections).
         people: Detection model id with instance masks (`rf-detr-seg-s-coco`) or a loaded one: its "person" masks
             are covered too (box-only models: the person boxes). None: faces only.
         method: `"blur"` (smooth) or `"pixelate"` (square cells).
         blocks: Cells across the shorter side of each face or person (>= 2; fewer: stronger).
         margin: Share of the face box size added on every side (the hair and ears; >= 0).
-        score_threshold: Face score from which a face is covered; with `video=True` also ByteTrack's `track_thresh`
-            (weaker detections down to 0.1 extend existing face tracks).
+        score_threshold: Face score from which a face is covered; with `video=True` every such face starts a track
+            and weaker detections down to 0.1 extend existing face tracks.
         video: Track the faces through the images in order and cover missed faces for up to `hold` frames.
-        hold: Frames a tracked face stays covered after its last detection (`video=True`).
+        hold: Frames a tracked face stays covered after its last detection (`video=True`), also a face seen in only
+            one frame.
         mode: Backend of the models loaded from ids.
         device: Device of the models loaded from ids (default: the best available); the images are blurred there.
 
@@ -121,19 +125,27 @@ def anonymize(  # noqa: PLR0913 - the images, the models and the look
     face_model = (
         task.load(faces, mode=mode, device=device, score_threshold=load_threshold) if isinstance(faces, str) else faces
     )
+    loaded = getattr(face_model, "options", {}).get("score_threshold")
+    if loaded is not None and loaded > load_threshold + 1e-6:
+        warnings.warn(
+            f"the face model was loaded with score_threshold={loaded}: faces scoring below it are not covered;"
+            f" load it with score_threshold={load_threshold}",
+            stacklevel=2,
+        )
     person_model = detection.load(people, mode=mode, device=device) if isinstance(people, str) else people
     keep = query(person_model, ["person"]) if person_model is not None else (None, None)
     clip = Clip(_images(images), face_model.device)
     size = (clip.shape[-2], clip.shape[-1])
-    bt = ByteTracker(track_thresh=score_threshold, track_buffer=max(30, hold)) if video else None
+    # every covered face starts a track: ByteTrack starts one only from track_thresh + NEW_TRACK_MARGIN
+    bt = ByteTracker(track_thresh=score_threshold - NEW_TRACK_MARGIN, track_buffer=max(30, hold)) if video else None
     out, masks, covered = [], [], []
     for start in range(0, clip.shape[0], BATCH):
         ids = list(range(start, min(clip.shape[0], start + BATCH)))
         x = clip[ids]
-        found = face_model(x)
+        found = _detect(face_model, x)
         persons = person_model(x.to(person_model.device), text=keep[0]) if person_model is not None else None
-        for k, r in enumerate(found):
-            boxes = _face_boxes(r, score_threshold, bt, hold)
+        for k, (det_boxes, det_scores) in enumerate(found):
+            boxes = _face_boxes(det_boxes, det_scores, score_threshold, bt, hold)
             frame, alpha = x[k].clone(), torch.zeros(size, device=x.device)
             if persons is not None:
                 _cover_people(frame, alpha, persons[k], keep[1], method=method, blocks=blocks)
@@ -156,13 +168,43 @@ def _images(images: Any) -> Any:  # noqa: ANN401 - see anonymize
     return as_frames(images)
 
 
-def _face_boxes(r: Any, threshold: float, bt: ByteTracker | None, hold: int) -> torch.Tensor:  # noqa: ANN401
+def _detect(model: Any, x: torch.Tensor) -> list[tuple[torch.Tensor, torch.Tensor]]:  # noqa: ANN401
+    """CPU `(boxes, scores)` of the faces of each image of `x`.
+
+    Images larger than `_DETECT_SIDE` are also searched at that size (the face detectors miss or cut faces larger
+    than their anchors); a face found in both is kept once, as the union of its two boxes.
+    """
+    found = [(r.boxes.float().cpu(), r.scores.float().cpu()) for r in model(x)]
+    h, w = x.shape[-2:]
+    scale = _DETECT_SIDE / max(h, w)
+    if scale >= 1:
+        return found
+    small = tf.interpolate(x, size=(max(1, round(h * scale)), max(1, round(w * scale))), mode="area")
+    back = torch.tensor([w / small.shape[-1], h / small.shape[-2]] * 2)
+    out = []
+    for (boxes, scores), r in zip(found, model(small), strict=True):
+        big, big_scores = r.boxes.float().cpu() * back, r.scores.float().cpu()
+        if len(boxes) and len(big):
+            best, j = torch.from_numpy(box_iou(big.double().numpy(), boxes.double().numpy())).max(1)
+            dup, j = best >= _DUPLICATE, j[best >= _DUPLICATE]
+            boxes[j, :2] = torch.minimum(boxes[j, :2], big[dup, :2])
+            boxes[j, 2:] = torch.maximum(boxes[j, 2:], big[dup, 2:])
+            scores[j] = torch.maximum(scores[j], big_scores[dup])
+            big, big_scores = big[~dup], big_scores[~dup]
+        out.append((torch.cat([boxes, big]), torch.cat([scores, big_scores])))
+    return out
+
+
+def _face_boxes(
+    boxes: torch.Tensor, scores: torch.Tensor, threshold: float, bt: ByteTracker | None, hold: int
+) -> torch.Tensor:
     """`[N, 4]` CPU boxes of one image's faces: the detections above `threshold`, plus tracked and held faces."""
-    boxes, scores = r.boxes.float().cpu(), r.scores.float().cpu()
     sure = boxes[scores >= threshold]
     if bt is None:
         return sure
     seen = bt.update(np.concatenate([boxes.numpy(), scores[:, None].numpy()], 1))
+    for t in bt.tracked:  # a face seen once is held when missed (ByteTrack drops a new track missed next frame)
+        t.activated = True
     extra = torch.cat([seen.boxes, bt.lost_tracks(hold).boxes])
     if len(extra) and len(sure):
         extra = extra[torch.from_numpy(box_iou(extra.double().numpy(), sure.double().numpy()).max(1) < _DUPLICATE)]
@@ -170,10 +212,10 @@ def _face_boxes(r: Any, threshold: float, bt: ByteTracker | None, hold: int) -> 
 
 
 def _widen(boxes: torch.Tensor, margin: float, size: tuple[int, int]) -> torch.Tensor:
-    """Boxes grown by `margin` of their size on every side, clipped to the image, degenerate ones dropped."""
+    """Boxes grown by `margin` of their size on every side, those with no area in the image dropped (not clipped)."""
     wh = boxes[:, 2:] - boxes[:, :2]
-    grown, ok = clip_boxes(torch.cat([boxes[:, :2] - margin * wh, boxes[:, 2:] + margin * wh], 1), size)
-    return grown[ok]
+    grown = torch.cat([boxes[:, :2] - margin * wh, boxes[:, 2:] + margin * wh], 1)
+    return grown[clip_boxes(grown, size)[1]]
 
 
 def _cover(  # noqa: PLR0913
@@ -185,14 +227,19 @@ def _cover(  # noqa: PLR0913
     method: str,
     blocks: int,
 ) -> None:
-    """Blur / pixelate `frame` (`[3, H, W]` float, in place) in `box`, blended by a feathered ellipse or `shape`."""
-    x0, y0 = math.floor(float(box[0])), math.floor(float(box[1]))
-    x1, y1 = math.ceil(float(box[2])), math.ceil(float(box[3]))
+    """Blur / pixelate `frame` (`[3, H, W]` float, in place) in `box`, blended by a feathered ellipse or `shape`.
+
+    The ellipse is inscribed in the whole `box`, which may reach outside the image (a face cut by the border), and
+    then cut to the image; `shape` matches the box, which then lies inside the image.
+    """
+    bx0, by0 = math.floor(float(box[0])), math.floor(float(box[1]))
+    bx1, by1 = math.ceil(float(box[2])), math.ceil(float(box[3]))
+    x0, y0, x1, y1 = max(bx0, 0), max(by0, 0), min(bx1, frame.shape[-1]), min(by1, frame.shape[-2])
     patch = frame[:, y0:y1, x0:x1]
     h, w = patch.shape[-2:]
     if h < 1 or w < 1:
         return
-    side = min(h, w)
+    side = min(bx1 - bx0, by1 - by0)  # the cell size of the whole box, also where the image cuts it
     cells = (max(1, round(blocks * h / side)), max(1, round(blocks * w / side)))
     small = tf.interpolate(patch[None], size=cells, mode="area")
     if method == "blur":
@@ -200,8 +247,8 @@ def _cover(  # noqa: PLR0913
     else:
         big = tf.interpolate(small, size=(h, w), mode="nearest")[0]
     if shape is None:  # a feathered ellipse inscribed in the box
-        ys = (torch.arange(h, device=frame.device) + 0.5) / h * 2 - 1
-        xs = (torch.arange(w, device=frame.device) + 0.5) / w * 2 - 1
+        ys = (torch.arange(y0 - by0, y1 - by0, device=frame.device) + 0.5) / (by1 - by0) * 2 - 1
+        xs = (torch.arange(x0 - bx0, x1 - bx0, device=frame.device) + 0.5) / (bx1 - bx0) * 2 - 1
         r = (ys[:, None] ** 2 + xs[None] ** 2).sqrt()
         a = ((1 - r) / _FEATHER).clamp(0, 1)
     else:
