@@ -27,11 +27,15 @@ Results: `results/2026-11-27_comfyui_validation*.md`, `results/2026-11-27_comfyu
   - Anonymize faces is best effort, not a guarantee. WIDER FACE val, share of faces masked >= 90 %: easy 0.891, medium
     0.869, hard 0.695, 10-16 px faces 0.48 (RetinaFace R50). No licence-plate detector exists. Profile faces and real
     video flicker were not measured. The docs and node tooltip say so.
-  - Segment and track objects: `segment_instances` keeps int32 labels on the CPU (~8 GB for 1000 frames at 1080p);
+  - Segment and track objects: `segment_instances` labels are uint8 (wider only when needed);
     SAM 2 video propagation is unused (the port takes prompts on frame 0 only), so it segments per frame; ByteTrack
     links by motion only and ignores the class (lindy-hop ID switches).
   - Track poses: smoothing has no confidence gating; OpenPose face output has 68 points where OpenPose writes 70.
-  - Video nodes check cancel only before the run and show no progress bar.
+  - Long clips (`results/2026-11-27_longclips.md`): Remove video objects holds frames on the CPU now (GPU 0.75 GB at
+    480p x 200 frames, 2.0 GB at 1080p x 120; was OOM), at 26-41 % more time per frame (274 ms at 480p, 653 ms at
+    1080p); host RAM ~30 MB per 480p frame, 67 MB per 1080p frame; run time grows with frames x keyframes; cancel does
+    not act during its SAM / text mask stage. All video and Parallax nodes have a progress bar and cancel between
+    frames; Parallax `frames` max is 60.
   - Localize: without `K` the camera is guessed (model camera by aspect ratio, 18 trial focal lengths); crops, zooms
     and other cameras need `K`. `ok` only means >= 12 inliers. aliked-lightglue fails on 2 of 6 rotated photos even
     with the true `K`.
