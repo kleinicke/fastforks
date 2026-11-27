@@ -70,6 +70,7 @@ from fastforks.matching._api import (
     model_card,
 )
 from fastforks.matching.absolute_pose import AbsolutePose, estimate_absolute_pose
+from fastforks.matching.changes import Changes, detect_changes
 from fastforks.matching.colmap import ColmapImage, ColmapModel, read_colmap_model
 from fastforks.matching.homography import Homography, estimate_homography
 from fastforks.matching.localize import Localization, Localizer, localize
@@ -78,6 +79,7 @@ from fastforks.matching.stitch import Panorama, stitch
 
 __all__ = [
     "AbsolutePose",
+    "Changes",
     "ColmapImage",
     "ColmapModel",
     "FundamentalMatrix",
@@ -90,6 +92,7 @@ __all__ = [
     "RelativePose",
     "SparseMatchingResult",
     "VerifiedMatches",
+    "detect_changes",
     "estimate_absolute_pose",
     "estimate_fundamental",
     "estimate_homography",
