@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import torch
 import torch.nn.functional as tf
@@ -340,7 +340,7 @@ def _depth_input(
     from fastforks.depth._api import load, model_card  # noqa: PLC0415 - the task loader
 
     if isinstance(depth, str):
-        opts = {"normals": True} if normals and "normals" in model_card(depth).options else {}
+        opts: dict[str, Any] = {"normals": True} if normals and "normals" in model_card(depth).options else {}
         model = load(depth, mode=mode, device=device, **opts)
     else:
         model = depth
@@ -430,7 +430,9 @@ def _focus(focus: tuple[float, float] | float | None, near: torch.Tensor, alpha:
 def _normals(res: DepthResult, b: int, h: int, w: int, device: torch.device) -> torch.Tensor:
     """Unit normals `[B, H, W, 3]` facing the camera (0 where unknown)."""
     pts = None
-    if res.points is not None or (res.depth is not None and res.intrinsics is not None):
+    if res.points is not None:  # normals need no intrinsics; a scale and 3-D shift does not turn them
+        pts = _batch_map(res.points, (b, h, w), device, channels=3)
+    elif res.depth is not None and res.intrinsics is not None:
         pts = _points(res, b, h, w, device)[0]
     if res.normals is not None:
         n = _batch_map(res.normals, (b, h, w), device, channels=3)
@@ -441,7 +443,8 @@ def _normals(res: DepthResult, b: int, h: int, w: int, device: torch.device) -> 
         raise InputError(msg)
     n = torch.nan_to_num(n, nan=0.0, posinf=0.0, neginf=0.0)
     n = n / n.norm(dim=-1, keepdim=True).clamp(min=1e-12)
-    view = -pts if pts is not None else torch.tensor([0.0, 0.0, -1.0], device=device).expand_as(n)
+    shifted = res.points is not None and res.kind == "affine_invariant"  # an unknown shift moves the camera centre
+    view = -pts if pts is not None and not shifted else torch.tensor([0.0, 0.0, -1.0], device=device).expand_as(n)
     n = torch.where((n * torch.nan_to_num(view)).sum(-1, keepdim=True) < 0, -n, n)  # face the camera
     if res.mask is not None:
         n = n * _batch_map(res.mask, (b, h, w), device)[..., None]
@@ -461,19 +464,46 @@ def _points(res: DepthResult, b: int, h: int, w: int, device: torch.device) -> t
     k = None if res.intrinsics is None else res.intrinsics.to(device=device, dtype=torch.float32)
     if k is not None:
         k = k.expand(b, 3, 3)
-    if res.points is not None and k is not None:
-        return _batch_map(res.points, (b, h, w), device, channels=3), k
+    if res.points is not None and res.kind != "affine_invariant":
+        pts = _batch_map(res.points, (b, h, w), device, channels=3)
+        return pts, (k if k is not None else _fit_pinhole(pts))
     if res.depth is not None and k is not None:
         z = _batch_map(res.depth, (b, h, w), device)
         v, u = torch.meshgrid(torch.arange(h, device=device), torch.arange(w, device=device), indexing="ij")
         x = (u - k[:, 0, 2, None, None]) / k[:, 0, 0, None, None] * z
         y = (v - k[:, 1, 2, None, None]) / k[:, 1, 1, None, None] * z
         return torch.stack((x, y, z), -1), k
+    why = "its points have an unknown 3-D shift" if res.points is not None else f"{res.kind} depth has no intrinsics"
     msg = (
-        f"{res.model}: 3D points need points or depth with intrinsics ({res.kind} depth has none); use a MoGe-2 "
-        "model (e.g. moge-2-vitb-normal)"
+        f"{res.model}: 3D points need camera-frame points or depth with intrinsics ({why}); use a MoGe-2 model "
+        "(e.g. moge-2-vitb-normal)"
     )
     raise InputError(msg)
+
+
+def _fit_pinhole(pts: torch.Tensor) -> torch.Tensor:
+    """Pinhole intrinsics `[B, 3, 3]` that best project camera-frame points `[B, H, W, 3]` onto their pixels.
+
+    Least squares of `u = fx X / Z + cx` and `v = fy Y / Z + cy`, for models that give points but no intrinsics.
+    """
+    b, h, w, _ = pts.shape
+    v, u = torch.meshgrid(
+        torch.arange(h, device=pts.device, dtype=torch.float32),
+        torch.arange(w, device=pts.device, dtype=torch.float32),
+        indexing="ij",
+    )
+    k = torch.eye(3, device=pts.device).repeat(b, 1, 1)
+    for i in range(b):
+        p = pts[i].reshape(-1, 3)
+        ok = torch.isfinite(p).all(1) & (p[:, 2] > 1e-6)  # noqa: PLR2004
+        if int(ok.sum()) < 16:  # noqa: PLR2004
+            msg = "3D points: fewer than 16 points in front of the camera; the depth model found no geometry"
+            raise InputError(msg)
+        for axis, pix in ((0, u), (1, v)):
+            a = torch.stack((p[ok, axis] / p[ok, 2], torch.ones_like(p[ok, 2])), 1)
+            f, c = torch.linalg.lstsq(a, pix.reshape(-1)[ok][:, None]).solution[:, 0]
+            k[i, axis, axis], k[i, axis, 2] = f, c
+    return k
 
 
 # --- refocus ---

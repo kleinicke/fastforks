@@ -966,6 +966,9 @@ def test_effects_nodes_inputs(pack: Any) -> None:  # noqa: F811
     assert "depth-anything-v2-s" not in ids["Parallax"] | ids["Relight"]  # relative depth: no 3D points, no normals
     assert "lotus-normal-g-v1-1" in ids["Relight"]  # normals only
     assert "lotus-normal-g-v1-1" not in ids["Parallax"]
+    assert "pointdit-b-512" in ids["Relight"]  # affine-invariant points: normals yes, a camera move no
+    assert "pointdit-b-512" not in ids["Parallax"]
+    assert "unik3d-vitl" in ids["Parallax"]  # points without intrinsics: a fitted pinhole
     assert "unknown-model" in pack.NODE_CLASS_MAPPINGS["FastforksParallax"].VALIDATE_INPUTS(inpaint="unknown-model")
 
 
