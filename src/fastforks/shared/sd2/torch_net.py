@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
+from fastforks._core.checkpoint import load_strict
 from fastforks._core.model import eager_in_compile
 
 from . import EMPTY_PROMPT, old_attention_names
@@ -32,12 +33,12 @@ class SD2Net(torch.nn.Module):
 
 def text_states(ctx: Context, prompt: list[int] = EMPTY_PROMPT) -> torch.Tensor:
     """The text encoder's (file 2) `[1, len(prompt), 1024]` states of `prompt`, on the CPU in float32."""
-    text = CLIPTextTransformer()
-    text.load_state_dict(
-        {k: v for k, v in ctx.state_dict(2, strip="text_model.").items() if k != "embeddings.position_ids"}
-    )
-    with torch.no_grad():
-        return text.eval()(torch.tensor([prompt]))
+    sd = {k: v for k, v in ctx.state_dict(2, strip="text_model.").items() if k != "embeddings.position_ids"}
+    stored = next(v.dtype for v in sd.values() if v.is_floating_point())
+    with torch.device("meta"):  # the checkpoint's mapped tensors are assigned as stored: no host copy
+        text = CLIPTextTransformer().to(stored)
+    load_strict(text, sd, f"{ctx.variant.ref} text encoder", assign=True)
+    return text.eval().encode_float32(torch.tensor([prompt]))
 
 
 def load_net(ctx: Context, prompt: list[int] = EMPTY_PROMPT, **unet: Any) -> SD2Net:  # noqa: ANN401 - UNet2DConditionModel arguments

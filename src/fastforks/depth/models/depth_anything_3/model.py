@@ -474,12 +474,14 @@ class _FastBackbone:
         self.k, self.flash = k, Flash64("hh")
         self.pos32 = vit.pos_embed.detach().float().to(device)  # upstream interpolates the table in fp32
         self.gammas = [tuple(g.detach().float().to(device) for g in (b.ls1.gamma, b.ls2.gamma)) for b in vit.blocks]
-        vit.half()
         for blk in vit.blocks:
             override(blk, _kernel_block)
         if stream:
+            vit.half()
             vit.blocks = StreamedModuleList(vit.blocks, device)
-        self.vit = vit.to(device)
+            self.vit = vit.to(device)
+        else:  # cast per tensor on the way to the device: no float16 host copy of the network
+            self.vit = vit.to(device, torch.float16)
         self.layers, self.alt = br.cfg.layers, br.cfg.alt
         self.cat = br.cfg.dual
         self._pos: dict[tuple[int, int], torch.Tensor] = {}

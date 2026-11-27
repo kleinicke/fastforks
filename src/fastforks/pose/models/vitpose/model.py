@@ -151,10 +151,11 @@ class Portable(TopDown):
         )
         with torch.device("meta") if assign else nullcontext():
             net = ViTPose(a)
-        sd = convert(ctx.state_dict(strip=""), a)
+        # Resident (assign): each tensor goes to the device in the inference dtype before packing (no host copy).
+        put = (lambda t: t.to(ctx.device, ctx.torch_dtype)) if assign else None
+        sd = convert(ctx.state_dict(strip=""), a, put)
         if assign:
-            # The published tensors and the folded projections already have the CPU weights' layout and dtype.
-            load_strict(net, sd, f"{ctx.variant.ref} checkpoint", assign=True)
+            load_strict(net, sd, f"{ctx.variant.ref} checkpoint", assign=True, dtype=ctx.torch_dtype)
         else:
             net.load_state_dict(sd)
         del sd

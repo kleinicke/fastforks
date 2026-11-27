@@ -492,7 +492,7 @@ class Kernels(_Sam3):
         self.lock = threading.Lock()
         del net.vision_encoder
         for mod in (net.text_encoder, *half_parts(net)):
-            mod.half()
+            mod.to(ctx.device, torch.float16)  # cast per tensor on the way: no float16 host copy
         self.net = net.to(ctx.device)
 
     def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
