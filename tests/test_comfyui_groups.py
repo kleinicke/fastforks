@@ -6,14 +6,12 @@ import json
 import re
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+import pytest
 import torch
 
 from test_comfyui import COMMERCIAL_PACK, PACK, pack  # noqa: F401 - the `pack` fixture
-
-if TYPE_CHECKING:
-    import pytest
 
 _ = COMMERCIAL_PACK
 
@@ -99,4 +97,123 @@ def test_vision_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  
     monkeypatch.setattr(vision, "load", lambda *_a, **_k: Feat())
     (maps,) = vision.Features().run(image=img, size=56, **base)
     assert maps.shape == img.shape
-    _ = Path
+
+
+def test_geometry_helpers(pack: Any, tmp_path: Path) -> None:  # noqa: F811
+    """Depth files in every format and unit, quoted Windows paths, and collision-free output names."""
+    import numpy as np  # noqa: PLC0415
+    from PIL import Image  # noqa: PLC0415
+
+    convert = pack.convert
+    d = np.full((4, 5), 2000, dtype=np.uint16)
+    Image.fromarray(d).save(tmp_path / "d.png")
+    np.save(tmp_path / "d.npy", d.astype(np.float32) / 1000)
+    got = convert.read_depth(tmp_path / "d.png", "millimetres")
+    assert got.shape == (4, 5)
+    assert torch.allclose(got, torch.full((4, 5), 2.0))
+    assert torch.allclose(convert.read_depth(tmp_path / "d.npy"), torch.full((4, 5), 2.0))
+    with pytest.raises(ValueError, match="cannot read"):
+        convert.read_depth(tmp_path / "d.exr")
+    quoted = f'  "{tmp_path / "d.png"}"  '
+    assert convert.resolve_file(quoted) == tmp_path / "d.png"
+    assert convert.resolve_file("d.npy", tmp_path / "nowhere", tmp_path) == tmp_path / "d.npy"
+    with pytest.raises(FileNotFoundError):
+        convert.resolve_file("missing.png", tmp_path)
+    first = convert.unique_path(tmp_path / "out", "my scene:1", ".ply")
+    first.touch()
+    assert first.name == "my_scene_1_00001.ply"
+    assert convert.unique_path(tmp_path / "out", "my scene:1", ".ply").name == "my_scene_1_00002.ply"
+
+
+def test_geometry_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """Match, Multiview and DepthCompletion with stub models: outputs, JSON, files and path safety."""
+    import sys  # noqa: PLC0415
+
+    import numpy as np  # noqa: PLC0415
+
+    geo = pack.nodes_geometry if hasattr(pack, "nodes_geometry") else pack.nodes.nodes_geometry
+    for module in (geo, pack.nodes):
+        monkeypatch.setattr(module, "each", lambda n, fn: [fn(i) for i in range(n)])
+    fp = sys.modules["folder_paths"]
+    monkeypatch.setattr(fp, "get_output_directory", lambda: str(tmp_path / "out"), raising=False)
+    monkeypatch.setattr(fp, "get_input_directory", lambda: str(tmp_path / "in"), raising=False)
+    base = {"model": "m", "backend": "auto", "dtype": "auto"}
+    a, b = torch.rand(1, 20, 24, 3), torch.rand(1, 16, 20, 3)
+
+    pts1, pts2 = torch.tensor([[2.0, 3.0], [10.0, 8.0], [5.0, 5.0]]), torch.tensor([[3.0, 3.0], [9.0, 7.0], [1.0, 1.0]])
+    verified = SimpleNamespace(
+        points1=pts1,
+        points2=pts2,
+        scores=torch.tensor([0.9, 0.8, 0.1]),
+        inliers=torch.tensor([True, True, False]),
+        inlier_ratio=0.67,
+        geometry=SimpleNamespace(F=torch.eye(3), ok=True),
+    )
+
+    class Matcher:
+        device = torch.device("cpu")
+        sparse = True
+
+        def __call__(self, _a: torch.Tensor, _b: torch.Tensor) -> Any:
+            return SimpleNamespace(verify=lambda: verified)
+
+    monkeypatch.setattr(geo, "load", lambda *_a, **_k: Matcher())
+    shown, info = geo.Match().run(image1=a, image2=b, matches=100, max_lines=10, line_width=1, **base)
+    assert shown.shape == (1, 20, 44, 3)  # side by side, as tall as the taller image
+    got = json.loads(info)[0]
+    assert got["inliers"] == [True, True, False]
+    assert got["ok"] is True
+    with pytest.raises(ValueError, match="needs one of each"):
+        geo.Match().run(
+            image1=a.expand(2, -1, -1, -1),
+            image2=b.expand(3, -1, -1, -1),
+            matches=100,
+            max_lines=10,
+            line_width=1,
+            **base,
+        )
+
+    result = SimpleNamespace(
+        depth=torch.rand(2, 16, 16),
+        kind="metric",
+        views=[0, 1],
+        intrinsics=torch.eye(3).expand(2, 3, 3),
+        cam_to_world=torch.eye(4).expand(2, 4, 4),
+        save=lambda path: Path(path).write_text("ply"),
+    )
+
+    class Multi:
+        device = torch.device("cpu")
+
+        def __call__(self, views: torch.Tensor, *, reference: int) -> Any:
+            assert views.shape[0] == 2
+            assert reference == 1
+            return result
+
+    monkeypatch.setattr(geo, "load", lambda *_a, **_k: Multi())
+    two = torch.rand(2, 16, 16, 3)
+    kw = {"images": two, "reference": 1, "filename_prefix": "fastforks/scene", **base}
+    depth, cams, path = geo.Multiview().run(export="ply", **kw)
+    assert depth.shape == (2, 16, 16, 3)
+    assert json.loads(cams)["kind"] == "metric"
+    assert Path(path) == tmp_path / "out" / "fastforks" / "scene_00001.ply"
+    assert Path(path).read_text() == "ply"
+    assert geo.Multiview().run(export="none", **kw)[2] == ""
+    with pytest.raises(ValueError, match="inside ComfyUI's output"):
+        geo.Multiview().run(export="ply", **{**kw, "filename_prefix": "../escape"})
+    with pytest.raises(ValueError, match="reference is view 5"):
+        geo.Multiview().run(export="none", **{**kw, "reference": 5})
+
+    (tmp_path / "in").mkdir()
+    np.save(tmp_path / "in" / "sparse.npy", np.full((4, 4), 1500.0, dtype=np.float32))
+
+    class Complete:
+        device = torch.device("cpu")
+
+        def __call__(self, _x: torch.Tensor, *, prompt_depth: torch.Tensor) -> Any:
+            assert torch.allclose(prompt_depth, torch.full((4, 4), 1.5))
+            return SimpleNamespace(depth=torch.rand(16, 16), inverse_depth=None)
+
+    monkeypatch.setattr(geo, "load", lambda *_a, **_k: Complete())
+    (dense,) = geo.DepthCompletion().run(image=b, depth_file="sparse.npy", unit="millimetres", **base)
+    assert dense.shape == (1, 16, 16, 3)  # the stub's depth size

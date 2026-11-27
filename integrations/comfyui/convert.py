@@ -11,6 +11,7 @@ import fractions
 import functools
 import json
 import math
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -425,6 +426,109 @@ def draw_quads(image: torch.Tensor, quads: torch.Tensor, *, width: int) -> torch
         pts = [tuple(p) for p in q]
         draw.line([*pts, pts[0]], fill=(0, 255, 0), width=width)
     return torch.from_numpy(np.array(canvas)).permute(2, 0, 1).float().div_(255)
+
+
+def draw_matches(  # noqa: PLR0913 - the two images and how to draw their matches
+    image1: torch.Tensor,
+    image2: torch.Tensor,
+    points1: torch.Tensor,
+    points2: torch.Tensor,
+    inliers: torch.Tensor,
+    *,
+    max_lines: int,
+    width: int,
+) -> torch.Tensor:
+    """The two images `[3, H, W]` side by side (centred on the taller one, black fill) with the matches as lines.
+
+    Inliers are green, outliers red; `max_lines` of them are drawn (evenly spread over the list, so a sorted list does
+    not show only its best part). Points `[N, 2]` are pixels of their image.
+    """
+    from PIL import Image, ImageDraw  # noqa: PLC0415 - only this node draws
+
+    h = max(image1.shape[1], image2.shape[1])
+    w1 = image1.shape[2]
+    canvas = torch.zeros(3, h, w1 + image2.shape[2])
+    off1, off2 = (h - image1.shape[1]) // 2, (h - image2.shape[1]) // 2
+    canvas[:, off1 : off1 + image1.shape[1], :w1] = image1.cpu()
+    canvas[:, off2 : off2 + image2.shape[1], w1:] = image2.cpu()
+    shown = Image.fromarray(canvas.mul(255).round().byte().permute(1, 2, 0).numpy())
+    draw = ImageDraw.Draw(shown)
+    n = points1.shape[0]
+    keep = range(n) if n <= max_lines else np.linspace(0, n - 1, max_lines).round().astype(int).tolist()
+    p1, p2, ok = points1.cpu().tolist(), points2.cpu().tolist(), inliers.cpu().tolist()
+    for i in keep:
+        colour = (0, 255, 0) if ok[i] else (255, 0, 0)
+        draw.line([(p1[i][0], p1[i][1] + off1), (p2[i][0] + w1, p2[i][1] + off2)], fill=colour, width=width)
+    return torch.from_numpy(np.array(shown)).permute(2, 0, 1).float().div_(255)
+
+
+_DEPTH_UNITS = {"metres": 1.0, "millimetres": 1000.0}
+
+
+def read_depth(path: str | Path, unit: str = "metres") -> torch.Tensor:
+    """A depth map file as metres `[H, W]` float32.
+
+    Reads `.npy` / `.npz` (first array), `.tif` / `.tiff` (float or integer) or a 16-bit `.png`; `unit` is the unit
+    of the stored values (`metres` or `millimetres`). Missing pixels may be 0, NaN or inf: the models decide what
+    they accept.
+    """
+    path = Path(path)
+    if unit not in _DEPTH_UNITS:
+        msg = f"unit must be one of {', '.join(_DEPTH_UNITS)}, got {unit!r}"
+        raise ValueError(msg)
+    suffix = path.suffix.lower()
+    if suffix in {".npy", ".npz"}:
+        data = np.load(path)
+        arr = data[data.files[0]] if suffix == ".npz" else data
+    elif suffix in {".png", ".tif", ".tiff"}:
+        from PIL import Image  # noqa: PLC0415 - only this node reads depth files
+
+        with Image.open(path) as im:
+            arr = np.array(im)
+    else:
+        msg = f"cannot read a depth map from {path.name}: use .npy, .npz, .tif / .tiff or a 16-bit .png"
+        raise ValueError(msg)
+    if arr.ndim == _RGB and arr.shape[-1] == 1:
+        arr = arr[..., 0]
+    if arr.ndim != _MAP_DIMS:
+        msg = f"{path.name} is not a single-channel depth map (shape {tuple(arr.shape)})"
+        raise ValueError(msg)
+    return torch.from_numpy(arr.astype(np.float32)) / _DEPTH_UNITS[unit]
+
+
+_MAP_DIMS = 2
+
+
+def resolve_file(text: str, *folders: str | Path) -> Path:
+    """The file `text` names.
+
+    The path as typed (surrounding quotes, as Windows "Copy as path" adds, removed) or relative to the first of
+    `folders` that has it.
+
+    Raises:
+        FileNotFoundError: Naming where it looked.
+    """
+    path = Path(text.strip().strip("\"'")).expanduser()
+    candidates = [path] if path.is_absolute() else [*(Path(f) / path for f in folders), path]
+    for c in candidates:
+        if c.is_file():
+            return c
+    msg = f"no file {text!r} (looked in: {', '.join(str(c.parent) for c in candidates)})"
+    raise FileNotFoundError(msg)
+
+
+def unique_path(folder: str | Path, stem: str, suffix: str = "") -> Path:
+    """`folder/stem_00001<suffix>`, the first number whose path does not exist yet; `folder` is created.
+
+    Safe names on every platform: `stem` keeps only letters, digits, `-`, `_` and `.`.
+    """
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = "".join(c if c.isalnum() or c in "-_." else "_" for c in stem) or "fastforks"
+    n = 1
+    while (p := folder / f"{stem}_{n:05d}{suffix}").exists():
+        n += 1
+    return p
 
 
 def to_json(obj: object) -> str:
