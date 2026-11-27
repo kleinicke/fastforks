@@ -69,6 +69,16 @@ stubs for ComfyUI and the models. On Linux they also ran in a real ComfyUI (see 
 - Windows: mesh and scene folder names from `unique_path` (`video_scene_00001`, `organs_meshes_00001`) and label names
   with characters Windows rejects (`/`, `:`) in the STL file names.
 
+## Scanner nodes (Scan document, Scan codes, w25; v0.3.1)
+
+- Linux: w25 in a real ComfyUI with a phone photo of a page (LoadImage applies EXIF, so a sideways photo is upright),
+  with `codes` on and off; uninstall tapirscan and check the Scan codes message names `pip install tapirscan`.
+- Windows x64: the tapirscan wheel installs from the pack's requirements; Scan document on CUDA gives the same text and
+  page size as Linux. Windows ARM: no tapirscan wheel (the requirement is skipped); Scan document without `codes` works,
+  Scan codes fails with the install message, not a crash.
+- macOS: tapirscan wheel on arm64; Scan document on MPS (no `mlx` entry) gives the same page and text as Linux; time
+  of the first call (UVDoc, PP-LCNet, BiRefNet lite all compile or load).
+
 ## Video, locate and effect nodes (v0.3.1)
 
 - Track and segment objects, Track poses, Anonymize faces, Remove video objects: a 100+ frame clip on a Mac (MPS) and

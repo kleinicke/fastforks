@@ -42,9 +42,14 @@ Clean = Literal["none", "binarize", "denoise"]
 _MASK_SIDE = 1024  # longest side of the page mask the outline is fitted on
 _MIN_PAGE = 0.05  # smallest page: share of the photo
 _FILL = (0.8, 1.15)  # mask area / quad area of a page (a quadrilateral; rounded corners, slight curls)
+_ON_FRAME = 1  # mask pixels: hull points this close to the photo border lie on it (the page goes on outside)
+_OUTSIDE = 0.25  # page corners outside the photo: at most this share of the photo's width / height away
+_MIN_TURN = 0.75  # the page is turned only when the orientation model is this sure (pages: > 0.9)
+_SOLID = 0.5  # smallest mask area / hull area of a page (BiRefNet leaves out text blocks)
 _TRIM = 0.1  # the side fits skip this share of each side at both corners
 _BIN_OFFSET = 0.06  # binarisation: black below the local mean minus this
-_PDF_DPI = 150  # page pixels per inch in the PDF (a 1240 px wide page is A4 wide)
+_PDF_DPI = 150  # most page pixels per inch in the PDF (a 1240 px wide page is A4 wide)
+_A4_INCH = 11.69  # larger pages are scaled to this height (or width)
 
 
 @dataclass(frozen=True)
@@ -110,11 +115,18 @@ class ScannedPage:
         }
 
     def save(self, path: str | Path) -> None:
-        """Write `.png` / `.jpg` (the page), `.txt` (the text), `.json` (`as_dict`) or `.pdf` (page + text layer)."""
+        """Write `.png` / `.jpg` (the page), `.txt` (the text), `.json` (`as_dict`) or `.pdf` (page + text layer).
+
+        Missing folders are created; an existing file is replaced.
+        """
         from PIL import Image  # noqa: PLC0415 - only the image formats need it
 
         p = Path(path)
         suffix = p.suffix.lower()
+        if suffix not in {".png", ".jpg", ".jpeg", ".txt", ".json", ".pdf"}:
+            msg = f"ScannedPage.save writes .png, .jpg, .txt, .json or .pdf, not {p.name!r}"
+            raise InputError(msg)
+        p.parent.mkdir(parents=True, exist_ok=True)
         img = self.image.permute(1, 2, 0).cpu().numpy()
         if suffix in {".png", ".jpg", ".jpeg"}:
             Image.fromarray(img).save(p)
@@ -122,11 +134,8 @@ class ScannedPage:
             p.write_text(self.text + "\n", encoding="utf-8")
         elif suffix == ".json":
             p.write_text(json.dumps(self.as_dict(), ensure_ascii=False), encoding="utf-8")
-        elif suffix == ".pdf":
-            p.write_bytes(pdf(img, self.lines))
         else:
-            msg = f"ScannedPage.save writes .png, .jpg, .txt, .json or .pdf, not {p.name!r}"
-            raise InputError(msg)
+            p.write_bytes(pdf(img, self.lines))
 
 
 def scan(  # noqa: PLR0913 - the photo, one argument per step, where the models run
@@ -154,7 +163,7 @@ def scan(  # noqa: PLR0913 - the photo, one argument per step, where the models 
 
     One page per photo, one text column (`text` joins the words of each row left to right; multi-column pages mix
     their columns row by row, `lines` keeps the OCR's own order). The page must be the main object of the photo and
-    stand out from the background; its 4 corners may be off-screen only slightly.
+    stand out from the background; corners outside the photo are fine (the crop repeats the edge pixels there).
 
     Args:
         image: The photo (path, PIL, numpy HWC, torch CHW; one image).
@@ -163,7 +172,7 @@ def scan(  # noqa: PLR0913 - the photo, one argument per step, where the models 
         dewarp: Restoration model id or loaded model that flattens curved or folded pages (`"uvdoc"`, MIT); None: the
             page is taken as flat. Slow on large pages; it resamples the page once more.
         orientation: Classification model id or loaded model that turns the page upright (default
-            `pplcnet-doc-ori`, Apache-2.0); None: keep it as photographed.
+            `pplcnet-doc-ori`, Apache-2.0); None: keep it as photographed (also when the model is unsure).
         clean: `"denoise"` (NAFNet SIDD, or a loaded `RestorationModel`) before the OCR, for noisy low-light photos;
             `"binarize"`: the output image black on white (the OCR reads the page before binarisation).
         ocr: OCR model id or a loaded `OCRModel` (default `ppocrv5-mobile`; `ppocrv5-server` reads more accurately);
@@ -212,7 +221,9 @@ def scan(  # noqa: PLR0913 - the photo, one argument per step, where the models 
     rotation = 0
     if turner is not None:
         r = turner(sheet)
-        rotation = int(r.class_names[int(r.logits.argmax())])
+        prob = r.logits.float().flatten().softmax(0)
+        k = int(prob.argmax())
+        rotation = int(r.class_names[k]) if prob[k] >= _MIN_TURN else 0  # unsure (often no document): keep it
         sheet = torch.rot90(sheet, rotation // 90, (-2, -1))
     if flattener is not None:
         sheet = _to_uint8(flattener(sheet).image)
@@ -298,13 +309,66 @@ def _hull(pts: np.ndarray) -> np.ndarray:
     return np.array(chain(p)[:-1] + chain(p[::-1])[:-1])
 
 
-def _four(hull: np.ndarray) -> np.ndarray:
-    """Visvalingam-Whyatt: drop the vertex spanning the smallest triangle with its neighbours until 4 are left."""
+def _filled(m: np.ndarray) -> np.ndarray:
+    """The mask with its holes filled: the pixels between the first and last mask pixel of their row and column."""
+    h, w = m.shape
+    rows, cols = m.any(1), m.any(0)
+    r0, r1 = np.where(rows, m.argmax(1), w), np.where(rows, w - 1 - m[:, ::-1].argmax(1), -1)
+    c0, c1 = np.where(cols, m.argmax(0), h), np.where(cols, h - 1 - m[::-1].argmax(0), -1)
+    x, y = np.arange(w), np.arange(h)[:, None]
+    return (x >= r0[:, None]) & (x <= r1[:, None]) & (y >= c0) & (y <= c1)
+
+
+def _area(p: np.ndarray) -> float:
+    """Shoelace area of a polygon `[N, 2]`."""
+    return 0.5 * abs(float(_cross(p, np.roll(p, -1, 0)).sum()))
+
+
+def _four(hull: np.ndarray, w: int, h: int) -> np.ndarray | None:
+    """The 4 corners of a convex hull in a `w` x `h` frame (Visvalingam-Whyatt), or None.
+
+    Each step takes the cheapest of: drop the vertex spanning the smallest triangle with its neighbours (area cut off),
+    or replace a run of sides along the frame border by the meeting point of its neighbour sides (area added: a page
+    corner outside the photo, at most `_OUTSIDE` of the frame away). Vertices on the border are only replaced that way,
+    so a run along the border may stay one of the 4 sides (a page cut by the frame).
+    """
     v = hull.astype(np.float64)
+    on = (
+        (v[:, 0] <= _ON_FRAME) * 1
+        | (v[:, 0] >= w - 1 - _ON_FRAME) * 2
+        | (v[:, 1] <= _ON_FRAME) * 4
+        | (v[:, 1] >= h - 1 - _ON_FRAME) * 8
+    )
+    size = np.array([w, h], np.float64)
+    frame = (on & np.roll(on, -1)) != 0  # side k (v[k] -> v[k + 1]) runs along one border
+    if frame.all():
+        return None
     while len(v) > 4:  # noqa: PLR2004
-        prev, nxt = np.roll(v, 1, 0), np.roll(v, -1, 0)
-        area = np.abs(_cross(prev - v, nxt - v))
-        v = np.delete(v, int(np.argmin(area)), 0)
+        n = len(v)
+        cost = np.where(on == 0, np.abs(_cross(np.roll(v, 1, 0) - v, np.roll(v, -1, 0) - v)) / 2, np.inf)
+        best, step = float(cost.min()), (int(cost.argmin()), [int(cost.argmin())], None)
+        for e in np.flatnonzero(frame & ~np.roll(frame, 1)).tolist():  # the first side of each run along the border
+            run = 1
+            while frame[(e + run) % n]:
+                run += 1
+            a, b = v[e], v[(e + run) % n]
+            u, t = a - v[e - 1], v[(e + run + 1) % n] - b
+            mat = np.array([u, t]).T
+            if n - run < 4 or abs(np.linalg.det(mat)) < 1e-9:  # noqa: PLR2004 - too few left / parallel neighbours
+                continue
+            s, r = np.linalg.solve(mat, b - a)
+            gone = [(e + i) % n for i in range(1, run + 1)]
+            x = a + s * u
+            if s > 0 and r > 0 and np.all(np.abs(x / size - 0.5) < 0.5 + _OUTSIDE):
+                c = _area(np.delete(np.where(np.arange(n)[:, None] == e, x, v), gone, 0)) - _area(v)
+                if c < best:
+                    best, step = c, (e, gone, x)
+        if not np.isfinite(best):
+            return None
+        e, gone, x = step
+        if x is not None:
+            v[e], on[e], frame[e] = x, 0, False
+        v, on, frame = np.delete(v, gone, 0), np.delete(on, gone), np.delete(frame, gone)
     return v
 
 
@@ -318,8 +382,8 @@ def _order(c: np.ndarray) -> np.ndarray:
 def _refine(corners: np.ndarray, edge: np.ndarray, pixel: float) -> np.ndarray:
     """Corners from a total-least-squares line per side through the mask edge pixels near it.
 
-    Each line moves out by half a mask pixel (edge pixel centres lie inside the outline); a side with too few pixels
-    keeps its first estimate.
+    Each fitted line moves out by half a mask pixel (edge pixel centres lie inside the outline); a side with too few
+    pixels (one along the photo's border) keeps its first estimate.
     """
     centre = corners.mean(0)
     lines = []
@@ -332,13 +396,14 @@ def _refine(corners: np.ndarray, edge: np.ndarray, pixel: float) -> np.ndarray:
         rel = edge - a
         t, dist = rel @ u / length, rel @ n
         near = edge[(np.abs(dist) < max(3 * pixel, 0.02 * length)) & (t > _TRIM) & (t < 1 - _TRIM)]
+        shift = 0.0
         if len(near) >= 10:  # noqa: PLR2004
             mean = near.mean(0)
             u = np.linalg.eigh(np.cov((near - mean).T))[1][:, -1]
-            a = mean
+            a, shift = mean, pixel / 2
         n = np.array([-u[1], u[0]])
         n = n if n @ (a - centre) > 0 else -n
-        lines.append((a + n * pixel / 2, u))
+        lines.append((a + n * shift, u))
     out = []
     for k in range(4):
         (p, u), (q, v) = lines[k - 1], lines[k]
@@ -354,8 +419,10 @@ def _refine(corners: np.ndarray, edge: np.ndarray, pixel: float) -> np.ndarray:
 def page_quad(alpha: torch.Tensor) -> np.ndarray | None:
     """The 4 page corners `[4, 2]` float32 (photo pixels, `_order`) of a page mask `[H, W]` in `[0, 1]`, or None.
 
-    None: the mask covers less than `_MIN_PAGE` of the photo or is not a quadrilateral (its area is not within
-    `_FILL` of the fitted quad's area).
+    Holes in the mask (text the matting model left out) are filled. Corners of a page cut by the photo's frame may lie
+    outside the photo (`crop_quads` repeats the edge pixels there). None: the mask covers less than `_MIN_PAGE` of the
+    photo, covers the whole photo, or is not a quadrilateral (the area of its convex hull is not within `_FILL` of the
+    area of the fitted quad inside the photo, or the mask fills less than `_SOLID` of its hull).
     """
     h, w = alpha.shape[-2:]
     s = max(1, math.ceil(max(h, w) / _MASK_SIDE))
@@ -363,19 +430,35 @@ def page_quad(alpha: torch.Tensor) -> np.ndarray | None:
     m = (tf.avg_pool2d(a, s, ceil_mode=True) if s > 1 else a)[0, 0].cpu().numpy() > 0.5  # noqa: PLR2004
     if m.mean() < _MIN_PAGE:
         return None
+    m = _filled(m)
+    mh, mw = m.shape
     pad = np.pad(m, 1)
     inner = pad[:-2, 1:-1] & pad[2:, 1:-1] & pad[1:-1, :-2] & pad[1:-1, 2:]
     ys, xs = np.nonzero(m & ~inner)
     hull = _hull(np.stack([xs, ys], 1))
-    if len(hull) < 4:  # noqa: PLR2004
+    four = _four(hull, mw, mh) if len(hull) >= 4 else None  # noqa: PLR2004
+    if four is None:
         return None
     to_photo = lambda p: (p + 0.5) * s - 0.5  # noqa: E731 - mask pixel centres -> photo pixels
-    corners = _refine(_order(to_photo(_four(hull))), to_photo(np.stack([xs, ys], 1).astype(np.float64)), s)
-    x, y = corners.T
-    area = 0.5 * abs(float(x @ np.roll(y, -1) - y @ np.roll(x, -1)))
-    if not area or not _FILL[0] <= m.sum() * s * s / area <= _FILL[1]:
+    free = (xs > _ON_FRAME) & (xs < mw - 1 - _ON_FRAME) & (ys > _ON_FRAME) & (ys < mh - 1 - _ON_FRAME)
+    edge = to_photo(np.stack([xs, ys], 1)[free].astype(np.float64))
+    corners = _order(to_photo(four))
+    for _ in range(2):  # the second pass fits the sides near the refined corners
+        corners = _refine(corners, edge, s)
+    corners = _order(corners)
+    c = (corners + 0.5) / s - 0.5
+    if np.any(np.abs(c / [mw, mh] - 0.5) >= 0.5 + _OUTSIDE):  # near-parallel sides met far away
         return None
-    return _order(corners).astype(np.float32)
+    gy, gx = np.mgrid[:mh, :mw].astype(np.float32)
+    inside = np.ones((mh, mw), bool)
+    for k in range(4):
+        (x0, y0), (dx, dy) = c[k], c[(k + 1) % 4] - c[k]
+        inside &= dx * (gy - y0) - dy * (gx - x0) >= 0
+    area = int(inside.sum())
+    hull_area = _area(hull) + 0.5 * float(np.hypot(*(hull - np.roll(hull, 1, 0)).T).sum()) + 1  # pixels, not centres
+    if not area or not _FILL[0] <= hull_area / area <= _FILL[1] or m.sum() < _SOLID * hull_area:
+        return None
+    return corners.astype(np.float32)
 
 
 def quad_size(quad: np.ndarray) -> tuple[int, int]:
@@ -419,36 +502,52 @@ def binarize(page: torch.Tensor) -> torch.Tensor:
     return ((gray > mean - _BIN_OFFSET).to(torch.uint8) * 255).expand(3, -1, -1).contiguous()
 
 
-def _pdf_text(s: str) -> bytes:
-    raw = s.encode("cp1252", errors="replace")
-    return raw.replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)")
+def _to_unicode(chars: list[str]) -> bytes:
+    """The ToUnicode CMap of the text layer's font: CID `i + 1` is `chars[i]`."""
+    pairs = [b"<%04X> <%s>" % (i + 1, c.encode("utf-16-be").hex().upper().encode()) for i, c in enumerate(chars)]
+    chunks = [pairs[i : i + 100] for i in range(0, len(pairs), 100)]  # at most 100 entries per block
+    blocks = [b"%d beginbfchar\n%s\nendbfchar" % (len(c), b"\n".join(c)) for c in chunks]
+    return b"\n".join(
+        [
+            b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap",
+            b"/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def",
+            b"/CMapName /Adobe-Identity-UCS def /CMapType 2 def",
+            b"1 begincodespacerange <0000> <FFFF> endcodespacerange",
+            *blocks,
+            b"endcmap CMapName currentdict /CMap defineresource pop end end",
+        ]
+    )
 
 
-def pdf(image: np.ndarray, lines: list[dict[str, Any]], dpi: int = _PDF_DPI) -> bytes:
+def pdf(image: np.ndarray, lines: list[dict[str, Any]]) -> bytes:
     """A one-page PDF: the `[h, w, 3]` uint8 image (JPEG) and each line's text invisible over its box.
 
-    Render mode 3, Helvetica (WinAnsi: other characters become `?`), stretched to the box width: selectable and
+    The page is A4 high at most (at least `_PDF_DPI`). Render mode 3 in a font of 0.5 em wide glyphs (no glyph data:
+    the text is never drawn), stretched to the box width, any Unicode text through its ToUnicode map: selectable and
     searchable.
     """
     from PIL import Image  # noqa: PLC0415 - only the PDF and image saves need it
 
     h, w = image.shape[:2]
-    k = 72 / dpi
+    k = 72 / max(_PDF_DPI, max(h, w) / _A4_INCH)
     pw, ph = w * k, h * k
     buf = io.BytesIO()
     Image.fromarray(image).save(buf, "JPEG", quality=90)
     jpeg = buf.getvalue()
+    cid: dict[str, int] = {}
     ops = [f"q {pw:.2f} 0 0 {ph:.2f} 0 0 cm /Im0 Do Q BT 3 Tr".encode()]
     for line in lines:
-        if not line["text"].strip():
+        text = line["text"]
+        if not text.strip():
             continue
         q = np.asarray(line["quad"], np.float64)
         (x0, y0), (x1, y1) = q.min(0), q.max(0)
         size = max((y1 - y0) * k, 1.0)
-        stretch = 100 * (x1 - x0) * k / (0.5 * size * len(line["text"]))  # Helvetica: about 0.5 em per character
-        pos = f"/F1 {size:.2f} Tf {stretch:.1f} Tz 1 0 0 1 {x0 * k:.2f} {ph - y1 * k + 0.2 * size:.2f} Tm ("
-        ops.append(pos.encode() + _pdf_text(line["text"]) + b") Tj")
+        stretch = 100 * (x1 - x0) * k / (0.5 * size * len(text))  # every glyph 0.5 em wide (/DW 500)
+        pos = f"/F1 {size:.2f} Tf {stretch:.1f} Tz 1 0 0 1 {x0 * k:.2f} {ph - y1 * k + 0.2 * size:.2f} Tm <"
+        ops.append(pos.encode() + b"".join(b"%04X" % cid.setdefault(c, len(cid) + 1) for c in text) + b"> Tj")
     content = b"\n".join([*ops, b"ET"])
+    cmap = _to_unicode(list(cid))
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -457,7 +556,19 @@ def pdf(image: np.ndarray, lines: list[dict[str, Any]], dpi: int = _PDF_DPI) -> 
         b"<< /Length %d >>\nstream\n%s\nendstream" % (len(content), content),
         b"<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8"
         b" /Filter /DCTDecode /Length %d >>\nstream\n%s\nendstream" % (w, h, len(jpeg), jpeg),
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        (
+            b"<< /Type /Font /Subtype /Type0 /BaseFont /GlyphLessFont /Encoding /Identity-H /DescendantFonts [7 0 R]"
+            b" /ToUnicode 8 0 R >>"
+        ),
+        (
+            b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /GlyphLessFont /CIDToGIDMap /Identity /DW 500"
+            b" /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 9 0 R >>"
+        ),
+        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(cmap), cmap),
+        (
+            b"<< /Type /FontDescriptor /FontName /GlyphLessFont /Flags 5 /FontBBox [0 0 500 1000] /ItalicAngle 0"
+            b" /Ascent 1000 /Descent 0 /CapHeight 1000 /StemV 80 >>"
+        ),
     ]
     out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
     offsets = []
