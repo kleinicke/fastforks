@@ -21,7 +21,11 @@ Results: `results/2026-11-27_comfyui_validation*.md`, `results/2026-11-27_comfyu
   several GB on the GPU.
 - Decisions to confirm with the maintainer: units decided: `m` / `mm`, default `m`; GLB paths relative to
   ComfyUI's output folder for Preview 3D; Stabilize `borders` is all zero in crop mode (documented, by design);
-  document scanner (#7) approved, in progress (UVDoc / PP-LCNet ports, plus tapirscan code scanner).
+  document scanner (#7) approved, in progress (UVDoc / PP-LCNet ports, plus tapirscan code scanner). Adversarial
+  review (017 `results/2026-11-28_scanner_review.md`) fixed: page corners outside the photo, dark backgrounds,
+  non-documents being turned, CJK lost in the PDF, PDF pages 2.6 x A4, and save into a missing folder. Still open
+  (documented): one page and one column per photo, close-ups with cut corners, curved pages without `dewarp`,
+  BiRefNet lite missing dense tables, EXIF not applied, small pages misread, 1D codes need about 2 px per bar.
 - Video, locate and effect nodes (pipelines 3a, 3b, 4; reviews in `results/2026-11-27_pipelines_review3a.md`,
   `_review3b.md`, `_review4.md`):
   - `msda` (Grounding DINO), `pose_warp` (RTMPose), `box_nms` (RetinaFace) are on HF (unchanged since v0.3.0); the
