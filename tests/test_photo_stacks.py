@@ -91,6 +91,27 @@ def _psnr(a: torch.Tensor, b: torch.Tensor) -> float:
     return float(-10 * torch.log10((a - b).square().mean()))
 
 
+# --- pyramid -----------------------------------------------------------------------------------------------------
+
+
+def test_pyramid_resampling_matches_the_burt_adelson_filters() -> None:
+    """`downsample` = 5-tap binomial at every second pixel, `upsample` = the zero-inserted expand (x4), edges
+    repeated; a full blend of one image with any weights gives the image back."""
+    x = torch.rand(2, 3, 20, 26, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    k = torch.tensor(st._KERNEL, dtype=torch.float64)
+    blur = tf.pad(x.reshape(6, 1, 20, 26), (2, 2, 2, 2), mode="replicate")
+    blur = tf.conv2d(tf.conv2d(blur, k.view(1, 1, 1, 5)), k.view(1, 1, 5, 1)).reshape(2, 3, 20, 26)
+    assert torch.allclose(st.downsample(x), blur[..., ::2, ::2], atol=1e-12)
+    zero = torch.zeros(6, 1, 40, 52, dtype=torch.float64)
+    zero[..., ::2, ::2] = 4 * x.reshape(6, 1, 20, 26)
+    up = tf.conv2d(tf.conv2d(tf.pad(zero, (2, 2, 2, 2)), k.view(1, 1, 1, 5)), k.view(1, 1, 5, 1)).reshape(
+        x.shape[0], 3, 40, 52
+    )
+    assert torch.allclose(st.upsample(x)[..., 2:-2, 2:-2], up[..., 2:-2, 2:-2], atol=1e-12)
+    one = x[:1].float()
+    assert torch.allclose(st.blend(one, torch.rand(1, 20, 26) + 0.1), one[0], atol=1e-5)
+
+
 # --- exposure brackets -------------------------------------------------------------------------------------------
 
 

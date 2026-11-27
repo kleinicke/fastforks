@@ -22,6 +22,14 @@ Fits on points and depth maps (plain PyTorch, any device)::
     box = g.oriented_box(cloud, mask=object_mask, up=plane.normal)  # box.center, .axes, .size, .corners()
     X = g.triangulate(tracks, projections)  # DLT: [V, N, 2] pixels, [V, 3, 4] cameras K [R | t] -> [N, 3]
 
+Point-cloud registration (FPFH + spatial-compatibility consensus + point-to-plane ICP, GPU or CPU)::
+
+    xyz_a, rgb_a = g.read_ply("scan_a.ply")
+    reg = g.register(xyz_a, xyz_b)  # global, any start pose: xyz_b ~ reg.R @ a + reg.t; reg.matrix, reg.apply(xyz_a)
+    reg = g.icp(xyz_a, xyz_b, threshold=0.05, init=reg.matrix)  # local refinement from a rough pose
+
+Each cloud's origin should be its sensor position (as for a depth-map cloud): normals are oriented towards it.
+
 Uncalibrated pairs (no intrinsics, used by `stereo.from_photos`)::
 
     H1, H2, size, mirrored = g.rectify_uncalibrated(F, inliers1, inliers2, (h, w))  # Hartley's method
@@ -59,8 +67,9 @@ from fastforks.stereo.geometry.fit import (
 )
 from fastforks.stereo.geometry.homography import rectify_uncalibrated, warp_homography
 from fastforks.stereo.geometry.mesh import Mesh, marching_cubes
-from fastforks.stereo.geometry.ply import write_las, write_ply
+from fastforks.stereo.geometry.ply import read_ply, write_las, write_ply
 from fastforks.stereo.geometry.rectify import Rectification, rectify
+from fastforks.stereo.geometry.register import Registration, icp, register
 from fastforks.stereo.geometry.rig import PointCloud, RectifiedRig, StereoRig
 
 __all__ = [
@@ -82,6 +91,7 @@ __all__ = [
     "PointCloud",
     "Rectification",
     "RectifiedRig",
+    "Registration",
     "ScaleShift",
     "Sim3",
     "StereoRig",
@@ -89,11 +99,14 @@ __all__ = [
     "camera",
     "fit_plane",
     "fit_scale_shift",
+    "icp",
     "marching_cubes",
     "oriented_box",
     "read_calib",
+    "read_ply",
     "rectify",
     "rectify_uncalibrated",
+    "register",
     "triangulate",
     "umeyama",
     "warp_homography",

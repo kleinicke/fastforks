@@ -1,4 +1,6 @@
-"""Camera and rig calibration from checkerboard photos: corners on the GPU, Zhang + Levenberg-Marquardt in float64.
+"""Camera and rig calibration from checkerboard or ChArUco photos.
+
+Corners on the GPU, Zhang + Levenberg-Marquardt in float64.
 
 ```python
 from fastforks import calibration
@@ -10,6 +12,9 @@ cal.save("camera.yaml")        # OpenCV FileStorage; "ros" / "kalibr" too
 rig = calibration.calibrate_rig(["left/", "right/"], board=(9, 6), square=0.025)
 stereo = rig.stereo()          # stereo.geometry.StereoRig -> geometry.rectify(stereo)
 rig.save("stereo.yaml")        # K1 D1 K2 D2 R T, read back by stereo.geometry.read_calib
+
+board = calibration.Charuco((11, 8), square=0.03, marker=0.022, dictionary="5x5_100")  # as cv2.aruco.CharucoBoard
+cal = calibration.calibrate_board("charuco_photos/", board)  # partly visible boards count too
 ```
 """
 
@@ -29,21 +34,23 @@ import torch
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, to_rgb_batches
 from fastforks._core.model import resolve_device
-from fastforks.calibration import _board
+from fastforks.calibration import _board, _charuco
 from fastforks.calibration import _solve as sv
+from fastforks.calibration._charuco import Charuco
 from fastforks.stereo.geometry.calib_write import WriteFormat, write_calib
 from fastforks.stereo.geometry.cameras import KB4, Camera, Pinhole, PinholeOpenCV, camera
 from fastforks.stereo.geometry.rig import StereoRig
 
 BoardModel = Literal["pinhole", "radtan", "opencv", "kb4"]
 Images = Sequence[ImageLike] | np.ndarray | torch.Tensor | str | os.PathLike[str]
+Board = tuple[int, int] | Charuco
 _MIN_VIEWS = 3
 _OUTLIER = 4.0  # a view whose RMS is above this many times the median (and above 1 px) is left out
 
 
 @dataclass
 class BoardCalibration:
-    """A camera calibrated from checkerboard views.
+    """A camera calibrated from board views.
 
     Attributes:
         camera: The camera (`stereo.geometry` model: `pinhole`, `pinhole-opencv` or `kb4`).
@@ -51,7 +58,8 @@ class BoardCalibration:
         rms: RMS reprojection error over the used views, pixels.
         view_rms: `[V]` RMS per used view.
         used: `[n_images]` bool: the board was found and the view kept.
-        corners: Per input image the corners `[cols * rows, 2]` (pixels; row-major, OpenCV order) or None.
+        corners: Per input image the corners `[cols * rows, 2]` (pixels; row-major, OpenCV order; ChArUco: NaN rows
+            for corners not seen) or None.
         rotations: `[V, 3, 3]` board-to-camera rotations of the used views.
         translations: `[V, 3]` board-to-camera translations, in the unit of `square`.
         std: One standard deviation of each intrinsic (`fx fy cx cy` and the coefficients) from the covariance.
@@ -178,35 +186,37 @@ def _gray(images: Images, device: torch.device, what: str, *, one_ok: bool = Fal
     return torch.cat([(0.299 * f[:, :1] + 0.587 * f[:, 1:2] + 0.114 * f[:, 2:]).clamp_(0, 1) for f in frames])
 
 
-def _board_size(board: tuple[int, int]) -> tuple[int, int]:
+def _board_size(board: Board) -> tuple[int, int]:
+    if isinstance(board, Charuco):
+        return board.corners
     try:
         cols, rows = (int(v) for v in board)
     except (TypeError, ValueError):
         cols = rows = 0
     if cols < 2 or rows < 2:  # noqa: PLR2004
-        msg = f"board must be (columns, rows) of inner corners, both >= 2, got {board!r}"
+        msg = f"board must be (columns, rows) of inner corners, both >= 2, or a Charuco, got {board!r}"
         raise InputError(msg)
     return cols, rows
 
 
-def find_board(
-    images: Images, board: tuple[int, int], *, device: str | torch.device | None = None
-) -> list[np.ndarray | None]:
-    """Checkerboard corners of each image.
+def find_board(images: Images, board: Board, *, device: str | torch.device | None = None) -> list[np.ndarray | None]:
+    """Checkerboard or ChArUco corners of each image.
 
     Args:
         images: One image, paths, arrays / tensors, a `[N, ...]` batch or a folder (one size).
-        board: `(columns, rows)` of inner corners, as `cv2.findChessboardCorners`' `patternSize`.
+        board: `(columns, rows)` of inner corners, as `cv2.findChessboardCorners`' `patternSize`, or a `Charuco`.
         device: Where the detection runs; default CUDA when present.
 
     Returns:
         Per image `[columns * rows, 2]` float64 pixel corners in OpenCV's row-major order, or None where the
-        whole board was not found. Corner 0 is next to a dark outer square when `columns + rows` is odd (use such
-        a board for rigs: the order is then the same in every camera).
+        board was not found. Checkerboard: the whole board; corner 0 is next to a dark outer square when
+        `columns + rows` is odd (use such a board for rigs: the order is then the same in every camera).
+        ChArUco: the corners seen (NaN rows for the others; at least 8, next to 2 decoded markers), row `i` is
+        OpenCV's corner id `i` in every camera.
     """
     size = _board_size(board)
     gray = _gray(images, resolve_device(device), "images", one_ok=True)
-    return _board.find(gray, size)
+    return _charuco.find(gray, board) if isinstance(board, Charuco) else _board.find(gray, size)
 
 
 def _model_list(model: BoardModel | Sequence[BoardModel], n: int) -> list[str]:
@@ -309,7 +319,7 @@ def _drop_outliers(
 ) -> tuple[sv.State, sv.Problem, np.ndarray, torch.Tensor]:
     """Leave out views whose RMS is far above the median (a misdetected board), with a warning; re-solve."""
     r, _ = sv.residuals(prob, st, jacobian=False)
-    rms = r.square().sum(-1).mean(-1).sqrt().numpy()
+    rms = _rms(r.square().sum(-1), prob.uv, -1).numpy()
     keep = (rms <= max(_OUTLIER * float(np.median(rms)), 1.0)) | (rms <= 1.0)
     if keep.all() or keep.sum() < _MIN_VIEWS:
         return st, prob, np.ones(n_views, dtype=bool), h
@@ -327,7 +337,20 @@ def _drop_outliers(
     return st, prob, keep, h
 
 
-def _object_points(board: tuple[int, int], square: float) -> np.ndarray:
+def _rms(e2: torch.Tensor, uv: torch.Tensor, dim: int | None = None) -> torch.Tensor:
+    """RMS of the squared errors `e2 [O, N]` over the corners seen (`uv` finite), per view (`dim=-1`) or all."""
+    seen = torch.isfinite(uv).all(-1).to(e2.dtype)
+    if dim is None:
+        return (e2.sum() / seen.sum().clamp_min(1)).sqrt()
+    return (e2.sum(dim) / seen.sum(dim).clamp_min(1)).sqrt()
+
+
+def _object_points(board: Board, square: float | None) -> np.ndarray:
+    if isinstance(board, Charuco):
+        if square is not None:
+            msg = "square: a Charuco board has its own square (and marker) size; leave square out"
+            raise InputError(msg)
+        return board.object_points()
     try:
         sq = float(square)
     except (TypeError, ValueError):
@@ -342,19 +365,21 @@ def _object_points(board: tuple[int, int], square: float) -> np.ndarray:
 
 def calibrate_board(
     images: Images,
-    board: tuple[int, int],
-    square: float,
+    board: Board,
+    square: float | None = None,
     *,
     model: BoardModel = "opencv",
     device: str | torch.device | None = None,
 ) -> BoardCalibration:
-    """Calibrate one camera from photos of a checkerboard (Zhang's method + Levenberg-Marquardt).
+    """Calibrate one camera from photos of a checkerboard or a ChArUco board (Zhang's method + Levenberg-Marquardt).
 
     Args:
-        images: 3 or more photos (paths, arrays, a `[N, ...]` batch or a folder; one size) of a flat checkerboard
-            in different poses, tilted, covering the corners of the image too.
-        board: `(columns, rows)` of inner corners (a board of 10 x 7 squares is `(9, 6)`).
-        square: Side length of one square, in the unit wanted for the translations (e.g. metres).
+        images: 3 or more photos (paths, arrays, a `[N, ...]` batch or a folder; one size) of a flat board in
+            different poses, tilted, covering the corners of the image too.
+        board: `(columns, rows)` of inner corners (a board of 10 x 7 squares is `(9, 6)`), or a `Charuco` (its
+            corners count where only part of the board is seen: better coverage of the image corners).
+        square: Checkerboard: side length of one square, in the unit wanted for the translations (e.g. metres);
+            leave it out for a `Charuco`.
         model: `"opencv"` (`k1 k2 p1 p2 k3`, as `cv2.calibrateCamera`), `"radtan"` (`k1 k2 p1 p2`: `k3` fixed at
             0, Kalibr / `CALIB_FIX_K3`, fewer views needed), `"pinhole"` (no distortion) or `"kb4"`
             (fisheye, `cv2.fisheye.calibrate`).
@@ -364,8 +389,7 @@ def calibrate_board(
         The calibration; views whose error is far above the others are left out with a `UserWarning`.
 
     Raises:
-        InputError: Fewer than 3 images with the whole board, a bad board / square / model, images of different
-            sizes.
+        InputError: Fewer than 3 images with the board, a bad board / square / model, images of different sizes.
     """
     out = _calibrate([images], board, square, model, device, single=True)
     assert isinstance(out, BoardCalibration)  # noqa: S101 - single=True
@@ -374,8 +398,8 @@ def calibrate_board(
 
 def calibrate_rig(
     cameras: Sequence[Images],
-    board: tuple[int, int],
-    square: float,
+    board: Board,
+    square: float | None = None,
     *,
     model: BoardModel | Sequence[BoardModel] = "opencv",
     device: str | torch.device | None = None,
@@ -385,11 +409,12 @@ def calibrate_rig(
     Args:
         cameras: Per camera the photos (as `calibrate_board`), the same number for each camera: photo `i` of every
             camera is taken at the same moment. Not every camera has to see the board in every photo, but each
-            needs 3 or more photos with the whole board and at least one shared with camera 0.
+            needs 3 or more photos with the board and at least one shared with camera 0.
         board: `(columns, rows)` of inner corners; use one with `columns + rows` odd (e.g. `(9, 6)`), so the
-            corner order is the same in all cameras.
-        square: Side length of one square; the translations come out in this unit (metres for
-            `stereo.geometry`).
+            corner order is the same in all cameras. Or a `Charuco`: the markers name the corners, and each
+            camera may see a different part of the board.
+        square: Checkerboard: side length of one square; the translations come out in this unit (metres for
+            `stereo.geometry`). Leave it out for a `Charuco` (its unit counts).
         model: One model for all cameras or one per camera (see `calibrate_board`).
         device: Where the corner detection runs.
 
@@ -410,15 +435,15 @@ def calibrate_rig(
 
 def _calibrate(  # noqa: PLR0913 - the shared body of both entry points
     sets: list[Images],
-    board: tuple[int, int],
-    square: float,
+    board: Board,
+    square: float | None,
     model: BoardModel | Sequence[BoardModel],
     device: str | torch.device | None,
     *,
     single: bool,
 ) -> BoardCalibration | RigCalibration:
     size = _board_size(board)
-    obj = _object_points(size, square)
+    obj = _object_points(board, square)
     models = _model_list(model, len(sets))
     dev = resolve_device(device)
     seconds: dict[str, float] = {"load": 0.0, "detect": 0.0}
@@ -427,7 +452,7 @@ def _calibrate(  # noqa: PLR0913 - the shared body of both entry points
         t0 = time.perf_counter()
         gray = _gray(images, dev, "images" if single else f"camera {i} photos")
         t1 = time.perf_counter()
-        corners.append(_board.find(gray, size))
+        corners.append(_charuco.find(gray, board) if isinstance(board, Charuco) else _board.find(gray, size))
         sizes.append((int(gray.shape[-2]), int(gray.shape[-1])))
         seconds["load"] += t1 - t0
         seconds["detect"] += time.perf_counter() - t1
@@ -444,7 +469,10 @@ def from_corners(  # noqa: PLR0913, PLR0917 - the detections and the setup
     *,
     single: bool,
 ) -> BoardCalibration | RigCalibration:
-    """The solve of `calibrate_board` / `calibrate_rig` on given corners (per camera, per view; `sizes` (h, w))."""
+    """The solve of `calibrate_board` / `calibrate_rig` on given corners.
+
+    Corners per camera, per view (NaN rows: not seen); `sizes` (h, w).
+    """
     seconds = dict(seconds or {})
     n = board[0] * board[1]
     for cam in corners:
@@ -460,16 +488,16 @@ def from_corners(  # noqa: PLR0913, PLR0917 - the detections and the setup
     t0 = time.perf_counter()
     prob, st, h, used = _solve_rig(corners, models, sizes, obj)
     r, _ = sv.residuals(prob, st, jacobian=False)
-    e2 = r.square().sum(-1)  # [O, N]
+    e2 = r.square().sum(-1)  # [O, N], 0 for corners not seen
     seconds["solve"] = time.perf_counter() - t0
     cams = [_camera(m, st.intr[c], sizes[c]) for c, m in enumerate(models)]
-    rms = float(e2.mean().sqrt())
+    rms = float(_rms(e2, prob.uv))
     if single:
         return BoardCalibration(
             camera=cams[0],
             model=models[0],
             rms=rms,
-            view_rms=e2.mean(-1).sqrt().numpy(),
+            view_rms=_rms(e2, prob.uv, -1).numpy(),
             used=used[:, 0],
             corners=corners[0],
             rotations=st.view_r.numpy(),
@@ -477,7 +505,7 @@ def from_corners(  # noqa: PLR0913, PLR0917 - the detections and the setup
             std=_std(prob, h, models[0], e2),
             seconds=seconds,
         )
-    cam_rms = np.array([float(e2[prob.cam == c].mean().sqrt()) for c in range(len(corners))])
+    cam_rms = np.array([float(_rms(e2[prob.cam == c], prob.uv[prob.cam == c])) for c in range(len(corners))])
     return RigCalibration(cams, st.cam_r.numpy(), st.cam_t.numpy(), rms, cam_rms, used, corners, seconds)
 
 
@@ -490,7 +518,7 @@ def _std(prob: sv.Problem, h: torch.Tensor, model: str, e2: torch.Tensor) -> dic
     free = torch.ones(h.shape[0], dtype=torch.bool)
     free[4 + n_coef : width] = False
     hf = h[free][:, free]
-    dof = max(int(e2.numel()) * 2 - int(free.sum()), 1)
+    dof = max(int(torch.isfinite(prob.uv).all(-1).sum()) * 2 - int(free.sum()), 1)
     sigma2 = float(e2.sum()) / dof
     try:
         cov = torch.linalg.inv(hf) * sigma2

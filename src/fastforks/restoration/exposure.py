@@ -266,21 +266,30 @@ def _ghosts(lin: torch.Tensor, weight: torch.Tensor, times: torch.Tensor, ref: i
         mid = sel.median()
         spread = 1.4826 * (sel - mid).abs().median()  # the camera curve's and the noise's own deviation
         moved[i] = ((d - mid).abs() > max(_GHOST, 5 * float(spread))) & both[i]
-    r = max(2, min(h, w) // 200)
-    moved = tf.max_pool2d(moved[:, None].float(), 2 * r + 1, 1, r)[:, 0] > 0
+    moved = st.dilate(moved, max(2, min(h, w) // 200))
     return moved & (weight[ref] > 0)[None]  # where the reference clips, it has nothing to offer instead
 
 
 def _fuse(frames: torch.Tensor, keep: torch.Tensor, ref: int) -> torch.Tensor:
     """Mertens' exposure fusion: contrast x saturation x well-exposedness weights, Laplacian pyramid blend."""
-    grey = st.luminance(frames)[:, None]
-    lap = torch.tensor([[0.0, 1, 0], [1, -4, 1], [0, 1, 0]], device=frames.device)[None, None]
-    contrast = tf.conv2d(tf.pad(grey, (1, 1, 1, 1), mode="replicate"), lap).abs()[:, 0]
-    saturation = frames.std(1)
-    exposed = torch.exp(-((frames - 0.5) ** 2) / (2 * _SIGMA**2)).prod(1)
-    weight = (contrast * saturation * exposed + 1e-12) * keep
+    weight = torch.stack([_mertens(f) for f in frames]) * keep  # one frame at a time: N x less temporary memory
     weight[ref] += 1e-10  # where nothing else is valid: the reference
     return st.blend(frames, weight)
+
+
+def _mertens(frame: torch.Tensor) -> torch.Tensor:
+    """`[H, W]` weight of a `[3, H, W]` frame: |3x3 Laplacian| x colour std x Gaussian well-exposedness.
+
+    Written as slices and channel sums: `Tensor.std(0)` and a 3x3 conv are 10x slower on the CPU.
+    """
+    grey = st.luminance(frame)
+    p = tf.pad(grey[None, None], (1, 1, 1, 1), mode="replicate")[0, 0]
+    contrast = (p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:] - 4 * grey).abs()
+    d = frame - frame.mean(0)
+    saturation = (d * d).sum(0).mul(0.5).sqrt()  # the unbiased std of R, G, B
+    e = frame - 0.5
+    exposed = torch.exp((e * e).sum(0) * (-0.5 / _SIGMA**2))
+    return contrast * saturation * exposed + 1e-12
 
 
 def _radiance(

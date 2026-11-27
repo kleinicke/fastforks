@@ -264,6 +264,48 @@ def test_geometry_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
     assert dense.shape == (1, 16, 16, 3)  # the stub's depth size
 
 
+def test_register_clouds_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """Register clouds: PLYs from the input folder, the transform as JSON, the merged PLY in the output folder."""
+    geo = pack.nodes_geometry if hasattr(pack, "nodes_geometry") else pack.nodes.nodes_geometry
+    fp = sys.modules["folder_paths"]
+    monkeypatch.setattr(fp, "get_output_directory", lambda: str(tmp_path / "out"), raising=False)
+    monkeypatch.setattr(fp, "get_input_directory", lambda: str(tmp_path / "in"), raising=False)
+    mm = sys.modules["comfy.model_management"]
+    monkeypatch.setattr(mm, "get_torch_device", lambda: torch.device("cpu"), raising=False)
+    node = pack.NODE_CLASS_MAPPINGS["FastforksRegisterClouds"]
+    spec = node.INPUT_TYPES()
+    assert all("tooltip" in opts for _, opts in spec["required"].values())
+    assert len(node.OUTPUT_TOOLTIPS) == len(node.RETURN_TYPES)
+    assert "FastforksRegisterClouds" in pack.commercial.NODE_CLASS_MAPPINGS
+    gen = torch.Generator().manual_seed(0)
+    u = torch.rand(800, 2, generator=gen)
+    cloud = torch.stack([u[:, 0], u[:, 1], 0.3 * torch.sin(4 * u[:, 0]) * torch.cos(3 * u[:, 1])], 1)
+    (tmp_path / "in").mkdir()
+    rgb = torch.full((800, 3), 200, dtype=torch.uint8)
+    fastforks.stereo.geometry.write_ply(tmp_path / "in" / "a.ply", cloud, rgb)
+    fastforks.stereo.geometry.write_ply(tmp_path / "in" / "b.ply", cloud + torch.tensor([0.02, 0.0, 0.0]), rgb)
+    kw = {"source_file": "a.ply", "target_file": "b.ply", "filename_prefix": "reg/scan"}
+    text, path = geo.RegisterClouds().run(mode="icp", voxel=0.02, **kw)
+    out = json.loads(text)
+    assert abs(out["matrix"][0][3] - 0.02) < 0.005
+    assert Path(path).parent == tmp_path / "out" / "reg"
+    xyz, colors = fastforks.stereo.geometry.read_ply(path)
+    assert xyz.shape == (1600, 3) and colors is not None  # noqa: PT018
+    seen: dict[str, Any] = {}
+
+    def register(a: torch.Tensor, b: torch.Tensor, *, voxel: float | None) -> Any:
+        seen.update(voxel=voxel, n=len(a))
+        r, t = torch.eye(3), torch.zeros(3)
+        return fastforks.stereo.geometry.Registration(r, t, torch.tensor(0.5), torch.tensor(0.01), torch.tensor(42))
+
+    monkeypatch.setattr(geo.geometry, "register", register)
+    text, _ = geo.RegisterClouds().run(mode="global", voxel=0.0, **kw)
+    assert (seen, json.loads(text)["matches"]) == ({"voxel": None, "n": 800}, 42)
+    (tmp_path / "in" / "c.ply").write_text("nope")
+    with pytest.raises(Exception, match="not a PLY"):
+        geo.RegisterClouds().run(mode="global", voxel=0.0, **(kw | {"target_file": "c.ply"}))
+
+
 def test_volume_node_runs(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
     """VolumeSegment reads a file, writes labels into the output folder and previews one labelled slice."""
     import sys  # noqa: PLC0415
@@ -1557,7 +1599,10 @@ def test_calibrate_board_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_pa
             save=save,
         )
 
-    monkeypatch.setattr(mod, "calibration", SimpleNamespace(calibrate_board=board, calibrate_rig=rig))
+    from fastforks.calibration import Charuco  # noqa: PLC0415 - next to its use
+
+    namespace = SimpleNamespace(calibrate_board=board, calibrate_rig=rig, Charuco=Charuco)
+    monkeypatch.setattr(mod, "calibration", namespace)
     kw = {"columns": 2, "rows": 2, "square_mm": 30.0, "camera_model": "kb4"}
     preview, text = mod.CalibrateBoard().run(images=torch.rand(3, 6, 8, 3), save_as="ros", **kw)
     assert (seen["board"], seen["square"], seen["model"], len(seen["photos"])) == ((2, 2), 0.03, "kb4", 3)
@@ -1579,6 +1624,12 @@ def test_calibrate_board_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_pa
     )
     with pytest.raises(ValueError, match="needs at least 3 photos"):
         mod.CalibrateBoard().run(images=torch.rand(2, 6, 8, 3), save_as="none", **kw)
+    corners[0][1] = np.nan  # ChArUco: corners not seen are NaN
+    kw |= {"columns": 4, "rows": 3, "board": "charuco", "marker_mm": 20.0, "dictionary": "4x4_50"}
+    preview, _ = mod.CalibrateBoard().run(images=torch.rand(3, 6, 8, 3), save_as="none", **kw)
+    assert seen["board"] == Charuco((4, 3), 0.03, 0.02, "4x4_50")
+    assert seen["square"] is None
+    assert preview.shape == (3, 6, 8, 3)
 
 
 def test_merge_photos_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811

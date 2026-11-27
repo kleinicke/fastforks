@@ -125,8 +125,11 @@ class Cands:
     side: np.ndarray
 
 
-def candidates(img: torch.Tensor, keep: int) -> list[Cands]:
-    """Corner candidates of a batch `[B, 1, h, w]` at detection size, per image."""
+def candidates(img: torch.Tensor, keep: int, side: float = 0.2) -> list[Cands]:
+    """Corner candidates of a batch `[B, 1, h, w]` at detection size, per image.
+
+    `side`: how far from a link the edge test looks, as a fraction of the link's length (see `_edge_sides`).
+    """
     resp = saddle_response(img)
     peak = _local_max(resp, 3)
     resp = torch.where((resp == peak) & (resp > 0), resp, torch.zeros_like(resp))
@@ -151,28 +154,31 @@ def candidates(img: torch.Tensor, keep: int) -> list[Cands]:
         contrast = torch.where(ok2, contrast2, contrast)
         ok = ok | ok2
     good = ok & (score > 0.1 * score.amax(1, keepdim=True).clamp_min(1e-12))
-    nbr, side = _edge_sides(blurred, xy, good)
+    nbr, sides = _edge_sides(blurred, xy, good, side)
     xy, dirs, weight = xy.double().cpu().numpy(), dirs.double().cpu().numpy(), (contrast * score).cpu().numpy()
-    contrast, good, nbr, side = (
+    contrast, good, nbr, sides = (
         contrast.double().cpu().numpy(),
         good.cpu().numpy(),
         nbr.cpu().numpy(),
-        side.cpu().numpy(),
+        sides.cpu().numpy(),
     )
     out = []
     for b, g in enumerate(good):
         n = int(g.sum())
         local = np.cumsum(g) - 1  # candidate index -> index among the good ones
         k = min(nbr.shape[-1], max(n - 1, 0))  # the good neighbours come first (bad ones are infinitely far)
-        out.append(Cands(xy[b][g], dirs[b][g], weight[b][g], contrast[b][g], local[nbr[b][g, :k]], side[b][g, :k]))
+        out.append(Cands(xy[b][g], dirs[b][g], weight[b][g], contrast[b][g], local[nbr[b][g, :k]], sides[b][g, :k]))
     return out
 
 
-def _edge_sides(blurred: torch.Tensor, xy: torch.Tensor, good: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+def _edge_sides(
+    blurred: torch.Tensor, xy: torch.Tensor, good: torch.Tensor, side: float
+) -> tuple[torch.Tensor, torch.Tensor]:
     """The `_KNN` nearest good candidates of each candidate and the side differences across each segment.
 
-    At a quarter and three quarters of the segment: the image on its left minus on its right, a fifth of the segment
-    length (at least 1 px) away. Computed on the device, so the image never goes to the host.
+    At a quarter and three quarters of the segment: the image on its left minus on its right, `side` times the
+    segment length (at least 1 px) away (ChArUco: inside the white margin around the markers). Computed on the
+    device, so the image never goes to the host.
     """
     b, n = good.shape
     dist = torch.cdist(xy, xy)
@@ -182,7 +188,7 @@ def _edge_sides(blurred: torch.Tensor, xy: torch.Tensor, good: torch.Tensor) -> 
     nbr = dist.topk(k, -1, largest=False).indices  # [b, n, k], nearest first
     seg = torch.gather(xy, 1, nbr.reshape(b, -1, 1).expand(-1, -1, 2)).reshape(b, n, k, 2) - xy[:, :, None]
     length = seg.norm(dim=-1, keepdim=True).clamp_min(1e-9)
-    normal = torch.stack((-seg[..., 1], seg[..., 0]), -1) / length * (0.2 * length).clamp_min(1.0)
+    normal = torch.stack((-seg[..., 1], seg[..., 0]), -1) / length * (side * length).clamp_min(1.0)
     frac = torch.tensor([0.25, 0.75], device=xy.device, dtype=xy.dtype)[:, None]
     mid = xy[:, :, None, None] + frac * seg[:, :, :, None]  # [b, n, k, 2, 2]
     vals = _sample(blurred, torch.stack((mid + normal[:, :, :, None], mid - normal[:, :, :, None]), -2))
@@ -474,31 +480,39 @@ def _outer_bright(g: np.ndarray, img: torch.Tensor) -> bool:
 def refine_corners(img: torch.Tensor, xy: np.ndarray, half: int | np.ndarray, iterations: int = 20) -> np.ndarray:
     """Sub-pixel corners `[B, n, 2]` of `img [B, 1, H, W]` (full size) from `xy [B, n, 2]`.
 
-    Foerstner's gradient-orthogonality fixed point, Gaussian-weighted, in a `(2 half + 1)^2` window (as
-    `cv2.cornerSubPix`); `half` is one size or one per image.
+    Foerstner's gradient-orthogonality fixed point (as `cv2.cornerSubPix`) on the pixel grid: central-difference
+    gradients at whole pixels, never interpolated (interpolated samples pull corners towards pixel centres by up to
+    0.03 px), weighted by a Gaussian around the estimate that fades out over one pixel at the window edge, so the
+    weights move smoothly with it. The window is `(2 half + 1)^2`; `half` is one size, one per image `[B]` or one per
+    corner `[B, n]`.
     """
     dev = img.device
-    halves = np.broadcast_to(np.asarray(half), (xy.shape[0],))
-    top = int(halves.max())
-    o = torch.arange(-top, top + 1, device=dev, dtype=torch.float32)
+    b_, h, w = img.shape[0], img.shape[-2], img.shape[-1]
+    halves = np.asarray(half)
+    halves = np.broadcast_to(halves, xy.shape[:2]) if halves.ndim == 2 else np.broadcast_to(halves, (xy.shape[0],))  # noqa: PLR2004
+    top = int(halves.max()) + 1
+    o = torch.arange(-top, top + 1, device=dev)
     oy, ox = torch.meshgrid(o, o, indexing="ij")
-    off = torch.stack((ox, oy), -1).reshape(-1, 2)  # [W, 2]
-    hb = torch.from_numpy(halves.astype(np.float32)).to(dev)[:, None, None]  # [B, 1, 1]
-    inside = (off.abs() <= hb[..., None]).all(-1)  # [B, 1, W]: each image's own window
-    wgt = torch.exp(-(off * off).sum(-1) / (2 * (0.5 * hb + 0.5) ** 2)) * inside
-    p0 = torch.from_numpy(xy).to(dev, torch.float32)
+    off = torch.stack((ox, oy), -1).reshape(-1, 2)  # [W, 2] whole-pixel offsets
+    hb = torch.from_numpy(halves.astype(np.float64).reshape(b_, -1)).to(dev)[..., None]  # [B, 1 | n, 1]
+    sigma2 = 2 * (0.5 * hb + 0.5) ** 2
+    pad = F.pad(img.double(), (1, 1, 1, 1), mode="replicate")[:, 0]
+    gx = (pad[:, 1:-1, 2:] - pad[:, 1:-1, :-2]).reshape(b_, -1)  # [B, H * W]
+    gy = (pad[:, 2:, 1:-1] - pad[:, :-2, 1:-1]).reshape(b_, -1)
+    p0 = torch.from_numpy(xy).to(dev, torch.float64)
     p = p0
-    # central differences one pixel either side (as cv2); half-pixel steps change their smoothing with the
-    # sub-pixel phase and cost ~50 % accuracy
-    ex, ey = torch.tensor([1.0, 0.0], device=dev), torch.tensor([0.0, 1.0], device=dev)
-    ox, oy = off[:, 0], off[:, 1]
     for _ in range(iterations):
-        q = p[..., None, :] + off  # [B, n, W, 2]
-        gx = _sample(img, q + ex) - _sample(img, q - ex)
-        gy = _sample(img, q + ey) - _sample(img, q - ey)
-        a, b, c = (wgt * gx * gx).sum(-1), (wgt * gx * gy).sum(-1), (wgt * gy * gy).sum(-1)
-        bx = (wgt * (gx * gx * ox + gx * gy * oy)).sum(-1)  # window-relative: float32 keeps sub-pixel precision
-        by = (wgt * (gx * gy * ox + gy * gy * oy)).sum(-1)
+        q = torch.round(p)[..., None, :].long() + off  # [B, n, W, 2]
+        valid = (q[..., 0] >= 0) & (q[..., 0] < w) & (q[..., 1] >= 0) & (q[..., 1] < h)
+        idx = (q[..., 1].clamp(0, h - 1) * w + q[..., 0].clamp(0, w - 1)).reshape(b_, -1)
+        ax = gx.gather(1, idx).reshape(q.shape[:-1])
+        ay = gy.gather(1, idx).reshape(q.shape[:-1])
+        d = q - p[..., None, :]  # [B, n, W, 2]
+        taper = (hb[..., None] + 0.5 - d.abs()).clamp(0, 1).prod(-1)  # 1 inside the window, 0 a pixel outside
+        wgt = torch.exp(-(d * d).sum(-1) / sigma2) * taper * valid
+        a, b, c = (wgt * ax * ax).sum(-1), (wgt * ax * ay).sum(-1), (wgt * ay * ay).sum(-1)
+        bx = (wgt * (ax * ax * d[..., 0] + ax * ay * d[..., 1])).sum(-1)  # relative to p: float64 keeps precision
+        by = (wgt * (ax * ay * d[..., 0] + ay * ay * d[..., 1])).sum(-1)
         det = a * c - b * b
         good = det > 1e-12 * (a + c).square().clamp_min(1e-20)
         new = p + torch.stack(((c * bx - b * by) / det, (a * by - b * bx) / det), -1)
@@ -506,9 +520,9 @@ def refine_corners(img: torch.Tensor, xy: np.ndarray, half: int | np.ndarray, it
         new = torch.where(good[..., None] & ((new - p0).abs() <= hb).all(-1, keepdim=True), new, p0)
         shift = (new - p).norm(dim=-1).max()
         p = new
-        if float(shift) < 1e-3:  # noqa: PLR2004 - converged to a thousandth of a pixel
+        if float(shift) < 1e-4:  # noqa: PLR2004 - converged to a ten-thousandth of a pixel
             break
-    return p.double().cpu().numpy()
+    return p.cpu().numpy()
 
 
 def find(gray: torch.Tensor, board: tuple[int, int]) -> list[np.ndarray | None]:
