@@ -791,6 +791,21 @@ def test_outputs_are_named_and_defaults_are_listed(pack: Any, monkeypatch: pytes
                 assert pack.nodes.model_id(inputs[name][1]["default"]) == want, (key, name)
 
 
+def test_tagged_and_plain_values_validate(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A saved value validates in every dropdown with its licence tag, without it, or with another tag."""
+    monkeypatch.setattr(pack.fp, "get_filename_list", lambda _: [], raising=False)
+    nodes = pack.nodes
+    for commercial_only in (False, True):
+        for key, node in nodes.mappings(commercial_only=commercial_only)[0].items():
+            for name, dropdown in node.dropdowns().items():
+                entries = nodes.labels(dropdown.ids())
+                e = next((x for x in entries if x.endswith("]")), entries[0])
+                plain = nodes.model_id(e)
+                for value in (e, plain, plain + " [licence unclear]", plain + " [non-commercial]"):
+                    assert node.VALIDATE_INPUTS(**{name: value}) is True, (key, name, value)
+                assert node.VALIDATE_INPUTS(**{name: "no-such-model"}) is not True, (key, name)
+
+
 def test_docs_name_every_node(pack: Any) -> None:
     """docs/comfyui.md has a row per node under its display name; the commercial README names the nodes it lacks."""
     nodes = pack.nodes
