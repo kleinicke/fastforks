@@ -12,13 +12,16 @@ pose.num_inliers, pose.references  # inlier 2D-3D matches, the reference images 
 The query is matched with its `k` most similar registered images (`retrieval`); every match whose reference end lies
 within `radius` px of a triangulated keypoint of that image becomes a 2D-3D match; `estimate_absolute_pose` (P3P
 RANSAC) solves the pose. Intrinsics: given `K`, else the model's camera of a reference with the query's aspect ratio
-(its distortion is removed from the query points), else a guess: the focal length (0.55 to 2.4 x the long side)
-with the most inliers. A cropped or zoomed photo, or another camera with the same aspect ratio, needs `K`: the model
-camera is then wrong and the pose can be far off while `ok` is true.
+(its distortion is removed from the query points), else a centred pinhole camera with a focal length of 1.2 x the
+long side; without `K` the focal length is then searched (0.46 to 2.2 x, refined to 0.5 %): the one with the lowest
+robust reprojection error (MSAC) wins, so a centre crop or zoom needs no `K` (an off-centre crop moves the principal
+point and still needs `K`). With retrieval, a query turned by 90 or 180 degrees is matched turned back (the quarter turn
+whose retrieval descriptor is most similar to a reference, if its pose has more inliers than the unturned one).
 """
 
 from __future__ import annotations
 
+import dataclasses
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -47,7 +50,9 @@ __all__ = ["Localization", "Localizer", "localize"]
 MIN_OBSERVATIONS = 20  # reference images with fewer triangulated keypoints are not used
 MIN_POSE_INLIERS = 12  # fewer inlier 2D-3D matches and the pose is not trusted (`ok` false)
 GUESS_FOCAL = 1.2  # focal length of a camera without intrinsics, times the long side (hloc / COLMAP's default)
-GUESS_FOCALS = GUESS_FOCAL * 2 ** (np.arange(-9, 9) / 8)  # tried around it (0.55 to 2.4, 9 % steps): most inliers wins
+FOCAL_SCALES = 2 ** (np.arange(-9, 9) / 8)  # without K: tried on the start focal (0.46 to 2.2 x, 9 % steps)
+_FOCAL_HALVINGS = 4  # then around the best in steps of 4.4, 2.2, 1.1 and 0.55 %
+_MODEL_FOCAL_MARGIN = 0.05  # the model camera's focal is kept within this MSAC cost of the best (real: <= 2 %)
 _ASPECT_TOL = 0.01
 _CHUNK = 1024
 
@@ -61,9 +66,10 @@ class Localization:
         R: `[3, 3]` float64 world-to-camera rotation (`x_cam = R X + t`, OpenCV axes); identity if not `ok`.
         t: `[3]` float64 translation in the model's units.
         K: `[3, 3]` float64 pinhole intrinsics of the query used for the pose (pixels of the query image).
-        intrinsics: Where `K` came from: `"given"`, `"model camera <id>"` (the query points were undistorted with
-            that camera; a reference camera of the query's aspect ratio, wrong for a cropped or zoomed photo) or
-            `"guess"` (the focal length of `GUESS_FOCALS` with the most inliers, square pixels, centred).
+        intrinsics: Where `K` came from: `"given"`, `"model camera <id>"` (a reference camera of the query's aspect
+            ratio, the query points undistorted with it, its focal length scaled by the search) or `"guess"` (square
+            pixels, centred, the focal length of the search). The search keeps the focal length with the lowest
+            MSAC cost (`FOCAL_SCALES` times the start, then refined).
         num_inliers: Inlier 2D-3D matches.
         points2d: `[N, 2]` float64 query pixels of the 2D-3D matches (as given, before any undistortion).
         points3d: `[N, 3]` float64 their world points.
@@ -193,7 +199,8 @@ class Localizer:
         Args:
             query: The photo (any `ImageLike`, one image).
             K: `[3, 3]` pinhole intrinsics of the query in its pixels; default the model camera of the same aspect
-                ratio, else the best of a sweep of focal lengths. Pass it for a cropped or zoomed photo.
+                ratio, else a centred camera, with the focal length of the most inliers. Pass it for an off-centre
+                crop or when the photo is known to be calibrated.
             k: Reference images matched (the most similar ones).
             threshold: Inlier threshold of the RANSAC, in query pixels (reprojection error).
             radius: A match counts as 2D-3D when its reference end is within this many pixels (of the reference
@@ -218,46 +225,57 @@ class Localizer:
             raise InputError(msg)
         image = image[0]
         h, w = image.shape[-2:]
-        seconds: dict[str, float] = {}
+        seconds = {"retrieval": 0.0, "matching": 0.0, "pose": 0.0}
         t0 = time.perf_counter()
-        refs, scores = self._retrieve(image, min(k, len(self.references)))
+        candidates = self._retrieve(image, min(k, len(self.references)))
         seconds["retrieval"] = time.perf_counter() - t0
-        t0 = time.perf_counter()
-        p2_all, ids_all, counts = [], [], []
-        results = self.matcher.match_pairs(
-            [image, *(self.references[i].path for i in refs)], [(0, j + 1) for j in range(len(refs))]
-        )
-        for i, result in zip(refs, results, strict=True):
-            pq, pr = result.matches() if self.matcher.sparse else result.matches(matches)
-            p2, ids = _lookup(pq, pr, self.references[i], radius)
-            p2_all.append(p2)
-            ids_all.append(ids)
-            counts.append(len(ids))
-        seconds["matching"] = time.perf_counter() - t0
-        t0 = time.perf_counter()
-        p2d, ids = _dedupe(np.concatenate(p2_all), np.concatenate(ids_all))
-        p3d, _ = self.model.xyz(ids)
-        kq, source, camera = _intrinsics(K, self.model, [self.references[i] for i in refs], (h, w))
-        names = [self.references[i].name for i in refs]
-        if source == "guess":  # no intrinsics: the focal length with the most inliers
-            tries = [np.array([[f, 0, kq[0, 2]], [0, f, kq[1, 2]], [0, 0, 1]]) for f in GUESS_FOCALS * max(h, w)]
-            outs = [_solve(p2d, p3d, kf, None, threshold, self.mode) for kf in tries]
-            best = max(range(len(tries)), key=lambda i: (outs[i][0], int(outs[i][3].sum())))
-            kq, out = tries[best], outs[best]
-        else:
-            out = _solve(p2d, p3d, kq, camera, threshold, self.mode)
-        seconds["pose"] = time.perf_counter() - t0
-        ok, r, t, inliers = out
-        return Localization(ok, r, t, kq, source, int(inliers.sum()), p2d, p3d, inliers, names, scores, counts, seconds)
+        best = None
+        for turns, refs, scores in candidates:  # the query as given, and turned back if retrieval says so
+            t0 = time.perf_counter()
+            view = torch.rot90(image, turns, (-2, -1)).contiguous() if turns else image
+            p2_all, ids_all, counts = [], [], []
+            results = self.matcher.match_pairs(
+                [view, *(self.references[i].path for i in refs)], [(0, j + 1) for j in range(len(refs))]
+            )
+            for i, result in zip(refs, results, strict=True):
+                pq, pr = result.matches() if self.matcher.sparse else result.matches(matches)
+                p2, ids = _lookup(pq, pr, self.references[i], radius)
+                p2_all.append(_unturn(p2, turns, (h, w)))
+                ids_all.append(ids)
+                counts.append(len(ids))
+            seconds["matching"] += time.perf_counter() - t0
+            t0 = time.perf_counter()
+            p2d, ids = _dedupe(np.concatenate(p2_all), np.concatenate(ids_all))
+            p3d, _ = self.model.xyz(ids)
+            kq, source, camera = _intrinsics(K, self.model, [self.references[i] for i in refs], (h, w))
+            if source == "given":
+                out = _solve(p2d, p3d, [kq], [camera], threshold, self.mode)[0]
+            else:  # no intrinsics: the focal length with the most inliers
+                kq, out = _focal_search(p2d, p3d, kq, camera, threshold, self.mode)
+            seconds["pose"] += time.perf_counter() - t0
+            names = [self.references[i].name for i in refs]
+            pose = Localization(*out[:3], kq, source, int(out[3].sum()), p2d, p3d, out[3], names, scores, counts)
+            if best is None or pose.num_inliers > best.num_inliers:
+                best = pose
+        assert best is not None  # noqa: S101 - one candidate at least
+        return dataclasses.replace(best, seconds=seconds)
 
-    def _retrieve(self, image: torch.Tensor, k: int) -> tuple[list[int], list[float]]:
+    def _retrieve(self, image: torch.Tensor, k: int) -> list[tuple[int, list[int], list[float]]]:
+        """`(quarter turns, reference rows, scores)` to match.
+
+        The query as given, then the turn (np.rot90 sense) that makes it most similar to a reference if that is not 0.
+        """
         if self.descriptors is None or self.retrieval is None:
-            return list(range(len(self.references))), [1.0] * len(self.references)
+            return [(0, list(range(len(self.references))), [1.0] * len(self.references))]
         from fastforks import retrieval as retrieval_task  # noqa: PLC0415
 
-        d = self.retrieval(image).descriptor.to(self.descriptors.device)
-        s, j = retrieval_task.top_k(d, self.descriptors, k)
-        return [int(x) for x in j[0]], [float(x) for x in s[0]]
+        turns = (0, 2, 1, 3)  # two batches of one size each
+        views = [torch.stack([torch.rot90(image, n, (-2, -1)) for n in pair]) for pair in (turns[:2], turns[2:])]
+        d = torch.cat([self.retrieval(v).descriptor for v in views])
+        s, j = retrieval_task.top_k(d.to(self.descriptors.device), self.descriptors, k)
+        best = int(s[:, 0].argmax())
+        rows = [0] if best == 0 else [0, best]
+        return [(turns[r], [int(x) for x in j[r]], [float(x) for x in s[r]]) for r in rows]
 
 
 def localize(
@@ -381,37 +399,100 @@ def _intrinsics(
     return np.array([[f, 0, (w - 1) / 2], [0, f, (h - 1) / 2], [0, 0, 1]]), "guess", None
 
 
-def _solve(  # noqa: PLR0913, PLR0917 - the matches, the camera and the RANSAC options
+def _unturn(p2d: np.ndarray, turns: int, size: tuple[int, int]) -> np.ndarray:
+    """Pixels of the query turned by `turns` quarter turns (np.rot90 sense) as pixels of the query `size` (h, w)."""
+    h, w = size
+    x, y = p2d[:, 0], p2d[:, 1]
+    back = {0: (x, y), 1: (w - 1 - y, x), 2: (w - 1 - x, h - 1 - y), 3: (y, h - 1 - x)}[turns % 4]
+    return np.stack(back, 1).reshape(-1, 2)
+
+
+def _focal_search(  # noqa: PLR0913, PLR0917 - the matches, the start camera and the RANSAC options
     p2d: np.ndarray, p3d: np.ndarray, k: np.ndarray, camera: Camera | None, threshold: float, mode: str
-) -> tuple[bool, np.ndarray, np.ndarray, np.ndarray]:
-    """P3P RANSAC on the (undistorted) points; the 3D points centred first (the RANSAC runs in float32)."""
+) -> tuple[np.ndarray, tuple[bool, np.ndarray, np.ndarray, np.ndarray, float]]:
+    """The focal length of the lowest MSAC cost (`_solve`).
+
+    `FOCAL_SCALES` times the start (ties: the one nearest it), then steps around the best halved `_FOCAL_HALVINGS`
+    times. Exact for a centre crop or zoom: the principal point and the distortion (in normalised coordinates) stay.
+    A model camera's own focal is kept unless its cost is more than `_MODEL_FOCAL_MARGIN` above the best (noise moved
+    the minimum by up to 1.6 % on photos of the model camera; a zoom of 1.2 costs 59 % or more).
+    """
+    tried: dict[float, tuple[bool, np.ndarray, np.ndarray, np.ndarray, float]] = {}
+
+    def trial(scales: list[float]) -> None:
+        ks = [k * np.array([s, s, 1.0]) for s in scales]  # the columns of fx and fy (and the skew)
+        cams = [
+            None if camera is None else dataclasses.replace(camera, fx=camera.fx * s, fy=camera.fy * s)  # ty: ignore[invalid-argument-type]
+            for s in scales
+        ]
+        tried.update(zip(scales, _solve(p2d, p3d, ks, cams, threshold, mode), strict=True))
+
+    trial([float(s) for s in FOCAL_SCALES])
+    best = min(tried, key=lambda s: (tried[s][4], abs(np.log(s))))
+    step = float(FOCAL_SCALES[1] / FOCAL_SCALES[0])
+    for _ in range(_FOCAL_HALVINGS):
+        step **= 0.5
+        new = [best / step, best * step]
+        trial(new)
+        best = min([best, *new], key=lambda s: tried[s][4])  # the first of equals: no drift on ties
+    if camera is not None and tried[1.0][4] <= (1 + _MODEL_FOCAL_MARGIN) * tried[best][4]:
+        best = 1.0  # a calibrated model camera wins unless clearly worse (the cost is flat within ~2 %)
+    return k * np.array([best, best, 1.0]), tried[best]
+
+
+def _solve(  # noqa: PLR0913, PLR0917 - the matches, the cameras and the RANSAC options
+    p2d: np.ndarray,
+    p3d: np.ndarray,
+    ks: list[np.ndarray],
+    cameras: list[Camera | None],
+    threshold: float,
+    mode: str,
+) -> list[tuple[bool, np.ndarray, np.ndarray, np.ndarray, float]]:
+    """P3P RANSAC on the (undistorted) points, one batch for all the cameras `ks` / `cameras`.
+
+    Returns `(ok, R, t, inliers, cost)` per camera; cost = the MSAC cost (squared reprojection errors capped at
+    `threshold`², summed; that of all the matches when not `ok`). The 3D points are centred first (the RANSAC runs
+    in float32).
+    """
     from fastforks.matching.absolute_pose import MIN_MATCHES, estimate_absolute_pose  # noqa: PLC0415
 
-    inliers = np.zeros(len(p2d), bool)
+    cap = threshold**2
+    fail = (False, np.eye(3), np.zeros(3), np.zeros(len(p2d), bool), cap * len(p2d))
     if len(p2d) < MIN_MATCHES:
-        return False, np.eye(3), np.zeros(3), inliers
-    points = p2d
-    if camera is not None and type(camera).__name__ != "Pinhole":
-        rays, valid = camera.unproject(p2d)
-        rays = np.where(valid[:, None], rays, np.nan)
-        points = rays[:, :2] / rays[:, 2:3] * np.array([k[0, 0], k[1, 1]]) + k[:2, 2]
-    use = np.isfinite(points).all(1)
-    if use.sum() < MIN_MATCHES:
-        return False, np.eye(3), np.zeros(3), inliers
-    c = np.median(p3d[use], 0)
+        return [fail] * len(ks)
+    points, use = [], []
+    for k, camera in zip(ks, cameras, strict=True):
+        p = p2d
+        if camera is not None and type(camera).__name__ != "Pinhole":
+            rays, valid = camera.unproject(p2d)
+            rays = np.where(valid[:, None], rays, np.nan)
+            p = rays[:, :2] / rays[:, 2:3] * np.array([k[0, 0], k[1, 1]]) + k[:2, 2]
+        u = np.isfinite(p).all(1)
+        points.append(np.where(u[:, None], p, 0))
+        use.append(u)
+    use_all = np.stack(use)
+    if not use_all.any():
+        return [fail] * len(ks)
+    c = np.median(p3d[use_all.any(0)], 0)
     device = "cuda" if torch.cuda.is_available() and mode != "portable" else "cpu"
     pose = estimate_absolute_pose(
-        torch.from_numpy(np.where(use[:, None], points, 0)).float().to(device),
-        torch.from_numpy(np.where(use[:, None], p3d - c, 0)).float().to(device),
-        torch.from_numpy(k).float().to(device),
+        torch.from_numpy(np.stack(points)).float().to(device),
+        torch.from_numpy(np.broadcast_to(p3d - c, (len(ks), *p3d.shape)).copy()).float().to(device),
+        torch.from_numpy(np.stack(ks)).float().to(device),
         threshold=threshold,
-        mask=torch.from_numpy(use).to(device),
+        mask=torch.from_numpy(use_all).to(device),
         mode=mode,  # ty: ignore[invalid-argument-type]
     )
-    inliers = pose.inliers.cpu().numpy()
-    r = pose.R.double().cpu().numpy()
-    t = pose.t.double().cpu().numpy() - r @ c
-    ok = bool(pose.ok) and int(inliers.sum()) >= MIN_POSE_INLIERS
-    if not ok:
-        return False, np.eye(3), np.zeros(3), inliers
-    return True, r, t, inliers
+    out = []
+    for i in range(len(ks)):
+        inliers = pose.inliers[i].cpu().numpy()
+        r, t = pose.R[i].double().cpu().numpy(), pose.t[i].double().cpu().numpy()
+        if not (bool(pose.ok[i]) and use[i].sum() >= MIN_MATCHES and int(inliers.sum()) >= MIN_POSE_INLIERS):
+            out.append((*fail[:3], inliers, fail[4]))
+            continue
+        x = (p3d - c) @ r.T + t
+        with np.errstate(divide="ignore", invalid="ignore"):
+            e2 = (((x[:, :2] / x[:, 2:]) * np.diag(ks[i])[:2] + ks[i][:2, 2] - points[i]) ** 2).sum(1)
+        e2 = np.where(use[i] & (x[:, 2] > 0) & np.isfinite(e2), np.minimum(e2, cap), cap)
+        out.append((True, r, t - r @ c, inliers, float(e2.sum())))
+    return out

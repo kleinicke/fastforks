@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import struct
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -13,6 +14,9 @@ from PIL import Image
 
 from fastforks._core.errors import InputError
 from fastforks.matching import Localizer, localize, read_colmap_model
+from fastforks.matching.localize import _unturn
+
+localize_module = importlib.import_module("fastforks.matching.localize")  # `matching.localize` is the function
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -140,12 +144,12 @@ class _Matcher:
             yield SimpleNamespace(matches=lambda pq=pq, pr=pr: (pq, pr))
 
 
-def _check(pose, r: np.ndarray, t: np.ndarray) -> None:
+def _check(pose, r: np.ndarray, t: np.ndarray, deg: float = 0.05, atol: float = 2e-3) -> None:
     assert pose.ok
     assert pose.num_inliers >= 0.6 * len(POINTS)
     angle = np.degrees(np.arccos(np.clip((np.trace(pose.R.T @ r) - 1) / 2, -1, 1)))
-    assert angle < 0.05
-    np.testing.assert_allclose(pose.center, -r.T @ t, atol=2e-3)
+    assert angle < deg
+    np.testing.assert_allclose(pose.center, -r.T @ t, atol=atol)
 
 
 def test_localizer_known_pose(tmp_path: Path) -> None:
@@ -195,3 +199,80 @@ def test_localizer_no_pose_and_errors(tmp_path: Path) -> None:
         localize(np.zeros((H, W, 3), np.uint8), tmp_path, matcher=m, retrieval=None, radius_px=3)
     with pytest.raises(InputError, match="one photo"):
         Localizer(tmp_path, matcher=m, retrieval=None)(torch.zeros(2, 3, H, W))
+
+
+def test_localizer_zoomed_query_finds_the_focal_length(tmp_path: Path) -> None:
+    """A centre zoom of 1.25 (off the 9 % grid): the model camera's focal length scaled by the search, no K."""
+    _write(tmp_path, binary=True)
+    kz = K * np.array([1.25, 1.25, 1])  # fx, fy
+    loc = Localizer(tmp_path, matcher=_Matcher(kz), retrieval=None, mode="portable")
+    pose = loc(np.zeros((H, W, 3), np.uint8), threshold=2.0)
+    assert pose.intrinsics == "model camera 1"
+    np.testing.assert_allclose(pose.K, kz, rtol=3e-3)  # the last step: 0.55 %
+    _check(pose, *QUERY, deg=0.1, atol=0.01)
+
+
+def test_localizer_keeps_the_model_focal_length_on_noise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Noisy matches whose cost minimum lies 0.5 % off the model camera: its own focal length is kept."""
+    _write(tmp_path, binary=True)
+    m = _Matcher(K * np.array([1.005, 1.005, 1]))
+    m.query += np.random.default_rng(4).normal(0, 1.0, m.query.shape)
+    loc = Localizer(tmp_path, matcher=m, retrieval=None, mode="portable")
+    pose = loc(np.zeros((H, W, 3), np.uint8), threshold=2.0)
+    np.testing.assert_array_equal(pose.K, K)
+    _check(pose, *QUERY, deg=0.3, atol=0.03)
+    monkeypatch.setattr(localize_module, "_MODEL_FOCAL_MARGIN", 0.0)
+    camera = loc.model.cameras[1].resized((H, W))
+    k, _ = localize_module._focal_search(pose.points2d, pose.points3d, K, camera, 2.0, "portable")
+    assert k[0, 0] != K[0, 0]  # the plain minimum moves
+
+
+@pytest.mark.parametrize("turns", [0, 1, 2, 3])
+def test_unturn_maps_turned_pixels_back(turns: int) -> None:
+    h, w = 5, 7
+    image = np.arange(h * w).reshape(h, w)
+    turned = np.rot90(image, turns)
+    yx = np.argwhere(np.ones_like(turned, bool))
+    back = _unturn(yx[:, ::-1].astype(float), turns, (h, w)).astype(int)
+    np.testing.assert_array_equal(image[back[:, 1], back[:, 0]], turned[yx[:, 0], yx[:, 1]])
+
+
+class _Retrieval:
+    """Descriptor [1, 0] for an image with a dark top-left pixel (the references, the upright query), else [0, 1]."""
+
+    def __call__(self, image):
+        x = torch.from_numpy(np.array(image)).permute(2, 0, 1)[None] / 255 if isinstance(image, np.ndarray) else image
+        x = x if x.dim() == 4 else x[None]
+        dark = (x[:, 0, 0, 0] < 0.5).float()
+        d = torch.stack([dark, 1 - dark], 1)
+        return SimpleNamespace(descriptor=d if torch.is_tensor(image) and image.dim() == 4 else d[0])
+
+
+class _UprightMatcher(_Matcher):
+    """`_Matcher` for an upright view (dark top-left marker), random ones when turned (not rotation invariant)."""
+
+    def match_pairs(self, images, pairs):
+        upright = bool(images[0][0, 0, 0] < 0.5)
+        for result in super().match_pairs(images, pairs):
+            pq, pr = result.matches()
+            if not upright:
+                pq = torch.from_numpy(np.random.default_rng(3).uniform(0, [W, H], pq.shape)).float()
+            yield SimpleNamespace(matches=lambda pq=pq, pr=pr: (pq, pr))
+
+
+def test_localizer_turned_query(tmp_path: Path) -> None:
+    """A photo turned by 90 degrees: retrieval finds the turn back, the matcher sees it upright, the pose and the
+    points are in the pixels of the photo as given."""
+    _write(tmp_path, binary=True)
+    up = np.full((H, W, 3), 255, np.uint8)
+    up[:8, :8] = 0  # the marker of the upright view
+    loc = Localizer(tmp_path, matcher=_UprightMatcher(K), retrieval=_Retrieval(), mode="portable")
+    pose = loc(up, K=K, threshold=2.0)
+    _check(pose, *QUERY)
+    rz = np.array([[0.0, 1, 0], [-1, 0, 0], [0, 0, 1]])  # camera of np.rot90: x' = y, y' = -x
+    k_rot = np.array([[F, 0, (H - 1) / 2], [0, F, (W - 1) / 2], [0, 0, 1]])
+    pose = loc(np.rot90(up), K=k_rot, threshold=2.0)
+    _check(pose, rz @ QUERY[0], rz @ QUERY[1])
+    inl = pose.inliers  # the 2D points are pixels of the turned photo
+    proj = pose.points3d[inl] @ pose.R.T + pose.t
+    np.testing.assert_allclose(proj[:, :2] / proj[:, 2:] * F + k_rot[:2, 2], pose.points2d[inl], atol=2.0)
