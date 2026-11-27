@@ -52,13 +52,30 @@ def _table() -> torch.Tensor:
             while nxt[loop[-1]] != loop[0]:
                 loop.append(nxt.pop(loop[-1]))
             nxt.pop(loop[-1])
-            tris += [(loop[0], loop[i], loop[i + 1]) for i in range(1, len(loop) - 1)]
+            tris += _triangulate(loop)
         cases.append(tris)
     out = torch.full((256, max(map(len, cases)), 3), -1, dtype=torch.int64)
     for case, tris in enumerate(cases):
         if tris:
             out[case, : len(tris)] = torch.tensor(tris)
     return out
+
+
+def _triangulate(loop: list[int]) -> list[tuple[int, int, int]]:
+    """Fan of a loop (its orientation kept) from a start whose diagonals all cross the cube's interior.
+
+    A diagonal between two edges of one cube face lies on that face, where the neighbouring cube can build the same
+    diagonal: four triangles on one mesh edge. Fanning from the first edge does that on some ambiguous-face cases; a
+    start without such diagonals exists for every loop of the 256 cases.
+    """
+    edge_of = {frozenset(e): i for i, e in enumerate(_EDGES)}
+    on_face = [{edge_of[frozenset(e)] for e in zip(c, (*c[1:], c[0]), strict=True)} for c, _ in _FACES]
+    for r in range(len(loop)):
+        p = loop[r:] + loop[:r]
+        if not any({p[0], p[i]} <= s for i in range(2, len(p) - 1) for s in on_face):
+            return [(p[0], p[i], p[i + 1]) for i in range(1, len(p) - 1)]
+    msg = f"no interior fan for loop {loop}"
+    raise AssertionError(msg)
 
 
 def _segments(above: list[bool]) -> dict[int, int]:

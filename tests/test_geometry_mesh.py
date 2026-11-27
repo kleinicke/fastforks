@@ -9,7 +9,7 @@ import torch
 
 from fastforks._core.errors import InputError
 from fastforks.stereo.geometry import Mesh, marching_cubes
-from fastforks.stereo.geometry.mesh import _edges, _table
+from fastforks.stereo.geometry.mesh import _CORNERS, _EDGES, _edges, _table
 
 
 def _grid(n=32, spacing=(1.0, 1.0, 1.0)):
@@ -85,6 +85,30 @@ def test_torus_closed_genus_one():
 def test_random_field_closed():
     """Saddle faces in noise: still a closed, consistently oriented surface (field negative on the border)."""
     g = np.random.default_rng(0).standard_normal((14, 14, 14))
+    g[[0, -1]] = g[:, [0, -1]] = g[:, :, [0, -1]] = -1
+    mesh = marching_cubes(g)
+    assert _closed(mesh)
+    assert _volume(mesh) > 0
+
+
+def test_table_diagonals_cross_the_cube():
+    """A diagonal on a cube face could be built again by the neighbouring cube: 4 faces on 1 edge."""
+    corners = np.array(_CORNERS)
+    table = _table()
+    for case in range(256):
+        tris = table[case][table[case, :, 0] >= 0]
+        pairs, counts = torch.unique(
+            torch.cat([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]]).sort(dim=1).values, dim=0, return_counts=True
+        )
+        for a, b in pairs[counts == 2].tolist():  # inner edges of the case
+            ends = corners[[*_EDGES[a], *_EDGES[b]]]
+            assert not (ends == ends[0]).all(axis=0).any(), (case, a, b)  # the 4 corners span no common face
+
+
+@pytest.mark.parametrize("seed", [*range(30), 34, 145, 147, 187, 198])
+def test_small_random_fields_closed(seed):
+    """Fields where fanning every loop from its first edge left an edge with four faces."""
+    g = np.random.default_rng(seed).standard_normal((5 + seed % 4, 6, 7 + seed % 3))
     g[[0, -1]] = g[:, [0, -1]] = g[:, :, [0, -1]] = -1
     mesh = marching_cubes(g)
     assert _closed(mesh)
