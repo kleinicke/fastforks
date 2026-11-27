@@ -770,9 +770,45 @@ def _locate(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any: 
 def test_locate_nodes_inputs(pack: Any) -> None:  # noqa: F811
     """Localize, Change detection, Curate: commercial defaults in both packs, no mlx, a tooltip on every input."""
     for key in ("Localize", "ChangeDetection", "Curate"):
+def _bars(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
+    """ComfyUI's progress bar as a stub; the returned list records `("bar", total)`, `(k,)` and `(done, total)`."""
+    events: list[tuple[Any, ...]] = []
+
+    class Bar:
+        def __init__(self, total: int) -> None:
+            events.append(("bar", total))
+
+        def update(self, k: int) -> None:
+            events.append((k,))
+
+        def update_absolute(self, done: int, total: int) -> None:
+            events.append((done, total))
+
+    utils = SimpleNamespace(ProgressBar=Bar)
+    monkeypatch.setattr(sys.modules["comfy"], "utils", utils, raising=False)
+    monkeypatch.setitem(sys.modules, "comfy.utils", utils)
+    return events
+
+
+def _cancel_at(monkeypatch: pytest.MonkeyPatch, n: int) -> type[Exception]:
+    """ComfyUI's cancel check raising its interrupt at the `n`-th call (from 0); returns the exception class."""
+    interrupt = type("Interrupt", (Exception,), {})
+    mm = sys.modules["comfy.model_management"]
+    monkeypatch.setattr(mm, "InterruptProcessingException", interrupt, raising=False)
+    calls = iter(range(1 << 20))
+
+    def check() -> None:
+        if next(calls) == n:
+            raise interrupt
+
+    monkeypatch.setattr(mm, "throw_exception_if_processing_interrupted", check)
+    return interrupt
+
+
 def _video(pack: Any, monkeypatch: pytest.MonkeyPatch, loads: list[Any] | None = None) -> Any:  # noqa: F811
-    """The video module with `load` returning the label (and recording its arguments)."""
+    """The video module with `load` returning the label (and recording its arguments), a stub progress bar."""
     mod = pack.nodes_video if hasattr(pack, "nodes_video") else pack.nodes.nodes_video
+    _bars(monkeypatch)
 
     def load(label: str, *args: Any) -> Any:
         if loads is not None:
@@ -975,7 +1011,8 @@ def test_track_segment_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     kw = {"detector": "d", "segmenter": "s", "backend": "auto", "dtype": "auto", "score_threshold": 0.3, "hold": 5}
     frames = torch.rand(2, 4, 5, 3)
     preview, mask, js = mod.TrackSegment().run(frames=frames, classes="person", track_id=2, **kw)
-    assert seen["frames"].shape == (2, 3, 4, 5)
+    assert len(seen["frames"]) == 2
+    assert seen["frames"][1].shape == (3, 4, 5)
     assert seen["detector"].label == "d"
     assert seen["segmenter"].label == "s"
     assert seen["hold"] == 5
@@ -1018,7 +1055,8 @@ def test_track_poses_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  
     )
     assert seen["min_cutoff"] is None
     assert seen["fps"] == 25.0
-    assert seen["frames"].shape == (2, 3, 12, 16)
+    assert len(seen["frames"]) == 2
+    assert seen["frames"][1].shape == (3, 12, 16)
     assert preview.shape == (2, 12, 16, 3)
     assert preview.amax() > 0
     assert json.loads(keypoints)[1][0]["id"] == 3
@@ -1062,9 +1100,269 @@ def test_anonymize_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # 
     assert loads == [("f", "auto", "auto", {"score_threshold": 0.6}), ("p", "auto", "auto", None)]
 
 
+def test_video_nodes_read_frames_with_progress_and_cancel(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Track and segment, Track poses, Anonymize: the pipelines read `[3, H, W]` frames one at a time, each read a
+    progress step and a cancel check (not one check before the whole clip)."""
+    from fastforks.pose.anonymize import _images  # noqa: PLC0415
+
+    mod = _video(pack, monkeypatch)
+    bars = _bars(monkeypatch)
+
+    def read(frames: Any, *_a: Any, **_k: Any) -> Any:
+        assert _images(frames) is frames  # anonymize takes the frames as frames, not as one image
+        for t in range(len(frames)):
+            assert frames[t].shape == (3, 4, 5)
+        msg = "read"
+        raise RuntimeError(msg)
+
+    kw = {"backend": "auto", "dtype": "auto", "score_threshold": 0.5}
+    runs = {
+        "segment_instances": (
+            mod.TrackSegment,
+            {"classes": "dog", "detector": "d", "segmenter": "s", "hold": 5, "track_id": 0},
+        ),
+        "track_poses": (
+            mod.TrackPoses,
+            {
+                "detector": "d",
+                "model": "m",
+                "min_cutoff": 0.0,
+                "beta": 1.0,
+                "fps": 25.0,
+                "keypoint_threshold": 0.3,
+                "line_width": 2,
+            },
+        ),
+        "anonymize": (
+            mod.Anonymize,
+            {
+                "faces": "f",
+                "people": "none",
+                "method": "pixelate",
+                "blocks": 8,
+                "margin": 0.2,
+                "video": True,
+                "hold": 5,
+            },
+        ),
+    }
+    for name, (node, args) in runs.items():
+        monkeypatch.setattr(mod, name, read)
+        key = "images" if name == "anonymize" else "frames"
+        bars.clear()
+        with pytest.raises(RuntimeError, match="read"):
+            node().run(**{key: torch.rand(3, 4, 5, 3)}, **kw, **args)
+        passes = 1 if name == "anonymize" else 2  # detection, then the masks / poses
+        assert bars == [("bar", 3 * passes), (1,), (1,), (1,)], name
+        interrupt = _cancel_at(monkeypatch, 2)  # the node's check before the call, then the frame reads
+        bars.clear()
+        with pytest.raises(interrupt):
+            node().run(**{key: torch.rand(3, 4, 5, 3)}, **kw, **args)
+        assert bars == [("bar", 3 * passes), (1,)], name  # cancelled at the second frame
+        monkeypatch.setattr(
+            sys.modules["comfy.model_management"], "throw_exception_if_processing_interrupted", lambda: None
+        )
+
+
+def test_removal_and_parallax_nodes_report_progress_and_cancel(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Remove video objects and Parallax: the library's `progress` moves ComfyUI's bar and checks for a cancel; the
+    Parallax clip fits 2 GB at 1080p (float IMAGE + MASK per frame)."""
+    mod = _effects(pack, monkeypatch)
+    bars = _bars(monkeypatch)
+
+    def remove(frames: torch.Tensor, _masks: Any = None, *, progress: Any, **_kw: Any) -> Any:
+        for done in range(1, 4):
+            progress(done, 3)
+        t, _, h, w = frames.shape
+        mask = torch.zeros(t, h, w, dtype=torch.bool)
+        return SimpleNamespace(frames=torch.zeros(t, 3, h, w, dtype=torch.uint8), mask=mask, inpainted=mask)
+
+    monkeypatch.setattr(mod, "remove_objects", remove)
+    kw = {"flow": "f", "inpaint": "l", "segmenter": "s", "detector": "d", "backend": "auto", "dtype": "auto"}
+    kw |= {"dilate": 4, "max_size": 0, "text": "", "box": "", "points": "", "mask": torch.ones(2, 6, 8)}
+    mod.RemoveObjects().run(frames=torch.rand(2, 6, 8, 3), **kw)
+    assert bars[-3:] == [(1, 3), (2, 3), (3, 3)]
+    interrupt = _cancel_at(monkeypatch, 2)  # the node's check, then each step: stops at the second
+    with pytest.raises(interrupt):
+        mod.RemoveObjects().run(frames=torch.rand(2, 6, 8, 3), **kw)
+
+    h, w, f = 16, 20, 20.0
+    k = torch.tensor([[f, 0, (w - 1) / 2], [0, f, (h - 1) / 2], [0, 0, 1]])
+    mod = _effects(pack, monkeypatch, _DepthStub(depth=torch.full((h, w), 2.0), intrinsics=k))
+    bars = _bars(monkeypatch)
+    monkeypatch.setattr(
+        sys.modules["comfy.model_management"], "throw_exception_if_processing_interrupted", lambda: None
+    )
+    pkw = {"model": "m", "inpaint": "lama", "backend": "auto", "dtype": "auto", "path": "orbit", "amount": 0.2}
+    mod.Parallax().run(image=torch.rand(1, h, w, 3), frames=12, fill="stretch", **pkw)
+    assert bars[-1] == (12, 12)
+    top = mod.Parallax.INPUT_TYPES()["required"]["frames"][1]["max"]
+    assert top * 1920 * 1080 * (3 + 1) * 4 <= 2.1e9  # float32 IMAGE + MASK: about 2 GB
+
+
+def _locate(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:  # noqa: F811
+    """The localisation module with stub models and ComfyUI's input / output folders in `tmp_path`."""
+    mod = pack.nodes_locate if hasattr(pack, "nodes_locate") else pack.nodes.nodes_locate
+    monkeypatch.setattr(mod, "load", lambda label, *_a: SimpleNamespace(label=label, device=torch.device("cpu")))
+    fp = sys.modules["folder_paths"]
+    for name in ("input", "output"):
+        (tmp_path / name).mkdir()
+        monkeypatch.setattr(fp, f"get_{name}_directory", lambda n=name: str(tmp_path / n), raising=False)
+    return mod
+
+
+def test_locate_nodes_inputs(pack: Any) -> None:  # noqa: F811
+    """Localize, Change detection, Curate: commercial defaults in both packs, no mlx, a tooltip on every input."""
+    for key in ("Localize", "ChangeDetection", "Curate"):
+        node, com = pack.NODE_CLASS_MAPPINGS[f"Fastforks{key}"], pack.commercial.NODE_CLASS_MAPPINGS[f"Fastforks{key}"]
+        spec = node.INPUT_TYPES()
+        assert all("tooltip" in opts for part in spec.values() for _, opts in part.values()), key
+        assert "mlx" not in spec["required"]["backend"][0]
+        assert "no MLX path" in node.VALIDATE_INPUTS(backend="mlx")
+        for name, helper in node.dropdowns().items():
+            default = spec["required"][name][1]["default"]
+            assert com.INPUT_TYPES()["required"][name][1]["default"] == default
+            assert pack.nodes.commercial(pack.nodes.model_id(default)), (key, name)  # one workflow for both packs
+            assert pack.nodes.model_id(default) == helper.DEFAULT
+            assert node.VALIDATE_INPUTS(**{name: default}) is True
+            assert node.VALIDATE_INPUTS(**{name: "no-such-model"}) is not True
+
+
+def test_localize_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """Localize: paths in ComfyUI's folders, one Localizer for the batch, focal length -> K, a JSON entry per photo."""
+    mod = _locate(pack, monkeypatch, tmp_path)
+    (tmp_path / "output" / "sfm" / "sparse" / "0").mkdir(parents=True)
+    (tmp_path / "input" / "photos").mkdir()
+    seen: dict[str, Any] = {"calls": []}
+
+    class Loc:
+        def __init__(self, model: Path, images: Path | None, **kw: Any) -> None:
+            seen.update(kw, model=model, images=images)
+
+        def __call__(self, query: torch.Tensor, **kw: Any) -> Any:
+            seen["calls"].append((query.shape, kw))
+            return SimpleNamespace(to_dict=lambda: {"ok": True, "num_inliers": 7})
+
+    monkeypatch.setattr(mod, "Localizer", Loc)
+    spec = mod.Localize.INPUT_TYPES()["required"]
+    kw = {"matcher": spec["matcher"][1]["default"], "backend": "auto", "dtype": "auto", "references": 5}
+    out = mod.Localize().run(
+        images=torch.rand(2, 6, 8, 3),
+        model_path="sfm/sparse/0",
+        images_folder="photos",
+        retrieval="none",
+        ransac_px=4.0,
+        focal_px=10.0,
+        **kw,
+    )
+    assert json.loads(out[0]) == [{"ok": True, "num_inliers": 7}] * 2
+    assert (seen["model"], seen["images"]) == (tmp_path / "output/sfm/sparse/0", tmp_path / "input/photos")
+    assert (seen["matcher"].label, seen["retrieval"], seen["mode"]) == (kw["matcher"], None, "auto")
+    shape, call = seen["calls"][0]
+    assert shape == (3, 6, 8)
+    assert (call["k"], call["threshold"]) == (5, 4.0)
+    assert call["K"].tolist() == [[10.0, 0.0, 3.5], [0.0, 10.0, 2.5], [0.0, 0.0, 1.0]]
+    seen["calls"].clear()
+    mod.Localize().run(
+        images=torch.rand(1, 6, 8, 3),
+        model_path="sfm/sparse/0",
+        images_folder=" ",
+        retrieval=spec["retrieval"][1]["default"],
+        ransac_px=8.0,
+        focal_px=0.0,
+        **kw,
+    )
+    assert seen["images"] is None
+    assert seen["retrieval"].label == spec["retrieval"][1]["default"]
+    assert seen["calls"][0][1]["K"] is None
+    with pytest.raises(ValueError, match="no MLX path"):
+        mod.Localize().run(**{**kw, "backend": "mlx"}, images=torch.rand(1, 6, 8, 3), model_path="sfm/sparse/0",
+                           images_folder="", retrieval="none", ransac_px=8.0, focal_px=0.0)  # fmt: skip
+
+
+def test_change_detection_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """Change detection: the matcher only to align, the features or none; mask, score, tinted preview and JSON."""
+    mod = _locate(pack, monkeypatch, tmp_path)
+    seen: dict[str, Any] = {}
+    mask = torch.zeros(40, 60, dtype=torch.bool)
+    mask[10:30, 10:40] = True
+
+    def detect(before: torch.Tensor, after: torch.Tensor, **kw: Any) -> Any:
+        seen.update(kw, before=before, after=after)
+        return SimpleNamespace(
+            mask=mask,
+            score=mask.float() * 0.8,
+            aligned=torch.zeros(3, 40, 60),
+            boxes=torch.tensor([[10.0, 10.0, 39.0, 29.0]]),
+            to_dict=lambda: {"boxes": [{"x0": 10, "y0": 10, "x1": 39, "y1": 29}]},
+        )
+
+    monkeypatch.setattr(mod, "detect_changes", detect)
+    node = mod.ChangeDetection
+    spec = node.INPUT_TYPES()["required"]
+    assert node.VALIDATE_INPUTS(matcher="romav1", features="none", backend="auto") is True
+    kw = {"backend": "auto", "dtype": "auto", "threshold": 0.0, "min_area": 0.01, "max_size": 512}
+    before, after = torch.full((1, 40, 60, 3), 0.5), torch.rand(1, 30, 50, 3)
+    m, score, preview, aligned, info = node().run(
+        before=before, after=after, align="warp", matcher="romav1", features=spec["features"][1]["default"], **kw
+    )
+    assert seen["matcher"].label == "romav1"
+    assert seen["features"].label == spec["features"][1]["default"]
+    assert (seen["align"], seen["threshold"], seen["min_area"], seen["max_size"]) == ("warp", None, 0.01, 512)
+    assert (seen["before"].shape, seen["after"].shape) == ((3, 40, 60), (3, 30, 50))
+    assert m.shape == score.shape == (1, 40, 60)
+    assert m.sum() == 600
+    assert score.max() == pytest.approx(0.8)
+    assert preview.shape == aligned.shape == (1, 40, 60, 3)
+    assert preview[0, 0, 59].tolist() == pytest.approx([0.5] * 3, abs=0.01)  # unchanged, off the box
+    assert preview[0, 20, 25, 0] > preview[0, 20, 25, 1] + 0.2  # changed: tinted red
+    assert preview[0, 10, 25, 1] > preview[0, 10, 25, 0]  # the box outline (green)
+    assert json.loads(info)["boxes"][0]["x1"] == 39
+    node().run(before=before, after=after, align="none", matcher="romav1", features="none", **{**kw, "threshold": 0.4})
+    assert (seen["matcher"], seen["features"], seen["threshold"]) == (None, None, 0.4)
+    assert seen["device"] == torch.device("cpu")
+    with pytest.raises(ValueError, match="after: 2 images"):
+        node().run(before=before, after=torch.rand(2, 30, 50, 3), align="none", matcher="romav1", features="none", **kw)
+
+
+def test_curate_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """Curate: the folder from ComfyUI's input folder, a new output folder per run, the options passed, no deletes."""
+    mod = _locate(pack, monkeypatch, tmp_path)
+    (tmp_path / "input" / "photos").mkdir()
+    seen: dict[str, Any] = {}
+
+    def curate(src: Path, **kw: Any) -> Any:
+        seen.update(kw, src=src)
+
+        def save(folder: Path, *, copy: bool) -> Path:
+            seen["copy"] = copy
+            folder.mkdir(parents=True)
+            (folder / "curation.json").write_text("{}")
+            return folder
+
+        return SimpleNamespace(to_dict=lambda: {"images": 3, "groups": [[0, 1]], "outliers": [2]}, save=save)
+
+    monkeypatch.setattr(mod, "curate", curate)
+    monkeypatch.setattr(mod.Curate, "_load", classmethod(lambda _c, m, *_a: SimpleNamespace(label=m, device="cpu")))
+    model = mod.Curate.INPUT_TYPES()["required"]["model"][1]["default"]
+    kw = {"model": model, "backend": "auto", "dtype": "auto", "images_folder": "photos", "duplicate": 0.97}
+    kw |= {"neighbours": 4, "outlier_z": 2.5, "filename_prefix": "fastforks/cur"}
+    report, folder = mod.Curate().run(copy_kept=True, **kw)
+    assert seen["src"] == tmp_path / "input" / "photos"
+    assert (seen["model"].label, seen["duplicate"], seen["k"], seen["outlier_z"], seen["copy"]) == (
+        model, 0.97, 4, 2.5, True,
+    )  # fmt: skip
+    assert Path(folder) == tmp_path / "output" / "fastforks" / "cur_00001"
+    assert json.loads(report) == {"images": 3, "groups": [[0, 1]], "outliers": [2], "output": folder}
+    _, again = mod.Curate().run(copy_kept=False, **kw)
+    assert Path(again).name == "cur_00002"  # never into an existing folder
+    assert seen["copy"] is False
+
+
 def _effects(pack: Any, monkeypatch: pytest.MonkeyPatch, model: Any = None, loads: list[Any] | None = None) -> Any:  # noqa: F811
     """The effects module: every `load` returns `model` (else a stub with the label) and records its arguments."""
     mod = pack.nodes_effects if hasattr(pack, "nodes_effects") else pack.nodes.nodes_effects
+    _bars(monkeypatch)
 
     def load(label: str, *args: Any) -> Any:
         if loads is not None:

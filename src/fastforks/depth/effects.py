@@ -27,7 +27,7 @@ from fastforks._core.outputs import short_repr
 from fastforks.depth._api import DepthResult
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     import numpy as np
 
@@ -249,6 +249,7 @@ def parallax(  # noqa: PLR0913 - the photo, the path and the fill
     depth: str | DepthModel | DepthResult = NORMAL_MODEL,
     mode: Mode = "auto",
     device: str | torch.device | None = None,
+    progress: Callable[[int, int], None] | None = None,
 ) -> ParallaxClip:
     """A 3D camera move from one photo ("2.5D parallax"): the photo's 3D points rendered along a camera path.
 
@@ -275,9 +276,11 @@ def parallax(  # noqa: PLR0913 - the photo, the path and the fill
             MoGe masks) move as a plane behind the whole scene.
         mode: Backend of models loaded from ids.
         device: Device of models loaded from ids (default: the best available); the frames are rendered there.
+        progress: Called as `progress(done, total)` after each batch of rendered frames; an exception raised in it
+            stops the render.
 
     Returns:
-        The `ParallaxClip`.
+        The `ParallaxClip` (on the CPU: frames and holes take 4 bytes per pixel and frame, 8 MB per 1080p frame).
 
     Raises:
         InputError: A batch, an unknown path, poses that are not `[N, 4, 4]`, `frames < 2`, a non-positive `amount`,
@@ -320,6 +323,8 @@ def parallax(  # noqa: PLR0913 - the photo, the path and the fill
         filled = _stretch(img, z, hole) if model is None else _inpaint(model, img, hole)
         out.append((filled * 255).round().byte().cpu())
         holes.append(hole.cpu())
+        if progress is not None:
+            progress(min(i + _BATCH, len(poses)), len(poses))
     return ParallaxClip(torch.cat(out), torch.cat(holes), poses, ks)
 
 

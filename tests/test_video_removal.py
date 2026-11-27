@@ -4,6 +4,7 @@ change, and what no frame shows is filled by LaMa once on a keyframe and carried
 
 from __future__ import annotations
 
+import hashlib
 from types import SimpleNamespace
 from typing import Any
 
@@ -159,3 +160,86 @@ def test_a_text_prompt_that_finds_nothing_raises(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(promptable_segmentation, "segment_instances", lambda *a, **k: empty)  # noqa: ARG005 - the stub finds nothing
     with pytest.raises(InputError, match="'unicorn' found no object"):
         restoration.remove_objects(frames, text="unicorn", flow=_Flow(2), inpaint=_Lama(), max_size=None)
+
+
+class _CutFlow:
+    """Stub flow in working pixels: the background pans by `dx` per frame, with a scene cut (inconsistent forward and
+    backward flow) between frames `cut - 1` and `cut`, so the chains break and several keyframes are needed."""
+
+    def __init__(self, dx: int, cut: int, device: str = "cpu") -> None:
+        self.dx, self.cut, self.device = dx, cut, torch.device(device)
+
+    def __call__(self, a: torch.Tensor, b: torch.Tensor) -> Any:
+        ia, ib = (a[:, 0, 0, 0] * 255).round(), (b[:, 0, 0, 0] * 255).round()
+        across = torch.minimum(ia, ib) == self.cut - 1
+        f = torch.zeros(len(a), 2, *a.shape[-2:], device=a.device)
+        f[:, 0] = torch.where(across, 3.0, (ib - ia) * self.dx)[:, None, None]
+        f[:, 1] = torch.where(across, 2.0, 0.0)[:, None, None]
+        return SimpleNamespace(flow=f)
+
+
+class _PatternLama:
+    """A fill that depends on the position and on the frame (its mean), so a wrong source or order shows."""
+
+    device = torch.device("cpu")
+
+    def __call__(self, image: torch.Tensor, *, mask: torch.Tensor) -> Any:  # noqa: ARG002 - fills the whole frame
+        n, _, h, w = image.shape
+        yy, xx = torch.meshgrid(
+            torch.arange(h, device=image.device), torch.arange(w, device=image.device), indexing="ij"
+        )
+        pattern = ((xx * 7 + yy * 13) % 64).float() / 255
+        return SimpleNamespace(image=(pattern + image.mean((1, 2, 3))[:, None, None, None] * 0.5).expand(n, 3, h, w))
+
+
+def _cut_clip(t: int, h: int, w: int) -> tuple[torch.Tensor, torch.Tensor]:
+    """Frames `[t, 3, h, w]` uint8 panning by 2 px (the index in pixel (0, 0)) and masks: a static and a moving box."""
+    g = torch.Generator().manual_seed(1)
+    texture = torch.randint(0, 256, (3, h, w + 2 * t), generator=g, dtype=torch.uint8)
+    frames = torch.stack([texture[:, :, 2 * (t - i) : 2 * (t - i) + w] for i in range(t)]).clone()
+    frames[:, :, :6, :6] = 0
+    frames[:, 0, :6, :6] = torch.arange(t, dtype=torch.uint8)[:, None, None]
+    masks = torch.zeros(t, h, w, dtype=torch.bool)
+    masks[:, h // 2 - 2 : h // 2 + 6, w * 5 // 8 : w * 5 // 8 + 8] = True  # static
+    for i in range(t):
+        x = (8 + 2 * i) % (w - 6)
+        masks[i, 8:16, x : x + 6] = True  # moving
+    return frames, masks
+
+
+def test_result_equals_the_reference_on_a_clip_with_a_cut() -> None:
+    """Bit-identical to the reference (the whole-clip-on-the-device version, 441db236a): several keyframes, a moving
+    and a static object, a working size of half the input, two flow batches, and progress after every step."""
+    frames, masks = _cut_clip(13, 32, 48)
+    calls: list[tuple[int, int]] = []
+    out = restoration.remove_objects(
+        frames,
+        masks,
+        dilate=2,
+        flow=_CutFlow(1, 6),  # type: ignore[arg-type]
+        inpaint=_PatternLama(),  # type: ignore[arg-type]
+        max_size=24,
+        progress=lambda done, total: calls.append((done, total)),
+    )
+    assert torch.equal(out.frames.permute(1, 0, 2, 3)[:, ~out.mask], frames.permute(1, 0, 2, 3)[:, ~out.mask])
+    digest = hashlib.sha256(b"".join(x.contiguous().numpy().tobytes() for x in (out.frames, out.mask, out.inpainted)))
+    assert out.keyframes == (0, 6)
+    assert digest.hexdigest() == "44f30a47f6e14324adb06116c7ef440c45fca74235be234e577120a81245d514"
+    assert calls[-1][0] == calls[-1][1] == 4 * 13 - 1 + 2 * 14  # flow pairs, 2 sweeps, 1 sweep per keyframe, compose
+    assert [d for d, _ in calls] == sorted(d for d, _ in calls)
+
+
+@pytest.mark.slow
+@pytest.mark.gpu
+def test_device_memory_does_not_grow_with_the_clip_length() -> None:
+    peaks = []
+    for t in (8, 48):
+        frames, masks = _cut_clip(t, 256, 384)
+        torch.cuda.synchronize()
+        torch.cuda.reset_peak_memory_stats()
+        base = torch.cuda.memory_allocated()
+        flow, lama = _CutFlow(1, t // 2, "cuda"), _PatternLama()
+        out = restoration.remove_objects(frames, masks, dilate=2, flow=flow, inpaint=lama, max_size=192)  # type: ignore[arg-type]
+        assert out.frames.device.type == "cpu"
+        peaks.append(torch.cuda.max_memory_allocated() - base)
+    assert peaks[1] < 1.5 * peaks[0], peaks  # the whole clip on the device: about 6x

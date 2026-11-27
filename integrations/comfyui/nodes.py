@@ -15,6 +15,7 @@ runs another. Same class names: a workflow saved with one pack loads in the othe
 
 from __future__ import annotations
 
+import collections.abc
 import contextlib
 import contextvars
 import difflib
@@ -601,6 +602,19 @@ def download_bars() -> Generator[None]:
 
     with files.download_progress(report):
         yield
+
+
+def progress_bar() -> Callable[[int, int], None]:
+    """A library `progress(done, total)` callback: ComfyUI's progress bar, and its cancel between the steps."""
+    import comfy.utils  # noqa: PLC0415 - ComfyUI only
+
+    bar = comfy.utils.ProgressBar(1)
+
+    def update(done: int, total: int) -> None:
+        _mm().throw_exception_if_processing_interrupted()
+        bar.update_absolute(done, total)
+
+    return update
 
 
 def each(n: int, fn: Callable[[int], Any]) -> list[Any]:
@@ -1763,25 +1777,25 @@ class Warp(_Node):
         return (convert.warp(image[:n], flow).to(_out_device()),)
 
 
-class _Frames:
+class _Frames(collections.abc.Sequence[torch.Tensor]):  # a list of frames to the pipelines
     """The frames of an IMAGE batch, each a `[3, H, W]` view when the model asks for it (it moves it to its device).
 
-    `m.video` reads them one at a time (in a prefetch thread): one frame on the GPU instead of the whole clip, and
+    `m.video` and the video pipelines read them one at a time: one frame on the GPU instead of the whole clip, and
     ComfyUI's progress bar and cancel between frames.
     """
 
-    def __init__(self, frames: torch.Tensor) -> None:
-        """`frames` `[T, H, W, C]` (ComfyUI IMAGE)."""
+    def __init__(self, frames: torch.Tensor, passes: int = 1) -> None:
+        """`frames` `[T, H, W, C]` (ComfyUI IMAGE); `passes`: how often the pipeline reads each frame (the bar)."""
         import comfy.utils  # noqa: PLC0415 - ComfyUI only
 
         self.frames = frames
-        self.bar = comfy.utils.ProgressBar(frames.shape[0])
+        self.bar = comfy.utils.ProgressBar(frames.shape[0] * passes)
 
     def __len__(self) -> int:
         """The frame count."""
         return self.frames.shape[0]
 
-    def __getitem__(self, t: int) -> torch.Tensor:
+    def __getitem__(self, t: int) -> torch.Tensor:  # ty: ignore[invalid-method-override] - frames by index only
         """Frame `t`; raises ComfyUI's interrupt once the user cancels."""
         _mm().throw_exception_if_processing_interrupted()
         x = self.frames[t, ..., :3].permute(2, 0, 1)
