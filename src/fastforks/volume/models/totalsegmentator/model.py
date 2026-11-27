@@ -1,4 +1,4 @@
-"""TotalSegmentator runners: TotalSegmentator 2.18.0's `nnUNet_predict_image` on the GPU.
+"""TotalSegmentator runners: TotalSegmentator 2.18.0 (v2 weights) and 3.1.0 (v3 weights) inference on the GPU.
 
 The pipeline of `totalsegmentator.nnunet.nnUNet_predict_image` for the open tasks: the RAS-canonical image (the caller's
 `[D, H, W]` from `fastforks.volume.read_nifti`) resampled to the task spacing as `change_spacing` does it (scipy
@@ -7,11 +7,16 @@ no mirroring) per part, the parts merged into one label map (later parts win), a
 to the input grid. Not reproduced: the split of > 512 x 512 x 900 voxel volumes into three z chunks (it bounds
 upstream's CPU memory for the full logits, which are never held here), and the optional crops / statistics / extra
 outputs.
+
+The v3 models (`input_resampling = "cubic"`) follow TotalSegmentator 3.1.0 instead: nnU-Net's preprocessing on the
+input grid (crop to nonzero, CT normalisation), then a cubic spline zoom to the plans spacing on all three axes
+(`totalsegmentator.predictor.resample_cubic`: grid mode, not clipped), and the logits mapped back with plain trilinear
+interpolation before the argmax (`nnUNetPredictorStreaming(force_trilinear=True)`).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -19,6 +24,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from fastforks._core.errors import CardError
 from fastforks._core.runner import host
 from fastforks.volume import _nnunet_runner as nn_runner
 from fastforks.volume._mlx import port as mlx_port
@@ -27,6 +33,7 @@ from fastforks.volume._nnunet_runner import weight_names
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from fastforks.volume._nnunet import Plan, Predictor
     from fastforks.volume._runner import Context
 
 __all__ = ["RUNNERS", "Params", "weight_names", "zoom_linear", "zoom_nearest"]
@@ -37,14 +44,31 @@ class Params(nn_runner.Params):
     """`fastforks.volume._nnunet_runner.Params` + TotalSegmentator's resampling and class list.
 
     Attributes:
-        spacing: TotalSegmentator's resampling to this isotropic spacing (mm) first, or `None` (nnU-Net's own).
+        spacing: TotalSegmentator 2's resampling to this isotropic spacing (mm) first, or 0: none.
         classes: Label file (one name per line, line k = label k) of the merged map, or `None`: the single part's.
         cuda_windows: Window batch for single-network CUDA inference in kernels mode.
+        input_resampling: TotalSegmentator 3's `input_resampling`: `"cubic"` resamples the normalised image to each
+            part's plans spacing and its logits back (module docstring); `"plans"`: the plans' own resampling.
     """
 
-    spacing: float | None = None
+    spacing: float = 0.0
     classes: str | None = None
     cuda_windows: int = 2
+    input_resampling: str = "plans"
+
+    def __post_init__(self) -> None:
+        """Reject an unknown input resampling, or one combined with TotalSegmentator 2's spacing change.
+
+        Raises:
+            CardError: Either.
+        """
+        if self.input_resampling not in {"plans", "cubic"} or (self.input_resampling == "cubic" and self.spacing):
+            msg = f"input_resampling {self.input_resampling!r} (spacing {self.spacing}): 'plans', or 'cubic' alone"
+            raise CardError(msg)
+
+
+# TotalSegmentator 3.1.0: `CubicInput.resampling_fn_data` and `force_trilinear=True` (no separate z) for the logits.
+CUBIC = (("resample_cubic", {}), ("resample_torch_fornnunet", {"is_seg": False, "force_separate_z": False}))
 
 
 def zoom_linear(x: torch.Tensor, shape: Sequence[int]) -> torch.Tensor:
@@ -81,13 +105,18 @@ class Portable(nn_runner.Portable):
         lines = (Path(__file__).parent / p.classes).read_text(encoding="utf-8").splitlines()
         return {k: n for k, n in enumerate(lines, start=1) if n}
 
+    def _predictor(self, plan: Plan, nets: list[torch.nn.Module], mirror: tuple[int, ...]) -> Predictor:
+        if self.ctx.params.input_resampling == "cubic":
+            plan = replace(plan, resample_data=CUBIC[0], resample_logits=CUBIC[1])
+        return super()._predictor(plan, nets, mirror)
+
     @host
     def __call__(self, volume: torch.Tensor, spacing: Sequence[float]) -> dict[str, torch.Tensor]:
         """Labels of one volume on its grid."""
         p: Params = self.ctx.params
         shape = tuple(volume.shape[1:])
         x, sp = volume, tuple(spacing)
-        if p.spacing is not None:
+        if p.spacing:
             sp32 = np.asarray(spacing, dtype=np.float32)
             if not np.array_equal(sp32, np.full(3, p.spacing)):
                 zoom = sp32.astype(np.float64) / p.spacing
