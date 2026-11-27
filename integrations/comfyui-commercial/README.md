@@ -209,6 +209,22 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - LaMa (big-lama inpainting): `big-lama`
 - **Restore faces (GFPGAN / CodeFormer)**:
   - GFPGAN: `gfpgan-v1.4`
+- **Camera calibration**:
+  - AnyCalib: `anycalib-pinhole`
+  - GeoCalib: `geocalib-pinhole`
+- **OCR text**:
+  - PARSeq (scene text recognition): `parseq`, `parseq-tiny`
+  - PP-OCRv5 (server / mobile): `ppocrv5-mobile`, `ppocrv5-server`
+- **Feature map (PCA)**:
+  - C-RADIOv3 / v4: `c-radio-v3-b`, `c-radio-v3-g`, `c-radio-v3-h`, `c-radio-v3-l`, `c-radio-v4-h`, `c-radio-v4-so400m`
+  - CLIP: `clip-b16-laion2b`, `clip-b16-openai`, `clip-h14-laion2b`, `clip-l14-336-openai`, `clip-l14-datacompxl`, `clip-l14-laion2b`, `clip-l14-openai`
+  - ConvNeXt: `convnext_base.fb_in22k`, `convnext_large.fb_in22k`, `convnext_small.fb_in22k`, `convnext_tiny.fb_in22k`
+  - DINOv2: `dinov2-vitb14`, `dinov2-vitb14-reg`, `dinov2-vitg14`, `dinov2-vitg14-reg`, `dinov2-vitl14`, `dinov2-vitl14-reg`, `dinov2-vits14`, `dinov2-vits14-reg`
+  - DINOv3 ConvNeXt: `dinov3-convnext-base`, `dinov3-convnext-large`, `dinov3-convnext-small`, `dinov3-convnext-tiny`
+  - DINOv3 ViT: `dinov3-vitb16`, `dinov3-vith16plus`, `dinov3-vitl16`, `dinov3-vits16`
+  - Perception Encoder: `pe-core-b16-224`, `pe-core-g14-448`, `pe-core-l14-336`, `pe-core-s16-384`, `pe-core-t16-384`, `pe-spatial-b16-512`, `pe-spatial-g14-448`, `pe-spatial-l14-448`, `pe-spatial-s16-512`, `pe-spatial-t16-512`
+  - SigLIP 2: `siglip2-b16-256`, `siglip2-b16-512`, `siglip2-g16-256`, `siglip2-g16-384`, `siglip2-l16-256`, `siglip2-l16-512`, `siglip2-so400m14-224`, `siglip2-so400m14-378`, `siglip2-so400m16-256`, `siglip2-so400m16-512`
+  - TIPSv2: `tipsv2-b14`, `tipsv2-l14`
 
 <!-- end of models -->
 
@@ -219,7 +235,7 @@ The registry archive has only this folder, so copy the implementation and the ex
 `example_workflows/` as the pack's templates). Video matting is left out: MatAnyone is non-commercial.
 
 ```bash
-mkdir -p fastforks_comfyui example_workflows && cp ../comfyui/nodes.py ../comfyui/convert.py ../comfyui/faces.py fastforks_comfyui/
+mkdir -p fastforks_comfyui example_workflows && cp ../comfyui/*.py fastforks_comfyui/ && rm fastforks_comfyui/__init__.py
 cp ../comfyui/workflows/fastforks-w*.json example_workflows/ && rm example_workflows/fastforks-w14_video_matte.json
 comfy node publish
 ```

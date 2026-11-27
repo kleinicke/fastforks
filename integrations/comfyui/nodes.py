@@ -2024,7 +2024,7 @@ class FaceRestore(_Node):
 # (key, node, display name): ComfyUI's class name is `Fastforks<key>` in both packs (a workflow loads in either; with
 # both installed only the fastforks pack registers them, see integrations/comfyui-commercial); `{pack}` is "fastforks"
 # or "fastforks, commercial".
-_NODES: tuple[tuple[str, type[_Node], str], ...] = (
+_BASE_NODES: tuple[tuple[str, type[_Node], str], ...] = (
     ("Depth", Depth, "Depth ({pack})"),
     ("VideoDepth", VideoDepth, "Video depth ({pack})"),
     ("Normals", Normals, "Normals ({pack})"),
@@ -2050,6 +2050,12 @@ _NODES: tuple[tuple[str, type[_Node], str], ...] = (
     ("Inpaint", Inpaint, "Inpaint / remove objects (LaMa, {pack})"),
     ("FaceRestore", FaceRestore, "Restore faces (GFPGAN / CodeFormer, {pack})"),
 )
+
+# One module per further task group; each imports what it needs from this module (all defined above) and exports
+# `NODES` in the shape of `_BASE_NODES`. Listed here so `_NODES` is complete before `mappings()` runs.
+from . import nodes_vision  # noqa: E402 - after the names above, which the group modules import
+
+_NODES: tuple[tuple[str, type[_Node], str], ...] = (*_BASE_NODES, *nodes_vision.NODES)
 
 
 @functools.cache

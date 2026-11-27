@@ -396,6 +396,37 @@ def draw_pose(  # noqa: PLR0913 - the fields of one image's pose result
     return torch.from_numpy(np.array(canvas)).permute(2, 0, 1).float().div_(255)
 
 
+def pca_image(grid: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+    """A feature map `[C, h, w]` as an RGB image `[3, H, W]` in `[0, 1]`: its first three principal components.
+
+    Each component is scaled to `[0, 1]` by its 1st to 99th percentile (a few outlier tokens do not wash it out) and the
+    map is upsampled (bilinear) to `size = (H, W)`. A constant map gives gray.
+    """
+    c, h, w = grid.shape
+    x = grid.detach().float().reshape(c, h * w).T
+    x = x - x.mean(0, keepdim=True)
+    k = min(3, c, h * w)
+    comps = torch.linalg.svd(x, full_matrices=False)[0][:, :k] * torch.linalg.svdvals(x)[:k] if k else x[:, :0]
+    out = torch.zeros(h * w, 3, device=x.device)
+    out[:, :k] = comps
+    lo, hi = torch.quantile(out, 0.01, dim=0), torch.quantile(out, 0.99, dim=0)
+    out = ((out - lo) / (hi - lo).clamp_min(1e-8)).clamp(0, 1)
+    out[:, hi == lo] = 0.5
+    return torch.nn.functional.interpolate(out.T.reshape(1, 3, h, w), size=size, mode="bilinear")[0]
+
+
+def draw_quads(image: torch.Tensor, quads: torch.Tensor, *, width: int) -> torch.Tensor:
+    """`image` `[3, H, W]` in `[0, 1]` with the polygons `quads` `[N, P, 2]` (pixels) outlined in green."""
+    from PIL import Image, ImageDraw  # noqa: PLC0415 - only this node draws
+
+    canvas = Image.fromarray(image.detach().cpu().mul(255).round().byte().permute(1, 2, 0).numpy())
+    draw = ImageDraw.Draw(canvas)
+    for q in quads.tolist():
+        pts = [tuple(p) for p in q]
+        draw.line([*pts, pts[0]], fill=(0, 255, 0), width=width)
+    return torch.from_numpy(np.array(canvas)).permute(2, 0, 1).float().div_(255)
+
+
 def to_json(obj: object) -> str:
     """Tensors and tuples as plain JSON lists (for STRING outputs)."""
 
