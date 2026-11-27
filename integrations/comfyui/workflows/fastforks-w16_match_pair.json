@@ -173,7 +173,14 @@
      "link": 3
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "widgets_values": []
   },
@@ -251,7 +258,14 @@
      "link": 6
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "widgets_values": []
   }

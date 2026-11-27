@@ -368,7 +368,14 @@
      "link": 8
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "widgets_values": []
   },
@@ -393,7 +400,14 @@
      "link": 9
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "title": "stats",
    "widgets_values": []
@@ -482,7 +496,14 @@
      "link": 12
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "widgets_values": []
   },
@@ -507,7 +528,14 @@
      "link": 13
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "title": "cameras",
    "widgets_values": []

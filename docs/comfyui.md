@@ -319,10 +319,11 @@ The fourth entry of the `backend` dropdown, `mlx`, is Apple's MLX instead of MPS
 
 Most example workflows also carry a branch from a popular third-party pack, so you can compare against what ComfyUI
 users already have: `comfyui_controlnet_aux` (depth, DWPose/OpenPose), `ComfyUI-RMBG` (INSPYRENET, BEN2),
-`ComfyUI-segment-anything-2` (SAM 2), `ComfyUI-Frame-Interpolation` (RIFE 4.9, FILM), `ComfyUI-Unimatch` flow
-preprocessor, and ComfyUI's built-in upscaler (`RealESRGAN_x4plus.pth` in `models/upscale_models`). Those branches
-need the pack installed (they show as red nodes otherwise) and download their weights on first run; the fastforks
-branches work without them. The stereo example uses a Middlebury left/right pair, the other examples a crop of a
+`ComfyUI-segment-anything-2` (SAM 2), `ComfyUI-Frame-Interpolation` (RIFE 4.9, FILM), the Unimatch flow
+preprocessor of `comfyui_controlnet_aux`, and ComfyUI's built-in upscaler (`RealESRGAN_x4plus.pth` in
+`models/upscale_models`). Those branches need the pack installed (they show as red nodes otherwise) and download their
+weights on first run; the fastforks branches work without them. The SAM 2 loader is set to `cuda`: pick `mps` or
+`cpu` there on a Mac. The stereo example uses a Middlebury left/right pair, the other examples a crop of a
 single photo (the video examples use synthetic pan crops).
 
 ## Memory

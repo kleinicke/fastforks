@@ -96,7 +96,14 @@
      "link": 1
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "widgets_values": []
   },
@@ -121,7 +128,14 @@
      "link": 2
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "title": "classes",
    "widgets_values": []
@@ -242,7 +256,14 @@
      "link": 5
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "widgets_values": []
   },
@@ -267,7 +288,14 @@
      "link": 6
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "title": "statistics",
    "widgets_values": []
@@ -293,7 +321,14 @@
      "link": 7
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "title": "mesh folder",
    "widgets_values": []
