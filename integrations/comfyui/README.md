@@ -274,7 +274,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - BoQ: `boq-dinov2`
   - MegaLoc: `megaloc`
 - **Volume segmentation**:
-  - TotalSegmentator: `totalsegmentator-total`, `totalsegmentator-total-3mm`, `totalsegmentator-total-6mm`, `totalsegmentator-v3-total`, `totalsegmentator-v3-total-3mm`, `totalsegmentator-v3-total-6mm`, `totalsegmentator-v3-total-small`, `totalsegmentator-v3-total-small-3mm`
+  - TotalSegmentator: `totalsegmentator-total`, `totalsegmentator-total-3mm`, `totalsegmentator-total-6mm`, `totalsegmentator-v3-total`, `totalsegmentator-v3-total-3mm`, `totalsegmentator-v3-total-6mm`, `totalsegmentator-v3-total-single`, `totalsegmentator-v3-total-small`, `totalsegmentator-v3-total-small-3mm`
 - **Volume post-processing**: no model (it cleans, measures and meshes a label file)
 - **Stitch panorama**:
   - FlexGlue: `aliked-flexglue`
