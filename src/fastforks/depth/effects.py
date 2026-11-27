@@ -47,6 +47,7 @@ _LAYERS = 24  # most depth layers of `refocus`
 _LUMA = (0.2126, 0.7152, 0.0722)
 _SPLAT_TOL = 0.02  # relative depth within which splats of one pixel are averaged (the same surface)
 _BATCH = 8  # parallax frames per render / inpaint call
+_RINGS = 8  # stretch rings of one pixel before the coarse-to-fine fill
 
 
 @dataclass(frozen=True)
@@ -200,8 +201,9 @@ def relight(  # noqa: PLR0913 - the photo and the light
         ambient: Light that reaches every surface, in `[0, 1]` (the shading of surfaces facing away).
         soft: Wrap-around shading in `[0, 1]` (0: Lambert, 1: the light reaches round to the terminator's back).
         color: Light colour, linear RGB multipliers (`(1, 0.85, 0.7)`: warm; above 1 brightens).
-        normals: Depth model id with normals or points (default MoGe-2 ViT-B normal, MIT), a loaded `DepthModel` or
-            the `DepthResult` of this image (normals, points, or depth with intrinsics).
+        normals: Depth model id with normals or points (default MoGe-2 ViT-B normal, MIT; an id runs its normal
+            head), a loaded `DepthModel` (MoGe loaded with `normals=True` gives its normal head, else the normals
+            come from the points) or the `DepthResult` of this image (normals, points, or depth with intrinsics).
         mode: Backend of a model loaded from an id.
         device: Device of a model loaded from an id (default: the best available).
 
@@ -223,7 +225,7 @@ def relight(  # noqa: PLR0913 - the photo and the light
     if not all(0 <= v <= 1 for v in (strength, ambient, soft)):
         msg = f"strength, ambient and soft must be in [0, 1], got {strength}, {ambient} and {soft}"
         raise InputError(msg)
-    x, res, single = _depth_input(image, normals, mode, device)
+    x, res, single = _depth_input(image, normals, mode, device, normals=True)
     b, _, h, w = x.shape
     n = _normals(res, b, h, w, x.device)
     known = n.norm(dim=-1) > 0.5  # noqa: PLR2004
@@ -320,16 +322,28 @@ def parallax(  # noqa: PLR0913 - the photo, the path and the fill
 
 
 def _depth_input(
-    image: ImageLike, depth: str | DepthModel | DepthResult, mode: Mode, device: str | torch.device | None
+    image: ImageLike,
+    depth: str | DepthModel | DepthResult,
+    mode: Mode,
+    device: str | torch.device | None,
+    *,
+    normals: bool = False,
 ) -> tuple[torch.Tensor, DepthResult, bool]:
-    """The image `[B, 3, H, W]` on the depth device, the depth result of it and whether the image was single."""
+    """The image `[B, 3, H, W]` on the depth device, the depth result of it and whether the image was single.
+
+    `normals`: a model id with a normal head (MoGe's option `normals`) is loaded with it.
+    """
     if isinstance(depth, DepthResult):
         maps = [m for m in (depth.depth, depth.inverse_depth, depth.points, depth.normals) if m is not None]
         dev = torch.device(device) if device is not None else maps[0].device if maps else torch.device("cpu")
         return to_rgb_batch(image, dev), depth, not is_batch(image)
-    from fastforks.depth._api import load  # noqa: PLC0415 - the task loader
+    from fastforks.depth._api import load, model_card  # noqa: PLC0415 - the task loader
 
-    model = load(depth, mode=mode, device=device) if isinstance(depth, str) else depth
+    if isinstance(depth, str):
+        opts = {"normals": True} if normals and "normals" in model_card(depth).options else {}
+        model = load(depth, mode=mode, device=device, **opts)
+    else:
+        model = depth
     x = to_rgb_batch(image, model.device)
     return x, model(x), not is_batch(image)
 
@@ -597,15 +611,18 @@ def _splat(
     total = torch.zeros(h * w, device=p.device).index_add_(0, idx, wt)
     colour = torch.zeros(h * w, 3, device=p.device).index_add_(0, idx, cc * wt[:, None])
     hole = total < 1e-3  # noqa: PLR2004
-    img = torch.where(hole[:, None], 0.0, colour / total.clamp(min=1e-3)[:, None])
+    img = torch.where(hole[:, None], 0.0, (colour / total.clamp(min=1e-3)[:, None]).clamp(0, 1))  # rounding
     return img.T.reshape(3, h, w), torch.where(hole, torch.inf, zbuf).reshape(h, w), hole.reshape(h, w)
 
 
 def _stretch(img: torch.Tensor, z: torch.Tensor, hole: torch.Tensor) -> torch.Tensor:
-    """Fill holes ring by ring from the farthest known neighbour (the background a disocclusion reveals)."""
+    """Fill holes ring by ring from the farthest known neighbour (the background a disocclusion reveals).
+
+    After `_RINGS` rings the rest (wide gaps, the border a camera move uncovers) is filled coarse to fine the same way.
+    """
     img, z, todo = img.clone(), torch.where(hole, -torch.inf, z), hole.clone()
     h, w = hole.shape[-2:]
-    for _ in range(h + w):
+    for _ in range(_RINGS):
         if not bool(todo.any()):
             break
         zp = tf.pad(z, (1, 1, 1, 1), value=-torch.inf)
@@ -621,7 +638,25 @@ def _stretch(img: torch.Tensor, z: torch.Tensor, hole: torch.Tensor) -> torch.Te
         img = torch.where(new[:, None], best_c, img)
         z = torch.where(new, best_z, z)
         todo &= ~new
-    return img
+    return _coarse_fill(img, z) if bool(todo.any()) else img
+
+
+def _coarse_fill(img: torch.Tensor, z: torch.Tensor) -> torch.Tensor:
+    """Fill the pixels without depth (-inf) from the farthest known pixel of ever larger blocks."""
+    h, w = z.shape[-2:]
+    if h == 1 and w == 1:
+        return img
+    zc, idx = tf.max_pool2d(z[:, None], 2, ceil_mode=True, return_indices=True)
+    ic = (
+        img.flatten(2)
+        .gather(2, idx.flatten(1)[:, None].expand(-1, img.shape[1], -1))
+        .view(*img.shape[:2], *zc.shape[-2:])
+    )
+    zc = zc[:, 0]
+    if not bool(torch.isfinite(zc).all()):
+        ic = _coarse_fill(ic, zc)
+    up = tf.interpolate(ic, scale_factor=2, mode="nearest")[..., :h, :w]
+    return torch.where(torch.isfinite(z)[:, None], img, up)
 
 
 def _inpaint(model: RestorationModel, img: torch.Tensor, hole: torch.Tensor) -> torch.Tensor:
