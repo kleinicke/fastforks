@@ -113,3 +113,23 @@ The default compute dtype (bfloat16 for `loma-b`) loses no SfM accuracy: in floa
 the run-to-run range (garden 97.7 vs 97.7, facade 59.0 vs 59.8) at 2x the front-end time.
 
 Every single run and the noise measurements are kept in the maintainers' measurement log (2026-11-13, 2026-11-14).
+
+## Panoramas
+
+`matching.stitch` joins photos taken from one standpoint into one panorama, the way OpenCV's `Stitcher` and Hugin do:
+matches between the photos give homographies, a bundle adjustment finds every photo's rotation and focal length,
+the horizon is straightened, and the photos are projected, corrected for exposure and blended.
+
+```python
+from fastforks import matching
+
+pano = matching.stitch("trip/pano")  # a folder or a list of photos; matcher="aliked-lightglue"
+pano.image, pano.mask  # [3, H, W] in [0, 1], [H, W] bool (where a photo covers the panorama)
+pano.used, pano.focals  # photos that joined (others are left out with a warning), focal lengths in pixels
+```
+
+`projection="auto"` picks planar for a narrow view (straight lines stay straight), cylindrical for a wide
+horizontal one and spherical for rows of photos or full circles. `blend="feather"` is faster than the default
+multi-band blending but blurs where the photos disagree. For long ordered sequences pass `pairs` (e.g. each photo
+with the next) instead of matching all pairs. The camera should turn, not move: moving between photos gives ghosts
+at the seams. Lens distortion is not modelled.
