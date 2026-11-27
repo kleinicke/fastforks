@@ -415,3 +415,121 @@ def test_stereo_calibration(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
     assert out.shape[0] == 2
     assert out[0, 1, 1, 0] > out[0, 2, 3, 0]  # nearer = whiter
     assert out[0, 0, 0, 0] == 0
+
+
+def test_scene_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811, PLR0915
+    """MultiviewMesh and VideoScene with stub models: listed models, fusion options, mesh files, frame sources."""
+    scene = pack.nodes_scene if hasattr(pack, "nodes_scene") else pack.nodes.nodes_scene
+    fp = sys.modules["folder_paths"]
+    monkeypatch.setattr(fp, "get_output_directory", lambda: str(tmp_path / "out"), raising=False)
+    monkeypatch.setattr(fp, "get_input_directory", lambda: str(tmp_path / "in"), raising=False)
+    utils = SimpleNamespace(ProgressBar=lambda _n: SimpleNamespace(update=lambda _k: None))
+    monkeypatch.setattr(sys.modules["comfy"], "utils", utils, raising=False)
+    monkeypatch.setitem(sys.modules, "comfy.utils", utils)
+    for name in ("FastforksMultiviewMesh", "FastforksVideoScene"):  # only models with depth and cameras
+        listed = {pack.nodes.model_id(m) for m in pack.NODE_CLASS_MAPPINGS[name].INPUT_TYPES()["required"]["model"][0]}
+        assert "vggt-1b" in listed
+        assert "pi3" not in listed  # no intrinsics
+        assert "mapanything-apache" in pack.commercial.NODE_CLASS_MAPPINGS[name].ids()
+    mesh = pack.nodes.fastforks.stereo.geometry.Mesh(
+        torch.tensor([[0.0, 0, 1], [1, 0, 1], [0, 1, 1]]), torch.tensor([[0, 1, 2]]), None
+    )
+    seen: dict[str, Any] = {}
+
+    def fuse(r: Any, **kw: Any) -> Any:
+        seen.update(r=r, **kw)
+        return mesh
+
+    monkeypatch.setattr(scene.multiview, "fuse", fuse)
+    base = {"model": "m", "backend": "auto", "dtype": "auto"}
+
+    def result(n: int) -> Any:
+        return SimpleNamespace(
+            depth=torch.linspace(1, 2, n)[:, None, None].expand(n, 8, 8),
+            kind="metric",
+            views=tuple(range(0, 3 * n, 3)),
+            intrinsics=torch.eye(3).expand(n, 3, 3),
+            cam_to_world=torch.eye(4).expand(n, 4, 4),
+            to=lambda device: ("moved", str(device)),
+            save_scene=lambda folder, fmt: Path(folder, fmt).mkdir(parents=True),
+        )
+
+    class Multi:
+        device = torch.device("cpu")
+
+        def __call__(self, views: torch.Tensor, *, reference: int) -> Any:
+            assert (views.shape, reference) == ((2, 3, 8, 8), 1)
+            return result(2)
+
+    monkeypatch.setattr(scene, "load", lambda *_a, **_k: Multi())
+    opts = {"voxel_size": 0.0, "min_agree": 3, "tolerance": 0.02, "min_weight": 2.0, "remove_islands": 0, "smooth": 0}
+    kw = {"images": torch.rand(2, 8, 8, 3), "reference_view": 1, "filename_prefix": "fastforks/mesh", **base, **opts}
+    depth, cams, path = scene.MultiviewMesh().run(format="glb", **kw)
+    assert depth.shape == (2, 8, 8, 3)
+    assert json.loads(cams)["views"] == [0, 3]
+    assert Path(path) == tmp_path / "out" / "fastforks" / "mesh_00001.glb"
+    assert Path(path).read_bytes()[:4] == b"glTF"
+    assert (seen["voxel_size"], seen["min_agree"], seen["tolerance"], seen["min_weight"]) == (None, 1, 0.02, 2.0)
+    assert scene.MultiviewMesh().run(format="stl", **kw)[2].endswith("mesh_00001.stl")
+    with pytest.raises(ValueError, match="reference_view: 5"):
+        scene.MultiviewMesh().run(format="ply", **{**kw, "reference_view": 5})
+
+    frames = torch.rand(7, 8, 8, 3)
+
+    def video_scene(model: Any, seq: Any, **kw: Any) -> Any:
+        seen.update(model=model, seq=[seq[t] for t in range(len(seq))], **kw)
+        return result(20)
+
+    monkeypatch.setattr(scene.multiview, "video_scene", video_scene)
+    vkw = {"step": 0.0, "max_gap": 30, "window": 8, "overlap": 4, "voxel_size": 0.5, **base}
+    vkw |= {"filename_prefix": "fastforks/video"}
+    depth, cams, scene_path, mesh_path = scene.VideoScene().run(frames=frames, export="colmap_scene", mesh="ply", **vkw)
+    assert depth.shape == (16, 8, 8, 3)  # at most 16 previewed keyframes
+    assert seen["step"] is None  # 0: every frame
+    assert (seen["window"], seen["overlap"], seen["voxel_size"], seen["r"]) == (8, 4, 0.5, ("moved", "cpu"))
+    assert seen["seq"][2].shape == (3, 8, 8)
+    assert json.loads(cams)["views"] == list(range(0, 60, 3))  # the keyframes' frame indices
+    assert (Path(scene_path) / "colmap").is_dir()
+    assert Path(mesh_path) == tmp_path / "out" / "fastforks" / "video_00001.ply"
+    (tmp_path / "in" / "clip").mkdir(parents=True)
+    for name in ("b.png", "a.jpg", "notes.txt"):
+        (tmp_path / "in" / "clip" / name).touch()
+    out = scene.VideoScene().run(frames_folder="clip", export="none", mesh="none", **vkw)
+    assert out[2:] == ("", "")
+    assert [Path(p).name for p in seen["seq"]] == ["a.jpg", "b.png"]  # sorted, frames only
+    with pytest.raises(ValueError, match="empty"):
+        scene.VideoScene().run(export="none", mesh="none", **vkw)
+
+
+def test_volume_post_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """VolumePost: cleans only when asked, names statistics and mesh files by label_names, previews one slice."""
+    vol_mod = pack.nodes_volume if hasattr(pack, "nodes_volume") else pack.nodes.nodes_volume
+    fp = sys.modules["folder_paths"]
+    monkeypatch.setattr(fp, "get_output_directory", lambda: str(tmp_path / "out"), raising=False)
+    monkeypatch.setattr(fp, "get_input_directory", lambda: str(tmp_path / "in"), raising=False)
+    monkeypatch.setattr(pack.mm, "get_torch_device", lambda: torch.device("cpu"), raising=False)
+    (tmp_path / "in").mkdir()
+    (tmp_path / "in" / "labels.nii.gz").touch()
+    labels = np.zeros((6, 8, 8), np.float32)
+    labels[1:5, 2:6, 2:6] = 3
+    labels[0, 0, 0] = 3  # an island
+    meta = SimpleNamespace(spacing=(2.0, 1.0, 1.0), shape=(6, 8, 8))
+    monkeypatch.setattr(vol_mod.volume, "read_nifti", lambda _p: (labels, meta))
+    post = sys.modules["fastforks.volume._post"]  # scanner coordinates without nibabel
+    monkeypatch.setattr(post, "index_to_world", lambda m: np.diag([*m.spacing, 1.0]))
+    written: list[Any] = []
+    monkeypatch.setattr(vol_mod.volume, "write_nifti", lambda path, lab, _m: written.append((path, lab.clone())))
+    kw = {"labels_path": "labels.nii.gz", "smooth": 0, "filename_prefix": "fastforks/labels"}
+    kw |= {"preview_slice": "most_labelled", "largest": False, "fill_holes": False}
+    path, stats, folder, shown = vol_mod.VolumePost().run(min_ml=0.0, meshes="none", **kw)
+    assert (Path(path), folder, written) == (tmp_path / "in" / "labels.nii.gz", "", [])  # nothing cleaned
+    assert json.loads(stats)["3"]["voxels"] == 65
+    assert shown.shape == (1, 8, 8, 3)
+    path, stats, folder, _ = vol_mod.VolumePost().run(
+        min_ml=0.01, meshes="stl", label_names='{"3": "liver/left"}', **kw
+    )
+    assert Path(path) == tmp_path / "out" / "fastforks" / "labels_00001.nii.gz" == Path(written[0][0])
+    got = json.loads(stats)["liver/left"]
+    assert (got["voxels"], got["intensity"]) == (64, None)
+    assert got["volume_ml"] == pytest.approx(0.128)
+    assert [p.name for p in Path(folder).iterdir()] == ["liver_left.stl"]

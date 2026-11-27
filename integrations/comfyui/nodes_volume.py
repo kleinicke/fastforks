@@ -1,7 +1,10 @@
-"""Node of the volume task: 3D medical segmentation (TotalSegmentator) on NIfTI / DICOM files."""
+"""Nodes of the volume task: 3D segmentation (TotalSegmentator) of NIfTI / DICOM files, label post-processing."""
 
 from __future__ import annotations
 
+import dataclasses
+import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +15,7 @@ import fastforks
 from fastforks import volume
 
 from . import convert
-from .nodes import _Node, _out_device, common, load, node_errors
+from .nodes import _mm, _Node, _out_device, common, load, node_errors
 from .nodes_geometry import _folder
 
 _SLICES = ("middle", "most_labelled")
@@ -96,4 +99,130 @@ class VolumeSegment(_Node):
         return str(out), convert.to_json(names), convert.to_image([shown], _out_device())
 
 
-NODES = (("VolumeSegment", VolumeSegment, "Volume segmentation ({pack})"),)
+_MESHES = ("none", "stl", "ply", "obj", "glb")
+_UNSAFE = re.compile(r"[^\w.-]")  # class names as file names
+
+
+class VolumePost(_Node):
+    """Cleans a NIfTI label file, measures every label (ml, centroid, mean HU) and meshes it (no model)."""
+
+    DESCRIPTION = (
+        "Post-processing of a NIfTI label file (e.g. the labels_path of Volume segmentation): drops islands below"
+        " min_ml, keeps the largest part of each label, fills holes (written as a new label file), then gives per-label"
+        " statistics as JSON (voxels, volume in ml, voxel bounding box, centroid in scanner RAS mm; with volume_path"
+        " the mean and std intensity, e.g. HU) and optionally one closed mesh per label (scanner RAS mm; 3D Slicer"
+        " uses LPS: x and y flipped) in a folder of ComfyUI's output folder. Needs `nibabel`. Not a medical device."
+    )
+    NO_MODEL = "it cleans, measures and meshes a label file"
+    RETURN_TYPES = ("STRING", "STRING", "STRING", "IMAGE")
+    RETURN_NAMES = ("labels_path", "statistics", "meshes_folder", "preview")
+    OUTPUT_TOOLTIPS = (
+        "The cleaned labels (NIfTI, the input's grid), or the input path when nothing is cleaned.",
+        "JSON {class name: {label, voxels, volume_ml, bbox, centroid, intensity, intensity_std}}.",
+        "",
+        "",
+    )
+    OUTPUT_NODE = True
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
+        """ComfyUI inputs."""
+        return {
+            "required": {
+                "labels_path": (
+                    "STRING",
+                    {
+                        "default": "labels.nii.gz",
+                        "tooltip": "A NIfTI label file (0 = background) in ComfyUI's input or output folder.",
+                    },
+                ),
+                "min_ml": (
+                    "FLOAT",
+                    {
+                        "default": 0.0,
+                        "min": 0.0,
+                        "max": 1e5,
+                        "step": 0.1,
+                        "tooltip": "Parts of a label smaller than this many millilitres become background (0: keep).",
+                    },
+                ),
+                "largest": ("BOOLEAN", {"default": False, "tooltip": "Keep only the largest part of each label."}),
+                "fill_holes": ("BOOLEAN", {"default": False, "tooltip": "Background enclosed by a label joins it."}),
+                "meshes": (list(_MESHES), {"default": "none", "tooltip": "One mesh file per label, or none."}),
+                "smooth": (
+                    "INT",
+                    {"default": 10, "min": 0, "max": 100, "tooltip": "Taubin smoothing iterations of the meshes."},
+                ),
+                "filename_prefix": ("STRING", {"default": "fastforks/labels"}),
+                "preview_slice": (list(_SLICES), {"default": "most_labelled"}),
+            },
+            "optional": {
+                "label_names": (
+                    "STRING",
+                    {"forceInput": True, "tooltip": "JSON {label: name} (Volume segmentation's label_names)."},
+                ),
+                "volume_path": (
+                    "STRING",
+                    {
+                        "default": "",
+                        "tooltip": "The image the labels belong to (.nii / .nii.gz or DICOM folder, input folder):"
+                        " mean intensity per label and the preview's background. Empty: none.",
+                    },
+                ),
+            },
+        }
+
+    def run(  # noqa: PLR0913 - the node's inputs
+        self,
+        *,
+        labels_path: str,
+        min_ml: float,
+        largest: bool,
+        fill_holes: bool,
+        meshes: str,
+        smooth: int,
+        filename_prefix: str,
+        preview_slice: str,
+        label_names: str | None = None,
+        volume_path: str = "",
+    ) -> tuple[str, str, str, torch.Tensor]:
+        """Clean, measure and mesh the labels."""
+        src = convert.resolve_path(labels_path, "labels_path")
+        names = {int(k): str(v) for k, v in json.loads(label_names).items()} if label_names else {}
+        prefix = convert.output_prefix(filename_prefix, "fastforks/labels")
+        out_dir = Path(_folder("output")) / prefix.parent
+        device = _mm().get_torch_device()
+        with node_errors():
+            raw, meta = volume.read_nifti(src)
+            labels = torch.from_numpy(np.rint(raw).astype(np.int16)).to(device)
+            image = None
+            if volume_path.strip():
+                vsrc = convert.resolve_path(volume_path, "volume_path", kind="file or folder")
+                image, _ = volume.read_dicom(vsrc) if vsrc.is_dir() else volume.read_nifti(vsrc)
+            out = str(src)
+            if min_ml or largest or fill_holes:
+                labels = volume.clean(
+                    labels, min_ml=min_ml or None, largest=largest, fill_holes=fill_holes, spacing=meta.spacing
+                )
+                out = str(convert.unique_path(out_dir, prefix.name, ".nii.gz"))
+                volume.write_nifti(out, labels, meta)
+            stats = volume.statistics(labels, None if image is None else torch.from_numpy(image), meta=meta)
+            table = {names.get(s.label, name): dataclasses.asdict(s) for name, s in stats.items()}
+            folder = ""
+            if meshes != "none":
+                dest = convert.unique_path(out_dir, f"{prefix.name}_meshes")
+                dest.mkdir()
+                for name, mesh in volume.meshes(labels, smooth=smooth, meta=meta).items():
+                    mesh.save(dest / f"{_UNSAFE.sub('_', names.get(int(name), name))}.{meshes}")
+                folder = str(dest)
+        lab = labels.cpu().numpy()
+        shown = preview(np.zeros(lab.shape, np.float32) if image is None else image, lab, preview_slice)
+        del labels
+        _mm().soft_empty_cache()
+        return out, convert.to_json(table), folder, convert.to_image([shown], _out_device())
+
+
+NODES = (
+    ("VolumeSegment", VolumeSegment, "Volume segmentation ({pack})"),
+    ("VolumePost", VolumePost, "Volume post-processing ({pack})"),
+)

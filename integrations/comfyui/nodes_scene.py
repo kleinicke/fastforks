@@ -1,0 +1,325 @@
+"""Nodes that turn photos or a video into a 3D scene: a fused mesh of posed views, a posed video scene."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import torch
+
+import fastforks
+from fastforks import multiview
+
+from . import convert
+from .nodes import _mm, _Node, _out_device, common, load, node_errors
+from .nodes_geometry import _REFERENCE_TIP, _folder
+
+if TYPE_CHECKING:
+    from fastforks.stereo.geometry import Mesh
+
+MESH_FORMATS = ("glb", "ply", "obj", "stl")
+_GLB_UP = torch.tensor([1.0, -1.0, -1.0])  # OpenCV axes (y down, z forward) -> glTF's y up
+_PREVIEWS = 16  # depth maps the video node previews (evenly spaced keyframes)
+_TIPS = {
+    "voxel_size": "Voxel edge in the model's world units (0: the longest side of the scene / 256). Smaller: finer and"
+    " slower; the grid has at most 2^27 voxels.",
+    "min_agree": "Neighbour views a depth pixel must agree with to be kept (0: no filter). Raise it for noisy depth.",
+    "tolerance": "Relative depth difference that still agrees (0.01 = 1 %).",
+    "min_weight": "Views that must see a voxel for it to be meshed (raise it for noisy depth).",
+    "remove_islands": "Drop the mesh pieces of fewer faces (0: keep all).",
+    "smooth": "Taubin smoothing iterations (0: none); removes the voxel steps without shrinking.",
+    "format": "glb: glTF viewers, Blender, ComfyUI's 3D preview (turned to y up); ply / obj: MeshLab, Blender"
+    " (colours); stl: no colours.",
+}
+
+
+def _geometry(mid: str) -> bool:
+    """Whether a multi-view model returns depth with cameras (what fusion and window chaining need)."""
+    return {"depth", "intrinsics", "cam_to_world"} <= set(fastforks.model_card(mid).outputs)
+
+
+def save_mesh(mesh: Mesh, filename_prefix: str, default: str, fmt: str) -> str:
+    """Write `mesh` as a unique `<prefix>_00001.<fmt>` in ComfyUI's output folder (a glb turned to y up)."""
+    if fmt == "glb":
+        mesh = type(mesh)(mesh.vertices * _GLB_UP.to(mesh.vertices.device), mesh.faces, mesh.colors)
+    prefix = convert.output_prefix(filename_prefix, default)
+    path = convert.unique_path(Path(_folder("output")) / prefix.parent, prefix.name, f".{fmt}")
+    with node_errors():
+        mesh.save(path)
+    return str(path)
+
+
+def _cameras(r: multiview.MultiViewResult) -> str:
+    return convert.to_json(
+        {"kind": r.kind, "views": list(r.views), "intrinsics": r.intrinsics, "cam_to_world": r.cam_to_world}
+    )
+
+
+class MultiviewMesh(_Node):
+    """A coloured surface mesh from several photos of one scene: feed-forward depth and cameras, fused (TSDF)."""
+
+    DESCRIPTION = (
+        "Treats the image batch as views of one scene, estimates depth and cameras (VGGT, MapAnything, ...), keeps the"
+        " depth the neighbour views agree on and fuses it into one coloured mesh (TSDF fusion + marching cubes) in"
+        " ComfyUI's output folder. Also gives the depth maps (near = white) and the cameras as JSON, as Multi-view"
+        " scene does. The mesh is in the reference view's camera frame and the model's units."
+    )
+    RETURN_TYPES = ("IMAGE", "STRING", "STRING")
+    RETURN_NAMES = ("depth", "cameras", "mesh_path")
+    OUTPUT_TOOLTIPS = ("A 0-1 gray preview (near = white), one scale for all views: not metric values.", "", "")
+    TASK = "multiview"
+    DEFAULT = "vggt-1b"
+    COMMERCIAL_DEFAULT = "mapanything-apache"
+    TAKES = frozenset({"images"})
+    OUTPUT_NODE = True
+
+    @classmethod
+    def lists(cls, mid: str) -> bool:
+        """The models that need nothing but the images and return depth with cameras."""
+        return _geometry(mid) and cls.runs(mid)
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
+        """ComfyUI inputs."""
+        return {
+            "required": {
+                "images": ("IMAGE", {"tooltip": "The views of one scene, all the same size (a batch)."}),
+                **common(cls),
+                "reference_view": ("INT", {"default": 0, "min": 0, "max": 4096, "tooltip": _REFERENCE_TIP}),
+                "voxel_size": (
+                    "FLOAT",
+                    {"default": 0.0, "min": 0.0, "max": 1e6, "step": 0.001, "tooltip": _TIPS["voxel_size"]},
+                ),
+                "min_agree": ("INT", {"default": 1, "min": 0, "max": 8, "tooltip": _TIPS["min_agree"]}),
+                "tolerance": (
+                    "FLOAT",
+                    {"default": 0.01, "min": 0.001, "max": 1.0, "step": 0.001, "tooltip": _TIPS["tolerance"]},
+                ),
+                "min_weight": (
+                    "FLOAT",
+                    {"default": 1.0, "min": 0.0, "max": 1000.0, "step": 0.5, "tooltip": _TIPS["min_weight"]},
+                ),
+                "remove_islands": (
+                    "INT",
+                    {"default": 0, "min": 0, "max": 10**7, "tooltip": _TIPS["remove_islands"]},
+                ),
+                "smooth": ("INT", {"default": 0, "min": 0, "max": 100, "tooltip": _TIPS["smooth"]}),
+                "format": (list(MESH_FORMATS), {"default": "glb", "tooltip": _TIPS["format"]}),
+                "filename_prefix": ("STRING", {"default": "fastforks/mesh"}),
+            }
+        }
+
+    def run(  # noqa: PLR0913 - the node's inputs
+        self,
+        *,
+        images: torch.Tensor,
+        model: str,
+        backend: str,
+        dtype: str,
+        reference_view: int,
+        voxel_size: float,
+        min_agree: int,
+        tolerance: float,
+        min_weight: float,
+        remove_islands: int,
+        smooth: int,
+        format: str,  # noqa: A002 - the widget's name
+        filename_prefix: str,
+    ) -> tuple[torch.Tensor, str, str]:
+        """Reconstruct the views, fuse their depth and write the mesh."""
+        m = load(model, backend, dtype)
+        n = images.shape[0]
+        if reference_view >= n:
+            msg = f"reference_view: {reference_view} is not one of the {n} views of the batch; pick 0 to {n - 1}"
+            raise ValueError(msg)
+        _mm().throw_exception_if_processing_interrupted()
+        with node_errors():
+            r = m(convert.frames(images, 0, n, m.device), reference=reference_view)
+            mesh = multiview.fuse(
+                r,
+                voxel_size=voxel_size or None,
+                min_weight=min_weight,
+                min_agree=min(min_agree, n - 1),
+                tolerance=tolerance,
+            )
+            if remove_islands:
+                mesh = mesh.remove_islands(remove_islands)
+            if smooth and len(mesh.faces):
+                mesh = mesh.smooth(smooth)
+        path = save_mesh(mesh, filename_prefix, "fastforks/mesh", format)
+        stack = convert.depth_image(r.depth, None)  # [3, V, H, W]: one scale for all views
+        depth = convert.to_image([stack[:, i] for i in range(n)], _out_device())
+        cameras = _cameras(r)
+        del r, mesh
+        _mm().soft_empty_cache()
+        return depth, cameras, path
+
+
+class _Checked:
+    """Frames read on demand (`[3, H, W]` tensors or file paths) with ComfyUI's cancel and a progress bar."""
+
+    def __init__(self, items: torch.Tensor | list[str]) -> None:
+        import comfy.utils  # noqa: PLC0415 - ComfyUI only
+
+        self.items = items
+        self.bar = comfy.utils.ProgressBar(len(items))  # the keyframe pass; the model's windows read again
+
+    def __len__(self) -> int:
+        return len(self.items)
+
+    def __getitem__(self, t: int) -> torch.Tensor | str:
+        _mm().throw_exception_if_processing_interrupted()
+        self.bar.update(1)
+        item = self.items[t]
+        return item if isinstance(item, str) else item[..., :3].permute(2, 0, 1)
+
+
+_FRAME_SUFFIXES = (".png", ".jpg", ".jpeg")
+
+
+class VideoScene(_Node):
+    """Cameras, depth and a mesh of a video: sharp keyframes, a multi-view model in overlapping windows, chained."""
+
+    DESCRIPTION = (
+        "Picks sharp, overlapping keyframes of a video (a frame batch, e.g. from Load Video, or a folder of"
+        " .png / .jpg frames in ComfyUI's input folder), runs the model on windows of keyframes and chains the windows"
+        " (similarity fit on the shared keyframes). Writes a COLMAP or nerfstudio scene folder for Gaussian splatting"
+        " training and / or a fused mesh into ComfyUI's output folder; gives the cameras of the keyframes as JSON and"
+        " a depth preview of up to 16 of them. Everything is in the first keyframe's camera frame."
+    )
+    RETURN_TYPES = ("IMAGE", "STRING", "STRING", "STRING")
+    RETURN_NAMES = ("depth", "cameras", "scene_path", "mesh_path")
+    OUTPUT_TOOLTIPS = (
+        "Up to 16 evenly spaced keyframes, 0-1 gray (near = white), one scale for all: not metric values.",
+        "JSON: kind, views (the keyframes' frame indices), intrinsics, cam_to_world (OpenCV axes).",
+        "",
+        "",
+    )
+    TASK = "multiview"
+    DEFAULT = "vggt-1b"
+    COMMERCIAL_DEFAULT = "mapanything-apache"
+    TAKES = frozenset({"images"})
+    OUTPUT_NODE = True
+    EXPORTS = ("colmap_scene", "nerfstudio_scene", "none")
+
+    @classmethod
+    def lists(cls, mid: str) -> bool:
+        """The models that need nothing but the images and return depth with cameras."""
+        return _geometry(mid) and cls.runs(mid)
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
+        """ComfyUI inputs."""
+        return {
+            "required": {
+                **common(cls),
+                "step": (
+                    "FLOAT",
+                    {
+                        "default": 0.1,
+                        "min": 0.0,
+                        "max": 1.0,
+                        "step": 0.01,
+                        "tooltip": "Image motion between keyframes as a fraction of the long side (smaller: more"
+                        " keyframes; 0: every frame).",
+                    },
+                ),
+                "max_gap": (
+                    "INT",
+                    {"default": 30, "min": 1, "max": 10000, "tooltip": "Most frames between two keyframes."},
+                ),
+                "window": (
+                    "INT",
+                    {
+                        "default": 24,
+                        "min": 2,
+                        "max": 1024,
+                        "tooltip": "Keyframes per model call; memory grows with it (VGGT: about 4.6 GB at 24, 6.5 GB"
+                        " at 48 on 518 px frames).",
+                    },
+                ),
+                "overlap": (
+                    "INT",
+                    {"default": 12, "min": 1, "max": 1023, "tooltip": "Keyframes shared by consecutive windows."},
+                ),
+                "export": (list(cls.EXPORTS), {"default": "colmap_scene"}),
+                "mesh": (["none", *MESH_FORMATS], {"default": "glb", "tooltip": _TIPS["format"]}),
+                "voxel_size": (
+                    "FLOAT",
+                    {"default": 0.0, "min": 0.0, "max": 1e6, "step": 0.001, "tooltip": _TIPS["voxel_size"]},
+                ),
+                "filename_prefix": ("STRING", {"default": "fastforks/video_scene"}),
+            },
+            "optional": {
+                "frames": ("IMAGE", {"tooltip": "The video frames in time order (used instead of frames_folder)."}),
+                "frames_folder": (
+                    "STRING",
+                    {
+                        "default": "",
+                        "tooltip": "A folder of .png / .jpg frames (sorted by name) in ComfyUI's input folder, used"
+                        " when no frames are linked. Extract them first: ffmpeg -i clip.mp4 frames/%05d.png",
+                    },
+                ),
+            },
+        }
+
+    def run(  # noqa: PLR0913 - the node's inputs
+        self,
+        *,
+        model: str,
+        backend: str,
+        dtype: str,
+        step: float,
+        max_gap: int,
+        window: int,
+        overlap: int,
+        export: str,
+        mesh: str,
+        voxel_size: float,
+        filename_prefix: str,
+        frames: torch.Tensor | None = None,
+        frames_folder: str = "",
+    ) -> tuple[torch.Tensor, str, str, str]:
+        """Pick the keyframes, reconstruct them window by window and write the scene and the mesh."""
+        if frames is None:
+            folder = convert.resolve_path(frames_folder, "frames_folder", kind="folder")
+            items: torch.Tensor | list[str] = sorted(
+                str(p) for p in folder.iterdir() if p.suffix.lower() in _FRAME_SUFFIXES
+            )
+            if not items:
+                msg = f"frames_folder: {folder} has no {' / '.join(_FRAME_SUFFIXES)} frames"
+                raise ValueError(msg)
+        else:
+            items = frames
+        m = load(model, backend, dtype)
+        with node_errors():
+            r = multiview.video_scene(
+                m, _Checked(items), step=step or None, max_gap=max_gap, window=window, overlap=overlap
+            )
+        prefix = convert.output_prefix(filename_prefix, "fastforks/video_scene")
+        scene_path = mesh_path = ""
+        if export != "none":
+            base = convert.unique_path(Path(_folder("output")) / prefix.parent, prefix.name)
+            with node_errors():
+                r.save_scene(base, export.removesuffix("_scene"))
+            scene_path = str(base)
+        if mesh != "none":
+            _mm().throw_exception_if_processing_interrupted()
+            with node_errors():  # the maps are on the CPU; fusion runs on the model's device
+                surface = multiview.fuse(r.to(m.device), voxel_size=voxel_size or None)
+            mesh_path = save_mesh(surface, filename_prefix, "fastforks/video_scene", mesh)
+            del surface
+        k = len(r.views)
+        shown = sorted({round(i * (k - 1) / max(_PREVIEWS - 1, 1)) for i in range(min(k, _PREVIEWS))})
+        stack = convert.depth_image(r.depth[shown], None)
+        depth = convert.to_image([stack[:, i] for i in range(len(shown))], _out_device())
+        cameras = _cameras(r)
+        del r
+        _mm().soft_empty_cache()
+        return depth, cameras, scene_path, mesh_path
+
+
+NODES = (
+    ("MultiviewMesh", MultiviewMesh, "Multi-view mesh ({pack})"),
+    ("VideoScene", VideoScene, "Video to 3D scene ({pack})"),
+)

@@ -272,6 +272,19 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - MegaLoc: `megaloc`
 - **Volume segmentation**:
   - TotalSegmentator: `totalsegmentator-total`, `totalsegmentator-total-3mm`, `totalsegmentator-total-6mm`, `totalsegmentator-v3-total`, `totalsegmentator-v3-total-3mm`, `totalsegmentator-v3-total-6mm`, `totalsegmentator-v3-total-small`, `totalsegmentator-v3-total-small-3mm`
+- **Volume post-processing**: no model (it cleans, measures and meshes a label file)
+- **Multi-view mesh**:
+  - AnySplat: `anysplat`
+  - LingBot-Map: `lingbot-map`
+  - MapAnything: `mapanything-apache`
+  - VGGT: `vggt-1b [non-commercial]`
+  - VGGT-Omega: `vggt-omega-1b-512 [non-commercial]`
+- **Video to 3D scene**:
+  - AnySplat: `anysplat`
+  - LingBot-Map: `lingbot-map`
+  - MapAnything: `mapanything-apache`
+  - VGGT: `vggt-1b [non-commercial]`
+  - VGGT-Omega: `vggt-omega-1b-512 [non-commercial]`
 
 <!-- end of models -->
 
