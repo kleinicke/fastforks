@@ -5,9 +5,11 @@ an upload; decoded like a path), PIL images, numpy arrays (channel-last: `HW`, `
 channel-last like numpy; copied to the host once) and torch tensors (channel-first: `HW`, `CHW`, `BCHW`). Integer
 images are scaled by their dtype's maximum (uint8: 255, uint16: 65535);
 floating-point images must already be in `[0, 1]`. One channel is replicated to RGB, a fourth (alpha) channel is
-dropped. numpy arrays and PIL images are RGB (convert OpenCV's BGR first). Files are read as stored: the EXIF
-orientation tag of a JPEG is not applied (apply `PIL.ImageOps.exif_transpose` and pass the image if the photo should
-be upright; one WARNING per process says so).
+dropped. numpy arrays and PIL images are RGB (convert OpenCV's BGR first). Files (paths, URLs, bytes) are read
+upright: the EXIF orientation tag (phone photos, orientation 2-8) is applied, so width and height swap for 5-8;
+intrinsics `K` passed with a file are those of the upright photo. To read the stored pixels set the environment
+variable `FASTFORKS_EXIF_ORIENTATION=0` (or `decode_image(..., exif=False)`). Arrays, tensors and PIL images are never
+rotated (pass `PIL.ImageOps.exif_transpose(img)` yourself).
 
 Paths are a convenience for standard images read with Pillow: PNG, JPEG, BMP, WebP, and 8/16-bit grayscale TIFF / PNG.
 Files Pillow would read lossily (16-bit colour PNG / TIFF, float or 32-bit integer images) raise `InputError`; load
@@ -21,7 +23,6 @@ import collections
 import contextlib
 import io
 import itertools
-import logging
 import os
 import urllib.error
 import urllib.request
@@ -39,8 +40,6 @@ from fastforks._core.errors import InputError
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Iterator, Sequence
 
-log = logging.getLogger(__name__)
-_exif_warned = False
 
 ImageLike: TypeAlias = str | os.PathLike[str] | bytes | bytearray | io.BytesIO | Image.Image | np.ndarray | torch.Tensor
 """Anything `to_rgb_batch` accepts."""
@@ -55,6 +54,7 @@ _HEAD = 26  # bytes of a PNG up to its colour type
 _BYTE = 8
 _UINT16_BITS, _UINT16_MAX = 16, 65535
 _EXIF_ORIENTATION = 0x0112
+_MAX_ORIENTATION, _FIRST_SWAPPED = 8, 5  # orientations 5-8 swap width and height
 _TIFF_BITS, _TIFF_SAMPLES = 258, 277  # BitsPerSample, SamplesPerPixel
 _CHECKED: ContextVar[bool] = ContextVar("fastforks_images_checked", default=False)  # see `checked_ranges`
 _DEFERRED: ContextVar[list | None] = ContextVar("fastforks_images_deferred", default=None)  # `deferred_ranges`
@@ -142,11 +142,14 @@ def _download(url: str) -> bytes:
     return data
 
 
-def decode_image(source: str | os.PathLike[str] | bytes | bytearray | io.BytesIO) -> np.ndarray:
+def decode_image(
+    source: str | os.PathLike[str] | bytes | bytearray | io.BytesIO, *, exif: bool | None = None
+) -> np.ndarray:
     """Read an image file, an `http(s)://` URL (downloaded) or encoded bytes as the numpy array the model calls use.
 
     The array is channel-last (`HW` / `HWC`), uint8 / uint16. The decode of every path / URL / bytes input (Pillow, same
-    checks); thread-safe, so pipelines call it from reader threads.
+    checks); thread-safe, so pipelines call it from reader threads. The EXIF orientation is applied unless `exif` is
+    False (None: on, unless `FASTFORKS_EXIF_ORIENTATION=0`).
 
     Raises:
         InputError: The file is missing or unreadable, the URL cannot be downloaded, the bytes are not an image, or
@@ -163,9 +166,8 @@ def decode_image(source: str | os.PathLike[str] | bytes | bytearray | io.BytesIO
     try:
         with Image.open(fp) as im:
             gray16 = _check_lossless_file(im, name, head)
-            if not _exif_warned:
-                _warn_orientation(im, name)
-            return _pil_array(im, f"{name}: ", gray16=gray16)
+            arr = _pil_array(im, f"{name}: ", gray16=gray16)
+            return _orient(arr, _orientation(im) if _exif_on(exif) else 1)
     except InputError:
         raise
     except (OSError, ValueError, Image.DecompressionBombError) as e:  # missing, not an image, truncated, too large
@@ -228,21 +230,66 @@ def _decoded(imgs: Sequence[ImageLike]) -> Sequence[ImageLike]:
     return out
 
 
-def _warn_orientation(im: Image.Image, name: str) -> None:
-    """One WARNING per process the first time a decoded file has an EXIF orientation other than 1 (pixels unchanged)."""
-    global _exif_warned  # noqa: PLW0603 - once per process
+def _exif_on(exif: bool | None = None) -> bool:  # noqa: FBT001 - a tri-state, not a flag
+    """Whether to apply the EXIF orientation: the argument, else on unless `FASTFORKS_EXIF_ORIENTATION` is 0 / off."""
+    if exif is not None:
+        return exif
+    return os.environ.get("FASTFORKS_EXIF_ORIENTATION", "1").strip().lower() not in {"0", "false", "off", "no"}
+
+
+def _orientation(im: Image.Image) -> int:
+    """The EXIF orientation (1-8) of an opened file; 1 when absent, damaged or out of range."""
     try:
-        orientation = im.getexif().get(_EXIF_ORIENTATION, 1)
+        value = int(im.getexif().get(_EXIF_ORIENTATION, 1))
     except Exception:  # noqa: BLE001 - a damaged EXIF block must not fail the decode
-        return
-    if orientation != 1:
-        _exif_warned = True
-        log.warning(
-            "%s has EXIF orientation %s: the stored pixels are used, not the rotated view (this warning is shown"
-            " once; for an upright photo apply PIL.ImageOps.exif_transpose(Image.open(path)) and pass the image)",
-            name,
-            orientation,
-        )
+        return 1
+    return value if 1 <= value <= _MAX_ORIENTATION else 1
+
+
+def _orient(arr: np.ndarray, orientation: int) -> np.ndarray:
+    """`arr` (`HW` / `HWC`) shown upright: the numpy form of `PIL.ImageOps.exif_transpose` for orientation 1-8."""
+    if orientation == 1:
+        return arr
+    if orientation in {5, 6, 7, 8}:
+        arr = arr.swapaxes(0, 1)  # transpose; 6 and 8 then flip one axis (5: transpose, 7: transverse)
+    flips = {2: (1,), 3: (0, 1), 4: (0,), 5: (), 6: (1,), 7: (0, 1), 8: (0,)}[orientation]
+    return np.ascontiguousarray(np.flip(arr, flips) if flips else arr)
+
+
+def orient_points(xy: np.ndarray, size: tuple[int, int], orientation: int) -> np.ndarray:
+    """Pixel-centre coordinates `[..., 2]` (x, y) in a stored image of `size` (width, height) -> the upright image."""
+    w, h = size
+    x, y = xy[..., 0] + 0.5, xy[..., 1] + 0.5  # continuous coordinates: pixel i spans [i, i + 1]
+    nx, ny = {
+        1: (x, y),
+        2: (w - x, y),
+        3: (w - x, h - y),
+        4: (x, h - y),
+        5: (y, x),
+        6: (h - y, x),
+        7: (h - y, w - x),
+        8: (y, w - x),
+    }[orientation]
+    return np.stack([nx, ny], -1) - 0.5
+
+
+def image_info(source: str | os.PathLike[str] | bytes | bytearray | io.BytesIO) -> tuple[tuple[int, int], int]:
+    """`((width, height), EXIF orientation)` of a file from its header: the stored size, not swapped."""
+    fp = (
+        io.BytesIO(bytes(source) if not isinstance(source, io.BytesIO) else source.getvalue())
+        if isinstance(source, (bytes, bytearray, io.BytesIO))
+        else source
+    )
+    with Image.open(fp) as im:
+        return im.size, _orientation(im)
+
+
+def image_size(
+    source: str | os.PathLike[str] | bytes | bytearray | io.BytesIO, *, exif: bool | None = None
+) -> tuple[int, int]:
+    """`(width, height)` of the image `decode_image` returns for `source`, from the file header (no decode)."""
+    (w, h), orientation = image_info(source)
+    return (h, w) if _exif_on(exif) and orientation >= _FIRST_SWAPPED else (w, h)
 
 
 def _pil_image(im: Image.Image) -> np.ndarray:

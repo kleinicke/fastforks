@@ -72,17 +72,6 @@ def _jpeg(orientation):
     return buf.getvalue()
 
 
-def test_exif_orientation_warns_once_without_changing_pixels(monkeypatch, caplog):
-    monkeypatch.setattr(image_mod, "_exif_warned", False)
-    with caplog.at_level(logging.WARNING, logger="fastforks._core.image"):
-        assert decode_image(_jpeg(1)).shape == (4, 8, 3)
-        assert not caplog.records
-        assert decode_image(_jpeg(6)).shape == (4, 8, 3)  # stored pixels, not rotated
-        assert decode_image(_jpeg(3)).shape == (4, 8, 3)
-    assert len(caplog.records) == 1
-    assert "exif_transpose" in caplog.records[0].getMessage()
-
-
 def test_cmyk_hint():
     buf = io.BytesIO()
     Image.new("CMYK", (4, 4)).save(buf, "JPEG")

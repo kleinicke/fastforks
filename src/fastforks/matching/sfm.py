@@ -31,10 +31,9 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 import torch
-from PIL import Image
 
 from fastforks._core.errors import InputError, MissingDependencyError, OptionsError, install_hint
-from fastforks._core.image import read_images
+from fastforks._core.image import image_size, read_images
 
 if TYPE_CHECKING:
     import os
@@ -375,9 +374,8 @@ def _one_per_keypoint(ids: torch.Tensor, conf: torch.Tensor) -> torch.Tensor:
 
 
 def _size(path: Path) -> tuple[int, int]:
-    """Width and height from the file header."""
-    with Image.open(path) as image:
-        return image.size
+    """Width and height of the upright photo (EXIF orientation applied as the decoder does), from the file header."""
+    return image_size(path)
 
 
 def _sparse_type() -> type[SparseMatchingResult]:

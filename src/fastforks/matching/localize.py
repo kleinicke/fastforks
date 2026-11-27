@@ -31,10 +31,10 @@ import numpy as np
 import torch
 
 from fastforks._core.errors import InputError
-from fastforks._core.image import read_images, to_rgb_batch
+from fastforks._core.image import _exif_on, image_info, orient_points, read_images, to_rgb_batch
 from fastforks._core.outputs import short_repr
 from fastforks.matching.colmap import ColmapModel, read_colmap_model
-from fastforks.matching.sfm import DEFAULT_MATCHER, _size
+from fastforks.matching.sfm import DEFAULT_MATCHER
 
 if TYPE_CHECKING:
     import os
@@ -340,13 +340,16 @@ def _references(model: ColmapModel, folder: Path) -> list[_Reference]:
         if seen.sum() < MIN_OBSERVATIONS or not (path := folder / image.name).is_file():
             continue
         cam = model.cameras[image.camera_id]
-        fw, fh = _size(path)
+        (fw, fh), orientation = image_info(path)  # COLMAP's camera and keypoints are in the stored pixels
         sx, sy = cam.width / fw, cam.height / fh
         if abs(sx / sy - 1) > _ASPECT_TOL:
             msg = f"{path}: {fw}x{fh} px is not the camera's {cam.width}x{cam.height} px nor a resized copy of it"
             raise InputError(msg)
         p = image.points2d[seen]
-        keypoints = torch.from_numpy((p + 0.5) / np.array([sx, sy]) - 0.5).float()
+        stored = (p + 0.5) / np.array([sx, sy]) - 0.5
+        if _exif_on():  # the matcher reads the upright photo
+            stored = orient_points(stored, (fw, fh), orientation)
+        keypoints = torch.from_numpy(stored).float()
         out.append(_Reference(image.name, path, image.camera_id, keypoints, image.point3d_ids[seen]))
     if not out:
         msg = f"{model.path}: no registered image with {MIN_OBSERVATIONS}+ triangulated points found in {folder}"

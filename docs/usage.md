@@ -517,9 +517,12 @@ model = stereo.load("igev-stereo-sceneflow", weights="runs/igev_finetuned.pth") 
   anything else (scientific TIFF, EXR, raw, `.npy`, OpenCV), load it yourself and pass a numpy array (`HWC`, RGB;
   e.g. `cv2.imread(path, cv2.IMREAD_UNCHANGED)` then BGR to RGB, uint16 or float in `[0, 1]`) or a torch tensor
   (`CHW`).
-- Files are read as stored: an EXIF orientation tag (phone photos) is not applied, so the pixels (and SAM prompt
-  coordinates) are the stored, possibly rotated ones; one WARNING per process names the first such file. For an upright
-  photo pass `ImageOps.exif_transpose(Image.open(path))`. CMYK / YCbCr JPEGs: pass `Image.open(path).convert("RGB")`.
+- Files (paths, URLs, bytes) are read upright: the EXIF orientation tag (phone photos) is applied, so width and height
+  swap for orientations 5-8 and pixel coordinates (SAM prompts, `K`) are those of the upright photo. For the stored
+  pixels set `FASTFORKS_EXIF_ORIENTATION=0` (or `decode_image(path, exif=False)`). Arrays, tensors and PIL images are
+  never rotated. In `localize`, COLMAP keypoints of rotated reference photos are rotated with them; the model camera
+  is then not reused for a query of the other orientation (the focal length is searched). CMYK / YCbCr JPEGs: pass
+  `Image.open(path).convert("RGB")`.
 - Classifiers resize the shorter side (to `resize`, e.g. 256) and centre-crop (`crop`, e.g. 224), so content near the
   border is cut off; probabilities are a softmax over the model's fixed label set (not calibrated, they sum to 1 even
   for an image of no class). Steps, as `data_config` lists them: float image in `[0, 1]` resized with torch
@@ -859,7 +862,7 @@ two-column page are read row by row across both columns. A close-up with the pag
 Curved pages need `dewarp="uvdoc"`. BiRefNet lite sometimes misses dense tables or a page on a dark background (the
 photo is then read whole). `page="birefnet"` finds those, but it can take a busy background for the page. The page is
 only turned when PP-LCNet is at least 75 % sure; a photo that is not a document can still be turned. EXIF orientation
-of a file path is not applied (a warning says so; pass the upright image). Pages smaller than about 600 px are often
+of files is applied. Pages smaller than about 600 px are often
 misread. 1D codes (EAN, Code 128) need about 2 px per bar and a sharp photo; QR and Data Matrix are more forgiving.
 Nothing is sent over the network except the first download of the weights.
 
