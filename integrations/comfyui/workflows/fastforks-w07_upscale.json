@@ -87,7 +87,7 @@
    ],
    "outputs": [
     {
-     "name": "IMAGE",
+     "name": "image",
      "type": "IMAGE",
      "links": [
       2
@@ -159,7 +159,7 @@
    ],
    "outputs": [
     {
-     "name": "IMAGE",
+     "name": "image",
      "type": "IMAGE",
      "links": [
       4
@@ -231,7 +231,7 @@
    ],
    "outputs": [
     {
-     "name": "IMAGE",
+     "name": "image",
      "type": "IMAGE",
      "links": [
       6
@@ -303,7 +303,7 @@
    ],
    "outputs": [
     {
-     "name": "IMAGE",
+     "name": "image",
      "type": "IMAGE",
      "links": [
       8

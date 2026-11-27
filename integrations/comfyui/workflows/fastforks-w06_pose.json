@@ -144,7 +144,7 @@
    ],
    "outputs": [
     {
-     "name": "pose_image",
+     "name": "preview",
      "type": "IMAGE",
      "links": [
       3
@@ -229,7 +229,7 @@
    ],
    "outputs": [
     {
-     "name": "pose_image",
+     "name": "preview",
      "type": "IMAGE",
      "links": [
       6
@@ -314,7 +314,7 @@
    ],
    "outputs": [
     {
-     "name": "pose_image",
+     "name": "preview",
      "type": "IMAGE",
      "links": [
       9
@@ -399,7 +399,7 @@
    ],
    "outputs": [
     {
-     "name": "pose_image",
+     "name": "preview",
      "type": "IMAGE",
      "links": [
       12

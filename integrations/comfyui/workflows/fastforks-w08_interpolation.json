@@ -316,7 +316,7 @@
    ],
    "outputs": [
     {
-     "name": "IMAGE",
+     "name": "frames",
      "type": "IMAGE",
      "links": [
       8
@@ -389,7 +389,7 @@
    ],
    "outputs": [
     {
-     "name": "IMAGE",
+     "name": "frames",
      "type": "IMAGE",
      "links": [
       10
@@ -462,7 +462,7 @@
    ],
    "outputs": [
     {
-     "name": "IMAGE",
+     "name": "frames",
      "type": "IMAGE",
      "links": [
       12
@@ -535,7 +535,7 @@
    ],
    "outputs": [
     {
-     "name": "IMAGE",
+     "name": "frames",
      "type": "IMAGE",
      "links": [
       14

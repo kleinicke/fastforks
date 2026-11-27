@@ -84,7 +84,7 @@
    ],
    "outputs": [
     {
-     "name": "MASK",
+     "name": "mask",
      "type": "MASK",
      "links": [
       2,
@@ -393,7 +393,7 @@
    ],
    "outputs": [
     {
-     "name": "MASK",
+     "name": "mask",
      "type": "MASK",
      "links": [
       11

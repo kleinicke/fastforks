@@ -85,7 +85,7 @@
    ],
    "outputs": [
     {
-     "name": "MASK",
+     "name": "mask",
      "type": "MASK",
      "links": [
       2
@@ -171,7 +171,7 @@
    ],
    "outputs": [
     {
-     "name": "IMAGE",
+     "name": "image",
      "type": "IMAGE",
      "links": [
       7
@@ -420,7 +420,7 @@
    ],
    "outputs": [
     {
-     "name": "IMAGE",
+     "name": "image",
      "type": "IMAGE",
      "links": [
       12

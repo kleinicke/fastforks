@@ -240,7 +240,7 @@
    ],
    "outputs": [
     {
-     "name": "flow_image",
+     "name": "preview",
      "type": "IMAGE",
      "links": [
       6
@@ -325,7 +325,7 @@
    ],
    "outputs": [
     {
-     "name": "IMAGE",
+     "name": "image",
      "type": "IMAGE",
      "links": [
       9
@@ -391,7 +391,7 @@
    ],
    "outputs": [
     {
-     "name": "flow_image",
+     "name": "preview",
      "type": "IMAGE",
      "links": [
       11
@@ -469,7 +469,7 @@
    ],
    "outputs": [
     {
-     "name": "flow_image",
+     "name": "preview",
      "type": "IMAGE",
      "links": [
       13
@@ -547,7 +547,7 @@
    ],
    "outputs": [
     {
-     "name": "flow_image",
+     "name": "preview",
      "type": "IMAGE",
      "links": [
       15

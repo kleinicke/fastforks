@@ -127,7 +127,7 @@
    ],
    "outputs": [
     {
-     "name": "matches_image",
+     "name": "preview",
      "type": "IMAGE",
      "links": [
       3
@@ -205,7 +205,7 @@
    ],
    "outputs": [
     {
-     "name": "matches_image",
+     "name": "preview",
      "type": "IMAGE",
      "links": [
       6

@@ -88,7 +88,7 @@
    ],
    "outputs": [
     {
-     "name": "IMAGE",
+     "name": "edges",
      "type": "IMAGE",
      "links": [
       2
@@ -160,7 +160,7 @@
    ],
    "outputs": [
     {
-     "name": "IMAGE",
+     "name": "edges",
      "type": "IMAGE",
      "links": [
       4
@@ -232,7 +232,7 @@
    ],
    "outputs": [
     {
-     "name": "IMAGE",
+     "name": "edges",
      "type": "IMAGE",
      "links": [
       6
@@ -304,7 +304,7 @@
    ],
    "outputs": [
     {
-     "name": "IMAGE",
+     "name": "edges",
      "type": "IMAGE",
      "links": [
       8
@@ -376,7 +376,7 @@
    ],
    "outputs": [
     {
-     "name": "IMAGE",
+     "name": "edges",
      "type": "IMAGE",
      "links": [
       10
@@ -448,7 +448,7 @@
    ],
    "outputs": [
     {
-     "name": "IMAGE",
+     "name": "edges",
      "type": "IMAGE",
      "links": [
       12
