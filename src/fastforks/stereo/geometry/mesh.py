@@ -297,7 +297,7 @@ def _triple(values: Sequence[float], name: str) -> tuple[float, float, float]:
     if len(out) != 3 or not all(np.isfinite(out)):  # noqa: PLR2004
         msg = f"{name} must be three finite numbers, got {values!r}"
         raise InputError(msg)
-    return out  # ty: ignore[invalid-return-type]
+    return out
 
 
 def _edges(faces: torch.Tensor) -> torch.Tensor:

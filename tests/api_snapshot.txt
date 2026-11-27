@@ -91,6 +91,7 @@ class fastforks.volume._api.VolumeModel(fastforks._core.model.Model)
 class fastforks.volume._api.VolumeResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.volume._api.VolumeSession(builtins.object)
 class fastforks.volume._nifti.VolumeMeta(builtins.object)
+class fastforks.volume._post.LabelStats(builtins.object)
 cli fastforks bench: --device
 cli fastforks bench: --dtype
 cli fastforks bench: --mode
@@ -371,11 +372,15 @@ def fastforks.volume._api.VolumeSession.add_box(self, box: 'Sequence[Sequence[fl
 def fastforks.volume._api.VolumeSession.add_point(self, point: 'Sequence[float] | None' = None, *, positive: 'bool' = True, zyx: 'Sequence[float] | None' = None) -> 'VolumeMask'
 def fastforks.volume._api.VolumeSession.add_scribble(self, mask: 'np.ndarray | torch.Tensor', *, positive: 'bool' = True) -> 'VolumeMask'
 def fastforks.volume._api.VolumeSession.reset(self) -> 'None'
+def fastforks.volume.clean(labels: '_Labels', *, min_ml: 'float | None' = None, largest: 'bool' = False, fill_holes: 'bool' = False, connectivity: 'Connectivity' = 26, spacing: 'Sequence[float] | None' = None) -> '_Labels'
+def fastforks.volume.connected_components(mask: 'np.ndarray | torch.Tensor', connectivity: 'Connectivity' = 26) -> 'torch.Tensor'
 def fastforks.volume.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.volume.load(model: 'str | os.PathLike[str]', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, folds: 'Sequence[int] | None' = None, step: 'float | None' = None, mirror: 'bool | None' = None, checkpoint: 'str | None' = None, **options: 'object') -> fastforks.volume._api.VolumeModel
+def fastforks.volume.meshes(labels: '_Labels', folder: 'str | os.PathLike[str] | None' = None, *, classes: 'Sequence[str] | None' = None, smooth: 'int' = 10, suffix: 'str' = '.stl', spacing: 'Sequence[float] | None' = None, meta: 'VolumeMeta | None' = None) -> 'dict[str, Mesh]'
 def fastforks.volume.model_card(model: 'str') -> 'ModelCard'
 def fastforks.volume.read_dicom(path: 'str | os.PathLike[str]') -> 'tuple[np.ndarray, VolumeMeta]'
 def fastforks.volume.read_nifti(path: 'str | os.PathLike[str]') -> 'tuple[np.ndarray, VolumeMeta]'
+def fastforks.volume.statistics(labels: '_Labels', image: 'np.ndarray | torch.Tensor | None' = None, *, spacing: 'Sequence[float] | None' = None, meta: 'VolumeMeta | None' = None, path: 'str | os.PathLike[str] | None' = None) -> 'dict[str, LabelStats]'
 def fastforks.volume.write_nifti(path: 'str | os.PathLike[str]', labels: 'np.ndarray | torch.Tensor', meta: 'VolumeMeta') -> 'None'
 field fastforks._core.cards.ModelCard.family: str
 field fastforks._core.cards.ModelCard.io: Io
@@ -726,10 +731,18 @@ field fastforks.volume._api.VolumeResult.labels: torch.Tensor
 field fastforks.volume._api.VolumeResult.meta: VolumeMeta | None
 field fastforks.volume._api.VolumeResult.model: str
 field fastforks.volume._api.VolumeResult.options: Mapping[str, Any]
+field fastforks.volume._api.VolumeResult.spacing: tuple[float, float, float] | None
 field fastforks.volume._nifti.VolumeMeta.affine: np.ndarray
 field fastforks.volume._nifti.VolumeMeta.header: Any
 field fastforks.volume._nifti.VolumeMeta.shape: tuple[int, int, int]
 field fastforks.volume._nifti.VolumeMeta.spacing: tuple[float, float, float]
+field fastforks.volume._post.LabelStats.bbox: tuple[tuple[int, int], tuple[int, int], tuple[int, int]] | None
+field fastforks.volume._post.LabelStats.centroid: tuple[float, float, float] | None
+field fastforks.volume._post.LabelStats.intensity: float | None
+field fastforks.volume._post.LabelStats.intensity_std: float | None
+field fastforks.volume._post.LabelStats.label: int
+field fastforks.volume._post.LabelStats.volume_ml: float
+field fastforks.volume._post.LabelStats.voxels: int
 name fastforks.ArgumentError = class fastforks._core.errors.ArgumentError
 name fastforks.Backend = class fastforks._core.model.Backend
 name fastforks.BackendUnavailableError = class fastforks._core.errors.BackendUnavailableError
@@ -834,6 +847,7 @@ name fastforks.stereo.pipeline.Images
 name fastforks.stereo.pipeline.Rig
 name fastforks.tracking.TrackingModel = class fastforks.tracking._api.TrackingModel
 name fastforks.tracking.TrackingResult = class fastforks.tracking._api.TrackingResult
+name fastforks.volume.LabelStats = class fastforks.volume._post.LabelStats
 name fastforks.volume.VolumeEncoder = class fastforks.volume._api.VolumeEncoder
 name fastforks.volume.VolumeFeatures = class fastforks.volume._api.VolumeFeatures
 name fastforks.volume.VolumeInteractive = class fastforks.volume._api.VolumeInteractive

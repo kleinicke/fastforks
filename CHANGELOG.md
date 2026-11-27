@@ -60,6 +60,9 @@ No model family is new in this release; the changes are backends, platforms and 
 - `stereo.geometry.marching_cubes(field, level)` -> `Mesh` (plain PyTorch, any device; closed surfaces, anisotropic
   spacing, mask and colours) with `Mesh.save` to PLY / OBJ / STL / GLB, `Mesh.smooth` (Taubin) and
   `Mesh.remove_islands`.
+- `volume.clean` (small islands, largest part, holes), `volume.statistics` (ml, bbox, centroid, intensity; JSON like
+  TotalSegmentator's `--statistics`), `volume.meshes` (one closed STL / GLB / PLY / OBJ surface per class, scanner RAS
+  mm) and `volume.connected_components` (6 / 18 / 26) for any label volume. `VolumeResult.spacing` keeps the voxel size.
 
 ### API changes
 

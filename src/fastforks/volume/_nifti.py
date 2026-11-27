@@ -138,6 +138,17 @@ def read_dicom(path: str | os.PathLike[str]) -> tuple[np.ndarray, VolumeMeta]:
     return _canonical(img, root)
 
 
+def index_to_world(meta: VolumeMeta) -> np.ndarray:
+    """4 x 4 affine from an array index `(d, h, w)` of `read_nifti` / `read_dicom` to scanner RAS mm."""
+    orn = _nib().orientations
+    ornt = orn.io_orientation(meta.affine)  # file axis -> canonical axis and flip
+    canon_shape = meta.shape[::-1]  # canonical (x, y, z) = (w, h, d)
+    file_shape = [canon_shape[int(a)] for a in ornt[:, 0]]
+    canonical = meta.affine @ orn.inv_ornt_aff(ornt, file_shape)
+    swap = np.eye(4)[[2, 1, 0, 3]]  # (d, h, w) -> (x, y, z) voxel
+    return canonical @ swap
+
+
 def write_nifti(path: str | os.PathLike[str], labels: np.ndarray | torch.Tensor, meta: VolumeMeta) -> None:
     """Write labels `[D, H, W]` of a `read_nifti` volume as a NIfTI file on that file's grid (affine and header kept).
 
