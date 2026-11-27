@@ -272,6 +272,73 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - MegaLoc: `megaloc`
 - **Volume segmentation**:
   - TotalSegmentator: `totalsegmentator-total`, `totalsegmentator-total-3mm`, `totalsegmentator-total-6mm`, `totalsegmentator-v3-total`, `totalsegmentator-v3-total-3mm`, `totalsegmentator-v3-total-6mm`, `totalsegmentator-v3-total-small`, `totalsegmentator-v3-total-small-3mm`
+- **Stitch panorama**:
+  - FlexGlue: `aliked-flexglue`
+  - LightGlue: `aliked-lightglue`, `disk-lightglue`
+  - DeDoDe v2: `dedode-v2-b`, `dedode-v2-g`
+  - LoFTR: `loftr-indoor`, `loftr-outdoor`
+  - LoMa: `loma-b`, `loma-b128`, `loma-b64`, `loma-g`, `loma-l`, `loma-r`
+  - RoMa: `romav1`
+  - RoMa v2: `romav2`
+  - XFeat: `xfeat`, `xfeat-lighterglue`
+- **Stabilize video**:
+  - FlowFormer Small: `flowformer-small-chairs`, `flowformer-small-sintel`, `flowformer-small-things`
+  - FlowSeek: `flowseek-t`, `flowseek-t-things`, `flowseek-t-things-notartan`
+  - GMFlow: `gmflow-scale1-mixdata`, `gmflow-scale1-things`, `gmflow-scale2-mixdata`, `gmflow-scale2-regrefine6-kitti`, `gmflow-scale2-regrefine6-mixdata`, `gmflow-scale2-regrefine6-sintelft`, `gmflow-scale2-regrefine6-things`, `gmflow-scale2-sintel`, `gmflow-scale2-things`
+  - MegaFlow: `megaflow`
+  - MemFlow: `memflow`, `memflow-kitti`, `memflow-sintel`
+  - MEMFOF: `memfof`, `memfof-kitti`, `memfof-sintel`, `memfof-spring`
+  - NeuFlow v2: `neuflow-v2`, `neuflow-v2-sintel`, `neuflow-v2-things`
+  - RAFT: `raft-large`, `raft-large-kitti`, `raft-large-things`, `raft-small`
+  - ReCoVEr: `recover-cx`, `recover-mn`, `recover-rn`
+  - SEA-RAFT: `sea-raft-m`, `sea-raft-m-kitti`, `sea-raft-m-spring`, `sea-raft-m-things`, `sea-raft-s`, `sea-raft-s-kitti`, `sea-raft-s-spring`
+  - WAFT: `waft-a1`, `waft-a1-kitti`, `waft-a1-sintel`
+- **Measure objects**:
+  - Depth Anything 3: `da3metric-large`, `da3nested-giant-large-1.1 [non-commercial]`
+  - Depth Anything V2: `depth-anything-v2-metric-hypersim-b`, `depth-anything-v2-metric-hypersim-l`, `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-b`, `depth-anything-v2-metric-vkitti-l`, `depth-anything-v2-metric-vkitti-s`
+  - Depth Pro: `depth-pro [non-commercial]`
+  - Metric3D v2: `metric3d-vit-large`
+  - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
+  - UniDepth V2: `unidepth-v2-vitl14 [non-commercial]`
+  - UniK3D: `unik3d-vitl [non-commercial]`
+  - ZoeDepth: `zoedepth-nk`
+- **Depth from two photos**, `model`:
+  - AANet: `aanet-plus-sceneflow`, `aanet-sceneflow`
+  - BridgeDepth: `bridgedepth-rvc-pretrain [non-commercial]`, `bridgedepth-sf [non-commercial]`
+  - C-FoundationStereo: `c-fast-foundationstereo`, `c-foundationstereo-s`, `fast-foundationstereo [non-commercial]`
+  - Cas-GwcNet: `cas-gwcnet-c-sceneflow`, `cas-gwcnet-gc-sceneflow`
+  - CFNet: `cfnet-sceneflow`
+  - CoEx: `coex-sceneflow`
+  - CREStereo: `crestereo-eth3d`
+  - DEFOM-Stereo: `defom-stereo-vitl-sceneflow [non-commercial]`
+  - DLNR: `dlnr-middlebury`, `dlnr-sceneflow`
+  - Fast-ACVNet: `fast-acvnet-generalization`, `fast-acvnet-kitti12`, `fast-acvnet-kitti15`, `fast-acvnet-plus-generalization`, `fast-acvnet-plus-kitti12`, `fast-acvnet-plus-kitti15`, `fast-acvnet-plus-sceneflow`, `fast-acvnet-sceneflow`
+  - FoundationStereo: `foundationstereo-vit-l [non-commercial]`, `foundationstereo-vit-s [non-commercial]`
+  - GREAT-IGEV: `great-igev-eth3d`, `great-igev-kitti`, `great-igev-middlebury`, `great-igev-sceneflow`
+  - GwcNet: `gwcnet-g-sceneflow`, `gwcnet-gc-sceneflow`
+  - HITNet: `hitnet-eth3d`, `hitnet-middlebury-d400`
+  - IGEV++: `igev-plusplus-eth3d`, `igev-plusplus-kitti12`, `igev-plusplus-kitti15`, `igev-plusplus-middlebury`, `igev-plusplus-sceneflow`
+  - IGEV-Stereo: `igev-stereo-eth3d`, `igev-stereo-kitti12`, `igev-stereo-kitti15`, `igev-stereo-middlebury`, `igev-stereo-sceneflow`
+  - LiteAnyStereo V2: `las2-h`, `las2-l`, `las2-m`, `las2-s`
+  - MoCha-Stereo: `mocha-v1-sceneflow`, `mocha-v2-sceneflow`
+  - MonSter: `monster-mix-all [non-commercial]`, `monster-sceneflow [non-commercial]`
+  - MonSter++: `monster-plusplus-mix-all [non-commercial]`
+  - NMRF: `nmrf-sceneflow`
+  - PSMNet: `psmnet-sceneflow`
+  - RAFT-Stereo: `raft-stereo-eth3d`, `raft-stereo-middlebury`, `raft-stereo-sceneflow`
+  - RT-MonSter++: `rt-monster-plusplus-mix-all [non-commercial]`
+  - S2M2: `s2m2-l [non-commercial]`, `s2m2-m [non-commercial]`, `s2m2-s [non-commercial]`, `s2m2-xl [non-commercial]`
+  - Selective-IGEV: `selective-igev-eth3d-finetune`, `selective-igev-eth3d-train`, `selective-igev-kitti12`, `selective-igev-kitti15`, `selective-igev-middlebury-finetune`, `selective-igev-middlebury-train`, `selective-igev-sceneflow`
+  - WAFT-Stereo: `waft-stereo-b [non-commercial]`, `waft-stereo-s`
+- **Depth from two photos**, `matcher`:
+  - FlexGlue: `aliked-flexglue`
+  - LightGlue: `aliked-lightglue`, `disk-lightglue`
+  - DeDoDe v2: `dedode-v2-b`, `dedode-v2-g`
+  - LoFTR: `loftr-indoor`, `loftr-outdoor`
+  - LoMa: `loma-b`, `loma-b128`, `loma-b64`, `loma-g`, `loma-l`, `loma-r`
+  - RoMa: `romav1`
+  - RoMa v2: `romav2`
+  - XFeat: `xfeat`, `xfeat-lighterglue`
 
 <!-- end of models -->
 
