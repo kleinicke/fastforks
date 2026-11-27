@@ -231,7 +231,7 @@ class DepthCompletion(_Node):
             "required": {
                 "image": ("IMAGE",),
                 "depth_file": ("STRING", {"default": "depth.npy", "tooltip": tip}),
-                "unit": (list(convert._DEPTH_UNITS), {"default": "metres"}),  # noqa: SLF001
+                "unit": (list(convert._DEPTH_UNITS), {"default": "m"}),  # noqa: SLF001
                 **common(cls),
             },
             "optional": BATCH,

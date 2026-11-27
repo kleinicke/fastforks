@@ -117,7 +117,7 @@ def test_geometry_helpers(pack: Any, tmp_path: Path) -> None:  # noqa: F811
     d = np.full((4, 5), 2000, dtype=np.uint16)
     Image.fromarray(d).save(tmp_path / "d.png")
     np.save(tmp_path / "d.npy", d.astype(np.float32) / 1000)
-    got = convert.read_depth(tmp_path / "d.png", "millimetres")
+    got = convert.read_depth(tmp_path / "d.png", "mm")
     assert got.shape == (4, 5)
     assert torch.allclose(got, torch.full((4, 5), 2.0))
     assert torch.allclose(convert.read_depth(tmp_path / "d.npy"), torch.full((4, 5), 2.0))
@@ -260,7 +260,7 @@ def test_geometry_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
             return SimpleNamespace(depth=torch.rand(16, 16), inverse_depth=None)
 
     monkeypatch.setattr(geo, "load", lambda *_a, **_k: Complete())
-    (dense,) = geo.DepthCompletion().run(image=b, depth_file="sparse.npy", unit="millimetres", **base)
+    (dense,) = geo.DepthCompletion().run(image=b, depth_file="sparse.npy", unit="mm", **base)
     assert dense.shape == (1, 16, 16, 3)  # the stub's depth size
 
 
