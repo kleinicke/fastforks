@@ -17,6 +17,7 @@ from . import convert
 from .nodes import (
     _DTYPE_TIP,
     DTYPES,
+    _Frames,
     _mm,
     _Node,
     _out_device,
@@ -243,7 +244,12 @@ class TrackSegment(_Tracking):
         _mm().throw_exception_if_processing_interrupted()
         with node_errors():
             r = segment_instances(
-                _chw(frames), classes, detector=det, segmenter=sam, score_threshold=score_threshold, hold=hold
+                _Frames(frames, passes=2),
+                classes,
+                detector=det,
+                segmenter=sam,
+                score_threshold=score_threshold,
+                hold=hold,
             )
         colours = convert.palette(256)
         out = []
@@ -358,7 +364,7 @@ class TrackPoses(_Tracking):
         _mm().throw_exception_if_processing_interrupted()
         with node_errors():
             r = track_poses(
-                _chw(frames),
+                _Frames(frames, passes=2),  # the detector, then the pose model on the frames with people
                 detector=det,
                 model=est,
                 score_threshold=score_threshold,
@@ -482,7 +488,7 @@ class Anonymize(_Tracking):
         _mm().throw_exception_if_processing_interrupted()
         with node_errors():
             r = anonymize(
-                _chw(images),
+                _Frames(images),
                 faces=face_model,
                 people=person_model,
                 method=method,  # ty: ignore[invalid-argument-type]

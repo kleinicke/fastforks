@@ -128,7 +128,7 @@ def test_segment_instances_ids_masks_and_held_tracks() -> None:
     out = promptable_segmentation.segment_instances(_video(6), "cat, ball", detector=det, segmenter=_Sam(), hold=2)
     assert det.calls[0] == (0.1, ["cat", "ball"])  # ByteTrack's low-score floor; the text as names
     assert out.labels.shape == (6, H, W)
-    assert out.labels.dtype == torch.int32
+    assert out.labels.dtype == torch.uint8  # the smallest dtype that holds the ids
     assert out.class_names == ("cat", "ball")
     assert out.ids.tolist() == [1, 2]
     for t in range(6):
@@ -143,6 +143,22 @@ def test_segment_instances_ids_masks_and_held_tracks() -> None:
     assert rows[3][1]["held"] is True
     assert rows[3][0]["class_name"] == "cat"
     json.dumps(rows)
+
+
+def test_segment_instances_labels_widen_for_large_ids() -> None:
+    from fastforks.promptable_segmentation.video_instances import _fit, _paint  # noqa: PLC0415 - the helpers
+
+    labels = torch.zeros(2, 4, 4, dtype=torch.uint8)
+    labels[0, 0, 0] = 255
+    assert _fit(labels, 255) is labels
+    for top, dtype in ((256, torch.int16), (40000, torch.int32), (2**40, torch.int64)):
+        wide = _fit(labels, top)
+        assert wide.dtype == dtype
+        assert torch.equal(wide.long(), labels.long())  # the values stay
+        masks = torch.zeros(1, 4, 4, dtype=torch.bool)
+        masks[0, 1] = True
+        wide[1] = _paint(masks, torch.tensor([top]), torch.tensor([[0.0, 0.0, 4.0, 2.0]]), wide.dtype)
+        assert int(wide[1, 1, 0]) == top
 
 
 def test_segment_instances_closed_vocabulary_keeps_named_classes() -> None:

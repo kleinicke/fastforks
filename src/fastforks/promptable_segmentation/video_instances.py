@@ -38,7 +38,9 @@ class VideoInstances:
     """The tracked instances of a video (on the CPU).
 
     Attributes:
-        labels: `[T, H, W]` int32 label map per frame: the track id of each pixel, 0 for none.
+        labels: `[T, H, W]` label map per frame: the track id of each pixel, 0 for none. Its dtype is the smallest
+            that holds every id: uint8 up to id 255 (1 byte per pixel: 2 GB for 1000 frames at 1080p), else int16,
+            int32.
         tracks: One `ObjectTracks` per frame: the tracks segmented in it (ids, boxes in pixels, scores, labels into
             `class_names`), the detected ones first, then those held over missed detections (`held`).
         held: `[K_t]` bool per frame, parallel to `tracks[t]`: True for a track the detector missed in that frame
@@ -83,7 +85,7 @@ def segment_instances(  # noqa: PLR0913 - the video, the prompt, the two models 
 
     ```python
     out = promptable_segmentation.segment_instances("clip/frames", "person, dog")
-    out.labels  # [T, H, W] int32 track id per pixel (0: none)
+    out.labels  # [T, H, W] track id per pixel (0: none); uint8 up to id 255, else wider
     out.mask(3)  # [T, H, W] bool, track 3
     out.to_list()[10]  # frame 10: [{"id": 3, "box": [...], "score": 0.8, "class_name": "dog", "held": False}, ...]
     ```
@@ -131,7 +133,7 @@ def segment_instances(  # noqa: PLR0913 - the video, the prompt, the two models 
         clip, det, text=text_query, keep=keep, score_threshold=score_threshold, hold=hold, progress=None, **tracker
     )
     t_count, (h, w) = clip.shape[0], clip.shape[-2:]
-    labels = torch.zeros(t_count, h, w, dtype=torch.int32)
+    labels = torch.zeros(t_count, h, w, dtype=torch.uint8)  # widened when an id does not fit
     tracks, held = [], []
     for t, ft in enumerate(per_frame):
         both = ft.both()
@@ -143,7 +145,8 @@ def segment_instances(  # noqa: PLR0913 - the video, the prompt, the two models 
         if len(sel):
             image = clip[[t]][0].to(sam.device)
             masks = sam(image, input_boxes=boxes[sel].tolist(), multimask_output=False).masks[:, 0].cpu()
-            labels[t] = _paint(masks, both.ids[sel], boxes[sel])
+            labels = _fit(labels, int(both.ids[sel].max()))
+            labels[t] = _paint(masks, both.ids[sel], boxes[sel], labels.dtype)
     class_names = tuple(names) if text_query is not None else tuple(getattr(det, "class_names", ()))
     return VideoInstances(labels, tuple(tracks), tuple(held), _seen(labels), class_names)
 
@@ -154,10 +157,17 @@ def _select(t: ObjectTracks, sel: torch.Tensor, boxes: torch.Tensor) -> ObjectTr
     return ObjectTracks(t.ids[sel], boxes[sel], t.scores[sel], None if t.labels is None else t.labels[sel])
 
 
-def _paint(masks: torch.Tensor, ids: torch.Tensor, boxes: torch.Tensor) -> torch.Tensor:
-    """`[H, W]` int32 label map: each mask painted with its id, largest box first (smaller objects stay on top)."""
+def _fit(labels: torch.Tensor, top: int) -> torch.Tensor:
+    """`labels`, widened to the smallest of uint8, int16, int32, int64 that holds the id `top`."""
+    if top <= torch.iinfo(labels.dtype).max:
+        return labels
+    return labels.to(next(d for d in (torch.int16, torch.int32, torch.int64) if top <= torch.iinfo(d).max))
+
+
+def _paint(masks: torch.Tensor, ids: torch.Tensor, boxes: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
+    """`[H, W]` label map: each mask painted with its id, largest box first (smaller objects stay on top)."""
     area = (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1])
-    out = torch.zeros(masks.shape[-2:], dtype=torch.int32)
+    out = torch.zeros(masks.shape[-2:], dtype=dtype)
     for k in area.argsort(descending=True, stable=True).tolist():
         out[masks[k]] = int(ids[k])
     return out

@@ -758,9 +758,45 @@ def test_volume_post_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: 
     assert [p.name for p in Path(folder).iterdir()] == ["liver_left.stl"]
 
 
+def _bars(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
+    """ComfyUI's progress bar as a stub; the returned list records `("bar", total)`, `(k,)` and `(done, total)`."""
+    events: list[tuple[Any, ...]] = []
+
+    class Bar:
+        def __init__(self, total: int) -> None:
+            events.append(("bar", total))
+
+        def update(self, k: int) -> None:
+            events.append((k,))
+
+        def update_absolute(self, done: int, total: int) -> None:
+            events.append((done, total))
+
+    utils = SimpleNamespace(ProgressBar=Bar)
+    monkeypatch.setattr(sys.modules["comfy"], "utils", utils, raising=False)
+    monkeypatch.setitem(sys.modules, "comfy.utils", utils)
+    return events
+
+
+def _cancel_at(monkeypatch: pytest.MonkeyPatch, n: int) -> type[Exception]:
+    """ComfyUI's cancel check raising its interrupt at the `n`-th call (from 0); returns the exception class."""
+    interrupt = type("Interrupt", (Exception,), {})
+    mm = sys.modules["comfy.model_management"]
+    monkeypatch.setattr(mm, "InterruptProcessingException", interrupt, raising=False)
+    calls = iter(range(1 << 20))
+
+    def check() -> None:
+        if next(calls) == n:
+            raise interrupt
+
+    monkeypatch.setattr(mm, "throw_exception_if_processing_interrupted", check)
+    return interrupt
+
+
 def _video(pack: Any, monkeypatch: pytest.MonkeyPatch, loads: list[Any] | None = None) -> Any:  # noqa: F811
-    """The video module with `load` returning the label (and recording its arguments)."""
+    """The video module with `load` returning the label (and recording its arguments), a stub progress bar."""
     mod = pack.nodes_video if hasattr(pack, "nodes_video") else pack.nodes.nodes_video
+    _bars(monkeypatch)
 
     def load(label: str, *args: Any) -> Any:
         if loads is not None:
@@ -826,7 +862,8 @@ def test_track_segment_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     kw = {"detector": "d", "segmenter": "s", "backend": "auto", "dtype": "auto", "score_threshold": 0.3, "hold": 5}
     frames = torch.rand(2, 4, 5, 3)
     preview, mask, js = mod.TrackSegment().run(frames=frames, classes="person", track_id=2, **kw)
-    assert seen["frames"].shape == (2, 3, 4, 5)
+    assert len(seen["frames"]) == 2
+    assert seen["frames"][1].shape == (3, 4, 5)
     assert seen["detector"].label == "d"
     assert seen["segmenter"].label == "s"
     assert seen["hold"] == 5
@@ -869,7 +906,8 @@ def test_track_poses_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  
     )
     assert seen["min_cutoff"] is None
     assert seen["fps"] == 25.0
-    assert seen["frames"].shape == (2, 3, 12, 16)
+    assert len(seen["frames"]) == 2
+    assert seen["frames"][1].shape == (3, 12, 16)
     assert preview.shape == (2, 12, 16, 3)
     assert preview.amax() > 0
     assert json.loads(keypoints)[1][0]["id"] == 3
@@ -911,6 +949,106 @@ def test_anonymize_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # 
     loads.clear()
     mod.Anonymize().run(images=torch.rand(1, 4, 5, 3), faces="f", people="p", score_threshold=0.6, video=False, **kw)
     assert loads == [("f", "auto", "auto", {"score_threshold": 0.6}), ("p", "auto", "auto", None)]
+
+
+def test_video_nodes_read_frames_with_progress_and_cancel(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Track and segment, Track poses, Anonymize: the pipelines read `[3, H, W]` frames one at a time, each read a
+    progress step and a cancel check (not one check before the whole clip)."""
+    from fastforks.pose.anonymize import _images  # noqa: PLC0415
+
+    mod = _video(pack, monkeypatch)
+    bars = _bars(monkeypatch)
+
+    def read(frames: Any, *_a: Any, **_k: Any) -> Any:
+        assert _images(frames) is frames  # anonymize takes the frames as frames, not as one image
+        for t in range(len(frames)):
+            assert frames[t].shape == (3, 4, 5)
+        msg = "read"
+        raise RuntimeError(msg)
+
+    kw = {"backend": "auto", "dtype": "auto", "score_threshold": 0.5}
+    runs = {
+        "segment_instances": (
+            mod.TrackSegment,
+            {"classes": "dog", "detector": "d", "segmenter": "s", "hold": 5, "track_id": 0},
+        ),
+        "track_poses": (
+            mod.TrackPoses,
+            {
+                "detector": "d",
+                "model": "m",
+                "min_cutoff": 0.0,
+                "beta": 1.0,
+                "fps": 25.0,
+                "keypoint_threshold": 0.3,
+                "line_width": 2,
+            },
+        ),
+        "anonymize": (
+            mod.Anonymize,
+            {
+                "faces": "f",
+                "people": "none",
+                "method": "pixelate",
+                "blocks": 8,
+                "margin": 0.2,
+                "video": True,
+                "hold": 5,
+            },
+        ),
+    }
+    for name, (node, args) in runs.items():
+        monkeypatch.setattr(mod, name, read)
+        key = "images" if name == "anonymize" else "frames"
+        bars.clear()
+        with pytest.raises(RuntimeError, match="read"):
+            node().run(**{key: torch.rand(3, 4, 5, 3)}, **kw, **args)
+        passes = 1 if name == "anonymize" else 2  # detection, then the masks / poses
+        assert bars == [("bar", 3 * passes), (1,), (1,), (1,)], name
+        interrupt = _cancel_at(monkeypatch, 2)  # the node's check before the call, then the frame reads
+        bars.clear()
+        with pytest.raises(interrupt):
+            node().run(**{key: torch.rand(3, 4, 5, 3)}, **kw, **args)
+        assert bars == [("bar", 3 * passes), (1,)], name  # cancelled at the second frame
+        monkeypatch.setattr(
+            sys.modules["comfy.model_management"], "throw_exception_if_processing_interrupted", lambda: None
+        )
+
+
+def test_removal_and_parallax_nodes_report_progress_and_cancel(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Remove video objects and Parallax: the library's `progress` moves ComfyUI's bar and checks for a cancel; the
+    Parallax clip fits 2 GB at 1080p (float IMAGE + MASK per frame)."""
+    mod = _effects(pack, monkeypatch)
+    bars = _bars(monkeypatch)
+
+    def remove(frames: torch.Tensor, _masks: Any = None, *, progress: Any, **_kw: Any) -> Any:
+        for done in range(1, 4):
+            progress(done, 3)
+        t, _, h, w = frames.shape
+        mask = torch.zeros(t, h, w, dtype=torch.bool)
+        return SimpleNamespace(frames=torch.zeros(t, 3, h, w, dtype=torch.uint8), mask=mask, inpainted=mask)
+
+    monkeypatch.setattr(mod, "remove_objects", remove)
+    kw = {"flow": "f", "inpaint": "l", "segmenter": "s", "detector": "d", "backend": "auto", "dtype": "auto"}
+    kw |= {"dilate": 4, "max_size": 0, "text": "", "box": "", "points": "", "mask": torch.ones(2, 6, 8)}
+    mod.RemoveObjects().run(frames=torch.rand(2, 6, 8, 3), **kw)
+    assert bars[-3:] == [(1, 3), (2, 3), (3, 3)]
+    interrupt = _cancel_at(monkeypatch, 2)  # the node's check, then each step: stops at the second
+    with pytest.raises(interrupt):
+        mod.RemoveObjects().run(frames=torch.rand(2, 6, 8, 3), **kw)
+
+    h, w, f = 16, 20, 20.0
+    k = torch.tensor([[f, 0, (w - 1) / 2], [0, f, (h - 1) / 2], [0, 0, 1]])
+    mod = _effects(pack, monkeypatch, _DepthStub(depth=torch.full((h, w), 2.0), intrinsics=k))
+    bars = _bars(monkeypatch)
+    monkeypatch.setattr(
+        sys.modules["comfy.model_management"], "throw_exception_if_processing_interrupted", lambda: None
+    )
+    pkw = {"model": "m", "inpaint": "lama", "backend": "auto", "dtype": "auto", "path": "orbit", "amount": 0.2}
+    mod.Parallax().run(image=torch.rand(1, h, w, 3), frames=12, fill="stretch", **pkw)
+    assert bars[-1] == (12, 12)
+    top = mod.Parallax.INPUT_TYPES()["required"]["frames"][1]["max"]
+    assert top * 1920 * 1080 * (3 + 1) * 4 <= 2.1e9  # float32 IMAGE + MASK: about 2 GB
 
 
 def _locate(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:  # noqa: F811
@@ -1075,6 +1213,7 @@ def test_curate_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
 def _effects(pack: Any, monkeypatch: pytest.MonkeyPatch, model: Any = None, loads: list[Any] | None = None) -> Any:  # noqa: F811
     """The effects module: every `load` returns `model` (else a stub with the label) and records its arguments."""
     mod = pack.nodes_effects if hasattr(pack, "nodes_effects") else pack.nodes.nodes_effects
+    _bars(monkeypatch)
 
     def load(label: str, *args: Any) -> Any:
         if loads is not None:

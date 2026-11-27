@@ -24,6 +24,7 @@ from .nodes import (
     model_id,
     model_input,
     node_errors,
+    progress_bar,
     takes,
     unlisted,
 )
@@ -357,8 +358,9 @@ class Parallax(_Pipeline):
                     {
                         "default": 60,
                         "min": 2,
-                        "max": 1000,
-                        "tooltip": "Frames of the clip (a loop: 60 = 2 s at 30 fps).",
+                        "max": 60,
+                        "tooltip": "Frames of the clip (a loop: 60 = 2 s at 30 fps). Each frame takes about 33 MB of"
+                        " RAM at 1080p (ComfyUI keeps images and masks as float32): 60 frames = 2 GB.",
                     },
                 ),
                 "amount": (
@@ -424,6 +426,7 @@ class Parallax(_Pipeline):
                 fill=fill,  # ty: ignore[invalid-argument-type]
                 depth=net,
                 inpaint=lama,
+                progress=progress_bar(),
             )
         h, w = clip.frames.shape[-2:]
         cameras = {"size": [w, h], "poses": clip.poses.tolist(), "intrinsics": clip.intrinsics.tolist()}
@@ -620,6 +623,7 @@ class RemoveObjects(_Tracking):
                 **prompt,
                 dilate=dilate,
                 max_size=_size(max_size),
+                progress=progress_bar(),
                 **models,
             )
         out = _out_device()

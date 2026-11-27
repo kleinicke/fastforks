@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 import warnings
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -27,8 +28,6 @@ from fastforks.detection._tracks import LOW_SCORE, NEW_TRACK_MARGIN, ByteTracker
 from fastforks.detection._video import BATCH, as_frames, clip_boxes, query
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from fastforks._core.image import ImageLike
     from fastforks.detection._api import DetectionModel
     from fastforks.pose._api import PoseModel
@@ -163,7 +162,7 @@ def _images(images: Any) -> Any:  # noqa: ANN401 - see anonymize
         return [str(images)]
     if isinstance(images, np.ndarray | torch.Tensor) and images.ndim == 3:  # noqa: PLR2004 - one HWC / CHW image
         return [images]
-    if not isinstance(images, str | Path | np.ndarray | torch.Tensor | list | tuple):  # PIL and other single images
+    if not isinstance(images, str | Path | np.ndarray | torch.Tensor | Sequence):  # PIL and other single images
         return [images]
     return as_frames(images)
 

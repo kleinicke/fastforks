@@ -725,7 +725,7 @@ from fastforks import pose, promptable_segmentation
 
 # every "person" and "dog", one mask per track and frame (Grounding DINO tiny + SAM 2.1 tiny, Apache-2.0)
 inst = promptable_segmentation.segment_instances("clip/frames", "person, dog")
-inst.labels  # [T, H, W] int32: the track id of each pixel, 0 for none
+inst.labels  # [T, H, W] track id of each pixel, 0 for none (uint8 up to id 255, else wider)
 inst.mask(3), inst.to_list()  # one track over time; per frame [{id, box, score, class_name, held}]
 
 # top-down poses per track, One-Euro smoothed (RTMDet-m person + RTMPose-m, Apache-2.0)
@@ -797,8 +797,10 @@ The masks grow by `dilate` pixels (default 8: edges, motion blur). Background an
 optical flow (`sea-raft-s`, BSD-3; `neuflow-v2` is faster) where forward and backward flow agree; what no frame shows is
 filled by LaMa on a few keyframes and carried along like real background, so it does not flicker. Pixels outside the
 masks never change. Shadows and reflections stay unless the masks or the text cover them. `max_size` (default 960) is
-the longest side the flow runs at; the colours are copied at the input size. The whole clip stays on the GPU: about
-50 MB per 480p frame (200 frames: 10 GB) and 260 MB per 1080p frame, so split long or large clips. Name everything
+the longest side the flow runs at; the colours are copied at the input size. The clip is held on the CPU: about 30 MB
+of RAM per 480p frame (200 frames: 6 GB) and 70 MB per 1080p frame; the GPU holds only the current step (about 1 GB at
+480p, 2.3 GB at 1080p, at any clip length). Time grows with frames x keyframes (16 keyframes, 200 frames at 480p: 55 s
+on an RTX 5060 Ti). Name everything
 that moves with the object (`"person, backpack"`): a class the text leaves out stays in the video.
 
 ## Several GPUs
