@@ -95,6 +95,9 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Volume post-processing | no model: path of a NIfTI label file (e.g. Volume segmentation's `labels_path`), `min_ml` (islands below it become background), `largest`, `fill_holes`, meshes `none` / `stl` / `ply` / `obj` / `glb` with `smooth`; optional `label_names` (JSON) and `volume_path` (mean intensity, preview background) | STRING (cleaned labels NIfTI path, or the input path if nothing is cleaned), STRING (JSON statistics), STRING (mesh folder under `output/`, one file per label in scanner RAS mm), IMAGE (one labelled slice); needs `nibabel` |
 | Multi-view mesh | VGGT, MapAnything, LingBot-Map, ... (models that return depth and cameras): IMAGE batch (views of one scene), `reference_view`, fusion `voxel_size` (0: auto), `min_agree`, `tolerance`, `min_weight`, `remove_islands`, `smooth`, format `glb` (turned to y up), `ply`, `obj` or `stl` | IMAGE (depth, one scale for all views), STRING (JSON cameras), STRING (mesh path under `output/`) |
 | Video to 3D scene | the same models: IMAGE batch of video frames or a folder of `.png` / `.jpg` frames, keyframe `step` (0: every frame) and `max_gap`, model `window` and `overlap`, export `colmap_scene`, `nerfstudio_scene` or `none`, mesh `none` / `glb` / `ply` / `obj` / `stl` | IMAGE (depth of up to 16 keyframes), STRING (JSON cameras of the keyframes), STRING (scene folder under `output/`), STRING (mesh path) |
+| Track and segment objects | detector (Grounding DINO, OWLv2, ...) and segmenter (SAM 2.1, ...) dropdowns: IMAGE batch (frames of one video), `classes` (comma-separated text), `score_threshold`, `hold` (frames a lost track is kept), `track_id` (0 = all) | IMAGE (preview, one colour per track ID), MASK batch (pixels of `track_id`, or of every track), STRING (JSON tracks) |
+| Track poses | person detector and top-down pose model (RTMPose, ViTPose, DWPose, ...) dropdowns: IMAGE batch, `score_threshold`, One-Euro `min_cutoff` (Hz; 0 = no smoothing) and `beta`, `fps`, `keypoint_threshold`, `line_width` (px) | IMAGE (skeletons drawn), STRING (JSON keypoints with track IDs), STRING (OpenPose JSON, one per frame) |
+| Anonymize faces | face detector (RetinaFace, YuNet) and optional `people` detector (`none` = faces only; RF-DETR Seg covers the person masks, box models the boxes) dropdowns: IMAGE (or batch), `method` `blur` / `pixelate`, `blocks`, `margin` (share of the face box), `score_threshold`, `video` (track faces through the batch) with `hold` (frames a missed face stays covered) | IMAGE (anonymized), MASK (covered pixels), STRING (JSON face boxes) |
 
 Every node has `model`, `backend` and `dtype`. `dtype` `auto` is what fastforks picks for the backend: float32 for
 `portable`, the kernels' own dtype for `kernels` (often float16), and on a Mac the fastest validated one measured for
@@ -158,6 +161,10 @@ STRING outputs with data are JSON. Coordinates are pixels of the input image, `x
 | Depth from two photos | `cameras` | `{calibrated, size, scale, flipped, matches, inliers}`, `size` and `scale` of the working size the depth map has; with `focal_px` also `rotation` and `translation` of the second camera (`x2 = R x1 + t`, `t` in the unit of `baseline`), without it `fundamental`, `H1`, `H2` (rectifying homographies of the working-size photos) |
 | Volume post-processing | `statistics` | `{class name: {label, voxels, volume_ml, bbox, centroid, intensity, intensity_std}}` per label present: `bbox` the voxel index ranges `[[d0, d1], [h0, h1], [w0, w1]]` (end exclusive), `centroid` in scanner RAS mm, `intensity` / `intensity_std` the mean / std image value (HU for CT) inside the label, `null` without `volume_path`; named by `label_names`, else by label value |
 | Multi-view mesh, Video to 3D scene | `cameras` | as Multi-view scene; for a video `views` are the keyframes' frame indices and the world is the first keyframe's camera |
+| Track and segment objects | `tracks` | per frame a list of `{id, box, score, class_name, held}`: `id` stays the same for one object through the clip (1, 2, ...), `held` true where the detector missed it and the box is the tracker's prediction |
+| Track poses | `keypoints` | per frame a list of `{id, box, keypoints: {name: [x, y, score]}}` (smoothed), `id` as Track and segment objects |
+| Track poses | `openpose` | per frame `{version, people, canvas_width, canvas_height}`, `people` a list of `{person_id: [id], pose_keypoints_2d: [x, y, c, ...]}` (BODY_18 order; 133-keypoint models also `face_keypoints_2d`, `hand_left_keypoints_2d`, `hand_right_keypoints_2d`); points below `keypoint_threshold` are `0, 0, 0` |
+| Anonymize faces | `faces` | per image a list of covered face boxes `[x0, y0, x1, y1]` (before `margin`; with `video` including held faces the detector missed) |
 
 Text outputs: Classify writes one line per class (`name: probability`) and a blank line between images; OCR text one
 line per text line and a blank line between images; Tag (comma-separated tags) and NSFW check (`normal` / `nsfw`) one
@@ -262,7 +269,7 @@ ComfyUI from git run the nodes at the same speed.
 
 ## Example workflows
 
-`integrations/comfyui/workflows/` holds twenty-one workflows. The first ten put competing models (and, in the second
+`integrations/comfyui/workflows/` holds twenty-two workflows. The first ten put competing models (and, in the second
 one, backends) side by side on one input, so you can swap the `model` / `backend` dropdown or bypass a branch and
 compare: depth, backend comparison, background removal, prompted segmentation, detection, pose, 4x upscaling, frame
 interpolation, stereo and optical flow. The next four show line art / edges, inpainting (object removal from a click,
@@ -270,22 +277,22 @@ and a fixed square), segmenting like a reference, and video matting from a first
 structure from motion from a folder of photos, matching two images, volume segmentation with post-processing (clean,
 measure, one mesh per organ), a mesh from a few views and a video to a 3D scene (type your own path or folder in the
 first, third and last); the last two stitch a panorama and measure a clicked object, and stabilize a clip and take
-depth from two of its frames. The last nine use only fastforks and ComfyUI's own nodes. Copy the `fastforks-w*.json`
+depth from two of its frames; the last one tracks and segments people in a clip, tracks their poses (OpenPose JSON) and blurs their faces. The last ten use only fastforks and ComfyUI's own nodes. Copy the `fastforks-w*.json`
 files into `ComfyUI/user/default/workflows/` (or drag one into
 the UI; ComfyUI also lists them under the pack's templates). They load these images from ComfyUI's `input` folder;
 only `example.png` ships with ComfyUI, put your own files there under the other names: `scene.png` (a photo with
 people and objects: detection, pose), `small.png` (a small image to upscale), `clip0.png` .. `clip3.png` (consecutive
 frames of a video: interpolation, optical flow, segmenting like a reference, video matting, stabilizing, depth
-from two photos, multi-view mesh), `pano0.png` .. `pano2.png` (overlapping photos from one spot), `video_frames/`
+from two photos, multi-view mesh, tracking), `pano0.png` .. `pano2.png` (overlapping photos from one spot), `video_frames/`
 (a folder of video frames) and `stereo_left.png` / `stereo_right.png` (a rectified stereo pair). Start with w02 Backend Compare to try either pack with `example.png`
-and ComfyUI's built-in nodes. Six of the twenty-one also carry branches with another
+and ComfyUI's built-in nodes. Six of the twenty-two also carry branches with another
 pack's nodes for comparison (comfyui_controlnet_aux, ComfyUI-RMBG, ComfyUI-segment-anything-2,
 ComfyUI-Frame-Interpolation); without that pack ComfyUI marks those nodes as missing: delete them or install the
 pack. The upscaling one compares with ComfyUI's own upscale-model node, which needs a file in
 `models/upscale_models`. The backend comparison uses the three backends every platform lists and a model both packs
 have, so it loads everywhere. `make_workflows.py` regenerates them from a running server's `/object_info`.
 
-The fourth entry of the `backend` dropdown, `mlx`, is Apple's MLX instead of MPS (Apple silicon only; with our Metal kernels where the family's port has them and they are faster). A model without an MLX port fails with a message; Structure from motion, Stitch panorama, Stabilize video, Measure objects and Depth from two photos have no `mlx` entry (their matching and geometry run in PyTorch). Every new input size compiles once on MLX, so its first call is slow; `auto` already picks MLX where it wins. With `dtype` on `auto`, `mlx` runs in the fastest mode and dtype measured on the Mac (often float16, goldens checked).
+The fourth entry of the `backend` dropdown, `mlx`, is Apple's MLX instead of MPS (Apple silicon only; with our Metal kernels where the family's port has them and they are faster). A model without an MLX port fails with a message; Structure from motion, Stitch panorama, Stabilize video, Measure objects, Depth from two photos, Track and segment objects, Track poses and Anonymize faces have no `mlx` entry (their matching, geometry or tracking run in PyTorch). Every new input size compiles once on MLX, so its first call is slow; `auto` already picks MLX where it wins. With `dtype` on `auto`, `mlx` runs in the fastest mode and dtype measured on the Mac (often float16, goldens checked).
 
 ### Comparison branches from other ComfyUI packs
 
