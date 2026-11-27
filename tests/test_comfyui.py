@@ -616,7 +616,7 @@ def test_commercial_example_workflows_list_only_commercial_models(pack: Any, mon
             model = node.INPUT_TYPES()["required"].get("model") if node else None
             if node is None or (model and n["widgets_values"][0] not in model[0]):
                 rejected.add(f.name)
-    assert removed == rejected == {"fastforks-w14_video_matte.json"}
+    assert removed == rejected == {"fastforks-w14_video_matte.json", "fastforks-w17_volume_segmentation.json"}
 
 
 def test_pack_split(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
