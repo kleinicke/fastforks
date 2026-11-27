@@ -8,6 +8,7 @@ import torch
 
 from fastforks import multiview
 from fastforks._core.errors import InputError
+from fastforks.multiview._fuse import _consistent
 
 H = W = 96
 K = torch.tensor([[100.0, 0, (W - 1) / 2], [0, 100.0, (H - 1) / 2], [0, 0, 1]])
@@ -88,6 +89,20 @@ def test_cube_and_outliers_filtered():
     assert mesh.colors is None
     raw = multiview.fuse(noisy, K, c2w, voxel_size=0.04, min_agree=0)
     assert float((raw.vertices.abs().amax(1) - 0.8).abs().max()) > 0.3  # unfiltered: the floaters make surfaces
+
+
+def test_views_with_one_centre_check_each_other():
+    """Rotation-only views (tripod pan): a view is never its own neighbour, so its errors find no agreement."""
+    pan = torch.eye(4)
+    a = 0.15
+    pan[:3, :3] = torch.tensor([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]])
+    base = _look_at([3.0, 0, 0])
+    c2w = torch.stack([base, base @ pan, base @ pan.T])  # one centre
+    depth = torch.stack([_sphere_depth(m) for m in c2w])
+    depth[1, 40:56, 40:56] *= 0.8  # wrong in view 1 only
+    keep = _consistent(depth, K.expand(3, 3, 3), c2w, torch.isfinite(depth), 1, 0.01)
+    assert not keep[1, 40:56, 40:56].any()
+    assert keep[1, 30:36, 40:56].all()
 
 
 def test_result_and_errors():

@@ -14,6 +14,7 @@ from fastforks._core.errors import InputError
 from fastforks._core.image import to_rgb_batch
 from fastforks.multiview._api import MultiViewModel, MultiViewResult, unproject
 from fastforks.stereo.geometry.fit import umeyama
+from fastforks.stereo.pipeline import natural_key
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -44,8 +45,8 @@ def keyframes(
 
     Args:
         frames: The frames in time order: a sequence of images (paths, PIL, numpy HWC, torch CHW; one size), a
-            `[T, H, W, 3]` / `[T, 3, H, W]` batch, or a folder of `.png` / `.jpg` frames (sorted by name). Video files
-            are not decoded: extract the frames first (`ffmpeg -i clip.mp4 frames/%05d.png`).
+            `[T, H, W, 3]` / `[T, 3, H, W]` batch, or a folder of `.png` / `.jpg` frames (natural order: `2.png` before
+            `10.png`). Video files are not decoded: extract the frames first (`ffmpeg -i clip.mp4 frames/%05d.png`).
         step: Motion between keyframes as a fraction of the image's long side (smaller: more keyframes).
         max_gap: Most frames per segment, for motion the shift does not see (e.g. walking forward).
 
@@ -69,7 +70,7 @@ def keyframes(
         size = grey.shape
         thumb = _resize(grey, _MOTION_SIDE)
         if prev is not None:
-            moved += _shift(prev, thumb) / _MOTION_SIDE
+            moved += _shift(prev, thumb) / max(thumb.shape)  # frames smaller than the thumbnails stay as they are
         prev = thumb
         if t > start and (moved >= step or t - start >= max_gap):  # frame t opens the next segment
             picks.append(best)
@@ -172,7 +173,7 @@ def video_scene(  # noqa: PLR0913
 
 
 def _frames(frames: object) -> Sequence[ImageLike] | np.ndarray | torch.Tensor:
-    """The frames as an indexable sequence (a folder: its sorted image files)."""
+    """The frames as an indexable sequence (a folder: its image files in natural order)."""
     if isinstance(frames, str | os.PathLike):
         path = Path(frames)
         if not path.is_dir():
@@ -181,7 +182,9 @@ def _frames(frames: object) -> Sequence[ImageLike] | np.ndarray | torch.Tensor:
                 f"first, e.g. `ffmpeg -i {path.name} frames/%05d.png`, and pass the folder"
             )
             raise InputError(msg)
-        files = sorted(p for p in path.iterdir() if p.suffix.lower() in _FRAME_SUFFIXES)
+        files = sorted(
+            (p for p in path.iterdir() if p.suffix.lower() in _FRAME_SUFFIXES), key=lambda p: natural_key(p.name)
+        )
         if not files:
             msg = f"{path} has no {' / '.join(_FRAME_SUFFIXES)} frames"
             raise InputError(msg)

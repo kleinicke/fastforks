@@ -9,7 +9,7 @@ import torch
 
 from fastforks._core.errors import InputError
 from fastforks.stereo.geometry import Mesh, marching_cubes
-from fastforks.stereo.geometry.mesh import _edges, _table
+from fastforks.stereo.geometry.mesh import _CORNERS, _EDGES, _edges, _table
 
 
 def _grid(n=32, spacing=(1.0, 1.0, 1.0)):
@@ -91,6 +91,30 @@ def test_random_field_closed():
     assert _volume(mesh) > 0
 
 
+def test_table_diagonals_cross_the_cube():
+    """A diagonal on a cube face could be built again by the neighbouring cube: 4 faces on 1 edge."""
+    corners = np.array(_CORNERS)
+    table = _table()
+    for case in range(256):
+        tris = table[case][table[case, :, 0] >= 0]
+        pairs, counts = torch.unique(
+            torch.cat([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]]).sort(dim=1).values, dim=0, return_counts=True
+        )
+        for a, b in pairs[counts == 2].tolist():  # inner edges of the case
+            ends = corners[[*_EDGES[a], *_EDGES[b]]]
+            assert not (ends == ends[0]).all(axis=0).any(), (case, a, b)  # the 4 corners span no common face
+
+
+@pytest.mark.parametrize("seed", [*range(30), 34, 145, 147, 187, 198])
+def test_small_random_fields_closed(seed):
+    """Fields where fanning every loop from its first edge left an edge with four faces."""
+    g = np.random.default_rng(seed).standard_normal((5 + seed % 4, 6, 7 + seed % 3))
+    g[[0, -1]] = g[:, [0, -1]] = g[:, :, [0, -1]] = -1
+    mesh = marching_cubes(g)
+    assert _closed(mesh)
+    assert _volume(mesh) > 0
+
+
 def test_mask_colors_origin_and_errors():
     field = _sphere(16, 5.0)
     rgb = np.zeros((*field.shape, 3), np.uint8)
@@ -109,6 +133,13 @@ def test_mask_colors_origin_and_errors():
             marching_cubes(bad)
     with pytest.raises(InputError, match="NaN"):
         marching_cubes(np.full((3, 3, 3), np.nan))
+    holes = field.copy()
+    holes[8, 8, 8], holes[0, 0, 0] = np.nan, np.inf
+    for inside in (np.ones(field.shape, bool), None):  # used samples: raise, not NaN vertices
+        with pytest.raises(InputError, match="NaN"):
+            marching_cubes(holes, mask=inside)
+    valid = np.isfinite(holes)
+    assert torch.isfinite(marching_cubes(holes, mask=valid).vertices).all()
     with pytest.raises(InputError, match="spacing"):
         marching_cubes(field, spacing=(1, 0, 1))
     with pytest.raises(InputError, match="mask"):
@@ -172,6 +203,23 @@ def test_writers(tmp_path):
         mesh.save(tmp_path / "m.xyz")
     with pytest.raises(InputError, match="no faces"):
         marching_cubes(np.zeros((3, 3, 3))).save(tmp_path / "e.ply")
+    far = Mesh(mesh.vertices + torch.tensor([512_345.6, -4_321.0, 98.7]), mesh.faces)  # e.g. UTM metres
+    far.save(tmp_path / "far.obj")
+    back = [ln.split()[1:4] for ln in (tmp_path / "far.obj").read_text().splitlines() if ln.startswith("v ")]
+    assert torch.equal(torch.tensor(np.array(back, np.float32)), far.vertices)  # float32 round trip
+    extra = Mesh(torch.cat([mesh.vertices, torch.zeros(1, 3)]), mesh.faces)  # an unused vertex
+    extra.save(tmp_path / "x.glb")
+    raw = (tmp_path / "x.glb").read_bytes()
+    n_json = struct.unpack("<I", raw[12:16])[0]
+    view = json.loads(raw[20 : 20 + n_json])["bufferViews"][1]
+    start = 28 + n_json + view.get("byteOffset", 0)
+    normals = np.frombuffer(raw[start : start + view["byteLength"]], "<f4").reshape(-1, 3)
+    assert np.allclose(np.linalg.norm(normals, axis=1), 1)  # glTF: NORMAL is unit length
+    broken = mesh.vertices.clone()
+    broken[0, 1] = float("nan")  # would be NaN in the GLB JSON (not JSON) and in the PLY
+    for suffix in (".ply", ".glb"):
+        with pytest.raises(InputError, match="finite"):
+            Mesh(broken, mesh.faces).save(tmp_path / f"n{suffix}")
     trimesh = pytest.importorskip("trimesh")
     for suffix in (".ply", ".stl", ".glb", ".obj"):
         loaded = trimesh.load(tmp_path / f"m{suffix}", force="mesh", process=False)

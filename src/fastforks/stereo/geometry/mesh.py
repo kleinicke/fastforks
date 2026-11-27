@@ -52,13 +52,30 @@ def _table() -> torch.Tensor:
             while nxt[loop[-1]] != loop[0]:
                 loop.append(nxt.pop(loop[-1]))
             nxt.pop(loop[-1])
-            tris += [(loop[0], loop[i], loop[i + 1]) for i in range(1, len(loop) - 1)]
+            tris += _triangulate(loop)
         cases.append(tris)
     out = torch.full((256, max(map(len, cases)), 3), -1, dtype=torch.int64)
     for case, tris in enumerate(cases):
         if tris:
             out[case, : len(tris)] = torch.tensor(tris)
     return out
+
+
+def _triangulate(loop: list[int]) -> list[tuple[int, int, int]]:
+    """Fan of a loop (its orientation kept) from a start whose diagonals all cross the cube's interior.
+
+    A diagonal between two edges of one cube face lies on that face, where the neighbouring cube can build the same
+    diagonal: four triangles on one mesh edge. Fanning from the first edge does that on some ambiguous-face cases; a
+    start without such diagonals exists for every loop of the 256 cases.
+    """
+    edge_of = {frozenset(e): i for i, e in enumerate(_EDGES)}
+    on_face = [{edge_of[frozenset(e)] for e in zip(c, (*c[1:], c[0]), strict=True)} for c, _ in _FACES]
+    for r in range(len(loop)):
+        p = loop[r:] + loop[:r]
+        if not any({p[0], p[i]} <= s for i in range(2, len(p) - 1) for s in on_face):
+            return [(p[0], p[i], p[i + 1]) for i in range(1, len(p) - 1)]
+    msg = f"no interior fan for loop {loop}"
+    raise AssertionError(msg)
 
 
 def _segments(above: list[bool]) -> dict[int, int]:
@@ -108,7 +125,7 @@ class Mesh(NumpyOutputs):
             path: Output file (written atomically).
 
         Raises:
-            InputError: Unknown suffix, an empty mesh, or arrays of the wrong shape.
+            InputError: Unknown suffix, an empty mesh, non-finite vertices, or arrays of the wrong shape.
         """
         suffix = check_suffix(path, MESH_SUFFIXES, type(self).__name__)
         v, f, c = self._arrays()
@@ -181,6 +198,9 @@ class Mesh(NumpyOutputs):
         if c is not None and (c.shape != v.shape or c.dtype != np.uint8):
             msg = f"mesh colors must be uint8 [V, 3] like the vertices {v.shape}, got {c.dtype} {c.shape}"
             raise InputError(msg)
+        if not np.isfinite(v).all():
+            msg = "mesh vertices must be finite, got NaN / inf positions"
+            raise InputError(msg)
         if not len(f):
             msg = "the mesh has no faces (the level is outside the field's range, or everything was removed)"
             raise InputError(msg)
@@ -220,7 +240,7 @@ def marching_cubes(  # noqa: PLR0913
         The mesh (empty if the field never crosses the level).
 
     Raises:
-        InputError: A field that is not 3D with at least 2 samples per axis, NaN samples outside the mask, or a mask /
+        InputError: A field that is not 3D with at least 2 samples per axis, NaN / inf samples in the mask, or a mask /
             colours / spacing / origin of the wrong shape.
     """
     v = _tensor(field)
@@ -234,12 +254,12 @@ def marching_cubes(  # noqa: PLR0913
     if any(s <= 0 for s in step):
         msg = f"spacing must be positive, got {tuple(spacing)}"
         raise InputError(msg)
-    if mask is None and bool(torch.isnan(v).any()):
-        msg = "the field has NaN samples: fill them or pass mask= (the valid samples)"
-        raise InputError(msg)
     m = None if mask is None else _tensor(mask).to(v.device)
     if m is not None and (m.shape != v.shape or m.dtype != torch.bool):
         msg = f"mask must be bool {tuple(v.shape)} like the field, got {m.dtype} {tuple(m.shape)}"
+        raise InputError(msg)
+    if bool((~torch.isfinite(v) if m is None else ~torch.isfinite(v) & m).any()):
+        msg = "the field has NaN / inf samples (in the mask): fill them or pass mask= (the valid samples)"
         raise InputError(msg)
     c = None if colors is None else _tensor(colors).to(v.device)
     if c is not None and c.shape != (*v.shape, 3):
@@ -325,13 +345,15 @@ def _components(edges: torch.Tensor, n: int) -> torch.Tensor:
 
 
 def _normals(v: np.ndarray, f: np.ndarray) -> np.ndarray:
-    """Area-weighted unit vertex normals."""
+    """Area-weighted unit vertex normals; +z where there is none (unused vertices, zero-area faces only)."""
     fn = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
     n = np.zeros_like(v)
     for k in range(3):
         np.add.at(n, f[:, k], fn)
     length = np.linalg.norm(n, axis=1, keepdims=True)
-    return np.divide(n, length, out=np.zeros_like(n), where=length > 0)
+    out = np.zeros_like(n)
+    out[:, 2] = 1  # glTF requires unit normals
+    return np.divide(n, length, out=out, where=length > 0)
 
 
 def _version() -> str:
@@ -361,9 +383,9 @@ def _obj(path: Path, v: np.ndarray, f: np.ndarray, c: np.ndarray | None) -> None
     with path.open("w", encoding="ascii") as fh:
         fh.write(f"# {_version()}\n")
         if c is None:
-            np.savetxt(fh, v, fmt="v %.7g %.7g %.7g")
+            np.savetxt(fh, v, fmt="v %.9g %.9g %.9g")  # float32 round trip
         else:
-            np.savetxt(fh, np.hstack([v, c / 255.0]), fmt="v %.7g %.7g %.7g %.4g %.4g %.4g")
+            np.savetxt(fh, np.hstack([v, c / 255.0]), fmt="v %.9g %.9g %.9g %.4g %.4g %.4g")
         np.savetxt(fh, f + 1, fmt="f %d %d %d")
 
 

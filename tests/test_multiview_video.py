@@ -1,6 +1,7 @@
 """`multiview.keyframes` / `video_scene`: sharp frames at the set motion; windows chained back into one Sim(3) frame."""
 
 import math
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -11,6 +12,7 @@ from PIL import Image
 from fastforks import multiview
 from fastforks._core.errors import InputError
 from fastforks._core.model import Backend
+from fastforks.multiview import _video
 
 H, W = 24, 32
 K = torch.tensor([[30.0, 0, (W - 1) / 2], [0, 30.0, (H - 1) / 2], [0, 0, 1]], dtype=torch.float64)
@@ -127,3 +129,19 @@ def test_keyframes_sharp_and_spaced(tmp_path):
         Image.fromarray((f.permute(1, 2, 0) * 255).round().byte().numpy()).save(tmp_path / f"{t:05d}.png")
     (pick,) = multiview.keyframes(tmp_path, step=10.0)  # a folder: its sorted frames, one segment
     assert pick % 2 == 0
+
+
+def test_frame_folder_in_natural_order(tmp_path):
+    """`ffmpeg ... %d.png` names: frame 10 comes after frame 9, not after frame 1; other files are skipped."""
+    for t in range(12):
+        Image.new("RGB", (8, 8)).save(tmp_path / f"frame_{t}.png")
+    (tmp_path / "notes.txt").write_text("x")
+    names = [Path(p).name for p in _video._frames(tmp_path)]
+    assert names == [f"frame_{t}.png" for t in range(12)]
+
+
+def test_keyframes_step_is_relative_on_small_frames():
+    """Frames below the 128 px thumbnail size: `step` is still a fraction of their own long side."""
+    big = _texture(80, 200)
+    frames = [big[:, 8:56, t : t + 64] for t in range(40)]  # 64 px wide, 1 px per frame: step 0.1 = 6.4 px
+    assert 5 <= len(multiview.keyframes(frames, step=0.1)) <= 7  # 39 px of motion / 6.4
