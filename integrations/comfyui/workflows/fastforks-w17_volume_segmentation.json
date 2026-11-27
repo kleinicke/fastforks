@@ -1,0 +1,149 @@
+{
+ "last_node_id": 4,
+ "last_link_id": 2,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "Note",
+   "pos": [
+    0,
+    -260
+   ],
+   "size": [
+    520,
+    200
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [],
+   "properties": {},
+   "widgets_values": [
+    "TotalSegmentator on a CT / MR volume: type the path of a .nii / .nii.gz file or a DICOM series folder. The labels are written as NIfTI (spacing and orientation kept) under output/fastforks; the preview shows one slice, the JSON lists the classes found."
+   ]
+  },
+  {
+   "id": 2,
+   "type": "FastforksVolumeSegment",
+   "pos": [
+    0,
+    0
+   ],
+   "size": [
+    400,
+    340
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "labels_path",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 0
+    },
+    {
+     "name": "classes",
+     "type": "STRING",
+     "links": [
+      2
+     ],
+     "slot_index": 1
+    },
+    {
+     "name": "preview",
+     "type": "IMAGE",
+     "links": [
+      1
+     ],
+     "slot_index": 2
+    }
+   ],
+   "properties": {},
+   "widgets_values": [
+    "",
+    "totalsegmentator-v3-total",
+    "auto",
+    "auto",
+    "fastforks/labels",
+    "most labelled"
+   ]
+  },
+  {
+   "id": 3,
+   "type": "PreviewImage",
+   "pos": [
+    460,
+    0
+   ],
+   "size": [
+    300,
+    300
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 1
+    }
+   ],
+   "outputs": [],
+   "properties": {},
+   "widgets_values": []
+  },
+  {
+   "id": 4,
+   "type": "PreviewAny",
+   "pos": [
+    460,
+    400
+   ],
+   "size": [
+    300,
+    160
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "source",
+     "type": "*",
+     "link": 2
+    }
+   ],
+   "outputs": [],
+   "properties": {},
+   "title": "classes",
+   "widgets_values": []
+  }
+ ],
+ "links": [
+  [
+   1,
+   2,
+   2,
+   3,
+   0,
+   "IMAGE"
+  ],
+  [
+   2,
+   2,
+   1,
+   4,
+   0,
+   "*"
+  ]
+ ],
+ "groups": [],
+ "config": {},
+ "extra": {},
+ "version": 0.4
+}

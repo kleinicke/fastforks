@@ -80,6 +80,14 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Upscale / restore | IMAGE, tile (input px, 32 px overlap; 0 = one pass; keep it on for HAT / DAT) | IMAGE |
 | Inpaint / remove objects (LaMa) | IMAGE, MASK (every nonzero pixel is filled; one mask for all images, or one per image) | IMAGE: the masked region filled, the rest unchanged |
 | Restore faces (GFPGAN, CodeFormer) | IMAGE; optional `faces`: `detect and paste back` (each face RetinaFace finds is aligned to facexlib's 512 x 512 template, restored and blended back with facexlib's soft mask), `aligned crops` (512 x 512 FFHQ-aligned crops), `auto` (crops for 512 x 512 images, else detect); optional `fidelity` (CodeFormer's `w`, 0.5) | IMAGE |
+| Depth completion (Prompt Depth Anything, Any2Full, ...) | IMAGE, sparse / low-resolution metric depth file (`.npy`, `.npz`, `.tif`, 16-bit `.png`; metres or millimetres) | IMAGE: completed depth scaled to 0-1 |
+| Calibrate (GeoCalib, AnyCalib) | IMAGE | STRING (JSON intrinsics, vertical field of view, and roll / pitch where the model gives them) |
+| OCR (PP-OCRv5, PARSeq) | IMAGE | STRING (texts), STRING (JSON quads), IMAGE (polygons drawn) |
+| Feature map (DINOv2 / v3, CLIP, SigLIP2, RADIO, ...) | IMAGE | IMAGE: PCA of the patch features as colours |
+| Match images (RoMa, LoMa, LoFTR, ALIKED / DISK + LightGlue, ...) | two IMAGE (or two batches, paired) | IMAGE (match lines, green = consistent, red = outliers), STRING (JSON points) |
+| Multi-view scene (VGGT, Pi3, MapAnything, ...) | IMAGE batch (views of one scene), export: `ply`, `colmap scene`, `nerfstudio scene` or none | IMAGE (depth), STRING (JSON cameras), STRING (path of the export under `output/`) |
+| Structure from motion | folder of photos, retrieval and matcher dropdowns, mapper `incremental` or `global` | STRING (COLMAP model folder under `output/`), STRING (JSON statistics); needs `pycolmap` |
+| Volume segmentation (TotalSegmentator) | path of a `.nii` / `.nii.gz` file or a DICOM series folder | STRING (labels NIfTI path), STRING (JSON classes), IMAGE (one labelled slice); needs `nibabel` |
 
 Every node has `model`, `backend` and `dtype`. `dtype` `auto` is what fastforks picks for the backend: float32 for
 `portable`, the kernels' own dtype for `kernels` (often float16), and on a Mac the fastest validated one measured for
@@ -205,18 +213,20 @@ ComfyUI from git run the nodes at the same speed.
 
 ## Example workflows
 
-`integrations/comfyui/workflows/` holds fourteen workflows. The first ten put competing models (and, in the second
+`integrations/comfyui/workflows/` holds seventeen workflows. The first ten put competing models (and, in the second
 one, backends) side by side on one input, so you can swap the `model` / `backend` dropdown or bypass a branch and
 compare: depth, backend comparison, background removal, prompted segmentation, detection, pose, 4x upscaling, frame
-interpolation, stereo and optical flow. The last four show line art / edges, inpainting (object removal from a click,
-and a fixed square), segmenting like a reference, and video matting from a first-frame click; they use only fastforks
+interpolation, stereo and optical flow. The next four show line art / edges, inpainting (object removal from a click,
+and a fixed square), segmenting like a reference, and video matting from a first-frame click; the last three show
+structure from motion from a folder of photos, matching two images and volume segmentation (type your own path in the
+first and last). The last seven use only fastforks
 and ComfyUI's own nodes. Copy the `fastforks-w*.json` files into `ComfyUI/user/default/workflows/` (or drag one into
 the UI; ComfyUI also lists them under the pack's templates). They load these images from ComfyUI's `input` folder;
 only `example.png` ships with ComfyUI, put your own files there under the other names: `scene.png` (a photo with
 people and objects: detection, pose), `small.png` (a small image to upscale), `clip0.png` .. `clip3.png` (consecutive
 frames of a video: interpolation, optical flow, segmenting like a reference, video matting) and `stereo_left.png` /
 `stereo_right.png` (a rectified stereo pair). Start with w02 Backend Compare to try either pack with `example.png`
-and ComfyUI's built-in nodes. Six of the fourteen also carry branches with another
+and ComfyUI's built-in nodes. Six of the seventeen also carry branches with another
 pack's nodes for comparison (comfyui_controlnet_aux, ComfyUI-RMBG, ComfyUI-segment-anything-2,
 ComfyUI-Frame-Interpolation); without that pack ComfyUI marks those nodes as missing: delete them or install the
 pack. The upscaling one compares with ComfyUI's own upscale-model node, which needs a file in

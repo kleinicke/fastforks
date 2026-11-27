@@ -596,6 +596,58 @@ def w14_video_matte() -> WF:
     return g
 
 
+@wf
+def w15_structure_from_motion() -> WF:
+    """Example 15: structure from motion (a folder of photos to a COLMAP model)."""
+    g = WF()
+    note(
+        g,
+        "Structure from motion from a folder of photos: retrieval picks the likely pairs, the matcher (RoMa, LoMa, "
+        "LightGlue, ...) matches them, pycolmap maps. Writes a COLMAP model (cameras, poses, sparse cloud) under "
+        "output/fastforks/sfm_00001 and returns its path and statistics. Type the folder of your photos; it is a "
+        "batch job of minutes. Needs pycolmap (pip line in the README).",
+    )
+    sfm = g.add("FastforksSfM", 0, 0, size=(400, 420), images_folder="", filename_prefix="fastforks/sfm")
+    g.add("PreviewAny", 460, 0, size=(300, 120), source=(sfm, 0), title="model path")
+    g.add("PreviewAny", 460, 200, size=(300, 200), source=(sfm, 1), title="statistics")
+    return g
+
+
+@wf
+def w16_match_pair() -> WF:
+    """Example 16: matching two images."""
+    g = WF()
+    note(
+        g,
+        "Dense / sparse matching of two views (RoMa v2, LoMa, LoFTR, ALIKED + LightGlue): the lines join the "
+        "matched points (green = geometrically consistent, red = outliers), the JSON holds the points. Try two "
+        "frames of one clip.",
+    )
+    a = load(g, "clip0.png", 0, 0)
+    b = load(g, "clip3.png", 0, 360)
+    for k, m in enumerate(["romav2", "loftr-outdoor"]):
+        y = k * 420
+        n = g.add("FastforksMatch", 380, y, size=(330, 260), title=m, model=m, image1=(a, 0), image2=(b, 0))
+        preview(g, n, 740, y)
+    return g
+
+
+@wf
+def w17_volume_segmentation() -> WF:
+    """Example 17: 3D medical volume segmentation."""
+    g = WF()
+    note(
+        g,
+        "TotalSegmentator on a CT / MR volume: type the path of a .nii / .nii.gz file or a DICOM series folder. "
+        "The labels are written as NIfTI (spacing and orientation kept) under output/fastforks; the preview shows "
+        "one slice, the JSON lists the classes found.",
+    )
+    n = g.add("FastforksVolumeSegment", 0, 0, size=(400, 340), volume_path="")
+    preview(g, n, 460, 0, slot=2)
+    g.add("PreviewAny", 460, 400, size=(300, 160), source=(n, 1), title="classes")
+    return g
+
+
 def main() -> None:
     """Read the object info, write every workflow to each output folder."""
     OI.update(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))
