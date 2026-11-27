@@ -638,8 +638,8 @@ def test_commercial_example_workflows_list_only_commercial_models(pack: Any, mon
                 ]
                 if n["widgets_values"][widgets.index("model")] not in model[0]:
                     rejected.add(f.name)
-    assert removed == {"fastforks-w14_video_matte.json", "fastforks-w17_volume_segmentation.json"}
-    assert rejected <= removed  # w17 is removed although its model is listed (the publish step's choice)
+    assert removed == {"fastforks-w14_video_matte.json"}
+    assert rejected <= removed
 
 
 def test_pack_split(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
