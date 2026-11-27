@@ -145,7 +145,7 @@ def impl() -> dict[str, types.ModuleType]:
 # --- cases ---------------------------------------------------------------------------------------------------------
 
 
-def plan() -> list[dict[str, Any]]:
+def plan() -> list[dict[str, Any]]:  # noqa: C901
     """Every model of the new nodes, one per (node, family) of the older nodes, the extra Stereo / SfM cases."""
     pack = import_pack()
     import fastforks  # noqa: PLC0415
@@ -169,7 +169,7 @@ def plan() -> list[dict[str, Any]]:
                 for ids in by_family.values()
             ]
         for mid in sorted(picks):
-            cases.append(_case(nodes, name, mid, listed[mid]))
+            cases.append(_case(nodes, name, mid, listed[mid]))  # noqa: PERF401
         if name == "Stereo":
             cases.append(_case(nodes, name, cls.DEFAULT, listed[cls.DEFAULT], variant="calibration"))
     for matcher, retrieval in SFM:
@@ -328,7 +328,7 @@ def _stereo_files() -> tuple[Path, Path]:
 
 
 def _dense_lowres_depth() -> str:
-    """A hole-free 1/8-resolution metric depth map (LiDAR-like) of the motorcycle's left view, for dense-prompt models."""
+    """A hole-free 1/8-resolution metric depth map (LiDAR-like) of the motorcycle's left view, for dense-prompt models."""  # noqa: E501
     path = _stereo_files()[1].with_name("motorcycle_lowres_depth.npy")
     if not path.exists():
         from skimage import data  # noqa: PLC0415
@@ -342,7 +342,7 @@ def _dense_lowres_depth() -> str:
     return path.name
 
 
-def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0912, PLR0915 - one branch per node
+def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0911, PLR0912, PLR0915
     """The node's inputs: widget defaults, a small real image / clip / file for the rest."""
     pack = sys.modules["comfyui_fastforks"]
     cls = pack.NODE_CLASS_MAPPINGS["Fastforks" + case["node"]]
@@ -491,7 +491,7 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0912, PLR0
 # --- measurement ---------------------------------------------------------------------------------------------------
 
 
-def sanity(out: tuple[Any, ...]) -> tuple[list[str], list[str]]:
+def sanity(out: tuple[Any, ...]) -> tuple[list[str], list[str]]:  # noqa: C901
     """Per output a short description, and the problems (non-finite, constant image, empty string, missing file)."""
     import torch  # noqa: PLC0415
 
@@ -529,7 +529,7 @@ def sanity(out: tuple[Any, ...]) -> tuple[list[str], list[str]]:
 class Timer:
     """Wall time of the pack's `load` and of `fastforks.load` while a node runs (each call, in order)."""
 
-    def __init__(self) -> None:
+    def __init__(self) -> None:  # noqa: D107
         import fastforks  # noqa: PLC0415
 
         self.pack_calls: list[tuple[tuple[Any, ...], float]] = []
@@ -565,7 +565,7 @@ class Timer:
         for mod in self.modules.values():
             mod.load = load
 
-    def clear(self) -> None:
+    def clear(self) -> None:  # noqa: D102
         self.pack_calls.clear()
         self.lib_calls.clear()
 
@@ -783,7 +783,7 @@ def report() -> None:
     lines = [
         f"# ComfyUI pack validation, {DATE}",
         "",
-        f"GPU {next((r['gpu'] for r in rows.values()), '?')}; commits "
+        f"GPU {next((r['gpu'] for r in rows.values()), '?')}; commits "  # noqa: ISC004
         f"{', '.join(sorted({r['commit'] for r in rows.values()}))}; harness `tools/comfyui_validate.py` "
         "(run via `review/comfyui_validate.sh`: cpuslot --gpu, gpulock, systemd-run MemoryMax=14G, chunks <= 290 s).",
         "",
@@ -793,12 +793,12 @@ def report() -> None:
         vals = [v for v, _ in ratios]
         lines += [
             "",
-            f"Pack / library load time (warm reload, median of 2 each): median {statistics.median(vals):.2f}, "
+            f"Pack / library load time (warm reload, median of 2 each): median {statistics.median(vals):.2f}, "  # noqa: ISC004
             f"worst {', '.join(f'{i} {v:.2f}' for v, i in ratios[-5:][::-1])}.",
         ]
     lines += [
         "",
-        "Times in s; cold = the pack's first load in the process (inside the first run); pack / lib = warm reloads; "
+        "Times in s; cold = the pack's first load in the process (inside the first run); pack / lib = warm reloads; "  # noqa: ISC004
         "first / warm = call time without the load; peak = GPU MB allocated / reserved.",
         "",
         "| case | status | backend | cold | pack | lib | ratio | first | warm | peak | outputs / error |",
@@ -810,7 +810,7 @@ def report() -> None:
             if "median_depth_m" in r:
                 note = f"median depth {r['median_depth_m']} m; " + note
             lines.append(
-                f"| {r['id']} | {r['status']} | {', '.join(r['backend'])} | {r['pack_load_cold_s']} | {r['pack_load_s']}"
+                f"| {r['id']} | {r['status']} | {', '.join(r['backend'])} | {r['pack_load_cold_s']} | {r['pack_load_s']}"  # noqa: E501
                 f" | {r['lib_load_s']} | {r['load_ratio']} | {r['first_call_s']} | {r['warm_call_s']} | "
                 f"{r['peak_alloc_mb']}/{r['peak_reserved_mb']} | {note.replace('|', '/')[:300]} |"
             )
