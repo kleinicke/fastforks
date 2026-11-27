@@ -203,6 +203,11 @@ def test_writers(tmp_path):
         mesh.save(tmp_path / "m.xyz")
     with pytest.raises(InputError, match="no faces"):
         marching_cubes(np.zeros((3, 3, 3))).save(tmp_path / "e.ply")
+    broken = mesh.vertices.clone()
+    broken[0, 1] = float("nan")  # would be NaN in the GLB JSON (not JSON) and in the PLY
+    for suffix in (".ply", ".glb"):
+        with pytest.raises(InputError, match="finite"):
+            Mesh(broken, mesh.faces).save(tmp_path / f"n{suffix}")
     trimesh = pytest.importorskip("trimesh")
     for suffix in (".ply", ".stl", ".glb", ".obj"):
         loaded = trimesh.load(tmp_path / f"m{suffix}", force="mesh", process=False)
