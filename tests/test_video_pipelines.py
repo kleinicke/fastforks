@@ -125,7 +125,11 @@ def _two_objects(t: int) -> list[tuple[list[float], float, int]]:
 
 def test_segment_instances_ids_masks_and_held_tracks() -> None:
     det = _Detector(_two_objects, ("cat", "ball"), open_vocabulary=True)
-    out = promptable_segmentation.segment_instances(_video(6), "cat, ball", detector=det, segmenter=_Sam(), hold=2)
+    calls: list[tuple[int, int]] = []
+    out = promptable_segmentation.segment_instances(
+        _video(6), "cat, ball", detector=det, segmenter=_Sam(), hold=2, progress=lambda *a: calls.append(a)
+    )
+    assert calls == [(6, 12)] + [(i, 12) for i in range(7, 13)]  # detection (one batch), then each frame segmented
     assert det.calls[0] == (0.1, ["cat", "ball"])  # ByteTrack's low-score floor; the text as names
     assert out.labels.shape == (6, H, W)
     assert out.labels.dtype == torch.uint8  # the smallest dtype that holds the ids

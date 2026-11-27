@@ -20,7 +20,7 @@ from fastforks._core.outputs import short_repr
 from fastforks.detection._video import as_frames, clip_boxes, names_list, query, track_clip, track_rows
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
     import numpy as np
@@ -79,6 +79,7 @@ def segment_instances(  # noqa: PLR0913 - the video, the prompt, the two models 
     hold: int = 5,
     mode: Literal["auto", "portable", "kernels"] = "auto",
     device: str | torch.device | None = None,
+    progress: Callable[[int, int], None] | None = None,
     **tracker: float,
 ) -> VideoInstances:
     """Segment and track every instance of the named classes through a video.
@@ -102,6 +103,8 @@ def segment_instances(  # noqa: PLR0913 - the video, the prompt, the two models 
         hold: Frames a track the detector misses keeps its mask (from its predicted box); 0: only detected frames.
         mode: Backend of the models loaded from ids.
         device: Device of the models loaded from ids (default: the best available).
+        progress: Called as `progress(done, total)` after each step: the frames detected, then each frame segmented
+            (`total` is twice the frames). An exception raised in it stops the call.
         **tracker: Other `ByteTracker` settings (`match_thresh`, `track_buffer`, `frame_rate`).
 
     Returns:
@@ -129,10 +132,11 @@ def segment_instances(  # noqa: PLR0913 - the video, the prompt, the two models 
     sam = task.load(segmenter, mode=mode, device=device) if isinstance(segmenter, str) else segmenter
     text_query, keep = query(det, names)
     clip = Clip(as_frames(frames), det.device)
-    per_frame = track_clip(
-        clip, det, text=text_query, keep=keep, score_threshold=score_threshold, hold=hold, progress=None, **tracker
-    )
     t_count, (h, w) = clip.shape[0], clip.shape[-2:]
+    step = (lambda done: progress(done, 2 * t_count)) if progress is not None else None
+    per_frame = track_clip(
+        clip, det, text=text_query, keep=keep, score_threshold=score_threshold, hold=hold, progress=step, **tracker
+    )
     labels = torch.zeros(t_count, h, w, dtype=torch.uint8)  # widened when an id does not fit
     tracks, held = [], []
     for t, ft in enumerate(per_frame):
@@ -147,6 +151,8 @@ def segment_instances(  # noqa: PLR0913 - the video, the prompt, the two models 
             masks = sam(image, input_boxes=boxes[sel].tolist(), multimask_output=False).masks[:, 0].cpu()
             labels = _fit(labels, int(both.ids[sel].max()))
             labels[t] = _paint(masks, both.ids[sel], boxes[sel], labels.dtype)
+        if step is not None:
+            step(t_count + t + 1)
     class_names = tuple(names) if text_query is not None else tuple(getattr(det, "class_names", ()))
     return VideoInstances(labels, tuple(tracks), tuple(held), _seen(labels), class_names)
 
