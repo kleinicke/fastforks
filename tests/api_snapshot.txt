@@ -39,6 +39,7 @@ class fastforks.matching._api.MatchingResult(fastforks._core.outputs.NumpyOutput
 class fastforks.matching._api.SparseMatchingResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.matching._api.VerifiedMatches(builtins.object)
 class fastforks.matching.absolute_pose.AbsolutePose(builtins.object)
+class fastforks.matching.bundle_adjust.BundleAdjustment(builtins.object)
 class fastforks.matching.changes.Changes(builtins.object)
 class fastforks.matching.colmap.ColmapImage(builtins.object)
 class fastforks.matching.colmap.ColmapModel(builtins.object)
@@ -298,6 +299,7 @@ def fastforks.matching._api.MatchingResult.verify(self, k1: 'torch.Tensor | None
 def fastforks.matching._api.SparseMatchingResult.matches(self, *, score_threshold: 'float' = 0.0) -> 'tuple[torch.Tensor, torch.Tensor]'
 def fastforks.matching._api.SparseMatchingResult.verify(self, k1: 'torch.Tensor | None' = None, k2: 'torch.Tensor | None' = None, *, threshold: 'float | None' = None, mode: 'Mode' = 'auto') -> 'VerifiedMatches'
 def fastforks.matching.absolute_pose.estimate_absolute_pose(points2d: 'torch.Tensor', points3d: 'torch.Tensor', k: 'torch.Tensor', *, threshold: 'float' = 2.0, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'AbsolutePose'
+def fastforks.matching.bundle_adjust(cameras: 'torch.Tensor', points: 'torch.Tensor', camera_index: 'torch.Tensor', point_index: 'torch.Tensor', observations: 'torch.Tensor', *, refine_intrinsics: 'bool' = True, fixed_cameras: 'Sequence[int]' = (), loss: 'str' = 'huber', loss_scale: 'float' = 1.0, iterations: 'int' = 50, tolerance: 'float' = 1e-08, device: 'str | torch.device | None' = None) -> 'BundleAdjustment'
 def fastforks.matching.changes.Changes.to_dict(self) -> 'dict[str, Any]'
 def fastforks.matching.colmap.ColmapModel.xyz(self, ids: 'np.ndarray') -> 'tuple[np.ndarray, np.ndarray]'
 def fastforks.matching.detect_changes(before: 'ImageLike', after: 'ImageLike', *, align: 'Align' = 'homography', matcher: 'str | MatchingModel | None' = None, features: 'str | Model | None' = 'dinov2-vits14', threshold: 'float | None' = None, min_score: 'float' = 0.25, min_area: 'float' = 0.001, max_size: 'int' = 1024, feature_size: 'int' = 448, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'Changes'
@@ -312,9 +314,11 @@ def fastforks.matching.localize.Localization.to_dict(self) -> 'dict[str, Any]'
 def fastforks.matching.localize.Localizer.__call__(self, query: 'ImageLike', *, K: 'np.ndarray | torch.Tensor | None' = None, k: 'int' = 10, threshold: 'float' = 8.0, radius: 'float' = 3.0, matches: 'int' = 2000) -> 'Localization'
 def fastforks.matching.model_card(model: 'str') -> 'ModelCard'
 def fastforks.matching.mosaic(images: 'Sequence[ImageLike] | str | Path', *, pairs: 'Sequence[tuple[int, int]] | None' = None, reference: 'int | None' = None, blend: "Literal['multiband', 'feather']" = 'multiband', matcher: 'str | MatchingModel' = 'aliked-lightglue', max_size: 'int | None' = 1600, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'Mosaic'
+def fastforks.matching.read_bal(path: 'str | Path', *, device: 'str | torch.device' = 'cpu') -> 'tuple[torch.Tensor, ...]'
 def fastforks.matching.read_colmap_model(path: 'str | Path') -> 'ColmapModel'
 def fastforks.matching.relative_pose.estimate_fundamental(points1: 'torch.Tensor', points2: 'torch.Tensor', *, threshold: 'float' = 0.5, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'FundamentalMatrix'
 def fastforks.matching.relative_pose.estimate_pose(points1: 'torch.Tensor', points2: 'torch.Tensor', k1: 'torch.Tensor', k2: 'torch.Tensor', *, threshold: 'float' = 1.0, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'RelativePose'
+def fastforks.matching.reprojection_errors(cameras: 'torch.Tensor', points: 'torch.Tensor', camera_index: 'torch.Tensor', point_index: 'torch.Tensor', observations: 'torch.Tensor') -> 'torch.Tensor'
 def fastforks.matching.sfm.colmap_database(images: 'str | os.PathLike[str]', database: 'str | os.PathLike[str]', *, matcher: 'str | MatchingModel' = 'loma-b', matcher_options: 'Mapping[str, Any] | None' = None, retrieval: 'str | Model | None' = 'megaloc', k: 'int' = 20, threshold: 'float' = 4.0, single_camera: 'bool' = False, dense_matches: 'int' = 4096, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, progress: 'Callable[[str, int], None] | None' = None) -> 'DatabaseStats'
 def fastforks.matching.sfm.reconstruct(images: 'str | os.PathLike[str]', out: 'str | os.PathLike[str]', *, mapper: "Literal['incremental', 'global']" = 'incremental', **options: 'Any') -> 'ReconstructionStats'
 def fastforks.matching.stitch(images: 'Sequence[ImageLike] | str | Path', *, pairs: 'Sequence[tuple[int, int]] | None' = None, projection: 'Projection' = 'auto', blend: 'Blend' = 'multiband', focal: 'float | None' = None, matcher: 'str | MatchingModel' = 'aliked-lightglue', max_size: 'int | None' = 1600, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'Panorama'
@@ -698,6 +702,12 @@ field fastforks.matching.absolute_pose.AbsolutePose.R: torch.Tensor
 field fastforks.matching.absolute_pose.AbsolutePose.inliers: torch.Tensor
 field fastforks.matching.absolute_pose.AbsolutePose.ok: torch.Tensor
 field fastforks.matching.absolute_pose.AbsolutePose.t: torch.Tensor
+field fastforks.matching.bundle_adjust.BundleAdjustment.cameras: torch.Tensor
+field fastforks.matching.bundle_adjust.BundleAdjustment.initial_rmse: float
+field fastforks.matching.bundle_adjust.BundleAdjustment.iterations: int
+field fastforks.matching.bundle_adjust.BundleAdjustment.points: torch.Tensor
+field fastforks.matching.bundle_adjust.BundleAdjustment.rmse: float
+field fastforks.matching.bundle_adjust.BundleAdjustment.seconds: float
 field fastforks.matching.changes.Changes.align: str
 field fastforks.matching.changes.Changes.aligned: torch.Tensor
 field fastforks.matching.changes.Changes.areas: torch.Tensor
@@ -1134,6 +1144,7 @@ name fastforks.flow.StabilizedVideo = class fastforks.flow.stabilize.StabilizedV
 name fastforks.interpolation.InterpolationModel = class fastforks.interpolation._api.InterpolationModel
 name fastforks.interpolation.InterpolationResult = class fastforks.interpolation._api.InterpolationResult
 name fastforks.matching.AbsolutePose = class fastforks.matching.absolute_pose.AbsolutePose
+name fastforks.matching.BundleAdjustment = class fastforks.matching.bundle_adjust.BundleAdjustment
 name fastforks.matching.Changes = class fastforks.matching.changes.Changes
 name fastforks.matching.ColmapImage = class fastforks.matching.colmap.ColmapImage
 name fastforks.matching.ColmapModel = class fastforks.matching.colmap.ColmapModel

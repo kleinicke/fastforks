@@ -113,6 +113,7 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Register point clouds | no model: `source_file` / `target_file` (PLY in the input folder, e.g. two Point cloud outputs), `mode` `global` (any start pose: FPFH features, consensus, ICP) / `icp` (clouds already roughly aligned), `voxel` (metres, 0 = auto), `filename_prefix` | STRING (`transform`, JSON), STRING (`path`, both clouds merged in the target frame, PLY) |
 | Hand-eye calibration | no model: `poses_file` (JSON in the input folder: `robot_poses` and `board_poses`, N x 4 x 4 each, same order and unit), `mode` `eye_in_hand` / `eye_to_hand`, `refine` `auto` / `pose` / `none` | STRING (`calibration`, JSON) |
 | Track camera, RGB-D odometry | keypoint matchers (`xfeat`, `aliked-lightglue`, ...): `images` (frames in order, undistorted), `depth_folder` (one depth file per frame in the input folder), `unit`, `fx` `fy` `cx` `cy`, `threshold`, `max_depth` | STRING (`trajectory`, JSON) |
+| Bundle adjustment | no model: `bal_file` (a Bundle Adjustment in the Large problem, `.txt` / `.bz2`, in the input folder), `refine_intrinsics`, `loss` `huber` / `l2`, `iterations` | STRING (`result`, JSON) |
 
 Every node has `model`, `backend` and `dtype`. `dtype` `auto` is what fastforks picks for the backend: float32 for
 `portable`, the kernels' own dtype for `kernels` (often float16), and on a Mac the fastest validated one measured for
@@ -139,7 +140,7 @@ Both packs name a node `Fastforks<Name>` (shown as
 installed in `custom_nodes`, fastforks-commercial registers nothing and logs that the fastforks pack's nodes are used
 (two packs cannot register one class name; remove or disable one to choose). A pack has a node only if it lists a
 model there: fastforks-commercial has no Parse and no Video matte (their models are non-commercial); Warp, Volume
-post-processing, Register point clouds and Hand-eye calibration take no model. Where a node's default model is non-commercial, fastforks-commercial starts with a
+post-processing, Register point clouds, Hand-eye calibration and Bundle adjustment take no model. Where a node's default model is non-commercial, fastforks-commercial starts with a
 commercial one (Multi-view scene, Multi-view mesh and Video to 3D scene: `mapanything-apache`, Restore faces:
 `gfpgan-v1.4`).
 
@@ -148,7 +149,7 @@ commercial one (Multi-view scene, Multi-view mesh and Video to 3D scene: `mapany
 Depth completion (`depth_file`), Structure from motion and Curate image folder (`images_folder`), Localize photos in
 an SfM model (`model_path`, `images_folder`), Video to 3D scene (`frames_folder`), Volume
 segmentation and Volume post-processing (`volume_path`, `labels_path`), Register point clouds (`source_file`,
-`target_file`), Hand-eye calibration (`poses_file`), Track camera (`depth_folder`) and the Stereo `calibration` read a path relative to ComfyUI's `input` folder, then its `output` folder: put the file there and
+`target_file`), Hand-eye calibration (`poses_file`), Bundle adjustment (`bal_file`), Track camera (`depth_folder`) and the Stereo `calibration` read a path relative to ComfyUI's `input` folder, then its `output` folder: put the file there and
 type `depth.npy` or `scans/ct.nii.gz`. Quotes around the path (Windows "Copy as path") are removed and `\` works as a
 separator everywhere. A path outside these two folders (absolute, `C:\...`, `~/...` or `../`) is refused with a message
 saying how to fix it, since a ComfyUI started with `--listen` would otherwise let every visitor read any file of the
@@ -194,6 +195,7 @@ STRING outputs with data are JSON. Coordinates are pixels of the input image, `x
 | Register point clouds | `transform` | `{matrix, fitness, rmse, matches}`: `matrix` the 4x4 source -> target transform, `fitness` the share of source points within the ICP threshold of the target, `rmse` their distance (metres), `matches` the feature matches that agree with the pose (0 in `icp` mode) |
 | Hand-eye calibration | `calibration` | `{matrix, board, rmse, used, method}`: `matrix` the 4x4 camera -> gripper (`eye_in_hand`) or camera -> base (`eye_to_hand`) transform, `board` the board's pose in the base or gripper frame, `rmse` metres (rotation counted at the board distance), `used` the views kept, `method` `park` or `pose` |
 | Track camera, RGB-D odometry | `trajectory` | `{poses, inliers, keyframes, lost}`, one entry per frame: `poses` 4x4 camera -> world (metric, frame 0 is the identity), `inliers` P3P inliers against the keyframe, `keyframes` and `lost` booleans (a lost frame repeats the last motion) |
+| Bundle adjustment | `result` | `{cameras, points, rmse, initial_rmse, iterations, seconds}`: `cameras` C x 9 (angle-axis, translation, focal length, k1, k2 as in the BAL file), `points` P x 3, `rmse` the root mean square reprojection distance in pixels |
 
 Text outputs: Classify writes one line per class (`name: probability`) and a blank line between images; OCR text one
 line per text line and a blank line between images; Tag (comma-separated tags) and NSFW check (`normal` / `nsfw`) one
@@ -326,7 +328,7 @@ point cloud) write their file under `output/fastforks/` and also return it as `m
 ComfyUI's Preview 3D (Advanced), as w20 and w21 do, or Save 3D. The path strings also work in the older Preview 3D &
 Animation node. Load 3D lists only the files in `input/3d`: copy a mesh there to load it in another workflow.
 
-The fourth entry of the `backend` dropdown, `mlx`, is Apple's MLX instead of MPS (Apple silicon only; with our Metal kernels where the family's port has them and they are faster). A model without an MLX port fails with a message; Structure from motion, Stitch panorama, Stabilize video, Measure objects, Depth from two photos, Track and segment objects, Track poses, Anonymize faces, Localize photos in an SfM model, Change detection, Curate image folder, Refocus photo, Relight photo, Parallax clip from a photo, Remove video objects, Scan document, Merge photos, Mosaic flat scenes Register point clouds, Hand-eye calibration and Track camera have no `mlx` entry (their matching, geometry, tracking or page fitting run in PyTorch). Every new input size compiles once on MLX, so its first call is slow; `auto` already picks MLX where it wins. With `dtype` on `auto`, `mlx` runs in the fastest mode and dtype measured on the Mac (often float16, goldens checked).
+The fourth entry of the `backend` dropdown, `mlx`, is Apple's MLX instead of MPS (Apple silicon only; with our Metal kernels where the family's port has them and they are faster). A model without an MLX port fails with a message; Structure from motion, Stitch panorama, Stabilize video, Measure objects, Depth from two photos, Track and segment objects, Track poses, Anonymize faces, Localize photos in an SfM model, Change detection, Curate image folder, Refocus photo, Relight photo, Parallax clip from a photo, Remove video objects, Scan document, Merge photos, Mosaic flat scenes Register point clouds, Hand-eye calibration, Bundle adjustment and Track camera have no `mlx` entry (their matching, geometry, tracking or page fitting run in PyTorch). Every new input size compiles once on MLX, so its first call is slow; `auto` already picks MLX where it wins. With `dtype` on `auto`, `mlx` runs in the fastest mode and dtype measured on the Mac (often float16, goldens checked).
 
 ### Comparison branches from other ComfyUI packs
 
