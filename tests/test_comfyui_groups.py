@@ -555,7 +555,7 @@ def test_measure_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # no
             node().run(**kw, between=between, focal_px=0.0)
     with pytest.raises(ValueError, match="mask: 30x20 pixels"):
         node().run(**kw, between="", focal_px=0.0, mask=torch.ones(1, 20, 30))
-    takes_k = [m for m in ids if "intrinsics" in pack.nodes._inputs.of(m)]
+    takes_k = [m for m in ids if pack.nodes._inputs.of(m).get("intrinsics") in {"required", "optional"}]
     if takes_k:
         node().run(**{**kw, "model": takes_k[0]}, between="1,2; 3,4", focal_px=500.0)
         assert seen["intrinsics"].tolist() == [[500.0, 0.0, 29.5], [0.0, 500.0, 19.5], [0.0, 0.0, 1.0]]
