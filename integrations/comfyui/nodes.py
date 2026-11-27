@@ -94,6 +94,7 @@ _BACKEND_TIP = (
     " input size compiles once, so its first call is slow (kept on disk for the next start). Models without an MLX"
     " port, and other machines, fail with a message."
 )
+_PREVIEW_TIP = "A 0-1 gray preview (near = white), not metric values."
 _DTYPE_TIP = (
     "auto: the dtype fastforks picks for the backend. portable: float32. kernels: the kernels' own (often float16)."
     " On a Mac, backend auto and mlx take the fastest validated one measured there, often float16; pick float32"
@@ -134,7 +135,8 @@ def model_input(node: type[_Node]) -> tuple[list[str], dict[str, Any]]:
 def _model_input(node: type[_Node]) -> tuple[tuple[str, ...], dict[str, Any]]:
     ids = node.ids()
     entries = labels(ids)
-    pick = next((e for e in entries if model_id(e) == node.DEFAULT), entries[0] if entries else "")
+    default = node.COMMERCIAL_DEFAULT if node.COMMERCIAL_ONLY and node.COMMERCIAL_DEFAULT else node.DEFAULT
+    pick = next((e for e in entries if model_id(e) == default), entries[0] if entries else "")
     task = node.TASK or ""
     missing = not_installed(task)
     if node.COMMERCIAL_ONLY:
@@ -822,6 +824,7 @@ class _Node:
     RETURN_TYPES: ClassVar[tuple[str, ...]] = ()
     TASK: ClassVar[str | None] = None  # the task of the listed models; None: the node takes no model (Warp)
     DEFAULT: ClassVar[str] = ""  # the default model id ("" or not listed in the pack: the first listed)
+    COMMERCIAL_DEFAULT: ClassVar[str] = ""  # the default in fastforks-commercial when DEFAULT is non-commercial
     COMMERCIAL_ONLY: ClassVar[bool] = False  # a node of fastforks-commercial (`_commercial_class`)
     TAKES: ClassVar[frozenset[str]] = _IMAGE  # the model inputs `run` passes (contract names)
     PROMPTS: ClassVar[frozenset[str]] = frozenset()  # promptable segmentation: the prompt kinds `run` passes
@@ -914,6 +917,8 @@ class Depth(_Node):
 
     DESCRIPTION = "Depth map (inverse depth scaled to 0-1 per image, near = white)."
     RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("depth",)
+    OUTPUT_TOOLTIPS = (_PREVIEW_TIP,)
     TASK = "depth"
     DEFAULT = "depth-anything-v2-s"
 
@@ -943,6 +948,8 @@ class VideoDepth(_Node):
 
     DESCRIPTION = "Depth maps of a frame batch run as one video (near = white; one scale for all frames, no flicker)."
     RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("depth",)
+    OUTPUT_TOOLTIPS = (_PREVIEW_TIP,)
     TASK = "depth"
     DEFAULT = "video-depth-anything-s"
 
@@ -972,6 +979,7 @@ class Normals(_Node):
 
     DESCRIPTION = "Surface normals as colours (red = right, green = up, blue = towards the camera)."
     RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("normals",)
     TASK = "depth"
     DEFAULT = "stablenormal-turbo"
 
@@ -1003,6 +1011,7 @@ class Edges(_Node):
         "Line / edge map (white lines on black), e.g. for lineart, soft-edge (HED / PiDiNet) or M-LSD ControlNets."
     )
     RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("edges",)
     TASK = "edges"
     DEFAULT = "lineart"
 
@@ -1074,6 +1083,7 @@ class Segment(_Node):
 
     DESCRIPTION = "Mask from point / box prompts (SAM, SAM 2, ...) or a text prompt (SAM 3)."
     RETURN_TYPES = ("MASK",)
+    RETURN_NAMES = ("mask",)
     PROMPTS = frozenset({"points", "boxes", "text"})
     TASK = "promptable_segmentation"
     DEFAULT = "sam2.1-hiera-small"
@@ -1153,6 +1163,7 @@ class SegmentLike(_Node):
         " each image, no training. Reference mask i belongs to reference image i, at its size; nonzero = the concept."
     )
     RETURN_TYPES = ("MASK",)
+    RETURN_NAMES = ("mask",)
     PROMPTS = frozenset({"reference"})
     TASK = "promptable_segmentation"
     DEFAULT = "insid3-vitl16"
@@ -1270,7 +1281,7 @@ class Pose(_Node):
         " AP-10K models)."
     )
     RETURN_TYPES = ("IMAGE", "STRING")
-    RETURN_NAMES = ("pose_image", "keypoints")
+    RETURN_NAMES = ("preview", "keypoints")
     TASK = "pose"
     DEFAULT = "vitpose-plus-small"
 
@@ -1339,6 +1350,7 @@ class Interpolate(_Node):
 
     DESCRIPTION = "Frame interpolation: inserts multiplier - 1 frames between consecutive frames of the batch."
     RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("frames",)
     TAKES = frozenset({"image1", "image2"})
     TASK = "interpolation"
     DEFAULT = "rife-4.26"
@@ -1600,6 +1612,8 @@ class Stereo(_Node):
         " white, as Depth; the outer 1 % saturate, so a few outlier pixels do not darken the map)."
     )
     RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("image",)
+    OUTPUT_TOOLTIPS = (_PREVIEW_TIP,)
     TAKES = frozenset({"left", "right"})
     TASK = "stereo"
     DEFAULT = "raft-stereo-middlebury"
@@ -1610,7 +1624,13 @@ class Stereo(_Node):
         return {
             "required": {"left": ("IMAGE",), "right": ("IMAGE",), **common(cls)},
             "optional": {
-                **BATCH,
+                "batch_size": (
+                    BATCH["batch_size"][0],
+                    {
+                        **BATCH["batch_size"][1],
+                        "tooltip": f"{_BATCH_TIP} Ignored with a calibration (one pair a call).",
+                    },
+                ),
                 "calibration": (
                     "STRING",
                     {
@@ -1619,7 +1639,13 @@ class Stereo(_Node):
                         "may then be unrectified and the output can be metric depth. Empty = rectified pair.",
                     },
                 ),
-                "output": (["disparity", "depth"], {"default": "disparity", "tooltip": "depth needs a calibration."}),
+                "output": (
+                    ["disparity", "depth"],
+                    {
+                        "default": "disparity",
+                        "tooltip": "depth needs a calibration; both are shown as a 0-1 preview of the inverse depth.",
+                    },
+                ),
             },
         }
 
@@ -1681,7 +1707,7 @@ class Flow(_Node):
 
     DESCRIPTION = "Flow from each frame to the next (B - 1 results): colour-wheel image and raw flow in pixels."
     RETURN_TYPES = ("IMAGE", "FASTFORKS_FLOW")
-    RETURN_NAMES = ("flow_image", "flow")
+    RETURN_NAMES = ("preview", "flow")
     TAKES = frozenset({"image1", "image2"})
     TASK = "flow"
     DEFAULT = "sea-raft-s"
@@ -1721,6 +1747,7 @@ class Warp(_Node):
 
     DESCRIPTION = "Warps image i by flow i: frames[1:] with the Flow output reproduce frames[:-1] (black outside)."
     RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("image",)
 
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
@@ -1804,6 +1831,7 @@ class VideoSegment(_Node):
 
     DESCRIPTION = "Mask of one object over a frame batch, prompted by points / box on the first frame."
     RETURN_TYPES = ("MASK",)
+    RETURN_NAMES = ("mask",)
     PROMPTS = frozenset({"points", "boxes"})
     TASK = "promptable_segmentation"
     DEFAULT = "sam2.1-hiera-small"
@@ -1862,7 +1890,7 @@ class PointTrack(_Node):
 
     DESCRIPTION = "Tracks of a point grid (or given points) of the first frame, drawn on the frames and as JSON."
     RETURN_TYPES = ("IMAGE", "STRING")
-    RETURN_NAMES = ("tracks_image", "tracks")
+    RETURN_NAMES = ("preview", "tracks")
     TAKES = frozenset({"video", "queries"})
     TASK = "tracking"
     DEFAULT = "tapir"
@@ -1929,6 +1957,7 @@ class Upscale(_Node):
         " HAT and DAT: one pass runs out of memory at 2048 x 1024 on 16 GB."
     )
     RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("image",)
     TASK = "restoration"
     DEFAULT = "realesrgan-x4plus"
 
@@ -1967,6 +1996,7 @@ class Inpaint(_Node):
         " threshold a soft mask first. One mask applies to every image, else mask i to image i."
     )
     RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("image",)
     TAKES = _IMAGE | {"mask"}
     TASK = "restoration"
     DEFAULT = "big-lama"
@@ -2016,8 +2046,10 @@ class FaceRestore(_Node):
         " 512 x 512 images are taken as aligned face crops (FFHQ alignment) unless faces says otherwise."
     )
     RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("image",)
     TASK = "restoration"
     DEFAULT = "codeformer"
+    COMMERCIAL_DEFAULT = "gfpgan-v1.4"
 
     @classmethod
     def lists(cls, mid: str) -> bool:

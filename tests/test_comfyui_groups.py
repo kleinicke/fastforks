@@ -177,7 +177,7 @@ def test_geometry_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
         )
 
     result = SimpleNamespace(
-        depth=torch.rand(2, 16, 16),
+        depth=torch.stack([torch.ones(16, 16), torch.full((16, 16), 2.0)]),  # a near and a far view
         kind="metric",
         views=[0, 1],
         intrinsics=torch.eye(3).expand(2, 3, 3),
@@ -198,6 +198,8 @@ def test_geometry_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
     kw = {"images": two, "reference_view": 1, "filename_prefix": "fastforks/scene", **base}
     depth, cams, path = geo.Multiview().run(export="ply", **kw)
     assert depth.shape == (2, 16, 16, 3)
+    assert depth[0].min() == 1.0  # one scale for all views: the near one white, the far one black
+    assert depth[1].max() == 0.0
     assert json.loads(cams)["kind"] == "metric"
     assert Path(path) == tmp_path / "out" / "fastforks" / "scene_00001.ply"
     assert Path(path).read_text() == "ply"

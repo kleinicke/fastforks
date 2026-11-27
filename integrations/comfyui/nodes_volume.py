@@ -42,7 +42,7 @@ class VolumeSegment(_Node):
         " gives the label names as JSON and one axial slice with the labels on top. Needs `nibabel` (DICOM: `pydicom`)."
     )
     RETURN_TYPES = ("STRING", "STRING", "IMAGE")
-    RETURN_NAMES = ("labels_path", "classes", "preview")
+    RETURN_NAMES = ("labels_path", "label_names", "preview")
     TASK = "volume"
     DEFAULT = "totalsegmentator-v3-total"
     TAKES = frozenset({"volume"})
