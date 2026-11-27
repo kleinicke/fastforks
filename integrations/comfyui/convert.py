@@ -220,19 +220,26 @@ def from_mask(mask: torch.Tensor, i: int, device: torch.device) -> torch.Tensor:
     return m.to(device=device, dtype=torch.float32)
 
 
-def depth_image(depth: torch.Tensor | None, inverse_depth: torch.Tensor | None, *, clip: float = 0.0) -> torch.Tensor:
+def depth_image(
+    depth: torch.Tensor | None, inverse_depth: torch.Tensor | None, *, clip: float = 0.0, kind: str | None = None
+) -> torch.Tensor:
     """A depth map as a gray RGB map `[3, H, W]`: inverse depth scaled to `[0, 1]` (near = white).
 
     Uses `inverse_depth` when the model returns it (relative models), else `1 / depth`; non-finite and non-positive
-    depths are black. Each image is scaled by its own minimum and maximum, as ControlNet depth preprocessors do; with
-    `clip`, by the `clip` and `1 - clip` quantiles of its valid pixels instead, so that a few outliers do not squash
-    the rest of the map to one gray (the pixels beyond them saturate to black / white).
+    depths are black. For depth with an unknown shift (`kind` `"affine_invariant"`, or `"affine_invariant_log"`: log
+    depth, mostly negative) `1 / depth` does not order the pixels by distance, so `-depth` is shown instead. Each
+    image is scaled by its own minimum and maximum, as ControlNet depth preprocessors do; with `clip`, by the `clip`
+    and `1 - clip` quantiles of its valid pixels instead, so that a few outliers do not squash the rest of the map to
+    one gray (the pixels beyond them saturate to black / white).
     """
     if inverse_depth is not None:
         inv = inverse_depth.float()
     elif depth is not None:
         d = depth.float()
-        inv = torch.where(torch.isfinite(d) & (d > 0), 1 / d, torch.zeros_like(d))
+        if kind in ("affine_invariant", "affine_invariant_log"):
+            inv = -d
+        else:
+            inv = torch.where(torch.isfinite(d) & (d > 0), 1 / d, torch.zeros_like(d))
     else:
         msg = "the model returned neither depth nor inverse_depth"
         raise ValueError(msg)

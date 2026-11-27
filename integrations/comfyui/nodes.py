@@ -953,7 +953,10 @@ class Depth(_Node):
         """Run the model on every image."""
         m = load(model, backend, dtype)
         maps = each_result(
-            image, m, batch_size, lambda r, k: convert.depth_image(at(r.depth, k), at(r.inverse_depth, k))
+            image,
+            m,
+            batch_size,
+            lambda r, k: convert.depth_image(at(r.depth, k), at(r.inverse_depth, k), kind=r.kind),
         )
         return (convert.to_image(maps, _out_device()),)
 
@@ -985,7 +988,8 @@ class VideoDepth(_Node):
         video = frames[..., :3].permute(0, 3, 1, 2)  # on the host: the library moves one window at a time
         with node_errors():
             r = m.video(video)  # ty: ignore[unresolved-attribute]
-        maps = convert.depth_image(r.depth, r.inverse_depth)  # [3, T, H, W]: scaled by the clip's min and max
+        # [3, T, H, W]: scaled by the clip's min and max
+        maps = convert.depth_image(r.depth, r.inverse_depth, kind=r.kind)
         return (convert.to_image([maps[:, t] for t in range(maps.shape[1])], _out_device()),)
 
 
