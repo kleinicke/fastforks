@@ -1,0 +1,258 @@
+"""Nodes of the geometry tasks: image matching, multi-view reconstruction and depth completion."""
+
+from __future__ import annotations
+
+from pathlib import Path, PurePath
+from typing import Any
+
+import torch
+
+import fastforks
+
+from . import convert
+from .nodes import (
+    BATCH,
+    _inputs,
+    _mm,
+    _Node,
+    _out_device,
+    at,
+    common,
+    each,
+    each_result,
+    load,
+    model_id,
+    node_errors,
+)
+
+
+def _folder(kind: str) -> str:
+    """ComfyUI's output (`kind` "output") or input folder."""
+    import folder_paths  # noqa: PLC0415 - ComfyUI only
+
+    return str(folder_paths.get_output_directory() if kind == "output" else folder_paths.get_input_directory())
+
+
+class Match(_Node):
+    """Matches between two images (RoMa, LoFTR, LightGlue, ...) drawn as lines, and as JSON for further use."""
+
+    DESCRIPTION = (
+        "Matches of image 1 in image 2, verified with a fundamental matrix: the pair side by side with the inliers"
+        " green and the outliers red, and per pair JSON with the points (pixels of each image), scores, inlier flags"
+        " and the matrix."
+    )
+    RETURN_TYPES = ("IMAGE", "STRING")
+    RETURN_NAMES = ("matches_image", "matches")
+    TASK = "matching"
+    DEFAULT = "romav2"
+    TAKES = frozenset({"image1", "image2"})
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
+        """ComfyUI inputs."""
+        n_tip = "Matches sampled per pair from a dense model (RoMa); keypoint models return all theirs."
+        return {
+            "required": {
+                "image1": ("IMAGE",),
+                "image2": (
+                    "IMAGE",
+                    {"tooltip": "One image, or a batch of the same length as image 1 (paired in order)."},
+                ),
+                **common(cls),
+                "matches": ("INT", {"default": 2000, "min": 8, "max": 20000, "tooltip": n_tip}),
+                "max_lines": ("INT", {"default": 150, "min": 1, "max": 5000, "tooltip": "Lines drawn per pair."}),
+                "line_width": ("INT", {"default": 1, "min": 1, "max": 16}),
+            }
+        }
+
+    def run(  # noqa: PLR0913 - the node's inputs
+        self,
+        *,
+        image1: torch.Tensor,
+        image2: torch.Tensor,
+        model: str,
+        backend: str,
+        dtype: str,
+        matches: int,
+        max_lines: int,
+        line_width: int,
+    ) -> tuple[torch.Tensor, str]:
+        """Match every pair (image 2 may be a single image used for all of image 1)."""
+        if image2.shape[0] == 1 and image1.shape[0] > 1:
+            image2 = image2.expand(image1.shape[0], -1, -1, -1)
+        if image1.shape[0] != image2.shape[0]:
+            msg = f"image1 has {image1.shape[0]} images but image2 has {image2.shape[0]}: a pair needs one of each"
+            raise ValueError(msg)
+        m = load(model, backend, dtype)
+        sparse = m.sparse  # ty: ignore[unresolved-attribute]
+
+        def one(i: int) -> tuple[torch.Tensor, dict[str, Any]]:
+            a, b = convert.frame(image1, i, m.device), convert.frame(image2, i, m.device)
+            r = m(a, b)
+            try:
+                v = r.verify() if sparse else r.verify(n=matches)
+            except fastforks.FastforksError as e:  # too few matches for a geometry: show them all as outliers
+                p1, p2 = r.matches() if sparse else r.matches(matches)
+                none = p1.new_zeros(p1.shape[0], dtype=torch.bool)
+                shown = convert.draw_matches(a, b, p1, p2, none, max_lines=max_lines, width=line_width)
+                return shown, {"error": str(e), "points1": p1, "points2": p2, "inliers": none}
+            shown = convert.draw_matches(a, b, v.points1, v.points2, v.inliers, max_lines=max_lines, width=line_width)
+            info = {
+                "points1": v.points1,
+                "points2": v.points2,
+                "scores": v.scores,
+                "inliers": v.inliers,
+                "inlier_ratio": float(v.inlier_ratio),
+                "fundamental": getattr(v.geometry, "F", None),
+                "ok": bool(v.geometry.ok),
+            }
+            return shown, info
+
+        out = each(image1.shape[0], one)
+        return convert.to_image([o[0] for o in out], _out_device()), convert.to_json([o[1] for o in out])
+
+
+class Multiview(_Node):
+    """Cameras, depth and a point cloud from several photos of one scene (VGGT, Pi3, MapAnything, ...)."""
+
+    DESCRIPTION = (
+        "Treats the image batch as views of one scene: depth maps (near = white), the estimated cameras (intrinsics"
+        " and camera-to-world, OpenCV axes, in the frame of the reference view) as JSON, and a file in ComfyUI's"
+        " output folder: a PLY point cloud, or a COLMAP / nerfstudio scene folder for Gaussian splatting training."
+    )
+    RETURN_TYPES = ("IMAGE", "STRING", "STRING")
+    RETURN_NAMES = ("depth", "cameras", "path")
+    TASK = "multiview"
+    DEFAULT = "vggt-1b"
+    TAKES = frozenset({"images"})
+    OUTPUT_NODE = True
+    EXPORTS = ("ply", "colmap scene", "nerfstudio scene", "none")
+
+    @classmethod
+    def lists(cls, mid: str) -> bool:
+        """The models that need nothing but the images (the others need cameras or a depth range)."""
+        return cls.runs(mid)
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
+        """ComfyUI inputs."""
+        return {
+            "required": {
+                "images": ("IMAGE", {"tooltip": "The views of one scene, all the same size (a batch)."}),
+                **common(cls),
+                "reference": (
+                    "INT",
+                    {"default": 0, "min": 0, "max": 4096, "tooltip": "The view that defines the world."},
+                ),
+                "export": (list(cls.EXPORTS), {"default": "ply"}),
+                "filename_prefix": ("STRING", {"default": "fastforks/scene"}),
+            }
+        }
+
+    def run(  # noqa: PLR0913 - the node's inputs
+        self,
+        *,
+        images: torch.Tensor,
+        model: str,
+        backend: str,
+        dtype: str,
+        reference: int,
+        export: str,
+        filename_prefix: str,
+    ) -> tuple[torch.Tensor, str, str]:
+        """Reconstruct the scene and write the export."""
+        m = load(model, backend, dtype)
+        n = images.shape[0]
+        if reference >= n:
+            msg = f"reference is view {reference} but there are {n} views (0 to {n - 1})"
+            raise ValueError(msg)
+        _mm().throw_exception_if_processing_interrupted()
+        views = convert.frames(images, 0, n, m.device)
+        with node_errors():
+            r = m(views, reference=reference)
+        maps = [convert.depth_image(r.depth[i], None) for i in range(r.depth.shape[0])]
+        cameras = {
+            "kind": r.kind,
+            "views": list(r.views),
+            "intrinsics": None if r.intrinsics is None else r.intrinsics.tolist(),
+            "cam_to_world": None if r.cam_to_world is None else r.cam_to_world.tolist(),
+        }
+        path = ""
+        if export != "none":
+            prefix = PurePath(filename_prefix.strip() or "fastforks/scene")
+            if prefix.is_absolute() or ".." in prefix.parts:
+                msg = "filename_prefix must stay inside ComfyUI's output folder (no absolute path, no '..')"
+                raise ValueError(msg)
+            base = convert.unique_path(
+                Path(_folder("output")) / prefix.parent, prefix.name, ".ply" if export == "ply" else ""
+            )
+            if export == "ply":
+                r.save(base)
+            else:
+                r.save_scene(base, export.split(maxsplit=1)[0])
+            path = str(base)
+        return convert.to_image(maps, _out_device()), convert.to_json(cameras), path
+
+
+class DepthCompletion(_Node):
+    """Dense metric depth from an image plus a sparse or low-resolution depth map (Prompt Depth Anything, ...)."""
+
+    DESCRIPTION = (
+        "Completes a measured depth map (LiDAR, ToF, SfM points; holes = 0 / NaN) to a dense map at the image's"
+        " resolution. The depth file is a .npy / .npz, .tif or 16-bit .png, in the ComfyUI input folder or an absolute"
+        " path. Output: the dense depth as a gray map (near = white)."
+    )
+    RETURN_TYPES = ("IMAGE",)
+    TASK = "depth"
+    DEFAULT = "any2full-s"
+    TAKES = frozenset({"image", "prompt_depth"})
+
+    @classmethod
+    def lists(cls, mid: str) -> bool:
+        """The depth models that require a depth prompt."""
+        return _inputs.of(mid).get("prompt_depth") == "required" and cls.runs(mid)
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
+        """ComfyUI inputs."""
+        tip = "Depth map file shared by all images: .npy / .npz, .tif, or 16-bit .png (input folder or absolute path)."
+        return {
+            "required": {
+                "image": ("IMAGE",),
+                "depth_file": ("STRING", {"default": "", "tooltip": tip}),
+                "unit": (list(convert._DEPTH_UNITS), {"default": "metres"}),  # noqa: SLF001
+                **common(cls),
+            },
+            "optional": BATCH,
+        }
+
+    def run(  # noqa: PLR0913 - the node's inputs
+        self,
+        *,
+        image: torch.Tensor,
+        depth_file: str,
+        unit: str,
+        model: str,
+        backend: str,
+        dtype: str,
+        batch_size: int = 1,
+    ) -> tuple[torch.Tensor]:
+        """Complete the depth for every image."""
+        prompt = convert.read_depth(convert.resolve_file(depth_file, _folder("input")), unit)
+        m = load(model, backend, dtype)
+        maps = each_result(
+            image,
+            m,
+            batch_size,
+            lambda r, k: convert.depth_image(at(r.depth, k), at(r.inverse_depth, k)),
+            call=lambda x: m(x, prompt_depth=prompt),
+        )
+        return (convert.to_image(maps, _out_device()),)
+
+
+NODES = (
+    ("Match", Match, "Match images ({pack})"),
+    ("Multiview", Multiview, "Multi-view scene (VGGT / Pi3, {pack})"),
+    ("DepthCompletion", DepthCompletion, "Depth completion ({pack})"),
+)
+_ = model_id

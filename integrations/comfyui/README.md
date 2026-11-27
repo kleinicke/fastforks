@@ -235,6 +235,27 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - Perception Encoder: `pe-core-b16-224`, `pe-core-g14-448`, `pe-core-l14-336`, `pe-core-s16-384`, `pe-core-t16-384`, `pe-spatial-b16-512`, `pe-spatial-g14-448`, `pe-spatial-l14-448`, `pe-spatial-s16-512`, `pe-spatial-t16-512`
   - SigLIP 2: `siglip2-b16-256`, `siglip2-b16-512`, `siglip2-g16-256`, `siglip2-g16-384`, `siglip2-l16-256`, `siglip2-l16-512`, `siglip2-so400m14-224`, `siglip2-so400m14-378`, `siglip2-so400m16-256`, `siglip2-so400m16-512`
   - TIPSv2: `tipsv2-b14`, `tipsv2-l14`
+- **Match images**:
+  - FlexGlue: `aliked-flexglue`
+  - LightGlue: `aliked-lightglue`, `disk-lightglue`
+  - DeDoDe v2: `dedode-v2-b`, `dedode-v2-g`
+  - LoFTR: `loftr-indoor`, `loftr-outdoor`
+  - LoMa: `loma-b`, `loma-b128`, `loma-b64`, `loma-g`, `loma-l`, `loma-r`
+  - RoMa: `romav1`
+  - RoMa v2: `romav2`
+  - XFeat: `xfeat`, `xfeat-lighterglue`
+- **Multi-view scene (VGGT / Pi3)**:
+  - AnySplat: `anysplat`
+  - LingBot-Map: `lingbot-map`
+  - MapAnything: `mapanything-apache`
+  - Pi3: `pi3 [non-commercial]`
+  - VGGT: `vggt-1b [non-commercial]`
+  - VGGT-Omega: `vggt-omega-1b-512 [non-commercial]`
+- **Depth completion**:
+  - Any2Full: `any2full-b`, `any2full-l`, `any2full-s`
+  - LingBot-Depth: `lingbot-depth`, `lingbot-depth-dc`
+  - OMNI-DC: `omni-dc [non-commercial]`
+  - Prompt Depth Anything: `prompt-depth-anything-l`, `prompt-depth-anything-s`
 
 <!-- end of models -->
 

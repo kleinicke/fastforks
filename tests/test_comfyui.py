@@ -522,7 +522,7 @@ def test_unlisted_models_say_why(pack: Any, monkeypatch: pytest.MonkeyPatch) -> 
     assert "did you mean" in str(cstereo.VALIDATE_INPUTS("raft-stereo-middlebur"))
     other_task = str(cstereo.VALIDATE_INPUTS("depth-anything-v2-s"))  # a model of another node: say which one
     assert other_task == "'depth-anything-v2-s' is not a model of Stereo disparity: it is listed by Depth"
-    assert "no node of this pack runs it" in str(cstereo.VALIDATE_INPUTS("prompt-depth-anything-s"))
+    assert "no node of this pack runs it" in str(cstereo.VALIDATE_INPUTS("nnfoundation-cnn"))
     unknown = str(cstereo.VALIDATE_INPUTS("raft-stereo-nothing"))  # only this node's ids are suggested
     assert unknown.startswith("unknown model 'raft-stereo-nothing' for Stereo disparity; did you mean raft-stereo")
     assert "tasks:" not in unknown
