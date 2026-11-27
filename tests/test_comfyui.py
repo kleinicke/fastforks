@@ -207,6 +207,12 @@ def test_depth_and_normals(pack: Any) -> None:
     valid = noisy[noisy.isfinite()]  # scaled by the min / max of the finite pixels (read without a host sync)
     want = torch.where(noisy.isfinite(), ((noisy - valid.min()) / (valid.max() - valid.min())).clamp(0, 1), 0)
     assert torch.equal(c.depth_image(None, noisy)[1], want)
+    log = torch.tensor([[-0.9, -0.2], [0.5, 1.0]])  # log depth with an unknown shift: nearest (-0.9) is white
+    for kind in ("affine_invariant", "affine_invariant_log"):
+        shown = c.depth_image(log, None, kind=kind)[0]
+        assert shown[0, 0] == 1
+        assert shown[1, 1] == 0
+        assert shown[0, 1] > shown[1, 0]
     facing = torch.tensor([0.0, 0.0, -1.0]).expand(2, 3, 3)
     assert torch.allclose(c.normals_image(facing)[:, 0, 0], torch.tensor([0.5, 0.5, 1.0]))
     up = torch.tensor([0.0, -1.0, 0.0]).expand(1, 1, 3)  # y down: -y is up -> green
@@ -274,7 +280,8 @@ def test_batch_size_gives_the_per_image_outputs(pack: Any, monkeypatch: pytest.M
 
         def __call__(self, x: torch.Tensor) -> types.SimpleNamespace:
             shapes.append(tuple(x.shape))
-            return types.SimpleNamespace(depth=None, inverse_depth=x.sum(-3))  # [H, W] or [B, H, W]
+            inv = x.sum(-3)  # [H, W] or [B, H, W]
+            return types.SimpleNamespace(depth=None, inverse_depth=inv, kind="affine_invariant_inverse")
 
     monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Model())
     monkeypatch.setattr(nodes, "each", lambda n, fn: [fn(i) for i in range(n)])
@@ -1241,7 +1248,7 @@ def test_video_depth_scales_the_clip(pack: Any, monkeypatch: pytest.MonkeyPatch)
         def video(self, frames: torch.Tensor) -> types.SimpleNamespace:
             seen.append(tuple(frames.shape))
             inv = torch.stack([torch.full((4, 6), 1.0), torch.full((4, 6), 2.0), torch.full((4, 6), 3.0)])
-            return types.SimpleNamespace(depth=None, inverse_depth=inv)
+            return types.SimpleNamespace(depth=None, inverse_depth=inv, kind="affine_invariant_inverse")
 
     monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Clip())
     (out,) = nodes.VideoDepth().run(frames=torch.rand(3, 4, 6, 3), model="m", backend="auto", dtype="auto")
