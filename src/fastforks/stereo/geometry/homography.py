@@ -9,6 +9,7 @@ import torch
 import torch.nn.functional as tf
 
 from fastforks._core.errors import InputError
+from fastforks._core.sampling import keep_range
 
 __all__ = ["rectify_uncalibrated", "warp_homography"]
 
@@ -186,5 +187,6 @@ def warp_homography(image: torch.Tensor, homography: torch.Tensor, size: tuple[i
         raise InputError(msg)
     grid = grid_of(torch.linalg.inv(hom.double()), size, tuple(x.shape[-2:]), x.device)
     grid = grid.expand(x.shape[0], -1, -1, -1)
-    out = tf.grid_sample(x.float(), grid, mode="bilinear", padding_mode="zeros", align_corners=False).to(x.dtype)
+    out = tf.grid_sample(x.float(), grid, mode="bilinear", padding_mode="zeros", align_corners=False)
+    out = keep_range(out, x.float()).to(x.dtype)
     return out if batched else out[0]
