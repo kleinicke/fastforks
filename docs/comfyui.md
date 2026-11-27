@@ -114,6 +114,39 @@ Both packs name a node `Fastforks<Name>` (shown as
 installed in `custom_nodes`, fastforks-commercial registers nothing and logs that the fastforks pack's nodes are used
 (two packs cannot register one class name; remove or disable one to choose). A pack has a node only if it lists a
 model there: fastforks-commercial has no Parse and no Video matte (their models are non-commercial); Warp takes no model.
+Where a node's default model is non-commercial, fastforks-commercial starts with a commercial one (Multi-view scene:
+`mapanything-apache`, Restore faces: `gfpgan-v1.4`).
+
+### File paths
+
+Depth completion (`depth_file`), Structure from motion (`images_folder`), Volume segmentation (`volume_path`) and the
+Stereo `calibration` read a path relative to ComfyUI's `input` folder, then its `output` folder: put the file there and
+type `depth.npy` or `scans/ct.nii.gz`. Quotes around the path (Windows "Copy as path") are removed and `\` works as a
+separator everywhere. A path outside these two folders (absolute, `C:\...`, `~/...` or `../`) is refused with a message
+saying how to fix it, since a ComfyUI started with `--listen` would otherwise let every visitor read any file of the
+server. On your own machine, start ComfyUI with `FASTFORKS_COMFYUI_ALLOW_ABSOLUTE_PATHS=1` to allow any path. Outputs
+always go into the `output` folder (`filename_prefix` refuses absolute paths and `..`).
+
+### JSON and text outputs
+
+STRING outputs with data are JSON. Coordinates are pixels of the input image, `x` right and `y` down; boxes are
+`[x0, y0, x1, y1]`; angles are radians. With a batch, the outer list has one entry per image (per pair for Match).
+
+| Node | Output | Shape |
+|---|---|---|
+| Detect objects | `detections` | per image a list of `{box, score, label, class_name}` (`label` and `class_name` for models with classes) |
+| Pose | `keypoints` | per image a list of persons `{box, score, keypoints: {name: [x, y, score]}}` |
+| OCR text | `lines` | per image a list of `{text, score, quad}`, `quad` the four corners `[x, y]` clockwise from the top left |
+| Match images | `matches` | per pair `{points1, points2, scores, inliers, inlier_ratio, fundamental, ok, error}`: `points1[i]` in image 1 matches `points2[i]` in image 2; `fundamental` is 3x3 or `null`; with too few matches `ok` is false and `error` says why (`null` otherwise) |
+| Track points | `tracks` | `{tracks, visible}` for the whole clip: `tracks[t][q]` = `[x, y]` of query `q` in frame `t`, `visible[t][q]` true / false |
+| Multi-view scene | `cameras` | `{kind, views, intrinsics, cam_to_world}`: per view a 3x3 intrinsics and a 4x4 camera-to-world matrix (OpenCV axes: x right, y down, z forward; the reference view is the identity); `null` if the model gives none |
+| Camera calibration | `calibration` | per image `{intrinsics, vfov, roll, pitch, gravity}` (the angles in radians, `gravity` a unit vector in the camera frame; keys the model does not give are left out). No node takes it as an input yet: it is for your own use |
+| Structure from motion | `stats` | `{images, pairs, verified_pairs, models, registered_images, points, seconds, output}` |
+| Volume segmentation | `label_names` | `{label id: name}` of the labels found in the volume |
+
+Text outputs: Classify writes one line per class (`name: probability`) and a blank line between images; OCR text one
+line per text line and a blank line between images; Tag (comma-separated tags) and NSFW check (`normal` / `nsfw`) one
+line per image. NSFW check's `nsfw_score` is the highest of the batch.
 
 ## Licences
 
