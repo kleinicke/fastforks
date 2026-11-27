@@ -9,6 +9,7 @@ class fastforks._core.sizes.SizeRange(builtins.object)
 class fastforks._optimize.FastModel(torch.nn.modules.module.Module)
 class fastforks.calibration._api.CalibrationModel(fastforks._core.model.Model)
 class fastforks.calibration._api.CalibrationResult(fastforks._core.outputs.NumpyOutputs)
+class fastforks.calibration._charuco.Charuco(builtins.object)
 class fastforks.calibration.board.BoardCalibration(builtins.object)
 class fastforks.calibration.board.RigCalibration(builtins.object)
 class fastforks.classification._api.ClassificationModel(fastforks._core.model.Model)
@@ -132,7 +133,9 @@ cli fastforks bench: --size
 cli fastforks bench: --views
 cli fastforks bench: model
 cli fastforks calibrate: --board
+cli fastforks calibrate: --charuco
 cli fastforks calibrate: --device
+cli fastforks calibrate: --dictionary
 cli fastforks calibrate: --format
 cli fastforks calibrate: --model
 cli fastforks calibrate: --output/-o
@@ -220,12 +223,14 @@ def fastforks._optimize.FastModel.traceable(self) -> 'FastModel'
 def fastforks._optimize.FastModel.train(self, mode: 'bool' = True) -> 'FastModel'
 def fastforks.base_type(module: 'object') -> 'type[Any]'
 def fastforks.calibration._api.CalibrationModel.__call__(self, image: 'ImageLike') -> 'CalibrationResult'
+def fastforks.calibration._charuco.Charuco.image(self, pixels_per_square: 'int' = 100) -> 'np.ndarray'
+def fastforks.calibration._charuco.Charuco.object_points(self) -> 'np.ndarray'
 def fastforks.calibration.board.BoardCalibration.save(self, path: 'str | os.PathLike[str]', format: 'WriteFormat' = 'opencv') -> 'Path'
 def fastforks.calibration.board.RigCalibration.save(self, path: 'str | os.PathLike[str]', format: 'WriteFormat' = 'opencv') -> 'Path'
 def fastforks.calibration.board.RigCalibration.stereo(self, left: 'int' = 0, right: 'int' = 1) -> 'StereoRig'
-def fastforks.calibration.calibrate_board(images: 'Images', board: 'tuple[int, int]', square: 'float', *, model: 'BoardModel' = 'opencv', device: 'str | torch.device | None' = None) -> 'BoardCalibration'
-def fastforks.calibration.calibrate_rig(cameras: 'Sequence[Images]', board: 'tuple[int, int]', square: 'float', *, model: 'BoardModel | Sequence[BoardModel]' = 'opencv', device: 'str | torch.device | None' = None) -> 'RigCalibration'
-def fastforks.calibration.find_board(images: 'Images', board: 'tuple[int, int]', *, device: 'str | torch.device | None' = None) -> 'list[np.ndarray | None]'
+def fastforks.calibration.calibrate_board(images: 'Images', board: 'Board', square: 'float | None' = None, *, model: 'BoardModel' = 'opencv', device: 'str | torch.device | None' = None) -> 'BoardCalibration'
+def fastforks.calibration.calibrate_rig(cameras: 'Sequence[Images]', board: 'Board', square: 'float | None' = None, *, model: 'BoardModel | Sequence[BoardModel]' = 'opencv', device: 'str | torch.device | None' = None) -> 'RigCalibration'
+def fastforks.calibration.find_board(images: 'Images', board: 'Board', *, device: 'str | torch.device | None' = None) -> 'list[np.ndarray | None]'
 def fastforks.calibration.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.calibration.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.calibration._api.CalibrationModel
 def fastforks.calibration.model_card(model: 'str') -> 'ModelCard'
@@ -559,6 +564,11 @@ field fastforks.calibration._api.CalibrationResult.options: Mapping[str, Any]
 field fastforks.calibration._api.CalibrationResult.pitch: torch.Tensor | None
 field fastforks.calibration._api.CalibrationResult.roll: torch.Tensor | None
 field fastforks.calibration._api.CalibrationResult.vfov: torch.Tensor | None
+field fastforks.calibration._charuco.Charuco.dictionary: str
+field fastforks.calibration._charuco.Charuco.legacy: bool
+field fastforks.calibration._charuco.Charuco.marker: float
+field fastforks.calibration._charuco.Charuco.square: float
+field fastforks.calibration._charuco.Charuco.squares: tuple[int, int]
 field fastforks.calibration.board.BoardCalibration.camera: Camera
 field fastforks.calibration.board.BoardCalibration.corners: list[np.ndarray | None]
 field fastforks.calibration.board.BoardCalibration.model: str
@@ -1076,6 +1086,7 @@ name fastforks.__version__
 name fastforks.calibration.BoardCalibration = class fastforks.calibration.board.BoardCalibration
 name fastforks.calibration.CalibrationModel = class fastforks.calibration._api.CalibrationModel
 name fastforks.calibration.CalibrationResult = class fastforks.calibration._api.CalibrationResult
+name fastforks.calibration.Charuco = class fastforks.calibration._charuco.Charuco
 name fastforks.calibration.RigCalibration = class fastforks.calibration.board.RigCalibration
 name fastforks.classification.ClassificationModel = class fastforks.classification._api.ClassificationModel
 name fastforks.classification.ClassificationResult = class fastforks.classification._api.ClassificationResult
@@ -1455,6 +1466,8 @@ property fastforks._core.cards.ModelCard.extras -> tuple[str, ...]
 property fastforks._core.cards.ModelCard.module -> str
 property fastforks._core.cards.ModelCard.requires -> tuple[str, ...]
 property fastforks._optimize.FastModel.original -> nn.Module
+property fastforks.calibration._charuco.Charuco.cells -> list[tuple[int, int]]
+property fastforks.calibration._charuco.Charuco.corners -> tuple[int, int]
 property fastforks.calibration.board.BoardCalibration.K -> np.ndarray
 property fastforks.calibration.board.BoardCalibration.distortion -> np.ndarray
 property fastforks.calibration.board.RigCalibration.poses -> np.ndarray

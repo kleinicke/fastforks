@@ -1,6 +1,7 @@
-"""Benchmark checkerboard calibration: fastforks (`calibration.calibrate_board` / `calibrate_rig`) vs OpenCV.
+"""Benchmark board calibration: fastforks (`calibration.calibrate_board` / `calibrate_rig`) vs OpenCV.
 
     uv run python tools/bench_calibration.py accuracy             # synthetic + real accuracy (CPU, no GPU needed)
+    uv run python tools/bench_calibration.py charuco              # ChArUco accuracy vs cv2.aruco.CharucoDetector
     uv run python tools/bench_calibration.py speed --device cpu   # detection / solve speed and peak memory
     uv run python tools/bench_calibration.py speed --device cuda  # (under a GPU lock)
 
@@ -16,6 +17,10 @@ inside the radius of the observed corners (`boards.camera_error`).
 Real: the OpenCV stereo samples (`left/rightNN.jpg`, 640 x 480, 13 pairs): 2-fold hold-out (calibrate on the even /
 odd photos, PnP + RMS on the others, on the SB corners as a neutral reference) and the rectified epipolar error of
 the held-out pairs (`cv2.stereoRectify` + `undistortPoints` with each estimate: mean |y_l - y_r|).
+ChArUco (`tests/boards.py` `charuco_views`): the same distorted pinhole camera, an 11 x 8 board (30 mm squares, 22 mm
+`5x5_100` markers), 6 seeds x 15 views, every third view shifted so part of the board leaves the photo. fastforks
+`find_board` vs `cv2.aruco.CharucoDetector.detectBoard` (default parameters, its own sub-pixel refinement): corners
+found, wrong ids (> 3 px off), corner error, and the camera error of each solver on each detector's corners.
 Speed: median of 5 runs after warm-up over all images of one set; peak RSS above the process baseline (CPU) or
 `max_memory_allocated` / `reserved` (GPU), each method in its own process.
 """
@@ -38,6 +43,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 import boards
+from fastforks.calibration import Charuco
 from fastforks.calibration import board as cb
 from fastforks.stereo.geometry.cameras import Camera, camera
 
@@ -51,6 +57,8 @@ CAMS = {
 }
 SEEDS = (11, 12, 13)
 N_VIEWS = 20
+CHARUCO = Charuco((11, 8), 0.03, 0.022, "5x5_100")
+CHARUCO_SEEDS = (3, 4, 5, 6, 7, 8)
 CRIT = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001)
 
 
@@ -68,6 +76,17 @@ def synthetic(name: str, seed: int) -> tuple[list[np.ndarray], list[np.ndarray]]
 def real(side: str) -> list[np.ndarray]:
     files = sorted(REAL.glob(f"{side}*.jpg"))
     return [cv2.imread(str(f), cv2.IMREAD_GRAYSCALE) for f in files]
+
+
+def charuco_synthetic(seed: int) -> tuple[list[np.ndarray], list[np.ndarray]]:
+    path = CACHE / f"charuco_{seed}.npz"
+    if path.exists():
+        z = np.load(path)
+        return list(z["imgs"]), list(z["gt"])
+    imgs, gt = boards.charuco_views(CAMS["opencv"], CHARUCO, 15, seed)
+    CACHE.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(path, imgs=np.stack(imgs), gt=np.stack(gt))
+    return imgs, gt
 
 
 # --- detectors: per image [54, 2] float64 or None
@@ -92,6 +111,25 @@ def det_sb(imgs: list[np.ndarray]) -> list[np.ndarray | None]:
     for img in imgs:
         ok, c = cv2.findChessboardCornersSB(img, BOARD, cv2.CALIB_CB_EXHAUSTIVE | cv2.CALIB_CB_ACCURACY)
         out.append(c.reshape(-1, 2).astype(np.float64) if ok else None)
+    return out
+
+
+def det_charuco_ours(imgs: list[np.ndarray], device: str = "cpu") -> list[np.ndarray | None]:
+    return cb.find_board(imgs, CHARUCO, device=device)
+
+
+def det_charuco_cv(imgs: list[np.ndarray]) -> list[np.ndarray | None]:
+    d = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_5X5_100)
+    det = cv2.aruco.CharucoDetector(cv2.aruco.CharucoBoard(CHARUCO.squares, CHARUCO.square, CHARUCO.marker, d))
+    out: list[np.ndarray | None] = []
+    for img in imgs:
+        cc, ids, _, _ = det.detectBoard(img)
+        if ids is None or len(ids) < 8:  # noqa: PLR2004 - as find_board: too few to constrain a pose
+            out.append(None)
+            continue
+        a = np.full((len(CHARUCO.object_points()), 2), np.nan)
+        a[ids.ravel()] = cc.reshape(-1, 2)
+        out.append(a)
     return out
 
 
@@ -275,6 +313,45 @@ def acc_real() -> list[dict]:  # noqa: C901 - one table
     return rows
 
 
+def acc_charuco() -> list[dict]:
+    cam = CAMS["opencv"]
+    obj3 = CHARUCO.object_points()
+    rows = []
+    for seed in CHARUCO_SEEDS:
+        imgs, gt = charuco_synthetic(seed)
+        dets = {"fastforks": det_charuco_ours(imgs), "cv2-CharucoDetector": det_charuco_cv(imgs)}
+        region = [c[np.isfinite(c[:, 0])] for c in dets["cv2-CharucoDetector"] if c is not None]
+        inside = sum(int(((g >= 4) & (g <= np.array([cam.width, cam.height]) - 5)).all(1).sum()) for g in gt)  # noqa: PLR2004
+        for k, found in dets.items():
+            e = np.concatenate([np.linalg.norm(c - g, axis=1) for c, g in zip(found, gt, strict=True) if c is not None])
+            e = e[np.isfinite(e)]
+            good = e[e <= 3]  # noqa: PLR2004 - a wrong id
+            row = {"part": "charuco", "seed": seed, "detector": k, "views": sum(c is not None for c in found),
+                   "of": len(imgs), "corners": len(e), "inside": inside, "wrong_ids": int((e > 3).sum()),  # noqa: PLR2004
+                   "corner_median": float(np.median(good)), "corner_p95": float(np.quantile(good, 0.95))}  # fmt: skip
+            views = [c for c in found if c is not None]
+            import warnings  # noqa: PLC0415
+
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", UserWarning)
+                ours = cb.from_corners(
+                    [views], [(cam.height, cam.width)], CHARUCO.corners, obj3, ["opencv"], single=True
+                )
+            assert isinstance(ours, cb.BoardCalibration)  # noqa: S101 - single=True
+            seen = [np.isfinite(c[:, 0]) for c in views]
+            _, kk, dd, _, _ = cv2.calibrateCamera([obj3[m].astype(np.float32) for m in seen],
+                                                   [c[m].astype(np.float32) for c, m in zip(views, seen, strict=True)],
+                                                   (cam.width, cam.height), None, None)  # fmt: skip
+            for sname, est in (
+                ("fastforks", ours.camera),
+                ("cv2", cam_from_cv("opencv", kk, dd, (cam.height, cam.width))),
+            ):
+                row[f"cam_err_{sname}"] = boards.camera_error(cam, est, region)[0]
+            rows.append(row)
+            print(json.dumps(row), flush=True)
+    return rows
+
+
 # --- speed (one method per process)
 
 
@@ -284,22 +361,23 @@ def _rss_mb() -> float:
 
 
 def speed_one(method: str, data: str, device: str, runs: int) -> dict:  # noqa: C901 - one branch per method
-    imgs = synthetic("opencv", SEEDS[0])[0] if data == "synthetic" else real("left")
+    imgs = {"synthetic": lambda: synthetic("opencv", SEEDS[0])[0], "real": lambda: real("left"),
+            "charuco": lambda: charuco_synthetic(CHARUCO_SEEDS[0])[0]}[data]()  # fmt: skip
     size = imgs[0].shape[:2]
-    if method == "fastforks-detect" and device == "cuda":
+    if method.startswith("fastforks-detect") and device == "cuda":
         torch.cuda.init()
     base = _rss_mb()
     if method == "fastforks-detect":
 
         def run() -> object:
-            out = det_ours(imgs, device)
+            out = (det_charuco_ours if data == "charuco" else det_ours)(imgs, device)
             if device == "cuda":
                 torch.cuda.synchronize()
             return out
-    elif method in ("cv2-classic", "cv2-SB"):
+    elif method in ("cv2-classic", "cv2-SB", "cv2-charuco"):
 
         def run() -> object:
-            return DETECTORS[method](imgs)
+            return det_charuco_cv(imgs) if method == "cv2-charuco" else DETECTORS[method](imgs)
     else:  # solvers on the SB corners
         corners = [c for c in det_sb(imgs) if c is not None]
         model = "opencv"
@@ -331,7 +409,8 @@ def speed_one(method: str, data: str, device: str, runs: int) -> dict:  # noqa: 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("part", choices=("accuracy", "speed", "_one"))
+    ap.add_argument("part", choices=("accuracy", "charuco", "speed", "_one"))
+    ap.add_argument("--sets", default="synthetic,real", help="speed: comma-separated synthetic, real, charuco")
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--method", default="")
@@ -341,19 +420,22 @@ def main() -> None:
     if a.part == "_one":
         print(json.dumps(speed_one(a.method, a.data, a.device, a.runs)))
         return
-    if a.part == "accuracy":
+    if a.part == "charuco":
+        rows = acc_charuco()
+    elif a.part == "accuracy":
         rows = []
         for part in (acc_real, acc_synthetic):  # the real data first: it is small
             rows += part()
             if a.out:
                 a.out.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     else:
-        for name, seed in (("opencv", SEEDS[0]),):
-            synthetic(name, seed)  # render once, outside the timed processes
-        methods = ["fastforks-detect"] if a.device == "cuda" else [
-            "fastforks-detect", "cv2-classic", "cv2-SB", "fastforks-solve", "cv2-solve"]  # fmt: skip
+        synthetic("opencv", SEEDS[0])  # render once, outside the timed processes
+        charuco_synthetic(CHARUCO_SEEDS[0])
         rows = []
-        for data in ("synthetic", "real"):
+        for data in a.sets.split(","):
+            methods = ["fastforks-detect"] if a.device == "cuda" else (
+                ["fastforks-detect", "cv2-charuco"] if data == "charuco" else
+                ["fastforks-detect", "cv2-classic", "cv2-SB", "fastforks-solve", "cv2-solve"])  # fmt: skip
             for m in methods:
                 cmd = [sys.executable, __file__, "_one", "--method", m, "--data", data, "--device", a.device,
                        "--runs", str(a.runs)]  # fmt: skip

@@ -17,6 +17,16 @@ from .nodes_geometry import _folder
 from .nodes_pipelines import _SIZE_TIP, _finite, _Pipeline, _size
 
 BOARD_MODELS = ["opencv", "radtan", "pinhole", "kb4"]
+BOARD_TYPES = ["chessboard", "charuco"]
+CHARUCO_DICTIONARIES = [
+    *(f"{n}x{n}_{k}" for n in (4, 5, 6, 7) for k in (50, 100, 250, 1000)),
+    "aruco_original",
+    "apriltag_16h5",
+    "apriltag_25h9",
+    "apriltag_36h10",
+    "apriltag_36h11",
+    "aruco_mip_36h12",
+]
 SAVE_AS = ["none", "opencv", "ros", "kalibr"]
 MERGES = ["exposure fusion", "exposure hdr", "focus stack", "burst", "clean plate"]
 
@@ -36,11 +46,12 @@ def _camera(cam: Any, std: dict[str, float] | None = None) -> dict[str, Any]:  #
 
 
 class CalibrateBoard(_Node):
-    """Camera intrinsics (and a stereo rig) from photos of a printed chessboard."""
+    """Camera intrinsics (and a stereo rig) from photos of a printed chessboard or ChArUco board."""
 
     DESCRIPTION = (
-        "Calibrates a camera from 3 or more photos of a flat chessboard in different poses (tilted, also near the"
-        " image corners): finds the inner corners, solves the intrinsics and distortion (Levenberg-Marquardt) and"
+        "Calibrates a camera from 3 or more photos of a flat chessboard or ChArUco board in different poses (tilted,"
+        " also near the image corners): finds the inner corners (ChArUco: also where only part of the board is in"
+        " the photo), solves the intrinsics and distortion (Levenberg-Marquardt) and"
         " optionally writes an OpenCV / ROS / Kalibr file to the output folder. With images 2 (the second camera's"
         " photos taken at the same moments, same count) it calibrates the stereo pair. Views with a misdetected"
         " board are left out (used in the JSON)."
@@ -48,7 +59,7 @@ class CalibrateBoard(_Node):
     RETURN_TYPES = ("IMAGE", "STRING")
     RETURN_NAMES = ("preview", "calibration")
     OUTPUT_TOOLTIPS = (
-        "The photos with the found board outlined in green (camera 1).",
+        "The photos with the found board outlined in green (camera 1; ChArUco: a box per corner found).",
         "JSON: the camera(s) (fx fy cx cy, coefficients, std), RMS error in pixels, used views, the rig pose, file.",
     )
     NO_MODEL = "it finds the board corners and solves the camera"
@@ -56,7 +67,12 @@ class CalibrateBoard(_Node):
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
         """ComfyUI inputs."""
-        corner = {"min": 2, "max": 64, "tooltip": "Inner corners (a board of 10 x 7 squares has 9 x 6)."}
+        corner = {
+            "min": 2,
+            "max": 64,
+            "tooltip": "Chessboard: inner corners (a board of 10 x 7 squares has 9 x 6). ChArUco: squares (as"
+            " cv2.aruco.CharucoBoard).",
+        }
         return {
             "required": {
                 "images": ("IMAGE", {"tooltip": "The board photos of camera 1 as one batch (3 or more, one size)."}),
@@ -88,6 +104,28 @@ class CalibrateBoard(_Node):
                     "IMAGE",
                     {"tooltip": "Camera 2's photos taken with camera 1's (same count): a stereo rig."},
                 ),
+                "board": (
+                    BOARD_TYPES,
+                    {
+                        "default": "chessboard",
+                        "tooltip": "charuco: a chessboard with ArUco markers in the white squares (OpenCV's layout);"
+                        " partly visible boards count.",
+                    },
+                ),
+                "marker_mm": (
+                    "FLOAT",
+                    {
+                        "default": 18.0,
+                        "min": 0.01,
+                        "max": 10000.0,
+                        "step": 0.1,
+                        "tooltip": "ChArUco: side of one marker (smaller than the square).",
+                    },
+                ),
+                "dictionary": (
+                    CHARUCO_DICTIONARIES,
+                    {"default": "5x5_100", "tooltip": "ChArUco: the marker dictionary (cv2.aruco.DICT_...)."},
+                ),
             },
         }
 
@@ -101,19 +139,27 @@ class CalibrateBoard(_Node):
         camera_model: str,
         save_as: str,
         images2: torch.Tensor | None = None,
+        board: str = "chessboard",
+        marker_mm: float = 18.0,
+        dictionary: str = "5x5_100",
     ) -> tuple[torch.Tensor, str]:
         """Calibrate camera 1 (or the pair)."""
-        board, square, device = (columns, rows), square_mm / 1000, _mm().get_torch_device()
+        device = _mm().get_torch_device()
         first = _photos(images, "images", 3)
         out: dict[str, Any]
         with node_errors():
+            spec: tuple[int, int] | calibration.Charuco = (columns, rows)
+            square: float | None = square_mm / 1000
+            if board == "charuco":
+                spec = calibration.Charuco((columns, rows), square_mm / 1000, marker_mm / 1000, dictionary)
+                square = None
             if images2 is None:
-                cal = calibration.calibrate_board(first, board, square, model=camera_model, device=device)  # ty: ignore[invalid-argument-type]
+                cal = calibration.calibrate_board(first, spec, square, model=camera_model, device=device)  # ty: ignore[invalid-argument-type]
                 corners = cal.corners
                 out = {"camera": _camera(cal.camera, cal.std), "rms": cal.rms, "used": cal.used.tolist()}
             else:
                 sets = [first, _photos(images2, "images2", 3)]
-                rig = calibration.calibrate_rig(sets, board, square, model=camera_model, device=device)  # ty: ignore[invalid-argument-type]
+                rig = calibration.calibrate_rig(sets, spec, square, model=camera_model, device=device)  # ty: ignore[invalid-argument-type]
                 cal, corners = rig, rig.corners[0]
                 out = {"cameras": [_camera(c) for c in rig.cameras], "rms": rig.rms}
                 out |= {"camera_rms": rig.camera_rms.tolist(), "used": rig.used.tolist()}
@@ -122,11 +168,16 @@ class CalibrateBoard(_Node):
                 name = "camchain" if save_as == "kalibr" else "stereo" if images2 is not None else "camera"
                 path = Path(_folder("output")) / f"fastforks_{name}_{save_as}.yaml"  # replaced by the next run
                 out["file"] = str(cal.save(path, save_as))  # ty: ignore[invalid-argument-type]
-        cols, rows_ = board
         shown = []
         for img, c in zip(first, corners, strict=True):
-            quad = np.zeros((0, 4, 2)) if c is None else c[[0, cols - 1, cols * rows_ - 1, cols * (rows_ - 1)]][None]
-            shown.append(convert.draw_quads(img, torch.from_numpy(quad).float(), width=3))
+            if c is None:
+                quad, width = np.zeros((0, 4, 2)), 3
+            elif isinstance(spec, calibration.Charuco):  # a small box per corner found
+                box = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]]) * max(2.0, img.shape[1] / 200)
+                quad, width = c[np.isfinite(c[:, 0])][:, None] + box, 1
+            else:
+                quad, width = c[[0, columns - 1, columns * rows - 1, columns * (rows - 1)]][None], 3
+            shown.append(convert.draw_quads(img, torch.from_numpy(quad).float(), width=width))
         return convert.to_image(shown, _out_device()), convert.to_json(out)
 
 
