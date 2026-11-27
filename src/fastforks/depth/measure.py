@@ -145,7 +145,9 @@ def measure(  # noqa: PLR0913 - the source, the object and the options
         length, width = sorted((float(box.size[0]), float(box.size[1])), reverse=True)
         above = support.distance(p.float()).double().clamp_min(0)
         height = float(above.max())
-        volume = float((above * (patch @ support.normal.double()).abs()).sum())
+        # signed footprint: a patch facing the camera points along -patch; noise on the side walls cancels, and a
+        # visible underside takes away the air below it
+        volume = max(0.0, float((above * -(patch @ support.normal.double())).sum()))
     return Measurement(
         points,
         obj,
