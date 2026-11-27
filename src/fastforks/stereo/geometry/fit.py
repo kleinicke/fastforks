@@ -6,6 +6,7 @@ examples are in `fastforks.stereo.geometry`.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import torch
@@ -416,7 +417,8 @@ def oriented_box(
         points: `[N, 3]` or a point map `[H, W, 3]`; non-finite points are ignored.
         mask: Optional bool `[N]` / `[H, W]`: the points to enclose.
         up: Optional unit vector `[3]` (e.g. a floor `Plane.normal`): one box axis is kept along it, the other two
-            are the principal axes of the points projected on the floor (a box standing on the plane).
+            are the edges of the smallest rectangle around the points projected on the floor (a box standing on
+            the plane; `size[0] >= size[1]`).
 
     Returns:
         The `OrientedBox` (tight along its axes: every point is inside).
@@ -436,10 +438,10 @@ def oriented_box(
     else:
         u = _points(up, "up").to(q).reshape(3)
         u = u / u.norm().clamp_min(1e-300)
-        flat = d - (d @ u)[:, None] * u
-        vecs = torch.linalg.eigh(flat.T @ flat).eigenvectors
-        e1 = vecs[:, 2] - (vecs[:, 2] @ u) * u
-        e1 = e1 / e1.norm().clamp_min(1e-300)
+        a = torch.linalg.eigh(torch.eye(3, dtype=q.dtype, device=q.device) - torch.outer(u, u)).eigenvectors[:, 1:].T
+        xy = d @ a.T  # the points on the floor, in a basis of it
+        c2, s2 = _footprint(xy)
+        e1 = c2 * a[0] + s2 * a[1]
         axes = torch.stack((e1, torch.linalg.cross(u, e1), u))
     if torch.linalg.det(axes) < 0:
         axes[2] = -axes[2]
@@ -453,6 +455,35 @@ def oriented_box(
         if torch.linalg.det(axes) < 0:
             axes[2] = -axes[2]
     return OrientedBox(center.float(), axes.float(), size.float())
+
+
+def _footprint(xy: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """`(cos, sin)` of the long edge of the smallest-area rectangle around `[N, 2]` points.
+
+    A grid of angles over a quarter turn, then a finer one around the best (error below 0.01 degrees); the optimum of
+    the area is at a hull edge, which a principal axis misses when the visible points are lopsided (one side seen).
+    Points inside the polygon of the extreme points in 16 directions cannot touch the rectangle and are dropped first.
+    """
+    t = torch.arange(16, dtype=xy.dtype, device=xy.device) * (math.pi / 8)
+    poly = xy[(xy @ torch.stack((t.cos(), t.sin()))).argmax(0)]  # convex, counter-clockwise
+    inside = torch.ones(xy.shape[0], dtype=torch.bool, device=xy.device)
+    for a, b in zip(poly, poly.roll(-1, 0), strict=True):
+        e, rel = b - a, xy - a
+        inside &= e[0] * rel[:, 1] - e[1] * rel[:, 0] > 0
+    xy = xy[~inside]
+    best = torch.zeros((), dtype=xy.dtype, device=xy.device)
+    for half, n in ((math.pi / 4, 180), (math.pi / 360, 100)):
+        t = best + torch.linspace(-half, half, n, dtype=xy.dtype, device=xy.device)
+        rot = torch.stack((t.cos(), t.sin()), 1)  # [n, 2] edge directions
+        p, r = xy @ rot.T, xy @ torch.stack((-t.sin(), t.cos()), 1).T
+        ext_p = p.amax(0) - p.amin(0)
+        ext_r = r.amax(0) - r.amin(0)
+        best = t[(ext_p * ext_r).argmin()]
+    p = xy @ torch.stack((best.cos(), best.sin()))
+    r = xy @ torch.stack((-best.sin(), best.cos()))
+    if p.amax() - p.amin() < r.amax() - r.amin():  # the long edge first
+        best = best + math.pi / 2
+    return best.cos(), best.sin()
 
 
 # ---------------------------------------------------------------------------------------------------------------------
