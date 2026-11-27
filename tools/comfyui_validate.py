@@ -46,7 +46,7 @@ NEW += ("Stitch", "Stabilize", "Measure", "TwoPhotoDepth")  # the pipeline nodes
 # Localize / Change detection: (matcher, retrieval or align); Curate: its default only (one embedding per image)
 LOCALIZE = (("aliked-lightglue", "megaloc"), ("loma-b", "megaloc"))
 CHANGES = (("aliked-lightglue", "homography"), ("romav1", "warp"))
-VIDEO = ("TrackSegment", "TrackPoses", "Anonymize")  # two model dropdowns each: one case with the defaults
+VIDEO = ("TrackSegment", "TrackPoses", "Anonymize", "RemoveObjects")  # several model dropdowns: one default case
 MAX_WEIGHTS = 8e9  # bytes: larger models are skipped (the 14 GB host cap of the unit, weights staged on the host)
 HEAVY_WEIGHTS = 2e9  # bytes: a case that may take long starts only as the first case of a process
 HEAVY_NODES = ("SfM", "VolumeSegment", "Multiview", "MultiviewMesh", "VideoScene", "VolumePost")
@@ -369,6 +369,8 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0912, PLR0
         from PIL import Image  # noqa: PLC0415
 
         clip = _image(*(np.asarray(Image.open(f).convert("RGB")) for f in sorted(HIKE.glob("*.jpg"))[:12]))
+        if node == "RemoveObjects":
+            return kw | {"frames": clip, "text": "person, backpack"}
         return kw | ({"images": clip, "video": True} if node == "Anonymize" else {"frames": clip})
     kw |= {"model": case["label"], "backend": "auto", "dtype": "auto"}
     coffee, astro = _sk("coffee"), _sk("astronaut")
@@ -406,6 +408,10 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0912, PLR0
             kw["classes"] = OPEN_VOCAB
     elif node == "Upscale":
         kw["image"] = _image(np.ascontiguousarray(astro[100:228, 150:278]))
+    elif node in {"Refocus", "Relight", "Parallax"}:
+        kw["image"] = _image(coffee)
+        if node == "Parallax":
+            kw["frames"] = 12
     elif node == "Inpaint":
         kw |= {"image": _image(astro), "mask": _mask(512, 512, (300, 300, 380, 380))}
     elif node == "OCR":

@@ -8,6 +8,7 @@ result = model("photo.png")  # tile=512 for large images
 result.image  # [3, 4H, 4W] float32 RGB in [0, 1]
 
 model = restoration.load("4x-UltraSharp.pth")  # a checkpoint file of a supported architecture (spandrel formats)
+restoration.remove_objects("clip/frames", text="person").frames  # video object removal (flow + LaMa)
 ```
 """
 
@@ -20,13 +21,16 @@ from fastforks.restoration._api import (
     load,
     model_card,
 )
+from fastforks.restoration.remove import RemovedVideo, remove_objects
 
 __all__ = [
+    "RemovedVideo",
     "RestorationModel",
     "RestorationResult",
     "list_models",
     "load",
     "model_card",
+    "remove_objects",
 ]
 
 __getattr__ = renamed_attributes(__name__, OLD_TASK_NAMES)  # the shared types: `fastforks.<Name>`

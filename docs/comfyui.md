@@ -101,6 +101,10 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Localize photos in an SfM model | retrieval (or `none`: all model photos) and matcher dropdowns: IMAGE batch (new photos of the scene), `model_path` (a COLMAP model folder, e.g. Structure from motion's output), `images_folder` (the model's photos), `references`, `ransac_px`, `focal_px` (0 = the model's camera); no MLX path | STRING (JSON pose per photo) |
 | Change detection | matcher and features (DINOv2, ..., or `none`: colour only) dropdowns: `before`, `after` IMAGE (one photo each), `align` `homography` (same standpoint or a flat scene) / `warp` (a moved camera, dense matcher) / `none`, `threshold` (0 = Otsu), `min_area` (share of the image), `max_size`; no MLX path | MASK (`mask`: changed regions), MASK (`score` 0-1), IMAGE (`preview`: changes tinted and boxed), IMAGE (`aligned`: the second photo warped onto the first), STRING (JSON boxes) |
 | Curate image folder | DINOv2, SigLIP2, ... (one embedding per image): `images_folder`, `duplicate` (cosine), `neighbours`, `outlier_z`, `copy_kept`; never deletes or moves the input files; no MLX path | STRING (JSON report), STRING (output folder with `curation.json`, `keep.txt`, `duplicates.txt`, `outliers.txt`, with `copy_kept` a `keep/` copy) |
+| Refocus photo | depth model (Depth Anything v2, MoGe-2, ...): IMAGE, `focus` (a pixel `x,y`, a nearness 0-1, or empty: the subject or the centre), `aperture` (blur radius per unit of nearness, share of the image diagonal), `highlights` (bokeh boost of bright spots), optional subject MASK (kept sharp) | IMAGE (refocused), MASK (`nearness`: 1 = nearest) |
+| Relight photo | normals or depth model (MoGe-2 normal, Lotus, StableNormal, ...): IMAGE, light direction `light_x` / `light_y` / `light_z` (camera axes: x right, y down, z forward; -1 = from the camera), `strength`, `ambient`, `soft` (0 = Lambert, 1 = wrapped half-Lambert), `color` (`r, g, b`); no cast shadows | IMAGE (relit), MASK (`shading`), IMAGE (normals as colours) |
+| Parallax clip from a photo | metric depth model (MoGe-2, Depth Anything 3 metric, ...) and inpaint (LaMa) dropdowns: one IMAGE, `path` `orbit` / `dolly` / `dolly_zoom`, `frames`, `amount` (camera move, share of the median depth), `fill` `stretch` / `inpaint` | IMAGE batch (frames), MASK batch (`holes`: no pixel rendered there), STRING (JSON cameras) |
+| Remove video objects | flow (SEA-RAFT, NeuFlow v2, ...), inpaint (LaMa), segmenter (SAM 2.1) and detector (Grounding DINO, ...) dropdowns: IMAGE batch (frames of one video), one of `text` (classes), `box` (`x1,y1,x2,y2` on frame 0), `points` (`x,y; ...` on frame 0) or the MASK input (one mask for frame 0, or one per frame: then no segmenter), `dilate` (px), `max_size` (working size, 0 = full) | IMAGE batch (object removed, other pixels unchanged), MASK batch (removed pixels), MASK batch (`inpainted`: filled by LaMa, the rest copied from other frames) |
 
 Every node has `model`, `backend` and `dtype`. `dtype` `auto` is what fastforks picks for the backend: float32 for
 `portable`, the kernels' own dtype for `kernels` (often float16), and on a Mac the fastest validated one measured for
@@ -167,6 +171,7 @@ STRING outputs with data are JSON. Coordinates are pixels of the input image, `x
 | Multi-view mesh, Video to 3D scene | `cameras` | as Multi-view scene; for a video `views` are the keyframes' frame indices and the world is the first keyframe's camera |
 | Track and segment objects | `tracks` | per frame a list of `{id, box, score, class_name, held}`: `id` stays the same for one object through the clip (1, 2, ...), `held` true where the detector missed it and the box is the tracker's prediction |
 | Track poses | `keypoints` | per frame a list of `{id, box, keypoints: {name: [x, y, score]}}` (smoothed), `id` as Track and segment objects |
+| Parallax clip from a photo | `cameras` | `{size, poses, intrinsics}`: `size` `[w, h]`, per frame the 4x4 pose that moves points from the photo's camera into the frame's camera (OpenCV axes, frame 0 the identity) and its 3x3 intrinsics in pixels |
 | Track poses | `openpose` | per frame `{version, people, canvas_width, canvas_height}`, `people` a list of `{person_id: [id], pose_keypoints_2d: [x, y, c, ...]}` (BODY_18 order; 133-keypoint models also `face_keypoints_2d`, `hand_left_keypoints_2d`, `hand_right_keypoints_2d`); points below `keypoint_threshold` are `0, 0, 0` |
 | Anonymize faces | `faces` | per image a list of covered face boxes `[x0, y0, x1, y1]` (before `margin`; with `video` including held faces the detector missed) |
 | Localize photos in an SfM model | `poses` | per photo `{ok, R, t, center, K, intrinsics, num_matches, num_inliers, references, seconds}`: `R` (3x3) and `t` world-to-camera (`x_cam = R x + t`, COLMAP / OpenCV axes), `center` the camera position in model units, `K` the 3x3 intrinsics used and `intrinsics` where they came from (`given`, `model camera <id>` or `guess`), `references` the matched model photos `{name, score, matches}` (`matches`: their 2D-3D matches); `ok` false (`R` the identity) with fewer than 12 inliers |
@@ -276,7 +281,7 @@ ComfyUI from git run the nodes at the same speed.
 
 ## Example workflows
 
-`integrations/comfyui/workflows/` holds twenty-three workflows. The first ten put competing models (and, in the second
+`integrations/comfyui/workflows/` holds twenty-four workflows. The first ten put competing models (and, in the second
 one, backends) side by side on one input, so you can swap the `model` / `backend` dropdown or bypass a branch and
 compare: depth, backend comparison, background removal, prompted segmentation, detection, pose, 4x upscaling, frame
 interpolation, stereo and optical flow. The next four show line art / edges, inpainting (object removal from a click,
@@ -292,14 +297,14 @@ people and objects: detection, pose), `small.png` (a small image to upscale), `c
 frames of a video: interpolation, optical flow, segmenting like a reference, video matting, stabilizing, depth
 from two photos, multi-view mesh, tracking), `before.png` / `after.png` (one place from about the same spot at two times: change detection), `sfm_query.png` (a new photo of the structure-from-motion scene), `pano0.png` .. `pano2.png` (overlapping photos from one spot), `video_frames/`
 (a folder of video frames) and `stereo_left.png` / `stereo_right.png` (a rectified stereo pair). Start with w02 Backend Compare to try either pack with `example.png`
-and ComfyUI's built-in nodes. Six of the twenty-three also carry branches with another
+and ComfyUI's built-in nodes. Six of the twenty-four also carry branches with another
 pack's nodes for comparison (comfyui_controlnet_aux, ComfyUI-RMBG, ComfyUI-segment-anything-2,
 ComfyUI-Frame-Interpolation); without that pack ComfyUI marks those nodes as missing: delete them or install the
 pack. The upscaling one compares with ComfyUI's own upscale-model node, which needs a file in
 `models/upscale_models`. The backend comparison uses the three backends every platform lists and a model both packs
 have, so it loads everywhere. `make_workflows.py` regenerates them from a running server's `/object_info`.
 
-The fourth entry of the `backend` dropdown, `mlx`, is Apple's MLX instead of MPS (Apple silicon only; with our Metal kernels where the family's port has them and they are faster). A model without an MLX port fails with a message; Structure from motion, Stitch panorama, Stabilize video, Measure objects, Depth from two photos, Track and segment objects, Track poses, Anonymize faces, Localize photos in an SfM model, Change detection and Curate image folder have no `mlx` entry (their matching, geometry or tracking run in PyTorch). Every new input size compiles once on MLX, so its first call is slow; `auto` already picks MLX where it wins. With `dtype` on `auto`, `mlx` runs in the fastest mode and dtype measured on the Mac (often float16, goldens checked).
+The fourth entry of the `backend` dropdown, `mlx`, is Apple's MLX instead of MPS (Apple silicon only; with our Metal kernels where the family's port has them and they are faster). A model without an MLX port fails with a message; Structure from motion, Stitch panorama, Stabilize video, Measure objects, Depth from two photos, Track and segment objects, Track poses, Anonymize faces, Localize photos in an SfM model, Change detection, Curate image folder, Refocus photo, Relight photo, Parallax clip from a photo and Remove video objects have no `mlx` entry (their matching, geometry or tracking run in PyTorch). Every new input size compiles once on MLX, so its first call is slow; `auto` already picks MLX where it wins. With `dtype` on `auto`, `mlx` runs in the fastest mode and dtype measured on the Mac (often float16, goldens checked).
 
 ### Comparison branches from other ComfyUI packs
 
