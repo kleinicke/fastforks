@@ -20,7 +20,7 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Stabilize: optical flow follows the camera through the frames (clip0.png .. clip3.png), the smoothed path is applied and the borders are cropped. Depth from two photos: two shots of one scene from a step apart (here the first and last frame) are matched, rectified and run through a stereo net; give focal_px and the baseline for metric depth and a point cloud."
+    "Stabilize: optical flow follows the camera through the frames (clip0.png .. clip3.png), the smoothed path is applied and the borders are cropped. Depth from two photos: two shots of one scene from a step apart (here the first two frames) are matched, rectified and run through a stereo net; give focal_px and the baseline for metric depth and a point cloud."
    ]
   },
   {
@@ -81,7 +81,8 @@
      "name": "IMAGE",
      "type": "IMAGE",
      "links": [
-      2
+      2,
+      11
      ],
      "slot_index": 0
     },
@@ -155,8 +156,7 @@
      "name": "IMAGE",
      "type": "IMAGE",
      "links": [
-      6,
-      11
+      6
      ],
      "slot_index": 0
     },
@@ -596,7 +596,7 @@
   ],
   [
    11,
-   5,
+   3,
    0,
    12,
    1,

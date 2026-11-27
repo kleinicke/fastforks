@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 MESH_FORMATS = ("glb", "ply", "obj", "stl")
 _GLB_UP = torch.tensor([1.0, -1.0, -1.0])  # OpenCV axes (y down, z forward) -> glTF's y up
+_MODEL_3D_TIP = "The mesh file for Preview 3D (Advanced), Save 3D and other 3D nodes."
 _PREVIEWS = 16  # depth maps the video node previews (evenly spaced keyframes)
 _TIPS = {
     "voxel_size": "Voxel edge in the model's world units (0: the longest side of the scene / 256). Smaller: finer and"
@@ -48,6 +49,15 @@ def save_mesh(mesh: Mesh, filename_prefix: str, default: str, fmt: str) -> str:
     return str(path)
 
 
+def file_3d(path: str) -> object:
+    """The written mesh as ComfyUI's FILE_3D (for Preview 3D (Advanced) and Save 3D); the path on older ComfyUI."""
+    try:
+        from comfy_api.latest import Types  # noqa: PLC0415 - ComfyUI's, only inside ComfyUI
+    except ImportError:
+        return path
+    return Types.File3D(path) if hasattr(Types, "File3D") else path
+
+
 def _cameras(r: multiview.MultiViewResult) -> str:
     return convert.to_json(
         {"kind": r.kind, "views": list(r.views), "intrinsics": r.intrinsics, "cam_to_world": r.cam_to_world}
@@ -63,9 +73,14 @@ class MultiviewMesh(_Node):
         " ComfyUI's output folder. Also gives the depth maps (near = white) and the cameras as JSON, as Multi-view"
         " scene does. The mesh is in the reference view's camera frame and the model's units."
     )
-    RETURN_TYPES = ("IMAGE", "STRING", "STRING")
-    RETURN_NAMES = ("depth", "cameras", "mesh_path")
-    OUTPUT_TOOLTIPS = ("A 0-1 gray preview (near = white), one scale for all views: not metric values.", "", "")
+    RETURN_TYPES = ("IMAGE", "STRING", "STRING", "FILE_3D")
+    RETURN_NAMES = ("depth", "cameras", "mesh_path", "model_3d")
+    OUTPUT_TOOLTIPS = (
+        "A 0-1 gray preview (near = white), one scale for all views: not metric values.",
+        "",
+        "",
+        _MODEL_3D_TIP,
+    )
     TASK = "multiview"
     DEFAULT = "vggt-1b"
     COMMERCIAL_DEFAULT = "mapanything-apache"
@@ -124,7 +139,7 @@ class MultiviewMesh(_Node):
         smooth: int,
         format: str,  # noqa: A002 - the widget's name
         filename_prefix: str,
-    ) -> tuple[torch.Tensor, str, str]:
+    ) -> tuple[torch.Tensor, str, str, object]:
         """Reconstruct the views, fuse their depth and write the mesh."""
         m = load(model, backend, dtype)
         n = images.shape[0]
@@ -151,7 +166,7 @@ class MultiviewMesh(_Node):
         cameras = _cameras(r)
         del r, mesh
         _mm().soft_empty_cache()
-        return depth, cameras, path
+        return depth, cameras, path, file_3d(path)
 
 
 class _Checked:
@@ -186,13 +201,14 @@ class VideoScene(_Node):
         " training and / or a fused mesh into ComfyUI's output folder; gives the cameras of the keyframes as JSON and"
         " a depth preview of up to 16 of them. Everything is in the first keyframe's camera frame."
     )
-    RETURN_TYPES = ("IMAGE", "STRING", "STRING", "STRING")
-    RETURN_NAMES = ("depth", "cameras", "scene_path", "mesh_path")
+    RETURN_TYPES = ("IMAGE", "STRING", "STRING", "STRING", "FILE_3D")
+    RETURN_NAMES = ("depth", "cameras", "scene_path", "mesh_path", "model_3d")
     OUTPUT_TOOLTIPS = (
         "Up to 16 evenly spaced keyframes, 0-1 gray (near = white), one scale for all: not metric values.",
         "JSON: kind, views (the keyframes' frame indices), intrinsics, cam_to_world (OpenCV axes).",
         "",
         "",
+        _MODEL_3D_TIP + " Empty without a mesh.",
     )
     TASK = "multiview"
     DEFAULT = "vggt-1b"
@@ -278,7 +294,7 @@ class VideoScene(_Node):
         filename_prefix: str,
         frames: torch.Tensor | None = None,
         frames_folder: str = "",
-    ) -> tuple[torch.Tensor, str, str, str]:
+    ) -> tuple[torch.Tensor, str, str, str, object]:
         """Pick the keyframes, reconstruct them window by window and write the scene and the mesh."""
         if frames is None:
             folder = convert.resolve_path(frames_folder, "frames_folder", kind="folder")
@@ -315,7 +331,7 @@ class VideoScene(_Node):
         cameras = _cameras(r)
         del r
         _mm().soft_empty_cache()
-        return depth, cameras, scene_path, mesh_path
+        return depth, cameras, scene_path, mesh_path, file_3d(mesh_path) if mesh_path else None
 
 
 NODES = (
