@@ -161,7 +161,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 ## Classification
 
-101 models; size 224x224.
+102 models; size 224x224.
 
 - Fastest: [`squeezenet1_1`](models/classification.md#squeezenet) (0.4 ms).
 - Fastest commercially usable: [`squeezenet1_1`](models/classification.md#squeezenet) (0.4 ms).
@@ -269,6 +269,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`coatnet_rmlp_2_rw_384`](models/classification.md#coatnet) | yes | – | 14.0 | 12.9 (384x384) | 1.1x vs portable | 300 |
 | [`eva02_large_patch14_448`](models/classification.md#eva-02) | yes | 32.1 (224x224) | 18.2 | 14.1 | 2.3x vs original (224x224) | 652 |
 | [`wd-eva02-large-tagger-v3`](models/classification.md#wd-tagger-v3) | yes | – | 18.3 | 14.1 (448x448) | 1.3x vs portable | 687 |
+| [`pplcnet-doc-ori`](models/classification.md#pp-lcnet-doc-orientation) | yes | – | – | – | – | – |
 
 ## Segmentation
 
@@ -754,7 +755,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 ## Restoration
 
-32 models; size 512x512.
+33 models; size 512x512.
 
 - Fastest: [`span-x4`](models/restoration.md#span) (14.6 ms).
 - Fastest commercially usable: [`span-x4`](models/restoration.md#span) (14.6 ms).
@@ -793,6 +794,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`hat-x4`](models/restoration.md#hat) | yes | 3038.2 (512x512) | 1595.9 | 1426.7 | 2.1x vs original (512x512) | 2298 |
 | [`seedvr2-3b`](models/restoration.md#seedvr2) | yes | 13150.0 (512x512) | 2365.3 | 2364.8 | 5.6x vs original (512x512) | 3453 |
 | [`seedvr2-7b`](models/restoration.md#seedvr2) | yes | OOM (512x512) | 2787.4 | 2780.8 | 1.0x vs portable | 3715 |
+| [`uvdoc`](models/restoration.md#uvdoc) | yes | – | – | – | – | – |
 
 ## Volume
 

@@ -98,7 +98,8 @@ def read(program: Path, params: Path) -> dict[str, np.ndarray]:
 
 
 def _key(name: str) -> tuple[str, int, str]:
-    m = re.fullmatch(r"(.*)_(\d+)\.(\w+)", name)
+    # Paddle's dynamic-to-static export may append `_deepcopy_<n>` to a name (`conv2d_3.w_0_deepcopy_17`)
+    m = re.fullmatch(r"(.*)_(\d+)\.(\w+?)(?:_deepcopy_\d+)?", name)
     if m is None:
         msg = f"unexpected Paddle parameter name {name!r}"
         raise ValueError(msg)

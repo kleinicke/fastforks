@@ -514,3 +514,15 @@ name = "YouTube-VIS 2021 (video instance segmentation)"
 licence = "not stated"  # the official page (read 2026-11-15) states no licence or terms
 commercial = "unclear"
 url = "https://youtube-vos.org/dataset/vis/"
+
+[doc3d]
+name = "Doc3D (synthetic rendered documents with 3-D shape, Stony Brook)"
+licence = "MIT"  # the repository's licence (read 2026-11-27); the README states no separate data terms, its textures come from several sources
+commercial = "unclear"
+url = "https://github.com/cvlab-stonybrook/doc3D-dataset"
+
+[uvdoc]
+name = "UVDoc dataset (pseudo-photorealistic deformed documents, ETH Zurich IGL)"
+licence = "MIT"  # the repository's licence (read 2026-11-27); the README states no separate data terms
+commercial = "unclear"
+url = "https://github.com/tanguymagne/UVDoc-Dataset"

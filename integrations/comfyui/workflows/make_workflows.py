@@ -832,8 +832,10 @@ def w23_localize_changes_curate() -> WF:
     y = 1320
     cur = g.add("FastforksCurate", 380, y, size=(330, 330), images_folder="sfm_photos")
     g.add("PreviewAny", 740, y, size=(300, 200), source=(cur, 0), title="report")
+    return g
 
 
+@wf
 def w24_photo_effects_remove() -> WF:
     """Example 24: refocus, relight and a parallax clip from one photo; an object removed from a video."""
     g = WF()
@@ -861,6 +863,28 @@ def w24_photo_effects_remove() -> WF:
     rm = g.add("FastforksRemoveObjects", 600, y, size=(330, 420), frames=(b, 0), text="person")
     preview(g, rm, 960, y)
     preview(g, rm, 960, y + 360, slot=1, mask=True)
+    return g
+
+
+@wf
+def w25_scan_document_codes() -> WF:
+    """Example 25: a photo of a page scanned (found, rectified, upright, read); barcodes / QR codes decoded."""
+    g = WF()
+    note(
+        g,
+        "A photo of a document page (example.png): Scan document finds the page (BiRefNet lite), rectifies its "
+        "perspective, turns it upright (PP-LCNet) and reads it (PP-OCRv5). Switch on dewarp for curved pages (UVDoc), "
+        "clean = binarize for a black-on-white page, codes for the barcodes on it. Scan codes decodes barcodes and QR "
+        "/ Data Matrix codes in any image on the CPU (tapirscan: pip install tapirscan).",
+    )
+    img = load(g, "example.png", 0, 0)
+    sc = g.add("FastforksScanDocument", 380, 0, size=(330, 380), image=(img, 0))
+    preview(g, sc, 740, 0)
+    g.add("PreviewAny", 1070, 0, size=(300, 200), source=(sc, 1), title="text")
+    g.add("PreviewAny", 1070, 240, size=(300, 200), source=(sc, 2), title="scan")
+    cd = g.add("FastforksScanCodes", 380, 440, size=(330, 220), image=(img, 0))
+    preview(g, cd, 740, 440)
+    g.add("PreviewAny", 1070, 480, size=(300, 160), source=(cd, 1), title="codes")
     return g
 
 

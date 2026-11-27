@@ -1389,3 +1389,106 @@ def test_remove_objects_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None
         mod.RemoveObjects().run(frames=frames, mask=soft[:2], **kw)
     with pytest.raises(ValueError, match="two frames"):
         mod.RemoveObjects().run(frames=frames[:1], mask=soft[:1], **kw)
+
+
+def _scan(pack: Any, monkeypatch: pytest.MonkeyPatch, models: dict[str, Any]) -> Any:  # noqa: F811
+    """The scan module: `load(label, ...)` returns `models[label]` and records the label."""
+    mod = pack.nodes_scan if hasattr(pack, "nodes_scan") else pack.nodes.nodes_scan
+    loads: list[str] = []
+
+    def load(label: str, *_args: Any) -> Any:
+        loads.append(label)
+        return models[label]
+
+    monkeypatch.setattr(sys.modules[mod._Pipeline.__module__], "load", load)
+    monkeypatch.setattr(mod, "each", lambda n, fn: [fn(i) for i in range(n)])
+    mod.loads = loads
+    return mod
+
+
+def test_scan_nodes_inputs(pack: Any) -> None:  # noqa: F811
+    """Scan document / Scan codes: a tooltip on every input and output, commercial default models in both packs."""
+    for key in ("ScanDocument", "ScanCodes"):
+        node = pack.NODE_CLASS_MAPPINGS[f"Fastforks{key}"]
+        assert key in pack.commercial.NODE_CLASS_MAPPINGS[f"Fastforks{key}"].__name__
+        spec = node.INPUT_TYPES()
+        assert all("tooltip" in opts for part in spec.values() for _, opts in part.values()), key
+        assert len(node.OUTPUT_TOOLTIPS) == len(node.RETURN_TYPES)
+    doc = pack.NODE_CLASS_MAPPINGS["FastforksScanDocument"]
+    assert "mlx" not in doc.INPUT_TYPES()["required"]["backend"][0]
+    mod = pack.nodes_scan if hasattr(pack, "nodes_scan") else pack.nodes.nodes_scan
+    for mid in (doc.DEFAULT, mod.FINDER, mod.FLATTENER, mod.TURNER, mod.DENOISER):
+        assert pack.nodes.commercial(mid), mid
+
+
+def _read(texts: list[str]) -> Any:
+    """An OCR model's call that reports one box per text, one row each."""
+
+    def read(_x: torch.Tensor) -> Any:
+        quads = [[[4, 4 + 20 * i], [40, 4 + 20 * i], [40, 16 + 20 * i], [4, 16 + 20 * i]] for i in range(len(texts))]
+        return SimpleNamespace(
+            boxes=torch.tensor(quads, dtype=torch.float32).reshape(-1, 4, 2),
+            texts=texts,
+            scores=torch.full((len(texts),), 0.9),
+        )
+
+    return read
+
+
+class _Fn:
+    device = torch.device("cpu")
+
+    def __init__(self, fn: Any) -> None:
+        self.fn = fn
+
+    def __call__(self, x: Any) -> Any:
+        return self.fn(x)
+
+
+def test_scan_document_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Two photos: page found (the bright quad), turned 180 degrees, read; the pages resized to one batch; JSON."""
+    h, w = 64, 80
+    alpha = torch.zeros(h, w)
+    alpha[8:56, 10:70] = 1
+    finder = _Fn(lambda _x: SimpleNamespace(alpha=alpha))
+    turned = SimpleNamespace(logits=torch.tensor([0.0, 0.0, 3.0, 0.0]), class_names=("0", "90", "180", "270"))
+    turner = _Fn(lambda _x: turned)
+    models = {"ppocrv5-mobile": _Fn(_read(["hello", "world"])), "birefnet-lite": finder, "pplcnet-doc-ori": turner}
+    mod = _scan(pack, monkeypatch, models)
+    image = torch.full((2, h, w, 3), 0.2)
+    image[:, 8:56, 10:70] = 0.9
+    kw = {"model": "ppocrv5-mobile", "backend": "auto", "dtype": "auto", "dewarp": False, "codes": False}
+    page, text, js = mod.ScanDocument().run(image=image, find_page=True, fix_rotation=True, clean="binarize", **kw)
+    assert mod.loads == ["ppocrv5-mobile", "birefnet-lite", "pplcnet-doc-ori"]
+    assert page.shape[0] == 2 and page.shape[-1] == 3  # noqa: PT018
+    assert abs(page.shape[1] - 48) <= 1 and abs(page.shape[2] - 60) <= 1  # noqa: PT018 - the page, not the photo
+    assert set(page.unique().tolist()) <= {0.0, 1.0}  # binarised
+    assert text == "hello\nworld\n\nhello\nworld"
+    scans = json.loads(js)
+    assert [s["page_found"] for s in scans] == [True, True]
+    assert scans[0]["rotation"] == 180
+    assert [ln["text"] for ln in scans[0]["lines"]] == ["hello", "world"]
+    mod.loads.clear()
+    _, _, js = mod.ScanDocument().run(image=image[:1], find_page=False, fix_rotation=False, clean="none", **kw)
+    assert mod.loads == ["ppocrv5-mobile"]
+    assert not json.loads(js)[0]["page_found"]
+
+
+def test_scan_codes_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """A QR code and a blank image: outlines drawn on the first, JSON per image, the first value."""
+    pytest.importorskip("tapirscan")
+    cv2 = pytest.importorskip("cv2")
+    mod = _scan(pack, monkeypatch, {})
+    code = cv2.resize(cv2.QRCodeEncoder.create().encode("fastforks"), None, fx=4, fy=4, interpolation=cv2.INTER_NEAREST)
+    code = np.pad(code, 16, constant_values=255)
+    image = torch.ones(2, *code.shape, 3)
+    image[0] = torch.from_numpy(code).float().div(255)[..., None]
+    preview, codes, first = mod.ScanCodes().run(image=image, formats="common", effort="medium", line_width=2)
+    assert preview.shape == image.shape
+    found = json.loads(codes)
+    assert [[c["text"] for c in f] for f in found] == [["fastforks"], []]
+    assert found[0][0]["format"] == "QRCode"
+    assert first == "fastforks"
+    green = (preview[0, ..., 1] > 0.9) & (preview[0, ..., 0] < 0.1)
+    assert green.any()
+    torch.testing.assert_close(preview[1], image[1])  # nothing found: unchanged

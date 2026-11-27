@@ -41,8 +41,8 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels import prepare_generic
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.native_depthwise import native_depthwise
+from fastforks.shared.paddle_params import read, state_dict
 
-from . import convert
 from .net import build
 from .net.backbones import _LCBlock, _RepLayer
 from .net.layers import LearnableAffineBlock, freeze_affine
@@ -75,7 +75,7 @@ class Params:
 
 def _net(kind: str, program: Path, params: Path, *, server: bool, classes: int = 0) -> torch.nn.Module:
     net, layers = build(kind, server, classes)
-    arrays = convert.state_dict(convert.read(program, params), layers)
+    arrays = state_dict(read(program, params), layers)
     state = {k: torch.from_numpy(v.copy()) for k, v in arrays.items()}
     load_strict(net, state, f"PP-OCRv5 {kind} weights", not_in_checkpoint=("num_batches_tracked",))
     return net.eval()
