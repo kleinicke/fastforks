@@ -98,6 +98,9 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Localize photos in an SfM model | retrieval (or `none`: all model photos) and matcher dropdowns: IMAGE batch (new photos of the scene), `model_path` (a COLMAP model folder, e.g. Structure from motion's output), `images_folder` (the model's photos), `references`, `ransac_px`, `focal_px` (0 = the model's camera); no MLX path | STRING (JSON pose per photo) |
 | Change detection | matcher and features (DINOv2, ..., or `none`: colour only) dropdowns: `before`, `after` IMAGE (one photo each), `align` `homography` (same standpoint or a flat scene) / `warp` (a moved camera, dense matcher) / `none`, `threshold` (0 = Otsu), `min_area` (share of the image), `max_size`; no MLX path | MASK (`mask`: changed regions), MASK (`score` 0-1), IMAGE (`preview`: changes tinted and boxed), IMAGE (`aligned`: the second photo warped onto the first), STRING (JSON boxes) |
 | Curate image folder | DINOv2, SigLIP2, ... (one embedding per image): `images_folder`, `duplicate` (cosine), `neighbours`, `outlier_z`, `copy_kept`; never deletes or moves the input files; no MLX path | STRING (JSON report), STRING (output folder with `curation.json`, `keep.txt`, `duplicates.txt`, `outliers.txt`, with `copy_kept` a `keep/` copy) |
+| Track and segment objects | detector (Grounding DINO, OWLv2, ...) and segmenter (SAM 2.1, ...) dropdowns: IMAGE batch (frames of one video), `classes` (comma-separated text), `score_threshold`, `hold` (frames a lost track is kept), `track_id` (0 = all) | IMAGE (preview, one colour per track ID), MASK batch (pixels of `track_id`, or of every track), STRING (JSON tracks) |
+| Track poses | person detector and top-down pose model (RTMPose, ViTPose, DWPose, ...) dropdowns: IMAGE batch, `score_threshold`, One-Euro `min_cutoff` (Hz; 0 = no smoothing) and `beta`, `fps`, `keypoint_threshold`, `line_width` (px) | IMAGE (skeletons drawn), STRING (JSON keypoints with track IDs), STRING (OpenPose JSON, one per frame) |
+| Anonymize faces | face detector (RetinaFace, YuNet) and optional `people` detector (`none` = faces only; RF-DETR Seg covers the person masks, box models the boxes) dropdowns: IMAGE (or batch), `method` `blur` / `pixelate`, `blocks`, `margin` (share of the face box), `score_threshold`, `video` (track faces through the batch) with `hold` (frames a missed face stays covered) | IMAGE (anonymized), MASK (covered pixels), STRING (JSON face boxes) |
 
 Every node has `model`, `backend` and `dtype`. `dtype` `auto` is what fastforks picks for the backend: float32 for
 `portable`, the kernels' own dtype for `kernels` (often float16), and on a Mac the fastest validated one measured for
@@ -165,6 +168,10 @@ STRING outputs with data are JSON. Coordinates are pixels of the input image, `x
 | Localize photos in an SfM model | `poses` | per photo `{ok, R, t, center, K, intrinsics, num_matches, num_inliers, references, seconds}`: `R` (3x3) and `t` world-to-camera (`x_cam = R x + t`, COLMAP / OpenCV axes), `center` the camera position in model units, `K` the 3x3 intrinsics used and `intrinsics` where they came from (`given`, `model camera <id>` or `guess`), `references` the matched model photos `{name, score, matches}` (`matches`: their 2D-3D matches); `ok` false (`R` the identity) with fewer than 12 inliers |
 | Change detection | `changes` | `{width, height, align, homography, matches, threshold, changed_fraction, covered_fraction, boxes, seconds}`: `boxes` a list of `{x0, y0, x1, y1, area, score}` (pixels of `before`, `area` in pixels, `score` the mean change score), `homography` the 3x3 from `before` to `after` pixels (`null` unless `homography`), `covered_fraction` the share of `before` that `after` covers |
 | Curate image folder | `report` | `{model, images, kept, duplicate, outlier_z, groups, outliers, unreadable, seconds, output}`: `groups` lists of near-duplicate paths (the one kept first; `keep.txt` lists every kept path), `outliers` `{path, density}` of the images unlike the rest (`density` the mean cosine to their nearest images), `unreadable` files that are no image, `output` the folder written |
+| Track and segment objects | `tracks` | per frame a list of `{id, box, score, class_name, held}`: `id` stays the same for one object through the clip (1, 2, ...), `held` true where the detector missed it and the box is the tracker's prediction |
+| Track poses | `keypoints` | per frame a list of `{id, box, keypoints: {name: [x, y, score]}}` (smoothed), `id` as Track and segment objects |
+| Track poses | `openpose` | per frame `{version, people, canvas_width, canvas_height}`, `people` a list of `{person_id: [id], pose_keypoints_2d: [x, y, c, ...]}` (BODY_18 order; 133-keypoint models also `face_keypoints_2d`, `hand_left_keypoints_2d`, `hand_right_keypoints_2d`); points below `keypoint_threshold` are `0, 0, 0` |
+| Anonymize faces | `faces` | per image a list of covered face boxes `[x0, y0, x1, y1]` (before `margin`; with `video` including held faces the detector missed) |
 
 Text outputs: Classify writes one line per class (`name: probability`) and a blank line between images; OCR text one
 line per text line and a blank line between images; Tag (comma-separated tags) and NSFW check (`normal` / `nsfw`) one
@@ -277,6 +284,16 @@ and a fixed square), segmenting like a reference, and video matting from a first
 structure from motion from a folder of photos, matching two images and volume segmentation (type your own path in the
 first and last); the last two stitch a panorama and measure a clicked object, and stabilize a clip and take depth from
 two of its frames. The last nine use only fastforks and ComfyUI's own nodes. Copy the `fastforks-w*.json` files into `ComfyUI/user/default/workflows/` (or drag one into
+`integrations/comfyui/workflows/` holds twenty-two workflows. The first ten put competing models (and, in the second
+one, backends) side by side on one input, so you can swap the `model` / `backend` dropdown or bypass a branch and
+compare: depth, backend comparison, background removal, prompted segmentation, detection, pose, 4x upscaling, frame
+interpolation, stereo and optical flow. The next four show line art / edges, inpainting (object removal from a click,
+and a fixed square), segmenting like a reference, and video matting from a first-frame click; the next five show
+structure from motion from a folder of photos, matching two images, volume segmentation with post-processing (clean,
+measure, one mesh per organ), a mesh from a few views and a video to a 3D scene (type your own path or folder in the
+first, third and last); the last two stitch a panorama and measure a clicked object, and stabilize a clip and take
+depth from two of its frames; the last one tracks and segments people in a clip, tracks their poses (OpenPose JSON) and blurs their faces. The last ten use only fastforks and ComfyUI's own nodes. Copy the `fastforks-w*.json`
+files into `ComfyUI/user/default/workflows/` (or drag one into
 the UI; ComfyUI also lists them under the pack's templates). They load these images from ComfyUI's `input` folder;
 only `example.png` ships with ComfyUI, put your own files there under the other names: `scene.png` (a photo with
 people and objects: detection, pose), `small.png` (a small image to upscale), `clip0.png` .. `clip3.png` (consecutive
@@ -294,6 +311,9 @@ people and objects: detection, pose), `small.png` (a small image to upscale), `c
 frames of a moving camera: interpolation, optical flow, segmenting like a reference, video matting, multi-view mesh),
 `video_frames/` (a folder of video frames) and `stereo_left.png` / `stereo_right.png` (a rectified stereo pair). Start with w02 Backend Compare to try either pack with `example.png`
 and ComfyUI's built-in nodes. Six of the nineteen also carry branches with another
+from two photos, multi-view mesh, tracking), `pano0.png` .. `pano2.png` (overlapping photos from one spot), `video_frames/`
+(a folder of video frames) and `stereo_left.png` / `stereo_right.png` (a rectified stereo pair). Start with w02 Backend Compare to try either pack with `example.png`
+and ComfyUI's built-in nodes. Six of the twenty-two also carry branches with another
 pack's nodes for comparison (comfyui_controlnet_aux, ComfyUI-RMBG, ComfyUI-segment-anything-2,
 ComfyUI-Frame-Interpolation); without that pack ComfyUI marks those nodes as missing: delete them or install the
 pack. The upscaling one compares with ComfyUI's own upscale-model node, which needs a file in
@@ -301,6 +321,7 @@ pack. The upscaling one compares with ComfyUI's own upscale-model node, which ne
 have, so it loads everywhere. `make_workflows.py` regenerates them from a running server's `/object_info`.
 
 The fourth entry of the `backend` dropdown, `mlx`, is Apple's MLX instead of MPS (Apple silicon only; with our Metal kernels where the family's port has them and they are faster). A model without an MLX port fails with a message; Structure from motion, Stitch panorama, Stabilize video, Measure objects, Depth from two photos, Localize photos in an SfM model, Change detection and Curate image folder have no `mlx` entry (their matching and geometry run in PyTorch). Every new input size compiles once on MLX, so its first call is slow; `auto` already picks MLX where it wins. With `dtype` on `auto`, `mlx` runs in the fastest mode and dtype measured on the Mac (often float16, goldens checked).
+The fourth entry of the `backend` dropdown, `mlx`, is Apple's MLX instead of MPS (Apple silicon only; with our Metal kernels where the family's port has them and they are faster). A model without an MLX port fails with a message; Structure from motion, Stitch panorama, Stabilize video, Measure objects, Depth from two photos, Track and segment objects, Track poses and Anonymize faces have no `mlx` entry (their matching, geometry or tracking run in PyTorch). Every new input size compiles once on MLX, so its first call is slow; `auto` already picks MLX where it wins. With `dtype` on `auto`, `mlx` runs in the fastest mode and dtype measured on the Mac (often float16, goldens checked).
 
 ### Comparison branches from other ComfyUI packs
 
