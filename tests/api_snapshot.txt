@@ -109,6 +109,7 @@ class fastforks.stereo.geometry.fit.ScaleShift(builtins.object)
 class fastforks.stereo.geometry.fit.Sim3(builtins.object)
 class fastforks.stereo.geometry.mesh.Mesh(fastforks._core.outputs.NumpyOutputs)
 class fastforks.stereo.geometry.rectify.Rectification(builtins.object)
+class fastforks.stereo.geometry.register.Registration(builtins.object)
 class fastforks.stereo.geometry.rig.PointCloud(builtins.tuple)
 class fastforks.stereo.geometry.rig.RectifiedRig(builtins.object)
 class fastforks.stereo.geometry.rig.StereoRig(builtins.object)
@@ -429,12 +430,14 @@ def fastforks.stereo.geometry.fit.ScaleShift.apply(self, values: 'torch.Tensor')
 def fastforks.stereo.geometry.fit.Sim3.apply(self, points: 'torch.Tensor') -> 'torch.Tensor'
 def fastforks.stereo.geometry.fit_plane(points: 'torch.Tensor', *, threshold: 'float', mask: 'torch.Tensor | None' = None, samples: 'int' = 1024) -> 'Plane'
 def fastforks.stereo.geometry.fit_scale_shift(source: 'torch.Tensor', target: 'torch.Tensor', *, mask: 'torch.Tensor | None' = None, shift: 'bool' = True, iterations: 'int' = 10) -> 'ScaleShift'
+def fastforks.stereo.geometry.icp(source: 'torch.Tensor', target: 'torch.Tensor', *, threshold: 'float', init: 'torch.Tensor | None' = None, voxel: 'float | None' = None) -> 'Registration'
 def fastforks.stereo.geometry.marching_cubes(field: 'torch.Tensor | np.ndarray', level: 'float' = 0.0, *, spacing: 'Sequence[float]' = (1.0, 1.0, 1.0), origin: 'Sequence[float]' = (0.0, 0.0, 0.0), mask: 'torch.Tensor | np.ndarray | None' = None, colors: 'torch.Tensor | np.ndarray | None' = None) -> 'Mesh'
 def fastforks.stereo.geometry.mesh.Mesh.remove_islands(self, min_faces: 'int') -> 'Mesh'
 def fastforks.stereo.geometry.mesh.Mesh.save(self, path: 'str | os.PathLike[str]') -> 'None'
 def fastforks.stereo.geometry.mesh.Mesh.smooth(self, iterations: 'int' = 10, strength: 'float' = 0.5) -> 'Mesh'
 def fastforks.stereo.geometry.oriented_box(points: 'torch.Tensor', *, mask: 'torch.Tensor | None' = None, up: 'torch.Tensor | None' = None) -> 'OrientedBox'
 def fastforks.stereo.geometry.read_calib(path: 'str | Path', format: 'CalibFormat | None' = None, *, cameras: 'tuple[int, int] | None' = None, size: 'tuple[int, int] | None' = None, unit: "Literal['m', 'cm', 'mm'] | float | None" = None, right: 'str | Path | None' = None, names: 'tuple[str, str] | None' = None) -> 'StereoRig | RectifiedRig'
+def fastforks.stereo.geometry.read_ply(path: 'str | os.PathLike[str]') -> 'tuple[torch.Tensor, torch.Tensor | None]'
 def fastforks.stereo.geometry.rectify(rig: 'StereoRig', *, size: 'tuple[int, int] | None' = None, focal: 'float | None' = None, alpha: 'float | None' = None, fov_max: 'float' = 120.0) -> 'Rectification'
 def fastforks.stereo.geometry.rectify.Rectification.depth(self, disparity: 'ArrayT', *, euclidean: 'bool' = False, view: 'View' = 'left') -> 'ArrayT'
 def fastforks.stereo.geometry.rectify.Rectification.maps(self, device: 'str | torch.device' = 'cpu') -> 'tuple[torch.Tensor, torch.Tensor]'
@@ -443,6 +446,8 @@ def fastforks.stereo.geometry.rectify.Rectification.prepare(self, device: 'str |
 def fastforks.stereo.geometry.rectify.Rectification.remap(self, left: 'ArrayT', right: 'ArrayT', *, device: 'str | torch.device | None' = None, return_valid: 'bool' = False) -> 'tuple[ArrayT, ...]'
 def fastforks.stereo.geometry.rectify.Rectification.unrectify(self, depth: 'ArrayT', *, device: 'str | torch.device | None' = None, euclidean: 'bool' = False, view: 'View' = 'left') -> 'ArrayT'
 def fastforks.stereo.geometry.rectify_uncalibrated(fundamental: 'torch.Tensor', points1: 'torch.Tensor', points2: 'torch.Tensor', size: 'tuple[int, int]') -> 'tuple[torch.Tensor, torch.Tensor, tuple[int, int], bool]'
+def fastforks.stereo.geometry.register(source: 'torch.Tensor', target: 'torch.Tensor', *, voxel: 'float | None' = None) -> 'Registration'
+def fastforks.stereo.geometry.register.Registration.apply(self, points: 'torch.Tensor') -> 'torch.Tensor'
 def fastforks.stereo.geometry.rig.RectifiedRig.depth(self, disparity: 'ArrayT', *, euclidean: 'bool' = False, view: 'View' = 'left') -> 'ArrayT'
 def fastforks.stereo.geometry.rig.RectifiedRig.point_cloud(self, disparity: 'ArrayT', *, colors: 'ArrayT | None' = None, frame: 'Frame' = 'rectified', view: 'View' = 'left') -> 'PointCloud'
 def fastforks.stereo.geometry.rig.RectifiedRig.resized(self, size: 'tuple[int, int]') -> 'RectifiedRig'
@@ -1007,6 +1012,11 @@ field fastforks.stereo.geometry.rectify.Rectification.rig: StereoRig
 field fastforks.stereo.geometry.rectify.Rectification.roi_left: tuple[int, int, int, int]
 field fastforks.stereo.geometry.rectify.Rectification.roi_right: tuple[int, int, int, int]
 field fastforks.stereo.geometry.rectify.Rectification.size: tuple[int, int]
+field fastforks.stereo.geometry.register.Registration.R: torch.Tensor
+field fastforks.stereo.geometry.register.Registration.fitness: torch.Tensor
+field fastforks.stereo.geometry.register.Registration.matches: torch.Tensor
+field fastforks.stereo.geometry.register.Registration.rmse: torch.Tensor
+field fastforks.stereo.geometry.register.Registration.t: torch.Tensor
 field fastforks.stereo.geometry.rig.PointCloud.colors: ForwardRef('np.ndarray | torch.Tensor | None')
 field fastforks.stereo.geometry.rig.PointCloud.points: ForwardRef('np.ndarray | torch.Tensor')
 field fastforks.stereo.geometry.rig.PointCloud.valid: ForwardRef('np.ndarray | torch.Tensor')
@@ -1187,6 +1197,7 @@ name fastforks.stereo.geometry.Plane = class fastforks.stereo.geometry.fit.Plane
 name fastforks.stereo.geometry.PointCloud = class fastforks.stereo.geometry.rig.PointCloud
 name fastforks.stereo.geometry.Rectification = class fastforks.stereo.geometry.rectify.Rectification
 name fastforks.stereo.geometry.RectifiedRig = class fastforks.stereo.geometry.rig.RectifiedRig
+name fastforks.stereo.geometry.Registration = class fastforks.stereo.geometry.register.Registration
 name fastforks.stereo.geometry.ScaleShift = class fastforks.stereo.geometry.fit.ScaleShift
 name fastforks.stereo.geometry.Sim3 = class fastforks.stereo.geometry.fit.Sim3
 name fastforks.stereo.geometry.StereoRig = class fastforks.stereo.geometry.rig.StereoRig
@@ -1508,6 +1519,7 @@ property fastforks.stereo.geometry.fit.Sim3.matrix -> torch.Tensor
 property fastforks.stereo.geometry.rectify.Rectification.baseline -> float
 property fastforks.stereo.geometry.rectify.Rectification.f -> float
 property fastforks.stereo.geometry.rectify.Rectification.rectified -> RectifiedRig
+property fastforks.stereo.geometry.register.Registration.matrix -> torch.Tensor
 property fastforks.stereo.geometry.rig.StereoRig.baseline -> float
 property fastforks.tracking._api.TrackingResult.visible -> torch.Tensor | None
 property fastforks.volume._api.VolumeSession.mask -> VolumeMask

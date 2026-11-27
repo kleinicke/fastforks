@@ -52,7 +52,8 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
 - Weight and kernel downloads show a progress bar on the node; Cancel stops a download (nothing is cached).
 - Upscaler and face-restore checkpoints already in `models/upscale_models`, `facerestore_models` or `facedetection` (e.g.
   `RealESRGAN_x4plus.pth`) are used in place when their SHA-256 matches, instead of being downloaded again.
-- Calibrate camera from a chessboard, Merge photos (HDR / focus / burst / clean plate) and Mosaic flat scenes nodes.
+- Calibrate camera from a chessboard, Merge photos (HDR / focus / burst / clean plate), Mosaic flat scenes and
+  Register point clouds nodes.
 - Fourteen example workflows, listed under the pack's templates in ComfyUI's workflow browser (fastforks-commercial:
   thirteen, without video matting).
 
@@ -131,6 +132,13 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
   Focus stacks use a diagonal-Laplacian focus measure with soft selection weights (+1-2 dB), alignment resamples
   bicubic, pyramids use a polyphase Burt-Adelson expand (`results/2026-11-27_photo_stacks_vs_opencv.md` in the
   development repo).
+- Point-cloud registration: `geometry.register` (global, any start pose: FPFH features on a voxel grid, mutual
+  matches, second-order spatial-compatibility consensus, point-to-plane ICP with Tukey weights; all on the GPU) and
+  `geometry.icp` (local refinement); `geometry.read_ply` reads ascii and binary PLY points and colours. On 159 ETH3D
+  scan pairs (3DMatch-like and low-overlap 3DLoMatch-like) against Open3D 0.20 RANSAC (4M iterations) + ICP:
+  recall 0.950 vs 0.931 (low overlap 0.917 vs 0.867), median translation error 0.009 vs 0.022 voxels, 0.16 vs
+  1.01 s per pair (6.4x faster). On the CPU (8 threads) it is 2.9x slower than Open3D (2.17 vs 0.75 s)
+  (`results/2026-11-27_registration_vs_open3d.md` in the development repo).
 
 ### Document scanner and codes
 

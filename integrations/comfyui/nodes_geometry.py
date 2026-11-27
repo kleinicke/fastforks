@@ -1,4 +1,4 @@
-"""Nodes of the geometry tasks: image matching, multi-view reconstruction and depth completion."""
+"""Nodes of the geometry tasks: image matching, multi-view reconstruction, depth completion, cloud registration."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Any
 import torch
 
 import fastforks
+from fastforks.stereo import geometry
 
 from . import convert
 from .nodes import (
@@ -261,9 +262,92 @@ class DepthCompletion(_Node):
         return (convert.to_image(maps, _out_device()),)
 
 
+class RegisterClouds(_Node):
+    """Align two overlapping point clouds (FPFH features, consensus, ICP) and write them as one PLY."""
+
+    DESCRIPTION = (
+        "Finds the rigid transform that moves the source cloud onto the target cloud (two scans, or two Multiview /"
+        " stereo PLY exports of one scene in the same units) without a starting guess; they should overlap by about"
+        " 30 % or more. mode icp only refines clouds that are already roughly aligned. Reads PLY files from ComfyUI's"
+        " input folder and writes the moved source plus the target as one PLY to the output folder."
+    )
+    RETURN_TYPES = ("STRING", "STRING")
+    RETURN_NAMES = ("transform", "path")
+    OUTPUT_TOOLTIPS = (
+        "JSON: matrix 4x4 (target ~ matrix @ source), fitness, rmse, matches (below about 10: unreliable).",
+        "The merged PLY (moved source + target) in the output folder.",
+    )
+    NO_MODEL = "it matches geometric features and refines with ICP"
+    OUTPUT_NODE = True
+    MODES = ("global", "icp")
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
+        """ComfyUI inputs."""
+        tip = "PLY file in ComfyUI's input folder (ascii or binary; faces are ignored)."
+        return {
+            "required": {
+                "source_file": ("STRING", {"default": "source.ply", "tooltip": "The cloud that is moved. " + tip}),
+                "target_file": ("STRING", {"default": "target.ply", "tooltip": "The fixed cloud. " + tip}),
+                "mode": (
+                    list(cls.MODES),
+                    {
+                        "default": "global",
+                        "tooltip": "global: any relative pose; icp: refine clouds that are already roughly aligned"
+                        " (off by less than a few voxels).",
+                    },
+                ),
+                "voxel": (
+                    "FLOAT",
+                    {
+                        "default": 0.0,
+                        "min": 0.0,
+                        "max": 1e6,
+                        "step": 0.001,
+                        "tooltip": "Sampling step in the clouds' units, about 1 % of the scene (0.05 for a room in"
+                        " metres); 0: 1 % of the source's bounding-box diagonal.",
+                    },
+                ),
+                "filename_prefix": (
+                    "STRING",
+                    {"default": "fastforks/registered", "tooltip": "Name of the merged PLY in the output folder."},
+                ),
+            }
+        }
+
+    def run(
+        self, *, source_file: str, target_file: str, mode: str, voxel: float, filename_prefix: str
+    ) -> tuple[str, str]:
+        """Register the clouds and write the merged PLY."""
+        src, src_rgb = geometry.read_ply(convert.resolve_path(source_file, "source_file"))
+        tgt, tgt_rgb = geometry.read_ply(convert.resolve_path(target_file, "target_file"))
+        device = _mm().get_torch_device()
+        with node_errors():
+            a, b = src.to(device, torch.float32), tgt.to(device, torch.float32)
+            if mode == "icp":
+                finite = a[torch.isfinite(a).all(1)]
+                v = voxel or float((finite.max(0).values - finite.min(0).values).norm()) / 100
+                reg = geometry.icp(a, b, threshold=2 * v, voxel=v)
+            else:
+                reg = geometry.register(a, b, voxel=voxel or None)
+        out = {
+            "matrix": reg.matrix.tolist(),
+            "fitness": float(reg.fitness),
+            "rmse": float(reg.rmse),
+            "matches": int(reg.matches),
+        }
+        prefix = convert.output_prefix(filename_prefix, "fastforks/registered")
+        file = convert.unique_path(Path(_folder("output")) / prefix.parent, prefix.name, ".ply")
+        moved = reg.apply(src.to(reg.R.device)).cpu()
+        colors = None if src_rgb is None or tgt_rgb is None else torch.cat([src_rgb, tgt_rgb])
+        geometry.write_ply(file, torch.cat([moved, tgt.float()]), colors, frame="target")
+        return convert.to_json(out), str(file)
+
+
 NODES = (
     ("Match", Match, "Match images ({pack})"),
     ("Multiview", Multiview, "Multi-view scene (VGGT / Pi3, {pack})"),
     ("DepthCompletion", DepthCompletion, "Depth completion ({pack})"),
+    ("RegisterClouds", RegisterClouds, "Register point clouds ({pack})"),
 )
 _ = model_id
