@@ -21,7 +21,7 @@ import torch.nn.functional as tf
 
 from fastforks._core.errors import InputError
 from fastforks._core.outputs import short_repr
-from fastforks.detection._tracks import LOW_SCORE, ByteTracker, box_iou
+from fastforks.detection._tracks import LOW_SCORE, NEW_TRACK_MARGIN, ByteTracker, box_iou
 from fastforks.detection._video import BATCH, as_frames, clip_boxes, query
 
 if TYPE_CHECKING:
@@ -90,10 +90,11 @@ def anonymize(  # noqa: PLR0913 - the images, the models and the look
         method: `"blur"` (smooth) or `"pixelate"` (square cells).
         blocks: Cells across the shorter side of each face or person (>= 2; fewer: stronger).
         margin: Share of the face box size added on every side (the hair and ears; >= 0).
-        score_threshold: Face score from which a face is covered; with `video=True` also ByteTrack's `track_thresh`
-            (weaker detections down to 0.1 extend existing face tracks).
+        score_threshold: Face score from which a face is covered; with `video=True` every such face starts a track
+            and weaker detections down to 0.1 extend existing face tracks.
         video: Track the faces through the images in order and cover missed faces for up to `hold` frames.
-        hold: Frames a tracked face stays covered after its last detection (`video=True`).
+        hold: Frames a tracked face stays covered after its last detection (`video=True`), also a face seen in only
+            one frame.
         mode: Backend of the models loaded from ids.
         device: Device of the models loaded from ids (default: the best available); the images are blurred there.
 
@@ -125,7 +126,8 @@ def anonymize(  # noqa: PLR0913 - the images, the models and the look
     keep = query(person_model, ["person"]) if person_model is not None else (None, None)
     clip = Clip(_images(images), face_model.device)
     size = (clip.shape[-2], clip.shape[-1])
-    bt = ByteTracker(track_thresh=score_threshold, track_buffer=max(30, hold)) if video else None
+    # every covered face starts a track: ByteTrack starts one only from track_thresh + NEW_TRACK_MARGIN
+    bt = ByteTracker(track_thresh=score_threshold - NEW_TRACK_MARGIN, track_buffer=max(30, hold)) if video else None
     out, masks, covered = [], [], []
     for start in range(0, clip.shape[0], BATCH):
         ids = list(range(start, min(clip.shape[0], start + BATCH)))
@@ -163,6 +165,8 @@ def _face_boxes(r: Any, threshold: float, bt: ByteTracker | None, hold: int) -> 
     if bt is None:
         return sure
     seen = bt.update(np.concatenate([boxes.numpy(), scores[:, None].numpy()], 1))
+    for t in bt.tracked:  # a face seen once is held when missed (ByteTrack drops a new track missed next frame)
+        t.activated = True
     extra = torch.cat([seen.boxes, bt.lost_tracks(hold).boxes])
     if len(extra) and len(sure):
         extra = extra[torch.from_numpy(box_iou(extra.double().numpy(), sure.double().numpy()).max(1) < _DUPLICATE)]
