@@ -87,3 +87,23 @@ def test_scale_constants_ignore_the_default_dtype():
     assert want.dtype == during.dtype == after.dtype == torch.float32
     assert torch.equal(want, during)
     assert torch.equal(want, after)
+
+
+@pytest.mark.parametrize(("replay", "sizes"), [(True, [1, 1, 1, 1, 1]), (False, [2, 2, 1])])
+def test_graph_batch_only_while_graphs_replay(monkeypatch, replay, sizes):
+    """`graph_batch` (one input per captured graph) applies only while graphs replay; eagerly `batch_pixels` batches."""
+    import contextlib  # noqa: PLC0415
+
+    monkeypatch.setattr(core_model, "graph_replay_allowed", lambda: replay)
+    runner = types.SimpleNamespace(batch=None, batch_pixels=2 * 4 * 4, graph_batch=1)
+    stub = types.SimpleNamespace(_runner=runner, _session=lambda **_: contextlib.nullcontext())
+    seen = []
+
+    def fn(x):
+        seen.append(x.shape[0])
+        return {"y": x + 1}
+
+    x = torch.zeros(5, 3, 4, 4)
+    out = core_model.Model._batched(stub, fn, x)
+    assert seen == sizes
+    torch.testing.assert_close(out["y"], x + 1)

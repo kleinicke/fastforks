@@ -57,7 +57,7 @@ from fastforks._core.sizes import SizeRange, size_range
 from fastforks._core.tasks import spec
 from fastforks.shared import sdpa
 from fastforks.shared.arena import compact_runner
-from fastforks.shared.cuda_graphs import graph_request
+from fastforks.shared.cuda_graphs import graph_replay_allowed, graph_request
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Sequence
@@ -859,11 +859,16 @@ class Model:
     def _batched(
         self, fn: Callable[..., dict[str, torch.Tensor]], *inputs: torch.Tensor | None, graph_input: object = None
     ) -> dict[str, torch.Tensor]:
-        """`fn` on chunks of `runner.batch` (or `batch_pixels`) inputs (dim 0; `None` stays `None`), concatenated."""
+        """`fn` on chunks of `runner.batch` (or `batch_pixels`; `graph_batch` while graphs replay) inputs, concatenated.
+
+        Chunks along dim 0; `None` stays `None`.
+        """
         first = next(x for x in inputs if x is not None)
-        n, pixels = first.shape[0], self._runner.batch_pixels
-        step = self._runner.batch or (max(1, pixels // (first.shape[-2] * first.shape[-1])) if pixels else n)
+        r = self._runner
+        n, pixels = first.shape[0], r.batch_pixels
         with self._session(graph_input=graph_input):
+            step = r.graph_batch if r.graph_batch is not None and graph_replay_allowed() else r.batch
+            step = step or (max(1, pixels // (first.shape[-2] * first.shape[-1])) if pixels else n)
             outs = [fn(*(None if x is None else x[i : i + step] for x in inputs)) for i in range(0, n, step)]
         return {k: torch.cat([o[k] for o in outs]) if len(outs) > 1 else outs[0][k] for k in outs[0]}
 

@@ -175,7 +175,7 @@ def _profile_model(
 ) -> tuple[Model, torch.Tensor]:
     mock = SimpleNamespace(
         _device=torch.device("cuda:0"),
-        _runner=SimpleNamespace(deterministic_cudnn=False, sdpa_auto=False),
+        _runner=SimpleNamespace(deterministic_cudnn=False, sdpa_auto=False, graph_batch=None),
         _lock=threading.RLock(),
         backend=SimpleNamespace(mode="portable", dtype="float16", device="cuda:0", kernels=(), weights=("weight",)),
         card=SimpleNamespace(task="ocr"),
