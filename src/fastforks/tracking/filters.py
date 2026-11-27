@@ -23,10 +23,11 @@ def _tensor(x: object, name: str) -> torch.Tensor:
 
 
 def smooth_path(values: torch.Tensor, sigma: float, *, mask: torch.Tensor | None = None) -> torch.Tensor:
-    """Gaussian smoothing along time (dim 0) of a path, with renormalised weights at the ends and over gaps.
+    """Gaussian smoothing along time (dim 0) of a path: a Gaussian-weighted local line fit per frame.
 
-    Near the first and last frame the kernel is cut and renormalised (no padding pulls the ends towards a constant);
-    frames outside `mask` get weight 0 and are filled from their neighbours.
+    In the middle of a path this is the plain Gaussian average. Near the first and last frame and over gaps (frames
+    outside `mask` get weight 0) the kernel is one-sided, and a line fitted with its weights keeps a steady motion
+    on its track instead of lagging behind it; gaps are filled from their neighbours, short ones along a line.
 
     Args:
         values: `[T, ...]` float (tensor, numpy array or list): e.g. tracks `[T, Q, 2]`, camera path parameters
@@ -61,13 +62,20 @@ def smooth_path(values: torch.Tensor, sigma: float, *, mask: torch.Tensor | None
             raise InputError(msg) from e
     t = x.shape[0]
     radius = min(math.ceil(_TRUNCATE * sigma), t - 1)
-    k = torch.arange(-radius, radius + 1, device=x.device, dtype=x.dtype)
-    k = torch.exp(-0.5 * (k / sigma) ** 2)
-    flat = torch.where(w, x, 0).reshape(t, -1).T[:, None]  # [C, 1, T]
+    d = torch.arange(-radius, radius + 1, device=x.device, dtype=x.dtype)  # frame offset of each kernel tap
+    k = torch.exp(-0.5 * (d / sigma) ** 2)
+    kernels = torch.stack((k, d * k, d * d * k))[:, None]  # [3, 1, K]
+    # centred per channel (fewer digits lost in the fit), [C, 1, T]
     wf = w.to(x.dtype).reshape(t, -1).T[:, None]
-    num = torch.nn.functional.conv1d(flat, k.view(1, 1, -1), padding=radius)
-    den = torch.nn.functional.conv1d(wf, k.view(1, 1, -1), padding=radius)
-    out = (num / den).where(den > 0, torch.nan)
+    mean = (torch.where(w, x, 0).reshape(t, -1).sum(0) / wf[:, 0].sum(-1).clamp(min=1))[:, None, None]
+    flat = torch.where(w, x, 0).reshape(t, -1).T[:, None] - mean * wf
+    s0, s1, s2 = torch.nn.functional.conv1d(wf, kernels, padding=radius).unbind(1)  # weight sums: 1, d, d^2
+    m0, m1 = torch.nn.functional.conv1d(flat, kernels[:2], padding=radius).unbind(1)  # value sums: 1, d
+    # weighted least squares x(t + d) ~ a + b d; a = the value at t. One valid sample (det ~ 0): its value
+    det = s0 * s2 - s1 * s1
+    line = det > 1e3 * torch.finfo(x.dtype).eps * s0 * s2
+    a = torch.where(line, (s2 * m0 - s1 * m1) / det.where(line, 1), m0 / s0.where(s0 > 0, 1))
+    out = (a[:, None] + mean).where(s0[:, None] > 0, torch.nan)
     return out[:, 0].T.reshape(x.shape)
 
 

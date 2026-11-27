@@ -13,13 +13,14 @@ from fastforks.tracking import OneEuroFilter, smooth_path
 
 
 def numpy_smooth(x: np.ndarray, sigma: float, w: np.ndarray) -> np.ndarray:
-    """Reference: per-frame weighted mean with a Gaussian of the frame distance, cut at 3 sigma."""
+    """Reference: per frame a weighted least-squares line, Gaussian weights of the frame distance cut at 3 sigma."""
     t = len(x)
     out = np.empty_like(x)
     for i in range(t):
         j = np.arange(t)
         k = np.exp(-0.5 * ((j - i) / sigma) ** 2) * (np.abs(j - i) <= math.ceil(3 * sigma)) * w
-        out[i] = (k[:, None] * x).sum(0) / k.sum()
+        a = np.stack((np.ones(t), j - i), 1) * np.sqrt(k)[:, None]
+        out[i] = np.linalg.lstsq(a, x * np.sqrt(k)[:, None], rcond=None)[0][0]
     return out
 
 
@@ -33,12 +34,30 @@ def test_smooth_path_matches_numpy_with_gaps() -> None:
     assert got.dtype == torch.float64
 
 
-def test_smooth_path_keeps_lines_and_shapes() -> None:
-    line = torch.arange(50.0)[:, None, None] * torch.tensor([1.0, -2.0]) + torch.zeros(1, 4, 1)  # [T, Q, 2]
+def test_smooth_path_matches_numpy_at_the_ends() -> None:
+    gen = np.random.default_rng(2)
+    x = np.cumsum(gen.normal(size=(30, 2)), 0)
+    np.testing.assert_allclose(smooth_path(torch.from_numpy(x), 6.0).numpy(), numpy_smooth(x, 6.0, np.ones(30)))
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_smooth_path_keeps_lines_and_shapes(dtype: torch.dtype) -> None:
+    line = torch.arange(50.0)[:, None, None] * torch.tensor([1.0, -2.0]) + torch.zeros(1, 4, 1) + 1000  # [T, Q, 2]
+    line = line.to(dtype)
     out = smooth_path(line, 4.0)
     assert out.shape == (50, 4, 2)
-    # a line stays a line in the middle (symmetric kernel); the cut kernel at the ends pulls inwards
-    torch.testing.assert_close(out[15:35], line[15:35])
+    assert out.dtype == dtype
+    # a steady motion stays on its line up to the first and last frame and across gaps (no lag at the ends)
+    torch.testing.assert_close(out, line, rtol=0, atol=1e-3)
+    mask = torch.ones(50, dtype=torch.bool)
+    mask[:5] = mask[20:26] = mask[-3:] = False
+    torch.testing.assert_close(smooth_path(line, 4.0, mask=mask), line, rtol=0, atol=1e-3)
+    # one valid sample within reach: its value; none: NaN
+    lone = torch.zeros(40, dtype=dtype)
+    lone[0] = 5.0
+    got = smooth_path(lone, 2.0, mask=torch.arange(40) == 0)
+    assert (got[:7] == 5).all()
+    assert got[7:].isnan().all()
     nan = line.clone()
     nan[10] = float("nan")
     assert torch.isfinite(smooth_path(nan, 1.0)).all()
