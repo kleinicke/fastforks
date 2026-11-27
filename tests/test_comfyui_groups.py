@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import pytest
 import torch
 
@@ -217,3 +218,43 @@ def test_geometry_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
     monkeypatch.setattr(geo, "load", lambda *_a, **_k: Complete())
     (dense,) = geo.DepthCompletion().run(image=b, depth_file="sparse.npy", unit="millimetres", **base)
     assert dense.shape == (1, 16, 16, 3)  # the stub's depth size
+
+
+def test_volume_node_runs(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """VolumeSegment reads a file, writes labels into the output folder and previews one labelled slice."""
+    import sys  # noqa: PLC0415
+
+    vol_mod = pack.nodes_volume if hasattr(pack, "nodes_volume") else pack.nodes.nodes_volume
+    fp = sys.modules["folder_paths"]
+    monkeypatch.setattr(fp, "get_output_directory", lambda: str(tmp_path / "out"), raising=False)
+    monkeypatch.setattr(fp, "get_input_directory", lambda: str(tmp_path / "in"), raising=False)
+    (tmp_path / "in").mkdir()
+    (tmp_path / "in" / "ct.nii.gz").touch()
+    vol = np.random.default_rng(0).uniform(-500, 500, (6, 8, 8)).astype(np.float32)
+    labels = torch.zeros(6, 8, 8, dtype=torch.uint8)
+    labels[4, 2:5, 2:5] = 3
+    monkeypatch.setattr(vol_mod.volume, "read_nifti", lambda p: (vol, SimpleNamespace(path=str(p))))
+    result = SimpleNamespace(
+        labels=labels,
+        class_names={3: "liver", 7: "spleen"},
+        save=lambda path: Path(path).write_text("nii"),
+    )
+
+    class Seg:
+        device = torch.device("cpu")
+
+        def __call__(self, x: np.ndarray, *, meta: Any) -> Any:
+            assert x.shape == (6, 8, 8)
+            assert meta.path.endswith("ct.nii.gz")
+            return result
+
+    monkeypatch.setattr(vol_mod, "load", lambda *_a, **_k: Seg())
+    kw = {"model": "m", "backend": "auto", "dtype": "auto", "filename_prefix": "fastforks/labels"}
+    path, classes, shown = vol_mod.VolumeSegment().run(volume_path="ct.nii.gz", preview_slice="most labelled", **kw)
+    assert Path(path) == tmp_path / "out" / "fastforks" / "labels_00001.nii.gz"
+    assert Path(path).read_text() == "nii"
+    assert json.loads(classes) == {"3": "liver"}  # only the labels that occur
+    assert shown.shape == (1, 8, 8, 3)
+    assert shown[0, 3, 3, 0] != shown[0, 3, 3, 1]  # coloured on the labelled slice
+    with pytest.raises(FileNotFoundError):
+        vol_mod.VolumeSegment().run(volume_path="nope.nii", preview_slice="middle", **kw)

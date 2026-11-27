@@ -11,7 +11,7 @@ import fractions
 import functools
 import json
 import math
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -499,8 +499,8 @@ def read_depth(path: str | Path, unit: str = "metres") -> torch.Tensor:
 _MAP_DIMS = 2
 
 
-def resolve_file(text: str, *folders: str | Path) -> Path:
-    """The file `text` names.
+def resolve_path(text: str, *folders: str | Path, directory: bool = False) -> Path:
+    """The file (or, with `directory`, folder) `text` names, a file or a folder when `directory` is None.
 
     The path as typed (surrounding quotes, as Windows "Copy as path" adds, removed) or relative to the first of
     `folders` that has it.
@@ -511,10 +511,33 @@ def resolve_file(text: str, *folders: str | Path) -> Path:
     path = Path(text.strip().strip("\"'")).expanduser()
     candidates = [path] if path.is_absolute() else [*(Path(f) / path for f in folders), path]
     for c in candidates:
-        if c.is_file():
+        if c.is_dir() if directory else c.exists():
             return c
-    msg = f"no file {text!r} (looked in: {', '.join(str(c.parent) for c in candidates)})"
+    kind = "folder" if directory else "file or folder"
+    msg = f"no {kind} {text!r} (looked in: {', '.join(str(c.parent) for c in candidates)})"
     raise FileNotFoundError(msg)
+
+
+def resolve_file(text: str, *folders: str | Path) -> Path:
+    """`resolve_path` for a file: a folder of that name is not accepted."""
+    path = resolve_path(text, *folders)
+    if not path.is_file():
+        msg = f"{text!r} is a folder, a file is needed"
+        raise FileNotFoundError(msg)
+    return path
+
+
+def output_prefix(text: str, default: str = "fastforks/out") -> PurePath:
+    """A `filename_prefix` as a relative path inside ComfyUI's output folder.
+
+    Raises:
+        ValueError: An absolute path or `..` (it would write outside the output folder).
+    """
+    prefix = PurePath(text.strip() or default)
+    if prefix.is_absolute() or prefix.drive or ".." in prefix.parts:
+        msg = "filename_prefix must stay inside ComfyUI's output folder (no absolute path, no '..')"
+        raise ValueError(msg)
+    return prefix
 
 
 def unique_path(folder: str | Path, stem: str, suffix: str = "") -> Path:
