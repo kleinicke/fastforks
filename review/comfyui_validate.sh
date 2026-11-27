@@ -12,9 +12,9 @@ for i in $(seq 1 ${COMFYVAL_CHUNKS:-200}); do
     --unit=comfyval-$$-$i -p MemoryMax=14G -p RuntimeMaxSec=290 --working-directory=$W \
     -E PYTHONPATH=$W/src:$EXTRA -E FASTFORKS_OFFLINE=1 \
     -E FASTFORKS_WEIGHTS_PATH=/home/florian/projects/data/ff-weights:/home/florian/projects/data/gated_models \
-    -E COMFYVAL_DATE=${COMFYVAL_DATE:-2026-11-27} -E FASTFORKS_READ_CACHES=/home/florian/.cache/ff_r5_tmp/cache -E HOME=$HOME -E PATH=$PATH \
+    -E COMFYVAL_DATE=${COMFYVAL_DATE:-2026-11-27} -E COMFYVAL_WORK=${COMFYVAL_WORK:-/home/florian/.cache/ff_r5_tmp/comfyval} -E FASTFORKS_READ_CACHES=/home/florian/.cache/ff_r5_tmp/cache -E HOME=$HOME -E PATH=$PATH \
     $PY tools/comfyui_validate.py run --budget 150 "$@"
   rc=$?
   [ $rc = 3 ] && break
 done
-COMFYVAL_DATE=${COMFYVAL_DATE:-2026-11-27} $PY $W/tools/comfyui_validate.py report
+COMFYVAL_WORK=${COMFYVAL_WORK:-/home/florian/.cache/ff_r5_tmp/comfyval} COMFYVAL_DATE=${COMFYVAL_DATE:-2026-11-27} $PY $W/tools/comfyui_validate.py report
