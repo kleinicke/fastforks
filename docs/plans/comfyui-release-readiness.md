@@ -20,7 +20,7 @@ Results: `results/2026-11-27_comfyui_validation*.md`, `results/2026-11-27_comfyu
   than Open3D on the GPU with higher recall but 2.9x slower on the CPU and needs the sensor origin as cloud origin;
   relative / absolute pose match PoseLib at AUC@5 (97.1 / 98.6) at 0.056 / 0.016 ms per pair, 0.5-0.6 points lower at AUC@1.
 - Library risks from the reviews (`results/2026-11-27_pipelines_review1.md`, `_review2.md`): `stitch` multiband memory at
-  the 64 MP limit (~5-6 GB estimated, not measured); EXIF orientation: applied by the shared file decoder (v0.3.1); `measure` height is biased by depth
+  the 64 MP limit (measured 2026-11-28: 9.9 GiB allocated / 13.1 GiB reserved of 16 GiB, 11.7 s; feather 5.7 / 7.6; a reduction is in progress); EXIF orientation: applied by the shared file decoder (v0.3.1); `measure` height is biased by depth
   noise and metric scale is only as good as the model (cup length 0.12-0.48 m across models); `fuse` auto bounds can be
   inflated by far background; keyframe gap can approach 2 x `max_gap`; connected components on a large CT can need
   several GB on the GPU.
