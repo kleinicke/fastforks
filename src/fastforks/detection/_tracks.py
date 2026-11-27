@@ -232,6 +232,7 @@ class ByteTracker:
         self.tracked: list[_Track] = []
         self.lost: list[_Track] = []
         self.removed: set[int] = set()
+        self._labelled = False
 
     def update(  # noqa: C901, PLR0912, PLR0915 - the reference's one-frame step, in its order
         self,
@@ -324,12 +325,28 @@ class ByteTracker:
         keep = [t for t in keep if t.id not in self.removed]
         self.removed.update(t.id for t in removed)
         self.tracked, self.lost = _dedup(tracked, keep)
-        out = [t for t in self.tracked if t.activated]
+        self._labelled = labels.dtype != object
+        return self._tracks([t for t in self.tracked if t.activated])
+
+    def lost_tracks(self, max_age: int | None = None) -> ObjectTracks:
+        """The tracks the last `update` did not see but still keeps, with their boxes predicted for that frame.
+
+        Args:
+            max_age: Only the tracks last seen at most this many frames ago (None: all kept, up to `track_buffer`).
+
+        Returns:
+            The lost tracks (`scores` and `labels` of the detection each last matched), e.g. to keep blurring a face
+            the detector missed for a few frames.
+        """
+        lost = [t for t in self.lost if t.state == _LOST and (max_age is None or self.frame - t.frame <= max_age)]
+        return self._tracks(lost)
+
+    def _tracks(self, tracks: list[_Track]) -> ObjectTracks:
         return ObjectTracks(
-            torch.tensor([t.id for t in out], dtype=torch.int64),
-            torch.from_numpy(_boxes(out).astype(np.float32)),
-            torch.tensor([t.score for t in out], dtype=torch.float32),
-            None if labels.dtype == object else torch.tensor([t.label for t in out], dtype=torch.int64),
+            torch.tensor([t.id for t in tracks], dtype=torch.int64),
+            torch.from_numpy(_boxes(tracks).astype(np.float32)),
+            torch.tensor([t.score for t in tracks], dtype=torch.float32),
+            torch.tensor([t.label for t in tracks], dtype=torch.int64) if self._labelled else None,
         )
 
 
