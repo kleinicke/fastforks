@@ -799,6 +799,37 @@ def w22_video_people() -> WF:
     return g
 
 
+@wf
+def w24_photo_effects_remove() -> WF:
+    """Example 24: refocus, relight and a parallax clip from one photo; an object removed from a video."""
+    g = WF()
+    note(
+        g,
+        "One photo (example.png): Refocus blurs by depth (focus: a pixel 'x,y', a nearness 0-1, or empty = the "
+        "subject). Relight shades it with a new light from the normals (no cast shadows). Parallax renders a short "
+        "camera move from its depth; the holes are stretched or filled with LaMa. Remove video objects "
+        "(clip0.png .. clip3.png): SAM 2 tracks the named object, its background is copied from other frames along "
+        "the optical flow and only what no frame shows is filled with LaMa.",
+    )
+    img = load(g, "example.png", 0, 0)
+    rf = g.add("FastforksRefocus", 380, 0, size=(330, 300), image=(img, 0))
+    preview(g, rf, 740, 0)
+    rl = g.add("FastforksRelight", 380, 360, size=(330, 380), image=(img, 0))
+    preview(g, rl, 740, 360)
+    px = g.add("FastforksParallax", 380, 800, size=(330, 340), image=(img, 0))
+    preview(g, px, 740, 800)
+    g.add("PreviewAny", 1070, 800, size=(300, 160), source=(px, 2), title="cameras")
+    y = 1300
+    imgs = [load(g, f"clip{i}.png", 0, y + i * 360) for i in range(4)]
+    b = g.add("ImageBatch", 330, y, size=(200, 50), image1=(imgs[0], 0), image2=(imgs[1], 0))
+    b = g.add("ImageBatch", 330, y + 120, size=(200, 50), image1=(b, 0), image2=(imgs[2], 0))
+    b = g.add("ImageBatch", 330, y + 240, size=(200, 50), image1=(b, 0), image2=(imgs[3], 0))
+    rm = g.add("FastforksRemoveObjects", 600, y, size=(330, 420), frames=(b, 0), text="person")
+    preview(g, rm, 960, y)
+    preview(g, rm, 960, y + 360, slot=1, mask=True)
+    return g
+
+
 def main() -> None:
     """Read the object info, write every workflow to each output folder."""
     OI.update(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))

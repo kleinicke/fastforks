@@ -16,6 +16,7 @@ import torch
 
 import fastforks
 from fastforks._core.labels import label_set
+from fastforks.depth import DepthResult
 from fastforks.detection._tracks import ObjectTracks
 from fastforks.pose import Anonymized, PoseVideo
 from fastforks.promptable_segmentation import VideoInstances
@@ -910,3 +911,166 @@ def test_anonymize_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # 
     loads.clear()
     mod.Anonymize().run(images=torch.rand(1, 4, 5, 3), faces="f", people="p", score_threshold=0.6, video=False, **kw)
     assert loads == [("f", "auto", "auto", {"score_threshold": 0.6}), ("p", "auto", "auto", None)]
+
+
+def _effects(pack: Any, monkeypatch: pytest.MonkeyPatch, model: Any = None, loads: list[Any] | None = None) -> Any:  # noqa: F811
+    """The effects module: every `load` returns `model` (else a stub with the label) and records its arguments."""
+    mod = pack.nodes_effects if hasattr(pack, "nodes_effects") else pack.nodes.nodes_effects
+
+    def load(label: str, *args: Any) -> Any:
+        if loads is not None:
+            loads.append((label, *args))
+        return model if model is not None else SimpleNamespace(label=label, device=torch.device("cpu"))
+
+    for m in (mod, sys.modules[mod._Pipeline.__module__], sys.modules[mod._Tracking.__module__]):
+        monkeypatch.setattr(m, "load", load)
+    monkeypatch.setattr(mod, "each", lambda n, fn: [fn(i) for i in range(n)])
+    return mod
+
+
+class _DepthStub:
+    """A depth model that returns fixed maps (no weights): the library effects run on them."""
+
+    device = torch.device("cpu")
+
+    def __init__(self, **maps: torch.Tensor) -> None:
+        self.maps = maps
+
+    def __call__(self, x: torch.Tensor) -> Any:  # noqa: ARG002 - the maps are fixed
+        fields = dict.fromkeys(("depth", "inverse_depth", "points", "intrinsics", "confidence", "mask", "normals"))
+        return DepthResult(**(fields | self.maps), extras={}, kind="metric", model="stub@1", backend="portable")
+
+
+def test_effects_nodes_inputs(pack: Any) -> None:  # noqa: F811
+    """The effect and removal nodes: commercial defaults in both packs, no mlx backend, a tooltip on every input."""
+    for key in ("Refocus", "Relight", "Parallax", "RemoveObjects"):
+        node, com = pack.NODE_CLASS_MAPPINGS[f"Fastforks{key}"], pack.commercial.NODE_CLASS_MAPPINGS[f"Fastforks{key}"]
+        spec = node.INPUT_TYPES()
+        assert all("tooltip" in opts for part in spec.values() for _, opts in part.values()), key
+        assert "mlx" not in spec["required"]["backend"][0]
+        assert "no MLX path" in node.VALIDATE_INPUTS(backend="mlx")
+        assert node.VALIDATE_INPUTS(**{n: spec["required"][n][1]["default"] for n in node.dropdowns()}) is True
+        for name, helper in node.dropdowns().items():
+            default = spec["required"][name][1]["default"]
+            assert pack.nodes.commercial(pack.nodes.model_id(default)), (key, name)  # one workflow for both packs
+            assert com.INPUT_TYPES()["required"][name][1]["default"] == default
+            assert pack.nodes.model_id(default) == helper.DEFAULT
+    ids = {
+        k: {
+            pack.nodes.model_id(e)
+            for e in pack.NODE_CLASS_MAPPINGS[f"Fastforks{k}"].INPUT_TYPES()["required"]["model"][0]
+        }
+        for k in ("Refocus", "Relight", "Parallax")
+    }
+    assert "depth-anything-v2-s" in ids["Refocus"]
+    assert "depth-anything-v2-s" not in ids["Parallax"] | ids["Relight"]  # relative depth: no 3D points, no normals
+    assert "lotus-normal-g-v1-1" in ids["Relight"]  # normals only
+    assert "lotus-normal-g-v1-1" not in ids["Parallax"]
+    assert "unknown-model" in pack.NODE_CLASS_MAPPINGS["FastforksParallax"].VALIDATE_INPUTS(inpaint="unknown-model")
+
+
+def test_refocus_and_relight_nodes(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Refocus: the focus text as pixel / nearness, the subject mask per image; Relight loads MoGe's normal head."""
+    z = torch.linspace(1, 4, 12).expand(8, 12).clone()
+    mod = _effects(pack, monkeypatch, _DepthStub(depth=z))
+    image = torch.rand(2, 8, 12, 3)
+    kw = {"model": "m", "backend": "auto", "dtype": "auto", "aperture": 0.0, "highlights": 0.0}
+    out, near = mod.Refocus().run(image=image, focus="", **kw)
+    torch.testing.assert_close(out, image, atol=1e-5, rtol=0)  # aperture 0: unchanged
+    assert near.shape == (2, 8, 12)
+    assert near[0, 0, 0] == 1 and near[0, 0, -1] == 0  # noqa: PT018 - near left, far right
+    blurred, _ = mod.Refocus().run(image=image, focus="0,4", subject=torch.ones(8, 12), **(kw | {"aperture": 0.05}))
+    torch.testing.assert_close(blurred, image, atol=1e-5, rtol=0)  # all subject: sharp
+    with pytest.raises(ValueError, match="focus"):
+        mod.Refocus().run(image=image, focus="near", **kw)
+
+    loads: list[Any] = []
+    normals = torch.tensor([0.0, 0.0, -1.0]).expand(8, 12, 3).clone()
+    mod = _effects(pack, monkeypatch, _DepthStub(normals=normals), loads)
+    light = {"light_x": 0.0, "light_y": 0.0, "light_z": -1.0, "strength": 1.0, "ambient": 0.0, "soft": 0.0}
+    rkw = {"backend": "auto", "dtype": "auto", **light}
+    lit, shading, nmap = mod.Relight().run(image=image, model="moge-2-vitb-normal", color="1, 1, 1", **rkw)
+    assert loads == [("moge-2-vitb-normal", "auto", "auto", {"normals": True})]
+    torch.testing.assert_close(lit, image, atol=1e-4, rtol=0)  # facing the light: Lambert 1
+    torch.testing.assert_close(shading, torch.ones(2, 8, 12))
+    torch.testing.assert_close(nmap[0, 0, 0], torch.tensor([0.5, 0.5, 1.0]))  # towards the camera: light blue
+    loads.clear()
+    mod.Relight().run(image=image[:1], model="lotus-normal-g-v1-1", color="(1, 0.5, 0.5)", **rkw)
+    assert loads == [("lotus-normal-g-v1-1", "auto", "auto", {})]
+    with pytest.raises(ValueError, match="color"):
+        mod.Relight().run(image=image, model="m", color="white", **rkw)
+
+
+def test_parallax_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Parallax: one photo, the clip as IMAGE (first frame = the photo), holes as MASK, cameras as JSON."""
+    h, w, f = 16, 20, 20.0
+    k = torch.tensor([[f, 0, (w - 1) / 2], [0, f, (h - 1) / 2], [0, 0, 1]])
+    loads: list[Any] = []
+    mod = _effects(pack, monkeypatch, _DepthStub(depth=torch.full((h, w), 2.0), intrinsics=k), loads)
+    image = torch.rand(1, h, w, 3)
+    kw = {"model": "m", "inpaint": "lama", "backend": "auto", "dtype": "auto", "path": "dolly", "amount": 0.2}
+    frames, holes, cameras = mod.Parallax().run(image=image, frames=4, fill="stretch", **kw)
+    assert [c[0] for c in loads] == ["m"]  # stretch: no inpainting model
+    assert frames.shape == (4, h, w, 3)
+    assert (frames[0] - image[0]).abs().max() <= 0.5 / 255 + 1e-6
+    assert holes.shape == (4, h, w)
+    assert holes[0].sum() == 0
+    assert (frames[2] - frames[0]).abs().max() > 0.1  # the camera moved
+    cams = json.loads(cameras)
+    assert cams["size"] == [w, h]
+    assert np.allclose(cams["poses"][0], np.eye(4))
+    assert np.allclose(cams["intrinsics"][0], k.numpy())
+    with pytest.raises(ValueError, match="Image From Batch"):
+        mod.Parallax().run(image=torch.rand(2, h, w, 3), frames=4, fill="stretch", **kw)
+
+
+def test_remove_objects_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Remove video objects: exactly one prompt; per-frame masks need no SAM 2, a first-frame mask and text do."""
+    loads: list[Any] = []
+    mod = _effects(pack, monkeypatch, loads=loads)
+    seen: dict[str, Any] = {}
+    t, h, w = 3, 6, 8
+
+    def remove(frames: torch.Tensor, masks: Any = None, **kw: Any) -> Any:
+        seen.clear()
+        seen.update(kw, frames=frames, masks=masks)
+        mask = torch.zeros(t, h, w, dtype=torch.bool)
+        mask[:, 1:3, 2:4] = True
+        out = torch.full((t, 3, h, w), 255, dtype=torch.uint8)
+        return SimpleNamespace(frames=out, mask=mask, inpainted=mask & False, keyframes=())
+
+    monkeypatch.setattr(mod, "remove_objects", remove)
+    kw = {"flow": "f", "inpaint": "l", "segmenter": "s", "detector": "d", "backend": "auto", "dtype": "auto"}
+    kw |= {"dilate": 4, "max_size": 0, "text": "", "box": "", "points": ""}
+    frames = torch.rand(t, h, w, 3)
+    soft = torch.zeros(t, h, w)
+    soft[:, 2, 3] = 0.8
+    out, mask, inpainted = mod.RemoveObjects().run(frames=frames, mask=soft, **kw)
+    assert [c[0] for c in loads] == ["f", "l"]
+    assert seen["frames"].shape == (t, 3, h, w)
+    assert seen["masks"].dtype == torch.bool and seen["masks"].shape == (t, h, w)  # noqa: PT018
+    assert seen["masks"].sum() == t
+    assert seen["max_size"] is None and seen["dilate"] == 4  # noqa: PT018
+    assert "segmenter" not in seen
+    assert out.shape == (t, h, w, 3) and (out == 1).all()  # noqa: PT018
+    assert mask.shape == inpainted.shape == (t, h, w)
+    loads.clear()
+    mod.RemoveObjects().run(frames=frames, mask=soft[:1], **kw)
+    assert seen["masks"].shape == (h, w)  # a first-frame mask: SAM 2 tracks it
+    assert seen["segmenter"].label == "s"
+    loads.clear()
+    mod.RemoveObjects().run(frames=frames, **(kw | {"text": " person, backpack "}))
+    assert seen["text"] == "person, backpack"
+    assert [c[0] for c in loads] == ["f", "l", "s", "d"]
+    mod.RemoveObjects().run(frames=frames, **(kw | {"box": "1,2,5,6"}))
+    assert seen["boxes"] == [[1.0, 2.0, 5.0, 6.0]]
+    mod.RemoveObjects().run(frames=frames, **(kw | {"points": "3,4"}))
+    assert seen["points"] == [[3.0, 4.0]]
+    with pytest.raises(ValueError, match="exactly one"):
+        mod.RemoveObjects().run(frames=frames, **kw)
+    with pytest.raises(ValueError, match=r"exactly one .*given: text, boxes"):
+        mod.RemoveObjects().run(frames=frames, **(kw | {"text": "dog", "box": "1,2,5,6"}))
+    with pytest.raises(ValueError, match="2 masks for 3 frames"):
+        mod.RemoveObjects().run(frames=frames, mask=soft[:2], **kw)
+    with pytest.raises(ValueError, match="two frames"):
+        mod.RemoveObjects().run(frames=frames[:1], mask=soft[:1], **kw)

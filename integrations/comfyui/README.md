@@ -397,6 +397,67 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
   - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
+- **Refocus photo**:
+  - Depth Anything 3: `da3-giant-1.1 [non-commercial]`, `da3-large-1.1 [non-commercial]`, `da3metric-large`, `da3mono-large`, `da3nested-giant-large-1.1 [non-commercial]`
+  - Depth Anything V2: `depth-anything-v2-b [non-commercial]`, `depth-anything-v2-l [non-commercial]`, `depth-anything-v2-metric-hypersim-b`, `depth-anything-v2-metric-hypersim-l`, `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-b`, `depth-anything-v2-metric-vkitti-l`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-s`, `distill-any-depth-b`, `distill-any-depth-l`, `distill-any-depth-s`
+  - Depth Pro: `depth-pro [non-commercial]`
+  - DepthFM: `depthfm-v1`
+  - Marigold: `marigold-depth-v1-1`
+  - Marigold V2: `marigold-v2-depth`
+  - Metric3D v2: `metric3d-vit-large`
+  - MiDaS v3.1: `midas-dpt-beit-large-512`
+  - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
+  - PointDiT: `pointdit-b-512`, `pointdit-l-512`
+  - UniDepth V2: `unidepth-v2-vitl14 [non-commercial]`
+  - UniK3D: `unik3d-vitl [non-commercial]`
+  - ZoeDepth: `zoedepth-nk`
+- **Relight photo**:
+  - Depth Anything 3: `da3-giant-1.1 [non-commercial]`, `da3-large-1.1 [non-commercial]`, `da3metric-large`, `da3nested-giant-large-1.1 [non-commercial]`
+  - Depth Pro: `depth-pro [non-commercial]`
+  - Lotus normals: `lotus-normal-d-v1-1`, `lotus-normal-g-v1-1`
+  - Marigold normals LCM: `marigold-normals-lcm-v0-1`
+  - Metric3D v2: `metric3d-vit-large`
+  - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
+  - PointDiT: `pointdit-b-512`, `pointdit-l-512`
+  - StableNormal turbo: `stablenormal-turbo`
+  - UniDepth V2: `unidepth-v2-vitl14 [non-commercial]`
+  - UniK3D: `unik3d-vitl [non-commercial]`
+- **Parallax clip from a photo**, `model`:
+  - Depth Anything 3: `da3-giant-1.1 [non-commercial]`, `da3-large-1.1 [non-commercial]`, `da3metric-large`, `da3nested-giant-large-1.1 [non-commercial]`
+  - Depth Pro: `depth-pro [non-commercial]`
+  - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
+  - PointDiT: `pointdit-b-512`, `pointdit-l-512`
+  - UniDepth V2: `unidepth-v2-vitl14 [non-commercial]`
+  - UniK3D: `unik3d-vitl [non-commercial]`
+- **Parallax clip from a photo**, `inpaint`:
+  - LaMa (big-lama inpainting): `big-lama`
+- **Remove video objects**, `flow`:
+  - FlowFormer Small: `flowformer-small-chairs`, `flowformer-small-sintel`, `flowformer-small-things`
+  - FlowSeek: `flowseek-t`, `flowseek-t-things`, `flowseek-t-things-notartan`
+  - GMFlow: `gmflow-scale1-mixdata`, `gmflow-scale1-things`, `gmflow-scale2-mixdata`, `gmflow-scale2-regrefine6-kitti`, `gmflow-scale2-regrefine6-mixdata`, `gmflow-scale2-regrefine6-sintelft`, `gmflow-scale2-regrefine6-things`, `gmflow-scale2-sintel`, `gmflow-scale2-things`
+  - MegaFlow: `megaflow`
+  - MemFlow: `memflow`, `memflow-kitti`, `memflow-sintel`
+  - MEMFOF: `memfof`, `memfof-kitti`, `memfof-sintel`, `memfof-spring`
+  - NeuFlow v2: `neuflow-v2`, `neuflow-v2-sintel`, `neuflow-v2-things`
+  - RAFT: `raft-large`, `raft-large-kitti`, `raft-large-things`, `raft-small`
+  - ReCoVEr: `recover-cx`, `recover-mn`, `recover-rn`
+  - SEA-RAFT: `sea-raft-m`, `sea-raft-m-kitti`, `sea-raft-m-spring`, `sea-raft-m-things`, `sea-raft-s`, `sea-raft-s-kitti`, `sea-raft-s-spring`
+  - WAFT: `waft-a1`, `waft-a1-kitti`, `waft-a1-sintel`
+- **Remove video objects**, `inpaint`:
+  - LaMa (big-lama inpainting): `big-lama`
+- **Remove video objects**, `segmenter`:
+  - Segment Anything 2.1 (SAM 2.1): `sam2.1-hiera-base-plus`, `sam2.1-hiera-large`, `sam2.1-hiera-small`, `sam2.1-hiera-tiny`
+- **Remove video objects**, `detector`:
+  - D-FINE (HGNetV2, N / S / M / L / X): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`
+  - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
+  - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
+  - Grounding DINO and MM-Grounding-DINO (open-vocabulary, Swin-T and Swin-B): `grounding-dino-base`, `grounding-dino-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-tiny`
+  - LW-DETR (ViT, tiny / small / medium / large / xlarge): `lw-detr-large-coco`, `lw-detr-medium-coco`, `lw-detr-small-coco`, `lw-detr-tiny-coco`, `lw-detr-xlarge-coco`
+  - OWLv2 (open-vocabulary, CLIP B/16 and L/14): `owlv2-b16`, `owlv2-l14`
+  - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
+  - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
+  - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 
 <!-- end of models -->
 
