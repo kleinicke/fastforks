@@ -29,3 +29,13 @@ unit-tested on Linux with stubs for ComfyUI and the models. Nothing below has ru
 - pycolmap wheels exist for Apple silicon only (none for Intel Macs; the marker skips them).
 - MLX backend with the new matchers and multi-view models, including the first-run compile times.
 - SfM on MPS memory: matchers load through the pack's cache; check `make_room` frees them before the mapper runs.
+
+## Found by the Linux real-model run (2026-11-27, 017 results/2026-11-27_comfyui_validation.md)
+
+- Windows: path confinement (`resolve_path`) with drive letters, UNC paths, a different drive than ComfyUI's input
+  folder, and junctions / symlinks inside the input folder (Linux keeps symlinks inside the input folder; check the same
+  on Windows, where symlinks need developer mode).
+- Windows / macOS: kernel fatbins per arch. Missing fatbins fall back to portable under `auto` on Linux; check the
+  fallback message and that the node still runs on each platform's first run (offline and online).
+- macOS: MPS / MLX pack-vs-library load ratio (Linux CUDA: median 1.01, worst 1.17), SfM and Volume peak memory on MPS.
+- Windows / macOS: Volume NIfTI output and SfM `sparse/0` folder open in their tools from the output folder.
