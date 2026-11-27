@@ -292,3 +292,24 @@ rectified by Hartley's method (`geometry.rectify_uncalibrated`, `geometry.warp_h
 projective: it orders depth within a region but is not inverse depth. Either photo may be the left one; without
 intrinsics a typical field of view decides which, so pass `k1` when it is known. Move the camera sideways by about
 1/30 of the distance to the scene and turn it little: a forward move fails with an error.
+
+## Measuring objects
+
+`depth.measure` turns metric 3D points and an object mask into sizes: length and width along the floor the object
+stands on, height above it, visible surface area, volume down to the floor, and distances between pixel pairs.
+
+```python
+from fastforks import depth
+
+m = depth.measure("shelf.jpg", mask)  # MoGe-2 (MIT) metric points; mask [H, W] bool, e.g. from SAM
+m.length, m.width, m.height, m.area, m.volume, m.plane  # metres; the floor fitted around the mask
+m = depth.measure(m.depth, between=[[[120, 300], [480, 310]]])  # reuse the depth: distance of two pixels
+m = depth.measure(r.stereo, mask)  # a calibrated stereo result (or from_photos with k1) measures more precisely
+```
+
+The floor is a RANSAC plane on a ring of pixels around the mask (`plane="auto"`); pass a `Plane` from `fit_plane`
+instead, or `plane=None` for a free object (no height, no volume). Length and width are the smallest rectangle
+around the object points on the floor (`oriented_box(up=...)`), not a PCA box: a half-visible object would tilt
+that. The mask is eroded by `erode=2` pixels against the mixed depth at object edges, which shrinks each side by
+about that many pixels (a few mm at 3 m in a 1280-pixel photo); use `erode=0` for clean masks. Monocular metric
+depth is accurate to a few percent at best and the error grows with distance; relative depth warns.

@@ -60,11 +60,13 @@ No model family is new in this release; the changes are backends, platforms and 
 - `matching.estimate_homography(points1, points2, model="homography" | "affine" | "similarity")`: batched
   RANSAC of planar transforms (OpenCV `findHomography` / `estimateAffine2D` / `estimateAffinePartial2D` protocol).
 - `stereo.geometry`: `umeyama` (Sim(3) / rigid alignment of point sets), `fit_scale_shift` (robust scale and shift,
-  e.g. relative to metric depth), `fit_plane` (RANSAC + PCA), `oriented_box` (PCA box, optionally standing on a
-  plane) and `triangulate` (multi-view DLT).
+  e.g. relative to metric depth), `fit_plane` (RANSAC + PCA), `oriented_box` (PCA box; standing on a plane: the
+  smallest rectangle on the floor) and `triangulate` (multi-view DLT).
 - `stereo.from_photos(first, second, k1=None, baseline=1.0)` -> `PhotoStereo`: depth (with intrinsics) or projective
   disparity (without) from two ordinary photos: matching, pose or fundamental matrix, Bouguet or Hartley rectification
   (`stereo.geometry.rectify_uncalibrated`, `warp_homography`) and a stereo network.
+- `depth.measure(source, mask, between=None, plane="auto")` -> `Measurement`: length, width, height above the
+  fitted floor, area, volume and pixel-pair distances from a photo (MoGe-2 metric points), a depth or stereo result.
 - `tracking.smooth_path` (offline Gaussian smoothing over time, gaps filled) and `tracking.OneEuroFilter` (online).
 
 ### API changes

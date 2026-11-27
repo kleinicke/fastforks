@@ -13,6 +13,7 @@ class fastforks.classification._api.ClassificationModel(fastforks._core.model.Mo
 class fastforks.classification._api.ClassificationResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.depth._api.DepthModel(fastforks._core.model.Model)
 class fastforks.depth._api.DepthResult(fastforks._core.outputs.MapOutputs)
+class fastforks.depth.measure.Measurement(builtins.object)
 class fastforks.detection._api.DetectionModel(fastforks._core.model.Model)
 class fastforks.detection._api.DetectionResult(fastforks._core.instances.Instances)
 class fastforks.detection._tracks.ByteTracker(builtins.object)
@@ -202,6 +203,7 @@ def fastforks.depth._api.DepthModel.video(self, frames: 'Sequence[ImageLike] | n
 def fastforks.depth._api.DepthResult.save(self, path: 'str | Path', key: 'str | None' = None, bits: 'int | None' = None, *, max_depth: 'float | None' = None, axes: 'str' = 'opencv') -> 'None'
 def fastforks.depth.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.depth.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.depth._api.DepthModel
+def fastforks.depth.measure(source: 'object', mask: 'torch.Tensor | np.ndarray | None' = None, *, between: 'torch.Tensor | np.ndarray | None' = None, plane: "Plane | Literal['auto'] | None" = 'auto', erode: 'int' = 2, model: 'str | DepthModel' = 'moge-2-vitb-normal', intrinsics: 'torch.Tensor | np.ndarray | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'Measurement'
 def fastforks.depth.model_card(model: 'str') -> 'ModelCard'
 def fastforks.describe_models(models: 'Sequence[str] | None' = None, **filters: 'Any') -> 'str'
 def fastforks.detection._api.DetectionModel.__call__(self, image: 'ImageLike', *, score_threshold: 'float | None' = None, text: 'Sequence[str] | None' = None) -> 'DetectionResult | list[DetectionResult]'
@@ -487,6 +489,18 @@ field fastforks.depth._api.DepthResult.model: str
 field fastforks.depth._api.DepthResult.normals: torch.Tensor | None
 field fastforks.depth._api.DepthResult.options: Mapping[str, Any]
 field fastforks.depth._api.DepthResult.points: torch.Tensor | None
+field fastforks.depth.measure.Measurement.area: float | None
+field fastforks.depth.measure.Measurement.box: OrientedBox | None
+field fastforks.depth.measure.Measurement.camera_distance: float | None
+field fastforks.depth.measure.Measurement.depth: DepthResult | None
+field fastforks.depth.measure.Measurement.distances: torch.Tensor | None
+field fastforks.depth.measure.Measurement.height: float | None
+field fastforks.depth.measure.Measurement.length: float | None
+field fastforks.depth.measure.Measurement.mask: torch.Tensor | None
+field fastforks.depth.measure.Measurement.plane: Plane | None
+field fastforks.depth.measure.Measurement.points: torch.Tensor
+field fastforks.depth.measure.Measurement.volume: float | None
+field fastforks.depth.measure.Measurement.width: float | None
 field fastforks.detection._tracks.ObjectTracks.boxes: torch.Tensor
 field fastforks.detection._tracks.ObjectTracks.ids: torch.Tensor
 field fastforks.detection._tracks.ObjectTracks.labels: torch.Tensor | None
@@ -800,6 +814,7 @@ name fastforks.classification.ClassificationModel = class fastforks.classificati
 name fastforks.classification.ClassificationResult = class fastforks.classification._api.ClassificationResult
 name fastforks.depth.DepthModel = class fastforks.depth._api.DepthModel
 name fastforks.depth.DepthResult = class fastforks.depth._api.DepthResult
+name fastforks.depth.Measurement = class fastforks.depth.measure.Measurement
 name fastforks.detection.ByteTracker = class fastforks.detection._tracks.ByteTracker
 name fastforks.detection.DetectionModel = class fastforks.detection._api.DetectionModel
 name fastforks.detection.DetectionResult = class fastforks.detection._api.DetectionResult
