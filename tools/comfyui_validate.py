@@ -45,13 +45,16 @@ NEW = ("Calibrate", "OCR", "Features", "Match", "Multiview", "DepthCompletion", 
 NEW += ("Stitch", "Stabilize", "Measure", "TwoPhotoDepth")  # the pipeline nodes
 MAX_WEIGHTS = 8e9  # bytes: larger models are skipped (the 14 GB host cap of the unit, weights staged on the host)
 HEAVY_WEIGHTS = 2e9  # bytes: a case that may take long starts only as the first case of a process
-HEAVY_NODES = ("SfM", "VolumeSegment", "Multiview")
+HEAVY_NODES = ("SfM", "VolumeSegment", "Multiview", "MultiviewMesh", "VideoScene", "VolumePost")
 SFM = (("loma-b", "megaloc"), ("aliked-lightglue", "boq-dinov2"))
 GARDEN = DATA / "mipnerf360" / "garden" / "images_8"
 CT = DATA / "totalsegmentator_subset" / "s0013" / "ct.nii.gz"
 ELECTRO = DATA / "multiview" / "eth3d_hr" / "electro" / "images" / "dslr_images"
 HIKE = DATA / "davis2017" / "DAVIS" / "JPEGImages" / "480p" / "hike"
 CUP = (220, 150, 380, 310)  # box of the coffee cup
+ORGANS = ("liver", "spleen", "kidney_left", "kidney_right")  # ground-truth masks of s0013, merged into one file
+TUM = DATA / "multiview" / "tum_independent" / "rgbd_dataset_freiburg1_room" / "rgb"
+TUM_FRAMES = 120  # the first 4 s of the clip (640x480)
 # Middlebury 2014 motorcycle at 1/4 size (scikit-image's stereo_motorcycle): focal, principal point, offset, baseline
 FOCAL, CX, CY, DOFFS, BASELINE_MM = 994.978, 311.193, 254.877, 31.086, 193.001
 POINT = "290,235"  # the coffee cup
@@ -168,6 +171,7 @@ def plan() -> list[dict[str, Any]]:
         c |= {"id": f"SfM:{matcher}+{retrieval}", "retrieval": nodes.labels([retrieval])[0]}
         c["weights"] += _size(nodes, retrieval)
         cases.append(c)
+    cases.append(_case(nodes, "VolumePost", "", "") | {"id": "VolumePost", "weights": 0, "heavy": True})
     return cases
 
 
@@ -247,6 +251,30 @@ def _sfm_folder() -> Path:
     return folder
 
 
+def _tum_folder() -> str:
+    folder = WORK / "comfy" / "input" / "tum_room"
+    if not folder.is_dir():
+        folder.mkdir(parents=True)
+        for f in sorted(TUM.glob("*.png"))[:TUM_FRAMES]:
+            (folder / f.name).symlink_to(f)
+    return folder.name
+
+
+def _organ_labels() -> tuple[str, str]:
+    """A label file of s0013's liver, spleen and kidneys (ground truth) in the input folder, and its label names."""
+    import nibabel as nib  # noqa: PLC0415
+
+    path = WORK / "comfy" / "input" / "s0013_organs.nii.gz"
+    if not path.exists():
+        seg = CT.parent / "segmentations"
+        ref = nib.load(seg / f"{ORGANS[0]}.nii.gz")
+        lab = np.zeros(ref.shape, np.uint8)
+        for i, name in enumerate(ORGANS, 1):
+            lab[np.asarray(nib.load(seg / f"{name}.nii.gz").dataobj) > 0] = i
+        nib.save(nib.Nifti1Image(lab, ref.affine), path)
+    return path.name, json.dumps({str(i): n for i, n in enumerate(ORGANS, 1)})
+
+
 def _linked(path: Path, name: str) -> str:
     """`path` as a link in ComfyUI's input folder, named as the node's input (inputs stay inside that folder)."""
     link = WORK / "comfy" / "input" / name
@@ -301,8 +329,20 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0912, PLR0
                 kw[k] = t[1]["default"]
             elif isinstance(t[0], list) and t[0]:
                 kw[k] = t[0][0]
-    kw |= {"model": case["label"], "backend": "auto", "dtype": "auto"}
     node, need = case["node"], case["inputs"]
+    if node == "VolumePost":
+        labels, names = _organ_labels()
+        return kw | {
+            "labels_path": labels,
+            "label_names": names,
+            "volume_path": _linked(CT, "ct_s0013.nii.gz"),
+            "min_ml": 1.0,
+            "largest": True,
+            "fill_holes": True,
+            "meshes": "stl",
+            "filename_prefix": "fastforks/organs",
+        }
+    kw |= {"model": case["label"], "backend": "auto", "dtype": "auto"}
     coffee, astro = _sk("coffee"), _sk("astronaut")
     if node == "SfM":
         kw |= {"images_folder": _sfm_folder().name, "matcher": case["label"], "retrieval": case["retrieval"]}
@@ -370,6 +410,10 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0912, PLR0
         kw |= {"image1": _image(a), "image2": _image(b)}
     elif node == "Multiview":
         kw |= {"images": _image(*_garden(4, step=3)), "filename_prefix": f"fastforks/scene_{case['model']}"}
+    elif node == "MultiviewMesh":
+        kw |= {"images": _image(*_garden(4, step=3)), "filename_prefix": f"fastforks/mesh_{case['model']}"}
+    elif node == "VideoScene":
+        kw |= {"frames_folder": _tum_folder(), "filename_prefix": f"fastforks/video_{case['model']}"}
     elif node == "DepthCompletion":
         from skimage import data  # noqa: PLC0415
 

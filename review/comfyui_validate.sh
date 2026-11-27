@@ -17,4 +17,4 @@ for i in $(seq 1 ${COMFYVAL_CHUNKS:-200}); do
   rc=$?
   [ $rc = 3 ] && break
 done
-COMFYVAL_DATE=${COMFYVAL_DATE:-2026-11-27} $PY $W/tools/comfyui_validate.py report
+COMFYVAL_WORK=${COMFYVAL_WORK:-/home/florian/.cache/ff_r5_tmp/comfyval} COMFYVAL_DATE=${COMFYVAL_DATE:-2026-11-27} $PY $W/tools/comfyui_validate.py report

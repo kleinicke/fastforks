@@ -499,8 +499,9 @@ def _draw(image: torch.Tensor, mask: torch.Tensor | None, pts: list[list[float]]
         lines = [" x ".join(_length(v) for v in dims), f"area {info['area']:.3g} m2"]
         if info["volume"] is not None:
             lines.append(f"volume {info['volume'] * 1000:.3g} l")
-        draw.multiline_text((size // 2, size // 2), "\n".join(lines), fill=(255, 255, 0), font=font, stroke_width=2,
-                            stroke_fill=0)
+        draw.multiline_text(
+            (size // 2, size // 2), "\n".join(lines), fill=(255, 255, 0), font=font, stroke_width=2, stroke_fill=0
+        )
     return torch.from_numpy(np.array(canvas)).permute(2, 0, 1).float().div_(255)
 
 

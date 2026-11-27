@@ -92,6 +92,9 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Stabilize video | NeuFlow v2, RAFT, SEA-RAFT, ...: IMAGE batch (frames of one video), `smoothing` (frames), `max_crop` (share of the size), `borders` `crop` / `black`, `motion` `similarity` / `affine` / `homography` | IMAGE batch (same count and size), MASK batch (`borders`: 1 = no image), STRING (JSON stats) |
 | Measure objects | MoGe-2, Depth Anything 3 metric, Metric3D, ...: IMAGE, optional MASK of the object, `between` (pixel pairs `x1,y1; x2,y2`), `plane` `auto` / `none`, `erode`, `focal_px` (0 = the model's estimate; needed by models without one) | IMAGE (`preview`: measured pixels tinted, distances drawn), STRING (JSON, metres) |
 | Depth from two photos | stereo model (RAFT-Stereo SceneFlow, ...) and matcher dropdowns: `first`, `second` IMAGE (one photo each, taken a step apart, no rig), `focal_px` (0 = uncalibrated), `baseline`, `save_ply` | IMAGE (depth of the first photo, near = white), STRING (JSON cameras), STRING (`.ply` path under `output/`, or empty) |
+| Volume post-processing | no model: path of a NIfTI label file (e.g. Volume segmentation's `labels_path`), `min_ml` (islands below it become background), `largest`, `fill_holes`, meshes `none` / `stl` / `ply` / `obj` / `glb` with `smooth`; optional `label_names` (JSON) and `volume_path` (mean intensity, preview background) | STRING (cleaned labels NIfTI path, or the input path if nothing is cleaned), STRING (JSON statistics), STRING (mesh folder under `output/`, one file per label in scanner RAS mm), IMAGE (one labelled slice); needs `nibabel` |
+| Multi-view mesh | VGGT, MapAnything, LingBot-Map, ... (models that return depth and cameras): IMAGE batch (views of one scene), `reference_view`, fusion `voxel_size` (0: auto), `min_agree`, `tolerance`, `min_weight`, `remove_islands`, `smooth`, format `glb` (turned to y up), `ply`, `obj` or `stl` | IMAGE (depth, one scale for all views), STRING (JSON cameras), STRING (mesh path under `output/`) |
+| Video to 3D scene | the same models: IMAGE batch of video frames or a folder of `.png` / `.jpg` frames, keyframe `step` (0: every frame) and `max_gap`, model `window` and `overlap`, export `colmap_scene`, `nerfstudio_scene` or `none`, mesh `none` / `glb` / `ply` / `obj` / `stl` | IMAGE (depth of up to 16 keyframes), STRING (JSON cameras of the keyframes), STRING (scene folder under `output/`), STRING (mesh path) |
 
 Every node has `model`, `backend` and `dtype`. `dtype` `auto` is what fastforks picks for the backend: float32 for
 `portable`, the kernels' own dtype for `kernels` (often float16), and on a Mac the fastest validated one measured for
@@ -117,14 +120,15 @@ Both packs name a node `Fastforks<Name>` (shown as
 "Depth (fastforks)" or "Depth (fastforks, commercial)"), so a workflow saved with one pack loads in the other. With both
 installed in `custom_nodes`, fastforks-commercial registers nothing and logs that the fastforks pack's nodes are used
 (two packs cannot register one class name; remove or disable one to choose). A pack has a node only if it lists a
-model there: fastforks-commercial has no Parse and no Video matte (their models are non-commercial); Warp takes no model.
-Where a node's default model is non-commercial, fastforks-commercial starts with a commercial one (Multi-view scene:
-`mapanything-apache`, Restore faces: `gfpgan-v1.4`).
+model there: fastforks-commercial has no Parse and no Video matte (their models are non-commercial); Warp and Volume
+post-processing take no model. Where a node's default model is non-commercial, fastforks-commercial starts with a
+commercial one (Multi-view scene, Multi-view mesh and Video to 3D scene: `mapanything-apache`, Restore faces:
+`gfpgan-v1.4`).
 
 ### File paths
 
-Depth completion (`depth_file`), Structure from motion (`images_folder`), Volume segmentation (`volume_path`) and the
-Stereo `calibration` read a path relative to ComfyUI's `input` folder, then its `output` folder: put the file there and
+Depth completion (`depth_file`), Structure from motion (`images_folder`), Video to 3D scene (`frames_folder`), Volume
+segmentation and Volume post-processing (`volume_path`, `labels_path`) and the Stereo `calibration` read a path relative to ComfyUI's `input` folder, then its `output` folder: put the file there and
 type `depth.npy` or `scans/ct.nii.gz`. Quotes around the path (Windows "Copy as path") are removed and `\` works as a
 separator everywhere. A path outside these two folders (absolute, `C:\...`, `~/...` or `../`) is refused with a message
 saying how to fix it, since a ComfyUI started with `--listen` would otherwise let every visitor read any file of the
@@ -152,6 +156,8 @@ STRING outputs with data are JSON. Coordinates are pixels of the input image, `x
 | Stabilize video | `stats` | `{frames, zoom, still_pairs, inliers, warps}`: `zoom` applied to every frame (1 = none), per frame pair the share of agreeing flow (`0` = taken as still), per frame the 3x3 warp from output to input pixels |
 | Measure objects | `measurements` | per image `{length, width, height, area, volume, camera_distance, distances}` in metres, m² and m³: `length` / `width` along the support plane, `height` above it, `volume` down to it (`null` without a mask, or without a plane for `height` / `volume`); `distances` one per `between` pair (`null` where a point has no depth) |
 | Depth from two photos | `cameras` | `{calibrated, size, scale, flipped, matches, inliers}`, `size` and `scale` of the working size the depth map has; with `focal_px` also `rotation` and `translation` of the second camera (`x2 = R x1 + t`, `t` in the unit of `baseline`), without it `fundamental`, `H1`, `H2` (rectifying homographies of the working-size photos) |
+| Volume post-processing | `statistics` | `{class name: {label, voxels, volume_ml, bbox, centroid, intensity, intensity_std}}` per label present: `bbox` the voxel index ranges `[[d0, d1], [h0, h1], [w0, w1]]` (end exclusive), `centroid` in scanner RAS mm, `intensity` / `intensity_std` the mean / std image value (HU for CT) inside the label, `null` without `volume_path`; named by `label_names`, else by label value |
+| Multi-view mesh, Video to 3D scene | `cameras` | as Multi-view scene; for a video `views` are the keyframes' frame indices and the world is the first keyframe's camera |
 
 Text outputs: Classify writes one line per class (`name: probability`) and a blank line between images; OCR text one
 line per text line and a blank line between images; Tag (comma-separated tags) and NSFW check (`normal` / `nsfw`) one
@@ -256,21 +262,23 @@ ComfyUI from git run the nodes at the same speed.
 
 ## Example workflows
 
-`integrations/comfyui/workflows/` holds nineteen workflows. The first ten put competing models (and, in the second
+`integrations/comfyui/workflows/` holds twenty-one workflows. The first ten put competing models (and, in the second
 one, backends) side by side on one input, so you can swap the `model` / `backend` dropdown or bypass a branch and
 compare: depth, backend comparison, background removal, prompted segmentation, detection, pose, 4x upscaling, frame
 interpolation, stereo and optical flow. The next four show line art / edges, inpainting (object removal from a click,
-and a fixed square), segmenting like a reference, and video matting from a first-frame click; the next three show
-structure from motion from a folder of photos, matching two images and volume segmentation (type your own path in the
-first and last); the last two stitch a panorama and measure a clicked object, and stabilize a clip and take depth from
-two of its frames. The last nine use only fastforks and ComfyUI's own nodes. Copy the `fastforks-w*.json` files into `ComfyUI/user/default/workflows/` (or drag one into
+and a fixed square), segmenting like a reference, and video matting from a first-frame click; the next five show
+structure from motion from a folder of photos, matching two images, volume segmentation with post-processing (clean,
+measure, one mesh per organ), a mesh from a few views and a video to a 3D scene (type your own path or folder in the
+first, third and last); the last two stitch a panorama and measure a clicked object, and stabilize a clip and take
+depth from two of its frames. The last nine use only fastforks and ComfyUI's own nodes. Copy the `fastforks-w*.json`
+files into `ComfyUI/user/default/workflows/` (or drag one into
 the UI; ComfyUI also lists them under the pack's templates). They load these images from ComfyUI's `input` folder;
 only `example.png` ships with ComfyUI, put your own files there under the other names: `scene.png` (a photo with
 people and objects: detection, pose), `small.png` (a small image to upscale), `clip0.png` .. `clip3.png` (consecutive
 frames of a video: interpolation, optical flow, segmenting like a reference, video matting, stabilizing, depth
-from two photos), `pano0.png` .. `pano2.png` (overlapping photos from one spot) and `stereo_left.png` /
-`stereo_right.png` (a rectified stereo pair). Start with w02 Backend Compare to try either pack with `example.png`
-and ComfyUI's built-in nodes. Six of the nineteen also carry branches with another
+from two photos, multi-view mesh), `pano0.png` .. `pano2.png` (overlapping photos from one spot), `video_frames/`
+(a folder of video frames) and `stereo_left.png` / `stereo_right.png` (a rectified stereo pair). Start with w02 Backend Compare to try either pack with `example.png`
+and ComfyUI's built-in nodes. Six of the twenty-one also carry branches with another
 pack's nodes for comparison (comfyui_controlnet_aux, ComfyUI-RMBG, ComfyUI-segment-anything-2,
 ComfyUI-Frame-Interpolation); without that pack ComfyUI marks those nodes as missing: delete them or install the
 pack. The upscaling one compares with ComfyUI's own upscale-model node, which needs a file in
@@ -307,3 +315,8 @@ models are small, so they load whole on ComfyUI's device either way. Before each
 room, and ComfyUI unloads our models like its own when it needs memory. Under `--novram` every node ran its default
 model (Windows, RTX 5060 Ti; four whose weights were not local skipped), INSID3 at the top with 1.6 GiB of PyTorch
 memory. `--cpu` runs every node on the CPU, in float32 and the portable backend.
+
+Multi-view mesh and Video to 3D scene need more than the model: VGGT on windows of 24 keyframes (518 px) peaked at
+4.6 GB, 6.5 GB with 48; LingBot-Map on all 229 views of a scene at once needed 12 GB. A video's depth maps stay in
+main memory (about 45 MB per 1080p keyframe: scale long videos down first) and are fused on ComfyUI's device. Writing
+a COLMAP / nerfstudio scene of 229 keyframes took 41-47 s (PNG images), most of a short run.

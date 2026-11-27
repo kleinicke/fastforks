@@ -1,0 +1,239 @@
+{
+ "last_node_id": 6,
+ "last_link_id": 4,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "Note",
+   "pos": [
+    0,
+    -260
+   ],
+   "size": [
+    520,
+    200
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [],
+   "properties": {},
+   "widgets_values": [
+    "Video to 3D scene: put the frames of a video (.png / .jpg, e.g. from ffmpeg -i clip.mp4 input/video_frames/%05d.png) into ComfyUI's input/video_frames folder. Keyframes are picked by camera motion, the model runs on overlapping windows of them and the windows are joined into one scene. Writes a COLMAP scene (images, cameras, poses, points: for gsplat / nerfstudio training) under output/fastforks/video_scene_00001 and a GLB mesh. Scale long 4K videos down first; it is a batch job."
+   ]
+  },
+  {
+   "id": 2,
+   "type": "FastforksVideoScene",
+   "pos": [
+    0,
+    0
+   ],
+   "size": [
+    400,
+    520
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "frames",
+     "type": "IMAGE",
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "name": "depth",
+     "type": "IMAGE",
+     "links": [
+      1
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "cameras",
+     "type": "STRING",
+     "links": [
+      4
+     ],
+     "slot_index": 1
+    },
+    {
+     "name": "scene_path",
+     "type": "STRING",
+     "links": [
+      2
+     ],
+     "slot_index": 2
+    },
+    {
+     "name": "mesh_path",
+     "type": "STRING",
+     "links": [
+      3
+     ],
+     "slot_index": 3
+    }
+   ],
+   "properties": {},
+   "widgets_values": [
+    "mapanything-apache",
+    "auto",
+    "auto",
+    0.1,
+    30,
+    24,
+    12,
+    "colmap_scene",
+    "glb",
+    0.0,
+    "fastforks/video_scene",
+    "video_frames"
+   ]
+  },
+  {
+   "id": 3,
+   "type": "PreviewImage",
+   "pos": [
+    460,
+    0
+   ],
+   "size": [
+    300,
+    300
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 1
+    }
+   ],
+   "outputs": [],
+   "properties": {},
+   "widgets_values": []
+  },
+  {
+   "id": 4,
+   "type": "PreviewAny",
+   "pos": [
+    460,
+    400
+   ],
+   "size": [
+    300,
+    100
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "source",
+     "type": "*",
+     "link": 2
+    }
+   ],
+   "outputs": [],
+   "properties": {},
+   "title": "scene folder",
+   "widgets_values": []
+  },
+  {
+   "id": 5,
+   "type": "PreviewAny",
+   "pos": [
+    460,
+    560
+   ],
+   "size": [
+    300,
+    100
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "source",
+     "type": "*",
+     "link": 3
+    }
+   ],
+   "outputs": [],
+   "properties": {},
+   "title": "mesh path",
+   "widgets_values": []
+  },
+  {
+   "id": 6,
+   "type": "PreviewAny",
+   "pos": [
+    460,
+    720
+   ],
+   "size": [
+    300,
+    200
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "source",
+     "type": "*",
+     "link": 4
+    }
+   ],
+   "outputs": [],
+   "properties": {},
+   "title": "cameras",
+   "widgets_values": []
+  }
+ ],
+ "links": [
+  [
+   1,
+   2,
+   0,
+   3,
+   0,
+   "IMAGE"
+  ],
+  [
+   2,
+   2,
+   2,
+   4,
+   0,
+   "*"
+  ],
+  [
+   3,
+   2,
+   3,
+   5,
+   0,
+   "*"
+  ],
+  [
+   4,
+   2,
+   1,
+   6,
+   0,
+   "*"
+  ]
+ ],
+ "groups": [],
+ "config": {},
+ "extra": {},
+ "version": 0.4
+}

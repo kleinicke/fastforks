@@ -258,6 +258,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - MegaLoc: `megaloc`
 - **Volume segmentation**:
   - TotalSegmentator: `totalsegmentator-total`, `totalsegmentator-total-3mm`, `totalsegmentator-total-6mm`, `totalsegmentator-v3-total`, `totalsegmentator-v3-total-3mm`, `totalsegmentator-v3-total-6mm`, `totalsegmentator-v3-total-small`, `totalsegmentator-v3-total-small-3mm`
+- **Volume post-processing**: no model (it cleans, measures and meshes a label file)
 - **Stitch panorama**:
   - FlexGlue: `aliked-flexglue`
   - LightGlue: `aliked-lightglue`, `disk-lightglue`
@@ -313,6 +314,14 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - RoMa: `romav1`
   - RoMa v2: `romav2`
   - XFeat: `xfeat`, `xfeat-lighterglue`
+- **Multi-view mesh**:
+  - AnySplat: `anysplat`
+  - LingBot-Map: `lingbot-map`
+  - MapAnything: `mapanything-apache`
+- **Video to 3D scene**:
+  - AnySplat: `anysplat`
+  - LingBot-Map: `lingbot-map`
+  - MapAnything: `mapanything-apache`
 
 <!-- end of models -->
 

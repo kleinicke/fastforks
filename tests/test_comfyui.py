@@ -598,7 +598,9 @@ def test_example_workflows_match_the_nodes(pack: Any, monkeypatch: pytest.Monkey
             values = dict(zip(widgets, n["widgets_values"], strict=True))
             if "model" in values:
                 assert values["model"] in ins["model"][0], (f.name, values["model"])
-            assert {i["name"] for i in n["inputs"]} <= set(ins) - set(widgets), (f.name, n["type"])
+            linked = {i["name"] for i in n["inputs"] if "widget" not in i}  # widget inputs: converted widgets
+            assert linked <= set(ins) - set(widgets), (f.name, n["type"])
+            assert {i["widget"]["name"] for i in n["inputs"] if "widget" in i} <= set(widgets), (f.name, n["type"])
 
 
 def test_commercial_example_workflows_list_only_commercial_models(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -767,9 +769,10 @@ def test_readme_model_lists_match_the_registry(pack: Any) -> None:
     assert "[non-commercial]" not in commercial
     assert "Parse clothes / face" in full
     assert "Parse clothes / face" not in commercial
-    for text in (full, commercial):  # only the model-free node says so; SfM lists both of its dropdowns
+    for text in (full, commercial):  # only the model-free nodes say so; SfM lists both of its dropdowns
         assert [line for line in text.splitlines() if "no model" in line] == [
-            "- **Warp by flow**: no model (it applies a flow field)"
+            "- **Warp by flow**: no model (it applies a flow field)",
+            "- **Volume post-processing**: no model (it cleans, measures and meshes a label file)",
         ]
         assert "- **Structure from motion**, `matcher`:" in text
         assert "- **Structure from motion**, `retrieval`:" in text
