@@ -9,13 +9,15 @@ cam.intrinsics  # [3, 3] float32 pinhole matrix in pixels of the image
 cam.roll, cam.pitch, cam.vfov  # radians; cam.gravity: unit vector in the camera frame
 ```
 
-Checkerboard calibration (no model; corners on the GPU, Zhang + Levenberg-Marquardt), see `calibration.board`:
+Checkerboard / ChArUco calibration (no model; corners on the GPU, Zhang + Levenberg-Marquardt), see `calibration.board`:
 
 ```python
 cal = calibration.calibrate_board("photos/", board=(9, 6), square=0.025)  # inner corners, metres
 cal.camera, cal.rms; cal.save("camera.yaml")  # OpenCV FileStorage, "ros" or "kalibr"
 rig = calibration.calibrate_rig(["left/", "right/"], board=(9, 6), square=0.025)
 rig.stereo()  # stereo.geometry.StereoRig; rig.save("stereo.yaml")
+charuco = calibration.Charuco((11, 8), square=0.03, marker=0.022, dictionary="5x5_100")
+cal = calibration.calibrate_board("photos/", charuco)  # partial views count
 ```
 """
 
@@ -28,6 +30,7 @@ from fastforks.calibration._api import (
     load,
     model_card,
 )
+from fastforks.calibration._charuco import Charuco
 from fastforks.calibration.board import (
     BoardCalibration,
     RigCalibration,
@@ -40,6 +43,7 @@ __all__ = [
     "BoardCalibration",
     "CalibrationModel",
     "CalibrationResult",
+    "Charuco",
     "RigCalibration",
     "calibrate_board",
     "calibrate_rig",

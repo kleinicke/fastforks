@@ -1104,7 +1104,10 @@ def _calibrate(args: argparse.Namespace) -> None:
     from fastforks import calibration  # noqa: PLC0415 - only for this command
 
     out = args.output or ("calib.yaml" if len(args.images) == 1 else "stereo.yaml")
-    common = {"board": args.board, "square": args.square, "model": args.model, "device": args.device}
+    board, square = args.board, args.square
+    if args.charuco is not None:  # --board counts squares, as cv2.aruco.CharucoBoard
+        board, square = calibration.Charuco(args.board, args.square, args.charuco, args.dictionary), None
+    common = {"board": board, "square": square, "model": args.model, "device": args.device}
     if len(args.images) == 1:
         cal = calibration.calibrate_board(args.images[0], **common)
         path = cal.save(out, args.format)
@@ -1119,10 +1122,16 @@ def _calibrate(args: argparse.Namespace) -> None:
 
 
 def _add_calibrate(sub: argparse._SubParsersAction) -> None:
-    p = sub.add_parser("calibrate", help="checkerboard photos -> camera (one folder) or rig (one folder per camera)")
+    p = sub.add_parser(
+        "calibrate", help="checkerboard / ChArUco photos -> camera (one folder) or rig (one folder per camera)"
+    )
     p.add_argument("images", nargs="+", help="image folder; several folders: one per camera, same views in name order")
-    p.add_argument("--board", type=_board_arg, required=True, help="inner corners COLSxROWS, e.g. 9x6")
+    p.add_argument(
+        "--board", type=_board_arg, required=True, help="inner corners COLSxROWS, e.g. 9x6 (ChArUco: squares, 11x8)"
+    )
     p.add_argument("--square", type=float, required=True, help="square side, e.g. 0.025 (the unit of the poses)")
+    p.add_argument("--charuco", type=float, metavar="MARKER", help="a ChArUco board with markers of this side")
+    p.add_argument("--dictionary", default="5x5_100", help="ChArUco marker dictionary, e.g. 4x4_50 (default 5x5_100)")
     p.add_argument("--model", choices=("pinhole", "radtan", "opencv", "kb4"), default="opencv", help="default opencv")
     p.add_argument(
         "--format", choices=("opencv", "ros", "kalibr"), default="opencv", help="file format (default opencv)"

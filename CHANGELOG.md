@@ -127,6 +127,15 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
   synthetic boards and the OpenCV stereo samples it is at least as accurate as `cv2.calibrateCamera` with
   `findChessboardCorners` + `cornerSubPix` (hold-out RMS 0.262 vs 0.290 px); batched detection on the GPU is 2.4x
   faster, on the CPU 1.6-2.8x slower (`results/2026-11-28_classical_pipelines.md` in the development repo).
+- ChArUco boards: `calibration.Charuco((11, 8), square=0.03, marker=0.022, dictionary="5x5_100")` works wherever a
+  chessboard does (`find_board`, `calibrate_board`, `calibrate_rig`, `fastforks calibrate --charuco MARKER
+  --dictionary`, the ComfyUI node's `board` input); OpenCV's layout and all 22 predefined ArUco / AprilTag
+  dictionaries (`Charuco.image(px)` is pixel-equal to `cv2.aruco.CharucoBoard.generateImage`), boards partly outside
+  the photo count (unseen corners are NaN; the solver masks them). Corner refinement now samples gradients on the
+  pixel grid (no sub-pixel phase bias, +-0.002 vs +-0.024 px for OpenCV's `cornerSubPix`); the chessboard corner
+  error drops from 0.040 to 0.032 px. Rendered ChArUco views vs `cv2.aruco.CharucoDetector` (6 seeds x 15 views):
+  98.3 vs 97.0 % of the corners found, no wrong ids, median error 0.029 vs 0.039 px, p95 0.078 vs 0.126, camera error
+  0.045 vs 0.065 px (`results/2026-11-27_charuco_vs_opencv.md` in the development repo).
 - Photo stacks (aligned with a matcher, or `align="none"`): `restoration.merge_exposures` (Mertens fusion or a
   Debevec HDR merge, `.hdr` writer), `restoration.focus_stack` (all-in-focus + depth from focus),
   `restoration.merge_burst` (burst denoising) and `restoration.clean_plate` (the scene without passers-by);

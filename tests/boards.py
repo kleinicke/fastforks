@@ -3,7 +3,8 @@
 The board has `cols x rows` inner corners, `cols + 1 x rows + 1` squares (square `(-1, -1)` dark, as corner 0's
 outer neighbour), a white margin of one square and a grey background. Each pixel is the mean of `ss x ss`
 sub-pixel rays of the camera (any `stereo.geometry` model) cut with the board plane, then blurred, noised and
-quantised to uint8.
+quantised to uint8. `render_charuco` / `charuco_views` do the same with a ChArUco board's image as the texture
+(bilinear), with a white margin of one square.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import torch
 import torch.nn.functional as tf
 
 if TYPE_CHECKING:
+    from fastforks.calibration import Charuco
     from fastforks.stereo.geometry.cameras import Camera
 
 
@@ -96,6 +98,83 @@ def _rays(cam: Camera, xs: torch.Tensor, ys: torch.Tensor, step: float = 2.0) ->
 
 
 _RAYS: dict[tuple[str, int], tuple[torch.Tensor, torch.Tensor]] = {}
+
+
+def _hits(cam: Camera, r: np.ndarray, t: np.ndarray, ss: int) -> tuple[torch.Tensor, torch.Tensor]:
+    """Board-plane points `[H * ss, W * ss, 3]` hit by the camera's sub-pixel rays and where they are valid."""
+    h, w = cam.height, cam.width
+    off = (torch.arange(ss, dtype=torch.float64) + 0.5) / ss - 0.5
+    ys = (torch.arange(h, dtype=torch.float64)[:, None] + off[None]).reshape(-1)
+    xs = (torch.arange(w, dtype=torch.float64)[:, None] + off[None]).reshape(-1)
+    key = (repr(cam), ss)
+    if key not in _RAYS:  # the rays depend on the camera only: one unprojection per camera
+        _RAYS[key] = _rays(cam, xs, ys)
+    rays, ok = _RAYS[key]
+    rt, tt = torch.from_numpy(r), torch.from_numpy(t)
+    d = rays @ rt  # ray in board coordinates: X_b = R^T (s * ray - t)
+    o = -(tt @ rt)
+    s = -o[2] / d[..., 2]
+    return o + s[..., None] * d, ok & (s > 0) & torch.isfinite(s)
+
+
+def _degrade(val: torch.Tensor, cam: Camera, *, ss: int, blur: float, noise: float, seed: int) -> np.ndarray:  # noqa: PLR0913
+    """The photo `[H, W]` uint8 of sub-pixel values `val`: box-filtered, Gaussian blur, noise."""
+    h, w = cam.height, cam.width
+    img = val.reshape(h, ss, w, ss).mean((1, 3))[None, None]
+    if blur > 0:
+        k = torch.arange(-3, 4, dtype=torch.float64)
+        g = torch.exp(-0.5 * (k / blur) ** 2)
+        g = g / g.sum()
+        img = tf.conv2d(tf.pad(img, (3, 3, 0, 0), mode="replicate"), g.view(1, 1, 1, 7))
+        img = tf.conv2d(tf.pad(img, (0, 0, 3, 3), mode="replicate"), g.view(1, 1, 7, 1))
+    gen = torch.Generator().manual_seed(seed)
+    img = img + noise * torch.randn(img.shape, generator=gen, dtype=torch.float64)
+    return (img[0, 0].clamp(0, 1) * 255).round().to(torch.uint8).numpy()
+
+
+def render_charuco(  # noqa: PLR0913 - the scene and the image degradations
+    cam: Camera,
+    spec: Charuco,
+    r: np.ndarray,
+    t: np.ndarray,
+    *,
+    ss: int = 3,
+    blur: float = 0.6,
+    noise: float = 0.01,
+    seed: int = 0,
+    px: int = 60,
+) -> tuple[np.ndarray, np.ndarray]:
+    """`(image [H, W] uint8, corners [ids, 2])` of a ChArUco board at pose `(r, t)` (texture `spec.image(px)`)."""
+    sx, sy = spec.squares
+    hit, ok = _hits(cam, r, t, ss)
+    tex = torch.from_numpy(spec.image(px)).to(torch.float64)[None, None] / 255
+    gx = hit[..., 0] / (sx * spec.square) * 2 - 1
+    gy = hit[..., 1] / (sy * spec.square) * 2 - 1
+    grid = torch.stack((gx, gy), -1).reshape(1, cam.height * ss, cam.width * ss, 2)
+    v = tf.grid_sample(tex - 1, grid, mode="bilinear", padding_mode="zeros", align_corners=False).reshape(-1) + 1
+    i, j = (hit[..., 0] / spec.square).reshape(-1), (hit[..., 1] / spec.square).reshape(-1)
+    near = (i >= -1) & (i <= sx + 1) & (j >= -1) & (j <= sy + 1)
+    val = torch.where(ok.reshape(-1) & near, 0.12 + 0.8 * v, 0.5)
+    img = _degrade(val, cam, ss=ss, blur=blur, noise=noise, seed=seed)
+    uv, _ = cam.project(spec.object_points() @ r.T + t)
+    return img, np.asarray(uv, dtype=np.float64)
+
+
+def charuco_views(  # noqa: PLR0913 - the scene and the pose range
+    cam: Camera, spec: Charuco, n: int, seed: int, *, partial: int = 3, ss: int = 3, **kw: float
+) -> tuple[list[np.ndarray], list[np.ndarray]]:
+    """`n` random ChArUco views, every `partial`-th shifted so part of the board leaves the image: images and GT
+    corners (all ids; those outside the image too)."""
+    rng = np.random.default_rng(seed)
+    imgs, corners = [], []
+    for k in range(n):
+        r, t = random_pose(cam, spec.corners, spec.square, rng, **kw)
+        if partial and k % partial == partial - 1:
+            t = t + np.array([8.3, 3.3, 0.0]) * spec.square
+        img, uv = render_charuco(cam, spec, r, t, ss=ss, seed=seed * 1000 + k)
+        imgs.append(img)
+        corners.append(uv)
+    return imgs, corners
 
 
 def render(  # noqa: PLR0913 - the scene and the image degradations

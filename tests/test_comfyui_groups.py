@@ -1706,7 +1706,10 @@ def test_calibrate_board_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_pa
             save=save,
         )
 
-    monkeypatch.setattr(mod, "calibration", SimpleNamespace(calibrate_board=board, calibrate_rig=rig))
+    from fastforks.calibration import Charuco  # noqa: PLC0415 - next to its use
+
+    namespace = SimpleNamespace(calibrate_board=board, calibrate_rig=rig, Charuco=Charuco)
+    monkeypatch.setattr(mod, "calibration", namespace)
     kw = {"columns": 2, "rows": 2, "square_mm": 30.0, "camera_model": "kb4"}
     preview, text = mod.CalibrateBoard().run(images=torch.rand(3, 6, 8, 3), save_as="ros", **kw)
     assert (seen["board"], seen["square"], seen["model"], len(seen["photos"])) == ((2, 2), 0.03, "kb4", 3)
@@ -1728,6 +1731,12 @@ def test_calibrate_board_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_pa
     )
     with pytest.raises(ValueError, match="needs at least 3 photos"):
         mod.CalibrateBoard().run(images=torch.rand(2, 6, 8, 3), save_as="none", **kw)
+    corners[0][1] = np.nan  # ChArUco: corners not seen are NaN
+    kw |= {"columns": 4, "rows": 3, "board": "charuco", "marker_mm": 20.0, "dictionary": "4x4_50"}
+    preview, _ = mod.CalibrateBoard().run(images=torch.rand(3, 6, 8, 3), save_as="none", **kw)
+    assert seen["board"] == Charuco((4, 3), 0.03, 0.02, "4x4_50")
+    assert seen["square"] is None
+    assert preview.shape == (3, 6, 8, 3)
 
 
 def test_merge_photos_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811

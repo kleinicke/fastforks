@@ -190,14 +190,15 @@ def residuals(prob: Problem, st: State, *, jacobian: bool) -> tuple[torch.Tensor
         if d_intr is not None and d_p is not None:
             d_intr[sel, ..., : di.shape[-1]] = di
             d_p[sel] = dp
-    r = uv - prob.uv
+    seen = torch.isfinite(prob.uv).all(-1, keepdim=True)  # NaN: a corner not seen in this view (ChArUco)
+    r = torch.where(seen, uv - prob.uv, 0.0)
     if d_intr is None or d_p is None:
         return r, None
     d_cam = torch.cat((-d_p @ skew(rq), d_p), -1) * (prob.cam > 0).to(_F64)[:, None, None, None]
     dq = d_p @ rc[:, None]  # d uv / d q
     rx = prob.obj @ st.view_r[prob.view].transpose(1, 2)
     d_view = torch.cat((-dq @ skew(rx), dq), -1)
-    return r, torch.cat((d_intr, d_cam, d_view), -1)
+    return r, torch.cat((d_intr, d_cam, d_view), -1) * seen[..., None].to(_F64)
 
 
 def _columns(prob: Problem, n_cams: int, width: int) -> tuple[torch.Tensor, int]:
@@ -268,9 +269,10 @@ def refine(  # noqa: PLR0913 - the problem and the solver options
     for _ in range(iterations):
         assert jac is not None  # noqa: S101 - jacobian=True
         w = _weights(r, huber)[..., None, None]  # [O, N, 1, 1]
-        jw = jac * w
-        jtj = torch.einsum("onkm,onkp->omp", jw, jac)  # [O, M, M]
-        jtr = torch.einsum("onkm,onk->om", jw, r)
+        o, m = jac.shape[0], jac.shape[-1]
+        jw = (jac * w).reshape(o, -1, m).transpose(1, 2)  # [O, M, 2N]
+        jtj = torch.bmm(jw, jac.reshape(o, -1, m))  # [O, M, M]
+        jtr = torch.bmm(jw, r.reshape(o, -1, 1))[..., 0]
         h = torch.zeros(total + 1, total + 1, dtype=_F64)
         h.index_put_((cols[:, :, None].expand_as(jtj), cols[:, None, :].expand_as(jtj)), jtj, accumulate=True)
         g = torch.zeros(total + 1, dtype=_F64).index_put_((cols,), jtr, accumulate=True)
@@ -299,11 +301,17 @@ def refine(  # noqa: PLR0913 - the problem and the solver options
 
 
 def homographies(obj: torch.Tensor, uv: torch.Tensor) -> torch.Tensor:
-    """DLT homographies `[O, 3, 3]` from board points `obj [N, 2]` to `uv [O, N, 2]` (normalised, SVD)."""
+    """DLT homographies `[O, 3, 3]` from board points `obj [N, 2]` to `uv [O, N, 2]` (normalised, SVD).
+
+    NaN points are left out.
+    """
+    seen = torch.isfinite(uv).all(-1).to(_F64)  # [O, N]
+    count = seen.sum(-1).clamp_min(1)[:, None, None]
 
     def norm(p: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        mean = p.mean(-2, keepdim=True)
-        s = math.sqrt(2) / (p - mean).norm(dim=-1).mean(-1).clamp_min(_SMALL)
+        p = torch.where(seen[..., None] > 0, p, 0.0)
+        mean = (p * seen[..., None]).sum(-2, keepdim=True) / count
+        s = math.sqrt(2) / ((p - mean).norm(dim=-1) * seen).sum(-1).div(count[:, 0, 0]).clamp_min(_SMALL)
         t = torch.zeros((*p.shape[:-2], 3, 3), dtype=_F64)
         t[..., 0, 0] = t[..., 1, 1] = s
         t[..., :2, 2] = -s[..., None] * mean[..., 0, :]
@@ -314,9 +322,9 @@ def homographies(obj: torch.Tensor, uv: torch.Tensor) -> torch.Tensor:
     b, tb = norm(uv)
     x, y = a[..., 0], a[..., 1]
     u, v = b[..., 0], b[..., 1]
-    one, zero = torch.ones_like(x), torch.zeros_like(x)
-    r1 = torch.stack((-x, -y, -one, zero, zero, zero, u * x, u * y, u), -1)
-    r2 = torch.stack((zero, zero, zero, -x, -y, -one, v * x, v * y, v), -1)
+    one, zero = seen, torch.zeros_like(x)
+    r1 = torch.stack((-x, -y, -one, zero, zero, zero, u * x, u * y, u), -1) * seen[..., None]
+    r2 = torch.stack((zero, zero, zero, -x, -y, -one, v * x, v * y, v), -1) * seen[..., None]
     m = torch.cat((r1, r2), 1)
     hn = torch.linalg.svd(m, full_matrices=False).Vh[:, -1].reshape(-1, 3, 3)
     return torch.linalg.inv(tb) @ hn @ ta
