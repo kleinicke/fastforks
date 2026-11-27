@@ -184,6 +184,20 @@ def test_hole_filling_never_changes_rendered_pixels() -> None:
     assert (stretch.frames[0][:, holes] > 0).any()  # stretched from the neighbours
 
 
+def test_wide_holes_are_stretched_from_the_rendered_pixels() -> None:
+    image, plane = _plane()
+    image[:, :, 30:] = torch.tensor([0.2, 0.4, 0.6])[:, None, None]  # one colour next to the uncovered border
+    pose = torch.eye(4)
+    pose[0, 3] = -25 * 2.0 / 40  # 25 px to the left: a 25 px border on the right, wider than the stretch rings
+    clip = depth.parallax(image, pose[None], depth=plane)
+    holes = clip.holes[0]
+    assert holes[:, -25:].all()
+    assert not holes[:, :-25].any()
+    ref = (image * 255).round().byte()
+    assert torch.equal(clip.frames[0][:, :, :-25], ref[:, :, 25:])
+    assert (clip.frames[0][:, holes] == torch.tensor([51, 102, 153], dtype=torch.uint8)[:, None]).all()
+
+
 def test_parallax_paths_loop_and_the_dolly_zoom_keeps_the_pivot_size() -> None:
     image, plane = _plane()
     for name in ("orbit", "dolly", "dolly_zoom"):
