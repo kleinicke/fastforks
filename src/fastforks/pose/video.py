@@ -208,8 +208,10 @@ def track_poses(  # noqa: PLR0913 - the video, the two models, the smoothing and
     text, keep = query(det, ["person"])
     clip = Clip(as_frames(frames), det.device)
     tracker.setdefault("frame_rate", fps)
-    per_frame = track_clip(clip, det, text=text, keep=keep, score_threshold=score_threshold, hold=0, **tracker)
-    size = clip.shape[-2:]
+    per_frame = track_clip(
+        clip, det, text=text, keep=keep, score_threshold=score_threshold, hold=0, progress=None, **tracker
+    )
+    size = (clip.shape[-2], clip.shape[-1])
     ids, boxes = [], []
     for ft in per_frame:
         b, ok = clip_boxes(ft.tracks.boxes, size)

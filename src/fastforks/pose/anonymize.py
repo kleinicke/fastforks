@@ -124,7 +124,7 @@ def anonymize(  # noqa: PLR0913 - the images, the models and the look
     person_model = detection.load(people, mode=mode, device=device) if isinstance(people, str) else people
     keep = query(person_model, ["person"]) if person_model is not None else (None, None)
     clip = Clip(_images(images), face_model.device)
-    size = clip.shape[-2:]
+    size = (clip.shape[-2], clip.shape[-1])
     bt = ByteTracker(track_thresh=score_threshold, track_buffer=max(30, hold)) if video else None
     out, masks, covered = [], [], []
     for start in range(0, clip.shape[0], BATCH):
@@ -165,7 +165,7 @@ def _face_boxes(r: Any, threshold: float, bt: ByteTracker | None, hold: int) -> 
     seen = bt.update(np.concatenate([boxes.numpy(), scores[:, None].numpy()], 1))
     extra = torch.cat([seen.boxes, bt.lost_tracks(hold).boxes])
     if len(extra) and len(sure):
-        extra = extra[box_iou(extra.double().numpy(), sure.double().numpy()).max(1) < _DUPLICATE]
+        extra = extra[torch.from_numpy(box_iou(extra.double().numpy(), sure.double().numpy()).max(1) < _DUPLICATE)]
     return torch.cat([sure, extra])
 
 
@@ -222,7 +222,7 @@ def _cover_people(  # noqa: PLR0913
     """Cover every "person" of a detection result: its mask (or box) dilated, cut to its box."""
     if keep is not None:
         det = det[torch.isin(det.labels, keep.to(det.labels.device))]
-    size = frame.shape[-2:]
+    size = (frame.shape[-2], frame.shape[-1])
     boxes = det.boxes.float().to(frame.device)
     for k in range(len(det)):
         w, h = float(boxes[k, 2] - boxes[k, 0]), float(boxes[k, 3] - boxes[k, 1])
