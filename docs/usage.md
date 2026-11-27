@@ -827,7 +827,17 @@ and `codes=True` need tapirscan (`pip install "fastforks-core[codes]"` or `pip i
 wheels for Linux glibc, macOS and Windows x64); it runs on the CPU. On 16 synthetic 1280 x 960 photos of turned and
 tilted pages (RTX 5060 Ti): corner error 1.0 px on average, CER 0.01 % after `scan` vs 58 % for PP-OCRv5 on the
 photo, 98 ms per page (154 ms at a new page size), 634 MB peak GPU memory; `scan_codes` decodes 8 of 8 QR codes in
-30 ms per photo.
+30 ms per photo. `save` creates missing folders and replaces an existing file; the PDF page is at most A4 and its text
+layer holds any Unicode text (CJK, emoji).
+
+Limits: one page and one text column per photo. Two pages in one photo come back as one page; the lines of a
+two-column page are read row by row across both columns. A close-up with the page corners cut off is read whole.
+Curved pages need `dewarp="uvdoc"`. BiRefNet lite sometimes misses dense tables or a page on a dark background (the
+photo is then read whole). `page="birefnet"` finds those, but it can take a busy background for the page. The page is
+only turned when PP-LCNet is at least 75 % sure; a photo that is not a document can still be turned. EXIF orientation
+of a file path is not applied (a warning says so; pass the upright image). Pages smaller than about 600 px are often
+misread. 1D codes (EAN, Code 128) need about 2 px per bar and a sharp photo; QR and Data Matrix are more forgiving.
+Nothing is sent over the network except the first download of the weights.
 
 ## Several GPUs
 
