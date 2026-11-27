@@ -298,7 +298,7 @@ class Stabilize(_Pipeline):
         _mm().throw_exception_if_processing_interrupted()
         with node_errors():
             v = stabilize(
-                frames[..., :3],
+                frames[..., :3].permute(0, 3, 1, 2),  # torch frames are CHW (a view, no copy)
                 smoothing=smoothing,
                 max_crop=None if borders == "black" else max_crop,
                 motion=motion,  # ty: ignore[invalid-argument-type]
