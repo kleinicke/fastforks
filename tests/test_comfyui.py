@@ -598,7 +598,9 @@ def test_example_workflows_match_the_nodes(pack: Any, monkeypatch: pytest.Monkey
             values = dict(zip(widgets, n["widgets_values"], strict=True))
             if "model" in values:
                 assert values["model"] in ins["model"][0], (f.name, values["model"])
-            assert {i["name"] for i in n["inputs"]} <= set(ins) - set(widgets), (f.name, n["type"])
+            linked = {i["name"] for i in n["inputs"] if "widget" not in i}  # widget inputs: converted widgets
+            assert linked <= set(ins) - set(widgets), (f.name, n["type"])
+            assert {i["widget"]["name"] for i in n["inputs"] if "widget" in i} <= set(widgets), (f.name, n["type"])
 
 
 def test_commercial_example_workflows_list_only_commercial_models(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:

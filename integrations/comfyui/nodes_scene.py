@@ -28,8 +28,7 @@ _TIPS = {
     "min_weight": "Views that must see a voxel for it to be meshed (raise it for noisy depth).",
     "remove_islands": "Drop the mesh pieces of fewer faces (0: keep all).",
     "smooth": "Taubin smoothing iterations (0: none); removes the voxel steps without shrinking.",
-    "format": "glb: glTF viewers, Blender, ComfyUI's 3D preview (turned to y up); ply / obj: MeshLab, Blender"
-    " (colours); stl: no colours.",
+    "format": "glb: glTF viewers, Blender (turned to y up); ply / obj: MeshLab, Blender (colours); stl: no colours.",
 }
 
 
