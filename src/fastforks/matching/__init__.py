@@ -54,6 +54,11 @@ the same for photos of a flat scene taken from different places (wall, whiteboar
 
 `localize` finds the pose of a new photo in a COLMAP model (`read_colmap_model`, pure Python: no pycolmap):
 retrieval of similar registered images, matching, 2D-3D matches through their triangulated keypoints, P3P RANSAC.
+`visual_odometry` tracks the camera of an RGB-D sequence (matcher, depth lookup, P3P RANSAC over keyframes):
+`matching.visual_odometry(model, rgb_frames, depth_frames, K).poses`.
+
+`bundle_adjust` refines cameras (pose, focal length, k1, k2) and 3D points on the GPU (Levenberg-Marquardt, Schur
+complement; `read_bal` reads Bundle Adjustment in the Large files): `matching.bundle_adjust(cams, pts, ci, pi, pixels)`.
 `detect_changes` aligns two photos of the same place and marks what differs (mask + boxes).
 """
 
@@ -69,16 +74,19 @@ from fastforks.matching._api import (
     model_card,
 )
 from fastforks.matching.absolute_pose import AbsolutePose, estimate_absolute_pose
+from fastforks.matching.bundle_adjust import BundleAdjustment, bundle_adjust, read_bal, reprojection_errors
 from fastforks.matching.changes import Changes, detect_changes
 from fastforks.matching.colmap import ColmapImage, ColmapModel, read_colmap_model
 from fastforks.matching.homography import Homography, estimate_homography
 from fastforks.matching.localize import Localization, Localizer, localize
 from fastforks.matching.mosaic import Mosaic, mosaic
+from fastforks.matching.odometry import Trajectory, visual_odometry
 from fastforks.matching.relative_pose import FundamentalMatrix, RelativePose, estimate_fundamental, estimate_pose
 from fastforks.matching.stitch import Panorama, stitch
 
 __all__ = [
     "AbsolutePose",
+    "BundleAdjustment",
     "Changes",
     "ColmapImage",
     "ColmapModel",
@@ -92,7 +100,9 @@ __all__ = [
     "Panorama",
     "RelativePose",
     "SparseMatchingResult",
+    "Trajectory",
     "VerifiedMatches",
+    "bundle_adjust",
     "detect_changes",
     "estimate_absolute_pose",
     "estimate_fundamental",
@@ -103,8 +113,11 @@ __all__ = [
     "localize",
     "model_card",
     "mosaic",
+    "read_bal",
     "read_colmap_model",
+    "reprojection_errors",
     "stitch",
+    "visual_odometry",
 ]
 
 __getattr__ = renamed_attributes(__name__, OLD_TASK_NAMES)  # the shared types: `fastforks.<Name>`

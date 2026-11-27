@@ -247,6 +247,15 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - LingBot-Depth: `lingbot-depth`, `lingbot-depth-dc`
   - Prompt Depth Anything: `prompt-depth-anything-l`, `prompt-depth-anything-s`
 - **Register point clouds**: no model (it matches geometric features and refines with ICP)
+- **Hand-eye calibration**: no model (it solves the transform from the poses)
+- **Track camera, RGB-D odometry**:
+  - FlexGlue: `aliked-flexglue`
+  - LightGlue: `aliked-lightglue`, `disk-lightglue`
+  - DeDoDe v2: `dedode-v2-b`, `dedode-v2-g`
+  - LoFTR: `loftr-indoor`, `loftr-outdoor`
+  - LoMa: `loma-b`, `loma-b128`, `loma-b64`, `loma-g`, `loma-l`, `loma-r`
+  - XFeat: `xfeat`, `xfeat-lighterglue`
+- **Bundle adjustment**: no model (it solves the problem with Levenberg-Marquardt)
 - **Structure from motion**, `matcher`:
   - FlexGlue: `aliked-flexglue`
   - LightGlue: `aliked-lightglue`, `disk-lightglue`

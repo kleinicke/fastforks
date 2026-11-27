@@ -132,6 +132,27 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
   Focus stacks use a diagonal-Laplacian focus measure with soft selection weights (+1-2 dB), alignment resamples
   bicubic, pyramids use a polyphase Burt-Adelson expand (`results/2026-11-27_photo_stacks_vs_opencv.md` in the
   development repo).
+- Hand-eye calibration: `calibration.hand_eye(robot_poses, board_poses, mode=...)` solves AX = XB for a camera on the
+  gripper (`eye_in_hand`) or fixed (`eye_to_hand`): Park and Martin closed form, then a robust pose refinement, or a
+  reprojection fit of the board corners (`object_points`, `image_points`, `intrinsics`) that also corrects the robot
+  poses. On synthetic data (100 trials per cell, no real data) the reprojection fit has 1.5-2.5x lower rotation and
+  translation error than OpenCV 4.11 `calibrateHandEye` (Park) at 0.5-1 px corner noise; it takes 12-156 ms against
+  OpenCV's 0.14-3.7 ms. Also the Hand-eye calibration ComfyUI node (a JSON of poses).
+- RGB-D visual odometry: `matching.visual_odometry(model, images, depths, intrinsics)` matches every frame to a
+  keyframe with any keypoint matcher, lifts the keypoints with the depth and solves P3P RANSAC (CUDA kernels), chained
+  over keyframes; returns a `Trajectory` (metric camera -> world poses). On TUM freiburg1_room (all 1362 frames,
+  parameters tuned on the first 400) with xfeat: ATE RMSE 0.204 m in 17.0 s against 0.280 m in 22.6 s for ORB +
+  `solvePnPRansac` with the same keyframe rules (OpenCV 4.11); ORB + essential matrix with depth scale 0.975 m.
+  aliked-lightglue 0.274 m in 61 s. Also the Track camera ComfyUI node
+  (`results/2026-11-27_visual_odometry_vs_opencv.md` in the development repo).
+- GPU bundle adjustment: `matching.bundle_adjust(cameras, points, camera_index, point_index, pixels)` refines cameras
+  (pose, focal length, k1, k2 as in Bundle Adjustment in the Large) and points with Levenberg-Marquardt and the Schur
+  complement in float64 (dense reduced camera system, up to 2500 cameras), Huber loss; `matching.read_bal` reads BAL
+  files. On synthetic BAL-like problems (no BAL data on the machine) it reaches the same reprojection error as GTSAM
+  4.x (BSD) and scipy `least_squares` (BSD): 49 cameras / 43k observations 1.75 s vs 6.0 s (GTSAM) and 60 s (scipy,
+  not converged after 200 evaluations), 257 cameras / 220k observations 8.0 s vs 46.9 s (GTSAM)
+  (`results/2026-11-27_bundle_adjustment_vs_scipy_gtsam.md` in the development repo). Also the Bundle adjustment
+  ComfyUI node (a BAL file).
 - Point-cloud registration: `geometry.register` (global, any start pose: FPFH features on a voxel grid, mutual
   matches, second-order spatial-compatibility consensus, point-to-plane ICP with Tukey weights; all on the GPU) and
   `geometry.icp` (local refinement); `geometry.read_ply` reads ascii and binary PLY points and colours. On 159 ETH3D
