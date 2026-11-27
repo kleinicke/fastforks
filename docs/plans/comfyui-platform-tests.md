@@ -1,11 +1,16 @@
 # ComfyUI pack: what still needs a run on each platform
 
-Status 2026-11-27. The new nodes (Calibrate, OCR, Feature map, Match, Multi-view, Depth completion, SfM, Volume) are
-unit-tested on Linux with stubs for ComfyUI and the models. Nothing below has run in a real ComfyUI yet.
+Status 2026-11-27. The new nodes (Calibrate, OCR, Feature map, Match, Multi-view, Depth completion, SfM, Volume, and the
+pipeline nodes Stitch panorama, Stabilize video, Measure objects, Depth from two photos) are unit-tested on Linux with
+stubs for ComfyUI and the models. Nothing below has run in a real ComfyUI yet.
 
 ## All platforms
 
-- Run workflows w15 (SfM), w16 (Match), w17 (Volume) from `integrations/comfyui/workflows/` in a real ComfyUI.
+- Run workflows w15 (SfM), w16 (Match), w17 (Volume), w18 (panorama + measure), w19 (stabilize + depth from two photos)
+  from `integrations/comfyui/workflows/` in a real ComfyUI.
+- Stabilize on a long clip from a Load Video node (VideoHelperSuite): RAM of the uint8 frames, the output batch size,
+  Cancel during the flow pass.
+- Depth from two photos: the `.ply` under output/fastforks opens in MeshLab / Blender (colours, metric scale).
 - Depth completion: read a 16-bit PNG (millimetres), `.tif`, `.npy` and `.npz` depth file; check the metres scaling.
 - Volume: NIfTI in / out and a DICOM series folder (`nibabel`, `pydicom` path); labels keep spacing and orientation.
 - Multi-view exports: PLY, COLMAP scene and nerfstudio scene open in their tools (MeshLab, COLMAP GUI, ns-train).
@@ -15,7 +20,8 @@ unit-tested on Linux with stubs for ComfyUI and the models. Nothing below has ru
 ## Windows
 
 - pycolmap wheel installs for the Python of the portable ComfyUI (3.12 / 3.13) and the SfM node maps a real folder.
-- Long paths and paths with spaces or quotes (`"C:\\photos\\my set"`) in `images_folder`, `volume_path`, `depth_file`.
+- Long paths and paths with spaces or quotes (`"C:\\photos\\my set"`) in `images_folder`, `volume_path`, `depth_file`;
+  `filename_prefix` of Depth from two photos.
 - Folder / file names from `unique_path` stay valid (no characters Windows rejects, no trailing dot or space).
 
 ## Linux
@@ -27,7 +33,8 @@ unit-tested on Linux with stubs for ComfyUI and the models. Nothing below has ru
 ## macOS
 
 - pycolmap wheels exist for Apple silicon only (none for Intel Macs; the marker skips them).
-- MLX backend with the new matchers and multi-view models, including the first-run compile times.
+- MLX backend with the new matchers and multi-view models, including the first-run compile times. The pipeline nodes
+  have no MLX path (they say so); check they run on `auto` / `portable` (MPS).
 - SfM on MPS memory: matchers load through the pack's cache; check `make_room` frees them before the mapper runs.
 
 ## Found by the Linux real-model run (2026-11-27, 017 results/2026-11-27_comfyui_validation.md)

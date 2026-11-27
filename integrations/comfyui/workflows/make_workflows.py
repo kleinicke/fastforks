@@ -650,6 +650,58 @@ def w17_volume_segmentation() -> WF:
     return g
 
 
+@wf
+def w18_panorama_measure() -> WF:
+    """Example 18: stitching a panorama and measuring an object."""
+    g = WF()
+    note(
+        g,
+        "Panorama: three overlapping photos from one spot (pano0.png .. pano2.png, turn the camera between shots) "
+        "are matched and blended; the JSON holds the cameras. Measure: the object under a click on example.png "
+        "(Segment) gets its length, width and height in metres from metric depth (MoGe-2); add point pairs in "
+        "`between` for distances.",
+    )
+    imgs = [load(g, f"pano{i}.png", 0, i * 360) for i in range(3)]
+    b = g.add("ImageBatch", 330, 0, size=(200, 50), image1=(imgs[0], 0), image2=(imgs[1], 0))
+    b = g.add("ImageBatch", 330, 120, size=(200, 50), image1=(b, 0), image2=(imgs[2], 0))
+    pano = g.add("FastforksStitch", 600, 0, size=(330, 300), images=(b, 0))
+    preview(g, pano, 960, 0)
+    g.add("PreviewAny", 960, 340, size=(300, 160), source=(pano, 2), title="cameras")
+    y = 1140
+    img = load(g, "example.png", 0, y)
+    seg = g.add(
+        "FastforksSegment", 380, y, size=(330, 230), title="object (click)", image=(img, 0), positive_points="384,384"
+    )
+    m = g.add("FastforksMeasure", 740, y, size=(330, 300), image=(img, 0), mask=(seg, 0))
+    preview(g, m, 1100, y)
+    g.add("PreviewAny", 1100, y + 340, size=(300, 160), source=(m, 1), title="measurements")
+    return g
+
+
+@wf
+def w19_stabilize_two_photos() -> WF:
+    """Example 19: video stabilization and depth from two photos."""
+    g = WF()
+    note(
+        g,
+        "Stabilize: optical flow follows the camera through the frames (clip0.png .. clip3.png), the smoothed path "
+        "is applied and the borders are cropped. Depth from two photos: two shots of one scene from a step apart "
+        "(here the first and last frame) are matched, rectified and run through a stereo net; give focal_px and "
+        "the baseline for metric depth and a point cloud.",
+    )
+    imgs = [load(g, f"clip{i}.png", 0, i * 360) for i in range(4)]
+    b = g.add("ImageBatch", 330, 0, size=(200, 50), image1=(imgs[0], 0), image2=(imgs[1], 0))
+    b = g.add("ImageBatch", 330, 120, size=(200, 50), image1=(b, 0), image2=(imgs[2], 0))
+    b = g.add("ImageBatch", 330, 240, size=(200, 50), image1=(b, 0), image2=(imgs[3], 0))
+    st = g.add("FastforksStabilize", 600, 0, size=(330, 300), frames=(b, 0))
+    preview(g, st, 960, 0)
+    g.add("PreviewAny", 960, 340, size=(300, 160), source=(st, 2), title="stats")
+    d = g.add("FastforksTwoPhotoDepth", 600, 760, size=(330, 360), first=(imgs[0], 0), second=(imgs[3], 0))
+    preview(g, d, 960, 760)
+    g.add("PreviewAny", 960, 1100, size=(300, 160), source=(d, 1), title="cameras")
+    return g
+
+
 def main() -> None:
     """Read the object info, write every workflow to each output folder."""
     OI.update(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))

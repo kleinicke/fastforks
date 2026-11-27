@@ -2137,7 +2137,7 @@ _BASE_NODES: tuple[tuple[str, type[_Node], str], ...] = (
 
 # One module per further task group; each imports what it needs from this module (all defined above) and exports
 # `NODES` in the shape of `_BASE_NODES`. Listed here so `_NODES` is complete before `mappings()` runs.
-from . import nodes_geometry, nodes_sfm, nodes_vision, nodes_volume  # noqa: E402 - after the names above, which the group modules import
+from . import nodes_geometry, nodes_pipelines, nodes_sfm, nodes_vision, nodes_volume  # noqa: E402 - after the names above, which the group modules import
 
 _NODES: tuple[tuple[str, type[_Node], str], ...] = (
     *_BASE_NODES,
@@ -2145,6 +2145,7 @@ _NODES: tuple[tuple[str, type[_Node], str], ...] = (
     *nodes_geometry.NODES,
     *nodes_sfm.NODES,
     *nodes_volume.NODES,
+    *nodes_pipelines.NODES,
 )
 
 

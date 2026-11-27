@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 import torch
 
+import fastforks
 from test_comfyui import COMMERCIAL_PACK, PACK, pack  # noqa: F401 - the `pack` fixture
 
 _ = COMMERCIAL_PACK
@@ -415,3 +416,220 @@ def test_stereo_calibration(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
     assert out.shape[0] == 2
     assert out[0, 1, 1, 0] > out[0, 2, 3, 0]  # nearer = whiter
     assert out[0, 0, 0, 0] == 0
+
+
+def _pipelines(pack: Any, monkeypatch: pytest.MonkeyPatch) -> Any:  # noqa: F811
+    """The pipelines module with `load` returning the label and no ComfyUI progress bar."""
+    mod = pack.nodes_pipelines if hasattr(pack, "nodes_pipelines") else pack.nodes.nodes_pipelines
+    monkeypatch.setattr(mod, "each", lambda n, fn: [fn(i) for i in range(n)])
+    monkeypatch.setattr(mod, "load", lambda label, *_a: SimpleNamespace(label=label, device=torch.device("cpu")))
+    return mod
+
+
+def test_pipeline_nodes_inputs(pack: Any) -> None:  # noqa: F811
+    """The four pipeline nodes: commercial defaults in both packs, no mlx backend, a tooltip on every input."""
+    for key in ("Stitch", "Stabilize", "Measure", "TwoPhotoDepth"):
+        node, com = pack.NODE_CLASS_MAPPINGS[f"Fastforks{key}"], pack.commercial.NODE_CLASS_MAPPINGS[f"Fastforks{key}"]
+        spec = node.INPUT_TYPES()
+        assert all("tooltip" in opts for part in spec.values() for _, opts in part.values()), key
+        assert "mlx" not in spec["required"]["backend"][0]
+        assert "no MLX path" in node.VALIDATE_INPUTS(backend="mlx")
+        for name, helper in node.dropdowns().items():
+            default = spec["required"][name][1]["default"]
+            assert pack.nodes.commercial(pack.nodes.model_id(default)), (key, name)  # one workflow for both packs
+            assert com.INPUT_TYPES()["required"][name][1]["default"] == default
+            assert pack.nodes.model_id(default) == helper.DEFAULT
+
+
+def test_stitch_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Stitch passes the photos, pairs and focal length; NaN of photos left out become null in the JSON."""
+    mod = _pipelines(pack, monkeypatch)
+    seen: dict[str, Any] = {}
+
+    def stitch(photos: list[torch.Tensor], **kw: Any) -> Any:
+        seen.update(kw, photos=photos)
+        nan = float("nan")
+        return SimpleNamespace(
+            image=torch.rand(3, 5, 9),
+            mask=torch.ones(5, 9, dtype=torch.bool),
+            rotations=torch.eye(3).expand(3, 3, 3).double(),
+            focals=torch.tensor([100.0, 101.0, nan]).double(),
+            gains=torch.tensor([1.0, 0.9, nan]).double(),
+            used=torch.tensor([True, True, False]),
+            projection="cylindrical",
+            scale=100.0,
+            origin=(-1.0, -0.2),
+        )
+
+    monkeypatch.setattr(mod, "stitch", stitch)
+    kw = {"model": "m", "backend": "auto", "dtype": "auto", "projection": "auto", "blend": "feather", "max_size": 0}
+    pano, mask, cameras = mod.Stitch().run(images=torch.rand(3, 6, 8, 3), pairs="loop", focal_px=0.0, **kw)
+    assert len(seen["photos"]) == 3
+    assert seen["photos"][0].shape == (3, 6, 8)
+    assert seen["pairs"] == [(0, 1), (1, 2), (2, 0)]
+    assert (seen["focal"], seen["max_size"], seen["matcher"].label) == (None, None, "m")
+    assert pano.shape == (1, 5, 9, 3)
+    assert mask.shape == (1, 5, 9)
+    info = json.loads(cameras)
+    assert info["focals"][2] is None
+    assert info["used"] == [True, True, False]
+    assert info["size"] == [9, 5]
+    mod.Stitch().run(images=torch.rand(2, 6, 8, 3), pairs="all", focal_px=900.0, **kw)
+    assert (seen["pairs"], seen["focal"]) == (None, 900.0)
+    with pytest.raises(ValueError, match="images: a panorama needs at least two"):
+        mod.Stitch().run(images=torch.rand(1, 6, 8, 3), pairs="all", focal_px=0.0, **kw)
+
+
+def test_stabilize_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Stabilize: RGB frames in, uint8 frames back as floats, borders as a mask, black borders = no crop limit."""
+    mod = _pipelines(pack, monkeypatch)
+    seen: dict[str, Any] = {}
+
+    def stabilize(frames: torch.Tensor, **kw: Any) -> Any:
+        seen.update(kw, frames=frames)
+        t = frames.shape[0]
+        covered = torch.ones(t, 4, 6, dtype=torch.bool)
+        covered[:, 0] = False
+        return SimpleNamespace(
+            frames=torch.full((t, 3, 4, 6), 255, dtype=torch.uint8),
+            mask=covered,
+            warps=torch.eye(3).expand(t, 3, 3).double(),
+            zoom=1.1,
+            inliers=torch.tensor([0.9, 0.0][: t - 1]),
+        )
+
+    monkeypatch.setattr(mod, "stabilize", stabilize)
+    kw = {"model": "m", "backend": "auto", "dtype": "auto", "smoothing": 10.0, "max_crop": 0.2, "motion": "affine"}
+    frames, borders, stats = mod.Stabilize().run(frames=torch.rand(3, 4, 6, 4), borders="crop", max_size=960, **kw)
+    assert seen["frames"].shape == (3, 3, 4, 6)  # alpha dropped, CHW as torch frames are
+    assert (seen["max_crop"], seen["motion"], seen["max_size"], seen["flow"].label) == (0.2, "affine", 960, "m")
+    assert frames.shape == (3, 4, 6, 3)
+    assert frames.max() == 1
+    assert borders[:, 0].min() == 1
+    assert borders[:, 1:].max() == 0
+    info = json.loads(stats)
+    assert (info["frames"], info["zoom"], info["still_pairs"]) == (3, 1.1, 1)
+    mod.Stabilize().run(frames=torch.rand(2, 4, 6, 3), borders="black", max_size=0, **kw)
+    assert (seen["max_crop"], seen["max_size"]) == (None, None)
+
+
+def test_measure_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Measure: mask and pixel pairs reach `depth.measure`, a focal length becomes centred intrinsics, JSON nulls."""
+    mod = _pipelines(pack, monkeypatch)
+    seen: dict[str, Any] = {}
+
+    def measure(image: torch.Tensor, mask: torch.Tensor | None, **kw: Any) -> Any:
+        seen.update(kw, image=image, mask=mask)
+        sizes = (0.5, 0.3, 0.2, 0.1, 0.01) if mask is not None else (None,) * 5
+        d = None if kw["between"] is None else torch.tensor([1.5, float("nan")])[: kw["between"].shape[0]]
+        return SimpleNamespace(
+            **dict(zip(("length", "width", "height", "area", "volume"), sizes, strict=True)),
+            camera_distance=2.0 if mask is not None else None,
+            distances=d,
+            mask=mask,
+        )
+
+    monkeypatch.setattr(mod, "measure", measure)
+    node = mod.Measure
+    ids = node.ids()
+    own = [m for m in ids if {"points", "intrinsics"} & set(fastforks.model_card(m).outputs)]
+    mid = node.DEFAULT if node.DEFAULT in ids else own[0]
+    img = torch.rand(1, 40, 60, 3)
+    obj = torch.zeros(1, 40, 60)
+    obj[:, 10:30, 20:40] = 1
+    kw = {"image": img, "model": mid, "backend": "auto", "dtype": "auto", "plane": "auto", "erode": 2}
+    preview, text = node().run(**kw, between="1,2; 50,30", focal_px=0.0, mask=obj)
+    assert seen["mask"].dtype == torch.bool
+    assert int(seen["mask"].sum()) == 400
+    assert seen["between"].tolist() == [[[1.0, 2.0], [50.0, 30.0]]]
+    assert (seen["intrinsics"], seen["plane"], seen["erode"], seen["model"].label) == (None, "auto", 2, mid)
+    assert preview.shape == (1, 40, 60, 3)
+    (info,) = json.loads(text)
+    assert (info["length"], info["volume"], info["distances"]) == (0.5, 0.01, [1.5])
+    _, text = node().run(**{**kw, "plane": "none"}, between="1,2; 3,4; 5,6; 7,8", focal_px=0.0)
+    assert seen["mask"] is None
+    assert seen["plane"] is None
+    assert json.loads(text)[0]["distances"] == [1.5, None]
+    for between, match in (("1,2", "between: 1 points"), ("", "mask: nothing to measure")):
+        with pytest.raises(ValueError, match=match):
+            node().run(**kw, between=between, focal_px=0.0)
+    with pytest.raises(ValueError, match="mask: 30x20 pixels"):
+        node().run(**kw, between="", focal_px=0.0, mask=torch.ones(1, 20, 30))
+    takes_k = [m for m in ids if pack.nodes._inputs.of(m).get("intrinsics") in {"required", "optional"}]
+    if takes_k:
+        node().run(**{**kw, "model": takes_k[0]}, between="1,2; 3,4", focal_px=500.0)
+        assert seen["intrinsics"].tolist() == [[500.0, 0.0, 29.5], [0.0, 500.0, 19.5], [0.0, 0.0, 1.0]]
+    if no_k := [m for m in own if m not in takes_k]:
+        with pytest.raises(ValueError, match=r"focal_px: .* takes no camera intrinsics"):
+            node().run(**{**kw, "model": no_k[0]}, between="1,2; 3,4", focal_px=500.0)
+    if blind := [m for m in ids if m not in own]:
+        with pytest.raises(ValueError, match=r"focal_px: .* estimates no camera"):
+            node().run(**{**kw, "model": blind[0]}, between="1,2; 3,4", focal_px=0.0)
+
+
+def test_two_photo_depth_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """Depth from two photos: focal length -> per-photo intrinsics, metric depth preview, pose JSON and a PLY."""
+    mod = _pipelines(pack, monkeypatch)
+    monkeypatch.setattr(sys.modules["folder_paths"], "get_output_directory", lambda: str(tmp_path), raising=False)
+    seen: dict[str, Any] = {}
+    z = torch.linspace(1.0, 4.0, 12).reshape(3, 4)
+    z[0, 0] = float("nan")
+
+    def from_photos(first: torch.Tensor, second: torch.Tensor, **kw: Any) -> Any:
+        seen.update(kw, first=first, second=second)
+        if "k1" in kw:
+            geometry = SimpleNamespace(R=torch.eye(3), t=torch.tensor([1.0, 0.0, 0.0]), inliers=torch.ones(30) > 0)
+        else:
+            geometry = SimpleNamespace(F=torch.zeros(3, 3), inliers=torch.ones(30) > 0)
+        stereo = SimpleNamespace(depth=lambda: z, disparity=1 / z, save=lambda p: Path(p).write_text("ply"))
+        return SimpleNamespace(
+            stereo=stereo,
+            image=torch.rand(3, 3, 4),
+            matches=SimpleNamespace(points1=torch.zeros(40, 2), geometry=geometry),
+            scale=0.5,
+            flipped=False,
+            H1=None if "k1" in kw else torch.eye(3),
+            H2=None if "k1" in kw else torch.eye(3),
+        )
+
+    monkeypatch.setattr(mod, "from_photos", from_photos)
+    node = mod.TwoPhotoDepth
+    spec = node.INPUT_TYPES()["required"]
+    model, matcher = spec["model"][1]["default"], spec["matcher"][1]["default"]
+    assert node.VALIDATE_INPUTS(model=model, matcher=matcher, backend="auto") is True
+    assert node.VALIDATE_INPUTS(matcher="no-such-model") is not True
+    kw = {"model": model, "matcher": matcher, "backend": "auto", "dtype": "auto", "max_size": 1280}
+    a, b = torch.rand(1, 6, 8, 3), torch.rand(1, 10, 12, 3)
+    depth, cameras, path = node().run(
+        first=a, second=b, focal_px=7.0, baseline=0.1, save_ply=True, filename_prefix="fastforks/pair", **kw
+    )
+    assert seen["k1"].tolist() == [[7.0, 0.0, 3.5], [0.0, 7.0, 2.5], [0.0, 0.0, 1.0]]
+    assert seen["k2"][0, 2] == 5.5
+    assert (seen["baseline"], seen["model"].label, seen["matcher"].label) == (0.1, model, matcher)
+    assert depth.shape == (1, 3, 4, 3)
+    assert depth[0, 0, 1, 0] > depth[0, 2, 3, 0]  # nearer = whiter
+    assert depth[0, 0, 0, 0] == 0  # unknown = black
+    info = json.loads(cameras)
+    assert info["translation"] == pytest.approx([0.1, 0.0, 0.0])
+    assert (info["calibrated"], info["matches"], info["inliers"], info["size"]) == (True, 40, 30, [4, 3])
+    assert Path(path) == tmp_path / "fastforks" / "pair_00001.ply"
+    assert Path(path).read_text() == "ply"
+    seen.clear()
+    depth, cameras, path = node().run(
+        first=a, second=b, focal_px=0.0, baseline=1.0, save_ply=False, filename_prefix="x", **kw
+    )
+    assert "k1" not in seen
+    assert path == ""
+    assert json.loads(cameras)["fundamental"] == [[0.0] * 3] * 3
+    with pytest.raises(ValueError, match="save_ply: a point cloud needs the scale"):
+        node().run(first=a, second=b, focal_px=0.0, baseline=1.0, save_ply=True, filename_prefix="x", **kw)
+    with pytest.raises(ValueError, match="first: 2 images"):
+        node().run(
+            first=torch.rand(2, 6, 8, 3),
+            second=b,
+            focal_px=0.0,
+            baseline=1.0,
+            save_ply=False,
+            filename_prefix="x",
+            **kw,
+        )

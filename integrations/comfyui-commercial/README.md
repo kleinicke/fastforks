@@ -258,6 +258,61 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - MegaLoc: `megaloc`
 - **Volume segmentation**:
   - TotalSegmentator: `totalsegmentator-total`, `totalsegmentator-total-3mm`, `totalsegmentator-total-6mm`, `totalsegmentator-v3-total`, `totalsegmentator-v3-total-3mm`, `totalsegmentator-v3-total-6mm`, `totalsegmentator-v3-total-small`, `totalsegmentator-v3-total-small-3mm`
+- **Stitch panorama**:
+  - FlexGlue: `aliked-flexglue`
+  - LightGlue: `aliked-lightglue`, `disk-lightglue`
+  - DeDoDe v2: `dedode-v2-b`, `dedode-v2-g`
+  - LoFTR: `loftr-indoor`, `loftr-outdoor`
+  - LoMa: `loma-b`, `loma-b128`, `loma-b64`, `loma-g`, `loma-l`, `loma-r`
+  - RoMa: `romav1`
+  - RoMa v2: `romav2`
+  - XFeat: `xfeat`, `xfeat-lighterglue`
+- **Stabilize video**:
+  - FlowFormer Small: `flowformer-small-chairs`, `flowformer-small-sintel`, `flowformer-small-things`
+  - FlowSeek: `flowseek-t`, `flowseek-t-things`, `flowseek-t-things-notartan`
+  - GMFlow: `gmflow-scale1-mixdata`, `gmflow-scale1-things`, `gmflow-scale2-mixdata`, `gmflow-scale2-regrefine6-kitti`, `gmflow-scale2-regrefine6-mixdata`, `gmflow-scale2-regrefine6-sintelft`, `gmflow-scale2-regrefine6-things`, `gmflow-scale2-sintel`, `gmflow-scale2-things`
+  - MegaFlow: `megaflow`
+  - MemFlow: `memflow`, `memflow-kitti`, `memflow-sintel`
+  - MEMFOF: `memfof`, `memfof-kitti`, `memfof-sintel`, `memfof-spring`
+  - NeuFlow v2: `neuflow-v2`, `neuflow-v2-sintel`, `neuflow-v2-things`
+  - RAFT: `raft-large`, `raft-large-kitti`, `raft-large-things`, `raft-small`
+  - ReCoVEr: `recover-cx`, `recover-mn`, `recover-rn`
+  - SEA-RAFT: `sea-raft-m`, `sea-raft-m-kitti`, `sea-raft-m-spring`, `sea-raft-m-things`, `sea-raft-s`, `sea-raft-s-kitti`, `sea-raft-s-spring`
+  - WAFT: `waft-a1`, `waft-a1-kitti`, `waft-a1-sintel`
+- **Measure objects**:
+  - Depth Anything 3: `da3metric-large`
+  - Metric3D v2: `metric3d-vit-large`
+  - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
+- **Depth from two photos**, `model`:
+  - AANet: `aanet-plus-sceneflow`, `aanet-sceneflow`
+  - C-FoundationStereo: `c-fast-foundationstereo`, `c-foundationstereo-s`
+  - Cas-GwcNet: `cas-gwcnet-c-sceneflow`, `cas-gwcnet-gc-sceneflow`
+  - CFNet: `cfnet-sceneflow`
+  - CoEx: `coex-sceneflow`
+  - CREStereo: `crestereo-eth3d`
+  - DLNR: `dlnr-middlebury`, `dlnr-sceneflow`
+  - Fast-ACVNet: `fast-acvnet-generalization`, `fast-acvnet-kitti12`, `fast-acvnet-kitti15`, `fast-acvnet-plus-generalization`, `fast-acvnet-plus-kitti12`, `fast-acvnet-plus-kitti15`, `fast-acvnet-plus-sceneflow`, `fast-acvnet-sceneflow`
+  - GREAT-IGEV: `great-igev-eth3d`, `great-igev-kitti`, `great-igev-middlebury`, `great-igev-sceneflow`
+  - GwcNet: `gwcnet-g-sceneflow`, `gwcnet-gc-sceneflow`
+  - HITNet: `hitnet-eth3d`, `hitnet-middlebury-d400`
+  - IGEV++: `igev-plusplus-eth3d`, `igev-plusplus-kitti12`, `igev-plusplus-kitti15`, `igev-plusplus-middlebury`, `igev-plusplus-sceneflow`
+  - IGEV-Stereo: `igev-stereo-eth3d`, `igev-stereo-kitti12`, `igev-stereo-kitti15`, `igev-stereo-middlebury`, `igev-stereo-sceneflow`
+  - LiteAnyStereo V2: `las2-h`, `las2-l`, `las2-m`, `las2-s`
+  - MoCha-Stereo: `mocha-v1-sceneflow`, `mocha-v2-sceneflow`
+  - NMRF: `nmrf-sceneflow`
+  - PSMNet: `psmnet-sceneflow`
+  - RAFT-Stereo: `raft-stereo-eth3d`, `raft-stereo-middlebury`, `raft-stereo-sceneflow`
+  - Selective-IGEV: `selective-igev-eth3d-finetune`, `selective-igev-eth3d-train`, `selective-igev-kitti12`, `selective-igev-kitti15`, `selective-igev-middlebury-finetune`, `selective-igev-middlebury-train`, `selective-igev-sceneflow`
+  - WAFT-Stereo: `waft-stereo-s`
+- **Depth from two photos**, `matcher`:
+  - FlexGlue: `aliked-flexglue`
+  - LightGlue: `aliked-lightglue`, `disk-lightglue`
+  - DeDoDe v2: `dedode-v2-b`, `dedode-v2-g`
+  - LoFTR: `loftr-indoor`, `loftr-outdoor`
+  - LoMa: `loma-b`, `loma-b128`, `loma-b64`, `loma-g`, `loma-l`, `loma-r`
+  - RoMa: `romav1`
+  - RoMa v2: `romav2`
+  - XFeat: `xfeat`, `xfeat-lighterglue`
 
 <!-- end of models -->
 

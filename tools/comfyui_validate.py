@@ -42,12 +42,16 @@ DATE = os.environ.get("COMFYVAL_DATE", "2026-11-27")
 RESULTS = ROOT / "results" / f"comfyui-validation-{DATE}.jsonl"
 REPORT = ROOT / "results" / f"comfyui-validation-{DATE}.md"
 NEW = ("Calibrate", "OCR", "Features", "Match", "Multiview", "DepthCompletion", "SfM", "VolumeSegment")
+NEW += ("Stitch", "Stabilize", "Measure", "TwoPhotoDepth")  # the pipeline nodes
 MAX_WEIGHTS = 8e9  # bytes: larger models are skipped (the 14 GB host cap of the unit, weights staged on the host)
 HEAVY_WEIGHTS = 2e9  # bytes: a case that may take long starts only as the first case of a process
 HEAVY_NODES = ("SfM", "VolumeSegment", "Multiview")
 SFM = (("loma-b", "megaloc"), ("aliked-lightglue", "boq-dinov2"))
 GARDEN = DATA / "mipnerf360" / "garden" / "images_8"
 CT = DATA / "totalsegmentator_subset" / "s0013" / "ct.nii.gz"
+ELECTRO = DATA / "multiview" / "eth3d_hr" / "electro" / "images" / "dslr_images"
+HIKE = DATA / "davis2017" / "DAVIS" / "JPEGImages" / "480p" / "hike"
+CUP = (220, 150, 380, 310)  # box of the coffee cup
 # Middlebury 2014 motorcycle at 1/4 size (scikit-image's stereo_motorcycle): focal, principal point, offset, baseline
 FOCAL, CX, CY, DOFFS, BASELINE_MM = 994.978, 311.193, 254.877, 31.086, 193.001
 POINT = "290,235"  # the coffee cup
@@ -372,6 +376,23 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0912, PLR0
         dense = case["model"].startswith("prompt-depth-anything")  # needs a hole-free prompt (prompt_sparse=False)
         depth_file = _dense_lowres_depth() if dense else _stereo_files()[1].name
         kw |= {"image": _image(data.stereo_motorcycle()[0]), "depth_file": depth_file}
+    elif node == "Stitch":
+        from PIL import Image  # noqa: PLC0415
+
+        files = [ELECTRO / f"DSC_{i}.JPG" for i in range(9293, 9296)]
+        kw["images"] = _image(*(np.asarray(Image.open(f).convert("RGB").reduce(6)) for f in files))
+    elif node == "Stabilize":
+        from PIL import Image  # noqa: PLC0415
+
+        kw["frames"] = _image(*(np.asarray(Image.open(f).convert("RGB")) for f in sorted(HIKE.glob("*.jpg"))[:12]))
+    elif node == "Measure":
+        kw |= {"image": _image(coffee), "mask": _mask(400, 600, CUP)}
+        if need.get("intrinsics") in {"required", "optional"}:  # depth-only metric models need the focal length
+            kw["focal_px"] = 600.0
+    elif node == "TwoPhotoDepth":
+        a, b = _garden(2)  # Mip-NeRF 360 garden images_8: focal 3845 px at 5187 px wide (COLMAP) = 480 px
+        kw |= {"first": _image(a), "second": _image(b), "focal_px": 480.0, "save_ply": True}
+        kw["filename_prefix"] = f"fastforks/two_photos_{case['model']}"
     else:
         msg = f"no input recipe for node {node}"
         raise ValueError(msg)
