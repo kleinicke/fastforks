@@ -583,6 +583,55 @@ class TrackCamera(_Node):
         return (convert.to_json(out),)
 
 
+class BundleAdjust(_Node):
+    """Refine cameras and 3D points of a structure-from-motion problem (a BAL file) on the GPU."""
+
+    DESCRIPTION = (
+        "Bundle adjustment: reads a problem in the Bundle Adjustment in the Large text format (.txt or .bz2 in the"
+        " input folder: cameras with angle-axis, translation, focal length, k1, k2; 3D points; observations) and"
+        " minimises the reprojection error on the GPU (Levenberg-Marquardt, Schur complement). Output: JSON with the"
+        " refined cameras and points and the reprojection error (root mean square pixel distance) before and after."
+    )
+    RETURN_TYPES = ("STRING",)
+    RETURN_NAMES = ("result",)
+    OUTPUT_TOOLTIPS = ("JSON: cameras [C x 9], points [P x 3], rmse, initial_rmse, iterations, seconds.",)
+    NO_MODEL = "it solves the problem with Levenberg-Marquardt"
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
+        """ComfyUI inputs."""
+        return {
+            "required": {
+                "bal_file": (
+                    "STRING",
+                    {"default": "problem.txt", "tooltip": "BAL problem (.txt or .txt.bz2) in ComfyUI's input folder."},
+                ),
+                "refine_intrinsics": (
+                    "BOOLEAN",
+                    {"default": True, "tooltip": "Also refine the focal length and the two distortion terms."},
+                ),
+                "loss": (["huber", "l2"], {"default": "huber", "tooltip": "huber ignores outlier observations."}),
+                "iterations": ("INT", {"default": 50, "min": 1, "max": 1000, "tooltip": "Maximum accepted steps."}),
+            }
+        }
+
+    def run(self, *, bal_file: str, refine_intrinsics: bool, loss: str, iterations: int) -> tuple[str]:
+        """Read the problem and adjust it."""
+        path = convert.resolve_path(bal_file, "bal_file")
+        with node_errors():
+            problem = matching.read_bal(path)
+            ba = matching.bundle_adjust(*problem, refine_intrinsics=refine_intrinsics, loss=loss, iterations=iterations)
+        out = {
+            "cameras": ba.cameras,
+            "points": ba.points,
+            "rmse": ba.rmse,
+            "initial_rmse": ba.initial_rmse,
+            "iterations": ba.iterations,
+            "seconds": ba.seconds,
+        }
+        return (convert.to_json(out),)
+
+
 NODES = (
     ("Match", Match, "Match images ({pack})"),
     ("Multiview", Multiview, "Multi-view scene (VGGT / Pi3, {pack})"),
@@ -590,5 +639,6 @@ NODES = (
     ("RegisterClouds", RegisterClouds, "Register point clouds ({pack})"),
     ("HandEyeCalibration", HandEyeCalibration, "Hand-eye calibration ({pack})"),
     ("TrackCamera", TrackCamera, "Track camera, RGB-D odometry ({pack})"),
+    ("BundleAdjust", BundleAdjust, "Bundle adjustment ({pack})"),
 )
 _ = model_id

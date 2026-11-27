@@ -2169,3 +2169,29 @@ def test_track_camera_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path:
     assert seen["kw"] == {"threshold": 1.0, "max_depth": 5.0}
     with pytest.raises(ValueError, match="one per frame"):
         geo.TrackCamera().run(images=torch.rand(2, 4, 5, 3), **args, **base)
+
+
+def test_bundle_adjust_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """Bundle adjustment: a BAL file from the input folder in, JSON with the refined problem out."""
+    geo = pack.nodes_geometry if hasattr(pack, "nodes_geometry") else pack.nodes.nodes_geometry
+    fp = sys.modules["folder_paths"]
+    monkeypatch.setattr(fp, "get_input_directory", lambda: str(tmp_path), raising=False)
+    monkeypatch.setattr(fp, "get_output_directory", lambda: str(tmp_path / "out"), raising=False)
+    node = pack.NODE_CLASS_MAPPINGS["FastforksBundleAdjust"]
+    assert all("tooltip" in opts for _, opts in node.INPUT_TYPES()["required"].values())
+    assert len(node.OUTPUT_TOOLTIPS) == len(node.RETURN_TYPES)
+    seen = {}
+
+    def fake(*a: Any, **kw: Any) -> Any:
+        seen.update(n=len(a), kw=kw)
+        return SimpleNamespace(cameras=a[0], points=a[1], rmse=0.5, initial_rmse=3.0, iterations=4, seconds=0.1)
+
+    monkeypatch.setattr(geo.matching, "bundle_adjust", fake)
+    cam = ["0", "0", "0", "0", "0", "5", "500", "0", "0"]
+    (tmp_path / "p.txt").write_text("\n".join(["1 1 1", "0 0 1.0 2.0", *cam, "0", "0", "1"]) + "\n")
+    (text,) = geo.BundleAdjust().run(bal_file="p.txt", refine_intrinsics=False, loss="l2", iterations=7)
+    out = json.loads(text)
+    assert out["rmse"] == 0.5
+    assert len(out["cameras"]) == 1
+    assert seen["n"] == 5
+    assert seen["kw"] == {"refine_intrinsics": False, "loss": "l2", "iterations": 7}
