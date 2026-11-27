@@ -11,6 +11,7 @@ Licence plates are not covered (no plate detector in fastforks yet).
 from __future__ import annotations
 
 import math
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -83,8 +84,8 @@ def anonymize(  # noqa: PLR0913 - the images, the models and the look
         images: One image (path, PIL, numpy HWC, torch CHW), a list, a `[T, H, W, 3]` / `[T, 3, H, W]` batch or a
             folder of images (natural order; one size).
         faces: Face detector id (`retinaface-resnet50`, `retinaface-mobilenet0.25`, `yunet-n`, `yunet-s`) or a
-            loaded face `PoseModel` (it keeps its own `score_threshold` option: for `video=True` load it with 0.1,
-            so tracked faces can follow weak detections).
+            loaded face `PoseModel` (it keeps its own `score_threshold` option, a warning if it is higher; for
+            `video=True` load it with 0.1, so tracked faces can follow weak detections).
         people: Detection model id with instance masks (`rf-detr-seg-s-coco`) or a loaded one: its "person" masks
             are covered too (box-only models: the person boxes). None: faces only.
         method: `"blur"` (smooth) or `"pixelate"` (square cells).
@@ -122,6 +123,13 @@ def anonymize(  # noqa: PLR0913 - the images, the models and the look
     face_model = (
         task.load(faces, mode=mode, device=device, score_threshold=load_threshold) if isinstance(faces, str) else faces
     )
+    loaded = getattr(face_model, "options", {}).get("score_threshold")
+    if loaded is not None and loaded > load_threshold + 1e-6:
+        warnings.warn(
+            f"the face model was loaded with score_threshold={loaded}: faces scoring below it are not covered;"
+            f" load it with score_threshold={load_threshold}",
+            stacklevel=2,
+        )
     person_model = detection.load(people, mode=mode, device=device) if isinstance(people, str) else people
     keep = query(person_model, ["person"]) if person_model is not None else (None, None)
     clip = Clip(_images(images), face_model.device)

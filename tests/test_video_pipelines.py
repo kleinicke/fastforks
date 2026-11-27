@@ -4,6 +4,7 @@ segment_instances`, `pose.track_poses` (+ OpenPose JSON), `pose.anonymize`, and 
 from __future__ import annotations
 
 import json
+import warnings
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -370,6 +371,19 @@ def test_anonymize_video_holds_flickering_and_weak_faces() -> None:
     assert [bool(m[32, 50]) for m in flicker.mask[1:]] == [True] * 9
     weak = pose.anonymize(video, faces=_FaceRows(lambda t: [(_FACE, 0.55)] if t < 5 else []), video=True)
     assert [bool(m[32, 50]) for m in weak.mask] == [True] * 10
+
+
+def test_anonymize_warns_when_a_loaded_face_model_cuts_above_score_threshold() -> None:
+    """A loaded face model keeps its own threshold (RetinaFace 0.8): weaker faces would silently stay visible."""
+    image = _video(1)[0]
+    strict = _Faces()
+    strict.options = {"score_threshold": 0.8}
+    with pytest.warns(UserWarning, match="score_threshold=0.8"):
+        pose.anonymize(image, faces=strict)
+    strict.options = {"score_threshold": 0.1}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        pose.anonymize(image, faces=strict, video=True)
 
 
 def test_anonymize_single_image_and_bad_options() -> None:
