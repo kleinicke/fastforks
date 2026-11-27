@@ -37,6 +37,7 @@ __all__ = ["Anonymized", "anonymize"]
 _FEATHER = 0.15  # of the ellipse radius: the blend ramps from 1 to 0 over the outer 15 %
 _DILATE = 0.03  # of a person's shorter box side: how far the person mask is widened
 _DUPLICATE = 0.5  # IoU above which a tracked face is the same as a detected one (drawn once)
+_DETECT_SIDE = 1024  # longer side of a second detection pass on large images (faces above the anchors, ~500 px)
 
 
 @dataclass(frozen=True)
@@ -140,10 +141,10 @@ def anonymize(  # noqa: PLR0913 - the images, the models and the look
     for start in range(0, clip.shape[0], BATCH):
         ids = list(range(start, min(clip.shape[0], start + BATCH)))
         x = clip[ids]
-        found = face_model(x)
+        found = _detect(face_model, x)
         persons = person_model(x.to(person_model.device), text=keep[0]) if person_model is not None else None
-        for k, r in enumerate(found):
-            boxes = _face_boxes(r, score_threshold, bt, hold)
+        for k, (det_boxes, det_scores) in enumerate(found):
+            boxes = _face_boxes(det_boxes, det_scores, score_threshold, bt, hold)
             frame, alpha = x[k].clone(), torch.zeros(size, device=x.device)
             if persons is not None:
                 _cover_people(frame, alpha, persons[k], keep[1], method=method, blocks=blocks)
@@ -166,9 +167,37 @@ def _images(images: Any) -> Any:  # noqa: ANN401 - see anonymize
     return as_frames(images)
 
 
-def _face_boxes(r: Any, threshold: float, bt: ByteTracker | None, hold: int) -> torch.Tensor:  # noqa: ANN401
+def _detect(model: Any, x: torch.Tensor) -> list[tuple[torch.Tensor, torch.Tensor]]:  # noqa: ANN401
+    """CPU `(boxes, scores)` of the faces of each image of `x`.
+
+    Images larger than `_DETECT_SIDE` are also searched at that size (the face detectors miss or cut faces larger
+    than their anchors); a face found in both is kept once, as the union of its two boxes.
+    """
+    found = [(r.boxes.float().cpu(), r.scores.float().cpu()) for r in model(x)]
+    h, w = x.shape[-2:]
+    scale = _DETECT_SIDE / max(h, w)
+    if scale >= 1:
+        return found
+    small = tf.interpolate(x, size=(max(1, round(h * scale)), max(1, round(w * scale))), mode="area")
+    back = torch.tensor([w / small.shape[-1], h / small.shape[-2]] * 2)
+    out = []
+    for (boxes, scores), r in zip(found, model(small), strict=True):
+        big, big_scores = r.boxes.float().cpu() * back, r.scores.float().cpu()
+        if len(boxes) and len(big):
+            best, j = torch.from_numpy(box_iou(big.double().numpy(), boxes.double().numpy())).max(1)
+            dup, j = best >= _DUPLICATE, j[best >= _DUPLICATE]
+            boxes[j, :2] = torch.minimum(boxes[j, :2], big[dup, :2])
+            boxes[j, 2:] = torch.maximum(boxes[j, 2:], big[dup, 2:])
+            scores[j] = torch.maximum(scores[j], big_scores[dup])
+            big, big_scores = big[~dup], big_scores[~dup]
+        out.append((torch.cat([boxes, big]), torch.cat([scores, big_scores])))
+    return out
+
+
+def _face_boxes(
+    boxes: torch.Tensor, scores: torch.Tensor, threshold: float, bt: ByteTracker | None, hold: int
+) -> torch.Tensor:
     """`[N, 4]` CPU boxes of one image's faces: the detections above `threshold`, plus tracked and held faces."""
-    boxes, scores = r.boxes.float().cpu(), r.scores.float().cpu()
     sure = boxes[scores >= threshold]
     if bt is None:
         return sure

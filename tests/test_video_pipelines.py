@@ -386,6 +386,30 @@ def test_anonymize_warns_when_a_loaded_face_model_cuts_above_score_threshold() -
         pose.anonymize(image, faces=strict, video=True)
 
 
+class _AnchorLimited:
+    """Like RetinaFace: finds the face of a `_BIG` px image only where it is at most 500 px in the model input."""
+
+    device = torch.device("cpu")
+    options: dict[str, float] = {}  # noqa: RUF012
+
+    def __call__(self, x: torch.Tensor) -> list[Any]:
+        box = [v * x.shape[-1] / _BIG for v in _BIG_FACE]
+        found = box[2] - box[0] <= 500
+        boxes = torch.tensor([box] if found else []).reshape(-1, 4)
+        return [SimpleNamespace(boxes=boxes, scores=torch.full((int(found),), 0.9))] * x.shape[0]
+
+
+_BIG, _BIG_FACE = 1200, [200.0, 250.0, 750.0, 800.0]
+
+
+def test_anonymize_finds_faces_larger_than_the_detector_anchors_on_a_smaller_copy() -> None:
+    """A 550 px face in a 1200 px image, missed at full size: found on the 1024 px copy and covered."""
+    out = pose.anonymize(torch.rand(3, _BIG, _BIG, generator=torch.Generator().manual_seed(0)), faces=_AnchorLimited())
+    assert len(out.faces[0]) == 1
+    np.testing.assert_allclose(out.faces[0][0].numpy(), _BIG_FACE, atol=2.0)
+    assert out.mask[0, 525, 475]
+
+
 def test_anonymize_single_image_and_bad_options() -> None:
     image = _video(1)[0]
     out = pose.anonymize(image, faces=_Faces())
