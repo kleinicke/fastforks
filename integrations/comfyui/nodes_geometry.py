@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
 import torch
 
 import fastforks
+from fastforks import calibration
 from fastforks.stereo import geometry
 
 from . import convert
@@ -416,10 +418,83 @@ class RegisterClouds(_Node):
         return convert.to_json(out), str(file)
 
 
+class HandEyeCalibration(_Node):
+    """Find the camera-to-gripper (or camera-to-base) transform from robot poses and board poses (AX = XB)."""
+
+    DESCRIPTION = (
+        "Hand-eye calibration: from N robot poses (gripper in the robot base frame) and the N poses of a calibration"
+        " board seen by the camera, finds where the camera sits on the gripper (eye in hand) or in the robot's base"
+        " frame (eye to hand). Take 8 or more views with the robot rotating about different axes. Reads one JSON"
+        ' file from ComfyUI\'s input folder: {"robot_poses": [[4x4], ...], "board_poses": [[4x4], ...]} (same order,'
+        " translations in the same unit, e.g. metres). The result is in that unit."
+    )
+    RETURN_TYPES = ("STRING",)
+    RETURN_NAMES = ("calibration",)
+    OUTPUT_TOOLTIPS = (
+        (
+            "JSON: matrix 4x4 (camera -> gripper, or camera -> base), board 4x4, rmse (metres; rotation counted at the"
+            " board distance), used (views kept), method."
+        ),
+    )
+    NO_MODEL = "it solves the transform from the poses"
+    MODES = ("eye_in_hand", "eye_to_hand")
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
+        """ComfyUI inputs."""
+        return {
+            "required": {
+                "poses_file": (
+                    "STRING",
+                    {
+                        "default": "hand_eye.json",
+                        "tooltip": "JSON in ComfyUI's input folder with robot_poses and board_poses.",
+                    },
+                ),
+                "mode": (
+                    list(cls.MODES),
+                    {
+                        "default": "eye_in_hand",
+                        "tooltip": "eye_in_hand: the camera moves with the gripper; eye_to_hand: the camera is fixed"
+                        " and sees a board held by the gripper.",
+                    },
+                ),
+                "refine": (
+                    ["auto", "pose", "none"],
+                    {
+                        "default": "auto",
+                        "tooltip": "none: closed form (Park and Martin); pose / auto: also a robust joint refinement.",
+                    },
+                ),
+            }
+        }
+
+    def run(self, *, poses_file: str, mode: str, refine: str) -> tuple[str]:
+        """Solve the hand-eye transform."""
+        path = convert.resolve_path(poses_file, "poses_file")
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            g, b = (torch.tensor(data[k], dtype=torch.float64) for k in ("robot_poses", "board_poses"))
+        except (ValueError, KeyError, TypeError) as err:
+            msg = f'{poses_file} must be JSON with "robot_poses" and "board_poses" lists of 4x4 matrices ({err})'
+            raise ValueError(msg) from err
+        with node_errors():
+            res = calibration.hand_eye(g, b, mode=mode, refine=refine)
+        out = {
+            "matrix": res.matrix.tolist(),
+            "board": res.board.tolist(),
+            "rmse": float(res.rmse),
+            "used": int(res.used.sum()),
+            "method": res.method,
+        }
+        return (json.dumps(out),)
+
+
 NODES = (
     ("Match", Match, "Match images ({pack})"),
     ("Multiview", Multiview, "Multi-view scene (VGGT / Pi3, {pack})"),
     ("DepthCompletion", DepthCompletion, "Depth completion ({pack})"),
     ("RegisterClouds", RegisterClouds, "Register point clouds ({pack})"),
+    ("HandEyeCalibration", HandEyeCalibration, "Hand-eye calibration ({pack})"),
 )
 _ = model_id
