@@ -436,6 +436,19 @@ def draw_quads(image: torch.Tensor, quads: torch.Tensor, *, width: int) -> torch
     return torch.from_numpy(np.array(canvas)).permute(2, 0, 1).float().div_(255)
 
 
+def draw_boxes(image: torch.Tensor, boxes: torch.Tensor, ids: Sequence[int], *, width: int) -> torch.Tensor:
+    """`image` `[3, H, W]` in `[0, 1]` with boxes `[N, 4]` (x1, y1, x2, y2 px) outlined, a colour and label per id."""
+    from PIL import Image, ImageDraw  # noqa: PLC0415 - only the tracking node draws
+
+    canvas = Image.fromarray(image.detach().cpu().mul(255).round().byte().permute(1, 2, 0).numpy())
+    draw = ImageDraw.Draw(canvas)
+    for box, i in zip(boxes.tolist(), ids, strict=True):
+        colour = _COLOURS[int(i) % len(_COLOURS)]
+        draw.rectangle(box, outline=colour, width=width)
+        draw.text((box[0] + width + 1, box[1] + width + 1), str(int(i)), fill=colour)
+    return torch.from_numpy(np.array(canvas)).permute(2, 0, 1).float().div_(255)
+
+
 def draw_matches(  # noqa: PLR0913 - the two images and how to draw their matches
     image1: torch.Tensor,
     image2: torch.Tensor,

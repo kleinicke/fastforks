@@ -13,7 +13,7 @@ maps, image matching, multi-view scenes, depth completion, structure from motion
 segmentation.
 
 Only models cleared for commercial use (code and weights licence: `yes` in `fastforks info MODEL`) are listed, and no
-node downloads non-commercial weights; a node with no such model (Parse clothes / face, Video matte) is not in this pack. A saved
+node downloads non-commercial weights; a node with no such model (Parse clothes / face, Video matte, Volume click segmentation) is not in this pack. A saved
 workflow naming another model fails with one sentence: that model is only in the [fastforks](../comfyui) pack, which
 has every model. Each model's licence still applies to your use of it.
 
@@ -259,6 +259,9 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
 - **Structure from motion**, `retrieval`:
   - BoQ: `boq-dinov2`
   - MegaLoc: `megaloc`
+- **Retrieve similar images**:
+  - BoQ: `boq-dinov2`
+  - MegaLoc: `megaloc`
 - **Volume segmentation**:
   - TotalSegmentator: `totalsegmentator-total`, `totalsegmentator-total-3mm`, `totalsegmentator-total-6mm`, `totalsegmentator-v3-total`, `totalsegmentator-v3-total-3mm`, `totalsegmentator-v3-total-6mm`, `totalsegmentator-v3-total-single`, `totalsegmentator-v3-total-small`, `totalsegmentator-v3-total-small-3mm`
 - **Volume post-processing**: no model (it cleans, measures and meshes a label file)
@@ -321,10 +324,23 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - AnySplat: `anysplat`
   - LingBot-Map: `lingbot-map`
   - MapAnything: `mapanything-apache`
+- **Gaussian splats from photos**:
+  - AnySplat: `anysplat`
 - **Video to 3D scene**:
   - AnySplat: `anysplat`
   - LingBot-Map: `lingbot-map`
   - MapAnything: `mapanything-apache`
+- **Track objects**:
+  - D-FINE (HGNetV2, N / S / M / L / X): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`
+  - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
+  - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
+  - Grounding DINO and MM-Grounding-DINO (open-vocabulary, Swin-T and Swin-B): `grounding-dino-base`, `grounding-dino-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-tiny`
+  - LW-DETR (ViT, tiny / small / medium / large / xlarge): `lw-detr-large-coco`, `lw-detr-medium-coco`, `lw-detr-small-coco`, `lw-detr-tiny-coco`, `lw-detr-xlarge-coco`
+  - OWLv2 (open-vocabulary, CLIP B/16 and L/14): `owlv2-b16`, `owlv2-l14`
+  - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
+  - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
+  - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 - **Track and segment objects**, `detector`:
   - D-FINE (HGNetV2, N / S / M / L / X): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`

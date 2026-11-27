@@ -36,14 +36,17 @@ CAPABILITIES: dict[str, tuple[str, Any]] = {
     # calibration
     "calibration.calibrate_board": ("node", ("CalibrateBoard",)),
     "calibration.calibrate_rig": ("node", ("CalibrateBoard",)),  # several folders, one per camera
-    "calibration.find_board": ("internal", "corner detection of calibrate_*; CalibrateBoard's preview shows the corners"),
+    "calibration.find_board": (
+        "internal",
+        "corner detection of calibrate_*; CalibrateBoard's preview shows the corners",
+    ),
     # depth
     "depth.measure": ("node", ("Measure",)),
     "depth.parallax": ("node", ("Parallax",)),
     "depth.refocus": ("node", ("Refocus",)),
     "depth.relight": ("node", ("Relight",)),
     # detection / tracking
-    "detection.track_objects": ("missing", "S: Track objects (ByteTrack over a detector): boxes JSON + preview"),
+    "detection.track_objects": ("node", ("TrackObjects",)),
     "tracking.smooth_path": ("internal", "array filter used inside track_poses / stabilize"),
     # flow
     "flow.stabilize": ("node", ("Stabilize",)),
@@ -51,8 +54,8 @@ CAPABILITIES: dict[str, tuple[str, Any]] = {
     "matching.detect_changes": ("node", ("ChangeDetection",)),
     "matching.estimate_absolute_pose": ("internal", "P3P RANSAC on 2D-3D matches; Localize runs it"),
     "matching.estimate_fundamental": ("internal", "RANSAC on match arrays; Match reports the verified F and inliers"),
-    "matching.estimate_homography": ("missing", "S: homography H as an output of Match (Stitch / Mosaic use it inside)"),
-    "matching.estimate_pose": ("missing", "S: relative pose (E, R, t) as an output of Match, with a camera input"),
+    "matching.estimate_homography": ("node", ("Match",)),
+    "matching.estimate_pose": ("node", ("Match",)),
     "matching.localize": ("node", ("Localize",)),
     "matching.mosaic": ("node", ("Mosaic",)),
     "matching.read_colmap_model": ("io", "model reader; Localize takes the model folder as model_path"),
@@ -63,7 +66,10 @@ CAPABILITIES: dict[str, tuple[str, Any]] = {
     # multiview
     "multiview.fuse": ("node", ("MultiviewMesh",)),
     "multiview.keyframes": ("node", ("VideoScene",)),
-    "multiview.unproject": ("internal", "depth + cameras to points; Multiview / MultiviewMesh / TwoPhotoDepth write them"),
+    "multiview.unproject": (
+        "internal",
+        "depth + cameras to points; Multiview / MultiviewMesh / TwoPhotoDepth write them",
+    ),
     "multiview.video_scene": ("node", ("VideoScene",)),
     # ocr
     "ocr.scan": ("node", ("ScanDocument",)),
@@ -82,8 +88,8 @@ CAPABILITIES: dict[str, tuple[str, Any]] = {
     "restoration.remove_objects": ("node", ("RemoveObjects",)),
     # retrieval
     "retrieval.curate": ("node", ("Curate",)),
-    "retrieval.pairs": ("missing", "S: Retrieve similar images (pairs / top-k of a batch): index JSON"),
-    "retrieval.top_k": ("missing", "S: same node as retrieval.pairs (query photo vs a gallery)"),
+    "retrieval.pairs": ("node", ("RetrieveImages",)),
+    "retrieval.top_k": ("node", ("RetrieveImages",)),
     # stereo
     "stereo.from_photos": ("node", ("TwoPhotoDepth",)),
     "stereo.run_many": ("node", ("Stereo",)),  # a batch of pairs; its Python form only pipelines a folder
@@ -96,8 +102,8 @@ CAPABILITIES: dict[str, tuple[str, Any]] = {
     "volume.read_nifti": ("node", ("VolumeSegment", "VolumePost")),
     "volume.statistics": ("node", ("VolumePost",)),
     "volume.write_nifti": ("node", ("VolumeSegment", "VolumePost")),
-    "volume.VolumeInteractive": ("missing", "M: interactive volume segmentation (nnInteractive) with a point-list input"),
-    "multiview.Gaussians": ("missing", "M: write the Gaussians of a splat model (.ply) and a viewer output"),
+    "volume.VolumeInteractive": ("node", ("VolumeInteractive",)),
+    "multiview.Gaussians": ("node", ("Gaussians",)),
     # stereo.geometry
     "geometry.camera": ("internal", "factory of the camera classes; calibration files carry cameras"),
     "geometry.fit_plane": ("internal", "used by depth.measure (Measure)"),
@@ -114,7 +120,13 @@ CAPABILITIES: dict[str, tuple[str, Any]] = {
     "geometry.umeyama": ("internal", "similarity alignment inside video_scene / register"),
     "geometry.warp_homography": ("internal", "image warp inside Stitch / Mosaic / ChangeDetection"),
     "geometry.write_calib": ("node", ("CalibrateBoard",)),  # its `calibration` output
-    "geometry.write_las": ("missing", "S: LAS export as an option of RegisterClouds / Multiview"),
+    "geometry.write_las": (
+        "node",
+        (
+            "RegisterClouds",
+            "Multiview",
+        ),
+    ),
     "geometry.write_ply": ("node", ("RegisterClouds",)),
     # CLI commands
     "cli.calibrate": ("node", ("CalibrateBoard",)),
@@ -133,7 +145,7 @@ CAPABILITIES: dict[str, tuple[str, Any]] = {
 
 # Nodes of CAPABILITIES that the commercial pack does not have (every model of the node is non-commercial) are
 # listed here with the reason; any other node must exist in both packs.
-NOT_IN_COMMERCIAL: dict[str, str] = {}
+NOT_IN_COMMERCIAL: dict[str, str] = {"VolumeInteractive": "nnInteractive weights are CC-BY-NC-SA-4.0 (its only model)"}
 
 
 def _all_of(path: Path) -> list[str]:

@@ -117,6 +117,96 @@ class VolumeSegment(_Node):
         return str(out), convert.to_json(names), convert.to_image([shown], _out_device())
 
 
+def voxel_points(text: str, name: str) -> list[tuple[float, float, float]]:
+    """`"z,y,x; z,y,x"` (voxels, `[D, H, W]` order) -> `[(z, y, x), ...]`; empty text gives `[]`."""
+    form = f"{name}: write voxels as 'z,y,x; z,y,x' (e.g. '40,120,200; 42,118,190'), got {text!r}"
+    rows = [p for p in text.replace("\n", ";").split(";") if p.strip()]
+    try:
+        out = [tuple(float(v) for v in p.split(",")) for p in rows]
+    except ValueError as e:
+        raise ValueError(form) from e
+    if any(len(p) != 3 for p in out):  # noqa: PLR2004 - (z, y, x)
+        raise ValueError(form)
+    return out  # ty: ignore[invalid-return-type]
+
+
+class VolumeInteractive(_Node):
+    """Segments one object of a CT / MR volume file from clicked voxels (nnInteractive)."""
+
+    DESCRIPTION = (
+        "Reads a NIfTI (.nii, .nii.gz) file or a DICOM series folder (a path relative to ComfyUI's input folder) and"
+        " segments the object around the positive points (voxels z,y,x; the negative points mark background): each"
+        " point refines the same mask. The mask is written as NIfTI (0 / 1) on the input's grid into ComfyUI's output"
+        " folder; also one axial slice with the mask on top. Needs `nibabel` (DICOM: `pydicom`)."
+    )
+    RETURN_TYPES = ("STRING", "IMAGE")
+    RETURN_NAMES = ("mask_path", "preview")
+    TASK = "volume"
+    DEFAULT = "nninteractive"
+    TAKES = frozenset({"volume"})
+    OUTPUT_NODE = True
+
+    @classmethod
+    def lists(cls, mid: str) -> bool:
+        """The promptable volume models (a mask output, no labels)."""
+        outputs = fastforks.model_card(mid).contract().to_dict()["outputs"]
+        return "mask" in outputs and "labels" not in outputs and cls.runs(mid)
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
+        """ComfyUI inputs."""
+        tip = "Voxels 'z,y,x; z,y,x' of the volume (slice, row, column; fractions are rounded)."
+        return {
+            "required": {
+                "volume_path": (
+                    "STRING",
+                    {
+                        "default": "ct.nii.gz",
+                        "tooltip": "A .nii / .nii.gz file or a DICOM series folder in ComfyUI's input folder.",
+                    },
+                ),
+                **common(cls),
+                "points": ("STRING", {"default": "", "multiline": True, "tooltip": "Object. " + tip}),
+                "filename_prefix": ("STRING", {"default": "fastforks/mask"}),
+                "preview_slice": (list(_SLICES), {"default": "most_labelled"}),
+            },
+            "optional": {
+                "negative_points": ("STRING", {"default": "", "multiline": True, "tooltip": "Background. " + tip}),
+            },
+        }
+
+    def run(  # noqa: PLR0913 - the node's inputs
+        self,
+        *,
+        volume_path: str,
+        model: str,
+        backend: str,
+        dtype: str,
+        points: str,
+        filename_prefix: str,
+        preview_slice: str,
+        negative_points: str = "",
+    ) -> tuple[str, torch.Tensor]:
+        """Segment the object, one prompt after the other."""
+        src = convert.resolve_path(volume_path, "volume_path", kind="file or folder")
+        prefix = convert.output_prefix(filename_prefix, "fastforks/mask")
+        positive = voxel_points(points, "points")
+        negative = voxel_points(negative_points, "negative_points")
+        if not positive:
+            msg = "points: click at least one voxel of the object, e.g. '40,120,200'"
+            raise ValueError(msg)
+        m = load(model, backend, dtype)
+        with node_errors():
+            vol, meta = volume.read_dicom(src) if src.is_dir() else volume.read_nifti(src)
+            session = m.session(vol)  # ty: ignore[unresolved-attribute]
+            for point, sign in [(p, True) for p in positive] + [(p, False) for p in negative]:
+                mask = session.add_point(point, positive=sign)
+        out = convert.unique_path(Path(_folder("output")) / prefix.parent, prefix.name, ".nii.gz")
+        volume.write_nifti(out, mask.mask.to(torch.uint8), meta)
+        shown = preview(vol, mask.mask.cpu().numpy().astype(np.uint8), preview_slice)
+        return str(out), convert.to_image([shown], _out_device())
+
+
 _MESHES = ("none", "stl", "ply", "obj", "glb")
 _UNSAFE = re.compile(r"[^\w.-]")  # class names as file names
 
@@ -248,5 +338,6 @@ class VolumePost(_Node):
 
 NODES = (
     ("VolumeSegment", VolumeSegment, "Volume segmentation ({pack})"),
+    ("VolumeInteractive", VolumeInteractive, "Volume click segmentation ({pack})"),
     ("VolumePost", VolumePost, "Volume post-processing ({pack})"),
 )
