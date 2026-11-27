@@ -304,9 +304,9 @@ def hand_eye(
     ry, ty = _y_init(rx, tx, g, b)
     state = (rx, tx, ry, ty)
     used = torch.ones(len(g), dtype=torch.bool)
-    rmse = torch.tensor(float("nan"), dtype=_F64)
+    lever = b[:, :3, 3].norm(dim=-1).median().clamp_min(1e-9).expand(len(g))
+    rmse = _pose_residual(state, g, b, lever)[0].pow(2).mean().sqrt()  # the closed form's residual (method park)
     if method != "park":
-        lever = b[:, :3, 3].norm(dim=-1).median().clamp_min(1e-9).expand(len(g))
         mag = _pose_residual(state, g, b, lever)[0].norm(dim=-1)
         med = mag.median()
         keep = mag <= (med + 4 * 1.4826 * (mag - med).abs().median()).clamp_min(1e-9)
