@@ -420,9 +420,10 @@ def hand_eye(
     ry, ty = _y_init(rx, tx, g, b)
     state = (rx, tx, ry, ty)
     used = np.ones(len(g), dtype=bool)
-    rmse = float("nan")
-    if method != "park":
-        lever = np.full(len(g), max(float(np.median(np.linalg.norm(b[:, :3, 3], axis=-1))), 1e-9))
+    lever = np.full(len(g), max(float(np.median(np.linalg.norm(b[:, :3, 3], axis=-1))), 1e-9))
+    if method == "park":  # the closed form's own residual (finite, so the ComfyUI node's JSON stays valid)
+        rmse = float(np.sqrt((_pose_residual(state, g, b, lever, jac=False)[0] ** 2).mean()))
+    else:
         first = _pose_residual(state, g, b, lever, jac=method == "pose")
         mag = np.linalg.norm(first[0], axis=-1)
         med = np.median(mag)

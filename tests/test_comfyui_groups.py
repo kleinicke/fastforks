@@ -1609,6 +1609,17 @@ def _photo(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:  
     return mod
 
 
+def test_photo_camera_json_real_camera(pack: Any) -> None:  # noqa: F811
+    """`_camera` reads a real fastforks camera (found in the real server: no `.model`/`.coefficients`)."""
+    from fastforks.stereo.geometry import PinholeOpenCV  # noqa: PLC0415 - next to its use
+
+    mod = pack.nodes_photo if hasattr(pack, "nodes_photo") else pack.nodes.nodes_photo
+    out = mod._camera(PinholeOpenCV(8, 6, 10.0, 11.0, 4.0, 3.0, k1=0.1, p2=0.2))
+    assert out["model"] == "pinhole-opencv"
+    assert out["coefficients"][:4] == [0.1, 0.0, 0.0, 0.2]
+    assert len(out["coefficients"]) == 14
+
+
 def test_photo_nodes_inputs(pack: Any) -> None:  # noqa: F811
     """Calibrate / Merge photos / Mosaic: in both packs, a tooltip on every input and output, commercial defaults."""
     for key in ("CalibrateBoard", "MergePhotos", "Mosaic"):
@@ -1626,7 +1637,9 @@ def test_calibrate_board_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_pa
     """One camera and a pair: board size and square in metres reach the solver, files land in the output folder."""
     mod = _photo(pack, monkeypatch, tmp_path)
     seen: dict[str, Any] = {}
-    cam = SimpleNamespace(model="opencv", width=8, height=6, fx=5.0, fy=5.0, cx=4.0, cy=3.0, coefficients=[0.1, 0.0])
+    cam = SimpleNamespace(
+        model_id="opencv", width=8, height=6, fx=5.0, fy=5.0, cx=4.0, cy=3.0, k1=0.1, k2=0.0, coefficient_names=("k1", "k2")
+    )
     corners = [np.array([[1.0, 1.0], [6.0, 1.0], [1.0, 4.0], [6.0, 4.0]]), None, np.zeros((4, 2))]
 
     def save(path: Path, fmt: str) -> Path:
