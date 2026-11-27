@@ -6,7 +6,8 @@ Results: `results/2026-11-27_comfyui_validation*.md`, `results/2026-11-27_comfyu
 
 ## Open before a release
 
-- Real ComfyUI run per platform: `comfyui-platform-tests.md` (Windows, macOS untested; Linux with a real ComfyUI too).
+- Real ComfyUI run per platform: `comfyui-platform-tests.md` (Windows, macOS untested). Linux done in a real ComfyUI
+  (7c78b56): all 25 workflows load in the UI and run via the API (017 `results/2026-11-28_comfyui_thirdparty_compare.md`).
 - Kernel binaries: 17 libraries changed since v0.3.0 (new hashes) have no binary on HF yet (e.g. `vol_norm`, `raft_flow`,
   `stereo_warp`); being built and uploaded (`results/2026-11-28_kernels_local.md`). v0.3.0 itself is unaffected. `auto`
   falls back to portable meanwhile.
@@ -47,3 +48,26 @@ Results: `results/2026-11-27_comfyui_validation*.md`, `results/2026-11-27_comfyu
   - Remove video objects: shadows and reflections stay unless the mask covers them; no learned video inpainter
     (ProPainter, E2FGVI are non-commercial). Relight has no cast shadows or specular light.
 - Commit trailers: some agent commits carry the Opus co-author line instead of the Sonnet line (history only).
+
+## Versus third-party ComfyUI packs (Linux, real ComfyUI, 2026-11-27)
+
+Same input, same server, warm median of 10 (017 `results/2026-11-28_comfyui_thirdparty_compare.md`). Outputs match
+(masks IoU 0.97-1.0, depth r 0.96-1.0, upscale/interp PSNR 41-74 dB) except where the nets differ (MiDaS, mesh).
+
+| step | theirs | warm ms theirs / ours | peak reserved MB theirs / ours |
+|---|---|---|---|
+| depth: DA V2 S / DA3 mono / MoGe-2 / VDA-S 32 f | kijai / native / native / yuvraj108c | 71/12, 77/20, 499/81, 3872/611 | 576/160, 320/**832**, 1856/1312, 12128/1728 |
+| normals: Metric3D vit-L | controlnet_aux | 3475 / 151 | 3840 / 1472 |
+| masks: BiRefNet / BEN2 / SAM 2 / SAM 3 | native / RMBG / kijai / native | 384/111, 552/89, 45/20, 621/108 | 3552/1184, 3008/1248, 544/384, 800/**1920** |
+| video masks: SAM 2 8 f / MatAnyone 32 f | kijai / FuouM | 382/234, 2778/944 | 736/544, 1216/576 |
+| upscale x4: ESRGAN / HAT | core | 1123/308, 3496/650 | 3168/320, 10496/1088 |
+| interpolation: RIFE / FILM | Frame-Interpolation | 108/**117**, 3972/370 | 480/384, 2336/864 |
+| flow, tracking: GMFlow / CoTracker3 | controlnet_aux / s9roll7 | 2310/1241, 638/426 | 1600/736, 2112/832 |
+| inpaint, faces: LaMa / GFPGAN / CodeFormer | Acly / facerestore_cf | 145/64, 206/32, 297/51 | 288/**512**, 1152/672, 1440/704 |
+| preprocessors: edges, lines, pose, tagger | controlnet_aux / WD14 | 2-43x faster | lower, DWPose **416** vs 288 |
+| multiview mesh, 8 views | native DA3-base (view 0 only) | 219 / **594** | 960 / **3456** (ours fuses 8 views) |
+
+Slower or heavier (bold): the mesh does different work, RIFE is 8 % slower per call and on the first call (not profiled),
+LaMa and DWPose reserve more, DA3 / SAM 3 keep more weights resident than ComfyUI's model manager (whose first calls
+take 11-15 s vs ours 0.5-1.4 s). MoGe-2 cold first call 5.1 vs 1.8 s. No third-party pack exists for matching, SfM,
+stereo, stitching, volume, scanner, localize or change detection.
