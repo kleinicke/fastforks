@@ -783,6 +783,7 @@ def test_readme_model_lists_match_the_registry(pack: Any) -> None:
     for text in (full, commercial):  # only the model-free nodes say so; SfM lists both of its dropdowns
         assert [line for line in text.splitlines() if "no model" in line] == [
             "- **Warp by flow**: no model (it applies a flow field)",
+            "- **Register point clouds**: no model (it matches geometric features and refines with ICP)",
             "- **Volume post-processing**: no model (it cleans, measures and meshes a label file)",
             "- **Scan codes**: no model (it decodes barcodes and 2D codes with tapirscan)",
             "- **Calibrate camera from a chessboard**: no model (it finds the board corners and solves the camera)",
