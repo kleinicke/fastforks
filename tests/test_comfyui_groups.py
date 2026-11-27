@@ -306,6 +306,53 @@ def test_register_clouds_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_pa
         geo.RegisterClouds().run(mode="global", voxel=0.0, **(kw | {"target_file": "c.ply"}))
 
 
+def test_hand_eye_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """Hand-eye calibration: a JSON of poses from the input folder in, the recovered camera -> gripper out."""
+    geo = pack.nodes_geometry if hasattr(pack, "nodes_geometry") else pack.nodes.nodes_geometry
+    fp = sys.modules["folder_paths"]
+    monkeypatch.setattr(fp, "get_input_directory", lambda: str(tmp_path), raising=False)
+    monkeypatch.setattr(fp, "get_output_directory", lambda: str(tmp_path / "out"), raising=False)
+    node = pack.NODE_CLASS_MAPPINGS["FastforksHandEyeCalibration"]
+    assert all("tooltip" in opts for _, opts in node.INPUT_TYPES()["required"].values())
+    assert len(node.OUTPUT_TOOLTIPS) == len(node.RETURN_TYPES)
+    assert "FastforksHandEyeCalibration" in pack.commercial.NODE_CLASS_MAPPINGS
+    gen = torch.Generator().manual_seed(1)
+
+    def pose(r: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
+        m = torch.eye(4, dtype=torch.float64)
+        m[:3, :3], m[:3, 3] = torch.linalg.matrix_exp(r), t
+        return m
+
+    def skew(w: torch.Tensor) -> torch.Tensor:
+        z = torch.zeros((), dtype=torch.float64)
+        return torch.stack([z, -w[2], w[1], w[2], z, -w[0], -w[1], w[0], z]).view(3, 3)
+
+    x = pose(
+        skew(torch.tensor([0.1, -0.2, 0.3], dtype=torch.float64)), torch.tensor([0.02, 0.01, 0.05], dtype=torch.float64)
+    )
+    y = pose(
+        skew(torch.tensor([0.0, 0.5, 0.1], dtype=torch.float64)), torch.tensor([0.6, 0.1, 0.0], dtype=torch.float64)
+    )
+    robot, board = [], []
+    for _ in range(8):
+        w = torch.randn(3, generator=gen, dtype=torch.float64) * 0.5
+        g = pose(
+            skew(w),
+            torch.randn(3, generator=gen, dtype=torch.float64) * 0.1 + torch.tensor([0.4, 0, 0.3], dtype=torch.float64),
+        )
+        robot.append(g)
+        board.append(torch.linalg.inv(x) @ torch.linalg.inv(g) @ y)  # G X B = Y
+    (tmp_path / "p.json").write_text(
+        json.dumps({"robot_poses": [m.tolist() for m in robot], "board_poses": [m.tolist() for m in board]})
+    )
+    (text,) = geo.HandEyeCalibration().run(poses_file="p.json", mode="eye_in_hand", refine="auto")
+    out = json.loads(text)
+    assert torch.allclose(torch.tensor(out["matrix"]), x.float(), atol=1e-4) and out["used"] == 8  # noqa: PT018
+    (tmp_path / "bad.json").write_text("{}")
+    with pytest.raises(ValueError, match="robot_poses"):
+        geo.HandEyeCalibration().run(poses_file="bad.json", mode="eye_in_hand", refine="auto")
+
+
 def test_volume_node_runs(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
     """VolumeSegment reads a file, writes labels into the output folder and previews one labelled slice."""
     import sys  # noqa: PLC0415

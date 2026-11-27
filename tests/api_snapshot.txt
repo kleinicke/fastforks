@@ -10,6 +10,7 @@ class fastforks._optimize.FastModel(torch.nn.modules.module.Module)
 class fastforks.calibration._api.CalibrationModel(fastforks._core.model.Model)
 class fastforks.calibration._api.CalibrationResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.calibration._charuco.Charuco(builtins.object)
+class fastforks.calibration._hand_eye.HandEye(builtins.object)
 class fastforks.calibration.board.BoardCalibration(builtins.object)
 class fastforks.calibration.board.RigCalibration(builtins.object)
 class fastforks.classification._api.ClassificationModel(fastforks._core.model.Model)
@@ -232,6 +233,7 @@ def fastforks.calibration.board.RigCalibration.stereo(self, left: 'int' = 0, rig
 def fastforks.calibration.calibrate_board(images: 'Images', board: 'Board', square: 'float | None' = None, *, model: 'BoardModel' = 'opencv', device: 'str | torch.device | None' = None) -> 'BoardCalibration'
 def fastforks.calibration.calibrate_rig(cameras: 'Sequence[Images]', board: 'Board', square: 'float | None' = None, *, model: 'BoardModel | Sequence[BoardModel]' = 'opencv', device: 'str | torch.device | None' = None) -> 'RigCalibration'
 def fastforks.calibration.find_board(images: 'Images', board: 'Board', *, device: 'str | torch.device | None' = None) -> 'list[np.ndarray | None]'
+def fastforks.calibration.hand_eye(robot_poses: 'torch.Tensor', board_poses: 'torch.Tensor', *, mode: 'str' = 'eye_in_hand', refine: 'str' = 'auto', object_points: 'torch.Tensor | None' = None, image_points: 'torch.Tensor | None' = None, intrinsics: 'torch.Tensor | None' = None, corner_noise: 'float' = 0.3, robot_noise: 'tuple[float, float] | None' = None) -> 'HandEye'
 def fastforks.calibration.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.calibration.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.calibration._api.CalibrationModel
 def fastforks.calibration.model_card(model: 'str') -> 'ModelCard'
@@ -574,6 +576,11 @@ field fastforks.calibration._charuco.Charuco.legacy: bool
 field fastforks.calibration._charuco.Charuco.marker: float
 field fastforks.calibration._charuco.Charuco.square: float
 field fastforks.calibration._charuco.Charuco.squares: tuple[int, int]
+field fastforks.calibration._hand_eye.HandEye.board: torch.Tensor
+field fastforks.calibration._hand_eye.HandEye.matrix: torch.Tensor
+field fastforks.calibration._hand_eye.HandEye.method: str
+field fastforks.calibration._hand_eye.HandEye.rmse: torch.Tensor
+field fastforks.calibration._hand_eye.HandEye.used: torch.Tensor
 field fastforks.calibration.board.BoardCalibration.camera: Camera
 field fastforks.calibration.board.BoardCalibration.corners: list[np.ndarray | None]
 field fastforks.calibration.board.BoardCalibration.model: str
@@ -1097,6 +1104,7 @@ name fastforks.calibration.BoardCalibration = class fastforks.calibration.board.
 name fastforks.calibration.CalibrationModel = class fastforks.calibration._api.CalibrationModel
 name fastforks.calibration.CalibrationResult = class fastforks.calibration._api.CalibrationResult
 name fastforks.calibration.Charuco = class fastforks.calibration._charuco.Charuco
+name fastforks.calibration.HandEye = class fastforks.calibration._hand_eye.HandEye
 name fastforks.calibration.RigCalibration = class fastforks.calibration.board.RigCalibration
 name fastforks.classification.ClassificationModel = class fastforks.classification._api.ClassificationModel
 name fastforks.classification.ClassificationResult = class fastforks.classification._api.ClassificationResult
@@ -1479,6 +1487,8 @@ property fastforks._core.cards.ModelCard.requires -> tuple[str, ...]
 property fastforks._optimize.FastModel.original -> nn.Module
 property fastforks.calibration._charuco.Charuco.cells -> list[tuple[int, int]]
 property fastforks.calibration._charuco.Charuco.corners -> tuple[int, int]
+property fastforks.calibration._hand_eye.HandEye.R -> torch.Tensor
+property fastforks.calibration._hand_eye.HandEye.t -> torch.Tensor
 property fastforks.calibration.board.BoardCalibration.K -> np.ndarray
 property fastforks.calibration.board.BoardCalibration.distortion -> np.ndarray
 property fastforks.calibration.board.RigCalibration.poses -> np.ndarray

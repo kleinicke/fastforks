@@ -132,6 +132,12 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
   Focus stacks use a diagonal-Laplacian focus measure with soft selection weights (+1-2 dB), alignment resamples
   bicubic, pyramids use a polyphase Burt-Adelson expand (`results/2026-11-27_photo_stacks_vs_opencv.md` in the
   development repo).
+- Hand-eye calibration: `calibration.hand_eye(robot_poses, board_poses, mode=...)` solves AX = XB for a camera on the
+  gripper (`eye_in_hand`) or fixed (`eye_to_hand`): Park and Martin closed form, then a robust pose refinement, or a
+  reprojection fit of the board corners (`object_points`, `image_points`, `intrinsics`) that also corrects the robot
+  poses. On synthetic data (100 trials per cell, no real data) the reprojection fit has 1.5-2.5x lower rotation and
+  translation error than OpenCV 4.11 `calibrateHandEye` (Park) at 0.5-1 px corner noise; it takes 12-156 ms against
+  OpenCV's 0.14-3.7 ms. Also the Hand-eye calibration ComfyUI node (a JSON of poses).
 - Point-cloud registration: `geometry.register` (global, any start pose: FPFH features on a voxel grid, mutual
   matches, second-order spatial-compatibility consensus, point-to-plane ICP with Tukey weights; all on the GPU) and
   `geometry.icp` (local refinement); `geometry.read_ply` reads ascii and binary PLY points and colours. On 159 ETH3D

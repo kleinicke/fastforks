@@ -19,6 +19,13 @@ rig.stereo()  # stereo.geometry.StereoRig; rig.save("stereo.yaml")
 charuco = calibration.Charuco((11, 8), square=0.03, marker=0.022, dictionary="5x5_100")
 cal = calibration.calibrate_board("photos/", charuco)  # partial views count
 ```
+
+Hand-eye calibration (AX = XB) from robot poses and board poses, eye in hand or eye to hand, see `calibration.hand_eye`:
+
+```python
+he = calibration.hand_eye(gripper_to_base, board_to_camera, mode="eye_in_hand")  # [N, 4, 4] each
+he.matrix  # camera -> gripper; with object_points / image_points / intrinsics the corners are fitted directly
+```
 """
 
 from fastforks._core.arguments import renamed_attributes
@@ -31,6 +38,7 @@ from fastforks.calibration._api import (
     model_card,
 )
 from fastforks.calibration._charuco import Charuco
+from fastforks.calibration._hand_eye import HandEye, hand_eye
 from fastforks.calibration.board import (
     BoardCalibration,
     RigCalibration,
@@ -44,10 +52,12 @@ __all__ = [
     "CalibrationModel",
     "CalibrationResult",
     "Charuco",
+    "HandEye",
     "RigCalibration",
     "calibrate_board",
     "calibrate_rig",
     "find_board",
+    "hand_eye",
     "list_models",
     "load",
     "model_card",
