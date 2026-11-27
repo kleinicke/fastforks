@@ -681,7 +681,7 @@ def _multiband(cams: list, gains: np.ndarray, canvas: _Canvas, bands: int) -> tu
     step = 2**bands
     size = (-(-h // step) * step, -(-w // step) * step)
     best = torch.zeros(size, device=dev)
-    owner = torch.full(size, -1, dtype=torch.long, device=dev)
+    owner = torch.full(size, -1, dtype=torch.int16 if len(cams) < 2**15 else torch.int32, device=dev)
     regions = []
     for k, cam in enumerate(cams):
         rows, cols = _region(cam, canvas, 8 * step)
@@ -694,19 +694,49 @@ def _multiband(cams: list, gains: np.ndarray, canvas: _Canvas, bands: int) -> tu
     num = [torch.zeros(1, 3, size[0] >> s, size[1] >> s, device=dev) for s in range(bands + 1)]
     den = [torch.zeros(1, 1, size[0] >> s, size[1] >> s, device=dev) for s in range(bands + 1)]
     for k, (cam, g) in enumerate(zip(cams, gains, strict=True)):
+        # the pyramid of one photo on its own window (the region plus the pyramid's reach, aligned to the step):
+        # outside it the photo's bands and seam weights are exactly 0, so the canvas-sized work space is not needed
         rows, cols = regions[k]
-        image = torch.zeros(1, 3, *size, device=dev)
-        image[0, :, rows[:, None], cols] = _sample(cam, canvas, rows, cols)[0] * float(g)
+        wr, wc = _window(rows, cols, size, step, wrap=canvas.wrap)
+        image = torch.zeros(1, 3, len(wr), len(wc), device=dev)
+        image[0, :, (rows - wr[0])[:, None], (cols - wc[0]) % size[1]] = _sample(cam, canvas, rows, cols)[0] * float(g)
         lap = _laplacian(image, bands, canvas.wrap)
-        seam = _gaussian((owner == k).float()[None, None], bands, canvas.wrap)
+        del image
+        seam = _gaussian((owner[wr[:, None], wc] == k).float()[None, None], bands, canvas.wrap)
         for s in range(bands + 1):
-            num[s] += lap[s] * seam[s]
-            den[s] += seam[s]
-    out = num[bands] / den[bands].clamp_min(1e-8)
+            ri, ci = wr[:: 1 << s] >> s, wc[:: 1 << s] >> s
+            num[s][0][:, ri[:, None], ci] += lap[s][0] * seam[s][0]
+            den[s][0][:, ri[:, None], ci] += seam[s][0]
+        del lap, seam
+        if dev.type == "cuda":  # the windows differ in size: give their blocks back, or they fragment the memory
+            torch.cuda.empty_cache()
+    del owner
+    for s in range(bands + 1):  # num / den in place, one level at a time
+        num[s] /= den[s].clamp_min_(1e-8)
+        den[s] = None
+    out = num[bands]
     for s in range(bands - 1, -1, -1):
-        out = _up(out, canvas.wrap) + num[s] / den[s].clamp_min(1e-8)
+        out = _up(out, canvas.wrap).add_(num[s])
+        num[s] = None
     mask = best[:h, :w] > 0
     return out[0, :, :h, :w].clamp(0, 1) * mask, mask
+
+
+def _window(
+    rows: torch.Tensor, cols: torch.Tensor, size: tuple[int, int], step: int, *, wrap: bool
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Canvas rows and columns of the `step`-aligned window around a region plus the pyramid reach (columns wrap)."""
+    pad = 4 * step
+    r0, c0 = int(rows[0]) - pad, int(cols[0]) - pad
+    r1, c1 = int(rows[-1]) + 1 + pad, int(cols[0]) + len(cols) + pad
+    r0, r1 = max(0, r0 // step * step), min(size[0], -(-r1 // step) * step)
+    c0, c1 = c0 // step * step, -(-c1 // step) * step
+    if not wrap:
+        c0, c1 = max(0, c0), min(size[1], c1)
+    if c1 - c0 >= size[1]:
+        c0, c1 = 0, size[1]
+    dev = rows.device
+    return torch.arange(r0, r1, device=dev), torch.arange(c0, c1, device=dev) % size[1]
 
 
 def _blur(x: torch.Tensor, wrap: bool) -> torch.Tensor:  # noqa: FBT001
