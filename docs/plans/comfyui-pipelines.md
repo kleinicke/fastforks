@@ -1,6 +1,6 @@
 # ComfyUI: the remaining tasks and the pipelines
 
-Status (2026-11-27): plan revised after an independent review, nothing built yet. Branch `dev/v0.3.1`, worktree `wt-v031-comfy`.
+Status (2026-11-27): built on `dev/v0.3.1` (steps 0-7 done, unit-tested on Linux with stubs; see `comfyui-platform-tests.md` for what still needs a real run per platform). Not built: Detect to Segment loop, camera-input Multiview models. Possible library follow-up: `convert.read_depth` (depth files to metres) as a public reader. Branch `dev/v0.3.1`, worktree `wt-v031-comfy`.
 
 ## Where the pack stands
 
