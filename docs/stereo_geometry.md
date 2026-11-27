@@ -314,3 +314,20 @@ around the object points on the floor (`oriented_box(up=...)`), not a PCA box: a
 that. The mask is eroded by `erode=2` pixels against the mixed depth at object edges, which shrinks each side by
 about that many pixels (a few mm at 3 m in a 1280-pixel photo); use `erode=0` for clean masks. Monocular metric
 depth is accurate to a few percent at best and the error grows with distance; relative depth warns.
+## Meshes
+
+`g.marching_cubes(field, level, spacing=, origin=, mask=, colors=)` turns a sampled 3D field (a signed distance, a
+TSDF, a 0 / 1 label mask with `level=0.5`) into a `Mesh` on the field's device; `mesh.save("out.glb")` writes binary
+PLY, OBJ, binary STL or GLB (vertex colours in all but STL).
+
+```python
+mesh = g.marching_cubes(sdf, 0.0, spacing=(0.5, 0.5, 1.0))  # vertices = origin + index * spacing, [A0, A1, A2] order
+mesh = mesh.remove_islands(100).smooth(10)  # drop parts under 100 faces; Taubin smoothing (no shrinking)
+mesh.save("surface.stl")
+```
+
+Vertices match scikit-image's `marching_cubes` (one per crossed grid edge, same positions); faces are counter-clockwise
+seen from outside (normals toward lower values; scikit-image winds the other way). The 256-case table is built in code
+from one rule per cube face, so neighbouring cubes always agree and the mesh is closed wherever the field is sampled and
+inside the `mask`; on ambiguous (saddle) faces the corners above the level stay apart, where scikit-image's
+asymptotic decider may join them. GLB viewers take y as up: an OpenCV-axes mesh needs `vertices * [1, -1, -1]`.

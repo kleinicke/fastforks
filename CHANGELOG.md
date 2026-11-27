@@ -73,6 +73,17 @@ No model family is new in this release; the changes are backends, platforms and 
 - `flow.stabilize(frames)` -> `StabilizedVideo`: video stabilisation from optical flow (similarity / affine /
   homography RANSAC per frame pair, Gaussian smoothing of the camera path, one zoom within a crop budget).
 - `tracking.smooth_path` (offline Gaussian smoothing over time, gaps filled) and `tracking.OneEuroFilter` (online).
+- `stereo.geometry.marching_cubes(field, level)` -> `Mesh` (plain PyTorch, any device; closed surfaces, anisotropic
+  spacing, mask and colours) with `Mesh.save` to PLY / OBJ / STL / GLB, `Mesh.smooth` (Taubin) and
+  `Mesh.remove_islands`.
+- `volume.clean` (small islands, largest part, holes), `volume.statistics` (ml, bbox, centroid, intensity; JSON like
+  TotalSegmentator's `--statistics`), `volume.meshes` (one closed STL / GLB / PLY / OBJ surface per class, scanner RAS
+  mm) and `volume.connected_components` (6 / 18 / 26) for any label volume. `VolumeResult.spacing` keeps the voxel size.
+- `multiview.fuse(result)` -> coloured `Mesh` from posed depth: multi-view consistency filter, chunked TSDF fusion
+  (any device) and marching cubes; takes a `MultiViewResult` or depth + cameras.
+- `multiview.keyframes(frames)` (sharp frames at a set image motion) and `multiview.video_scene(model, frames)`:
+  a feed-forward multi-view model in overlapping windows, chained by Sim(3) fits, for videos of any length; export with
+  `save_scene` (COLMAP / nerfstudio). Frames folders or lists; video files are not decoded.
 
 ### API changes
 

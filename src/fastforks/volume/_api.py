@@ -61,6 +61,7 @@ class VolumeResult(NumpyOutputs):
         backend: The backend that produced the result.
         options: Load options that differ from the validated defaults.
         meta: The `meta=` of the call (the input file's grid), else `None`.
+        spacing: Voxel size in mm along `D`, `H`, `W` (from `spacing=` or `meta=` of the call).
     """
 
     labels: torch.Tensor
@@ -69,6 +70,7 @@ class VolumeResult(NumpyOutputs):
     backend: Backend
     options: Mapping[str, Any] = field(default_factory=dict)
     meta: VolumeMeta | None = None
+    spacing: tuple[float, float, float] | None = None
 
     def save(self, path: str | os.PathLike[str]) -> None:
         """Write the labels: `.nii.gz` / `.nii` on the input file's grid (needs the call's `meta=`), or `.npy` as is.
@@ -233,7 +235,7 @@ class VolumeModel(core.Model):
             _check_intensities(x, self.variant.ref)
             out = self._runner(x, sp)
             labels = self._check_outputs(out, {"labels": tuple(x.shape[1:])}, cast=False)["labels"]
-        return VolumeResult(labels, self.class_names, self.variant.ref, self.backend, self.options, meta)
+        return VolumeResult(labels, self.class_names, self.variant.ref, self.backend, self.options, meta, sp)
 
 
 class VolumeEncoder(core.Model):
