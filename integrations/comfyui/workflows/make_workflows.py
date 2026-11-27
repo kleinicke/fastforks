@@ -300,8 +300,8 @@ def w04_segment_prompted() -> WF:
         size=(300, 160),
         model="sam2.1_hiera_small.safetensors",
         segmentor="single_image",
-        device="mps",
-        precision="fp32",
+        device="cuda",  # the pack's first entry; pick mps or cpu on a Mac
+        precision="fp16",
     )
     pt = g.add("PrimitiveString", 1160, 700, size=(300, 80), title="click point (JSON)", value='[{"x": 384, "y": 384}]')
     other(

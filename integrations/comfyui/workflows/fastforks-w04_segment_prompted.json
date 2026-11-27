@@ -749,8 +749,8 @@
    "widgets_values": [
     "sam2.1_hiera_small.safetensors",
     "single_image",
-    "mps",
-    "fp32"
+    "cuda",
+    "fp16"
    ]
   },
   {

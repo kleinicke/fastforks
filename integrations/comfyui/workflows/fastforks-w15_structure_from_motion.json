@@ -91,7 +91,14 @@
      "link": 1
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "title": "model path",
    "widgets_values": []
@@ -117,7 +124,14 @@
      "link": 2
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "title": "statistics",
    "widgets_values": []

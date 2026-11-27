@@ -290,7 +290,14 @@
      "link": 6
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "widgets_values": []
   },
@@ -315,7 +322,14 @@
      "link": 7
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "title": "cameras",
    "widgets_values": []
@@ -477,7 +491,14 @@
      "link": 11
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "widgets_values": []
   },
@@ -502,7 +523,14 @@
      "link": 12
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "title": "measurements",
    "widgets_values": []

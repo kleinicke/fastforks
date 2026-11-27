@@ -125,7 +125,14 @@
      "link": 2
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "title": "poses",
    "widgets_values": []
@@ -301,7 +308,14 @@
      "link": 5
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "widgets_values": []
   },
@@ -360,7 +374,14 @@
      "link": 7
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "widgets_values": []
   },
@@ -385,7 +406,14 @@
      "link": 8
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "title": "changes",
    "widgets_values": []
@@ -455,7 +483,14 @@
      "link": 9
     }
    ],
-   "outputs": [],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
    "properties": {},
    "title": "report",
    "widgets_values": []
