@@ -1,11 +1,12 @@
 schema = 2
-name = "D-FINE (HGNetV2, N / S / M / L / X)"
+name = "D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4)"
 summary = "D-FINE (Peng et al. 2025, USTC): real-time end-to-end detection like RT-DETR (HGNetV2 backbone, hybrid encoder, deformable-attention decoder over 300 selected queries, no NMS) whose decoder layers refine every box edge as a distribution over distances (fine-grained distribution refinement); boxes, scores and COCO classes at the input size. The portable `module()` is the whole network at 640x640 (class logits and normalised boxes)."
 tier = "stable"
 outputs = ["boxes", "scores", "labels"]
 uses = ["cuda_graphs", "mlx_wrap"]  # fastforks.shared modules this family imports
 limitations = [
   "The original in the benchmarks and goldens is the Hugging Face transformers 5.19.0 port (DFineForObjectDetection, ustc-community weights) of the official D-FINE (Apache-2.0); the official repository code itself was not run.",
+  "rtdetrv4-* variants: RT-DETRv4 (2025) is the DEIM network trained with DINOv3 distillation (the teacher exists only in training); weights are the EMA of the authors' checkpoints, the original in the benchmarks is the official repository (@55fefaae).",
   "deim-* variants: DEIM (Huang et al. 2025), the D-FINE network with SiLU decoder MLPs, trained with dense one-to-one matching; weights and the original in the benchmarks are from the official DEIM repository (@09d35d53).",
 ]
 
@@ -18,10 +19,15 @@ repo = "https://github.com/Peterande/D-FINE"
 framework = "PyTorch"
 reason = "The benchmarked original is the Hugging Face transformers port (DFineForObjectDetection), which loads the same weights; the repo itself was not run."
 
+[[upstream.official]]
+repo = "https://github.com/RT-DETRs/RT-DETRv4"
+framework = "PyTorch"
+reason = "rtdetrv4-* variants: the benchmarked original is the official repository (@55fefaae, deploy model, EMA weights)."
+
 [licence]
 code = "Apache-2.0"
 weights = "Apache-2.0"  # the Hugging Face conversions (ustc-community) state apache-2.0
-files = ["LICENSE", "LICENSE-DEIM"]
+files = ["LICENSE", "LICENSE-DEIM", "LICENSE-RTDETRv4"]
 training_data = ["coco", "imagenet-1k"]
 training_note = "COCO 2017 train; the HGNetV2 backbones start from ImageNet-1k pretraining"
 evidence = "https://github.com/Peterande/D-FINE/blob/956d1709314c2c6a4df6f34de232054578a7449f/LICENSE"
@@ -65,6 +71,12 @@ title = "D-FINE: Redefine Regression Task in DETRs as Fine-grained Distribution 
 url = "https://arxiv.org/abs/2410.13842"
 date = "2024-10-17"
 venue = "ICLR 2025"
+
+[[papers]]
+title = "RT-DETRv4: Painlessly Furthering Real-Time Object Detection with Vision Foundation Models"
+url = "https://arxiv.org/abs/2510.25257"
+date = "2025-10-29"
+venue = "arXiv"
 
 [[variants]]
 id = "dfine-n-coco"
@@ -130,3 +142,31 @@ revision = 1
 params = { stem = [32, 64], mid = [64, 128, 256, 512], out = [128, 512, 1024, 2048], blocks = [1, 2, 5, 2], layers = 6, enc_dim = 384, enc_ffn = 2048, csp_blocks = 3, dec_layers = 6, reg_scale = 8.0, act = "silu" }
 weights = [{ name = "deim_dfine_hgnetv2_x_coco.pth", size = 252221511, sha256 = "e729436f96d95e78dbf67452bf3fb654cd5bed37de43067f5cf0aafb24d0fc7a", url = "https://drive.usercontent.google.com/download?id=1dPtbgtGgq1Oa7k_LgH1GXPelg1IVeu0j&export=download&confirm=t" }]
 licence = { weights = "assumed from code", evidence = "https://github.com/Intellindust-AI-Lab/DEIM/blob/09d35d53d39ee3145a1e61e3a989b28b9468d1dd/LICENSE" }
+
+[[variants]]
+id = "rtdetrv4-s-coco"
+revision = 1
+params = { stem = [16, 16], mid = [16, 32, 64, 128], out = [64, 256, 512, 1024], blocks = [1, 1, 2, 1], layers = 3, lab = true, csp_blocks = 1, expansion = 0.5, dec_layers = 3, act = "silu" }
+weights = [{ name = "rtv4_hgnetv2_s_coco.pth", size = 169278400, sha256 = "238a3f6537bf3b75b55e73f91f9d4cec8d21259b4908b3f21896f3e038b5a3ee", url = "https://drive.usercontent.google.com/download?id=1jDAVxblqRPEWed7Hxm6GwcEl7zn72U6z&export=download&confirm=t" }]
+licence = { weights = "assumed from code", training_note = "COCO 2017 train; the HGNetV2 backbones start from ImageNet-1k pretraining; the training loss distils a DINOv3 ViT-B/16 teacher (LVD-1689M, not part of the released network)", evidence = "https://github.com/RT-DETRs/RT-DETRv4/blob/55fefaaed7efe2a5f72d0a18fd4e05965e35c292/LICENSE" }
+
+[[variants]]
+id = "rtdetrv4-m-coco"
+revision = 1
+params = { stem = [24, 32], mid = [32, 64, 128, 256], out = [96, 384, 768, 1536], blocks = [1, 1, 3, 1], layers = 4, lab = true, csp_blocks = 2, dec_layers = 4, act = "silu" }
+weights = [{ name = "rtv4_hgnetv2_m_coco.pth", size = 317911052, sha256 = "8f1bd54437e9a227dc41ff3f65986f15097a4aab27e6a4e944c845e441f27501", url = "https://drive.usercontent.google.com/download?id=1O-YpP4X-quuOXbi96y2TKkztbjroP5mX&export=download&confirm=t" }]
+licence = { weights = "assumed from code", training_note = "COCO 2017 train; the HGNetV2 backbones start from ImageNet-1k pretraining; the training loss distils a DINOv3 ViT-B/16 teacher (LVD-1689M, not part of the released network)", evidence = "https://github.com/RT-DETRs/RT-DETRv4/blob/55fefaaed7efe2a5f72d0a18fd4e05965e35c292/LICENSE" }
+
+[[variants]]
+id = "rtdetrv4-l-coco"
+revision = 1
+params = { stem = [32, 48], mid = [48, 96, 192, 384], out = [128, 512, 1024, 2048], blocks = [1, 1, 3, 1], layers = 6, csp_blocks = 3, dec_layers = 6, act = "silu" }
+weights = [{ name = "rtv4_hgnetv2_l_coco.pth", size = 505400981, sha256 = "935c691dbd4f282a6a4ba59a57d77f13ad6963411dbb1b29615a72af2452f6e1", url = "https://drive.usercontent.google.com/download?id=1shO9EzZvXZyKedE2urLsN4dwEv8Jqa_8&export=download&confirm=t" }]
+licence = { weights = "assumed from code", training_note = "COCO 2017 train; the HGNetV2 backbones start from ImageNet-1k pretraining; the training loss distils a DINOv3 ViT-B/16 teacher (LVD-1689M, not part of the released network)", evidence = "https://github.com/RT-DETRs/RT-DETRv4/blob/55fefaaed7efe2a5f72d0a18fd4e05965e35c292/LICENSE" }
+
+[[variants]]
+id = "rtdetrv4-x-coco"
+revision = 1
+params = { stem = [32, 64], mid = [64, 128, 256, 512], out = [128, 512, 1024, 2048], blocks = [1, 2, 5, 2], layers = 6, enc_dim = 384, enc_ffn = 2048, csp_blocks = 3, dec_layers = 6, reg_scale = 8.0, act = "silu" }
+weights = [{ name = "rtv4_hgnetv2_x_coco.pth", size = 1010474984, sha256 = "2925ec2e53d48e6141db8601c8656566219e696cd63bf8d6955190cae6bfd3f9", url = "https://drive.usercontent.google.com/download?id=19gnkMTgFveJsrOvSmEPQXCTG6v9oQHN3&export=download&confirm=t" }]
+licence = { weights = "assumed from code", training_note = "COCO 2017 train; the HGNetV2 backbones start from ImageNet-1k pretraining; the training loss distils a DINOv3 ViT-B/16 teacher (LVD-1689M, not part of the released network)", evidence = "https://github.com/RT-DETRs/RT-DETRv4/blob/55fefaaed7efe2a5f72d0a18fd4e05965e35c292/LICENSE" }

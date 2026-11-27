@@ -480,7 +480,9 @@ def _rename(key: str, last: int) -> str | None:
         return (
             f"decoder.class_embed.{m[3]}" if m[1] == "class_embed" else f"decoder.lqe.{m[3].removeprefix('reg_conf.')}"
         )
-    if key.endswith("num_batches_tracked") or key.startswith("denoising") or key in {"decoder.reg_scale", "decoder.up"}:
+    if key.endswith("num_batches_tracked") or key.startswith(("denoising", "encoder.feature_projector.")):
+        return None  # (RT-DETRv4: the projection to the DINOv3 teacher's features, a training loss only)
+    if key in {"decoder.reg_scale", "decoder.up"}:
         return None
     return key
 

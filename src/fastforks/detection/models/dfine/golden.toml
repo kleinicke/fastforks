@@ -69,6 +69,30 @@ upstream = "https://github.com/huggingface/transformers@v5.19.0"
 settings = "CPU float32, transformers DFineForObjectDetection + RT-DETR postprocess, 640x640 PIL bilinear, skimage coffee.png, score threshold 0.5, torch 2.14.1+cu130"
 options = [["score_threshold", 0.5]]
 
+[refs."rtdetrv4-l-coco@1"]
+sha256 = "dbca975c355951849bcf82d13bde2e03fbd00e2b85f9479aac30d62944ca718b"
+upstream = "https://github.com/RT-DETRs/RT-DETRv4@55fefaaed7efe2a5f72d0a18fd4e05965e35c292"
+settings = "CPU float32, RT-DETRv4 deploy model + RT-DETR postprocess, 640x640 PIL bilinear, skimage coffee.png, score threshold 0.36, torch 2.14.1+cu130"
+options = [["score_threshold", 0.36]]
+
+[refs."rtdetrv4-m-coco@1"]
+sha256 = "4e1f11465fd7ff6a3ee9e2f33f238416680135ed1fcce850725a9f5f105a7e1c"
+upstream = "https://github.com/RT-DETRs/RT-DETRv4@55fefaaed7efe2a5f72d0a18fd4e05965e35c292"
+settings = "CPU float32, RT-DETRv4 deploy model + RT-DETR postprocess, 640x640 PIL bilinear, skimage coffee.png, score threshold 0.67, torch 2.14.1+cu130"
+options = [["score_threshold", 0.67]]
+
+[refs."rtdetrv4-s-coco@1"]
+sha256 = "c00c50d577215bc354eadb90caa29450705087ad7bef3604c19dbc53b46617fc"
+upstream = "https://github.com/RT-DETRs/RT-DETRv4@55fefaaed7efe2a5f72d0a18fd4e05965e35c292"
+settings = "CPU float32, RT-DETRv4 deploy model + RT-DETR postprocess, 640x640 PIL bilinear, skimage coffee.png, score threshold 0.52, torch 2.14.1+cu130"
+options = [["score_threshold", 0.52]]
+
+[refs."rtdetrv4-x-coco@1"]
+sha256 = "2328afaf5c8bcc16759ec2410f13141181280722b3ee1a3bb26a86d586a89e0f"
+upstream = "https://github.com/RT-DETRs/RT-DETRv4@55fefaaed7efe2a5f72d0a18fd4e05965e35c292"
+settings = "CPU float32, RT-DETRv4 deploy model + RT-DETR postprocess, 640x640 PIL bilinear, skimage coffee.png, score threshold 0.37, torch 2.14.1+cu130"
+options = [["score_threshold", 0.37]]
+
 [validated."deim-l-coco@1"]
 kernels = ["cudnn_hacc@cudnn92400", "fvm_conv@f1d064e539e1:sm_120"]
 symbols = {"fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}}
@@ -248,3 +272,39 @@ torch = "2.14.1+cu130"
 date = "2026-11-20"
 mean_px = 0.04286
 p99_px = 0.07148
+
+[validated."rtdetrv4-l-coco@1"]
+kernels = ["cudnn_hacc@cudnn92400", "fvm_conv@f1d064e539e1:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-11-27"
+mean_px = 0.05439
+p99_px = 0.16169
+
+[validated."rtdetrv4-m-coco@1"]
+kernels = ["cudnn_hacc@cudnn92400", "fvm_conv@f1d064e539e1:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-11-27"
+mean_px = 0.04521
+p99_px = 0.12827
+
+[validated."rtdetrv4-s-coco@1"]
+kernels = ["cudnn_hacc@cudnn92400", "fvm_conv@f1d064e539e1:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-11-27"
+mean_px = 0.09798
+p99_px = 0.41148
+
+[validated."rtdetrv4-x-coco@1"]
+kernels = ["cudnn_hacc@cudnn92400", "fvm_conv@f1d064e539e1:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-11-27"
+mean_px = 0.06078
+p99_px = 0.21098
