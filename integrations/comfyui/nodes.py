@@ -1602,10 +1602,33 @@ class Stereo(_Node):
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
         """ComfyUI inputs."""
-        return {"required": {"left": ("IMAGE",), "right": ("IMAGE",), **common(cls)}, "optional": BATCH}
+        return {
+            "required": {"left": ("IMAGE",), "right": ("IMAGE",), **common(cls)},
+            "optional": {
+                **BATCH,
+                "calibration": (
+                    "STRING",
+                    {
+                        "default": "",
+                        "tooltip": "Calibration file of the rig (YAML / JSON / OpenCV / KITTI / Middlebury): the pair "
+                        "may then be unrectified and the output can be metric depth. Empty = rectified pair.",
+                    },
+                ),
+                "output": (["disparity", "depth"], {"default": "disparity", "tooltip": "depth needs a calibration."}),
+            },
+        }
 
     def run(  # noqa: PLR0913 - the node's inputs
-        self, *, left: torch.Tensor, right: torch.Tensor, model: str, backend: str, dtype: str, batch_size: int = 1
+        self,
+        *,
+        left: torch.Tensor,
+        right: torch.Tensor,
+        model: str,
+        backend: str,
+        dtype: str,
+        batch_size: int = 1,
+        calibration: str = "",
+        output: str = "disparity",
     ) -> tuple[torch.Tensor]:
         """Match every left / right pair, `batch_size` pairs per model call."""
         if left.shape[0] != right.shape[0]:
@@ -1617,14 +1640,29 @@ class Stereo(_Node):
                 "a rectified pair has one size (resize or crop one with an Upscale Image / Image Crop node)"
             )
             raise ValueError(msg)
+        rig = None
+        if calibration.strip():
+            import folder_paths  # noqa: PLC0415 - ComfyUI only
+
+            rig = str(convert.resolve_file(calibration, folder_paths.get_input_directory()))
+        elif output == "depth":
+            msg = "output depth needs a calibration file (the baseline and focal length give the scale)"
+            raise ValueError(msg)
         m = load(model, backend, dtype)
-        n, step = left.shape[0], max(1, batch_size)
+        n, step = left.shape[0], 1 if rig else max(1, batch_size)
         starts = range(0, n, step)
 
         def chunk(j: int) -> list[torch.Tensor]:
             a, b = starts[j], min(n, starts[j] + step)
             if step == 1:
-                r = m(convert.frame(left, a, m.device), convert.frame(right, a, m.device))
+                r = m(
+                    convert.frame(left, a, m.device), convert.frame(right, a, m.device), **({"rig": rig} if rig else {})
+                )
+                if output == "depth":  # metric depth, shown as inverse depth (near = white); NaN = unknown = far
+                    z = torch.as_tensor(r.depth()).float()
+                    return [
+                        convert.depth_image(None, torch.nan_to_num(1.0 / z, nan=0.0, posinf=0.0), clip=_STEREO_CLIP)
+                    ]
                 return [convert.depth_image(None, r.disparity, clip=_STEREO_CLIP)]  # disparity is an inverse depth
             r = m(convert.frames(left, a, b, m.device), convert.frames(right, a, b, m.device))
             return [convert.depth_image(None, d, clip=_STEREO_CLIP) for d in r.disparity]

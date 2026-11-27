@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+import sys
+import types
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -336,3 +338,34 @@ def test_sfm_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     )
     with pytest.raises(ValueError, match="registered no model"):
         node().run(**kw)
+
+
+def test_stereo_calibration(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """Stereo with a calibration file passes `rig=` per pair and can return depth (near = white); depth needs a rig."""
+    nodes = pack.nodes
+    seen: list[Any] = []
+
+    class Model:
+        device = torch.device("cpu")
+
+        def __call__(self, left: torch.Tensor, right: torch.Tensor, **kw: Any) -> Any:  # noqa: ARG002
+            seen.append(kw)
+            z = torch.linspace(1.0, 4.0, 12).reshape(3, 4)
+            z[0, 0] = float("nan")
+            return types.SimpleNamespace(disparity=1 / z, depth=lambda: z)
+
+    monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Model())
+    monkeypatch.setattr(nodes, "each", lambda n, fn: [fn(i) for i in range(n)])
+    inp = tmp_path / "in"
+    inp.mkdir()
+    (inp / "rig.yaml").write_text("x")
+    monkeypatch.setattr(sys.modules["folder_paths"], "get_input_directory", lambda: str(inp), raising=False)
+    img = torch.rand(2, 3, 4, 3)
+    kw = {"left": img, "right": img, "model": "m", "backend": "auto", "dtype": "auto"}
+    with pytest.raises(ValueError, match="needs a calibration"):
+        nodes.Stereo().run(**kw, output="depth")
+    (out,) = nodes.Stereo().run(**kw, batch_size=4, calibration="rig.yaml", output="depth")
+    assert seen == [{"rig": str(inp / "rig.yaml")}] * 2
+    assert out.shape[0] == 2
+    assert out[0, 1, 1, 0] > out[0, 2, 3, 0]  # nearer = whiter
+    assert out[0, 0, 0, 0] == 0
