@@ -810,6 +810,30 @@ of RAM per 480p frame (200 frames: 6 GB) and 70 MB per 1080p frame; the GPU hold
 on an RTX 5060 Ti). Name everything
 that moves with the object (`"person, backpack"`): a class the text leaves out stays in the video.
 
+## Chessboard calibration and photo stacks
+
+```python
+from fastforks import calibration, matching, restoration
+
+cal = calibration.calibrate_board("board_photos/", board=(9, 6), square=0.025)  # inner corners; metres
+cal.camera, cal.rms, cal.used, cal.std  # camera (fx fy cx cy, coefficients), RMS px, views kept, 1-sigma errors
+cal.save("camera.yaml")  # OpenCV FileStorage; "ros" or "kalibr" as the second argument
+rig = calibration.calibrate_rig(["left/", "right/"], board=(9, 6), square=0.025)  # same views in name order
+rig.stereo()  # a stereo.geometry.StereoRig for `stereo` models' `rig=`; rig.save("stereo.yaml")
+hdr = restoration.merge_exposures(["dark.jpg", "mid.jpg", "bright.jpg"], method="hdr")  # or "fusion" (Mertens)
+sharp = restoration.focus_stack("stack/")  # .image all in focus, .index the sharpest photo per pixel
+clean = restoration.merge_burst("burst/")  # less noise; restoration.clean_plate("tourists/"): the empty place
+wall = matching.mosaic(["a.jpg", "b.jpg", "c.jpg"])  # a flat scene; matching.stitch for one standpoint
+```
+
+`fastforks calibrate board_photos/ --board 9x6 --square 0.025 -o camera.yaml` (`--format ros` / `kalibr`, several
+folders for a rig). Models: `opencv` (k1 k2 p1 p2 k3, as `cv2.calibrateCamera`), `radtan` (k3 fixed, for few views),
+`pinhole` and `kb4` (fisheye, as `cv2.fisheye` / Kalibr's equidistant). Take 10-20 photos with the board tilted by
+up to 45 degrees and also near the image corners; corner 0 is next to the dark corner square, so the board's pose is
+unambiguous for boards with an even and an odd count (9 x 6). A view whose corners do not fit is left out
+(`used`). The detector is plain PyTorch: batches of photos are fastest on a GPU (3.9 ms per 1280 x 960 photo,
+RTX 5060 Ti); on the CPU OpenCV's detector is faster (9.4 vs 15.3 ms).
+
 ## Scanning documents and codes
 
 `ocr.scan` turns a photo of a page into the flat, upright page and its text:

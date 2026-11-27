@@ -888,6 +888,37 @@ def w25_scan_document_codes() -> WF:
     return g
 
 
+@wf
+def w26_calibrate_merge_mosaic() -> WF:
+    """Example 26: a camera calibrated from chessboard photos, an exposure bracket merged, a flat wall mosaicked."""
+    g = WF()
+    note(
+        g,
+        "Calibrate: photos of a printed chessboard (board0.png .. board3.png; better 10-20, tilted, also near the "
+        "image corners); set columns x rows to its inner corners and the square size, save_as writes an OpenCV / "
+        "ROS / Kalibr file. Merge photos: an exposure bracket (bracket0.png .. bracket2.png, dark to bright) fused "
+        "into one photo; switch merge for focus stacks, noisy bursts or a clean plate. Mosaic: overlapping photos "
+        "of a flat scene (flat0.png .. flat2.png: a wall, a whiteboard, a map).",
+    )
+    for row, (stem, n) in enumerate((("board", 4), ("bracket", 3), ("flat", 3))):
+        y = row * 900
+        imgs = [load(g, f"{stem}{i}.png", 0, y + i * 220) for i in range(n)]
+        b = g.add("ImageBatch", 330, y, size=(200, 50), image1=(imgs[0], 0), image2=(imgs[1], 0))
+        for i, img in enumerate(imgs[2:]):
+            b = g.add("ImageBatch", 330, y + 120 * (i + 1), size=(200, 50), image1=(b, 0), image2=(img, 0))
+        if stem == "board":
+            node = g.add("FastforksCalibrateBoard", 600, y, size=(330, 300), images=(b, 0))
+            preview(g, node, 960, y)
+            g.add("PreviewAny", 1290, y, size=(300, 300), source=(node, 1), title="calibration")
+            continue
+        typ = "FastforksMergePhotos" if stem == "bracket" else "FastforksMosaic"
+        node = g.add(typ, 600, y, size=(330, 300), images=(b, 0))
+        preview(g, node, 960, y)
+        preview(g, node, 960, y + 340, slot=1, mask=True)
+        g.add("PreviewAny", 1290, y, size=(300, 200), source=(node, 2), title="info")
+    return g
+
+
 def main() -> None:
     """Read the object info, write every workflow to each output folder."""
     OI.update(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))
