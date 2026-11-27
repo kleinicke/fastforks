@@ -43,6 +43,9 @@ RESULTS = ROOT / "results" / f"comfyui-validation-{DATE}.jsonl"
 REPORT = ROOT / "results" / f"comfyui-validation-{DATE}.md"
 NEW = ("Calibrate", "OCR", "Features", "Match", "Multiview", "DepthCompletion", "SfM", "VolumeSegment")
 NEW += ("Stitch", "Stabilize", "Measure", "TwoPhotoDepth")  # the pipeline nodes
+# Localize / Change detection: (matcher, retrieval or align); Curate: its default only (one embedding per image)
+LOCALIZE = (("aliked-lightglue", "megaloc"), ("loma-b", "megaloc"))
+CHANGES = (("aliked-lightglue", "homography"), ("romav1", "warp"))
 MAX_WEIGHTS = 8e9  # bytes: larger models are skipped (the 14 GB host cap of the unit, weights staged on the host)
 HEAVY_WEIGHTS = 2e9  # bytes: a case that may take long starts only as the first case of a process
 HEAVY_NODES = ("SfM", "VolumeSegment", "Multiview", "MultiviewMesh", "VideoScene", "VolumePost")
@@ -150,7 +153,7 @@ def plan() -> list[dict[str, Any]]:
     for key, cls in pack.NODE_CLASS_MAPPINGS.items():
         name = key.removeprefix("Fastforks")
         spec = cls.INPUT_TYPES()["required"].get("model")
-        if spec is None or name == "SfM":
+        if spec is None or name in {"SfM", "Curate"}:
             continue
         listed = {nodes.model_id(e): e for e in spec[0]}
         picks = list(listed)
@@ -172,6 +175,17 @@ def plan() -> list[dict[str, Any]]:
         c["weights"] += _size(nodes, retrieval)
         cases.append(c)
     cases.append(_case(nodes, "VolumePost", "", "") | {"id": "VolumePost", "weights": 0, "heavy": True})
+    for matcher, retrieval in LOCALIZE:
+        c = _case(nodes, "Localize", matcher, nodes.labels([matcher])[0])
+        c |= {"id": f"Localize:{matcher}+{retrieval}", "retrieval": nodes.labels([retrieval])[0]}
+        c["weights"] += _size(nodes, retrieval)
+        cases.append(c)
+    for matcher, align in CHANGES:
+        c = _case(nodes, "ChangeDetection", matcher, nodes.labels([matcher])[0], variant=align)
+        c["weights"] += _size(nodes, "dinov2-vits14")
+        cases.append(c)
+    curate = pack.NODE_CLASS_MAPPINGS["FastforksCurate"]
+    cases.append(_case(nodes, "Curate", curate.DEFAULT, nodes.labels([curate.DEFAULT])[0]))
     return cases
 
 
@@ -349,6 +363,20 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0912, PLR0
         kw |= {"filename_prefix": f"fastforks/sfm_{case['model']}"}
         kw.pop("model")
         return kw
+    if node == "Localize":  # garden's dataset model; the queries took part in its triangulation (a smoke test)
+        kw |= {"model_path": _linked(GARDEN.parent / "sparse" / "0", "garden_sparse0")}
+        kw |= {"images_folder": _linked(GARDEN, "garden_images8"), "images": _image(*_garden(2, step=40))}
+        kw |= {"matcher": case["label"], "retrieval": case["retrieval"]}
+        kw.pop("model")
+        return kw
+    if node == "ChangeDetection":  # a pasted patch of `coffee` in a garden photo; warp: the next orbit photo
+        a, b = _garden(2)
+        before = a.copy()
+        before[200:320, 300:460] = _sk("coffee")[150:270, 220:380]
+        kw |= {"before": _image(before), "after": _image(a if case["variant"] == "homography" else b)}
+        kw |= {"align": case["variant"], "matcher": case["label"]}
+        kw.pop("model")
+        return kw
     if node == "VolumeSegment":
         return kw | {
             "volume_path": _linked(CT, "ct_s0013.nii.gz"),
@@ -433,6 +461,8 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0912, PLR0
         kw |= {"image": _image(coffee), "mask": _mask(400, 600, CUP)}
         if need.get("intrinsics") in {"required", "optional"}:  # depth-only metric models need the focal length
             kw["focal_px"] = 600.0
+    elif node == "Curate":
+        kw |= {"images_folder": _sfm_folder().name, "copy_kept": True, "filename_prefix": "fastforks/curation"}
     elif node == "TwoPhotoDepth":
         a, b = _garden(2)  # Mip-NeRF 360 garden images_8: focal 3845 px at 5187 px wide (COLMAP) = 480 px
         kw |= {"first": _image(a), "second": _image(b), "focal_px": 480.0, "save_ply": True}

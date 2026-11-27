@@ -2154,6 +2154,10 @@ _NODES: tuple[tuple[str, type[_Node], str], ...] = (
     *nodes_scene.NODES,
 )
 
+from . import nodes_locate  # noqa: E402 - as above (imports nodes_pipelines and nodes_sfm)
+
+_NODES = (*_NODES, *nodes_locate.NODES)
+
 
 @functools.cache
 def _pack_class(node: type[_Node], *, commercial_only: bool) -> type[_Node]:
