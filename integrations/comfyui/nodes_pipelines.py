@@ -320,6 +320,11 @@ class Stabilize(_Pipeline):
         return image, (~v.mask).float().to(out), convert.to_json(stats)
 
 
+def _takes_k(mid: str) -> bool:
+    """Whether the model takes camera intrinsics (the contract lists unused inputs too)."""
+    return _inputs.of(mid).get("intrinsics") in {"required", "optional"}
+
+
 class Measure(_Pipeline):
     """Sizes of an object (mask) and distances between pixel pairs, from metric 3D points of one photo."""
 
@@ -342,7 +347,7 @@ class Measure(_Pipeline):
         if not _depth(mid, video=False):
             return False
         card = _card(mid)
-        camera = {"points", "intrinsics"} & set(card.outputs) or "intrinsics" in _inputs.of(mid)
+        camera = {"points", "intrinsics"} & set(card.outputs) or _takes_k(mid)
         return card.output_info.get("kind") == "metric" and bool(camera)
 
     @classmethod
@@ -413,7 +418,7 @@ class Measure(_Pipeline):
             msg = "mask: nothing to measure; connect a mask of the object (e.g. from Segment) or fill in between"
             raise ValueError(msg)
         mid = model_id(model)
-        takes_k, own = "intrinsics" in _inputs.of(mid), {"points", "intrinsics"} & set(_card(mid).outputs)
+        takes_k, own = _takes_k(mid), {"points", "intrinsics"} & set(_card(mid).outputs)
         if focal_px and not takes_k:
             msg = f"focal_px: {mid} takes no camera intrinsics; set 0 (it estimates the camera itself)"
             raise ValueError(msg)

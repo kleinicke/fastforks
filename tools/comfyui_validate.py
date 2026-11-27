@@ -380,7 +380,7 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0912, PLR0
         kw["frames"] = _image(*(np.asarray(Image.open(f).convert("RGB")) for f in sorted(HIKE.glob("*.jpg"))[:12]))
     elif node == "Measure":
         kw |= {"image": _image(coffee), "mask": _mask(400, 600, CUP)}
-        if "intrinsics" in need:  # depth-only metric models need the focal length
+        if need.get("intrinsics") in {"required", "optional"}:  # depth-only metric models need the focal length
             kw["focal_px"] = 600.0
     elif node == "TwoPhotoDepth":
         a, b = _garden(2)  # Mip-NeRF 360 garden images_8: focal 3845 px at 5187 px wide (COLMAP) = 480 px
