@@ -694,6 +694,25 @@ it is pulled towards the shaky one. `max_crop=None` keeps the full correction an
 perspective changes. Pairs without a clear camera motion (cuts, frames filled by a moving object) count as still,
 with a warning. Rolling-shutter wobble is not corrected. The default flow model is `neuflow-v2` (Apache-2.0).
 
+## Dataset curation
+
+`retrieval.curate` finds near-duplicates and outliers in an image folder: every image is embedded (DINOv2 class
+token by default), near-duplicates are linked by cosine similarity and grouped, and images far from their nearest
+neighbours are outliers. Files are never deleted or moved.
+
+```python
+from fastforks import retrieval
+
+cur = retrieval.curate("photos")  # a folder (recursive) or a list of files; model="dinov2-vits14"
+cur.groups, cur.outliers  # near-duplicate groups (the one to keep first), outlier indices into cur.paths
+cur.save("photos_report", copy=False)  # curation.json, keep.txt, duplicates.txt, outliers.txt (+ keep/ with copy)
+```
+
+`duplicate=0.985` links resized, recompressed or re-exposed copies but not neighbouring video frames; lower it
+(0.95-0.97) to also group near-identical frames. Any features model (`pooler_output`) or retrieval model works as
+`model`; SigLIP 2 embeds what is shown rather than the instance and needs a different threshold. `outlier_z=inf`
+turns the outlier search off. There is no text search: no model in the library has a text tower yet.
+
 ## Several GPUs
 
 `portable` runs on any device: `stereo.load(..., device="cuda:1")`. `kernels` uses one CUDA device per process (the

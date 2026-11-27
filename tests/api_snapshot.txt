@@ -32,7 +32,12 @@ class fastforks.matching._api.MatchingResult(fastforks._core.outputs.NumpyOutput
 class fastforks.matching._api.SparseMatchingResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.matching._api.VerifiedMatches(builtins.object)
 class fastforks.matching.absolute_pose.AbsolutePose(builtins.object)
+class fastforks.matching.changes.Changes(builtins.object)
+class fastforks.matching.colmap.ColmapImage(builtins.object)
+class fastforks.matching.colmap.ColmapModel(builtins.object)
 class fastforks.matching.homography.Homography(builtins.object)
+class fastforks.matching.localize.Localization(builtins.object)
+class fastforks.matching.localize.Localizer(builtins.object)
 class fastforks.matching.relative_pose.FundamentalMatrix(builtins.object)
 class fastforks.matching.relative_pose.RelativePose(builtins.object)
 class fastforks.matching.sfm.DatabaseStats(builtins.object)
@@ -60,6 +65,7 @@ class fastforks.restoration._api.RestorationModel(fastforks._core.model.Model)
 class fastforks.restoration._api.RestorationResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.retrieval._api.RetrievalModel(fastforks._core.model.Model)
 class fastforks.retrieval._api.RetrievalResult(fastforks._core.outputs.NumpyOutputs)
+class fastforks.retrieval.curate.Curation(builtins.object)
 class fastforks.segmentation._api.SegmentationModel(fastforks._core.model.Model)
 class fastforks.segmentation._api.SegmentationResult(fastforks._core.outputs.MapOutputs)
 class fastforks.stereo._api.StereoModel(fastforks._core.model.Model)
@@ -250,13 +256,20 @@ def fastforks.matching._api.MatchingResult.verify(self, k1: 'torch.Tensor | None
 def fastforks.matching._api.SparseMatchingResult.matches(self, *, score_threshold: 'float' = 0.0) -> 'tuple[torch.Tensor, torch.Tensor]'
 def fastforks.matching._api.SparseMatchingResult.verify(self, k1: 'torch.Tensor | None' = None, k2: 'torch.Tensor | None' = None, *, threshold: 'float | None' = None, mode: 'Mode' = 'auto') -> 'VerifiedMatches'
 def fastforks.matching.absolute_pose.estimate_absolute_pose(points2d: 'torch.Tensor', points3d: 'torch.Tensor', k: 'torch.Tensor', *, threshold: 'float' = 2.0, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'AbsolutePose'
+def fastforks.matching.changes.Changes.to_dict(self) -> 'dict[str, Any]'
+def fastforks.matching.colmap.ColmapModel.xyz(self, ids: 'np.ndarray') -> 'tuple[np.ndarray, np.ndarray]'
+def fastforks.matching.detect_changes(before: 'ImageLike', after: 'ImageLike', *, align: 'Align' = 'homography', matcher: 'str | MatchingModel | None' = None, features: 'str | Model | None' = 'dinov2-vits14', threshold: 'float | None' = None, min_score: 'float' = 0.25, min_area: 'float' = 0.001, max_size: 'int' = 1024, feature_size: 'int' = 448, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'Changes'
 def fastforks.matching.estimate_absolute_pose(points2d: 'torch.Tensor', points3d: 'torch.Tensor', k: 'torch.Tensor', *, threshold: 'float' = 2.0, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'AbsolutePose'
 def fastforks.matching.estimate_fundamental(points1: 'torch.Tensor', points2: 'torch.Tensor', *, threshold: 'float' = 0.5, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'FundamentalMatrix'
 def fastforks.matching.estimate_homography(points1: 'torch.Tensor', points2: 'torch.Tensor', *, model: 'HomographyModel' = 'homography', threshold: 'float' = 3.0, mask: 'torch.Tensor | None' = None) -> 'Homography'
 def fastforks.matching.estimate_pose(points1: 'torch.Tensor', points2: 'torch.Tensor', k1: 'torch.Tensor', k2: 'torch.Tensor', *, threshold: 'float' = 1.0, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'RelativePose'
 def fastforks.matching.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.matching.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.matching._api.MatchingModel
+def fastforks.matching.localize(query: 'ImageLike', model: 'str | os.PathLike[str] | ColmapModel', images: 'str | os.PathLike[str] | None' = None, **options: 'Any') -> 'Localization'
+def fastforks.matching.localize.Localization.to_dict(self) -> 'dict[str, Any]'
+def fastforks.matching.localize.Localizer.__call__(self, query: 'ImageLike', *, K: 'np.ndarray | torch.Tensor | None' = None, k: 'int' = 10, threshold: 'float' = 8.0, radius: 'float' = 3.0, matches: 'int' = 2000) -> 'Localization'
 def fastforks.matching.model_card(model: 'str') -> 'ModelCard'
+def fastforks.matching.read_colmap_model(path: 'str | Path') -> 'ColmapModel'
 def fastforks.matching.relative_pose.estimate_fundamental(points1: 'torch.Tensor', points2: 'torch.Tensor', *, threshold: 'float' = 0.5, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'FundamentalMatrix'
 def fastforks.matching.relative_pose.estimate_pose(points1: 'torch.Tensor', points2: 'torch.Tensor', k1: 'torch.Tensor', k2: 'torch.Tensor', *, threshold: 'float' = 1.0, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'RelativePose'
 def fastforks.matching.sfm.colmap_database(images: 'str | os.PathLike[str]', database: 'str | os.PathLike[str]', *, matcher: 'str | MatchingModel' = 'loma-b', matcher_options: 'Mapping[str, Any] | None' = None, retrieval: 'str | Model | None' = 'megaloc', k: 'int' = 20, threshold: 'float' = 4.0, single_camera: 'bool' = False, dense_matches: 'int' = 4096, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, progress: 'Callable[[str, int], None] | None' = None) -> 'DatabaseStats'
@@ -312,6 +325,9 @@ def fastforks.restoration.list_models(filter: 'str | Sequence[str]' = '*', *, ex
 def fastforks.restoration.load(model: 'str | os.PathLike[str]', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.restoration._api.RestorationModel
 def fastforks.restoration.model_card(model: 'str') -> 'ModelCard'
 def fastforks.retrieval._api.RetrievalModel.__call__(self, image: 'ImageLike') -> 'RetrievalResult'
+def fastforks.retrieval.curate(images: 'str | os.PathLike[str] | Sequence[str | os.PathLike[str]]', *, model: 'str | Model' = 'dinov2-vits14', duplicate: 'float' = 0.985, k: 'int' = 10, outlier_z: 'float' = 3.0, size: 'int | None' = None, batch: 'int' = 32, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'Curation'
+def fastforks.retrieval.curate.Curation.save(self, folder: 'str | os.PathLike[str]', *, copy: 'bool' = False) -> 'Path'
+def fastforks.retrieval.curate.Curation.to_dict(self) -> 'dict[str, Any]'
 def fastforks.retrieval.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.retrieval.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.retrieval._api.RetrievalModel
 def fastforks.retrieval.model_card(model: 'str') -> 'ModelCard'
@@ -573,9 +589,46 @@ field fastforks.matching.absolute_pose.AbsolutePose.R: torch.Tensor
 field fastforks.matching.absolute_pose.AbsolutePose.inliers: torch.Tensor
 field fastforks.matching.absolute_pose.AbsolutePose.ok: torch.Tensor
 field fastforks.matching.absolute_pose.AbsolutePose.t: torch.Tensor
+field fastforks.matching.changes.Changes.align: str
+field fastforks.matching.changes.Changes.aligned: torch.Tensor
+field fastforks.matching.changes.Changes.areas: torch.Tensor
+field fastforks.matching.changes.Changes.box_scores: torch.Tensor
+field fastforks.matching.changes.Changes.boxes: torch.Tensor
+field fastforks.matching.changes.Changes.homography: np.ndarray | None
+field fastforks.matching.changes.Changes.mask: torch.Tensor
+field fastforks.matching.changes.Changes.matches: int
+field fastforks.matching.changes.Changes.score: torch.Tensor
+field fastforks.matching.changes.Changes.seconds: dict[str, float]
+field fastforks.matching.changes.Changes.threshold: float
+field fastforks.matching.changes.Changes.valid: torch.Tensor
+field fastforks.matching.colmap.ColmapImage.camera_id: int
+field fastforks.matching.colmap.ColmapImage.name: str
+field fastforks.matching.colmap.ColmapImage.point3d_ids: np.ndarray
+field fastforks.matching.colmap.ColmapImage.points2d: np.ndarray
+field fastforks.matching.colmap.ColmapImage.world_to_cam: np.ndarray
+field fastforks.matching.colmap.ColmapModel.cameras: dict[int, Camera]
+field fastforks.matching.colmap.ColmapModel.colors: np.ndarray
+field fastforks.matching.colmap.ColmapModel.errors: np.ndarray
+field fastforks.matching.colmap.ColmapModel.images: dict[int, ColmapImage]
+field fastforks.matching.colmap.ColmapModel.path: Path
+field fastforks.matching.colmap.ColmapModel.point_ids: np.ndarray
+field fastforks.matching.colmap.ColmapModel.points: np.ndarray
 field fastforks.matching.homography.Homography.H: torch.Tensor
 field fastforks.matching.homography.Homography.inliers: torch.Tensor
 field fastforks.matching.homography.Homography.ok: torch.Tensor
+field fastforks.matching.localize.Localization.K: np.ndarray
+field fastforks.matching.localize.Localization.R: np.ndarray
+field fastforks.matching.localize.Localization.inliers: np.ndarray
+field fastforks.matching.localize.Localization.intrinsics: str
+field fastforks.matching.localize.Localization.num_inliers: int
+field fastforks.matching.localize.Localization.ok: bool
+field fastforks.matching.localize.Localization.points2d: np.ndarray
+field fastforks.matching.localize.Localization.points3d: np.ndarray
+field fastforks.matching.localize.Localization.reference_matches: list[int]
+field fastforks.matching.localize.Localization.reference_scores: list[float]
+field fastforks.matching.localize.Localization.references: list[str]
+field fastforks.matching.localize.Localization.seconds: dict[str, float]
+field fastforks.matching.localize.Localization.t: np.ndarray
 field fastforks.matching.relative_pose.FundamentalMatrix.F: torch.Tensor
 field fastforks.matching.relative_pose.FundamentalMatrix.inliers: torch.Tensor
 field fastforks.matching.relative_pose.FundamentalMatrix.ok: torch.Tensor
@@ -674,6 +727,17 @@ field fastforks.retrieval._api.RetrievalResult.backend: Backend
 field fastforks.retrieval._api.RetrievalResult.descriptor: torch.Tensor
 field fastforks.retrieval._api.RetrievalResult.model: str
 field fastforks.retrieval._api.RetrievalResult.options: Mapping[str, Any]
+field fastforks.retrieval.curate.Curation.density: torch.Tensor
+field fastforks.retrieval.curate.Curation.duplicate: float
+field fastforks.retrieval.curate.Curation.embeddings: torch.Tensor
+field fastforks.retrieval.curate.Curation.groups: list[list[int]]
+field fastforks.retrieval.curate.Curation.keep: torch.Tensor
+field fastforks.retrieval.curate.Curation.model: str
+field fastforks.retrieval.curate.Curation.outlier_z: float
+field fastforks.retrieval.curate.Curation.outliers: list[int]
+field fastforks.retrieval.curate.Curation.paths: list[str]
+field fastforks.retrieval.curate.Curation.seconds: dict[str, float]
+field fastforks.retrieval.curate.Curation.unreadable: dict[str, str]
 field fastforks.segmentation._api.SegmentationResult.backend: Backend
 field fastforks.segmentation._api.SegmentationResult.class_names: tuple[str, ...]
 field fastforks.segmentation._api.SegmentationResult.labels: torch.Tensor
@@ -873,8 +937,13 @@ name fastforks.flow.StabilizedVideo = class fastforks.flow.stabilize.StabilizedV
 name fastforks.interpolation.InterpolationModel = class fastforks.interpolation._api.InterpolationModel
 name fastforks.interpolation.InterpolationResult = class fastforks.interpolation._api.InterpolationResult
 name fastforks.matching.AbsolutePose = class fastforks.matching.absolute_pose.AbsolutePose
+name fastforks.matching.Changes = class fastforks.matching.changes.Changes
+name fastforks.matching.ColmapImage = class fastforks.matching.colmap.ColmapImage
+name fastforks.matching.ColmapModel = class fastforks.matching.colmap.ColmapModel
 name fastforks.matching.FundamentalMatrix = class fastforks.matching.relative_pose.FundamentalMatrix
 name fastforks.matching.Homography = class fastforks.matching.homography.Homography
+name fastforks.matching.Localization = class fastforks.matching.localize.Localization
+name fastforks.matching.Localizer = class fastforks.matching.localize.Localizer
 name fastforks.matching.MatchingModel = class fastforks.matching._api.MatchingModel
 name fastforks.matching.MatchingResult = class fastforks.matching._api.MatchingResult
 name fastforks.matching.Panorama = class fastforks.matching.stitch.Panorama
@@ -908,6 +977,7 @@ name fastforks.promptable_segmentation.PromptableSegmentationResult = class fast
 name fastforks.promptable_segmentation.VideoSegmentationResult = class fastforks.promptable_segmentation._api.VideoSegmentationResult
 name fastforks.restoration.RestorationModel = class fastforks.restoration._api.RestorationModel
 name fastforks.restoration.RestorationResult = class fastforks.restoration._api.RestorationResult
+name fastforks.retrieval.Curation = class fastforks.retrieval.curate.Curation
 name fastforks.retrieval.RetrievalModel = class fastforks.retrieval._api.RetrievalModel
 name fastforks.retrieval.RetrievalResult = class fastforks.retrieval._api.RetrievalResult
 name fastforks.segmentation.SegmentationModel = class fastforks.segmentation._api.SegmentationModel
@@ -1223,6 +1293,8 @@ property fastforks.features._api.FeaturesResult.patch_tokens -> torch.Tensor
 property fastforks.features._api.FeaturesResult.register_tokens -> torch.Tensor
 property fastforks.matching._api.MatchingModel.sparse -> bool
 property fastforks.matching._api.VerifiedMatches.inlier_ratio -> torch.Tensor
+property fastforks.matching.localize.Localization.cam_to_world -> np.ndarray
+property fastforks.matching.localize.Localization.center -> np.ndarray
 property fastforks.multiview._api.MultiViewResult.extrinsics -> torch.Tensor | None
 property fastforks.multiview._gaussians.Gaussians.sh_degree -> int
 property fastforks.restoration._api.RestorationModel.scale -> int
