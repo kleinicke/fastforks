@@ -15,6 +15,10 @@ import pytest
 import torch
 
 import fastforks
+from fastforks._core.labels import label_set
+from fastforks.detection._tracks import ObjectTracks
+from fastforks.pose import Anonymized, PoseVideo
+from fastforks.promptable_segmentation import VideoInstances
 from test_comfyui import COMMERCIAL_PACK, PACK, pack  # noqa: F401 - the `pack` fixture
 
 _ = COMMERCIAL_PACK
@@ -751,3 +755,158 @@ def test_volume_post_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: 
     assert (got["voxels"], got["intensity"]) == (64, None)
     assert got["volume_ml"] == pytest.approx(0.128)
     assert [p.name for p in Path(folder).iterdir()] == ["liver_left.stl"]
+
+
+def _video(pack: Any, monkeypatch: pytest.MonkeyPatch, loads: list[Any] | None = None) -> Any:  # noqa: F811
+    """The video module with `load` returning the label (and recording its arguments)."""
+    mod = pack.nodes_video if hasattr(pack, "nodes_video") else pack.nodes.nodes_video
+
+    def load(label: str, *args: Any) -> Any:
+        if loads is not None:
+            loads.append((label, *args))
+        return SimpleNamespace(label=label, device=torch.device("cpu"))
+
+    monkeypatch.setattr(mod, "load", load)
+    return mod
+
+
+def test_video_nodes_inputs(pack: Any) -> None:  # noqa: F811
+    """The three video nodes: commercial defaults in both packs, no mlx backend, a tooltip on every input."""
+    for key in ("TrackSegment", "TrackPoses", "Anonymize"):
+        node, com = pack.NODE_CLASS_MAPPINGS[f"Fastforks{key}"], pack.commercial.NODE_CLASS_MAPPINGS[f"Fastforks{key}"]
+        spec = node.INPUT_TYPES()
+        assert all("tooltip" in opts for part in spec.values() for _, opts in part.values()), key
+        assert "mlx" not in spec["required"]["backend"][0]
+        assert "no MLX path" in node.VALIDATE_INPUTS(backend="mlx")
+        assert node.VALIDATE_INPUTS(**{n: spec["required"][n][1]["default"] for n in node.dropdowns()}) is True
+        for name, helper in node.dropdowns().items():
+            default = spec["required"][name][1]["default"]
+            assert com.INPUT_TYPES()["required"][name][1]["default"] == default
+            if default == "none":
+                continue
+            assert pack.nodes.commercial(pack.nodes.model_id(default)), (key, name)  # one workflow for both packs
+            assert pack.nodes.model_id(default) == helper.DEFAULT
+    poses = pack.NODE_CLASS_MAPPINGS["FastforksTrackPoses"].INPUT_TYPES()["required"]["model"][0]
+    assert "rtmpose-m" in poses
+    assert not {"rtmo-s", "retinaface-resnet50"} & {pack.nodes.model_id(e) for e in poses}  # bottom-up, faces
+    faces = {
+        pack.nodes.model_id(e)
+        for e in pack.NODE_CLASS_MAPPINGS["FastforksAnonymize"].INPUT_TYPES()["required"]["faces"][0]
+    }
+    assert {"retinaface-resnet50", "yunet-n"} <= faces
+    assert "rtmpose-m" not in faces
+    assert "unknown-model" in pack.NODE_CLASS_MAPPINGS["FastforksTrackSegment"].VALIDATE_INPUTS(
+        detector="unknown-model"
+    )
+
+
+def test_track_segment_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Track and segment: frames as `[T, 3, H, W]`, id colours where a track is, the mask of one id, JSON per frame."""
+    mod = _video(pack, monkeypatch)
+    labels = torch.zeros(2, 4, 5, dtype=torch.int32)
+    labels[0, :2, :2], labels[1, :2, :2], labels[1, 3, 4] = 1, 1, 2
+    tracks = (
+        ObjectTracks(torch.tensor([1]), torch.tensor([[0.0, 0, 2, 2]]), torch.tensor([0.9]), torch.tensor([0])),
+        ObjectTracks(
+            torch.tensor([1, 2]),
+            torch.tensor([[0.0, 0, 2, 2], [4, 3, 5, 4]]),
+            torch.tensor([0.8, 0.5]),
+            torch.tensor([0, 0]),
+        ),
+    )
+    held = (torch.tensor([False]), torch.tensor([False, True]))
+    seen: dict[str, Any] = {}
+
+    def segment(frames: torch.Tensor, text: str, **kw: Any) -> Any:
+        seen.update(kw, frames=frames, text=text)
+        return VideoInstances(labels, tracks, held, torch.tensor([1, 2]), ("person",))
+
+    monkeypatch.setattr(mod, "segment_instances", segment)
+    kw = {"detector": "d", "segmenter": "s", "backend": "auto", "dtype": "auto", "score_threshold": 0.3, "hold": 5}
+    frames = torch.rand(2, 4, 5, 3)
+    preview, mask, js = mod.TrackSegment().run(frames=frames, classes="person", track_id=2, **kw)
+    assert seen["frames"].shape == (2, 3, 4, 5)
+    assert seen["detector"].label == "d"
+    assert seen["segmenter"].label == "s"
+    assert seen["hold"] == 5
+    assert preview.shape == (2, 4, 5, 3)
+    assert torch.equal(preview[0, 3, 4], frames[0, 3, 4])  # no track: the frame unchanged
+    assert not torch.equal(preview[0, 0, 0], frames[0, 0, 0])
+    assert mask.shape == (2, 4, 5)
+    assert mask.sum() == 1
+    assert mask[1, 3, 4] == 1
+    rows = json.loads(js)
+    assert [len(r) for r in rows] == [1, 2]
+    assert rows[1][1] == {
+        **rows[1][1],
+        "id": 2,
+        "held": True,
+        "class_name": "person",
+    }
+    _, all_mask, _ = mod.TrackSegment().run(frames=frames, classes="person", track_id=0, **kw)
+    assert all_mask.sum() == (labels > 0).sum()
+
+
+def test_track_poses_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Track poses: smoothing off at min_cutoff 0, skeletons drawn per frame, OpenPose JSON with the track ids."""
+    mod = _video(pack, monkeypatch)
+    kp = torch.tensor([[[float(2 + k % 5), float(2 + k // 5)] for k in range(17)]])
+    r = PoseVideo(
+        (torch.tensor([3]), torch.tensor([3])),
+        (torch.tensor([[0.0, 0, 10, 10]]),) * 2,
+        (kp, kp + 1),
+        (torch.ones(1, 17), torch.ones(1, 17)),
+        label_set("coco-keypoints-17"),
+        ((5, 6), (5, 7)),
+        (12, 16),
+    )
+    seen: dict[str, Any] = {}
+    monkeypatch.setattr(mod, "track_poses", lambda frames, **kw: seen.update(kw, frames=frames) or r)
+    kw = {"detector": "d", "model": "m", "backend": "auto", "dtype": "auto", "score_threshold": 0.5, "beta": 5.0}
+    preview, keypoints, openpose = mod.TrackPoses().run(
+        frames=torch.rand(2, 12, 16, 3), min_cutoff=0.0, fps=25.0, keypoint_threshold=0.3, line_width=2, **kw
+    )
+    assert seen["min_cutoff"] is None
+    assert seen["fps"] == 25.0
+    assert seen["frames"].shape == (2, 3, 12, 16)
+    assert preview.shape == (2, 12, 16, 3)
+    assert preview.amax() > 0
+    assert json.loads(keypoints)[1][0]["id"] == 3
+    frames = json.loads(openpose)
+    assert len(frames) == 2
+    assert frames[0]["people"][0]["person_id"] == [3]
+    assert len(frames[0]["people"][0]["pose_keypoints_2d"]) == 18 * 3
+    assert (frames[0]["canvas_width"], frames[0]["canvas_height"]) == (16, 12)
+
+
+def test_anonymize_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Anonymize: the face model loaded with the tracker's floor for video, no people model for none, uint8 to 0-1."""
+    loads: list[Any] = []
+    mod = _video(pack, monkeypatch, loads)
+    seen: dict[str, Any] = {}
+
+    def anon(images: torch.Tensor, **kw: Any) -> Any:
+        seen.update(kw, images=images)
+        mask = torch.zeros(2, 4, 5, dtype=torch.bool)
+        mask[0, 0, 0] = True
+        return Anonymized(
+            torch.full((2, 3, 4, 5), 255, dtype=torch.uint8), mask, (torch.tensor([[0.0, 0, 1, 1]]), torch.zeros(0, 4))
+        )
+
+    monkeypatch.setattr(mod, "anonymize", anon)
+    kw = {"backend": "auto", "dtype": "auto", "method": "pixelate", "blocks": 8, "margin": 0.2, "hold": 15}
+    images, mask, faces = mod.Anonymize().run(
+        images=torch.rand(2, 4, 5, 3), faces="f", people="none", score_threshold=0.5, video=True, **kw
+    )
+    assert loads == [("f", "auto", "auto", {"score_threshold": 0.1})]
+    assert seen["people"] is None
+    assert seen["video"]
+    assert seen["method"] == "pixelate"
+    assert images.shape == (2, 4, 5, 3)
+    assert images.dtype == torch.float32
+    assert images.max() == 1
+    assert mask.sum() == 1
+    assert json.loads(faces) == [[[0.0, 0.0, 1.0, 1.0]], []]
+    loads.clear()
+    mod.Anonymize().run(images=torch.rand(1, 4, 5, 3), faces="f", people="p", score_threshold=0.6, video=False, **kw)
+    assert loads == [("f", "auto", "auto", {"score_threshold": 0.6}), ("p", "auto", "auto", None)]
