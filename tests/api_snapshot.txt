@@ -48,6 +48,8 @@ class fastforks.ocr._api.OCRModel(fastforks._core.model.Model)
 class fastforks.ocr._api.OCRResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.pose._api.PoseModel(fastforks._core.model.Model)
 class fastforks.pose._api.PoseResult(fastforks._core.instances.Instances)
+class fastforks.pose.anonymize.Anonymized(builtins.object)
+class fastforks.pose.video.PoseVideo(builtins.object)
 class fastforks.promptable_segmentation._api.ConceptSegmentationModel(fastforks.promptable_segmentation._api.PromptableSegmentationModel)
 class fastforks.promptable_segmentation._api.ConceptSegmentationResult(fastforks._core.instances.Instances)
 class fastforks.promptable_segmentation._api.ImageEmbeddings(builtins.object)
@@ -56,6 +58,7 @@ class fastforks.promptable_segmentation._api.InContextSegmentationResult(fastfor
 class fastforks.promptable_segmentation._api.PromptableSegmentationModel(fastforks._core.model.Model)
 class fastforks.promptable_segmentation._api.PromptableSegmentationResult(fastforks._core.outputs.MapOutputs)
 class fastforks.promptable_segmentation._api.VideoSegmentationResult(fastforks._core.outputs.NumpyOutputs)
+class fastforks.promptable_segmentation.video_instances.VideoInstances(builtins.object)
 class fastforks.restoration._api.RestorationModel(fastforks._core.model.Model)
 class fastforks.restoration._api.RestorationResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.retrieval._api.RetrievalModel(fastforks._core.model.Model)
@@ -211,6 +214,7 @@ def fastforks.depth.measure(source: 'object', mask: 'torch.Tensor | np.ndarray |
 def fastforks.depth.model_card(model: 'str') -> 'ModelCard'
 def fastforks.describe_models(models: 'Sequence[str] | None' = None, **filters: 'Any') -> 'str'
 def fastforks.detection._api.DetectionModel.__call__(self, image: 'ImageLike', *, score_threshold: 'float | None' = None, text: 'Sequence[str] | None' = None) -> 'DetectionResult | list[DetectionResult]'
+def fastforks.detection._tracks.ByteTracker.lost_tracks(self, max_age: 'int | None' = None) -> 'ObjectTracks'
 def fastforks.detection._tracks.ByteTracker.reset(self) -> 'None'
 def fastforks.detection._tracks.ByteTracker.update(self, detections: 'Any') -> 'ObjectTracks'
 def fastforks.detection.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
@@ -289,9 +293,15 @@ def fastforks.ocr.model_card(model: 'str') -> 'ModelCard'
 def fastforks.patch(model: 'nn.Module', *, mode: 'str' = 'auto', device: 'torch.device | str | None' = None, dtype: 'str | torch.dtype | None' = None) -> 'FastModel'
 def fastforks.pose._api.PoseModel.__call__(self, image: 'ImageLike', *, boxes: 'BoxesLike | Sequence[BoxesLike] | None' = None) -> 'PoseResult | list[PoseResult]'
 def fastforks.pose._api.PoseResult.to_list(self) -> 'list[dict[str, Any]]'
+def fastforks.pose.anonymize(images: 'ImageLike | Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path', *, faces: 'str | PoseModel' = 'retinaface-resnet50', people: 'str | DetectionModel | None' = None, method: "Literal['blur', 'pixelate']" = 'blur', blocks: 'int' = 8, margin: 'float' = 0.2, score_threshold: 'float' = 0.5, video: 'bool' = False, hold: 'int' = 15, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'Anonymized'
 def fastforks.pose.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.pose.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.pose._api.PoseModel
 def fastforks.pose.model_card(model: 'str') -> 'ModelCard'
+def fastforks.pose.openpose_people(keypoints: 'torch.Tensor', scores: 'torch.Tensor', names: 'Sequence[str]', *, threshold: 'float' = 0.0) -> 'list[dict[str, Any]]'
+def fastforks.pose.track_poses(frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path', *, detector: 'str | DetectionModel' = 'rtmdet-m-person', model: 'str | PoseModel' = 'rtmpose-m', score_threshold: 'float' = 0.5, min_cutoff: 'float | None' = 1.0, beta: 'float' = 5.0, fps: 'float' = 30.0, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None, **tracker: 'float') -> 'PoseVideo'
+def fastforks.pose.video.PoseVideo.openpose(self, t: 'int', *, threshold: 'float' = 0.0) -> 'dict[str, Any]'
+def fastforks.pose.video.PoseVideo.save_openpose(self, folder: 'str | Path', *, threshold: 'float' = 0.0) -> 'list[Path]'
+def fastforks.pose.video.PoseVideo.to_list(self) -> 'list[list[dict[str, Any]]]'
 def fastforks.promptable_segmentation.ConceptModelId(*args, **kwargs)
 def fastforks.promptable_segmentation.InContextModelId(*args, **kwargs)
 def fastforks.promptable_segmentation._api.ConceptSegmentationModel.__call__(self, image: 'ImageLike | ImageEmbeddings', *, input_points: 'PromptLike | None' = None, input_labels: 'PromptLike | None' = None, input_boxes: 'PromptLike | None' = None, input_masks: 'PromptLike | None' = None, multimask_output: 'bool' = True, text: 'str | None' = None, input_boxes_labels: 'PromptLike | None' = None, score_threshold: 'float | None' = None, threshold: 'float | None' = None) -> 'ConceptSegmentationResult'
@@ -303,6 +313,9 @@ def fastforks.promptable_segmentation._api.PromptableSegmentationModel.video(sel
 def fastforks.promptable_segmentation.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.promptable_segmentation.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> 'PromptableSegmentationModel'
 def fastforks.promptable_segmentation.model_card(model: 'str') -> 'ModelCard'
+def fastforks.promptable_segmentation.segment_instances(frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path', text: 'str | Sequence[str]', *, detector: 'str | DetectionModel' = 'grounding-dino-tiny', segmenter: 'str | PromptableSegmentationModel' = 'sam2.1-hiera-tiny', score_threshold: 'float' = 0.3, hold: 'int' = 5, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None, **tracker: 'float') -> 'VideoInstances'
+def fastforks.promptable_segmentation.video_instances.VideoInstances.mask(self, track_id: 'int') -> 'torch.Tensor'
+def fastforks.promptable_segmentation.video_instances.VideoInstances.to_list(self) -> 'list[list[dict[str, Any]]]'
 def fastforks.read_images(sources: 'Iterable[str | os.PathLike[str] | bytes | bytearray | io.BytesIO]', *, workers: 'int' = 4) -> 'Iterator[np.ndarray]'
 def fastforks.restoration._api.RestorationModel.__call__(self, image: 'ImageLike', *, mask: 'ImageLike | None' = None, tile: 'int | None' = None) -> 'RestorationResult'
 def fastforks.restoration._api.RestorationModel.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
@@ -644,6 +657,16 @@ field fastforks.pose._api.PoseResult.keypoints: torch.Tensor
 field fastforks.pose._api.PoseResult.labels: torch.Tensor | None
 field fastforks.pose._api.PoseResult.masks: torch.Tensor | None
 field fastforks.pose._api.PoseResult.skeleton: tuple[tuple[int, int], ...]
+field fastforks.pose.anonymize.Anonymized.faces: tuple[torch.Tensor, ...]
+field fastforks.pose.anonymize.Anonymized.images: torch.Tensor
+field fastforks.pose.anonymize.Anonymized.mask: torch.Tensor
+field fastforks.pose.video.PoseVideo.boxes: tuple[torch.Tensor, ...]
+field fastforks.pose.video.PoseVideo.ids: tuple[torch.Tensor, ...]
+field fastforks.pose.video.PoseVideo.keypoint_names: tuple[str, ...]
+field fastforks.pose.video.PoseVideo.keypoint_scores: tuple[torch.Tensor, ...]
+field fastforks.pose.video.PoseVideo.keypoints: tuple[torch.Tensor, ...]
+field fastforks.pose.video.PoseVideo.size: tuple[int, int]
+field fastforks.pose.video.PoseVideo.skeleton: tuple[tuple[int, int], ...]
 field fastforks.promptable_segmentation._api.ImageEmbeddings.backend: Backend
 field fastforks.promptable_segmentation._api.ImageEmbeddings.features: Mapping[str, torch.Tensor]
 field fastforks.promptable_segmentation._api.ImageEmbeddings.image_size: tuple[int, int]
@@ -666,6 +689,11 @@ field fastforks.promptable_segmentation._api.VideoSegmentationResult.model: str
 field fastforks.promptable_segmentation._api.VideoSegmentationResult.object_score_logits: torch.Tensor
 field fastforks.promptable_segmentation._api.VideoSegmentationResult.options: Mapping[str, Any]
 field fastforks.promptable_segmentation._api.VideoSegmentationResult.pred_masks: torch.Tensor
+field fastforks.promptable_segmentation.video_instances.VideoInstances.class_names: tuple[str, ...]
+field fastforks.promptable_segmentation.video_instances.VideoInstances.held: tuple[torch.Tensor, ...]
+field fastforks.promptable_segmentation.video_instances.VideoInstances.ids: torch.Tensor
+field fastforks.promptable_segmentation.video_instances.VideoInstances.labels: torch.Tensor
+field fastforks.promptable_segmentation.video_instances.VideoInstances.tracks: tuple[ObjectTracks, ...]
 field fastforks.restoration._api.RestorationResult.backend: Backend
 field fastforks.restoration._api.RestorationResult.image: torch.Tensor
 field fastforks.restoration._api.RestorationResult.model: str
@@ -895,8 +923,10 @@ name fastforks.multiview.MultiViewModel = class fastforks.multiview._api.MultiVi
 name fastforks.multiview.MultiViewResult = class fastforks.multiview._api.MultiViewResult
 name fastforks.ocr.OCRModel = class fastforks.ocr._api.OCRModel
 name fastforks.ocr.OCRResult = class fastforks.ocr._api.OCRResult
+name fastforks.pose.Anonymized = class fastforks.pose.anonymize.Anonymized
 name fastforks.pose.PoseModel = class fastforks.pose._api.PoseModel
 name fastforks.pose.PoseResult = class fastforks.pose._api.PoseResult
+name fastforks.pose.PoseVideo = class fastforks.pose.video.PoseVideo
 name fastforks.promptable_segmentation.ConceptSegmentationModel = class fastforks.promptable_segmentation._api.ConceptSegmentationModel
 name fastforks.promptable_segmentation.ConceptSegmentationResult = class fastforks.promptable_segmentation._api.ConceptSegmentationResult
 name fastforks.promptable_segmentation.ImageEmbeddings = class fastforks.promptable_segmentation._api.ImageEmbeddings
@@ -905,6 +935,7 @@ name fastforks.promptable_segmentation.InContextSegmentationResult = class fastf
 name fastforks.promptable_segmentation.PromptLike
 name fastforks.promptable_segmentation.PromptableSegmentationModel = class fastforks.promptable_segmentation._api.PromptableSegmentationModel
 name fastforks.promptable_segmentation.PromptableSegmentationResult = class fastforks.promptable_segmentation._api.PromptableSegmentationResult
+name fastforks.promptable_segmentation.VideoInstances = class fastforks.promptable_segmentation.video_instances.VideoInstances
 name fastforks.promptable_segmentation.VideoSegmentationResult = class fastforks.promptable_segmentation._api.VideoSegmentationResult
 name fastforks.restoration.RestorationModel = class fastforks.restoration._api.RestorationModel
 name fastforks.restoration.RestorationResult = class fastforks.restoration._api.RestorationResult
