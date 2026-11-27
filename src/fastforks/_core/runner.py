@@ -159,6 +159,9 @@ class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each t
         batch_pixels: With `batch = None`, as many inputs per call as fit in this many pixels (inputs x H x W of the
             task API's input; at least one); `None`: no limit. For families whose eager call is launch bound at small
             sizes but gains nothing from a large batch.
+        graph_batch: Inputs per call while CUDA graphs may replay (`graph_replay_allowed`), in place of `batch` and
+            `batch_pixels`; `None`: no difference. For runners that capture one input per graph: eagerly (on Linux
+            every workload without a measured graph receipt) they keep the launch-bound batching.
         Params: Frozen dataclass of the family's parameters.
         deterministic_cudnn: Run each CUDA call with `torch.backends.cudnn.deterministic = True` (restored after).
             Set on the portable runners where cuDNN's default algorithms (atomics in transposed convs) made repeated
@@ -180,6 +183,7 @@ class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each t
     dtypes: ClassVar[tuple[Dtype, ...]] = ("float32",)
     batch: ClassVar[int | None] = 1
     batch_pixels: ClassVar[int | None] = None
+    graph_batch: ClassVar[int | None] = None
     Params: ClassVar[type[Any]] = NoParams
     deterministic_cudnn: ClassVar[bool] = False
     sdpa_auto: ClassVar[str | None] = None

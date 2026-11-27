@@ -286,7 +286,9 @@ class Kernels(Portable):
     """float16, channels-last, fp16-accumulate convs and transposed convs (`cudnn_hacc`), one CUDA graph per shape."""
 
     module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
-    batch = 1  # one pair per graph replay: batched pairs are not faster (480 x 640: 3.3 vs 3.1 ms, 720p 8.6 vs 10.4)
+    # one pair per graph replay: batched pairs are not faster (480 x 640: 3.3 vs 3.1 ms, 720p 8.6 vs 10.4); eagerly
+    # `batch_pixels` (7 pairs 480 x 854, Linux, no graph: 27 vs 54 ms)
+    graph_batch = 1
     channels_last = True
     deterministic_cudnn = False  # its convolutions are `cudnn_hacc` plans, not cuDNN's algorithm choice
 
