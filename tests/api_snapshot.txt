@@ -85,6 +85,7 @@ class fastforks.stereo.geometry.rectify.Rectification(builtins.object)
 class fastforks.stereo.geometry.rig.PointCloud(builtins.tuple)
 class fastforks.stereo.geometry.rig.RectifiedRig(builtins.object)
 class fastforks.stereo.geometry.rig.StereoRig(builtins.object)
+class fastforks.stereo.photos.PhotoStereo(builtins.object)
 class fastforks.tracking._api.TrackingModel(fastforks._core.model.Model)
 class fastforks.tracking._api.TrackingResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.tracking.filters.OneEuroFilter(builtins.object)
@@ -331,6 +332,7 @@ def fastforks.stereo.calibrated.StereoView.points(self, *, frame: 'Frame' = 'cam
 def fastforks.stereo.calibrated.StereoView.save(self, path: 'str | Path', key: 'str | None' = None, bits: 'int | None' = None, *, max_depth: 'float | None' = None, axes: 'str' = 'opencv') -> 'None'
 def fastforks.stereo.calibrated.StereoView.to(self, device: 'str | torch.device') -> 'Self'
 def fastforks.stereo.calibrated.StereoView.valid(self, *, grid: 'Grid' = 'original') -> 'Map'
+def fastforks.stereo.from_photos(first: 'ImageLike', second: 'ImageLike', *, k1: 'Camera | torch.Tensor | np.ndarray | None' = None, k2: 'Camera | torch.Tensor | np.ndarray | None' = None, baseline: 'float' = 1.0, model: 'str | StereoModel' = 'raft-stereo-sceneflow', matcher: 'str | MatchingModel' = 'aliked-lightglue', max_size: 'int | None' = 1280, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'PhotoStereo'
 def fastforks.stereo.geometry.camera(model_id: 'str', width: 'int', height: 'int', fx: 'float', fy: 'float', cx: 'float', cy: 'float', *coefficients: 'float') -> 'Camera'
 def fastforks.stereo.geometry.cameras.Camera.project(self, points: 'ArrayT') -> 'tuple[ArrayT, ArrayT]'
 def fastforks.stereo.geometry.cameras.Camera.resized(self, size: 'tuple[int, int]') -> 'Camera'
@@ -354,6 +356,7 @@ def fastforks.stereo.geometry.rectify.Rectification.point_cloud(self, disparity:
 def fastforks.stereo.geometry.rectify.Rectification.prepare(self, device: 'str | torch.device' = 'cuda', *, background: 'bool' = False) -> 'None'
 def fastforks.stereo.geometry.rectify.Rectification.remap(self, left: 'ArrayT', right: 'ArrayT', *, device: 'str | torch.device | None' = None, return_valid: 'bool' = False) -> 'tuple[ArrayT, ...]'
 def fastforks.stereo.geometry.rectify.Rectification.unrectify(self, depth: 'ArrayT', *, device: 'str | torch.device | None' = None, euclidean: 'bool' = False, view: 'View' = 'left') -> 'ArrayT'
+def fastforks.stereo.geometry.rectify_uncalibrated(fundamental: 'torch.Tensor', points1: 'torch.Tensor', points2: 'torch.Tensor', size: 'tuple[int, int]') -> 'tuple[torch.Tensor, torch.Tensor, tuple[int, int], bool]'
 def fastforks.stereo.geometry.rig.RectifiedRig.depth(self, disparity: 'ArrayT', *, euclidean: 'bool' = False, view: 'View' = 'left') -> 'ArrayT'
 def fastforks.stereo.geometry.rig.RectifiedRig.point_cloud(self, disparity: 'ArrayT', *, colors: 'ArrayT | None' = None, frame: 'Frame' = 'rectified', view: 'View' = 'left') -> 'PointCloud'
 def fastforks.stereo.geometry.rig.RectifiedRig.resized(self, size: 'tuple[int, int]') -> 'RectifiedRig'
@@ -361,6 +364,7 @@ def fastforks.stereo.geometry.rig.StereoRig.from_poses(left: 'Camera', right: 'C
 def fastforks.stereo.geometry.rig.StereoRig.resized(self, size: 'tuple[int, int]') -> 'StereoRig'
 def fastforks.stereo.geometry.triangulate(points: 'torch.Tensor', projections: 'torch.Tensor', *, mask: 'torch.Tensor | None' = None) -> 'torch.Tensor'
 def fastforks.stereo.geometry.umeyama(source: 'torch.Tensor', target: 'torch.Tensor', *, scale: 'bool' = True, weights: 'torch.Tensor | None' = None) -> 'Sim3'
+def fastforks.stereo.geometry.warp_homography(image: 'torch.Tensor', homography: 'torch.Tensor', size: 'tuple[int, int]') -> 'torch.Tensor'
 def fastforks.stereo.geometry.write_las(path: 'str | os.PathLike[str]', points: 'np.ndarray | torch.Tensor', colors: 'np.ndarray | torch.Tensor | None' = None, *, axes: 'str' = 'opencv', frame: 'str | None' = None, units: 'str' = 'metres') -> 'int'
 def fastforks.stereo.geometry.write_ply(path: 'str | os.PathLike[str]', points: 'np.ndarray | torch.Tensor', colors: 'np.ndarray | torch.Tensor | None' = None, *, axes: 'str' = 'opencv', frame: 'str | None' = None, units: 'str' = 'metres') -> 'int'
 def fastforks.stereo.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
@@ -739,6 +743,15 @@ field fastforks.stereo.geometry.rig.StereoRig.R: np.ndarray
 field fastforks.stereo.geometry.rig.StereoRig.T: np.ndarray
 field fastforks.stereo.geometry.rig.StereoRig.left: Camera
 field fastforks.stereo.geometry.rig.StereoRig.right: Camera
+field fastforks.stereo.photos.PhotoStereo.H1: torch.Tensor | None
+field fastforks.stereo.photos.PhotoStereo.H2: torch.Tensor | None
+field fastforks.stereo.photos.PhotoStereo.flipped: bool
+field fastforks.stereo.photos.PhotoStereo.image: torch.Tensor
+field fastforks.stereo.photos.PhotoStereo.matches: VerifiedMatches
+field fastforks.stereo.photos.PhotoStereo.rectified: tuple[torch.Tensor, torch.Tensor] | None
+field fastforks.stereo.photos.PhotoStereo.rig: StereoRig | None
+field fastforks.stereo.photos.PhotoStereo.scale: float
+field fastforks.stereo.photos.PhotoStereo.stereo: StereoResult
 field fastforks.tracking._api.TrackingResult.backend: Backend
 field fastforks.tracking._api.TrackingResult.model: str
 field fastforks.tracking._api.TrackingResult.options: Mapping[str, Any]
@@ -842,6 +855,7 @@ name fastforks.retrieval.RetrievalModel = class fastforks.retrieval._api.Retriev
 name fastforks.retrieval.RetrievalResult = class fastforks.retrieval._api.RetrievalResult
 name fastforks.segmentation.SegmentationModel = class fastforks.segmentation._api.SegmentationModel
 name fastforks.segmentation.SegmentationResult = class fastforks.segmentation._api.SegmentationResult
+name fastforks.stereo.PhotoStereo = class fastforks.stereo.photos.PhotoStereo
 name fastforks.stereo.StereoModel = class fastforks.stereo._api.StereoModel
 name fastforks.stereo.StereoResult = class fastforks.stereo.calibrated.StereoResult
 name fastforks.stereo.StereoView = class fastforks.stereo.calibrated.StereoView

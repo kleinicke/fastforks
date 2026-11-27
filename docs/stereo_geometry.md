@@ -269,3 +269,26 @@ X = g.triangulate(torch.stack((x1, x2)), torch.stack((P1, P2)))  # DLT: pixels [
 quarter of wrong targets moves the fit by less than 0.5 %. `fit_plane` orients the normal towards the origin (the
 camera) and returns the inliers in the input's shape. `triangulate` normalises each view's pixels (Hartley) before the
 SVD and returns NaN for tracks with fewer than two views in `mask`.
+
+## Depth from two ordinary photos
+
+`stereo.from_photos` takes two photos of a scene taken a step apart (no rig, no calibration file) and returns the
+stereo result of the first one: matches (`aliked-lightglue`), relative pose or fundamental matrix, rectification and
+a stereo network (`raft-stereo-sceneflow`; both commercially usable, any model id or loaded model can be passed).
+
+```python
+from fastforks import stereo
+
+r = stereo.from_photos("a.jpg", "b.jpg", k1=K, baseline=0.12)  # K: [3, 3] or a Camera of the photo size
+r.stereo.depth(), r.stereo.points(), r.stereo.save("a.ply")  # depth in the unit of baseline
+r = stereo.from_photos("a.jpg", "b.jpg")  # no intrinsics: projective disparity of the first photo
+r.stereo.disparity, r.H1, r.H2, r.rectified  # the Hartley homographies and the rectified pair
+```
+
+With intrinsics the relative pose becomes a `StereoRig` (`r.rig`) that is rectified like any calibrated rig, so depth
+and points are metric once `baseline` is the distance between the two camera positions (two photos alone fix the
+scene only up to scale; else align afterwards with `fit_scale_shift` or `umeyama`). Without intrinsics the photos are
+rectified by Hartley's method (`geometry.rectify_uncalibrated`, `geometry.warp_homography`) and the disparity is
+projective: it orders depth within a region but is not inverse depth. Either photo may be the left one; without
+intrinsics a typical field of view decides which, so pass `k1` when it is known. Move the camera sideways by about
+1/30 of the distance to the scene and turn it little: a forward move fails with an error.
