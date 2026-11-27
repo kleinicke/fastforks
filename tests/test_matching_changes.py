@@ -51,6 +51,8 @@ class _Sparse:
 
     def __call__(self, b: torch.Tensor, a: torch.Tensor) -> SimpleNamespace:
         assert b.shape[-2:] == a.shape[-2:]
+        assert min(b.min(), a.min()) >= 0  # models refuse values off [0, 1] (resampling ulps)
+        assert max(b.max(), a.max()) <= 1
         s = b.shape[-1] / W  # the photos may be compared at a smaller size
         ys, xs = np.mgrid[5:H:12, 5:W:12]
         p1 = np.c_[xs.ravel(), ys.ravel()].astype(np.float64)
@@ -75,6 +77,8 @@ class _Features:
     """Patch features: 8x8 average-pooled colour, normalised per channel (a stand-in for a backbone)."""
 
     def __call__(self, x: torch.Tensor, size: int) -> SimpleNamespace:  # noqa: ARG002
+        assert x.min() >= 0
+        assert x.max() <= 1
         f = tf.avg_pool2d(x[None], 8)[0]
         f = f - f.mean((1, 2), keepdim=True)
         return SimpleNamespace(feature_map=lambda: f)
@@ -102,7 +106,7 @@ def test_detect_changes_finds_the_box(align: str, matcher, features) -> None:
     precision = (ch.mask & truth).sum() / ch.mask.sum()
     recall = (ch.mask & truth).sum() / truth.sum()
     assert precision > 0.9
-    assert recall > 0.85
+    assert recall > 0.8  # the one-patch search (misalignment tolerance) trims the border of the box
     assert not ch.valid[0, 0]  # the second view does not cover the top-left corner
     assert ch.valid[H // 2, W // 2]
     if align == "homography":

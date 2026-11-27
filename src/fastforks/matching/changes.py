@@ -32,6 +32,8 @@ from fastforks._core.image import to_rgb_batch
 from fastforks._core.outputs import short_repr
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from fastforks._core.image import ImageLike
     from fastforks._core.model import Model
     from fastforks.matching._api import MatchingModel
@@ -46,6 +48,8 @@ MIN_HOMOGRAPHY_INLIERS = 15
 _PHOTO_FULL = 0.25  # a mean colour difference of this (in [0, 1] levels) scores 1
 _FEATURE_FULL = 0.6  # 1 - cosine of this scores 1
 _CERTAIN = 0.3  # warp: certainty above which the warp is used as it is; below it is filled from the certain warp
+_SEARCH_PX = 1  # the photometric difference is to the closest `after` pixel within this many (working size)
+_SEARCH_PATCHES = 1  # the feature distance is to the closest `after` patch within this many
 _FILL_STEPS = 4  # warp: the certain warp fills holes up to ~(1 + steps) / 32 of the long side from their edge
 
 
@@ -214,8 +218,8 @@ def _align(  # noqa: PLR0913, PLR0917 - the images at both sizes and the model o
     s1, s2 = scales
     h, w = b.shape[-2:]
     if align == "none":
-        aligned = tf.interpolate(a[None], (h, w), mode="bilinear", antialias=True, align_corners=False)[0]
-        full_aligned = tf.interpolate(full2[None], full1.shape[-2:], mode="bilinear", antialias=True)[0]
+        aligned = tf.interpolate(a[None], (h, w), mode="bilinear", antialias=True, align_corners=False)[0].clamp(0, 1)
+        full_aligned = tf.interpolate(full2[None], full1.shape[-2:], mode="bilinear", antialias=True)[0].clamp(0, 1)
         return aligned, torch.ones(h, w, dtype=torch.bool, device=dev), full_aligned, None, 0
     m = matcher if matcher is not None else DEFAULT_MATCHERS[align]
     model = matching.load(m, mode=mode, device=dev) if isinstance(m, str) else m  # ty: ignore[invalid-argument-type]
@@ -248,7 +252,8 @@ def _shrink(x: torch.Tensor, max_size: int) -> tuple[torch.Tensor, float]:
     if s == 1:
         return x, 1.0
     size = (max(1, round(h * s)), max(1, round(w * s)))
-    return tf.interpolate(x[None], size, mode="bilinear", antialias=True, align_corners=False)[0], size[1] / w
+    y = tf.interpolate(x[None], size, mode="bilinear", antialias=True, align_corners=False)[0]
+    return y.clamp(0, 1), size[1] / w  # antialiasing overshoots [0, 1] by an ulp
 
 
 def _sync(dev: torch.device) -> None:
@@ -295,14 +300,14 @@ def _warp_h(image: torch.Tensor, hom: np.ndarray, size: tuple[int, int]) -> tupl
     inv = torch.from_numpy(np.linalg.inv(hom)).to(image.device)
     ones = torch.ones(1, *image.shape[-2:], device=image.device)
     out = warp_homography(torch.cat([image, ones]), inv, size)
-    return out[:3], out[3] > 0.999  # noqa: PLR2004 - fully inside
+    return out[:3].clamp(0, 1), out[3] > 0.999  # noqa: PLR2004 - fully inside; resampling overshoots by an ulp
 
 
 def _sample(image: torch.Tensor, warp: torch.Tensor) -> torch.Tensor:
     """Bilinear samples of `image` at the pixel coordinates `warp` `[2, H, W]` (zeros outside)."""
     h, w = image.shape[-2:]
     grid = torch.stack([(warp[0] + 0.5) / w * 2 - 1, (warp[1] + 0.5) / h * 2 - 1], -1)[None]
-    return tf.grid_sample(image[None].float(), grid.float(), mode="bilinear", align_corners=False)[0]
+    return tf.grid_sample(image[None].float(), grid.float(), mode="bilinear", align_corners=False)[0].clamp(0, 1)
 
 
 def _dense_warp(model: MatchingModel, b: torch.Tensor, a: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, int]:
@@ -332,6 +337,18 @@ def _dense_warp(model: MatchingModel, b: torch.Tensor, a: torch.Tensor) -> tuple
     return warp, (den[0, 0] > 0) & _inside(warp, a), n
 
 
+def _nearest(dist: Callable[[torch.Tensor], torch.Tensor], a: torch.Tensor, r: int) -> torch.Tensor:
+    """Per pixel, the smallest `dist(a shifted)` over shifts of up to `r` pixels (a small misalignment is no change)."""
+    h, w = a.shape[-2:]
+    pad = tf.pad(a[None], (r, r, r, r), mode="replicate")[0]
+    out = dist(a)
+    for dy in range(2 * r + 1):
+        for dx in range(2 * r + 1):
+            if (dy, dx) != (r, r):
+                out = torch.minimum(out, dist(pad[:, dy : dy + h, dx : dx + w]))
+    return out
+
+
 def _inside(warp: torch.Tensor, image: torch.Tensor) -> torch.Tensor:
     h, w = image.shape[-2:]
     x, y = warp[0] + 0.5, warp[1] + 0.5  # pixel edges at 0 and the size
@@ -343,7 +360,7 @@ def _photometric(b: torch.Tensor, a: torch.Tensor, valid: torch.Tensor) -> torch
     if valid.any():
         gain = (b[:, valid].median(1).values / a[:, valid].median(1).values.clamp_min(1e-3)).clamp(0.25, 4)
         a = (a * gain[:, None, None]).clamp(0, 1)
-    d = (b - a).abs().mean(0)
+    d = _nearest(lambda x: (b - x).abs().mean(0), a, _SEARCH_PX)
     d = tf.avg_pool2d(d[None, None], 5, 1, 2, count_include_pad=False)[0, 0]
     return (d / _PHOTO_FULL).clamp(0, 1)
 
@@ -364,8 +381,9 @@ def _feature_distance(  # noqa: PLR0913, PLR0917 - the images and the model opti
     h, w = b.shape[-2:]
     fb, fa = (model(x, size=size).feature_map() for x in (b, a))
     del model
-    cos = tf.cosine_similarity(fb.float(), fa.float(), dim=0)
-    d = ((1 - cos) / _FEATURE_FULL).clamp(0, 1)
+    fb = fb.float()
+    d = _nearest(lambda x: 1 - tf.cosine_similarity(fb, x, dim=0), fa.float(), _SEARCH_PATCHES)
+    d = (d / _FEATURE_FULL).clamp(0, 1)
     d = tf.interpolate(d[None, None], (h, w), mode="bilinear", align_corners=False)[0, 0]
     r = 2 * max(1, round(h / fb.shape[-2]))  # two patches: a patch and the bilinear spread of its neighbour
     inner = -tf.max_pool2d(-(valid.float()[None, None]), 2 * r + 1, 1, r)[0, 0] > 0.5  # noqa: PLR2004 - eroded
