@@ -87,6 +87,8 @@ No model family is new in this release; the changes are backends, platforms and 
 - `matching.stitch(images)` -> `Panorama`: panoramas from photos taken from one standpoint (homographies, ray
   bundle adjustment of rotations and focal lengths, horizon straightening, spherical / cylindrical / planar
   projection, exposure gains, multi-band blending).
+- `flow.stabilize(frames)` -> `StabilizedVideo`: video stabilisation from optical flow (similarity / affine /
+  homography RANSAC per frame pair, Gaussian smoothing of the camera path, one zoom within a crop budget).
 - `tracking.smooth_path` (offline Gaussian smoothing over time, gaps filled) and `tracking.OneEuroFilter` (online).
 
 ### API changes
