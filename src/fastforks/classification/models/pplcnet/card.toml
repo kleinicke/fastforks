@@ -1,0 +1,63 @@
+schema = 2
+name = "PP-LCNet doc orientation"
+summary = "PaddleX's PP-LCNet_x1_0_doc_ori (Baidu 2025): a PP-LCNet x1.0 classifier of document page rotation, classes 0 / 90 / 180 / 270: the clockwise angle the page is turned by (turning it counter-clockwise by that angle, as PaddleX's `rotate_image`, makes it upright). The document preprocessor of PaddleOCR 3; `ocr.scan` uses it to turn pages upright."
+tier = "experimental"
+outputs = ["logits"]
+uses = ["libnet", "paddle_params"]  # fastforks.shared modules this family imports
+limitations = [
+  "The logits are log-probabilities: the exported Paddle program ends in a softmax, the runner returns its log.",
+  "PaddleX resizes with OpenCV linear interpolation (no antialiasing, rounded sizes); fastforks resizes antialiased as the other classifiers. Top-1 agreement is measured in results/2026-11-28_scanner.md.",
+]
+
+[upstream]
+repo = "https://github.com/PaddlePaddle/PaddleOCR"
+commit = "dab3fe35379033fdcb2d0e9572fac0b36c9a9ebf"  # inference as PaddleX 3.3.13 `doc_img_orientation_classification` (models/image_classification); the network is timm's lcnet_100
+
+[[upstream.official]]
+repo = "https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori"
+framework = "PaddlePaddle"
+reason = "The authors publish Paddle inference files only; fastforks reads them into timm's identical PP-LCNet at load time."
+
+[licence]
+code = "Apache-2.0"  # timm and PaddleOCR / PaddleX
+weights = "Apache-2.0"  # Hugging Face model card PaddlePaddle/PP-LCNet_x1_0_doc_ori: "license: apache-2.0"
+files = []  # no vendored code: the architecture is timm's own module
+training_data = ["unstated"]
+training_note = "PaddleX describes a mix of document and certificate images; the sets are not listed."
+evidence = "https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori/blob/d3b95a6dff5fe8a94f2748e12b61cb26818a0df8/README.md"
+
+[io]
+# Size: any H x W >= 1: the shorter side is resized to 256 and the centre 224 x 224 cropped (PaddleX inference.yml:
+# ResizeImage resize_short 256, CropImage 224, ImageNet mean / std, RGB).
+input = "imagenet"
+resize = 256
+crop = 224
+interpolation = "bilinear"
+
+[params]
+library = "timm"
+arch = "lcnet_100"
+
+[modes.portable]
+cuda_dtype = "float16"
+mps_dtypes = ["float32", "float16"]
+
+[modes.kernels]
+kernels = ["cudnn_hacc", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3"]
+
+[output]
+label_set = "page-orientation-4"
+
+[[papers]]
+title = "PP-LCNet: A Lightweight CPU Convolutional Neural Network"
+url = "https://arxiv.org/abs/2109.15099"
+date = "2021-09-17"
+venue = "arXiv"
+
+[[variants]]
+id = "pplcnet-doc-ori"
+revision = 1
+weights = [
+  { name = "PP-LCNet_x1_0_doc_ori/inference.json", size = 104441, sha256 = "3580978602f309c3554508dd85d4fe09b73a7e0d80d7f9e63258f5b72c390c69", url = "https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori/resolve/d3b95a6dff5fe8a94f2748e12b61cb26818a0df8/inference.json" },
+  { name = "PP-LCNet_x1_0_doc_ori/inference.pdiparams", size = 6754166, sha256 = "e8d6e7c5d264507e40e58a655779059d616b20d7441ea22047d829eb3931989c", url = "https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori/resolve/d3b95a6dff5fe8a94f2748e12b61cb26818a0df8/inference.pdiparams" },
+]

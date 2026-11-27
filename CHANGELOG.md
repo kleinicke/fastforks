@@ -2,7 +2,7 @@
 
 ## Unreleased (0.3.0)
 
-No model family is new in this release; the changes are backends, platforms and the ComfyUI packs.
+Two small model families are new (PP-LCNet document orientation and UVDoc, for the document scanner); the other changes are backends, platforms and the ComfyUI packs.
 
 ### Apple silicon
 
@@ -119,6 +119,16 @@ No model family is new in this release; the changes are backends, platforms and 
 - `restoration.remove_objects(frames, masks | text= | boxes= | points=)` -> `RemovedVideo`: video object removal;
   background other frames show is copied along bidirectional optical flow chains (forward-backward checked), the rest
   is filled by LaMa on a few keyframes and carried along, so it does not flicker.
+
+### Document scanner and codes
+
+- `ocr.scan(image)` -> `ScannedPage`: finds the page (BiRefNet lite), rectifies it, optionally flattens it (`dewarp`,
+  UVDoc), turns it upright (PP-LCNet document orientation), optionally denoises (NAFNet) or binarises it and reads it
+  (PP-OCRv5); `page.save` writes the page, its text, JSON or a PDF with a text layer (own minimal writer).
+- `ocr.scan_codes(image)` decodes barcodes and 2D codes with tapirscan (the optional `codes` extra); `scan(...,
+  codes=True)` adds them to the page.
+- New families: `pplcnet-doc-ori` (classification, Apache-2.0) and `uvdoc` (restoration, MIT).
+- ComfyUI: Scan document and Scan codes nodes, example workflow w25.
 
 ### API changes
 

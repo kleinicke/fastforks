@@ -893,7 +893,9 @@ def test_gpu_module(ref):
     """Portable `module()` runs without the fp16-accumulate switch of the call: both stay within the GPU tolerance."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
-    want = golden(ref)["logits"]
+    g = golden(ref)
+    want = g["logits"]
+    img = g["input"].round().astype(np.uint8) if "input" in g else image()  # the golden's own input, if stored
     m = classification.load(ref, mode="portable", device="cuda")
     try:
         module = m.module()
@@ -901,9 +903,9 @@ def test_gpu_module(ref):
         pytest.skip(str(e))
     io = m.variant.io
     with torch.inference_mode():
-        got = module(scale(resize_crop(to_rgb_batch(image(), m.device), io), io))[0].float().cpu().numpy()
+        got = module(scale(resize_crop(to_rgb_batch(img, m.device), io), io))[0].float().cpu().numpy()
     tol = tolerance(ref)
-    for name, ref_logits in (("golden", want), ("call", m(image()).logits.cpu().numpy())):
+    for name, ref_logits in (("golden", want), ("call", m(img).logits.cpu().numpy())):
         err = np.abs(got - ref_logits)
         assert err.mean() < tol["gpu_mean"], f"module vs {name}: mean |diff| {err.mean():.4f}"
         assert np.percentile(err, 99) < tol["gpu_p99"], f"module vs {name}: p99 |diff| {np.percentile(err, 99):.4f}"

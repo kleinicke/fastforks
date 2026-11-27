@@ -10,6 +10,7 @@ dependencies = [
   "fastforks>=0.3.0",  # fastforks-core[nc,libs]: every model family; 0.3.0: allow_noncommercial()
   "pycolmap>=3.12; (sys_platform == 'win32' and platform_machine == 'AMD64') or (sys_platform == 'linux' and platform_machine == 'x86_64') or (sys_platform == 'darwin' and platform_machine == 'arm64')",  # the SfM node (COLMAP mapper); wheels: Windows / Linux x86_64, macOS arm64
   "nibabel>=5",  # the Volume node (NIfTI files)
+  "tapirscan>=1.5; sys_platform != 'win32' or platform_machine == 'AMD64'",  # the Scan codes node (and codes of Scan document); wheels: Windows x64, Linux glibc, macOS
   "mlx>=0.30; sys_platform == 'darwin' and platform_machine == 'arm64'",  # the `mlx` backends on Apple silicon
 ]
 classifiers = ["Operating System :: OS Independent", "Environment :: GPU :: NVIDIA CUDA"]

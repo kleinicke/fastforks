@@ -61,6 +61,8 @@ nifti = ["nibabel>=5"]  # fastforks.volume.read_nifti / write_nifti
 transformers = ["transformers>=5.19,<6", "scipy>=1.10"]  # scipy: transformers builds Mask2Former / OneFormer with it
 # `matching.sfm.reconstruct` / `fastforks sfm --reconstruct`: COLMAP's mapper (3.12: also GLOMAP's global mapper).
 sfm = ["pycolmap>=3.11"]
+# `ocr.scan_codes` / `ocr.scan(codes=True)`: barcodes and 2D codes (tapirscan: Rust, MIT OR Apache-2.0).
+codes = ["tapirscan>=1.5"]
 # `device="mlx"`: Apple's MLX runs the families that have a port (card `mlx_dtypes`) on Apple-silicon GPUs.
 mlx = ["mlx>=0.30; sys_platform == 'darwin' and platform_machine == 'arm64'"]
 # Every optional library at once (not TensorRT: CUDA-version specific; not MLX: Apple-silicon only); the `fastforks`
@@ -323,6 +325,7 @@ allowed-unresolved-imports = [
   "matplotlib", "matplotlib.**",  # one-off chart tools (`uv run --with matplotlib`)
   "ffweights",  # the original-speed bench module, on sys.path at run time
   "mlx", "mlx.**",
+  "tapirscan",  # the codes extra (ocr.scan_codes)
   "comfy", "comfy.**", "folder_paths",  # ComfyUI (integrations/comfyui runs inside it)
 ]
 

@@ -810,6 +810,32 @@ of RAM per 480p frame (200 frames: 6 GB) and 70 MB per 1080p frame; the GPU hold
 on an RTX 5060 Ti). Name everything
 that moves with the object (`"person, backpack"`): a class the text leaves out stays in the video.
 
+## Scanning documents and codes
+
+`ocr.scan` turns a photo of a page into the flat, upright page and its text:
+
+```python
+from fastforks import ocr
+
+page = ocr.scan("receipt.jpg")  # BiRefNet lite finds the page, PP-LCNet turns it upright, PP-OCRv5 reads it
+page.text, page.lines  # rows of text; per line text, score, quad (page pixels) and row
+page.image, page.quad, page.rotation  # [3, h, w] uint8 page; its corners in the photo; degrees turned
+page = ocr.scan("letter.jpg", dewarp="uvdoc", clean="binarize", codes=True)  # curved page, black on white, + codes
+page.save("letter.pdf")  # the page with an invisible text layer (also .png, .jpg, .txt, .json)
+codes = ocr.scan_codes("shelf.jpg", formats="common", effort="medium")  # QR, Data Matrix, EAN / UPC, Code 128, ...
+codes[0].text, codes[0].format, codes[0].quad, codes[0].content  # value, "QRCode", [4, 2] corners, parsed payload
+```
+
+The page outline is the matting mask's convex hull fitted to four lines; a photo without a four-sided page is read
+whole (`page_found` False). `dewarp` flattens curled or folded pages (UVDoc, MIT); `clean="denoise"` runs NAFNet
+(`nafnet-sidd`) before reading, `"binarize"` only changes the returned image. The reading order is one column (rows
+top to bottom, words left to right). Each step takes a model id, a loaded model or None (skip it). `ocr.scan_codes`
+and `codes=True` need tapirscan (`pip install "fastforks-core[codes]"` or `pip install tapirscan`; MIT OR Apache-2.0,
+wheels for Linux glibc, macOS and Windows x64); it runs on the CPU. On 16 synthetic 1280 x 960 photos of turned and
+tilted pages (RTX 5060 Ti): corner error 1.0 px on average, CER 0.01 % after `scan` vs 58 % for PP-OCRv5 on the
+photo, 98 ms per page (154 ms at a new page size), 634 MB peak GPU memory; `scan_codes` decodes 8 of 8 QR codes in
+30 ms per photo.
+
 ## Several GPUs
 
 `portable` runs on any device: `stereo.load(..., device="cuda:1")`. `kernels` uses one CUDA device per process (the

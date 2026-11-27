@@ -43,6 +43,7 @@ OPTIONAL = {
     "laspy": {"stereo/geometry/ply.py"},  # .las / .laz point clouds (dependencies, imported in this module only)
     "lazrs": {"stereo/geometry/ply.py"},
     "pycolmap": {"matching/sfm.py"},  # `sfm.reconstruct` (the `sfm` extra)
+    "tapirscan": {"ocr/_scan.py"},  # `ocr.scan_codes` (the `codes` extra)
     "nibabel": {"volume/_nifti.py"},  # `read_nifti` / `write_nifti` (the `nifti` extra)
     "pydicom": {"volume/_nifti.py"},  # `read_dicom` (the `dicom` extra)
     "mlx": {"_core/mlx.py"},  # the mlx extra (device="mlx"): family and kernel code takes `mx` from this module
