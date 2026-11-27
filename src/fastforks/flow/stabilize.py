@@ -222,16 +222,8 @@ def _motions(
 
 
 def _smooth(path: torch.Tensor, sigma: float) -> torch.Tensor:
-    """Gaussian smoothing of the path's matrix entries, mirrored through the end frames (odd reflection).
-
-    The reflection keeps a steady pan straight up to the first and last frame (renormalised weights would pull
-    the ends towards the middle and need a larger crop there); the end frames themselves keep their position.
-    """
-    t = len(path)
-    r = min(math.ceil(3 * sigma), t - 1)
-    x = path.reshape(t, 9)
-    ext = torch.cat((2 * x[:1] - x[1 : r + 1].flip(0), x, 2 * x[-1:] - x[t - 1 - r : t - 1].flip(0)))
-    return _normalise(smooth_path(ext, sigma)[r : r + t].reshape(t, 3, 3))
+    """Gaussian smoothing of the path's matrix entries (a local line fit: a steady pan stays straight to the ends)."""
+    return _normalise(smooth_path(path.reshape(len(path), 9), sigma).reshape(path.shape))
 
 
 def _accumulate(steps: torch.Tensor) -> torch.Tensor:
@@ -283,8 +275,8 @@ def _within_budget(warp: torch.Tensor, half: tuple[float, float], most: float, s
         lo, hi = mid.where(ok, lo), hi.where(ok, mid)
     share = lo.where(~full, 1.0)
     r = min(math.ceil(3 * sigma), t - 1)
-    share = -tf.max_pool1d(-share[None, None], 2 * r + 1, stride=1, padding=r)[0, 0]
-    share = smooth_path(share, sigma)
+    pooled = -tf.max_pool1d(-share[None, None], 2 * r + 1, stride=1, padding=r)[0, 0]
+    share = torch.minimum(smooth_path(pooled, sigma), share)  # the line fit can overshoot at the ends
     return eye + share[:, None, None] * (warp - eye)
 
 

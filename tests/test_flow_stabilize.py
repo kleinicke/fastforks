@@ -113,6 +113,18 @@ def test_path_and_steady_output(motion: str) -> None:
     assert out.mask.all()
 
 
+def test_steady_pan_is_kept_up_to_the_ends() -> None:
+    """A shake-free pan needs no correction: the smooth path is the path, also at the first and last frames."""
+    k = np.arange(T)
+    cams = np.tile(np.eye(3), (T, 1, 1))
+    cams[:, 0, 2], cams[:, 1, 2] = 40 + 2.0 * k, 50 + 0.5 * k
+    frames = _render(_texture(), cams)
+    out = flow.stabilize(frames, flow=_Flow(frames, cams), smoothing=8)  # ty: ignore[invalid-argument-type]
+    shift = np.array([np.abs(_apply(m, CORNERS) - CORNERS).max() for m in out.warps.numpy()])
+    assert shift.max() < 0.05
+    assert out.zoom < 1.001
+
+
 def test_frames_follow_the_warps() -> None:
     """Every output pixel is input frame t bilinearly sampled at `warps[t] @ pixel` (numpy reference)."""
     frames, cams = _video(1)
