@@ -23,4 +23,30 @@ family; `TensorRTEngine` returns only the first output (`depth`) and is not yet 
 
 `load`, `list_models` and `model_card` have the signatures documented under [task functions](index.md#task-functions).
 
+## Dense mesh
+
+`multiview.fuse(result)` turns posed depth maps into one coloured mesh: it drops pixels that fewer than `min_agree`
+neighbour views confirm (1 % depth `tolerance`), fuses the rest into a truncated signed-distance grid (TSDF, chunked,
+on the depth's device) and runs [marching cubes](../stereo_geometry.md#meshes) on it. It takes a `MultiViewResult` or
+plain arrays (`depth`, `intrinsics`, `cam_to_world`, optional `images`, `mask`):
+
+```python
+import fastforks
+from fastforks import multiview
+
+model = fastforks.load("multiview", "mapanything-apache")
+result = model(images)                      # list of views of one scene
+mesh = multiview.fuse(result)               # Mesh: vertices, faces, colors
+mesh.save("scene.ply")                      # .ply / .obj / .stl / .glb
+```
+
+The default grid covers the kept points (0.5 % to 99.5 % per axis) with 256 voxels on the longest side; set
+`voxel_size` and `bounds` for finer or partial meshes (up to 2^27 voxels, 20 bytes each). Voxels seen by fewer than
+`min_weight` views are not meshed, so unobserved space leaves holes instead of invented surfaces. Sharp convex edges
+bulge by up to `truncation` voxels (3 by default), as in every projective TSDF.
+
+DTU scan 24, 10 views at 640x512, RTX 5060 Ti: `fuse` takes 0.18 s on the GPU (3.7 s on the CPU) for a 256^3 grid.
+The VGGT-1B mesh lies within 3.6 mm (median) of the structured-light scan after a similarity fit of the cameras, the
+mesh fused from the scan's own depth within 0.5 mm.
+
 ::: fastforks.multiview

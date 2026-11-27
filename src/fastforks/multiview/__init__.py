@@ -15,6 +15,8 @@ Cameras: `intrinsics` are OpenCV pixel matrices (pixel centres at integer coordi
 matrices with OpenCV axes (x right, y down, z forward); `MultiViewResult.extrinsics` gives world-to-camera `[R | t]`
 (the VGGT / COLMAP convention).
 
+`multiview.fuse(result)` fuses the posed depth maps into one coloured `Mesh` (TSDF + marching cubes; `.save("m.ply")`).
+
 Feed-forward splatting models (e.g. `anysplat`) also return `result.gaussians` (`Gaussians`; `.save("scene.ply")`).
 """
 
@@ -29,6 +31,7 @@ from fastforks.multiview._api import (
     model_card,
     unproject,
 )
+from fastforks.multiview._fuse import fuse
 from fastforks.multiview._gaussians import Gaussians
 
 __all__ = [
@@ -36,6 +39,7 @@ __all__ = [
     "MultiViewKind",
     "MultiViewModel",
     "MultiViewResult",
+    "fuse",
     "list_models",
     "load",
     "model_card",
