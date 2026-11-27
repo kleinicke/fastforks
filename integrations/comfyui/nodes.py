@@ -2144,6 +2144,9 @@ from . import nodes_geometry, nodes_pipelines, nodes_sfm, nodes_vision, nodes_vo
 # isort: split
 from . import nodes_scene  # noqa: E402 - as above
 
+# isort: split
+from . import nodes_video  # noqa: E402 - as above
+
 _NODES: tuple[tuple[str, type[_Node], str], ...] = (
     *_BASE_NODES,
     *nodes_vision.NODES,
@@ -2152,6 +2155,7 @@ _NODES: tuple[tuple[str, type[_Node], str], ...] = (
     *nodes_volume.NODES,
     *nodes_pipelines.NODES,
     *nodes_scene.NODES,
+    *nodes_video.NODES,
 )
 
 from . import nodes_locate  # noqa: E402 - as above (imports nodes_pipelines and nodes_sfm)

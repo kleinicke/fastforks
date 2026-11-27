@@ -90,6 +90,11 @@ No model family is new in this release; the changes are backends, platforms and 
   warp alignment, DINOv2 feature + photometric difference, Otsu threshold); JSON via `to_dict`.
 - `retrieval.curate(folder)`: near-duplicate groups and outliers of an image folder (DINOv2 embeddings), JSON report
   and keep / duplicate / outlier lists; never deletes files.
+- Tracked video pipelines (detector + ByteTrack): `promptable_segmentation.segment_instances(frames, "person, dog")`
+  -> `VideoInstances` (SAM 2 mask per track and frame, id label maps), `pose.track_poses(frames)` -> `PoseVideo`
+  (top-down poses per track, One-Euro smoothed, OpenPose JSON with `person_id`) and `pose.anonymize(images)` ->
+  `Anonymized` (faces and optionally people blurred or pixelated; `video=True` covers missed faces).
+  `ByteTracker.lost_tracks(max_age)` gives the lost tracks at their predicted boxes.
 
 ### API changes
 

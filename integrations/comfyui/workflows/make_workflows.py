@@ -773,6 +773,32 @@ def w19_stabilize_two_photos() -> WF:
     return g
 
 
+@wf
+def w22_video_people() -> WF:
+    """Example 22: tracked objects, tracked poses and anonymised faces in a video."""
+    g = WF()
+    note(
+        g,
+        "People in a video (clip0.png .. clip3.png, consecutive frames): Track and segment finds the named classes "
+        "in every frame, gives each object one id over the clip and segments it (SAM 2; one colour per id). Track "
+        "poses keeps one id per person, smooths the keypoints over time and writes OpenPose JSON (person_id = "
+        "id). Anonymize blurs every face; with video on, a face the detector misses in a few frames stays covered.",
+    )
+    imgs = [load(g, f"clip{i}.png", 0, i * 360) for i in range(4)]
+    b = g.add("ImageBatch", 330, 0, size=(200, 50), image1=(imgs[0], 0), image2=(imgs[1], 0))
+    b = g.add("ImageBatch", 330, 120, size=(200, 50), image1=(b, 0), image2=(imgs[2], 0))
+    b = g.add("ImageBatch", 330, 240, size=(200, 50), image1=(b, 0), image2=(imgs[3], 0))
+    seg = g.add("FastforksTrackSegment", 600, 0, size=(330, 380), frames=(b, 0))
+    preview(g, seg, 960, 0)
+    g.add("PreviewAny", 1290, 0, size=(300, 200), source=(seg, 2), title="tracks")
+    pose = g.add("FastforksTrackPoses", 600, 460, size=(330, 380), frames=(b, 0))
+    preview(g, pose, 960, 460)
+    g.add("PreviewAny", 1290, 460, size=(300, 200), source=(pose, 2), title="openpose")
+    anon = g.add("FastforksAnonymize", 600, 920, size=(330, 380), images=(b, 0), video=True)
+    preview(g, anon, 960, 920)
+    return g
+
+
 def main() -> None:
     """Read the object info, write every workflow to each output folder."""
     OI.update(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))

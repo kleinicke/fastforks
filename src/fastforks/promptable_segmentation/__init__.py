@@ -38,6 +38,9 @@ r = model.video(frames, input_points=[[[210, 350]], [[600, 300]]], input_labels=
 r.masks  # [T, 2, H, W] bool; or input_boxes=[[x0, y0, x1, y1]], input_masks=frame0_mask ([H, W])
 ```
 
+`segment_instances(frames, "person, dog")` segments every instance of the named classes through a video with stable
+ids (a detector, ByteTrack, SAM 2 per frame; `VideoInstances`).
+
 `model.module()` (portable) is the image encoder only (image -> `image_embeddings`; SAM 3: `fpn0` .. `fpn2`), not the
 prompt side.
 """
@@ -60,6 +63,7 @@ from fastforks.promptable_segmentation._api import (
     load,
     model_card,
 )
+from fastforks.promptable_segmentation.video_instances import VideoInstances, segment_instances
 
 __all__ = [
     "ConceptModelId",
@@ -72,10 +76,12 @@ __all__ = [
     "PromptLike",
     "PromptableSegmentationModel",
     "PromptableSegmentationResult",
+    "VideoInstances",
     "VideoSegmentationResult",
     "list_models",
     "load",
     "model_card",
+    "segment_instances",
 ]
 
 __getattr__ = renamed_attributes(__name__, OLD_TASK_NAMES)  # the shared types: `fastforks.<Name>`

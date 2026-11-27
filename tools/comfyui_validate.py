@@ -46,6 +46,7 @@ NEW += ("Stitch", "Stabilize", "Measure", "TwoPhotoDepth")  # the pipeline nodes
 # Localize / Change detection: (matcher, retrieval or align); Curate: its default only (one embedding per image)
 LOCALIZE = (("aliked-lightglue", "megaloc"), ("loma-b", "megaloc"))
 CHANGES = (("aliked-lightglue", "homography"), ("romav1", "warp"))
+VIDEO = ("TrackSegment", "TrackPoses", "Anonymize")  # two model dropdowns each: one case with the defaults
 MAX_WEIGHTS = 8e9  # bytes: larger models are skipped (the 14 GB host cap of the unit, weights staged on the host)
 HEAVY_WEIGHTS = 2e9  # bytes: a case that may take long starts only as the first case of a process
 HEAVY_NODES = ("SfM", "VolumeSegment", "Multiview", "MultiviewMesh", "VideoScene", "VolumePost")
@@ -153,7 +154,7 @@ def plan() -> list[dict[str, Any]]:
     for key, cls in pack.NODE_CLASS_MAPPINGS.items():
         name = key.removeprefix("Fastforks")
         spec = cls.INPUT_TYPES()["required"].get("model")
-        if spec is None or name in {"SfM", "Curate"}:
+        if spec is None or name in {"SfM", "Curate"} or name in VIDEO:
             continue
         listed = {nodes.model_id(e): e for e in spec[0]}
         picks = list(listed)
@@ -175,6 +176,14 @@ def plan() -> list[dict[str, Any]]:
         c["weights"] += _size(nodes, retrieval)
         cases.append(c)
     cases.append(_case(nodes, "VolumePost", "", "") | {"id": "VolumePost", "weights": 0, "heavy": True})
+    for name in VIDEO:
+        cls = pack.NODE_CLASS_MAPPINGS["Fastforks" + name]
+        spec = cls.INPUT_TYPES()["required"]
+        defaults = [spec[k][1]["default"] for k in cls.dropdowns()]
+        mids = [nodes.model_id(d) for d in defaults if d != "none"]  # Anonymize's people: off by default
+        c = _case(nodes, name, mids[0], nodes.labels([mids[0]])[0]) | {"id": f"{name}:{'+'.join(mids)}"}
+        c["weights"] = sum(_size(nodes, m) for m in mids)
+        cases.append(c)
     for matcher, retrieval in LOCALIZE:
         c = _case(nodes, "Localize", matcher, nodes.labels([matcher])[0])
         c |= {"id": f"Localize:{matcher}+{retrieval}", "retrieval": nodes.labels([retrieval])[0]}
@@ -356,6 +365,11 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0912, PLR0
             "meshes": "stl",
             "filename_prefix": "fastforks/organs",
         }
+    if node in VIDEO:  # the dropdown defaults; DAVIS hike: one walking person
+        from PIL import Image  # noqa: PLC0415
+
+        clip = _image(*(np.asarray(Image.open(f).convert("RGB")) for f in sorted(HIKE.glob("*.jpg"))[:12]))
+        return kw | ({"images": clip, "video": True} if node == "Anonymize" else {"frames": clip})
     kw |= {"model": case["label"], "backend": "auto", "dtype": "auto"}
     coffee, astro = _sk("coffee"), _sk("astronaut")
     if node == "SfM":
