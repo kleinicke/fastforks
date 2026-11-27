@@ -259,30 +259,35 @@ def _embed(
     batch: int,
     dev: torch.device,
 ) -> tuple[torch.Tensor, list[int], dict[str, str]]:
-    """Unit embeddings `[N_ok, D]`, pixel counts of the readable images and the unreadable files."""
+    """Unit embeddings `[N_ok, D]`, pixel counts of the readable images and the unreadable files.
+
+    Each photo is reduced (resized, or described) right after its decode: one full-size float image at a time.
+    """
     is_features = not hasattr(net, "dim")  # RetrievalModel.dim: the descriptor size
     out: list[torch.Tensor] = []
     pixels: list[int] = []
     bad: dict[str, str] = {}
     with ThreadPoolExecutor(4) as pool:
         for i in range(0, len(paths), batch):
-            chunk = list(pool.map(_decode, paths[i : i + batch]))
+            chunk = list(pool.map(_decode, paths[i : i + batch]))[::-1]
             ims = []
-            for p, im in zip(paths[i : i + batch], chunk, strict=True):
+            for p in paths[i : i + batch]:
+                im = chunk.pop()  # the list lets go of each decoded file once it is a tensor
                 if isinstance(im, str):
                     bad[p] = im
                     continue
                 x = to_rgb_batch(im, dev)
+                del im
                 pixels.append(x.shape[-2] * x.shape[-1])
-                ims.append(x)
+                if is_features:  # one square batch (SigLIP / CLIP squash, as their image processors)
+                    # antialiasing overshoots [0, 1] by an ulp; models refuse that
+                    ims.append(tf.interpolate(x, (side, side), mode="bilinear", antialias=True).clamp(0, 1))
+                else:  # retrieval models keep their own resize, one image each
+                    ims.append(net(x[0]).descriptor)
+                del x
             if not ims:
                 continue
-            if is_features:  # one square batch (SigLIP / CLIP squash, as their image processors)
-                x = torch.cat([tf.interpolate(t, (side, side), mode="bilinear", antialias=True) for t in ims])
-                x = x.clamp(0, 1)  # antialiasing overshoots [0, 1] by an ulp; models refuse that
-                e = net(x, size=(side, side)).pooler_output
-            else:  # retrieval models keep their own resize, one image each
-                e = torch.stack([net(t[0]).descriptor for t in ims])
+            e = net(torch.cat(ims), size=(side, side)).pooler_output if is_features else torch.stack(ims)
             out.append(tf.normalize(e.float(), dim=-1))
     emb = torch.cat(out) if out else torch.zeros(0, 1, device=dev)
     return emb, pixels, bad

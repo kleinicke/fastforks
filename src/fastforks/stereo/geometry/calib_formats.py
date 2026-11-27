@@ -333,16 +333,19 @@ def _colmap_cameras(folder: Path, ext: str) -> dict[int, Camera]:
         raise _fail(path, f"cannot read: {e.strerror or e}") from None
     out: dict[int, Camera] = {}
     if ext == ".bin":
-        (count,), pos = struct.unpack_from("<Q", raw), 8
-        for _ in range(count):
-            cid, mid, w, h = struct.unpack_from("<iiQQ", raw, pos)
-            pos += 24
-            if mid not in _COLMAP_MODELS:
-                raise _fail(path, f"unknown COLMAP camera model id {mid}")
-            name, n = _COLMAP_MODELS[mid]
-            params = list(struct.unpack_from(f"<{n}d", raw, pos))
-            pos += 8 * n
-            out[cid] = _colmap_camera(name, (w, h), params, path)
+        try:
+            (count,), pos = struct.unpack_from("<Q", raw), 8
+            for _ in range(count):
+                cid, mid, w, h = struct.unpack_from("<iiQQ", raw, pos)
+                pos += 24
+                if mid not in _COLMAP_MODELS:
+                    raise _fail(path, f"unknown COLMAP camera model id {mid}")
+                name, n = _COLMAP_MODELS[mid]
+                params = list(struct.unpack_from(f"<{n}d", raw, pos))
+                pos += 8 * n
+                out[cid] = _colmap_camera(name, (w, h), params, path)
+        except struct.error:
+            raise _fail(path, "truncated or malformed cameras.bin") from None
         return out
     for line in raw.decode().splitlines():
         t = line.split()
