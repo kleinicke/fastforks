@@ -383,8 +383,9 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0912, PLR0
         if "intrinsics" in need:  # depth-only metric models need the focal length
             kw["focal_px"] = 600.0
     elif node == "TwoPhotoDepth":
-        a, b = _garden(2)
-        kw |= {"first": _image(a), "second": _image(b)}
+        a, b = _garden(2)  # Mip-NeRF 360 garden images_8: focal 3845 px at 5187 px wide (COLMAP) = 480 px
+        kw |= {"first": _image(a), "second": _image(b), "focal_px": 480.0, "save_ply": True}
+        kw["filename_prefix"] = f"fastforks/two_photos_{case['model']}"
     else:
         msg = f"no input recipe for node {node}"
         raise ValueError(msg)

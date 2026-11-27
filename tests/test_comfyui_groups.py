@@ -501,7 +501,7 @@ def test_stabilize_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # 
     monkeypatch.setattr(mod, "stabilize", stabilize)
     kw = {"model": "m", "backend": "auto", "dtype": "auto", "smoothing": 10.0, "max_crop": 0.2, "motion": "affine"}
     frames, borders, stats = mod.Stabilize().run(frames=torch.rand(3, 4, 6, 4), borders="crop", max_size=960, **kw)
-    assert seen["frames"].shape == (3, 4, 6, 3)  # alpha dropped
+    assert seen["frames"].shape == (3, 3, 4, 6)  # alpha dropped, CHW as torch frames are
     assert (seen["max_crop"], seen["motion"], seen["max_size"], seen["flow"].label) == (0.2, "affine", 960, "m")
     assert frames.shape == (3, 4, 6, 3)
     assert frames.max() == 1
