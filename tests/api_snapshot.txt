@@ -87,6 +87,7 @@ class fastforks.stereo.geometry.rig.RectifiedRig(builtins.object)
 class fastforks.stereo.geometry.rig.StereoRig(builtins.object)
 class fastforks.tracking._api.TrackingModel(fastforks._core.model.Model)
 class fastforks.tracking._api.TrackingResult(fastforks._core.outputs.NumpyOutputs)
+class fastforks.tracking.filters.OneEuroFilter(builtins.object)
 class fastforks.volume._api.VolumeEncoder(fastforks._core.model.Model)
 class fastforks.volume._api.VolumeFeatures(fastforks._core.outputs.NumpyOutputs)
 class fastforks.volume._api.VolumeInteractive(fastforks._core.model.Model)
@@ -370,9 +371,12 @@ def fastforks.stereo.pipeline.run_many(model: 'StereoModel', lefts: 'Images', ri
 def fastforks.tracking._api.TrackingModel.__call__(self, video: 'Sequence[ImageLike] | np.ndarray | torch.Tensor', queries: 'Any') -> 'TrackingResult'
 def fastforks.tracking._api.TrackingModel.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
 def fastforks.tracking._api.TrackingModel.module(self) -> 'torch.nn.Module'
+def fastforks.tracking.filters.OneEuroFilter.__call__(self, x: 'torch.Tensor', timestamp: 'float | None' = None) -> 'torch.Tensor'
+def fastforks.tracking.filters.OneEuroFilter.reset(self) -> 'None'
 def fastforks.tracking.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.tracking.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.tracking._api.TrackingModel
 def fastforks.tracking.model_card(model: 'str') -> 'ModelCard'
+def fastforks.tracking.smooth_path(values: 'torch.Tensor', sigma: 'float', *, mask: 'torch.Tensor | None' = None) -> 'torch.Tensor'
 def fastforks.volume._api.VolumeEncoder.__call__(self, volume: 'np.ndarray | torch.Tensor') -> 'VolumeFeatures'
 def fastforks.volume._api.VolumeEncoder.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
 def fastforks.volume._api.VolumeInteractive.__call__(self, volume: 'np.ndarray | torch.Tensor', *, point: 'Sequence[float] | None' = None, box: 'Sequence[Sequence[float]] | None' = None, scribble: 'np.ndarray | torch.Tensor | None' = None, positive: 'bool' = True) -> 'VolumeMask'
@@ -865,6 +869,7 @@ name fastforks.stereo.geometry.UCM = class fastforks.stereo.geometry.cameras.UCM
 name fastforks.stereo.pipeline.IMAGE_SUFFIXES
 name fastforks.stereo.pipeline.Images
 name fastforks.stereo.pipeline.Rig
+name fastforks.tracking.OneEuroFilter = class fastforks.tracking.filters.OneEuroFilter
 name fastforks.tracking.TrackingModel = class fastforks.tracking._api.TrackingModel
 name fastforks.tracking.TrackingResult = class fastforks.tracking._api.TrackingResult
 name fastforks.volume.VolumeEncoder = class fastforks.volume._api.VolumeEncoder

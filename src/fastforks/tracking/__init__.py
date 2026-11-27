@@ -14,18 +14,31 @@ A query is a point in one frame (`t`, pixel `x`, `y`); the model tracks it throu
 online (TAPNext) report nothing before a query's frame: their tracks there are the model's guess with a low visibility.
 
 Multi-object tracking by detection (ByteTrack): `fastforks.detection.track_objects` / `ByteTracker`.
+
+Temporal filters for tracks and camera paths (plain PyTorch, any device):
+
+```python
+from fastforks.tracking import OneEuroFilter, smooth_path
+
+smooth = smooth_path(result.tracks, sigma=3.0, mask=result.visible)  # offline: Gaussian over time, gaps filled
+f = OneEuroFilter(rate=30.0, min_cutoff=1.0, beta=0.01)  # online: one call per frame, less lag on fast motion
+live = [f(frame_tracks) for frame_tracks in result.tracks]
+```
 """
 
 from fastforks._core.arguments import renamed_attributes
 from fastforks._core.shared_types import OLD_TASK_NAMES
 from fastforks.tracking._api import TrackingModel, TrackingResult, list_models, load, model_card
+from fastforks.tracking.filters import OneEuroFilter, smooth_path
 
 __all__ = [
+    "OneEuroFilter",
     "TrackingModel",
     "TrackingResult",
     "list_models",
     "load",
     "model_card",
+    "smooth_path",
 ]
 
 __getattr__ = renamed_attributes(__name__, OLD_TASK_NAMES)  # the shared types: `fastforks.<Name>`

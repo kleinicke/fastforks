@@ -79,6 +79,7 @@ No model family is new in this release; the changes are backends, platforms and 
 - `stereo.geometry`: `umeyama` (Sim(3) / rigid alignment of point sets), `fit_scale_shift` (robust scale and shift,
   e.g. relative to metric depth), `fit_plane` (RANSAC + PCA), `oriented_box` (PCA box, optionally standing on a
   plane) and `triangulate` (multi-view DLT).
+- `tracking.smooth_path` (offline Gaussian smoothing over time, gaps filled) and `tracking.OneEuroFilter` (online).
 
 ### API changes
 
