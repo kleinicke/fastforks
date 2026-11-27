@@ -823,6 +823,7 @@ class _Node:
     DESCRIPTION = ""
     RETURN_TYPES: ClassVar[tuple[str, ...]] = ()
     TASK: ClassVar[str | None] = None  # the task of the listed models; None: the node takes no model (Warp)
+    NO_MODEL: ClassVar[str] = ""  # a node without a model: what it does instead, for the README
     DEFAULT: ClassVar[str] = ""  # the default model id ("" or not listed in the pack: the first listed)
     COMMERCIAL_DEFAULT: ClassVar[str] = ""  # the default in fastforks-commercial when DEFAULT is non-commercial
     COMMERCIAL_ONLY: ClassVar[bool] = False  # a node of fastforks-commercial (`_commercial_class`)
@@ -1746,6 +1747,7 @@ class Warp(_Node):
     DESCRIPTION = "Warps image i by flow i: frames[1:] with the Flow output reproduce frames[:-1] (black outside)."
     RETURN_TYPES = ("IMAGE",)
     RETURN_NAMES = ("image",)
+    NO_MODEL = "it applies a flow field"
 
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
@@ -2139,6 +2141,9 @@ _BASE_NODES: tuple[tuple[str, type[_Node], str], ...] = (
 # `NODES` in the shape of `_BASE_NODES`. Listed here so `_NODES` is complete before `mappings()` runs.
 from . import nodes_geometry, nodes_pipelines, nodes_sfm, nodes_vision, nodes_volume  # noqa: E402 - after the names above, which the group modules import
 
+# isort: split
+from . import nodes_scene  # noqa: E402 - as above
+
 _NODES: tuple[tuple[str, type[_Node], str], ...] = (
     *_BASE_NODES,
     *nodes_vision.NODES,
@@ -2146,6 +2151,7 @@ _NODES: tuple[tuple[str, type[_Node], str], ...] = (
     *nodes_sfm.NODES,
     *nodes_volume.NODES,
     *nodes_pipelines.NODES,
+    *nodes_scene.NODES,
 )
 
 
@@ -2170,7 +2176,7 @@ def _pack_class(node: type[_Node], *, commercial_only: bool) -> type[_Node]:
 def mappings(*, commercial_only: bool = False) -> tuple[dict[str, type[_Node]], dict[str, str]]:
     """ComfyUI's NODE_CLASS_MAPPINGS and NODE_DISPLAY_NAME_MAPPINGS of a pack (`commercial_only`: fastforks-commercial).
 
-    A pack has the nodes that list at least one model there (and Warp, which takes no model): in
+    A pack has the nodes that list at least one model there (and the nodes without a model, Warp, ...): in
     fastforks-commercial not Parse, whose models are all non-commercial. Model files of models/upscale_models are not
     counted (they are listed when ComfyUI asks).
     """
@@ -2202,7 +2208,7 @@ def readme_models(*, commercial_only: bool = False) -> str:
         name = plain_title(title)
         drops = classes[f"Fastforks{key}"].dropdowns()
         if not drops:
-            lines.append(f"- **{name}**: no model (it applies a flow field)")
+            lines.append(f"- **{name}**: no model ({node.NO_MODEL})")
             continue
         for input_name, listing in drops.items():
             families: dict[str, list[str]] = {}

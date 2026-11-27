@@ -313,6 +313,15 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - RoMa: `romav1`
   - RoMa v2: `romav2`
   - XFeat: `xfeat`, `xfeat-lighterglue`
+- **Volume post-processing**: no model (it cleans, measures and meshes a label file)
+- **Multi-view mesh**:
+  - AnySplat: `anysplat`
+  - LingBot-Map: `lingbot-map`
+  - MapAnything: `mapanything-apache`
+- **Video to 3D scene**:
+  - AnySplat: `anysplat`
+  - LingBot-Map: `lingbot-map`
+  - MapAnything: `mapanything-apache`
 
 <!-- end of models -->
 

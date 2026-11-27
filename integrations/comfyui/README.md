@@ -337,6 +337,19 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - RoMa: `romav1`
   - RoMa v2: `romav2`
   - XFeat: `xfeat`, `xfeat-lighterglue`
+- **Volume post-processing**: no model (it cleans, measures and meshes a label file)
+- **Multi-view mesh**:
+  - AnySplat: `anysplat`
+  - LingBot-Map: `lingbot-map`
+  - MapAnything: `mapanything-apache`
+  - VGGT: `vggt-1b [non-commercial]`
+  - VGGT-Omega: `vggt-omega-1b-512 [non-commercial]`
+- **Video to 3D scene**:
+  - AnySplat: `anysplat`
+  - LingBot-Map: `lingbot-map`
+  - MapAnything: `mapanything-apache`
+  - VGGT: `vggt-1b [non-commercial]`
+  - VGGT-Omega: `vggt-omega-1b-512 [non-commercial]`
 
 <!-- end of models -->
 
