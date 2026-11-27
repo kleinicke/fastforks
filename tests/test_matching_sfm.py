@@ -220,3 +220,29 @@ def test_default_matcher_is_loma_b(scene, monkeypatch):
     sfm.colmap_database(scene / "img", scene / "db.db", retrieval=None)
     cli.main(["sfm", str(scene / "img"), str(scene / "cli.db"), "--retrieval", "none"])
     assert seen == ["loma-b", "loma-b"]
+
+
+def test_loaded_models_are_used_and_progress_reports_stages(scene, monkeypatch):
+    """A loaded matcher / retrieval model is not loaded again; `progress` sees every stage and can cancel."""
+    monkeypatch.setattr(matching, "load", lambda *_a, **_k: pytest.fail("a loaded matcher must not be loaded again"))
+    stages = []
+    stats = sfm.colmap_database(
+        scene / "img",
+        scene / "a.db",
+        matcher=FakeMatcher(),
+        retrieval=None,
+        progress=lambda s, d: stages.append((s, d)),
+    )
+    assert (stats.images, stats.pairs, stats.verified) == (3, 3, 2)
+    assert stages == [("retrieval", 0), ("matching", 1), ("database", 2)]
+
+    class CancelledError(Exception):
+        pass
+
+    def cancel(stage, _done):
+        if stage == "database":
+            raise CancelledError
+
+    with pytest.raises(CancelledError):
+        sfm.colmap_database(scene / "img", scene / "b.db", matcher=FakeMatcher(), retrieval=None, progress=cancel)
+    assert not (scene / "b.db").exists()  # cancelled before the database was written
