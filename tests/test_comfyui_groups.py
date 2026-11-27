@@ -103,7 +103,7 @@ def test_vision_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  
 
 
 def test_geometry_helpers(pack: Any, tmp_path: Path) -> None:  # noqa: F811
-    """Depth files in every format and unit, quoted Windows paths, and collision-free output names."""
+    """Depth files in every format and unit, and collision-free output names."""
     import numpy as np  # noqa: PLC0415
     from PIL import Image  # noqa: PLC0415
 
@@ -117,18 +117,41 @@ def test_geometry_helpers(pack: Any, tmp_path: Path) -> None:  # noqa: F811
     assert torch.allclose(convert.read_depth(tmp_path / "d.npy"), torch.full((4, 5), 2.0))
     with pytest.raises(ValueError, match="cannot read"):
         convert.read_depth(tmp_path / "d.exr")
-    quoted = f'  "{tmp_path / "d.png"}"  '
-    assert convert.resolve_file(quoted) == tmp_path / "d.png"
-    assert convert.resolve_file("d.npy", tmp_path / "nowhere", tmp_path) == tmp_path / "d.npy"
-    with pytest.raises(FileNotFoundError):
-        convert.resolve_file("missing.png", tmp_path)
     first = convert.unique_path(tmp_path / "out", "my scene:1", ".ply")
     first.touch()
     assert first.name == "my_scene_1_00001.ply"
     assert convert.unique_path(tmp_path / "out", "my scene:1", ".ply").name == "my_scene_1_00002.ply"
 
 
-def test_geometry_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+def test_paths_stay_in_comfyui_folders(pack: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Paths are relative to the input, then the output folder; outside them only with the opt-in variable."""
+    convert = pack.convert
+    inp, out, other = tmp_path / "in", tmp_path / "out", tmp_path / "other"
+    for d in (inp / "sub", out, other):
+        d.mkdir(parents=True)
+    for f in (inp / "sub" / "a.npy", out / "b.npy", other / "c.npy"):
+        f.touch()
+    roots = (inp, out)
+    monkeypatch.delenv(convert.ALLOW_ABSOLUTE, raising=False)
+    assert convert.resolve_path(' "sub\\a.npy" ', "f", folders=roots) == inp / "sub" / "a.npy"  # quotes, Windows "\"
+    assert convert.resolve_path("b.npy", "f", folders=roots) == out / "b.npy"
+    assert convert.resolve_path(str(inp / "sub" / "a.npy"), "f", folders=roots) == inp / "sub" / "a.npy"
+    assert convert.resolve_path("sub", "f", kind="folder", folders=roots) == inp / "sub"
+    for outside in (str(other / "c.npy"), "../other/c.npy", "C:\\data\\c.npy", "~/c.npy"):
+        with pytest.raises(ValueError, match=f"depth_file: .* start ComfyUI with {convert.ALLOW_ABSOLUTE}=1"):
+            convert.resolve_path(outside, "depth_file", folders=roots)
+    with pytest.raises(ValueError, match="depth_file: empty; type the name of a file"):
+        convert.resolve_path(' "" ', "depth_file", folders=roots)
+    with pytest.raises(FileNotFoundError, match="f: 'sub' is a folder; a file is needed"):
+        convert.resolve_path("sub", "f", folders=roots)
+    with pytest.raises(FileNotFoundError, match=r"f: no file 'x\.npy' in"):
+        convert.resolve_path("x.npy", "f", folders=roots)
+    monkeypatch.setenv(convert.ALLOW_ABSOLUTE, "1")
+    assert convert.resolve_path(str(other / "c.npy"), "f", folders=roots) == other / "c.npy"
+    assert convert.resolve_path("../other/c.npy", "f", folders=roots) == other / "c.npy"
+
+
+def test_geometry_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811, PLR0915
     """Match, Multiview and DepthCompletion with stub models: outputs, JSON, files and path safety."""
     import sys  # noqa: PLC0415
 
@@ -166,6 +189,17 @@ def test_geometry_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
     got = json.loads(info)[0]
     assert got["inliers"] == [True, True, False]
     assert got["ok"] is True
+
+    def too_few() -> Any:
+        msg = "too few matches"
+        raise pack.nodes.fastforks.FastforksError(msg)
+
+    failing = SimpleNamespace(verify=too_few, matches=lambda: (pts1[:2], pts2[:2]))
+    monkeypatch.setattr(Matcher, "__call__", lambda *_: failing)
+    _, info = geo.Match().run(image1=a, image2=b, max_matches=100, max_lines=10, line_width=1, **base)
+    failed = json.loads(info)[0]
+    assert failed.keys() == got.keys()  # the same keys on success and failure
+    assert (failed["ok"], failed["error"], got["error"]) == (False, "too few matches", None)
     with pytest.raises(ValueError, match="needs one of each"):
         geo.Match().run(
             image1=a.expand(2, -1, -1, -1),
@@ -371,6 +405,7 @@ def test_stereo_calibration(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
     inp.mkdir()
     (inp / "rig.yaml").write_text("x")
     monkeypatch.setattr(sys.modules["folder_paths"], "get_input_directory", lambda: str(inp), raising=False)
+    monkeypatch.setattr(sys.modules["folder_paths"], "get_output_directory", lambda: str(tmp_path), raising=False)
     img = torch.rand(2, 3, 4, 3)
     kw = {"left": img, "right": img, "model": "m", "backend": "auto", "dtype": "auto"}
     with pytest.raises(ValueError, match="needs a calibration"):

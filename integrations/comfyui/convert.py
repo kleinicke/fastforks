@@ -11,7 +11,8 @@ import fractions
 import functools
 import json
 import math
-from pathlib import Path, PurePath
+import os
+from pathlib import Path, PurePath, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -499,32 +500,69 @@ def read_depth(path: str | Path, unit: str = "metres") -> torch.Tensor:
 _MAP_DIMS = 2
 
 
-def resolve_path(text: str, *folders: str | Path, directory: bool = False) -> Path:
-    """The file (or, with `directory`, folder) `text` names, a file or a folder when `directory` is None.
+ALLOW_ABSOLUTE = "FASTFORKS_COMFYUI_ALLOW_ABSOLUTE_PATHS"
+_KINDS = {"file": Path.is_file, "folder": Path.is_dir, "file or folder": Path.exists}
 
-    The path as typed (surrounding quotes, as Windows "Copy as path" adds, removed) or relative to the first of
-    `folders` that has it.
+
+def comfy_folders() -> tuple[str, str]:
+    """ComfyUI's input and output folders."""
+    import folder_paths  # noqa: PLC0415 - ComfyUI only
+
+    return str(folder_paths.get_input_directory()), str(folder_paths.get_output_directory())
+
+
+def _absolute(path: str | Path) -> str:
+    """`path` absolute with `..` removed, symlinks kept (a link in the input folder may point to a data disk)."""
+    return os.path.normcase(os.path.abspath(path))  # noqa: PTH100 - Path.resolve follows symlinks
+
+
+def _inside(path: Path, roots: list[str]) -> bool:
+    p = _absolute(path)
+    for root in roots:
+        r = _absolute(root)
+        try:
+            if os.path.commonpath([p, r]) == r:
+                return True
+        except ValueError:  # another drive (Windows)
+            continue
+    return False
+
+
+def resolve_path(text: str, name: str, *, kind: str = "file", folders: Sequence[str | Path] | None = None) -> Path:
+    r"""The `kind` ("file", "folder", "file or folder") the input `name` names, in ComfyUI's input or output folder.
+
+    `text` is relative to the first of `folders` (default: ComfyUI's input, then output folder) that has it; quotes
+    around it (Windows "Copy as path") are removed, and `\` works as a separator on every platform. A path outside
+    the folders (absolute, `C:\...`, `~`, or `..` out of them) is refused unless ComfyUI was started with
+    FASTFORKS_COMFYUI_ALLOW_ABSOLUTE_PATHS=1: a ComfyUI started with `--listen` must not read every file of the server.
 
     Raises:
-        FileNotFoundError: Naming where it looked.
+        ValueError: An empty path, or one outside the folders.
+        FileNotFoundError: No such `kind`, naming where it looked.
     """
-    path = Path(text.strip().strip("\"'")).expanduser()
-    candidates = [path] if path.is_absolute() else [*(Path(f) / path for f in folders), path]
+    roots = [str(f) for f in (comfy_folders() if folders is None else folders)]
+    raw = text.strip().strip("\"'").strip()
+    if not raw:
+        msg = f"{name}: empty; type the name of a {kind} in ComfyUI's input folder ({roots[0]})"
+        raise ValueError(msg)
+    typed = raw if os.sep == "\\" else raw.replace("\\", "/")
+    absolute = bool(PureWindowsPath(raw).drive) or raw.startswith(("/", "\\", "~"))
+    candidates = [Path(typed).expanduser()] if absolute else [Path(r) / typed for r in roots]
+    if os.environ.get(ALLOW_ABSOLUTE) != "1" and not all(_inside(c, roots) for c in candidates):
+        msg = (
+            f"{name}: {raw!r} is outside ComfyUI's input and output folders; copy it into {roots[0]} and type the"
+            f" path relative to it, or start ComfyUI with {ALLOW_ABSOLUTE}=1 to allow any path"
+        )
+        raise ValueError(msg)
     for c in candidates:
-        if c.is_dir() if directory else c.exists():
-            return c
-    kind = "folder" if directory else "file or folder"
-    msg = f"no {kind} {text!r} (looked in: {', '.join(str(c.parent) for c in candidates)})"
-    raise FileNotFoundError(msg)
-
-
-def resolve_file(text: str, *folders: str | Path) -> Path:
-    """`resolve_path` for a file: a folder of that name is not accepted."""
-    path = resolve_path(text, *folders)
-    if not path.is_file():
-        msg = f"{text!r} is a folder, a file is needed"
+        if _KINDS[kind](c):
+            return Path(os.path.abspath(c))  # noqa: PTH100 - keeps symlinks
+    if found := next((c for c in candidates if c.exists()), None):
+        msg = f"{name}: {raw!r} is a {'folder' if found.is_dir() else 'file'}; a {kind} is needed"
         raise FileNotFoundError(msg)
-    return path
+    where = raw if absolute else f"{raw!r} in {' or '.join(roots)}"
+    msg = f"{name}: no {kind} {where}"
+    raise FileNotFoundError(msg)
 
 
 def output_prefix(text: str, default: str = "fastforks/out") -> PurePath:

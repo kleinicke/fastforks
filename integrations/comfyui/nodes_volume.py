@@ -37,7 +37,7 @@ class VolumeSegment(_Node):
     """Segments a CT / MR volume file into anatomical structures (TotalSegmentator), written as a NIfTI label file."""
 
     DESCRIPTION = (
-        "Reads a NIfTI (.nii, .nii.gz) file or a DICOM series folder (a path, or relative to ComfyUI's input folder),"
+        "Reads a NIfTI (.nii, .nii.gz) file or a DICOM series folder (a path relative to ComfyUI's input folder),"
         " labels every voxel and writes the labels as NIfTI on the input's grid into ComfyUI's output folder. Also"
         " gives the label names as JSON and one axial slice with the labels on top. Needs `nibabel` (DICOM: `pydicom`)."
     )
@@ -82,7 +82,7 @@ class VolumeSegment(_Node):
         preview_slice: str,
     ) -> tuple[str, str, torch.Tensor]:
         """Segment the volume and write the labels."""
-        src = convert.resolve_path(volume_path, _folder("input"))
+        src = convert.resolve_path(volume_path, "volume_path", kind="file or folder")
         prefix = convert.output_prefix(filename_prefix, "fastforks/labels")
         m = load(model, backend, dtype)
         with node_errors():

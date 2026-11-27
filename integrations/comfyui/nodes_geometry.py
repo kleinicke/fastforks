@@ -96,7 +96,8 @@ class Match(_Node):
                 p1, p2 = r.matches() if sparse else r.matches(max_matches)
                 none = p1.new_zeros(p1.shape[0], dtype=torch.bool)
                 shown = convert.draw_matches(a, b, p1, p2, none, max_lines=max_lines, width=line_width)
-                return shown, {"error": str(e), "points1": p1, "points2": p2, "inliers": none}
+                info = {"points1": p1, "points2": p2, "scores": [], "inliers": none, "inlier_ratio": 0.0}
+                return shown, {**info, "fundamental": None, "ok": False, "error": str(e)}
             shown = convert.draw_matches(a, b, v.points1, v.points2, v.inliers, max_lines=max_lines, width=line_width)
             info = {
                 "points1": v.points1,
@@ -106,6 +107,7 @@ class Match(_Node):
                 "inlier_ratio": float(v.inlier_ratio),
                 "fundamental": getattr(v.geometry, "F", None),
                 "ok": bool(v.geometry.ok),
+                "error": None,
             }
             return shown, info
 
@@ -206,8 +208,8 @@ class DepthCompletion(_Node):
 
     DESCRIPTION = (
         "Completes a measured depth map (LiDAR, ToF, SfM points; holes = 0 / NaN) to a dense map at the image's"
-        " resolution. The depth file is a .npy / .npz, .tif or 16-bit .png, in the ComfyUI input folder or an absolute"
-        " path. Output: the dense depth as a gray map (near = white)."
+        " resolution. The depth file is a .npy / .npz, .tif or 16-bit .png in ComfyUI's input folder. Output: the dense"
+        " depth as a gray map (near = white)."
     )
     RETURN_TYPES = ("IMAGE",)
     RETURN_NAMES = ("depth",)
@@ -247,7 +249,7 @@ class DepthCompletion(_Node):
         batch_size: int = 1,
     ) -> tuple[torch.Tensor]:
         """Complete the depth for every image."""
-        prompt = convert.read_depth(convert.resolve_file(depth_file, _folder("input")), unit)
+        prompt = convert.read_depth(convert.resolve_path(depth_file, "depth_file"), unit)
         m = load(model, backend, dtype)
         maps = each_result(
             image,

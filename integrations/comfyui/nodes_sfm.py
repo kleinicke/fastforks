@@ -88,7 +88,7 @@ class SfM(_Node):
     """Cameras and a sparse 3D model from a folder of photos: retrieval, matching, verification, COLMAP's mapper."""
 
     DESCRIPTION = (
-        "Structure from motion on a folder of images (a path, or relative to ComfyUI's input folder): picks the pairs"
+        "Structure from motion on a folder of images (a path relative to ComfyUI's input folder): picks the pairs"
         " with a retrieval model, matches them (LoMa, ALIKED + LightGlue, RoMa, ...), verifies the matches, writes a"
         " COLMAP database and runs COLMAP's mapper (pycolmap). Output: a unique folder in ComfyUI's output folder"
         " with database.db and sparse/0 (cameras.bin, images.bin, points3D.bin), the path of the best model and the"
@@ -170,7 +170,7 @@ class SfM(_Node):
 
         if msg := _backend_error(backend):
             raise ValueError(msg)
-        src = convert.resolve_path(images_folder, _folder("input"), directory=True)
+        src = convert.resolve_path(images_folder, "images_folder", kind="folder")
         prefix = convert.output_prefix(filename_prefix, "fastforks/sfm")
         out = convert.unique_path(Path(_folder("output")) / prefix.parent, prefix.name)
         matcher_model = load(matcher, backend, dtype)

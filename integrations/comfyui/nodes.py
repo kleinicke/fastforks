@@ -1673,9 +1673,7 @@ class Stereo(_Node):
             raise ValueError(msg)
         rig = None
         if calibration.strip():
-            import folder_paths  # noqa: PLC0415 - ComfyUI only
-
-            rig = str(convert.resolve_file(calibration, folder_paths.get_input_directory()))
+            rig = str(convert.resolve_path(calibration, "calibration"))
         elif output == "depth":
             msg = "output depth needs a calibration file (the baseline and focal length give the scale)"
             raise ValueError(msg)
