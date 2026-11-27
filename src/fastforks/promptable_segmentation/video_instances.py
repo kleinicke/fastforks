@@ -127,7 +127,9 @@ def segment_instances(  # noqa: PLR0913 - the video, the prompt, the two models 
     sam = task.load(segmenter, mode=mode, device=device) if isinstance(segmenter, str) else segmenter
     text_query, keep = query(det, names)
     clip = Clip(as_frames(frames), det.device)
-    per_frame = track_clip(clip, det, text=text_query, keep=keep, score_threshold=score_threshold, hold=hold, **tracker)
+    per_frame = track_clip(
+        clip, det, text=text_query, keep=keep, score_threshold=score_threshold, hold=hold, progress=None, **tracker
+    )
     t_count, (h, w) = clip.shape[0], clip.shape[-2:]
     labels = torch.zeros(t_count, h, w, dtype=torch.int32)
     tracks, held = [], []
