@@ -1,0 +1,192 @@
+"""`matching.read_colmap_model` (binary + text) and `matching.Localizer` on a synthetic scene with a known pose."""
+
+from __future__ import annotations
+
+import struct
+from types import SimpleNamespace
+from typing import TYPE_CHECKING
+
+import numpy as np
+import pytest
+import torch
+from PIL import Image
+
+from fastforks._core.errors import InputError
+from fastforks.matching import Localizer, localize, read_colmap_model
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+W, H, F = 640, 480, 500.0
+RNG = np.random.default_rng(0)
+POINTS = RNG.uniform([-2, -1.5, 4], [2, 1.5, 8], (400, 3))  # world points in front of all cameras
+POINT_IDS = np.arange(400) * 3 + 7  # not 0..N-1: the lookup must use the ids
+
+
+def _rot(yaw: float, pitch: float) -> np.ndarray:
+    y, p = np.radians(yaw), np.radians(pitch)
+    ry = np.array([[np.cos(y), 0, np.sin(y)], [0, 1, 0], [-np.sin(y), 0, np.cos(y)]])
+    rx = np.array([[1, 0, 0], [0, np.cos(p), -np.sin(p)], [0, np.sin(p), np.cos(p)]])
+    return ry @ rx
+
+
+def _quat(r: np.ndarray) -> tuple[float, float, float, float]:
+    w = np.sqrt(max(0.0, 1 + np.trace(r))) / 2
+    return w, (r[2, 1] - r[1, 2]) / (4 * w), (r[0, 2] - r[2, 0]) / (4 * w), (r[1, 0] - r[0, 1]) / (4 * w)
+
+
+POSES = {"a.png": (_rot(-4, 2), np.array([0.3, 0, 0])), "b.png": (_rot(3, -2), np.array([-0.2, 0.1, 0.1]))}
+QUERY = (_rot(1, 1), np.array([0.05, -0.05, 0.2]))
+K = np.array([[F, 0, (W - 1) / 2], [0, F, (H - 1) / 2], [0, 0, 1]])
+
+
+def _project(r: np.ndarray, t: np.ndarray, k: np.ndarray = K) -> np.ndarray:
+    x = POINTS @ r.T + t
+    return x[:, :2] / x[:, 2:] * np.diag(k)[:2] + k[:2, 2]
+
+
+def _write(folder: Path, *, binary: bool, file_scale: float = 0.5) -> None:
+    """A PINHOLE camera, two images observing every point (plus one keypoint without a point), the points."""
+    sparse = folder / "sparse" / "0"
+    sparse.mkdir(parents=True)
+    params = (F, F, (W - 1) / 2 + 0.5, (H - 1) / 2 + 0.5)  # COLMAP's pixel-corner origin
+    obs = {n: np.concatenate([_project(*p) + 0.5, [[5.0, 5.0]]]) for n, p in POSES.items()}
+    ids = np.concatenate([POINT_IDS, [-1]])
+    if binary:
+        (sparse / "cameras.bin").write_bytes(struct.pack("<QiiQQ4d", 1, 1, 1, W, H, *params))
+        b = struct.pack("<Q", len(POSES))
+        for i, (name, (r, t)) in enumerate(POSES.items(), 1):
+            b += struct.pack("<i4d3di", i, *_quat(r), *t, 1) + name.encode() + b"\0" + struct.pack("<Q", len(ids))
+            b += b"".join(struct.pack("<ddq", x, y, int(j)) for (x, y), j in zip(obs[name], ids, strict=True))
+        (sparse / "images.bin").write_bytes(b)
+        p = struct.pack("<Q", len(POINTS))
+        for j, (pid, xyz) in enumerate(zip(POINT_IDS, POINTS, strict=True)):
+            p += struct.pack("<Q3d3BdQ", int(pid), *xyz, 10, 20, 30, 0.5, 2) + struct.pack("<iiii", 1, j, 2, j)
+        (sparse / "points3D.bin").write_bytes(p)
+    else:
+        (sparse / "cameras.txt").write_text("# comment\n1 PINHOLE {} {} {} {} {} {}\n".format(W, H, *params))
+        lines = ["# images"]
+        for i, (name, (r, t)) in enumerate(POSES.items(), 1):
+            lines.append(" ".join(map(str, [i, *_quat(r), *t, 1, name])))
+            pairs = zip(obs[name], ids, strict=True)
+            lines.append(" ".join(f"{float(x)!r} {float(y)!r} {int(j)}" for (x, y), j in pairs))
+        (sparse / "images.txt").write_text("\n".join(lines) + "\n")
+        pts = [
+            f"{pid} {float(x)!r} {float(y)!r} {float(z)!r} 10 20 30 0.5 1 {j} 2 {j}"
+            for j, (pid, (x, y, z)) in enumerate(zip(POINT_IDS, POINTS, strict=True))
+        ]
+        (sparse / "points3D.txt").write_text("\n".join(pts) + "\n")
+    (folder / "images").mkdir()
+    size = (round(W * file_scale), round(H * file_scale))
+    for name in POSES:
+        Image.new("RGB", size, (90, 90, 90)).save(folder / "images" / name)
+
+
+@pytest.mark.parametrize("binary", [True, False])
+def test_read_colmap_model(tmp_path: Path, *, binary: bool) -> None:
+    _write(tmp_path, binary=binary)
+    model = read_colmap_model(tmp_path)  # the scene folder: finds sparse/0
+    assert model.path == tmp_path / "sparse" / "0"
+    cam = model.cameras[1]
+    assert (cam.width, cam.height, cam.fx, cam.cx, cam.cy) == (W, H, F, (W - 1) / 2, (H - 1) / 2)
+    a = model.images[1]
+    assert a.name == "a.png"
+    assert a.camera_id == 1
+    np.testing.assert_allclose(a.world_to_cam[:3, :3], POSES["a.png"][0], atol=1e-12)
+    np.testing.assert_allclose(a.world_to_cam[:3, 3], POSES["a.png"][1])
+    np.testing.assert_allclose(a.points2d[:-1], _project(*POSES["a.png"]), atol=1e-9)  # back to pixel centres at 0
+    assert a.point3d_ids[-1] == -1
+    np.testing.assert_array_equal(model.point_ids, POINT_IDS)
+    np.testing.assert_allclose(model.points, POINTS)
+    assert model.colors[0].tolist() == [10, 20, 30]
+    xyz, found = model.xyz(a.point3d_ids)
+    assert found[:-1].all()
+    assert not found[-1]
+    np.testing.assert_allclose(xyz[:-1], POINTS)
+    assert np.isnan(xyz[-1]).all()
+
+
+def test_read_colmap_model_errors(tmp_path: Path) -> None:
+    with pytest.raises(InputError, match="no COLMAP model"):
+        read_colmap_model(tmp_path)
+    _write(tmp_path, binary=True)
+    images = tmp_path / "sparse" / "0" / "images.bin"
+    images.write_bytes(images.read_bytes()[:100])
+    with pytest.raises(InputError, match="truncated"):
+        read_colmap_model(tmp_path)
+
+
+class _Matcher:
+    """Matches the query with each reference exactly at the true projections (plus 25 % random outliers)."""
+
+    sparse = True
+
+    def __init__(self, k_query: np.ndarray) -> None:
+        self.query = _project(*QUERY, k_query)
+
+    def match_pairs(self, images, pairs):
+        rng = np.random.default_rng(1)
+        for _, j in pairs:
+            name = images[j].name
+            ref = (_project(*POSES[name]) + 0.5) * 0.5 - 0.5  # in pixels of the half-size file
+            q = self.query.copy()
+            bad = rng.random(len(q)) < 0.25
+            q[bad] = rng.uniform(0, [W, H], (int(bad.sum()), 2))
+            pq, pr = torch.from_numpy(q).float(), torch.from_numpy(ref).float()
+            yield SimpleNamespace(matches=lambda pq=pq, pr=pr: (pq, pr))
+
+
+def _check(pose, r: np.ndarray, t: np.ndarray) -> None:
+    assert pose.ok
+    assert pose.num_inliers >= 0.6 * len(POINTS)
+    angle = np.degrees(np.arccos(np.clip((np.trace(pose.R.T @ r) - 1) / 2, -1, 1)))
+    assert angle < 0.05
+    np.testing.assert_allclose(pose.center, -r.T @ t, atol=2e-3)
+
+
+def test_localizer_known_pose(tmp_path: Path) -> None:
+    _write(tmp_path, binary=True)
+    query = np.zeros((H, W, 3), np.uint8)
+    loc = Localizer(tmp_path / "sparse" / "0", matcher=_Matcher(K), retrieval=None, mode="portable")
+    assert [r.name for r in loc.references] == ["a.png", "b.png"]
+    pose = loc(query, threshold=2.0)  # the model camera (same aspect)
+    assert pose.intrinsics == "model camera 1"
+    np.testing.assert_allclose(pose.K, K)
+    _check(pose, *QUERY)
+    assert pose.references == ["a.png", "b.png"]
+    assert pose.reference_matches == [len(POINTS)] * 2  # every match lands on its keypoint (outliers in the query)
+    assert len(pose.points2d) < 1.5 * len(POINTS)  # the correct (pixel, point) matches of the second come again
+    d = pose.to_dict()
+    assert d["ok"]
+    assert d["num_inliers"] == pose.num_inliers
+    np.testing.assert_allclose(pose.cam_to_world[:3, 3], pose.center)
+
+
+def test_localizer_given_and_guessed_intrinsics(tmp_path: Path) -> None:
+    _write(tmp_path, binary=False)
+    k2 = np.array([[700.0, 0, 200], [0, 700, 150], [0, 0, 1]])
+    pose = localize(np.zeros((300, 400, 3), np.uint8), tmp_path, matcher=_Matcher(k2), retrieval=None, K=k2,
+                    mode="portable", threshold=2.0)  # fmt: skip
+    assert pose.intrinsics == "given"
+    _check(pose, *QUERY)
+    k3 = np.array([[1.2 * 400, 0, 199.5], [0, 1.2 * 400, 99.5], [0, 0, 1]])  # 2:1, no model camera has it
+    pose = localize(np.zeros((200, 400, 3), np.uint8), tmp_path, matcher=_Matcher(k3), retrieval=None,
+                    mode="portable", threshold=2.0)  # fmt: skip
+    assert pose.intrinsics == "guess"
+    np.testing.assert_allclose(pose.K, k3)
+    _check(pose, *QUERY)
+
+
+def test_localizer_no_pose_and_errors(tmp_path: Path) -> None:
+    _write(tmp_path, binary=True)
+    m = _Matcher(K)
+    m.query = np.random.default_rng(2).uniform(0, [W, H], m.query.shape)  # all wrong
+    pose = Localizer(tmp_path, matcher=m, retrieval=None, mode="portable")(np.zeros((H, W, 3), np.uint8))
+    assert not pose.ok
+    np.testing.assert_array_equal(pose.R, np.eye(3))
+    with pytest.raises(InputError, match=r"has no a\.png"):
+        Localizer(tmp_path / "sparse" / "0", tmp_path / "nowhere", matcher=m, retrieval=None)
+    with pytest.raises(InputError, match="unknown options"):
+        localize(np.zeros((H, W, 3), np.uint8), tmp_path, matcher=m, retrieval=None, radius_px=3)
+    with pytest.raises(InputError, match="one photo"):
+        Localizer(tmp_path, matcher=m, retrieval=None)(torch.zeros(2, 3, H, W))
