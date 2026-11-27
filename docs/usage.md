@@ -797,8 +797,9 @@ The masks grow by `dilate` pixels (default 8: edges, motion blur). Background an
 optical flow (`sea-raft-s`, BSD-3; `neuflow-v2` is faster) where forward and backward flow agree; what no frame shows is
 filled by LaMa on a few keyframes and carried along like real background, so it does not flicker. Pixels outside the
 masks never change. Shadows and reflections stay unless the masks or the text cover them. `max_size` (default 960) is
-the longest side the flow runs at; the colours are copied at the input size. Name everything that moves with the
-object (`"person, backpack"`): a class the text leaves out stays in the video.
+the longest side the flow runs at; the colours are copied at the input size. The whole clip stays on the GPU: about
+50 MB per 480p frame (200 frames: 10 GB) and 260 MB per 1080p frame, so split long or large clips. Name everything
+that moves with the object (`"person, backpack"`): a class the text leaves out stays in the video.
 
 ## Several GPUs
 

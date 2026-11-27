@@ -1159,6 +1159,9 @@ def test_refocus_and_relight_nodes(pack: Any, monkeypatch: pytest.MonkeyPatch) -
     loads.clear()
     mod.Relight().run(image=image[:1], model="lotus-normal-g-v1-1", color="(1, 0.5, 0.5)", **rkw)
     assert loads == [("lotus-normal-g-v1-1", "auto", "auto", {})]
+    spec = mod.Relight.INPUT_TYPES()["required"]
+    top = {k: spec[k][1]["max"] for k in ("strength", "ambient", "soft")}  # the sliders' ends are valid
+    mod.Relight().run(image=image[:1], model="lotus-normal-g-v1-1", color="1, 1, 1", **(rkw | top))
     with pytest.raises(ValueError, match="color"):
         mod.Relight().run(image=image, model="m", color="white", **rkw)
 
