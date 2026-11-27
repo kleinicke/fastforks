@@ -7,12 +7,17 @@ warm-call times, peak GPU memory (allocated / reserved) and output sanity (shape
 
     plan              enumerate the cases into <work>/cases.json (every model of the new nodes, one per family of
                       the older nodes); light, no weights loaded
+    plan --models TSV one case per (node, model) for the models of an audit TSV (columns model, task, nodes; e.g. the
+                      never-run list): every listed single-model node; a several-dropdown video node only for a model
+                      listed in at most two nodes (its dropdown set to the model, the others at their defaults); a
+                      retrieval model of Localize / SfM: one Localize case with aliked-lightglue
     run --budget S    run pending cases until S seconds have passed (resume-safe: finished or crashed cases are
                       skipped); exit code 3 when nothing is left
     report            results/comfyui-validation-<date>.md from the jsonl
 
 Runs offline (`FASTFORKS_OFFLINE=1`): a model whose weights are not on this machine is reported as "not cached".
-Every `run` must go through the GPU lock and a capped unit (AGENTS.md), e.g. review/comfyui_validate.sh.
+Every `run` must go through the GPU lock and a capped unit (AGENTS.md), e.g. 017's review/comfyui_sweep.sh.
+`COMFYVAL_RESULTS` sets the jsonl path (the report: the same path with .md).
 """
 
 from __future__ import annotations
@@ -39,8 +44,8 @@ PACK = ROOT / "integrations" / "comfyui"
 DATA = Path("/home/florian/projects/data")
 WORK = Path(os.environ.get("COMFYVAL_WORK", "/home/florian/.cache/ff_r5_tmp/comfyval"))
 DATE = os.environ.get("COMFYVAL_DATE", "2026-11-27")
-RESULTS = ROOT / "results" / f"comfyui-validation-{DATE}.jsonl"
-REPORT = ROOT / "results" / f"comfyui-validation-{DATE}.md"
+RESULTS = Path(os.environ.get("COMFYVAL_RESULTS", ROOT / "results" / f"comfyui-validation-{DATE}.jsonl"))
+REPORT = RESULTS.with_suffix(".md")
 NEW = ("Calibrate", "OCR", "Features", "Match", "Multiview", "DepthCompletion", "SfM", "VolumeSegment")
 NEW += ("Stitch", "Stabilize", "Measure", "TwoPhotoDepth")  # the pipeline nodes
 # Localize / Change detection: (matcher, retrieval or align); Curate: its default only (one embedding per image)
@@ -197,6 +202,41 @@ def plan() -> list[dict[str, Any]]:  # noqa: C901
         c = _case(nodes, name, mids[0], nodes.labels([mids[0]])[0]) | {"id": f"{name}:{'+'.join(mids)}"}
         c["weights"] = sum(_size(nodes, m) for m in mids)
         cases.append(c)
+    return cases
+
+
+def plan_models(tsv: Path) -> list[dict[str, Any]]:
+    """One case per (node, model) of the models in an audit TSV (see the module docstring for which nodes)."""
+    pack = import_pack()
+    nodes = sys.modules["fastforks_comfyui.nodes"]
+    rows = [r.split("\t") for r in tsv.read_text().splitlines() if r.strip() and not r.startswith("#")]
+    head = rows[0]
+    cases = []
+    for r in rows[1:]:
+        mid, listed = r[head.index("model")], r[head.index("nodes")].split(",")
+        label = nodes.labels([mid])[0]
+        if {"Localize", "SfM"} & set(listed):  # a retrieval model
+            c = _case(nodes, "Localize", "aliked-lightglue", nodes.labels(["aliked-lightglue"])[0])
+            c |= {"id": f"Localize:aliked-lightglue+{mid}", "retrieval": label}
+            c["weights"] += _size(nodes, mid)
+            cases.append(c)
+            listed = [n for n in listed if n not in {"Localize", "SfM"}]
+        for name in listed:
+            if name not in VIDEO:
+                cases.append(_case(nodes, name, mid, label))
+                continue
+            if len(listed) > 2:  # noqa: PLR2004 - e.g. a detector: its video nodes run with the defaults elsewhere
+                continue
+            cls = pack.NODE_CLASS_MAPPINGS["Fastforks" + name]
+            spec = cls.INPUT_TYPES()["required"]
+            picks = {k: spec[k][1]["default"] for k in cls.dropdowns()}
+            key = next(k for k in picks if any(nodes.model_id(e) == mid for e in spec[k][0]))
+            picks[key] = next(e for e in spec[key][0] if nodes.model_id(e) == mid)
+            mids = [nodes.model_id(v) for v in picks.values() if v != "none"]
+            c = _case(nodes, name, mid, label) | {"id": f"{name}:{mid}", "dropdowns": picks}
+            c["weights"] = sum(_size(nodes, m) for m in mids)
+            c["heavy"] = c["weights"] > HEAVY_WEIGHTS
+            cases.append(c)
     return cases
 
 
@@ -371,6 +411,7 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0911, PLR0
         from PIL import Image  # noqa: PLC0415
 
         clip = _image(*(np.asarray(Image.open(f).convert("RGB")) for f in sorted(HIKE.glob("*.jpg"))[:12]))
+        kw |= case.get("dropdowns", {})
         if node == "RemoveObjects":
             return kw | {"frames": clip, "text": "person, backpack"}
         return kw | ({"images": clip, "video": True} if node == "Anonymize" else {"frames": clip})
@@ -785,7 +826,8 @@ def report() -> None:
         "",
         f"GPU {next((r['gpu'] for r in rows.values()), '?')}; commits "  # noqa: ISC004
         f"{', '.join(sorted({r['commit'] for r in rows.values()}))}; harness `tools/comfyui_validate.py` "
-        "(run via `review/comfyui_validate.sh`: cpuslot --gpu, gpulock, systemd-run MemoryMax=14G, chunks <= 290 s).",
+        f"(run via `{os.environ.get('COMFYVAL_RUNNER', 'review/comfyui_validate.sh')}`: cpuslot --gpu, a gpulock tier,"
+        " a systemd unit with MemoryMax=14G, time-limited chunks).",
         "",
         f"Cases {len(rows)} of {len(cases)} planned: " + ", ".join(f"{k} {v}" for k, v in sorted(by.items())) + ".",
     ]
@@ -827,10 +869,11 @@ def main() -> None:
     ap.add_argument("--budget", type=float, default=150.0)
     ap.add_argument("--rerun", help="also run these (comma-separated texts) again if their result is of another commit")
     ap.add_argument("--only", help="run only the case ids containing one of these comma-separated texts")
+    ap.add_argument("--models", type=Path, help="plan: one case per (node, model) of this audit TSV's models")
     a = ap.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
     if a.cmd == "plan":
-        cases = plan()
+        cases = plan_models(a.models) if a.models else plan()
         (WORK / "cases.json").write_text(json.dumps(cases, indent=1))
         heavy = sum(c["heavy"] for c in cases)
         print(f"{len(cases)} cases ({heavy} heavy) -> {WORK / 'cases.json'}")
