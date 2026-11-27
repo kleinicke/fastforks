@@ -1787,6 +1787,18 @@ def test_calibrate_board_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_pa
     mod = _photo(pack, monkeypatch, tmp_path)
     seen: dict[str, Any] = {}
     cam = SimpleNamespace(model="opencv", width=8, height=6, fx=5.0, fy=5.0, cx=4.0, cy=3.0, coefficients=[0.1, 0.0])
+    cam = SimpleNamespace(
+        model_id="opencv",
+        width=8,
+        height=6,
+        fx=5.0,
+        fy=5.0,
+        cx=4.0,
+        cy=3.0,
+        k1=0.1,
+        k2=0.0,
+        coefficient_names=("k1", "k2"),
+    )
     corners = [np.array([[1.0, 1.0], [6.0, 1.0], [1.0, 4.0], [6.0, 4.0]]), None, np.zeros((4, 2))]
 
     def save(path: Path, fmt: str) -> Path:

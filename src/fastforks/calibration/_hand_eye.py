@@ -1,4 +1,4 @@
-# ruff: noqa: PLR0913, PLR0917, PLR0912, PLR2004, C901, TRY003, EM101, EM102 - solver arguments, numeric thresholds, short input errors
+# ruff: noqa: PLR0913, PLR0917, PLR2004, TRY003, EM101, EM102 - solver arguments, numeric thresholds, short input errors
 """Hand-eye calibration: the camera-to-gripper (or camera-to-base) transform from robot poses and board poses.
 
 ```python
@@ -366,6 +366,20 @@ class _Pixels:
         return s
 
 
+def _checked_poses(
+    robot_poses: torch.Tensor, board_poses: torch.Tensor, mode: str, refine: str
+) -> tuple[np.ndarray, np.ndarray]:
+    """The validated arguments of `hand_eye` and its two pose stacks (the robot's inverted for `eye_to_hand`)."""
+    if mode not in _MODES:
+        raise InputError(f"mode must be one of {_MODES}; got {mode!r}")
+    if refine not in ("auto", "pose", "reprojection", "none"):
+        raise InputError(f"refine must be auto, pose, reprojection or none; got {refine!r}")
+    g, b = _poses(robot_poses, "robot_poses"), _poses(board_poses, "board_poses")
+    if len(g) != len(b) or len(g) < 3:
+        raise InputError(f"need the same number (>= 3) of robot and board poses; got {len(g)} and {len(b)}")
+    return (np.linalg.inv(g) if mode == "eye_to_hand" else g), b
+
+
 def hand_eye(
     robot_poses: torch.Tensor,
     board_poses: torch.Tensor,
@@ -401,15 +415,7 @@ def hand_eye(
     Returns:
         A `HandEye`; `matrix` is `X`, see the module docstring.
     """
-    if mode not in _MODES:
-        raise InputError(f"mode must be one of {_MODES}; got {mode!r}")
-    if refine not in ("auto", "pose", "reprojection", "none"):
-        raise InputError(f"refine must be auto, pose, reprojection or none; got {refine!r}")
-    g, b = _poses(robot_poses, "robot_poses"), _poses(board_poses, "board_poses")
-    if len(g) != len(b) or len(g) < 3:
-        raise InputError(f"need the same number (>= 3) of robot and board poses; got {len(g)} and {len(b)}")
-    if mode == "eye_to_hand":
-        g = np.linalg.inv(g)
+    g, b = _checked_poses(robot_poses, board_poses, mode, refine)
     have_px = object_points is not None and image_points is not None and intrinsics is not None
     if refine == "reprojection" and not have_px:
         raise InputError("refine='reprojection' needs object_points, image_points and intrinsics")
