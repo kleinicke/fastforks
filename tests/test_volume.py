@@ -552,10 +552,11 @@ def test_resample_cubic_matches_totalsegmentator_v3(shape: tuple[int, ...], curr
         "totalsegmentator-v3-total-6mm",
         "totalsegmentator-v3-total-small",
         "totalsegmentator-v3-total-small-3mm",
+        "totalsegmentator-v3-total-single",
     ],
 )
 def test_totalsegmentator_cards_pick_their_pipeline(model: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """V3 cards use TotalSegmentator 3's cubic input and trilinear logits, v2 cards the spacing change + plans."""
+    """V3 cards use TotalSegmentator 3's cubic input and trilinear logits, v2 cards and the single v3 model (839) the plans'."""
     from types import SimpleNamespace  # noqa: PLC0415
 
     from fastforks._core import model as core  # noqa: PLC0415
@@ -563,8 +564,8 @@ def test_totalsegmentator_cards_pick_their_pipeline(model: str, monkeypatch: pyt
 
     card, variant = registry.resolve("volume", model)
     p = core.make_params(ts.Params, card, variant, {})
-    v3 = "-v3-" in model
-    assert (p.input_resampling, p.spacing == 0) == (("cubic", True) if v3 else ("plans", False))
+    v3 = "-v3-" in model and not model.endswith("-single")
+    assert (p.input_resampling, p.spacing == 0) == (("cubic", True) if v3 else ("plans", model.endswith("-single")))
     monkeypatch.setattr(ts.nn_runner.Portable, "_predictor", lambda _self, plan, _nets, _mirror: plan)
     runner = ts.Portable.__new__(ts.Portable)
     runner.ctx = SimpleNamespace(params=p, device=torch.device("cpu"), dtype="float32")

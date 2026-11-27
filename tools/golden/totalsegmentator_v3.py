@@ -26,6 +26,7 @@ COMMIT = "f84c96709727c6be0a5f3ea54b3b77eecdb65157"  # 3.1.0
 NNUNET = "https://github.com/MIC-DKFZ/nnUNet@9920db74331c3a8a6813357c9ba4fde5e5104998"  # 2.9.0
 CT_SHA256 = "372d98723e3283a8d4a0ae2f0ef1e581c0ad17b673b30b2e8d3e215180cc2a12"
 VARIANTS = {  # task, fast, fastest, model_size
+    "totalsegmentator-v3-total-single": ("total", False, False, "big"),
     "totalsegmentator-v3-total": ("total_5parts", False, False, "big"),
     "totalsegmentator-v3-total-3mm": ("total_5parts", True, False, "big"),
     "totalsegmentator-v3-total-6mm": ("total_5parts", False, True, "big"),
