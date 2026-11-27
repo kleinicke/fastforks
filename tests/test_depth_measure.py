@@ -84,6 +84,16 @@ def test_box_on_the_floor() -> None:
     assert m.camera_distance == pytest.approx(float(np.median(np.linalg.norm(points[box], axis=1))), rel=1e-4)
 
 
+@pytest.mark.parametrize("noise", [0.002, 0.005, 0.01])
+def test_volume_is_unbiased_under_depth_noise(noise: float) -> None:
+    """Depth noise tilts the side-wall patches both ways: it must cancel in the volume, not add up."""
+    points, box, _ = _scene()
+    gen = np.random.default_rng(0)
+    noisy = points * (1 + noise * gen.standard_normal(points.shape[:2]))[..., None].astype(np.float32)
+    m = measure(_cloud(noisy), box, erode=0)
+    assert m.volume == pytest.approx(BOX["size"].prod(), rel=0.03)
+
+
 def test_flat_sheet_area_and_no_plane() -> None:
     points, _, sheet = _scene()
     m = measure(_cloud(points), sheet, erode=0)
