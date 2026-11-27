@@ -270,7 +270,7 @@ class TrackPoses(_Tracking):
     RETURN_NAMES = ("preview", "keypoints", "openpose")
     OUTPUT_TOOLTIPS = (
         "The skeletons on black.",
-        "JSON: one list per frame of {id, box, keypoints, keypoint_scores, keypoint_names}.",
+        "JSON: one list per frame of {id, box, keypoints: {name: [x, y, score]}} (smoothed).",
         "JSON: one OpenPose dict per frame (people with pose_keypoints_2d and person_id).",
     )
     NAME = "Track poses"
