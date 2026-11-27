@@ -50,6 +50,10 @@ single calls; for a stream of frames without a known pair list, RoMa v2 has the 
 
 `stitch` turns photos taken from one standpoint into a panorama (matches, homographies, bundle adjustment of the
 rotations and focal lengths, exposure gains, multi-band blending): `matching.stitch(paths).image`.
+
+`localize` finds the pose of a new photo in a COLMAP model (`read_colmap_model`, pure Python: no pycolmap):
+retrieval of similar registered images, matching, 2D-3D matches through their triangulated keypoints, P3P RANSAC.
+`detect_changes` aligns two photos of the same place and marks what differs (mask + boxes).
 """
 
 from fastforks._core.arguments import renamed_attributes
@@ -64,14 +68,20 @@ from fastforks.matching._api import (
     model_card,
 )
 from fastforks.matching.absolute_pose import AbsolutePose, estimate_absolute_pose
+from fastforks.matching.colmap import ColmapImage, ColmapModel, read_colmap_model
 from fastforks.matching.homography import Homography, estimate_homography
+from fastforks.matching.localize import Localization, Localizer, localize
 from fastforks.matching.relative_pose import FundamentalMatrix, RelativePose, estimate_fundamental, estimate_pose
 from fastforks.matching.stitch import Panorama, stitch
 
 __all__ = [
     "AbsolutePose",
+    "ColmapImage",
+    "ColmapModel",
     "FundamentalMatrix",
     "Homography",
+    "Localization",
+    "Localizer",
     "MatchingModel",
     "MatchingResult",
     "Panorama",
@@ -84,7 +94,9 @@ __all__ = [
     "estimate_pose",
     "list_models",
     "load",
+    "localize",
     "model_card",
+    "read_colmap_model",
     "stitch",
 ]
 
