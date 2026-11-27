@@ -720,6 +720,45 @@ cur.save("photos_report", copy=False)  # curation.json, keep.txt, duplicates.txt
 (0.95-0.97) to also group near-identical frames. Any features model (`pooler_output`) or retrieval model works as
 `model`; SigLIP 2 embeds what is shown rather than the instance and needs a different threshold. `outlier_z=inf`
 turns the outlier search off. There is no text search: no model in the library has a text tower yet.
+## Tracked objects, poses and anonymisation in videos
+
+Three pipelines share one first stage: a detector in every frame, then ByteTrack, which gives every object an id that
+stays the same across frames. `score_threshold` starts and extends tracks; weaker detections (down to 0.1) only extend
+existing ones. Frames are a folder of images (natural order), a list or a `[T, H, W, 3]` / `[T, 3, H, W]` batch;
+video files are not decoded (`ffmpeg -i clip.mp4 frames/%05d.png`).
+
+```python
+from fastforks import pose, promptable_segmentation
+
+# every "person" and "dog", one mask per track and frame (Grounding DINO tiny + SAM 2.1 tiny, Apache-2.0)
+inst = promptable_segmentation.segment_instances("clip/frames", "person, dog")
+inst.labels  # [T, H, W] int32: the track id of each pixel, 0 for none
+inst.mask(3), inst.to_list()  # one track over time; per frame [{id, box, score, class_name, held}]
+
+# top-down poses per track, One-Euro smoothed (RTMDet-m person + RTMPose-m, Apache-2.0)
+poses = pose.track_poses("clip/frames", fps=30)
+poses.ids[10], poses.keypoints[10]  # frame 10: [N] track ids, [N, K, 2] pixels
+poses.save_openpose("out/json")  # OpenPose BODY_18 JSON per frame, person_id = track id
+
+# blurred faces (RetinaFace ResNet-50, MIT); video=True keeps covering faces the detector misses
+anon = pose.anonymize("clip/frames", video=True, method="pixelate")
+anon.images, anon.mask  # [T, 3, H, W] uint8, [T, H, W] bool
+```
+
+`segment_instances` takes any text with an open-vocabulary detector (`grounding-dino-tiny`, `owlv2-b16`); a closed
+one (`rf-detr-s-coco`) keeps the named ones of its classes. A track the detector misses keeps its mask for `hold`
+frames (default 5) at its Kalman-predicted box (`held` in the rows). Where masks overlap, the smaller object is drawn
+on top. SAM 2's own video propagation is not used: it takes prompts on the first frame only.
+
+`track_poses` needs a top-down pose model (`rtmpose-*`, `dwpose-*` for 133 whole-body keypoints, ViTPose). The
+One-Euro filter (`min_cutoff` in Hz, `beta` scaled by the box height, `fps` the frame rate) removes jitter while fast
+motion keeps up; `min_cutoff=None` returns the raw keypoints. `openpose(t)` / `save_openpose` write BODY_18 (neck =
+the shoulder midpoint) plus face and hands for whole-body models; COCO-17 order is required.
+
+`anonymize` also takes single photos. `blocks` is the number of cells across a face (fewer: stronger), `margin` the
+share of the face size added around it (hair, ears). `people="rf-detr-seg-s-coco"` covers whole people by their masks
+(box-only detectors: their boxes). `faces="yunet-n"` is a smaller face detector (BSD-3). Licence plates are not
+covered: fastforks has no plate detector yet.
 
 ## Several GPUs
 
