@@ -1988,12 +1988,13 @@ class Inpaint(_Node):
         return (convert.to_image(each(image.shape[0], fill), _out_device()),)
 
 
-_FACES = ["auto", "detect and paste back", "aligned crops"]
+_FACES = ["auto", "paste_back", "aligned_crops"]
+_OLD_FACES = {"detect and paste back": "paste_back", "aligned crops": "aligned_crops"}  # v0.3.0 entries
 _FACES_TIP = (
-    "detect and paste back: find the faces of a whole image (RetinaFace, the detector of the GFPGAN / CodeFormer"
+    "paste_back: find the faces of a whole image (RetinaFace, the detector of the GFPGAN / CodeFormer"
     " scripts), restore each one as an aligned 512 x 512 crop and blend it back into the image."
-    " aligned crops: the image is already one aligned 512 x 512 face crop (FFHQ alignment)."
-    " auto: aligned crops for 512 x 512 images, else detect."
+    " aligned_crops: the image is already one aligned 512 x 512 face crop (FFHQ alignment)."
+    " auto: aligned_crops for 512 x 512 images, else paste_back."
 )
 _FIDELITY_TIP = (
     "CodeFormer only (GFPGAN ignores it): 0 = the cleanest face from CodeFormer's codebook, 1 = closest to the input"
@@ -2019,6 +2020,15 @@ class FaceRestore(_Node):
         return _face(mid)
 
     @classmethod
+    def VALIDATE_INPUTS(  # noqa: N802 - ComfyUI's name
+        cls, model: str | None = None, backend: str | None = None, faces: str | None = None
+    ) -> bool | str:
+        """`_Node`'s check, and `faces` as listed or as saved by v0.3.0 (`_OLD_FACES`; `run` maps it)."""
+        if faces is not None and faces not in _FACES and faces not in _OLD_FACES:
+            return f"faces must be one of {', '.join(_FACES)}, got {faces!r}"
+        return super().VALIDATE_INPUTS(model, backend)
+
+    @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
         """ComfyUI inputs."""
         return {
@@ -2042,9 +2052,10 @@ class FaceRestore(_Node):
         fidelity: float = 0.5,
     ) -> tuple[torch.Tensor]:
         """Restore every face crop, or the faces of every image."""
+        faces = _OLD_FACES.get(faces, faces)
         takes_fidelity = "fidelity" in fastforks.model_card(model_id(model)).options
         m = load(model, backend, dtype, {"fidelity": float(fidelity)} if takes_fidelity else None)
-        if faces == "aligned crops" or (faces == "auto" and tuple(image.shape[1:3]) == (_faces.FACE_SIZE,) * 2):
+        if faces == "aligned_crops" or (faces == "auto" and tuple(image.shape[1:3]) == (_faces.FACE_SIZE,) * 2):
             return (convert.to_image(each_result(image, m, batch_size, lambda r, k: at(r.image, k)), _out_device()),)
         detector = load(_faces.DETECTOR, backend, "auto")
 

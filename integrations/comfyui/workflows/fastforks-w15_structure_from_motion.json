@@ -20,7 +20,7 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Structure from motion from a folder of photos: retrieval picks the likely pairs, the matcher (RoMa, LoMa, LightGlue, ...) matches them, pycolmap maps. Writes a COLMAP model (cameras, poses, sparse cloud) under output/fastforks/sfm_00001 and returns its path and statistics. Type the folder of your photos; it is a batch job of minutes. Needs pycolmap (pip line in the README)."
+    "Structure from motion from a folder of photos: retrieval picks the likely pairs, the matcher (RoMa, LoMa, LightGlue, ...) matches them, pycolmap maps. Writes a COLMAP model (cameras, poses, sparse cloud) under output/fastforks/sfm_00001 and returns its path and statistics. Put your photos into ComfyUI's input/sfm_photos folder (or type another folder of input/); it is a batch job of minutes. Needs pycolmap (pip line in the README)."
    ]
   },
   {
@@ -58,7 +58,7 @@
    ],
    "properties": {},
    "widgets_values": [
-    "",
+    "sfm_photos",
     "loma-b",
     "megaloc",
     "auto",

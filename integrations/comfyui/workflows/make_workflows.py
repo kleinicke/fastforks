@@ -604,10 +604,11 @@ def w15_structure_from_motion() -> WF:
         g,
         "Structure from motion from a folder of photos: retrieval picks the likely pairs, the matcher (RoMa, LoMa, "
         "LightGlue, ...) matches them, pycolmap maps. Writes a COLMAP model (cameras, poses, sparse cloud) under "
-        "output/fastforks/sfm_00001 and returns its path and statistics. Type the folder of your photos; it is a "
-        "batch job of minutes. Needs pycolmap (pip line in the README).",
+        "output/fastforks/sfm_00001 and returns its path and statistics. Put your photos into ComfyUI's "
+        "input/sfm_photos folder (or type another folder of input/); it is a batch job of minutes. Needs pycolmap "
+        "(pip line in the README).",
     )
-    sfm = g.add("FastforksSfM", 0, 0, size=(400, 420), images_folder="", filename_prefix="fastforks/sfm")
+    sfm = g.add("FastforksSfM", 0, 0, size=(400, 420), images_folder="sfm_photos", filename_prefix="fastforks/sfm")
     g.add("PreviewAny", 460, 0, size=(300, 120), source=(sfm, 0), title="model path")
     g.add("PreviewAny", 460, 200, size=(300, 200), source=(sfm, 1), title="statistics")
     return g
@@ -638,11 +639,12 @@ def w17_volume_segmentation() -> WF:
     g = WF()
     note(
         g,
-        "TotalSegmentator on a CT / MR volume: type the path of a .nii / .nii.gz file or a DICOM series folder. "
+        "TotalSegmentator on a CT / MR volume: put a .nii / .nii.gz file (here ct.nii.gz) or a DICOM series folder "
+        "into ComfyUI's input folder and type its name. "
         "The labels are written as NIfTI (spacing and orientation kept) under output/fastforks; the preview shows "
         "one slice, the JSON lists the classes found.",
     )
-    n = g.add("FastforksVolumeSegment", 0, 0, size=(400, 340), volume_path="")
+    n = g.add("FastforksVolumeSegment", 0, 0, size=(400, 340), volume_path="ct.nii.gz")
     preview(g, n, 460, 0, slot=2)
     g.add("PreviewAny", 460, 400, size=(300, 160), source=(n, 1), title="classes")
     return g

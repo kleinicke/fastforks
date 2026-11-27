@@ -1712,6 +1712,12 @@ def test_face_restore_detects_aligns_and_pastes_back(pack: Any, monkeypatch: pyt
     nodes.FaceRestore().run(image=one, model="gfpgan-v1.4", backend="auto", dtype="auto", fidelity=0.8)
     assert options == [("codeformer", {"fidelity": 0.8}), ("gfpgan-v1.4", None)]  # GFPGAN has no fidelity
     assert "faces" in nodes.FaceRestore.INPUT_TYPES()["optional"]
+    crops.clear()
+    nodes.FaceRestore().run(image=img[:1], model="codeformer", backend="auto", dtype="auto", faces="aligned crops")
+    assert crops == [(3, 150, 200)]  # the v0.3.0 entry still means aligned_crops: the whole image, no detection
+    for faces in ("paste_back", "aligned crops", "detect and paste back"):  # new and v0.3.0 values validate
+        assert nodes.FaceRestore.VALIDATE_INPUTS(faces=faces) is True
+    assert "faces must be one of" in nodes.FaceRestore.VALIDATE_INPUTS(faces="sideways")
     found = found[:0]  # no face: the image comes back unchanged
     gray = torch.rand(1, 150, 200, 1)
     (out,) = nodes.FaceRestore().run(image=gray, model="codeformer", backend="auto", dtype="auto")

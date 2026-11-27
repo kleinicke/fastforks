@@ -15,12 +15,12 @@ from . import convert
 from .nodes import _Node, _out_device, common, load, node_errors
 from .nodes_geometry import _folder
 
-_SLICES = ("middle", "most labelled")
+_SLICES = ("middle", "most_labelled")
 
 
 def preview(vol: np.ndarray, labels: np.ndarray, which: str) -> torch.Tensor:
     """One axial slice `[3, H, W]` of a `[D, H, W]` volume (1-99 % window) with the labels as colours on top."""
-    z = int(np.argmax((labels > 0).sum(axis=(1, 2)))) if which == "most labelled" else vol.shape[0] // 2
+    z = int(np.argmax((labels > 0).sum(axis=(1, 2)))) if which == "most_labelled" else vol.shape[0] // 2
     sl = vol[z].astype(np.float32)
     lo, hi = np.percentile(sl, (1, 99))
     gray = np.clip((sl - lo) / max(float(hi - lo), 1e-6), 0, 1)
@@ -60,11 +60,14 @@ class VolumeSegment(_Node):
             "required": {
                 "volume_path": (
                     "STRING",
-                    {"default": "", "tooltip": "A .nii / .nii.gz file or a DICOM series folder."},
+                    {
+                        "default": "ct.nii.gz",
+                        "tooltip": "A .nii / .nii.gz file or a DICOM series folder in ComfyUI's input folder.",
+                    },
                 ),
                 **common(cls),
                 "filename_prefix": ("STRING", {"default": "fastforks/labels"}),
-                "preview_slice": (list(_SLICES), {"default": "most labelled"}),
+                "preview_slice": (list(_SLICES), {"default": "most_labelled"}),
             }
         }
 
@@ -80,7 +83,7 @@ class VolumeSegment(_Node):
     ) -> tuple[str, str, torch.Tensor]:
         """Segment the volume and write the labels."""
         src = convert.resolve_path(volume_path, _folder("input"))
-        prefix = convert.output_prefix(filename_prefix)
+        prefix = convert.output_prefix(filename_prefix, "fastforks/labels")
         m = load(model, backend, dtype)
         with node_errors():
             vol, meta = volume.read_dicom(src) if src.is_dir() else volume.read_nifti(src)

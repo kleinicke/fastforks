@@ -79,15 +79,15 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Track points | IMAGE batch, grid size or points on frame 0 | IMAGE (tracks drawn on the frames), STRING (JSON tracks) |
 | Upscale / restore | IMAGE, tile (input px, 32 px overlap; 0 = one pass; keep it on for HAT / DAT) | IMAGE |
 | Inpaint / remove objects (LaMa) | IMAGE, MASK (every nonzero pixel is filled; one mask for all images, or one per image) | IMAGE: the masked region filled, the rest unchanged |
-| Restore faces (GFPGAN, CodeFormer) | IMAGE; optional `faces`: `detect and paste back` (each face RetinaFace finds is aligned to facexlib's 512 x 512 template, restored and blended back with facexlib's soft mask), `aligned crops` (512 x 512 FFHQ-aligned crops), `auto` (crops for 512 x 512 images, else detect); optional `fidelity` (CodeFormer's `w`, 0.5) | IMAGE |
+| Restore faces (GFPGAN, CodeFormer) | IMAGE; optional `faces`: `paste_back` (each face RetinaFace finds is aligned to facexlib's 512 x 512 template, restored and blended back with facexlib's soft mask), `aligned_crops` (512 x 512 FFHQ-aligned crops), `auto` (crops for 512 x 512 images, else paste_back; v0.3.0's `detect and paste back` / `aligned crops` still load); optional `fidelity` (CodeFormer's `w`, 0.5) | IMAGE |
 | Depth completion (Prompt Depth Anything, Any2Full, ...) | IMAGE, sparse / low-resolution metric depth file (`.npy`, `.npz`, `.tif`, 16-bit `.png`; metres or millimetres) | IMAGE: completed depth scaled to 0-1 |
 | Calibrate (GeoCalib, AnyCalib) | IMAGE | STRING (JSON intrinsics, vertical field of view, and roll / pitch where the model gives them) |
 | OCR (PP-OCRv5, PARSeq) | IMAGE | STRING (texts), STRING (JSON quads), IMAGE (polygons drawn) |
 | Feature map (DINOv2 / v3, CLIP, SigLIP2, RADIO, ...) | IMAGE | IMAGE: PCA of the patch features as colours |
-| Match images (RoMa, LoMa, LoFTR, ALIKED / DISK + LightGlue, ...) | two IMAGE (or two batches, paired) | IMAGE (match lines, green = consistent, red = outliers), STRING (JSON points) |
-| Multi-view scene (VGGT, Pi3, MapAnything, ...) | IMAGE batch (views of one scene), export: `ply`, `colmap scene`, `nerfstudio scene` or none | IMAGE (depth), STRING (JSON cameras), STRING (path of the export under `output/`) |
-| Structure from motion | folder of photos, retrieval and matcher dropdowns, mapper `incremental` or `global` | STRING (COLMAP model folder under `output/`), STRING (JSON statistics); needs `pycolmap` |
-| Volume segmentation (TotalSegmentator) | path of a `.nii` / `.nii.gz` file or a DICOM series folder | STRING (labels NIfTI path), STRING (JSON classes), IMAGE (one labelled slice); needs `nibabel` |
+| Match images (RoMa, LoMa, LoFTR, ALIKED / DISK + LightGlue, ...) | two IMAGE (or two batches, paired), `max_matches` (dense models) | IMAGE (match lines, green = consistent, red = outliers), STRING (JSON points) |
+| Multi-view scene (VGGT, Pi3, MapAnything, ...) | IMAGE batch (views of one scene), `reference_view`, export: `ply`, `colmap_scene`, `nerfstudio_scene` or `none` | IMAGE (depth), STRING (JSON cameras), STRING (path of the export under `output/`) |
+| Structure from motion | folder of photos, retrieval (or `none`: all pairs) and matcher dropdowns, `ransac_px`, mapper `incremental` or `global`; backend `auto` / `portable` / `kernels` (no MLX path) | STRING (COLMAP model folder under `output/`), STRING (JSON statistics); needs `pycolmap` |
+| Volume segmentation (TotalSegmentator) | path of a `.nii` / `.nii.gz` file or a DICOM series folder, preview slice `middle` or `most_labelled` | STRING (labels NIfTI path), STRING (JSON classes), IMAGE (one labelled slice); needs `nibabel` |
 
 Every node has `model`, `backend` and `dtype`. `dtype` `auto` is what fastforks picks for the backend: float32 for
 `portable`, the kernels' own dtype for `kernels` (often float16), and on a Mac the fastest validated one measured for

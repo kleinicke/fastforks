@@ -59,7 +59,7 @@ class Match(_Node):
                     {"tooltip": "One image, or a batch of the same length as image 1 (paired in order)."},
                 ),
                 **common(cls),
-                "matches": ("INT", {"default": 2000, "min": 8, "max": 20000, "tooltip": n_tip}),
+                "max_matches": ("INT", {"default": 2000, "min": 8, "max": 20000, "tooltip": n_tip}),
                 "max_lines": ("INT", {"default": 150, "min": 1, "max": 5000, "tooltip": "Lines drawn per pair."}),
                 "line_width": ("INT", {"default": 1, "min": 1, "max": 16}),
             }
@@ -73,7 +73,7 @@ class Match(_Node):
         model: str,
         backend: str,
         dtype: str,
-        matches: int,
+        max_matches: int,
         max_lines: int,
         line_width: int,
     ) -> tuple[torch.Tensor, str]:
@@ -90,9 +90,9 @@ class Match(_Node):
             a, b = convert.frame(image1, i, m.device), convert.frame(image2, i, m.device)
             r = m(a, b)
             try:
-                v = r.verify() if sparse else r.verify(n=matches)
+                v = r.verify() if sparse else r.verify(n=max_matches)
             except fastforks.FastforksError as e:  # too few matches for a geometry: show them all as outliers
-                p1, p2 = r.matches() if sparse else r.matches(matches)
+                p1, p2 = r.matches() if sparse else r.matches(max_matches)
                 none = p1.new_zeros(p1.shape[0], dtype=torch.bool)
                 shown = convert.draw_matches(a, b, p1, p2, none, max_lines=max_lines, width=line_width)
                 return shown, {"error": str(e), "points1": p1, "points2": p2, "inliers": none}
@@ -112,6 +112,11 @@ class Match(_Node):
         return convert.to_image([o[0] for o in out], _out_device()), convert.to_json([o[1] for o in out])
 
 
+_REFERENCE_TIP = (
+    "Index of the view (0-based, in the image batch) whose camera is the world frame: identity pose at the origin."
+)
+
+
 class Multiview(_Node):
     """Cameras, depth and a point cloud from several photos of one scene (VGGT, Pi3, MapAnything, ...)."""
 
@@ -126,7 +131,7 @@ class Multiview(_Node):
     DEFAULT = "vggt-1b"
     TAKES = frozenset({"images"})
     OUTPUT_NODE = True
-    EXPORTS = ("ply", "colmap scene", "nerfstudio scene", "none")
+    EXPORTS = ("ply", "colmap_scene", "nerfstudio_scene", "none")
 
     @classmethod
     def lists(cls, mid: str) -> bool:
@@ -140,9 +145,9 @@ class Multiview(_Node):
             "required": {
                 "images": ("IMAGE", {"tooltip": "The views of one scene, all the same size (a batch)."}),
                 **common(cls),
-                "reference": (
+                "reference_view": (
                     "INT",
-                    {"default": 0, "min": 0, "max": 4096, "tooltip": "The view that defines the world."},
+                    {"default": 0, "min": 0, "max": 4096, "tooltip": _REFERENCE_TIP},
                 ),
                 "export": (list(cls.EXPORTS), {"default": "ply"}),
                 "filename_prefix": ("STRING", {"default": "fastforks/scene"}),
@@ -156,20 +161,20 @@ class Multiview(_Node):
         model: str,
         backend: str,
         dtype: str,
-        reference: int,
+        reference_view: int,
         export: str,
         filename_prefix: str,
     ) -> tuple[torch.Tensor, str, str]:
         """Reconstruct the scene and write the export."""
         m = load(model, backend, dtype)
         n = images.shape[0]
-        if reference >= n:
-            msg = f"reference is view {reference} but there are {n} views (0 to {n - 1})"
+        if reference_view >= n:
+            msg = f"reference_view: {reference_view} is not one of the {n} views of the batch; pick 0 to {n - 1}"
             raise ValueError(msg)
         _mm().throw_exception_if_processing_interrupted()
         views = convert.frames(images, 0, n, m.device)
         with node_errors():
-            r = m(views, reference=reference)
+            r = m(views, reference=reference_view)
         maps = [convert.depth_image(r.depth[i], None) for i in range(r.depth.shape[0])]
         cameras = {
             "kind": r.kind,
@@ -186,7 +191,7 @@ class Multiview(_Node):
             if export == "ply":
                 r.save(base)
             else:
-                r.save_scene(base, export.split(maxsplit=1)[0])
+                r.save_scene(base, export.removesuffix("_scene"))
             path = str(base)
         return convert.to_image(maps, _out_device()), convert.to_json(cameras), path
 
@@ -212,11 +217,11 @@ class DepthCompletion(_Node):
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
         """ComfyUI inputs."""
-        tip = "Depth map file shared by all images: .npy / .npz, .tif, or 16-bit .png (input folder or absolute path)."
+        tip = "Depth map file shared by all images, in ComfyUI's input folder: .npy / .npz, .tif, or 16-bit .png."
         return {
             "required": {
                 "image": ("IMAGE",),
-                "depth_file": ("STRING", {"default": "", "tooltip": tip}),
+                "depth_file": ("STRING", {"default": "depth.npy", "tooltip": tip}),
                 "unit": (list(convert._DEPTH_UNITS), {"default": "metres"}),  # noqa: SLF001
                 **common(cls),
             },
