@@ -51,7 +51,8 @@ it on PyTorch). `estimate_fundamental` and `estimate_absolute_pose` take the sam
 (planar scene, or a camera that only rotates), an affine map or a similarity (rotation, scale and shift).
 
 `stitch` turns photos taken from one standpoint into a panorama (matches, homographies, bundle adjustment of the
-rotations and focal lengths, exposure gains, multi-band blending): `matching.stitch(paths).image`.
+rotations and focal lengths, exposure gains, multi-band blending): `matching.stitch(paths).image`. `mosaic` does
+the same for photos of a flat scene taken from different places (wall, whiteboard, map, flat ground from above).
 
 `localize` finds the pose of a new photo in a COLMAP model (`read_colmap_model`, pure Python: no pycolmap):
 retrieval of similar registered images, matching, 2D-3D matches through their triangulated keypoints, P3P RANSAC.
@@ -74,6 +75,7 @@ from fastforks.matching.changes import Changes, detect_changes
 from fastforks.matching.colmap import ColmapImage, ColmapModel, read_colmap_model
 from fastforks.matching.homography import Homography, estimate_homography
 from fastforks.matching.localize import Localization, Localizer, localize
+from fastforks.matching.mosaic import Mosaic, mosaic
 from fastforks.matching.relative_pose import FundamentalMatrix, RelativePose, estimate_fundamental, estimate_pose
 from fastforks.matching.stitch import Panorama, stitch
 
@@ -88,6 +90,7 @@ __all__ = [
     "Localizer",
     "MatchingModel",
     "MatchingResult",
+    "Mosaic",
     "Panorama",
     "RelativePose",
     "SparseMatchingResult",
@@ -101,6 +104,7 @@ __all__ = [
     "load",
     "localize",
     "model_card",
+    "mosaic",
     "read_colmap_model",
     "stitch",
 ]
