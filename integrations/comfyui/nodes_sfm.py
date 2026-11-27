@@ -68,11 +68,11 @@ class Retrieval(_Node):
         return cls.runs(mid)
 
 
-def _backend_error(backend: str) -> str:
-    """Why SfM cannot run on `backend` ("" if it can); the old names of the other nodes' list are mapped first."""
+def _backend_error(backend: str, node: str = "SfM") -> str:
+    """Why `node` cannot run on `backend` ("" if it can); the old names of the other nodes' list are mapped first."""
     backend = _OLD_BACKENDS.get(backend, backend)
     if backend == "mlx":
-        return "backend: SfM has no MLX path (its matching and RANSAC run in PyTorch); pick auto or portable"
+        return f"backend: {node} has no MLX path (its matching and geometry run in PyTorch); pick auto or portable"
     if backend not in BACKENDS:
         return f"backend must be one of {', '.join(BACKENDS)}, got {backend!r}"
     return ""
