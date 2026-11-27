@@ -139,6 +139,18 @@
      "type": "STRING",
      "links": [],
      "slot_index": 1
+    },
+    {
+     "name": "homography",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 2
+    },
+    {
+     "name": "pose",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 3
     }
    ],
    "properties": {},
@@ -149,7 +161,8 @@
     "auto",
     2000,
     150,
-    1
+    1,
+    0.0
    ]
   },
   {
@@ -224,6 +237,18 @@
      "type": "STRING",
      "links": [],
      "slot_index": 1
+    },
+    {
+     "name": "homography",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 2
+    },
+    {
+     "name": "pose",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 3
     }
    ],
    "properties": {},
@@ -234,7 +259,8 @@
     "auto",
     2000,
     150,
-    1
+    1,
+    0.0
    ]
   },
   {

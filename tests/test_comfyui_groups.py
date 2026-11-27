@@ -190,11 +190,17 @@ def test_geometry_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
             return SimpleNamespace(verify=lambda: verified)
 
     monkeypatch.setattr(geo, "load", lambda *_a, **_k: Matcher())
-    shown, info = geo.Match().run(image1=a, image2=b, max_matches=100, max_lines=10, line_width=1, **base)
+    shown, info, homography, pose = geo.Match().run(
+        image1=a, image2=b, max_matches=100, max_lines=10, line_width=1, focal=30.0, **base
+    )
     assert shown.shape == (1, 20, 44, 3)  # side by side, as tall as the taller image
     got = json.loads(info)[0]
     assert got["inliers"] == [True, True, False]
     assert got["ok"] is True
+    assert json.loads(homography)[0]["ok"] is False  # three matches: no model, no crash
+    assert json.loads(pose)[0]["ok"] is False
+    _, _, _, no_pose = geo.Match().run(image1=a, image2=b, max_matches=100, max_lines=10, line_width=1, **base)
+    assert json.loads(no_pose) == [None]  # no focal length: no pose
 
     def too_few() -> Any:
         msg = "too few matches"
@@ -202,7 +208,7 @@ def test_geometry_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
 
     failing = SimpleNamespace(verify=too_few, matches=lambda: (pts1[:2], pts2[:2]))
     monkeypatch.setattr(Matcher, "__call__", lambda *_: failing)
-    _, info = geo.Match().run(image1=a, image2=b, max_matches=100, max_lines=10, line_width=1, **base)
+    _, info, *_ = geo.Match().run(image1=a, image2=b, max_matches=100, max_lines=10, line_width=1, **base)
     failed = json.loads(info)[0]
     assert failed.keys() == got.keys()  # the same keys on success and failure
     assert (failed["ok"], failed["error"], got["error"]) == (False, "too few matches", None)
@@ -884,7 +890,7 @@ def _video(pack: Any, monkeypatch: pytest.MonkeyPatch, loads: list[Any] | None =
 
 def test_video_nodes_inputs(pack: Any) -> None:  # noqa: F811
     """The three video nodes: commercial defaults in both packs, no mlx backend, a tooltip on every input."""
-    for key in ("TrackSegment", "TrackPoses", "Anonymize"):
+    for key in ("TrackObjects", "TrackSegment", "TrackPoses", "Anonymize"):
         node, com = pack.NODE_CLASS_MAPPINGS[f"Fastforks{key}"], pack.commercial.NODE_CLASS_MAPPINGS[f"Fastforks{key}"]
         spec = node.INPUT_TYPES()
         assert all("tooltip" in opts for part in spec.values() for _, opts in part.values()), key
@@ -1901,3 +1907,172 @@ def test_photo_nodes_edge_cases(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_
     monkeypatch.setattr(mod, "restoration", None)  # never reached
     with pytest.raises(InterruptedError):
         mod.MergePhotos().run(merge="burst", align="none", **kw)
+
+
+def test_match_homography_and_pose(pack: Any) -> None:  # noqa: F811
+    """Match's homography and pose outputs on matches of a known planar shift and camera."""
+    geo = pack.nodes_geometry if hasattr(pack, "nodes_geometry") else pack.nodes.nodes_geometry
+    gen = torch.Generator().manual_seed(0)
+    p1 = torch.rand(60, 2, generator=gen) * 100
+    p2 = p1 + torch.tensor([5.0, 3.0])
+    frame = torch.zeros(3, 100, 120)
+    h, no_pose = geo._planar(p1, p2, frame, 0.0)
+    assert (h["ok"], h["inliers"], no_pose) == (True, 60, None)
+    assert torch.allclose(
+        torch.as_tensor(h["H"]).clone() @ torch.tensor([10.0, 10.0, 1.0]), torch.tensor([15.0, 13.0, 1.0]), atol=1e-2
+    )
+    _, pose = geo._planar(p1, p2, frame, 100.0)
+    assert pose is not None and set(pose) >= {"R", "t", "ok"}  # noqa: PT018
+
+
+def test_las_exports(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """RegisterClouds format las writes a LAS file; Multiview has las as an export."""
+    pytest.importorskip("laspy")
+    geo = pack.nodes_geometry if hasattr(pack, "nodes_geometry") else pack.nodes.nodes_geometry
+    fp = sys.modules["folder_paths"]
+    monkeypatch.setattr(fp, "get_output_directory", lambda: str(tmp_path / "out"), raising=False)
+    monkeypatch.setattr(fp, "get_input_directory", lambda: str(tmp_path / "in"), raising=False)
+    monkeypatch.setattr(
+        sys.modules["comfy.model_management"], "get_torch_device", lambda: torch.device("cpu"), raising=False
+    )
+    (tmp_path / "in").mkdir()
+    cloud = torch.rand(300, 3, generator=torch.Generator().manual_seed(0))
+    fastforks.stereo.geometry.write_ply(tmp_path / "in" / "a.ply", cloud)
+    _, path = geo.RegisterClouds().run(
+        source_file="a.ply", target_file="a.ply", mode="icp", voxel=0.05, filename_prefix="reg/scan", format="las"
+    )
+    assert path.endswith(".las")
+    assert Path(path).read_bytes()[:4] == b"LASF"
+    assert "las" in geo.Multiview.EXPORTS
+
+
+def test_track_objects_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Track objects: boxes drawn per frame, JSON rows with ids, class names and the held flag."""
+    from fastforks.detection._video import FrameTracks  # noqa: PLC0415
+
+    mod = _video(pack, monkeypatch)
+    seen = {}
+    empty = ObjectTracks(
+        torch.zeros(0, dtype=torch.long), torch.zeros(0, 4), torch.zeros(0), torch.zeros(0, dtype=torch.long)
+    )
+    one = ObjectTracks(torch.tensor([4]), torch.tensor([[1.0, 1, 4, 3]]), torch.tensor([0.9]), torch.tensor([0]))
+    per_frame = [FrameTracks(one, empty), FrameTracks(empty, one)]
+
+    def track(clip: Any, det: Any, **kw: Any) -> list[Any]:
+        seen.update(kw, n=clip.shape[0], det=det.label)
+        return per_frame
+
+    monkeypatch.setattr(mod, "track_clip", track)
+    monkeypatch.setattr(mod, "query", lambda _d, names: (names, None))
+    kw = {"detector": "d", "backend": "auto", "dtype": "auto", "score_threshold": 0.3, "hold": 5, "line_width": 1}
+    frames = torch.zeros(2, 6, 8, 3)
+    preview, js = mod.TrackObjects().run(frames=frames, classes="person, dog", **kw)
+    assert (seen["n"], seen["det"], seen["text"], seen["hold"]) == (2, "d", ["person", "dog"], 5)
+    assert preview.shape == (2, 6, 8, 3)
+    assert preview[0].sum() > 0  # the box is drawn
+    rows = json.loads(js)
+    assert [(r["id"], r["class_name"], r["held"]) for f in rows for r in f] == [
+        (4, "person", False),
+        (4, "person", True),
+    ]
+    with pytest.raises(ValueError, match="name the classes"):
+        mod.TrackObjects().run(frames=frames, classes=" , ", **kw)
+
+
+def test_retrieve_images_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Retrieve similar images: top_k of a batch (itself, or a gallery) and pairs, as JSON indices."""
+    sfm_mod = pack.nodes_sfm if hasattr(pack, "nodes_sfm") else pack.nodes.nodes_sfm
+    _bars(monkeypatch)
+
+    class Describe:
+        device = torch.device("cpu")
+
+        def __call__(self, x: torch.Tensor) -> Any:
+            v = torch.tensor([float(x.mean() > 0.5), float(x.mean() <= 0.5)]) + 0.01 * x.mean()
+            return SimpleNamespace(descriptor=v / v.norm())
+
+    monkeypatch.setattr(sfm_mod, "load", lambda *_a, **_k: Describe())
+    kw = {"model": "m", "backend": "auto", "dtype": "auto"}
+    dark, light = torch.full((1, 4, 4, 3), 0.1), torch.full((1, 4, 4, 3), 0.9)
+    batch = torch.cat([dark, light, dark * 1.1, light * 0.95])
+    (js,) = sfm_mod.RetrieveImages().run(image=batch, mode="top_k", k=1, **kw)
+    assert [r[0] for r in json.loads(js)["index"]] == [2, 3, 0, 1]
+    (js,) = sfm_mod.RetrieveImages().run(image=dark, gallery=batch, mode="top_k", k=99, **kw)
+    assert len(json.loads(js)["index"][0]) == 4  # k cut to the gallery
+    (js,) = sfm_mod.RetrieveImages().run(image=batch, mode="pairs", k=1, **kw)
+    assert [0, 2] in json.loads(js)["pairs"]
+    with pytest.raises(ValueError, match="leave gallery"):
+        sfm_mod.RetrieveImages().run(image=batch, gallery=batch, mode="pairs", k=1, **kw)
+    assert "FastforksRetrieveImages" in pack.commercial.NODE_CLASS_MAPPINGS
+
+
+def test_volume_interactive_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """Click segmentation: points go to one session in order; the mask is written and previewed."""
+    vol_mod = pack.nodes_volume if hasattr(pack, "nodes_volume") else pack.nodes.nodes_volume
+    fp = sys.modules["folder_paths"]
+    monkeypatch.setattr(fp, "get_output_directory", lambda: str(tmp_path / "out"), raising=False)
+    monkeypatch.setattr(fp, "get_input_directory", lambda: str(tmp_path / "in"), raising=False)
+    (tmp_path / "in").mkdir()
+    (tmp_path / "in" / "ct.nii.gz").touch()
+    vol = np.random.default_rng(0).uniform(-500, 500, (6, 8, 8)).astype(np.float32)
+    monkeypatch.setattr(vol_mod.volume, "read_nifti", lambda p: (vol, SimpleNamespace(path=str(p))))
+    written = {}
+    monkeypatch.setattr(
+        vol_mod.volume, "write_nifti", lambda p, m, meta: (written.update(mask=m, meta=meta), Path(p).write_text("nii"))
+    )
+    clicks: list[Any] = []
+
+    class Session:
+        def add_point(self, point: Any, *, positive: bool) -> Any:
+            clicks.append((point, positive))
+            mask = torch.zeros(6, 8, 8, dtype=torch.bool)
+            mask[3, 2:5, 2:5] = True
+            return SimpleNamespace(mask=mask)
+
+    monkeypatch.setattr(vol_mod, "load", lambda *_a, **_k: SimpleNamespace(session=lambda _x: Session()))
+    kw = {
+        "model": "m",
+        "backend": "auto",
+        "dtype": "auto",
+        "filename_prefix": "fastforks/mask",
+        "preview_slice": "most_labelled",
+    }
+    path, shown = vol_mod.VolumeInteractive().run(
+        volume_path="ct.nii.gz", points="3,3,3; 3,4,4", negative_points="0,0,0", **kw
+    )
+    assert clicks == [((3.0, 3.0, 3.0), True), ((3.0, 4.0, 4.0), True), ((0.0, 0.0, 0.0), False)]
+    assert Path(path) == tmp_path / "out" / "fastforks" / "mask_00001.nii.gz"
+    assert written["mask"].dtype == torch.uint8
+    assert shown.shape == (1, 8, 8, 3)
+    with pytest.raises(ValueError, match="at least one voxel"):
+        vol_mod.VolumeInteractive().run(volume_path="ct.nii.gz", points="", **kw)
+    with pytest.raises(ValueError, match="z,y,x"):
+        vol_mod.VolumeInteractive().run(volume_path="ct.nii.gz", points="1,2", **kw)
+
+
+def test_gaussians_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """Gaussian splats: the model's Gaussians are written as .ply in the output folder; a model without them fails."""
+    scene = pack.nodes_scene if hasattr(pack, "nodes_scene") else pack.nodes.nodes_scene
+    fp = sys.modules["folder_paths"]
+    monkeypatch.setattr(fp, "get_output_directory", lambda: str(tmp_path / "out"), raising=False)
+    _bars(monkeypatch)
+    gaussians = SimpleNamespace(save=lambda p: Path(p).write_text("ply"))
+    result = SimpleNamespace(gaussians=gaussians, depth=torch.rand(2, 4, 4))
+
+    class Model:
+        device = torch.device("cpu")
+
+        def __call__(self, _views: Any, *, reference: int) -> Any:  # noqa: ARG002
+            return result
+
+    monkeypatch.setattr(scene, "load", lambda *_a, **_k: Model())
+    kw = {"model": "m", "backend": "auto", "dtype": "auto", "filename_prefix": "fastforks/splat"}
+    images = torch.rand(2, 4, 4, 3)
+    path, depth, _ = scene.Gaussians().run(images=images, reference_view=1, **kw)
+    assert Path(path) == tmp_path / "out" / "fastforks" / "splat_00001.ply"
+    assert depth.shape == (2, 4, 4, 3)
+    with pytest.raises(ValueError, match="reference_view"):
+        scene.Gaussians().run(images=images, reference_view=2, **kw)
+    result.gaussians = None
+    with pytest.raises(ValueError, match="no Gaussians"):
+        scene.Gaussians().run(images=images, reference_view=0, **kw)

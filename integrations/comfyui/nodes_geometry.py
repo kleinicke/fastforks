@@ -35,16 +35,46 @@ def _folder(kind: str) -> str:
     return str(folder_paths.get_output_directory() if kind == "output" else folder_paths.get_input_directory())
 
 
+def _planar(
+    p1: torch.Tensor, p2: torch.Tensor, frame: torch.Tensor, focal: float
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """The homography and (with a focal length) the relative pose of one pair of matches; failures give ok False."""
+    from fastforks.matching import estimate_homography, estimate_pose  # noqa: PLC0415 - the node's only use
+
+    try:
+        h = estimate_homography(p1, p2)
+        homography = {"H": h.H, "inliers": int(h.inliers.sum()), "ok": bool(h.ok)}
+    except fastforks.FastforksError as e:
+        homography = {"H": None, "inliers": 0, "ok": False, "error": str(e)}
+    if focal <= 0:
+        return homography, None
+    height, width = int(frame.shape[-2]), int(frame.shape[-1])
+    k = p1.new_tensor([[focal, 0, width / 2], [0, focal, height / 2], [0, 0, 1]])
+    try:
+        r = estimate_pose(p1, p2, k, k)
+        pose = {"R": r.R, "t": r.t, "inliers": int(r.inliers.sum()), "ok": bool(r.ok)}
+    except fastforks.FastforksError as e:
+        pose = {"R": None, "t": None, "inliers": 0, "ok": False, "error": str(e)}
+    return homography, pose
+
+
 class Match(_Node):
     """Matches between two images (RoMa, LoFTR, LightGlue, ...) drawn as lines, and as JSON for further use."""
 
     DESCRIPTION = (
         "Matches of image 1 in image 2, verified with a fundamental matrix: the pair side by side with the inliers"
         " green and the outliers red, and per pair JSON with the points (pixels of each image), scores, inlier flags"
-        " and the matrix."
+        " and the matrix. The homography output is the planar transform image 1 to 2 (RANSAC on the matches); with a"
+        " focal length the pose output is the relative camera pose (essential matrix, unit translation)."
     )
-    RETURN_TYPES = ("IMAGE", "STRING")
-    RETURN_NAMES = ("preview", "matches")
+    RETURN_TYPES = ("IMAGE", "STRING", "STRING", "STRING")
+    RETURN_NAMES = ("preview", "matches", "homography", "pose")
+    OUTPUT_TOOLTIPS = (
+        _PREVIEW_TIP,
+        "JSON list (one per pair): points, scores, inlier flags, fundamental matrix.",
+        "JSON list (one per pair): {H: 3x3 with x2 ~ H x1 in pixels, inliers (count), ok}.",
+        "JSON list (one per pair): {R, t (unit), inliers (count), ok}, or null without a focal length.",
+    )
     TASK = "matching"
     DEFAULT = "romav2"
     TAKES = frozenset({"image1", "image2"})
@@ -64,7 +94,20 @@ class Match(_Node):
                 "max_matches": ("INT", {"default": 2000, "min": 8, "max": 20000, "tooltip": n_tip}),
                 "max_lines": ("INT", {"default": 150, "min": 1, "max": 5000, "tooltip": "Lines drawn per pair."}),
                 "line_width": ("INT", {"default": 1, "min": 1, "max": 16}),
-            }
+            },
+            "optional": {
+                "focal": (
+                    "FLOAT",
+                    {
+                        "default": 0.0,
+                        "min": 0.0,
+                        "max": 1e5,
+                        "step": 1.0,
+                        "tooltip": "Focal length in pixels of both images (principal point at the centre) for the"
+                        " pose output; 0: no pose.",
+                    },
+                ),
+            },
         }
 
     def run(  # noqa: PLR0913 - the node's inputs
@@ -78,7 +121,8 @@ class Match(_Node):
         max_matches: int,
         max_lines: int,
         line_width: int,
-    ) -> tuple[torch.Tensor, str]:
+        focal: float = 0.0,
+    ) -> tuple[torch.Tensor, str, str, str]:
         """Match every pair (image 2 may be a single image used for all of image 1)."""
         if image2.shape[0] == 1 and image1.shape[0] > 1:
             image2 = image2.expand(image1.shape[0], -1, -1, -1)
@@ -88,7 +132,7 @@ class Match(_Node):
         m = load(model, backend, dtype)
         sparse = m.sparse  # ty: ignore[unresolved-attribute]
 
-        def one(i: int) -> tuple[torch.Tensor, dict[str, Any]]:
+        def one(i: int) -> tuple[torch.Tensor, dict[str, Any], dict[str, Any], dict[str, Any] | None]:
             a, b = convert.frame(image1, i, m.device), convert.frame(image2, i, m.device)
             r = m(a, b)
             try:
@@ -98,7 +142,7 @@ class Match(_Node):
                 none = p1.new_zeros(p1.shape[0], dtype=torch.bool)
                 shown = convert.draw_matches(a, b, p1, p2, none, max_lines=max_lines, width=line_width)
                 info = {"points1": p1, "points2": p2, "scores": [], "inliers": none, "inlier_ratio": 0.0}
-                return shown, {**info, "fundamental": None, "ok": False, "error": str(e)}
+                return shown, {**info, "fundamental": None, "ok": False, "error": str(e)}, *_planar(p1, p2, a, focal)
             shown = convert.draw_matches(a, b, v.points1, v.points2, v.inliers, max_lines=max_lines, width=line_width)
             info = {
                 "points1": v.points1,
@@ -110,11 +154,18 @@ class Match(_Node):
                 "ok": bool(v.geometry.ok),
                 "error": None,
             }
-            return shown, info
+            return shown, info, *_planar(v.points1, v.points2, a, focal)
 
         out = each(image1.shape[0], one)
-        return convert.to_image([o[0] for o in out], _out_device()), convert.to_json([o[1] for o in out])
+        return (
+            convert.to_image([o[0] for o in out], _out_device()),
+            convert.to_json([o[1] for o in out]),
+            convert.to_json([o[2] for o in out]),
+            convert.to_json([o[3] for o in out]),
+        )
 
+
+_CLOUDS = ("ply", "las")  # Multiview exports that are one point cloud file
 
 _REFERENCE_TIP = (
     "Index of the view (0-based, in the image batch) whose camera is the world frame: identity pose at the origin."
@@ -138,7 +189,7 @@ class Multiview(_Node):
     COMMERCIAL_DEFAULT = "mapanything-apache"
     TAKES = frozenset({"images"})
     OUTPUT_NODE = True
-    EXPORTS = ("ply", "colmap_scene", "nerfstudio_scene", "none")
+    EXPORTS = ("ply", "las", "colmap_scene", "nerfstudio_scene", "none")
 
     @classmethod
     def lists(cls, mid: str) -> bool:
@@ -156,7 +207,13 @@ class Multiview(_Node):
                     "INT",
                     {"default": 0, "min": 0, "max": 4096, "tooltip": _REFERENCE_TIP},
                 ),
-                "export": (list(cls.EXPORTS), {"default": "ply"}),
+                "export": (
+                    list(cls.EXPORTS),
+                    {
+                        "default": "ply",
+                        "tooltip": "ply / las: the coloured point cloud (las needs laspy); scenes: cameras + images.",
+                    },
+                ),
                 "filename_prefix": ("STRING", {"default": "fastforks/scene"}),
             }
         }
@@ -194,9 +251,9 @@ class Multiview(_Node):
         if export != "none":
             prefix = convert.output_prefix(filename_prefix, "fastforks/scene")
             base = convert.unique_path(
-                Path(_folder("output")) / prefix.parent, prefix.name, ".ply" if export == "ply" else ""
+                Path(_folder("output")) / prefix.parent, prefix.name, f".{export}" if export in _CLOUDS else ""
             )
-            if export == "ply":
+            if export in _CLOUDS:
                 r.save(base)
             else:
                 r.save_scene(base, export.removesuffix("_scene"))
@@ -310,13 +367,26 @@ class RegisterClouds(_Node):
                 ),
                 "filename_prefix": (
                     "STRING",
-                    {"default": "fastforks/registered", "tooltip": "Name of the merged PLY in the output folder."},
+                    {"default": "fastforks/registered", "tooltip": "Name of the merged cloud in the output folder."},
                 ),
-            }
+            },
+            "optional": {
+                "format": (
+                    ["ply", "las", "laz"],
+                    {"default": "ply", "tooltip": "File format of the merged cloud (las / laz need laspy; laz lazrs)."},
+                ),
+            },
         }
 
-    def run(
-        self, *, source_file: str, target_file: str, mode: str, voxel: float, filename_prefix: str
+    def run(  # noqa: PLR0913 - the node's inputs
+        self,
+        *,
+        source_file: str,
+        target_file: str,
+        mode: str,
+        voxel: float,
+        filename_prefix: str,
+        format: str = "ply",  # noqa: A002 - the input's name
     ) -> tuple[str, str]:
         """Register the clouds and write the merged PLY."""
         src, src_rgb = geometry.read_ply(convert.resolve_path(source_file, "source_file"))
@@ -337,10 +407,12 @@ class RegisterClouds(_Node):
             "matches": int(reg.matches),
         }
         prefix = convert.output_prefix(filename_prefix, "fastforks/registered")
-        file = convert.unique_path(Path(_folder("output")) / prefix.parent, prefix.name, ".ply")
+        file = convert.unique_path(Path(_folder("output")) / prefix.parent, prefix.name, f".{format}")
         moved = reg.apply(src.to(reg.R.device)).cpu()
         colors = None if src_rgb is None or tgt_rgb is None else torch.cat([src_rgb, tgt_rgb])
-        geometry.write_ply(file, torch.cat([moved, tgt.float()]), colors, frame="target")
+        (geometry.write_ply if format == "ply" else geometry.write_las)(
+            file, torch.cat([moved, tgt.float()]), colors, frame="target"
+        )
         return convert.to_json(out), str(file)
 
 

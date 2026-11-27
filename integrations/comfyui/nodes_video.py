@@ -9,7 +9,9 @@ import torch
 
 import fastforks
 from fastforks._core import registry
+from fastforks.depth._api import Clip
 from fastforks.detection._tracks import LOW_SCORE
+from fastforks.detection._video import as_frames, names_list, query, track_clip, track_rows
 from fastforks.pose import anonymize, track_poses
 from fastforks.promptable_segmentation import segment_instances
 
@@ -263,6 +265,93 @@ class TrackSegment(_Tracking):
         return _images(out), mask.float().to(_out_device()), convert.to_json(r.to_list())
 
 
+class TrackObjects(_Tracking):
+    """The boxes of every object of the named classes in every frame of a video, with a stable id per object."""
+
+    DESCRIPTION = (
+        "Finds the named classes in every frame (an open-vocabulary detector for any text, a COCO one for its"
+        " classes) and links the boxes into tracks (ByteTrack, one id per object). A track the detector misses keeps"
+        " its predicted box for up to hold frames. Outputs: the frames with each track's box and id, and the tracks"
+        " as JSON (no segmentation: see Track and segment for masks)."
+    )
+    RETURN_TYPES = ("IMAGE", "STRING")
+    RETURN_NAMES = ("preview", "tracks")
+    OUTPUT_TOOLTIPS = (
+        "The frames with each track's box and id in its own colour.",
+        "JSON: one list per frame of {id, box [x1, y1, x2, y2 pixels], score, class_name, held}.",
+    )
+    NAME = "Track objects"
+    DROPDOWNS = {"detector": TrackDetector}  # noqa: RUF012
+
+    @classmethod
+    def VALIDATE_INPUTS(  # noqa: N802 - ComfyUI's name  # ty: ignore[invalid-method-override]
+        cls, detector: str | None = None, backend: str | None = None
+    ) -> bool | str:
+        """The detector dropdown and the backend (no MLX)."""
+        return cls._check(backend, {"detector": detector})
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
+        """ComfyUI inputs."""
+        models = cls._models(
+            {"detector": "Finds the objects in every frame (Grounding DINO, OWLv2: any text; else its classes)."}
+        )
+        return {
+            "required": {
+                "frames": ("IMAGE", {"tooltip": _FRAMES_TIP}),
+                "classes": (
+                    "STRING",
+                    {"default": "person", "tooltip": "Comma-separated class names, e.g. 'person, dog'."},
+                ),
+                **models,
+                "score_threshold": (
+                    "FLOAT",
+                    {"default": 0.3, "min": 0.01, "max": 0.99, "step": 0.01, "tooltip": _THRESHOLD_TIP},
+                ),
+                "hold": (
+                    "INT",
+                    {"default": 5, "min": 0, "max": 300, "tooltip": "Frames a missed object keeps its box; 0: none."},
+                ),
+                "line_width": ("INT", {"default": 2, "min": 1, "max": 16, "tooltip": "Box line width in pixels."}),
+            }
+        }
+
+    def run(  # noqa: PLR0913 - the node's inputs
+        self,
+        *,
+        frames: torch.Tensor,
+        classes: str,
+        detector: str,
+        backend: str,
+        dtype: str,
+        score_threshold: float,
+        hold: int,
+        line_width: int,
+    ) -> tuple[torch.Tensor, str]:
+        """Track the objects of the clip."""
+        _frames_check(frames)
+        names = names_list(classes)
+        if names is None:
+            msg = 'classes: name the classes to track, e.g. "person, dog"'
+            raise ValueError(msg)
+        det = self._load(detector, backend, dtype)
+        _mm().throw_exception_if_processing_interrupted()
+        with node_errors():
+            text, keep = query(det, names)
+            clip = Clip(as_frames(_Frames(frames)), det.device)
+            per_frame = track_clip(clip, det, text=text, keep=keep, score_threshold=score_threshold, hold=hold)
+        class_names = tuple(names) if text is not None else tuple(getattr(det, "class_names", ()))
+        rows, shown = [], []
+        for t, ft in enumerate(per_frame):
+            both = ft.both()
+            frame = [{**r, "held": k >= len(ft.tracks)} for k, r in enumerate(track_rows(both, class_names))]
+            rows.append(frame)
+            shown.append(
+                convert.draw_boxes(_chw(frames[t : t + 1])[0].float(), both.boxes, both.ids.tolist(), width=line_width)
+            )
+        return _images(shown), convert.to_json(rows)
+
+
 class TrackPoses(_Tracking):
     """The keypoints of every person in every frame of a video, with a stable id per person, smoothed over time."""
 
@@ -503,6 +592,7 @@ class Anonymize(_Tracking):
 
 
 NODES = (
+    ("TrackObjects", TrackObjects, "Track objects ({pack})"),
     ("TrackSegment", TrackSegment, "Track and segment objects ({pack})"),
     ("TrackPoses", TrackPoses, "Track poses ({pack})"),
     ("Anonymize", Anonymize, "Anonymize faces ({pack})"),

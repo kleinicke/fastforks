@@ -334,7 +334,75 @@ class VideoScene(_Node):
         return depth, cameras, scene_path, mesh_path, file_3d(mesh_path) if mesh_path else None
 
 
+class Gaussians(_Node):
+    """A 3D Gaussian splatting scene from unposed photos (AnySplat), written as a .ply for splat viewers."""
+
+    DESCRIPTION = (
+        "Treats the image batch as views of one scene and predicts the 3D Gaussians of the scene in one forward pass"
+        " (feed-forward splatting, no training): written as a standard 3DGS .ply (SuperSplat, gsplat, 3DGS viewers) in"
+        " ComfyUI's output folder, with the depth maps and the model_3d output for ComfyUI's 3D viewer nodes."
+    )
+    RETURN_TYPES = ("STRING", "IMAGE", "FILE_3D")
+    RETURN_NAMES = ("path", "depth", "model_3d")
+    OUTPUT_TOOLTIPS = (
+        "The .ply in ComfyUI's output folder (x y z, f_dc / f_rest SH colour, logit opacity, log scale, quaternion).",
+        "A 0-1 gray preview (near = white), one scale for all views: not metric values.",
+        "The splat file for 3D viewer nodes that read .ply.",
+    )
+    TASK = "multiview"
+    DEFAULT = "anysplat"
+    TAKES = frozenset({"images"})
+    OUTPUT_NODE = True
+
+    @classmethod
+    def lists(cls, mid: str) -> bool:
+        """The splatting models that need nothing but the images."""
+        return "gaussians" in fastforks.model_card(mid).outputs and cls.runs(mid)
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
+        """ComfyUI inputs."""
+        return {
+            "required": {
+                "images": ("IMAGE", {"tooltip": "The views of one scene, all the same size (a batch)."}),
+                **common(cls),
+                "reference_view": ("INT", {"default": 0, "min": 0, "max": 4096, "tooltip": _REFERENCE_TIP}),
+                "filename_prefix": ("STRING", {"default": "fastforks/splat"}),
+            }
+        }
+
+    def run(  # noqa: PLR0913 - the node's inputs
+        self,
+        *,
+        images: torch.Tensor,
+        model: str,
+        backend: str,
+        dtype: str,
+        reference_view: int,
+        filename_prefix: str,
+    ) -> tuple[str, torch.Tensor, object]:
+        """Predict the Gaussians and write the .ply."""
+        m = load(model, backend, dtype)
+        n = images.shape[0]
+        if reference_view >= n:
+            msg = f"reference_view: {reference_view} is not one of the {n} views of the batch; pick 0 to {n - 1}"
+            raise ValueError(msg)
+        _mm().throw_exception_if_processing_interrupted()
+        with node_errors():
+            r = m(convert.frames(images, 0, n, m.device), reference=reference_view)
+        if r.gaussians is None:
+            msg = f"{model} returned no Gaussians: pick a splatting model (AnySplat)"
+            raise ValueError(msg)
+        prefix = convert.output_prefix(filename_prefix, "fastforks/splat")
+        out = convert.unique_path(Path(_folder("output")) / prefix.parent, prefix.name, ".ply")
+        r.gaussians.save(out)
+        stack = convert.depth_image(r.depth, None)
+        maps = [stack[:, i] for i in range(stack.shape[1])]
+        return str(out), convert.to_image(maps, _out_device()), file_3d(str(out))
+
+
 NODES = (
     ("MultiviewMesh", MultiviewMesh, "Multi-view mesh ({pack})"),
+    ("Gaussians", Gaussians, "Gaussian splats from photos ({pack})"),
     ("VideoScene", VideoScene, "Video to 3D scene ({pack})"),
 )

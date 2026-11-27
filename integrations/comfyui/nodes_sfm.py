@@ -6,6 +6,9 @@ import functools
 from pathlib import Path
 from typing import Any
 
+import torch
+
+from fastforks import retrieval as retrieval_task
 from fastforks.matching import sfm
 
 from . import convert
@@ -16,6 +19,7 @@ from .nodes import (
     DTYPES,
     _mm,
     _Node,
+    common,
     labels,
     load,
     model_id,
@@ -214,4 +218,88 @@ class SfM(_Node):
         return str(stats.model), convert.to_json(info)
 
 
-NODES = (("SfM", SfM, "Structure from motion ({pack})"),)
+class RetrieveImages(_Node):
+    """The most similar images of a batch, or of a gallery for each query image (place recognition)."""
+
+    DESCRIPTION = (
+        "Describes every image with a retrieval model (MegaLoc, DINOv2, ...) and searches the descriptors. top_k: for"
+        " each image of the batch the k most similar images of the gallery (without a gallery: of the batch itself,"
+        " leaving out the image). pairs: the image pairs to match of the batch (each image with its k nearest). Output:"
+        " JSON with the indices (0-based in the batch / gallery) and the cosine similarities."
+    )
+    RETURN_TYPES = ("STRING",)
+    RETURN_NAMES = ("index",)
+    OUTPUT_TOOLTIPS = (
+        "JSON: top_k {index [[gallery image of each rank] per query], scores}; pairs {pairs [[i, j], ...]} (i < j).",
+    )
+    TASK = "retrieval"
+    DEFAULT = "megaloc"
+    TAKES = _IMAGE
+    MODES = ("top_k", "pairs")
+
+    @classmethod
+    def lists(cls, mid: str) -> bool:
+        """The models that run on one image."""
+        return cls.runs(mid)
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
+        """ComfyUI inputs."""
+        return {
+            "required": {
+                "image": ("IMAGE", {"tooltip": "The query images (top_k) or the images to pair (pairs)."}),
+                **common(cls),
+                "mode": (list(cls.MODES), {"default": "top_k", "tooltip": "top_k: neighbours of each image; pairs."}),
+                "k": (
+                    "INT",
+                    {"default": 5, "min": 1, "max": 1000, "tooltip": "Neighbours per image (cut to the size)."},
+                ),
+            },
+            "optional": {
+                "gallery": ("IMAGE", {"tooltip": "top_k: the images to search (default: the query batch itself)."}),
+            },
+        }
+
+    def run(  # noqa: PLR0913 - the node's inputs
+        self,
+        *,
+        image: torch.Tensor,
+        model: str,
+        backend: str,
+        dtype: str,
+        mode: str,
+        k: int,
+        gallery: torch.Tensor | None = None,
+    ) -> tuple[str]:
+        """Search the descriptors."""
+        if mode == "pairs" and gallery is not None:
+            msg = "pairs matches the images of one batch: leave gallery unconnected"
+            raise ValueError(msg)
+        m = load(model, backend, dtype)
+        _mm().throw_exception_if_processing_interrupted()
+
+        def describe(batch: torch.Tensor) -> torch.Tensor:
+            return torch.stack([m(convert.frame(batch, i, m.device)).descriptor for i in range(batch.shape[0])])
+
+        with node_errors():
+            query = describe(image)
+            if mode == "pairs":
+                if query.shape[0] < 2:  # noqa: PLR2004 - a pair needs two images
+                    msg = "pairs needs at least 2 images in the batch"
+                    raise ValueError(msg)
+                out: dict[str, Any] = {"pairs": retrieval_task.pairs(query, k=min(k, query.shape[0] - 1))}
+            else:
+                base = describe(gallery) if gallery is not None else None
+                n = (query if base is None else base).shape[0] - (base is None)
+                if n < 1:
+                    msg = "top_k needs at least 2 images (or a gallery)"
+                    raise ValueError(msg)
+                scores, index = retrieval_task.top_k(query, base, k=min(k, n))
+                out = {"index": index, "scores": scores}
+        return (convert.to_json(out),)
+
+
+NODES = (
+    ("SfM", SfM, "Structure from motion ({pack})"),
+    ("RetrieveImages", RetrieveImages, "Retrieve similar images ({pack})"),
+)

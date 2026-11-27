@@ -636,7 +636,11 @@ def test_pack_split(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     nodes = pack.nodes
     monkeypatch.setattr(nodes, "upscale_files", list)
     full, commercial = pack.NODE_CLASS_MAPPINGS, pack.commercial.NODE_CLASS_MAPPINGS
-    assert set(commercial) == set(full) - {"FastforksParse", "FastforksVideoMatte"}  # only non-commercial models
+    assert set(commercial) == set(full) - {
+        "FastforksParse",
+        "FastforksVideoMatte",
+        "FastforksVolumeInteractive",
+    }  # only non-commercial models
     assert all(k.startswith("Fastforks") for k in full)
     assert set(pack.NODE_DISPLAY_NAME_MAPPINGS) == set(full)
     assert set(pack.commercial.NODE_DISPLAY_NAME_MAPPINGS) == set(commercial)
@@ -1896,7 +1900,6 @@ NOT_IN_A_NODE = {
         "multi-view stereo: needs known cameras and a depth range, the scene nodes take only images",
     ),
     **dict.fromkeys(("nnfoundation-cnn", "nnfoundation-vit"), "volume encoder: features only, no labels to write"),
-    "nninteractive": "volume segmentation from clicks / boxes: the volume node has no prompt input",
 }
 
 
