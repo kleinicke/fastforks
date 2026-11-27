@@ -49,4 +49,27 @@ DTU scan 24, 10 views at 640x512, RTX 5060 Ti: `fuse` takes 0.18 s on the GPU (3
 The VGGT-1B mesh lies within 3.6 mm (median) of the structured-light scan after a similarity fit of the cameras, the
 mesh fused from the scan's own depth within 0.5 mm.
 
+## Video to posed scene
+
+`multiview.video_scene(model, frames)` poses a video of any length: `multiview.keyframes` keeps the sharpest frame
+per `step` of image motion (default 10 % of the image width, at most `max_gap` frames apart), the model runs on windows
+of `window` keyframes that share `overlap` with the previous one, and each window is moved into the first window's
+frame by a similarity fit on the shared keyframes' depth. Video files are not decoded: extract the frames first.
+
+```python
+from fastforks import multiview
+
+# ffmpeg -i clip.mp4 frames/%05d.png
+model = multiview.load("vggt-1b", device="cuda")
+scene = multiview.video_scene(model, "frames/")   # MultiViewResult, one entry per keyframe; views = frame indices
+scene.save_scene("scene", "colmap")                # images + sparse/0 for gsplat / nerfstudio / COLMAP MVS
+mesh = multiview.fuse(scene)                       # or a dense mesh
+```
+
+The result's maps stay on the CPU, so memory on the GPU is that of one window. Windows drift: TUM RGB-D `fr1_room`
+(1362 frames, 640x480, 229 keyframes) has an absolute trajectory error of 9.1 cm with VGGT-1B (windows of 24, overlap
+12; 44 s and 4.6 GB on an RTX 5060 Ti), against 6.4 cm for lingbot-map on all keyframes at once (12 GB). With
+lingbot-map, which takes up to 1024 views, `window` can cover the whole video. For calibrated, globally consistent
+poses, [structure from motion](../sfm.md) on the keyframe images (`fastforks sfm`) is the alternative.
+
 ::: fastforks.multiview
