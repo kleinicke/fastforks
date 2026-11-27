@@ -152,14 +152,20 @@ json.dumps(pose.to_dict())  # ok, R, t, center, K, num_matches, num_inliers, ref
 ```
 
 `Localizer` describes the reference images once; `matching.localize(photo, model)` does it per call. Check `ok`
-(enough inliers) before using the pose. `matcher="aliked-lightglue"` is about 5 x faster than the default `loma-b`
-and still well under a tenth of a degree on Mip-NeRF 360 garden.
+(enough inliers) before using the pose. Without `K` the query takes the camera of a reference photo with the same
+aspect ratio, else the focal length (0.55 to 2.4 x the long side) with the most inliers. A cropped or zoomed photo,
+or another camera with the same aspect ratio, needs `K`: with the wrong camera the pose is off by degrees while `ok`
+is true.
+
+On Mip-NeRF 360 garden (24 photos held out of a COLMAP model built without them, poses compared with the dataset's
+after a similarity fit): `loma-b` 0.03 degrees and 0.5 % of the camera spacing (median), 1.5 s per photo;
+`matcher="aliked-lightglue"` 0.06 degrees and 1.1 %, 0.27 s. Photos of another scene came back with `ok` false.
 
 ## Change detection
 
 `matching.detect_changes(before, after)` finds what changed between two photos of the same place: `after` is
 aligned onto `before`, each pixel is scored by the feature distance (DINOv2 patches) and the photometric
-difference, both taken where the alignment is certain, an Otsu threshold splits changed from unchanged, and the
+difference, both taken where `after` covers `before`, an Otsu threshold splits changed from unchanged, and the
 connected regions become boxes.
 
 ```python

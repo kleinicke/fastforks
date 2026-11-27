@@ -12,7 +12,9 @@ pose.num_inliers, pose.references  # inlier 2D-3D matches, the reference images 
 The query is matched with its `k` most similar registered images (`retrieval`); every match whose reference end lies
 within `radius` px of a triangulated keypoint of that image becomes a 2D-3D match; `estimate_absolute_pose` (P3P
 RANSAC) solves the pose. Intrinsics: given `K`, else the model's camera of a reference with the query's aspect ratio
-(its distortion is removed from the query points), else a guess (focal length 1.2 x the long side).
+(its distortion is removed from the query points), else a guess: the focal length (0.55 to 2.4 x the long side)
+with the most inliers. A cropped or zoomed photo, or another camera with the same aspect ratio, needs `K`: the model
+camera is then wrong and the pose can be far off while `ok` is true.
 """
 
 from __future__ import annotations
@@ -45,6 +47,7 @@ __all__ = ["Localization", "Localizer", "localize"]
 MIN_OBSERVATIONS = 20  # reference images with fewer triangulated keypoints are not used
 MIN_POSE_INLIERS = 12  # fewer inlier 2D-3D matches and the pose is not trusted (`ok` false)
 GUESS_FOCAL = 1.2  # focal length of a camera without intrinsics, times the long side (hloc / COLMAP's default)
+GUESS_FOCALS = GUESS_FOCAL * 2 ** (np.arange(-9, 9) / 8)  # tried around it (0.55 to 2.4, 9 % steps): most inliers wins
 _ASPECT_TOL = 0.01
 _CHUNK = 1024
 
@@ -59,7 +62,8 @@ class Localization:
         t: `[3]` float64 translation in the model's units.
         K: `[3, 3]` float64 pinhole intrinsics of the query used for the pose (pixels of the query image).
         intrinsics: Where `K` came from: `"given"`, `"model camera <id>"` (the query points were undistorted with
-            that camera) or `"guess"`.
+            that camera; a reference camera of the query's aspect ratio, wrong for a cropped or zoomed photo) or
+            `"guess"` (the focal length of `GUESS_FOCALS` with the most inliers, square pixels, centred).
         num_inliers: Inlier 2D-3D matches.
         points2d: `[N, 2]` float64 query pixels of the 2D-3D matches (as given, before any undistortion).
         points3d: `[N, 3]` float64 their world points.
@@ -188,7 +192,8 @@ class Localizer:
 
         Args:
             query: The photo (any `ImageLike`, one image).
-            K: `[3, 3]` pinhole intrinsics of the query in its pixels; default from the model's cameras or a guess.
+            K: `[3, 3]` pinhole intrinsics of the query in its pixels; default the model camera of the same aspect
+                ratio, else the best of a sweep of focal lengths. Pass it for a cropped or zoomed photo.
             k: Reference images matched (the most similar ones).
             threshold: Inlier threshold of the RANSAC, in query pixels (reprojection error).
             radius: A match counts as 2D-3D when its reference end is within this many pixels (of the reference
@@ -234,7 +239,13 @@ class Localizer:
         p3d, _ = self.model.xyz(ids)
         kq, source, camera = _intrinsics(K, self.model, [self.references[i] for i in refs], (h, w))
         names = [self.references[i].name for i in refs]
-        out = _solve(p2d, p3d, kq, camera, threshold, self.mode)
+        if source == "guess":  # no intrinsics: the focal length with the most inliers
+            tries = [np.array([[f, 0, kq[0, 2]], [0, f, kq[1, 2]], [0, 0, 1]]) for f in GUESS_FOCALS * max(h, w)]
+            outs = [_solve(p2d, p3d, kf, None, threshold, self.mode) for kf in tries]
+            best = max(range(len(tries)), key=lambda i: (outs[i][0], int(outs[i][3].sum())))
+            kq, out = tries[best], outs[best]
+        else:
+            out = _solve(p2d, p3d, kq, camera, threshold, self.mode)
         seconds["pose"] = time.perf_counter() - t0
         ok, r, t, inliers = out
         return Localization(ok, r, t, kq, source, int(inliers.sum()), p2d, p3d, inliers, names, scores, counts, seconds)

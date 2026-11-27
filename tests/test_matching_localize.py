@@ -114,6 +114,10 @@ def test_read_colmap_model_errors(tmp_path: Path) -> None:
     images.write_bytes(images.read_bytes()[:100])
     with pytest.raises(InputError, match="truncated"):
         read_colmap_model(tmp_path)
+    cameras = tmp_path / "sparse" / "0" / "cameras.bin"
+    cameras.write_bytes(cameras.read_bytes()[:30])
+    with pytest.raises(InputError, match=r"truncated or malformed cameras\.bin"):
+        read_colmap_model(tmp_path)
 
 
 class _Matcher:
@@ -169,7 +173,8 @@ def test_localizer_given_and_guessed_intrinsics(tmp_path: Path) -> None:
                     mode="portable", threshold=2.0)  # fmt: skip
     assert pose.intrinsics == "given"
     _check(pose, *QUERY)
-    k3 = np.array([[1.2 * 400, 0, 199.5], [0, 1.2 * 400, 99.5], [0, 0, 1]])  # 2:1, no model camera has it
+    f3 = 1.2 * 2**-0.5 * 400  # a wide lens on a 2:1 photo (no model camera has it): far from the 1.2 x 400 default
+    k3 = np.array([[f3, 0, 199.5], [0, f3, 99.5], [0, 0, 1]])
     pose = localize(np.zeros((200, 400, 3), np.uint8), tmp_path, matcher=_Matcher(k3), retrieval=None,
                     mode="portable", threshold=2.0)  # fmt: skip
     assert pose.intrinsics == "guess"
