@@ -4,7 +4,8 @@ Steps: a face detector (RetinaFace, MIT; YuNet, BSD-3) per image -> each face bo
 scaled down to `blocks` cells across its shorter side and back up (bilinear: blur; nearest: pixelate), blended in
 through a feathered ellipse. `people`: a detection model with instance masks (RF-DETR Seg) whose "person" masks are
 treated the same way, slightly dilated. `video=True` tracks the faces (ByteTrack) and keeps covering a face the
-detector misses for up to `hold` frames at its predicted box, so a face does not flash up in single frames.
+detector misses for up to `hold` frames at its predicted box, so a face seen once does not flash up in single
+frames. A face the detector never finds stays visible: there is no guarantee (recall: docs/usage.md).
 Licence plates are not covered (no plate detector in fastforks yet).
 """
 
@@ -77,7 +78,7 @@ def anonymize(  # noqa: PLR0913 - the images, the models and the look
     ```python
     out = pose.anonymize("street.jpg")  # RetinaFace ResNet-50 (MIT), blurred faces
     out.images[0]  # [3, H, W] uint8
-    out = pose.anonymize("clip/frames", video=True, method="pixelate")  # tracked: no face flashes up
+    out = pose.anonymize("clip/frames", video=True, method="pixelate")  # tracked: held over missed frames
     out = pose.anonymize(photos, people="rf-detr-seg-s-coco")  # whole people too (Apache-2.0)
     ```
 
