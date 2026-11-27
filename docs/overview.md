@@ -798,7 +798,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 ## Volume
 
-11 models; size 200x200.
+12 models; size 200x200.
 
 - Fastest: [`totalsegmentator-total-6mm`](models/volume.md#totalsegmentator) (11.4 ms).
 - Fastest commercially usable: [`totalsegmentator-total-6mm`](models/volume.md#totalsegmentator) (11.4 ms).
@@ -814,5 +814,6 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`nnfoundation-cnn`](models/volume.md#nnfoundation) | yes | 273.6 (200x200) | 247.6 | 231.9 | 1.2x vs original (200x200) | 2325 |
 | [`totalsegmentator-v3-total`](models/volume.md#totalsegmentator) | yes | 2673.1 (200x200) | 2054.4 | 1434.2 | 1.9x vs original (200x200) | 1194 |
 | [`totalsegmentator-total`](models/volume.md#totalsegmentator) | yes | 2614.3 (200x200) | 2049.9 | 1437.1 | 1.8x vs original (200x200) | 1194 |
+| [`totalsegmentator-v3-total-single`](models/volume.md#totalsegmentator) | yes | 2260.8 (200x200) | 2350.8 | 1567.5 | 1.5x vs portable | 3213 |
 | [`totalsegmentator-v3-total-small`](models/volume.md#totalsegmentator) | yes | 3369.8 (200x200) | 3398.1 | 1634.1 | 2.1x vs original (200x200) | 1093 |
 | [`nnfoundation-vit`](models/volume.md#nnfoundation) | yes | – | 1816.2 | 1699.4 (192x192) | 1.1x vs portable | 1510 |

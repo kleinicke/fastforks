@@ -36,6 +36,10 @@ UNVALIDATED: dict[str, tuple[str, ...]] = {
         "portable float16",
         "portable float32",
     ),
+    "totalsegmentator-v3-total-single@1": (
+        "portable float16",
+        "portable float32",
+    ),
     "totalsegmentator-v3-total-small-3mm@1": (
         "portable float16",
         "portable float32",

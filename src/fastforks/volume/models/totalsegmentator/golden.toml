@@ -35,6 +35,11 @@ sha256 = "ce52d0906523ce46b01b24171d822d4b7d429b002ab5d989365ca3c99fcbc7a9"
 upstream = "https://github.com/wasserth/TotalSegmentator@f84c96709727c6be0a5f3ea54b3b77eecdb65157"
 settings = "example_ct centre 96^3 RAS, CPU float32, torch 2.14.1+cu130, nnU-Net https://github.com/MIC-DKFZ/nnUNet@9920db74331c3a8a6813357c9ba4fde5e5104998, TotalSegmentatorPredictor('total_5parts', fast=False, fastest=True, model_size='big')"
 
+[refs."totalsegmentator-v3-total-single@1"]
+sha256 = "a91a94be855e5332d514b813a7cbbd1453c16cad0cb8ddb5398a3ddd6f9f7c3b"
+upstream = "https://github.com/wasserth/TotalSegmentator@f84c96709727c6be0a5f3ea54b3b77eecdb65157"
+settings = "example_ct centre 96^3 RAS, CPU float32, torch 2.14.1+cu130, nnU-Net https://github.com/MIC-DKFZ/nnUNet@9920db74331c3a8a6813357c9ba4fde5e5104998, TotalSegmentatorPredictor('total', fast=False, fastest=False, model_size='big')"
+
 [refs."totalsegmentator-v3-total-small-3mm@1"]
 sha256 = "4e2b65f63afa1817dc90c5a381c9f942a5c0b0126720534ae0177c4b69f5f84d"
 upstream = "https://github.com/wasserth/TotalSegmentator@f84c96709727c6be0a5f3ea54b3b77eecdb65157"
@@ -111,6 +116,15 @@ gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
 date = "2026-11-27"
 mean_px = 0.00059
+p99_px = 0.0
+
+[validated."totalsegmentator-v3-total-single@1"]
+kernels = ["vol_norm@a4dcb5f2cf0e:sm_120"]
+symbols = {"vol_norm" = {"in_apply_h" = "86131efaf25da7dc", "in_apply_residual_h" = "35a4d42e51fcbd38", "in_final_h" = "aece8dac53ada5e3", "in_stats_h" = "82a997d14c583546", "vol_accum_h" = "bc538c3da033f796", "vol_ct_norm_f" = "28503b7e05028a92", "vol_ct_norm_h" = "10adeb528bef26ef", "vol_gaussian_fix_h" = "81bb90e77029a874", "vol_gaussian_h" = "29ecd7a90abe1219", "vol_merge_u8" = "af535658b1fddaaa", "vol_residual_act_h" = "ab2099bd993bdcba", "vol_resize_labels_h" = "1a42df990c7a88dd", "vol_rotary_padded66_h" = "479cf4d19fa02f80"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-11-27"
+mean_px = 0.00026
 p99_px = 0.0
 
 [validated."totalsegmentator-v3-total-small-3mm@1"]
