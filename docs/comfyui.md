@@ -80,7 +80,7 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Upscale / restore | IMAGE, tile (input px, 32 px overlap; 0 = one pass; keep it on for HAT / DAT) | IMAGE |
 | Inpaint / remove objects (LaMa) | IMAGE, MASK (every nonzero pixel is filled; one mask for all images, or one per image) | IMAGE: the masked region filled, the rest unchanged |
 | Restore faces (GFPGAN / CodeFormer) | IMAGE; optional `faces`: `paste_back` (each face RetinaFace finds is aligned to facexlib's 512 x 512 template, restored and blended back with facexlib's soft mask), `aligned_crops` (512 x 512 FFHQ-aligned crops), `auto` (crops for 512 x 512 images, else paste_back; v0.3.0's `detect and paste back` / `aligned crops` still load); optional `fidelity` (CodeFormer's `w`, 0.5) | IMAGE |
-| Depth completion | Prompt Depth Anything, LingBot-Depth, OMNI-DC, Any2Full: IMAGE, sparse / low-resolution metric depth file (`.npy`, `.npz`, `.tif`, 16-bit `.png`; metres or millimetres) | IMAGE: completed depth scaled to 0-1 |
+| Depth completion | Prompt Depth Anything, LingBot-Depth, OMNI-DC, Any2Full: IMAGE, sparse / low-resolution metric depth file (`.npy`, `.npz`, `.tif`, 16-bit `.png`; `unit` `m` or `mm`, default `m`) | IMAGE: completed depth scaled to 0-1 |
 | Camera calibration | GeoCalib, AnyCalib: IMAGE | STRING (JSON intrinsics, vertical field of view, and roll / pitch where the model gives them) |
 | OCR text | PP-OCRv5, PARSeq: IMAGE | STRING (texts), STRING (JSON lines with quads), IMAGE (polygons drawn) |
 | Feature map (PCA) | DINOv2 / v3, CLIP, SigLIP2, RADIO, ...: IMAGE, `size` (shorter side, rounded to the model's patch size) | IMAGE: PCA of the patch features as colours |

@@ -463,14 +463,14 @@ def draw_matches(  # noqa: PLR0913 - the two images and how to draw their matche
     return torch.from_numpy(np.array(shown)).permute(2, 0, 1).float().div_(255)
 
 
-_DEPTH_UNITS = {"metres": 1.0, "millimetres": 1000.0}
+_DEPTH_UNITS = {"m": 1.0, "mm": 1000.0}
 
 
-def read_depth(path: str | Path, unit: str = "metres") -> torch.Tensor:
+def read_depth(path: str | Path, unit: str = "m") -> torch.Tensor:
     """A depth map file as metres `[H, W]` float32.
 
     Reads `.npy` / `.npz` (first array), `.tif` / `.tiff` (float or integer) or a 16-bit `.png`; `unit` is the unit
-    of the stored values (`metres` or `millimetres`). Missing pixels may be 0, NaN or inf: the models decide what
+    of the stored values (`m` or `mm`). Missing pixels may be 0, NaN or inf: the models decide what
     they accept.
     """
     path = Path(path)
