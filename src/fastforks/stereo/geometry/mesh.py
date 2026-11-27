@@ -237,7 +237,7 @@ def marching_cubes(  # noqa: PLR0913
         The mesh (empty if the field never crosses the level).
 
     Raises:
-        InputError: A field that is not 3D with at least 2 samples per axis, NaN samples outside the mask, or a mask /
+        InputError: A field that is not 3D with at least 2 samples per axis, NaN / inf samples in the mask, or a mask /
             colours / spacing / origin of the wrong shape.
     """
     v = _tensor(field)
@@ -251,12 +251,12 @@ def marching_cubes(  # noqa: PLR0913
     if any(s <= 0 for s in step):
         msg = f"spacing must be positive, got {tuple(spacing)}"
         raise InputError(msg)
-    if mask is None and bool(torch.isnan(v).any()):
-        msg = "the field has NaN samples: fill them or pass mask= (the valid samples)"
-        raise InputError(msg)
     m = None if mask is None else _tensor(mask).to(v.device)
     if m is not None and (m.shape != v.shape or m.dtype != torch.bool):
         msg = f"mask must be bool {tuple(v.shape)} like the field, got {m.dtype} {tuple(m.shape)}"
+        raise InputError(msg)
+    if bool((~torch.isfinite(v) if m is None else ~torch.isfinite(v) & m).any()):
+        msg = "the field has NaN / inf samples (in the mask): fill them or pass mask= (the valid samples)"
         raise InputError(msg)
     c = None if colors is None else _tensor(colors).to(v.device)
     if c is not None and c.shape != (*v.shape, 3):
