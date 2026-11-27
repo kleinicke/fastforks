@@ -128,6 +128,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - MobileNetV3: `mobilenet_v3_large.tv2_in1k`
   - MobileNetV1: `mobilenetv1_100.ra4_e3600_r224_in1k`
   - MobileNetV4: `mobilenetv4_conv_medium.e500_r256_in1k`
+  - PP-LCNet doc orientation: `pplcnet-doc-ori`
   - RegNet: `regnety_160.tv2_in1k`
   - RepViT: `repvit_m0_9.dist_300e_in1k`, `repvit_m0_9.dist_450e_in1k`, `repvit_m1_0.dist_300e_in1k`, `repvit_m1_0.dist_450e_in1k`, `repvit_m1_1.dist_300e_in1k`, `repvit_m1_1.dist_450e_in1k`, `repvit_m1_5.dist_300e_in1k`, `repvit_m1_5.dist_450e_in1k`, `repvit_m2_3.dist_300e_in1k`, `repvit_m2_3.dist_450e_in1k`
   - ResNet: `resnet152.tv2_in1k`, `resnet18.tv_in1k`, `resnet50.tv2_in1k`
@@ -207,6 +208,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - SPAN: `span-x2`, `span-x4`
   - Swin2SR: `swin2sr-x2`, `swin2sr-x4`, `swin2sr-x4-real`
   - SwinIR: `swinir-l-x4-real`, `swinir-m-x2`, `swinir-m-x4`, `swinir-m-x4-real`
+  - UVDoc: `uvdoc`
 - **Inpaint / remove objects (LaMa)**:
   - LaMa (big-lama inpainting): `big-lama`
 - **Restore faces (GFPGAN / CodeFormer)**:
@@ -420,6 +422,10 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
   - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
+- **Scan document**:
+  - PARSeq (scene text recognition): `parseq`, `parseq-tiny`
+  - PP-OCRv5 (server / mobile): `ppocrv5-mobile`, `ppocrv5-server`
+- **Scan codes**: no model (it decodes barcodes and 2D codes with tapirscan)
 - **Localize photos in an SfM model**, `matcher`:
   - FlexGlue: `aliked-flexglue`
   - LightGlue: `aliked-lightglue`, `disk-lightglue`

@@ -733,9 +733,10 @@ def test_pack_metadata() -> None:
     # MLX (the `mlx` backends, and what `auto` picks on a Mac) as fastforks-core's `mlx` extra asks for it
     deps = meta["comfyui"]["project"]["dependencies"]
     assert [deps[0], deps[-1]] == [f"fastforks>={core}", mlx]
-    # the SfM node (pycolmap: wheels for Windows / Linux x86_64 and macOS arm64 only) and the Volume node (nibabel)
+    # the SfM node (pycolmap: wheels for Windows / Linux x86_64 and macOS arm64 only), the Volume node (nibabel) and
+    # Scan codes (tapirscan: no Windows arm64 wheel)
     extra = deps[1:-1]
-    assert [e.split(">=")[0] for e in extra] == ["pycolmap", "nibabel"]
+    assert [e.split(">=")[0] for e in extra] == ["pycolmap", "nibabel", "tapirscan"]
     assert all(sys_platform in extra[0] for sys_platform in ("win32", "linux", "darwin")), extra[0]
     assert meta["comfyui-commercial"]["project"]["dependencies"] == [
         f"fastforks-core[timm,transformers]>={core}",
@@ -776,6 +777,7 @@ def test_readme_model_lists_match_the_registry(pack: Any) -> None:
         assert [line for line in text.splitlines() if "no model" in line] == [
             "- **Warp by flow**: no model (it applies a flow field)",
             "- **Volume post-processing**: no model (it cleans, measures and meshes a label file)",
+            "- **Scan codes**: no model (it decodes barcodes and 2D codes with tapirscan)",
         ]
         assert "- **Structure from motion**, `matcher`:" in text
         assert "- **Structure from motion**, `retrieval`:" in text
