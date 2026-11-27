@@ -90,6 +90,9 @@ No model family is new in this release; the changes are backends, platforms and 
 - `flow.stabilize(frames)` -> `StabilizedVideo`: video stabilisation from optical flow (similarity / affine /
   homography RANSAC per frame pair, Gaussian smoothing of the camera path, one zoom within a crop budget).
 - `tracking.smooth_path` (offline Gaussian smoothing over time, gaps filled) and `tracking.OneEuroFilter` (online).
+- `stereo.geometry.marching_cubes(field, level)` -> `Mesh` (plain PyTorch, any device; closed surfaces, anisotropic
+  spacing, mask and colours) with `Mesh.save` to PLY / OBJ / STL / GLB, `Mesh.smooth` (Taubin) and
+  `Mesh.remove_islands`.
 
 ### API changes
 

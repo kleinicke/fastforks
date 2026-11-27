@@ -56,6 +56,7 @@ from fastforks.stereo.geometry.fit import (
     umeyama,
 )
 from fastforks.stereo.geometry.homography import rectify_uncalibrated, warp_homography
+from fastforks.stereo.geometry.mesh import Mesh, marching_cubes
 from fastforks.stereo.geometry.ply import write_las, write_ply
 from fastforks.stereo.geometry.rectify import Rectification, rectify
 from fastforks.stereo.geometry.rig import PointCloud, RectifiedRig, StereoRig
@@ -72,6 +73,7 @@ __all__ = [
     "E57Spherical",
     "Fisheye624",
     "OrientedBox",
+    "Mesh",
     "Pinhole",
     "PinholeOpenCV",
     "Plane",
@@ -86,6 +88,7 @@ __all__ = [
     "fit_plane",
     "fit_scale_shift",
     "oriented_box",
+    "marching_cubes",
     "read_calib",
     "rectify",
     "rectify_uncalibrated",
