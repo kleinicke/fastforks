@@ -125,7 +125,7 @@ class Mesh(NumpyOutputs):
             path: Output file (written atomically).
 
         Raises:
-            InputError: Unknown suffix, an empty mesh, or arrays of the wrong shape.
+            InputError: Unknown suffix, an empty mesh, non-finite vertices, or arrays of the wrong shape.
         """
         suffix = check_suffix(path, MESH_SUFFIXES, type(self).__name__)
         v, f, c = self._arrays()
@@ -197,6 +197,9 @@ class Mesh(NumpyOutputs):
             raise InputError(msg)
         if c is not None and (c.shape != v.shape or c.dtype != np.uint8):
             msg = f"mesh colors must be uint8 [V, 3] like the vertices {v.shape}, got {c.dtype} {c.shape}"
+            raise InputError(msg)
+        if not np.isfinite(v).all():
+            msg = "mesh vertices must be finite, got NaN / inf positions"
             raise InputError(msg)
         if not len(f):
             msg = "the mesh has no faces (the level is outside the field's range, or everything was removed)"
