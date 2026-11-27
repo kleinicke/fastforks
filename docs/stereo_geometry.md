@@ -249,3 +249,23 @@ the image alone, so give such images a calibration of the cropped size (`cx, cy`
 `rect.unrectify(..., view="right")` use the right camera's rotation and maps; holes are NaN.
 
 Calibrated calls keep the rectification maps of the last 8 (calibration, image size, `size`, `focal`) combinations per model (FIFO; an older one is rebuilt when used again). Each holds GPU maps of the rectified size, so many different rigs in one process cycle through that bound; the GPU memory that the allocator reserved for it stays reserved until `torch.cuda.empty_cache()`.
+
+## Fits on points and depth maps
+
+Small solvers for what comes after depth, in plain PyTorch on the input's device:
+
+```python
+import torch
+from fastforks.stereo import geometry as g
+
+sim = g.umeyama(points_a, points_b)  # Sim(3) of corresponding [N, 3] points: b ~ sim.scale * sim.R @ a + sim.t
+fit = g.fit_scale_shift(depth_rel, depth_metric, mask=valid)  # robust: metric ~ fit.scale * rel + fit.shift
+plane = g.fit_plane(cloud, threshold=0.01)  # RANSAC + PCA refit on [N, 3] or [H, W, 3] points
+box = g.oriented_box(cloud, mask=~plane.inliers, up=plane.normal)  # a box standing on the plane
+X = g.triangulate(torch.stack((x1, x2)), torch.stack((P1, P2)))  # DLT: pixels [V, N, 2], cameras [V, 3, 4]
+```
+
+`fit_scale_shift` is IRLS (Huber, then Tukey's biweight) on the median absolute deviation of the residuals: a
+quarter of wrong targets moves the fit by less than 0.5 %. `fit_plane` orients the normal towards the origin (the
+camera) and returns the inliers in the input's shape. `triangulate` normalises each view's pixels (Hartley) before the
+SVD and returns NaN for tracks with fewer than two views in `mask`.

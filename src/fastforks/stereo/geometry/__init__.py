@@ -12,6 +12,14 @@ Runtime dependencies are numpy and torch only. Typical use::
 
 Already rectified data (KITTI `P_rect`, Middlebury, ETH3D) reads as a `RectifiedRig` with the same `depth` and
 `point_cloud` methods and needs no remapping.
+
+Fits on points and depth maps (plain PyTorch, any device)::
+
+    sim = g.umeyama(points_a, points_b)  # Sim(3): points_b ~ sim.scale * sim.R @ a + sim.t; sim.apply(points_a)
+    fit = g.fit_scale_shift(depth_rel, depth_metric, mask=valid)  # robust: metric ~ fit.scale * rel + fit.shift
+    plane = g.fit_plane(cloud, threshold=0.01)  # RANSAC + PCA: plane.normal, plane.offset, plane.inliers
+    box = g.oriented_box(cloud, mask=object_mask, up=plane.normal)  # box.center, .axes, .size, .corners()
+    X = g.triangulate(tracks, projections)  # DLT: [V, N, 2] pixels, [V, 3, 4] cameras K [R | t] -> [N, 3]
 """
 
 from fastforks.stereo.geometry.calib import read_calib
@@ -31,6 +39,17 @@ from fastforks.stereo.geometry.cameras import (
     ThinPrismFisheye,
     camera,
 )
+from fastforks.stereo.geometry.fit import (
+    OrientedBox,
+    Plane,
+    ScaleShift,
+    Sim3,
+    fit_plane,
+    fit_scale_shift,
+    oriented_box,
+    triangulate,
+    umeyama,
+)
 from fastforks.stereo.geometry.ply import write_las, write_ply
 from fastforks.stereo.geometry.rectify import Rectification, rectify
 from fastforks.stereo.geometry.rig import PointCloud, RectifiedRig, StereoRig
@@ -46,16 +65,25 @@ __all__ = [
     "E57Pinhole",
     "E57Spherical",
     "Fisheye624",
+    "OrientedBox",
     "Pinhole",
     "PinholeOpenCV",
+    "Plane",
     "PointCloud",
     "Rectification",
     "RectifiedRig",
+    "ScaleShift",
+    "Sim3",
     "StereoRig",
     "ThinPrismFisheye",
     "camera",
+    "fit_plane",
+    "fit_scale_shift",
+    "oriented_box",
     "read_calib",
     "rectify",
+    "triangulate",
+    "umeyama",
     "write_las",
     "write_ply",
 ]
