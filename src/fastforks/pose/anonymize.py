@@ -170,10 +170,10 @@ def _face_boxes(r: Any, threshold: float, bt: ByteTracker | None, hold: int) -> 
 
 
 def _widen(boxes: torch.Tensor, margin: float, size: tuple[int, int]) -> torch.Tensor:
-    """Boxes grown by `margin` of their size on every side, clipped to the image, degenerate ones dropped."""
+    """Boxes grown by `margin` of their size on every side, those with no area in the image dropped (not clipped)."""
     wh = boxes[:, 2:] - boxes[:, :2]
-    grown, ok = clip_boxes(torch.cat([boxes[:, :2] - margin * wh, boxes[:, 2:] + margin * wh], 1), size)
-    return grown[ok]
+    grown = torch.cat([boxes[:, :2] - margin * wh, boxes[:, 2:] + margin * wh], 1)
+    return grown[clip_boxes(grown, size)[1]]
 
 
 def _cover(  # noqa: PLR0913
@@ -185,14 +185,19 @@ def _cover(  # noqa: PLR0913
     method: str,
     blocks: int,
 ) -> None:
-    """Blur / pixelate `frame` (`[3, H, W]` float, in place) in `box`, blended by a feathered ellipse or `shape`."""
-    x0, y0 = math.floor(float(box[0])), math.floor(float(box[1]))
-    x1, y1 = math.ceil(float(box[2])), math.ceil(float(box[3]))
+    """Blur / pixelate `frame` (`[3, H, W]` float, in place) in `box`, blended by a feathered ellipse or `shape`.
+
+    The ellipse is inscribed in the whole `box`, which may reach outside the image (a face cut by the border), and
+    then cut to the image; `shape` matches the box, which then lies inside the image.
+    """
+    bx0, by0 = math.floor(float(box[0])), math.floor(float(box[1]))
+    bx1, by1 = math.ceil(float(box[2])), math.ceil(float(box[3]))
+    x0, y0, x1, y1 = max(bx0, 0), max(by0, 0), min(bx1, frame.shape[-1]), min(by1, frame.shape[-2])
     patch = frame[:, y0:y1, x0:x1]
     h, w = patch.shape[-2:]
     if h < 1 or w < 1:
         return
-    side = min(h, w)
+    side = min(bx1 - bx0, by1 - by0)  # the cell size of the whole box, also where the image cuts it
     cells = (max(1, round(blocks * h / side)), max(1, round(blocks * w / side)))
     small = tf.interpolate(patch[None], size=cells, mode="area")
     if method == "blur":
@@ -200,8 +205,8 @@ def _cover(  # noqa: PLR0913
     else:
         big = tf.interpolate(small, size=(h, w), mode="nearest")[0]
     if shape is None:  # a feathered ellipse inscribed in the box
-        ys = (torch.arange(h, device=frame.device) + 0.5) / h * 2 - 1
-        xs = (torch.arange(w, device=frame.device) + 0.5) / w * 2 - 1
+        ys = (torch.arange(y0 - by0, y1 - by0, device=frame.device) + 0.5) / (by1 - by0) * 2 - 1
+        xs = (torch.arange(x0 - bx0, x1 - bx0, device=frame.device) + 0.5) / (bx1 - bx0) * 2 - 1
         r = (ys[:, None] ** 2 + xs[None] ** 2).sqrt()
         a = ((1 - r) / _FEATHER).clamp(0, 1)
     else:

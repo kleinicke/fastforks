@@ -323,6 +323,46 @@ def test_anonymize_video_holds_missed_faces() -> None:
     assert [len(f) for f in late.faces[6:]] == [1, 1, 0, 0]
 
 
+class _FaceRows(_Faces):
+    """Faces from a function of the frame index: `rows(t) -> [(box, score)]`."""
+
+    def __init__(self, rows: Any) -> None:
+        self.rows = rows
+
+    def __call__(self, x: torch.Tensor) -> list[Any]:
+        out = []
+        for k in range(x.shape[0]):
+            rows = self.rows(_frame(x[k]))
+            boxes = torch.tensor([r[0] for r in rows], dtype=torch.float32).reshape(-1, 4)
+            out.append(SimpleNamespace(boxes=boxes, scores=torch.tensor([r[1] for r in rows], dtype=torch.float32)))
+        return out
+
+
+@pytest.mark.parametrize("side", ["left", "right", "top"])
+def test_anonymize_covers_faces_cut_by_the_image_border(side: str) -> None:
+    """A face half outside the image: its visible part is covered like the same part of a whole face."""
+    box = {
+        "left": [-10.0, 20.0, 14.0, 44.0],
+        "right": [W - 14.0, 20.0, W + 10.0, 44.0],
+        "top": [40.0, -12.0, 60.0, 12.0],
+    }
+    out = pose.anonymize(_video(1), faces=_FaceRows(lambda _: [(box[side], 0.9)]))
+    inner = {
+        "left": (slice(24, 41), slice(0, 12)),
+        "right": (slice(24, 41), slice(W - 12, W)),
+        "top": (slice(0, 10), slice(44, 57)),
+    }
+    assert out.mask[0][inner[side]].all()
+
+
+def test_anonymize_blurs_a_face_sliver_at_the_border_with_the_face_cell_size() -> None:
+    """Only 4 px of a 24 px wide face are in the image: the cells are the face's (not 8 across the sliver)."""
+    video = _video(1)
+    out = pose.anonymize(video, faces=_FaceRows(lambda _: [([-20.0, 20.0, 4.0, 44.0], 0.9)]), method="pixelate")
+    before = (video[0, :, 26:38, 0:4] * 255).std(dim=(1, 2)).mean()
+    assert out.images[0, :, 26:38, 0:4].float().std(dim=(1, 2)).mean() < 0.5 * before
+
+
 def test_anonymize_single_image_and_bad_options() -> None:
     image = _video(1)[0]
     out = pose.anonymize(image, faces=_Faces())
