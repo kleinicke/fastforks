@@ -63,6 +63,8 @@ No model family is new in this release; the changes are backends, platforms and 
 - `volume.clean` (small islands, largest part, holes), `volume.statistics` (ml, bbox, centroid, intensity; JSON like
   TotalSegmentator's `--statistics`), `volume.meshes` (one closed STL / GLB / PLY / OBJ surface per class, scanner RAS
   mm) and `volume.connected_components` (6 / 18 / 26) for any label volume. `VolumeResult.spacing` keeps the voxel size.
+- `multiview.fuse(result)` -> coloured `Mesh` from posed depth: multi-view consistency filter, chunked TSDF fusion
+  (any device) and marching cubes; takes a `MultiViewResult` or depth + cameras.
 
 ### API changes
 
