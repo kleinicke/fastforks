@@ -619,7 +619,7 @@ def _load_nnunet(  # noqa: PLR0913 - the arguments of `load` + the nnU-Net optio
     params = {
         "parts": parts,
         "folds": tuple(folds),
-        "spacing": None,
+        "spacing": 0.0,
         "step": step,
         "mirror": mirror,
         "classes": None,

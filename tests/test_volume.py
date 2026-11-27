@@ -525,6 +525,64 @@ def test_resample_matches_scipy() -> None:
     assert np.array_equal(_resample.fill_holes(torch.from_numpy(mask)).numpy(), ndimage.binary_fill_holes(mask))
 
 
+@pytest.mark.parametrize(
+    ("shape", "current"),
+    [((9, 17, 8), (1.0, 1.0, 1.0)), ((4, 5, 21), (1.0, 1.0, 1.0)), ((14, 9, 15), (4.0, 1.0, 1.0))],
+)
+def test_resample_cubic_matches_totalsegmentator_v3(shape: tuple[int, ...], current: tuple[float, ...]) -> None:
+    """TotalSegmentator 3's `resample_cubic` = scipy `zoom(order=3, grid_mode, nearest)` on all axes, never clipped."""
+    ndimage = pytest.importorskip("scipy.ndimage")
+    x = np.random.default_rng(5).normal(0, 300, (2, 7, 12, 10)).astype(np.float32)
+    zoom = [m / n for m, n in zip(shape, x.shape[1:], strict=True)]
+    want = np.stack([ndimage.zoom(c.astype(np.float64), zoom, order=3, mode="nearest", grid_mode=True) for c in x])
+    got = _resample.resample(torch.from_numpy(x), shape, current, (1.0, 1.0, 1.0), fn="resample_cubic")
+    assert got.dtype == torch.float32
+    np.testing.assert_allclose(got.numpy(), want, rtol=0, atol=1e-3 * 300)
+    if min(zoom) > 1:
+        assert got.max() > x.max()  # the spline's overshoot is kept
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "totalsegmentator-total",
+        "totalsegmentator-total-3mm",
+        "totalsegmentator-v3-total",
+        "totalsegmentator-v3-total-3mm",
+        "totalsegmentator-v3-total-6mm",
+        "totalsegmentator-v3-total-small",
+        "totalsegmentator-v3-total-small-3mm",
+    ],
+)
+def test_totalsegmentator_cards_pick_their_pipeline(model: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """V3 cards use TotalSegmentator 3's cubic input and trilinear logits, v2 cards the spacing change + plans."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fastforks._core import model as core  # noqa: PLC0415
+    from fastforks._core import registry  # noqa: PLC0415
+
+    card, variant = registry.resolve("volume", model)
+    p = core.make_params(ts.Params, card, variant, {})
+    v3 = "-v3-" in model
+    assert (p.input_resampling, p.spacing == 0) == (("cubic", True) if v3 else ("plans", False))
+    monkeypatch.setattr(ts.nn_runner.Portable, "_predictor", lambda _self, plan, _nets, _mirror: plan)
+    runner = ts.Portable.__new__(ts.Portable)
+    runner.ctx = SimpleNamespace(params=p, device=torch.device("cpu"), dtype="float32")
+    plan = _nnunet.read_plan(_plans(), _DATASET)
+    got = runner._predictor(plan, [], ())
+    assert (got.resample_data, got.resample_logits) == (ts.CUBIC if v3 else (plan.resample_data, plan.resample_logits))
+
+
+def test_totalsegmentator_cubic_rejects_spacing() -> None:
+    from fastforks._core.errors import CardError  # noqa: PLC0415
+
+    with pytest.raises(CardError, match="input_resampling"):
+        ts.Params(parts=("x",), spacing=1.5, input_resampling="cubic")
+    with pytest.raises(CardError, match="input_resampling"):
+        ts.Params(parts=("x",), input_resampling="linear")
+    assert ts.Params(parts=("x",), input_resampling="cubic").spacing == 0
+
+
 def _resenc_plans() -> dict:
     plans = _plans()
     arch = plans["configurations"]["3d_fullres"]["architecture"]

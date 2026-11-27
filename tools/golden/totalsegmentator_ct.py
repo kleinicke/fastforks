@@ -1,4 +1,4 @@
-"""Generate references for the six additional whole-body CT checkpoints.
+"""Generate the reference of the TotalSegmentator 2 6 mm checkpoint (v3: `totalsegmentator_v3.py`).
 
 Install upstream at COMMIT and nnU-Net 2.8.1 and set FASTFORKS_GOLDEN_PATH. Pass the
 upstream tests/reference_files/aorta_report/example_ct.nii.gz and optionally one or more model IDs.
@@ -25,11 +25,6 @@ COMMIT = "88060518cc3d556fbcf1894d05f1d1e65de52277"
 CT_SHA256 = "372d98723e3283a8d4a0ae2f0ef1e581c0ad17b673b30b2e8d3e215180cc2a12"
 VARIANTS = {
     "totalsegmentator-total-6mm": ("total", False, True, "big"),
-    "totalsegmentator-v3-total-6mm": ("total_v3", False, True, "big"),
-    "totalsegmentator-v3-total-3mm": ("total_v3", True, False, "big"),
-    "totalsegmentator-v3-total-small-3mm": ("total_v3", True, False, "small"),
-    "totalsegmentator-v3-total-small": ("total_v3", False, False, "small"),
-    "totalsegmentator-v3-total": ("total_v3", False, False, "big"),
 }
 
 

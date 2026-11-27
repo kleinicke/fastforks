@@ -4,7 +4,8 @@ Ported from nnunetv2 2.8.1 (Apache-2.0): `default_resampling.resample_data_or_se
 `resize`, i.e. `scipy.ndimage.zoom` with `grid_mode=True`, mode `nearest`, clipped to the input range; anisotropic
 volumes in-plane per slice, then order `order_z` along the low-resolution axis),
 `resample_torch.resample_torch_fornnunet` (PyTorch `interpolate`), `no_resampling.no_resampling_hack`, and
-`cropping.create_nonzero_mask` (`binary_fill_holes`).
+`cropping.create_nonzero_mask` (`binary_fill_holes`), and TotalSegmentator 3's `resample_cubic` (scipy `zoom`, order 3,
+grid mode, mode `nearest`, on all three axes, not clipped).
 
 The zooms are separable linear maps, so each axis is one `[new, old]` matrix: the spline prefilter (scipy's 12-voxel
 edge padding, then the cubic B-spline coefficients by a banded solve) times the interpolation weights, applied with a
@@ -28,7 +29,7 @@ __all__ = ["RESAMPLERS", "fill_holes", "lowres_axis", "new_shape", "resample"]
 
 ANISO_THRESHOLD = 3.0  # nnunetv2.configuration.ANISO_THRESHOLD
 _PAD = 12  # scipy.ndimage._prepad_for_spline_filter
-RESAMPLERS = ("resample_data_or_seg_to_shape", "resample_torch_fornnunet", "no_resampling_hack")
+RESAMPLERS = ("resample_data_or_seg_to_shape", "resample_torch_fornnunet", "no_resampling_hack", "resample_cubic")
 
 
 def new_shape(shape: Sequence[int], spacing: Sequence[float], target: Sequence[float]) -> tuple[int, ...]:
@@ -160,6 +161,11 @@ def resample(  # noqa: PLR0913, PLR0917 - nnU-Net's resampling-function signatur
         return _default(x.float(), shape, current, new, kw)
     if fn == "resample_torch_fornnunet":
         return _torch(x.float(), shape, current, new, kw)
+    if fn == "resample_cubic":  # totalsegmentator.predictor.resample_cubic
+        x = x.float()
+        for d, s in enumerate(shape, start=1):
+            x = _along(x, d, s, 3)
+        return x
     msg = f"nnU-Net resampling function {fn!r} is not supported ({', '.join(RESAMPLERS)})"
     raise WeightsError(msg)
 

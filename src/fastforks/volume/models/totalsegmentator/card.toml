@@ -29,6 +29,8 @@ checkpoint = "checkpoint_final.pth"
 embedded = false
 classes = "classes_total.txt"
 cuda_windows = 2
+spacing = 0.0  # TotalSegmentator 2's isotropic resampling first (mm), 0: none
+input_resampling = "plans"  # TotalSegmentator 3's: "plans" or "cubic"
 
 [options]
 stream = { default = false, effect = "speed" }
@@ -100,7 +102,7 @@ weights = [
 [[variants]]
 id = "totalsegmentator-v3-total"
 revision = 1
-params = { parts = ["Dataset831_TotalSegmentator_part1_organs_1830subj/nnUNetTrainerNoMirroring__nnUNetPlans__3d_fullres", "Dataset832_TotalSegmentator_part2_vertebrae_1559subj/nnUNetTrainerNoMirroring__nnUNetPlans__3d_fullres", "Dataset833_TotalSegmentator_part3_cardiac_1830subj/nnUNetTrainerNoMirroring__nnUNetPlans__3d_fullres", "Dataset834_TotalSegmentator_part4_muscles_1830subj/nnUNetTrainerNoMirroring__nnUNetPlans__3d_fullres", "Dataset835_TotalSegmentator_part5_ribs_1559subj/nnUNetTrainerNoMirroring__nnUNetPlans__3d_fullres"], spacing = 1.5, classes = "classes_total_v3.txt" }
+params = { parts = ["Dataset831_TotalSegmentator_part1_organs_1830subj/nnUNetTrainerNoMirroring__nnUNetPlans__3d_fullres", "Dataset832_TotalSegmentator_part2_vertebrae_1559subj/nnUNetTrainerNoMirroring__nnUNetPlans__3d_fullres", "Dataset833_TotalSegmentator_part3_cardiac_1830subj/nnUNetTrainerNoMirroring__nnUNetPlans__3d_fullres", "Dataset834_TotalSegmentator_part4_muscles_1830subj/nnUNetTrainerNoMirroring__nnUNetPlans__3d_fullres", "Dataset835_TotalSegmentator_part5_ribs_1559subj/nnUNetTrainerNoMirroring__nnUNetPlans__3d_fullres"], input_resampling = "cubic", classes = "classes_total_v3.txt" }
 licence = { training_data = ["totalsegmentator-ct-v3"], training_note = "Updated CT labels and pediatric scans.", evidence = "https://github.com/wasserth/TotalSegmentator/blob/f3f68e2eaedaad338ef34465c4a60c786b3b6b6c/resources/improvements_in_v3.md" }
 weights = [
   { name = "Dataset831_TotalSegmentator_part1_organs_1830subj/nnUNetTrainerNoMirroring__nnUNetPlans__3d_fullres/plans.json", size = 10483, sha256 = "e20ebd59369445fdc8dbee80f58deccd25c165285e97769f53f51e5175264a93", url = "https://github.com/wasserth/TotalSegmentator/releases/download/v3.0.0-weights/Dataset831_TotalSegmentator_part1_organs_1830subj.zip", member = "Dataset831_TotalSegmentator_part1_organs_1830subj/nnUNetTrainerNoMirroring__nnUNetPlans__3d_fullres/plans.json", archive = { size = 434915575, sha256 = "ed3990bd0b6e39536c55c026207f2625af869981be2aa2e27c13e3f11f89b84a" } },
@@ -123,7 +125,7 @@ weights = [
 [[variants]]
 id = "totalsegmentator-v3-total-3mm"
 revision = 1
-params = { parts = ["Dataset836_TotalSegmentator_total_3mm_1559subj/nnUNetTrainer_4000epochs_NoMirroring__nnUNetPlans__3d_fullres"], spacing = 3.0, classes = "classes_total_v3.txt", cuda_windows = 1 }
+params = { parts = ["Dataset836_TotalSegmentator_total_3mm_1559subj/nnUNetTrainer_4000epochs_NoMirroring__nnUNetPlans__3d_fullres"], input_resampling = "cubic", classes = "classes_total_v3.txt", cuda_windows = 1 }
 licence = { training_data = ["totalsegmentator-ct-v3"], training_note = "Updated CT labels and pediatric scans.", evidence = "https://github.com/wasserth/TotalSegmentator/blob/f3f68e2eaedaad338ef34465c4a60c786b3b6b6c/resources/improvements_in_v3.md" }
 weights = [
   { name = "Dataset836_TotalSegmentator_total_3mm_1559subj/nnUNetTrainer_4000epochs_NoMirroring__nnUNetPlans__3d_fullres/plans.json", size = 10095, sha256 = "10bd20534f9aa1d72c5427b17d36651a5bd80d7e2ac014909831fb73899ad6c5", url = "https://github.com/wasserth/TotalSegmentator/releases/download/v3.0.0-weights/Dataset836_TotalSegmentator_total_3mm_1559subj.zip", member = "Dataset836_TotalSegmentator_total_3mm_1559subj/nnUNetTrainer_4000epochs_NoMirroring__nnUNetPlans__3d_fullres/plans.json", archive = { size = 242248414, sha256 = "45574e4573b1c1f1430c4b6f02e84d78f2443a2999027ba8bf1991fa972f6477" } },
@@ -134,7 +136,7 @@ weights = [
 [[variants]]
 id = "totalsegmentator-v3-total-6mm"
 revision = 1
-params = { parts = ["Dataset837_TotalSegmentator_total_6mm_1559subj/nnUNetTrainer_4000epochs_NoMirroring__nnUNetPlans__3d_fullres"], spacing = 6.0, classes = "classes_total_v3.txt" }
+params = { parts = ["Dataset837_TotalSegmentator_total_6mm_1559subj/nnUNetTrainer_4000epochs_NoMirroring__nnUNetPlans__3d_fullres"], input_resampling = "cubic", classes = "classes_total_v3.txt" }
 licence = { training_data = ["totalsegmentator-ct-v3"], training_note = "Updated CT labels and pediatric scans.", evidence = "https://github.com/wasserth/TotalSegmentator/blob/f3f68e2eaedaad338ef34465c4a60c786b3b6b6c/resources/improvements_in_v3.md" }
 weights = [
   { name = "Dataset837_TotalSegmentator_total_6mm_1559subj/nnUNetTrainer_4000epochs_NoMirroring__nnUNetPlans__3d_fullres/plans.json", size = 9808, sha256 = "59351d0b59ea8bae3be3670d005d47fe15dba240dc898649e0dcb50f130ea61c", url = "https://github.com/wasserth/TotalSegmentator/releases/download/v3.0.0-weights/Dataset837_TotalSegmentator_total_6mm_1559subj.zip", member = "Dataset837_TotalSegmentator_total_6mm_1559subj/nnUNetTrainer_4000epochs_NoMirroring__nnUNetPlans__3d_fullres/plans.json", archive = { size = 132026264, sha256 = "45381db2e7686b613d9ade95114f9c0f6e947d6620f6e63a34206fa8426ad01f" } },
@@ -145,7 +147,7 @@ weights = [
 [[variants]]
 id = "totalsegmentator-v3-total-small"
 revision = 1
-params = { parts = ["Dataset831_TotalSegmentator_part1_organs_1830subj/nnUNetTrainerNoMirroring__nnUNetResEncUNetLPlans_8__3d_fullres", "Dataset832_TotalSegmentator_part2_vertebrae_1559subj/nnUNetTrainerNoMirroring__nnUNetResEncUNetLPlans_8__3d_fullres", "Dataset833_TotalSegmentator_part3_cardiac_1830subj/nnUNetTrainerNoMirroring__nnUNetResEncUNetLPlans_8__3d_fullres", "Dataset834_TotalSegmentator_part4_muscles_1830subj/nnUNetTrainerNoMirroring__nnUNetResEncUNetLPlans_8__3d_fullres", "Dataset835_TotalSegmentator_part5_ribs_1559subj/nnUNetTrainerNoMirroring__nnUNetResEncUNetLPlans_8__3d_fullres"], spacing = 1.5, classes = "classes_total_v3.txt" }
+params = { parts = ["Dataset831_TotalSegmentator_part1_organs_1830subj/nnUNetTrainerNoMirroring__nnUNetResEncUNetLPlans_8__3d_fullres", "Dataset832_TotalSegmentator_part2_vertebrae_1559subj/nnUNetTrainerNoMirroring__nnUNetResEncUNetLPlans_8__3d_fullres", "Dataset833_TotalSegmentator_part3_cardiac_1830subj/nnUNetTrainerNoMirroring__nnUNetResEncUNetLPlans_8__3d_fullres", "Dataset834_TotalSegmentator_part4_muscles_1830subj/nnUNetTrainerNoMirroring__nnUNetResEncUNetLPlans_8__3d_fullres", "Dataset835_TotalSegmentator_part5_ribs_1559subj/nnUNetTrainerNoMirroring__nnUNetResEncUNetLPlans_8__3d_fullres"], input_resampling = "cubic", classes = "classes_total_v3.txt" }
 licence = { training_data = ["totalsegmentator-ct-v3"], training_note = "Updated CT labels and pediatric scans.", evidence = "https://github.com/wasserth/TotalSegmentator/blob/f3f68e2eaedaad338ef34465c4a60c786b3b6b6c/resources/improvements_in_v3.md" }
 weights = [
   { name = "Dataset831_TotalSegmentator_part1_organs_1830subj/nnUNetTrainerNoMirroring__nnUNetResEncUNetLPlans_8__3d_fullres/plans.json", size = 10512, sha256 = "51baeb42a71ffd08483878e02e017cf36a6cd880e77c6eca8ce052c68f6a809d", url = "https://github.com/wasserth/TotalSegmentator/releases/download/v3.0.0-weights/Dataset831_TotalSegmentator_part1_organs_1830subj.zip", member = "Dataset831_TotalSegmentator_part1_organs_1830subj/nnUNetTrainerNoMirroring__nnUNetResEncUNetLPlans_8__3d_fullres/plans.json", archive = { size = 434915575, sha256 = "ed3990bd0b6e39536c55c026207f2625af869981be2aa2e27c13e3f11f89b84a" } },
@@ -168,7 +170,7 @@ weights = [
 [[variants]]
 id = "totalsegmentator-v3-total-small-3mm"
 revision = 1
-params = { parts = ["Dataset836_TotalSegmentator_total_3mm_1559subj/nnUNetTrainer_4000epochs_NoMirroring__nnUNetResEncUNetLPlans_8__3d_fullres"], spacing = 3.0, classes = "classes_total_v3.txt" }
+params = { parts = ["Dataset836_TotalSegmentator_total_3mm_1559subj/nnUNetTrainer_4000epochs_NoMirroring__nnUNetResEncUNetLPlans_8__3d_fullres"], input_resampling = "cubic", classes = "classes_total_v3.txt" }
 licence = { training_data = ["totalsegmentator-ct-v3"], training_note = "Updated CT labels and pediatric scans.", evidence = "https://github.com/wasserth/TotalSegmentator/blob/f3f68e2eaedaad338ef34465c4a60c786b3b6b6c/resources/improvements_in_v3.md" }
 weights = [
   { name = "Dataset836_TotalSegmentator_total_3mm_1559subj/nnUNetTrainer_4000epochs_NoMirroring__nnUNetResEncUNetLPlans_8__3d_fullres/plans.json", size = 10496, sha256 = "9aefa4602a9c6f5ee84eb07890bd045721586a54759969459a982ffcf1a77de7", url = "https://github.com/wasserth/TotalSegmentator/releases/download/v3.0.0-weights/Dataset836_TotalSegmentator_total_3mm_1559subj.zip", member = "Dataset836_TotalSegmentator_total_3mm_1559subj/nnUNetTrainer_4000epochs_NoMirroring__nnUNetResEncUNetLPlans_8__3d_fullres/plans.json", archive = { size = 242248414, sha256 = "45574e4573b1c1f1430c4b6f02e84d78f2443a2999027ba8bf1991fa972f6477" } },
