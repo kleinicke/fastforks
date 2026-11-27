@@ -345,13 +345,15 @@ def _components(edges: torch.Tensor, n: int) -> torch.Tensor:
 
 
 def _normals(v: np.ndarray, f: np.ndarray) -> np.ndarray:
-    """Area-weighted unit vertex normals."""
+    """Area-weighted unit vertex normals; +z where there is none (unused vertices, zero-area faces only)."""
     fn = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
     n = np.zeros_like(v)
     for k in range(3):
         np.add.at(n, f[:, k], fn)
     length = np.linalg.norm(n, axis=1, keepdims=True)
-    return np.divide(n, length, out=np.zeros_like(n), where=length > 0)
+    out = np.zeros_like(n)
+    out[:, 2] = 1  # glTF requires unit normals
+    return np.divide(n, length, out=out, where=length > 0)
 
 
 def _version() -> str:

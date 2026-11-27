@@ -207,6 +207,14 @@ def test_writers(tmp_path):
     far.save(tmp_path / "far.obj")
     back = [ln.split()[1:4] for ln in (tmp_path / "far.obj").read_text().splitlines() if ln.startswith("v ")]
     assert torch.equal(torch.tensor(np.array(back, np.float32)), far.vertices)  # float32 round trip
+    extra = Mesh(torch.cat([mesh.vertices, torch.zeros(1, 3)]), mesh.faces)  # an unused vertex
+    extra.save(tmp_path / "x.glb")
+    raw = (tmp_path / "x.glb").read_bytes()
+    n_json = struct.unpack("<I", raw[12:16])[0]
+    view = json.loads(raw[20 : 20 + n_json])["bufferViews"][1]
+    start = 28 + n_json + view.get("byteOffset", 0)
+    normals = np.frombuffer(raw[start : start + view["byteLength"]], "<f4").reshape(-1, 3)
+    assert np.allclose(np.linalg.norm(normals, axis=1), 1)  # glTF: NORMAL is unit length
     broken = mesh.vertices.clone()
     broken[0, 1] = float("nan")  # would be NaN in the GLB JSON (not JSON) and in the PLY
     for suffix in (".ply", ".glb"):
