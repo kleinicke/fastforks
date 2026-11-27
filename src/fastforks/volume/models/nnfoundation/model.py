@@ -320,8 +320,8 @@ class Portable(EncoderRunner):
         load_strict(net, sd, ctx.variant.ref, assign=assign)
         self.arch = arch
         net = net.eval()
-        if self.half:
-            net = net.half()
+        if self.half:  # resident: cast per tensor on the way to the device (no float16 host copy)
+            net = net.half() if ctx.params.stream else net.to(ctx.device, torch.float16)
             if arch == "vit":  # the rotary tables stay float32 (the original rotates in float32 under autocast)
                 net.rope_sin, net.rope_cos = _rope(cast("int", net.grid), cast("int", net.rope_dim))
         if arch == "cnn" and ctx.device.type == "cuda":

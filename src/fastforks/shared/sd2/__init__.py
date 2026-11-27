@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
+from fastforks._core.checkpoint import load_strict
 from fastforks._core.model import eager_in_compile
 
 from .net.clip_text import CLIPTextTransformer
@@ -54,12 +55,12 @@ def load_net(ctx: Context, prompt: list[int] = EMPTY_PROMPT, **unet: Any) -> SD2
 
     `prompt`: the token ids of the text embedding (`EMPTY_PROMPT`, or `EMPTY_PROMPT_77` of diffusers' `encode_prompt`).
     """
-    text = CLIPTextTransformer()
-    text.load_state_dict(
-        {k: v for k, v in ctx.state_dict(2, strip="text_model.").items() if k != "embeddings.position_ids"}
-    )
-    with torch.no_grad():
-        embed = text.eval()(torch.tensor([prompt]))
+    sd = {k: v for k, v in ctx.state_dict(2, strip="text_model.").items() if k != "embeddings.position_ids"}
+    stored = next(v.dtype for v in sd.values() if v.is_floating_point())
+    with torch.device("meta"):  # the checkpoint's mapped tensors are assigned as stored: no host copy
+        text = CLIPTextTransformer().to(stored)
+    load_strict(text, sd, f"{ctx.variant.ref} text encoder", assign=True)
+    embed = text.eval().encode_float32(torch.tensor([prompt]))
     del text
     # Allocate the checkpoint destination directly in inference precision. An FP32 CUDA
     # skeleton temporarily doubles the weight footprint of half-precision inference.

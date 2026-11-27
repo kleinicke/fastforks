@@ -118,8 +118,10 @@ def _net(ctx: Context) -> Net:
     if ctx.device.type == "cuda" and ctx.dtype == "float16" and (not ctx.params.stream or official):
         with torch.device("meta"):
             net = Net()
-        # Q/K weights are permuted on the host before the final CUDA upload.
-        assign_inference_weights(net, ctx.state_dict(), torch.device("cpu"), ("aggregator.", "depth_head."))
+        # Streamed blocks are staged (and their Q/K weights permuted) on the host; resident ones go straight to the
+        # device, cast per tensor (no float16 host copy of the network).
+        device = torch.device("cpu") if ctx.params.stream else ctx.device
+        assign_inference_weights(net, ctx.state_dict(), device, ("aggregator.", "depth_head."))
         return net.eval().requires_grad_(requires_grad=False)
     net = Net()
     net.load_state_dict(ctx.state_dict(), strict=True, assign=ctx.device.type == "mps")  # MPS: no CPU copy (vggt._net)

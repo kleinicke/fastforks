@@ -80,3 +80,15 @@ class CLIPTextTransformer(nn.Module):
         for layer in self.encoder.layers:
             x = layer(x)
         return self.final_layer_norm(x)
+
+    @torch.no_grad()
+    def encode_float32(self, ids: torch.Tensor) -> torch.Tensor:
+        """`self(ids)` in float32, consuming the module: each part is cast just before it runs and freed after.
+
+        A half-precision checkpoint stays mapped: the host never holds a float32 copy of the whole encoder.
+        """
+        x = ids
+        for part in (self.embeddings, *self.encoder.layers, self.final_layer_norm):
+            x = part.float()(x)
+            part.to("meta")
+        return x
