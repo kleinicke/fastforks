@@ -35,6 +35,8 @@ stubs for ComfyUI and the models. Nothing below has run in a real ComfyUI yet.
 - pycolmap wheels exist for Apple silicon only (none for Intel Macs; the marker skips them).
 - MLX backend with the new matchers and multi-view models, including the first-run compile times. The pipeline nodes
   have no MLX path (they say so); check they run on `auto` / `portable` (MPS).
+- SfM `auto` on a Mac may load an MLX matcher or retrieval model although the node documents no MLX path: check what
+  `auto` picks and that the error / fallback message is right.
 - SfM on MPS memory: matchers load through the pack's cache; check `make_room` frees them before the mapper runs.
 
 ## Found by the Linux real-model run (2026-11-27, 017 results/2026-11-27_comfyui_validation.md)
