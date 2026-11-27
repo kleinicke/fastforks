@@ -46,10 +46,11 @@ def _image_out(frames: torch.Tensor) -> torch.Tensor:
 
 
 def _geometry(mid: str) -> bool:
-    """Whether an image depth model gives 3D points (points, or depth with intrinsics)."""
+    """Whether an image depth model has camera-frame 3D points (points with no unknown shift, depth + intrinsics)."""
     card = fastforks.model_card(mid)
     outs = set(card.outputs)
-    return _depth(mid, video=False) and ("points" in outs or {"depth", "intrinsics"} <= outs)
+    points = "points" in outs and card.output_info.get("kind") != "affine_invariant"
+    return _depth(mid, video=False) and (points or {"depth", "intrinsics"} <= outs)
 
 
 def _normals_options(model: str) -> dict[str, Any]:

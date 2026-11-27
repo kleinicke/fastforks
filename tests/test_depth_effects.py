@@ -4,6 +4,7 @@ moves by a pure translation, and hole filling never changes a rendered pixel."""
 
 from __future__ import annotations
 
+import dataclasses
 import math
 
 import numpy as np
@@ -217,3 +218,26 @@ def test_parallax_paths_loop_and_the_dolly_zoom_keeps_the_pivot_size() -> None:
         depth.parallax(image[None], depth=plane)
     with pytest.raises(InputError, match="path"):
         depth.parallax(image, "spin", depth=plane)  # type: ignore[arg-type]
+
+
+def test_points_without_intrinsics_fit_a_pinhole_and_shifted_points_are_refused() -> None:
+    """Models with points but no intrinsics (UniK3D): the pinhole is fitted; affine-invariant points (PointDiT) still
+    relight (normals do not change under a scale and shift), parallax refuses them (the camera centre is unknown)."""
+    image, plane = _plane()
+    k = plane.intrinsics
+    assert k is not None
+    v, u = torch.meshgrid(torch.arange(48.0), torch.arange(64.0), indexing="ij")
+    z = torch.full((48, 64), 2.0)
+    pts = torch.stack(((u - k[0, 2]) / k[0, 0] * z, (v - k[1, 2]) / k[1, 1] * z, z), -1)
+    pose = torch.eye(4)
+    pose[0, 3] = 3 * 2.0 / 40
+    want = depth.parallax(image, pose[None], depth=plane)
+    got = depth.parallax(image, pose[None], depth=_result(points=pts))
+    torch.testing.assert_close(got.intrinsics, want.intrinsics, atol=1e-3, rtol=0)
+    assert torch.equal(got.holes, want.holes)
+    assert (got.frames.int() - want.frames.int()).abs().max() <= 1
+    shifted = dataclasses.replace(_result(points=pts + 5), kind="affine_invariant")
+    lit = depth.relight(image, (0, 0, -1), strength=1.0, ambient=0.0, normals=shifted)
+    np.testing.assert_allclose(lit.normals[5:-5, 5:-5].numpy(), np.broadcast_to([0, 0, -1], (38, 54, 3)), atol=1e-5)
+    with pytest.raises(InputError, match="unknown 3-D shift"):
+        depth.parallax(image, pose[None], depth=shifted)
