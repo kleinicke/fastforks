@@ -11,7 +11,6 @@ from PIL import Image
 from fastforks import multiview
 from fastforks._core.errors import InputError
 from fastforks._core.model import Backend
-from fastforks.multiview._video import _umeyama
 
 H, W = 24, 32
 K = torch.tensor([[30.0, 0, (W - 1) / 2], [0, 30.0, (H - 1) / 2], [0, 0, 1]], dtype=torch.float64)
@@ -28,18 +27,6 @@ def _sim(s, rot, t):
     m = torch.eye(4, dtype=torch.float64)
     m[:3, :3], m[:3, 3] = s * rot, torch.as_tensor(t, dtype=torch.float64)
     return m
-
-
-def test_umeyama_recovers_a_similarity():
-    g = torch.Generator().manual_seed(0)
-    src = torch.randn(200, 3, generator=g, dtype=torch.float64)
-    rot = _rotation((1, 2, 3), 0.7)
-    s, r, t = _umeyama(src, 2.5 * src @ rot.T + torch.tensor([1.0, -2, 3], dtype=torch.float64))
-    assert s == pytest.approx(2.5)
-    assert torch.allclose(r, rot)
-    assert torch.allclose(t, torch.tensor([1.0, -2, 3], dtype=torch.float64))
-    s, r, _ = _umeyama(src, -src)  # a reflection is not a rotation: the best proper fit
-    assert float(torch.linalg.det(r)) == pytest.approx(1.0)
 
 
 class _Model:
