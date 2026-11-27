@@ -120,9 +120,9 @@ class Localize(_Node):
                         "min": 0.0,
                         "max": 100000.0,
                         "step": 1.0,
-                        "tooltip": "Focal length of the photos in pixels (principal point at the centre). 0: the"
-                        " model's camera of the same aspect ratio, else the focal length with the most inliers"
-                        " (0.55 to 2.4 x the long side). Set it for cropped or zoomed photos.",
+                        "tooltip": "Focal length of the photos in pixels (principal point at the centre). 0:"
+                        " searched (the model's camera of the same aspect ratio or 1.2 x the long side, times"
+                        " 0.46 to 2.2), so centre crops and zooms need none; turned photos are turned back.",
                     },
                 ),
             }

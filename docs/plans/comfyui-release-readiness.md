@@ -38,9 +38,9 @@ Results: `results/2026-11-27_comfyui_validation*.md`, `results/2026-11-27_comfyu
     1080p); host RAM ~30 MB per 480p frame, 67 MB per 1080p frame; run time grows with frames x keyframes; cancel does
     not act during its SAM / text mask stage. All video and Parallax nodes have a progress bar and cancel between
     frames; Parallax `frames` max is 60.
-  - Localize: without `K` the camera is guessed (model camera by aspect ratio, 18 trial focal lengths); crops, zooms
-    and other cameras need `K`. `ok` only means >= 12 inliers. aliked-lightglue fails on 2 of 6 rotated photos even
-    with the true `K`.
+  - Localize: without `K` the focal length is searched (model camera by aspect ratio or 1.2 x the long side, times
+    0.46 to 2.2, refined), so centre crops and zooms need no `K`; off-centre crops still do. Turned photos are turned
+    back by retrieval (results/2026-11-28_localize_fixes.md). `ok` only means >= 12 inliers.
   - Change detection `warp` mode flags false boxes under real parallax (small camera moves only).
   - Curate: text search is not built (no features model with a text tower).
   - Remove video objects: shadows and reflections stay unless the mask covers them; no learned video inpainter
