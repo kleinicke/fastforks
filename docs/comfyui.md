@@ -88,6 +88,10 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Multi-view scene (VGGT / Pi3) | VGGT, Pi3, MapAnything, ...: IMAGE batch (views of one scene), `reference_view`, export: `ply`, `colmap_scene`, `nerfstudio_scene` or `none` | IMAGE (depth, one scale for all views), STRING (JSON cameras), STRING (path of the export under `output/`) |
 | Structure from motion | folder of photos, retrieval (or `none`: all pairs) and matcher dropdowns, `ransac_px`, mapper `incremental` or `global`; backend `auto` / `portable` / `kernels` (no MLX path) | STRING (COLMAP model folder under `output/`), STRING (JSON statistics); needs `pycolmap` |
 | Volume segmentation | TotalSegmentator: path of a `.nii` / `.nii.gz` file or a DICOM series folder, preview slice `middle` or `most_labelled` | STRING (labels NIfTI path), STRING (JSON label names), IMAGE (one labelled slice); needs `nibabel` |
+| Stitch panorama | ALIKED + LightGlue, LoMa, RoMa, ...: IMAGE batch (photos from one standpoint), `projection` `auto` / `spherical` / `cylindrical` / `planar`, `blend`, `pairs` `all` / `consecutive` / `loop`, `focal_px` (0 = estimate) | IMAGE (`panorama`), MASK (covered pixels), STRING (JSON cameras); photos that overlap too little are left out |
+| Stabilize video | NeuFlow v2, RAFT, SEA-RAFT, ...: IMAGE batch (frames of one video), `smoothing` (frames), `max_crop` (share of the size), `borders` `crop` / `black`, `motion` `similarity` / `affine` / `homography` | IMAGE batch (same count and size), MASK batch (`borders`: 1 = no image), STRING (JSON stats) |
+| Measure objects | MoGe-2, Depth Anything 3 metric, Metric3D, ...: IMAGE, optional MASK of the object, `between` (pixel pairs `x1,y1; x2,y2`), `plane` `auto` / `none`, `erode`, `focal_px` (0 = the model's estimate; needed by models without one) | IMAGE (`preview`: measured pixels tinted, distances drawn), STRING (JSON, metres) |
+| Depth from two photos | stereo model (RAFT-Stereo SceneFlow, ...) and matcher dropdowns: `first`, `second` IMAGE (one photo each, taken a step apart, no rig), `focal_px` (0 = uncalibrated), `baseline`, `save_ply` | IMAGE (depth of the first photo, near = white), STRING (JSON cameras), STRING (`.ply` path under `output/`, or empty) |
 
 Every node has `model`, `backend` and `dtype`. `dtype` `auto` is what fastforks picks for the backend: float32 for
 `portable`, the kernels' own dtype for `kernels` (often float16), and on a Mac the fastest validated one measured for
@@ -125,7 +129,8 @@ type `depth.npy` or `scans/ct.nii.gz`. Quotes around the path (Windows "Copy as 
 separator everywhere. A path outside these two folders (absolute, `C:\...`, `~/...` or `../`) is refused with a message
 saying how to fix it, since a ComfyUI started with `--listen` would otherwise let every visitor read any file of the
 server. On your own machine, start ComfyUI with `FASTFORKS_COMFYUI_ALLOW_ABSOLUTE_PATHS=1` to allow any path. Outputs
-always go into the `output` folder (`filename_prefix` refuses absolute paths and `..`).
+always go into the `output` folder (`filename_prefix` refuses absolute paths and `..`; Depth from two
+photos writes its `.ply` there).
 
 ### JSON and text outputs
 
@@ -143,6 +148,10 @@ STRING outputs with data are JSON. Coordinates are pixels of the input image, `x
 | Camera calibration | `calibration` | per image `{intrinsics, vfov, roll, pitch, gravity}` (the angles in radians, `gravity` a unit vector in the camera frame; keys the model does not give are left out). No node takes it as an input yet: it is for your own use |
 | Structure from motion | `stats` | `{images, pairs, verified_pairs, models, registered_images, points, seconds, output}` |
 | Volume segmentation | `label_names` | `{label id: name}` of the labels found in the volume |
+| Stitch panorama | `cameras` | `{projection, size, scale, origin, used, focals, rotations, gains}`: per input photo `used` true / false, its focal length in pixels, its 3x3 world-to-camera rotation and exposure gain (`null` for photos left out); `scale` is panorama pixels per radian (planar: the focal length of the projection) and `origin` the projection coordinates times `scale` of the top-left pixel |
+| Stabilize video | `stats` | `{frames, zoom, still_pairs, inliers, warps}`: `zoom` applied to every frame (1 = none), per frame pair the share of agreeing flow (`0` = taken as still), per frame the 3x3 warp from output to input pixels |
+| Measure objects | `measurements` | per image `{length, width, height, area, volume, camera_distance, distances}` in metres, m² and m³: `length` / `width` along the support plane, `height` above it, `volume` down to it (`null` without a mask, or without a plane for `height` / `volume`); `distances` one per `between` pair (`null` where a point has no depth) |
+| Depth from two photos | `cameras` | `{calibrated, size, scale, flipped, matches, inliers}`, `size` and `scale` of the working size the depth map has; with `focal_px` also `rotation` and `translation` of the second camera (`x2 = R x1 + t`, `t` in the unit of `baseline`), without it `fundamental`, `H1`, `H2` (rectifying homographies of the working-size photos) |
 
 Text outputs: Classify writes one line per class (`name: probability`) and a blank line between images; OCR text one
 line per text line and a blank line between images; Tag (comma-separated tags) and NSFW check (`normal` / `nsfw`) one
@@ -247,27 +256,28 @@ ComfyUI from git run the nodes at the same speed.
 
 ## Example workflows
 
-`integrations/comfyui/workflows/` holds seventeen workflows. The first ten put competing models (and, in the second
+`integrations/comfyui/workflows/` holds nineteen workflows. The first ten put competing models (and, in the second
 one, backends) side by side on one input, so you can swap the `model` / `backend` dropdown or bypass a branch and
 compare: depth, backend comparison, background removal, prompted segmentation, detection, pose, 4x upscaling, frame
 interpolation, stereo and optical flow. The next four show line art / edges, inpainting (object removal from a click,
-and a fixed square), segmenting like a reference, and video matting from a first-frame click; the last three show
+and a fixed square), segmenting like a reference, and video matting from a first-frame click; the next three show
 structure from motion from a folder of photos, matching two images and volume segmentation (type your own path in the
-first and last). The last seven use only fastforks
-and ComfyUI's own nodes. Copy the `fastforks-w*.json` files into `ComfyUI/user/default/workflows/` (or drag one into
+first and last); the last two stitch a panorama and measure a clicked object, and stabilize a clip and take depth from
+two of its frames. The last nine use only fastforks and ComfyUI's own nodes. Copy the `fastforks-w*.json` files into `ComfyUI/user/default/workflows/` (or drag one into
 the UI; ComfyUI also lists them under the pack's templates). They load these images from ComfyUI's `input` folder;
 only `example.png` ships with ComfyUI, put your own files there under the other names: `scene.png` (a photo with
 people and objects: detection, pose), `small.png` (a small image to upscale), `clip0.png` .. `clip3.png` (consecutive
-frames of a video: interpolation, optical flow, segmenting like a reference, video matting) and `stereo_left.png` /
+frames of a video: interpolation, optical flow, segmenting like a reference, video matting, stabilizing, depth
+from two photos), `pano0.png` .. `pano2.png` (overlapping photos from one spot) and `stereo_left.png` /
 `stereo_right.png` (a rectified stereo pair). Start with w02 Backend Compare to try either pack with `example.png`
-and ComfyUI's built-in nodes. Six of the seventeen also carry branches with another
+and ComfyUI's built-in nodes. Six of the nineteen also carry branches with another
 pack's nodes for comparison (comfyui_controlnet_aux, ComfyUI-RMBG, ComfyUI-segment-anything-2,
 ComfyUI-Frame-Interpolation); without that pack ComfyUI marks those nodes as missing: delete them or install the
 pack. The upscaling one compares with ComfyUI's own upscale-model node, which needs a file in
 `models/upscale_models`. The backend comparison uses the three backends every platform lists and a model both packs
 have, so it loads everywhere. `make_workflows.py` regenerates them from a running server's `/object_info`.
 
-The fourth entry of the `backend` dropdown, `mlx`, is Apple's MLX instead of MPS (Apple silicon only; with our Metal kernels where the family's port has them and they are faster). A model without an MLX port fails with a message; Structure from motion has no `mlx` entry (its matching and RANSAC run in PyTorch). Every new input size compiles once on MLX, so its first call is slow; `auto` already picks MLX where it wins. With `dtype` on `auto`, `mlx` runs in the fastest mode and dtype measured on the Mac (often float16, goldens checked).
+The fourth entry of the `backend` dropdown, `mlx`, is Apple's MLX instead of MPS (Apple silicon only; with our Metal kernels where the family's port has them and they are faster). A model without an MLX port fails with a message; Structure from motion, Stitch panorama, Stabilize video, Measure objects and Depth from two photos have no `mlx` entry (their matching and geometry run in PyTorch). Every new input size compiles once on MLX, so its first call is slow; `auto` already picks MLX where it wins. With `dtype` on `auto`, `mlx` runs in the fastest mode and dtype measured on the Mac (often float16, goldens checked).
 
 ### Comparison branches from other ComfyUI packs
 
