@@ -760,6 +760,13 @@ share of the face size added around it (hair, ears). `people="rf-detr-seg-s-coco
 (box-only detectors: their boxes). `faces="yunet-n"` is a smaller face detector (BSD-3). Licence plates are not
 covered: fastforks has no plate detector yet.
 
+There is no guarantee that every face is covered: a face the detector misses stays visible. On WIDER FACE val
+(single images, defaults) RetinaFace ResNet-50 covers at least half of the face box for 96 % of the easy, 93 % of the
+medium and 77 % of the hard faces; by face height 48 % at 10-16 px, 79 % at 16-32 px, 92-98 % from 32 px.
+`retinaface-mobilenet0.25`: 93 / 89 / 67 %, `yunet-n`: 89 / 87 / 72 %. Check the `mask` output before publishing;
+blur and pixelation with many `blocks` can be partly reversed by face recognisers, so use few `blocks` (4) for
+strong anonymisation.
+
 ## Several GPUs
 
 `portable` runs on any device: `stereo.load(..., device="cuda:1")`. `kernels` uses one CUDA device per process (the
