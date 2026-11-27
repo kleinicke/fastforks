@@ -84,6 +84,9 @@ No model family is new in this release; the changes are backends, platforms and 
   (`stereo.geometry.rectify_uncalibrated`, `warp_homography`) and a stereo network.
 - `depth.measure(source, mask, between=None, plane="auto")` -> `Measurement`: length, width, height above the
   fitted floor, area, volume and pixel-pair distances from a photo (MoGe-2 metric points), a depth or stereo result.
+- `matching.stitch(images)` -> `Panorama`: panoramas from photos taken from one standpoint (homographies, ray
+  bundle adjustment of rotations and focal lengths, horizon straightening, spherical / cylindrical / planar
+  projection, exposure gains, multi-band blending).
 - `tracking.smooth_path` (offline Gaussian smoothing over time, gaps filled) and `tracking.OneEuroFilter` (online).
 
 ### API changes
