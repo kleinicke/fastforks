@@ -162,6 +162,50 @@ def test_a_text_prompt_that_finds_nothing_raises(monkeypatch: pytest.MonkeyPatch
         restoration.remove_objects(frames, text="unicorn", flow=_Flow(2), inpaint=_Lama(), max_size=None)
 
 
+class _StopError(Exception):
+    pass
+
+
+def _stop_at(n: int) -> Any:
+    """A progress callback that raises at step `n` (as ComfyUI's interrupt does); records the calls."""
+    calls: list[tuple[int, int]] = []
+
+    def cb(done: int, total: int) -> None:
+        calls.append((done, total))
+        if done >= n:
+            raise _StopError
+
+    cb.calls = calls  # type: ignore[attr-defined]
+    return cb
+
+
+def test_a_raising_progress_callback_stops_the_mask_stage(monkeypatch: pytest.MonkeyPatch) -> None:
+    frames, _, masks = _video(dx=2)
+
+    class _Reading(_Sam):
+        def video(self, frames: Any, **prompts: Any) -> Any:
+            for i in range(len(frames)):
+                frames[i]
+            return super().video(frames, **prompts)
+
+    sam, cb = _Reading(), _stop_at(2)
+    with pytest.raises(_StopError):
+        restoration.remove_objects(frames, boxes=[18, 12, 26, 20], flow=_Flow(2), inpaint=_Lama(), segmenter=sam,
+                                   progress=cb)  # fmt: skip
+    assert cb.calls[-1] == (2, 4 * T - 1 + T)  # SAM 2 reads count; the run stops before any flow
+
+    def segment(*a: Any, progress: Any, **k: Any) -> Any:
+        for t in range(2 * T):
+            progress(t + 1, 2 * T)
+        return SimpleNamespace(labels=masks.int())
+
+    monkeypatch.setattr(promptable_segmentation, "segment_instances", segment)
+    cb = _stop_at(3)
+    with pytest.raises(_StopError):
+        restoration.remove_objects(frames, text="dog", flow=_Flow(2), inpaint=_Lama(), progress=cb)
+    assert cb.calls[-1] == (3, 4 * T - 1 + 2 * T)
+
+
 class _CutFlow:
     """Stub flow in working pixels: the background pans by `dx` per frame, with a scene cut (inconsistent forward and
     backward flow) between frames `cut - 1` and `cut`, so the chains break and several keyframes are needed."""

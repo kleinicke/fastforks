@@ -8,11 +8,13 @@ along, so the colour is sampled once, not resampled at every hop) -> both direct
 in frames -> what no frame shows is filled by LaMa on a keyframe (the frame with the most such pixels) and
 propagated from there like background, repeated until little is left; a last LaMa pass fills the rest per frame.
 Pixels outside the dilated masks are never changed. Plain PyTorch on the flow model's device; the clip stays on the
-CPU and each step moves only the frames it reads.
+CPU and each step moves only the frames it reads, through pinned memory and without waiting for the device (a
+pageable copy per frame would empty the launch queue every time).
 """
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, cast
 
@@ -21,6 +23,7 @@ import torch.nn.functional as tf
 
 from fastforks._core.errors import InputError
 from fastforks._core.outputs import short_repr
+from fastforks._core.upload import to_device
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -42,6 +45,8 @@ _BATCH = 8  # frame pairs per flow call, frames per LaMa call
 _KEYFRAMES = 16  # most LaMa keyframes before the last per-frame pass
 _LEFT = 0.01  # stop adding keyframes when no frame has more than this share of the largest hole unfilled
 _CHECK = (1.0, 0.05)  # forward-backward check: |f + b| < 1 px + 5 % of the flow length (working pixels)
+_AHEAD = 16  # device -> host copies in flight before the oldest is waited for
+_CACHED = 8  # frames per device cache (known pixels, source frames)
 
 
 @dataclass(frozen=True)
@@ -118,8 +123,9 @@ def remove_objects(  # noqa: PLR0913 - the video, the prompt kinds and the model
             at the input size.
         mode: Backend of the models loaded from ids.
         device: Device of the models loaded from ids (default: the best available).
-        progress: Called as `progress(done, total)` after each step (a flow pair, a propagated or filled frame);
-            `total` grows by one propagation pass per keyframe. An exception raised in it stops the removal.
+        progress: Called as `progress(done, total)` after each step (a frame SAM 2 or the detector read, a flow
+            pair, a propagated or filled frame); `total` grows by one propagation pass per keyframe. An exception
+            raised in it stops the removal.
 
     Returns:
         The `RemovedVideo`.
@@ -151,14 +157,15 @@ def remove_objects(  # noqa: PLR0913 - the video, the prompt kinds and the model
     t, _, h, w = clip.shape
     batches = [list(range(i, min(i + _BATCH, t))) for i in range(0, t, _BATCH)]
     video = torch.cat([(clip[ids] * 255).round().byte().cpu() for ids in batches])
-    hole = _masks(frames, given[0], (t, h, w), (segmenter, detector), mode=mode, device=dev)
+    tick = _Progress(progress, 4 * t - 1)  # flow pairs, two sweeps, the composed frames; keyframes add a sweep each
+    hole = _masks(frames, given[0], (t, h, w), (segmenter, detector), mode=mode, device=dev, tick=tick)
     if dilate:
         k = 2 * dilate + 1
         hole = torch.cat(
-            [(tf.max_pool2d(hole[ids, None].to(dev).float(), k, 1, dilate)[:, 0] > 0).cpu() for ids in batches]
+            [(tf.max_pool2d(to_device(hole[ids, None], dev).float(), k, 1, dilate)[:, 0] > 0).cpu() for ids in batches]
         )
     lama = restoration.load(inpaint, mode=mode, device=dev) if isinstance(inpaint, str) else inpaint
-    frames_out, inpainted, keys = _remove(video, hole, (flow_model, lama), max_size, progress)
+    frames_out, inpainted, keys = _remove(video, hole, (flow_model, lama), max_size, tick)
     return RemovedVideo(frames_out, hole, inpainted, keys)
 
 
@@ -170,8 +177,12 @@ def _masks(  # noqa: PLR0913 - the prompt, the models and where they run
     *,
     mode: Mode,
     device: torch.device,
+    tick: _Progress,
 ) -> torch.Tensor:
-    """The object masks `[T, H, W]` bool on the CPU from one prompt `(kind, value)` (the models run on `device`)."""
+    """The object masks `[T, H, W]` bool on the CPU from one prompt `(kind, value)` (the models run on `device`).
+
+    SAM 2 and the detector add their frames to `tick` (one step per frame read), so a raising callback stops them.
+    """
     from fastforks import promptable_segmentation as ps  # noqa: PLC0415 - only for prompts
 
     kind, value = prompt
@@ -186,12 +197,24 @@ def _masks(  # noqa: PLR0913 - the prompt, the models and where they run
             raise InputError(msg)
     if kind == "text":
         names = cast("str | Sequence[str]", value)
-        found = ps.segment_instances(frames, names, detector=detector, segmenter=segmenter, mode=mode, device=device)
+        tick.total += 2 * thw[0]
+        base = tick.done
+        found = ps.segment_instances(
+            frames,
+            names,
+            detector=detector,
+            segmenter=segmenter,
+            mode=mode,
+            device=device,
+            progress=lambda done, _: tick(base + done - tick.done),
+        )
         if not bool((found.labels > 0).any()):
             msg = f"remove_objects: text={names!r} found no object in any frame; try other class names or boxes"
             raise InputError(msg)
         return found.labels.cpu() > 0
     seg = ps.load(segmenter, mode=mode, device=device) if isinstance(segmenter, str) else segmenter
+    tick.total += thw[0]
+    frames = cast("Sequence[ImageLike]", _Reads(frames, tick))
     if kind == "masks":
         res = seg.video(frames, input_masks=(torch.as_tensor(value) != 0)[None])
     elif kind == "boxes":
@@ -208,7 +231,7 @@ def _remove(
     hole: torch.Tensor,
     models: tuple[FlowModel, RestorationModel],
     max_size: int | None,
-    progress: Callable[[int, int], None] | None,
+    tick: _Progress,
 ) -> tuple[torch.Tensor, torch.Tensor, tuple[int, ...]]:
     """Fill `hole` `[T, H, W]` of `video` `[T, 3, H, W]` uint8: propagation, keyframe LaMa, a last LaMa pass.
 
@@ -221,23 +244,25 @@ def _remove(
     video = video.clone()  # keyframes are filled in place
     s = 1.0 if max_size is None else min(1.0, max_size / max(h, w))
     size = (max(1, round(h * s)), max(1, round(w * s)))
-    tick = _Progress(progress, 4 * t - 1)  # flow pairs, two sweeps, the composed frames; keyframes add a sweep each
-    if size == (h, w):
-        hole_s = hole
-    else:
-        pooled = (tf.adaptive_max_pool2d(hole[i : i + _BATCH, None].to(dev).float(), size) for i in range(0, t, _BATCH))
-        hole_s = torch.cat([(p[:, 0] > 0).cpu() for p in pooled])
-    chains = _Chains(hole, hole_s, _flows(flow, video, hole_s, size, tick), tick, dev)
+    host = _ToHost()
+    hole_s = hole if size == (h, w) else _pooled(hole, size, dev, host)
+    chains = _Chains(hole, hole_s, _flows(flow, video, hole_s, size, tick=tick, host=host), tick, (dev, host))
     madeup: dict[int, torch.Tensor] = {}  # LaMa content of the keyframes, so real background is preferred over it
+    pixels, fakes = _Cache(video.__getitem__, dev), _Cache(madeup.__getitem__, dev)
+
+    def compose(i: int) -> tuple[torch.Tensor, torch.Tensor]:
+        made = lambda j: fakes(j) if j in madeup else None  # noqa: E731
+        return _compose(i, chains.at(i), to_device(hole[i], dev), pixels, made)
+
     largest = int(hole.sum((1, 2)).max())
     while True:
-        left = hole & ~chains.valid[0] & ~chains.valid[1]
-        count = left.sum((1, 2))
+        count = chains.left.cpu()  # per frame: hole pixels no direction sources
         k = int(count.argmax())
         if not largest or int(count[k]) <= max(16, _LEFT * largest) or len(chains.keys) >= _KEYFRAMES:
             break
-        frame, made = _compose(video, madeup, hole, k, chains.at(k))
-        lk = left[k].to(dev)
+        frame, made = compose(k)
+        pixels.clear()  # before LaMa; frame k changes
+        lk = to_device(chains.left_of(k), dev)
         filled = lama(frame[None].float() / 255, mask=lk[None, None].float()).image.clamp(0, 1)
         video[k] = torch.where(lk, (filled[0] * 255).round().byte(), frame).cpu()
         madeup[k] = (made | lk).cpu()
@@ -247,24 +272,101 @@ def _remove(
         if i in madeup:
             inpainted[i] = madeup[i]
         else:
-            frame, made = _compose(video, madeup, hole, i, chains.at(i))
-            out[i], inpainted[i] = frame.cpu(), made.cpu()
+            frame, made = compose(i)
+            host.put(out[i], frame)
+            host.put(inpainted[i], made)
         tick()
-    rest = [i for i in range(t) if bool(left[i].any())]
+    host.flush()
+    pixels.clear()
+    fakes.clear()
+    rest = [i for i in range(t) if int(count[i])]
     for j in range(0, len(rest), _BATCH):
         ids = rest[j : j + _BATCH]
-        x, m = out[ids].to(dev), left[ids].to(dev)
+        left = torch.stack([chains.left_of(i) for i in ids])
+        x, m = to_device(out[ids], dev), to_device(left, dev)
         filled = lama(x.float() / 255, mask=m[:, None].float()).image.clamp(0, 1)
         out[ids] = torch.where(m[:, None], (filled * 255).round().byte(), x).cpu()
-        inpainted[ids] |= left[ids]
+        inpainted[ids] |= left
+    free = getattr(torch._C, "_host_emptyCache", None)  # noqa: SLF001 - no public call frees cached pinned memory
+    if dev.type == "cuda" and free is not None:  # the staging blocks of the copies (all done)
+        free()
     return out, inpainted, tuple(chains.keys)
+
+
+def _pooled(hole: torch.Tensor, size: tuple[int, int], dev: torch.device, host: _ToHost) -> torch.Tensor:
+    """`hole` `[T, H, W]` at the working `size`: a pixel is hole if any input pixel it covers is (on the CPU)."""
+    out = torch.empty(len(hole), *size, dtype=torch.bool)
+    for i in range(0, len(hole), _BATCH):
+        pooled = tf.adaptive_max_pool2d(to_device(hole[i : i + _BATCH, None], dev).float(), size)
+        host.put(out[i : i + _BATCH], pooled[:, 0] > 0)
+    host.flush()
+    return out
+
+
+class _ToHost:
+    """Device -> host copies that do not wait for the device.
+
+    Staged in pinned memory and written to their CPU targets when done, at the latest by `wait` or `flush`. Without
+    CUDA they are plain copies.
+    """
+
+    def __init__(self) -> None:
+        self.queue: deque[tuple[torch.cuda.Event, torch.Tensor, torch.Tensor]] = deque()
+
+    def put(self, dst: torch.Tensor, x: torch.Tensor) -> None:
+        """`dst.copy_(x)` for a CPU `dst`, done by the next `wait(dst)` or `flush()`."""
+        if x.device.type != "cuda":
+            dst.copy_(x)
+            return
+        buf = torch.empty(x.shape, dtype=x.dtype, pin_memory=True)
+        buf.copy_(x, non_blocking=True)
+        done = torch.cuda.Event()
+        done.record(torch.cuda.current_stream(x.device))
+        self.queue.append((done, dst, buf))
+        while self.queue and (len(self.queue) > _AHEAD or self.queue[0][0].query()):
+            self._pop()
+
+    def wait(self, dst: torch.Tensor) -> torch.Tensor:
+        """`dst`, its copy done."""
+        while any(q[1] is dst for q in self.queue):
+            self._pop()
+        return dst
+
+    def flush(self) -> None:
+        while self.queue:
+            self._pop()
+
+    def _pop(self) -> None:
+        done, dst, buf = self.queue.popleft()
+        done.synchronize()
+        dst.copy_(buf)
+
+
+class _Cache:
+    """The last `_CACHED` frames `get(j)` (on the CPU) returned, on the device."""
+
+    def __init__(self, get: Callable[[int], torch.Tensor], dev: torch.device) -> None:
+        self.get, self.dev, self.frames = get, dev, dict[int, torch.Tensor]()
+
+    def __call__(self, j: int) -> torch.Tensor:
+        x = self.frames.pop(j, None)
+        if x is None:
+            x = to_device(self.get(j), self.dev)
+            if len(self.frames) >= _CACHED:
+                del self.frames[next(iter(self.frames))]  # the least recently used
+        self.frames[j] = x
+        return x
+
+    def clear(self) -> None:
+        self.frames.clear()
 
 
 class _Chains:
     """The flow chains of both time directions (working size) and their validity (input size), on the CPU.
 
     Direction 0 follows the chains to earlier frames, 1 to later ones. Per direction and frame: the source frame
-    (-1: none), the source position, the hops, and `valid`: the source position lies on known pixels.
+    (-1: none), the source position, the hops, `valid`: the source position lies on known pixels, and `ids`: the
+    source frames of its valid hole pixels. `left` (on the device): per frame the hole pixels neither direction sources.
     """
 
     def __init__(
@@ -273,10 +375,10 @@ class _Chains:
         hole_s: torch.Tensor,
         flows: tuple[torch.Tensor, torch.Tensor],
         tick: _Progress,
-        dev: torch.device,
+        to: tuple[torch.device, _ToHost],
     ) -> None:
         t, h, w = hole.shape
-        self.hole, self.hole_s, self.flows, self.tick, self.dev = hole, hole_s, flows, tick, dev
+        self.hole, self.hole_s, self.flows, self.tick, (self.dev, self.host) = hole, hole_s, flows, tick, to
         self.size, self.full = (hole_s.shape[1], hole_s.shape[2]), (h, w)
         self.keys: list[int] = []  # known everywhere
         self.fields = [
@@ -284,6 +386,9 @@ class _Chains:
             for _ in range(2)
         ]
         self.valid = torch.zeros(2, t, h, w, dtype=torch.bool)
+        self.ids: list[list[list[int]]] = [[[] for _ in range(t)] for _ in range(2)]
+        self.left = torch.zeros(t, dtype=torch.int64, device=self.dev)
+        self.known_dev = _Cache(self.known, self.dev)
         self.sweep(0, 0)
         self.sweep(1, t - 1)
 
@@ -296,15 +401,46 @@ class _Chains:
         return torch.ones_like(self.hole_s[j]) if j in self.keys else ~self.hole_s[j]
 
     def sweep(self, d: int, start: int) -> None:
-        """Follow direction d from frame `start` on (the first frame, or a keyframe: the chains end there)."""
+        """Follow direction d from frame `start` on (the first frame, or a keyframe: the chains end there).
+
+        Frame i's validity is computed after frame i + 1 is queued: the source frames it samples are read on the host
+        a step late, so the device never waits for the host.
+        """
         fwd, bwd = self.flows
         to_prev, back, order = ((bwd, fwd, 1), (fwd, bwd, -1))[d]
-        for i, src, xy, hops in _sweep(
-            self.known_s, to_prev, back, order, start=start, out=self.fields[d], dev=self.dev
-        ):
-            fsrc, fxy, _ = _upsample(src, xy, hops, self.size, self.full)
-            self.valid[d, i] = _sourced(fsrc, fxy, self.known).cpu()
-            self.tick()
+        t = len(self.hole)
+        uses = torch.zeros(t, t + 1, dtype=torch.bool, device=self.dev)  # the source frames (+ 1) of the hole pixels
+        swept, late = [], None
+        for i, src, xy, hops in _sweep(self.known_s, to_prev, back, order, start=start, dev=self.dev):
+            for dst, x in zip(self.fields[d], (src.int(), xy, hops), strict=True):
+                self.host.put(dst[i], x)
+            seen = torch.empty(t + 1, dtype=torch.bool)
+            self.host.put(seen, _present(src, t))
+            if late is not None:
+                self._valid(d, late, uses)
+            late, swept = (i, src, xy, hops, seen), [*swept, i]
+        if late is not None:
+            self._valid(d, late, uses)
+        self.host.flush()
+        self.known_dev.clear()
+        rows = uses.cpu()
+        for i in swept:
+            self.ids[d][i] = rows[i, 1:].nonzero()[:, 0].tolist()
+
+    def _valid(self, d: int, late: tuple[int, *tuple[torch.Tensor, ...]], uses: torch.Tensor) -> None:
+        """`valid[d, i]`, its source frames `uses[i]` and `left[i]`.
+
+        `late`: frame i, its chains (working size) and the source frames in them (`_present`, read on the host).
+        """
+        i, src, xy, hops, seen = late
+        fsrc, fxy, _ = _upsample(src, xy, hops, self.size, self.full)
+        ids = self.host.wait(seen)[1:].nonzero()[:, 0].tolist()
+        ok = _sourced(fsrc, fxy, self.known_dev, ids)
+        hi = to_device(self.hole[i], self.dev)
+        uses[i] = _present(torch.where(ok & hi, fsrc, -1), len(self.hole))
+        self.left[i] = (hi & ~ok & ~to_device(self.valid[1 - d, i], self.dev)).sum()
+        self.host.put(self.valid[d, i], ok)
+        self.tick()
 
     def add_key(self, k: int) -> None:
         """Frame k is known everywhere now: the chains before it (direction 1) and after it (direction 0) change."""
@@ -313,13 +449,41 @@ class _Chains:
         self.sweep(0, k)
         self.sweep(1, k)
 
-    def at(self, i: int) -> list[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]]:
-        """Per direction the source frame, position, hops and validity of frame i at the input size, on the device."""
+    def left_of(self, i: int) -> torch.Tensor:
+        """The hole pixels of frame i that neither direction sources, on the CPU."""
+        return self.hole[i] & ~self.valid[0, i] & ~self.valid[1, i]
+
+    def at(self, i: int) -> list[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, list[int]]]:
+        """Frame i at the input size, on the device, per direction.
+
+        The source frame, position, hops, validity and the source frames of the valid hole pixels.
+        """
         out = []
         for d, (src, xy, hops) in enumerate(self.fields):
-            up = _upsample(src[i].to(self.dev).long(), xy[i].to(self.dev), hops[i].to(self.dev), self.size, self.full)
-            out.append((*up, self.valid[d, i].to(self.dev)))
+            up = _upsample(
+                to_device(src[i], self.dev).long(),
+                to_device(xy[i], self.dev),
+                to_device(hops[i], self.dev),
+                self.size,
+                self.full,
+            )
+            out.append((*up, to_device(self.valid[d, i], self.dev), self.ids[d][i]))
         return out
+
+
+class _Reads:
+    """`frames`, one `tick` per frame read (SAM 2 reads each frame once, as it tracks)."""
+
+    def __init__(self, frames: Sequence[ImageLike] | np.ndarray | torch.Tensor, tick: _Progress) -> None:
+        self.frames, self.tick = frames, tick
+
+    def __len__(self) -> int:
+        return len(self.frames)
+
+    def __getitem__(self, t: int) -> ImageLike:
+        x = self.frames[t]
+        self.tick()
+        return x
 
 
 class _Progress:
@@ -342,8 +506,8 @@ def _resize(x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
     return tf.interpolate(x, size=size, mode="bilinear", antialias=True, align_corners=False).clamp(0, 1)
 
 
-def _flows(
-    flow: FlowModel, video: torch.Tensor, hole: torch.Tensor, size: tuple[int, int], tick: _Progress
+def _flows(  # noqa: PLR0913 - the model, the clip, its holes, the working size, the progress and the copies
+    flow: FlowModel, video: torch.Tensor, hole: torch.Tensor, size: tuple[int, int], *, tick: _Progress, host: _ToHost
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Forward `[T - 1, 2, h, w]` (t -> t + 1) and backward (t + 1 -> t) flow at `size`, completed inside the holes.
 
@@ -351,23 +515,27 @@ def _flows(
     flows back on the CPU.
     """
     t, dev = len(video), flow.device
-    fwd, bwd = [], []
+    out: list[torch.Tensor] = []
     for i in range(0, t - 1, _BATCH):
         n = min(i + _BATCH, t - 1) - i
-        small = _resize(video[i : i + n + 1].to(dev), size)
+        small = _resize(to_device(video[i : i + n + 1], dev), size)
         a, b = small[:-1], small[1:]
         both = flow(torch.cat((a, b)), torch.cat((b, a))).flow
         both = both[None] if both.dim() == 3 else both  # noqa: PLR2004
-        fwd.append(_complete(both[:n], hole[i : i + n].to(dev)).cpu())
-        bwd.append(_complete(both[n:], hole[i + 1 : i + n + 1].to(dev)).cpu())
+        if not out:
+            out = [torch.empty(t - 1, *both.shape[1:], dtype=both.dtype) for _ in range(2)]
+        host.put(out[0][i : i + n], _complete(both[:n], hole[i : i + n], dev))
+        host.put(out[1][i : i + n], _complete(both[n:], hole[i + 1 : i + n + 1], dev))
         tick(n)
-    return torch.cat(fwd), torch.cat(bwd)
+    host.flush()
+    return out[0], out[1]
 
 
-def _complete(flow: torch.Tensor, hole: torch.Tensor) -> torch.Tensor:
-    """Replace the flow inside `hole` by the surrounding flow (push-pull: masked averages over a pyramid)."""
+def _complete(flow: torch.Tensor, hole: torch.Tensor, dev: torch.device) -> torch.Tensor:
+    """Replace the flow inside `hole` (CPU) by the surrounding flow (push-pull: masked averages over a pyramid)."""
     if not bool(hole.any()):
         return flow
+    hole = to_device(hole, dev)
     wt = (~hole)[:, None].float()
     levels = [(flow * wt, wt)]
     while min(levels[-1][1].shape[-2:]) > 1:
@@ -388,39 +556,37 @@ def _sample(x: torch.Tensor, xy: torch.Tensor, mode: str) -> torch.Tensor:
     return tf.grid_sample(x[None], g[None], mode=mode, padding_mode="zeros", align_corners=True)[0]
 
 
-def _sweep(  # noqa: PLR0913 - the known pixels, both flows, the direction and where the result goes
+def _sweep(  # noqa: PLR0913 - the known pixels, both flows, the direction and the start
     known: Callable[[int], torch.Tensor],
     to_prev: torch.Tensor,
     back: torch.Tensor,
     order: int,
     *,
     start: int,
-    out: tuple[torch.Tensor, torch.Tensor, torch.Tensor],
     dev: torch.device,
 ) -> Iterator[tuple[int, torch.Tensor, torch.Tensor, torch.Tensor]]:
     """Follow the flow chains in one time direction to the nearest frame where each pixel is known.
 
     `order=1`: from earlier frames (`to_prev[t - 1]` maps frame t to t - 1, `back[t - 1]` the reverse), frames `start`
     to the end; `order=-1`: from later frames, `start` down to 0. Frame `start` must be the first frame or known
-    everywhere (the chains end there). `known(i)` and the flows are on the CPU, as `out` (source frame `[T, h, w]`,
-    -1: none, the source position `[T, 2, h, w]` and the hops `[T, h, w]`), which each frame is written to; yields
-    `(i, source, position, hops)` of frame i on `dev`.
+    everywhere (the chains end there). `known(i)` and the flows are on the CPU; yields `(i, source, position, hops)`
+    of frame i on `dev`: the source frame `[h, w]` (-1: none), the source position `[2, h, w]` and the hops `[h, w]`.
     """
-    t, h, w = out[0].shape
+    t, (h, w) = len(to_prev) + 1, to_prev.shape[-2:]
     yy, xx = torch.meshgrid(torch.arange(h, device=dev), torch.arange(w, device=dev), indexing="ij")
     grid = torch.stack((xx, yy)).float()
     steps = range(start, t) if order == 1 else range(start, -1, -1)
     prev = None
     for i in steps:
-        kn = known(i).to(dev)
+        kn = to_device(known(i), dev)
         src = torch.where(kn, i, -1)
         xy = grid.clone()
         hops = torch.zeros(h, w, device=dev)
         if prev is not None:
             p, psrc, pxy, phops = prev
-            f = to_prev[min(i, p)].to(dev)  # frame i -> frame prev
+            f = to_device(to_prev[min(i, p)], dev)  # frame i -> frame prev
             q = grid + f
-            b = _sample(back[min(i, p)].to(dev), q, "bilinear")  # frame prev -> frame i, at q
+            b = _sample(to_device(back[min(i, p)], dev), q, "bilinear")  # frame prev -> frame i, at q
             err = (f + b).norm(dim=0)
             ok = err < _CHECK[0] + _CHECK[1] * (f.norm(dim=0) + b.norm(dim=0))
             ok &= (q[0] >= 0) & (q[0] <= w - 1) & (q[1] >= 0) & (q[1] <= h - 1)
@@ -432,7 +598,6 @@ def _sweep(  # noqa: PLR0913 - the known pixels, both flows, the direction and w
             src = torch.where(take, near, src)
             xy = torch.where(take, pos, xy)
             hops = torch.where(take, _sample(phops[None], q, "nearest")[0] + 1, 0.0)
-        out[0][i], out[1][i], out[2][i] = src.cpu(), xy.cpu(), hops.cpu()
         prev = (i, src, xy, hops)
         yield i, src, xy, hops
 
@@ -461,48 +626,51 @@ def _upsample(
     return src, torch.stack((fx, fy)).float() + rel, hops
 
 
-def _sourced(src: torch.Tensor, xy: torch.Tensor, known: Callable[[int], torch.Tensor]) -> torch.Tensor:
+def _present(x: torch.Tensor, n: int) -> torch.Tensor:
+    """`[n + 1]` bool: which of the values -1 .. n - 1 occur in the int tensor `x` (value v at v + 1), no host sync."""
+    return torch.zeros(n + 1, dtype=torch.bool, device=x.device).index_fill_(0, (x + 1).flatten(), value=True)
+
+
+def _sourced(src: torch.Tensor, xy: torch.Tensor, known: Callable[[int], torch.Tensor], ids: list[int]) -> torch.Tensor:
     """Pixels of one frame whose source position lies on known pixels of the source frame (all four neighbours).
 
-    `known(j)`: the known pixels of frame j, on the CPU.
+    `known(j)`: the known pixels of frame j, on the device; `ids`: the source frames in `src` (sorted).
     """
     out = torch.zeros(src.shape, dtype=torch.bool, device=src.device)
-    for j in src[src >= 0].unique().tolist():
-        cover = _sample(known(j).to(src.device)[None].float(), xy, "bilinear")[0] > 1 - 1e-4
+    for j in ids:
+        cover = _sample(known(j)[None].float(), xy, "bilinear")[0] > 1 - 1e-4
         out |= (src == j) & cover
     return out
 
 
 def _compose(
-    video: torch.Tensor,
-    madeup: dict[int, torch.Tensor],
-    hole: torch.Tensor,
     i: int,
-    chains: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]],
+    chains: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, list[int]]],
+    hi: torch.Tensor,
+    frame: Callable[[int], torch.Tensor],
+    madeup: Callable[[int], torch.Tensor | None],
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Frame `i` `[3, H, W]` uint8 with its hole filled from both directions, and its pixels with only LaMa content.
+    """Frame `i` `[3, H, W]` uint8, its hole `hi` filled from both directions, and its pixels with only LaMa content.
 
-    `chains`: per direction the source frame, position, hops and validity of frame i (on the device the result is
-    on); `video`, `madeup` (the LaMa pixels of the keyframes) and `hole` on the CPU. Contributions are weighted by
-    1 / hops; real background, where a direction has it, wins over LaMa content of a keyframe.
+    `chains`: per direction the source frame, position, hops, validity and source frames of the valid hole pixels of
+    frame i (`_Chains.at`); `frame(j)` frame j and `madeup(j)` its LaMa pixels (None: real background everywhere),
+    on the device the result is on (as `hi`). Contributions are weighted by 1 / hops; real background, where a
+    direction has it, wins over LaMa content of a keyframe.
     """
-    dev = chains[0][0].device
-    hi = hole[i].to(dev)
-    acc = torch.zeros(2, 3, *video.shape[-2:], device=dev)  # real, made up
-    wsum = torch.zeros(2, *video.shape[-2:], device=dev)
-    for src, xy, hops, ok in chains:
+    dev = hi.device
+    acc = torch.zeros(2, 3, *hi.shape, device=dev)  # real, made up
+    wsum = torch.zeros(2, *hi.shape, device=dev)
+    for src, xy, hops, ok, ids in chains:
         sel = ok & hi
-        for j in src[sel].unique().tolist():
+        for j in ids:
             wt = (sel & (src == j)) / hops.clamp(min=1)
-            colour = _sample(video[j].to(dev).float(), xy, "bilinear")
-            if j in madeup:
-                fake = _sample(madeup[j].to(dev)[None].float(), xy, "bilinear")[0] > 0
-            else:
-                fake = torch.zeros_like(hi)
+            colour = _sample(frame(j).float(), xy, "bilinear")
+            made = madeup(j)
+            fake = torch.zeros_like(hi) if made is None else _sample(made[None].float(), xy, "bilinear")[0] > 0
             for n, part in enumerate((~fake, fake)):
                 acc[n] += colour * wt * part
                 wsum[n] += wt * part
     real = wsum[0] > 0
     total = torch.where(real, wsum[0], wsum[1])
     filled = (torch.where(real, acc[0], acc[1]) / total.clamp(min=1e-6)).round().clamp(0, 255).byte()
-    return torch.where(hi & (total > 0), filled, video[i].to(dev)), hi & ~real & (wsum[1] > 0)
+    return torch.where(hi & (total > 0), filled, frame(i)), hi & ~real & (wsum[1] > 0)
