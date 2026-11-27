@@ -112,6 +112,13 @@ No model family is new in this release; the changes are backends, platforms and 
   (top-down poses per track, One-Euro smoothed, OpenPose JSON with `person_id`) and `pose.anonymize(images)` ->
   `Anonymized` (faces and optionally people blurred or pixelated; `video=True` covers missed faces).
   `ByteTracker.lost_tracks(max_age)` gives the lost tracks at their predicted boxes.
+- Depth effects (plain PyTorch): `depth.refocus(image, focus=, aperture=, subject=)` -> `Refocused` (depth-of-field
+  blur by depth layers in linear light, a matting alpha keeps the subject sharp), `depth.relight(image, light)` ->
+  `Relit` (Lambert / soft shading of MoGe-2 normals, no shadows) and `depth.parallax(image, "orbit" | "dolly" |
+  "dolly_zoom" | poses)` -> `ParallaxClip` (a 3D camera move from one photo; gaps stretched or filled by LaMa).
+- `restoration.remove_objects(frames, masks | text= | boxes= | points=)` -> `RemovedVideo`: video object removal;
+  background other frames show is copied along bidirectional optical flow chains (forward-backward checked), the rest
+  is filled by LaMa on a few keyframes and carried along, so it does not flicker.
 
 ### API changes
 

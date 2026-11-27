@@ -766,6 +766,46 @@ medium and 77 % of the hard faces; by face height 48 % at 10-16 px, 79 % at 16-3
 `retinaface-mobilenet0.25`: 93 / 89 / 67 %, `yunet-n`: 89 / 87 / 72 %. Check the `mask` output before publishing;
 blur and pixelation with many `blocks` can be partly reversed by face recognisers, so use few `blocks` (4) for
 strong anonymisation.
+## Photo effects from depth
+
+Three effects from monocular depth, in plain PyTorch on the depth model's device:
+
+```python
+from fastforks import depth
+
+out = depth.refocus("dog.jpg", focus=(320, 240), aperture=0.03)  # focus on pixel (x, y); 0.03: blur radius / diagonal
+out = depth.refocus("dog.jpg", subject="birefnet-lite", highlights=3)  # the matted subject stays sharp, bright bokeh
+lit = depth.relight("room.jpg", light=(1, -1, -0.5))  # from the top right, in camera axes (x right, y down, z away)
+clip = depth.parallax("street.jpg", "orbit", frames=90, amount=0.04, fill="inpaint")  # [90, 3, H, W] uint8, a loop
+```
+
+`refocus` blurs depth layers by their distance to the focus plane in linear light (default depth model
+`depth-anything-v2-s`, Apache-2.0); `focus` is a pixel, a nearness in `[0, 1]` or None (the subject, else the centre).
+`relight` multiplies Lambert shading (`soft` wraps the light round, `ambient` lifts the dark side) of the MoGe-2 normals
+(`moge-2-vitb-normal`, MIT) onto the photo; it casts no shadows. `parallax` renders the photo's 3D points along
+`"orbit"`, `"dolly"`, `"dolly_zoom"` (the subject keeps its size) or your own `[N, 4, 4]` poses; the gaps behind
+foreground edges are stretched from the background (`fill="stretch"`) or filled by LaMa (`"inpaint"`, `big-lama`).
+Each takes a `DepthResult` of the photo as `depth=` / `normals=` to reuse a depth run.
+
+## Removing objects from videos
+
+`restoration.remove_objects` removes objects from a video and fills in the background behind them:
+
+```python
+from fastforks import restoration
+
+out = restoration.remove_objects("clip/frames", text="person, backpack")  # Grounding DINO + SAM 2 find them
+out = restoration.remove_objects(frames, boxes=[[120, 80, 260, 400]])  # SAM 2 tracks the frame-0 box
+out = restoration.remove_objects(frames, masks)  # [T, H, W] masks of your own, or one frame-0 mask SAM 2 tracks
+out.frames, out.inpainted  # [T, 3, H, W] uint8; [T, H, W] the part no frame showed
+```
+
+The masks grow by `dilate` pixels (default 8: edges, motion blur). Background another frame shows is copied along the
+optical flow (`sea-raft-s`, BSD-3; `neuflow-v2` is faster) where forward and backward flow agree; what no frame shows is
+filled by LaMa on a few keyframes and carried along like real background, so it does not flicker. Pixels outside the
+masks never change. Shadows and reflections stay unless the masks or the text cover them. `max_size` (default 960) is
+the longest side the flow runs at; the colours are copied at the input size. Name everything that moves with the
+object (`"person, backpack"`): a class the text leaves out stays in the video.
 
 ## Several GPUs
 
