@@ -642,11 +642,15 @@ def _gains(cams: list, canvas: _Canvas) -> np.ndarray:
         vals, weight = _sample((small, f, rot), canvas, rows, cols, 1 / q)
         valid.append((weight > 0).reshape(-1).double())
         value.append(vals.norm(dim=0).reshape(-1).double())
-    v = torch.stack(valid)
+    return solve_gains(torch.stack(valid), torch.stack(value))
+
+
+def solve_gains(v: torch.Tensor, value: torch.Tensor) -> np.ndarray:
+    """Brown and Lowe's gains from `[N, P]` coverage (0 / 1) and intensity samples of the photos on one canvas."""
     count = v @ v.T
-    mean = ((torch.stack(value) * v) @ v.T / count.clamp_min(1)).cpu().numpy()
+    mean = ((value * v) @ v.T / count.clamp_min(1)).cpu().numpy()
     count = count.cpu().numpy()
-    n = len(cams)
+    n = len(v)
     a = np.diag(_GAIN_PRIOR * count.sum(1))
     b = _GAIN_PRIOR * count.sum(1)
     for i in range(n):

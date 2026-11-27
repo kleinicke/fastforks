@@ -88,3 +88,20 @@ stubs for ComfyUI and the models. On Linux they also ran in a real ComfyUI (see 
 - Refocus, Relight, Parallax: result matches Linux visually (bokeh discs, shading direction); the LaMa fill of Parallax
   on MPS.
 - Run w22, w23, w24 in a real ComfyUI; w23 needs the images `sfm_query.png`, `before.png`, `after.png` in `input/`.
+
+## Calibration and photo-stack nodes (Calibrate camera from a chessboard, Merge photos, Mosaic flat scenes, w26; v0.3.1)
+
+- Run w26 in a real ComfyUI with `board0..3.png`, `bracket0..2.png`, `flat0..2.png` in `input/`; check the
+  calibration file (`fastforks_<camera|stereo|camchain>_<format>.yaml`) lands in the output folder and the JSON output names the RMS and the views used.
+- Calibrate camera: real phone photos of a printed 9 x 6 board (portrait and landscape mixed: one size only, check the
+  error message), a board seen in fewer than 3 photos (clear error, not a crash), CPU vs CUDA / MPS give the same
+  intrinsics to 3 digits. Linux numbers: 3.9 ms/image batched on CUDA, 15 ms on the CPU.
+- Merge photos: exposure brackets from a phone (EXIF-free, `method` fusion and hdr; the `.hdr` file opens in GIMP /
+  Krita), a hand-held focus stack (`align = auto` uses similarity), a burst; the ghost / confidence mask preview; `align
+  = none` runs without loading a model (check no download happens).
+- Mosaic flat scenes: a whiteboard or document in 3-6 overlapping photos; a set where one photo does not overlap (left
+  out: false in `used` of the info JSON, not merged misaligned).
+- macOS (MPS) and Windows CUDA: same outputs as Linux within rounding; no `mlx` entry for Merge photos / Mosaic.
+  Memory of a 6 x 12 MP stack (float32 frames on the device: about 0.9 GB): check on an 8 GB GPU and 16 GB unified.
+- Cancel: checked once after the matcher loads, before the merge; a long stack or mosaic cannot be stopped mid-merge
+  (check how long a 12-photo 12 MP mosaic blocks the queue).

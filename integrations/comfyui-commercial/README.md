@@ -426,6 +426,25 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - PARSeq (scene text recognition): `parseq`, `parseq-tiny`
   - PP-OCRv5 (server / mobile): `ppocrv5-mobile`, `ppocrv5-server`
 - **Scan codes**: no model (it decodes barcodes and 2D codes with tapirscan)
+- **Calibrate camera from a chessboard**: no model (it finds the board corners and solves the camera)
+- **Merge photos: HDR / focus / burst / clean plate**:
+  - FlexGlue: `aliked-flexglue`
+  - LightGlue: `aliked-lightglue`, `disk-lightglue`
+  - DeDoDe v2: `dedode-v2-b`, `dedode-v2-g`
+  - LoFTR: `loftr-indoor`, `loftr-outdoor`
+  - LoMa: `loma-b`, `loma-b128`, `loma-b64`, `loma-g`, `loma-l`, `loma-r`
+  - RoMa: `romav1`
+  - RoMa v2: `romav2`
+  - XFeat: `xfeat`, `xfeat-lighterglue`
+- **Mosaic flat scenes**:
+  - FlexGlue: `aliked-flexglue`
+  - LightGlue: `aliked-lightglue`, `disk-lightglue`
+  - DeDoDe v2: `dedode-v2-b`, `dedode-v2-g`
+  - LoFTR: `loftr-indoor`, `loftr-outdoor`
+  - LoMa: `loma-b`, `loma-b128`, `loma-b64`, `loma-g`, `loma-l`, `loma-r`
+  - RoMa: `romav1`
+  - RoMa v2: `romav2`
+  - XFeat: `xfeat`, `xfeat-lighterglue`
 - **Localize photos in an SfM model**, `matcher`:
   - FlexGlue: `aliked-flexglue`
   - LightGlue: `aliked-lightglue`, `disk-lightglue`

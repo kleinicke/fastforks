@@ -1502,3 +1502,202 @@ def test_scan_codes_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  #
     green = (preview[0, ..., 1] > 0.9) & (preview[0, ..., 0] < 0.1)
     assert green.any()
     torch.testing.assert_close(preview[1], image[1])  # nothing found: unchanged
+
+
+def _photo(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:  # noqa: F811
+    """The photo-pipeline module with `load` returning the label and the output folder in `tmp_path`."""
+    mod = pack.nodes_photo if hasattr(pack, "nodes_photo") else pack.nodes.nodes_photo
+    monkeypatch.setattr(sys.modules[mod._Pipeline.__module__], "load", lambda label, *_a: SimpleNamespace(label=label))
+    monkeypatch.setattr(sys.modules["folder_paths"], "get_output_directory", lambda: str(tmp_path), raising=False)
+    mm = sys.modules["comfy.model_management"]
+    monkeypatch.setattr(mm, "get_torch_device", lambda: torch.device("cpu"), raising=False)
+    return mod
+
+
+def test_photo_nodes_inputs(pack: Any) -> None:  # noqa: F811
+    """Calibrate / Merge photos / Mosaic: in both packs, a tooltip on every input and output, commercial defaults."""
+    for key in ("CalibrateBoard", "MergePhotos", "Mosaic"):
+        node = pack.NODE_CLASS_MAPPINGS[f"Fastforks{key}"]
+        assert key in pack.commercial.NODE_CLASS_MAPPINGS[f"Fastforks{key}"].__name__
+        spec = node.INPUT_TYPES()
+        assert all("tooltip" in opts for part in spec.values() for _, opts in part.values()), key
+        assert len(node.OUTPUT_TOOLTIPS) == len(node.RETURN_TYPES)
+        if key != "CalibrateBoard":
+            assert pack.nodes.commercial(pack.nodes.model_id(spec["required"]["model"][1]["default"])), key
+    assert "model" not in pack.NODE_CLASS_MAPPINGS["FastforksCalibrateBoard"].INPUT_TYPES()["required"]
+
+
+def test_calibrate_board_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """One camera and a pair: board size and square in metres reach the solver, files land in the output folder."""
+    mod = _photo(pack, monkeypatch, tmp_path)
+    seen: dict[str, Any] = {}
+    cam = SimpleNamespace(model="opencv", width=8, height=6, fx=5.0, fy=5.0, cx=4.0, cy=3.0, coefficients=[0.1, 0.0])
+    corners = [np.array([[1.0, 1.0], [6.0, 1.0], [1.0, 4.0], [6.0, 4.0]]), None, np.zeros((4, 2))]
+
+    def save(path: Path, fmt: str) -> Path:
+        path.write_text(fmt)
+        return path
+
+    def board(photos: list[torch.Tensor], board: tuple[int, int], square: float, **kw: Any) -> Any:
+        seen.update(kw, photos=photos, board=board, square=square)
+        return SimpleNamespace(
+            camera=cam, std={"fx": 0.1}, rms=0.2, used=torch.tensor([True, False, True]), corners=corners, save=save
+        )
+
+    def rig(sets: list[list[torch.Tensor]], board: tuple[int, int], square: float, **kw: Any) -> Any:
+        seen["sets"] = sets
+        return SimpleNamespace(
+            cameras=[cam, cam],
+            rms=0.3,
+            camera_rms=torch.tensor([0.2, 0.25]),
+            used=torch.ones(2, 3, dtype=torch.bool),
+            rotations=torch.eye(3).expand(2, 3, 3),
+            translations=torch.tensor([[0.0, 0, 0], [-0.1, 0, 0]], dtype=torch.float64),
+            corners=[corners, corners],
+            save=save,
+        )
+
+    monkeypatch.setattr(mod, "calibration", SimpleNamespace(calibrate_board=board, calibrate_rig=rig))
+    kw = {"columns": 2, "rows": 2, "square_mm": 30.0, "camera_model": "kb4"}
+    preview, text = mod.CalibrateBoard().run(images=torch.rand(3, 6, 8, 3), save_as="ros", **kw)
+    assert (seen["board"], seen["square"], seen["model"], len(seen["photos"])) == ((2, 2), 0.03, "kb4", 3)
+    assert seen["device"] == torch.device("cpu")
+    assert preview.shape == (3, 6, 8, 3)
+    out = json.loads(text)
+    assert (out["camera"]["fx"], out["used"], out["camera"]["std"]) == (5.0, [True, False, True], {"fx": 0.1})
+    assert Path(out["file"]) == tmp_path / "fastforks_camera_ros.yaml"
+    assert Path(out["file"]).read_text() == "ros"
+    _, text = mod.CalibrateBoard().run(
+        images=torch.rand(3, 6, 8, 3), images2=torch.rand(3, 6, 8, 3), save_as="kalibr", **kw
+    )
+    out = json.loads(text)
+    assert len(seen["sets"]) == 2
+    assert (len(out["cameras"]), out["translation_m"], Path(out["file"]).name) == (
+        2,
+        [-0.1, 0.0, 0.0],
+        "fastforks_camchain_kalibr.yaml",
+    )
+    with pytest.raises(ValueError, match="needs at least 3 photos"):
+        mod.CalibrateBoard().run(images=torch.rand(2, 6, 8, 3), save_as="none", **kw)
+
+
+def test_merge_photos_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """Each merge calls its function with the matcher (none: no matcher); masks are [1, H, W]; NaN become null."""
+    mod = _photo(pack, monkeypatch, tmp_path)
+    calls: list[tuple[str, dict[str, Any]]] = []
+    eye = torch.eye(3).expand(3, 3, 3).clone()
+    eye[2] = float("nan")
+    common = {"image": torch.rand(3, 6, 8), "reference": 0, "seconds": {"all": 0.1}}
+    done = {"used": torch.tensor([True, True, False]), "homographies": eye, **common}
+
+    def fake(name: str, **result: Any) -> Any:
+        def run(photos: list[torch.Tensor], **kw: Any) -> Any:
+            calls.append((name, kw | {"n": len(photos)}))
+            return SimpleNamespace(**result)
+
+        return run
+
+    monkeypatch.setattr(
+        mod,
+        "restoration",
+        SimpleNamespace(
+            merge_exposures=fake(
+                "exposures",
+                ghosts=torch.zeros(3, 6, 8, dtype=torch.bool),
+                exposures=torch.tensor([1.0, 2.0, float("nan")]),
+                method="fusion",
+                **done,
+            ),
+            focus_stack=fake("focus", confidence=torch.ones(6, 8), **done),
+            clean_plate=fake("plate", uncertain=torch.zeros(6, 8, dtype=torch.bool), **done),
+            merge_burst=fake(
+                "burst", merged=torch.full((6, 8), 3.0), share=torch.ones(3), align="homography", **common
+            ),
+        ),
+    )
+    kw = {"images": torch.rand(3, 6, 8, 3), "model": "m", "backend": "auto", "dtype": "auto", "max_size": 0}
+    for merge in mod.MERGES:
+        image, mask, text = mod.MergePhotos().run(merge=merge, align="auto", **kw)
+        assert image.shape == (1, 6, 8, 3)
+        assert mask.shape == (1, 6, 8)
+        info = json.loads(text)
+        assert info["reference"] == 0
+    names = [c[0] for c in calls]
+    assert names == ["exposures", "exposures", "focus", "burst", "plate"]
+    assert [c[1]["align"] for c in calls] == ["homography", "homography", "similarity", "homography", "homography"]
+    assert all(c[1]["matcher"].label == "m" and c[1]["max_size"] is None for c in calls)
+    assert calls[1][1]["method"] == "hdr"
+    assert float(mask.max()) == 0.0  # clean plate: nothing uncertain
+    _, mask, text = mod.MergePhotos().run(merge="burst", align="none", **kw)
+    assert calls[-1][1]["align"] == "none"
+    assert "matcher" not in calls[-1][1]
+    assert float(mask.min()) == 1.0  # all 3 frames merged everywhere
+    _, _, text = mod.MergePhotos().run(merge="exposure fusion", align="auto", **kw)
+    info = json.loads(text)
+    assert info["exposures"][2] is None
+    assert info["homographies"][2][0] == [None, None, None]
+    assert info["used"] == [True, True, False]
+    with pytest.raises(ValueError, match="needs at least 3 photos"):
+        mod.MergePhotos().run(merge="clean plate", align="auto", **(kw | {"images": torch.rand(2, 6, 8, 3)}))
+
+
+def test_mosaic_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """Mosaic passes the pairs, blend and matcher and returns the coverage mask."""
+    mod = _photo(pack, monkeypatch, tmp_path)
+    seen: dict[str, Any] = {}
+
+    def mosaic(photos: list[torch.Tensor], **kw: Any) -> Any:
+        seen.update(kw, n=len(photos))
+        return SimpleNamespace(
+            image=torch.rand(3, 7, 9),
+            mask=torch.ones(7, 9, dtype=torch.bool),
+            used=torch.tensor([True, True, True]),
+            reference=1,
+            error=0.4,
+            gains=torch.ones(3),
+            homographies=torch.eye(3).expand(3, 3, 3),
+        )
+
+    monkeypatch.setattr(mod, "mosaic", mosaic)
+    kw = {"images": torch.rand(3, 6, 8, 3), "model": "m", "backend": "auto", "dtype": "auto", "max_size": 800}
+    image, mask, text = mod.Mosaic().run(blend="feather", pairs="consecutive", **kw)
+    assert (seen["pairs"], seen["blend"], seen["max_size"], seen["matcher"].label) == (
+        [(0, 1), (1, 2)],
+        "feather",
+        800,
+        "m",
+    )
+    assert (image.shape, mask.shape) == ((1, 7, 9, 3), (1, 7, 9))
+    assert json.loads(text)["reference"] == 1
+    mod.Mosaic().run(blend="multiband", pairs="all", **kw)
+    assert seen["pairs"] is None
+
+
+def test_photo_nodes_edge_cases(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """Real merges without a model on odd sizes and RGBA batches; no board -> a clear error; cancel stops early."""
+    mod = _photo(pack, monkeypatch, tmp_path)
+    gen = torch.Generator().manual_seed(0)
+    images = torch.rand(3, 37, 53, 4, generator=gen)  # odd size, alpha channel
+    kw = {"images": images, "model": "m", "backend": "auto", "dtype": "auto", "max_size": 0}
+    for merge in mod.MERGES:
+        image, mask, text = mod.MergePhotos().run(merge=merge, align="none", **kw)
+        assert (image.shape, mask.shape) == ((1, 37, 53, 3), (1, 37, 53)), merge
+        assert torch.isfinite(image).all(), merge
+        json.loads(text)
+    with pytest.raises(Exception, match=r"(?i)board|corner"):
+        mod.CalibrateBoard().run(
+            images=torch.rand(3, 40, 60, 3, generator=gen),
+            columns=4,
+            rows=3,
+            square_mm=20.0,
+            camera_model="opencv",
+            save_as="none",
+        )
+
+    def cancel() -> None:
+        raise InterruptedError
+
+    monkeypatch.setattr(sys.modules["comfy.model_management"], "throw_exception_if_processing_interrupted", cancel)
+    monkeypatch.setattr(mod, "restoration", None)  # never reached
+    with pytest.raises(InterruptedError):
+        mod.MergePhotos().run(merge="burst", align="none", **kw)
