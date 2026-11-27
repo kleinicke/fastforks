@@ -8,17 +8,17 @@ Results: `results/2026-11-27_comfyui_validation*.md`, `results/2026-11-27_comfyu
 
 - Real ComfyUI run per platform: `comfyui-platform-tests.md` (Windows, macOS untested). Linux done in a real ComfyUI
   (7c78b56): all 25 workflows load in the UI and run via the API (017 `results/2026-11-28_comfyui_thirdparty_compare.md`).
-- Kernel binaries: 17 libraries changed since v0.3.0 (new hashes) have no binary on HF yet (e.g. `vol_norm`, `raft_flow`,
-  `stereo_warp`); being built and uploaded (`results/2026-11-28_kernels_local.md`). v0.3.0 itself is unaffected. `auto`
-  falls back to portable meanwhile.
-- Not run: six TotalSegmentator volume models (weights not cached) and marigold-v2-depth (9 GB, over the 8 GB cap).
+- TotalSegmentator (all 7 variants) and marigold-v2-depth pass in kernels mode with the real cache (017
+  `results/2026-11-28_gaps.md`); the depth preview of log / affine depth is fixed (was near-constant gray). Marigold v2
+  in its default stream mode needs ~10 GB host RAM.
 - Library risks from the reviews (`results/2026-11-27_pipelines_review1.md`, `_review2.md`): `stitch` multiband memory at
   the 64 MP limit (~5-6 GB estimated, not measured); EXIF orientation not applied; `measure` height is biased by depth
   noise and metric scale is only as good as the model (cup length 0.12-0.48 m across models); `fuse` auto bounds can be
   inflated by far background; keyframe gap can approach 2 x `max_gap`; connected components on a large CT can need
   several GB on the GPU.
 - Decisions to confirm with the maintainer: units decided: `m` / `mm`, default `m`; GLB paths relative to
-  ComfyUI's output folder for Preview 3D; Stabilize `borders` is all zero in crop mode (documented, by design);
+  ComfyUI's output folder for Preview 3D (Volume post-processing and Depth from two photos now also output
+  `model_3d`); Stabilize `borders` is all zero in crop mode (documented, by design);
   document scanner (#7) approved, in progress (UVDoc / PP-LCNet ports, plus tapirscan code scanner). Adversarial
   review (017 `results/2026-11-28_scanner_review.md`) fixed: page corners outside the photo, dark backgrounds,
   non-documents being turned, CJK lost in the PDF, PDF pages 2.6 x A4, and save into a missing folder. Still open
@@ -26,8 +26,7 @@ Results: `results/2026-11-27_comfyui_validation*.md`, `results/2026-11-27_comfyu
   BiRefNet lite missing dense tables, EXIF not applied, small pages misread, 1D codes need about 2 px per bar.
 - Video, locate and effect nodes (pipelines 3a, 3b, 4; reviews in `results/2026-11-27_pipelines_review3a.md`,
   `_review3b.md`, `_review4.md`):
-  - `msda` (Grounding DINO), `pose_warp` (RTMPose), `box_nms` (RetinaFace) are on HF (unchanged since v0.3.0); the
-    earlier portable-only runs had an empty offline cache. Kernels vs portable: `results/2026-11-28_kernels_local.md`.
+  - Re-measured with the real kernel cache (017 `results/2026-11-28_gaps.md`): 5-40 % faster, no regressions.
   - Anonymize faces is best effort, not a guarantee. WIDER FACE val, share of faces masked >= 90 %: easy 0.891, medium
     0.869, hard 0.695, 10-16 px faces 0.48 (RetinaFace R50). No licence-plate detector exists. Profile faces and real
     video flicker were not measured. The docs and node tooltip say so.
@@ -61,13 +60,13 @@ Same input, same server, warm median of 10 (017 `results/2026-11-28_comfyui_thir
 | masks: BiRefNet / BEN2 / SAM 2 / SAM 3 | native / RMBG / kijai / native | 384/111, 552/89, 45/20, 621/108 | 3552/1184, 3008/1248, 544/384, 800/**1920** |
 | video masks: SAM 2 8 f / MatAnyone 32 f | kijai / FuouM | 382/234, 2778/944 | 736/544, 1216/576 |
 | upscale x4: ESRGAN / HAT | core | 1123/308, 3496/650 | 3168/320, 10496/1088 |
-| interpolation: RIFE / FILM | Frame-Interpolation | 108/**117**, 3972/370 | 480/384, 2336/864 |
+| interpolation: RIFE / FILM | Frame-Interpolation | 108/117 -> fixed, 86/64 (gaps run), 3972/370 | 480/384, 2336/864 |
 | flow, tracking: GMFlow / CoTracker3 | controlnet_aux / s9roll7 | 2310/1241, 638/426 | 1600/736, 2112/832 |
 | inpaint, faces: LaMa / GFPGAN / CodeFormer | Acly / facerestore_cf | 145/64, 206/32, 297/51 | 288/**512**, 1152/672, 1440/704 |
 | preprocessors: edges, lines, pose, tagger | controlnet_aux / WD14 | 2-43x faster | lower, DWPose **416** vs 288 |
 | multiview mesh, 8 views | native DA3-base (view 0 only) | 219 / **594** | 960 / **3456** (ours fuses 8 views) |
 
-Slower or heavier (bold): the mesh does different work, RIFE is 8 % slower per call and on the first call (not profiled),
+Slower or heavier (bold): the mesh does different work, RIFE was slower (eager per-pair calls; fixed, `results/2026-11-28_gaps.md`),
 LaMa and DWPose reserve more, DA3 / SAM 3 keep more weights resident than ComfyUI's model manager (whose first calls
 take 11-15 s vs ours 0.5-1.4 s). MoGe-2 cold first call 5.1 vs 1.8 s. No third-party pack exists for matching, SfM,
 stereo, stitching, volume, scanner, localize or change detection.
