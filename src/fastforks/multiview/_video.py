@@ -69,7 +69,7 @@ def keyframes(
         size = grey.shape
         thumb = _resize(grey, _MOTION_SIDE)
         if prev is not None:
-            moved += _shift(prev, thumb) / _MOTION_SIDE
+            moved += _shift(prev, thumb) / max(thumb.shape)  # frames smaller than the thumbnails stay as they are
         prev = thumb
         if t > start and (moved >= step or t - start >= max_gap):  # frame t opens the next segment
             picks.append(best)
