@@ -420,10 +420,10 @@ def hand_eye(
     ry, ty = _y_init(rx, tx, g, b)
     state = (rx, tx, ry, ty)
     used = np.ones(len(g), dtype=bool)
-    rmse = float("nan")
+    lever = np.full(len(g), max(float(np.median(np.linalg.norm(b[:, :3, 3], axis=-1))), 1e-9))
+    first = _pose_residual(state, g, b, lever, jac=method == "pose")
+    rmse = float(np.sqrt((first[0] ** 2).mean()))  # the closed form's residual (method park)
     if method != "park":
-        lever = np.full(len(g), max(float(np.median(np.linalg.norm(b[:, :3, 3], axis=-1))), 1e-9))
-        first = _pose_residual(state, g, b, lever, jac=method == "pose")
         mag = np.linalg.norm(first[0], axis=-1)
         med = np.median(mag)
         keep = mag <= max(med + 4 * 1.4826 * np.median(np.abs(mag - med)), 1e-9)

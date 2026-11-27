@@ -40,8 +40,8 @@ def _photos(images: torch.Tensor, what: str, least: int) -> list[torch.Tensor]:
 
 
 def _camera(cam: Any, std: dict[str, float] | None = None) -> dict[str, Any]:  # noqa: ANN401 - a fastforks camera
-    out = {"model": cam.model, "width": cam.width, "height": cam.height, "fx": cam.fx, "fy": cam.fy}
-    out |= {"cx": cam.cx, "cy": cam.cy, "coefficients": [float(c) for c in getattr(cam, "coefficients", ())]}
+    out = {"model": cam.model_id, "width": cam.width, "height": cam.height, "fx": cam.fx, "fy": cam.fy}
+    out |= {"cx": cam.cx, "cy": cam.cy, "coefficients": [float(getattr(cam, n)) for n in cam.coefficient_names]}
     return out | ({"std": std} if std else {})
 
 

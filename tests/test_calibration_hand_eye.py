@@ -50,6 +50,7 @@ def test_exact_recovery(mode: str) -> None:
         res = calibration.hand_eye(g, b, mode=mode, refine=refine)
         assert torch.allclose(res.matrix, x, atol=1e-6), (mode, refine)
         assert int(res.used.sum()) == len(g)
+        assert float(res.rmse) < 1e-6, (mode, refine)  # finite (JSON of the ComfyUI node), also for the closed form
 
 
 def test_noisy_refinement_is_accurate() -> None:
