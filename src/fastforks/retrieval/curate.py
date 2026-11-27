@@ -3,7 +3,7 @@
 ```python
 from fastforks import retrieval
 
-cur = retrieval.curate("photos/")  # SigLIP 2 image embeddings of every image under photos/ (recursive)
+cur = retrieval.curate("photos/")  # DINOv2 image embeddings of every image under photos/ (recursive)
 cur.groups  # near-duplicate groups: lists of indices into cur.paths, the one to keep first (most pixels)
 cur.outliers  # indices of images unlike the rest (low k-NN density), least dense first
 cur.save("photos_report/")  # curation.json, keep.txt, duplicates.txt, outliers.txt; copy=True copies the kept files
@@ -12,8 +12,12 @@ cur.save("photos_report/")  # curation.json, keep.txt, duplicates.txt, outliers.
 Every image is embedded once (a features model's `pooler_output`, or a retrieval model's descriptor, unit length).
 Two images whose cosine similarity reaches `duplicate` are linked; the connected sets (union-find) are the groups.
 The k-NN density of an image is the mean cosine of its `k` nearest kept images; an image whose density lies more
-than `outlier_z` robust deviations (1.4826 MAD) below the median is an outlier. Nothing is ever deleted or moved:
-`save` writes lists and, on request, copies.
+than `outlier_z` robust deviations (1.4826 MAD, at least 0.05: a folder of one scene has a tiny spread) below the
+median is an outlier. Nothing is ever deleted or moved: `save` writes lists and, on request, copies.
+
+DINOv2's class token tells copies (resized, recompressed, re-exposed: cosine >= 0.996 on Mip-NeRF 360 garden) from
+neighbouring frames of a video (<= 0.976); SigLIP 2 embeds what is shown, not the instance (copies 0.98 - 0.994,
+neighbouring frames up to 0.986), so with it lower `duplicate` only to group similar shots.
 
 Text search ("find the photos of a dog") needs a text tower; the features models here are image towers only.
 """
@@ -45,8 +49,9 @@ if TYPE_CHECKING:
 
 __all__ = ["Curation", "curate"]
 
-DEFAULT_MODEL = "siglip2-b16-256"
-"""Embeddings of `curate`: SigLIP 2 ViT-B/16 (Apache-2.0 code and weights)."""
+DEFAULT_MODEL = "dinov2-vits14"
+"""Embeddings of `curate`: DINOv2 ViT-S/14 (Apache-2.0 code and weights)."""
+_MIN_SPREAD = 0.05  # the robust deviation of the densities is at least this cosine
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff", ".ppm", ".pgm")
 
 
@@ -135,7 +140,7 @@ def curate(  # noqa: PLR0913 - the stages' options
     images: str | os.PathLike[str] | Sequence[str | os.PathLike[str]],
     *,
     model: str | Model = DEFAULT_MODEL,
-    duplicate: float = 0.95,
+    duplicate: float = 0.985,
     k: int = 10,
     outlier_z: float = 3.0,
     size: int | None = None,
@@ -149,7 +154,8 @@ def curate(  # noqa: PLR0913 - the stages' options
         images: A folder (its image files, recursively) or a list of image files.
         model: A features model id (`features.list_models()`: its `pooler_output`) or a retrieval model id
             (`retrieval.list_models()`: its descriptor), or a loaded one.
-        duplicate: Cosine similarity at which two images count as near-duplicates (in (0, 1]; higher: stricter).
+        duplicate: Cosine similarity at which two images count as near-duplicates (in (0, 1]; higher: stricter;
+            the default suits the default model, see the module docstring).
         k: Neighbours of the density and of the duplicate search (an image links to at most `k` others directly).
         outlier_z: Robust deviations below the median density for an outlier; `inf`: none.
         size: Side of the square network input of a features model (pixels); default its native resolution (the
@@ -273,6 +279,7 @@ def _embed(
                 continue
             if is_features:  # one square batch (SigLIP / CLIP squash, as their image processors)
                 x = torch.cat([tf.interpolate(t, (side, side), mode="bilinear", antialias=True) for t in ims])
+                x = x.clamp(0, 1)  # antialiasing overshoots [0, 1] by an ulp; models refuse that
                 e = net(x, size=(side, side)).pooler_output
             else:  # retrieval models keep their own resize, one image each
                 e = torch.stack([net(t[0]).descriptor for t in ims])
@@ -337,6 +344,6 @@ def _outliers(density: torch.Tensor, keep: torch.Tensor, z: float) -> list[int]:
     d = density[kept].double()
     med = d.median()
     mad = 1.4826 * (d - med).abs().median()
-    low = (med - d) > z * mad.clamp_min(1e-6)
+    low = (med - d) > z * mad.clamp_min(_MIN_SPREAD)
     out = kept[low]
     return out[density[out].argsort()].tolist()

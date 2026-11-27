@@ -14,6 +14,7 @@ from PIL import Image
 
 from fastforks._core.errors import InputError
 from fastforks.retrieval import curate
+from fastforks.retrieval.curate import _outliers
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -103,3 +104,12 @@ def test_curate_errors(tmp_path: Path) -> None:
     pair = [tmp_path / "one.png", tmp_path / "one.png"]
     with pytest.raises(InputError, match="twice"):
         curate(pair, model=_Embed(), device="cpu")
+
+
+def test_outliers_need_a_real_gap() -> None:
+    """One scene: densities within a few hundredths of each other are no outliers, an unrelated image is."""
+    d = torch.tensor([0.92, 0.93, 0.91, 0.925, 0.915, 0.93, 0.84, 0.3])  # 0.84: an end of the orbit; 0.3: another scene
+    keep = torch.ones(len(d), dtype=torch.bool)
+    assert _outliers(d, keep, 3.0) == [7]
+    keep[7] = False
+    assert _outliers(d, keep, 3.0) == []
