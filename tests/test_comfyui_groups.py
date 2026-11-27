@@ -161,7 +161,7 @@ def test_geometry_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
             return SimpleNamespace(verify=lambda: verified)
 
     monkeypatch.setattr(geo, "load", lambda *_a, **_k: Matcher())
-    shown, info = geo.Match().run(image1=a, image2=b, matches=100, max_lines=10, line_width=1, **base)
+    shown, info = geo.Match().run(image1=a, image2=b, max_matches=100, max_lines=10, line_width=1, **base)
     assert shown.shape == (1, 20, 44, 3)  # side by side, as tall as the taller image
     got = json.loads(info)[0]
     assert got["inliers"] == [True, True, False]
@@ -170,7 +170,7 @@ def test_geometry_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
         geo.Match().run(
             image1=a.expand(2, -1, -1, -1),
             image2=b.expand(3, -1, -1, -1),
-            matches=100,
+            max_matches=100,
             max_lines=10,
             line_width=1,
             **base,
@@ -195,7 +195,7 @@ def test_geometry_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
 
     monkeypatch.setattr(geo, "load", lambda *_a, **_k: Multi())
     two = torch.rand(2, 16, 16, 3)
-    kw = {"images": two, "reference": 1, "filename_prefix": "fastforks/scene", **base}
+    kw = {"images": two, "reference_view": 1, "filename_prefix": "fastforks/scene", **base}
     depth, cams, path = geo.Multiview().run(export="ply", **kw)
     assert depth.shape == (2, 16, 16, 3)
     assert json.loads(cams)["kind"] == "metric"
@@ -204,8 +204,8 @@ def test_geometry_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
     assert geo.Multiview().run(export="none", **kw)[2] == ""
     with pytest.raises(ValueError, match="inside ComfyUI's output"):
         geo.Multiview().run(export="ply", **{**kw, "filename_prefix": "../escape"})
-    with pytest.raises(ValueError, match="reference is view 5"):
-        geo.Multiview().run(export="none", **{**kw, "reference": 5})
+    with pytest.raises(ValueError, match="reference_view: 5 is not one of the 2 views"):
+        geo.Multiview().run(export="none", **{**kw, "reference_view": 5})
 
     (tmp_path / "in").mkdir()
     np.save(tmp_path / "in" / "sparse.npy", np.full((4, 4), 1500.0, dtype=np.float32))
@@ -252,7 +252,7 @@ def test_volume_node_runs(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: 
 
     monkeypatch.setattr(vol_mod, "load", lambda *_a, **_k: Seg())
     kw = {"model": "m", "backend": "auto", "dtype": "auto", "filename_prefix": "fastforks/labels"}
-    path, classes, shown = vol_mod.VolumeSegment().run(volume_path="ct.nii.gz", preview_slice="most labelled", **kw)
+    path, classes, shown = vol_mod.VolumeSegment().run(volume_path="ct.nii.gz", preview_slice="most_labelled", **kw)
     assert Path(path) == tmp_path / "out" / "fastforks" / "labels_00001.nii.gz"
     assert Path(path).read_text() == "nii"
     assert json.loads(classes) == {"3": "liver"}  # only the labels that occur
@@ -262,7 +262,7 @@ def test_volume_node_runs(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: 
         vol_mod.VolumeSegment().run(volume_path="nope.nii", preview_slice="middle", **kw)
 
 
-def test_sfm_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+def test_sfm_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811, PLR0915
     """SfM: two model dropdowns in both packs, loaded models and progress reach `sfm.reconstruct`, a unique folder."""
     import sys  # noqa: PLC0415
 
@@ -293,9 +293,12 @@ def test_sfm_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     assert all("[non-commercial]" not in m for m in com["matcher"][0])
     assert node.VALIDATE_INPUTS(matcher=matchers[0], retrieval=sfm_mod.NO_RETRIEVAL) is True
     assert node.VALIDATE_INPUTS(matcher="nonsense-model") != True  # noqa: E712 - a reason, not True
+    assert "no MLX path" in node.VALIDATE_INPUTS(backend="mlx portable")  # an old name maps, then a clear refusal
+    assert "mlx" not in spec["backend"][0]
+    assert all("tooltip" in opts for _, opts in spec.values())
 
     loaded: list[str] = []
-    monkeypatch.setattr(sfm_mod, "load", lambda label, *_a, **_k: loaded.append(label) or label)
+    monkeypatch.setattr(sfm_mod, "load", lambda label, _b, dtype: loaded.append((label, dtype)) or label)
     seen: dict[str, Any] = {}
 
     def reconstruct(src: Path, out: Path, **kw: Any) -> Any:
@@ -313,13 +316,13 @@ def test_sfm_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
         "backend": "auto",
         "dtype": "auto",
         "pairs_per_image": 5,
-        "threshold": 4.0,
+        "ransac_px": 4.0,
         "single_camera": True,
         "mapper": "global",
         "filename_prefix": "fastforks/sfm",
     }
     path, stats = node().run(**kw)
-    assert loaded == [matchers[0]]  # no retrieval model loaded for "none"
+    assert loaded == [(matchers[0], "auto")]  # no retrieval model loaded for "none"
     assert seen["retrieval"] is None
     assert seen["matcher"] == matchers[0]
     assert (seen["mapper"], seen["k"], seen["single_camera"]) == ("global", 5, True)
@@ -329,6 +332,12 @@ def test_sfm_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     assert bars[0] == (0, 4)
     assert bars[-1] == (4, 4)
 
+    loaded.clear()
+    node().run(**{**kw, "retrieval": retrievals[0], "dtype": "float16", "backend": "portable"})
+    assert loaded == [(matchers[0], "float16"), (retrievals[0], "float16")]  # retrieval honours the dtype
+    assert seen["mode"] == "portable"
+    with pytest.raises(ValueError, match="no MLX path"):
+        node().run(**{**kw, "backend": "mlx"})
     monkeypatch.setattr(
         sfm_mod.sfm,
         "reconstruct",

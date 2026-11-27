@@ -10,8 +10,9 @@ from fastforks.matching import sfm
 
 from . import convert
 from .nodes import (
+    _DTYPE_TIP,
     _IMAGE,
-    BACKENDS,
+    _OLD_BACKENDS,
     DTYPES,
     _mm,
     _Node,
@@ -24,7 +25,21 @@ from .nodes import (
 )
 from .nodes_geometry import _folder
 
-NO_RETRIEVAL = "none (match all pairs)"
+NO_RETRIEVAL = "none"  # match all pairs
+BACKENDS = ["auto", "portable", "kernels"]  # no MLX path: the RANSAC and the matching run in PyTorch
+_TIPS = {
+    "images_folder": "Folder of the photos (png, jpg, ...), relative to ComfyUI's input folder, e.g. sfm_photos.",
+    "matcher": "Matches each picked pair: keypoints + matcher (ALIKED + LightGlue, ...) or dense (LoMa, RoMa, ...).",
+    "filename_prefix": "The new folder under ComfyUI's output folder (a number is appended).",
+    "retrieval": "Picks the pairs to match; none matches all pairs (slow beyond about 100 photos).",
+    "backend": (
+        "auto: what measured fastest on this machine (our CUDA kernels where faster, else PyTorch). portable: plain"
+        " PyTorch on any device. kernels: our kernels only; a model without them fails with a message. The matcher,"
+        " the retrieval model and the RANSAC all use it; SfM has no MLX path."
+    ),
+    "pairs_per_image": "Each photo is matched with this many of the most similar others (by the retrieval model).",
+    "ransac_px": "Inlier threshold of the RANSAC that verifies the matches, in pixels (Sampson distance; 4 as COLMAP).",
+}
 
 
 class Matcher(_Node):
@@ -51,6 +66,16 @@ class Retrieval(_Node):
     def lists(cls, mid: str) -> bool:
         """The models that run on one image."""
         return cls.runs(mid)
+
+
+def _backend_error(backend: str) -> str:
+    """Why SfM cannot run on `backend` ("" if it can); the old names of the other nodes' list are mapped first."""
+    backend = _OLD_BACKENDS.get(backend, backend)
+    if backend == "mlx":
+        return "backend: SfM has no MLX path (its matching and RANSAC run in PyTorch); pick auto or portable"
+    if backend not in BACKENDS:
+        return f"backend must be one of {', '.join(BACKENDS)}, got {backend!r}"
+    return ""
 
 
 @functools.cache
@@ -87,16 +112,19 @@ class SfM(_Node):
         retrievals, r_opts = cls._dropdown(Retrieval)
         return {
             "required": {
-                "images_folder": ("STRING", {"default": "", "tooltip": "Folder of the photos (png, jpg, ...)."}),
-                "matcher": (matchers, m_opts),
-                "retrieval": ([*retrievals, NO_RETRIEVAL], r_opts),
-                "backend": (BACKENDS, {"default": "auto"}),
-                "dtype": (DTYPES, {"default": "auto"}),
-                "pairs_per_image": ("INT", {"default": 20, "min": 1, "max": 1000, "tooltip": "Most similar others."}),
-                "threshold": ("FLOAT", {"default": 4.0, "min": 0.1, "max": 100.0, "step": 0.1}),
+                "images_folder": ("STRING", {"default": "sfm_photos", "tooltip": _TIPS["images_folder"]}),
+                "matcher": (matchers, {**m_opts, "tooltip": _TIPS["matcher"]}),
+                "retrieval": ([*retrievals, NO_RETRIEVAL], {**r_opts, "tooltip": _TIPS["retrieval"]}),
+                "backend": (BACKENDS, {"default": "auto", "tooltip": _TIPS["backend"]}),
+                "dtype": (DTYPES, {"default": "auto", "tooltip": _DTYPE_TIP}),
+                "pairs_per_image": ("INT", {"default": 20, "min": 1, "max": 1000, "tooltip": _TIPS["pairs_per_image"]}),
+                "ransac_px": (
+                    "FLOAT",
+                    {"default": 4.0, "min": 0.1, "max": 100.0, "step": 0.1, "tooltip": _TIPS["ransac_px"]},
+                ),
                 "single_camera": ("BOOLEAN", {"default": False, "tooltip": "One intrinsics set for same-size images."}),
                 "mapper": (list(cls.MAPPERS), {"default": "incremental", "tooltip": "global = GLOMAP."}),
-                "filename_prefix": ("STRING", {"default": "fastforks/sfm"}),
+                "filename_prefix": ("STRING", {"default": "fastforks/sfm", "tooltip": _TIPS["filename_prefix"]}),
             }
         }
 
@@ -104,9 +132,9 @@ class SfM(_Node):
     def VALIDATE_INPUTS(  # noqa: N802 - ComfyUI's name
         cls, matcher: str | None = None, retrieval: str | None = None, backend: str | None = None
     ) -> bool | str:
-        """Like the one-dropdown nodes: a listed entry (any licence tag), else why not."""
-        if backend is not None and backend not in BACKENDS:
-            return f"backend must be one of {', '.join(BACKENDS)}, got {backend!r}"
+        """Like the one-dropdown nodes: a listed entry (any licence tag), else why not; old backend names map."""
+        if backend is not None and (msg := _backend_error(backend)):
+            return msg
         for value, base in ((matcher, Matcher), (retrieval, Retrieval)):
             if value is None or value == NO_RETRIEVAL:
                 continue
@@ -124,7 +152,7 @@ class SfM(_Node):
         backend: str,
         dtype: str,
         pairs_per_image: int,
-        threshold: float,
+        ransac_px: float,
         single_camera: bool,
         mapper: str,
         filename_prefix: str,
@@ -132,11 +160,13 @@ class SfM(_Node):
         """Run the pipeline into a new output folder."""
         import comfy.utils  # noqa: PLC0415 - ComfyUI only
 
+        if msg := _backend_error(backend):
+            raise ValueError(msg)
         src = convert.resolve_path(images_folder, _folder("input"), directory=True)
         prefix = convert.output_prefix(filename_prefix, "fastforks/sfm")
         out = convert.unique_path(Path(_folder("output")) / prefix.parent, prefix.name)
         matcher_model = load(matcher, backend, dtype)
-        retrieval_model = None if retrieval == NO_RETRIEVAL else load(retrieval, backend, "auto")
+        retrieval_model = None if retrieval == NO_RETRIEVAL else load(retrieval, backend, dtype)
         bar = comfy.utils.ProgressBar(4)
 
         def progress(_stage: str, done: int) -> None:
@@ -151,9 +181,9 @@ class SfM(_Node):
                 matcher=matcher_model,
                 retrieval=retrieval_model,
                 k=pairs_per_image,
-                threshold=threshold,
+                threshold=ransac_px,
                 single_camera=single_camera,
-                mode=backend if backend in {"portable", "kernels"} else "auto",  # ty: ignore[invalid-argument-type]
+                mode=backend,  # ty: ignore[invalid-argument-type]
                 progress=progress,
             )
         bar.update_absolute(4, 4)

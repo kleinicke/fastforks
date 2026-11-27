@@ -20,7 +20,7 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "TotalSegmentator on a CT / MR volume: type the path of a .nii / .nii.gz file or a DICOM series folder. The labels are written as NIfTI (spacing and orientation kept) under output/fastforks; the preview shows one slice, the JSON lists the classes found."
+    "TotalSegmentator on a CT / MR volume: put a .nii / .nii.gz file (here ct.nii.gz) or a DICOM series folder into ComfyUI's input folder and type its name. The labels are written as NIfTI (spacing and orientation kept) under output/fastforks; the preview shows one slice, the JSON lists the classes found."
    ]
   },
   {
@@ -64,12 +64,12 @@
    ],
    "properties": {},
    "widgets_values": [
-    "",
+    "ct.nii.gz",
     "totalsegmentator-v3-total",
     "auto",
     "auto",
     "fastforks/labels",
-    "most labelled"
+    "most_labelled"
    ]
   },
   {
