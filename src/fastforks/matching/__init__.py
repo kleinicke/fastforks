@@ -47,6 +47,9 @@ single calls; for a stream of frames without a known pair list, RoMa v2 has the 
 (plain PyTorch) and a `kernels` (CUDA) backend like the models; `mode="auto"` picks the kernels when they load.
 `estimate_homography` is the same batched RANSAC for planar transforms (plain PyTorch on any device): a homography
 (planar scene, or a camera that only rotates), an affine map or a similarity (rotation, scale and shift).
+
+`stitch` turns photos taken from one standpoint into a panorama (matches, homographies, bundle adjustment of the
+rotations and focal lengths, exposure gains, multi-band blending): `matching.stitch(paths).image`.
 """
 
 from fastforks._core.arguments import renamed_attributes
@@ -63,6 +66,7 @@ from fastforks.matching._api import (
 from fastforks.matching.absolute_pose import AbsolutePose, estimate_absolute_pose
 from fastforks.matching.homography import Homography, estimate_homography
 from fastforks.matching.relative_pose import FundamentalMatrix, RelativePose, estimate_fundamental, estimate_pose
+from fastforks.matching.stitch import Panorama, stitch
 
 __all__ = [
     "AbsolutePose",
@@ -70,6 +74,7 @@ __all__ = [
     "Homography",
     "MatchingModel",
     "MatchingResult",
+    "Panorama",
     "RelativePose",
     "SparseMatchingResult",
     "VerifiedMatches",
@@ -80,6 +85,7 @@ __all__ = [
     "list_models",
     "load",
     "model_card",
+    "stitch",
 ]
 
 __getattr__ = renamed_attributes(__name__, OLD_TASK_NAMES)  # the shared types: `fastforks.<Name>`
