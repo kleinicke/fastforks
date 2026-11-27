@@ -1799,3 +1799,51 @@ def test_photo_nodes_edge_cases(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_
     monkeypatch.setattr(mod, "restoration", None)  # never reached
     with pytest.raises(InterruptedError):
         mod.MergePhotos().run(merge="burst", align="none", **kw)
+
+
+def test_track_camera_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """Track camera: frames and a depth folder in, a JSON trajectory out; one depth file per frame."""
+    import numpy as np  # noqa: PLC0415
+
+    geo = pack.nodes_geometry if hasattr(pack, "nodes_geometry") else pack.nodes.nodes_geometry
+    fp = sys.modules["folder_paths"]
+    monkeypatch.setattr(fp, "get_input_directory", lambda: str(tmp_path), raising=False)
+    monkeypatch.setattr(fp, "get_output_directory", lambda: str(tmp_path / "out"), raising=False)
+    node = pack.NODE_CLASS_MAPPINGS["FastforksTrackCamera"]
+    assert len(node.OUTPUT_TOOLTIPS) == len(node.RETURN_TYPES)
+    seen = {}
+
+    def fake(_m: Any, frames: list[Any], depths: list[Any], k: torch.Tensor, **kw: Any) -> Any:
+        seen.update(n=len(frames), d=depths[0], k=k, kw=kw)
+        n = len(frames)
+        return SimpleNamespace(
+            poses=torch.eye(4).repeat(n, 1, 1),
+            inliers=torch.zeros(n, dtype=torch.int64),
+            keyframes=torch.zeros(n, dtype=torch.bool),
+            lost=torch.zeros(n, dtype=torch.bool),
+        )
+
+    monkeypatch.setattr(geo.matching, "visual_odometry", fake)
+    monkeypatch.setattr(geo, "load", lambda *_a, **_k: SimpleNamespace(device=torch.device("cpu")))
+    (tmp_path / "depth").mkdir()
+    for i in range(3):
+        np.save(tmp_path / "depth" / f"{i:03d}.npy", np.full((4, 5), 2000, dtype=np.float32))
+    base = {"model": "m", "backend": "auto", "dtype": "auto"}
+    args = {
+        "depth_folder": "depth",
+        "unit": "mm",
+        "fx": 500.0,
+        "fy": 500.0,
+        "cx": 2.0,
+        "cy": 2.0,
+        "threshold": 1.0,
+        "max_depth": 5.0,
+    }
+    (text,) = geo.TrackCamera().run(images=torch.rand(3, 4, 5, 3), **args, **base)
+    out = json.loads(text)
+    assert len(out["poses"]) == 3
+    assert seen["n"] == 3
+    assert seen["k"][0, 0] == 500.0
+    assert seen["kw"] == {"threshold": 1.0, "max_depth": 5.0}
+    with pytest.raises(ValueError, match="one per frame"):
+        geo.TrackCamera().run(images=torch.rand(2, 4, 5, 3), **args, **base)

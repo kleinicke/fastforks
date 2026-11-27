@@ -9,7 +9,7 @@ from typing import Any
 import torch
 
 import fastforks
-from fastforks import calibration
+from fastforks import calibration, matching
 from fastforks.stereo import geometry
 
 from . import convert
@@ -418,11 +418,105 @@ class HandEyeCalibration(_Node):
         return (json.dumps(out),)
 
 
+class TrackCamera(_Node):
+    """Camera path of an RGB-D sequence: a keypoint matcher, depth and the GPU P3P solver over keyframes."""
+
+    DESCRIPTION = (
+        "RGB-D visual odometry: the image batch is a video (frames in order, already undistorted) and a folder in"
+        " ComfyUI's input folder holds one depth file per frame (sorted by name; .npy / .npz, .tif or 16-bit .png)."
+        " Every frame is matched to a keyframe, the keypoints are lifted to 3D with the depth and the camera pose is"
+        " solved with P3P RANSAC. Output: JSON with the 4x4 camera-to-world pose of every frame (metric, frame 0 is the"
+        " identity), the inliers per frame, the keyframes and the frames that were lost."
+    )
+    RETURN_TYPES = ("STRING",)
+    RETURN_NAMES = ("trajectory",)
+    OUTPUT_TOOLTIPS = ("JSON: poses (N x 4x4 camera -> world), inliers, keyframes, lost (one entry per frame).",)
+    TASK = "matching"
+    DEFAULT = "xfeat"
+    TAKES = frozenset({"image1", "image2"})
+
+    @classmethod
+    def lists(cls, mid: str) -> bool:
+        """The keypoint matchers."""
+        return "pairs" in fastforks.model_card(mid).outputs and cls.runs(mid)
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
+        """ComfyUI inputs."""
+        pix = {"default": 500.0, "min": 1.0, "max": 100000.0, "step": 0.1}
+        return {
+            "required": {
+                "images": ("IMAGE", {"tooltip": "The frames in order, all the same size and undistorted."}),
+                "depth_folder": (
+                    "STRING",
+                    {"default": "depth", "tooltip": "Folder in ComfyUI's input folder, one depth file per frame."},
+                ),
+                "unit": (list(convert._DEPTH_UNITS), {"default": "m"}),  # noqa: SLF001
+                "fx": ("FLOAT", {**pix, "tooltip": "Focal length in pixels (x) of the frames."}),
+                "fy": ("FLOAT", {**pix, "tooltip": "Focal length in pixels (y) of the frames."}),
+                "cx": ("FLOAT", {**pix, "default": 320.0, "tooltip": "Principal point x in pixels."}),
+                "cy": ("FLOAT", {**pix, "default": 240.0, "tooltip": "Principal point y in pixels."}),
+                **common(cls),
+                "threshold": (
+                    "FLOAT",
+                    {"default": 1.0, "min": 0.1, "max": 10.0, "tooltip": "Pose inlier threshold in pixels."},
+                ),
+                "max_depth": (
+                    "FLOAT",
+                    {
+                        "default": 5.0,
+                        "min": 0.1,
+                        "max": 1000.0,
+                        "tooltip": "Keypoints deeper than this (m) are ignored.",
+                    },
+                ),
+            }
+        }
+
+    def run(  # noqa: PLR0913 - the node's inputs
+        self,
+        *,
+        images: torch.Tensor,
+        depth_folder: str,
+        unit: str,
+        fx: float,
+        fy: float,
+        cx: float,
+        cy: float,
+        model: str,
+        backend: str,
+        dtype: str,
+        threshold: float,
+        max_depth: float,
+    ) -> tuple[str]:
+        """Track the camera through the frames."""
+        folder = convert.resolve_path(depth_folder, "depth_folder", kind="folder")
+        files = sorted(p for p in folder.iterdir() if p.suffix.lower() in {".npy", ".npz", ".tif", ".tiff", ".png"})
+        n = images.shape[0]
+        if len(files) != n:
+            msg = f"depth_folder: {len(files)} depth files for {n} frames; one per frame is needed"
+            raise ValueError(msg)
+        m = load(model, backend, dtype)
+        frames = [convert.frame(images, i, m.device) for i in range(n)]
+        depths = [convert.read_depth(p, unit) for p in files]
+        k = torch.tensor([[fx, 0, cx], [0, fy, cy], [0, 0, 1]])
+        with node_errors():
+            traj = matching.visual_odometry(m, frames, depths, k, threshold=threshold, max_depth=max_depth)
+        out = {
+            "poses": traj.poses,
+            "inliers": traj.inliers,
+            "keyframes": traj.keyframes,
+            "lost": traj.lost,
+        }
+        return (convert.to_json(out),)
+
+
 NODES = (
     ("Match", Match, "Match images ({pack})"),
     ("Multiview", Multiview, "Multi-view scene (VGGT / Pi3, {pack})"),
     ("DepthCompletion", DepthCompletion, "Depth completion ({pack})"),
     ("RegisterClouds", RegisterClouds, "Register point clouds ({pack})"),
     ("HandEyeCalibration", HandEyeCalibration, "Hand-eye calibration ({pack})"),
+    ("TrackCamera", TrackCamera, "Track camera, RGB-D odometry ({pack})"),
 )
 _ = model_id
