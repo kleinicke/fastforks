@@ -65,3 +65,13 @@ stubs for ComfyUI and the models. Nothing below has run in a real ComfyUI yet.
   (scanner RAS mm).
 - Windows: mesh and scene folder names from `unique_path` (`video_scene_00001`, `organs_meshes_00001`) and label names
   with characters Windows rejects (`/`, `:`) in the STL file names.
+
+## Video, locate and effect nodes (v0.3.1)
+
+- Track and segment objects, Track poses, Anonymize faces, Remove video objects: a 100+ frame clip on a Mac (MPS) and
+  an 8 GB Windows GPU; frames and masks are held in main memory (check a 1080p clip). No `mlx` entry for any of them.
+- Localize photos, Change detection, Curate image folder: `pycolmap` is optional (own COLMAP reader); check it works
+  with and without it on Windows and macOS, with a COLMAP folder made on another platform (binary files).
+- Refocus, Relight, Parallax: result matches Linux visually (bokeh discs, shading direction); the LaMa fill of Parallax
+  on MPS.
+- Run w22, w23, w24 in a real ComfyUI; w23 needs the images `sfm_query.png`, `before.png`, `after.png` in `input/`.

@@ -19,4 +19,25 @@ Results: `results/2026-11-27_comfyui_validation*.md`, `results/2026-11-27_comfyu
 - Decisions to confirm with the maintainer: units `metres` / `millimetres` vs `m` / `mm`; GLB paths relative to
   ComfyUI's output folder for Preview 3D; Stabilize `borders` is all zero in crop mode (documented, by design);
   document scanner (#7) deferred (no UVDoc / PP-LCNet ports).
+- Video, locate and effect nodes (pipelines 3a, 3b, 4; reviews in `results/2026-11-27_pipelines_review3a.md`,
+  `_review3b.md`, `_review4.md`):
+  - Missing kernel binaries: `msda` (Grounding DINO), `pose_warp` (RTMPose), `box_nms` (RetinaFace) are not on HF and
+    were not built for this tree, so the video nodes ran portable fp16 and their speeds are a floor; build, upload and
+    re-measure at release prep.
+  - Anonymize faces is best effort, not a guarantee. WIDER FACE val, share of faces masked >= 90 %: easy 0.891, medium
+    0.869, hard 0.695, 10-16 px faces 0.48 (RetinaFace R50). No licence-plate detector exists. Profile faces and real
+    video flicker were not measured. The docs and node tooltip say so.
+  - Segment and track objects: `segment_instances` keeps int32 labels on the CPU (~8 GB for 1000 frames at 1080p);
+    SAM 2 video propagation is unused (the port takes prompts on frame 0 only), so it segments per frame; ByteTrack
+    links by motion only and ignores the class (lindy-hop ID switches).
+  - Track poses: smoothing has no confidence gating; OpenPose face output has 68 points where OpenPose writes 70.
+  - Video nodes check cancel only before the run and show no progress bar.
+  - Localize: without `K` the camera is guessed (model camera by aspect ratio, 18 trial focal lengths); crops, zooms
+    and other cameras need `K`. `ok` only means >= 12 inliers. aliked-lightglue fails on 2 of 6 rotated photos even
+    with the true `K`.
+  - Change detection `warp` mode flags false boxes under real parallax (small camera moves only).
+  - Curate: text search is not built (no features model with a text tower).
+  - Remove video objects: shadows and reflections stay unless the mask covers them; no learned video inpainter
+    (ProPainter, E2FGVI are non-commercial). Relight has no cast shadows or specular light.
+  - Test `FASTFORKS_OFFLINE=1`: one ComfyUI download test fails only in that mode (not yet investigated).
 - Commit trailers: some agent commits carry the Opus co-author line instead of the Sonnet line (history only).
