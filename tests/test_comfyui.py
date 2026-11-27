@@ -791,6 +791,8 @@ def test_outputs_are_named_and_defaults_are_listed(pack: Any, monkeypatch: pytes
                     dropdown.COMMERCIAL_DEFAULT if commercial_only and dropdown.COMMERCIAL_DEFAULT else dropdown.DEFAULT
                 )
                 assert want in dropdown.ids(), f"{key}.{name}: default {want} is not listed (set COMMERCIAL_DEFAULT)"
+                if inputs[name][1]["default"] == inputs[name][0][0] == "none":  # an optional model, off by default
+                    continue
                 assert pack.nodes.model_id(inputs[name][1]["default"]) == want, (key, name)
 
 
