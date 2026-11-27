@@ -114,6 +114,14 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
   Debevec HDR merge, `.hdr` writer), `restoration.focus_stack` (all-in-focus + depth from focus),
   `restoration.merge_burst` (burst denoising) and `restoration.clean_plate` (the scene without passers-by);
   `matching.mosaic` for overlapping photos of flat scenes (joint homography refinement, gains, multi-band blend).
+  Against OpenCV 5.0 on rendered scenes with ground truth (GPU vs OpenCV on 16 CPU threads): exposure fusion
+  MEF-SSIM 0.963 vs 0.959 (Mertens), handheld 0.954 vs 0.748 (MTB align), 5x faster; HDR radiance error 0.027 vs
+  0.062 stops (Debevec); focus stack 38.0 vs 36.3 dB (Laplacian argmax), 2.7x faster; mosaic 36.8 vs 28.4 dB (SIFT +
+  MAGSAC++ + multi-band; `cv2.Stitcher` 13.7 dB) in 0.58 vs 0.81 s; panorama rotation error 0.045 vs 0.097 degrees
+  (`cv2.Stitcher`). On the CPU the stacks and the matcher-based mosaic are 10-35x slower than OpenCV.
+  Focus stacks use a diagonal-Laplacian focus measure with soft selection weights (+1-2 dB), alignment resamples
+  bicubic, pyramids use a polyphase Burt-Adelson expand (`results/2026-11-27_photo_stacks_vs_opencv.md` in the
+  development repo).
 
 ### Document scanner and codes
 
