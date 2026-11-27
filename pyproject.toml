@@ -219,6 +219,7 @@ runtime-evaluated-base-classes = []
 "src/fastforks/shared/mlx_wrap.py" = ["PLR0913", "FBT003"]
 # One-off measurement scripts (not part of the package, not type-checked).
 "src/fastforks/matching/relative_pose.py" = ["N806"]  # tensor shape names (P, N, A, C)
+"src/fastforks/matching/homography.py" = ["N806"]  # tensor shape names (P, N, C) and coordinates (X, Y)
 "runs/**" = ["ANN", "D", "E501", "FURB", "INP001", "PLC3002", "PLR2004", "PTH", "S607", "SLF001", "T201"]
 # Model packages import their own modules relatively, so a model directory is self-contained.
 "src/fastforks/*/models/**" = ["TID252"]

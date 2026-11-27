@@ -30,6 +30,7 @@ class fastforks.matching._api.MatchingResult(fastforks._core.outputs.NumpyOutput
 class fastforks.matching._api.SparseMatchingResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.matching._api.VerifiedMatches(builtins.object)
 class fastforks.matching.absolute_pose.AbsolutePose(builtins.object)
+class fastforks.matching.homography.Homography(builtins.object)
 class fastforks.matching.relative_pose.FundamentalMatrix(builtins.object)
 class fastforks.matching.relative_pose.RelativePose(builtins.object)
 class fastforks.matching.sfm.DatabaseStats(builtins.object)
@@ -238,13 +239,14 @@ def fastforks.matching._api.SparseMatchingResult.verify(self, k1: 'torch.Tensor 
 def fastforks.matching.absolute_pose.estimate_absolute_pose(points2d: 'torch.Tensor', points3d: 'torch.Tensor', k: 'torch.Tensor', *, threshold: 'float' = 2.0, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'AbsolutePose'
 def fastforks.matching.estimate_absolute_pose(points2d: 'torch.Tensor', points3d: 'torch.Tensor', k: 'torch.Tensor', *, threshold: 'float' = 2.0, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'AbsolutePose'
 def fastforks.matching.estimate_fundamental(points1: 'torch.Tensor', points2: 'torch.Tensor', *, threshold: 'float' = 0.5, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'FundamentalMatrix'
+def fastforks.matching.estimate_homography(points1: 'torch.Tensor', points2: 'torch.Tensor', *, model: 'HomographyModel' = 'homography', threshold: 'float' = 3.0, mask: 'torch.Tensor | None' = None) -> 'Homography'
 def fastforks.matching.estimate_pose(points1: 'torch.Tensor', points2: 'torch.Tensor', k1: 'torch.Tensor', k2: 'torch.Tensor', *, threshold: 'float' = 1.0, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'RelativePose'
 def fastforks.matching.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.matching.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.matching._api.MatchingModel
 def fastforks.matching.model_card(model: 'str') -> 'ModelCard'
 def fastforks.matching.relative_pose.estimate_fundamental(points1: 'torch.Tensor', points2: 'torch.Tensor', *, threshold: 'float' = 0.5, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'FundamentalMatrix'
 def fastforks.matching.relative_pose.estimate_pose(points1: 'torch.Tensor', points2: 'torch.Tensor', k1: 'torch.Tensor', k2: 'torch.Tensor', *, threshold: 'float' = 1.0, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'RelativePose'
-def fastforks.matching.sfm.colmap_database(images: 'str | os.PathLike[str]', database: 'str | os.PathLike[str]', *, matcher: 'str' = 'loma-b', matcher_options: 'Mapping[str, Any] | None' = None, retrieval: 'str | None' = 'megaloc', k: 'int' = 20, threshold: 'float' = 4.0, single_camera: 'bool' = False, dense_matches: 'int' = 4096, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None) -> 'DatabaseStats'
+def fastforks.matching.sfm.colmap_database(images: 'str | os.PathLike[str]', database: 'str | os.PathLike[str]', *, matcher: 'str | MatchingModel' = 'loma-b', matcher_options: 'Mapping[str, Any] | None' = None, retrieval: 'str | Model | None' = 'megaloc', k: 'int' = 20, threshold: 'float' = 4.0, single_camera: 'bool' = False, dense_matches: 'int' = 4096, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, progress: 'Callable[[str, int], None] | None' = None) -> 'DatabaseStats'
 def fastforks.matching.sfm.reconstruct(images: 'str | os.PathLike[str]', out: 'str | os.PathLike[str]', *, mapper: "Literal['incremental', 'global']" = 'incremental', **options: 'Any') -> 'ReconstructionStats'
 def fastforks.matting._api.MattingModel.__call__(self, image: 'ImageLike', *, trimap: 'ImageLike | None' = None, mask: 'ImageLike | None' = None) -> 'MattingResult'
 def fastforks.matting._api.MattingModel.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
@@ -511,6 +513,9 @@ field fastforks.matching.absolute_pose.AbsolutePose.R: torch.Tensor
 field fastforks.matching.absolute_pose.AbsolutePose.inliers: torch.Tensor
 field fastforks.matching.absolute_pose.AbsolutePose.ok: torch.Tensor
 field fastforks.matching.absolute_pose.AbsolutePose.t: torch.Tensor
+field fastforks.matching.homography.Homography.H: torch.Tensor
+field fastforks.matching.homography.Homography.inliers: torch.Tensor
+field fastforks.matching.homography.Homography.ok: torch.Tensor
 field fastforks.matching.relative_pose.FundamentalMatrix.F: torch.Tensor
 field fastforks.matching.relative_pose.FundamentalMatrix.inliers: torch.Tensor
 field fastforks.matching.relative_pose.FundamentalMatrix.ok: torch.Tensor
@@ -764,6 +769,7 @@ name fastforks.interpolation.InterpolationModel = class fastforks.interpolation.
 name fastforks.interpolation.InterpolationResult = class fastforks.interpolation._api.InterpolationResult
 name fastforks.matching.AbsolutePose = class fastforks.matching.absolute_pose.AbsolutePose
 name fastforks.matching.FundamentalMatrix = class fastforks.matching.relative_pose.FundamentalMatrix
+name fastforks.matching.Homography = class fastforks.matching.homography.Homography
 name fastforks.matching.MatchingModel = class fastforks.matching._api.MatchingModel
 name fastforks.matching.MatchingResult = class fastforks.matching._api.MatchingResult
 name fastforks.matching.RelativePose = class fastforks.matching.relative_pose.RelativePose

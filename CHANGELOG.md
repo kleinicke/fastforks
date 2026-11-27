@@ -55,6 +55,11 @@ No model family is new in this release; the changes are backends, platforms and 
 - Fourteen example workflows, listed under the pack's templates in ComfyUI's workflow browser (fastforks-commercial:
   thirteen, without video matting).
 
+### Geometry and pipelines
+
+- `matching.estimate_homography(points1, points2, model="homography" | "affine" | "similarity")`: batched
+  RANSAC of planar transforms (OpenCV `findHomography` / `estimateAffine2D` / `estimateAffinePartial2D` protocol).
+
 ### API changes
 
 - `Model.warmup(sizes)` runs the first call of each input size ahead of time (compiles, MLX graphs).
