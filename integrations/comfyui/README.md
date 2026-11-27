@@ -8,7 +8,9 @@ dropdown, weights download automatically, and it runs on Windows, Linux and macO
 Tasks: depth and video depth, surface normals, background removal / matting, segmentation (SAM, SAM 2.1, SAM 3,
 CLIPSeg), video segmentation (SAM 2 / SAMURAI), object detection (open-vocabulary too), pose (body, wholebody, hands,
 faces), frame interpolation, classification, tagging (WD tagger), NSFW check, semantic segmentation, clothes / face
-parsing, stereo disparity, optical flow and warping, point tracking, upscaling / restoration, face restoration.
+parsing, stereo disparity, optical flow and warping, point tracking, upscaling / restoration, face restoration, camera
+calibration, OCR, feature maps, image matching, multi-view scenes (cameras, depth, point clouds), depth completion,
+structure from motion (COLMAP) and medical volume segmentation.
 
 > **Licences.** This pack has every fastforks model. Some are for non-commercial / research use only (their code or
 > weights licence; GPL code: its copyleft terms): their dropdown entries are tagged `[non-commercial]`, and installing
@@ -256,7 +258,18 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - LingBot-Depth: `lingbot-depth`, `lingbot-depth-dc`
   - OMNI-DC: `omni-dc [non-commercial]`
   - Prompt Depth Anything: `prompt-depth-anything-l`, `prompt-depth-anything-s`
-- **Structure from motion**: no model (it applies a flow field)
+- **Structure from motion**, `matcher`:
+  - FlexGlue: `aliked-flexglue`
+  - LightGlue: `aliked-lightglue`, `disk-lightglue`
+  - DeDoDe v2: `dedode-v2-b`, `dedode-v2-g`
+  - LoFTR: `loftr-indoor`, `loftr-outdoor`
+  - LoMa: `loma-b`, `loma-b128`, `loma-b64`, `loma-g`, `loma-l`, `loma-r`
+  - RoMa: `romav1`
+  - RoMa v2: `romav2`
+  - XFeat: `xfeat`, `xfeat-lighterglue`
+- **Structure from motion**, `retrieval`:
+  - BoQ: `boq-dinov2`
+  - MegaLoc: `megaloc`
 - **Volume segmentation**:
   - TotalSegmentator: `totalsegmentator-total`, `totalsegmentator-total-3mm`, `totalsegmentator-total-6mm`, `totalsegmentator-v3-total`, `totalsegmentator-v3-total-3mm`, `totalsegmentator-v3-total-6mm`, `totalsegmentator-v3-total-small`, `totalsegmentator-v3-total-small-3mm`
 

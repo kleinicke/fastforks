@@ -61,7 +61,7 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Normals | IMAGE | IMAGE: normal map (red = right, green = up, blue = towards the camera) |
 | Line art / edges | IMAGE | IMAGE: line or edge map, white lines on black (line art, anime line art, AnyLine, HED / PiDiNet soft edges, TEED, M-LSD line segments): the ControlNet hints |
 | Remove background | IMAGE, trimap MASK (ViTMatte only) | IMAGE (RGBA), MASK (alpha) |
-| Segment (SAM) | IMAGE, points `x,y; x,y`, box `x0,y0,x1,y1`, text (SAM 3) | MASK |
+| Segment (SAM) | IMAGE, points `x,y; x,y`, box `x0,y0,x1,y1`, text (SAM 3, CLIPSeg) | MASK |
 | Segment like a reference (INSID3) | IMAGE, reference IMAGE batch, one reference MASK per reference (nonzero = the concept) | MASK: what the references mark, found in each image (references embedded once) |
 | Detect objects | IMAGE, score threshold, classes (open-vocabulary query or class filter) | MASK, STRING (JSON boxes) |
 | Pose | IMAGE, detections (JSON of a Detect node; top-down models) | IMAGE (skeletons on black), STRING (JSON keypoints) |
@@ -70,24 +70,24 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Tag (WD tagger) | IMAGE, general / character thresholds (0.35 / 0.75) | STRING: Danbooru tags, most likely first |
 | NSFW check | IMAGE | STRING (normal / nsfw per image), FLOAT (highest nsfw probability of the batch) |
 | Semantic segmentation | IMAGE, classes for the mask | IMAGE (class colours), MASK (listed classes), STRING (classes found), MASK (one per listed class) |
-| Parse clothes / face (not in fastforks-commercial) | as Semantic segmentation (SegFormer b2 clothes, b5 face parsing) | as Semantic segmentation |
+| Parse clothes / face | not in fastforks-commercial; as Semantic segmentation (SegFormer b2 clothes, b5 face parsing) | as Semantic segmentation |
 | Stereo disparity | left IMAGE, right IMAGE (rectified; with the optional `calibration` file of the rig also unrectified), `output` disparity or depth (depth needs the calibration) | IMAGE: disparity (or metric depth shown as inverse depth) scaled to 0-1 per image (near = white) |
 | Optical flow | IMAGE batch (frames) | IMAGE (colour wheel, one per pair), FASTFORKS_FLOW (pixels, for Warp) |
 | Warp by flow | IMAGE, FASTFORKS_FLOW | IMAGE: image i sampled along flow i (`frames[1:]` -> `frames[:-1]`) |
 | Video segment (SAM 2 / SAMURAI) | IMAGE batch, points / box on frame 0, samurai | MASK batch |
-| Video matte (MatAnyone; not in fastforks-commercial) | IMAGE batch (frames), MASK of the object on frame 0 | IMAGE batch (RGBA), MASK batch (alpha) |
+| Video matte (MatAnyone) | not in fastforks-commercial; IMAGE batch (frames), MASK of the object on frame 0 | IMAGE batch (RGBA), MASK batch (alpha) |
 | Track points | IMAGE batch, grid size or points on frame 0 | IMAGE (tracks drawn on the frames), STRING (JSON tracks) |
 | Upscale / restore | IMAGE, tile (input px, 32 px overlap; 0 = one pass; keep it on for HAT / DAT) | IMAGE |
 | Inpaint / remove objects (LaMa) | IMAGE, MASK (every nonzero pixel is filled; one mask for all images, or one per image) | IMAGE: the masked region filled, the rest unchanged |
-| Restore faces (GFPGAN, CodeFormer) | IMAGE; optional `faces`: `paste_back` (each face RetinaFace finds is aligned to facexlib's 512 x 512 template, restored and blended back with facexlib's soft mask), `aligned_crops` (512 x 512 FFHQ-aligned crops), `auto` (crops for 512 x 512 images, else paste_back; v0.3.0's `detect and paste back` / `aligned crops` still load); optional `fidelity` (CodeFormer's `w`, 0.5) | IMAGE |
-| Depth completion (Prompt Depth Anything, Any2Full, ...) | IMAGE, sparse / low-resolution metric depth file (`.npy`, `.npz`, `.tif`, 16-bit `.png`; metres or millimetres) | IMAGE: completed depth scaled to 0-1 |
-| Calibrate (GeoCalib, AnyCalib) | IMAGE | STRING (JSON intrinsics, vertical field of view, and roll / pitch where the model gives them) |
-| OCR (PP-OCRv5, PARSeq) | IMAGE | STRING (texts), STRING (JSON quads), IMAGE (polygons drawn) |
-| Feature map (DINOv2 / v3, CLIP, SigLIP2, RADIO, ...) | IMAGE | IMAGE: PCA of the patch features as colours |
-| Match images (RoMa, LoMa, LoFTR, ALIKED / DISK + LightGlue, ...) | two IMAGE (or two batches, paired), `max_matches` (dense models) | IMAGE (match lines, green = consistent, red = outliers), STRING (JSON points) |
-| Multi-view scene (VGGT, Pi3, MapAnything, ...) | IMAGE batch (views of one scene), `reference_view`, export: `ply`, `colmap_scene`, `nerfstudio_scene` or `none` | IMAGE (depth), STRING (JSON cameras), STRING (path of the export under `output/`) |
+| Restore faces (GFPGAN / CodeFormer) | IMAGE; optional `faces`: `paste_back` (each face RetinaFace finds is aligned to facexlib's 512 x 512 template, restored and blended back with facexlib's soft mask), `aligned_crops` (512 x 512 FFHQ-aligned crops), `auto` (crops for 512 x 512 images, else paste_back; v0.3.0's `detect and paste back` / `aligned crops` still load); optional `fidelity` (CodeFormer's `w`, 0.5) | IMAGE |
+| Depth completion | Prompt Depth Anything, LingBot-Depth, OMNI-DC, Any2Full: IMAGE, sparse / low-resolution metric depth file (`.npy`, `.npz`, `.tif`, 16-bit `.png`; metres or millimetres) | IMAGE: completed depth scaled to 0-1 |
+| Camera calibration | GeoCalib, AnyCalib: IMAGE | STRING (JSON intrinsics, vertical field of view, and roll / pitch where the model gives them) |
+| OCR text | PP-OCRv5, PARSeq: IMAGE | STRING (texts), STRING (JSON quads), IMAGE (polygons drawn) |
+| Feature map (PCA) | DINOv2 / v3, CLIP, SigLIP2, RADIO, ...: IMAGE, `size` (shorter side, rounded to the model's patch size) | IMAGE: PCA of the patch features as colours |
+| Match images | RoMa, LoMa, LoFTR, ALIKED / DISK + LightGlue, ...: two IMAGE (or two batches, paired), `max_matches` (dense models) | IMAGE (match lines, green = consistent, red = outliers), STRING (JSON points) |
+| Multi-view scene (VGGT / Pi3) | VGGT, Pi3, MapAnything, ...: IMAGE batch (views of one scene), `reference_view`, export: `ply`, `colmap_scene`, `nerfstudio_scene` or `none` | IMAGE (depth), STRING (JSON cameras), STRING (path of the export under `output/`) |
 | Structure from motion | folder of photos, retrieval (or `none`: all pairs) and matcher dropdowns, `ransac_px`, mapper `incremental` or `global`; backend `auto` / `portable` / `kernels` (no MLX path) | STRING (COLMAP model folder under `output/`), STRING (JSON statistics); needs `pycolmap` |
-| Volume segmentation (TotalSegmentator) | path of a `.nii` / `.nii.gz` file or a DICOM series folder, preview slice `middle` or `most_labelled` | STRING (labels NIfTI path), STRING (JSON classes), IMAGE (one labelled slice); needs `nibabel` |
+| Volume segmentation | TotalSegmentator: path of a `.nii` / `.nii.gz` file or a DICOM series folder, preview slice `middle` or `most_labelled` | STRING (labels NIfTI path), STRING (JSON classes), IMAGE (one labelled slice); needs `nibabel` |
 
 Every node has `model`, `backend` and `dtype`. `dtype` `auto` is what fastforks picks for the backend: float32 for
 `portable`, the kernels' own dtype for `kernels` (often float16), and on a Mac the fastest validated one measured for
@@ -133,9 +133,9 @@ licences (`fastforks info MODEL` shows them, with the evidence). `FASTFORKS_COMM
 every model not cleared for commercial use, in both packs.
 
 A node lists only the ids it can run: those whose required inputs it passes (`model_card(id).contract().inputs`).
-Depth-prompted and depth-completion models (Prompt Depth Anything, LingBot-Depth, OMNI-DC, Any2Full) need a depth
-input no node has yet, so no node lists them. The models that need a mask or references have their own nodes:
-Inpaint (LaMa), Video matte (MatAnyone) and Segment like a reference (INSID3).
+The models that need more than the image have their own nodes: a depth map, Depth completion (Prompt Depth Anything,
+LingBot-Depth, OMNI-DC, Any2Full); a mask or references, Inpaint (LaMa), Video matte (MatAnyone) and Segment like a
+reference (INSID3).
 
 Upscale also lists the files in `models/upscale_models` (`file: <name>`) whose architecture fastforks reads, detected
 from the weights (`fastforks.restoration.load(path)`): ESRGAN / Real-ESRGAN (old or new key names), Compact (SRVGG),
@@ -147,11 +147,12 @@ ones download on first use into `models/fastforks` (another location: a `fastfor
 `extra_model_paths.yaml`). The pack also keeps there (`comfyui-inputs.json`) which models each node can run, so a
 ComfyUI start does not import every model's code (0.6 s instead of 1.5-3 s on Windows); it is worked out again after a
 fastforks update. Models run on ComfyUI's device and
-stay loaded between runs (the two most recently used); ComfyUI's "Unload models" frees them, and ComfyUI unloads its
+stay loaded between runs (up to the eight most recently used, fewer when memory is short); ComfyUI's "Unload models" frees them, and ComfyUI unloads its
 own models first when a fastforks model needs the room. When ComfyUI needs room for one of its models and unloading its
 own was not enough, the fastforks models on that device free their CUDA graphs, then unload, least recently used first. By default batches run one image at a time, so a cancel stops after the
-current image. Depth, Normals, Line art / edges, Remove background (without a trimap), Detect, Pose, Classify, Tag, NSFW check, Semantic
-segment, Parse, Face restore and Stereo have an optional `batch_size` input: several images (pairs) per model call,
+current image. Depth, Normals, Line art / edges, Remove background (without a trimap), Detect objects, Pose, Classify, Tag, NSFW check,
+Semantic segmentation, Parse clothes / face, Restore faces, Stereo disparity, Depth completion and Camera calibration
+have an optional `batch_size` input: several images (pairs) per model call,
 which is several times faster for small models at 224-512 px (convnext-tiny 8.6x, depth-anything-v2-s 1.8x, rf-detr-s
 5.9x; 480 x 640: rtmo-s pose 2.3x, yunet-n faces 2.7x, stereo coex 1.8x, aanet 2.1x, on an RTX 5060 Ti under
 Windows) and uses more memory; models that cannot
@@ -233,7 +234,7 @@ pack. The upscaling one compares with ComfyUI's own upscale-model node, which ne
 `models/upscale_models`. The backend comparison uses the three backends every platform lists and a model both packs
 have, so it loads everywhere. `make_workflows.py` regenerates them from a running server's `/object_info`.
 
-The fourth entry of the `backend` dropdown, `mlx`, is Apple's MLX instead of MPS (Apple silicon only; with our Metal kernels where the family's port has them and they are faster). A model without an MLX port fails with a message (none of the nodes' models lacks one today). Every new input size compiles once on MLX, so its first call is slow; `auto` already picks MLX where it wins. With `dtype` on `auto`, `mlx` runs in the fastest mode and dtype measured on the Mac (often float16, goldens checked).
+The fourth entry of the `backend` dropdown, `mlx`, is Apple's MLX instead of MPS (Apple silicon only; with our Metal kernels where the family's port has them and they are faster). A model without an MLX port fails with a message; Structure from motion has no `mlx` entry (its matching and RANSAC run in PyTorch). Every new input size compiles once on MLX, so its first call is slow; `auto` already picks MLX where it wins. With `dtype` on `auto`, `mlx` runs in the fastest mode and dtype measured on the Mac (often float16, goldens checked).
 
 ### Comparison branches from other ComfyUI packs
 

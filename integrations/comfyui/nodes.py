@@ -843,6 +843,11 @@ class _Node:
         return True
 
     @classmethod
+    def dropdowns(cls) -> dict[str, type[_Node]]:
+        """The node's model dropdowns by input name, each as the node whose ids it lists (the README lists each)."""
+        return {"model": cls} if cls.TASK else {}
+
+    @classmethod
     def ids(cls, *, commercial_only: bool | None = None) -> list[str]:
         """The ids the node lists in its pack (`commercial_only`: in that pack instead)."""
         return list(cls._listed(commercial_only=commercial_only))
@@ -2164,14 +2169,16 @@ def readme_models(*, commercial_only: bool = False) -> str:
         if f"Fastforks{key}" not in classes:
             continue
         name = plain_title(title)
-        ids = classes[f"Fastforks{key}"].ids()
-        if not ids:
+        drops = classes[f"Fastforks{key}"].dropdowns()
+        if not drops:
             lines.append(f"- **{name}**: no model (it applies a flow field)")
             continue
-        families: dict[str, list[str]] = {}
-        for entry in labels(ids):
-            families.setdefault(registry.resolve_any(model_id(entry))[0].name, []).append(f"`{entry}`")
-        own = " (and your own `.pth` / `.safetensors` files in models/upscale_models)" if node is Upscale else ""
-        lines.append(f"- **{name}**{own}:")
-        lines += [f"  - {family}: {', '.join(entries)}" for family, entries in families.items()]
+        for input_name, listing in drops.items():
+            families: dict[str, list[str]] = {}
+            for entry in labels(listing.ids()):
+                families.setdefault(registry.resolve_any(model_id(entry))[0].name, []).append(f"`{entry}`")
+            own = " (and your own `.pth` / `.safetensors` files in models/upscale_models)" if node is Upscale else ""
+            which = f", `{input_name}`" if len(drops) > 1 else ""
+            lines.append(f"- **{name}**{which}{own}:")
+            lines += [f"  - {family}: {', '.join(entries)}" for family, entries in families.items()]
     return "\n".join([*lines, "", README_END])

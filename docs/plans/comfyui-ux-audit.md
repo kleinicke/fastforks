@@ -12,8 +12,9 @@ message (row 11) lists the Windows paths searched before the ComfyUI hint.
 ## Fine as it was
 
 - **Names, categories, widget order, defaults.** One category (`fastforks`), display names say the task and the pack,
-  `model`, `backend`, `dtype` always in that order after the image inputs, prompts and thresholds after them, optional
-  `batch_size` last. Defaults run on the example images without changes.
+  `model`, `backend`, `dtype` always in that order. The rule that holds (frozen since v0.3.1, API review #9): the
+  required inputs (images, masks, paths), then `model` / `backend` / `dtype`, then the options; a new widget only at
+  the end, since saved workflows store widget values by position. Defaults run on the example images without changes.
 - **Outputs.** All outputs but Classify's were named. IMAGE outputs of one frame batch stay batches.
 - **dtype / backend errors.** `bfloat16` on MPS: "depth_anything_v2 portable on mps cannot compute in bfloat16; dtype
   must be one of [...]". `backend=mlx` for a model without an MLX port names the fix (the only such published model,

@@ -767,6 +767,28 @@ def test_readme_model_lists_match_the_registry(pack: Any) -> None:
     assert "[non-commercial]" not in commercial
     assert "Parse clothes / face" in full
     assert "Parse clothes / face" not in commercial
+    for text in (full, commercial):  # only the model-free node says so; SfM lists both of its dropdowns
+        assert [line for line in text.splitlines() if "no model" in line] == [
+            "- **Warp by flow**: no model (it applies a flow field)"
+        ]
+        assert "- **Structure from motion**, `matcher`:" in text
+        assert "- **Structure from motion**, `retrieval`:" in text
+
+
+def test_docs_name_every_node(pack: Any) -> None:
+    """docs/comfyui.md has a row per node under its display name; the commercial README names the nodes it lacks."""
+    nodes = pack.nodes
+    docs = (PACK.parents[1] / "docs" / "comfyui.md").read_text(encoding="utf-8")
+    for _, _, title in nodes._NODES:
+        assert f"\n| {nodes.plain_title(title)} |" in docs, title
+    if nodes.not_installed():
+        return
+    readme = (COMMERCIAL_PACK / "README.md").read_text(encoding="utf-8")
+    lacking = readme[readme.index("a node with no such model") :].split("is not in this pack")[0]
+    titles, commercial = nodes.mappings()[1], nodes.mappings(commercial_only=True)[1]
+    for key in set(titles) - set(commercial):
+        name = titles[key].split(" (")[0]
+        assert name in lacking, f"{name}: not named as missing in {COMMERCIAL_PACK / 'README.md'}"
 
 
 def test_prompt_parsing(pack: Any) -> None:
