@@ -139,8 +139,9 @@ def refocus(  # noqa: PLR0913 - the photo and the lens options
         highlights: Gain for bright pixels that are out of focus (0: none; 2 to 5: bright bokeh discs).
         subject: Matting model id (`"birefnet-lite"`, MIT) or loaded `MattingModel`, or an alpha `[H, W]` /
             `[B, H, W]` in `[0, 1]`: this subject stays sharp with a soft edge; None: none.
-        depth: Depth model id, a loaded `DepthModel` or the `DepthResult` of this image (any kind: the blur only
-            needs the order of depths). The default Depth Anything V2 small is Apache-2.0.
+        depth: Depth model id, a loaded `DepthModel` or the `DepthResult` of this image (any kind; the blur grows
+            with inverse depth, so relative depth without a known shift, such as Marigold's, blurs by its order
+            only). The default Depth Anything V2 small is Apache-2.0.
         mode: Backend of models loaded from ids.
         device: Device of models loaded from ids (default: the best available); the blur runs there.
 
@@ -270,7 +271,8 @@ def parallax(  # noqa: PLR0913 - the photo, the path and the fill
         inpaint: Inpainting model id or a loaded `RestorationModel` for `fill="inpaint"` (default `big-lama`,
             Apache-2.0).
         depth: Depth model id with 3D points (default MoGe-2 ViT-B normal, MIT), a loaded `DepthModel` or the
-            `DepthResult` of this photo (points, or depth with intrinsics).
+            `DepthResult` of this photo (points, or depth with intrinsics). Pixels without a valid point (the sky
+            MoGe masks) move as a plane behind the whole scene.
         mode: Backend of models loaded from ids.
         device: Device of models loaded from ids (default: the best available); the frames are rendered there.
 
@@ -298,13 +300,16 @@ def parallax(  # noqa: PLR0913 - the photo, the path and the fill
         msg = "parallax: the depth result has no valid 3D point"
         raise InputError(msg)
     poses, ks = _path(path, frames, amount, float(pts[..., 2][valid].median()), k)
+    v, u = torch.meshgrid(torch.arange(h, device=x.device), torch.arange(w, device=x.device), indexing="ij")
+    ray = torch.stack(((u - k[0, 2]) / k[0, 0], (v - k[1, 2]) / k[1, 1], torch.ones_like(k[0, 0].expand(h, w))), -1)
+    pts = torch.where(valid[..., None], pts, ray * 2 * float(pts[..., 2][valid].max()))  # sky: a plane behind all
     model = None
     if fill == "inpaint":
         from fastforks import restoration  # noqa: PLC0415 - the task module, only for this fill
 
         model = restoration.load(inpaint, mode=mode, device=x.device) if isinstance(inpaint, str) else inpaint
     out, holes = [], []
-    p, c = pts[valid], x[0].permute(1, 2, 0)[valid]
+    p, c = pts.reshape(-1, 3), x[0].permute(1, 2, 0).reshape(-1, 3)
     for i in range(0, len(poses), _BATCH):
         views = [
             _splat(p, c, poses[j].to(x.device), ks[j].to(x.device), (h, w))
@@ -360,13 +365,19 @@ def _batch_map(m: torch.Tensor, bhw: tuple[int, int, int], device: torch.device,
 
 
 def _nearness(res: DepthResult, b: int, h: int, w: int, device: torch.device) -> torch.Tensor:
-    """Inverse depth normalised per image to its 1st..99th percentile, `[B, H, W]` in `[0, 1]` (unknown: 0)."""
+    """Inverse depth normalised per image to its 1st..99th percentile, `[B, H, W]` in `[0, 1]` (unknown: 0).
+
+    Depth with an unknown shift (affine, log) has no inverse: its negative keeps the order.
+    """
     if res.inverse_depth is not None:
         inv = _batch_map(res.inverse_depth, (b, h, w), device)
-    elif res.depth is not None:
-        inv = 1 / _batch_map(res.depth, (b, h, w), device).clamp(min=1e-6)
-    elif res.points is not None:
-        inv = 1 / _batch_map(res.points, (b, h, w), device, channels=3)[..., 2].clamp(min=1e-6)
+    elif res.depth is not None or res.points is not None:
+        z = (
+            _batch_map(res.depth, (b, h, w), device)
+            if res.depth is not None
+            else _batch_map(res.points, (b, h, w), device, channels=3)[..., 2]  # ty: ignore[invalid-argument-type]
+        )
+        inv = -z if res.kind in ("affine_invariant", "affine_invariant_log") else 1 / z.clamp(min=1e-6)
     else:
         msg = "the depth result has no depth, inverse depth or points"
         raise InputError(msg)
@@ -523,15 +534,15 @@ def _layered_blur(lin: torch.Tensor, coc: torch.Tensor, alpha: torch.Tensor | No
     lo, hi = float(coc.min()), float(coc.max())
     if max(abs(lo), abs(hi)) < 0.5:  # noqa: PLR2004 - all in focus
         return lin
-    count = min(_LAYERS, math.ceil(hi - lo) + 1)
-    step = (hi - lo) / max(count - 1, 1)
-    pos = (coc - lo) / step if step > 0 else torch.zeros_like(coc)
+    step = max(hi - lo, 1.0) / max(min(_LAYERS, math.ceil(hi - lo) + 1) - 1, 1)
+    k0 = math.floor(lo / step)  # layer centres k * step: one is 0, so the focus plane stays sharp
+    pos = coc / step - k0
     keep = 1 - alpha if alpha is not None else None
     pad = math.ceil(max(abs(lo), abs(hi))) + 1
     acc = torch.zeros(lin.shape[0], 4, *lin.shape[2:], device=lin.device)
     sharp = None if alpha is None else torch.cat((lin * alpha[:, None], alpha[:, None]), 1)  # the subject layer
-    for i in range(count):
-        centre = lo + i * step
+    for i in range(math.ceil(hi / step) - k0 + 1):
+        centre = (k0 + i) * step
         if sharp is not None and centre > 0:
             acc, sharp = _over(sharp, acc), None
         weight = (1 - (pos - i).abs()).clamp(min=0)

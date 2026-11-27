@@ -92,7 +92,8 @@ def remove_objects(  # noqa: PLR0913 - the video, the prompt kinds and the model
 
     Background that some frame shows is copied along the optical flow (sharp and stable over time); background no
     frame shows is made up by LaMa once on a keyframe and carried along like real background (so it does not
-    flicker). Shadows and reflections of the object stay unless the masks cover them.
+    flicker). Shadows and reflections of the object stay unless the masks cover them. The whole clip is held on
+    the device: GPU memory grows with frames x pixels (about 50 MB per 854 x 480 frame, 260 MB per 1080p frame).
 
     Args:
         frames: The frames in time order (paths, PIL, numpy HWC, torch CHW; one size), a `[T, H, W, 3]` /
@@ -118,8 +119,8 @@ def remove_objects(  # noqa: PLR0913 - the video, the prompt kinds and the model
         The `RemovedVideo`.
 
     Raises:
-        InputError: No or several kinds of object prompt, masks of another size or count, a negative `dilate`, a
-            video of fewer than 2 frames, or frames of different sizes.
+        InputError: No or several kinds of object prompt, masks of another size or count, a `text` that finds no
+            object, a negative `dilate`, a video of fewer than 2 frames, or frames of different sizes.
     """
     from fastforks import flow as flow_task  # noqa: PLC0415 - the task modules, loaded when called
     from fastforks import restoration  # noqa: PLC0415
@@ -176,6 +177,9 @@ def _masks(  # noqa: PLR0913 - the prompt, the models and where they run
     if kind == "text":
         names = cast("str | Sequence[str]", value)
         found = ps.segment_instances(frames, names, detector=detector, segmenter=segmenter, mode=mode, device=device)
+        if not bool((found.labels > 0).any()):
+            msg = f"remove_objects: text={names!r} found no object in any frame; try other class names or boxes"
+            raise InputError(msg)
         return found.labels.to(device) > 0
     seg = ps.load(segmenter, mode=mode, device=device) if isinstance(segmenter, str) else segmenter
     if kind == "masks":

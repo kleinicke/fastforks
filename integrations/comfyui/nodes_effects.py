@@ -176,7 +176,7 @@ class Relight(_Pipeline):
     RETURN_NAMES = ("image", "shading", "normals")
     OUTPUT_TOOLTIPS = (
         "The relit images.",
-        "The new light's shading, 0 (dark) to 1 (facing the light), before ambient and strength.",
+        "The new light's shading, ambient (facing away) to 1 (facing the light), before strength and colour.",
         "The normals used, as a normal map (red = right, green = up, blue = towards the camera).",
     )
     TASK = "depth"
@@ -194,7 +194,7 @@ class Relight(_Pipeline):
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
         """ComfyUI inputs."""
-        axis = "Direction the light shines in, camera axes (x right, y down, z into the scene): "
+        axis = "Direction from the scene towards the light, camera axes (x right, y down, z into the scene): "
         return {
             "required": {
                 "image": ("IMAGE", {"tooltip": "The photos (each relit on its own)."}),
@@ -222,9 +222,9 @@ class Relight(_Pipeline):
                     {
                         "default": 0.8,
                         "min": 0.0,
-                        "max": 4.0,
+                        "max": 1.0,
                         "step": 0.05,
-                        "tooltip": "Brightness of the new light (0 = the image as it is, with ambient 1).",
+                        "tooltip": "Share of the new shading (0 = the image as it is, 1 = only the new light).",
                     },
                 ),
                 "ambient": (
@@ -232,7 +232,7 @@ class Relight(_Pipeline):
                     {
                         "default": 0.3,
                         "min": 0.0,
-                        "max": 2.0,
+                        "max": 1.0,
                         "step": 0.05,
                         "tooltip": "Light that reaches every pixel (0 = surfaces facing away are black).",
                     },
@@ -463,7 +463,7 @@ class RemoveObjects(_Tracking):
     """Objects removed from a video: background other frames show is copied along the flow, LaMa fills the rest."""
 
     DESCRIPTION = (
-        "Removes objects from the frames of one video. The objects come from a text prompt (detected on the first"
+        "Removes objects from the frames of one video. The objects come from a text prompt (detected in every"
         " frame, tracked by SAM 2), a box or points on the first frame (SAM 2), one first-frame mask (SAM 2), or a"
         " mask per frame. The masks are grown by dilate; background that another frame shows is copied along the"
         " optical flow (checked forward and backward), what no frame shows is filled by LaMa on a few keyframes and"
@@ -511,7 +511,7 @@ class RemoveObjects(_Tracking):
                 "flow": "Optical flow between frames: carries the background along (SEA-RAFT, NeuFlow v2, ...).",
                 "inpaint": "Fills what no frame shows, on a few keyframes (LaMa).",
                 "segmenter": "Tracks a text, box, point or first-frame mask prompt through the clip (SAM 2).",
-                "detector": "Finds the text prompt's objects on the first frame (Grounding DINO, OWLv2, ...).",
+                "detector": "Finds the text prompt's objects in every frame (Grounding DINO, OWLv2, ...).",
             }
         )
         return {
@@ -521,7 +521,7 @@ class RemoveObjects(_Tracking):
                     "STRING",
                     {
                         "default": "",
-                        "tooltip": "What to remove, e.g. 'person, backpack' (found on the first frame). Give exactly"
+                        "tooltip": "What to remove, e.g. 'person, backpack' (found in every frame). Give exactly"
                         " one of text, box, points or the mask input.",
                     },
                 ),
@@ -549,8 +549,8 @@ class RemoveObjects(_Tracking):
                         "default": 960,
                         "min": 0,
                         "max": 16384,
-                        "tooltip": "Longest side the frames are scaled down to for flow and LaMa, in pixels (0: full"
-                        " size); pixels outside the masks keep the input resolution.",
+                        "tooltip": "Longest side the frames are scaled down to for the optical flow, in pixels (0: full"
+                        " size); colours are copied and LaMa fills at the input size.",
                     },
                 ),
             },

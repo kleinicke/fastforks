@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 import torch
 
-from fastforks import restoration
+from fastforks import promptable_segmentation, restoration
 from fastforks._core.errors import InputError
 
 T, H, W = 6, 32, 48
@@ -151,3 +151,11 @@ def test_prompts_go_to_sam2_and_inputs_are_checked() -> None:
         restoration.remove_objects(frames[:1], masks[:1], **kw)
     with pytest.raises(InputError, match="dilate"):
         restoration.remove_objects(frames, masks, **(kw | {"dilate": -1}))
+
+
+def test_a_text_prompt_that_finds_nothing_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    frames, _, _ = _video(dx=2)
+    empty = SimpleNamespace(labels=torch.zeros(T, H, W, dtype=torch.int32))
+    monkeypatch.setattr(promptable_segmentation, "segment_instances", lambda *a, **k: empty)  # noqa: ARG005 - the stub finds nothing
+    with pytest.raises(InputError, match="'unicorn' found no object"):
+        restoration.remove_objects(frames, text="unicorn", flow=_Flow(2), inpaint=_Lama(), max_size=None)

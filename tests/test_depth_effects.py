@@ -71,6 +71,27 @@ def test_refocus_keeps_the_subject_and_an_in_focus_photo_unchanged() -> None:
     torch.testing.assert_close(still.image, image, atol=1e-5, rtol=0)
 
 
+def test_refocus_keeps_the_focus_plane_sharp_with_many_layers() -> None:
+    h, w = 128, 192  # aperture 0.2: radii -23..23 px, more than the layer limit, so layers are 2 px apart
+    image = torch.rand(3, h, w, generator=torch.Generator().manual_seed(0))
+    inv = torch.linspace(0, 1, w).expand(h, w).clone()
+    inv[:, 76:116] = 0.5  # a band at the focus plane
+    out = depth.refocus(image, focus=0.5, aperture=0.2, depth=_result(inverse_depth=inv))
+    assert out.radius.min() < -20
+    assert out.radius.max() > 20
+    band = (slice(None), slice(30, h - 30), slice(90, 102))  # farther than any blur reaches from outside the band
+    torch.testing.assert_close(out.image[band], image[band], atol=1e-5, rtol=0)
+
+
+@pytest.mark.parametrize("kind", ["affine_invariant", "affine_invariant_log"])
+def test_refocus_spreads_shifted_relative_depth_by_its_order(kind: str) -> None:
+    d = torch.linspace(-1 if kind.endswith("log") else 0, 1, 101).expand(4, 101).clone()  # Marigold: near to far
+    res = dataclasses.replace(_result(depth=d), kind=kind)
+    near = depth.refocus(torch.rand(3, 4, 101), aperture=0.0, depth=res).nearness[0]
+    assert (near.diff() <= 0).all()
+    assert near[50].item() == pytest.approx(0.5, abs=0.02)  # not 1 / depth: that crowds most pixels near 0 (or 1)
+
+
 def test_refocus_takes_batches_and_checks_its_inputs() -> None:
     image = torch.rand(2, 3, 16, 24)
     z = torch.linspace(1, 4, 24).expand(2, 16, 24).clone()
@@ -167,6 +188,17 @@ def test_parallax_of_a_fronto_parallel_plane_is_a_translation() -> None:
     expected_holes[:, :3] = True
     expected_holes[-2:, :] = True
     assert torch.equal(clip.holes[0], expected_holes)
+
+
+def test_parallax_keeps_masked_pixels_such_as_the_sky_as_a_far_plane() -> None:
+    image, plane = _plane()
+    mask = torch.ones(48, 64, dtype=torch.bool)
+    mask[:12] = False  # the sky: no point
+    plane = dataclasses.replace(plane, mask=mask)
+    clip = depth.parallax(image, "orbit", frames=4, amount=0.05, depth=plane)
+    assert torch.equal(clip.frames[0], (image * 255).round().byte())  # the first frame is the photo, sky included
+    assert not clip.holes[0].any()
+    assert clip.holes[:, :12].float().mean() < 0.1  # the sky moves, it is not a hole to fill
 
 
 def test_hole_filling_never_changes_rendered_pixels() -> None:
