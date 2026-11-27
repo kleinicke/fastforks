@@ -44,6 +44,56 @@ def test_page_quad_rejects_small_and_non_quad_masks() -> None:
     assert scan_mod.page_quad(torch.from_numpy(disc).float()) is None
 
 
+def test_page_quad_ignores_holes() -> None:
+    """Text blocks the matting model left out of the page (holes, < 80 % of the quad covered) do not reject it."""
+    m = _mask()
+    m[80:260:30, 60:230] = 0
+    m[120:240, 100:200] = 0
+    assert m.sum() < 0.8 * cv2.contourArea(QUAD)
+    got = scan_mod.page_quad(torch.from_numpy(m).float())
+    assert got is not None
+    assert np.abs(got - QUAD).max() < 1.0
+
+
+@pytest.mark.parametrize(
+    "quad",
+    [
+        [[70, 40], [250, 62], [290, 350], [52, 280]],  # bottom-right corner below and right of the photo
+        [[-30, -20], [250, 30], [236, 300], [52, 280]],  # top-left corner outside
+    ],
+)
+def test_page_quad_finds_corners_outside_the_photo(quad: list[list[float]]) -> None:
+    """A page cut by the photo's frame: the corners outside are where its sides meet, not on the frame."""
+    q = np.array(quad, np.float32)
+    got = scan_mod.page_quad(torch.from_numpy(_mask(quad=q)).float())
+    assert got is not None
+    assert np.abs(got - q).max() < 1.5
+
+
+@pytest.mark.parametrize(
+    ("quad", "side"),
+    [
+        ([[-90, 40], [250, 62], [236, 300], [-90, 280]], (0, 3, 0)),
+        ([[70, -60], [250, -40], [236, 300], [52, 280]], (0, 1, 1)),
+    ],
+)
+def test_page_quad_page_cut_by_a_side(quad: list[list[float]], side: tuple[int, int, int]) -> None:
+    """A page cut along a whole side (both corners outside): the photo's border is that side. At the mask size of a
+    photo (~1000 px; on a 300 px mask the pixel staircase can cost a corner 8 px)."""
+    q = np.array(quad, np.float32) * 3
+    got = scan_mod.page_quad(torch.from_numpy(_mask(960, 900, q)).float())
+    assert got is not None
+    a, b, axis = side
+    rest = [i for i in range(4) if i not in (a, b)]
+    assert np.abs(got[rest] - q[rest]).max() < 1.0
+    assert np.abs(got[[a, b], axis]).max() < 1.0  # on the border
+
+
+def test_page_quad_rejects_a_full_mask() -> None:
+    """A mask over the whole photo has no outline."""
+    assert scan_mod.page_quad(torch.ones(120, 160)) is None
+
+
 def _ocr_result(boxes: list[list[float]], texts: list[str]) -> SimpleNamespace:
     quads = [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]] for x0, y0, x1, y1 in boxes]
     return SimpleNamespace(
@@ -76,18 +126,41 @@ def test_binarize_black_text_on_white() -> None:
     assert (out[:, 10] == 255).all()
 
 
-def test_pdf_has_the_text_layer_and_valid_offsets() -> None:
-    """The writer's xref offsets point at the objects; the text is in the content stream, escaped."""
+def _pdf_text(data: bytes) -> list[str]:
+    """The text-layer strings of a `scan_mod.pdf` page, decoded through its ToUnicode CMap."""
+    cmap = {
+        int(c, 16): bytes.fromhex(u.decode()).decode("utf-16-be")
+        for c, u in re.findall(rb"<([0-9A-F]{4})> <([0-9A-F]+)>", data)
+    }
+    return [
+        "".join(cmap[int(h[i : i + 4], 16)] for i in range(0, len(h), 4))
+        for h in re.findall(rb"<([0-9A-F]+)> Tj", data)
+    ]
+
+
+@pytest.mark.parametrize("text", ["Total (EUR) 12\\5", "Grüße, 1189,41 € \u2013 Weiß", "发票号码 2026117", "a 𝄞 b"])
+def test_pdf_has_the_text_layer_and_valid_offsets(text: str) -> None:
+    """The writer's xref offsets point at the objects; any Unicode text maps back through the ToUnicode CMap."""
     img = np.full((60, 80, 3), 255, np.uint8)
-    data = scan_mod.pdf(img, [{"text": "Total (EUR) 12\\5", "quad": [[5, 5], [70, 5], [70, 20], [5, 20]]}])
+    data = scan_mod.pdf(
+        img, [{"text": text, "quad": [[5, 5], [70, 5], [70, 20], [5, 20]]}, {"text": " ", "quad": [[0, 0]]}]
+    )
     assert data.startswith(b"%PDF-1.4")
     assert data.endswith(b"%%EOF\n")
-    assert b"(Total \\(EUR\\) 12\\\\5) Tj" in data
+    assert _pdf_text(data) == [text]
     assert b"/Filter /DCTDecode" in data
     xref = int(re.search(rb"startxref\n(\d+)", data)[1])  # ty: ignore[not-subscriptable]
     assert data[xref:].startswith(b"xref")
     offsets = [int(o) for o in re.findall(rb"(\d{10}) 00000 n", data)]
-    assert [data[o:].split(b" ", 1)[0] for o in offsets] == [str(i).encode() for i in range(1, 7)]
+    assert [data[o:].split(b" ", 1)[0] for o in offsets] == [str(i).encode() for i in range(1, 10)]
+
+
+@pytest.mark.parametrize(("hw", "points"), [((60, 80), (28.8, 38.4)), ((4000, 3000), (841.7, 631.3))])
+def test_pdf_page_is_at_most_a4(hw: tuple[int, int], points: tuple[float, float]) -> None:
+    """Small pages at 150 dpi; a 12 MP page is A4 high, not 27 inches."""
+    data = scan_mod.pdf(np.zeros((*hw, 3), np.uint8), [])
+    box = [float(v) for v in re.search(rb"/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]", data).groups()]  # ty: ignore
+    assert box == pytest.approx(points[::-1], abs=0.1)
 
 
 class _Stub:
@@ -122,11 +195,15 @@ def test_scan_runs_the_steps(tmp_path: Any) -> None:
     assert page.image.float().mean() > 200  # the paper, not the table
     assert page.text == f"{w}x{h}"
     assert page.codes is None
-    for suffix in ("png", "txt", "json", "pdf"):
-        page.save(tmp_path / f"p.{suffix}")
+    for suffix in ("png", "txt", "json", "pdf", "PDF"):
+        page.save(tmp_path / "new dir" / f"p.{suffix}")
+    assert (tmp_path / "new dir" / "p.PDF").read_bytes().startswith(b"%PDF")
+    page.save(tmp_path / "p.txt")  # replaces
+    page.save(tmp_path / "p.txt")
     assert (tmp_path / "p.txt").read_text() == f"{w}x{h}\n"
     with pytest.raises(InputError, match="save writes"):
-        page.save(tmp_path / "p.docx")
+        page.save(tmp_path / "no dir" / "p.docx")
+    assert not (tmp_path / "no dir").exists()
     plain = ocr.scan(photo, page=None, orientation=None, ocr=None, clean="binarize")
     assert not plain.page_found
     assert plain.image.shape == (3, 320, 300)
@@ -135,6 +212,14 @@ def test_scan_runs_the_steps(tmp_path: Any) -> None:
         ocr.scan(photo, page=None, orientation=None, ocr=None, clean="sharpen")  # ty: ignore[invalid-argument-type]
     with pytest.raises(InputError, match="one image"):
         ocr.scan(np.zeros((2, 32, 32, 3), np.uint8), page=None, orientation=None, ocr=None)
+
+
+def test_scan_keeps_the_photo_when_the_orientation_is_unsure() -> None:
+    """A photo of no document (the model's top class < 75 %) is not turned."""
+    unsure = SimpleNamespace(logits=torch.tensor([0.0, 0.0, 1.0, 0.0]), class_names=("0", "90", "180", "270"))
+    page = ocr.scan(np.full((40, 60, 3), 90, np.uint8), page=None, orientation=_Stub(lambda _x: unsure), ocr=None)
+    assert page.rotation == 0
+    assert page.image.shape == (3, 40, 60)
 
 
 def test_scan_codes_needs_tapirscan(monkeypatch: pytest.MonkeyPatch) -> None:
