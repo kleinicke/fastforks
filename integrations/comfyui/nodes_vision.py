@@ -53,7 +53,7 @@ class OCR(_Node):
         " the whole image as one line."
     )
     RETURN_TYPES = ("STRING", "STRING", "IMAGE")
-    RETURN_NAMES = ("text", "boxes", "overlay")
+    RETURN_NAMES = ("text", "lines", "preview")
     TASK = "ocr"
     DEFAULT = "ppocrv5-mobile"
 
@@ -103,9 +103,10 @@ class Features(_Node):
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
         """ComfyUI inputs."""
         tip = (
-            "Shorter side the image is scaled to before the network (0: keep the size; each side rounds to the stride)."
+            "Shorter side the image is scaled to before the network (0: keep the size); each side is rounded to the"
+            " model's patch size (e.g. 14 for DINOv2, 16 for DINOv3)."
         )
-        opts = {"default": 518, "min": 0, "max": 4096, "step": 14, "tooltip": tip}
+        opts = {"default": 518, "min": 0, "max": 4096, "step": 2, "tooltip": tip}
         return {
             "required": {
                 "image": ("IMAGE",),

@@ -11,6 +11,7 @@ import fastforks
 
 from . import convert
 from .nodes import (
+    _PREVIEW_TIP,
     BATCH,
     _inputs,
     _mm,
@@ -42,7 +43,7 @@ class Match(_Node):
         " and the matrix."
     )
     RETURN_TYPES = ("IMAGE", "STRING")
-    RETURN_NAMES = ("matches_image", "matches")
+    RETURN_NAMES = ("preview", "matches")
     TASK = "matching"
     DEFAULT = "romav2"
     TAKES = frozenset({"image1", "image2"})
@@ -121,14 +122,17 @@ class Multiview(_Node):
     """Cameras, depth and a point cloud from several photos of one scene (VGGT, Pi3, MapAnything, ...)."""
 
     DESCRIPTION = (
-        "Treats the image batch as views of one scene: depth maps (near = white), the estimated cameras (intrinsics"
-        " and camera-to-world, OpenCV axes, in the frame of the reference view) as JSON, and a file in ComfyUI's"
-        " output folder: a PLY point cloud, or a COLMAP / nerfstudio scene folder for Gaussian splatting training."
+        "Treats the image batch as views of one scene: depth maps (near = white, one scale for all views), the"
+        " estimated cameras (intrinsics and camera-to-world, OpenCV axes, in the frame of the reference view) as JSON,"
+        " and a file in ComfyUI's output folder: a PLY point cloud, or a COLMAP / nerfstudio scene folder for Gaussian"
+        " splatting training."
     )
     RETURN_TYPES = ("IMAGE", "STRING", "STRING")
     RETURN_NAMES = ("depth", "cameras", "path")
+    OUTPUT_TOOLTIPS = ("A 0-1 gray preview (near = white), one scale for all views: not metric values.", "", "")
     TASK = "multiview"
     DEFAULT = "vggt-1b"
+    COMMERCIAL_DEFAULT = "mapanything-apache"
     TAKES = frozenset({"images"})
     OUTPUT_NODE = True
     EXPORTS = ("ply", "colmap_scene", "nerfstudio_scene", "none")
@@ -175,7 +179,8 @@ class Multiview(_Node):
         views = convert.frames(images, 0, n, m.device)
         with node_errors():
             r = m(views, reference=reference_view)
-        maps = [convert.depth_image(r.depth[i], None) for i in range(r.depth.shape[0])]
+        stack = convert.depth_image(r.depth, None)  # [3, V, H, W]: one scale for all views, so they compare
+        maps = [stack[:, i] for i in range(stack.shape[1])]
         cameras = {
             "kind": r.kind,
             "views": list(r.views),
@@ -205,6 +210,8 @@ class DepthCompletion(_Node):
         " path. Output: the dense depth as a gray map (near = white)."
     )
     RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("depth",)
+    OUTPUT_TOOLTIPS = (_PREVIEW_TIP,)
     TASK = "depth"
     DEFAULT = "any2full-s"
     TAKES = frozenset({"image", "prompt_depth"})

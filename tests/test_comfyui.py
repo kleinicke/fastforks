@@ -775,6 +775,22 @@ def test_readme_model_lists_match_the_registry(pack: Any) -> None:
         assert "- **Structure from motion**, `retrieval`:" in text
 
 
+def test_outputs_are_named_and_defaults_are_listed(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every output socket has a name (and a tooltip if any has one); each pack's default model is one it lists."""
+    monkeypatch.setattr(pack.fp, "get_filename_list", lambda _: [], raising=False)  # Upscale's model files
+    for commercial_only in (False, True):
+        for key, node in pack.nodes.mappings(commercial_only=commercial_only)[0].items():
+            assert len(node.RETURN_NAMES) == len(node.RETURN_TYPES), key
+            assert len(getattr(node, "OUTPUT_TOOLTIPS", node.RETURN_TYPES)) == len(node.RETURN_TYPES), key
+            inputs = node.INPUT_TYPES()["required"]
+            for name, dropdown in node.dropdowns().items():
+                want = (
+                    dropdown.COMMERCIAL_DEFAULT if commercial_only and dropdown.COMMERCIAL_DEFAULT else dropdown.DEFAULT
+                )
+                assert want in dropdown.ids(), f"{key}.{name}: default {want} is not listed (set COMMERCIAL_DEFAULT)"
+                assert pack.nodes.model_id(inputs[name][1]["default"]) == want, (key, name)
+
+
 def test_docs_name_every_node(pack: Any) -> None:
     """docs/comfyui.md has a row per node under its display name; the commercial README names the nodes it lacks."""
     nodes = pack.nodes
