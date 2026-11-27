@@ -65,6 +65,9 @@ No model family is new in this release; the changes are backends, platforms and 
   mm) and `volume.connected_components` (6 / 18 / 26) for any label volume. `VolumeResult.spacing` keeps the voxel size.
 - `multiview.fuse(result)` -> coloured `Mesh` from posed depth: multi-view consistency filter, chunked TSDF fusion
   (any device) and marching cubes; takes a `MultiViewResult` or depth + cameras.
+- `multiview.keyframes(frames)` (sharp frames at a set image motion) and `multiview.video_scene(model, frames)`:
+  a feed-forward multi-view model in overlapping windows, chained by Sim(3) fits, for videos of any length; export with
+  `save_scene` (COLMAP / nerfstudio). Frames folders or lists; video files are not decoded.
 
 ### API changes
 
