@@ -189,8 +189,10 @@ def plan() -> list[dict[str, Any]]:
     curate = pack.NODE_CLASS_MAPPINGS["FastforksCurate"]
     cases.append(_case(nodes, "Curate", curate.DEFAULT, nodes.labels([curate.DEFAULT])[0]))
     for name in VIDEO:
-        helpers = pack.NODE_CLASS_MAPPINGS["Fastforks" + name].dropdowns().values()
-        mids = [h.DEFAULT for h in helpers]
+        cls = pack.NODE_CLASS_MAPPINGS["Fastforks" + name]
+        spec = cls.INPUT_TYPES()["required"]
+        defaults = [spec[k][1]["default"] for k in cls.dropdowns()]
+        mids = [nodes.model_id(d) for d in defaults if d != "none"]  # Anonymize's people: off by default
         c = _case(nodes, name, mids[0], nodes.labels([mids[0]])[0]) | {"id": f"{name}:{'+'.join(mids)}"}
         c["weights"] = sum(_size(nodes, m) for m in mids)
         cases.append(c)
