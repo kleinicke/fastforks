@@ -154,8 +154,8 @@ json.dumps(pose.to_dict())  # ok, R, t, center, K, num_matches, num_inliers, ref
 `Localizer` describes the reference images once; `matching.localize(photo, model)` does it per call. Check `ok`
 (enough inliers) before using the pose. Without `K` the query starts from the camera of a reference photo with the
 same aspect ratio (its distortion included), else a centred camera with 1.2 x the long side, and the focal length is
-searched (0.46 to 2.2 x the start, refined to 0.5 %; the lowest robust reprojection error wins), so a centre crop or
-a zoom needs no `K`. An off-centre crop moves the principal point and still needs `K`. A photo turned by 90 or 180
+searched (0.46 to 2.2 x the start, refined to 0.5 %; the lowest robust reprojection error wins, the reference camera
+is kept unless clearly worse), so a centre crop or a zoom needs no `K`. An off-centre crop moves the principal point and still needs `K`. A photo turned by 90 or 180
 degrees is turned back: the four turns are compared by retrieval, and the best one is matched too when it is not
 the photo as given (the pose with more inliers wins; the pose and the points stay in the pixels of the photo as
 given). Without retrieval (`retrieval=None`) turned photos are matched as given: `aliked-lightglue` is not rotation
@@ -164,6 +164,8 @@ invariant, `loma-b` mostly is.
 On Mip-NeRF 360 garden (24 photos held out of a COLMAP model built without them, poses compared with the dataset's
 after a similarity fit): `loma-b` 0.03 degrees and 0.5 % of the camera spacing (median), 1.5 s per photo;
 `matcher="aliked-lightglue"` 0.06 degrees and 1.1 %, 0.27 s. Photos of another scene came back with `ok` false.
+Without `K`, 1.2 and 1.3 x centre zooms and photos turned by 90 degrees either way were all localised within 2 degrees
+on 5 scenes (30 photos, `aliked-lightglue`; median 0.08 degrees); a turned photo takes about twice as long.
 
 ## Change detection
 
