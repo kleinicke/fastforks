@@ -882,13 +882,16 @@ def report() -> None:
 
 
 def main() -> None:
+    global MAX_WEIGHTS  # noqa: PLW0603
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["plan", "run", "report"])
     ap.add_argument("--budget", type=float, default=150.0)
     ap.add_argument("--rerun", help="also run these (comma-separated texts) again if their result is of another commit")
     ap.add_argument("--only", help="run only the case ids containing one of these comma-separated texts")
     ap.add_argument("--models", type=Path, help="plan: one case per (node, model) of this audit TSV's models")
+    ap.add_argument("--max-weights", type=float, default=MAX_WEIGHTS / 1e9, help="run: skip models above this many GB")
     a = ap.parse_args()
+    MAX_WEIGHTS = a.max_weights * 1e9
     WORK.mkdir(parents=True, exist_ok=True)
     if a.cmd == "plan":
         cases = plan_models(a.models) if a.models else plan()
