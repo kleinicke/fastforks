@@ -799,6 +799,34 @@ def w22_video_people() -> WF:
     return g
 
 
+@wf
+def w23_localize_changes_curate() -> WF:
+    """Example 23: localising a photo in an SfM model, change detection and curating a photo folder."""
+    g = WF()
+    note(
+        g,
+        "Localize: the pose of a new photo of a scene (sfm_query.png) in the COLMAP model Structure from motion "
+        "(w15) wrote to output/fastforks/sfm_00001; retrieval picks the model photos to match, the JSON holds the "
+        "camera pose and inliers. Change detection: two photos of one place from about the same spot "
+        "(before.png, after.png) are aligned and compared; the preview tints and boxes what changed. Curate: "
+        "near-duplicates and outliers of the input/sfm_photos folder (lists only; no file is deleted).",
+    )
+    q = load(g, "sfm_query.png", 0, 0)
+    loc = g.add("FastforksLocalize", 380, 0, size=(330, 380), images=(q, 0))
+    g.add("PreviewAny", 740, 0, size=(300, 200), source=(loc, 0), title="poses")
+    y = 460
+    a = load(g, "before.png", 0, y)
+    b = load(g, "after.png", 0, y + 360)
+    ch = g.add("FastforksChangeDetection", 380, y, size=(330, 380), before=(a, 0), after=(b, 0))
+    preview(g, ch, 740, y, slot=2)
+    preview(g, ch, 740, y + 340, slot=0, mask=True)
+    g.add("PreviewAny", 1070, y, size=(300, 200), source=(ch, 4), title="changes")
+    y = 1320
+    cur = g.add("FastforksCurate", 380, y, size=(330, 330), images_folder="sfm_photos")
+    g.add("PreviewAny", 740, y, size=(300, 200), source=(cur, 0), title="report")
+    return g
+
+
 def main() -> None:
     """Read the object info, write every workflow to each output folder."""
     OI.update(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))

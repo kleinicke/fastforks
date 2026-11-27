@@ -276,23 +276,23 @@ ComfyUI from git run the nodes at the same speed.
 
 ## Example workflows
 
-`integrations/comfyui/workflows/` holds twenty-two workflows. The first ten put competing models (and, in the second
+`integrations/comfyui/workflows/` holds twenty-three workflows. The first ten put competing models (and, in the second
 one, backends) side by side on one input, so you can swap the `model` / `backend` dropdown or bypass a branch and
 compare: depth, backend comparison, background removal, prompted segmentation, detection, pose, 4x upscaling, frame
 interpolation, stereo and optical flow. The next four show line art / edges, inpainting (object removal from a click,
 and a fixed square), segmenting like a reference, and video matting from a first-frame click; the next five show
 structure from motion from a folder of photos, matching two images, volume segmentation with post-processing (clean,
 measure, one mesh per organ), a mesh from a few views and a video to a 3D scene (type your own path or folder in the
-first, third and last); the last two stitch a panorama and measure a clicked object, and stabilize a clip and take
-depth from two of its frames; the last one tracks and segments people in a clip, tracks their poses (OpenPose JSON) and blurs their faces. The last ten use only fastforks and ComfyUI's own nodes. Copy the `fastforks-w*.json`
+first, third and last); the next two stitch a panorama and measure a clicked object, and stabilize a clip and take
+depth from two of its frames; w22 tracks and segments people in a clip, tracks their poses (OpenPose JSON) and blurs their faces; w23 localizes a photo in the structure-from-motion model, detects changes between two photos and curates a photo folder. The last eleven use only fastforks and ComfyUI's own nodes. Copy the `fastforks-w*.json`
 files into `ComfyUI/user/default/workflows/` (or drag one into
 the UI; ComfyUI also lists them under the pack's templates). They load these images from ComfyUI's `input` folder;
 only `example.png` ships with ComfyUI, put your own files there under the other names: `scene.png` (a photo with
 people and objects: detection, pose), `small.png` (a small image to upscale), `clip0.png` .. `clip3.png` (consecutive
 frames of a video: interpolation, optical flow, segmenting like a reference, video matting, stabilizing, depth
-from two photos, multi-view mesh, tracking), `pano0.png` .. `pano2.png` (overlapping photos from one spot), `video_frames/`
+from two photos, multi-view mesh, tracking), `before.png` / `after.png` (one place from about the same spot at two times: change detection), `sfm_query.png` (a new photo of the structure-from-motion scene), `pano0.png` .. `pano2.png` (overlapping photos from one spot), `video_frames/`
 (a folder of video frames) and `stereo_left.png` / `stereo_right.png` (a rectified stereo pair). Start with w02 Backend Compare to try either pack with `example.png`
-and ComfyUI's built-in nodes. Six of the twenty-two also carry branches with another
+and ComfyUI's built-in nodes. Six of the twenty-three also carry branches with another
 pack's nodes for comparison (comfyui_controlnet_aux, ComfyUI-RMBG, ComfyUI-segment-anything-2,
 ComfyUI-Frame-Interpolation); without that pack ComfyUI marks those nodes as missing: delete them or install the
 pack. The upscaling one compares with ComfyUI's own upscale-model node, which needs a file in
