@@ -84,6 +84,11 @@ No model family is new in this release; the changes are backends, platforms and 
 - `multiview.keyframes(frames)` (sharp frames at a set image motion) and `multiview.video_scene(model, frames)`:
   a feed-forward multi-view model in overlapping windows, chained by Sim(3) fits, for videos of any length; export with
   `save_scene` (COLMAP / nerfstudio). Frames folders or lists; video files are not decoded.
+- Tracked video pipelines (detector + ByteTrack): `promptable_segmentation.segment_instances(frames, "person, dog")`
+  -> `VideoInstances` (SAM 2 mask per track and frame, id label maps), `pose.track_poses(frames)` -> `PoseVideo`
+  (top-down poses per track, One-Euro smoothed, OpenPose JSON with `person_id`) and `pose.anonymize(images)` ->
+  `Anonymized` (faces and optionally people blurred or pixelated; `video=True` covers missed faces).
+  `ByteTracker.lost_tracks(max_age)` gives the lost tracks at their predicted boxes.
 
 ### API changes
 

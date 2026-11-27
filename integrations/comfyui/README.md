@@ -350,6 +350,53 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - MapAnything: `mapanything-apache`
   - VGGT: `vggt-1b [non-commercial]`
   - VGGT-Omega: `vggt-omega-1b-512 [non-commercial]`
+- **Track and segment objects**, `detector`:
+  - D-FINE (HGNetV2, N / S / M / L / X): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`
+  - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
+  - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
+  - Grounding DINO and MM-Grounding-DINO (open-vocabulary, Swin-T and Swin-B): `grounding-dino-base`, `grounding-dino-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-tiny`
+  - LW-DETR (ViT, tiny / small / medium / large / xlarge): `lw-detr-large-coco`, `lw-detr-medium-coco`, `lw-detr-small-coco`, `lw-detr-tiny-coco`, `lw-detr-xlarge-coco`
+  - OWLv2 (open-vocabulary, CLIP B/16 and L/14): `owlv2-b16`, `owlv2-l14`
+  - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
+  - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
+  - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
+- **Track and segment objects**, `segmenter`:
+  - EfficientViT-SAM: `efficientvit-sam-l0`, `efficientvit-sam-l1`, `efficientvit-sam-l2`, `efficientvit-sam-xl0`, `efficientvit-sam-xl1`
+  - MobileSAM: `mobile-sam`
+  - HQ-SAM: `sam-hq-vit-b`, `sam-hq-vit-h`, `sam-hq-vit-l`
+  - Segment Anything (SAM): `sam-vit-b`, `sam-vit-h`, `sam-vit-l`
+  - Segment Anything 2.1 (SAM 2.1): `sam2.1-hiera-base-plus`, `sam2.1-hiera-large`, `sam2.1-hiera-small`, `sam2.1-hiera-tiny`
+  - Segment Anything 3 (SAM 3), image + video tracker: `sam3`
+- **Track poses**, `model`:
+  - RTMPose: `dwpose-l`, `dwpose-l-384`, `dwpose-m`, `dwpose-s`, `dwpose-t`, `rtmpose-l`, `rtmpose-l-384`, `rtmpose-m`, `rtmpose-m-384`, `rtmpose-s`, `rtmpose-t`, `rtmw-l`, `rtmw-l-384`, `rtmw-m`, `rtmw-x`, `rtmw-x-384`
+  - HRNet: `hrnet-w32`, `hrnet-w32-384`, `hrnet-w48`, `hrnet-w48-384`
+  - ViTPose / ViTPose++: `vitpose-base`, `vitpose-base-simple`, `vitpose-plus-base`, `vitpose-plus-huge`, `vitpose-plus-large`, `vitpose-plus-small`
+- **Track poses**, `detector`:
+  - D-FINE (HGNetV2, N / S / M / L / X): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`
+  - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
+  - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
+  - Grounding DINO and MM-Grounding-DINO (open-vocabulary, Swin-T and Swin-B): `grounding-dino-base`, `grounding-dino-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-tiny`
+  - LW-DETR (ViT, tiny / small / medium / large / xlarge): `lw-detr-large-coco`, `lw-detr-medium-coco`, `lw-detr-small-coco`, `lw-detr-tiny-coco`, `lw-detr-xlarge-coco`
+  - OWLv2 (open-vocabulary, CLIP B/16 and L/14): `owlv2-b16`, `owlv2-l14`
+  - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
+  - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
+  - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
+- **Anonymize faces**, `faces`:
+  - RetinaFace: `retinaface-mobilenet0.25`, `retinaface-resnet50`
+  - YuNet: `yunet-n`, `yunet-s`
+- **Anonymize faces**, `people`:
+  - D-FINE (HGNetV2, N / S / M / L / X): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`
+  - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
+  - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
+  - Grounding DINO and MM-Grounding-DINO (open-vocabulary, Swin-T and Swin-B): `grounding-dino-base`, `grounding-dino-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-tiny`
+  - LW-DETR (ViT, tiny / small / medium / large / xlarge): `lw-detr-large-coco`, `lw-detr-medium-coco`, `lw-detr-small-coco`, `lw-detr-tiny-coco`, `lw-detr-xlarge-coco`
+  - OWLv2 (open-vocabulary, CLIP B/16 and L/14): `owlv2-b16`, `owlv2-l14`
+  - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
+  - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
+  - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 
 <!-- end of models -->
 
