@@ -778,6 +778,7 @@ def test_readme_model_lists_match_the_registry(pack: Any) -> None:
             "- **Warp by flow**: no model (it applies a flow field)",
             "- **Volume post-processing**: no model (it cleans, measures and meshes a label file)",
             "- **Scan codes**: no model (it decodes barcodes and 2D codes with tapirscan)",
+            "- **Calibrate camera from a chessboard**: no model (it finds the board corners and solves the camera)",
         ]
         assert "- **Structure from motion**, `matcher`:" in text
         assert "- **Structure from motion**, `retrieval`:" in text
@@ -1874,3 +1875,34 @@ def test_downloads_show_a_progress_bar_and_stop_on_cancel(
     with pytest.raises(interrupt), nodes.download_bars():
         files.locate(spec, group="fam", env_var="FF_TEST_PATH")
     assert not files.blob_path(spec.sha256).exists()
+
+
+# The models no node lists, each with the reason (all others must be in some dropdown).
+NOT_IN_A_NODE = {
+    **dict.fromkeys(
+        ("depthsplat-small-re10k", "mvsplat-re10k", "resplat-base-re10k", "resplat-small-dl3dv"),
+        "feed-forward splatting: needs known cameras and a depth range, the scene nodes take only images",
+    ),
+    **dict.fromkeys(
+        ("mvsanywhere", "patchmatchnet"),
+        "multi-view stereo: needs known cameras and a depth range, the scene nodes take only images",
+    ),
+    **dict.fromkeys(("nnfoundation-cnn", "nnfoundation-vit"), "volume encoder: features only, no labels to write"),
+    "nninteractive": "volume segmentation from clicks / boxes: the volume node has no prompt input",
+}
+
+
+def test_every_model_is_in_a_node_dropdown_or_excluded(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every `list_models()` name is selectable in a node of the full pack, or listed in NOT_IN_A_NODE with a reason."""
+    monkeypatch.setattr(pack.nodes, "upscale_files", list)
+    listed: set[str] = set()
+    for key, node in pack.NODE_CLASS_MAPPINGS.items():
+        if key.startswith("Fastforks"):
+            for part in node.INPUT_TYPES().values():
+                for spec in part.values():
+                    if isinstance(spec[0], list):
+                        listed |= {pack.nodes.model_id(v) for v in spec[0] if isinstance(v, str)}
+    names = set(pack.nodes.fastforks.list_models())
+    assert sorted(names - listed - NOT_IN_A_NODE.keys()) == []
+    assert sorted(NOT_IN_A_NODE.keys() & listed) == []  # stale entries
+    assert sorted(NOT_IN_A_NODE.keys() - names) == []

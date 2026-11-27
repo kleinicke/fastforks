@@ -2167,6 +2167,9 @@ from . import nodes_effects  # noqa: E402 - as above
 # isort: split
 from . import nodes_scan  # noqa: E402 - as above
 
+# isort: split
+from . import nodes_photo  # noqa: E402 - as above
+
 _NODES: tuple[tuple[str, type[_Node], str], ...] = (
     *_BASE_NODES,
     *nodes_vision.NODES,
@@ -2178,6 +2181,7 @@ _NODES: tuple[tuple[str, type[_Node], str], ...] = (
     *nodes_video.NODES,
     *nodes_effects.NODES,
     *nodes_scan.NODES,
+    *nodes_photo.NODES,
 )
 
 from . import nodes_locate  # noqa: E402 - as above (imports nodes_pipelines and nodes_sfm)

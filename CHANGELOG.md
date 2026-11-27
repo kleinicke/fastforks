@@ -52,6 +52,7 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
 - Weight and kernel downloads show a progress bar on the node; Cancel stops a download (nothing is cached).
 - Upscaler and face-restore checkpoints already in `models/upscale_models`, `facerestore_models` or `facedetection` (e.g.
   `RealESRGAN_x4plus.pth`) are used in place when their SHA-256 matches, instead of being downloaded again.
+- Calibrate camera from a chessboard, Merge photos (HDR / focus / burst / clean plate) and Mosaic flat scenes nodes.
 - Fourteen example workflows, listed under the pack's templates in ComfyUI's workflow browser (fastforks-commercial:
   thirteen, without video matting).
 
@@ -102,6 +103,17 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
 - `restoration.remove_objects(frames, masks | text= | boxes= | points=)` -> `RemovedVideo`: video object removal;
   background other frames show is copied along bidirectional optical flow chains (forward-backward checked), the rest
   is filled by LaMa on a few keyframes and carried along, so it does not flicker.
+- Chessboard calibration (no model, plain PyTorch on any device): `calibration.calibrate_board(images, board=(9, 6),
+  square=0.025)` -> `BoardCalibration` and `calibration.calibrate_rig([cam0, cam1, ...])` -> `RigCalibration`
+  (`opencv` / `radtan` / `pinhole` / `kb4` fisheye; corner detection, Zhang + Levenberg-Marquardt, outlier views left
+  out), `.save()` to OpenCV / ROS / Kalibr files (`stereo.geometry.write_calib`) and `fastforks calibrate`. On
+  synthetic boards and the OpenCV stereo samples it is at least as accurate as `cv2.calibrateCamera` with
+  `findChessboardCorners` + `cornerSubPix` (hold-out RMS 0.262 vs 0.290 px); batched detection on the GPU is 2.4x
+  faster, on the CPU 1.6-2.8x slower (`results/2026-11-28_classical_pipelines.md` in the development repo).
+- Photo stacks (aligned with a matcher, or `align="none"`): `restoration.merge_exposures` (Mertens fusion or a
+  Debevec HDR merge, `.hdr` writer), `restoration.focus_stack` (all-in-focus + depth from focus),
+  `restoration.merge_burst` (burst denoising) and `restoration.clean_plate` (the scene without passers-by);
+  `matching.mosaic` for overlapping photos of flat scenes (joint homography refinement, gains, multi-band blend).
 
 ### Document scanner and codes
 
