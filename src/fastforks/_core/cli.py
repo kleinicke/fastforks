@@ -1092,6 +1092,46 @@ def _add_sfm(sub: argparse._SubParsersAction) -> None:
     p.set_defaults(run=_sfm)
 
 
+def _board_arg(text: str) -> tuple[int, int]:
+    cols, sep, rows = text.lower().partition("x")
+    if not sep or not cols.isdigit() or not rows.isdigit():
+        msg = f"expected COLSxROWS inner corners, e.g. 9x6; got {text!r}"
+        raise argparse.ArgumentTypeError(msg)
+    return int(cols), int(rows)
+
+
+def _calibrate(args: argparse.Namespace) -> None:
+    from fastforks import calibration  # noqa: PLC0415 - only for this command
+
+    out = args.output or ("calib.yaml" if len(args.images) == 1 else "stereo.yaml")
+    common = {"board": args.board, "square": args.square, "model": args.model, "device": args.device}
+    if len(args.images) == 1:
+        cal = calibration.calibrate_board(args.images[0], **common)
+        path = cal.save(out, args.format)
+        found = f"{int(cal.used.sum())}/{len(cal.used)} views"
+        c = cal.camera
+        print(f"{found}, RMS {cal.rms:.3f} px, fx {c.fx:.1f} fy {c.fy:.1f} cx {c.cx:.1f} cy {c.cy:.1f} -> {path}")
+        return
+    rig = calibration.calibrate_rig(args.images, **common)
+    path = rig.save(out, args.format)
+    per = ", ".join(f"{r:.3f}" for r in rig.camera_rms)
+    print(f"{int(rig.used.all(1).sum())}/{len(rig.used)} views seen by all, RMS {rig.rms:.3f} px ({per}) -> {path}")
+
+
+def _add_calibrate(sub: argparse._SubParsersAction) -> None:
+    p = sub.add_parser("calibrate", help="checkerboard photos -> camera (one folder) or rig (one folder per camera)")
+    p.add_argument("images", nargs="+", help="image folder; several folders: one per camera, same views in name order")
+    p.add_argument("--board", type=_board_arg, required=True, help="inner corners COLSxROWS, e.g. 9x6")
+    p.add_argument("--square", type=float, required=True, help="square side, e.g. 0.025 (the unit of the poses)")
+    p.add_argument("--model", choices=("pinhole", "radtan", "opencv", "kb4"), default="opencv", help="default opencv")
+    p.add_argument(
+        "--format", choices=("opencv", "ros", "kalibr"), default="opencv", help="file format (default opencv)"
+    )
+    p.add_argument("--device", help="e.g. cpu, cuda, cuda:1 (default: as `load`)")
+    p.add_argument("--output", "-o", help="file to write (default calib.yaml, stereo.yaml for several folders)")
+    p.set_defaults(run=_calibrate)
+
+
 _SHOWN = 6  # model ids `doctor` names before "... (N more)"
 
 
@@ -1252,8 +1292,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "doctor", help="optional libraries (versions, what is missing), runnable models, then `env`"
     ).set_defaults(run=_doctor)
     sub.add_parser("env", help="versions, GPU and kernel binaries (for bug reports)").set_defaults(run=_env)
-    _add_stereo(sub)
-    _add_sfm(sub)
+    for add in (_add_stereo, _add_sfm, _add_calibrate):
+        add(sub)
     return _run(ap.parse_args(argv))
 
 

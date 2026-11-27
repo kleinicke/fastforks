@@ -5,6 +5,7 @@ Runtime dependencies are numpy and torch only. Typical use::
     from fastforks.stereo import geometry as g
 
     rig = g.read_calib("calib_cam_to_cam.txt", "kitti-unrectified")  # or build g.StereoRig(left, right, R, T)
+    g.write_calib("stereo.yaml", rig)  # OpenCV K1 D1 K2 D2 R T; also "ros" / "kalibr" (calibration.calibrate_rig)
     rect = g.rectify(rig)  # rotations, rectified intrinsics; maps are built on first use and reused
     left_r, right_r = rect.remap(left, right)
     disparity = ...  # any fastforks stereo model on (left_r, right_r)
@@ -28,6 +29,7 @@ Uncalibrated pairs (no intrinsics, used by `stereo.from_photos`)::
 """
 
 from fastforks.stereo.geometry.calib import read_calib
+from fastforks.stereo.geometry.calib_write import write_calib
 from fastforks.stereo.geometry.cameras import (
     EUCM,
     FOV,
@@ -95,6 +97,7 @@ __all__ = [
     "triangulate",
     "umeyama",
     "warp_homography",
+    "write_calib",
     "write_las",
     "write_ply",
 ]
