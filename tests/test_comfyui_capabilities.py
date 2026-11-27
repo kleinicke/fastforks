@@ -197,9 +197,11 @@ def test_capability_entries_are_well_formed() -> None:
     for name, (kind, what) in CAPABILITIES.items():
         assert kind in {"node", "internal", "io", "inputs", "cli", "missing"}, name
         if kind == "node":
-            assert isinstance(what, tuple) and what, name
+            assert isinstance(what, tuple), name
+            assert what, name
         else:
-            assert isinstance(what, str) and len(what) > 9, f"{name}: write the reason"
+            assert isinstance(what, str), name
+            assert len(what) > 9, f"{name}: write the reason"
         if kind == "missing":
             assert re.match(r"[SML]: ", what), f"{name}: start with the effort (S / M / L)"
 

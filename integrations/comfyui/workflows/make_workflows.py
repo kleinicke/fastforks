@@ -631,7 +631,7 @@ def w16_match_pair() -> WF:
         g,
         "Dense / sparse matching of two views (RoMa v2, LoMa, LoFTR, ALIKED + LightGlue): the lines join the "
         "matched points (green = geometrically consistent, red = outliers), the JSON holds the points. Try two "
-        "frames of one clip.",
+        "frames of one clip. The homography and the relative pose come from the same matches.",
     )
     a = load(g, "clip0.png", 0, 0)
     b = load(g, "clip3.png", 0, 360)
@@ -639,6 +639,8 @@ def w16_match_pair() -> WF:
         y = k * 420
         n = g.add("FastforksMatch", 380, y, size=(330, 260), title=m, model=m, image1=(a, 0), image2=(b, 0))
         preview(g, n, 740, y)
+        g.add("PreviewAny", 1070, y, size=(300, 120), source=(n, 2), title="homography")
+        g.add("PreviewAny", 1070, y + 150, size=(300, 200), source=(n, 3), title="pose")
     return g
 
 
@@ -916,6 +918,63 @@ def w26_calibrate_merge_mosaic() -> WF:
         preview(g, node, 960, y)
         preview(g, node, 960, y + 340, slot=1, mask=True)
         g.add("PreviewAny", 1290, y, size=(300, 200), source=(node, 2), title="info")
+    return g
+
+
+def clip_batch(g: WF, n: int = 4) -> Node:
+    """The frames clip0.png .. clip{n-1}.png as one image batch."""
+    imgs = [load(g, f"clip{i}.png", 0, i * 360) for i in range(n)]
+    b = g.add("ImageBatch", 330, 0, size=(200, 50), image1=(imgs[0], 0), image2=(imgs[1], 0))
+    for i, img in enumerate(imgs[2:], 1):
+        b = g.add("ImageBatch", 330, 120 * i, size=(200, 50), image1=(b, 0), image2=(img, 0))
+    return b
+
+
+@wf
+def w27_track_retrieve_splat() -> WF:
+    """Example 27: objects tracked over a clip, similar images retrieved, Gaussian splats from the frames."""
+    g = WF()
+    note(
+        g,
+        "Four frames of one clip (clip0.png .. clip3.png). Track objects: the named classes get one id over the clip "
+        "(boxes; the JSON holds the tracks). Retrieve similar images: the nearest neighbours of each frame by "
+        "global descriptor (pairs mode lists the pairs a matcher should try). Gaussian splats from photos: AnySplat "
+        "predicts a 3D Gaussian scene from the unposed views without training; the .ply opens in SuperSplat / "
+        "gsplat and shows in Preview 3D. Use views of one scene; more views from around it give more.",
+    )
+    b = clip_batch(g)
+    tr = g.add("FastforksTrackObjects", 600, 0, size=(330, 380), frames=(b, 0))
+    preview(g, tr, 960, 0)
+    g.add("PreviewAny", 1290, 0, size=(300, 200), source=(tr, 1), title="tracks")
+    rt = g.add("FastforksRetrieveImages", 600, 460, size=(330, 300), image=(b, 0))
+    g.add("PreviewAny", 960, 460, size=(300, 200), source=(rt, 0), title="neighbours")
+    sp = g.add("FastforksGaussians", 600, 840, size=(330, 300), images=(b, 0))
+    preview(g, sp, 960, 840, slot=1)
+    g.add("PreviewAny", 1290, 840, size=(300, 100), source=(sp, 0), title="ply path")
+    preview_3d(g, sp, 1290, 1000, slot=2)
+    return g
+
+
+@wf
+def w28_camera_geometry() -> WF:
+    """Example 28: a camera tracked with RGB-D odometry, a hand-eye calibration and a bundle adjustment."""
+    g = WF()
+    note(
+        g,
+        "Three geometry tools that read their data from ComfyUI's input folder. Track camera: RGB-D odometry over "
+        "frames clip0.png .. clip3.png with one depth file per frame in input/depth (set fx, fy, cx, cy to your "
+        "camera); the JSON is the trajectory. Hand-eye calibration: input/hand_eye.json holds the robot poses and "
+        "the board poses the camera saw; eye in hand or eye to hand gives the camera transform. Bundle adjustment: "
+        "a BAL problem file (input/problem.txt or .txt.bz2) is refined (cameras, points, optionally focal length "
+        "and distortion).",
+    )
+    b = clip_batch(g)
+    tc = g.add("FastforksTrackCamera", 600, 0, size=(330, 520), images=(b, 0))
+    g.add("PreviewAny", 960, 0, size=(300, 300), source=(tc, 0), title="trajectory")
+    he = g.add("FastforksHandEyeCalibration", 600, 600, size=(330, 160))
+    g.add("PreviewAny", 960, 600, size=(300, 300), source=(he, 0), title="calibration")
+    ba = g.add("FastforksBundleAdjust", 600, 960, size=(330, 200))
+    g.add("PreviewAny", 960, 960, size=(300, 300), source=(ba, 0), title="result")
     return g
 
 

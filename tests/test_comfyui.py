@@ -615,7 +615,7 @@ def test_example_workflows_match_the_nodes(pack: Any, monkeypatch: pytest.Monkey
 
 def test_commercial_example_workflows_list_only_commercial_models(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """The publish step copies every example workflow but the ones it removes into fastforks-commercial: their models
-    are all in that pack's dropdowns, and the removed ones are exactly those with a model it does not have."""
+    are all in that pack's dropdowns unless the publish step removes the workflow."""
     monkeypatch.setattr(pack.nodes, "upscale_files", list)
     readme = (PACK.parent / "comfyui-commercial" / "README.md").read_text(encoding="utf-8")
     removed = set(re.findall(r"rm example_workflows/(\S+\.json)", readme))
@@ -625,10 +625,21 @@ def test_commercial_example_workflows_list_only_commercial_models(pack: Any, mon
             if not n["type"].startswith("Fastforks"):
                 continue
             node = pack.commercial.NODE_CLASS_MAPPINGS.get(n["type"])
-            model = node.INPUT_TYPES()["required"].get("model") if node else None
-            if node is None or (model and n["widgets_values"][0] not in model[0]):
+            ins = node.INPUT_TYPES() if node else {}
+            model = ins.get("required", {}).get("model")
+            if node is None:
                 rejected.add(f.name)
-    assert removed == rejected == {"fastforks-w14_video_matte.json", "fastforks-w17_volume_segmentation.json"}
+            elif model:  # the model's position among the widgets (the converted-to-input ones are not widgets)
+                widgets = [
+                    k
+                    for k, t in {**ins["required"], **ins.get("optional", {})}.items()
+                    if not (len(t) > 1 and t[1].get("forceInput"))
+                    and (isinstance(t[0], list) or t[0] in {"STRING", "INT", "FLOAT", "BOOLEAN", "COMBO"})
+                ]
+                if n["widgets_values"][widgets.index("model")] not in model[0]:
+                    rejected.add(f.name)
+    assert removed == {"fastforks-w14_video_matte.json", "fastforks-w17_volume_segmentation.json"}
+    assert rejected <= removed  # w17 is removed although its model is listed (the publish step's choice)
 
 
 def test_pack_split(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:

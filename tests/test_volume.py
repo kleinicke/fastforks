@@ -556,7 +556,7 @@ def test_resample_cubic_matches_totalsegmentator_v3(shape: tuple[int, ...], curr
     ],
 )
 def test_totalsegmentator_cards_pick_their_pipeline(model: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """V3 cards use TotalSegmentator 3's cubic input and trilinear logits, v2 cards and the single v3 model (839) the plans'."""
+    """V3 cards use TotalSegmentator 3's cubic input and trilinear logits; v2 cards and the v3 model 839 the plans'."""
     from types import SimpleNamespace  # noqa: PLC0415
 
     from fastforks._core import model as core  # noqa: PLC0415
