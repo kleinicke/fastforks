@@ -8,10 +8,12 @@ dropdown, weights download automatically, and it runs on Windows, Linux and macO
 Tasks: depth and video depth, surface normals, background removal / matting, segmentation (SAM, SAM 2.1, SAM 3,
 CLIPSeg), video segmentation (SAM 2 / SAMURAI), object detection (open-vocabulary too), pose (body, wholebody, hands,
 faces), frame interpolation, classification, tagging (WD tagger), NSFW check, semantic segmentation, stereo disparity,
-optical flow and warping, point tracking, upscaling / restoration, face restoration.
+optical flow and warping, point tracking, upscaling / restoration, face restoration, camera calibration, OCR, feature
+maps, image matching, multi-view scenes, depth completion, structure from motion (COLMAP) and medical volume
+segmentation.
 
 Only models cleared for commercial use (code and weights licence: `yes` in `fastforks info MODEL`) are listed, and no
-node downloads non-commercial weights; a node with no such model (Parse clothes / face) is not in this pack. A saved
+node downloads non-commercial weights; a node with no such model (Parse clothes / face, Video matte) is not in this pack. A saved
 workflow naming another model fails with one sentence: that model is only in the [fastforks](../comfyui) pack, which
 has every model. Each model's licence still applies to your use of it.
 
@@ -242,7 +244,18 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - Any2Full: `any2full-b`, `any2full-l`, `any2full-s`
   - LingBot-Depth: `lingbot-depth`, `lingbot-depth-dc`
   - Prompt Depth Anything: `prompt-depth-anything-l`, `prompt-depth-anything-s`
-- **Structure from motion**: no model (it applies a flow field)
+- **Structure from motion**, `matcher`:
+  - FlexGlue: `aliked-flexglue`
+  - LightGlue: `aliked-lightglue`, `disk-lightglue`
+  - DeDoDe v2: `dedode-v2-b`, `dedode-v2-g`
+  - LoFTR: `loftr-indoor`, `loftr-outdoor`
+  - LoMa: `loma-b`, `loma-b128`, `loma-b64`, `loma-g`, `loma-l`, `loma-r`
+  - RoMa: `romav1`
+  - RoMa v2: `romav2`
+  - XFeat: `xfeat`, `xfeat-lighterglue`
+- **Structure from motion**, `retrieval`:
+  - BoQ: `boq-dinov2`
+  - MegaLoc: `megaloc`
 - **Volume segmentation**:
   - TotalSegmentator: `totalsegmentator-total`, `totalsegmentator-total-3mm`, `totalsegmentator-total-6mm`, `totalsegmentator-v3-total`, `totalsegmentator-v3-total-3mm`, `totalsegmentator-v3-total-6mm`, `totalsegmentator-v3-total-small`, `totalsegmentator-v3-total-small-3mm`
 

@@ -106,6 +106,14 @@ class SfM(_Node):
         return model_input(_helper(base, commercial_only=cls.COMMERCIAL_ONLY))
 
     @classmethod
+    def dropdowns(cls) -> dict[str, type[_Node]]:
+        """The `matcher` and `retrieval` dropdowns."""
+        return {
+            "matcher": _helper(Matcher, commercial_only=cls.COMMERCIAL_ONLY),
+            "retrieval": _helper(Retrieval, commercial_only=cls.COMMERCIAL_ONLY),
+        }
+
+    @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
         """ComfyUI inputs."""
         matchers, m_opts = cls._dropdown(Matcher)
