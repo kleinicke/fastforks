@@ -7,10 +7,18 @@ Results: `results/2026-11-27_comfyui_validation*.md`, `results/2026-11-27_comfyu
 ## Open before a release
 
 - Real ComfyUI run per platform: `comfyui-platform-tests.md` (Windows, macOS untested). Linux done in a real ComfyUI
-  (7c78b56): all 25 workflows load in the UI and run via the API (017 `results/2026-11-28_comfyui_thirdparty_compare.md`).
+  (7c78b56): all 25 workflows (w26 since added, checked in the stub run only) load in the UI and run via the API (017 `results/2026-11-28_comfyui_thirdparty_compare.md`).
 - TotalSegmentator (all 7 variants) and marigold-v2-depth pass in kernels mode with the real cache (017
   `results/2026-11-28_gaps.md`); the depth preview of log / affine depth is fixed (was near-constant gray). Marigold v2
   in its default stream mode needs ~10 GB host RAM.
+- Sweep of the models that had never run through a node (017 `results/2026-11-28_comfyui_sweep.md`): 296 cases, 287 ok,
+  0 failed; 6 TotalSegmentator variants not cached, 3 skipped (weights > 8 GB: marigold-v2-depth, seedvr2-7b).
+- TotalSegmentator v3 variants now follow upstream 3.1.0 (cubic input resampling, trilinear logits back-mapping): Dice vs
+  upstream 0.9994-0.9999, median 5.1 s vs 9.2 s per CT at 1.5 mm (017 `results/2026-11-27_totalseg_v3.md`). Upstream's
+  single-model `total` is being added.
+- Geometry (017 `results/2026-11-27_registration_vs_open3d.md`, `_pose_eth3d.md`): Register point clouds is 6.4x faster
+  than Open3D on the GPU with higher recall but 2.9x slower on the CPU and needs the sensor origin as cloud origin;
+  relative / absolute pose match PoseLib at AUC@5 (97.1 / 98.6) at 0.056 / 0.016 ms per pair, 0.5-0.6 points lower at AUC@1.
 - Library risks from the reviews (`results/2026-11-27_pipelines_review1.md`, `_review2.md`): `stitch` multiband memory at
   the 64 MP limit (~5-6 GB estimated, not measured); EXIF orientation not applied; `measure` height is biased by depth
   noise and metric scale is only as good as the model (cup length 0.12-0.48 m across models); `fuse` auto bounds can be
