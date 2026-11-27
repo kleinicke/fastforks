@@ -432,7 +432,6 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
 - **Parallax clip from a photo**, `model`:
   - Depth Anything 3: `da3metric-large`
   - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
-  - PointDiT: `pointdit-b-512`, `pointdit-l-512`
 - **Parallax clip from a photo**, `inpaint`:
   - LaMa (big-lama inpainting): `big-lama`
 - **Remove video objects**, `flow`:

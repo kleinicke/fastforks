@@ -467,7 +467,6 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - Depth Anything 3: `da3-giant-1.1 [non-commercial]`, `da3-large-1.1 [non-commercial]`, `da3metric-large`, `da3nested-giant-large-1.1 [non-commercial]`
   - Depth Pro: `depth-pro [non-commercial]`
   - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
-  - PointDiT: `pointdit-b-512`, `pointdit-l-512`
   - UniDepth V2: `unidepth-v2-vitl14 [non-commercial]`
   - UniK3D: `unik3d-vitl [non-commercial]`
 - **Parallax clip from a photo**, `inpaint`:
