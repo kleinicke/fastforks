@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pathlib import Path, PurePath
+from pathlib import Path
 from typing import Any
 
 import torch
@@ -179,10 +179,7 @@ class Multiview(_Node):
         }
         path = ""
         if export != "none":
-            prefix = PurePath(filename_prefix.strip() or "fastforks/scene")
-            if prefix.is_absolute() or ".." in prefix.parts:
-                msg = "filename_prefix must stay inside ComfyUI's output folder (no absolute path, no '..')"
-                raise ValueError(msg)
+            prefix = convert.output_prefix(filename_prefix, "fastforks/scene")
             base = convert.unique_path(
                 Path(_folder("output")) / prefix.parent, prefix.name, ".ply" if export == "ply" else ""
             )

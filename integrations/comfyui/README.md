@@ -256,6 +256,8 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - LingBot-Depth: `lingbot-depth`, `lingbot-depth-dc`
   - OMNI-DC: `omni-dc [non-commercial]`
   - Prompt Depth Anything: `prompt-depth-anything-l`, `prompt-depth-anything-s`
+- **Volume segmentation**:
+  - TotalSegmentator: `totalsegmentator-total`, `totalsegmentator-total-3mm`, `totalsegmentator-total-6mm`, `totalsegmentator-v3-total`, `totalsegmentator-v3-total-3mm`, `totalsegmentator-v3-total-6mm`, `totalsegmentator-v3-total-small`, `totalsegmentator-v3-total-small-3mm`
 
 <!-- end of models -->
 

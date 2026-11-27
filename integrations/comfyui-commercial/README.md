@@ -242,6 +242,8 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - Any2Full: `any2full-b`, `any2full-l`, `any2full-s`
   - LingBot-Depth: `lingbot-depth`, `lingbot-depth-dc`
   - Prompt Depth Anything: `prompt-depth-anything-l`, `prompt-depth-anything-s`
+- **Volume segmentation**:
+  - TotalSegmentator: `totalsegmentator-total`, `totalsegmentator-total-3mm`, `totalsegmentator-total-6mm`, `totalsegmentator-v3-total`, `totalsegmentator-v3-total-3mm`, `totalsegmentator-v3-total-6mm`, `totalsegmentator-v3-total-small`, `totalsegmentator-v3-total-small-3mm`
 
 <!-- end of models -->
 
