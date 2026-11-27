@@ -1,10 +1,10 @@
-"""Binary little-endian PLY writer for point clouds (`PointCloud` of a calibrated stereo call)."""
+"""PLY / LAS writers for point clouds (`PointCloud` of a calibrated stereo call) and a PLY point reader."""
 
 from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, BinaryIO
 
 import numpy as np
 
@@ -194,6 +194,89 @@ def write_las(  # noqa: PLR0913
 
     atomic_write(Path(path), write)
     return len(p)
+
+
+_PLY_TYPES = {
+    "char": "i1", "int8": "i1", "uchar": "u1", "uint8": "u1", "short": "i2", "int16": "i2", "ushort": "u2",
+    "uint16": "u2", "int": "i4", "int32": "i4", "uint": "u4", "uint32": "u4", "float": "f4", "float32": "f4",
+    "double": "f8", "float64": "f8",
+}  # fmt: skip
+
+
+def _ply_header(f: BinaryIO, path: Path) -> tuple[str, list[tuple[str, int, list[tuple[str, str | None]]]]]:
+    """The format and the elements (name, count, [(property, type or None for a list)]) of a PLY header."""
+    if f.readline().strip() != b"ply":
+        msg = f"{path} is not a PLY file"
+        raise InputError(msg)
+    fmt, elements = "", []
+    while line := f.readline():
+        words = line.decode("ascii", "replace").split()
+        if not words or words[0] in ("comment", "obj_info"):
+            continue
+        if words[0] == "end_header":
+            return fmt, elements
+        if words[0] == "format":
+            fmt = words[1]
+        elif words[0] == "element":
+            elements.append((words[1], int(words[2]), []))
+        elif words[0] == "property" and elements:
+            prop = (words[-1], None) if words[1] == "list" else (words[2], _PLY_TYPES.get(words[1]))
+            elements[-1][2].append(prop)
+    msg = f"{path}: PLY header without end_header"
+    raise InputError(msg)
+
+
+def read_ply(path: str | os.PathLike[str]) -> tuple[torch.Tensor, torch.Tensor | None]:
+    """Read the vertices of a PLY point cloud or mesh (ascii or binary; as written by `write_ply` or other tools).
+
+    Args:
+        path: The `.ply` file.
+
+    Returns:
+        The points `[N, 3]` (float32, or float64 for double coordinates) and their uint8 colours `[N, 3]` (None
+        without red / green / blue properties). Faces and other elements are skipped.
+
+    Raises:
+        InputError: Not a PLY file, no vertex x / y / z, or a list element before the vertices in a binary file.
+    """
+    path = Path(path)
+    with path.open("rb") as f:
+        fmt, elements = _ply_header(f, path)
+        body = f.read()
+    names = [e[0] for e in elements]
+    if "vertex" not in names or not {"x", "y", "z"} <= {p for p, _ in elements[names.index("vertex")][2]}:
+        msg = f"{path}: no vertex element with x, y, z properties"
+        raise InputError(msg)
+    _, count, props = elements[names.index("vertex")]
+    if fmt == "ascii":
+        lines = body.decode("ascii", "replace").splitlines()
+        skip = sum(e[1] for e in elements[: names.index("vertex")])
+        rows = np.array([line.split()[: len(props)] for line in lines[skip : skip + count]], dtype=np.float64)
+        rows = rows.reshape(count, len(props))
+        column = {p: rows[:, i] for i, (p, _) in enumerate(props)}
+    elif fmt in ("binary_little_endian", "binary_big_endian"):
+        end = "<" if fmt == "binary_little_endian" else ">"
+        offset = 0
+        for name, n, ps in elements[: names.index("vertex")]:
+            if any(t is None for _, t in ps):
+                msg = f"{path}: list element {name!r} before the vertices"
+                raise InputError(msg)
+            offset += n * np.dtype([(p, end + t) for p, t in ps]).itemsize
+        if any(t is None for _, t in props):
+            msg = f"{path}: list properties in the vertex element"
+            raise InputError(msg)
+        column = np.frombuffer(body, np.dtype([(p, end + t) for p, t in props]), count, offset)
+    else:
+        msg = f"{path}: unknown PLY format {fmt!r}"
+        raise InputError(msg)
+    double = dict(props)["x"] == "f8"
+    xyz = np.stack([np.asarray(column[a], np.float64 if double else np.float32) for a in "xyz"], 1)
+    rgb = None
+    if {"red", "green", "blue"} <= set(dict(props)):
+        c = np.stack([np.asarray(column[a], np.float64) for a in ("red", "green", "blue")], 1)
+        c = c * 255 if dict(props)["red"] in ("f4", "f8") else c
+        rgb = torch.from_numpy(np.clip(np.rint(c), 0, 255).astype(np.uint8))
+    return torch.from_numpy(xyz), rgb
 
 
 def check_max_depth(max_depth: float | None) -> None:

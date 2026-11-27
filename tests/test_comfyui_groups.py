@@ -264,6 +264,48 @@ def test_geometry_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
     assert dense.shape == (1, 16, 16, 3)  # the stub's depth size
 
 
+def test_register_clouds_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """Register clouds: PLYs from the input folder, the transform as JSON, the merged PLY in the output folder."""
+    geo = pack.nodes_geometry if hasattr(pack, "nodes_geometry") else pack.nodes.nodes_geometry
+    fp = sys.modules["folder_paths"]
+    monkeypatch.setattr(fp, "get_output_directory", lambda: str(tmp_path / "out"), raising=False)
+    monkeypatch.setattr(fp, "get_input_directory", lambda: str(tmp_path / "in"), raising=False)
+    mm = sys.modules["comfy.model_management"]
+    monkeypatch.setattr(mm, "get_torch_device", lambda: torch.device("cpu"), raising=False)
+    node = pack.NODE_CLASS_MAPPINGS["FastforksRegisterClouds"]
+    spec = node.INPUT_TYPES()
+    assert all("tooltip" in opts for _, opts in spec["required"].values())
+    assert len(node.OUTPUT_TOOLTIPS) == len(node.RETURN_TYPES)
+    assert "FastforksRegisterClouds" in pack.commercial.NODE_CLASS_MAPPINGS
+    gen = torch.Generator().manual_seed(0)
+    u = torch.rand(800, 2, generator=gen)
+    cloud = torch.stack([u[:, 0], u[:, 1], 0.3 * torch.sin(4 * u[:, 0]) * torch.cos(3 * u[:, 1])], 1)
+    (tmp_path / "in").mkdir()
+    rgb = torch.full((800, 3), 200, dtype=torch.uint8)
+    fastforks.stereo.geometry.write_ply(tmp_path / "in" / "a.ply", cloud, rgb)
+    fastforks.stereo.geometry.write_ply(tmp_path / "in" / "b.ply", cloud + torch.tensor([0.02, 0.0, 0.0]), rgb)
+    kw = {"source_file": "a.ply", "target_file": "b.ply", "filename_prefix": "reg/scan"}
+    text, path = geo.RegisterClouds().run(mode="icp", voxel=0.02, **kw)
+    out = json.loads(text)
+    assert abs(out["matrix"][0][3] - 0.02) < 0.005
+    assert Path(path).parent == tmp_path / "out" / "reg"
+    xyz, colors = fastforks.stereo.geometry.read_ply(path)
+    assert xyz.shape == (1600, 3) and colors is not None  # noqa: PT018
+    seen: dict[str, Any] = {}
+
+    def register(a: torch.Tensor, b: torch.Tensor, *, voxel: float | None) -> Any:
+        seen.update(voxel=voxel, n=len(a))
+        r, t = torch.eye(3), torch.zeros(3)
+        return fastforks.stereo.geometry.Registration(r, t, torch.tensor(0.5), torch.tensor(0.01), torch.tensor(42))
+
+    monkeypatch.setattr(geo.geometry, "register", register)
+    text, _ = geo.RegisterClouds().run(mode="global", voxel=0.0, **kw)
+    assert (seen, json.loads(text)["matches"]) == ({"voxel": None, "n": 800}, 42)
+    (tmp_path / "in" / "c.ply").write_text("nope")
+    with pytest.raises(Exception, match="not a PLY"):
+        geo.RegisterClouds().run(mode="global", voxel=0.0, **(kw | {"target_file": "c.ply"}))
+
+
 def test_volume_node_runs(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
     """VolumeSegment reads a file, writes labels into the output folder and previews one labelled slice."""
     import sys  # noqa: PLC0415

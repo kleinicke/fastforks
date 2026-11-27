@@ -260,6 +260,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - LingBot-Depth: `lingbot-depth`, `lingbot-depth-dc`
   - OMNI-DC: `omni-dc [non-commercial]`
   - Prompt Depth Anything: `prompt-depth-anything-l`, `prompt-depth-anything-s`
+- **Register point clouds**: no model (it matches geometric features and refines with ICP)
 - **Structure from motion**, `matcher`:
   - FlexGlue: `aliked-flexglue`
   - LightGlue: `aliked-lightglue`, `disk-lightglue`
