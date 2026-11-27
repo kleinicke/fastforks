@@ -138,3 +138,10 @@ def test_frame_folder_in_natural_order(tmp_path):
     (tmp_path / "notes.txt").write_text("x")
     names = [Path(p).name for p in _video._frames(tmp_path)]
     assert names == [f"frame_{t}.png" for t in range(12)]
+
+
+def test_keyframes_step_is_relative_on_small_frames():
+    """Frames below the 128 px thumbnail size: `step` is still a fraction of their own long side."""
+    big = _texture(80, 200)
+    frames = [big[:, 8:56, t : t + 64] for t in range(40)]  # 64 px wide, 1 px per frame: step 0.1 = 6.4 px
+    assert 5 <= len(multiview.keyframes(frames, step=0.1)) <= 7  # 39 px of motion / 6.4
