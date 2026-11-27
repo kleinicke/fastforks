@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import math
 from typing import TYPE_CHECKING
 
@@ -256,3 +257,63 @@ def test_folder_input(tmp_path: Path) -> None:
     empty.mkdir()
     with pytest.raises(InputError, match="no images"):
         stitch(empty, matcher=_Matcher(views))  # ty: ignore[invalid-argument-type]
+
+
+def _multiband_reference(cams, gains, canvas, bands):
+    """The pre-0.3.1 blend: every photo's pyramid on the whole canvas (the exactness reference of the windowed one)."""
+    S = importlib.import_module("fastforks.matching.stitch")  # noqa: N806
+
+    h, w = canvas.size
+    step = 2**bands
+    size = (-(-h // step) * step, -(-w // step) * step)
+    best = torch.zeros(size)
+    owner = torch.full(size, -1, dtype=torch.long)
+    regions = []
+    for k, cam in enumerate(cams):
+        rows, cols = S._region(cam, canvas, 8 * step)
+        regions.append((rows, cols))
+        weight = S._sample(cam, canvas, rows, cols)[1]
+        sub = best[rows[:, None], cols]
+        win = weight > sub
+        best[rows[:, None], cols] = torch.where(win, weight, sub)
+        owner[rows[:, None], cols] = torch.where(win, k, owner[rows[:, None], cols])
+    num = [torch.zeros(1, 3, size[0] >> s, size[1] >> s) for s in range(bands + 1)]
+    den = [torch.zeros(1, 1, size[0] >> s, size[1] >> s) for s in range(bands + 1)]
+    for k, (cam, g) in enumerate(zip(cams, gains, strict=True)):
+        rows, cols = regions[k]
+        image = torch.zeros(1, 3, *size)
+        image[0, :, rows[:, None], cols] = S._sample(cam, canvas, rows, cols)[0] * float(g)
+        lap = S._laplacian(image, bands, canvas.wrap)
+        seam = S._gaussian((owner == k).float()[None, None], bands, canvas.wrap)
+        for s in range(bands + 1):
+            num[s] += lap[s] * seam[s]
+            den[s] += seam[s]
+    out = num[bands] / den[bands].clamp_min(1e-8)
+    for s in range(bands - 1, -1, -1):
+        out = S._up(out, canvas.wrap) + num[s] / den[s].clamp_min(1e-8)
+    mask = best[:h, :w] > 0
+    return out[0, :, :h, :w].clamp(0, 1) * mask, mask
+
+
+@pytest.mark.parametrize("wrap", [False, True])
+def test_multiband_window_equals_whole_canvas_blend(wrap: bool) -> None:  # noqa: FBT001
+    """The per-photo window pyramid gives the whole-canvas blend (a strip and a full circle)."""
+    S = importlib.import_module("fastforks.matching.stitch")  # noqa: N806
+
+    gen = torch.Generator().manual_seed(0)
+    n, f, h, w = (8, 40.0, 32, 48) if wrap else (10, 60.0, 40, 56)
+    step = 2 * math.pi / n if wrap else 0.3
+    cams = []
+    for k in range(n):
+        base = torch.rand(3, 4, 6, generator=gen)
+        img = torch.nn.functional.interpolate(base[None], size=(h, w), mode="bilinear")[0]
+        rot = torch.from_numpy(_rotation(math.degrees(k * step - (0 if wrap else 1.35)), 0.0)).float()
+        cams.append((img, f, rot))
+    bands = 2
+    canvas = S._canvas(cams, "cylindrical", bands)
+    assert canvas.wrap == wrap
+    gains = np.linspace(0.9, 1.1, n)
+    new = S._multiband(cams, gains, canvas, bands)
+    ref = _multiband_reference(cams, gains, canvas, bands)
+    assert torch.equal(new[1], ref[1])
+    torch.testing.assert_close(new[0], ref[0], atol=1e-5, rtol=0)
