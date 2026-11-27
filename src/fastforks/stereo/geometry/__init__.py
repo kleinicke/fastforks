@@ -31,6 +31,7 @@ from fastforks.stereo.geometry.cameras import (
     ThinPrismFisheye,
     camera,
 )
+from fastforks.stereo.geometry.mesh import Mesh, marching_cubes
 from fastforks.stereo.geometry.ply import write_las, write_ply
 from fastforks.stereo.geometry.rectify import Rectification, rectify
 from fastforks.stereo.geometry.rig import PointCloud, RectifiedRig, StereoRig
@@ -46,6 +47,7 @@ __all__ = [
     "E57Pinhole",
     "E57Spherical",
     "Fisheye624",
+    "Mesh",
     "Pinhole",
     "PinholeOpenCV",
     "PointCloud",
@@ -54,6 +56,7 @@ __all__ = [
     "StereoRig",
     "ThinPrismFisheye",
     "camera",
+    "marching_cubes",
     "read_calib",
     "rectify",
     "write_las",

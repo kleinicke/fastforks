@@ -76,6 +76,7 @@ class fastforks.stereo.geometry.cameras.PinholeOpenCV(fastforks.stereo.geometry.
 class fastforks.stereo.geometry.cameras.ThinPrismFisheye(fastforks.stereo.geometry.cameras._Base)
 class fastforks.stereo.geometry.cameras.UCM(fastforks.stereo.geometry.cameras._Base)
 class fastforks.stereo.geometry.cameras._Base(builtins.object)
+class fastforks.stereo.geometry.mesh.Mesh(fastforks._core.outputs.NumpyOutputs)
 class fastforks.stereo.geometry.rectify.Rectification(builtins.object)
 class fastforks.stereo.geometry.rig.PointCloud(builtins.tuple)
 class fastforks.stereo.geometry.rig.RectifiedRig(builtins.object)
@@ -244,7 +245,7 @@ def fastforks.matching.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: '
 def fastforks.matching.model_card(model: 'str') -> 'ModelCard'
 def fastforks.matching.relative_pose.estimate_fundamental(points1: 'torch.Tensor', points2: 'torch.Tensor', *, threshold: 'float' = 0.5, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'FundamentalMatrix'
 def fastforks.matching.relative_pose.estimate_pose(points1: 'torch.Tensor', points2: 'torch.Tensor', k1: 'torch.Tensor', k2: 'torch.Tensor', *, threshold: 'float' = 1.0, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'RelativePose'
-def fastforks.matching.sfm.colmap_database(images: 'str | os.PathLike[str]', database: 'str | os.PathLike[str]', *, matcher: 'str' = 'loma-b', matcher_options: 'Mapping[str, Any] | None' = None, retrieval: 'str | None' = 'megaloc', k: 'int' = 20, threshold: 'float' = 4.0, single_camera: 'bool' = False, dense_matches: 'int' = 4096, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None) -> 'DatabaseStats'
+def fastforks.matching.sfm.colmap_database(images: 'str | os.PathLike[str]', database: 'str | os.PathLike[str]', *, matcher: 'str | MatchingModel' = 'loma-b', matcher_options: 'Mapping[str, Any] | None' = None, retrieval: 'str | Model | None' = 'megaloc', k: 'int' = 20, threshold: 'float' = 4.0, single_camera: 'bool' = False, dense_matches: 'int' = 4096, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, progress: 'Callable[[str, int], None] | None' = None) -> 'DatabaseStats'
 def fastforks.matching.sfm.reconstruct(images: 'str | os.PathLike[str]', out: 'str | os.PathLike[str]', *, mapper: "Literal['incremental', 'global']" = 'incremental', **options: 'Any') -> 'ReconstructionStats'
 def fastforks.matting._api.MattingModel.__call__(self, image: 'ImageLike', *, trimap: 'ImageLike | None' = None, mask: 'ImageLike | None' = None) -> 'MattingResult'
 def fastforks.matting._api.MattingModel.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
@@ -327,6 +328,10 @@ def fastforks.stereo.geometry.cameras.Camera.unproject(self, pixels: 'ArrayT') -
 def fastforks.stereo.geometry.cameras._Base.project(self, points: 'ArrayT') -> 'tuple[ArrayT, ArrayT]'
 def fastforks.stereo.geometry.cameras._Base.resized(self, size: 'tuple[int, int]') -> 'Self'
 def fastforks.stereo.geometry.cameras._Base.unproject(self, pixels: 'ArrayT') -> 'tuple[ArrayT, ArrayT]'
+def fastforks.stereo.geometry.marching_cubes(field: 'torch.Tensor | np.ndarray', level: 'float' = 0.0, *, spacing: 'Sequence[float]' = (1.0, 1.0, 1.0), origin: 'Sequence[float]' = (0.0, 0.0, 0.0), mask: 'torch.Tensor | np.ndarray | None' = None, colors: 'torch.Tensor | np.ndarray | None' = None) -> 'Mesh'
+def fastforks.stereo.geometry.mesh.Mesh.remove_islands(self, min_faces: 'int') -> 'Mesh'
+def fastforks.stereo.geometry.mesh.Mesh.save(self, path: 'str | os.PathLike[str]') -> 'None'
+def fastforks.stereo.geometry.mesh.Mesh.smooth(self, iterations: 'int' = 10, strength: 'float' = 0.5) -> 'Mesh'
 def fastforks.stereo.geometry.read_calib(path: 'str | Path', format: 'CalibFormat | None' = None, *, cameras: 'tuple[int, int] | None' = None, size: 'tuple[int, int] | None' = None, unit: "Literal['m', 'cm', 'mm'] | float | None" = None, right: 'str | Path | None' = None, names: 'tuple[str, str] | None' = None) -> 'StereoRig | RectifiedRig'
 def fastforks.stereo.geometry.rectify(rig: 'StereoRig', *, size: 'tuple[int, int] | None' = None, focal: 'float | None' = None, alpha: 'float | None' = None, fov_max: 'float' = 120.0) -> 'Rectification'
 def fastforks.stereo.geometry.rectify.Rectification.depth(self, disparity: 'ArrayT', *, euclidean: 'bool' = False, view: 'View' = 'left') -> 'ArrayT'
@@ -674,6 +679,9 @@ field fastforks.stereo.geometry.cameras._Base.fx: float
 field fastforks.stereo.geometry.cameras._Base.fy: float
 field fastforks.stereo.geometry.cameras._Base.height: int
 field fastforks.stereo.geometry.cameras._Base.width: int
+field fastforks.stereo.geometry.mesh.Mesh.colors: torch.Tensor | None
+field fastforks.stereo.geometry.mesh.Mesh.faces: torch.Tensor
+field fastforks.stereo.geometry.mesh.Mesh.vertices: torch.Tensor
 field fastforks.stereo.geometry.rectify.Rectification.P1: np.ndarray
 field fastforks.stereo.geometry.rectify.Rectification.P2: np.ndarray
 field fastforks.stereo.geometry.rectify.Rectification.Q: np.ndarray
@@ -812,6 +820,7 @@ name fastforks.stereo.geometry.EUCM = class fastforks.stereo.geometry.cameras.EU
 name fastforks.stereo.geometry.FOV = class fastforks.stereo.geometry.cameras.FOV
 name fastforks.stereo.geometry.Fisheye624 = class fastforks.stereo.geometry.cameras.Fisheye624
 name fastforks.stereo.geometry.KB4 = class fastforks.stereo.geometry.cameras.KB4
+name fastforks.stereo.geometry.Mesh = class fastforks.stereo.geometry.mesh.Mesh
 name fastforks.stereo.geometry.Pinhole = class fastforks.stereo.geometry.cameras.Pinhole
 name fastforks.stereo.geometry.PinholeOpenCV = class fastforks.stereo.geometry.cameras.PinholeOpenCV
 name fastforks.stereo.geometry.PointCloud = class fastforks.stereo.geometry.rig.PointCloud

@@ -55,6 +55,12 @@ No model family is new in this release; the changes are backends, platforms and 
 - Fourteen example workflows, listed under the pack's templates in ComfyUI's workflow browser (fastforks-commercial:
   thirteen, without video matting).
 
+### Geometry and pipelines
+
+- `stereo.geometry.marching_cubes(field, level)` -> `Mesh` (plain PyTorch, any device; closed surfaces, anisotropic
+  spacing, mask and colours) with `Mesh.save` to PLY / OBJ / STL / GLB, `Mesh.smooth` (Taubin) and
+  `Mesh.remove_islands`.
+
 ### API changes
 
 - `Model.warmup(sizes)` runs the first call of each input size ahead of time (compiles, MLX graphs).

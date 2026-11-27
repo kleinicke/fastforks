@@ -249,3 +249,21 @@ the image alone, so give such images a calibration of the cropped size (`cx, cy`
 `rect.unrectify(..., view="right")` use the right camera's rotation and maps; holes are NaN.
 
 Calibrated calls keep the rectification maps of the last 8 (calibration, image size, `size`, `focal`) combinations per model (FIFO; an older one is rebuilt when used again). Each holds GPU maps of the rectified size, so many different rigs in one process cycle through that bound; the GPU memory that the allocator reserved for it stays reserved until `torch.cuda.empty_cache()`.
+
+## Meshes
+
+`g.marching_cubes(field, level, spacing=, origin=, mask=, colors=)` turns a sampled 3D field (a signed distance, a
+TSDF, a 0 / 1 label mask with `level=0.5`) into a `Mesh` on the field's device; `mesh.save("out.glb")` writes binary
+PLY, OBJ, binary STL or GLB (vertex colours in all but STL).
+
+```python
+mesh = g.marching_cubes(sdf, 0.0, spacing=(0.5, 0.5, 1.0))  # vertices = origin + index * spacing, [A0, A1, A2] order
+mesh = mesh.remove_islands(100).smooth(10)  # drop parts under 100 faces; Taubin smoothing (no shrinking)
+mesh.save("surface.stl")
+```
+
+Vertices match scikit-image's `marching_cubes` (one per crossed grid edge, same positions); faces are counter-clockwise
+seen from outside (normals toward lower values; scikit-image winds the other way). The 256-case table is built in code
+from one rule per cube face, so neighbouring cubes always agree and the mesh is closed wherever the field is sampled and
+inside the `mask`; on ambiguous (saddle) faces the corners above the level stay apart, where scikit-image's
+asymptotic decider may join them. GLB viewers take y as up: an OpenCV-axes mesh needs `vertices * [1, -1, -1]`.
