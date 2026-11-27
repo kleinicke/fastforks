@@ -307,7 +307,8 @@ m = depth.measure(m.depth, between=[[[120, 300], [480, 310]]])  # reuse the dept
 m = depth.measure(r.stereo, mask)  # a calibrated stereo result (or from_photos with k1) measures more precisely
 ```
 
-The floor is a RANSAC plane on a ring of pixels around the mask (`plane="auto"`); pass a `Plane` from `fit_plane`
+The floor is a RANSAC plane on a ring of pixels around the mask, below its middle row (`plane="auto"`: the photo
+is taken upright); pass a `Plane` from `fit_plane`
 instead, or `plane=None` for a free object (no height, no volume). Length and width are the smallest rectangle
 around the object points on the floor (`oriented_box(up=...)`), not a PCA box: a half-visible object would tilt
 that. The mask is eroded by `erode=2` pixels against the mixed depth at object edges, which shrinks each side by

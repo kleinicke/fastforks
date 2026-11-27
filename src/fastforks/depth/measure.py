@@ -85,9 +85,10 @@ def measure(  # noqa: PLR0913 - the source, the object and the options
     ```
 
     The object points (the mask eroded by `erode` pixels against the mixed depth at its edges) are measured
-    against the support plane, fitted (RANSAC) on a ring of pixels around the mask: `length` and `width` along the
-    plane, `height` above it, `volume` down to it. Monocular metric depth is accurate to a few percent at best and
-    the error grows with the distance; a calibrated stereo result measures more precisely.
+    against the support plane, fitted (RANSAC) on a ring of pixels around the mask (below its middle row: the floor
+    of an upright photo): `length` and `width` along the plane, `height` above it, `volume` down to it. Monocular
+    metric depth is accurate to a few percent at best and the error grows with the distance; a calibrated stereo
+    result measures more precisely.
 
     Args:
         source: A photo (path, PIL, numpy HWC, torch CHW: `model` runs on it), a `DepthResult` with `points` or
@@ -274,10 +275,18 @@ def _erode(m: torch.Tensor, r: int) -> torch.Tensor:
 
 
 def _support(points: torch.Tensor, valid: torch.Tensor, region: torch.Tensor, n: int) -> Plane | None:
-    """The plane the object stands on: RANSAC on a ring of pixels around its mask (None, with a warning, if none)."""
+    """The plane the object stands on: RANSAC on a ring of pixels around its mask (None, with a warning, if none).
+
+    Only the ring below the middle row of the object is used when it has enough points: in an upright photo the
+    floor or table is there, while the wall behind the object fills the ring above.
+    """
     from fastforks.stereo.geometry.fit import fit_plane  # noqa: PLC0415
 
     ring = _grow(region, max(_RING_MIN, round(_RING * math.sqrt(n)))) & ~region & valid
+    rows = torch.arange(ring.shape[0], device=ring.device)[:, None]
+    below = ring & (rows > region.nonzero()[:, 0].float().median())
+    if int(below.sum()) >= _MIN_POINTS:
+        ring = below
     m = int(ring.sum())
     if m >= _MIN_POINTS:
         q = points[ring]

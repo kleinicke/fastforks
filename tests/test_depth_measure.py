@@ -17,6 +17,7 @@ W, H, F = 320, 240, 300.0
 K = np.array([[F, 0, (W - 1) / 2], [0, F, (H - 1) / 2], [0, 0, 1]])
 C = np.array([0.0, -2.5, 2.0])  # camera centre, world z up, floor z = 0
 BOX = {"centre": np.array([0.1, 0.2]), "size": np.array([0.8, 0.5, 0.4]), "turn": math.radians(25)}
+WALL = 0.62  # a wall behind the box at world y = WALL: it fills the ring above the box
 SHEET = {"centre": np.array([-0.6, -0.4]), "size": np.array([0.6, 0.4]), "turn": math.radians(-10)}
 
 
@@ -40,6 +41,8 @@ def _scene() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     d = np.stack((xs, ys, np.ones_like(xs)), -1) @ np.linalg.inv(K).T @ R  # world ray directions
     t_floor = -C[2] / d[..., 2]
     hit = C + t_floor[..., None] * d
+    wall = hit[..., 1] > WALL
+    hit[wall] = C + ((WALL - C[1]) / d[wall, 1])[:, None] * d[wall]
     rot = _turn(BOX["turn"])
     o = np.r_[(C[:2] - BOX["centre"]) @ rot, C[2]]  # ray in the box frame
     v = np.concatenate((d[..., :2] @ rot, d[..., 2:]), -1)
