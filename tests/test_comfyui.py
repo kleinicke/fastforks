@@ -1837,6 +1837,8 @@ def test_downloads_show_a_progress_bar_and_stop_on_cancel(
 
     from fastforks._core import files  # noqa: PLC0415 - the pack's own import
 
+    for var in ("FASTFORKS_OFFLINE", "HF_HUB_OFFLINE"):  # the test serves its own file: allow the (stubbed) download
+        monkeypatch.delenv(var, raising=False)
     nodes = pack.nodes
     bars: list[Any] = []
 

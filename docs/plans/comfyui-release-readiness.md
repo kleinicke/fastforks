@@ -39,5 +39,4 @@ Results: `results/2026-11-27_comfyui_validation*.md`, `results/2026-11-27_comfyu
   - Curate: text search is not built (no features model with a text tower).
   - Remove video objects: shadows and reflections stay unless the mask covers them; no learned video inpainter
     (ProPainter, E2FGVI are non-commercial). Relight has no cast shadows or specular light.
-  - Test `FASTFORKS_OFFLINE=1`: one ComfyUI download test fails only in that mode (not yet investigated).
 - Commit trailers: some agent commits carry the Opus co-author line instead of the Sonnet line (history only).
