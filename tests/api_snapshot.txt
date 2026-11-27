@@ -77,6 +77,10 @@ class fastforks.stereo.geometry.cameras.PinholeOpenCV(fastforks.stereo.geometry.
 class fastforks.stereo.geometry.cameras.ThinPrismFisheye(fastforks.stereo.geometry.cameras._Base)
 class fastforks.stereo.geometry.cameras.UCM(fastforks.stereo.geometry.cameras._Base)
 class fastforks.stereo.geometry.cameras._Base(builtins.object)
+class fastforks.stereo.geometry.fit.OrientedBox(builtins.object)
+class fastforks.stereo.geometry.fit.Plane(builtins.object)
+class fastforks.stereo.geometry.fit.ScaleShift(builtins.object)
+class fastforks.stereo.geometry.fit.Sim3(builtins.object)
 class fastforks.stereo.geometry.rectify.Rectification(builtins.object)
 class fastforks.stereo.geometry.rig.PointCloud(builtins.tuple)
 class fastforks.stereo.geometry.rig.RectifiedRig(builtins.object)
@@ -329,6 +333,14 @@ def fastforks.stereo.geometry.cameras.Camera.unproject(self, pixels: 'ArrayT') -
 def fastforks.stereo.geometry.cameras._Base.project(self, points: 'ArrayT') -> 'tuple[ArrayT, ArrayT]'
 def fastforks.stereo.geometry.cameras._Base.resized(self, size: 'tuple[int, int]') -> 'Self'
 def fastforks.stereo.geometry.cameras._Base.unproject(self, pixels: 'ArrayT') -> 'tuple[ArrayT, ArrayT]'
+def fastforks.stereo.geometry.fit.OrientedBox.corners(self) -> 'torch.Tensor'
+def fastforks.stereo.geometry.fit.Plane.distance(self, points: 'torch.Tensor') -> 'torch.Tensor'
+def fastforks.stereo.geometry.fit.Plane.project(self, points: 'torch.Tensor') -> 'torch.Tensor'
+def fastforks.stereo.geometry.fit.ScaleShift.apply(self, values: 'torch.Tensor') -> 'torch.Tensor'
+def fastforks.stereo.geometry.fit.Sim3.apply(self, points: 'torch.Tensor') -> 'torch.Tensor'
+def fastforks.stereo.geometry.fit_plane(points: 'torch.Tensor', *, threshold: 'float', mask: 'torch.Tensor | None' = None, samples: 'int' = 1024) -> 'Plane'
+def fastforks.stereo.geometry.fit_scale_shift(source: 'torch.Tensor', target: 'torch.Tensor', *, mask: 'torch.Tensor | None' = None, shift: 'bool' = True, iterations: 'int' = 10) -> 'ScaleShift'
+def fastforks.stereo.geometry.oriented_box(points: 'torch.Tensor', *, mask: 'torch.Tensor | None' = None, up: 'torch.Tensor | None' = None) -> 'OrientedBox'
 def fastforks.stereo.geometry.read_calib(path: 'str | Path', format: 'CalibFormat | None' = None, *, cameras: 'tuple[int, int] | None' = None, size: 'tuple[int, int] | None' = None, unit: "Literal['m', 'cm', 'mm'] | float | None" = None, right: 'str | Path | None' = None, names: 'tuple[str, str] | None' = None) -> 'StereoRig | RectifiedRig'
 def fastforks.stereo.geometry.rectify(rig: 'StereoRig', *, size: 'tuple[int, int] | None' = None, focal: 'float | None' = None, alpha: 'float | None' = None, fov_max: 'float' = 120.0) -> 'Rectification'
 def fastforks.stereo.geometry.rectify.Rectification.depth(self, disparity: 'ArrayT', *, euclidean: 'bool' = False, view: 'View' = 'left') -> 'ArrayT'
@@ -342,6 +354,8 @@ def fastforks.stereo.geometry.rig.RectifiedRig.point_cloud(self, disparity: 'Arr
 def fastforks.stereo.geometry.rig.RectifiedRig.resized(self, size: 'tuple[int, int]') -> 'RectifiedRig'
 def fastforks.stereo.geometry.rig.StereoRig.from_poses(left: 'Camera', right: 'Camera', *, left_to_world: 'ArrayLike', right_to_world: 'ArrayLike', unit: "Literal['m', 'cm', 'mm'] | float" = 'm', axes: "Literal['opencv', 'opengl']" = 'opencv') -> 'StereoRig'
 def fastforks.stereo.geometry.rig.StereoRig.resized(self, size: 'tuple[int, int]') -> 'StereoRig'
+def fastforks.stereo.geometry.triangulate(points: 'torch.Tensor', projections: 'torch.Tensor', *, mask: 'torch.Tensor | None' = None) -> 'torch.Tensor'
+def fastforks.stereo.geometry.umeyama(source: 'torch.Tensor', target: 'torch.Tensor', *, scale: 'bool' = True, weights: 'torch.Tensor | None' = None) -> 'Sim3'
 def fastforks.stereo.geometry.write_las(path: 'str | os.PathLike[str]', points: 'np.ndarray | torch.Tensor', colors: 'np.ndarray | torch.Tensor | None' = None, *, axes: 'str' = 'opencv', frame: 'str | None' = None, units: 'str' = 'metres') -> 'int'
 def fastforks.stereo.geometry.write_ply(path: 'str | os.PathLike[str]', points: 'np.ndarray | torch.Tensor', colors: 'np.ndarray | torch.Tensor | None' = None, *, axes: 'str' = 'opencv', frame: 'str | None' = None, units: 'str' = 'metres') -> 'int'
 def fastforks.stereo.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
@@ -679,6 +693,20 @@ field fastforks.stereo.geometry.cameras._Base.fx: float
 field fastforks.stereo.geometry.cameras._Base.fy: float
 field fastforks.stereo.geometry.cameras._Base.height: int
 field fastforks.stereo.geometry.cameras._Base.width: int
+field fastforks.stereo.geometry.fit.OrientedBox.axes: torch.Tensor
+field fastforks.stereo.geometry.fit.OrientedBox.center: torch.Tensor
+field fastforks.stereo.geometry.fit.OrientedBox.size: torch.Tensor
+field fastforks.stereo.geometry.fit.Plane.inliers: torch.Tensor
+field fastforks.stereo.geometry.fit.Plane.normal: torch.Tensor
+field fastforks.stereo.geometry.fit.Plane.offset: torch.Tensor
+field fastforks.stereo.geometry.fit.Plane.rmse: torch.Tensor
+field fastforks.stereo.geometry.fit.ScaleShift.inliers: torch.Tensor
+field fastforks.stereo.geometry.fit.ScaleShift.scale: torch.Tensor
+field fastforks.stereo.geometry.fit.ScaleShift.shift: torch.Tensor
+field fastforks.stereo.geometry.fit.Sim3.R: torch.Tensor
+field fastforks.stereo.geometry.fit.Sim3.rmse: torch.Tensor
+field fastforks.stereo.geometry.fit.Sim3.scale: torch.Tensor
+field fastforks.stereo.geometry.fit.Sim3.t: torch.Tensor
 field fastforks.stereo.geometry.rectify.Rectification.P1: np.ndarray
 field fastforks.stereo.geometry.rectify.Rectification.P2: np.ndarray
 field fastforks.stereo.geometry.rectify.Rectification.Q: np.ndarray
@@ -818,11 +846,15 @@ name fastforks.stereo.geometry.EUCM = class fastforks.stereo.geometry.cameras.EU
 name fastforks.stereo.geometry.FOV = class fastforks.stereo.geometry.cameras.FOV
 name fastforks.stereo.geometry.Fisheye624 = class fastforks.stereo.geometry.cameras.Fisheye624
 name fastforks.stereo.geometry.KB4 = class fastforks.stereo.geometry.cameras.KB4
+name fastforks.stereo.geometry.OrientedBox = class fastforks.stereo.geometry.fit.OrientedBox
 name fastforks.stereo.geometry.Pinhole = class fastforks.stereo.geometry.cameras.Pinhole
 name fastforks.stereo.geometry.PinholeOpenCV = class fastforks.stereo.geometry.cameras.PinholeOpenCV
+name fastforks.stereo.geometry.Plane = class fastforks.stereo.geometry.fit.Plane
 name fastforks.stereo.geometry.PointCloud = class fastforks.stereo.geometry.rig.PointCloud
 name fastforks.stereo.geometry.Rectification = class fastforks.stereo.geometry.rectify.Rectification
 name fastforks.stereo.geometry.RectifiedRig = class fastforks.stereo.geometry.rig.RectifiedRig
+name fastforks.stereo.geometry.ScaleShift = class fastforks.stereo.geometry.fit.ScaleShift
+name fastforks.stereo.geometry.Sim3 = class fastforks.stereo.geometry.fit.Sim3
 name fastforks.stereo.geometry.StereoRig = class fastforks.stereo.geometry.rig.StereoRig
 name fastforks.stereo.geometry.ThinPrismFisheye = class fastforks.stereo.geometry.cameras.ThinPrismFisheye
 name fastforks.stereo.geometry.UCM = class fastforks.stereo.geometry.cameras.UCM
@@ -1128,6 +1160,8 @@ property fastforks.stereo.geometry.cameras.Camera.size -> tuple[int, int]
 property fastforks.stereo.geometry.cameras.Camera.width -> int
 property fastforks.stereo.geometry.cameras._Base.coefficients -> tuple[float, ...]
 property fastforks.stereo.geometry.cameras._Base.size -> tuple[int, int]
+property fastforks.stereo.geometry.fit.OrientedBox.volume -> torch.Tensor
+property fastforks.stereo.geometry.fit.Sim3.matrix -> torch.Tensor
 property fastforks.stereo.geometry.rectify.Rectification.baseline -> float
 property fastforks.stereo.geometry.rectify.Rectification.f -> float
 property fastforks.stereo.geometry.rectify.Rectification.rectified -> RectifiedRig
