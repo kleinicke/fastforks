@@ -39,3 +39,20 @@ unit-tested on Linux with stubs for ComfyUI and the models. Nothing below has ru
   fallback message and that the node still runs on each platform's first run (offline and online).
 - macOS: MPS / MLX pack-vs-library load ratio (Linux CUDA: median 1.01, worst 1.17), SfM and Volume peak memory on MPS.
 - Windows / macOS: Volume NIfTI output and SfM `sparse/0` folder open in their tools from the output folder.
+
+## Scene and volume nodes (Multi-view mesh, Video to 3D scene, Volume post-processing; v0.3.1)
+
+- Run w17 (now with Volume post-processing), w20 (Multi-view mesh) and w21 (Video to 3D scene) in a real ComfyUI;
+  check that the converted `labels_path` input of w17 takes Volume segmentation's path in the current frontend.
+- TSDF fusion and marching cubes on MPS / MLX and on Windows CUDA: same mesh (vertex count within a few %) as Linux,
+  fusion time, and the first-run time of the kernels; CPU fallback time of a 4-view scene.
+- Large scenes: Video to 3D scene on a 1-2 min clip (200+ keyframes) on 16 GB unified memory (Mac) and an 8 GB Windows
+  GPU. Linux numbers: VGGT window 24 peaks at 4.6 GB, window 48 at 6.5 GB; LingBot-Map on all 229 views of one scene
+  needs 12 GB; writing a 229-view COLMAP scene takes 41-47 s. Check the depth maps in main memory and the cancel button
+  between windows.
+- GLB viewing: the y-up GLB opens upright in Blender, a glTF viewer (gltf-viewer.donmccurdy.com) and ComfyUI's
+  Preview 3D / Load 3D nodes (they take a path relative to the output / input folder: check whether `mesh_path` can be
+  wired in, else document it); PLY / OBJ colours in MeshLab; STL organ meshes in 3D Slicer line up with the CT
+  (scanner RAS mm).
+- Windows: mesh and scene folder names from `unique_path` (`video_scene_00001`, `organs_meshes_00001`) and label names
+  with characters Windows rejects (`/`, `:`) in the STL file names.

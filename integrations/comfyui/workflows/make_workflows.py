@@ -33,7 +33,7 @@ class WF:
     def add(
         self, typ: str, x: int, y: int, *, title: str | None = None, size: tuple[int, int] = (300, 200), **vals: object
     ) -> Node:
-        """Add a node. vals: widget overrides by name, link inputs as (node, slot)."""
+        """Add a node. vals: widget overrides by name, link inputs (also into a widget) as (node, slot)."""
         self.nid += 1
         spec = OI.get(typ)
         node = {
@@ -62,7 +62,11 @@ class WF:
                         default = kind[0]
                     if kind == "COMBO" and default is None:
                         default = (t[1].get("options") or [None])[0]
-                    widgets.append(vals.pop(name, default))
+                    if isinstance(vals.get(name), tuple):  # a link into a widget: ComfyUI's converted input
+                        node["inputs"].append({"name": name, "type": kind, "widget": {"name": name}, "link": None})
+                        widgets.append(default)
+                    else:
+                        widgets.append(vals.pop(name, default))
                 else:
                     node["inputs"].append({"name": name, "type": kind, "link": None})
             for i, (n, ty) in enumerate(zip(spec["output_name"], spec["output"], strict=True)):
@@ -647,6 +651,73 @@ def w17_volume_segmentation() -> WF:
     n = g.add("FastforksVolumeSegment", 0, 0, size=(400, 340), volume_path="ct.nii.gz")
     preview(g, n, 460, 0, slot=2)
     g.add("PreviewAny", 460, 400, size=(300, 160), source=(n, 1), title="classes")
+    note(
+        g,
+        "Volume post-processing (no model): drops islands under 5 ml, keeps each label's largest part, fills holes, "
+        "measures every class (millilitres, bounding box, centroid in mm, mean HU) and writes one STL mesh per class "
+        "under output/fastforks/organs_meshes_00001 (scanner coordinates in mm: open them together in 3D Slicer, "
+        "Blender or MeshLab).",
+        x=860,
+    )
+    p = g.add(
+        "FastforksVolumePost",
+        860,
+        0,
+        size=(400, 380),
+        labels_path=(n, 0),
+        label_names=(n, 1),
+        volume_path="ct.nii.gz",
+        min_ml=5.0,
+        largest=True,
+        fill_holes=True,
+        meshes="stl",
+        filename_prefix="fastforks/organs",
+    )
+    preview(g, p, 1320, 0, slot=3)
+    g.add("PreviewAny", 1320, 400, size=(360, 260), source=(p, 1), title="statistics")
+    g.add("PreviewAny", 1320, 720, size=(360, 100), source=(p, 2), title="mesh folder")
+    return g
+
+
+@wf
+def w20_multiview_mesh() -> WF:
+    """Example 20: a mesh from a few views of one scene."""
+    g = WF()
+    note(
+        g,
+        "Multi-view mesh: the model (here MapAnything, Apache-2.0; VGGT, LingBot-Map, ... in the dropdown) predicts "
+        "depth and cameras of the batched views, the depth maps are fused (TSDF) and meshed (marching cubes). The GLB "
+        "lands under output/fastforks/mesh_00001.glb: open it in Blender or any glTF viewer. "
+        "Use views from around the scene (here clip0..clip3); more views give a fuller mesh.",
+    )
+    imgs = [load(g, f"clip{i}.png", 0, y) for i, y in enumerate([0, 360, 720, 1080])]
+    b = g.add("ImageBatch", 330, 0, size=(200, 50), image1=(imgs[0], 0), image2=(imgs[1], 0))
+    b = g.add("ImageBatch", 330, 120, size=(200, 50), image1=(b, 0), image2=(imgs[2], 0))
+    b = g.add("ImageBatch", 330, 240, size=(200, 50), image1=(b, 0), image2=(imgs[3], 0))
+    n = g.add("FastforksMultiviewMesh", 600, 0, size=(380, 520), model="mapanything-apache", images=(b, 0))
+    preview(g, n, 1020, 0)
+    g.add("PreviewAny", 1020, 400, size=(300, 100), source=(n, 2), title="mesh path")
+    g.add("PreviewAny", 1020, 560, size=(300, 200), source=(n, 1), title="cameras")
+    return g
+
+
+@wf
+def w21_video_scene() -> WF:
+    """Example 21: a video to a 3D scene (keyframes, cameras, COLMAP export, mesh)."""
+    g = WF()
+    note(
+        g,
+        "Video to 3D scene: put the frames of a video (.png / .jpg, e.g. from ffmpeg -i clip.mp4 "
+        "input/video_frames/%05d.png) into ComfyUI's input/video_frames folder. Keyframes are picked by camera "
+        "motion, the model runs on overlapping windows of them and the windows are joined into one scene. Writes "
+        "a COLMAP scene (images, cameras, poses, points: for gsplat / nerfstudio training) under "
+        "output/fastforks/video_scene_00001 and a GLB mesh. Scale long 4K videos down first; it is a batch job.",
+    )
+    n = g.add("FastforksVideoScene", 0, 0, size=(400, 520), model="mapanything-apache", frames_folder="video_frames")
+    preview(g, n, 460, 0)
+    g.add("PreviewAny", 460, 400, size=(300, 100), source=(n, 2), title="scene folder")
+    g.add("PreviewAny", 460, 560, size=(300, 100), source=(n, 3), title="mesh path")
+    g.add("PreviewAny", 460, 720, size=(300, 200), source=(n, 1), title="cameras")
     return g
 
 

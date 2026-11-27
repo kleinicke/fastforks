@@ -1,6 +1,6 @@
 {
- "last_node_id": 4,
- "last_link_id": 2,
+ "last_node_id": 9,
+ "last_link_id": 7,
  "nodes": [
   {
    "id": 1,
@@ -42,14 +42,17 @@
     {
      "name": "labels_path",
      "type": "STRING",
-     "links": [],
+     "links": [
+      3
+     ],
      "slot_index": 0
     },
     {
-     "name": "classes",
+     "name": "label_names",
      "type": "STRING",
      "links": [
-      2
+      2,
+      4
      ],
      "slot_index": 1
     },
@@ -122,6 +125,178 @@
    "properties": {},
    "title": "classes",
    "widgets_values": []
+  },
+  {
+   "id": 5,
+   "type": "Note",
+   "pos": [
+    860,
+    -260
+   ],
+   "size": [
+    520,
+    200
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [],
+   "properties": {},
+   "widgets_values": [
+    "Volume post-processing (no model): drops islands under 5 ml, keeps each label's largest part, fills holes, measures every class (millilitres, bounding box, centroid in mm, mean HU) and writes one STL mesh per class under output/fastforks/organs_meshes_00001 (scanner coordinates in mm: open them together in 3D Slicer, Blender or MeshLab)."
+   ]
+  },
+  {
+   "id": 6,
+   "type": "FastforksVolumePost",
+   "pos": [
+    860,
+    0
+   ],
+   "size": [
+    400,
+    380
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "labels_path",
+     "type": "STRING",
+     "widget": {
+      "name": "labels_path"
+     },
+     "link": 3
+    },
+    {
+     "name": "label_names",
+     "type": "STRING",
+     "link": 4
+    }
+   ],
+   "outputs": [
+    {
+     "name": "labels_path",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 0
+    },
+    {
+     "name": "statistics",
+     "type": "STRING",
+     "links": [
+      6
+     ],
+     "slot_index": 1
+    },
+    {
+     "name": "meshes_folder",
+     "type": "STRING",
+     "links": [
+      7
+     ],
+     "slot_index": 2
+    },
+    {
+     "name": "preview",
+     "type": "IMAGE",
+     "links": [
+      5
+     ],
+     "slot_index": 3
+    }
+   ],
+   "properties": {},
+   "widgets_values": [
+    "labels.nii.gz",
+    5.0,
+    true,
+    true,
+    "stl",
+    10,
+    "fastforks/organs",
+    "most_labelled",
+    "ct.nii.gz"
+   ]
+  },
+  {
+   "id": 7,
+   "type": "PreviewImage",
+   "pos": [
+    1320,
+    0
+   ],
+   "size": [
+    300,
+    300
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 5
+    }
+   ],
+   "outputs": [],
+   "properties": {},
+   "widgets_values": []
+  },
+  {
+   "id": 8,
+   "type": "PreviewAny",
+   "pos": [
+    1320,
+    400
+   ],
+   "size": [
+    360,
+    260
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "source",
+     "type": "*",
+     "link": 6
+    }
+   ],
+   "outputs": [],
+   "properties": {},
+   "title": "statistics",
+   "widgets_values": []
+  },
+  {
+   "id": 9,
+   "type": "PreviewAny",
+   "pos": [
+    1320,
+    720
+   ],
+   "size": [
+    360,
+    100
+   ],
+   "flags": {},
+   "order": 9,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "source",
+     "type": "*",
+     "link": 7
+    }
+   ],
+   "outputs": [],
+   "properties": {},
+   "title": "mesh folder",
+   "widgets_values": []
   }
  ],
  "links": [
@@ -138,6 +313,46 @@
    2,
    1,
    4,
+   0,
+   "*"
+  ],
+  [
+   3,
+   2,
+   0,
+   6,
+   0,
+   "STRING"
+  ],
+  [
+   4,
+   2,
+   1,
+   6,
+   1,
+   "STRING"
+  ],
+  [
+   5,
+   6,
+   3,
+   7,
+   0,
+   "IMAGE"
+  ],
+  [
+   6,
+   6,
+   1,
+   8,
+   0,
+   "*"
+  ],
+  [
+   7,
+   6,
+   2,
+   9,
    0,
    "*"
   ]

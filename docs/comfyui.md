@@ -253,20 +253,21 @@ ComfyUI from git run the nodes at the same speed.
 
 ## Example workflows
 
-`integrations/comfyui/workflows/` holds seventeen workflows. The first ten put competing models (and, in the second
+`integrations/comfyui/workflows/` holds nineteen workflows. The first ten put competing models (and, in the second
 one, backends) side by side on one input, so you can swap the `model` / `backend` dropdown or bypass a branch and
 compare: depth, backend comparison, background removal, prompted segmentation, detection, pose, 4x upscaling, frame
 interpolation, stereo and optical flow. The next four show line art / edges, inpainting (object removal from a click,
-and a fixed square), segmenting like a reference, and video matting from a first-frame click; the last three show
-structure from motion from a folder of photos, matching two images and volume segmentation (type your own path in the
-first and last). The last seven use only fastforks
+and a fixed square), segmenting like a reference, and video matting from a first-frame click; the last five show
+structure from motion from a folder of photos, matching two images, volume segmentation with post-processing (clean,
+measure, one mesh per organ), a mesh from a few views and a video to a 3D scene (type your own path or folder in the
+first, third and last). The last nine use only fastforks
 and ComfyUI's own nodes. Copy the `fastforks-w*.json` files into `ComfyUI/user/default/workflows/` (or drag one into
 the UI; ComfyUI also lists them under the pack's templates). They load these images from ComfyUI's `input` folder;
 only `example.png` ships with ComfyUI, put your own files there under the other names: `scene.png` (a photo with
 people and objects: detection, pose), `small.png` (a small image to upscale), `clip0.png` .. `clip3.png` (consecutive
-frames of a video: interpolation, optical flow, segmenting like a reference, video matting) and `stereo_left.png` /
-`stereo_right.png` (a rectified stereo pair). Start with w02 Backend Compare to try either pack with `example.png`
-and ComfyUI's built-in nodes. Six of the seventeen also carry branches with another
+frames of a moving camera: interpolation, optical flow, segmenting like a reference, video matting, multi-view mesh),
+`video_frames/` (a folder of video frames) and `stereo_left.png` / `stereo_right.png` (a rectified stereo pair). Start with w02 Backend Compare to try either pack with `example.png`
+and ComfyUI's built-in nodes. Six of the nineteen also carry branches with another
 pack's nodes for comparison (comfyui_controlnet_aux, ComfyUI-RMBG, ComfyUI-segment-anything-2,
 ComfyUI-Frame-Interpolation); without that pack ComfyUI marks those nodes as missing: delete them or install the
 pack. The upscaling one compares with ComfyUI's own upscale-model node, which needs a file in
