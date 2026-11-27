@@ -133,3 +133,46 @@ horizontal one and spherical for rows of photos or full circles. `blend="feather
 multi-band blending but blurs where the photos disagree. For long ordered sequences pass `pairs` (e.g. each photo
 with the next) instead of matching all pairs. The camera should turn, not move: moving between photos gives ghosts
 at the seams. Lens distortion is not modelled.
+
+## Localisation in an SfM model
+
+`matching.localize` finds the pose of a new photo in a COLMAP model (from `sfm`, COLMAP or a dataset): the `k`
+most similar registered images (`megaloc` retrieval, default 10) are matched with the photo, every match that lands
+on a triangulated keypoint becomes a 2D-3D match, and P3P RANSAC (`estimate_absolute_pose`) solves the pose. The
+model is read in pure Python (`matching.read_colmap_model`, `.bin` or `.txt`); pycolmap is not needed.
+
+```python
+from fastforks import matching
+
+loc = matching.Localizer("scene/sparse/0")  # images from scene/images (or pass images=); matcher="loma-b"
+pose = loc("new_photo.jpg", K=None)  # K: [3, 3] intrinsics; default the model's camera of that aspect ratio
+pose.ok, pose.R, pose.t, pose.center  # x_cam = R X + t (model frame); center = camera position
+pose.num_inliers, pose.references  # inlier 2D-3D matches, the reference images used
+json.dumps(pose.to_dict())  # ok, R, t, center, K, num_matches, num_inliers, references [{name, score, matches}]
+```
+
+`Localizer` describes the reference images once; `matching.localize(photo, model)` does it per call. Check `ok`
+(enough inliers) before using the pose. `matcher="aliked-lightglue"` is about 5 x faster than the default `loma-b`
+and still well under a tenth of a degree on Mip-NeRF 360 garden.
+
+## Change detection
+
+`matching.detect_changes(before, after)` finds what changed between two photos of the same place: `after` is
+aligned onto `before`, each pixel is scored by the feature distance (DINOv2 patches) and the photometric
+difference, both taken where the alignment is certain, an Otsu threshold splits changed from unchanged, and the
+connected regions become boxes.
+
+```python
+from fastforks import matching
+
+ch = matching.detect_changes("before.jpg", "after.jpg", align="homography")
+ch.mask, ch.score, ch.valid  # [H, W] in before's pixels: changed, score in [0, 1], covered by after
+ch.boxes, ch.areas  # [N, 4] x0, y0, x1, y1 pixels, areas in pixels, largest first
+json.dumps(ch.to_dict())  # width, height, align, homography, threshold, changed / covered fraction, boxes
+```
+
+`align="homography"` (default, `aliked-lightglue`) suits a fixed camera, a tripod taken down and set up again, or
+a flat scene; `"warp"` (dense `romav1` warp) suits other standpoints with small parallax: occlusion edges of near
+objects then show as change. `"none"` takes already aligned photos. `features=None` uses the photometric difference
+only (fast, but sensitive to light changes). `threshold` fixes the score threshold; `min_area` drops small regions
+(fraction of the image).

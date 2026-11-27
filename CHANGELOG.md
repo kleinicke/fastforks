@@ -101,6 +101,12 @@ No model family is new in this release; the changes are backends, platforms and 
 - `multiview.keyframes(frames)` (sharp frames at a set image motion) and `multiview.video_scene(model, frames)`:
   a feed-forward multi-view model in overlapping windows, chained by Sim(3) fits, for videos of any length; export with
   `save_scene` (COLMAP / nerfstudio). Frames folders or lists; video files are not decoded.
+- `matching.localize` / `matching.Localizer`: the pose of a new photo in a COLMAP model (retrieval, matching, 2D-3D
+  matches from the tracks, P3P RANSAC); `matching.read_colmap_model` reads `.bin` / `.txt` models without pycolmap.
+- `matching.detect_changes(before, after)`: change mask, scores and boxes between two photos (homography or dense
+  warp alignment, DINOv2 feature + photometric difference, Otsu threshold); JSON via `to_dict`.
+- `retrieval.curate(folder)`: near-duplicate groups and outliers of an image folder (DINOv2 embeddings), JSON report
+  and keep / duplicate / outlier lists; never deletes files.
 
 ### API changes
 
