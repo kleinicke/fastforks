@@ -133,6 +133,13 @@ def test_mask_colors_origin_and_errors():
             marching_cubes(bad)
     with pytest.raises(InputError, match="NaN"):
         marching_cubes(np.full((3, 3, 3), np.nan))
+    holes = field.copy()
+    holes[8, 8, 8], holes[0, 0, 0] = np.nan, np.inf
+    for inside in (np.ones(field.shape, bool), None):  # used samples: raise, not NaN vertices
+        with pytest.raises(InputError, match="NaN"):
+            marching_cubes(holes, mask=inside)
+    valid = np.isfinite(holes)
+    assert torch.isfinite(marching_cubes(holes, mask=valid).vertices).all()
     with pytest.raises(InputError, match="spacing"):
         marching_cubes(field, spacing=(1, 0, 1))
     with pytest.raises(InputError, match="mask"):
