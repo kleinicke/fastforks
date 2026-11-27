@@ -258,3 +258,81 @@ def test_volume_node_runs(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: 
     assert shown[0, 3, 3, 0] != shown[0, 3, 3, 1]  # coloured on the labelled slice
     with pytest.raises(FileNotFoundError):
         vol_mod.VolumeSegment().run(volume_path="nope.nii", preview_slice="middle", **kw)
+
+
+def test_sfm_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """SfM: two model dropdowns in both packs, loaded models and progress reach `sfm.reconstruct`, a unique folder."""
+    import sys  # noqa: PLC0415
+
+    sfm_mod = pack.nodes_sfm if hasattr(pack, "nodes_sfm") else pack.nodes.nodes_sfm
+    fp = sys.modules["folder_paths"]
+    monkeypatch.setattr(fp, "get_output_directory", lambda: str(tmp_path / "out"), raising=False)
+    monkeypatch.setattr(fp, "get_input_directory", lambda: str(tmp_path / "in"), raising=False)
+    (tmp_path / "in" / "photos").mkdir(parents=True)
+    bars: list[tuple[int, int]] = []
+
+    class Bar:
+        def __init__(self, total: int) -> None:
+            assert total == 4
+
+        def update_absolute(self, done: int, total: int) -> None:
+            bars.append((done, total))
+
+    utils = SimpleNamespace(ProgressBar=Bar)
+    monkeypatch.setattr(sys.modules["comfy"], "utils", utils, raising=False)
+    monkeypatch.setitem(sys.modules, "comfy.utils", utils)
+    node = pack.NODE_CLASS_MAPPINGS["FastforksSfM"]
+    spec = node.INPUT_TYPES()["required"]
+    matchers, retrievals = spec["matcher"][0], spec["retrieval"][0]
+    assert sfm_mod.sfm.DEFAULT_MATCHER in {pack.nodes.model_id(m) for m in matchers}
+    assert retrievals[-1] == sfm_mod.NO_RETRIEVAL
+    com = pack.commercial.NODE_CLASS_MAPPINGS["FastforksSfM"].INPUT_TYPES()["required"]
+    assert set(com["matcher"][0]) <= set(matchers)  # the commercial pack lists a subset
+    assert all("[non-commercial]" not in m for m in com["matcher"][0])
+    assert node.VALIDATE_INPUTS(matcher=matchers[0], retrieval=sfm_mod.NO_RETRIEVAL) is True
+    assert node.VALIDATE_INPUTS(matcher="nonsense-model") != True  # noqa: E712 - a reason, not True
+
+    loaded: list[str] = []
+    monkeypatch.setattr(sfm_mod, "load", lambda label, *_a, **_k: loaded.append(label) or label)
+    seen: dict[str, Any] = {}
+
+    def reconstruct(src: Path, out: Path, **kw: Any) -> Any:
+        seen.update(kw, src=src, out=out)
+        kw["progress"]("retrieval", 0)
+        kw["progress"]("matching", 1)
+        db = SimpleNamespace(images=5, pairs=7, verified=6, seconds={"matching": 1.0})
+        return SimpleNamespace(database=db, models=1, registered=5, points=99, seconds=2.0, model=out / "sparse" / "0")
+
+    monkeypatch.setattr(sfm_mod.sfm, "reconstruct", reconstruct)
+    kw = {
+        "images_folder": "photos",
+        "matcher": matchers[0],
+        "retrieval": sfm_mod.NO_RETRIEVAL,
+        "backend": "auto",
+        "dtype": "auto",
+        "pairs_per_image": 5,
+        "threshold": 4.0,
+        "single_camera": True,
+        "mapper": "global",
+        "filename_prefix": "fastforks/sfm",
+    }
+    path, stats = node().run(**kw)
+    assert loaded == [matchers[0]]  # no retrieval model loaded for "none"
+    assert seen["retrieval"] is None
+    assert seen["matcher"] == matchers[0]
+    assert (seen["mapper"], seen["k"], seen["single_camera"]) == ("global", 5, True)
+    assert seen["src"] == tmp_path / "in" / "photos"
+    assert Path(path) == tmp_path / "out" / "fastforks" / "sfm_00001" / "sparse" / "0"
+    assert json.loads(stats)["registered_images"] == 5
+    assert bars[0] == (0, 4)
+    assert bars[-1] == (4, 4)
+
+    monkeypatch.setattr(
+        sfm_mod.sfm,
+        "reconstruct",
+        lambda *_a, **_k: SimpleNamespace(
+            database=SimpleNamespace(images=3, pairs=3, verified=0), models=0, model=None, seconds=0.0
+        ),
+    )
+    with pytest.raises(ValueError, match="registered no model"):
+        node().run(**kw)
