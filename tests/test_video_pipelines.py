@@ -363,6 +363,15 @@ def test_anonymize_blurs_a_face_sliver_at_the_border_with_the_face_cell_size() -
     assert out.images[0, :, 26:38, 0:4].float().std(dim=(1, 2)).mean() < 0.5 * before
 
 
+def test_anonymize_video_holds_flickering_and_weak_faces() -> None:
+    """A face seen every other frame, or only at a score just above `score_threshold`, is held in the frames between."""
+    video = _video(10)
+    flicker = pose.anonymize(video, faces=_FaceRows(lambda t: [(_FACE, 0.9)] if t % 2 else []), video=True)
+    assert [bool(m[32, 50]) for m in flicker.mask[1:]] == [True] * 9
+    weak = pose.anonymize(video, faces=_FaceRows(lambda t: [(_FACE, 0.55)] if t < 5 else []), video=True)
+    assert [bool(m[32, 50]) for m in weak.mask] == [True] * 10
+
+
 def test_anonymize_single_image_and_bad_options() -> None:
     image = _video(1)[0]
     out = pose.anonymize(image, faces=_Faces())
