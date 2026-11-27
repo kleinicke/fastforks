@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import importlib
 import json
+import weakref
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -13,6 +15,7 @@ import torch.nn.functional as tf
 from PIL import Image
 
 from fastforks._core.errors import InputError
+from fastforks._core.image import to_rgb_batch
 from fastforks.retrieval import curate
 from fastforks.retrieval.curate import _outliers
 
@@ -73,6 +76,27 @@ def test_curate_finds_duplicates_and_outliers(tmp_path: Path) -> None:
     assert int(cur.keep.sum()) == len(cur.paths) - 3
     assert {cur.paths[i] for i in cur.outliers} == outliers
     assert torch.allclose(cur.embeddings.norm(dim=1), torch.ones(len(cur.paths)))
+
+
+def test_curate_keeps_one_full_size_image_at_a_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A batch of 24 MP photos as full-size float tensors would need ~9 GB: each is resized right after decoding."""
+    mod = importlib.import_module("fastforks.retrieval.curate")  # the package attribute is the function
+    root, _, _ = _folder(tmp_path)
+    alive: list[weakref.ref] = []
+
+    def decode(image: object, device: torch.device) -> torch.Tensor:
+        x = to_rgb_batch(image, device)
+        alive.append(weakref.ref(x))
+        return x
+
+    class _Counting(_Embed):
+        def __call__(self, x: torch.Tensor, size: tuple[int, int]) -> SimpleNamespace:
+            assert sum(r() is not None for r in alive) <= 1
+            return super().__call__(x, size)
+
+    monkeypatch.setattr(mod, "to_rgb_batch", decode)
+    cur = curate(root, model=_Counting(), duplicate=0.98, k=5, device="cpu", batch=16)
+    assert len(alive) == len(cur.paths)
 
 
 def test_curate_save_never_overwrites(tmp_path: Path) -> None:
