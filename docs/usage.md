@@ -674,6 +674,26 @@ bitwise equal between calls and processes, except portable CoEx and Fast-ACVNet 
 single pixels; set `torch.backends.cudnn.deterministic = True` to remove them, at about 5 % speed). Batched calls can
 differ from single calls in the last bits.
 
+## Video stabilisation
+
+`flow.stabilize` steadies a shaky video: optical flow between consecutive frames gives the camera motion, the
+camera path is smoothed over time and every frame is warped onto the smooth path.
+
+```python
+from fastforks import flow
+
+out = flow.stabilize("clip/frames")  # a folder of frames, a list of images or a [T, 3, H, W] batch
+out.frames  # [T, 3, H, W] uint8, the steady video at the input size
+out.zoom, out.warps  # the fixed zoom that hides the borders, [T, 3, 3] output pixel -> input pixel
+```
+
+`smoothing` is the Gaussian width in frames (default 15; larger is steadier but needs more crop).
+`max_crop=0.1` allows a zoom of up to 1 / 0.9 to hide the moving borders; where the smooth path would need more,
+it is pulled towards the shaky one. `max_crop=None` keeps the full correction and leaves black borders (`out.mask`).
+`motion="similarity"` (shift, roll, zoom) is the robust default; `"affine"` and `"homography"` also follow
+perspective changes. Pairs without a clear camera motion (cuts, frames filled by a moving object) count as still,
+with a warning. Rolling-shutter wobble is not corrected. The default flow model is `neuflow-v2` (Apache-2.0).
+
 ## Several GPUs
 
 `portable` runs on any device: `stereo.load(..., device="cuda:1")`. `kernels` uses one CUDA device per process (the

@@ -24,6 +24,7 @@ class fastforks.features._api.FeaturesModel(fastforks._core.model.Model)
 class fastforks.features._api.FeaturesResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.flow._api.FlowModel(fastforks._core.model.Model)
 class fastforks.flow._api.FlowResult(fastforks._core.outputs.NumpyOutputs)
+class fastforks.flow.stabilize.StabilizedVideo(builtins.object)
 class fastforks.interpolation._api.InterpolationModel(fastforks._core.model.Model)
 class fastforks.interpolation._api.InterpolationResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.matching._api.MatchingModel(fastforks._core.model.Model)
@@ -230,6 +231,7 @@ def fastforks.flow._api.FlowResult.save(self, path: 'str | os.PathLike[str]') ->
 def fastforks.flow.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.flow.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.flow._api.FlowModel
 def fastforks.flow.model_card(model: 'str') -> 'ModelCard'
+def fastforks.flow.stabilize(frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path', *, smoothing: 'float' = 15.0, max_crop: 'float | None' = 0.1, motion: 'Motion' = 'similarity', flow: 'str | FlowModel' = 'neuflow-v2', max_size: 'int | None' = 960, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'StabilizedVideo'
 def fastforks.interpolation._api.InterpolationModel.__call__(self, image1: 'ImageLike', image2: 'ImageLike', *, timestep: 'float' = 0.5) -> 'InterpolationResult'
 def fastforks.interpolation._api.InterpolationModel.module(self) -> 'torch.nn.Module'
 def fastforks.interpolation._api.InterpolationResult.save(self, path: 'str | os.PathLike[str]') -> 'None'
@@ -526,6 +528,13 @@ field fastforks.flow._api.FlowResult.backend: Backend
 field fastforks.flow._api.FlowResult.flow: torch.Tensor
 field fastforks.flow._api.FlowResult.model: str
 field fastforks.flow._api.FlowResult.options: Mapping[str, Any]
+field fastforks.flow.stabilize.StabilizedVideo.frames: torch.Tensor
+field fastforks.flow.stabilize.StabilizedVideo.inliers: torch.Tensor
+field fastforks.flow.stabilize.StabilizedVideo.mask: torch.Tensor
+field fastforks.flow.stabilize.StabilizedVideo.path: torch.Tensor
+field fastforks.flow.stabilize.StabilizedVideo.smoothed: torch.Tensor
+field fastforks.flow.stabilize.StabilizedVideo.warps: torch.Tensor
+field fastforks.flow.stabilize.StabilizedVideo.zoom: float
 field fastforks.interpolation._api.InterpolationResult.backend: Backend
 field fastforks.interpolation._api.InterpolationResult.frame: torch.Tensor
 field fastforks.interpolation._api.InterpolationResult.model: str
@@ -836,6 +845,7 @@ name fastforks.features.FeaturesModel = class fastforks.features._api.FeaturesMo
 name fastforks.features.FeaturesResult = class fastforks.features._api.FeaturesResult
 name fastforks.flow.FlowModel = class fastforks.flow._api.FlowModel
 name fastforks.flow.FlowResult = class fastforks.flow._api.FlowResult
+name fastforks.flow.StabilizedVideo = class fastforks.flow.stabilize.StabilizedVideo
 name fastforks.interpolation.InterpolationModel = class fastforks.interpolation._api.InterpolationModel
 name fastforks.interpolation.InterpolationResult = class fastforks.interpolation._api.InterpolationResult
 name fastforks.matching.AbsolutePose = class fastforks.matching.absolute_pose.AbsolutePose
