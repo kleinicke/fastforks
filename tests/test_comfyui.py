@@ -726,8 +726,17 @@ def test_pack_metadata() -> None:
     assert "sys_platform == 'darwin'" in mlx  # Apple silicon only: the line installs nothing elsewhere
     # the packs call API of this version (`registry.allow_noncommercial`, `device="mlx"`): no older core satisfies;
     # MLX (the `mlx` backends, and what `auto` picks on a Mac) as fastforks-core's `mlx` extra asks for it
-    assert meta["comfyui"]["project"]["dependencies"] == [f"fastforks>={core}", mlx]
-    assert meta["comfyui-commercial"]["project"]["dependencies"] == [f"fastforks-core[timm,transformers]>={core}", mlx]
+    deps = meta["comfyui"]["project"]["dependencies"]
+    assert [deps[0], deps[-1]] == [f"fastforks>={core}", mlx]
+    # the SfM node (pycolmap: wheels for Windows / Linux x86_64 and macOS arm64 only) and the Volume node (nibabel)
+    extra = deps[1:-1]
+    assert [e.split(">=")[0] for e in extra] == ["pycolmap", "nibabel"]
+    assert all(sys_platform in extra[0] for sys_platform in ("win32", "linux", "darwin")), extra[0]
+    assert meta["comfyui-commercial"]["project"]["dependencies"] == [
+        f"fastforks-core[timm,transformers]>={core}",
+        *extra,
+        mlx,
+    ]
     assert {m["project"]["version"] for m in meta.values()} == {core}
     assert meta["comfyui-commercial"]["tool"]["comfy"]["DisplayName"].endswith("(commercial use)")
     assert meta["comfyui-commercial"]["tool"]["comfy"]["includes"] == ["fastforks_comfyui", "example_workflows"]
