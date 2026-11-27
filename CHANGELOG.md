@@ -139,6 +139,11 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
   recall 0.950 vs 0.931 (low overlap 0.917 vs 0.867), median translation error 0.009 vs 0.022 voxels, 0.16 vs
   1.01 s per pair (6.4x faster). On the CPU (8 threads) it is 2.9x slower than Open3D (2.17 vs 0.75 s)
   (`results/2026-11-27_registration_vs_open3d.md` in the development repo).
+- `tools/eval_pose_eth3d.py`: relative and absolute pose on real ETH3D photos (216 wide-baseline pairs, RoMa v2
+  matches, 3D points from the laser scans). `matching.estimate_pose` vs PoseLib 2.0.5: AUC@1/5 88.3 / 97.1 vs
+  88.9 / 97.3 (OpenCV RANSAC 72.9 / 93.3, MAGSAC++ 77.9 / 94.2), 0.056 ms per pair batched and 1.7 ms single vs
+  22.8 ms; `estimate_absolute_pose` 93.0 / 98.6 vs 93.5 / 98.7 (OpenCV 92.3 / 98.5), 0.016 vs 5.3 ms
+  (`results/2026-11-27_pose_eth3d.md` in the development repo).
 
 ### Document scanner and codes
 
