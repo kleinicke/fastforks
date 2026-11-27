@@ -7,9 +7,12 @@ Results: `results/2026-11-27_comfyui_validation*.md`, `results/2026-11-27_comfyu
 ## Open before a release
 
 - Real ComfyUI run per platform: `comfyui-platform-tests.md` (Windows, macOS untested; Linux with a real ComfyUI too).
-- Kernel binaries not on HF yet (uploads wait for release prep): `vol_norm` (Volume; 17 `test_volume` tests fail on a
-  machine without it), `raft_flow` (NeuFlow v2) and the `stereo_warp` / vggt-omega sm_120 fatbins. `auto` falls back to
-  portable; the 17 failing tests must be skipped or the binaries uploaded before the full suite is run.
+- Kernel binaries not on HF yet: the 17 libraries whose manifests changed since v0.3.0 (`tools/check_urls.py
+  --kernels`: affine_silu, cfnet_volume, dpt_resize, ema_warp, gimm_splat, gmflow, group_silu, nafnet_gate, nf4,
+  omni_cg, raft_flow, shift_windows, sr_norm, stereo_warp, tapnext_state, vggt_omega, vol_norm; 7 targets each). All
+  119 files are built locally, byte-identical to the manifests, sm_120 goldens pass
+  (`results/2026-11-28_kernels_local.md`); upload with that folder's `upload_kernels.py` (add-only) once the
+  maintainer OKs it. Until then `auto` runs those families portable and 17 `test_volume` tests fail without `vol_norm`.
 - Not run: six TotalSegmentator volume models (weights not cached) and marigold-v2-depth (9 GB, over the 8 GB cap).
 - Library risks from the reviews (`results/2026-11-27_pipelines_review1.md`, `_review2.md`): `stitch` multiband memory at
   the 64 MP limit (~5-6 GB estimated, not measured); EXIF orientation not applied; `measure` height is biased by depth
@@ -21,9 +24,8 @@ Results: `results/2026-11-27_comfyui_validation*.md`, `results/2026-11-27_comfyu
   document scanner (#7) deferred (no UVDoc / PP-LCNet ports).
 - Video, locate and effect nodes (pipelines 3a, 3b, 4; reviews in `results/2026-11-27_pipelines_review3a.md`,
   `_review3b.md`, `_review4.md`):
-  - Missing kernel binaries: `msda` (Grounding DINO), `pose_warp` (RTMPose), `box_nms` (RetinaFace) are not on HF and
-    were not built for this tree, so the video nodes ran portable fp16 and their speeds are a floor; build, upload and
-    re-measure at release prep.
+  - `msda` (Grounding DINO), `pose_warp` (RTMPose), `box_nms` (RetinaFace) are on HF (unchanged since v0.3.0); the
+    earlier portable-only runs had an empty offline cache. Kernels vs portable: `results/2026-11-28_kernels_local.md`.
   - Anonymize faces is best effort, not a guarantee. WIDER FACE val, share of faces masked >= 90 %: easy 0.891, medium
     0.869, hard 0.695, 10-16 px faces 0.48 (RetinaFace R50). No licence-plate detector exists. Profile faces and real
     video flicker were not measured. The docs and node tooltip say so.
