@@ -20,6 +20,11 @@ Fits on points and depth maps (plain PyTorch, any device)::
     plane = g.fit_plane(cloud, threshold=0.01)  # RANSAC + PCA: plane.normal, plane.offset, plane.inliers
     box = g.oriented_box(cloud, mask=object_mask, up=plane.normal)  # box.center, .axes, .size, .corners()
     X = g.triangulate(tracks, projections)  # DLT: [V, N, 2] pixels, [V, 3, 4] cameras K [R | t] -> [N, 3]
+
+Uncalibrated pairs (no intrinsics, used by `stereo.from_photos`)::
+
+    H1, H2, size, mirrored = g.rectify_uncalibrated(F, inliers1, inliers2, (h, w))  # Hartley's method
+    left, right = g.warp_homography(img1, H1, size), g.warp_homography(img2, H2, size)
 """
 
 from fastforks.stereo.geometry.calib import read_calib
@@ -50,6 +55,7 @@ from fastforks.stereo.geometry.fit import (
     triangulate,
     umeyama,
 )
+from fastforks.stereo.geometry.homography import rectify_uncalibrated, warp_homography
 from fastforks.stereo.geometry.ply import write_las, write_ply
 from fastforks.stereo.geometry.rectify import Rectification, rectify
 from fastforks.stereo.geometry.rig import PointCloud, RectifiedRig, StereoRig
@@ -82,8 +88,10 @@ __all__ = [
     "oriented_box",
     "read_calib",
     "rectify",
+    "rectify_uncalibrated",
     "triangulate",
     "umeyama",
+    "warp_homography",
     "write_las",
     "write_ply",
 ]
