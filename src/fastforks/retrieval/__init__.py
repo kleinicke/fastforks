@@ -11,7 +11,7 @@ scores, index = retrieval.top_k(desc[:5], desc, k=10)  # the 10 most similar dat
 pairs = retrieval.pairs(desc, k=20)  # [P, 2] image pairs to match (each image with its 20 nearest)
 ```
 
-`curate` groups the near-duplicates of an image folder and finds its outliers (SigLIP 2 embeddings; never deletes).
+`curate` groups the near-duplicates of an image folder and finds its outliers (DINOv2 embeddings; never deletes).
 """
 
 from fastforks._core.arguments import renamed_attributes
