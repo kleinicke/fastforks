@@ -52,6 +52,7 @@ MIN_POSE_INLIERS = 12  # fewer inlier 2D-3D matches and the pose is not trusted 
 GUESS_FOCAL = 1.2  # focal length of a camera without intrinsics, times the long side (hloc / COLMAP's default)
 FOCAL_SCALES = 2 ** (np.arange(-9, 9) / 8)  # without K: tried on the start focal (0.46 to 2.2 x, 9 % steps)
 _FOCAL_HALVINGS = 4  # then around the best in steps of 4.4, 2.2, 1.1 and 0.55 %
+_MODEL_FOCAL_MARGIN = 0.05  # the model camera's focal is kept within this MSAC cost of the best (real: <= 2 %)
 _ASPECT_TOL = 0.01
 _CHUNK = 1024
 
@@ -413,6 +414,8 @@ def _focal_search(  # noqa: PLR0913, PLR0917 - the matches, the start camera and
 
     `FOCAL_SCALES` times the start (ties: the one nearest it), then steps around the best halved `_FOCAL_HALVINGS`
     times. Exact for a centre crop or zoom: the principal point and the distortion (in normalised coordinates) stay.
+    A model camera's own focal is kept unless its cost is more than `_MODEL_FOCAL_MARGIN` above the best (noise moved
+    the minimum by up to 1.6 % on photos of the model camera; a zoom of 1.2 costs 59 % or more).
     """
     tried: dict[float, tuple[bool, np.ndarray, np.ndarray, np.ndarray, float]] = {}
 
@@ -432,6 +435,8 @@ def _focal_search(  # noqa: PLR0913, PLR0917 - the matches, the start camera and
         new = [best / step, best * step]
         trial(new)
         best = min([best, *new], key=lambda s: tried[s][4])  # the first of equals: no drift on ties
+    if camera is not None and tried[1.0][4] <= (1 + _MODEL_FOCAL_MARGIN) * tried[best][4]:
+        best = 1.0  # a calibrated model camera wins unless clearly worse (the cost is flat within ~2 %)
     return k * np.array([best, best, 1.0]), tried[best]
 
 
