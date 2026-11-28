@@ -369,13 +369,15 @@ class DepthModel(core.Model):
         if p.ndim != _MAP_DIMS + 1 or p.shape[0] not in {1, batch} or min(p.shape[-2:]) < 1:
             msg = f"prompt_depth must be [h, w] or [{batch}, h, w], got shape {tuple(p.shape)}"
             raise InputError(msg)
-        p = p.to(self._device)
+        host = self._device is arrays.HOST  # an array runner (MLX): the prompt stays on the CPU as NumPy
+        p = p if host else p.to(self._device)
         if not self._runner.prompt_sparse and not bool(
             torch.isfinite(p).all() & (p.amin() > 0)
         ):  # one sync, as the other input checks
             msg = "prompt_depth must be finite and positive (metres); fill missing LiDAR pixels before the call"
             raise InputError(msg)
-        return p.expand(batch, -1, -1)[:, None].contiguous()  # [B, 1, h, w]
+        p = p.expand(batch, -1, -1)[:, None].contiguous()  # [B, 1, h, w]
+        return cast("torch.Tensor", p.numpy()) if host else p
 
     def _intrinsics(self, k: ArrayLike | None, batch: int) -> torch.Tensor | None:
         use = self._runner.intrinsics
@@ -432,6 +434,8 @@ def bench_inputs(model: DepthModel, size: BenchSize) -> BenchInputs:
 
 def synthetic_prompt(h: int, w: int, device: torch.device | str) -> torch.Tensor:
     """A smooth positive depth prompt `[h // 8, w // 8]` in metres (the LiDAR-like 1/8-resolution map)."""
+    if device is arrays.HOST:
+        device = "cpu"
     y = torch.linspace(0, 1, max(h // 8, 1), device=device)[:, None]
     x = torch.linspace(0, 1, max(w // 8, 1), device=device)[None]
     return 1.5 + 2.0 * y + 1.0 * x + 0.3 * torch.sin(9 * x + 5 * y)
