@@ -96,6 +96,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - RetinaFace: `retinaface-mobilenet0.25`, `retinaface-resnet50`
   - RF-DETR Keypoint: `rf-detr-keypoint-preview`
   - RTMO: `rtmo-l`, `rtmo-m`, `rtmo-s`, `rtmo-t`
+  - Sapiens2 pose: `sapiens2-pose-0.4b [licence unclear]`, `sapiens2-pose-1b [licence unclear]`
   - ViTPose / ViTPose++: `vitpose-base`, `vitpose-base-simple`, `vitpose-plus-base`, `vitpose-plus-huge`, `vitpose-plus-large`, `vitpose-plus-small`
   - YuNet: `yunet-n`, `yunet-s`
 - **Interpolate frames**:

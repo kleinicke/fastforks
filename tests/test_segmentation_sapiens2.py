@@ -7,7 +7,7 @@ import math
 import torch
 import torch.nn.functional as F
 
-from fastforks.segmentation.models.sapiens2.model import _inorm_silu_
+from fastforks.segmentation.models.sapiens2.model import inorm_silu_
 from fastforks.segmentation.models.sapiens2.net import EXTRA_TOKENS, Arch, Sapiens2, apply_rope, kv_heads, rope_tables
 
 TINY = Arch(embed_dim=64, depth=18, num_heads=4, grid=(3, 2), deconv=(16, 8, 8, 4), convs=(4, 4), num_classes=5)
@@ -42,7 +42,7 @@ def test_rope_keeps_extra_tokens_and_norms() -> None:
 def test_fused_instance_norm_silu() -> None:
     x = torch.randn(2, 8, 5, 7) * 3 + 1
     want = F.silu(F.instance_norm(x, eps=1e-5))
-    torch.testing.assert_close(_inorm_silu_(x.clone()), want, atol=1e-5, rtol=1e-5)
+    torch.testing.assert_close(inorm_silu_(x.clone()), want, atol=1e-5, rtol=1e-5)
 
 
 def test_network_shapes_and_state_dict_names() -> None:

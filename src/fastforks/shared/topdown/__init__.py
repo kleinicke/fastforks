@@ -1,4 +1,4 @@
-"""mmpose's top-down person crop, shared by the top-down pose families (RTMPose, HRNet).
+"""mmpose's top-down person crop, shared by the top-down pose families (RTMPose, HRNet, Sapiens2).
 
 Per person box (`x0, y0, x1, y1`), `GetBBoxCenterScale` + `TopdownAffine`: the box centre, its size x 1.25 with the
 shorter side widened to the network's aspect; output pixel `(u, v)` samples
@@ -40,6 +40,15 @@ FLIP = {  # fixed: the label sets' keypoint order
         *range(90, 83, -1), *range(95, 90, -1), *range(100, 95, -1), 103, 102, 101, 105, 104,
     ),
     "ap10k-17": (1, 0, 2, 3, 4, 8, 9, 10, 5, 6, 7, 14, 15, 16, 11, 12, 13),
+    "goliath-308": (  # body, feet, right / left hand, face (sapiens2 keypoints308 dataset meta)
+        0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 18, 19, 20, 15, 16, 17, *range(42, 63), *range(21, 42),
+        64, 63, 66, 65, 68, 67, *range(69, 78), *range(87, 92), 93, 92, 95, 94, *range(78, 83), 84, 83, 86, 85,
+        *range(120, 144), *range(96, 120), *range(161, 178), *range(144, 161), 178, 179, 181, 180, 185, 186, 187,
+        182, 183, 184, 189, 188, 190, 191, 193, 192, 195, 194, *range(199, 195, -1), *range(203, 199, -1), 205, 204,
+        206, 207, 209, 208, 211, 210, *range(215, 211, -1), *range(219, 215, -1), *range(246, 272), *range(220, 246),
+        281, *range(286, 281, -1), 289, 288, 287, 272, *range(277, 272, -1), 280, 279, 278, 299,
+        *range(304, 299, -1), 307, 306, 305, 290, *range(295, 290, -1), 298, 297, 296,
+    ),
 }
 # fmt: on
 
