@@ -180,8 +180,7 @@ class _MlxPortable(Runner):
         """Build the MLX network from the conversion cache (the checkpoint only on a miss); no PyTorch one kept."""
         super().__init__(ctx)
         from fastforks._core.mlx import converted  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
+        from fastforks.shared import mlx_foundationstereo as mlx_net  # noqa: PLC0415 - imports mlx
 
         run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))  # `mlx_wrap.port` builds this in float32
         prm = ctx.params

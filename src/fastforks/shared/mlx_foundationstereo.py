@@ -1,4 +1,7 @@
-"""FoundationStereo on Apple MLX: hand-written channels-last forward of `net.inference.forward_fast` (one pair).
+"""FoundationStereo on Apple MLX: hand-written channels-last forward of `inference.forward_fast` (one pair).
+
+The `foundationstereo` family's network (`stereo.models.foundationstereo.net.inference`); `c_foundationstereo`
+subclasses its `Engine` for NVIDIA TAO's variant.
 
 Pieces (NHWC maps, NDHWC volumes):
 - features: the DINOv2 + DPT trunk of `shared.depth_anything_v2.mlx_net` (through `output_conv1`) and an EdgeNeXt-small
@@ -274,13 +277,25 @@ F32 = mx.float32
 LN_EPS = 1e-6  # EdgeNeXt's layer norms
 SA_EPS = 1e-5  # the disparity transformer's
 STRIP_MB = 256  # full-resolution volume rows per strip: about this many MB of a 28-channel volume
+VOLUME_MB = 64  # strips of the long full-resolution chains (`volume`, hourglass tail, classifier): ~13 live
+SEQ_CHUNK = 1 << 11  # disparity-transformer sequences per evaluated chunk (TAO: 2048 x 4 x 104^2 fp32 scores ~ 350 MB)
 
 
 def apply(p: P, k: str, x: mx.array, stride: int = 1, padding: int | tuple[int, ...] | None = None) -> mx.array:
-    """A 2-D or 3-D convolution with its bias ('same' padding unless given)."""
+    """A 2-D or 3-D convolution with its bias ('same' padding unless given).
+
+    2-D outputs of a ragged width (28) are computed padded to a multiple of 16 and cut: MLX's implicit GEMM is about
+    twice as fast on them (full-resolution volume, float16: (17, 1) 64 -> 34 ms, 3x3 44 -> 19 ms; 3x3x3 unchanged).
+    """
     w = p[k + ".w"]
     pad = tuple(n // 2 for n in w.shape[1:-1]) if padding is None else padding
-    return (mx.conv3d if w.ndim == 5 else mx.conv2d)(x, w, stride=stride, padding=pad) + p[k + ".b"]  # noqa: PLR2004
+    if w.ndim == 5:  # noqa: PLR2004
+        return mx.conv3d(x, w, stride=stride, padding=pad) + p[k + ".b"]
+    co = w.shape[0]
+    if co >= 16 and co % 16:  # noqa: PLR2004
+        w = mx.pad(w, [(0, -co % 16), (0, 0), (0, 0), (0, 0)])
+        return mx.conv2d(x, w, stride=stride, padding=pad)[..., :co] + p[k + ".b"]
+    return mx.conv2d(x, w, stride=stride, padding=pad) + p[k + ".b"]
 
 
 def _dw(p: P, k: str, x: mx.array) -> mx.array:
@@ -454,6 +469,21 @@ def transformer(p: P, x: mx.array, *, standard: bool = False) -> mx.array:
     """
     b, d, h, w, c = x.shape
     t = x.transpose(0, 2, 3, 1, 4).reshape(b * h * w, d, c) + p["pe.table"][:d].astype(x.dtype)
+    if t.shape[0] > SEQ_CHUNK:  # the sequences are independent: chunks through all layers, each evaluated
+        outs = []
+        for a in range(0, t.shape[0], SEQ_CHUNK):
+            y = _sa_layers(p, t[a : a + SEQ_CHUNK], standard=standard)
+            mx.eval(y)
+            outs.append(y)
+        t = mx.concatenate(outs)
+    else:
+        t = _sa_layers(p, t, standard=standard)
+    return t.reshape(b, h, w, d, c).transpose(0, 3, 1, 2, 4)
+
+
+def _sa_layers(p: P, t: mx.array, *, standard: bool) -> mx.array:
+    """The transformer's 4 layers of `[N, D, C]` sequences (position embedding added)."""
+    _, d, c = t.shape
     hd = c // 4
     for i in range(4):
         k = f"hg.sa{i}."
@@ -464,9 +494,20 @@ def transformer(p: P, x: mx.array, *, standard: bool = False) -> mx.array:
             qkv = qkv.reshape(t.shape[0], d, 3, 4, hd)
             q, kk, v = qkv[:, :, 0], qkv[:, :, 1], qkv[:, :, 2]
         o = attention(q, kk, v, scale=hd**-0.5).reshape(t.shape)
-        t = _ln(p, k + "n1", t + lin(p, k + "out", o), SA_EPS)
-        t = _ln(p, k + "n2", t + lin(p, k + "l2", _gelu(lin(p, k + "l1", t))), SA_EPS)
-    return t.reshape(b, h, w, d, c).transpose(0, 3, 1, 2, 4)
+        t = _add_ln(t, lin(p, k + "out", o), p[k + "n1.w"], p[k + "n1.b"])
+        t = _add_ln(t, lin(p, k + "l2", _gelu(lin(p, k + "l1", t))), p[k + "n2.w"], p[k + "n2.b"])
+    return t
+
+
+@mx.compile
+def _add_ln(x: mx.array, y: mx.array, w: mx.array, b: mx.array) -> mx.array:
+    """`LayerNorm(x + y)` with float32 statistics.
+
+    `mx.fast.layer_norm` is ~20x slower at C = 28 (350 vs 31 ms over 2.4M tokens).
+    """
+    u = (x + y).astype(F32)
+    d = u - u.mean(-1, keepdims=True)
+    return (d * mx.rsqrt((d * d).mean(-1, keepdims=True) + SA_EPS)).astype(x.dtype) * w + b
 
 
 def _up4(x: mx.array, axis: int) -> mx.array:
@@ -511,10 +552,28 @@ def hourglass_tail(p: P, conv1: mx.array, xp: mx.array, r0: int, r1: int, *, sta
     return _reduced(p, "hg.out2", _reduced(p, "hg.out1", y + up))
 
 
+def logits(p: P, x: mx.array) -> mx.array:
+    """`classifier`'s last 7x7x7 convolution (one output) of `[1, D, h, W, C]`: float32 `[1, D, h, W]`.
+
+    One 2-D convolution of the D slices with an output per depth tap, the taps summed shifted along D (float32):
+    `mx.conv3d` with one output is ~10x slower (104x128x184, 14 channels: 344 -> 30 ms).
+    """
+    _, d, h, wd, c = x.shape
+    w = p["cls.2.w"]  # [1, kd, kh, kw, C]
+    kd, kh, kw = w.shape[1:4]
+    y = mx.conv2d(x.reshape(d, h, wd, c), w[0], padding=(kh // 2, kw // 2)).astype(F32)  # [D, h, W, kd]
+    pd = kd // 2
+    y = mx.pad(y, [(pd, pd), (0, 0), (0, 0), (0, 0)])
+    out = y[0:d, :, :, 0]
+    for a in range(1, kd):
+        out = out + y[a : a + d, :, :, a]
+    return (out + p["cls.2.b"].astype(F32))[None]
+
+
 def classify(p: P, comb: mx.array) -> mx.array:
     """`classifier` + softmax over disparities + regression: `[1, D, h, W, C]` -> float32 `[1, h, W, 1]`."""
     y = res3(p, "cls.1", leaky(apply(p, "cls.0", comb)))
-    c = apply(p, "cls.2", y)[..., 0].astype(F32)  # [1, D, h, W]
+    c = logits(p, y)  # [1, D, h, W]
     prob = mx.softmax(c, axis=1)
     dv = mx.arange(c.shape[1], dtype=F32).reshape(1, -1, 1, 1)
     return (prob * dv).sum(axis=1)[..., None]
@@ -635,8 +694,10 @@ def resize_hw(h: int, w: int, divider: int = 112, most: int = 1344) -> tuple[int
     return hr, wr
 
 
-def strips(n: int, rows: int) -> list[tuple[int, int]]:
-    """`[start, end)` row strips of `rows` covering `n`."""
+def strips(n: int, rows: int, *, even: bool = False) -> list[tuple[int, int]]:
+    """`[start, end)` row strips of `rows` covering `n` (`even`: as many, of equal height)."""
+    if even:
+        rows = -(-n // -(-n // rows))
     return [(a, min(n, a + rows)) for a in range(0, n, rows)]
 
 
@@ -670,9 +731,9 @@ class Engine:
             self.tables = {(h0, w0): mx.array(dinov2_table(self.cls, self.pos, self.bias, h0, w0)).astype(self.dtype)}
         return self.tables[h0, w0]
 
-    def rows(self, w: int) -> int:
-        """Rows of a full-resolution volume strip."""
-        return max(8, STRIP_MB * 2**20 // (28 * self.depth * w * self.dtype.size))
+    def rows(self, w: int, mb: int | None = None) -> int:
+        """Rows of a full-resolution volume strip of about `mb` (default `STRIP_MB`) MB."""
+        return max(8, (mb or STRIP_MB) * 2**20 // (28 * self.depth * w * self.dtype.size))
 
     # ---------------------------------------------------------------------------------------------- stages
     def features(self, x: mx.array, table: mx.array) -> list[mx.array]:
@@ -697,7 +758,7 @@ class Engine:
         h, w = fl.shape[1:3]
         g = gate(p, "vol.att", fl)
         outs = []
-        for h0, h1 in strips(h, self.rows(w)):
+        for h0, h1 in strips(h, self.rows(w, VOLUME_MB), even=True):
             a, b = max(0, h0 - 5), min(h, h1 + 5)
             v = stem_volume(p, gl[:, a:b], gr[:, a:b], left[:, a:b], right[:, a:b], depth)[:, :, h0 - a : h1 - a]
             v = v * g[:, :, h0:h1]
@@ -725,7 +786,7 @@ class Engine:
             xp = transformer(p, xp)
         mx.eval(conv1, xp)
         outs = []
-        for h0, h1 in strips(h, rows):
+        for h0, h1 in strips(h, self.rows(w, VOLUME_MB), even=True):
             r0, r1 = max(0, h0 - 2), min(h, h1 + 2)
             y = hourglass_tail(p, conv1, xp, r0, r1, standard=self.tao)[:, :, h0 - r0 : h1 - r0]
             mx.eval(y)
@@ -745,7 +806,7 @@ class Engine:
         """`classifier_strips`: float32 `[1, H, W, 1]` (halo 6)."""
         _, _, h, w, _ = comb.shape
         outs = []
-        for h0, h1 in strips(h, self.rows(w)):
+        for h0, h1 in strips(h, self.rows(w, VOLUME_MB), even=True):
             a, b = max(0, h0 - 6), min(h, h1 + 6)
             y = classify(self.p, comb[:, :, a:b])[:, h0 - a : h1 - a]
             mx.eval(y)

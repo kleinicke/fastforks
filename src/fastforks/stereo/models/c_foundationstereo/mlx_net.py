@@ -1,4 +1,4 @@
-"""C-FoundationStereo (TAO, arch "fs") on Apple MLX: `foundationstereo.mlx_net` with TAO's differences.
+"""C-FoundationStereo (TAO, arch "fs") on Apple MLX: `shared.mlx_foundationstereo` with TAO's differences.
 
 TAO's FoundationStereo is the research network with:
 - instance norms (no affine) where upstream folds batch norms: `corr_stem`'s 3x3x3 convolution, `classifier`'s first
@@ -15,8 +15,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from fastforks._core.mlx import mx
+from fastforks.shared import mlx_foundationstereo as fs
 from fastforks.shared.igev_blocks.mlx_blocks import leaky
-from fastforks.stereo.models.foundationstereo import mlx_net as fs
 
 if TYPE_CHECKING:
     import torch
@@ -81,9 +81,9 @@ class Engine(fs.Engine):
         gl, gr = fs.gnorm(fl), fs.gnorm(fr)
         left, right = fs.lin(p, "vol.left", fl), fs.lin(p, "vol.right", fr)
         h, w = fl.shape[1:3]
-        rows = self.rows(w)
+        rows = self.rows(w, fs.VOLUME_MB)
         pre, parts = [], []
-        for h0, h1 in fs.strips(h, rows):
+        for h0, h1 in fs.strips(h, rows, even=True):
             a, b = max(0, h0 - 1), min(h, h1 + 1)
             v = fs.gwc_volume(gl[:, a:b], gr[:, a:b], depth, fs.GROUPS).astype(left.dtype) @ p["vol.gwc"]
             rp = mx.pad(right[:, a:b], [(0, 0), (0, 0), (depth - 1, 0), (0, 0)])
@@ -97,7 +97,7 @@ class Engine(fs.Engine):
         pre = mx.concatenate(pre, axis=2) if len(pre) > 1 else pre[0]
         g = fs.gate(p, "vol.att", fl, inst=True)
         outs = []
-        for h0, h1 in fs.strips(h, rows):
+        for h0, h1 in fs.strips(h, rows, even=True):
             a, b = max(0, h0 - 4), min(h, h1 + 4)
             y = leaky(((pre[:, :, a:b].astype(F32) - mean) * rs).astype(pre.dtype))
             y = fs.res3(p, "stem3.2", fs.res3(p, "stem3.1", y))[:, :, h0 - a : h1 - a] * g[:, :, h0:h1]
@@ -125,9 +125,9 @@ class Engine(fs.Engine):
         """`classifier`: pass 1 its first convolution (halo 1), pass 2 the instance norm and the rest (halo 5)."""
         p = self.p
         _, _, h, w, _ = comb.shape
-        rows = self.rows(w)
+        rows = self.rows(w, fs.VOLUME_MB)
         pre, parts = [], []
-        for h0, h1 in fs.strips(h, rows):
+        for h0, h1 in fs.strips(h, rows, even=True):
             a, b = max(0, h0 - 1), min(h, h1 + 1)
             y = fs.apply(p, "cls.0", comb[:, :, a:b])[:, :, h0 - a : h1 - a]
             part = _part(y)
@@ -137,10 +137,10 @@ class Engine(fs.Engine):
         mean, rs = _merge(parts)
         pre = mx.concatenate(pre, axis=2) if len(pre) > 1 else pre[0]
         outs = []
-        for h0, h1 in fs.strips(h, rows):
+        for h0, h1 in fs.strips(h, rows, even=True):
             a, b = max(0, h0 - 5), min(h, h1 + 5)
             y = leaky(((pre[:, :, a:b].astype(F32) - mean) * rs).astype(pre.dtype))
-            c = fs.apply(p, "cls.2", fs.res3(p, "cls.1", y))[..., 0].astype(F32)  # [1, D, rows, W]
+            c = fs.logits(p, fs.res3(p, "cls.1", y))  # [1, D, rows, W]
             prob = mx.softmax(c, axis=1)
             dv = mx.arange(c.shape[1], dtype=F32).reshape(1, -1, 1, 1)
             y = (prob * dv).sum(axis=1)[..., None][:, h0 - a : h1 - a]
