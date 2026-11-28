@@ -229,6 +229,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
 - **OCR text**:
   - PARSeq (scene text recognition): `parseq`, `parseq-tiny`
   - PP-OCRv5 (server / mobile): `ppocrv5-mobile`, `ppocrv5-server`
+  - PP-OCRv6 (tiny / small / medium): `ppocrv6-medium`, `ppocrv6-small`, `ppocrv6-tiny`
 - **Feature map (PCA)**:
   - C-RADIOv3 / v4: `c-radio-v3-b`, `c-radio-v3-g`, `c-radio-v3-h`, `c-radio-v3-l`, `c-radio-v4-h`, `c-radio-v4-so400m`
   - CLIP: `clip-b16-laion2b`, `clip-b16-openai`, `clip-h14-378-dfn5b [non-commercial]`, `clip-h14-dfn5b [non-commercial]`, `clip-h14-laion2b`, `clip-l14-336-openai`, `clip-l14-datacompxl`, `clip-l14-dfn2b [non-commercial]`, `clip-l14-laion2b`, `clip-l14-openai`
@@ -533,6 +534,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
 - **Scan document**:
   - PARSeq (scene text recognition): `parseq`, `parseq-tiny`
   - PP-OCRv5 (server / mobile): `ppocrv5-mobile`, `ppocrv5-server`
+  - PP-OCRv6 (tiny / small / medium): `ppocrv6-medium`, `ppocrv6-small`, `ppocrv6-tiny`
 - **Scan codes**: no model (it decodes barcodes and 2D codes with tapirscan)
 - **Calibrate camera from a chessboard**: no model (it finds the board corners and solves the camera)
 - **Merge photos: HDR / focus / burst / clean plate**:
