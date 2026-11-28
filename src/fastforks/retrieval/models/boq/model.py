@@ -210,8 +210,22 @@ class _Graph(Portable):
         self.net = torch.nn.ModuleDict({"vit": self.vit, "agg": self.agg})
 
 
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_Graph, attrs=(), methods=("_descriptor",)),
-}
+class _MlxPortable(_BoQ):
+    """Apple MLX (`device="mlx"`): the backbone and aggregator in MLX array operations (`mlx_net`), float32 or fp16."""
+
+    dtypes = ("float32", "float16")
+
+    def __init__(self, ctx: Context) -> None:
+        """Convert or read the cached weights and build the MLX network."""
+        super().__init__(ctx)
+        from . import mlx_net  # noqa: PLC0415 - needs the mlx extra
+
+        self.engine = mlx_net.Engine(ctx)
+
+    def _descriptor(self, x: torch.Tensor) -> torch.Tensor:
+        return self.engine(x)
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Graph, attrs=(), methods=("_descriptor",))}
