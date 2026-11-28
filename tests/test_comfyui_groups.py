@@ -108,6 +108,29 @@ def test_vision_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  
     assert maps.shape == img.shape
 
 
+def test_video_features(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Video features: the clip goes to `video` once; the embedding is JSON, the map has one frame per tubelet."""
+    vision = pack.nodes_vision if hasattr(pack, "nodes_vision") else pack.nodes.nodes_vision
+    monkeypatch.setattr(vision, "each", lambda n, fn: [fn(i) for i in range(n)])
+    seen = {}
+
+    class Vid:
+        device = torch.device("cpu")
+
+        def video(self, x: torch.Tensor, *, size: Any) -> Any:
+            seen["shape"], seen["size"] = tuple(x.shape), size
+            return SimpleNamespace(pooler_output=torch.arange(3.0), feature_map=lambda: torch.randn(8, 2, 4, 4))
+
+    monkeypatch.setattr(vision, "load", lambda *_a, **_k: Vid())
+    clip = torch.rand(4, 32, 48, 3)
+    emb, maps = vision.VideoFeatures().run(
+        frames=clip, model="vjepa2-vitl-fpc64-256", backend="auto", dtype="auto", size=0
+    )
+    assert seen == {"shape": (4, 3, 32, 48), "size": None}
+    assert emb == "[0.0, 1.0, 2.0]"
+    assert maps.shape == (2, 32, 48, 3)
+
+
 def test_geometry_helpers(pack: Any, tmp_path: Path) -> None:  # noqa: F811
     """Depth files in every format and unit, and collision-free output names."""
     import numpy as np  # noqa: PLC0415

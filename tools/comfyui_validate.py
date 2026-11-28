@@ -46,7 +46,7 @@ WORK = Path(os.environ.get("COMFYVAL_WORK", "/home/florian/.cache/ff_r5_tmp/comf
 DATE = os.environ.get("COMFYVAL_DATE", "2026-11-27")
 RESULTS = Path(os.environ.get("COMFYVAL_RESULTS", ROOT / "results" / f"comfyui-validation-{DATE}.jsonl"))
 REPORT = RESULTS.with_suffix(".md")
-NEW = ("Calibrate", "OCR", "Features", "Match", "Multiview", "DepthCompletion", "SfM", "VolumeSegment")
+NEW = ("Calibrate", "OCR", "Features", "VideoFeatures", "Match", "Multiview", "DepthCompletion", "SfM", "VolumeSegment")
 NEW += ("Stitch", "Stabilize", "Measure", "TwoPhotoDepth", "ImageTo3D")  # the pipeline nodes
 # Localize / Change detection: (matcher, retrieval or align); Curate: its default only (one embedding per image)
 LOCALIZE = (("aliked-lightglue", "megaloc"), ("loma-b", "megaloc"))
@@ -514,7 +514,7 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0911, PLR0
 
         files = [ELECTRO / f"DSC_{i}.JPG" for i in range(9293, 9296)]
         kw["images"] = _image(*(np.asarray(Image.open(f).convert("RGB").reduce(6)) for f in files))
-    elif node == "Stabilize":
+    elif node in {"Stabilize", "VideoFeatures"}:
         from PIL import Image  # noqa: PLC0415
 
         kw["frames"] = _image(*(np.asarray(Image.open(f).convert("RGB")) for f in sorted(HIKE.glob("*.jpg"))[:12]))

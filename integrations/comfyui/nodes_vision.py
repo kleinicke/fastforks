@@ -126,9 +126,59 @@ class Features(_Node):
         return (convert.to_image(maps, _out_device()),)
 
 
+class VideoFeatures(_Node):
+    """Clip features of a video encoder (V-JEPA 2): the clip embedding as JSON and a PCA colour video of its tokens."""
+
+    DESCRIPTION = (
+        "Encodes the IMAGE batch as one clip (a multiple of 2 frames, one size). embedding: the clip's embedding"
+        " (pooler_output, the mean of its tokens) as a JSON list. feature_map: the first three principal components"
+        " of the clip's tokens as RGB, one frame per 2 input frames, at the input size."
+    )
+    RETURN_TYPES = ("STRING", "IMAGE")
+    RETURN_NAMES = ("embedding", "feature_map")
+    TASK = "features"
+    DEFAULT = "vjepa2-vitl-fpc64-256"
+
+    @classmethod
+    def lists(cls, mid: str) -> bool:
+        """The video encoders of the features task."""
+        from fastforks._core.model import runner_class  # noqa: PLC0415 - the runner's class, no weights
+
+        return bool(runner_class(fastforks.model_card(mid), "portable").video)
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
+        """ComfyUI inputs."""
+        tip = (
+            "Shorter side the frames are scaled to before the network (0: keep the size); each side is rounded to the"
+            " model's patch size (16). The model was trained at 256."
+        )
+        opts = {"default": 256, "min": 0, "max": 2048, "step": 2, "tooltip": tip}
+        return {
+            "required": {
+                "frames": ("IMAGE", {"tooltip": "The frames of one clip in time order (one size, a multiple of 2)."}),
+                **common(cls),
+                "size": ("INT", opts),
+            }
+        }
+
+    def run(self, *, frames: torch.Tensor, model: str, backend: str, dtype: str, size: int) -> tuple[str, torch.Tensor]:
+        """Encode the clip."""
+        m = load(model, backend, dtype)
+        h, w = frames.shape[1], frames.shape[2]
+
+        def clip(_: int) -> tuple[str, torch.Tensor]:
+            r = m.video(convert.frames(frames, 0, frames.shape[0], m.device), size=size or None)
+            return convert.to_json(r.pooler_output), convert.pca_images(r.feature_map(), (h, w))
+
+        ((emb, maps),) = each(1, clip)
+        return emb, convert.to_image(list(maps), _out_device())
+
+
 NODES = (
     ("Calibrate", Calibrate, "Camera calibration ({pack})"),
     ("OCR", OCR, "OCR text ({pack})"),
     ("Features", Features, "Feature map (PCA, {pack})"),
+    ("VideoFeatures", VideoFeatures, "Video features ({pack})"),
 )
 _ = (fastforks, _mm, model_id)
