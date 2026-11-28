@@ -72,6 +72,14 @@ def _project(cam: torch.Tensor, pt: torch.Tensor) -> torch.Tensor:
 _jac = torch.func.vmap(torch.func.jacrev(_project, argnums=(0, 1)))
 
 
+def _mm(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """Batched `a @ b` with a short inner dimension, as a sum of outer products (cuBLAS is ~10x slower on [N, 9, 3])."""
+    out = a[..., :, :1] * b[..., :1, :]
+    for k in range(1, a.shape[-1]):
+        out.addcmul_(a[..., :, k : k + 1], b[..., k : k + 1, :])
+    return out
+
+
 def reprojection_errors(
     cameras: torch.Tensor,
     points: torch.Tensor,
@@ -169,15 +177,15 @@ def bundle_adjust(  # noqa: C901, PLR0912, PLR0913, PLR0915 - the problem and th
     free = torch.ones(n_cam, dtype=torch.bool, device=dev)
     free[torch.as_tensor(list(fixed_cameras), dtype=torch.int64, device=dev)] = False
 
-    # observation pairs that share a point (both orders, itself included): the Schur complement's off-diagonal blocks
+    # observation pairs that share a point (first < second): the Schur complement's off-diagonal blocks, mirrored below
     order = torch.argsort(pi)
     ci, pi, obs = ci[order], pi[order], obs[order]
     count = torch.bincount(pi, minlength=n_pt)
-    start = torch.cumsum(count, 0) - count
-    per = count[pi]
-    first = torch.repeat_interleave(torch.arange(m, device=dev), per)
-    local = torch.arange(first.numel(), device=dev) - torch.repeat_interleave(torch.cumsum(per, 0) - per, per)
-    second = start[pi[first]] + local
+    after = (torch.cumsum(count, 0) - 1)[pi] - torch.arange(m, device=dev)  # later observations of the same point
+    first = torch.repeat_interleave(torch.arange(m, device=dev), after)
+    rank = torch.arange(first.numel(), device=dev) - torch.repeat_interleave(torch.cumsum(after, 0) - after, after)
+    second = first + 1 + rank
+    pair_key = ci[first] * n_cam + ci[second]
 
     def evaluate(c: torch.Tensor, p: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         r = _project(c[ci], p[pi]) - obs
@@ -198,18 +206,12 @@ def bundle_adjust(  # noqa: C901, PLR0912, PLR0913, PLR0915 - the problem and th
         jc, jp = _jac(cam[ci], pts[pi])
         jc = jc * cmask * free[ci, None, None]
         w = torch.ones_like(s) if loss == "l2" else _huber(s, loss_scale)[1]
-        jcw = jc * w[:, None, None]
-        u = torch.zeros(n_cam, _CAM, _CAM, dtype=torch.float64, device=dev).index_add_(0, ci, jcw.transpose(1, 2) @ jc)
-        v = torch.zeros(n_pt, 3, 3, dtype=torch.float64, device=dev).index_add_(
-            0, pi, (jp * w[:, None, None]).transpose(1, 2) @ jp
-        )
-        wm = jcw.transpose(1, 2) @ jp  # [M, 9, 3]
-        gc = torch.zeros(n_cam, _CAM, dtype=torch.float64, device=dev).index_add_(
-            0, ci, -(jcw.transpose(1, 2) @ r[..., None])[..., 0]
-        )
-        gp = torch.zeros(n_pt, 3, dtype=torch.float64, device=dev).index_add_(
-            0, pi, -((jp * w[:, None, None]).transpose(1, 2) @ r[..., None])[..., 0]
-        )
+        jcw, jpw = jc * w[:, None, None], jp * w[:, None, None]
+        u = torch.zeros(n_cam, _CAM, _CAM, dtype=torch.float64, device=dev).index_add_(0, ci, _mm(jcw.mT, jc))
+        v = torch.zeros(n_pt, 3, 3, dtype=torch.float64, device=dev).index_add_(0, pi, _mm(jpw.mT, jp))
+        wm = _mm(jcw.mT, jp)  # [M, 9, 3]
+        gc = torch.zeros(n_cam, _CAM, dtype=torch.float64, device=dev).index_add_(0, ci, -(jcw * r[..., None]).sum(1))
+        gp = torch.zeros(n_pt, 3, dtype=torch.float64, device=dev).index_add_(0, pi, -(jpw * r[..., None]).sum(1))
         du = torch.diagonal(u, dim1=1, dim2=2)
         dv = torch.diagonal(v, dim1=1, dim2=2)
         step = None
@@ -221,20 +223,21 @@ def bundle_adjust(  # noqa: C901, PLR0912, PLR0913, PLR0915 - the problem and th
             )  # fixed parameters: identity
             vd[:, torch.arange(3, device=dev), torch.arange(3, device=dev)] += lam * dv.clamp_min(1e-9)
             vinv = torch.linalg.inv(vd)
-            y = wm @ vinv[pi]  # [M, 9, 3]
-            bc = gc - torch.zeros_like(gc).index_add_(0, ci, (y @ gp[pi][..., None])[..., 0])
+            y = _mm(wm, vinv[pi])  # [M, 9, 3]
+            bc = gc - torch.zeros_like(gc).index_add_(0, ci, (y * gp[pi][:, None]).sum(-1))
             s4 = torch.zeros(n_cam * n_cam, _CAM, _CAM, dtype=torch.float64, device=dev)
             for a in range(0, first.numel(), _PAIR_CHUNK):
                 f, g = first[a : a + _PAIR_CHUNK], second[a : a + _PAIR_CHUNK]
-                s4.index_add_(0, ci[f] * n_cam + ci[g], -(y[f] @ wm[g].transpose(1, 2)))
-            s4 = s4.view(n_cam, n_cam, _CAM, _CAM)
-            s4[torch.arange(n_cam, device=dev), torch.arange(n_cam, device=dev)] += ud
-            big = s4.permute(0, 2, 1, 3).reshape(n_cam * _CAM, n_cam * _CAM)
+                s4.index_add_(0, pair_key[a : a + _PAIR_CHUNK], _mm(y[f], wm[g].mT), alpha=-1)
+            big = s4.view(n_cam, n_cam, _CAM, _CAM).permute(0, 2, 1, 3).reshape(n_cam * _CAM, n_cam * _CAM)
+            big = big + big.T
+            diag = ud.index_add_(0, ci, _mm(y, wm.mT), alpha=-1)  # the pairs of an observation with itself
+            big.view(n_cam, _CAM, n_cam, _CAM).diagonal(dim1=0, dim2=2).add_(diag.permute(1, 2, 0))
             chol, info = torch.linalg.cholesky_ex(big)
             if int(info) == 0:
                 dc = torch.cholesky_solve(bc.reshape(-1, 1), chol).reshape(n_cam, _CAM)
-                back = torch.zeros_like(gp).index_add_(0, pi, (wm.transpose(1, 2) @ dc[ci][..., None])[..., 0])
-                dp = (vinv @ (gp - back)[..., None])[..., 0]
+                back = torch.zeros_like(gp).index_add_(0, pi, (wm * dc[ci][..., None]).sum(1))
+                dp = (vinv * (gp - back)[:, None]).sum(-1)
                 new_cam, new_pts = cam + dc, pts + dp
                 r2, s2, c2 = evaluate(new_cam, new_pts)
                 new_cost = float(c2.sum())
