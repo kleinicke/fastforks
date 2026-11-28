@@ -1420,10 +1420,14 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 ### Retrieval, synthetic, 480x640
 
-| model | time (ms): original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
-|---|---|---|---|---|---|---|---|---|
-| boq-dinov2 | 7.44 | 5.73 | 2.84 | 2.6x | 2.0x | 231 / 256 | 231 / 254 | 227 / 256 |
-| megaloc | 9.68 | 5.29 | 4.26 | 2.3x | 1.2x | 1347 / 1368 | 483 / 508 | 485 / 508 |
+| model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
+|---|---|---|---|---|---|---|---|---|---|
+| boq-dinov2 | – | 7.44 | 5.73 | 2.84 | 2.6x | 2.0x | 231 / 256 | 231 / 254 | 227 / 256 |
+| lvface-b | 17.1 | 17.4 | 6.47 | – | – | – | 688 / 704 | 254 / 276 | – |
+| lvface-l | 17.4 | 18.2 | 6.89 | – | – | – | 1500 / 1510 | 526 / 546 | – |
+| lvface-s | 8.76 | 9.18 | 4.05 | – | – | – | 472 / 486 | 182 / 210 | – |
+| lvface-t | 8.64 | 8.65 | 3.93 | – | – | – | 146 / 160 | 73 / 100 | – |
+| megaloc | – | 9.68 | 5.29 | 4.26 | 2.3x | 1.2x | 1347 / 1368 | 483 / 508 | 485 / 508 |
 
 ### Calibration, synthetic, 1080x1920
 
@@ -2084,6 +2088,10 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | vjepa2-vitg-fpc64-256 | 1.25 | 2.20 | – | 0.26 | 0.07 | – |
 | vjepa2-vitl-fpc64-256 | 1.37 | 1.02 | – | 0.29 | 0.09 | – |
 | boq-dinov2 | 1.22 | 0.24 | 1.09 | 0.04 | 0.23 | 0.13 |
+| lvface-b | 1.52 | 0.20 | – | 0.02 | 0.01 | – |
+| lvface-l | 3.17 | 0.45 | – | 0.02 | 0.01 | – |
+| lvface-s | 0.96 | 0.15 | – | 0.01 | 0.01 | – |
+| lvface-t | 0.26 | 0.16 | – | 0.02 | 0.24 | – |
 | megaloc | 2.49 | 0.50 | 1.36 | 0.56 | 0.37 | 0.22 |
 | anycalib-pinhole | 4.09 | 1.73 | 1.53 | 0.58 | 0.69 | 0.37 |
 | geocalib-pinhole | 1.80 | 0.27 | 0.44 | 0.84 | 1.84 | 0.74 |
