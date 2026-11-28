@@ -67,6 +67,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - ViTMatte: `vitmatte-b`, `vitmatte-s`
 - **Segment (SAM)**:
   - CLIPSeg (text-prompted segmentation, CLIP B/16): `clipseg`
+  - EdgeTAM: `edgetam`
   - EfficientViT-SAM: `efficientvit-sam-l0`, `efficientvit-sam-l1`, `efficientvit-sam-l2`, `efficientvit-sam-xl0`, `efficientvit-sam-xl1`
   - MobileSAM: `mobile-sam`
   - HQ-SAM: `sam-hq-vit-b`, `sam-hq-vit-h`, `sam-hq-vit-l`
@@ -394,6 +395,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 - **Track and segment objects**, `segmenter`:
+  - EdgeTAM: `edgetam`
   - EfficientViT-SAM: `efficientvit-sam-l0`, `efficientvit-sam-l1`, `efficientvit-sam-l2`, `efficientvit-sam-xl0`, `efficientvit-sam-xl1`
   - MobileSAM: `mobile-sam`
   - HQ-SAM: `sam-hq-vit-b`, `sam-hq-vit-h`, `sam-hq-vit-l`
