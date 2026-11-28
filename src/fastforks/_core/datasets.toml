@@ -526,3 +526,9 @@ name = "UVDoc dataset (pseudo-photorealistic deformed documents, ETH Zurich IGL)
 licence = "MIT"  # the repository's licence (read 2026-11-27); the README states no separate data terms
 commercial = "unclear"
 url = "https://github.com/tanguymagne/UVDoc-Dataset"
+
+[finepdfs-figures]
+name = "Figures of the FinePDFs documents (Hugging Face HuggingFaceFW/finepdfs), labelled by docling-project; the base network was ImageNet-1k pretrained"
+licence = "ODC-By-1.0"  # HuggingFaceFW/finepdfs card; the figure labels themselves are not described further
+commercial = "yes"
+url = "https://huggingface.co/datasets/HuggingFaceFW/finepdfs"

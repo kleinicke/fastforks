@@ -163,7 +163,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 ## Classification
 
-102 models; size 224x224.
+103 models; size 224x224.
 
 - Fastest: [`squeezenet1_1`](models/classification.md#squeezenet) (0.4 ms).
 - Fastest commercially usable: [`squeezenet1_1`](models/classification.md#squeezenet) (0.4 ms).
@@ -247,6 +247,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`focalnet_tiny_lrf`](models/classification.md#focalnet) | yes | 8.9 (224x224) | 8.1 | 2.4 | 3.7x vs original (224x224) | 93 |
 | [`convnext_small.fb_in22k_ft_in1k_384`](models/classification.md#convnext) | yes | 8.0 (224x224) | 5.8 | 2.5 | 3.2x vs original (224x224) | 138 |
 | [`coatnet_1_rw_224`](models/classification.md#coatnet) | yes | 12.3 (224x224) | 10.7 | 2.9 | 4.3x vs original (224x224) | 130 |
+| [`docling-figure-classifier-v2.5`](models/classification.md#docling-documentfigureclassifier-v25) | yes | 7.0 (224x224) | 4.9 | 2.9 | 2.4x vs original (224x224) | 46 |
 | [`convnextv2_base`](models/classification.md#convnext-v2) | no | 10.7 (224x224) | 10.2 | 3.0 | 3.6x vs original (224x224) | 206 |
 | [`coatnet_rmlp_1_rw2_224`](models/classification.md#coatnet) | yes | 13.9 (224x224) | 12.3 | 3.0 | 4.6x vs original (224x224) | 130 |
 | [`coatnet_rmlp_1_rw_224`](models/classification.md#coatnet) | yes | 14.0 (224x224) | 12.4 | 3.0 | 4.6x vs original (224x224) | 129 |
