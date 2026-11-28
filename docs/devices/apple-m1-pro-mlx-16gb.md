@@ -10,7 +10,7 @@
 | hardware | 16-core GPU; the families with an MLX port (device="mlx") |
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
-| measured | 2026-11-19 to 2026-11-28 |
+| measured | 2026-11-19 to 2026-11-29 |
 | rows | 1744 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
@@ -363,7 +363,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`hed`](../models/edges.md#hed) | 119 | 75.5 | unsupported | – | – | 1023 | – |
 | [`lineart-anime`](../models/edges.md#lineart_anime) | 76.3 | 60.0 | unsupported | – | – | 917 | – |
 | [`mlsd`](../models/edges.md#mlsd) | 66.2 | 43.1 | unsupported | – | – | 910 | – |
-| [`pidinet`](../models/edges.md#pidinet) | 135 | 88.6 | 136 | 89.1 | 1.0x | 1078 | 1068 |
+| [`pidinet`](../models/edges.md#pidinet) | 128 | 90.7 | 136 | 89.1 | 1.0x | 805 | 1068 |
 | [`teed`](../models/edges.md#teed) | 19.5 | 16.6 | 23.8 | 16.6 | 1.0x | 534 | 535 |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).

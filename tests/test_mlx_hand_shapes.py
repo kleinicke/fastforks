@@ -76,6 +76,7 @@ SHAPES = [
     Shape("totalsegmentator-total", (61, 75), batch=False),
     Shape("hed", (251, 333)),
     Shape("teed", (251, 333)),
+    Shape("pidinet", (251, 333)),
     Shape("mlsd", (251, 333), batch=False),  # the mirrored bench image has no detections: an empty reference
     Shape("lineart-anime", (251, 333)),
     Shape("big-lama", (251, 333)),

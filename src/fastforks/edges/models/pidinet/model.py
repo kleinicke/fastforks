@@ -7,6 +7,9 @@ detect size (`edges._runner.to_detect`), BGR, divided by 255; the fused (last) s
 
 `portable`: the pixel-difference convolutions converted to plain 3x3 / 5x5 depthwise convolutions at load
 (`PDCBlock_converted`, the authors' re-parameterization; the same function), fp32 or fp16 (channels-last on CUDA).
+
+`portable_mlx` / `kernels_mlx`: the hand-written MLX network (`mlx_net`); `FASTFORKS_MLX_GRAPH=1` builds the graph
+translation of `portable` (`GRAPH_RUNNERS`) instead.
 """
 
 from __future__ import annotations
@@ -113,9 +116,46 @@ class Kernels(Portable):
     _detect = staticmethod(to_detect_cuda)
 
 
+class _MlxPortable(Portable):
+    """Apple MLX: the converted network in MLX operations (`mlx_net`); the resizes as `Portable`."""
+
+    module = Runner.module  # the MLX network is not exportable
+
+    def __init__(self, ctx: Context) -> None:
+        """The MLX network from the conversion cache (the first load folds the checkpoint's pixel differences)."""
+        Runner.__init__(self, ctx)
+        from fastforks._core.mlx import converted, request_cache  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        p = converted(
+            ctx,
+            mlx_net.LAYOUT,
+            lambda: mlx_net.prepare(ctx.state_dict(key="state_dict")),
+            dtype=ctx.dtype,
+            fp32=mlx_net.fp32,
+        )
+        self.mlx = mlx_net.network(p, ctx.dtype)
+        request_cache(self, 128)
+
+    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Soft edge map `[B, H, W]` of `[B, 3, H, W]` RGB in `[0, 1]`."""
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        x = self._detect(image, self.ctx.params.short_side)  # levels, RGB: the network flips to BGR itself
+        edge = to_torch(self.mlx(to_mx(x.permute(0, 2, 3, 1).contiguous())))
+        if self.ctx.params.apply_filter:
+            edge = (edge > 0.5).float()  # noqa: PLR2004 - upstream's threshold
+        if self.ctx.params.safe:
+            edge = safe_step(edge)
+        return {"edges": to_input(edge, image)}
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable),
-    "kernels_mlx": mlx_wrap.port(Portable),
+    "portable_mlx": _MlxPortable,
+    "kernels_mlx": _MlxPortable,
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaces
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable), "kernels_mlx": mlx_wrap.port(Portable)}
