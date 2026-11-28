@@ -52,7 +52,7 @@ CAPABILITIES: dict[str, tuple[str, Any]] = {
     "flow.stabilize": ("node", ("Stabilize",)),
     # matching
     "matching.bundle_adjust": ("node", ("BundleAdjust",)),
-    "multiview.object_view": ("missing", "M: TripoSR image-to-mesh node (object_view + mesh output to Preview 3D)"),
+    "multiview.object_view": ("node", ("ImageTo3D",)),
     "matching.read_bal": ("internal", "reads the BAL file the Bundle adjustment node takes"),
     "matching.reprojection_errors": ("internal", "the Bundle adjustment node reports its errors"),
     "matching.visual_odometry": ("node", ("TrackCamera",)),

@@ -2218,3 +2218,47 @@ def test_bundle_adjust_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path
     assert len(out["cameras"]) == 1
     assert seen["n"] == 5
     assert seen["kw"] == {"refine_intrinsics": False, "loss": "l2", "iterations": 7}
+
+
+def test_image_to_3d_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """ImageTo3D with a stub model: mask / RGBA cut-out, size in mm, glb y-up, listed models."""
+    scene = pack.nodes_scene if hasattr(pack, "nodes_scene") else pack.nodes.nodes_scene
+    fp = sys.modules["folder_paths"]
+    monkeypatch.setattr(fp, "get_output_directory", lambda: str(tmp_path / "out"), raising=False)
+    utils = SimpleNamespace(ProgressBar=lambda _n: SimpleNamespace(update=lambda _k: None))
+    monkeypatch.setattr(sys.modules["comfy"], "utils", utils, raising=False)
+    monkeypatch.setitem(sys.modules, "comfy.utils", utils)
+    cls = pack.NODE_CLASS_MAPPINGS["FastforksImageTo3D"]
+    assert "triposr" in {pack.nodes.model_id(m) for m in cls.INPUT_TYPES()["required"]["model"][0]}
+    assert "triposr" in pack.commercial.NODE_CLASS_MAPPINGS["FastforksImageTo3D"].ids()
+    mesh = pack.nodes.fastforks.stereo.geometry.Mesh(
+        torch.tensor([[0.0, 0, 0], [1, 0, 0], [0, 0, 2]]), torch.tensor([[0, 1, 2]]), None
+    )
+    seen: list[Any] = []
+
+    class One:
+        device = torch.device("cpu")
+
+        def __call__(self, views: list[Any]) -> Any:
+            seen.append(views[0])
+            return SimpleNamespace(mesh=mesh)
+
+    opts: list[Any] = []
+    monkeypatch.setattr(scene, "load", lambda *a, **_k: (opts.append(a[-1]), One())[1])
+    img = torch.zeros(1, 16, 16, 3)
+    mask = torch.zeros(1, 16, 16)
+    mask[:, 4:12, 4:12] = 1
+    kw = {"model": "triposr", "backend": "auto", "dtype": "auto", "resolution": 64, "size": 40.0, "unit": "mm"}
+    kw |= {"filename_prefix": "fastforks/object"}
+    path, _ = scene.ImageTo3D().run(image=img, mask=mask, format="glb", **kw)
+    assert opts == [{"resolution": 64}]
+    assert seen[0].dtype.name == "uint8"
+    assert seen[0].shape[0] == seen[0].shape[1]  # centred square
+    assert Path(path).read_bytes()[:4] == b"glTF"
+    p2, _ = scene.ImageTo3D().run(image=torch.cat([img, torch.ones(1, 16, 16, 1)], -1), format="obj", **kw)
+    assert p2.endswith(".obj")
+    assert "v 0 0 0.039999" in Path(p2).read_text()  # longest side 2 -> 0.04 m
+    with pytest.raises(ValueError, match="one object"):
+        scene.ImageTo3D().run(image=img.expand(2, -1, -1, -1), format="obj", **kw)
+    with pytest.raises(ValueError, match="mask"):
+        scene.ImageTo3D().run(image=img, mask=torch.ones(1, 8, 8), format="obj", **kw)
