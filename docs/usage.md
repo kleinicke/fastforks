@@ -1237,7 +1237,7 @@ reserved memory, up to 512 cuDNN plans and a per-model cap on graphs. Fixed size
 growth. `del model; gc.collect(); torch.cuda.empty_cache()` releases a model's share. Host RSS of a GPU process is mostly the CUDA / cuDNN libraries
 (about 1.1 GB for plain PyTorch with one conv and one GEMM, 2.3 GB for a detection model).
 
-CPU-only install: take PyTorch's CPU wheel first (`pip install torch --index-url https://download.pytorch.org/whl/cpu`), then `pip install fastforks-core`: the lean
+CPU-only install: take PyTorch's CPU wheel first (`pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu`; take torchvision from the same index, the PyPI one is a CUDA build that breaks against `torch+cpu`), then `pip install fastforks-core`: the lean
 CPU install is about 0.9 GB on disk, mostly torch.
 `fastforks env` shows the thread count and whether torch is a CPU build.
 
