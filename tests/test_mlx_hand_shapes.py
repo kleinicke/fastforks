@@ -51,6 +51,7 @@ SHAPES = [
     Shape("any2full-s", (251, 333)),
     Shape("pointdit-b-512", (251, 333)),
     Shape("midas-dpt-beit-large-512", (251, 333)),
+    Shape("marigold-depth-v1-1", (251, 333)),
     Shape("zoedepth-nk", (251, 333)),
     Shape("metric3d-vit-large", (251, 333)),
     Shape("video-depth-anything-s", (251, 333), batch=False),  # a video model: a batch is warned about, not a clip
