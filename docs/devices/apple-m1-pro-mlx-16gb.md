@@ -146,8 +146,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`stablenormal-turbo`](../models/depth.md#stablenormal) | 3589 | 2299 | – | unsupported | – | – | 8683 | – |
 | [`unidepth-v2-vitl14`](../models/depth.md#unidepth_v2) | 1254 | 1173 | – | – | – | – | 1825 | – |
 | [`unik3d-vitl`](../models/depth.md#unik3d) | 1266 | 935 | – | unsupported | – | – | 1948 | – |
-| [`video-depth-anything-metric-s`](../models/depth.md#video_depth_anything) | 1474 | 893 | – | unsupported | – | – | 2978 | – |
-| [`video-depth-anything-s`](../models/depth.md#video_depth_anything) | 1472 | 900 | – | unsupported | – | – | 2980 | – |
+| [`video-depth-anything-metric-s`](../models/depth.md#video_depth_anything) | 578 | 478 | – | unsupported | – | – | 1418 | – |
+| [`video-depth-anything-s`](../models/depth.md#video_depth_anything) | 579 | 478 | – | unsupported | – | – | 1418 | – |
 | [`zoedepth-nk`](../models/depth.md#zoedepth) | 1009 | 837 | – | unsupported | – | – | 1919 | – |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).

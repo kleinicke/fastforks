@@ -70,13 +70,15 @@ class Clip:
             run = ids == list(range(ids[0], ids[0] + len(ids)))  # a window's new frames: a view, no gather copy
             x = frames[ids[0] : ids[0] + len(ids)] if run else frames[ids]
             if isinstance(x, torch.Tensor):  # pinned and async: the GPU keeps working on the previous window
-                x = to_device(x, self.device)
+                x = x.numpy() if self.device is arrays.HOST else to_device(x, self.device)
             return to_rgb_batch(x, self.device)
         parts = to_rgb_batches([self.frames[i] for i in ids], self.device)
         for t, f in zip(ids, parts, strict=True):
             if f.shape[0] != 1 or (t and f.shape[-2:] != self.first.shape[-2:]):
                 msg = f"video frame {t} has shape {tuple(f.shape)}; frames must be single images of one size"
                 raise InputError(msg)
+        if self.device is arrays.HOST:  # an array runner: NumPy frames
+            return cast("torch.Tensor", np.concatenate(parts) if len(parts) > 1 else parts[0])
         return torch.cat(parts) if len(parts) > 1 else parts[0]
 
 
