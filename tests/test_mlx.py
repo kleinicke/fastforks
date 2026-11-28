@@ -954,7 +954,7 @@ class TestAutoFallback:
                 self.name, self.error = name, error
 
             @staticmethod
-            def _move_result(out):
+            def _finish(out, kind):  # noqa: ARG004 - `Model._finish`'s signature
                 return out
 
             @core_model._typo_checked
