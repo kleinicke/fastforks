@@ -133,7 +133,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`marigold-normals-lcm-v0-1`](../models/depth.md#marigold_normals) | 2981 | 1772 | – | – | – | – | 4212 | – |
 | [`marigold-v2-depth`](../models/depth.md#marigold_v2) | – | – | 51319 | – | – | – | 2251 | – |
 | [`metric3d-vit-large`](../models/depth.md#metric3d) | 2586 | 2337 | – | – | – | – | 2943 | – |
-| [`midas-dpt-beit-large-512`](../models/depth.md#midas) | 907 | 785 | – | unsupported | – | – | 2025 | – |
+| [`midas-dpt-beit-large-512`](../models/depth.md#midas) | 647 | 486 | – | unsupported | – | – | 1663 | – |
 | [`moge-2-vitb-normal`](../models/depth.md#moge) | 579 | 443 | – | unsupported | – | – | 1389 | – |
 | [`moge-2-vitl-normal`](../models/depth.md#moge) | 1339 | 1036 | – | unsupported | – | – | 1950 | – |
 | [`moge-2-vits-normal`](../models/depth.md#moge) | 372 | 282 | – | unsupported | – | – | 1250 | – |
@@ -148,7 +148,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`unik3d-vitl`](../models/depth.md#unik3d) | 1266 | 935 | – | unsupported | – | – | 1948 | – |
 | [`video-depth-anything-metric-s`](../models/depth.md#video_depth_anything) | 578 | 478 | – | unsupported | – | – | 1418 | – |
 | [`video-depth-anything-s`](../models/depth.md#video_depth_anything) | 579 | 478 | – | unsupported | – | – | 1418 | – |
-| [`zoedepth-nk`](../models/depth.md#zoedepth) | 1009 | 837 | – | unsupported | – | – | 1919 | – |
+| [`zoedepth-nk`](../models/depth.md#zoedepth) | 647 | 526 | – | unsupported | – | – | 2062 | – |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
 
