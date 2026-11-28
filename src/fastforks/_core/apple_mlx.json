@@ -6961,6 +6961,13 @@
    }
   },
   "lotus-normal-d-v1-1@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable"
+   },
    "mlx_default": [
     "portable",
     "float16"
@@ -6978,6 +6985,13 @@
    }
   },
   "lotus-normal-g-v1-1@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable"
+   },
    "mlx_default": [
     "portable",
     "float16"
@@ -7168,6 +7182,13 @@
    }
   },
   "marigold-normals-lcm-v0-1@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable"
+   },
    "mlx_default": [
     "portable",
     "float16"

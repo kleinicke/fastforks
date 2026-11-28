@@ -127,10 +127,10 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`distill-any-depth-s`](../models/depth.md#depth_anything_v2) | 94.2 | 74.5 | – | 85.2 | 66.9 | 1.1x | 728 | 698 |
 | [`lingbot-depth`](../models/depth.md#lingbot_depth) | 4367 | 4577 | – | unsupported | – | – | 3930 | – |
 | [`lingbot-depth-dc`](../models/depth.md#lingbot_depth) | 4414 | 5338 | – | – | – | – | 3849 | – |
-| [`lotus-normal-d-v1-1`](../models/depth.md#lotus) | 2872 | 1973 | – | unsupported | – | – | 5670 | – |
-| [`lotus-normal-g-v1-1`](../models/depth.md#lotus) | 3063 | 2005 | – | – | – | – | 5674 | – |
+| [`lotus-normal-d-v1-1`](../models/depth.md#lotus) | 2462 | 1360 | – | unsupported | – | – | 3910 | – |
+| [`lotus-normal-g-v1-1`](../models/depth.md#lotus) | 2429 | 1322 | – | – | – | – | 3924 | – |
 | [`marigold-depth-v1-1`](../models/depth.md#marigold) | 4268 | 2460 | – | unsupported | – | – | 3944 | – |
-| [`marigold-normals-lcm-v0-1`](../models/depth.md#marigold_normals) | 2981 | 1772 | – | – | – | – | 4212 | – |
+| [`marigold-normals-lcm-v0-1`](../models/depth.md#marigold_normals) | 2533 | 1339 | – | – | – | – | 3765 | – |
 | [`marigold-v2-depth`](../models/depth.md#marigold_v2) | – | – | 51319 | – | – | – | 2251 | – |
 | [`metric3d-vit-large`](../models/depth.md#metric3d) | 1860 | 1435 | – | – | – | – | 1901 | – |
 | [`midas-dpt-beit-large-512`](../models/depth.md#midas) | 647 | 486 | – | unsupported | – | – | 1663 | – |
