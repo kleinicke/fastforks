@@ -1889,6 +1889,22 @@ def _boq(a: Any, full: str) -> Any:  # noqa: ANN401 - adapter signature
     return lambda image: g.predict(net, image[None].float() / 255)
 
 
+def _lvface(a: Any, full: str) -> Any:  # noqa: ANN401 - adapter signature
+    """The authors' `backbones.get_model` network with the README's 112 x 112 resize / normalisation, as `tools/golden/lvface.py`.
+
+    `FF_LVFACE_REPO`: a bytedance/LVFace checkout; its attention runs under `torch.cuda.amp.autocast` (fp16) whatever the
+    tier, so `upstream` is its default path.
+    """
+    from fastforks._core import registry  # noqa: PLC0415
+
+    g = _golden("lvface")
+    card, variant = registry.resolve("retrieval", full)
+    (weights,) = registry.weights(card, variant)
+    net = g.network(Path(os.environ["FF_LVFACE_REPO"]), g.NAMES[full.split("-")[1][0]], Path(weights)).cuda()
+    a.note = f"bytedance/LVFace@{g.COMMIT[:12]} backbones.get_model, 112 x 112 resize, (x - 0.5) / 0.5, L2 norm"
+    return lambda image: g.predict(net, image[None].float() / 255)
+
+
 def _geocalib(a: Any, full: str) -> Any:  # noqa: ANN401 - adapter signature
     """The authors' `GeoCalib.calibrate` (resize, network, LM fit, camera of the input), as `tools/golden/geocalib.py`.
 
@@ -1967,6 +1983,7 @@ class _Local:
         api = importlib.import_module(f"fastforks.{self.task}._api")
         like = types.SimpleNamespace(
             device=torch.device("cuda"),
+            _device=torch.device("cuda"),  # retrieval's bench_inputs
             needs_boxes=self.needs_boxes,
             prompts=self.prompts,
             _runner=types.SimpleNamespace(
@@ -2857,6 +2874,7 @@ LOCAL = {  # family -> adapter where the bench has none or a local one wins (flo
     "ben2": _LocalFp16("matting", _ben2, ((1080, 1920),)),
     "megaloc": _Local("retrieval", _megaloc, ((480, 640),)),
     "boq": _Local("retrieval", _boq, ((480, 640),)),
+    "lvface": _Local("retrieval", _lvface, ((480, 640),)),
     "geocalib": _Local("calibration", _geocalib, ((1080, 1920),)),
     "anycalib": _Local("calibration", _anycalib, ((1080, 1920),)),
     "u2net": _Local("matting", _rsu, ((1080, 1920),)),

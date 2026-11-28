@@ -285,9 +285,11 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - XFeat: `xfeat`, `xfeat-lighterglue`
 - **Structure from motion**, `retrieval`:
   - BoQ: `boq-dinov2`
+  - LVFace: `lvface-b [non-commercial]`, `lvface-l [non-commercial]`, `lvface-s [non-commercial]`, `lvface-t [non-commercial]`
   - MegaLoc: `megaloc`
 - **Retrieve similar images**:
   - BoQ: `boq-dinov2`
+  - LVFace: `lvface-b [non-commercial]`, `lvface-l [non-commercial]`, `lvface-s [non-commercial]`, `lvface-t [non-commercial]`
   - MegaLoc: `megaloc`
 - **Volume segmentation**:
   - TotalSegmentator: `totalsegmentator-total`, `totalsegmentator-total-3mm`, `totalsegmentator-total-6mm`, `totalsegmentator-v3-total`, `totalsegmentator-v3-total-3mm`, `totalsegmentator-v3-total-6mm`, `totalsegmentator-v3-total-single`, `totalsegmentator-v3-total-small`, `totalsegmentator-v3-total-small-3mm`
@@ -528,6 +530,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - XFeat: `xfeat`, `xfeat-lighterglue`
 - **Localize photos in an SfM model**, `retrieval`:
   - BoQ: `boq-dinov2`
+  - LVFace: `lvface-b [non-commercial]`, `lvface-l [non-commercial]`, `lvface-s [non-commercial]`, `lvface-t [non-commercial]`
   - MegaLoc: `megaloc`
 - **Change detection**, `matcher`:
   - FlexGlue: `aliked-flexglue`
