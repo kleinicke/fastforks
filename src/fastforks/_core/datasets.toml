@@ -526,3 +526,9 @@ name = "UVDoc dataset (pseudo-photorealistic deformed documents, ETH Zurich IGL)
 licence = "MIT"  # the repository's licence (read 2026-11-27); the README states no separate data terms
 commercial = "unclear"
 url = "https://github.com/tanguymagne/UVDoc-Dataset"
+
+[glint360k]
+name = "Glint360K (InsightFace: 17.1 M face images of 360k identities)"
+licence = "LicenseRef-noncommercial"  # "The Glint360K dataset (and the models trained with this dataset) are available for non-commercial research purposes only." (read 2026-11-28)
+commercial = "no"
+url = "https://github.com/deepinsight/insightface/blob/master/recognition/partial_fc/README.md"
