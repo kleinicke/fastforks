@@ -355,16 +355,16 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`anyline`](../models/edges.md#anyline) | 55.4 | 43.8 | 55.4 | 39.8 | 1.1x | 729 | 731 |
 | [`lineart`](../models/edges.md#lineart) | 78.6 | 51.6 | 77.5 | 51.5 | 1.0x | 882 | 883 |
 | [`lineart-coarse`](../models/edges.md#lineart) | 80.0 | 51.8 | 81.0 | 52.4 | 1.0x | 867 | 842 |
-| [`pidinet`](../models/edges.md#pidinet) | 196 | 173 | 107 | 75.1 | 2.3x | 728 | 732 |
 
 ### Edges, synthetic, 1080x1920
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, process footprint, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|---|
-| [`hed`](../models/edges.md#hed) | 116 | 94.3 | unsupported | – | – | 1393 | – |
-| [`lineart-anime`](../models/edges.md#lineart_anime) | 87.5 | 65.3 | unsupported | – | – | 1377 | – |
-| [`mlsd`](../models/edges.md#mlsd) | 62.7 | 43.5 | unsupported | – | – | 890 | – |
-| [`teed`](../models/edges.md#teed) | 19.0 | 16.5 | 23.8 | 16.6 | 1.0x | 534 | 535 |
+| [`hed`](../models/edges.md#hed) | 119 | 75.5 | unsupported | – | – | 1023 | – |
+| [`lineart-anime`](../models/edges.md#lineart_anime) | 76.3 | 60.0 | unsupported | – | – | 917 | – |
+| [`mlsd`](../models/edges.md#mlsd) | 66.2 | 43.1 | unsupported | – | – | 910 | – |
+| [`pidinet`](../models/edges.md#pidinet) | 135 | 88.6 | 136 | 89.1 | 1.0x | 1078 | 1068 |
+| [`teed`](../models/edges.md#teed) | 19.5 | 16.6 | 23.8 | 16.6 | 1.0x | 534 | 535 |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
 

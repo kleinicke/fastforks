@@ -44,7 +44,7 @@ These terms apply to every device:
 
 ## Other devices
 
-- [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 578 models, 2289 rows, measured 2026-11-06 to 2026-11-25.
+- [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 578 models, 2284 rows, measured 2026-11-06 to 2026-11-28.
 - [Apple M1 Pro 16 GB (MLX)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 578 models, 1740 rows, measured 2026-11-19 to 2026-11-28.
 - [NVIDIA L4](devices/l4-22gb.md) (cuda): 119 models, 238 rows, measured 2026-11-07 to 2026-11-08.
 - [NVIDIA L40S](devices/l40s-44gb.md) (cuda): 119 models, 238 rows, measured 2026-11-07 to 2026-11-08.
@@ -325,12 +325,13 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 #### Edges, 1080x1920
 
-| model | Apple M1 Pro 16 GB (MLX) |
-|---|---|
-| [`hed`](models/edges.md#hed) | 94.3 ms · portable fp16 |
-| [`lineart-anime`](models/edges.md#lineart_anime) | 65.3 ms · portable fp16 |
-| [`mlsd`](models/edges.md#mlsd) | 43.5 ms · portable fp16 |
-| [`teed`](models/edges.md#teed) | 16.5 ms · portable fp16 |
+| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) |
+|---|---|---|
+| [`hed`](models/edges.md#hed) | 78.8 ms · portable fp16 | 75.5 ms · portable fp16 |
+| [`lineart-anime`](models/edges.md#lineart_anime) | 79.2 ms · portable fp16 | 60.0 ms · portable fp16 |
+| [`mlsd`](models/edges.md#mlsd) | 57.6 ms · portable fp16 | 43.1 ms · portable fp16 |
+| [`pidinet`](models/edges.md#pidinet) | 105 ms · portable fp16 | 88.6 ms · portable fp16 |
+| [`teed`](models/edges.md#teed) | 22.1 ms · portable fp16 | 16.6 ms · kernels fp16 |
 
 #### Promptable segmentation, 1024x1024
 

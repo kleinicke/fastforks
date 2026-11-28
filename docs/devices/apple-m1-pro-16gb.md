@@ -39,8 +39,8 @@ there on MPS). The spring variants are faster by design: they halve the input fi
 | hardware | 16-core GPU |
 | software | macOS 27, torch 2.14 |
 | torch (rows) | 2.14.1 |
-| measured | 2026-11-06 to 2026-11-25 |
-| rows | 2289 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
+| measured | 2026-11-06 to 2026-11-28 |
+| rows | 2284 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -311,8 +311,8 @@ Note: the card has no kernels mode.
 | [`coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k`](../models/classification.md#coatnet) | 127 | 130 | 107 | unsupported | unsupported | 2111 | 2013 |
 | [`tiny_vit_21m_384.dist_in22k_ft_in1k`](../models/classification.md#tinyvit) | 24.6 | 21.5 | 18.8 | – | unsupported | 1724 | 613 |
 
-Note: the card has no kernels mode.
 Note: no Metal kernels for this family (card mps_kernels).
+Note: the card has no kernels mode.
 
 ### Classification, synthetic, 448x448
 
@@ -406,15 +406,22 @@ Note: the card has no kernels mode.
 | model | time (ms): original fp32 | portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): original | portable |
 |---|---|---|---|---|---|---|
 | [`anyline`](../models/edges.md#anyline) | 259 | 130 | 117 | unsupported | 1557 | 1319 |
-| [`hed`](../models/edges.md#hed) | 66.8 | 64.9 | 56.9 | unsupported | 1554 | 1381 |
 | [`lineart`](../models/edges.md#lineart) | 114 | 95.8 | 66.5 | unsupported | 1481 | 1362 |
-| [`lineart-anime`](../models/edges.md#lineart_anime) | 83.2 | 63.4 | 51.1 | unsupported | 1782 | 1774 |
 | [`lineart-coarse`](../models/edges.md#lineart) | 117 | 93.0 | 68.2 | unsupported | 1481 | 1364 |
-| [`mlsd`](../models/edges.md#mlsd) | 55.3 | 50.0 | 44.6 | unsupported | 1500 | 1373 |
-| [`pidinet`](../models/edges.md#pidinet) | 109 | 90.8 | 73.2 | unsupported | 1480 | 1349 |
-| [`teed`](../models/edges.md#teed) | 25.8 | 20.1 | 16.7 | unsupported | 1434 | 1313 |
 
 Note: the card has no kernels mode.
+
+### Edges, synthetic, 1080x1920
+
+| model | time (ms): portable fp32 | portable fp16 | kernels fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|---|
+| [`hed`](../models/edges.md#hed) | 86.3 | 78.8 | unsupported | 1431 |
+| [`lineart-anime`](../models/edges.md#lineart_anime) | 98.8 | 79.2 | unsupported | 1761 |
+| [`mlsd`](../models/edges.md#mlsd) | 64.9 | 57.6 | unsupported | 1433 |
+| [`pidinet`](../models/edges.md#pidinet) | 117 | 105 | unsupported | 1397 |
+| [`teed`](../models/edges.md#teed) | 25.8 | 22.1 | unsupported | 1350 |
+
+Note: no Metal kernels for this family (card mps_kernels).
 
 ## Promptable segmentation
 
