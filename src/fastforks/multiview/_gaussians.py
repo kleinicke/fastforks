@@ -24,6 +24,7 @@ __all__ = ["FIELDS", "PREFIX", "Gaussians", "pop_gaussians"]
 
 PREFIX = "gaussians/"
 """Runner output keys `gaussians/<field>` (leading dim `G`, not `V`) are collected into a `Gaussians`."""
+MAX_PLY_SH = 16  # the 3DGS PLY holds SH up to degree 3 (`f_rest` 45 values; INRIA's loader asserts that count)
 FIELDS = ("means", "scales", "rotations", "harmonics", "opacities")
 
 
@@ -59,7 +60,10 @@ class Gaussians:
         """Write a binary little-endian `.ply` in the standard 3DGS layout (3DGS viewers, gsplat, SuperSplat).
 
         Per vertex: `x y z nx ny nz` (normals 0), `f_dc_0..2`, `f_rest_*` (channel-major: all coefficients of red,
-        then green, then blue), `opacity` as a logit, `scale_0..2` as logs, `rot_0..3` as `w x y z`.
+        then green, then blue), `opacity` as a logit, `scale_0..2` as logs, `rot_0..3` as `w x y z`. The axes are those
+        of the scene (OpenCV: x right, y down, z forward, the COLMAP / 3DGS training convention); viewers that expect
+        y up show the scene upside down until it is flipped there. Harmonics above degree 3 are dropped (the 3DGS
+        format and its loaders stop at 45 `f_rest` values; AnySplat's degree 4 is scaled by 4e-4 and below).
 
         Raises:
             InputError: The suffix is not `.ply`.
@@ -69,7 +73,7 @@ class Gaussians:
             msg = f"Gaussians are written as .ply, got {p.name!r}"
             raise InputError(msg)
         g = len(self)
-        sh = self.harmonics.detach().float().cpu()
+        sh = self.harmonics.detach().float().cpu()[..., :MAX_PLY_SH]
         rest = sh[..., 1:].flatten(1)
         eps = torch.finfo(torch.float32).eps
         op = self.opacities.detach().float().cpu().clamp(eps, 1 - eps)
