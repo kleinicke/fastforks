@@ -47,7 +47,7 @@ DATE = os.environ.get("COMFYVAL_DATE", "2026-11-27")
 RESULTS = Path(os.environ.get("COMFYVAL_RESULTS", ROOT / "results" / f"comfyui-validation-{DATE}.jsonl"))
 REPORT = RESULTS.with_suffix(".md")
 NEW = ("Calibrate", "OCR", "Features", "Match", "Multiview", "DepthCompletion", "SfM", "VolumeSegment")
-NEW += ("Stitch", "Stabilize", "Measure", "TwoPhotoDepth")  # the pipeline nodes
+NEW += ("Stitch", "Stabilize", "Measure", "TwoPhotoDepth", "ImageTo3D")  # the pipeline nodes
 # Localize / Change detection: (matcher, retrieval or align); Curate: its default only (one embedding per image)
 LOCALIZE = (("aliked-lightglue", "megaloc"), ("loma-b", "megaloc"))
 CHANGES = (("aliked-lightglue", "homography"), ("romav1", "warp"))
@@ -501,6 +501,11 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0911, PLR0
         kw |= {"images": _image(*_garden(4, step=3)), "filename_prefix": f"fastforks/scene_{case['model']}"}
     elif node == "MultiviewMesh":
         kw |= {"images": _image(*_garden(4, step=3)), "filename_prefix": f"fastforks/mesh_{case['model']}"}
+    elif node == "ImageTo3D":
+        from PIL import Image  # noqa: PLC0415
+
+        chair = np.asarray(Image.open(ROOT.parent / "repos" / "TripoSR" / "examples" / "chair.png").convert("RGBA"))
+        kw |= {"image": _image(chair), "size": 500.0, "unit": "mm", "filename_prefix": "fastforks/object"}
     elif node == "VideoScene":
         kw |= {"frames_folder": _tum_folder(), "filename_prefix": f"fastforks/video_{case['model']}"}
     elif node == "DepthCompletion":

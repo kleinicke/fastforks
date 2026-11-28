@@ -373,6 +373,8 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - VGGT-Omega: `vggt-omega-1b-512 [non-commercial]`
 - **Gaussian splats from photos**:
   - AnySplat: `anysplat`
+- **Image to 3D mesh (TripoSR)**:
+  - TripoSR: `triposr`
 - **Video to 3D scene**:
   - AnySplat: `anysplat`
   - LingBot-Map: `lingbot-map`

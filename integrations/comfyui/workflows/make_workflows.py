@@ -978,6 +978,25 @@ def w28_camera_geometry() -> WF:
     return g
 
 
+@wf
+def w29_image_to_3d() -> WF:
+    """Example 29: one object photo to a coloured mesh (TripoSR), cut out by Remove background."""
+    g = WF()
+    note(
+        g,
+        "Image to 3D mesh: one photo of a single object (here clip0.png; use a photo of one object) becomes a "
+        "coloured triangle mesh in well under a second (TripoSR, MIT). Give the node a mask (e.g. Remove background's "
+        "mask output) or an RGBA image and it cuts the object out and centres it on grey as the model expects. The GLB lands under "
+        "output/fastforks/object_00001.glb and shows in Preview 3D; set `size` to give its longest side in m or mm "
+        "(the model's own scale is arbitrary).",
+    )
+    img = load(g, "clip0.png", 0, 0)
+    n = g.add("FastforksImageTo3D", 600, 0, size=(380, 400), image=(img, 0))
+    g.add("PreviewAny", 1020, 0, size=(300, 100), source=(n, 0), title="mesh path")
+    preview_3d(g, n, 1020, 160, slot=1)
+    return g
+
+
 def main() -> None:
     """Read the object info, write every workflow to each output folder."""
     OI.update(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))

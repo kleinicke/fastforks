@@ -1,0 +1,18 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
+# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+
+[tolerance]
+cpu_atol = 0.05
+cpu_rtol = 0.0001
+relative = true
+gpu_mean = 0.01
+gpu_p99 = 0.05
+
+[refs."triposr@1"]
+sha256 = "66bcbf867e80aa757a1fbbdbac36e1896d065de7768392be83958f98ba743bc0"
+upstream = "https://github.com/VAST-AI-Research/TripoSR@107cefdc244c39106fa830359024f6a2f1c78871"
+settings = "CPU float32, TSR.forward scene code of examples/chair.png prepared as run.py (resize_foreground 0.85, grey background; stored as input), transformers ViT keys renamed + 4.35 position interpolation, torch 2.14.1+cu130"
+options = [["resolution", 32]]  # the triplane is the golden; a coarse mesh grid keeps the CPU run short

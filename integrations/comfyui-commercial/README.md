@@ -343,6 +343,8 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - MapAnything: `mapanything-apache`
 - **Gaussian splats from photos**:
   - AnySplat: `anysplat`
+- **Image to 3D mesh (TripoSR)**:
+  - TripoSR: `triposr`
 - **Video to 3D scene**:
   - AnySplat: `anysplat`
   - LingBot-Map: `lingbot-map`

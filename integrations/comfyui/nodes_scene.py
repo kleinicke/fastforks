@@ -11,7 +11,7 @@ import fastforks
 from fastforks import multiview
 
 from . import convert
-from .nodes import _mm, _Node, _out_device, common, load, node_errors
+from .nodes import _mm, _Node, _out_device, common, each, load, node_errors
 from .nodes_geometry import _REFERENCE_TIP, _folder
 
 if TYPE_CHECKING:
@@ -29,6 +29,10 @@ _TIPS = {
     "min_weight": "Views that must see a voxel for it to be meshed (raise it for noisy depth).",
     "remove_islands": "Drop the mesh pieces of fewer faces (0: keep all).",
     "smooth": "Taubin smoothing iterations (0: none); removes the voxel steps without shrinking.",
+    "resolution": "Marching-cubes grid samples per axis: the mesh detail. 256 is about 0.4 s on a recent GPU; 512 about 6x"
+    " as long (and more memory).",
+    "size": "Longest side of the mesh in `unit` (0: the model's own frame, a cube of half-side 0.87). The model cannot"
+    " know the real scale: give the object's size.",
     "format": "glb: glTF viewers, Blender (turned to y up); ply / obj: MeshLab, Blender (colours); stl: no colours.",
 }
 
@@ -38,9 +42,9 @@ def _geometry(mid: str) -> bool:
     return {"depth", "intrinsics", "cam_to_world"} <= set(fastforks.model_card(mid).outputs)
 
 
-def save_mesh(mesh: Mesh, filename_prefix: str, default: str, fmt: str) -> str:
-    """Write `mesh` as a unique `<prefix>_00001.<fmt>` in ComfyUI's output folder (a glb turned to y up)."""
-    if fmt == "glb":
+def save_mesh(mesh: Mesh, filename_prefix: str, default: str, fmt: str, *, opencv: bool = True) -> str:
+    """Write `mesh` as a unique `<prefix>_00001.<fmt>` in ComfyUI's output folder (a glb of OpenCV axes turned to y up)."""
+    if fmt == "glb" and opencv:
         mesh = type(mesh)(mesh.vertices * _GLB_UP.to(mesh.vertices.device), mesh.faces, mesh.colors)
     prefix = convert.output_prefix(filename_prefix, default)
     path = convert.unique_path(Path(_folder("output")) / prefix.parent, prefix.name, f".{fmt}")
@@ -167,6 +171,106 @@ class MultiviewMesh(_Node):
         del r, mesh
         _mm().soft_empty_cache()
         return depth, cameras, path, file_3d(path)
+
+
+_OBJECT_TO_GLB = torch.tensor([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]])  # z up -> glTF's y up (x, z, -y)
+_UNIT_M = {"m": 1.0, "mm": 1e-3}
+
+
+class ImageTo3D(_Node):
+    """One object photo to a coloured mesh in well under a second (TripoSR): feed-forward, no per-object optimisation."""
+
+    DESCRIPTION = (
+        "Turns one photo of a single object into a coloured triangle mesh (TripoSR: image encoder, triplane NeRF,"
+        " marching cubes), written to ComfyUI's output folder. For a clean result the object should be centred on a"
+        " plain background: connect a mask (e.g. from Remove background) or give an RGBA image (Remove background's"
+        " rgba output); the node cuts the object out and centres it on grey as the model expects. Without either the"
+        " photo is used as it is. The mesh is in the model's own object frame (z up) at an unknown scale: set `size`"
+        " to give its longest side in `unit`."
+    )
+    RETURN_TYPES = ("STRING", "FILE_3D")
+    RETURN_NAMES = ("mesh_path", "model_3d")
+    OUTPUT_TOOLTIPS = ("The mesh in ComfyUI's output folder (metres for a set `size`).", _MODEL_3D_TIP)
+    TASK = "multiview"
+    DEFAULT = "triposr"
+    TAKES = frozenset({"images"})
+    OUTPUT_NODE = True
+
+    @classmethod
+    def lists(cls, mid: str) -> bool:
+        """The image-to-3D models (they return a mesh)."""
+        return "mesh" in fastforks.model_card(mid).outputs and cls.runs(mid)
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
+        """ComfyUI inputs."""
+        return {
+            "required": {
+                "image": ("IMAGE", {"tooltip": "One photo (or RGBA image) of a single object."}),
+                **common(cls),
+                "resolution": (
+                    "INT",
+                    {"default": 256, "min": 16, "max": 1024, "step": 16, "tooltip": _TIPS["resolution"]},
+                ),
+                "size": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1e6, "step": 0.01, "tooltip": _TIPS["size"]}),
+                "unit": (list(_UNIT_M), {"default": "m", "tooltip": "The unit of `size`; the file is written in metres."}),
+                "format": (list(MESH_FORMATS), {"default": "glb", "tooltip": _TIPS["format"]}),
+                "filename_prefix": ("STRING", {"default": "fastforks/object"}),
+            },
+            "optional": {"mask": ("MASK", {"tooltip": "The object (1 = object); overrides the image's alpha channel."})},
+        }
+
+    def run(  # noqa: PLR0913 - the node's inputs
+        self,
+        *,
+        image: torch.Tensor,
+        model: str,
+        backend: str,
+        dtype: str,
+        resolution: int,
+        size: float,
+        unit: str,
+        format: str,  # noqa: A002 - the widget's name
+        filename_prefix: str,
+        mask: torch.Tensor | None = None,
+    ) -> tuple[str, object]:
+        """Prepare the object view, reconstruct it and write the mesh."""
+        if image.shape[0] != 1:
+            msg = f"image: {image.shape[0]} images; the node reconstructs one object per run (pick one image)"
+            raise ValueError(msg)
+        if mask is not None and tuple(mask.shape[-2:]) != tuple(image.shape[1:3]):
+            msg = f"mask: {mask.shape[-1]}x{mask.shape[-2]} pixels, the image {image.shape[2]}x{image.shape[1]}"
+            raise ValueError(msg)
+        m = load(model, backend, dtype, {"resolution": resolution})
+
+        def one(_i: int) -> Mesh:
+            rgb = image[0, ..., :3].detach().cpu()
+            alpha = None
+            if mask is not None:
+                alpha = mask.reshape(-1, *mask.shape[-2:])[0].detach().cpu()
+            elif image.shape[-1] == 4:  # noqa: PLR2004 - RGBA
+                alpha = image[0, ..., 3].detach().cpu()
+            view = (rgb.numpy().clip(0, 1) * 255).round().astype("uint8")
+            if alpha is not None:
+                with node_errors():
+                    view = multiview.object_view(view, alpha.float().clamp(0, 1).numpy())
+            mesh = m([view]).mesh
+            if mesh is None:
+                msg = f"{model} returned no mesh: pick an image-to-3D model (TripoSR)"
+                raise ValueError(msg)
+            return mesh
+
+        (mesh,) = each(1, one)
+        if size and len(mesh.vertices):
+            extent = float((mesh.vertices.max(0).values - mesh.vertices.min(0).values).max())
+            if extent > 0:
+                mesh = type(mesh)(mesh.vertices * (size * _UNIT_M[unit] / extent), mesh.faces, mesh.colors)
+        if format == "glb":
+            mesh = type(mesh)(mesh.vertices @ _OBJECT_TO_GLB.to(mesh.vertices.device).T, mesh.faces, mesh.colors)
+        path = save_mesh(mesh, filename_prefix, "fastforks/object", format, opencv=False)
+        del mesh
+        _mm().soft_empty_cache()
+        return path, file_3d(path)
 
 
 class _Checked:
@@ -404,5 +508,6 @@ class Gaussians(_Node):
 NODES = (
     ("MultiviewMesh", MultiviewMesh, "Multi-view mesh ({pack})"),
     ("Gaussians", Gaussians, "Gaussian splats from photos ({pack})"),
+    ("ImageTo3D", ImageTo3D, "Image to 3D mesh (TripoSR, {pack})"),
     ("VideoScene", VideoScene, "Video to 3D scene ({pack})"),
 )
