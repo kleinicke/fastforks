@@ -405,7 +405,7 @@ AUTHOR_HF = {
     ),
     "oneformer": "shi-labs", "clipseg": "CIDAS", "owlv2": "google", "tipsv2": "google", "moge": "Ruicheng",
     "marigold": "prs-eth", "marigold_normals": "prs-eth", "nnfoundation": "MIC-DKFZ", "nninteractive": "MIC-DKFZ",
-    "nsfw_vit": "Falconsai", "ben2": "PramaLLC", "birefnet": "ZhengPeng7", "c_radio": "nvidia",
+    "nsfw_vit": "Falconsai", "document_figure": "docling-project", "ben2": "PramaLLC", "birefnet": "ZhengPeng7", "c_radio": "nvidia",
     "c_foundationstereo": "nvidia", "grounding_dino": "IDEA-Research", "lingbot_depth": "robbyant",
     "lingbot_map": "robbyant", "alltracker": "aharley", "stablenormal": "Stable-X", "lotus": "jingheya",
     "efficientvit_sam": "mit-han-lab", "metric3d": "JUGGHM", "unidepth_v2": "lpiccinelli", "unik3d": "lpiccinelli",
