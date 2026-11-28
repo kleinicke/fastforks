@@ -46,6 +46,9 @@ def _pair(v: Any) -> tuple[int, int]:
     return (int(v[0]), int(v[1]))
 
 
+# Winograd weights above this size (MB) are not held: MLX's own convolution runs those layers (cuts ~800 MB of resident
+# transformed weights and workspace for codeformer at ~15 % more warm time).
+WINO_KEEP_MB = 4.0
 _WINO_MAX = 1024  # the widest layer the Winograd path takes (as the graph translation's)
 
 
@@ -63,6 +66,7 @@ class Conv:
         bias: bool = True,
         more: tuple[Any, ...] = (),
         shift: bool = True,
+        inp: slice | None = None,
     ) -> None:
         """The arrays of `layer` (float32, or the meta skeleton on a cache hit).
 
@@ -70,18 +74,26 @@ class Conv:
         only its scale, the shift belongs to another convolution whose output is added). `out`: keep only these output
         channels. `bias=False` leaves the bias out (a norm follows that subtracts it again). `more`: bias-free layers
         of the same geometry applied to further input channels (concatenated after `layer`'s) whose outputs add to its.
+        `inp`: keep only these input channels (one half of a concatenated input, summed by the caller through `add`).
         """
         w, b = layer.weight, layer.bias
-        if bn is None and out is None and not more:
+        if bn is None and out is None and not more and inp is None:
             self.w = swin.arr(w.permute(0, 2, 3, 1), dtype, scale=scale)  # OHWI
             self.b = None if b is None or not bias else swin.arr(b, dtype, scale=scale)
         else:
             sel = out or slice(None)
             co = len(range(*sel.indices(w.shape[0])))
-            ci = w.shape[1] + sum(m.weight.shape[1] for m in more)
+            isel = inp or slice(None)
+            ci = len(range(*isel.indices(w.shape[1]))) + sum(m.weight.shape[1] for m in more)
 
             def fold() -> tuple[np.ndarray, np.ndarray]:
-                wd = np.concatenate([m.weight.detach().double().numpy()[sel] for m in (layer, *more)], axis=1)
+                wd = np.concatenate(
+                    [
+                        m.weight.detach().double().numpy()[sel][:, isel if m is layer else slice(None)]
+                        for m in (layer, *more)
+                    ],
+                    axis=1,
+                )
                 bd = np.zeros(wd.shape[0]) if b is None else b.detach().double().numpy()[sel]
                 if bn is not None:
                     k = bn.weight.detach().double().numpy() / np.sqrt(bn.running_var.detach().double().numpy() + bn.eps)
@@ -114,27 +126,29 @@ class Conv:
 
         return conv_ops.supported(tuple(x.shape), co)
 
-    def __call__(self, x: mx.array) -> mx.array:
-        """The convolution (and its bias) of the NHWC map `x`."""
+    def __call__(self, x: mx.array, add: mx.array | None = None) -> mx.array:
+        """The convolution (and its bias) of the NHWC map `x`, plus `add` (fused into the Winograd epilogue)."""
         co, _, _, ci = self.w.shape
         if self.wm is not None and mg.conv1x1_ok(
             ci, co, x.shape[0] * x.shape[1] * x.shape[2], (1, 1), (1, 1), (0, 0), 1
         ):
-            return mg.conv1x1(x, self.wm, self.b)
+            y = mg.conv1x1(x, self.wm, self.b)
+            return y if add is None else y + add
         if self.depthwise and co % 4 == 0 and mg.DW_KERNEL:
             from fastforks.kernels.graph_mlx import ops  # noqa: PLC0415 - Metal only
 
             bias = self.b if self.b is not None else mx.zeros((co,), dtype=x.dtype)
-            return ops.depthwise(
-                x, self.w[:, :, :, 0].transpose(1, 2, 0), bias, self.stride, self.padding, self.dilation
-            )
+            y = ops.depthwise(x, self.w[:, :, :, 0].transpose(1, 2, 0), bias, self.stride, self.padding, self.dilation)
+            return y if add is None else y + add
         if mg._KERNELS and self.wino_ok(x):  # noqa: SLF001
             from fastforks.kernels.conv_mlx import ops as conv_ops  # noqa: PLC0415 - Metal only
 
             m = mg._wino_tile(x)  # noqa: SLF001
-            return conv_ops.conv3x3(x, mg._wino_weights(self.w, self.w, x.dtype, m), self.b, m=m)  # noqa: SLF001
+            if (m + 2) ** 2 * co * ci * x.dtype.size <= WINO_KEEP_MB * (1 << 20):  # else: MLX's own convolution
+                return conv_ops.conv3x3(x, mg._wino_weights(self.w, self.w, x.dtype, m), self.b, m=m, residual=add)  # noqa: SLF001
         y = mg._conv2d(x, self.w, self.stride, self.padding, self.dilation, self.groups)  # noqa: SLF001
-        return y if self.b is None else y + self.b
+        y = y if self.b is None else y + self.b
+        return y if add is None else y + add
 
 
 def _pad(p: Any) -> tuple[int, int]:

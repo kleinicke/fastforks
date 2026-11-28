@@ -27,7 +27,7 @@ from fastforks.shared.swin_sr import mlx_net as swin
 if TYPE_CHECKING:
     from .net import CodeFormer
 
-LAYOUT = "codeformer-v1"
+LAYOUT = "codeformer-v2"
 SOURCES = (Path(__file__), Path(mlx_conv.__file__), Path(swin.__file__))
 
 _F32 = mx.float32
@@ -41,10 +41,17 @@ def lrelu(x: mx.array) -> mx.array:
 class GroupNorm:
     """`nn.GroupNorm` of an NHWC map (float32 statistics and affine), the swish optionally fused."""
 
-    def __init__(self, gn: Any) -> None:
-        """The arrays of `gn` (float32, or the meta skeleton on a cache hit)."""
+    def __init__(self, gn: Any, half: tuple[int, int] | None = None) -> None:
+        """The arrays of `gn` (float32, or the meta skeleton on a cache hit).
+
+        `half`: `(index, count)`, only that part of the channels (whole groups: one piece of a concatenation).
+        """
         self.w, self.b = swin.arr(gn.weight, _F32), swin.arr(gn.bias, _F32)
         self.groups, self.eps = int(gn.num_groups), float(gn.eps)
+        if half is not None:
+            i, k = half
+            c = self.w.shape[0] // k
+            self.w, self.b, self.groups = self.w[i * c : (i + 1) * c], self.b[i * c : (i + 1) * c], self.groups // k
 
     def __call__(self, x: mx.array, *, swish: bool = False) -> mx.array:
         """The normalised map in `x`'s dtype."""
@@ -159,17 +166,30 @@ def _blocks(seq: Any, dtype: mx.Dtype) -> list[Any]:
 
 
 class Fuse:
-    """`Fuse_sft_block`: `dec + w * (dec * scale + shift)` of the residual block on `cat(enc, dec)`."""
+    """`Fuse_sft_block`: `dec + w * (dec * scale + shift)` of the residual block on `cat(enc, dec)`.
+
+    The residual block runs on the two halves without building the concatenation: GroupNorm per half (the groups do not
+    straddle the halves), the 3 x 3 and the 1 x 1 convolutions of the first layer as two convolutions each, the second
+    one's output added into the epilogue (`add`).
+    """
 
     def __init__(self, b: Any, dtype: mx.Dtype) -> None:
         """The arrays of `b`."""
-        self.enc = ResBlock(b.encode_enc, dtype)
+        r = b.encode_enc
+        half = int(r.in_channels) // 2
+        lo, hi = slice(0, half), slice(half, 2 * half)
+        self.n1 = (GroupNorm(r.norm1, (0, 2)), GroupNorm(r.norm1, (1, 2)))
+        self.c1 = (mlx_conv.Conv(r.conv1, dtype, inp=lo), mlx_conv.Conv(r.conv1, dtype, inp=hi, bias=False))
+        self.out = (mlx_conv.Conv(r.conv_out, dtype, inp=lo), mlx_conv.Conv(r.conv_out, dtype, inp=hi, bias=False))
+        self.n2, self.c2 = GroupNorm(r.norm2), mlx_conv.Conv(r.conv2, dtype)
         self.scale = (mlx_conv.Conv(b.scale[0], dtype), mlx_conv.Conv(b.scale[2], dtype))
         self.shift = (mlx_conv.Conv(b.shift[0], dtype), mlx_conv.Conv(b.shift[2], dtype))
 
     def __call__(self, enc: mx.array, dec: mx.array, w: float) -> mx.array:
         """The fused decoder map."""
-        e = self.enc(mx.concatenate([enc, dec], axis=-1))
+        h = self.c1[1](self.n1[1](dec, swish=True), add=self.c1[0](self.n1[0](enc, swish=True)))
+        skip = self.out[1](dec, add=self.out[0](enc))
+        e = self.c2(self.n2(h, swish=True), add=skip)
         scale = self.scale[1](lrelu(self.scale[0](e)))
         shift = self.shift[1](lrelu(self.shift[0](e)))
         return dec + w * (dec * scale + shift)
