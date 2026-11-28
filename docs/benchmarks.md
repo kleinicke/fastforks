@@ -988,6 +988,13 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | zipdepth-base-npu | 4.37 | 7.32 | 3.01 | – | – | – | 137 / 178 | 98 / 120 | – |
 | zoedepth-nk | 408 | 271 | 124 | 88.9 | 3.1x | 1.4x | 2040 / 2146 | 2037 / 2124 | 1771 / 1960 |
 
+### Depth, COCO val2017 000000003156.jpg (one person) resized to the input size, 2048x1536
+
+| model | time (ms): original fp32 | original | portable | peak memory (MiB, allocated / reserved): original | portable |
+|---|---|---|---|---|---|
+| sapiens2-normal-0.4b | 659 | 178 | 159 | 3234 / 4306 | 1432 / 1900 |
+| sapiens2-normal-1b | 1753 | 440 | 374 | 9461 / 9914 | 3504 / 4156 |
+
 ### Depth, Synthetic 32-frame clip, 32x994x1482
 
 | model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
@@ -1765,6 +1772,8 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | pointdit-l-512 | 9.47 | 3.96 (518x770) | 3.91 (518x770) | 0.12 | 0.25 (518x770) | 0.23 (518x770) |
 | prompt-depth-anything-l | 4.22 | 1.50 (756x1008) | 2.78 (756x1008) | 0.63 | 0.30 (756x1008) | 0.22 (756x1008) |
 | prompt-depth-anything-s | 0.38 | 0.37 (756x1008) | 1.20 (756x1008) | 0.68 | 0.24 (756x1008) | 0.18 (756x1008) |
+| sapiens2-normal-0.4b | 2.97 (2048x1536) | 0.65 (2048x1536) | – | 0.34 (2048x1536) | 0.31 (2048x1536) | – |
+| sapiens2-normal-1b | 3.88 (2048x1536) | 1.29 (2048x1536) | – | 0.59 (2048x1536) | 0.48 (2048x1536) | – |
 | stablenormal-turbo | 6.36 | 2.94 | 3.25 | 1.13 | 0.54 | 0.35 |
 | unidepth-v2-vitl14 | 3.80 | 4.16 | 1.90 (518x770) | 0.38 | 0.15 | 0.30 (518x770) |
 | unik3d-vitl | 7.28 | 0.88 | 3.77 (518x770) | 0.57 | 0.34 | 0.30 (518x770) |
