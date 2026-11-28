@@ -4,6 +4,14 @@
 
 Two small model families are new (PP-LCNet document orientation and UVDoc, for the document scanner); the other changes are backends, platforms and the ComfyUI packs.
 
+### New models (2026-11-28 batch)
+
+- Detection: RT-DETRv4 (s/m/l/x), MM-Grounding-DINO-large and LLMDet (tiny/base/large) open-vocabulary detectors.
+- Depth: ZipDepth (portable only). Segmentation: EdgeTAM (image mode only).
+- Features: V-JEPA 2 (ViT-L, ViT-g) with `FeaturesModel.video()` and `FeaturesResult.grid_t`.
+- OCR: PP-OCRv6. Classification: Docling DocumentFigureClassifier v2.5. Retrieval: LVFace T/S/B/L (weights non-commercial).
+- Each has goldens, speed and memory rows against the original code; see the model cards.
+
 ### Apple silicon
 
 - MLX backend: `load(..., device="mlx")` runs the families that have a port through Apple's MLX
