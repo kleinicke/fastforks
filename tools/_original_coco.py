@@ -649,7 +649,7 @@ def load(task: str, ref: str, tier: str) -> Any:  # noqa: ANN401, C901, PLR0911,
             return _lwdetr(ref, tier)
         if ref.startswith("owlv2"):
             return _owlv2(ref, tier)
-        if "grounding-dino" in ref:  # also mm-grounding-dino
+        if "grounding-dino" in ref or ref.startswith("llmdet"):  # also mm-grounding-dino, LLMDet
             return _grounding_dino(ref, tier)
         if ref.startswith("rf-detr"):
             return _RFDETR(ref, tier)

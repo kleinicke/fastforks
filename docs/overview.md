@@ -383,7 +383,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 ## Detection
 
-56 models; size 800x1344.
+60 models; size 800x1344.
 
 - Fastest: [`yolox-tiny`](models/detection.md#yolox-tiny--s--m--l--x) (1.8 ms).
 - Fastest commercially usable: [`yolox-tiny`](models/detection.md#yolox-tiny--s--m--l--x) (1.8 ms).
@@ -437,11 +437,15 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`faster-rcnn-r50-fpn-3x-coco`](models/detection.md#detectron2-mask--faster-r-cnn-r50-fpn) | yes | 41.4 (800x1344) | 22.8 | 19.5 | 2.1x vs original (800x1344) | 391 |
 | [`mask-rcnn-r50-fpn-3x-coco`](models/detection.md#detectron2-mask--faster-r-cnn-r50-fpn) | yes | 43.5 (800x1344) | 24.6 | 21.0 | 2.1x vs original (800x1344) | 353 |
 | [`owlv2-b16`](models/detection.md#owlv2-open-vocabulary-clip-b16-and-l14) | yes | 92.3 (800x1344) | 30.6 | 23.7 | 3.9x vs original (800x1344) | 440 |
-| [`grounding-dino-tiny`](models/detection.md#grounding-dino-and-mm-grounding-dino-open-vocabulary-swin-t-and-swin-b) | yes | 198.9 (800x1344) | 110.1 | 86.9 | 2.3x vs original (800x1344) | 987 |
-| [`mm-grounding-dino-tiny`](models/detection.md#grounding-dino-and-mm-grounding-dino-open-vocabulary-swin-t-and-swin-b) | yes | 202.0 (800x1344) | 109.8 | 87.2 | 2.3x vs original (800x1344) | 989 |
-| [`grounding-dino-base`](models/detection.md#grounding-dino-and-mm-grounding-dino-open-vocabulary-swin-t-and-swin-b) | yes | 229.8 (800x1344) | 132.0 | 109.2 | 2.1x vs original (800x1344) | 1105 |
-| [`mm-grounding-dino-base`](models/detection.md#grounding-dino-and-mm-grounding-dino-open-vocabulary-swin-t-and-swin-b) | yes | 232.5 (800x1344) | 132.1 | 109.6 | 2.1x vs original (800x1344) | 1107 |
+| [`llmdet-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 201.2 (800x1344) | 103.4 | 80.5 | 2.5x vs original (800x1344) | 989 |
+| [`grounding-dino-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 198.9 (800x1344) | 110.1 | 86.9 | 2.3x vs original (800x1344) | 987 |
+| [`mm-grounding-dino-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 202.0 (800x1344) | 109.8 | 87.2 | 2.3x vs original (800x1344) | 989 |
+| [`llmdet-base`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 228.8 (800x1344) | 125.8 | 102.7 | 2.2x vs original (800x1344) | 1107 |
+| [`grounding-dino-base`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 229.8 (800x1344) | 132.0 | 109.2 | 2.1x vs original (800x1344) | 1105 |
+| [`mm-grounding-dino-base`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 232.5 (800x1344) | 132.1 | 109.6 | 2.1x vs original (800x1344) | 1107 |
 | [`owlv2-l14`](models/detection.md#owlv2-open-vocabulary-clip-b16-and-l14) | yes | 211.7 (800x1344) | 154.3 | 109.7 | 1.9x vs original (800x1344) | 1027 |
+| [`llmdet-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 849.2 (800x1344) | 450.5 | 343.4 | 2.5x vs original (800x1344) | 2484 |
+| [`mm-grounding-dino-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 849.1 (800x1344) | 451.8 | 343.6 | 2.5x vs original (800x1344) | 2484 |
 | [`rtdetrv4-l-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | – | – | – | – | – |
 | [`rtdetrv4-m-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | – | – | – | – | – |
 | [`rtdetrv4-s-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | – | – | – | – | – |

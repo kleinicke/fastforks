@@ -1230,6 +1230,9 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | faster-rcnn-r50-fpn-3x-coco | 83.6 | 41.4 | 22.8 | 19.5 | 2.1x | 1.2x | 626 / 708 | 390 / 490 | 391 / 450 |
 | grounding-dino-base | – | 230 | 132 | 109 | 2.1x | 1.2x | 2895 / 3094 | 1105 / 1322 | 1105 / 1322 |
 | grounding-dino-tiny | – | 199 | 110 | 86.9 | 2.3x | 1.3x | 2541 / 2716 | 987 / 1106 | 987 / 1106 |
+| llmdet-base | – | 229 | 126 | 103 | 2.2x | 1.2x | 2898 / 3098 | 1107 / 1324 | 1107 / 1324 |
+| llmdet-large | – | 849 | 450 | 343 | 2.5x | 1.3x | 9329 / 9914 | 2484 / 3150 | 2484 / 3148 |
+| llmdet-tiny | – | 201 | 103 | 80.5 | 2.5x | 1.3x | 2544 / 2720 | 989 / 1108 | 989 / 1108 |
 | lw-detr-large-coco | – | 22.8 | 10.2 | 5.64 | 4.0x | 1.8x | 355 / 382 | 204 / 230 | 192 / 254 |
 | lw-detr-medium-coco | – | 23.3 | 8.75 | 3.78 | 6.2x | 2.3x | 228 / 274 | 131 / 156 | 131 / 178 |
 | lw-detr-small-coco | – | 19.9 | 8.82 | 2.80 | 7.1x | 3.1x | 129 / 166 | 97 / 116 | 99 / 140 |
@@ -1237,6 +1240,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | lw-detr-xlarge-coco | – | 25.5 | 12.1 | 9.39 | 2.7x | 1.3x | 762 / 850 | 348 / 360 | 336 / 382 |
 | mask-rcnn-r50-fpn-3x-coco | 85.4 | 43.5 | 24.6 | 21.0 | 2.1x | 1.2x | 604 / 650 | 352 / 440 | 353 / 400 |
 | mm-grounding-dino-base | – | 232 | 132 | 110 | 2.1x | 1.2x | 2895 / 3094 | 1107 / 1324 | 1107 / 1324 |
+| mm-grounding-dino-large | – | 849 | 452 | 344 | 2.5x | 1.3x | 9329 / 9914 | 2484 / 3150 | 2484 / 3148 |
 | mm-grounding-dino-tiny | – | 202 | 110 | 87.2 | 2.3x | 1.3x | 2541 / 2716 | 989 / 1108 | 989 / 1108 |
 | owlv2-b16 | – | 92.3 | 30.6 | 23.7 | 3.9x | 1.3x | 921 / 960 | 423 / 490 | 440 / 612 |
 | owlv2-l14 | – | 212 | 154 | 110 | 1.9x | 1.4x | 2550 / 2606 | 1027 / 1064 | 1027 / 1164 |
@@ -1914,6 +1918,9 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | faster-rcnn-r50-fpn-3x-coco | 0.73 | 0.53 | 0.14† | 0.04 | 0.25 | 0.04 |
 | grounding-dino-base | 4.16 | 3.29 | 4.22 | 0.99 | 0.53 | 0.45 |
 | grounding-dino-tiny | 4.06 | 3.01 | 4.14 (320x320) | 1.18 | 0.51 | 0.42 (320x320) |
+| llmdet-base | 4.14 | 5.89 | 3.27 | 0.99 | 0.49 | 0.46 |
+| llmdet-large | 4.23 | 3.51 | 3.36 | 1.84 | 0.78 | 0.67 |
+| llmdet-tiny | 4.05 | 5.03 | 3.16 | 1.05 | 0.48 | 0.45 |
 | lw-detr-large-coco | 3.82 | 3.20 | 3.04 | 0.72 | 0.36 | 0.34 |
 | lw-detr-medium-coco | 3.91 | 3.64 | 3.65 | 0.64 | 0.34 | 0.33 |
 | lw-detr-small-coco | 4.14 | 2.72 | 2.91 | 0.63 | 0.35 | 0.33 |
@@ -1921,6 +1928,7 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | lw-detr-xlarge-coco | 4.72 | 3.32 | 4.25 | 0.71 | 0.34 | 0.38 |
 | mask-rcnn-r50-fpn-3x-coco | 0.97 | 1.50 | 0.22† | 0.84 | 0.42 | 0.04 |
 | mm-grounding-dino-base | 4.10 | 3.33 | 4.67 | 1.03 | 0.53 | 0.45 |
+| mm-grounding-dino-large | 4.77 | 4.22 | 3.56 | 1.84 | 0.78 | 0.68 |
 | mm-grounding-dino-tiny | 4.17 | 3.26 | 3.42 (320x320) | 0.99 | 0.52 | 0.43 (320x320) |
 | owlv2-b16 | 8.22 | 3.41 | 3.32 | 0.74 | 0.26 | 0.24 |
 | owlv2-l14 | 9.55 | 4.44 | 4.10 | 1.18 | 0.39 | 0.35 |

@@ -142,7 +142,7 @@ def _load(task: str, ref: str, tier: str) -> Any:  # noqa: ANN401 - a model of e
 
     # RT-DETRv2 / D-FINE / LW-DETR mAP: the official postprocessor (all queries, no threshold); defaults: 0.05 / 100
     all300 = ref.startswith(
-        ("rtdetrv2", "dfine", "deim", "rf-detr", "owlv2", "grounding-dino", "mm-grounding-dino", "lw-detr")
+        ("rtdetrv2", "dfine", "deim", "rf-detr", "owlv2", "grounding-dino", "mm-grounding-dino", "llmdet", "lw-detr")
     )
     opts = {"score_threshold": 0.0, "max_detections": 300} if all300 else None
     if ref.startswith("rtmdet") and ref.endswith("-coco"):  # the reference configs' COCO test settings
