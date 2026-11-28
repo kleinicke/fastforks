@@ -156,6 +156,7 @@ insid3 = "INSID3 (2026): finds the object shown in one or more example images wi
 clipseg = "CLIPSeg (Lüddecke and Ecker, CVPR 2022): one coarse mask for whatever a free-text prompt names, from a frozen CLIP ViT-B/16 and a small decoder. Apache-2.0 code and weights; the PhraseCut training data has no stated terms."
 
 # --- detection
+cellpose_sam = "Cellpose-SAM (HHMI Janelia, 2025): one mask per cell or nucleus in 2D microscopy images (fluorescence, brightfield, tissue, bacteria), no channel or size settings. BSD-3 code and weights (commercial use allowed); some training datasets are CC-BY-NC."
 rcnn = "Faster R-CNN and Mask R-CNN from the detectron2 model zoo (ResNet-50 FPN, COCO): boxes, classes and, for Mask R-CNN, instance masks."
 detr = "DETR (ResNet-50 and ResNet-101, COCO) from Facebook Research: end-to-end boxes and classes from 100 object queries, no NMS."
 rtdetrv2 = "RT-DETRv2 (S, M, M*, L, X; ResNet-vd, COCO) from the RT-DETR authors: real-time end-to-end detector, 300 queries and deformable attention, no NMS."

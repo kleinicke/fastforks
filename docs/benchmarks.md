@@ -1279,6 +1279,12 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | yolox-tiny | – | 9.79 | 5.25 | 1.79 | 5.5x | 2.9x | 32 / 58 | 22 / 56 | 22 / 68 |
 | yolox-x | – | 17.2 | 11.6 | 7.56 | 2.3x | 1.5x | 450 / 504 | 246 / 280 | 230 / 378 |
 
+### Detection, Cellpose test images, 2048x2048
+
+| model | time (ms): original fp32 | original | portable | peak memory (MiB, allocated / reserved): original | portable |
+|---|---|---|---|---|---|
+| cellpose-sam | 9313 | 5948 | 3534 | 1577 / 2939 | 6922 / 8428 |
+
 ### Ocr, synthetic
 
 | model | input | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
@@ -1915,6 +1921,7 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | sam2.1-hiera-small | 0.48 | 0.36 | 0.13† | 0.14 | 0.02† | 0.02† |
 | sam2.1-hiera-tiny | 0.41 | 0.25 | 0.11† | 0.15 | 0.02† | 0.01† |
 | sam3 | 1.35 | 3.85 | 4.03 | 0.26 | 0.30 | 0.20 |
+| cellpose-sam | 2.13 (2048x2048) | 0.29 (2048x2048) | – | 1.08 (2048x2048) | 0.43 (2048x2048) | – |
 | deim-l-coco | 2.34 | 1.51 | 1.61 | 0.52 | 0.67 | 0.32 |
 | deim-m-coco | 2.24 | 1.38 | 1.52 | 0.58 | 0.68 | 0.35 |
 | deim-n-coco | 2.39 | 1.61 | 1.25 | 0.62 | 1.35 | 0.58 |

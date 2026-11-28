@@ -85,6 +85,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
 - **Segment like a reference (INSID3)**:
   - INSID3: `insid3-vitl16`
 - **Detect objects**:
+  - Cellpose-SAM: `cellpose-sam`
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
@@ -345,6 +346,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - LingBot-Map: `lingbot-map`
   - MapAnything: `mapanything-apache`
 - **Track objects**:
+  - Cellpose-SAM: `cellpose-sam`
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
@@ -356,6 +358,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 - **Track and segment objects**, `detector`:
+  - Cellpose-SAM: `cellpose-sam`
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
@@ -379,6 +382,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - HRNet: `hrnet-w32`, `hrnet-w32-384`, `hrnet-w48`, `hrnet-w48-384`
   - ViTPose / ViTPose++: `vitpose-base`, `vitpose-base-simple`, `vitpose-plus-base`, `vitpose-plus-huge`, `vitpose-plus-large`, `vitpose-plus-small`
 - **Track poses**, `detector`:
+  - Cellpose-SAM: `cellpose-sam`
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
@@ -393,6 +397,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - RetinaFace: `retinaface-mobilenet0.25`, `retinaface-resnet50`
   - YuNet: `yunet-n`, `yunet-s`
 - **Anonymize faces**, `people`:
+  - Cellpose-SAM: `cellpose-sam`
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
@@ -445,6 +450,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
 - **Remove video objects**, `segmenter`:
   - Segment Anything 2.1 (SAM 2.1): `sam2.1-hiera-base-plus`, `sam2.1-hiera-large`, `sam2.1-hiera-small`, `sam2.1-hiera-tiny`
 - **Remove video objects**, `detector`:
+  - Cellpose-SAM: `cellpose-sam`
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
