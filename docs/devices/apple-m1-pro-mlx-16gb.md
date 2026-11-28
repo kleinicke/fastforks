@@ -785,13 +785,13 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | model | time (ms): portable fp32 | portable fp16 | portable bf16 | kernels fp32 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, process footprint, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|---|---|
 | [`big-lama`](../models/restoration.md#lama) | 247 | 193 | – | unsupported | – | – | 916 | – |
-| [`codeformer`](../models/restoration.md#codeformer) | 484 | 285 | – | 481 | 239 | 1.2x | 1597 | 1637 |
+| [`codeformer`](../models/restoration.md#codeformer) | 391 | 274 | – | 394 | 205 | 1.3x | 1554 | 2034 |
 | [`dat-2-x4`](../models/restoration.md#dat) | 8587 | 5231 | – | unsupported | – | – | 3643 | – |
 | [`dat-light-x4`](../models/restoration.md#dat) | 1761 | 1031 | – | unsupported | – | – | 2751 | – |
 | [`dat-x4`](../models/restoration.md#dat) | 10244 | 5785 | – | unsupported | – | – | 3572 | – |
 | [`drct-l-x4`](../models/restoration.md#drct) | 12178 | 8199 | – | unsupported | – | – | 2349 | – |
 | [`drct-x4`](../models/restoration.md#drct) | 6303 | 4229 | – | unsupported | – | – | 2306 | – |
-| [`gfpgan-v1.4`](../models/restoration.md#gfpgan) | 258 | 159 | – | unsupported | – | – | 1108 | – |
+| [`gfpgan-v1.4`](../models/restoration.md#gfpgan) | 165 | 116 | – | unsupported | – | – | 1173 | – |
 | [`hat-s-x4`](../models/restoration.md#hat) | 8777 | 6491 | – | unsupported | – | – | 3108 | – |
 | [`hat-x4`](../models/restoration.md#hat) | 11091 | 7478 | – | unsupported | – | – | 3470 | – |
 | [`nafnet-gopro`](../models/restoration.md#nafnet) | 284 | 202 | – | unsupported | – | – | 1295 | – |
