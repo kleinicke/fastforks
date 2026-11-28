@@ -544,3 +544,9 @@ name = "Cellpose-SAM training set: Cellpose (cyto2, nuclei), TissueNet, LIVECell
 licence = "LicenseRef-noncommercial"  # mixed: LIVECell CC-BY-NC-4.0, TissueNet non-commercial, the Cellpose dataset non-commercial (cellpose.org); dataset list from repos/cellpose paper/neurips/figures.py (read 2026-11-28)
 commercial = "no"
 url = "https://www.biorxiv.org/content/10.1101/2025.04.28.651001"
+
+[objaverse]
+name = "Objaverse (Deitke et al. 2023): ~800K 3D objects from Sketchfab, rendered views"
+licence = "ODC-By-1.0"  # the collection; each object keeps its own Creative Commons licence (mostly CC-BY, some NC)
+commercial = "unclear"
+url = "https://objaverse.allenai.org"

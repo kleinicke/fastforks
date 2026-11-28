@@ -408,6 +408,7 @@ AUTHOR_HF = {
     "nsfw_vit": "Falconsai", "document_figure": "docling-project", "ben2": "PramaLLC", "birefnet": "ZhengPeng7", "c_radio": "nvidia",
     "c_foundationstereo": "nvidia", "grounding_dino": "IDEA-Research", "lingbot_depth": "robbyant",
     "cellpose_sam": "mouseland",
+    "triposr": "stabilityai",
     "lingbot_map": "robbyant", "alltracker": "aharley", "stablenormal": "Stable-X", "lotus": "jingheya",
     "efficientvit_sam": "mit-han-lab", "metric3d": "JUGGHM", "unidepth_v2": "lpiccinelli", "unik3d": "lpiccinelli",
     "vitmatte": "hustvl", "ppocrv5": "PaddlePaddle",

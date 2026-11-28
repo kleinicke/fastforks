@@ -628,7 +628,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 ## Multiview
 
-12 models; each at its own benchmark input (views x size in Benchmarks).
+13 models; each at its own benchmark input (views x size in Benchmarks).
 
 - Fastest: [`patchmatchnet`](models/multiview.md#patchmatchnet) (29.5 ms).
 - Fastest commercially usable: [`patchmatchnet`](models/multiview.md#patchmatchnet) (29.5 ms).
@@ -640,6 +640,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`depthsplat-small-re10k`](models/multiview.md#depthsplat) | yes | 126.5 (336x518) | 122.5 | 91.4 | 1.4x vs original (336x518) | 766 |
 | [`mvsplat-re10k`](models/multiview.md#mvsplat) | yes | 279.3 (336x518) | 182.1 | 145.1 | 1.9x vs original (336x518) | 1134 |
 | [`resplat-small-dl3dv`](models/multiview.md#resplat) | yes | 493.4 (480x640) | 1679.9 | 313.0 | 1.6x vs original (480x640) | 1089 |
+| [`triposr`](models/multiview.md#triposr) | yes | 1628.1 (512x512) | 358.1 | – | – | – |
 | [`anysplat`](models/multiview.md#anysplat) | yes | 741.2 (336x518) | 504.6 | 365.7 | 2.0x vs original (336x518) | 4039 |
 | [`vggt-1b`](models/multiview.md#vggt) | no | 965.0 (336x518) | 654.8 | 445.5 | 2.2x vs original (336x518) | 3507 |
 | [`vggt-omega-1b-512`](models/multiview.md#vggt-omega) | no | 906.4 (336x518) | 725.2 | 467.7 | 1.9x vs original (336x518) | 3130 |

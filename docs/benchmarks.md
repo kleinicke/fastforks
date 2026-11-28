@@ -1462,6 +1462,12 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | vggt-1b | 336x518 | 2502 | 965 | 655 | 446 | 2.2x | 1.5x | 8688 / 9158 | 3500 / 3694 | 3507 / 3734 |
 | vggt-omega-1b-512 | 336x518 | 2650 | 906 | 725 | 468 | 1.9x | 1.6x | 7495 / 7654 | 3130 / 3252 | 3130 / 3330 |
 
+### Multiview, TripoSR example chair, 512x512
+
+| model | time (ms): original | portable | peak memory (MiB, allocated / reserved): original | portable |
+|---|---|---|---|---|
+| triposr | 1628 | 358 | 2557 / 3230 | 1656 / 1906 |
+
 ### Flow, synthetic, 1080x1920
 
 | model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
@@ -2117,6 +2123,7 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | pi3 | 10.64 (336x518) | 3.46 (336x518) | 3.78 (336x518) | 4.06 (336x518) | 1.28 (336x518) | 0.70 (336x518) |
 | resplat-base-re10k | 2.26 (480x640) | 0.90 (480x640) | 3.30 (480x640) | 2.74 (480x640) | 7.76 (480x640) | 1.98 (480x640) |
 | resplat-small-dl3dv | 16.80 (480x640) | 0.72 (480x640) | 3.88 (480x640) | 10.69 (480x640) | 2.51 (480x640) | 2.84 (480x640) |
+| triposr | 11.06 (512x512) | 2.79 (512x512) | – | 3.25 (512x512) | 1.05 (512x512) | – |
 | vggt-1b | 19.37 (336x518) | 6.78 (336x518) | 7.03 (336x518) | 1.29 (336x518) | 1.02 (336x518) | 0.75 (336x518) |
 | vggt-omega-1b-512 | 16.31 (336x518) | 2.18 (336x518) | 5.24 (336x518) | 1.10 (336x518) | 0.95 (336x518) | 0.75 (336x518) |
 | flowformer-small-chairs | 0.16 (375x1242) | 1.59 (375x1242) | 1.19 (375x1242) | 0.37 (375x1242) | 0.56 (375x1242) | 0.55 (375x1242) |
