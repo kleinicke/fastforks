@@ -596,8 +596,8 @@ BASELINE_DIR = Path(os.environ.get("FASTFORKS_AB_BASELINE", "/Volumes/Daten/ff-m
 
 
 def _small(label: str, scale: float) -> str:
-    """The input label `HxW` scaled by `scale`, each side a multiple of 32 and at least 64 (`1.0`: unchanged)."""
-    if scale >= 1:
+    """The input label `HxW` scaled by `scale`, each side a multiple of 32, at least 64 (`1.0`: unchanged)."""
+    if scale == 1:
         return label
     return "x".join(str(max(64, round(int(v) * scale / 32) * 32)) for v in label.split("x"))
 
