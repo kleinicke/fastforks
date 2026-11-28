@@ -1033,6 +1033,7 @@ class Edges(_Node):
     RETURN_NAMES = ("edges",)
     TASK = "edges"
     DEFAULT = "lineart"
+    COMMERCIAL_DEFAULT = "hed"
 
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name

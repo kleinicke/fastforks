@@ -16,7 +16,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`aanet-sceneflow`](#aanet) | yes | 14.64 | 101, 1.8x | 644, 0.57x |
 | [`bridgedepth-rvc-pretrain`](#bridgedepth) | no | 1.22 ? | 355, 1.3x | 2322, 0.73x |
 | [`bridgedepth-sf`](#bridgedepth) | no | 1.24 | 350, 1.3x | 2270, 0.73x |
-| [`c-fast-foundationstereo`](#c_foundationstereo) (max_disp 192, valid_iters 8) | yes | 2.20 | 135 | 1236 |
+| [`c-fast-foundationstereo`](#c_foundationstereo) (max_disp 192, valid_iters 8) | no | 2.20 | 135 | 1236 |
 | [`c-foundationstereo-s`](#c_foundationstereo) | yes | 1.24 | 1366 | 4408 |
 | [`cas-gwcnet-c-sceneflow`](#cas_gwcnet) | yes | 7.85 | 225, 1.7x | 1930, 0.65x |
 | [`cas-gwcnet-gc-sceneflow`](#cas_gwcnet) | yes | 8.09 | 359 | 2230 |
@@ -239,7 +239,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 NVIDIA's releases of FoundationStereo for commercial use, including a distilled fast variant. The licence differs by variant, see the table.
 
-Commercial use: `c-foundationstereo-s`, `c-fast-foundationstereo`: yes; `fast-foundationstereo`: **no** (weights: LicenseRef-NVIDIA-Source-Code-License-NC).
+Commercial use: `c-foundationstereo-s`: yes; `c-fast-foundationstereo`: **no** (weights: LicenseRef-research-only); `fast-foundationstereo`: **no** (weights: LicenseRef-NVIDIA-Source-Code-License-NC).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
@@ -252,11 +252,11 @@ Commercial use: `c-foundationstereo-s`, `c-fast-foundationstereo`: yes; `fast-fo
 - Original code: <https://github.com/NVIDIA/tao_pytorch_backend> at `77fb1a4bca02`
 - Code licence: Apache-2.0 (permissive); files: `LICENSE`, `NOTICE`
 - Weights licence: LicenseRef-NVIDIA-Open-Model-License
-  - `c-fast-foundationstereo`: LicenseRef-NVIDIA-Open-Model-Agreement
+  - `c-fast-foundationstereo`: LicenseRef-research-only
   - `fast-foundationstereo`: LicenseRef-NVIDIA-Source-Code-License-NC
 - Licence evidence: <https://huggingface.co/nvidia/c-foundationstereo-s/blob/d776ba855977e99cc9f16246f911d701da0bbc7a/README.md>
 - Training data: Foundation Stereo Dataset (FSD, NVIDIA synthetic), CREStereo synthetic stereo dataset (Megvii), TartanAir (pretrained on the Foundation Stereo Dataset (FSD, NVIDIA synthetic) and CREStereo, fine-tuned on FSD and TartanAir)
-  - `c-fast-foundationstereo`: Foundation Stereo Dataset (FSD, NVIDIA synthetic), NVIDIA internal proprietary data, Stereo4D (stereo YouTube videos) (large synthetic NVIDIA set (1.4 M pairs; 'internal, proprietary dataset') plus real Stereo4D)
+  - `c-fast-foundationstereo`: Foundation Stereo Dataset (FSD, NVIDIA synthetic), NVIDIA internal proprietary data, Stereo4D (stereo YouTube videos) (The Hugging Face card (nvidia/c-fast-foundationstereo, README line 29) says the model is for research and evaluation purposes only, so it is treated as non-commercial. large synthetic NVIDIA set (1.4 M pairs; 'internal, proprietary dataset') plus real Stereo4D)
   - `fast-foundationstereo`: Foundation Stereo Dataset (FSD, NVIDIA synthetic) (Foundation Stereo Dataset (FSD, NVIDIA synthetic) plus further real and synthetic data, distilled from FoundationStereo; no per-dataset terms checked)
 - Licence note: fast-foundationstereo is the research checkpoint 23-36-37 (the original demo default, the most accurate released): weights are non-commercial (NVIDIA Source Code License NC); our code here is the Apache-2.0 TAO code, which does not change that. For commercial use take c-foundationstereo-s (its model card says 'ready for commercial use').
 - Licence note: Trained on NVIDIA's FSD dataset, whose terms for commercial use of trained models are unclear; the status does not depend on the training data.
@@ -444,7 +444,7 @@ Commercial use: yes.
 - Weights licence: GPL-3.0-only (assumed from code)
 - Licence evidence: <https://github.com/antabangun/coex/blob/a98b37d33f37754582b1e71f38216af8c69f2347/LICENSE>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
-- Licence note: The code is GPL-3.0 (copyleft) and ships in the separate fastforks-nc distribution (`pip install 'fastforks-core[nc]'`); the authors state no weights licence.
+- Licence note: Copyleft: the code is GPL-3.0-only, so a program that links or ships it must itself be offered under the GPL; the maintainer has not decided yet whether to keep this model. The code is GPL-3.0 (copyleft) and ships in the separate fastforks-nc distribution (`pip install 'fastforks-core[nc]'`); the authors state no weights licence.
 - Options: `cuda_graphs` = True (speed only)
 - Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `stereo_ops`
 - Variants: `coex-sceneflow`
@@ -1978,7 +1978,7 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`aanet-sceneflow`](#aanet) | portable, kernels | Apache-2.0 | Apache-2.0 (assumed from code) | sceneflow | yes | disparity |
 | [`bridgedepth-rvc-pretrain`](#bridgedepth) | portable, kernels | MIT | CC-BY-NC-4.0 | sceneflow, falling_things, crestereo, tartanair, sintel, unstated | **no** (weights: CC-BY-NC-4.0) | disparity |
 | [`bridgedepth-sf`](#bridgedepth) | portable, kernels | MIT | CC-BY-NC-4.0 | sceneflow | **no** (weights: CC-BY-NC-4.0) | disparity |
-| [`c-fast-foundationstereo`](#c_foundationstereo) | portable, kernels | Apache-2.0 | LicenseRef-NVIDIA-Open-Model-Agreement | fsd, nvidia-internal, stereo4d | yes | disparity |
+| [`c-fast-foundationstereo`](#c_foundationstereo) | portable, kernels | Apache-2.0 | LicenseRef-research-only | fsd, nvidia-internal, stereo4d | **no** (weights: LicenseRef-research-only) | disparity |
 | [`c-foundationstereo-s`](#c_foundationstereo) | portable, kernels | Apache-2.0 | LicenseRef-NVIDIA-Open-Model-License | fsd, crestereo, tartanair | yes | disparity |
 | [`cas-gwcnet-c-sceneflow`](#cas_gwcnet) | portable, kernels | MIT | MIT (assumed from code) | sceneflow | yes | disparity |
 | [`cas-gwcnet-gc-sceneflow`](#cas_gwcnet) | portable, kernels | MIT | MIT (assumed from code) | sceneflow | yes | disparity |

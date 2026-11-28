@@ -41,7 +41,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`marigold-depth-v1-1`](#marigold) | yes | 0.0561 | 261 | 2500 |
 | [`marigold-normals-lcm-v0-1`](#marigold_normals) | yes | – | 167, 1.7x | 2500, 0.69x |
 | [`marigold-v2-depth`](#marigold_v2) | yes | 0.0386 | 3805 | 1838 |
-| [`metric3d-vit-large`](#metric3d) | yes | 0.0546 | 146 | 1486 |
+| [`metric3d-vit-large`](#metric3d) | no | 0.0546 | 146 | 1486 |
 | [`midas-dpt-beit-large-512`](#midas) | yes | 0.0487 | 63.9, 5.2x | 1436, 0.5x |
 | [`moge-2-vitb-normal`](#moge) | yes | 0.0404 | 40.7 | 1208 |
 | [`moge-2-vitl-normal`](#moge) | yes | 0.0357 | 73.4, 2.3x | 1610, 0.66x |
@@ -861,7 +861,7 @@ CPU, float32: max |diff| <= 0.02 vs the original. GPU, bfloat16 (the default), p
 
 Metric3D v2 (Wei Yin and Mu Hu et al.): metric depth and surface normals from one image, given the focal length. Commercially usable; the authors ask commercial users to contact them.
 
-Commercial use: yes.
+Commercial use: **no** (weights: LicenseRef-none).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
@@ -871,7 +871,7 @@ Commercial use: yes.
 
 - Original code: <https://github.com/YvanYin/Metric3D> at `eb5b6fa`
 - Code licence: BSD-2-Clause (permissive); files: `LICENSE`
-- Weights licence: BSD-2-Clause (assumed from code)
+- Weights licence: LicenseRef-none
 - Licence evidence: <https://github.com/YvanYin/Metric3D/blob/eb5b6fac0dc155e4e52f576e304fbf11655ff339/README.md#license-and-contact>
 - Training data: 16M images from 18 public metric-depth datasets (indoor, outdoor, driving) per the Metric3D v2 paper (arXiv 2404.15506); original asks commercial users to contact the authors
 - Licence note: The upstream README says 'for further commercial inquiries, please contact' the authors; no weights licence is stated, so the BSD-2-Clause code licence is assumed.
@@ -1736,7 +1736,7 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`marigold-depth-v1-1`](#marigold) | portable, kernels | Apache-2.0 | LicenseRef-CreativeML-OpenRAIL-PlusPlus-M | unstated | yes | depth |
 | [`marigold-normals-lcm-v0-1`](#marigold_normals) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | normals |
 | [`marigold-v2-depth`](#marigold_v2) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | depth |
-| [`metric3d-vit-large`](#metric3d) | portable, kernels | BSD-2-Clause | BSD-2-Clause (assumed from code) | unstated | yes | depth, normals, confidence |
+| [`metric3d-vit-large`](#metric3d) | portable, kernels | BSD-2-Clause | LicenseRef-none | unstated | **no** (weights: LicenseRef-none) | depth, normals, confidence |
 | [`midas-dpt-beit-large-512`](#midas) | portable, kernels | MIT | MIT (assumed from code) | kitti, nyu, megadepth, tartanair, unstated | yes | inverse_depth |
 | [`moge-2-vitb-normal`](#moge) | portable, kernels | MIT | MIT | unstated | yes | depth, points, intrinsics, mask, normals |
 | [`moge-2-vitl-normal`](#moge) | portable, kernels | MIT | MIT | unstated | yes | depth, points, intrinsics, mask, normals |

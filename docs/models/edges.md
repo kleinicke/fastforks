@@ -14,9 +14,9 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 |---|---|---|---|
 | [`anyline`](#anyline) | yes | 35.0 | 702 |
 | [`hed`](#hed) | yes | 8.25 | 264 |
-| [`lineart`](#lineart) | yes | 15.5 | 284 |
-| [`lineart-anime`](#lineart_anime) | yes | 6.50 | 244 |
-| [`lineart-coarse`](#lineart) | yes | 15.4 | 284 |
+| [`lineart`](#lineart) | no | 15.5 | 284 |
+| [`lineart-anime`](#lineart_anime) | no | 6.50 | 244 |
+| [`lineart-coarse`](#lineart) | no | 15.4 | 284 |
 | [`mlsd`](#mlsd) | yes | 7.73 | 148 |
 | [`pidinet`](#pidinet) | no | 12.3 | 392 |
 | [`teed`](#teed) | yes | 3.83 | 146 |
@@ -143,7 +143,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 Informative-drawings line art (MIT CSAIL, CVPR 2022), as packaged for ControlNet: draws the lines of a photo as a sketch-like map, the input of the line-art ControlNet; a fine and a coarse version. MIT code and weights.
 
-Commercial use: yes.
+Commercial use: **no** (weights: LicenseRef-none).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
@@ -156,7 +156,7 @@ Commercial use: yes.
 
 - Original code: <https://github.com/huggingface/controlnet_aux> at `b1aac318b15c`
 - Code licence: MIT (permissive); files: `LICENSE`
-- Weights licence: MIT (assumed from code)
+- Weights licence: LicenseRef-none
 - Licence evidence: https://github.com/huggingface/controlnet_aux/blob/b1aac318b15c4e65a21bc516dc236ad4bf593d46/src/controlnet_aux/lineart/LICENSE ; https://huggingface.co/lllyasviel/Annotators
 - Training data: Not stated for these checkpoints (lllyasviel/Annotators, ControlNet 1.1); informative-drawings trains on unpaired photographs and line drawings.
 - Options: `short_side` = 512 (>= 64; also `resolution`; also `detect_resolution`)
@@ -209,7 +209,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 Anime line art (a pix2pix U-Net, as packaged for ControlNet by lllyasviel): draws the clean outlines of an anime or cartoon image as a line map, the input of the anime line-art ControlNet. MIT code and weights.
 
-Commercial use: yes.
+Commercial use: **no** (weights: LicenseRef-none).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
@@ -220,7 +220,7 @@ Commercial use: yes.
 
 - Original code: <https://github.com/huggingface/controlnet_aux> at `b1aac318b15c`
 - Code licence: MIT (permissive); files: `LICENSE`
-- Weights licence: MIT (assumed from code)
+- Weights licence: LicenseRef-none
 - Licence evidence: https://github.com/huggingface/controlnet_aux/blob/b1aac318b15c4e65a21bc516dc236ad4bf593d46/src/controlnet_aux/lineart_anime/LICENSE ; https://huggingface.co/lllyasviel/Annotators
 - Training data: Not stated for these checkpoints (lllyasviel/Annotators, ControlNet 1.1); ControlNet 1.1 describes the anime line art model as trained on anime illustrations and their line drawings.
 - Options: `short_side` = 512 (>= 64; also `resolution`; also `detect_resolution`), `cuda_graphs` = True (speed only)
@@ -437,9 +437,9 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 |---|---|---|---|---|---|---|
 | [`anyline`](#anyline) | portable, kernels | MIT | LicenseRef-CreativeML-OpenRAIL-PlusPlus-M | unstated | yes | edges |
 | [`hed`](#hed) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | edges |
-| [`lineart`](#lineart) | portable, kernels | MIT | MIT (assumed from code) | unstated | yes | edges |
-| [`lineart-anime`](#lineart_anime) | portable, kernels | MIT | MIT (assumed from code) | unstated | yes | edges |
-| [`lineart-coarse`](#lineart) | portable, kernels | MIT | MIT (assumed from code) | unstated | yes | edges |
+| [`lineart`](#lineart) | portable, kernels | MIT | LicenseRef-none | unstated | **no** (weights: LicenseRef-none) | edges |
+| [`lineart-anime`](#lineart_anime) | portable, kernels | MIT | LicenseRef-none | unstated | **no** (weights: LicenseRef-none) | edges |
+| [`lineart-coarse`](#lineart) | portable, kernels | MIT | LicenseRef-none | unstated | **no** (weights: LicenseRef-none) | edges |
 | [`mlsd`](#mlsd) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | edges, lines |
 | [`pidinet`](#pidinet) | portable, kernels | LicenseRef-research-only | LicenseRef-research-only (assumed from code) | unstated | **no** (code: LicenseRef-research-only (noncommercial); weights: LicenseRef-research-only (assumed from code)) | edges |
 | [`teed`](#teed) | portable, kernels | MIT | MIT | biped | yes | edges |

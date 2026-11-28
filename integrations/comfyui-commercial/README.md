@@ -45,7 +45,6 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - DepthFM: `depthfm-v1`
   - Marigold: `marigold-depth-v1-1`
   - Marigold V2: `marigold-v2-depth`
-  - Metric3D v2: `metric3d-vit-large`
   - MiDaS v3.1: `midas-dpt-beit-large-512`
   - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
   - PointDiT: `pointdit-b-512`, `pointdit-l-512`
@@ -56,14 +55,11 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
 - **Normals**:
   - Lotus normals: `lotus-normal-d-v1-1`, `lotus-normal-g-v1-1`
   - Marigold normals LCM: `marigold-normals-lcm-v0-1`
-  - Metric3D v2: `metric3d-vit-large`
   - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
   - StableNormal turbo: `stablenormal-turbo`
 - **Line art / edges**:
   - AnyLine line art: `anyline`
   - HED soft edges (ControlNet 1.1): `hed`
-  - Line art (informative-drawings): `lineart`, `lineart-coarse`
-  - Anime line art: `lineart-anime`
   - M-LSD line segments: `mlsd`
   - TEED edges: `teed`
 - **Remove background**:
@@ -161,7 +157,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - SegNeXt: `segnext-mscan-b-ade20k`, `segnext-mscan-l-ade20k`, `segnext-mscan-s-ade20k`, `segnext-mscan-t-ade20k`
 - **Stereo disparity**:
   - AANet: `aanet-plus-sceneflow`, `aanet-sceneflow`
-  - C-FoundationStereo: `c-fast-foundationstereo`, `c-foundationstereo-s`
+  - C-FoundationStereo: `c-foundationstereo-s`
   - Cas-GwcNet: `cas-gwcnet-c-sceneflow`, `cas-gwcnet-gc-sceneflow`
   - CFNet: `cfnet-sceneflow`
   - CoEx: `coex-sceneflow`
@@ -308,11 +304,10 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - WAFT: `waft-a1`, `waft-a1-kitti`, `waft-a1-sintel`
 - **Measure objects**:
   - Depth Anything 3: `da3metric-large`
-  - Metric3D v2: `metric3d-vit-large`
   - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
 - **Depth from two photos**, `model`:
   - AANet: `aanet-plus-sceneflow`, `aanet-sceneflow`
-  - C-FoundationStereo: `c-fast-foundationstereo`, `c-foundationstereo-s`
+  - C-FoundationStereo: `c-foundationstereo-s`
   - Cas-GwcNet: `cas-gwcnet-c-sceneflow`, `cas-gwcnet-gc-sceneflow`
   - CFNet: `cfnet-sceneflow`
   - CoEx: `coex-sceneflow`
@@ -459,7 +454,6 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - DepthFM: `depthfm-v1`
   - Marigold: `marigold-depth-v1-1`
   - Marigold V2: `marigold-v2-depth`
-  - Metric3D v2: `metric3d-vit-large`
   - MiDaS v3.1: `midas-dpt-beit-large-512`
   - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
   - PointDiT: `pointdit-b-512`, `pointdit-l-512`
@@ -469,7 +463,6 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - Depth Anything 3: `da3metric-large`
   - Lotus normals: `lotus-normal-d-v1-1`, `lotus-normal-g-v1-1`
   - Marigold normals LCM: `marigold-normals-lcm-v0-1`
-  - Metric3D v2: `metric3d-vit-large`
   - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
   - PointDiT: `pointdit-b-512`, `pointdit-l-512`
   - StableNormal turbo: `stablenormal-turbo`
@@ -584,7 +577,7 @@ The registry archive has only this folder, so copy the implementation and the ex
 
 ```bash
 mkdir -p fastforks_comfyui example_workflows && cp ../comfyui/*.py fastforks_comfyui/ && rm fastforks_comfyui/__init__.py
-cp ../comfyui/workflows/fastforks-w*.json example_workflows/ && rm example_workflows/fastforks-w14_video_matte.json && rm example_workflows/fastforks-w27_track_retrieve_splat.json
+cp ../comfyui/workflows/fastforks-w*.json example_workflows/ && rm example_workflows/fastforks-w11_edges.json && rm example_workflows/fastforks-w14_video_matte.json && rm example_workflows/fastforks-w27_track_retrieve_splat.json
 comfy node publish
 ```
 
