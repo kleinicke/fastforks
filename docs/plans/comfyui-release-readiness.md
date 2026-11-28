@@ -54,6 +54,7 @@ Results: `results/2026-11-27_comfyui_validation*.md`, `results/2026-11-27_comfyu
   - Curate: text search is not built (no features model with a text tower).
   - Remove video objects: shadows and reflections stay unless the mask covers them; no learned video inpainter
     (ProPainter, E2FGVI are non-commercial). Relight has no cast shadows or specular light.
+- Real-data checks (017 `results/2026-11-28_realdata_checks.md`): VO ATE 0.8-1.1 cm on TUM long sequences (6.2 cm fr1_room, no loop closure); BA reproduces COLMAP 1.59 px on garden; hand-eye only a surrogate (TUM mocap + VO), no real robot data on disk; Huber BA is slow at 139k points.
 - Commit trailers: some agent commits carry the Opus co-author line instead of the Sonnet line (history only).
 - New models of 2026-11-28 (RT-DETRv4, ZipDepth, EdgeTAM, V-JEPA 2, MM-Grounding-DINO/LLMDet, PP-OCRv6, DocumentFigureClassifier, LVFace), plus Cellpose-SAM, MediaPipe face, Sapiens2 (seg, normal, pose) and TripoSR: library level with goldens + speed/memory rows; only TripoSR has a node (w29); no node checks for the rest (V-JEPA 2 `video()` has no clip node). Skipped: Depth Pro 2 (nc, new architecture), SLANeXt, PP-DocLayoutV3.
 
