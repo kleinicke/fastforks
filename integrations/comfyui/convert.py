@@ -411,17 +411,22 @@ def pca_image(grid: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
     Each component is scaled to `[0, 1]` by its 1st to 99th percentile (a few outlier tokens do not wash it out) and the
     map is upsampled (bilinear) to `size = (H, W)`. A constant map gives gray.
     """
-    c, h, w = grid.shape
-    x = grid.detach().float().reshape(c, h * w).T
+    return pca_images(grid[:, None], size)[0]
+
+
+def pca_images(grid: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+    """A clip's feature map `[C, T, h, w]` as RGB frames `[T, 3, H, W]`: one PCA over all tokens (shared colours)."""
+    c, t, h, w = grid.shape
+    x = grid.detach().float().reshape(c, t * h * w).T
     x = x - x.mean(0, keepdim=True)
-    k = min(3, c, h * w)
+    k = min(3, c, t * h * w)
     comps = torch.linalg.svd(x, full_matrices=False)[0][:, :k] * torch.linalg.svdvals(x)[:k] if k else x[:, :0]
-    out = torch.zeros(h * w, 3, device=x.device)
+    out = torch.zeros(t * h * w, 3, device=x.device)
     out[:, :k] = comps
     lo, hi = torch.quantile(out, 0.01, dim=0), torch.quantile(out, 0.99, dim=0)
     out = ((out - lo) / (hi - lo).clamp_min(1e-8)).clamp(0, 1)
     out[:, hi == lo] = 0.5
-    return torch.nn.functional.interpolate(out.T.reshape(1, 3, h, w), size=size, mode="bilinear")[0]
+    return torch.nn.functional.interpolate(out.T.reshape(3, t, h, w).transpose(0, 1), size=size, mode="bilinear")
 
 
 def draw_quads(image: torch.Tensor, quads: torch.Tensor, *, width: int) -> torch.Tensor:

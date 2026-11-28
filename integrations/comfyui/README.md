@@ -249,6 +249,8 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - SigLIP 2: `siglip2-b16-256`, `siglip2-b16-512`, `siglip2-g16-256`, `siglip2-g16-384`, `siglip2-l16-256`, `siglip2-l16-512`, `siglip2-so400m14-224`, `siglip2-so400m14-378`, `siglip2-so400m16-256`, `siglip2-so400m16-512`
   - TIPSv2: `tipsv2-b14`, `tipsv2-l14`
   - V-JEPA 2: `vjepa2-vitg-fpc64-256`, `vjepa2-vitl-fpc64-256`
+- **Video features**:
+  - V-JEPA 2: `vjepa2-vitg-fpc64-256`, `vjepa2-vitl-fpc64-256`
 - **Match images**:
   - FlexGlue: `aliked-flexglue`
   - LightGlue: `aliked-lightglue`, `disk-lightglue`
