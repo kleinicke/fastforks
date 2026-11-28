@@ -75,7 +75,7 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`monster-mix-all`](../models/stereo.md#monster) | 11611 | 8455 | unsupported | – | – | 4151 | – |
 | [`monster-plusplus-mix-all`](../models/stereo.md#monster_plusplus) | 12378 | 8843 | unsupported | – | – | 4420 | – |
 | [`monster-sceneflow`](../models/stereo.md#monster) | 11550 | 8467 | unsupported | – | – | 4123 | – |
-| [`nmrf-sceneflow`](../models/stereo.md#nmrf) | 2224 | 1438 | unsupported | – | – | 2241 | – |
+| [`nmrf-sceneflow`](../models/stereo.md#nmrf) | 1549 | 1220 | unsupported | – | – | 1862 | – |
 | [`psmnet-sceneflow`](../models/stereo.md#psmnet) | 3042 | 2111 | unsupported | – | – | 2602 | – |
 | [`raft-stereo-eth3d`](../models/stereo.md#raft_stereo) | 5141 | 3193 | 4194 | 2361 | 1.4x | 2719 | 3875 |
 | [`raft-stereo-middlebury`](../models/stereo.md#raft_stereo) | 5151 | 3214 | 4193 | 2370 | 1.4x | 2746 | 3898 |

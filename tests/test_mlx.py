@@ -256,7 +256,8 @@ class TestMpsRouting:
         assert self.route("crestereo-eth3d") == ("kernels", "float16")
         # hand-written, so nothing is exported: the first call (4.3 s) is within MPS's first and two warm ones
         assert self.route("depth-pro", task="depth") == ("portable", "float16")
-        assert self.route("realesr-general-x4v3", task="restoration") is None
+        # MLX kernels fp16 96 ms vs MPS portable fp16 132 ms
+        assert self.route("realesr-general-x4v3", task="restoration") == ("kernels", "float16")
 
     def test_auto_with_a_dtype_takes_mlx_only_where_it_measured_faster(self):
         assert self.route("dinov2-vits14", dtype="float32", task="features") == ("portable", "float32")

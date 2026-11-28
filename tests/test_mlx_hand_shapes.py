@@ -59,6 +59,8 @@ SHAPES = [
     Shape("crestereo-eth3d", (243, 325), tol=2e-2),
     Shape("c-fast-foundationstereo", (243, 325), tol=2e-2),
     Shape("fast-foundationstereo", (243, 325), tol=2e-2),
+    Shape("las2-s", (243, 325), tol=2e-2),
+    Shape("nmrf-sceneflow", (243, 325), tol=2e-2),
     Shape("rife-4.25", (247, 331)),
     Shape("ema-vfi-small", (245, 339)),
     Shape("depth-pro", (251, 333)),

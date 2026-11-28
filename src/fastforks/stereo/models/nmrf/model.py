@@ -177,7 +177,6 @@ RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    # The hand-written port (`_MlxPortable`, `mlx_net`) matches the goldens but is not faster than the graph runner
-    # (fp16 x1.05 slower, fp32 call peak x1.08 higher), so the graph stays the default; swap it in to continue tuning.
-    "portable_mlx": mlx_wrap.port(Portable, whole="disparity", cache_mb=1024),
+    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=128),
 }
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, whole="disparity", cache_mb=1024)}
