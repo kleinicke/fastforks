@@ -859,7 +859,7 @@ CPU, float32: max |diff| <= 0.02 vs the original. GPU, bfloat16 (the default), p
 
 ## Metric3D v2
 
-Metric3D v2 (Wei Yin and Mu Hu et al.): metric depth and surface normals from one image, given the focal length. Commercially usable; the authors ask commercial users to contact them.
+Metric3D v2 (Wei Yin and Mu Hu et al.): metric depth and surface normals from one image, given the focal length. The weights have no licence on record and the authors ask commercial users to contact them, so we label it non-commercial.
 
 Commercial use: **no** (weights: LicenseRef-none).
 
