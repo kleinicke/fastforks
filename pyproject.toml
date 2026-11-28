@@ -217,6 +217,8 @@ runtime-evaluated-base-classes = []
 "tests/test_conv_mlx.py" = ["PLR0917"]
 "tools/mlx_conv_*.py" = ["PLR0917", "SLF001"]
 "src/fastforks/shared/mlx_wrap.py" = ["PLR0913", "FBT003"]
+# Hand-written RT-MonSter++ MLX net: the compiled step helpers take the layer tuples and stage tensors positionally.
+"src/fastforks/shared/mlx_rt_monster.py" = ["PLR0913", "PLR0917"]
 # One-off measurement scripts (not part of the package, not type-checked).
 "src/fastforks/matching/relative_pose.py" = ["N806"]  # tensor shape names (P, N, A, C)
 "runs/**" = ["ANN", "D", "E501", "FURB", "INP001", "PLC3002", "PLR2004", "PTH", "S607", "SLF001", "T201"]

@@ -20,14 +20,14 @@ DINOv2 trunk and the DPT heads (`mlx_monster.prepare_dino`) and the rest (`mlx_p
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc, gwc_volume, gwc_warp, linear_sample
-from fastforks.shared.depth_anything_v2 import mlx_net as dav2
 from fastforks.shared import mlx_graph as mg
+from fastforks.shared.depth_anything_v2 import mlx_net as dav2
 from fastforks.shared.igev_blocks import mlx_blocks as bl
 from fastforks.shared.mlx_monster import HOST, warp
 from fastforks.shared.mlx_vit import dinov2_layers, dinov2_table
@@ -55,7 +55,8 @@ def _conv(x: mx.array, c: bl.Conv) -> mx.array:
         co, ci = w.shape[0], w.shape[3]
         if mg.conv1x1_ok(ci, co, x.shape[0] * x.shape[1] * x.shape[2], (1, 1), (1, 1), (0, 0), 1):
             return mg.conv1x1(x, w.reshape(co, ci).T, b)
-    s, p = (stride, stride) if isinstance(stride, int) else stride, (padding, padding) if isinstance(padding, int) else padding  # fmt: skip
+    s = (stride, stride) if isinstance(stride, int) else stride
+    p = (padding, padding) if isinstance(padding, int) else padding
     return mg._conv2d(x, w, s, p, (1, 1), 1) + b  # noqa: SLF001
 
 
@@ -69,7 +70,7 @@ def _conv_bands(x: mx.array, c: bl.Conv) -> mx.array:
     Not for use inside a compiled function.
     """
     w, b, stride, padding = c
-    n, h, wd, cin = x.shape
+    _, h, wd, cin = x.shape
     bands = -(-4 * h * wd * (cin + w.shape[0]) * x.dtype.size // BAND_BYTES)
     if bands < 2 or h * wd < BAND_POSITIONS or w.ndim != 4 or w.shape[1] != 3 or stride != 1 or padding != 1:  # noqa: PLR2004
         return _conv(x, c)
@@ -142,7 +143,11 @@ def _samples(disp: mx.array, nd: int, interval: int) -> mx.array:
 def _geo_look(geo: mx.array, disp: mx.array | None, dx: mx.array, nd: int | None) -> mx.array:
     """The geometry volume `[P, C, D]` at `disp + dx` (the middle bin + `dx` of a local volume), border-padded."""
     p, d = geo.shape[0], geo.shape[-1]
-    x = dx + disp.reshape(-1, 1) if nd is None else mx.broadcast_to(dx + float(nd // 2), (p, dx.shape[-1]))
+    if nd is None:
+        assert disp is not None  # noqa: S101 - the full volume is looked up at a disparity
+        x = dx + disp.reshape(-1, 1)
+    else:
+        x = mx.broadcast_to(dx + float(nd // 2), (p, dx.shape[-1]))
     return linear_sample(geo, mx.clip(x, 0, d - 1))
 
 
@@ -170,11 +175,12 @@ class _Stage:
 
     def __init__(self, ub: Any, w: bl.Weights, enc: str, gru: str, head: str, mask: str | None) -> None:  # noqa: ANN401
         e = getattr(ub, enc)
-        self.enc = [w.conv(getattr(e, n)) for n in ("convc1", "convc2", "convd1", "convd2", "convd1_mono", "convd2_mono", "conv")]  # fmt: skip
+        names = ("convc1", "convc2", "convd1", "convd2", "convd1_mono", "convd2_mono", "conv")
+        self.enc = [w.conv(getattr(e, n)) for n in names]
         self.gru = w.gru(getattr(ub, gru))
         h = getattr(ub, head)
         self.head = (w.conv(h.conv1), w.conv(h.conv2))
-        self.mask = None if mask is None else w.conv(getattr(ub, mask)[0])
+        self.mask: bl.Conv | None = None if mask is None else w.conv(getattr(ub, mask)[0])
 
 
 class _Mix:
@@ -229,7 +235,9 @@ class MlxRtMonster:
         mx.eval(bl.arrays(self.__dict__), list(self.p.values()))
         self.tables: dict[tuple[int, int], mx.array] = {}
         self._dino = mx.compile(self._dino_layers)
-        self._mono_c, self._right_c, self._left_c = mx.compile(self._mono), mx.compile(self._right), mx.compile(self._left)
+        self._mono_c = mx.compile(self._mono)
+        self._right_c = mx.compile(self._right)
+        self._left_c = mx.compile(self._left)
         self._ctx_c = mx.compile(self._context)
         self._stage = [mx.compile(self._stage0), mx.compile(self._stage1)]
         self._s2 = [mx.compile(f) for f in (self._stage2a, self._motion2, self._motion_mix, self._up4)]
@@ -335,7 +343,10 @@ class MlxRtMonster:
         return _conv(_basic(f, self.conv_list[i]), self.desc)
 
     def _context(
-        self, fml: list[mx.array], stems: list[mx.array], conv: Any = _conv  # noqa: ANN401
+        self,
+        fml: list[mx.array],
+        stems: list[mx.array],
+        conv: Any = _conv,  # noqa: ANN401
     ) -> tuple[list[mx.array], list[mx.array]]:
         """`feat_transfer_cnet` and `context_zqr_convs`: the initial hidden states (1/4 first) and the GRU constants."""
         nets, ctx = [], []
@@ -354,9 +365,7 @@ class MlxRtMonster:
         return _basic(vol, self.agg[i])
 
     @staticmethod
-    def _lookup_state(
-        match_l: mx.array, match_r: mx.array, geo: mx.array
-    ) -> tuple[mx.array, mx.array, mx.array]:
+    def _lookup_state(match_l: mx.array, match_r: mx.array, geo: mx.array) -> tuple[mx.array, mx.array, mx.array]:
         """`Combined_Geo_Encoding_Volume`: (geometry `[P, 8, D]`, row correlation `[P, W]`, coords `[P, 1]`)."""
         _, d, h, w, c = geo.shape
         g = geo[0].transpose(1, 2, 3, 0).reshape(h * w, c, d).astype(mx.float32)
@@ -409,7 +418,7 @@ class MlxRtMonster:
         motion = self._motion(self.s0, look.reshape(1, h, w, -1), disp, mono)
         n2 = _gru(n2, [c4, c5], motion, self.s0.gru)
         disp = disp + self._delta(self.s0, n2)
-        mask = bl.relu(_conv(n2, self.s0.mask))
+        mask = bl.relu(_conv(n2, cast("bl.Conv", self.s0.mask)))
         return n2, self._up2(0, disp, mask, stem8)
 
     def _local(self, i: int, match_l: mx.array, match_r: mx.array, fl: mx.array, disp: mx.array) -> mx.array:
@@ -433,13 +442,11 @@ class MlxRtMonster:
         motion = self._motion(self.s1, look.reshape(1, h, w, -1), disp, mono)
         n1 = _gru(n1, [c2, c3], mx.concatenate([motion, bl.interp(n2, n1.shape[1:3])], axis=-1), self.s1.gru)
         disp = disp + self._delta(self.s1, n1)
-        mask = bl.relu(_conv(n1, self.s1.mask))
+        mask = bl.relu(_conv(n1, cast("bl.Conv", self.s1.mask)))
         return n1, self._up2(1, disp, mask, stem4)
 
-    def _stage2a(
-        self, match_l: mx.array, match_r: mx.array, fl: mx.array, disp: mx.array
-    ) -> tuple[mx.array, mx.array]:
-        """The 1/4 stage's local volume: the geometry lookup (a middle bin: the same for every disparity), the row correlation."""
+    def _stage2a(self, match_l: mx.array, match_r: mx.array, fl: mx.array, disp: mx.array) -> tuple[mx.array, mx.array]:
+        """The 1/4 stage's local volume: the geometry lookup (one middle bin) and the row correlation."""
         geo = self._local(2, match_l, match_r, fl, disp)
         g, corr, _ = self._lookup_state(match_l, match_r, geo)
         return _geo_look(g, disp, self.dx[2], NDISPS[1]), corr
@@ -451,14 +458,12 @@ class MlxRtMonster:
         look = mx.concatenate([geo_part, _corr_look(corr, coords, disp, self.dx[2])], axis=1)
         return look.reshape(1, h, w, -1)
 
-    def _motion2(
-        self, geo_part: mx.array, corr: mx.array, mono: mx.array, disp: mx.array
-    ) -> tuple[mx.array, mx.array]:
+    def _motion2(self, geo_part: mx.array, corr: mx.array, mono: mx.array, disp: mx.array) -> tuple[mx.array, mx.array]:
         """The plain 1/4 update's motion features and the fitted monocular map."""
         mono = _fit(mono, disp)
         return self._motion(self.s2, self._lookup(geo_part, corr, disp), disp, mono), mono
 
-    def _motion_mix(  # noqa: PLR0913, PLR0917
+    def _motion_mix(
         self, geo_part: mx.array, corr: mx.array, fl: mx.array, fr: mx.array, mono: mx.array, disp: mx.array
     ) -> tuple[mx.array, mx.array]:
         """The dual-branch update's motion features (stereo half: `[out, disp]`, monocular half: `[out, mono]`)."""
@@ -493,18 +498,27 @@ class MlxRtMonster:
                 k = h.shape[-1]
                 return zr[..., :k], zr[..., k:] * h
 
-            def cand(h: mx.array, z: mx.array, rh: mx.array, x: mx.array, c1: mx.array, disp: mx.array) -> tuple[mx.array, mx.array]:  # noqa: E501, PLR0913, PLR0917
+            def cand(
+                h: mx.array, z: mx.array, rh: mx.array, x: mx.array, c1: mx.array, disp: mx.array
+            ) -> tuple[mx.array, mx.array]:
                 q = mx.tanh(conv(mx.concatenate([rh, x], axis=-1), m[1]) + c1)
                 h = h + z * (q - h)
                 disp = disp + self._delta(st, h)
-                return (disp, bl.relu(_conv(h, st.mask))) if mask else (h, disp)
+                return (disp, bl.relu(_conv(h, cast("bl.Conv", st.mask)))) if mask else (h, disp)
 
             return gates, cand
 
         return (*(mx.compile(f) for f in make(_conv)), *make(_conv_bands))
 
     def _run_gru(
-        self, fns: tuple[Any, Any, Any, Any], h: mx.array, ctx: list[mx.array], x: mx.array, disp: mx.array, *, big: bool
+        self,
+        fns: tuple[Any, Any, Any, Any],
+        h: mx.array,
+        ctx: list[mx.array],
+        x: mx.array,
+        disp: mx.array,
+        *,
+        big: bool,
     ) -> tuple[mx.array, mx.array]:
         gates, cand = fns[2:] if big else fns[:2]
         z, rh = gates(h, x, ctx[0])
@@ -519,9 +533,8 @@ class MlxRtMonster:
 
     # the forward ----------------------------------------------------------------------------------------------------
 
-    def __call__(self, left: mx.array, right: mx.array) -> mx.array:  # noqa: PLR0915
+    def __call__(self, left: mx.array, right: mx.array) -> mx.array:
         """Disparity `[1, H, W]` (float32) of a padded float32 pair `[1, 3, H, W]` (0 .. 255, multiples of 32)."""
-        dt = self.dtype
         raw = mx.concatenate([left, right]).transpose(0, 2, 3, 1)  # [2, H, W, 3] float32, 0 .. 255
         h, w = raw.shape[1:3]
         side = w // 2
@@ -542,17 +555,16 @@ class MlxRtMonster:
         del feats
         if big:
             mx.eval(match_l, fl, fml, stem2, stem4, stem8, stem16)
-        nets, ctx = (self._context(fml, [stem4, stem8, stem16], _conv_bands) if big
-                     else self._ctx_c(fml, [stem4, stem8, stem16]))
+        nets, ctx = (
+            self._context(fml, [stem4, stem8, stem16], _conv_bands) if big else self._ctx_c(fml, [stem4, stem8, stem16])
+        )
         del fml, stem16
         if big:
             mx.eval(nets, ctx)
         n2, disp = self._stage[0](match_l[0], match_r[0], fl[0], nets[2], ctx[4], ctx[5], monos[0], stem8)
         if big:
             mx.eval(n2, disp)
-        n1, disp = self._stage[1](
-            match_l[1], match_r[1], fl[1], nets[1], n2, ctx[2], ctx[3], monos[1], disp, stem4
-        )
+        n1, disp = self._stage[1](match_l[1], match_r[1], fl[1], nets[1], n2, ctx[2], ctx[3], monos[1], disp, stem4)
         if big:
             mx.eval(n1, disp)
         del n2, stem4, stem8
