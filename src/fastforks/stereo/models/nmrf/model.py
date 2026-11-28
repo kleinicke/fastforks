@@ -134,12 +134,6 @@ class MetalKernels(Portable):
         use_metal_attention(self.net, stereo_metal.load(ctx.device))
 
 
-class _OnePair(Portable):
-    """Portable for the graph translation (the old MLX runner)."""
-
-    batch = 1
-
-
 def _skeleton(ctx: Context) -> NMRF:
     """The network without weights (its structure only)."""
     return build(_cfg(ctx.params)).eval()
@@ -183,6 +177,7 @@ RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=1024),
+    # The hand-written port (`_MlxPortable`, `mlx_net`) matches the goldens but is not faster than the graph runner
+    # (fp16 x1.05 slower, fp32 call peak x1.08 higher), so the graph stays the default; swap it in to continue tuning.
+    "portable_mlx": mlx_wrap.port(Portable, whole="disparity", cache_mb=1024),
 }
-GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OnePair, whole="disparity", cache_mb=1024)}

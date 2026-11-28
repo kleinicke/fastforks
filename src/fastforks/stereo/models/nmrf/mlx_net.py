@@ -31,6 +31,7 @@ __all__ = ["LAYOUT", "SOURCES", "MlxNmrf"]
 LAYOUT = "nmrf-v1"
 SOURCES = (Path(__file__), Path(bl.__file__))
 LN_EPS = 1e-5
+WINDOW_BLOCK_BYTES = 4 << 20  # float32 scores of the windows attended to at once
 EPS = 1e-3  # the proposals' non-maximum value
 FREQS = 15
 GROUPS_GW = 32  # groups of the inference's correlation
@@ -179,6 +180,15 @@ def _ln(x: mx.array, n: Norm) -> mx.array:
     return mx.fast.layer_norm(x, n[0], n[1], LN_EPS)
 
 
+def _inorm(x: mx.array) -> mx.array:
+    """`InstanceNorm2d(affine=False)` of a channels-last map as a layer norm over the pixels of every channel."""
+    if x.dtype == mx.float32:  # the transposed copies would lift the float32 peak
+        return bl.inorm(x)
+    n, h, w, c = x.shape
+    y = mx.fast.layer_norm(x.reshape(n, h * w, c).transpose(0, 2, 1), None, None, LN_EPS)
+    return y.transpose(0, 2, 1).reshape(n, h, w, c)
+
+
 def _gelu(x: mx.array) -> mx.array:
     return 0.5 * x * (1.0 + mx.erf(x * 0.7071067811865476))
 
@@ -253,6 +263,10 @@ class MlxNmrf:
         self.conv2 = w.conv(bb.conv2)
         self.concat = rd.head(net.concatconv)
         self.gw = rd.head(net.gw)
+        # the two heads read the same map: one 3 x 3 convolution for both
+        cw, gw_ = self.concat[0], self.gw[0]
+        self.head_in = (mx.concatenate([cw[0], gw_[0]], axis=0), mx.concatenate([cw[1], gw_[1]], axis=0), cw[2], cw[3])
+        self.head_split = int(cw[0].shape[0])
         dpn = net.dpn
         self.cost_mlp = [rd.conv1d(dpn.mlp[i]) for i in (0, 2, 4)]
         self.ctx = rd.head(dpn.proj)
@@ -284,26 +298,43 @@ class MlxNmrf:
 
     def _res(self, x: mx.array, b: tuple[Conv, Conv, Conv | None]) -> mx.array:
         c1, c2, down = b
-        y = mx.maximum(bl.inorm(bl.conv(x, c1)), 0)
-        y = mx.maximum(bl.inorm(bl.conv(y, c2)), 0)
+        y = mx.maximum(_inorm(bl.conv(x, c1)), 0)
+        y = mx.maximum(_inorm(bl.conv(y, c2)), 0)
         if down is not None:
-            x = bl.inorm(_conv(x, down))
+            x = _inorm(_conv(x, down))
         return mx.maximum(y + x, 0)
 
-    def _features(self, im: mx.array) -> tuple[mx.array, mx.array]:
-        """The 1/8 and 1/4 maps (256 channels) of a normalized batch of images."""
-        x = mx.maximum(bl.inorm(bl.conv(im, self.conv1)), 0)
+    def _backbone(self, im: mx.array, *, tapped: bool = False) -> tuple[mx.array, mx.array]:
+        x = mx.maximum(_inorm(bl.conv(im, self.conv1)), 0)
         for layer in self.layers:
             for b in layer:
                 x = self._res(x, b)
-        x = tap("backbone.layer3", x)
+        if tapped:
+            x = tap("backbone.layer3", x)
         x = _conv(x, self.conv2)
         n, h, w, c = x.shape
         pooled = x.reshape(n, h // 2, 2, w // 2, 2, c).astype(mx.float32).mean(axis=(2, 4)).astype(x.dtype)
         return pooled, x
 
+    def _features(self, im: mx.array) -> tuple[mx.array, mx.array]:
+        """The 1/8 and 1/4 maps (256 channels) of a normalized batch of two images.
+
+        One batch in float16, one image after the other in float32 (the activations of a pair would lift its peak).
+        """
+        if self.dtype != mx.float32:
+            return self._backbone(im, tapped=True)
+        p0, x0 = self._backbone(im[:1])
+        p1, x1 = self._backbone(mx.depends(im[1:], [p0, x0]))
+        return mx.concatenate([p0, p1], axis=0), mx.concatenate([x0, x1], axis=0)
+
     def _head(self, x: mx.array, m: tuple[Conv, Conv]) -> mx.array:
-        return _conv(mx.maximum(bl.inorm(bl.conv(x, m[0])), 0), m[1])
+        return _conv(mx.maximum(_inorm(bl.conv(x, m[0])), 0), m[1])
+
+    def _heads(self, x: mx.array) -> tuple[mx.array, mx.array]:
+        """The `concatconv` and `gw` heads of a map: `[N, H, W, 64]` and `[N, H, W, 256]`."""
+        y = mx.maximum(_inorm(bl.conv(x, self.head_in)), 0)
+        k = self.head_split
+        return _conv(y[..., :k], self.concat[1]), _conv(y[..., k:], self.gw[1])
 
     # cost volume, proposals -----------------------------------------------------------------------------------------
 
@@ -400,12 +431,16 @@ class MlxNmrf:
         v = _lin(y, m["v"])
         heads = m["heads"]
         d = c // heads
-
-        def th(t: mx.array) -> mx.array:
-            return t.reshape(b * h * w, n, heads, d).transpose(0, 2, 1, 3)
-
-        o = attention(th(qk[..., :c]), th(qk[..., c:]), th(v), scale=d**-0.5)
-        o = o.transpose(0, 2, 1, 3).reshape(b, h, w, n, c)
+        # a handful of labels per pixel: elementwise products beat tiny batched matrix products
+        q = qk[..., :c].reshape(b, h, w, n, heads, d) * d**-0.5
+        k = qk[..., c:].reshape(b, h, w, n, heads, d)
+        vh = v.reshape(b, h, w, n, heads, d)
+        s = mx.stack([(q * k[..., j : j + 1, :, :]).sum(axis=-1) for j in range(n)], axis=-1)  # [b, h, w, n, heads, n']
+        a = mx.softmax(s, axis=-1, precise=True)
+        o = a[..., 0:1] * vh[..., 0:1, :, :]
+        for j in range(1, n):
+            o = o + a[..., j : j + 1] * vh[..., j : j + 1, :, :]
+        o = o.reshape(b, h, w, n, c)
         return x + _lin(o, m["proj"])
 
     def _window(self, x: mx.array, abs_enc: mx.array, m: dict[str, Any], mask: mx.array | None) -> mx.array:
@@ -424,26 +459,50 @@ class MlxNmrf:
         nw = ni * nj
         t = qkv.reshape(b, ni, ws[0], nj, ws[1], n, 3, heads, d).transpose(6, 0, 1, 3, 7, 2, 4, 5, 8)
         t = t.reshape(3, b * nw, heads, p, n, d)
-        q, k, v = t[0], t[1], t[2]
-        ke, qe, ve = m["embed"]
-        length = p * n
-        qs = q * m["scale"]
-        s = qs.reshape(b * nw, heads, length, d) @ k.reshape(b * nw, heads, length, d).swapaxes(-1, -2)
-        s = s.reshape(b * nw, heads, p, n, p, n)
-        t1 = mx.einsum("bhpnc,pqhc->bhpnq", qs, ke)
-        t2 = mx.einsum("bhqmc,pqhc->bhpqm", k, qe)
-        s = s + t1[..., None] + t2[:, :, :, None, :, :]
-        s = s.reshape(b, nw, heads, length, length)
-        if mask is not None:
-            s = s + mask[None, :, None]
-        a = mx.softmax(s, axis=-1, precise=True).reshape(b * nw, heads, p, n, p, n)
-        o = a.reshape(b * nw, heads, length, length) @ v.reshape(b * nw, heads, length, d)
-        o = o.reshape(b * nw, heads, p, n, d) + mx.einsum("bhpnq,pqhc->bhpnc", a.sum(axis=-1), ve)
+        # a block of windows at a time: the float32-sized scores of all of them would dominate the peak
+        per_window = heads * (p * n) ** 2 * 4
+        step = max(1, min(nw, WINDOW_BLOCK_BYTES // per_window))
+        outs: list[mx.array] = []
+        for s0 in range(0, nw, step):
+            s1 = min(nw, s0 + step)
+            tb = t[:, s0:s1]
+            if outs:
+                tb = mx.depends(tb, [outs[-1]])
+            mb = None if mask is None else (mask[s0:s1] if mask.shape[0] == nw else mask)
+            outs.append(self._window_scores(tb, mb, m["embed"], m["scale"], (p, n)))
+        o = outs[0] if len(outs) == 1 else mx.concatenate(outs, axis=0)
         o = o.reshape(b, ni, nj, heads, ws[0], ws[1], n, d).transpose(0, 1, 4, 2, 5, 6, 3, 7).reshape(b, h, w, n, c)
         if shift:
             o = mx.roll(o, (shift, shift), axis=(1, 2))
         x = x + _lin(o, m["proj"])
         return x + _mlp(_ln(x, m["norm2"]), m)
+
+    @staticmethod
+    def _window_scores(
+        t: mx.array,
+        mask: mx.array | None,
+        embed: tuple[mx.array, mx.array, mx.array],
+        scale: float,
+        pn: tuple[int, int],
+    ) -> mx.array:
+        """The attention of `[3, windows, heads, P, N, d]` queries / keys / values: `[windows, heads, P, N, d]`."""
+        ke, qe, ve = embed
+        p, n = pn
+        nw, heads, d = t.shape[1], t.shape[2], t.shape[-1]
+        length = p * n
+        qs = t[0] * scale
+        k, v = t[1], t[2]
+        s = qs.reshape(nw, heads, length, d) @ k.reshape(nw, heads, length, d).swapaxes(-1, -2)
+        s = s.reshape(nw, heads, p, n, p, n)
+        t1 = mx.einsum("bhpnc,pqhc->bhpnq", qs, ke)
+        t2 = mx.einsum("bhqmc,pqhc->bhpqm", k, qe)
+        s = s + t1[..., None] + t2[:, :, :, None, :, :]
+        s = s.reshape(nw, heads, length, length)
+        if mask is not None:
+            s = s + mask[:, None]
+        a = mx.softmax(s, axis=-1, precise=True).reshape(nw, heads, p, n, p, n)
+        o = a.reshape(nw, heads, length, length) @ v.reshape(nw, heads, length, d)
+        return o.reshape(nw, heads, p, n, d) + mx.einsum("bhpnq,pqhc->bhpnc", a.sum(axis=-1), ve)
 
     # sampling -------------------------------------------------------------------------------------------------------
 
@@ -457,16 +516,17 @@ class MlxNmrf:
         x0 = mx.floor(src)
         w1 = src - x0
         i0 = x0.astype(mx.int32)
-        out = None
+        out = mx.zeros((b, h, w, n, c), dtype=mx.float32)
         for i, wt in ((i0, 1.0 - w1), (i0 + 1, w1)):
             ok = (i >= 0) & (i <= w - 1)
             g = mx.take_along_axis(f2, mx.clip(i, 0, w - 1).reshape(b, h, w * n, 1), axis=2)
             t = g.reshape(b, h, w, n, c).astype(mx.float32) * mx.where(ok, wt, 0.0)[..., None]
-            out = t if out is None else out + t
-        assert out is not None
+            out = out + t
         return out.astype(f2.dtype)
 
-    def _embed(self, f1: mx.array, f1gw: mx.array, f2: mx.array, f2gw: mx.array, labels: mx.array, ffn: list[Lin]):
+    def _embed(  # noqa: PLR0913, PLR0917 - the maps of both images
+        self, f1: mx.array, f1gw: mx.array, f2: mx.array, f2gw: mx.array, labels: mx.array, ffn: list[Lin]
+    ) -> mx.array:
         """The label embeddings `[B, H, W, N, 128]`: the features, the warped ones and their group correlations."""
         n = labels.shape[-1]
         b, h, w, _ = f1.shape
@@ -484,7 +544,7 @@ class MlxNmrf:
     ) -> mx.array:
         """Pad to whole windows (zeros, centred), run the layers, crop."""
         top, bottom, left, right = pad
-        b, h, w = x.shape[:3]
+        h, w = x.shape[1:3]
         if top or bottom or left or right:
             p5 = [(0, 0), (top, bottom), (left, right), (0, 0), (0, 0)]
             x, abs_enc = mx.pad(x, p5), mx.pad(abs_enc, p5)
@@ -503,7 +563,7 @@ class MlxNmrf:
 
     # forward --------------------------------------------------------------------------------------------------------
 
-    def _forward(self, left: mx.array, right: mx.array) -> mx.array:
+    def _forward(self, left: mx.array, right: mx.array) -> mx.array:  # noqa: PLR0915 - the stages in order
         dt = self.dtype
         im = mx.concatenate([left, right], axis=0).transpose(0, 2, 3, 1)
         im = (2.0 * (im / 255.0) - 1.0).astype(dt)
@@ -527,8 +587,7 @@ class MlxNmrf:
         x = tap("dpn.propagation", x.reshape(b, h8 * w8, 4, -1)).reshape(x.shape)
         labels = mx.maximum(_plain_mlp(x, self.prop_head)[..., 0].astype(mx.float32) + fseed.reshape(b, h8, w8, 4), 0)
         # inference at 1/8
-        cat8 = self._head(f8, self.concat)
-        gw8 = self._head(f8, self.gw)
+        cat8, gw8 = self._heads(f8)
         abs_enc = _fourier(labels, 3.14 / 64).astype(dt)
         x = self._embed(cat8[:1], gw8[:1], cat8[1:], gw8[1:], labels, self.ffn)
         ws = self.infer[0][1]["ws"]
@@ -550,8 +609,7 @@ class MlxNmrf:
         disp_curr = mx.sort(d, axis=-1)[..., 7]  # the lower median of 16
         # refinement at 1/4
         h4, w4 = h8 * 2, w8 * 2
-        cat4 = self._head(f4, self.concat)
-        gw4 = self._head(f4, self.gw)
+        cat4, gw4 = self._heads(f4)
         lab = disp_curr.reshape(b, h4, w4, 1)
         x = self._embed(cat4[:1], gw4[:1], cat4[1:], gw4[1:], lab, self.rffn)
         abs_enc = _fourier(lab, 3.14 / 128).astype(dt)
