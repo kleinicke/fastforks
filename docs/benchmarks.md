@@ -947,6 +947,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | unik3d-vitl | 518x770 | 123 | 123 | 99.2 | 58.5 | 2.1x | 1.7x | 3220 / 3530 | 1172 / 1492 | 1070 / 1106 |
 | video-depth-anything-metric-s | 994x1482 | 1812 | 1437 | 161 | 61.8 | 23.3x | 2.6x | 5609 / 8422 | 1083 / 1764 | 852 / 1146 |
 | video-depth-anything-s | 994x1482 | 1814 | 1441 | 161 | 62.2 | 23.2x | 2.6x | 5609 / 8422 | 1083 / 1766 | 852 / 1146 |
+| zipdepth-base | 518x770 | 3.84 | 6.74 | 2.94 | – | – | – | 136 / 174 | 83 / 120 | – |
+| zipdepth-base-npu | 518x770 | 3.78 | 6.73 | 2.96 | – | – | – | 137 / 178 | 83 / 120 | – |
 | zoedepth-nk | 994x1482 | – | – | 124 | – | – | – | – | 1843 / 1944 | – |
 
 ### Depth, Middlebury 2014 half, 994x1482
@@ -982,6 +984,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | pointdit-l-512 | 335 | 112 | – | – | – | – | 3953 / 4010 | – | – |
 | unidepth-v2-vitl14 | 132 | 132 | 99.8 | 66.4 | 2.0x | 1.5x | 3230 / 3508 | 1208 / 1472 | 1211 / 1472 |
 | unik3d-vitl | 134 | 134 | 107 | 62.8 | 2.1x | 1.7x | 3307 / 3570 | 1063 / 1152 | 985 / 1066 |
+| zipdepth-base | 4.44 | 7.35 | 2.99 | – | – | – | 136 / 174 | 98 / 120 | – |
+| zipdepth-base-npu | 4.37 | 7.32 | 3.01 | – | – | – | 137 / 178 | 98 / 120 | – |
 | zoedepth-nk | 408 | 271 | 124 | 88.9 | 3.1x | 1.4x | 2040 / 2146 | 2037 / 2124 | 1771 / 1960 |
 
 ### Depth, Synthetic 32-frame clip, 32x994x1482
@@ -1710,6 +1714,8 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | unik3d-vitl | 7.28 | 0.88 | 3.77 (518x770) | 0.57 | 0.34 | 0.30 (518x770) |
 | video-depth-anything-metric-s | 0.39 | 0.19 (480x640) | 0.19 (480x640) | 1.83 | 0.44 (480x640) | 0.50 (480x640) |
 | video-depth-anything-s | 0.40 | 0.98 (480x640) | 0.38 (480x640) | 1.84 | 0.54 (480x640) | 0.37 (480x640) |
+| zipdepth-base | 0.15 | 0.27 | – | 0.55 | 0.03 | – |
+| zipdepth-base-npu | 0.14 | 0.06 | – | 0.01 | 0.00 | – |
 | zoedepth-nk | 8.35 | 0.46 | 0.33† | 1.53 | 0.49 | 0.12 |
 | alexnet.tv_in1k | 2.51 | 1.30 | 1.40 | 0.81 | 0.02 | 0.06 |
 | coatnet_0_rw_224.sw_in1k | 0.38 | 1.37 | 1.94 | 0.31 | 0.38 | 0.28 |

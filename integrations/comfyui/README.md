@@ -40,6 +40,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - PointDiT: `pointdit-b-512`, `pointdit-l-512`
   - UniDepth V2: `unidepth-v2-vitl14 [non-commercial]`
   - UniK3D: `unik3d-vitl [non-commercial]`
+  - ZipDepth: `zipdepth-base`, `zipdepth-base-npu`
   - ZoeDepth: `zoedepth-nk`
 - **Video depth**:
   - Video Depth Anything: `video-depth-anything-metric-s`, `video-depth-anything-s`
@@ -441,6 +442,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - PointDiT: `pointdit-b-512`, `pointdit-l-512`
   - UniDepth V2: `unidepth-v2-vitl14 [non-commercial]`
   - UniK3D: `unik3d-vitl [non-commercial]`
+  - ZipDepth: `zipdepth-base`, `zipdepth-base-npu`
   - ZoeDepth: `zoedepth-nk`
 - **Relight photo**:
   - Depth Anything 3: `da3-giant-1.1 [non-commercial]`, `da3-large-1.1 [non-commercial]`, `da3metric-large`, `da3nested-giant-large-1.1 [non-commercial]`
