@@ -418,8 +418,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) |
 |---|---|---|
-| [`ppocrv5-mobile`](models/ocr.md#ppocrv5) | 736 ms · portable fp16 | 869 ms · portable fp16 |
-| [`ppocrv5-server`](models/ocr.md#ppocrv5) | 1607 ms · portable fp16 | 1904 ms · portable fp16 |
+| [`ppocrv5-mobile`](models/ocr.md#ppocrv5) | 736 ms · portable fp16 | 59.4 ms · portable fp16 |
+| [`ppocrv5-server`](models/ocr.md#ppocrv5) | 1607 ms · portable fp16 | 1402 ms · portable fp16 |
 
 #### Pose, 1080x1920
 

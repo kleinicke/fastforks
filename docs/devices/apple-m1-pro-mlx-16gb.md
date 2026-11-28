@@ -470,8 +470,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|
-| [`ppocrv5-mobile`](../models/ocr.md#ppocrv5) | 1251 | 869 | 1610 |
-| [`ppocrv5-server`](../models/ocr.md#ppocrv5) | 2691 | 1904 | 2666 |
+| [`ppocrv5-mobile`](../models/ocr.md#ppocrv5) | 503 | 59.4 | 766 |
+| [`ppocrv5-server`](../models/ocr.md#ppocrv5) | 1725 | 1402 | 2345 |
 
 ## Pose
 
