@@ -43,17 +43,29 @@ def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
     """Checkpoint tensors (upstream `DepthAnythingV2` names) -> the float32 arrays `forward` uses."""
     vit = {k.removeprefix("pretrained."): state.pop(k) for k in list(state) if k.startswith("pretrained.")}
     out = dinov2_params(vit, PATCH)
+    out.update(head_params(state))
+    return out
+
+
+def head_params(  # noqa: C901 - the head's layers in sequence
+    state: dict[str, torch.Tensor], src: str = "depth_head.", dst: str = "head.", *, outputs: bool = True
+) -> dict[str, mx.array]:
+    """The DPT head's float32 arrays (`dst` prefix) from the `src`-prefixed tensors of `state` (popped).
+
+    `outputs` False: a fusion-only head (no `output_conv1/2`: a stereo network's feature decoder).
+    """
+    out: dict[str, mx.array] = {}
 
     def take(k: str) -> np.ndarray:
-        return state.pop("depth_head." + k).double().numpy()
+        return state.pop(src + k).double().numpy()
 
     def put(k: str, v: np.ndarray) -> None:
-        out["head." + k] = mx.array(np.ascontiguousarray(v, dtype=np.float32))
+        out[dst + k] = mx.array(np.ascontiguousarray(v, dtype=np.float32))
 
-    def conv(dst: str, src: str, *, bias: bool = True) -> None:
-        put(dst + ".weight", take(src + ".weight").transpose(0, 2, 3, 1))
+    def conv(to: str, frm: str, *, bias: bool = True) -> None:
+        put(to + ".weight", take(frm + ".weight").transpose(0, 2, 3, 1))
         if bias:
-            put(dst + ".bias", take(src + ".bias"))
+            put(to + ".bias", take(frm + ".bias"))
 
     for i in range(4):
         w, b = take(f"projects.{i}.weight")[:, :, 0, 0], take(f"projects.{i}.bias")  # [C, K], [C]
@@ -68,17 +80,18 @@ def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
         conv(f"rn{i}", f"scratch.layer{i + 1}_rn", bias=False)
     conv("down", "resize_layers.3")
     for i in range(4):
-        src = f"scratch.refinenet{i + 1}."
+        base = f"scratch.refinenet{i + 1}."
         for u in (1, 2):
             for c in (1, 2):  # the coarsest block's unit 1 has no input: converted, unused (as upstream)
-                conv(f"fuse{i}.unit{u}.conv{c}", f"{src}resConfUnit{u}.conv{c}")
-        w = take(src + "out_conv.weight")[:, :, 0, 0]
+                conv(f"fuse{i}.unit{u}.conv{c}", f"{base}resConfUnit{u}.conv{c}")
+        w = take(base + "out_conv.weight")[:, :, 0, 0]
         put(f"fuse{i}.out.weight", w.T)
-        put(f"fuse{i}.out.bias", take(src + "out_conv.bias"))
-    conv("out1", "scratch.output_conv1")
-    conv("out2", "scratch.output_conv2.0")
-    put("out3.weight", take("scratch.output_conv2.2.weight")[:, :, 0, 0].T)
-    put("out3.bias", take("scratch.output_conv2.2.bias"))
+        put(f"fuse{i}.out.bias", take(base + "out_conv.bias"))
+    if outputs:
+        conv("out1", "scratch.output_conv1")
+        conv("out2", "scratch.output_conv2.0")
+        put("out3.weight", take("scratch.output_conv2.2.weight")[:, :, 0, 0].T)
+        put("out3.bias", take("scratch.output_conv2.2.bias"))
     return out
 
 
@@ -129,23 +142,29 @@ def _fuse(  # noqa: PLR0913, PLR0917 - the block's pieces
     return up(mx.addmm(p[k + ".out.bias"], x, p[k + ".out.weight"]), *size)
 
 
-def head_features(p: dict[str, mx.array], feats: list[mx.array], h0: int, w0: int, *, up: Resize = resize) -> mx.array:
-    """Normed patch tokens `[B, h0 * w0, K]` of the four layers -> `output_conv1`'s features `[B, 14 h0, 14 w0, F / 2]`.
-
-    The part of the head that stereo networks (FoundationStereo) use as a feature extractor.
-    """
+def levels(p: dict[str, mx.array], feats: list[mx.array], h0: int, w0: int, pre: str = "head.") -> list[mx.array]:
+    """Normed patch tokens `[B, h0 * w0, K]` of the four layers -> the `layerN_rn` maps (1/4 .. 1/32 of the grid)."""
     b = feats[0].shape[0]
     maps = []
     for i, t in enumerate(feats):
-        y = mx.addmm(p[f"head.proj{i}.bias"], t, p[f"head.proj{i}.weight"])
+        y = mx.addmm(p[f"{pre}proj{i}.bias"], t, p[f"{pre}proj{i}.weight"])
         if i < len(SHUFFLE):
             k = SHUFFLE[i]
             y = y.reshape(b, h0, w0, k, k, -1).transpose(0, 1, 3, 2, 4, 5).reshape(b, h0 * k, w0 * k, -1)
         else:
             y = y.reshape(b, h0, w0, -1)
         if i == len(feats) - 1:
-            y = _conv(p, "head.down", y, stride=2)
-        maps.append(tap(f"scratch.layer{i + 1}_rn", _conv(p, f"head.rn{i}", tap(f"resize_layers.{i}", y))))
+            y = _conv(p, pre + "down", y, stride=2)
+        maps.append(tap(f"scratch.layer{i + 1}_rn", _conv(p, f"{pre}rn{i}", tap(f"resize_layers.{i}", y))))
+    return maps
+
+
+def head_features(p: dict[str, mx.array], feats: list[mx.array], h0: int, w0: int, *, up: Resize = resize) -> mx.array:
+    """Normed patch tokens `[B, h0 * w0, K]` of the four layers -> `output_conv1`'s features `[B, 14 h0, 14 w0, F / 2]`.
+
+    The part of the head that stereo networks (FoundationStereo) use as a feature extractor.
+    """
+    maps = levels(p, feats, h0, w0)
     x = tap("refinenet4", _fuse(p, "head.fuse3", maps[3], None, (maps[2].shape[1], maps[2].shape[2]), up))
     x = tap("refinenet3", _fuse(p, "head.fuse2", x, maps[2], (maps[1].shape[1], maps[1].shape[2]), up))
     x = tap("refinenet2", _fuse(p, "head.fuse1", x, maps[1], (maps[0].shape[1], maps[0].shape[2]), up))
