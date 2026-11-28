@@ -17,7 +17,6 @@ UNVALIDATED: dict[str, tuple[str, ...]] = {
     "foundationstereo-vit-l@1": (
         "kernels float16",
         "kernels float32",
-        "portable float32",
     ),
     "foundationstereo-vit-s@1": ("kernels float32",),
     "totalsegmentator-total-6mm@1": (
