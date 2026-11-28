@@ -1,4 +1,4 @@
-"""Nodes that compare photos with known ones: localisation in a COLMAP model, change detection, dataset curation."""
+"""Nodes that compare photos with known ones: localisation in a COLMAP model, change detection, curation, anomalies."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from typing import Any
 
 import torch
 
+from fastforks.features import anomaly
 from fastforks.matching import Localizer, detect_changes
 from fastforks.retrieval import curate
 
@@ -453,8 +454,131 @@ class Curate(_Pipeline):
         return convert.to_json(cur.to_dict() | {"output": str(out)}), str(out)
 
 
+class AnomalyInspector(_Pipeline):
+    """Where new photos differ from a few normal ones: a patch-feature memory bank, no training."""
+
+    DESCRIPTION = (
+        "Finds defects and unusual regions without training: remembers the patch features of the normal reference"
+        " images (DINOv2 by default), then scores every patch of each inspected image by its distance to the closest"
+        " normal patch (PatchCore style). Outputs a heat map (0.5 = the threshold), the pixels above the threshold,"
+        " a preview and the image scores. Use references of the same object / scene and view as the inspected"
+        " photos; with two or more references the default threshold is the highest score of a reference against the"
+        " others. The scores are relative to the references: a new kind of normal looks anomalous."
+    )
+    RETURN_TYPES = ("MASK", "MASK", "IMAGE", "STRING")
+    RETURN_NAMES = ("heatmap", "mask", "preview", "scores")
+    OUTPUT_TOOLTIPS = (
+        "Anomaly heat map in [0, 1]; 0.5 is the threshold, 1 twice it.",
+        "1 where the heat map is above the threshold.",
+        "The inspected photo with the heat map blended in red.",
+        "JSON: threshold and per photo the image score and whether it is above the threshold.",
+    )
+    TASK = "features"
+    DEFAULT = "dinov2-vits14"  # the library's default (Apache-2.0)
+    NAME = "Anomaly inspector"
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
+        """ComfyUI inputs."""
+        return {
+            "required": {
+                "references": ("IMAGE", {"tooltip": "Normal (defect-free) photos, one or more, all of one size."}),
+                "images": (
+                    "IMAGE",
+                    {"tooltip": "The photos to inspect (a batch); same view and scale as the references."},
+                ),
+                **cls._common(),
+                "size": (
+                    "INT",
+                    {
+                        "default": 448,
+                        "min": 56,
+                        "max": 2048,
+                        "step": 14,
+                        "tooltip": "Shorter side the photos are resized to for the features, in pixels. More: finer"
+                        " heat map and smaller defects, slower.",
+                    },
+                ),
+                "coreset": (
+                    "FLOAT",
+                    {
+                        "default": 1.0,
+                        "min": 0.01,
+                        "max": 1.0,
+                        "step": 0.01,
+                        "tooltip": "Share of the reference patches kept (greedy k-center selection). 1: all; lower:"
+                        " faster for many references, slightly less accurate.",
+                    },
+                ),
+                "threshold": (
+                    "FLOAT",
+                    {
+                        "default": 0.0,
+                        "min": 0.0,
+                        "max": 2.0,
+                        "step": 0.01,
+                        "tooltip": "Patch distance (0 to 2) above which a pixel is anomalous. 0: the highest score of a"
+                        " reference against the other references (needs two or more references).",
+                    },
+                ),
+            }
+        }
+
+    def run(  # noqa: PLR0913 - the node's inputs
+        self,
+        *,
+        references: torch.Tensor,
+        images: torch.Tensor,
+        model: str,
+        backend: str,
+        dtype: str,
+        size: int,
+        coreset: float,
+        threshold: float,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, str]:
+        """Fit the bank on the references and inspect every image."""
+        net = self._load(model, backend, dtype)
+        dev = net.device
+        _mm().throw_exception_if_processing_interrupted()
+        with node_errors():
+            bank = anomaly.fit(
+                [convert.frame(references, i, dev) for i in range(references.shape[0])],
+                model=net,
+                size=size,
+                coreset=coreset if coreset < 1 else None,
+                mode=backend,  # ty: ignore[invalid-argument-type]
+                device=dev,
+            )
+        thr = threshold or bank.threshold
+        if not thr:
+            msg = "one reference image gives no automatic threshold: set threshold (try 0.5)"
+            raise ValueError(msg)
+        heats, masks, previews, scores = [], [], [], []
+        for i in range(images.shape[0]):
+            _mm().throw_exception_if_processing_interrupted()
+            image = convert.frame(images, i, dev).float()
+            with node_errors():
+                r = bank.score(image)
+            heat = (r.heatmap / (2 * thr)).clamp(0, 1)
+            heats.append(heat)
+            masks.append(r.heatmap > thr)
+            previews.append(
+                image * (1 - 0.6 * heat[None]) + 0.6 * heat[None] * torch.tensor(_RGB_CHANGE, device=dev)[:, None, None]
+            )
+            scores.append({"score": round(r.score, 4), "anomalous": bool(r.score > thr)})
+        out = _out_device()
+        report = {"model": bank.model, "references": bank.shots, "threshold": round(float(thr), 4), "images": scores}
+        return (
+            convert.to_mask(heats, out),
+            convert.to_mask(masks, out),
+            convert.to_image(previews, out),
+            convert.to_json(report),
+        )
+
+
 NODES = (
     ("Localize", Localize, "Localize photos in an SfM model ({pack})"),
     ("ChangeDetection", ChangeDetection, "Change detection ({pack})"),
     ("Curate", Curate, "Curate image folder ({pack})"),
+    ("AnomalyInspector", AnomalyInspector, "Anomaly inspector ({pack})"),
 )

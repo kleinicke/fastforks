@@ -1202,8 +1202,8 @@ def _locate(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any: 
 
 
 def test_locate_nodes_inputs(pack: Any) -> None:  # noqa: F811
-    """Localize, Change detection, Curate: commercial defaults in both packs, no mlx, a tooltip on every input."""
-    for key in ("Localize", "ChangeDetection", "Curate"):
+    """Localize, Change detection, Curate, Anomaly inspector: commercial defaults, no mlx, a tooltip on every input."""
+    for key in ("Localize", "ChangeDetection", "Curate", "AnomalyInspector"):
         node, com = pack.NODE_CLASS_MAPPINGS[f"Fastforks{key}"], pack.commercial.NODE_CLASS_MAPPINGS[f"Fastforks{key}"]
         spec = node.INPUT_TYPES()
         assert all("tooltip" in opts for part in spec.values() for _, opts in part.values()), key
@@ -1347,6 +1347,49 @@ def test_curate_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
     _, again = mod.Curate().run(copy_kept=False, **kw)
     assert Path(again).name == "cur_00002"  # never into an existing folder
     assert seen["copy"] is False
+
+
+def test_anomaly_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """Anomaly inspector: references fit once, threshold from the bank or the input, heat map and mask per photo."""
+    mod = _locate(pack, monkeypatch, tmp_path)
+    seen: dict[str, Any] = {}
+
+    class Bank:
+        model, shots, threshold = "dinov2-vits14", 2, 0.4
+
+        def score(self, image: torch.Tensor) -> Any:
+            heat = torch.zeros(image.shape[-2:])
+            heat[:, :5] = 0.6
+            return SimpleNamespace(heatmap=heat, score=0.6)
+
+    def fit(refs: list[torch.Tensor], **kw: Any) -> Bank:
+        seen.update(kw, refs=len(refs))
+        return Bank()
+
+    monkeypatch.setattr(mod.anomaly, "fit", fit)
+    monkeypatch.setattr(
+        mod.AnomalyInspector,
+        "_load",
+        classmethod(lambda _c, m, *_a: SimpleNamespace(label=m, device=torch.device("cpu"))),
+    )
+    model = mod.AnomalyInspector.INPUT_TYPES()["required"]["model"][1]["default"]
+    kw = {"model": model, "backend": "auto", "dtype": "auto", "size": 56, "coreset": 0.5, "threshold": 0.0}
+    heat, mask, preview, scores = mod.AnomalyInspector().run(
+        references=torch.rand(2, 28, 28, 3), images=torch.rand(3, 28, 28, 3), **kw
+    )
+    assert (seen["refs"], seen["size"], seen["coreset"]) == (2, 56, 0.5)
+    assert heat.shape == mask.shape == (3, 28, 28)
+    assert preview.shape == (3, 28, 28, 3)
+    assert bool(mask[0, 0, 0]) and not bool(mask[0, 0, 20])
+    assert json.loads(scores)["threshold"] == 0.4
+    assert json.loads(scores)["images"][0] == {"score": 0.6, "anomalous": True}
+    kw["threshold"] = 0.7
+    assert (
+        json.loads(
+            mod.AnomalyInspector().run(references=torch.rand(1, 28, 28, 3), images=torch.rand(1, 28, 28, 3), **kw)[3]
+        )["images"][0]["anomalous"]
+        is False
+    )
 
 
 def _effects(pack: Any, monkeypatch: pytest.MonkeyPatch, model: Any = None, loads: list[Any] | None = None) -> Any:  # noqa: F811
