@@ -1529,7 +1529,8 @@ def test_anomaly_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     assert (seen["refs"], seen["size"], seen["coreset"]) == (2, 56, 0.5)
     assert heat.shape == mask.shape == (3, 28, 28)
     assert preview.shape == (3, 28, 28, 3)
-    assert bool(mask[0, 0, 0]) and not bool(mask[0, 0, 20])
+    assert bool(mask[0, 0, 0])
+    assert not bool(mask[0, 0, 20])
     assert json.loads(scores)["threshold"] == 0.4
     assert json.loads(scores)["images"][0] == {"score": 0.6, "anomalous": True}
     kw["threshold"] = 0.7
