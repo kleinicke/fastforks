@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 
@@ -51,6 +52,8 @@ class FeaturesResult(NumpyOutputs):
             `layers=` are `None`. `None` if no layers were requested.
         layers: The `hidden_states` indices that were computed (sorted, non-negative).
         grid: Patch grid `(h, w)` of the network input.
+        grid_t: Token frames of a video model's clip (`T / 2` for V-JEPA 2): the tokens are `grid_t * h * w`, frame by
+            frame; `None` for image models and for images.
         num_prefix_tokens: Tokens in front of the patch grid (cls + registers).
         num_register_tokens: Register tokens among them.
         model: Versioned model id.
@@ -68,6 +71,7 @@ class FeaturesResult(NumpyOutputs):
     model: str
     backend: Backend
     options: Mapping[str, Any] = field(default_factory=dict)
+    grid_t: int | None = None
 
     @property
     def cls_token(self) -> torch.Tensor:
@@ -85,7 +89,7 @@ class FeaturesResult(NumpyOutputs):
         return self.last_hidden_state[..., self.num_prefix_tokens :, :]
 
     def feature_map(self, layer: int | None = None) -> torch.Tensor:
-        """Patch tokens as a channel-first grid `[C, h, w]`.
+        """Patch tokens as a channel-first grid `[C, h, w]` (video clips: `[C, grid_t, h, w]`).
 
         Args:
             layer: `None` for `last_hidden_state`, else a computed `hidden_states` index (negative counts from the end).
@@ -102,7 +106,8 @@ class FeaturesResult(NumpyOutputs):
                 msg = f"hidden state {layer} was not computed (computed: {list(self.layers)}); pass layers= to the call"
                 raise InputError(msg)
         p = t[..., self.num_prefix_tokens :, :]
-        return p.transpose(-1, -2).reshape(*p.shape[:-2], p.shape[-1], *self.grid)
+        grid = self.grid if self.grid_t is None else (self.grid_t, *self.grid)
+        return p.transpose(-1, -2).reshape(*p.shape[:-2], p.shape[-1], *grid)
 
 
 def network_size(h: int, w: int, size: Size, multiple: int) -> tuple[int, int]:
@@ -215,20 +220,87 @@ class FeaturesModel(core.Model):
             x,
             graph_input=image if size is None and not idx else None,
         )
-        b, c = x.shape[0], self.hidden_size
-        n = self.num_prefix_tokens + (hw[0] // self.stride) * (hw[1] // self.stride)
+        return self._features(out, image, idx, hw)
+
+    def video(
+        self, frames: Sequence[ImageLike] | np.ndarray | torch.Tensor, *, size: Size = None, layers: Layers = ()
+    ) -> FeaturesResult:
+        """Features of one clip (video encoders such as V-JEPA 2).
+
+        The frames are resized (never cropped) like a single image and normalised; the clip's tokens are the
+        `(T / tubelet, h, w)` grid, frame by frame (`FeaturesResult.grid_t`), with no prefix token.
+
+        Args:
+            frames: The frames in time order: a sequence of images (paths, PIL, numpy HWC, torch CHW; one size) or a
+                `[T, H, W, 3]` / `[T, 3, H, W]` batch. `T` must be a multiple of the model's `tubelet` (2).
+            size: As in a call (`None`: each side rounded to the nearest multiple of `stride`).
+            layers: As in a call.
+
+        Returns:
+            The result of the one clip (no batch dimension).
+
+        Raises:
+            InputError: The model is an image model, `T` is not a multiple of the tubelet, or the frames are mixed-size
+                or too small.
+        """
+        r = self._runner
+        if not r.video:
+            msg = (
+                f"{self.variant.ref} is an image model: call it with an image or a batch, `video` is for video encoders"
+            )
+            raise InputError(msg)
+        if isinstance(frames, np.ndarray | torch.Tensor):
+            x = to_rgb_batch(frames, self._device)
+        elif isinstance(frames, str | bytes) or not hasattr(frames, "__len__"):
+            msg = f"frames must be a sequence of frames or a [T, ...] frame batch, got {type(frames).__name__}"
+            raise InputError(msg)
+        else:
+            parts = [to_rgb_batch(f, self._device) for f in frames]
+            for t, f in enumerate(parts):
+                if f.shape[0] != 1 or f.shape[-2:] != parts[0].shape[-2:]:
+                    msg = f"video frame {t} has shape {tuple(f.shape)}; frames must be single images of one size"
+                    raise InputError(msg)
+            x = torch.cat(parts) if parts else torch.empty(0, 3, 0, 0, device=self._device)
+        t = x.shape[0]
+        if t == 0 or t % r.tubelet:
+            msg = f"{self.variant.ref}: a clip has a multiple of {r.tubelet} frames, got {t}"
+            raise InputError(msg)
+        self._check_size(x)
+        hw = network_size(*x.shape[-2:], size, self.stride)
+        idx = self._layers(layers)
+        if idx and "hidden_states" not in self.variant.outputs:
+            msg = f"{self.variant.ref} has no per-block hidden states; call it without layers="
+            raise InputError(msg)
+        with self._session():
+            out = r(prepare(x, hw, self.variant.io).unsqueeze(0), idx)
+        return self._features(out, None, idx, hw, grid_t=t // r.tubelet)
+
+    def _features(
+        self,
+        out: dict[str, torch.Tensor],
+        image: ImageLike | None,
+        idx: tuple[int, ...],
+        hw: tuple[int, int],
+        *,
+        grid_t: int | None = None,
+    ) -> FeaturesResult:
+        """The checked maps of a runner call as a result (`image=None`: a clip, no batch dimension)."""
+        b, c = out["last_hidden_state"].shape[0], self.hidden_size
+        n = self.num_prefix_tokens + (grid_t or 1) * (hw[0] // self.stride) * (hw[1] // self.stride)
         shapes = {
             "last_hidden_state": (b, n, c),
             "pooler_output": (b, self.pooler_size),
             "hidden_states": (b, len(idx), n, c),
         }
-        maps = unbatch(self._check_outputs(out, shapes), image)
+        maps = self._check_outputs(out, shapes)
+        batched = image is not None and is_batch(image)
+        maps = unbatch(maps, image) if image is not None else {k: v[0] for k, v in maps.items()}
         hidden = None
         if idx:
             slots: list[torch.Tensor | None] = [None] * (self.num_layers + 1)
             stacked = maps["hidden_states"]
             for j, i in enumerate(idx):
-                slots[i] = stacked[:, j] if is_batch(image) else stacked[j]
+                slots[i] = stacked[:, j] if batched else stacked[j]
             hidden = tuple(slots)
         return FeaturesResult(
             last_hidden_state=maps["last_hidden_state"],
@@ -241,6 +313,7 @@ class FeaturesModel(core.Model):
             model=self.variant.ref,
             backend=self.backend,
             options=self.options,
+            grid_t=grid_t,
         )
 
     def _layers(self, layers: Layers) -> tuple[int, ...]:

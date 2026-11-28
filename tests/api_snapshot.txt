@@ -272,6 +272,7 @@ def fastforks.edges.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str
 def fastforks.edges.model_card(model: 'str') -> 'ModelCard'
 def fastforks.features._api.FeaturesModel.__call__(self, image: 'ImageLike', *, size: 'Size' = None, layers: 'Layers' = ()) -> 'FeaturesResult'
 def fastforks.features._api.FeaturesModel.module(self) -> 'torch.nn.Module'
+def fastforks.features._api.FeaturesModel.video(self, frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor', *, size: 'Size' = None, layers: 'Layers' = ()) -> 'FeaturesResult'
 def fastforks.features._api.FeaturesResult.feature_map(self, layer: 'int | None' = None) -> 'torch.Tensor'
 def fastforks.features.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.features.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.features._api.FeaturesModel
@@ -658,6 +659,7 @@ field fastforks.edges._api.EdgesResult.model: str
 field fastforks.edges._api.EdgesResult.options: Mapping[str, Any]
 field fastforks.features._api.FeaturesResult.backend: Backend
 field fastforks.features._api.FeaturesResult.grid: tuple[int, int]
+field fastforks.features._api.FeaturesResult.grid_t: int | None
 field fastforks.features._api.FeaturesResult.hidden_states: tuple[torch.Tensor | None, ...] | None
 field fastforks.features._api.FeaturesResult.last_hidden_state: torch.Tensor
 field fastforks.features._api.FeaturesResult.layers: tuple[int, ...]

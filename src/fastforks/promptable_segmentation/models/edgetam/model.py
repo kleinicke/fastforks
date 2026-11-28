@@ -148,7 +148,9 @@ class _EdgeTam(_Sam2):
 
     def _encode(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         x = prepare(image, self.ctx.io, self.ctx.params.image_size)
-        feats = [f.permute(0, 2, 3, 1).to(self.ctx.torch_dtype) for f in self.trunk(x)]  # the trunk returns float32 NCHW
+        feats = [
+            f.permute(0, 2, 3, 1).to(self.ctx.torch_dtype) for f in self.trunk(x)
+        ]  # the trunk returns float32 NCHW
         return neck(self.neck, feats)
 
     def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:

@@ -51,7 +51,9 @@ class Portable(base.Portable):
         """The network with the checkpoint loaded (BatchNorm folded, RepVGG merged), in eval mode."""
         net = DFine(ctx.params)
         name = (ctx.user_weights or ctx.variant.weights)[0].name  # not the resolved path: a cache blob has no suffix
-        key: str | tuple[str, ...] | None = "model" if name.endswith(".pth") else None  # the authors' (DEIM) checkpoints
+        key: str | tuple[str, ...] | None = (
+            "model" if name.endswith(".pth") else None
+        )  # the authors' (DEIM) checkpoints
         if name.startswith("rtv4_"):
             key = ("ema", "module")  # RT-DETRv4: the evaluated weights are the EMA of the training state
         net.load_state_dict(convert(ctx.state_dict(key=key), ctx.params.dec_layers))

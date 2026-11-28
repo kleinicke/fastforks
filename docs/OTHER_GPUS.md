@@ -78,12 +78,11 @@ there (`device="mps"` still tries, and an op MPS lacks raises).
 | vitpose | fp16 | fp16 | fp32/fp16 | pose_metal fp16 | fp32/fp16 | - |
 | efficientvit_sam | fp16 | fp16 | fp32 | - | fp32 | - |
 | pplcnet, ppocrv6, uvdoc | fp16 | fp16 | fp32/fp16 | - | - | - |
+| vjepa2, zipdepth | fp16 | - | - | - | - | - |
 | moge | fp16 | fp16 | fp32/fp16 | sparse_metal fp32 | fp32/fp16 | - |
 | raft_stereo | fp16 | fp16 | fp32/fp16 | stereo_metal fp16 | fp32/fp16 | conv_mlx, graph_mlx fp32/fp16 |
 | flowformer | fp32 | fp32 | fp32/fp16 | - | fp32/fp16 | - |
 | seedvr2 | bf16 | bf16 | - | - | bf16/fp16 | - |
-| zipdepth | fp16 | - | - | - | - | - |
-| pplcnet, uvdoc | fp16 | fp16 | fp32/fp16 | - | - | - |
 | tapir | fp16 | fp16 | fp32/fp16 | - | fp32 | - |
 | lightglue | fp32 | fp16 | fp32 | - | fp32/fp16 | - |
 | xfeat | fp32 | fp32 | fp32 | - | fp32 | - |
