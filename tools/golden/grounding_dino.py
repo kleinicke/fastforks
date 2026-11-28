@@ -29,7 +29,7 @@ from fastforks.shared.seginfer import untie_to_checkpoint
 UPSTREAM = "https://github.com/huggingface/transformers"
 COMMIT = "c4c4605f961877852b89b97478536bb3a26b6fd1"
 IMAGE_SHA256 = "cc02f8ca188b167c775a7101b5d767d1e71792cf762c33d6fa15a4599b5a8de7"  # skimage 0.26 data/coffee.png
-THRESHOLDS = {"tiny": 0.4, "base": 0.37, "mm-tiny": 0.392, "mm-base": 0.363}  # per variant: mid-gap around the cut
+THRESHOLDS = {"tiny": 0.4, "base": 0.37, "mm-tiny": 0.392, "mm-base": 0.363, "mm-large": 0.35, "llmdet-tiny": 0.27, "llmdet-base": 0.43, "llmdet-large": 0.36}  # per variant: mid-gap around the cut
 TOP = 100  # the card's default max_detections
 
 
@@ -58,10 +58,12 @@ def main() -> None:
         raise SystemExit(msg)
     pv = GroundingDinoImageProcessor()(images=img, return_tensors="pt")
     for key in sys.argv[4:] or THRESHOLDS:
-        mm = key.startswith("mm-")
+        mm = key.startswith(("mm-", "llmdet-"))  # llmdet-*: the same MMGroundingDino network
         size = key.removeprefix("mm-")
         ref, stem, arch = (
             (f"mm-grounding-dino-{size}", f"mmgdino-{size}", "MMGroundingDino")
+            if key.startswith("mm-")
+            else (key, key, "MMGroundingDino")
             if mm
             else (f"grounding-dino-{size}", f"gdino-{size}", "GroundingDino")
         )

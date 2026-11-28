@@ -22,6 +22,24 @@ upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b974
 settings = "CPU float32, transformers GroundingDinoImageProcessor + GroundingDinoForObjectDetection, skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.4, torch 2.14.1+cu130"
 options = [["score_threshold", 0.4]]
 
+[refs."llmdet-base@1"]
+sha256 = "bd47b405addbba268f37282942655a55bc9e3e98358c9d1ad5f231b163e1d2c1"
+upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
+settings = "CPU float32, transformers GroundingDinoImageProcessor + MMGroundingDinoForObjectDetection with its per-layer heads untied (transformers ties them to layer 0), skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.43, torch 2.14.1+cu130"
+options = [["score_threshold", 0.43]]
+
+[refs."llmdet-large@1"]
+sha256 = "10bd2697c88e1c0491500fe3414bc2595b486307556b9922064db627eb922a47"
+upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
+settings = "CPU float32, transformers GroundingDinoImageProcessor + MMGroundingDinoForObjectDetection with its per-layer heads untied (transformers ties them to layer 0), skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.36, torch 2.14.1+cu130"
+options = [["score_threshold", 0.36]]
+
+[refs."llmdet-tiny@1"]
+sha256 = "aeb03e6008046ff9df23260a81f3c8740d18d29c500fbb84bc4f9326ac48754d"
+upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
+settings = "CPU float32, transformers GroundingDinoImageProcessor + MMGroundingDinoForObjectDetection with its per-layer heads untied (transformers ties them to layer 0), skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.27, torch 2.14.1+cu130"
+options = [["score_threshold", 0.27]]
+
 [refs."mm-grounding-dino-base@1"]
 gpu_mean = 0.14
 gpu_p99 = 0.36
@@ -30,6 +48,12 @@ sha256 = "ebe4baf3c2fba7d385e9e95793ee0f584b96de49b7fd2e97c42bb77bcc41c2ec"
 upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
 settings = "CPU float32, transformers GroundingDinoImageProcessor + MMGroundingDinoForObjectDetection with its per-layer heads untied (transformers ties them to layer 0), skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.363, torch 2.14.1+cu130"
 options = [["score_threshold", 0.363]]
+
+[refs."mm-grounding-dino-large@1"]
+sha256 = "f85273a23d945769a523926766334e038b21b2be0890dfaeb6251530334f279d"
+upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
+settings = "CPU float32, transformers GroundingDinoImageProcessor + MMGroundingDinoForObjectDetection with its per-layer heads untied (transformers ties them to layer 0), skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.35, torch 2.14.1+cu130"
+options = [["score_threshold", 0.35]]
 
 [refs."mm-grounding-dino-tiny@1"]
 gpu_mean = 0.15
@@ -76,6 +100,33 @@ date = "2026-11-20"
 mean_px = 0.11719
 p99_px = 0.5394
 
+[validated."llmdet-base@1"]
+kernels = ["msda@7db8a6f4e515:sm_120"]
+symbols = {"msda" = {"deform_sample" = "ac85d283f7876301"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-11-28"
+mean_px = 0.08991
+p99_px = 0.2123
+
+[validated."llmdet-large@1"]
+kernels = ["msda@7db8a6f4e515:sm_120"]
+symbols = {"msda" = {"deform_sample" = "ac85d283f7876301"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-11-28"
+mean_px = 0.08225
+p99_px = 0.20836
+
+[validated."llmdet-tiny@1"]
+kernels = ["msda@7db8a6f4e515:sm_120"]
+symbols = {"msda" = {"deform_sample" = "ac85d283f7876301"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-11-28"
+mean_px = 0.07512
+p99_px = 0.15531
+
 [validated."mm-grounding-dino-base@1"]
 kernels = ["msda@7db8a6f4e515:sm_120"]
 symbols = {"msda" = {"deform_sample" = "ac85d283f7876301"}}
@@ -93,6 +144,15 @@ torch = "2.14.1+cu130"
 date = "2026-11-20"
 mean_px = 0.07832
 p99_px = 0.22961
+
+[validated."mm-grounding-dino-large@1"]
+kernels = ["msda@7db8a6f4e515:sm_120"]
+symbols = {"msda" = {"deform_sample" = "ac85d283f7876301"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-11-28"
+mean_px = 0.0716
+p99_px = 0.19179
 
 [validated."mm-grounding-dino-tiny@1"]
 kernels = ["msda@7db8a6f4e515:sm_120"]
