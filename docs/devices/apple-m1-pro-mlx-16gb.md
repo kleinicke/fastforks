@@ -70,8 +70,8 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`las2-l`](../models/stereo.md#las2) | 348 | 290 | – | – | – | 899 | – |
 | [`las2-m`](../models/stereo.md#las2) | 211 | 173 | – | – | – | 759 | – |
 | [`las2-s`](../models/stereo.md#las2) | 167 | 138 | unsupported | – | – | 760 | – |
-| [`mocha-v1-sceneflow`](../models/stereo.md#mocha_stereo) | 10109 | 6508 | – | – | – | 2182 | – |
-| [`mocha-v2-sceneflow`](../models/stereo.md#mocha_stereo) | 9856 | 6354 | – | – | – | 2187 | – |
+| [`mocha-v1-sceneflow`](../models/stereo.md#mocha_stereo) | 6687 | 5081 | – | – | – | 2349 | – |
+| [`mocha-v2-sceneflow`](../models/stereo.md#mocha_stereo) | 6530 | 4802 | – | – | – | 2350 | – |
 | [`monster-mix-all`](../models/stereo.md#monster) | 11611 | 8455 | unsupported | – | – | 4151 | – |
 | [`monster-plusplus-mix-all`](../models/stereo.md#monster_plusplus) | 12378 | 8843 | unsupported | – | – | 4420 | – |
 | [`monster-sceneflow`](../models/stereo.md#monster) | 11550 | 8467 | unsupported | – | – | 4123 | – |
