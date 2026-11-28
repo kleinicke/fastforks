@@ -638,7 +638,7 @@ def test_commercial_example_workflows_list_only_commercial_models(pack: Any, mon
                 ]
                 if n["widgets_values"][widgets.index("model")] not in model[0]:
                     rejected.add(f.name)
-    assert removed == {"fastforks-w14_video_matte.json"}
+    assert removed == {"fastforks-w14_video_matte.json", "fastforks-w27_track_retrieve_splat.json"}
     assert rejected <= removed
 
 
@@ -648,6 +648,7 @@ def test_pack_split(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(nodes, "upscale_files", list)
     full, commercial = pack.NODE_CLASS_MAPPINGS, pack.commercial.NODE_CLASS_MAPPINGS
     assert set(commercial) == set(full) - {
+        "FastforksGaussians",
         "FastforksParse",
         "FastforksVideoMatte",
         "FastforksVolumeInteractive",

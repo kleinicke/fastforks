@@ -12,7 +12,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`anysplat`](#anysplat) | yes | 366, 2.0x | 4232, 0.45x |
+| [`anysplat`](#anysplat) | no | 366, 2.0x | 4232, 0.45x |
 | [`depthsplat-small-re10k`](#depthsplat) | yes | 91.4, 1.4x | 844, 0.14x |
 | [`lingbot-map`](#lingbot_map) | yes | 520, 1.9x | 5932, 0.77x |
 | [`mapanything-apache`](#mapanything) | yes | 525, 3.7x | 3652, 0.42x |
@@ -32,7 +32,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 AnySplat (InternRobotics): 3D Gaussian splats, cameras and depth from unposed images in one pass; saves a 3DGS .ply. MIT.
 
-Commercial use: yes.
+Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
@@ -43,8 +43,10 @@ Commercial use: yes.
 - Original code: <https://github.com/InternRobotics/AnySplat> at `5f5e208`
 - Code licence: MIT AND LicenseRef-VGGT (permissive); files: `LICENSE`, `LICENSE-VGGT`
 - Weights licence: MIT
+  - `anysplat`: CC-BY-NC-4.0
 - Licence evidence: https://github.com/InternRobotics/AnySplat/blob/5f5e208a7dd57d52e43ea0d553a95eab526e8775/LICENSE and https://huggingface.co/lhjiang/anysplat/blob/d2e8c343672646041ad4ea518184968f94362f01/README.md (license: mit)
 - Training data: Per the paper (arXiv 2505.23716) a mixture of public multi-view datasets; the repository ships CO3Dv2, DL3DV and ScanNet++ training configs. VGGT-1B initialisation.
+  - `anysplat`: Fine-tuned from VGGT-1B (CC-BY-NC-4.0); the MIT tag on the hub card does not relicense that parent, so the weights are treated as non-commercial
 - Licence note: AnySplat's code and checkpoint are MIT; its VGGT copy (net/) is under the VGGT License (commercial use allowed). The checkpoint was fine-tuned from VGGT-1B, whose own weights are CC-BY-NC-4.0: the AnySplat authors release theirs as MIT.
 - Licence note: Upstream's Gaussian head file (vggt_dpt_gs_head.py) carries a stale Naver CC BY-NC-SA header from DUSt3R although the class used here is new code on the VGGT DPT head; this family reimplements that head (GSHead in model.py) and vendors none of the Naver-headed files.
 - Options: `long_side` = 448 (>= 14), `voxel_size` = 0.002 (>= 0.0)
@@ -746,7 +748,7 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 
 | model | modes | code licence | weights licence | training data | commercial | outputs |
 |---|---|---|---|---|---|---|
-| [`anysplat`](#anysplat) | portable, kernels | MIT AND LicenseRef-VGGT | MIT | unstated | yes | depth, confidence, world_points, intrinsics, cam_to_world, gaussians |
+| [`anysplat`](#anysplat) | portable, kernels | MIT AND LicenseRef-VGGT | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | depth, confidence, world_points, intrinsics, cam_to_world, gaussians |
 | [`depthsplat-small-re10k`](#depthsplat) | portable, kernels | MIT | MIT | realestate10k | yes | depth, confidence, gaussians |
 | [`lingbot-map`](#lingbot_map) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | depth, confidence, intrinsics, cam_to_world |
 | [`mapanything-apache`](#mapanything) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | depth, confidence, mask, world_points, intrinsics, cam_to_world, metric_scale |
