@@ -1423,6 +1423,8 @@ option multiview.vggt_omega.stream
 option ocr.parseq.cuda_graphs
 option ocr.ppocrv5.box_threshold aliases text_det_box_thresh
 option ocr.ppocrv5.unclip_ratio aliases text_det_unclip_ratio
+option ocr.ppocrv6.box_threshold aliases text_det_box_thresh
+option ocr.ppocrv6.unclip_ratio aliases text_det_unclip_ratio
 option pose.hrnet.cuda_graphs
 option pose.hrnet.flip_test
 option pose.retinaface.cuda_graphs
