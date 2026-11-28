@@ -249,6 +249,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - AnySplat: `anysplat`
   - LingBot-Map: `lingbot-map`
   - MapAnything: `mapanything-apache`
+  - TripoSR: `triposr`
 - **Depth completion**:
   - Any2Full: `any2full-b`, `any2full-l`, `any2full-s`
   - LingBot-Depth: `lingbot-depth`, `lingbot-depth-dc`
