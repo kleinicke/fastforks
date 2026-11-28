@@ -1,7 +1,7 @@
 """LiteAnyStereo V2 (S / M / L feed-forward, H iterative) on Apple MLX, written in `mlx.core` operations.
 
-`MlxLas2(net, dtype, max_disp, iters)`: the vendored network's `test_mode` forward, channels last, every batch norm folded
-into its convolution (`fastforks.shared.igev_blocks.mlx_blocks`):
+`MlxLas2(net, dtype, max_disp, iters)`: the vendored network's `test_mode` forward, channels last, every batch norm
+folded into its convolution (`fastforks.shared.igev_blocks.mlx_blocks`):
 
 - FasterNet-T0 features (partial 3 x 3 convolution + 1 x 1 MLP blocks) with an FPN up to 1/4; both images in one call;
 - the correlation volume (one group, or 8 groups for H, whose mean is the correlation) from `graph_mlx.ops.gwc_volume`,
@@ -23,8 +23,8 @@ import numpy as np
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx.ops import depthwise, gwc_volume
 from fastforks.shared.igev_blocks import mlx_blocks as bl
-from fastforks.shared.mlx_port import tap
 from fastforks.shared.igev_blocks.mlx_blocks import Conv, Weights
+from fastforks.shared.mlx_port import tap
 
 __all__ = ["LAYOUT", "SOURCES", "MlxLas2"]
 
@@ -96,10 +96,7 @@ class _Reader:
                 slope = float(s.negative_slope)
             elif isinstance(s, torch.nn.ReLU):
                 slope = 0.0
-        if isinstance(conv, torch.nn.ConvTranspose2d):
-            c = self.w.deconv(conv, norm)
-        else:
-            c = self.w.conv(conv, norm)
+        c = self.w.deconv(conv, norm) if isinstance(conv, torch.nn.ConvTranspose2d) else self.w.conv(conv, norm)
         return c, inorm, slope, getattr(conv, "padding_mode", "zeros") == "replicate"
 
     def fblock(self, b: Any) -> tuple[Conv, Conv, Conv]:  # noqa: ANN401 - FasterNetBlock / MLPBlock
