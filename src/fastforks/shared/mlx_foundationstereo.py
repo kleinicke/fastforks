@@ -277,7 +277,7 @@ F32 = mx.float32
 LN_EPS = 1e-6  # EdgeNeXt's layer norms
 SA_EPS = 1e-5  # the disparity transformer's
 STRIP_MB = 256  # full-resolution volume rows per strip: about this many MB of a 28-channel volume
-VOLUME_MB = 64  # strips of the long full-resolution chains (`volume`, hourglass tail, classifier): ~13 live
+VOLUME_MB = 40  # strips of the long full-resolution chains (`volume`, hourglass tail, classifier): ~13 live
 SEQ_CHUNK = 1 << 11  # disparity-transformer sequences per evaluated chunk (TAO: 2048 x 4 x 104^2 fp32 scores ~ 350 MB)
 
 
@@ -647,10 +647,10 @@ def _edge_conv(p: P, k: str, x: mx.array) -> mx.array:
     return x + p[k + ".gamma"] * lin(p, k + ".pw2", _gelu(lin(p, k + ".pw1", _dw(p, k + ".dw", x))))
 
 
-def update(  # noqa: PLR0913, PLR0917 - the update block's inputs
+def update_coarse(  # noqa: PLR0913, PLR0917 - the update block's inputs
     p: P, net: list[mx.array], inp: list[mx.array], att: list[mx.array], corr: mx.array, disp: mx.array
-) -> tuple[list[mx.array], mx.array]:
-    """`update_fast`: the three GRUs and the disparity head; `disp` float32 `[1, H, W, 1]`."""
+) -> list[mx.array]:
+    """`update_fast` up to its 1/4 GRU: `[n1, n2, gru04's input]`; `disp` float32 `[1, H, W, 1]`."""
     n0, n1, n2 = net
     n2 = _sel_gru(p, "gru16", att[2], n2, inp[2], pool2x(n1))
     n1 = _sel_gru(p, "gru08", att[1], n1, inp[1], pool2x(n0), interp(n2, n1.shape[1:3]))
@@ -658,10 +658,15 @@ def update(  # noqa: PLR0913, PLR0917 - the update block's inputs
     cor = relu(apply(p, "enc.convc2", relu(apply(p, "enc.convc1", corr.astype(n0.dtype)))))
     dsp = relu(apply(p, "enc.convd2", relu(apply(p, "enc.convd1", d16))))
     out = relu(apply(p, "enc.conv", mx.concatenate([cor, dsp], axis=-1)))
-    n0 = _sel_gru(p, "gru04", att[0], n0, mx.concatenate([inp[0], out, d16], axis=-1), interp(n1, n0.shape[1:3]))
+    return [n1, n2, mx.concatenate([inp[0], out, d16], axis=-1)]
+
+
+def update_fine(p: P, n0: mx.array, n1: mx.array, att0: mx.array, x: mx.array) -> tuple[mx.array, mx.array]:
+    """`update_fast`'s 1/4 GRU and disparity head: `(n0, delta)`."""
+    n0 = _sel_gru(p, "gru04", att0, n0, x, interp(n1, n0.shape[1:3]))
     y = relu(apply(p, "head.0", n0))
     y = _edge_conv(p, "head.3", _edge_conv(p, "head.2", y))
-    return [n0, n1, n2], apply(p, "head.4", y)
+    return n0, apply(p, "head.4", y)
 
 
 def upsample(p: P, disp: mx.array, net0: mx.array, stem2: mx.array, *, tao: bool = False) -> mx.array:
@@ -721,8 +726,8 @@ class Engine:
         self.encoder, self.iters, self.depth = encoder, iters, max_disp // 4
         mx.eval(p)
         wrap = mx.compile if tuning().compile_steps else (lambda f: f)
-        self._features = wrap(self.features)
-        self._step = wrap(self.step)
+        self._dino, self._head, self._cnn = wrap(self.dino_layers), wrap(self.head), wrap(self.cnn)
+        self._coarse, self._fine = wrap(self.coarse), wrap(self.fine)
         self.tables: dict[tuple[int, int], mx.array] = {}
 
     def table(self, h0: int, w0: int) -> mx.array:
@@ -737,16 +742,37 @@ class Engine:
 
     # ---------------------------------------------------------------------------------------------- stages
     def features(self, x: mx.array, table: mx.array) -> list[mx.array]:
-        """Normalised float32 `[2, 3, H, W]` (left, right) -> `[x4, x8, x16, x32]` of both, left ViT map, `stem_2`."""
-        p, dt = self.p, self.dtype
-        h, w = x.shape[2:]
-        hr, wr = resize_hw(h, w)
-        h0, w0 = hr // 14, wr // 14
-        xin = bicubic(x, (hr, wr)).astype(dt)
+        """Normalised float32 `[2, 3, H, W]` (left, right) -> `[x4, x8, x16, x32]` of both, left ViT map, `stem_2`.
+
+        Evaluated in pieces: the DINOv2 layers, the DPT head image by image (at batch 2 its full-resolution end is
+        ViT-L's peak: 2.1 GB at 512 x 736 against 1.0 GB, at the same speed), then the CNN features.
+        """
+        feats = self._dino(x, table)
+        mx.eval(feats)
+        vit = []
+        for i in range(x.shape[0]):
+            vit.append(self._head([t[i : i + 1] for t in feats], x.shape[2:]))
+            mx.eval(vit[-1])
+        del feats
+        return self._cnn(x, mx.concatenate(vit))
+
+    def dino_layers(self, x: mx.array, table: mx.array) -> list[mx.array]:
+        """The DINOv2 patch tokens of `dav2.LAYERS` (`[B, N, K]`, run dtype) of normalised float32 `[B, 3, H, W]`."""
+        hr, wr = resize_hw(*x.shape[2:])
+        xin = bicubic(x, (hr, wr)).astype(self.dtype)
         enc = self.encoder
-        feats = [t[:, 1:] for t in dinov2_layers(self.dino, dav2.HEADS[enc], xin, table, dav2.LAYERS[enc])]
-        vit = interp(dav2.head_features(self.dino, feats, h0, w0), (h // 4, w // 4))
-        xh = x.transpose(0, 2, 3, 1).astype(dt)
+        return [t[:, 1:] for t in dinov2_layers(self.dino, dav2.HEADS[enc], xin, table, dav2.LAYERS[enc])]
+
+    def head(self, feats: list[mx.array], size: tuple[int, int]) -> mx.array:
+        """`dino_layers`' tokens -> the ViT feature map `[B, H / 4, W / 4, F / 2]` of `size = (H, W)` images."""
+        h, w = size
+        hr, wr = resize_hw(h, w)
+        return interp(dav2.head_features(self.dino, feats, hr // 14, wr // 14), (h // 4, w // 4))
+
+    def cnn(self, x: mx.array, vit: mx.array) -> list[mx.array]:
+        """`[x4, x8, x16, x32]` of both images, the left ViT map and `stem_2` from `x` and both ViT maps."""
+        p = self.p
+        xh = x.transpose(0, 2, 3, 1).astype(self.dtype)
         fs = decoder(p, edgenext(p, xh), vit)
         return [*fs, vit[:1], stem2(p, xh[:1])]
 
@@ -813,11 +839,21 @@ class Engine:
             outs.append(y)
         return mx.concatenate(outs, axis=1) if len(outs) > 1 else outs[0]
 
+    def coarse(self, net: list[mx.array], ctx: list[mx.array], disp: mx.array, state: list[mx.array]) -> list[mx.array]:
+        """A GRU iteration's lookup, 1/16 and 1/8 GRUs and motion encoder: `update_coarse`'s `[n1, n2, x]`."""
+        return update_coarse(self.p, net, ctx[:3], ctx[3:], GeoLookup.lookup(disp, state), disp)
+
+    def fine(self, n0: mx.array, n1: mx.array, att0: mx.array, x: mx.array, disp: mx.array) -> list[mx.array]:
+        """The rest of the iteration: `[n0, disp + delta]`."""
+        n0, delta = update_fine(self.p, n0, n1, att0, x)
+        return [n0, disp + delta.astype(F32)]
+
     def step(self, net: list[mx.array], ctx: list[mx.array], disp: mx.array, state: list[mx.array]) -> list[mx.array]:
-        """One GRU iteration: `[*net, disp]` from the GRU states, the context (`inp`, `att`), disparity and geometry."""
-        corr = GeoLookup.lookup(disp, state)
-        net, delta = update(self.p, net, ctx[:3], ctx[3:], corr, disp)
-        return [*net, disp + delta.astype(F32)]
+        """One GRU iteration, `[*net, disp]`, in two evaluated halves (one graph: +20% transient at fp32, same time)."""
+        n1, n2, x = self._coarse(net, ctx, disp, state)
+        mx.eval(n1, n2, x)
+        n0, disp = self._fine(net[0], n1, ctx[3], x, disp)
+        return [n0, n1, n2, disp]
 
     def normalize(self, left: mx.array, right: mx.array) -> mx.array:
         """Both images (0..255) ImageNet-normalised, `[2, 3, H, W]` float32."""
@@ -831,20 +867,25 @@ class Engine:
         x = self.normalize(left, right)
         h, w = x.shape[2:]
         hr, wr = resize_hw(h, w)
-        *fs, vit, s2 = self._features(x, self.table(hr // 14, wr // 14))
+        *fs, vit, s2 = self.features(x, self.table(hr // 14, wr // 14))
         mx.eval(fs, vit, s2)
         fl, fr = [f[:1] for f in fs], [f[1:] for f in fs]
         comb = self.hourglass(self.volume(fl[0], fr[0]), fl)
         disp = self.init_disp(comb)
         net, inp, att = context(p, x[:1].transpose(0, 2, 3, 1).astype(dt), vit, inst=self.tao)
+        ctx = [*inp, *att]
+        mx.eval(net, ctx, disp)
         f1 = _normalize(fl[0], -1).astype(dt)
         f2 = _normalize(fr[0], -1).astype(dt)
         state = GeoLookup(f1, f2, comb, LEVELS, RADIUS, dt, geo_dtype=dt).state()
-        del comb, fs, fl, fr
-        ctx = [*inp, *att]
-        mx.eval(net, ctx, state, disp)
+        del comb, fs, fl, fr, f1, f2
+        mx.eval(state)
+        for i, a in enumerate(state):  # `linear_sample` would copy the strided pyramids every step (~3x slower)
+            state[i] = mx.contiguous(a)
+            del a
+            mx.eval(state[i])
         for _ in range(self.iters):
-            *net, disp = self._step(net, ctx, disp, state)
+            *net, disp = self.step(net, ctx, disp, state)
             mx.eval(net, disp)
         return upsample(p, disp, net[0], s2, tao=self.tao)
 
