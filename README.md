@@ -112,8 +112,8 @@ Without an extra, every task works except these (`MissingDependencyError` names 
 | ONNX / TensorRT export | `[onnx]` / `[tensorrt]` |
 
 `pip install fastforks` pulls a default torch build, which may be CPU-only on your platform. For a CUDA build install torch
-first from [pytorch.org](https://pytorch.org/get-started/locally/) (e.g. `pip install torch --index-url
-https://download.pytorch.org/whl/cu130`); `python -c "import torch; print(torch.cuda.is_available())"` should print `True`.
+first from [pytorch.org](https://pytorch.org/get-started/locally/) (e.g. `pip install torch torchvision --index-url
+https://download.pytorch.org/whl/cu130`; install `torchvision` from the same index, or the `[torchvision]` extra pulls a mismatched build and `import torchvision` fails); `python -c "import torch; print(torch.cuda.is_available())"` should print `True`.
 
 From a git checkout (every model, like `fastforks`):
 
