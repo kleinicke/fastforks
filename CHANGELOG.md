@@ -115,6 +115,7 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
   matches from the tracks, P3P RANSAC); `matching.read_colmap_model` reads `.bin` / `.txt` models without pycolmap.
 - `matching.detect_changes(before, after)`: change mask, scores and boxes between two photos (homography or dense
   warp alignment, DINOv2 feature + photometric difference, Otsu threshold); JSON via `to_dict`.
+- `features.anomaly.fit(reference_images)`: training-free anomaly inspector (PatchCore / AnomalyDINO style memory bank of DINOv2 patch features, greedy k-center coreset on the GPU, plain-torch nearest neighbour); `.score(image)` gives a heat map and an image score, `.save` / `load`. ComfyUI node `Anomaly inspector`. VisA (CC BY 4.0) image / pixel AUROC with 4 normal shots per object: 86.5 / 97.6 (dinov2-vits14, 4.5 ms per photo, 0.76 GB peak), 88.2 / 97.1 (vitb14); 16 shots, vits14: 90.2 / 98.2 (`results/anomaly_visa_*.json`).
 - `retrieval.curate(folder)`: near-duplicate groups and outliers of an image folder (DINOv2 embeddings), JSON report
   and keep / duplicate / outlier lists; never deletes files.
 - Tracked video pipelines (detector + ByteTrack): `promptable_segmentation.segment_instances(frames, "person, dog")`

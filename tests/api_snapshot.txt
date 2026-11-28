@@ -25,6 +25,8 @@ class fastforks.edges._api.EdgesModel(fastforks._core.model.Model)
 class fastforks.edges._api.EdgesResult(fastforks._core.outputs.MapOutputs)
 class fastforks.features._api.FeaturesModel(fastforks._core.model.Model)
 class fastforks.features._api.FeaturesResult(fastforks._core.outputs.NumpyOutputs)
+class fastforks.features.anomaly.Anomaly(builtins.object)
+class fastforks.features.anomaly.AnomalyBank(builtins.object)
 class fastforks.flow._api.FlowModel(fastforks._core.model.Model)
 class fastforks.flow._api.FlowResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.interpolation._api.InterpolationModel(fastforks._core.model.Model)
@@ -244,6 +246,10 @@ def fastforks.features._api.FeaturesModel.__call__(self, image: 'ImageLike', *, 
 def fastforks.features._api.FeaturesModel.module(self) -> 'torch.nn.Module'
 def fastforks.features._api.FeaturesModel.video(self, frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor', *, size: 'Size' = None, layers: 'Layers' = ()) -> 'FeaturesResult'
 def fastforks.features._api.FeaturesResult.feature_map(self, layer: 'int | None' = None) -> 'torch.Tensor'
+def fastforks.features.anomaly.AnomalyBank.save(self, path: 'str | os.PathLike[str]') -> 'None'
+def fastforks.features.anomaly.AnomalyBank.score(self, image: 'ImageLike') -> 'Anomaly'
+def fastforks.features.anomaly.fit(images: 'Sequence[ImageLike]', *, model: 'str | FeaturesModel' = 'dinov2-vits14', size: 'int' = 448, layers: 'Sequence[int]' = (), coreset: 'float | None' = None, method: "Literal['greedy', 'random']" = 'greedy', topk: 'float' = 0.01, blur: 'float' = 4.0, seed: 'int' = 0, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'AnomalyBank'
+def fastforks.features.anomaly.load(path: 'str | os.PathLike[str]', *, device: 'str | torch.device | None' = None) -> 'AnomalyBank'
 def fastforks.features.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.features.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.features._api.FeaturesModel
 def fastforks.features.model_card(model: 'str') -> 'ModelCard'
@@ -593,6 +599,20 @@ field fastforks.features._api.FeaturesResult.num_prefix_tokens: int
 field fastforks.features._api.FeaturesResult.num_register_tokens: int
 field fastforks.features._api.FeaturesResult.options: Mapping[str, Any]
 field fastforks.features._api.FeaturesResult.pooler_output: torch.Tensor | None
+field fastforks.features.anomaly.Anomaly.heatmap: torch.Tensor
+field fastforks.features.anomaly.Anomaly.patches: torch.Tensor
+field fastforks.features.anomaly.Anomaly.score: float
+field fastforks.features.anomaly.Anomaly.seconds: dict[str, float]
+field fastforks.features.anomaly.AnomalyBank._net: FeaturesModel | None
+field fastforks.features.anomaly.AnomalyBank.blur: float
+field fastforks.features.anomaly.AnomalyBank.features: torch.Tensor
+field fastforks.features.anomaly.AnomalyBank.layers: tuple[int, ...]
+field fastforks.features.anomaly.AnomalyBank.model: str
+field fastforks.features.anomaly.AnomalyBank.patches: int
+field fastforks.features.anomaly.AnomalyBank.shots: int
+field fastforks.features.anomaly.AnomalyBank.size: tuple[int, int]
+field fastforks.features.anomaly.AnomalyBank.threshold: float | None
+field fastforks.features.anomaly.AnomalyBank.topk: float
 field fastforks.flow._api.FlowResult.backend: Backend
 field fastforks.flow._api.FlowResult.flow: torch.Tensor
 field fastforks.flow._api.FlowResult.model: str
@@ -995,6 +1015,9 @@ name fastforks.edges.EdgesModel = class fastforks.edges._api.EdgesModel
 name fastforks.edges.EdgesResult = class fastforks.edges._api.EdgesResult
 name fastforks.features.FeaturesModel = class fastforks.features._api.FeaturesModel
 name fastforks.features.FeaturesResult = class fastforks.features._api.FeaturesResult
+name fastforks.features.anomaly
+name fastforks.features.anomaly.Anomaly = class fastforks.features.anomaly.Anomaly
+name fastforks.features.anomaly.AnomalyBank = class fastforks.features.anomaly.AnomalyBank
 name fastforks.flow.FlowModel = class fastforks.flow._api.FlowModel
 name fastforks.flow.FlowResult = class fastforks.flow._api.FlowResult
 name fastforks.interpolation.InterpolationModel = class fastforks.interpolation._api.InterpolationModel
