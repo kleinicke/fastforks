@@ -10,10 +10,14 @@ r.pooler_output  # [C]
 r.feature_map()  # [C, h, w] patch grid
 r.hidden_states[12]  # [N, C] output of block 12 (HF indexing; unselected entries are None)
 ```
+
+`features.anomaly.fit(good_images)` builds a training-free anomaly inspector from a few normal images (patch-feature
+memory bank, PatchCore style): `bank.score(image)` gives a heat map and an image score.
 """
 
 from fastforks._core.arguments import renamed_attributes
 from fastforks._core.shared_types import OLD_TASK_NAMES
+from fastforks.features import anomaly
 from fastforks.features._api import (
     FeaturesModel,
     FeaturesResult,
@@ -25,6 +29,7 @@ from fastforks.features._api import (
 __all__ = [
     "FeaturesModel",
     "FeaturesResult",
+    "anomaly",
     "list_models",
     "load",
     "model_card",

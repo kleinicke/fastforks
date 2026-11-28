@@ -94,6 +94,7 @@ CAPABILITIES: dict[str, tuple[str, Any]] = {
     "restoration.remove_objects": ("node", ("RemoveObjects",)),
     # retrieval
     "retrieval.curate": ("node", ("Curate",)),
+    "features.anomaly": ("node", ("AnomalyInspector",)),
     "retrieval.pairs": ("node", ("RetrieveImages",)),
     "retrieval.top_k": ("node", ("RetrieveImages",)),
     # stereo
