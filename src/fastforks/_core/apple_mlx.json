@@ -2176,6 +2176,10 @@
    }
   },
   "dedode-v2-b@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
    "mlx_default": [
     "portable",
     "float16"
@@ -2196,6 +2200,9 @@
     "portable",
     "float16"
    ],
+   "dtypes": {
+    "float32": "portable"
+   },
    "mlx_default": [
     "portable",
     "float16"
@@ -8207,6 +8214,9 @@
    }
   },
   "parseq-tiny@1": {
+   "dtypes": {
+    "float32": "portable"
+   },
    "mlx_default": [
     "portable",
     "float16"
@@ -8224,6 +8234,13 @@
    }
   },
   "parseq@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable"
+   },
    "mlx_default": [
     "portable",
     "float16"

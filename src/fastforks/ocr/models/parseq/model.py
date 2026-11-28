@@ -124,8 +124,37 @@ class _Decoding(Portable):
         return self._decode(to_input(image).to(self.dtype))
 
 
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_Decoding, attrs=(), methods=("_decode",)),
-}
+LAYOUT = "parseq-v1"
+
+
+class _MlxPortable(Portable):
+    """Apple MLX: the encoder and the key / value cached decoding of `mlx_net`, converted once into the cache."""
+
+    module = Runner.module  # not exportable
+
+    def __init__(self, ctx: Context) -> None:
+        """The MLX network from the conversion cache (the first load converts the checkpoint)."""
+        Runner.__init__(self, ctx)
+        from fastforks._core.mlx import convert_cached, request_cache  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        p = ctx.params
+
+        def build() -> tuple[dict, dict]:
+            return mlx_net.prepare(ctx.state_dict(), p.dim), {}
+
+        found = convert_cached(ctx, LAYOUT, build, dtype=ctx.dtype, sources=mlx_net.SOURCES)
+        self.mlx = mlx_net.MlxParseq(found.arrays, p.dim, p.enc_heads, p.dec_heads)
+        self._graphs = None
+        request_cache(self, 128)
+
+    def _logits(self, image: torch.Tensor) -> torch.Tensor:
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        return to_torch(self.mlx(to_mx(to_input(image))))
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Decoding, attrs=(), methods=("_decode",))}

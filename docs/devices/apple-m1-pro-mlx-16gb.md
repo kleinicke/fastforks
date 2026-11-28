@@ -463,8 +463,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|
-| [`parseq`](../models/ocr.md#parseq) | 20.1 | 17.9 | 495 |
-| [`parseq-tiny`](../models/ocr.md#parseq) | 8.10 | 7.46 | 407 |
+| [`parseq`](../models/ocr.md#parseq) | 11.2 | 10.2 | 286 |
+| [`parseq-tiny`](../models/ocr.md#parseq) | 8.74 | 7.67 | 237 |
 
 ### Ocr, synthetic, 1080x1920
 
@@ -722,8 +722,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 |---|---|---|---|---|---|---|---|
 | [`aliked-flexglue`](../models/matching.md#flexglue) | 938 | 992 | unsupported | – | – | 1644 | – |
 | [`aliked-lightglue`](../models/matching.md#lightglue) | 101 | 102 | unsupported | – | – | 1105 | – |
-| [`dedode-v2-b`](../models/matching.md#dedode) | 2389 | 1814 | unsupported | – | – | 3622 | – |
-| [`dedode-v2-g`](../models/matching.md#dedode) | 4240 | 3222 | – | – | – | 4226 | – |
+| [`dedode-v2-b`](../models/matching.md#dedode) | 1805 | 1352 | unsupported | – | – | 3081 | – |
+| [`dedode-v2-g`](../models/matching.md#dedode) | 3636 | 2835 | – | – | – | 3972 | – |
 | [`disk-lightglue`](../models/matching.md#lightglue) | 775 | 697 | unsupported | – | – | 1729 | – |
 | [`loftr-indoor`](../models/matching.md#loftr) | 773 | 485 | unsupported | – | – | 1663 | – |
 | [`loftr-outdoor`](../models/matching.md#loftr) | 728 | 478 | unsupported | – | – | 1662 | – |

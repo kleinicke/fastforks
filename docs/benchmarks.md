@@ -604,8 +604,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 |---|---|---|
 | [`aliked-flexglue`](models/matching.md#flexglue) | 1069 ms · portable fp16 | 938 ms · portable fp32 |
 | [`aliked-lightglue`](models/matching.md#lightglue) | 206 ms · portable fp32 | 101 ms · portable fp32 |
-| [`dedode-v2-b`](models/matching.md#dedode) | 1464 ms · portable fp32 | 1814 ms · portable fp16 |
-| [`dedode-v2-g`](models/matching.md#dedode) | 3767 ms · portable fp32 | 3222 ms · portable fp16 |
+| [`dedode-v2-b`](models/matching.md#dedode) | 1464 ms · portable fp32 | 1352 ms · portable fp16 |
+| [`dedode-v2-g`](models/matching.md#dedode) | 3767 ms · portable fp32 | 2835 ms · portable fp16 |
 | [`disk-lightglue`](models/matching.md#lightglue) | 1994 ms · portable fp32 | 697 ms · portable fp16 |
 | [`loftr-indoor`](models/matching.md#loftr) | 701 ms · portable fp16 | 485 ms · portable fp16 |
 | [`loftr-outdoor`](models/matching.md#loftr) | 723 ms · portable fp16 | 478 ms · portable fp16 |
