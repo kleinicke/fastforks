@@ -306,8 +306,41 @@ class Kernels(_AnyCalib):
             self.graphs.release()
 
 
+class _MlxPortable(_AnyCalib):
+    """Apple MLX: ViT, decoder and convex head in MLX operations (`mlx_net`); the ray map and the fit on the host."""
+
+    dtypes = ("float32", "float16")
+    cache_mb = 128  # the default: the net is a ViT-L at ~1.3 k tokens with a small decoder
+
+    def __init__(self, ctx: Context) -> None:
+        """Convert or read the cached weights and build the MLX network (no PyTorch network)."""
+        super().__init__(ctx)
+        from fastforks._core.mlx import converted, request_cache  # noqa: PLC0415 - needs the mlx extra
+
+        from . import mlx_net  # noqa: PLC0415
+
+        p32 = converted(
+            ctx, mlx_net.LAYOUT, lambda: mlx_net.prepare(ctx.state_dict()), dtype=ctx.dtype, fp32=mlx_net.fp32
+        )
+        self.engine = mlx_net.Engine(p32, ctx.dtype)
+        request_cache(self, self.cache_mb)
+
+    def _rays(self, x: torch.Tensor) -> torch.Tensor:
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - needs the mlx extra
+
+        tangent = to_torch(self.engine(to_mx(x.float())))  # float32 [B, h, w, 2]
+        return Unit3.expmap_at_z1(tangent).permute(0, 3, 1, 2)
+
+    def module(self) -> torch.nn.Module:
+        """Not exportable: the network runs as MLX operations."""
+        raise NotImplementedError
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
+    "portable_mlx": _MlxPortable,
+}
+GRAPH_RUNNERS = {  # `FASTFORKS_MLX_GRAPH=1`: the exported-graph translation the hand port replaced
     "portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_rays",)),
 }

@@ -547,7 +547,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) |
 |---|---|---|
-| [`anycalib-pinhole`](models/calibration.md#anycalib) | 266 ms · portable fp32 | 295 ms · portable fp16 |
+| [`anycalib-pinhole`](models/calibration.md#anycalib) | 266 ms · portable fp32 | 291 ms · portable fp16 |
 | [`geocalib-pinhole`](models/calibration.md#geocalib) | 427 ms · portable fp16 | 276 ms · portable fp16 |
 
 #### Flow, 1080x1920

@@ -71,6 +71,7 @@ SHAPES = [
     Shape("rife-4.25", (247, 331)),
     Shape("ema-vfi-small", (245, 339)),
     Shape("depth-pro", (251, 333)),
+    Shape("anycalib-pinhole", (251, 333)),
     Shape("totalsegmentator-total", (61, 75), batch=False),
     Shape("hed", (251, 333)),
     Shape("teed", (251, 333)),
