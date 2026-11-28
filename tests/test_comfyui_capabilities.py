@@ -151,7 +151,10 @@ CAPABILITIES: dict[str, tuple[str, Any]] = {
 
 # Nodes of CAPABILITIES that the commercial pack does not have (every model of the node is non-commercial) are
 # listed here with the reason; any other node must exist in both packs.
-NOT_IN_COMMERCIAL: dict[str, str] = {"VolumeInteractive": "nnInteractive weights are CC-BY-NC-SA-4.0 (its only model)"}
+NOT_IN_COMMERCIAL: dict[str, str] = {
+    "VolumeInteractive": "nnInteractive weights are CC-BY-NC-SA-4.0 (its only model)",
+    "Gaussians": "AnySplat weights derive from the CC-BY-NC-4.0 VGGT-1B (its only splat model)",
+}
 
 
 def _all_of(path: Path) -> list[str]:

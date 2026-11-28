@@ -29,7 +29,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
 
 - **Depth**:
   - Depth Anything 3: `da3-giant-1.1 [non-commercial]`, `da3-large-1.1 [non-commercial]`, `da3metric-large`, `da3mono-large`, `da3nested-giant-large-1.1 [non-commercial]`
-  - Depth Anything V2: `depth-anything-v2-b [non-commercial]`, `depth-anything-v2-l [non-commercial]`, `depth-anything-v2-metric-hypersim-b`, `depth-anything-v2-metric-hypersim-l`, `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-b`, `depth-anything-v2-metric-vkitti-l`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-s`, `distill-any-depth-b`, `distill-any-depth-l`, `distill-any-depth-s`
+  - Depth Anything V2: `depth-anything-v2-b [non-commercial]`, `depth-anything-v2-l [non-commercial]`, `depth-anything-v2-metric-hypersim-b [non-commercial]`, `depth-anything-v2-metric-hypersim-l [non-commercial]`, `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-b [non-commercial]`, `depth-anything-v2-metric-vkitti-l [non-commercial]`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-s`, `distill-any-depth-b`, `distill-any-depth-l [non-commercial]`, `distill-any-depth-s`
   - Depth Pro: `depth-pro [non-commercial]`
   - DepthFM: `depthfm-v1`
   - Marigold: `marigold-depth-v1-1`
@@ -262,7 +262,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - RoMa v2: `romav2`
   - XFeat: `xfeat`, `xfeat-lighterglue`
 - **Multi-view scene (VGGT / Pi3)**:
-  - AnySplat: `anysplat`
+  - AnySplat: `anysplat [non-commercial]`
   - LingBot-Map: `lingbot-map`
   - MapAnything: `mapanything-apache`
   - Pi3: `pi3 [non-commercial]`
@@ -372,17 +372,17 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - RoMa v2: `romav2`
   - XFeat: `xfeat`, `xfeat-lighterglue`
 - **Multi-view mesh**:
-  - AnySplat: `anysplat`
+  - AnySplat: `anysplat [non-commercial]`
   - LingBot-Map: `lingbot-map`
   - MapAnything: `mapanything-apache`
   - VGGT: `vggt-1b [non-commercial]`
   - VGGT-Omega: `vggt-omega-1b-512 [non-commercial]`
 - **Gaussian splats from photos**:
-  - AnySplat: `anysplat`
+  - AnySplat: `anysplat [non-commercial]`
 - **Image to 3D mesh (TripoSR)**:
   - TripoSR: `triposr`
 - **Video to 3D scene**:
-  - AnySplat: `anysplat`
+  - AnySplat: `anysplat [non-commercial]`
   - LingBot-Map: `lingbot-map`
   - MapAnything: `mapanything-apache`
   - VGGT: `vggt-1b [non-commercial]`
@@ -452,7 +452,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 - **Refocus photo**:
   - Depth Anything 3: `da3-giant-1.1 [non-commercial]`, `da3-large-1.1 [non-commercial]`, `da3metric-large`, `da3mono-large`, `da3nested-giant-large-1.1 [non-commercial]`
-  - Depth Anything V2: `depth-anything-v2-b [non-commercial]`, `depth-anything-v2-l [non-commercial]`, `depth-anything-v2-metric-hypersim-b`, `depth-anything-v2-metric-hypersim-l`, `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-b`, `depth-anything-v2-metric-vkitti-l`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-s`, `distill-any-depth-b`, `distill-any-depth-l`, `distill-any-depth-s`
+  - Depth Anything V2: `depth-anything-v2-b [non-commercial]`, `depth-anything-v2-l [non-commercial]`, `depth-anything-v2-metric-hypersim-b [non-commercial]`, `depth-anything-v2-metric-hypersim-l [non-commercial]`, `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-b [non-commercial]`, `depth-anything-v2-metric-vkitti-l [non-commercial]`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-s`, `distill-any-depth-b`, `distill-any-depth-l [non-commercial]`, `distill-any-depth-s`
   - Depth Pro: `depth-pro [non-commercial]`
   - DepthFM: `depthfm-v1`
   - Marigold: `marigold-depth-v1-1`

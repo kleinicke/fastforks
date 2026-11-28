@@ -13,7 +13,7 @@ maps, image matching, multi-view scenes, depth completion, structure from motion
 segmentation.
 
 Only models cleared for commercial use (code and weights licence: `yes` in `fastforks info MODEL`) are listed, and no
-node downloads non-commercial weights; a node with no such model (Parse clothes / face, Video matte, Volume click segmentation) is not in this pack. A saved
+node downloads non-commercial weights; a node with no such model (Gaussian splats from photos, Parse clothes / face, Video matte, Volume click segmentation) is not in this pack. A saved
 workflow naming another model fails with one sentence: that model is only in the [fastforks](../comfyui) pack, which
 has every model. Each model's licence still applies to your use of it.
 
@@ -41,7 +41,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
 
 - **Depth**:
   - Depth Anything 3: `da3metric-large`, `da3mono-large`
-  - Depth Anything V2: `depth-anything-v2-metric-hypersim-b`, `depth-anything-v2-metric-hypersim-l`, `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-b`, `depth-anything-v2-metric-vkitti-l`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-s`, `distill-any-depth-b`, `distill-any-depth-l`, `distill-any-depth-s`
+  - Depth Anything V2: `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-s`, `distill-any-depth-b`, `distill-any-depth-s`
   - DepthFM: `depthfm-v1`
   - Marigold: `marigold-depth-v1-1`
   - Marigold V2: `marigold-v2-depth`
@@ -249,7 +249,6 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - RoMa v2: `romav2`
   - XFeat: `xfeat`, `xfeat-lighterglue`
 - **Multi-view scene (VGGT / Pi3)**:
-  - AnySplat: `anysplat`
   - LingBot-Map: `lingbot-map`
   - MapAnything: `mapanything-apache`
   - TripoSR: `triposr`
@@ -341,15 +340,11 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - RoMa v2: `romav2`
   - XFeat: `xfeat`, `xfeat-lighterglue`
 - **Multi-view mesh**:
-  - AnySplat: `anysplat`
   - LingBot-Map: `lingbot-map`
   - MapAnything: `mapanything-apache`
-- **Gaussian splats from photos**:
-  - AnySplat: `anysplat`
 - **Image to 3D mesh (TripoSR)**:
   - TripoSR: `triposr`
 - **Video to 3D scene**:
-  - AnySplat: `anysplat`
   - LingBot-Map: `lingbot-map`
   - MapAnything: `mapanything-apache`
 - **Track objects**:
@@ -417,7 +412,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 - **Refocus photo**:
   - Depth Anything 3: `da3metric-large`, `da3mono-large`
-  - Depth Anything V2: `depth-anything-v2-metric-hypersim-b`, `depth-anything-v2-metric-hypersim-l`, `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-b`, `depth-anything-v2-metric-vkitti-l`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-s`, `distill-any-depth-b`, `distill-any-depth-l`, `distill-any-depth-s`
+  - Depth Anything V2: `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-s`, `distill-any-depth-b`, `distill-any-depth-s`
   - DepthFM: `depthfm-v1`
   - Marigold: `marigold-depth-v1-1`
   - Marigold V2: `marigold-v2-depth`
@@ -546,7 +541,7 @@ The registry archive has only this folder, so copy the implementation and the ex
 
 ```bash
 mkdir -p fastforks_comfyui example_workflows && cp ../comfyui/*.py fastforks_comfyui/ && rm fastforks_comfyui/__init__.py
-cp ../comfyui/workflows/fastforks-w*.json example_workflows/ && rm example_workflows/fastforks-w14_video_matte.json
+cp ../comfyui/workflows/fastforks-w*.json example_workflows/ && rm example_workflows/fastforks-w14_video_matte.json && rm example_workflows/fastforks-w27_track_retrieve_splat.json
 comfy node publish
 ```
 

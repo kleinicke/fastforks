@@ -22,17 +22,17 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`da3nested-giant-large-1.1`](#depth_anything_3) | no | 0.0387 | 59.5 | 3198 |
 | [`depth-anything-v2-b`](#depth_anything_v2) | no | 0.0462 | 10.5, 6.0x | 436, 0.46x |
 | [`depth-anything-v2-l`](#depth_anything_v2) | no | 0.0439 | 31.1, 4.5x | 1034, 0.44x |
-| [`depth-anything-v2-metric-hypersim-b`](#depth_anything_v2) | yes | 0.0549 | 10.8 | 396 |
-| [`depth-anything-v2-metric-hypersim-l`](#depth_anything_v2) | yes | 0.0491 | 31.7 | 1034 |
+| [`depth-anything-v2-metric-hypersim-b`](#depth_anything_v2) | no | 0.0549 | 10.8 | 396 |
+| [`depth-anything-v2-metric-hypersim-l`](#depth_anything_v2) | no | 0.0491 | 31.7 | 1034 |
 | [`depth-anything-v2-metric-hypersim-s`](#depth_anything_v2) | yes | 0.0643 | 4.67 | 208 |
-| [`depth-anything-v2-metric-vkitti-b`](#depth_anything_v2) | yes | 0.1089 | 10.8 | 396 |
-| [`depth-anything-v2-metric-vkitti-l`](#depth_anything_v2) | yes | 0.0968 | 31.9 | 1034 |
+| [`depth-anything-v2-metric-vkitti-b`](#depth_anything_v2) | no | 0.1089 | 10.8 | 396 |
+| [`depth-anything-v2-metric-vkitti-l`](#depth_anything_v2) | no | 0.0968 | 31.9 | 1034 |
 | [`depth-anything-v2-metric-vkitti-s`](#depth_anything_v2) | yes | 0.1225 | 4.67 | 208 |
 | [`depth-anything-v2-s`](#depth_anything_v2) | yes | 0.0509 | 4.51, 9.1x | 248, 0.59x |
 | [`depth-pro`](#depth_pro) | no | 0.0425 | 277 | 3198 |
 | [`depthfm-v1`](#depthfm) | yes | – | 3555 | 5942 |
 | [`distill-any-depth-b`](#depth_anything_v2) | yes | 0.0470 | 10.8 | 396 |
-| [`distill-any-depth-l`](#depth_anything_v2) | yes | 0.0444 | 31.8 | 1034 |
+| [`distill-any-depth-l`](#depth_anything_v2) | no | 0.0444 | 31.8 | 1034 |
 | [`distill-any-depth-s`](#depth_anything_v2) | yes | 0.0529 | 4.63 | 208 |
 | [`lingbot-depth`](#lingbot_depth) | yes | – | 161, 1.8x | 1590, 0.68x |
 | [`lingbot-depth-dc`](#lingbot_depth) | yes | – | 161, 1.8x | 1590, 0.68x |
@@ -238,7 +238,7 @@ CPU, float32: max |diff| <= 0.005 vs the original. GPU, float16 (the default), p
 
 Depth Anything V2: relative depth from one image, in small, base and large. The licence differs by size, see the table.
 
-Commercial use: `depth-anything-v2-s`, `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-hypersim-b`, `depth-anything-v2-metric-hypersim-l`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-metric-vkitti-b`, `depth-anything-v2-metric-vkitti-l`, `distill-any-depth-s`, `distill-any-depth-b`, `distill-any-depth-l`: yes; `depth-anything-v2-b`, `depth-anything-v2-l`: **no** (weights: CC-BY-NC-4.0).
+Commercial use: `depth-anything-v2-s`, `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-s`, `distill-any-depth-s`, `distill-any-depth-b`: yes; `depth-anything-v2-b`, `depth-anything-v2-l`, `depth-anything-v2-metric-hypersim-b`, `depth-anything-v2-metric-hypersim-l`, `depth-anything-v2-metric-vkitti-b`, `depth-anything-v2-metric-vkitti-l`, `distill-any-depth-l`: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
@@ -262,17 +262,22 @@ Commercial use: `depth-anything-v2-s`, `depth-anything-v2-metric-hypersim-s`, `d
 - Weights licence: Apache-2.0
   - `depth-anything-v2-b`: CC-BY-NC-4.0
   - `depth-anything-v2-l`: CC-BY-NC-4.0
+  - `depth-anything-v2-metric-hypersim-b`: CC-BY-NC-4.0
+  - `depth-anything-v2-metric-hypersim-l`: CC-BY-NC-4.0
+  - `depth-anything-v2-metric-vkitti-b`: CC-BY-NC-4.0
+  - `depth-anything-v2-metric-vkitti-l`: CC-BY-NC-4.0
+  - `distill-any-depth-l`: CC-BY-NC-4.0
 - Licence evidence: https://github.com/DepthAnything/Depth-Anything-V2/blob/main/README.md (LICENSE section) and the Hugging Face model cards
 - Training data: Teacher (ViT-G) on 595K synthetic images (BlendedMVS, Hypersim, IRS, TartanAir, VKITTI 2); students on 62M pseudo-labelled real images (SA-1B, Open Images, BDD100K, Google Landmarks, ImageNet-21K, LSUN, Objects365, Places365) per the paper
   - `depth-anything-v2-metric-hypersim-s`: Fine-tuned from the relative Depth Anything V2 Small on Hypersim (indoor, synthetic) per the metric_depth README
-  - `depth-anything-v2-metric-hypersim-b`: Fine-tuned from the relative Depth Anything V2 Base on Hypersim (indoor, synthetic) per the metric_depth README
-  - `depth-anything-v2-metric-hypersim-l`: Fine-tuned from the relative Depth Anything V2 Large on Hypersim (indoor, synthetic) per the metric_depth README
+  - `depth-anything-v2-metric-hypersim-b`: The Apache-2.0 tag on the hub card does not relicense the CC-BY-NC-4.0 parent, so the weights are treated as non-commercial. Fine-tuned from the relative Depth Anything V2 Base on Hypersim (indoor, synthetic) per the metric_depth README
+  - `depth-anything-v2-metric-hypersim-l`: The Apache-2.0 tag on the hub card does not relicense the CC-BY-NC-4.0 parent, so the weights are treated as non-commercial. Fine-tuned from the relative Depth Anything V2 Large on Hypersim (indoor, synthetic) per the metric_depth README
   - `depth-anything-v2-metric-vkitti-s`: Fine-tuned from the relative Depth Anything V2 Small on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README
-  - `depth-anything-v2-metric-vkitti-b`: Fine-tuned from the relative Depth Anything V2 Base on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README
-  - `depth-anything-v2-metric-vkitti-l`: Fine-tuned from the relative Depth Anything V2 Large on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README
+  - `depth-anything-v2-metric-vkitti-b`: The Apache-2.0 tag on the hub card does not relicense the CC-BY-NC-4.0 parent, so the weights are treated as non-commercial. Fine-tuned from the relative Depth Anything V2 Base on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README
+  - `depth-anything-v2-metric-vkitti-l`: The Apache-2.0 tag on the hub card does not relicense the CC-BY-NC-4.0 parent, so the weights are treated as non-commercial. Fine-tuned from the relative Depth Anything V2 Large on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README
   - `distill-any-depth-s`: Distilled from Depth Anything V2 and GenPercept teachers on 200K unlabeled SA-1B images per the paper (arXiv 2502.19204)
   - `distill-any-depth-b`: Distilled from Depth Anything V2 and GenPercept teachers on 200K unlabeled SA-1B images per the paper (arXiv 2502.19204)
-  - `distill-any-depth-l`: Distilled from Depth Anything V2 and GenPercept teachers on 200K unlabeled SA-1B images per the paper (arXiv 2502.19204)
+  - `distill-any-depth-l`: Initialised from the CC-BY-NC-4.0 Depth Anything V2 Large weights, so the weights are treated as derived (non-commercial). Distilled from Depth Anything V2 and GenPercept teachers on 200K unlabeled SA-1B images per the paper (arXiv 2502.19204)
 - Licence note: Only the Small weights are Apache-2.0; the Base and Large weights are CC-BY-NC-4.0. The training data of even the Small model has unclear commercial terms (a note only).
 - Licence note: The six metric checkpoints are Apache-2.0 on their Hugging Face cards, but the Base / Large ones are fine-tuned from the CC-BY-NC-4.0 relative Base / Large weights, and Virtual KITTI 2 (the outdoor fine-tune) is CC BY-NC-SA 3.0, Hypersim CC BY-SA 3.0.
 - Licence note: Distill-Any-Depth: Apache-2.0 on the Hugging Face card (the authors' transformers ports say MIT, the code is MIT). The paper initialises the Large model from the CC-BY-NC-4.0 Depth Anything V2 Large weights; its teachers include Depth Anything V2 and it trains on unlabeled SA-1B images (research licence).
@@ -1705,17 +1710,17 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`da3nested-giant-large-1.1`](#depth_anything_3) | portable, kernels | Apache-2.0 | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | depth, confidence, intrinsics, mask, sky |
 | [`depth-anything-v2-b`](#depth_anything_v2) | portable, kernels | Apache-2.0 | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | inverse_depth, depth |
 | [`depth-anything-v2-l`](#depth_anything_v2) | portable, kernels | Apache-2.0 | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | inverse_depth, depth |
-| [`depth-anything-v2-metric-hypersim-b`](#depth_anything_v2) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | inverse_depth, depth |
-| [`depth-anything-v2-metric-hypersim-l`](#depth_anything_v2) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | inverse_depth, depth |
+| [`depth-anything-v2-metric-hypersim-b`](#depth_anything_v2) | portable, kernels | Apache-2.0 | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | inverse_depth, depth |
+| [`depth-anything-v2-metric-hypersim-l`](#depth_anything_v2) | portable, kernels | Apache-2.0 | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | inverse_depth, depth |
 | [`depth-anything-v2-metric-hypersim-s`](#depth_anything_v2) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | inverse_depth, depth |
-| [`depth-anything-v2-metric-vkitti-b`](#depth_anything_v2) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | inverse_depth, depth |
-| [`depth-anything-v2-metric-vkitti-l`](#depth_anything_v2) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | inverse_depth, depth |
+| [`depth-anything-v2-metric-vkitti-b`](#depth_anything_v2) | portable, kernels | Apache-2.0 | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | inverse_depth, depth |
+| [`depth-anything-v2-metric-vkitti-l`](#depth_anything_v2) | portable, kernels | Apache-2.0 | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | inverse_depth, depth |
 | [`depth-anything-v2-metric-vkitti-s`](#depth_anything_v2) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | inverse_depth, depth |
 | [`depth-anything-v2-s`](#depth_anything_v2) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | inverse_depth, depth |
 | [`depth-pro`](#depth_pro) | portable, kernels | LicenseRef-Apple-Sample-Code | LicenseRef-research-only | unstated | **no** (weights: LicenseRef-research-only) | depth, intrinsics |
 | [`depthfm-v1`](#depthfm) | portable, kernels | MIT | LicenseRef-CreativeML-OpenRAIL-PlusPlus-M AND LicenseRef-CreativeML-OpenRAIL-M | unstated | yes | depth |
 | [`distill-any-depth-b`](#depth_anything_v2) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | inverse_depth, depth |
-| [`distill-any-depth-l`](#depth_anything_v2) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | inverse_depth, depth |
+| [`distill-any-depth-l`](#depth_anything_v2) | portable, kernels | Apache-2.0 | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | inverse_depth, depth |
 | [`distill-any-depth-s`](#depth_anything_v2) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | inverse_depth, depth |
 | [`lingbot-depth`](#lingbot_depth) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | depth, mask |
 | [`lingbot-depth-dc`](#lingbot_depth) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | depth, mask |

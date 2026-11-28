@@ -54,4 +54,5 @@ venue = "arXiv"
 [[variants]]
 id = "anysplat"
 revision = 1
+licence = { weights = "CC-BY-NC-4.0", training_note = "Fine-tuned from VGGT-1B (CC-BY-NC-4.0); the MIT tag on the hub card does not relicense that parent, so the weights are treated as non-commercial" }
 weights = [{ name = "model.safetensors", size = 2944896024, sha256 = "1c4de2ba5a29c540b899af901bf02107395b5f0617655d347e262f814b4c0c7c", url = "https://huggingface.co/lhjiang/anysplat/resolve/d2e8c343672646041ad4ea518184968f94362f01/model.safetensors" }]
