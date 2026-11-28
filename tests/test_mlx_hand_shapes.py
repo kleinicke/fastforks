@@ -55,6 +55,7 @@ SHAPES = [
     Shape("marigold-normals-lcm-v0-1", (251, 333)),
     Shape("lotus-normal-g-v1-1", (251, 333)),
     Shape("lotus-normal-d-v1-1", (251, 333)),
+    Shape("depthfm-v1", (251, 333)),
     Shape("zoedepth-nk", (251, 333)),
     Shape("metric3d-vit-large", (251, 333)),
     Shape("video-depth-anything-s", (251, 333), batch=False),  # a video model: a batch is warned about, not a clip

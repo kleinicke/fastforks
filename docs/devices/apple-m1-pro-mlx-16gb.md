@@ -121,7 +121,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`depth-anything-v2-metric-vkitti-s`](../models/depth.md#depth_anything_v2) | 117 | 78.5 | – | 87.1 | 67.4 | 1.2x | 735 | 707 |
 | [`depth-anything-v2-s`](../models/depth.md#depth_anything_v2) | 92.7 | 73.2 | – | 87.0 | 66.2 | 1.1x | 729 | 700 |
 | [`depth-pro`](../models/depth.md#depth_pro) | 5310 | 4271 | – | unsupported | – | – | 4905 | – |
-| [`depthfm-v1`](../models/depth.md#depthfm) | 75642 | 39312 | – | – | – | – | 8118 | – |
+| [`depthfm-v1`](../models/depth.md#depthfm) | 48169 | 31634 | – | – | – | – | 5627 | – |
 | [`distill-any-depth-b`](../models/depth.md#depth_anything_v2) | 231 | 184 | – | 216 | 170 | 1.1x | 1027 | 1020 |
 | [`distill-any-depth-l`](../models/depth.md#depth_anything_v2) | 685 | 529 | – | 640 | 544 | 1.0x | 1847 | 1769 |
 | [`distill-any-depth-s`](../models/depth.md#depth_anything_v2) | 94.2 | 74.5 | – | 85.2 | 66.9 | 1.1x | 728 | 698 |
