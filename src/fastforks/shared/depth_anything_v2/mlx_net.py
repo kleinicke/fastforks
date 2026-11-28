@@ -129,12 +129,10 @@ def _fuse(  # noqa: PLR0913, PLR0917 - the block's pieces
     return up(mx.addmm(p[k + ".out.bias"], x, p[k + ".out.weight"]), *size)
 
 
-def head(  # noqa: PLR0913 - the head's pieces
-    p: dict[str, mx.array], feats: list[mx.array], h0: int, w0: int, *, sigmoid: bool, up: Resize = resize
-) -> mx.array:
-    """Normed patch tokens `[B, h0 * w0, K]` of the four layers -> float32 `[B, 14 h0, 14 w0]`.
+def head_features(p: dict[str, mx.array], feats: list[mx.array], h0: int, w0: int, *, up: Resize = resize) -> mx.array:
+    """Normed patch tokens `[B, h0 * w0, K]` of the four layers -> `output_conv1`'s features `[B, 14 h0, 14 w0, F / 2]`.
 
-    `up`: the bilinear resize (`resize`, or the `dpt_mlx` kernel).
+    The part of the head that stereo networks (FoundationStereo) use as a feature extractor.
     """
     b = feats[0].shape[0]
     maps = []
@@ -152,7 +150,17 @@ def head(  # noqa: PLR0913 - the head's pieces
     x = tap("refinenet3", _fuse(p, "head.fuse2", x, maps[2], (maps[1].shape[1], maps[1].shape[2]), up))
     x = tap("refinenet2", _fuse(p, "head.fuse1", x, maps[1], (maps[0].shape[1], maps[0].shape[2]), up))
     x = tap("refinenet1", _fuse(p, "head.fuse0", x, maps[0], (2 * maps[0].shape[1], 2 * maps[0].shape[2]), up))
-    x = up(tap("output_conv1", _conv(p, "head.out1", x)), h0 * PATCH, w0 * PATCH)
+    return up(tap("output_conv1", _conv(p, "head.out1", x)), h0 * PATCH, w0 * PATCH)
+
+
+def head(  # noqa: PLR0913 - the head's pieces
+    p: dict[str, mx.array], feats: list[mx.array], h0: int, w0: int, *, sigmoid: bool, up: Resize = resize
+) -> mx.array:
+    """Normed patch tokens `[B, h0 * w0, K]` of the four layers -> float32 `[B, 14 h0, 14 w0]`.
+
+    `up`: the bilinear resize (`resize`, or the `dpt_mlx` kernel).
+    """
+    x = head_features(p, feats, h0, w0, up=up)
     x = mx.maximum(_conv(p, "head.out2", x), 0).astype(mx.float32)
     x = (x @ p["head.out3.weight"] + p["head.out3.bias"])[..., 0]
     return mx.sigmoid(x) if sigmoid else mx.maximum(x, 0)
