@@ -8,25 +8,35 @@ dtype). In float16 the dense 3 x 3 convolutions that MLX would run as its own Wi
 direct convolution) run as `conv_mlx`'s F(2,3) Winograd instead (about 2x the direct error); the depthwise 5 x 5
 convolutions are `graph_mlx`'s kernel. The detector's logits are float32 throughout (their output channel too) and
 resized bicubic between scales as upstream; the description values are sampled and blended in float32.
+
+The weights are converted once (`prepare`: float64 folds, the Winograd transforms, the DINOv2 of -G) into the run
+dtype and read back from the conversion cache (`fastforks._core.mlx.convert_cached`) with the structure as its
+`config`: a hit builds `MlxDetector` / `MlxDescriptor` from arrays only, with no PyTorch network. LoMa converts its
+networks' modules in memory (`prepare` + `cast`).
 """
 
 from __future__ import annotations
 
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import torch
 
-from fastforks._core.mlx import mx, to_mx
+from fastforks._core.mlx import mx
 from fastforks.kernels.conv_mlx import ops as conv_mlx
 from fastforks.kernels.graph_mlx.ops import depthwise
+from fastforks.shared import mlx_vit
 from fastforks.shared.mlx_graph import _mlx_winograd
 from fastforks.shared.mlx_vit import dinov2_layers, dinov2_params, dinov2_table
 
-from .net.dedode import VGG, Decoder, Descriptor, Detector, VGGDINOv2
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
-__all__ = ["MlxDescriptor", "MlxDetector", "resize"]
+    from .net.dedode import Descriptor, Detector
 
+__all__ = ["SOURCES", "MlxDescriptor", "MlxDetector", "cast", "fp32_names", "prepare", "resize"]
+
+SOURCES = (Path(__file__), Path(mlx_vit.__file__))
 WINO_M = 2  # F(2,3): the float16 detector logits pick the keypoints; F(4,3) costs recall
 PATCH, HEADS, DEPTH = 14, 16, 24  # DINOv2 ViT-L/14
 
@@ -42,21 +52,109 @@ def _folded(conv: Any, bn: Any) -> tuple[np.ndarray, np.ndarray]:  # noqa: ANN40
     return w * s[:, None, None, None], (b - mean) * s + shift
 
 
-def _arr(a: np.ndarray, dtype: mx.Dtype) -> mx.array:
-    out = mx.array(np.ascontiguousarray(a, dtype=np.float32)).astype(dtype)
-    mx.eval(out)
+def _arr(a: np.ndarray) -> mx.array:
+    return mx.array(np.ascontiguousarray(a, dtype=np.float32))
+
+
+def _lin(conv: Any) -> tuple[np.ndarray, np.ndarray]:  # noqa: ANN401 - a 1 x 1 `nn.Conv2d`: `[I, O]`, `[O]` (float64)
+    return conv.weight.detach().double().numpy()[:, :, 0, 0].T, conv.bias.detach().double().numpy()
+
+
+def fp32_names(k: str) -> bool:
+    """The arrays kept float32 whatever the run dtype: the detector's logit head, the DINOv2's position table."""
+    return (k.startswith("det.") and ".head." in k) or k.startswith(("desc.dino.pos.", "desc.dino.patch.bias"))
+
+
+def _prepare_vgg(
+    vgg: Any,  # noqa: ANN401 - a torch module
+    name: str,
+    out: dict[str, mx.array],
+    *,
+    wino: bool,
+) -> list[int]:
+    ops: list[int] = []  # 1: a conv + BatchNorm + ReLU, 0: a max-pool
+    layers = list(vgg.layers)
+    for i, layer in enumerate(layers):
+        if hasattr(layer, "weight"):
+            if not hasattr(layer, "running_var"):  # the conv (its BatchNorm follows)
+                w, b = _folded(layer, layers[i + 1])
+                ohwi = w.transpose(0, 2, 3, 1)
+                out[f"{name}.enc.{len(ops)}.w"], out[f"{name}.enc.{len(ops)}.b"] = _arr(ohwi), _arr(b)
+                if wino:
+                    out[f"{name}.enc.{len(ops)}.u"] = conv_mlx.weights(_arr(ohwi), WINO_M, mx.float32)
+                ops.append(1)
+        elif hasattr(layer, "kernel_size"):
+            ops.append(0)
+    return ops
+
+
+def _prepare_refiner(
+    m: Any,  # noqa: ANN401 - a torch module
+    split: int,
+    key: str,
+    out: dict[str, mx.array],
+) -> int:
+    """`ConvRefiner` (BatchNorms folded) -> `key.*`; its hidden block count."""
+    b1: Any = m.block1
+    w, b = _folded(b1[0], b1[1])  # 1 x 1
+    w2, b2 = _lin(b1[3])
+    out[f"{key}.in.w"], out[f"{key}.in.b"], out[f"{key}.in.w2"], out[f"{key}.in.b2"] = (
+        _arr(w[:, :, 0, 0].T),
+        _arr(b),
+        _arr(w2),
+        _arr(b2),
+    )
+    for j, blk in enumerate(m.hidden_blocks):
+        w, b = _folded(blk[0], blk[1])  # depthwise 5 x 5: [C, 1, 5, 5]
+        wp, bp = _lin(blk[3])
+        out[f"{key}.hid.{j}.wd"], out[f"{key}.hid.{j}.bd"] = _arr(w[:, 0].transpose(1, 2, 0)), _arr(b)
+        out[f"{key}.hid.{j}.wp"], out[f"{key}.hid.{j}.bp"] = _arr(wp), _arr(bp)
+    w, b = _lin(m.out_conv)
+    out[f"{key}.head.w"], out[f"{key}.head.b"] = _arr(w[:, :split]), _arr(b[:split])  # logits / descriptions
+    out[f"{key}.rest.w"], out[f"{key}.rest.b"] = _arr(w[:, split:]), _arr(b[split:])  # the context
+    return len(m.hidden_blocks)
+
+
+def prepare(
+    net: Detector | Descriptor, name: str, *, wino: bool, out: dict[str, mx.array] | None = None
+) -> tuple[dict[str, mx.array], dict[str, Any]]:
+    """The float32 arrays (`name.*`: `det` or `desc`) of a detector / descriptor and the structure to rebuild it.
+
+    `wino`: also the Winograd-domain weights `.u` of the 3 x 3 convolutions (float16 runs). The DINOv2 of a -G
+    descriptor is `name.dino.*` (`mlx_vit.dinov2_params`). Arrays are float32 here: `cast` or the conversion cache
+    stores them in the run dtype (`fp32_names` stay float32).
+    """
+    out = {} if out is None else out
+    enc: Any = net.encoder
+    cfg: dict[str, Any] = {"dino": hasattr(enc, "dinov2")}
+    if cfg["dino"]:
+        state = {k: v.detach().float() for k, v in enc.dinov2[0].state_dict().items()}
+        out.update({f"{name}.dino.{k}": v for k, v in dinov2_params(state, PATCH).items()})
+        enc = enc.vgg
+    cfg["ops"] = _prepare_vgg(enc, name, out, wino=wino)
+    dec: Any = net.decoder
+    cfg["split"] = int(dec.num_prototypes)
+    cfg["hidden"] = [
+        _prepare_refiner(m, cfg["split"], f"{name}.dec.{i}", out) for i, m in enumerate(dec.layers.values())
+    ]
+    return out, cfg
+
+
+def cast(arrays: Mapping[str, mx.array], dtype: mx.Dtype) -> dict[str, mx.array]:
+    """`arrays` (float32) in the run `dtype` except `fp32_names`, evaluated one by one."""
+    out = {}
+    for k, a in arrays.items():
+        out[k] = a if fp32_names(k) else a.astype(dtype)
+        mx.eval(out[k])
     return out
 
 
 class _Conv3:
     """A dense 3 x 3 conv (padding 1, stride 1) with a folded BatchNorm and ReLU."""
 
-    def __init__(self, conv: Any, bn: Any, dtype: mx.Dtype) -> None:  # noqa: ANN401 - torch modules
-        w, b = _folded(conv, bn)
-        ohwi = w.transpose(0, 2, 3, 1)
-        self.cout = ohwi.shape[0]
-        self.w, self.b = _arr(ohwi, dtype), _arr(b, dtype)
-        self.u = conv_mlx.weights(mx.array(ohwi.astype(np.float32)), WINO_M, dtype) if dtype == mx.float16 else None
+    def __init__(self, a: Mapping[str, mx.array], key: str) -> None:
+        self.w, self.b, self.u = a[f"{key}.w"], a[f"{key}.b"], a.get(f"{key}.u")
+        self.cout = self.w.shape[0]
         self.w32 = None  # float32 weights for a float16 Winograd-shaped conv `conv_mlx` declines (built on demand)
 
     def __call__(self, x: mx.array) -> mx.array:
@@ -81,20 +179,16 @@ def _pool(x: mx.array) -> mx.array:
 class _Vgg:
     """`VGG`: the features before each max-pool (channels last) and their sizes."""
 
-    def __init__(self, vgg: VGG, dtype: mx.Dtype) -> None:
-        layers, self.ops = list(vgg.layers), []
-        for i, layer in enumerate(layers):
-            if isinstance(layer, torch.nn.MaxPool2d):
-                self.ops.append(None)
-            elif isinstance(layer, torch.nn.Conv2d):
-                self.ops.append(_Conv3(layer, layers[i + 1], dtype))
+    def __init__(self, a: Mapping[str, mx.array], name: str, ops: list[int]) -> None:
+        self.ops = [_Conv3(a, f"{name}.enc.{i}") if op else None for i, op in enumerate(ops)]
 
     def __call__(self, x: mx.array) -> list[mx.array]:
         feats = []
         pools = self.ops.count(None)
         for op in self.ops:
             if op is None:
-                mx.eval(x)  # one stage's temporaries at a time
+                if x.dtype == mx.float16:
+                    mx.eval(x)  # one stage's temporaries at a time (float32 is faster as one graph)
                 feats.append(x)
                 if len(feats) == pools:
                     break  # the last max-pool's output is not a feature
@@ -105,27 +199,13 @@ class _Vgg:
 
 
 class _Refiner:
-    """`ConvRefiner` (BatchNorms folded): `[1, H, W, in]` -> its 1 x 1 output, split at `split` channels."""
+    """`ConvRefiner` (BatchNorms folded): `[1, H, W, in]` -> its 1 x 1 output, split at the prototypes."""
 
-    def __init__(self, m: Any, split: int, dtype: mx.Dtype, *, fp32_head: bool) -> None:  # noqa: ANN401 - a `ConvRefiner`
-        self.dtype = dtype
-        b1 = m.block1
-        w, b = _folded(b1[0], b1[1])  # 1 x 1
-        self.b1 = (_arr(w[:, :, 0, 0].T, dtype), _arr(b, dtype), *self._lin(b1[3], dtype))
-        self.hidden = []
-        for blk in m.hidden_blocks:
-            w, b = _folded(blk[0], blk[1])  # depthwise 5 x 5: [C, 1, 5, 5]
-            self.hidden.append((_arr(w[:, 0].transpose(1, 2, 0), dtype), _arr(b, dtype), *self._lin(blk[3], dtype)))
-        w, b = self._lin(m.out_conv, mx.float32)
-        self.split = split
-        head = mx.float32 if fp32_head else dtype
-        self.head = (w[:, :split].astype(head), b[:split].astype(head))  # the prototypes (logits / descriptions)
-        self.rest = (w[:, split:].astype(dtype), b[split:].astype(dtype))  # the context
-
-    @staticmethod
-    def _lin(conv: Any, dtype: mx.Dtype) -> tuple[mx.array, mx.array]:  # noqa: ANN401 - a 1 x 1 `nn.Conv2d`
-        w = conv.weight.detach().double().numpy()[:, :, 0, 0]
-        return _arr(w.T, dtype), _arr(conv.bias.detach().double().numpy(), dtype)
+    def __init__(self, a: Mapping[str, mx.array], key: str, hidden: int) -> None:
+        self.b1 = tuple(a[f"{key}.in.{n}"] for n in ("w", "b", "w2", "b2"))
+        self.hidden = [tuple(a[f"{key}.hid.{j}.{n}"] for n in ("wd", "bd", "wp", "bp")) for j in range(hidden)]
+        self.head = a[f"{key}.head.w"], a[f"{key}.head.b"]  # the prototypes (logits / descriptions)
+        self.rest = a[f"{key}.rest.w"], a[f"{key}.rest.b"]  # the context
 
     def hidden_map(self, x: mx.array) -> mx.array:
         """`(hidden_blocks(block1(x)) + block1(x)) / 1.4`, the input of `out_conv`."""
@@ -183,12 +263,18 @@ def resize(x: mx.array, size: tuple[int, int], *, cubic: bool = False) -> mx.arr
 class MlxDetector:
     """`Detector` (DeDoDe-L or DaD's S): a normalised `[1, H, W, 3]` float32 image -> float32 logits `[H, W]`."""
 
-    def __init__(self, net: Detector, dtype: str) -> None:
-        """Copy the weights of `net` (eval, float32) to MLX in `dtype` (the name)."""
+    def __init__(self, arrays: Mapping[str, mx.array], cfg: Mapping[str, Any], dtype: str) -> None:
+        """The detector from `prepare`'s arrays (`det.*`, in `dtype` as `cast` or the conversion cache give them)."""
         self.dtype = getattr(mx, dtype)
-        self.encoder = _Vgg(net.encoder, self.dtype)
-        dec: Decoder = net.decoder
-        self.layers = [_Refiner(m, dec.num_prototypes, self.dtype, fp32_head=True) for m in dec.layers.values()]
+        self.encoder = _Vgg(arrays, "det", cfg["ops"])
+        self.layers = [_Refiner(arrays, f"det.dec.{i}", n) for i, n in enumerate(cfg["hidden"])]
+
+    @classmethod
+    def from_torch(cls, net: Detector, dtype: str) -> MlxDetector:
+        """Copy the weights of `net` (eval, float32) to MLX in `dtype` (the name)."""
+        dt = getattr(mx, dtype)
+        arrays, cfg = prepare(net, "det", wino=dt == mx.float16)
+        return cls(cast(arrays, dt), cfg, dtype)
 
     def __call__(self, x: mx.array) -> mx.array:
         """The logits of `x`, each scale evaluated in turn."""
@@ -216,26 +302,25 @@ class MlxDescriptor:
     keypoint).
     """
 
-    def __init__(self, net: Descriptor, dtype: str) -> None:
-        """Copy the weights of `net` (eval, float32; its DINOv2 too) to MLX in `dtype` (the name)."""
+    def __init__(self, arrays: Mapping[str, mx.array], cfg: Mapping[str, Any], dtype: str) -> None:
+        """The descriptor from `prepare`'s arrays (`desc.*`, in `dtype` as `cast` or the conversion cache give them)."""
         self.dtype = getattr(mx, dtype)
-        enc = net.encoder
         self.dino = None
-        if isinstance(enc, VGGDINOv2):
-            state = {k: v.detach().float() for k, v in enc.dinov2[0].state_dict().items()}
-            p = dinov2_params(state, PATCH)
-            host = {k: torch.from_numpy(np.array(p.pop(k))) for k in ("pos.cls", "pos.grid", "patch.bias")}
-            self.dino = {}
-            for k in list(p):  # cast one by one: one float32 tensor beside the run-dtype copy
-                a = p.pop(k).astype(self.dtype)
-                mx.eval(a)
-                self.dino[k] = a
-            self._host, self._tables = host, {}
-            enc = enc.vgg
-        self.encoder = _Vgg(enc, self.dtype)
-        dec: Decoder = net.decoder
-        self.protos = dec.num_prototypes
-        self.layers = [_Refiner(m, self.protos, self.dtype, fp32_head=False) for m in dec.layers.values()]
+        if cfg["dino"]:
+            dino = {k.removeprefix("desc.dino."): v for k, v in arrays.items() if k.startswith("desc.dino.")}
+            self._host = {k: np.array(dino.pop(k)) for k in ("pos.cls", "pos.grid", "patch.bias")}
+            self._tables: dict[tuple[int, int], mx.array] = {}
+            self.dino = dino
+        self.encoder = _Vgg(arrays, "desc", cfg["ops"])
+        self.protos = cfg["split"]
+        self.layers = [_Refiner(arrays, f"desc.dec.{i}", n) for i, n in enumerate(cfg["hidden"])]
+
+    @classmethod
+    def from_torch(cls, net: Descriptor, dtype: str) -> MlxDescriptor:
+        """Copy the weights of `net` (eval, float32; its DINOv2 too) to MLX in `dtype` (the name)."""
+        dt = getattr(mx, dtype)
+        arrays, cfg = prepare(net, "desc", wino=dt == mx.float16)
+        return cls(cast(arrays, dt), cfg, dtype)
 
     def _tokens(self, x: mx.array) -> mx.array:
         """The DINOv2's normalised patch tokens as a `[1, h/14, w/14, 1024]` map."""
@@ -243,7 +328,7 @@ class MlxDescriptor:
         h0, w0 = x.shape[1] // PATCH, x.shape[2] // PATCH
         if (h0, w0) not in self._tables:
             h = self._host
-            self._tables[h0, w0] = to_mx(dinov2_table(h["pos.cls"], h["pos.grid"], h["patch.bias"], h0, w0))
+            self._tables[h0, w0] = mx.array(dinov2_table(h["pos.cls"], h["pos.grid"], h["patch.bias"], h0, w0))
         table = self._tables[h0, w0].astype(self.dtype)
         tokens = dinov2_layers(self.dino, HEADS, x.transpose(0, 3, 1, 2), table, (DEPTH,))[0][:, 1:]
         return tokens.reshape(1, h0, w0, -1)

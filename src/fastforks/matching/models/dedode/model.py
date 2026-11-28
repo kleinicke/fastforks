@@ -212,9 +212,80 @@ class Kernels(Portable):
         self.net = load_matcher(ctx, kernels=True)
 
 
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    # buffer cache 384 MB: as fast as 1024 MB on v2-g and v2-b fp16 (v2-b fp32 within ~3 %), ~640 MB less peak
-    "portable_mlx": mlx_wrap.port(Portable, attrs=("net.detector", "net.descriptor"), cache_mb=384, half_wino_f32=True),
+LAYOUT = "dedode-v1"
+# buffer cache: as fast as 1024 MB on v2-g and v2-b fp16 (v2-b fp32 within ~3 %), ~640 MB less peak
+CACHE_MB = 384  # fixed: measured
+
+
+def _torch_matcher(ctx: Context) -> Matcher:
+    """The float32 networks with their weights on the CPU (a conversion-cache miss: no amp, no folds)."""
+    net = Matcher(ctx.params)
+    net.detector.load_state_dict(ctx.state_dict(0), strict=True)
+    net.descriptor.load_state_dict(ctx.state_dict(1), strict=True)
+    if net.dinov2 is not None:
+        net.dinov2.load_state_dict(ctx.state_dict(2), strict=True)
+    return net.eval().requires_grad_(requires_grad=False)
+
+
+class _MlxPortable(Portable):
+    """Apple MLX: the VGG encoders, refiners and the -G DINOv2 as `shared.dedode.mlx`, converted once into the cache.
+
+    As portable: the image resized to the `size` square on the host (torch), keypoints sampled from the detector's
+    logits (`sample_keypoints`), descriptions sampled at them (the finest refiner's projection at four pixels per
+    keypoint), the dual softmax on the host.
+    """
+
+    module = Runner.module  # the MLX networks are not exportable
+
+    def __init__(self, ctx: Context) -> None:
+        """The MLX networks from the conversion cache (the first load converts the checkpoints)."""
+        Runner.__init__(self, ctx)
+        from fastforks._core.mlx import convert_cached, request_cache  # noqa: PLC0415 - imports mlx
+        from fastforks.shared.dedode import mlx as dm  # noqa: PLC0415 - imports mlx
+
+        def build() -> tuple[dict, dict]:
+            net = _torch_matcher(ctx)
+            wino = ctx.dtype == "float16"
+            arrays, det = dm.prepare(net.detector, "det", wino=wino)
+            _, desc = dm.prepare(net.descriptor, "desc", wino=wino, out=arrays)
+            return arrays, {"det": det, "desc": desc}
+
+        found = convert_cached(ctx, LAYOUT, build, dtype=ctx.dtype, fp32=dm.fp32_names, sources=dm.SOURCES)
+        self.detector = dm.MlxDetector(found.arrays, found.config["det"], ctx.dtype)
+        self.descriptor = dm.MlxDescriptor(found.arrays, found.config["desc"], ctx.dtype)
+        self.net = None
+        self.mean = torch.tensor(MEAN).view(1, 3, 1, 1)
+        self.std = torch.tensor(STD).view(1, 3, 1, 1)
+        request_cache(self, CACHE_MB)
+
+    def describe(self, image: torch.Tensor) -> Described:
+        """Keypoints (normalised coordinates) and descriptions of one image (CPU tensors)."""
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        s = self.ctx.params.size
+        x = F.interpolate(image, size=(s, s), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
+        x = to_mx((x - self.mean) / self.std).transpose(0, 2, 3, 1)
+        keypoints, _ = sample_keypoints(to_torch(self.detector(x))[None, None], self.ctx.params.max_keypoints)
+        return keypoints, to_torch(self.descriptor(x, to_mx(keypoints)))
+
+    def match(self, image1: torch.Tensor, image2: torch.Tensor, described: tuple[Described, Described]) -> dict:
+        """The pair's matches from both images' `describe` results."""
+        (k1, d1), (k2, d2) = described
+        pairs, scores = dual_softmax_match(d1, d2, INV_TEMP, self.ctx.params.threshold)
+        return {
+            "keypoints1": Matcher.to_input(k1, image1),
+            "keypoints2": Matcher.to_input(k2, image2),
+            "pairs": pairs,
+            "scores": scores,
+        }
+
+    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Keypoints of both images, the index pairs of their matches and the match probabilities."""
+        return self.match(image1, image2, (self.describe(image1), self.describe(image2)))
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written networks replaced
+GRAPH_RUNNERS = {
+    "portable_mlx": mlx_wrap.port(Portable, attrs=("net.detector", "net.descriptor"), cache_mb=384, half_wino_f32=True)
 }

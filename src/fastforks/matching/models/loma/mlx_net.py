@@ -93,8 +93,8 @@ class MlxLoMa:
     def __init__(self, net: Matcher, dtype: str) -> None:
         """Copy the weights of `net` to MLX."""
         self.dtype = getattr(mx, dtype)
-        self.detector = MlxDetector(net.detector, dtype)
-        self.descriptor = MlxDescriptor(net.descriptor, dtype)
+        self.detector = MlxDetector.from_torch(net.detector, dtype)
+        self.descriptor = MlxDescriptor.from_torch(net.descriptor, dtype)
         m = net.matcher
         self.input_proj = _Linear(m.input_proj) if hasattr(m.input_proj, "weight") else None
         self.posenc = _Linear(m.posenc.Wr)

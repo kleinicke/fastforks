@@ -62,6 +62,7 @@ SHAPES = [
     Shape("codeformer", (512, 512)),  # likewise
     Shape("megaloc", (251, 333)),  # likewise
     Shape("boq-dinov2", (251, 333)),  # resized to the network size first: the image size only changes the resize
+    Shape("parseq", (61, 173), batch=False),  # a recogniser of one crop: no batch axis
     Shape("waft-a1", (237, 331), tol=2e-2),
     Shape("flowformer-small-things", (237, 331), tol=2e-2),
     Shape("megaflow", (237, 331), tol=2e-2),
@@ -157,3 +158,31 @@ def test_hand_matches_reference_at_odd_size_and_batch_2(case: Shape, monkeypatch
     if hand[1] is not None:
         bad += _check(hand[1], want[1] or {}, case.tol, f"vs {name} {h}x{w} batch 2:")
     assert not bad, "\n".join(bad)
+
+
+@pytest.mark.parametrize("ref", ["dedode-v2-b", "dedode-v2-g"])
+def test_dedode_networks_match_graph_at_odd_size(ref: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """DeDoDe's matches are a top-k over a noise-flat score map on the bench inputs (near-ties swap with the last
+    float bit), so the hand networks are compared directly: the detector logits and the descriptions at keypoints on an
+    image of a size the network was not tuned for, against the graph arm, in float32."""
+    if importlib.util.find_spec("mlx") is None:
+        pytest.skip("no mlx")
+    import torch  # noqa: PLC0415
+
+    from fastforks import matching  # noqa: PLC0415
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415
+    from fastforks.matching.models.dedode.model import describe_keypoints  # noqa: PLC0415
+
+    monkeypatch.setenv("FASTFORKS_MLX_GRAPH", "0")
+    hand = matching.load(ref, mode="portable", device="mlx", dtype="float32")._runner
+    monkeypatch.setenv("FASTFORKS_MLX_GRAPH", "1")
+    graph = matching.load(ref, mode="portable", device="mlx", dtype="float32")._runner
+    torch.manual_seed(0)
+    x = torch.rand(1, 3, 252, 336)
+    xm = to_mx(x).transpose(0, 2, 3, 1)
+    got, want = to_torch(hand.detector(xm)).float(), graph.net.detector(x).float().reshape(252, 336)
+    assert float((got - want).abs().max()) <= 2e-3 * float(want.abs().max())
+    kp = torch.rand(64, 2) * 1.8 - 0.9
+    got = to_torch(hand.descriptor(xm, to_mx(kp))).float()
+    want = describe_keypoints(graph.net.descriptor(x), kp)
+    assert float((got - want).abs().max()) <= 2e-2 * float(want.abs().max())
