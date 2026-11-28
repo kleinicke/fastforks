@@ -51,6 +51,11 @@ CAPABILITIES: dict[str, tuple[str, Any]] = {
     # flow
     "flow.stabilize": ("node", ("Stabilize",)),
     # matching
+    "matching.bundle_adjust": ("node", ("BundleAdjust",)),
+    "multiview.object_view": ("missing", "M: TripoSR image-to-mesh node (object_view + mesh output to Preview 3D)"),
+    "matching.read_bal": ("internal", "reads the BAL file the Bundle adjustment node takes"),
+    "matching.reprojection_errors": ("internal", "the Bundle adjustment node reports its errors"),
+    "matching.visual_odometry": ("node", ("TrackCamera",)),
     "matching.detect_changes": ("node", ("ChangeDetection",)),
     "matching.estimate_absolute_pose": ("internal", "P3P RANSAC on 2D-3D matches; Localize runs it"),
     "matching.estimate_fundamental": ("internal", "RANSAC on match arrays; Match reports the verified F and inliers"),
