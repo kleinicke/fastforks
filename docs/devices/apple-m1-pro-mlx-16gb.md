@@ -34,7 +34,7 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`cfnet-sceneflow`](../models/stereo.md#cfnet) | 2960 | 2104 | unsupported | – | – | 3950 | – |
 | [`coex-sceneflow`](../models/stereo.md#coex) | 282 | 215 | – | – | – | 947 | – |
 | [`crestereo-eth3d`](../models/stereo.md#crestereo) | 6118 | 4297 | 5212 | 3558 | 1.2x | 1557 | 1863 |
-| [`defom-stereo-vitl-sceneflow`](../models/stereo.md#defom_stereo) | 13339 | 10693 | – | – | – | 5189 | – |
+| [`defom-stereo-vitl-sceneflow`](../models/stereo.md#defom_stereo) | 14447 | 9589 | – | – | – | 3274 | – |
 | [`dlnr-middlebury`](../models/stereo.md#dlnr) | 2234 | 1711 | unsupported | – | – | 2841 | – |
 | [`dlnr-sceneflow`](../models/stereo.md#dlnr) | 2276 | 1662 | unsupported | – | – | 2844 | – |
 | [`fast-acvnet-generalization`](../models/stereo.md#fast_acvnet) | 383 | 334 | unsupported | – | – | 1202 | – |
@@ -80,7 +80,7 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`raft-stereo-eth3d`](../models/stereo.md#raft_stereo) | 5141 | 3193 | 4194 | 2361 | 1.4x | 2719 | 3875 |
 | [`raft-stereo-middlebury`](../models/stereo.md#raft_stereo) | 5151 | 3214 | 4193 | 2370 | 1.4x | 2746 | 3898 |
 | [`raft-stereo-sceneflow`](../models/stereo.md#raft_stereo) | 5151 | 3169 | 4162 | 2361 | 1.3x | 2741 | 3874 |
-| [`rt-monster-plusplus-mix-all`](../models/stereo.md#rt_monster_plusplus) | 791 | 635 | 852 | 511 | 1.2x | 1428 | 1591 |
+| [`rt-monster-plusplus-mix-all`](../models/stereo.md#rt_monster_plusplus) | 789 | 570 | 852 | 511 | 1.1x | 1573 | 1591 |
 | [`s2m2-l`](../models/stereo.md#s2m2) | 5554 | 4233 | – | – | – | 4688 | – |
 | [`s2m2-m`](../models/stereo.md#s2m2) | 3361 | 2588 | – | – | – | 3796 | – |
 | [`s2m2-s`](../models/stereo.md#s2m2) | 1810 | 1379 | unsupported | – | – | 3047 | – |
