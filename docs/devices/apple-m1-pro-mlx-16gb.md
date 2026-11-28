@@ -103,9 +103,9 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | portable bf16 | kernels fp32 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, process footprint, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|---|---|
-| [`any2full-b`](../models/depth.md#any2full) | 379 | 379 | – | – | – | – | 1583 | – |
-| [`any2full-l`](../models/depth.md#any2full) | 864 | 909 | – | – | – | – | 3827 | – |
-| [`any2full-s`](../models/depth.md#any2full) | 138 | 113 | – | unsupported | – | – | 819 | – |
+| [`any2full-b`](../models/depth.md#any2full) | 301 | 240 | – | – | – | – | 1081 | – |
+| [`any2full-l`](../models/depth.md#any2full) | 772 | 609 | – | – | – | – | 2035 | – |
+| [`any2full-s`](../models/depth.md#any2full) | 123 | 99.9 | – | unsupported | – | – | 749 | – |
 | [`da3-giant-1.1`](../models/depth.md#depth_anything_3) | 751 | 606 | – | unsupported | – | – | 3231 | – |
 | [`da3-large-1.1`](../models/depth.md#depth_anything_3) | 273 | 226 | – | unsupported | – | – | 1594 | – |
 | [`da3metric-large`](../models/depth.md#depth_anything_3) | 275 | 227 | – | unsupported | – | – | 1561 | – |
