@@ -25,8 +25,8 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 |---|---|---|---|---|---|---|---|
 | [`aanet-plus-sceneflow`](../models/stereo.md#aanet) | 925 | 687 | – | – | – | 2259 | – |
 | [`aanet-sceneflow`](../models/stereo.md#aanet) | 692 | 492 | – | – | – | 1362 | – |
-| [`bridgedepth-rvc-pretrain`](../models/stereo.md#bridgedepth) | 4192 | 3179 | unsupported | – | – | 2555 | – |
-| [`bridgedepth-sf`](../models/stereo.md#bridgedepth) | 4973 | 3977 | – | – | – | 2650 | – |
+| [`bridgedepth-rvc-pretrain`](../models/stereo.md#bridgedepth) | 4152 | 3179 | unsupported | – | – | 3019 | – |
+| [`bridgedepth-sf`](../models/stereo.md#bridgedepth) | 4157 | 3138 | – | – | – | 2988 | – |
 | [`c-fast-foundationstereo`](../models/stereo.md#c_foundationstereo) | 3743 | 2678 | – | – | – | 2934 | – |
 | [`c-foundationstereo-s`](../models/stereo.md#c_foundationstereo) | 25387 | 16385 | – | – | – | 4151 | – |
 | [`cas-gwcnet-c-sceneflow`](../models/stereo.md#cas_gwcnet) | 4902 | 2459 | – | – | – | 4587 | – |

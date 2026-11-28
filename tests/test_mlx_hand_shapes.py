@@ -68,6 +68,8 @@ SHAPES = [
     Shape("nmrf-sceneflow", (243, 325), tol=2e-2),
     Shape("mocha-v1-sceneflow", (243, 325), tol=2e-2),
     Shape("mocha-v2-sceneflow", (243, 325), tol=2e-2),
+    Shape("bridgedepth-sf", (243, 325), tol=2e-2),
+    Shape("bridgedepth-rvc-pretrain", (243, 325), tol=2e-2),
     Shape("rife-4.25", (247, 331)),
     Shape("ema-vfi-small", (245, 339)),
     Shape("depth-pro", (251, 333)),
