@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform != 'darwin' and extra != 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130'",
@@ -376,7 +376,6 @@ wheels = [
 name = "fastforks-core"
 version = "0.3.0"
 source = { editable = "." }
-default-groups = ["cu130", "dev"]
 dependencies = [
     { name = "isal", marker = "(python_full_version < '3.15' and platform_machine == 'arm64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin') or (python_full_version < '3.15' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin') or (python_full_version < '3.15' and platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (python_full_version < '3.15' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (python_full_version < '3.15' and platform_machine == 'AMD64' and platform_python_implementation == 'CPython' and sys_platform == 'win32') or (python_full_version < '3.15' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'win32') or (python_full_version >= '3.15' and platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (python_full_version >= '3.15' and platform_machine == 'x86_64' and sys_platform == 'darwin' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (python_full_version >= '3.15' and platform_machine == 'aarch64' and sys_platform == 'linux' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (python_full_version >= '3.15' and platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (python_full_version >= '3.15' and platform_machine == 'AMD64' and sys_platform == 'win32' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (python_full_version >= '3.15' and platform_machine == 'x86_64' and sys_platform == 'win32' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (platform_machine != 'arm64' and platform_machine != 'x86_64' and sys_platform == 'darwin' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (platform_machine != 'aarch64' and platform_machine != 'x86_64' and sys_platform == 'linux' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (platform_machine != 'AMD64' and platform_machine != 'x86_64' and sys_platform == 'win32' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (platform_machine == 'arm64' and platform_python_implementation != 'CPython' and sys_platform == 'darwin' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (platform_machine == 'x86_64' and platform_python_implementation != 'CPython' and sys_platform == 'darwin' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (platform_machine == 'aarch64' and platform_python_implementation != 'CPython' and sys_platform == 'linux' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (platform_machine == 'x86_64' and platform_python_implementation != 'CPython' and sys_platform == 'linux' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (platform_machine == 'AMD64' and platform_python_implementation != 'CPython' and sys_platform == 'win32' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (platform_machine == 'x86_64' and platform_python_implementation != 'CPython' and sys_platform == 'win32' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130') or (sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32' and extra == 'group-14-fastforks-core-cpu' and extra == 'group-14-fastforks-core-cu130')" },
     { name = "laspy" },
@@ -393,9 +392,6 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-codes = [
-    { name = "tapirscan" },
-]
 dicom = [
     { name = "nibabel" },
     { name = "pydicom" },
@@ -495,9 +491,9 @@ requires-dist = [
     { name = "isal", marker = "(python_full_version < '3.15' and platform_machine == 'arm64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin') or (python_full_version < '3.15' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin') or (python_full_version < '3.15' and platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (python_full_version < '3.15' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (python_full_version < '3.15' and platform_machine == 'AMD64' and platform_python_implementation == 'CPython' and sys_platform == 'win32') or (python_full_version < '3.15' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'win32')", specifier = ">=1.8" },
     { name = "laspy", specifier = ">=2.5" },
     { name = "lazrs", marker = "(python_full_version < '3.15' and platform_machine == 'arm64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin') or (python_full_version < '3.15' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin') or (python_full_version < '3.15' and platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (python_full_version < '3.15' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (python_full_version < '3.15' and platform_machine == 'AMD64' and platform_python_implementation == 'CPython' and sys_platform == 'win32') or (python_full_version < '3.15' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'win32')", specifier = ">=0.6" },
-    { name = "mlx", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'mlx'", specifier = ">=0.30" },
     { name = "nibabel", marker = "extra == 'dicom'", specifier = ">=5" },
     { name = "nibabel", marker = "extra == 'nifti'", specifier = ">=5" },
+    { name = "mlx", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'mlx'", specifier = ">=0.30" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "onnx", marker = "extra == 'onnx'", specifier = ">=1.18" },
     { name = "onnxruntime", marker = "extra == 'onnx'", specifier = ">=1.23" },
@@ -508,14 +504,13 @@ requires-dist = [
     { name = "pydicom", marker = "extra == 'dicom'", specifier = ">=2.4" },
     { name = "safetensors", specifier = ">=0.4" },
     { name = "scipy", marker = "extra == 'transformers'", specifier = ">=1.10" },
-    { name = "tapirscan", marker = "extra == 'codes'", specifier = ">=1.5" },
     { name = "tensorrt", marker = "extra == 'tensorrt'", specifier = ">=10.13" },
     { name = "timm", marker = "extra == 'timm'", specifier = ">=1.0.30" },
     { name = "torch", specifier = ">=2.8" },
     { name = "torchvision", marker = "extra == 'torchvision'", specifier = ">=0.23" },
     { name = "transformers", marker = "extra == 'transformers'", specifier = ">=5.19,<6" },
 ]
-provides-extras = ["kernels", "onnx", "tensorrt", "timm", "torchvision", "dicom", "nifti", "transformers", "sfm", "codes", "mlx", "libs"]
+provides-extras = ["kernels", "onnx", "tensorrt", "timm", "torchvision", "dicom", "nifti", "transformers", "sfm", "mlx", "libs"]
 
 [package.metadata.requires-dev]
 cpu = [
@@ -2477,21 +2472,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/83/d3/803453b36afefb7c2bb238361cd4ae6125a569b4db67cd9e79846ba2d68c/sympy-1.14.0.tar.gz", hash = "sha256:d3d3fe8df1e5a0b42f0e7bdf50541697dbe7d23746e894990c030e2b05e72517", size = 7793921, upload-time = "2025-04-27T18:05:01.611Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a2/09/77d55d46fd61b4a135c444fc97158ef34a095e5681d0a6c10b75bf356191/sympy-1.14.0-py3-none-any.whl", hash = "sha256:e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5", size = 6299353, upload-time = "2025-04-27T18:04:59.103Z" },
-]
-
-[[package]]
-name = "tapirscan"
-version = "1.5.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "typing-extensions" },
-]
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/46/72/6561ecdfa6585b4a7ce5588598a2c21986a1b2b9dae77d6029d428f844b2/tapirscan-1.5.0-py3-none-macosx_11_0_arm64.whl", hash = "sha256:bf54f4df1556d094fc95a7981003b2df262431c0b88d93bdef63b2a849a67a07", size = 2733877, upload-time = "2026-10-24T23:26:18.751Z" },
-    { url = "https://files.pythonhosted.org/packages/ab/43/08e38ffbaa3bfc705c24140ef0a975345d21d111ebbd1353936466b01e72/tapirscan-1.5.0-py3-none-macosx_11_0_x86_64.whl", hash = "sha256:e3d5dcc1beccd7d804bdde7f738e7cf25b67f6429330be51bb0e473e73125968", size = 3043762, upload-time = "2026-10-24T23:26:20.667Z" },
-    { url = "https://files.pythonhosted.org/packages/4c/a3/f63c0f2f941034ac2966dac106f57cf6213c49c212cef42868f88aefbe1a/tapirscan-1.5.0-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:5b0404d5fef4a1ced8fdab5edf9b03c0efa358f6313798d4e99cd736dad375c7", size = 2887288, upload-time = "2026-10-24T23:26:22.529Z" },
-    { url = "https://files.pythonhosted.org/packages/58/d6/382c5e758f33f16c9d1df8761e60160631e9c2d973064c7e518fe632f11a/tapirscan-1.5.0-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:ea11751223674bedb6d42b6f4a1ddd4f053c27a7ba8fdce12de4f88e2e795f5a", size = 3181200, upload-time = "2026-10-24T23:26:24.605Z" },
-    { url = "https://files.pythonhosted.org/packages/b9/7a/25ef2ec8858abfaeeda3682c2f3902e90008cafc0f65e2d50276ce2a3940/tapirscan-1.5.0-py3-none-win_amd64.whl", hash = "sha256:7e76e2142478c9ad94a9dfc8e7a5580996fa3f174d569e6addcc41e94e6651c6", size = 2973086, upload-time = "2026-10-24T23:26:26.506Z" },
 ]
 
 [[package]]
