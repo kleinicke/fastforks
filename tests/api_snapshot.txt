@@ -1127,6 +1127,7 @@ option depth.unidepth_v2.confidence
 option depth.unik3d.confidence
 option depth.unik3d.resolution_level
 option depth.video_depth_anything.short_side aliases input_size
+option depth.zipdepth.short_side aliases input_size
 option depth.zoedepth.flip
 option depth.zoedepth.pad_input
 option detection.detr.cuda_graphs

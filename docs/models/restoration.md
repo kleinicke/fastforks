@@ -731,7 +731,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Variants: `seedvr2-3b`, `seedvr2-7b`
 - Outputs: image
 - Input size: any H x W >= 8, padded to a multiple of 8
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `seedvr2-3b` 512x512 (11.7 GiB peak allocated, 15.0 reserved); `seedvr2-7b` 512x512 (3.7 GiB peak allocated, 7.0 reserved)
+- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `seedvr2-3b` 512x512 (11.7 GiB peak allocated, 15.0 reserved); `seedvr2-7b` 512x512 (6.3 GiB peak allocated, 8.7 reserved)
 - `seedvr2-3b` 512x512, first call: portable + torch.compile 238 s (cold Inductor cache).
 - `seedvr2-3b` 64x64, first call: TensorRT bf16 324 s (ONNX + engine).
 - `seedvr2-7b` 512x512, first call: portable + torch.compile 52 s (cold Inductor cache), TensorRT bf16 271 s (ONNX + engine).
@@ -997,7 +997,7 @@ Speed and memory not measured for: `uvdoc`.
 - Variants: `uvdoc`
 - Outputs: image
 - Input size: any H x W >= 8, resized or padded inside the model
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `uvdoc` not measured yet
+- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `uvdoc` 3000x4000 (0.5 GiB peak allocated, 0.6 reserved)
 
 ### Parity
 

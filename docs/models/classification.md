@@ -1590,7 +1590,7 @@ Speed and memory not measured for: `pplcnet-doc-ori`.
 - Variants: `pplcnet-doc-ori`
 - Outputs: logits; label_set: `page-orientation-4`
 - Input size: fixed 224x224: the input is resized (short side 256) and centre-cropped to it
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `pplcnet-doc-ori` not measured yet
+- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `pplcnet-doc-ori` 224x224 (0.0 GiB peak allocated, 0.1 reserved)
 
 ### Parity
 

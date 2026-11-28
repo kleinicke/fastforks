@@ -1,0 +1,21 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
+# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+
+[tolerance]
+cpu_atol = 0.002
+gpu_mean = 0.01
+gpu_p99 = 0.05
+relative = true
+
+[refs."zipdepth-base-npu@1"]
+sha256 = "209aa9b396fc0c9e72b58008aba000bcb1ec1568dbaaf0d16002dfe983ca4599"
+upstream = "https://github.com/fabiotosi92/ZipDepth@91f3fd21e131641f51e8d35736d1958350180e3a"
+settings = "CPU float32, DepthInference.infer_image(input_size=384), torch 2.14.1+cu130"
+
+[refs."zipdepth-base@1"]
+sha256 = "c38898e43c13f6532e2c1cc6a4f6f24ce02334837ef0d24cdf3103510ec5edda"
+upstream = "https://github.com/fabiotosi92/ZipDepth@91f3fd21e131641f51e8d35736d1958350180e3a"
+settings = "CPU float32, DepthInference.infer_image(input_size=384), torch 2.14.1+cu130"
