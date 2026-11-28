@@ -8,11 +8,12 @@ Results: `results/2026-11-27_comfyui_validation*.md`, `results/2026-11-27_comfyu
 
 - Real ComfyUI run per platform: `comfyui-platform-tests.md` (Windows, macOS untested). Linux done in a real ComfyUI
   (7c78b56): all 25 workflows (w26 since added, checked in the stub run only) load in the UI and run via the API (017 `results/2026-11-28_comfyui_thirdparty_compare.md`).
-- TotalSegmentator (all 7 variants) and marigold-v2-depth pass in kernels mode with the real cache (017
+- TotalSegmentator (7 variants; `v3-total-single` is not cached yet) and marigold-v2-depth pass in kernels mode with the real cache (017
   `results/2026-11-28_gaps.md`); the depth preview of log / affine depth is fixed (was near-constant gray). Marigold v2
   in its default stream mode needs ~10 GB host RAM.
 - Sweep of the models that had never run through a node (017 `results/2026-11-28_comfyui_sweep.md`): 296 cases, 287 ok,
-  0 failed; 6 TotalSegmentator variants not cached, 3 skipped (weights > 8 GB: marigold-v2-depth, seedvr2-7b).
+  0 failed; 6 TotalSegmentator variants were not in its temporary cache (the 7 variants of the line above are cached in
+  `/mnt/hdd/projects/data/ff-cache-totalseg`, read via `FASTFORKS_READ_CACHES`; the main cache holds only 2), 3 skipped (weights > 8 GB: marigold-v2-depth, seedvr2-7b).
 - TotalSegmentator v3 variants now follow upstream 3.1.0 (cubic input resampling, trilinear logits back-mapping): Dice vs
   upstream 0.9994-0.9999, median 5.1 s vs 9.2 s per CT at 1.5 mm (017 `results/2026-11-27_totalseg_v3.md`). Upstream's
   single-model `total` is being added.

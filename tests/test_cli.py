@@ -666,3 +666,17 @@ def test_cache_link_says_why_cached_files_were_not_linked(monkeypatch, capsys, t
     assert ("Developer Mode" in out.err) == (platform == "win32")
     assert "cached files" in out.err
     assert "the cache works without the view" in out.err
+
+
+def test_cache_size_counts_each_inode_once(tmp_path):
+    from fastforks._core.cli import _tree_size
+
+    blobs, snap = tmp_path / "blobs", tmp_path / "snapshots" / "rev"
+    blobs.mkdir()
+    snap.mkdir(parents=True)
+    (blobs / "a").write_bytes(b"x" * 1000)
+    (blobs / "b").write_bytes(b"y" * 500)
+    os.link(blobs / "a", snap / "hard")  # same inode
+    (snap / "soft").symlink_to(blobs / "b")  # snapshot link
+    (tmp_path / "dirlink").symlink_to(tmp_path / "blobs")  # linked directory
+    assert _tree_size(tmp_path) == 1500
