@@ -16,22 +16,27 @@ traced graph, so `module()` compiles and exports; a traced or exported module re
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import TYPE_CHECKING
 
-import torch
-import torch.nn.functional as F
+import numpy as np
 
+from fastforks._core.lazy import lazy
 from fastforks._core.upload import device_tensor
-from fastforks.depth._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc
-from fastforks.shared import mlx_wrap
-from fastforks.shared.sd2 import LATENT_SCALE, Noise, SD2Net, load_net
-from fastforks.shared.sd2.net.fast import Fast
-
-from .net.lcm import LCM
+from fastforks.depth._runner import Runner
+from fastforks.shared.sd2 import EMPTY_PROMPT, LATENT_SCALE
 
 if TYPE_CHECKING:
+    import torch
+    import torch.nn.functional as F
+
     from fastforks.depth._runner import Context
+    from fastforks.shared.sd2 import Noise, SD2Net
+
+    from .net.lcm import LCM
+else:  # an MLX run on a warm cache never imports torch (`MlxPortable`)
+    torch = lazy("torch")
+    F = lazy("torch.nn.functional")
 
 _ALIGN = 8  # fixed: the VAE downsampling factor; the input is padded to a multiple of it
 _CAMERA = (1.0, -1.0, -1.0)  # fixed: Marigold's (x right, y up, z to the viewer) -> camera (y down, z forward)
@@ -102,6 +107,10 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
         super().__init__(ctx)
+        from fastforks.shared.sd2 import Noise, load_net  # noqa: PLC0415 - torch
+
+        from .net.lcm import LCM  # noqa: PLC0415
+
         self.net = load_net(ctx)
         self.dtype = torch.float16 if ctx.dtype == "float16" else torch.float32
         self.net.to(self.dtype)
@@ -121,6 +130,8 @@ class Portable(Runner):
 
         Call it once eagerly per input size before tracing: the seeded noise is drawn outside the graph (`Noise`).
         """
+        from fastforks.depth._runner import Forward  # noqa: PLC0415 - a torch class, made at first use
+
         return Forward(self.net, lambda _net, image: self._run(image))
 
 
@@ -133,6 +144,12 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network, convert it and precompute the constants."""
         super().__init__(ctx)
+        from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - torch
+        from fastforks.shared.sd2 import Noise, load_net  # noqa: PLC0415
+        from fastforks.shared.sd2.net.fast import Fast  # noqa: PLC0415
+
+        from .net.lcm import LCM  # noqa: PLC0415
+
         cudnn_hacc.load(ctx.device)
         self.net = load_net(ctx).half().to(memory_format=torch.channels_last)
         self.lcm = LCM(ctx.params.steps)
@@ -152,9 +169,134 @@ class Kernels(Runner):
         return {"normals": finish(f.decode(self.net.vae, z / LATENT_SCALE), pad, image.shape[-2:])}
 
 
+def lcm_coefficients(steps: int) -> list[tuple[int, tuple[float, ...]]]:
+    """`LCM(steps)`'s timesteps and coefficients (`sa`, `sb`, `c_out`, `c_skip`, `sp`, `sq`) in NumPy float32 (torch-free)."""
+    f = np.float32
+    n, orig, scaling, sigma = 1000, 50, 10.0, 0.5
+    betas = np.linspace(0.00085**0.5, 0.012**0.5, n, dtype=f) ** 2
+    cum = np.cumprod(f(1) - betas, dtype=np.float64).astype(f)  # torch: a double product
+    k = n // orig
+    origin = (np.arange(1, orig + 1) * k - 1)[::-1]
+    ts = [int(t) for t in origin[np.floor(np.linspace(0, len(origin), num=steps, endpoint=False)).astype(np.int64)]]
+    out = []
+    for t, nxt in zip(ts, [*ts[1:], None], strict=True):
+        a_t = cum[t]
+        p = t if nxt is None else nxt
+        a_p = cum[p] if p >= 0 else cum[0]
+        scaled = f(t) * f(scaling)
+        c_skip = f(sigma**2) / (scaled**2 + f(sigma**2))
+        c_out = scaled / (scaled**2 + f(sigma**2)) ** f(0.5)
+        out.append(
+            (
+                t,
+                tuple(
+                    float(v)
+                    for v in (np.sqrt(a_t), np.sqrt(f(1) - a_t), c_out, c_skip, np.sqrt(a_p), np.sqrt(f(1) - a_p))
+                ),
+            )
+        )
+    return out
+
+
+@lru_cache(maxsize=16)
+def _bilinear_weights(n_in: int, n_out: int) -> np.ndarray:
+    """`[n_out, n_in]` float32 matrix of `F.interpolate(mode="bilinear", align_corners=False)` along one axis."""
+    f = np.float32
+    src = np.maximum((np.arange(n_out, dtype=f) + f(0.5)) * f(n_in / n_out) - f(0.5), f(0))
+    i0 = np.minimum(src.astype(np.int64), n_in - 1)
+    i1 = np.minimum(i0 + 1, n_in - 1)
+    lam = src - i0.astype(f)
+    w = np.zeros((n_out, n_in), f)
+    rows = np.arange(n_out)
+    np.add.at(w, (rows, i0), f(1) - lam)
+    np.add.at(w, (rows, i1), lam)
+    return w
+
+
+class MlxPortable(Runner):
+    """Apple MLX (`device="mlx"`): the hand-written SD2 UNet and VAE (`fastforks.shared.sd2.mlx_net`).
+
+    NumPy in and out (`arrays`). The LCM loop and the noise stay on the host (NumPy float32, the noise equal to the
+    CPU generator's up to the last bit of `log` / `cos`); one evaluated UNet call per step, the latent float32
+    between steps. The antialiased resize and the final bilinear resize are MLX matrix products.
+    """
+
+    dtypes = ("float32", "float16")
+    arrays = "numpy"
+    batch = 1  # the seeded noise is per image
+    Params = Params
+    cache_mb = 128  # as marigold (swept there)
+
+    def __init__(self, ctx: Context) -> None:
+        """Convert or read the cached weights and build the MLX network."""
+        super().__init__(ctx)
+        from fastforks._core.mlx import request_cache  # noqa: PLC0415 - needs the mlx extra
+        from fastforks.shared.sd2 import mlx_net  # noqa: PLC0415
+
+        self.unet, self.vae = mlx_net.load(ctx, EMPTY_PROMPT)
+        self.steps = lcm_coefficients(ctx.params.steps)
+        self.noise: tuple[tuple[int, ...], list[np.ndarray]] | None = None
+        request_cache(self, self.cache_mb)
+
+    def __call__(  # ty: ignore[invalid-method-override] - an array runner: NumPy in and out
+        self,
+        image: np.ndarray,
+        intrinsics: np.ndarray | None,  # noqa: ARG002 - unused
+    ) -> dict[str, np.ndarray]:
+        """Surface normals `[1, H, W, 3]` of a `[1, 3, H, W]` float32 image in `[0, 1]`."""
+        from fastforks._core.mlx import mx  # noqa: PLC0415 - needs the mlx extra
+        from fastforks.shared import mlx_resize  # noqa: PLC0415 - MLX resizes
+        from fastforks.shared.sd2 import mlx_net  # noqa: PLC0415
+
+        p, dt = self.ctx.params, self.unet.dtype
+        size = tuple(image.shape[-2:])
+        x = mx.array(image) * 2.0 - 1.0
+        if p.long_side > 0:
+            x = mlx_resize.antialias(x, network_size(*size, p.long_side), "bilinear")
+        ph, pw = -x.shape[-2] % _ALIGN, -x.shape[-1] % _ALIGN
+        x = mx.pad(x, [(0, 0), (0, 0), (0, ph), (0, pw)], mode="edge").transpose(0, 2, 3, 1).astype(dt)
+        rgb = (self.vae.encode_mean(x) * LATENT_SCALE).astype(dt)
+        mx.eval(rgb)
+        shape = (rgb.shape[0], rgb.shape[3], rgb.shape[1], rgb.shape[2])  # NCHW, as torch draws it
+        if self.noise is None or self.noise[0] != shape:
+            draws = mlx_net.randn(shape, p.seed, p.steps)
+            self.noise = (shape, [d.transpose(0, 2, 3, 1) for d in draws])
+        z = mx.array(self.noise[1][0])
+        for i, (t, (sa, sb, c_out, c_skip, sp, sq)) in enumerate(self.steps):
+            v = self.unet(mx.concatenate([rgb, z.astype(dt)], axis=-1), t).astype(mx.float32)
+            z = c_out * (sa * z - sb * v) + c_skip * z
+            if i + 1 < len(self.steps):
+                z = sp * z + sq * mx.array(self.noise[1][i + 1])
+            mx.eval(z)
+        y = mx.clip(self.vae.decode((z / LATENT_SCALE).astype(dt)).astype(mx.float32), -1.0, 1.0)
+        y = y / mx.maximum(mx.sqrt(mx.sum(y * y, axis=-1, keepdims=True)), 1e-6)
+        h, w = y.shape[1] - ph, y.shape[2] - pw
+        y = y[:, :h, :w]
+        if (h, w) != size:
+            wh, ww = mx.array(_bilinear_weights(h, size[0])), mx.array(_bilinear_weights(w, size[1]))
+            y = mx.einsum("oh,bhwc->bowc", wh, y)
+            y = mx.einsum("pw,bowc->bopc", ww, y)
+        y = y / mx.maximum(mx.sqrt(mx.sum(y * y, axis=-1, keepdims=True)), 1e-6) * mx.array(_CAMERA)
+        mx.eval(y)
+        return {"normals": np.asarray(y)}
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable, attrs=("net.unet",), methods=("net.vae.encode_mean", "net.vae.decode")),
-    "kernels_mlx": mlx_wrap.port(Portable, attrs=("net.unet",), methods=("net.vae.encode_mean", "net.vae.decode")),
+    "portable_mlx": MlxPortable,
+    "kernels_mlx": MlxPortable,
 }
+
+
+def __getattr__(name: str) -> object:
+    """`GRAPH_RUNNERS` (FASTFORKS_MLX_GRAPH=1, tools/mlx_core_ab.py): the exported-graph port the MLX port replaced.
+
+    Built on demand: `mlx_wrap` imports torch, which an MLX run does not.
+    """
+    if name == "GRAPH_RUNNERS":
+        from fastforks.shared import mlx_wrap  # noqa: PLC0415
+
+        port = mlx_wrap.port(Portable, attrs=("net.unet",), methods=("net.vae.encode_mean", "net.vae.decode"))
+        return {"portable_mlx": port, "kernels_mlx": port}
+    raise AttributeError(name)
