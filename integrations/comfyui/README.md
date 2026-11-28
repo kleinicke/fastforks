@@ -34,7 +34,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - DepthFM: `depthfm-v1`
   - Marigold: `marigold-depth-v1-1`
   - Marigold V2: `marigold-v2-depth`
-  - Metric3D v2: `metric3d-vit-large`
+  - Metric3D v2: `metric3d-vit-large [non-commercial]`
   - MiDaS v3.1: `midas-dpt-beit-large-512`
   - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
   - PointDiT: `pointdit-b-512`, `pointdit-l-512`
@@ -47,15 +47,15 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
 - **Normals**:
   - Lotus normals: `lotus-normal-d-v1-1`, `lotus-normal-g-v1-1`
   - Marigold normals LCM: `marigold-normals-lcm-v0-1`
-  - Metric3D v2: `metric3d-vit-large`
+  - Metric3D v2: `metric3d-vit-large [non-commercial]`
   - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
   - Sapiens2 normals: `sapiens2-normal-0.4b [licence unclear]`, `sapiens2-normal-1b [licence unclear]`
   - StableNormal turbo: `stablenormal-turbo`
 - **Line art / edges**:
   - AnyLine line art: `anyline`
   - HED soft edges (ControlNet 1.1): `hed`
-  - Line art (informative-drawings): `lineart`, `lineart-coarse`
-  - Anime line art: `lineart-anime`
+  - Line art (informative-drawings): `lineart [non-commercial]`, `lineart-coarse [non-commercial]`
+  - Anime line art: `lineart-anime [non-commercial]`
   - M-LSD line segments: `mlsd`
   - PiDiNet soft edges: `pidinet [non-commercial]`
   - TEED edges: `teed`
@@ -164,7 +164,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
 - **Stereo disparity**:
   - AANet: `aanet-plus-sceneflow`, `aanet-sceneflow`
   - BridgeDepth: `bridgedepth-rvc-pretrain [non-commercial]`, `bridgedepth-sf [non-commercial]`
-  - C-FoundationStereo: `c-fast-foundationstereo`, `c-foundationstereo-s`, `fast-foundationstereo [non-commercial]`
+  - C-FoundationStereo: `c-fast-foundationstereo [non-commercial]`, `c-foundationstereo-s`, `fast-foundationstereo [non-commercial]`
   - Cas-GwcNet: `cas-gwcnet-c-sceneflow`, `cas-gwcnet-gc-sceneflow`
   - CFNet: `cfnet-sceneflow`
   - CoEx: `coex-sceneflow`
@@ -330,14 +330,14 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
 - **Measure objects**:
   - Depth Anything 3: `da3metric-large`, `da3nested-giant-large-1.1 [non-commercial]`
   - Depth Pro: `depth-pro [non-commercial]`
-  - Metric3D v2: `metric3d-vit-large`
+  - Metric3D v2: `metric3d-vit-large [non-commercial]`
   - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
   - UniDepth V2: `unidepth-v2-vitl14 [non-commercial]`
   - UniK3D: `unik3d-vitl [non-commercial]`
 - **Depth from two photos**, `model`:
   - AANet: `aanet-plus-sceneflow`, `aanet-sceneflow`
   - BridgeDepth: `bridgedepth-rvc-pretrain [non-commercial]`, `bridgedepth-sf [non-commercial]`
-  - C-FoundationStereo: `c-fast-foundationstereo`, `c-foundationstereo-s`, `fast-foundationstereo [non-commercial]`
+  - C-FoundationStereo: `c-fast-foundationstereo [non-commercial]`, `c-foundationstereo-s`, `fast-foundationstereo [non-commercial]`
   - Cas-GwcNet: `cas-gwcnet-c-sceneflow`, `cas-gwcnet-gc-sceneflow`
   - CFNet: `cfnet-sceneflow`
   - CoEx: `coex-sceneflow`
@@ -457,7 +457,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - DepthFM: `depthfm-v1`
   - Marigold: `marigold-depth-v1-1`
   - Marigold V2: `marigold-v2-depth`
-  - Metric3D v2: `metric3d-vit-large`
+  - Metric3D v2: `metric3d-vit-large [non-commercial]`
   - MiDaS v3.1: `midas-dpt-beit-large-512`
   - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
   - PointDiT: `pointdit-b-512`, `pointdit-l-512`
@@ -470,7 +470,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - Depth Pro: `depth-pro [non-commercial]`
   - Lotus normals: `lotus-normal-d-v1-1`, `lotus-normal-g-v1-1`
   - Marigold normals LCM: `marigold-normals-lcm-v0-1`
-  - Metric3D v2: `metric3d-vit-large`
+  - Metric3D v2: `metric3d-vit-large [non-commercial]`
   - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
   - PointDiT: `pointdit-b-512`, `pointdit-l-512`
   - Sapiens2 normals: `sapiens2-normal-0.4b [licence unclear]`, `sapiens2-normal-1b [licence unclear]`

@@ -9,7 +9,7 @@ limitations = [
   "The original code's KITTI weights (in its git repository) are not included.",
 ]
 licence_notes = [
-  "The code is GPL-3.0 (copyleft) and ships in the separate fastforks-nc distribution (`pip install 'fastforks-core[nc]'`); the authors state no weights licence.",
+  "Copyleft: the code is GPL-3.0-only, so a program that links or ships it must itself be offered under the GPL; the maintainer has not decided yet whether to keep this model. The code is GPL-3.0 (copyleft) and ships in the separate fastforks-nc distribution (`pip install 'fastforks-core[nc]'`); the authors state no weights licence.",
 ]
 
 [upstream]

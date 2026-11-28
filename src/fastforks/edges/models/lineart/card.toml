@@ -11,7 +11,7 @@ commit = "b1aac318b15c4e65a21bc516dc236ad4bf593d46"  # net/generator.py = src/co
 
 [licence]
 code = "MIT"  # src/controlnet_aux/lineart/LICENSE (carolineec/informative-drawings)
-weights = "assumed from code"  # lllyasviel/Annotators states "license: other" and no terms; the model card is empty
+weights = "LicenseRef-none"  # lllyasviel/Annotators states "license: other" and no terms; the model card is empty, so no grant for the weights is on record (the informative-drawings code is MIT)
 files = ["LICENSE"]
 training_data = ["unstated"]
 training_note = "Not stated for these checkpoints (lllyasviel/Annotators, ControlNet 1.1); informative-drawings trains on unpaired photographs and line drawings."

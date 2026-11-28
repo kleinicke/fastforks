@@ -1920,8 +1920,9 @@ _PICK_NOTES = {
     "depth": (
         "The error is AbsRel after a per-image scale and shift alignment for every model: it ranks relative depth "
         "quality, not metric accuracy (metric error is not measured here). Best relative, commercially usable: the "
-        "most accurate pick above. Metric (metres), commercially usable: `metric3d-vit-large` and `da3metric-large` "
-        "(give `intrinsics=`), `moge-2-vitl-normal`, `zoedepth-nk`; non-commercial: `unidepth-v2-vitl14`. "
+        "most accurate pick above. Metric (metres), commercially usable: `da3metric-large` (give `intrinsics=`), "
+        "`moge-2-vitl-normal`, `zoedepth-nk`; non-commercial: `metric3d-vit-large` (no weights licence on record), "
+        "`unidepth-v2-vitl14`. "
         "See the [depth page](models/depth.md) for `kind` and `intrinsics=`."
     ),
 }

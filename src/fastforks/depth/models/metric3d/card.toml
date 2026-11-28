@@ -20,7 +20,7 @@ commit = "eb5b6fa"
 
 [licence]
 code = "BSD-2-Clause"
-weights = "assumed from code"
+weights = "LicenseRef-none"  # the Hugging Face repo has no licence field and the README asks for contact for commercial use: no weights grant on record (the code is BSD-2-Clause)
 files = ["LICENSE"]
 training_data = ["unstated"]
 training_note = "16M images from 18 public metric-depth datasets (indoor, outdoor, driving) per the Metric3D v2 paper (arXiv 2404.15506); original asks commercial users to contact the authors"
