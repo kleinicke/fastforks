@@ -347,6 +347,8 @@ class MlxMocha(MlxIgevBase):
         """Disparity `[1, H, W]` (float32) of a padded float32 pair `[1, 3, H, W]` (multiples of 32)."""
         imf1, imf2 = (2 * (x / 255.0) - 1.0 for x in (left.transpose(0, 2, 3, 1), right.transpose(0, 2, 3, 1)))
         im1, im2 = imf1.astype(self.dtype), imf2.astype(self.dtype)
+        nets, constants = self._context(im1)  # first: its transients end before the volumes exist
+        mx.eval(nets, constants)
         fr = _trunk(im2, self.trunk)
         match_r = self._match(mx.concatenate([fr[0], self._stem4(im2)[1]], axis=-1))
         mx.eval(match_r, fr[1:3] if self.mccv else [])
@@ -360,16 +362,10 @@ class MlxMocha(MlxIgevBase):
         mx.eval(feats)
         lookups, disp, _ = self._geometry(match_l, match_r, feats)
         del fl, feats, match_l, match_r
-        nets, constants = self._context(im1)
-        mx.eval(nets, constants)
         state = (*nets, disp)
-        prev = None
         for _ in range(self.iters):
             state = self._step(*state, *constants, *lookups)
-            mx.async_eval(state)
-            if prev is not None:
-                mx.eval(prev)
-            prev = state
+            mx.eval(state)  # one step in flight: the lagged evaluation raised the peak without a measurable gain
         net0, disp = state[0], state[-1]
         mask = bl.relu(bl.conv(net0, self.mask))
         x = bl.basic(mx.concatenate([bl.basic(mask, self.spx2[0], transposed=True), stem_2x], axis=-1), self.spx2[1])
