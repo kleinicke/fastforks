@@ -23,11 +23,12 @@ import numpy as np
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx.ops import depthwise, gwc_volume
 from fastforks.shared.igev_blocks import mlx_blocks as bl
+from fastforks.shared.mlx_port import tap
 from fastforks.shared.igev_blocks.mlx_blocks import Conv, Weights
 
 __all__ = ["LAYOUT", "SOURCES", "MlxLas2"]
 
-LAYOUT = "las2-v1"
+LAYOUT = "las2-v2"
 SOURCES = (Path(__file__), Path(bl.__file__))
 MEAN = (0.485, 0.456, 0.406)
 STD = (0.229, 0.224, 0.225)
@@ -45,6 +46,29 @@ def _conv(x: mx.array, c: Conv, *, replicate: bool = False) -> mx.array:
         p = c[3]
         x = mx.pad(x, [(0, 0), (p, p), (p, p), (0, 0)], mode="edge")
         c = (c[0], c[1], c[2], 0)
+    return _c(x, c)
+
+
+def _pw(x: mx.array, c: Conv) -> mx.array:
+    """A 1 x 1 convolution as a matrix product (faster than MLX's convolution kernel for these shapes)."""
+    w, b = c[0], c[1]
+    return mx.addmm(b, x, w.reshape(w.shape[0], w.shape[-1]).T)
+
+
+def _patch(x: mx.array, c: Conv) -> mx.array:
+    """A stride-`k` `k` x `k` convolution without padding (patch embedding / merging) as a matrix product."""
+    w, b = c[0], c[1]
+    co, k, _, ci = w.shape
+    n, h, wd, _ = x.shape
+    x = x.reshape(n, h // k, k, wd // k, k, ci).transpose(0, 1, 3, 2, 4, 5).reshape(n, h // k, wd // k, k * k * ci)
+    return mx.addmm(b, x, w.reshape(co, k * k * ci).T)
+
+
+def _c(x: mx.array, c: Conv) -> mx.array:
+    """`bl.conv`, with the stride-1 1 x 1 convolutions as matrix products."""
+    w = c[0]
+    if w.ndim == 4 and w.shape[1] == 1 and w.shape[2] == 1 and c[2] == 1 and c[3] == 0:  # noqa: PLR2004
+        return _pw(x, c)
     return bl.conv(x, c)
 
 
@@ -81,10 +105,24 @@ class _Reader:
     def fblock(self, b: Any) -> tuple[Conv, Conv, Conv]:  # noqa: ANN401 - FasterNetBlock / MLPBlock
         """Partial convolution and the two MLP convolutions."""
         return (
-            self.w.conv(b.spatial_mixing.partial_conv3),
+            self.partial(b.spatial_mixing.partial_conv3),
             self.w.conv(b.mlp[0], b.mlp[1]),
             self.w.conv(b.mlp[3]),
         )
+
+    def partial(self, conv: Any) -> Conv:  # noqa: ANN401 - the 3 x 3 convolution of `PartialConv3`
+        """The partial convolution padded to a multiple of 8 channels (MLX's convolutions want that): `[kp, 3, 3, kp]`.
+
+        The extra input channels (the next ones of the map) get zero weights; the extra outputs are dropped.
+        """
+        k = int(conv.weight.shape[0])
+        kp = -(-k // 8) * 8
+
+        def make() -> np.ndarray:
+            a = conv.weight.detach().float().numpy().transpose(0, 2, 3, 1)  # [k, 3, 3, k]
+            return np.pad(a, ((0, kp - k), (0, 0), (0, 0), (0, kp - k)))
+
+        return self.w.t((kp, 3, 3, kp), make), self.w.t((kp,), lambda: np.zeros(kp, np.float32)), 1, 1
 
     def resid(self, b: Any) -> tuple[Conv | None, tuple[Conv, Conv, Conv]]:  # noqa: ANN401 - FasterNetResidual
         """`FasterNetResidual`: the optional strided projection and the block."""
@@ -168,14 +206,14 @@ class _Reader:
 def _pblock(x: mx.array, b: tuple[Conv, Conv, Conv]) -> mx.array:
     """`FasterNetBlock`: partial 3 x 3 convolution on the first quarter of the channels, then the 1 x 1 MLP."""
     pc, m1, m2 = b
-    k = pc[0].shape[0]
-    y = mx.concatenate([bl.conv(x[..., :k], pc), x[..., k:]], axis=-1)
-    return x + bl.conv(_gelu(bl.conv(y, m1)), m2)
+    k = x.shape[-1] // 4  # `n_div` 4
+    y = mx.concatenate([_c(x[..., : pc[0].shape[0]], pc)[..., :k], x[..., k:]], axis=-1)
+    return x + _pw(_gelu(_pw(y, m1)), m2)
 
 
 def _resid(x: mx.array, r: tuple[Conv | None, tuple[Conv, Conv, Conv]]) -> mx.array:
     proj, block = r
-    return _pblock(x if proj is None else bl.conv(x, proj), block)
+    return _pblock(x if proj is None else _c(x, proj), block)
 
 
 def _blk(x: mx.array, m: tuple[Conv, bool, float | None, bool], *, up: bool = False) -> mx.array:
@@ -195,11 +233,11 @@ def _chain(x: mx.array, chain: list[tuple[mx.array, mx.array, tuple[int, int]]])
 
 
 def _attention(cost: mx.array, img: mx.array, m: dict[str, Any]) -> mx.array:
-    a = bl.conv(img, m["c0"])
+    a = _pw(img, m["c0"])
     total = a
     for chain in m["chains"]:
         total = total + _chain(a, chain)
-    return bl.conv(total, m["c3"]) * cost
+    return _pw(total, m["c3"]) * cost
 
 
 def _up(x: mx.array, c: Conv) -> mx.array:
@@ -256,11 +294,11 @@ class MlxLas2:
     def _features(self, im: mx.array) -> list[mx.array]:
         """`FeatureNetFasterNet`: `[p2 (1/4), p3 (1/8), p4 (1/16), c5 (1/32)]`."""
         f = self.fnet
-        x = bl.conv(im, f["embed"])
+        x = _patch(im, f["embed"])
         outs = []
         for down, blocks in f["stages"]:
             if down is not None:
-                x = bl.conv(x, down)
+                x = _patch(x, down)
             for b in blocks:
                 x = _pblock(x, b)
             outs.append(x)
@@ -268,7 +306,12 @@ class MlxLas2:
         p4 = _fpn(c5, c4, f["fpn"][0])
         p3 = _fpn(p4, c3, f["fpn"][1])
         p2 = _blk(_fpn(p3, c2, f["fpn"][2]), f["out"])
-        return [p2, p3, p4, c5]
+        return [tap("fnet", p2), p3, p4, c5]
+
+    def _pair(self, iml: mx.array, imr: mx.array) -> tuple[list[mx.array], list[mx.array]]:
+        """The features of both images as one batch of two."""
+        outs = self._features(mx.concatenate([iml, imr], axis=0))
+        return [o[:1] for o in outs], [o[1:] for o in outs]
 
     def _stem(self, im: mx.array) -> mx.array:
         x = im
@@ -284,18 +327,18 @@ class MlxLas2:
         x = cost
         for r in a["conv0"]:
             x = _resid(x, r)
-        x = _attention(x, feats[0], a["att"][0])
+        x = tap("cost_agg.att0", _attention(x, feats[0], a["att"][0]))
         conv1 = _resid(x, a["conv1"])
         conv2 = conv1
         for r in a["conv2"]:
             conv2 = _resid(conv2, r)
-        conv2 = _attention(conv2, feats[1], a["att"][1])
+        conv2 = tap("cost_agg.att2", _attention(conv2, feats[1], a["att"][1]))
         conv4 = _resid(conv2, a["conv3"])
         for r in a["conv4"]:
             conv4 = _resid(conv4, r)
-        conv4 = _attention(conv4, feats[2], a["att"][2])
+        conv4 = tap("cost_agg.att4", _attention(conv4, feats[2], a["att"][2]))
         conv5 = bl.relu(_up(conv4, a["conv5"]) + _resid(conv2, a["redir2"]))
-        return bl.relu(_up(conv5, a["conv6"]) + _resid(x, a["redir1"]))
+        return tap("cost_agg", bl.relu(_up(conv5, a["conv6"]) + _resid(x, a["redir1"])))
 
     def _regress(self, cv: mx.array) -> mx.array:
         """Softmax over the hypotheses and their expectation, float32: `[1, H, W, 1]`."""
@@ -311,7 +354,7 @@ class MlxLas2:
 
     def _forward(self, left: mx.array, right: mx.array) -> mx.array:
         iml, imr = self._normalize(left), self._normalize(right)
-        fl, fr = self._features(iml), self._features(imr)
+        fl, fr = self._pair(iml, imr)
         vol = gwc_volume(fl[0], fr[0], self.depth, 1)  # [1, D, H, W, 1]
         cost = vol[..., 0].transpose(0, 2, 3, 1)
         disp = self._regress(self._aggregate(cost, fl))
@@ -326,29 +369,29 @@ class MlxLas2:
     def _front_h(self, left: mx.array, right: mx.array) -> tuple[mx.array, ...]:
         iml, imr = self._normalize(left), self._normalize(right)
         stem = self._stem(iml)
-        fl, fr = self._features(iml), self._features(imr)
+        fl, fr = self._pair(iml, imr)
         vol = gwc_volume(fl[0], fr[0], self.depth, GROUPS)  # [1, D, H, W, G]
         cost = vol.mean(axis=-1).transpose(0, 2, 3, 1)
         disp = self._regress(self._aggregate(cost, fl))
-        h = mx.tanh(bl.conv(fl[0], self.cnet[0]))
-        inp = bl.relu(bl.conv(fl[0], self.cnet[1]))
-        avg = bl.conv(inp.astype(mx.float32).mean(axis=(1, 2), keepdims=True).astype(inp.dtype), self.cam[0])
-        mxp = bl.conv(inp.max(axis=(1, 2), keepdims=True), self.cam[0])
-        fc = lambda t: bl.conv(bl.relu(t), self.cam[1])  # noqa: E731 - the shared second convolution
+        h = mx.tanh(_c(fl[0], self.cnet[0]))
+        inp = bl.relu(_c(fl[0], self.cnet[1]))
+        avg = _c(inp.astype(mx.float32).mean(axis=(1, 2), keepdims=True).astype(inp.dtype), self.cam[0])
+        mxp = _c(inp.max(axis=(1, 2), keepdims=True), self.cam[0])
+        fc = lambda t: _c(bl.relu(t), self.cam[1])  # noqa: E731 - the shared second convolution
         inp = mx.sigmoid(fc(avg) + fc(mxp)) * inp
         sa = mx.concatenate([inp.mean(axis=-1, keepdims=True), inp.max(axis=-1, keepdims=True)], axis=-1)
-        att = mx.sigmoid(bl.conv(sa, self.sam))
+        att = mx.sigmoid(_c(sa, self.sam))
         return fl[0], fr[0], vol, disp, h, inp, att, stem
 
     def _gru_h(self, att: mx.array, h: mx.array, x: mx.array) -> mx.array:
         g = self.gru
-        x = bl.relu(bl.conv(x, g["conv0"]))
-        hx = bl.relu(bl.conv(mx.concatenate([x, h], axis=-1), g["conv1"]))
-        zr = mx.sigmoid(bl.conv(hx, g["zr"]))
+        x = bl.relu(_c(x, g["conv0"]))
+        hx = bl.relu(_c(mx.concatenate([x, h], axis=-1), g["conv1"]))
+        zr = mx.sigmoid(_c(hx, g["zr"]))
         k = h.shape[-1]
         zl, rl, zs, rs = (zr[..., i * k : (i + 1) * k] for i in range(4))
-        ql = mx.tanh(bl.conv(mx.concatenate([rl * h, x], axis=-1), g["q_large"]))
-        qs = mx.tanh(bl.conv(mx.concatenate([rs * h, x], axis=-1), g["q_small"]))
+        ql = mx.tanh(_c(mx.concatenate([rl * h, x], axis=-1), g["q_large"]))
+        qs = mx.tanh(_c(mx.concatenate([rs * h, x], axis=-1), g["q_small"]))
         small = h + zs * (qs - h)
         large = h + zl * (ql - h)
         return small * att + large * (1 - att)
@@ -358,16 +401,16 @@ class MlxLas2:
         corr = bl.GeoLookup.lookup(disp, list(lookups)).astype(self.dtype)
         dh = disp.astype(self.dtype)
         c1, c2, d1, d2, cv = self.enc
-        cor = bl.relu(bl.conv(bl.relu(bl.conv(corr, c1)), c2))
-        flo = bl.relu(bl.conv(bl.relu(bl.conv(dh, d1)), d2))
-        motion = mx.concatenate([bl.relu(bl.conv(mx.concatenate([cor, flo], axis=-1), cv)), dh], axis=-1)
+        cor = bl.relu(_c(bl.relu(_c(corr, c1)), c2))
+        flo = bl.relu(_c(bl.relu(_c(dh, d1)), d2))
+        motion = mx.concatenate([bl.relu(_c(mx.concatenate([cor, flo], axis=-1), cv)), dh], axis=-1)
         h = self._gru_h(att, h, mx.concatenate([inp, motion], axis=-1))
         c_in, b1, b2, c_out = self.head
-        y = _pblock(_pblock(bl.relu(bl.conv(h, c_in)), b1), b2)
-        return h, disp + bl.conv(y, c_out).astype(mx.float32)
+        y = _pblock(_pblock(bl.relu(_c(h, c_in)), b1), b2)
+        return h, disp + _c(y, c_out).astype(mx.float32)
 
     def _tail_h(self, h: mx.array, disp: mx.array, stem: mx.array) -> mx.array:
-        mask = 0.25 * bl.relu(bl.conv(bl.relu(bl.conv(h, self.mask[0])), self.mask[1]))
+        mask = 0.25 * bl.relu(_c(bl.relu(_c(h, self.mask[0])), self.mask[1]))
         x = _blk(mask, self.spx2[0], up=True)
         x = _blk(mx.concatenate([x, stem], axis=-1), self.spx2[1])
         return self._upsample(disp, bl.deconv(x, self.spx))
