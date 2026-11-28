@@ -385,6 +385,6 @@ RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=512),
+    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=128),
 }
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OnePair, whole="disparity")}

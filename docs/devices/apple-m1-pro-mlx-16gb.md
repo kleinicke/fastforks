@@ -66,10 +66,10 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`igev-stereo-kitti15`](../models/stereo.md#igev_stereo) | 4872 | 3303 | unsupported | – | – | 2570 | – |
 | [`igev-stereo-middlebury`](../models/stereo.md#igev_stereo) | 4833 | 3301 | unsupported | – | – | 2555 | – |
 | [`igev-stereo-sceneflow`](../models/stereo.md#igev_stereo) | 4866 | 3301 | unsupported | – | – | 2558 | – |
-| [`las2-h`](../models/stereo.md#las2) | 888 | 537 | – | – | – | 1347 | – |
-| [`las2-l`](../models/stereo.md#las2) | 477 | 355 | – | – | – | 1103 | – |
-| [`las2-m`](../models/stereo.md#las2) | 252 | 190 | – | – | – | 1061 | – |
-| [`las2-s`](../models/stereo.md#las2) | 290 | 230 | unsupported | – | – | 988 | – |
+| [`las2-h`](../models/stereo.md#las2) | 638 | 450 | – | – | – | 1687 | – |
+| [`las2-l`](../models/stereo.md#las2) | 348 | 290 | – | – | – | 899 | – |
+| [`las2-m`](../models/stereo.md#las2) | 211 | 173 | – | – | – | 759 | – |
+| [`las2-s`](../models/stereo.md#las2) | 167 | 138 | unsupported | – | – | 760 | – |
 | [`mocha-v1-sceneflow`](../models/stereo.md#mocha_stereo) | 10109 | 6508 | – | – | – | 2182 | – |
 | [`mocha-v2-sceneflow`](../models/stereo.md#mocha_stereo) | 9856 | 6354 | – | – | – | 2187 | – |
 | [`monster-mix-all`](../models/stereo.md#monster) | 11611 | 8455 | unsupported | – | – | 4151 | – |
