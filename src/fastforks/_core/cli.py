@@ -64,6 +64,7 @@ import io
 import json
 import os
 import re
+import stat
 import sys
 import time
 from pathlib import Path
@@ -904,11 +905,24 @@ def _flag_text(name: str) -> str:
         return f"invalid ({e})"
 
 
+def _tree_size(root: Path) -> int:
+    """Bytes of the regular files under `root`, each inode once; symlinks are skipped (a snapshot link is its blob)."""
+    seen: set[tuple[int, int]] = set()
+    total = 0
+    for dirpath, _dirs, files in os.walk(root):  # followlinks=False: a linked directory is never entered
+        for name in files:
+            st = os.lstat(os.path.join(dirpath, name))
+            if stat.S_ISREG(st.st_mode) and (st.st_dev, st.st_ino) not in seen:
+                seen.add((st.st_dev, st.st_ino))
+                total += st.st_size
+    return total
+
+
 def _cache_text() -> str:
     """The cache directory and its size (one walk of the cache)."""
     try:
         root = cache_root()
-        size = sum(f.stat().st_size for f in root.rglob("*") if f.is_file()) if root.is_dir() else 0
+        size = _tree_size(root) if root.is_dir() else 0
     except (OSError, FastforksError) as e:
         return f"unusable: {e}"
     return f"{root} ({_human_size(size)})"
