@@ -141,8 +141,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`omni-dc`](../models/depth.md#omni_dc) | 3609 | 3352 | – | unsupported | – | – | 5336 | – |
 | [`pointdit-b-512`](../models/depth.md#pointdit) | 343 | 356 | – | – | – | – | 1695 | – |
 | [`pointdit-l-512`](../models/depth.md#pointdit) | 1047 | 1231 | – | – | – | – | 4003 | – |
-| [`prompt-depth-anything-l`](../models/depth.md#prompt_depth_anything) | 1331 | 1005 | – | unsupported | – | – | 3270 | – |
-| [`prompt-depth-anything-s`](../models/depth.md#prompt_depth_anything) | 187 | 146 | – | unsupported | – | – | 1150 | – |
+| [`prompt-depth-anything-l`](../models/depth.md#prompt_depth_anything) | 1342 | 1006 | – | unsupported | – | – | 2353 | – |
+| [`prompt-depth-anything-s`](../models/depth.md#prompt_depth_anything) | 196 | 151 | – | unsupported | – | – | 847 | – |
 | [`stablenormal-turbo`](../models/depth.md#stablenormal) | 3589 | 2299 | – | unsupported | – | – | 8683 | – |
 | [`unidepth-v2-vitl14`](../models/depth.md#unidepth_v2) | 1254 | 1173 | – | – | – | – | 1825 | – |
 | [`unik3d-vitl`](../models/depth.md#unik3d) | 1266 | 935 | – | unsupported | – | – | 1948 | – |

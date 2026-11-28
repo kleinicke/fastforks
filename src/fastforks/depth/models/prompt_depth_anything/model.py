@@ -202,7 +202,7 @@ class MlxPortable(Runner):
     batch = None
     Params = Params
     prompt_depth = "required"
-    cache_mb = 1024  # fixed: MLX buffer cache the head's feature maps need
+    cache_mb = 128  # swept 128/256/512/1024: warm within 4 % (s) or flat (l), peak 15-30 % lower than at 1024
 
     def __init__(self, ctx: Context) -> None:
         """Convert or read the cached weights and build the MLX network."""
