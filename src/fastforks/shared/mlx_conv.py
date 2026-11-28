@@ -46,6 +46,9 @@ def _pair(v: Any) -> tuple[int, int]:
     return (int(v[0]), int(v[1]))
 
 
+_WINO_MAX = 1024  # the widest layer the Winograd path takes (as the graph translation's)
+
+
 class Conv:
     """An `nn.Conv2d` on NHWC maps in `dtype` (`scale`: the weights and bias times it, folded in the conversion)."""
 
@@ -100,6 +103,17 @@ class Conv:
         self.gemm = self.groups == 1 and kh * kw == 1 and self.stride == (1, 1) and self.padding == (0, 0)
         self.wm = self.w.reshape(co, ci).T if self.gemm else None  # [in, out], a view of `w`
 
+    def wino_ok(self, x: mx.array) -> bool:
+        """Whether kernels mode runs this layer as `conv_mlx`'s Winograd kernel (dense 3 x 3, float16)."""
+        co, kh, kw, ci = self.w.shape
+        if not (self.groups == 1 and (kh, kw) == (3, 3) and self.stride == (1, 1) and self.padding == (1, 1)):
+            return False
+        if self.dilation != (1, 1) or x.dtype != mx.float16 or x.shape[3] != ci or max(co, ci) > _WINO_MAX:
+            return False
+        from fastforks.kernels.conv_mlx import ops as conv_ops  # noqa: PLC0415 - Metal only
+
+        return conv_ops.supported(tuple(x.shape), co)
+
     def __call__(self, x: mx.array) -> mx.array:
         """The convolution (and its bias) of the NHWC map `x`."""
         co, _, _, ci = self.w.shape
@@ -114,6 +128,11 @@ class Conv:
             return ops.depthwise(
                 x, self.w[:, :, :, 0].transpose(1, 2, 0), bias, self.stride, self.padding, self.dilation
             )
+        if mg._KERNELS and self.wino_ok(x):  # noqa: SLF001
+            from fastforks.kernels.conv_mlx import ops as conv_ops  # noqa: PLC0415 - Metal only
+
+            m = mg._wino_tile(x)  # noqa: SLF001
+            return conv_ops.conv3x3(x, mg._wino_weights(self.w, self.w, x.dtype, m), self.b, m=m)  # noqa: SLF001
         y = mg._conv2d(x, self.w, self.stride, self.padding, self.dilation, self.groups)  # noqa: SLF001
         return y if self.b is None else y + self.b
 

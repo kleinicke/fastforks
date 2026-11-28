@@ -87,6 +87,12 @@ def _forward(m: CodeFormer, x: torch.Tensor, w: float) -> torch.Tensor:
     return x
 
 
+def _build() -> CodeFormer:
+    """The network of `inference_codeformer.py`'s arguments (no weights)."""
+    return CodeFormer(dim_embd=512, codebook_size=1024, n_head=8, n_layers=9,
+                      connect_list=["32", "64", "128", "256"])  # fmt: skip
+
+
 def _ln(ln: torch.nn.LayerNorm) -> tuple:
     return ln.normalized_shape, ln.weight.float(), ln.bias.float(), ln.eps
 
@@ -176,9 +182,63 @@ class Kernels(Runner):
             self.graphs.release()
 
 
+class _MlxPortable(Portable):
+    """Apple MLX: the network written in MLX operations (`mlx_net`), the aligned crop check as portable."""
+
+    module = Runner.module  # the MLX network is not exportable
+    KERNELS = False
+
+    def __init__(self, ctx: Context) -> None:
+        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
+        Runner.__init__(self, ctx)
+        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        p = ctx.params
+        kernels = self.KERNELS and ctx.dtype == "float16"  # float32 runs as portable (as the graph port's kernels)
+
+        def real() -> CodeFormer:
+            net = _build()
+            load_strict(net, ctx.state_dict(key=p.key), f"{ctx.variant.ref} checkpoint")
+            return net.eval()
+
+        self.mlx = mlx_port.recorded(
+            ctx,
+            mlx_net.LAYOUT,
+            lambda net: mlx_net.network(net, ctx.dtype, p.fidelity, kernels=kernels),
+            real=real,
+            skeleton=_build,
+            sources=mlx_net.SOURCES,
+        )
+
+        from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
+
+        # held while this runner lives. 512 x 512 at 0 / 512 / 1024 MB (ms):
+        # kernels float16 291 / 216 / 196, float32 458 / 413 / 375
+        request_cache(self, 512)
+
+    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
+        """The restored face in [0, 1]."""
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        return {"image": to_torch(self.mlx(to_mx(image.float())))}
+
+
+class _MlxKernels(_MlxPortable):
+    """Apple MLX, float16: the convs through `conv_mlx`'s Winograd kernel."""
+
+    KERNELS = True
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
+    "portable_mlx": _MlxPortable,
+    "kernels_mlx": _MlxKernels,
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph ports the hand-written network replaced
+GRAPH_RUNNERS = {
     "portable_mlx": mlx_wrap.port(Portable, whole=True),
     "kernels_mlx": mlx_wrap.port(Portable, whole=True, kernels_fp16_only=True, cache_mb=256),
 }
