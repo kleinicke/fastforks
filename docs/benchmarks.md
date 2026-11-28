@@ -1149,6 +1149,13 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | segnext-mscan-s-ade20k | 28.6 | 23.3 | 18.5 | 8.04 | 2.9x | 2.3x | 1649 / 1700 | 350 / 402 | 164 / 202 |
 | segnext-mscan-t-ade20k | 21.1 | 23.8 | 15.9 | 9.02 | 2.3x | 1.8x | 1593 / 1648 | 332 / 378 | 110 / 158 |
 
+### Segmentation, COCO val2017 000000003156.jpg (one person) resized to the input size, 2048x1536
+
+| model | time (ms): original fp32 | original | portable | peak memory (MiB, allocated / reserved): original | portable |
+|---|---|---|---|---|---|
+| sapiens2-seg-0.4b | 479 | 137 | 122 | 2670 / 3206 | 1082 / 1264 |
+| sapiens2-seg-1b | 1520 | 396 | 333 | 8766 / 9664 | 3111 / 3412 |
+
 ### Matting, synthetic, 1080x1920
 
 | model | time (ms): original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
@@ -1883,6 +1890,8 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | pspnet-r101-d8-ade20k | 1.35 (512x512) | 1.42 (512x512) | 1.59 (512x512) | 0.09 (512x512) | 0.30 (512x512) | 0.04 (512x512) |
 | sapiens-seg-0.3b-goliath | 4.92 (512x512) | 1.28 | 0.76 | 1.02 (512x512) | 0.30 | 0.22 |
 | sapiens-seg-1b-goliath | 11.33 (512x512) | 0.80 | 1.03 | 0.57 (512x512) | 0.47 | 0.29 |
+| sapiens2-seg-0.4b | 4.17 (2048x1536) | 0.48 (2048x1536) | – | 0.27 (2048x1536) | 0.25 (2048x1536) | – |
+| sapiens2-seg-1b | 4.78 (2048x1536) | 1.19 (2048x1536) | – | 0.54 (2048x1536) | 0.46 (2048x1536) | – |
 | segformer-b0-ade20k | 4.83 (512x512) | 2.55 | 2.92 | 2.23 (512x512) | 0.08 | 0.01 |
 | segformer-b2-clothes | 2.80 | 3.72 (512x512) | 3.65 (512x512) | 1.23 | 0.24 (512x512) | 0.06 (512x512) |
 | segformer-b5-ade20k | 1.24 (512x512) | 3.09 | 3.43 | 0.50 (512x512) | 0.08 | 0.03 |

@@ -73,10 +73,10 @@ there (`device="mps"` still tries, and an op MPS lacks raises).
 | depth_anything_v2 | fp16 | fp16 | fp32/fp16 | - | fp32/fp16 | dpt_mlx fp32/fp16 |
 | raft, sea_raft | fp16 | fp16 | fp32/fp16 | flow_metal fp16 | fp32/fp16 | - |
 | perception_encoder | fp16 | fp16 | fp32/fp16 | vit_metal fp16 | fp32/fp16 | - |
+| mediapipe_face, sapiens2, vjepa2, zipdepth | fp16 | - | - | - | - | - |
 | loma | bf16 | fp16 | fp32 | - | fp32/fp16 | - |
 | mmseg, realplksr | fp16 | fp16 | fp32/fp16 | - | fp32/fp16 | conv_mlx, graph_mlx fp32/fp16 |
 | vitpose | fp16 | fp16 | fp32/fp16 | pose_metal fp16 | fp32/fp16 | - |
-| mediapipe_face, vjepa2, zipdepth | fp16 | - | - | - | - | - |
 | lvface, triposr | fp16 | - | fp32/fp16 | - | - | - |
 | efficientvit_sam | fp16 | fp16 | fp32 | - | fp32 | - |
 | pplcnet, ppocrv6, uvdoc | fp16 | fp16 | fp32/fp16 | - | - | - |

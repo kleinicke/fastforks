@@ -276,7 +276,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 ## Segmentation
 
-23 models; size 1024x2048.
+25 models; size 1024x2048.
 
 - Fastest: [`bisenet-face-parsing`](models/segmentation.md#bisenet-face-parsing) (2.4 ms).
 - Fastest commercially usable: [`bisenet-face-parsing`](models/segmentation.md#bisenet-face-parsing) (2.4 ms).
@@ -306,6 +306,8 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`sapiens-seg-0.3b-goliath`](models/segmentation.md#sapiens-segmentation) | no | 173.2 (1024x2048) | 131.9 | 90.5 | 1.9x vs original (1024x2048) | 1280 |
 | [`oneformer-swinl-ade20k`](models/segmentation.md#oneformer) | yes | 205.1 (1024x2048) | 144.6 | 105.5 | 1.9x vs original (1024x2048) | 1768 |
 | [`sapiens-seg-1b-goliath`](models/segmentation.md#sapiens-segmentation) | no | 354.4 (1024x2048) | 277.4 | 179.5 | 2.0x vs original (1024x2048) | 2880 |
+| [`sapiens2-seg-0.4b`](models/segmentation.md#sapiens2-segmentation) | unclear | – | – | – | – | – |
+| [`sapiens2-seg-1b`](models/segmentation.md#sapiens2-segmentation) | unclear | – | – | – | – | – |
 
 ## Matting
 
