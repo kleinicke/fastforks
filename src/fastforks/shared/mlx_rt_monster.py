@@ -195,6 +195,7 @@ class _Mix:
 
 
 SYNC_PIXELS = 600_000  # from this many pixels on, every compiled step is evaluated on its own (peak memory)
+SYNC_PIXELS_FP16 = 3_000_000  # float16 holds half the temporaries: unsynchronised steps are faster and still fit
 
 
 class MlxRtMonster:
@@ -539,7 +540,9 @@ class MlxRtMonster:
         h, w = raw.shape[1:3]
         side = w // 2
         h0 = w0 = (side * 14 // 16) // 14
-        big = h * w >= SYNC_PIXELS  # a sync per step bounds the peak (MLX holds a command buffer's temporaries)
+        big = h * w >= (
+            SYNC_PIXELS_FP16 if self.dtype == mx.float16 else SYNC_PIXELS
+        )  # a sync per step bounds the peak (MLX holds a command buffer's temporaries)
         feats = self._dino(raw, self.table(h0, w0))
         if big:
             mx.eval(feats)
