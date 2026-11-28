@@ -8,6 +8,8 @@ Not bit-exact with OpenCV 4.10 (900 random boxes, measured): rows and columns wh
 rounding tie land one step off (OpenCV rounds a row's offset and step together, `fixed` one by one), 0.4 % of the
 pixels of a noise image (up to 11 levels) and 0.02 % of a smooth one (up to 5); `crop` itself is the exact bilinear
 blend at its coordinates. The networks normalise the crops with the mmpose means / stds in 0..255 (`MEAN`, `STD`).
+
+`dark_step`: the Newton step of DARK heatmap decoding (ViTPose, Sapiens2), bounded to the blur radius.
 """
 
 from __future__ import annotations
@@ -19,6 +21,8 @@ MEAN = (123.675, 116.28, 103.53)  # fixed: reference data_preprocessor mean (RGB
 STD = (58.395, 57.12, 57.375)  # fixed: reference data_preprocessor std (RGB, 0..255)
 WARP_BITS = 5  # fixed: OpenCV INTER_BITS (bilinear source coordinates in 1/32 px)
 AB_BITS = 10  # fixed: OpenCV AB_BITS (warpAffine fixed point before the 1/32 rounding)
+DARK_EPS = 1.1920928955078125e-07  # fixed: reference DARK Hessian regulariser (float32 machine epsilon)
+DARK_BOUND = 5.0  # fixed: largest DARK step per axis in heatmap pixels (the radius of both families' 11-tap blur)
 # Left / right partner of each keypoint by label set (`flip_indices` of the reference dataset metas)
 # fmt: off
 FLIP = {  # fixed: the label sets' keypoint order
@@ -92,3 +96,25 @@ def crop(image: torch.Tensor, centre: torch.Tensor, size: torch.Tensor, height: 
             idx = row + xx.clamp(0, iw - 1).long()[:, None, :]  # [P, h, w]
             out += (pixels[:, idx].float() * 255).round_() * (wy * wx)
     return torch.floor(out.transpose(0, 1) + 0.5)  # OpenCV rounds half up to uint8
+
+
+def dark_step(
+    dx: torch.Tensor, dy: torch.Tensor, dxx: torch.Tensor, dyy: torch.Tensor, dxy: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """DARK's Newton step `inv(H + eps I) . g` (x, y) from the log heatmap's gradient `g` and Hessian `H` at the peak.
+
+    Subtracted from the argmax. Each axis is bounded to `DARK_BOUND` pixels: the reference (mmpose
+    `refine_keypoints_dark[_udp]`, HF ViTPose) divides by the curvature unbounded, so a flat or singular peak (the
+    log map near-linear at the argmax, e.g. at the clip floor) lands hundreds to thousands of pixels off (Sapiens2:
+    up to 7e4), and fp16 / bf16 noise there moves it by as much. The 3 x 3 stencil of the blurred map summarises the
+    heatmap only within the blur radius of the argmax, so a longer step extrapolates past the data. Shorter steps are
+    the reference's, bit for bit (Sapiens2 takes 1 - 5 pixel steps on plateau peaks: a 1 pixel bound changed 9 % of
+    them, as accurate vs COCO-WholeBody; results/2026-11-28_nm13_dark_bound.md). An exactly singular `H + eps I` gives
+    no step; NaN gradients stay NaN.
+    """
+    a, d = dxx + DARK_EPS, dyy + DARK_EPS
+    det = a * d - dxy * dxy
+    ok = det != 0
+    ox = torch.where(ok, (d * dx - dxy * dy) / det, 0.0).clamp(-DARK_BOUND, DARK_BOUND)
+    oy = torch.where(ok, (a * dy - dxy * dx) / det, 0.0).clamp(-DARK_BOUND, DARK_BOUND)
+    return ox, oy
