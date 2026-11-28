@@ -22,15 +22,29 @@ from fastforks.shared.igev_blocks.mlx_blocks import GeoLookup, deconv, leaky, re
 if TYPE_CHECKING:
     import torch
 
-LAYOUT = "ffs-v1"
+LAYOUT = "ffs-v3"
 F32 = mx.float32
 fp32 = fs.fp32
 P = fs.P
 GROUPS = fs.GROUPS
 RADIUS, LEVELS = fs.RADIUS, fs.LEVELS
-VOLUME_MB = fs.VOLUME_MB
-STRIP_MB = fs.STRIP_MB
+VOLUME_MB = 60  # MB of a 28-channel volume strip (whole at 512 x 736; row bands above)
+STRIP_MB = 256
 FEAT_RENAMED = ("corr_feature_att.", "cost_agg.", "cnet.")  # modules whose batch norms are `.norm.` (not `.bn.`)
+
+
+PAD_IN = (  # ragged-input 3x3 convolutions of the update block (a multiple of 16 channels is ~1.5x faster)
+    "gru04.conv0",
+    "gru04.small.zr",
+    "gru04.small.q",
+    "gru04.large.zr",
+    "gru04.large.q",
+    "enc.conv",
+    "enc.convc2",
+    "head.0",
+    "mask.0",
+    "spx2.conv",
+)
 
 
 class _Prep:
@@ -99,7 +113,7 @@ class _Prep:
         self.conv(dst + ".b", src + ".feat_att.1")
 
 
-def prepare(state: dict[str, torch.Tensor], max_disp: int) -> dict[str, mx.array]:  # noqa: C901, PLR0915
+def prepare(state: dict[str, torch.Tensor], max_disp: int) -> dict[str, mx.array]:  # noqa: C901, PLR0912, PLR0915
     """C-FFS checkpoint tensors (EdgeNeXt keys in timm layout) -> the arrays `Engine` uses."""
     q = _Prep(state)
     sd, out = q.sd, q.out
@@ -212,7 +226,9 @@ def prepare(state: dict[str, torch.Tensor], max_disp: int) -> dict[str, mx.array
     q.conv("spx2.up", "spx_2_gru.conv1.conv", layout=fs.DECONV)
     q.conv("spx2.conv", "spx_2_gru.conv2.conv")
     q.conv("spx", "spx_gru.0", layout=fs.DECONV)
-    assert out.keys()  # noqa: S101
+    for k in PAD_IN:  # input channels to a multiple of 16: `fs.apply` pads the activation to match
+        w = np.array(out[k + ".w"])
+        out[k + ".w"] = mx.array(np.pad(w, [(0, 0), (0, 0), (0, 0), (0, -w.shape[-1] % 16)]))
     return out
 
 
@@ -364,7 +380,9 @@ class Engine:
             outs.append(y)
         return mx.concatenate(outs, axis=1) if len(outs) > 1 else outs[0]
 
-    def step(self, net: mx.array, inp: mx.array, att: mx.array, disp: mx.array, state: list[mx.array]) -> list[mx.array]:
+    def step(
+        self, net: mx.array, inp: mx.array, att: mx.array, disp: mx.array, state: list[mx.array]
+    ) -> list[mx.array]:
         """One GRU iteration: `[net, disp]`."""
         p = self.p
         d = disp.astype(net.dtype)

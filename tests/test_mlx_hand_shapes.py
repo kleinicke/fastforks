@@ -56,6 +56,8 @@ SHAPES = [
     Shape("video-depth-anything-s", (251, 333), batch=False),  # a video model: a batch is warned about, not a clip
     Shape("dinov2-vits14-reg", (227, 301)),
     Shape("crestereo-eth3d", (243, 325), tol=2e-2),
+    Shape("c-fast-foundationstereo", (243, 325), tol=2e-2),
+    Shape("fast-foundationstereo", (243, 325), tol=2e-2),
     Shape("rife-4.25", (247, 331)),
     Shape("ema-vfi-small", (245, 339)),
     Shape("depth-pro", (251, 333)),

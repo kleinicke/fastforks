@@ -291,6 +291,10 @@ def apply(p: P, k: str, x: mx.array, stride: int = 1, padding: int | tuple[int, 
     pad = tuple(n // 2 for n in w.shape[1:-1]) if padding is None else padding
     if w.ndim == 5:  # noqa: PLR2004
         return mx.conv3d(x, w, stride=stride, padding=pad) + p[k + ".b"]
+    if (
+        w.shape[-1] > x.shape[-1]
+    ):  # weights zero-padded to a multiple of 16 input channels (ragged ones are 1.5x slower)
+        x = mx.pad(x, [(0, 0)] * (x.ndim - 1) + [(0, w.shape[-1] - x.shape[-1])])
     co = w.shape[0]
     if co >= 16 and co % 16:  # noqa: PLR2004
         w = mx.pad(w, [(0, -co % 16), (0, 0), (0, 0), (0, 0)])

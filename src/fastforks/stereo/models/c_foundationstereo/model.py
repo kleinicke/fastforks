@@ -298,7 +298,7 @@ _MLX = {
 
 
 class MlxRunner(Portable):
-    """Apple MLX: C-FoundationStereo-S hand-written (`mlx_net`), the distilled "ffs" nets hand-written too (`mlx_ffs`)."""
+    """Apple MLX, hand-written: C-FoundationStereo-S (`mlx_net`) and the distilled "ffs" nets (`mlx_ffs`)."""
 
     def __new__(cls, ctx: Context) -> Runner:  # noqa: D102
         return cast("Runner", _MLX[ctx.params.arch](ctx))
