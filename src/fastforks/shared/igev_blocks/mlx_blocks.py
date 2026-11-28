@@ -438,11 +438,18 @@ class GeoLookup:
     """`FastGeoEncodingVolume`: geometry volume `[P, C, D]` float32 and all-pairs row correlation `[P, W]` pyramids."""
 
     def __init__(  # noqa: PLR0913, PLR0917
-        self, f1: mx.array, f2: mx.array, geo: mx.array, levels: int, radius: int, corr_dtype: mx.Dtype
+        self,
+        f1: mx.array,
+        f2: mx.array,
+        geo: mx.array,
+        levels: int,
+        radius: int,
+        corr_dtype: mx.Dtype,
+        geo_dtype: mx.Dtype = mx.float32,
     ) -> None:
-        """`f1`, `f2` `[1, H, W, C]` matching features, `geo` `[1, D, H, W, C]` (NDHWC)."""
+        """`f1`, `f2` `[1, H, W, C]` matching features, `geo` `[1, D, H, W, C]` (NDHWC), kept in `geo_dtype`."""
         _, d, h, w, c = geo.shape
-        g = geo[0].transpose(1, 2, 3, 0).reshape(h * w, c, d).astype(mx.float32)
+        g = geo[0].transpose(1, 2, 3, 0).reshape(h * w, c, d).astype(geo_dtype)
         a, b = f1[0].astype(corr_dtype), f2[0].astype(corr_dtype)
         corr = (a @ b.transpose(0, 2, 1)).reshape(h * w, w)  # [H, W, C] @ [H, C, W2]
         self.geo, self.corr = [g], [corr]
