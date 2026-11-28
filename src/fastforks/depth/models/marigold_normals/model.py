@@ -170,7 +170,10 @@ class Kernels(Runner):
 
 
 def lcm_coefficients(steps: int) -> list[tuple[int, tuple[float, ...]]]:
-    """`LCM(steps)`'s timesteps and coefficients (`sa`, `sb`, `c_out`, `c_skip`, `sp`, `sq`) in NumPy float32 (torch-free)."""
+    """`LCM(steps)`'s timesteps and step coefficients in NumPy float32 (torch-free).
+
+    Per step `sa`, `sb`, `c_out`, `c_skip`, `sp`, `sq`.
+    """
     f = np.float32
     n, orig, scaling, sigma = 1000, 50, 10.0, 0.5
     betas = np.linspace(0.00085**0.5, 0.012**0.5, n, dtype=f) ** 2
