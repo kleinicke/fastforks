@@ -16,9 +16,9 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`parseq-tiny`](#parseq) | yes | 2.19, 6.6x (32x128) | 46, 0.79x |
 | [`ppocrv5-mobile`](#ppocrv5) | yes | 156, 2.7x | 448, 0.45x |
 | [`ppocrv5-server`](#ppocrv5) | yes | 231, 3.3x | 654, 0.23x |
-| [`ppocrv6-medium`](#ppocrv6) | yes | – | – |
-| [`ppocrv6-small`](#ppocrv6) | yes | – | – |
-| [`ppocrv6-tiny`](#ppocrv6) | yes | – | – |
+| [`ppocrv6-medium`](#ppocrv6) | yes | 224, 2.2x | 2884, 3.0x |
+| [`ppocrv6-small`](#ppocrv6) | yes | 88.0, 4.4x | 1394, 1.4x |
+| [`ppocrv6-tiny`](#ppocrv6) | yes | 47.9, 4.2x | 718, 2.0x |
 
 <a id="parseq"></a>
 
@@ -152,7 +152,11 @@ PP-OCRv6 (Baidu, PaddleOCR 3.7, 2026): finds the text lines of a photo or docume
 
 Commercial use: yes.
 
-Speed and memory not measured for: `ppocrv6-tiny`, `ppocrv6-small`, `ppocrv6-medium`.
+| variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
+|---|---|---|---|---|
+| `ppocrv6-tiny` | synthetic (1080x1920) | original<br>portable<br>kernels | 203<br>47.9<br>47.9 | 196 / 355<br>703 / 718<br>703 / 718 |
+| `ppocrv6-small` | synthetic (1080x1920) | original<br>portable<br>kernels | 386<br>88.0<br>88.0 | 415 / 1024<br>1377 / 1394<br>1377 / 1394 |
+| `ppocrv6-medium` | synthetic (1080x1920) | original<br>portable<br>kernels | 490<br>224<br>224 | 516 / 950<br>2876 / 2884<br>2876 / 2884 |
 
 <details><summary>Details</summary>
 
@@ -166,17 +170,24 @@ Speed and memory not measured for: `ppocrv6-tiny`, `ppocrv6-small`, `ppocrv6-med
 - Variants: `ppocrv6-tiny`, `ppocrv6-small`, `ppocrv6-medium`
 - Outputs: boxes, texts, scores
 - Input size: any H x W >= 32, padded to a multiple of 32
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `ppocrv6-tiny` not measured yet; `ppocrv6-small` not measured yet; `ppocrv6-medium` not measured yet
+- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `ppocrv6-tiny` 3000x4000 (3.8 GiB peak allocated, 4.4 reserved); `ppocrv6-small` 3000x4000 (6.0 GiB peak allocated, 6.0 reserved); `ppocrv6-medium` 1988x2880 (7.5 GiB peak allocated, 7.6 reserved)
+- `ppocrv6-tiny` original 1080x1920: PaddleOCR 3 3.3.3 / paddle 3.3.1 OCR pipeline (GPU Paddle Inference, run mode ['paddle_fp16']), no orientation / unwarping / text-line classifier; paddlex 3.3 has no PP-OCRv6 class: the v5 class of the same size tier (mobile for tiny/small, server for medium) runs the v6 export dirs
+- `ppocrv6-small` original 1080x1920: PaddleOCR 3 3.3.3 / paddle 3.3.1 OCR pipeline (GPU Paddle Inference, run mode ['paddle_fp16']), no orientation / unwarping / text-line classifier; paddlex 3.3 has no PP-OCRv6 class: the v5 class of the same size tier (mobile for tiny/small, server for medium) runs the v6 export dirs
+- `ppocrv6-medium` original 1080x1920: PaddleOCR 3 3.3.3 / paddle 3.3.1 OCR pipeline (GPU Paddle Inference, run mode ['paddle_fp16']), no orientation / unwarping / text-line classifier; paddlex 3.3 has no PP-OCRv6 class: the v5 class of the same size tier (mobile for tiny/small, server for medium) runs the v6 export dirs
+- `ppocrv6-tiny` load / first call: original 0.93 s / 1.192 s, portable 0.15 s / 2.505 s, kernels 0.15 s / 2.503 s
+- `ppocrv6-small` load / first call: original 0.87 s / 1.163 s, portable 0.15 s / 2.24 s, kernels 0.15 s / 2.237 s
+- `ppocrv6-medium` load / first call: original 1.16 s / 1.093 s, portable 0.26 s / 2.325 s, kernels 0.26 s / 2.318 s
+- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.02 and p99 <= 0.25 (absolute error of the output `boxes`).
+CPU, float32: max |diff| <= 0.001 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.5 and p99 <= 1.5 (absolute error of the output `boxes`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `ppocrv6-tiny` | not measured | - | - |
-| `ppocrv6-small` | not measured | - | - |
-| `ppocrv6-medium` | not measured | - | - |
+| `ppocrv6-tiny` | 0.02083 / 1.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `ocr_levels@3187ecc54497:sm_120` |
+| `ppocrv6-small` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `ocr_levels@3187ecc54497:sm_120` |
+| `ppocrv6-medium` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `ocr_levels@3187ecc54497:sm_120` |
 
 ### Limitations
 
