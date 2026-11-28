@@ -154,7 +154,7 @@ class _MlxPortable(_OneImage):
         )
         from fastforks._core.mlx import request_cache  # noqa: PLC0415 - imports mlx
 
-        request_cache(self, 512)  # the buffer cache the network's temporaries reuse (held while this runner lives)
+        request_cache(self, 128)  # e2e 1080x1920: as fast as 256 / 512, leaner
 
     def _lines(self, x: torch.Tensor) -> torch.Tensor:
         """The line levels `[B, 1, H, W]` (0..255) of the padded `x` `[B, 3, H, W]` in 0..255."""

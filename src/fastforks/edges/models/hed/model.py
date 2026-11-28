@@ -118,7 +118,7 @@ class _MlxPortable(Portable):
         )
         from fastforks._core.mlx import request_cache  # noqa: PLC0415 - imports mlx
 
-        request_cache(self, 512)  # the buffer cache the network's temporaries reuse (held while this runner lives)
+        request_cache(self, 256)  # end to end (1080x1920) fp16 75 ms / 926 MB; 512 is 2 % faster for +200 MB
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Soft edge map `[B, H, W]` of `[B, 3, H, W]` RGB in `[0, 1]`."""

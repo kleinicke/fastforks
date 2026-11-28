@@ -2,8 +2,10 @@
 
 The network of `net.hed`: the input minus its learned mean, five VGG-style blocks (3, 3, 3 / 2, 2 convs with ReLU, a
 2 x 2 max pool before blocks 2-5), a 1-channel projection of each block's output. One compiled step per block; the
-sides leave as float32 `[B, h, w, 1]` maps (the runner resizes and averages them). In float16 the 3 x 3 convolutions
-MLX would run as Winograd run in float32, as the graph translation did (`half_wino_f32`).
+sides leave as float32 `[B, h, w, 1]` maps (the runner resizes and averages them). The activations reach about 3000,
+which overflows float16 in the (coarse) Winograd convolutions; the net is positively homogeneous, so the weights and
+biases carry a factor `SCALE` (a power of two: exact) through the blocks and each projection undoes it. That keeps the
+3 x 3 convolutions on the float16 Winograd path instead of float32 ones (the graph translation's `half_wino_f32`).
 """
 
 from __future__ import annotations
@@ -20,7 +22,8 @@ if TYPE_CHECKING:
 
     from .net import ControlNetHED_Apache2
 
-LAYOUT = "hed-v1"
+LAYOUT = "hed-v2"
+SCALE = 2.0**-6
 SOURCES = (Path(__file__), Path(mlx_conv.__file__), Path(__file__).with_name("net") / "hed.py")
 
 
@@ -33,9 +36,19 @@ class Network:
         n: Any = net
         mean = swin.arr(n.norm.reshape(3), dt)
         blocks = [n.block1, n.block2, n.block3, n.block4, n.block5]
-        self.half = dtype == "float16"
-        self.steps = [self._step(i, [mlx_conv.Conv(c, dt) for c in b.convs], mlx_conv.Conv(b.projection, dt), mean)
-                      for i, b in enumerate(blocks)]  # fmt: skip
+        # The activations reach several thousand (float16 Winograd intermediates overflow): the network is positively
+        # homogeneous, so it runs at 1 / 64 of its scale (first weights and every bias, the projections undo it).
+        self.steps = []
+        for i, b in enumerate(blocks):
+            convs = [mlx_conv.Conv(c, dt, scale=SCALE if i == 0 and k == 0 else 1.0) for k, c in enumerate(b.convs)]
+            for k, c in enumerate(convs):
+                if i or k:
+                    assert c.b is not None  # noqa: S101
+                    c.b = c.b * SCALE  # a power of two: exact
+            proj = mlx_conv.Conv(b.projection, dt, scale=1 / SCALE)
+            assert proj.b is not None  # noqa: S101
+            proj.b = proj.b * SCALE
+            self.steps.append(self._step(i, convs, proj, mean))
 
     @staticmethod
     def _step(i: int, convs: list[mlx_conv.Conv], proj: mlx_conv.Conv, mean: mx.array) -> Callable[..., Any]:
@@ -56,7 +69,7 @@ class Network:
     def __call__(self, x: mx.array) -> list[mx.array]:
         """The side maps of `x`, evaluated."""
         sides = []
-        with mlx_conv.mode(half_wino_f32=self.half):
+        with mlx_conv.mode(half_wino_f32=False):
             for step in self.steps:
                 x, side = step(x)
                 mx.eval(x, side)

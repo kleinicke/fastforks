@@ -138,7 +138,7 @@ class _MlxPortable(_OneImage):
         )
         from fastforks._core.mlx import request_cache  # noqa: PLC0415 - imports mlx
 
-        request_cache(self, 512)  # the buffer cache the network's temporaries reuse (held while this runner lives)
+        request_cache(self, 128)  # end to end (1080x1920) 128 MB is as fast as more in fp16, 4 % off the best in fp32
 
     def _edges(self, x: torch.Tensor) -> torch.Tensor:
         """The edge map `[B, h, w]` at the detect size of `x` `[B, 3, h, w]` in 0..255."""
