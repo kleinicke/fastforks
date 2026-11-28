@@ -58,6 +58,7 @@ SHAPES = [
     Shape("mlsd", (251, 333), batch=False),  # the mirrored bench image has no detections: an empty reference
     Shape("lineart-anime", (251, 333)),
     Shape("big-lama", (251, 333)),
+    Shape("gfpgan-v1.4", (512, 512)),  # only the aligned 512 crop is accepted: no odd size, batch 2 only
     Shape("waft-a1", (237, 331), tol=2e-2),
     Shape("flowformer-small-things", (237, 331), tol=2e-2),
     Shape("megaflow", (237, 331), tol=2e-2),
