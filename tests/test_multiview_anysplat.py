@@ -68,7 +68,7 @@ def test_gaussians_fields_and_ply(tmp_path) -> None:
     data = (tmp_path / "s.ply").read_bytes()
     head, body = data.split(b"end_header\n", 1)
     names = [line.split()[-1] for line in head.decode().splitlines() if line.startswith("property")]
-    assert len(names) == 3 + 3 + 3 * model.SH + 1 + 3 + 4
+    assert len(names) == 3 + 3 + 3 * 16 + 1 + 3 + 4  # SH cut to degree 3: the 3DGS PLY maximum
     rows = np.frombuffer(body, "<f4").reshape(10, len(names))
     np.testing.assert_allclose(rows[:, names.index("rot_0")], g.rotations[:, 0].numpy(), rtol=1e-6)
     np.testing.assert_allclose(1 / (1 + np.exp(-rows[:, names.index("opacity")])), g.opacities.numpy(), rtol=1e-5)
