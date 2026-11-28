@@ -9,7 +9,7 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
 - Detection: RT-DETRv4 (s/m/l/x), MM-Grounding-DINO-large and LLMDet (tiny/base/large) open-vocabulary detectors.
 - Depth: ZipDepth (portable only). Segmentation: EdgeTAM (image mode only).
 - Features: V-JEPA 2 (ViT-L, ViT-g) with `FeaturesModel.video()` and `FeaturesResult.grid_t`.
-- OCR: PP-OCRv6. Classification: Docling DocumentFigureClassifier v2.5. Retrieval: LVFace T/S/B/L (weights non-commercial).
+- OCR: PP-OCRv6. Classification: Docling DocumentFigureClassifier v2.5. Retrieval: LVFace T/S/B/L (weights non-commercial). Detection: Cellpose-SAM. Pose: MediaPipe face and hand landmarkers, Sapiens2 pose (custom licence). Segmentation, normals: Sapiens2 (custom licence, not in the commercial pack). Multiview: TripoSR (with ComfyUI node and workflow w29). ComfyUI: Video features node (V-JEPA 2). BA is ~20x faster per step; splat .ply export now cuts SH to degree 3 so common viewers load it.
 - Each has goldens, speed and memory rows against the original code; see the model cards.
 
 ### Apple silicon
