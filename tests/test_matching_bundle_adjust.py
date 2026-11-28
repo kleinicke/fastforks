@@ -10,7 +10,7 @@ import torch
 
 from fastforks import matching
 from fastforks._core.errors import InputError
-from fastforks.matching.bundle_adjust import _project
+from fastforks.matching.bundle_adjust import _huber, _project
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -63,6 +63,42 @@ def test_pose_only_keeps_the_intrinsics() -> None:
     ba = matching.bundle_adjust(start, pts, ci, pi, obs, device="cpu", refine_intrinsics=False, fixed_cameras=[0])
     assert torch.equal(ba.cameras[:, 6:], cams[:, 6:])
     assert ba.rmse < ba.initial_rmse / 5
+
+
+@pytest.mark.parametrize("loss", ["l2", "huber"])
+@pytest.mark.parametrize("refine_intrinsics", [True, False])
+def test_first_step_matches_the_dense_solve(loss: str, refine_intrinsics: bool) -> None:  # noqa: FBT001
+    """One step equals the damped Gauss-Newton step of the dense normal equations (uneven tracks, shuffled order)."""
+    cams, pts, ci, pi, obs = _problem(6, 40)
+    gen = torch.Generator().manual_seed(2)
+    keep = (torch.rand(ci.shape, generator=gen) > 0.4) | (ci < 2)  # every point seen at least twice
+    shuffle = torch.randperm(int(keep.sum()), generator=gen)
+    ci, pi, obs = ci[keep][shuffle], pi[keep][shuffle], obs[keep][shuffle]
+    obs = obs + 2.0 * torch.randn(obs.shape, generator=gen, dtype=torch.float64)  # residuals beyond the Huber scale
+    start_c = cams.clone()
+    start_c[1:, :6] += 0.002 * torch.randn(5, 6, generator=gen, dtype=torch.float64)
+    start_p = pts + 0.01 * torch.randn(pts.shape, generator=gen, dtype=torch.float64)
+    d = 9 if refine_intrinsics else 6
+
+    def residuals(x: torch.Tensor) -> torch.Tensor:
+        c = torch.cat([start_c[:1], torch.cat([x[: 5 * d].view(5, d), start_c[1:, d:]], 1)])
+        return (_project(c[ci], x[5 * d :].view(-1, 3)[pi]) - obs).flatten()
+
+    x0 = torch.cat([start_c[1:, :d].flatten(), start_p.flatten()])
+    r = residuals(x0)
+    jac = torch.func.jacrev(residuals)(x0)
+    w = _huber(r.view(-1, 2).norm(dim=-1), 1.0)[1] if loss == "huber" else torch.ones(r.numel() // 2).double()
+    w = w.repeat_interleave(2)
+    h = jac.T @ (w[:, None] * jac)
+    dx = torch.linalg.solve(h + 1e-4 * torch.diag(h.diagonal().clamp_min(1e-9)), -jac.T @ (w * r))
+    ba = matching.bundle_adjust(
+        start_c, start_p, ci, pi, obs, device="cpu", fixed_cameras=[0], loss=loss,
+        refine_intrinsics=refine_intrinsics, iterations=1,
+    )  # fmt: skip
+    assert ba.iterations == 1
+    x1 = x0 + dx
+    assert torch.allclose(ba.cameras[1:, :d], x1[: 5 * d].view(5, d), rtol=1e-7, atol=1e-9)
+    assert torch.allclose(ba.points, x1[5 * d :].view(-1, 3), rtol=1e-7, atol=1e-9)
 
 
 def test_read_bal(tmp_path: Path) -> None:
