@@ -298,6 +298,32 @@ def group_stats(x: mx.array, eps: float, groups: int = GROUPS) -> tuple[mx.array
     return scale.reshape(b, 1, 1, c), shift.reshape(b, 1, 1, c)
 
 
+STRIP_BYTES = 256 << 20  # most bytes of MLX's Winograd transforms of one row strip of a 3x3 convolution
+
+
+def conv3x3(x: mx.array, w: mx.array) -> mx.array:
+    """A stride-1, padding-1 3x3 convolution (no bias) of NHWC `x`, in row strips one after the other if it is big.
+
+    MLX runs a wide 3x3 convolution on many pixels as Winograd, whose transformed input and product (about
+    `4 * pixels * (cin + cout)` elements) dwarf the maps (the VAE's 256 -> 256 at 512x768: 1.6 GB in float16): strips
+    of rows with a one-row halo bound that transient, the same result.
+    """
+    b, h, wd, cin = x.shape
+    row = 4 * b * wd * (cin + w.shape[0]) * x.dtype.size
+    rows = max(8, STRIP_BYTES // row)
+    if h <= rows * 3 // 2:
+        return mx.conv2d(x, w, padding=1)
+    outs: list[mx.array] = []
+    for r0 in range(0, h, rows):
+        r1 = min(h, r0 + rows)
+        xs = x[:, max(0, r0 - 1) : min(h, r1 + 1)]
+        xs = mx.pad(xs, [(0, 0), (int(r0 == 0), int(r1 == h)), (0, 0), (0, 0)])
+        if outs:
+            xs = mx.depends(xs, outs[-1])
+        outs.append(mx.conv2d(xs, w, padding=(0, 1)))
+    return mx.concatenate(outs, axis=1)
+
+
 def _norm_act(x: mx.array, scale: mx.array, shift: mx.array, *, silu: bool) -> mx.array:
     y = x.astype(_F32) * scale + shift
     if silu:
@@ -313,9 +339,13 @@ class Net:
         self.p, self.dtype = p, dtype
 
     def conv(self, x: mx.array, k: str, stride: int = 1, pad: int = 1) -> mx.array:
-        """Convolution `k` (+ bias); a 1x1 one unpadded."""
+        """Convolution `k` (+ bias); a 1x1 one unpadded, a stride-1 3x3 one in row strips (`conv3x3`)."""
         w = self.p[k + ".w"]
-        return mx.conv2d(x, w, stride=stride, padding=pad if w.shape[1] > 1 else 0) + self.p[k + ".b"]
+        if w.shape[1] == 1:
+            return mx.conv2d(x, w) + self.p[k + ".b"]
+        if stride == 1 and pad == 1:
+            return conv3x3(x, w) + self.p[k + ".b"]
+        return mx.conv2d(x, w, stride=stride, padding=pad) + self.p[k + ".b"]
 
     def linear(self, x: mx.array, k: str) -> mx.array:
         """`x @ W + b` of linear `k`."""
@@ -331,7 +361,7 @@ class Net:
 
     def resnet(self, x: mx.array, k: str, eps: float, tbias: mx.array | None = None) -> mx.array:
         """`ResnetBlock2D`; `tbias`: the `[B, 1, 1, C]` time-embedding bias (with `conv1`'s), else `conv1`'s bias."""
-        h = mx.conv2d(self.norm(x, k + ".norm1", eps, silu=True), self.p[k + ".conv1.w"], padding=1)
+        h = conv3x3(self.norm(x, k + ".norm1", eps, silu=True), self.p[k + ".conv1.w"])
         h = h + (self.p[k + ".conv1.b"] if tbias is None else tbias)
         h = self.conv(self.norm(h, k + ".norm2", eps, silu=True), k + ".conv2")
         if k + ".shortcut.w" in self.p:
