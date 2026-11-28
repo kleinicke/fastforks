@@ -29,7 +29,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
 
 - **Depth**:
   - Depth Anything 3: `da3-giant-1.1 [non-commercial]`, `da3-large-1.1 [non-commercial]`, `da3metric-large`, `da3mono-large`, `da3nested-giant-large-1.1 [non-commercial]`
-  - Depth Anything V2: `depth-anything-v2-b [non-commercial]`, `depth-anything-v2-l [non-commercial]`, `depth-anything-v2-metric-hypersim-b [non-commercial]`, `depth-anything-v2-metric-hypersim-l [non-commercial]`, `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-b [non-commercial]`, `depth-anything-v2-metric-vkitti-l [non-commercial]`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-s`, `distill-any-depth-b`, `distill-any-depth-l [non-commercial]`, `distill-any-depth-s`
+  - Depth Anything V2: `depth-anything-v2-b [non-commercial]`, `depth-anything-v2-l [non-commercial]`, `depth-anything-v2-metric-hypersim-b [non-commercial]`, `depth-anything-v2-metric-hypersim-l [non-commercial]`, `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-b [non-commercial]`, `depth-anything-v2-metric-vkitti-l [non-commercial]`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-s`, `distill-any-depth-b [non-commercial]`, `distill-any-depth-l [non-commercial]`, `distill-any-depth-s`
   - Depth Pro: `depth-pro [non-commercial]`
   - DepthFM: `depthfm-v1`
   - Marigold: `marigold-depth-v1-1`
@@ -270,10 +270,10 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - VGGT: `vggt-1b [non-commercial]`
   - VGGT-Omega: `vggt-omega-1b-512 [non-commercial]`
 - **Depth completion**:
-  - Any2Full: `any2full-b`, `any2full-l`, `any2full-s`
+  - Any2Full: `any2full-b [non-commercial]`, `any2full-l [non-commercial]`, `any2full-s`
   - LingBot-Depth: `lingbot-depth`, `lingbot-depth-dc`
   - OMNI-DC: `omni-dc [non-commercial]`
-  - Prompt Depth Anything: `prompt-depth-anything-l`, `prompt-depth-anything-s`
+  - Prompt Depth Anything: `prompt-depth-anything-l [non-commercial]`, `prompt-depth-anything-s`
 - **Register point clouds**: no model (it matches geometric features and refines with ICP)
 - **Hand-eye calibration**: no model (it solves the transform from the poses)
 - **Track camera, RGB-D odometry**:
@@ -452,7 +452,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 - **Refocus photo**:
   - Depth Anything 3: `da3-giant-1.1 [non-commercial]`, `da3-large-1.1 [non-commercial]`, `da3metric-large`, `da3mono-large`, `da3nested-giant-large-1.1 [non-commercial]`
-  - Depth Anything V2: `depth-anything-v2-b [non-commercial]`, `depth-anything-v2-l [non-commercial]`, `depth-anything-v2-metric-hypersim-b [non-commercial]`, `depth-anything-v2-metric-hypersim-l [non-commercial]`, `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-b [non-commercial]`, `depth-anything-v2-metric-vkitti-l [non-commercial]`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-s`, `distill-any-depth-b`, `distill-any-depth-l [non-commercial]`, `distill-any-depth-s`
+  - Depth Anything V2: `depth-anything-v2-b [non-commercial]`, `depth-anything-v2-l [non-commercial]`, `depth-anything-v2-metric-hypersim-b [non-commercial]`, `depth-anything-v2-metric-hypersim-l [non-commercial]`, `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-b [non-commercial]`, `depth-anything-v2-metric-vkitti-l [non-commercial]`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-s`, `distill-any-depth-b [non-commercial]`, `distill-any-depth-l [non-commercial]`, `distill-any-depth-s`
   - Depth Pro: `depth-pro [non-commercial]`
   - DepthFM: `depthfm-v1`
   - Marigold: `marigold-depth-v1-1`

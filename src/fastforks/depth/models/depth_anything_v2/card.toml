@@ -161,7 +161,7 @@ id = "distill-any-depth-b"
 revision = 1
 outputs = ["inverse_depth"]
 params = { arch = "vitb" }
-licence = { weights = "Apache-2.0", training_data = ["unstated"], training_note = "Distilled from Depth Anything V2 and GenPercept teachers on 200K unlabeled SA-1B images per the paper (arXiv 2502.19204)", evidence = "https://huggingface.co/xingyang1/Distill-Any-Depth (model card: license apache-2.0); code https://github.com/Westlake-AGI-Lab/Distill-Any-Depth (MIT)" }
+licence = { weights = "CC-BY-NC-4.0", training_data = ["unstated"], training_note = "Initialised from the CC-BY-NC-4.0 Depth Anything V2 Base weights (author statement, GitHub issue 8), so the weights are treated as non-commercial. Distilled from Depth Anything V2 and GenPercept teachers on 200K unlabeled SA-1B images per the paper (arXiv 2502.19204)", evidence = "https://huggingface.co/xingyang1/Distill-Any-Depth (model card: license apache-2.0); code https://github.com/Westlake-AGI-Lab/Distill-Any-Depth (MIT)" }
 weights = [{ name = "Distill-Any-Depth/base/model.safetensors", size = 389908668, sha256 = "ee99258af6c40302e7046b510190e3e4624d22d03909fa34e543cd6f6ce567ac", url = "https://huggingface.co/xingyang1/Distill-Any-Depth/resolve/38095a41cca1e28a28e8bb6372c68df721455a2d/base/model.safetensors" }]
 
 [[variants]]

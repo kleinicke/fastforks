@@ -155,7 +155,7 @@ Commercial use: yes.
 <details><summary>Details</summary>
 
 - Original code: <https://github.com/Robbyant/lingbot-map> at `b9dd1b1`
-- Code licence: Apache-2.0 (permissive); files: `LICENSE`
+- Code licence: Apache-2.0 AND LicenseRef-VGGT (permissive); files: `LICENSE`, `LICENSE-VGGT`
 - Weights licence: Apache-2.0
 - Licence evidence: https://github.com/Robbyant/lingbot-map/blob/b9dd1b1/LICENSE.txt and https://huggingface.co/robbyant/lingbot-map (no licence field)
 - Training data: Per the README: a stage-1 bidirectional (VGGT-style) checkpoint, then streaming training; datasets are not listed
@@ -749,7 +749,7 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 |---|---|---|---|---|---|---|
 | [`anysplat`](#anysplat) | portable, kernels | MIT AND LicenseRef-VGGT | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | depth, confidence, world_points, intrinsics, cam_to_world, gaussians |
 | [`depthsplat-small-re10k`](#depthsplat) | portable, kernels | MIT | MIT | realestate10k | yes | depth, confidence, gaussians |
-| [`lingbot-map`](#lingbot_map) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | depth, confidence, intrinsics, cam_to_world |
+| [`lingbot-map`](#lingbot_map) | portable, kernels | Apache-2.0 AND LicenseRef-VGGT | Apache-2.0 | unstated | yes | depth, confidence, intrinsics, cam_to_world |
 | [`mapanything-apache`](#mapanything) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | depth, confidence, mask, world_points, intrinsics, cam_to_world, metric_scale |
 | [`mvsanywhere`](#mvsanywhere) | portable, kernels | LicenseRef-noncommercial AND CC-BY-NC-SA-4.0 | LicenseRef-noncommercial AND CC-BY-NC-SA-4.0 (assumed from code) | unstated | **no** (code: LicenseRef-noncommercial AND CC-BY-NC-SA-4.0 (noncommercial); weights: LicenseRef-noncommercial AND CC-BY-NC-SA-4.0 (assumed from code)) | depth, mask, sky, depth_range |
 | [`mvsplat-re10k`](#mvsplat) | portable, kernels | MIT | MIT | realestate10k | yes | depth, confidence, gaussians |
