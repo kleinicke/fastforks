@@ -10,8 +10,9 @@ Follows the MediaPipe Tasks graphs (`face_detector_graph`, `hand_detector_graph`
 - weighted NMS (`min_suppression_threshold`): the boxes and keypoints of every group that overlaps the best remaining
   detection above the threshold are averaged with their scores as weights
 - the crop: a square `side` around a centre at a rotation from two detector keypoints (`target_angle - atan2(-(y1 - y0),
-  x1 - x0)` in pixels), shifted and scaled by the graph's `RectTransformation`, warped to the landmark network's input;
-  the network's landmarks (crop pixels) are rotated and scaled back into the image
+  x1 - x0)` in pixels), shifted and scaled by the graph's `RectTransformation`, warped to the landmark network's input
+  (outside the image the nearest edge pixel); the network's landmarks (crop pixels) are rotated and scaled back into
+  the image
 """
 
 from __future__ import annotations
@@ -141,11 +142,14 @@ def rois(  # noqa: PLR0913
     return centre, wh.max(-1).values * scale, rot
 
 
-def warp(image: torch.Tensor, centre: torch.Tensor, side: torch.Tensor, rot: torch.Tensor, out: int) -> torch.Tensor:
+def warp(  # noqa: PLR0913, PLR0917
+    image: torch.Tensor, centre: torch.Tensor, side: torch.Tensor, rot: torch.Tensor, out: int, padding: str = "border"
+) -> torch.Tensor:
     """Crops `[N, 3, out, out]` of `image` `[1, 3, H, W]`: squares of `side` px at `centre`, rotated by `rot`.
 
-    Bilinear, zero outside the image; output pixel `i` is at `i / out` of the square (OpenCV's `getPerspectiveTransform`
-    from the output corners), the source's pixel centres at integer coordinates.
+    Bilinear, outside the image the nearest edge pixel (`padding="border"`, the landmark graphs' `BORDER_REPLICATE`)
+    or zero (`"zeros"`, the detectors' letterbox); output pixel `i` is at `i / out` of the square (OpenCV's
+    `getPerspectiveTransform` from the output corners), the source's pixel centres at integer coordinates.
     """
     h, w = image.shape[-2:]
     t = (torch.arange(out, device=image.device, dtype=torch.float32)) / out - 0.5
@@ -155,7 +159,7 @@ def warp(image: torch.Tensor, centre: torch.Tensor, side: torch.Tensor, rot: tor
     x = centre[:, 0, None, None] + c * dx - s * dy
     y = centre[:, 1, None, None] + s * dx + c * dy
     grid = torch.stack([x * (2 / (w - 1)) - 1, y * (2 / (h - 1)) - 1], -1)
-    return F.grid_sample(image.expand(len(side), -1, -1, -1), grid.to(image.dtype), "bilinear", "zeros", True)  # noqa: FBT003
+    return F.grid_sample(image.expand(len(side), -1, -1, -1), grid.to(image.dtype), "bilinear", padding, True)  # noqa: FBT003
 
 
 def letterbox(image: torch.Tensor, size: int) -> torch.Tensor:
@@ -163,7 +167,7 @@ def letterbox(image: torch.Tensor, size: int) -> torch.Tensor:
     h, w = image.shape[-2:]
     side = float(max(h, w))
     centre = image.new_tensor([[w / 2, h / 2]]).float()
-    return warp(image, centre, centre.new_tensor([side]), centre.new_zeros(1), size)
+    return warp(image, centre, centre.new_tensor([side]), centre.new_zeros(1), size, "zeros")
 
 
 def project(lm: torch.Tensor, centre: torch.Tensor, side: torch.Tensor, rot: torch.Tensor, size: int) -> torch.Tensor:

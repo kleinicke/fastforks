@@ -1283,6 +1283,8 @@ option pose.hrnet.cuda_graphs
 option pose.hrnet.flip_test
 option pose.mediapipe_face.presence_threshold
 option pose.mediapipe_face.score_threshold
+option pose.mediapipe_hand.presence_threshold
+option pose.mediapipe_hand.score_threshold
 option pose.retinaface.cuda_graphs
 option pose.retinaface.score_threshold
 option pose.rfdetr_keypoint.score_threshold

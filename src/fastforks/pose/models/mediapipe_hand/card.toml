@@ -1,0 +1,55 @@
+schema = 2
+name = "MediaPipe Hand Landmarker"
+summary = "MediaPipe Hand Landmarker (Google, `hand_landmarker.task`): the two-stage hand tracker of the MediaPipe Tasks API. The palm detector (192 x 192 input, SSD anchors on the stride 8 / 16 maps, weighted NMS) finds palms with seven keypoints; each palm is cropped 2.6x its longer side, shifted towards the fingers and rotated by the wrist-to-middle-finger direction; the landmark network (224 x 224 crop) returns 21 hand landmarks and a hand-presence score. The portable runner reads the bundle's two TFLite graphs and runs them as plain torch operators (no TFLite runtime, ONNX-exportable `module()`); detection, rotated crops and projection follow the Tasks graphs. Landmarks are returned in input pixels (x, y; the relative depth, world landmarks and handedness are not part of this port)."
+tier = "stable"
+limitations = ["module() is the landmark network on crops (landmarks in crop pixels and the presence probability); detection, crops and projection stay outside the exported graph.", "x, y only: the relative z, the metric world landmarks and the left / right handedness of the Tasks API are not returned.", "One image per call (batch 1) and no tracking: every call runs the palm detector (the Tasks VIDEO mode reuses the previous frame's hands)."]
+outputs = ["keypoints", "keypoint_scores", "boxes", "scores"]
+uses = ["tflite"]  # fastforks.shared modules this family imports
+
+[upstream]
+repo = "https://github.com/google-ai-edge/mediapipe"
+commit = "cad7f3ab99ebf175947e40c5252c642612aae927"  # v0.10.21; Tasks graphs hand_detector_graph / hand_landmarks_detector_graph (calculators, anchors, ROI transforms)
+
+[[upstream.official]]
+repo = "https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker"
+framework = "MediaPipe Tasks (TFLite)"
+reason = "Google's own runtime for the `.task` bundle; the port runs the same two graphs in torch."
+
+[licence]
+code = "Apache-2.0"  # google-ai-edge/mediapipe LICENSE, in LICENSE
+weights = "Apache-2.0"  # hand_landmarker.task is published with the Tasks API under the repository's licence
+files = ["LICENSE"]
+training_data = ["unstated"]
+training_note = "Google's own training images (about 30k real-world photos annotated with 21 landmarks plus synthetic hand renders; model card); not a public dataset"
+evidence = "https://github.com/google-ai-edge/mediapipe/blob/cad7f3ab99ebf175947e40c5252c642612aae927/LICENSE"
+
+[io]
+input = "0-1"  # the runner letterboxes and crops the RGB image itself
+
+[options]
+score_threshold = { default = 0.5, min = 0.0, max = 1.0 }  # minimum palm detector score (Tasks `min_hand_detection_confidence`)
+presence_threshold = { default = 0.5, min = 0.0, max = 1.0 }  # minimum hand-presence score (Tasks `min_hand_presence_confidence`)
+
+[params]
+
+[modes.portable]
+cuda_dtype = "float16"  # detection decoding, crops and projection stay float32
+
+[modes.kernels]
+status = "none"
+reason = "Not needed: two small depthwise-separable graphs (192 px palm detector, 224 px landmark net) in the portable torch path as CUDA graphs: launch overhead was the cost, there is no kernel a build would replace."
+
+[output]
+label_set = "coco-wholebody-hand-21"
+
+[[papers]]
+title = "MediaPipe Hands: On-device Real-time Hand Tracking"
+url = "https://arxiv.org/abs/2006.10214"
+date = "2020-06-18"
+venue = "arXiv"
+
+[[variants]]
+id = "mediapipe-hand-landmarker"
+revision = 1
+params = {}
+weights = [{ name = "hand_landmarker.task", size = 7819105, sha256 = "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1", url = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task" }]

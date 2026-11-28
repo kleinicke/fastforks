@@ -53,6 +53,13 @@ def test_warp_project_roundtrip():
     torch.testing.assert_close(crop[0, 1], pts[..., 1], atol=1e-3, rtol=0)
 
 
+def test_crops_replicate_the_edge():
+    """Landmark crops outside the image take the nearest edge pixel (the graphs' BORDER_REPLICATE), not zero."""
+    img = torch.full((1, 3, 20, 20), 0.5)
+    crop = blaze.warp(img, torch.tensor([[0.0, 0.0]]), torch.tensor([20.0]), torch.zeros(1), 8)
+    torch.testing.assert_close(crop, torch.full_like(crop, 0.5))
+
+
 def test_letterbox_pads_the_short_side():
     img = torch.ones(1, 3, 40, 100)
     box = blaze.letterbox(img, 50)
