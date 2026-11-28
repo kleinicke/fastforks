@@ -11,7 +11,7 @@
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-19 to 2026-11-28 |
-| rows | 1742 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| rows | 1743 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -28,7 +28,7 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`bridgedepth-rvc-pretrain`](../models/stereo.md#bridgedepth) | 4192 | 3179 | unsupported | – | – | 2555 | – |
 | [`bridgedepth-sf`](../models/stereo.md#bridgedepth) | 4973 | 3977 | – | – | – | 2650 | – |
 | [`c-fast-foundationstereo`](../models/stereo.md#c_foundationstereo) | 4565 | 2737 | – | – | – | 2858 | – |
-| [`c-foundationstereo-s`](../models/stereo.md#c_foundationstereo) | 29962 | 18737 | – | – | – | 4010 | – |
+| [`c-foundationstereo-s`](../models/stereo.md#c_foundationstereo) | 25387 | 16385 | – | – | – | 4151 | – |
 | [`cas-gwcnet-c-sceneflow`](../models/stereo.md#cas_gwcnet) | 4902 | 2459 | – | – | – | 4587 | – |
 | [`cas-gwcnet-gc-sceneflow`](../models/stereo.md#cas_gwcnet) | 5559 | 3039 | unsupported | – | – | 7831 | – |
 | [`cfnet-sceneflow`](../models/stereo.md#cfnet) | 2960 | 2104 | unsupported | – | – | 3950 | – |
@@ -46,8 +46,8 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`fast-acvnet-plus-sceneflow`](../models/stereo.md#fast_acvnet) | 455 | 408 | unsupported | – | – | 1395 | – |
 | [`fast-acvnet-sceneflow`](../models/stereo.md#fast_acvnet) | 382 | 338 | unsupported | – | – | 1217 | – |
 | [`fast-foundationstereo`](../models/stereo.md#c_foundationstereo) | 4326 | 2875 | unsupported | – | – | 2829 | – |
-| [`foundationstereo-vit-l`](../models/stereo.md#foundationstereo) | – | 25847 | – | – | – | 4941 | – |
-| [`foundationstereo-vit-s`](../models/stereo.md#foundationstereo) | 40293 | 20504 | – | 17814 | 1.2x | 4943 | 4613 |
+| [`foundationstereo-vit-l`](../models/stereo.md#foundationstereo) | 29074 | 19482 | – | – | – | 5269 | – |
+| [`foundationstereo-vit-s`](../models/stereo.md#foundationstereo) | 22851 | 15074 | – | 17814 | 0.8x | 4151 | 4613 |
 | [`great-igev-eth3d`](../models/stereo.md#great_igev) | 7350 | 5732 | unsupported | – | – | 2890 | – |
 | [`great-igev-kitti`](../models/stereo.md#great_igev) | 7301 | 5730 | unsupported | – | – | 2864 | – |
 | [`great-igev-middlebury`](../models/stereo.md#great_igev) | 15126 | 12474 | – | – | – | 4619 | – |
