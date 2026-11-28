@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import types
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
@@ -33,7 +34,7 @@ class Params:
     scale_iters: int
 
 
-def _net(ctx: Context, *, mixed_precision: bool = False) -> DEFOMStereo:
+def _skeleton(ctx: Context, *, mixed_precision: bool = False) -> DEFOMStereo:
     args = types.SimpleNamespace(
         dinov2_encoder=ctx.params.encoder,
         idepth_scale=0.5,
@@ -48,9 +49,13 @@ def _net(ctx: Context, *, mixed_precision: bool = False) -> DEFOMStereo:
         mixed_precision=mixed_precision,
         shared_backbone=False,
     )
-    net = DEFOMStereo(args)
+    return DEFOMStereo(args).eval()
+
+
+def _net(ctx: Context, *, mixed_precision: bool = False) -> DEFOMStereo:
+    net = _skeleton(ctx, mixed_precision=mixed_precision)
     net.load_state_dict(ctx.state_dict())
-    return net.eval().to(ctx.device)
+    return net.to(ctx.device)
 
 
 class Portable(Runner):
@@ -217,10 +222,52 @@ class _Split(Portable):
         return {"disparity": self._loop(x, idepth, *feats)[:, 0]}
 
 
+class _MlxPortable(Runner):
+    """The network in MLX operations (`shared.mlx_defom`: no exported graph), one pair per call."""
+
+    batch = 1
+    dtypes = ("float32", "float16")
+    Params = Params
+
+    def __init__(self, ctx: Context) -> None:
+        """Build the MLX network from the conversion caches (the checkpoint only on a miss); no PyTorch one kept."""
+        super().__init__(ctx)
+        from fastforks._core.mlx import converted  # noqa: PLC0415 - imports mlx
+        from fastforks.shared import mlx_defom, mlx_port  # noqa: PLC0415 - imports mlx
+
+        run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))  # `mlx_wrap.port` builds this in float32
+        dino = converted(
+            run,
+            mlx_defom.DINO_LAYOUT,
+            lambda: mlx_defom.prepare_dino(ctx.state_dict()),
+            dtype=run.dtype,
+            fp32=mlx_defom.fp32,
+        )
+        self.net = mlx_port.recorded(
+            run,
+            mlx_defom.LAYOUT,
+            lambda net: mlx_defom.MlxDefom(net, run.dtype, dino),
+            real=lambda: _net(ctx),
+            skeleton=lambda: _skeleton(ctx),
+            sources=mlx_defom.SOURCES,
+        )
+
+    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Disparity of a padded pair."""
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        p = self.ctx.params
+        return {"disparity": to_torch(self.net(to_mx(left.float()), to_mx(right.float()), p.iters, p.scale_iters))}
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
+    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=512),
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {
     "portable_mlx": mlx_wrap.port(
         _Split, attrs=(), methods=("_encode", "_dfeat", "_loop"), fp32_methods=("_dfeat",), release=True
     ),
