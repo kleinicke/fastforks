@@ -5,9 +5,11 @@
 # passed with (`pytest -m gpu --record`). Not shipped in wheels.
 
 [tolerance]
-cpu_atol = 0.002
-gpu_mean = 0.02
-gpu_p99 = 0.25
+cpu_atol = 0.001
+gpu_mean = 0.5
+gpu_p99 = 1.5
+# boxes in px; texts as code points (gpu_extra: |diff| / median code point, so any changed character fails)
+gpu_extra = [["scores", 0.02, 0.05], ["texts", 1e-6, 1e-6]]
 
 [refs."ppocrv6-medium@1"]
 sha256 = "77446f80afe8c109df57cc8e21861a1d1ea8e389e65164ed4cfd07b401e663f0"

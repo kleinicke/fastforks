@@ -184,3 +184,4 @@ licence (the `LICENSE*` file in each model directory), and so do our modificatio
 See [CONTRIBUTING.md](https://github.com/kleinicke/fastforks/blob/main/CONTRIBUTING.md); the checklist for adding a model
 is there. What changed between releases: [CHANGELOG.md](https://github.com/kleinicke/fastforks/blob/main/CHANGELOG.md).
 - 2026-11-28 — `dev/v0.3.1-realrun`: new ComfyUI nodes run in the real server 7c78b56 via the API (13 cases): all ok after 2 fixes (Calibrate board read non-existent camera attributes, hand-eye refine none gave NaN rmse); peaks 0.5-4.1 GB, 0.3-7 s; hand-eye/BAL/document inputs synthetic [New nodes in real ComfyUI](results/2026-11-28_comfyui_new_nodes_real.md)
+- 2026-11-28 — `dev/v0.3.1-ocr6`: PP-OCRv6 tiny/small/medium added (PIR replay in torch, pinned upstream weights): CPU pipeline identical to PaddleOCR 3.7 on 18 image/size pairs; GPU goldens, sizes and speed pending (GPU held by a foreign hung process): results/2026-11-28_ocr6.md
