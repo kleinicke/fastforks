@@ -52,7 +52,9 @@ The three on/off variables take `1/true/yes/on` or `0/false/no/off/empty` (any c
 ## Quickstart per task
 
 Every task works the same way: `<task>.load(model_id)` once, then call the model; `<task>.list_models()` (or
-`fastforks.list_models()` for all tasks, `fastforks list` on the command line) shows the installed ids.
+`fastforks.list_models()` for all tasks, `fastforks list` on the command line) shows the installed ids. On the command line the task is a filter, not a
+word: `fastforks list --task classification --runnable` (a bare `fastforks list classification` is a name pattern and
+matches nothing; `--runnable` hides models whose extra is missing).
 
 Stereo matching ([models](models/stereo.md), [API](api/stereo.md)):
 
@@ -893,7 +895,9 @@ start calling models.
 
 ## Running on the CPU
 
-`device="cpu"` runs the portable backend in float32. On a Ryzen 7 5800X (8 threads) fastforks is 1.0-2.2x faster
+`device="cpu"` runs the portable backend in float32. Install the CPU wheels of `torch` and `torchvision` from the
+same index first (`pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu`), then
+`pip install -e '.[libs]'` or `pip install fastforks` keeps them. On a Ryzen 7 5800X (8 threads) fastforks is 1.0-2.2x faster
 than the original code. Set `torch.set_num_threads(n)` before the first call to the cores you really have (in a
 container, `os.cpu_count()` shows the host's). Going from 1 to 8 threads gives about 4x on large networks and 2x on
 small ones. Kernels need CUDA. Tested on x86-64 only; on a Mac, use the GPU (next section).
