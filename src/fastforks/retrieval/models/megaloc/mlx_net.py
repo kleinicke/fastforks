@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from fastforks._core.mlx import converted, mx, to_mx
+from fastforks._core.mlx import converted, mx
 from fastforks.retrieval._mlx import FP32, Trunk, prepare_trunk, to_host
 
 if TYPE_CHECKING:
@@ -94,6 +94,6 @@ class Engine:
         v = _l2(mx.concatenate([g, c], axis=-1), -1).astype(p["linear.weight"].dtype)
         return _l2(mx.addmm(p["linear.bias"], v, p["linear.weight"]).astype(mx.float32), -1)
 
-    def __call__(self, image: torch.Tensor) -> torch.Tensor:
-        """Normalised `[B, 3, H, W]` CPU tensor -> float32 descriptors `[B, dim]`."""
-        return to_host(self.forward(to_mx(image)))
+    def __call__(self, x: mx.array) -> np.ndarray:
+        """Normalised `[B, 3, H, W]` -> float32 descriptors `[B, dim]` on the host."""
+        return to_host(self.forward(x))

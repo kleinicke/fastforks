@@ -12,11 +12,15 @@ differs from one rounding only in rare halfway cases (none in the tests).
 - `bilinear_aligned`: `F.interpolate(x, size, mode="bilinear", align_corners=True)` (both of torch's CPU kernels; not
   its single-thread 3-channel case, `torch.get_num_threads() == 1`).
 - `bicubic_host`: `bicubic` by size or by scale factors (`scale_factor=`, as DINOv2's `interpolate_pos_encoding`).
+- `antialias`: `F.interpolate(x, size, mode="bilinear" | "bicubic", align_corners=False, antialias=True)` (torch's
+  PIL-style filter, widened when downscaling) as two matrix products with cached weight matrices; `antialias_host`
+  is the NumPy twin. Float32 rounding order differs from torch's (max error about 1e-6 on `[0, 1]` images).
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from functools import lru_cache
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
@@ -178,3 +182,60 @@ def bilinear_aligned(x: mx.array, size: Sequence[int]) -> mx.array:
     """`F.interpolate(x, size, mode="bilinear", align_corners=True)` of `[N, C, H, W]` (float32)."""
     taps = (linear_taps_aligned(x.shape[2], int(size[0])), linear_taps_aligned(x.shape[3], int(size[1])))
     return _run(_BILINEAR, x, size, taps, [], [("SMALL", int(size[0]) + int(size[1]) <= _SMALL)])
+
+
+@lru_cache(maxsize=64)
+def antialias_weights(n_in: int, n_out: int, mode: Literal["bilinear", "bicubic"]) -> np.ndarray:
+    """`[n_out, n_in]` float32 matrix of torch's antialiased interpolation (`align_corners=False`) along one axis.
+
+    As `aa_interpolate` of torch's CPU kernels: support 1 (bilinear) or 2 (bicubic, a = -0.5) output pixels scaled by
+    `n_in / n_out` when downscaling, window centred on `scale * (i + 0.5)`, weights normalised to sum 1.
+    """
+    f = np.float32  # torch computes the window and the weights in float32
+    scale = f(n_in / n_out) if n_in != n_out else f(1)
+    half = f(1 if mode == "bilinear" else 2)
+    support = half * scale if scale >= 1 else half
+    inv = f(1) / scale if scale >= 1 else f(1)
+    w = np.zeros((n_out, n_in), np.float32)
+    for i in range(n_out):
+        center = scale * (f(i) + f(0.5))
+        lo = max(int(center - support + f(0.5)), 0)
+        hi = min(int(center + support + f(0.5)), n_in)
+        t = np.abs((np.arange(lo, hi, dtype=np.float32) - center + f(0.5)) * inv)
+        if mode == "bilinear":
+            k = np.where(t < f(1), f(1) - t, f(0))
+        else:
+            a = f(-0.5)
+            k = np.where(
+                t < f(1),
+                ((a + f(2)) * t - (a + f(3))) * t * t + f(1),
+                np.where(t < f(2), (((t - f(5)) * t + f(8)) * t - f(4)) * a, f(0)),
+            )
+        w[i, lo:hi] = k / k.sum(dtype=np.float32)
+    w.flags.writeable = False
+    return w
+
+
+def antialias_host(x: np.ndarray, size: Sequence[int], mode: Literal["bilinear", "bicubic"]) -> np.ndarray:
+    """`F.interpolate(x, size, mode=mode, align_corners=False, antialias=True)` of `[..., H, W]` float32 in NumPy."""
+    wh = antialias_weights(x.shape[-2], int(size[0]), mode)
+    ww = antialias_weights(x.shape[-1], int(size[1]), mode)
+    return np.asarray(wh @ (x @ ww.T), np.float32)
+
+
+def antialias(
+    x: mx.array,
+    size: Sequence[int],
+    mode: Literal["bilinear", "bicubic"],
+    mean: Sequence[float] | None = None,
+    std: Sequence[float] | None = None,
+) -> mx.array:
+    """`antialias_host` of `[N, C, H, W]` float32 on the GPU, then `(x - mean) / std` per channel if given."""
+    wh = mx.array(antialias_weights(x.shape[-2], int(size[0]), mode))
+    ww = mx.array(antialias_weights(x.shape[-1], int(size[1]), mode))
+    y = wh @ (x @ ww.T)
+    if mean is not None and std is not None:
+        y = (y - mx.array(np.asarray(mean, np.float32)).reshape(1, -1, 1, 1)) / mx.array(
+            np.asarray(std, np.float32)
+        ).reshape(1, -1, 1, 1)
+    return y

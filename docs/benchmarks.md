@@ -540,8 +540,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) |
 |---|---|---|
-| [`boq-dinov2`](models/retrieval.md#boq) | 48.2 ms · portable fp16 | 35.4 ms · portable fp16 |
-| [`megaloc`](models/retrieval.md#megaloc) | 45.2 ms · portable fp16 | 34.3 ms · portable fp16 |
+| [`boq-dinov2`](models/retrieval.md#boq) | 48.2 ms · portable fp16 | 35.3 ms · portable fp16 |
+| [`megaloc`](models/retrieval.md#megaloc) | 45.2 ms · portable fp16 | 34.5 ms · portable fp16 |
 
 #### Calibration, 1080x1920
 

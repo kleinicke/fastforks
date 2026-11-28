@@ -25,6 +25,7 @@ from fastforks._core import registry
 # task -> refs (with a golden) whose every MLX runner computes on NumPy arrays: a warm MLX run imports no torch
 TORCH_FREE: dict[str, tuple[str, ...]] = {
     "depth": ("depth-anything-v2-s@1",),
+    "retrieval": ("boq-dinov2@1", "megaloc@1"),
 }
 
 # a meta-path finder that fails every torch import and records it (an `except ImportError` must not hide one)
@@ -119,7 +120,7 @@ def _inputs(task: str, want: dict[str, np.ndarray]) -> list[np.ndarray]:
     from test_golden import image  # noqa: PLC0415 - test_golden imports torch: GPU runs only
 
     img = want["input"].round().astype(np.uint8) if "input" in want else image()
-    if task in {"depth", "classification", "segmentation", "detection", "edges", "restoration"}:
+    if task in {"depth", "classification", "segmentation", "detection", "edges", "restoration", "retrieval"}:
         return [img]
     msg = f"no torch-free golden call for task {task!r} yet"
     raise NotImplementedError(msg)

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from fastforks._core.mlx import converted, mx, to_mx
+from fastforks._core.mlx import converted, mx
 from fastforks.retrieval._mlx import FP32, PATCH, Trunk, prepare_trunk, to_host
 from fastforks.shared import mlx_vit
 
@@ -153,6 +153,6 @@ class Engine:
         y = (o.astype(mx.float32) @ p["fc.weight"].astype(mx.float32) + p["fc.bias"].astype(mx.float32)).reshape(n, -1)
         return y * mx.rsqrt(mx.maximum(mx.sum(y * y, axis=-1, keepdims=True), 1e-24))
 
-    def __call__(self, image: torch.Tensor) -> torch.Tensor:
-        """Normalised `[B, 3, H, W]` CPU tensor -> float32 descriptors `[B, dim]`."""
-        return to_host(self.forward(to_mx(image)))
+    def __call__(self, x: mx.array) -> np.ndarray:
+        """Normalised `[B, 3, H, W]` -> float32 descriptors `[B, dim]` on the host."""
+        return to_host(self.forward(x))

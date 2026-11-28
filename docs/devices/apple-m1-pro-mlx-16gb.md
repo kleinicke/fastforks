@@ -602,8 +602,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|---|
-| [`boq-dinov2`](../models/retrieval.md#boq) | 41.2 | 35.4 | unsupported | 463 |
-| [`megaloc`](../models/retrieval.md#megaloc) | 43.7 | 34.3 | unsupported | 718 |
+| [`boq-dinov2`](../models/retrieval.md#boq) | 40.9 | 35.3 | unsupported | 476 |
+| [`megaloc`](../models/retrieval.md#megaloc) | 41.7 | 34.5 | unsupported | 716 |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
 

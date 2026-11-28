@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from fastforks._core.mlx import mx, to_mx, to_torch
+from fastforks._core.mlx import mx
 from fastforks.shared import mlx_vit
 
 if TYPE_CHECKING:
@@ -66,10 +66,11 @@ class Trunk:
         return mx.fast.layer_norm(t, p["norm.weight"], p["norm.bias"], mlx_vit.EPS) if norm else t
 
 
-def to_host(a: mx.array) -> torch.Tensor:
-    """Evaluate `a` and hand it to torch (CPU)."""
+def to_host(a: mx.array) -> np.ndarray:
+    """Evaluate `a` and copy it to the host as float32 NumPy."""
+    a = a.astype(mx.float32)
     mx.eval(a)
-    return to_torch(a)
+    return np.array(a)
 
 
-__all__ = ["FP32", "PATCH", "Trunk", "prepare_trunk", "to_host", "to_mx"]
+__all__ = ["FP32", "PATCH", "Trunk", "prepare_trunk", "to_host"]
