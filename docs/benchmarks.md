@@ -1349,6 +1349,12 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | yunet-n | – | 6.04 | 2.95 | 2.22 | 2.7x | 1.3x | 134 / 168 | 96 / 124 | 84 / 104 |
 | yunet-s | – | 5.55 | 2.67 | 2.00 | 2.8x | 1.3x | 118 / 148 | 96 / 124 | 84 / 104 |
 
+### Pose, face photo (mediapipe-assets portrait.jpg), 1080x1920
+
+| model | time (ms): original | portable | peak memory (MiB, allocated / reserved): portable |
+|---|---|---|---|
+| mediapipe-face-landmarker | 7.86 | 3.04 | 35 / 98 |
+
 ### Features, synthetic, 224x224
 
 | model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
@@ -1994,6 +2000,7 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | hrnet-w32-384 | 0.42 | 0.25 | 2.04 | 0.23 | 0.57 | 0.25 |
 | hrnet-w48 | 0.72 | 0.72 | 1.76 | 0.23 | 0.35 | 0.20 |
 | hrnet-w48-384 | 0.53 | 0.39 | 2.16 | 0.24 | 0.35 | 0.21 |
+| mediapipe-face-landmarker | 0.04 | 0.35 | – | 0.01 | 0.00 | – |
 | retinaface-mobilenet0.25 | 0.13 | 0.71 | 1.49 | 1.37 | 0.68 | 0.06 |
 | retinaface-resnet50 | 0.43 | 0.71 | 1.55 | 0.31 | 0.11 | 0.10 |
 | rf-detr-keypoint-preview | 1.49 | 2.66 | 2.70 | 0.08 | 0.39 | 0.38 |
