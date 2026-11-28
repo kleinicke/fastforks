@@ -258,12 +258,47 @@ class _MlxPortable(Runner):
         return {"disparity": to_torch(self.net(to_mx(left.float()), to_mx(right.float())))}
 
 
+class _MlxFfs(Runner):
+    """The distilled "ffs" nets in MLX operations (`mlx_ffs`: no exported graph), one pair per call."""
+
+    batch = 1
+    dtypes = ("float32", "float16")
+    Params = Params
+
+    def __init__(self, ctx: Context) -> None:
+        """Build the MLX network from the conversion cache (the checkpoint only on a miss); no PyTorch one kept."""
+        super().__init__(ctx)
+        from fastforks._core.mlx import converted  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_ffs  # noqa: PLC0415 - imports mlx
+
+        run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))
+        prm: Params = ctx.params
+        p = converted(
+            run,
+            mlx_ffs.LAYOUT,
+            lambda: mlx_ffs.prepare(remap_state_dict(ctx.state_dict(strip="", extra=_ffs_extra())), prm.max_disp),
+            dtype=run.dtype,
+            fp32=mlx_ffs.fp32,
+        )
+        self.net = mlx_ffs.Engine(p, iters(prm), prm.max_disp, run.dtype)
+
+    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Disparity of a padded pair."""
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        return {"disparity": to_torch(self.net(to_mx(left.float()), to_mx(right.float())))}
+
+
 _GRAPH_MLX = mlx_wrap.port(_PortableMlx, whole="disparity")
-_MLX = {"fs": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=1024), "ffs": _GRAPH_MLX}
+_MLX = {
+    "fs": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=1024),
+    "ffs": mlx_wrap.port(_MlxFfs, attrs=(), cache_mb=256),
+}
 
 
 class MlxRunner(Portable):
-    """Apple MLX: C-FoundationStereo-S hand-written (`mlx_net`), the distilled "ffs" nets as an exported graph."""
+    """Apple MLX: C-FoundationStereo-S hand-written (`mlx_net`), the distilled "ffs" nets hand-written too (`mlx_ffs`)."""
 
     def __new__(cls, ctx: Context) -> Runner:  # noqa: D102
         return cast("Runner", _MLX[ctx.params.arch](ctx))

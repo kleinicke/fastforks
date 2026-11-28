@@ -298,7 +298,7 @@ def deconv(x: mx.array, c: Conv) -> mx.array:
         if not isinstance(stride, int) or not isinstance(padding, int):  # pragma: no cover - the nets' are uniform
             msg = f"igev mlx: a 3-D transposed convolution with per-axis stride {stride} / padding {padding}"
             raise TypeError(msg)
-        k = w.shape[2] - 2 * padding - stride  # output padding of an exact stride-x up-sampling
+        k = stride + 2 * padding - w.shape[2]  # output padding of an exact stride-x up-sampling
         y = _conv_transpose3d_phases(x, w, (stride,) * 3, (padding,) * 3, (k,) * 3)
         if y is None:  # pragma: no cover - the pair is padded to 32s, every volume level halves exactly
             msg = f"igev mlx: the cost volume {tuple(x.shape[1:4])} does not double evenly"

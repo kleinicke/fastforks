@@ -462,7 +462,7 @@ def patch_conv(p: P, x: mx.array) -> mx.array:
     return ((t * k).sum(axis=(2, 4, 6)) + p["hg.patch.b"]).astype(x.dtype)
 
 
-def transformer(p: P, x: mx.array, *, standard: bool = False) -> mx.array:
+def transformer(p: P, x: mx.array, *, standard: bool = False, layers: int = 4) -> mx.array:
     """`CostVolumeDisparityAttention` of `[B, D, H, W, C]`: upstream's SDPA call attends over the 4 heads.
 
     `standard`: TAO's layout, `[N, D, C]` viewed as `[N, 4, D, C / 4]` (a reinterpretation, attention along D).
@@ -472,20 +472,20 @@ def transformer(p: P, x: mx.array, *, standard: bool = False) -> mx.array:
     if t.shape[0] > SEQ_CHUNK:  # the sequences are independent: chunks through all layers, each evaluated
         outs = []
         for a in range(0, t.shape[0], SEQ_CHUNK):
-            y = _sa_layers(p, t[a : a + SEQ_CHUNK], standard=standard)
+            y = _sa_layers(p, t[a : a + SEQ_CHUNK], standard=standard, layers=layers)
             mx.eval(y)
             outs.append(y)
         t = mx.concatenate(outs)
     else:
-        t = _sa_layers(p, t, standard=standard)
+        t = _sa_layers(p, t, standard=standard, layers=layers)
     return t.reshape(b, h, w, d, c).transpose(0, 3, 1, 2, 4)
 
 
-def _sa_layers(p: P, t: mx.array, *, standard: bool) -> mx.array:
-    """The transformer's 4 layers of `[N, D, C]` sequences (position embedding added)."""
+def _sa_layers(p: P, t: mx.array, *, standard: bool, layers: int = 4) -> mx.array:
+    """The transformer's `layers` layers of `[N, D, C]` sequences (position embedding added)."""
     _, d, c = t.shape
     hd = c // 4
-    for i in range(4):
+    for i in range(layers):
         k = f"hg.sa{i}."
         qkv = lin(p, k + "qkv", t)
         if standard:
@@ -552,14 +552,14 @@ def hourglass_tail(p: P, conv1: mx.array, xp: mx.array, r0: int, r1: int, *, sta
     return _reduced(p, "hg.out2", _reduced(p, "hg.out1", y + up))
 
 
-def logits(p: P, x: mx.array) -> mx.array:
-    """`classifier`'s last 7x7x7 convolution (one output) of `[1, D, h, W, C]`: float32 `[1, D, h, W]`.
+def logits(p: P, x: mx.array, key: str = "cls.2") -> mx.array:
+    """`classifier`'s last convolution `key` (one output) of `[1, D, h, W, C]`: float32 `[1, D, h, W]`.
 
     One 2-D convolution of the D slices with an output per depth tap, the taps summed shifted along D (float32):
     `mx.conv3d` with one output is ~10x slower (104x128x184, 14 channels: 344 -> 30 ms).
     """
     _, d, h, wd, c = x.shape
-    w = p["cls.2.w"]  # [1, kd, kh, kw, C]
+    w = p[key + ".w"]  # [1, kd, kh, kw, C]
     kd, kh, kw = w.shape[1:4]
     y = mx.conv2d(x.reshape(d, h, wd, c), w[0], padding=(kh // 2, kw // 2)).astype(F32)  # [D, h, W, kd]
     pd = kd // 2
@@ -567,7 +567,7 @@ def logits(p: P, x: mx.array) -> mx.array:
     out = y[0:d, :, :, 0]
     for a in range(1, kd):
         out = out + y[a : a + d, :, :, a]
-    return (out + p["cls.2.b"].astype(F32))[None]
+    return (out + p[key + ".b"].astype(F32))[None]
 
 
 def classify(p: P, comb: mx.array) -> mx.array:
