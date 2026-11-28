@@ -24,7 +24,7 @@ checks the outputs, locks and guards the device. Nothing is padded or cropped.
 from __future__ import annotations
 
 import abc
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from fastforks._core import runner as core
 from fastforks._core.runner import Context, NoParams
@@ -52,6 +52,12 @@ class Runner(core.Runner):
             pooled token).
         num_register_tokens: Register tokens among the prefix (after the cls token).
         pooler_size: Channels of `pooler_output`, if not `hidden_size` (C-RADIO: several summary tokens concatenated).
+
+    Class attributes:
+        video: A video encoder: `__call__` also takes a clip batch `[B, T, 3, h, w]` (`T` a multiple of `tubelet`;
+            the model's `video`), and an image batch `[B, 3, h, w]` as one tubelet of repeated frames. Its tokens are
+            the `(T / tubelet, h, w)` grid, frame-major then row-major, without a prefix token.
+        tubelet: Frames per token of a video encoder.
     """
 
     hidden_size: int
@@ -59,6 +65,8 @@ class Runner(core.Runner):
     num_prefix_tokens: int = 1
     num_register_tokens: int = 0
     pooler_size: int | None = None
+    video: ClassVar[bool] = False
+    tubelet: ClassVar[int] = 1
 
     @abc.abstractmethod
     def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:

@@ -1,0 +1,22 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
+# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+
+[tolerance]
+cpu_atol = 0.01
+gpu_mean = 0.05
+gpu_p99 = 0.5
+
+[refs."vjepa2-vitg-fpc64-256@1"]
+gpu_mean = 0.1
+gpu_p99 = 1.0
+sha256 = "255dfbfb5ee4849cb6912aa79dfd87a0e2c9ce72c27154c8d1b2b3939b76ed9c"
+upstream = "https://github.com/huggingface/transformers@v5.19.0"
+settings = "CPU float32, VJEPA2Model eager, crop_size 128, 8 frames, torch 2.14.1+cu130"
+
+[refs."vjepa2-vitl-fpc64-256@1"]
+sha256 = "6ce9b0aa94351aaa9586aae928075e366a00386f61b9fddbef9a29af05295fd0"
+upstream = "https://github.com/huggingface/transformers@v5.19.0"
+settings = "CPU float32, VJEPA2Model eager, crop_size 128, 8 frames, torch 2.14.1+cu130"

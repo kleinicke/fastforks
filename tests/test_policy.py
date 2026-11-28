@@ -87,7 +87,9 @@ CROSS_FAMILY_IMPORTS |= {
 # YuNet reuses RetinaFace's greedy NMS (same face-detection decode).
 CROSS_FAMILY_IMPORTS["pose/models/yunet/model.py"] = "fastforks.pose.models.retinaface.model"
 # EdgeTAM is SAM2 with a RepViT trunk: it reuses the SAM2 prompt side, neck and decoder modules.
-CROSS_FAMILY_IMPORTS["promptable_segmentation/models/edgetam/model.py"] = "fastforks.promptable_segmentation.models.sam2"
+CROSS_FAMILY_IMPORTS["promptable_segmentation/models/edgetam/model.py"] = (
+    "fastforks.promptable_segmentation.models.sam2"
+)
 TORCH_LOAD = {"depth/models/midas/model.py", "depth/models/zoedepth/model.py"}  # per-family checkpoint loaders
 UNDOCUMENTED_CONSTANTS = {
     ("depth/models/depth_anything_3/model.py", "PATCH"),

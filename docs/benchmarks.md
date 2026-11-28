@@ -1404,6 +1404,15 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | siglip2-so400m16-512 | 22.8 | 12.4 | 6.40 | 4.21 | 2.9x | 1.5x | 2518 / 2636 | 861 / 906 | 858 / 910 |
 | tipsv2-b14 | 7.03 | 7.21 | 2.93 | 1.49 | 4.7x | 2.0x | 529 / 548 | 204 / 224 | 206 / 226 |
 | tipsv2-l14 | 21.9 | 14.2 | 6.15 | 4.58 | 3.1x | 1.3x | 1776 / 1786 | 621 / 624 | 624 / 648 |
+| vjepa2-vitg-fpc64-256 | 104 | 107 | 15.2 | – | – | – | 4196 / 4536 | 2081 / 2228 | – |
+| vjepa2-vitl-fpc64-256 | 64.6 | 82.1 | 9.63 | – | – | – | 1410 / 1428 | 717 / 746 | – |
+
+### Features, DAVIS 2017 bear, 64x256x256
+
+| model | time (ms): original fp32 | original | portable | peak memory (MiB, allocated / reserved): original | portable |
+|---|---|---|---|---|---|
+| vjepa2-vitg-fpc64-256 | 5089 | 1156 | 796 | 4838 / 5392 | 2801 / 3106 |
+| vjepa2-vitl-fpc64-256 | 2651 | 549 | 298 | 2052 / 2282 | 1332 / 1464 |
 
 ### Retrieval, synthetic, 480x640
 
@@ -2064,6 +2073,8 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | siglip2-so400m16-512 | 54.67 | – | – | 0.20 | 0.08 | 0.07 |
 | tipsv2-b14 | 0.90 | 0.20 | 1.42 | 0.07 | 0.18 | 0.09 |
 | tipsv2-l14 | 3.10 | 2.91 | 1.44 | 0.02 | 0.08 | 0.11 |
+| vjepa2-vitg-fpc64-256 | 1.25 | 2.20 | – | 0.26 | 0.07 | – |
+| vjepa2-vitl-fpc64-256 | 1.37 | 1.02 | – | 0.29 | 0.09 | – |
 | boq-dinov2 | 1.22 | 0.24 | 1.09 | 0.04 | 0.23 | 0.13 |
 | megaloc | 2.49 | 0.50 | 1.36 | 0.56 | 0.37 | 0.22 |
 | anycalib-pinhole | 4.09 | 1.73 | 1.53 | 0.58 | 0.69 | 0.37 |

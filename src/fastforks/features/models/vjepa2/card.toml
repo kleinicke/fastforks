@@ -1,0 +1,56 @@
+schema = 2
+name = "V-JEPA 2"
+summary = "V-JEPA 2 (Assran et al. 2025, Meta): self-supervised video ViT encoders (3D rotary position embedding, 2-frame tubelets, no cls token) trained by latent prediction on over a million hours of video; clip features at any size. `model.video(frames)` encodes a clip (T a multiple of 2) to its token grid `[T/2 * h * w, C]`; an image is repeated to one tubelet. Encoder only: the predictor, the action-conditioned world model and the SSv2 / Diving48 classifier heads are not ported."
+tier = "experimental"
+outputs = ["last_hidden_state", "pooler_output", "hidden_states"]
+uses = []  # fastforks.shared modules this family imports
+
+limitations = [
+  "Encoder only: the checkpoints also hold the pre-training predictor, which is not loaded; the action-conditioned world model (V-JEPA 2-AC) and the attentive-probe classifier heads are not ported.",
+  "No cls token and no pooler in the model: `pooler_output` is the mean of the final-LayerNorm tokens (this port's choice) and `num_prefix_tokens` is 0. An image call repeats the image to one 2-frame tubelet, as Hugging Face does for one frame.",
+  "Rotary position ids follow the actual `(T/2, h, w)` grid (Hugging Face fixes the square 256 x 256 grid; identical there), so other sizes run but lie outside the training distribution (256 px, 64 frames). Attention is global: 64 frames at 256 px are 8192 tokens.",
+  "Portable backend only (no custom kernels, no MLX).",
+]
+
+[upstream]
+repo = "https://github.com/facebookresearch/vjepa2"
+commit = "204698b45b3712590f06245fbfba32d3be539812"
+
+[licence]
+code = "MIT"
+weights = "MIT"
+files = ["LICENSE"]
+training_data = ["unstated"]
+training_note = "VideoMix22M: Something-Something v2, Kinetics 400/600/700, HowTo100M, YT-Temporal-1B and ImageNet, self-supervised (no labels), per the paper"
+evidence = "https://huggingface.co/facebook/vjepa2-vitl-fpc64-256/blob/b3c1679b7c34d3255ef3547f27c7b226aefab26f/README.md (metadata: license mit)"
+
+[io]
+input = "imagenet"
+interpolation = "bicubic"  # the core resizes (never pads / crops) to multiples of 16 with antialiased bicubic
+pad = { multiple = 16, mode = "none" }
+
+[modes.portable]
+cuda_dtype = "float16"
+
+[modes.kernels]
+status = "none"
+reason = "Not ported yet: the portable path already runs fused cuDNN/cuBLAS fp16 GEMMs and SDPA, 9x (ViT-L, 64 frames) faster than the reference in fp32."
+
+[[papers]]
+title = "V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning"
+url = "https://arxiv.org/abs/2506.09985"
+date = "2025-06-11"
+venue = "arXiv"
+
+[[variants]]
+id = "vjepa2-vitl-fpc64-256"
+revision = 1
+params = { hidden = 1024, depth = 24, heads = 16, mlp = 4096 }
+weights = [{ name = "vjepa2-vitl-fpc64-256/model.safetensors", size = 1303947864, sha256 = "25466aef85727d16546c6cf8c99f12fcfad9cbca8225d45f23685e2e025b786b", url = "https://huggingface.co/facebook/vjepa2-vitl-fpc64-256/resolve/b3c1679b7c34d3255ef3547f27c7b226aefab26f/model.safetensors" }]
+
+[[variants]]
+id = "vjepa2-vitg-fpc64-256"
+revision = 1
+params = { hidden = 1408, depth = 40, heads = 22, mlp = 6144 }
+licence = { weights = "Apache-2.0", evidence = "https://huggingface.co/facebook/vjepa2-vitg-fpc64-256/blob/875c192b7b704b87d1e1d99345769632dd5f739a/README.md (metadata: license apache-2.0)" }
+weights = [{ name = "vjepa2-vitg-fpc64-256/model.safetensors", size = 4138311608, sha256 = "f205e77aa2ade168db6b09d4bc420d156141f64ab964278a9c181a2bdf2a232b", url = "https://huggingface.co/facebook/vjepa2-vitg-fpc64-256/resolve/875c192b7b704b87d1e1d99345769632dd5f739a/model.safetensors" }]

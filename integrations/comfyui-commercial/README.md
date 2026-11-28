@@ -232,6 +232,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - Perception Encoder: `pe-core-b16-224`, `pe-core-g14-448`, `pe-core-l14-336`, `pe-core-s16-384`, `pe-core-t16-384`, `pe-spatial-b16-512`, `pe-spatial-g14-448`, `pe-spatial-l14-448`, `pe-spatial-s16-512`, `pe-spatial-t16-512`
   - SigLIP 2: `siglip2-b16-256`, `siglip2-b16-512`, `siglip2-g16-256`, `siglip2-g16-384`, `siglip2-l16-256`, `siglip2-l16-512`, `siglip2-so400m14-224`, `siglip2-so400m14-378`, `siglip2-so400m16-256`, `siglip2-so400m16-512`
   - TIPSv2: `tipsv2-b14`, `tipsv2-l14`
+  - V-JEPA 2: `vjepa2-vitg-fpc64-256`, `vjepa2-vitl-fpc64-256`
 - **Match images**:
   - FlexGlue: `aliked-flexglue`
   - LightGlue: `aliked-lightglue`, `disk-lightglue`
@@ -551,6 +552,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - Perception Encoder: `pe-core-b16-224`, `pe-core-g14-448`, `pe-core-l14-336`, `pe-core-s16-384`, `pe-core-t16-384`, `pe-spatial-b16-512`, `pe-spatial-g14-448`, `pe-spatial-l14-448`, `pe-spatial-s16-512`, `pe-spatial-t16-512`
   - SigLIP 2: `siglip2-b16-256`, `siglip2-b16-512`, `siglip2-g16-256`, `siglip2-g16-384`, `siglip2-l16-256`, `siglip2-l16-512`, `siglip2-so400m14-224`, `siglip2-so400m14-378`, `siglip2-so400m16-256`, `siglip2-so400m16-512`
   - TIPSv2: `tipsv2-b14`, `tipsv2-l14`
+  - V-JEPA 2: `vjepa2-vitg-fpc64-256`, `vjepa2-vitl-fpc64-256`
 - **Curate image folder**:
   - C-RADIOv3 / v4: `c-radio-v3-b`, `c-radio-v3-g`, `c-radio-v3-h`, `c-radio-v3-l`, `c-radio-v4-h`, `c-radio-v4-so400m`
   - CLIP: `clip-b16-laion2b`, `clip-b16-openai`, `clip-h14-laion2b`, `clip-l14-336-openai`, `clip-l14-datacompxl`, `clip-l14-laion2b`, `clip-l14-openai`
@@ -561,6 +563,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - Perception Encoder: `pe-core-b16-224`, `pe-core-g14-448`, `pe-core-l14-336`, `pe-core-s16-384`, `pe-core-t16-384`, `pe-spatial-b16-512`, `pe-spatial-g14-448`, `pe-spatial-l14-448`, `pe-spatial-s16-512`, `pe-spatial-t16-512`
   - SigLIP 2: `siglip2-b16-256`, `siglip2-b16-512`, `siglip2-g16-256`, `siglip2-g16-384`, `siglip2-l16-256`, `siglip2-l16-512`, `siglip2-so400m14-224`, `siglip2-so400m14-378`, `siglip2-so400m16-256`, `siglip2-so400m16-512`
   - TIPSv2: `tipsv2-b14`, `tipsv2-l14`
+  - V-JEPA 2: `vjepa2-vitg-fpc64-256`, `vjepa2-vitl-fpc64-256`
 
 <!-- end of models -->
 

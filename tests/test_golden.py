@@ -72,6 +72,7 @@ TASK = {ref: FAMILIES[fam]["task"] for ref, fam in FAMILY.items()}
 # (ConvNeXt); HF hidden_states 0, 1 (families that have them)
 FEATURES_SIZE = 112
 FEATURES_LAYERS = (0, 1)
+VIDEO_SIZE = (128, 128)  # video encoders (V-JEPA 2): the clip of `synth.clip(8)` resized to this
 API: dict[str, Any] = {
     "stereo": stereo,
     "depth": depth,
@@ -309,7 +310,11 @@ def forward(m: Any, ref: str, want: dict[str, np.ndarray] | None) -> tuple[dict[
         r = m(img)
         maps = {"logits": r.logits}
     elif task == "features":
-        r = m(img, size=FEATURES_SIZE, layers=FEATURES_LAYERS if "hidden_states" in m.variant.outputs else ())
+        layers = FEATURES_LAYERS if "hidden_states" in m.variant.outputs else ()
+        if m._runner.video:  # video encoders: the 8-frame synthetic clip at 128 x 128 (the reference's rotary grid)
+            r = m.video(clip(8), size=VIDEO_SIZE, layers=layers)
+        else:
+            r = m(img, size=FEATURES_SIZE, layers=layers)
         maps = {"last_hidden_state": r.last_hidden_state, "pooler_output": r.pooler_output}
         maps |= {f"hidden_states.{i}": r.hidden_states[i] for i in r.layers} if r.hidden_states else {}
     elif task == "promptable_segmentation" and "text" in m.prompts:  # every query's raw output, stored masks only
