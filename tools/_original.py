@@ -1596,9 +1596,9 @@ def _dfine(a: Any, full: str) -> Any:  # noqa: ANN401
 
     ref = full.split("@", maxsplit=1)[0]
     det = _original_coco.load("detection", ref, "upstream")
-    if "grounding-dino" in ref:  # also mm-grounding-dino
+    if "grounding-dino" in ref or ref.startswith("llmdet"):  # also mm-grounding-dino, LLMDet
         a.COMMIT = "transformers-" + importlib.import_module("transformers").__version__
-        arch = "MMGroundingDino" if ref.startswith("mm-") else "GroundingDino"
+        arch = "MMGroundingDino" if ref.startswith(("mm-", "llmdet")) else "GroundingDino"
         a.note = f"transformers {arch}ForObjectDetection + processor (CPU), coco-80 caption, text tower per call"
     elif ref.startswith("owlv2"):
         a.COMMIT = "transformers-" + importlib.import_module("transformers").__version__
@@ -1967,6 +1967,7 @@ class _Local:
         api = importlib.import_module(f"fastforks.{self.task}._api")
         like = types.SimpleNamespace(
             device=torch.device("cuda"),
+            _device=torch.device("cuda"),  # the API's bench_inputs read the private name
             needs_boxes=self.needs_boxes,
             prompts=self.prompts,
             _runner=types.SimpleNamespace(

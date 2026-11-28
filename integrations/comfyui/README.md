@@ -79,7 +79,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
-  - Grounding DINO and MM-Grounding-DINO (open-vocabulary, Swin-T and Swin-B): `grounding-dino-base`, `grounding-dino-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-tiny`
+  - Grounding DINO, MM-Grounding-DINO and LLMDet (open-vocabulary, Swin-T / B / L): `grounding-dino-base`, `grounding-dino-tiny`, `llmdet-base`, `llmdet-large`, `llmdet-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `mm-grounding-dino-tiny`
   - LW-DETR (ViT, tiny / small / medium / large / xlarge): `lw-detr-large-coco`, `lw-detr-medium-coco`, `lw-detr-small-coco`, `lw-detr-tiny-coco`, `lw-detr-xlarge-coco`
   - OWLv2 (open-vocabulary, CLIP B/16 and L/14): `owlv2-b16`, `owlv2-l14`
   - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
@@ -375,7 +375,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
-  - Grounding DINO and MM-Grounding-DINO (open-vocabulary, Swin-T and Swin-B): `grounding-dino-base`, `grounding-dino-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-tiny`
+  - Grounding DINO, MM-Grounding-DINO and LLMDet (open-vocabulary, Swin-T / B / L): `grounding-dino-base`, `grounding-dino-tiny`, `llmdet-base`, `llmdet-large`, `llmdet-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `mm-grounding-dino-tiny`
   - LW-DETR (ViT, tiny / small / medium / large / xlarge): `lw-detr-large-coco`, `lw-detr-medium-coco`, `lw-detr-small-coco`, `lw-detr-tiny-coco`, `lw-detr-xlarge-coco`
   - OWLv2 (open-vocabulary, CLIP B/16 and L/14): `owlv2-b16`, `owlv2-l14`
   - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
@@ -386,7 +386,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
-  - Grounding DINO and MM-Grounding-DINO (open-vocabulary, Swin-T and Swin-B): `grounding-dino-base`, `grounding-dino-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-tiny`
+  - Grounding DINO, MM-Grounding-DINO and LLMDet (open-vocabulary, Swin-T / B / L): `grounding-dino-base`, `grounding-dino-tiny`, `llmdet-base`, `llmdet-large`, `llmdet-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `mm-grounding-dino-tiny`
   - LW-DETR (ViT, tiny / small / medium / large / xlarge): `lw-detr-large-coco`, `lw-detr-medium-coco`, `lw-detr-small-coco`, `lw-detr-tiny-coco`, `lw-detr-xlarge-coco`
   - OWLv2 (open-vocabulary, CLIP B/16 and L/14): `owlv2-b16`, `owlv2-l14`
   - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
@@ -408,7 +408,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
-  - Grounding DINO and MM-Grounding-DINO (open-vocabulary, Swin-T and Swin-B): `grounding-dino-base`, `grounding-dino-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-tiny`
+  - Grounding DINO, MM-Grounding-DINO and LLMDet (open-vocabulary, Swin-T / B / L): `grounding-dino-base`, `grounding-dino-tiny`, `llmdet-base`, `llmdet-large`, `llmdet-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `mm-grounding-dino-tiny`
   - LW-DETR (ViT, tiny / small / medium / large / xlarge): `lw-detr-large-coco`, `lw-detr-medium-coco`, `lw-detr-small-coco`, `lw-detr-tiny-coco`, `lw-detr-xlarge-coco`
   - OWLv2 (open-vocabulary, CLIP B/16 and L/14): `owlv2-b16`, `owlv2-l14`
   - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
@@ -422,7 +422,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
-  - Grounding DINO and MM-Grounding-DINO (open-vocabulary, Swin-T and Swin-B): `grounding-dino-base`, `grounding-dino-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-tiny`
+  - Grounding DINO, MM-Grounding-DINO and LLMDet (open-vocabulary, Swin-T / B / L): `grounding-dino-base`, `grounding-dino-tiny`, `llmdet-base`, `llmdet-large`, `llmdet-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `mm-grounding-dino-tiny`
   - LW-DETR (ViT, tiny / small / medium / large / xlarge): `lw-detr-large-coco`, `lw-detr-medium-coco`, `lw-detr-small-coco`, `lw-detr-tiny-coco`, `lw-detr-xlarge-coco`
   - OWLv2 (open-vocabulary, CLIP B/16 and L/14): `owlv2-b16`, `owlv2-l14`
   - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
@@ -483,7 +483,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
-  - Grounding DINO and MM-Grounding-DINO (open-vocabulary, Swin-T and Swin-B): `grounding-dino-base`, `grounding-dino-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-tiny`
+  - Grounding DINO, MM-Grounding-DINO and LLMDet (open-vocabulary, Swin-T / B / L): `grounding-dino-base`, `grounding-dino-tiny`, `llmdet-base`, `llmdet-large`, `llmdet-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `mm-grounding-dino-tiny`
   - LW-DETR (ViT, tiny / small / medium / large / xlarge): `lw-detr-large-coco`, `lw-detr-medium-coco`, `lw-detr-small-coco`, `lw-detr-tiny-coco`, `lw-detr-xlarge-coco`
   - OWLv2 (open-vocabulary, CLIP B/16 and L/14): `owlv2-b16`, `owlv2-l14`
   - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`

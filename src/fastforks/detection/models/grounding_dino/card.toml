@@ -1,6 +1,6 @@
 schema = 2
-name = "Grounding DINO and MM-Grounding-DINO (open-vocabulary, Swin-T and Swin-B)"
-summary = "Grounding DINO (Liu et al. 2023, IDEA Research): open-set detection that fuses a Swin image backbone with a BERT text encoder in a DINO-style deformable transformer; each of 900 queries scores every caption token. MM-Grounding-DINO (Zhao et al. 2024, OpenMMLab) is the same network with a scaled, biased contrastive class head and unshared decoder heads, retrained on Objects365, GoldG and V3Det. Pass `text=[...]` at call time (default: the 80 COCO class names), joined into one caption; a class score is the mean token score of its name. Images are resized to 800 px on the short side (at most 1333 on the long side). The portable `module()` is the image side with the COCO caption's text features as constants."
+name = "Grounding DINO, MM-Grounding-DINO and LLMDet (open-vocabulary, Swin-T / B / L)"
+summary = "Grounding DINO (Liu et al. 2023, IDEA Research): open-set detection that fuses a Swin image backbone with a BERT text encoder in a DINO-style deformable transformer; each of 900 queries scores every caption token. MM-Grounding-DINO (Zhao et al. 2024, OpenMMLab) is the same network with a scaled, biased contrastive class head and unshared decoder heads, retrained on Objects365, GoldG and V3Det (the `large` variant also on GRIT). LLMDet (Fu et al. 2025, SYSU) is the MM-Grounding-DINO network (same code, same loader) fine-tuned with a large language model's region and image captions as extra supervision; the checkpoints contain the detector only. Pass `text=[...]` at call time (default: the 80 COCO class names), joined into one caption; a class score is the mean token score of its name. Images are resized to 800 px on the short side (at most 1333 on the long side). The portable `module()` is the image side with the COCO caption's text features as constants."
 tier = "experimental"
 outputs = ["boxes", "scores", "labels"]
 uses = ["seginfer", "bert_tokenizer", "mlx_wrap"]  # fastforks.shared modules this family imports
@@ -9,6 +9,7 @@ limitations = [
   "The original in the benchmarks and goldens is the Hugging Face transformers 5.19.0 port with the authors' weights (IDEA-Research/grounding-dino-*, openmmlab-community/mm_grounding_dino_*); the official GroundingDINO and mmdetection code (their CUDA deformable-attention ops) was not run.",
   "Class names are joined into one caption of at most 256 tokens (about 100 short names); a longer list raises an error instead of being split into several passes.",
   "No phrase output: `labels` index into the given names (the token-level text threshold of the Hugging Face post-processing is not used).",
+  "llmdet-* and mm-grounding-dino-large: the original in the goldens is transformers' MMGroundingDinoForObjectDetection with the converted weights (openmmlab-community, iSEE-Laboratory); the mmdetection and LLMDet code was not run.",
   "grounding-dino-base was trained with COCO (and RefCOCO, ODinW) data: its COCO numbers are not zero-shot.",
 ]
 
@@ -67,7 +68,14 @@ title = "An Open and Comprehensive Pipeline for Unified Object Grounding and Det
 url = "https://arxiv.org/abs/2401.02361"
 date = "2024-01-04"
 venue = "arXiv"
-variants = ["mm-grounding-dino-tiny", "mm-grounding-dino-base"]
+variants = ["mm-grounding-dino-tiny", "mm-grounding-dino-base", "mm-grounding-dino-large"]
+
+[[papers]]
+title = "LLMDet: Learning Strong Open-Vocabulary Object Detectors under the Supervision of Large Language Models"
+url = "https://arxiv.org/abs/2501.18954"
+date = "2025-01-30"
+venue = "CVPR 2025"
+variants = ["llmdet-tiny", "llmdet-base", "llmdet-large"]
 
 [[variants]]
 id = "grounding-dino-tiny"
@@ -112,4 +120,52 @@ weights = [
     { name = "mmgdino-base.config.json", size = 2701, sha256 = "3e48e01f93f7d94b3b5301e19da35ef6b4a2b6f5c10a3c14d8e39bb72ec92291", url = "https://huggingface.co/openmmlab-community/mm_grounding_dino_base_o365v1_goldg_v3det/resolve/6f52a61753b22842954209e4b190b22135c57bf0/config.json" },
     { name = "mmgdino-base.model.safetensors", size = 936057092, sha256 = "c0b2e1d6ba3ff6c5f2737d22830157ab9859b23db6cb84e513ec3b1da66f5d8d", url = "https://huggingface.co/openmmlab-community/mm_grounding_dino_base_o365v1_goldg_v3det/resolve/6f52a61753b22842954209e4b190b22135c57bf0/model.safetensors" },
     { name = "bert-uncased.vocab.txt", size = 231508, sha256 = "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3", url = "https://huggingface.co/openmmlab-community/mm_grounding_dino_base_o365v1_goldg_v3det/resolve/6f52a61753b22842954209e4b190b22135c57bf0/vocab.txt" },
+]
+
+[[variants]]
+id = "mm-grounding-dino-large"
+planned = { onnx = "the ONNX converter has no decomposition for aten._is_all_true" }  # same as the other variants of the family
+revision = 1
+params = { arch = "MMGroundingDinoForObjectDetection" }
+licence = { evidence = "https://huggingface.co/openmmlab-community/mm_grounding_dino_large_all/blob/0445d0a0ae5f0fa6be689cf7243d4d0ef4ba7de0/README.md", training_data = ["objects365"], training_note = "MM-Grounding-DINO-L (large_all): Objects365 v1, GoldG (Flickr30k Entities + GQA / Visual Genome images), GRIT and V3Det. The `all` recipe's exact data list is in the mmdetection configs/mm_grounding_dino README (not re-checked here), so its COCO numbers are not claimed as zero-shot (paper arXiv:2401.02361)." }
+weights = [
+    { name = "mmgdino-large.config.json", size = 2727, sha256 = "7669f371f9ae2d642881ecd7b1769095384439c8a9e01b5f958eaed298919cb2", url = "https://huggingface.co/openmmlab-community/mm_grounding_dino_large_all/resolve/0445d0a0ae5f0fa6be689cf7243d4d0ef4ba7de0/config.json" },
+    { name = "mmgdino-large.model.safetensors", size = 1376363740, sha256 = "1802856b98c66cdf6c4b1e9841320f7b76b039c9cb54e88061de1c2517b53822", url = "https://huggingface.co/openmmlab-community/mm_grounding_dino_large_all/resolve/0445d0a0ae5f0fa6be689cf7243d4d0ef4ba7de0/model.safetensors" },
+    { name = "bert-uncased.vocab.txt", size = 231508, sha256 = "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3", url = "https://huggingface.co/openmmlab-community/mm_grounding_dino_large_all/resolve/0445d0a0ae5f0fa6be689cf7243d4d0ef4ba7de0/vocab.txt" },
+]
+
+[[variants]]
+id = "llmdet-tiny"
+planned = { onnx = "the ONNX converter has no decomposition for aten._is_all_true" }  # same as the other variants of the family
+revision = 1
+params = { arch = "MMGroundingDinoForObjectDetection" }
+licence = { evidence = "https://huggingface.co/iSEE-Laboratory/llmdet_tiny/blob/d05199165a19320a9236396e20fca0a5e065189c/README.md", training_data = ["objects365"], training_note = "LLMDet (GroundingCap-1M: GoldG grounding data with LLM-generated region and image captions; Objects365 and V3Det as in MM-Grounding-DINO); the data list is from the paper and card (not re-checked against the training configs), so COCO numbers are not claimed as zero-shot; only Objects365 has a dataset id here (paper arXiv:2501.18954)." }
+weights = [
+    { name = "llmdet-tiny.config.json", size = 2697, sha256 = "cb8ffc83fa083aebe4a72d4714c759568b4001b32e28a1850e8c2f30c1db5923", url = "https://huggingface.co/iSEE-Laboratory/llmdet_tiny/resolve/d05199165a19320a9236396e20fca0a5e065189c/config.json" },
+    { name = "llmdet-tiny.model.safetensors", size = 692015412, sha256 = "f0e476be3d65c7c50e13029b0adc4bb5d4e05f3eb6d7bb04856578095e6ad92f", url = "https://huggingface.co/iSEE-Laboratory/llmdet_tiny/resolve/d05199165a19320a9236396e20fca0a5e065189c/model.safetensors" },
+    { name = "bert-uncased.vocab.txt", size = 231508, sha256 = "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3", url = "https://huggingface.co/iSEE-Laboratory/llmdet_tiny/resolve/d05199165a19320a9236396e20fca0a5e065189c/vocab.txt" },
+]
+
+[[variants]]
+id = "llmdet-base"
+planned = { onnx = "the ONNX converter has no decomposition for aten._is_all_true" }  # same as the other variants of the family
+revision = 1
+params = { arch = "MMGroundingDinoForObjectDetection" }
+licence = { evidence = "https://huggingface.co/iSEE-Laboratory/llmdet_base/blob/3537869413e7dca01cfd86d6ab10553b72e4fe29/README.md", training_data = ["objects365"], training_note = "LLMDet (GroundingCap-1M: GoldG grounding data with LLM-generated region and image captions; Objects365 and V3Det as in MM-Grounding-DINO); the data list is from the paper and card (not re-checked against the training configs), so COCO numbers are not claimed as zero-shot; only Objects365 has a dataset id here (paper arXiv:2501.18954)." }
+weights = [
+    { name = "llmdet-base.config.json", size = 2701, sha256 = "3e48e01f93f7d94b3b5301e19da35ef6b4a2b6f5c10a3c14d8e39bb72ec92291", url = "https://huggingface.co/iSEE-Laboratory/llmdet_base/resolve/3537869413e7dca01cfd86d6ab10553b72e4fe29/config.json" },
+    { name = "llmdet-base.model.safetensors", size = 936057092, sha256 = "c93836ae10b5f8220b4fa853ea1a3e1c0fb3a12fb0d085f2c42dd211f081dfb8", url = "https://huggingface.co/iSEE-Laboratory/llmdet_base/resolve/3537869413e7dca01cfd86d6ab10553b72e4fe29/model.safetensors" },
+    { name = "bert-uncased.vocab.txt", size = 231508, sha256 = "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3", url = "https://huggingface.co/iSEE-Laboratory/llmdet_base/resolve/3537869413e7dca01cfd86d6ab10553b72e4fe29/vocab.txt" },
+]
+
+[[variants]]
+id = "llmdet-large"
+planned = { onnx = "the ONNX converter has no decomposition for aten._is_all_true" }  # same as the other variants of the family
+revision = 1
+params = { arch = "MMGroundingDinoForObjectDetection" }
+licence = { evidence = "https://huggingface.co/iSEE-Laboratory/llmdet_large/blob/bec37f296f05b22f6c6b39bc05a6c611239f4e31/README.md", training_data = ["objects365"], training_note = "LLMDet (GroundingCap-1M: GoldG grounding data with LLM-generated region and image captions; Objects365 and V3Det as in MM-Grounding-DINO); the data list is from the paper and card (not re-checked against the training configs), so COCO numbers are not claimed as zero-shot; only Objects365 has a dataset id here (paper arXiv:2501.18954)." }
+weights = [
+    { name = "llmdet-large.config.json", size = 2727, sha256 = "7669f371f9ae2d642881ecd7b1769095384439c8a9e01b5f958eaed298919cb2", url = "https://huggingface.co/iSEE-Laboratory/llmdet_large/resolve/bec37f296f05b22f6c6b39bc05a6c611239f4e31/config.json" },
+    { name = "llmdet-large.model.safetensors", size = 1376363740, sha256 = "6799bea5a4fe67ddda9ba55cf46cff06ae82653f3415e2d7d08428e02f3a0766", url = "https://huggingface.co/iSEE-Laboratory/llmdet_large/resolve/bec37f296f05b22f6c6b39bc05a6c611239f4e31/model.safetensors" },
+    { name = "bert-uncased.vocab.txt", size = 231508, sha256 = "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3", url = "https://huggingface.co/iSEE-Laboratory/llmdet_large/resolve/bec37f296f05b22f6c6b39bc05a6c611239f4e31/vocab.txt" },
 ]
