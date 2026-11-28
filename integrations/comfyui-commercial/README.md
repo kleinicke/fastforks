@@ -49,6 +49,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - MiDaS v3.1: `midas-dpt-beit-large-512`
   - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
   - PointDiT: `pointdit-b-512`, `pointdit-l-512`
+  - ZipDepth: `zipdepth-base`, `zipdepth-base-npu`
   - ZoeDepth: `zoedepth-nk`
 - **Video depth**:
   - Video Depth Anything: `video-depth-anything-metric-s`, `video-depth-anything-s`
@@ -407,6 +408,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - MiDaS v3.1: `midas-dpt-beit-large-512`
   - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
   - PointDiT: `pointdit-b-512`, `pointdit-l-512`
+  - ZipDepth: `zipdepth-base`, `zipdepth-base-npu`
   - ZoeDepth: `zoedepth-nk`
 - **Relight photo**:
   - Depth Anything 3: `da3metric-large`
