@@ -27,6 +27,7 @@ from fastforks.kernels import ocr_levels
 from fastforks.ocr._runner import (
     DET_MEAN,
     DET_STD,
+    MAX_CANDIDATES,
     Forward,
     Runner,
     ctc_best,
@@ -88,6 +89,7 @@ class Portable(Runner):
     dtypes = ("float32", "float16")
     _levels = staticmethod(levels)
     compiled_methods = ("_detect", "_recognise")  # the networks; boxes, crops and decoding stay eager
+    max_candidates = MAX_CANDIDATES  # DB contours scored per page
 
     def __init__(self, ctx: Context) -> None:
         """Build both networks."""
@@ -117,7 +119,11 @@ class Portable(Runner):
         pred = self._detect(page)
         del page
         quads = text_boxes(
-            pred, (bgr.shape[-2], bgr.shape[-1]), box_threshold=p.box_threshold, unclip_ratio=p.unclip_ratio
+            pred,
+            (bgr.shape[-2], bgr.shape[-1]),
+            box_threshold=p.box_threshold,
+            unclip_ratio=p.unclip_ratio,
+            max_candidates=self.max_candidates,
         )
         crops = line_crops(bgr, quads)
         texts, scores = [""] * len(crops), np.zeros(len(crops), np.float32)

@@ -77,11 +77,11 @@ there (`device="mps"` still tries, and an op MPS lacks raises).
 | mmseg, realplksr | fp16 | fp16 | fp32/fp16 | - | fp32/fp16 | conv_mlx, graph_mlx fp32/fp16 |
 | vitpose | fp16 | fp16 | fp32/fp16 | pose_metal fp16 | fp32/fp16 | - |
 | efficientvit_sam | fp16 | fp16 | fp32 | - | fp32 | - |
+| pplcnet, ppocrv6, uvdoc | fp16 | fp16 | fp32/fp16 | - | - | - |
 | moge | fp16 | fp16 | fp32/fp16 | sparse_metal fp32 | fp32/fp16 | - |
 | raft_stereo | fp16 | fp16 | fp32/fp16 | stereo_metal fp16 | fp32/fp16 | conv_mlx, graph_mlx fp32/fp16 |
 | flowformer | fp32 | fp32 | fp32/fp16 | - | fp32/fp16 | - |
 | seedvr2 | bf16 | bf16 | - | - | bf16/fp16 | - |
-| pplcnet, uvdoc | fp16 | fp16 | fp32/fp16 | - | - | - |
 | tapir | fp16 | fp16 | fp32/fp16 | - | fp32 | - |
 | lightglue | fp32 | fp16 | fp32 | - | fp32/fp16 | - |
 | xfeat | fp32 | fp32 | fp32 | - | fp32 | - |
@@ -160,7 +160,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `mvsplat_corr` | mvsplat |
 | `nafnet_gate` | nafnet |
 | `nf4` | marigold_v2, seedvr2 |
-| `ocr_levels` | ppocrv5 |
+| `ocr_levels` | ppocrv5, ppocrv6 |
 | `omni_cg` | omni_dc |
 | `patchmatchnet` | patchmatchnet |
 | `pil_resample` | parseq |
