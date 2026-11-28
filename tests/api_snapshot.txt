@@ -307,6 +307,7 @@ def fastforks.multiview.keyframes(frames: 'Sequence[ImageLike] | np.ndarray | to
 def fastforks.multiview.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.multiview.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.multiview._api.MultiViewModel
 def fastforks.multiview.model_card(model: 'str') -> 'ModelCard'
+def fastforks.multiview.object_view(image: 'ImageLike', alpha: 'np.ndarray | torch.Tensor | None' = None, *, ratio: 'float' = 0.85) -> 'np.ndarray'
 def fastforks.multiview.unproject(depth: 'torch.Tensor', intrinsics: 'torch.Tensor', cam_to_world: 'torch.Tensor | None' = None) -> 'torch.Tensor'
 def fastforks.multiview.video_scene(model: 'MultiViewModel', frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | str | os.PathLike[str]', *, step: 'float | None' = 0.1, max_gap: 'int' = 30, window: 'int' = 24, overlap: 'int' = 12) -> 'MultiViewResult'
 def fastforks.ocr._api.OCRModel.__call__(self, image: 'ImageLike') -> 'OCRResult | list[OCRResult]'
@@ -707,6 +708,7 @@ field fastforks.multiview._api.MultiViewResult.gaussians: Gaussians | None
 field fastforks.multiview._api.MultiViewResult.intrinsics: torch.Tensor | None
 field fastforks.multiview._api.MultiViewResult.kind: MultiViewKind
 field fastforks.multiview._api.MultiViewResult.mask: torch.Tensor | None
+field fastforks.multiview._api.MultiViewResult.mesh: Mesh | None
 field fastforks.multiview._api.MultiViewResult.model: str
 field fastforks.multiview._api.MultiViewResult.options: Mapping[str, Any]
 field fastforks.multiview._api.MultiViewResult.views: tuple[int, ...]
@@ -1266,6 +1268,8 @@ option multiview.pi3.pixel_limit
 option multiview.pi3.stream
 option multiview.resplat.iters aliases refine
 option multiview.resplat.long_side
+option multiview.triposr.resolution
+option multiview.triposr.threshold
 option multiview.vggt.long_side
 option multiview.vggt.stream
 option multiview.vggt_omega.area_side aliases resolution

@@ -27,6 +27,7 @@ from fastforks._core.upload import device_tensor, to_device
 from fastforks.multiview._gaussians import Gaussians, pop_gaussians
 from fastforks.multiview._runner import Runner
 from fastforks.multiview._scene import SceneFormat, save_scene
+from fastforks.stereo.geometry.mesh import Mesh
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -87,6 +88,8 @@ class MultiViewResult(MapOutputs):
         options: Load options that differ from the validated defaults.
         gaussians: Feed-forward splatting models (card output `"gaussians"`): the scene as 3D Gaussians in the world
             frame of `cam_to_world` (`gaussians.save("scene.ply")`); otherwise `None`.
+        mesh: Image-to-3D models (card output `"mesh"`): the object as a coloured triangle mesh in the model's object
+            frame (`mesh.save("object.glb")`, see the model page); otherwise `None`.
     """
 
     depth: torch.Tensor | None
@@ -102,6 +105,7 @@ class MultiViewResult(MapOutputs):
     backend: Backend
     options: Mapping[str, Any] = field(default_factory=dict)
     gaussians: Gaussians | None = None
+    mesh: Mesh | None = None
 
     _save_fields = ("depth",)
     _save_suffixes = MAP_SUFFIXES + CLOUD_SUFFIXES
@@ -327,11 +331,11 @@ class MultiViewModel(core.Model):
             # per-scene work (e.g. the features of every view) once for several references; for one, a plain call
             predict = (r.scene if len(refs) > 1 else partial(Runner.scene, r))(x, k, run_c2w, rng)
             outs = []
-            gaussians = None
+            gaussians = mesh = None
             for ref in refs:
                 order = None if ref == 0 else torch.tensor([ref, *(i for i in range(n) if i != ref)], device=x.device)
                 maps = predict(order)
-                gaussians = self._gaussians(maps)
+                gaussians, mesh = self._gaussians(maps), self._mesh(maps)
                 if order is None:  # input order: no gather
                     outs.append(maps)
                     continue
@@ -340,13 +344,13 @@ class MultiViewModel(core.Model):
                 outs.append(maps)
         maps = outs[0] if len(outs) == 1 else {name: torch.cat([o[name] for o in outs]) for name in outs[0]}
         views = tuple(range(n)) if r.per_view else refs
-        out = self._check(maps, len(views), (x.shape[-2], x.shape[-1]))
+        out = self._check(maps, len(views), (x.shape[-2], x.shape[-1]), () if mesh is None else ("mesh",))
         idx = device_tensor(views, device=x.device)
         for name, given in (("intrinsics", k), ("cam_to_world", c2w)):
             if given is not None and name not in out:
                 out[name] = given[idx.to(given.device)]
         result = MultiViewResult(
-            **{name: out.pop(name, None) for name in _STANDARD if name != "gaussians"},
+            **{name: out.pop(name, None) for name in _STANDARD if name not in {"gaussians", "mesh"}},
             extras=out,
             views=views,
             kind=self.variant.output_info["kind"],
@@ -354,6 +358,7 @@ class MultiViewModel(core.Model):
             backend=self.backend,
             options=self.options,
             gaussians=gaussians,
+            mesh=mesh,
         )
         object.__setattr__(result, "_image", x if views == tuple(range(n)) else x[idx])  # not a field: save colours
         return result
@@ -486,8 +491,22 @@ class MultiViewModel(core.Model):
             raise CardError(msg)
         return g
 
-    def _check(self, maps: Mapping[str, torch.Tensor], v: int, hw: tuple[int, int]) -> dict[str, torch.Tensor]:
-        """The runner's maps checked (names, shapes with leading dim `v`, bool masks) and cast to the result dtypes."""
+    def _mesh(self, maps: dict[str, torch.Tensor]) -> Mesh | None:
+        """Pop the runner's `mesh/*` entries (vertices, faces, colours) into a `Mesh`."""
+        if "mesh/vertices" not in maps:
+            return None
+        if "mesh" not in self.variant.outputs:
+            msg = f"{self.variant.ref}: runner returned a mesh; card outputs are {list(self.variant.outputs)}"
+            raise CardError(msg)
+        return Mesh(maps.pop("mesh/vertices"), maps.pop("mesh/faces"), maps.pop("mesh/colors", None))
+
+    def _check(
+        self, maps: Mapping[str, torch.Tensor], v: int, hw: tuple[int, int], produced: tuple[str, ...] = ()
+    ) -> dict[str, torch.Tensor]:
+        """The runner's maps checked (names, shapes with leading dim `v`, bool masks), cast to the result dtypes.
+
+        `produced`: card outputs popped from the maps before (the mesh).
+        """
         h, w = hw
         fixed = {
             "depth": (v, h, w),
@@ -497,7 +516,8 @@ class MultiViewModel(core.Model):
             "intrinsics": (v, 3, 3),
             "cam_to_world": (v, 4, 4),
         }
-        return self._check_outputs(maps, {name: fixed.get(name, (v, *t.shape[1:])) for name, t in maps.items()})
+        shapes = {name: fixed.get(name, (v, *t.shape[1:])) for name, t in maps.items()}
+        return self._check_outputs(maps, shapes, produced=produced)
 
 
 def _rig(h: int, w: int, n: int, device: torch.device) -> dict[str, torch.Tensor]:
@@ -517,10 +537,12 @@ def _rig(h: int, w: int, n: int, device: torch.device) -> dict[str, torch.Tensor
 def bench_inputs(model: MultiViewModel, size: BenchSize) -> BenchInputs:
     """`fastforks bench` call: `size.views` shifted copies of the synthetic image, plus what the model requires.
 
-    Cameras of a sideways rig (0.05 units apart) and a depth range of 1-10, passed only where the runner requires them.
+    The view count is clamped to the runner's `min_views` / `max_views` (e.g. one view for image-to-3D). Cameras of a
+    sideways rig (0.05 units apart) and a depth range of 1-10, passed only where the runner requires them.
     """
-    rig = _rig(size.height, size.width, size.views, model._device)  # noqa: SLF001
     runner = model._runner  # noqa: SLF001 - the task's own runner contract
+    views = max(runner.min_views, size.views if runner.max_views is None else min(size.views, runner.max_views))
+    rig = _rig(size.height, size.width, views, model._device)  # noqa: SLF001
     given: dict[str, Any] = {name: rig[name] for name in _CAMERAS if getattr(runner, name) == "required"}
     if "depth_range" in given:
         given["depth_range"] = tuple(given["depth_range"].tolist())

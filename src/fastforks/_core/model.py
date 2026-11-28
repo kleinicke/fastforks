@@ -23,7 +23,7 @@ import os
 import re
 import sys
 import threading
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
@@ -907,7 +907,12 @@ class Model:
         return {k: arrays.cat([o[k] for o in outs]) if len(outs) > 1 else outs[0][k] for k in outs[0]}
 
     def _check_outputs(
-        self, out: Mapping[str, torch.Tensor], shapes: Mapping[str, tuple[int, ...]], *, cast: bool = True
+        self,
+        out: Mapping[str, torch.Tensor],
+        shapes: Mapping[str, tuple[int, ...]],
+        *,
+        cast: bool = True,
+        produced: Collection[str] = (),
     ) -> dict[str, torch.Tensor]:
         """Check the runner's maps against the card and the task spec; cast them to the result dtypes.
 
@@ -916,6 +921,8 @@ class Model:
             shapes: Expected shape of every map in `out`.
             cast: Return the maps outside the spec's `bool_outputs` as float32 (no copy if they already are); `False`
                 returns them unchanged, for callers that reduce a large map first (segmentation logits).
+            produced: Card outputs the runner produced outside `out` (e.g. a multi-view `mesh`), counted for the name
+                and required checks.
 
         Returns:
             The maps, cast as asked.
@@ -926,10 +933,11 @@ class Model:
         """
         task = spec(self.card.task)
         outputs, required = self.variant.outputs, task.required
-        if not set(out) <= set(outputs) or not required & out.keys():
+        names = set(out) | set(produced)
+        if not names <= set(outputs) or not required & names:
             msg = (
-                f"{self.variant.ref}: runner returned {sorted(out)}; card outputs are {list(outputs)}, at least one of"
-                f" {sorted(required)} is required"
+                f"{self.variant.ref}: runner returned {sorted(names)}; card outputs are {list(outputs)}, at least one"
+                f" of {sorted(required)} is required"
             )
             raise CardError(msg)
         for k, v in out.items():
