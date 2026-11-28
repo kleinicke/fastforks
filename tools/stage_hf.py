@@ -399,7 +399,7 @@ AUTHOR_HF = {
     **dict.fromkeys(
         ("dinov3", "dinov3_convnext", "sam3", "vggt", "vggt_omega", "mapanything", "cotracker"), "facebook"
     ),
-    **dict.fromkeys(("sapiens", "sapiens2", "mask2former"), "facebook"),
+    **dict.fromkeys(("sapiens", "sapiens2", "sapiens2_normal", "mask2former"), "facebook"),
     **dict.fromkeys(
         ("depth_anything_v2", "depth_anything_3", "prompt_depth_anything", "video_depth_anything"), "depth-anything"
     ),

@@ -49,6 +49,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - Marigold normals LCM: `marigold-normals-lcm-v0-1`
   - Metric3D v2: `metric3d-vit-large`
   - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
+  - Sapiens2 normals: `sapiens2-normal-0.4b [licence unclear]`, `sapiens2-normal-1b [licence unclear]`
   - StableNormal turbo: `stablenormal-turbo`
 - **Line art / edges**:
   - AnyLine line art: `anyline`
@@ -511,6 +512,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - Metric3D v2: `metric3d-vit-large`
   - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
   - PointDiT: `pointdit-b-512`, `pointdit-l-512`
+  - Sapiens2 normals: `sapiens2-normal-0.4b [licence unclear]`, `sapiens2-normal-1b [licence unclear]`
   - StableNormal turbo: `stablenormal-turbo`
   - UniDepth V2: `unidepth-v2-vitl14 [non-commercial]`
   - UniK3D: `unik3d-vitl [non-commercial]`

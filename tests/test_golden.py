@@ -184,6 +184,7 @@ SWEEP_HEAVY = {
     "metric3d-vit-large@1": "ViT-L at a fixed network input (the sweeps took ~260 s; compile + export > 13 GB RSS)",
     "sapiens-seg-0.3b-goliath@1": "a fixed 1024 x 768 network input (the sweeps took ~105 s)",
     "sapiens2-seg-0.4b@1": "a fixed 1024 x 768 network input (CPU ~25 s per forward)",
+    "sapiens2-normal-0.4b@1": "a fixed 1024 x 768 network input (CPU ~25 s per forward)",
     "marigold-v2-depth@1": "a 20 B transformer: every forward expands 8.4 GB of NF4 weights (CPU minutes per call)",
     "seedvr2-3b@1": "a 3 B transformer in bf16 (CPU minutes per call)",
     "seedvr2-7b@1": "a 7 B transformer in bf16 (CPU many minutes per call)",

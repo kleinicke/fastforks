@@ -1,0 +1,68 @@
+schema = 2
+name = "Sapiens2 normals"
+summary = "Sapiens2 (Meta 2026) surface normals of people: a ViT with RoPE, grouped-query attention and SwiGLU, pretrained on 1 B human images, fine-tuned with a PixelShuffle upsampling head on rendered humans; 1024 x 768 input (aspect ratio kept, padded), normals at the image size."
+tier = "experimental"
+outputs = ["normals"]
+licence_notes = [
+  "Sapiens2 License (custom, Meta): commercial use allowed, but with use restrictions (no surveillance, biometric identification, deepfakes, inferring sensitive attributes, military use); redistribution must include the licence. https://github.com/facebookresearch/sapiens2/blob/main/LICENSE.md",
+]
+
+limitations = [
+  "Custom licence with use restrictions: not in the commercial selection (FASTFORKS_COMMERCIAL_ONLY, commercial ComfyUI pack).",
+  "Trained on people only: normals of the background are not meaningful; mask them, e.g. with sapiens2-seg (class 0 = background).",
+  "Every image is resized into 1024 x 768 (aspect ratio kept, padded; upstream test protocol); crop to the person first for small people.",
+  "Portable backend only (no custom kernels, no MLX).",
+]
+
+[output]
+kind = "none"  # normals only
+
+[upstream]
+repo = "https://github.com/facebookresearch/sapiens2"
+commit = "7e5bae88456ac418ff0e58e74106c9fe192055d4"  # sapiens/backbones/standalone/sapiens2.py, dense/src/models/heads/normal_head.py, dense/tools/vis/vis_normal.py
+
+[licence]
+code = "LicenseRef-Sapiens2-License"  # LICENSE.md: Sapiens2 License (custom, use restrictions)
+weights = "other"  # Hugging Face facebook/sapiens2-normal-*: license other, license_name sapiens2-license (the same Sapiens2 License)
+files = ["LICENSE"]
+training_data = ["unstated"]
+training_note = "Pretraining on Humans-1B (Meta-internal, not released); normal fine-tuning on rendered people (Meta's MetaSim and RenderPeople scans; not released)."
+evidence = "https://huggingface.co/facebook/sapiens2-normal-0.4b/blob/52886591372f049acd4d59ae6d0a792ae1a61ac5/README.md (license: other, license_name: sapiens2-license) ; https://github.com/facebookresearch/sapiens2/blob/7e5bae88456ac418ff0e58e74106c9fe192055d4/LICENSE.md"
+
+[io]
+input = "mean_std"  # config data_preprocessor: (RGB 0..255 - (123.675, 116.28, 103.53)) / (58.395, 57.12, 57.375), here on the 0..1 scale
+mean = [0.485, 0.456, 0.406]
+std = [0.229, 0.224, 0.225]
+pad = "none"  # the model resizes (and pads) to its fixed 1024 x 768 input itself
+
+[params]
+grid = [64, 48]  # every image is resized into 1024 x 768 (config test_pipeline NormalResizePadImage: aspect kept, padded)
+upsample = [768, 512, 256, 128]  # NormalHead upsample_channels
+convs = [64, 32, 16]  # NormalHead conv_out_channels (3 x 3)
+
+[modes.portable]
+cuda_dtype = "float16"
+
+[modes.kernels]
+status = "none"
+reason = "Not added yet: portable only in this first port (SDPA attention, cuDNN convolutions)."
+
+# Not added: 0.8b (time-boxed first port) and 5b (does not fit a 16 GB GPU in fp32).
+
+[[papers]]
+title = "Sapiens2"
+url = "https://arxiv.org/abs/2604.21681"
+date = "2026-04-24"
+venue = "ICLR 2026"
+
+[[variants]]
+id = "sapiens2-normal-0.4b"
+revision = 1
+params = { embed_dim = 1024, depth = 24, num_heads = 16 }
+weights = [{ name = "sapiens2_0.4b_normal.safetensors", size = 1813476476, sha256 = "d2f20e8df7186772b7710546416db0752be224c68003c7f18ccbbf8b980ef1fd", url = "https://huggingface.co/facebook/sapiens2-normal-0.4b/resolve/52886591372f049acd4d59ae6d0a792ae1a61ac5/sapiens2_0.4b_normal.safetensors" }]
+
+[[variants]]
+id = "sapiens2-normal-1b"
+revision = 1
+params = { embed_dim = 1536, depth = 40, num_heads = 24 }
+weights = [{ name = "sapiens2_1b_normal.safetensors", size = 6157412276, sha256 = "74283c838275d30022149e14b1512797c35c95b971f74a43fc010f1dd15ea012", url = "https://huggingface.co/facebook/sapiens2-normal-1b/resolve/3480505c6690732dfdc91e7078213dba14844ab3/sapiens2_1b_normal.safetensors" }]
