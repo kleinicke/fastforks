@@ -89,6 +89,10 @@ CROSS_FAMILY_IMPORTS["pose/models/yunet/model.py"] = "fastforks.pose.models.reti
 CROSS_FAMILY_IMPORTS["promptable_segmentation/models/edgetam/model.py"] = (
     "fastforks.promptable_segmentation.models.sam2"
 )
+# Sapiens2 pose is the segmentation family's Sapiens2 ViT and decoder layers with a heatmap head (same upstream repo).
+CROSS_FAMILY_IMPORTS |= {
+    f"pose/models/sapiens2_pose/{file}.py": "fastforks.segmentation.models.sapiens2" for file in ("model", "net")
+}
 TORCH_LOAD = {"depth/models/midas/model.py", "depth/models/zoedepth/model.py"}  # per-family checkpoint loaders
 UNDOCUMENTED_CONSTANTS = {
     ("depth/models/depth_anything_3/model.py", "PATCH"),

@@ -1363,6 +1363,13 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | yunet-n | – | 6.04 | 2.95 | 2.22 | 2.7x | 1.3x | 134 / 168 | 96 / 124 | 84 / 104 |
 | yunet-s | – | 5.55 | 2.67 | 2.00 | 2.8x | 1.3x | 118 / 148 | 96 / 124 | 84 / 104 |
 
+### Pose, COCO val2017 000000013291.jpg, 335x500
+
+| model | time (ms): original fp32 | original | portable | peak memory (MiB, allocated / reserved): original | portable |
+|---|---|---|---|---|---|
+| sapiens2-pose-0.4b | 690 | 294 | 127 | 2754 / 2930 | 1093 / 1324 |
+| sapiens2-pose-1b | 1749 | 556 | 350 | 9093 / 9696 | 3228 / 3508 |
+
 ### Pose, face photo (mediapipe-assets portrait.jpg), 1080x1920
 
 | model | time (ms): original | portable | peak memory (MiB, allocated / reserved): portable |
@@ -2055,6 +2062,8 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | rtmw-m | 0.54 | 0.32 | 1.02 | 1.21 | 0.90 | 0.30 |
 | rtmw-x | 1.23 | 1.35 | 2.10 | 0.64 | 0.83 | 0.28 |
 | rtmw-x-384 | 1.05 | 0.92 | 1.36 | 0.42 | 0.97 | 0.33 |
+| sapiens2-pose-0.4b | – | 0.36 (335x500) | – | – | 0.47 (335x500) | – |
+| sapiens2-pose-1b | – | 1.31 (335x500) | – | – | 0.56 (335x500) | – |
 | vitpose-base | 0.16 | 0.73 | 0.71 | 0.33 | 0.37 | 0.35 |
 | vitpose-base-simple | 0.15 | 0.40 | 1.04 | 0.17 | 0.41 | 0.41 |
 | vitpose-plus-base | 0.19 | 0.65 | 1.10 | 0.12 | 0.34 | 0.34 |

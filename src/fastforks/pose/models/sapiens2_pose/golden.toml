@@ -1,0 +1,30 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
+# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+
+[tolerance]
+# CPU float32, measured 2026-11-28 (x86-64): keypoints median |diff| 0.020 / 0.028 px (0.4b / 1b), 1.5 % / 0.16 % beyond
+# 0.5 px (argmax ties, DARK Newton steps on flat peaks: up to 210 / 213 px), scores max |diff| 0.0051 / 0.0043. Upstream
+# rotates q / k in bfloat16 in every dtype: 1-ulp fp32 changes upstream of it flip bf16 roundings (as Sapiens2 seg).
+cpu_atol = 0.006
+cpu_extra = [["keypoints", 0.5]]
+cpu_outliers = 0.03
+# CUDA fp16 portable, measured 2026-11-28 (RTX 5060 Ti), keypoints scored >= 0.3 (98 % of them): mean 0.75 / 0.020 px,
+# p99 0.11 / 0.064 px; the 0.4b mean is one DARK Newton outlier (532 px, as upstream's own bf16 run, see results/).
+gpu_mean = 0.05
+gpu_p99 = 0.25
+gpu_min_score = 0.3
+gpu_extra = [["boxes", 1e-06, 1e-06], ["keypoint_scores", 0.004, 0.015], ["scores", 0.002, 0.004]]
+
+[refs."sapiens2-pose-0.4b@1"]
+sha256 = "4888a447e2f38b3b8977a2a7d151e82ae5fd4c08ee21666df63ef585a573b9bf"
+upstream = "https://github.com/facebookresearch/sapiens2@7e5bae88456ac418ff0e58e74106c9fe192055d4"
+settings = "CPU float32, config test_pipeline + data_preprocessor + UDPHeatmap decode, flip test off (vis_pose.py protocol), torch 2.14.1+cu130"
+gpu_mean = 1.2  # one sure keypoint 532 px off (DARK Newton step on a flat peak); p99 0.11 px
+
+[refs."sapiens2-pose-1b@1"]
+sha256 = "353d0e22388a08cf7061c4191272b6ea6305cf33df008afbdcd1149fae9c1e51"
+upstream = "https://github.com/facebookresearch/sapiens2@7e5bae88456ac418ff0e58e74106c9fe192055d4"
+settings = "CPU float32, config test_pipeline + data_preprocessor + UDPHeatmap decode, flip test off (vis_pose.py protocol), torch 2.14.1+cu130"
