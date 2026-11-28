@@ -72,6 +72,7 @@ SHAPES = [
     Shape("ema-vfi-small", (245, 339)),
     Shape("depth-pro", (251, 333)),
     Shape("anycalib-pinhole", (251, 333)),
+    Shape("geocalib-pinhole", (251, 333), tol=5e-2),  # the LM fit amplifies the fp16 field differences
     Shape("totalsegmentator-total", (61, 75), batch=False),
     Shape("hed", (251, 333)),
     Shape("teed", (251, 333)),

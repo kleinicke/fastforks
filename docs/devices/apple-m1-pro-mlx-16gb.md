@@ -614,7 +614,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|---|
 | [`anycalib-pinhole`](../models/calibration.md#anycalib) | 309 | 291 | unsupported | 1084 |
-| [`geocalib-pinhole`](../models/calibration.md#geocalib) | 314 | 276 | unsupported | 961 |
+| [`geocalib-pinhole`](../models/calibration.md#geocalib) | 314 | 286 | unsupported | 770 |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
 

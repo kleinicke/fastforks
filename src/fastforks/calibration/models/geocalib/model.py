@@ -38,7 +38,7 @@ from fastforks.shared.cuda_graphs import GraphCache
 
 from .net.geocalib import GeoCalib
 from .net.gravity import Gravity
-from .net.lm_optimizer import get_trivial_estimation, optimizer_step, update_lambda
+from .net.lm_optimizer import LMOptimizer, get_trivial_estimation, optimizer_step, update_lambda
 from .net.modules import NMF2D
 from .net.perspective_fields import ImageGrid
 
@@ -317,8 +317,51 @@ class Kernels(Portable):
                 graphs.release()
 
 
+class _MlxPortable(_GeoCalib):
+    """Apple MLX: the perspective-field network in MLX operations (`mlx_net`); the LM fit and the camera on the host."""
+
+    dtypes = ("float32", "float16")
+    cache_mb = 128  # the default: the net is small (MSCAN-L at ~320 px) with two full-resolution heads
+
+    def __init__(self, ctx: Context) -> None:
+        """Convert or read the cached weights and build the MLX network (no PyTorch network)."""
+        super().__init__(ctx)
+        from fastforks._core.mlx import converted, request_cache  # noqa: PLC0415 - needs the mlx extra
+
+        from . import mlx_net  # noqa: PLC0415
+
+        p32 = converted(
+            ctx,
+            mlx_net.LAYOUT,
+            lambda: mlx_net.prepare(ctx.state_dict(key="model")),
+            dtype=ctx.dtype,
+            fp32=mlx_net.fp32,
+        )
+        self.engine = mlx_net.Engine(p32, ctx.dtype)
+        self.optimizer = LMOptimizer({"camera_model": ctx.params.camera_model})
+        override(self.optimizer, _no_uncertainty, "estimate_uncertainty")
+        request_cache(self, self.cache_mb)
+
+    def _fields(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+        from fastforks._core.mlx import mx, to_mx, to_torch  # noqa: PLC0415 - needs the mlx extra
+
+        outs = self.engine(to_mx(x.float()))
+        mx.eval(outs)
+        return dict(zip(_FIELDS, map(to_torch, outs), strict=True))
+
+    def _fit(self, data: dict[str, torch.Tensor]) -> dict[str, Any]:
+        return self.optimizer(data)
+
+    def module(self) -> torch.nn.Module:
+        """Not exportable: the network runs as MLX operations."""
+        raise NotImplementedError
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
+    "portable_mlx": _MlxPortable,
+}
+GRAPH_RUNNERS = {  # `FASTFORKS_MLX_GRAPH=1`: the exported-graph translation the hand port replaced
     "portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_fields",)),
 }
