@@ -8,7 +8,9 @@ Per person box (`x0, y0, x1, y1`; the reference takes COCO `x, y, w, h`):
   the border); then ImageNet normalisation
 - decode: argmax per heatmap (score = its maximum), then DARK: the heatmap blurred with a Gaussian (sigma 0.8, radius
   5, scipy's half-sample `reflect` border), clipped to [0.001, 50], log, edge padded by 1; one Newton step from the
-  argmax with central differences; mapped back with `centre - size / 2 + p * size / (heatmap - 1)`
+  argmax with central differences, at most 5 heatmap pixels per axis, the blur radius
+  (`fastforks.shared.topdown.dark_step`: the reference's unbounded step throws flat / singular low-confidence peaks
+  far away); mapped back with `centre - size / 2 + p * size / (heatmap - 1)`
 - `scores`: the mean keypoint score (the reference gives none)
 
 The reference marks keypoints whose heatmap maximum is <= 0 with -1 before the DARK step (and then reads neighbours of
@@ -34,6 +36,7 @@ from fastforks.pose._runner import BUCKETS, Forward, Runner, TopDown, in_buckets
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.host_blocks import StreamedModuleList
+from fastforks.shared.topdown import dark_step
 
 from .net import EPS, PATCH, PATCH_PAD, Arch, Block, ViTPose, convert
 
@@ -120,11 +123,7 @@ def decode(hm: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     dxx = at(1, 0) - 2 * i0 + at(-1, 0)
     dyy = at(0, 1) - 2 * i0 + at(0, -1)
     dxy = 0.5 * (at(1, 1) - at(1, 0) - at(0, 1) + 2 * i0 - at(-1, 0) - at(0, -1) + at(-1, -1))
-    eps = torch.finfo(torch.float32).eps
-    a, d = dxx + eps, dyy + eps
-    det = a * d - dxy * dxy
-    ox = (d * dx - dxy * dy) / det
-    oy = (a * dy - dxy * dx) / det
+    ox, oy = dark_step(dx, dy, dxx, dyy, dxy)
     coords = torch.stack([xi.float() - ox, yi.float() - oy], -1)
     return coords, score
 

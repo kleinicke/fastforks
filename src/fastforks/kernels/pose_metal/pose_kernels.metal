@@ -39,10 +39,14 @@ kernel void deconv4s2_relu(device T* out [[buffer(0)]], device const T* cols [[b
 // [P, K, h, w]: cs = h * w, ps = 1) -> out [M, 3]: x, y (heatmap pixels), score. The argmax (first maximum),
 // then a Newton step on the log of the Gaussian-blurred heatmap (sigma, radius taps per side, half-sample reflect
 // border, clipped to [lo, hi] before the log; a replicate border around the log map) from its 3 x 3 neighbourhood.
+// The step is at most 5 pixels per axis, none for an exactly singular Hessian (`fastforks.shared.topdown.dark_step`).
 // One 256-thread group per heatmap; only the 9 blurred values at the neighbourhood are computed.
 // NaN as in PyTorch: a heatmap with a NaN gives NaN x, y and score (`max` returns the NaN), a NaN blurred value
 // (+inf next to -inf) NaN x, y; a constant map (all -inf too) decodes at pixel 0. Maps smaller than `radius` are
 // rejected by the wrapper (PyTorch raises an index error there); the reflected taps are clamped all the same.
+// A DARK step bounded to [-5, 5] pixels (topdown.DARK_BOUND), NaN kept (Metal's clamp would drop it).
+static inline float dark_bound(float s) { return s > 5.0f ? 5.0f : (s < -5.0f ? -5.0f : s); }
+
 kernel void dark_decode_float(device float* out [[buffer(0)]], device const float* hm [[buffer(1)]],
                               constant uint& h [[buffer(2)]], constant uint& w [[buffer(3)]], constant uint& K [[buffer(4)]],
                               constant float& sigma [[buffer(5)]], constant int& radius [[buffer(6)]],
@@ -122,8 +126,8 @@ kernel void dark_decode_float(device float* out [[buffer(0)]], device const floa
         const float dxy = 0.5f * (lg[8] - lg[5] - lg[7] + 2 * i0 - lg[3] - lg[1] + lg[0]);
         const float eps = 1.1920928955078125e-07f;  // float32 machine epsilon
         const float a = dxx + eps, d = dyy + eps, det = a * d - dxy * dxy;
-        out[m * 3] = float(xi) - (d * dx - dxy * dy) / det;
-        out[m * 3 + 1] = float(yi) - (a * dy - dxy * dx) / det;
+        out[m * 3] = float(xi) - dark_bound(det != 0 ? (d * dx - dxy * dy) / det : 0.0f);
+        out[m * 3 + 1] = float(yi) - dark_bound(det != 0 ? (a * dy - dxy * dx) / det : 0.0f);
         out[m * 3 + 2] = best_v[0];
     }
 }

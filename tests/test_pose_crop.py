@@ -112,7 +112,8 @@ def test_skeleton_joins_named_neighbours(count, labels):
 def test_every_pose_label_set_has_limbs_and_a_flip_table():
     used = {v.output_info["label_set"] for _, v in registry.cards("pose").values()}
     assert used <= set(_api.SKELETONS)
-    assert {v.output_info["label_set"] for c, v in registry.cards("pose").values() if c.family == "rtmpose"} == set(
+    flipped = {"rtmpose", "hrnet", "sapiens2_pose"}  # the families that read the shared flip tables
+    assert {v.output_info["label_set"] for c, v in registry.cards("pose").values() if c.family in flipped} == set(
         rtmpose.FLIP
     )
     for labels, limbs in _api.SKELETONS.items():

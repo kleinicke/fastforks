@@ -13,7 +13,9 @@ person box (`x0, y0, x1, y1`):
   8 levels apart on noise: `fastforks.shared.topdown`)
 - decode (`UDPHeatmap.decode`, DARK-UDP): the maximum of each heatmap (its value is the keypoint score); the heatmap
   blurred (11 x 11 Gaussian, sigma 2, zero border) and rescaled to its old maximum, clipped to [1e-3, 50], its log's
-  gradient and Hessian at the maximum (edge-padded) give one Newton step; heatmap pixels map to the crop as
+  gradient and Hessian at the maximum (edge-padded) give one Newton step, at most 5 heatmap pixels per axis, the blur
+  radius (`fastforks.shared.topdown.dark_step`; upstream's unbounded step throws flat / singular low-confidence peaks
+  hundreds to thousands of pixels away, upstream bf16 vs its own fp32 8852 px); heatmap pixels map to the crop as
   `p / (n - 1) * size` and back to the image as `p / crop * box + centre - box / 2`
 - `flip_test` (option, off by default as in our other pose families; on in the config's `val_cfg` and the demo): the
   heatmaps of the mirrored crop, mirrored back with left / right keypoints swapped (no column shift: UDP), averaged
@@ -39,7 +41,7 @@ import torch.nn.functional as F
 from fastforks.pose._runner import Forward, TopDown
 from fastforks.segmentation.models.sapiens2.model import inorm_silu_
 from fastforks.segmentation.models.sapiens2.net import PATCH, Arch, rope_tables
-from fastforks.shared.topdown import FLIP, MEAN, STD, crop_boxes
+from fastforks.shared.topdown import FLIP, MEAN, STD, crop_boxes, dark_step
 
 from .net import Sapiens2Pose
 
@@ -50,7 +52,6 @@ CHUNK = 8  # fixed: people per network pass (bounds the decoder maps and heatmap
 STRIDE = 4  # fixed: heatmaps at a quarter of the crop size
 BLUR = 11  # fixed: UDPHeatmap blur_kernel_size (cv2.GaussianBlur, sigma 0 -> 0.3 * (11 / 2 - 1.5) + 0.8 = 2)
 CLIP = (1e-3, 50.0)  # fixed: refine_keypoints_dark_udp clips the blurred heatmaps before the log
-EPS = float(np.finfo(np.float32).eps)  # fixed: refine_keypoints_dark_udp's Hessian regulariser
 CUBIC_A = -0.75  # fixed: OpenCV bicubic kernel parameter
 
 
@@ -145,9 +146,7 @@ def decode(hm: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     dx, dy = 0.5 * (xp - xm), 0.5 * (yp - ym)
     dxx, dyy = xp - 2 * i + xm, yp - 2 * i + ym
     dxy = 0.5 * (at(1, 1) - xp - yp + i + i - xm - ym + at(-1, -1))
-    hxx, hyy = dxx + EPS, dyy + EPS  # inv(H + eps I) . d, H symmetric 2 x 2
-    det = hxx * hyy - dxy * dxy
-    ox, oy = (hyy * dx - dxy * dy) / det, (hxx * dy - dxy * dx) / det
+    ox, oy = dark_step(dx, dy, dxx, dyy, dxy)
     return torch.stack([x - ox, y - oy], -1), score
 
 
