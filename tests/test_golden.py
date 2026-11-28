@@ -185,6 +185,7 @@ SWEEP_HEAVY = {
     "sapiens-seg-0.3b-goliath@1": "a fixed 1024 x 768 network input (the sweeps took ~105 s)",
     "sapiens2-seg-0.4b@1": "a fixed 1024 x 768 network input (CPU ~25 s per forward)",
     "sapiens2-normal-0.4b@1": "a fixed 1024 x 768 network input (CPU ~25 s per forward)",
+    "sapiens2-pose-0.4b@1": "a fixed 1024 x 768 crop per person (CPU ~25 s per person)",
     "marigold-v2-depth@1": "a 20 B transformer: every forward expands 8.4 GB of NF4 weights (CPU minutes per call)",
     "seedvr2-3b@1": "a 3 B transformer in bf16 (CPU minutes per call)",
     "seedvr2-7b@1": "a 7 B transformer in bf16 (CPU many minutes per call)",

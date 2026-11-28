@@ -67,6 +67,15 @@ SKELETONS: dict[str, tuple[tuple[int, int], ...]] = {  # limbs as keypoint index
     "face-5": (),  # RetinaFace landmarks: points only
     "face-478": (),  # MediaPipe face mesh: points only
     "ap10k-17": _pairs("0-1 0-2 1-2 2-3 3-4 3-5 5-6 6-7 3-8 8-9 9-10 4-11 11-12 12-13 4-14 14-15 15-16"),
+    # sapiens2 keypoints308 `skeleton_info`: the body, ankle -> toes / heel, each wrist -> its five fingers (no face)
+    "goliath-308": _pairs(
+        "13-11 11-9 14-12 12-10 9-10 5-9 6-10 5-6 5-7 6-8 7-62 8-41 1-2 0-1 0-2 1-3 2-4 3-5 4-6"
+        " 13-15 13-16 13-17 14-18 14-19 14-20"
+        " 62-45 45-44 44-43 43-42 62-49 49-48 48-47 47-46 62-53 53-52 52-51 51-50 62-57 57-56 56-55 55-54"
+        " 62-61 61-60 60-59 59-58"
+        " 41-24 24-23 23-22 22-21 41-28 28-27 27-26 26-25 41-32 32-31 31-30 30-29 41-36 36-35 35-34 34-33"
+        " 41-40 40-39 39-38 38-37"
+    ),
 }
 
 BoxesLike: TypeAlias = "torch.Tensor | np.ndarray | Sequence[Sequence[float]] | Instances"

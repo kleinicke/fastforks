@@ -90,6 +90,9 @@ there (`device="mps"` still tries, and an op MPS lacks raises).
 | codeformer, mmseg, pidinet, realplksr | fp16 | fp16 | fp32/fp16 | - | fp32/fp16 | conv_mlx, graph_mlx fp32/fp16 |
 | mediapipe_face, sapiens2, vjepa2, zipdepth | fp16 | - | - | - | - | - |
 | mediapipe_face, sapiens2, sapiens2_normal, vjepa2, zipdepth | fp16 | - | - | - | - | - |
+| mediapipe_face, sapiens2, sapiens2_normal, sapiens2_pose, vjepa2, zipdepth | fp16 | - | - | - | - | - |
+| raft, sea_raft | fp16 | fp16 | fp32/fp16 | flow_metal fp16 | fp32/fp16 | - |
+| perception_encoder | fp16 | fp16 | fp32/fp16 | vit_metal fp16 | fp32/fp16 | - |
 | loma | bf16 | fp16 | fp32 | - | fp32/fp16 | - |
 | vitpose | fp16 | fp16 | fp32/fp16 | pose_metal fp16 | fp32/fp16 | - |
 | lvface, triposr | fp16 | - | fp32/fp16 | - | - | - |

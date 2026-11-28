@@ -50,7 +50,7 @@ def _load(ctx: Context) -> Sapiens2:
     return net.eval().requires_grad_(requires_grad=False)
 
 
-def _inorm_silu_(x: torch.Tensor) -> torch.Tensor:
+def inorm_silu_(x: torch.Tensor) -> torch.Tensor:
     """InstanceNorm (no affine) + SiLU in place on a fresh map (statistics in fp32)."""
     v, m = torch.var_mean(x, dim=(2, 3), keepdim=True, unbiased=False)
     a = (v.float() + IN_EPS).rsqrt()
@@ -94,9 +94,9 @@ class Portable(Runner):
         f = bb.ln1(t)[:, -gh * gw :].reshape(b, gh, gw, c).permute(0, 3, 1, 2)
         del t
         for w in self.deconv:
-            f = _inorm_silu_(F.conv_transpose2d(f, w, None, 2, 1))
+            f = inorm_silu_(F.conv_transpose2d(f, w, None, 2, 1))
         for w, bias in self.convs:
-            f = _inorm_silu_(F.conv2d(f, w, bias))
+            f = inorm_silu_(F.conv2d(f, w, bias))
         return F.conv2d(f, self.seg_w, self.net.decode_head.conv_seg.bias).contiguous()
 
     def _run(self, image: torch.Tensor) -> torch.Tensor:
