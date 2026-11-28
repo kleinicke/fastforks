@@ -132,7 +132,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`marigold-depth-v1-1`](../models/depth.md#marigold) | 4442 | 2868 | – | – | – | – | 4172 | – |
 | [`marigold-normals-lcm-v0-1`](../models/depth.md#marigold_normals) | 2981 | 1772 | – | – | – | – | 4212 | – |
 | [`marigold-v2-depth`](../models/depth.md#marigold_v2) | – | – | 51319 | – | – | – | 2251 | – |
-| [`metric3d-vit-large`](../models/depth.md#metric3d) | 2586 | 2337 | – | – | – | – | 2943 | – |
+| [`metric3d-vit-large`](../models/depth.md#metric3d) | 1860 | 1435 | – | – | – | – | 1901 | – |
 | [`midas-dpt-beit-large-512`](../models/depth.md#midas) | 647 | 486 | – | unsupported | – | – | 1663 | – |
 | [`moge-2-vitb-normal`](../models/depth.md#moge) | 579 | 443 | – | unsupported | – | – | 1389 | – |
 | [`moge-2-vitl-normal`](../models/depth.md#moge) | 1339 | 1036 | – | unsupported | – | – | 1950 | – |
