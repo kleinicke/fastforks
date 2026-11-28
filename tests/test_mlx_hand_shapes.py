@@ -91,6 +91,7 @@ SHAPES = [
     Shape("flowformer-small-things", (237, 331), tol=2e-2),
     Shape("megaflow", (237, 331), tol=2e-2),
     Shape("grounding-dino-tiny", (251, 333), batch=False, options=(("score_threshold", 0.05),)),
+    Shape("clipseg", (251, 333), batch=False, options=(("text", "a pattern"),)),  # a text prompt call takes one image
 ]
 
 
