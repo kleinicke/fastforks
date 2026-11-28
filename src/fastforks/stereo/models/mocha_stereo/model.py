@@ -37,7 +37,8 @@ class _LeftFeatures(torch.nn.Module):
         return list(features_left)
 
 
-def _net(ctx: Context) -> Mocha:
+def _skeleton(ctx: Context) -> Mocha:
+    """The network without weights (its structure only)."""
     args = types.SimpleNamespace(  # upstream evaluate_stereo.py defaults
         hidden_dims=[128] * 3,
         n_downsample=2,
@@ -48,9 +49,15 @@ def _net(ctx: Context) -> Mocha:
         mixed_precision=False,  # the CUDA path runs in pure fp16 weights instead of autocast
     )
     net = Mocha(args)
-    sd = ctx.state_dict()
     if not ctx.params.mccv:
         net.mccv = _LeftFeatures()  # ty: ignore[invalid-assignment] - same call signature
+    return net
+
+
+def _net(ctx: Context) -> Mocha:
+    net = _skeleton(ctx)
+    sd = ctx.state_dict()
+    if not ctx.params.mccv:
         sd = {k: v for k, v in sd.items() if not k.startswith("CCV.")}
     net.load_state_dict(sd)
     return net.eval().to(ctx.device)
@@ -156,9 +163,44 @@ class _OnePair(Portable):
     batch = 1
 
 
+class _MlxPortable(Runner):
+    """The network in MLX operations (`mlx_net`), one pair per call, loaded from the conversion cache."""
+
+    batch = 1
+    dtypes = ("float32", "float16")
+    Params = Params
+
+    def __init__(self, ctx: Context) -> None:
+        """Build the MLX network from the conversion cache (the checkpoint only on a miss)."""
+        super().__init__(ctx)
+        import dataclasses  # noqa: PLC0415
+
+        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))
+        p = ctx.params
+        self.net = mlx_port.recorded(
+            run,
+            mlx_net.LAYOUT,
+            lambda net: mlx_net.MlxMocha(net, run.dtype, p.iters, p.mccv),
+            real=lambda: _net(ctx),
+            skeleton=lambda: _skeleton(ctx),
+            sources=mlx_net.SOURCES,
+        )
+
+    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Disparity of a padded pair."""
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        return {"disparity": to_torch(self.net(to_mx(left.float()), to_mx(right.float())))}
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": mlx_wrap.port(_OnePair, whole="disparity"),
+    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=128),
 }
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OnePair, whole="disparity")}
