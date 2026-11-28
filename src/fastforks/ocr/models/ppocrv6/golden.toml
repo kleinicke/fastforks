@@ -1,0 +1,25 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
+# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+
+[tolerance]
+cpu_atol = 0.002
+gpu_mean = 0.02
+gpu_p99 = 0.25
+
+[refs."ppocrv6-medium@1"]
+sha256 = "77446f80afe8c109df57cc8e21861a1d1ea8e389e65164ed4cfd07b401e663f0"
+upstream = "https://github.com/PaddlePaddle/PaddleOCR@dab3fe35379033fdcb2d0e9572fac0b36c9a9ebf"
+settings = "CPU float32 (no oneDNN), pipeline without orientation / unwarping, tests/test_files/table.jpg, paddlepaddle 3.3.1, paddleocr 3.7.0, paddlex 3.7.2"
+
+[refs."ppocrv6-small@1"]
+sha256 = "4fd659690ba007348a99b43771f137152be743f64e22fc9237c355aabbcb64db"
+upstream = "https://github.com/PaddlePaddle/PaddleOCR@dab3fe35379033fdcb2d0e9572fac0b36c9a9ebf"
+settings = "CPU float32 (no oneDNN), pipeline without orientation / unwarping, tests/test_files/table.jpg, paddlepaddle 3.3.1, paddleocr 3.7.0, paddlex 3.7.2"
+
+[refs."ppocrv6-tiny@1"]
+sha256 = "89ca90b0b6a41fb80b04f728ca9a47ae3bbb77a2cf0678772426d9e5bd19f0f2"
+upstream = "https://github.com/PaddlePaddle/PaddleOCR@dab3fe35379033fdcb2d0e9572fac0b36c9a9ebf"
+settings = "CPU float32 (no oneDNN), pipeline without orientation / unwarping, tests/test_files/table.jpg, paddlepaddle 3.3.1, paddleocr 3.7.0, paddlex 3.7.2"

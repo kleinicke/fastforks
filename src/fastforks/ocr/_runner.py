@@ -137,7 +137,14 @@ def components(mask: torch.Tensor) -> list[_db.Rows]:
     return [(row[a:b], x0[a:b], x1[a:b]) for a, b in zip(starts, ends, strict=True)]
 
 
-def text_boxes(pred: torch.Tensor, size: tuple[int, int], *, box_threshold: float, unclip_ratio: float) -> np.ndarray:
+def text_boxes(
+    pred: torch.Tensor,
+    size: tuple[int, int],
+    *,
+    box_threshold: float,
+    unclip_ratio: float,
+    max_candidates: int = MAX_CANDIDATES,
+) -> np.ndarray:
     """PaddleX `DBPostProcess` + `SortQuadBoxes`: int32 quads `[N, 4, 2]` in `size` (h, w) pixels, reading order."""
     comps = components(pred > DET_THRESH)
     quads, _ = _db.boxes_from_rows(
@@ -146,7 +153,7 @@ def text_boxes(pred: torch.Tensor, size: tuple[int, int], *, box_threshold: floa
         size,
         box_thresh=box_threshold,
         unclip_ratio=unclip_ratio,
-        max_candidates=MAX_CANDIDATES,
+        max_candidates=max_candidates,
     )
     return quads[_crop.sort_quads(quads)].astype(np.int32)
 

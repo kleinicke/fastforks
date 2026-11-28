@@ -446,7 +446,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 ## Ocr
 
-4 models; size 1080x1920.
+7 models; size 1080x1920.
 
 - Fastest: [`parseq-tiny`](models/ocr.md#parseq-scene-text-recognition) (2.2 ms).
 - Fastest commercially usable: [`parseq-tiny`](models/ocr.md#parseq-scene-text-recognition) (2.2 ms).
@@ -457,6 +457,9 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`parseq`](models/ocr.md#parseq-scene-text-recognition) | yes | – | 3.7 | 3.7 (32x128) | 1.0x vs portable | 79 |
 | [`ppocrv5-mobile`](models/ocr.md#pp-ocrv5-server--mobile) | yes | 418.3 (1080x1920) | 152.9 | 155.7 | 2.7x vs original (1080x1920) | 289 |
 | [`ppocrv5-server`](models/ocr.md#pp-ocrv5-server--mobile) | yes | 762.4 (1080x1920) | 279.1 | 231.2 | 3.3x vs original (1080x1920) | 607 |
+| [`ppocrv6-medium`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | – | – | – | – | – |
+| [`ppocrv6-small`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | – | – | – | – | – |
+| [`ppocrv6-tiny`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | – | – | – | – | – |
 
 ## Pose
 
