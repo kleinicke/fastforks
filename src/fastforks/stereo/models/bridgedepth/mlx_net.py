@@ -39,6 +39,7 @@ __all__ = ["DINO_LAYOUT", "LAYOUT", "SOURCES", "MlxBridgeDepth", "fp32", "prepar
 LAYOUT = "bridgedepth-v1"  # the stereo branch's arrays (`recorded`)
 DINO_LAYOUT = "bridgedepth-dino-v1"  # the DINOv2 trunk and DPT head (`prepare_dino`)
 SOURCES = (Path(__file__), Path(bl.__file__))
+BAND_BYTES = 16 << 20  # one band of the up-sampled head map
 WINDOW_BLOCK_BYTES = 4 << 20  # float32 scores of the windows attended to at once
 EPS = 1e-3  # the proposals' non-maximum value
 FREQS = 15
@@ -452,8 +453,7 @@ class MlxBridgeDepth:
         self.p = dino
         mx.eval(bl.arrays(self.__dict__, self.p))
         self.tables: dict[tuple[int, int], mx.array] = {}
-        self._mono_c = mx.compile(self._mono)
-        self._stereo_c = mx.compile(self._stereo)
+        self._vit_c, self._mono_c, self._stereo_c = (mx.compile(f) for f in (self._vit, self._mono, self._stereo))
 
     # monocular branch -----------------------------------------------------------------------------------------------
 
@@ -463,28 +463,95 @@ class MlxBridgeDepth:
             self.tables = {(h0, w0): mx.array(dinov2_table(self.cls, self.pos, self.bias, h0, w0)).astype(self.dtype)}
         return self.tables[h0, w0]
 
-    def _mono(self, left: mx.array, table: mx.array) -> mx.array:
-        """The depth prior `[1, H / 8, W / 8, 128]` of the 0-255 float32 image `[1, 3, H, W]`."""
+    def _vit(self, left: mx.array, table: mx.array) -> list[mx.array]:
+        """The DINOv2 taps `[1, h0 w0, 1024]` of the 0-255 float32 image `[1, 3, H, W]` at 7/8 size."""
         im = mx.contiguous(left.transpose(0, 2, 3, 1))
         h, w = im.shape[1:3]
         oh, ow = h // 8 * 7, w // 8 * 7
         x = bilinear_nhwc(im, (oh, ow), (h / oh, w / ow), align=False)
         x = ((x - self.mean) / self.std).astype(self.dtype).transpose(0, 3, 1, 2)
-        h0, w0 = oh // dav2.PATCH, ow // dav2.PATCH
-        feats = [t[:, 1:] for t in dinov2_layers(self.p, self.heads, x, table, self.layers_vit)]
+        return [t[:, 1:] for t in dinov2_layers(self.p, self.heads, x, table, self.layers_vit)]
+
+    def _mono(self, feats: list[mx.array], h0: int, w0: int) -> tuple[mx.array, mx.array]:
+        """The head up to its finest level: the fused 1/8 map up-sampled to 1/4 and the finest level's projection.
+
+        Both are `[1, 4 h0, 4 w0, F]`; `_prior` runs the rest in bands of rows.
+        """
         p, up = self.p, dav2.resize
-        maps = dav2.levels(p, feats, h0, w0)
+        finest = feats[0]  # replaced by the finest level's projection in the loop
+        maps: list[mx.array | None] = [None]
+        for i, t in enumerate(feats):  # `dav2.levels` without the finest level's convolution
+            y = mx.addmm(p[f"head.proj{i}.bias"], t, p[f"head.proj{i}.weight"])
+            if i < len(dav2.SHUFFLE):
+                k = dav2.SHUFFLE[i]
+                y = y.reshape(1, h0, w0, k, k, -1).transpose(0, 1, 3, 2, 4, 5).reshape(1, h0 * k, w0 * k, -1)
+            else:
+                y = y.reshape(1, h0, w0, -1)
+            if i == len(feats) - 1:
+                y = dav2._conv(p, "head.down", y, stride=2)  # noqa: SLF001
+            if i == 0:
+                finest = y
+            else:
+                maps.append(dav2._conv(p, f"head.rn{i}", y))  # noqa: SLF001
 
         def size(m: mx.array) -> tuple[int, int]:
             return m.shape[1], m.shape[2]
 
-        # `BridgeDPTHead`: the last fusion block doubles its size, `output_conv1` follows (no further resize)
         x = dav2._fuse(p, "head.fuse3", maps[3], None, size(maps[2]), up)  # noqa: SLF001
         x = dav2._fuse(p, "head.fuse2", x, maps[2], size(maps[1]), up)  # noqa: SLF001
-        x = dav2._fuse(p, "head.fuse1", x, maps[1], size(maps[0]), up)  # noqa: SLF001
-        x = dav2._fuse(p, "head.fuse0", x, maps[0], (2 * maps[0].shape[1], 2 * maps[0].shape[2]), up)  # noqa: SLF001
-        x = tap("output_conv1", dav2._conv(p, "head.out1", x))  # noqa: SLF001
-        return bl.conv(x, self.down)
+        return dav2._fuse(p, "head.fuse1", x, maps[1], size(finest), up), finest  # noqa: SLF001
+
+    def _rows(self, k: str, x: mx.array, rng: tuple[int, int], h: int) -> tuple[mx.array, tuple[int, int]]:
+        """A 3x3 convolution of rows `rng` of an `h`-row map: the map's edges are zero padded, band edges shrink."""
+        a, b = rng
+        if a == 0 or b == h:
+            x = mx.pad(x, [(0, 0), (int(a == 0), int(b == h)), (0, 0), (0, 0)])
+        y = mx.conv2d(x, self.p[k + ".weight"], padding=(0, 1))
+        if k + ".bias" in self.p:
+            y = y + self.p[k + ".bias"]
+        return y, (a if a == 0 else a + 1, b if b == h else b - 1)
+
+    def _unit_rows(self, k: str, x: mx.array, rng: tuple[int, int], h: int) -> tuple[mx.array, tuple[int, int]]:
+        """`ResidualConvUnit` on rows `rng`: the rows the two convolutions leave."""
+        y, r1 = self._rows(k + ".conv1", mx.maximum(x, 0), rng, h)
+        y, r2 = self._rows(k + ".conv2", mx.maximum(y, 0), r1, h)
+        return x[:, r2[0] - rng[0] : r2[1] - rng[0]] + y, r2
+
+    def _prior(self, x: mx.array, finest: mx.array) -> mx.array:
+        """The depth prior `[1, H / 8, W / 8, 128]`: the head's finest level, `output_conv1` and `depth_feature_down`.
+
+        The finest level (four times the ViT's grid, 256 channels), its up-sampling to twice that and the transients of
+        the 3x3 convolutions on them set the peak of the whole forward when they are whole. Per band of rows (with the
+        halo of the six convolutions and the interpolation) it is a fraction. `depth_feature_down` (4x4, stride 4) takes
+        disjoint groups of four rows.
+        """
+        p, k = self.p, "head.fuse0"
+        h, wd, c = finest.shape[1:]
+        oh, ow = 2 * h, 2 * wd
+        i0, i1, t = dav2._lerp_axis(h, oh)  # noqa: SLF001
+        j0, j1, u = (mx.array(v) for v in dav2._lerp_axis(wd, ow))  # noqa: SLF001
+        u = u.reshape(1, 1, ow, 1).astype(x.dtype)
+        step = max(2, int(BAND_BYTES // (2 * ow * c * x.dtype.size)) // 2 * 2)
+        bands = []
+        for r0 in range(0, h, step):
+            r1 = min(h, r0 + step)
+            rng = (max(0, r0 - 6), min(h, r1 + 6))
+            m, r = self._rows("head.rn0", finest[:, rng[0] : rng[1]], rng, h)
+            m, r = self._unit_rows(k + ".unit1", m, r, h)
+            m = x[:, r[0] : r[1]] + m
+            m, r = self._unit_rows(k + ".unit2", m, r, h)
+            m = mx.addmm(p[k + ".out.bias"], m, p[k + ".out.weight"])
+            lo, hi = max(0, 2 * r0 - 1), min(oh, 2 * r1 + 1)  # the rows `output_conv1` reads
+            y = mx.take(m, mx.array(i0[lo:hi] - r[0]), axis=1)
+            y = y + (mx.take(m, mx.array(i1[lo:hi] - r[0]), axis=1) - y) * mx.array(
+                t[lo:hi].reshape(1, -1, 1, 1)
+            ).astype(x.dtype)
+            y = mx.take(y, j0, axis=2) + (mx.take(y, j1, axis=2) - mx.take(y, j0, axis=2)) * u
+            y, _ = self._rows("head.out1", y, (lo, hi), oh)
+            band = bl.conv(y, self.down)
+            mx.eval(band)
+            bands.append(band)
+        return mx.concatenate(bands, axis=1)
 
     # backbone -------------------------------------------------------------------------------------------------------
 
@@ -888,10 +955,17 @@ class MlxBridgeDepth:
         pred = pred.reshape(b, h4, w4, 4, 4).transpose(0, 1, 3, 2, 4).reshape(b, h4 * 4, w4 * 4)
         return pred * 4
 
-    def __call__(self, left: mx.array, right: mx.array) -> mx.array:
-        """Disparity `[1, H, W]` (float32) of a padded 0-255 float32 pair `[1, 3, H, W]` (multiples of 16)."""
+    def _mono_prior(self, left: mx.array) -> mx.array:
+        """The depth prior `[1, H / 8, W / 8, 128]` of the padded 0-255 image; its transients are freed on return."""
         h, w = left.shape[2:]
         h0, w0 = (h // 8 * 7) // dav2.PATCH, (w // 8 * 7) // dav2.PATCH
-        prior = self._mono_c(left, self.table(h0, w0))
-        mx.eval(prior)  # the ViT's activations are gone before the stereo network starts
-        return self._stereo_c(left, right, prior)
+        feats = self._vit_c(left, self.table(h0, w0))
+        mx.eval(feats)  # the trunk's activations are gone before the head starts
+        x, finest = self._mono_c(feats, h0, w0)
+        del feats
+        mx.eval(x, finest)
+        return self._prior(x, finest)
+
+    def __call__(self, left: mx.array, right: mx.array) -> mx.array:
+        """Disparity `[1, H, W]` (float32) of a padded 0-255 float32 pair `[1, 3, H, W]` (multiples of 16)."""
+        return self._stereo_c(left, right, self._mono_prior(left))
