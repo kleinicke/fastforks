@@ -472,7 +472,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 ## Pose
 
-47 models; size 1080x1920.
+48 models; size 1080x1920.
 
 - Fastest: [`yunet-s`](models/pose.md#yunet) (2.0 ms).
 - Fastest commercially usable: [`yunet-s`](models/pose.md#yunet) (2.0 ms).
@@ -486,6 +486,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`retinaface-mobilenet0.25`](models/pose.md#retinaface) | yes | 75.9 (1080x1920) | 3.4 | 2.7 | 27.7x vs original (1080x1920) | 105 |
 | [`rtmpose-t-halpe26`](models/pose.md#rtmpose) | yes | 171.7 (1080x1920) | 4.6 | 2.9 | 59.2x vs original (1080x1920) | 105 |
 | [`rtmo-t`](models/pose.md#rtmo) | yes | 11.3 (1080x1920) | 7.8 | 3.0 | 3.8x vs original (1080x1920) | 82 |
+| [`mediapipe-face-landmarker`](models/pose.md#mediapipe-face-landmarker) | yes | 7.9 (1080x1920) | 3.0 | – | – | – |
 | [`rtmpose-s-halpe26`](models/pose.md#rtmpose) | yes | 171.7 (1080x1920) | 5.0 | 3.0 | 56.3x vs original (1080x1920) | 110 |
 | [`rtmpose-s`](models/pose.md#rtmpose) | yes | 160.8 (1080x1920) | 4.9 | 3.1 | 52.1x vs original (1080x1920) | 109 |
 | [`dwpose-s`](models/pose.md#rtmpose) | yes | 172.8 (1080x1920) | 5.2 | 3.3 | 51.6x vs original (1080x1920) | 115 |

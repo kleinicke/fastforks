@@ -65,6 +65,7 @@ SKELETONS: dict[str, tuple[tuple[int, int], ...]] = {  # limbs as keypoint index
     ),
     "lapa-106": (),
     "face-5": (),  # RetinaFace landmarks: points only
+    "face-478": (),  # MediaPipe face mesh: points only
     "ap10k-17": _pairs("0-1 0-2 1-2 2-3 3-4 3-5 5-6 6-7 3-8 8-9 9-10 4-11 11-12 12-13 4-14 14-15 15-16"),
 }
 

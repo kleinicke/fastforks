@@ -9,6 +9,7 @@ TFLite is NHWC; here 4-D activations are NCHW and are permuted to NHWC only arou
 the file's) and by the axis / padding maps of CONCATENATION and PAD.
 """
 
+# ruff: noqa: PLR2004, PLR0915, D107
 from __future__ import annotations
 
 import struct
@@ -120,9 +121,7 @@ def parse(data: bytes) -> Graph:
         raw = buffers[t.scalar(2, "I")]
         if raw:
             consts[i] = np.frombuffer(raw, _NP_TYPES[t.scalar(1, "b")]).reshape(shapes[-1])
-    ops = [
-        Op(codes[o.scalar(0, "I")], tuple(o.ints(1)), tuple(o.ints(2)), o.table(4)) for o in sub.tables(3)
-    ]
+    ops = [Op(codes[o.scalar(0, "I")], tuple(o.ints(1)), tuple(o.ints(2)), o.table(4)) for o in sub.tables(3)]
     return Graph(names, shapes, consts, ops, sub.ints(1), sub.ints(2))
 
 
@@ -150,6 +149,9 @@ def _nhwc_axis(axis: int, rank: int) -> int:
     return {0: 0, 1: 2, 2: 3, 3: 1}[axis] if rank == 4 else axis
 
 
+MAX_GRAPHS = 4  # captured input shapes per network
+
+
 class TfliteNet(nn.Module):
     """The operators of a parsed graph, run on NCHW input; constants are float32 buffers (cast with `.to`)."""
 
@@ -167,6 +169,7 @@ class TfliteNet(nn.Module):
             if arr.dtype in (np.float16, np.float32):
                 self.consts[str(tid)] = nn.Parameter(torch.from_numpy(arr.astype(np.float32)), requires_grad=False)
         self._shared: dict[int, torch.Tensor] = {}
+        self._graphs: dict[tuple, tuple] = {}
 
     def _c(self, tid: int) -> torch.Tensor:
         return self.consts[str(self._dequant.get(tid, tid))]
@@ -175,7 +178,36 @@ class TfliteNet(nn.Module):
         return [int(v) for v in self.graph.consts[tid].reshape(-1)]
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
-        """Run the graph on `x` `[B, C, H, W]` (the file's NHWC input transposed); outputs in file order."""
+        """Run the graph on `x` `[B, C, H, W]` (the file's NHWC input transposed); outputs in file order.
+
+        On CUDA the first calls of an input shape capture a CUDA graph (the graphs are ~150 small kernels, launch
+        bound); later calls replay it and return copies. At most `MAX_GRAPHS` shapes are captured, others run eagerly.
+        """
+        if x.is_cuda and not torch.cuda.is_current_stream_capturing() and not torch.is_grad_enabled():
+            key = (tuple(x.shape), x.dtype)
+            if key not in self._graphs and len(self._graphs) < MAX_GRAPHS:
+                self._graphs[key] = self._capture(x)
+            if key in self._graphs:
+                graph, static_in, static_out = self._graphs[key]
+                static_in.copy_(x)
+                graph.replay()
+                return tuple(o.clone() for o in static_out)
+        return self._eager(x)
+
+    def _capture(self, x: torch.Tensor) -> tuple[torch.cuda.CUDAGraph, torch.Tensor, tuple[torch.Tensor, ...]]:
+        static_in = x.clone()
+        side = torch.cuda.Stream()
+        side.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(side):
+            for _ in range(2):  # cuDNN heuristics / workspace allocation outside the capture
+                self._eager(static_in)
+        torch.cuda.current_stream().wait_stream(side)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            out = self._eager(static_in)
+        return graph, static_in, out
+
+    def _eager(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         g = self.graph
         env: dict[int, torch.Tensor] = {g.inputs[0]: x}
         for op in self.ops:
@@ -254,9 +286,7 @@ class TfliteNet(nn.Module):
         if c == RESIZE_BILINEAR:
             assert o is not None  # noqa: S101
             size = self._ints(ins[1])
-            return F.interpolate(
-                env[ins[0]], size=tuple(size), mode="bilinear", align_corners=bool(o.scalar(2, "b"))
-            )
+            return F.interpolate(env[ins[0]], size=tuple(size), mode="bilinear", align_corners=bool(o.scalar(2, "b")))
         if c == MEAN:
             axes = [_nhwc_axis(a, 4) for a in self._ints(ins[1])]
             return env[ins[0]].mean(axes, keepdim=bool(o.scalar(0, "b")) if o is not None else False)
@@ -268,5 +298,3 @@ class TfliteNet(nn.Module):
             return _act(F.linear(x.reshape(x.shape[0], -1), self._c(ins[1]), bias), o.scalar(0, "b") if o else 0)
         msg = f"unsupported TFLite operator {c}"
         raise NotImplementedError(msg)
-
-

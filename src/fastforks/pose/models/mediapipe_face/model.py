@@ -9,10 +9,12 @@ presence score, `scores` is the detector's.
 
 from __future__ import annotations
 
-
-import torch
+from typing import TYPE_CHECKING, ClassVar
 
 from .blaze import Landmarker, Params
+
+if TYPE_CHECKING:
+    import torch
 
 __all__ = ["RUNNERS", "Params"]
 
@@ -27,7 +29,7 @@ class Portable(Landmarker):
     keypoints = 6
     landmark_size = 256
     landmark_points = 478
-    roi = {"start": 0, "end": 1, "target": 0.0, "scale": 1.5, "shift_y": 0.0}
+    roi: ClassVar[dict[str, float]] = {"start": 0, "end": 1, "target": 0.0, "scale": 1.5, "shift_y": 0.0}
 
     def landmarks(self, crops: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Landmarks `[N, 478, 3]` in crop pixels and the presence probability `[N]`."""

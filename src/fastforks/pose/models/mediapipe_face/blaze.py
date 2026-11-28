@@ -106,7 +106,7 @@ def normalize_radians(a: torch.Tensor) -> torch.Tensor:
     return a - 2 * math.pi * torch.floor((a + math.pi) / (2 * math.pi))
 
 
-def rois(
+def rois(  # noqa: PLR0913
     box: torch.Tensor,
     kp: torch.Tensor,
     shape: tuple[int, int],
@@ -117,7 +117,7 @@ def rois(
     scale: float,
     shift_y: float,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """The landmark crops of detections in the letterbox square: centres `[N, 2]`, sides `[N]`, rotations `[N]` (pixels).
+    """Landmark crops of detections in the letterbox square: centres `[N, 2]`, sides `[N]`, rotations `[N]` (pixels).
 
     `box` `[N, 4]` and `kp` `[N, K, 2]` are 0..1 in the detector's square input; `shape` the image's (H, W).
     DetectionsToRects (rotation from two keypoints) then RectTransformation (shift along the rotated y, `square_long`,
@@ -141,9 +141,7 @@ def rois(
     return centre, wh.max(-1).values * scale, rot
 
 
-def warp(
-    image: torch.Tensor, centre: torch.Tensor, side: torch.Tensor, rot: torch.Tensor, out: int
-) -> torch.Tensor:
+def warp(image: torch.Tensor, centre: torch.Tensor, side: torch.Tensor, rot: torch.Tensor, out: int) -> torch.Tensor:
     """Crops `[N, 3, out, out]` of `image` `[1, 3, H, W]`: squares of `side` px at `centre`, rotated by `rot`.
 
     Bilinear, zero outside the image; output pixel `i` is at `i / out` of the square (OpenCV's `getPerspectiveTransform`
@@ -157,7 +155,7 @@ def warp(
     x = centre[:, 0, None, None] + c * dx - s * dy
     y = centre[:, 1, None, None] + s * dx + c * dy
     grid = torch.stack([x * (2 / (w - 1)) - 1, y * (2 / (h - 1)) - 1], -1)
-    return F.grid_sample(image.expand(len(side), -1, -1, -1), grid.to(image.dtype), "bilinear", "zeros", True)
+    return F.grid_sample(image.expand(len(side), -1, -1, -1), grid.to(image.dtype), "bilinear", "zeros", True)  # noqa: FBT003
 
 
 def letterbox(image: torch.Tensor, size: int) -> torch.Tensor:
@@ -168,9 +166,7 @@ def letterbox(image: torch.Tensor, size: int) -> torch.Tensor:
     return warp(image, centre, centre.new_tensor([side]), centre.new_zeros(1), size)
 
 
-def project(
-    lm: torch.Tensor, centre: torch.Tensor, side: torch.Tensor, rot: torch.Tensor, size: int
-) -> torch.Tensor:
+def project(lm: torch.Tensor, centre: torch.Tensor, side: torch.Tensor, rot: torch.Tensor, size: int) -> torch.Tensor:
     """Landmarks `[N, K, 3]` in crop pixels -> `[N, K, 2]` image pixels (rotated back, scaled by the crop's side)."""
     d = (lm[..., :2] / size - 0.5) * side[:, None, None]
     c, s = rot.cos()[:, None], rot.sin()[:, None]

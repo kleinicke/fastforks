@@ -1,0 +1,61 @@
+schema = 2
+name = "MediaPipe Face Landmarker"
+summary = "MediaPipe Face Landmarker (Google, `face_landmarker.task`): the two-stage face mesh of the MediaPipe Tasks API. BlazeFace (short range, 128 x 128 input, SSD anchors on the stride 8 / 16 maps, weighted NMS) finds the faces with six keypoints; each face is cropped 1.5x its longer side and rotated so the eyes are level; the face-mesh network (256 x 256 crop) returns 468 face landmarks, 10 iris landmarks and a face-presence score. The portable runner reads the bundle's two TFLite graphs and runs them as plain torch operators (no TFLite runtime, ONNX-exportable `module()`); detection, rotated crops and projection follow the Tasks graphs. Landmarks are returned in input pixels (x, y; the network's relative depth is dropped, blendshapes and the facial transform matrix are not part of this port)."
+tier = "stable"
+limitations = ["module() is the landmark network on crops (landmarks in crop pixels and the presence probability); detection, crops and projection stay outside the exported graph.", "x, y only: the relative z, the 52 blendshape scores and the facial transformation matrix of the Tasks API are not returned.", "Short-range detector: faces smaller than about 1/10 of the image side are missed, and the input is one image per call (batch 1)."]
+outputs = ["keypoints", "keypoint_scores", "boxes", "scores"]
+uses = ["tflite"]  # fastforks.shared modules this family imports
+
+[upstream]
+repo = "https://github.com/google-ai-edge/mediapipe"
+commit = "cad7f3ab99ebf175947e40c5252c642612aae927"  # v0.10.21; Tasks graphs face_detector_graph / face_landmarks_detector_graph (calculators, anchors, ROI transforms)
+
+[[upstream.official]]
+repo = "https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker"
+framework = "MediaPipe Tasks (TFLite)"
+reason = "Google's own runtime for the `.task` bundle; the port runs the same two graphs in torch."
+
+[licence]
+code = "Apache-2.0"  # google-ai-edge/mediapipe LICENSE, in LICENSE
+weights = "Apache-2.0"  # face_landmarker.task is published with the Tasks API under the repository's licence
+files = ["LICENSE"]
+training_data = ["unstated"]
+training_note = "Google's own training images (BlazeFace: about 66k geographically diverse photos; face mesh: about 30k mobile-camera photos plus synthetic renders; model cards); not a public dataset"
+evidence = "https://github.com/google-ai-edge/mediapipe/blob/cad7f3ab99ebf175947e40c5252c642612aae927/LICENSE"
+
+[io]
+input = "0-1"  # the runner letterboxes and crops the RGB image itself
+
+[options]
+score_threshold = { default = 0.5, min = 0.0, max = 1.0 }  # minimum detector score (Tasks `min_face_detection_confidence`)
+presence_threshold = { default = 0.5, min = 0.0, max = 1.0 }  # minimum face-presence score (Tasks `min_face_presence_confidence`)
+
+[params]
+
+[modes.portable]
+cuda_dtype = "float16"  # detection decoding, crops and projection stay float32
+
+[modes.kernels]
+status = "none"
+reason = "Not needed: two small depthwise-separable graphs (128 px detector, 256 px mesh) that run in about 3 ms (with a face; 1 ms without) in the portable torch path as CUDA graphs: launch overhead was the cost, there is no kernel a build would replace."
+
+[output]
+label_set = "face-478"
+
+[[papers]]
+title = "Real-time Facial Surface Geometry from Monocular Video on Mobile GPUs"
+url = "https://arxiv.org/abs/1907.06724"
+date = "2019-07-15"
+venue = "arXiv"
+
+[[papers]]
+title = "BlazeFace: Sub-millisecond Neural Face Detection on Mobile GPUs"
+url = "https://arxiv.org/abs/1907.05047"
+date = "2019-07-14"
+venue = "arXiv"
+
+[[variants]]
+id = "mediapipe-face-landmarker"
+revision = 1
+params = {}
+weights = [{ name = "face_landmarker.task", size = 3758596, sha256 = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff", url = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task" }]
