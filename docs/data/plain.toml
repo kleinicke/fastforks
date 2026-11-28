@@ -180,6 +180,7 @@ siglip2 = "Google's SigLIP 2 image encoders (B, L, So400m, g): image features al
 tipsv2 = "Google DeepMind's TIPSv2 image encoders (B, L): image features aligned with text, with patch features meant for dense tasks. Apache-2.0."
 
 # --- multiview
+triposr = "TripoSR (Stability AI and Tripo AI, 2024): a coloured 3D mesh of one object from one photo in under a second (object centred on a plain background). MIT code and weights."
 anysplat = "AnySplat (InternRobotics): 3D Gaussian splats, cameras and depth from unposed images in one pass; saves a 3DGS .ply. MIT."
 depthsplat = "DepthSplat (ETH Zurich / cvg): 3D Gaussian splats and depth from several posed images in one pass; saves a 3DGS .ply. MIT (Small checkpoint)."
 resplat = "ReSplat (ETH Zurich / cvg): 3D Gaussian splats from several posed images, refined by rendering them back; saves a 3DGS .ply. MIT (DL3DV Small), non-commercial (Base)."

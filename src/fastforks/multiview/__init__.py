@@ -19,6 +19,8 @@ matrices with OpenCV axes (x right, y down, z forward); `MultiViewResult.extrins
 `multiview.video_scene(model, "frames/")` poses a video's keyframes in overlapping windows (then `.save_scene`).
 
 Feed-forward splatting models (e.g. `anysplat`) also return `result.gaussians` (`Gaussians`; `.save("scene.ply")`).
+Image-to-3D models (e.g. `triposr`) take one object view and return `result.mesh` (`.save("object.glb")`);
+`multiview.object_view(rgba)` centres the object of an RGBA image (or `alpha=` a matting mask) on grey as they expect.
 """
 
 from fastforks._core.arguments import renamed_attributes
@@ -34,6 +36,7 @@ from fastforks.multiview._api import (
 )
 from fastforks.multiview._fuse import fuse
 from fastforks.multiview._gaussians import Gaussians
+from fastforks.multiview._object import object_view
 from fastforks.multiview._video import keyframes, video_scene
 
 __all__ = [
@@ -46,6 +49,7 @@ __all__ = [
     "list_models",
     "load",
     "model_card",
+    "object_view",
     "unproject",
     "video_scene",
 ]
