@@ -55,6 +55,7 @@ Results: `results/2026-11-27_comfyui_validation*.md`, `results/2026-11-27_comfyu
   - Remove video objects: shadows and reflections stay unless the mask covers them; no learned video inpainter
     (ProPainter, E2FGVI are non-commercial). Relight has no cast shadows or specular light.
 - Commit trailers: some agent commits carry the Opus co-author line instead of the Sonnet line (history only).
+- New models of 2026-11-28 (RT-DETRv4, ZipDepth, EdgeTAM, V-JEPA 2, MM-Grounding-DINO/LLMDet, PP-OCRv6, DocumentFigureClassifier, LVFace): library level only, goldens + speed/memory rows; no ComfyUI node checks yet (V-JEPA 2 `video()` has no clip node). Skipped: Depth Pro 2 (nc, new architecture), SLANeXt, PP-DocLayoutV3.
 
 ## Versus third-party ComfyUI packs (Linux, real ComfyUI, 2026-11-27)
 
