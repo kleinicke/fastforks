@@ -1185,6 +1185,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|
 | clipseg | – | 15.3 | 4.46 | 2.76 | 5.6x | 1.6x | 346 / 404 | 328 / 356 | 335 / 362 |
+| edgetam | 22.0 | 24.7 | 9.33 | 6.94 | 3.2x | 1.3x | 351 / 470 | 126 / 158 | 126 / 156 |
 | efficientvit-sam-l0 | 26.9 | 26.3 | 11.1 | 4.55 | 5.8x | 2.4x | 211 / 232 | 158 / 190 | 164 / 236 |
 | efficientvit-sam-l1 | 30.1 | 29.9 | 14.4 | 5.47 | 5.5x | 2.6x | 260 / 278 | 183 / 234 | 191 / 264 |
 | efficientvit-sam-l2 | 34.4 | 34.4 | 17.8 | 6.54 | 5.3x | 2.7x | 313 / 344 | 209 / 240 | 219 / 292 |
@@ -1203,6 +1204,12 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | sam2.1-hiera-small | 74.8 | 41.8 | 18.8 | 15.6 | 2.7x | 1.2x | 618 / 662 | 318 / 366 | 330 / 386 |
 | sam2.1-hiera-tiny | 66.3 | 38.0 | 16.6 | 13.9 | 2.7x | 1.2x | 577 / 636 | 304 / 382 | 316 / 362 |
 | sam3 | 695 | 254 | 173 | 107 | 2.4x | 1.6x | 2052 / 2124 | 1822 / 1904 | 1900 / 2044 |
+
+### Promptable segmentation, EdgeTAM repo notebooks/images/truck.jpg, 1200x1800
+
+| model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
+|---|---|---|---|---|---|---|---|---|---|
+| edgetam | 48.5 | 39.0 | 11.3 | 7.01 | 5.6x | 1.6x | 351 / 470 | 142 / 158 | 142 / 156 |
 
 ### Detection, synthetic, 800x1344
 
@@ -1861,6 +1868,7 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | pidinet | 0.28 | 0.16 | 0.17 (1024x1024) | 0.06 | 0.01 | 0.62 (1024x1024) |
 | teed | 0.13 | 0.16 | 0.16 (1024x1024) | 0.08 | 0.01 | 0.44 (1024x1024) |
 | clipseg | 3.05 | 4.93 | 4.54 | 0.02 | 0.29 | 0.24 |
+| edgetam | 0.26 | 0.32 | 0.29† | 0.03 | 0.01† | 0.01† |
 | efficientvit-sam-l0 | 0.35 | 1.36 | 0.81 | 0.82 | 0.74 | 0.24 |
 | efficientvit-sam-l1 | 0.31 | 0.86 | 0.90 | 0.03 | 0.67 | 0.23 |
 | efficientvit-sam-l2 | 0.39 | 0.93 | 1.00 | 0.04 | 0.67 | 0.24 |

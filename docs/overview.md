@@ -353,7 +353,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 ## Promptable segmentation
 
-19 models; size 1024x1024.
+20 models; size 1024x1024.
 
 - Fastest: [`clipseg`](models/promptable_segmentation.md#clipseg-text-prompted-segmentation-clip-b16) (2.8 ms).
 - Fastest commercially usable: [`clipseg`](models/promptable_segmentation.md#clipseg-text-prompted-segmentation-clip-b16) (2.8 ms).
@@ -364,6 +364,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`efficientvit-sam-l0`](models/promptable_segmentation.md#efficientvit-sam) | yes | 26.3 (1024x1024) | 11.1 | 4.5 | 5.8x vs original (1024x1024) | 164 |
 | [`efficientvit-sam-l1`](models/promptable_segmentation.md#efficientvit-sam) | yes | 29.9 (1024x1024) | 14.4 | 5.5 | 5.5x vs original (1024x1024) | 191 |
 | [`efficientvit-sam-l2`](models/promptable_segmentation.md#efficientvit-sam) | yes | 34.4 (1024x1024) | 17.8 | 6.5 | 5.3x vs original (1024x1024) | 219 |
+| [`edgetam`](models/promptable_segmentation.md#edgetam) | yes | 22.0 (1024x1024) | 9.3 | 6.9 | 3.2x vs original (1024x1024) | 126 |
 | [`mobile-sam`](models/promptable_segmentation.md#mobilesam) | yes | 23.5 (1024x1024) | 10.5 | 7.2 | 3.3x vs original (1024x1024) | 203 |
 | [`efficientvit-sam-xl0`](models/promptable_segmentation.md#efficientvit-sam) | yes | 28.2 (1024x1024) | 19.0 | 9.7 | 2.9x vs original (1024x1024) | 401 |
 | [`sam2.1-hiera-tiny`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 38.0 (1024x1024) | 16.6 | 13.9 | 2.7x vs original (1024x1024) | 316 |
