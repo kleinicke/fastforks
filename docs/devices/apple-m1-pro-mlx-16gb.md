@@ -27,7 +27,7 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`aanet-sceneflow`](../models/stereo.md#aanet) | 692 | 492 | – | – | – | 1362 | – |
 | [`bridgedepth-rvc-pretrain`](../models/stereo.md#bridgedepth) | 4192 | 3179 | unsupported | – | – | 2555 | – |
 | [`bridgedepth-sf`](../models/stereo.md#bridgedepth) | 4973 | 3977 | – | – | – | 2650 | – |
-| [`c-fast-foundationstereo`](../models/stereo.md#c_foundationstereo) | 4565 | 2737 | – | – | – | 2858 | – |
+| [`c-fast-foundationstereo`](../models/stereo.md#c_foundationstereo) | 3743 | 2678 | – | – | – | 2934 | – |
 | [`c-foundationstereo-s`](../models/stereo.md#c_foundationstereo) | 25387 | 16385 | – | – | – | 4151 | – |
 | [`cas-gwcnet-c-sceneflow`](../models/stereo.md#cas_gwcnet) | 4902 | 2459 | – | – | – | 4587 | – |
 | [`cas-gwcnet-gc-sceneflow`](../models/stereo.md#cas_gwcnet) | 5559 | 3039 | unsupported | – | – | 7831 | – |
@@ -45,7 +45,7 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`fast-acvnet-plus-kitti15`](../models/stereo.md#fast_acvnet) | 456 | 408 | unsupported | – | – | 1400 | – |
 | [`fast-acvnet-plus-sceneflow`](../models/stereo.md#fast_acvnet) | 455 | 408 | unsupported | – | – | 1395 | – |
 | [`fast-acvnet-sceneflow`](../models/stereo.md#fast_acvnet) | 382 | 338 | unsupported | – | – | 1217 | – |
-| [`fast-foundationstereo`](../models/stereo.md#c_foundationstereo) | 4326 | 2875 | unsupported | – | – | 2829 | – |
+| [`fast-foundationstereo`](../models/stereo.md#c_foundationstereo) | 3669 | 2832 | unsupported | – | – | 3180 | – |
 | [`foundationstereo-vit-l`](../models/stereo.md#foundationstereo) | 29074 | 19482 | – | – | – | 5269 | – |
 | [`foundationstereo-vit-s`](../models/stereo.md#foundationstereo) | 22851 | 15074 | – | 17814 | 0.8x | 4151 | 4613 |
 | [`great-igev-eth3d`](../models/stereo.md#great_igev) | 7350 | 5732 | unsupported | – | – | 2890 | – |
