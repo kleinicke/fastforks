@@ -153,6 +153,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - Mask2Former: `mask2former-swinl-ade20k [non-commercial]`
   - OneFormer: `oneformer-swinl-ade20k`
   - Sapiens segmentation: `sapiens-seg-0.3b-goliath [non-commercial]`, `sapiens-seg-1b-goliath [non-commercial]`
+  - Sapiens2 segmentation: `sapiens2-seg-0.4b [licence unclear]`, `sapiens2-seg-1b [licence unclear]`
   - SegFormer: `segformer-b0-ade20k [non-commercial]`, `segformer-b2-clothes [non-commercial]`, `segformer-b5-ade20k [non-commercial]`, `segformer-b5-face-parsing [non-commercial]`
   - SegNeXt: `segnext-mscan-b-ade20k`, `segnext-mscan-l-ade20k`, `segnext-mscan-s-ade20k`, `segnext-mscan-t-ade20k`
 - **Parse clothes / face**:
