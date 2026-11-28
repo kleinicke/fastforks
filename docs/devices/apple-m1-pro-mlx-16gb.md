@@ -143,7 +143,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`pointdit-l-512`](../models/depth.md#pointdit) | 954 | 794 | – | – | – | – | 2144 | – |
 | [`prompt-depth-anything-l`](../models/depth.md#prompt_depth_anything) | 1342 | 1006 | – | unsupported | – | – | 2353 | – |
 | [`prompt-depth-anything-s`](../models/depth.md#prompt_depth_anything) | 196 | 151 | – | unsupported | – | – | 847 | – |
-| [`stablenormal-turbo`](../models/depth.md#stablenormal) | 3589 | 2299 | – | unsupported | – | – | 8683 | – |
+| [`stablenormal-turbo`](../models/depth.md#stablenormal) | 2715 | 1457 | – | unsupported | – | – | 8667 | – |
 | [`unidepth-v2-vitl14`](../models/depth.md#unidepth_v2) | 1254 | 1173 | – | – | – | – | 1825 | – |
 | [`unik3d-vitl`](../models/depth.md#unik3d) | 1266 | 935 | – | unsupported | – | – | 1948 | – |
 | [`video-depth-anything-metric-s`](../models/depth.md#video_depth_anything) | 578 | 478 | – | unsupported | – | – | 1418 | – |

@@ -143,7 +143,7 @@ def unet_config(sd: Mapping[str, Any], heads: tuple[int, ...]) -> dict[str, Any]
     n = _count(sd, "down_blocks.")
     return {
         "cin": int(sd["conv_in.weight"].shape[1]),
-        "cout": int(sd["conv_out.weight"].shape[0]),
+        "cout": int(sd["conv_out.weight"].shape[0]) if "conv_out.weight" in sd else 0,  # 0: a ControlNet encoder
         "channels": [int(sd[f"down_blocks.{i}.resnets.0.conv1.weight"].shape[0]) for i in range(n)],
         "heads": list(heads),
         "down_attn": [f"down_blocks.{i}.attentions.0.norm.weight" in sd for i in range(n)],
@@ -162,7 +162,7 @@ def _up_blocks(o: _Out, sd: Mapping[str, Any], cfg: Mapping[str, Any], p: str, t
             _resnet(o, sd, f"{b}.resnets.{j}", temb=True)
             if cfg["up_attn"][i]:
                 _transformer(o, sd, f"{b}.attentions.{j}", cfg["heads"][n - 1 - i], text)
-        if i < n - 1:
+        if i < n - 1 and cfg["up_layers"]:
             _conv(o, sd, f"{b}.upsamplers.0.conv", f"{b}.up")
 
 
@@ -570,6 +570,7 @@ class Vae(Net):
 
 # Loading.
 
+CONTROL = "controlnet."  # key prefix of a ControlNet encoder next to the UNet
 HEADS = (5, 10, 20, 20)  # SD2's attention heads per down block (head dim 64)
 
 
@@ -578,6 +579,24 @@ def load(ctx: Any, prompt: list[int], heads: tuple[int, ...] = HEADS) -> tuple[U
 
     Converted once (`convert_cached`; a miss runs the text encoder with PyTorch on the CPU), then read from the cache.
     """
+    unet, vae, _ = _load(ctx, prompt, heads, None)
+    return unet, vae
+
+
+def load_control(
+    ctx: Any, prompt: list[int], control_file: int, heads: tuple[int, ...] = HEADS
+) -> tuple[Unet, Vae, Unet]:
+    """`load`, plus a ControlNet encoder (a UNet without up blocks; file `control_file`, prefix `controlnet.`)."""
+    unet, vae, control = _load(ctx, prompt, heads, control_file)
+    if control is None:
+        msg = "the ControlNet encoder was not loaded"
+        raise RuntimeError(msg)
+    return unet, vae, control
+
+
+def _load(
+    ctx: Any, prompt: list[int], heads: tuple[int, ...], control_file: int | None
+) -> tuple[Unet, Vae, Unet | None]:
     from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - the cache module
 
     def build() -> tuple[dict[str, mx.array], dict[str, Any]]:
@@ -586,16 +605,22 @@ def load(ctx: Any, prompt: list[int], heads: tuple[int, ...] = HEADS) -> tuple[U
         text = text_states(ctx, prompt)
         usd = ctx.state_dict(0, strip="")
         arrays = prepare_unet(usd, heads, text).arrays
-        ucfg = unet_config(usd, heads)
+        cfg: dict[str, Any] = {"unet": unet_config(usd, heads)}
         del usd
         vsd = {old_attention_names(k): v for k, v in ctx.state_dict(1, strip="").items()}
         arrays |= prepare_vae(vsd).arrays
-        return arrays, {"unet": ucfg, "vae": vae_config(vsd), "prompt": list(prompt)}
+        cfg |= {"vae": vae_config(vsd), "prompt": list(prompt)}
+        if control_file is not None:
+            csd = ctx.state_dict(control_file, strip="")
+            arrays |= prepare_unet(csd, heads, text, CONTROL).arrays
+            cfg["control"] = unet_config(csd, heads)
+        return arrays, cfg
 
-    tag = f"{LAYOUT}-p{len(prompt)}-h{'.'.join(map(str, heads))}"
+    tag = f"{LAYOUT}-p{len(prompt)}-h{'.'.join(map(str, heads))}" + ("" if control_file is None else "-ctl")
     conv = convert_cached(ctx, tag, build, dtype=ctx.dtype, sources=(_SOURCE,))
     dtype = mx.float16 if ctx.dtype == "float16" else mx.float32
-    return Unet(conv.arrays, conv.config["unet"], dtype), Vae(conv.arrays, conv.config["vae"], dtype)
+    control = None if control_file is None else Unet(conv.arrays, conv.config["control"], dtype, CONTROL)
+    return Unet(conv.arrays, conv.config["unet"], dtype), Vae(conv.arrays, conv.config["vae"], dtype), control
 
 
 _SOURCE = Path(__file__)  # the conversion code: its hash joins the cache key
