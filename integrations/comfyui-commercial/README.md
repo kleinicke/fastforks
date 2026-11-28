@@ -41,7 +41,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
 
 - **Depth**:
   - Depth Anything 3: `da3metric-large`, `da3mono-large`
-  - Depth Anything V2: `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-s`, `distill-any-depth-b`, `distill-any-depth-s`
+  - Depth Anything V2: `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-s`, `distill-any-depth-s`
   - DepthFM: `depthfm-v1`
   - Marigold: `marigold-depth-v1-1`
   - Marigold V2: `marigold-v2-depth`
@@ -253,9 +253,9 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - MapAnything: `mapanything-apache`
   - TripoSR: `triposr`
 - **Depth completion**:
-  - Any2Full: `any2full-b`, `any2full-l`, `any2full-s`
+  - Any2Full: `any2full-s`
   - LingBot-Depth: `lingbot-depth`, `lingbot-depth-dc`
-  - Prompt Depth Anything: `prompt-depth-anything-l`, `prompt-depth-anything-s`
+  - Prompt Depth Anything: `prompt-depth-anything-s`
 - **Register point clouds**: no model (it matches geometric features and refines with ICP)
 - **Hand-eye calibration**: no model (it solves the transform from the poses)
 - **Track camera, RGB-D odometry**:
@@ -455,7 +455,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - TIPSv2: `tipsv2-b14`, `tipsv2-l14`
 - **Refocus photo**:
   - Depth Anything 3: `da3metric-large`, `da3mono-large`
-  - Depth Anything V2: `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-s`, `distill-any-depth-b`, `distill-any-depth-s`
+  - Depth Anything V2: `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-s`, `distill-any-depth-s`
   - DepthFM: `depthfm-v1`
   - Marigold: `marigold-depth-v1-1`
   - Marigold V2: `marigold-v2-depth`

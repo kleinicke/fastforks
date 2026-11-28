@@ -19,9 +19,9 @@ repo = "https://github.com/Robbyant/lingbot-map"
 commit = "b9dd1b1"
 
 [licence]
-code = "Apache-2.0"
+code = "Apache-2.0 AND LicenseRef-VGGT"
 weights = "Apache-2.0"  # the Hugging Face repo states no licence of its own: the code licence applies
-files = ["LICENSE"]
+files = ["LICENSE", "LICENSE-VGGT"]
 training_data = ["unstated"]
 training_note = "Per the README: a stage-1 bidirectional (VGGT-style) checkpoint, then streaming training; datasets are not listed"
 evidence = "https://github.com/Robbyant/lingbot-map/blob/b9dd1b1/LICENSE.txt and https://huggingface.co/robbyant/lingbot-map (no licence field)"

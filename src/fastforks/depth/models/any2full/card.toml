@@ -55,11 +55,13 @@ weights = [{ name = "Any2Full_vits.pth.tar", size = 204095660, sha256 = "c797e3b
 [[variants]]
 id = "any2full-b"
 revision = 1
+licence = { weights = "CC-BY-NC-4.0", training_note = "Keeps the Depth Anything V2 Base backbone and head (CC-BY-NC-4.0) frozen, so the weights are derived and non-commercial; the Apache-2.0 tag on the hub card does not relicense them" }
 params = { arch = "vitb" }
 weights = [{ name = "Any2Full_vitb.pth.tar", size = 801227756, sha256 = "5afd2519e061c809d156306e72c25aadcb39cda2d0fc3f7bf63df49a2e9ea7ff", url = "https://huggingface.co/zhiyuandaily/Any2Full/resolve/5c8271e2e38b55abc2fc2292c9d390ed3b443507/checkpoints/Any2Full_vitb.pth.tar" }]
 
 [[variants]]
 id = "any2full-l"
 revision = 1
+licence = { weights = "CC-BY-NC-4.0", training_note = "Keeps the Depth Anything V2 Large backbone and head (CC-BY-NC-4.0) frozen, so the weights are derived and non-commercial; the Apache-2.0 tag on the hub card does not relicense them" }
 params = { arch = "vitl" }
 weights = [{ name = "Any2Full_vitl.pth.tar", size = 2069029116, sha256 = "ea2809c9c490bdf37292f55e773fc5a935bcfc024cbd1eee6268b3ee3b744b41", url = "https://huggingface.co/zhiyuandaily/Any2Full/resolve/5c8271e2e38b55abc2fc2292c9d390ed3b443507/checkpoints/Any2Full_vitl.pth.tar" }]
