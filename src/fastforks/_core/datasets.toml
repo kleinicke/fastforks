@@ -532,3 +532,9 @@ name = "Glint360K (InsightFace: 17.1 M face images of 360k identities)"
 licence = "LicenseRef-noncommercial"  # "The Glint360K dataset (and the models trained with this dataset) are available for non-commercial research purposes only." (read 2026-11-28)
 commercial = "no"
 url = "https://github.com/deepinsight/insightface/blob/master/recognition/partial_fc/README.md"
+
+[finepdfs-figures]
+name = "Figures of the FinePDFs documents (Hugging Face HuggingFaceFW/finepdfs), labelled by docling-project; the base network was ImageNet-1k pretrained"
+licence = "ODC-By-1.0"  # HuggingFaceFW/finepdfs card; the figure labels themselves are not described further
+commercial = "yes"
+url = "https://huggingface.co/datasets/HuggingFaceFW/finepdfs"

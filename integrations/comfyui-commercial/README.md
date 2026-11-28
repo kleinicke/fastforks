@@ -115,6 +115,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - DeiT: `deit_base_patch16_224.fb_in1k`
   - DenseNet: `densenet121.tv_in1k`
   - DINOv2 linear: `dinov2_vitl14_lc`
+  - Docling DocumentFigureClassifier v2.5: `docling-figure-classifier-v2.5`
   - EfficientFormer: `efficientformer_l1.snap_dist_in1k`, `efficientformer_l3.snap_dist_in1k`, `efficientformer_l7.snap_dist_in1k`
   - EfficientFormerV2: `efficientformerv2_l.snap_dist_in1k`, `efficientformerv2_s0.snap_dist_in1k`, `efficientformerv2_s1.snap_dist_in1k`, `efficientformerv2_s2.snap_dist_in1k`
   - EfficientNet: `efficientnet_b0.tv_in1k`, `efficientnet_b4.tv_in1k`

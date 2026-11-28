@@ -8,8 +8,8 @@ transformed as the card's `[io]` says with torchvision's tensor ops (antialiased
 float image, clamped to [0, 1] after bicubic, centre crop, normalisation): the network is what the golden checks;
 PIL vs tensor resizing is measured by the ImageNet accuracy runs instead. The WD taggers are built as their reference
 script does (`timm.create_model("hf-hub:SmilingWolf/<id>@<revision>")`, white square canvas, BGR input). The Falconsai
-NSFW ViT is the original `transformers` `ViTForImageClassification` at the card's revision (transformers on
-`PYTHONPATH`; the image stretched to 224 x 224 as its `ViTImageProcessor`).
+NSFW ViT and the docling figure classifier are the original `transformers` models at the card's revision (transformers
+on `PYTHONPATH`; the image stretched to 224 x 224 as their processors).
 
     FASTFORKS_GOLDEN_PATH=... python tools/golden/libnet_classification.py [FAMILY | REF ...]
 
@@ -124,10 +124,11 @@ def reference(card: Card, variant: Variant) -> tuple[torch.nn.Module, str, str]:
         rev = (variant.weights[0].url or "").split("/resolve/")[1].split("/")[0]
         hub, version = _timm(f"hf-hub:SmilingWolf/{variant.id}@{rev}"), _version("timm")
         net = _Bgr(hub)
-    elif card.family == "nsfw_vit":  # the original transformers model at the card's revision
-        import transformers  # noqa: PLC0415 - only for this family
+    elif card.family in {"nsfw_vit", "document_figure"}:  # the original transformers model at the card's revision
+        import transformers  # noqa: PLC0415 - only for these families
 
-        hf = transformers.ViTForImageClassification.from_pretrained(
+        cls = {"nsfw_vit": "ViTForImageClassification", "document_figure": "EfficientNetForImageClassification"}
+        hf = getattr(transformers, cls[card.family]).from_pretrained(
             card.upstream.removeprefix("https://huggingface.co/"), revision=card.upstream_commit
         )
         net, version = _Logits(hf), transformers.__version__

@@ -1,0 +1,65 @@
+schema = 2
+name = "Docling DocumentFigureClassifier v2.5"
+summary = "docling's classifier for figures cut out of documents: EfficientNet-B0 fine-tuned on FinePDFs figures into 26 classes (charts, tables, logos, signatures, maps, QR codes, ...)."
+tier = "stable"
+outputs = ["logits"]
+uses = ["libnet"]  # fastforks.shared modules this family imports
+limitations = [
+  "The classes are rough: the card reports 0.91 accuracy but only 0.69 balanced accuracy on its held-out FinePDFs split (rare classes such as calendar, crossword puzzle or stamp have recall below 0.45).",
+  "The image is stretched to 224 x 224 without keeping its aspect ratio, as the original pipeline does.",
+]
+
+[upstream]
+repo = "https://huggingface.co/docling-project/DocumentFigureClassifier-v2.5"
+commit = "f859dfbff5c9916cd996942d4b0db7fa25808220"  # `EfficientNetForImageClassification` (transformers); built as timm's tf_efficientnet_b0
+
+[licence]
+code = "Apache-2.0"  # timm (the network) and transformers (the original)
+weights = "MIT"  # the Hugging Face model card
+files = []  # no vendored code: the architecture is timm's own module
+training_data = ["imagenet-1k", "finepdfs-figures"]
+evidence = "https://huggingface.co/docling-project/DocumentFigureClassifier-v2.5/blob/f859dfbff5c9916cd996942d4b0db7fa25808220/README.md"
+
+[io]
+# Size: any H x W >= 1: the image is resized to 224 x 224 (the card's torchvision `Resize((224, 224))`, bilinear, mean /
+# std of its `preprocessor_config.json`, no crop).
+input = "mean_std"
+resize = 224
+stretch = true
+interpolation = "bilinear"
+mean = [0.485, 0.456, 0.406]
+std = [0.47853944, 0.4732864, 0.47434163]
+
+[params]
+library = "timm"
+arch = "tf_efficientnet_b0"
+
+[modes.portable]
+mlx_dtypes = ["float32", "float16"]
+cuda_dtype = "float16"
+mps_dtypes = ["float32", "float16"]
+
+[modes.kernels]
+mlx_kernels = ["graph_mlx"]
+mlx_dtypes = ["float32", "float16"]
+kernels = ["cudnn_hacc", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3"]
+
+[output]
+label_set = "document-figure-26"
+
+[[papers]]
+title = "DocumentFigureClassifier-v2.5"
+url = "https://huggingface.co/docling-project/DocumentFigureClassifier-v2.5"
+date = "2026-03-23"
+venue = "Model card"
+
+[[papers]]
+title = "EfficientNet: Rethinking Model Scaling for Convolutional Neural Networks"
+url = "https://arxiv.org/abs/1905.11946"
+date = "2019-05-28"
+venue = "ICML 2019"
+
+[[variants]]
+id = "docling-figure-classifier-v2.5"
+revision = 1
+weights = [{ name = "docling-figure-classifier-v2.5.safetensors", size = 16378200, sha256 = "6bf1e44d6bce316dcade6eb9929d8f8d23b6e8d9d29062b3b4011cff87c7c3cd", url = "https://huggingface.co/docling-project/DocumentFigureClassifier-v2.5/resolve/f859dfbff5c9916cd996942d4b0db7fa25808220/model.safetensors" }]
