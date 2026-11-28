@@ -7144,6 +7144,13 @@
    }
   },
   "marigold-depth-v1-1@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable"
+   },
    "mlx_default": [
     "portable",
     "float16"
