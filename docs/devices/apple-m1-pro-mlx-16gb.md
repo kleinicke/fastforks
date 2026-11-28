@@ -139,8 +139,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`moge-2-vits-normal`](../models/depth.md#moge) | 372 | 282 | – | unsupported | – | – | 1250 | – |
 | [`moge-3-vitl`](../models/depth.md#moge) | 2879 | 2543 | – | unsupported | – | – | 2566 | – |
 | [`omni-dc`](../models/depth.md#omni_dc) | 3609 | 3352 | – | unsupported | – | – | 5336 | – |
-| [`pointdit-b-512`](../models/depth.md#pointdit) | 309 | 265 | – | – | – | – | 994 | – |
-| [`pointdit-l-512`](../models/depth.md#pointdit) | 957 | 796 | – | – | – | – | 2144 | – |
+| [`pointdit-b-512`](../models/depth.md#pointdit) | 309 | 264 | – | – | – | – | 954 | – |
+| [`pointdit-l-512`](../models/depth.md#pointdit) | 954 | 794 | – | – | – | – | 2144 | – |
 | [`prompt-depth-anything-l`](../models/depth.md#prompt_depth_anything) | 1342 | 1006 | – | unsupported | – | – | 2353 | – |
 | [`prompt-depth-anything-s`](../models/depth.md#prompt_depth_anything) | 196 | 151 | – | unsupported | – | – | 847 | – |
 | [`stablenormal-turbo`](../models/depth.md#stablenormal) | 3589 | 2299 | – | unsupported | – | – | 8683 | – |
