@@ -71,7 +71,7 @@ class _Conv(mlx_conv.Conv):
     `LearnableAffineBlock` after it (`s x + b`); `pre`: the one before it (`a x + c`, a dense convolution only).
     """
 
-    def __init__(  # noqa: PLR0913, C901
+    def __init__(  # noqa: PLR0913
         self,
         layer: Any,  # noqa: ANN401 - torch modules
         dtype: mx.Dtype,
@@ -238,7 +238,8 @@ def _hg_stem(stem: Any, dtype: mx.Dtype) -> Callable[[mx.array], mx.array]:  # n
         h, w = x.shape[1:3]
         x2 = s2b(mx.pad(s2a(xp), pad))
         x1 = mx.maximum(
-            mx.maximum(xp[:, :h, :w], xp[:, 1 : h + 1, :w]), mx.maximum(xp[:, :h, 1 : w + 1], xp[:, 1 : h + 1, 1 : w + 1])
+            mx.maximum(xp[:, :h, :w], xp[:, 1 : h + 1, :w]),
+            mx.maximum(xp[:, :h, 1 : w + 1], xp[:, 1 : h + 1, 1 : w + 1]),
         )
         return s4(s3(mx.concatenate([x1, x2], axis=-1)))
 
@@ -307,9 +308,7 @@ def _intra(block: Any, dtype: mx.Dtype, s: float) -> Callable[[mx.array], mx.arr
     b = 1 / s
     reduce = _Conv(block.reduce, dtype, bscale=b)
     ret = _Conv(block.ret, dtype, bn=block.bn, bscale=b)
-    sets = [
-        tuple(_Conv(getattr(block, f"{p}{k}"), dtype, bscale=b) for p in ("c", "v", "q")) for k in (7, 5, 3)
-    ]
+    sets = [tuple(_Conv(getattr(block, f"{p}{k}"), dtype, bscale=b) for p in ("c", "v", "q")) for k in (7, 5, 3)]
 
     def run(x: mx.array) -> mx.array:
         y = reduce(x)
@@ -320,7 +319,7 @@ def _intra(block: Any, dtype: mx.Dtype, s: float) -> Callable[[mx.array], mx.arr
     return run
 
 
-def _neck(net: Any, dtype: mx.Dtype, s: float) -> Callable[[list[mx.array]], mx.array]:  # noqa: ANN401, C901 - torch module
+def _neck(net: Any, dtype: mx.Dtype, s: float) -> Callable[[list[mx.array]], mx.array]:  # noqa: ANN401 - torch module
     if type(net).__name__ == "RSEFPN":
         ins = [_rse_layer(m, dtype) for m in net.ins_conv]
         inp = [_rse_layer(m, dtype) for m in net.inp_conv]
