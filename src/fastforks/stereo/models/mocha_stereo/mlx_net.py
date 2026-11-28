@@ -190,7 +190,7 @@ class MlxMocha(MlxIgevBase):
         self.depth, self.radius, self.levels = net.args.max_disp // 4, net.args.corr_radius, net.args.corr_levels
         w = bl.Weights(self.dtype)
         f = net.feature
-        self.trunk = {
+        self.trunk: dict[str, Any] = {
             "stem": w.conv(f.conv_stem, f.bn1),
             "blocks": _blocks(w, f),
             "up": [w.conv2x(m) for m in (f.deconv32_16, f.deconv16_8, f.deconv8_4)],
@@ -240,7 +240,7 @@ class MlxMocha(MlxIgevBase):
             mog = (w.conv(g.m.Q), w.conv(g.m.R)) if g.conv_it.in_channels == 2 * g.conv_it.out_channels else None
             self.lstm.append(((w4, mx.zeros((4 * o,), self.dtype), 1, 1), mog))
         r = net.REMP
-        self.remp = {
+        self.remp: dict[str, Any] = {
             "c1": w.conv(r.conv1[0], r.conv1[1]),
             "c2": w.conv(r.conv2[0], r.conv2[1]),
             "start": _rconv(w, r.conv_start),
