@@ -538,3 +538,9 @@ name = "Figures of the FinePDFs documents (Hugging Face HuggingFaceFW/finepdfs),
 licence = "ODC-By-1.0"  # HuggingFaceFW/finepdfs card; the figure labels themselves are not described further
 commercial = "yes"
 url = "https://huggingface.co/datasets/HuggingFaceFW/finepdfs"
+
+[cellpose-sam-train]
+name = "Cellpose-SAM training set: Cellpose (cyto2, nuclei), TissueNet, LIVECell, Omnipose, DeepBacs, YeaZ and the NeurIPS 2022 cell-segmentation challenge (Ma et al. 2024); the encoder was initialised from SAM (SA-1B)"
+licence = "LicenseRef-noncommercial"  # mixed: LIVECell CC-BY-NC-4.0, TissueNet non-commercial, the Cellpose dataset non-commercial (cellpose.org); dataset list from repos/cellpose paper/neurips/figures.py (read 2026-11-28)
+commercial = "no"
+url = "https://www.biorxiv.org/content/10.1101/2025.04.28.651001"

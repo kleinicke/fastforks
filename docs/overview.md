@@ -384,7 +384,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 ## Detection
 
-60 models; size 800x1344.
+61 models; size 800x1344.
 
 - Fastest: [`yolox-tiny`](models/detection.md#yolox-tiny--s--m--l--x) (1.8 ms).
 - Fastest commercially usable: [`yolox-tiny`](models/detection.md#yolox-tiny--s--m--l--x) (1.8 ms).
@@ -447,6 +447,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`owlv2-l14`](models/detection.md#owlv2-open-vocabulary-clip-b16-and-l14) | yes | 211.7 (800x1344) | 154.3 | 109.7 | 1.9x vs original (800x1344) | 1027 |
 | [`llmdet-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 849.2 (800x1344) | 450.5 | 343.4 | 2.5x vs original (800x1344) | 2484 |
 | [`mm-grounding-dino-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 849.1 (800x1344) | 451.8 | 343.6 | 2.5x vs original (800x1344) | 2484 |
+| [`cellpose-sam`](models/detection.md#cellpose-sam) | yes | – | – | – | – | – |
 | [`rtdetrv4-l-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | – | – | – | – | – |
 | [`rtdetrv4-m-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | – | – | – | – | – |
 | [`rtdetrv4-s-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | – | – | – | – | – |

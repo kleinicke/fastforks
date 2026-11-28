@@ -1,0 +1,385 @@
+"""Cellpose-SAM runner: upstream `CellposeModel.eval` for one 2D image, default settings, post-processing in torch.
+
+Pre-processing as `transforms.normalize_img`: each channel to its 1st / 99th percentile (`normalize99`; on a channel
+subsampled to ~224 x 224 steps when it has more than 224^3 pixels), constant channels to 0. An image whose three
+channels are equal (a gray image given as RGB) keeps only the first, as upstream's single-channel input. Padding
+(`get_pad_yx`: 8 px + to a multiple of 16, at least 256) and 256 x 256 tiles with 10 % overlap (`make_tiles`), 8
+tiles per network call, blended with the sigmoid taper (`average_tiles`), as `core.run_net`.
+
+Masks as `dynamics.compute_masks` + `utils.fill_holes_and_remove_small_masks`: 200 Euler steps of the foreground
+pixels (cell-probability logit > `cellprob_threshold`) along the flows (bilinear `grid_sample`), a histogram of the end
+points, seeds at its 5 x 5 maxima with more than 10 points, each grown 5 times in an 11 x 11 window over bins with
+more than 2 points; masks larger than 40 % of the image are dropped. Flow QC (`remove_bad_flow_masks`): the flows of
+each mask from the heat diffusion of `masks_to_flows_gpu` (centre: the mask pixel nearest its mean) against the
+network's; masks with a mean squared error above `flow_threshold` are dropped. Then masks smaller than `min_size`
+pixels are dropped, holes filled (`fill_voids`: background not 4-connected to the box border), small masks dropped
+again. Labels are numbered in raster order of first appearance (`fastremap.renumber`), so the order-dependent
+hole filling of nested masks and the stable seed order match upstream.
+
+Each mask is one instance: `scores` the mean cell probability over the mask, `labels` 0 (`cell`), `boxes` its pixel
+extent. Not ported: the diameter rescale, test-time augmentation, 3D and stitching.
+
+`portable`: plain PyTorch (the shared SAM attention), float32, float16 or bfloat16 network; flows float32.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+
+from fastforks._core.checkpoint import load_strict
+from fastforks.detection._runner import Forward, Runner
+
+from .net import TILE, CellposeSAM
+
+if TYPE_CHECKING:
+    from fastforks.detection._runner import Context
+
+BATCH = 8  # fixed: upstream eval batch_size (tiles per network call)
+OVERLAP = 0.1  # fixed: upstream tile_overlap
+NITER = 200  # fixed: upstream niter (no diameter rescale)
+MAX_SIZE_FRACTION = 0.4  # fixed: upstream max_size_fraction
+FILL_CHUNK = 1 << 24  # crop pixels per hole-filling pass
+SEED_MIN = 10  # fixed: upstream get_masks_torch, end points of a seed bin
+GROW_MIN = 2  # fixed: upstream get_masks_torch, end points of a bin a seed grows into
+QC_FLOAT64_MAX = 4e7  # fixed: upstream masks_to_flows_gpu uses float32 above this many pixels
+
+
+@dataclass(frozen=True)
+class Params:
+    """Card `[options]` (upstream `eval` arguments)."""
+
+    flow_threshold: float  # max mean squared flow error of a mask; 0: no flow QC
+    cellprob_threshold: float  # foreground: cell-probability logit above this
+    min_size: int  # masks with fewer pixels are dropped; 0: none
+    score_threshold: float  # minimum mean cell probability of a mask
+
+
+def normalize(image: torch.Tensor) -> torch.Tensor:
+    """`[3, H, W]` in `[0, 1]` -> each channel to its 1st / 99th percentile (upstream `normalize_img`), float32."""
+    x = image.float()
+    if torch.equal(x[0], x[1]) and torch.equal(x[0], x[2]):  # gray: upstream's 1-channel input
+        x = torch.cat([x[:1], torch.zeros_like(x[1:])])
+    h, w = x.shape[-2:]
+    s = x[:, :: max(1, h // 224), :: max(1, w // 224)] if h * w > 224**3 else x
+    q = torch.tensor([0.01, 0.99], device=x.device)
+    lo, hi = torch.stack([torch.quantile(c.flatten(), q) for c in s]).T[..., None, None]
+    return torch.where(hi - lo > 1e-3 / 255, (x - lo) / (hi - lo), 0.0)  # upstream: > 1e-3 in 0..255 units
+
+
+def pads(n: int) -> tuple[int, int]:
+    """Upstream `get_pad_yx(div=16, extra=1, min_size=256)` along one axis."""
+    extra = 16 * math.ceil(n / 16) - n if n >= TILE else max(0, TILE - n - 16)
+    return 8 + extra // 2, 8 + extra - extra // 2
+
+
+def starts(n: int) -> list[int]:
+    """Tile starts along a padded axis (upstream `make_tiles`, no augmentation)."""
+    k = 1 if n <= TILE else math.ceil((1.0 + 2 * OVERLAP) * n / TILE)
+    return np.linspace(0, n - TILE, k).astype(int).tolist()
+
+
+def taper(device: torch.device) -> torch.Tensor:
+    """Upstream `_taper_mask(256, 256)`: `[256, 256]` float32."""
+    xm = (torch.arange(TILE, dtype=torch.float64) - (TILE - 1) / 2).abs()
+    m = 1 / (1 + torch.exp((xm - (TILE / 2 - 20)) / 7.5))
+    return (m[:, None] * m[None]).float().to(device)
+
+
+def renumber(m: torch.Tensor) -> torch.Tensor:
+    """Labels `1 .. K` for the nonzero labels of `m` in raster order of first appearance (`fastremap.renumber`)."""
+    u, inv = torch.unique(m, return_inverse=True)
+    idx = inv.view(-1)
+    first = torch.full(u.shape, idx.numel(), device=m.device).scatter_reduce_(
+        0, idx, torch.arange(idx.numel(), device=m.device), "amin"
+    )
+    zero = int(u[0]) == 0
+    if zero:
+        first[0] = -1  # background stays 0
+    rank = first.argsort().argsort()
+    return rank[inv] if zero else rank[inv] + 1
+
+
+def drop(m: torch.Tensor, bad: torch.Tensor) -> torch.Tensor:
+    """`m` without the labels where `bad` `[K + 1]` is true, renumbered."""
+    bad[0] = False
+    return renumber(torch.where(bad[m], 0, m))
+
+
+def follow(v: torch.Tensor, yx: torch.Tensor) -> torch.Tensor:
+    """Upstream `steps_interp`: `v` `[2, H, W]` (`dy, dx` / 5, masked), start pixels `yx` `[N, 2]` -> ends `[2, N]`."""
+    h, w = v.shape[-2:]
+    im = torch.stack([v[1] * (2.0 / (w - 1)), v[0] * (2.0 / (h - 1))])[None]
+    pt = torch.stack([yx[:, 1].float() / (w - 1), yx[:, 0].float() / (h - 1)], -1)[None, None] * 2 - 1
+    for _ in range(NITER):
+        pt = (pt + F.grid_sample(im, pt, align_corners=False).permute(0, 2, 3, 1)).clamp_(-1, 1)
+    pt = (pt[0, 0] + 1) * 0.5
+    return torch.stack([pt[:, 1] * (h - 1), pt[:, 0] * (w - 1)]).int()
+
+
+def cluster(end: torch.Tensor, yx: torch.Tensor, shape: tuple[int, int]) -> torch.Tensor:
+    """Upstream `get_masks_torch`: end points `[2, N]` of the pixels `yx` -> label map `[H, W]` int64."""
+    h, w = shape
+    r = 20  # fixed: upstream rpad
+    big_h, big_w = h + 2 * r, w + 2 * r
+    py = (end[0].long() + r).clamp(0, h + r - 1)
+    px = (end[1].long() + r).clamp(0, w + r - 1)
+    flat = py * big_w + px
+    hist = torch.bincount(flat, minlength=big_h * big_w).view(big_h, big_w)
+    hf = hist.to(torch.float32 if flat.numel() < 1 << 24 else torch.float64)
+    seeds = ((hf == F.max_pool2d(hf[None], 5, 1, 2)[0]) & (hist > SEED_MIN)).nonzero()
+    m = torch.zeros(h * w, dtype=torch.long, device=end.device)
+    if seeds.shape[0] == 0:
+        return m.view(h, w)
+    seeds = seeds[hist[seeds[:, 0], seeds[:, 1]].argsort(stable=True)]
+    off = torch.arange(-5, 6, device=end.device)
+    win = (seeds[:, 0, None, None] + off[:, None]) * big_w + seeds[:, 1, None, None] + off
+    grow = hist.view(-1)[win] > GROW_MIN
+    sm = torch.zeros(grow.shape, device=end.device)
+    sm[:, 5, 5] = 1
+    for _ in range(5):
+        sm = F.max_pool2d(sm[:, None], 3, 1, 1)[:, 0] * grow
+    i, iy, ix = sm.nonzero().unbind(1)
+    pos = (seeds[i, 0] + iy - 5) * big_w + seeds[i, 1] + ix - 5
+    lut = torch.zeros(big_h * big_w, dtype=torch.long, device=end.device)
+    lut.scatter_reduce_(0, pos, i + 1, "amax", include_self=False)
+    m[yx[:, 0] * w + yx[:, 1]] = lut[flat]
+    m = m.view(h, w)
+    counts = torch.bincount(m.view(-1))
+    return drop(m, counts > h * w * MAX_SIZE_FRACTION)
+
+
+def _extent(lab: torch.Tensor, v: torch.Tensor, k: int, reduce: str) -> torch.Tensor:
+    init = torch.iinfo(torch.long).max if reduce == "amin" else -1
+    return torch.full((k + 1,), init, dtype=torch.long, device=v.device).scatter_reduce_(0, lab, v, reduce)
+
+
+def flow_qc(m: torch.Tensor, dp: torch.Tensor, threshold: float) -> torch.Tensor:
+    """Upstream `remove_bad_flow_masks`: drop the masks of `m` (labels `1 .. K`) whose flows disagree with `dp`."""
+    w = m.shape[1]
+    k = int(m.max())
+    mp = F.pad(m, (1, 1, 1, 1))
+    wp = w + 2
+    y, x = mp.nonzero().unbind(1)
+    lab = mp[y, x]
+    centre = y * wp + x
+    oy = torch.tensor([0, -1, 1, 0, 0, -1, -1, 1, 1], device=m.device)
+    ox = torch.tensor([0, 0, 0, -1, 1, -1, 1, -1, 1], device=m.device)
+    nb = (y + oy[:, None]) * wp + x + ox[:, None]  # [9, P]
+    same = mp.view(-1)[nb] == lab
+    y0, x0 = _extent(lab, y, k, "amin"), _extent(lab, x, k, "amin")
+    y1, x1 = _extent(lab, y, k, "amax"), _extent(lab, x, k, "amax")
+    cnt = torch.bincount(lab, minlength=k + 1).clamp_(min=1)
+    ly, lx = y - y0[lab], x - x0[lab]
+    my = torch.round(torch.zeros(k + 1, device=m.device, dtype=torch.long).index_add_(0, lab, ly).double() / cnt)
+    mx = torch.round(torch.zeros(k + 1, device=m.device, dtype=torch.long).index_add_(0, lab, lx).double() / cnt)
+    d = (ly - my.long()[lab]) ** 2 + (lx - mx.long()[lab]) ** 2  # the mean pixel, else the first nearest one
+    meds = _extent(lab, d * mp.numel() + centre, k, "amin")[1:] % mp.numel()
+    niter = 2 * int(((y1 - y0 + 1) + (x1 - x0 + 1) + 2)[1:].max())
+    dtype = torch.float32 if mp.numel() > QC_FLOAT64_MAX else torch.float64
+    t = torch.zeros(mp.numel(), dtype=dtype, device=m.device)
+    wn = same.to(dtype)
+    for _ in range(niter):
+        t[meds] += 1
+        t[centre] = (t[nb] * wn).sum(0) / 9
+    mu = torch.stack([t[nb[2]] - t[nb[1]], t[nb[4]] - t[nb[3]]]).double()
+    mu = mu / (1e-60 + mu.pow(2).sum(0).sqrt())
+    err = (mu - (dp[:, y - 1, x - 1] / 5.0).double()).pow(2).sum(0)
+    merr = torch.zeros(k + 1, dtype=torch.float64, device=m.device).index_add_(0, lab, err) / cnt
+    return drop(m, merr > threshold)
+
+
+def _small(m: torch.Tensor, min_size: int) -> torch.Tensor:
+    return drop(m, torch.bincount(m.view(-1)) < min_size)
+
+
+def _holes(
+    mp: torch.Tensor, labels: torch.Tensor, top: torch.Tensor, left: torch.Tensor, size: tuple[int, int]
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Holes of `labels` in crops of `mp` at `top`, `left` of `size` (each its box + 1 px): label, row, column each."""
+    rows = top[:, None] + torch.arange(size[0], device=mp.device)
+    cols = left[:, None] + torch.arange(size[1], device=mp.device)
+    free = mp[rows[:, :, None], cols[:, None, :]] != labels[:, None, None]
+    reach = torch.zeros_like(free)
+    reach[:, [0, -1]] = True
+    reach[:, :, [0, -1]] = True
+    n = -1
+    while True:  # 4-connected flood fill of the non-mask pixels from the crop border
+        for _ in range(16):
+            grown = reach.clone()
+            grown[:, 1:] |= reach[:, :-1]
+            grown[:, :-1] |= reach[:, 1:]
+            grown[:, :, 1:] |= reach[:, :, :-1]
+            grown[:, :, :-1] |= reach[:, :, 1:]
+            reach = grown & free
+        now = int(reach.sum())
+        if now == n:
+            break
+        n = now
+    b, iy, ix = (free & ~reach).nonzero().unbind(1)
+    return labels[b], rows[b, iy], cols[b, ix]
+
+
+def fill_holes(m: torch.Tensor) -> torch.Tensor:
+    """Upstream's `fill_voids.fill` pass over the masks of `m` (labels `1 .. K`), in label order.
+
+    The non-mask pixels of each mask's box that are not 4-connected to the box border become that mask; a later
+    mask overwrites an earlier one.
+    """
+    h, w = m.shape
+    k = int(m.max())
+    y, x = m.nonzero().unbind(1)
+    lab = m[y, x]
+    top, left = _extent(lab, y, k, "amin")[1:], _extent(lab, x, k, "amin")[1:]
+    bh = _extent(lab, y, k, "amax")[1:] - top + 3  # the box + 1 px on each side
+    bw = _extent(lab, x, k, "amax")[1:] - left + 3
+    pad = int(torch.maximum(bh, bw).max())
+    mp = F.pad(m, (pad, pad, pad, pad))
+    top, left = top - 1 + pad, left - 1 + pad
+    area = bh * bw
+    order = area.argsort().tolist()
+    sizes = area.tolist()
+    parts = []
+    i = 0
+    while i < k:  # chunks of similar boxes, each at most FILL_CHUNK crop pixels
+        j = i + max(1, FILL_CHUNK // sizes[order[i]])
+        c = torch.tensor(order[i:j], device=m.device)
+        hc, wc = int(bh[c].max()), int(bw[c].max())
+        if len(c) * hc * wc > FILL_CHUNK and len(c) > 1:  # later boxes are larger: fewer per chunk
+            j = i + max(1, FILL_CHUNK // (hc * wc))
+            c = c[: j - i]
+            hc, wc = int(bh[c].max()), int(bw[c].max())
+        parts.append(_holes(mp, c + 1, top[c], left[c], (hc, wc)))
+        i = j
+    hl, hy, hx = (torch.cat(t) for t in zip(*parts, strict=True))
+    flat = (hy - pad) * w + hx - pad
+    owner = m.view(-1)[flat]
+    hit = owner > hl  # a hole holds pixels of a later mask: that mask's own fill sees the overwritten map
+    first = int(owner[hit].min()) if bool(hit.any()) else k + 1
+    keep = hl < first  # the holes until then are disjoint or nested: the later mask wins
+    win = torch.full((h * w,), 0, dtype=torch.long, device=m.device)
+    win.scatter_reduce_(0, flat[keep], hl[keep], "amax")
+    out = torch.where(win.view(h, w) > 0, win.view(h, w), m)
+    if first <= k:  # rare (nested masks): the remaining masks one by one, as upstream
+        mp = F.pad(out, (pad, pad, pad, pad))
+        for i in range(first, k + 1):
+            _, ry, rx = _holes(
+                mp,
+                torch.tensor([i], device=m.device),
+                top[i - 1 : i],
+                left[i - 1 : i],
+                (int(bh[i - 1]), int(bw[i - 1])),
+            )
+            mp[ry, rx] = i
+        out = mp[pad : pad + h, pad : pad + w]
+    return out
+
+
+def masks(flows: torch.Tensor, p: Params) -> torch.Tensor:
+    """Label map `[H, W]` int64 (`1 .. K`) of the flows `[3, H, W]` (`dy, dx`, cell-probability logit)."""
+    dp, prob = flows[:2], flows[2]
+    sel = prob > p.cellprob_threshold
+    yx = sel.nonzero()
+    if yx.shape[0] == 0:
+        return torch.zeros(sel.shape, dtype=torch.long, device=sel.device)
+    m = cluster(follow(dp * sel / 5.0, yx), yx, sel.shape)
+    if p.flow_threshold > 0 and int(m.max()) > 0:
+        m = flow_qc(m, dp, p.flow_threshold)
+    if p.min_size > 0:
+        m = _small(m, p.min_size)
+    if int(m.max()) > 0:
+        m = fill_holes(m)
+    if p.min_size > 0:
+        m = _small(m, p.min_size)
+    return m
+
+
+def instances(m: torch.Tensor, prob: torch.Tensor, score_threshold: float) -> dict[str, torch.Tensor]:
+    """The masks of the label map `m` as instances, best mean cell probability first."""
+    h, w = m.shape
+    k = int(m.max())
+    dev = m.device
+    if k == 0:
+        return {
+            "boxes": torch.zeros(0, 4, device=dev),
+            "scores": torch.zeros(0, device=dev),
+            "labels": torch.zeros(0, dtype=torch.long, device=dev),
+            "masks": torch.zeros(0, h, w, dtype=torch.bool, device=dev),
+        }
+    y, x = m.nonzero().unbind(1)
+    lab = m[y, x]
+    cnt = torch.bincount(lab, minlength=k + 1)[1:]
+    score = torch.zeros(k + 1, device=dev).index_add_(0, lab, torch.sigmoid(prob[y, x]))[1:] / cnt
+    boxes = torch.stack(
+        [
+            _extent(lab, x, k, "amin")[1:],
+            _extent(lab, y, k, "amin")[1:],
+            _extent(lab, x, k, "amax")[1:] + 1,
+            _extent(lab, y, k, "amax")[1:] + 1,
+        ],
+        1,
+    ).float()
+    order = score.argsort(descending=True, stable=True)
+    order = order[score[order] >= score_threshold]
+    return {
+        "boxes": boxes[order],
+        "scores": score[order],
+        "labels": torch.zeros(order.shape[0], dtype=torch.long, device=dev),
+        "masks": m[None] == (order + 1)[:, None, None],
+    }
+
+
+class Portable(Runner):
+    """Plain PyTorch network (float32, float16 or bfloat16); tiling and mask post-processing in float32 / int64."""
+
+    Params = Params
+    dtypes = ("float32", "float16", "bfloat16")
+
+    def __init__(self, ctx: Context) -> None:
+        """Build the network on the meta device and assign the checkpoint strictly."""
+        super().__init__(ctx)
+        dtype = getattr(torch, ctx.dtype)
+        with torch.device("meta"):
+            net = CellposeSAM()
+        state = dict(ctx.state_dict())
+        state["encoder.pos_embed"] = state["encoder.pos_embed"].contiguous()  # a strided slice of SAM's 64 x 64
+        what = f"{ctx.variant.ref} checkpoint"
+        load_strict(net, state, what, unused=("W2", "diam_labels", "diam_mean"), assign=True, dtype=torch.float32)
+        self.net = net.eval().to(ctx.device, dtype)
+        self.net.prepare()
+        self.taper = taper(ctx.device)
+
+    def flows(self, image: torch.Tensor) -> torch.Tensor:
+        """`[1, 3, H, W]` in `[0, 1]` -> flows `[3, H, W]` float32 (`dy, dx`, cell-probability logit): `run_net`."""
+        x = normalize(image[0])
+        h, w = x.shape[-2:]
+        (t, b), (left, right) = pads(h), pads(w)
+        x = F.pad(x, (left, right, t, b))
+        hp, wp = x.shape[-2:]
+        tiles = [(a, c) for a in starts(hp) for c in starts(wp)]
+        out = x.new_zeros(3, hp, wp)
+        norm = x.new_zeros(hp, wp)
+        for i in range(0, len(tiles), BATCH):
+            chunk = tiles[i : i + BATCH]
+            y = self.net(torch.stack([x[:, a : a + TILE, c : c + TILE] for a, c in chunk]))
+            for (a, c), yi in zip(chunk, y, strict=True):
+                out[:, a : a + TILE, c : c + TILE] += yi * self.taper
+                norm[a : a + TILE, c : c + TILE] += self.taper
+        return (out / norm)[:, t : hp - b, left : wp - right]
+
+    def __call__(self, image: torch.Tensor, score_threshold: float) -> dict[str, torch.Tensor]:
+        """Cell instances of `[1, 3, H, W]` RGB in `[0, 1]`."""
+        f = self.flows(image)
+        return instances(masks(f, self.ctx.params), f[2], score_threshold)
+
+    def module(self) -> torch.nn.Module:
+        """Normalisation, tiling and the network: `[1, 3, H, W]` in `[0, 1]` -> flows `[1, 3, H, W]`."""
+        return Forward(self.net, lambda _net, image: self.flows(image)[None], output_names=("flows",))
+
+
+RUNNERS = {"portable": Portable}

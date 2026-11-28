@@ -50,6 +50,7 @@ BF16 = {
     "lingbot_depth",
     "lingbot_map",
     "resplat",
+    "cellpose_sam",
 }  # the authors' mixed precision is bfloat16
 NATIVE_HALF = {
     "depth_pro",
@@ -1935,6 +1936,23 @@ def _anycalib(a: Any, full: str) -> Any:  # noqa: ANN401 - adapter signature
     return lambda image: g.predict(net, image[None].float() / 255)["intrinsics"]
 
 
+def _cellpose_sam(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - the adapter's build(ref, fp16) signature
+    """The authors' `CellposeModel.eval` (normalise, tile, network, flows to masks; label map out), HWC uint8 RGB in.
+
+    `FF_CELLPOSE_REPO`: a MouseLand/cellpose checkout at the card's commit, with its dependencies (ref-venvs/cellpose).
+    fp16: the authors' `use_bfloat16` option (their default); fp32 runs with cellpose's own TF32 setting.
+    """
+    from fastforks._core import registry  # noqa: PLC0415
+
+    sys.path.insert(0, os.environ["FF_CELLPOSE_REPO"])
+    models = importlib.import_module("cellpose.models")
+    card, variant = registry.resolve("detection", full)
+    (weights,) = registry.weights(card, variant)
+    net = models.CellposeModel(gpu=True, pretrained_model=str(weights), use_bfloat16=fp16)
+    a.note = f"MouseLand/cellpose@{card.upstream_commit[:12]} CellposeModel.eval defaults (label map out)"
+    return lambda image: net.eval(image)[0]
+
+
 class _Local:
     """An original the bench has no adapter for, on the library's own bench inputs as uint8 CUDA tensors.
 
@@ -2876,6 +2894,9 @@ LOCAL = {  # family -> adapter where the bench has none or a local one wins (flo
     "megaloc": _Local("retrieval", _megaloc, ((480, 640),)),
     "boq": _Local("retrieval", _boq, ((480, 640),)),
     "lvface": _Local("retrieval", _lvface, ((480, 640),)),
+    "cellpose_sam": _LocalFp16(
+        "detection", _cellpose_sam, ((2048, 2048),), lambda a: (a[0].permute(1, 2, 0).contiguous().cpu().numpy(),)
+    ),
     "geocalib": _Local("calibration", _geocalib, ((1080, 1920),)),
     "anycalib": _Local("calibration", _anycalib, ((1080, 1920),)),
     "u2net": _Local("matting", _rsu, ((1080, 1920),)),

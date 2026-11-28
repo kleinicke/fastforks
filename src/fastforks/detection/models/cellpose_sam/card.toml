@@ -1,0 +1,59 @@
+schema = 2
+name = "Cellpose-SAM"
+summary = "Cellpose-SAM (Pachitariu, Rariden and Stringer 2025, MouseLand / HHMI Janelia): cell and nucleus instance segmentation of 2D microscopy images (fluorescence, brightfield, phase contrast, tissue, bacteria), one generalist model with no channel or diameter settings. A SAM ViT-L encoder at patch 8 predicts per-pixel flows towards each cell centre and a cell probability on 256 x 256 tiles; following the flows groups the pixels into cells. Returns one instance (`cell`) per cell: its mask at the input size, its box and the mean cell probability as score."
+tier = "experimental"
+uses = ["sam_attention"]  # fastforks.shared modules this family imports
+outputs = ["boxes", "scores", "labels", "masks"]
+licence_notes = [
+  "Code and weights are BSD-3-Clause (commercial use allowed), but the training set includes non-commercial data (LIVECell CC-BY-NC-4.0, TissueNet, the Cellpose dataset); check whether that matters for your use.",
+]
+
+limitations = [
+  "Training data includes non-commercial (CC-BY-NC) datasets; the weights themselves are BSD-3-Clause.",
+  "2D only, no diameter rescale and no test-time augmentation (upstream `eval` defaults: diameter None, niter 200). Very small or very large cells (outside roughly 7 to 100 px diameter) segment worse; rescale the image first.",
+  "Masks are dense `[N, H, W]` booleans, N x H x W bytes: about 1 GB for 250 cells in a 2048 x 2048 image. For very many cells, tile the image yourself.",
+  "Portable backend only (no custom kernels, no MLX).",
+]
+
+[upstream]
+repo = "https://github.com/MouseLand/cellpose"
+commit = "a54cb48849b7e225a81e8e43dcb042d42427f543"  # v4.2.1.1: vit.py, core.py, dynamics.py, transforms.py, utils.py (inference path re-implemented)
+
+[licence]
+code = "BSD-3-Clause"  # LICENSE (Copyright 2020 HHMI); the encoder is segment-anything's ViT-L (Apache-2.0)
+weights = "BSD-3-Clause"  # Hugging Face mouseland/cellpose-sam model card: license bsd-3-clause
+files = ["LICENSE"]
+training_data = ["cellpose-sam-train"]
+training_note = "About 22k images from Cellpose, TissueNet, LIVECell, Omnipose, DeepBacs, YeaZ and the NeurIPS 2022 challenge (paper); several are non-commercial. The encoder was initialised from SAM ViT-L."
+evidence = "https://huggingface.co/mouseland/cellpose-sam/blob/7c61431b5fbb078f3296754bd15d9f51b320f837/README.md (license: bsd-3-clause) ; https://github.com/MouseLand/cellpose/blob/a54cb48849b7e225a81e8e43dcb042d42427f543/LICENSE"
+
+[io]
+input = "0-1"  # the runner normalises each channel to its 1st / 99th percentile, pads and tiles itself
+
+[options]
+flow_threshold = { default = 0.4, min = 0.0 }  # eval flow_threshold: max mean squared flow error of a mask (0: no check)
+cellprob_threshold = { default = 0.0, min = -6.0, max = 6.0 }  # eval cellprob_threshold (logit)
+min_size = { default = 15, min = 0 }  # eval min_size (pixels)
+score_threshold = { default = 0.0, min = 0.0, max = 1.0 }  # minimum mean cell probability of a mask (not in upstream)
+
+[modes.portable]
+cuda_dtype = "float16"  # as fast as upstream's default bfloat16 and ~10x closer to float32 flows; tiling, flow following and masks stay float32 / int64
+mps_dtypes = ["float32", "float16", "bfloat16"]
+
+[modes.kernels]
+status = "none"
+reason = "Not needed: the encoder is 24 global-attention ViT-L blocks over 1024 tokens per 256 x 256 tile, compute-bound GEMMs at about 65 % of the fp16 tensor peak in the portable path (24 ms per tile)."
+
+[output]
+label_set = "cell-1"
+
+[[papers]]
+title = "Cellpose-SAM: superhuman generalization for cellular segmentation"
+url = "https://www.biorxiv.org/content/10.1101/2025.04.28.651001"
+date = "2025-04-28"
+venue = "bioRxiv"
+
+[[variants]]
+id = "cellpose-sam"
+revision = 1
+weights = [{ name = "cpsam", size = 1233587898, sha256 = "e1440429eb384f95afe32bcba6510f90d518eaedc917ede549bed6804004abe2", url = "https://huggingface.co/mouseland/cellpose-sam/resolve/7c61431b5fbb078f3296754bd15d9f51b320f837/cpsam" }]

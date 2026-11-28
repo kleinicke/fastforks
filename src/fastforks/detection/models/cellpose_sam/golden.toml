@@ -1,0 +1,15 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
+# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+
+[tolerance]
+cpu_atol = 0.002
+gpu_mean = 0.02
+gpu_p99 = 0.25
+
+[refs."cellpose-sam@1"]
+sha256 = "a8e8b73596300e855f74f48c53b9343e24897047db04cd5c44eef866ea8c1cac"
+upstream = "https://github.com/MouseLand/cellpose@a54cb48849b7e225a81e8e43dcb042d42427f543"
+settings = "CPU float32, CellposeModel(gpu=False, use_bfloat16=False).eval defaults, cellpose testdata rgb_2D.png top-left 240x240 crop, instances from the label map (score: mean sigmoid(cellprob)), torch 2.14.1+cu130"

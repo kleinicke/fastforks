@@ -105,6 +105,7 @@ there (`device="mps"` still tries, and an op MPS lacks raises).
 | romav2 | bf16 | bf16 | fp32 | roma_metal fp32 | fp32/fp16 | roma_mlx, dpt_mlx fp32/fp16 |
 | defom_stereo | bf16 | fp16 | fp32 | stereo_metal fp16 | fp32/fp16 | - |
 | mvsplat | fp16 | fp16 | fp32/fp16 | mvsplat_metal fp32 | fp32/fp16 | conv_mlx, graph_mlx fp32/fp16 |
+| cellpose_sam | fp16 | - | fp32/fp16/bf16 | - | - | - |
 | edgetam | fp16 | fp16 | - | - | - | - |
 | mvsplat | fp16 | fp16 | fp32/fp16 | mvsplat_metal fp32 | fp32/fp16 | conv_mlx fp32/fp16 |
 | crestereo | fp16 | fp16 | fp32/fp16 | stereo_metal fp16 | fp32/fp16 | crestereo_mlx fp32/fp16 |
