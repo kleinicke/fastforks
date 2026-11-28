@@ -195,3 +195,33 @@ def test_dedode_networks_match_graph_at_odd_size(ref: str, monkeypatch: pytest.M
     got = to_torch(hand.descriptor(xm, to_mx(kp))).float()
     want = describe_keypoints(graph.net.descriptor(x), kp)
     assert float((got - want).abs().max()) <= 2e-2 * float(want.abs().max())
+
+
+@pytest.mark.parametrize("ref", ["ppocrv5-mobile", "ppocrv5-server"])
+def test_ppocrv5_networks_match_torch_at_odd_size_and_batch_2(ref: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pipeline's boxes and texts are empty on the bench inputs, so the hand networks are compared directly against
+    the PyTorch ones on the CPU in float32: the detector map at a size that is not square (batch 2) and the recogniser
+    on crops of an odd width (batch 2)."""
+    if importlib.util.find_spec("mlx") is None:
+        pytest.skip("no mlx")
+    import torch  # noqa: PLC0415
+
+    from fastforks import ocr  # noqa: PLC0415
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415
+
+    monkeypatch.setenv("FASTFORKS_MLX_GRAPH", "0")
+    hand = ocr.load(ref, mode="portable", device="mlx", dtype="float32")._runner
+    ref_runner = ocr.load(ref, mode="portable", device="cpu", dtype="float32")._runner
+    torch.manual_seed(0)
+    det = torch.randn(2, 3, 224, 352)
+    got = to_torch(hand.det(to_mx(det.permute(0, 2, 3, 1).contiguous()))).float()
+    with torch.inference_mode():
+        want = ref_runner.det(det).float()
+    assert got.shape == want.shape
+    assert float((got - want).abs().max()) <= 5e-3 * float(want.abs().max())
+    rec = torch.randn(2, 3, 48, 173)
+    got = to_torch(hand.rec(to_mx(rec.permute(0, 2, 3, 1).contiguous()))).float()
+    with torch.inference_mode():
+        want = ref_runner.rec(rec).float()
+    assert got.shape == want.shape
+    assert float((got - want).abs().max()) <= 5e-3 * float(want.abs().max())
