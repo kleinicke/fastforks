@@ -25,7 +25,7 @@ No wiring bug found: every family is already listed in the model dropdowns (the 
 
 - Text towers: no node encodes a text query (the `-text` refs only work as image retrievers in Retrieve images / Localize / SfM; text search in Curate is not built, zero_shot / search are library only).
 - V-JEPA 2 `video()`: no clip node. TripoSR: has node (w29).
-- LVFace, a face-identity model, is offered in the place-retrieval dropdowns (works, but is not a place retriever); no face-verification node.
+- LVFace and the text towers now have their own nodes, Text query and Verify faces (results/2026-11-29_comfyui_textquery_faces.md).
 - Cellpose-SAM is a Detect entry (instance masks come through the node's mask output as for other detectors); no dedicated cell node.
 - Hand landmarker on a real hand image was not checked (test image has none).
 - Video nodes (Track *, Anonymize, Remove objects) list the new detectors but were not run per model (default detectors only); EdgeTAM as segmenter ran through Track segment.
