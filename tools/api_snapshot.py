@@ -27,6 +27,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT = ROOT / "tests" / "api_snapshot.txt"
 # Public submodules with their own `__all__` (besides `fastforks` and the task packages).
 SUBMODULES = (
+    "fastforks.compat.controlnet_aux",
+    "fastforks.compat.rembg",
     "fastforks.features.anomaly",
     "fastforks.matching.absolute_pose",
     "fastforks.matching.relative_pose",
