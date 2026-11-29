@@ -118,6 +118,8 @@ SHAPES = [
     Shape("lingbot-map", (237, 331), batch=False, views=5, load=(("scale_frames", 2), ("window", 1))),
     # voxel_size 0: one Gaussian per pixel (the voxel fusion's count can differ by a boundary point between two arms)
     Shape("anysplat", (237, 331), batch=False, views=3, load=(("voxel_size", 0.0),)),
+    # four views at an odd size (network size 240 x 336): more than 3 views, so each matches its 2 nearest cameras
+    Shape("depthsplat-small-re10k", (237, 331), batch=False, views=4),
     Shape("locotrack-b", (251, 333), batch=False, tol=2e-2),  # one video per call; the tracks amplify float noise
     Shape("locotrack-s", (251, 333), batch=False, tol=2e-2),
     Shape("tapnext", (251, 333), batch=False, tol=2e-2),  # one video per call; the tracks amplify float noise
