@@ -1384,7 +1384,7 @@ def _gaps(task: str) -> list[dict[str, str]]:
                 "speed": f"{n_sp}/{len(ids)}" if n_sp < len(ids) else "ok",
                 "speed upstream": "ok" if any(r["mode"] == "upstream" for r in sp) else "missing",
                 "peak mem upstream": "ok"
-                if any(r["mode"] == "upstream" and "peak_alloc_mb" in r for r in sp)
+                if any(r["mode"] == "upstream" and ("peak_alloc_mb" in r or "peak_rss_mb" in r) for r in sp)
                 else "missing",
                 "peak reserved": "ok"
                 if all("peak_reserved_mb" in r for r in sp if not r["mode"].startswith("upstream")) and sp
