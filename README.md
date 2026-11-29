@@ -11,8 +11,8 @@ Every model has two backends; kernels run only where the GPU and driver fit (oth
 - **portable**: the original network in plain PyTorch, checked against the authors' code. Validated on CPU, NVIDIA
   CUDA and Apple MPS; other PyTorch devices are untested.
 - **kernels**: the same network with our CUDA kernels (NVIDIA sm_80 or newer, Linux or Windows x86-64) and, for 19 families, Metal
-  kernels on Apple silicon. Across the models and sizes we measured, the median is 1.9x faster than portable, with a
-  quarter at 2.5x or more and the best at 10x (small classifiers at batch 1). A few plain ViT classifiers gain nothing
+  kernels on Apple silicon. Across the models and sizes we measured, the median is 1.6x faster than portable, with a
+  quarter at 2.5x or more and the best at 11x (small classifiers at batch 1). A few plain ViT classifiers gain nothing
   ([benchmarks](https://fastforks.dev/benchmarks)).
 
 By default (`mode="auto"`) fastforks uses kernels where they can run and the recorded measurements prefer them, and portable everywhere else.
