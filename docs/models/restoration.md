@@ -44,7 +44,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`swinir-m-x2`](#swinir) | yes | 553, 5.9x | 1454, 0.8x |
 | [`swinir-m-x4`](#swinir) | yes | 576, 6.1x | 1456, 0.71x |
 | [`swinir-m-x4-real`](#swinir) | yes | 584, 4.2x | 1814, 0.61x |
-| [`uvdoc`](#uvdoc) | yes | 4.17 | 42 |
+| [`uvdoc`](#uvdoc) | yes | 4.17, 2.3x | 42, 0.45x |
 
 <a id="lama"></a>
 
@@ -986,7 +986,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `uvdoc` | synthetic (512x512) | original<br>portable<br>kernels | –<br>4.99<br>4.17 | –<br>35 / 60<br>33 / 42 |
+| `uvdoc` | synthetic (512x512) | original (fp32)<br>original<br>portable<br>kernels | 9.48<br>10.7<br>4.99<br>4.17 | 67 / 94<br>62 / 94<br>35 / 60<br>33 / 42 |
 
 <details><summary>Details</summary>
 
@@ -1000,7 +1000,8 @@ Commercial use: yes.
 - Outputs: image
 - Input size: any H x W >= 8, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `uvdoc` 3000x4000 (0.5 GiB peak allocated, 0.6 reserved)
-- `uvdoc` load / first call: portable 0.16 s / 0.251 s, kernels 0.29 s / 0.118 s
+- `uvdoc` original (fp32) 512x512, original 512x512: torch 2.14.1+cu130; original code, authors' host-side pre/post-processing
+- `uvdoc` load / first call: original 0.28 s / 0.38 s, portable 0.16 s / 0.251 s, kernels 0.29 s / 0.118 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Parity

@@ -526,7 +526,7 @@ Commercial use: yes.
 | `memfof-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>2202<br>1565<br>1951 (full flow inference with expandable CUDA segments)<br>fails: TensorRT engine build: CUDA out of memory during Myelin tact | –<br>–<br>14515 / 14918<br>3805 / 4038<br>14294 / 14654<br>– |
 | `memfof-kitti` | synthetic (375x1242) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 927<br>386<br>309<br>258<br>fails: unsupported: engine build needs more than the 16 GB of this  | 1968 / 2276<br>1619 / 1856<br>786 / 916<br>2041 / 2226<br>– |
 | `memfof-kitti` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>1526<br>–<br>1335 (ResNet encoders with eager correlation, flow update and upsampling) | –<br>3285 / 5238<br>–<br>4252 / 5692 |
-| `memfof-sintel` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2177<br>1541<br>fails: CUDA out of memory (requested 1.96 GiB)<br>fails: CUDA out of memory (requested 3.91 GiB) | –<br>14156 / 14418<br>3805 / 4018<br>–<br>– |
+| `memfof-sintel` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2177<br>1541<br>1949<br>fails: CUDA out of memory (requested 3.91 GiB) | –<br>14156 / 14418<br>3805 / 4018<br>14294 / 14636<br>– |
 | `memfof-sintel` | synthetic (375x1242) | original<br>portable<br>kernels<br>portable + torch.compile | 894<br>385<br>309<br>258 | 1968 / 2176<br>1619 / 1836<br>786 / 876<br>2041 / 2226 |
 | `memfof-sintel` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>1528<br>–<br>1334 (ResNet encoders with eager correlation, flow update and upsampling) | –<br>3285 / 5238<br>–<br>4252 / 5692 |
 | `memfof-spring` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile | 1035<br>433<br>349<br>291 | 2340 / 2676<br>1900 / 2196<br>917 / 1016<br>2452 / 2666 |
@@ -554,6 +554,7 @@ Commercial use: yes.
 - `memfof-kitti` 1080x1920, first call: portable + torch.compile 58 s (cold Inductor cache).
 - `memfof-kitti` 375x1242, first call: portable + torch.compile 49 s (cold Inductor cache).
 - `memfof-kitti` 384x1248, first call: TensorRT fp32 32 s (ONNX + engine).
+- `memfof-sintel` 1080x1920, first call: portable + torch.compile 62 s (cold Inductor cache).
 - `memfof-sintel` 375x1242, first call: portable + torch.compile 45 s (cold Inductor cache).
 - `memfof-sintel` 384x1248, first call: TensorRT fp32 32 s (ONNX + engine).
 - `memfof-spring` 1080x1920, first call: portable + torch.compile 45 s (cold Inductor cache).

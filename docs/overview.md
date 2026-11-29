@@ -208,7 +208,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`convnext_tiny.fb_in22k_ft_in1k`](models/classification.md#convnext) | yes | 4.1 (224x224) | 3.3 | 1.1 | 3.6x vs original (224x224) | 92 |
 | [`convnext_tiny.fb_in1k`](models/classification.md#convnext) | yes | 4.0 (224x224) | 3.3 | 1.1 | 3.5x vs original (224x224) | 92 |
 | [`davit_tiny`](models/classification.md#davit) | yes | 6.9 (224x224) | 6.3 | 1.2 | 5.9x vs original (224x224) | 93 |
-| [`pplcnet-doc-ori`](models/classification.md#pp-lcnet-doc-orientation) | yes | – | 2.1 | 1.2 | 1.7x vs portable | 38 |
+| [`pplcnet-doc-ori`](models/classification.md#pp-lcnet-doc-orientation) | yes | 2.9 (224x224) | 2.1 | 1.2 | 2.5x vs original (224x224) | 38 |
 | [`repvit_m1_5`](models/classification.md#repvit) | yes | 13.9 (224x224) | 8.6 | 1.2 | 11.8x vs original (224x224) | 62 |
 | [`tiny_vit_21m_224.dist_in22k_ft_in1k`](models/classification.md#tinyvit) | yes | 6.0 (224x224) | 4.8 | 1.2 | 5.1x vs original (224x224) | 83 |
 | [`repvit_m1_5.dist_450e_in1k`](models/classification.md#repvit) | yes | 13.9 (224x224) | 8.7 | 1.2 | 11.7x vs original (224x224) | 62 |
@@ -797,7 +797,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
-| [`uvdoc`](models/restoration.md#uvdoc) | yes | – | 5.0 | 4.2 | 1.2x vs portable | 33 |
+| [`uvdoc`](models/restoration.md#uvdoc) | yes | 9.5 (512x512) | 5.0 | 4.2 | 2.3x vs original (512x512) | 33 |
 | [`span-x4`](models/restoration.md#span) | yes | 26.9 (512x512) | 24.2 | 14.6 | 1.8x vs original (512x512) | 487 |
 | [`span-x2`](models/restoration.md#span) | yes | 24.6 (512x512) | 23.5 | 14.9 | 1.6x vs original (512x512) | 487 |
 | [`gfpgan-v1.4`](models/restoration.md#gfpgan) | yes | 21.9 (512x512) | 21.2 | 18.0 | 1.2x vs original (512x512) | 473 |
