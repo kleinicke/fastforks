@@ -19,6 +19,7 @@ activations are channels-last and the conv / linear weights of the fp16 regions 
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
@@ -182,8 +183,63 @@ class Kernels(Portable):
         return Runner.module(self)
 
 
+def _check_sizes(ctx: Context) -> None:
+    p = ctx.params
+    if p.coarse_size % PATCH or p.fine_size % FINE_MULTIPLE:
+        msg = (
+            f"{ctx.variant.ref}: coarse_size must be a multiple of {PATCH} and fine_size of {FINE_MULTIPLE}, "
+            f"not {p.coarse_size}, {p.fine_size}"
+        )
+        raise ValueError(msg)
+
+
+class _MlxPortable(Runner):
+    """The network in MLX operations (`mlx_net`: no exported graph), both images of a batch pair by pair."""
+
+    dtypes = ("float32", "float16")
+    Params = Params
+
+    def __init__(self, ctx: Context) -> None:
+        """Build the MLX network from the conversion caches (the checkpoints only on a miss); no PyTorch one kept."""
+        super().__init__(ctx)
+        _check_sizes(ctx)
+        from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))  # `mlx_wrap.port` builds this in float32
+        arrays = convert_cached(
+            run,
+            mlx_net.LAYOUT,
+            lambda: (mlx_net.prepare(ctx.state_dict(0)), {}),
+            dtype=run.dtype,
+            fp32=mlx_net.fp32,
+            sources=mlx_net.SOURCES,
+        ).arrays
+        dino = convert_cached(
+            run,
+            mlx_net.DINO_LAYOUT,
+            lambda: (mlx_net.prepare_dino(ctx.state_dict(1)), {}),
+            dtype=run.dtype,
+            fp32=mlx_net.DINO_FP32,
+            weights=1,
+            sources=mlx_net.DINO_SOURCES,
+        ).arrays
+        self.net = mlx_net.MlxRoma(arrays, dino, run.dtype)
+
+    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Warp and certainty of a batch (`[B, 3, H, W]` in 0..1)."""
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        p = self.ctx.params
+        warp, certainty = self.net(to_mx(image1.float()), to_mx(image2.float()), p.coarse_size, p.fine_size)
+        return {"warp": to_torch(warp), "certainty": to_torch(certainty)}
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable, attrs=("net",)),
+    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=128),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=("net",))}

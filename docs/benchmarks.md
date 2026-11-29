@@ -615,7 +615,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`loma-g`](models/matching.md#loma) | 3628 ms · portable fp32 | 3201 ms · portable fp16 |
 | [`loma-l`](models/matching.md#loma) | 3178 ms · portable fp32 | 2793 ms · portable fp16 |
 | [`loma-r`](models/matching.md#loma) | 3076 ms · portable fp32 | 2401 ms · portable fp16 |
-| [`romav1`](models/matching.md#romav1) | 3050 ms · portable fp32 | 3135 ms · portable fp16 |
+| [`romav1`](models/matching.md#romav1) | 3050 ms · portable fp32 | 1528 ms · portable fp16 |
 | [`romav2`](models/matching.md#romav2) | 3981 ms · kernels fp32 | 3368 ms · kernels fp16 |
 | [`xfeat`](models/matching.md#xfeat) | 41.7 ms · portable fp32 | 29.9 ms · portable fp32 |
 | [`xfeat-lighterglue`](models/matching.md#xfeat) | 179 ms · portable fp32 | 135 ms · portable fp32 |

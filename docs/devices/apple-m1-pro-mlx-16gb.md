@@ -733,7 +733,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`loma-g`](../models/matching.md#loma) | 4322 | 3201 | unsupported | – | – | 2984 | – |
 | [`loma-l`](../models/matching.md#loma) | 3944 | 2793 | unsupported | – | – | 2820 | – |
 | [`loma-r`](../models/matching.md#loma) | 3327 | 2401 | unsupported | – | – | 2818 | – |
-| [`romav1`](../models/matching.md#romav1) | 3733 | 3135 | – | – | – | 2460 | – |
+| [`romav1`](../models/matching.md#romav1) | 2078 | 1528 | – | – | – | 2033 | – |
 | [`romav2`](../models/matching.md#romav2) | 5903 | 5563 | 3388 | 3368 | 1.7x | 2949 | 3128 |
 | [`xfeat`](../models/matching.md#xfeat) | 29.9 | – | unsupported | – | – | 642 | – |
 | [`xfeat-lighterglue`](../models/matching.md#xfeat) | 135 | – | unsupported | – | – | 816 | – |
