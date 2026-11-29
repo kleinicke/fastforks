@@ -106,6 +106,7 @@ SHAPES = [
     Shape("pi3", (237, 331), batch=False, views=3),
     Shape("tapir", (251, 333), batch=False, tol=2e-2),  # one video per call; the tracks amplify float noise
     Shape("bootstapir", (251, 333), batch=False, tol=2e-2),
+    Shape("vggt-1b", (237, 331), batch=False, views=3),
 ]
 
 

@@ -641,7 +641,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`mapanything-apache`](../models/multiview.md#mapanything) | 9055 | 5993 | – | – | – | 5514 | – |
 | [`mvsplat-re10k`](../models/multiview.md#mvsplat) | 1363 | 1145 | 1375 | 973 | 1.2x | 2342 | 2848 |
 | [`pi3`](../models/multiview.md#pi3) | 9814 | 7586 | – | – | – | 2957 | – |
-| [`vggt-1b`](../models/multiview.md#vggt) | 7805 | 5659 | – | – | – | 5158 | – |
+| [`vggt-1b`](../models/multiview.md#vggt) | 7267 | 5699 | – | – | – | 3906 | – |
 | [`vggt-omega-1b-512`](../models/multiview.md#vggt_omega) | 7746 | 5853 | – | – | – | 4289 | – |
 
 ### Multiview, synthetic, 448x672
