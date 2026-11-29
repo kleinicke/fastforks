@@ -1075,5 +1075,5 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | `scut-ctw1500` | [SCUT-CTW1500 (curved scene text)](https://github.com/Yuliang-Liu/Curve-Text-Detector/blob/2126a660d3baf3e84a76e77352597576519c35a2/README.md) | not stated | unclear |
 | `nomos-v2` | [Nomos-v2 (neosr's 6000-image multipurpose super-resolution set)](https://github.com/neosr-project/neosr/blob/31c7022620c682cf0961c8634d60787179145c5b/readme.md#-datasets) | not stated | unclear |
 | `places365` | [Places365-Challenge (8 M scene images, 365 categories)](https://web.archive.org/web/20261105071009/http://places2.csail.mit.edu/download.html) | LicenseRef-noncommercial | no |
-| `doc3d` | [Doc3D (synthetic rendered documents with 3-D shape, Stony Brook)](https://github.com/cvlab-stonybrook/doc3D-dataset) | MIT | unclear |
-| `uvdoc` | [UVDoc dataset (pseudo-photorealistic deformed documents, ETH Zurich IGL)](https://github.com/tanguymagne/UVDoc-Dataset) | MIT | unclear |
+| `doc3d` | [Doc3D (synthetic rendered documents with 3-D shape, Stony Brook)](https://github.com/cvlab-stonybrook/doc3D-dataset/blob/33b56c5f6b114071463102f5a1b6a680e5cd9f10/README.md) | MIT | unclear |
+| `uvdoc` | [UVDoc dataset (pseudo-photorealistic deformed documents, ETH Zurich IGL)](https://github.com/tanguymagne/UVDoc-Dataset/blob/8d172d42274bd4875785c7ccfbd2ba6d89ebe137/README.md) | MIT | unclear |

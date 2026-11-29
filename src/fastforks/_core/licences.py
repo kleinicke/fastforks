@@ -31,6 +31,7 @@ CLASSES: dict[str, CodeClass] = {
             "Zlib",
             "CC0-1.0",
             "CC-BY-4.0",
+            "ODC-By-1.0",
             "Unlicense",
             "WTFPL",
         ),
