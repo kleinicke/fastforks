@@ -10,7 +10,7 @@ installs every model plus timm, torchvision, transformers and ONNX (`[libs]`).
 `pip install fastforks` installs everything: every model plus timm, torchvision, transformers and ONNX export.
 `pip install fastforks-core` is the lean install: the API and every model whose code licence is permissive, no optional
 libraries; its extras add the rest. `fastforks-core[nc]` adds the models with non-commercial or GPL code (S2M2,
-FoundationStereo, MonSter, CoEx, ...; see [licences](#licences-and-commercial-use)), `fastforks-core[timm]` /
+FoundationStereo, MonSter, ...; see [licences](#licences-and-commercial-use)), `fastforks-core[timm]` /
 `[torchvision]` / `[transformers]` the libraries some families are built on, `fastforks-core[onnx]` ONNX export and
 `fastforks-core[libs]` all of those libraries; `fastforks` is `fastforks-core[nc,libs]`. TensorRT is a separate extra
 (`fastforks-core[tensorrt]`, or `fastforks[tensorrt]`), and so is Apple's MLX (`fastforks-core[mlx]`, Apple silicon
@@ -675,7 +675,7 @@ each size separately because memory planning and cuDNN plan creation can slow it
 that qualifies for replay, capture happens on a later request. Report that request separately from steady replay.
 
 Stereo models also have `model.run_many(lefts, rights)` for a stream of pairs; it returns a pipeline that starts working at once, a bounded `prefetch` pairs ahead (with `save_to=`, files may appear before the first iteration). Iterate it (`for r in ...`, or `list(...)` with `save_to=`) to drain it; to stop early use `with model.run_many(...) as p: for r in p: ...` or `p.close()` (it finishes the writes in progress and drops the other queued pairs); a plain `break` does not close a pipeline that is still referenced. Outputs for the same input are
-bitwise equal between calls and processes, except portable CoEx and Fast-ACVNet on CUDA (differences of 1-3 px on
+bitwise equal between calls and processes, except portable Fast-ACVNet on CUDA (differences of 1-3 px on
 single pixels; set `torch.backends.cudnn.deterministic = True` to remove them, at about 5 % speed). Batched calls can
 differ from single calls in the last bits.
 
@@ -960,8 +960,8 @@ blocks' RoPE, float16). RoMa v2 uses fused local correlation in float32, and MVS
 
 - dtype: `mode="portable"` computes in float32 by default. `dtype="float16"` works where the card lists it
   (`fastforks info MODEL`, row `apple gpu`). It saves memory (up to half) and on an M1 Pro is usually also faster
-  (at least 5 % for 367 of 491 models measured in both, 2.9x on memory-bound stereo cost volumes such as GREAT-IGEV,
-  CoEx and CAS-GwcNet, 9.9x for EMA-VFI), sometimes slower (HITNet, Mask2Former 0.94x). `mode="auto"` takes it
+  (at least 5 % for 367 of 491 models measured in both, 2.9x on memory-bound stereo cost volumes such as GREAT-IGEV
+  and CAS-GwcNet, 9.9x for EMA-VFI), sometimes slower (HITNet, Mask2Former 0.94x). `mode="auto"` takes it
   where it pays ([below](#what-auto-picks-on-a-mac)); `dtype="float32"` keeps the reference precision.
 - A few small steps run on the CPU or in float32 by design: float64 maths in MoGe and SAM, one adaptive pooling in
   S2M2, Depth Anything 3's bicubic resize.

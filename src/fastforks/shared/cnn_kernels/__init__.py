@@ -616,7 +616,7 @@ def pad_deconv_out(m: nn.Module) -> nn.Module:
     """`m` with its output channels zero-padded to a multiple of 8, the padding sliced off after it (call while fp32).
 
     cuDNN's fp16 NHWC transposed-conv kernels need 8 | output channels; with 9 channels (the superpixel upsampling
-    weights of LAS2 / CoEx) a layout transform of the full-resolution output runs around the conv.
+    weights of LAS2) a layout transform of the full-resolution output runs around the conv.
 
     Raises:
         TypeError: `m` is not a `ConvTranspose2d` with groups 1.

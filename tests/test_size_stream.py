@@ -94,7 +94,7 @@ BENCH_TASKS = ("depth", "pose", "matting", "restoration")
 A, B, C = (243, 333), (307, 451), (259, 397)  # odd sizes off every tile; B > A, both small enough for graphs
 LARGE = (1001, 1497)
 VIEWS = {A: (120, 160), B: (144, 200), C: (132, 180), LARGE: (240, 320)}  # multiview scenes (4 views)
-CHEAP_LARGE = {"CoEx", "Fast-ACVNet", "HITNet", "LiteAnyStereo V2", "S2M2"}  # stereo families with a cheap large call
+CHEAP_LARGE = {"Fast-ACVNet", "HITNet", "LiteAnyStereo V2", "S2M2"}  # stereo families with a cheap large call
 
 
 def _smallest() -> list[tuple[str, str]]:

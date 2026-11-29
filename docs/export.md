@@ -121,7 +121,7 @@ eager for the supported paths.
 Notes:
 
 - Compiled or exported graphs can differ from eager by a few thousandths of a pixel (other kernels, other rounding).
-  Eager outputs repeat bitwise except portable CoEx and Fast-ACVNet ([usage](usage.md#video-and-repeated-sizes)).
+  Eager outputs repeat bitwise except portable Fast-ACVNet ([usage](usage.md#video-and-repeated-sizes)).
 
 ## torch.compile of portable
 
@@ -150,7 +150,7 @@ Dynamic shapes are optional and not recommended: `export_onnx(..., size_range=((
 `fastforks export --size-range MINxMIN:MAXxMAX` mark height and width as dynamic axes (sizes must be multiples of the
 model's padding, and max must exceed min), and `export_tensorrt` adds an optimization profile (opt = the given size).
 Only families whose dynamic file was checked against eager `module()` across a range accept a size range: AANet,
-CAS-GwcNet, CoEx, DETR, GwcNet, IGEV-Stereo, PSMNet, RAFT-Stereo, R-CNN (Faster / Mask), S2M2, Sapiens and SegFormer
+CAS-GwcNet, DETR, GwcNet, IGEV-Stereo, PSMNet, RAFT-Stereo, R-CNN (Faster / Mask), S2M2, Sapiens and SegFormer
 (`fastforks._core.export.DYNAMIC_VERIFIED`). Every other model is refused up front with the reason (`InputError`):
 fixed-input models (classification, features, promptable segmentation), families whose traced graph fixes the size,
 fails or gives wrong values inside the range (Depth Anything V2, HITNet, MoGe, LAS2, RT-DETRv2, Fast-ACVNet,

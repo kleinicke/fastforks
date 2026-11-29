@@ -65,19 +65,6 @@ def test_attention(dev):
     torch.testing.assert_close(got.float(), want, atol=0.05, rtol=0.02)
 
 
-def test_coex_cost_volume(dev):
-    from fastforks.stereo.models.coex.model import _cost_volume_forward  # noqa: PLC0415
-    from fastforks.stereo.models.coex.net.coex import CostVolume  # noqa: PLC0415
-
-    cv: Any = CostVolume(47)
-    x, y = (torch.randn(2, 16, 5, 61, device=dev).half().contiguous(memory_format=CL) for _ in range(2))
-    want = cv(x.float(), y.float())
-    cv._ops = las2_kernels.stereo_ops.load(dev)
-    got = _cost_volume_forward(cv, x, y)
-    assert got.shape == want.shape
-    torch.testing.assert_close(got.float(), want, atol=1e-2, rtol=2e-3)
-
-
 @pytest.mark.parametrize(("d", "topk"), [(48, 0), (5, 0), (48, 2), (7, 3), (3, 8)])
 def test_soft_argmax(dev, d, topk):
     from fastforks.stereo.models.las2.net.submodule import disparity_regression  # noqa: PLC0415

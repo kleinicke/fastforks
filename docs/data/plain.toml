@@ -10,7 +10,6 @@ bridgedepth = "A stereo network that aligns Depth Anything V2 features with NMRF
 c_foundationstereo = "NVIDIA's releases of FoundationStereo for commercial use, including a distilled fast variant. The licence differs by variant, see the table."
 cas_gwcnet = "Alibaba's cascade version of GwcNet: two cost-volume stages, the second narrowed around the first disparity. Trained on synthetic data."
 cfnet = "A stereo network with cascaded and fused cost volumes, trained on synthetic data."
-coex = "A stereo network on a MobileNetV2 backbone with guided cost excitation (correlate and excite)."
 crestereo = "Megvii's cascaded recurrent stereo network, trained on a wide mix of real and synthetic stereo data."
 defom_stereo = "A stereo network from the Insta360 Research Team that uses Depth Anything V2 features and an initial depth prior. Non-commercial weights."
 dlnr = "A stereo network in the RAFT-Stereo style with a decoupled LSTM and normalization refinement."

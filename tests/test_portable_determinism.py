@@ -2,8 +2,8 @@
 
 `Model._session` runs CUDA calls of runners with `deterministic_cudnn` with `torch.backends.cudnn.deterministic =
 True`; without it cuDNN picked transposed-conv algorithms with atomics and the GRU / cost-volume families amplified the
-last-bit differences (IGEV++ fp32 at Middlebury-H: up to 16 px max, 0.0017 px mean between two calls). CoEx and
-Fast-ACVNet keep cuDNN's default (deterministic costs them ~5 %); `torch.backends.cudnn.deterministic = True` set by the
+last-bit differences (IGEV++ fp32 at Middlebury-H: up to 16 px max, 0.0017 px mean between two calls). Fast-ACVNet
+keeps cuDNN's default (deterministic costs it ~5 %); `torch.backends.cudnn.deterministic = True` set by the
 user makes them deterministic too.
 """
 
@@ -41,7 +41,7 @@ REFS = [
     "c-fast-foundationstereo@1",
 ]
 PROCESS_REFS = ["igev-plusplus-sceneflow@1", "great-igev-sceneflow@1", "monster-plusplus-mix-all@1"]
-OPT_IN_REFS = ["fast-acvnet-plus-generalization@1", "coex-sceneflow@1"]  # keep cuDNN's default: ~5 % slower
+OPT_IN_REFS = ["fast-acvnet-plus-generalization@1"]  # keep cuDNN's default: ~5 % slower
 SIZE = (480, 640)
 
 _CHILD = """
@@ -90,7 +90,7 @@ def test_portable_calls_are_bitwise_equal(ref, dtype):
 @pytest.mark.model
 @pytest.mark.parametrize("ref", OPT_IN_REFS)
 def test_portable_opt_in_with_the_torch_flag(ref, monkeypatch):
-    """CoEx / Fast-ACVNet: `torch.backends.cudnn.deterministic = True` (the user's switch) makes calls 1-4 equal."""
+    """Fast-ACVNet: `torch.backends.cudnn.deterministic = True` (the user's switch) makes calls 1-4 equal."""
     monkeypatch.setattr(torch.backends.cudnn, "deterministic", True)
     model = _load(ref, "default")
     outs = [_call(model) for _ in range(4)]

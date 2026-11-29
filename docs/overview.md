@@ -13,7 +13,7 @@ Measured on one RTX 5060 Ti 16 GB at the size in each section header (median of 
 
 ## Stereo
 
-71 models; size 994x1482.
+70 models; size 994x1482.
 
 - Fastest: [`las2-s`](models/stereo.md#liteanystereo-v2) (14.3 ms).
 - Most accurate: [`bridgedepth-sf`](models/stereo.md#bridgedepth) (349.7 ms, error 1.24).
@@ -25,7 +25,6 @@ Measured on one RTX 5060 Ti 16 GB at the size in each section header (median of 
 | [`las2-s`](models/stereo.md#liteanystereo-v2) | yes | 4.10 ? | 43.5 (994x1482) | 27.9 | 14.3 | 1.9x vs portable | 226 |
 | [`las2-m`](models/stereo.md#liteanystereo-v2) | yes | 2.98 ? | 52.4 (994x1482) | 37.1 | 18.1 | 2.1x vs portable | 235 |
 | [`hitnet-eth3d`](models/stereo.md#hitnet) | yes | 0.93 † | 182.2 (994x1482) | 67.6 | 23.2 | 2.9x vs portable | 623 |
-| [`coex-sceneflow`](models/stereo.md#coex) | yes | 33.46 | 60.0 (994x1482) | 49.9 | 23.5 | 2.1x vs portable | 368 |
 | [`las2-l`](models/stereo.md#liteanystereo-v2) | yes | 2.24 ? | 90.8 (994x1482) | 75.7 | 30.1 | 2.5x vs portable | 268 |
 | [`fast-acvnet-sceneflow`](models/stereo.md#fast-acvnet) | yes | 8.43 | 60.6 (994x1482) | 54.7 | 38.1 | 1.4x vs portable | 654 |
 | [`fast-acvnet-kitti15`](models/stereo.md#fast-acvnet) | yes | 17.59 | 60.6 (994x1482) | 54.7 | 38.1 | 1.4x vs portable | 654 |

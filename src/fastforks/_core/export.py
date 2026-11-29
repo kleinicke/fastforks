@@ -117,7 +117,7 @@ SizeBounds = tuple[tuple[int, int], tuple[int, int]]
 
 
 DYNAMIC_VERIFIED = frozenset(
-    {"aanet", "cas_gwcnet", "coex", "detr", "gwcnet", "igev_stereo", "psmnet", "raft_stereo", "rcnn", "s2m2", "sapiens"}
+    {"aanet", "cas_gwcnet", "detr", "gwcnet", "igev_stereo", "psmnet", "raft_stereo", "rcnn", "s2m2", "sapiens"}
     | {"segformer"}
 )
 """Card families whose `--size-range` export was checked against eager `module()` across a size range (min, traced,
