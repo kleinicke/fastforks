@@ -1284,7 +1284,9 @@ Commercial use: unclear (treat as no) (weights: other).
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `sapiens2-normal-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels | 659<br>178<br>159<br>no kernels | 3991 / 4306<br>3234 / 4306<br>1432 / 1900<br>no kernels |
+| `sapiens2-normal-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 658<br>177<br>158<br>no kernels<br>127<br>fails: ONNX export: conversion failed | 3991 / 4290<br>3235 / 4306<br>1405 / 1900<br>no kernels<br>1322 / 1360<br>– |
 | `sapiens2-normal-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels | 1753<br>440<br>374<br>no kernels | 8578 / 9914<br>9461 / 9914<br>3504 / 4156<br>no kernels |
+| `sapiens2-normal-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1752<br>439<br>373<br>no kernels<br>318<br>fails: ONNX export: conversion failed | 8578 / 9276<br>9461 / 9914<br>3477 / 4156<br>no kernels<br>3394 / 3524<br>– |
 
 <details><summary>Details</summary>
 
@@ -1300,10 +1302,12 @@ Commercial use: unclear (treat as no) (weights: other).
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `sapiens2-normal-0.4b` 3000x4000 (1.5 GiB peak allocated, 1.9 reserved); `sapiens2-normal-1b` 3000x4000 (3.5 GiB peak allocated, 4.0 reserved)
 - no kernels: Not added yet: portable only in this first port (SDPA attention, cuDNN convolutions).
-- `sapiens2-normal-0.4b` original (fp32) 2048x1536: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build), fp32, TF32 off
-- `sapiens2-normal-0.4b` original 2048x1536: facebookresearch/sapiens2@7e5bae88456a config model under torch.autocast bfloat16 (no authors' flag)
-- `sapiens2-normal-1b` original (fp32) 2048x1536: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build), fp32, TF32 off
-- `sapiens2-normal-1b` original 2048x1536: facebookresearch/sapiens2@7e5bae88456a config model under torch.autocast bfloat16 (no authors' flag)
+- `sapiens2-normal-0.4b` 1024x768, first call: portable + torch.compile 26 s (cold Inductor cache).
+- `sapiens2-normal-1b` 1024x768, first call: portable + torch.compile 38 s (cold Inductor cache).
+- `sapiens2-normal-0.4b` original (fp32) 2048x1536, original (fp32) 1024x768: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build), fp32, TF32 off
+- `sapiens2-normal-0.4b` original 2048x1536, original 1024x768: facebookresearch/sapiens2@7e5bae88456a config model under torch.autocast bfloat16 (no authors' flag)
+- `sapiens2-normal-1b` original (fp32) 2048x1536, original (fp32) 1024x768: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build), fp32, TF32 off
+- `sapiens2-normal-1b` original 2048x1536, original 1024x768: facebookresearch/sapiens2@7e5bae88456a config model under torch.autocast bfloat16 (no authors' flag)
 - `sapiens2-normal-0.4b` load / first call: original 2.97 s / 0.345 s (2048x1536), portable 0.65 s / 0.313 s (2048x1536)
 - `sapiens2-normal-1b` load / first call: original 3.88 s / 0.591 s (2048x1536), portable 1.29 s / 0.478 s (2048x1536)
 - Protocol, median of 20 after 3 warm-ups, batch 1, unit normals at the image size; upstream: config test_pipeline + data_preprocessor on the host (not timed), then the network + resize on the GPU; fastforks: float CUDA image in, its own resize on the GPU; peak = one call after the warm-ups (weights included); load / first call: per process (first call at 1024x768)
@@ -1598,8 +1602,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `zipdepth-base` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.44<br>7.35<br>2.99<br>no kernels<br>fails: timeout after 1500 s<br>fails: timeout after 1500 s | 120 / 164<br>136 / 174<br>98 / 120<br>no kernels<br>–<br>– |
-| `zipdepth-base-npu` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.37<br>7.32<br>3.01<br>no kernels<br>fails: timeout after 1500 s<br>fails: timeout after 1500 s | 120 / 148<br>137 / 178<br>98 / 120<br>no kernels<br>–<br>– |
+| `zipdepth-base` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.44<br>7.35<br>2.99<br>no kernels<br>1.60<br>0.725 | 120 / 164<br>136 / 174<br>98 / 120<br>no kernels<br>112 / 130<br>138 / 182 |
+| `zipdepth-base-npu` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.37<br>7.32<br>3.01<br>no kernels<br>1.63<br>0.669 | 120 / 148<br>137 / 178<br>98 / 120<br>no kernels<br>112 / 130<br>138 / 182 |
 
 <details><summary>Details</summary>
 
@@ -1616,6 +1620,8 @@ Commercial use: yes.
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `zipdepth-base` 3000x4000 (0.4 GiB peak allocated, 0.4 reserved); `zipdepth-base-npu` 3000x4000 (0.4 GiB peak allocated, 0.4 reserved)
 - no kernels: GPU-bound at ~3 ms in cuDNN fp16 (480x640 to 1080x1920); CUDA graphs changed nothing and cudnn_hacc plans were 10 % slower.
+- `zipdepth-base` 994x1482, first call: portable + torch.compile 9 s (cold Inductor cache), TensorRT fp16 24 s (ONNX + engine).
+- `zipdepth-base-npu` 994x1482, first call: portable + torch.compile 9 s (cold Inductor cache), TensorRT fp16 16 s (ONNX + engine).
 - `zipdepth-base` original (fp32) 994x1482: original default fp32 (infer_image: BGR numpy in, cv2 resize on the CPU)
 - `zipdepth-base` original 994x1482: torch.autocast(fp16) around infer_image (the original has no precision option)
 - `zipdepth-base-npu` original (fp32) 994x1482: original default fp32 (infer_image: BGR numpy in, cv2 resize on the CPU)

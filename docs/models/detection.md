@@ -85,6 +85,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `cellpose-sam` | Cellpose test images (2048x2048) | original (fp32)<br>original<br>portable<br>kernels | 9313<br>5948<br>3534<br>no kernels | 3072 / 5315<br>1577 / 2939<br>6922 / 8428<br>no kernels |
+| `cellpose-sam` | Cellpose test images (383x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 492<br>294<br>186<br>no kernels<br>144<br>fails: ONNX export: torch.export failed | 2570 / 5315<br>1300 / 2683<br>799 / 1690<br>no kernels<br>803 / 832<br>– |
 
 <details><summary>Details</summary>
 
@@ -101,8 +102,9 @@ Commercial use: yes.
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `cellpose-sam` 3000x4000 (4.1 GiB peak allocated, 5.4 reserved)
 - no kernels: Not needed: the encoder is 24 global-attention ViT-L blocks over 1024 tokens per 256 x 256 tile, compute-bound GEMMs at about 65 % of the fp16 tensor peak in the portable path (24 ms per tile).
-- `cellpose-sam` original (fp32) 2048x2048: MouseLand/cellpose@a54cb48849b7 CellposeModel(use_bfloat16=False).eval, TF32 on (cellpose's own setting)
-- `cellpose-sam` original 2048x2048: the authors' use_bfloat16 option (their default); MouseLand/cellpose@a54cb48849b7 CellposeModel.eval
+- `cellpose-sam` 383x512, first call: portable + torch.compile 199 s (cold Inductor cache).
+- `cellpose-sam` original (fp32) 2048x2048, original (fp32) 383x512: MouseLand/cellpose@a54cb48849b7 CellposeModel(use_bfloat16=False).eval, TF32 on (cellpose's own setting)
+- `cellpose-sam` original 2048x2048, original 383x512: the authors' use_bfloat16 option (their default); MouseLand/cellpose@a54cb48849b7 CellposeModel.eval
 - `cellpose-sam` load / first call: original 2.13 s / 1.08 s (2048x2048), portable 0.29 s / 0.43 s (2048x2048)
 - Protocol, median of 10 (2048x2048: 5) after 1 warm-up, float CUDA input, card defaults (instances with dense masks out); peak = max over the timed calls (reserved carries over from the smaller image before); load / first call: per process, first call on gray_2D
 
@@ -392,9 +394,9 @@ Commercial use: yes.
 | `mm-grounding-dino-base` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 232<br>132<br>110<br>132<br>158 (fixed 80-class text prompt) | 2895 / 3094<br>1107 / 1324<br>1107 / 1324<br>2669 / 2800<br>1153 / 1160 |
 | `mm-grounding-dino-base` | 320x320 | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>–<br>–<br>17.7 (fixed 80-class text prompt) | –<br>–<br>–<br>641 / 662 |
 | `mm-grounding-dino-large` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 849<br>452<br>344<br>359<br>public API unavailable | 9329 / 9914<br>2484 / 3150<br>2484 / 3148<br>3285 / 3488<br>– |
-| `llmdet-tiny` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 201<br>103<br>80.5<br>fails: timeout after 1500 s<br>public API unavailable | 2544 / 2720<br>989 / 1108<br>989 / 1108<br>–<br>– |
-| `llmdet-base` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 229<br>126<br>103<br>fails: timeout after 1500 s<br>public API unavailable | 2898 / 3098<br>1107 / 1324<br>1107 / 1324<br>–<br>– |
-| `llmdet-large` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 849<br>450<br>343<br>fails: timeout after 1500 s<br>public API unavailable | 9329 / 9914<br>2484 / 3150<br>2484 / 3148<br>–<br>– |
+| `llmdet-tiny` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 201<br>103<br>80.5<br>80.2<br>public API unavailable | 2544 / 2720<br>989 / 1108<br>989 / 1108<br>1186 / 1226<br>– |
+| `llmdet-base` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 229<br>126<br>103<br>98.6<br>public API unavailable | 2898 / 3098<br>1107 / 1324<br>1107 / 1324<br>1304 / 1344<br>– |
+| `llmdet-large` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 849<br>450<br>343<br>357<br>public API unavailable | 9329 / 9914<br>2484 / 3150<br>2484 / 3148<br>3285 / 3488<br>– |
 
 <details><summary>Details</summary>
 
@@ -424,6 +426,9 @@ Commercial use: yes.
 - `mm-grounding-dino-base` 800x1344, first call: portable + torch.compile 105 s (cold Inductor cache), TensorRT fp32 125 s (ONNX + engine).
 - `mm-grounding-dino-base` 320x320, first call: TensorRT fp32 134 s (ONNX + engine).
 - `mm-grounding-dino-large` 800x1344, first call: portable + torch.compile 174 s (cold Inductor cache).
+- `llmdet-tiny` 800x1344, first call: portable + torch.compile 138 s (cold Inductor cache).
+- `llmdet-base` 800x1344, first call: portable + torch.compile 144 s (cold Inductor cache).
+- `llmdet-large` 800x1344, first call: portable + torch.compile 171 s (cold Inductor cache).
 - `grounding-dino-tiny` original 800x1344: torch.autocast(float16) around the call; transformers GroundingDinoForObjectDetection + processor (CPU), coco-80 caption, text tower per call
 - `grounding-dino-tiny` portable 800x1344, kernels 800x1344: Synthetic 800 × 1344 image and default COCO vocabulary through the full public API.
 - `grounding-dino-tiny` portable 320x320: Full public call on a 320 x 320 image, resized to 800 x 800. The standalone TensorRT row times the fixed 320 x 320 normalized network input.

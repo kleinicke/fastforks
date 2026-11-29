@@ -957,8 +957,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `vjepa2-vitl-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 64.6<br>82.1<br>9.63<br>no kernels<br>fails: timeout after 1500 s<br>fails: timeout after 1500 s | 1410 / 1428<br>1410 / 1428<br>717 / 746<br>no kernels<br>–<br>– |
-| `vjepa2-vitg-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 104<br>107<br>15.2<br>no kernels<br>fails: timeout after 1500 s<br>fails: timeout after 1500 s | 4196 / 4536<br>4196 / 4536<br>2081 / 2228<br>no kernels<br>–<br>– |
+| `vjepa2-vitl-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 64.6<br>82.1<br>9.63<br>no kernels<br>4.83<br>2.98 | 1410 / 1428<br>1410 / 1428<br>717 / 746<br>no kernels<br>656 / 666<br>1228 / 1238 |
+| `vjepa2-vitg-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 104<br>107<br>15.2<br>no kernels<br>13.7<br>9.40 | 4196 / 4536<br>4196 / 4536<br>2081 / 2228<br>no kernels<br>2017 / 2026<br>3931 / 3950 |
 
 <details><summary>Details</summary>
 
@@ -974,6 +974,8 @@ Commercial use: yes.
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `vjepa2-vitl-fpc64-256` 3000x4000 (2.5 GiB peak allocated, 2.8 reserved); `vjepa2-vitg-fpc64-256` 3000x4000 (4.4 GiB peak allocated, 4.9 reserved)
 - no kernels: Not ported yet: the portable path already runs fused cuDNN/cuBLAS fp16 GEMMs and SDPA, 9x (ViT-L, 64 frames) faster than the reference in fp32.
+- `vjepa2-vitl-fpc64-256` 224x224, first call: portable + torch.compile 12 s (cold Inductor cache), TensorRT fp16 37 s (ONNX + engine).
+- `vjepa2-vitg-fpc64-256` 224x224, first call: portable + torch.compile 19 s (cold Inductor cache), TensorRT fp16 74 s (ONNX + engine).
 - `vjepa2-vitl-fpc64-256` original (fp32) 224x224: original default fp32 (HF transformers VJEPA2Model, sdpa)
 - `vjepa2-vitl-fpc64-256` original 224x224: torch.autocast(float16) around the HF transformers VJEPA2Model forward (sdpa)
 - `vjepa2-vitg-fpc64-256` original (fp32) 224x224: original default fp32 (HF transformers VJEPA2Model, sdpa)

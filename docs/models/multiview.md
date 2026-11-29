@@ -588,7 +588,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `triposr` | TripoSR example chair (512x512) | original<br>portable<br>kernels | 1628<br>358<br>no kernels | 2557 / 3230<br>1656 / 1906<br>no kernels |
+| `triposr` | TripoSR example chair (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1628<br>358<br>no kernels<br>279<br>43.1 | 2557 / 3230<br>1656 / 1906<br>no kernels<br>1768 / 1844<br>1810 / 1834 |
 
 <details><summary>Details</summary>
 
@@ -604,6 +604,7 @@ Commercial use: yes.
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `triposr` 3000x4000 (1.8 GiB peak allocated, 2.0 reserved)
 - no kernels: No shared kernel fits: the cost is the 10-layer, 64-wide NeRF decoder MLP on the resolution^3 grid, memory-bound plain GEMMs (a fused grid-MLP kernel is the open speed-up).
+- `triposr` 512x512, first call: portable + torch.compile 47 s (cold Inductor cache), TensorRT fp16 74 s (ONNX + engine).
 - `triposr` original 512x512: VAST-AI-Research/TripoSR at 107cefdc TSR (run.py default fp32, chunk 8192) + extract_mesh; marching cubes on the CPU (scikit-image in place of torchmcubes, 0.22 s at 256, 1.75 s at 512)
 - `triposr` load / first call: original 11.06 s / 3.25 s (512x512), portable 2.792 s / 1.053 s (512x512)
 - Protocol, median of 5 after 1 warm-up, image to coloured mesh (triplane + density grid + marching cubes + vertex colours); load / first call: per process, first call at resolution 256; resolution 512 in the source note

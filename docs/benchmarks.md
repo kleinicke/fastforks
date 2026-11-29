@@ -2429,6 +2429,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | prompt-depth-anything-l | 994x1482 | 112 ms | 104 ms (single-image call, CUDA tensor input) | 67.9 ms (single-image engine) | 63.4 ms | 23.4 s | 55.6 s | 1091 / 1390 | 950 / 1108 | 1075 / 1298 | 1631 / 1714 |
 | prompt-depth-anything-s | 756x1008 | 18.4 ms | 16.3 ms | 10.5 ms | 11.4 ms | 14.7 s | 46.6 s | 363 / 442 | 260 / 322 | 297 / 384 | 368 / 410 |
 | prompt-depth-anything-s | 994x1482 | 17.5 ms | 14.0 ms (single-image call, CUDA tensor input) | 9.84 ms (single-image engine) | 12.0 ms | 20.4 s | 40.0 s | 306 / 408 | 254 / 302 | 247 / 368 | 336 / 376 |
+| sapiens2-normal-0.4b | 1024x768 | 158 ms | 127 ms | fails: ONNX export: conversion failed | – | 26.0 s | – | 1405 / 1900 | 1322 / 1360 | – | – |
+| sapiens2-normal-1b | 1024x768 | 373 ms | 318 ms | fails: ONNX export: conversion failed | – | 38.2 s | – | 3477 / 4156 | 3394 / 3524 | – | – |
 | stablenormal-turbo | 994x1482 | 291 ms | 238 ms | 118 ms | 180 ms | 76.3 s | 198 s | 3316 / 3626 | 3019 / 3106 | 3037 / 3172 | 5587 / 5626 |
 | unidepth-v2-vitl14 | 994x1482 | 99.8 ms | 96.4 ms | 64.3 ms | 63.0 ms | 31.1 s | 119 s | 1208 / 1472 | 1304 / 1392 | 1153 / 1252 | 1815 / 1842 |
 | unik3d-vitl | 994x1482 | 107 ms | 94.4 ms | 58.0 ms | 62.8 ms | 32.8 s | 105 s | 1063 / 1152 | 1258 / 1312 | 985 / 1066 | 1609 / 1678 |
@@ -2440,8 +2442,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | video-depth-anything-s | 88x480x640 | 954 ms | 762 ms (full 88-frame clip) | 524 ms (full 88-frame clip) | 835 ms | 51.8 s | 181 s | 1730 / 1946 | 2587 / 3260 | 1796 / 1946 | 2753 / 3148 |
 | video-depth-anything-s | 994x1482 | 161 ms | 112 ms (single-image call, CUDA tensor input) | 67.7 ms (single-image engine) | 62.2 ms | 33.6 s | 100 s | 1083 / 1766 | 1263 / 1524 | 852 / 1146 | 988 / 1022 |
 | video-depth-anything-s | 32x994x1482 | 824 ms | 719 ms (32-frame clip, decoded CPU RGB to CPU depth) | 253 ms (32-frame clip, CUDA tensors in and out) | 629 ms | 62.9 s | 104 s | 1368 / 1666 | 1513 / 1990 | 1259 / 1636 | 1995 / 2370 |
-| zipdepth-base | 994x1482 | 2.99 ms | fails: timeout after 1500 s | fails: timeout after 1500 s | – | – | – | 98 / 120 | – | – | – |
-| zipdepth-base-npu | 994x1482 | 3.01 ms | fails: timeout after 1500 s | fails: timeout after 1500 s | – | – | – | 98 / 120 | – | – | – |
+| zipdepth-base | 994x1482 | 2.99 ms | 1.60 ms | 0.725 ms | – | 9.36 s | 23.9 s | 98 / 120 | 112 / 130 | – | 138 / 182 |
+| zipdepth-base-npu | 994x1482 | 3.01 ms | 1.63 ms | 0.669 ms | – | 9.10 s | 16.1 s | 98 / 120 | 112 / 130 | – | 138 / 182 |
 | zoedepth-nk | 994x1482 | 124 ms | 71.7 ms | 73.3 ms | 88.9 ms | 93.8 s | 138 s | 1843 / 1944 | 1813 / 1880 | 1771 / 1960 | 2246 / 2306 |
 | alexnet.tv_in1k | 224x224 | 0.970 ms | 0.824 ms | 0.401 ms | 0.604 ms | 4.33 s | 13.4 s | 151 / 224 | 183 / 204 | 184 / 228 | 278 / 312 |
 | coatnet_0_rw_224.sw_in1k | 224x224 | 6.49 ms | 3.59 ms | 0.849 ms | 1.74 ms | 12.1 s | 38.2 s | 102 / 124 | 120 / 142 | 100 / 144 | 158 / 170 |
@@ -2560,6 +2562,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | pspnet-r101-d8-ade20k | 1024x2048 | 48.7 ms | 41.3 ms | 29.8 ms | 24.9 ms | 11.0 s | 44.1 s | 414 / 472 | 414 / 472 | 335 / 394 | 1859 / 1898 |
 | sapiens-seg-0.3b-goliath | 1024x2048 | 132 ms | 118 ms | 156 ms | 90.5 ms | 12.5 s | 52.9 s | 1280 / 1402 | 1373 / 1462 | 1280 / 1402 | 2465 / 2526 |
 | sapiens-seg-1b-goliath | 1024x2048 | 277 ms | 263 ms | 244 ms | 180 ms | 18.8 s | 84.9 s | 2880 / 3024 | 2986 / 3084 | 2880 / 3022 | 5694 / 5742 |
+| sapiens2-seg-0.4b | 1024x768 | 119 ms | 95.0 ms | fails: ONNX export: conversion failed | – | 37.8 s | – | 1055 / 1264 | 1044 / 1142 | – | – |
+| sapiens2-seg-1b | 1024x768 | 331 ms | 282 ms | fails: ONNX export: conversion failed | – | 50.5 s | – | 3084 / 3412 | 3074 / 3148 | – | – |
 | segformer-b0-ade20k | 1024x2048 | 11.4 ms | 9.27 ms | 5.51 ms | 3.49 ms | 12.3 s | 60.9 s | 339 / 376 | 336 / 356 | 105 / 178 | 1480 / 1522 |
 | segformer-b2-clothes | 512x512 | 8.13 ms | 4.38 ms | 2.68 ms | 3.61 ms | 17.6 s | 63.1 s | 156 / 168 | 182 / 228 | 133 / 170 | 312 / 328 |
 | segformer-b2-clothes | 1024x2048 | 8.81 ms | 4.85 ms | 3.33 ms (full-resolution logits engine) | 3.85 ms | 19.6 s | 61.4 s | 205 / 270 | 204 / 228 | 156 / 214 | 459 / 508 |
@@ -2602,7 +2606,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | teed | 1024x1024 | 2.54 ms | 1.10 ms | 0.799 ms | 2.43 ms | 9.06 s | 12.5 s | 68 / 88 | 71 / 104 | 68 / 88 | 106 / 120 |
 | teed | 1080x1920 | 4.09 ms | 1.58 ms | 1.95 ms | 3.83 ms | 13.7 s | 13.7 s | 122 / 146 | 103 / 146 | 122 / 146 | 180 / 186 |
 | clipseg | 1024x1024 | 4.46 ms | 3.19 ms | 1.75 ms (segmentation network on a normalized 352x352 image and precomputed text embedding only) | 2.76 ms | 9.92 s | 39.9 s | 328 / 356 | 348 / 374 | 335 / 362 | 464 / 480 |
-| edgetam | 1024x1024 | 9.33 ms | fails: timeout after 1500 s | fails: timeout after 1500 s | 6.94 ms | – | – | 126 / 158 | – | 126 / 156 | – |
+| edgetam | 1024x1024 | 9.33 ms | 6.16 ms | 2.27 ms (image encoder only) | 6.94 ms | 16.9 s | 43.6 s | 126 / 158 | 139 / 162 | 126 / 156 | 165 / 190 |
 | efficientvit-sam-l0 | 1024x1024 | 11.1 ms | 6.44 ms | 5.56 ms, fp32 engine (image encoder only) | 4.55 ms | 25.2 s | 19.9 s | 158 / 190 | 188 / 228 | 164 / 236 | 404 / 428 |
 | efficientvit-sam-l1 | 1024x1024 | 14.4 ms | 11.3 ms | 7.30 ms, fp32 engine (image encoder only) | 5.47 ms | 24.8 s | 22.0 s | 183 / 234 | 212 / 252 | 191 / 264 | 517 / 578 |
 | efficientvit-sam-l2 | 1024x1024 | 17.8 ms | 10.8 ms | 9.65 ms, fp32 engine (image encoder only) | 6.54 ms | 26.1 s | 24.1 s | 209 / 240 | 238 / 278 | 219 / 292 | 633 / 690 |
@@ -2621,6 +2625,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | sam2.1-hiera-small | 1024x1024 | 18.8 ms | 14.9 ms | 9.93 ms (image encoder only) | 15.6 ms | 24.5 s | 40.2 s | 318 / 366 | 283 / 326 | 330 / 386 | 429 / 452 |
 | sam2.1-hiera-tiny | 1024x1024 | 16.6 ms | 14.2 ms | 8.56 ms (image encoder only) | 13.9 ms | 13.4 s | 34.1 s | 304 / 382 | 270 / 322 | 316 / 362 | 414 / 446 |
 | sam3 | 1024x1024 | 173 ms | 167 ms | 89.5 ms (image encoder only) | 107 ms | 66.6 s | 54.2 s | 1822 / 1904 | 1863 / 1944 | 1900 / 2044 | 2926 / 2944 |
+| cellpose-sam | 383x512 | 186 ms | 144 ms | fails: ONNX export: torch.export failed | – | 199 s | – | 799 / 1690 | 803 / 832 | – | – |
 | deim-l-coco | 800x1344 | 16.3 ms | 7.99 ms | 3.39 ms | 6.50 ms | 49.8 s | 58.1 s | 155 / 172 | 175 / 198 | 151 / 216 | 229 / 266 |
 | deim-m-coco | 800x1344 | 13.8 ms | 6.73 ms | 2.54 ms | 5.08 ms | 39.1 s | 58.2 s | 129 / 142 | 149 / 166 | 129 / 184 | 204 / 232 |
 | deim-n-coco | 800x1344 | 10.4 ms | 5.44 ms | 1.10 ms | 2.46 ms | 28.0 s | 65.6 s | 92 / 114 | 101 / 118 | 94 / 118 | 104 / 128 |
@@ -2638,9 +2643,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | grounding-dino-base | 320x320 | – | – | 17.6 ms, fp32 engine (fixed 80-class text prompt) | – | – | 119 s | – | – | – | 609 / 628 |
 | grounding-dino-tiny | 800x1344 | 110 ms | 111 ms | 116 ms, fp32 engine (fixed 80-class text prompt) | 86.9 ms | 72.5 s | 104 s | 987 / 1106 | 2550 / 2664 | 987 / 1106 | 883 / 888 |
 | grounding-dino-tiny | 320x320 | 69.0 ms | – | 13.6 ms, fp32 engine (network with fixed COCO prompts, standalone build) | 55.4 ms | – | – | 841 / 948 | – | 841 / 948 | 387 / 406 |
-| llmdet-base | 800x1344 | 126 ms | fails: timeout after 1500 s | public API unavailable | 103 ms | – | – | 1107 / 1324 | – | 1107 / 1324 | – |
-| llmdet-large | 800x1344 | 450 ms | fails: timeout after 1500 s | public API unavailable | 343 ms | – | – | 2484 / 3150 | – | 2484 / 3148 | – |
-| llmdet-tiny | 800x1344 | 103 ms | fails: timeout after 1500 s | public API unavailable | 80.5 ms | – | – | 989 / 1108 | – | 989 / 1108 | – |
+| llmdet-base | 800x1344 | 126 ms | 98.6 ms | public API unavailable | 103 ms | 144 s | – | 1107 / 1324 | 1304 / 1344 | 1107 / 1324 | – |
+| llmdet-large | 800x1344 | 450 ms | 357 ms | public API unavailable | 343 ms | 171 s | – | 2484 / 3150 | 3285 / 3488 | 2484 / 3148 | – |
+| llmdet-tiny | 800x1344 | 103 ms | 80.2 ms | public API unavailable | 80.5 ms | 138 s | – | 989 / 1108 | 1186 / 1226 | 989 / 1108 | – |
 | lw-detr-large-coco | 800x1344 | 10.2 ms | 5.62 ms | 3.45 ms | 5.64 ms | 29.6 s | 56.0 s | 204 / 230 | 195 / 208 | 192 / 254 | 270 / 296 |
 | lw-detr-medium-coco | 800x1344 | 8.75 ms | 3.74 ms | 2.30 ms | 3.78 ms | 22.4 s | 63.3 s | 131 / 156 | 147 / 174 | 131 / 178 | 185 / 212 |
 | lw-detr-small-coco | 800x1344 | 8.82 ms | 3.63 ms | 1.36 ms | 2.80 ms | 23.0 s | 63.1 s | 97 / 116 | 116 / 134 | 99 / 140 | 121 / 130 |
@@ -2685,7 +2690,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | parseq-tiny | 32x128 | 2.17 ms | 1.54 ms | 1.67 ms | 2.19 ms | 18.0 s | 102 s | 44 / 46 | 76 / 94 | 44 / 46 | 82 / 90 |
 | ppocrv5-mobile | 1080x1920 | 153 ms | 115 ms | 2.68 ms | 156 ms | 75.0 s | 156 s | 289 / 448 | 292 / 448 | 289 / 448 | 241 / 268 |
 | ppocrv5-server | 1080x1920 | 279 ms | 277 ms | 25.1 ms | 231 ms | 105 s | 40.6 s | 615 / 752 | 958 / 1132 | 607 / 654 | 1131 / 1146 |
-| ppocrv6-medium | 1080x1920 | 224 ms | 230 ms | fails: timeout after 1500 s | 224 ms | 40.2 s | – | 2876 / 2884 | 2876 / 2904 | 2876 / 2884 | – |
+| ppocrv6-medium | 1080x1920 | 224 ms | 230 ms | fails: ONNX export: torch.export failed | 224 ms | 42.0 s | – | 2876 / 2884 | 2876 / 2904 | 2876 / 2884 | – |
 | ppocrv6-small | 1080x1920 | 88.0 ms | 143 ms | fails: ONNX export: torch.export failed | 88.0 ms | 46.8 s | – | 1377 / 1394 | 1377 / 1394 | 1377 / 1394 | – |
 | ppocrv6-tiny | 1080x1920 | 47.9 ms | 55.0 ms | fails: ONNX export: torch.export failed | 47.9 ms | 50.2 s | – | 703 / 718 | 703 / 718 | 703 / 718 | – |
 | dwpose-l | 1080x1920 | 10.3 ms | 5.75 ms | 3.33 ms (network on person crops only) | 6.20 ms | 14.8 s | 20.0 s | 211 / 260 | 197 / 216 | 163 / 266 | 277 / 294 |
@@ -2697,6 +2702,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | hrnet-w32-384 | 1080x1920 | 39.2 ms | 19.6 ms | 10.7 ms (network on person crops only) | 19.7 ms | 21.5 s | 26.3 s | 341 / 414 | 211 / 234 | 250 / 294 | 296 / 320 |
 | hrnet-w48 | 1080x1920 | 32.0 ms | 21.2 ms | 9.46 ms (network on person crops only) | 15.6 ms | 21.3 s | 26.9 s | 262 / 302 | 245 / 282 | 222 / 262 | 346 / 388 |
 | hrnet-w48-384 | 1080x1920 | 70.7 ms | 46.0 ms | 22.3 ms (network on person crops only) | 34.2 ms | 22.6 s | 28.3 s | 408 / 458 | 278 / 300 | 317 / 360 | 427 / 454 |
+| mediapipe-face-landmarker | 256x256 | 3.00 ms | 2.54 ms | fails: RuntimeError: Calculated padded input size per channel: (1 x | – | 12.4 s | – | 28 / 74 | 38 / 94 | – | – |
+| mediapipe-hand-landmarker | 640x960 | 3.07 ms | 1.18 ms | fails: ONNX export: conversion failed | – | 8.55 s | – | 107 / 156 | 50 / 134 | – | – |
 | retinaface-mobilenet0.25 | 1080x1920 | 3.44 ms | 2.16 ms | 0.982 ms (network only) | 2.74 ms | 8.87 s | 53.5 s | 86 / 108 | 125 / 148 | 105 / 128 | 133 / 144 |
 | retinaface-resnet50 | 1080x1920 | 24.3 ms | 16.5 ms | 9.10 ms (network only) | 11.7 ms | 9.56 s | 20.4 s | 405 / 504 | 374 / 444 | 379 / 464 | 451 / 462 |
 | rf-detr-keypoint-preview | 1080x1920 | 17.2 ms | 7.82 ms | 4.28 ms (network on person crops only) | 8.98 ms | – | 67.2 s | 176 / 202 | 160 / 180 | 176 / 224 | 264 / 294 |
@@ -2727,6 +2734,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | rtmw-m | 1080x1920 | 10.9 ms | 6.23 ms | 3.34 ms (network on person crops only) | 7.54 ms | 18.7 s | 23.1 s | 181 / 244 | 183 / 202 | 164 / 266 | 231 / 256 |
 | rtmw-x | 1080x1920 | 24.0 ms | 15.3 ms | 8.47 ms (network on person crops only) | 14.4 ms | 20.4 s | 27.0 s | 335 / 390 | 320 / 328 | 289 / 392 | 497 / 514 |
 | rtmw-x-384 | 1080x1920 | 51.7 ms | 35.8 ms | 19.3 ms (network on person crops only) | 49.1 ms | 31.1 s | 29.8 s | 466 / 552 | 361 / 388 | 496 / 612 | 581 / 624 |
+| sapiens2-pose-0.4b | 335x500 | 127 ms | 314 ms | fails: ONNX export: conversion failed | – | 34.1 s | – | 1093 / 1324 | 1393 / 1582 | – | – |
+| sapiens2-pose-1b | 335x500 | 350 ms | 915 ms | fails: ONNX export: conversion failed | – | 50.2 s | – | 3228 / 3508 | 3905 / 3968 | – | – |
 | vitpose-base | 1080x1920 | 17.8 ms | 16.4 ms | 8.88 ms (network on person crops only) | 12.0 ms | 10.5 s | 35.8 s | 299 / 322 | 597 / 622 | 274 / 364 | 473 / 516 |
 | vitpose-base-simple | 1080x1920 | 18.1 ms | 16.0 ms | 9.36 ms (network on person crops only) | 12.1 ms | 11.8 s | 35.0 s | 312 / 342 | 590 / 622 | 295 / 344 | 499 / 550 |
 | vitpose-plus-base | 1080x1920 | 17.9 ms | 16.4 ms | 8.87 ms (network on person crops only) | 11.9 ms | 10.6 s | 35.0 s | 299 / 322 | 597 / 622 | 274 / 344 | 473 / 516 |
@@ -2793,14 +2802,19 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | siglip2-so400m16-512 | 224x224 | 6.40 ms | 7.02 ms | 3.61 ms | 4.21 ms | 13.2 s | 29.8 s | 861 / 906 | 896 / 928 | 858 / 910 | 1658 / 1712 |
 | tipsv2-b14 | 224x224 | 2.93 ms | 2.18 ms | 1.33 ms | 1.49 ms | 9.18 s | 41.5 s | 204 / 224 | 239 / 266 | 206 / 226 | 398 / 422 |
 | tipsv2-l14 | 224x224 | 6.15 ms | 6.04 ms | 4.28 ms | 4.58 ms | 12.4 s | 47.9 s | 621 / 624 | 659 / 666 | 624 / 648 | 1236 / 1264 |
-| vjepa2-vitg-fpc64-256 | 224x224 | 15.2 ms | fails: timeout after 1500 s | fails: timeout after 1500 s | – | – | – | 2081 / 2228 | – | – | – |
-| vjepa2-vitl-fpc64-256 | 224x224 | 9.63 ms | fails: timeout after 1500 s | fails: timeout after 1500 s | – | – | – | 717 / 746 | – | – | – |
+| vjepa2-vitg-fpc64-256 | 224x224 | 15.2 ms | 13.7 ms | 9.40 ms | – | 19.3 s | 74.3 s | 2081 / 2228 | 2017 / 2026 | – | 3931 / 3950 |
+| vjepa2-vitl-fpc64-256 | 224x224 | 9.63 ms | 4.83 ms | 2.98 ms | – | 12.1 s | 37.1 s | 717 / 746 | 656 / 666 | – | 1228 / 1238 |
 | boq-dinov2 | 480x640 | 5.73 ms | 3.89 ms | 2.73 ms | 2.84 ms | 11.8 s | 46.4 s | 231 / 254 | 269 / 274 | 227 / 256 | 426 / 434 |
-| lvface-b | 480x640 | 6.47 ms | fails: load: LicenceError: lvface-b@1: the published weights are no | fails: load: LicenceError: lvface-b@1: the published weights are no | – | – | – | 254 / 276 | – | – | – |
-| lvface-l | 480x640 | 6.89 ms | fails: load: LicenceError: lvface-l@1: the published weights are no | fails: load: LicenceError: lvface-l@1: the published weights are no | – | – | – | 526 / 546 | – | – | – |
-| lvface-s | 480x640 | 4.05 ms | fails: load: LicenceError: lvface-s@1: the published weights are no | fails: load: LicenceError: lvface-s@1: the published weights are no | – | – | – | 182 / 210 | – | – | – |
-| lvface-t | 480x640 | 3.93 ms | fails: load: LicenceError: lvface-t@1: the published weights are no | fails: load: LicenceError: lvface-t@1: the published weights are no | – | – | – | 73 / 100 | – | – | – |
+| clip-b16-openai-text | 480x640 | 4.35 ms | 3.07 ms | 1.10 ms | – | 8.72 s | 19.8 s | 336 / 354 | 360 / 370 | – | 526 / 548 |
+| clip-b32-openai-text | 480x640 | 5.70 ms | 3.27 ms | 0.814 ms | – | 8.64 s | 19.4 s | 340 / 352 | 361 / 368 | – | 529 / 548 |
+| clip-l14-openai-text | 480x640 | 7.94 ms | 6.42 ms | 3.99 ms | – | 12.8 s | 33.0 s | 869 / 894 | 896 / 906 | – | 1476 / 1484 |
+| lvface-b | 480x640 | 6.47 ms | 3.79 ms | 1.24 ms | – | 10.0 s | 20.2 s | 254 / 276 | 286 / 296 | – | 480 / 498 |
+| lvface-l | 480x640 | 6.89 ms | 4.28 ms | 2.00 ms | – | 10.2 s | 23.9 s | 526 / 546 | 558 / 566 | – | 1043 / 1058 |
+| lvface-s | 480x640 | 4.05 ms | 2.22 ms | 0.756 ms | – | 7.17 s | 15.1 s | 182 / 210 | 214 / 230 | – | 344 / 368 |
+| lvface-t | 480x640 | 3.93 ms | 2.05 ms | 0.371 ms | – | 6.99 s | 13.7 s | 73 / 100 | 105 / 120 | – | 140 / 164 |
 | megaloc | 480x640 | 5.29 ms | 4.27 ms | 3.21 ms | 4.26 ms | 13.2 s | 51.1 s | 483 / 508 | 518 / 530 | 485 / 508 | 937 / 964 |
+| siglip2-b16-256-text | 480x640 | 4.98 ms | 3.23 ms | 1.15 ms | – | 8.60 s | 41.8 s | 774 / 794 | 787 / 804 | – | 958 / 966 |
+| siglip2-l16-256-text | 480x640 | 8.30 ms | 5.31 ms | 2.96 ms | – | 11.9 s | 45.4 s | 1725 / 1740 | 1754 / 1766 | – | 2346 / 2368 |
 | anycalib-pinhole | 1080x1920 | 29.4 ms | 25.5 ms | 12.0 ms | 21.5 ms | 16.5 s | 116 s | 705 / 742 | 719 / 756 | 739 / 812 | 778 / 780 |
 | anycalib-pinhole | 480x640 | 29.9 ms | – | 12.4 ms | – | – | 118 s | 693 / 704 | – | – | 750 / 768 |
 | geocalib-pinhole | 1080x1920 | 68.0 ms | 73.1 ms | public API unavailable | 68.4 ms | 28.4 s | – | 320 / 376 | 246 / 300 | 277 / 336 | – |
@@ -2819,6 +2833,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | resplat-base-re10k | 256x256 | 1049 ms | – | 1028 ms (Gaussian initialization and refinement heads with eager depth and rendering) | – | – | – | 1863 / 2680 | – | – | 2173 / 2988 |
 | resplat-small-dl3dv | 480x640 | 1680 ms | 1538 ms | public API unavailable | 313 ms | 243 s | – | 1103 / 1240 | 4995 / 5138 | 1089 / 1208 | – |
 | resplat-small-dl3dv | 256x448 | 1361 ms | – | 1362 ms (Gaussian initialization and refinement heads with eager depth and rendering) | – | – | – | 1204 / 1658 | – | – | 1367 / 1800 |
+| triposr | 512x512 | 358 ms | 279 ms | 43.1 ms | – | 46.9 s | 74.5 s | 1656 / 1906 | 1768 / 1844 | – | 1810 / 1834 |
 | vggt-1b | 336x518 | 655 ms | 557 ms | 424 ms | 446 ms | 74.3 s | 199 s | 3500 / 3694 | 3611 / 3856 | 3507 / 3734 | 6421 / 6472 |
 | vggt-omega-1b-512 | 336x518 | 725 ms | 589 ms | 377 ms | 468 ms | 65.7 s | 187 s | 3130 / 3252 | 3082 / 3154 | 3130 / 3330 | 5657 / 5766 |
 | flowformer-small-chairs | 1080x1920 | 4006 ms | fails: CUDA out of memory (requested 15.76 GiB) | fails: CUDA out of memory (requested 15.76 GiB) | 3951 ms | – | – | 8780 / 8960 | – | 8696 / 8822 | – |

@@ -412,6 +412,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `mediapipe-face-landmarker` | face photo (mediapipe-assets portrait.jpg) (1080x1920) | original<br>portable<br>kernels | 7.86<br>3.04<br>no kernels | –<br>35 / 98<br>no kernels |
+| `mediapipe-face-landmarker` | face photo (mediapipe-assets portrait.jpg) (256x256) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.60<br>3.00<br>no kernels<br>2.54<br>fails: RuntimeError: Calculated padded input size per channel: (1 x | –<br>28 / 74<br>no kernels<br>38 / 94<br>– |
 
 <details><summary>Details</summary>
 
@@ -427,7 +428,8 @@ Commercial use: yes.
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mediapipe-face-landmarker` 3000x4000 (0.4 GiB peak allocated, 0.4 reserved)
 - no kernels: Not needed: two small depthwise-separable graphs (128 px detector, 256 px mesh) that run in about 3 ms (with a face; 1 ms without) in the portable torch path as CUDA graphs: launch overhead was the cost, there is no kernel a build would replace.
-- `mediapipe-face-landmarker` original 1080x1920: CPU run on all 16 cores of the host (the GPU is unused): memory columns are the process peak RSS above the idle process, not GPU memory
+- `mediapipe-face-landmarker` 256x256, first call: portable + torch.compile 12 s (cold Inductor cache).
+- `mediapipe-face-landmarker` original 1080x1920, original 256x256: CPU run on all 16 cores of the host (the GPU is unused): memory columns are the process peak RSS above the idle process, not GPU memory
 - `mediapipe-face-landmarker` load / first call: original 0.04 s / 0.008 s, portable 0.35 s / 0.003 s
 - Protocol, median of 10 after 3 warm-up, uint8 CUDA image, detector + mesh per call (CUDA graphs), peak = max over the timed calls
 
@@ -458,6 +460,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `mediapipe-hand-landmarker` | hand photo (mediapipe-assets woman_hands.jpg (1080x1920) | original<br>portable<br>kernels | 27.8<br>3.10<br>no kernels | –<br>106 / 180<br>no kernels |
+| `mediapipe-hand-landmarker` | hand photo (mediapipe-assets woman_hands.jpg (640x960) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 28.4<br>3.07<br>no kernels<br>1.18<br>fails: ONNX export: conversion failed | –<br>107 / 156<br>no kernels<br>50 / 134<br>– |
 
 <details><summary>Details</summary>
 
@@ -473,7 +476,8 @@ Commercial use: yes.
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mediapipe-hand-landmarker` 3000x4000 (0.4 GiB peak allocated, 0.4 reserved)
 - no kernels: Not needed: two small depthwise-separable graphs (192 px palm detector, 224 px landmark net) in the portable torch path as CUDA graphs: launch overhead was the cost, there is no kernel a build would replace.
-- `mediapipe-hand-landmarker` original 1080x1920: CPU run on all 16 cores of the host (the GPU is unused): memory columns are the process peak RSS above the idle process, not GPU memory
+- `mediapipe-hand-landmarker` 640x960, first call: portable + torch.compile 9 s (cold Inductor cache).
+- `mediapipe-hand-landmarker` original 1080x1920, original 640x960: CPU run on all 16 cores of the host (the GPU is unused): memory columns are the process peak RSS above the idle process, not GPU memory
 - `mediapipe-hand-landmarker` load / first call: original 0.04 s / 0.028 s, portable 0.43 s / 0.003 s
 - Protocol, median of 10 after 3 warm-up, uint8 CUDA image, detector + landmark net per call (CUDA graphs), peak = max over the timed calls
 
@@ -708,8 +712,8 @@ Commercial use: unclear (treat as no) (weights: other).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sapiens2-pose-0.4b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels | 690<br>294<br>127<br>no kernels | 2014 / 2436<br>2754 / 2930<br>1093 / 1324<br>no kernels |
-| `sapiens2-pose-1b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels | 1749<br>556<br>350<br>no kernels | 6337 / 6898<br>9093 / 9696<br>3228 / 3508<br>no kernels |
+| `sapiens2-pose-0.4b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 690<br>294<br>127<br>no kernels<br>314<br>fails: ONNX export: conversion failed | 2014 / 2436<br>2754 / 2930<br>1093 / 1324<br>no kernels<br>1393 / 1582<br>– |
+| `sapiens2-pose-1b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1749<br>556<br>350<br>no kernels<br>915<br>fails: ONNX export: conversion failed | 6337 / 6898<br>9093 / 9696<br>3228 / 3508<br>no kernels<br>3905 / 3968<br>– |
 
 <details><summary>Details</summary>
 
@@ -726,6 +730,8 @@ Commercial use: unclear (treat as no) (weights: other).
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `sapiens2-pose-0.4b` 3000x4000 (2.6 GiB peak allocated, 4.5 reserved); `sapiens2-pose-1b` 3000x4000 (5.2 GiB peak allocated, 7.3 reserved)
 - no kernels: Not added yet: portable only in this first port (SDPA attention, cuDNN convolutions).
+- `sapiens2-pose-0.4b` 335x500, first call: portable + torch.compile 34 s (cold Inductor cache).
+- `sapiens2-pose-1b` 335x500, first call: portable + torch.compile 50 s (cold Inductor cache).
 - `sapiens2-pose-0.4b` original (fp32) 335x500: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build), fp32, TF32 off
 - `sapiens2-pose-0.4b` original 335x500: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build) under torch.autocast bfloat16 (no authors' flag)
 - `sapiens2-pose-1b` original (fp32) 335x500: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build), fp32, TF32 off
