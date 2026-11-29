@@ -157,6 +157,7 @@ SCOPE = {
     "xfeat": (("MlxDense", "__call__"),),
     "loftr": (("MlxLoFTR", "_dense"),),
     "grounding_dino": (("Network", "image"),),  # the graph port's `image` (the text tower: once per query list)
+    "mobile_sam": (("MlxEncoder", "__call__"),),  # the TinyViT encoder (the graph port: no prompt encoder / decoder)
 }
 
 
