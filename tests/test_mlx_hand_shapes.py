@@ -197,6 +197,7 @@ def _check(got: dict[str, np.ndarray], want: dict[str, np.ndarray], tol: float, 
     return bad
 
 
+@pytest.mark.filterwarnings("ignore:.*was called without intrinsics")  # the bench input has none; same camera both arms
 @pytest.mark.parametrize("case", SHAPES, ids=lambda c: c.ref)
 def test_hand_matches_reference_at_odd_size_and_batch_2(case: Shape, monkeypatch: pytest.MonkeyPatch) -> None:
     if importlib.util.find_spec("mlx") is None:
