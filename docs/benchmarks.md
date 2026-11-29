@@ -1277,6 +1277,10 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | rtdetrv2-ms-coco | 24.7 | 22.5 | 11.1 | 5.40 | 4.2x | 2.0x | 309 / 358 | 169 / 202 | 169 / 242 |
 | rtdetrv2-s-coco | 14.1 | 16.8 | 9.60 | 4.10 | 3.4x | 2.3x | 192 / 220 | 137 / 166 | 137 / 208 |
 | rtdetrv2-x-coco | 36.3 | 46.8 | 14.9 | 9.17 | 4.0x | 1.6x | 589 / 622 | 247 / 278 | 247 / 320 |
+| rtdetrv4-l-coco | – | – | 16.4 | 18.0 | – | 0.9x | – | 155 / 172 | 155 / 194 |
+| rtdetrv4-m-coco | – | – | 13.8 | 14.9 | – | 0.9x | – | 129 / 142 | 129 / 142 |
+| rtdetrv4-s-coco | – | – | 11.4 | 12.3 | – | 0.9x | – | 108 / 128 | 108 / 128 |
+| rtdetrv4-x-coco | – | – | 18.6 | 20.3 | – | 0.9x | – | 230 / 258 | 231 / 258 |
 | rtmdet-l-coco | 19.5 | 20.4 | 9.59 | 5.52 | 3.5x | 1.7x | 332 / 356 | 170 / 210 | 149 / 286 |
 | rtmdet-m-coco | 14.7 | 17.8 | 7.50 | 4.27 | 3.4x | 1.8x | 168 / 198 | 92 / 112 | 75 / 182 |
 | rtmdet-m-person | 14.1 | 16.3 | 7.18 | 3.89 | 3.6x | 1.8x | 168 / 198 | 92 / 112 | 75 / 182 |
@@ -2012,6 +2016,10 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | rtdetrv2-ms-coco | 0.52 | 1.51 | 1.80 | 0.06 | 0.34 | 0.31 |
 | rtdetrv2-s-coco | 1.32 | 1.37 | 1.51 | 0.42 | 0.39 | 0.36 |
 | rtdetrv2-x-coco | 1.13 | 1.79 | 2.14 | 0.08 | 0.32 | 0.28 |
+| rtdetrv4-l-coco | – | 1.15 | 0.82 | – | 0.60 | 0.31 |
+| rtdetrv4-m-coco | – | 0.90 | 0.69 | – | 0.64 | 0.33 |
+| rtdetrv4-s-coco | – | 1.51 | 0.59 | – | 0.77 | 0.36 |
+| rtdetrv4-x-coco | – | 2.84 | 1.25 | – | 0.54 | 0.23 |
 | rtmdet-l-coco | 0.68 | 0.99 | 2.43 | 0.32 | 1.29 | 1.17 |
 | rtmdet-m-coco | 0.46 | 0.72 | 1.66 | 0.31 | 1.30 | 1.20 |
 | rtmdet-m-person | 0.51 | 0.31 | 1.00 | 0.03 | 0.39 | 0.25 |
