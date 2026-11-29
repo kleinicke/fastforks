@@ -141,3 +141,16 @@ def test_pose_drawing_uses_the_openpose_colours():
     assert (both != body).any()  # the hand adds pixels
     none = ca._draw_pose(xy, c * 0.1, (200, 128), body=True, hands=True, face=True, thr=0.3)
     assert not none.any()  # below the score threshold nothing is drawn
+
+
+def test_controlnet_aux_helpers_take_grey_alpha_and_tiny_resolution():
+    import numpy as np
+    from PIL import Image
+
+    from fastforks.compat import controlnet_aux as ca
+
+    la = Image.new("LA", (20, 10), (100, 255))
+    out = ca._hwc3(la)
+    assert out.shape == (10, 20, 3) and (out == 100).all()
+    assert ca._hwc3(np.zeros((4, 4, 2), np.uint8)).min() == 255  # fully transparent -> white
+    assert ca._target_size(100, 200, 8) == (64, 64)

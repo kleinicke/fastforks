@@ -80,6 +80,8 @@ def _hwc3(img: Image.Image | np.ndarray) -> np.ndarray:
     a = np.asarray(img)
     if a.ndim == 2:  # noqa: PLR2004
         a = a[:, :, None]
+    if a.shape[2] == 2:  # noqa: PLR2004 - grey + alpha: composite over white like RGBA
+        a = np.concatenate([np.repeat(a[:, :, :1], 3, 2), a[:, :, 1:]], 2)
     if a.shape[2] == 1:
         return np.repeat(a, 3, 2)
     if a.shape[2] == 4:  # noqa: PLR2004 - alpha composited over white, as controlnet_aux
@@ -91,7 +93,7 @@ def _hwc3(img: Image.Image | np.ndarray) -> np.ndarray:
 def _target_size(h: int, w: int, resolution: int) -> tuple[int, int]:
     """controlnet_aux `resize_image`: the short side becomes `resolution`, both sides a multiple of 64 (rounded)."""
     k = resolution / min(h, w)
-    return int(np.round(h * k / 64.0)) * 64, int(np.round(w * k / 64.0)) * 64
+    return max(64, int(np.round(h * k / 64.0)) * 64), max(64, int(np.round(w * k / 64.0)) * 64)
 
 
 def _prep(image: Image.Image | np.ndarray, output_type: str | None) -> tuple[np.ndarray, str]:
