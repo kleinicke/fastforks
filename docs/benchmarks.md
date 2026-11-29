@@ -645,7 +645,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`ema-vfi-small`](models/interpolation.md#ema_vfi) | 556 ms · portable fp16 | 426 ms · portable fp16 |
 | [`ema-vfi-small-t`](models/interpolation.md#ema_vfi) | 513 ms · portable fp16 | 427 ms · portable fp16 |
 | [`ema-vfi-t`](models/interpolation.md#ema_vfi) | 2272 ms · portable fp16 | 1325 ms · portable fp16 |
-| [`film`](models/interpolation.md#film) | 4477 ms · portable fp16 | 6590 ms · portable fp16 |
+| [`film`](models/interpolation.md#film) | 4477 ms · portable fp16 | 2403 ms · portable fp16 |
 | [`gimm-vfi-r`](models/interpolation.md#gimm_vfi) | 17906 ms · portable fp16 | 30451 ms · portable fp16 |
 | [`gimm-vfi-r-p`](models/interpolation.md#gimm_vfi) | 18002 ms · portable fp16 | 16157 ms · portable fp16 |
 | [`rife-4.25`](models/interpolation.md#rife) | 106 ms · portable fp16 | 78.5 ms · portable fp16 |
