@@ -294,10 +294,12 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - XFeat: `xfeat`, `xfeat-lighterglue`
 - **Structure from motion**, `retrieval`:
   - BoQ: `boq-dinov2`
+  - Image-text embeddings (CLIP, SigLIP 2): `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
   - LVFace: `lvface-b [non-commercial]`, `lvface-l [non-commercial]`, `lvface-s [non-commercial]`, `lvface-t [non-commercial]`
   - MegaLoc: `megaloc`
 - **Retrieve similar images**:
   - BoQ: `boq-dinov2`
+  - Image-text embeddings (CLIP, SigLIP 2): `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
   - LVFace: `lvface-b [non-commercial]`, `lvface-l [non-commercial]`, `lvface-s [non-commercial]`, `lvface-t [non-commercial]`
   - MegaLoc: `megaloc`
 - **Volume segmentation**:
@@ -546,6 +548,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - XFeat: `xfeat`, `xfeat-lighterglue`
 - **Localize photos in an SfM model**, `retrieval`:
   - BoQ: `boq-dinov2`
+  - Image-text embeddings (CLIP, SigLIP 2): `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
   - LVFace: `lvface-b [non-commercial]`, `lvface-l [non-commercial]`, `lvface-s [non-commercial]`, `lvface-t [non-commercial]`
   - MegaLoc: `megaloc`
 - **Change detection**, `matcher`:

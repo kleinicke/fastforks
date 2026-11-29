@@ -957,8 +957,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `vjepa2-vitl-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels | 64.6<br>82.1<br>9.63<br>no kernels | 1410 / 1428<br>1410 / 1428<br>717 / 746<br>no kernels |
-| `vjepa2-vitg-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels | 104<br>107<br>15.2<br>no kernels | 4196 / 4536<br>4196 / 4536<br>2081 / 2228<br>no kernels |
+| `vjepa2-vitl-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 64.6<br>82.1<br>9.63<br>no kernels<br>fails: timeout after 1500 s<br>fails: timeout after 1500 s | 1410 / 1428<br>1410 / 1428<br>717 / 746<br>no kernels<br>–<br>– |
+| `vjepa2-vitg-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 104<br>107<br>15.2<br>no kernels<br>fails: timeout after 1500 s<br>fails: timeout after 1500 s | 4196 / 4536<br>4196 / 4536<br>2081 / 2228<br>no kernels<br>–<br>– |
 
 <details><summary>Details</summary>
 

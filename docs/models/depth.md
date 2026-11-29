@@ -1598,8 +1598,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `zipdepth-base` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels | 4.44<br>7.35<br>2.99<br>no kernels | 120 / 164<br>136 / 174<br>98 / 120<br>no kernels |
-| `zipdepth-base-npu` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels | 4.37<br>7.32<br>3.01<br>no kernels | 120 / 148<br>137 / 178<br>98 / 120<br>no kernels |
+| `zipdepth-base` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.44<br>7.35<br>2.99<br>no kernels<br>fails: timeout after 1500 s<br>fails: timeout after 1500 s | 120 / 164<br>136 / 174<br>98 / 120<br>no kernels<br>–<br>– |
+| `zipdepth-base-npu` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.37<br>7.32<br>3.01<br>no kernels<br>fails: timeout after 1500 s<br>fails: timeout after 1500 s | 120 / 148<br>137 / 178<br>98 / 120<br>no kernels<br>–<br>– |
 
 <details><summary>Details</summary>
 

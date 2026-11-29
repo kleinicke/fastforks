@@ -1455,11 +1455,16 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|
 | boq-dinov2 | – | 7.44 | 5.73 | 2.84 | 2.6x | 2.0x | 231 / 256 | 231 / 254 | 227 / 256 |
+| clip-b16-openai-text | 7.85 | 5.07 | 4.35 | – | – | – | 330 / 380 | 336 / 354 | – |
+| clip-b32-openai-text | 6.61 | 6.28 | 5.70 | – | – | – | 329 / 398 | 340 / 352 | – |
+| clip-l14-openai-text | 26.3 | 8.79 | 7.94 | – | – | – | 860 / 934 | 869 / 894 | – |
 | lvface-b | 17.1 | 17.4 | 6.47 | – | – | – | 688 / 704 | 254 / 276 | – |
 | lvface-l | 17.4 | 18.2 | 6.89 | – | – | – | 1500 / 1510 | 526 / 546 | – |
 | lvface-s | 8.76 | 9.18 | 4.05 | – | – | – | 472 / 486 | 182 / 210 | – |
 | lvface-t | 8.64 | 8.65 | 3.93 | – | – | – | 146 / 160 | 73 / 100 | – |
 | megaloc | – | 9.68 | 5.29 | 4.26 | 2.3x | 1.2x | 1347 / 1368 | 483 / 508 | 485 / 508 |
+| siglip2-b16-256-text | 9.49 | 5.52 | 4.98 | – | – | – | 767 / 1164 | 774 / 794 | – |
+| siglip2-l16-256-text | 20.8 | 9.03 | 8.30 | – | – | – | 1720 / 2220 | 1725 / 1740 | – |
 
 ### Calibration, synthetic, 1080x1920
 
@@ -2135,11 +2140,16 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | vjepa2-vitg-fpc64-256 | 1.25 | 2.20 | – | 0.26 | 0.07 | – |
 | vjepa2-vitl-fpc64-256 | 1.37 | 1.02 | – | 0.29 | 0.09 | – |
 | boq-dinov2 | 1.22 | 0.24 | 1.09 | 0.04 | 0.23 | 0.13 |
+| clip-b16-openai-text | 0.27 | 0.24 | – | 0.04 | 0.01 | – |
+| clip-b32-openai-text | 0.31 | 0.25 | – | 0.04 | 0.01 | – |
+| clip-l14-openai-text | 0.45 | 0.44 | – | 0.08 | 0.01 | – |
 | lvface-b | 1.52 | 0.20 | – | 0.02 | 0.01 | – |
 | lvface-l | 3.17 | 0.45 | – | 0.02 | 0.01 | – |
 | lvface-s | 0.96 | 0.15 | – | 0.01 | 0.01 | – |
 | lvface-t | 0.26 | 0.16 | – | 0.02 | 0.24 | – |
 | megaloc | 2.49 | 0.50 | 1.36 | 0.56 | 0.37 | 0.22 |
+| siglip2-b16-256-text | 1.79 | 1.13 | – | 0.46 | 0.01 | – |
+| siglip2-l16-256-text | 2.14 | 1.54 | – | 0.03 | 0.01 | – |
 | anycalib-pinhole | 4.09 | 1.73 | 1.53 | 0.58 | 0.69 | 0.37 |
 | geocalib-pinhole | 1.80 | 0.27 | 0.44 | 0.84 | 1.84 | 0.74 |
 | anysplat | 8.32 (336x518) | 4.71 (336x518) | 4.04 (336x518) | 3.07 (336x518) | 0.89 (336x518) | 0.71 (336x518) |
@@ -2430,6 +2440,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | video-depth-anything-s | 88x480x640 | 954 ms | 762 ms (full 88-frame clip) | 524 ms (full 88-frame clip) | 835 ms | 51.8 s | 181 s | 1730 / 1946 | 2587 / 3260 | 1796 / 1946 | 2753 / 3148 |
 | video-depth-anything-s | 994x1482 | 161 ms | 112 ms (single-image call, CUDA tensor input) | 67.7 ms (single-image engine) | 62.2 ms | 33.6 s | 100 s | 1083 / 1766 | 1263 / 1524 | 852 / 1146 | 988 / 1022 |
 | video-depth-anything-s | 32x994x1482 | 824 ms | 719 ms (32-frame clip, decoded CPU RGB to CPU depth) | 253 ms (32-frame clip, CUDA tensors in and out) | 629 ms | 62.9 s | 104 s | 1368 / 1666 | 1513 / 1990 | 1259 / 1636 | 1995 / 2370 |
+| zipdepth-base | 994x1482 | 2.99 ms | fails: timeout after 1500 s | fails: timeout after 1500 s | – | – | – | 98 / 120 | – | – | – |
+| zipdepth-base-npu | 994x1482 | 3.01 ms | fails: timeout after 1500 s | fails: timeout after 1500 s | – | – | – | 98 / 120 | – | – | – |
 | zoedepth-nk | 994x1482 | 124 ms | 71.7 ms | 73.3 ms | 88.9 ms | 93.8 s | 138 s | 1843 / 1944 | 1813 / 1880 | 1771 / 1960 | 2246 / 2306 |
 | alexnet.tv_in1k | 224x224 | 0.970 ms | 0.824 ms | 0.401 ms | 0.604 ms | 4.33 s | 13.4 s | 151 / 224 | 183 / 204 | 184 / 228 | 278 / 312 |
 | coatnet_0_rw_224.sw_in1k | 224x224 | 6.49 ms | 3.59 ms | 0.849 ms | 1.74 ms | 12.1 s | 38.2 s | 102 / 124 | 120 / 142 | 100 / 144 | 158 / 170 |
@@ -2590,6 +2602,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | teed | 1024x1024 | 2.54 ms | 1.10 ms | 0.799 ms | 2.43 ms | 9.06 s | 12.5 s | 68 / 88 | 71 / 104 | 68 / 88 | 106 / 120 |
 | teed | 1080x1920 | 4.09 ms | 1.58 ms | 1.95 ms | 3.83 ms | 13.7 s | 13.7 s | 122 / 146 | 103 / 146 | 122 / 146 | 180 / 186 |
 | clipseg | 1024x1024 | 4.46 ms | 3.19 ms | 1.75 ms (segmentation network on a normalized 352x352 image and precomputed text embedding only) | 2.76 ms | 9.92 s | 39.9 s | 328 / 356 | 348 / 374 | 335 / 362 | 464 / 480 |
+| edgetam | 1024x1024 | 9.33 ms | fails: timeout after 1500 s | fails: timeout after 1500 s | 6.94 ms | – | – | 126 / 158 | – | 126 / 156 | – |
 | efficientvit-sam-l0 | 1024x1024 | 11.1 ms | 6.44 ms | 5.56 ms, fp32 engine (image encoder only) | 4.55 ms | 25.2 s | 19.9 s | 158 / 190 | 188 / 228 | 164 / 236 | 404 / 428 |
 | efficientvit-sam-l1 | 1024x1024 | 14.4 ms | 11.3 ms | 7.30 ms, fp32 engine (image encoder only) | 5.47 ms | 24.8 s | 22.0 s | 183 / 234 | 212 / 252 | 191 / 264 | 517 / 578 |
 | efficientvit-sam-l2 | 1024x1024 | 17.8 ms | 10.8 ms | 9.65 ms, fp32 engine (image encoder only) | 6.54 ms | 26.1 s | 24.1 s | 209 / 240 | 238 / 278 | 219 / 292 | 633 / 690 |
@@ -2625,6 +2638,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | grounding-dino-base | 320x320 | – | – | 17.6 ms, fp32 engine (fixed 80-class text prompt) | – | – | 119 s | – | – | – | 609 / 628 |
 | grounding-dino-tiny | 800x1344 | 110 ms | 111 ms | 116 ms, fp32 engine (fixed 80-class text prompt) | 86.9 ms | 72.5 s | 104 s | 987 / 1106 | 2550 / 2664 | 987 / 1106 | 883 / 888 |
 | grounding-dino-tiny | 320x320 | 69.0 ms | – | 13.6 ms, fp32 engine (network with fixed COCO prompts, standalone build) | 55.4 ms | – | – | 841 / 948 | – | 841 / 948 | 387 / 406 |
+| llmdet-base | 800x1344 | 126 ms | fails: timeout after 1500 s | public API unavailable | 103 ms | – | – | 1107 / 1324 | – | 1107 / 1324 | – |
+| llmdet-large | 800x1344 | 450 ms | fails: timeout after 1500 s | public API unavailable | 343 ms | – | – | 2484 / 3150 | – | 2484 / 3148 | – |
+| llmdet-tiny | 800x1344 | 103 ms | fails: timeout after 1500 s | public API unavailable | 80.5 ms | – | – | 989 / 1108 | – | 989 / 1108 | – |
 | lw-detr-large-coco | 800x1344 | 10.2 ms | 5.62 ms | 3.45 ms | 5.64 ms | 29.6 s | 56.0 s | 204 / 230 | 195 / 208 | 192 / 254 | 270 / 296 |
 | lw-detr-medium-coco | 800x1344 | 8.75 ms | 3.74 ms | 2.30 ms | 3.78 ms | 22.4 s | 63.3 s | 131 / 156 | 147 / 174 | 131 / 178 | 185 / 212 |
 | lw-detr-small-coco | 800x1344 | 8.82 ms | 3.63 ms | 1.36 ms | 2.80 ms | 23.0 s | 63.1 s | 97 / 116 | 116 / 134 | 99 / 140 | 121 / 130 |
@@ -2633,6 +2649,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | mask-rcnn-r50-fpn-3x-coco | 800x1344 | 24.6 ms | 21.5 ms | 5.34 ms (backbone + FPN only) | 21.0 ms | 29.3 s | 18.3 s | 352 / 440 | 333 / 358 | 353 / 400 | 444 / 496 |
 | mm-grounding-dino-base | 800x1344 | 132 ms | 132 ms | 158 ms, fp32 engine (fixed 80-class text prompt) | 110 ms | 105 s | 125 s | 1107 / 1324 | 2669 / 2800 | 1107 / 1324 | 1153 / 1160 |
 | mm-grounding-dino-base | 320x320 | – | – | 17.7 ms, fp32 engine (fixed 80-class text prompt) | – | – | 134 s | – | – | – | 641 / 662 |
+| mm-grounding-dino-large | 800x1344 | 452 ms | 359 ms | public API unavailable | 344 ms | 174 s | – | 2484 / 3150 | 3285 / 3488 | 2484 / 3148 | – |
 | mm-grounding-dino-tiny | 800x1344 | 110 ms | 111 ms | 116 ms, fp32 engine (fixed 80-class text prompt) | 87.2 ms | 71.2 s | 104 s | 989 / 1108 | 2555 / 2666 | 989 / 1108 | 883 / 890 |
 | mm-grounding-dino-tiny | 320x320 | 69.2 ms | – | 13.8 ms, fp32 engine (network with fixed COCO prompts, standalone build) | 55.5 ms | – | – | 842 / 950 | – | 842 / 950 | 387 / 408 |
 | owlv2-b16 | 800x1344 | 30.6 ms | 28.5 ms | 18.4 ms | 23.7 ms | 10.6 s | 25.9 s | 423 / 490 | 487 / 530 | 440 / 612 | 655 / 726 |
@@ -2776,7 +2793,13 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | siglip2-so400m16-512 | 224x224 | 6.40 ms | 7.02 ms | 3.61 ms | 4.21 ms | 13.2 s | 29.8 s | 861 / 906 | 896 / 928 | 858 / 910 | 1658 / 1712 |
 | tipsv2-b14 | 224x224 | 2.93 ms | 2.18 ms | 1.33 ms | 1.49 ms | 9.18 s | 41.5 s | 204 / 224 | 239 / 266 | 206 / 226 | 398 / 422 |
 | tipsv2-l14 | 224x224 | 6.15 ms | 6.04 ms | 4.28 ms | 4.58 ms | 12.4 s | 47.9 s | 621 / 624 | 659 / 666 | 624 / 648 | 1236 / 1264 |
+| vjepa2-vitg-fpc64-256 | 224x224 | 15.2 ms | fails: timeout after 1500 s | fails: timeout after 1500 s | – | – | – | 2081 / 2228 | – | – | – |
+| vjepa2-vitl-fpc64-256 | 224x224 | 9.63 ms | fails: timeout after 1500 s | fails: timeout after 1500 s | – | – | – | 717 / 746 | – | – | – |
 | boq-dinov2 | 480x640 | 5.73 ms | 3.89 ms | 2.73 ms | 2.84 ms | 11.8 s | 46.4 s | 231 / 254 | 269 / 274 | 227 / 256 | 426 / 434 |
+| lvface-b | 480x640 | 6.47 ms | fails: load: LicenceError: lvface-b@1: the published weights are no | fails: load: LicenceError: lvface-b@1: the published weights are no | – | – | – | 254 / 276 | – | – | – |
+| lvface-l | 480x640 | 6.89 ms | fails: load: LicenceError: lvface-l@1: the published weights are no | fails: load: LicenceError: lvface-l@1: the published weights are no | – | – | – | 526 / 546 | – | – | – |
+| lvface-s | 480x640 | 4.05 ms | fails: load: LicenceError: lvface-s@1: the published weights are no | fails: load: LicenceError: lvface-s@1: the published weights are no | – | – | – | 182 / 210 | – | – | – |
+| lvface-t | 480x640 | 3.93 ms | fails: load: LicenceError: lvface-t@1: the published weights are no | fails: load: LicenceError: lvface-t@1: the published weights are no | – | – | – | 73 / 100 | – | – | – |
 | megaloc | 480x640 | 5.29 ms | 4.27 ms | 3.21 ms | 4.26 ms | 13.2 s | 51.1 s | 483 / 508 | 518 / 530 | 485 / 508 | 937 / 964 |
 | anycalib-pinhole | 1080x1920 | 29.4 ms | 25.5 ms | 12.0 ms | 21.5 ms | 16.5 s | 116 s | 705 / 742 | 719 / 756 | 739 / 812 | 778 / 780 |
 | anycalib-pinhole | 480x640 | 29.9 ms | – | 12.4 ms | – | – | 118 s | 693 / 704 | – | – | 750 / 768 |

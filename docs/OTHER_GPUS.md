@@ -73,11 +73,11 @@ there (`device="mps"` still tries, and an op MPS lacks raises).
 | mediapipe_face, mediapipe_hand, sapiens2, sapiens2_normal, sapiens2_pose, vjepa2, zipdepth | fp16 | - | - | - | - | - |
 | depth_anything_v2 | fp16 | fp16 | fp32/fp16 | - | fp32/fp16 | dpt_mlx fp32/fp16 |
 | raft, sea_raft | fp16 | fp16 | fp32/fp16 | flow_metal fp16 | fp32/fp16 | - |
+| image_text, lvface, triposr | fp16 | - | fp32/fp16 | - | - | - |
 | perception_encoder | fp16 | fp16 | fp32/fp16 | vit_metal fp16 | fp32/fp16 | - |
 | loma | bf16 | fp16 | fp32 | - | fp32/fp16 | - |
 | mmseg, realplksr | fp16 | fp16 | fp32/fp16 | - | fp32/fp16 | conv_mlx, graph_mlx fp32/fp16 |
 | vitpose | fp16 | fp16 | fp32/fp16 | pose_metal fp16 | fp32/fp16 | - |
-| lvface, triposr | fp16 | - | fp32/fp16 | - | - | - |
 | efficientvit_sam | fp16 | fp16 | fp32 | - | fp32 | - |
 | pplcnet, ppocrv6, uvdoc | fp16 | fp16 | fp32/fp16 | - | - | - |
 | moge | fp16 | fp16 | fp32/fp16 | sparse_metal fp32 | fp32/fp16 | - |

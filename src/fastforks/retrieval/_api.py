@@ -16,7 +16,7 @@ from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from fastforks.retrieval._runner import Runner
 
@@ -83,6 +83,80 @@ class RetrievalModel(core.Model):
 
         d = self._batched(run, x, graph_input=image)["descriptor"]
         return RetrievalResult(d if is_batch(image) else d[0], self.variant.ref, self.backend, self.options)
+
+    def encode_image(self, image: ImageLike) -> torch.Tensor:
+        """Unit descriptor(s) of an image (batch), `model(image).descriptor` (text model: the text space)."""
+        return self(image).descriptor
+
+    def encode_text(self, texts: str | Sequence[str]) -> torch.Tensor:
+        """Unit embeddings of texts in the space of the image descriptors (models with a text tower: CLIP, SigLIP 2).
+
+        Args:
+            texts: One string or a list of strings (truncated to the model's context; empty strings are allowed).
+
+        Returns:
+            `[N, dim]` float32 (`[dim]` for one string) on the model's device; dot products with image descriptors
+            are the image-text cosine similarities.
+
+        Raises:
+            InputError: The model has no text tower, or `texts` is empty or not strings.
+        """
+        if not self._runner.text:
+            msg = (
+                f"{self.variant.ref} has no text tower (the CLIP and SigLIP 2 models, ids ending in '-text', have one)"
+            )
+            raise InputError(msg)
+        one = isinstance(texts, str)
+        items = [texts] if one else list(texts) if isinstance(texts, (list, tuple)) else []
+        if not items or not all(isinstance(t, str) for t in items):
+            msg = f"texts must be a string or a non-empty list of strings, got {texts!r:.80}"
+            raise InputError(msg)
+        with self._session():
+            out = self._runner.encode_text(items)
+        self._check_outputs({"descriptor": out}, {"descriptor": (len(items), self.dim)})
+        return out[0] if one else out
+
+    def zero_shot(self, image: ImageLike, labels: Sequence[str], template: str = "a photo of a {}.") -> torch.Tensor:
+        """Label probabilities of an image (batch) from the texts `template.format(label)` (zero-shot classification).
+
+        CLIP: a softmax over `labels` (they sum to 1); SigLIP 2: an independent probability per label (sigmoid of
+        the scaled cosine similarity plus the checkpoint's bias; they need not sum to 1).
+
+        Args:
+            image: As the call.
+            labels: Class names (at least one).
+            template: Prompt with one `{}` for the label.
+
+        Returns:
+            `[L]` (`[B, L]` for a batch) float32 probabilities, in the order of `labels`.
+
+        Raises:
+            InputError: As `encode_text` and the call.
+        """
+        r = self._runner
+        sim = self.encode_image(image).reshape(-1, self.dim) @ self.encode_text([template.format(x) for x in labels]).T
+        logits = sim * r.scale + r.bias
+        p = logits.sigmoid() if r.sigmoid else logits.softmax(-1)
+        return p if is_batch(image) else p[0]
+
+    def search(
+        self, text: str | Sequence[str], images: torch.Tensor | RetrievalResult, k: int = 10
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """The `k` stored images most similar to a text query (`top_k` of the text embedding on the descriptors).
+
+        Args:
+            text: One query string, or a list of them.
+            images: Descriptors `[N, dim]` of the images to search, from this model's calls.
+            k: Images per query (at most `N`).
+
+        Returns:
+            `(scores, index)`, both `[k]` (`[Q, k]` for a list of queries), best first.
+
+        Raises:
+            InputError: As `encode_text` and `top_k`.
+        """
+        s, i = top_k(self.encode_text(text), images, k)
+        return (s[0], i[0]) if isinstance(text, str) else (s, i)
 
 
 def _matrix(x: torch.Tensor | RetrievalResult, name: str) -> torch.Tensor:

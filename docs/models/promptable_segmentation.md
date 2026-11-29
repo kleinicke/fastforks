@@ -101,7 +101,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `edgetam` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels | 22.0<br>24.7<br>9.33<br>6.94 | 430 / 574<br>351 / 470<br>126 / 158<br>126 / 156 |
+| `edgetam` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.0<br>24.7<br>9.33<br>6.94<br>fails: timeout after 1500 s<br>fails: timeout after 1500 s | 430 / 574<br>351 / 470<br>126 / 158<br>126 / 156<br>–<br>– |
 
 <details><summary>Details</summary>
 

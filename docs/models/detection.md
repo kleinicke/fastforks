@@ -391,10 +391,10 @@ Commercial use: yes.
 | `mm-grounding-dino-tiny` | synthetic (320x320) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>69.2<br>55.5<br>13.8 (network with fixed COCO prompts, standalone build) | –<br>842 / 950<br>842 / 950<br>387 / 408 |
 | `mm-grounding-dino-base` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 232<br>132<br>110<br>132<br>158 (fixed 80-class text prompt) | 2895 / 3094<br>1107 / 1324<br>1107 / 1324<br>2669 / 2800<br>1153 / 1160 |
 | `mm-grounding-dino-base` | 320x320 | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>–<br>–<br>17.7 (fixed 80-class text prompt) | –<br>–<br>–<br>641 / 662 |
-| `mm-grounding-dino-large` | synthetic (800x1344) | original<br>portable<br>kernels | 849<br>452<br>344 | 9329 / 9914<br>2484 / 3150<br>2484 / 3148 |
-| `llmdet-tiny` | synthetic (800x1344) | original<br>portable<br>kernels | 201<br>103<br>80.5 | 2544 / 2720<br>989 / 1108<br>989 / 1108 |
-| `llmdet-base` | synthetic (800x1344) | original<br>portable<br>kernels | 229<br>126<br>103 | 2898 / 3098<br>1107 / 1324<br>1107 / 1324 |
-| `llmdet-large` | synthetic (800x1344) | original<br>portable<br>kernels | 849<br>450<br>343 | 9329 / 9914<br>2484 / 3150<br>2484 / 3148 |
+| `mm-grounding-dino-large` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 849<br>452<br>344<br>359<br>public API unavailable | 9329 / 9914<br>2484 / 3150<br>2484 / 3148<br>3285 / 3488<br>– |
+| `llmdet-tiny` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 201<br>103<br>80.5<br>fails: timeout after 1500 s<br>public API unavailable | 2544 / 2720<br>989 / 1108<br>989 / 1108<br>–<br>– |
+| `llmdet-base` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 229<br>126<br>103<br>fails: timeout after 1500 s<br>public API unavailable | 2898 / 3098<br>1107 / 1324<br>1107 / 1324<br>–<br>– |
+| `llmdet-large` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 849<br>450<br>343<br>fails: timeout after 1500 s<br>public API unavailable | 9329 / 9914<br>2484 / 3150<br>2484 / 3148<br>–<br>– |
 
 <details><summary>Details</summary>
 
@@ -423,6 +423,7 @@ Commercial use: yes.
 - `mm-grounding-dino-tiny` 800x1344, first call: portable + torch.compile 71 s (cold Inductor cache), TensorRT fp32 104 s (ONNX + engine).
 - `mm-grounding-dino-base` 800x1344, first call: portable + torch.compile 105 s (cold Inductor cache), TensorRT fp32 125 s (ONNX + engine).
 - `mm-grounding-dino-base` 320x320, first call: TensorRT fp32 134 s (ONNX + engine).
+- `mm-grounding-dino-large` 800x1344, first call: portable + torch.compile 174 s (cold Inductor cache).
 - `grounding-dino-tiny` original 800x1344: torch.autocast(float16) around the call; transformers GroundingDinoForObjectDetection + processor (CPU), coco-80 caption, text tower per call
 - `grounding-dino-tiny` portable 800x1344, kernels 800x1344: Synthetic 800 × 1344 image and default COCO vocabulary through the full public API.
 - `grounding-dino-tiny` portable 320x320: Full public call on a 320 x 320 image, resized to 800 x 800. The standalone TensorRT row times the fixed 320 x 320 normalized network input.

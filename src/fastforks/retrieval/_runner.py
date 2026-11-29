@@ -22,7 +22,7 @@ The core does image conversion and checks, batching, output checks, locking and 
 from __future__ import annotations
 
 import abc
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from fastforks._core import runner as core
 from fastforks._core.preprocess import scale
@@ -35,7 +35,22 @@ __all__ = ["Context", "Forward", "NoParams", "Runner", "scale"]
 
 
 class Runner(core.Runner):
-    """One backend of a retrieval family."""
+    """One backend of a retrieval family.
+
+    A family with a text tower (CLIP, SigLIP 2) sets `text = True` and implements `encode_text`; its descriptors are
+    then in the text embeddings' space and `scale` / `bias` / `sigmoid` turn their cosine similarities into scores.
+    """
+
+    text: ClassVar[bool] = False
+    sigmoid: ClassVar[bool] = (
+        False  # scores per label: sigmoid(scale * cos + bias) (SigLIP); else a softmax over labels
+    )
+    scale: float = 1.0
+    bias: float = 0.0
+
+    def encode_text(self, texts: list[str]) -> torch.Tensor:
+        """Unit text embeddings `[N, dim]` float32 on `ctx.device` of non-empty `texts` (`text = True`)."""
+        raise NotImplementedError
 
     @abc.abstractmethod
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:

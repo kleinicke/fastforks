@@ -32,7 +32,7 @@ even if the corresponding local file is missing. Restore the asset or explicitly
 
 ## Next features (from review/future_directions_2026-11-28.md, added 2026-11-29)
 
-- [ ] CLIP and SigLIP 2 text towers: text search over image features and zero-shot classification (the Curate
+- [x] CLIP and SigLIP 2 text towers: text search over image features and zero-shot classification (the Curate
   node's "text search is not built" gap). Commercial-OK weights first (SigLIP 2 Apache-2.0; check OpenCLIP variants).
 - [x] Training-free anomaly inspector (2026-11-29, `features.anomaly` + ComfyUI node; VisA instead of MVTec AD, no CLI) on DINOv2 / DINOv3 features (patch-feature memory bank, PatchCore style):
   library function, CLI and ComfyUI node; evaluate on MVTec AD (check data licence) against the original PatchCore.
