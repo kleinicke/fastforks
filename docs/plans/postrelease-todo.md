@@ -40,3 +40,6 @@ even if the corresponding local file is missing. Restore the asset or explicitly
   output-agreement benchmark against what they ship.
 - [ ] Also from the paper, not yet scheduled: `fastforks pick` (advisor from the speed / accuracy / licence data),
   `fastforks serve`, FP8 / NVFP4 vision tiers, ROCm / XPU portable-backend check.
+
+## Website completeness pass (maintainer, 2026-11-29)
+When everything planned is finished: for every new network (all families added since v0.3.0, incl. text towers, anomaly, drop-in backends) make sure the speed table has the original (upstream) speed, our portable/kernels speed, and the torch.compile and TensorRT speeds (with start-from-zero / cached-engine time), plus peak memory, so every card looks complete on the website. List gaps per model, measure on `gpulock-low` in capped units, results to `results/` with a README log line; no "not measured" cells.
