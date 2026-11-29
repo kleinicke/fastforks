@@ -754,8 +754,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`locotrack-b`](../models/tracking.md#locotrack) | 809 | 762 | – | 1200 |
 | [`locotrack-s`](../models/tracking.md#locotrack) | 589 | 550 | – | 1192 |
 | [`tapir`](../models/tracking.md#tapir) | 995 | 970 | unsupported | 1121 |
-| [`tapnext`](../models/tracking.md#tapnext) | 4033 | 3724 | – | 2420 |
-| [`tapnext-pp`](../models/tracking.md#tapnext) | 4035 | 3746 | – | 1677 |
+| [`tapnext`](../models/tracking.md#tapnext) | 3835 | 3568 | – | 2218 |
+| [`tapnext-pp`](../models/tracking.md#tapnext) | 3844 | 3581 | – | 1222 |
 | [`track-on-r`](../models/tracking.md#track_on) | 11174 | 8822 | unsupported | 3089 |
 | [`track-on2`](../models/tracking.md#track_on) | 10543 | 8827 | unsupported | 3090 |
 

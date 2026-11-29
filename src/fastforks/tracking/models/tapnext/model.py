@@ -16,6 +16,7 @@ scan in float32. The GEMM weights are stored in fp16 (autocast would cast them o
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import math
 import struct
 import threading
@@ -439,10 +440,48 @@ class Steps(Portable):
         return {"tracks": torch.cat(tracks), "visibility": torch.cat(vis)}
 
 
+class _MlxPortable(Runner):
+    """The network in MLX operations (`mlx_net`: no exported graph, no PyTorch network)."""
+
+    dtypes = ("float32", "float16")
+    Params = Params
+
+    def __init__(self, ctx: Context) -> None:
+        """Build the MLX network from the conversion cache (the checkpoint only on a miss)."""
+        super().__init__(ctx)
+        from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))  # `mlx_wrap.port` builds this in float32
+        arrays = convert_cached(
+            run,
+            mlx_net.LAYOUT,
+            lambda: (mlx_net.prepare(load_weights(ctx)), {}),
+            dtype=run.dtype,
+            fp32=mlx_net.fp32,
+            sources=mlx_net.SOURCES,
+        ).arrays
+        self.net = mlx_net.MlxTapnext(arrays, run.dtype)
+
+    def __call__(
+        self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor
+    ) -> dict[str, torch.Tensor]:
+        """Tracks and visibility of the queries."""
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        tracks, visibility = self.net(lambda t: to_mx(frames(t).float()), n, size, to_mx(queries.float()))
+        return {"tracks": to_torch(tracks), "visibility": to_torch(visibility)}
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
+    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=256),
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced.
+GRAPH_RUNNERS = {
     "portable_mlx": mlx_wrap.port(
         Steps, attrs=(), methods=("_step",), release=True, pipeline=True, fp32_inputs=("point", "state")
-    ),
+    )
 }
