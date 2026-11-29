@@ -531,13 +531,13 @@ url = "https://github.com/tanguymagne/UVDoc-Dataset/blob/8d172d42274bd4875785c7c
 name = "Glint360K (InsightFace: 17.1 M face images of 360k identities)"
 licence = "LicenseRef-noncommercial"  # "The Glint360K dataset (and the models trained with this dataset) are available for non-commercial research purposes only." (read 2026-11-28)
 commercial = "no"
-url = "https://github.com/deepinsight/insightface/blob/master/recognition/partial_fc/README.md"
+url = "https://github.com/deepinsight/insightface/blob/c6c3af7bd2d0a0bf4b78c78437357f3521aa5d52/recognition/partial_fc/README.md"
 
 [finepdfs-figures]
 name = "Figures of the FinePDFs documents (Hugging Face HuggingFaceFW/finepdfs), labelled by docling-project; the base network was ImageNet-1k pretrained"
 licence = "ODC-By-1.0"  # HuggingFaceFW/finepdfs card; the figure labels themselves are not described further
 commercial = "yes"
-url = "https://huggingface.co/datasets/HuggingFaceFW/finepdfs"
+url = "https://huggingface.co/datasets/HuggingFaceFW/finepdfs/blob/220bac3acbf07789502c621d2d33952f51ac7f86/README.md"
 
 [cellpose-sam-train]
 name = "Cellpose-SAM training set: Cellpose (cyto2, nuclei), TissueNet, LIVECell, Omnipose, DeepBacs, YeaZ and the NeurIPS 2022 cell-segmentation challenge (Ma et al. 2024); the encoder was initialised from SAM (SA-1B)"

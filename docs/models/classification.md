@@ -2591,4 +2591,4 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | `webli` | [WebLI (Google web image-text data, not released)](https://arxiv.org/abs/2303.15343) | not stated | unclear |
 | `danbooru` | [Danbooru (anime illustrations with community tags; WD taggers: image ids up to 7 220 105)](https://danbooru.donmai.us/) | not stated | unclear |
 | `falconsai-nsfw` | [Falconsai proprietary NSFW data (about 80 000 images, normal / nsfw)](https://huggingface.co/Falconsai/nsfw_image_detection/blob/96cb0d0342c7afb80cab76ecc58b265fa44da256/README.md) | not stated | unclear |
-| `finepdfs-figures` | [Figures of the FinePDFs documents (Hugging Face HuggingFaceFW/finepdfs), labelled by docling-project; the base network was ImageNet-1k pretrained](https://huggingface.co/datasets/HuggingFaceFW/finepdfs) | ODC-By-1.0 | yes |
+| `finepdfs-figures` | [Figures of the FinePDFs documents (Hugging Face HuggingFaceFW/finepdfs), labelled by docling-project; the base network was ImageNet-1k pretrained](https://huggingface.co/datasets/HuggingFaceFW/finepdfs/blob/220bac3acbf07789502c621d2d33952f51ac7f86/README.md) | ODC-By-1.0 | yes |
