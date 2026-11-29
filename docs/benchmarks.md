@@ -343,7 +343,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`efficientvit-sam-l2`](models/promptable_segmentation.md#efficientvit_sam) | – | 91.2 ms · portable fp32 | 83.0 ms · portable fp32 | – | – | – | – | – |
 | [`efficientvit-sam-xl0`](models/promptable_segmentation.md#efficientvit_sam) | – | 167 ms · portable fp32 | 219 ms · portable fp32 | – | – | – | – | – |
 | [`efficientvit-sam-xl1`](models/promptable_segmentation.md#efficientvit_sam) | – | 259 ms · portable fp32 | 380 ms · portable fp32 | – | – | – | – | – |
-| [`insid3-vitl16`](models/promptable_segmentation.md#insid3) | – | 2510 ms · portable fp16 | 2512 ms · portable fp16 | – | – | – | – | – |
+| [`insid3-vitl16`](models/promptable_segmentation.md#insid3) | – | 2510 ms · portable fp16 | 2354 ms · portable fp16 | – | – | – | – | – |
 | [`mobile-sam`](models/promptable_segmentation.md#mobile_sam) | – | 69.9 ms · portable fp16 | 83.1 ms · portable fp16 | – | – | – | – | – |
 | [`sam-hq-vit-b`](models/promptable_segmentation.md#sam_hq) | – | 645 ms · portable fp32 | 398 ms · portable fp16 | – | – | – | – | – |
 | [`sam-hq-vit-h`](models/promptable_segmentation.md#sam_hq) | – | 2347 ms · portable fp16 | 1919 ms · portable fp16 | – | – | – | – | – |

@@ -380,7 +380,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`efficientvit-sam-l2`](../models/promptable_segmentation.md#efficientvit_sam) | 83.0 | – | unsupported | 1247 |
 | [`efficientvit-sam-xl0`](../models/promptable_segmentation.md#efficientvit_sam) | 219 | – | unsupported | 2075 |
 | [`efficientvit-sam-xl1`](../models/promptable_segmentation.md#efficientvit_sam) | 380 | – | unsupported | 2983 |
-| [`insid3-vitl16`](../models/promptable_segmentation.md#insid3) | 3216 | 2512 | – | 2227 |
+| [`insid3-vitl16`](../models/promptable_segmentation.md#insid3) | 3000 | 2354 | – | 1743 |
 | [`mobile-sam`](../models/promptable_segmentation.md#mobile_sam) | 113 | 83.1 | unsupported | 807 |
 | [`sam-hq-vit-b`](../models/promptable_segmentation.md#sam_hq) | 500 | 398 | – | 1374 |
 | [`sam-hq-vit-h`](../models/promptable_segmentation.md#sam_hq) | 2318 | 1919 | unsupported | 2466 |

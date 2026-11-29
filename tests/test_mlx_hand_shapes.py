@@ -92,6 +92,7 @@ SHAPES = [
     Shape("megaflow", (237, 331), tol=2e-2),
     Shape("grounding-dino-tiny", (251, 333), batch=False, options=(("score_threshold", 0.05),)),
     Shape("clipseg", (251, 333), batch=False, options=(("text", "a pattern"),)),  # a text prompt call takes one image
+    Shape("insid3-vitl16", (251, 333), batch=False),  # in-context: one target image, the references are the options
 ]
 
 
