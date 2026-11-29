@@ -14,9 +14,10 @@ cropped to `ceil(n / stride)` of the input.
 
 from __future__ import annotations
 
+import dataclasses
 from contextlib import nullcontext
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
@@ -277,6 +278,13 @@ def _encoder_keys(weights: dict[str, torch.Tensor], keep: tuple[str, ...], strip
     return {k.removeprefix(strip): v for k, v in sd.items() if k.startswith(keep)}
 
 
+def _padded(x: torch.Tensor, arch: str, multiple: int, max_size: int | None) -> torch.Tensor:
+    """`[1, C, *padded]` of a normalised `[C, D, H, W]`: zeros at the far end (ViT: to the fixed input size)."""
+    target = [max_size or 0] * 3 if arch == "vit" else [-(-n // multiple) * multiple for n in x.shape[1:]]
+    pads = [v for n, t in zip(reversed(x.shape[1:]), reversed(target), strict=True) for v in (0, t - n)]
+    return F.pad(x, pads)[None]
+
+
 class Portable(EncoderRunner):
     """Plain PyTorch: float16 weights / activations on CUDA (CNN: `channels_last_3d`; ViT: SDPA, padded heads)."""
 
@@ -351,12 +359,7 @@ class Portable(EncoderRunner):
 
     def _pad(self, x: torch.Tensor) -> torch.Tensor:
         """`[1, C, *padded]` of a normalised `[C, D, H, W]`: zeros at the far end (ViT: to the fixed input size)."""
-        if self.arch == "vit":
-            target = [self.max_size or 0] * 3
-        else:
-            target = [-(-n // self.multiple) * self.multiple for n in x.shape[1:]]
-        pads = [v for n, t in zip(reversed(x.shape[1:]), reversed(target), strict=True) for v in (0, t - n)]
-        return F.pad(x, pads)[None]
+        return _padded(x, self.arch, self.multiple, self.max_size)
 
     def _encode(self, x: torch.Tensor) -> list[torch.Tensor]:
         dt = torch.float16 if self.half else torch.float32
@@ -412,4 +415,64 @@ class Kernels(Portable):
         return super()._encode(x)
 
 
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": mlx_wrap.port(Portable)}
+class _MlxPortable(EncoderRunner):
+    """The encoder in MLX operations (`mlx_net`: no exported graph), CNN or ViT by the variant."""
+
+    dtypes = ("float32", "float16")
+    Params = Params
+
+    def __init__(self, ctx: Context) -> None:
+        """Build the MLX encoder from the conversion cache (the checkpoint only on a miss); no PyTorch one kept."""
+        super().__init__(ctx)
+        if ctx.params.stream:
+            msg = "stream=True requires CUDA for nnFoundation layer transfers"
+            raise OptionsError(msg)
+        from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        self.arch = arch = ctx.params.arch
+        run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))  # `mlx_wrap.port` builds this in float32
+        if arch == "cnn":
+            plan = res_enc_l()
+            self.strides, self.widths, self.multiple = (1, 2, 4, 8, 16, 32), plan.features, 32
+
+            def build_cnn() -> tuple[dict, dict]:
+                weights = ctx.state_dict(0, key="network_weights", strip="")
+                return mlx_net.prepare_cnn(_encoder_keys(weights, ("encoder.",), "encoder."), plan), {}
+
+            arrays = convert_cached(
+                run, mlx_net.CNN_LAYOUT, build_cnn, dtype=run.dtype, fp32=mlx_net.fp32_cnn, sources=mlx_net.SOURCES
+            ).arrays
+            self.net: Any = mlx_net.MlxResEnc(arrays, plan, run.dtype)
+        elif arch == "vit":
+            self.strides, self.widths, self.multiple, self.max_size = (8,), (1056,), 8, 192
+            heads, depth = 16, 40
+
+            def build_vit() -> tuple[dict, dict]:
+                weights = ctx.state_dict(0, key="network_weights", strip="")
+                sd = _encoder_keys(weights, ("down_projection.", "eva."))
+                return mlx_net.prepare_vit(sd, _rope(192 // 8, round(1056 // heads / 1.5)), heads, depth), {}
+
+            arrays = convert_cached(
+                run, mlx_net.VIT_LAYOUT, build_vit, dtype=run.dtype, fp32=mlx_net.fp32_vit, sources=mlx_net.SOURCES
+            ).arrays
+            self.net = mlx_net.MlxPrimus(arrays, run.dtype, size=192, patch=8, heads=heads, depth=depth)
+        else:
+            msg = f"{ctx.variant.ref}: unknown nnFoundation arch {arch!r}"
+            raise WeightsError(msg)
+
+    def __call__(self, volume: torch.Tensor) -> dict[str, tuple[torch.Tensor, ...]]:
+        """Feature maps of one `[C, D, H, W]` volume, cropped to the input."""
+        x = _padded(normalise(volume), self.arch, self.multiple, self.max_size)
+        maps = self.net(x, tuple(volume.shape[1:]))
+        return {"features": tuple(m.to(volume.device) for m in maps)}
+
+
+RUNNERS = {
+    "portable": Portable,
+    "kernels": Kernels,
+    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=256),
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}

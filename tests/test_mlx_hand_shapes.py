@@ -79,6 +79,8 @@ SHAPES = [
     Shape("anycalib-pinhole", (251, 333)),
     Shape("geocalib-pinhole", (251, 333), tol=5e-2),  # the LM fit amplifies the fp16 field differences
     Shape("totalsegmentator-total", (61, 75), batch=False),
+    Shape("nnfoundation-cnn", (61, 75), batch=False),  # an encoder of one volume: no batch axis
+    Shape("nnfoundation-vit", (61, 75), batch=False),
     Shape("hed", (251, 333)),
     Shape("teed", (251, 333)),
     Shape("pidinet", (251, 333)),

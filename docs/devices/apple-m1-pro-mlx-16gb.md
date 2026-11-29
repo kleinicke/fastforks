@@ -827,7 +827,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|---|
-| [`nnfoundation-vit`](../models/volume.md#nnfoundation) | 17526 | 13240 | unsupported | 2519 |
+| [`nnfoundation-vit`](../models/volume.md#nnfoundation) | 17634 | 13149 | unsupported | 2384 |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
 
@@ -835,7 +835,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|
-| [`nnfoundation-cnn`](../models/volume.md#nnfoundation) | 4271 | 3520 | 8041 |
+| [`nnfoundation-cnn`](../models/volume.md#nnfoundation) | 2751 | 2164 | 4870 |
 | [`nninteractive`](../models/volume.md#nninteractive) | 3656 | 1854 | 3564 |
 | [`totalsegmentator-total`](../models/volume.md#totalsegmentator) | 25905 | 19980 | 5853 |
 | [`totalsegmentator-total-3mm`](../models/volume.md#totalsegmentator) | 709 | 495 | 4254 |
