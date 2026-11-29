@@ -102,6 +102,8 @@ SHAPES = [
     Shape("inspyrenet-fast", (251, 333)),
     Shape("matanyone", (251, 333)),  # a one-frame video per image (the mask is a bench input)
     Shape("nninteractive", (61, 75), batch=False),  # a volume [61, 75, 75] and a centre point: one session, no batch
+    # no batch axis: the views are the batch (an odd count), resized to 30 x 43 patches
+    Shape("pi3", (237, 331), batch=False, views=3),
 ]
 
 

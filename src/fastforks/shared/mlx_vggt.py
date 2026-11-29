@@ -8,7 +8,9 @@ output channels of each head are permuted to `[0:16, 32:48, 16:32, 48:64]` (the 
 the same channels, and `rope` builds the matching per-channel tables. q . k is unchanged by the common permutation.
 
 `Aggregator` runs a frame block on `[S, P, C]` (each frame's tokens) and a global block on `[1, S P, C]` (all frames)
-in turn, one compiled block function for both (a trace per shape), one block in flight.
+in turn, one compiled block function for both (a trace per shape), one block in flight. Pi3 names its blocks
+`decoder.<i>` (even: frame, odd: global; LayerNorm eps 1e-6) and its head decoders' blocks have neither q / k norms nor
+LayerScale: `names` gives the keys, `Blocks` runs a plain chain of blocks with the same compiled function.
 """
 
 from __future__ import annotations
@@ -22,9 +24,9 @@ from fastforks.shared import mlx_flow as mf
 from fastforks.shared.mlx_vit import block
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
-__all__ = ["Aggregator", "rope"]
+__all__ = ["Aggregator", "Blocks", "rope"]
 
 QUARTER = 16  # a head of 64: y on channels 0..31, x on 32..63, each rotated within its 32
 BASE = 100.0  # VGGT's RoPE frequency base
@@ -53,7 +55,7 @@ def _block(sd: Mapping[str, Any], b: str, dt: mx.Dtype, heads: int) -> dict[str,
             out[f"blocks.0.{name}.{kind}"] = mf.put((c,), dt, lambda k=f"{name}.{kind}": take(k))
     out["blocks.0.qkv.weight"] = mf.put((c, 3 * c), dt, lambda: take("attn.qkv.weight")[rows].T)
     out["blocks.0.qkv.bias"] = mf.put((3 * c,), dt, lambda: take("attn.qkv.bias")[rows])
-    for kind in ("weight", "bias"):  # float32: `mlx_vit.attention` normalises in float32
+    for kind in ("weight", "bias") if f"{b}.attn.q_norm.weight" in sd else ():  # float32: `mlx_vit.attention`'s
         out[f"blocks.0.qk_norm.{kind}"] = mf.put(
             (2, d),
             mx.float32,
@@ -89,18 +91,49 @@ def rope(h: int, w: int, prefix: int, frames: int) -> tuple[mx.array, mx.array]:
     return mx.array(np.cos(ang).astype(np.float32)), mx.array(np.sin(ang).astype(np.float32))
 
 
+def _compiled(heads: int, eps: float) -> Callable[..., mx.array]:
+    """One compiled block `fn(x, weights, cos, sin)` (the weights are arguments: a trace per input shape)."""
+
+    def run(x: mx.array, w: dict[str, mx.array], cos: mx.array, sin: mx.array) -> mx.array:
+        return block(w, 0, x, heads, eps, (cos, sin))
+
+    return mx.compile(run)
+
+
+class Blocks:
+    """A chain of RoPE blocks (`prefix.<i>` for `i < depth` in `sd`), one compiled function, one block in flight."""
+
+    def __init__(  # noqa: PLR0913, PLR0917 - the chain's key prefix, size and block function
+        self, sd: Mapping[str, Any], prefix: str, depth: int, dt: mx.Dtype, heads: int, fn: Callable[..., mx.array]
+    ) -> None:
+        """Convert the blocks; `fn`: `Aggregator.fn` (of the same heads and eps), shared so there is one trace."""
+        self.weights = [_block(sd, f"{prefix}.{i}", dt, heads) for i in range(depth)]
+        self.fn = fn
+
+    def __call__(self, t: mx.array, rope: tuple[mx.array, mx.array]) -> mx.array:
+        """Tokens `[B, N, C]` through the chain (`rope`: `[N, d]` tables)."""
+        prev = None
+        for w in self.weights:
+            t = self.fn(t, w, *rope)
+            mx.async_eval(t)
+            if prev is not None:
+                mx.eval(prev)
+            prev = t
+        return t
+
+
 class Aggregator:
-    """The blocks `frame` / `global` (key prefixes in `sd`) alternating, `heads` heads, LayerNorm `eps`."""
+    """Frame and global blocks (`names(i)`: their key prefixes in `sd`) alternating, `heads` heads, LayerNorm `eps`."""
 
-    def __init__(self, sd: Mapping[str, Any], dt: mx.Dtype, *, heads: int, eps: float = 1e-5, depth: int) -> None:
+    def __init__(  # noqa: PLR0913 - the aggregator's size and key naming
+        self, sd: Mapping[str, Any], dt: mx.Dtype, *, heads: int, eps: float = 1e-5, depth: int,
+        names: Callable[[int], tuple[str, str]] = lambda i: (f"frame_blocks.{i}", f"global_blocks.{i}"),
+    ) -> None:  # fmt: skip
         """Convert the first `depth` frame and global blocks."""
-        self.frame = [_block(sd, f"frame_blocks.{i}", dt, heads) for i in range(depth)]
-        self.glob = [_block(sd, f"global_blocks.{i}", dt, heads) for i in range(depth)]
-
-        def run(x: mx.array, w: dict[str, mx.array], cos: mx.array, sin: mx.array) -> mx.array:
-            return block(w, 0, x, heads, eps, (cos, sin))
-
-        self.fn = mx.compile(run)
+        pairs = [names(i) for i in range(depth)]
+        self.frame = [_block(sd, f, dt, heads) for f, _ in pairs]
+        self.glob = [_block(sd, g, dt, heads) for _, g in pairs]
+        self.fn = _compiled(heads, eps)
 
     def __call__(
         self, t: mx.array, frame_rope: tuple[mx.array, mx.array], global_rope: tuple[mx.array, mx.array],
