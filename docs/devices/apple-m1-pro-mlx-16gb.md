@@ -746,8 +746,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|---|
-| [`alltracker`](../models/tracking.md#alltracker) | 3151 | 2288 | – | 2232 |
-| [`alltracker-tiny`](../models/tracking.md#alltracker) | 2909 | 2174 | – | 2245 |
+| [`alltracker`](../models/tracking.md#alltracker) | 1757 | 1509 | – | 2121 |
+| [`alltracker-tiny`](../models/tracking.md#alltracker) | 1492 | 1336 | – | 2003 |
 | [`bootstapir`](../models/tracking.md#tapir) | 1500 | 1186 | unsupported | 1170 |
 | [`cotracker3-offline`](../models/tracking.md#cotracker) | 1595 | 1455 | – | 3219 |
 | [`cotracker3-online`](../models/tracking.md#cotracker) | 1638 | 1491 | – | 2453 |

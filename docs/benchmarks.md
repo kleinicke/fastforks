@@ -624,8 +624,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) |
 |---|---|---|
-| [`alltracker`](models/tracking.md#alltracker) | 3067 ms · portable fp16 | 2288 ms · portable fp16 |
-| [`alltracker-tiny`](models/tracking.md#alltracker) | 2743 ms · portable fp16 | 2174 ms · portable fp16 |
+| [`alltracker`](models/tracking.md#alltracker) | 3067 ms · portable fp16 | 1509 ms · portable fp16 |
+| [`alltracker-tiny`](models/tracking.md#alltracker) | 2743 ms · portable fp16 | 1336 ms · portable fp16 |
 | [`bootstapir`](models/tracking.md#tapir) | 1704 ms · portable fp32 | 1186 ms · portable fp16 |
 | [`cotracker3-offline`](models/tracking.md#cotracker) | 1528 ms · portable fp32 | 1455 ms · portable fp16 |
 | [`cotracker3-online`](models/tracking.md#cotracker) | 1829 ms · portable fp32 | 1491 ms · portable fp16 |

@@ -119,6 +119,8 @@ SHAPES = [
     Shape("tapnext-pp", (251, 333), batch=False, tol=2e-2),
     Shape("track-on2", (251, 333), batch=False, tol=2e-2),  # one video per call; the tracks amplify float noise
     Shape("track-on-r", (251, 333), batch=False, tol=2e-2),
+    Shape("alltracker", (251, 333), batch=False, tol=2e-2),  # one video per call; the tracks amplify float noise
+    Shape("alltracker-tiny", (251, 333), batch=False, tol=2e-2),
 ]
 
 
