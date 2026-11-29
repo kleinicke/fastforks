@@ -164,7 +164,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
 - **Stereo disparity**:
   - AANet: `aanet-plus-sceneflow`, `aanet-sceneflow`
   - BridgeDepth: `bridgedepth-rvc-pretrain [non-commercial]`, `bridgedepth-sf [non-commercial]`
-  - C-FoundationStereo: `c-fast-foundationstereo [non-commercial]`, `c-foundationstereo-s`, `fast-foundationstereo [non-commercial]`
+  - C-FoundationStereo: `c-fast-foundationstereo`, `c-foundationstereo-s`, `fast-foundationstereo [non-commercial]`
   - Cas-GwcNet: `cas-gwcnet-c-sceneflow`, `cas-gwcnet-gc-sceneflow`
   - CFNet: `cfnet-sceneflow`
   - CoEx: `coex-sceneflow`
@@ -337,7 +337,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
 - **Depth from two photos**, `model`:
   - AANet: `aanet-plus-sceneflow`, `aanet-sceneflow`
   - BridgeDepth: `bridgedepth-rvc-pretrain [non-commercial]`, `bridgedepth-sf [non-commercial]`
-  - C-FoundationStereo: `c-fast-foundationstereo [non-commercial]`, `c-foundationstereo-s`, `fast-foundationstereo [non-commercial]`
+  - C-FoundationStereo: `c-fast-foundationstereo`, `c-foundationstereo-s`, `fast-foundationstereo [non-commercial]`
   - Cas-GwcNet: `cas-gwcnet-c-sceneflow`, `cas-gwcnet-gc-sceneflow`
   - CFNet: `cfnet-sceneflow`
   - CoEx: `coex-sceneflow`

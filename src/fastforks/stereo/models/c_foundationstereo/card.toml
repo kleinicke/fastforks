@@ -74,7 +74,7 @@ weights = [{ name = "trainable_foundation_stereo_small.pth", size = 537817365, s
 id = "c-fast-foundationstereo"
 revision = 1
 params = { arch = "ffs", encoder = "vitl", max_disp = 192, valid_iters = 8 }
-licence = { weights = "LicenseRef-research-only", training_data = ["fsd", "nvidia-internal", "stereo4d"], training_note = "The Hugging Face card (nvidia/c-fast-foundationstereo, README line 29) says the model is for research and evaluation purposes only, so it is treated as non-commercial. large synthetic NVIDIA set (1.4 M pairs; 'internal, proprietary dataset') plus real Stereo4D", evidence = "https://huggingface.co/nvidia/c-fast-foundationstereo/blob/53a84e28a368f37e699776250215fcb450d6a109/README.md" }
+licence = { weights = "LicenseRef-NVIDIA-Open-Model-Agreement", training_data = ["fsd", "nvidia-internal", "stereo4d"], training_note = "large synthetic NVIDIA set (1.4 M pairs; 'internal, proprietary dataset') plus real Stereo4D", evidence = "https://huggingface.co/nvidia/c-fast-foundationstereo/blob/53a84e28a368f37e699776250215fcb450d6a109/README.md" }
 weights = [{ name = "model_best_bp2_serialize.pth", size = 71105659, sha256 = "7aee85948373da62b0503c2542507129a3e7cab9d97d10e6790d89512a7db214", url = "https://huggingface.co/nvidia/c-fast-foundationstereo/resolve/53a84e28a368f37e699776250215fcb450d6a109/model_best_bp2_serialize.pth" }]
 
 [[variants]]

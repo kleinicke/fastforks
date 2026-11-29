@@ -157,7 +157,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - SegNeXt: `segnext-mscan-b-ade20k`, `segnext-mscan-l-ade20k`, `segnext-mscan-s-ade20k`, `segnext-mscan-t-ade20k`
 - **Stereo disparity**:
   - AANet: `aanet-plus-sceneflow`, `aanet-sceneflow`
-  - C-FoundationStereo: `c-foundationstereo-s`
+  - C-FoundationStereo: `c-fast-foundationstereo`, `c-foundationstereo-s`
   - Cas-GwcNet: `cas-gwcnet-c-sceneflow`, `cas-gwcnet-gc-sceneflow`
   - CFNet: `cfnet-sceneflow`
   - CoEx: `coex-sceneflow`
@@ -306,7 +306,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
 - **Depth from two photos**, `model`:
   - AANet: `aanet-plus-sceneflow`, `aanet-sceneflow`
-  - C-FoundationStereo: `c-foundationstereo-s`
+  - C-FoundationStereo: `c-fast-foundationstereo`, `c-foundationstereo-s`
   - Cas-GwcNet: `cas-gwcnet-c-sceneflow`, `cas-gwcnet-gc-sceneflow`
   - CFNet: `cfnet-sceneflow`
   - CoEx: `coex-sceneflow`
