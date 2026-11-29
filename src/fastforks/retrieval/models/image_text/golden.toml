@@ -1,0 +1,36 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
+# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+
+[tolerance]
+cpu_atol = 0.002
+gpu_mean = 0.02
+gpu_p99 = 0.25
+gpu_extra = [["text", 0.02, 0.25]]
+
+[refs."clip-b16-openai-text@1"]
+sha256 = "f001dc54f1a0e683e7e7968beed98178b2951a9bd9a43d1531911c644f6fbf57"
+upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
+settings = "CPU float32, transformers 5.19.0 CLIPModel + openai/clip-vit-base-patch16@57c21647 with its own image processor and tokenizer (77 tokens), 192x256 astronaut photo, 6 fixed texts (tests/synth.texts), L2-normalised, torch 2.14.1+cu130"
+
+[refs."clip-b32-openai-text@1"]
+sha256 = "1d572e9a204e75d7be1fe8f5a87d3f69d5f86b91cbb8c8b53f55c11f12f685b1"
+upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
+settings = "CPU float32, transformers 5.19.0 CLIPModel + openai/clip-vit-base-patch32@3d74acf9 with its own image processor and tokenizer (77 tokens), 192x256 astronaut photo, 6 fixed texts (tests/synth.texts), L2-normalised, torch 2.14.1+cu130"
+
+[refs."clip-l14-openai-text@1"]
+sha256 = "fbbb1139160bd034cfbb07cd322b797bb7ef3b30d1be41876c2c0cba392c90eb"
+upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
+settings = "CPU float32, transformers 5.19.0 CLIPModel + openai/clip-vit-large-patch14@32bd6428 with its own image processor and tokenizer (77 tokens), 192x256 astronaut photo, 6 fixed texts (tests/synth.texts), L2-normalised, torch 2.14.1+cu130"
+
+[refs."siglip2-b16-256-text@1"]
+sha256 = "83b8ffd007cf437ac31cae3c8e1f8e579f8c78b6ee5fbdaa2b4f56c0deab5b62"
+upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
+settings = "CPU float32, transformers 5.19.0 SiglipModel + google/siglip2-base-patch16-256@3f9f96cb with its own image processor and tokenizer (lower-cased text, 64 tokens), 192x256 astronaut photo, 6 fixed texts (tests/synth.texts), L2-normalised, torch 2.14.1+cu130"
+
+[refs."siglip2-l16-256-text@1"]
+sha256 = "2062ee01b30e821907979922761fb761c15802d93a2ebb3eb72bfab3c8562f0a"
+upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
+settings = "CPU float32, transformers 5.19.0 SiglipModel + google/siglip2-large-patch16-256@787800c8 with its own image processor and tokenizer (lower-cased text, 64 tokens), 192x256 astronaut photo, 6 fixed texts (tests/synth.texts), L2-normalised, torch 2.14.1+cu130"

@@ -19,7 +19,8 @@ DINOv2's class token tells copies (resized, recompressed, re-exposed: cosine >= 
 neighbouring frames of a video (<= 0.976); SigLIP 2 embeds what is shown, not the instance (copies 0.98 - 0.994,
 neighbouring frames up to 0.986), so with it lower `duplicate` only to group similar shots.
 
-Text search ("find the photos of a dog") needs a text tower; the features models here are image towers only.
+Text search ("find the photos of a dog") needs a text tower: embed the folder with a CLIP / SigLIP 2 text model
+(`retrieval.load("siglip2-b16-256-text")`) and use `model.search`.
 """
 
 from __future__ import annotations
