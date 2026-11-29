@@ -724,7 +724,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`aliked-lightglue`](../models/matching.md#lightglue) | 101 | 102 | unsupported | – | – | 1105 | – |
 | [`dedode-v2-b`](../models/matching.md#dedode) | 1805 | 1352 | unsupported | – | – | 3081 | – |
 | [`dedode-v2-g`](../models/matching.md#dedode) | 3636 | 2835 | – | – | – | 3972 | – |
-| [`disk-lightglue`](../models/matching.md#lightglue) | 775 | 697 | unsupported | – | – | 1729 | – |
+| [`disk-lightglue`](../models/matching.md#lightglue) | 307 | 305 | unsupported | – | – | 1132 | – |
 | [`loftr-indoor`](../models/matching.md#loftr) | 773 | 485 | unsupported | – | – | 1663 | – |
 | [`loftr-outdoor`](../models/matching.md#loftr) | 728 | 478 | unsupported | – | – | 1662 | – |
 | [`loma-b`](../models/matching.md#loma) | 3246 | 2375 | unsupported | – | – | 2819 | – |

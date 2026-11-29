@@ -59,12 +59,14 @@ class Params:
 class Matcher(nn.Module):
     """Extractor + LightGlue: `[1, 3, H1, W1]`, `[1, 3, H2, W2]` in `[0, 1]` -> keypoints, index pairs, scores."""
 
-    def __init__(self, params: Params) -> None:
-        """Build the networks (no weights)."""
+    def __init__(self, params: Params, *, extractor: bool = True) -> None:
+        """Build the networks (no weights); `extractor=False`: LightGlue only (the MLX runner has its own extractor)."""
         super().__init__()
         self.params = params
         p = params
-        if p.extractor == "aliked":
+        if not extractor:
+            self.extractor = nn.Identity()
+        elif p.extractor == "aliked":
             self.extractor = ALIKED(
                 modulated_deform_conv,
                 model_name="aliked-n16",
@@ -115,14 +117,19 @@ class Matcher(nn.Module):
         }
 
 
-def load_matcher(ctx: Context) -> Matcher:
+def extractor_state(ctx: Context) -> dict[str, torch.Tensor]:
+    """The variant's extractor checkpoint (file 1)."""
+    return ctx.state_dict(1, key="extractor" if ctx.params.extractor == "disk" else None)
+
+
+def load_matcher(ctx: Context, *, extractor: bool = True) -> Matcher:
     """The matcher with the variant's weights (file 0: LightGlue, file 1: the extractor), eval, on `ctx.device`."""
-    net = Matcher(ctx.params)
+    net = Matcher(ctx.params, extractor=extractor)
     net.matcher.load_weights(ctx.state_dict(0), f"{ctx.variant.ref} checkpoint")
-    sd = ctx.state_dict(1, key="extractor" if ctx.params.extractor == "disk" else None)
-    load_strict(net.extractor, sd, f"{ctx.variant.ref} checkpoint")
+    if extractor:
+        load_strict(net.extractor, extractor_state(ctx), f"{ctx.variant.ref} checkpoint")
     net = net.eval().requires_grad_(requires_grad=False).to(ctx.device)
-    if ctx.torch_dtype == torch.float16:
+    if isinstance(net.extractor, ALIKED | DISK) and ctx.torch_dtype == torch.float16:
         net.extractor.fp16 = True
         if ctx.params.extractor == "aliked":  # channels-last convs: 15.5 -> 14.5 ms (DISK: no gain)
             net.extractor.to(memory_format=torch.channels_last)
@@ -134,11 +141,12 @@ class Portable(Runner):
 
     Params = Params
     dtypes = ("float32", "float16")
+    with_extractor = True  # False: the runner brings its own extractor (MLX DISK)
 
     def __init__(self, ctx: Context) -> None:
         """Build the networks."""
         super().__init__(ctx)
-        self.net = load_matcher(ctx)
+        self.net = load_matcher(ctx, extractor=self.with_extractor)
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Keypoints of both images, the index pairs of their matches and the match scores."""
@@ -334,33 +342,50 @@ class _MlxMatcher(Portable):
 
 
 class _MlxDisk(_MlxMatcher):
-    """DISK: the U-Net behind `_SplitHead` as an exported graph; NMS, top-n and the descriptor lookup in `mlx_post`.
+    """DISK: the U-Net in MLX operations (`mlx_net`); NMS, top-n and the descriptor lookup in `mlx_post`.
 
-    The U-Net's two maps stay on MLX (`MlxModule.raw`): the heatmap's candidates are one host read, the dense
-    descriptors (400 MB at 768 x 1024 in float32) are never copied to the host.
+    The heatmap's candidates are one host read; the descriptor conv then runs at the keypoints only
+    (`MlxDisk.describe`), so the dense descriptor map (400 MB at 768 x 1024 in float32) is never made.
     """
 
+    with_extractor = False
+
     def __init__(self, ctx: Context) -> None:
-        """Build the networks and wrap the U-Net."""
+        """LightGlue's weights as before, the U-Net from the conversion cache."""
         super().__init__(ctx)
-        self.net.extractor.unet = _SplitHead(cast("nn.Module", self.net.extractor.unet))
+        from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
+        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        self._unet = mlx_port.recorded(
+            ctx,
+            mlx_net.LAYOUT,
+            lambda sd: mlx_net.MlxDisk(sd, getattr(mx, ctx.dtype)),
+            real=lambda: extractor_state(ctx),
+            skeleton=lambda: extractor_state(ctx),  # the memory-mapped checkpoint (shapes only are used)
+            sources=mlx_net.SOURCES,
+        )
 
     def _maps(self, x: torch.Tensor) -> Any:  # noqa: ANN401 - MLX arrays
-        from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
+        from fastforks._core.mlx import mx, to_mx  # noqa: PLC0415 - imports mlx
 
-        from . import mlx_post  # noqa: PLC0415 - imports mlx
+        from . import mlx_net, mlx_post  # noqa: PLC0415 - imports mlx
 
         h, w = x.shape[-2:]
-        unet: Any = self.net.extractor.unet  # the `mlx_wrap` graph of the `_SplitHead`
-        heat, desc = unet.raw(F.pad(x, (0, -w % _DISK_PAD, 0, -h % _DISK_PAD)))
-        peak = mlx_post.peaks(heat[0, 0, :h, :w], _DISK_NMS, self.net.params.detection_threshold)
+        image = to_mx(x).transpose(0, 2, 3, 1)
+        image = mx.pad(image, [(0, 0), (0, -h % mlx_net.PAD), (0, -w % mlx_net.PAD), (0, 0)])
+        heat, last = self._unet.maps(image)
+        peak = mlx_post.peaks(heat[0, :h, :w, 0], _DISK_NMS, self.net.params.detection_threshold)
         mx.async_eval(peak)
-        return peak, desc[0]
+        return peak, last
 
     def _detect(self, maps: Any) -> tuple[np.ndarray, Any]:  # noqa: ANN401 - MLX arrays
         from . import mlx_post  # noqa: PLC0415 - imports mlx
 
-        return mlx_post.detect(*maps, self.net.params.max_keypoints)
+        peak, last = maps
+        kpts = mlx_post.keypoints(peak, self.net.params.max_keypoints)
+        return kpts, mlx_post.unit(self._unet.describe(last, kpts[:, 1], kpts[:, 0]))
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """`_MlxMatcher.__call__`, one image after the other.
@@ -400,13 +425,13 @@ class _MlxAliked(_MlxMatcher):
 
 
 _MLX = {
-    "disk": mlx_wrap.port(_MlxDisk, attrs=("net.extractor.unet",), fp32_inputs=("image",)),
+    "disk": _MlxDisk,
     "aliked": mlx_wrap.port(_MlxAliked, attrs=()),
 }
 
 
 class MlxRunner(Portable):
-    """Apple MLX: DISK's U-Net as an exported graph (`_MlxDisk`) or ALIKED in MLX operations (`_MlxAliked`).
+    """Apple MLX: DISK's U-Net (`_MlxDisk`) or ALIKED (`_MlxAliked`) in MLX operations.
 
     Keypoint selection reads one map per image on the host; descriptors and LightGlue run on MLX (`_MlxMatcher`).
     """

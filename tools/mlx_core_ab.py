@@ -162,6 +162,8 @@ SCOPE = {
     "sam_hq": (("MlxSamEncoder", "__call__"),),
     # the initial Gaussians (the graph port's `net.encode`); the refinement is the same hand code in both arms
     "resplat": (("MlxReSplat", "_encode"),),
+    # DISK's U-Net and its keypoint descriptors (the graph port: one graph); ALIKED and the matcher: unchanged
+    "lightglue": (("MlxDisk", "maps"), ("MlxDisk", "describe")),
     # the parts the graph port translated: the matching stem (`_prepare`), the image ViT, the cost volume (kernel and
     # MLP terms), the cost-volume encoder and the DPT decoders; not the host geometry, the depth-range refinement or
     # the output resizes (the graph arm's runner does those outside its timed calls)

@@ -18,7 +18,6 @@ from fastforks.matching.models.lightglue.model import (
     _MlxAliked,
     _MlxDisk,
     _MlxMatcher,
-    _SplitHead,
 )
 from fastforks.shared.lightglue import LightGlue, match_many, resize_long
 
@@ -157,12 +156,12 @@ def _mlx_runner(extractor: str, max_keypoints: int, seed: int) -> tuple[Matcher,
         runner = _MlxAliked.__new__(_MlxAliked)
         runner._aliked = MlxAliked(net.extractor)
     else:
-        from fastforks.shared.mlx_graph import MlxModule  # noqa: PLC0415 - optional MLX
+        import mlx.core as mx  # noqa: PLC0415 - optional MLX
+
+        from fastforks.matching.models.lightglue.mlx_net import MlxDisk  # noqa: PLC0415 - optional MLX
 
         runner = _MlxDisk.__new__(_MlxDisk)
-        unet = MlxModule(_SplitHead(net.extractor.unet), "float32")
-        net.extractor._modules.pop("unet")
-        object.__setattr__(net.extractor, "unet", unet)
+        runner._unet = MlxDisk(net.extractor.state_dict(), mx.float32)
     runner.net = net
     runner._glue = MlxLightGlue(net.matcher)
     return reference, runner
@@ -179,8 +178,8 @@ def _mlx_runner(extractor: str, max_keypoints: int, seed: int) -> tuple[Matcher,
     ],
 )
 def test_mlx_features_match_module(extractor: str, size: tuple[int, int], max_keypoints: int) -> None:
-    """The MLX extractors (ALIKED in MLX operations, DISK's selection after its exported U-Net): `extract`'s
-    keypoints and descriptors, through `describe`."""
+    """The MLX extractors (ALIKED, DISK with descriptors at the keypoints):
+    `extract`'s keypoints and descriptors, through `describe`."""
     if not pytest.importorskip("mlx.core").metal.is_available():
         pytest.skip("needs Apple Metal")
     net, runner = _mlx_runner(extractor, max_keypoints, seed=3)
