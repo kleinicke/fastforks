@@ -251,7 +251,7 @@ def fit(  # noqa: PLR0913 - the options of the method
     assert shape is not None  # noqa: S101
     bank = torch.cat(parts)
     total, shots = len(bank), len(parts)
-    threshold = _leave_one_out(parts, topk) if shots > 1 else None
+    threshold = _leave_one_out(parts, topk, lambda r: _coreset(r, coreset, method, seed) if coreset is not None else r) if shots > 1 else None
     del parts
     if coreset is not None:
         bank = _coreset(bank, coreset, method, seed)
@@ -285,11 +285,11 @@ def _image_score(d: torch.Tensor, topk: float) -> float:
     return float(d.topk(k).values.mean())
 
 
-def _leave_one_out(parts: list[torch.Tensor], topk: float) -> float:
-    """The highest image score of one normal image against the patches of all the others."""
+def _leave_one_out(parts: list[torch.Tensor], topk: float, thin=lambda r: r) -> float:
+    """The highest image score of one normal image against the patches of all the others (thinned the way the bank is)."""
     worst = 0.0
     for i, q in enumerate(parts):
-        rest = torch.cat([p for j, p in enumerate(parts) if j != i])
+        rest = thin(torch.cat([p for j, p in enumerate(parts) if j != i]))
         worst = max(worst, _image_score(_nearest(q, rest), topk))
     return worst
 
