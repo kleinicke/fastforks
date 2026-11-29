@@ -18,6 +18,7 @@ Lasso prompts and initial masks are not ported.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
 from dataclasses import dataclass, field
@@ -504,4 +505,51 @@ class Kernels(Portable):
         return net
 
 
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": mlx_wrap.port(Portable)}
+class _MlxPortable(Portable):
+    """The patch network in MLX operations (`mlx_net`: no exported graph, no PyTorch network); the session is torch."""
+
+    def __init__(self, ctx: Context) -> None:
+        """Read the plans, build the MLX network from the conversion cache (the checkpoint only on a miss)."""
+        InteractiveRunner.__init__(self, ctx)  # not `Portable.__init__`: it builds the PyTorch network
+        from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        p: Params = ctx.params
+        files = ctx.weights()
+        self.plan = _plan(json.loads(Path(files[0]).read_text(encoding="utf-8")), p.configuration)
+        self.patch = list(self.plan.patch_size)
+        run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))  # `mlx_wrap.port` builds this in float32
+
+        def build() -> tuple[dict[str, Any], dict[str, Any]]:
+            sd = ctx.state_dict(1, key="network_weights", strip="", extra=CHECKPOINT_GLOBALS)
+            return mlx_net.prepare(UNet.state_dict_of(sd), self.plan), {}
+
+        arrays = convert_cached(
+            run, mlx_net.LAYOUT, build, dtype=run.dtype, fp32=mlx_net.fp32, weights=1, sources=mlx_net.SOURCES
+        ).arrays
+        self._mlx = mlx_net.MlxResEnc(arrays, self.plan, run.dtype)
+        self._dtype = torch.float32
+        self._channels_last = False
+        self._point = point_map(p.point_radius).to(ctx.device, torch.float16)
+
+    def __call__(self, x: torch.Tensor) -> torch.Tensor:
+        """The mask (argmax, uint8) of one network input `[8, *patch]`."""
+        from fastforks._core.mlx import mx, to_mx  # noqa: PLC0415 - imports mlx
+
+        xm = mx.contiguous(to_mx(x.float().cpu()).transpose(1, 2, 3, 0))[None]  # [1, D, H, W, 8]
+        mask = self._mlx.mask(xm)
+        del xm
+        mx.eval(mask)
+        return torch.from_numpy(np.array(mask)).to(x.device)
+
+
+RUNNERS = {
+    "portable": Portable,
+    "kernels": Kernels,
+    "portable_mlx": mlx_wrap.port(
+        _MlxPortable, attrs=(), cache_mb=512
+    ),  # network alone: fp16 0 / 128 / 512 -> 2265 / 1985 / 1805 ms
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}

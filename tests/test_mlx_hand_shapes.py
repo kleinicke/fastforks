@@ -99,6 +99,7 @@ SHAPES = [
     Shape("insid3-vitl16", (251, 333), batch=False),  # in-context: one target image, the references are the options
     Shape("inspyrenet-fast", (251, 333)),
     Shape("matanyone", (251, 333)),  # a one-frame video per image (the mask is a bench input)
+    Shape("nninteractive", (61, 75), batch=False),  # a volume [61, 75, 75] and a centre point: one session, no batch
 ]
 
 
