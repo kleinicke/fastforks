@@ -454,7 +454,7 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0911, PLR0
             kw["frames"] = 12
     elif node == "Inpaint":
         kw |= {"image": _image(astro), "mask": _mask(512, 512, (300, 300, 380, 380))}
-    elif node == "OCR":
+    elif node in {"OCR", "ScanDocument"}:
         from PIL import Image  # noqa: PLC0415
 
         page = Image.fromarray(_sk("page"))
@@ -522,6 +522,13 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0911, PLR0
         kw |= {"image": _image(coffee), "mask": _mask(400, 600, CUP)}
         if need.get("intrinsics") in {"required", "optional"}:  # depth-only metric models need the focal length
             kw["focal_px"] = 600.0
+    elif node == "RetrieveImages":  # top_k within a batch of 4 garden photos
+        kw |= {"image": _image(*_garden(4, step=3)), "mode": "top_k", "k": 2}
+    elif node == "AnomalyInspector":  # references = 2 garden photos, inspected = a photo with a pasted patch
+        a, b = _garden(2)
+        patched = b.copy()
+        patched[200:320, 300:460] = _sk("coffee")[150:270, 220:380]
+        kw |= {"references": _image(a, b), "images": _image(patched)}
     elif node == "Curate":
         kw |= {"images_folder": _sfm_folder().name, "copy_kept": True, "filename_prefix": "fastforks/curation"}
     elif node == "TwoPhotoDepth":
