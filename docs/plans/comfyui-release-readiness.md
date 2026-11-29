@@ -52,7 +52,7 @@ Results: `results/2026-11-27_comfyui_validation*.md`, `results/2026-11-27_comfyu
     and other cameras need `K`. `ok` only means >= 12 inliers. aliked-lightglue fails on 2 of 6 rotated photos even
     with the true `K`.
   - Change detection `warp` mode flags false boxes under real parallax (small camera moves only).
-  - Curate: text search is not built (no features model with a text tower).
+  - Curate: text search is a library recipe (`retrieval.load("siglip2-b16-256-text")` + `model.search`, see `retrieval/curate.py`); the Curate node has no text field.
   - Remove video objects: shadows and reflections stay unless the mask covers them; no learned video inpainter
     (ProPainter, E2FGVI are non-commercial). Relight has no cast shadows or specular light.
 - Real-data checks (017 `results/2026-11-28_realdata_checks.md`): VO ATE 0.8-1.1 cm on TUM long sequences (6.2 cm fr1_room, no loop closure); BA reproduces COLMAP 1.59 px on garden; hand-eye only a surrogate (TUM mocap + VO), no real robot data on disk; Huber BA is slow at 139k points.
