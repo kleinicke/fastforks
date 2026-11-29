@@ -208,6 +208,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`convnext_tiny.fb_in22k_ft_in1k`](models/classification.md#convnext) | yes | 4.1 (224x224) | 3.3 | 1.1 | 3.6x vs original (224x224) | 92 |
 | [`convnext_tiny.fb_in1k`](models/classification.md#convnext) | yes | 4.0 (224x224) | 3.3 | 1.1 | 3.5x vs original (224x224) | 92 |
 | [`davit_tiny`](models/classification.md#davit) | yes | 6.9 (224x224) | 6.3 | 1.2 | 5.9x vs original (224x224) | 93 |
+| [`pplcnet-doc-ori`](models/classification.md#pp-lcnet-doc-orientation) | yes | – | 2.1 | 1.2 | 1.7x vs portable | 38 |
 | [`repvit_m1_5`](models/classification.md#repvit) | yes | 13.9 (224x224) | 8.6 | 1.2 | 11.8x vs original (224x224) | 62 |
 | [`tiny_vit_21m_224.dist_in22k_ft_in1k`](models/classification.md#tinyvit) | yes | 6.0 (224x224) | 4.8 | 1.2 | 5.1x vs original (224x224) | 83 |
 | [`repvit_m1_5.dist_450e_in1k`](models/classification.md#repvit) | yes | 13.9 (224x224) | 8.7 | 1.2 | 11.7x vs original (224x224) | 62 |
@@ -273,7 +274,6 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`coatnet_rmlp_2_rw_384`](models/classification.md#coatnet) | yes | – | 14.0 | 12.9 (384x384) | 1.1x vs portable | 300 |
 | [`eva02_large_patch14_448`](models/classification.md#eva-02) | yes | 32.1 (224x224) | 18.2 | 14.1 | 2.3x vs original (224x224) | 652 |
 | [`wd-eva02-large-tagger-v3`](models/classification.md#wd-tagger-v3) | yes | – | 18.3 | 14.1 (448x448) | 1.3x vs portable | 687 |
-| [`pplcnet-doc-ori`](models/classification.md#pp-lcnet-doc-orientation) | yes | – | – | – | – | – |
 
 ## Segmentation
 
@@ -792,11 +792,12 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 33 models; size 512x512.
 
-- Fastest: [`span-x4`](models/restoration.md#span) (14.6 ms).
-- Fastest commercially usable: [`span-x4`](models/restoration.md#span) (14.6 ms).
+- Fastest: [`uvdoc`](models/restoration.md#uvdoc) (4.2 ms).
+- Fastest commercially usable: [`uvdoc`](models/restoration.md#uvdoc) (4.2 ms).
 
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
+| [`uvdoc`](models/restoration.md#uvdoc) | yes | – | 5.0 | 4.2 | 1.2x vs portable | 33 |
 | [`span-x4`](models/restoration.md#span) | yes | 26.9 (512x512) | 24.2 | 14.6 | 1.8x vs original (512x512) | 487 |
 | [`span-x2`](models/restoration.md#span) | yes | 24.6 (512x512) | 23.5 | 14.9 | 1.6x vs original (512x512) | 487 |
 | [`gfpgan-v1.4`](models/restoration.md#gfpgan) | yes | 21.9 (512x512) | 21.2 | 18.0 | 1.2x vs original (512x512) | 473 |
@@ -829,7 +830,6 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`hat-x4`](models/restoration.md#hat) | yes | 3038.2 (512x512) | 1595.9 | 1426.7 | 2.1x vs original (512x512) | 2298 |
 | [`seedvr2-3b`](models/restoration.md#seedvr2) | yes | 13150.0 (512x512) | 2365.3 | 2364.8 | 5.6x vs original (512x512) | 3453 |
 | [`seedvr2-7b`](models/restoration.md#seedvr2) | yes | OOM (512x512) | 2787.4 | 2780.8 | 1.0x vs portable | 3715 |
-| [`uvdoc`](models/restoration.md#uvdoc) | yes | – | – | – | – | – |
 
 ## Volume
 
