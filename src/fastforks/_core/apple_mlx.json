@@ -1259,31 +1259,6 @@
     ]
    }
   },
-  "coex-sceneflow@1": {
-   "auto": [
-    "portable",
-    "float16"
-   ],
-   "dtypes": {
-    "float16": "portable",
-    "float32": "portable"
-   },
-   "mlx_default": [
-    "portable",
-    "float16"
-   ],
-   "mlx": {
-    "float16": "portable",
-    "float32": "portable"
-   },
-   "mps_dtype": "float16",
-   "passed": {
-    "portable": [
-     "float16",
-     "float32"
-    ]
-   }
-  },
   "convnext_base.fb_in1k@1": {
    "auto": [
     "kernels",

@@ -164,10 +164,6 @@ def test_sd2_derived_cards_carry_the_openrail_note(staged):
         assert "OpenRAIL++-M use restrictions" in text, fam
 
 
-def test_goldens_exclude_copyleft_outputs():
-    assert "coex-sceneflow@1" in stage_hf.EXCLUDED_GOLDENS
-
-
 def test_create_repos_is_resumable_and_backs_off():
     existing, made, waits = {"fastforks/a"}, [], []
     calls = {"n": 0}

@@ -86,7 +86,7 @@ pip install fastforks                            # everything: all models + timm
 pip install "fastforks[tensorrt]"                # everything + TensorRT export
 
 pip install fastforks-core                       # lean: every model whose code licence is permissive, no extra libraries
-pip install "fastforks-core[nc]"                 # + models with non-commercial or GPL code (S2M2, FoundationStereo, MonSter, CoEx, ...)
+pip install "fastforks-core[nc]"                 # + models with non-commercial or GPL code (S2M2, FoundationStereo, MonSter, ...)
 pip install "fastforks-core[timm]"               # libraries some model families are built on
 pip install "fastforks-core[torchvision]"
 pip install "fastforks-core[transformers]"

@@ -167,7 +167,6 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - C-FoundationStereo: `c-fast-foundationstereo`, `c-foundationstereo-s`, `fast-foundationstereo [non-commercial]`
   - Cas-GwcNet: `cas-gwcnet-c-sceneflow`, `cas-gwcnet-gc-sceneflow`
   - CFNet: `cfnet-sceneflow`
-  - CoEx: `coex-sceneflow`
   - CREStereo: `crestereo-eth3d`
   - DEFOM-Stereo: `defom-stereo-vitl-sceneflow [non-commercial]`
   - DLNR: `dlnr-middlebury`, `dlnr-sceneflow`
@@ -340,7 +339,6 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - C-FoundationStereo: `c-fast-foundationstereo`, `c-foundationstereo-s`, `fast-foundationstereo [non-commercial]`
   - Cas-GwcNet: `cas-gwcnet-c-sceneflow`, `cas-gwcnet-gc-sceneflow`
   - CFNet: `cfnet-sceneflow`
-  - CoEx: `coex-sceneflow`
   - CREStereo: `crestereo-eth3d`
   - DEFOM-Stereo: `defom-stereo-vitl-sceneflow [non-commercial]`
   - DLNR: `dlnr-middlebury`, `dlnr-sceneflow`

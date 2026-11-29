@@ -33,6 +33,8 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
 
 ### CUDA and export
 
+- CoEx removed: GPL-3.0 code.
+
 - CUDA AANet supports dynamic FP16 ONNX export and TensorRT profiles. Eager CUDA keeps the optimized correlation.
 - CAS-GwcNet TensorRT export is gated after accuracy checks on rectified KITTI pairs. ONNX export remains available.
 - NeuFlow v2 uses less CUDA memory for dense flow upsampling while preserving portable and kernels parity.

@@ -438,7 +438,7 @@ def test_card_kernels_match_imports(task):
         assert optional_cuda.isdisjoint(required_cuda)
         _kernel_import_bounds(card.family, required_cuda, (direct & cuda) - optional_cuda, cuda | via)
         _kernel_import_bounds(card.family, set(card.mps_kernel_libs), direct & metal, metal)
-        # A hand-written MLX network (AANet, CoEx, DLNR, HITNet) calls the `graph_mlx` ops from its portable runner
+        # A hand-written MLX network (AANet, DLNR, HITNet) calls the `graph_mlx` ops from its portable runner
         # too: without an MLX kernels mode there is no kernels list for them to go in.
         _kernel_import_bounds(
             card.family, set(card.mlx_kernel_libs), direct & mlx if card.kernels_mlx_dtypes else set(), mlx

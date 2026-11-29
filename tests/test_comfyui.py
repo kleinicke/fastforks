@@ -448,11 +448,11 @@ def test_errors_name_the_backend_input(pack: Any) -> None:
     import fastforks  # noqa: PLC0415
 
     nodes = pack.nodes
-    err = fastforks.KernelUnavailableError("cutlass_conv", "no binary", model="coex")
+    err = fastforks.KernelUnavailableError("cutlass_conv", "no binary", model="psmnet")
     with pytest.raises(fastforks.KernelUnavailableError) as info, nodes.node_errors():
         raise err
     assert str(info.value) == (
-        "coex (backend='kernels'): kernel library 'cutlass_conv' unavailable: no binary; use backend='auto' to fall"
+        "psmnet (backend='kernels'): kernel library 'cutlass_conv' unavailable: no binary; use backend='auto' to fall"
         " back to portable"
     )
     assert info.value.library == "cutlass_conv"
