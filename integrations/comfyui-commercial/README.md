@@ -272,9 +272,11 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - XFeat: `xfeat`, `xfeat-lighterglue`
 - **Structure from motion**, `retrieval`:
   - BoQ: `boq-dinov2`
+  - Image-text embeddings (CLIP, SigLIP 2): `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
   - MegaLoc: `megaloc`
 - **Retrieve similar images**:
   - BoQ: `boq-dinov2`
+  - Image-text embeddings (CLIP, SigLIP 2): `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
   - MegaLoc: `megaloc`
 - **Volume segmentation**:
   - TotalSegmentator: `totalsegmentator-total`, `totalsegmentator-total-3mm`, `totalsegmentator-total-6mm`, `totalsegmentator-v3-total`, `totalsegmentator-v3-total-3mm`, `totalsegmentator-v3-total-6mm`, `totalsegmentator-v3-total-small`, `totalsegmentator-v3-total-small-3mm`
@@ -532,6 +534,7 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - XFeat: `xfeat`, `xfeat-lighterglue`
 - **Localize photos in an SfM model**, `retrieval`:
   - BoQ: `boq-dinov2`
+  - Image-text embeddings (CLIP, SigLIP 2): `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
   - MegaLoc: `megaloc`
 - **Change detection**, `matcher`:
   - FlexGlue: `aliked-flexglue`

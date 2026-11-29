@@ -143,6 +143,9 @@ lines.texts, lines.boxes, lines.scores  # N strings in reading order, [N, 4, 2] 
 vpr = retrieval.load("megaloc")
 d = [vpr(p).descriptor for p in paths]  # each [8448], unit norm; any image sizes
 retrieval.pairs(torch.stack(d), k=20)  # [P, 2] image pairs to match (each image with its 20 nearest), e.g. for SfM
+clip = retrieval.load("siglip2-b16-256-text")  # CLIP / SigLIP 2: image and text embeddings in one space
+clip.zero_shot("photo.jpg", ["a dog", "a cat"])  # [2] probabilities (SigLIP 2: one sigmoid per label)
+clip.search("a red car", torch.stack([clip(p).descriptor for p in paths]), k=5)  # (scores, index) of the best images
 
 cam = calibration.load("geocalib-pinhole")(image)  # one photo: no checkerboard, no EXIF
 cam.intrinsics, cam.roll, cam.pitch, cam.vfov  # [3, 3] (pixels of the input), radians
@@ -725,6 +728,8 @@ cur.save("photos_report", copy=False)  # curation.json, keep.txt, duplicates.txt
 (0.95-0.97) to also group near-identical frames. Any features model (`pooler_output`) or retrieval model works as
 `model`; SigLIP 2 embeds what is shown rather than the instance and needs a different threshold. `outlier_z=inf`
 turns the outlier search off. There is no text search: no model in the library has a text tower yet.
+turns the outlier search off. A text model (`siglip2-b16-256-text`, `clip-b16-openai-text`, ...) also gives text search with `model.search("a dog", descriptors)`.
+
 ## Tracked objects, poses and anonymisation in videos
 
 Three pipelines share one first stage: a detector in every frame, then ByteTrack, which gives every object an id that
