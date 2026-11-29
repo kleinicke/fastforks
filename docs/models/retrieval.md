@@ -235,4 +235,4 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | `megascenes` | [MegaScenes (Internet photo collections of scenes from Wikimedia Commons)](https://megascenes.github.io/) | not stated | unclear |
 | `scannet` | [ScanNet (RGB-D scans of indoor scenes)](https://web.archive.org/web/20261110140340/http://www.scan-net.org/) | LicenseRef-noncommercial | no |
 | `sf-xl` | [San Francisco eXtra Large (street-view images of San Francisco)](https://github.com/gmberton/CosPlace/blob/52b56e95ea62245281281f3bafd7b9390d19a0fd/README.md) | not stated | unclear |
-| `glint360k` | [Glint360K (InsightFace: 17.1 M face images of 360k identities)](https://github.com/deepinsight/insightface/blob/master/recognition/partial_fc/README.md) | LicenseRef-noncommercial | no |
+| `glint360k` | [Glint360K (InsightFace: 17.1 M face images of 360k identities)](https://github.com/deepinsight/insightface/blob/c6c3af7bd2d0a0bf4b78c78437357f3521aa5d52/recognition/partial_fc/README.md) | LicenseRef-noncommercial | no |
