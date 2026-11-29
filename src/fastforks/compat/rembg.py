@@ -85,13 +85,20 @@ class BaseSession:
 
     def predict(self, img: Image.Image, *args: object, **kwargs: object) -> list[Image.Image]:  # noqa: ARG002
         """The foreground mask of `img` (rembg's `predict`)."""
-        alpha = self.inner_session(img.convert("RGB")).alpha
-        return [_to_mask(alpha)]
+        rgb = img.convert("RGB")
+        k = max(1, -(-_MIN_SIDE // min(rgb.size)))  # images under _MIN_SIDE px are enlarged, the mask is shrunk back
+        if k > 1:
+            mask = _to_mask(self.inner_session(rgb.resize((rgb.width * k, rgb.height * k), Image.BILINEAR)).alpha)
+            return [mask.resize(rgb.size, Image.BILINEAR)]
+        return [_to_mask(self.inner_session(rgb).alpha)]
 
     @classmethod
     def name(cls, *args: object, **kwargs: object) -> str:  # noqa: ARG003
         """The default session name."""
         return _DEFAULT
+
+
+_MIN_SIDE = 32
 
 
 def _to_mask(alpha: torch.Tensor) -> Image.Image:
