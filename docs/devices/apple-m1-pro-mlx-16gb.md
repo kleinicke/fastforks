@@ -660,7 +660,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|
-| [`patchmatchnet`](../models/multiview.md#patchmatchnet) | 1612 | 920 | 2247 |
+| [`patchmatchnet`](../models/multiview.md#patchmatchnet) | 189 | 123 | 1144 |
 
 ## Flow
 
