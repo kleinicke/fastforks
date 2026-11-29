@@ -2,7 +2,7 @@ schema = 2
 name = "MVSplat"
 summary = "MVSplat (Chen et al. 2024): feed-forward 3D Gaussian splatting and depth from posed, calibrated images. A UniMatch CNN and multi-view swin transformer feed a plane-sweep cost volume (all other views), refined by 2D U-Nets with cross-view attention into every view's depth; a Gaussian head predicts one Gaussian per pixel (opacity, scale, rotation, degree-4 SH) in the given world frame (`result.gaussians`, `.save(\"scene.ply\")`). Forward pass only: no renderer."
 tier = "experimental"
-uses = ["group_norm", "mlx_wrap"]  # fastforks.shared modules this family imports
+uses = ["group_norm", "mlx_flow", "mlx_graph", "mlx_port", "mlx_wrap"]  # fastforks.shared modules this family imports
 outputs = ["depth", "confidence", "gaussians"]  # confidence: largest probability over the depth candidates; gaussians: MultiViewResult.gaussians (not a map)
 
 licence_notes = [
@@ -44,7 +44,7 @@ mlx_dtypes = ["float32", "float16"]
 kernels = ["cudnn_hacc", "mvsplat_corr"]
 mps_kernels = ["mvsplat_metal"]  # the plane sweep (bilinear warp + channel dot) in one Metal kernel, no warped chunks
 mps_dtype = "float32"  # MPS portable float32 is faster than float16 here; the kernel costs the same in both
-mlx_kernels = ["conv_mlx"]  # Winograd F(4,3) 3x3 convolutions (float16; float32 runs as portable)
+mlx_kernels = ["conv_mlx", "graph_mlx"]  # the hand-written MLX network (both modes): GroupNorm statistics and resampling ops (graph_mlx); conv_mlx as before
 mlx_dtypes = ["float32", "float16"]
 
 [[papers]]
