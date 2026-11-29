@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import importlib
+import threading
 import types
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -30,6 +32,15 @@ class Params:
     iters: int
 
 
+def _import_off_stack(name: str) -> None:
+    """Import `name` on a helper thread: torch.fx.wrap keeps the frames of `torch._dynamo.utils`' first import (and
+    their callers), which a meta-device factory call triggers lazily; run on this stack, they would hold the model
+    (a local of the loader or the caller) until gc runs."""
+    t = threading.Thread(target=importlib.import_module, args=(name,))
+    t.start()
+    t.join()
+
+
 def _net(ctx: Context) -> Monster:
     args = types.SimpleNamespace(  # upstream evaluate_stereo.py defaults
         encoder=ctx.params.encoder,
@@ -47,6 +58,8 @@ def _net(ctx: Context) -> Monster:
         and ctx.user_weights is None
         and ctx.user_state is None
     )
+    if assign:
+        _import_off_stack("torch._dynamo.utils")
     with torch.device("meta") if assign else nullcontext():
         net = Monster(args)
     state = ctx.state_dict(key="state_dict")
