@@ -720,7 +720,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, process footprint, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|---|
-| [`aliked-flexglue`](../models/matching.md#flexglue) | 938 | 992 | unsupported | – | – | 1644 | – |
+| [`aliked-flexglue`](../models/matching.md#flexglue) | 1005 | 877 | unsupported | – | – | 1153 | – |
 | [`aliked-lightglue`](../models/matching.md#lightglue) | 101 | 102 | unsupported | – | – | 1105 | – |
 | [`dedode-v2-b`](../models/matching.md#dedode) | 1805 | 1352 | unsupported | – | – | 3081 | – |
 | [`dedode-v2-g`](../models/matching.md#dedode) | 3636 | 2835 | – | – | – | 3972 | – |

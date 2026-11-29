@@ -602,7 +602,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) |
 |---|---|---|
-| [`aliked-flexglue`](models/matching.md#flexglue) | 1069 ms · portable fp16 | 938 ms · portable fp32 |
+| [`aliked-flexglue`](models/matching.md#flexglue) | 1069 ms · portable fp16 | 877 ms · portable fp16 |
 | [`aliked-lightglue`](models/matching.md#lightglue) | 206 ms · portable fp32 | 101 ms · portable fp32 |
 | [`dedode-v2-b`](models/matching.md#dedode) | 1464 ms · portable fp32 | 1352 ms · portable fp16 |
 | [`dedode-v2-g`](models/matching.md#dedode) | 3767 ms · portable fp32 | 2835 ms · portable fp16 |

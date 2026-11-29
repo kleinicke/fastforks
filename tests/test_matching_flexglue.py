@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import numpy as np
+import pytest
 import torch
 
 from fastforks import matching
@@ -74,3 +76,95 @@ def test_split_checkpoint_and_shapes() -> None:
     assert p2d.shape == (1, 7, 2)
     assert conf.shape == (1, 7)
     assert ((conf >= 0) & (conf <= 1)).all()
+
+
+def _randomize(net: torch.nn.Module, seed: int) -> None:
+    """Random weights (norm scales near 1, the layer scales and every bias too) so every path matters."""
+    g = torch.Generator().manual_seed(seed)
+    with torch.no_grad():
+        for name, p in net.named_parameters():
+            noise = torch.randn(p.shape, generator=g)
+            scale = name.endswith(("weight", "gamma")) and p.ndim == 1
+            p.copy_(1 + 0.2 * noise if scale else (0.1 if p.ndim > 1 else 0.2) * noise)
+    net.requires_grad_(requires_grad=False)
+
+
+def _small_descriptor() -> torch.nn.Module:
+    from fastforks.matching.models.flexglue.net.descriptor import ConvNeXt, Descriptor, LinearConvHead  # noqa: PLC0415 - imports mlx
+
+    net = Descriptor()
+    net.backbone = ConvNeXt((1, 1, 2, 1), (16, 32, 64, 128))
+    net.head = LinearConvHead((16, 32, 64, 128), 64, 32)
+    _randomize(net, 0)
+    return net.eval()
+
+
+@pytest.mark.mlx
+@pytest.mark.parametrize(("dtype", "tol"), [("float32", 2e-3), ("float16", 5e-2)])
+def test_mlx_descriptor_matches_module(dtype: str, tol: float) -> None:
+    """The NHWC ConvNeXt + head (normalisation, pixel-unshuffle and layer scale folded) equals the torch module."""
+    mx = pytest.importorskip("mlx.core")
+    if not mx.metal.is_available():
+        pytest.skip("no Metal device")
+    from fastforks.matching.models.flexglue.mlx_net import MlxDescriptor  # noqa: PLC0415 - imports mlx
+
+    net = _small_descriptor()
+    x = torch.rand(1, 3, 96, 128, generator=torch.Generator().manual_seed(1))
+    want = net(x)
+    got = MlxDescriptor(net.state_dict(), getattr(mx, dtype))(mx.array(x.permute(0, 2, 3, 1).numpy()))
+    got = torch.from_numpy(np.array(got.astype(mx.float32))).permute(0, 3, 1, 2)
+    assert got.shape == want.shape
+    assert (got - want).abs().max() <= tol * want.abs().max()
+
+
+def _small_matcher() -> tuple[FlexGlueNet, dict[str, dict[str, torch.Tensor]]]:
+    net = FlexGlueNet(input_dim=32, dim=64, search_dim=16, n_layers=3, heads=8)
+    _randomize(net, 2)
+    with torch.no_grad():
+        net.head.temperature.fill_(10.0)
+    sd = {"matcher": dict(net.state_dict()), "descriptor": {}}
+    return net.eval(), sd
+
+
+@pytest.mark.mlx
+@pytest.mark.parametrize(("hw0", "hw1"), [((8, 10), (6, 9)), ((24, 24), (23, 26))])  # <= and > the 512-cell top-k
+def test_mlx_decode_and_match_match_module(hw0: tuple[int, int], hw1: tuple[int, int]) -> None:
+    """Rotary transformer, entmax readout, offsets and mutual-NN matching equal the torch modules (float32)."""
+    mx = pytest.importorskip("mlx.core")
+    if not mx.metal.is_available():
+        pytest.skip("no Metal device")
+    from fastforks.matching.models.flexglue.mlx_net import MlxFlexGlue  # noqa: PLC0415 - imports mlx
+    from fastforks.matching.models.flexglue.model import STRIDE, Matcher, Params  # noqa: PLC0415 - imports mlx
+
+    net, sd = _small_matcher()
+    sd["descriptor"] = {"backbone.stages.0.0.gamma": torch.zeros(1)}
+    glue = object.__new__(MlxFlexGlue)  # the descriptor is covered above: build the matcher half only
+    from fastforks.matching.models.flexglue import mlx_net  # noqa: PLC0415 - imports mlx
+
+    m = sd["matcher"]
+    f32 = mx.float32
+    glue.proj = mlx_net._Linear(m, "input_proj", f32)
+    glue.wr = mx.array(m["posenc.Wr.weight"].numpy())
+    glue.layers = [mlx_net._Layer(m, f"transformers.{i}", f32) for i in range(3)]
+    glue.head = mlx_net._Head(m, f32)
+    g = torch.Generator().manual_seed(3)
+    f0, f1 = torch.randn(1, 32, *hw0, generator=g), torch.randn(1, 32, *hw1, generator=g)
+    cf = net.decode(f0, f1, None)
+    got = glue.decode(*(mx.array(f.permute(0, 2, 3, 1).numpy()) for f in (f0, f1)))
+    for ref, have in zip(cf, got, strict=True):
+        want = ref[0].flatten(1).T
+        assert (torch.from_numpy(np.array(have)) - want).abs().max() <= 2e-3 * want.abs().max()
+
+    params = Params(threshold=0.0, max_distance_px=1e4, max_keypoints=8, long_side=0, size=64, cuda_graphs=False)
+    ref = Matcher(params)
+    ref.matcher = net
+    sizes = [(STRIDE * w * 3 // 2, STRIDE * h * 3 // 2) for h, w in (hw0, hw1)]  # input pixels
+    ks = [torch.rand(300, 2, generator=g) * torch.tensor(s, dtype=torch.float32) for s in sizes]
+    images = [torch.zeros(1, 3, s[1], s[0]) for s in sizes]
+    want = ref.match(images[0], images[1], (ks[0], f0), (ks[1], f1))
+    pairs, scores = glue.match(
+        got, (hw0, hw1), [k.numpy() for k in ks], [np.array(s, np.float32) for s in sizes], 0.0, 1e4, STRIDE
+    )
+    assert len(want["pairs"]) > 10
+    assert {tuple(p) for p in pairs.tolist()} == {tuple(p) for p in want["pairs"].tolist()}
+    np.testing.assert_allclose(scores, want["scores"].numpy(), rtol=2e-3, atol=2e-4)

@@ -164,6 +164,9 @@ SCOPE = {
     "resplat": (("MlxReSplat", "_encode"),),
     # DISK's U-Net and its keypoint descriptors (the graph port: one graph); ALIKED and the matcher: unchanged
     "lightglue": (("MlxDisk", "maps"), ("MlxDisk", "describe")),
+    # the descriptor and the transformer layers (the graph port's `net.descriptor` and `net.matcher.decode`); the head
+    # and the matching run on the CPU in the graph arm, on MLX here, and ALIKED is the same hand code in both
+    "flexglue": (("MlxDescriptor", "__call__"), ("MlxFlexGlue", "decode")),
     # the parts the graph port translated: the matching stem (`_prepare`), the image ViT, the cost volume (kernel and
     # MLP terms), the cost-volume encoder and the DPT decoders; not the host geometry, the depth-range refinement or
     # the output resizes (the graph arm's runner does those outside its timed calls)
