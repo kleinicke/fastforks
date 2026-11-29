@@ -112,10 +112,6 @@ def stage_kernels(src: Path, out: Path) -> list[str]:
     return rows
 
 
-# Outputs left out of the public dataset: coex is GPL-3.0 code (policy: no copyleft).
-EXCLUDED_GOLDENS = frozenset({"coex-sceneflow@1"})
-
-
 def _find_golden(srcs: list[Path], name: str, sha256: str) -> Path | None:
     """First file `name` (`<ref>.npz`, `<ref>.windows.npz`) in the source directories with that SHA-256, else None."""
     return next((p for d in srcs if (p := d / name).is_file() and sha256_of(p) == sha256), None)
@@ -133,8 +129,6 @@ def stage_goldens(srcs: list[Path], out: Path, *, skip_missing: bool = False) ->
         for ref, entry in sorted(refs.items()):
             if ref not in cards:
                 sys.exit(f"{ref}: no card variant (a stale golden ref?)")
-            if ref in EXCLUDED_GOLDENS:
-                continue
             # its own file, then any per-OS golden (`<ref>.windows.npz`)
             files = [(local, published, sha) for _, local, published, sha in store.golden_files(ref, entry)]
             found = [(src, published) for local, published, sha in files if (src := _find_golden(srcs, local, sha))]

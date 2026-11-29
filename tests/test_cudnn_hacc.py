@@ -391,7 +391,7 @@ def test_no_workspace_stays_resident() -> None:
     gc.collect()
     torch.cuda.empty_cache()
     base = torch.cuda.memory_allocated()
-    a = stereo.load("coex-sceneflow@1", mode="kernels", device="cuda")
+    a = stereo.load("las2-s@1", mode="kernels", device="cuda")
     a(*(torch.rand(1, 3, 384, 640, device="cuda") for _ in range(2)))
     del a
     gc.collect()

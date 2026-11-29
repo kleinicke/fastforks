@@ -531,11 +531,7 @@ def test_download_kernels_only_all_archs_dry_run_real_manifests(capsys):
     assert "licence" not in out
 
 
-def test_list_and_info_flag_copyleft(capsys):
-    assert cli.main(["list", "coex-sceneflow"]) == 0
-    assert "commercial=yes (copyleft)" in capsys.readouterr().out
-    assert cli.main(["info", "coex-sceneflow"]) == 0
-    assert "copyleft: its obligations apply" in capsys.readouterr().out
+def test_list_flags_commercial(capsys):
     assert cli.main(["list", "las2-s"]) == 0
     assert "commercial=yes " in capsys.readouterr().out
 

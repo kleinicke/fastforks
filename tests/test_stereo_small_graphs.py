@@ -12,12 +12,11 @@ from fastforks import stereo
 from fastforks._core.errors import WeightsError
 from fastforks.kernels import cudnn_hacc
 
-# one ref per family / code path: LAS2 feed-forward + iterative, CoEx, Fast-ACVNet + plus, HITNet, IGEV++, GREAT-IGEV,
+# one ref per family / code path: LAS2 feed-forward + iterative, Fast-ACVNet + plus, HITNet, IGEV++, GREAT-IGEV,
 # AANet + plus, CREStereo, MoCha-Stereo, NMRF, BridgeDepth, S2M2, WAFT-Stereo
 REFS = [
     "las2-m@1",
     "las2-h@1",
-    "coex-sceneflow@1",
     "fast-acvnet-sceneflow@1",
     "fast-acvnet-plus-sceneflow@1",
     "hitnet-eth3d@1",

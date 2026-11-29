@@ -160,7 +160,6 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - C-FoundationStereo: `c-fast-foundationstereo`, `c-foundationstereo-s`
   - Cas-GwcNet: `cas-gwcnet-c-sceneflow`, `cas-gwcnet-gc-sceneflow`
   - CFNet: `cfnet-sceneflow`
-  - CoEx: `coex-sceneflow`
   - CREStereo: `crestereo-eth3d`
   - DLNR: `dlnr-middlebury`, `dlnr-sceneflow`
   - Fast-ACVNet: `fast-acvnet-generalization`, `fast-acvnet-kitti12`, `fast-acvnet-kitti15`, `fast-acvnet-plus-generalization`, `fast-acvnet-plus-kitti12`, `fast-acvnet-plus-kitti15`, `fast-acvnet-plus-sceneflow`, `fast-acvnet-sceneflow`
@@ -310,7 +309,6 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - C-FoundationStereo: `c-fast-foundationstereo`, `c-foundationstereo-s`
   - Cas-GwcNet: `cas-gwcnet-c-sceneflow`, `cas-gwcnet-gc-sceneflow`
   - CFNet: `cfnet-sceneflow`
-  - CoEx: `coex-sceneflow`
   - CREStereo: `crestereo-eth3d`
   - DLNR: `dlnr-middlebury`, `dlnr-sceneflow`
   - Fast-ACVNet: `fast-acvnet-generalization`, `fast-acvnet-kitti12`, `fast-acvnet-kitti15`, `fast-acvnet-plus-generalization`, `fast-acvnet-plus-kitti12`, `fast-acvnet-plus-kitti15`, `fast-acvnet-plus-sceneflow`, `fast-acvnet-sceneflow`

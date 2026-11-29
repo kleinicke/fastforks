@@ -49,7 +49,6 @@ REFS = [
     "any2full-s@1",
     "bridgedepth-sf@1",
     "c-fast-foundationstereo@1",
-    "coex-sceneflow@1",
     "defom-stereo-vitl-sceneflow@1",
     "depth-anything-v2-s@1",
     "foundationstereo-vit-s@1",

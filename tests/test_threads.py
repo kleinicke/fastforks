@@ -250,7 +250,6 @@ def test_repeated_calls_are_flat_and_repeatable(ref, mode):
 # code), CUTLASS + ViT (FoundationStereo), a depth ViT + DPT head, a classifier CNN
 GRAPH_REFS = [
     "fast-acvnet-plus-generalization@1",
-    "coex-sceneflow@1",
     "las2-s@1",
     "rt-monster-plusplus-mix-all@1",
 ]

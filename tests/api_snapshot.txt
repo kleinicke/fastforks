@@ -1348,7 +1348,6 @@ option stereo.bridgedepth.cuda_graphs
 option stereo.c_foundationstereo.iters
 option stereo.cas_gwcnet.cuda_graphs
 option stereo.cfnet.cuda_graphs
-option stereo.coex.cuda_graphs
 option stereo.crestereo.cuda_graphs
 option stereo.crestereo.iters
 option stereo.defom_stereo.iters

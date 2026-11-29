@@ -11,7 +11,7 @@
 | software | torch 2.14.1+cu130, cuda 13.0, driver 610.57.04 |
 | torch (rows) | 2.14.1+cu130 |
 | measured | 2026-11-08 to 2026-11-08 |
-| rows | 348 in `docs/data/speed/rtx-pro-6000-96gb.jsonl` |
+| rows | 346 in `docs/data/speed/rtx-pro-6000-96gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -32,7 +32,6 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`cas-gwcnet-c-sceneflow`](../models/stereo.md#cas_gwcnet) | 61.0 | – | 46.7 | 1.3x | 1972 / 2448 | 1690 / 1890 |
 | [`cas-gwcnet-gc-sceneflow`](../models/stereo.md#cas_gwcnet) | 93.6 | – | 78.8 | 1.2x | 2303 / 2768 | 2237 / 2452 |
 | [`cfnet-sceneflow`](../models/stereo.md#cfnet) | 89.5 | – | 76.4 | 1.2x | 3406 / 4336 | 3628 / 4598 |
-| [`coex-sceneflow`](../models/stereo.md#coex) | 14.9 | – | 6.43 | 2.3x | 1102 / 1194 | 420 / 514 |
 | [`crestereo-eth3d`](../models/stereo.md#crestereo) | 128 | – | 60.9 | 2.1x | 810 / 966 | 640 / 708 |
 | [`defom-stereo-vitl-sceneflow`](../models/stereo.md#defom_stereo) | – | 266 | 146 | 1.8x | 4357 / 4972 | 3148 / 3542 |
 | [`dlnr-middlebury`](../models/stereo.md#dlnr) | 76.4 | – | 48.6 | 1.6x | 2632 / 3216 | 1234 / 1342 |

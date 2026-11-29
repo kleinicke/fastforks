@@ -1,7 +1,7 @@
 """The max fusion passes convert as many modules as before `_core.patch.override`: an exact `type(m) is X` check on a
 module that an earlier pass already overrode is False (`type(m)` is a per-instance subclass, see `base_type`), so a
 later pass silently skips it and kernels runs slower with the same output (the goldens cannot see it).
-`EXPECTED` was recorded on main f5927bc and eaac007 (bound-method overrides, no class swap; AANet, CoEx, FS-S and
+`EXPECTED` was recorded on main f5927bc and eaac007 (bound-method overrides, no class swap; AANet, FS-S and
 LAS2-S re-recorded on main e7cf4f8, where the 10-29..10-31 kernel rounds only added overrides; AANet, BridgeDepth,
 FS-S, HITNet and NMRF on main 8f373685, likewise only added overrides): the smallest variant of
 each family with a kernels backend plus `_VARIANTS`, loaded on CUDA and called once at its minimum input size (some
@@ -66,21 +66,6 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
     ),
     "cas-gwcnet-c-sceneflow@1": (692, 124, {"Conv2d.forward": 64, "Conv3d.forward": 60, "ConvTranspose3d.forward": 12}),
     "cfnet-sceneflow@1": (666, 111, {"Conv2d.forward": 50, "Conv3d.forward": 70, "ConvTranspose3d.forward": 12}),
-    "coex-sceneflow@1": (  # CostVolume override: stereo_ops cost-volume kernel (kernel round 10-29)
-        526,
-        118,
-        {
-            "BasicConv.forward": 38,
-            "BatchNorm2d.forward": 20,
-            "BatchNorm3d.forward": 19,
-            "BatchNormAct2d.forward": 48,
-            "Conv2d.forward": 75,
-            "Conv3d.forward": 16,
-            "ConvTranspose2d.forward": 5,
-            "ConvTranspose3d.forward": 3,
-            "CostVolume.forward": 1,
-        },
-    ),
     "crestereo-eth3d@1": (126, 0, {"Conv2d.forward": 38, "LinearAttention.feature_map": 2}),
     "da3-giant-1.1@1": (11, 0, {}),
     "da3-large-1.1@1": (11, 0, {}),
