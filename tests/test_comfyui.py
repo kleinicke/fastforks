@@ -651,6 +651,7 @@ def test_pack_split(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
         "FastforksGaussians",
         "FastforksParse",
         "FastforksVideoMatte",
+        "FastforksVerifyFaces",
         "FastforksVolumeInteractive",
     }  # only non-commercial models
     assert all(k.startswith("Fastforks") for k in full)

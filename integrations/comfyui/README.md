@@ -249,13 +249,12 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - SigLIP 2: `siglip2-b16-256`, `siglip2-b16-512`, `siglip2-g16-256`, `siglip2-g16-384`, `siglip2-l16-256`, `siglip2-l16-512`, `siglip2-so400m14-224`, `siglip2-so400m14-378`, `siglip2-so400m16-256`, `siglip2-so400m16-512`
   - TIPSv2: `tipsv2-b14`, `tipsv2-l14`
   - V-JEPA 2: `vjepa2-vitg-fpc64-256`, `vjepa2-vitl-fpc64-256`
-- **Text query**:
-  - CLIP: `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`
-  - SigLIP 2: `siglip2-b16-256-text`, `siglip2-l16-256-text`
-- **Verify faces**:
-  - LVFace: `lvface-b`, `lvface-l`, `lvface-s`, `lvface-t`
 - **Video features**:
   - V-JEPA 2: `vjepa2-vitg-fpc64-256`, `vjepa2-vitl-fpc64-256`
+- **Text query**:
+  - Image-text embeddings (CLIP, SigLIP 2): `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
+- **Verify faces**:
+  - LVFace: `lvface-b [non-commercial]`, `lvface-l [non-commercial]`, `lvface-s [non-commercial]`, `lvface-t [non-commercial]`
 - **Match images**:
   - FlexGlue: `aliked-flexglue`
   - LightGlue: `aliked-lightglue`, `disk-lightglue`
