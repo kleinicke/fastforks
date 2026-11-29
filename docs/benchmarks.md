@@ -2668,6 +2668,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | parseq-tiny | 32x128 | 2.17 ms | 1.54 ms | 1.67 ms | 2.19 ms | 18.0 s | 102 s | 44 / 46 | 76 / 94 | 44 / 46 | 82 / 90 |
 | ppocrv5-mobile | 1080x1920 | 153 ms | 115 ms | 2.68 ms | 156 ms | 75.0 s | 156 s | 289 / 448 | 292 / 448 | 289 / 448 | 241 / 268 |
 | ppocrv5-server | 1080x1920 | 279 ms | 277 ms | 25.1 ms | 231 ms | 105 s | 40.6 s | 615 / 752 | 958 / 1132 | 607 / 654 | 1131 / 1146 |
+| ppocrv6-medium | 1080x1920 | 224 ms | 230 ms | fails: timeout after 1500 s | 224 ms | 40.2 s | – | 2876 / 2884 | 2876 / 2904 | 2876 / 2884 | – |
+| ppocrv6-small | 1080x1920 | 88.0 ms | 143 ms | fails: ONNX export: torch.export failed | 88.0 ms | 46.8 s | – | 1377 / 1394 | 1377 / 1394 | 1377 / 1394 | – |
+| ppocrv6-tiny | 1080x1920 | 47.9 ms | 55.0 ms | fails: ONNX export: torch.export failed | 47.9 ms | 50.2 s | – | 703 / 718 | 703 / 718 | 703 / 718 | – |
 | dwpose-l | 1080x1920 | 10.3 ms | 5.75 ms | 3.33 ms (network on person crops only) | 6.20 ms | 14.8 s | 20.0 s | 211 / 260 | 197 / 216 | 163 / 266 | 277 / 294 |
 | dwpose-l-384 | 1080x1920 | 21.4 ms | 11.9 ms | 7.46 ms (network on person crops only) | 12.7 ms | 14.9 s | 20.6 s | 325 / 418 | 253 / 296 | 229 / 404 | 347 / 370 |
 | dwpose-m | 1080x1920 | 7.31 ms | 3.80 ms | 2.13 ms (network on person crops only) | 4.86 ms | 12.9 s | 18.9 s | 153 / 196 | 156 / 174 | 133 / 200 | 203 / 228 |
