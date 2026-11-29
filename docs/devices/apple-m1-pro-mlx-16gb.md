@@ -125,8 +125,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`distill-any-depth-b`](../models/depth.md#depth_anything_v2) | 231 | 184 | – | 216 | 170 | 1.1x | 1027 | 1020 |
 | [`distill-any-depth-l`](../models/depth.md#depth_anything_v2) | 685 | 529 | – | 640 | 544 | 1.0x | 1847 | 1769 |
 | [`distill-any-depth-s`](../models/depth.md#depth_anything_v2) | 94.2 | 74.5 | – | 85.2 | 66.9 | 1.1x | 728 | 698 |
-| [`lingbot-depth`](../models/depth.md#lingbot_depth) | 4367 | 4577 | – | unsupported | – | – | 3930 | – |
-| [`lingbot-depth-dc`](../models/depth.md#lingbot_depth) | 4414 | 5338 | – | – | – | – | 3849 | – |
+| [`lingbot-depth`](../models/depth.md#lingbot_depth) | 3305 | 2508 | – | unsupported | – | – | 1865 | – |
+| [`lingbot-depth-dc`](../models/depth.md#lingbot_depth) | 3309 | 2508 | – | – | – | – | 1859 | – |
 | [`lotus-normal-d-v1-1`](../models/depth.md#lotus) | 2462 | 1360 | – | unsupported | – | – | 3910 | – |
 | [`lotus-normal-g-v1-1`](../models/depth.md#lotus) | 2429 | 1322 | – | – | – | – | 3924 | – |
 | [`marigold-depth-v1-1`](../models/depth.md#marigold) | 4268 | 2460 | – | unsupported | – | – | 3944 | – |

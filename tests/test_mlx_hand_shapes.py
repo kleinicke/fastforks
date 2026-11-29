@@ -50,6 +50,8 @@ LABELS = 1e-3  # integer outputs (label maps): at most this share of elements ma
 SHAPES = [
     Shape("depth-anything-v2-s", (251, 333)),
     Shape("prompt-depth-anything-s", (251, 333)),
+    Shape("lingbot-depth", (251, 333)),
+    Shape("lingbot-depth-dc", (251, 333)),
     Shape("any2full-s", (251, 333)),
     Shape("pointdit-b-512", (251, 333)),
     Shape("midas-dpt-beit-large-512", (251, 333)),
