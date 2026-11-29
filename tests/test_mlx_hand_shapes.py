@@ -104,6 +104,8 @@ SHAPES = [
     Shape("nninteractive", (61, 75), batch=False),  # a volume [61, 75, 75] and a centre point: one session, no batch
     # no batch axis: the views are the batch (an odd count), resized to 30 x 43 patches
     Shape("pi3", (237, 331), batch=False, views=3),
+    Shape("tapir", (251, 333), batch=False, tol=2e-2),  # one video per call; the tracks amplify float noise
+    Shape("bootstapir", (251, 333), batch=False, tol=2e-2),
 ]
 
 

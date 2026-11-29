@@ -45,7 +45,7 @@ These terms apply to every device:
 ## Other devices
 
 - [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 578 models, 2284 rows, measured 2026-11-06 to 2026-11-28.
-- [Apple M1 Pro 16 GB (MLX)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 578 models, 1744 rows, measured 2026-11-19 to 2026-11-29.
+- [Apple M1 Pro 16 GB (MLX)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 578 models, 1746 rows, measured 2026-11-19 to 2026-11-29.
 - [NVIDIA L4](devices/l4-22gb.md) (cuda): 119 models, 238 rows, measured 2026-11-07 to 2026-11-08.
 - [NVIDIA L40S](devices/l40s-44gb.md) (cuda): 119 models, 238 rows, measured 2026-11-07 to 2026-11-08.
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 119 models, 238 rows, measured 2026-11-07 to 2026-11-08.
@@ -626,12 +626,12 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 |---|---|---|
 | [`alltracker`](models/tracking.md#alltracker) | 3067 ms · portable fp16 | 2288 ms · portable fp16 |
 | [`alltracker-tiny`](models/tracking.md#alltracker) | 2743 ms · portable fp16 | 2174 ms · portable fp16 |
-| [`bootstapir`](models/tracking.md#tapir) | 1704 ms · portable fp32 | 2003 ms · portable fp32 |
+| [`bootstapir`](models/tracking.md#tapir) | 1704 ms · portable fp32 | 1186 ms · portable fp16 |
 | [`cotracker3-offline`](models/tracking.md#cotracker) | 1528 ms · portable fp32 | 1455 ms · portable fp16 |
 | [`cotracker3-online`](models/tracking.md#cotracker) | 1829 ms · portable fp32 | 1491 ms · portable fp16 |
 | [`locotrack-b`](models/tracking.md#locotrack) | 1786 ms · portable fp32 | 1113 ms · portable fp16 |
 | [`locotrack-s`](models/tracking.md#locotrack) | 1781 ms · portable fp32 | 961 ms · portable fp16 |
-| [`tapir`](models/tracking.md#tapir) | 1356 ms · portable fp32 | 1319 ms · portable fp32 |
+| [`tapir`](models/tracking.md#tapir) | 1356 ms · portable fp32 | 970 ms · portable fp16 |
 | [`tapnext`](models/tracking.md#tapnext) | 5855 ms · portable fp32 | 3724 ms · portable fp16 |
 | [`tapnext-pp`](models/tracking.md#tapnext) | 5610 ms · portable fp32 | 3746 ms · portable fp16 |
 | [`track-on-r`](models/tracking.md#track_on) | 8274 ms · portable fp32 | 8822 ms · portable fp16 |

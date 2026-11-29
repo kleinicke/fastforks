@@ -530,6 +530,13 @@ RealPLKSR (`restoration/models/realplksr/mlx_ops.py`):
 
 ## TAPIR / BootsTAPIR float16 on MLX (2026-11-23): not declared
 
+Resolved (2026-11-29): the hand-written MLX network (`tracking/models/tapir/mlx_net.py`) declares float16 for both
+refs. tapir@1 keeps its whole ResNet (stem, four groups, instance-norm parameters), the cost volume and the mixer's
+residual stream in float32 (float16 convolutions are no faster on this GPU): golden tracks mean 0.0011 of 0.0075
+(stem and group 0 only: 0.0073, no margin; two groups: 0.0044). bootstapir@1 keeps the stem and group 0 in float32 and
+runs the extra convs in float16 (golden 0.0024 of 0.0079; a float32 backbone there costs 20 % time and 2x the peak).
+The analysis below is the graph port's history.
+
 The tracking fp16 pass (tapnext, cotracker, locotrack gained MLX float16) left the `tapir` card at MLX float32: one
 card holds both variants, and tapir@1 misses its golden in every mixed-precision variant tried, while bootstapir@1
 passes all of them (tracks mean ~0.0027-0.0034, p99 ~0.012-0.017, visibility mean <= 0.0001). Tolerances: tracks

@@ -11,6 +11,7 @@ same way. The visibility is upstream's `(1 - sigmoid(occlusion)) * (1 - sigmoid(
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 from typing import TYPE_CHECKING, cast
 
 import torch
@@ -19,6 +20,7 @@ import torch.nn.functional as F
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import fp16_accumulate, half_weights
 from fastforks._core.upload import device_tensor
+from fastforks.shared import mlx_wrap
 from fastforks.tracking._mlx import port as mlx_port
 from fastforks.tracking._runner import Forward, NoParams, Runner
 
@@ -170,7 +172,47 @@ class Kernels(Portable):
         return Runner.module(self)
 
 
-# MLX: BootsTAPIR's graph checkpoints every 64 MB of new activations instead of 256 MB, fewer of the per-chunk
-# transients live at once (24 frames at 480 x 854, float32, same session: 2110 ms / 2612 MB -> 2049 ms / 1960 MB).
-# TAPIR keeps 256 MB: at 64 it saves 217 MB but runs 1492 -> 1946 ms.
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": mlx_port(Portable, chunk_mb={"bootstapir": 64})}
+class _MlxPortable(Runner):
+    """The network in MLX operations (`mlx_net`: no exported graph, no PyTorch network)."""
+
+    dtypes = ("float32", "float16")
+    Params = NoParams
+
+    def __init__(self, ctx: Context) -> None:
+        """Build the MLX network from the conversion cache (the checkpoint only on a miss)."""
+        super().__init__(ctx)
+        from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))  # `mlx_wrap.port` builds this in float32
+        arrays = convert_cached(
+            run,
+            mlx_net.LAYOUT,
+            lambda: (mlx_net.prepare(ctx.state_dict(strip="")), {}),
+            dtype=run.dtype,
+            fp32=lambda k: mlx_net.fp32(k, extra=ctx.variant.id == "bootstapir"),
+            sources=mlx_net.SOURCES,
+        ).arrays
+        self.net = mlx_net.MlxTapir(arrays, run.dtype, frame_chunk=FRAME_CHUNK, query_chunk=QUERY_CHUNK)
+
+    def __call__(
+        self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor
+    ) -> dict[str, torch.Tensor]:
+        """Tracks and visibility of the queries."""
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        tracks, visibility = self.net(lambda t: to_mx(frames(t).float()), n, size, to_mx(queries.float()))
+        return {"tracks": to_torch(tracks), "visibility": to_torch(visibility)}
+
+
+RUNNERS = {
+    "portable": Portable,
+    "kernels": Kernels,
+    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=256),
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced.
+# BootsTAPIR's graph checkpoints every 64 MB of new activations instead of 256 MB, fewer of the per-chunk transients
+# live at once (24 frames at 480 x 854, float32, same session: 2110 ms / 2612 MB -> 2049 ms / 1960 MB). TAPIR keeps
+# 256 MB: at 64 it saves 217 MB but runs 1492 -> 1946 ms.
+GRAPH_RUNNERS = {"portable_mlx": mlx_port(Portable, chunk_mb={"bootstapir": 64})}
