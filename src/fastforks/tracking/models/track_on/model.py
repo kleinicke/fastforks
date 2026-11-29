@@ -14,6 +14,7 @@ and the rest in float16 with fp16 accumulation.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -54,11 +55,17 @@ class Params:
     support_grid: int  # support points per side on frame 0 (upstream support_grid_size; 0 = none)
 
 
+def load_weights(ctx: Context) -> dict[str, torch.Tensor]:
+    """The Track-On2 checkpoint (flat) + the DINOv3 ViT (HF safetensors) under the network's names (raw time table)."""
+    sd = ctx.state_dict(0, strip="")
+    sd.update({f"backbone.vit_encoder.dinov3.{k}": v for k, v in ctx.state_dict(1, strip="").items()})
+    return sd
+
+
 def build(ctx: Context) -> TrackOn2:
     """The variant's network from its weights: the Track-On2 checkpoint (flat) + the DINOv3 ViT (HF safetensors)."""
     p = ctx.params
-    sd = ctx.state_dict(0, strip="")
-    sd.update({f"backbone.vit_encoder.dinov3.{k}": v for k, v in ctx.state_dict(1, strip="").items()})
+    sd = load_weights(ctx)
     if "t_embedding" in sd:
         sd["t_embedding"] = TrackOn2.extend_memory(sd["t_embedding"].float(), p.memory)
     net = TrackOn2(p.arch, p.vit_scale, (p.height, p.width), p.memory)
@@ -238,8 +245,53 @@ class Kernels(Portable):
         return Runner.module(self)
 
 
+class _MlxPortable(Runner):
+    """The network in MLX operations (`mlx_net`: no exported graph, no PyTorch network)."""
+
+    dtypes = ("float32", "float16")
+    Params = Params
+
+    def __init__(self, ctx: Context) -> None:
+        """Build the MLX network from the conversion cache (the checkpoint only on a miss)."""
+        super().__init__(ctx)
+        from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))  # `mlx_wrap.port` builds this in float32
+        arrays = convert_cached(
+            run,
+            mlx_net.LAYOUT,
+            lambda: (mlx_net.prepare(load_weights(ctx)), {}),
+            dtype=run.dtype,
+            fp32=mlx_net.fp32,
+            sources=mlx_net.SOURCES,
+        ).arrays
+        p = ctx.params
+        self.net = mlx_net.MlxTrackOn(
+            arrays,
+            run.dtype,
+            size=(p.height, p.width),
+            vit_scale=p.vit_scale,
+            memory=p.memory,
+            support_grid=p.support_grid,
+        )
+
+    def __call__(
+        self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor
+    ) -> dict[str, torch.Tensor]:
+        """Tracks and visibility of the queries."""
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        tracks, visibility = self.net(lambda t: to_mx(frames(t).float()), n, size, to_mx(queries.float()))
+        return {"tracks": to_torch(tracks), "visibility": to_torch(visibility)}
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable, attrs=("net.backbone",), methods=("_step",)),
-}  # the per-frame loop is data-dependent: eager; the backbone and the per-frame step are graphs
+    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=256),
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+# (the per-frame loop is data-dependent: eager; the backbone and the per-frame step are graphs).
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=("net.backbone",), methods=("_step",))}

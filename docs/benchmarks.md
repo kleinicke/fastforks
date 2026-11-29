@@ -634,8 +634,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`tapir`](models/tracking.md#tapir) | 1356 ms · portable fp32 | 970 ms · portable fp16 |
 | [`tapnext`](models/tracking.md#tapnext) | 5855 ms · portable fp32 | 3568 ms · portable fp16 |
 | [`tapnext-pp`](models/tracking.md#tapnext) | 5610 ms · portable fp32 | 3581 ms · portable fp16 |
-| [`track-on-r`](models/tracking.md#track_on) | 8274 ms · portable fp32 | 8822 ms · portable fp16 |
-| [`track-on2`](models/tracking.md#track_on) | 8370 ms · portable fp32 | 8827 ms · portable fp16 |
+| [`track-on-r`](models/tracking.md#track_on) | 8274 ms · portable fp32 | 2865 ms · portable fp16 |
+| [`track-on2`](models/tracking.md#track_on) | 8370 ms · portable fp32 | 2865 ms · portable fp16 |
 
 #### Interpolation, 1080x1920
 
