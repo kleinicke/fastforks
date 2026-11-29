@@ -70,6 +70,7 @@ SHAPES = [
     Shape("mocha-v2-sceneflow", (243, 325), tol=2e-2),
     Shape("bridgedepth-sf", (243, 325), tol=2e-2),
     Shape("bridgedepth-rvc-pretrain", (243, 325), tol=2e-2),
+    Shape("waft-stereo-s", (243, 325), tol=2e-2),
     Shape("rife-4.25", (247, 331)),
     Shape("ema-vfi-small", (245, 339)),
     Shape("film", (243, 331)),

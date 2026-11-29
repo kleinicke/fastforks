@@ -92,8 +92,8 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`selective-igev-middlebury-finetune`](../models/stereo.md#selective_igev) | 5453 | 3747 | 5378 | 3756 | 1.0x | 2932 | 2772 |
 | [`selective-igev-middlebury-train`](../models/stereo.md#selective_igev) | 5410 | 3765 | 5381 | 3758 | 1.0x | 2779 | 2768 |
 | [`selective-igev-sceneflow`](../models/stereo.md#selective_igev) | 5425 | 3754 | 5363 | 3741 | 1.0x | 2781 | 2772 |
-| [`waft-stereo-b`](../models/stereo.md#waft_stereo) | 7982 | 5040 | – | – | – | 2731 | – |
-| [`waft-stereo-s`](../models/stereo.md#waft_stereo) | 5474 | 3509 | unsupported | – | – | 1835 | – |
+| [`waft-stereo-b`](../models/stereo.md#waft_stereo) | 6361 | 3789 | – | – | – | 2347 | – |
+| [`waft-stereo-s`](../models/stereo.md#waft_stereo) | 3296 | 2432 | unsupported | – | – | 1430 | – |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
 
