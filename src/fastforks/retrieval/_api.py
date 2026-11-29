@@ -133,6 +133,12 @@ class RetrievalModel(core.Model):
         Raises:
             InputError: As `encode_text` and the call.
         """
+        if isinstance(labels, str) or not labels or "{}" not in template:
+            msg = (
+                f"labels must be a non-empty list of strings and the template must contain '{{}}', got {labels!r:.60},"
+                f" {template!r:.60}"
+            )
+            raise InputError(msg)
         r = self._runner
         sim = self.encode_image(image).reshape(-1, self.dim) @ self.encode_text([template.format(x) for x in labels]).T
         logits = sim * r.scale + r.bias

@@ -27,6 +27,7 @@ licence, `features.model_card(id)`).
 from __future__ import annotations
 
 import math
+import os
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
@@ -40,7 +41,6 @@ from fastforks._core.outputs import short_repr
 from fastforks.features._api import network_size
 
 if TYPE_CHECKING:
-    import os
     from collections.abc import Sequence
 
     from fastforks._core.image import ImageLike
@@ -169,6 +169,9 @@ def load(path: str | os.PathLike[str], *, device: str | torch.device | None = No
             msg = f"{path}: not an anomaly bank (written by AnomalyBank.save)"
             raise InputError(msg)
         feats = f.get_tensor("features").to(dev)
+    if not {"size", "layers", "shots", "patches", "threshold", "topk", "blur"} <= meta.keys():
+        msg = f"{path}: not an anomaly bank (metadata incomplete)"
+        raise InputError(msg)
     h, w = (int(v) for v in meta["size"].split(","))
     layers = tuple(int(v) for v in meta["layers"].split(",") if v)
     thr = float(meta["threshold"]) if meta["threshold"] else None
@@ -215,7 +218,10 @@ def fit(  # noqa: PLR0913 - the options of the method
     Raises:
         InputError: No image, options out of range, a coreset below one patch.
     """
-    if not images:
+    if isinstance(images, (str, os.PathLike)):
+        msg = f"fit takes a list of images, got the single path {images!r}: pass [path]"
+        raise InputError(msg)
+    if len(images) == 0:
         msg = "fit needs at least one normal image"
         raise InputError(msg)
     if size < 28 or not 0 < topk <= 1 or blur < 0 or method not in {"greedy", "random"}:  # noqa: PLR2004
@@ -224,13 +230,14 @@ def fit(  # noqa: PLR0913 - the options of the method
             f" {method!r}"
         )
         raise InputError(msg)
-    dev = _device(device)
     if isinstance(model, str):
         from fastforks import features  # noqa: PLC0415 - the package imports this module
 
+        dev = _device(device)
         net = features.load(model, mode=mode, device=dev)
     else:
         net = model
+        dev = _device(device if device is not None else getattr(net, "device", None))
     name = net.variant.ref
     lay = tuple(layers)
     shape: tuple[int, int] | None = None
@@ -239,15 +246,16 @@ def fit(  # noqa: PLR0913 - the options of the method
         x = to_rgb_batch(img, dev)
         if shape is None:
             shape = network_size(*x.shape[-2:], size, net.stride)
-        parts.append(_patch_features(net, x, shape, lay)[0])  # one image at a time: no padding, any aspect
+        for frame in x:  # a batch tensor holds several normal images
+            parts.append(_patch_features(net, frame[None], shape, lay)[0])  # one image at a time: any aspect
     assert shape is not None  # noqa: S101
     bank = torch.cat(parts)
-    total = len(bank)
-    threshold = _leave_one_out(parts, topk) if len(parts) > 1 else None
+    total, shots = len(bank), len(parts)
+    threshold = _leave_one_out(parts, topk) if shots > 1 else None
     del parts
     if coreset is not None:
         bank = _coreset(bank, coreset, method, seed)
-    return AnomalyBank(bank, name, shape, lay, len(images), total, threshold, topk, blur, net)
+    return AnomalyBank(bank, name, shape, lay, shots, total, threshold, topk, blur, net)
 
 
 def _device(device: str | torch.device | None) -> torch.device:

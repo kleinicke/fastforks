@@ -66,3 +66,26 @@ def test_coreset_methods_and_errors(tmp_path: Path) -> None:
     save_file({"x": torch.zeros(1)}, str(tmp_path / "x.safetensors"))
     with pytest.raises(InputError, match="not an anomaly bank"):
         anomaly.load(str(tmp_path / "x.safetensors"))
+
+
+def test_fit_uses_every_frame_of_a_batch_and_rejects_a_bare_path() -> None:
+    batch = torch.stack([_normal(i) for i in range(3)])
+    bank = anomaly.fit([batch], model=_Net(), size=32, device="cpu")
+    assert bank.shots == 3
+    assert bank.features.shape == (3 * 8 * 12, 3)
+    assert bank.threshold is not None
+    for bare in ("good.jpg", Path("good.jpg")):
+        with pytest.raises(InputError, match="list of images"):
+            anomaly.fit(bare, model=_Net(), device="cpu")  # type: ignore[arg-type]
+
+
+def test_fit_follows_the_device_of_a_loaded_model() -> None:
+    net = _Net()
+    net.device = torch.device("cpu")  # type: ignore[attr-defined]
+    assert anomaly.fit([_normal(0)], model=net, size=32).features.device.type == "cpu"
+
+
+def test_load_reports_a_bank_with_missing_metadata(tmp_path: Path) -> None:
+    save_file({"features": torch.zeros(2, 3)}, str(tmp_path / "x.safetensors"), metadata={"model": "m"})
+    with pytest.raises(InputError, match="not an anomaly bank"):
+        anomaly.load(tmp_path / "x.safetensors", device="cpu")
