@@ -749,8 +749,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`alltracker`](../models/tracking.md#alltracker) | 1757 | 1509 | – | 2121 |
 | [`alltracker-tiny`](../models/tracking.md#alltracker) | 1492 | 1336 | – | 2003 |
 | [`bootstapir`](../models/tracking.md#tapir) | 1500 | 1186 | unsupported | 1170 |
-| [`cotracker3-offline`](../models/tracking.md#cotracker) | 1595 | 1455 | – | 3219 |
-| [`cotracker3-online`](../models/tracking.md#cotracker) | 1638 | 1491 | – | 2453 |
+| [`cotracker3-offline`](../models/tracking.md#cotracker) | 1582 | 1171 | – | 1060 |
+| [`cotracker3-online`](../models/tracking.md#cotracker) | 1836 | 1264 | – | 988 |
 | [`locotrack-b`](../models/tracking.md#locotrack) | 809 | 762 | – | 1200 |
 | [`locotrack-s`](../models/tracking.md#locotrack) | 589 | 550 | – | 1192 |
 | [`tapir`](../models/tracking.md#tapir) | 995 | 970 | unsupported | 1121 |

@@ -128,6 +128,9 @@ SHAPES = [
     Shape("track-on-r", (251, 333), batch=False, tol=2e-2),
     Shape("alltracker", (251, 333), batch=False, tol=2e-2),  # one video per call; the tracks amplify float noise
     Shape("alltracker-tiny", (251, 333), batch=False, tol=2e-2),
+    # one video per call; the tracks amplify float noise
+    Shape("cotracker3-offline", (251, 333), batch=False, tol=2e-2),
+    Shape("cotracker3-online", (251, 333), batch=False, tol=2e-2),
 ]
 
 
@@ -219,6 +222,48 @@ def test_hand_matches_reference_at_odd_size_and_batch_2(case: Shape, monkeypatch
     if hand[1] is not None:
         bad += _check(hand[1], want[1] or {}, case.tol, f"vs {name} {h}x{w} batch 2:")
     assert not bad, "\n".join(bad)
+
+
+@pytest.mark.parametrize(
+    ("ref", "frames"),
+    [("cotracker3-offline", 11), ("cotracker3-online", 21), ("cotracker3-online", 33), ("cotracker3-online", 5)],
+)
+def test_cotracker_windows_match_graph(ref: str, frames: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The bench video is one window with queries on frame 0: here the online loop runs several windows (the last one
+    padded, or a clip shorter than a window) with queries entering on different frames, the offline pass has queries
+    on its first, middle and last frame, at an odd size, against the graph arm in float32 (tracks from each query's
+    frame on: before it an online track holds nothing meaningful)."""
+    if importlib.util.find_spec("mlx") is None:
+        pytest.skip("no mlx")
+    import torch  # noqa: PLC0415
+
+    from fastforks import tracking  # noqa: PLC0415
+    from fastforks.tracking._api import synthetic_video  # noqa: PLC0415
+
+    h, w = 251, 333
+    video = synthetic_video(frames, h, w, torch.device("cpu"))
+    qt = sorted({0, 3, frames // 2, frames - 4, frames - 1} & set(range(frames)) | {0})
+    gx = torch.linspace(20, w - 20, 4)
+    gy = torch.linspace(20, h - 20, 3)
+    xy = torch.stack(torch.meshgrid(gx, gy, indexing="xy"), -1).reshape(-1, 2)
+    queries = torch.cat(
+        [torch.tensor(qt, dtype=torch.float32).repeat_interleave(len(xy))[:, None], xy.repeat(len(qt), 1)], 1
+    )
+    results = []
+    for graph in ("0", "1"):
+        monkeypatch.setenv("FASTFORKS_MLX_GRAPH", graph)
+        model = tracking.load(ref, mode="portable", device="mlx", dtype="float32")
+        results.append(model(video, queries))
+        del model
+        gc.collect()
+    hand, want = results
+    frame = torch.arange(frames)[:, None] >= queries[None, :, 0].long()  # [T, Q]
+    for name in ("tracks", "visibility"):
+        a, b = np.asarray(getattr(hand, name)), np.asarray(getattr(want, name))
+        keep = frame.numpy()
+        d = np.abs(a - b)[keep]
+        scale = max(float(np.max(np.abs(b[keep]))), 1e-12)
+        assert float(np.max(d)) <= 2e-2 * scale, f"{name}: max |diff| {np.max(d) / scale:.2e} of {scale:g}"
 
 
 @pytest.mark.parametrize("ref", ["dedode-v2-b", "dedode-v2-g"])
