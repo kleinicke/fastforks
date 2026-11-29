@@ -1,8 +1,9 @@
 name: ci
 on:
   push:
-    branches: [main, 'dev/v*']
+    branches: [main]  # dev/v* integration pushes are checked locally first: run it by hand when wanted
   pull_request:
+  workflow_dispatch:
 
 concurrency:  # a newer push cancels the run it supersedes
   group: ci-${{ github.ref }}
