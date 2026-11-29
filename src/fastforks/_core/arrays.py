@@ -52,6 +52,9 @@ def set_outputs(kind: Outputs | None) -> Outputs:
 
     Process-wide; `model(..., outputs=)` overrides it for one call and `FASTFORKS_OUTPUTS` sets it at start-up.
 
+    Args:
+        kind: `"torch"`, `"numpy"`, or `None` to reset to the default.
+
     Returns:
         The previous setting (as `get_outputs` gave it), to restore it.
 
