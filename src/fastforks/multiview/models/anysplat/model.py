@@ -21,7 +21,7 @@ import contextlib
 import functools
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import torch
 import torch.nn.functional as F
@@ -44,6 +44,8 @@ from .net.models.aggregator import Aggregator, slice_expand_and_flatten
 from .net.utils.pose_enc import pose_encoding_to_extri_intri
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from fastforks.multiview._runner import Context
 
 PATCH = 14  # fixed: the ViT patch size
@@ -244,7 +246,9 @@ def gaussians(raw: torch.Tensor, pts: torch.Tensor, voxel_size: float) -> dict[s
     }
 
 
-class _Base(Runner):
+class _Common(Runner):
+    """The runner's inputs and outputs around `predict` (the network itself is the subclass's)."""
+
     intrinsics = "unused"
     cam_to_world = "unused"
     depth_range = "unused"
@@ -252,10 +256,6 @@ class _Base(Runner):
     min_views = 1
     batch = None
     Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        super().__init__(ctx)
-        self.net = _net(ctx)
 
     def resize(self, images: torch.Tensor) -> tuple[torch.Tensor, int, int]:
         h0, w0 = images.shape[-2:]
@@ -290,6 +290,12 @@ class _Base(Runner):
         """Depth, points, cameras of every view and the scene's Gaussians, in the frame of `images[0]`."""
         maps = self.forward(images, intrinsics, cam_to_world, depth_range)
         return maps | gaussians(maps.pop(RAW), maps.pop(POINTS), self.ctx.params.voxel_size)
+
+
+class _Base(_Common):
+    def __init__(self, ctx: Context) -> None:
+        super().__init__(ctx)
+        self.net = _net(ctx)
 
 
 class _FP32Out(nn.Module):
@@ -572,4 +578,48 @@ class _Upstream(Portable):
         return self.net(x)
 
 
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": mlx_wrap.port(_Upstream)}
+class _MlxPortable(_Common):
+    """Apple MLX: the network written in MLX operations (`mlx_net`) from the checkpoint's tensors."""
+
+    dtypes = ("float32", "float16")
+    module = Runner.module  # the MLX network is not exportable
+    CACHE_MB: ClassVar[dict[str, int]] = {"*": 128}  # the buffer cache this mode asks for, by variant ('*': all)
+
+    def __init__(self, ctx: Context) -> None:
+        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
+        super().__init__(ctx)
+        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        path = ctx.weights()[0]
+
+        def strip(sd: Mapping[str, Any]) -> dict[str, Any]:
+            return {k.removeprefix("encoder."): v for k, v in sd.items()}
+
+        self.mlx = mlx_port.recorded(
+            ctx,
+            mlx_net.LAYOUT,
+            lambda sd: mlx_net.MlxAnySplat(sd, ctx.dtype),
+            real=lambda: strip(ctx.state_dict()),
+            skeleton=lambda: strip(mlx_port.header_skeleton(path)),
+            sources=mlx_net.SOURCES,
+        )
+        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
+            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
+
+            request_cache(self, mb)
+
+    def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Images `[1, S, 3, hn, wn]` in `[0, 1]` -> upstream's prediction dict (`gs` as `[S, C, H, W]`)."""
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        out = self.mlx(to_mx(x[0].float()))
+        pred = {k: to_torch(v)[None] for k, v in out.items() if k != "gs"}
+        pred["gs"] = to_torch(out["gs"])[None].permute(0, 1, 4, 2, 3)  # `outputs` permutes it back: a view, no copy
+        return pred
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Upstream)}

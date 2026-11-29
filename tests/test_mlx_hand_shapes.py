@@ -32,7 +32,8 @@ pytestmark = [pytest.mark.model, pytest.mark.mlx, pytest.mark.slow]
 class Shape:
     """One family's check: a small ref, an odd `(h, w)` input, whether batch 2 is checked, the relative tolerance.
 
-    `options`: call options on top of the bench inputs (a detector's threshold, so random pixels give detections).
+    `options`: call options on top of the bench inputs (a detector's threshold, so random pixels give detections);
+    `load`: options of the model's load (a card option such as a fusion voxel size).
     """
 
     ref: str
@@ -41,6 +42,7 @@ class Shape:
     tol: float = 5e-3
     views: int = 2
     options: tuple[tuple[str, Any], ...] = ()
+    load: tuple[tuple[str, Any], ...] = ()
 
 
 LABELS = 1e-3  # integer outputs (label maps): at most this share of elements may differ (ties at a boundary)
@@ -107,6 +109,8 @@ SHAPES = [
     Shape("tapir", (251, 333), batch=False, tol=2e-2),  # one video per call; the tracks amplify float noise
     Shape("bootstapir", (251, 333), batch=False, tol=2e-2),
     Shape("vggt-1b", (237, 331), batch=False, views=3),
+    # voxel_size 0: one Gaussian per pixel (the voxel fusion's count can differ by a boundary point between two arms)
+    Shape("anysplat", (237, 331), batch=False, views=3, load=(("voxel_size", 0.0),)),
 ]
 
 
@@ -180,7 +184,7 @@ def test_hand_matches_reference_at_odd_size_and_batch_2(case: Shape, monkeypatch
     task = importlib.import_module(f"fastforks.{card.task}")
     graph = "portable_mlx" in getattr(registry.import_model(card), "GRAPH_RUNNERS", {})
     monkeypatch.setenv("FASTFORKS_MLX_GRAPH", "0")
-    model = task.load(case.ref, mode="portable", device="mlx", dtype="float32")
+    model = task.load(case.ref, mode="portable", device="mlx", dtype="float32", **dict(case.load))
     args, kw = bench_inputs(model, BenchSize(*case.size, case.views))
     inputs = (args, kw | dict(case.options))
     hand = _calls(model, inputs, batch=case.batch)
@@ -188,9 +192,9 @@ def test_hand_matches_reference_at_odd_size_and_batch_2(case: Shape, monkeypatch
     gc.collect()
     if graph:
         monkeypatch.setenv("FASTFORKS_MLX_GRAPH", "1")
-        ref = task.load(case.ref, mode="portable", device="mlx", dtype="float32")
+        ref = task.load(case.ref, mode="portable", device="mlx", dtype="float32", **dict(case.load))
     else:
-        ref = task.load(case.ref, mode="portable", device="cpu", dtype="float32")
+        ref = task.load(case.ref, mode="portable", device="cpu", dtype="float32", **dict(case.load))
     want = _calls(ref, inputs, batch=case.batch)
     name = "graph" if graph else "torch cpu"
     h, w = case.size
