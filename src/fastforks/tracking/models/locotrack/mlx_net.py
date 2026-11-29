@@ -484,7 +484,7 @@ class MlxLocoTrack:
                 state = self._refine(supports, grids, state)
                 mx.eval(*state)
             out.append(state)
-        return tuple(mx.concatenate([o[i] for o in out], 1) for i in range(3))  # ty: ignore[invalid-return-type]
+        return tuple(mx.concatenate([o[i] for o in out], 1) for i in range(3))
 
     def __call__(
         self, frame: Callable[[int], mx.array], n: int, size: tuple[int, int], queries: mx.array
