@@ -12,6 +12,10 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
 - OCR: PP-OCRv6. Classification: Docling DocumentFigureClassifier v2.5. Retrieval: LVFace T/S/B/L (weights non-commercial). Detection: Cellpose-SAM. Pose: MediaPipe face and hand landmarkers, Sapiens2 pose (custom licence). Segmentation, normals: Sapiens2 (custom licence, not in the commercial pack). Multiview: TripoSR (with ComfyUI node and workflow w29). ComfyUI: Video features node (V-JEPA 2). BA is ~20x faster per step; splat .ply export now cuts SH to degree 3 so common viewers load it.
 - Each has goldens, speed and memory rows against the original code; see the model cards.
 
+### Drop-ins for rembg and controlnet_aux
+
+- `fastforks.compat.rembg` (`remove`, `new_session`, `sessions_names`) and `fastforks.compat.controlnet_aux` (`HEDdetector`, `MLSDdetector`, `TEEDdetector`, `AnylineDetector`, `MidasDetector`, `ZoeDetector`, `LineartDetector`, `LineartAnimeDetector`, `PidiNetDetector`, `OpenposeDetector`, `DWposeDetector`) take the calls of the two libraries and run fastforks models; neither library is imported. Speed, memory and agreement against the originals: `docs/dropins.md`.
+
 ### Apple silicon
 
 - MLX backend: `load(..., device="mlx")` runs the families that have a port through Apple's MLX

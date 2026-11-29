@@ -36,7 +36,7 @@ even if the corresponding local file is missing. Restore the asset or explicitly
   node's "text search is not built" gap). Commercial-OK weights first (SigLIP 2 Apache-2.0; check OpenCLIP variants).
 - [x] Training-free anomaly inspector (2026-11-29, `features.anomaly` + ComfyUI node; VisA instead of MVTec AD, no CLI) on DINOv2 / DINOv3 features (patch-feature memory bank, PatchCore style):
   library function, CLI and ComfyUI node; evaluate on MVTec AD (check data licence) against the original PatchCore.
-- [ ] rembg and controlnet_aux drop-in adapters (same call signatures and model names) with a speed / memory /
+- [x] rembg and controlnet_aux drop-in adapters (`fastforks.compat`, `docs/dropins.md`) (same call signatures and model names) with a speed / memory /
   output-agreement benchmark against what they ship.
 - [ ] Also from the paper, not yet scheduled: `fastforks pick` (advisor from the speed / accuracy / licence data),
   `fastforks serve`, FP8 / NVFP4 vision tiers, ROCm / XPU portable-backend check.

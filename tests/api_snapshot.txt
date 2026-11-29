@@ -15,6 +15,22 @@ class fastforks.calibration.board.BoardCalibration(builtins.object)
 class fastforks.calibration.board.RigCalibration(builtins.object)
 class fastforks.classification._api.ClassificationModel(fastforks._core.model.Model)
 class fastforks.classification._api.ClassificationResult(fastforks._core.outputs.NumpyOutputs)
+class fastforks.compat.controlnet_aux.AnylineDetector(fastforks.compat.controlnet_aux._EdgeDetector)
+class fastforks.compat.controlnet_aux.DWposeDetector(fastforks.compat.controlnet_aux._PoseBase)
+class fastforks.compat.controlnet_aux.HEDdetector(fastforks.compat.controlnet_aux._EdgeDetector)
+class fastforks.compat.controlnet_aux.LineartAnimeDetector(fastforks.compat.controlnet_aux._EdgeDetector)
+class fastforks.compat.controlnet_aux.LineartDetector(fastforks.compat.controlnet_aux._EdgeDetector)
+class fastforks.compat.controlnet_aux.MLSDdetector(fastforks.compat.controlnet_aux._EdgeDetector)
+class fastforks.compat.controlnet_aux.MidasDetector(fastforks.compat.controlnet_aux._DepthDetector)
+class fastforks.compat.controlnet_aux.OpenposeDetector(fastforks.compat.controlnet_aux._PoseBase)
+class fastforks.compat.controlnet_aux.PidiNetDetector(fastforks.compat.controlnet_aux._EdgeDetector)
+class fastforks.compat.controlnet_aux.TEEDdetector(fastforks.compat.controlnet_aux._EdgeDetector)
+class fastforks.compat.controlnet_aux.ZoeDetector(fastforks.compat.controlnet_aux._DepthDetector)
+class fastforks.compat.controlnet_aux._DepthDetector(fastforks.compat.controlnet_aux._Detector)
+class fastforks.compat.controlnet_aux._Detector(builtins.object)
+class fastforks.compat.controlnet_aux._EdgeDetector(fastforks.compat.controlnet_aux._Detector)
+class fastforks.compat.controlnet_aux._PoseBase(fastforks.compat.controlnet_aux._Detector)
+class fastforks.compat.rembg.BaseSession(builtins.object)
 class fastforks.depth._api.DepthModel(fastforks._core.model.Model)
 class fastforks.depth._api.DepthResult(fastforks._core.outputs.MapOutputs)
 class fastforks.depth.effects.ParallaxClip(builtins.object)
@@ -247,6 +263,23 @@ def fastforks.classification._api.ClassificationResult.top(self, k: 'int' = 5) -
 def fastforks.classification.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.classification.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, class_names: 'Sequence[str] | None' = None, **options: 'object') -> 'ClassificationModel'
 def fastforks.classification.model_card(model: 'str') -> 'ModelCard'
+def fastforks.compat.controlnet_aux.AnylineDetector.__call__(self, input_image: 'Image.Image | np.ndarray', detect_resolution: 'int' = 1280, guassian_sigma: 'float' = 2.0, intensity_threshold: 'int' = 3, output_type: 'str | None' = None, **kwargs: 'Any') -> 'Image.Image | np.ndarray'
+def fastforks.compat.controlnet_aux.DWposeDetector.__call__(self, input_image: 'Image.Image | np.ndarray', detect_resolution: 'int' = 512, image_resolution: 'int' = 512, output_type: 'str | None' = None, **kwargs: 'Any') -> 'Image.Image | np.ndarray'
+def fastforks.compat.controlnet_aux.HEDdetector.__call__(self, input_image: 'Image.Image | np.ndarray', detect_resolution: 'int' = 512, image_resolution: 'int' = 512, safe: 'bool' = False, output_type: 'str | None' = None, scribble: 'bool' = False, **kwargs: 'Any') -> 'Image.Image | np.ndarray'
+def fastforks.compat.controlnet_aux.LineartAnimeDetector.__call__(self, input_image: 'Image.Image | np.ndarray', detect_resolution: 'int' = 512, image_resolution: 'int' = 512, output_type: 'str | None' = None, **kwargs: 'Any') -> 'Image.Image | np.ndarray'
+def fastforks.compat.controlnet_aux.LineartDetector.__call__(self, input_image: 'Image.Image | np.ndarray', coarse: 'bool' = False, detect_resolution: 'int' = 512, image_resolution: 'int' = 512, output_type: 'str | None' = None, **kwargs: 'Any') -> 'Image.Image | np.ndarray'
+def fastforks.compat.controlnet_aux.MLSDdetector.__call__(self, input_image: 'Image.Image | np.ndarray', thr_v: 'float' = 0.1, thr_d: 'float' = 0.1, detect_resolution: 'int' = 512, image_resolution: 'int' = 512, output_type: 'str | None' = None, **kwargs: 'Any') -> 'Image.Image | np.ndarray'
+def fastforks.compat.controlnet_aux.MidasDetector.__call__(self, input_image: 'Image.Image | np.ndarray', a: 'float' = 6.283185307179586, bg_th: 'float' = 0.1, depth_and_normal: 'bool' = False, detect_resolution: 'int' = 512, image_resolution: 'int' = 512, output_type: 'str | None' = None, **kwargs: 'Any') -> 'Any'
+def fastforks.compat.controlnet_aux.OpenposeDetector.__call__(self, input_image: 'Image.Image | np.ndarray', detect_resolution: 'int' = 512, image_resolution: 'int' = 512, include_body: 'bool' = True, include_hand: 'bool' = False, include_face: 'bool' = False, hand_and_face: 'bool | None' = None, output_type: 'str | None' = None, **kwargs: 'Any') -> 'Image.Image | np.ndarray'
+def fastforks.compat.controlnet_aux.PidiNetDetector.__call__(self, input_image: 'Image.Image | np.ndarray', detect_resolution: 'int' = 512, image_resolution: 'int' = 512, safe: 'bool' = False, output_type: 'str | None' = None, scribble: 'bool' = False, apply_filter: 'bool' = False, **kwargs: 'Any') -> 'Image.Image | np.ndarray'
+def fastforks.compat.controlnet_aux.TEEDdetector.__call__(self, input_image: 'Image.Image | np.ndarray', detect_resolution: 'int' = 512, safe_steps: 'int' = 2, output_type: 'str | None' = None, **kwargs: 'Any') -> 'Image.Image | np.ndarray'
+def fastforks.compat.controlnet_aux.ZoeDetector.__call__(self, input_image: 'Image.Image | np.ndarray', detect_resolution: 'int' = 512, image_resolution: 'int' = 512, output_type: 'str | None' = None, gamma_corrected: 'bool' = False, **kwargs: 'Any') -> 'Image.Image | np.ndarray'
+def fastforks.compat.controlnet_aux._Detector.from_pretrained(pretrained_model_or_path: 'str | None' = None, filename: 'str | None' = None, cache_dir: 'str | None' = None, local_files_only: 'bool' = False, **load: 'Any') -> 'Any'
+def fastforks.compat.controlnet_aux._Detector.to(self, device: 'str | torch.device') -> 'Any'
+def fastforks.compat.rembg.BaseSession.name(*args: 'object', **kwargs: 'object') -> 'str'
+def fastforks.compat.rembg.BaseSession.predict(self, img: 'Image.Image', *args: 'object', **kwargs: 'object') -> 'list[Image.Image]'
+def fastforks.compat.rembg.new_session(model_name: 'str' = 'birefnet-general', *args: 'object', **kwargs: 'Any') -> 'BaseSession'
+def fastforks.compat.rembg.remove(data: 'bytes | Image.Image | np.ndarray', alpha_matting: 'bool' = False, alpha_matting_foreground_threshold: 'int' = 240, alpha_matting_background_threshold: 'int' = 10, alpha_matting_erode_size: 'int' = 10, session: 'BaseSession | None' = None, only_mask: 'bool' = False, post_process_mask: 'bool' = False, decontaminate: 'bool' = False, vitmatte: 'bool' = False, vitmatte_model: 'str | None' = None, bgcolor: 'tuple[int, int, int, int] | None' = None, force_return_bytes: 'bool' = False, *args: 'object', **kwargs: 'Any') -> 'bytes | Image.Image | np.ndarray'
 def fastforks.depth.DepthKind(*args, **kwargs)
 def fastforks.depth._api.DepthModel.__call__(self, image: 'ImageLike', *, intrinsics: 'ArrayLike | None' = None, prompt_depth: 'ArrayLike | None' = None) -> 'DepthResult'
 def fastforks.depth._api.DepthModel.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
@@ -1148,6 +1181,20 @@ name fastforks.calibration.HandEye = class fastforks.calibration._hand_eye.HandE
 name fastforks.calibration.RigCalibration = class fastforks.calibration.board.RigCalibration
 name fastforks.classification.ClassificationModel = class fastforks.classification._api.ClassificationModel
 name fastforks.classification.ClassificationResult = class fastforks.classification._api.ClassificationResult
+name fastforks.compat.controlnet_aux.AnylineDetector = class fastforks.compat.controlnet_aux.AnylineDetector
+name fastforks.compat.controlnet_aux.DWposeDetector = class fastforks.compat.controlnet_aux.DWposeDetector
+name fastforks.compat.controlnet_aux.HEDdetector = class fastforks.compat.controlnet_aux.HEDdetector
+name fastforks.compat.controlnet_aux.LineartAnimeDetector = class fastforks.compat.controlnet_aux.LineartAnimeDetector
+name fastforks.compat.controlnet_aux.LineartDetector = class fastforks.compat.controlnet_aux.LineartDetector
+name fastforks.compat.controlnet_aux.MLSDdetector = class fastforks.compat.controlnet_aux.MLSDdetector
+name fastforks.compat.controlnet_aux.MidasDetector = class fastforks.compat.controlnet_aux.MidasDetector
+name fastforks.compat.controlnet_aux.OpenposeDetector = class fastforks.compat.controlnet_aux.OpenposeDetector
+name fastforks.compat.controlnet_aux.PidiNetDetector = class fastforks.compat.controlnet_aux.PidiNetDetector
+name fastforks.compat.controlnet_aux.TEEDdetector = class fastforks.compat.controlnet_aux.TEEDdetector
+name fastforks.compat.controlnet_aux.ZoeDetector = class fastforks.compat.controlnet_aux.ZoeDetector
+name fastforks.compat.rembg.BaseSession = class fastforks.compat.rembg.BaseSession
+name fastforks.compat.rembg.SESSIONS
+name fastforks.compat.rembg.sessions_names
 name fastforks.depth.DepthModel = class fastforks.depth._api.DepthModel
 name fastforks.depth.DepthResult = class fastforks.depth._api.DepthResult
 name fastforks.depth.Measurement = class fastforks.depth.measure.Measurement
