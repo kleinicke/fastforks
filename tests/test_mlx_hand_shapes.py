@@ -33,7 +33,9 @@ class Shape:
     """One family's check: a small ref, an odd `(h, w)` input, whether batch 2 is checked, the relative tolerance.
 
     `options`: call options on top of the bench inputs (a detector's threshold, so random pixels give detections);
-    `load`: options of the model's load (a card option such as a fusion voxel size).
+    `load`: options of the model's load (a card option such as a fusion voxel size);
+    `mean`: output-name prefixes compared by the mean error instead of the max (a discrete choice, such as a kNN
+    neighbour set, flips on float noise for a few elements of an otherwise equal output).
     """
 
     ref: str
@@ -43,6 +45,7 @@ class Shape:
     views: int = 2
     options: tuple[tuple[str, Any], ...] = ()
     load: tuple[tuple[str, Any], ...] = ()
+    mean: tuple[str, ...] = ()
 
 
 LABELS = 1e-3  # integer outputs (label maps): at most this share of elements may differ (ties at a boundary)
@@ -134,6 +137,25 @@ SHAPES = [
     Shape(
         "mvsanywhere", (200, 301), batch=False, views=5, tol=1e-2, load=(("long_side", 160), ("refinement_steps", 2))
     ),
+    # ReSplat: depth and confidence agree to float noise, but the Gaussians go through exact kNN point transformers
+    # whose neighbour sets flip on float noise (a 1e-6 perturbation of the points already moves the torch network's
+    # largest element by 30 %, its mean by 1e-3): they are compared by the mean error (`mean`), the rest by the max.
+    # Four views at an odd size (network size 224 x 320): more than 3 views, so each matches its 2 nearest cameras.
+    Shape("resplat-small-dl3dv", (237, 331), batch=False, views=4, tol=2e-2, mean=("gaussians",)),
+    # two views at a tiny odd size, no refinement (the initial Gaussians and depth)
+    Shape("resplat-small-dl3dv", (61, 83), batch=False, views=2, tol=2e-2, mean=("gaussians",), load=(("iters", 0),)),
+    # three views, one refinement iteration; 4 Gaussians per latent pixel, a 1/4 cost volume
+    Shape("resplat-base-re10k", (237, 331), batch=False, views=3, tol=2e-2, mean=("gaussians",), load=(("iters", 1),)),
+    # five views at long side 448 (an f3 width of 112 > 96: 4 x 4 windows) and two refinement iterations
+    Shape(
+        "resplat-base-re10k",
+        (200, 301),
+        batch=False,
+        views=5,
+        tol=2e-2,
+        mean=("gaussians",),
+        load=(("long_side", 448),),
+    ),
     Shape("locotrack-b", (251, 333), batch=False, tol=2e-2),  # one video per call; the tracks amplify float noise
     Shape("locotrack-s", (251, 333), batch=False, tol=2e-2),
     Shape("tapnext", (251, 333), batch=False, tol=2e-2),  # one video per call; the tracks amplify float noise
@@ -189,7 +211,9 @@ def _calls(model: Any, inputs: tuple, *, batch: bool) -> list[dict[str, np.ndarr
     return [one, two]
 
 
-def _check(got: dict[str, np.ndarray], want: dict[str, np.ndarray], tol: float, what: str) -> list[str]:
+def _check(
+    got: dict[str, np.ndarray], want: dict[str, np.ndarray], tol: float, what: str, mean: tuple[str, ...] = ()
+) -> list[str]:
     bad = []
     for k, w in want.items():
         g = got.get(k)
@@ -203,6 +227,11 @@ def _check(got: dict[str, np.ndarray], want: dict[str, np.ndarray], tol: float, 
             share = float(np.mean(g != w))
             if not share <= LABELS:
                 bad.append(f"{what} {k}: {share:.2e} of the elements differ (tol {LABELS:g})")
+            continue
+        if k.startswith(mean):
+            rel = float(np.mean(np.abs(g.astype(np.float64) - w))) / max(float(np.mean(np.abs(w))), 1e-12)
+            if not rel <= tol:
+                bad.append(f"{what} {k}: mean |diff| {rel:.2e} of the reference's mean magnitude (tol {tol:g})")
             continue
         rel = float(np.max(np.abs(g.astype(np.float64) - w))) / max(float(np.max(np.abs(w))), 1e-12)
         if not rel <= tol:
@@ -236,9 +265,9 @@ def test_hand_matches_reference_at_odd_size_and_batch_2(case: Shape, monkeypatch
     want = _calls(ref, inputs, batch=case.batch)
     name = "graph" if graph else "torch cpu"
     h, w = case.size
-    bad = _check(hand[0], want[0] or {}, case.tol, f"vs {name} {h}x{w}:")
+    bad = _check(hand[0], want[0] or {}, case.tol, f"vs {name} {h}x{w}:", case.mean)
     if hand[1] is not None:
-        bad += _check(hand[1], want[1] or {}, case.tol, f"vs {name} {h}x{w} batch 2:")
+        bad += _check(hand[1], want[1] or {}, case.tol, f"vs {name} {h}x{w} batch 2:", case.mean)
     assert not bad, "\n".join(bad)
 
 

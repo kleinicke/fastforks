@@ -569,7 +569,8 @@ CPU, float32: max |diff| <= 5e-05 vs the original. GPU, float16 (the default), p
 
 - The held-out RGB scores use the authors’ two released RealEstate10K example scenes. They measure novel-view rendering on those scenes. DTU uses a different scene scale, and its depth scores are specific to the DTU setup.
 - Portable runs upstream's two CUDA extensions (kNN, gsplat rasteriser) as PyTorch ops: 2.8x (base) / 3.5x (small) slower than the bf16 original at 480x640. Slow: kNN topk ~28 %, compositing cumprod/pow ~30 % of GPU time. Kernels: 2.0x / 1.4x faster.
-- Apple MLX: encoder as the exported graph, refinement in MLX with Metal kernels (rasteriser, kNN, kNN attention). Base 256x256 x8 on an M1 Pro: fp16 14.6 s / 5.6 GB, fp32 19.4 s / 9.6 GB; the point transformer's matrix multiplies dominate.
+- Apple MLX: hand-written network (UniMatch, DINOv2, cost volume, depth and Gaussian heads) and refinement with Metal kernels, no torch graph. 8 views on an M1 Pro: base 256x256 fp16 11.2 s / 5.3 GB, fp32 19.3 s / 9.5 GB; small 256x448 fp16 1.7 s / 1.5 GB, fp32 2.2 s / 2.5 GB.
+- Apple MLX Gaussians differ from PyTorch by up to about 2 % at the mean: the point transformer's exact kNN flips neighbours under float noise (PyTorch itself too), so only the mean is stable.
 - The portable kNN pooling calls torch ops that return non-Tensors: 38 graph breaks (`torch.compile` runs with breaks, no `torch.export`).
 - Compiling only the Base model's depth predictor changed synthetic 8-view 480×640 latency from 7,090 to 7,071 ms and produced a maximum depth change of 1.187 on that input. The complete graph exceeded the compile benchmark’s time limit.
 

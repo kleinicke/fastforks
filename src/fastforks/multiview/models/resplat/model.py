@@ -19,7 +19,8 @@ upstream's training bounds (`near`, `far`); the network is not scale invariant (
 fp16 and kernels: fp16 weights under autocast (upstream evaluates under bf16 autocast); Gaussian activations, the
 renderer and the refinement bookkeeping run in fp32. kernels adds the `fastbb` DINOv2 (flash attention,
 fp16-accumulate GEMMs), cuDNN fp16-accumulate convs, and `gsraster`'s CUDA rasteriser and exact kNN in place of
-`render.py` and the pooled torch kNN.
+`render.py` and the pooled torch kNN. portable_mlx runs the whole network by hand in MLX (`mlx_net.py`: the encoder,
+`net/mlx_refine.py`: the refinement with Metal kernels), with no torch on that path but the host-side tensors.
 """
 
 from __future__ import annotations
@@ -66,7 +67,8 @@ from .render import render, sh_basis
 
 if TYPE_CHECKING:
     import contextlib
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
+    from typing import ClassVar
 
     from fastforks.multiview._runner import Context
 
@@ -449,7 +451,9 @@ def _point_mlp(m: MLP, x: torch.Tensor) -> torch.Tensor:
     return torch.cat([m.fc2(m.act(m.fc1(part))) for part in x.split(rows)], dim=0)
 
 
-class _Base(Runner):
+class _Common(Runner):
+    """The runner's host side (resize, cameras, middle-view frame, the Gaussians' decode) around `network`."""
+
     intrinsics = "required"
     cam_to_world = "required"
     depth_range = "optional"
@@ -459,18 +463,14 @@ class _Base(Runner):
     dtypes = ("float32", "float16")
     Params = Params
 
-    def __init__(self, ctx: Context) -> None:
-        super().__init__(ctx)
-        self.net = _net(ctx)
-        for m in self.net.modules():
-            if isinstance(m, MLP):
-                override(m, _point_mlp)
-        self.half = ctx.dtype == "float16"
-        if self.half and ctx.device.type != "cuda":
-            self.net.half().to(memory_format=torch.channels_last)
+    def network(
+        self, x: torch.Tensor, k: torch.Tensor, c2w: torch.Tensor, near: float, far: float, iters: int
+    ) -> tuple[torch.Tensor, torch.Tensor, dict[str, torch.Tensor]]:
+        """Resized views, normalised intrinsics, the middle-view-frame cameras -> depth, probability, Gaussians.
 
-    def _amp(self) -> contextlib.AbstractContextManager[Any]:
-        return torch.autocast(self.ctx.device.type, dtype=torch.float16, enabled=self.half)
+        Depth `[V, h, w]`, probability `[V, 1, h', w']` and the Gaussians (view-major `[V, n, ...]`, camera frame).
+        """
+        raise NotImplementedError
 
     def forward(
         self,
@@ -491,8 +491,7 @@ class _Base(Runner):
         mid = c2w[n // 2]
         net_c2w = (invert(mid)[None] @ c2w).float()  # upstream pose_align_middle_view
         near, far = (p.near, p.far) if depth_range is None else (float(depth_range[0]), float(depth_range[1]))
-        with self._amp():
-            depth, prob, g = self.net(x, k, net_c2w, near, far, p.iters)
+        depth, prob, g = self.network(x, k, net_c2w, near, far, p.iters)
 
         def up(t: torch.Tensor) -> torch.Tensor:
             return F.interpolate(t.float(), (h0, w0), mode="bilinear", align_corners=False)[:, 0]
@@ -525,6 +524,28 @@ class _Base(Runner):
             msg = "ReSplat needs intrinsics and cam_to_world"
             raise RuntimeError(msg)
         return self.forward(images, intrinsics, cam_to_world, depth_range)
+
+
+class _Base(_Common):
+    def __init__(self, ctx: Context) -> None:
+        super().__init__(ctx)
+        self.net = _net(ctx)
+        for m in self.net.modules():
+            if isinstance(m, MLP):
+                override(m, _point_mlp)
+        self.half = ctx.dtype == "float16"
+        if self.half and ctx.device.type != "cuda":
+            self.net.half().to(memory_format=torch.channels_last)
+
+    def _amp(self) -> contextlib.AbstractContextManager[Any]:
+        return torch.autocast(self.ctx.device.type, dtype=torch.float16, enabled=self.half)
+
+    def network(
+        self, x: torch.Tensor, k: torch.Tensor, c2w: torch.Tensor, near: float, far: float, iters: int
+    ) -> tuple[torch.Tensor, torch.Tensor, dict[str, torch.Tensor]]:
+        """The torch network under autocast."""
+        with self._amp():
+            return self.net(x, k, c2w, near, far, iters)
 
 
 class Portable(_Base):
@@ -620,21 +641,76 @@ class Kernels(_Base):
 _MlxEncode = mlx_wrap.port(Portable, attrs=(), methods=("net.encode",))
 
 
-class MlxPortable(_MlxEncode):  # ty: ignore[unsupported-base]
-    """Apple MLX: the encoder as the exported graph, the refinement by hand (`net/mlx_refine.py`, Metal kernels)."""
+class _MlxGraph(_MlxEncode):  # ty: ignore[unsupported-base]
+    """The graph arm (A/B reference): the encoder as the exported graph, the hand refinement through a torch adapter."""
 
-    def __init__(self, ctx: Context) -> None:  # noqa: D107
+    def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
-        from .net import mlx_refine  # noqa: PLC0415 - MLX only
+        from .net import graph_arm  # noqa: PLC0415 - MLX only
 
-        object.__setattr__(self.net, "refine", mlx_refine.Refine(self.net, ctx.dtype))
+        graph_arm.install(self.net, ctx)
+
+
+class _MlxPortable(_Common):
+    """Apple MLX: the network written in MLX operations (`mlx_net`) and the hand refinement (`net/mlx_refine.py`)."""
+
+    dtypes = ("float32", "float16")
+    module = Runner.module  # the MLX network is not exportable
+    # The buffer cache this mode asks for, by variant ('*': all). The refinement reuses the same large buffers: the
+    # base's 8-view call (256x256, float32) took 19.0 / 17.0 / 15.5 s at 128 / 1024 / 2048 MB; 1024 keeps the
+    # footprint about 1 GB under the 2048 one (the small variant gains 9 % for 1.6 GB more: left at 128).
+    CACHE_MB: ClassVar[dict[str, int]] = {"*": 128, "resplat-base-re10k": 1024}
+
+    def __init__(self, ctx: Context) -> None:
+        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
+        super().__init__(ctx)
+        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        path = ctx.weights()[0]
+        p = ctx.params
+
+        def strip(sd: Mapping[str, Any]) -> dict[str, Any]:
+            return {k.removeprefix("encoder."): v for k, v in sd.items()}
+
+        self.mlx = mlx_port.recorded(
+            ctx,
+            mlx_net.LAYOUT,
+            lambda sd: mlx_net.MlxReSplat(
+                sd,
+                ctx.dtype,
+                latent=p.latent,
+                fixed_latent=p.fixed_latent,
+                m=p.gaussians_per_point,
+                same_points=p.same_points,
+                lowest=p.lowest,
+            ),
+            real=lambda: strip(ctx.state_dict(key="state_dict")),
+            skeleton=lambda: strip(mlx_port.header_skeleton(path)["state_dict"]),
+            sources=mlx_net.SOURCES,
+        )
+        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
+            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
+
+            request_cache(self, mb)
+
+    def network(
+        self, x: torch.Tensor, k: torch.Tensor, c2w: torch.Tensor, near: float, far: float, iters: int
+    ) -> tuple[torch.Tensor, torch.Tensor, dict[str, torch.Tensor]]:
+        """The MLX network: depth `[V, h, w]`, probability `[V, 1, h', w']` and the Gaussians (float32 tensors)."""
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        k_np, c2w_np = (a.detach().float().cpu().numpy() for a in (k, c2w))
+        depth, prob, g = self.mlx(to_mx(x.float()), k_np, c2w_np, float(near), float(far), iters)
+        return to_torch(depth), to_torch(prob)[:, None], {n: to_torch(a) for n, a in g.items()}
 
 
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": MlxPortable,
+    "portable_mlx": _MlxPortable,
 }
 
-# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph encoder, torch refinement
-GRAPH_RUNNERS = {"portable_mlx": _MlxEncode}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": _MlxGraph}

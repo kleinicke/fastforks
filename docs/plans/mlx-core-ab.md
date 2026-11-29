@@ -418,8 +418,17 @@ wrapper), so they are not in the A/B:
 - ema_vfi: the torch-side `_loaded` / `_net` were rewritten.
 - realplksr, restormer: the custom ops and their lowerings were stripped (over 60 lines, another file).
 - moge: needs the deleted `_below_top`, `_rep_pad32`, the old `_trunk` and `to_float32` in the torch `_FoldedTop`.
-- resplat: `GRAPH_RUNNERS` builds, but today's torch network calls the custom op `fastforks.resplat_knn`, which the
-  graph translator has no mapping for (`UnsupportedOp`): no graph arm.
+
+resplat (2026-11-29): the encoder (`net.encode`) was the graph port; the hand `mlx_net.py` replaces it, the refinement was
+already hand code (now torch-free) and is the same in both arms. The graph arm is `GRAPH_RUNNERS["portable_mlx"]`
+(`net/graph_arm.py` registers the hand kNN for the custom op `fastforks.resplat_knn` and routes the refinement through a
+torch adapter). `SCOPE` times the hand `MlxReSplat._encode` only (the graph port's `net.encode`), not the refinement.
+fp32 islands (ablation on the bench input, fp16 depth error against fp32, mean relative): norm statistics are
+required (fp16 statistics give NaN); the cost-volume geometry (pixel grid, homography, candidate depths) costs 27 %
+more depth error in fp16 (3.4e-4 -> 4.3e-4); the softmax over the candidates changes nothing measurable in fp16 and is
+kept in float32 only because its tensor is small. The hand Gaussians differ from PyTorch's by mean error only
+(`Shape(mean=...)`): the point transformer's exact kNN flips neighbours under 1e-6 noise (PyTorch itself differs by 33 % at
+the maximum and 8e-4 at the mean when the cloud is perturbed by 1e-6), so the maximum is chaotic.
 
 Hand-written from the start (never had a graph path): crestereo, seedvr2, dinov2, dinov3, c_radio, tipsv2, romav2,
 depth_anything_v2, marigold_v2, dinov2_linear, dinov2_linear_cls.
@@ -700,14 +709,14 @@ Tools for a port (see each tool's docstring):
 
 ## Counts
 
-733 rows over 106 families; 729 measured in both arms.
+735 rows over 107 families; 735 measured in both arms.
 
-- 226 rows flagged (36 slower, 184 heavier, 10 worse, 56 shipped-slower).
-- 259 rows measured with the transient peak and the copies left out, 259 with a bootstrap interval; the other 470 flag `slower` on the point ratio and `heavier` on the estimated transient peak (net peak less resident).
-- 94 rows whose arms make a different number of network calls.
-- 90 of them accepted as a peak trade; 136 miss the bar (85 beyond 10 %).
-- Median hand / graph: warm 0.89, peak 0.90, transient 0.78.
-- Quality: 256 rows with a golden error in both arms, 0 without a golden, 10 hand arms `worse` than the graph's.
+- 226 rows flagged (35 slower, 184 heavier, 10 worse, 57 shipped-slower).
+- 267 rows measured with the transient peak and the copies left out, 267 with a bootstrap interval; the other 468 flag `slower` on the point ratio and `heavier` on the estimated transient peak (net peak less resident).
+- 92 rows whose arms make a different number of network calls.
+- 88 of them accepted as a peak trade; 138 miss the bar (85 beyond 10 %).
+- Median hand / graph: warm 0.88, peak 0.90, transient 0.78.
+- Quality: 268 rows with a golden error in both arms, 0 without a golden, 10 hand arms `worse` than the graph's.
 
 ## Flagged beyond 10 %
 
@@ -760,6 +769,7 @@ Not accepted, hand / graph warm or transient peak above 1.10, worst first.
 | segnext-mscan-l-ade20k | fp32 | 157.1 / 164.6 | 0.95 | 0.94-0.97 | 325 / 261 | 1.24 | heavier shipped-slower |
 | retinaface-resnet50 | fp16 | 120.2 / 133.0 | 0.90 | 0.90-0.91 | 397 / 320 | 1.24 | heavier |
 | rf-detr-l-coco | fp32 | 53.8 / 52.7 | 1.02 | 1.01-1.02 | 132 / 107 | 1.23 | heavier shipped-slower |
+| mobile-sam | fp32 | 46.9 / 51.0 | 0.92 | 0.87-0.92 | 348 / 284 | 1.22 | heavier shipped-slower |
 | raft-stereo-middlebury | fp16 | 3204.2 / 4174.9 | 0.77 | 0.76-0.78 | 1176 / 960 | 1.22 | heavier worse |
 | da3-large-1.1 | fp16 | 215.3 / 211.0 | 1.02 | 1.01-1.04 | 417 / 346 | 1.20 | heavier shipped-slower |
 | owlv2-b16 | fp16 | 283.1 / 278.7 | 1.02 | 1.01-1.02 | 197 / 164 | 1.20 | heavier shipped-slower |
@@ -788,7 +798,6 @@ Not accepted, hand / graph warm or transient peak above 1.10, worst first.
 | pe-spatial-g14-448 | fp32 | 292.0 / 290.7 | 1.00 | 0.12-1.01 | 143 / 127 | 1.13 | heavier |
 | segformer-b5-face-parsing | fp16 | 68.2 / 64.4 | 1.06 | 1.05-1.07 | 130 / 116 | 1.13 | slower heavier shipped-slower |
 | segnext-mscan-t-ade20k | fp32 | 36.8 / 32.7 | 1.13 | 1.09-1.13 | 208 / 208 | 1.00 | slower shipped-slower |
-| mvsanywhere | fp16 | 408.0 / 363.1 | 1.12 | 1.12-1.14 | 382 / 382 | 1.00 | slower shipped-slower |
 | rtdetrv2-l-coco | fp32 | 61.5 / 66.8 | 0.92 | 0.81-1.03 | 296 / 264 | 1.12 | heavier |
 | disk-lightglue | fp16 | 519.0 / 464.9 | 1.12 | 1.09-1.20 | 940 / 837 | 1.12 | slower heavier shipped-slower |
 | detr-r101-coco | fp32 | 133.0 / 144.5 | 0.92 | 0.84-0.92 | 352 / 315 | 1.12 | heavier |
@@ -871,11 +880,9 @@ Not accepted, hand / graph warm or transient peak above 1.10, worst first.
 | rtmw-x | fp16 | 176.7 / 205.5 | 0.86 | 332 / 259 | 1.28 | 1605 | 2266 | 2033 |
 | rtmw-x | fp32 | 203.3 / 234.5 | 0.87 | 608 / 479 | 1.27 | 2033 | 2266 | 2033 |
 | rtmw-x-384 | fp32 | 422.1 / 484.6 | 0.87 | 804 / 741 | 1.08 | 2216 | 2268 | 2216 |
-| sam-hq-vit-b | fp16 | 309.0 / 397.2 | 0.78 | 432 / 358 | 1.21 | 1374 | 4374 | 1712 |
-| sam-hq-vit-h | fp16 | 1559.6 / 1733.7 | 0.90 | 523 / 398 | 1.31 | 2466 | 7860 | 3747 |
-| sam-hq-vit-l | fp16 | 825.2 / 943.6 | 0.87 | 510 / 386 | 1.32 | 1884 | 6205 | 2571 |
-| sam-vit-b | fp16 | 299.4 / 385.9 | 0.78 | 426 / 352 | 1.21 | 1069 | 3762 | 1412 |
-| sam-vit-l | fp16 | 815.6 / 936.1 | 0.87 | 502 / 378 | 1.33 | 1639 | 5193 | 2342 |
+| sam-hq-vit-h | fp16 | 1559.6 / 1733.7 | 0.90 | 523 / 398 | 1.31 | 2153 | 7860 | 3453 |
+| sam-hq-vit-l | fp16 | 825.2 / 943.6 | 0.87 | 510 / 386 | 1.32 | 1465 | 6205 | 2229 |
+| sam-vit-l | fp16 | 815.6 / 936.1 | 0.87 | 502 / 378 | 1.33 | 1406 | 5193 | 2194 |
 | sam2.1-hiera-large | fp16 | 497.7 / 579.6 | 0.86 | 347 / 300 | 1.16 | 1243 | 2206 | 1737 |
 | selective-igev-eth3d-finetune | fp16 | 3693.7 / 4643.9 | 0.80 | 1848 / 1075 | 1.72 | 2776 | 3854 | 3947 |
 | selective-igev-eth3d-train | fp16 | 3652.2 / 4644.1 | 0.79 | 1848 / 1075 | 1.72 | 2777 | 3862 | 3935 |
@@ -900,7 +907,7 @@ Not accepted, hand / graph warm or transient peak above 1.10, worst first.
 
 ## Resident: float16 against float32
 
-The hand arm's resident memory (weights and what the network keeps) in float16 over float32: about 0.5 where the weights are all float16. Of the 299 refs keeping at least 32 MB in float32, 46 are above 0.6 (float32 islands, or buffers that do not scale with the dtype), largest first.
+The hand arm's resident memory (weights and what the network keeps) in float16 over float32: about 0.5 where the weights are all float16. Of the 302 refs keeping at least 32 MB in float32, 47 are above 0.6 (float32 islands, or buffers that do not scale with the dtype), largest first.
 
 | ref | resident MB fp16 / fp32 | x | graph fp16 / fp32 |
 |---|---|---|---|
@@ -911,6 +918,7 @@ The hand arm's resident memory (weights and what the network keeps) in float16 o
 | aliked-lightglue | 49 / 49 | 1.00 | 2 / 2 |
 | totalsegmentator-total | 567 / 595 | 0.95 | 298 / 595 |
 | loma-b128 | 112 / 119 | 0.94 | 60 / 120 |
+| mobile-sam | 68 / 80 | 0.85 | 15 / 27 |
 | lw-detr-tiny-coco | 30 / 36 | 0.83 | 19 / 37 |
 | raft-stereo-eth3d | 35 / 42 | 0.83 | 82 / 116 |
 | raft-stereo-middlebury | 35 / 42 | 0.83 | 82 / 116 |
@@ -1007,11 +1015,12 @@ Flagged rows / rows (accepted in brackets), the worst hand / graph ratio of the 
 | memflow | 0 (0) / 6 | 0 | 0 | 0 | 0.83 | 0.35 |
 | memfof | 0 (0) / 8 | 0 | 0 | 0 | 0.94 | 0.96 |
 | mmseg | 6 (0) / 10 | 0 | 6 | 0 | 1.01 | 1.42 |
+| mobile_sam | 1 (0) / 2 | 0 | 1 | 0 | 0.96 | 1.22 |
 | mobilenetv1 | 1 (0) / 2 | 0 | 0 | 1 | 1.01 | 0.55 |
 | mobilenetv2 | 0 (0) / 2 | 0 | 0 | 0 | 0.97 | 0.94 |
 | mobilenetv3 | 0 (0) / 2 | 0 | 0 | 0 | 0.78 | 0.46 |
 | mobilenetv4 | 0 (0) / 2 | 0 | 0 | 0 | 0.91 | 0.57 |
-| mvsanywhere | 1 (0) / 2 | 1 | 0 | 0 | 1.12 | 1.00 |
+| mvsanywhere | 1 (0) / 2 | 0 | 0 | 0 | 1.03 | 0.87 |
 | nafnet | 4 (4) / 4 | 0 | 4 | 0 | 0.88 | 1.91 |
 | neuflow_v2 | 0 (0) / 6 | 0 | 0 | 0 | 0.58 | 0.36 |
 | nsfw_vit | 0 (0) / 2 | 0 | 0 | 0 | 1.01 | 0.39 |
@@ -1025,6 +1034,7 @@ Flagged rows / rows (accepted in brackets), the worst hand / graph ratio of the 
 | regnet | 0 (0) / 2 | 0 | 0 | 0 | 0.94 | 0.33 |
 | repvit | 0 (0) / 20 | 0 | 0 | 0 | 0.79 | 0.36 |
 | resnet | 0 (0) / 6 | 0 | 0 | 0 | 0.91 | 0.69 |
+| resplat | 1 (0) / 4 | 0 | 1 | 0 | 0.75 | 1.04 |
 | retinaface | 2 (1) / 4 | 0 | 2 | 0 | 0.90 | 1.41 |
 | rfdetr | 9 (0) / 20 | 4 | 2 | 3 | 1.10 | 1.23 |
 | rfdetr_keypoint | 2 (0) / 2 | 0 | 1 | 0 | 1.02 | 1.80 |
@@ -1032,10 +1042,10 @@ Flagged rows / rows (accepted in brackets), the worst hand / graph ratio of the 
 | rtmdet | 0 (0) / 14 | 0 | 0 | 0 | 0.92 | 0.95 |
 | rtmo | 0 (0) / 8 | 0 | 0 | 0 | 0.84 | 1.01 |
 | rtmpose | 23 (19) / 56 | 0 | 23 | 0 | 0.98 | 1.58 |
-| sam | 3 (2) / 6 | 0 | 3 | 0 | 0.90 | 1.33 |
+| sam | 2 (1) / 6 | 0 | 2 | 0 | 0.90 | 1.33 |
 | sam2 | 4 (1) / 8 | 0 | 4 | 0 | 1.01 | 1.17 |
 | sam3 | 0 (0) / 2 | 0 | 0 | 0 | 0.88 | 0.84 |
-| sam_hq | 3 (3) / 6 | 0 | 3 | 0 | 0.90 | 1.32 |
+| sam_hq | 2 (2) / 6 | 0 | 2 | 0 | 0.90 | 1.32 |
 | sapiens | 2 (0) / 4 | 0 | 2 | 0 | 0.88 | 1.17 |
 | segformer | 7 (0) / 8 | 4 | 6 | 0 | 1.22 | 1.49 |
 | segnext | 7 (0) / 8 | 5 | 3 | 0 | 1.26 | 1.52 |
@@ -1415,6 +1425,8 @@ hand / graph per cell; `x` = hand / graph; `net rel` = max |hand - graph| / max 
 | memfof-sintel | fp32 | 17538.2 / 19796.0 | 0.89 | - | - | 17.18 / 22.47 | 2648 / 3240 | ~2368 / ~2932 | 0.81 | 280 / 307 | 5197 / 6033 | 17760.5 / 18232.6 | 0.40 / 0.08 | 17.28 / 22.51 | 1.4e-06 | 1.3e-06 | 1.1e-06 / 1.09e-06 (0.00099) |  |
 | memfof-spring | fp16 | 2856.5 / 3123.0 | 0.91 | - | - | 2.91 / 5.29 | 1213 / 1772 | ~1073 / ~1619 | 0.66 | 140 / 154 | 3189 / 3619 | 2878.2 / 3234.4 | 0.05 / 0.04 | 2.93 / 5.29 | 0.00066 | 0.00066 | 0.000589 / 0.000617 (0.00099) |  |
 | memfof-spring | fp32 | 3234.1 / 3455.2 | 0.94 | - | - | 3.31 / 5.91 | 1388 / 1647 | ~1108 / ~1340 | 0.83 | 280 / 307 | 3426 / 3894 | 3277.9 / 3596.1 | 0.06 / 0.04 | 3.34 / 5.92 | 1.2e-06 | 1.2e-06 | 1.37e-06 / 1.47e-06 (0.00099) |  |
+| mobile-sam | fp16 | 39.1 / 40.8 | 0.96 | 0.95-0.96 | 41.1 | 0.08 / 1.32 | 246 / 199 | 178 / 184 | 0.97 | 68 / 15 | 1098 / 977 | 49.9 / 63.1 | 0.15 / 0.28 | 0.10 / 1.36 | 0.0021 | 1 (0.0016 % off) | 0.000741 / 0.000979 (0.0081) |  |
+| mobile-sam | fp32 | 46.9 / 51.0 | 0.92 | 0.87-0.92 | 55.8 | 0.09 / 1.31 | 428 / 311 | 348 / 284 | 1.22 | 80 / 27 | 1756 / 1319 | 58.3 / 73.6 | 0.16 / 0.28 | 0.12 / 1.35 | 4e-06 | 4.1e-06 | 5.02e-06 / 4.95e-06 (0.0081) | heavier shipped-slower |
 | mobilenet_v2.tv2_in1k | fp16 | 2.1 / 2.6 | 0.81 | - | - | 0.02 / 0.77 | 23 / 24 | ~16 / ~17 | 0.94 | 7 / 7 | 325 / 362 | 2.4 / 2.4 | 0.56 / 0.50 | 0.02 / 0.78 | 0.0012 | 0.0012 | - |  |
 | mobilenet_v2.tv2_in1k | fp32 | 2.3 / 2.4 | 0.97 | - | - | 0.03 / 0.75 | 42 / 44 | ~28 / ~30 | 0.94 | 14 / 14 | 335 / 378 | 2.7 / 2.7 | 0.52 / 0.51 | 0.03 / 0.75 | 1.5e-06 | 1.5e-06 | - |  |
 | mobilenet_v3_large.tv2_in1k | fp16 | 2.2 / 3.3 | 0.68 | - | - | 0.02 / 0.87 | 18 / 32 | ~8 / ~21 | 0.38 | 11 / 11 | 333 / 369 | 2.5 / 3.3 | 0.57 / 0.50 | 0.02 / 0.88 | 0.0025 | 0.0025 | - |  |
@@ -1423,8 +1435,8 @@ hand / graph per cell; `x` = hand / graph; `net rel` = max |hand - graph| / max 
 | mobilenetv1_100.ra4_e3600_r224_in1k | fp32 | 2.1 / 2.1 | 1.01 | - | - | 0.04 / 0.54 | 29 / 41 | ~13 / ~25 | 0.55 | 16 / 16 | 363 / 416 | 2.8 / 2.6 | 0.75 / 0.74 | 0.04 / 0.55 | 1.8e-06 | 1.8e-06 | 6.54e-06 / 1.06e-05 (0.08) |  |
 | mobilenetv4_conv_medium.e500_r256_in1k | fp16 | 3.0 / 3.3 | 0.91 | - | - | 0.02 / 0.91 | 30 / 41 | ~11 / ~22 | 0.51 | 19 / 19 | 389 / 434 | 3.5 / 3.7 | 0.79 / 0.70 | 0.03 / 0.92 | 0.00074 | 0.00074 | - |  |
 | mobilenetv4_conv_medium.e500_r256_in1k | fp32 | 3.2 / 3.5 | 0.91 | 0.87-0.95 | 4.0 | 0.05 / 0.93 | 58 / 74 | 20 / 37 | 0.57 | 37 / 37 | 414 / 472 | 3.7 / 4.2 | 0.85 / 0.74 | 0.05 / 0.94 | 5.4e-07 | 5.4e-07 | - |  |
-| mvsanywhere | fp16 | 408.0 / 363.1 | 1.12 | 1.12-1.14 | 438.7 | 4.10 / 3.86 | 767 / 767 | 382 / 382 | 1.00 | 386 / 386 | 2399 / 2790 | 424.4 / 3512.5 | 0.27 / 0.11 | 4.17 / 7.22 | 0 | 0.045 (0.49 % off) | - | slower shipped-slower calls-differ |
-| mvsanywhere | fp32 | 497.9 / 524.3 | 0.95 | 0.74-1.01 | 563.6 | 3.78 / 3.76 | 1407 / 1407 | 636 / 636 | 1.00 | 771 / 771 | 3803 / 4098 | 516.1 / 3601.8 | 0.19 / 0.12 | 3.87 / 6.94 | 0 | 0.00018 | - | calls-differ |
+| mvsanywhere | fp16 | 364.7 / 353.6 | 1.03 | 1.01-1.06 | 372.3 | 0.48 / 3.85 | 752 / 767 | 330 / 382 | 0.87 | 394 / 386 | 1841 / 2408 | 420.9 / 447.8 | 0.39 / 0.13 | 0.56 / 4.00 | - | 0.12 (2.5 % off) | 1.92e-05 / 3.24e-05 (0.001) | shipped-slower |
+| mvsanywhere | fp32 | 421.4 / 440.6 | 0.96 | 0.92-0.98 | 459.4 | 0.55 / 3.96 | 1412 / 1542 | 604 / 771 | 0.78 | 780 / 771 | 3258 / 3764 | 491.1 / 539.3 | 0.64 / 0.17 | 0.67 / 4.13 | - | 7.8e-05 | 1.21e-07 / 1.29e-07 (0.001) |  |
 | nafnet-gopro | fp16 | 196.2 / 250.7 | 0.78 | 0.78-0.78 | 203.3 | 0.24 / 3.13 | 671 / 772 | 538 / 517 | 1.04 | 130 / 255 | 1357 / 2109 | 196.8 / 251.2 | 0.81 / 0.17 | 0.24 / 3.15 | 0.0019 | 1 (0.05 % off) | 0.0125 / 0.0142 (0.018) | heavier |
 | nafnet-gopro | fp32 | 257.3 / 293.7 | 0.88 | 0.85-0.88 | 287.0 | 0.31 / 3.13 | 1169 / 859 | 907 / 475 | 1.91 | 259 / 384 | 2121 / 2678 | 258.1 / 294.3 | 0.27 / 0.17 | 0.31 / 3.16 | 2e-06 | 0.0098 | 6.55e-06 / 3.47e-06 (0.018) | heavier |
 | nafnet-sidd | fp16 | 184.2 / 208.3 | 0.88 | 0.88-0.89 | 185.6 | 0.21 / 2.24 | 658 / 546 | 434 / 324 | 1.33 | 221 / 221 | 1216 / 1728 | 184.7 / 208.5 | 1.20 / 0.22 | 0.21 / 2.27 | 0.00088 | 0.0015 | 0.000206 / 0.000203 (0.0015) | heavier |
@@ -1521,6 +1533,10 @@ hand / graph per cell; `x` = hand / graph; `net rel` = max |hand - graph| / max 
 | resnet18.tv_in1k | fp32 | 3.9 / 4.5 | 0.86 | - | - | 0.03 / 0.48 | 59 / 102 | ~14 / ~58 | 0.26 | 45 / 45 | 371 / 483 | 4.3 / 4.9 | 0.51 / 0.51 | 0.03 / 0.48 | 3.7e-07 | 3.7e-07 | - |  |
 | resnet50.tv2_in1k | fp16 | 6.2 / 6.8 | 0.91 | - | - | 0.02 / 0.92 | 76 / 99 | ~28 / ~50 | 0.56 | 49 / 49 | 443 / 514 | 6.5 / 7.2 | 0.59 / 0.50 | 0.02 / 0.92 | 0.00082 | 0.00082 | - |  |
 | resnet50.tv2_in1k | fp32 | 7.0 / 8.1 | 0.87 | - | - | 0.04 / 0.76 | 147 / 192 | ~50 / ~94 | 0.54 | 97 / 97 | 478 / 601 | 7.4 / 8.5 | 0.55 / 0.51 | 0.04 / 0.76 | 5.5e-07 | 5.5e-07 | - |  |
+| resplat-base-re10k | fp16 | 2939.2 / 4230.3 | 0.69 | 0.67-0.74 | 3336.8 | 3.05 / 16.15 | 2476 / 3042 | 2029 / 2215 | 0.92 | 440 / 827 | 7008 / 7276 | 10894.6 / 12898.3 | 0.75 / 0.55 | 11.67 / 27.72 | - | 2 (1.7 % off) | 0.000861 / 0.00605 (0.01) |  |
+| resplat-base-re10k | fp32 | 4996.5 / 7945.7 | 0.63 | 0.54-0.87 | 5561.4 | 4.47 / 15.56 | 4395 / 4636 | 3526 / 3385 | 1.04 | 863 / 1251 | 10605 / 11064 | 16862.6 / 22708.9 | 1.28 / 0.52 | 16.54 / 29.73 | - | 2 (0.0013 % off) | 2.86e-06 / 2.33e-06 (0.01) | heavier |
+| resplat-small-dl3dv | fp16 | 711.7 / 1036.6 | 0.69 | 0.64-0.73 | 752.6 | 0.76 / 8.36 | 699 / 941 | 537 / 712 | 0.75 | 151 / 228 | 3178 / 3626 | 1572.6 / 1891.7 | 0.29 / 0.44 | 1.61 / 9.30 | - | 2 (14 % off) | 0.00071 / 0.00425 (0.01) |  |
+| resplat-small-dl3dv | fp32 | 819.5 / 1094.3 | 0.75 | 0.72-0.78 | 890.4 | 0.95 / 7.70 | 1174 / 1644 | 867 / 1270 | 0.68 | 297 / 375 | 4299 / 4424 | 1834.2 / 2208.2 | 0.56 / 0.46 | 2.10 / 8.79 | - | 1.9 (0.0093 % off) | 7.94e-07 / 7.81e-07 (0.01) |  |
 | retinaface-mobilenet0.25 | fp16 | 10.6 / 11.9 | 0.89 | - | - | 0.04 / 1.07 | 92 / 178 | ~91 / ~177 | 0.52 | 1 / 1 | 493 / 618 | 15.5 / 17.2 | 0.04 / 0.12 | 0.06 / 1.07 | 0.0077 | empty | - |  |
 | retinaface-mobilenet0.25 | fp32 | 12.9 / 14.7 | 0.88 | - | - | 0.05 / 1.05 | 136 / 180 | ~134 / ~178 | 0.76 | 2 / 2 | 598 / 813 | 18.1 / 20.1 | 0.04 / 0.11 | 0.06 / 1.05 | 3.7e-06 | empty | - |  |
 | retinaface-resnet50 | fp16 | 120.2 / 133.0 | 0.90 | 0.90-0.91 | 125.5 | 0.33 / 1.40 | 473 / 372 | 397 / 320 | 1.24 | 52 / 52 | 1508 / 1677 | 125.8 / 140.1 | 0.08 / 0.24 | 0.34 / 1.42 | 0.014 (0.0017 % off) | empty | - | heavier |
@@ -1627,14 +1643,14 @@ hand / graph per cell; `x` = hand / graph; `net rel` = max |hand - graph| / max 
 | rtmw-x | fp32 | 203.3 / 234.5 | 0.87 | 0.86-0.87 | 209.3 | 0.23 / 1.82 | 968 / 830 | 608 / 479 | 1.27 | 351 / 351 | 2326 / 2982 | 212.4 / 245.8 | 0.34 / 0.18 | 0.24 / 1.87 | - | 5.9e-06 (2 keys differ) | - | heavier calls-differ |
 | rtmw-x-384 | fp16 | 350.0 / 414.6 | 0.84 | - | - | 0.37 / 2.04 | 668 / 773 | ~449 / ~557 | 0.81 | 220 / 216 | 2522 / 3075 | 368.7 / 425.3 | 0.41 / 0.18 | 0.39 / 2.06 | - | 0.2 (5.8 % off) (2 keys differ) | - | calls-differ |
 | rtmw-x-384 | fp32 | 422.1 / 484.6 | 0.87 | 0.86-0.88 | 435.1 | 0.46 / 2.11 | 1174 / 1093 | 804 / 741 | 1.08 | 352 / 352 | 3744 / 3938 | 442.4 / 507.4 | 0.54 / 0.18 | 0.48 / 2.17 | - | 1.3e-05 (2 keys differ) | - | heavier calls-differ |
-| sam-hq-vit-b | fp16 | 309.0 / 397.2 | 0.78 | 0.77-0.79 | 309.9 | 0.33 / 2.63 | 622 / 539 | 432 / 358 | 1.21 | 179 / 181 | 1614 / 1770 | 365.5 / 449.3 | 0.54 / 0.06 | 0.50 / 2.78 | 0.0047 | 1 (0.39 % off) | - | heavier |
-| sam-hq-vit-b | fp32 | 370.9 / 484.5 | 0.77 | - | - | 0.40 / 2.29 | 879 / 1066 | ~524 / ~704 | 0.75 | 354 / 362 | 2088 / 2561 | 418.1 / 536.4 | 0.14 / 0.05 | 0.47 / 2.35 | 6.7e-06 | 1 (0.00081 % off) | - |  |
+| sam-hq-vit-b | fp16 | 310.8 / 391.4 | 0.79 | 0.79-0.80 | 335.4 | 0.35 / 2.17 | 436 / 539 | 174 / 358 | 0.49 | 250 / 181 | 1133 / 1774 | 328.8 / 440.8 | 0.06 / 0.06 | 0.39 / 2.27 | 0.0044 | 1 (0.066 % off) | 0.000347 / 0.00109 (0.0019) |  |
+| sam-hq-vit-b | fp32 | 382.9 / 485.5 | 0.79 | 0.78-0.79 | 434.8 | 0.43 / 2.24 | 750 / 1066 | 314 / 704 | 0.45 | 424 / 362 | 1494 / 2570 | 400.9 / 532.8 | 0.07 / 0.06 | 0.46 / 2.34 | 6.7e-06 | 1 (0.00045 % off) | 1.97e-05 / 3.25e-05 (0.0019) |  |
 | sam-hq-vit-h | fp16 | 1559.6 / 1733.7 | 0.90 | 0.85-0.93 | 1550.7 | 1.71 / 6.04 | 1762 / 1627 | 523 / 398 | 1.31 | 1227 / 1228 | 2846 / 3092 | 1638.3 / 1811.6 | 5.31 / 0.15 | 1.98 / 6.77 | 0.0054 | 1 (0.0083 % off) | - | heavier |
 | sam-hq-vit-h | fp32 | 1881.1 / 2133.4 | 0.88 | - | - | 1.96 / 5.79 | 3059 / 3242 | ~611 / ~785 | 0.78 | 2449 / 2458 | 4438 / 5463 | 1947.3 / 2149.4 | 0.96 / 0.09 | 2.30 / 6.05 | 4.2e-06 | 2.8e-06 | - |  |
 | sam-hq-vit-l | fp16 | 825.2 / 943.6 | 0.87 | 0.87-0.88 | 825.3 | 0.91 / 3.90 | 1119 / 985 | 510 / 386 | 1.32 | 597 / 599 | 2140 / 2219 | 875.1 / 993.8 | 1.40 / 0.09 | 1.10 / 4.07 | 0.0029 | 1 (0.0052 % off) | - | heavier |
 | sam-hq-vit-l | fp32 | 976.4 / 1120.5 | 0.87 | - | - | 1.01 / 3.87 | 1778 / 1953 | ~588 / ~754 | 0.78 | 1190 / 1199 | 2952 / 3612 | 1027.3 / 1167.4 | 0.32 / 0.07 | 1.09 / 3.95 | 3.5e-06 | 4.2e-06 | - |  |
-| sam-vit-b | fp16 | 299.4 / 385.9 | 0.78 | 0.77-0.78 | 299.0 | 0.32 / 2.45 | 613 / 531 | 426 / 352 | 1.21 | 175 / 179 | 1224 / 1334 | 324.3 / 410.1 | 0.51 / 0.06 | 0.39 / 2.51 | 0.0047 | 1 (0.015 % off) | - | heavier |
-| sam-vit-b | fp32 | 365.7 / 480.0 | 0.76 | - | - | 0.40 / 2.21 | 865 / 1050 | ~514 / ~692 | 0.74 | 351 / 359 | 1707 / 2118 | 389.8 / 505.0 | 0.14 / 0.05 | 0.43 / 2.23 | 6.7e-06 | 1 (0.00057 % off) | - |  |
+| sam-vit-b | fp16 | 306.2 / 383.4 | 0.80 | 0.80-0.80 | 328.3 | 0.35 / 2.10 | 416 / 531 | 174 / 352 | 0.49 | 230 / 179 | 1062 / 1342 | 318.2 / 405.8 | 0.06 / 0.05 | 0.37 / 2.15 | 0.0044 | 1 (0.016 % off) | 0.000118 / 0.000565 (0.0021) |  |
+| sam-vit-b | fp32 | 378.0 / 479.2 | 0.79 | 0.79-0.79 | 427.5 | 0.42 / 2.18 | 730 / 1050 | 314 / 692 | 0.45 | 404 / 359 | 1434 / 2126 | 390.6 / 501.3 | 0.29 / 0.05 | 0.45 / 2.24 | 6.7e-06 | 1 (0.00012 % off) | 3.8e-06 / 1.2e-05 (0.0021) |  |
 | sam-vit-h | fp16 | 1533.7 / 1698.2 | 0.90 | 0.90-0.91 | 1540.5 | 1.89 / 5.90 | 1745 / 1614 | 512 / 388 | 1.32 | 1222 / 1226 | 2546 / 2731 | 1558.6 / 1723.5 | 5.07 / 0.14 | 2.19 / 6.55 | 0.0054 | 1 (0.013 % off) | - | heavier |
 | sam-vit-h | fp32 | 1873.2 / 2106.1 | 0.89 | - | - | 2.26 / 5.74 | 3034 / 3210 | ~591 / ~758 | 0.78 | 2443 / 2452 | 4095 / 5081 | 1905.9 / 2109.5 | 1.39 / 0.14 | 2.31 / 5.79 | 4.2e-06 | 1 (3e-05 % off) | - |  |
 | sam-vit-l | fp16 | 815.6 / 936.1 | 0.87 | 0.87-0.87 | 816.4 | 0.91 / 4.04 | 1107 / 975 | 502 / 378 | 1.33 | 593 / 597 | 1822 / 1911 | 840.1 / 962.5 | 1.43 / 0.08 | 1.00 / 4.12 | 0.0029 | 1 (0.00033 % off) | - | heavier |
@@ -1815,10 +1831,3 @@ hand / graph per cell; `x` = hand / graph; `net rel` = max |hand - graph| / max 
 | yunet-n | fp32 | 12.3 / 15.4 | 0.80 | 0.76-0.87 | 16.5 | 0.41 / 1.12 | 367 / 271 | 343 / 271 | 1.26 | 0 / 0 | 772 / 750 | 17.4 / 20.3 | 0.05 / 0.13 | 0.42 / 1.14 | 1.1e-06 | empty | - | heavier |
 | yunet-s | fp16 | 8.5 / 10.1 | 0.83 | - | - | 0.04 / 1.00 | 175 / 211 | ~175 / ~211 | 0.83 | 0 / 0 | 546 / 703 | 13.2 / 14.2 | 0.05 / 0.09 | 0.05 / 1.01 | 0.0021 | empty | - |  |
 | yunet-s | fp32 | 11.6 / 14.1 | 0.83 | 0.75-1.04 | 14.4 | 0.09 / 1.10 | 303 / 271 | 279 / 271 | 1.03 | 0 / 0 | 704 / 782 | 16.2 / 19.9 | 0.05 / 0.11 | 0.10 / 1.12 | 1.1e-06 | empty | - | heavier |
-
-Not measured (one arm failed):
-
-- resplat-base-re10k float16: graph: UnsupportedOp: no MLX mapping for fastforks.resplat_knn.default
-- resplat-base-re10k float32: graph: UnsupportedOp: no MLX mapping for fastforks.resplat_knn.default
-- resplat-small-dl3dv float16: graph: UnsupportedOp: no MLX mapping for fastforks.resplat_knn.default
-- resplat-small-dl3dv float32: graph: UnsupportedOp: no MLX mapping for fastforks.resplat_knn.default

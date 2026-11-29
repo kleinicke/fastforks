@@ -624,13 +624,13 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|
-| [`resplat-base-re10k`](../models/multiview.md#resplat) | 19441 | 14649 | 5639 |
+| [`resplat-base-re10k`](../models/multiview.md#resplat) | 19324 | 11168 | 5274 |
 
 ### Multiview, synthetic, 256x448
 
 | model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|
-| [`resplat-small-dl3dv`](../models/multiview.md#resplat) | 2804 | 2113 | 1760 |
+| [`resplat-small-dl3dv`](../models/multiview.md#resplat) | 2155 | 1725 | 1461 |
 
 ### Multiview, synthetic, 336x518
 
