@@ -332,8 +332,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`ben2`](../models/matting.md#ben2) | 1004 | 806 | unsupported | – | – | 2345 | – |
 | [`birefnet`](../models/matting.md#birefnet) | 975 | 877 | unsupported | – | – | 1668 | – |
 | [`birefnet-lite`](../models/matting.md#birefnet) | 351 | 274 | unsupported | – | – | 1027 | – |
-| [`inspyrenet`](../models/matting.md#inspyrenet) | 1121 | 679 | unsupported | – | – | 1741 | – |
-| [`inspyrenet-fast`](../models/matting.md#inspyrenet) | 129 | 95.6 | – | – | – | 1060 | – |
+| [`inspyrenet`](../models/matting.md#inspyrenet) | 763 | 618 | unsupported | – | – | 1208 | – |
+| [`inspyrenet-fast`](../models/matting.md#inspyrenet) | 114 | 102 | – | – | – | 889 | – |
 | [`isnet`](../models/matting.md#isnet) | 156 | 118 | 153 | 106 | 1.1x | 1005 | 1118 |
 | [`isnet-general-use`](../models/matting.md#isnet) | 153 | 129 | 167 | 96.8 | 1.3x | 1016 | 1168 |
 | [`matanyone`](../models/matting.md#matanyone) | 4891 | 3513 | unsupported | – | – | 3562 | – |

@@ -3,7 +3,7 @@ name = "InSPyReNet"
 summary = "InSPyReNet (Kim et al., ACCV 2022): salient object detection with an inverse saliency pyramid: a Swin-B encoder, pyramid attention context modules and scale-invariant context attention that reconstruct the saliency map from a coarse map plus Laplacian residuals. The `transparent-background` models ComfyUI's InSPyReNet nodes run: `inspyrenet` (base, 1024 x 1024) and `inspyrenet-fast` (384 x 384), both trained on the authors' extra-data mix (Plus Ultra)."
 tier = "experimental"
 outputs = ["alpha"]
-uses = ["cnn_kernels", "cuda_graphs", "mlx_wrap", "swin_v1"]  # fastforks.shared modules this family imports
+uses = ["cnn_kernels", "cspnext", "cuda_graphs", "mlx_matting", "mlx_port", "mlx_rsu", "mlx_swin_net", "mlx_wrap", "swin_v1"]  # fastforks.shared modules this family imports
 limitations = ["On Linux CUDA, the base 1024 × 1024 network runs eagerly by default. Set `cuda_graph_policy=\"on\"` to enable graph replay or `\"off\"` to disable it for either variant."]
 
 [upstream]

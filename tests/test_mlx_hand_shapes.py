@@ -96,6 +96,7 @@ SHAPES = [
     Shape("romav1", (237, 331), tol=3e-2),  # argmax flips on noise pixels: a few certainty values differ
     Shape("clipseg", (251, 333), batch=False, options=(("text", "a pattern"),)),  # a text prompt call takes one image
     Shape("insid3-vitl16", (251, 333), batch=False),  # in-context: one target image, the references are the options
+    Shape("inspyrenet-fast", (251, 333)),
 ]
 
 

@@ -311,8 +311,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`ben2`](models/matting.md#ben2) | 1148 ms · portable fp32 | 806 ms · portable fp16 |
 | [`birefnet`](models/matting.md#birefnet) | 1152 ms · portable fp16 | 877 ms · portable fp16 |
 | [`birefnet-lite`](models/matting.md#birefnet) | 474 ms · portable fp32 | 274 ms · portable fp16 |
-| [`inspyrenet`](models/matting.md#inspyrenet) | 702 ms · portable fp16 | 679 ms · portable fp16 |
-| [`inspyrenet-fast`](models/matting.md#inspyrenet) | 145 ms · portable fp16 | 95.6 ms · portable fp16 |
+| [`inspyrenet`](models/matting.md#inspyrenet) | 702 ms · portable fp16 | 618 ms · portable fp16 |
+| [`inspyrenet-fast`](models/matting.md#inspyrenet) | 145 ms · portable fp16 | 102 ms · portable fp16 |
 | [`isnet`](models/matting.md#isnet) | 129 ms · portable fp16 | 106 ms · kernels fp16 |
 | [`isnet-general-use`](models/matting.md#isnet) | 130 ms · portable fp16 | 96.8 ms · kernels fp16 |
 | [`matanyone`](models/matting.md#matanyone) | 3091 ms · portable fp16 | 3513 ms · portable fp16 |
