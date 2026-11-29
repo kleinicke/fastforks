@@ -54,6 +54,7 @@ SHAPES = [
     Shape("lingbot-depth-dc", (251, 333)),
     Shape("any2full-s", (251, 333)),
     Shape("omni-dc", (251, 333)),
+    Shape("unidepth-v2-vitl14", (251, 333)),
     Shape("pointdit-b-512", (251, 333)),
     Shape("midas-dpt-beit-large-512", (251, 333)),
     Shape("marigold-depth-v1-1", (251, 333)),

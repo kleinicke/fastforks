@@ -415,6 +415,12 @@ class DepthModel(core.Model):
         if not bool(cameras.valid(host, "intrinsics")):
             msg = f"intrinsics: {cameras.problem(host, 'intrinsics')}"
             raise InputError(msg)
+        return self._own_matrices(k, given)
+
+    def _own_matrices(self, k: torch.Tensor, given: torch.Tensor) -> torch.Tensor:
+        """The validated matrices on the model's device (NumPy for an array runner such as MLX), owned by the result."""
+        if self._device is arrays.HOST:
+            return cast("torch.Tensor", k.numpy().copy())
         k = k.to(self._device).contiguous()
         return k.clone() if k.data_ptr() == given.data_ptr() else k  # the result owns its matrices (9 floats each)
 
