@@ -607,7 +607,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 ## Retrieval
 
-6 models; size 480x640.
+11 models; size 480x640.
 
 - Fastest: [`boq-dinov2`](models/retrieval.md#boq) (2.8 ms).
 - Fastest commercially usable: [`boq-dinov2`](models/retrieval.md#boq) (2.8 ms).
@@ -618,8 +618,13 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`lvface-t`](models/retrieval.md#lvface) | no | 8.6 (480x640) | 3.9 | – | – | – |
 | [`lvface-s`](models/retrieval.md#lvface) | no | 8.8 (480x640) | 4.1 | – | – | – |
 | [`megaloc`](models/retrieval.md#megaloc) | yes | 9.7 (480x640) | 5.3 | 4.3 | 2.3x vs original (480x640) | 485 |
+| [`clip-b16-openai-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 5.1 (480x640) | 4.3 | – | – | – |
+| [`siglip2-b16-256-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 5.5 (480x640) | 5.0 | – | – | – |
+| [`clip-b32-openai-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 6.3 (480x640) | 5.7 | – | – | – |
 | [`lvface-b`](models/retrieval.md#lvface) | no | 17.1 (480x640) | 6.5 | – | – | – |
 | [`lvface-l`](models/retrieval.md#lvface) | no | 17.4 (480x640) | 6.9 | – | – | – |
+| [`clip-l14-openai-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 8.8 (480x640) | 7.9 | – | – | – |
+| [`siglip2-l16-256-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 9.0 (480x640) | 8.3 | – | – | – |
 
 ## Calibration
 
