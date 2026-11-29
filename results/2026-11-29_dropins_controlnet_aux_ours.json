@@ -1,0 +1,46 @@
+{
+ "HEDdetector": {
+  "ms": 6.8,
+  "peak_mib": 344
+ },
+ "MLSDdetector": {
+  "ms": 8.3,
+  "peak_mib": 354
+ },
+ "TEEDdetector": {
+  "ms": 4.7,
+  "peak_mib": 310
+ },
+ "AnylineDetector": {
+  "ms": 20.5,
+  "peak_mib": 792
+ },
+ "MidasDetector": {
+  "ms": 50.8,
+  "peak_mib": 1318
+ },
+ "ZoeDetector": {
+  "ms": 147.5,
+  "peak_mib": 2988
+ },
+ "LineartDetector": {
+  "ms": 8.1,
+  "peak_mib": 492
+ },
+ "LineartAnimeDetector": {
+  "ms": 6.7,
+  "peak_mib": 536
+ },
+ "PidiNetDetector": {
+  "ms": 9.8,
+  "peak_mib": 618
+ },
+ "OpenposeDetector": {
+  "ms": 13.9,
+  "peak_mib": 780
+ },
+ "DWposeDetector": {
+  "ms": 13.9,
+  "peak_mib": 804
+ }
+}
