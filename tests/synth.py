@@ -67,6 +67,19 @@ def prompts() -> dict[str, dict[str, object]]:
     }
 
 
+def texts() -> list[str]:
+    """Fixed texts of an image-text retrieval golden: related and unrelated to `tools/golden/image_text.py`'s photo,
+    mixed case, German (SigLIP 2 is multilingual), empty, and one past the 77-token CLIP context."""
+    return [
+        "a photo of an astronaut",
+        "A Photo of a CAT, on a Sofa!",
+        "a photo of a dog",
+        "Ein Foto eines Astronauten",
+        "",
+        "a photo of an astronaut " * 40,
+    ]
+
+
 def clip(n: int = 6, h: int = 100, w: int = 150) -> list[np.ndarray]:
     """Frames of a video-tracking golden: an orange disk (radius 18 px) moving right / down over `image()` darkened.
 

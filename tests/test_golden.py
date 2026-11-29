@@ -62,7 +62,7 @@ from fastforks._core.preprocess import resize_crop, scale
 from fastforks._core.tasks import spec
 from fastforks.kernels import cudnn_hacc
 from fastforks.promptable_segmentation._api import _normalised
-from synth import clip, clip_prompts, concepts, image, pair, prompt_kwargs, prompts, scene, size
+from synth import clip, clip_prompts, concepts, image, pair, prompt_kwargs, prompts, scene, size, texts
 
 FAMILIES = goldens.load_all(registry.TASKS)
 GOLDEN = {ref: e for fam in FAMILIES.values() for ref, e in fam["refs"].items()}
@@ -392,6 +392,8 @@ def forward(m: Any, ref: str, want: dict[str, np.ndarray] | None) -> tuple[dict[
     elif task == "retrieval":
         r = m(img)
         maps = {"descriptor": r.descriptor}
+        if m._runner.text:
+            maps["text"] = m.encode_text(texts())
     elif task == "calibration":
         r = m(img)
         maps = {k: getattr(r, k) for k in spec(task).standard if getattr(r, k) is not None}
