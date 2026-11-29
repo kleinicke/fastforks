@@ -124,6 +124,16 @@ SHAPES = [
     Shape("anysplat", (237, 331), batch=False, views=3, load=(("voxel_size", 0.0),)),
     # four views at an odd size (network size 240 x 336): more than 3 views, so each matches its 2 nearest cameras
     Shape("depthsplat-small-re10k", (237, 331), batch=False, views=4),
+    # three views at an odd size (network size 464 x 640 for the 640 long side, outputs back to 237 x 331); the
+    # heuristic depth range and a refinement pass (the lazy quantiles) run in both arms. tol 1e-2: the random bench
+    # image's sky probabilities are all near 0 (largest 0.026), so the relative scale is tiny (absolute diff 1.6e-4)
+    Shape("mvsanywhere", (237, 331), batch=False, views=3, tol=1e-2),
+    # two views (one source) at a tiny odd size (the 16-multiple floor of the network size)
+    Shape("mvsanywhere", (61, 83), batch=False, views=2, tol=1e-2),
+    # five views, long side 160 and two refinement passes (a different count of sources and steps than the bench)
+    Shape(
+        "mvsanywhere", (200, 301), batch=False, views=5, tol=1e-2, load=(("long_side", 160), ("refinement_steps", 2))
+    ),
     Shape("locotrack-b", (251, 333), batch=False, tol=2e-2),  # one video per call; the tracks amplify float noise
     Shape("locotrack-s", (251, 333), batch=False, tol=2e-2),
     Shape("tapnext", (251, 333), batch=False, tol=2e-2),  # one video per call; the tracks amplify float noise

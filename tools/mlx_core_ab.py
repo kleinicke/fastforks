@@ -160,6 +160,16 @@ SCOPE = {
     "mobile_sam": (("MlxEncoder", "__call__"),),  # the TinyViT encoder (the graph port: no prompt encoder / decoder)
     "sam": (("MlxSamEncoder", "__call__"),),  # the encoder (SAM-HQ: with its HQ feature)
     "sam_hq": (("MlxSamEncoder", "__call__"),),
+    # the parts the graph port translated: the matching stem (`_prepare`), the image ViT, the cost volume (kernel and
+    # MLP terms), the cost-volume encoder and the DPT decoders; not the host geometry, the depth-range refinement or
+    # the output resizes (the graph arm's runner does those outside its timed calls)
+    "mvsanywhere": (
+        ("MlxMvsAnywhere", "_prepare"),
+        ("MlxMvsAnywhere", "_encode_image"),
+        ("MlxMvsAnywhere", "_cost_volume"),
+        ("MlxMvsAnywhere", "_cv_encoder"),
+        ("_Dpt", "__call__"),
+    ),
 }
 
 

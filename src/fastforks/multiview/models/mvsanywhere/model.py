@@ -12,12 +12,15 @@ The forward pass is ours (`fast.py`), with upstream's maths and weights: the ViT
 heads run as upstream modules; the cost volume evaluates the per-sample MLP for all views and a chunk of depth planes
 at once (biases folded into the GEMMs), instead of upstream's per-plane loop. Only the scale-0 depth and sky heads run
 (the others are not used at inference).
+
+On Apple MLX (`RUNNERS["portable_mlx"]`) the whole call is `mlx_net` (hand-written, no torch and no exported graph);
+the exported-graph port it replaced stays in `GRAPH_RUNNERS` (`FASTFORKS_MLX_GRAPH=1`, the A/B tool's baseline).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import torch
 import torch.nn.functional as F
@@ -110,17 +113,22 @@ class Net(nn.Module):
 
     def load(self, ctx: Context, *, assign: bool = False) -> None:
         """Load weights from the Lightning checkpoint while skipping its pickled options."""
-        sd = ctx.state_dict(
-            key="state_dict",
-            strip="",
-            extra={("mvsanywhere.options", "Options"): Inert, ("mvsanywhere.options", "DataOptions"): Inert},
-        )
-        theirs = {v: k for k, v in _PREFIXES.items()}
-        own = {}
-        for k, t in sd.items():
-            prefix = next((p for p in theirs if k.startswith(p)), None)
-            own[theirs[prefix] + k[len(prefix) :] if prefix else k] = t
-        load_strict(self, own, "MVSAnywhere checkpoint", unused=_UNUSED, assign=assign)
+        load_strict(self, own_state(ctx), "MVSAnywhere checkpoint", unused=_UNUSED, assign=assign)
+
+
+def own_state(ctx: Context) -> dict[str, torch.Tensor]:
+    """The Lightning checkpoint's tensors under our module names (its pickled options skipped)."""
+    sd = ctx.state_dict(
+        key="state_dict",
+        strip="",
+        extra={("mvsanywhere.options", "Options"): Inert, ("mvsanywhere.options", "DataOptions"): Inert},
+    )
+    theirs = {v: k for k, v in _PREFIXES.items()}
+    own = {}
+    for k, t in sd.items():
+        prefix = next((p for p in theirs if k.startswith(p)), None)
+        own[theirs[prefix] + k[len(prefix) :] if prefix else k] = t
+    return own
 
 
 def _net(ctx: Context, *, assign: bool = False) -> Net:
@@ -709,11 +717,84 @@ class MlxPortable(_MlxBase):  # ty: ignore[unsupported-base]
         return self.cv_kernel(cur, src, g, rng, planes(rng))
 
 
+class _MlxPortable(Runner):
+    """Apple MLX: the network written in MLX operations and a Metal cost-volume kernel (`mlx_net`)."""
+
+    intrinsics = "required"
+    cam_to_world = "required"
+    depth_range = "optional"
+    per_view = False
+    min_views = 2
+    batch = None
+    Params = Params
+    dtypes = ("float32", "float16")
+    module = Runner.module  # the MLX network is not exportable
+    CACHE_MB: ClassVar[dict[str, int]] = {"*": 128}  # the buffer cache this mode asks for, by variant ('*': all)
+
+    def __init__(self, ctx: Context) -> None:
+        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
+        super().__init__(ctx)
+        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        self.mlx = mlx_port.recorded(
+            ctx,
+            mlx_net.LAYOUT,
+            lambda sd: mlx_net.MlxMvsAnywhere(sd, ctx.dtype),
+            real=lambda: own_state(ctx),
+            skeleton=lambda: own_state(ctx),  # the memory-mapped checkpoint (shapes only are used)
+            sources=mlx_net.SOURCES,
+        )
+        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
+            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
+
+            request_cache(self, mb)
+
+    def scene(
+        self,
+        images: torch.Tensor,
+        intrinsics: torch.Tensor | None,
+        cam_to_world: torch.Tensor | None,
+        depth_range: torch.Tensor | None,
+    ) -> Callable[[torch.Tensor | None], dict[str, torch.Tensor]]:
+        """See `Runner.scene`: the matching features of every view once, the rest per reference."""
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        k, c2w = _Base._required(intrinsics, cam_to_world)  # noqa: SLF001
+        rng = None if depth_range is None else depth_range.float().reshape(-1)[:2].numpy()
+        predict = self.mlx.scene(
+            to_mx(images.float()),
+            k.float().numpy(),
+            c2w.double().numpy(),
+            rng,
+            long_side=self.ctx.params.long_side,
+            refinement_steps=self.ctx.params.refinement_steps,
+        )
+
+        def run(order: torch.Tensor | None) -> dict[str, torch.Tensor]:
+            out = predict(None if order is None else [int(i) for i in order.tolist()])
+            return {n: (to_torch(a).bool() if n == "mask" else to_torch(a)) for n, a in out.items()}
+
+        return run
+
+    def __call__(
+        self,
+        images: torch.Tensor,
+        intrinsics: torch.Tensor | None,
+        cam_to_world: torch.Tensor | None,
+        depth_range: torch.Tensor | None,
+    ) -> dict[str, torch.Tensor]:
+        """Depth of the reference view (`images[0]`)."""
+        return self.scene(images, intrinsics, cam_to_world, depth_range)(None)
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": MlxPortable,
+    "portable_mlx": _MlxPortable,
 }
 
-# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported graphs with the torch cost volume
-GRAPH_RUNNERS = {"portable_mlx": _MlxBase}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the graph port the hand-written network replaced
+# (the exported ViTs / conv nets / heads with the Metal cost volume)
+GRAPH_RUNNERS = {"portable_mlx": MlxPortable}
