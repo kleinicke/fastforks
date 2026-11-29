@@ -39,7 +39,7 @@ mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
 kernels = ["monster_gwc", "igev", "cutlass_conv", "cudnn_hacc", "fastbb"]
-mlx_kernels = ["conv_mlx"]
+mlx_kernels = ["graph_mlx"]  # the network written in MLX (`shared.mlx_rt_monster`, both modes); the group-wise correlation volume, warps and lookups Metal kernels; Winograd convs gain nothing on it (fp16 612 ms either way)
 mlx_dtypes = ["float32", "float16"]
 # Kernels: the portable fp16 path with the ViT-S as the fp16 DINOv2 of fastforks.shared.depth_anything_v2 and every other
 # conv on the fp16-accumulate cuDNN / CUTLASS kernels (fastforks.shared.cnn_kernels, BN / activation in the epilogue).

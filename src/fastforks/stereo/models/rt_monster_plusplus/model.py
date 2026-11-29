@@ -179,7 +179,12 @@ RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=128),
-    "kernels_mlx": mlx_wrap.port(_OnePair, whole="disparity"),
+    # the same network: no separate kernels on MLX (Winograd convs gain nothing on it: fp16 994 x 1482 takes 612 ms
+    # with `mg._KERNELS` set and without; the graph port's kernels mode 585-611)
+    "kernels_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=128),
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
-GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OnePair, whole="disparity")}
+GRAPH_RUNNERS = {
+    "portable_mlx": mlx_wrap.port(_OnePair, whole="disparity"),
+    "kernels_mlx": mlx_wrap.port(_OnePair, whole="disparity"),
+}
