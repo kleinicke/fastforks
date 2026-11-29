@@ -74,6 +74,7 @@ SHAPES = [
     Shape("rife-4.25", (247, 331)),
     Shape("ema-vfi-small", (245, 339)),
     Shape("film", (243, 331)),
+    Shape("gimm-vfi-r", (245, 339), tol=2e-2),
     Shape("depth-pro", (251, 333)),
     Shape("anycalib-pinhole", (251, 333)),
     Shape("geocalib-pinhole", (251, 333), tol=5e-2),  # the LM fit amplifies the fp16 field differences

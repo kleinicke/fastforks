@@ -18,7 +18,7 @@ import contextlib
 import math
 from dataclasses import dataclass
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -64,6 +64,7 @@ HYPO_PIXELS = 1 << 19  # the hyponet MLP runs over pixel chunks of this size (it
 # fixed: kernels inputs up to this many pixels (batch x H x W) replay a CUDA graph. They are launch-bound (Windows
 # 480 x 854 308 -> 271 ms); 720 x 1280 gains under 2 % while its capture holds about three eager peaks reserved
 GRAPH_PIXELS = 1 << 19
+CACHE_MB = 512  # fixed: MLX buffer cache asked for (`request_cache`); warm 544 x 960 fp16 x1.12 / x1.06 at 128 / 256
 
 
 @dataclass(frozen=True)
@@ -506,11 +507,17 @@ def _kernels_decoder(m: NewMultiFlowDecoder, *args: torch.Tensor, **kwargs: torc
     return _decoder(m, *args, **kwargs, band_pixels=KERNELS_BAND_PIXELS, fused_warp=True)
 
 
-def _net(ctx: Context) -> GIMMVFI_R:
+def _loaded(ctx: Context) -> GIMMVFI_R:
+    """The checkpoint's network on the CPU in float32, eval mode, without the overrides (`mlx_net.prepare`'s input)."""
     net = GIMMVFI_R(_config())
     sd = ctx.state_dict(key="state_dict")
     check_fits(net.state_dict(), sd, f"{ctx.variant.ref} checkpoint")
     net.load_state_dict(sd)
+    return net.eval()
+
+
+def _net(ctx: Context) -> GIMMVFI_R:
+    net = _loaded(ctx)
     override(net.amt_final_decoder, _decoder)
     override(net.flow_estimator.update_block, _update)
     for m in net.amt_final_decoder.convblock:
@@ -634,8 +641,43 @@ class Kernels(Portable):
         )
 
 
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_forward",)),
-}
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_forward",))}
+"""The graph translation of `Portable` (`FASTFORKS_MLX_GRAPH=1`, `tools/mlx_core_ab.py`)."""
+
+
+class MlxPortable(Runner):
+    """Apple MLX (`device="mlx"`): the network in `mlx.core` operations and Metal kernels (`mlx_net`).
+
+    float32, or float16 features and convolutions with the flows, the warps, the splat and the SIREN in float32 (the
+    SIREN is float32 on purpose: `Portable` runs it in float16). `ds_factor != 1` (a resized flow part) runs the
+    graph translation (`GRAPH_RUNNERS`).
+    """
+
+    dtypes = ("float32", "float16")
+    Params = Params
+
+    def __new__(cls, ctx: Context) -> Runner:
+        """The hand network, or the graph translation for a `ds_factor` other than 1."""
+        if ctx.params.ds_factor != 1:
+            return cast("Runner", GRAPH_RUNNERS["portable_mlx"](ctx))
+        return super().__new__(cls)
+
+    def __init__(self, ctx: Context) -> None:
+        """Convert or read the cached weights and build the MLX network."""
+        super().__init__(ctx)
+        from fastforks._core.mlx import converted, request_cache  # noqa: PLC0415 - needs the mlx extra
+
+        from . import mlx_net  # noqa: PLC0415
+
+        p = converted(ctx, mlx_net.LAYOUT, lambda: mlx_net.prepare(_loaded(ctx)), dtype=ctx.dtype, fp32=mlx_net.fp32)
+        self.net = mlx_net.Net(p, ctx.dtype, ctx.params.iters)
+        request_cache(self, CACHE_MB)
+
+    def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> dict[str, torch.Tensor]:
+        """The frame at `timestep` of a padded batch."""
+        if timestep in (0.0, 1.0):  # as `Portable`
+            return {"frame": (image1 if timestep == 0.0 else image2).clone()}
+        return {"frame": self.net(image1, image2, timestep)}
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": MlxPortable}
