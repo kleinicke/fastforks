@@ -13,7 +13,7 @@ maps, image matching, multi-view scenes, depth completion, structure from motion
 segmentation.
 
 Only models cleared for commercial use (code and weights licence: `yes` in `fastforks info MODEL`) are listed, and no
-node downloads non-commercial weights; a node with no such model (Gaussian splats from photos, Parse clothes / face, Video matte, Volume click segmentation) is not in this pack. A saved
+node downloads non-commercial weights; a node with no such model (Gaussian splats from photos, Parse clothes / face, Verify faces, Video matte, Volume click segmentation) is not in this pack. A saved
 workflow naming another model fails with one sentence: that model is only in the [fastforks](../comfyui) pack, which
 has every model. Each model's licence still applies to your use of it.
 
@@ -234,6 +234,8 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - V-JEPA 2: `vjepa2-vitg-fpc64-256`, `vjepa2-vitl-fpc64-256`
 - **Video features**:
   - V-JEPA 2: `vjepa2-vitg-fpc64-256`, `vjepa2-vitl-fpc64-256`
+- **Text query**:
+  - Image-text embeddings (CLIP, SigLIP 2): `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
 - **Match images**:
   - FlexGlue: `aliked-flexglue`
   - LightGlue: `aliked-lightglue`, `disk-lightglue`
