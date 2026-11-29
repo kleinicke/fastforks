@@ -629,8 +629,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`bootstapir`](models/tracking.md#tapir) | 1704 ms · portable fp32 | 1186 ms · portable fp16 |
 | [`cotracker3-offline`](models/tracking.md#cotracker) | 1528 ms · portable fp32 | 1455 ms · portable fp16 |
 | [`cotracker3-online`](models/tracking.md#cotracker) | 1829 ms · portable fp32 | 1491 ms · portable fp16 |
-| [`locotrack-b`](models/tracking.md#locotrack) | 1786 ms · portable fp32 | 1113 ms · portable fp16 |
-| [`locotrack-s`](models/tracking.md#locotrack) | 1781 ms · portable fp32 | 961 ms · portable fp16 |
+| [`locotrack-b`](models/tracking.md#locotrack) | 1786 ms · portable fp32 | 762 ms · portable fp16 |
+| [`locotrack-s`](models/tracking.md#locotrack) | 1781 ms · portable fp32 | 550 ms · portable fp16 |
 | [`tapir`](models/tracking.md#tapir) | 1356 ms · portable fp32 | 970 ms · portable fp16 |
 | [`tapnext`](models/tracking.md#tapnext) | 5855 ms · portable fp32 | 3724 ms · portable fp16 |
 | [`tapnext-pp`](models/tracking.md#tapnext) | 5610 ms · portable fp32 | 3746 ms · portable fp16 |

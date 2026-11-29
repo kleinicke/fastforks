@@ -2765,7 +2765,8 @@ Tried and dropped:
 
 - bootstapir is still above MPS (1925 against 1743 MB).
 - cotracker3-online and -offline are unchanged (2453 and 3219 MB), pending the MLX post-processing.
-- locotrack-b (1597 against 1470 MB).
+- locotrack-b (1597 against 1470 MB). Resolved (2026-11-29): the hand-written MLX network
+  (`tracking/models/locotrack/mlx_net.py`) peaks at 1200 MB fp16 / 1221 MB fp32 (locotrack-s 1192 / 1216 MB) at 480x854.
 - gimm-vfi-r and film at 1080p were not reached.
 - The timm fix also lowers the MPS rows of the other timm families; only siglip and deit were re-surveyed.
 

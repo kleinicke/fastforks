@@ -111,6 +111,8 @@ SHAPES = [
     Shape("vggt-1b", (237, 331), batch=False, views=3),
     # voxel_size 0: one Gaussian per pixel (the voxel fusion's count can differ by a boundary point between two arms)
     Shape("anysplat", (237, 331), batch=False, views=3, load=(("voxel_size", 0.0),)),
+    Shape("locotrack-b", (251, 333), batch=False, tol=2e-2),  # one video per call; the tracks amplify float noise
+    Shape("locotrack-s", (251, 333), batch=False, tol=2e-2),
 ]
 
 
