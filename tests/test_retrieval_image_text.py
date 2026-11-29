@@ -134,3 +134,14 @@ def test_search_orders_images() -> None:
     assert index[0] == 1
     assert scores.shape == index.shape == (2,)
     assert m.search(["a", "bb"], db, k=1)[1].shape == (2, 1)
+
+
+def test_zero_shot_rejects_a_bare_label_string_and_a_template_without_slot() -> None:
+    m = _model(_Text(sigmoid=False))
+    img = torch.tensor([1.0, 0.0, 0.0]).reshape(1, 3, 1, 1)
+    with pytest.raises(InputError, match="labels must be"):
+        m.zero_shot(img, "cat")  # type: ignore[arg-type]
+    with pytest.raises(InputError, match="labels must be"):
+        m.zero_shot(img, [])
+    with pytest.raises(InputError, match=r"template must contain"):
+        m.zero_shot(img, ["a", "b"], template="a photo")
