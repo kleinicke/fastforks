@@ -1,4 +1,4 @@
-"""The hand-written MLX prompt encoder, mask decoder and mask postprocessing of the SAM families.
+"""The hand-written MLX prompt encoder, mask decoder and mask postprocessing of the SAM families (and SAM's encoder).
 
 Every prompt kind on the hand arm against the graph / PyTorch-decoder arm (`FASTFORKS_MLX_GRAPH=1`), in float32, at an
 odd image size and on a batch of two images, plus the proofs the port rests on: the conversion cache is a replay (a
@@ -22,7 +22,9 @@ pytestmark = [
     pytest.mark.skipif(importlib.util.find_spec("mlx") is None, reason="no mlx"),
 ]
 
-REFS = ["mobile-sam"]
+REFS = ["mobile-sam", "sam-vit-b", "sam-hq-vit-b"]
+# per ref: the family module, and the name its runner builds the upstream network with (patched in the cache test)
+SKELETON = {"mobile-sam": "mobile_sam", "sam-vit-b": "sam", "sam-hq-vit-b": "sam_hq"}
 SIZE = (251, 333)
 _LABELS = 1e-3  # the share of mask pixels that may differ (a logit within float noise of the threshold)
 
@@ -126,28 +128,45 @@ def test_odd_sizes(ref: str, monkeypatch: pytest.MonkeyPatch) -> None:
 def test_cache_hit_reads_no_weight_values(ref: str, tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """A second load replays the conversion cache on a skeleton whose weights are NaN: if any value were read from it
     (a fold, a transpose, a gather outside `derived`), the output would not be finite and bit-equal to the first."""
+    import importlib  # noqa: PLC0415
+
     import torch  # noqa: PLC0415
 
-    from fastforks.promptable_segmentation.models.mobile_sam import model as mod  # noqa: PLC0415
-
+    mod = importlib.import_module(f"fastforks.promptable_segmentation.models.{SKELETON[ref]}.model")
     monkeypatch.setenv("FASTFORKS_CACHE", str(tmp_path))
-    real = mod.Sam
+    name = "build" if hasattr(mod, "build") else "Sam"  # SAM builds its network with a function
+    real = getattr(mod, name)
 
-    class Nan(real):  # type: ignore[valid-type, misc]
-        def __init__(self, *a: Any, **k: Any) -> None:
-            super().__init__(*a, **k)
-            with torch.no_grad():
-                for t in [*self.parameters(), *self.buffers()]:
-                    if t.is_floating_point():
-                        t.fill_(float("nan"))
+    def nan(*a: Any, **k: Any) -> Any:
+        net = real(*a, **k)
+        with torch.no_grad():
+            for t in [*net.parameters(), *net.buffers()]:
+                if t.is_floating_point():
+                    t.fill_(float("nan"))
+        return net
 
     image = _image(0)
     kw = {"input_points": PTS, "input_labels": [[1, 0, 1]]}
     first = _load(ref, monkeypatch)(image, **kw)  # a miss: converts the real weights
     gc.collect()
-    monkeypatch.setattr(mod, "Sam", Nan)
+    monkeypatch.setattr(mod, name, nan)
     second = _load(ref, monkeypatch)(image, **kw)  # a hit: the skeleton is never read
     for k in ("pred_masks", "iou_scores"):
         a, b = getattr(first, k).numpy(), getattr(second, k).numpy()
         assert np.isfinite(b).all(), k
         np.testing.assert_array_equal(a, b)
+
+
+@pytest.mark.parametrize(("side", "length"), [(14, 27), (64, 127), (14, 31), (8, 27), (20, 13), (17, 33)])
+def test_rel_table_matches_get_rel_pos(side: int, length: int) -> None:
+    """The numpy gather behind SAM's relative-position tables, with and without the interpolation of a table of
+    another length (a checkpoint for a different image size), against upstream's `get_rel_pos`."""
+    import torch  # noqa: PLC0415
+
+    from fastforks.promptable_segmentation.models.sam.net.image_encoder import get_rel_pos  # noqa: PLC0415
+    from fastforks.shared.mlx_sam import _rel_table  # noqa: PLC0415
+
+    param = torch.randn(length, 64, generator=torch.Generator().manual_seed(side * 100 + length))
+    np.testing.assert_allclose(
+        _rel_table(param, side), get_rel_pos(side, side, param).numpy(), rtol=0, atol=2e-5
+    )  # torch interpolates in float32

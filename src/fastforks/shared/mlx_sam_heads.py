@@ -50,6 +50,7 @@ __all__ = [
     "linear",
     "postprocess",
     "preprocess_shape",
+    "resize_matrix",
 ]
 
 F32 = mx.float32
@@ -250,8 +251,20 @@ class MlxPrompts:
         return x.reshape(x.shape[0], -1, x.shape[-1])
 
 
+def _maskfeature(seq: Any) -> Callable[[mx.array], mx.array]:
+    """`MaskDecoderHQ.embedding_maskfeature`: `Conv2d 3x3, LayerNorm2d, GELU, Conv2d 3x3`, channels last."""
+    kinds = [type(m).__name__ for m in seq]
+    if kinds != ["Conv2d", "LayerNorm2d", "GELU", "Conv2d"]:
+        msg = f"SAM on MLX: this HQ mask feature head ({kinds}) is not written"
+        raise NotImplementedError(msg)
+    first, norm, second = _conv3(seq[0]), layer_norm(seq[1]), _conv3(seq[3])
+    return lambda x: second(gelu(norm(first(x))))
+
+
 class MlxDecoder:
     """SAM's `MaskDecoder` (or `sam_hq`'s `MaskDecoderHQ`) on MLX, float32."""
+
+    GROUP_BYTES = 192 << 20  # bound of the live float32 maps of one prompt group (the result does not depend on it)
 
     def __init__(self, dec: Any, pe: mx.array) -> None:
         """Copy the decoder's weights; `pe` is the token grid's encoding `[1, h * w, 256]` (`MlxPrompts.dense_pe`)."""
@@ -261,14 +274,19 @@ class MlxDecoder:
                 msg = f"SAM on MLX: a two-way block MLP with {type(blk.mlp.act).__name__} is not written"
                 raise NotImplementedError(msg)
         self.pe = pe
-        self.tokens = mx.concatenate([arr(dec.iou_token.weight), arr(dec.mask_tokens.weight)])  # [1 + 4, 256]
-        self.n_masks = int(dec.num_mask_tokens)
+        self.hq = hasattr(dec, "hf_token")  # sam_hq: one more output token, its own hypernetwork and mask features
+        tokens = [dec.iou_token.weight, dec.mask_tokens.weight, *([dec.hf_token.weight] if self.hq else [])]
+        self.tokens = mx.concatenate([arr(t) for t in tokens])  # [1 + 4 (+ 1), 256]
+        self.n_masks = int(dec.mask_tokens.weight.shape[0])  # SAM's: the single-mask output and the multimask three
         self.layers = [self._layer(layer) for layer in tr.layers]
         self.final = _attention(tr.final_attn_token_to_image)
         self.final_norm = layer_norm(tr.norm_final_attn)
         self.upscale = _upscaler(dec.output_upscaling, "output upscaling")
         self.hyper = [_mlp(m) for m in dec.output_hypernetworks_mlps]
         self.iou = _mlp(dec.iou_prediction_head)
+        if self.hq:
+            self.hq_mlp = _mlp(dec.hf_mlp)
+            self.maskfeature = _maskfeature(dec.embedding_maskfeature)
 
     @staticmethod
     def _layer(blk: Any) -> Callable[[mx.array, mx.array, mx.array, mx.array], tuple[mx.array, mx.array]]:
@@ -324,16 +342,70 @@ class MlxDecoder:
         side = math.isqrt(up.shape[1])
         return (up @ rows.transpose(0, 2, 1)).transpose(0, 2, 1).reshape(p, r, side, side)
 
-    def predict(
-        self, image: mx.array, dense: mx.array, sparse: mx.array | None, p: int, *, multimask: bool
+    def predict(  # noqa: PLR0913 - the prompt encoder's outputs and the options
+        self,
+        image: mx.array,
+        dense: mx.array,
+        sparse: mx.array | None,
+        p: int,
+        *,
+        multimask: bool,
+        hq: mx.array | None = None,
     ) -> tuple[mx.array, mx.array]:
-        """Upstream `MaskDecoder.forward`: logits `[P, M, 4h, 4w]` and predicted IoUs `[P, M]`, M 3 or 1."""
+        """Upstream `MaskDecoder.forward`: logits `[P, M, 4h, 4w]` and predicted IoUs `[P, M]`, M 3 or 1.
+
+        With `sam_hq`'s decoder (`hq`: the image's HQ feature `[1, 4h, 4w, 32]`, `MlxSamEncoder`'s second output) the
+        output is `MaskDecoderHQ.forward`'s with `hq_token_only=False`: M is 1, SAM's chosen mask (the single-mask
+        output, or with `multimask` the best-scored of the three) plus the HQ mask, the score SAM's for it. Prompts
+        run in groups bounded by `GROUP_BYTES` (the HQ mask features of a group are the live maps).
+        """
+        if self.hq != (hq is not None):
+            msg = "SAM on MLX: the HQ feature goes with an HQ decoder, and only with one"
+            raise ValueError(msg)
+        side = 4 * image.shape[1]
+        group = max(1, self.GROUP_BYTES // (4 * side * side * (160 if self.hq else 32)))
+        out: list[tuple[mx.array, mx.array]] = []
+        for start in range(0, p, group):
+            stop = min(p, start + group)
+            d = dense if dense.shape[0] == 1 else dense[start:stop]
+            sp = None if sparse is None else sparse[start:stop]
+            one = self._predict(image, d, sp, stop - start, multimask=multimask, hq=hq)
+            if group < p:
+                mx.eval(*one)  # one group's maps at a time
+            out.append(one)
+        if len(out) == 1:
+            return out[0]
+        return mx.concatenate([m for m, _ in out]), mx.concatenate([i for _, i in out])
+
+    def _predict(  # noqa: PLR0913 - as `predict`
+        self,
+        image: mx.array,
+        dense: mx.array,
+        sparse: mx.array | None,
+        p: int,
+        *,
+        multimask: bool,
+        hq: mx.array | None,
+    ) -> tuple[mx.array, mx.array]:
         up, q, _ = self.run(image, dense, sparse, p)
-        keep = range(1, self.n_masks) if multimask else range(1)
-        tokens = q[:, 1 : 1 + self.n_masks]
-        rows = mx.stack([self.hyper[i](tokens[:, i]) for i in keep], axis=1)  # [P, M, 32]
-        iou = self.iou(q[:, 0])[:, keep.start : keep.stop]
-        return self.masks(up, rows), iou
+        tokens = q[:, 1 : 1 + self.n_masks + self.hq]
+        if hq is None:
+            keep = range(1, self.n_masks) if multimask else range(1)
+            rows = mx.stack([self.hyper[i](tokens[:, i]) for i in keep], axis=1)  # [P, M, 32]
+            iou = self.iou(q[:, 0])[:, keep.start : keep.stop]
+            return self.masks(up, rows), iou
+        scores = self.iou(q[:, 0])[:, : self.n_masks]  # SAM's four
+        if multimask:  # the best of the three candidates: its hypernetwork row only
+            rows = mx.stack([self.hyper[i](tokens[:, i]) for i in range(1, self.n_masks)], axis=1)  # [P, 3, 32]
+            best = mx.argmax(scores[:, 1:], axis=1)
+            row = mx.take_along_axis(rows, best[:, None, None], axis=1)
+            iou = mx.take_along_axis(scores[:, 1:], best[:, None], axis=1)
+        else:
+            row, iou = self.hyper[0](tokens[:, 0])[:, None], scores[:, :1]
+        side = math.isqrt(up.shape[1])
+        feature = self.maskfeature(up.reshape(p, side, side, -1)) + hq  # [P, 4h, 4w, 32]
+        row_hq = self.hq_mlp(tokens[:, -1])[:, None]
+        return self.masks(up, row) + self.masks(feature.reshape(p, side * side, -1), row_hq), iou
 
 
 def preprocess_shape(h: int, w: int, long_side: int) -> tuple[int, int]:
@@ -342,7 +414,7 @@ def preprocess_shape(h: int, w: int, long_side: int) -> tuple[int, int]:
     return int(h * s + 0.5), int(w * s + 0.5)
 
 
-def _bilinear(n_in: int, n_out: int) -> np.ndarray:
+def resize_matrix(n_in: int, n_out: int) -> np.ndarray:
     """`F.interpolate(mode="bilinear", align_corners=False)` along one axis as a matrix `[n_out, n_in]` (float64)."""
     dst = np.arange(n_out)
     src = np.maximum((dst + 0.5) * (n_in / n_out) - 0.5, 0.0)
@@ -359,9 +431,9 @@ def _bilinear(n_in: int, n_out: int) -> np.ndarray:
 def _resize_matrices(low: int, side: int, size: tuple[int, int]) -> tuple[mx.array, mx.array]:
     """`Sam.postprocess_masks` along y and x: `[H, low]` and `[W, low]` (resize to `side`, crop, resize)."""
     nh, nw = preprocess_shape(*size, side)
-    up = _bilinear(low, side)
-    a = _bilinear(nh, size[0]) @ up[:nh]
-    b = _bilinear(nw, size[1]) @ up[:nw]
+    up = resize_matrix(low, side)
+    a = resize_matrix(nh, size[0]) @ up[:nh]
+    b = resize_matrix(nw, size[1]) @ up[:nw]
     out = mx.array(a.astype(np.float32)), mx.array(b.astype(np.float32))
     mx.eval(*out)
     return out

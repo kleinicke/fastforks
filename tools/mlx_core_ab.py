@@ -158,6 +158,8 @@ SCOPE = {
     "loftr": (("MlxLoFTR", "_dense"),),
     "grounding_dino": (("Network", "image"),),  # the graph port's `image` (the text tower: once per query list)
     "mobile_sam": (("MlxEncoder", "__call__"),),  # the TinyViT encoder (the graph port: no prompt encoder / decoder)
+    "sam": (("MlxSamEncoder", "__call__"),),  # the encoder (SAM-HQ: with its HQ feature)
+    "sam_hq": (("MlxSamEncoder", "__call__"),),
 }
 
 

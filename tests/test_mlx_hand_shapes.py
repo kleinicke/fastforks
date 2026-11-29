@@ -136,6 +136,8 @@ SHAPES = [
     Shape("cotracker3-offline", (251, 333), batch=False, tol=2e-2),
     Shape("cotracker3-online", (251, 333), batch=False, tol=2e-2),
     Shape("mobile-sam", (251, 333), tol=2e-3),  # the bench call: one centre point (other prompts: test_mlx_sam_heads)
+    Shape("sam-vit-b", (251, 333), tol=2e-3),
+    Shape("sam-hq-vit-b", (251, 333), tol=2e-3),
 ]
 
 
