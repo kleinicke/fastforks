@@ -77,7 +77,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`mobilenet_v3_large`](#mobilenetv3) | yes | 0.545, 7.9x | 114, 1.5x |
 | [`mobilenetv1_100`](#mobilenetv1) | yes | 0.382, 5.7x | 72, 1.0x |
 | [`mobilenetv4_conv_medium`](#mobilenetv4) | yes | 0.641, 9.0x | 124, 1.3x |
-| [`pplcnet-doc-ori`](#pplcnet) | yes | – | – |
+| [`pplcnet-doc-ori`](#pplcnet) | yes | 1.19 | 46 |
 | [`regnety_160`](#regnet) | yes | 1.87, 6.5x | 276, 0.66x |
 | [`repvit_m0_9`](#repvit) | yes | 0.776, 10.9x | 76, 0.97x |
 | [`repvit_m0_9.dist_450e_in1k`](#repvit) | yes | 0.767, 11.1x | 76, 0.97x |
@@ -1623,7 +1623,9 @@ PP-LCNet document orientation (Baidu PaddlePaddle, PaddleOCR 3): a small CPU-fri
 
 Commercial use: yes.
 
-Speed and memory not measured for: `pplcnet-doc-ori`.
+| variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
+|---|---|---|---|---|
+| `pplcnet-doc-ori` | synthetic (224x224) | original<br>portable<br>kernels | –<br>2.06<br>1.19 | –<br>38 / 48<br>38 / 46 |
 
 <details><summary>Details</summary>
 
@@ -1637,6 +1639,8 @@ Speed and memory not measured for: `pplcnet-doc-ori`.
 - Outputs: logits; label_set: `page-orientation-4`
 - Input size: fixed 224x224: the input is resized (short side 256) and centre-cropped to it
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `pplcnet-doc-ori` 224x224 (0.0 GiB peak allocated, 0.1 reserved)
+- `pplcnet-doc-ori` load / first call: portable 1.89 s / 0.609 s, kernels 1.82 s / 0.099 s
+- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Parity
 

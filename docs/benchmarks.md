@@ -1080,6 +1080,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | mobilenet_v3_large.tv2_in1k | 224x224 | 4.33 | 6.20 | 3.80 | 0.545 | 7.9x | 7.0x | 65 / 80 | 46 / 76 | 78 / 114 |
 | mobilenetv1_100.ra4_e3600_r224_in1k | 224x224 | 2.19 | 2.96 | 1.77 | 0.382 | 5.7x | 4.6x | 58 / 74 | 44 / 70 | 43 / 72 |
 | mobilenetv4_conv_medium.e500_r256_in1k | 224x224 | 5.78 | 7.77 | 3.91 | 0.641 | 9.0x | 6.1x | 90 / 106 | 54 / 86 | 87 / 124 |
+| pplcnet-doc-ori | 224x224 | – | – | 2.06 | 1.19 | – | 1.7x | – | 38 / 48 | 38 / 46 |
 | regnety_160.tv2_in1k | 224x224 | 12.1 | 12.2 | 8.08 | 1.87 | 6.5x | 4.3x | 512 / 524 | 208 / 250 | 202 / 276 |
 | repvit_m0_9.dist_300e_in1k | 224x224 | 8.45 | 12.7 | 5.35 | 0.776 | 10.9x | 6.9x | 65 / 84 | 45 / 76 | 45 / 76 |
 | repvit_m0_9.dist_450e_in1k | 224x224 | 8.55 | 12.6 | 5.41 | 0.767 | 11.1x | 7.1x | 65 / 84 | 45 / 76 | 45 / 76 |
@@ -1651,6 +1652,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | swinir-m-x2 | 3252 | 739 | 553 | 5.9x | 1.3x | 1500 / 1818 | 1353 / 1454 | 1353 / 1454 |
 | swinir-m-x4 | 3497 | 767 | 576 | 6.1x | 1.3x | 1500 / 2058 | 1499 / 2054 | 1354 / 1456 |
 | swinir-m-x4-real | 2462 | 1242 | 584 | 4.2x | 2.1x | 2321 / 2978 | 2387 / 3034 | 1353 / 1814 |
+| uvdoc | – | 4.99 | 4.17 | – | 1.2x | – | 35 / 60 | 33 / 42 |
 
 ### Volume, synthetic
 
@@ -1860,6 +1862,7 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | mobilenet_v3_large.tv2_in1k | 1.25 | 0.34 | 1.46 | 1.97 | 0.03 | 0.05 |
 | mobilenetv1_100.ra4_e3600_r224_in1k | 1.34 | 1.80 | 2.22 | 1.50 | 0.35 | 0.05 |
 | mobilenetv4_conv_medium.e500_r256_in1k | 1.56 | 0.36 | 1.89 | 2.29 | 0.04 | 0.05 |
+| pplcnet-doc-ori | – | 1.89 | 1.82 | – | 0.61 | 0.10 |
 | regnety_160.tv2_in1k | 3.07 | 2.94 | 2.74 | 0.48 | 0.24 | 0.05 |
 | repvit_m0_9.dist_300e_in1k | 0.20 | 1.65 | 2.01 | 2.43 | 0.28 | 0.08 |
 | repvit_m0_9.dist_450e_in1k | 0.19 | 1.65 | 1.96 | 0.01 | 0.27 | 0.05 |
@@ -2279,6 +2282,7 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | swinir-m-x2 | 2.95 | 0.67 | 0.43 | 4.49 | 0.85 | 0.63 |
 | swinir-m-x4 | 2.07 | 0.44 | 1.28 | 3.27 | 1.36 | 0.65 |
 | swinir-m-x4-real | 2.06 | 0.40 | 1.31 | 3.33 | 1.39 | 0.70 |
+| uvdoc | – | 0.16 | 0.29 | – | 0.25 | 0.12 |
 | nnfoundation-cnn | 1.18 | 0.56 | 0.39 | 0.69 | 0.27 | 0.29 |
 | nnfoundation-vit | 9.54 (192x192) | 1.24 (192x192) | 1.27 (192x192) | 2.37 (192x192) | 1.87 (192x192) | 1.76 (192x192) |
 | nninteractive | 3.23 | 1.09 | 0.65 | 1.04 | 0.48 | 0.40 |
