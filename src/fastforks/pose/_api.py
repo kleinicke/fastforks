@@ -16,8 +16,8 @@ from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
 from fastforks._core.instances import Instances
 from fastforks._core.labels import label_set
-from fastforks._core.linux_graph_defaults import PoseBoxes
 from fastforks._core.lazy import lazy
+from fastforks._core.linux_graph_defaults import PoseBoxes
 from fastforks._core.model import Backend
 from fastforks.pose._runner import PEOPLE
 

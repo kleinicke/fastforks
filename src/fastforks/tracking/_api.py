@@ -14,8 +14,8 @@ from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, deferred_ranges, to_rgb_batch
-from fastforks._core.linux_graph_defaults import VideoQueries
 from fastforks._core.lazy import lazy
+from fastforks._core.linux_graph_defaults import VideoQueries
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs
 from fastforks._core.upload import to_device

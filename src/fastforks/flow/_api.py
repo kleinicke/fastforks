@@ -11,8 +11,8 @@ from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, synthetic_pair
 from fastforks._core.image import ImageLike, to_rgb_pair, unbatch
 from fastforks._core.io import FLOW_SUFFIXES, write_flow
-from fastforks._core.linux_graph_defaults import ImagePair
 from fastforks._core.lazy import lazy
+from fastforks._core.linux_graph_defaults import ImagePair
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs, save_images
 from fastforks.flow._runner import crop, scale
