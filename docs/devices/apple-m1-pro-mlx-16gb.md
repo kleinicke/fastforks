@@ -336,7 +336,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`inspyrenet-fast`](../models/matting.md#inspyrenet) | 114 | 102 | – | – | – | 889 | – |
 | [`isnet`](../models/matting.md#isnet) | 156 | 118 | 153 | 106 | 1.1x | 1005 | 1118 |
 | [`isnet-general-use`](../models/matting.md#isnet) | 153 | 129 | 167 | 96.8 | 1.3x | 1016 | 1168 |
-| [`matanyone`](../models/matting.md#matanyone) | 4891 | 3513 | unsupported | – | – | 3562 | – |
+| [`matanyone`](../models/matting.md#matanyone) | 4163 | 3233 | unsupported | – | – | 1470 | – |
 | [`rmbg-2.0`](../models/matting.md#birefnet) | 975 | 899 | unsupported | – | – | 1667 | – |
 | [`u2net`](../models/matting.md#u2net) | 69.6 | 57.8 | unsupported | – | – | 723 | – |
 | [`u2net-human-seg`](../models/matting.md#u2net) | 68.8 | 59.3 | unsupported | – | – | 709 | – |

@@ -98,6 +98,7 @@ SHAPES = [
     Shape("clipseg", (251, 333), batch=False, options=(("text", "a pattern"),)),  # a text prompt call takes one image
     Shape("insid3-vitl16", (251, 333), batch=False),  # in-context: one target image, the references are the options
     Shape("inspyrenet-fast", (251, 333)),
+    Shape("matanyone", (251, 333)),  # a one-frame video per image (the mask is a bench input)
 ]
 
 
