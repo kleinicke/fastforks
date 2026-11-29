@@ -6,7 +6,7 @@ outputs = ["logits"]
 uses = ["libnet", "paddle_params"]  # fastforks.shared modules this family imports
 limitations = [
   "The logits are log-probabilities: the exported Paddle program ends in a softmax, the runner returns its log.",
-  "PaddleX resizes with OpenCV linear interpolation (no antialiasing, rounded sizes); fastforks resizes antialiased as the other classifiers. Top-1 agreement is measured in results/2026-11-28_scanner.md.",
+  "PaddleX resizes with OpenCV linear interpolation (no antialiasing, rounded sizes); fastforks resizes antialiased as the other classifiers.",
 ]
 
 [upstream]
