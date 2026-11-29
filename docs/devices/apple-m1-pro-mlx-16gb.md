@@ -654,7 +654,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|
-| [`lingbot-map`](../models/multiview.md#lingbot_map) | 9970 | 7261 | 5438 |
+| [`lingbot-map`](../models/multiview.md#lingbot_map) | 8309 | 6497 | 3707 |
 
 ### Multiview, synthetic, 1536x1024
 
