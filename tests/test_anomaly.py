@@ -89,3 +89,11 @@ def test_load_reports_a_bank_with_missing_metadata(tmp_path: Path) -> None:
     save_file({"features": torch.zeros(2, 3)}, str(tmp_path / "x.safetensors"), metadata={"model": "m"})
     with pytest.raises(InputError, match="not an anomaly bank"):
         anomaly.load(tmp_path / "x.safetensors", device="cpu")
+
+
+def test_threshold_is_computed_against_the_thinned_bank() -> None:
+    imgs = [_normal(i) for i in range(4)]
+    bank = anomaly.fit(imgs, model=_Net(), size=32, coreset=0.05, device="cpu")
+    assert bank.threshold is not None
+    # every training image is scored at or below the threshold only if the threshold saw the same thinning
+    assert max(bank.score(i).score for i in imgs) <= bank.threshold * 1.5 + 1e-6
