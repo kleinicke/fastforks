@@ -550,8 +550,11 @@ class AnomalyInspector(_Pipeline):
                 device=dev,
             )
         thr = threshold or bank.threshold
-        if not thr:
+        if thr is None:
             msg = "one reference image gives no automatic threshold: set threshold (try 0.5)"
+            raise ValueError(msg)
+        if thr <= 0:
+            msg = "the references are identical, so the automatic threshold is 0: use varied references or set threshold"
             raise ValueError(msg)
         heats, masks, previews, scores = [], [], [], []
         for i in range(images.shape[0]):

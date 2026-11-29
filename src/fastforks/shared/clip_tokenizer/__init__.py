@@ -86,7 +86,7 @@ class ClipTokenizer:
         bc = _byte_chars()
         ids: list[int] = []
         for tok in _PAT.findall(text):
-            ids += [self.encoder[t] for t in self._bpe("".join(bc[b] for b in tok.encode("utf-8")))]
+            ids += [self.encoder[t] for t in self._bpe("".join(bc[b] for b in tok.encode("utf-8", "replace")))]
         return ids
 
     def __call__(self, text: str) -> list[int]:
