@@ -47,7 +47,15 @@ DATE = os.environ.get("COMFYVAL_DATE", "2026-11-27")
 RESULTS = Path(os.environ.get("COMFYVAL_RESULTS", ROOT / "results" / f"comfyui-validation-{DATE}.jsonl"))
 REPORT = RESULTS.with_suffix(".md")
 NEW = ("Calibrate", "OCR", "Features", "VideoFeatures", "Match", "Multiview", "DepthCompletion", "SfM", "VolumeSegment")
-NEW += ("Stitch", "Stabilize", "Measure", "TwoPhotoDepth", "ImageTo3D")  # the pipeline nodes
+NEW += (
+    "TextQuery",
+    "VerifyFaces",
+    "Stitch",
+    "Stabilize",
+    "Measure",
+    "TwoPhotoDepth",
+    "ImageTo3D",
+)  # the pipeline nodes
 # Localize / Change detection: (matcher, retrieval or align); Curate: its default only (one embedding per image)
 LOCALIZE = (("aliked-lightglue", "megaloc"), ("loma-b", "megaloc"))
 CHANGES = (("aliked-lightglue", "homography"), ("romav1", "warp"))
@@ -529,6 +537,15 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0911, PLR0
         patched = b.copy()
         patched[200:320, 300:460] = _sk("coffee")[150:270, 220:380]
         kw |= {"references": _image(a, b), "images": _image(patched)}
+    elif node == "TextQuery":  # 4 garden photos + a coffee cup: which fits "a cup of coffee"
+        from PIL import Image  # noqa: PLC0415
+
+        garden = _garden(4, step=3)
+        cup = np.asarray(Image.fromarray(_sk("coffee")).resize(garden[0].shape[1::-1]))
+        kw |= {"image": _image(*garden, cup), "text": "a cup of coffee\na garden table", "mode": "search", "k": 2}
+    elif node == "VerifyFaces":  # the astronaut against her mirrored photo (same person), and against herself
+        face = _sk("astronaut")
+        kw |= {"image_a": _image(face, face), "image_b": _image(face[:, ::-1].copy(), face), "threshold": 0.35}
     elif node == "Curate":
         kw |= {"images_folder": _sfm_folder().name, "copy_kept": True, "filename_prefix": "fastforks/curation"}
     elif node == "TwoPhotoDepth":

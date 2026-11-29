@@ -131,6 +131,35 @@ def test_video_features(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # 
     assert maps.shape == (2, 32, 48, 3)
 
 
+def test_text_query_and_verify_faces(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """Text query: ranked images and JSON per query; verify faces: input checks before any model work."""
+    vision = pack.nodes_vision if hasattr(pack, "nodes_vision") else pack.nodes.nodes_vision
+
+    class Ret:
+        device = torch.device("cpu")
+
+        def encode_image(self, x: torch.Tensor) -> torch.Tensor:
+            return x.mean().reshape(1)
+
+        def search(self, texts: list[str], desc: torch.Tensor, k: int) -> tuple[torch.Tensor, torch.Tensor]:
+            idx = desc.reshape(-1).argsort(descending=True)[:k]
+            return torch.stack([desc.reshape(-1)[idx]] * len(texts)), torch.stack([idx] * len(texts))
+
+    monkeypatch.setattr(vision, "load", lambda *_a, **_k: Ret())
+    imgs = torch.stack([torch.full((8, 8, 3), v) for v in (0.1, 0.9, 0.5)])
+    out, ranked = vision.TextQuery().run(
+        image=imgs, text="a\nb", model="m", backend="auto", dtype="auto", mode="search", k=2, template="{}"
+    )
+    assert torch.equal(ranked[:, 0, 0, 0], torch.tensor([0.9, 0.5]))
+    assert '"query"' in out
+    with pytest.raises(ValueError, match="text is empty"):
+        vision.TextQuery().run(
+            image=imgs, text=" \n", model="m", backend="auto", dtype="auto", mode="search", k=2, template="{}"
+        )
+    with pytest.raises(ValueError, match="image_b has 2 images"):
+        vision.VerifyFaces().run(image_a=imgs, image_b=imgs[:2], model="m", backend="auto", dtype="auto", threshold=0.3)
+
+
 def test_geometry_helpers(pack: Any, tmp_path: Path) -> None:  # noqa: F811
     """Depth files in every format and unit, and collision-free output names."""
     import numpy as np  # noqa: PLC0415
