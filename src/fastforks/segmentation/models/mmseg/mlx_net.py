@@ -35,6 +35,9 @@ if TYPE_CHECKING:
 __all__ = ["MlxMMSeg"]
 
 
+IM2COL_BAND = 1 << 28  # bytes
+
+
 def _relu(x: mx.array) -> mx.array:
     return mx.maximum(x, 0)
 
@@ -110,7 +113,9 @@ class _Conv:
             self.u[m] = conv_ops.weights(self.wl, m, x.dtype)
         return self.u[m]
 
-    def __call__(self, x: mx.array, *, relu: bool = False, r: mx.array | None = None) -> mx.array:
+    def __call__(  # noqa: PLR0911 - one return per conv kind
+        self, x: mx.array, *, relu: bool = False, r: mx.array | None = None
+    ) -> mx.array:
         """NHWC `x` -> NHWC `relu?(conv(x) + bias [+ r])`."""
         if self.dw is not None:
             y = ops.depthwise(x, self.dw, self.b, self.stride, self.padding, self.dilation)
@@ -134,8 +139,41 @@ class _Conv:
                 m = mg._wino_tile(x)  # noqa: SLF001
                 y = conv_ops.conv3x3(x, self._winograd(x), self.b, m=m, act=int(relu and r is None))
                 return y if r is None else _epilogue(y, None, relu=relu, r=r)
+        bands = self._bands(x)
+        if bands > 1:
+            return self._banded(x, bands, relu=relu, r=r)
         y = mg._conv2d(x, self.wl, self.stride, self.padding, self.dilation, 1)  # noqa: SLF001 - the channel padding
         return _epilogue(y, self.b, relu=relu, r=r)
+
+    def _out_rows(self, h: int) -> int:
+        return (h + 2 * self.padding[0] - self.dilation[0] * (self.k[0] - 1) - 1) // self.stride[0] + 1
+
+    def _bands(self, x: mx.array) -> int:
+        """Bands of output rows for the dense conv: Metal lowers it to an im2col matrix, `IM2COL_BAND` bytes at most."""
+        n, h, w, _ = x.shape
+        ow = (w + 2 * self.padding[1] - self.dilation[1] * (self.k[1] - 1) - 1) // self.stride[1] + 1
+        cols = n * self._out_rows(h) * ow * self.cin * self.k[0] * self.k[1] * x.dtype.size
+        return min(-(-cols // IM2COL_BAND), self._out_rows(h) // 8)
+
+    def _banded(self, x: mx.array, bands: int, *, relu: bool, r: mx.array | None) -> mx.array:
+        """The conv in `bands` bands of output rows, each evaluated before the next (lazy bands coexist)."""
+        assert self.wl is not None  # noqa: S101 - a dense conv
+        h, (kh, _) = x.shape[1], self.k
+        (sh, _), (ph, pw), (dh, _) = self.stride, self.padding, self.dilation
+        rows = self._out_rows(h)
+        step = -(-rows // bands)
+        outs = []
+        for o0 in range(0, rows, step):
+            o1 = min(o0 + step, rows)
+            lo, hi = o0 * sh - ph, (o1 - 1) * sh + dh * (kh - 1) + 1 - ph  # input rows [lo, hi), maybe outside [0, h)
+            band = x[:, max(lo, 0) : min(hi, h)]
+            if lo < 0 or hi > h:
+                band = mx.pad(band, [(0, 0), (max(-lo, 0), max(hi - h, 0)), (0, 0), (0, 0)])
+            y = mg._conv2d(band, self.wl, self.stride, (0, pw), self.dilation, 1)  # noqa: SLF001
+            y = _epilogue(y, self.b, relu=relu, r=None if r is None else r[:, o0:o1])
+            mx.eval(y)
+            outs.append(y)
+        return mx.concatenate(outs, axis=1)
 
 
 def _direct_supported(cin: int, cout: int, k: tuple[int, int], stride: tuple[int, int]) -> bool:
