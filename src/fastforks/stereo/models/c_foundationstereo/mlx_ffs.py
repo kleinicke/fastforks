@@ -29,7 +29,7 @@ P = fs.P
 GROUPS = fs.GROUPS
 RADIUS, LEVELS = fs.RADIUS, fs.LEVELS
 VOLUME_MB = 60  # MB of a 28-channel volume strip (whole at 512 x 736; row bands above)
-STRIP_MB = 256
+STRIP_MB = 64  # the hourglass head and patch strips; 256 held a 2.1 GB peak at 994x1482 (64: 1.5 GB, 3 % faster)
 FEAT_RENAMED = ("corr_feature_att.", "cost_agg.", "cnet.")  # modules whose batch norms are `.norm.` (not `.bn.`)
 
 

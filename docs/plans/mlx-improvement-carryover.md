@@ -62,3 +62,12 @@ realesrgan x2/x4/anime fp16 and fp32 (hand 0.92-1.00x graph; fp16 `kernels` mode
 row GEMMs; 0.9x the graph), span-x2 (kernels fp16 63 vs MPS 74 ms). These nets are conv-bound, so the gap to MPS is the
 Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` has no entry) until a survey shows a
 5 % gain. No change made.
+
+## fp16 pass (2026-11-30, in-process interleaved, 994x1482)
+
+- siglip2 big ViTs (weights >= 512 MB): compiled whole forward (`COMPILED_MIN_WEIGHTS`), g16-384 154 -> 151 ms with a lower peak.
+- defom fp16: the per-step sync starts at `SYNC_PIXELS_FP16` (3 M pixels) instead of 600 k: 9.7 -> 7.9 s, peak 4361 -> 3709 MB.
+- fast-foundationstereo / c-fast fp16: `STRIP_MB` 256 -> 64 in the hourglass head and patch strips: peak 2162 -> 1497 MB
+  (graph 1833), 2551 -> 2469 ms (graph 2634). Smaller strips (32) gain nothing more.
+- mvsanywhere fp16: 441 vs graph 470 ms, peak 866 vs 767 MB. The peak is the antialias resize of all views in `_prepare`
+  (a per-view eval or an eval of the encoder's tail did not lower it); accepted: far below its fp32 row (1854 MB).
