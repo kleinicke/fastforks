@@ -1498,6 +1498,14 @@ def _depthwise3d(x: mx.array, w: mx.array, stride: Sequence[int], padding: Seque
 
 
 TRANSPOSE3D_SLAB_MB = 96
+EAGER_STRIPS = False  # evaluate each strip / slab as it is built (a forward that is not itself compiled or traced)
+
+
+def strip(y: mx.array) -> mx.array:
+    """A strip or slab of a big op, evaluated at once when `EAGER_STRIPS` (its transients are freed before the next)."""
+    if EAGER_STRIPS:
+        mx.eval(y)
+    return y
 
 
 def _conv_transpose3d_phases(
@@ -1521,7 +1529,14 @@ def _conv_transpose3d_phases(
     out_bytes = x.shape[0] * d * stride[0] * dims[1] * stride[1] * dims[2] * stride[2] * w.shape[1] * x.dtype.size
     rows = max(1, int(d * (TRANSPOSE3D_SLAB_MB << 20) // max(out_bytes, 1)))
     if rows < d:
-        halo = (k[0] - 1) // stride[0] + 1
+        # Input rows a phase reads beyond its slab: the largest tap offset (1 for kernel 3, stride 2, padding 1).
+        offs = [
+            (r + padding[0] - j) // stride[0]
+            for r in range(stride[0])
+            for j in range(k[0])
+            if (r + padding[0] - j) % stride[0] == 0
+        ]
+        halo = max(1, *(abs(o) for o in offs))
         slabs = []
         for d0 in range(0, d, rows):
             d1 = min(d, d0 + rows)
@@ -1530,7 +1545,7 @@ def _conv_transpose3d_phases(
             if a < 0 or b > d:
                 xs = mx.pad(xs, [(0, 0), (max(-a, 0), max(b - d, 0)), (0, 0), (0, 0), (0, 0)])
             y = _conv_transpose3d_phases_whole(xs, w, stride, padding)
-            slabs.append(y[:, halo * stride[0] : (halo + d1 - d0) * stride[0]])
+            slabs.append(strip(y[:, halo * stride[0] : (halo + d1 - d0) * stride[0]]))
         return mx.concatenate(slabs, axis=1)
     return _conv_transpose3d_phases_whole(x, w, stride, padding)
 

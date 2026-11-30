@@ -23,7 +23,7 @@ import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx.ops import trilinear
-from fastforks.shared import mlx_stereo
+from fastforks.shared import mlx_graph, mlx_stereo
 from fastforks.shared.mlx_seg import resize
 from fastforks.shared.mlx_stereo import Weights, conv2d, conv3d, deconv3d, relu, resnet
 
@@ -36,6 +36,26 @@ __all__ = ["LAYOUT", "SOURCES", "MlxCasGwcNet"]
 LAYOUT = "cas_gwcnet-v1"
 SOURCES = (Path(__file__), Path(mlx_stereo.__file__))
 _POOLS = (("branch4", 8), ("branch3", 16), ("branch2", 32), ("branch1", 64))  # concatenation order of upstream
+
+
+EAGER_PIXELS = 1 << 20  # above this many input pixels the forward is evaluated stage by stage
+
+
+@mx.compile
+def _blend(a: mx.array, b: mx.array, m0: mx.array, m1: mx.array) -> mx.array:
+    """Two-tap blend of the gathered taps in float32 (one fused kernel, no float32 copies of the taps)."""
+    return a.astype(mx.float32) * m0 + b.astype(mx.float32) * m1
+
+
+def _gc_plane(  # noqa: PLR0913 - the pieces of one plane
+    xg: mx.array, xc: mx.array, warped: mx.array, valid: mx.array, groups: int, scale: float
+) -> mx.array:
+    """One hypothesis plane of the group-wise volume: correlation, validity-masked left features, right features."""
+    b, h, wd, _ = xc.shape
+    cg = xg.shape[-1]
+    corr = (xg.astype(mx.float32) * warped[..., :cg]).reshape(b, h, wd, groups, -1).mean(axis=-1) * valid
+    parts = [corr, xc.astype(mx.float32) * valid, warped[..., cg:]]
+    return mx.concatenate(parts, axis=-1) * scale
 
 
 def _pool(x: mx.array, k: int) -> mx.array:
@@ -114,6 +134,8 @@ class MlxCasGwcNet:
             )
         mx.eval(self._arrays())
         self._compiled = mx.compile(self._forward)
+        self._eager = False
+        self._compiled_aggregate = mx.compile(lambda volume, stage: self._aggregate(volume, self.agg[stage]))
 
     def _arrays(self) -> list[mx.array]:
         found: list[mx.array] = []
@@ -186,31 +208,35 @@ class MlxCasGwcNet:
         """Upstream's cost volume times `vol_scale`, `[1, d, h, w, C]`, one hypothesis plane at a time."""
         xg = mx.zeros(())
         if self.gc:
-            xg, xc = fl[0].astype(mx.float32), fl[1].astype(mx.float32)
-            y = mx.concatenate([fr[0], fr[1]], axis=-1).astype(mx.float32)
+            xg, xc = fl
+            y = mx.concatenate([fr[0], fr[1]], axis=-1)
         else:
-            xc, y = fl.astype(mx.float32), fr.astype(mx.float32)
+            xc, y = fl, fr
         b, h, wd, _ = xc.shape
         xs = mx.arange(wd, dtype=mx.float32)[None, None, :]
+        yf = y.reshape(-1, y.shape[-1])
         planes = []
         for j in range(low.shape[1]):
             dj = mx.broadcast_to(low[:, j], (b, h, wd))
             p = xs - dj
             x0 = mx.floor(p)
             a = p - x0
-            i0 = mx.clip(x0, 0, wd - 1).astype(mx.int32)[..., None]
-            i1 = mx.clip(x0 + 1, 0, wd - 1).astype(mx.int32)[..., None]
+            # Row-major flat indices into `y` as [b h w, C]: a gather with one index per pixel (`take_along_axis` would
+            # broadcast the indices over every channel, an int32 copy as big as the features, per tap and plane).
+            base = (mx.arange(b * h, dtype=mx.int32) * wd).reshape(b, h, 1)
+            i0 = (base + mx.clip(x0, 0, wd - 1).astype(mx.int32)).reshape(-1)
+            i1 = (base + mx.clip(x0 + 1, 0, wd - 1).astype(mx.int32)).reshape(-1)
             m0 = (((x0 >= 0) & (x0 <= wd - 1)).astype(mx.float32) * (1.0 - a))[..., None]
             m1 = (((x0 >= -1) & (x0 <= wd - 2)).astype(mx.float32) * a)[..., None]
-            warped = mx.take_along_axis(y, i0, axis=2) * m0 + mx.take_along_axis(y, i1, axis=2) * m1
+            warped = _blend(mx.take(yf, i0, axis=0), mx.take(yf, i1, axis=0), m0.reshape(-1, 1), m1.reshape(-1, 1))
+            warped = warped.reshape(b, h, wd, -1)
             if self.gc:
-                cg = xg.shape[-1]
                 valid = (xs >= dj).astype(mx.float32)[..., None]
-                corr = (xg * warped[..., :cg]).reshape(b, h, wd, groups, -1).mean(axis=-1) * valid
-                parts = [corr, xc * valid, warped[..., cg:]]
+                plane = _gc_plane(xg, xc, warped, valid, groups, self.vol_scale).astype(self.dtype)
             else:
-                parts = [xc, warped]
-            planes.append((mx.concatenate(parts, axis=-1) * self.vol_scale).astype(self.dtype))
+                plane = (mx.concatenate([xc, warped], axis=-1) * self.vol_scale).astype(self.dtype)
+            self._sync(plane)  # one plane's gathers at a time (all 12 live at once is several GB at full size)
+            planes.append(plane)
         return mx.stack(planes, axis=1)
 
     @staticmethod
@@ -240,6 +266,7 @@ class MlxCasGwcNet:
     def _forward(self, left: mx.array, right: mx.array) -> mx.array:
         both = mx.concatenate([left, right], axis=0).transpose(0, 2, 3, 1).astype(self.dtype)
         feats = self._features(both)
+        self._sync(feats)
         height, width = left.shape[2], left.shape[3]
         pred = None
         for s, nd in enumerate(self.ndisps):
@@ -247,10 +274,40 @@ class MlxCasGwcNet:
             f = feats[s]
             fl, fr = ((f[0][:1], f[1][:1]), (f[0][1:], f[1][1:])) if self.gc else (f[:1], f[1:])
             volume = self._volume(fl, fr, low, self.groups[s])
-            pred = self._regress(self._aggregate(volume, self.agg[s]), full, height, width)
+            self._sync(volume)
+            cost = self._aggregate_stage(volume, s)
+            del volume
+            self._sync(cost)
+            pred = self._regress(cost, full, height, width)
+            self._sync(pred)
         assert pred is not None  # noqa: S101 - at least one stage
         return pred
 
+    def _aggregate_stage(self, volume: mx.array, stage: int) -> mx.array:
+        """The 3-D aggregation of one stage: compiled (fused, faster) once the forward runs stage by stage."""
+        if not self._eager:
+            return self._aggregate(volume, self.agg[stage])
+        mlx_graph.EAGER_STRIPS = False  # no evaluation inside the trace
+        try:
+            return self._compiled_aggregate(volume, stage)
+        finally:
+            mlx_graph.EAGER_STRIPS = True
+
+    def _sync(self, *arrays: Any) -> None:  # noqa: ANN401 - arrays or tuples of them
+        """Evaluate between the stages when the pair is big, so each stage's transients are freed before the next."""
+        if self._eager:
+            mx.eval(*arrays)
+
     def __call__(self, left: mx.array, right: mx.array) -> mx.array:
-        """Disparity `[1, H, W]` (float32, lazy) of a padded float32 pair `[1, 3, H, W]` (multiples of 32)."""
-        return self._compiled(left, right)
+        """Disparity `[1, H, W]` (float32) of a padded float32 pair `[1, 3, H, W]` (multiples of 32).
+
+        Up to `EAGER_PIXELS` pixels the whole forward is one compiled graph (faster); above them it runs stage by stage
+        (plane by plane, strip by strip), which keeps the transient peak at the size of a stage, not of the sum of all.
+        """
+        if left.shape[2] * left.shape[3] <= EAGER_PIXELS:
+            return self._compiled(left, right)
+        self._eager = mlx_graph.EAGER_STRIPS = True
+        try:
+            return self._forward(left, right)
+        finally:
+            self._eager = mlx_graph.EAGER_STRIPS = False

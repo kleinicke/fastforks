@@ -20,7 +20,7 @@ import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx.ops import depthwise
-from fastforks.shared import mlx_port
+from fastforks.shared import mlx_graph, mlx_port
 from fastforks.shared.mlx_graph import _conv_transpose3d_phases
 
 if TYPE_CHECKING:
@@ -209,17 +209,68 @@ def mobile(x: mx.array, blocks: list[tuple[Any, ...]], conv: Callable[[mx.array,
     return x
 
 
+_MIN_STRIPS = 2
+_IM2COL_MAX = 1 << 32  # bytes of the implicit im2col matrix above which a convolution runs in row strips
+
+
 def conv2d(x: mx.array, c: Dilated) -> mx.array:
     """A 2-D convolution of `Weights.dilated` (NHWC)."""
     w, b, stride, padding, dilation = c
-    return mx.conv2d(x, w, stride=stride, padding=padding, dilation=dilation) + b
+    n, h, wd, ci = x.shape
+    kh = w.shape[1]
+    # The Metal convolution lowers to an im2col matrix of `n h w kh kw ci` elements.
+    cols = n * h * wd * kh * w.shape[2] * ci * x.dtype.size // max(stride * stride, 1)
+    strips = _strips_for(cols, h)
+    if strips < _MIN_STRIPS or dilation != 1 or 2 * padding != kh - 1:
+        return mx.conv2d(x, w, stride=stride, padding=padding, dilation=dilation) + b
+    y = _by_rows(x, 1, kh, stride, padding, strips, lambda xs, p: mx.conv2d(xs, w, stride=stride, padding=(p, padding)))
+    return y + b
 
 
 def conv3d(x: mx.array, c: Conv, *, act: bool = True) -> mx.array:
     """A 3-D convolution of `Weights.conv` (NDHWC), ReLU after it unless `act` is False."""
     w, b, stride, padding = c
-    y = mx.conv3d(x, w, stride=stride, padding=padding) + b
+    n, d, h, wd, ci = x.shape
+    kh = w.shape[2]
+    cols = n * d * h * wd * kh * w.shape[1] * w.shape[3] * ci * x.dtype.size // (stride**3)
+    strips = _strips_for(cols, h)
+    if strips < _MIN_STRIPS or 2 * padding != kh - 1:
+        y = mx.conv3d(x, w, stride=stride, padding=padding) + b
+        return relu(y) if act else y
+    y = _by_rows(
+        x, 2, kh, stride, padding, strips, lambda xs, p: mx.conv3d(xs, w, stride=stride, padding=(padding, p, padding))
+    )
+    y = y + b
     return relu(y) if act else y
+
+
+def _strips_for(cols: int, rows: int) -> int:
+    """How many row strips keep an im2col matrix of `cols` bytes under `_IM2COL_MAX` (1: no strips; only when eager)."""
+    return min(-(-cols // _IM2COL_MAX), rows // 8) if mlx_graph.EAGER_STRIPS else 1
+
+
+def _by_rows(  # noqa: PLR0913 - the geometry of one strided "same" convolution
+    x: mx.array, axis: int, k: int, stride: int, padding: int, strips: int, conv: Callable[[mx.array, int], mx.array]
+) -> mx.array:
+    """`conv(x_rows, row_padding)` over `strips` bands of the output rows, each evaluated (when eager) before the next.
+
+    A band reads its input rows plus the halo; only the bands at the image border get the zero rows (`row_padding` 0
+    otherwise), so the input is never copied whole.
+    """
+    h = x.shape[axis]
+    rows = (h + 2 * padding - k) // stride + 1
+    step = -(-rows // strips)
+    outs = []
+    for o0 in range(0, rows, step):
+        o1 = min(o0 + step, rows)
+        lo, hi = o0 * stride - padding, (o1 - 1) * stride + k - padding  # input rows [lo, hi), possibly outside [0, h)
+        band = x[(slice(None),) * axis + (slice(max(lo, 0), min(hi, h)),)]
+        pads = [(0, 0)] * x.ndim
+        pads[axis] = (max(-lo, 0), max(hi - h, 0))
+        if pads[axis] != (0, 0):
+            band = mx.pad(band, pads)
+        outs.append(mlx_graph.strip(conv(band, 0)))
+    return mx.concatenate(outs, axis=axis)
 
 
 def deconv3d(x: mx.array, up: tuple[mx.array, mx.array, bool]) -> mx.array:
