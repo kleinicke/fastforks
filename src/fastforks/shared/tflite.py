@@ -42,14 +42,27 @@ class _Table:
         vt = pos - struct.unpack_from("<i", buf, pos)[0]
         self.vt = vt
         self.vt_size = struct.unpack_from("<H", buf, vt)[0]
+        self._scalars: dict[tuple[int, str], int | None] = {}
 
     def _slot(self, i: int) -> int:
         o = 4 + 2 * i
         return struct.unpack_from("<H", self.buf, self.vt + o)[0] if o < self.vt_size else 0
 
     def scalar(self, i: int, fmt: str, default: int = 0) -> int:
+        if (i, fmt) in self._scalars:  # read at build time by `prefetch`: no struct call while dynamo traces forward
+            v = self._scalars[i, fmt]
+            return default if v is None else v
         o = self._slot(i)
         return struct.unpack_from("<" + fmt, self.buf, self.pos + o)[0] if o else default
+
+    def prefetch(self) -> None:
+        """Read every scalar field (as int8, int32 and uint32) now; the later `scalar` calls are dict lookups."""
+        for i in range(max(self.vt_size - 4, 0) // 2):
+            for fmt in "biI":
+                o = self._slot(i)
+                size = struct.calcsize(fmt)
+                ok = o and self.pos + o + size <= len(self.buf)
+                self._scalars[i, fmt] = struct.unpack_from("<" + fmt, self.buf, self.pos + o)[0] if ok else None
 
     def _vec(self, i: int) -> tuple[int, int] | None:
         o = self._slot(i)
@@ -169,6 +182,9 @@ class TfliteNet(nn.Module):
             if op.code == DEQUANTIZE and op.inputs[0] in graph.consts:
                 self._dequant[op.outputs[0]] = op.inputs[0]
         self.ops = [op for op in graph.ops if op.code != DEQUANTIZE or op.inputs[0] not in graph.consts]
+        for op in self.ops:
+            if op.opts is not None:
+                op.opts.prefetch()
         for tid, arr in graph.consts.items():
             if arr.dtype in (np.float16, np.float32):
                 self.consts[str(tid)] = nn.Parameter(torch.from_numpy(arr.astype(np.float32)), requires_grad=False)

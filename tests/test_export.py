@@ -73,6 +73,8 @@ _NOT_TRACEABLE = {  # module() runs, but neither dynamo nor torch.export capture
     "omni-dc@1": "the conjugate-gradient solve runs until convergence: a data-dependent step count (card limitation)",
 }
 _GRAPH_BREAKS = {  # torch.compile graph-breaks (fine without fullgraph); torch.export captures the graph
+    "flowformer-small-chairs@1": "the patch embedding is torch.compiler.disable()d on purpose: Inductor keeps the"
+    " chunks' activations alive together (OOM at 1080p); torch.export captures it",
     "dedode-v2-b@1": "sparse match counts use nonzero; non-strict torch.export captures the dynamic output",
     "loftr-outdoor@1": "sparse match counts use nonzero; non-strict torch.export captures the dynamic output",
     "loma-b64@1": "sparse match counts use nonzero; non-strict torch.export captures the dynamic output",
@@ -114,6 +116,9 @@ _CPU_RAM_HEAVY = {  # compile + torch.export on the CPU need more RAM than the s
     " larger cgroup with FASTFORKS_HEAVY_CPU_TESTS=1",
 }
 _ONNX_SKIP_MULTIVIEW: dict[str, str] = {}
+_ONNX_PLANNED = {  # the cards' `[planned] onnx`: export_onnx raises BackendUnavailableError by design
+    v.ref: v.planned["onnx"] for t in registry.TASKS for _, v in registry.cards(t).values() if "onnx" in v.planned
+}
 _ONNX_SKIP_DEPTH = {  # exports, but too big for the CPU suite
     "marigold-depth-v1-1@1": "Stable Diffusion UNet + VAE (> 2 GB graph, minutes on the CPU); checked on the GPU",
     "marigold-normals-lcm-v0-1@1": "Stable Diffusion UNet + VAE (> 2 GB graph, minutes on the CPU); checked on the GPU",
@@ -164,7 +169,7 @@ def _onnx_checks_the_export(ref: str) -> bool:
         return False
     if ref in _ONNX_NEEDS_NEWER_TORCH and torch.__version__ < "2.14":
         return False
-    return ref not in _ONNX_KNOWN_MISMATCH | _ONNX_SKIP_DEPTH | _ONNX_SKIP_MULTIVIEW | _NOT_TRACEABLE
+    return ref not in _ONNX_KNOWN_MISMATCH | _ONNX_SKIP_DEPTH | _ONNX_SKIP_MULTIVIEW | _NOT_TRACEABLE | _ONNX_PLANNED
 
 
 def _load(ref: str) -> Any:
@@ -196,7 +201,9 @@ def _pair(shape: tuple[int, ...]) -> tuple[torch.Tensor, torch.Tensor]:
 
 def _inputs(ref: str, model: Any) -> tuple[torch.Tensor, ...]:
     shape = _shape(model)
-    if TASK[ref] == "pose" and model._runner.needs_boxes:  # module() receives network-sized crops
+    if TASK[ref] == "pose" and hasattr(model._runner, "landmark_size"):  # one-stage landmarkers: module() takes crops
+        shape = (*SHAPE[:2], model._runner.landmark_size, model._runner.landmark_size)
+    elif TASK[ref] == "pose" and model._runner.needs_boxes:  # module() receives network-sized crops
         params = model._runner.ctx.params
         if hasattr(params, "height") and hasattr(params, "width"):
             shape = (*SHAPE[:2], params.height, params.width)
@@ -322,7 +329,8 @@ def test_module_compile_export(ref):  # noqa: C901, PLR0912, PLR0915 - one branc
         assert want.shape == (1, len(model.class_names))
         assert torch.equal(want[0].float(), model(_pair(_shape(model))[0][0]).logits)
     elif TASK[ref] == "multiview":  # one scene -> a dict of maps, as the model call
-        assert torch.equal(want["depth"].float(), _multiview_call(model, inputs).depth)
+        if "depth" in want:  # image-to-3D models (TripoSR) return a scene code, no map
+            assert torch.equal(want["depth"].float(), _multiview_call(model, inputs).depth)
     elif TASK[ref] == "tracking":  # one video + queries -> {"tracks", "visibility"}, as the model call
         assert torch.equal(want["tracks"], model(inputs[0], inputs[1]).tracks)
 
@@ -424,8 +432,8 @@ def test_onnx_multiview(ref, tmp_path):
     """One scene at a fixed size and view count: the required inputs, every map of `module()` as an output."""
     import onnxruntime as ort  # noqa: PLC0415 - optional
 
-    if ref in _ONNX_SKIP_MULTIVIEW:
-        pytest.skip(_ONNX_SKIP_MULTIVIEW[ref])
+    if ref in _ONNX_SKIP_MULTIVIEW | _ONNX_PLANNED:
+        pytest.skip((_ONNX_SKIP_MULTIVIEW | _ONNX_PLANNED)[ref])
     model = _load(ref)
     inputs = _inputs(ref, model)
     v, _, h, w = inputs[0].shape
