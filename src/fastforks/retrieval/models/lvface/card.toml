@@ -3,12 +3,12 @@ name = "LVFace"
 summary = "LVFace (You et al., ICCV 2025 Highlight, ByteDance): face recognition with a plain vision transformer trained on Glint360K with progressive cluster optimisation. It turns an aligned face crop into a 512-d unit descriptor; the dot product of two descriptors is the cosine similarity used for face verification (same person or not) and face search. Sizes T / S / B / L (76 MB to 1 GB). The input is a face crop already aligned to the standard five-point template at 112 x 112 (the face detector and aligner are not part of the model; see the retinaface / yunet pose models for detection)."
 tier = "experimental"
 outputs = ["descriptor"]
-uses = []  # fastforks.shared modules this family imports
+uses = ["mlx_conv", "mlx_port", "mlx_wrap", "swin_sr"]  # fastforks.shared modules this family imports
 
 limitations = [
   "Face crops only: the network expects a face aligned to the standard 112 x 112 five-point template (as insightface's `norm_crop`); whole photos or unaligned crops give unreliable descriptors. Detection and alignment are not part of the model.",
   "Weights are for non-commercial research use: the model card says MIT, but its README states the models are for non-commercial research only, and Glint360K itself (and models trained on it) is non-commercial research data per InsightFace. Listed as non-commercial (`LicenseRef-noncommercial`).",
-  "Portable backend only (no custom kernels, no MLX); the model is small (12 x 12 tokens), a face costs well under a millisecond.",
+  "Portable backend (plain PyTorch, and a hand-written MLX network on Apple silicon), no custom kernels; the model is small (12 x 12 tokens), a face costs well under a millisecond.",
 ]
 
 [upstream]
@@ -35,6 +35,7 @@ dim = 512
 [modes.portable]
 cuda_dtype = "float16"
 mps_dtypes = ["float32", "float16"]
+mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
 status = "none"

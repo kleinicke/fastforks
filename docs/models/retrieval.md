@@ -222,7 +222,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 - Face crops only: the network expects a face aligned to the standard 112 x 112 five-point template (as insightface's `norm_crop`); whole photos or unaligned crops give unreliable descriptors. Detection and alignment are not part of the model.
 - Weights are for non-commercial research use: the model card says MIT, but its README states the models are for non-commercial research only, and Glint360K itself (and models trained on it) is non-commercial research data per InsightFace. Listed as non-commercial (`LicenseRef-noncommercial`).
-- Portable backend only (no custom kernels, no MLX); the model is small (12 x 12 tokens), a face costs well under a millisecond.
+- Portable backend (plain PyTorch, and a hand-written MLX network on Apple silicon), no custom kernels; the model is small (12 x 12 tokens), a face costs well under a millisecond.
 
 </details>
 

@@ -45,7 +45,7 @@ These terms apply to every device:
 ## Other devices
 
 - [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 577 models, 2280 rows, measured 2026-11-06 to 2026-11-28.
-- [Apple M1 Pro 16 GB (MLX)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 584 models, 1758 rows, measured 2026-11-19 to 2026-11-30.
+- [Apple M1 Pro 16 GB (MLX)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 587 models, 1764 rows, measured 2026-11-19 to 2026-11-30.
 - [NVIDIA L4](devices/l4-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-29.
 - [NVIDIA L40S](devices/l40s-44gb.md) (cuda): 118 models, 236 rows, measured 2026-11-07 to 2026-11-08.
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 118 models, 236 rows, measured 2026-11-07 to 2026-11-08.
@@ -540,10 +540,13 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 #### Retrieval, 480x640
 
-| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 |
-|---|---|---|---|
-| [`boq-dinov2`](models/retrieval.md#boq) | 48.2 ms · portable fp16 | 35.3 ms · portable fp16 | 7.69 ms · portable fp16 |
-| [`megaloc`](models/retrieval.md#megaloc) | 45.2 ms · portable fp16 | 34.5 ms · portable fp16 | 8.71 ms · portable fp16 |
+| model | RTX 5060 Ti 16 GB | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 |
+|---|---|---|---|---|
+| [`boq-dinov2`](models/retrieval.md#boq) | – | 48.2 ms · portable fp16 | 35.3 ms · portable fp16 | 7.69 ms · portable fp16 |
+| [`lvface-b`](models/retrieval.md#lvface) | 6.47 ms · portable fp16 | – | 13.9 ms · portable fp16 | – |
+| [`lvface-s`](models/retrieval.md#lvface) | 4.05 ms · portable fp16 | – | 8.70 ms · portable fp16 | – |
+| [`lvface-t`](models/retrieval.md#lvface) | 3.93 ms · portable fp16 | – | 5.74 ms · portable fp16 | – |
+| [`megaloc`](models/retrieval.md#megaloc) | – | 45.2 ms · portable fp16 | 34.5 ms · portable fp16 | 8.71 ms · portable fp16 |
 
 #### Calibration, 1080x1920
 
