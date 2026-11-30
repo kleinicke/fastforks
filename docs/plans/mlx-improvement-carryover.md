@@ -84,3 +84,7 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
 - nnU-Net family fp16 at 200x200, hand vs graph: nninteractive 1.86 s / 2452 MB vs 3.54 s / 4300 MB; nnfoundation-cnn
   2.16 s / 2252 MB vs 3.2-3.5 s / 5017 MB; totalsegmentator-total-3mm 500 ms / 2058 MB vs 800 ms / 3783 MB.
   All ahead of the graph in time and peak. Nothing left to re-check in the fp16 pass.
+- Targeted re-survey (2026-12-01, MLX device, 9 refs: the fp16-pass changes; a full re-survey was skipped as too long): routes
+  regenerated with `tools/gen_auto_mode.py`. fast-foundationstereo now auto-routes to MLX fp16; siglip2-g16-256 and
+  siglip2-so400m14-224 lose their MLX route (MPS is not beaten by 5 % with the cold first call). Stale MLX cache pruned
+  (146 files, 36.9 GB). CUDA box: reachable (RTX 5060 Ti) but at 99 % disk and nothing CUDA-side changed (MLX-only files), so no run.
