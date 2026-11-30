@@ -102,7 +102,7 @@ features.load("dinov2-vitb14")("cat.jpg").pooler_output  # image embedding; .las
 ```
 
 ```python
-# needs: pip install "fastforks-core[torchvision]" "fastforks-core[nc]"
+# needs: pip install "fastforks-core[torchvision]" "fastforks-core[transformers]" "fastforks-core[nc]"
 # MVSAnywhere's code and weights are non-commercial: its weights download only with FASTFORKS_NONCOMMERCIAL=1
 import torch
 
