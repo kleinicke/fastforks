@@ -17,6 +17,7 @@ on the target machine.
 from __future__ import annotations
 
 import functools
+import gc
 import importlib.util
 import inspect
 import math
@@ -640,6 +641,9 @@ def build_tensorrt(
             p.set_shape(name, (batch, 3, *lo), (batch, 3, *opt), (batch, 3, *hi))
         config.add_optimization_profile(p)
     logger.errors.clear()
+    if torch.cuda.is_available():  # the builder allocates outside torch: return the export's cached blocks first
+        gc.collect()
+        torch.cuda.empty_cache()
     plan = builder.build_serialized_network(network, config)
     if plan is None:
         first = logger.errors[0] if logger.errors else "see the TensorRT log above"

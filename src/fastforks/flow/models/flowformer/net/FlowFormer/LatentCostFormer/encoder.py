@@ -54,6 +54,8 @@ class PatchEmbed(nn.Module):
         )
         self.norm = nn.LayerNorm(embed_dim*2)
 
+    # fastforks: torch.compile runs the chunk loop eagerly (Inductor keeps the chunks' activations alive together: OOM at 1080p)
+    @torch.compiler.disable
     def forward(self, x, *, after_embed=None) -> Tuple[torch.Tensor, Size_]:
         # modified: the (B*H1*W1) cost maps run in chunks; same per-map maths, the 16..128-channel activations of the
         # whole batch (about 2 GB at 375x1242) are never alive at once
@@ -81,8 +83,9 @@ class PatchEmbed(nn.Module):
             return output, size
         x = F.pad(x, padding)
         outs = [self._embed(c) for c in x.split(self.chunk)]
-        embedded = torch.cat([o[0] for o in outs])
-        return (embedded if after_embed is None else after_embed(embedded)), outs[0][1]
+        # fastforks: `after_embed` per chunk here too (torch.compile at 1080p: one 15.8 GiB embedding buffer)
+        embedded = torch.cat([o[0] if after_embed is None else after_embed(o[0]) for o in outs])
+        return embedded, outs[0][1]
 
     def _embed(self, x, *, share_position=False) -> Tuple[torch.Tensor, Size_]:
         B = x.shape[0]
@@ -309,14 +312,8 @@ class CostPerceiverEncoder(nn.Module):
             scale_factor = torch.FloatTensor(B*H1*W1, self.cfg.cost_heads_num, H2, W2).uniform_(self.cost_scale_aug[0], self.cost_scale_aug[1]).cuda()
             cost_maps = cost_maps * scale_factor
         
-        if cost_maps.is_cuda and not (
-            torch.compiler.is_compiling() or torch.jit.is_tracing() or torch.is_grad_enabled()
-        ):
-            # Patch maps are independent through the first latent projection. Keep only the small latent outputs.
-            x, size = self.patch_embed(cost_maps, after_embed=lambda group: self.input_layer(self.latent_tokens, group))
-        else:
-            x, size = self.patch_embed(cost_maps)
-            x = self.input_layer(self.latent_tokens, x)
+        # Patch maps are independent through the first latent projection. Keep only the small latent outputs.
+        x, size = self.patch_embed(cost_maps, after_embed=lambda group: self.input_layer(self.latent_tokens, group))
         data['H3W3'] = size
 
         short_cut = x

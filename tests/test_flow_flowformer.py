@@ -112,6 +112,25 @@ def test_kernels_chunked_encoder_matches_upstream(monkeypatch: pytest.MonkeyPatc
     torch.testing.assert_close(got, want, rtol=1e-4, atol=1e-4)
 
 
+def test_patch_embed_projects_each_chunk(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The traced / CPU patch embedding applies the latent projection per chunk, as on the whole batch."""
+    pytest.importorskip("timm")
+    from fastforks.flow.models.flowformer.net.FlowFormer.LatentCostFormer.transformer import FlowFormer  # noqa: PLC0415
+
+    card = flow.model_card("flowformer-small-things")
+    torch.manual_seed(0)
+    m = FlowFormer(Params(**card.params, iters=2)).eval().memory_encoder.cost_perceiver_encoder
+    maps = torch.randn(20, 1, 9, 13)
+    project = lambda x: m.input_layer(m.latent_tokens, x)  # noqa: E731
+    with torch.inference_mode():
+        whole, size = m.patch_embed(maps)
+        want = project(whole)
+        monkeypatch.setattr(m.patch_embed, "chunk", 7)  # several chunks, a ragged last one
+        got, got_size = m.patch_embed(maps, after_embed=project)
+    assert got_size == size
+    torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)
+
+
 @pytest.mark.gpu
 @pytest.mark.parametrize("rows", [1, 7])
 def test_cuda_cost_maps_pad_the_final_rows(rows: int) -> None:
