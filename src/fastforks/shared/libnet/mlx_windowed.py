@@ -18,8 +18,8 @@ from typing import TYPE_CHECKING, Any
 
 from torch import nn
 
-from fastforks._core.mlx import attention, mx, to_mx
-from fastforks.shared.libnet.mlx_cnn import _chain, _conv, _conv_k, _norm
+from fastforks._core.mlx import attention, mx
+from fastforks.shared.libnet.mlx_cnn import _chain, _conv, _conv_k, _mx, _norm
 from fastforks.shared.mlx_vit import gelu
 
 if TYPE_CHECKING:
@@ -27,11 +27,11 @@ if TYPE_CHECKING:
 
 
 def _dense(layer: nn.Linear, dtype: mx.Dtype) -> Callable:
-    w = to_mx(layer.weight.detach().T).astype(dtype)
+    w = _mx(layer.weight.detach().T, dtype)
     if layer.bias is None:
         mx.eval(w)
         return lambda x: x @ w
-    b = to_mx(layer.bias.detach()).astype(dtype)
+    b = _mx(layer.bias.detach(), dtype)
     mx.eval(w, b)
     return lambda x: mx.addmm(b, x, w)
 
@@ -112,7 +112,7 @@ def _swin_bias(block: Any, dtype: mx.Dtype) -> mx.array:
     bias = bias.permute(2, 0, 1).float()  # [heads, N, N]
     if block.attn_mask is not None:  # [windows, N, N] of 0 / -100
         bias = (bias[None] + block.attn_mask.float()[:, None]).flatten(0, 1)
-    out = to_mx(bias.contiguous()).astype(dtype)
+    out = _mx(bias.contiguous(), dtype)
     mx.eval(out)
     return out
 

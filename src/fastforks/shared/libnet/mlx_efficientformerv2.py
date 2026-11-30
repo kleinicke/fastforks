@@ -16,8 +16,8 @@ from typing import TYPE_CHECKING, Any
 import torch
 from torch import nn
 
-from fastforks._core.mlx import mx, to_mx
-from fastforks.shared.libnet.mlx_cnn import _chain, _conv, _linear
+from fastforks._core.mlx import mx
+from fastforks.shared.libnet.mlx_cnn import _chain, _conv, _linear, _mx
 from fastforks.shared.libnet.mlx_coatnet import _act, _bn_act, _conv_bn_act, _gamma
 from fastforks.shared.mlx_seg import resize
 
@@ -49,7 +49,7 @@ def _merge(x: mx.array, h: int, w: int) -> mx.array:
 
 def _bias(attn: Any, dtype: mx.Dtype) -> mx.array:
     with torch.no_grad():
-        bias = to_mx(attn.attention_biases.detach().float()[:, attn.attention_bias_idxs]).astype(dtype)
+        bias = _mx(attn.attention_biases.detach().float()[:, attn.attention_bias_idxs], dtype)
     mx.eval(bias)
     return bias  # [heads, N_q, N_k]
 
@@ -68,9 +68,9 @@ def _attention(attn: Any, dtype: mx.Dtype, gamma: torch.Tensor | None) -> Callab
         b2 = attn.talking_head2.bias.detach().float()
         table = attn.attention_biases.detach().float()[:, attn.attention_bias_idxs]  # [heads, N, N]
         # talking_head1(scale * qk + table) = (scale * W1) qk + (W1 table + b1), all heads-last
-        mix1 = to_mx((w1 * scale).T.contiguous()).astype(dtype)
-        bias1 = to_mx((torch.einsum("gh,hnm->nmg", w1, table) + b1).contiguous()).astype(dtype)
-        mix2, bias2 = to_mx(w2.T.contiguous()).astype(dtype), to_mx(b2).astype(dtype)
+        mix1 = _mx((w1 * scale).T.contiguous(), dtype)
+        bias1 = _mx((torch.einsum("gh,hnm->nmg", w1, table) + b1).contiguous(), dtype)
+        mix2, bias2 = _mx(w2.T.contiguous(), dtype), _mx(b2, dtype)
     mx.eval(mix1, bias1, mix2, bias2)
     upsample = attn.upsample is not None
 

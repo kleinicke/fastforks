@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
-from fastforks._core.mlx import mx, to_mx
-from fastforks.shared.libnet.mlx_cnn import _chain, _linear
+from fastforks._core.mlx import mx
+from fastforks.shared.libnet.mlx_cnn import _chain, _linear, _mx
 from fastforks.shared.libnet.mlx_cnn import _conv_k as _conv
 from fastforks.shared.mlx_graph import conv1x1
 
@@ -39,7 +39,7 @@ def _pointwise(layers: list[Any], pooled: Any, dtype: mx.Dtype) -> Callable:
         folded = [torch.nn.utils.fuse_conv_bn_eval(m.conv, m.bn) for m in [*layers, pooled]]
         weight = torch.cat([f.weight[:, :, 0, 0] for f in folded]).t().contiguous()
         bias = torch.cat([f.bias for f in folded[:-1]] + [torch.zeros_like(folded[-1].bias)])
-    w, b, pool_bias = to_mx(weight).astype(dtype), to_mx(bias).astype(dtype), to_mx(folded[-1].bias).astype(dtype)
+    w, b, pool_bias = _mx(weight, dtype), _mx(bias, dtype), _mx(folded[-1].bias, dtype)
     mx.eval(w, b, pool_bias)
     cuts = [int(c) for c in torch.tensor([f.out_channels for f in folded]).cumsum(0)[:-1]]
 
@@ -126,8 +126,8 @@ def _pointwise_pair(first: Any, second: Any, dtype: mx.Dtype) -> Callable:
     """Two 1x1 `BasicConv2d`s of one input as one GEMM."""
     with torch.no_grad():
         folded = [torch.nn.utils.fuse_conv_bn_eval(m.conv, m.bn) for m in (first, second)]
-        w = to_mx(torch.cat([f.weight[:, :, 0, 0] for f in folded]).t().contiguous()).astype(dtype)
-        b = to_mx(torch.cat([f.bias for f in folded])).astype(dtype)
+        w = _mx(torch.cat([f.weight[:, :, 0, 0] for f in folded]).t().contiguous(), dtype)
+        b = _mx(torch.cat([f.bias for f in folded]), dtype)
     mx.eval(w, b)
     cut = folded[0].out_channels
 

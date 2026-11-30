@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING, Any
 
 from torch import nn
 
-from fastforks._core.mlx import attention, mx, to_mx
-from fastforks.shared.libnet.mlx_cnn import _chain, _linear
+from fastforks._core.mlx import attention, mx
+from fastforks.shared.libnet.mlx_cnn import _chain, _linear, _mx
 from fastforks.shared.libnet.mlx_cnn import _conv_k as _conv
 
 if TYPE_CHECKING:
@@ -53,7 +53,7 @@ def _merge(m: Any, dtype: mx.Dtype) -> Callable:
 
 def _group_norm1(layer: Any, dtype: mx.Dtype) -> Callable:
     """`GroupNorm1`: one group, so the statistics run over all channels and pixels of an image (float32)."""
-    w, b, eps = to_mx(layer.weight.detach()), to_mx(layer.bias.detach()), layer.eps
+    w, b, eps = _mx(layer.weight.detach(), mx.float32), _mx(layer.bias.detach(), mx.float32), layer.eps
     mx.eval(w, b)
 
     def apply(x: mx.array) -> mx.array:

@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING, Any
 
 from torch import nn
 
-from fastforks._core.mlx import mx, to_mx
-from fastforks.shared.libnet.mlx_cnn import _chain, _conv, _linear
+from fastforks._core.mlx import mx
+from fastforks.shared.libnet.mlx_cnn import _chain, _conv, _linear, _mx
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -25,7 +25,8 @@ def _lab(layer: Any) -> Callable | None:
     """`LearnableAffineBlock` -> `scale * x + bias` (Python scalars: weakly typed, the activations' dtype stays)."""
     if isinstance(layer, nn.Identity):
         return None
-    scale, bias = float(layer.scale.detach()), float(layer.bias.detach())
+    scale = _mx(layer.scale.detach(), mx.float32).item()  # through the conversion cache, like every weight
+    bias = _mx(layer.bias.detach(), mx.float32).item()
     return lambda x: x * scale + bias
 
 
@@ -85,7 +86,7 @@ def _head(head: Any, dtype: mx.Dtype) -> Callable:
     ops: list[Callable] = []
     for layer in head.last_conv if isinstance(head.last_conv, nn.Sequential) else ():
         if isinstance(layer, nn.Conv2d):
-            w = to_mx(layer.weight.detach().flatten(1).T).astype(dtype)
+            w = _mx(layer.weight.detach().flatten(1).T, dtype)
             mx.eval(w)
             ops.append(lambda x, w=w: x @ w)
         elif isinstance(layer, nn.ReLU):

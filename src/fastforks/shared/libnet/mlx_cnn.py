@@ -689,6 +689,8 @@ _RECORDED = {
     for f in (
         "alexnet", "vgg", "densenet", "squeezenet", "shufflenetv2", "convnext", "convnextv2", "resnet", "mobilenetv2",
         "efficientnet", "efficientnetv2", "mobilenetv3", "regnet", "mobilenetv1", "starnet", "repvit",
+        "coatnet", "efficientformerv2", "hgnetv2", "focalnet", "swin", "davit", "tinyvit", "mobilenetv4",
+        "inception_v3", "efficientvit", "shvit", "efficientformer",
     )
 }  # fmt: skip
 
@@ -711,7 +713,7 @@ class Network:
                 lambda net: self._forward(net, family, ctx.mode),
                 real=lambda: build(ctx),
                 skeleton=lambda: skeleton(ctx),
-                sources=(Path(__file__),),
+                sources=tuple(sorted(Path(__file__).parent.glob("mlx_*.py"))),  # the builders are in sibling modules
             )
             return
         # timm and torchvision register architecture-specific layers; the weights stay the memory-mapped checkpoint

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 from torch import nn
 
 from fastforks._core.mlx import mx
-from fastforks.shared.libnet.mlx_cnn import _chain, _conv, _linear, _norm
+from fastforks.shared.libnet.mlx_cnn import _chain, _conv, _linear, _mx, _norm
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -74,8 +74,8 @@ def _block(block: Any, dtype: mx.Dtype) -> Callable:
     if not isinstance(mlp.norm, nn.Identity):
         msg = "FocalNet MLP norm has no MLX port"
         raise NotImplementedError(msg)
-    s1 = None if post1 is None or g1 is None else mx.array(g1.numpy()).astype(dtype)
-    s2 = None if post2 is None or g2 is None else mx.array(g2.numpy()).astype(dtype)
+    s1 = None if post1 is None or g1 is None else _mx(g1, dtype)
+    s2 = None if post2 is None or g2 is None else _mx(g2, dtype)
 
     def branch(y: mx.array, post: Callable | None, s: mx.array | None) -> mx.array:
         if post is not None:

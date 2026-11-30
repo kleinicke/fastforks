@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING, Any
 import torch
 from torch import nn
 
-from fastforks._core.mlx import attention, mx, to_mx
-from fastforks.shared.libnet.mlx_cnn import _chain, _linear, _norm
+from fastforks._core.mlx import attention, mx
+from fastforks.shared.libnet.mlx_cnn import _chain, _linear, _mx, _norm
 from fastforks.shared.libnet.mlx_cnn import _conv_k as _conv
 from fastforks.shared.libnet.mlx_cnn import _gelu_f32 as _gelu
 
@@ -59,7 +59,7 @@ def _conv_mlp(m: Any, gamma: torch.Tensor, dtype: mx.Dtype) -> Callable:
 
 def _block2d(block: Any, dtype: mx.Dtype) -> Callable:
     """`MetaBlock2d`: `x + g1 * (pool(x) - x)`, then `x + g2 * mlp(x)`."""
-    g1 = to_mx(_scale(block.ls1)).astype(dtype)
+    g1 = _mx(_scale(block.ls1), dtype)
     mx.eval(g1)
     mlp = _conv_mlp(block.mlp, _scale(block.ls2), dtype)
 
@@ -74,7 +74,7 @@ def _attention(attn: Any, gamma: torch.Tensor, dtype: mx.Dtype) -> Callable:
     """Token attention `[B, N, C]` with the position bias as mask; the layer scale folds into `proj`."""
     qkv, proj = _linear(attn.qkv, dtype), _linear(attn.proj, dtype, gamma)
     heads, kd, vd = attn.num_heads, attn.key_dim, attn.val_dim
-    bias = to_mx(attn.attention_biases.detach()[:, attn.attention_bias_idxs]).astype(dtype)  # [heads, N, N]
+    bias = _mx(attn.attention_biases.detach()[:, attn.attention_bias_idxs], dtype)  # [heads, N, N]
     mx.eval(bias)
     n_bias, scale = bias.shape[-1], attn.scale
 

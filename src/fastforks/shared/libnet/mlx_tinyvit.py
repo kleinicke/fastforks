@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING, Any
 
 from torch import nn
 
-from fastforks._core.mlx import attention, mx, to_mx
-from fastforks.shared.libnet.mlx_cnn import _chain, _linear, _norm
+from fastforks._core.mlx import attention, mx
+from fastforks.shared.libnet.mlx_cnn import _chain, _linear, _mx, _norm
 from fastforks.shared.libnet.mlx_cnn import _conv_k as _conv
 from fastforks.shared.libnet.mlx_cnn import _gelu_f32 as _gelu
 
@@ -42,7 +42,7 @@ def _attention(attn: Any, window: int, dtype: mx.Dtype) -> Callable:
     """Window attention of `[windows, N, C]` tokens: LayerNorm, qkv, fused attention with the position bias, proj."""
     norm, qkv, proj = _norm(attn.norm, dtype), _linear(attn.qkv, dtype), _linear(attn.proj, dtype)
     heads, kd, vd = attn.num_heads, attn.key_dim, attn.val_dim
-    bias = to_mx(attn.attention_biases.detach()[:, attn.attention_bias_idxs]).astype(dtype)  # [heads, N, N]
+    bias = _mx(attn.attention_biases.detach()[:, attn.attention_bias_idxs], dtype)  # [heads, N, N]
     mx.eval(bias)
     scale = kd**-0.5
     if bias.shape[-1] != window * window:

@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING, Any
 
 from torch import nn
 
-from fastforks._core.mlx import mx, to_mx
-from fastforks.shared.libnet.mlx_cnn import _chain, _norm
+from fastforks._core.mlx import mx
+from fastforks.shared.libnet.mlx_cnn import _chain, _mx, _norm
 from fastforks.shared.libnet.mlx_cnn import _conv_k as _conv
 
 if TYPE_CHECKING:
@@ -44,8 +44,8 @@ def _cna(layer: Any, dtype: mx.Dtype) -> Callable:
 
 
 def _dense(layer: nn.Linear, dtype: mx.Dtype) -> Callable:
-    w = to_mx(layer.weight.detach().T).astype(dtype)
-    b = None if layer.bias is None else to_mx(layer.bias.detach()).astype(dtype)
+    w = _mx(layer.weight.detach().T, dtype)
+    b = None if layer.bias is None else _mx(layer.bias.detach(), dtype)
     mx.eval(w, *([] if b is None else [b]))
     return (lambda x: x @ w) if b is None else (lambda x: mx.addmm(b, x, w))
 

@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING, Any
 import torch
 from torch import nn
 
-from fastforks._core.mlx import attention, mx, to_mx
-from fastforks.shared.libnet.mlx_cnn import _activation, _chain, _conv, _linear, _norm, _pool2d
+from fastforks._core.mlx import attention, mx
+from fastforks.shared.libnet.mlx_cnn import _activation, _chain, _conv, _linear, _mx, _norm, _pool2d
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -41,8 +41,8 @@ def _act(layer: nn.Module) -> Callable:
 def _bn_act(layer: Any, dtype: mx.Dtype) -> Callable:
     """A batch norm on its own (timm's `BatchNormAct2d` or a plain `BatchNorm2d`): the affine, then any activation."""
     scale = layer.weight.detach().float() / (layer.running_var.float() + layer.eps).sqrt()
-    gain = to_mx(scale).astype(dtype)
-    shift = to_mx(layer.bias.detach().float() - layer.running_mean.float() * scale).astype(dtype)
+    gain = _mx(scale, dtype)
+    shift = _mx(layer.bias.detach().float() - layer.running_mean.float() * scale, dtype)
     mx.eval(gain, shift)
     act = _act(getattr(layer, "act", nn.Identity()))
     return lambda x: act(x * gain + shift)
@@ -130,7 +130,7 @@ def _attention(attn: Any, dtype: mx.Dtype, gamma: torch.Tensor | None) -> Callab
     heads, d, scale = attn.num_heads, attn.dim_head, attn.scale
     qkv, proj = _linear(attn.qkv, dtype), _linear(attn.proj, dtype, gamma)
     with torch.no_grad():
-        bias = to_mx(attn.rel_pos.get_bias().float()[0]).astype(dtype)  # [heads, N, N] at the model's input size
+        bias = _mx(attn.rel_pos.get_bias().float()[0], dtype)  # [heads, N, N] at the model's input size
     mx.eval(bias)
 
     def apply(x: mx.array) -> mx.array:
