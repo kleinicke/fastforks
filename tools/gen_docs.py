@@ -111,6 +111,13 @@ _DATASETS = {
     },
     "pose": {
         "coco-val2017-every10-keypoints-gtbox": "COCO val2017, every 10th image, GT person boxes, keypoint AP",
+        "lapa-test-6-anchors": (
+            "LaPa test (2000 faces), six eye / mouth corners, error / outer eye-corner distance %, faces found %"
+        ),
+        "coco-wholebody-val-hands-64px": (
+            "COCO-WholeBody val2017 hands of at least 64 px, whole image in, error / box size %, "
+            "keypoints within 10 % %, hands found %"
+        ),
         "coco-val2017-every1-keypoints-gtbox": "COCO val2017, ground-truth person boxes, keypoint AP",
         "coco-val2017-every1-keypoints": "COCO val2017, predicted people, keypoint AP",
         "coco-val2017-every10-keypoints": "COCO val2017, every 10th image, predicted people, keypoint AP",
@@ -198,6 +205,11 @@ _DATASETS = {
     "retrieval": {
         "st-lucia": "St Lucia, all 1464 queries against the 1549 database images, recall@1 / @5 % (25 m)",
         "st-lucia-every5": "St Lucia, every 5th query (293) against the 1549 database images, recall@1 / @5 % (25 m)",
+        "coco-val2017-every5-captions": (
+            "COCO val2017 captions, every 5th image (1000 images, 5 captions each), recall@1 / @5 % "
+            "image to text / text to image"
+        ),
+        "calfw-aligned-6000-pairs": "CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC %",
     },
     "calibration": {
         "lamar2k": "LaMAR2k, all 2000 images, roll / pitch / vertical FoV error AUC@5 degrees %",
@@ -348,6 +360,18 @@ _METRICS: dict[str | tuple[str, str], tuple[tuple[_Metric, ...], str, str]] = {
     },
     "matting": ((("mae", "{:.4f}", ""), ("max_fbeta", "{:.4f}", "")), "n", "images"),
     "retrieval": ((("r1", "{:.2f}", ""), ("r5", "{:.2f}", "")), "n", "queries"),
+    ("retrieval", "coco-val2017-every5-captions"): (
+        (("i2t_r1", "{:.2f}", ""), ("i2t_r5", "{:.2f}", ""), ("t2i_r1", "{:.2f}", ""), ("t2i_r5", "{:.2f}", "")),
+        "n",
+        "images",
+    ),
+    ("retrieval", "calfw-aligned-6000-pairs"): ((("acc", "{:.2f}", ""), ("auc", "{:.2f}", "")), "n", "pairs"),
+    ("pose", "lapa-test-6-anchors"): ((("nme", "{:.3f}", ""), ("found", "{:.1f}", "")), "n", "faces"),
+    ("pose", "coco-wholebody-val-hands-64px"): (
+        (("nme", "{:.2f}", ""), ("pck10", "{:.1f}", ""), ("found", "{:.1f}", "")),
+        "n",
+        "hands",
+    ),
     "calibration": (
         (("roll_auc5", "{:.1f}", "dash"), ("pitch_auc5", "{:.1f}", "dash"), ("vfov_auc5", "{:.1f}", "")),
         "n",

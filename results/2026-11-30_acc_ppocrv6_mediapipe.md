@@ -1,0 +1,6 @@
+# Accuracy rows: ppocrv6 (OCR), MediaPipe face / hand landmarkers (2026-11-30)
+Commit c0606f892 + tools in the working tree (d5364b118 base), GPU RTX 5060 Ti, torch 2.14.1+cu130, via gpulock-low in capped units. Raw: results/raw/acc_r5/{ocr,ocr_sanity,mediapipe}.
+Commands: `eval_ocr.py ppocrv6-tiny ppocrv6-small ppocrv6-medium --tiers portable32,portable,kernels`; `eval_mediapipe.py face|hand --tiers portable32,portable,kernels` (ours; kernels has no backend by design) and `ref-venvs/mediapipe/bin/python tools/eval_mediapipe.py face|hand --tiers upstream` (Google Tasks runtime, CPU XNNPACK, fp16 weights).
+- ppocrv6 recogniser on IIIT5K test (3000 words, lexicon-free) word accuracy % portable32 / portable / kernels: tiny 89.20 / 89.33 / 89.33, small 96.37 / 96.40 / 96.40, medium 97.13 / 97.13 / 97.13 (sanity: ppocrv5-mobile 89.40). No original-runtime tier (PaddlePaddle not available).
+- mediapipe face (LaPa test 2000 faces, six anchors, NME % of eye-corner distance / found %): original 2.353 / 98.45, portable32 2.375 / 98.55, portable 2.371 / 98.55.
+- mediapipe hand (COCO-WholeBody hands >= 64 px, n=531; NME % / PCK@10 % / found %): original 13.98 / 63.32 / 65.91, portable32 13.59 / 63.47 / 66.48, portable 13.60 / 63.43 / 66.48. NME is high for both because the whole image goes in and small / unusual hands are included; the comparison is original vs ours.

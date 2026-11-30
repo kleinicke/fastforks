@@ -433,6 +433,16 @@ Commercial use: yes.
 - `mediapipe-face-landmarker` load / first call: original 0.04 s / 0.008 s, portable 0.35 s / 0.003 s
 - Protocol, median of 10 after 3 warm-up, uint8 CUDA image, detector + mesh per call (CUDA graphs), peak = max over the timed calls
 
+### Measured
+
+Original = the original code named under Details, same checkpoint and protocol.
+
+| variant | dataset | original fp32 | portable | portable fp32 | note |
+|---|---|---|---|---|---|
+| `mediapipe-face-landmarker` | LaPa test (2000 faces), six eye / mouth corners, error / outer eye-corner distance %, faces found % | 2.353 / 98.5 | 2.371 / 98.5 | 2.375 / 98.5 |  |
+
+Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7c774f5fe, 2026-11-30.
+
 ### Parity
 
 CPU, float32: max |diff| <= 0.05 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.05 and p99 <= 0.15 (absolute error of the output `keypoints`).
@@ -480,6 +490,16 @@ Commercial use: yes.
 - `mediapipe-hand-landmarker` original 1080x1920, original 640x960: CPU run on all 16 cores of the host (the GPU is unused): memory columns are the process peak RSS above the idle process, not GPU memory
 - `mediapipe-hand-landmarker` load / first call: original 0.04 s / 0.028 s, portable 0.43 s / 0.003 s
 - Protocol, median of 10 after 3 warm-up, uint8 CUDA image, detector + landmark net per call (CUDA graphs), peak = max over the timed calls
+
+### Measured
+
+Original = the original code named under Details, same checkpoint and protocol.
+
+| variant | dataset | original fp32 | portable | portable fp32 | note |
+|---|---|---|---|---|---|
+| `mediapipe-hand-landmarker` | COCO-WholeBody val2017 hands of at least 64 px, whole image in, error / box size %, keypoints within 10 % %, hands found % | 13.98 / 63.3 / 65.9 | 13.60 / 63.4 / 66.5 | 13.59 / 63.5 / 66.5 |  |
+
+Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7c774f5fe, 2026-11-30.
 
 ### Parity
 
