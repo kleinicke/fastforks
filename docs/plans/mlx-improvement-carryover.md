@@ -73,5 +73,8 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
   (a per-view eval or an eval of the encoder's tail did not lower it); accepted: far below its fp32 row (1854 MB).
 - cas-gwcnet-gc-sceneflow fp16: 2882 vs graph 3278 ms (0.88x), peak 3424 vs 2651 MB, below the MPS row's 8420 MB; MPS is 2731 ms,
   so the route stays on MPS until a survey shows a gain.
-- Not yet re-checked in this pass: stereo kernels vs portable, romav2, dfine, rfdetr, rtdetrv2, flexglue, omni_dc, cotracker online,
-  nnU-Net non-plain, resplat, the gmflow/rtmo/rfdetr_keypoint loaders.
+- Re-measured fp16 hand vs graph (in-process, interleaved, hand first): dfine-l 48 vs 55 ms (peak 249 vs 274 MB), rf-detr-l 45.6 vs 45.1
+  (177 vs 190), rtdetrv2-l 55 vs 64 (270 vs 259), rtmo-l 55 vs 67 (401 vs 414), gmflow-scale2-sintel equal (3290 ms, 1998 MB),
+  romav2 equal (3400 ms, 2675 MB), aliked-flexglue 729 vs 1090 ms (815 vs 1038), omni-dc 1950 vs 3250-3340 (2957 vs 3657),
+  cotracker3-online 1221 vs 1459 (340 vs 492), resplat-small 1608 vs 2095 (996 vs 1079). All at or ahead of the graph; no change.
+- Not re-checked: stereo kernels vs portable, nnU-Net non-plain, the rf-detr-keypoint loader.
