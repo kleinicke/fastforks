@@ -11,7 +11,7 @@
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-19 to 2026-11-30 |
-| rows | 1746 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| rows | 1748 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -186,6 +186,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`deit_base_patch16_224.fb_in1k`](../models/classification.md#deit) | 17.0 | 14.8 | unsupported | – | – | 402 | – |
 | [`densenet121.tv_in1k`](../models/classification.md#densenet) | 11.3 | 9.71 | unsupported | – | – | 416 | – |
 | [`dinov2_vitl14_lc`](../models/classification.md#dinov2_linear_cls) | 65.0 | 56.1 | unsupported | – | – | 1108 | – |
+| [`docling-figure-classifier-v2.5`](../models/classification.md#document_figure) | 4.42 | 5.36 | – | – | – | 402 | – |
 | [`efficientformer_l1.snap_dist_in1k`](../models/classification.md#efficientformer) | 4.62 | 4.35 | 4.25 | 3.96 | 1.1x | 397 | 405 |
 | [`efficientformer_l3.snap_dist_in1k`](../models/classification.md#efficientformer) | 7.49 | 6.68 | 7.98 | 6.92 | 1.0x | 474 | 483 |
 | [`efficientformer_l7.snap_dist_in1k`](../models/classification.md#efficientformer) | 15.7 | 13.2 | 16.0 | 13.4 | 1.0x | 644 | 664 |

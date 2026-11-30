@@ -113,7 +113,7 @@ def network(ctx: Context) -> torch.nn.Module:
     load_strict(net, timm_state_dict(ctx.state_dict(strip="")), f"{ctx.variant.ref} checkpoint")
     net.eval()
     _static_same(net, ctx.variant.io.resize)
-    return net
+    return net.eval()  # the replacement convolutions are new modules, in train mode
 
 
 class Portable(libnet.Portable):

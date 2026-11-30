@@ -74,7 +74,7 @@ class Kernels(libnet.Kernels):
 
 
 class Mlx(libnet.Mlx):
-    """The network written out in MLX (`libnet.mlx_lcnet`), its log-softmax in float32."""
+    """The network written out in MLX (`libnet.mlx_effnet`), its log-softmax in float32."""
 
     network = staticmethod(network)
 
