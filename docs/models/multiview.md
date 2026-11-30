@@ -623,7 +623,7 @@ CPU, float32: max |diff| <= 0.05 vs the original. GPU, float16 (the default), po
 - One object per call, one view: the input should show a single object centred on a plain background (`multiview.object_view`); clutter or a full scene gives poor shapes. No depth maps or cameras are returned.
 - The mesh is in TripoSR's normalised object frame (inside a cube of half-side 0.87) at an unknown scale; it is not aligned to any camera.
 - Background removal is not part of the model: pass an RGBA image or a matting alpha to `multiview.object_view` (upstream uses rembg).
-- Portable backend only; the time goes into the NeRF decoder MLP on the resolution^3 grid (exact, factorised per plane, but memory-bound), so `resolution=512` costs about 6x `256`.
+- Portable backend only (PyTorch, and Apple MLX written by hand: float32 or float16); the time goes into the NeRF decoder MLP on the resolution^3 grid (exact, factorised per plane, but memory-bound), so `resolution=512` costs about 6x `256`. The marching cubes run in PyTorch on the CPU on Apple MLX.
 
 </details>
 

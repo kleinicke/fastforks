@@ -318,4 +318,61 @@ class Portable(Runner):
         return Forward(self.net, lambda _net, images, *_: {"triplane": self.triplane(images)})
 
 
-RUNNERS = {"portable": Portable}
+class MlxPortable(Runner):
+    """Apple MLX: network, grid query and vertex colours hand-written (`mlx_net`); marching cubes in torch."""
+
+    Params = Params
+    dtypes = ("float32", "float16")
+    min_views = 1
+    max_views = 1
+    module = Runner.module  # the MLX network is not exportable
+
+    def __init__(self, ctx: Context) -> None:
+        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
+        super().__init__(ctx)
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        self.mlx = mlx_net.Engine(ctx)
+
+    def __call__(
+        self,
+        images: torch.Tensor,
+        intrinsics: torch.Tensor | None,  # noqa: ARG002 - unused
+        cam_to_world: torch.Tensor | None,  # noqa: ARG002
+        depth_range: torch.Tensor | None,  # noqa: ARG002
+    ) -> dict[str, torch.Tensor]:
+        """Triplane `[1, 3, 40, 64, 64]` and the coloured mesh (`mesh/*`) of one `[1, 3, H, W]` image."""
+        from fastforks._core.mlx import to_torch  # noqa: PLC0415 - imports mlx
+
+        p = self.ctx.params
+        x = F.interpolate(images.float(), (_SIZE, _SIZE), mode="bilinear", align_corners=False, antialias=True)
+        planes = self.mlx.triplane(x)
+        vertices, faces, colors = self.mlx.mesh(planes, p.resolution, p.threshold)
+        return {
+            "triplane": to_torch(planes)[None],
+            "mesh/vertices": vertices,
+            "mesh/faces": faces,
+            "mesh/colors": colors,
+        }
+
+
+RUNNERS = {"portable": Portable, "portable_mlx": MlxPortable}
+
+
+def __getattr__(name: str) -> object:
+    """`GRAPH_RUNNERS` (FASTFORKS_MLX_GRAPH=1, tools/mlx_core_ab.py): the exported-graph port the hand net replaced."""
+    if name != "GRAPH_RUNNERS":
+        raise AttributeError(name)
+    from fastforks.shared import mlx_wrap  # noqa: PLC0415 - imports torch
+
+    class _Graph(Portable):
+        """The triplane network as one translated graph; the grid query and the mesh stay torch (CPU)."""
+
+        def _net(self, x: torch.Tensor) -> torch.Tensor:
+            return self.net(x)
+
+        def triplane(self, images: torch.Tensor) -> torch.Tensor:
+            x = F.interpolate(images, (_SIZE, _SIZE), mode="bilinear", align_corners=False, antialias=True)
+            return self._net(x.to(self.dtype)).float()
+
+    return {"portable_mlx": mlx_wrap.port(_Graph, attrs=(), methods=("_net",))}
