@@ -39,6 +39,8 @@ __all__ = ["SOURCES", "MlxDescriptor", "MlxDetector", "cast", "fp32_names", "pre
 SOURCES = (Path(__file__), Path(mlx_vit.__file__))
 WINO_M = 2  # F(2,3): the float16 detector logits pick the keypoints; F(4,3) costs recall
 PATCH, HEADS, DEPTH = 14, 16, 24  # DINOv2 ViT-L/14
+IM2COL_BAND = 1 << 28  # bytes: a bigger im2col matrix runs in bands
+EAGER_PIXELS = 1 << 18  # a float32 VGG map above this many pixels is evaluated per stage
 
 
 def _folded(conv: Any, bn: Any) -> tuple[np.ndarray, np.ndarray]:  # noqa: ANN401 - torch modules
@@ -166,7 +168,17 @@ class _Conv3:
                 self.w32 = self.w.astype(mx.float32), self.b.astype(mx.float32)
             w, b = self.w32
             return mx.maximum(mx.conv2d(x.astype(mx.float32), w, padding=1) + b, 0).astype(x.dtype)
-        return mx.maximum(mx.conv2d(x, self.w, padding=1) + self.b, 0)
+        cols = x.size * 9 * x.dtype.size  # the im2col matrix of this convolution
+        bands = min(-(-cols // IM2COL_BAND), x.shape[1] // 8)
+        if bands <= 1:
+            return mx.maximum(mx.conv2d(x, self.w, padding=1) + self.b, 0)
+        # eager use only (a `_Vgg` call): output-row bands, each evaluated, bound the im2col transient
+        xp = mx.pad(x, [(0, 0), (1, 1), (0, 0), (0, 0)])
+        rows, outs = -(-x.shape[1] // bands), []
+        for r in range(0, x.shape[1], rows):
+            outs.append(mx.maximum(mx.conv2d(xp[:, r : r + rows + 2], self.w, padding=(0, 1)) + self.b, 0))
+            mx.eval(outs[-1])
+        return mx.concatenate(outs, 1)
 
 
 def _pool(x: mx.array) -> mx.array:
@@ -187,8 +199,8 @@ class _Vgg:
         pools = self.ops.count(None)
         for op in self.ops:
             if op is None:
-                if x.dtype == mx.float16:
-                    mx.eval(x)  # one stage's temporaries at a time (float32 is faster as one graph)
+                if x.dtype == mx.float16 or x.shape[1] * x.shape[2] > EAGER_PIXELS:
+                    mx.eval(x)  # one stage's temporaries at a time (small float32 maps are faster as one graph)
                 feats.append(x)
                 if len(feats) == pools:
                     break  # the last max-pool's output is not a feature

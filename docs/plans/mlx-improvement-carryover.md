@@ -19,6 +19,7 @@ interleaved hand/graph bench (min of N), not `mlx_core_ab.py quick`, which drift
 | 11 | Banded im2col convs: a conv whose im2col matrix exceeds a bound runs in output-row bands (halo, eval per band) | mmseg (pspnet, deeplabv3), dav2 head | pspnet-r101 fp16 916 -> 472 MB; any2full-l 835 -> 443 MB (+3 % time) | mmseg, shared dav2 head (eager use only) | Nets with dense fallback convs at full resolution; not inside `mx.compile`. |
 | 12 | Staged head: `sync` hook in the shared Depth Anything head, `mx.eval` after trunk, each branch and fuse stage, out1, resize | any2full-l | fp16 994x1482 transient 1343 -> 443 MB, ~1.05x | any2full | Depth Anything V2 / Video / BridgeDepth users of the shared head (default `sync` is a no-op, so unchanged); try passing `sync=mx.eval` when not compiled. |
 | 13 | Eval each wide head convolution on its own instead of all queued in one evaluation (im2col transients add up) | raft-stereo | fp32 994x1482 call peak 2982 -> 1958 MB, 0.98x | raft_stereo context heads | Any hand port ending in several wide 3x3 heads under one `mx.eval`. |
+| 14 | Eval a big float32 VGG map per stage and band its full-resolution 3x3 convs (im2col bound 256 MB) | loma (shared dedode) | b128 fp32 768x1024 call peak 2855 -> 1778 MB, 0.89x | dedode `_Vgg` / `_Conv3` (eager only) | DeDoDe, DaD, romav2 users of the shared VGG. |
 
 ## Checked, no action (in-process interleaved, hand/graph min)
 
