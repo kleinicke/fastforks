@@ -166,7 +166,7 @@ def _norm(layer: Any, dtype: mx.Dtype, *, rows: bool = False) -> Callable:
 
     if rows and w.shape[-1] <= ops.ROW_LN_MAX:
         return lambda x: ops.row_layer_norm(x, w, b, eps) if x.dtype == dtype else mx.fast.layer_norm(x, w, b, eps)
-    return lambda x: mx.fast.layer_norm(x, w, b, eps)
+    return lambda x: ops.auto_layer_norm(x, w, b, eps)
 
 
 def _chain(*ops: Callable) -> Callable:
