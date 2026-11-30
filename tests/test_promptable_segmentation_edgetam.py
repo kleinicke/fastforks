@@ -23,5 +23,5 @@ def test_skipped_keys_are_video_only() -> None:
 
 
 def test_runners_are_image_only() -> None:
-    assert set(et.RUNNERS) == {"portable", "kernels"}
+    assert set(et.RUNNERS) == {"portable", "kernels", "portable_mlx"}
     assert all(not r.video for r in et.RUNNERS.values())

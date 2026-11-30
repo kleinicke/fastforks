@@ -106,6 +106,7 @@ UNVALIDATED: dict[str, tuple[str, ...]] = {
     "foundationstereo-vit-s@1": ("kernels float32",),
     "cellpose-sam@1": ("portable float16", "portable float32"),
     "triposr@1": ("portable float16", "portable float32"),
+    "edgetam@1": ("portable float16", "portable float32"),
     "vjepa2-vitl-fpc64-256@1": ("portable float16", "portable float32"),
     "vjepa2-vitg-fpc64-256@1": ("portable float16", "portable float32"),
     "clip-b16-openai-text@1": ("portable float16", "portable float32"),

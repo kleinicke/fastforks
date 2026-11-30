@@ -570,8 +570,8 @@ def _rep_mlp(layer: Any, dtype: mx.Dtype) -> Callable:
     return _residual_path(_chain(_conv(layer.conv1, None, dtype), _gelu, _conv(layer.conv2, None, dtype)))
 
 
-def _rep_block(block: Any, dtype: mx.Dtype) -> Callable:
-    ops = [_conv(block.token_mixer, None, dtype)]
+def _rep_block(block: Any, dtype: mx.Dtype, *, dw_kernel: bool = False) -> Callable:
+    ops = [_conv(block.token_mixer, None, dtype, dw_kernel=dw_kernel)]
     if not isinstance(block.se, nn.Identity):
         gate = _chain(_linear(block.se.fc1, dtype), _activation(block.se.act), _linear(block.se.fc2, dtype), mx.sigmoid)
         ops.append(lambda x: x * gate(_mean_spatial(x))[:, None, None, :])

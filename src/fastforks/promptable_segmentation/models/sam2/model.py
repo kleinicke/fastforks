@@ -431,8 +431,8 @@ class Kernels(_Sam2):
                 graphs.release()
 
 
-def _replay_shapes(net: Sam2Image, tokens: int) -> tuple[Neck, torch.Tensor]:
-    """The shapes of `fast.Neck.build` and `fast.pos_embed` for a cache replay's meta skeleton, without computing.
+def _replay_neck(net: Any) -> Neck:  # noqa: ANN401 - a SAM 2 style network
+    """The shapes of `fast.Neck.build` for a cache replay's meta skeleton, without computing.
 
     A matmul, a sum or an interpolation of meta tensors runs PyTorch's Python decomposition, which imports
     `torch._dynamo` (about 1 s of a load); `torch.empty` does not.
@@ -445,17 +445,21 @@ def _replay_shapes(net: Sam2Image, tokens: int) -> tuple[Neck, torch.Tensor]:
         out = int((last or conv).out_channels)
         return empty(out, int(conv.in_channels)), empty(out)
 
-    enc: Any = net.image_encoder
-    c, dec = enc.neck.convs, net.sam_mask_decoder
-    dim = int(enc.trunk.pos_embed.shape[1])
-    neck = Neck(
+    c, dec = net.image_encoder.neck.convs, net.sam_mask_decoder
+    return Neck(
         lin(c[0].conv),
         lin(c[1].conv),
         lin(c[2].conv, dec.conv_s1),
         lin(c[3].conv, dec.conv_s0),
         empty(net.no_mem_embed.numel()),
     )
-    return neck, empty(1, tokens, tokens, dim)
+
+
+def _replay_shapes(net: Sam2Image, tokens: int) -> tuple[Neck, torch.Tensor]:
+    """`_replay_neck` and the shape of `fast.pos_embed` for a cache replay's meta skeleton."""
+    trunk: Any = net.image_encoder.trunk
+    dim = int(trunk.pos_embed.shape[1])
+    return _replay_neck(net), torch.empty((1, tokens, tokens, dim), device="meta")
 
 
 class _MlxPortable(Portable):
@@ -476,27 +480,46 @@ class _MlxPortable(Portable):
 
         self.twins = mlx_net.Twins()
 
-        def make(net: Sam2Image) -> tuple[mlx_net.MlxEncoder, mlx_heads.MlxPrompts, mlx_heads.MlxDecoder]:
-            t, tokens = net.image_encoder.trunk, ctx.params.image_size // PATCH_STRIDE
-            if t.pos_embed.is_meta:  # a replay reads shapes only
-                n, pos = _replay_shapes(net, tokens)
-            else:
-                n = Neck.build(net.image_encoder, net.sam_mask_decoder, net.no_mem_embed)
-                pos = pos_embed(t, tokens)
-            encoder = mlx_net.MlxEncoder(t, n, pos, ctx.dtype, twins=self.twins)
+        def make(net: Sam2Image) -> tuple[Any, mlx_heads.MlxPrompts, mlx_heads.MlxDecoder]:
+            encoder = self._mlx_encoder(net, ctx.params.image_size // PATCH_STRIDE)
             prompts = mlx_heads.MlxPrompts(net.sam_prompt_encoder)
             return encoder, prompts, mlx_heads.MlxDecoder(net.sam_mask_decoder, prompts.dense_pe)
 
         self.mlx, self.mlx_prompts, self.mlx_decoder = mlx_port.recorded(
             ctx,
-            mlx_heads.LAYOUT,
+            self.mlx_layout,
             make,
-            real=lambda: _net(ctx),
-            skeleton=lambda: Sam2Image(ctx.params),
-            sources=mlx_heads.SOURCES,
+            real=lambda: self._real_net(ctx),
+            skeleton=lambda: self._skeleton_net(ctx),
+            sources=self._mlx_sources(),
         )
         self.net = None  # ty: ignore[invalid-assignment] - no PyTorch network on MLX
         self._mlx_video: MlxTracker | None = None
+
+    mlx_layout = "sam2-mlx-v1"  # the conversion cache's layout tag (see `mlx_heads.LAYOUT`)
+
+    def _mlx_sources(self) -> tuple[Any, ...]:
+        from . import mlx_heads  # noqa: PLC0415 - imports mlx
+
+        return mlx_heads.SOURCES
+
+    def _real_net(self, ctx: Context) -> Any:  # noqa: ANN401 - the upstream network with its weights
+        return _net(ctx)
+
+    def _skeleton_net(self, ctx: Context) -> Any:  # noqa: ANN401 - the same network, no weights
+        return Sam2Image(ctx.params)
+
+    def _mlx_encoder(self, net: Sam2Image, tokens: int) -> Any:  # noqa: ANN401 - the MLX image encoder
+        """The Hiera trunk and the folded neck of `net` on MLX (`mlx_net.MlxEncoder`)."""
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        t = net.image_encoder.trunk
+        if t.pos_embed.is_meta:  # a replay reads shapes only
+            n, pos = _replay_shapes(net, tokens)
+        else:
+            n = Neck.build(net.image_encoder, net.sam_mask_decoder, net.no_mem_embed)
+            pos = pos_embed(t, tokens)
+        return mlx_net.MlxEncoder(t, n, pos, self.ctx.dtype, twins=self.twins)
 
     def _encode(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         return self.mlx(prepare(image, self.ctx.io, self.ctx.params.image_size))
