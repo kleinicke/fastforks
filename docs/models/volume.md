@@ -252,8 +252,15 @@ A small subset of real CT cases of the TotalSegmentator dataset (not the full te
 | `totalsegmentator-total` | TotalSegmentator CT s0013, mean Dice over present classes |  |  | 0.8943 |  |  |  | 0.8943 |  |
 | `totalsegmentator-total-3mm` | TotalSegmentator test subset (8 CT cases), 3 mm, mean Dice | 0.8285 | 0.8285 | 0.8285 | 0.8285 | 0.8285 |  |  |  |
 | `totalsegmentator-total-3mm` | TotalSegmentator CT s0013, mean Dice over present classes |  |  | 0.7980 |  |  | 0.7980 | 0.7980 |  |
+| `totalsegmentator-total-6mm` | TotalSegmentator test subset (8 CT cases), 6 mm, mean Dice |  |  | 0.7100 |  | 0.7100 |  |  |  |
+| `totalsegmentator-v3-total` | TotalSegmentator test subset (8 CT cases), 1.5 mm, mean Dice |  |  | 0.9430 |  | 0.9430 |  |  |  |
+| `totalsegmentator-v3-total-3mm` | TotalSegmentator test subset (8 CT cases), 3 mm, mean Dice |  |  | 0.8767 |  | 0.8767 |  |  |  |
+| `totalsegmentator-v3-total-6mm` | TotalSegmentator test subset (8 CT cases), 6 mm, mean Dice |  |  | 0.6925 |  | 0.6925 |  |  |  |
+| `totalsegmentator-v3-total-small` | TotalSegmentator test subset (8 CT cases), 1.5 mm, mean Dice |  |  | 0.9302 |  | 0.9302 |  |  |  |
+| `totalsegmentator-v3-total-small-3mm` | TotalSegmentator test subset (8 CT cases), 3 mm, mean Dice |  |  | 0.8326 |  | 0.8326 |  |  |  |
+| `totalsegmentator-v3-total-single` | TotalSegmentator test subset (8 CT cases), 1.5 mm, mean Dice |  |  | 0.9542 |  | 0.9542 |  |  |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2d71f180 / 3bf0bac7 / 550adc40, 2026-11-14 to 2026-11-19; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 3bf0bac7, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2d71f180, 2026-11-14; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 550adc40, 2026-11-18; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 3bf0bac7, 2026-11-18 to 2026-11-19.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2d71f180 / 35baed9de / 3bf0bac7 / 550adc40, 2026-11-14 to 2026-11-30; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 3bf0bac7, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 2d71f180 / 35baed9de, 2026-11-14 to 2026-11-30; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 550adc40, 2026-11-18; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 3bf0bac7, 2026-11-18 to 2026-11-19.
 
 ### Parity
 

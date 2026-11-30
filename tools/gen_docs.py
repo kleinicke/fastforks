@@ -145,6 +145,8 @@ _DATASETS = {
     },
     "volume": {
         "totalseg-subset-3mm": "TotalSegmentator test subset (8 CT cases), 3 mm, mean Dice",
+        "totalseg-subset-6mm": "TotalSegmentator test subset (8 CT cases), 6 mm, mean Dice",
+        "totalseg-subset-1.5mm-8": "TotalSegmentator test subset (8 CT cases), 1.5 mm, mean Dice",
         "totalseg-subset-1.5mm": "TotalSegmentator test subset (7 CT cases), 1.5 mm, mean Dice",
         "totalseg-ct-s0013": "TotalSegmentator CT s0013, mean Dice over present classes",
         "totalseg-nninteractive-prompts-96": "TotalSegmentator test subset (8 CT cases x 12 prompts), mean Dice vs the "
