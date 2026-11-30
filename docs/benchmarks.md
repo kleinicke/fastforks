@@ -47,7 +47,7 @@ These terms apply to every device:
 - [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 577 models, 2280 rows, measured 2026-11-06 to 2026-11-28.
 - [Apple M1 Pro 16 GB (MLX)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 587 models, 1764 rows, measured 2026-11-19 to 2026-11-30.
 - [NVIDIA L4](devices/l4-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-29.
-- [NVIDIA L40S](devices/l40s-44gb.md) (cuda): 118 models, 236 rows, measured 2026-11-07 to 2026-11-08.
+- [NVIDIA L40S](devices/l40s-44gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 118 models, 236 rows, measured 2026-11-07 to 2026-11-08.
 - [NVIDIA A100-SXM4-40GB](devices/a100-sxm4-40gb.md) (cuda): 116 models, 232 rows, measured 2026-11-07 to 2026-11-08.
 - [NVIDIA RTX PRO 6000](devices/rtx-pro-6000-96gb.md) (cuda): 173 models, 346 rows, measured 2026-11-08 to 2026-11-08.
@@ -62,71 +62,71 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 |---|---|---|---|---|---|---|---|---|
 | [`aanet-plus-sceneflow`](models/stereo.md#aanet) | 88.9 ms · kernels fp16 | 818 ms · kernels fp16 | 687 ms · portable fp16 | 111 ms · kernels fp16 | 46.0 ms · kernels fp16 | 97.6 ms · kernels fp16 | 50.8 ms · kernels fp16 | 22.1 ms · kernels fp16 |
 | [`aanet-sceneflow`](models/stereo.md#aanet) | 101 ms · kernels fp16 | 631 ms · kernels fp16 | 492 ms · portable fp16 | 140 ms · kernels fp16 | 44.7 ms · kernels fp16 | 105 ms · kernels fp16 | 49.6 ms · kernels fp16 | 20.9 ms · kernels fp16 |
-| [`bridgedepth-rvc-pretrain`](models/stereo.md#bridgedepth) | 354 ms · kernels fp16 | 3756 ms · kernels fp16 | 3274 ms · portable fp16 | 449 ms · kernels fp16 | – | – | 143 ms · kernels fp16 | 68.8 ms · kernels fp16 |
+| [`bridgedepth-rvc-pretrain`](models/stereo.md#bridgedepth) | 354 ms · kernels fp16 | 3756 ms · kernels fp16 | 3274 ms · portable fp16 | 449 ms · kernels fp16 | 120 ms · kernels fp16 | – | 143 ms · kernels fp16 | 68.8 ms · kernels fp16 |
 | [`bridgedepth-sf`](models/stereo.md#bridgedepth) | 348 ms · kernels fp16 | 3693 ms · kernels fp16 | 3416 ms · portable fp16 | 430 ms · kernels fp16 | 122 ms · kernels fp16 | 333 ms · kernels fp16 | 141 ms · kernels fp16 | 68.8 ms · kernels fp16 |
-| [`c-fast-foundationstereo`](models/stereo.md#c_foundationstereo) | 135 ms · kernels fp16 | 2472 ms · portable fp16 | 2678 ms · portable fp16 | 208 ms · kernels fp16 | – | – | 85.1 ms · kernels fp16 | 37.3 ms · kernels fp16 |
+| [`c-fast-foundationstereo`](models/stereo.md#c_foundationstereo) | 135 ms · kernels fp16 | 2472 ms · portable fp16 | 2678 ms · portable fp16 | 208 ms · kernels fp16 | 72.2 ms · kernels fp16 | – | 85.1 ms · kernels fp16 | 37.3 ms · kernels fp16 |
 | [`c-foundationstereo-s`](models/stereo.md#c_foundationstereo) | – | 23526 ms · portable fp16 | 16385 ms · portable fp16 | 1908 ms · kernels fp16 | 551 ms · kernels fp16 | 1537 ms · kernels fp16 | 668 ms · kernels fp16 | 319 ms · kernels fp16 |
-| [`cas-gwcnet-c-sceneflow`](models/stereo.md#cas_gwcnet) | 225 ms · kernels fp16 | 2489 ms · portable fp16 | 2459 ms · portable fp16 | 273 ms · kernels fp16 | – | – | 87.9 ms · kernels fp16 | 46.7 ms · kernels fp16 |
+| [`cas-gwcnet-c-sceneflow`](models/stereo.md#cas_gwcnet) | 225 ms · kernels fp16 | 2489 ms · portable fp16 | 2459 ms · portable fp16 | 273 ms · kernels fp16 | 74.5 ms · kernels fp16 | – | 87.9 ms · kernels fp16 | 46.7 ms · kernels fp16 |
 | [`cas-gwcnet-gc-sceneflow`](models/stereo.md#cas_gwcnet) | 358 ms · kernels fp16 | 2731 ms · portable fp16 | 3039 ms · portable fp16 | 500 ms · kernels fp16 | 159 ms · kernels fp16 | 345 ms · kernels fp16 | 136 ms · kernels fp16 | 78.8 ms · kernels fp16 |
 | [`cfnet-sceneflow`](models/stereo.md#cfnet) | – | 2206 ms · kernels fp16 | 2104 ms · portable fp16 | 484 ms · kernels fp16 | 152 ms · kernels fp16 | 432 ms · kernels fp16 | 145 ms · kernels fp16 | 76.4 ms · kernels fp16 |
 | [`crestereo-eth3d`](models/stereo.md#crestereo) | 229 ms · kernels fp16 | 4127 ms · kernels fp16 | 3558 ms · kernels fp16 | 318 ms · kernels fp16 | 102 ms · kernels fp16 | 255 ms · kernels fp16 | 108 ms · kernels fp16 | 60.9 ms · kernels fp16 |
 | [`defom-stereo-vitl-sceneflow`](models/stereo.md#defom_stereo) | 659 ms · kernels fp16 | 8224 ms · kernels fp16 | 9589 ms · portable fp16 | 921 ms · kernels fp16 | 271 ms · kernels fp16 | 689 ms · kernels fp16 | 248 ms · kernels fp16 | 146 ms · kernels fp16 |
-| [`dlnr-middlebury`](models/stereo.md#dlnr) | 214 ms · kernels fp16 | 2143 ms · portable fp16 | 1711 ms · portable fp16 | 317 ms · kernels fp16 | – | – | – | 48.6 ms · kernels fp16 |
+| [`dlnr-middlebury`](models/stereo.md#dlnr) | 214 ms · kernels fp16 | 2143 ms · portable fp16 | 1711 ms · portable fp16 | 317 ms · kernels fp16 | 95.0 ms · kernels fp16 | – | – | 48.6 ms · kernels fp16 |
 | [`dlnr-sceneflow`](models/stereo.md#dlnr) | 214 ms · kernels fp16 | 2195 ms · portable fp16 | 1662 ms · portable fp16 | 293 ms · kernels fp16 | 94.6 ms · kernels fp16 | 224 ms · kernels fp16 | 95.4 ms · kernels fp16 | 48.6 ms · kernels fp16 |
 | [`fast-acvnet-generalization`](models/stereo.md#fast_acvnet) | – | 410 ms · portable fp16 | 334 ms · portable fp16 | 51.7 ms · kernels fp16 | 19.2 ms · kernels fp16 | 43.6 ms · kernels fp16 | 21.5 ms · kernels fp16 | 9.33 ms · kernels fp16 |
-| [`fast-acvnet-kitti12`](models/stereo.md#fast_acvnet) | – | 397 ms · portable fp16 | 338 ms · portable fp16 | 50.9 ms · kernels fp16 | – | – | – | 9.58 ms · kernels fp16 |
-| [`fast-acvnet-kitti15`](models/stereo.md#fast_acvnet) | – | 397 ms · portable fp16 | 339 ms · portable fp16 | 51.1 ms · kernels fp16 | – | – | – | 9.34 ms · kernels fp16 |
-| [`fast-acvnet-plus-generalization`](models/stereo.md#fast_acvnet) | – | 401 ms · portable fp16 | 412 ms · portable fp16 | 61.2 ms · kernels fp16 | – | – | – | 11.7 ms · kernels fp16 |
-| [`fast-acvnet-plus-kitti12`](models/stereo.md#fast_acvnet) | – | 401 ms · portable fp16 | 408 ms · portable fp16 | 61.3 ms · kernels fp16 | – | – | – | 11.5 ms · kernels fp16 |
-| [`fast-acvnet-plus-kitti15`](models/stereo.md#fast_acvnet) | – | 402 ms · portable fp16 | 408 ms · portable fp16 | 61.8 ms · kernels fp16 | – | – | – | 11.6 ms · kernels fp16 |
+| [`fast-acvnet-kitti12`](models/stereo.md#fast_acvnet) | – | 397 ms · portable fp16 | 338 ms · portable fp16 | 50.9 ms · kernels fp16 | 17.5 ms · kernels fp16 | – | – | 9.58 ms · kernels fp16 |
+| [`fast-acvnet-kitti15`](models/stereo.md#fast_acvnet) | – | 397 ms · portable fp16 | 339 ms · portable fp16 | 51.1 ms · kernels fp16 | 18.2 ms · kernels fp16 | – | – | 9.34 ms · kernels fp16 |
+| [`fast-acvnet-plus-generalization`](models/stereo.md#fast_acvnet) | – | 401 ms · portable fp16 | 412 ms · portable fp16 | 61.2 ms · kernels fp16 | 19.2 ms · kernels fp16 | – | – | 11.7 ms · kernels fp16 |
+| [`fast-acvnet-plus-kitti12`](models/stereo.md#fast_acvnet) | – | 401 ms · portable fp16 | 408 ms · portable fp16 | 61.3 ms · kernels fp16 | 19.9 ms · kernels fp16 | – | – | 11.5 ms · kernels fp16 |
+| [`fast-acvnet-plus-kitti15`](models/stereo.md#fast_acvnet) | – | 402 ms · portable fp16 | 408 ms · portable fp16 | 61.8 ms · kernels fp16 | 19.3 ms · kernels fp16 | – | – | 11.6 ms · kernels fp16 |
 | [`fast-acvnet-plus-sceneflow`](models/stereo.md#fast_acvnet) | – | 402 ms · portable fp16 | 408 ms · portable fp16 | 62.8 ms · kernels fp16 | 20.3 ms · kernels fp16 | 51.2 ms · kernels fp16 | 28.7 ms · kernels fp16 | 11.8 ms · kernels fp16 |
-| [`fast-acvnet-sceneflow`](models/stereo.md#fast_acvnet) | – | 396 ms · portable fp16 | 338 ms · portable fp16 | 51.6 ms · kernels fp16 | – | – | – | 9.55 ms · kernels fp16 |
+| [`fast-acvnet-sceneflow`](models/stereo.md#fast_acvnet) | – | 396 ms · portable fp16 | 338 ms · portable fp16 | 51.6 ms · kernels fp16 | 17.5 ms · kernels fp16 | – | – | 9.55 ms · kernels fp16 |
 | [`fast-foundationstereo`](models/stereo.md#c_foundationstereo) | 135 ms · kernels fp16 | 2477 ms · portable fp16 | 2832 ms · portable fp16 | 201 ms · kernels fp16 | 70.2 ms · kernels fp16 | 170 ms · kernels fp16 | 85.3 ms · kernels fp16 | 36.8 ms · kernels fp16 |
 | [`foundationstereo-vit-l`](models/stereo.md#foundationstereo) | 1513 ms · kernels fp16 | 24480 ms · kernels fp16 | 19482 ms · portable fp16 | 2035 ms · kernels fp16 | 605 ms · kernels fp16 | 1674 ms · kernels fp16 | 680 ms · kernels fp16 | 337 ms · kernels fp16 |
 | [`foundationstereo-vit-s`](models/stereo.md#foundationstereo) | 1120 ms · kernels fp16 | 19059 ms · portable fp16 | 15074 ms · portable fp16 | 1713 ms · kernels fp16 | 487 ms · kernels fp16 | 1369 ms · kernels fp16 | 561 ms · kernels fp16 | 270 ms · kernels fp16 |
-| [`great-igev-eth3d`](models/stereo.md#great_igev) | 393 ms · kernels fp16 | 9113 ms · portable fp32 | 5732 ms · portable fp16 | 591 ms · kernels fp16 | – | – | – | 97.2 ms · kernels fp16 |
-| [`great-igev-kitti`](models/stereo.md#great_igev) | 393 ms · kernels fp16 | 9634 ms · kernels fp16 | 5730 ms · portable fp16 | 600 ms · kernels fp16 | – | – | – | 97.4 ms · kernels fp16 |
-| [`great-igev-middlebury`](models/stereo.md#great_igev) | 579 ms · kernels fp16 | 15640 ms · portable fp32 | 12474 ms · portable fp16 | 852 ms · kernels fp16 | – | – | – | 143 ms · kernels fp16 |
+| [`great-igev-eth3d`](models/stereo.md#great_igev) | 393 ms · kernels fp16 | 9113 ms · portable fp32 | 5732 ms · portable fp16 | 591 ms · kernels fp16 | 177 ms · kernels fp16 | – | – | 97.2 ms · kernels fp16 |
+| [`great-igev-kitti`](models/stereo.md#great_igev) | 393 ms · kernels fp16 | 9634 ms · kernels fp16 | 5730 ms · portable fp16 | 600 ms · kernels fp16 | 177 ms · kernels fp16 | – | – | 97.4 ms · kernels fp16 |
+| [`great-igev-middlebury`](models/stereo.md#great_igev) | 579 ms · kernels fp16 | 15640 ms · portable fp32 | 12474 ms · portable fp16 | 852 ms · kernels fp16 | 247 ms · kernels fp16 | – | – | 143 ms · kernels fp16 |
 | [`great-igev-sceneflow`](models/stereo.md#great_igev) | 393 ms · kernels fp16 | 9090 ms · portable fp16 | 5741 ms · portable fp16 | 579 ms · kernels fp16 | 176 ms · kernels fp16 | 477 ms · kernels fp16 | 196 ms · kernels fp16 | 98.3 ms · kernels fp16 |
-| [`gwcnet-g-sceneflow`](models/stereo.md#gwcnet) | 238 ms · kernels fp16 | 2378 ms · portable fp16 | 1769 ms · portable fp16 | 296 ms · kernels fp16 | – | – | – | 50.5 ms · kernels fp16 |
+| [`gwcnet-g-sceneflow`](models/stereo.md#gwcnet) | 238 ms · kernels fp16 | 2378 ms · portable fp16 | 1769 ms · portable fp16 | 296 ms · kernels fp16 | 88.5 ms · kernels fp16 | – | – | 50.5 ms · kernels fp16 |
 | [`gwcnet-gc-sceneflow`](models/stereo.md#gwcnet) | 257 ms · kernels fp16 | 2759 ms · portable fp16 | 1991 ms · portable fp16 | 342 ms · kernels fp16 | 109 ms · kernels fp16 | 244 ms · kernels fp16 | 97.7 ms · kernels fp16 | 56.7 ms · kernels fp16 |
 | [`hitnet-eth3d`](models/stereo.md#hitnet) | – | 136 ms · kernels fp16 | 256 ms · portable fp16 | 31.4 ms · kernels fp16 | 11.0 ms · kernels fp16 | 28.3 ms · kernels fp16 | 16.9 ms · kernels fp16 | 6.22 ms · kernels fp16 |
-| [`hitnet-middlebury-d400`](models/stereo.md#hitnet) | – | 440 ms · kernels fp16 | 624 ms · portable fp16 | 260 ms · portable fp16 | – | – | – | 14.3 ms · kernels fp16 |
-| [`igev-plusplus-eth3d`](models/stereo.md#igev_plusplus) | – | 6139 ms · kernels fp16 | 5726 ms · kernels fp16 | 559 ms · kernels fp16 | – | – | – | 104 ms · kernels fp16 |
-| [`igev-plusplus-kitti12`](models/stereo.md#igev_plusplus) | – | 6124 ms · kernels fp16 | 5685 ms · portable fp16 | 569 ms · kernels fp16 | – | – | – | 104 ms · kernels fp16 |
-| [`igev-plusplus-kitti15`](models/stereo.md#igev_plusplus) | – | 6125 ms · kernels fp16 | 5701 ms · kernels fp16 | 569 ms · kernels fp16 | – | – | – | 104 ms · kernels fp16 |
-| [`igev-plusplus-middlebury`](models/stereo.md#igev_plusplus) | – | 6130 ms · kernels fp16 | 5700 ms · portable fp16 | 565 ms · kernels fp16 | – | – | – | 104 ms · kernels fp16 |
+| [`hitnet-middlebury-d400`](models/stereo.md#hitnet) | – | 440 ms · kernels fp16 | 624 ms · portable fp16 | 260 ms · portable fp16 | 85.7 ms · portable fp16 | – | – | 14.3 ms · kernels fp16 |
+| [`igev-plusplus-eth3d`](models/stereo.md#igev_plusplus) | – | 6139 ms · kernels fp16 | 5726 ms · kernels fp16 | 559 ms · kernels fp16 | 173 ms · kernels fp16 | – | – | 104 ms · kernels fp16 |
+| [`igev-plusplus-kitti12`](models/stereo.md#igev_plusplus) | – | 6124 ms · kernels fp16 | 5685 ms · portable fp16 | 569 ms · kernels fp16 | 175 ms · kernels fp16 | – | – | 104 ms · kernels fp16 |
+| [`igev-plusplus-kitti15`](models/stereo.md#igev_plusplus) | – | 6125 ms · kernels fp16 | 5701 ms · kernels fp16 | 569 ms · kernels fp16 | 178 ms · kernels fp16 | – | – | 104 ms · kernels fp16 |
+| [`igev-plusplus-middlebury`](models/stereo.md#igev_plusplus) | – | 6130 ms · kernels fp16 | 5700 ms · portable fp16 | 565 ms · kernels fp16 | 174 ms · kernels fp16 | – | – | 104 ms · kernels fp16 |
 | [`igev-plusplus-sceneflow`](models/stereo.md#igev_plusplus) | – | 6135 ms · kernels fp16 | 5724 ms · kernels fp16 | 547 ms · kernels fp16 | 177 ms · kernels fp16 | 463 ms · kernels fp16 | 186 ms · kernels fp16 | 104 ms · kernels fp16 |
-| [`igev-stereo-eth3d`](models/stereo.md#igev_stereo) | 288 ms · kernels fp16 | 3998 ms · kernels fp16 | 3306 ms · portable fp16 | 439 ms · kernels fp16 | – | – | – | 72.6 ms · kernels fp16 |
-| [`igev-stereo-kitti12`](models/stereo.md#igev_stereo) | 288 ms · kernels fp16 | 4006 ms · kernels fp16 | 3296 ms · portable fp16 | 438 ms · kernels fp16 | – | – | – | 72.2 ms · kernels fp16 |
-| [`igev-stereo-kitti15`](models/stereo.md#igev_stereo) | 288 ms · kernels fp16 | 4008 ms · kernels fp16 | 3303 ms · portable fp16 | 444 ms · kernels fp16 | – | – | – | 72.3 ms · kernels fp16 |
-| [`igev-stereo-middlebury`](models/stereo.md#igev_stereo) | 288 ms · kernels fp16 | 4007 ms · kernels fp16 | 3301 ms · portable fp16 | 435 ms · kernels fp16 | – | – | – | 72.6 ms · kernels fp16 |
+| [`igev-stereo-eth3d`](models/stereo.md#igev_stereo) | 288 ms · kernels fp16 | 3998 ms · kernels fp16 | 3306 ms · portable fp16 | 439 ms · kernels fp16 | 130 ms · kernels fp16 | – | – | 72.6 ms · kernels fp16 |
+| [`igev-stereo-kitti12`](models/stereo.md#igev_stereo) | 288 ms · kernels fp16 | 4006 ms · kernels fp16 | 3296 ms · portable fp16 | 438 ms · kernels fp16 | 129 ms · kernels fp16 | – | – | 72.2 ms · kernels fp16 |
+| [`igev-stereo-kitti15`](models/stereo.md#igev_stereo) | 288 ms · kernels fp16 | 4008 ms · kernels fp16 | 3303 ms · portable fp16 | 444 ms · kernels fp16 | 130 ms · kernels fp16 | – | – | 72.3 ms · kernels fp16 |
+| [`igev-stereo-middlebury`](models/stereo.md#igev_stereo) | 288 ms · kernels fp16 | 4007 ms · kernels fp16 | 3301 ms · portable fp16 | 435 ms · kernels fp16 | 130 ms · kernels fp16 | – | – | 72.6 ms · kernels fp16 |
 | [`igev-stereo-sceneflow`](models/stereo.md#igev_stereo) | 288 ms · kernels fp16 | 4001 ms · kernels fp16 | 3301 ms · portable fp16 | 430 ms · kernels fp16 | 134 ms · kernels fp16 | 349 ms · kernels fp16 | 137 ms · kernels fp16 | 72.6 ms · kernels fp16 |
 | [`las2-h`](models/stereo.md#las2) | – | 588 ms · portable fp16 | 450 ms · portable fp16 | 77.0 ms · kernels fp16 | 36.3 ms · kernels fp16 | 65.1 ms · kernels fp16 | 38.3 ms · kernels fp16 | 15.5 ms · kernels fp16 |
-| [`las2-l`](models/stereo.md#las2) | 29.9 ms · kernels fp16 | 426 ms · portable fp16 | 290 ms · portable fp16 | 39.2 ms · kernels fp16 | – | – | – | 8.96 ms · kernels fp16 |
-| [`las2-m`](models/stereo.md#las2) | 18.3 ms · kernels fp16 | 232 ms · portable fp16 | 173 ms · portable fp16 | 20.5 ms · kernels fp16 | – | – | – | 6.91 ms · kernels fp16 |
+| [`las2-l`](models/stereo.md#las2) | 29.9 ms · kernels fp16 | 426 ms · portable fp16 | 290 ms · portable fp16 | 39.2 ms · kernels fp16 | 10.7 ms · kernels fp16 | – | – | 8.96 ms · kernels fp16 |
+| [`las2-m`](models/stereo.md#las2) | 18.3 ms · kernels fp16 | 232 ms · portable fp16 | 173 ms · portable fp16 | 20.5 ms · kernels fp16 | 6.26 ms · kernels fp16 | – | – | 6.91 ms · kernels fp16 |
 | [`las2-s`](models/stereo.md#las2) | – | 167 ms · portable fp16 | 138 ms · portable fp16 | 23.0 ms · kernels fp16 | 15.3 ms · kernels fp16 | 16.9 ms · kernels fp16 | 15.7 ms · kernels fp16 | 4.99 ms · kernels fp16 |
 | [`mocha-v1-sceneflow`](models/stereo.md#mocha_stereo) | 455 ms · kernels fp16 | 6693 ms · kernels fp16 | 5081 ms · portable fp16 | 631 ms · kernels fp16 | 224 ms · kernels fp16 | 527 ms · kernels fp16 | 227 ms · kernels fp16 | 116 ms · kernels fp16 |
-| [`mocha-v2-sceneflow`](models/stereo.md#mocha_stereo) | 448 ms · kernels fp16 | 6501 ms · kernels fp16 | 4802 ms · portable fp16 | 655 ms · kernels fp16 | – | – | – | 115 ms · kernels fp16 |
-| [`monster-mix-all`](models/stereo.md#monster) | – | 9646 ms · kernels fp16 | 8455 ms · portable fp16 | 947 ms · kernels fp16 | – | – | – | 164 ms · kernels fp16 |
+| [`mocha-v2-sceneflow`](models/stereo.md#mocha_stereo) | 448 ms · kernels fp16 | 6501 ms · kernels fp16 | 4802 ms · portable fp16 | 655 ms · kernels fp16 | 233 ms · kernels fp16 | – | – | 115 ms · kernels fp16 |
+| [`monster-mix-all`](models/stereo.md#monster) | – | 9646 ms · kernels fp16 | 8455 ms · portable fp16 | 947 ms · kernels fp16 | 285 ms · kernels fp16 | – | – | 164 ms · kernels fp16 |
 | [`monster-plusplus-mix-all`](models/stereo.md#monster_plusplus) | 698 ms · kernels fp16 | 10202 ms · kernels fp16 | 8843 ms · portable fp16 | 949 ms · kernels fp16 | 288 ms · kernels fp16 | 792 ms · kernels fp16 | 289 ms · kernels fp16 | 167 ms · kernels fp16 |
 | [`monster-sceneflow`](models/stereo.md#monster) | – | 9642 ms · kernels fp16 | 8467 ms · portable fp16 | 951 ms · kernels fp16 | 287 ms · kernels fp16 | 783 ms · kernels fp16 | 286 ms · kernels fp16 | 164 ms · kernels fp16 |
 | [`nmrf-sceneflow`](models/stereo.md#nmrf) | 196 ms · kernels fp16 | 1204 ms · kernels fp16 | 1220 ms · portable fp16 | 239 ms · kernels fp16 | 64.6 ms · kernels fp16 | 173 ms · kernels fp16 | 84.4 ms · kernels fp16 | 37.7 ms · kernels fp16 |
 | [`psmnet-sceneflow`](models/stereo.md#psmnet) | – | 2022 ms · portable fp16 | 2111 ms · portable fp16 | 290 ms · kernels fp16 | 90.6 ms · kernels fp16 | 218 ms · kernels fp16 | 91.3 ms · kernels fp16 | 48.9 ms · kernels fp16 |
-| [`raft-stereo-eth3d`](models/stereo.md#raft_stereo) | 273 ms · kernels fp16 | 3638 ms · kernels fp16 | 2361 ms · kernels fp16 | 444 ms · kernels fp16 | – | – | – | 63.6 ms · kernels fp16 |
+| [`raft-stereo-eth3d`](models/stereo.md#raft_stereo) | 273 ms · kernels fp16 | 3638 ms · kernels fp16 | 2361 ms · kernels fp16 | 444 ms · kernels fp16 | 121 ms · kernels fp16 | – | – | 63.6 ms · kernels fp16 |
 | [`raft-stereo-middlebury`](models/stereo.md#raft_stereo) | 273 ms · kernels fp16 | 3634 ms · kernels fp16 | 2370 ms · kernels fp16 | 416 ms · kernels fp16 | 121 ms · kernels fp16 | 313 ms · kernels fp16 | 110 ms · kernels fp16 | 63.6 ms · kernels fp16 |
-| [`raft-stereo-sceneflow`](models/stereo.md#raft_stereo) | 273 ms · kernels fp16 | 3637 ms · kernels fp16 | 2361 ms · kernels fp16 | 444 ms · kernels fp16 | – | – | – | 63.6 ms · kernels fp16 |
+| [`raft-stereo-sceneflow`](models/stereo.md#raft_stereo) | 273 ms · kernels fp16 | 3637 ms · kernels fp16 | 2361 ms · kernels fp16 | 444 ms · kernels fp16 | 122 ms · kernels fp16 | – | – | 63.6 ms · kernels fp16 |
 | [`rt-monster-plusplus-mix-all`](models/stereo.md#rt_monster_plusplus) | – | 612 ms · portable fp16 | 570 ms · portable fp16 | 125 ms · kernels fp16 | 48.3 ms · portable fp16 | 105 ms · kernels fp16 | 49.4 ms · portable fp16 | 23.6 ms · kernels fp16 |
-| [`s2m2-l`](models/stereo.md#s2m2) | 376 ms · kernels fp16 | 6590 ms · portable fp16 | 4233 ms · portable fp16 | 579 ms · kernels fp16 | – | – | – | 91.7 ms · kernels fp16 |
-| [`s2m2-m`](models/stereo.md#s2m2) | 248 ms · kernels fp16 | 3620 ms · portable fp16 | 2588 ms · portable fp16 | 379 ms · kernels fp16 | – | – | – | 61.1 ms · kernels fp16 |
+| [`s2m2-l`](models/stereo.md#s2m2) | 376 ms · kernels fp16 | 6590 ms · portable fp16 | 4233 ms · portable fp16 | 579 ms · kernels fp16 | 371 ms · portable fp16 | – | – | 91.7 ms · kernels fp16 |
+| [`s2m2-m`](models/stereo.md#s2m2) | 248 ms · kernels fp16 | 3620 ms · portable fp16 | 2588 ms · portable fp16 | 379 ms · kernels fp16 | 103 ms · kernels fp16 | – | – | 61.1 ms · kernels fp16 |
 | [`s2m2-s`](models/stereo.md#s2m2) | 113 ms · kernels fp16 | 1606 ms · portable fp16 | 1379 ms · portable fp16 | 163 ms · kernels fp16 | 56.8 ms · kernels fp16 | 137 ms · kernels fp16 | 62.4 ms · kernels fp16 | 29.0 ms · kernels fp16 |
 | [`s2m2-xl`](models/stereo.md#s2m2) | 682 ms · kernels fp16 | 13398 ms · portable fp16 | 8122 ms · portable fp16 | 1152 ms · kernels fp16 | 310 ms · kernels fp16 | 822 ms · kernels fp16 | 312 ms · kernels fp16 | 168 ms · kernels fp16 |
-| [`selective-igev-eth3d-finetune`](models/stereo.md#selective_igev) | – | 5708 ms · kernels fp16 | 3751 ms · kernels fp16 | 533 ms · kernels fp16 | – | – | – | 89.3 ms · kernels fp16 |
-| [`selective-igev-eth3d-train`](models/stereo.md#selective_igev) | 349 ms · kernels fp16 | 5710 ms · kernels fp16 | 3753 ms · portable fp16 | 526 ms · kernels fp16 | – | – | – | 89.3 ms · kernels fp16 |
-| [`selective-igev-kitti12`](models/stereo.md#selective_igev) | 349 ms · kernels fp16 | 5709 ms · kernels fp16 | 3745 ms · portable fp16 | 529 ms · kernels fp16 | – | – | – | 89.2 ms · kernels fp16 |
-| [`selective-igev-kitti15`](models/stereo.md#selective_igev) | 349 ms · kernels fp16 | 5710 ms · kernels fp16 | 3751 ms · portable fp16 | 528 ms · kernels fp16 | – | – | – | 89.1 ms · kernels fp16 |
-| [`selective-igev-middlebury-finetune`](models/stereo.md#selective_igev) | 349 ms · kernels fp16 | 5778 ms · kernels fp16 | 3747 ms · portable fp16 | 527 ms · kernels fp16 | – | – | – | 89.4 ms · kernels fp16 |
-| [`selective-igev-middlebury-train`](models/stereo.md#selective_igev) | 349 ms · kernels fp16 | 5738 ms · kernels fp16 | 3758 ms · kernels fp16 | 530 ms · kernels fp16 | – | – | – | 89.2 ms · kernels fp16 |
+| [`selective-igev-eth3d-finetune`](models/stereo.md#selective_igev) | – | 5708 ms · kernels fp16 | 3751 ms · kernels fp16 | 533 ms · kernels fp16 | 159 ms · kernels fp16 | – | – | 89.3 ms · kernels fp16 |
+| [`selective-igev-eth3d-train`](models/stereo.md#selective_igev) | 349 ms · kernels fp16 | 5710 ms · kernels fp16 | 3753 ms · portable fp16 | 526 ms · kernels fp16 | 161 ms · kernels fp16 | – | – | 89.3 ms · kernels fp16 |
+| [`selective-igev-kitti12`](models/stereo.md#selective_igev) | 349 ms · kernels fp16 | 5709 ms · kernels fp16 | 3745 ms · portable fp16 | 529 ms · kernels fp16 | 161 ms · kernels fp16 | – | – | 89.2 ms · kernels fp16 |
+| [`selective-igev-kitti15`](models/stereo.md#selective_igev) | 349 ms · kernels fp16 | 5710 ms · kernels fp16 | 3751 ms · portable fp16 | 528 ms · kernels fp16 | 161 ms · kernels fp16 | – | – | 89.1 ms · kernels fp16 |
+| [`selective-igev-middlebury-finetune`](models/stereo.md#selective_igev) | 349 ms · kernels fp16 | 5778 ms · kernels fp16 | 3747 ms · portable fp16 | 527 ms · kernels fp16 | 164 ms · kernels fp16 | – | – | 89.4 ms · kernels fp16 |
+| [`selective-igev-middlebury-train`](models/stereo.md#selective_igev) | 349 ms · kernels fp16 | 5738 ms · kernels fp16 | 3758 ms · kernels fp16 | 530 ms · kernels fp16 | 166 ms · kernels fp16 | – | – | 89.2 ms · kernels fp16 |
 | [`selective-igev-sceneflow`](models/stereo.md#selective_igev) | 349 ms · kernels fp16 | 5710 ms · kernels fp16 | 3741 ms · kernels fp16 | 515 ms · kernels fp16 | 163 ms · kernels fp16 | 410 ms · kernels fp16 | 168 ms · kernels fp16 | 89.2 ms · kernels fp16 |
 | [`waft-stereo-b`](models/stereo.md#waft_stereo) | 393 ms · kernels fp16 | 11022 ms · portable fp32 | 3789 ms · portable fp16 | 574 ms · kernels fp16 | 146 ms · kernels fp16 | 422 ms · kernels fp16 | 173 ms · kernels fp16 | 85.7 ms · kernels fp16 |
 | [`waft-stereo-s`](models/stereo.md#waft_stereo) | 284 ms · kernels fp16 | 3236 ms · portable fp32 | 2432 ms · portable fp16 | 358 ms · kernels fp16 | 100 ms · kernels fp16 | 283 ms · kernels fp16 | 125 ms · kernels fp16 | 60.1 ms · kernels fp16 |
@@ -135,9 +135,9 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | RTX 5060 Ti 16 GB | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 | NVIDIA L40S | NVIDIA A10 | NVIDIA A100-SXM4-40GB | NVIDIA RTX PRO 6000 |
 |---|---|---|---|---|---|---|---|---|
-| [`any2full-b`](models/depth.md#any2full) | – | 268 ms · portable fp16 | 240 ms · portable fp16 | 24.9 ms · kernels fp16 | – | – | – | – |
-| [`any2full-l`](models/depth.md#any2full) | – | 684 ms · portable fp16 | 609 ms · portable fp16 | 60.4 ms · kernels fp16 | – | – | – | – |
-| [`any2full-s`](models/depth.md#any2full) | – | 118 ms · portable fp16 | 99.9 ms · portable fp16 | 10.4 ms · kernels fp16 | – | – | – | – |
+| [`any2full-b`](models/depth.md#any2full) | – | 268 ms · portable fp16 | 240 ms · portable fp16 | 24.9 ms · kernels fp16 | 8.07 ms · kernels fp16 | – | – | – |
+| [`any2full-l`](models/depth.md#any2full) | – | 684 ms · portable fp16 | 609 ms · portable fp16 | 60.4 ms · kernels fp16 | 18.5 ms · kernels fp16 | – | – | – |
+| [`any2full-s`](models/depth.md#any2full) | – | 118 ms · portable fp16 | 99.9 ms · portable fp16 | 10.4 ms · kernels fp16 | 4.39 ms · kernels fp16 | – | – | – |
 | [`da3-giant-1.1`](models/depth.md#depth_anything_3) | 44.2 ms · kernels fp16 | 759 ms · portable fp16 | 606 ms · portable fp16 | 63.2 ms · kernels fp16 | 22.5 ms · kernels fp16 | 60.1 ms · kernels fp16 | 25.0 ms · kernels fp16 | 14.2 ms · kernels fp16 |
 | [`da3-large-1.1`](models/depth.md#depth_anything_3) | 17.1 ms · kernels fp16 | 318 ms · portable fp16 | 226 ms · portable fp16 | 22.4 ms · kernels fp16 | 8.49 ms · kernels fp16 | 21.1 ms · kernels fp16 | – | 6.59 ms · kernels fp16 |
 | [`da3metric-large`](models/depth.md#depth_anything_3) | 14.7 ms · kernels fp16 | 280 ms · portable fp16 | 227 ms · portable fp16 | 19.5 ms · kernels fp16 | 7.78 ms · kernels fp16 | 18.6 ms · kernels fp16 | – | 6.04 ms · kernels fp16 |
@@ -145,41 +145,41 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`da3nested-giant-large-1.1`](models/depth.md#depth_anything_3) | 58.2 ms · kernels fp16 | 1184 ms · portable fp16 | 840 ms · portable fp16 | 81.9 ms · kernels fp16 | 30.0 ms · kernels fp16 | 78.1 ms · kernels fp16 | – | 19.7 ms · kernels fp16 |
 | [`depth-anything-v2-b`](models/depth.md#depth_anything_v2) | 10.5 ms · kernels fp16 | 199 ms · portable fp16 | 169 ms · kernels fp16 | 14.6 ms · kernels fp16 | 4.67 ms · kernels fp16 | 13.7 ms · kernels fp16 | – | 4.00 ms · kernels fp16 |
 | [`depth-anything-v2-l`](models/depth.md#depth_anything_v2) | 31.1 ms · kernels fp16 | 579 ms · portable fp16 | 498 ms · kernels fp16 | 42.7 ms · kernels fp16 | 13.6 ms · kernels fp16 | 40.1 ms · kernels fp16 | 16.1 ms · kernels fp16 | 8.61 ms · kernels fp16 |
-| [`depth-anything-v2-metric-hypersim-b`](models/depth.md#depth_anything_v2) | – | 199 ms · portable fp16 | 170 ms · kernels fp16 | 18.5 ms · portable fp16 | – | – | – | – |
-| [`depth-anything-v2-metric-hypersim-l`](models/depth.md#depth_anything_v2) | – | 579 ms · portable fp16 | 527 ms · portable fp16 | 45.2 ms · kernels fp16 | – | – | – | – |
-| [`depth-anything-v2-metric-hypersim-s`](models/depth.md#depth_anything_v2) | – | 79.5 ms · portable fp16 | 68.5 ms · kernels fp16 | 10.9 ms · portable fp16 | – | – | – | – |
-| [`depth-anything-v2-metric-vkitti-b`](models/depth.md#depth_anything_v2) | – | 199 ms · portable fp16 | 188 ms · portable fp16 | 18.6 ms · portable fp16 | – | – | – | – |
-| [`depth-anything-v2-metric-vkitti-l`](models/depth.md#depth_anything_v2) | – | 580 ms · portable fp16 | 527 ms · portable fp16 | 45.2 ms · kernels fp16 | – | – | – | – |
-| [`depth-anything-v2-metric-vkitti-s`](models/depth.md#depth_anything_v2) | – | 79.5 ms · portable fp16 | 67.4 ms · kernels fp16 | 5.96 ms · kernels fp16 | – | – | – | – |
+| [`depth-anything-v2-metric-hypersim-b`](models/depth.md#depth_anything_v2) | – | 199 ms · portable fp16 | 170 ms · kernels fp16 | 18.5 ms · portable fp16 | 6.98 ms · portable fp16 | – | – | – |
+| [`depth-anything-v2-metric-hypersim-l`](models/depth.md#depth_anything_v2) | – | 579 ms · portable fp16 | 527 ms · portable fp16 | 45.2 ms · kernels fp16 | 14.0 ms · kernels fp16 | – | – | – |
+| [`depth-anything-v2-metric-hypersim-s`](models/depth.md#depth_anything_v2) | – | 79.5 ms · portable fp16 | 68.5 ms · kernels fp16 | 10.9 ms · portable fp16 | 6.61 ms · portable fp16 | – | – | – |
+| [`depth-anything-v2-metric-vkitti-b`](models/depth.md#depth_anything_v2) | – | 199 ms · portable fp16 | 188 ms · portable fp16 | 18.6 ms · portable fp16 | 7.04 ms · portable fp16 | – | – | – |
+| [`depth-anything-v2-metric-vkitti-l`](models/depth.md#depth_anything_v2) | – | 580 ms · portable fp16 | 527 ms · portable fp16 | 45.2 ms · kernels fp16 | 14.0 ms · kernels fp16 | – | – | – |
+| [`depth-anything-v2-metric-vkitti-s`](models/depth.md#depth_anything_v2) | – | 79.5 ms · portable fp16 | 67.4 ms · kernels fp16 | 5.96 ms · kernels fp16 | 2.34 ms · kernels fp16 | – | – | – |
 | [`depth-anything-v2-s`](models/depth.md#depth_anything_v2) | 4.51 ms · kernels fp16 | 80.7 ms · portable fp16 | 66.2 ms · kernels fp16 | 5.92 ms · kernels fp16 | 2.24 ms · kernels fp16 | 5.43 ms · kernels fp16 | 4.63 ms · kernels fp16 | 2.02 ms · kernels fp16 |
 | [`depth-pro`](models/depth.md#depth_pro) | – | 5011 ms · portable fp16 | 4271 ms · portable fp16 | 472 ms · kernels fp16 | 133 ms · kernels fp16 | 359 ms · kernels fp16 | 119 ms · kernels fp16 | 68.9 ms · kernels fp16 |
-| [`depthfm-v1`](models/depth.md#depthfm) | – | OOM | 31634 ms · portable fp16 | 4921 ms · portable fp16 | – | – | – | – |
-| [`distill-any-depth-b`](models/depth.md#depth_anything_v2) | – | 199 ms · portable fp16 | 170 ms · kernels fp16 | 15.5 ms · kernels fp16 | – | – | – | – |
-| [`distill-any-depth-l`](models/depth.md#depth_anything_v2) | – | 580 ms · portable fp16 | 529 ms · portable fp16 | 45.1 ms · kernels fp16 | – | – | – | – |
-| [`distill-any-depth-s`](models/depth.md#depth_anything_v2) | – | 79.3 ms · portable fp16 | 66.9 ms · kernels fp16 | 9.70 ms · portable fp16 | – | – | – | – |
-| [`lingbot-depth`](models/depth.md#lingbot_depth) | – | 3363 ms · portable fp32 | 2508 ms · portable fp16 | 233 ms · kernels fp16 | – | – | – | – |
-| [`lingbot-depth-dc`](models/depth.md#lingbot_depth) | – | 3363 ms · portable fp32 | 2508 ms · portable fp16 | 232 ms · kernels fp16 | – | – | – | – |
-| [`lotus-normal-d-v1-1`](models/depth.md#lotus) | – | 1459 ms · portable fp16 | 1360 ms · portable fp16 | 215 ms · kernels fp16 | – | – | – | – |
-| [`lotus-normal-g-v1-1`](models/depth.md#lotus) | – | 1461 ms · portable fp16 | 1322 ms · portable fp16 | 214 ms · kernels fp16 | – | – | – | – |
+| [`depthfm-v1`](models/depth.md#depthfm) | – | OOM | 31634 ms · portable fp16 | 4921 ms · portable fp16 | 1166 ms · kernels fp16 | – | – | – |
+| [`distill-any-depth-b`](models/depth.md#depth_anything_v2) | – | 199 ms · portable fp16 | 170 ms · kernels fp16 | 15.5 ms · kernels fp16 | 4.65 ms · kernels fp16 | – | – | – |
+| [`distill-any-depth-l`](models/depth.md#depth_anything_v2) | – | 580 ms · portable fp16 | 529 ms · portable fp16 | 45.1 ms · kernels fp16 | 13.9 ms · kernels fp16 | – | – | – |
+| [`distill-any-depth-s`](models/depth.md#depth_anything_v2) | – | 79.3 ms · portable fp16 | 66.9 ms · kernels fp16 | 9.70 ms · portable fp16 | 6.57 ms · portable fp16 | – | – | – |
+| [`lingbot-depth`](models/depth.md#lingbot_depth) | – | 3363 ms · portable fp32 | 2508 ms · portable fp16 | 233 ms · kernels fp16 | 66.7 ms · kernels fp16 | – | – | – |
+| [`lingbot-depth-dc`](models/depth.md#lingbot_depth) | – | 3363 ms · portable fp32 | 2508 ms · portable fp16 | 232 ms · kernels fp16 | 65.6 ms · kernels fp16 | – | – | – |
+| [`lotus-normal-d-v1-1`](models/depth.md#lotus) | – | 1459 ms · portable fp16 | 1360 ms · portable fp16 | 215 ms · kernels fp16 | 61.2 ms · kernels fp16 | – | – | – |
+| [`lotus-normal-g-v1-1`](models/depth.md#lotus) | – | 1461 ms · portable fp16 | 1322 ms · portable fp16 | 214 ms · kernels fp16 | 61.7 ms · kernels fp16 | – | – | – |
 | [`marigold-depth-v1-1`](models/depth.md#marigold) | – | 2492 ms · portable fp16 | 2460 ms · portable fp16 | 346 ms · kernels fp16 | 128 ms · kernels fp16 | 260 ms · kernels fp16 | 177 ms · portable fp16 | 74.8 ms · kernels fp16 |
-| [`marigold-normals-lcm-v0-1`](models/depth.md#marigold_normals) | – | 1514 ms · portable fp16 | 1339 ms · portable fp16 | 218 ms · kernels fp16 | – | – | – | – |
+| [`marigold-normals-lcm-v0-1`](models/depth.md#marigold_normals) | – | 1514 ms · portable fp16 | 1339 ms · portable fp16 | 218 ms · kernels fp16 | 62.8 ms · kernels fp16 | – | – | – |
 | [`marigold-v2-depth`](models/depth.md#marigold_v2) | – | unsupported | 51319 ms · portable bf16 | 3675 ms · kernels bf16 | – | – | – | – |
 | [`metric3d-vit-large`](models/depth.md#metric3d) | – | 1822 ms · portable fp32 | 1435 ms · portable fp16 | 193 ms · kernels fp16 | 56.9 ms · kernels fp16 | 166 ms · kernels fp16 | 61.5 ms · kernels fp16 | 38.9 ms · kernels fp16 |
 | [`midas-dpt-beit-large-512`](models/depth.md#midas) | 63.9 ms · kernels fp16 | 635 ms · portable fp16 | 486 ms · portable fp16 | 91.5 ms · kernels fp16 | 26.8 ms · kernels fp16 | 73.1 ms · portable fp16 | 28.5 ms · kernels fp16 | 17.8 ms · portable fp16 |
-| [`moge-2-vitb-normal`](models/depth.md#moge) | – | 494 ms · portable fp16 | 443 ms · portable fp16 | 81.2 ms · portable fp16 | – | – | – | – |
+| [`moge-2-vitb-normal`](models/depth.md#moge) | – | 494 ms · portable fp16 | 443 ms · portable fp16 | 81.2 ms · portable fp16 | 24.8 ms · portable fp16 | – | – | – |
 | [`moge-2-vitl-normal`](models/depth.md#moge) | 73.4 ms · kernels fp16 | 1176 ms · portable fp16 | 1036 ms · portable fp16 | 103 ms · kernels fp16 | 35.2 ms · kernels fp16 | 95.2 ms · kernels fp16 | – | 24.1 ms · kernels fp16 |
 | [`moge-2-vits-normal`](models/depth.md#moge) | – | 303 ms · portable fp16 | 282 ms · portable fp16 | 44.0 ms · kernels fp16 | 18.0 ms · kernels fp16 | 35.6 ms · kernels fp16 | 22.1 ms · kernels fp16 | 11.0 ms · kernels fp16 |
 | [`moge-3-vitl`](models/depth.md#moge) | – | 2415 ms · kernels fp32 | 2543 ms · portable fp16 | 284 ms · kernels fp16 | 93.5 ms · kernels fp16 | 276 ms · kernels fp16 | 114 ms · kernels fp16 | 61.5 ms · kernels fp16 |
-| [`omni-dc`](models/depth.md#omni_dc) | – | 2349 ms · portable fp32 | 1986 ms · portable fp16 | 640 ms · kernels fp16 | – | – | – | – |
-| [`pointdit-b-512`](models/depth.md#pointdit) | – | 337 ms · portable fp16 | 264 ms · portable fp16 | 24.5 ms · kernels fp16 | – | – | – | – |
-| [`pointdit-l-512`](models/depth.md#pointdit) | – | 1013 ms · portable fp16 | 794 ms · portable fp16 | 77.2 ms · kernels fp16 | – | – | – | – |
-| [`prompt-depth-anything-l`](models/depth.md#prompt_depth_anything) | – | 1143 ms · portable fp16 | 1006 ms · portable fp16 | 88.2 ms · kernels fp16 | – | – | – | – |
-| [`prompt-depth-anything-s`](models/depth.md#prompt_depth_anything) | – | – | 151 ms · portable fp16 | 13.8 ms · kernels fp16 | – | – | – | – |
-| [`stablenormal-turbo`](models/depth.md#stablenormal) | – | 1652 ms · portable fp16 | 1453 ms · portable fp16 | 229 ms · kernels fp16 | – | – | – | – |
+| [`omni-dc`](models/depth.md#omni_dc) | – | 2349 ms · portable fp32 | 1986 ms · portable fp16 | 640 ms · kernels fp16 | 198 ms · kernels fp16 | – | – | – |
+| [`pointdit-b-512`](models/depth.md#pointdit) | – | 337 ms · portable fp16 | 264 ms · portable fp16 | 24.5 ms · kernels fp16 | 9.40 ms · kernels fp16 | – | – | – |
+| [`pointdit-l-512`](models/depth.md#pointdit) | – | 1013 ms · portable fp16 | 794 ms · portable fp16 | 77.2 ms · kernels fp16 | 27.3 ms · kernels fp16 | – | – | – |
+| [`prompt-depth-anything-l`](models/depth.md#prompt_depth_anything) | – | 1143 ms · portable fp16 | 1006 ms · portable fp16 | 88.2 ms · kernels fp16 | 28.5 ms · kernels fp16 | – | – | – |
+| [`prompt-depth-anything-s`](models/depth.md#prompt_depth_anything) | – | – | 151 ms · portable fp16 | 13.8 ms · kernels fp16 | 6.06 ms · kernels fp16 | – | – | – |
+| [`stablenormal-turbo`](models/depth.md#stablenormal) | – | 1652 ms · portable fp16 | 1453 ms · portable fp16 | 229 ms · kernels fp16 | 69.0 ms · kernels fp16 | – | – | – |
 | [`unidepth-v2-vitl14`](models/depth.md#unidepth_v2) | 66.4 ms · kernels fp16 | 1252 ms · portable fp32 | 947 ms · portable fp16 | 85.8 ms · kernels fp16 | 25.4 ms · kernels fp16 | 77.0 ms · kernels fp16 | 26.6 ms · kernels fp16 | 18.4 ms · portable fp16 |
 | [`unik3d-vitl`](models/depth.md#unik3d) | 62.9 ms · kernels fp16 | 1129 ms · portable fp16 | 935 ms · portable fp16 | 88.9 ms · kernels fp16 | 27.7 ms · kernels fp16 | 78.4 ms · kernels fp16 | 29.8 ms · kernels fp16 | 19.1 ms · kernels fp16 |
-| [`video-depth-anything-metric-s`](models/depth.md#video_depth_anything) | – | 780 ms · portable fp16 | 478 ms · portable fp16 | 76.2 ms · kernels fp16 | – | – | – | – |
-| [`video-depth-anything-s`](models/depth.md#video_depth_anything) | – | 779 ms · portable fp16 | 478 ms · portable fp16 | 75.5 ms · kernels fp16 | – | – | – | – |
+| [`video-depth-anything-metric-s`](models/depth.md#video_depth_anything) | – | 780 ms · portable fp16 | 478 ms · portable fp16 | 76.2 ms · kernels fp16 | 22.1 ms · kernels fp16 | – | – | – |
+| [`video-depth-anything-s`](models/depth.md#video_depth_anything) | – | 779 ms · portable fp16 | 478 ms · portable fp16 | 75.5 ms · kernels fp16 | 21.9 ms · kernels fp16 | – | – | – |
 | [`zipdepth-base`](models/depth.md#zipdepth) | 2.99 ms · portable fp16 | – | 10.4 ms · portable fp16 | – | – | – | – | – |
 | [`zoedepth-nk`](models/depth.md#zoedepth) | 88.9 ms · kernels fp16 | 778 ms · portable fp32 | 526 ms · portable fp16 | 116 ms · kernels fp16 | 32.1 ms · kernels fp16 | 92.9 ms · kernels fp16 | 41.2 ms · kernels fp16 | 19.2 ms · kernels fp16 |
 
@@ -188,62 +188,62 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | model | RTX 5060 Ti 16 GB | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 | NVIDIA L40S | NVIDIA A10 | NVIDIA A100-SXM4-40GB | NVIDIA RTX PRO 6000 |
 |---|---|---|---|---|---|---|---|---|
 | [`alexnet.tv_in1k`](models/classification.md#alexnet) | 0.660 ms · kernels fp16 | 5.93 ms · portable fp16 | 3.09 ms · portable fp16 | 1.03 ms · kernels fp16 | 0.544 ms · kernels fp16 | 0.616 ms · kernels fp16 | 0.591 ms · kernels fp16 | 0.240 ms · kernels fp16 |
-| [`coatnet_0_rw_224.sw_in1k`](models/classification.md#coatnet) | – | 20.5 ms · portable fp16 | 8.50 ms · kernels fp16 | 1.98 ms · kernels fp16 | – | – | – | – |
-| [`coatnet_1_rw_224.sw_in1k`](models/classification.md#coatnet) | – | 35.9 ms · portable fp32 | 13.7 ms · kernels fp16 | 2.97 ms · kernels fp16 | – | – | – | – |
-| [`coatnet_2_rw_224.sw_in12k_ft_in1k`](models/classification.md#coatnet) | – | 47.5 ms · portable fp16 | 18.8 ms · kernels fp16 | 4.14 ms · kernels fp16 | – | – | – | – |
-| [`coatnet_nano_rw_224.sw_in1k`](models/classification.md#coatnet) | – | 22.1 ms · portable fp16 | 6.93 ms · portable fp16 | 1.80 ms · kernels fp16 | – | – | – | – |
-| [`coatnet_rmlp_1_rw2_224.sw_in12k_ft_in1k`](models/classification.md#coatnet) | – | 36.5 ms · portable fp16 | 14.1 ms · kernels fp16 | 3.16 ms · kernels fp16 | – | – | – | – |
-| [`coatnet_rmlp_1_rw_224.sw_in1k`](models/classification.md#coatnet) | – | 37.2 ms · portable fp16 | 13.5 ms · kernels fp16 | 3.20 ms · kernels fp16 | – | – | – | – |
-| [`coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k`](models/classification.md#coatnet) | – | 46.8 ms · portable fp16 | 19.2 ms · portable fp16 | 4.34 ms · kernels fp16 | – | – | – | – |
-| [`coatnet_rmlp_2_rw_224.sw_in1k`](models/classification.md#coatnet) | – | 47.9 ms · portable fp16 | 19.1 ms · kernels fp16 | 4.35 ms · kernels fp16 | – | – | – | – |
-| [`coatnet_rmlp_nano_rw_224.sw_in1k`](models/classification.md#coatnet) | – | 23.4 ms · portable fp32 | 7.07 ms · kernels fp16 | 1.99 ms · kernels fp16 | – | – | – | – |
-| [`convnext_base.fb_in1k`](models/classification.md#convnext) | – | 27.6 ms · portable fp16 | 15.1 ms · portable fp16 | 2.73 ms · kernels fp16 | – | – | – | – |
-| [`convnext_base.fb_in22k_ft_in1k`](models/classification.md#convnext) | – | 27.7 ms · portable fp16 | 15.1 ms · portable fp16 | 2.70 ms · kernels fp16 | – | – | – | – |
-| [`convnext_base.fb_in22k_ft_in1k_384`](models/classification.md#convnext) | – | 49.1 ms · portable fp16 | 31.1 ms · portable fp16 | 4.00 ms · kernels fp16 | – | – | – | – |
-| [`convnext_large.fb_in1k`](models/classification.md#convnext) | – | 43.4 ms · portable fp32 | 27.3 ms · portable fp16 | 4.15 ms · kernels fp16 | – | – | – | – |
-| [`convnext_large.fb_in22k_ft_in1k`](models/classification.md#convnext) | – | 40.2 ms · portable fp16 | 27.3 ms · portable fp16 | 4.14 ms · kernels fp16 | – | – | – | – |
-| [`convnext_large.fb_in22k_ft_in1k_384`](models/classification.md#convnext) | – | 84.7 ms · portable fp16 | 60.0 ms · portable fp16 | 7.32 ms · kernels fp16 | – | – | – | – |
-| [`convnext_small.fb_in1k`](models/classification.md#convnext) | – | 20.8 ms · portable fp16 | 10.9 ms · portable fp16 | 2.27 ms · kernels fp16 | – | – | – | – |
-| [`convnext_small.fb_in22k_ft_in1k`](models/classification.md#convnext) | – | 20.6 ms · portable fp16 | 11.1 ms · portable fp16 | 2.27 ms · kernels fp16 | – | – | – | – |
-| [`convnext_small.fb_in22k_ft_in1k_384`](models/classification.md#convnext) | – | 34.2 ms · portable fp16 | 21.7 ms · portable fp16 | 2.99 ms · kernels fp16 | – | – | – | – |
-| [`convnext_tiny.fb_in1k`](models/classification.md#convnext) | – | 12.6 ms · portable fp16 | 6.44 ms · portable fp16 | 1.54 ms · kernels fp16 | – | – | – | – |
-| [`convnext_tiny.fb_in22k_ft_in1k`](models/classification.md#convnext) | – | 13.1 ms · portable fp16 | 6.46 ms · portable fp16 | 1.52 ms · kernels fp16 | – | – | – | – |
-| [`convnext_tiny.fb_in22k_ft_in1k_384`](models/classification.md#convnext) | – | 20.2 ms · portable fp16 | 12.9 ms · portable fp16 | 1.98 ms · kernels fp16 | – | – | – | – |
+| [`coatnet_0_rw_224.sw_in1k`](models/classification.md#coatnet) | – | 20.5 ms · portable fp16 | 8.50 ms · kernels fp16 | 1.98 ms · kernels fp16 | 1.28 ms · kernels fp16 | – | – | – |
+| [`coatnet_1_rw_224.sw_in1k`](models/classification.md#coatnet) | – | 35.9 ms · portable fp32 | 13.7 ms · kernels fp16 | 2.97 ms · kernels fp16 | 2.00 ms · kernels fp16 | – | – | – |
+| [`coatnet_2_rw_224.sw_in12k_ft_in1k`](models/classification.md#coatnet) | – | 47.5 ms · portable fp16 | 18.8 ms · kernels fp16 | 4.14 ms · kernels fp16 | 2.47 ms · kernels fp16 | – | – | – |
+| [`coatnet_nano_rw_224.sw_in1k`](models/classification.md#coatnet) | – | 22.1 ms · portable fp16 | 6.93 ms · portable fp16 | 1.80 ms · kernels fp16 | 1.36 ms · kernels fp16 | – | – | – |
+| [`coatnet_rmlp_1_rw2_224.sw_in12k_ft_in1k`](models/classification.md#coatnet) | – | 36.5 ms · portable fp16 | 14.1 ms · kernels fp16 | 3.16 ms · kernels fp16 | 2.17 ms · kernels fp16 | – | – | – |
+| [`coatnet_rmlp_1_rw_224.sw_in1k`](models/classification.md#coatnet) | – | 37.2 ms · portable fp16 | 13.5 ms · kernels fp16 | 3.20 ms · kernels fp16 | 2.18 ms · kernels fp16 | – | – | – |
+| [`coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k`](models/classification.md#coatnet) | – | 46.8 ms · portable fp16 | 19.2 ms · portable fp16 | 4.34 ms · kernels fp16 | 2.74 ms · kernels fp16 | – | – | – |
+| [`coatnet_rmlp_2_rw_224.sw_in1k`](models/classification.md#coatnet) | – | 47.9 ms · portable fp16 | 19.1 ms · kernels fp16 | 4.35 ms · kernels fp16 | 2.70 ms · kernels fp16 | – | – | – |
+| [`coatnet_rmlp_nano_rw_224.sw_in1k`](models/classification.md#coatnet) | – | 23.4 ms · portable fp32 | 7.07 ms · kernels fp16 | 1.99 ms · kernels fp16 | 1.43 ms · kernels fp16 | – | – | – |
+| [`convnext_base.fb_in1k`](models/classification.md#convnext) | – | 27.6 ms · portable fp16 | 15.1 ms · portable fp16 | 2.73 ms · kernels fp16 | 1.67 ms · kernels fp16 | – | – | – |
+| [`convnext_base.fb_in22k_ft_in1k`](models/classification.md#convnext) | – | 27.7 ms · portable fp16 | 15.1 ms · portable fp16 | 2.70 ms · kernels fp16 | 1.68 ms · kernels fp16 | – | – | – |
+| [`convnext_base.fb_in22k_ft_in1k_384`](models/classification.md#convnext) | – | 49.1 ms · portable fp16 | 31.1 ms · portable fp16 | 4.00 ms · kernels fp16 | 2.17 ms · kernels fp16 | – | – | – |
+| [`convnext_large.fb_in1k`](models/classification.md#convnext) | – | 43.4 ms · portable fp32 | 27.3 ms · portable fp16 | 4.15 ms · kernels fp16 | 2.32 ms · kernels fp16 | – | – | – |
+| [`convnext_large.fb_in22k_ft_in1k`](models/classification.md#convnext) | – | 40.2 ms · portable fp16 | 27.3 ms · portable fp16 | 4.14 ms · kernels fp16 | 2.33 ms · kernels fp16 | – | – | – |
+| [`convnext_large.fb_in22k_ft_in1k_384`](models/classification.md#convnext) | – | 84.7 ms · portable fp16 | 60.0 ms · portable fp16 | 7.32 ms · kernels fp16 | 3.15 ms · kernels fp16 | – | – | – |
+| [`convnext_small.fb_in1k`](models/classification.md#convnext) | – | 20.8 ms · portable fp16 | 10.9 ms · portable fp16 | 2.27 ms · kernels fp16 | 1.48 ms · kernels fp16 | – | – | – |
+| [`convnext_small.fb_in22k_ft_in1k`](models/classification.md#convnext) | – | 20.6 ms · portable fp16 | 11.1 ms · portable fp16 | 2.27 ms · kernels fp16 | 1.50 ms · kernels fp16 | – | – | – |
+| [`convnext_small.fb_in22k_ft_in1k_384`](models/classification.md#convnext) | – | 34.2 ms · portable fp16 | 21.7 ms · portable fp16 | 2.99 ms · kernels fp16 | 1.86 ms · kernels fp16 | – | – | – |
+| [`convnext_tiny.fb_in1k`](models/classification.md#convnext) | – | 12.6 ms · portable fp16 | 6.44 ms · portable fp16 | 1.54 ms · kernels fp16 | 0.972 ms · kernels fp16 | – | – | – |
+| [`convnext_tiny.fb_in22k_ft_in1k`](models/classification.md#convnext) | – | 13.1 ms · portable fp16 | 6.46 ms · portable fp16 | 1.52 ms · kernels fp16 | 0.950 ms · kernels fp16 | – | – | – |
+| [`convnext_tiny.fb_in22k_ft_in1k_384`](models/classification.md#convnext) | – | 20.2 ms · portable fp16 | 12.9 ms · portable fp16 | 1.98 ms · kernels fp16 | 1.16 ms · kernels fp16 | – | – | – |
 | [`convnextv2_base.fcmae_ft_in22k_in1k`](models/classification.md#convnextv2) | 3.07 ms · kernels fp16 | 38.5 ms · portable fp16 | 18.0 ms · portable fp16 | 3.68 ms · kernels fp16 | 2.64 ms · kernels fp16 | 3.79 ms · kernels fp16 | 5.03 ms · kernels fp16 | 2.83 ms · kernels fp16 |
-| [`davit_base.msft_in1k`](models/classification.md#davit) | – | 34.5 ms · portable fp16 | 19.6 ms · portable fp16 | 2.80 ms · kernels fp16 | – | – | – | – |
-| [`davit_small.msft_in1k`](models/classification.md#davit) | – | 26.1 ms · portable fp16 | 15.7 ms · portable fp16 | 2.33 ms · kernels fp16 | – | – | – | – |
-| [`davit_tiny.msft_in1k`](models/classification.md#davit) | – | 16.2 ms · portable fp32 | 9.66 ms · portable fp16 | 1.57 ms · kernels fp16 | – | – | – | – |
+| [`davit_base.msft_in1k`](models/classification.md#davit) | – | 34.5 ms · portable fp16 | 19.6 ms · portable fp16 | 2.80 ms · kernels fp16 | 1.75 ms · kernels fp16 | – | – | – |
+| [`davit_small.msft_in1k`](models/classification.md#davit) | – | 26.1 ms · portable fp16 | 15.7 ms · portable fp16 | 2.33 ms · kernels fp16 | 1.59 ms · kernels fp16 | – | – | – |
+| [`davit_tiny.msft_in1k`](models/classification.md#davit) | – | 16.2 ms · portable fp32 | 9.66 ms · portable fp16 | 1.57 ms · kernels fp16 | 1.01 ms · kernels fp16 | – | – | – |
 | [`deit_base_patch16_224.fb_in1k`](models/classification.md#deit) | 1.79 ms · kernels fp16 | 16.5 ms · portable fp16 | 14.8 ms · portable fp16 | 1.90 ms · kernels fp16 | 1.22 ms · kernels fp16 | 1.77 ms · kernels fp16 | 2.21 ms · kernels fp16 | 1.02 ms · kernels fp16 |
 | [`densenet121.tv_in1k`](models/classification.md#densenet) | – | 27.7 ms · portable fp16 | 9.71 ms · portable fp16 | 1.80 ms · kernels fp16 | 1.40 ms · kernels fp16 | 1.91 ms · kernels fp16 | 2.69 ms · kernels fp16 | 1.31 ms · kernels fp16 |
 | [`dinov2_vitl14_lc`](models/classification.md#dinov2_linear_cls) | 5.24 ms · kernels fp16 | 63.2 ms · portable fp16 | 56.1 ms · portable fp16 | 6.65 ms · kernels fp16 | 2.76 ms · kernels fp16 | 5.94 ms · portable fp16 | 4.71 ms · kernels fp16 | 2.22 ms · portable fp16 |
 | [`docling-figure-classifier-v2.5`](models/classification.md#document_figure) | 2.90 ms · kernels | – | 4.42 ms · portable fp32 | – | – | – | – | – |
-| [`efficientformer_l1.snap_dist_in1k`](models/classification.md#efficientformer) | – | 9.34 ms · portable fp16 | 3.96 ms · kernels fp16 | 1.11 ms · kernels fp16 | – | – | – | – |
-| [`efficientformer_l3.snap_dist_in1k`](models/classification.md#efficientformer) | – | 15.4 ms · portable fp16 | 6.68 ms · portable fp16 | 1.74 ms · kernels fp16 | – | – | – | – |
-| [`efficientformer_l7.snap_dist_in1k`](models/classification.md#efficientformer) | – | 26.6 ms · portable fp16 | 13.2 ms · portable fp16 | 2.71 ms · kernels fp16 | – | – | – | – |
-| [`efficientformerv2_l.snap_dist_in1k`](models/classification.md#efficientformerv2) | – | 35.8 ms · portable fp16 | 9.78 ms · portable fp16 | 4.02 ms · kernels fp16 | – | – | – | – |
-| [`efficientformerv2_s0.snap_dist_in1k`](models/classification.md#efficientformerv2) | – | 14.6 ms · portable fp16 | 3.77 ms · portable fp16 | 1.72 ms · kernels fp16 | – | – | – | – |
-| [`efficientformerv2_s1.snap_dist_in1k`](models/classification.md#efficientformerv2) | – | 18.2 ms · portable fp16 | 4.41 ms · portable fp16 | 2.01 ms · kernels fp16 | – | – | – | – |
-| [`efficientformerv2_s2.snap_dist_in1k`](models/classification.md#efficientformerv2) | – | 25.9 ms · portable fp16 | 6.63 ms · portable fp16 | 2.86 ms · kernels fp16 | – | – | – | – |
+| [`efficientformer_l1.snap_dist_in1k`](models/classification.md#efficientformer) | – | 9.34 ms · portable fp16 | 3.96 ms · kernels fp16 | 1.11 ms · kernels fp16 | 0.839 ms · kernels fp16 | – | – | – |
+| [`efficientformer_l3.snap_dist_in1k`](models/classification.md#efficientformer) | – | 15.4 ms · portable fp16 | 6.68 ms · portable fp16 | 1.74 ms · kernels fp16 | 1.21 ms · kernels fp16 | – | – | – |
+| [`efficientformer_l7.snap_dist_in1k`](models/classification.md#efficientformer) | – | 26.6 ms · portable fp16 | 13.2 ms · portable fp16 | 2.71 ms · kernels fp16 | 1.86 ms · kernels fp16 | – | – | – |
+| [`efficientformerv2_l.snap_dist_in1k`](models/classification.md#efficientformerv2) | – | 35.8 ms · portable fp16 | 9.78 ms · portable fp16 | 4.02 ms · kernels fp16 | 3.10 ms · kernels fp16 | – | – | – |
+| [`efficientformerv2_s0.snap_dist_in1k`](models/classification.md#efficientformerv2) | – | 14.6 ms · portable fp16 | 3.77 ms · portable fp16 | 1.72 ms · kernels fp16 | 1.34 ms · kernels fp16 | – | – | – |
+| [`efficientformerv2_s1.snap_dist_in1k`](models/classification.md#efficientformerv2) | – | 18.2 ms · portable fp16 | 4.41 ms · portable fp16 | 2.01 ms · kernels fp16 | 1.57 ms · kernels fp16 | – | – | – |
+| [`efficientformerv2_s2.snap_dist_in1k`](models/classification.md#efficientformerv2) | – | 25.9 ms · portable fp16 | 6.63 ms · portable fp16 | 2.86 ms · kernels fp16 | 2.30 ms · kernels fp16 | – | – | – |
 | [`efficientnet_b0.tv_in1k`](models/classification.md#efficientnet) | 0.870 ms · kernels fp16 | 13.1 ms · portable fp16 | 3.98 ms · portable fp32 | 1.14 ms · kernels fp16 | 0.844 ms · kernels fp16 | 1.09 ms · kernels fp16 | 1.51 ms · kernels fp16 | 0.736 ms · kernels fp16 |
 | [`efficientnet_b4.tv_in1k`](models/classification.md#efficientnet) | – | 41.1 ms · portable fp32 | 14.2 ms · kernels fp16 | 2.45 ms · kernels fp16 | 1.70 ms · kernels fp16 | 2.55 ms · kernels fp16 | 3.30 ms · kernels fp16 | 1.61 ms · kernels fp16 |
 | [`efficientnet_v2_s.tv_in1k`](models/classification.md#efficientnetv2) | – | 35.2 ms · portable fp32 | 14.5 ms · kernels fp16 | 2.43 ms · kernels fp16 | 1.74 ms · kernels fp16 | 2.47 ms · kernels fp16 | 3.29 ms · kernels fp16 | 1.62 ms · kernels fp16 |
 | [`efficientvit_b2.r288_in1k`](models/classification.md#efficientvit) | – | 19.5 ms · portable fp16 | 7.21 ms · kernels fp16 | 1.55 ms · kernels fp16 | 1.01 ms · kernels fp16 | 1.40 ms · kernels fp16 | 1.89 ms · kernels fp16 | 0.926 ms · kernels fp16 |
 | [`eva02_large_patch14_448.mim_m38m_ft_in22k_in1k`](models/classification.md#eva02) | – | 246 ms · portable fp16 | 195 ms · portable fp16 | 19.6 ms · kernels fp16 | 6.82 ms · kernels fp16 | 16.9 ms · kernels fp16 | 10.3 ms · kernels fp16 | 5.46 ms · kernels fp16 |
-| [`falconsai-nsfw-vit`](models/classification.md#nsfw_vit) | – | 15.8 ms · portable fp16 | 14.1 ms · portable fp16 | 1.95 ms · kernels fp16 | – | – | – | – |
+| [`falconsai-nsfw-vit`](models/classification.md#nsfw_vit) | – | 15.8 ms · portable fp16 | 14.1 ms · portable fp16 | 1.95 ms · kernels fp16 | 1.25 ms · kernels fp16 | – | – | – |
 | [`fastvit_sa24.apple_dist_in1k`](models/classification.md#fastvit) | – | – | – | 1.76 ms · kernels fp16 | 1.27 ms · kernels fp16 | 1.73 ms · kernels fp16 | 2.49 ms · kernels fp16 | 1.31 ms · kernels fp16 |
-| [`focalnet_base_lrf.ms_in1k`](models/classification.md#focalnet) | – | 42.8 ms · portable fp16 | 19.9 ms · portable fp16 | 4.72 ms · kernels fp16 | – | – | – | – |
-| [`focalnet_base_srf.ms_in1k`](models/classification.md#focalnet) | – | 39.6 ms · portable fp16 | 18.9 ms · kernels fp16 | 4.28 ms · kernels fp16 | – | – | – | – |
-| [`focalnet_small_lrf.ms_in1k`](models/classification.md#focalnet) | – | 33.1 ms · portable fp16 | 16.1 ms · portable fp16 | 3.97 ms · kernels fp16 | – | – | – | – |
-| [`focalnet_small_srf.ms_in1k`](models/classification.md#focalnet) | – | 30.6 ms · portable fp16 | 15.3 ms · portable fp16 | 3.52 ms · kernels fp16 | – | – | – | – |
-| [`focalnet_tiny_lrf.ms_in1k`](models/classification.md#focalnet) | – | 18.7 ms · portable fp16 | 9.54 ms · portable fp16 | 2.38 ms · kernels fp16 | – | – | – | – |
-| [`focalnet_tiny_srf.ms_in1k`](models/classification.md#focalnet) | – | 17.2 ms · portable fp16 | 9.11 ms · portable fp16 | 2.18 ms · kernels fp16 | – | – | – | – |
-| [`hgnetv2_b0.ssld_stage2_ft_in1k`](models/classification.md#hgnetv2) | – | 6.12 ms · portable fp16 | 2.53 ms · kernels fp16 | 0.920 ms · kernels fp16 | – | – | – | – |
-| [`hgnetv2_b1.ssld_stage2_ft_in1k`](models/classification.md#hgnetv2) | – | 6.39 ms · portable fp16 | 2.71 ms · portable fp16 | 0.957 ms · kernels fp16 | – | – | – | – |
-| [`hgnetv2_b2.ssld_stage2_ft_in1k`](models/classification.md#hgnetv2) | – | 9.08 ms · portable fp16 | 3.71 ms · portable fp16 | 1.19 ms · kernels fp16 | – | – | – | – |
-| [`hgnetv2_b3.ssld_stage2_ft_in1k`](models/classification.md#hgnetv2) | – | 10.5 ms · portable fp16 | 4.45 ms · kernels fp16 | 1.30 ms · kernels fp16 | – | – | – | – |
-| [`hgnetv2_b4.ssld_stage2_ft_in1k`](models/classification.md#hgnetv2) | – | 11.6 ms · portable fp16 | 5.71 ms · portable fp16 | 1.23 ms · kernels fp16 | – | – | – | – |
-| [`hgnetv2_b5.ssld_stage2_ft_in1k`](models/classification.md#hgnetv2) | – | 18.0 ms · portable fp16 | 10.1 ms · portable fp16 | 1.89 ms · kernels fp16 | – | – | – | – |
-| [`hgnetv2_b6.ssld_stage2_ft_in1k`](models/classification.md#hgnetv2) | – | 30.8 ms · portable fp16 | 19.9 ms · portable fp16 | 2.74 ms · kernels fp16 | – | – | – | – |
+| [`focalnet_base_lrf.ms_in1k`](models/classification.md#focalnet) | – | 42.8 ms · portable fp16 | 19.9 ms · portable fp16 | 4.72 ms · kernels fp16 | 3.26 ms · kernels fp16 | – | – | – |
+| [`focalnet_base_srf.ms_in1k`](models/classification.md#focalnet) | – | 39.6 ms · portable fp16 | 18.9 ms · kernels fp16 | 4.28 ms · kernels fp16 | 2.88 ms · kernels fp16 | – | – | – |
+| [`focalnet_small_lrf.ms_in1k`](models/classification.md#focalnet) | – | 33.1 ms · portable fp16 | 16.1 ms · portable fp16 | 3.97 ms · kernels fp16 | 3.05 ms · kernels fp16 | – | – | – |
+| [`focalnet_small_srf.ms_in1k`](models/classification.md#focalnet) | – | 30.6 ms · portable fp16 | 15.3 ms · portable fp16 | 3.52 ms · kernels fp16 | 2.65 ms · kernels fp16 | – | – | – |
+| [`focalnet_tiny_lrf.ms_in1k`](models/classification.md#focalnet) | – | 18.7 ms · portable fp16 | 9.54 ms · portable fp16 | 2.38 ms · kernels fp16 | 1.70 ms · kernels fp16 | – | – | – |
+| [`focalnet_tiny_srf.ms_in1k`](models/classification.md#focalnet) | – | 17.2 ms · portable fp16 | 9.11 ms · portable fp16 | 2.18 ms · kernels fp16 | 1.50 ms · kernels fp16 | – | – | – |
+| [`hgnetv2_b0.ssld_stage2_ft_in1k`](models/classification.md#hgnetv2) | – | 6.12 ms · portable fp16 | 2.53 ms · kernels fp16 | 0.920 ms · kernels fp16 | 0.686 ms · kernels fp16 | – | – | – |
+| [`hgnetv2_b1.ssld_stage2_ft_in1k`](models/classification.md#hgnetv2) | – | 6.39 ms · portable fp16 | 2.71 ms · portable fp16 | 0.957 ms · kernels fp16 | 0.732 ms · kernels fp16 | – | – | – |
+| [`hgnetv2_b2.ssld_stage2_ft_in1k`](models/classification.md#hgnetv2) | – | 9.08 ms · portable fp16 | 3.71 ms · portable fp16 | 1.19 ms · kernels fp16 | 0.909 ms · kernels fp16 | – | – | – |
+| [`hgnetv2_b3.ssld_stage2_ft_in1k`](models/classification.md#hgnetv2) | – | 10.5 ms · portable fp16 | 4.45 ms · kernels fp16 | 1.30 ms · kernels fp16 | 0.995 ms · kernels fp16 | – | – | – |
+| [`hgnetv2_b4.ssld_stage2_ft_in1k`](models/classification.md#hgnetv2) | – | 11.6 ms · portable fp16 | 5.71 ms · portable fp16 | 1.23 ms · kernels fp16 | 0.891 ms · kernels fp16 | – | – | – |
+| [`hgnetv2_b5.ssld_stage2_ft_in1k`](models/classification.md#hgnetv2) | – | 18.0 ms · portable fp16 | 10.1 ms · portable fp16 | 1.89 ms · kernels fp16 | 1.32 ms · kernels fp16 | – | – | – |
+| [`hgnetv2_b6.ssld_stage2_ft_in1k`](models/classification.md#hgnetv2) | – | 30.8 ms · portable fp16 | 19.9 ms · portable fp16 | 2.74 ms · kernels fp16 | 1.95 ms · kernels fp16 | – | – | – |
 | [`inception_v3.tv_in1k`](models/classification.md#inception_v3) | – | 16.5 ms · portable fp16 | 8.41 ms · kernels fp16 | 1.76 ms · kernels fp16 | 1.31 ms · kernels fp16 | 1.74 ms · kernels fp16 | 2.40 ms · kernels fp16 | 1.26 ms · kernels fp16 |
 | [`mobilenet_v2.tv2_in1k`](models/classification.md#mobilenetv2) | 0.520 ms · kernels fp16 | 6.30 ms · portable fp32 | 2.46 ms · portable fp16 | 0.695 ms · kernels fp16 | 0.506 ms · kernels fp16 | 0.580 ms · kernels fp16 | 0.768 ms · kernels fp16 | 0.346 ms · kernels fp16 |
 | [`mobilenet_v3_large.tv2_in1k`](models/classification.md#mobilenetv3) | 0.630 ms · kernels fp16 | 8.20 ms · portable fp16 | 3.00 ms · portable fp16 | 0.853 ms · kernels fp16 | 0.632 ms · kernels fp16 | 0.777 ms · kernels fp16 | 1.05 ms · kernels fp16 | 0.489 ms · kernels fp16 |
@@ -251,32 +251,32 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`mobilenetv4_conv_medium.e500_r256_in1k`](models/classification.md#mobilenetv4) | 0.750 ms · kernels fp16 | 9.82 ms · portable fp16 | 3.58 ms · kernels fp16 | 0.955 ms · kernels fp16 | 0.722 ms · kernels fp16 | 0.900 ms · kernels fp16 | 1.19 ms · kernels fp16 | 0.592 ms · kernels fp16 |
 | [`pplcnet-doc-ori`](models/classification.md#pplcnet) | – | – | – | – | – | – | – | – |
 | [`regnety_160.tv2_in1k`](models/classification.md#regnet) | – | 34.0 ms · portable fp16 | 18.2 ms · kernels fp16 | 2.37 ms · kernels fp16 | 1.58 ms · kernels fp16 | 2.27 ms · kernels fp16 | 2.70 ms · kernels fp16 | 1.46 ms · kernels fp16 |
-| [`repvit_m0_9.dist_300e_in1k`](models/classification.md#repvit) | – | 12.2 ms · portable fp32 | 4.51 ms · portable fp32 | 1.27 ms · kernels fp16 | – | – | – | – |
-| [`repvit_m0_9.dist_450e_in1k`](models/classification.md#repvit) | – | 12.4 ms · portable fp32 | 4.40 ms · portable fp16 | 1.26 ms · kernels fp16 | – | – | – | – |
-| [`repvit_m1_0.dist_300e_in1k`](models/classification.md#repvit) | – | 12.4 ms · portable fp16 | 4.84 ms · portable fp16 | 1.27 ms · kernels fp16 | – | – | – | – |
-| [`repvit_m1_0.dist_450e_in1k`](models/classification.md#repvit) | – | 12.7 ms · portable fp16 | 4.45 ms · portable fp16 | 1.28 ms · kernels fp16 | – | – | – | – |
-| [`repvit_m1_1.dist_300e_in1k`](models/classification.md#repvit) | – | 12.2 ms · portable fp16 | 4.25 ms · portable fp16 | 1.25 ms · kernels fp16 | – | – | – | – |
-| [`repvit_m1_1.dist_450e_in1k`](models/classification.md#repvit) | – | 12.0 ms · portable fp32 | 4.36 ms · portable fp16 | 1.23 ms · kernels fp16 | – | – | – | – |
-| [`repvit_m1_5.dist_300e_in1k`](models/classification.md#repvit) | – | 19.9 ms · portable fp32 | 6.46 ms · portable fp16 | 1.76 ms · kernels fp16 | – | – | – | – |
-| [`repvit_m1_5.dist_450e_in1k`](models/classification.md#repvit) | – | 19.6 ms · portable fp16 | 6.53 ms · portable fp16 | 1.78 ms · kernels fp16 | – | – | – | – |
-| [`repvit_m2_3.dist_300e_in1k`](models/classification.md#repvit) | – | 28.1 ms · portable fp16 | 10.0 ms · portable fp16 | 2.28 ms · kernels fp16 | – | – | – | – |
-| [`repvit_m2_3.dist_450e_in1k`](models/classification.md#repvit) | – | 27.7 ms · portable fp16 | 10.5 ms · portable fp16 | 2.30 ms · kernels fp16 | – | – | – | – |
+| [`repvit_m0_9.dist_300e_in1k`](models/classification.md#repvit) | – | 12.2 ms · portable fp32 | 4.51 ms · portable fp32 | 1.27 ms · kernels fp16 | 0.951 ms · kernels fp16 | – | – | – |
+| [`repvit_m0_9.dist_450e_in1k`](models/classification.md#repvit) | – | 12.4 ms · portable fp32 | 4.40 ms · portable fp16 | 1.26 ms · kernels fp16 | 0.989 ms · kernels fp16 | – | – | – |
+| [`repvit_m1_0.dist_300e_in1k`](models/classification.md#repvit) | – | 12.4 ms · portable fp16 | 4.84 ms · portable fp16 | 1.27 ms · kernels fp16 | 0.989 ms · kernels fp16 | – | – | – |
+| [`repvit_m1_0.dist_450e_in1k`](models/classification.md#repvit) | – | 12.7 ms · portable fp16 | 4.45 ms · portable fp16 | 1.28 ms · kernels fp16 | 0.980 ms · kernels fp16 | – | – | – |
+| [`repvit_m1_1.dist_300e_in1k`](models/classification.md#repvit) | – | 12.2 ms · portable fp16 | 4.25 ms · portable fp16 | 1.25 ms · kernels fp16 | 0.955 ms · kernels fp16 | – | – | – |
+| [`repvit_m1_1.dist_450e_in1k`](models/classification.md#repvit) | – | 12.0 ms · portable fp32 | 4.36 ms · portable fp16 | 1.23 ms · kernels fp16 | 0.965 ms · kernels fp16 | – | – | – |
+| [`repvit_m1_5.dist_300e_in1k`](models/classification.md#repvit) | – | 19.9 ms · portable fp32 | 6.46 ms · portable fp16 | 1.76 ms · kernels fp16 | 1.39 ms · kernels fp16 | – | – | – |
+| [`repvit_m1_5.dist_450e_in1k`](models/classification.md#repvit) | – | 19.6 ms · portable fp16 | 6.53 ms · portable fp16 | 1.78 ms · kernels fp16 | 1.39 ms · kernels fp16 | – | – | – |
+| [`repvit_m2_3.dist_300e_in1k`](models/classification.md#repvit) | – | 28.1 ms · portable fp16 | 10.0 ms · portable fp16 | 2.28 ms · kernels fp16 | 1.77 ms · kernels fp16 | – | – | – |
+| [`repvit_m2_3.dist_450e_in1k`](models/classification.md#repvit) | – | 27.7 ms · portable fp16 | 10.5 ms · portable fp16 | 2.30 ms · kernels fp16 | 1.76 ms · kernels fp16 | – | – | – |
 | [`resnet152.tv2_in1k`](models/classification.md#resnet) | – | 24.1 ms · portable fp16 | 16.1 ms · portable fp16 | 2.32 ms · kernels fp16 | 1.84 ms · kernels fp16 | 2.48 ms · kernels fp16 | 3.42 ms · kernels fp16 | 1.82 ms · kernels fp16 |
 | [`resnet18.tv_in1k`](models/classification.md#resnet) | – | 4.86 ms · portable fp16 | 4.05 ms · portable fp16 | 0.718 ms · kernels fp16 | 0.519 ms · kernels fp16 | 0.609 ms · kernels fp16 | 0.797 ms · kernels fp16 | 0.370 ms · kernels fp16 |
-| [`resnet50.tv2_in1k`](models/classification.md#resnet) | 0.990 ms · kernels fp16 | 10.6 ms · portable fp16 | 6.49 ms · portable fp16 | 1.27 ms · kernels fp16 | – | – | – | 0.666 ms · kernels fp16 |
+| [`resnet50.tv2_in1k`](models/classification.md#resnet) | 0.990 ms · kernels fp16 | 10.6 ms · portable fp16 | 6.49 ms · portable fp16 | 1.27 ms · kernels fp16 | 0.865 ms · kernels fp16 | – | – | 0.666 ms · kernels fp16 |
 | [`shufflenet_v2_x1_0.tv_in1k`](models/classification.md#shufflenetv2) | – | 6.62 ms · portable fp16 | 2.98 ms · portable fp32 | 1.13 ms · kernels fp16 | 0.874 ms · kernels fp16 | 1.22 ms · kernels fp16 | 1.63 ms · kernels fp16 | 0.811 ms · kernels fp16 |
-| [`shvit_s1.in1k`](models/classification.md#shvit) | – | 10.8 ms · portable fp16 | 3.41 ms · kernels fp16 | 1.19 ms · kernels fp16 | – | – | – | – |
-| [`shvit_s2.in1k`](models/classification.md#shvit) | – | 12.1 ms · portable fp32 | 3.94 ms · kernels fp16 | 1.26 ms · kernels fp16 | – | – | – | – |
-| [`shvit_s3.in1k`](models/classification.md#shvit) | – | 13.0 ms · portable fp32 | 4.45 ms · kernels fp16 | 1.34 ms · kernels fp16 | – | – | – | – |
+| [`shvit_s1.in1k`](models/classification.md#shvit) | – | 10.8 ms · portable fp16 | 3.41 ms · kernels fp16 | 1.19 ms · kernels fp16 | 0.929 ms · kernels fp16 | – | – | – |
+| [`shvit_s2.in1k`](models/classification.md#shvit) | – | 12.1 ms · portable fp32 | 3.94 ms · kernels fp16 | 1.26 ms · kernels fp16 | 0.958 ms · kernels fp16 | – | – | – |
+| [`shvit_s3.in1k`](models/classification.md#shvit) | – | 13.0 ms · portable fp32 | 4.45 ms · kernels fp16 | 1.34 ms · kernels fp16 | 1.04 ms · kernels fp16 | – | – | – |
 | [`squeezenet1_1.tv_in1k`](models/classification.md#squeezenet) | – | 3.73 ms · portable fp16 | 2.19 ms · portable fp32 | 0.590 ms · kernels fp16 | 0.437 ms · kernels fp16 | 0.461 ms · kernels fp16 | 0.592 ms · kernels fp16 | 0.269 ms · kernels fp16 |
-| [`starnet_s1.in1k`](models/classification.md#starnet) | – | 8.21 ms · portable fp16 | 2.93 ms · portable fp16 | 1.10 ms · kernels fp16 | – | – | – | – |
-| [`starnet_s2.in1k`](models/classification.md#starnet) | – | 7.07 ms · portable fp16 | 2.59 ms · portable fp32 | 1.01 ms · kernels fp16 | – | – | – | – |
-| [`starnet_s3.in1k`](models/classification.md#starnet) | – | 9.31 ms · portable fp16 | 2.66 ms · portable fp16 | 1.22 ms · kernels fp16 | – | – | – | – |
-| [`starnet_s4.in1k`](models/classification.md#starnet) | – | 12.4 ms · portable fp16 | 3.46 ms · portable fp16 | 1.43 ms · kernels fp16 | – | – | – | – |
+| [`starnet_s1.in1k`](models/classification.md#starnet) | – | 8.21 ms · portable fp16 | 2.93 ms · portable fp16 | 1.10 ms · kernels fp16 | 0.851 ms · kernels fp16 | – | – | – |
+| [`starnet_s2.in1k`](models/classification.md#starnet) | – | 7.07 ms · portable fp16 | 2.59 ms · portable fp32 | 1.01 ms · kernels fp16 | 0.744 ms · kernels fp16 | – | – | – |
+| [`starnet_s3.in1k`](models/classification.md#starnet) | – | 9.31 ms · portable fp16 | 2.66 ms · portable fp16 | 1.22 ms · kernels fp16 | 0.888 ms · kernels fp16 | – | – | – |
+| [`starnet_s4.in1k`](models/classification.md#starnet) | – | 12.4 ms · portable fp16 | 3.46 ms · portable fp16 | 1.43 ms · kernels fp16 | 1.11 ms · kernels fp16 | – | – | – |
 | [`swin_base_patch4_window7_224.ms_in22k_ft_in1k`](models/classification.md#swin) | 2.45 ms · kernels fp16 | 25.3 ms · portable fp16 | 19.2 ms · kernels fp16 | 2.92 ms · kernels fp16 | 2.02 ms · kernels fp16 | 2.80 ms · kernels fp16 | 3.79 ms · kernels fp16 | 1.91 ms · kernels fp16 |
-| [`tiny_vit_11m_224.dist_in22k_ft_in1k`](models/classification.md#tinyvit) | – | 9.54 ms · portable fp32 | 5.02 ms · portable fp16 | 1.28 ms · kernels fp16 | – | – | – | – |
-| [`tiny_vit_21m_224.dist_in22k_ft_in1k`](models/classification.md#tinyvit) | – | 11.3 ms · portable fp16 | 7.13 ms · portable fp16 | 1.59 ms · kernels fp16 | – | – | – | – |
-| [`tiny_vit_5m_224.dist_in22k_ft_in1k`](models/classification.md#tinyvit) | – | 8.42 ms · portable fp16 | 4.24 ms · portable fp16 | 1.24 ms · kernels fp16 | – | – | – | – |
+| [`tiny_vit_11m_224.dist_in22k_ft_in1k`](models/classification.md#tinyvit) | – | 9.54 ms · portable fp32 | 5.02 ms · portable fp16 | 1.28 ms · kernels fp16 | 0.937 ms · kernels fp16 | – | – | – |
+| [`tiny_vit_21m_224.dist_in22k_ft_in1k`](models/classification.md#tinyvit) | – | 11.3 ms · portable fp16 | 7.13 ms · portable fp16 | 1.59 ms · kernels fp16 | 1.00 ms · kernels fp16 | – | – | – |
+| [`tiny_vit_5m_224.dist_in22k_ft_in1k`](models/classification.md#tinyvit) | – | 8.42 ms · portable fp16 | 4.24 ms · portable fp16 | 1.24 ms · kernels fp16 | 0.907 ms · kernels fp16 | – | – | – |
 | [`vgg16.tv_in1k`](models/classification.md#vgg) | 1.56 ms · kernels fp16 | 11.4 ms · portable fp16 | 13.9 ms · portable fp16 | 2.10 ms · kernels fp16 | 1.03 ms · kernels fp16 | 1.47 ms · kernels fp16 | 1.15 ms · kernels fp16 | 0.622 ms · kernels fp16 |
 | [`vit_base_patch16_224.augreg2_in21k_ft_in1k`](models/classification.md#vit) | 1.78 ms · kernels fp16 | 15.6 ms · portable fp16 | 14.6 ms · portable fp16 | 1.92 ms · kernels fp16 | 1.22 ms · kernels fp16 | 1.77 ms · kernels fp16 | 2.21 ms · kernels fp16 | 1.02 ms · kernels fp16 |
 | [`vit_so400m_patch14_siglip_378.webli_ft_in1k`](models/classification.md#siglip) | 12.9 ms · kernels fp16 | 196 ms · portable fp16 | 183 ms · portable fp16 | 15.8 ms · kernels fp16 | 6.99 ms · kernels fp16 | 16.0 ms · kernels fp16 | 7.96 ms · portable fp16 | 4.80 ms · portable fp16 |
@@ -285,45 +285,45 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 | NVIDIA L40S | NVIDIA A10 | NVIDIA A100-SXM4-40GB | NVIDIA RTX PRO 6000 |
 |---|---|---|---|---|---|---|---|
-| [`deeplabv3-r101-d8-ade20k`](models/segmentation.md#mmseg) | 528 ms · portable fp16 | 444 ms · kernels fp16 | 27.9 ms · kernels fp16 | – | – | – | 6.03 ms · kernels fp16 |
+| [`deeplabv3-r101-d8-ade20k`](models/segmentation.md#mmseg) | 528 ms · portable fp16 | 444 ms · kernels fp16 | 27.9 ms · kernels fp16 | 8.19 ms · kernels fp16 | – | – | 6.03 ms · kernels fp16 |
 | [`deeplabv3plus-r101-d8-ade20k`](models/segmentation.md#mmseg) | 430 ms · portable fp16 | 358 ms · portable fp16 | 24.9 ms · kernels fp16 | 7.55 ms · kernels fp16 | 20.8 ms · kernels fp16 | 13.0 ms · kernels fp16 | 5.21 ms · kernels fp16 |
-| [`dinov2-b-linear-ade20k`](models/segmentation.md#dinov2_linear) | 361 ms · portable fp16 | 256 ms · portable fp16 | 29.0 ms · kernels fp16 | – | – | – | 6.86 ms · kernels fp16 |
+| [`dinov2-b-linear-ade20k`](models/segmentation.md#dinov2_linear) | 361 ms · portable fp16 | 256 ms · portable fp16 | 29.0 ms · kernels fp16 | 9.43 ms · kernels fp16 | – | – | 6.86 ms · kernels fp16 |
 | [`dinov2-l-linear-ade20k`](models/segmentation.md#dinov2_linear) | 927 ms · portable fp16 | 760 ms · portable fp16 | 81.8 ms · kernels fp16 | 22.8 ms · kernels fp16 | 67.1 ms · kernels fp16 | 22.3 ms · kernels fp16 | 13.8 ms · kernels fp16 |
 | [`dinov2-s-linear-ade20k`](models/segmentation.md#dinov2_linear) | 195 ms · portable fp16 | 115 ms · portable fp16 | 16.6 ms · kernels fp16 | 6.60 ms · kernels fp16 | 13.1 ms · kernels fp16 | 7.64 ms · kernels fp16 | 3.90 ms · kernels fp16 |
 | [`eomt-l-dinov2-ade20k`](models/segmentation.md#eomt) | 540 ms · portable fp16 | 474 ms · portable fp16 | 47.3 ms · kernels fp16 | 13.9 ms · kernels fp16 | 38.3 ms · kernels fp16 | 15.0 ms · kernels fp16 | 8.51 ms · kernels fp16 |
 | [`eomt-l-dinov3-ade20k`](models/segmentation.md#eomt) | 575 ms · portable fp16 | 484 ms · portable fp16 | 54.3 ms · kernels fp16 | 15.4 ms · kernels fp16 | 44.6 ms · kernels fp16 | 17.8 ms · kernels fp16 | 9.54 ms · kernels fp16 |
 | [`fcn-r101-d8-ade20k`](models/segmentation.md#mmseg) | 405 ms · portable fp16 | 362 ms · portable fp16 | 21.8 ms · kernels fp16 | 6.92 ms · kernels fp16 | 19.5 ms · kernels fp16 | 11.8 ms · kernels fp16 | 5.21 ms · kernels fp16 |
-| [`hrnet-w48-fcn-ade20k`](models/segmentation.md#mmseg) | 228 ms · portable fp16 | 204 ms · portable fp16 | 18.1 ms · kernels fp16 | – | – | – | 4.64 ms · kernels fp16 |
+| [`hrnet-w48-fcn-ade20k`](models/segmentation.md#mmseg) | 228 ms · portable fp16 | 204 ms · portable fp16 | 18.1 ms · kernels fp16 | 12.3 ms · kernels fp16 | – | – | 4.64 ms · kernels fp16 |
 | [`mask2former-swinl-ade20k`](models/segmentation.md#mask2former) | 909 ms · portable fp32 | 649 ms · portable fp16 | 77.8 ms · kernels fp16 | 32.8 ms · kernels fp16 | 67.4 ms · kernels fp16 | 35.3 ms · kernels fp16 | 16.9 ms · kernels fp16 |
 | [`oneformer-swinl-ade20k`](models/segmentation.md#oneformer) | 1127 ms · portable fp32 | 865 ms · portable fp16 | 134 ms · kernels fp16 | 47.2 ms · kernels fp16 | 109 ms · kernels fp16 | 58.9 ms · kernels fp16 | 31.4 ms · kernels fp16 |
-| [`pspnet-r101-d8-ade20k`](models/segmentation.md#mmseg) | 411 ms · portable fp16 | 376 ms · kernels fp16 | 28.1 ms · kernels fp16 | – | – | – | 10.3 ms · kernels fp16 |
+| [`pspnet-r101-d8-ade20k`](models/segmentation.md#mmseg) | 411 ms · portable fp16 | 376 ms · kernels fp16 | 28.1 ms · kernels fp16 | 11.3 ms · kernels fp16 | – | – | 10.3 ms · kernels fp16 |
 | [`sapiens-seg-0.3b-goliath`](models/segmentation.md#sapiens) | 1517 ms · portable fp16 | 1308 ms · portable fp16 | 135 ms · kernels fp16 | 39.7 ms · kernels fp16 | 97.7 ms · kernels fp16 | 34.4 ms · kernels fp16 | 24.4 ms · portable fp16 |
 | [`sapiens-seg-1b-goliath`](models/segmentation.md#sapiens) | 3113 ms · portable fp16 | 2683 ms · portable fp16 | 305 ms · kernels fp16 | 81.4 ms · kernels fp16 | 200 ms · kernels fp16 | 67.8 ms · kernels fp16 | 45.5 ms · portable fp16 |
 | [`segformer-b0-ade20k`](models/segmentation.md#segformer) | 106 ms · portable fp32 | 55.8 ms · portable fp16 | 3.91 ms · kernels fp16 | 1.76 ms · kernels fp16 | 3.79 ms · kernels fp16 | 3.43 ms · kernels fp16 | 1.24 ms · kernels fp16 |
 | [`segformer-b5-ade20k`](models/segmentation.md#segformer) | 375 ms · portable fp16 | 269 ms · portable fp16 | 34.5 ms · kernels fp16 | 9.82 ms · kernels fp16 | 28.5 ms · kernels fp16 | 18.3 ms · kernels fp16 | 8.22 ms · kernels fp16 |
-| [`segnext-mscan-b-ade20k`](models/segmentation.md#segnext) | 184 ms · portable fp16 | 118 ms · portable fp16 | 14.2 ms · kernels fp16 | – | – | – | – |
-| [`segnext-mscan-l-ade20k`](models/segmentation.md#segnext) | 268 ms · portable fp16 | 179 ms · portable fp16 | 22.7 ms · kernels fp16 | – | – | – | – |
-| [`segnext-mscan-s-ade20k`](models/segmentation.md#segnext) | 134 ms · portable fp16 | 81.6 ms · kernels fp16 | 8.78 ms · kernels fp16 | – | – | – | – |
-| [`segnext-mscan-t-ade20k`](models/segmentation.md#segnext) | 118 ms · portable fp16 | 69.9 ms · kernels fp16 | 6.79 ms · kernels fp16 | – | – | – | – |
+| [`segnext-mscan-b-ade20k`](models/segmentation.md#segnext) | 184 ms · portable fp16 | 118 ms · portable fp16 | 14.2 ms · kernels fp16 | 5.14 ms · kernels fp16 | – | – | – |
+| [`segnext-mscan-l-ade20k`](models/segmentation.md#segnext) | 268 ms · portable fp16 | 179 ms · portable fp16 | 22.7 ms · kernels fp16 | 8.13 ms · kernels fp16 | – | – | – |
+| [`segnext-mscan-s-ade20k`](models/segmentation.md#segnext) | 134 ms · portable fp16 | 81.6 ms · kernels fp16 | 8.78 ms · kernels fp16 | 3.23 ms · kernels fp16 | – | – | – |
+| [`segnext-mscan-t-ade20k`](models/segmentation.md#segnext) | 118 ms · portable fp16 | 69.9 ms · kernels fp16 | 6.79 ms · kernels fp16 | 2.92 ms · kernels fp16 | – | – | – |
 
 #### Matting, 1080x1920
 
-| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 |
-|---|---|---|---|
-| [`ben2`](models/matting.md#ben2) | 1148 ms · portable fp32 | 806 ms · portable fp16 | 107 ms · kernels fp16 |
-| [`birefnet`](models/matting.md#birefnet) | 1152 ms · portable fp16 | 877 ms · portable fp16 | 123 ms · kernels fp16 |
-| [`birefnet-lite`](models/matting.md#birefnet) | 474 ms · portable fp32 | 274 ms · portable fp16 | 48.4 ms · kernels fp16 |
-| [`inspyrenet`](models/matting.md#inspyrenet) | 702 ms · portable fp16 | 618 ms · portable fp16 | 99.5 ms · kernels fp16 |
-| [`inspyrenet-fast`](models/matting.md#inspyrenet) | 145 ms · portable fp16 | 102 ms · portable fp16 | 12.7 ms · kernels fp16 |
-| [`isnet`](models/matting.md#isnet) | 129 ms · portable fp16 | 106 ms · kernels fp16 | 16.2 ms · kernels fp16 |
-| [`isnet-general-use`](models/matting.md#isnet) | 130 ms · portable fp16 | 96.8 ms · kernels fp16 | 16.8 ms · kernels fp16 |
-| [`matanyone`](models/matting.md#matanyone) | 3091 ms · portable fp16 | 3233 ms · portable fp16 | 819 ms · kernels fp16 |
-| [`rmbg-2.0`](models/matting.md#birefnet) | 1008 ms · portable fp16 | 899 ms · portable fp16 | 124 ms · kernels fp16 |
-| [`u2net`](models/matting.md#u2net) | 79.4 ms · portable fp16 | 57.8 ms · portable fp16 | 5.70 ms · kernels fp16 |
-| [`u2net-human-seg`](models/matting.md#u2net) | 75.1 ms · portable fp16 | 59.3 ms · portable fp16 | 5.59 ms · kernels fp16 |
-| [`u2netp`](models/matting.md#u2net) | 50.2 ms · portable fp16 | 27.9 ms · portable fp16 | 3.32 ms · kernels fp16 |
-| [`vitmatte-b`](models/matting.md#vitmatte) | 2740 ms · portable fp16 | 1075 ms · portable fp16 | 150 ms · kernels fp16 |
-| [`vitmatte-s`](models/matting.md#vitmatte) | 1254 ms · portable fp16 | 570 ms · portable fp16 | 79.9 ms · kernels fp16 |
+| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 | NVIDIA L40S |
+|---|---|---|---|---|
+| [`ben2`](models/matting.md#ben2) | 1148 ms · portable fp32 | 806 ms · portable fp16 | 107 ms · kernels fp16 | 38.5 ms · kernels fp16 |
+| [`birefnet`](models/matting.md#birefnet) | 1152 ms · portable fp16 | 877 ms · portable fp16 | 123 ms · kernels fp16 | 35.4 ms · kernels fp16 |
+| [`birefnet-lite`](models/matting.md#birefnet) | 474 ms · portable fp32 | 274 ms · portable fp16 | 48.4 ms · kernels fp16 | 24.0 ms · kernels fp16 |
+| [`inspyrenet`](models/matting.md#inspyrenet) | 702 ms · portable fp16 | 618 ms · portable fp16 | 99.5 ms · kernels fp16 | 29.7 ms · kernels fp16 |
+| [`inspyrenet-fast`](models/matting.md#inspyrenet) | 145 ms · portable fp16 | 102 ms · portable fp16 | 12.7 ms · kernels fp16 | 5.53 ms · kernels fp16 |
+| [`isnet`](models/matting.md#isnet) | 129 ms · portable fp16 | 106 ms · kernels fp16 | 16.2 ms · kernels fp16 | 12.5 ms · kernels fp16 |
+| [`isnet-general-use`](models/matting.md#isnet) | 130 ms · portable fp16 | 96.8 ms · kernels fp16 | 16.8 ms · kernels fp16 | 12.3 ms · kernels fp16 |
+| [`matanyone`](models/matting.md#matanyone) | 3091 ms · portable fp16 | 3233 ms · portable fp16 | 819 ms · kernels fp16 | 258 ms · kernels fp16 |
+| [`rmbg-2.0`](models/matting.md#birefnet) | 1008 ms · portable fp16 | 899 ms · portable fp16 | 124 ms · kernels fp16 | 34.6 ms · kernels fp16 |
+| [`u2net`](models/matting.md#u2net) | 79.4 ms · portable fp16 | 57.8 ms · portable fp16 | 5.70 ms · kernels fp16 | 2.99 ms · kernels fp16 |
+| [`u2net-human-seg`](models/matting.md#u2net) | 75.1 ms · portable fp16 | 59.3 ms · portable fp16 | 5.59 ms · kernels fp16 | 3.02 ms · kernels fp16 |
+| [`u2netp`](models/matting.md#u2net) | 50.2 ms · portable fp16 | 27.9 ms · portable fp16 | 3.32 ms · kernels fp16 | 1.99 ms · kernels fp16 |
+| [`vitmatte-b`](models/matting.md#vitmatte) | 2740 ms · portable fp16 | 1075 ms · portable fp16 | 150 ms · kernels fp16 | 40.7 ms · kernels fp16 |
+| [`vitmatte-s`](models/matting.md#vitmatte) | 1254 ms · portable fp16 | 570 ms · portable fp16 | 79.9 ms · kernels fp16 | 23.3 ms · kernels fp16 |
 
 #### Edges, 1080x1920
 
@@ -339,23 +339,23 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | RTX 5060 Ti 16 GB | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 | NVIDIA L40S | NVIDIA A10 | NVIDIA A100-SXM4-40GB | NVIDIA RTX PRO 6000 |
 |---|---|---|---|---|---|---|---|---|
-| [`clipseg`](models/promptable_segmentation.md#clipseg) | – | 37.7 ms · portable fp16 | 33.5 ms · portable fp16 | 3.37 ms · kernels fp16 | – | – | – | – |
-| [`efficientvit-sam-l0`](models/promptable_segmentation.md#efficientvit_sam) | – | 50.6 ms · portable fp32 | 59.8 ms · portable fp32 | 19.0 ms · portable fp16 | – | – | – | – |
-| [`efficientvit-sam-l1`](models/promptable_segmentation.md#efficientvit_sam) | – | 75.2 ms · portable fp32 | 68.7 ms · portable fp32 | 6.73 ms · kernels fp16 | – | – | – | – |
-| [`efficientvit-sam-l2`](models/promptable_segmentation.md#efficientvit_sam) | – | 91.2 ms · portable fp32 | 83.0 ms · portable fp32 | 8.00 ms · kernels fp16 | – | – | – | – |
-| [`efficientvit-sam-xl0`](models/promptable_segmentation.md#efficientvit_sam) | – | 167 ms · portable fp32 | 219 ms · portable fp32 | 12.9 ms · kernels fp16 | – | – | – | – |
-| [`efficientvit-sam-xl1`](models/promptable_segmentation.md#efficientvit_sam) | – | 259 ms · portable fp32 | 380 ms · portable fp32 | 20.1 ms · kernels fp16 | – | – | – | – |
-| [`insid3-vitl16`](models/promptable_segmentation.md#insid3) | – | 2510 ms · portable fp16 | 2354 ms · portable fp16 | 211 ms · kernels fp16 | – | – | – | – |
-| [`mobile-sam`](models/promptable_segmentation.md#mobile_sam) | – | 69.9 ms · portable fp16 | 54.8 ms · portable fp16 | – | – | – | – | – |
-| [`sam-hq-vit-b`](models/promptable_segmentation.md#sam_hq) | – | 645 ms · portable fp32 | 358 ms · portable fp16 | 38.3 ms · kernels fp16 | – | – | – | – |
-| [`sam-hq-vit-h`](models/promptable_segmentation.md#sam_hq) | – | 2347 ms · portable fp16 | 1623 ms · portable fp16 | 199 ms · kernels fp16 | – | – | – | – |
-| [`sam-hq-vit-l`](models/promptable_segmentation.md#sam_hq) | – | 1292 ms · portable fp16 | 888 ms · portable fp16 | 123 ms · portable fp16 | – | – | – | – |
+| [`clipseg`](models/promptable_segmentation.md#clipseg) | – | 37.7 ms · portable fp16 | 33.5 ms · portable fp16 | 3.37 ms · kernels fp16 | 1.95 ms · kernels fp16 | – | – | – |
+| [`efficientvit-sam-l0`](models/promptable_segmentation.md#efficientvit_sam) | – | 50.6 ms · portable fp32 | 59.8 ms · portable fp32 | 19.0 ms · portable fp16 | 2.81 ms · kernels fp16 | – | – | – |
+| [`efficientvit-sam-l1`](models/promptable_segmentation.md#efficientvit_sam) | – | 75.2 ms · portable fp32 | 68.7 ms · portable fp32 | 6.73 ms · kernels fp16 | 3.16 ms · kernels fp16 | – | – | – |
+| [`efficientvit-sam-l2`](models/promptable_segmentation.md#efficientvit_sam) | – | 91.2 ms · portable fp32 | 83.0 ms · portable fp32 | 8.00 ms · kernels fp16 | 20.6 ms · portable fp16 | – | – | – |
+| [`efficientvit-sam-xl0`](models/promptable_segmentation.md#efficientvit_sam) | – | 167 ms · portable fp32 | 219 ms · portable fp32 | 12.9 ms · kernels fp16 | 5.71 ms · kernels fp16 | – | – | – |
+| [`efficientvit-sam-xl1`](models/promptable_segmentation.md#efficientvit_sam) | – | 259 ms · portable fp32 | 380 ms · portable fp32 | 20.1 ms · kernels fp16 | 8.41 ms · kernels fp16 | – | – | – |
+| [`insid3-vitl16`](models/promptable_segmentation.md#insid3) | – | 2510 ms · portable fp16 | 2354 ms · portable fp16 | 211 ms · kernels fp16 | 60.4 ms · kernels fp16 | – | – | – |
+| [`mobile-sam`](models/promptable_segmentation.md#mobile_sam) | – | 69.9 ms · portable fp16 | 54.8 ms · portable fp16 | – | 11.4 ms · portable fp16 | – | – | – |
+| [`sam-hq-vit-b`](models/promptable_segmentation.md#sam_hq) | – | 645 ms · portable fp32 | 358 ms · portable fp16 | 38.3 ms · kernels fp16 | 13.1 ms · kernels fp16 | – | – | – |
+| [`sam-hq-vit-h`](models/promptable_segmentation.md#sam_hq) | – | 2347 ms · portable fp16 | 1623 ms · portable fp16 | 199 ms · kernels fp16 | 56.7 ms · kernels fp16 | – | – | – |
+| [`sam-hq-vit-l`](models/promptable_segmentation.md#sam_hq) | – | 1292 ms · portable fp16 | 888 ms · portable fp16 | 123 ms · portable fp16 | 34.7 ms · portable fp16 | – | – | – |
 | [`sam-vit-b`](models/promptable_segmentation.md#sam) | 37.0 ms · kernels fp16 | 600 ms · portable fp16 | 343 ms · portable fp16 | 40.7 ms · kernels fp16 | 15.7 ms · kernels fp16 | 35.1 ms · kernels fp16 | 19.2 ms · kernels fp16 | 10.3 ms · kernels fp16 |
 | [`sam-vit-h`](models/promptable_segmentation.md#sam) | 143 ms · kernels fp16 | 2333 ms · portable fp16 | 1611 ms · portable fp16 | 189 ms · kernels fp16 | 59.1 ms · kernels fp16 | 168 ms · kernels fp16 | 61.3 ms · kernels fp16 | 35.1 ms · kernels fp16 |
 | [`sam-vit-l`](models/promptable_segmentation.md#sam) | 81.5 ms · kernels fp16 | 1279 ms · portable fp16 | 879 ms · portable fp16 | 102 ms · kernels fp16 | 32.5 ms · kernels fp16 | 91.4 ms · kernels fp16 | 37.5 ms · kernels fp16 | 19.6 ms · kernels fp16 |
 | [`sam2.1-hiera-base-plus`](models/promptable_segmentation.md#sam2) | – | 394 ms · portable fp16 | 229 ms · portable fp16 | 31.7 ms · kernels fp16 | 10.3 ms · kernels fp16 | 29.1 ms · kernels fp16 | 15.8 ms · portable fp16 | 7.78 ms · portable fp16 |
 | [`sam2.1-hiera-large`](models/promptable_segmentation.md#sam2) | – | 544 ms · portable fp16 | 516 ms · portable fp16 | 65.8 ms · kernels fp16 | 21.4 ms · kernels fp16 | 59.3 ms · kernels fp16 | 27.1 ms · portable fp16 | 13.8 ms · portable fp16 |
-| [`sam2.1-hiera-small`](models/promptable_segmentation.md#sam2) | 15.6 ms · kernels fp16 | 148 ms · portable fp16 | 133 ms · portable fp16 | 19.7 ms · kernels fp16 | – | – | – | 5.43 ms · portable fp16 |
+| [`sam2.1-hiera-small`](models/promptable_segmentation.md#sam2) | 15.6 ms · kernels fp16 | 148 ms · portable fp16 | 133 ms · portable fp16 | 19.7 ms · kernels fp16 | 8.64 ms · kernels fp16 | – | – | 5.43 ms · portable fp16 |
 | [`sam2.1-hiera-tiny`](models/promptable_segmentation.md#sam2) | 13.9 ms · kernels fp16 | 129 ms · portable fp16 | 115 ms · portable fp16 | 17.6 ms · kernels fp16 | 8.14 ms · kernels fp16 | 15.6 ms · kernels fp16 | 12.0 ms · portable fp16 | 5.11 ms · kernels fp16 |
 | [`sam3`](models/promptable_segmentation.md#sam3) | – | 3620 ms · portable fp32 | 1547 ms · portable fp16 | 161 ms · kernels fp16 | 48.6 ms · kernels fp16 | 136 ms · kernels fp16 | 50.8 ms · kernels fp16 | 29.5 ms · kernels fp16 |
 
@@ -363,346 +363,346 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | RTX 5060 Ti 16 GB | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 | NVIDIA L40S | NVIDIA A10 | NVIDIA A100-SXM4-40GB | NVIDIA RTX PRO 6000 |
 |---|---|---|---|---|---|---|---|---|
-| [`deim-l-coco`](models/detection.md#dfine) | – | 71.0 ms · portable fp16 | 59.7 ms · portable fp16 | 7.65 ms · kernels fp16 | – | – | – | – |
-| [`deim-m-coco`](models/detection.md#dfine) | – | 57.3 ms · portable fp16 | 46.9 ms · portable fp16 | 5.97 ms · kernels fp16 | – | – | – | – |
-| [`deim-n-coco`](models/detection.md#dfine) | – | 22.9 ms · portable fp16 | 21.7 ms · portable fp16 | 3.19 ms · kernels fp16 | – | – | – | – |
-| [`deim-s-coco`](models/detection.md#dfine) | – | 40.9 ms · portable fp16 | 30.8 ms · portable fp16 | 4.41 ms · kernels fp16 | – | – | – | – |
-| [`deim-x-coco`](models/detection.md#dfine) | – | 97.7 ms · portable fp16 | 94.8 ms · portable fp16 | 11.4 ms · kernels fp16 | – | – | – | – |
+| [`deim-l-coco`](models/detection.md#dfine) | – | 71.0 ms · portable fp16 | 59.7 ms · portable fp16 | 7.65 ms · kernels fp16 | 4.31 ms · kernels fp16 | – | – | – |
+| [`deim-m-coco`](models/detection.md#dfine) | – | 57.3 ms · portable fp16 | 46.9 ms · portable fp16 | 5.97 ms · kernels fp16 | 3.50 ms · kernels fp16 | – | – | – |
+| [`deim-n-coco`](models/detection.md#dfine) | – | 22.9 ms · portable fp16 | 21.7 ms · portable fp16 | 3.19 ms · kernels fp16 | 2.29 ms · kernels fp16 | – | – | – |
+| [`deim-s-coco`](models/detection.md#dfine) | – | 40.9 ms · portable fp16 | 30.8 ms · portable fp16 | 4.41 ms · kernels fp16 | 2.90 ms · kernels fp16 | – | – | – |
+| [`deim-x-coco`](models/detection.md#dfine) | – | 97.7 ms · portable fp16 | 94.8 ms · portable fp16 | 11.4 ms · kernels fp16 | 5.47 ms · kernels fp16 | – | – | – |
 | [`detr-r101-coco`](models/detection.md#detr) | 13.7 ms · kernels fp16 | 153 ms · portable fp16 | 120 ms · portable fp16 | 12.8 ms · kernels fp16 | 9.91 ms · kernels fp16 | 11.6 ms · kernels fp16 | 10.6 ms · kernels fp16 | 3.52 ms · kernels fp16 |
 | [`detr-r50-coco`](models/detection.md#detr) | 9.93 ms · kernels fp16 | 105 ms · portable fp16 | 79.8 ms · portable fp16 | 11.8 ms · kernels fp16 | 8.21 ms · kernels fp16 | 8.64 ms · kernels fp16 | 8.82 ms · kernels fp16 | 3.14 ms · kernels fp16 |
 | [`dfine-l-coco`](models/detection.md#dfine) | – | 71.0 ms · portable fp16 | 52.2 ms · portable fp16 | 9.47 ms · kernels fp16 | 5.16 ms · kernels fp16 | 9.48 ms · kernels fp16 | 9.36 ms · kernels fp16 | 4.23 ms · kernels fp16 |
-| [`dfine-m-coco`](models/detection.md#dfine) | – | 56.6 ms · portable fp16 | 37.0 ms · portable fp16 | 6.01 ms · kernels fp16 | – | – | – | 3.30 ms · kernels fp16 |
+| [`dfine-m-coco`](models/detection.md#dfine) | – | 56.6 ms · portable fp16 | 37.0 ms · portable fp16 | 6.01 ms · kernels fp16 | 3.50 ms · kernels fp16 | – | – | 3.30 ms · kernels fp16 |
 | [`dfine-n-coco`](models/detection.md#dfine) | – | 25.2 ms · portable fp16 | 17.0 ms · portable fp16 | 3.45 ms · kernels fp16 | 2.41 ms · kernels fp16 | 3.68 ms · kernels fp16 | 4.06 ms · kernels fp16 | 1.89 ms · kernels fp16 |
-| [`dfine-s-coco`](models/detection.md#dfine) | – | 41.0 ms · portable fp16 | 29.4 ms · portable fp16 | 4.53 ms · kernels fp16 | – | – | – | 2.37 ms · kernels fp16 |
+| [`dfine-s-coco`](models/detection.md#dfine) | – | 41.0 ms · portable fp16 | 29.4 ms · portable fp16 | 4.53 ms · kernels fp16 | 2.91 ms · kernels fp16 | – | – | 2.37 ms · kernels fp16 |
 | [`dfine-x-coco`](models/detection.md#dfine) | – | 101 ms · portable fp16 | 77.9 ms · portable fp16 | 14.8 ms · kernels fp16 | 6.81 ms · kernels fp16 | 14.4 ms · kernels fp16 | 13.1 ms · kernels fp16 | 6.05 ms · kernels fp16 |
 | [`faster-rcnn-r50-fpn-3x-coco`](models/detection.md#rcnn) | 19.5 ms · kernels fp16 | 192 ms · portable fp16 | 123 ms · portable fp16 | 19.6 ms · kernels fp16 | 10.6 ms · kernels fp16 | 18.1 ms · kernels fp16 | 13.0 ms · kernels fp16 | 5.86 ms · kernels fp16 |
-| [`grounding-dino-base`](models/detection.md#grounding_dino) | – | 1075 ms · portable fp32 | 606 ms · portable fp16 | 130 ms · kernels fp16 | – | – | – | – |
-| [`grounding-dino-tiny`](models/detection.md#grounding_dino) | – | 846 ms · portable fp32 | 387 ms · portable fp16 | 104 ms · kernels fp16 | – | – | – | – |
-| [`lw-detr-large-coco`](models/detection.md#lwdetr) | – | 72.7 ms · portable fp16 | 60.2 ms · portable fp16 | 6.25 ms · kernels fp16 | – | – | – | – |
-| [`lw-detr-medium-coco`](models/detection.md#lwdetr) | – | 47.2 ms · portable fp16 | 40.7 ms · portable fp16 | 3.98 ms · kernels fp16 | – | – | – | – |
-| [`lw-detr-small-coco`](models/detection.md#lwdetr) | – | 54.7 ms · portable fp16 | 28.4 ms · portable fp16 | 2.79 ms · kernels fp16 | – | – | – | – |
-| [`lw-detr-tiny-coco`](models/detection.md#lwdetr) | – | 41.2 ms · portable fp16 | 20.0 ms · portable fp16 | 12.4 ms · portable fp16 | – | – | – | – |
-| [`lw-detr-xlarge-coco`](models/detection.md#lwdetr) | – | 130 ms · portable fp16 | 105 ms · portable fp16 | 12.0 ms · kernels fp16 | – | – | – | – |
+| [`grounding-dino-base`](models/detection.md#grounding_dino) | – | 1075 ms · portable fp32 | 606 ms · portable fp16 | 130 ms · kernels fp16 | 48.5 ms · kernels fp16 | – | – | – |
+| [`grounding-dino-tiny`](models/detection.md#grounding_dino) | – | 846 ms · portable fp32 | 387 ms · portable fp16 | 104 ms · kernels fp16 | 40.2 ms · kernels fp16 | – | – | – |
+| [`lw-detr-large-coco`](models/detection.md#lwdetr) | – | 72.7 ms · portable fp16 | 60.2 ms · portable fp16 | 6.25 ms · kernels fp16 | 2.98 ms · kernels fp16 | – | – | – |
+| [`lw-detr-medium-coco`](models/detection.md#lwdetr) | – | 47.2 ms · portable fp16 | 40.7 ms · portable fp16 | 3.98 ms · kernels fp16 | 2.18 ms · kernels fp16 | – | – | – |
+| [`lw-detr-small-coco`](models/detection.md#lwdetr) | – | 54.7 ms · portable fp16 | 28.4 ms · portable fp16 | 2.79 ms · kernels fp16 | 1.81 ms · kernels fp16 | – | – | – |
+| [`lw-detr-tiny-coco`](models/detection.md#lwdetr) | – | 41.2 ms · portable fp16 | 20.0 ms · portable fp16 | 12.4 ms · portable fp16 | 1.52 ms · kernels fp16 | – | – | – |
+| [`lw-detr-xlarge-coco`](models/detection.md#lwdetr) | – | 130 ms · portable fp16 | 105 ms · portable fp16 | 12.0 ms · kernels fp16 | 12.6 ms · portable fp16 | – | – | – |
 | [`mask-rcnn-r50-fpn-3x-coco`](models/detection.md#rcnn) | 21.0 ms · kernels fp16 | 203 ms · portable fp16 | 147 ms · portable fp16 | 22.1 ms · kernels fp16 | 11.8 ms · kernels fp16 | 20.1 ms · kernels fp16 | 14.7 ms · kernels fp16 | 6.55 ms · kernels fp16 |
-| [`mm-grounding-dino-base`](models/detection.md#grounding_dino) | – | 1273 ms · portable fp32 | 916 ms · portable fp16 | 131 ms · kernels fp16 | – | – | – | – |
-| [`mm-grounding-dino-tiny`](models/detection.md#grounding_dino) | – | 1104 ms · portable fp32 | 766 ms · portable fp16 | 104 ms · kernels fp16 | – | – | – | – |
-| [`owlv2-b16`](models/detection.md#owlv2) | – | 394 ms · portable fp32 | 291 ms · portable fp16 | 30.2 ms · portable fp16 | – | – | – | – |
-| [`owlv2-l14`](models/detection.md#owlv2) | – | 2047 ms · portable fp32 | 1428 ms · portable fp16 | 150 ms · portable fp16 | – | – | – | – |
-| [`rf-detr-l-coco`](models/detection.md#rfdetr) | – | 75.5 ms · portable fp16 | 48.1 ms · portable fp16 | 5.20 ms · kernels fp16 | – | – | – | – |
-| [`rf-detr-m-coco`](models/detection.md#rfdetr) | – | 55.5 ms · portable fp16 | 35.0 ms · portable fp16 | 4.12 ms · kernels fp16 | – | – | – | – |
-| [`rf-detr-n-coco`](models/detection.md#rfdetr) | – | 30.3 ms · portable fp16 | 19.4 ms · portable fp16 | 2.51 ms · kernels fp16 | – | – | – | – |
-| [`rf-detr-s-coco`](models/detection.md#rfdetr) | – | 44.9 ms · portable fp16 | 28.8 ms · portable fp16 | 3.23 ms · kernels fp16 | – | – | – | – |
-| [`rf-detr-seg-2xl-coco`](models/detection.md#rfdetr) | – | 184 ms · portable fp16 | 136 ms · portable fp16 | 30.3 ms · portable fp16 | – | – | – | – |
-| [`rf-detr-seg-l-coco`](models/detection.md#rfdetr) | – | 89.2 ms · portable fp32 | 52.7 ms · portable fp16 | 6.78 ms · kernels fp16 | – | – | – | – |
-| [`rf-detr-seg-m-coco`](models/detection.md#rfdetr) | – | 64.7 ms · portable fp16 | 41.5 ms · portable fp16 | 5.52 ms · kernels fp16 | – | – | – | – |
-| [`rf-detr-seg-n-coco`](models/detection.md#rfdetr) | – | 41.8 ms · portable fp16 | 24.0 ms · portable fp16 | 3.42 ms · kernels fp16 | – | – | – | – |
-| [`rf-detr-seg-s-coco`](models/detection.md#rfdetr) | – | 50.1 ms · portable fp16 | 31.3 ms · portable fp16 | 4.11 ms · kernels fp16 | – | – | – | – |
-| [`rf-detr-seg-xl-coco`](models/detection.md#rfdetr) | – | 124 ms · portable fp16 | 85.1 ms · portable fp16 | 11.2 ms · kernels fp16 | – | – | – | – |
+| [`mm-grounding-dino-base`](models/detection.md#grounding_dino) | – | 1273 ms · portable fp32 | 916 ms · portable fp16 | 131 ms · kernels fp16 | 51.1 ms · kernels fp16 | – | – | – |
+| [`mm-grounding-dino-tiny`](models/detection.md#grounding_dino) | – | 1104 ms · portable fp32 | 766 ms · portable fp16 | 104 ms · kernels fp16 | 42.7 ms · kernels fp16 | – | – | – |
+| [`owlv2-b16`](models/detection.md#owlv2) | – | 394 ms · portable fp32 | 291 ms · portable fp16 | 30.2 ms · portable fp16 | 8.97 ms · portable fp16 | – | – | – |
+| [`owlv2-l14`](models/detection.md#owlv2) | – | 2047 ms · portable fp32 | 1428 ms · portable fp16 | 150 ms · portable fp16 | 45.6 ms · portable fp16 | – | – | – |
+| [`rf-detr-l-coco`](models/detection.md#rfdetr) | – | 75.5 ms · portable fp16 | 48.1 ms · portable fp16 | 5.20 ms · kernels fp16 | 2.79 ms · kernels fp16 | – | – | – |
+| [`rf-detr-m-coco`](models/detection.md#rfdetr) | – | 55.5 ms · portable fp16 | 35.0 ms · portable fp16 | 4.12 ms · kernels fp16 | 2.28 ms · kernels fp16 | – | – | – |
+| [`rf-detr-n-coco`](models/detection.md#rfdetr) | – | 30.3 ms · portable fp16 | 19.4 ms · portable fp16 | 2.51 ms · kernels fp16 | 1.68 ms · kernels fp16 | – | – | – |
+| [`rf-detr-s-coco`](models/detection.md#rfdetr) | – | 44.9 ms · portable fp16 | 28.8 ms · portable fp16 | 3.23 ms · kernels fp16 | 2.03 ms · kernels fp16 | – | – | – |
+| [`rf-detr-seg-2xl-coco`](models/detection.md#rfdetr) | – | 184 ms · portable fp16 | 136 ms · portable fp16 | 30.3 ms · portable fp16 | 5.62 ms · kernels fp16 | – | – | – |
+| [`rf-detr-seg-l-coco`](models/detection.md#rfdetr) | – | 89.2 ms · portable fp32 | 52.7 ms · portable fp16 | 6.78 ms · kernels fp16 | 3.14 ms · kernels fp16 | – | – | – |
+| [`rf-detr-seg-m-coco`](models/detection.md#rfdetr) | – | 64.7 ms · portable fp16 | 41.5 ms · portable fp16 | 5.52 ms · kernels fp16 | 2.80 ms · kernels fp16 | – | – | – |
+| [`rf-detr-seg-n-coco`](models/detection.md#rfdetr) | – | 41.8 ms · portable fp16 | 24.0 ms · portable fp16 | 3.42 ms · kernels fp16 | 2.17 ms · kernels fp16 | – | – | – |
+| [`rf-detr-seg-s-coco`](models/detection.md#rfdetr) | – | 50.1 ms · portable fp16 | 31.3 ms · portable fp16 | 4.11 ms · kernels fp16 | 2.42 ms · kernels fp16 | – | – | – |
+| [`rf-detr-seg-xl-coco`](models/detection.md#rfdetr) | – | 124 ms · portable fp16 | 85.1 ms · portable fp16 | 11.2 ms · kernels fp16 | 4.17 ms · kernels fp16 | – | – | – |
 | [`rtdetrv2-l-coco`](models/detection.md#rtdetrv2) | – | 77.3 ms · portable fp16 | 55.1 ms · portable fp16 | 7.20 ms · kernels fp16 | 3.82 ms · kernels fp16 | 7.63 ms · kernels fp16 | 6.65 ms · kernels fp16 | 3.31 ms · kernels fp16 |
-| [`rtdetrv2-m-coco`](models/detection.md#rtdetrv2) | – | 55.0 ms · portable fp16 | 44.4 ms · portable fp16 | 5.87 ms · kernels fp16 | – | – | – | 2.68 ms · kernels fp16 |
-| [`rtdetrv2-ms-coco`](models/detection.md#rtdetrv2) | – | 62.7 ms · portable fp16 | 46.2 ms · portable fp16 | 5.72 ms · kernels fp16 | – | – | – | 2.57 ms · kernels fp16 |
+| [`rtdetrv2-m-coco`](models/detection.md#rtdetrv2) | – | 55.0 ms · portable fp16 | 44.4 ms · portable fp16 | 5.87 ms · kernels fp16 | 3.11 ms · kernels fp16 | – | – | 2.68 ms · kernels fp16 |
+| [`rtdetrv2-ms-coco`](models/detection.md#rtdetrv2) | – | 62.7 ms · portable fp16 | 46.2 ms · portable fp16 | 5.72 ms · kernels fp16 | 3.06 ms · kernels fp16 | – | – | 2.57 ms · kernels fp16 |
 | [`rtdetrv2-s-coco`](models/detection.md#rtdetrv2) | – | 44.0 ms · portable fp32 | 33.2 ms · portable fp16 | 4.56 ms · kernels fp16 | 2.76 ms · kernels fp16 | 4.88 ms · kernels fp16 | 4.74 ms · kernels fp16 | 2.21 ms · kernels fp16 |
 | [`rtdetrv2-x-coco`](models/detection.md#rtdetrv2) | – | 109 ms · portable fp16 | 88.6 ms · portable fp16 | 10.1 ms · kernels fp16 | 4.89 ms · kernels fp16 | 10.4 ms · kernels fp16 | 8.11 ms · kernels fp16 | 4.07 ms · kernels fp16 |
-| [`rtmdet-l-coco`](models/detection.md#rtmdet) | – | 75.8 ms · portable fp16 | 63.9 ms · portable fp16 | 6.82 ms · kernels fp16 | – | – | – | – |
-| [`rtmdet-m-coco`](models/detection.md#rtmdet) | – | 51.4 ms · portable fp16 | 43.7 ms · portable fp16 | 5.02 ms · kernels fp16 | – | – | – | – |
-| [`rtmdet-m-person`](models/detection.md#rtmdet) | – | 48.8 ms · portable fp16 | 41.5 ms · portable fp16 | 4.49 ms · kernels fp16 | – | – | – | – |
-| [`rtmdet-nano-person`](models/detection.md#rtmdet) | – | 17.8 ms · portable fp16 | 6.69 ms · portable fp16 | 2.37 ms · kernels fp16 | – | – | – | – |
-| [`rtmdet-s-coco`](models/detection.md#rtmdet) | – | 31.0 ms · portable fp16 | 22.3 ms · portable fp16 | 3.24 ms · kernels fp16 | – | – | – | – |
-| [`rtmdet-tiny-coco`](models/detection.md#rtmdet) | – | 27.0 ms · portable fp16 | 19.7 ms · portable fp16 | 9.93 ms · portable fp16 | – | – | – | – |
-| [`rtmdet-x-coco`](models/detection.md#rtmdet) | – | 116 ms · portable fp16 | 113 ms · portable fp16 | 12.1 ms · kernels fp16 | – | – | – | – |
-| [`yolox-l`](models/detection.md#yolox) | – | 79.4 ms · portable fp16 | 53.9 ms · kernels fp16 | 5.80 ms · kernels fp16 | – | – | – | – |
-| [`yolox-m`](models/detection.md#yolox) | – | 50.0 ms · portable fp16 | 30.3 ms · kernels fp16 | 7.74 ms · portable fp16 | – | – | – | – |
-| [`yolox-s`](models/detection.md#yolox) | – | 33.4 ms · portable fp32 | 16.1 ms · kernels fp16 | 2.56 ms · kernels fp16 | – | – | – | – |
-| [`yolox-tiny`](models/detection.md#yolox) | – | 20.1 ms · portable fp16 | 9.10 ms · kernels fp16 | 8.79 ms · portable fp16 | – | – | – | – |
-| [`yolox-x`](models/detection.md#yolox) | – | 123 ms · portable fp16 | 93.9 ms · kernels fp16 | 10.9 ms · kernels fp16 | – | – | – | – |
+| [`rtmdet-l-coco`](models/detection.md#rtmdet) | – | 75.8 ms · portable fp16 | 63.9 ms · portable fp16 | 6.82 ms · kernels fp16 | 3.64 ms · kernels fp16 | – | – | – |
+| [`rtmdet-m-coco`](models/detection.md#rtmdet) | – | 51.4 ms · portable fp16 | 43.7 ms · portable fp16 | 5.02 ms · kernels fp16 | 3.01 ms · kernels fp16 | – | – | – |
+| [`rtmdet-m-person`](models/detection.md#rtmdet) | – | 48.8 ms · portable fp16 | 41.5 ms · portable fp16 | 4.49 ms · kernels fp16 | 2.56 ms · kernels fp16 | – | – | – |
+| [`rtmdet-nano-person`](models/detection.md#rtmdet) | – | 17.8 ms · portable fp16 | 6.69 ms · portable fp16 | 2.37 ms · kernels fp16 | 1.79 ms · kernels fp16 | – | – | – |
+| [`rtmdet-s-coco`](models/detection.md#rtmdet) | – | 31.0 ms · portable fp16 | 22.3 ms · portable fp16 | 3.24 ms · kernels fp16 | 2.25 ms · kernels fp16 | – | – | – |
+| [`rtmdet-tiny-coco`](models/detection.md#rtmdet) | – | 27.0 ms · portable fp16 | 19.7 ms · portable fp16 | 9.93 ms · portable fp16 | 7.08 ms · portable fp16 | – | – | – |
+| [`rtmdet-x-coco`](models/detection.md#rtmdet) | – | 116 ms · portable fp16 | 113 ms · portable fp16 | 12.1 ms · kernels fp16 | 5.04 ms · kernels fp16 | – | – | – |
+| [`yolox-l`](models/detection.md#yolox) | – | 79.4 ms · portable fp16 | 53.9 ms · kernels fp16 | 5.80 ms · kernels fp16 | 3.25 ms · kernels fp16 | – | – | – |
+| [`yolox-m`](models/detection.md#yolox) | – | 50.0 ms · portable fp16 | 30.3 ms · kernels fp16 | 7.74 ms · portable fp16 | 7.97 ms · portable fp16 | – | – | – |
+| [`yolox-s`](models/detection.md#yolox) | – | 33.4 ms · portable fp32 | 16.1 ms · kernels fp16 | 2.56 ms · kernels fp16 | 1.98 ms · kernels fp16 | – | – | – |
+| [`yolox-tiny`](models/detection.md#yolox) | – | 20.1 ms · portable fp16 | 9.10 ms · kernels fp16 | 8.79 ms · portable fp16 | 6.70 ms · portable fp16 | – | – | – |
+| [`yolox-x`](models/detection.md#yolox) | – | 123 ms · portable fp16 | 93.9 ms · kernels fp16 | 10.9 ms · kernels fp16 | 4.64 ms · kernels fp16 | – | – | – |
 
 #### Ocr, 1080x1920
 
-| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 |
-|---|---|---|---|
-| [`ppocrv5-mobile`](models/ocr.md#ppocrv5) | 736 ms · portable fp16 | 59.4 ms · portable fp16 | 109 ms · kernels fp16 |
-| [`ppocrv5-server`](models/ocr.md#ppocrv5) | 1607 ms · portable fp16 | 1402 ms · portable fp16 | 254 ms · portable fp16 |
+| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 | NVIDIA L40S |
+|---|---|---|---|---|
+| [`ppocrv5-mobile`](models/ocr.md#ppocrv5) | 736 ms · portable fp16 | 59.4 ms · portable fp16 | 109 ms · kernels fp16 | 57.4 ms · kernels fp16 |
+| [`ppocrv5-server`](models/ocr.md#ppocrv5) | 1607 ms · portable fp16 | 1402 ms · portable fp16 | 254 ms · portable fp16 | 89.1 ms · portable fp16 |
 
 #### Pose, 1080x1920
 
-| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 |
-|---|---|---|---|
-| [`dwpose-l`](models/pose.md#rtmpose) | 76.3 ms · portable fp16 | 72.2 ms · portable fp16 | 6.35 ms · kernels fp16 |
-| [`dwpose-l-384`](models/pose.md#rtmpose) | 155 ms · kernels fp32 | 137 ms · portable fp16 | 12.9 ms · kernels fp16 |
-| [`dwpose-m`](models/pose.md#rtmpose) | 50.9 ms · kernels fp32 | 53.4 ms · portable fp16 | 4.68 ms · kernels fp16 |
-| [`dwpose-s`](models/pose.md#rtmpose) | 29.8 ms · kernels fp32 | 29.6 ms · portable fp16 | 2.87 ms · kernels fp16 |
-| [`dwpose-t`](models/pose.md#rtmpose) | 23.7 ms · kernels fp32 | 27.7 ms · portable fp16 | 2.73 ms · kernels fp16 |
-| [`hrnet-w32`](models/pose.md#hrnet) | 122 ms · portable fp16 | 97.0 ms · portable fp16 | 10.9 ms · kernels fp16 |
-| [`hrnet-w32-384`](models/pose.md#hrnet) | 217 ms · portable fp16 | 205 ms · portable fp16 | 23.6 ms · kernels fp16 |
-| [`hrnet-w48`](models/pose.md#hrnet) | 198 ms · portable fp16 | 193 ms · portable fp16 | 21.0 ms · kernels fp16 |
-| [`hrnet-w48-384`](models/pose.md#hrnet) | 369 ms · portable fp16 | 416 ms · portable fp16 | 46.6 ms · kernels fp16 |
-| [`retinaface-mobilenet0.25`](models/pose.md#retinaface) | 15.3 ms · portable fp16 | 15.8 ms · portable fp16 | 2.50 ms · kernels fp16 |
-| [`retinaface-resnet50`](models/pose.md#retinaface) | 150 ms · portable fp16 | 133 ms · portable fp16 | 28.2 ms · portable fp16 |
-| [`rf-detr-keypoint-preview`](models/pose.md#rfdetr_keypoint) | 148 ms · portable fp32 | 65.6 ms · portable fp16 | 7.97 ms · kernels fp16 |
-| [`rtmo-l`](models/pose.md#rtmo) | 61.9 ms · portable fp16 | 55.0 ms · portable fp16 | 13.5 ms · portable fp16 |
-| [`rtmo-m`](models/pose.md#rtmo) | 43.9 ms · portable fp16 | 35.1 ms · portable fp16 | 12.8 ms · portable fp16 |
-| [`rtmo-s`](models/pose.md#rtmo) | 31.0 ms · portable fp16 | 19.0 ms · portable fp16 | 3.83 ms · kernels fp16 |
-| [`rtmo-t`](models/pose.md#rtmo) | 19.9 ms · portable fp16 | 11.8 ms · portable fp16 | 12.0 ms · portable fp16 |
-| [`rtmpose-l`](models/pose.md#rtmpose) | 70.0 ms · portable fp16 | 61.9 ms · portable fp16 | 5.75 ms · kernels fp16 |
-| [`rtmpose-l-384`](models/pose.md#rtmpose) | 136 ms · portable fp16 | 118 ms · portable fp16 | 11.8 ms · kernels fp16 |
-| [`rtmpose-l-halpe26`](models/pose.md#rtmpose) | 83.7 ms · portable fp16 | 62.5 ms · portable fp16 | 5.66 ms · kernels fp16 |
-| [`rtmpose-l-halpe26-384`](models/pose.md#rtmpose) | 160 ms · portable fp16 | 120 ms · portable fp16 | 11.7 ms · kernels fp16 |
-| [`rtmpose-m`](models/pose.md#rtmpose) | 45.1 ms · kernels fp32 | 46.1 ms · portable fp16 | 4.20 ms · kernels fp16 |
-| [`rtmpose-m-384`](models/pose.md#rtmpose) | 83.9 ms · kernels fp32 | 89.9 ms · portable fp16 | 8.73 ms · kernels fp16 |
-| [`rtmpose-m-ap10k`](models/pose.md#rtmpose) | 65.8 ms · portable fp16 | 57.2 ms · portable fp16 | 5.09 ms · kernels fp16 |
-| [`rtmpose-m-face6`](models/pose.md#rtmpose) | 67.3 ms · kernels fp32 | 63.6 ms · portable fp16 | 9.37 ms · portable fp16 |
-| [`rtmpose-m-halpe26`](models/pose.md#rtmpose) | 54.4 ms · kernels fp32 | 46.5 ms · portable fp16 | 4.20 ms · kernels fp16 |
-| [`rtmpose-m-halpe26-384`](models/pose.md#rtmpose) | 100 ms · kernels fp32 | 90.4 ms · portable fp16 | 8.78 ms · kernels fp16 |
-| [`rtmpose-m-hand5`](models/pose.md#rtmpose) | 50.0 ms · kernels fp32 | 57.4 ms · portable fp16 | 5.07 ms · kernels fp16 |
-| [`rtmpose-s`](models/pose.md#rtmpose) | 24.9 ms · kernels fp32 | 24.1 ms · portable fp16 | 2.62 ms · kernels fp16 |
-| [`rtmpose-s-face6`](models/pose.md#rtmpose) | 31.9 ms · kernels fp32 | 34.2 ms · portable fp16 | 3.24 ms · kernels fp16 |
-| [`rtmpose-s-halpe26`](models/pose.md#rtmpose) | 24.9 ms · kernels fp32 | 24.3 ms · portable fp16 | 2.55 ms · kernels fp16 |
-| [`rtmpose-t`](models/pose.md#rtmpose) | 20.1 ms · kernels fp32 | 23.1 ms · portable fp16 | 7.63 ms · portable fp16 |
-| [`rtmpose-t-face6`](models/pose.md#rtmpose) | 25.2 ms · kernels fp32 | 31.9 ms · portable fp16 | 2.95 ms · kernels fp16 |
-| [`rtmpose-t-halpe26`](models/pose.md#rtmpose) | 20.0 ms · kernels fp32 | 23.7 ms · portable fp16 | 2.50 ms · kernels fp16 |
-| [`rtmpose-x-halpe26-384`](models/pose.md#rtmpose) | 213 ms · portable fp16 | 230 ms · portable fp16 | 23.5 ms · kernels fp16 |
-| [`rtmw-l`](models/pose.md#rtmpose) | 125 ms · portable fp16 | 126 ms · portable fp16 | 9.90 ms · kernels fp16 |
-| [`rtmw-l-384`](models/pose.md#rtmpose) | 248 ms · portable fp16 | 246 ms · portable fp16 | 20.2 ms · kernels fp16 |
-| [`rtmw-m`](models/pose.md#rtmpose) | 90.0 ms · portable fp16 | 88.6 ms · portable fp16 | 7.47 ms · kernels fp16 |
-| [`rtmw-x`](models/pose.md#rtmpose) | 184 ms · portable fp16 | 205 ms · portable fp16 | 17.1 ms · kernels fp16 |
-| [`rtmw-x-384`](models/pose.md#rtmpose) | 363 ms · portable fp16 | 418 ms · portable fp16 | 40.1 ms · kernels fp16 |
-| [`vitpose-base`](models/pose.md#vitpose) | 172 ms · kernels fp16 | 159 ms · portable fp16 | 17.3 ms · kernels fp16 |
-| [`vitpose-base-simple`](models/pose.md#vitpose) | 160 ms · kernels fp16 | 155 ms · portable fp16 | 18.0 ms · kernels fp16 |
-| [`vitpose-plus-base`](models/pose.md#vitpose) | 174 ms · kernels fp16 | 160 ms · portable fp16 | 17.7 ms · kernels fp16 |
-| [`vitpose-plus-huge`](models/pose.md#vitpose) | 1158 ms · portable fp16 | 895 ms · portable fp16 | 91.1 ms · kernels fp16 |
-| [`vitpose-plus-large`](models/pose.md#vitpose) | 526 ms · kernels fp16 | 460 ms · portable fp16 | 46.2 ms · kernels fp16 |
-| [`vitpose-plus-small`](models/pose.md#vitpose) | 66.5 ms · kernels fp16 | 74.4 ms · portable fp16 | 7.62 ms · kernels fp16 |
-| [`yunet-n`](models/pose.md#yunet) | 21.6 ms · portable fp16 | 15.6 ms · portable fp16 | 2.36 ms · kernels fp16 |
-| [`yunet-s`](models/pose.md#yunet) | 19.4 ms · portable fp16 | 13.8 ms · portable fp16 | 1.92 ms · kernels fp16 |
+| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 | NVIDIA L40S |
+|---|---|---|---|---|
+| [`dwpose-l`](models/pose.md#rtmpose) | 76.3 ms · portable fp16 | 72.2 ms · portable fp16 | 6.35 ms · kernels fp16 | 2.89 ms · kernels fp16 |
+| [`dwpose-l-384`](models/pose.md#rtmpose) | 155 ms · kernels fp32 | 137 ms · portable fp16 | 12.9 ms · kernels fp16 | 4.50 ms · kernels fp16 |
+| [`dwpose-m`](models/pose.md#rtmpose) | 50.9 ms · kernels fp32 | 53.4 ms · portable fp16 | 4.68 ms · kernels fp16 | 2.38 ms · kernels fp16 |
+| [`dwpose-s`](models/pose.md#rtmpose) | 29.8 ms · kernels fp32 | 29.6 ms · portable fp16 | 2.87 ms · kernels fp16 | 1.77 ms · kernels fp16 |
+| [`dwpose-t`](models/pose.md#rtmpose) | 23.7 ms · kernels fp32 | 27.7 ms · portable fp16 | 2.73 ms · kernels fp16 | 1.69 ms · kernels fp16 |
+| [`hrnet-w32`](models/pose.md#hrnet) | 122 ms · portable fp16 | 97.0 ms · portable fp16 | 10.9 ms · kernels fp16 | 5.06 ms · kernels fp16 |
+| [`hrnet-w32-384`](models/pose.md#hrnet) | 217 ms · portable fp16 | 205 ms · portable fp16 | 23.6 ms · kernels fp16 | 8.23 ms · kernels fp16 |
+| [`hrnet-w48`](models/pose.md#hrnet) | 198 ms · portable fp16 | 193 ms · portable fp16 | 21.0 ms · kernels fp16 | 8.12 ms · kernels fp16 |
+| [`hrnet-w48-384`](models/pose.md#hrnet) | 369 ms · portable fp16 | 416 ms · portable fp16 | 46.6 ms · kernels fp16 | 15.6 ms · kernels fp16 |
+| [`retinaface-mobilenet0.25`](models/pose.md#retinaface) | 15.3 ms · portable fp16 | 15.8 ms · portable fp16 | 2.50 ms · kernels fp16 | 1.15 ms · kernels fp16 |
+| [`retinaface-resnet50`](models/pose.md#retinaface) | 150 ms · portable fp16 | 133 ms · portable fp16 | 28.2 ms · portable fp16 | 7.15 ms · portable fp16 |
+| [`rf-detr-keypoint-preview`](models/pose.md#rfdetr_keypoint) | 148 ms · portable fp32 | 65.6 ms · portable fp16 | 7.97 ms · kernels fp16 | 3.98 ms · kernels fp16 |
+| [`rtmo-l`](models/pose.md#rtmo) | 61.9 ms · portable fp16 | 55.0 ms · portable fp16 | 13.5 ms · portable fp16 | 10.8 ms · portable fp16 |
+| [`rtmo-m`](models/pose.md#rtmo) | 43.9 ms · portable fp16 | 35.1 ms · portable fp16 | 12.8 ms · portable fp16 | 10.1 ms · portable fp16 |
+| [`rtmo-s`](models/pose.md#rtmo) | 31.0 ms · portable fp16 | 19.0 ms · portable fp16 | 3.83 ms · kernels fp16 | 8.59 ms · portable fp16 |
+| [`rtmo-t`](models/pose.md#rtmo) | 19.9 ms · portable fp16 | 11.8 ms · portable fp16 | 12.0 ms · portable fp16 | 8.11 ms · portable fp16 |
+| [`rtmpose-l`](models/pose.md#rtmpose) | 70.0 ms · portable fp16 | 61.9 ms · portable fp16 | 5.75 ms · kernels fp16 | 2.77 ms · kernels fp16 |
+| [`rtmpose-l-384`](models/pose.md#rtmpose) | 136 ms · portable fp16 | 118 ms · portable fp16 | 11.8 ms · kernels fp16 | 4.25 ms · kernels fp16 |
+| [`rtmpose-l-halpe26`](models/pose.md#rtmpose) | 83.7 ms · portable fp16 | 62.5 ms · portable fp16 | 5.66 ms · kernels fp16 | 2.80 ms · kernels fp16 |
+| [`rtmpose-l-halpe26-384`](models/pose.md#rtmpose) | 160 ms · portable fp16 | 120 ms · portable fp16 | 11.7 ms · kernels fp16 | 9.39 ms · portable fp16 |
+| [`rtmpose-m`](models/pose.md#rtmpose) | 45.1 ms · kernels fp32 | 46.1 ms · portable fp16 | 4.20 ms · kernels fp16 | 2.28 ms · kernels fp16 |
+| [`rtmpose-m-384`](models/pose.md#rtmpose) | 83.9 ms · kernels fp32 | 89.9 ms · portable fp16 | 8.73 ms · kernels fp16 | 3.41 ms · kernels fp16 |
+| [`rtmpose-m-ap10k`](models/pose.md#rtmpose) | 65.8 ms · portable fp16 | 57.2 ms · portable fp16 | 5.09 ms · kernels fp16 | 2.66 ms · kernels fp16 |
+| [`rtmpose-m-face6`](models/pose.md#rtmpose) | 67.3 ms · kernels fp32 | 63.6 ms · portable fp16 | 9.37 ms · portable fp16 | 2.63 ms · kernels fp16 |
+| [`rtmpose-m-halpe26`](models/pose.md#rtmpose) | 54.4 ms · kernels fp32 | 46.5 ms · portable fp16 | 4.20 ms · kernels fp16 | 2.31 ms · kernels fp16 |
+| [`rtmpose-m-halpe26-384`](models/pose.md#rtmpose) | 100 ms · kernels fp32 | 90.4 ms · portable fp16 | 8.78 ms · kernels fp16 | 7.45 ms · portable fp16 |
+| [`rtmpose-m-hand5`](models/pose.md#rtmpose) | 50.0 ms · kernels fp32 | 57.4 ms · portable fp16 | 5.07 ms · kernels fp16 | 2.57 ms · kernels fp16 |
+| [`rtmpose-s`](models/pose.md#rtmpose) | 24.9 ms · kernels fp32 | 24.1 ms · portable fp16 | 2.62 ms · kernels fp16 | 1.64 ms · kernels fp16 |
+| [`rtmpose-s-face6`](models/pose.md#rtmpose) | 31.9 ms · kernels fp32 | 34.2 ms · portable fp16 | 3.24 ms · kernels fp16 | 1.85 ms · kernels fp16 |
+| [`rtmpose-s-halpe26`](models/pose.md#rtmpose) | 24.9 ms · kernels fp32 | 24.3 ms · portable fp16 | 2.55 ms · kernels fp16 | 1.65 ms · kernels fp16 |
+| [`rtmpose-t`](models/pose.md#rtmpose) | 20.1 ms · kernels fp32 | 23.1 ms · portable fp16 | 7.63 ms · portable fp16 | 5.65 ms · portable fp16 |
+| [`rtmpose-t-face6`](models/pose.md#rtmpose) | 25.2 ms · kernels fp32 | 31.9 ms · portable fp16 | 2.95 ms · kernels fp16 | 1.77 ms · kernels fp16 |
+| [`rtmpose-t-halpe26`](models/pose.md#rtmpose) | 20.0 ms · kernels fp32 | 23.7 ms · portable fp16 | 2.50 ms · kernels fp16 | 1.59 ms · kernels fp16 |
+| [`rtmpose-x-halpe26-384`](models/pose.md#rtmpose) | 213 ms · portable fp16 | 230 ms · portable fp16 | 23.5 ms · kernels fp16 | 9.57 ms · portable fp16 |
+| [`rtmw-l`](models/pose.md#rtmpose) | 125 ms · portable fp16 | 126 ms · portable fp16 | 9.90 ms · kernels fp16 | 4.32 ms · kernels fp16 |
+| [`rtmw-l-384`](models/pose.md#rtmpose) | 248 ms · portable fp16 | 246 ms · portable fp16 | 20.2 ms · kernels fp16 | 6.98 ms · kernels fp16 |
+| [`rtmw-m`](models/pose.md#rtmpose) | 90.0 ms · portable fp16 | 88.6 ms · portable fp16 | 7.47 ms · kernels fp16 | 3.48 ms · kernels fp16 |
+| [`rtmw-x`](models/pose.md#rtmpose) | 184 ms · portable fp16 | 205 ms · portable fp16 | 17.1 ms · kernels fp16 | 6.25 ms · kernels fp16 |
+| [`rtmw-x-384`](models/pose.md#rtmpose) | 363 ms · portable fp16 | 418 ms · portable fp16 | 40.1 ms · kernels fp16 | 12.3 ms · kernels fp16 |
+| [`vitpose-base`](models/pose.md#vitpose) | 172 ms · kernels fp16 | 159 ms · portable fp16 | 17.3 ms · kernels fp16 | 6.39 ms · portable fp16 |
+| [`vitpose-base-simple`](models/pose.md#vitpose) | 160 ms · kernels fp16 | 155 ms · portable fp16 | 18.0 ms · kernels fp16 | 6.38 ms · portable fp16 |
+| [`vitpose-plus-base`](models/pose.md#vitpose) | 174 ms · kernels fp16 | 160 ms · portable fp16 | 17.7 ms · kernels fp16 | 6.40 ms · portable fp16 |
+| [`vitpose-plus-huge`](models/pose.md#vitpose) | 1158 ms · portable fp16 | 895 ms · portable fp16 | 91.1 ms · kernels fp16 | 30.1 ms · kernels fp16 |
+| [`vitpose-plus-large`](models/pose.md#vitpose) | 526 ms · kernels fp16 | 460 ms · portable fp16 | 46.2 ms · kernels fp16 | 16.6 ms · kernels fp16 |
+| [`vitpose-plus-small`](models/pose.md#vitpose) | 66.5 ms · kernels fp16 | 74.4 ms · portable fp16 | 7.62 ms · kernels fp16 | 3.57 ms · kernels fp16 |
+| [`yunet-n`](models/pose.md#yunet) | 21.6 ms · portable fp16 | 15.6 ms · portable fp16 | 2.36 ms · kernels fp16 | 0.986 ms · kernels fp16 |
+| [`yunet-s`](models/pose.md#yunet) | 19.4 ms · portable fp16 | 13.8 ms · portable fp16 | 1.92 ms · kernels fp16 | 0.921 ms · kernels fp16 |
 
 #### Features, 224x224
 
 | model | RTX 5060 Ti 16 GB | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 | NVIDIA L40S | NVIDIA A10 | NVIDIA A100-SXM4-40GB | NVIDIA RTX PRO 6000 |
 |---|---|---|---|---|---|---|---|---|
-| [`c-radio-v3-b`](models/features.md#c_radio) | – | 18.5 ms · portable fp16 | 15.0 ms · portable fp16 | 1.83 ms · kernels fp16 | – | – | – | – |
-| [`c-radio-v3-g`](models/features.md#c_radio) | – | 155 ms · portable fp16 | 151 ms · portable fp16 | 17.4 ms · portable fp16 | – | – | – | – |
-| [`c-radio-v3-h`](models/features.md#c_radio) | – | 92.9 ms · portable fp16 | 88.6 ms · portable fp16 | 13.2 ms · portable fp16 | – | – | – | – |
-| [`c-radio-v3-l`](models/features.md#c_radio) | – | 50.1 ms · portable fp16 | 45.6 ms · portable fp16 | 5.08 ms · kernels fp16 | – | – | – | – |
-| [`c-radio-v4-h`](models/features.md#c_radio) | – | 90.8 ms · portable fp16 | 88.6 ms · portable fp16 | 10.9 ms · kernels fp16 | – | – | – | – |
-| [`c-radio-v4-so400m`](models/features.md#c_radio) | – | 61.8 ms · portable fp16 | 62.5 ms · portable fp16 | 6.91 ms · kernels fp16 | – | – | – | – |
-| [`clip-b16-laion2b`](models/features.md#clip) | – | 17.1 ms · portable fp16 | 14.6 ms · portable fp16 | 1.83 ms · kernels fp16 | – | – | – | – |
-| [`clip-b16-openai`](models/features.md#clip) | – | 17.9 ms · portable fp16 | 14.4 ms · portable fp16 | 1.81 ms · kernels fp16 | – | – | – | – |
-| [`clip-h14-378-dfn5b`](models/features.md#clip) | – | 111 ms · portable fp16 | 108 ms · portable fp16 | 12.0 ms · kernels fp16 | – | – | – | – |
-| [`clip-h14-dfn5b`](models/features.md#clip) | – | 110 ms · portable fp16 | 108 ms · portable fp16 | 13.8 ms · portable fp16 | – | – | – | – |
-| [`clip-h14-laion2b`](models/features.md#clip) | – | 105 ms · portable fp16 | 108 ms · portable fp16 | 12.1 ms · portable fp16 | – | – | – | – |
-| [`clip-l14-336-openai`](models/features.md#clip) | – | 61.6 ms · portable fp16 | 55.5 ms · portable fp16 | 6.43 ms · kernels fp16 | – | – | – | – |
-| [`clip-l14-datacompxl`](models/features.md#clip) | – | 57.7 ms · portable fp16 | 55.5 ms · portable fp16 | 6.50 ms · kernels fp16 | – | – | – | – |
-| [`clip-l14-dfn2b`](models/features.md#clip) | – | 58.7 ms · portable fp16 | 57.4 ms · portable fp16 | 6.54 ms · kernels fp16 | – | – | – | – |
-| [`clip-l14-laion2b`](models/features.md#clip) | – | 57.8 ms · portable fp16 | 55.7 ms · portable fp16 | 6.50 ms · kernels fp16 | – | – | – | – |
-| [`clip-l14-openai`](models/features.md#clip) | – | 59.4 ms · portable fp16 | 55.6 ms · portable fp16 | 6.43 ms · kernels fp16 | – | – | – | – |
-| [`convnext_base.fb_in22k`](models/features.md#convnext_features) | – | 28.1 ms · portable fp32 | 16.4 ms · kernels fp16 | 2.65 ms · kernels fp16 | – | – | – | – |
-| [`convnext_large.fb_in22k`](models/features.md#convnext_features) | – | 41.4 ms · portable fp16 | 28.5 ms · kernels fp16 | 4.13 ms · kernels fp16 | – | – | – | – |
-| [`convnext_small.fb_in22k`](models/features.md#convnext_features) | – | 21.2 ms · portable fp16 | 12.1 ms · portable fp16 | 2.16 ms · kernels fp16 | – | – | – | – |
-| [`convnext_tiny.fb_in22k`](models/features.md#convnext_features) | – | 12.1 ms · portable fp16 | 7.59 ms · portable fp16 | 1.46 ms · kernels fp16 | – | – | – | – |
-| [`dinov2-vitb14`](models/features.md#dinov2) | – | 24.7 ms · portable fp16 | 18.0 ms · portable fp16 | 2.09 ms · kernels fp16 | – | – | – | 0.985 ms · kernels fp16 |
-| [`dinov2-vitb14-reg`](models/features.md#dinov2) | – | 46.4 ms · portable fp16 | 17.9 ms · portable fp16 | 2.08 ms · kernels fp16 | – | – | – | 0.987 ms · kernels fp16 |
+| [`c-radio-v3-b`](models/features.md#c_radio) | – | 18.5 ms · portable fp16 | 15.0 ms · portable fp16 | 1.83 ms · kernels fp16 | 1.14 ms · kernels fp16 | – | – | – |
+| [`c-radio-v3-g`](models/features.md#c_radio) | – | 155 ms · portable fp16 | 151 ms · portable fp16 | 17.4 ms · portable fp16 | 5.56 ms · kernels fp16 | – | – | – |
+| [`c-radio-v3-h`](models/features.md#c_radio) | – | 92.9 ms · portable fp16 | 88.6 ms · portable fp16 | 13.2 ms · portable fp16 | 3.62 ms · kernels fp16 | – | – | – |
+| [`c-radio-v3-l`](models/features.md#c_radio) | – | 50.1 ms · portable fp16 | 45.6 ms · portable fp16 | 5.08 ms · kernels fp16 | 2.28 ms · kernels fp16 | – | – | – |
+| [`c-radio-v4-h`](models/features.md#c_radio) | – | 90.8 ms · portable fp16 | 88.6 ms · portable fp16 | 10.9 ms · kernels fp16 | 3.62 ms · kernels fp16 | – | – | – |
+| [`c-radio-v4-so400m`](models/features.md#c_radio) | – | 61.8 ms · portable fp16 | 62.5 ms · portable fp16 | 6.91 ms · kernels fp16 | 2.69 ms · kernels fp16 | – | – | – |
+| [`clip-b16-laion2b`](models/features.md#clip) | – | 17.1 ms · portable fp16 | 14.6 ms · portable fp16 | 1.83 ms · kernels fp16 | 1.13 ms · kernels fp16 | – | – | – |
+| [`clip-b16-openai`](models/features.md#clip) | – | 17.9 ms · portable fp16 | 14.4 ms · portable fp16 | 1.81 ms · kernels fp16 | 1.13 ms · kernels fp16 | – | – | – |
+| [`clip-h14-378-dfn5b`](models/features.md#clip) | – | 111 ms · portable fp16 | 108 ms · portable fp16 | 12.0 ms · kernels fp16 | 3.99 ms · kernels fp16 | – | – | – |
+| [`clip-h14-dfn5b`](models/features.md#clip) | – | 110 ms · portable fp16 | 108 ms · portable fp16 | 13.8 ms · portable fp16 | 3.98 ms · kernels fp16 | – | – | – |
+| [`clip-h14-laion2b`](models/features.md#clip) | – | 105 ms · portable fp16 | 108 ms · portable fp16 | 12.1 ms · portable fp16 | 3.99 ms · kernels fp16 | – | – | – |
+| [`clip-l14-336-openai`](models/features.md#clip) | – | 61.6 ms · portable fp16 | 55.5 ms · portable fp16 | 6.43 ms · kernels fp16 | 2.56 ms · kernels fp16 | – | – | – |
+| [`clip-l14-datacompxl`](models/features.md#clip) | – | 57.7 ms · portable fp16 | 55.5 ms · portable fp16 | 6.50 ms · kernels fp16 | 2.55 ms · kernels fp16 | – | – | – |
+| [`clip-l14-dfn2b`](models/features.md#clip) | – | 58.7 ms · portable fp16 | 57.4 ms · portable fp16 | 6.54 ms · kernels fp16 | 2.56 ms · kernels fp16 | – | – | – |
+| [`clip-l14-laion2b`](models/features.md#clip) | – | 57.8 ms · portable fp16 | 55.7 ms · portable fp16 | 6.50 ms · kernels fp16 | 2.56 ms · kernels fp16 | – | – | – |
+| [`clip-l14-openai`](models/features.md#clip) | – | 59.4 ms · portable fp16 | 55.6 ms · portable fp16 | 6.43 ms · kernels fp16 | 2.54 ms · kernels fp16 | – | – | – |
+| [`convnext_base.fb_in22k`](models/features.md#convnext_features) | – | 28.1 ms · portable fp32 | 16.4 ms · kernels fp16 | 2.65 ms · kernels fp16 | 1.61 ms · kernels fp16 | – | – | – |
+| [`convnext_large.fb_in22k`](models/features.md#convnext_features) | – | 41.4 ms · portable fp16 | 28.5 ms · kernels fp16 | 4.13 ms · kernels fp16 | 2.27 ms · kernels fp16 | – | – | – |
+| [`convnext_small.fb_in22k`](models/features.md#convnext_features) | – | 21.2 ms · portable fp16 | 12.1 ms · portable fp16 | 2.16 ms · kernels fp16 | 1.42 ms · kernels fp16 | – | – | – |
+| [`convnext_tiny.fb_in22k`](models/features.md#convnext_features) | – | 12.1 ms · portable fp16 | 7.59 ms · portable fp16 | 1.46 ms · kernels fp16 | 0.912 ms · kernels fp16 | – | – | – |
+| [`dinov2-vitb14`](models/features.md#dinov2) | – | 24.7 ms · portable fp16 | 18.0 ms · portable fp16 | 2.09 ms · kernels fp16 | 1.18 ms · kernels fp16 | – | – | 0.985 ms · kernels fp16 |
+| [`dinov2-vitb14-reg`](models/features.md#dinov2) | – | 46.4 ms · portable fp16 | 17.9 ms · portable fp16 | 2.08 ms · kernels fp16 | 1.18 ms · kernels fp16 | – | – | 0.987 ms · kernels fp16 |
 | [`dinov2-vitg14`](models/features.md#dinov2) | – | 218 ms · portable fp16 | 189 ms · portable fp16 | 22.4 ms · kernels fp16 | 6.66 ms · kernels fp16 | 18.0 ms · kernels fp16 | 9.51 ms · kernels fp16 | 4.95 ms · kernels fp16 |
-| [`dinov2-vitg14-reg`](models/features.md#dinov2) | 13.0 ms · kernels fp16 | 261 ms · portable fp16 | 189 ms · portable fp16 | 23.4 ms · kernels fp16 | – | – | – | 4.94 ms · kernels fp16 |
+| [`dinov2-vitg14-reg`](models/features.md#dinov2) | 13.0 ms · kernels fp16 | 261 ms · portable fp16 | 189 ms · portable fp16 | 23.4 ms · kernels fp16 | 6.61 ms · kernels fp16 | – | – | 4.94 ms · kernels fp16 |
 | [`dinov2-vitl14`](models/features.md#dinov2) | – | 65.2 ms · portable fp16 | 55.6 ms · portable fp16 | 6.34 ms · kernels fp16 | 2.39 ms · kernels fp16 | 5.34 ms · portable fp16 | 3.77 ms · kernels fp16 | 2.00 ms · kernels fp16 |
-| [`dinov2-vitl14-reg`](models/features.md#dinov2) | – | 95.7 ms · portable fp16 | 55.5 ms · portable fp16 | 6.53 ms · kernels fp16 | – | – | – | 2.00 ms · kernels fp16 |
+| [`dinov2-vitl14-reg`](models/features.md#dinov2) | – | 95.7 ms · portable fp16 | 55.5 ms · portable fp16 | 6.53 ms · kernels fp16 | 2.48 ms · kernels fp16 | – | – | 2.00 ms · kernels fp16 |
 | [`dinov2-vits14`](models/features.md#dinov2) | – | 12.7 ms · portable fp16 | 7.01 ms · portable fp16 | 1.05 ms · kernels fp16 | 0.721 ms · kernels fp16 | 0.996 ms · kernels fp16 | 1.40 ms · kernels fp16 | 0.645 ms · kernels fp16 |
-| [`dinov2-vits14-reg`](models/features.md#dinov2) | – | 23.7 ms · portable fp16 | 7.15 ms · portable fp16 | 1.17 ms · kernels fp16 | – | – | – | 0.639 ms · kernels fp16 |
-| [`dinov3-convnext-base`](models/features.md#dinov3_convnext) | – | 24.2 ms · portable fp16 | 15.7 ms · portable fp16 | 2.84 ms · kernels fp16 | – | – | – | 1.78 ms · portable fp16 |
+| [`dinov2-vits14-reg`](models/features.md#dinov2) | – | 23.7 ms · portable fp16 | 7.15 ms · portable fp16 | 1.17 ms · kernels fp16 | 0.786 ms · kernels fp16 | – | – | 0.639 ms · kernels fp16 |
+| [`dinov3-convnext-base`](models/features.md#dinov3_convnext) | – | 24.2 ms · portable fp16 | 15.7 ms · portable fp16 | 2.84 ms · kernels fp16 | 1.93 ms · kernels fp16 | – | – | 1.78 ms · portable fp16 |
 | [`dinov3-convnext-large`](models/features.md#dinov3_convnext) | – | 38.4 ms · portable fp16 | 28.2 ms · portable fp16 | 4.42 ms · kernels fp16 | 2.36 ms · kernels fp16 | 3.73 ms · kernels fp16 | 4.10 ms · kernels fp16 | 1.88 ms · portable fp16 |
-| [`dinov3-convnext-small`](models/features.md#dinov3_convnext) | – | 19.3 ms · portable fp16 | 11.8 ms · portable fp16 | 2.38 ms · kernels fp16 | – | – | – | 1.78 ms · kernels fp16 |
+| [`dinov3-convnext-small`](models/features.md#dinov3_convnext) | – | 19.3 ms · portable fp16 | 11.8 ms · portable fp16 | 2.38 ms · kernels fp16 | 1.73 ms · kernels fp16 | – | – | 1.78 ms · kernels fp16 |
 | [`dinov3-convnext-tiny`](models/features.md#dinov3_convnext) | – | 11.3 ms · portable fp16 | 7.23 ms · portable fp16 | 1.46 ms · kernels fp16 | 0.965 ms · kernels fp16 | 1.34 ms · kernels fp16 | 1.79 ms · kernels fp16 | 0.973 ms · kernels fp16 |
-| [`dinov3-vitb16`](models/features.md#dinov3) | – | 22.5 ms · portable fp16 | 15.1 ms · portable fp16 | 1.86 ms · kernels fp16 | – | – | – | 0.865 ms · kernels fp16 |
+| [`dinov3-vitb16`](models/features.md#dinov3) | – | 22.5 ms · portable fp16 | 15.1 ms · portable fp16 | 1.86 ms · kernels fp16 | 1.08 ms · kernels fp16 | – | – | 0.865 ms · kernels fp16 |
 | [`dinov3-vith16plus`](models/features.md#dinov3) | – | 143 ms · portable fp16 | 116 ms · portable fp16 | 14.2 ms · kernels fp16 | 4.46 ms · kernels fp16 | 11.4 ms · kernels fp16 | 6.54 ms · kernels fp16 | 3.56 ms · kernels fp16 |
 | [`dinov3-vitl16`](models/features.md#dinov3) | – | 61.5 ms · portable fp16 | 46.4 ms · portable fp16 | 5.22 ms · kernels fp16 | 2.27 ms · kernels fp16 | 3.76 ms · kernels fp16 | 3.64 ms · kernels fp16 | 1.99 ms · kernels fp16 |
 | [`dinov3-vits16`](models/features.md#dinov3) | – | 13.5 ms · portable fp16 | 6.41 ms · portable fp16 | 1.02 ms · kernels fp16 | 0.727 ms · kernels fp16 | 1.02 ms · kernels fp16 | 1.47 ms · kernels fp16 | 0.654 ms · kernels fp16 |
-| [`pe-core-b16-224`](models/features.md#perception_encoder) | – | 16.7 ms · kernels fp16 | 15.2 ms · portable fp16 | 1.91 ms · kernels fp16 | – | – | – | – |
-| [`pe-core-g14-448`](models/features.md#perception_encoder) | – | 313 ms · kernels fp16 | 250 ms · portable fp16 | 29.8 ms · kernels fp16 | – | – | – | – |
-| [`pe-core-l14-336`](models/features.md#perception_encoder) | – | 58.5 ms · kernels fp16 | 57.3 ms · portable fp16 | 6.84 ms · kernels fp16 | – | – | – | – |
-| [`pe-core-s16-384`](models/features.md#perception_encoder) | – | 8.80 ms · kernels fp16 | 6.67 ms · portable fp16 | 8.55 ms · portable fp16 | – | – | – | – |
-| [`pe-core-t16-384`](models/features.md#perception_encoder) | – | 7.43 ms · portable fp32 | 3.85 ms · portable fp16 | 0.982 ms · kernels fp16 | – | – | – | – |
-| [`pe-spatial-b16-512`](models/features.md#perception_encoder) | – | 16.0 ms · kernels fp16 | 14.8 ms · portable fp16 | 1.87 ms · kernels fp16 | – | – | – | – |
-| [`pe-spatial-g14-448`](models/features.md#perception_encoder) | – | 376 ms · portable fp32 | 249 ms · portable fp16 | 29.7 ms · kernels fp16 | – | – | – | – |
-| [`pe-spatial-l14-448`](models/features.md#perception_encoder) | – | 69.8 ms · kernels fp16 | 56.6 ms · portable fp16 | 6.57 ms · kernels fp16 | – | – | – | – |
-| [`pe-spatial-s16-512`](models/features.md#perception_encoder) | – | 8.97 ms · kernels fp16 | 6.42 ms · portable fp16 | 1.16 ms · kernels fp16 | – | – | – | – |
-| [`pe-spatial-t16-512`](models/features.md#perception_encoder) | – | 6.21 ms · kernels fp16 | 4.00 ms · portable fp16 | 8.24 ms · portable fp16 | – | – | – | – |
-| [`siglip2-b16-256`](models/features.md#siglip2) | – | 16.9 ms · portable fp16 | 14.9 ms · portable fp16 | 1.92 ms · kernels fp16 | – | – | – | – |
-| [`siglip2-b16-512`](models/features.md#siglip2) | – | 16.5 ms · portable fp16 | 14.5 ms · portable fp16 | 1.88 ms · kernels fp16 | – | – | – | – |
-| [`siglip2-g16-256`](models/features.md#siglip2) | – | 148 ms · portable fp16 | 155 ms · portable fp16 | 17.3 ms · portable fp16 | – | – | – | – |
-| [`siglip2-g16-384`](models/features.md#siglip2) | – | 143 ms · portable fp16 | 155 ms · portable fp16 | 17.3 ms · portable fp16 | – | – | – | – |
-| [`siglip2-l16-256`](models/features.md#siglip2) | – | 45.9 ms · portable fp16 | 45.2 ms · portable fp16 | 5.28 ms · kernels fp16 | – | – | – | – |
-| [`siglip2-l16-512`](models/features.md#siglip2) | – | 45.6 ms · portable fp16 | 46.9 ms · portable fp16 | 5.23 ms · kernels fp16 | – | – | – | – |
-| [`siglip2-so400m14-224`](models/features.md#siglip2) | – | 70.2 ms · portable fp16 | 63.9 ms · portable fp16 | 7.13 ms · kernels fp16 | – | – | – | – |
-| [`siglip2-so400m14-378`](models/features.md#siglip2) | – | 68.9 ms · portable fp16 | 64.6 ms · portable fp16 | 10.4 ms · portable fp16 | – | – | – | – |
-| [`siglip2-so400m16-256`](models/features.md#siglip2) | – | 59.0 ms · portable fp16 | 64.1 ms · portable fp16 | 6.84 ms · kernels fp16 | – | – | – | – |
-| [`siglip2-so400m16-512`](models/features.md#siglip2) | – | 57.2 ms · portable fp16 | 63.9 ms · portable fp16 | 10.2 ms · portable fp16 | – | – | – | – |
-| [`tipsv2-b14`](models/features.md#tipsv2) | – | 24.0 ms · portable fp16 | 18.0 ms · portable fp16 | 1.99 ms · kernels fp16 | – | – | – | – |
-| [`tipsv2-l14`](models/features.md#tipsv2) | – | 61.7 ms · portable fp16 | 55.4 ms · portable fp16 | 6.24 ms · kernels fp16 | – | – | – | – |
+| [`pe-core-b16-224`](models/features.md#perception_encoder) | – | 16.7 ms · kernels fp16 | 15.2 ms · portable fp16 | 1.91 ms · kernels fp16 | 1.20 ms · kernels fp16 | – | – | – |
+| [`pe-core-g14-448`](models/features.md#perception_encoder) | – | 313 ms · kernels fp16 | 250 ms · portable fp16 | 29.8 ms · kernels fp16 | 9.29 ms · kernels fp16 | – | – | – |
+| [`pe-core-l14-336`](models/features.md#perception_encoder) | – | 58.5 ms · kernels fp16 | 57.3 ms · portable fp16 | 6.84 ms · kernels fp16 | 2.66 ms · kernels fp16 | – | – | – |
+| [`pe-core-s16-384`](models/features.md#perception_encoder) | – | 8.80 ms · kernels fp16 | 6.67 ms · portable fp16 | 8.55 ms · portable fp16 | 6.14 ms · portable fp16 | – | – | – |
+| [`pe-core-t16-384`](models/features.md#perception_encoder) | – | 7.43 ms · portable fp32 | 3.85 ms · portable fp16 | 0.982 ms · kernels fp16 | 0.757 ms · kernels fp16 | – | – | – |
+| [`pe-spatial-b16-512`](models/features.md#perception_encoder) | – | 16.0 ms · kernels fp16 | 14.8 ms · portable fp16 | 1.87 ms · kernels fp16 | 1.15 ms · kernels fp16 | – | – | – |
+| [`pe-spatial-g14-448`](models/features.md#perception_encoder) | – | 376 ms · portable fp32 | 249 ms · portable fp16 | 29.7 ms · kernels fp16 | 9.13 ms · kernels fp16 | – | – | – |
+| [`pe-spatial-l14-448`](models/features.md#perception_encoder) | – | 69.8 ms · kernels fp16 | 56.6 ms · portable fp16 | 6.57 ms · kernels fp16 | 2.61 ms · kernels fp16 | – | – | – |
+| [`pe-spatial-s16-512`](models/features.md#perception_encoder) | – | 8.97 ms · kernels fp16 | 6.42 ms · portable fp16 | 1.16 ms · kernels fp16 | 0.839 ms · kernels fp16 | – | – | – |
+| [`pe-spatial-t16-512`](models/features.md#perception_encoder) | – | 6.21 ms · kernels fp16 | 4.00 ms · portable fp16 | 8.24 ms · portable fp16 | 5.62 ms · portable fp16 | – | – | – |
+| [`siglip2-b16-256`](models/features.md#siglip2) | – | 16.9 ms · portable fp16 | 14.9 ms · portable fp16 | 1.92 ms · kernels fp16 | 1.18 ms · kernels fp16 | – | – | – |
+| [`siglip2-b16-512`](models/features.md#siglip2) | – | 16.5 ms · portable fp16 | 14.5 ms · portable fp16 | 1.88 ms · kernels fp16 | 1.19 ms · kernels fp16 | – | – | – |
+| [`siglip2-g16-256`](models/features.md#siglip2) | – | 148 ms · portable fp16 | 155 ms · portable fp16 | 17.3 ms · portable fp16 | 11.5 ms · portable fp16 | – | – | – |
+| [`siglip2-g16-384`](models/features.md#siglip2) | – | 143 ms · portable fp16 | 155 ms · portable fp16 | 17.3 ms · portable fp16 | 13.5 ms · portable fp16 | – | – | – |
+| [`siglip2-l16-256`](models/features.md#siglip2) | – | 45.9 ms · portable fp16 | 45.2 ms · portable fp16 | 5.28 ms · kernels fp16 | 2.35 ms · kernels fp16 | – | – | – |
+| [`siglip2-l16-512`](models/features.md#siglip2) | – | 45.6 ms · portable fp16 | 46.9 ms · portable fp16 | 5.23 ms · kernels fp16 | 2.35 ms · kernels fp16 | – | – | – |
+| [`siglip2-so400m14-224`](models/features.md#siglip2) | – | 70.2 ms · portable fp16 | 63.9 ms · portable fp16 | 7.13 ms · kernels fp16 | 2.80 ms · kernels fp16 | – | – | – |
+| [`siglip2-so400m14-378`](models/features.md#siglip2) | – | 68.9 ms · portable fp16 | 64.6 ms · portable fp16 | 10.4 ms · portable fp16 | 8.00 ms · portable fp16 | – | – | – |
+| [`siglip2-so400m16-256`](models/features.md#siglip2) | – | 59.0 ms · portable fp16 | 64.1 ms · portable fp16 | 6.84 ms · kernels fp16 | 2.79 ms · kernels fp16 | – | – | – |
+| [`siglip2-so400m16-512`](models/features.md#siglip2) | – | 57.2 ms · portable fp16 | 63.9 ms · portable fp16 | 10.2 ms · portable fp16 | 8.11 ms · portable fp16 | – | – | – |
+| [`tipsv2-b14`](models/features.md#tipsv2) | – | 24.0 ms · portable fp16 | 18.0 ms · portable fp16 | 1.99 ms · kernels fp16 | 1.14 ms · kernels fp16 | – | – | – |
+| [`tipsv2-l14`](models/features.md#tipsv2) | – | 61.7 ms · portable fp16 | 55.4 ms · portable fp16 | 6.24 ms · kernels fp16 | 2.42 ms · kernels fp16 | – | – | – |
 
 #### Retrieval, 480x640
 
-| model | RTX 5060 Ti 16 GB | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 |
-|---|---|---|---|---|
-| [`boq-dinov2`](models/retrieval.md#boq) | – | 48.2 ms · portable fp16 | 35.3 ms · portable fp16 | 7.69 ms · portable fp16 |
-| [`lvface-b`](models/retrieval.md#lvface) | 6.47 ms · portable fp16 | – | 13.9 ms · portable fp16 | – |
-| [`lvface-s`](models/retrieval.md#lvface) | 4.05 ms · portable fp16 | – | 8.70 ms · portable fp16 | – |
-| [`lvface-t`](models/retrieval.md#lvface) | 3.93 ms · portable fp16 | – | 5.74 ms · portable fp16 | – |
-| [`megaloc`](models/retrieval.md#megaloc) | – | 45.2 ms · portable fp16 | 34.5 ms · portable fp16 | 8.71 ms · portable fp16 |
+| model | RTX 5060 Ti 16 GB | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 | NVIDIA L40S |
+|---|---|---|---|---|---|
+| [`boq-dinov2`](models/retrieval.md#boq) | – | 48.2 ms · portable fp16 | 35.3 ms · portable fp16 | 7.69 ms · portable fp16 | 5.46 ms · portable fp16 |
+| [`lvface-b`](models/retrieval.md#lvface) | 6.47 ms · portable fp16 | – | 13.9 ms · portable fp16 | – | – |
+| [`lvface-s`](models/retrieval.md#lvface) | 4.05 ms · portable fp16 | – | 8.70 ms · portable fp16 | – | – |
+| [`lvface-t`](models/retrieval.md#lvface) | 3.93 ms · portable fp16 | – | 5.74 ms · portable fp16 | – | – |
+| [`megaloc`](models/retrieval.md#megaloc) | – | 45.2 ms · portable fp16 | 34.5 ms · portable fp16 | 8.71 ms · portable fp16 | 5.91 ms · portable fp16 |
 
 #### Calibration, 1080x1920
 
-| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 |
-|---|---|---|---|
-| [`anycalib-pinhole`](models/calibration.md#anycalib) | 266 ms · portable fp32 | 291 ms · portable fp16 | 47.7 ms · portable fp16 |
-| [`geocalib-pinhole`](models/calibration.md#geocalib) | 427 ms · portable fp16 | 286 ms · portable fp16 | 76.6 ms · portable fp16 |
+| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 | NVIDIA L40S |
+|---|---|---|---|---|
+| [`anycalib-pinhole`](models/calibration.md#anycalib) | 266 ms · portable fp32 | 291 ms · portable fp16 | 47.7 ms · portable fp16 | 33.5 ms · portable fp16 |
+| [`geocalib-pinhole`](models/calibration.md#geocalib) | 427 ms · portable fp16 | 286 ms · portable fp16 | 76.6 ms · portable fp16 | 56.0 ms · portable fp16 |
 
 #### Flow, 1080x1920
 
-| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 |
-|---|---|---|---|
-| [`flowformer-small-chairs`](models/flow.md#flowformer) | 17074 ms · portable fp16 | 11994 ms · portable fp16 | 2137 ms · kernels fp32 |
-| [`flowformer-small-sintel`](models/flow.md#flowformer) | 17045 ms · portable fp16 | 12003 ms · portable fp16 | 2137 ms · kernels fp32 |
-| [`flowformer-small-things`](models/flow.md#flowformer) | 17023 ms · portable fp16 | 12001 ms · portable fp16 | 2127 ms · kernels fp32 |
-| [`flowseek-t`](models/flow.md#flowseek) | 2756 ms · portable fp16 | 1280 ms · portable fp16 | 309 ms · kernels fp16 |
-| [`flowseek-t-things`](models/flow.md#flowseek) | 2703 ms · portable fp32 | 1280 ms · portable fp16 | 305 ms · kernels fp16 |
-| [`flowseek-t-things-notartan`](models/flow.md#flowseek) | 2694 ms · portable fp32 | 1281 ms · portable fp16 | 308 ms · kernels fp16 |
-| [`gmflow-scale1-mixdata`](models/flow.md#gmflow) | 2904 ms · portable fp16 | 1827 ms · portable fp16 | 343 ms · kernels fp16 |
-| [`gmflow-scale1-things`](models/flow.md#gmflow) | 2756 ms · portable fp16 | 1690 ms · portable fp16 | 347 ms · kernels fp16 |
-| [`gmflow-scale2-mixdata`](models/flow.md#gmflow) | 6039 ms · portable fp16 | 3600 ms · portable fp16 | 773 ms · kernels fp16 |
-| [`gmflow-scale2-regrefine6-kitti`](models/flow.md#gmflow) | 10998 ms · portable fp16 | 4596 ms · portable fp16 | 1156 ms · kernels fp16 |
-| [`gmflow-scale2-regrefine6-mixdata`](models/flow.md#gmflow) | 11156 ms · portable fp16 | 4563 ms · portable fp16 | 1154 ms · kernels fp16 |
-| [`gmflow-scale2-regrefine6-sintelft`](models/flow.md#gmflow) | 10867 ms · portable fp16 | 4569 ms · portable fp16 | 1154 ms · kernels fp16 |
-| [`gmflow-scale2-regrefine6-things`](models/flow.md#gmflow) | 11300 ms · portable fp16 | 4616 ms · portable fp16 | 1150 ms · kernels fp16 |
-| [`gmflow-scale2-sintel`](models/flow.md#gmflow) | 5725 ms · portable fp16 | 3509 ms · portable fp16 | 766 ms · kernels fp16 |
-| [`gmflow-scale2-things`](models/flow.md#gmflow) | 5982 ms · portable fp16 | 3540 ms · portable fp16 | 764 ms · kernels fp16 |
-| [`megaflow`](models/flow.md#megaflow) | 11141 ms · portable fp16 | 5841 ms · portable fp16 | 1055 ms · kernels fp16 |
-| [`memflow`](models/flow.md#memflow) | 10016 ms · portable fp32 | 5579 ms · portable fp16 | 720 ms · kernels fp16 |
-| [`memflow-kitti`](models/flow.md#memflow) | 9826 ms · portable fp32 | 5576 ms · portable fp16 | 710 ms · kernels fp16 |
-| [`memflow-sintel`](models/flow.md#memflow) | 10075 ms · portable fp32 | 5606 ms · portable fp16 | 720 ms · kernels fp16 |
-| [`memfof`](models/flow.md#memfof) | 3054 ms · portable fp32 | 2983 ms · portable fp16 | 384 ms · kernels fp16 |
-| [`memfof-kitti`](models/flow.md#memfof) | OOM | 14923 ms · portable fp16 | 1737 ms · kernels fp16 |
-| [`memfof-sintel`](models/flow.md#memfof) | OOM | 14816 ms · portable fp16 | 1736 ms · kernels fp16 |
-| [`memfof-spring`](models/flow.md#memfof) | 3060 ms · portable fp32 | 2983 ms · portable fp16 | 384 ms · kernels fp16 |
-| [`neuflow-v2`](models/flow.md#neuflow_v2) | 702 ms · portable fp16 | 413 ms · portable fp16 | 61.1 ms · kernels fp16 |
-| [`neuflow-v2-sintel`](models/flow.md#neuflow_v2) | 721 ms · portable fp16 | 411 ms · portable fp16 | 60.5 ms · kernels fp16 |
-| [`neuflow-v2-things`](models/flow.md#neuflow_v2) | 739 ms · portable fp16 | 411 ms · portable fp16 | 61.1 ms · kernels fp16 |
-| [`raft-large`](models/flow.md#raft) | 1351 ms · kernels fp16 | 916 ms · portable fp16 | 156 ms · kernels fp16 |
-| [`raft-large-kitti`](models/flow.md#raft) | 1349 ms · kernels fp16 | 913 ms · portable fp16 | 152 ms · kernels fp16 |
-| [`raft-large-things`](models/flow.md#raft) | 1348 ms · kernels fp16 | 916 ms · portable fp16 | 152 ms · kernels fp16 |
-| [`raft-small`](models/flow.md#raft) | 386 ms · kernels fp16 | 294 ms · portable fp16 | 63.6 ms · kernels fp16 |
-| [`recover-cx`](models/flow.md#recover) | 853 ms · portable fp16 | 721 ms · portable fp16 | 119 ms · kernels fp16 |
-| [`recover-mn`](models/flow.md#recover) | 347 ms · portable fp16 | 259 ms · portable fp16 | 49.3 ms · kernels fp16 |
-| [`recover-rn`](models/flow.md#recover) | 405 ms · portable fp16 | 411 ms · portable fp16 | 59.1 ms · kernels fp16 |
-| [`sea-raft-m`](models/flow.md#sea_raft) | 1220 ms · kernels fp16 | 928 ms · portable fp16 | 111 ms · kernels fp16 |
-| [`sea-raft-m-kitti`](models/flow.md#sea_raft) | 1222 ms · kernels fp16 | 928 ms · portable fp16 | 119 ms · kernels fp16 |
-| [`sea-raft-m-spring`](models/flow.md#sea_raft) | 340 ms · kernels fp16 | 265 ms · portable fp16 | 31.1 ms · kernels fp16 |
-| [`sea-raft-m-things`](models/flow.md#sea_raft) | 1221 ms · kernels fp16 | 928 ms · portable fp16 | 119 ms · kernels fp16 |
-| [`sea-raft-s`](models/flow.md#sea_raft) | 833 ms · kernels fp16 | 617 ms · portable fp16 | 83.5 ms · kernels fp16 |
-| [`sea-raft-s-kitti`](models/flow.md#sea_raft) | 831 ms · kernels fp16 | 621 ms · portable fp16 | 83.7 ms · kernels fp16 |
-| [`sea-raft-s-spring`](models/flow.md#sea_raft) | 233 ms · kernels fp16 | 167 ms · portable fp16 | 22.7 ms · kernels fp16 |
-| [`waft-a1`](models/flow.md#waft) | 7168 ms · portable fp16 | 5377 ms · portable fp16 | 582 ms · kernels fp16 |
-| [`waft-a1-kitti`](models/flow.md#waft) | 7384 ms · portable fp16 | 5364 ms · portable fp16 | 568 ms · kernels fp16 |
-| [`waft-a1-sintel`](models/flow.md#waft) | 7430 ms · portable fp16 | 5366 ms · portable fp16 | 575 ms · kernels fp16 |
+| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 | NVIDIA L40S |
+|---|---|---|---|---|
+| [`flowformer-small-chairs`](models/flow.md#flowformer) | 17074 ms · portable fp16 | 11994 ms · portable fp16 | 2137 ms · kernels fp32 | 658 ms · kernels fp32 |
+| [`flowformer-small-sintel`](models/flow.md#flowformer) | 17045 ms · portable fp16 | 12003 ms · portable fp16 | 2137 ms · kernels fp32 | 661 ms · kernels fp32 |
+| [`flowformer-small-things`](models/flow.md#flowformer) | 17023 ms · portable fp16 | 12001 ms · portable fp16 | 2127 ms · kernels fp32 | 655 ms · kernels fp32 |
+| [`flowseek-t`](models/flow.md#flowseek) | 2756 ms · portable fp16 | 1280 ms · portable fp16 | 309 ms · kernels fp16 | 87.8 ms · kernels fp16 |
+| [`flowseek-t-things`](models/flow.md#flowseek) | 2703 ms · portable fp32 | 1280 ms · portable fp16 | 305 ms · kernels fp16 | 87.0 ms · kernels fp16 |
+| [`flowseek-t-things-notartan`](models/flow.md#flowseek) | 2694 ms · portable fp32 | 1281 ms · portable fp16 | 308 ms · kernels fp16 | 87.2 ms · kernels fp16 |
+| [`gmflow-scale1-mixdata`](models/flow.md#gmflow) | 2904 ms · portable fp16 | 1827 ms · portable fp16 | 343 ms · kernels fp16 | 101 ms · kernels fp16 |
+| [`gmflow-scale1-things`](models/flow.md#gmflow) | 2756 ms · portable fp16 | 1690 ms · portable fp16 | 347 ms · kernels fp16 | 101 ms · kernels fp16 |
+| [`gmflow-scale2-mixdata`](models/flow.md#gmflow) | 6039 ms · portable fp16 | 3600 ms · portable fp16 | 773 ms · kernels fp16 | 219 ms · kernels fp16 |
+| [`gmflow-scale2-regrefine6-kitti`](models/flow.md#gmflow) | 10998 ms · portable fp16 | 4596 ms · portable fp16 | 1156 ms · kernels fp16 | 340 ms · kernels fp16 |
+| [`gmflow-scale2-regrefine6-mixdata`](models/flow.md#gmflow) | 11156 ms · portable fp16 | 4563 ms · portable fp16 | 1154 ms · kernels fp16 | 340 ms · kernels fp16 |
+| [`gmflow-scale2-regrefine6-sintelft`](models/flow.md#gmflow) | 10867 ms · portable fp16 | 4569 ms · portable fp16 | 1154 ms · kernels fp16 | 342 ms · kernels fp16 |
+| [`gmflow-scale2-regrefine6-things`](models/flow.md#gmflow) | 11300 ms · portable fp16 | 4616 ms · portable fp16 | 1150 ms · kernels fp16 | 343 ms · kernels fp16 |
+| [`gmflow-scale2-sintel`](models/flow.md#gmflow) | 5725 ms · portable fp16 | 3509 ms · portable fp16 | 766 ms · kernels fp16 | 222 ms · kernels fp16 |
+| [`gmflow-scale2-things`](models/flow.md#gmflow) | 5982 ms · portable fp16 | 3540 ms · portable fp16 | 764 ms · kernels fp16 | 221 ms · kernels fp16 |
+| [`megaflow`](models/flow.md#megaflow) | 11141 ms · portable fp16 | 5841 ms · portable fp16 | 1055 ms · kernels fp16 | 291 ms · kernels fp16 |
+| [`memflow`](models/flow.md#memflow) | 10016 ms · portable fp32 | 5579 ms · portable fp16 | 720 ms · kernels fp16 | 198 ms · kernels fp16 |
+| [`memflow-kitti`](models/flow.md#memflow) | 9826 ms · portable fp32 | 5576 ms · portable fp16 | 710 ms · kernels fp16 | 193 ms · kernels fp16 |
+| [`memflow-sintel`](models/flow.md#memflow) | 10075 ms · portable fp32 | 5606 ms · portable fp16 | 720 ms · kernels fp16 | 194 ms · kernels fp16 |
+| [`memfof`](models/flow.md#memfof) | 3054 ms · portable fp32 | 2983 ms · portable fp16 | 384 ms · kernels fp16 | 102 ms · kernels fp16 |
+| [`memfof-kitti`](models/flow.md#memfof) | OOM | 14923 ms · portable fp16 | 1737 ms · kernels fp16 | 468 ms · kernels fp16 |
+| [`memfof-sintel`](models/flow.md#memfof) | OOM | 14816 ms · portable fp16 | 1736 ms · kernels fp16 | 475 ms · kernels fp16 |
+| [`memfof-spring`](models/flow.md#memfof) | 3060 ms · portable fp32 | 2983 ms · portable fp16 | 384 ms · kernels fp16 | 102 ms · kernels fp16 |
+| [`neuflow-v2`](models/flow.md#neuflow_v2) | 702 ms · portable fp16 | 413 ms · portable fp16 | 61.1 ms · kernels fp16 | 17.7 ms · kernels fp16 |
+| [`neuflow-v2-sintel`](models/flow.md#neuflow_v2) | 721 ms · portable fp16 | 411 ms · portable fp16 | 60.5 ms · kernels fp16 | 17.8 ms · kernels fp16 |
+| [`neuflow-v2-things`](models/flow.md#neuflow_v2) | 739 ms · portable fp16 | 411 ms · portable fp16 | 61.1 ms · kernels fp16 | 17.8 ms · kernels fp16 |
+| [`raft-large`](models/flow.md#raft) | 1351 ms · kernels fp16 | 916 ms · portable fp16 | 156 ms · kernels fp16 | 45.3 ms · kernels fp16 |
+| [`raft-large-kitti`](models/flow.md#raft) | 1349 ms · kernels fp16 | 913 ms · portable fp16 | 152 ms · kernels fp16 | 45.6 ms · kernels fp16 |
+| [`raft-large-things`](models/flow.md#raft) | 1348 ms · kernels fp16 | 916 ms · portable fp16 | 152 ms · kernels fp16 | 45.9 ms · kernels fp16 |
+| [`raft-small`](models/flow.md#raft) | 386 ms · kernels fp16 | 294 ms · portable fp16 | 63.6 ms · kernels fp16 | 24.3 ms · kernels fp16 |
+| [`recover-cx`](models/flow.md#recover) | 853 ms · portable fp16 | 721 ms · portable fp16 | 119 ms · kernels fp16 | 31.0 ms · kernels fp16 |
+| [`recover-mn`](models/flow.md#recover) | 347 ms · portable fp16 | 259 ms · portable fp16 | 49.3 ms · kernels fp16 | 13.6 ms · kernels fp16 |
+| [`recover-rn`](models/flow.md#recover) | 405 ms · portable fp16 | 411 ms · portable fp16 | 59.1 ms · kernels fp16 | 14.6 ms · kernels fp16 |
+| [`sea-raft-m`](models/flow.md#sea_raft) | 1220 ms · kernels fp16 | 928 ms · portable fp16 | 111 ms · kernels fp16 | 33.7 ms · kernels fp16 |
+| [`sea-raft-m-kitti`](models/flow.md#sea_raft) | 1222 ms · kernels fp16 | 928 ms · portable fp16 | 119 ms · kernels fp16 | 34.0 ms · kernels fp16 |
+| [`sea-raft-m-spring`](models/flow.md#sea_raft) | 340 ms · kernels fp16 | 265 ms · portable fp16 | 31.1 ms · kernels fp16 | 9.64 ms · kernels fp16 |
+| [`sea-raft-m-things`](models/flow.md#sea_raft) | 1221 ms · kernels fp16 | 928 ms · portable fp16 | 119 ms · kernels fp16 | 33.7 ms · kernels fp16 |
+| [`sea-raft-s`](models/flow.md#sea_raft) | 833 ms · kernels fp16 | 617 ms · portable fp16 | 83.5 ms · kernels fp16 | 24.1 ms · kernels fp16 |
+| [`sea-raft-s-kitti`](models/flow.md#sea_raft) | 831 ms · kernels fp16 | 621 ms · portable fp16 | 83.7 ms · kernels fp16 | 24.2 ms · kernels fp16 |
+| [`sea-raft-s-spring`](models/flow.md#sea_raft) | 233 ms · kernels fp16 | 167 ms · portable fp16 | 22.7 ms · kernels fp16 | 7.17 ms · kernels fp16 |
+| [`waft-a1`](models/flow.md#waft) | 7168 ms · portable fp16 | 5377 ms · portable fp16 | 582 ms · kernels fp16 | 161 ms · kernels fp16 |
+| [`waft-a1-kitti`](models/flow.md#waft) | 7384 ms · portable fp16 | 5364 ms · portable fp16 | 568 ms · kernels fp16 | 162 ms · kernels fp16 |
+| [`waft-a1-sintel`](models/flow.md#waft) | 7430 ms · portable fp16 | 5366 ms · portable fp16 | 575 ms · kernels fp16 | 162 ms · kernels fp16 |
 
 #### Matching, 768x1024
 
-| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 |
-|---|---|---|---|
-| [`aliked-flexglue`](models/matching.md#flexglue) | 1069 ms · portable fp16 | 877 ms · portable fp16 | 127 ms · kernels fp16 |
-| [`aliked-lightglue`](models/matching.md#lightglue) | 206 ms · portable fp32 | 101 ms · portable fp32 | 31.6 ms · kernels fp16 |
-| [`dedode-v2-b`](models/matching.md#dedode) | 1464 ms · portable fp32 | 1352 ms · portable fp16 | 313 ms · portable fp16 |
-| [`dedode-v2-g`](models/matching.md#dedode) | 3767 ms · portable fp32 | 2835 ms · portable fp16 | 461 ms · portable fp16 |
-| [`disk-lightglue`](models/matching.md#lightglue) | 1994 ms · portable fp32 | 305 ms · portable fp16 | 67.0 ms · kernels fp16 |
-| [`loftr-indoor`](models/matching.md#loftr) | 701 ms · portable fp16 | 485 ms · portable fp16 | 146 ms · portable fp16 |
-| [`loftr-outdoor`](models/matching.md#loftr) | 723 ms · portable fp16 | 478 ms · portable fp16 | 123 ms · kernels fp16 |
-| [`loma-b`](models/matching.md#loma) | 3041 ms · portable fp32 | 2375 ms · portable fp16 | 305 ms · kernels fp16 |
-| [`loma-b128`](models/matching.md#loma) | 1065 ms · portable fp32 | 990 ms · portable fp16 | 151 ms · kernels fp16 |
-| [`loma-b64`](models/matching.md#loma) | 917 ms · portable fp32 | 830 ms · portable fp16 | 136 ms · kernels fp16 |
-| [`loma-g`](models/matching.md#loma) | 3628 ms · portable fp32 | 3201 ms · portable fp16 | 359 ms · kernels fp16 |
-| [`loma-l`](models/matching.md#loma) | 3178 ms · portable fp32 | 2793 ms · portable fp16 | 315 ms · kernels fp16 |
-| [`loma-r`](models/matching.md#loma) | 3076 ms · portable fp32 | 2401 ms · portable fp16 | 304 ms · kernels fp16 |
-| [`romav1`](models/matching.md#romav1) | 3050 ms · portable fp32 | 1528 ms · portable fp16 | 252 ms · kernels fp16 |
-| [`romav2`](models/matching.md#romav2) | 3981 ms · kernels fp32 | 3368 ms · kernels fp16 | 397 ms · kernels bf16 |
-| [`xfeat`](models/matching.md#xfeat) | 41.7 ms · portable fp32 | 29.9 ms · portable fp32 | 14.2 ms · kernels fp32 |
-| [`xfeat-lighterglue`](models/matching.md#xfeat) | 179 ms · portable fp32 | 135 ms · portable fp32 | 26.6 ms · kernels fp32 |
+| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 | NVIDIA L40S |
+|---|---|---|---|---|
+| [`aliked-flexglue`](models/matching.md#flexglue) | 1069 ms · portable fp16 | 877 ms · portable fp16 | 127 ms · kernels fp16 | 50.6 ms · kernels fp16 |
+| [`aliked-lightglue`](models/matching.md#lightglue) | 206 ms · portable fp32 | 101 ms · portable fp32 | 31.6 ms · kernels fp16 | 16.9 ms · kernels fp16 |
+| [`dedode-v2-b`](models/matching.md#dedode) | 1464 ms · portable fp32 | 1352 ms · portable fp16 | 313 ms · portable fp16 | 90.9 ms · portable fp16 |
+| [`dedode-v2-g`](models/matching.md#dedode) | 3767 ms · portable fp32 | 2835 ms · portable fp16 | 461 ms · portable fp16 | 127 ms · portable fp16 |
+| [`disk-lightglue`](models/matching.md#lightglue) | 1994 ms · portable fp32 | 305 ms · portable fp16 | 67.0 ms · kernels fp16 | 26.5 ms · kernels fp16 |
+| [`loftr-indoor`](models/matching.md#loftr) | 701 ms · portable fp16 | 485 ms · portable fp16 | 146 ms · portable fp16 | 45.0 ms · portable fp16 |
+| [`loftr-outdoor`](models/matching.md#loftr) | 723 ms · portable fp16 | 478 ms · portable fp16 | 123 ms · kernels fp16 | 35.7 ms · kernels fp16 |
+| [`loma-b`](models/matching.md#loma) | 3041 ms · portable fp32 | 2375 ms · portable fp16 | 305 ms · kernels fp16 | 79.9 ms · kernels fp16 |
+| [`loma-b128`](models/matching.md#loma) | 1065 ms · portable fp32 | 990 ms · portable fp16 | 151 ms · kernels fp16 | 39.3 ms · kernels fp16 |
+| [`loma-b64`](models/matching.md#loma) | 917 ms · portable fp32 | 830 ms · portable fp16 | 136 ms · kernels fp16 | 35.4 ms · kernels fp16 |
+| [`loma-g`](models/matching.md#loma) | 3628 ms · portable fp32 | 3201 ms · portable fp16 | 359 ms · kernels fp16 | 89.8 ms · kernels fp16 |
+| [`loma-l`](models/matching.md#loma) | 3178 ms · portable fp32 | 2793 ms · portable fp16 | 315 ms · kernels fp16 | 81.2 ms · kernels fp16 |
+| [`loma-r`](models/matching.md#loma) | 3076 ms · portable fp32 | 2401 ms · portable fp16 | 304 ms · kernels fp16 | 79.3 ms · kernels fp16 |
+| [`romav1`](models/matching.md#romav1) | 3050 ms · portable fp32 | 1528 ms · portable fp16 | 252 ms · kernels fp16 | 68.2 ms · kernels fp16 |
+| [`romav2`](models/matching.md#romav2) | 3981 ms · kernels fp32 | 3368 ms · kernels fp16 | 397 ms · kernels bf16 | 121 ms · kernels bf16 |
+| [`xfeat`](models/matching.md#xfeat) | 41.7 ms · portable fp32 | 29.9 ms · portable fp32 | 14.2 ms · kernels fp32 | 9.65 ms · kernels fp32 |
+| [`xfeat-lighterglue`](models/matching.md#xfeat) | 179 ms · portable fp32 | 135 ms · portable fp32 | 26.6 ms · kernels fp32 | 23.5 ms · kernels fp32 |
 
 #### Tracking, 480x854
 
-| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 |
-|---|---|---|---|
-| [`alltracker`](models/tracking.md#alltracker) | 3067 ms · portable fp16 | 1509 ms · portable fp16 | 338 ms · kernels fp16 |
-| [`alltracker-tiny`](models/tracking.md#alltracker) | 2743 ms · portable fp16 | 1336 ms · portable fp16 | 407 ms · portable fp16 |
-| [`bootstapir`](models/tracking.md#tapir) | 1704 ms · portable fp32 | 1186 ms · portable fp16 | 227 ms · kernels fp16 |
-| [`cotracker3-offline`](models/tracking.md#cotracker) | 1528 ms · portable fp32 | 1171 ms · portable fp16 | 201 ms · portable fp16 |
-| [`cotracker3-online`](models/tracking.md#cotracker) | 1829 ms · portable fp32 | 1264 ms · portable fp16 | 222 ms · portable fp16 |
-| [`locotrack-b`](models/tracking.md#locotrack) | 1786 ms · portable fp32 | 762 ms · portable fp16 | 130 ms · kernels fp16 |
-| [`locotrack-s`](models/tracking.md#locotrack) | 1781 ms · portable fp32 | 550 ms · portable fp16 | 103 ms · kernels fp16 |
-| [`tapir`](models/tracking.md#tapir) | 1356 ms · portable fp32 | 970 ms · portable fp16 | 168 ms · kernels fp16 |
-| [`tapnext`](models/tracking.md#tapnext) | 5855 ms · portable fp32 | 3568 ms · portable fp16 | 674 ms · portable fp16 |
-| [`tapnext-pp`](models/tracking.md#tapnext) | 5610 ms · portable fp32 | 3581 ms · portable fp16 | 700 ms · portable fp16 |
-| [`track-on-r`](models/tracking.md#track_on) | 8274 ms · portable fp32 | 2865 ms · portable fp16 | 1125 ms · kernels fp16 |
-| [`track-on2`](models/tracking.md#track_on) | 8370 ms · portable fp32 | 2865 ms · portable fp16 | 1140 ms · kernels fp16 |
+| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 | NVIDIA L40S |
+|---|---|---|---|---|
+| [`alltracker`](models/tracking.md#alltracker) | 3067 ms · portable fp16 | 1509 ms · portable fp16 | 338 ms · kernels fp16 | 83.9 ms · kernels fp16 |
+| [`alltracker-tiny`](models/tracking.md#alltracker) | 2743 ms · portable fp16 | 1336 ms · portable fp16 | 407 ms · portable fp16 | 108 ms · portable fp16 |
+| [`bootstapir`](models/tracking.md#tapir) | 1704 ms · portable fp32 | 1186 ms · portable fp16 | 227 ms · kernels fp16 | 88.1 ms · kernels fp16 |
+| [`cotracker3-offline`](models/tracking.md#cotracker) | 1528 ms · portable fp32 | 1171 ms · portable fp16 | 201 ms · portable fp16 | 61.2 ms · portable fp16 |
+| [`cotracker3-online`](models/tracking.md#cotracker) | 1829 ms · portable fp32 | 1264 ms · portable fp16 | 222 ms · portable fp16 | 111 ms · portable fp16 |
+| [`locotrack-b`](models/tracking.md#locotrack) | 1786 ms · portable fp32 | 762 ms · portable fp16 | 130 ms · kernels fp16 | 73.9 ms · kernels fp16 |
+| [`locotrack-s`](models/tracking.md#locotrack) | 1781 ms · portable fp32 | 550 ms · portable fp16 | 103 ms · kernels fp16 | 64.0 ms · kernels fp16 |
+| [`tapir`](models/tracking.md#tapir) | 1356 ms · portable fp32 | 970 ms · portable fp16 | 168 ms · kernels fp16 | 84.9 ms · kernels fp16 |
+| [`tapnext`](models/tracking.md#tapnext) | 5855 ms · portable fp32 | 3568 ms · portable fp16 | 674 ms · portable fp16 | 468 ms · portable fp16 |
+| [`tapnext-pp`](models/tracking.md#tapnext) | 5610 ms · portable fp32 | 3581 ms · portable fp16 | 700 ms · portable fp16 | 477 ms · portable fp16 |
+| [`track-on-r`](models/tracking.md#track_on) | 8274 ms · portable fp32 | 2865 ms · portable fp16 | 1125 ms · kernels fp16 | 340 ms · kernels fp16 |
+| [`track-on2`](models/tracking.md#track_on) | 8370 ms · portable fp32 | 2865 ms · portable fp16 | 1140 ms · kernels fp16 | 340 ms · kernels fp16 |
 
 #### Interpolation, 1080x1920
 
-| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 |
-|---|---|---|---|
-| [`ema-vfi`](models/interpolation.md#ema_vfi) | 1981 ms · portable fp16 | 1320 ms · portable fp16 | 254 ms · kernels fp16 |
-| [`ema-vfi-small`](models/interpolation.md#ema_vfi) | 556 ms · portable fp16 | 426 ms · portable fp16 | 91.4 ms · kernels fp16 |
-| [`ema-vfi-small-t`](models/interpolation.md#ema_vfi) | 513 ms · portable fp16 | 427 ms · portable fp16 | 91.3 ms · kernels fp16 |
-| [`ema-vfi-t`](models/interpolation.md#ema_vfi) | 2272 ms · portable fp16 | 1325 ms · portable fp16 | 249 ms · kernels fp16 |
-| [`film`](models/interpolation.md#film) | 4477 ms · portable fp16 | 2403 ms · portable fp16 | 360 ms · kernels fp16 |
-| [`gimm-vfi-r`](models/interpolation.md#gimm_vfi) | 17906 ms · portable fp16 | 10280 ms · portable fp16 | 1854 ms · kernels fp16 |
-| [`gimm-vfi-r-p`](models/interpolation.md#gimm_vfi) | 18002 ms · portable fp16 | 10571 ms · portable fp16 | 1858 ms · kernels fp16 |
-| [`rife-4.25`](models/interpolation.md#rife) | 106 ms · portable fp16 | 78.5 ms · portable fp16 | 26.2 ms · kernels fp16 |
-| [`rife-4.25-lite`](models/interpolation.md#rife) | 80.0 ms · portable fp16 | 63.3 ms · portable fp16 | 21.0 ms · kernels fp16 |
-| [`rife-4.26`](models/interpolation.md#rife) | 103 ms · portable fp16 | 78.3 ms · portable fp16 | 26.5 ms · kernels fp16 |
+| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 | NVIDIA L40S |
+|---|---|---|---|---|
+| [`ema-vfi`](models/interpolation.md#ema_vfi) | 1981 ms · portable fp16 | 1320 ms · portable fp16 | 254 ms · kernels fp16 | 68.7 ms · kernels fp16 |
+| [`ema-vfi-small`](models/interpolation.md#ema_vfi) | 556 ms · portable fp16 | 426 ms · portable fp16 | 91.4 ms · kernels fp16 | 26.1 ms · kernels fp16 |
+| [`ema-vfi-small-t`](models/interpolation.md#ema_vfi) | 513 ms · portable fp16 | 427 ms · portable fp16 | 91.3 ms · kernels fp16 | 26.0 ms · kernels fp16 |
+| [`ema-vfi-t`](models/interpolation.md#ema_vfi) | 2272 ms · portable fp16 | 1325 ms · portable fp16 | 249 ms · kernels fp16 | 67.9 ms · kernels fp16 |
+| [`film`](models/interpolation.md#film) | 4477 ms · portable fp16 | 2403 ms · portable fp16 | 360 ms · kernels fp16 | 98.4 ms · kernels fp16 |
+| [`gimm-vfi-r`](models/interpolation.md#gimm_vfi) | 17906 ms · portable fp16 | 10280 ms · portable fp16 | 1854 ms · kernels fp16 | 572 ms · kernels fp16 |
+| [`gimm-vfi-r-p`](models/interpolation.md#gimm_vfi) | 18002 ms · portable fp16 | 10571 ms · portable fp16 | 1858 ms · kernels fp16 | 571 ms · kernels fp16 |
+| [`rife-4.25`](models/interpolation.md#rife) | 106 ms · portable fp16 | 78.5 ms · portable fp16 | 26.2 ms · kernels fp16 | 7.58 ms · kernels fp16 |
+| [`rife-4.25-lite`](models/interpolation.md#rife) | 80.0 ms · portable fp16 | 63.3 ms · portable fp16 | 21.0 ms · kernels fp16 | 6.06 ms · kernels fp16 |
+| [`rife-4.26`](models/interpolation.md#rife) | 103 ms · portable fp16 | 78.3 ms · portable fp16 | 26.5 ms · kernels fp16 | 7.59 ms · kernels fp16 |
 
 #### Restoration, 512x512
 
-| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 |
-|---|---|---|---|
-| [`big-lama`](models/restoration.md#lama) | 214 ms · portable fp16 | 193 ms · portable fp16 | 23.1 ms · kernels fp16 |
-| [`codeformer`](models/restoration.md#codeformer) | 196 ms · portable fp16 | 224 ms · kernels fp16 | 36.5 ms · kernels fp16 |
-| [`dat-2-x4`](models/restoration.md#dat) | 9404 ms · portable fp16 | 5231 ms · portable fp16 | 1374 ms · kernels fp16 |
-| [`dat-light-x4`](models/restoration.md#dat) | 2562 ms · portable fp16 | 1031 ms · portable fp16 | 256 ms · kernels fp16 |
-| [`dat-x4`](models/restoration.md#dat) | 10512 ms · portable fp16 | 5785 ms · portable fp16 | 1608 ms · kernels fp16 |
-| [`drct-l-x4`](models/restoration.md#drct) | 12431 ms · portable fp16 | 8199 ms · portable fp16 | 1825 ms · kernels fp16 |
-| [`drct-x4`](models/restoration.md#drct) | 6277 ms · portable fp16 | 4229 ms · portable fp16 | 950 ms · kernels fp16 |
-| [`gfpgan-v1.4`](models/restoration.md#gfpgan) | 138 ms · portable fp16 | 116 ms · portable fp16 | 19.0 ms · kernels fp16 |
-| [`hat-s-x4`](models/restoration.md#hat) | 13687 ms · portable fp16 | 6491 ms · portable fp16 | 952 ms · kernels fp16 |
-| [`hat-x4`](models/restoration.md#hat) | 8044 ms · portable fp16 | 7478 ms · portable fp16 | 1329 ms · kernels fp16 |
-| [`nafnet-gopro`](models/restoration.md#nafnet) | 368 ms · portable fp16 | 202 ms · portable fp16 | 40.1 ms · kernels fp16 |
-| [`nafnet-sidd`](models/restoration.md#nafnet) | 423 ms · portable fp32 | 187 ms · portable fp16 | 33.5 ms · kernels fp16 |
-| [`real-hat-gan-x4`](models/restoration.md#hat) | 7775 ms · portable fp16 | 7445 ms · portable fp16 | 1329 ms · kernels fp16 |
-| [`realesr-general-x4v3`](models/restoration.md#compact) | 132 ms · portable fp16 | 96.3 ms · kernels fp16 | 24.2 ms · kernels fp16 |
-| [`realesrgan-x2plus`](models/restoration.md#realesrgan) | 549 ms · portable fp16 | 567 ms · kernels fp16 | 107 ms · kernels fp16 |
-| [`realesrgan-x4plus`](models/restoration.md#realesrgan) | 2066 ms · portable fp16 | 2047 ms · kernels fp16 | 599 ms · kernels fp16 |
-| [`realesrgan-x4plus-anime-6b`](models/restoration.md#realesrgan) | 664 ms · portable fp16 | 790 ms · kernels fp16 | 186 ms · kernels fp16 |
-| [`realplksr-nomoswebphoto-x4`](models/restoration.md#realplksr) | 1092 ms · portable fp16 | 904 ms · portable fp16 | 167 ms · kernels fp16 |
-| [`restormer-deblur`](models/restoration.md#restormer) | 989 ms · portable fp32 | 555 ms · portable fp16 | 194 ms · kernels fp16 |
-| [`restormer-derain`](models/restoration.md#restormer) | 988 ms · portable fp16 | 547 ms · portable fp16 | 196 ms · kernels fp16 |
-| [`restormer-sidd`](models/restoration.md#restormer) | 1112 ms · portable fp32 | 541 ms · portable fp16 | 198 ms · kernels fp16 |
-| [`seedvr2-3b`](models/restoration.md#seedvr2) | unsupported | 14023 ms · portable fp16 | 1360 ms · kernels bf16 |
-| [`seedvr2-7b`](models/restoration.md#seedvr2) | unsupported | 25365 ms · portable bf16 | 1985 ms · kernels bf16 |
-| [`span-x2`](models/restoration.md#span) | 74.0 ms · portable fp16 | 62.7 ms · kernels fp16 | 14.9 ms · kernels fp16 |
-| [`span-x4`](models/restoration.md#span) | 89.0 ms · portable fp16 | 67.3 ms · kernels fp16 | 15.7 ms · kernels fp16 |
-| [`swin2sr-x2`](models/restoration.md#swin2sr) | 4607 ms · portable fp16 | 3730 ms · portable fp16 | 1000 ms · kernels fp16 |
-| [`swin2sr-x4`](models/restoration.md#swin2sr) | 4690 ms · portable fp16 | 3966 ms · portable fp16 | 1056 ms · kernels fp16 |
-| [`swin2sr-x4-real`](models/restoration.md#swin2sr) | 4751 ms · portable fp16 | 3883 ms · portable fp16 | 1023 ms · kernels fp16 |
-| [`swinir-l-x4-real`](models/restoration.md#swinir) | 7252 ms · portable fp16 | 6640 ms · portable fp16 | 1419 ms · kernels fp16 |
-| [`swinir-m-x2`](models/restoration.md#swinir) | 3674 ms · portable fp16 | 3118 ms · portable fp16 | 738 ms · kernels fp16 |
-| [`swinir-m-x4`](models/restoration.md#swinir) | 3750 ms · portable fp16 | 3492 ms · portable fp16 | 777 ms · kernels fp16 |
-| [`swinir-m-x4-real`](models/restoration.md#swinir) | 3829 ms · portable fp16 | 3360 ms · portable fp16 | 778 ms · kernels fp16 |
-| [`uvdoc`](models/restoration.md#uvdoc) | – | 20.1 ms · portable fp16 | – |
+| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 | NVIDIA L40S |
+|---|---|---|---|---|
+| [`big-lama`](models/restoration.md#lama) | 214 ms · portable fp16 | 193 ms · portable fp16 | 23.1 ms · kernels fp16 | 8.56 ms · kernels fp16 |
+| [`codeformer`](models/restoration.md#codeformer) | 196 ms · portable fp16 | 224 ms · kernels fp16 | 36.5 ms · kernels fp16 | 10.6 ms · kernels fp16 |
+| [`dat-2-x4`](models/restoration.md#dat) | 9404 ms · portable fp16 | 5231 ms · portable fp16 | 1374 ms · kernels fp16 | 446 ms · kernels fp16 |
+| [`dat-light-x4`](models/restoration.md#dat) | 2562 ms · portable fp16 | 1031 ms · portable fp16 | 256 ms · kernels fp16 | 65.1 ms · kernels fp16 |
+| [`dat-x4`](models/restoration.md#dat) | 10512 ms · portable fp16 | 5785 ms · portable fp16 | 1608 ms · kernels fp16 | 531 ms · kernels fp16 |
+| [`drct-l-x4`](models/restoration.md#drct) | 12431 ms · portable fp16 | 8199 ms · portable fp16 | 1825 ms · kernels fp16 | 516 ms · kernels fp16 |
+| [`drct-x4`](models/restoration.md#drct) | 6277 ms · portable fp16 | 4229 ms · portable fp16 | 950 ms · kernels fp16 | 267 ms · kernels fp16 |
+| [`gfpgan-v1.4`](models/restoration.md#gfpgan) | 138 ms · portable fp16 | 116 ms · portable fp16 | 19.0 ms · kernels fp16 | 6.77 ms · kernels fp16 |
+| [`hat-s-x4`](models/restoration.md#hat) | 13687 ms · portable fp16 | 6491 ms · portable fp16 | 952 ms · kernels fp16 | 277 ms · kernels fp16 |
+| [`hat-x4`](models/restoration.md#hat) | 8044 ms · portable fp16 | 7478 ms · portable fp16 | 1329 ms · kernels fp16 | 385 ms · kernels fp16 |
+| [`nafnet-gopro`](models/restoration.md#nafnet) | 368 ms · portable fp16 | 202 ms · portable fp16 | 40.1 ms · kernels fp16 | 24.7 ms · kernels fp16 |
+| [`nafnet-sidd`](models/restoration.md#nafnet) | 423 ms · portable fp32 | 187 ms · portable fp16 | 33.5 ms · kernels fp16 | 20.9 ms · kernels fp16 |
+| [`real-hat-gan-x4`](models/restoration.md#hat) | 7775 ms · portable fp16 | 7445 ms · portable fp16 | 1329 ms · kernels fp16 | 385 ms · kernels fp16 |
+| [`realesr-general-x4v3`](models/restoration.md#compact) | 132 ms · portable fp16 | 96.3 ms · kernels fp16 | 24.2 ms · kernels fp16 | 6.03 ms · kernels fp16 |
+| [`realesrgan-x2plus`](models/restoration.md#realesrgan) | 549 ms · portable fp16 | 567 ms · kernels fp16 | 107 ms · kernels fp16 | 32.4 ms · portable fp16 |
+| [`realesrgan-x4plus`](models/restoration.md#realesrgan) | 2066 ms · portable fp16 | 2047 ms · kernels fp16 | 599 ms · kernels fp16 | 153 ms · kernels fp16 |
+| [`realesrgan-x4plus-anime-6b`](models/restoration.md#realesrgan) | 664 ms · portable fp16 | 790 ms · kernels fp16 | 186 ms · kernels fp16 | 48.0 ms · kernels fp16 |
+| [`realplksr-nomoswebphoto-x4`](models/restoration.md#realplksr) | 1092 ms · portable fp16 | 904 ms · portable fp16 | 167 ms · kernels fp16 | 41.6 ms · kernels fp16 |
+| [`restormer-deblur`](models/restoration.md#restormer) | 989 ms · portable fp32 | 555 ms · portable fp16 | 194 ms · kernels fp16 | 66.6 ms · kernels fp16 |
+| [`restormer-derain`](models/restoration.md#restormer) | 988 ms · portable fp16 | 547 ms · portable fp16 | 196 ms · kernels fp16 | 66.7 ms · kernels fp16 |
+| [`restormer-sidd`](models/restoration.md#restormer) | 1112 ms · portable fp32 | 541 ms · portable fp16 | 198 ms · kernels fp16 | 66.1 ms · kernels fp16 |
+| [`seedvr2-3b`](models/restoration.md#seedvr2) | unsupported | 14023 ms · portable fp16 | 1360 ms · kernels bf16 | 708 ms · kernels bf16 |
+| [`seedvr2-7b`](models/restoration.md#seedvr2) | unsupported | 25365 ms · portable bf16 | 1985 ms · kernels bf16 | 1406 ms · kernels bf16 |
+| [`span-x2`](models/restoration.md#span) | 74.0 ms · portable fp16 | 62.7 ms · kernels fp16 | 14.9 ms · kernels fp16 | 3.97 ms · kernels fp16 |
+| [`span-x4`](models/restoration.md#span) | 89.0 ms · portable fp16 | 67.3 ms · kernels fp16 | 15.7 ms · kernels fp16 | 4.17 ms · kernels fp16 |
+| [`swin2sr-x2`](models/restoration.md#swin2sr) | 4607 ms · portable fp16 | 3730 ms · portable fp16 | 1000 ms · kernels fp16 | 287 ms · kernels fp16 |
+| [`swin2sr-x4`](models/restoration.md#swin2sr) | 4690 ms · portable fp16 | 3966 ms · portable fp16 | 1056 ms · kernels fp16 | 301 ms · kernels fp16 |
+| [`swin2sr-x4-real`](models/restoration.md#swin2sr) | 4751 ms · portable fp16 | 3883 ms · portable fp16 | 1023 ms · kernels fp16 | 301 ms · kernels fp16 |
+| [`swinir-l-x4-real`](models/restoration.md#swinir) | 7252 ms · portable fp16 | 6640 ms · portable fp16 | 1419 ms · kernels fp16 | 406 ms · kernels fp16 |
+| [`swinir-m-x2`](models/restoration.md#swinir) | 3674 ms · portable fp16 | 3118 ms · portable fp16 | 738 ms · kernels fp16 | 221 ms · kernels fp16 |
+| [`swinir-m-x4`](models/restoration.md#swinir) | 3750 ms · portable fp16 | 3492 ms · portable fp16 | 777 ms · kernels fp16 | 233 ms · kernels fp16 |
+| [`swinir-m-x4-real`](models/restoration.md#swinir) | 3829 ms · portable fp16 | 3360 ms · portable fp16 | 778 ms · kernels fp16 | 230 ms · kernels fp16 |
+| [`uvdoc`](models/restoration.md#uvdoc) | – | 20.1 ms · portable fp16 | – | – |
 
 #### Volume, 200x200
 
-| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 |
-|---|---|---|---|
-| [`nnfoundation-cnn`](models/volume.md#nnfoundation) | 3302 ms · portable fp16 | 2164 ms · portable fp16 | 240 ms · kernels fp16 |
-| [`nninteractive`](models/volume.md#nninteractive) | 3525 ms · portable fp32 | 1854 ms · portable fp16 | 207 ms · kernels fp16 |
-| [`totalsegmentator-total`](models/volume.md#totalsegmentator) | 23070 ms · portable fp16 | 19980 ms · portable fp16 | 1904 ms · kernels fp16 |
-| [`totalsegmentator-total-3mm`](models/volume.md#totalsegmentator) | 522 ms · portable fp16 | 495 ms · portable fp16 | 91.0 ms · kernels fp16 |
+| model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX) | NVIDIA L4 | NVIDIA L40S |
+|---|---|---|---|---|
+| [`nnfoundation-cnn`](models/volume.md#nnfoundation) | 3302 ms · portable fp16 | 2164 ms · portable fp16 | 240 ms · kernels fp16 | 78.8 ms · kernels fp16 |
+| [`nninteractive`](models/volume.md#nninteractive) | 3525 ms · portable fp32 | 1854 ms · portable fp16 | 207 ms · kernels fp16 | 64.7 ms · kernels fp16 |
+| [`totalsegmentator-total`](models/volume.md#totalsegmentator) | 23070 ms · portable fp16 | 19980 ms · portable fp16 | 1904 ms · kernels fp16 | 616 ms · kernels fp16 |
+| [`totalsegmentator-total-3mm`](models/volume.md#totalsegmentator) | 522 ms · portable fp16 | 495 ms · portable fp16 | 91.0 ms · kernels fp16 | 42.4 ms · kernels fp16 |
 <!-- devices:end -->
 
 ## RTX 5060 Ti 16 GB (reference)
