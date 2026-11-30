@@ -70,11 +70,11 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `flowformer-small-chairs` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>4006<br>3951<br>fails: CUDA out of memory (requested 15.76 GiB)<br>fails: CUDA out of memory (requested 15.76 GiB) | –<br>–<br>8780 / 8960<br>8696 / 8822<br>–<br>– |
+| `flowformer-small-chairs` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>4006<br>3951<br>3498<br>fails: unsupported: the engine build needs more than the 16 GB of t | –<br>–<br>8780 / 8960<br>8696 / 8822<br>10137 / 10216<br>– |
 | `flowformer-small-chairs` | synthetic (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 352<br>303<br>338<br>326<br>250<br>202 | 3122 / 3718<br>2382 / 2970<br>744 / 838<br>740 / 838<br>2438 / 3196<br>2087 / 2138 |
-| `flowformer-small-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>4003<br>3950<br>fails: CUDA out of memory (requested 15.76 GiB)<br>fails: CUDA out of memory (requested 15.76 GiB) | –<br>–<br>8780 / 8960<br>8696 / 8822<br>–<br>– |
+| `flowformer-small-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>4003<br>3950<br>3501<br>fails: unsupported: the engine build needs more than the 16 GB of t | –<br>–<br>8780 / 8960<br>8696 / 8822<br>10137 / 10216<br>– |
 | `flowformer-small-things` | synthetic (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 352<br>303<br>337<br>322<br>250<br>202 | 3122 / 3678<br>2382 / 3010<br>1404 / 1698<br>1401 / 1698<br>2438 / 3196<br>2087 / 2138 |
-| `flowformer-small-sintel` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>4003<br>3958<br>fails: CUDA out of memory (requested 15.76 GiB)<br>fails: CUDA out of memory (requested 15.76 GiB) | –<br>–<br>8780 / 8960<br>8696 / 8822<br>–<br>– |
+| `flowformer-small-sintel` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>4003<br>3958<br>3500<br>fails: unsupported: the engine build needs more than the 16 GB of t | –<br>–<br>8780 / 8960<br>8696 / 8822<br>10137 / 10216<br>– |
 | `flowformer-small-sintel` | synthetic (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 352<br>303<br>336<br>322<br>250<br>202 | 3122 / 3718<br>2382 / 2990<br>1404 / 1698<br>1401 / 1698<br>2438 / 3196<br>2087 / 2138 |
 
 <details><summary>Details</summary>
@@ -93,8 +93,11 @@ Commercial use: yes.
 - Outputs: flow
 - Input size: any H x W >= 64, padded to a multiple of 8
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `flowformer-small-chairs` 1024x1024 (11.2 GiB peak allocated, 12.3 reserved); `flowformer-small-things` 1024x1024 (11.2 GiB peak allocated, 12.3 reserved); `flowformer-small-sintel` 1024x1024 (11.2 GiB peak allocated, 12.3 reserved)
+- `flowformer-small-chairs` 1080x1920, first call: portable + torch.compile 104 s (cold Inductor cache).
 - `flowformer-small-chairs` 375x1242, first call: portable + torch.compile 99 s (cold Inductor cache), TensorRT fp16 118 s (ONNX + engine).
+- `flowformer-small-things` 1080x1920, first call: portable + torch.compile 104 s (cold Inductor cache).
 - `flowformer-small-things` 375x1242, first call: portable + torch.compile 99 s (cold Inductor cache), TensorRT fp16 118 s (ONNX + engine).
+- `flowformer-small-sintel` 1080x1920, first call: portable + torch.compile 103 s (cold Inductor cache).
 - `flowformer-small-sintel` 375x1242, first call: portable + torch.compile 99 s (cold Inductor cache), TensorRT fp16 117 s (ONNX + engine).
 - `flowformer-small-chairs` portable 1080x1920, kernels 1080x1920, portable 375x1242, kernels 375x1242: Only the final upsampling weights are needed in inference. Synthetic and three rescaled KITTI flows at 1080p match bitwise.
 - `flowformer-small-chairs` original (fp32) 375x1242: upstream FlowFormer Small, iters=32, full frame padded to multiples of 8
@@ -438,11 +441,11 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `memflow` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3116<br>965<br>865<br>1642<br>fails: TensorRT engine build failed | 15061 / 15594<br>6001 / 6294<br>968 / 1022<br>6813 / 6946<br>– |
+| `memflow` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3116<br>965<br>865<br>1642<br>fails: unsupported: all-pairs correlation / memory attention at 108 | 15061 / 15594<br>6001 / 6294<br>968 / 1022<br>6813 / 6946<br>– |
 | `memflow` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>279<br>–<br>178 (full fixed-shape flow network, standalone trace export and build) | –<br>535 / 848<br>–<br>1171 / 1176 |
-| `memflow-sintel` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3214<br>964<br>865<br>1640<br>fails: TensorRT engine build failed | 15061 / 15634<br>5985 / 6102<br>968 / 1022<br>6813 / 6946<br>– |
+| `memflow-sintel` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3214<br>964<br>865<br>1640<br>fails: unsupported: all-pairs correlation / memory attention at 108 | 15061 / 15634<br>5985 / 6102<br>968 / 1022<br>6813 / 6946<br>– |
 | `memflow-sintel` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>143<br>–<br>137 (full fixed-shape flow network, standalone trace export and build) | –<br>528 / 738<br>–<br>887 / 892 |
-| `memflow-kitti` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3247<br>964<br>865<br>1644<br>fails: TensorRT engine build failed | 15061 / 15594<br>5985 / 6102<br>968 / 1022<br>6813 / 6946<br>– |
+| `memflow-kitti` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3247<br>964<br>865<br>1644<br>fails: unsupported: all-pairs correlation / memory attention at 108 | 15061 / 15594<br>5985 / 6102<br>968 / 1022<br>6813 / 6946<br>– |
 | `memflow-kitti` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>142<br>–<br>135 (full fixed-shape flow network, standalone engine build) | –<br>488 / 544<br>–<br>859 / 864 |
 
 <details><summary>Details</summary>
@@ -523,10 +526,10 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `memfof` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 531<br>433<br>349<br>291<br>160 | 2003 / 2144<br>1911 / 2196<br>917 / 1016<br>2452 / 2666<br>2070 / 2132 |
-| `memfof-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>2202<br>1565<br>1951 (full flow inference with expandable CUDA segments)<br>fails: TensorRT engine build: CUDA out of memory during Myelin tact | –<br>–<br>14515 / 14918<br>3805 / 4038<br>14294 / 14654<br>– |
+| `memfof-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>2202<br>1565<br>1951 (full flow inference with expandable CUDA segments)<br>fails: unsupported: the engine build needs more than the 16 GB of t | –<br>–<br>14515 / 14918<br>3805 / 4038<br>14294 / 14654<br>– |
 | `memfof-kitti` | synthetic (375x1242) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 927<br>386<br>309<br>258<br>fails: unsupported: engine build needs more than the 16 GB of this  | 1968 / 2276<br>1619 / 1856<br>786 / 916<br>2041 / 2226<br>– |
 | `memfof-kitti` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>1526<br>–<br>1335 (ResNet encoders with eager correlation, flow update and upsampling) | –<br>3285 / 5238<br>–<br>4252 / 5692 |
-| `memfof-sintel` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2177<br>1541<br>1949<br>fails: CUDA out of memory (requested 3.91 GiB) | –<br>14156 / 14418<br>3805 / 4018<br>14294 / 14636<br>– |
+| `memfof-sintel` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2177<br>1541<br>1949<br>fails: unsupported: the engine build needs more than the 16 GB of t | –<br>14156 / 14418<br>3805 / 4018<br>14294 / 14636<br>– |
 | `memfof-sintel` | synthetic (375x1242) | original<br>portable<br>kernels<br>portable + torch.compile | 894<br>385<br>309<br>258 | 1968 / 2176<br>1619 / 1836<br>786 / 876<br>2041 / 2226 |
 | `memfof-sintel` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>1528<br>–<br>1334 (ResNet encoders with eager correlation, flow update and upsampling) | –<br>3285 / 5238<br>–<br>4252 / 5692 |
 | `memfof-spring` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile | 1035<br>433<br>349<br>291 | 2340 / 2676<br>1900 / 2196<br>917 / 1016<br>2452 / 2666 |
@@ -692,11 +695,8 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `raft-large` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 480<br>567<br>283<br>83.4<br>195<br>fails: TensorRT engine build failed | 13489 / 13798<br>7164 / 10928<br>5721 / 5758<br>332 / 352<br>5886 / 5924<br>– |
-| `raft-large` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>72.5<br>–<br>58.9 | –<br>468 / 650<br>–<br>873 / 918 |
 | `raft-large-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 481<br>566<br>283<br>83.5<br>195<br>fails: TensorRT engine build failed | 13489 / 13798<br>7164 / 10928<br>5721 / 5758<br>332 / 352<br>5886 / 5924<br>– |
-| `raft-large-things` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>72.7<br>–<br>59.0 | –<br>468 / 650<br>–<br>873 / 918 |
 | `raft-large-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 480<br>567<br>284<br>84.2<br>195<br>fails: TensorRT engine build failed | 13489 / 13818<br>7164 / 10928<br>5721 / 5758<br>332 / 352<br>5886 / 5924<br>– |
-| `raft-large-kitti` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>46.2<br>–<br>19.8 | –<br>469 / 522<br>–<br>845 / 856 |
 | `raft-small` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 196<br>395<br>141<br>36.5<br>110<br>fails: unsupported: engine build needs more than the 16 GB of this  | 13441 / 13686<br>7032 / 10888<br>5601 / 5646<br>196 / 204<br>5704 / 5728<br>– |
 | `raft-small` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>29.1<br>–<br>20.7 | –<br>404 / 488<br>–<br>803 / 820 |
 
@@ -716,25 +716,19 @@ Commercial use: yes.
 - Input size: any H x W >= 128, padded to a multiple of 8
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `raft-large` 1024x2048 (8.3 GiB peak allocated, 9.0 reserved); `raft-large-things` 1024x2048 (8.3 GiB peak allocated, 9.0 reserved); `raft-large-kitti` 1024x2048 (8.3 GiB peak allocated, 9.0 reserved); `raft-small` 1024x2048 (8.2 GiB peak allocated, 8.7 reserved)
 - `raft-large` 1080x1920, first call: portable + torch.compile 41 s (cold Inductor cache).
-- `raft-large` 384x1248, first call: TensorRT fp32 147 s (ONNX + engine).
 - `raft-large-things` 1080x1920, first call: portable + torch.compile 39 s (cold Inductor cache).
-- `raft-large-things` 384x1248, first call: TensorRT fp32 161 s (ONNX + engine).
 - `raft-large-kitti` 1080x1920, first call: portable + torch.compile 39 s (cold Inductor cache).
-- `raft-large-kitti` 384x1248, first call: TensorRT fp16 173 s (ONNX + engine).
 - `raft-small` 1080x1920, first call: portable + torch.compile 37 s (cold Inductor cache).
 - `raft-small` 384x1248, first call: TensorRT fp32 178 s (ONNX + engine).
 - `raft-large` original (fp32) 1080x1920: torchvision 0.29.1+cu130 raft_large, num_flow_updates=12, [-1, 1] conversion in the call
 - `raft-large` original 1080x1920: torch.autocast(fp16) around the call; torchvision 0.29.1+cu130 raft_large, num_flow_updates=12, [-1, 1] conversion in the call
 - `raft-large` portable 1080x1920: Fifteen full API calls. Eager CUDA portable writes correlation windows directly into their output channels. Paired Large and Small synthetic and KITTI flows match bitwise.
-- `raft-large` portable 384x1248: Portable baseline recorded in the same archived timing run as the TensorRT profile at this input size.
 - `raft-large-things` original (fp32) 1080x1920: torchvision 0.29.1+cu130 raft_large, num_flow_updates=12, [-1, 1] conversion in the call
 - `raft-large-things` original 1080x1920: torch.autocast(fp16) around the call; torchvision 0.29.1+cu130 raft_large, num_flow_updates=12, [-1, 1] conversion in the call
 - `raft-large-things` portable 1080x1920: Fifteen full API calls. Eager CUDA portable writes correlation windows directly into their output channels. Paired Large and Small synthetic and KITTI flows match bitwise.
-- `raft-large-things` portable 384x1248: Portable baseline recorded in the same archived timing run as the TensorRT profile at this input size.
 - `raft-large-kitti` original (fp32) 1080x1920: torchvision 0.29.1+cu130 raft_large, num_flow_updates=12, [-1, 1] conversion in the call
 - `raft-large-kitti` original 1080x1920: torch.autocast(fp16) around the call; torchvision 0.29.1+cu130 raft_large, num_flow_updates=12, [-1, 1] conversion in the call
 - `raft-large-kitti` portable 1080x1920: Fifteen full API calls. Eager CUDA portable writes correlation windows directly into their output channels. Paired Large and Small synthetic and KITTI flows match bitwise.
-- `raft-large-kitti` portable 384x1248: Portable baseline recorded in the same archived timing run as the TensorRT profile at this input size.
 - `raft-small` original (fp32) 1080x1920: torchvision 0.29.1+cu130 raft_small, num_flow_updates=12, [-1, 1] conversion in the call
 - `raft-small` original 1080x1920: torch.autocast(fp16) around the call; torchvision 0.29.1+cu130 raft_small, num_flow_updates=12, [-1, 1] conversion in the call
 - `raft-small` portable 1080x1920: Fifteen full API calls. Eager CUDA portable writes correlation windows directly into their output channels. Paired Large and Small synthetic and KITTI flows match bitwise.

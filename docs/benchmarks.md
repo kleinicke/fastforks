@@ -2860,11 +2860,11 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | triposr | 512x512 | 358 ms | 279 ms | 43.1 ms | – | 46.9 s | 74.5 s | 1656 / 1906 | 1768 / 1844 | – | 1810 / 1834 |
 | vggt-1b | 336x518 | 655 ms | 557 ms | 424 ms | 446 ms | 74.3 s | 199 s | 3500 / 3694 | 3611 / 3856 | 3507 / 3734 | 6421 / 6472 |
 | vggt-omega-1b-512 | 336x518 | 725 ms | 589 ms | 377 ms | 468 ms | 65.7 s | 187 s | 3130 / 3252 | 3082 / 3154 | 3130 / 3330 | 5657 / 5766 |
-| flowformer-small-chairs | 1080x1920 | 4006 ms | fails: CUDA out of memory (requested 15.76 GiB) | fails: CUDA out of memory (requested 15.76 GiB) | 3951 ms | – | – | 8780 / 8960 | – | 8696 / 8822 | – |
+| flowformer-small-chairs | 1080x1920 | 4006 ms | 3498 ms | fails: unsupported: the engine build needs more than the 16 GB of t | 3951 ms | 104 s | – | 8780 / 8960 | 10137 / 10216 | 8696 / 8822 | – |
 | flowformer-small-chairs | 375x1242 | 338 ms | 250 ms | 202 ms | 326 ms | 98.7 s | 118 s | 744 / 838 | 2438 / 3196 | 740 / 838 | 2087 / 2138 |
-| flowformer-small-sintel | 1080x1920 | 4003 ms | fails: CUDA out of memory (requested 15.76 GiB) | fails: CUDA out of memory (requested 15.76 GiB) | 3958 ms | – | – | 8780 / 8960 | – | 8696 / 8822 | – |
+| flowformer-small-sintel | 1080x1920 | 4003 ms | 3500 ms | fails: unsupported: the engine build needs more than the 16 GB of t | 3958 ms | 103 s | – | 8780 / 8960 | 10137 / 10216 | 8696 / 8822 | – |
 | flowformer-small-sintel | 375x1242 | 336 ms | 250 ms | 202 ms | 322 ms | 98.9 s | 117 s | 1404 / 1698 | 2438 / 3196 | 1401 / 1698 | 2087 / 2138 |
-| flowformer-small-things | 1080x1920 | 4003 ms | fails: CUDA out of memory (requested 15.76 GiB) | fails: CUDA out of memory (requested 15.76 GiB) | 3950 ms | – | – | 8780 / 8960 | – | 8696 / 8822 | – |
+| flowformer-small-things | 1080x1920 | 4003 ms | 3501 ms | fails: unsupported: the engine build needs more than the 16 GB of t | 3950 ms | 104 s | – | 8780 / 8960 | 10137 / 10216 | 8696 / 8822 | – |
 | flowformer-small-things | 375x1242 | 337 ms | 250 ms | 202 ms | 322 ms | 99.3 s | 118 s | 1404 / 1698 | 2438 / 3196 | 1401 / 1698 | 2087 / 2138 |
 | flowseek-t | 1080x1920 | 396 ms | 258 ms | 168 ms | 255 ms | 54.2 s | 107 s | 6123 / 6252 | 6126 / 6212 | 1100 / 1154 | 11328 / 11350 |
 | flowseek-t-things | 1080x1920 | 395 ms | 258 ms | 168 ms | 254 ms | 54.6 s | 102 s | 6123 / 6312 | 6126 / 6212 | 1100 / 1154 | 11330 / 11352 |
@@ -2888,17 +2888,17 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | gmflow-scale2-things | 1080x1920 | 914 ms | 765 ms | public API unavailable | 916 ms | 46.7 s | – | 2995 / 3184 | 10865 / 10904 | 2995 / 3204 | – |
 | gmflow-scale2-things | 384x1248 | 210 ms | – | 212 ms, fp32 engine (standalone feature CNN, eager transformer and flow update) | – | – | 13.6 s | 1410 / 2272 | – | – | 1616 / 2560 |
 | megaflow | 1080x1920 | 1116 ms | 917 ms | 677 ms | 735 ms | 102 s | 214 s | 2629 / 2766 | 2611 / 2886 | 2639 / 2866 | 9265 / 9300 |
-| memflow | 1080x1920 | 965 ms | 1642 ms | fails: TensorRT engine build failed | 865 ms | 78.9 s | – | 6001 / 6294 | 6813 / 6946 | 968 / 1022 | – |
+| memflow | 1080x1920 | 965 ms | 1642 ms | fails: unsupported: all-pairs correlation / memory attention at 108 | 865 ms | 78.9 s | – | 6001 / 6294 | 6813 / 6946 | 968 / 1022 | – |
 | memflow | 384x1248 | 279 ms | – | 178 ms, fp32 engine (full fixed-shape flow network, standalone trace export and build) | – | – | 99.3 s | 535 / 848 | – | – | 1171 / 1176 |
-| memflow-kitti | 1080x1920 | 964 ms | 1644 ms | fails: TensorRT engine build failed | 865 ms | 72.6 s | – | 5985 / 6102 | 6813 / 6946 | 968 / 1022 | – |
+| memflow-kitti | 1080x1920 | 964 ms | 1644 ms | fails: unsupported: all-pairs correlation / memory attention at 108 | 865 ms | 72.6 s | – | 5985 / 6102 | 6813 / 6946 | 968 / 1022 | – |
 | memflow-kitti | 384x1248 | 142 ms | – | 135 ms (full fixed-shape flow network, standalone engine build) | – | – | 330 s | 488 / 544 | – | – | 859 / 864 |
-| memflow-sintel | 1080x1920 | 964 ms | 1640 ms | fails: TensorRT engine build failed | 865 ms | 76.0 s | – | 5985 / 6102 | 6813 / 6946 | 968 / 1022 | – |
+| memflow-sintel | 1080x1920 | 964 ms | 1640 ms | fails: unsupported: all-pairs correlation / memory attention at 108 | 865 ms | 76.0 s | – | 5985 / 6102 | 6813 / 6946 | 968 / 1022 | – |
 | memflow-sintel | 384x1248 | 143 ms | – | 137 ms (full fixed-shape flow network, standalone trace export and build) | – | – | 140 s | 528 / 738 | – | – | 887 / 892 |
 | memfof | 1080x1920 | 433 ms | 291 ms | 160 ms | 349 ms | 50.5 s | 110 s | 1911 / 2196 | 2452 / 2666 | 917 / 1016 | 2070 / 2132 |
 | memfof-kitti | 375x1242 | 386 ms | 258 ms | fails: unsupported: engine build needs more than the 16 GB of this  | 309 ms | 48.7 s | – | 1619 / 1856 | 2041 / 2226 | 786 / 916 | – |
-| memfof-kitti | 1080x1920 | 2202 ms | 1951 ms (full flow inference with expandable CUDA segments) | fails: TensorRT engine build: CUDA out of memory during Myelin tact | 1565 ms | 57.8 s | – | 14515 / 14918 | 14294 / 14654 | 3805 / 4038 | – |
+| memfof-kitti | 1080x1920 | 2202 ms | 1951 ms (full flow inference with expandable CUDA segments) | fails: unsupported: the engine build needs more than the 16 GB of t | 1565 ms | 57.8 s | – | 14515 / 14918 | 14294 / 14654 | 3805 / 4038 | – |
 | memfof-kitti | 384x1248 | 1526 ms | – | 1335 ms, fp32 engine (ResNet encoders with eager correlation, flow update and upsampling) | – | – | 32.0 s | 3285 / 5238 | – | – | 4252 / 5692 |
-| memfof-sintel | 1080x1920 | 2177 ms | 1949 ms | fails: CUDA out of memory (requested 3.91 GiB) | 1541 ms | 62.2 s | – | 14156 / 14418 | 14294 / 14636 | 3805 / 4018 | – |
+| memfof-sintel | 1080x1920 | 2177 ms | 1949 ms | fails: unsupported: the engine build needs more than the 16 GB of t | 1541 ms | 62.2 s | – | 14156 / 14418 | 14294 / 14636 | 3805 / 4018 | – |
 | memfof-sintel | 375x1242 | 385 ms | 258 ms | – | 309 ms | 45.0 s | – | 1619 / 1836 | 2041 / 2226 | 786 / 876 | – |
 | memfof-sintel | 384x1248 | 1528 ms | – | 1334 ms, fp32 engine (ResNet encoders with eager correlation, flow update and upsampling) | – | – | 31.6 s | 3285 / 5238 | – | – | 4252 / 5692 |
 | memfof-spring | 1080x1920 | 433 ms | 291 ms | – | 349 ms | 45.4 s | – | 1900 / 2196 | 2452 / 2666 | 917 / 1016 | – |
@@ -2907,11 +2907,11 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | neuflow-v2-sintel | 1080x1920 | 71.3 ms | 91.4 ms | 64.9 ms | 58.9 ms | 28.5 s | 102 s | 2366 / 2398 | 4529 / 4558 | 790 / 896 | 8710 / 8748 |
 | neuflow-v2-things | 1080x1920 | 71.4 ms | 91.5 ms | 65.0 ms | 58.9 ms | 28.8 s | 104 s | 2366 / 2398 | 4529 / 4558 | 779 / 896 | 8710 / 8748 |
 | raft-large | 1080x1920 | 283 ms | 195 ms | fails: TensorRT engine build failed | 83.4 ms | 41.3 s | – | 5721 / 5758 | 5886 / 5924 | 332 / 352 | – |
-| raft-large | 384x1248 | 72.5 ms | – | 58.9 ms, fp32 engine | – | – | 147 s | 468 / 650 | – | – | 873 / 918 |
+| raft-large | 384x1248 | 72.5 ms | – | fails: unsupported: all-pairs correlation volume at 1080x1920: a Te | – | – | – | 468 / 650 | – | – | – |
 | raft-large-kitti | 1080x1920 | 284 ms | 195 ms | fails: TensorRT engine build failed | 84.2 ms | 39.3 s | – | 5721 / 5758 | 5886 / 5924 | 332 / 352 | – |
-| raft-large-kitti | 384x1248 | 46.2 ms | – | 19.8 ms | – | – | 173 s | 469 / 522 | – | – | 845 / 856 |
+| raft-large-kitti | 384x1248 | 46.2 ms | – | fails: unsupported: all-pairs correlation volume at 1080x1920: a Te | – | – | – | 469 / 522 | – | – | – |
 | raft-large-things | 1080x1920 | 283 ms | 195 ms | fails: TensorRT engine build failed | 83.5 ms | 39.4 s | – | 5721 / 5758 | 5886 / 5924 | 332 / 352 | – |
-| raft-large-things | 384x1248 | 72.7 ms | – | 59.0 ms, fp32 engine | – | – | 161 s | 468 / 650 | – | – | 873 / 918 |
+| raft-large-things | 384x1248 | 72.7 ms | – | fails: unsupported: all-pairs correlation volume at 1080x1920: a Te | – | – | – | 468 / 650 | – | – | – |
 | raft-small | 1080x1920 | 141 ms | 110 ms | fails: unsupported: engine build needs more than the 16 GB of this  | 36.5 ms | 37.0 s | – | 5601 / 5646 | 5704 / 5728 | 196 / 204 | – |
 | raft-small | 384x1248 | 29.1 ms | – | 20.7 ms, fp32 engine | – | – | 178 s | 404 / 488 | – | – | 803 / 820 |
 | recover-cx | 1080x1920 | 107 ms | 89.9 ms | 47.5 ms | 89.8 ms | 13.9 s | 41.6 s | 733 / 892 | 504 / 572 | 733 / 892 | 603 / 632 |
@@ -2983,17 +2983,17 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | dat-2-x4 | 512x512 | 1156 ms | 964 ms | 921 ms | 1037 ms | 44.3 s | 206 s | 1420 / 2220 | 2546 / 2598 | 1399 / 2220 | 9001 / 9048 |
 | dat-light-x4 | 512x512 | 234 ms | 158 ms | 136 ms | 230 ms | 36.7 s | 74.8 s | 521 / 532 | 1385 / 1412 | 521 / 532 | 4144 / 4192 |
 | dat-x4 | 512x512 | 1386 ms | 1063 ms | 1001 ms | 1209 ms | 43.1 s | 191 s | 1427 / 2246 | 2552 / 2606 | 1406 / 2226 | 9010 / 9056 |
-| drct-l-x4 | 512x512 | 1567 ms | 1210 ms | fails: TensorRT engine build failed | 1314 ms | 67.2 s | – | 1675 / 1950 | 2005 / 2410 | 1603 / 1790 | – |
+| drct-l-x4 | 512x512 | 1567 ms | 1210 ms | 1412 ms | 1314 ms | 67.2 s | 236 s | 1675 / 1950 | 2005 / 2410 | 1603 / 1790 | 2031 / 2060 |
 | drct-l-x4 | 256x256 | 384 ms | – | 289 ms | – | – | 222 s | 766 / 1204 | – | – | 559 / 560 |
 | drct-x4 | 512x512 | 810 ms | 618 ms | 731 ms | 674 ms | 40.5 s | 187 s | 1608 / 1888 | 1938 / 2348 | 1560 / 1748 | 9684 / 9728 |
 | gfpgan-v1.4 | 512x512 | 21.2 ms | 12.5 ms | 15.8 ms | 18.0 ms | 27.3 s | 115 s | 505 / 528 | 360 / 428 | 473 / 530 | 609 / 644 |
-| hat-s-x4 | 512x512 | 1072 ms | 750 ms | fails: TensorRT engine build failed | 956 ms | 41.9 s | – | 1984 / 2148 | 2352 / 3068 | 1856 / 1888 | – |
+| hat-s-x4 | 512x512 | 1072 ms | 750 ms | 604 ms | 956 ms | 41.9 s | 97.1 s | 1984 / 2148 | 2352 / 3068 | 1856 / 1888 | 1915 / 1940 |
 | hat-s-x4 | 256x256 | 233 ms | – | 141 ms | – | – | 89.1 s | 531 / 782 | – | – | 533 / 534 |
-| hat-x4 | 512x512 | 1596 ms | 1185 ms | fails: TensorRT engine build failed | 1427 ms | 53.4 s | – | 2426 / 2590 | 1811 / 2750 | 2298 / 2470 | – |
+| hat-x4 | 512x512 | 1596 ms | 1185 ms | 962 ms | 1427 ms | 53.4 s | 93.3 s | 2426 / 2590 | 1811 / 2750 | 2298 / 2470 | 2515 / 2540 |
 | hat-x4 | 256x256 | 346 ms | – | 217 ms | – | – | 92.0 s | 658 / 1002 | – | – | 681 / 682 |
 | nafnet-gopro | 512x512 | 60.4 ms | 37.3 ms | 52.6 ms | 31.3 ms | 46.2 s | 66.5 s | 439 / 472 | 422 / 470 | 376 / 408 | 722 / 734 |
 | nafnet-sidd | 512x512 | 61.1 ms | 32.3 ms | 24.5 ms | 22.5 ms | 36.9 s | 33.8 s | 607 / 650 | 450 / 488 | 502 / 536 | 650 / 668 |
-| real-hat-gan-x4 | 512x512 | 1428 ms | 1185 ms | fails: TensorRT engine build failed | 1234 ms | 54.3 s | – | 1430 / 2070 | 1811 / 2750 | 1312 / 1510 | – |
+| real-hat-gan-x4 | 512x512 | 1428 ms | 1185 ms | 961 ms | 1234 ms | 54.3 s | 92.6 s | 1430 / 2070 | 1811 / 2750 | 1312 / 1510 | 2515 / 2540 |
 | real-hat-gan-x4 | 256x256 | 346 ms | – | 217 ms | – | – | 98.7 s | 658 / 1002 | – | – | 681 / 682 |
 | realesr-general-x4v3 | 512x512 | 30.1 ms | 22.6 ms | 11.9 ms | 24.0 ms | 3.89 s | 15.3 s | 125 / 164 | 125 / 144 | 125 / 164 | 220 / 228 |
 | realesrgan-x2plus | 512x512 | 97.2 ms | 85.2 ms | 59.7 ms | 81.4 ms | 33.2 s | 40.3 s | 200 / 234 | 323 / 394 | 200 / 234 | 476 / 500 |

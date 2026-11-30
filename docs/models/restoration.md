@@ -230,7 +230,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `drct-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7492<br>810<br>674<br>618<br>731 | 3359 / 3944<br>1608 / 1888<br>1560 / 1748<br>1938 / 2348<br>9684 / 9728 |
-| `drct-l-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14651<br>1567<br>1314<br>1210<br>fails: TensorRT engine build failed | 5574 / 6926<br>1675 / 1950<br>1603 / 1790<br>2005 / 2410<br>– |
+| `drct-l-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14651<br>1567<br>1314<br>1210<br>1412 | 5574 / 6926<br>1675 / 1950<br>1603 / 1790<br>2005 / 2410<br>2031 / 2060 |
 | `drct-l-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>384<br>–<br>289 | –<br>766 / 1204<br>–<br>559 / 560 |
 
 <details><summary>Details</summary>
@@ -246,7 +246,7 @@ Commercial use: yes.
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `drct-x4` 1024x1024 (10.0 GiB peak allocated, 13.9 reserved); `drct-l-x4` 1024x1024 (10.0 GiB peak allocated, 13.9 reserved)
 - `drct-x4` 512x512, first call: portable + torch.compile 40 s (cold Inductor cache), TensorRT fp16 187 s (ONNX + engine).
-- `drct-l-x4` 512x512, first call: portable + torch.compile 67 s (cold Inductor cache).
+- `drct-l-x4` 512x512, first call: portable + torch.compile 67 s (cold Inductor cache), TensorRT fp16 236 s (ONNX + engine).
 - `drct-l-x4` 256x256, first call: TensorRT fp16 222 s (ONNX + engine).
 - `drct-x4` original 512x512: .half() on 1 modules, fp16 inputs; upstream drct_model.py test, float32, no tile
 - `drct-x4` portable 512x512, kernels 512x512: FP16 native model with bounded reconstruction strips. The portable path also groups the large shifted-window biases. Outputs matched on synthetic, three aligned DIV2K crops and an odd two-image batch.
@@ -343,11 +343,11 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `hat-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3038<br>1596<br>1427<br>1185<br>fails: TensorRT engine build failed | 5318 / 6106<br>2426 / 2590<br>2298 / 2470<br>1811 / 2750<br>– |
+| `hat-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3038<br>1596<br>1427<br>1185<br>962 | 5318 / 6106<br>2426 / 2590<br>2298 / 2470<br>1811 / 2750<br>2515 / 2540 |
 | `hat-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>346<br>–<br>217 | –<br>658 / 1002<br>–<br>681 / 682 |
-| `hat-s-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2402<br>1072<br>956<br>750<br>fails: TensorRT engine build failed | 5018 / 5644<br>1984 / 2148<br>1856 / 1888<br>2352 / 3068<br>– |
+| `hat-s-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2402<br>1072<br>956<br>750<br>604 | 5018 / 5644<br>1984 / 2148<br>1856 / 1888<br>2352 / 3068<br>1915 / 1940 |
 | `hat-s-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>233<br>–<br>141 | –<br>531 / 782<br>–<br>533 / 534 |
-| `real-hat-gan-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3038<br>1428<br>1234<br>1185<br>fails: TensorRT engine build failed | 5318 / 6106<br>1430 / 2070<br>1312 / 1510<br>1811 / 2750<br>– |
+| `real-hat-gan-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3038<br>1428<br>1234<br>1185<br>961 | 5318 / 6106<br>1430 / 2070<br>1312 / 1510<br>1811 / 2750<br>2515 / 2540 |
 | `real-hat-gan-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>346<br>–<br>217 | –<br>658 / 1002<br>–<br>681 / 682 |
 
 <details><summary>Details</summary>
@@ -364,11 +364,11 @@ Commercial use: yes.
 - Outputs: image
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `hat-x4` 1024x1024 (9.4 GiB peak allocated, 14.7 reserved); `hat-s-x4` 1024x1024 (7.5 GiB peak allocated, 11.1 reserved); `real-hat-gan-x4` 1024x1024 (9.4 GiB peak allocated, 14.7 reserved)
-- `hat-x4` 512x512, first call: portable + torch.compile 53 s (cold Inductor cache).
+- `hat-x4` 512x512, first call: portable + torch.compile 53 s (cold Inductor cache), TensorRT fp16 93 s (ONNX + engine).
 - `hat-x4` 256x256, first call: TensorRT fp16 92 s (ONNX + engine).
-- `hat-s-x4` 512x512, first call: portable + torch.compile 42 s (cold Inductor cache).
+- `hat-s-x4` 512x512, first call: portable + torch.compile 42 s (cold Inductor cache), TensorRT fp16 97 s (ONNX + engine).
 - `hat-s-x4` 256x256, first call: TensorRT fp16 89 s (ONNX + engine).
-- `real-hat-gan-x4` 512x512, first call: portable + torch.compile 54 s (cold Inductor cache).
+- `real-hat-gan-x4` 512x512, first call: portable + torch.compile 54 s (cold Inductor cache), TensorRT fp16 93 s (ONNX + engine).
 - `real-hat-gan-x4` 256x256, first call: TensorRT fp16 99 s (ONNX + engine).
 - `hat-x4` original 512x512: .half() on 1 modules, fp16 inputs; upstream hat_model.py test, float32, no tile
 - `hat-s-x4` original 512x512: .half() on 1 modules, fp16 inputs; upstream hat_model.py test, float32, no tile
