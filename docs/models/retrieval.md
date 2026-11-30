@@ -138,6 +138,20 @@ Commercial use: yes.
 - `siglip2-l16-256-text` load / first call: original 2.14 s / 0.03 s, portable 1.54 s / 0.01 s
 - Protocol, median of 20 after warm-up, uint8 CUDA input, card defaults
 
+### Measured
+
+Every query's descriptor against every database descriptor (cosine similarity, exact top-k on the GPU); a query counts as found at k when one of its k nearest database images is within 25 m (UTM positions of the file names), the standard visual place recognition protocol. Original = the original code named under Details, same checkpoint and protocol.
+
+| variant | dataset | original fp32 | original fp16 | portable | portable fp32 | note |
+|---|---|---|---|---|---|---|
+| `clip-b32-openai-text` | COCO val2017 captions, every 5th image (1000 images, 5 captions each), recall@1 / @5 % image to text / text to image | 68.50 / 90.10 / 48.14 / 76.38 | 68.50 / 90.10 / 48.14 / 76.36 | 68.70 / 89.90 / 48.18 / 76.36 | 68.60 / 89.90 / 48.16 / 76.30 |  |
+| `clip-b16-openai-text` | COCO val2017 captions, every 5th image (1000 images, 5 captions each), recall@1 / @5 % image to text / text to image | 70.50 / 90.40 / 49.48 / 78.82 | 70.50 / 90.30 / 49.50 / 78.80 | 70.30 / 90.00 / 49.74 / 78.70 | 70.20 / 90.00 / 49.68 / 78.76 |  |
+| `clip-l14-openai-text` | COCO val2017 captions, every 5th image (1000 images, 5 captions each), recall@1 / @5 % image to text / text to image | 73.60 / 91.80 / 53.10 / 79.86 | 73.60 / 91.80 / 53.08 / 79.82 | 73.20 / 91.60 / 53.10 / 79.52 | 73.30 / 91.60 / 53.12 / 79.52 |  |
+| `siglip2-b16-256-text` | COCO val2017 captions, every 5th image (1000 images, 5 captions each), recall@1 / @5 % image to text / text to image | 83.90 / 96.10 / 70.18 / 89.86 | 83.90 / 96.20 / 70.16 / 89.84 | 83.80 / 96.20 / 70.10 / 89.78 | 83.70 / 96.20 / 70.14 / 89.80 |  |
+| `siglip2-l16-256-text` | COCO val2017 captions, every 5th image (1000 images, 5 captions each), recall@1 / @5 % image to text / text to image | 83.80 / 96.20 / 70.34 / 89.84 | 83.70 / 96.20 / 70.36 / 89.78 | 83.70 / 96.20 / 70.28 / 89.90 | 83.60 / 96.20 / 70.34 / 89.94 |  |
+
+Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d5364b118, 2026-11-30.
+
 ### Parity
 
 CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.02 and p99 <= 0.25 (absolute error of the output `descriptor`).
@@ -206,6 +220,19 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 - `lvface-b` load / first call: original 1.52 s / 0.02 s, portable 0.2 s / 0.007 s
 - `lvface-l` load / first call: original 3.17 s / 0.022 s, portable 0.45 s / 0.011 s
 - Protocol, median of 15 after 3 warm-up, uint8 CUDA input (synthetic float for bench_inputs), card defaults
+
+### Measured
+
+Every query's descriptor against every database descriptor (cosine similarity, exact top-k on the GPU); a query counts as found at k when one of its k nearest database images is within 25 m (UTM positions of the file names), the standard visual place recognition protocol. Original = the original code named under Details, same checkpoint and protocol.
+
+| variant | dataset | original fp32 | portable | portable fp32 | note |
+|---|---|---|---|---|---|
+| `lvface-t` | CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC % | 64.10 / 69.63 | 64.58 / 69.64 | 64.65 / 69.64 |  |
+| `lvface-s` | CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC % | 69.47 / 75.78 | 69.28 / 75.78 | 69.45 / 75.78 |  |
+| `lvface-b` | CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC % | 78.17 / 84.92 | 78.20 / 84.92 | 78.15 / 84.92 |  |
+| `lvface-l` | CALFW (cross-age LFW), 6000 official pairs, 10-fold verification accuracy / AUC % | 78.58 / 84.82 | 78.58 / 84.82 | 78.52 / 84.82 |  |
+
+Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d1aa9702d, 2026-11-30.
 
 ### Parity
 
