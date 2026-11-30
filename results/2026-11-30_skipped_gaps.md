@@ -17,3 +17,8 @@ Commit under test: ae0a031e9 (dev/v0.3.1-clean), GPU NVIDIA GeForce RTX 5060 Ti,
 All 43 previously skipped refs (37 reported + loma-g/l/r, clip-b32, tapnext) pass: 0 failures. Remaining skips are "has no kernels" (clip-*-openai-text, siglip2-*-text: portable only, as for all text towers).
 Chunks: 8/8, 8/8, 8/8, 8/8, 10/10, 8/8, 5 passed + 3 no-kernels, 6 passed + 2 no-kernels, 8/8 (weights: any2full-s, eomt-l-dinov3-ade20k, lingbot-map, mapanything-apache), 8/8 (omni-dc, sapiens-seg-0.3b-goliath, vggt-1b, rtmpose-t-halpe26), rtmpose rest 12/12, 8/8, 4/4.
 Note: 273 refs (see above) were never in the original GPU golden chunks because the chunk list came from `ls golden`; they have not been run by this task.
+
+## Goldens never run in the 2026-11-30 suite (added after its chunk list)
+241 refs with a golden (+ grounding-dino-base, whose `golden/` copy was replaced by the pinned 6054688b file; the `golden_ports/` copy was the stale pre-1117 one).
+Command: `tests/test_golden.py -m gpu --slow -k <5 refs>` per chunk under gpulock, MemoryMax 16G (scratch `qb.sh`/`runb.sh`; the first queue stopped at chunk 24 on a full /tmp tmpfs, resumed from ref 116). Tested commit 5e950b5a1, RTX 5060 Ti, 2026-11-30.
+Result: all 49 chunks passed (no failures), grounding-dino-base 4 passed.
