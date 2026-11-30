@@ -224,12 +224,15 @@ class MlxUniK3D:
         p, table = self.vit, self.table(h, w)
         t = patches(x.astype(self.dtype), un.PATCH) @ p["patch.weight"] + table[1:]
         t = mx.concatenate([mx.broadcast_to(table[:1], (x.shape[0], 1, t.shape[-1])), t], axis=1)
-        outs = []
+        outs, prev = [], None
         for i in range(max(self.layers)):
             t = block(p, i, t, self.heads, EPS)
             if i + 1 in self.layers:
                 outs.append(auto_layer_norm(t, p["norm.weight"], p["norm.bias"], EPS))
             mx.async_eval(t, *outs)
+            if prev is not None:  # one block queued, the one before awaited: the queue never holds every block
+                mx.eval(prev)
+            prev = t
         return outs
 
     def _angular(self, cls: list[mx.array], size: tuple[int, int]) -> tuple[mx.array, mx.array]:
@@ -270,9 +273,10 @@ class MlxUniK3D:
             x = x + y.reshape(x.shape)
             for c1, c2 in rcus:
                 x = x + _conv(leaky(_conv(leaky(x), c1)), c2)
+                mx.eval(x)
             x = mx.addmm(bu, x, wu)
             x = ops.bilinear_nhwc(x, (2 * x.shape[1], 2 * x.shape[2]), (0.5, 0.5), align=False)
-            mx.async_eval(x)
+            mx.eval(x)
         n = 2 if confidence else 1
         c = self.head_mlp[0].shape[1] // 2
         z = mx.addmm(self.head_mlp[1][: n * c], _ln(x), self.head_mlp[0][:, : n * c])
@@ -282,8 +286,10 @@ class MlxUniK3D:
         for i, (lr, hr, (wo, bo)) in enumerate(self.head_convs[:n]):
             t = _conv(z[..., i * c : (i + 1) * c], lr, reflect=True)
             t = ops.bilinear_nhwc(t, size, ratios, align=True)
+            mx.eval(t)  # one full-resolution map at a time (the lazy graph holds both heads' maps at once)
             t = mx.addmm(bo, leaky(_conv(t, hr, reflect=True)), wo)
             outs.append(t.astype(mx.float32).reshape(b, 1, hh, ww))
+            mx.eval(outs[-1])
         return outs
 
     def __call__(
