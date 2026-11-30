@@ -6,7 +6,7 @@ on an arc looking at a point cloud, the BAL camera model (angle-axis, translatio
 perturbed initial cameras and points. Same start, same observations, same robust loss for every method.
 
     python tools/bench_bundle_adjust.py make --cams 49 --points 7776 --out p49.npz
-    python tools/bench_bundle_adjust.py ours p49.npz            # fastforks venv, GPU under gpulock-low
+    python tools/bench_bundle_adjust.py ours p49.npz            # fastforks venv, GPU under the low GPU-lock tier
     python tools/bench_bundle_adjust.py scipy p49.npz           # a venv with scipy
     python tools/bench_bundle_adjust.py gtsam p49.npz           # ref-venvs/ba (pip gtsam)
 

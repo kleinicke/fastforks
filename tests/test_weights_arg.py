@@ -17,7 +17,7 @@ import pytest
 import torch
 
 from fastforks import CheckpointMismatchError, WeightsError, features, stereo
-from fastforks._core import checkpoint, registry, runner
+from fastforks._core import checkpoint, registry
 from fastforks._core import files as files_mod
 from fastforks._core.checkpoint import load_state_dict, load_strict
 from fastforks._core.model import user_weights
@@ -305,7 +305,7 @@ def test_every_family_loads_user_weights_strictly(ref, change, tmp_path, monkeyp
         for spec, f in zip(variant.weights, files, strict=True):
             (tmp_path / spec.name).parent.mkdir(parents=True, exist_ok=True)
             _link(tmp_path / spec.name, f)
-    monkeypatch.setattr(runner, "load_state_dict", _perturbed(change, _USED.get(name, "")))
+    monkeypatch.setattr(checkpoint, "load_state_dict", _perturbed(change, _USED.get(name, "")))
     monkeypatch.setattr(registry, "weights", _no_download)  # e.g. gated SAM 3: a local copy only
     monkeypatch.setattr(files_mod, "download", _no_download)
     # a converter may fold or merge tensors (one dropped weight leaves its bias missing too) or check by name

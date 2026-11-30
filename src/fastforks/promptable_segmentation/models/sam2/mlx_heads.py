@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks._core.patch import base_type
 from fastforks.shared.mlx_vit import gelu
 
 from .mlx_net import arr, layer_norm, linear
@@ -115,7 +116,7 @@ class MlxPrompts:
     def __init__(self, pe: Any) -> None:
         """Copy the tables (the point encodings to numpy) and the mask downscaling's weights."""
         down = pe.mask_downscaling
-        kinds = [type(m).__name__ for m in down]
+        kinds = [base_type(m).__name__ for m in down]
         if kinds != ["Conv2d", "LayerNorm2d", "GELU", "Conv2d", "LayerNorm2d", "GELU", "Conv2d"]:
             msg = f"SAM 2 on MLX: this mask downscaling is not written ({kinds})"
             raise NotImplementedError(msg)

@@ -48,5 +48,5 @@ Binary, Color. `FASTFORKS_COMMERCIAL_ONLY=1` blocks the non-commercial classes.
 
 ## Speed and agreement
 
-Measured against the original libraries on an RTX 5060 Ti; see `results/2026-11-29_dropins_bench.md` for the table,
+Measured against the original libraries on an RTX 5060 Ti; see `dev-repo results 2026-11-29_dropins_bench.md` for the table,
 command and commit.

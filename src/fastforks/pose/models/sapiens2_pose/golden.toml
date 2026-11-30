@@ -15,7 +15,7 @@ cpu_outliers = 0.03
 # p99 0.11 / 0.064 px; the 0.4b mean is one DARK Newton outlier (532 px, as upstream's own bf16 run, see results/).
 # Our DARK step is bounded to 5 heatmap px (topdown.dark_step); the reference's unbounded steps beyond that (~1 % of the
 # 0.4b sure keypoints, up to 550 px) set the 0.4b mean (1.72 px; p99 unchanged 0.11 px). Back to the family mean once
-# the golden is regenerated with a bounded reference (golden upload at release; results/2026-11-28_nm13_dark_bound.md).
+# the golden is regenerated with a bounded reference (golden upload at release; dev-repo results 2026-11-28_nm13_dark_bound.md).
 gpu_mean = 0.05
 gpu_p99 = 0.25
 gpu_min_score = 0.3

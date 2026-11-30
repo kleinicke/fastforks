@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from torch import nn
 
 from fastforks._core.mlx import mx
+from fastforks._core.patch import base_type
 from fastforks.shared.libnet.mlx_cnn import _activation, _chain, _linear, _mean_spatial, _mx
 from fastforks.shared.libnet.mlx_cnn import _conv_k as _conv
 
@@ -30,7 +31,7 @@ def _conv_bn(conv: Any, bn: Any, dtype: mx.Dtype) -> Callable:
     if isinstance(conv, nn.Sequential) and len(conv) == 2 and isinstance(conv[0], nn.ZeroPad2d):  # noqa: PLR2004
         (left, right, top, bottom), conv = conv[0].padding, conv[1]
         pad = [(0, 0), (top, bottom), (left, right), (0, 0)]
-    if type(conv) is not nn.Conv2d or isinstance(conv.padding, str) or not isinstance(bn.drop, nn.Identity):
+    if base_type(conv) is not nn.Conv2d or isinstance(conv.padding, str) or not isinstance(bn.drop, nn.Identity):
         msg = "EfficientNet with dynamic `same` padding convolutions or norm dropout has no MLX port"
         raise NotImplementedError(msg)
     op = _conv(conv, bn, dtype)

@@ -86,5 +86,5 @@ nnFoundation / nnInteractive nodes.
    real ComfyUI run (as `comfyui-windows-results.md`).
 
 Rules (AGENTS.md): anything importing torch with a model runs in a `systemd-run --user -p MemoryMax=...` unit, GPU only
-under `gpulock`; per step `review/cpu_tests.sh --light` plus the repo-wide rule tests (`tests/test_policy.py
+under the GPU lock; per step `review/cpu_tests.sh --light` plus the repo-wide rule tests (`tests/test_policy.py
 test_contract.py test_docs.py ...`); full suites only at the release.

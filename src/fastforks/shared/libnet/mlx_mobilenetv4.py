@@ -16,6 +16,7 @@ import torch
 from torch import nn
 
 from fastforks._core.mlx import mx
+from fastforks._core.patch import base_type
 from fastforks.shared.libnet.mlx_cnn import _chain, _linear
 from fastforks.shared.libnet.mlx_cnn import _conv_k as _conv
 
@@ -30,13 +31,13 @@ def _act(layer: Any) -> Callable | None:
         return lambda x: mx.maximum(x, 0)
     if isinstance(layer, nn.ReLU6):
         return lambda x: mx.clip(x, 0, 6)
-    msg = f"MobileNetV4 activation {type(layer).__name__} has no MLX port"
+    msg = f"MobileNetV4 activation {base_type(layer).__name__} has no MLX port"
     raise NotImplementedError(msg)
 
 
 def _conv_bn(conv: Any, bn: Any, dtype: mx.Dtype) -> Callable:
     """Conv + folded `BatchNormAct2d`, then its activation."""
-    if type(conv) is not nn.Conv2d or isinstance(conv.padding, str):
+    if base_type(conv) is not nn.Conv2d or isinstance(conv.padding, str):
         msg = "MobileNetV4 with `same` padding convolutions has no MLX port"
         raise NotImplementedError(msg)
     if not isinstance(bn.drop, nn.Identity):
@@ -54,7 +55,7 @@ def _cna(layer: Any, dtype: mx.Dtype) -> Callable | None:
 def _plain(*layers: Any) -> None:
     for layer in layers:
         if not isinstance(layer, nn.Identity):
-            msg = f"MobileNetV4 block part {type(layer).__name__} has no MLX port"
+            msg = f"MobileNetV4 block part {base_type(layer).__name__} has no MLX port"
             raise NotImplementedError(msg)
 
 

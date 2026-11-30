@@ -26,7 +26,7 @@ stubs for ComfyUI and the models. On Linux they also ran in a real ComfyUI (see 
 
 ## Linux
 
-- Real ComfyUI 7c78b56 (frontend 1.59.15, RTX 5060 Ti), 2026-11-27, 017 results/2026-11-27_comfyui_real_run.md: all
+- Real ComfyUI 7c78b56 (frontend 1.59.15, RTX 5060 Ti), 2026-11-27, 017 dev-repo results 2026-11-27_comfyui_real_run.md: all
   nodes load; w02, w05, w06, w09, w15-w21 run via /prompt; w20 also from the real UI. The `model_3d` mesh renders in
   Preview 3D (Advanced); `mesh_path` works in the deprecated Preview 3D (absolute subfolder in /view: check on Windows).
 - pycolmap wheels exist for x86_64 only. On aarch64 the requirement marker skips it; the SfM node then says to install
@@ -42,7 +42,7 @@ stubs for ComfyUI and the models. On Linux they also ran in a real ComfyUI (see 
   `auto` picks and that the error / fallback message is right.
 - SfM on MPS memory: matchers load through the pack's cache; check `make_room` frees them before the mapper runs.
 
-## Found by the Linux real-model run (2026-11-27, 017 results/2026-11-27_comfyui_validation.md)
+## Found by the Linux real-model run (2026-11-27, 017 dev-repo results 2026-11-27_comfyui_validation.md)
 
 - Windows: path confinement (`resolve_path`) with drive letters, UNC paths, a different drive than ComfyUI's input
   folder, and junctions / symlinks inside the input folder (Linux keeps symlinks inside the input folder; check the same

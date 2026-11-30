@@ -3,7 +3,7 @@
 Status (2026-11-28, `dev/v0.3.1-classical`, worktree `wt-v031-class`):
 - **Built to the bar** (own PyTorch code, measured against the reference tools for accuracy, speed and memory):
   chessboard calibration (`fastforks.calibration.board`, `fastforks calibrate`, ComfyUI "Calibrate camera from a
-  chessboard"). Numbers: `results/2026-11-28_classical_pipelines.md`.
+  chessboard"). Numbers: `dev-repo results 2026-11-28_classical_pipelines.md`.
 - **Built, tested on synthetic ground truth only** (not yet benchmarked against OpenCV): the photo stacks of round 1
   (exposure merge, focus stack, burst merge, clean plate, planar mosaic), ComfyUI "Merge photos" and "Mosaic flat
   scenes", workflow w26.

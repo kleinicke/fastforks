@@ -269,7 +269,7 @@ def _check_export_names(ref: str, model: Any, module: torch.nn.Module, out: Any)
     if isinstance(out, dict):
         return
     if isinstance(out, torch.Tensor) and TASK[ref] != "promptable_segmentation":
-        assert names == [_main_map_name(ref)], f"{ref}: {names}"
+        assert names == (list(getattr(module, "output_names", ())) or [_main_map_name(ref)]), f"{ref}: {names}"
         return
     assert tuple(names) == tuple(getattr(module, "output_names", ())), f"{ref}: {names} are not declared by module()"
     if TASK[ref] == "promptable_segmentation":

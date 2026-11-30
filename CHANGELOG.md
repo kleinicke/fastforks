@@ -143,7 +143,7 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
   out), `.save()` to OpenCV / ROS / Kalibr files (`stereo.geometry.write_calib`) and `fastforks calibrate`. On
   synthetic boards and the OpenCV stereo samples it is at least as accurate as `cv2.calibrateCamera` with
   `findChessboardCorners` + `cornerSubPix` (hold-out RMS 0.262 vs 0.290 px); batched detection on the GPU is 2.4x
-  faster, on the CPU 1.6-2.8x slower (`results/2026-11-28_classical_pipelines.md` in the development repo).
+  faster, on the CPU 1.6-2.8x slower (`dev-repo results 2026-11-28_classical_pipelines.md` in the development repo).
 - ChArUco boards: `calibration.Charuco((11, 8), square=0.03, marker=0.022, dictionary="5x5_100")` works wherever a
   chessboard does (`find_board`, `calibrate_board`, `calibrate_rig`, `fastforks calibrate --charuco MARKER
   --dictionary`, the ComfyUI node's `board` input); OpenCV's layout and all 22 predefined ArUco / AprilTag
@@ -152,7 +152,7 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
   pixel grid (no sub-pixel phase bias, +-0.002 vs +-0.024 px for OpenCV's `cornerSubPix`); the chessboard corner
   error drops from 0.040 to 0.032 px. Rendered ChArUco views vs `cv2.aruco.CharucoDetector` (6 seeds x 15 views):
   98.3 vs 97.0 % of the corners found, no wrong ids, median error 0.029 vs 0.039 px, p95 0.078 vs 0.126, camera error
-  0.045 vs 0.065 px (`results/2026-11-27_charuco_vs_opencv.md` in the development repo).
+  0.045 vs 0.065 px (`dev-repo results 2026-11-27_charuco_vs_opencv.md` in the development repo).
 - Photo stacks (aligned with a matcher, or `align="none"`): `restoration.merge_exposures` (Mertens fusion or a
   Debevec HDR merge, `.hdr` writer), `restoration.focus_stack` (all-in-focus + depth from focus),
   `restoration.merge_burst` (burst denoising) and `restoration.clean_plate` (the scene without passers-by);
@@ -163,7 +163,7 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
   MAGSAC++ + multi-band; `cv2.Stitcher` 13.7 dB) in 0.58 vs 0.81 s; panorama rotation error 0.045 vs 0.097 degrees
   (`cv2.Stitcher`). On the CPU the stacks and the matcher-based mosaic are 10-35x slower than OpenCV.
   Focus stacks use a diagonal-Laplacian focus measure with soft selection weights (+1-2 dB), alignment resamples
-  bicubic, pyramids use a polyphase Burt-Adelson expand (`results/2026-11-27_photo_stacks_vs_opencv.md` in the
+  bicubic, pyramids use a polyphase Burt-Adelson expand (`dev-repo results 2026-11-27_photo_stacks_vs_opencv.md` in the
   development repo).
 - Hand-eye calibration: `calibration.hand_eye(robot_poses, board_poses, mode=...)` solves AX = XB for a camera on the
   gripper (`eye_in_hand`) or fixed (`eye_to_hand`): Park and Martin closed form, then a robust pose refinement, or a
@@ -177,14 +177,14 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
   parameters tuned on the first 400) with xfeat: ATE RMSE 0.204 m in 17.0 s against 0.280 m in 22.6 s for ORB +
   `solvePnPRansac` with the same keyframe rules (OpenCV 4.11); ORB + essential matrix with depth scale 0.975 m.
   aliked-lightglue 0.274 m in 61 s. Also the Track camera ComfyUI node
-  (`results/2026-11-27_visual_odometry_vs_opencv.md` in the development repo).
+  (`dev-repo results 2026-11-27_visual_odometry_vs_opencv.md` in the development repo).
 - GPU bundle adjustment: `matching.bundle_adjust(cameras, points, camera_index, point_index, pixels)` refines cameras
   (pose, focal length, k1, k2 as in Bundle Adjustment in the Large) and points with Levenberg-Marquardt and the Schur
   complement in float64 (dense reduced camera system, up to 2500 cameras), Huber loss; `matching.read_bal` reads BAL
   files. On synthetic BAL-like problems (no BAL data on the machine) it reaches the same reprojection error as GTSAM
   4.x (BSD) and scipy `least_squares` (BSD): 49 cameras / 43k observations 1.75 s vs 6.0 s (GTSAM) and 60 s (scipy,
   not converged after 200 evaluations), 257 cameras / 220k observations 8.0 s vs 46.9 s (GTSAM)
-  (`results/2026-11-27_bundle_adjustment_vs_scipy_gtsam.md` in the development repo). Also the Bundle adjustment
+  (`dev-repo results 2026-11-27_bundle_adjustment_vs_scipy_gtsam.md` in the development repo). Also the Bundle adjustment
   ComfyUI node (a BAL file).
 - Point-cloud registration: `geometry.register` (global, any start pose: FPFH features on a voxel grid, mutual
   matches, second-order spatial-compatibility consensus, point-to-plane ICP with Tukey weights; all on the GPU) and
@@ -192,12 +192,12 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
   scan pairs (3DMatch-like and low-overlap 3DLoMatch-like) against Open3D 0.20 RANSAC (4M iterations) + ICP:
   recall 0.950 vs 0.931 (low overlap 0.917 vs 0.867), median translation error 0.009 vs 0.022 voxels, 0.16 vs
   1.01 s per pair (6.4x faster). On the CPU (8 threads) it is 2.9x slower than Open3D (2.17 vs 0.75 s)
-  (`results/2026-11-27_registration_vs_open3d.md` in the development repo).
+  (`dev-repo results 2026-11-27_registration_vs_open3d.md` in the development repo).
 - `tools/eval_pose_eth3d.py`: relative and absolute pose on real ETH3D photos (216 wide-baseline pairs, RoMa v2
   matches, 3D points from the laser scans). `matching.estimate_pose` vs PoseLib 2.0.5: AUC@1/5 88.3 / 97.1 vs
   88.9 / 97.3 (OpenCV RANSAC 72.9 / 93.3, MAGSAC++ 77.9 / 94.2), 0.056 ms per pair batched and 1.7 ms single vs
   22.8 ms; `estimate_absolute_pose` 93.0 / 98.6 vs 93.5 / 98.7 (OpenCV 92.3 / 98.5), 0.016 vs 5.3 ms
-  (`results/2026-11-27_pose_eth3d.md` in the development repo).
+  (`dev-repo results 2026-11-27_pose_eth3d.md` in the development repo).
 
 ### Document scanner and codes
 

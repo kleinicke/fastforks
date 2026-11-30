@@ -41,8 +41,8 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 PACK = ROOT / "integrations" / "comfyui"
-DATA = Path("/home/florian/projects/data")
-WORK = Path(os.environ.get("COMFYVAL_WORK", "/home/florian/.cache/ff_r5_tmp/comfyval"))
+DATA = Path.home() / "projects/data"
+WORK = Path(os.environ.get("COMFYVAL_WORK", str(Path.home() / ".cache/ff_r5_tmp/comfyval")))
 DATE = os.environ.get("COMFYVAL_DATE", "2026-11-27")
 RESULTS = Path(os.environ.get("COMFYVAL_RESULTS", ROOT / "results" / f"comfyui-validation-{DATE}.jsonl"))
 REPORT = RESULTS.with_suffix(".md")
@@ -873,7 +873,8 @@ def report() -> None:
         "",
         f"GPU {next((r['gpu'] for r in rows.values()), '?')}; commits "  # noqa: ISC004
         f"{', '.join(sorted({r['commit'] for r in rows.values()}))}; harness `tools/comfyui_validate.py` "
-        f"(run via `{os.environ.get('COMFYVAL_RUNNER', 'review/comfyui_validate.sh')}`: cpuslot --gpu, a gpulock tier,"
+        f"(run via `{os.environ.get('COMFYVAL_RUNNER', 'review/comfyui_validate.sh')}`: a RAM-capped slot, "
+        "a GPU-lock tier,"
         " a systemd unit with MemoryMax=14G, time-limited chunks).",
         "",
         f"Cases {len(rows)} of {len(cases)} planned: " + ", ".join(f"{k} {v}" for k, v in sorted(by.items())) + ".",

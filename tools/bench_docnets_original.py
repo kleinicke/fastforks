@@ -162,7 +162,7 @@ def main() -> None:
         "scene": "synthetic", "runs": RUNS,
         "protocol": f"median of {RUNS} after {WARM} warm-up, host uint8 image, CUDA-synchronized, peak reset after warm-up; uvdoc: torch.no_grad",  # noqa: E501
         "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": time.strftime("%Y-%m-%d"), "commit": commit,
-        "ff_commit": "", "source": f"results/2026-11-30_speed_upstream_{which}.md",
+        "ff_commit": "", "source": f"dev-repo results 2026-11-30_speed_upstream_{which}.md",
         "command": f"tools/bench_docnets_original.py {which} OUT.jsonl" + (" --half" if half else ""),
     }  # fmt: skip
     with out.open("a") as f:

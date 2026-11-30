@@ -18,6 +18,7 @@ import numpy as np
 import torch
 
 from fastforks._core.mlx import mx
+from fastforks._core.patch import base_type
 from fastforks.kernels.conv_mlx import ops as conv_mlx
 from fastforks.kernels.graph_mlx.ops import depthwise
 from fastforks.shared.mlx_graph import _mlx_winograd
@@ -74,7 +75,7 @@ class _Conv:
         if isinstance(act, torch.nn.GELU) and act.approximate != "tanh":
             msg = "exact GELU"
             raise NotImplementedError(msg)
-        self.act = None if act is None or isinstance(act, torch.nn.Identity) else ACTS[type(act)]
+        self.act = None if act is None or isinstance(act, torch.nn.Identity) else ACTS[base_type(act)]
         w, b = _folded(conv, norm)
         self.stride, self.pad, self.groups = int(conv.stride[0]), int(conv.padding[0]), int(conv.groups)
         self.k, self.cout = w.shape[2], w.shape[0]
@@ -179,7 +180,7 @@ def _block(m: Any, dtype: mx.Dtype) -> Callable[[mx.array], mx.array]:  # noqa: 
     if isinstance(m, ConvLayer):
         return _Conv(m, dtype)
     if not isinstance(m, ResidualBlock) or m.pre_norm is not None or m.post_act:
-        msg = f"unsupported block {type(m).__name__}"
+        msg = f"unsupported block {base_type(m).__name__}"
         raise TypeError(msg)
     main = m.main
     if isinstance(main, LiteMLA):

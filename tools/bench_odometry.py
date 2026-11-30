@@ -1,7 +1,7 @@
 # ruff: noqa: E501, TRY003, EM102, PLR2004
 """RGB-D visual odometry on a TUM RGB-D sequence: `matching.visual_odometry` vs OpenCV ORB baselines (ATE RMSE, time).
 
-    # ours (fastforks venv, GPU under gpulock-low)
+    # ours (fastforks venv, GPU under the low GPU-lock tier)
     python tools/bench_odometry.py ours --seq SEQ --out ours.npz [--model aliked-lightglue] [--stride 1] [--max N]
     # baselines (a venv with OpenCV 4.x; ref-venvs/opencv4)
     ref-venvs/opencv4/bin/python tools/bench_odometry.py orb --seq SEQ --out orb.npz [--stride 1] [--max N]

@@ -31,7 +31,7 @@ import numpy as np
 from PIL import Image
 
 IMAGES = ["woman_hands.jpg", "portrait.jpg", "thumb_up.jpg"]
-DATA = Path("/home/florian/projects/data/mediapipe")
+DATA = Path.home() / "projects/data/mediapipe"
 REMBG = ["u2netp", "u2net", "u2net_human_seg", "isnet-general-use", "birefnet-general-lite", "birefnet-general"]
 # (class, ref constructor arguments, call kwargs)
 CN = [

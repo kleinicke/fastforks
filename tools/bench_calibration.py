@@ -49,7 +49,7 @@ from fastforks.stereo.geometry.cameras import Camera, camera
 
 BOARD = (9, 6)
 SQUARE = 0.025
-REAL = Path("/home/florian/projects/data/calibration/opencv_samples_stereo")
+REAL = Path.home() / "projects/data/calibration/opencv_samples_stereo"
 CACHE = Path(tempfile.gettempdir()) / "fastforks_bench_calibration"
 CAMS = {
     "opencv": camera("pinhole-opencv", 1280, 960, 880, 875, 645, 478, -0.32, 0.13, 0.0008, -0.0006, -0.025),

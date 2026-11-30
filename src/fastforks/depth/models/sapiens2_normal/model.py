@@ -6,7 +6,7 @@ min(768 / w, 1024 / h), sides truncated, OpenCV `INTER_LINEAR`: half-pixel bilin
 uint8 levels), pad it centred with 0 to 1024 x 768, RGB normalised with the ImageNet mean / std on the 0-255 scale,
 one forward pass, normals scaled to unit length (norm clamped at 1e-8), the padding cropped, resized bilinearly to the
 image size (not normalised again, as upstream). Sapiens2's normals point x right, y up, z towards the camera
-(measured on 8 COCO people: silhouette outlines and the mean z, results/2026-11-28_nm11_sapiens2.md); they are
+(measured on 8 COCO people: silhouette outlines and the mean z, dev-repo results 2026-11-28_nm11_sapiens2.md); they are
 returned in the camera frame (x right, y down, z forward).
 
 `portable` (friendly) is plain PyTorch: SDPA attention, cuDNN convolutions, the decoder channels-last with the

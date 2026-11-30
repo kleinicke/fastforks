@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import attention, mx, to_mx, to_torch
+from fastforks._core.patch import base_type
 from fastforks.shared import mlx_port
 from fastforks.shared.mlx_vit import gelu
 
@@ -161,7 +162,7 @@ def _conv3(conv: Any) -> Callable[[mx.array], mx.array]:
 
 def _upscaler(seq: Any, what: str) -> Callable[[mx.array], mx.array]:
     """`ConvTranspose2d, LayerNorm2d, GELU, ConvTranspose2d` (and a closing GELU if `seq` has one), channels last."""
-    kinds = [type(m).__name__ for m in seq]
+    kinds = [base_type(m).__name__ for m in seq]
     ok = kinds[:3] == ["ConvTranspose2d", "LayerNorm2d", "GELU"] and kinds[3:] in (
         ["ConvTranspose2d"],
         ["ConvTranspose2d", "GELU"],
@@ -185,7 +186,7 @@ class MlxPrompts:
     def __init__(self, pe: Any) -> None:
         """Copy the tables (the point encodings to numpy) and the mask downscaling's weights."""
         down = pe.mask_downscaling
-        kinds = [type(m).__name__ for m in down]
+        kinds = [base_type(m).__name__ for m in down]
         if kinds != ["Conv2d", "LayerNorm2d", "GELU", "Conv2d", "LayerNorm2d", "GELU", "Conv2d"]:
             msg = f"SAM on MLX: this mask downscaling is not written ({kinds})"
             raise NotImplementedError(msg)
@@ -253,7 +254,7 @@ class MlxPrompts:
 
 def _maskfeature(seq: Any) -> Callable[[mx.array], mx.array]:
     """`MaskDecoderHQ.embedding_maskfeature`: `Conv2d 3x3, LayerNorm2d, GELU, Conv2d 3x3`, channels last."""
-    kinds = [type(m).__name__ for m in seq]
+    kinds = [base_type(m).__name__ for m in seq]
     if kinds != ["Conv2d", "LayerNorm2d", "GELU", "Conv2d"]:
         msg = f"SAM on MLX: this HQ mask feature head ({kinds}) is not written"
         raise NotImplementedError(msg)

@@ -2703,6 +2703,7 @@ def test_mlx_sam3_tracker_matches_torch(prompt, dtype, frames, tol):
 
 @pytest.mark.parametrize(("value", "on"), [(None, False), ("", False), ("0", False), ("true", False), ("1", True)])
 def test_graph_switch_is_only_on_for_1(monkeypatch, value, on):
+    pytest.importorskip("mlx.core")  # `_core.mlx` imports mlx at module level
     from fastforks._core import mlx as runtime  # noqa: PLC0415 - optional (the mlx extra)
 
     if value is None:

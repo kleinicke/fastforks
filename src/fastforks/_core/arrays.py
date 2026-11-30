@@ -193,7 +193,7 @@ def convert(value: Any, kind: Outputs, device: Any = None) -> Any:  # noqa: ANN4
         return value if device is None else value.to(device)
     if isinstance(value, list):
         return [convert(v, kind, device) for v in value]
-    if isinstance(value, tuple) and type(value) is tuple:
+    if isinstance(value, tuple) and type(value) is tuple:  # exact type: not a module
         return tuple(convert(v, kind, device) for v in value)
     if isinstance(value, dict):
         return {k: convert(v, kind, device) for k, v in value.items()}

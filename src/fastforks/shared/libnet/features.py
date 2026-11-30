@@ -77,9 +77,9 @@ class _Walk:
 
     @staticmethod
     def _cacheable() -> bool:
-        return torch.is_inference_mode_enabled() and not (
-            torch.compiler.is_compiling() or torch.compiler.is_exporting()
-        )
+        if torch.compiler.is_compiling() or torch.compiler.is_exporting():  # first: dynamo cannot trace the next call
+            return False
+        return torch.is_inference_mode_enabled()
 
     def has_tables(self, h: int, w: int, dtype: torch.dtype, device: torch.device) -> bool:
         """Whether this call can read already-cached position and RoPE tables."""

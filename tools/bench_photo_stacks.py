@@ -57,8 +57,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 # ruff: noqa: B023, C901, E501, FBT001, PLC0415, PLR2004  # benchmark driver: closures timed in their loop, long rows
-DIV2K = Path("/home/florian/projects/data/restoration/div2k/DIV2K_valid_HR")
-MIDDLEBURY = Path("/home/florian/projects/data/stereo/Middlebury/2014")
+DIV2K = Path.home() / "projects/data/restoration/div2k/DIV2K_valid_HR"
+MIDDLEBURY = Path.home() / "projects/data/stereo/Middlebury/2014"
 
 
 # --- measuring

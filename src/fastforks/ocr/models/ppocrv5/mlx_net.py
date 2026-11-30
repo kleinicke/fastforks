@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import attention, mx
+from fastforks._core.patch import base_type
 from fastforks.shared import mlx_conv
 from fastforks.shared.swin_sr import mlx_net as swin
 
@@ -61,7 +62,7 @@ def _scalar(v: Callable[[], float], dtype: mx.Dtype) -> mx.array:
 
 
 def _act(layer: Any) -> Callable[[mx.array], mx.array] | None:  # noqa: ANN401 - a torch module
-    return {"ReLU": _relu, "SiLU": _silu}.get(type(layer).__name__)
+    return {"ReLU": _relu, "SiLU": _silu}.get(base_type(layer).__name__)
 
 
 class _Conv(mlx_conv.Conv):

@@ -109,7 +109,8 @@ def dark_step(
     up to 7e4), and fp16 / bf16 noise there moves it by as much. The 3 x 3 stencil of the blurred map summarises the
     heatmap only within the blur radius of the argmax, so a longer step extrapolates past the data. Shorter steps are
     the reference's, bit for bit (Sapiens2 takes 1 - 5 pixel steps on plateau peaks: a 1 pixel bound changed 9 % of
-    them, as accurate vs COCO-WholeBody; results/2026-11-28_nm13_dark_bound.md). An exactly singular `H + eps I` gives
+    them, as accurate vs COCO-WholeBody; dev-repo results 2026-11-28_nm13_dark_bound.md).
+    An exactly singular `H + eps I` gives
     no step; NaN gradients stay NaN.
     """
     a, d = dxx + DARK_EPS, dyy + DARK_EPS

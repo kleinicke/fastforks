@@ -35,8 +35,8 @@ from pathlib import Path
 
 import numpy as np
 
-DATA = Path("/home/florian/projects/data/multiview/eth3d_hr")
-PAIRS = Path("/home/florian/projects/data/multiview/registration_eth3d")  # derived from ETH3D: CC BY-NC-SA 4.0
+DATA = Path.home() / "projects/data/multiview/eth3d_hr"
+PAIRS = Path.home() / "projects/data/multiview/registration_eth3d"  # derived from ETH3D: CC BY-NC-SA 4.0
 SCENES = (
     "courtyard",
     "delivery_area",

@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import attention, mx
+from fastforks._core.patch import base_type
 from fastforks.shared import mlx_conv
 from fastforks.shared.swin_sr import mlx_net as swin
 
@@ -162,7 +163,7 @@ def _blocks(seq: Any, dtype: mx.Dtype) -> list[Any]:
         "Upsample": Up,
         "GroupNorm": Norm,
     }
-    return [kinds[type(b).__name__](b, dtype) for b in seq]
+    return [kinds[base_type(b).__name__](b, dtype) for b in seq]
 
 
 class Fuse:

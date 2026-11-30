@@ -6,7 +6,7 @@ commands), without importing torch. `CAPABILITIES` maps each to the node keys (`
 `io` (a file / array helper), `inputs` (needs inputs a graph cannot supply), `cli` (admin command), or `missing` (a
 node still to build, with an effort: S = a day or less, M = a few days). A new public capability without an entry, an
 entry for a name that no longer exists, and a node key that is not registered all fail. The report is
-results/2026-11-28_python_vs_comfyui_audit.md.
+dev-repo results 2026-11-28_python_vs_comfyui_audit.md.
 """
 
 from __future__ import annotations
