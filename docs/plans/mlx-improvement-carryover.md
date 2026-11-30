@@ -71,3 +71,7 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
   (graph 1833), 2551 -> 2469 ms (graph 2634). Smaller strips (32) gain nothing more.
 - mvsanywhere fp16: 441 vs graph 470 ms, peak 866 vs 767 MB. The peak is the antialias resize of all views in `_prepare`
   (a per-view eval or an eval of the encoder's tail did not lower it); accepted: far below its fp32 row (1854 MB).
+- cas-gwcnet-gc-sceneflow fp16: 2882 vs graph 3278 ms (0.88x), peak 3424 vs 2651 MB, below the MPS row's 8420 MB; MPS is 2731 ms,
+  so the route stays on MPS until a survey shows a gain.
+- Not yet re-checked in this pass: stereo kernels vs portable, romav2, dfine, rfdetr, rtdetrv2, flexglue, omni_dc, cotracker online,
+  nnU-Net non-plain, resplat, the gmflow/rtmo/rfdetr_keypoint loaders.
