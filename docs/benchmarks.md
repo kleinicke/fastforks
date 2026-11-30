@@ -45,7 +45,7 @@ These terms apply to every device:
 ## Other devices
 
 - [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 577 models, 2280 rows, measured 2026-11-06 to 2026-11-28.
-- [Apple M1 Pro 16 GB (MLX)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 583 models, 1756 rows, measured 2026-11-19 to 2026-11-30.
+- [Apple M1 Pro 16 GB (MLX)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 584 models, 1758 rows, measured 2026-11-19 to 2026-11-30.
 - [NVIDIA L4](devices/l4-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-29.
 - [NVIDIA L40S](devices/l40s-44gb.md) (cuda): 118 models, 236 rows, measured 2026-11-07 to 2026-11-08.
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 118 models, 236 rows, measured 2026-11-07 to 2026-11-08.
@@ -690,6 +690,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`swinir-m-x2`](models/restoration.md#swinir) | 3674 ms · portable fp16 | 3118 ms · portable fp16 | 738 ms · kernels fp16 |
 | [`swinir-m-x4`](models/restoration.md#swinir) | 3750 ms · portable fp16 | 3492 ms · portable fp16 | 777 ms · kernels fp16 |
 | [`swinir-m-x4-real`](models/restoration.md#swinir) | 3829 ms · portable fp16 | 3360 ms · portable fp16 | 778 ms · kernels fp16 |
+| [`uvdoc`](models/restoration.md#uvdoc) | – | 20.1 ms · portable fp16 | – |
 
 #### Volume, 200x200
 

@@ -11,7 +11,7 @@
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-19 to 2026-11-30 |
-| rows | 1756 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| rows | 1758 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -838,6 +838,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`swinir-m-x2`](../models/restoration.md#swinir) | 4380 | 3118 | – | unsupported | – | – | 1523 | – |
 | [`swinir-m-x4`](../models/restoration.md#swinir) | 5195 | 3492 | – | unsupported | – | – | 1687 | – |
 | [`swinir-m-x4-real`](../models/restoration.md#swinir) | 4796 | 3360 | – | unsupported | – | – | 1478 | – |
+| [`uvdoc`](../models/restoration.md#uvdoc) | 21.0 | 20.1 | – | – | – | – | 288 | – |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
 

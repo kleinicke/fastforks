@@ -38,6 +38,7 @@ UNVALIDATED: dict[str, tuple[str, ...]] = {
         "portable float16",
         "portable float32",
     ),
+    "uvdoc@1": ("portable float16", "portable float32"),
     "pplcnet-doc-ori@1": (
         "kernels float16",
         "kernels float32",
