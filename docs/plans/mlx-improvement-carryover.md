@@ -43,8 +43,10 @@ mobile-sam fp32, efficientvit-sam, rtmw-l, raft-stereo, retinaface, loma-b128; a
 All are within 1.1-1.3x of the graph's peak with the hand port equal or faster in time, or tiny in absolute terms:
 mobile-sam fp32 (348 vs 284 MB; the convolutional stage's 336 MB compiled is the floor), efficientvit-sam fp32
 (0.81x time, peak 2375 MB at 1024^2 after the per-block change), igev-stereo fp32 (above), igev-plusplus fp32
-(4170 vs 3729 MB, 0.89-0.93x), loma-b64/b128 fp32 (1.16-1.19x peak, 0.99-1.08x time), disk-lightglue fp16 (940 vs
-837 MB, noise-level on a small net), segformer-b0 (small absolute), defom, c-fast-foundationstereo, totalsegmentator.
+(4170 vs 3729 MB, 0.89-0.93x), segformer-b0 (small absolute), defom (1.03 fp16 / 1.07 fp32 time at 994x1482: banded uncompiled iteration), c-fast-foundationstereo.
+Fixed or checked since: loma fp32 (row 14), disk-lightglue fp16 (re-measured 0.40x time, peak 826 vs graph 974 MB: the
+survey row was drift), totalsegmentator-total-3mm (256 MB cache: first call 2.9 -> 0.5 s, warm 492 vs MPS 522 ms; its
+route in `apple_mlx.json` is only updated by the next survey).
 
 ## Kernels mode
 
