@@ -77,4 +77,10 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
   (177 vs 190), rtdetrv2-l 55 vs 64 (270 vs 259), rtmo-l 55 vs 67 (401 vs 414), gmflow-scale2-sintel equal (3290 ms, 1998 MB),
   romav2 equal (3400 ms, 2675 MB), aliked-flexglue 729 vs 1090 ms (815 vs 1038), omni-dc 1950 vs 3250-3340 (2957 vs 3657),
   cotracker3-online 1221 vs 1459 (340 vs 492), resplat-small 1608 vs 2095 (996 vs 1079). All at or ahead of the graph; no change.
-- Not re-checked: stereo kernels vs portable, nnU-Net non-plain, the rf-detr-keypoint loader.
+- Kernels vs portable (fp16, interleaved): mvsplat-re10k equal (501 ms), teed equal, segformer-b5 equal (243 ms),
+  foundationstereo-vit-s equal (15.03 s): the survey gaps were drift. hrnet-w48-fcn kernels 165 vs portable 195 ms but
+  peak 519 vs 301 MB; portable stays the default, kernels is a speed option.
+- rf-detr-keypoint-preview fp16 1080x1920: hand 61.8 ms / 260 MB vs graph 64.8 ms / 229 MB (faster, slightly heavier).
+- nnU-Net family fp16 at 200x200, hand vs graph: nninteractive 1.86 s / 2452 MB vs 3.54 s / 4300 MB; nnfoundation-cnn
+  2.16 s / 2252 MB vs 3.2-3.5 s / 5017 MB; totalsegmentator-total-3mm 500 ms / 2058 MB vs 800 ms / 3783 MB.
+  All ahead of the graph in time and peak. Nothing left to re-check in the fp16 pass.
