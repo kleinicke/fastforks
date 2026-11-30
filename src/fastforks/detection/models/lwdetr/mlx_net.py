@@ -13,7 +13,8 @@ graph: the export, its translation and the compile of the whole graph were 1.9-2
 - Projector: per level, the sampling layers (identity at scale 1, a 2x2 stride-2 transposed conv as one matrix
   product at scale 2, a stride-2 3x3 conv at scale 0.5), the C2f stage (1x1 convs as matrix products, 3x3 convs
   `mx.conv2d`, folded BatchNorms, SiLU) and the closing channel LayerNorm.
-- From the projector on the network runs in float32, as RF-DETR's (`shared.rfdetr.mlx_net`): the two-stage selection
+- The projector runs in the run dtype (output cast to float32); from the two-stage selection on the network runs in
+  float32, as RF-DETR's (`shared.rfdetr.mlx_net`): the two-stage selection
   (its top-k decides which queries exist) and the decoder are a small share of the time. The two-stage selection and
   the decoder are RF-DETR's (the same maths: unrefined reference points, deformable cross-attention as the shared
   `msda` kernel over one or two levels); only the weights' names and the invalid proposals' `-inf` scores differ.
@@ -122,7 +123,7 @@ class MlxLWDETR(MlxRFDETR):
         wt, wq = _State(state, self.dtype), _State(state, mx.float32)
         self._load_vit(wt)
         self.proj: list[dict[str, Any]] = [
-            self._load_level(wq, f"{_PROJ}{i}.", s, len(bb.out_indices)) for i, s in enumerate(self.scales)
+            self._load_level(wt, f"{_PROJ}{i}.", s, len(bb.out_indices)) for i, s in enumerate(self.scales)
         ]
         self._load_queries_lw(wq, int(config.d_model))
         self.layers = [self._layer_lw(wq, f"{_DEC}layers.{i}.") for i in range(int(config.decoder_layers))]
@@ -252,7 +253,7 @@ class MlxLWDETR(MlxRFDETR):
 
     def raw(self, x: mx.array) -> tuple[mx.array, mx.array]:  # ty: ignore[invalid-method-override]
         """`__call__` on MLX arrays (lazy)."""
-        feats = [f.astype(mx.float32) for f in self._vit(x)]  # projector on: float32 (module docstring)
+        feats = self._vit(x)
         memory = mx.concatenate(
             [self._level(feats, p).reshape(x.shape[0], -1, self.query_feat.shape[-1]) for p in self.proj], 1
         )
@@ -307,7 +308,7 @@ class MlxLWDETR(MlxRFDETR):
         for c1, c2 in p["m"]:
             ys.append(_silu(_conv(_silu(_conv(ys[-1], c1)), c2)))
         y = _silu(_conv(mx.concatenate(ys, axis=-1), p["cv2"]))
-        return auto_layer_norm(y, p["norm"][0], p["norm"][1], _EPS_VIT)
+        return auto_layer_norm(y, p["norm"][0], p["norm"][1], _EPS_VIT).astype(mx.float32)
 
 
 def _mlp_heads(x: mx.array, layers: Sequence[_Wb]) -> mx.array:
