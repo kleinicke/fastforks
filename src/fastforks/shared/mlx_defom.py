@@ -402,7 +402,8 @@ class MlxDefom:
         h, w = raw.shape[1:3]
         ih, iw, oh, ow = io_size(h, w)
         h0, w0 = ih // dav2.PATCH, iw // dav2.PATCH
-        big = h * w >= (SYNC_PIXELS_FP16 if self.dtype == mx.float16 else SYNC_PIXELS)  # a sync per step bounds the peak (MLX holds a command buffer's temporaries)
+        # a sync per step bounds the peak (MLX holds a command buffer's temporaries); float16 holds half of them
+        big = h * w >= (SYNC_PIXELS_FP16 if self.dtype == mx.float16 else SYNC_PIXELS)
         if "vit" not in self._cache:
             self._cache["vit"] = mx.compile(self._vit)
         feats = self._cache["vit"](raw, self.table(h0, w0), ih, iw)
