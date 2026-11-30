@@ -34,7 +34,7 @@ import torch
 
 from fastforks._core.mlx import converted, mx, to_mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
-from fastforks.shared.mlx_vit import blocks, gelu, patches, rope_tables, transformer_params
+from fastforks.shared.mlx_vit import _putter, blocks, gelu, patches, rope_tables, transformer_params
 
 from . import build, timm
 
@@ -239,15 +239,25 @@ def _eva_state(state: dict[str, torch.Tensor], cfg: Config) -> None:
             state[b + k] = state[b + k][index]
 
 
-def _prepare(state: dict[str, torch.Tensor], cfg: Config) -> dict[str, mx.array]:
-    """The timm state dict -> the float32 arrays the forward uses. Empties `state` as it goes."""
+def _prepare(  # noqa: C901 - one branch per checkpoint layout
+    state: dict[str, torch.Tensor], cfg: Config, dtype: mx.Dtype | None = None
+) -> dict[str, mx.array]:
+    """The timm state dict -> the arrays the forward uses. Empties `state` as it goes.
+
+    Float32, or cast one by one to `dtype` (the `_HOST` tables stay float32): a float32 copy of every weight beside
+    the cast ones doubled the conversion's peak (siglip2-g16 float16: 5.8 GB against 2.7 GB for the graph port).
+    """
     out: dict[str, mx.array] = {}
+    cast = _putter(out, dtype)
 
     def take(k: str) -> np.ndarray:
         return state.pop(k).double().numpy()
 
     def put(k: str, v: np.ndarray) -> None:
-        out[k] = mx.array(np.ascontiguousarray(v, dtype=np.float32))
+        if k in _HOST:
+            out[k] = mx.array(np.ascontiguousarray(v, dtype=np.float32))
+        else:
+            cast(k, v)
 
     if cfg.rope:
         _eva_state(state, cfg)
@@ -272,7 +282,7 @@ def _prepare(state: dict[str, torch.Tensor], cfg: Config) -> dict[str, mx.array]
         del state[k]
     # popped out of `state` (`transformer_params` empties what it gets): PE G/14 is 7.5 GB of float32, and the
     # checkpoint's tensors kept beside the converted arrays would double the conversion's peak
-    out.update(transformer_params({k: state.pop(k) for k in [k for k in state if k.startswith("blocks.")]}))
+    out.update(transformer_params({k: state.pop(k) for k in [k for k in state if k.startswith("blocks.")]}, dtype))
     rest = sorted(state)
     if rest:
         msg = f"unconverted ViT parameters: {rest}"
@@ -350,7 +360,7 @@ class Engine:
                 holder["rope"] = copy.deepcopy(net.rope).float()
             state = dict(net.state_dict())
             del net
-            return _prepare(state, holder["cfg"])
+            return _prepare(state, holder["cfg"], getattr(mx, ctx.dtype))
 
         p32 = converted(ctx, LAYOUT, convert, dtype=ctx.dtype, fp32=lambda k: k in _HOST)
         if "cfg" not in holder:
