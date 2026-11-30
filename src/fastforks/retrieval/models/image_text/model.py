@@ -72,12 +72,16 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network from the pinned config and weights, and the tokenizer from the vocabulary files."""
         super().__init__(ctx)
-        p = ctx.params
-        paths = ctx.weights()
         self.net: Any = pretrained(ctx, config=0, weights=1).to(ctx.device, ctx.torch_dtype)
-        self.sigmoid = p.kind == "siglip"  # ty: ignore[invalid-attribute-access]
+        self._tokenizer()
         self.scale = float(self.net.logit_scale.exp())
         self.bias = float(self.net.logit_bias) if self.sigmoid else 0.0
+
+    def _tokenizer(self) -> None:
+        """The text encoder of the checkpoint's vocabulary files (`self._encode`, `self.sigmoid`)."""
+        ctx = self.ctx
+        paths = ctx.weights()
+        self.sigmoid = ctx.params.kind == "siglip"  # ty: ignore[invalid-attribute-access]
         self._encode: Callable[[str], list[int]]
         if self.sigmoid:
             from tokenizers import Tokenizer  # noqa: PLC0415 - a dependency of transformers  # ty: ignore[unresolved-import]
@@ -85,8 +89,7 @@ class Portable(Runner):
             tok = Tokenizer.from_file(str(paths[2]))
             self._encode = lambda s: tok.encode(s.lower()).ids
         else:
-            clip = ClipTokenizer(paths[2], paths[3], context=p.context)
-            self._encode = clip
+            self._encode = ClipTokenizer(paths[2], paths[3], context=ctx.params.context)
 
     def pixels(self, image: torch.Tensor) -> torch.Tensor:
         """`[B, 3, H, W]` in [0, 1] -> the normalised network input `[B, 3, size, size]` (module docstring)."""
@@ -115,20 +118,23 @@ class Portable(Runner):
         """Descriptors `[B, dim]` float32 of `[B, 3, H, W]` RGB in `[0, 1]`."""
         return {"descriptor": self._features(image)}
 
-    def tokens(self, texts: list[str]) -> torch.Tensor:
-        """Token ids `[N, L]` int64 on the device (module docstring).
-
-        SigLIP 2 pads every text to the context. CLIP's text tower is causal, so the end-token embedding does not depend
-        on what follows it: the batch is padded only to its longest text (the same embeddings, far fewer tokens).
-        """
+    def rows(self, texts: list[str]) -> list[list[int]]:
+        """Token ids of `texts`, one padded row each (`tokens`)."""
         n = self.ctx.params.context
         rows = [self._encode(t) for t in texts]
         if self.sigmoid:
             rows = [[*ids[: n - 1], _SIGLIP_EOS] if len(ids) > n else ids for ids in rows]
         else:
             n = max(len(ids) for ids in rows)
-        rows = [ids + [0] * (n - len(ids)) for ids in rows]
-        return device_tensor(rows, device=self.ctx.device)
+        return [ids + [0] * (n - len(ids)) for ids in rows]
+
+    def tokens(self, texts: list[str]) -> torch.Tensor:
+        """Token ids `[N, L]` int64 on the device (module docstring).
+
+        SigLIP 2 pads every text to the context. CLIP's text tower is causal, so the end-token embedding does not depend
+        on what follows it: the batch is padded only to its longest text (the same embeddings, far fewer tokens).
+        """
+        return device_tensor(self.rows(texts), device=self.ctx.device)
 
     def encode_text(self, texts: list[str]) -> torch.Tensor:
         """Unit text embeddings `[N, dim]` float32 of `texts`."""
@@ -145,4 +151,94 @@ class Portable(Runner):
         return Forward(self.net, lambda _net, image: self._features(image))
 
 
-RUNNERS = {"portable": Portable}
+class _MlxPortable(Portable):
+    """Apple MLX (`device="mlx"`): both towers in MLX array operations (`mlx_net`), float32 or fp16.
+
+    CPU torch tensors in and out (the retrieval API's `zero_shot` / `search` are torch operations). The resize, crop and
+    normalisation run on the GPU as two matrix products (`fastforks.shared.mlx_resize.antialias`, torch's
+    `F.interpolate(..., antialias=True)` to about 1e-6); the text tower reads its weights at the first `encode_text`.
+    """
+
+    compiled_methods = ()
+    module = Runner.module  # the MLX networks are not exportable
+
+    def __init__(self, ctx: Context) -> None:
+        """Convert or read the cached weights; no PyTorch network is built."""
+        Runner.__init__(self, ctx)
+        from fastforks._core.mlx import request_cache  # noqa: PLC0415 - needs the mlx extra
+        from fastforks._core.preprocess import mean_std  # noqa: PLC0415
+
+        from . import mlx_net  # noqa: PLC0415
+
+        self._tokenizer()
+        self.engine = mlx_net.Engine(ctx)
+        self.scale, self.bias = self.engine.scale, self.engine.bias
+        norm = mean_std(ctx.io)
+        if norm is None:
+            msg = "image_text: the MLX runner normalises with a mean / std, the card has input = " + repr(ctx.io.input)
+            raise ValueError(msg)
+        self.norm = norm
+        request_cache(self, 64)
+
+    def _mlx_pixels(self, image: torch.Tensor) -> Any:  # noqa: ANN401 - an mx.array
+        from fastforks._core.mlx import mx, to_mx  # noqa: PLC0415
+        from fastforks.shared import mlx_resize  # noqa: PLC0415
+
+        s = self.ctx.params.size
+        h, w = image.shape[-2:]
+        if self.sigmoid:
+            size, mode = (s, s), "bilinear"
+        else:
+            short = min(h, w)
+            size, mode = (max(s, int(s * h / short)), max(s, int(s * w / short))), "bicubic"
+        u = (to_mx(image.float()) * 255).round()
+        x = mlx_resize.antialias(u, size, mode).round()
+        if not self.sigmoid:  # centre crop
+            top, left = (size[0] - s) // 2, (size[1] - s) // 2
+            x = x[..., top : top + s, left : left + s]
+        mean = mx.array(self.norm[0]).reshape(1, -1, 1, 1)
+        std = mx.array(self.norm[1]).reshape(1, -1, 1, 1)
+        return (mx.clip(x, 0, 255) / 255 - mean) / std
+
+    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Descriptors `[B, dim]` float32 of `[B, 3, H, W]` RGB in `[0, 1]`."""
+        from fastforks._core.mlx import to_torch  # noqa: PLC0415
+
+        return {"descriptor": to_torch(self.engine.image(self._mlx_pixels(image)))}
+
+    def encode_text(self, texts: list[str]) -> torch.Tensor:
+        """Unit text embeddings `[N, dim]` float32 of `texts`."""
+        import numpy as np  # noqa: PLC0415
+
+        from fastforks._core.mlx import to_torch  # noqa: PLC0415
+
+        out = [
+            to_torch(self.engine.text(np.asarray(self.rows(texts[i : i + _TEXT_BATCH]), dtype=np.int64)))
+            for i in range(0, len(texts), _TEXT_BATCH)
+        ]
+        return torch.cat(out)
+
+
+RUNNERS = {"portable": Portable, "portable_mlx": _MlxPortable}
+
+
+class _Graph(Portable):
+    """The image tower behind one tensor method (the exported-graph port runs it on MLX; the text tower stays torch)."""
+
+    def _descriptor(self, x: torch.Tensor) -> torch.Tensor:
+        return F.normalize(_tensor(self.net.get_image_features(pixel_values=x)).float(), dim=-1)
+
+    def _features(self, image: torch.Tensor) -> torch.Tensor:
+        return self._descriptor(self.pixels(image).to(self.ctx.torch_dtype))
+
+
+def __getattr__(name: str) -> object:
+    """`GRAPH_RUNNERS` (FASTFORKS_MLX_GRAPH=1, tools/mlx_core_ab.py): the exported-graph port of the image tower.
+
+    Built on demand: `mlx_wrap` imports torch, which an MLX run does not need (the retrieval API does, however).
+    """
+    if name == "GRAPH_RUNNERS":
+        from fastforks.shared import mlx_wrap  # noqa: PLC0415
+
+        return {"portable_mlx": mlx_wrap.port(_Graph, attrs=(), methods=("_descriptor",))}
+    raise AttributeError(name)

@@ -73,13 +73,12 @@ there (`device="mps"` still tries, and an op MPS lacks raises).
 | lineart, rt_monster_plusplus, segformer, segnext | fp16 | fp16 | fp32/fp16 | - | fp32/fp16 | graph_mlx fp32/fp16 |
 | raft, sea_raft | fp16 | fp16 | fp32/fp16 | flow_metal fp16 | fp32/fp16 | - |
 | perception_encoder | fp16 | fp16 | fp32/fp16 | vit_metal fp16 | fp32/fp16 | - |
+| image_text, lvface | fp16 | - | fp32/fp16 | - | fp32/fp16 | - |
 | sapiens2, sapiens2_normal, sapiens2_pose, zipdepth | fp16 | - | - | - | fp32/fp16 | - |
 | codeformer, mmseg, pidinet, realplksr | fp16 | fp16 | fp32/fp16 | - | fp32/fp16 | conv_mlx, graph_mlx fp32/fp16 |
 | loma | bf16 | fp16 | fp32 | - | fp32/fp16 | - |
-| image_text, triposr | fp16 | - | fp32/fp16 | - | - | - |
 | vitpose | fp16 | fp16 | fp32/fp16 | pose_metal fp16 | fp32/fp16 | - |
 | efficientvit_sam | fp16 | fp16 | fp32 | - | fp32 | - |
-| lvface | fp16 | - | fp32/fp16 | - | fp32/fp16 | - |
 | moge | fp16 | fp16 | fp32/fp16 | sparse_metal fp32 | fp32/fp16 | - |
 | raft_stereo | fp16 | fp16 | fp32/fp16 | stereo_metal fp16 | fp32/fp16 | conv_mlx, graph_mlx fp32/fp16 |
 | flowformer | fp32 | fp32 | fp32/fp16 | - | fp32/fp16 | - |
@@ -91,6 +90,7 @@ there (`device="mps"` still tries, and an op MPS lacks raises).
 | marigold_v2 | bf16 | bf16 | - | - | bf16 | - |
 | romav2 | bf16 | bf16 | fp32 | roma_metal fp32 | fp32/fp16 | roma_mlx, dpt_mlx fp32/fp16 |
 | defom_stereo | bf16 | fp16 | fp32 | stereo_metal fp16 | fp32/fp16 | - |
+| triposr | fp16 | - | fp32/fp16 | - | - | - |
 | cellpose_sam | fp16 | - | fp32/fp16/bf16 | - | - | - |
 | edgetam | fp16 | fp16 | - | - | - | - |
 | mvsplat | fp16 | fp16 | fp32/fp16 | mvsplat_metal fp32 | fp32/fp16 | conv_mlx, graph_mlx fp32/fp16 |

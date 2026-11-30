@@ -98,11 +98,12 @@ def rotate(x: mx.array, cos: mx.array, sin: mx.array) -> mx.array:
     return x * cos + mx.concatenate([-b, a], axis=-1) * sin
 
 
-def attention(qkv: mx.array, heads: int, rope=None, norm=None) -> mx.array:
+def attention(qkv: mx.array, heads: int, rope=None, norm=None, mask=None) -> mx.array:
     """Packed `[B, N, 3 C]` -> `[B, N, C]`; `rope`: `(cos, sin)` `[N, C / heads]` applied to q and k.
 
     `norm`: `(weight, bias)` `[2, C / heads]` of the LayerNorms (torch's default eps) over each head's channels of
-    q and of k, before the rotation (Depth Anything 3's any-view blocks). Written out, with float32 statistics:
+    q and of k, before the rotation (Depth Anything 3's any-view blocks). `mask`: `"causal"` or an additive array
+    (CLIP's text tower). Written out, with float32 statistics:
     `mx.fast.layer_norm` takes its time per row, and these are `2 * heads * N` rows of one head's channels (ViT-g,
     865 tokens, float16: 2.5 ms of a 16 ms block, 0.7 ms like this).
     """
@@ -123,11 +124,13 @@ def attention(qkv: mx.array, heads: int, rope=None, norm=None) -> mx.array:
     # 225 MB). Float16 keeps MLX's own unfused kernel (float16 scores, half the bytes): the padded fused one is closer
     # to float32 per call (max error 0.002 against 0.004-0.02), yet LW-DETR-M float16 then loses its golden's 0.91 box.
     sdpa = mlx_core.attention if q.dtype == mx.float32 else mx.fast.scaled_dot_product_attention
-    out = sdpa(q, k, qkv[2], scale=d**-0.5)
+    out = sdpa(q, k, qkv[2], scale=d**-0.5, mask=mask)
     return out.transpose(0, 2, 1, 3).reshape(b, n, heads * d)
 
 
-def block(p: dict[str, mx.array], i: int, x: mx.array, heads: int, eps: float, rope=None, act=None) -> mx.array:
+def block(
+    p: dict[str, mx.array], i: int, x: mx.array, heads: int, eps: float, rope=None, act=None, mask=None
+) -> mx.array:
     """Pre-norm block `i` on tokens `[B, N, C]` (with `blocks.<i>.qk_norm.weight` / `.bias`: `attention`'s `norm`).
 
     `act`: the GELU MLP's activation (default `gelu`; CLIP's QuickGELU, SigLIP 2 giantopt's tanh GELU). A fused
@@ -138,7 +141,7 @@ def block(p: dict[str, mx.array], i: int, x: mx.array, heads: int, eps: float, r
     b = f"blocks.{i}."
     norm = (p[b + "qk_norm.weight"], p[b + "qk_norm.bias"]) if b + "qk_norm.weight" in p else None
     h = mx.fast.layer_norm(x, p[b + "norm1.weight"], p[b + "norm1.bias"], eps).astype(p[b + "qkv.weight"].dtype)
-    h = attention(mx.addmm(p[b + "qkv.bias"], h, p[b + "qkv.weight"]), heads, rope, norm)
+    h = attention(mx.addmm(p[b + "qkv.bias"], h, p[b + "qkv.weight"]), heads, rope, norm, mask)
     x = x + mx.addmm(p[b + "proj.bias"], h, p[b + "proj.weight"])
     h = mx.fast.layer_norm(x, p[b + "norm2.weight"], p[b + "norm2.bias"], eps).astype(p[b + "proj.weight"].dtype)
     if b + "w12.weight" in p:
@@ -162,6 +165,7 @@ def blocks(
     act=None,
     *,
     bounded: bool = False,
+    mask=None,
 ):
     """All blocks on the embedded tokens `t`: `(tokens after the last block, [tokens at layers])`.
 
@@ -176,7 +180,7 @@ def blocks(
     hs = [t] if 0 in layers else []
     prev = None
     for i in range(depth):
-        t = tap(f"blocks.{i}", block(p, i, t, heads, eps, rope, act))
+        t = tap(f"blocks.{i}", block(p, i, t, heads, eps, rope, act, mask))
         if bounded:
             mx.async_eval(t)
             if prev is not None:
