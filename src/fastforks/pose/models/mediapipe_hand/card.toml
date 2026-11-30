@@ -4,7 +4,7 @@ summary = "MediaPipe Hand Landmarker (Google, `hand_landmarker.task`): the two-s
 tier = "stable"
 limitations = ["module() is the landmark network on crops (landmarks in crop pixels and the presence probability); detection, crops and projection stay outside the exported graph.", "x, y only: the relative z, the metric world landmarks and the left / right handedness of the Tasks API are not returned.", "One image per call (batch 1) and no tracking: every call runs the palm detector (the Tasks VIDEO mode reuses the previous frame's hands)."]
 outputs = ["keypoints", "keypoint_scores", "boxes", "scores"]
-uses = ["tflite"]  # fastforks.shared modules this family imports
+uses = ["mlx_tflite", "mlx_wrap", "tflite"]  # fastforks.shared modules this family imports
 
 [upstream]
 repo = "https://github.com/google-ai-edge/mediapipe"
@@ -33,6 +33,7 @@ presence_threshold = { default = 0.5, min = 0.0, max = 1.0 }  # minimum hand-pre
 [params]
 
 [modes.portable]
+mlx_dtypes = ["float32"]  # the nets are launch bound: float16 is no faster and moves landmarks by up to a pixel
 cuda_dtype = "float16"  # detection decoding, crops and projection stay float32
 
 [modes.kernels]

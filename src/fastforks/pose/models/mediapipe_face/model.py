@@ -11,7 +11,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar
 
-from .blaze import Landmarker, Params
+from fastforks.shared import mlx_wrap
+
+from .blaze import Landmarker, MlxLandmarker, Params
 
 if TYPE_CHECKING:
     import torch
@@ -37,4 +39,10 @@ class Portable(Landmarker):
         return lm.reshape(len(crops), 478, 3), flag.reshape(len(crops)).float().sigmoid()
 
 
-RUNNERS = {"portable": Portable}
+class _MlxPortable(MlxLandmarker, Portable):
+    """Apple MLX: both graphs run by `mlx_tflite`, in float32 (launch bound: float16 is no faster, costs pixels)."""
+
+
+RUNNERS = {"portable": Portable, "portable_mlx": _MlxPortable}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port of the torch net
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}

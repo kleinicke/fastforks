@@ -266,3 +266,23 @@ class Landmarker(Runner):
             return lm, presence
 
         return Forward(self.net, fn, output_names=("landmarks", "presence"))
+
+
+class MlxLandmarker(Landmarker):
+    """Apple MLX: the bundle's two graphs run by `fastforks.shared.mlx_tflite`; crops, decoding and NMS as portable."""
+
+    module = Runner.module  # the MLX networks are not exportable
+    CACHE_MB: ClassVar[int] = 256  # fixed: MLX buffer cache while this runner is the active one
+
+    def __init__(self, ctx: Context) -> None:
+        """Parse the bundle's graphs into MLX networks (the pipeline around them stays torch on the CPU)."""
+        from fastforks._core.mlx import request_cache  # noqa: PLC0415 - imports mlx
+        from fastforks.shared.mlx_tflite import MlxTfliteNet  # noqa: PLC0415 - imports mlx
+
+        Runner.__init__(self, ctx)
+        files = task_files(ctx.weights()[0])
+        self.det = MlxTfliteNet(parse(files[self.detector]), ctx.dtype)
+        self.net = MlxTfliteNet(parse(files[self.landmarker]), ctx.dtype)
+        self.dtype = torch.float32
+        self.anchors = anchor_centres(self.detector_size, ctx.device)
+        request_cache(self, self.CACHE_MB)

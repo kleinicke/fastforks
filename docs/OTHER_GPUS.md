@@ -79,13 +79,14 @@ there (`device="mps"` still tries, and an op MPS lacks raises).
 | image_text, triposr | fp16 | - | fp32/fp16 | - | - | - |
 | vitpose | fp16 | fp16 | fp32/fp16 | pose_metal fp16 | fp32/fp16 | - |
 | efficientvit_sam | fp16 | fp16 | fp32 | - | fp32 | - |
-| mediapipe_face, mediapipe_hand, vjepa2 | fp16 | - | - | - | - | - |
 | lvface | fp16 | - | fp32/fp16 | - | fp32/fp16 | - |
 | moge | fp16 | fp16 | fp32/fp16 | sparse_metal fp32 | fp32/fp16 | - |
 | ppocrv6 | fp16 | fp16 | fp32/fp16 | - | - | - |
 | raft_stereo | fp16 | fp16 | fp32/fp16 | stereo_metal fp16 | fp32/fp16 | conv_mlx, graph_mlx fp32/fp16 |
 | flowformer | fp32 | fp32 | fp32/fp16 | - | fp32/fp16 | - |
 | seedvr2 | bf16 | bf16 | - | - | bf16/fp16 | - |
+| vjepa2 | fp16 | - | - | - | - | - |
+| mediapipe_face, mediapipe_hand | fp16 | - | - | - | fp32 | - |
 | lightglue | fp32 | fp16 | fp32 | - | fp32/fp16 | - |
 | xfeat | fp32 | fp32 | fp32 | - | fp32 | - |
 | marigold_v2 | bf16 | bf16 | - | - | bf16 | - |

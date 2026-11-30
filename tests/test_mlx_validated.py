@@ -42,6 +42,8 @@ UNVALIDATED: dict[str, tuple[str, ...]] = {
     "lvface-s@1": ("portable float16", "portable float32"),
     "lvface-b@1": ("portable float16", "portable float32"),
     "lvface-l@1": ("portable float16", "portable float32"),
+    "mediapipe-face-landmarker@1": ("portable float32",),
+    "mediapipe-hand-landmarker@1": ("portable float32",),
     "uvdoc@1": ("portable float16", "portable float32"),
     "pplcnet-doc-ori@1": (
         "kernels float16",
