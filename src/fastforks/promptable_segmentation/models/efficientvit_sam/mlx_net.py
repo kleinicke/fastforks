@@ -197,17 +197,6 @@ def _block(m: Any, dtype: mx.Dtype) -> Callable[[mx.array], mx.array]:  # noqa: 
     return f if m.shortcut is None else lambda x: f(x) + x
 
 
-def _chain(ops: list[Callable[[mx.array], mx.array]]) -> Callable[[mx.array], mx.array]:
-    """The blocks of a stage applied in turn."""
-
-    def run(x: mx.array) -> mx.array:
-        for op in ops:
-            x = op(x)
-        return x
-
-    return run
-
-
 def _bicubic(n_in: int, n_out: int) -> mx.array:
     """`F.interpolate(mode="bicubic", align_corners=False)` along one axis as a float32 `[n_out, n_in]` matrix."""
     real = (n_in / n_out) * (np.arange(n_out) + 0.5) - 0.5
@@ -250,7 +239,7 @@ class MlxEncoder:
         self.mats: dict[int, mx.array] = {}
         # one `mx.compile`d function per stage (the weights its constants): fuses the bias / activation / residual
         # element-wise work around the convolutions, ~40 % of the uncompiled stage time
-        self.stage_fns = [mx.compile(_chain(stage)) for stage in self.stages]
+        self.block_fns = [[mx.compile(op) for op in stage] for stage in self.stages]
         self.neck_fn = mx.compile(self._neck)
 
     def _up(self, x: mx.array) -> mx.array:
@@ -269,13 +258,14 @@ class MlxEncoder:
         """The image embedding of the normalised `[1, S, S, 3]` input; one stage evaluated at a time."""
         x = x.astype(self.dtype)
         feats, pending = [], None
-        for fn in self.stage_fns:
-            x = fn(x)
-            mx.async_eval(x)
-            if pending is not None:
-                mx.eval(pending)
+        for fns in self.block_fns:
+            for fn in fns:  # a block at a time: the transients of a whole stage's blocks never queue up together
+                x = fn(x)
+                mx.async_eval(x)
+                if pending is not None:
+                    mx.eval(pending)
+                pending = x
             feats.append(x)
-            pending = x
         return self.neck_fn(*(feats[i] for i in sorted({i for i, _ in self.inputs})))
 
     def _neck(self, *feats: mx.array) -> mx.array:
