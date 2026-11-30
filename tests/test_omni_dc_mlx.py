@@ -15,6 +15,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+pytest.importorskip("mlx.core")  # the MLX modules import mlx at module level: skip the file on machines without it
 from fastforks.depth.models.omni_dc import mlx_net, model, net
 
 HAS_MLX = importlib.util.find_spec("mlx") is not None

@@ -5,6 +5,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
+pytest.importorskip("mlx.core")  # the MLX modules import mlx at module level: skip the file on machines without it
 from fastforks.shared import mlx_resize  # noqa: E402
 
 SIZES = [

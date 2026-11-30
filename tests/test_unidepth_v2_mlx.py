@@ -10,6 +10,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
+pytest.importorskip("mlx.core")  # the MLX modules import mlx at module level: skip the file on machines without it
 from fastforks.depth.models.unidepth_v2 import mlx_net, model
 from fastforks.depth.models.unidepth_v2.net.decoder import CameraHead
 from fastforks.depth.models.unidepth_v2.net.unidepthv2 import _postprocess

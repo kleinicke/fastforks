@@ -9,6 +9,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
+pytest.importorskip("mlx.core")  # the MLX modules import mlx at module level: skip the file on machines without it
 from fastforks.depth.models.lingbot_depth import mlx_net, model
 
 _SIZES = [(251, 333), (480, 640), (97, 53), (1080, 1920), (14, 14), (700, 1)]
