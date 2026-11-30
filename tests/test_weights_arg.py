@@ -245,13 +245,20 @@ def test_recorded_checkpoints_load_without_a_cast(ref, monkeypatch):
 
 
 # families that read only part of the checkpoint: the prefixes of the tensors the network uses
-_USED = {"big-lama": "generator.", "nnfoundation-cnn": "encoder.", "nnfoundation-vit": ("down_projection.", "eva.")}
+_USED = {
+    "big-lama": "generator.",
+    "nnfoundation-cnn": "encoder.",
+    "nnfoundation-vit": ("down_projection.", "eva."),
+    "edgetam": ("image_encoder.", "sam_prompt_encoder.", "sam_mask_decoder.", "no_mem_embed"),
+    "vjepa2": "encoder.",  # the predictor is dropped by `_fuse`
+}
 # converters that read the tensors by name never see an unexpected one; yolox's BatchNorm folding fails in arithmetic
 # on a reshaped one
-_NOT_FLAGGED = {("vitpose", "add"), ("yolox", "add"), ("yolox", "shape")}
+_NOT_FLAGGED = {("vitpose", "add"), ("yolox", "add"), ("yolox", "shape"), ("vjepa2", "add")}
 # families without a state dict to perturb: the network is built from the tensors of safetensors files read in place
-# (marigold-v2, seedvr2), or from a Paddle program (ppocrv5)
-_UNPERTURBABLE = ("marigold-v2", "seedvr2", "ppocrv5")
+# (marigold-v2, seedvr2), from a Paddle program (ppocrv5/6, pplcnet: `paddle_params.read` checks every shape against
+# the program and rejects trailing bytes), or from the tflite graphs of a MediaPipe `.task` bundle
+_UNPERTURBABLE = ("marigold-v2", "seedvr2", "ppocrv5", "ppocrv6", "pplcnet", "mediapipe")
 
 
 def _perturbed(change: str, used: str | tuple[str, ...] = ""):
