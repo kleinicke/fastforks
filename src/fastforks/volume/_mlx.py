@@ -173,4 +173,8 @@ def port(portable: type[Runner], *, hand: bool = True) -> type[Runner]:
     Graph.__name__ = Graph.__qualname__ = f"Graph{portable.__name__}"
     # A window's transients (Winograd bands, the 128^3 x 32 maps) are fresh zero-filled allocations past the cache:
     # Dataset291 ran 420 ms per window at the base 128 MB, 350 ms at 2 GB (the cap at 16 GB), 255 ms unlimited.
-    return cast("type[Runner]", mlx_wrap.port(Graph, attrs=(), cache_mb=2048 if hand else 0))
+    # The coarse variants run one small window: a bigger cache only slowed their first call (2.9 s against 0.5 s).
+    coarse = dict.fromkeys(
+        ("totalsegmentator-total-3mm", "totalsegmentator-total-6mm", "totalsegmentator-v3-total-3mm"), 256
+    )
+    return cast("type[Runner]", mlx_wrap.port(Graph, attrs=(), cache_mb={"": 2048, **coarse} if hand else 0))
