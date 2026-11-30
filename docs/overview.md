@@ -111,8 +111,8 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 | model | commercial use | NYUv2 AbsRel (scale+shift aligned) | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|---|
-| [`zipdepth-base`](models/depth.md#zipdepth) | yes | – | 4.4 (994x1482) | 3.0 | – | – | – |
-| [`zipdepth-base-npu`](models/depth.md#zipdepth) | yes | – | 4.4 (994x1482) | 3.0 | – | – | – |
+| [`zipdepth-base`](models/depth.md#zipdepth) | yes | 0.0765 | 4.4 (994x1482) | 3.0 | – | – | – |
+| [`zipdepth-base-npu`](models/depth.md#zipdepth) | yes | 0.0761 | 4.4 (994x1482) | 3.0 | – | – | – |
 | [`depth-anything-v2-s`](models/depth.md#depth-anything-v2) | yes | 0.0509 | 41.0 (994x1482) | 7.8 | 4.5 | 9.1x vs original (994x1482) | 190 |
 | [`distill-any-depth-s`](models/depth.md#depth-anything-v2) | yes | 0.0529 | 35.2 (994x1482) | 7.6 | 4.6 | 1.7x vs portable | 152 |
 | [`depth-anything-v2-metric-vkitti-s`](models/depth.md#depth-anything-v2) | yes | 0.1225 | 36.0 (994x1482) | 7.7 | 4.7 | 1.6x vs portable | 152 |

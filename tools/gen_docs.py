@@ -76,6 +76,7 @@ _DATASETS = {
         "coco-val2017-every25": "COCO val2017, every 25th image (200), box mAP",
         "coco-val2017-every10-person": "COCO val2017, every 10th image, box AP of the person class",
         "coco-val2017-every1": "COCO val2017, all 5000 images, box mAP",
+        "dsb2018-every1": "2018 Data Science Bowl nuclei (134 stage1_train images), AP at IoU 0.5 / 0.75 / 0.9 / mean over 0.5-0.95 %",  # noqa: E501
     },
     "promptable_segmentation": {
         "coco-val2017-every10": "COCO val2017, every 10th image, point prompts, mIoU best of 3 / single mask %",
@@ -238,6 +239,11 @@ _METRICS: dict[str | tuple[str, str], tuple[tuple[_Metric, ...], str, str]] = {
     "segmentation": ((("miou", "{:.2f}", ""), ("aacc", "{:.2f}", "")), "n", "images"),
     ("segmentation", "coco-val2017-persons-every10"): ((("person_iou", "{:.2f}", ""),), "n", "images"),
     "detection": ((("box_map", "{:.2f}", ""), ("mask_map", "{:.2f}", " / mask mAP")), "n", "images"),
+    ("detection", "dsb2018-every1"): (
+        (("ap50", "{:.1f}", ""), ("ap75", "{:.1f}", ""), ("ap90", "{:.1f}", ""), ("dsb", "{:.1f}", "")),
+        "n",
+        "images",
+    ),
     ("detection", "coco-val2017-every10-person"): ((("person_ap", "{:.2f}", ""),), "n", "images"),
     "promptable_segmentation": ((("miou_best", "{:.2f}", ""), ("miou_single", "{:.2f}", "")), "n", "images"),
     ("promptable_segmentation", "coco-val2017-every10-text"): (

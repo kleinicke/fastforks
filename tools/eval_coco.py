@@ -188,6 +188,11 @@ def _detect(model: Any, coco: Any, files: list[Path], rec: dict[str, Any]) -> tu
     return dets, ms
 
 
+# Goliath-308 index of each COCO keypoint (the wrists are the last joints of the hand sets: left 62, right 41)
+GOLIATH_K = 308  # Goliath keypoints
+GOLIATH_COCO = [0, 1, 2, 3, 4, 5, 6, 7, 8, 62, 41, 9, 10, 11, 12, 13, 14]
+
+
 def _pose(model: Any, coco: Any, files: list[Path], rec: dict[str, Any]) -> tuple[list[dict[str, Any]], list[float]]:  # noqa: ANN401
     """Evaluate top-down GT-box or bottom-up pose using the 17 COCO body keypoints."""
     dets, ms = [], []
@@ -214,8 +219,10 @@ def _pose(model: Any, coco: Any, files: list[Path], rec: dict[str, Any]) -> tupl
         t = _sync()
         r = model(img, boxes=boxes) if rec["pose_gt_boxes"] else model(img)
         ms.append(1e3 * (_sync() - t))
-        kp = np.asarray(r.keypoints.float().cpu())[:, :17]  # whole-body models: the body keypoints come first
-        ks = np.asarray(r.keypoint_scores.float().cpu())[:, :17]
+        # whole-body models: the body keypoints come first (Goliath-308: mapped)
+        sel = GOLIATH_COCO if len(r.keypoint_names) == GOLIATH_K else slice(17)
+        kp = np.asarray(r.keypoints.float().cpu())[:, sel]
+        ks = np.asarray(r.keypoint_scores.float().cpu())[:, sel]
         scores = ks.mean(axis=1) if rec["pose_gt_boxes"] else np.asarray(r.scores.float().cpu())
         for i in range(len(kp)):
             k = np.concatenate([kp[i], ks[i, :, None]], 1)

@@ -122,6 +122,16 @@ Commercial use: yes.
 - † measured after the portable load or an earlier input in the same process.
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input, card defaults; peak = max over the first call and the timed calls
 
+### Measured
+
+One point per ground-truth instance (the interior point farthest from the border); IoU of the best-scored of 3 masks / of the single mask. Original = the original code named under Details, same checkpoint and protocol.
+
+| variant | dataset | portable | portable fp32 | kernels | note |
+|---|---|---|---|---|---|
+| `edgetam` | COCO val2017, every 10th image, point prompts, mIoU best of 3 / single mask % | 50.37 / 50.21 | 50.38 / 50.24 | 50.28 / 50.22 |  |
+
+Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c0606f892, 2026-11-30.
+
 ### Parity
 
 CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 3 % and p99 <= 15 % of the reference's median |value| (absolute error of the output `pred_masks`).

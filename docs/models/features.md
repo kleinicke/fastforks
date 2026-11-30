@@ -984,6 +984,17 @@ Commercial use: yes.
 - `vjepa2-vitg-fpc64-256` load / first call: original 1.25 s / 0.263 s, portable 2.2 s / 0.071 s
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input, card defaults; peak = max over the first call and the timed calls
 
+### Measured
+
+Two disjoint seeded subsets of the val folders; each image shorter side 256 (bicubic), centre crop 224, the CLS / pooled feature; cosine kNN, vote weighted by similarity. Original = the original code named under Details, same checkpoint and protocol.
+
+| variant | dataset | original fp32 | portable | portable fp32 | note |
+|---|---|---|---|---|---|
+| `vjepa2-vitl-fpc64-256` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 33.28 | 33.34 | 33.24 |  |
+| `vjepa2-vitg-fpc64-256` | ImageNet-1k val, kNN top-1 % (k = 20, 10000 labelled / 5000 test images) | 45.38 | 45.40 | 45.28 |  |
+
+Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c0606f892, 2026-11-30.
+
 ### Parity
 
 CPU, float32: max |diff| <= 0.01 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.05 and p99 <= 0.5 (absolute error of the output `last_hidden_state`).

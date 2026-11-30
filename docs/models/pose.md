@@ -740,6 +740,17 @@ Commercial use: unclear (treat as no) (weights: other).
 - `sapiens2-pose-1b` load / first call: portable 1.31 s / 0.557 s (335x500)
 - Protocol, median of 20 after 3 warm-ups, one person box (COCO GT), 1024x768 crop; upstream: vis_pose.py process_one_image (config test_pipeline crop + data_preprocessor on the host, network on the GPU, UDPHeatmap decode on the host), all in the timed call; fastforks: float CUDA image in, crop + network + decode on the GPU; peak = one call after the warm-ups (weights included); load / first call: per process
 
+### Measured
+
+Top-down on the same every-tenth-image subset for all modes, ground-truth person boxes, no flip test; people ranked by the mean of their first 17 keypoint scores; pycocotools OKS AP on COCO body joints. Original = the original code named under Details, same checkpoint and protocol.
+
+| variant | dataset | portable | portable fp32 | note |
+|---|---|---|---|---|
+| `sapiens2-pose-0.4b` | COCO val2017, every 10th image, GT person boxes, keypoint AP | 80.3 | 80.3 |  |
+| `sapiens2-pose-1b` | COCO val2017, every 10th image, GT person boxes, keypoint AP | 81.0 | 81.0 |  |
+
+Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c0606f892, 2026-11-30.
+
 ### Parity
 
 CPU, float32: max |diff| <= 0.006 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.05 and p99 <= 0.25 (absolute error of the output `keypoints`).

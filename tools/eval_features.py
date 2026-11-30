@@ -32,6 +32,7 @@ import argparse
 import json
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -167,6 +168,23 @@ def _original(ref: str, tier: str) -> tuple[Any, dict[str, Any]]:  # noqa: C901,
 
         def feat(x: torch.Tensor) -> torch.Tensor:
             return radio(x).summary
+
+    elif card.family == "vjepa2":  # Hugging Face VJEPA2Model (the golden's reference); an image = one repeated tubelet
+        import transformers  # noqa: PLC0415
+
+        from fastforks._core import registry  # noqa: PLC0415
+
+        p = variant.params
+        cfg = transformers.VJEPA2Config(
+            hidden_size=p["hidden"], num_hidden_layers=p["depth"], num_attention_heads=p["heads"],
+            mlp_ratio=p["mlp"] / p["hidden"], crop_size=224,
+        )  # fmt: skip
+        folder = Path(tempfile.mkdtemp(prefix="ff-vjepa2-"))  # the cached blob under the name transformers looks for
+        (folder / "model.safetensors").symlink_to(Path(registry.weights(card, variant)[0]).resolve())
+        net = transformers.VJEPA2Model.from_pretrained(folder, config=cfg, dtype=torch.float32).cuda().eval()
+
+        def feat(x: torch.Tensor) -> torch.Tensor:
+            return net(pixel_values_videos=x[:, None].expand(-1, 2, -1, -1, -1).contiguous()).last_hidden_state.mean(1)
 
     else:
         import transformers  # noqa: PLC0415

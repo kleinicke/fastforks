@@ -59,8 +59,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`unik3d-vitl`](#unik3d) | no | 0.0346 | 62.8, 2.1x | 1066, 0.3x |
 | [`video-depth-anything-metric-s`](#video_depth_anything) | yes | – | 61.8, 23.3x | 1146, 0.14x |
 | [`video-depth-anything-s`](#video_depth_anything) | yes | – | 62.2, 23.2x | 1146, 0.14x |
-| [`zipdepth-base`](#zipdepth) | yes | – | no kernels | no kernels |
-| [`zipdepth-base-npu`](#zipdepth) | yes | – | no kernels | no kernels |
+| [`zipdepth-base`](#zipdepth) | yes | 0.0765 | no kernels | no kernels |
+| [`zipdepth-base-npu`](#zipdepth) | yes | 0.0761 | no kernels | no kernels |
 | [`zoedepth-nk`](#zoedepth) | yes | 0.0532 | 88.9, 3.1x | 1960, 0.91x |
 
 <a id="any2full"></a>
@@ -1307,6 +1307,19 @@ Commercial use: unclear (treat as no) (weights: other).
 - `sapiens2-normal-1b` load / first call: original 3.88 s / 0.591 s (2048x1536), portable 1.29 s / 0.478 s (2048x1536)
 - Protocol, median of 20 after 3 warm-ups, batch 1, unit normals at the image size; upstream: config test_pipeline + data_preprocessor on the host (not timed), then the network + resize on the GPU; fastforks: float CUDA image in, its own resize on the GPU; peak = one call after the warm-ups (weights included); load / first call: per process (first call at 1024x768)
 
+### Measured
+
+Aligned depth scores fit scale and shift by least squares, in disparity space for inverse-depth models. Metric depth scores follow each dataset's protocol. Both average over images. Normals: angle to the ground-truth normal over the pixels with ground truth (Marigold's evaluation sets), mean over images. Original = the original code named under Details, same checkpoint and protocol.
+
+| variant | dataset | portable | portable fp32 | note |
+|---|---|---|---|---|
+| `sapiens2-normal-0.4b` | NYUv2 test normals, mean / median angle deg, % < 11.25 / < 30 deg | 35.74 / 33.20 / 14.37 / 47.99 | 35.73 / 33.19 / 14.38 / 48.00 |  |
+| `sapiens2-normal-0.4b` | iBims-1 normals, mean / median angle deg, % < 11.25 / < 30 deg | 27.25 / 20.45 / 32.16 / 67.24 | 27.25 / 20.45 / 32.16 / 67.24 |  |
+| `sapiens2-normal-1b` | NYUv2 test normals, mean / median angle deg, % < 11.25 / < 30 deg | 40.73 / 39.46 / 9.94 / 37.81 | 40.74 / 39.47 / 9.93 / 37.79 |  |
+| `sapiens2-normal-1b` | iBims-1 normals, mean / median angle deg, % < 11.25 / < 30 deg | 23.03 / 15.12 / 42.68 / 75.16 | 23.03 / 15.12 / 42.68 / 75.16 |  |
+
+Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks f0b2da70d, 2026-11-30.
+
 ### Parity
 
 CPU, float32: max |diff| <= 0.01 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.003 and p99 <= 0.01 (absolute error of the output `normals`).
@@ -1624,6 +1637,23 @@ Commercial use: yes.
 - `zipdepth-base` load / first call: original 0.15 s / 0.551 s, portable 0.27 s / 0.029 s
 - `zipdepth-base-npu` load / first call: original 0.14 s / 0.009 s, portable 0.06 s / 0.004 s
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input, card defaults; peak = max over the first call and the timed calls
+
+### Measured
+
+Aligned depth scores fit scale and shift by least squares, in disparity space for inverse-depth models. Metric depth scores follow each dataset's protocol. Both average over images. Original = the original code named under Details, same checkpoint and protocol.
+
+| variant | dataset | portable | portable fp32 | note |
+|---|---|---|---|---|
+| `zipdepth-base` | NYUv2 test, AbsRel / delta1 | 0.0765 / 0.9498 | 0.0766 / 0.9497 |  |
+| `zipdepth-base` | iBims-1, AbsRel / delta1 | 0.0778 / 0.9339 | 0.0779 / 0.9339 |  |
+| `zipdepth-base` | ETH3D two-view train left, AbsRel / delta1 | 0.1166 / 0.8524 | 0.1166 / 0.8523 | possibly in the training data |
+| `zipdepth-base` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0532 / 0.9837 | 0.0532 / 0.9836 | possibly in the training data |
+| `zipdepth-base-npu` | NYUv2 test, AbsRel / delta1 | 0.0761 / 0.9509 | 0.0761 / 0.9510 |  |
+| `zipdepth-base-npu` | iBims-1, AbsRel / delta1 | 0.0775 / 0.9337 | 0.0774 / 0.9337 |  |
+| `zipdepth-base-npu` | ETH3D two-view train left, AbsRel / delta1 | 0.1162 / 0.8547 | 0.1162 / 0.8548 | possibly in the training data |
+| `zipdepth-base-npu` | Middlebury 2014 trainingH left, AbsRel / delta1 | 0.0532 / 0.9825 | 0.0532 / 0.9825 | possibly in the training data |
+
+Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks f0b2da70d, 2026-11-30.
 
 ### Parity
 

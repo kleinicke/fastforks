@@ -495,6 +495,17 @@ Commercial use: unclear (treat as no) (weights: other).
 - `sapiens2-seg-1b` load / first call: original 4.78 s / 0.536 s (2048x1536), portable 1.19 s / 0.455 s (2048x1536)
 - Protocol, median of 20 after 3 warm-ups, batch 1, labels (argmax at the image size); upstream: config test_pipeline + data_preprocessor on the host (not timed), then the network + resize on the GPU; fastforks: float CUDA image in, its own resize on the GPU; peak = one call after the warm-ups (weights included); load / first call: per process (first call at 1024x768)
 
+### Measured
+
+Any body part counts as person; ground truth = the COCO person masks. Original = the original code named under Details, same checkpoint and protocol.
+
+| variant | dataset | portable | portable fp32 | note |
+|---|---|---|---|---|
+| `sapiens2-seg-0.4b` | COCO val2017 persons, every 10th image, person IoU % | 60.75 | 60.73 |  |
+| `sapiens2-seg-1b` | COCO val2017 persons, every 10th image, person IoU % | 64.87 | 64.88 |  |
+
+Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c0606f892, 2026-11-30.
+
 ### Parity
 
 CPU, float32: max |diff| <= 0.05 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.01 and p99 <= 0.04 (absolute error of the output `logits`).

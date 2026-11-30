@@ -108,6 +108,16 @@ Commercial use: yes.
 - `cellpose-sam` load / first call: original 2.13 s / 1.08 s (2048x2048), portable 0.29 s / 0.43 s (2048x2048)
 - Protocol, median of 10 (2048x2048: 5) after 1 warm-up, float CUDA input, card defaults (instances with dense masks out); peak = max over the timed calls (reserved carries over from the smaller image before); load / first call: per process, first call on gray_2D
 
+### Measured
+
+pycocotools COCOeval of the top 100 detections per image. Original = the original code named under Details, same checkpoint and protocol.
+
+| variant | dataset | original fp32 | original fp16 | portable | portable fp32 | note |
+|---|---|---|---|---|---|---|
+| `cellpose-sam` | 2018 Data Science Bowl nuclei (134 stage1_train images), AP at IoU 0.5 / 0.75 / 0.9 / mean over 0.5-0.95 % | 85.0 / 66.8 / 29.0 / 60.9 | 85.0 / 66.8 / 29.2 / 60.9 | 85.8 / 66.8 / 29.4 / 61.3 | 85.8 / 66.8 / 29.4 / 61.2 |  |
+
+Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d5364b118, 2026-11-30.
+
 ### Parity
 
 CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.02 and p99 <= 0.25 (absolute error of the output `boxes`).
@@ -241,8 +251,12 @@ pycocotools COCOeval of the top 100 detections per image. Original = the origina
 | `deim-m-coco` | COCO val2017, every 10th image, box mAP | 52.38 | 52.43 | 52.43 | 52.38 | 52.43 |  |
 | `deim-l-coco` | COCO val2017, every 10th image, box mAP | 54.67 | 54.65 | 54.67 | 54.67 | 54.67 |  |
 | `deim-x-coco` | COCO val2017, every 10th image, box mAP | 56.87 | 56.91 | 56.86 | 56.88 | 56.90 |  |
+| `rtdetrv4-s-coco` | COCO val2017, every 10th image, box mAP |  |  | 51.36 | 51.28 | 51.45 |  |
+| `rtdetrv4-m-coco` | COCO val2017, every 10th image, box mAP |  |  | 53.56 | 53.60 | 53.58 |  |
+| `rtdetrv4-l-coco` | COCO val2017, every 10th image, box mAP |  |  | 55.25 | 55.28 | 55.29 |  |
+| `rtdetrv4-x-coco` | COCO val2017, every 10th image, box mAP |  |  | 57.83 | 57.87 | 57.86 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 675d6e93 / a981ff86, 2026-11-11 to 2026-11-12; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 44640884, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 675d6e93 / a981ff86, 2026-11-11 to 2026-11-12.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 675d6e93 / a981ff86 / c0606f892, 2026-11-11 to 2026-11-30; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 44640884 / c0606f892, 2026-11-17 to 2026-11-30; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 675d6e93 / a981ff86 / c0606f892, 2026-11-11 to 2026-11-30.
 
 ### Parity
 
