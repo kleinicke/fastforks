@@ -196,7 +196,7 @@ CPU, float32: max |diff| <= 0.001 vs the original. GPU, float16 (the default), p
 
 - No document orientation / unwarping and no text-line orientation classifier (upside-down lines are read as they are).
 - The DB post-processing runs on the CPU (OpenCV-exact geometry); hole contours of the binary map are not boxed (upstream boxes them too; they rarely pass `box_threshold`).
-- The detector and recogniser run as the exported Paddle operator list (no per-layer PyTorch modules): no MLX / Apple GPU port yet.
+- The detector and recogniser run as the exported Paddle operator list (no per-layer PyTorch modules); the MLX port interprets the same list (compiled per input shape).
 
 </details>
 

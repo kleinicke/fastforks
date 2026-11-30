@@ -104,6 +104,9 @@ UNVALIDATED: dict[str, tuple[str, ...]] = {
         "kernels float32",
     ),
     "foundationstereo-vit-s@1": ("kernels float32",),
+    "ppocrv6-medium@1": ("portable float16", "portable float32"),
+    "ppocrv6-small@1": ("portable float16", "portable float32"),
+    "ppocrv6-tiny@1": ("portable float16", "portable float32"),
     "totalsegmentator-total-6mm@1": (
         "portable float16",
         "portable float32",

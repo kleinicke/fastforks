@@ -3,11 +3,11 @@ name = "PP-OCRv6 (tiny / small / medium)"
 summary = "PP-OCRv6 (PaddleOCR 3.7, Baidu 2026): a DB text detector (PP-LCNetV4 backbone with a RepLK-FPN neck for tiny and small, a RepLK-PAN neck with IntraCL for medium) finds text lines of any orientation as quads; each line is cut out with a perspective warp and read by a CTC recogniser (PP-LCNetV4; small and medium with an SVTR attention neck) over 6 906 (tiny) or 18 710 (small, medium) characters. Inference as PaddleX's OCR pipeline without the document unwarping and the text-line orientation classifier. The Paddle graphs are exported re-parameterised, so the networks run as the exported operator list (`net.Program`). The portable `module()` is the detector with its normalisation."
 tier = "experimental"
 outputs = ["boxes", "texts", "scores"]
-uses = ["cuda_graphs", "paddle_params"]
+uses = ["cuda_graphs", "mlx_conv", "paddle_params", "swin_sr"]
 limitations = [
   "No document orientation / unwarping and no text-line orientation classifier (upside-down lines are read as they are).",
   "The DB post-processing runs on the CPU (OpenCV-exact geometry); hole contours of the binary map are not boxed (upstream boxes them too; they rarely pass `box_threshold`).",
-  "The detector and recogniser run as the exported Paddle operator list (no per-layer PyTorch modules): no MLX / Apple GPU port yet.",
+  "The detector and recogniser run as the exported Paddle operator list (no per-layer PyTorch modules); the MLX port interprets the same list (compiled per input shape).",
 ]
 
 [upstream]
@@ -32,6 +32,7 @@ unclip_ratio = { default = 1.5, min = 0.1, aliases = ["text_det_unclip_ratio"] }
 [params]
 
 [modes.portable]
+mlx_dtypes = ["float32", "float16"]
 cuda_dtype = "float16"
 mps_dtypes = ["float32", "float16"]
 

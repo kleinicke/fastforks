@@ -55,7 +55,7 @@ def dictionary(config: Path) -> list[str]:
     return chars
 
 
-def _net(program: Path, params: Path) -> torch.nn.Module:
+def _net(program: Path, params: Path) -> Program:
     return Program(program, read(program, params)).eval()
 
 
@@ -109,4 +109,36 @@ class Kernels(Portable):
         self.rec_graphs.release()
 
 
-RUNNERS = {"portable": Portable, "kernels": Kernels}
+class _MlxPortable(Portable):
+    """Apple MLX: both networks run by `mlx_net.Program` (the exported operators written in MLX, NHWC)."""
+
+    compiled_methods = ()
+    module = Runner.module  # the MLX networks are not exportable
+
+    def __init__(self, ctx: Context) -> None:
+        """Parse both programs once and build their MLX operators; no PyTorch network is kept."""
+        Runner.__init__(self, ctx)
+        from fastforks._core.mlx import request_cache  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        det_program, det_params, rec_program, rec_params, rec_config = ctx.weights()
+        self.chars = ["", *dictionary(rec_config), " "]
+        self.dtype = ctx.torch_dtype
+        self.det = mlx_net.Program(_net(det_program, det_params), ctx.dtype)
+        self.rec = mlx_net.Program(_net(rec_program, rec_params), ctx.dtype)
+        request_cache(self, 128)
+
+    def _detect(self, x: torch.Tensor) -> torch.Tensor:
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        return to_torch(self.det(to_mx(x.float())))[0, 0]
+
+    def _recognise(self, x: torch.Tensor) -> torch.Tensor:
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        return to_torch(self.rec(to_mx(x.float())))
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+# no GRAPH_RUNNERS: `torch.export` cannot trace `net.Program` (its shapes are data-dependent), so there is no graph port
