@@ -197,6 +197,7 @@ class MlxRAFTStereo:
     def _features(self, image: mx.array) -> mx.array:
         """`BasicEncoder.forward` of one image: `[1, H / 4, W / 4, 256]` float32."""
         x = _instance_norm(self.fnet_stem(image, bias=False))
+        mx.eval(x)  # the stem's im2col matrix is not alive during the first block
         x = self._trunk(self.fnet, ("layer1", "layer2", "layer3"), x, norm=True)
         x = (x @ self.fnet_out[0] + self.fnet_out[1]).astype(mx.float32)
         mx.eval(x)
@@ -207,7 +208,9 @@ class MlxRAFTStereo:
 
         The hidden states and, per level, the GRU context `[zr | q]` with the gate convolutions' biases added.
         """
-        x = self._trunk(self.cnet, ("layer1", "layer2", "layer3"), self.cnet_stem(image, relu=True), norm=False)
+        x = self.cnet_stem(image, relu=True)
+        mx.eval(x)
+        x = self._trunk(self.cnet, ("layer1", "layer2", "layer3"), x, norm=False)
         y = self._trunk(self.cnet, ("layer4",), x, norm=False)
         z = self._trunk(self.cnet, ("layer5",), y, norm=False)
         net, ctx = [], []
@@ -216,8 +219,9 @@ class MlxRAFTStereo:
                 conv(level if block is None else self._residual(block, level, norm=False)) for block, conv in heads
             )
             net.append(mx.tanh(hidden))
+            mx.eval(net[-1])  # one wide convolution at a time: their im2col transients add up in a single evaluation
             ctx.append(self.context[len(ctx)](_relu(inp)) + gru[2])
-        mx.eval(net, ctx)
+            mx.eval(ctx[-1])
         return net, ctx
 
     # update block -----------------------------------------------------------------------------------------------------
