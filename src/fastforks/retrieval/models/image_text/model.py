@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 import torch.nn.functional as F
 
+from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks.retrieval._runner import Forward, Runner, scale
 from fastforks.shared.clip_tokenizer import ClipTokenizer
@@ -136,6 +137,7 @@ class Portable(Runner):
         """
         return device_tensor(self.rows(texts), device=self.ctx.device)
 
+    @host  # tokenizer and the batching loop; the network call is `get_text_features`
     def encode_text(self, texts: list[str]) -> torch.Tensor:
         """Unit text embeddings `[N, dim]` float32 of `texts`."""
         out = [
