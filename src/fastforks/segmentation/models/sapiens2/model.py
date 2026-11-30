@@ -12,6 +12,7 @@ runs in bfloat16 in every dtype, as upstream's `pos_embed_rope_dtype="bf16"` doe
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -24,8 +25,10 @@ from fastforks.shared.cv2_resize import cv2_resize
 from fastforks.shared.seginfer import upsample, upsample_argmax
 
 if TYPE_CHECKING:
+    from fastforks._core.mlx import mx
     from fastforks.segmentation._runner import Context
 
+_MLX_CACHE_MB = 1024  # fixed: MLX buffer cache; the decoder's large maps are reused, not allocated zeroed per call
 LEVELS = 255.0  # fixed: upstream resizes the uint8 image (levels 0..255)
 
 
@@ -115,4 +118,71 @@ class Portable(Runner):
         return Forward(self.net, lambda _net, image: self._run(image))
 
 
-RUNNERS = {"portable": Portable}
+class Mlx(Runner):
+    """Apple MLX: the network written in MLX operations (`mlx_net`); the labels' resize and argmax are one kernel."""
+
+    batch = None
+    dtypes = ("float32", "float16")
+    Params = Params
+
+    def __init__(self, ctx: Context) -> None:
+        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
+        super().__init__(ctx)
+        from fastforks._core.mlx import request_cache  # noqa: PLC0415 - imports mlx
+        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        def skeleton() -> Sapiens2:
+            return Sapiens2(ctx.params)
+
+        self.net = mlx_port.recorded(
+            ctx,
+            mlx_net.LAYOUT,
+            lambda net: mlx_net.Network(net, ctx.dtype, ctx.params.grid),
+            real=lambda: _load(ctx),
+            skeleton=skeleton,
+            sources=mlx_net.SOURCES,
+        )
+        request_cache(self, _MLX_CACHE_MB)
+
+    def _low(self, image: torch.Tensor) -> mx.array:
+        """Logits `[B, H, W, 29]` (float32, MLX) of the resized, normalised batch."""
+        from fastforks._core.mlx import mx, to_mx  # noqa: PLC0415 - imports mlx
+
+        return self.net(to_mx(_prepare(image, self.ctx))).astype(mx.float32)
+
+    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Logits `[B, 29, H, W]` of a batch."""
+        from fastforks._core.mlx import to_torch  # noqa: PLC0415 - imports mlx
+
+        scores = to_torch(self._low(image).transpose(0, 3, 1, 2))
+        return {"logits": upsample(scores, (tuple(image.shape[-2:]),))}
+
+    def labels(self, image: torch.Tensor) -> torch.Tensor:
+        """Labels `[B, H, W]` of a batch: the scores stay on MLX up to the argmax."""
+        from fastforks.shared import mlx_seg  # noqa: PLC0415 - imports mlx
+
+        return mlx_seg.resize_argmax(self._low(image), image.shape[-2:])
+
+
+RUNNERS = {"portable": Portable, "portable_mlx": Mlx}
+
+
+class _GraphMlx(Portable):
+    """FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the network by the exported-graph translation."""
+
+    def __init__(self, ctx: Context) -> None:
+        """Build the PyTorch network in float32 on the CPU, then export it to MLX."""
+        from fastforks.shared.mlx_graph import MlxModule  # noqa: PLC0415 - MLX only (imports mlx)
+
+        super().__init__(dataclasses.replace(ctx, dtype="float32"))
+        self.ctx = ctx
+        self._mlx = MlxModule(self.net, ctx.dtype)
+
+    def _logits(self, x: torch.Tensor) -> torch.Tensor:
+        return self._mlx(x)
+
+
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": _GraphMlx}

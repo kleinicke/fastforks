@@ -753,7 +753,7 @@ CPU, float32: max |diff| <= 0.006 vs the original. GPU, float16 (the default), p
 
 - Custom licence with use restrictions: not in the commercial selection (FASTFORKS_COMMERCIAL_ONLY, commercial ComfyUI pack).
 - Large crops (1024 x 768) and 308 heatmaps per person: about 1 GB of activations per batch of 8 people in fp16.
-- Portable backend only (no custom kernels, no MLX).
+- No custom kernels. Apple MLX: a hand-written network (shared Sapiens2 backbone, channels-last head); the crops and the decoding stay on torch.
 
 </details>
 

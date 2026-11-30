@@ -1326,7 +1326,7 @@ CPU, float32: max |diff| <= 0.01 vs the original. GPU, float16 (the default), po
 - Custom licence with use restrictions: not in the commercial selection (FASTFORKS_COMMERCIAL_ONLY, commercial ComfyUI pack).
 - Trained on people only: normals of the background are not meaningful; mask them, e.g. with sapiens2-seg (class 0 = background).
 - Every image is resized into 1024 x 768 (aspect ratio kept, padded; upstream test protocol); crop to the person first for small people.
-- Portable backend only (no custom kernels, no MLX).
+- No custom kernels. Apple MLX: a hand-written network (shared Sapiens2 backbone, channels-last head); the resize, padding and normalisation stay on torch.
 
 </details>
 

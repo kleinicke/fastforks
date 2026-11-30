@@ -26,6 +26,7 @@ input = "imagenet"  # as SAM 2: ToTensor (/255), Resize to image_size x image_si
 [params]
 image_size = 1024  # the encoder input is resized to image_size x image_size (no aspect-ratio padding)
 arch = "repvit_m1.dist_in1k"  # timm architecture of the image encoder (features at strides 4 / 8 / 16 / 32)
+library = "timm"  # the RepViT trunk is built by timm
 
 [modes.portable]
 cuda_dtype = "float16"  # image encoder; prompt encoder / mask decoder stay float32

@@ -3,7 +3,7 @@ name = "Sapiens2 segmentation"
 summary = "Sapiens2 (Meta 2026) human body-part segmentation: a ViT with RoPE, grouped-query attention and SwiGLU, pretrained on 1 B human images, fine-tuned with a deconvolution head on 29 classes (face, hair, eyeglasses, left / right limbs, clothing, lips, teeth, tongue); 1024 x 768 input, logits at full input resolution."
 tier = "experimental"
 outputs = ["logits"]
-uses = ["cv2_resize", "seginfer"]  # fastforks.shared modules this family imports
+uses = ["cv2_resize", "mlx_port", "mlx_sapiens2", "mlx_seg", "seginfer"]  # fastforks.shared modules this family imports
 licence_notes = [
   "Sapiens2 License (custom, Meta): commercial use allowed, but with use restrictions (no surveillance, biometric identification, deepfakes, inferring sensitive attributes, military use); redistribution must include the licence. https://github.com/facebookresearch/sapiens2/blob/main/LICENSE.md",
 ]
@@ -11,7 +11,7 @@ licence_notes = [
 limitations = [
   "Custom licence with use restrictions: not in the commercial selection (FASTFORKS_COMMERCIAL_ONLY, commercial ComfyUI pack).",
   "Every image is resized to 1024 x 768 without keeping the aspect ratio (upstream test protocol); crop to the person first for small people.",
-  "Portable backend only (no custom kernels, no MLX).",
+  "Portable backend and Apple MLX (hand-written network); no custom kernels.",
 ]
 
 [upstream]
@@ -40,6 +40,7 @@ num_classes = 29
 
 [modes.portable]
 cuda_dtype = "float16"
+mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
 status = "none"

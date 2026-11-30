@@ -73,6 +73,7 @@ _CODE_REQUIRES: Mapping[tuple[str, str], tuple[str, ...]] = MappingProxyType(
         ("promptable_segmentation", "clipseg"): ("transformers",),
         ("detection", "lwdetr"): ("transformers",),
         ("detection", "owlv2"): ("transformers",),
+        ("retrieval", "image_text"): ("transformers",),  # the CLIP / SigLIP 2 towers
         ("detection", "rcnn"): ("torchvision",),
         ("detection", "rtmdet"): ("torchvision",),
         ("detection", "yolox"): ("torchvision",),

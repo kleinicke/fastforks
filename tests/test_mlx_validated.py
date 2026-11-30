@@ -14,6 +14,84 @@ from fastforks._core.model import _apple_mlx
 # not a goal: run the MLX survey for an entry (`tools/speed_survey.py`), regenerate the table and drop it here, or
 # drop the dtype from the card if its golden fails.
 UNVALIDATED: dict[str, tuple[str, ...]] = {
+    # Hand-written ports whose reference outputs (goldens) are not on the Mac: checked against the torch network on
+    # the real weights (parity), surveyed for time and memory; the golden check runs on the CUDA box.
+    "docling-figure-classifier-v2.5@1": (
+        "kernels float16",
+        "kernels float32",
+        "portable float16",
+        "portable float32",
+    ),
+    "llmdet-base@1": (
+        "portable float16",
+        "portable float32",
+    ),
+    "llmdet-large@1": (
+        "portable float16",
+        "portable float32",
+    ),
+    "llmdet-tiny@1": (
+        "portable float16",
+        "portable float32",
+    ),
+    "mm-grounding-dino-large@1": (
+        "portable float16",
+        "portable float32",
+    ),
+    "pplcnet-doc-ori@1": (
+        "kernels float16",
+        "kernels float32",
+        "portable float16",
+        "portable float32",
+    ),
+    "rtdetrv4-l-coco@1": (
+        "portable float16",
+        "portable float32",
+    ),
+    "rtdetrv4-m-coco@1": (
+        "portable float16",
+        "portable float32",
+    ),
+    "rtdetrv4-s-coco@1": (
+        "portable float16",
+        "portable float32",
+    ),
+    "rtdetrv4-x-coco@1": (
+        "portable float16",
+        "portable float32",
+    ),
+    "sapiens2-normal-0.4b@1": (
+        "portable float16",
+        "portable float32",
+    ),
+    "sapiens2-normal-1b@1": (
+        "portable float16",
+        "portable float32",
+    ),
+    "sapiens2-pose-0.4b@1": (
+        "portable float16",
+        "portable float32",
+    ),
+    "sapiens2-pose-1b@1": (
+        "portable float16",
+        "portable float32",
+    ),
+    "sapiens2-seg-0.4b@1": (
+        "portable float16",
+        "portable float32",
+    ),
+    "sapiens2-seg-1b@1": (
+        "portable float16",
+        "portable float32",
+    ),
+    "zipdepth-base-npu@1": (
+        "portable float16",
+        "portable float32",
+    ),
+    "zipdepth-base@1": (
+        "portable float16",
+        "portable float32",
+    ),
     "foundationstereo-vit-l@1": (
         "kernels float16",
         "kernels float32",

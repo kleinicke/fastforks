@@ -2,7 +2,7 @@ schema = 2
 name = "Sapiens2 pose"
 summary = "Sapiens2 (Meta 2026) top-down 2D human pose with 308 keypoints (body, feet, 2 x 21 hand joints, 238 face points incl. eyes, lips and teeth): a ViT with RoPE, grouped-query attention and SwiGLU, pretrained on 1 B human images, fine-tuned with a deconvolution heatmap head on Shutterstock and Goliath; 1024 x 768 person crops, heatmaps at 256 x 192 decoded with DARK-UDP. Takes person boxes (e.g. from `fastforks.detection`). The portable `module()` maps crops to heatmaps."
 tier = "experimental"
-uses = ["topdown"]  # fastforks.shared modules this family imports
+uses = ["mlx_port", "mlx_sapiens2", "topdown"]  # fastforks.shared modules this family imports
 outputs = ["keypoints", "keypoint_scores", "boxes", "scores"]
 licence_notes = [
   "Sapiens2 License (custom, Meta): commercial use allowed, but with use restrictions (no surveillance, biometric identification, deepfakes, inferring sensitive attributes, military use); redistribution must include the licence. https://github.com/facebookresearch/sapiens2/blob/main/LICENSE.md",
@@ -11,7 +11,7 @@ licence_notes = [
 limitations = [
   "Custom licence with use restrictions: not in the commercial selection (FASTFORKS_COMMERCIAL_ONLY, commercial ComfyUI pack).",
   "Large crops (1024 x 768) and 308 heatmaps per person: about 1 GB of activations per batch of 8 people in fp16.",
-  "Portable backend only (no custom kernels, no MLX).",
+  "No custom kernels. Apple MLX: a hand-written network (shared Sapiens2 backbone, channels-last head); the crops and the decoding stay on torch.",
 ]
 
 [upstream]
@@ -37,6 +37,7 @@ grid = [64, 48]  # 1024 x 768 person crops (config codec input_size)
 num_classes = 308
 
 [modes.portable]
+mlx_dtypes = ["float32", "float16"]
 cuda_dtype = "float16"  # crops, decoding and keypoint mapping stay float32
 
 [modes.kernels]

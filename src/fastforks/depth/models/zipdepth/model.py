@@ -14,6 +14,7 @@ and cuDNN fp16-accumulate plans were 10 % slower than cuDNN's own fp16 convoluti
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -29,9 +30,11 @@ from .net import ZipDepth, fuse
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from fastforks._core.mlx import mx
     from fastforks.depth._runner import Context
 
 MULTIPLE = 32  # fixed: the encoder's total stride
+_MLX_CACHE_MB = 512  # fixed: MLX buffer cache while this runner is the active one
 
 
 @dataclass(frozen=True)
@@ -119,4 +122,63 @@ class Portable(Runner):
         return Forward(self.net, lambda _net, image: self._run(image))
 
 
-RUNNERS = {"portable": Portable}
+class Mlx(Runner):
+    """Apple MLX: the fused network written in MLX operations (`mlx_net`); resizing and normalising stay on torch."""
+
+    dtypes = ("float32", "float16")
+    batch = None
+    Params = Params
+
+    def __init__(self, ctx: Context) -> None:
+        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
+        super().__init__(ctx)
+        from fastforks._core.mlx import request_cache  # noqa: PLC0415 - imports mlx
+        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        p = ctx.params
+
+        def skeleton() -> torch.nn.Module:
+            return fuse(ZipDepth(list(p.dims), list(p.depths), p.dec_ch, p.half_dec_ch, unfold=p.unfold).eval())
+
+        self.net = mlx_port.recorded(
+            ctx,
+            mlx_net.LAYOUT,
+            lambda net: mlx_net.Network(net, ctx.dtype),
+            real=lambda: _net(ctx),
+            skeleton=skeleton,
+            sources=mlx_net.SOURCES,
+        )
+        request_cache(self, _MLX_CACHE_MB)
+
+    def _depth(self, x: torch.Tensor) -> mx.array:
+        from fastforks._core.mlx import to_mx  # noqa: PLC0415 - imports mlx
+
+        return self.net(to_mx(x).transpose(0, 2, 3, 1))
+
+    def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
+        """Relative inverse depth of a batch."""
+        from fastforks._core.mlx import to_torch  # noqa: PLC0415 - imports mlx
+
+        d = to_torch(self._depth(_prepare(self.ctx, image)))
+        return {"inverse_depth": _restore(d[:, None], image.shape[-2:])}
+
+
+class _GraphMlx(Portable):
+    """FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the network by the exported-graph translation."""
+
+    def __init__(self, ctx: Context) -> None:
+        """Build the PyTorch network in float32 on the CPU, then export it to MLX."""
+        from fastforks.shared.mlx_graph import MlxModule  # noqa: PLC0415 - MLX only (imports mlx)
+
+        super().__init__(dataclasses.replace(ctx, dtype="float32"))
+        self.ctx = ctx
+        self._mlx = MlxModule(self.net, ctx.dtype)
+
+    def _run(self, image: torch.Tensor) -> torch.Tensor:
+        return _restore(self._mlx(_prepare(self.ctx, image)), image.shape[-2:])
+
+
+RUNNERS = {"portable": Portable, "portable_mlx": Mlx}
+GRAPH_RUNNERS = {"portable_mlx": _GraphMlx}

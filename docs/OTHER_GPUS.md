@@ -69,16 +69,17 @@ there (`device="mps"` still tries, and an op MPS lacks raises).
 | aanet, bridgedepth, cfnet, great_igev, hitnet, igev_stereo, las2, mocha_stereo, monster, monster_plusplus, nmrf | fp16 | fp16 | fp32/fp16 | stereo_metal fp16 | fp32/fp16 | - |
 | anyline, compact, isnet, realesrgan, span, teed, yolox | fp16 | fp16 | fp32/fp16 | - | fp32/fp16 | conv_mlx fp32/fp16 |
 | foundationstereo, igev_plusplus, selective_igev | fp16 | fp16 | fp32/fp16 | stereo_metal fp16 | fp32/fp16 | graph_mlx fp32/fp16 |
-| mediapipe_face, mediapipe_hand, sapiens2, sapiens2_normal, sapiens2_pose, vjepa2, zipdepth | fp16 | - | - | - | - | - |
 | depth_anything_v2 | fp16 | fp16 | fp32/fp16 | - | fp32/fp16 | dpt_mlx fp32/fp16 |
 | lineart, rt_monster_plusplus, segformer, segnext | fp16 | fp16 | fp32/fp16 | - | fp32/fp16 | graph_mlx fp32/fp16 |
 | raft, sea_raft | fp16 | fp16 | fp32/fp16 | flow_metal fp16 | fp32/fp16 | - |
 | image_text, lvface, triposr | fp16 | - | fp32/fp16 | - | - | - |
 | perception_encoder | fp16 | fp16 | fp32/fp16 | vit_metal fp16 | fp32/fp16 | - |
+| sapiens2, sapiens2_normal, sapiens2_pose, zipdepth | fp16 | - | - | - | fp32/fp16 | - |
 | codeformer, mmseg, pidinet, realplksr | fp16 | fp16 | fp32/fp16 | - | fp32/fp16 | conv_mlx, graph_mlx fp32/fp16 |
 | loma | bf16 | fp16 | fp32 | - | fp32/fp16 | - |
 | vitpose | fp16 | fp16 | fp32/fp16 | pose_metal fp16 | fp32/fp16 | - |
 | efficientvit_sam | fp16 | fp16 | fp32 | - | fp32 | - |
+| mediapipe_face, mediapipe_hand, vjepa2 | fp16 | - | - | - | - | - |
 | ppocrv6, uvdoc | fp16 | fp16 | fp32/fp16 | - | - | - |
 | moge | fp16 | fp16 | fp32/fp16 | sparse_metal fp32 | fp32/fp16 | - |
 | raft_stereo | fp16 | fp16 | fp32/fp16 | stereo_metal fp16 | fp32/fp16 | conv_mlx, graph_mlx fp32/fp16 |

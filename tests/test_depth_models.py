@@ -287,7 +287,10 @@ def test_seeded_noise_is_the_cpu_generator_draw(task, family, device):
     The original-code accuracy rows pass the same CPU-generator noise to the authors' pipeline; a device generator
     (upstream's CUDA default) is a different sample, which alone moved Marigold's ETH3D AbsRel by 0.007 (2026-11-11).
     """
-    noise = __import__(f"fastforks.{task}.models.{family}.model", fromlist=["Noise"]).Noise(7)
+    module = __import__(f"fastforks.{task}.models.{family}.model", fromlist=["Noise"])
+    # the SD2 families import the shared `Noise` inside their runners (torch stays out of an MLX run's import)
+    noise_class = getattr(module, "Noise", None) or __import__("fastforks.shared.sd2", fromlist=["Noise"]).Noise
+    noise = noise_class(7)
     dev = torch.device(device)
     # Each family's Noise has its own call (the shapes and dtypes its sampler needs); the first draw is checked:
     # SD2 (Marigold v1, Lotus, ...) casts to the run dtype, Marigold V2 keeps float32, SeedVR2 draws its posterior

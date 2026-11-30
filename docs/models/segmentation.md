@@ -508,7 +508,7 @@ CPU, float32: max |diff| <= 0.05 vs the original. GPU, float16 (the default), po
 
 - Custom licence with use restrictions: not in the commercial selection (FASTFORKS_COMMERCIAL_ONLY, commercial ComfyUI pack).
 - Every image is resized to 1024 x 768 without keeping the aspect ratio (upstream test protocol); crop to the person first for small people.
-- Portable backend only (no custom kernels, no MLX).
+- Portable backend and Apple MLX (hand-written network); no custom kernels.
 
 </details>
 

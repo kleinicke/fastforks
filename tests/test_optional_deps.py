@@ -235,8 +235,12 @@ def _code_needs(source: str, package: list[str]) -> tuple[set[str], bool]:  # no
             needs.add("transformers")
         if mod == "fastforks.shared" and "seginfer" in names:
             needs.add("transformers")
-        if (mod + ".").startswith("fastforks.shared.rfdetr.") or (mod == "fastforks.shared" and "rfdetr" in names):
-            needs.update(("torchvision", "transformers"))  # the vendored RF-DETR net imports both
+        if ((mod + ".").startswith("fastforks.shared.rfdetr.") and mod != "fastforks.shared.rfdetr.mlx_net") or (
+            mod == "fastforks.shared" and "rfdetr" in names
+        ):
+            needs.update(
+                ("torchvision", "transformers")
+            )  # the vendored RF-DETR net imports both (its MLX port: neither)
         if (mod == "fastforks.detection._ops" and names & {"ops", "cuda_nms"}) or (
             mod == "fastforks.detection" and "_ops" in names
         ):

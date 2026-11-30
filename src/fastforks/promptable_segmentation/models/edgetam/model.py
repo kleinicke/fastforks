@@ -59,6 +59,7 @@ class Params:
 
     image_size: int  # square encoder input side
     arch: str  # timm RepViT architecture of the image encoder
+    library: str  # the library that builds the trunk (timm)
 
 
 class _Trunk(torch.nn.Module):

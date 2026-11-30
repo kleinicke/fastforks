@@ -3,6 +3,7 @@ name = "Sapiens2 normals"
 summary = "Sapiens2 (Meta 2026) surface normals of people: a ViT with RoPE, grouped-query attention and SwiGLU, pretrained on 1 B human images, fine-tuned with a PixelShuffle upsampling head on rendered humans; 1024 x 768 input (aspect ratio kept, padded), normals at the image size."
 tier = "experimental"
 outputs = ["normals"]
+uses = ["mlx_port", "mlx_sapiens2"]  # fastforks.shared modules this family imports
 licence_notes = [
   "Sapiens2 License (custom, Meta): commercial use allowed, but with use restrictions (no surveillance, biometric identification, deepfakes, inferring sensitive attributes, military use); redistribution must include the licence. https://github.com/facebookresearch/sapiens2/blob/main/LICENSE.md",
 ]
@@ -11,7 +12,7 @@ limitations = [
   "Custom licence with use restrictions: not in the commercial selection (FASTFORKS_COMMERCIAL_ONLY, commercial ComfyUI pack).",
   "Trained on people only: normals of the background are not meaningful; mask them, e.g. with sapiens2-seg (class 0 = background).",
   "Every image is resized into 1024 x 768 (aspect ratio kept, padded; upstream test protocol); crop to the person first for small people.",
-  "Portable backend only (no custom kernels, no MLX).",
+  "No custom kernels. Apple MLX: a hand-written network (shared Sapiens2 backbone, channels-last head); the resize, padding and normalisation stay on torch.",
 ]
 
 [output]
@@ -42,6 +43,7 @@ convs = [64, 32, 16]  # NormalHead conv_out_channels (3 x 3)
 
 [modes.portable]
 cuda_dtype = "float16"
+mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
 status = "none"

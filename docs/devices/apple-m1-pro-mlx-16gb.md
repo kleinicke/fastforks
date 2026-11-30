@@ -11,7 +11,7 @@
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-19 to 2026-11-30 |
-| rows | 1748 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| rows | 1756 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -98,6 +98,12 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 ## Depth
 
+### Depth, synthetic, 1024x768
+
+| model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|
+| [`sapiens2-normal-0.4b`](../models/depth.md#sapiens2_normal) | 2012 | 1362 | 3472 |
+
 ### Depth, synthetic, 994x1482
 
 | model | time (ms): portable fp32 | portable fp16 | portable bf16 | kernels fp32 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, process footprint, fastest dtype): portable | kernels |
@@ -147,6 +153,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`unik3d-vitl`](../models/depth.md#unik3d) | 1266 | 935 | – | unsupported | – | – | 1948 | – |
 | [`video-depth-anything-metric-s`](../models/depth.md#video_depth_anything) | 578 | 478 | – | unsupported | – | – | 1418 | – |
 | [`video-depth-anything-s`](../models/depth.md#video_depth_anything) | 579 | 478 | – | unsupported | – | – | 1418 | – |
+| [`zipdepth-base`](../models/depth.md#zipdepth) | 11.5 | 10.4 | – | – | – | – | 451 | – |
 | [`zoedepth-nk`](../models/depth.md#zoedepth) | 647 | 526 | – | unsupported | – | – | 2062 | – |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
@@ -296,6 +303,12 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`segformer-b5-face-parsing`](../models/segmentation.md#segformer) | 91.4 | 72.9 | 108 | 94.1 | 0.8x | 900 | 1200 |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
+
+### Segmentation, synthetic, 1024x768
+
+| model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|
+| [`sapiens2-seg-0.4b`](../models/segmentation.md#sapiens2) | 1614 | 996 | 2399 |
 
 ### Segmentation, synthetic, 1024x2048
 
@@ -475,6 +488,12 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`ppocrv5-server`](../models/ocr.md#ppocrv5) | 1725 | 1402 | 2345 |
 
 ## Pose
+
+### Pose, synthetic, 335x500
+
+| model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|
+| [`sapiens2-pose-0.4b`](../models/pose.md#sapiens2_pose) | 11596 | 6981 | 2987 |
 
 ### Pose, synthetic, 1080x1920
 

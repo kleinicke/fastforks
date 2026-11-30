@@ -30,6 +30,7 @@ InstanceNorm statistics in fp32; fp16 on CUDA. The RoPE rotation runs in bfloat1
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -48,6 +49,7 @@ from .net import Sapiens2Pose
 if TYPE_CHECKING:
     from fastforks.pose._runner import Context
 
+_MLX_CACHE_MB = 1024  # fixed: MLX buffer cache; the decoder's large maps are reused, not allocated zeroed per call
 CHUNK = 8  # fixed: people per network pass (bounds the decoder maps and heatmaps), not architecture
 STRIDE = 4  # fixed: heatmaps at a quarter of the crop size
 BLUR = 11  # fixed: UDPHeatmap blur_kernel_size (cv2.GaussianBlur, sigma 0 -> 0.3 * (11 / 2 - 1.5) + 0.8 = 2)
@@ -157,26 +159,16 @@ def _load(ctx: Context) -> Sapiens2Pose:
     return net.eval().requires_grad_(requires_grad=False)
 
 
-class Portable(TopDown):
-    """Plain PyTorch (friendly): SDPA attention, float32, or fp16 / bf16 on CUDA; float32 crops and decoding."""
+class _Crops(TopDown):
+    """The crops, the heatmap decoding and the people loop around a network's `forward` (`Portable`, `Mlx`)."""
 
     dtypes = ("float32", "float16", "bfloat16")
     Params = Params
 
     def __init__(self, ctx: Context) -> None:
-        """Weights on the device in the compute dtype (head channels-last), RoPE tables of the crop grid."""
+        """The crop grid, the normalisation constants, the flip order and the heatmap steps."""
         super().__init__(ctx)
         a: Params = ctx.params
-        net = _load(ctx)
-        periods = net.backbone.rope_embed.periods
-        cl = torch.channels_last
-        net.to(device=ctx.device, dtype=ctx.torch_dtype, memory_format=cl)  # ty: ignore[no-matching-overload]
-        self.rope = rope_tables(periods.to(ctx.device), *a.grid)  # from the bf16 checkpoint buffer  # ty: ignore[invalid-argument-type]
-        head = net.decode_head
-        self.deconv = [m.weight.contiguous(memory_format=cl) for m in head.deconvs]
-        self.convs = [(m.weight.contiguous(memory_format=cl), m.bias) for m in head.convs]
-        self.pose_w = head.conv_pose.weight.contiguous(memory_format=cl)  # ty: ignore[call-non-callable, unresolved-attribute]
-        self.net = net
         self.height, self.width = a.grid[0] * PATCH, a.grid[1] * PATCH
         self.mean = torch.tensor(MEAN, device=ctx.device).view(1, 3, 1, 1)
         self.std = torch.tensor(STD, device=ctx.device).view(1, 3, 1, 1)
@@ -185,20 +177,8 @@ class Portable(TopDown):
         self.steps = torch.tensor([self.width // STRIDE - 1, self.height // STRIDE - 1], device=ctx.device).float()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """float32 heatmaps `[P, K, h / 4, w / 4]` of normalised float32 crops (compute dtype inside)."""
-        bb = self.net.backbone
-        t = bb.patch_embed.projection(x.to(self.ctx.torch_dtype))
-        b, c, gh, gw = t.shape
-        t = torch.cat((torch.cat((bb.cls_token, bb.storage_tokens), 1).expand(b, -1, -1), t.flatten(2).mT), 1)
-        for layer in bb.blocks:
-            t = layer(t, self.rope)
-        f = bb.ln1(t)[:, -gh * gw :].reshape(b, gh, gw, c).permute(0, 3, 1, 2)
-        del t
-        for w in self.deconv:
-            f = inorm_silu_(F.conv_transpose2d(f, w, None, 2, 1))
-        for w, bias in self.convs:
-            f = inorm_silu_(F.conv2d(f, w, bias))
-        return F.conv2d(f, self.pose_w, self.net.decode_head.conv_pose.bias).float().contiguous()  # ty: ignore[no-matching-overload, unresolved-attribute]
+        """float32 heatmaps `[P, K, h / 4, w / 4]` of normalised float32 crops."""
+        raise NotImplementedError
 
     def heatmaps(self, crops: torch.Tensor) -> torch.Tensor:
         """float32 heatmaps of crops `[P, 3, h, w]` in 0..255 (flip test: averaged with the mirrored crop's)."""
@@ -223,6 +203,41 @@ class Portable(TopDown):
         kp = coords / self.steps * size[:, None] + (centre - size * 0.5)[:, None]
         return {"keypoints": kp, "keypoint_scores": score, "scores": score.mean(1)}
 
+
+class Portable(_Crops):
+    """Plain PyTorch (friendly): SDPA attention, float32, or fp16 / bf16 on CUDA; float32 crops and decoding."""
+
+    def __init__(self, ctx: Context) -> None:
+        """Weights on the device in the compute dtype (head channels-last), RoPE tables of the crop grid."""
+        super().__init__(ctx)
+        a: Params = ctx.params
+        net = _load(ctx)
+        periods = net.backbone.rope_embed.periods
+        cl = torch.channels_last
+        net.to(device=ctx.device, dtype=ctx.torch_dtype, memory_format=cl)  # ty: ignore[no-matching-overload]
+        self.rope = rope_tables(periods.to(ctx.device), *a.grid)  # from the bf16 checkpoint buffer  # ty: ignore[invalid-argument-type]
+        head = net.decode_head
+        self.deconv = [m.weight.contiguous(memory_format=cl) for m in head.deconvs]
+        self.convs = [(m.weight.contiguous(memory_format=cl), m.bias) for m in head.convs]
+        self.pose_w = head.conv_pose.weight.contiguous(memory_format=cl)  # ty: ignore[call-non-callable, unresolved-attribute]
+        self.net = net
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """float32 heatmaps `[P, K, h / 4, w / 4]` of normalised float32 crops (compute dtype inside)."""
+        bb = self.net.backbone
+        t = bb.patch_embed.projection(x.to(self.ctx.torch_dtype))
+        b, c, gh, gw = t.shape
+        t = torch.cat((torch.cat((bb.cls_token, bb.storage_tokens), 1).expand(b, -1, -1), t.flatten(2).mT), 1)
+        for layer in bb.blocks:
+            t = layer(t, self.rope)
+        f = bb.ln1(t)[:, -gh * gw :].reshape(b, gh, gw, c).permute(0, 3, 1, 2)
+        del t
+        for w in self.deconv:
+            f = inorm_silu_(F.conv_transpose2d(f, w, None, 2, 1))
+        for w, bias in self.convs:
+            f = inorm_silu_(F.conv2d(f, w, bias))
+        return F.conv2d(f, self.pose_w, self.net.decode_head.conv_pose.bias).float().contiguous()  # ty: ignore[no-matching-overload, unresolved-attribute]
+
     def module(self) -> torch.nn.Module:
         """The network: crops `[B, 3, h, w]` RGB in [0, 1] at the network size -> heatmaps `[B, K, h / 4, w / 4]`."""
 
@@ -232,4 +247,57 @@ class Portable(TopDown):
         return Forward(self.net, fn)
 
 
-RUNNERS = {"portable": Portable}
+class Mlx(_Crops):
+    """Apple MLX: the network written in MLX operations (`mlx_net`); crops and decoding stay on torch."""
+
+    dtypes = ("float32", "float16")
+
+    def __init__(self, ctx: Context) -> None:
+        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
+        super().__init__(ctx)
+        from fastforks._core.mlx import request_cache  # noqa: PLC0415 - imports mlx
+        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        def skeleton() -> Sapiens2Pose:
+            return Sapiens2Pose(ctx.params)
+
+        self.net = mlx_port.recorded(
+            ctx,
+            mlx_net.LAYOUT,
+            lambda net: mlx_net.Network(net, ctx.dtype, ctx.params.grid),
+            real=lambda: _load(ctx),
+            skeleton=skeleton,
+            sources=mlx_net.SOURCES,
+        )
+        request_cache(self, _MLX_CACHE_MB)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """float32 heatmaps `[P, K, h / 4, w / 4]` of normalised float32 crops."""
+        from fastforks._core.mlx import mx, to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        hm = self.net(to_mx(x)).astype(mx.float32).transpose(0, 3, 1, 2)
+        return to_torch(hm).contiguous()
+
+
+RUNNERS = {"portable": Portable, "portable_mlx": Mlx}
+
+
+class _GraphMlx(Portable):
+    """FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the network by the exported-graph translation."""
+
+    def __init__(self, ctx: Context) -> None:
+        """Build the PyTorch network in float32 on the CPU, then export it to MLX."""
+        from fastforks.shared.mlx_graph import MlxModule  # noqa: PLC0415 - MLX only (imports mlx)
+
+        super().__init__(dataclasses.replace(ctx, dtype="float32"))
+        self.ctx = ctx
+        self._mlx = MlxModule(self.net, ctx.dtype)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """float32 heatmaps of normalised crops."""
+        return self._mlx(x).float().contiguous()
+
+
+GRAPH_RUNNERS = {"portable_mlx": _GraphMlx}
