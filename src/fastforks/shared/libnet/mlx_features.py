@@ -48,6 +48,7 @@ __all__ = ["Engine"]
 # version of `_prepare`'s parameter layout (part of the conversion cache's file name; the Eva layout is new, so its
 # files are new too and the ViTs' cached files stay valid)
 LAYOUT = "vit-v1"
+COMPILED_MIN_WEIGHTS = 512 << 20  # weights from which the whole forward is compiled (the weights are the peak there)
 TABLES = 8  # embedding tables kept (one per patch grid, least recently used dropped)
 # Refs whose float16 residual stream is float32: L/14 DFN carries a channel near 120, where float16 steps are 0.06
 # (clip-l14-dfn2b float16 mean 0.0209 against tol 0.02 with a float16 stream, 0.0103 float32). Not for all: it costs
@@ -380,6 +381,7 @@ class Engine:
         for k in list(p32):  # one by one: a lazy cast keeps its float32 source until it is evaluated
             self.p[k] = p32.pop(k).astype(self.dtype)
             mx.eval(self.p[k])
+        self.weight_bytes = sum(a.nbytes for a in self.p.values())
         self.tables: OrderedDict[tuple[int, int], tuple[mx.array, ...]] = OrderedDict()
         self.graphs: dict[tuple[int, ...], Callable[..., tuple[mx.array, ...]]] = {}
 
@@ -416,13 +418,13 @@ class Engine:
         return self.tables[key]
 
     def compiled(self, layers: tuple[int, ...]) -> Callable[..., tuple[mx.array, ...]]:
-        """The compiled forward of an Eva (`(image, table, cos, sin)`) for `layers` (MLX retraces per shape)."""
+        """The compiled forward of an Eva (`(image, table[, cos, sin])`) for `layers` (MLX retraces per shape)."""
         fn = self.graphs.get(layers)
         if fn is None:
             p, cfg = self.p, self.cfg
 
-            def run(x: mx.array, table: mx.array, cos: mx.array, sin: mx.array) -> tuple[mx.array, ...]:
-                return forward(p, cfg, layers, x, table, rope=(cos, sin), bounded=False)
+            def run(x: mx.array, table: mx.array, *cs: mx.array) -> tuple[mx.array, ...]:
+                return forward(p, cfg, layers, x, table, rope=tuple(cs) or None, bounded=False)
 
             fn = self.graphs[layers] = mx.compile(run)
         return fn
@@ -431,7 +433,9 @@ class Engine:
         """Normalised `[B, 3, H, W]` CPU tensor -> float32 CPU `(last_hidden_state, pooler_output, *hidden states)`."""
         patch = self.cfg.patch
         tabs = self.table(image.shape[2] // patch, image.shape[3] // patch)
-        if len(tabs) > 1:  # RoPE: one compiled graph beats the bounded blocks by 3-5 % (no peak to bound there)
+        if len(tabs) > 1 or self.weight_bytes >= COMPILED_MIN_WEIGHTS:
+            # RoPE: one compiled graph beats the bounded blocks by 3-5 % (no peak to bound there); so does a big
+            # network's (siglip2 g16-384: 0.98x, the same peak: the weights are the peak)
             out = self.compiled(tuple(layers))(to_mx(image), *tabs)
         else:
             out = forward(self.p, self.cfg, tuple(layers), to_mx(image), tabs[0])
