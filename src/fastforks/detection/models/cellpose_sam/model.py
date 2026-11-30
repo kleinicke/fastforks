@@ -65,8 +65,8 @@ class Params:
 def normalize(image: torch.Tensor) -> torch.Tensor:
     """`[3, H, W]` in `[0, 1]` -> each channel to its 1st / 99th percentile (upstream `normalize_img`), float32."""
     x = image.float()
-    if torch.equal(x[0], x[1]) and torch.equal(x[0], x[2]):  # gray: upstream's 1-channel input
-        x = torch.cat([x[:1], torch.zeros_like(x[1:])])
+    gray = (x[0] == x[1]).all() & (x[0] == x[2]).all()  # gray: upstream's 1-channel input (a tensor: no graph break)
+    x = torch.where(gray, torch.cat([x[:1], torch.zeros_like(x[1:])]), x)
     h, w = x.shape[-2:]
     s = x[:, :: max(1, h // 224), :: max(1, w // 224)] if h * w > 224**3 else x
     q = torch.tensor([0.01, 0.99], device=x.device)

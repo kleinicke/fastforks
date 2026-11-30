@@ -69,6 +69,7 @@ class Portable(Runner):
     dtypes = ("float32", "float16")
     batch = None
     text = True
+    compiled_methods = ("__call__", "_text_features")
 
     def __init__(self, ctx: Context) -> None:
         """Build the network from the pinned config and weights, and the tokenizer from the vocabulary files."""
@@ -137,16 +138,15 @@ class Portable(Runner):
         """
         return device_tensor(self.rows(texts), device=self.ctx.device)
 
-    @host  # tokenizer and the batching loop; the network call is `get_text_features`
+    def _text_features(self, ids: torch.Tensor) -> torch.Tensor:
+        return F.normalize(_tensor(self.net.get_text_features(input_ids=ids)).float(), dim=-1)
+
+    @host  # tokenizer and a loop over text batches; the network call `_text_features` is compiled
     def encode_text(self, texts: list[str]) -> torch.Tensor:
         """Unit text embeddings `[N, dim]` float32 of `texts`."""
-        out = [
-            F.normalize(
-                _tensor(self.net.get_text_features(input_ids=self.tokens(texts[i : i + _TEXT_BATCH]))).float(), dim=-1
-            )
-            for i in range(0, len(texts), _TEXT_BATCH)
-        ]
-        return torch.cat(out)
+        return torch.cat(
+            [self._text_features(self.tokens(texts[i : i + _TEXT_BATCH])) for i in range(0, len(texts), _TEXT_BATCH)]
+        )
 
     def module(self) -> torch.nn.Module:
         """The image tower with its pre-processing: `[B, 3, H, W]` in `[0, 1]` -> descriptors `[B, dim]`."""
