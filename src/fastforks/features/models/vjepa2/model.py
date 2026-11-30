@@ -172,4 +172,47 @@ class Portable(Runner):
         return Forward(self.net, lambda _net, x: self._run(x, ())["last_hidden_state"])
 
 
-RUNNERS = {"portable": Portable}
+class MlxPortable(Runner):
+    """Apple MLX (`device="mlx"`): the encoder in MLX array operations (`mlx_net`), float32 or fp16."""
+
+    batch = None
+    Params = Params
+    video = True
+    tubelet = _TUBELET
+    num_prefix_tokens = 0
+
+    def __init__(self, ctx: Context) -> None:
+        """Convert or read the cached weights and build the MLX network."""
+        super().__init__(ctx)
+        from . import mlx_net  # noqa: PLC0415 - needs the mlx extra
+
+        self.engine = mlx_net.Engine(ctx)
+        self.hidden_size, self.num_layers = ctx.params.hidden, ctx.params.depth
+
+    def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
+        """Features of a resized, normalised image batch `[B, 3, h, w]` or clip batch `[B, T, 3, h, w]`."""
+        last, hs = self.engine(image, layers)
+        out = {"last_hidden_state": last, "pooler_output": last.mean(1)}
+        if hs:
+            out["hidden_states"] = torch.stack(hs, 1)
+        return out
+
+
+RUNNERS = {"portable": Portable, "portable_mlx": MlxPortable}
+
+
+def __getattr__(name: str) -> object:
+    """`GRAPH_RUNNERS` (FASTFORKS_MLX_GRAPH=1, tools/mlx_core_ab.py): the exported-graph port the hand net replaced."""
+    if name != "GRAPH_RUNNERS":
+        raise AttributeError(name)
+    from fastforks.shared import mlx_wrap  # noqa: PLC0415 - imports torch
+
+    class _Graph(Portable):
+        def _last(self, x: torch.Tensor) -> torch.Tensor:
+            return self._run(x, ())["last_hidden_state"]
+
+        def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:  # noqa: ARG002
+            last = self._last(image).float()
+            return {"last_hidden_state": last, "pooler_output": last.mean(1)}
+
+    return {"portable_mlx": mlx_wrap.port(_Graph, attrs=(), methods=("_last",))}

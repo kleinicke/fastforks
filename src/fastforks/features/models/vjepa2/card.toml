@@ -3,13 +3,13 @@ name = "V-JEPA 2"
 summary = "V-JEPA 2 (Assran et al. 2025, Meta): self-supervised video ViT encoders (3D rotary position embedding, 2-frame tubelets, no cls token) trained by latent prediction on over a million hours of video; clip features at any size. `model.video(frames)` encodes a clip (T a multiple of 2) to its token grid `[T/2 * h * w, C]`; an image is repeated to one tubelet. Encoder only: the predictor, the action-conditioned world model and the SSv2 / Diving48 classifier heads are not ported."
 tier = "experimental"
 outputs = ["last_hidden_state", "pooler_output", "hidden_states"]
-uses = []  # fastforks.shared modules this family imports
+uses = ["mlx_vit", "mlx_wrap"]  # fastforks.shared modules this family imports
 
 limitations = [
   "Encoder only: the checkpoints also hold the pre-training predictor, which is not loaded; the action-conditioned world model (V-JEPA 2-AC) and the attentive-probe classifier heads are not ported.",
   "No cls token and no pooler in the model: `pooler_output` is the mean of the final-LayerNorm tokens (this port's choice) and `num_prefix_tokens` is 0. An image call repeats the image to one 2-frame tubelet, as Hugging Face does for one frame.",
   "Rotary position ids follow the actual `(T/2, h, w)` grid (Hugging Face fixes the square 256 x 256 grid; identical there), so other sizes run but lie outside the training distribution (256 px, 64 frames). Attention is global: 64 frames at 256 px are 8192 tokens.",
-  "Portable backend only (no custom kernels, no MLX).",
+  "Portable backend and Apple MLX (`device=\"mlx\"`, hand-written, float32 or fp16; hidden-state outputs supported, no custom kernels).",
 ]
 
 [upstream]
@@ -31,6 +31,7 @@ pad = { multiple = 16, mode = "none" }
 
 [modes.portable]
 cuda_dtype = "float16"
+mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
 status = "none"

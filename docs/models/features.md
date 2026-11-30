@@ -998,7 +998,7 @@ CPU, float32: max |diff| <= 0.01 vs the original. GPU, float16 (the default), po
 - Encoder only: the checkpoints also hold the pre-training predictor, which is not loaded; the action-conditioned world model (V-JEPA 2-AC) and the attentive-probe classifier heads are not ported.
 - No cls token and no pooler in the model: `pooler_output` is the mean of the final-LayerNorm tokens (this port's choice) and `num_prefix_tokens` is 0. An image call repeats the image to one 2-frame tubelet, as Hugging Face does for one frame.
 - Rotary position ids follow the actual `(T/2, h, w)` grid (Hugging Face fixes the square 256 x 256 grid; identical there), so other sizes run but lie outside the training distribution (256 px, 64 frames). Attention is global: 64 frames at 256 px are 8192 tokens.
-- Portable backend only (no custom kernels, no MLX).
+- Portable backend and Apple MLX (`device="mlx"`, hand-written, float32 or fp16; hidden-state outputs supported, no custom kernels).
 
 </details>
 
