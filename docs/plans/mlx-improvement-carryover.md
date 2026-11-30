@@ -36,3 +36,17 @@ mobile-sam fp32, efficientvit-sam, rtmw-l, raft-stereo, retinaface, loma-b128; a
 - igev-stereo fp32 994x1482 (hand 0.90x time, call peak 3845 vs graph 2005 MB): the peak is the compiled GRU iteration
   (3x3 convs on the 384-channel concat at 1/4 resolution). Stage-by-stage volume eval did not move it; an uncompiled
   iteration with banded GRU convs gave 2488 MB but 1.38x time. Kept compiled: faster, accepted exception.
+
+## Left as measured exceptions (2026-11-30)
+
+All are within 1.1-1.3x of the graph's peak with the hand port equal or faster in time, or tiny in absolute terms:
+mobile-sam fp32 (348 vs 284 MB; the convolutional stage's 336 MB compiled is the floor), efficientvit-sam fp32
+(0.81x time, peak 2375 MB at 1024^2 after the per-block change), igev-stereo fp32 (above), igev-plusplus fp32
+(4170 vs 3729 MB, 0.89-0.93x), loma-b64/b128 fp32 (1.16-1.19x peak, 0.99-1.08x time), disk-lightglue fp16 (940 vs
+837 MB, noise-level on a small net), segformer-b0 (small absolute), defom, c-fast-foundationstereo, totalsegmentator.
+
+## Kernels mode
+
+`mode="kernels"` only changes conv-heavy CNN ports (Winograd 3x3, depthwise and pool Metal kernels). Transformer
+hand ports ignore it, so kernels equals portable there and any survey difference is drift (15 %+). Judge kernels
+vs portable only with `km.py`-style interleaved runs; keep kernels only where it wins on a conv-heavy net.
