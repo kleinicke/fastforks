@@ -29,3 +29,9 @@ shvit-s4 fp16 1.04: GroupNorm1 in fp32 on tiny maps, noise-level, accepted.
 
 segformer-b0 fp32 transient 1.29x; totalsegmentator-total-3mm peak 1.64x vs MPS; heavier-peak group left (igev-stereo,
 mobile-sam fp32, efficientvit-sam, rtmw-l, raft-stereo, retinaface, loma-b128; any2full-l still 443 vs graph 231 MB); siglip2 (features task); defom, da3.
+
+## Tried and rejected
+
+- igev-stereo fp32 994x1482 (hand 0.90x time, call peak 3845 vs graph 2005 MB): the peak is the compiled GRU iteration
+  (3x3 convs on the 384-channel concat at 1/4 resolution). Stage-by-stage volume eval did not move it; an uncompiled
+  iteration with banded GRU convs gave 2488 MB but 1.38x time. Kept compiled: faster, accepted exception.
