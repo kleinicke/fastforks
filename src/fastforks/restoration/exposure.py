@@ -18,19 +18,23 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
-import torch
-import torch.nn.functional as tf
 
 from fastforks._core.errors import InputError
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.restoration import _stack as st
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    import torch
+    import torch.nn.functional as tf
+
     from fastforks._core.image import ImageLike
     from fastforks.matching._api import MatchingModel
-
+else:
+    torch = lazy("torch")
+    tf = lazy("torch.nn.functional")
 __all__ = ["MergedExposures", "merge_exposures"]
 
 _LOW, _HIGH = 0.03, 0.95  # encoded values below / above count as under- / over-exposed

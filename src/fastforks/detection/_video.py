@@ -6,16 +6,19 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import torch
 
 from fastforks._core.errors import InputError
+from fastforks._core.lazy import lazy
 from fastforks.detection._tracks import LOW_SCORE, ByteTracker, ObjectTracks
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from fastforks.depth._api import Clip
+    import torch
 
+    from fastforks.depth._api import Clip
+else:
+    torch = lazy("torch")
 BATCH = 8  # frames per detector / pose call
 
 

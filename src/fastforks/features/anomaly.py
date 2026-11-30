@@ -32,19 +32,23 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
-import torch
-import torch.nn.functional as tf
-
 from fastforks._core.errors import InputError
 from fastforks._core.image import to_rgb_batch
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.features._api import network_size
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    import torch
+    import torch.nn.functional as tf
+
     from fastforks._core.image import ImageLike
     from fastforks.features._api import FeaturesModel
+else:
+    torch = lazy("torch")
+    tf = lazy("torch.nn.functional")
 
 __all__ = ["Anomaly", "AnomalyBank", "fit", "load"]
 
@@ -251,7 +255,11 @@ def fit(  # noqa: PLR0913 - the options of the method
     assert shape is not None  # noqa: S101
     bank = torch.cat(parts)
     total, shots = len(bank), len(parts)
-    threshold = _leave_one_out(parts, topk, lambda r: _coreset(r, coreset, method, seed) if coreset is not None else r) if shots > 1 else None
+    threshold = (
+        _leave_one_out(parts, topk, lambda r: _coreset(r, coreset, method, seed) if coreset is not None else r)
+        if shots > 1
+        else None
+    )
     del parts
     if coreset is not None:
         bank = _coreset(bank, coreset, method, seed)
@@ -262,8 +270,14 @@ def _device(device: str | torch.device | None) -> torch.device:
     return torch.device(device) if device is not None else torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
-@torch.inference_mode()
 def _patch_features(
+    net: FeaturesModel, x: torch.Tensor, size: tuple[int, int], layers: tuple[int, ...]
+) -> torch.Tensor:
+    with torch.inference_mode():
+        return _patch_features_(net, x, size, layers)
+
+
+def _patch_features_(
     net: FeaturesModel, x: torch.Tensor, size: tuple[int, int], layers: tuple[int, ...]
 ) -> torch.Tensor:
     """`[B, h * w, C]` L2-normalised patch features (several layers: each normalised, then joined and renormalised)."""

@@ -7,11 +7,9 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import torch
-import torch.nn.functional as F
-
 from fastforks._core.errors import InputError
 from fastforks._core.image import to_rgb_batch
+from fastforks._core.lazy import lazy
 from fastforks.multiview._api import MultiViewModel, MultiViewResult, unproject
 from fastforks.stereo.pipeline import natural_key
 
@@ -19,9 +17,13 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     import numpy as np
+    import torch
+    import torch.nn.functional as F
 
     from fastforks._core.image import ImageLike
-
+else:
+    torch = lazy("torch")
+    F = lazy("torch.nn.functional")
 __all__ = ["keyframes", "video_scene"]
 
 _FRAME_SUFFIXES = (".png", ".jpg", ".jpeg")

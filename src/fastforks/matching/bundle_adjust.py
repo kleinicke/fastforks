@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import functools
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-import torch
-
 from fastforks._core.errors import InputError
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
     from pathlib import Path
+
+    import torch
+else:
+    torch = lazy("torch")
 
 __all__ = ["BundleAdjustment", "bundle_adjust", "read_bal", "reprojection_errors"]
 
@@ -69,7 +73,10 @@ def _project(cam: torch.Tensor, pt: torch.Tensor) -> torch.Tensor:
     return cam[..., 6:7] * (1 + cam[..., 7:8] * r2 + cam[..., 8:9] * r2 * r2) * xy
 
 
-_jac = torch.func.vmap(torch.func.jacrev(_project, argnums=(0, 1)))
+@functools.cache
+def _jacobian() -> Callable[..., tuple[torch.Tensor, torch.Tensor]]:
+    """The batched Jacobian of `_project` (built on first use: it needs torch)."""
+    return torch.func.vmap(torch.func.jacrev(_project, argnums=(0, 1)))
 
 
 def _mm(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
@@ -203,7 +210,7 @@ def bundle_adjust(  # noqa: C901, PLR0912, PLR0913, PLR0915 - the problem and th
     cmask = torch.ones(_CAM, dtype=torch.float64, device=dev)
     cmask[d:] = 0
     for _ in range(iterations * 4):
-        jc, jp = _jac(cam[ci], pts[pi])
+        jc, jp = _jacobian()(cam[ci], pts[pi])
         jc = jc * cmask * free[ci, None, None]
         w = torch.ones_like(s) if loss == "l2" else _huber(s, loss_scale)[1]
         jcw, jpw = jc * w[:, None, None], jp * w[:, None, None]

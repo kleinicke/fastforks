@@ -13,9 +13,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-import torch
-import torch.nn.functional as tf
-
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.restoration import _stack as st
 
@@ -24,10 +22,14 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     import numpy as np
+    import torch
+    import torch.nn.functional as tf
 
     from fastforks._core.image import ImageLike
     from fastforks.matching._api import MatchingModel
-
+else:
+    torch = lazy("torch")
+    tf = lazy("torch.nn.functional")
 __all__ = ["FocusStack", "focus_stack"]
 
 _SOFT = 10  # exponent of the soft selection weights

@@ -17,14 +17,17 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
-import torch
-import torch.nn.functional as F
-
 from fastforks._core.errors import WeightsError
+from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    import torch
+    import torch.nn.functional as F
+else:
+    torch = lazy("torch")
+    F = lazy("torch.nn.functional")
 __all__ = ["RESAMPLERS", "fill_holes", "lowres_axis", "new_shape", "resample"]
 
 ANISO_THRESHOLD = 3.0  # nnunetv2.configuration.ANISO_THRESHOLD

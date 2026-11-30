@@ -14,10 +14,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-import torch
-
 from fastforks._core.errors import InputError
 from fastforks._core.labels import label_set
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.detection._video import BATCH, as_frames, clip_boxes, query, track_clip
 from fastforks.tracking.filters import OneEuroFilter
@@ -26,11 +25,13 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     import numpy as np
+    import torch
 
     from fastforks._core.image import ImageLike
     from fastforks.detection._api import DetectionModel
     from fastforks.pose._api import PoseModel
-
+else:
+    torch = lazy("torch")
 __all__ = ["PoseVideo", "openpose_people", "track_poses"]
 
 # OpenPose BODY_18 (COCO-18) from COCO-17: nose, neck (between the shoulders), right arm, left arm, right leg,

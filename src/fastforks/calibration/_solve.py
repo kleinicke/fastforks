@@ -18,15 +18,20 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
-import torch
 
 from fastforks._core.errors import InputError
+from fastforks._core.lazy import lazy
+
+if TYPE_CHECKING:
+    import torch
+else:
+    torch = lazy("torch")
 
 COEFFICIENTS = {"pinhole": 0, "opencv": 5, "kb4": 4}
 CAMERA_IDS = {"pinhole": "pinhole", "opencv": "pinhole-opencv", "kb4": "kb4"}
-_F64 = torch.float64
 _SMALL = 1e-9
 
 
@@ -179,8 +184,8 @@ def residuals(prob: Problem, st: State, *, jacobian: bool) -> tuple[torch.Tensor
     p = rq + tc[:, None]
     width = max(4 + COEFFICIENTS[m] for m in prob.model)
     uv = torch.empty_like(prob.uv)
-    d_intr = torch.zeros((*prob.uv.shape, width), dtype=_F64) if jacobian else None
-    d_p = torch.empty((*prob.uv.shape, 3), dtype=_F64) if jacobian else None
+    d_intr = torch.zeros((*prob.uv.shape, width), dtype=torch.float64) if jacobian else None
+    d_p = torch.empty((*prob.uv.shape, 3), dtype=torch.float64) if jacobian else None
     for c, model in enumerate(prob.model):
         sel = prob.cam == c
         if not bool(sel.any()):
@@ -194,11 +199,11 @@ def residuals(prob: Problem, st: State, *, jacobian: bool) -> tuple[torch.Tensor
     r = torch.where(seen, uv - prob.uv, 0.0)
     if d_intr is None or d_p is None:
         return r, None
-    d_cam = torch.cat((-d_p @ skew(rq), d_p), -1) * (prob.cam > 0).to(_F64)[:, None, None, None]
+    d_cam = torch.cat((-d_p @ skew(rq), d_p), -1) * (prob.cam > 0).to(torch.float64)[:, None, None, None]
     dq = d_p @ rc[:, None]  # d uv / d q
     rx = prob.obj @ st.view_r[prob.view].transpose(1, 2)
     d_view = torch.cat((-dq @ skew(rx), dq), -1)
-    return r, torch.cat((d_intr, d_cam, d_view), -1) * seen[..., None].to(_F64)
+    return r, torch.cat((d_intr, d_cam, d_view), -1) * seen[..., None].to(torch.float64)
 
 
 def _columns(prob: Problem, n_cams: int, width: int) -> tuple[torch.Tensor, int]:
@@ -273,9 +278,9 @@ def refine(  # noqa: PLR0913 - the problem and the solver options
         jw = (jac * w).reshape(o, -1, m).transpose(1, 2)  # [O, M, 2N]
         jtj = torch.bmm(jw, jac.reshape(o, -1, m))  # [O, M, M]
         jtr = torch.bmm(jw, r.reshape(o, -1, 1))[..., 0]
-        h = torch.zeros(total + 1, total + 1, dtype=_F64)
+        h = torch.zeros(total + 1, total + 1, dtype=torch.float64)
         h.index_put_((cols[:, :, None].expand_as(jtj), cols[:, None, :].expand_as(jtj)), jtj, accumulate=True)
-        g = torch.zeros(total + 1, dtype=_F64).index_put_((cols,), jtr, accumulate=True)
+        g = torch.zeros(total + 1, dtype=torch.float64).index_put_((cols,), jtr, accumulate=True)
         hs, gs = h[idx][:, idx], g[idx]
         diag = hs.diagonal().clamp_min(1e-12)
         improved = False
@@ -284,7 +289,7 @@ def refine(  # noqa: PLR0913 - the problem and the solver options
             step = torch.linalg.solve(a, -gs)  # LU, not Cholesky: a nearly singular view stays finite
             if float(-(gs @ step) - 0.5 * (step @ (hs @ step))) <= tol * max(cost, 1e-12):
                 break  # the Gauss-Newton model predicts no gain: converged, `h` is at the solution
-            delta = torch.zeros(total + 1, dtype=_F64)
+            delta = torch.zeros(total + 1, dtype=torch.float64)
             delta[idx] = step
             trial = _apply(st, delta[:total], width)
             rt, jt = residuals(prob, trial, jacobian=True)
@@ -305,14 +310,14 @@ def homographies(obj: torch.Tensor, uv: torch.Tensor) -> torch.Tensor:
 
     NaN points are left out.
     """
-    seen = torch.isfinite(uv).all(-1).to(_F64)  # [O, N]
+    seen = torch.isfinite(uv).all(-1).to(torch.float64)  # [O, N]
     count = seen.sum(-1).clamp_min(1)[:, None, None]
 
     def norm(p: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         p = torch.where(seen[..., None] > 0, p, 0.0)
         mean = (p * seen[..., None]).sum(-2, keepdim=True) / count
         s = math.sqrt(2) / ((p - mean).norm(dim=-1) * seen).sum(-1).div(count[:, 0, 0]).clamp_min(_SMALL)
-        t = torch.zeros((*p.shape[:-2], 3, 3), dtype=_F64)
+        t = torch.zeros((*p.shape[:-2], 3, 3), dtype=torch.float64)
         t[..., 0, 0] = t[..., 1, 1] = s
         t[..., :2, 2] = -s[..., None] * mean[..., 0, :]
         t[..., 2, 2] = 1
@@ -354,14 +359,14 @@ def zhang(hom: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
             if lam > 0:
                 fx, fy = math.sqrt(lam / b11), math.sqrt(lam / b22)
                 if 0 <= cx <= w and 0 <= cy <= h and 0.1 * max(h, w) < fx < 20 * max(h, w):
-                    return torch.tensor([fx, fy, cx, cy], dtype=_F64)
+                    return torch.tensor([fx, fy, cx, cy], dtype=torch.float64)
     return centred_focal(hom, size)
 
 
 def centred_focal(hom: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
     """One focal length from the orthogonality of the homographies with the principal point at the image centre."""
     h, w = size
-    shift = torch.tensor([[1, 0, -w / 2], [0, 1, -h / 2], [0, 0, 1]], dtype=_F64)
+    shift = torch.tensor([[1, 0, -w / 2], [0, 1, -h / 2], [0, 0, 1]], dtype=torch.float64)
     hn = shift @ hom
     h1, h2 = hn[:, :, 0], hn[:, :, 1]
     # h1^T diag(a, a, 1) h2 = 0 and h1^T W h1 = h2^T W h2 with a = 1 / f^2: least squares in a
@@ -371,7 +376,7 @@ def centred_focal(hom: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
     inv_f2 = float(-(a * b).sum() / (a * a).sum().clamp_min(_SMALL))
     f = 1 / math.sqrt(inv_f2) if inv_f2 > 0 else 0.8 * max(h, w)
     f = min(max(f, 0.1 * max(h, w)), 20 * max(h, w))
-    return torch.tensor([f, f, w / 2, h / 2], dtype=_F64)
+    return torch.tensor([f, f, w / 2, h / 2], dtype=torch.float64)
 
 
 def poses(hom: torch.Tensor, k: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -379,7 +384,7 @@ def poses(hom: torch.Tensor, k: torch.Tensor) -> tuple[torch.Tensor, torch.Tenso
     m = torch.linalg.inv(k) @ hom
     scale = 2 / (m[:, :, 0].norm(dim=-1) + m[:, :, 1].norm(dim=-1))
     m = m * scale[:, None, None]
-    m = m * torch.where(m[:, 2, 2] < 0, -1.0, 1.0).to(_F64)[:, None, None]  # board in front of the camera
+    m = m * torch.where(m[:, 2, 2] < 0, -1.0, 1.0).to(torch.float64)[:, None, None]  # board in front of the camera
     r = torch.stack((m[:, :, 0], m[:, :, 1], torch.linalg.cross(m[:, :, 0], m[:, :, 1])), -1)
     u, _, vh = torch.linalg.svd(r)
     d = torch.det(u @ vh)
@@ -411,14 +416,14 @@ def init_camera(model: str, obj: torch.Tensor, uv: torch.Tensor, size: tuple[int
             (n1 - n2) / (n1 + n2)
         ).square().mean(-1)
         k4 = cands[int(err.nan_to_num(math.inf).argmin())]
-    return torch.cat((k4, torch.zeros(COEFFICIENTS[model], dtype=_F64)))
+    return torch.cat((k4, torch.zeros(COEFFICIENTS[model], dtype=torch.float64)))
 
 
 def view_poses(model: str, intr: torch.Tensor, obj: torch.Tensor, uv: torch.Tensor) -> tuple[torch.Tensor, ...]:
     """Board poses of the views `uv [O, N, 2]` of one camera from its (initial) intrinsics."""
-    k = torch.tensor([[intr[0], 0, intr[2]], [0, intr[1], intr[3]], [0, 0, 1]], dtype=_F64)
+    k = torch.tensor([[intr[0], 0, intr[2]], [0, intr[1], intr[3]], [0, 0, 1]], dtype=torch.float64)
     if model == "kb4":
-        return poses(homographies(obj[:, :2], lift_equidistant(uv, intr)), torch.eye(3, dtype=_F64))
+        return poses(homographies(obj[:, :2], lift_equidistant(uv, intr)), torch.eye(3, dtype=torch.float64))
     return poses(homographies(obj[:, :2], uv), k)
 
 
@@ -426,7 +431,7 @@ def mean_rotation(r: torch.Tensor) -> torch.Tensor:
     """Chordal L2 mean of rotations `[N, 3, 3]`."""
     u, _, vh = torch.linalg.svd(r.sum(0))
     d = torch.det(u @ vh)
-    return u @ torch.diag(torch.tensor([1.0, 1.0, float(d)], dtype=_F64)) @ vh
+    return u @ torch.diag(torch.tensor([1.0, 1.0, float(d)], dtype=torch.float64)) @ vh
 
 
 def check_sizes(model: str) -> int:

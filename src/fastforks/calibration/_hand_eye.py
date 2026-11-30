@@ -29,12 +29,18 @@ from __future__ import annotations
 import functools
 import math
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
-import torch
 
 from fastforks._core.errors import InputError
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
+
+if TYPE_CHECKING:
+    import torch
+else:
+    torch = lazy("torch")
 
 __all__ = ["HandEye", "hand_eye"]
 

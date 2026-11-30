@@ -19,21 +19,25 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
-import torch
-import torch.nn.functional as tf
 
 from fastforks._core.errors import InputError, MissingDependencyError, install_hint
 from fastforks._core.image import to_rgb_batch
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.ocr._crop import crop_quads
 
 if TYPE_CHECKING:
+    import torch
+    import torch.nn.functional as tf
+
     from fastforks._core.image import ImageLike
     from fastforks.classification._api import ClassificationModel
     from fastforks.matting._api import MattingModel
     from fastforks.ocr._api import OCRModel
     from fastforks.restoration._api import RestorationModel
-
+else:
+    torch = lazy("torch")
+    tf = lazy("torch.nn.functional")
 __all__ = ["Code", "ScannedPage", "scan", "scan_codes"]
 
 Mode = Literal["auto", "portable", "kernels"]

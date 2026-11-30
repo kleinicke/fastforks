@@ -327,7 +327,7 @@ class StereoView(MapOutputs):
 
     def _carry(self, device: torch.device) -> Self:
         """`dataclasses.replace` with the maps moved and the non-field state (image, device, source, depth cache)."""
-        new = self._moved(lambda t: t.to(device))
+        new = self._moved(lambda t: t if isinstance(t, np.ndarray) else t.to(device))  # numpy maps stay arrays
         image = self.__dict__.get("_image")
         object.__setattr__(new, "_image", None if image is None else image.to(device))
         object.__setattr__(new, "_device", device)

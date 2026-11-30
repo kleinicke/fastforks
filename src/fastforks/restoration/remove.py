@@ -18,10 +18,8 @@ from collections import deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, cast
 
-import torch
-import torch.nn.functional as tf
-
 from fastforks._core.errors import InputError
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks._core.upload import to_device
 
@@ -30,13 +28,17 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     import numpy as np
+    import torch
+    import torch.nn.functional as tf
 
     from fastforks._core.image import ImageLike
     from fastforks.detection._api import DetectionModel
     from fastforks.flow._api import FlowModel
     from fastforks.promptable_segmentation._api import PromptableSegmentationModel
     from fastforks.restoration._api import RestorationModel
-
+else:
+    torch = lazy("torch")
+    tf = lazy("torch.nn.functional")
 __all__ = ["RemovedVideo", "remove_objects"]
 
 Mode = Literal["auto", "portable", "kernels"]

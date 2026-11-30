@@ -17,10 +17,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
-import torch
-import torch.nn.functional as tf
 
 from fastforks._core.errors import InputError
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.matching.stitch import (  # the panorama's shared steps
     _best,
@@ -38,9 +37,14 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    import torch
+    import torch.nn.functional as tf
+
     from fastforks._core.image import ImageLike
     from fastforks.matching._api import MatchingModel
-
+else:
+    torch = lazy("torch")
+    tf = lazy("torch.nn.functional")
 __all__ = ["Mosaic", "mosaic"]
 
 _LM_MATCHES = 200  # inlier matches per pair in the refinement

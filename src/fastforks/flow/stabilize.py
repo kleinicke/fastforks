@@ -15,10 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-import torch
-import torch.nn.functional as tf
-
 from fastforks._core.errors import InputError
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.matching.homography import estimate_homography
 from fastforks.tracking.filters import smooth_path
@@ -27,11 +25,15 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     import numpy as np
+    import torch
+    import torch.nn.functional as tf
 
     from fastforks._core.image import ImageLike
     from fastforks.depth._api import Clip
     from fastforks.flow._api import FlowModel
-
+else:
+    torch = lazy("torch")
+    tf = lazy("torch.nn.functional")
 __all__ = ["StabilizedVideo", "stabilize"]
 
 Motion = Literal["similarity", "affine", "homography"]

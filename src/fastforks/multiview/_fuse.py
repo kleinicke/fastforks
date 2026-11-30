@@ -3,28 +3,31 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeAlias
 
 import numpy as np
-import torch
 
 from fastforks._core.errors import InputError
 from fastforks._core.image import to_rgb_batch
+from fastforks._core.lazy import lazy
 from fastforks.multiview._api import MultiViewResult, unproject
 from fastforks.stereo.geometry.mesh import Mesh, marching_cubes
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from fastforks._core.image import ImageLike
+    import torch
 
+    from fastforks._core.image import ImageLike
+else:
+    torch = lazy("torch")
 __all__ = ["fuse"]
 
 _RESOLUTION = 256  # default voxels along the longest side of the bounds
 _MAX_VOXELS = 2**27  # 20 bytes each with colours: 2.7 GB
 _CHUNK = 2**22  # voxels projected at once
 _NEIGHBOURS = 8  # views compared by the consistency filter (nearest camera centres)
-_ArrayLike = np.ndarray | torch.Tensor
+_ArrayLike: TypeAlias = "np.ndarray | torch.Tensor"  # a string: importing this module does not import torch
 
 
 def fuse(  # noqa: PLR0913

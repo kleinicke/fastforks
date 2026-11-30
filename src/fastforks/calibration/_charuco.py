@@ -20,13 +20,20 @@ import itertools
 import warnings
 from dataclasses import dataclass
 from importlib import resources
+from typing import TYPE_CHECKING
 
 import numpy as np
-import torch
-import torch.nn.functional as F
 
 from fastforks._core.errors import InputError
+from fastforks._core.lazy import lazy
 from fastforks.calibration import _board
+
+if TYPE_CHECKING:
+    import torch
+    import torch.nn.functional as F
+else:
+    torch = lazy("torch")
+    F = lazy("torch.nn.functional")
 
 _MIN_CORNERS = 8  # a view needs this many corners (on 2 rows and 2 columns) to constrain its pose
 _MIN_MARKERS = 2

@@ -23,16 +23,15 @@ from __future__ import annotations
 import os
 import time
 import warnings
-from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal, TypeAlias
 
 import numpy as np
-import torch
 
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, to_rgb_batches
+from fastforks._core.lazy import lazy
 from fastforks._core.model import resolve_device
 from fastforks.calibration import _board, _charuco
 from fastforks.calibration import _solve as sv
@@ -41,8 +40,15 @@ from fastforks.stereo.geometry.calib_write import WriteFormat, write_calib
 from fastforks.stereo.geometry.cameras import KB4, Camera, Pinhole, PinholeOpenCV, camera
 from fastforks.stereo.geometry.rig import StereoRig
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    import torch
+else:
+    torch = lazy("torch")
+
 BoardModel = Literal["pinhole", "radtan", "opencv", "kb4"]
-Images = Sequence[ImageLike] | np.ndarray | torch.Tensor | str | os.PathLike[str]
+Images: TypeAlias = "Sequence[ImageLike] | np.ndarray | torch.Tensor | str | os.PathLike[str]"
 Board = tuple[int, int] | Charuco
 _MIN_VIEWS = 3
 _OUTLIER = 4.0  # a view whose RMS is above this many times the median (and above 1 px) is left out
@@ -244,8 +250,12 @@ def _solve_rig(  # noqa: PLR0915 - the staged solve
     n_cams, n_views = len(corners), len(corners[0])
     used = np.array([[corners[c][v] is not None for c in range(n_cams)] for v in range(n_views)])
     proj = ["opencv" if m == "radtan" else m for m in models]
-    objt = torch.from_numpy(obj).to(sv._F64)  # noqa: SLF001 - one package
-    intr, cam_r, cam_t = [], torch.eye(3, dtype=sv._F64).repeat(n_cams, 1, 1), torch.zeros(n_cams, 3, dtype=sv._F64)  # noqa: SLF001
+    objt = torch.from_numpy(obj).to(torch.float64)
+    intr, cam_r, cam_t = (
+        [],
+        torch.eye(3, dtype=torch.float64).repeat(n_cams, 1, 1),
+        torch.zeros(n_cams, 3, dtype=torch.float64),
+    )
     single: list[tuple[torch.Tensor, torch.Tensor, np.ndarray]] = []
     h = torch.zeros(0)
     for c in range(n_cams):
@@ -258,7 +268,7 @@ def _solve_rig(  # noqa: PLR0915 - the staged solve
         r0, t0 = sv.view_poses(proj[c], k0, objt, uv)
         prob = sv.Problem([proj[c]], [sizes[c]], objt, uv, torch.zeros(len(views), dtype=torch.long),
                           torch.arange(len(views)))  # fmt: skip
-        st = sv.State([k0], torch.eye(3, dtype=sv._F64)[None], torch.zeros(1, 3, dtype=sv._F64), r0, t0)  # noqa: SLF001
+        st = sv.State([k0], torch.eye(3, dtype=torch.float64)[None], torch.zeros(1, 3, dtype=torch.float64), r0, t0)
         for stage in ("first", "all"):
             fixed = _fixed(prob, [models[c]], len(views), first_only=stage == "first")
             st, h = sv.refine(prob, st, fixed=fixed)
@@ -280,8 +290,8 @@ def _solve_rig(  # noqa: PLR0915 - the staged solve
     view_ids = np.flatnonzero(seen)
     remap = -np.ones(n_views, dtype=np.int64)
     remap[view_ids] = np.arange(len(view_ids))
-    view_r = torch.eye(3, dtype=sv._F64).repeat(len(view_ids), 1, 1)  # noqa: SLF001
-    view_t = torch.zeros(len(view_ids), 3, dtype=sv._F64)  # noqa: SLF001
+    view_r = torch.eye(3, dtype=torch.float64).repeat(len(view_ids), 1, 1)
+    view_t = torch.zeros(len(view_ids), 3, dtype=torch.float64)
     for c in reversed(range(n_cams)):  # camera 0 last: its own estimate wins where it sees the board
         rcs, tcs, vc = single[c]
         idx = torch.from_numpy(remap[vc])

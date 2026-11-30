@@ -98,11 +98,11 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `clip-b32-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels | 6.61<br>6.28<br>5.70<br>no kernels | 620 / 664<br>329 / 398<br>340 / 352<br>no kernels |
-| `clip-b16-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels | 7.85<br>5.07<br>4.35<br>no kernels | 613 / 668<br>330 / 380<br>336 / 354<br>no kernels |
-| `clip-l14-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels | 26.3<br>8.79<br>7.94<br>no kernels | 1684 / 1730<br>860 / 934<br>869 / 894<br>no kernels |
-| `siglip2-b16-256-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels | 9.49<br>5.52<br>4.98<br>no kernels | 1473 / 1554<br>767 / 1164<br>774 / 794<br>no kernels |
-| `siglip2-l16-256-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels | 20.8<br>9.03<br>8.30<br>no kernels | 3409 / 3414<br>1720 / 2220<br>1725 / 1740<br>no kernels |
+| `clip-b32-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.61<br>6.28<br>5.70<br>no kernels<br>3.27<br>0.814 | 620 / 664<br>329 / 398<br>340 / 352<br>no kernels<br>361 / 368<br>529 / 548 |
+| `clip-b16-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.85<br>5.07<br>4.35<br>no kernels<br>3.07<br>1.10 | 613 / 668<br>330 / 380<br>336 / 354<br>no kernels<br>360 / 370<br>526 / 548 |
+| `clip-l14-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.3<br>8.79<br>7.94<br>no kernels<br>6.42<br>3.99 | 1684 / 1730<br>860 / 934<br>869 / 894<br>no kernels<br>896 / 906<br>1476 / 1484 |
+| `siglip2-b16-256-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.49<br>5.52<br>4.98<br>no kernels<br>3.23<br>1.15 | 1473 / 1554<br>767 / 1164<br>774 / 794<br>no kernels<br>787 / 804<br>958 / 966 |
+| `siglip2-l16-256-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 20.8<br>9.03<br>8.30<br>no kernels<br>5.31<br>2.96 | 3409 / 3414<br>1720 / 2220<br>1725 / 1740<br>no kernels<br>1754 / 1766<br>2346 / 2368 |
 
 <details><summary>Details</summary>
 
@@ -121,6 +121,11 @@ Commercial use: yes.
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `clip-b32-openai-text` 3000x4000 (0.7 GiB peak allocated, 0.7 reserved); `clip-b16-openai-text` 3000x4000 (0.7 GiB peak allocated, 0.7 reserved); `clip-l14-openai-text` 3000x4000 (1.2 GiB peak allocated, 1.3 reserved); `siglip2-b16-256-text` 3000x4000 (1.1 GiB peak allocated, 1.2 reserved); `siglip2-l16-256-text` 3000x4000 (2.1 GiB peak allocated, 2.1 reserved)
 - no kernels: Not ported: a plain ViT image tower and a 77 / 64 token text tower, both short and launch-bound.
+- `clip-b32-openai-text` 480x640, first call: portable + torch.compile 9 s (cold Inductor cache), TensorRT fp16 19 s (ONNX + engine).
+- `clip-b16-openai-text` 480x640, first call: portable + torch.compile 9 s (cold Inductor cache), TensorRT fp16 20 s (ONNX + engine).
+- `clip-l14-openai-text` 480x640, first call: portable + torch.compile 13 s (cold Inductor cache), TensorRT fp16 33 s (ONNX + engine).
+- `siglip2-b16-256-text` 480x640, first call: portable + torch.compile 9 s (cold Inductor cache), TensorRT fp16 42 s (ONNX + engine).
+- `siglip2-l16-256-text` 480x640, first call: portable + torch.compile 12 s (cold Inductor cache), TensorRT fp16 45 s (ONNX + engine).
 - `clip-b32-openai-text` original (fp32) 480x640, original 480x640: transformers 5.19.0 get_image_features on the HF processor's resize (pre-processing not timed on the same path)
 - `clip-b16-openai-text` original (fp32) 480x640, original 480x640: transformers 5.19.0 get_image_features on the HF processor's resize (pre-processing not timed on the same path)
 - `clip-l14-openai-text` original (fp32) 480x640, original 480x640: transformers 5.19.0 get_image_features on the HF processor's resize (pre-processing not timed on the same path)
@@ -166,10 +171,10 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `lvface-t` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels | 8.64<br>8.65<br>3.93<br>no kernels | 129 / 140<br>146 / 160<br>73 / 100<br>no kernels |
-| `lvface-s` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels | 8.76<br>9.18<br>4.05<br>no kernels | 400 / 406<br>472 / 486<br>182 / 210<br>no kernels |
-| `lvface-b` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels | 17.1<br>17.4<br>6.47<br>no kernels | 617 / 624<br>688 / 704<br>254 / 276<br>no kernels |
-| `lvface-l` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels | 17.4<br>18.2<br>6.89<br>no kernels | 1339 / 1350<br>1500 / 1510<br>526 / 546<br>no kernels |
+| `lvface-t` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.64<br>8.65<br>3.93<br>no kernels<br>2.05<br>0.371 | 129 / 140<br>146 / 160<br>73 / 100<br>no kernels<br>105 / 120<br>140 / 164 |
+| `lvface-s` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.76<br>9.18<br>4.05<br>no kernels<br>2.22<br>0.756 | 400 / 406<br>472 / 486<br>182 / 210<br>no kernels<br>214 / 230<br>344 / 368 |
+| `lvface-b` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.1<br>17.4<br>6.47<br>no kernels<br>3.79<br>1.24 | 617 / 624<br>688 / 704<br>254 / 276<br>no kernels<br>286 / 296<br>480 / 498 |
+| `lvface-l` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.4<br>18.2<br>6.89<br>no kernels<br>4.28<br>2.00 | 1339 / 1350<br>1500 / 1510<br>526 / 546<br>no kernels<br>558 / 566<br>1043 / 1058 |
 
 <details><summary>Details</summary>
 
@@ -184,6 +189,10 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `lvface-t` 3000x4000 (0.5 GiB peak allocated, 0.5 reserved); `lvface-s` 3000x4000 (0.6 GiB peak allocated, 0.6 reserved); `lvface-b` 3000x4000 (0.6 GiB peak allocated, 0.7 reserved); `lvface-l` 3000x4000 (0.9 GiB peak allocated, 0.9 reserved)
 - no kernels: Not ported: a 12 x 12 token ViT whose portable fp16 path is launch-bound at well under a millisecond per batch.
+- `lvface-t` 480x640, first call: portable + torch.compile 7 s (cold Inductor cache), TensorRT fp16 14 s (ONNX + engine).
+- `lvface-s` 480x640, first call: portable + torch.compile 7 s (cold Inductor cache), TensorRT fp16 15 s (ONNX + engine).
+- `lvface-b` 480x640, first call: portable + torch.compile 10 s (cold Inductor cache), TensorRT fp16 20 s (ONNX + engine).
+- `lvface-l` 480x640, first call: portable + torch.compile 10 s (cold Inductor cache), TensorRT fp16 24 s (ONNX + engine).
 - `lvface-t` original (fp32) 480x640: bytedance/LVFace@80bd20c8bb78 backbones.get_model, 112 x 112 resize, (x - 0.5) / 0.5, L2 norm
 - `lvface-t` original 480x640: torch.autocast(float16) around the call; bytedance/LVFace@80bd20c8bb78 backbones.get_model, 112 x 112 resize, (x - 0.5) / 0.5, L2 norm
 - `lvface-s` original (fp32) 480x640: bytedance/LVFace@80bd20c8bb78 backbones.get_model, 112 x 112 resize, (x - 0.5) / 0.5, L2 norm

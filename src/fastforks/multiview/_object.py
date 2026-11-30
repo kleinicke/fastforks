@@ -5,13 +5,17 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import numpy as np
-import torch
 
 from fastforks._core.errors import InputError
 from fastforks._core.image import _INT_MAX, _as_tensor
+from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
+    import torch
+
     from fastforks._core.image import ImageLike
+else:
+    torch = lazy("torch")
 
 
 def object_view(image: ImageLike, alpha: np.ndarray | torch.Tensor | None = None, *, ratio: float = 0.85) -> np.ndarray:

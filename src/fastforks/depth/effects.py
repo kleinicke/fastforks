@@ -18,11 +18,9 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-import torch
-import torch.nn.functional as tf
-
 from fastforks._core.errors import InputError
 from fastforks._core.image import is_batch, to_rgb_batch
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.depth._api import DepthResult
 
@@ -30,12 +28,16 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     import numpy as np
+    import torch
+    import torch.nn.functional as tf
 
     from fastforks._core.image import ImageLike
     from fastforks.depth._api import DepthModel
     from fastforks.matting._api import MattingModel
     from fastforks.restoration._api import RestorationModel
-
+else:
+    torch = lazy("torch")
+    tf = lazy("torch.nn.functional")
 __all__ = ["ParallaxClip", "Refocused", "Relit", "parallax", "refocus", "relight"]
 
 Mode = Literal["auto", "portable", "kernels"]

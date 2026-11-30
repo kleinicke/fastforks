@@ -16,10 +16,10 @@ from functools import lru_cache
 from typing import TYPE_CHECKING
 
 import numpy as np
-import torch
 
 from fastforks._core.errors import InputError
 from fastforks._core.io import atomic_write, check_suffix
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import NumpyOutputs
 
 if TYPE_CHECKING:
@@ -27,6 +27,9 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    import torch
+else:
+    torch = lazy("torch")
 __all__ = ["MESH_SUFFIXES", "Mesh", "marching_cubes"]
 
 MESH_SUFFIXES = (".ply", ".obj", ".stl", ".glb")

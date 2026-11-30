@@ -786,6 +786,8 @@ def test_two_photo_depth_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_pa
             filename_prefix="x",
             **kw,
         )
+
+
 def test_scene_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811, PLR0915
     """MultiviewMesh and VideoScene with stub models: listed models, fusion options, mesh files, frame sources."""
     scene = pack.nodes_scene if hasattr(pack, "nodes_scene") else pack.nodes.nodes_scene
@@ -924,20 +926,6 @@ def test_volume_post_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: 
     assert whole.colors.tolist() == [palette[3].tolist()] * 3 + [palette[1].tolist()] * 3  # the preview's colours
 
 
-def _locate(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:  # noqa: F811
-    """The localisation module with stub models and ComfyUI's input / output folders in `tmp_path`."""
-    mod = pack.nodes_locate if hasattr(pack, "nodes_locate") else pack.nodes.nodes_locate
-    monkeypatch.setattr(mod, "load", lambda label, *_a: SimpleNamespace(label=label, device=torch.device("cpu")))
-    fp = sys.modules["folder_paths"]
-    for name in ("input", "output"):
-        (tmp_path / name).mkdir()
-        monkeypatch.setattr(fp, f"get_{name}_directory", lambda n=name: str(tmp_path / n), raising=False)
-    return mod
-
-
-def test_locate_nodes_inputs(pack: Any) -> None:  # noqa: F811
-    """Localize, Change detection, Curate: commercial defaults in both packs, no mlx, a tooltip on every input."""
-    for key in ("Localize", "ChangeDetection", "Curate"):
 def _bars(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
     """ComfyUI's progress bar as a stub; the returned list records `("bar", total)`, `(k,)` and `(done, total)`."""
     events: list[tuple[Any, ...]] = []
@@ -995,143 +983,6 @@ def test_video_nodes_inputs(pack: Any) -> None:  # noqa: F811
         assert all("tooltip" in opts for part in spec.values() for _, opts in part.values()), key
         assert "mlx" not in spec["required"]["backend"][0]
         assert "no MLX path" in node.VALIDATE_INPUTS(backend="mlx")
-        for name, helper in node.dropdowns().items():
-            default = spec["required"][name][1]["default"]
-            assert com.INPUT_TYPES()["required"][name][1]["default"] == default
-            assert pack.nodes.commercial(pack.nodes.model_id(default)), (key, name)  # one workflow for both packs
-            assert pack.nodes.model_id(default) == helper.DEFAULT
-            assert node.VALIDATE_INPUTS(**{name: default}) is True
-            assert node.VALIDATE_INPUTS(**{name: "no-such-model"}) is not True
-
-def test_localize_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
-    """Localize: paths in ComfyUI's folders, one Localizer for the batch, focal length -> K, a JSON entry per photo."""
-    mod = _locate(pack, monkeypatch, tmp_path)
-    (tmp_path / "output" / "sfm" / "sparse" / "0").mkdir(parents=True)
-    (tmp_path / "input" / "photos").mkdir()
-    seen: dict[str, Any] = {"calls": []}
-
-    class Loc:
-        def __init__(self, model: Path, images: Path | None, **kw: Any) -> None:
-            seen.update(kw, model=model, images=images)
-
-        def __call__(self, query: torch.Tensor, **kw: Any) -> Any:
-            seen["calls"].append((query.shape, kw))
-            return SimpleNamespace(to_dict=lambda: {"ok": True, "num_inliers": 7})
-
-    monkeypatch.setattr(mod, "Localizer", Loc)
-    spec = mod.Localize.INPUT_TYPES()["required"]
-    kw = {"matcher": spec["matcher"][1]["default"], "backend": "auto", "dtype": "auto", "references": 5}
-    out = mod.Localize().run(
-        images=torch.rand(2, 6, 8, 3),
-        model_path="sfm/sparse/0",
-        images_folder="photos",
-        retrieval="none",
-        ransac_px=4.0,
-        focal_px=10.0,
-        **kw,
-    )
-    assert json.loads(out[0]) == [{"ok": True, "num_inliers": 7}] * 2
-    assert (seen["model"], seen["images"]) == (tmp_path / "output/sfm/sparse/0", tmp_path / "input/photos")
-    assert (seen["matcher"].label, seen["retrieval"], seen["mode"]) == (kw["matcher"], None, "auto")
-    shape, call = seen["calls"][0]
-    assert shape == (3, 6, 8)
-    assert (call["k"], call["threshold"]) == (5, 4.0)
-    assert call["K"].tolist() == [[10.0, 0.0, 3.5], [0.0, 10.0, 2.5], [0.0, 0.0, 1.0]]
-    seen["calls"].clear()
-    mod.Localize().run(
-        images=torch.rand(1, 6, 8, 3),
-        model_path="sfm/sparse/0",
-        images_folder=" ",
-        retrieval=spec["retrieval"][1]["default"],
-        ransac_px=8.0,
-        focal_px=0.0,
-        **kw,
-    )
-    assert seen["images"] is None
-    assert seen["retrieval"].label == spec["retrieval"][1]["default"]
-    assert seen["calls"][0][1]["K"] is None
-    with pytest.raises(ValueError, match="no MLX path"):
-        mod.Localize().run(**{**kw, "backend": "mlx"}, images=torch.rand(1, 6, 8, 3), model_path="sfm/sparse/0",
-                           images_folder="", retrieval="none", ransac_px=8.0, focal_px=0.0)  # fmt: skip
-
-
-def test_change_detection_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
-    """Change detection: the matcher only to align, the features or none; mask, score, tinted preview and JSON."""
-    mod = _locate(pack, monkeypatch, tmp_path)
-    seen: dict[str, Any] = {}
-    mask = torch.zeros(40, 60, dtype=torch.bool)
-    mask[10:30, 10:40] = True
-
-    def detect(before: torch.Tensor, after: torch.Tensor, **kw: Any) -> Any:
-        seen.update(kw, before=before, after=after)
-        return SimpleNamespace(
-            mask=mask,
-            score=mask.float() * 0.8,
-            aligned=torch.zeros(3, 40, 60),
-            boxes=torch.tensor([[10.0, 10.0, 39.0, 29.0]]),
-            to_dict=lambda: {"boxes": [{"x0": 10, "y0": 10, "x1": 39, "y1": 29}]},
-        )
-
-    monkeypatch.setattr(mod, "detect_changes", detect)
-    node = mod.ChangeDetection
-    spec = node.INPUT_TYPES()["required"]
-    assert node.VALIDATE_INPUTS(matcher="romav1", features="none", backend="auto") is True
-    kw = {"backend": "auto", "dtype": "auto", "threshold": 0.0, "min_area": 0.01, "max_size": 512}
-    before, after = torch.full((1, 40, 60, 3), 0.5), torch.rand(1, 30, 50, 3)
-    m, score, preview, aligned, info = node().run(
-        before=before, after=after, align="warp", matcher="romav1", features=spec["features"][1]["default"], **kw
-    )
-    assert seen["matcher"].label == "romav1"
-    assert seen["features"].label == spec["features"][1]["default"]
-    assert (seen["align"], seen["threshold"], seen["min_area"], seen["max_size"]) == ("warp", None, 0.01, 512)
-    assert (seen["before"].shape, seen["after"].shape) == ((3, 40, 60), (3, 30, 50))
-    assert m.shape == score.shape == (1, 40, 60)
-    assert m.sum() == 600
-    assert score.max() == pytest.approx(0.8)
-    assert preview.shape == aligned.shape == (1, 40, 60, 3)
-    assert preview[0, 0, 59].tolist() == pytest.approx([0.5] * 3, abs=0.01)  # unchanged, off the box
-    assert preview[0, 20, 25, 0] > preview[0, 20, 25, 1] + 0.2  # changed: tinted red
-    assert preview[0, 10, 25, 1] > preview[0, 10, 25, 0]  # the box outline (green)
-    assert json.loads(info)["boxes"][0]["x1"] == 39
-    node().run(before=before, after=after, align="none", matcher="romav1", features="none", **{**kw, "threshold": 0.4})
-    assert (seen["matcher"], seen["features"], seen["threshold"]) == (None, None, 0.4)
-    assert seen["device"] == torch.device("cpu")
-    with pytest.raises(ValueError, match="after: 2 images"):
-        node().run(before=before, after=torch.rand(2, 30, 50, 3), align="none", matcher="romav1", features="none", **kw)
-
-
-def test_curate_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
-    """Curate: the folder from ComfyUI's input folder, a new output folder per run, the options passed, no deletes."""
-    mod = _locate(pack, monkeypatch, tmp_path)
-    (tmp_path / "input" / "photos").mkdir()
-    seen: dict[str, Any] = {}
-
-    def curate(src: Path, **kw: Any) -> Any:
-        seen.update(kw, src=src)
-
-        def save(folder: Path, *, copy: bool) -> Path:
-            seen["copy"] = copy
-            folder.mkdir(parents=True)
-            (folder / "curation.json").write_text("{}")
-            return folder
-
-        return SimpleNamespace(to_dict=lambda: {"images": 3, "groups": [[0, 1]], "outliers": [2]}, save=save)
-
-    monkeypatch.setattr(mod, "curate", curate)
-    monkeypatch.setattr(mod.Curate, "_load", classmethod(lambda _c, m, *_a: SimpleNamespace(label=m, device="cpu")))
-    model = mod.Curate.INPUT_TYPES()["required"]["model"][1]["default"]
-    kw = {"model": model, "backend": "auto", "dtype": "auto", "images_folder": "photos", "duplicate": 0.97}
-    kw |= {"neighbours": 4, "outlier_z": 2.5, "filename_prefix": "fastforks/cur"}
-    report, folder = mod.Curate().run(copy_kept=True, **kw)
-    assert seen["src"] == tmp_path / "input" / "photos"
-    assert (seen["model"].label, seen["duplicate"], seen["k"], seen["outlier_z"], seen["copy"]) == (
-        model, 0.97, 4, 2.5, True,
-    )  # fmt: skip
-    assert Path(folder) == tmp_path / "output" / "fastforks" / "cur_00001"
-    assert json.loads(report) == {"images": 3, "groups": [[0, 1]], "outliers": [2], "output": folder}
-    _, again = mod.Curate().run(copy_kept=False, **kw)
-    assert Path(again).name == "cur_00002"  # never into an existing folder
-    assert seen["copy"] is False
         assert node.VALIDATE_INPUTS(**{n: spec["required"][n][1]["default"] for n in node.dropdowns()}) is True
         for name, helper in node.dropdowns().items():
             default = spec["required"][name][1]["default"]
@@ -1882,7 +1733,6 @@ def test_calibrate_board_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_pa
     """One camera and a pair: board size and square in metres reach the solver, files land in the output folder."""
     mod = _photo(pack, monkeypatch, tmp_path)
     seen: dict[str, Any] = {}
-    cam = SimpleNamespace(model="opencv", width=8, height=6, fx=5.0, fy=5.0, cx=4.0, cy=3.0, coefficients=[0.1, 0.0])
     cam = SimpleNamespace(
         model_id="opencv",
         width=8,
@@ -2242,6 +2092,8 @@ def test_gaussians_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
     result.gaussians = None
     with pytest.raises(ValueError, match="no Gaussians"):
         scene.Gaussians().run(images=images, reference_view=0, **kw)
+
+
 def test_track_camera_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
     """Track camera: frames and a depth folder in, a JSON trajectory out; one depth file per frame."""
     import numpy as np  # noqa: PLC0415

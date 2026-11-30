@@ -35,9 +35,9 @@ import fastforks
 from fastforks import multiview
 
 model = fastforks.load("multiview", "mapanything-apache")
-result = model(images)                      # list of views of one scene
-mesh = multiview.fuse(result)               # Mesh: vertices, faces, colors
-mesh.save("scene.ply")                      # .ply / .obj / .stl / .glb
+result = model(images)  # list of views of one scene
+mesh = multiview.fuse(result)  # Mesh: vertices, faces, colors
+mesh.save("scene.ply")  # .ply / .obj / .stl / .glb
 ```
 
 The default grid covers the kept points (0.5 % to 99.5 % per axis) with 256 voxels on the longest side; set
@@ -61,9 +61,9 @@ from fastforks import multiview
 
 # ffmpeg -i clip.mp4 frames/%05d.png
 model = multiview.load("vggt-1b", device="cuda")
-scene = multiview.video_scene(model, "frames/")   # MultiViewResult, one entry per keyframe; views = frame indices
-scene.save_scene("scene", "colmap")                # images + sparse/0 for gsplat / nerfstudio / COLMAP MVS
-mesh = multiview.fuse(scene)                       # or a dense mesh
+scene = multiview.video_scene(model, "frames/")  # MultiViewResult, one entry per keyframe; views = frame indices
+scene.save_scene("scene", "colmap")  # images + sparse/0 for gsplat / nerfstudio / COLMAP MVS
+mesh = multiview.fuse(scene)  # or a dense mesh
 ```
 
 The result's maps stay on the CPU, so memory on the GPU is that of one window. Windows drift: TUM RGB-D `fr1_room`

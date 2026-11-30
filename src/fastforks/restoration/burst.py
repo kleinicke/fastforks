@@ -15,9 +15,8 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-import torch
-
 from fastforks._core.errors import InputError
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.restoration import _stack as st
 
@@ -26,11 +25,13 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     import numpy as np
+    import torch
 
     from fastforks._core.image import ImageLike
     from fastforks.flow._api import FlowModel
     from fastforks.matching._api import MatchingModel
-
+else:
+    torch = lazy("torch")
 __all__ = ["MergedBurst", "merge_burst"]
 
 _RADIUS = 2  # the 5x5 mean the frames are compared on

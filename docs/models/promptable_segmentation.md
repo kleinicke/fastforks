@@ -101,7 +101,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `edgetam` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels | 22.0<br>24.7<br>9.33<br>6.94 | 430 / 574<br>351 / 470<br>126 / 158<br>126 / 156 |
+| `edgetam` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.0<br>24.7<br>9.33<br>6.94<br>6.16<br>2.27 (image encoder only) | 430 / 574<br>351 / 470<br>126 / 158<br>126 / 156<br>139 / 162<br>165 / 190 |
 
 <details><summary>Details</summary>
 
@@ -115,6 +115,7 @@ Commercial use: yes.
 - Outputs: pred_masks, iou_scores
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1024x1024 (the default export size)
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `edgetam` 1080x1920 (0.1 GiB peak allocated, 0.2 reserved)
+- `edgetam` 1024x1024, first call: portable + torch.compile 17 s (cold Inductor cache), TensorRT fp16 44 s (ONNX + engine).
 - `edgetam` original (fp32) 1024x1024: original default fp32 (set_image + one point predict, numpy RGB in)
 - `edgetam` original 1024x1024: torch.autocast(float16) around set_image + predict (the original has no precision option)
 - `edgetam` load / first call: original 0.26 s / 0.027 s, portable 0.32 s / 0.011† s, kernels 0.29† s / 0.007† s

@@ -13,9 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
-import torch
-
 from fastforks._core.errors import InputError
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.detection._video import as_frames, clip_boxes, names_list, query, track_clip, track_rows
 
@@ -24,12 +23,14 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     import numpy as np
+    import torch
 
     from fastforks._core.image import ImageLike
     from fastforks.detection._api import DetectionModel
     from fastforks.detection._tracks import ObjectTracks
     from fastforks.promptable_segmentation._api import PromptableSegmentationModel
-
+else:
+    torch = lazy("torch")
 __all__ = ["VideoInstances", "segment_instances"]
 
 

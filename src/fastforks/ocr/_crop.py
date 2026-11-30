@@ -12,12 +12,18 @@ CPU.
 from __future__ import annotations
 
 import functools
+from typing import TYPE_CHECKING
 
 import numpy as np
-import torch
 
+from fastforks._core.lazy import lazy
 from fastforks._core.upload import device_tensor
 from fastforks.ocr._db import hull_order, min_area_rect, mini_boxes
+
+if TYPE_CHECKING:
+    import torch
+else:
+    torch = lazy("torch")
 
 __all__ = ["crop_quads", "crop_sources", "perspective", "rotate_tall", "sort_quads"]
 

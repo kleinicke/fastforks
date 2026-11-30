@@ -28,10 +28,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
-import torch
 
 from fastforks._core.errors import InputError
 from fastforks._core.image import _exif_on, image_info, orient_points, read_images, to_rgb_batch
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.matching.colmap import ColmapModel, read_colmap_model
 from fastforks.matching.sfm import DEFAULT_MATCHER
@@ -39,12 +39,15 @@ from fastforks.matching.sfm import DEFAULT_MATCHER
 if TYPE_CHECKING:
     import os
 
+    import torch
+
     from fastforks._core.cards import Dtype
     from fastforks._core.image import ImageLike
     from fastforks._core.model import Model
     from fastforks.matching._api import MatchingModel
     from fastforks.stereo.geometry.cameras import Camera
-
+else:
+    torch = lazy("torch")
 __all__ = ["Localization", "Localizer", "localize"]
 
 MIN_OBSERVATIONS = 20  # reference images with fewer triangulated keypoints are not used

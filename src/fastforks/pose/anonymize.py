@@ -19,19 +19,23 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
-import torch
-import torch.nn.functional as tf
 
 from fastforks._core.errors import InputError
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.detection._tracks import LOW_SCORE, NEW_TRACK_MARGIN, ByteTracker, box_iou
 from fastforks.detection._video import BATCH, as_frames, clip_boxes, query
 
 if TYPE_CHECKING:
+    import torch
+    import torch.nn.functional as tf
+
     from fastforks._core.image import ImageLike
     from fastforks.detection._api import DetectionModel
     from fastforks.pose._api import PoseModel
-
+else:
+    torch = lazy("torch")
+    tf = lazy("torch.nn.functional")
 __all__ = ["Anonymized", "anonymize"]
 
 _FEATHER = 0.15  # of the ellipse radius: the blend ramps from 1 to 0 over the outer 15 %

@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import math
+from typing import TYPE_CHECKING
 
 import numpy as np
-import torch
-import torch.nn.functional as tf
 
 from fastforks._core.errors import InputError
+from fastforks._core.lazy import lazy
 from fastforks._core.sampling import keep_range
+
+if TYPE_CHECKING:
+    import torch
+    import torch.nn.functional as tf
+else:
+    torch = lazy("torch")
+    tf = lazy("torch.nn.functional")
 
 __all__ = ["rectify_uncalibrated", "warp_homography"]
 

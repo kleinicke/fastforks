@@ -7,11 +7,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
-import torch
-import torch.nn.functional as tf
 
 from fastforks._core.errors import InputError
 from fastforks._core.image import to_rgb_pair
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.stereo.calibrated import StereoResult, plain_result
 from fastforks.stereo.geometry.cameras import Camera, camera
@@ -19,10 +18,15 @@ from fastforks.stereo.geometry.homography import grid_of, rectify_uncalibrated, 
 from fastforks.stereo.geometry.rig import StereoRig
 
 if TYPE_CHECKING:
+    import torch
+    import torch.nn.functional as tf
+
     from fastforks._core.image import ImageLike
     from fastforks.matching import MatchingModel, VerifiedMatches
     from fastforks.stereo._api import StereoModel
-
+else:
+    torch = lazy("torch")
+    tf = lazy("torch.nn.functional")
 __all__ = ["PhotoStereo", "from_photos"]
 
 DEFAULT_MODEL = "raft-stereo-sceneflow"  # MIT, trained on synthetic data only, any disparity range

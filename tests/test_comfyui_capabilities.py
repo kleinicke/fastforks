@@ -29,11 +29,20 @@ EXTRA_CLASSES = ("volume.VolumeInteractive", "multiview.Gaussians")
 CAPABILITIES: dict[str, tuple[str, Any]] = {
     # fastforks (top level)
     "fastforks.base_type": ("internal", "Python typing helper for patched models"),
+    "fastforks.get_outputs": (
+        "internal",
+        "result container (torch or numpy) for Python callers; nodes return ComfyUI types",
+    ),
+    "fastforks.set_outputs": (
+        "internal",
+        "result container (torch or numpy) for Python callers; nodes return ComfyUI types",
+    ),
     "fastforks.describe_models": ("io", "model table; ComfyUI's dropdowns list the installed models"),
     "fastforks.patch": ("inputs", "speeds up the user's own PyTorch model object; a graph has no such object"),
     "fastforks.read_images": ("io", "file reader; ComfyUI loads images itself"),
     "fastforks.save": ("io", "writes a result object to a file; every node returns the data as ComfyUI types"),
     # calibration
+    "calibration.hand_eye": ("node", ("HandEyeCalibration",)),
     "calibration.calibrate_board": ("node", ("CalibrateBoard",)),
     "calibration.calibrate_rig": ("node", ("CalibrateBoard",)),  # several folders, one per camera
     "calibration.find_board": (

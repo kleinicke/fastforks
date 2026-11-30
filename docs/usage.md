@@ -727,7 +727,6 @@ cur.save("photos_report", copy=False)  # curation.json, keep.txt, duplicates.txt
 `duplicate=0.985` links resized, recompressed or re-exposed copies but not neighbouring video frames; lower it
 (0.95-0.97) to also group near-identical frames. Any features model (`pooler_output`) or retrieval model works as
 `model`; SigLIP 2 embeds what is shown rather than the instance and needs a different threshold. `outlier_z=inf`
-turns the outlier search off. There is no text search: no model in the library has a text tower yet.
 turns the outlier search off. A text model (`siglip2-b16-256-text`, `clip-b16-openai-text`, ...) also gives text search with `model.search("a dog", descriptors)`.
 
 ## Tracked objects, poses and anonymisation in videos

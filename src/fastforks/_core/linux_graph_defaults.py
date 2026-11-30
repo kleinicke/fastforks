@@ -7,14 +7,17 @@ import os
 import sys
 from typing import TYPE_CHECKING, NamedTuple
 
-import torch
-
 from fastforks._core._measured_graphs import APPROVED, BUILDER_VERSIONS
+from fastforks._core.lazy import lazy
 from fastforks.shared import sdpa
 
 if TYPE_CHECKING:
+    import torch
+
     from fastforks._core._measured_graphs import MeasuredKey, TensorSignature
     from fastforks._core.model import Model
+else:
+    torch = lazy("torch")  # only CUDA admission touches it; a torch-free import must not load it
 
 _CHW = 3
 _BCHW = 4

@@ -36,18 +36,22 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
-import torch
-import torch.nn.functional as tf
 
 from fastforks._core.errors import InputError
 from fastforks._core.image import decode_image, to_rgb_batch
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from fastforks._core.model import Model
+    import torch
+    import torch.nn.functional as tf
 
+    from fastforks._core.model import Model
+else:
+    torch = lazy("torch")
+    tf = lazy("torch.nn.functional")
 __all__ = ["Curation", "curate"]
 
 DEFAULT_MODEL = "dinov2-vits14"

@@ -27,22 +27,25 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
 import numpy as np
-import torch
 
 from fastforks._core.errors import InputError, MissingDependencyError, OptionsError, install_hint
 from fastforks._core.image import image_size, read_images
+from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
     import os
     from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 
+    import torch
+
     from fastforks._core.cards import Dtype
     from fastforks._core.model import Model
     from fastforks.matching._api import MatchingModel, SparseMatchingResult
-
+else:
+    torch = lazy("torch")
 __all__ = ["DEFAULT_MATCHER", "DatabaseStats", "ReconstructionStats", "colmap_database", "reconstruct"]
 
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff")
@@ -256,7 +259,7 @@ def reconstruct(
 Keypoints = dict[int, np.ndarray]
 Raw = dict[tuple[int, int], np.ndarray]
 Verified = dict[tuple[int, int], tuple[np.ndarray, np.ndarray]]
-_Batch = list[tuple[tuple[int, int], torch.Tensor, torch.Tensor, torch.Tensor]]
+_Batch: TypeAlias = "list[tuple[tuple[int, int], torch.Tensor, torch.Tensor, torch.Tensor]]"
 
 
 def _sparse(

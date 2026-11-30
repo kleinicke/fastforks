@@ -8,17 +8,21 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
-import torch
-import torch.nn.functional as tf
 
 from fastforks._core.errors import InputError
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.depth._api import DepthResult
 
 if TYPE_CHECKING:
+    import torch
+    import torch.nn.functional as tf
+
     from fastforks.depth._api import DepthModel
     from fastforks.stereo.geometry.fit import OrientedBox, Plane
-
+else:
+    torch = lazy("torch")
+    tf = lazy("torch.nn.functional")
 __all__ = ["Measurement", "measure"]
 
 DEFAULT_MODEL = "moge-2-vitb-normal"  # MIT weights, metric points and intrinsics

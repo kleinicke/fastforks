@@ -15,20 +15,24 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
-import torch
-import torch.nn.functional as tf
 
 from fastforks._core.errors import InputError
 from fastforks._core.image import to_rgb_batch, to_rgb_batches
+from fastforks._core.lazy import lazy
 from fastforks._core.model import resolve_device
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    import torch
+    import torch.nn.functional as tf
+
     from fastforks._core.image import ImageLike
     from fastforks.flow._api import FlowModel
     from fastforks.matching._api import MatchingModel
-
+else:
+    torch = lazy("torch")
+    tf = lazy("torch.nn.functional")
 __all__ = []
 
 MIN_INLIERS = 15  # matches that must fit the transform of a frame (as `matching.stitch`)

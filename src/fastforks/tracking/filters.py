@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import math
-
-import torch
+from typing import TYPE_CHECKING
 
 from fastforks._core.errors import InputError
+from fastforks._core.lazy import lazy
+
+if TYPE_CHECKING:
+    import torch
+else:
+    torch = lazy("torch")
 
 __all__ = ["OneEuroFilter", "smooth_path"]
 

@@ -17,13 +17,17 @@ scores), then inlier refits and, for homographies, Gauss-Newton on the transfer 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
-
-import torch
+from typing import TYPE_CHECKING, Literal
 
 from fastforks._core.errors import InputError
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.matching.relative_pose import _ROUND, _SCORE_ELEMENTS, _SEED, _TOP, _check, _key, _ransac
+
+if TYPE_CHECKING:
+    import torch
+else:
+    torch = lazy("torch")
 
 __all__ = ["Homography", "estimate_homography"]
 

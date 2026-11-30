@@ -5,17 +5,19 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-import torch
-
 from fastforks._core.errors import InputError
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.matching.absolute_pose import estimate_absolute_pose
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from fastforks.matching._api import MatchingModel
+    import torch
 
+    from fastforks.matching._api import MatchingModel
+else:
+    torch = lazy("torch")
 __all__ = ["Trajectory", "visual_odometry"]
 
 _MIN_MATCHES = 8

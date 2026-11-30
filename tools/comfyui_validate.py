@@ -59,7 +59,6 @@ NEW += (
 # Localize / Change detection: (matcher, retrieval or align); Curate: its default only (one embedding per image)
 LOCALIZE = (("aliked-lightglue", "megaloc"), ("loma-b", "megaloc"))
 CHANGES = (("aliked-lightglue", "homography"), ("romav1", "warp"))
-VIDEO = ("TrackSegment", "TrackPoses", "Anonymize")  # two model dropdowns each: one case with the defaults
 VIDEO = ("TrackSegment", "TrackPoses", "Anonymize", "RemoveObjects")  # several model dropdowns: one default case
 MAX_WEIGHTS = 8e9  # bytes: larger models are skipped (the 14 GB host cap of the unit, weights staged on the host)
 HEAVY_WEIGHTS = 2e9  # bytes: a case that may take long starts only as the first case of a process
@@ -168,8 +167,7 @@ def plan() -> list[dict[str, Any]]:  # noqa: C901
     for key, cls in pack.NODE_CLASS_MAPPINGS.items():
         name = key.removeprefix("Fastforks")
         spec = cls.INPUT_TYPES()["required"].get("model")
-        if spec is None or name in {"SfM", "Curate"}:
-        if spec is None or name == "SfM" or name in VIDEO:
+        if spec is None or name in {"SfM", "Curate"} or name in VIDEO:
             continue
         listed = {nodes.model_id(e): e for e in spec[0]}
         picks = list(listed)
@@ -191,6 +189,14 @@ def plan() -> list[dict[str, Any]]:  # noqa: C901
         c["weights"] += _size(nodes, retrieval)
         cases.append(c)
     cases.append(_case(nodes, "VolumePost", "", "") | {"id": "VolumePost", "weights": 0, "heavy": True})
+    for name in VIDEO:
+        cls = pack.NODE_CLASS_MAPPINGS["Fastforks" + name]
+        spec = cls.INPUT_TYPES()["required"]
+        defaults = [spec[k][1]["default"] for k in cls.dropdowns()]
+        mids = [nodes.model_id(d) for d in defaults if d != "none"]  # Anonymize's people: off by default
+        c = _case(nodes, name, mids[0], nodes.labels([mids[0]])[0]) | {"id": f"{name}:{'+'.join(mids)}"}
+        c["weights"] = sum(_size(nodes, m) for m in mids)
+        cases.append(c)
     for matcher, retrieval in LOCALIZE:
         c = _case(nodes, "Localize", matcher, nodes.labels([matcher])[0])
         c |= {"id": f"Localize:{matcher}+{retrieval}", "retrieval": nodes.labels([retrieval])[0]}
@@ -202,14 +208,6 @@ def plan() -> list[dict[str, Any]]:  # noqa: C901
         cases.append(c)
     curate = pack.NODE_CLASS_MAPPINGS["FastforksCurate"]
     cases.append(_case(nodes, "Curate", curate.DEFAULT, nodes.labels([curate.DEFAULT])[0]))
-    for name in VIDEO:
-        cls = pack.NODE_CLASS_MAPPINGS["Fastforks" + name]
-        spec = cls.INPUT_TYPES()["required"]
-        defaults = [spec[k][1]["default"] for k in cls.dropdowns()]
-        mids = [nodes.model_id(d) for d in defaults if d != "none"]  # Anonymize's people: off by default
-        c = _case(nodes, name, mids[0], nodes.labels([mids[0]])[0]) | {"id": f"{name}:{'+'.join(mids)}"}
-        c["weights"] = sum(_size(nodes, m) for m in mids)
-        cases.append(c)
     return cases
 
 
@@ -445,7 +443,10 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0911, PLR0
         kw.pop("model")
         return kw
     if node == "VolumeSegment":
-        return kw | {"volume_path": _linked(CT, "ct_s0013.nii.gz"), "filename_prefix": f"fastforks/labels_{case['model']}"}
+        return kw | {
+            "volume_path": _linked(CT, "ct_s0013.nii.gz"),
+            "filename_prefix": f"fastforks/labels_{case['model']}",
+        }
     if node in {"Depth", "Normals", "Edges", "Features", "Calibrate"}:
         kw["image"] = _image(_garden(1)[0] if node == "Calibrate" else coffee)
     elif node in {"Classify", "NsfwCheck"}:
@@ -482,7 +483,11 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0911, PLR0
             kw["box"] = "220,150,380,310"
     elif node == "SegmentLike":
         f = _pan(coffee, 2, 24, 0, (400, 576))
-        kw |= {"image": _image(f[1]), "reference_image": _image(f[0]), "reference_mask": _mask(400, 576, (220, 150, 380, 310))}
+        kw |= {
+            "image": _image(f[1]),
+            "reference_image": _image(f[0]),
+            "reference_mask": _mask(400, 576, (220, 150, 380, 310)),
+        }
     elif node in {"VideoDepth", "Flow", "PointTrack", "VideoSegment", "VideoMatte", "Interpolate"}:
         n = {"Interpolate": 2, "Flow": 4}.get(node, 8)
         kw["frames"] = _image(*_pan(astro, n, 6, 2, (456, 456)))
@@ -649,15 +654,19 @@ def _sync() -> None:
 
 def measure(case: dict[str, Any], timer: Timer) -> dict[str, Any]:  # noqa: PLR0915 - one measurement
     """Run one case: first call (pack load inside), warm calls, then pack reload vs library load."""
-    import fastforks  # noqa: PLC0415
     import torch  # noqa: PLC0415
+
+    import fastforks  # noqa: PLC0415
     from fastforks import registry  # noqa: PLC0415
 
     nodes = sys.modules["fastforks_comfyui.nodes"]
     pack = sys.modules["comfyui_fastforks"]
     row: dict[str, Any] = {k: case[k] for k in ("id", "node", "model", "variant", "weights")}
     if case["weights"] > MAX_WEIGHTS:
-        return row | {"status": "skipped", "error": f"weights {case['weights'] / 1e9:.1f} GB > {MAX_WEIGHTS / 1e9:.0f} GB"}
+        return row | {
+            "status": "skipped",
+            "error": f"weights {case['weights'] / 1e9:.1f} GB > {MAX_WEIGHTS / 1e9:.0f} GB",
+        }
     node = pack.NODE_CLASS_MAPPINGS["Fastforks" + case["node"]]()
     kw = inputs(case)
     nodes.unload_all()
@@ -725,22 +734,26 @@ def measure(case: dict[str, Any], timer: Timer) -> dict[str, Any]:  # noqa: PLR0
     nodes.unload_all()
     del fastforks
     pack_s, lib_s = statistics.median(pack_t), statistics.median(lib_t)
-    return row | {
-        "status": "warn" if bad else "ok",
-        "problems": bad,
-        "outputs": desc,
-        "backend": backends,
-        "pack_load_cold_s": round(pack_cold, 3),
-        "lib_inside_cold_s": round(lib_inner, 3),
-        "pack_load_s": round(pack_s, 3),
-        "lib_load_s": round(lib_s, 3),
-        "load_ratio": round(pack_s / lib_s, 3) if lib_s > 0 else None,
-        "cache_hit_s": round(hit, 4),
-        "first_call_s": round(first - pack_cold, 3),
-        "warm_call_s": round(statistics.median(warm), 3),
-        "peak_alloc_mb": round(peak_alloc / 2**20),
-        "peak_reserved_mb": round(peak_res / 2**20),
-    } | extra
+    return (
+        row
+        | {
+            "status": "warn" if bad else "ok",
+            "problems": bad,
+            "outputs": desc,
+            "backend": backends,
+            "pack_load_cold_s": round(pack_cold, 3),
+            "lib_inside_cold_s": round(lib_inner, 3),
+            "pack_load_s": round(pack_s, 3),
+            "lib_load_s": round(lib_s, 3),
+            "load_ratio": round(pack_s / lib_s, 3) if lib_s > 0 else None,
+            "cache_hit_s": round(hit, 4),
+            "first_call_s": round(first - pack_cold, 3),
+            "warm_call_s": round(statistics.median(warm), 3),
+            "peak_alloc_mb": round(peak_alloc / 2**20),
+            "peak_reserved_mb": round(peak_res / 2**20),
+        }
+        | extra
+    )
 
 
 def _metric_depth(kw: dict[str, Any]) -> dict[str, Any]:
@@ -804,8 +817,10 @@ def run(budget: float, only: str | None, rerun: str | None) -> int:
     for c in pending:
         mark = marks / (c["id"].replace("/", "_") + "@" + _commit())
         if mark.exists() and int(mark.read_text() or 0) >= 2:  # noqa: PLR2004 - killed twice: give up
-            _record({k: c[k] for k in ("id", "node", "model", "variant", "weights")} | {
-                "status": "crashed", "error": "the process died twice in this case (timeout, OOM kill or crash)"})
+            _record(
+                {k: c[k] for k in ("id", "node", "model", "variant", "weights")}
+                | {"status": "crashed", "error": "the process died twice in this case (timeout, OOM kill or crash)"}
+            )
             done.add(c["id"])
     pending = [c for c in pending if c["id"] not in done]
     if not pending:
@@ -827,8 +842,11 @@ def run(budget: float, only: str | None, rerun: str | None) -> int:
             row = measure(c, timer)
         except Exception as e:  # noqa: BLE001 - a harness error is recorded, not fatal
             row = {k: c[k] for k in ("id", "node", "model", "variant", "weights")}
-            row |= {"status": "fail", "error": f"harness: {type(e).__name__}: {e}"[:2000],
-                    "trace": traceback.format_exc()[-3000:]}
+            row |= {
+                "status": "fail",
+                "error": f"harness: {type(e).__name__}: {e}"[:2000],
+                "trace": traceback.format_exc()[-3000:],
+            }
         _record(row)
         ran += 1
         print(f"    -> {row['status']} {row.get('error', '')[:200]}", flush=True)

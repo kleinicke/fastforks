@@ -11,13 +11,13 @@ import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, TypeAlias
 
 import numpy as np
-import torch
 
 from fastforks._core.errors import InputError
 from fastforks._core.io import atomic_write
+from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.stereo.geometry.mesh import MESH_SUFFIXES, Mesh, marching_cubes
 from fastforks.volume._api import VolumeResult
@@ -28,10 +28,13 @@ if TYPE_CHECKING:
     import os
     from collections.abc import Sequence
 
+    import torch
+else:
+    torch = lazy("torch")
 __all__ = ["LabelStats", "clean", "connected_components", "meshes", "statistics"]
 
 Connectivity = Literal[6, 18, 26]
-_Labels = VolumeResult | np.ndarray | torch.Tensor
+_Labels: TypeAlias = "VolumeResult | np.ndarray | torch.Tensor"
 
 
 @dataclass(frozen=True)
