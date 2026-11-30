@@ -29,7 +29,7 @@ from fastforks.shared.depth_anything_v2.mlx_net import HEADS, LAYERS, PATCH, hea
 from fastforks.shared.mlx_vit import EPS, _embed, blocks, dinov2_params, dinov2_table, gelu
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     import torch
 
@@ -281,6 +281,7 @@ def neck(  # noqa: PLR0913, PLR0917 - the network's pieces
     d: mx.array,
     etable: mx.array,
     up: dav2.Resize = resize,
+    sync: Callable[[mx.array], object] = lambda x: x,
 ) -> mx.array:
     """The block outputs `trunk` returns and the normalised disparity `[B, h, w]` -> float32 disparity `[B, h, w]`."""
     heads, layers = HEADS[arch], LAYERS[arch]
@@ -294,11 +295,13 @@ def neck(  # noqa: PLR0913, PLR0917 - the network's pieces
         i = layers[j + 1] - 1  # the block that follows `pre[j]`: its norm1 feeds the branch's q / k
         x1 = auto_layer_norm(pre[j], p[f"blocks.{i}.norm1.weight"], p[f"blocks.{i}.norm1.bias"], EPS)
         pt = _branch(p, j, heads, x1, pt, mask)
+        sync(pt)
         q = auto_layer_norm(pt, p["prompt_norm.weight"], p["prompt_norm.bias"], EPS)[:, 1:]
         f = feats[j + 1]
         feats[j + 1] = (_mlp(p, f"scale{j}", q) + 1) * f + _mlp(p, f"fusion{j}", mx.concatenate([f, q], -1))
+        sync(feats[j + 1])
         mask = None  # upstream: later stages get an all-ones mask
-    return head(p, feats, h0, w0, sigmoid=False, up=up)
+    return head(p, feats, h0, w0, sigmoid=False, up=up, sync=sync)
 
 
 class Engine:
@@ -317,8 +320,12 @@ class Engine:
         def rest(by: dict[int, mx.array], d: mx.array, etable: mx.array) -> mx.array:
             return neck(self.p, arch, by, d, etable, up)
 
+        def staged(by: dict[int, mx.array], d: mx.array, etable: mx.array) -> mx.array:
+            return neck(self.p, arch, by, d, etable, up, sync=mx.eval)  # a stage at a time: its transients are freed
+
         c = tuning().compile_steps
-        self.rest = mx.compile(rest) if c else rest
+        self.eager = bool(c)
+        self.rest = staged if c else rest
         self.arch = arch
         self.tables: OrderedDict[tuple[int, int], tuple[mx.array, mx.array]] = OrderedDict()
 
@@ -338,7 +345,10 @@ class Engine:
     def __call__(self, image: mx.array, disp: mx.array) -> mx.array:
         """Normalised `[B, 3, h, w]`, normalised disparity `[B, h, w]` -> float32 `[B, h, w]` (lazy)."""
         table, etable = self.table(image.shape[2] // PATCH, image.shape[3] // PATCH)
-        return self.rest(trunk(self.p, self.arch, image, table), disp, etable)
+        by = trunk(self.p, self.arch, image, table)
+        if self.eager:
+            mx.eval(by)  # the ViT's block transients are freed before the head's start
+        return self.rest(by, disp, etable)
 
 
 @functools.lru_cache(maxsize=64)

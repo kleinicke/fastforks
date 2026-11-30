@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 
 LAYOUT = "v1"  # version of `prepare`'s parameter layout (for the conversion cache's file name)
 PATCH = 14
+IM2COL_BAND = 1 << 27  # bytes: the im2col matrix of one banded convolution (eager use)
 HEADS = {"vits": 6, "vitb": 12, "vitl": 16, "vitg": 24}
 LAYERS = {"vits": (3, 6, 9, 12), "vitb": (3, 6, 9, 12), "vitl": (5, 12, 18, 24), "vitg": (10, 20, 30, 40)}
 TABLES = 8  # position tables kept (one per grid size, least recently used dropped)
@@ -103,6 +104,10 @@ def _lerp_axis(n_in: int, n_out: int) -> tuple[np.ndarray, np.ndarray, np.ndarra
     return i0, np.minimum(i0 + 1, n_in - 1), (src - i0).astype(np.float32)
 
 
+def _NOOP(x: mx.array) -> mx.array:  # noqa: N802 - the default `sync`
+    return x
+
+
 def resize(x: mx.array, h: int, w: int) -> mx.array:
     """`F.interpolate(mode="bilinear", align_corners=True)` of `[B, H, W, C]` to `[B, h, w, C]`."""
     for axis, n in ((1, h), (2, w)):
@@ -117,19 +122,43 @@ def resize(x: mx.array, h: int, w: int) -> mx.array:
     return x
 
 
-def _conv(p: dict[str, mx.array], k: str, x: mx.array, stride: int = 1) -> mx.array:
-    y = mx.conv2d(x, p[k + ".weight"], stride=stride, padding=1)
-    return y + p[k + ".bias"] if k + ".bias" in p else y
+def _conv(p: dict[str, mx.array], k: str, x: mx.array, stride: int = 1, *, band: bool = False) -> mx.array:
+    """3x3 convolution (pad 1).
+
+    `band` (eager use only): a big map runs in output-row bands, each evaluated, so the im2col matrix Metal builds is
+    a band's, not the map's.
+    """
+    w = p[k + ".weight"]
+    n, h, wd, c = x.shape
+    bands = -(-(n * h * wd * c * 9 * x.dtype.size) // IM2COL_BAND) if band and stride == 1 else 1
+    if bands <= 1:
+        y = mx.conv2d(x, w, stride=stride, padding=1)
+        return y + p[k + ".bias"] if k + ".bias" in p else y
+    xp = mx.pad(x, [(0, 0), (1, 1), (0, 0), (0, 0)])
+    rows = -(-h // bands)
+    parts = []
+    for r in range(0, h, rows):
+        y = mx.conv2d(xp[:, r : min(r + rows, h) + 2], w, stride=1, padding=(0, 1))
+        parts.append(y + p[k + ".bias"] if k + ".bias" in p else y)
+        mx.eval(parts[-1])
+    return mx.concatenate(parts, 1)
 
 
-def _unit(p: dict[str, mx.array], k: str, x: mx.array) -> mx.array:
+def _unit(p: dict[str, mx.array], k: str, x: mx.array, *, band: bool = False) -> mx.array:
     """`ResidualConvUnit`: x + conv2(relu(conv1(relu(x))))."""
-    y = _conv(p, k + ".conv1", mx.maximum(x, 0))
-    return x + _conv(p, k + ".conv2", mx.maximum(y, 0))
+    y = _conv(p, k + ".conv1", mx.maximum(x, 0), band=band)
+    return x + _conv(p, k + ".conv2", mx.maximum(y, 0), band=band)
 
 
 def _fuse(  # noqa: PLR0913, PLR0917 - the block's pieces
-    p: dict[str, mx.array], k: str, x: mx.array, skip: mx.array | None, size: tuple[int, int], up: Resize
+    p: dict[str, mx.array],
+    k: str,
+    x: mx.array,
+    skip: mx.array | None,
+    size: tuple[int, int],
+    up: Resize,
+    *,
+    band: bool = False,
 ) -> mx.array:
     """`FeatureFusionBlock`: (x + unit1(skip)) -> unit2 -> resize -> 1x1 convolution.
 
@@ -137,8 +166,8 @@ def _fuse(  # noqa: PLR0913, PLR0917 - the block's pieces
     axes, so they commute (the interpolation weights sum to 1, which carries the bias).
     """
     if skip is not None:
-        x = x + _unit(p, k + ".unit1", skip)
-    x = _unit(p, k + ".unit2", x)
+        x = x + _unit(p, k + ".unit1", skip, band=band)
+    x = _unit(p, k + ".unit2", x, band=band)
     return up(mx.addmm(p[k + ".out.bias"], x, p[k + ".out.weight"]), *size)
 
 
@@ -159,28 +188,59 @@ def levels(p: dict[str, mx.array], feats: list[mx.array], h0: int, w0: int, pre:
     return maps
 
 
-def head_features(p: dict[str, mx.array], feats: list[mx.array], h0: int, w0: int, *, up: Resize = resize) -> mx.array:
+def head_features(  # noqa: PLR0913 - the head's pieces
+    p: dict[str, mx.array],
+    feats: list[mx.array],
+    h0: int,
+    w0: int,
+    *,
+    up: Resize = resize,
+    sync: Callable[[mx.array], object] = _NOOP,
+) -> mx.array:
     """Normed patch tokens `[B, h0 * w0, K]` of the four layers -> `output_conv1`'s features `[B, 14 h0, 14 w0, F / 2]`.
 
-    The part of the head that stereo networks (FoundationStereo) use as a feature extractor.
+    The part of the head that stereo networks (FoundationStereo) use as a feature extractor. `sync(x)` is called after
+    each stage: `mx.eval` there bounds a big map's transients (not inside `mx.compile`).
     """
+    band = sync is not _NOOP
     maps = levels(p, feats, h0, w0)
-    x = tap("refinenet4", _fuse(p, "head.fuse3", maps[3], None, (maps[2].shape[1], maps[2].shape[2]), up))
-    x = tap("refinenet3", _fuse(p, "head.fuse2", x, maps[2], (maps[1].shape[1], maps[1].shape[2]), up))
-    x = tap("refinenet2", _fuse(p, "head.fuse1", x, maps[1], (maps[0].shape[1], maps[0].shape[2]), up))
-    x = tap("refinenet1", _fuse(p, "head.fuse0", x, maps[0], (2 * maps[0].shape[1], 2 * maps[0].shape[2]), up))
-    return up(tap("output_conv1", _conv(p, "head.out1", x)), h0 * PATCH, w0 * PATCH)
+    x = tap("refinenet4", _fuse(p, "head.fuse3", maps[3], None, (maps[2].shape[1], maps[2].shape[2]), up, band=band))
+    sync(x)
+    x = tap("refinenet3", _fuse(p, "head.fuse2", x, maps[2], (maps[1].shape[1], maps[1].shape[2]), up, band=band))
+    sync(x)
+    x = tap("refinenet2", _fuse(p, "head.fuse1", x, maps[1], (maps[0].shape[1], maps[0].shape[2]), up, band=band))
+    sync(x)
+    x = tap(
+        "refinenet1", _fuse(p, "head.fuse0", x, maps[0], (2 * maps[0].shape[1], 2 * maps[0].shape[2]), up, band=band)
+    )
+    sync(x)
+    x = tap("output_conv1", _conv(p, "head.out1", x, band=band))
+    sync(x)
+    x = up(x, h0 * PATCH, x.shape[2])  # a pass at a time: a pass's gathers are freed before the next
+    sync(x)
+    x = up(x, h0 * PATCH, w0 * PATCH)
+    sync(x)
+    return x
 
 
 def head(  # noqa: PLR0913 - the head's pieces
-    p: dict[str, mx.array], feats: list[mx.array], h0: int, w0: int, *, sigmoid: bool, up: Resize = resize
+    p: dict[str, mx.array],
+    feats: list[mx.array],
+    h0: int,
+    w0: int,
+    *,
+    sigmoid: bool,
+    up: Resize = resize,
+    sync: Callable[[mx.array], object] = _NOOP,
 ) -> mx.array:
     """Normed patch tokens `[B, h0 * w0, K]` of the four layers -> float32 `[B, 14 h0, 14 w0]`.
 
     `up`: the bilinear resize (`resize`, or the `dpt_mlx` kernel).
     """
-    x = head_features(p, feats, h0, w0, up=up)
-    x = mx.maximum(_conv(p, "head.out2", x), 0).astype(mx.float32)
+    x = head_features(p, feats, h0, w0, up=up, sync=sync)
+    x = mx.maximum(_conv(p, "head.out2", x, band=sync is not _NOOP), 0)
+    sync(x)
+    x = x.astype(mx.float32)
     x = (x @ p["head.out3.weight"] + p["head.out3.bias"])[..., 0]
     return mx.sigmoid(x) if sigmoid else mx.maximum(x, 0)
 

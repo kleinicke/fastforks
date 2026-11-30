@@ -13,6 +13,11 @@ interleaved hand/graph bench (min of N), not `mlx_core_ab.py quick`, which drift
 | 5 | Gather by flat per-pixel index (`mx.take` on `[b h w, C]`) instead of `take_along_axis`, which broadcasts an int32 index over every channel (a copy as big as the features, per tap and plane) | cas-gwcnet-gc | volume transient several GB at 994x1482 | cas_gwcnet | Any hand port that warps features with `take_along_axis` over a channel axis (grep). |
 | 6 | Big pair / volume: run stage by stage (`mx.eval` per hypothesis plane, per stage, per strip of a big im2col conv, per slab of a transposed 3-D conv), compile only the 3-D aggregation | cas-gwcnet-gc | fp16 994x1482 peak 6550 -> 3500 MB, 0.92x time vs graph | cas_gwcnet (above 1 M pixels) | Other stereo ports with a lazy whole-forward `mx.compile` and big volumes: igev, raft-stereo, c-fast-foundationstereo, defom, loma. `mlx_graph.EAGER_STRIPS` + `mlx_stereo._by_rows` are the shared hooks. |
 | 7 | Exact halo in `_conv_transpose3d_phases` slabs (1 row for k3 s2 p1, was 2): a slab computed 5 input rows to keep 1 | shared | transposed-conv transient 3.0 -> 1.4 GB | FoundationStereo family, cas_gwcnet | bit-identical |
+| 8 | Run the lw-detr projector in the run dtype (output cast to float32 only after it) instead of fp32 on cast features | lw-detr-large | fp16 800x1344 peak 582 -> 361 MB, 0.83x | lwdetr | Other detectors whose neck/projector is forced to fp32 for no proven reason. |
+| 9 | `mx.eval` the normalised pixels (and each blur axis pass) before the towers start | owlv2 | transient 389 -> 190 MB (b16) | owlv2 | Any net whose big pre-processing graph stays lazy into the backbone. |
+| 10 | Bounded async queue in the encoder (`async_eval(t)`, then `mx.eval(prev)`) and staged radial head (`mx.eval` per up-stage / rcu) | unik3d | fp16 994x1482 transient 1680 -> 488 MB, 0.97x | unik3d | Other big ViT + conv-head nets that queue every block. |
+| 11 | Banded im2col convs: a conv whose im2col matrix exceeds a bound runs in output-row bands (halo, eval per band) | mmseg (pspnet, deeplabv3), dav2 head | pspnet-r101 fp16 916 -> 472 MB; any2full-l 835 -> 443 MB (+3 % time) | mmseg, shared dav2 head (eager use only) | Nets with dense fallback convs at full resolution; not inside `mx.compile`. |
+| 12 | Staged head: `sync` hook in the shared Depth Anything head, `mx.eval` after trunk, each branch and fuse stage, out1, resize | any2full-l | fp16 994x1482 transient 1343 -> 443 MB, ~1.05x | any2full | Depth Anything V2 / Video / BridgeDepth users of the shared head (default `sync` is a no-op, so unchanged); try passing `sync=mx.eval` when not compiled. |
 
 ## Checked, no action (in-process interleaved, hand/graph min)
 
@@ -22,6 +27,5 @@ shvit-s4 fp16 1.04: GroupNorm1 in fp32 on tiny maps, noise-level, accepted.
 
 ## Still to do
 
-segformer-b0 fp32 transient 1.29x; totalsegmentator-total-3mm peak 1.64x vs MPS; heavier-peak group (lw-detr-large,
-igev-stereo, owlv2, mobile-sam fp32, pspnet, unik3d, efficientvit-sam, rtmw-l, raft-stereo, retinaface,
-any2full-l, deeplabv3, loma-b128); siglip2 (features task); defom, da3.
+segformer-b0 fp32 transient 1.29x; totalsegmentator-total-3mm peak 1.64x vs MPS; heavier-peak group left (igev-stereo,
+mobile-sam fp32, efficientvit-sam, rtmw-l, raft-stereo, retinaface, loma-b128; any2full-l still 443 vs graph 231 MB); siglip2 (features task); defom, da3.
