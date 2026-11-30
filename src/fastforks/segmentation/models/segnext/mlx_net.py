@@ -33,8 +33,9 @@ from . import net as sn
 __all__ = ["MlxSegNeXt"]
 
 _STRIPS = (7, 11, 21)  # fixed: MSCA's strip lengths, as the kernels below hard-code their tap offsets
+_R = 4  # outputs per thread (2, 4 and 8 measured: 4 fastest)
 _PREAMBLE = """
-        const int R = 4;  // outputs per thread
+        const int R = RVAL;  // outputs per thread
         uint c4 = thread_position_in_grid.x, tile = thread_position_in_grid.y, n = thread_position_in_grid.z;
         int H = x_shape[1], W = x_shape[2], C4 = x_shape[3] / 4;
         if (c4 >= C4) return;
@@ -48,7 +49,7 @@ _SQUARE = metal_kernel(
     input_names=["x", "w", "b"],
     output_names=["out"],
     header=_ERF4,
-    source=_PREAMBLE
+    source=_PREAMBLE.replace("RVAL", str(_R))
     + """
         // one thread: 4 adjacent channels of R neighbouring outputs of one row of the K x K depthwise conv (stride 1,
         // same size), with the exact GELU when GELU is set
@@ -85,14 +86,12 @@ _ROWS = metal_kernel(
     name="segnext_strip_rows",
     input_names=["x", "w", "b"],
     output_names=["h7", "h11", "h21"],
-    source=_PREAMBLE
+    source=_PREAMBLE.replace("RVAL", str(_R))
     + """
         // one thread: 4 adjacent channels of R neighbouring outputs of one row of the three 1 x k depthwise convs
         // (`w` holds their 7 + 11 + 21 taps, `b` their biases); every input pixel is loaded once for all of them
         int tiles = (W + R - 1) / R;
         int oh = tile / tiles, ow0 = (tile % tiles) * R;
-        float4 wv[39];
-        for (int j = 0; j < 39; ++j) wv[j] = float4(w4[j * C4 + c4]);
         float4 a7[R], a11[R], a21[R];
         for (int r = 0; r < R; ++r) {
             a7[r] = float4(b4[c4]);
@@ -106,9 +105,9 @@ _ROWS = metal_kernel(
             float4 xv = float4(x4[(row + iw) * C4 + c4]);
             for (int r = 0; r < R; ++r) {
                 int j = t - r;  // the tap of the 21 strip; the shorter strips are centred on it
-                if (j >= 0 && j < 21) a21[r] += xv * wv[18 + j];
-                if (j >= 5 && j < 16) a11[r] += xv * wv[2 + j];
-                if (j >= 7 && j < 14) a7[r] += xv * wv[j - 7];
+                if (j >= 0 && j < 21) a21[r] += xv * float4(w4[(18 + j) * C4 + c4]);
+                if (j >= 5 && j < 16) a11[r] += xv * float4(w4[(2 + j) * C4 + c4]);
+                if (j >= 7 && j < 14) a7[r] += xv * float4(w4[(j - 7) * C4 + c4]);
             }
         }
         for (int r = 0; r < R; ++r) {
@@ -125,7 +124,7 @@ _COLUMNS = metal_kernel(
     name="segnext_strip_columns",
     input_names=["x", "h7", "h11", "h21", "w", "b"],
     output_names=["out"],
-    source=_PREAMBLE
+    source=_PREAMBLE.replace("RVAL", str(_R))
     + """
         // one thread: 4 adjacent channels of R neighbouring outputs of one column of
         // x + conv7x1(h7) + conv11x1(h11) + conv21x1(h21) (`w` holds the 7 + 11 + 21 taps, `b` the summed biases)
@@ -133,8 +132,6 @@ _COLUMNS = metal_kernel(
         const device vec<T, 4>* p7 = (const device vec<T, 4>*)h7;
         const device vec<T, 4>* p11 = (const device vec<T, 4>*)h11;
         const device vec<T, 4>* p21 = (const device vec<T, 4>*)h21;
-        float4 wv[39];
-        for (int j = 0; j < 39; ++j) wv[j] = float4(w4[j * C4 + c4]);
         float4 acc[R];
         for (int r = 0; r < R; ++r) {
             acc[r] = float4(b4[c4]);
@@ -149,9 +146,9 @@ _COLUMNS = metal_kernel(
             float4 v7 = (t >= 7 && t < 14 + R - 1) ? float4(p7[p]) : float4(0.0f);
             for (int r = 0; r < R; ++r) {
                 int j = t - r;
-                if (j >= 0 && j < 21) acc[r] += v21 * wv[18 + j];
-                if (j >= 5 && j < 16) acc[r] += v11 * wv[2 + j];
-                if (j >= 7 && j < 14) acc[r] += v7 * wv[j - 7];
+                if (j >= 0 && j < 21) acc[r] += v21 * float4(w4[(18 + j) * C4 + c4]);
+                if (j >= 5 && j < 16) acc[r] += v11 * float4(w4[(2 + j) * C4 + c4]);
+                if (j >= 7 && j < 14) acc[r] += v7 * float4(w4[(j - 7) * C4 + c4]);
             }
         }
         for (int r = 0; r < R; ++r) {
@@ -175,7 +172,7 @@ def _square(x: mx.array, w: mx.array, b: mx.array, *, gelu: bool = False) -> mx.
     return _SQUARE(
         inputs=[x, w, b],
         template=[("T", x.dtype), ("K", math.isqrt(w.shape[0])), ("GELU", int(gelu))],
-        **_grid(c, h * -(-wd // 4), n),
+        **_grid(c, h * -(-wd // _R), n),
         output_shapes=[x.shape],
         output_dtypes=[x.dtype],
     )[0]
@@ -187,14 +184,14 @@ def _strips(x: mx.array, wh: mx.array, bh: mx.array, wv: mx.array, bv: mx.array)
     rows = _ROWS(
         inputs=[x, wh, bh],
         template=[("T", x.dtype)],
-        **_grid(c, h * -(-wd // 4), n),
+        **_grid(c, h * -(-wd // _R), n),
         output_shapes=[x.shape] * 3,
         output_dtypes=[x.dtype] * 3,
     )
     return _COLUMNS(
         inputs=[x, *rows, wv, bv],
         template=[("T", x.dtype)],
-        **_grid(c, wd * -(-h // 4), n),
+        **_grid(c, wd * -(-h // _R), n),
         output_shapes=[x.shape],
         output_dtypes=[x.dtype],
     )[0]
