@@ -87,6 +87,7 @@ def blur(x: mx.array, g: Sequence[float]) -> mx.array:
             t = y[tuple(s)] * g[i]
             out = t if out is None else out + t
         x = out if out is not None else x
+        mx.eval(x)  # one pass's taps are freed before the next starts
     return x
 
 
@@ -186,7 +187,9 @@ class Network:
             if self._taps[s]:
                 x = blur(x, self._taps[s])
             x = mlx_seg.resize(x, (self.size, self.size))
-        return (x - self.mean) / self.std
+        out = (x - self.mean) / self.std
+        mx.eval(out)  # the resize / blur intermediates are freed before the towers run
+        return out
 
     def image(self, x: mx.array) -> tuple[mx.array, mx.array, mx.array, mx.array]:
         """Normalised NHWC input `[B, S, S, 3]` float32 -> (class embeddings, shift, scale, boxes), float32, evaluated.
