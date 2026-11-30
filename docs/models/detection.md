@@ -121,7 +121,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 - Training data includes non-commercial (CC-BY-NC) datasets; the weights themselves are BSD-3-Clause.
 - 2D only, no diameter rescale and no test-time augmentation (upstream `eval` defaults: diameter None, niter 200). Very small or very large cells (outside roughly 7 to 100 px diameter) segment worse; rescale the image first.
 - Masks are dense `[N, H, W]` booleans, N x H x W bytes: about 1 GB for 250 cells in a 2048 x 2048 image. For very many cells, tile the image yourself.
-- Portable backend only (no custom kernels, no MLX).
+- Portable backend only (no custom kernels). On Apple MLX the tile network runs hand-written in float16 or float32; the tiling, flow following and masks run in PyTorch on the CPU.
 
 </details>
 

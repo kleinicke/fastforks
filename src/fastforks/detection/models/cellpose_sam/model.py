@@ -38,6 +38,8 @@ from fastforks.detection._runner import Forward, Runner
 from .net import TILE, CellposeSAM
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from fastforks.detection._runner import Context
 
 BATCH = 8  # fixed: upstream eval batch_size (tiles per network call)
@@ -334,25 +336,12 @@ def instances(m: torch.Tensor, prob: torch.Tensor, score_threshold: float) -> di
     }
 
 
-class Portable(Runner):
-    """Plain PyTorch network (float32, float16 or bfloat16); tiling and mask post-processing in float32 / int64."""
+class _Tiled(Runner):
+    """Tiling, flows and instances around a tile network `self.net` (`[B, 3, 256, 256]` -> `[B, 3, 256, 256]`)."""
 
     Params = Params
-    dtypes = ("float32", "float16", "bfloat16")
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the network on the meta device and assign the checkpoint strictly."""
-        super().__init__(ctx)
-        dtype = getattr(torch, ctx.dtype)
-        with torch.device("meta"):
-            net = CellposeSAM()
-        state = dict(ctx.state_dict())
-        state["encoder.pos_embed"] = state["encoder.pos_embed"].contiguous()  # a strided slice of SAM's 64 x 64
-        what = f"{ctx.variant.ref} checkpoint"
-        load_strict(net, state, what, unused=("W2", "diam_labels", "diam_mean"), assign=True, dtype=torch.float32)
-        self.net = net.eval().to(ctx.device, dtype)
-        self.net.prepare()
-        self.taper = taper(ctx.device)
+    net: Callable[[torch.Tensor], torch.Tensor]
+    taper: torch.Tensor
 
     def flows(self, image: torch.Tensor) -> torch.Tensor:
         """`[1, 3, H, W]` in `[0, 1]` -> flows `[3, H, W]` float32 (`dy, dx`, cell-probability logit): `run_net`."""
@@ -377,9 +366,50 @@ class Portable(Runner):
         f = self.flows(image)
         return instances(masks(f, self.ctx.params), f[2], score_threshold)
 
+
+class Portable(_Tiled):
+    """Plain PyTorch network (float32, float16 or bfloat16); tiling and mask post-processing in float32 / int64."""
+
+    dtypes = ("float32", "float16", "bfloat16")
+
+    def __init__(self, ctx: Context) -> None:
+        """Build the network on the meta device and assign the checkpoint strictly."""
+        super().__init__(ctx)
+        dtype = getattr(torch, ctx.dtype)
+        with torch.device("meta"):
+            net = CellposeSAM()
+        state = dict(ctx.state_dict())
+        state["encoder.pos_embed"] = state["encoder.pos_embed"].contiguous()  # a strided slice of SAM's 64 x 64
+        what = f"{ctx.variant.ref} checkpoint"
+        load_strict(net, state, what, unused=("W2", "diam_labels", "diam_mean"), assign=True, dtype=torch.float32)
+        self.net = net.eval().to(ctx.device, dtype)
+        self.net.prepare()
+        self.taper = taper(ctx.device)
+
     def module(self) -> torch.nn.Module:
         """Normalisation, tiling and the network: `[1, 3, H, W]` in `[0, 1]` -> flows `[1, 3, H, W]`."""
         return Forward(self.net, lambda _net, image: self.flows(image)[None], output_names=("flows",))
 
 
-RUNNERS = {"portable": Portable}
+class MlxPortable(_Tiled):
+    """Apple MLX (`device="mlx"`): the tile network hand-written (`mlx_net`), float32 or float16; rest in PyTorch."""
+
+    def __init__(self, ctx: Context) -> None:
+        """Convert or read the cached weights and build the MLX network."""
+        super().__init__(ctx)
+        from . import mlx_net  # noqa: PLC0415 - needs the mlx extra
+
+        self.net = mlx_net.Engine(ctx)
+        self.taper = taper(ctx.device)
+
+
+RUNNERS = {"portable": Portable, "portable_mlx": MlxPortable}
+
+
+def __getattr__(name: str) -> object:
+    """`GRAPH_RUNNERS` (FASTFORKS_MLX_GRAPH=1, tools/mlx_core_ab.py): the exported-graph port the hand net replaced."""
+    if name != "GRAPH_RUNNERS":
+        raise AttributeError(name)
+    from fastforks.shared import mlx_wrap  # noqa: PLC0415 - imports torch
+
+    return {"portable_mlx": mlx_wrap.port(Portable)}
