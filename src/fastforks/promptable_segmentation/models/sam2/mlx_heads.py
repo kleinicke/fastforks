@@ -25,6 +25,7 @@ import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks._core.patch import base_type
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_vit import gelu
 
 from .mlx_net import arr, layer_norm, linear
@@ -77,7 +78,7 @@ def _mlp(mlp: Any, dtype: mx.Dtype) -> Callable[[mx.array], mx.array]:
 def _token_norm(norm: Any) -> Callable[[mx.array], mx.array]:
     """A `LayerNorm` of a few tokens in float32 (MLX's own: fast on few rows)."""
     g, b, eps = arr(norm.weight, F32), arr(norm.bias, F32), float(norm.eps)
-    return lambda x: mx.fast.layer_norm(x, g, b, eps)
+    return lambda x: auto_layer_norm(x, g, b, eps)
 
 
 def _attention(attn: Any, dtype: mx.Dtype) -> Callable[[mx.array, mx.array, mx.array], mx.array]:

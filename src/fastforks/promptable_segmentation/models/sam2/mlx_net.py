@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import metal_kernel, mx, to_mx, to_torch
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_port
 from fastforks.shared.mlx_vit import gelu
 
@@ -124,7 +125,7 @@ def _kernels() -> tuple[Callable[..., list[mx.array]], Callable[..., list[mx.arr
         output_shapes=[x.shape],
         output_dtypes=[mx.float32],
     )
-    if mx.abs(got - mx.fast.layer_norm(x, one, zero, 1e-6)).max().item() > 1e-4:  # noqa: PLR2004 - float32 rounding
+    if mx.abs(got - auto_layer_norm(x, one, zero, 1e-6)).max().item() > 1e-4:  # noqa: PLR2004 - float32 rounding
         msg = f"SAM 2 on MLX: this GPU's SIMD groups are not {LANES} threads wide (the layer-norm kernels need that)"
         raise RuntimeError(msg)
     return ln, ln_add, add_ln

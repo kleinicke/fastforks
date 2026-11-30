@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_flow as mf
 
 if TYPE_CHECKING:
@@ -67,7 +68,7 @@ class _Norm:
         self.w, self.b, self.eps = _vec(sd, f"{p}.weight", dtype), _vec(sd, f"{p}.bias", dtype), eps
 
     def __call__(self, x: mx.array) -> mx.array:
-        return mx.fast.layer_norm(x, self.w, self.b, self.eps)
+        return auto_layer_norm(x, self.w, self.b, self.eps)
 
 
 class _Linear:

@@ -19,6 +19,7 @@ import itertools
 from typing import TYPE_CHECKING, Any
 
 from fastforks._core.mlx import metal_kernel, mx, to_mx, to_torch
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 
 if TYPE_CHECKING:
     import torch
@@ -259,7 +260,7 @@ class MlxRefiner:
 
     def _block(self, blocks: list[dict[str, mx.array]], x: mx.array, lv: _Level) -> mx.array:
         for p in blocks:
-            h = _silu(mx.fast.layer_norm(x, p["ln_w"], p["ln_b"], _LN_EPS))
+            h = _silu(auto_layer_norm(x, p["ln_w"], p["ln_b"], _LN_EPS))
             x = self._conv(_silu(self._conv(h, lv, p["c1"])), lv, p["c2"]) + x
             mx.eval(x)
         return x

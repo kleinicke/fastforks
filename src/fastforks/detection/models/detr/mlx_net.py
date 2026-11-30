@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.cspnext import mlx_net as csp
 from fastforks.shared.swin_sr import mlx_net as swin
 
@@ -112,7 +113,7 @@ class _Attention:
 
 def _norm(layer: Any, dtype: mx.Dtype) -> Layer:
     w, b = swin.arr(layer.weight, dtype), swin.arr(layer.bias, dtype)
-    return lambda x: mx.fast.layer_norm(x, w, b, tnet.LN_EPS)
+    return lambda x: auto_layer_norm(x, w, b, tnet.LN_EPS)
 
 
 def _ffn(layer: Any, dtype: mx.Dtype) -> Layer:

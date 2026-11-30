@@ -27,6 +27,7 @@ import numpy as np
 
 from fastforks._core import mlx as mlx_core
 from fastforks._core.mlx import mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_port import tap
 from fastforks.shared.mlx_vit import gelu, patches
 
@@ -317,12 +318,12 @@ def _block(p: dict[str, mx.array], i: int, x: mx.array, table: mx.array, index: 
     b = f"blocks.{i}."
     bs, n, c = x.shape
     d = c // HEADS
-    h = mx.fast.layer_norm(x, p[b + "norm1.weight"], p[b + "norm1.bias"], EPS).astype(p[b + "qkv.weight"].dtype)
+    h = auto_layer_norm(x, p[b + "norm1.weight"], p[b + "norm1.bias"], EPS).astype(p[b + "qkv.weight"].dtype)
     qkv = mx.addmm(p[b + "qkv.bias"], h, p[b + "qkv.weight"]).reshape(bs, n, 3, HEADS, d).transpose(2, 0, 3, 1, 4)
     mask = mx.take(table, index, axis=1).reshape(1, HEADS, n, n)
     o = mlx_core.attention(qkv[0], qkv[1], qkv[2], scale=d**-0.5, mask=mask)
     x = x + mx.addmm(p[b + "proj.bias"], o.transpose(0, 2, 1, 3).reshape(bs, n, c), p[b + "proj.weight"])
-    h = mx.fast.layer_norm(x, p[b + "norm2.weight"], p[b + "norm2.bias"], EPS).astype(p[b + "proj.weight"].dtype)
+    h = auto_layer_norm(x, p[b + "norm2.weight"], p[b + "norm2.bias"], EPS).astype(p[b + "proj.weight"].dtype)
     h = gelu(mx.addmm(p[b + "fc1.bias"], h, p[b + "fc1.weight"]))
     return x + mx.addmm(p[b + "fc2.bias"], h, p[b + "fc2.weight"])
 

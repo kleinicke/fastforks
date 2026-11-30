@@ -30,6 +30,7 @@ import numpy as np
 import torch
 
 from fastforks._core.mlx import mx, to_mx, tuning
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.depth_anything_v2.mlx_net import _conv, _fuse, resize
 from fastforks.shared.mlx_vit import block, dinov2_layers, dinov2_params, dinov2_table, patches
 
@@ -198,7 +199,7 @@ def _tokens(  # noqa: PLR0913, PLR0917 - the backbone's pieces
         if not everywhere:
             last = t
         if i in cfg.layers:
-            normed = mx.fast.layer_norm(t[:, 1:], p["norm.weight"], p["norm.bias"], NORM_EPS)
+            normed = auto_layer_norm(t[:, 1:], p["norm.weight"], p["norm.bias"], NORM_EPS)
             outs.append(mx.concatenate([last[:, 1:], normed], axis=-1))
             cam = mx.concatenate([last[:, 0], t[:, 0]], axis=-1)
     return outs, cam
@@ -216,7 +217,7 @@ def _head(  # noqa: PLR0913, PLR0917 - the head's pieces
     maps = []
     for i, t in enumerate(feats):
         if "head.norm.weight" in p:
-            t = mx.fast.layer_norm(t, p["head.norm.weight"], p["head.norm.bias"], NORM_EPS)  # noqa: PLW2901 - the level's tokens
+            t = auto_layer_norm(t, p["head.norm.weight"], p["head.norm.bias"], NORM_EPS)  # noqa: PLW2901 - the level's tokens
         y = mx.addmm(p[f"head.proj{i}.bias"], t, p[f"head.proj{i}.weight"]).reshape(b, h0, w0, -1)
         if pos:
             y = y + pos[i]

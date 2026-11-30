@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_flow as mf
 from fastforks.shared import mlx_resize, mlx_vggt
 from fastforks.shared.depth_anything_v2 import mlx_sd as sdh
@@ -174,7 +175,7 @@ class MlxPi3:
     def _tokens(self, t: mx.array) -> mx.array:
         """The final norm on DINOv2's patch tokens, the decoder's register tokens before them: `[S, 5 + N, C]`."""
         p = self.dino
-        pt = mx.fast.layer_norm(t[:, 1 + REGISTERS :], p["norm.weight"], p["norm.bias"], EPS)
+        pt = auto_layer_norm(t[:, 1 + REGISTERS :], p["norm.weight"], p["norm.bias"], EPS)
         return mx.concatenate([mx.broadcast_to(self.reg.astype(pt.dtype), (pt.shape[0], *self.reg.shape)), pt], axis=1)
 
     def _camera(self, h: mx.array) -> tuple[mx.array, mx.array]:

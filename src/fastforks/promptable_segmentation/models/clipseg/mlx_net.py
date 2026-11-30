@@ -27,6 +27,7 @@ import numpy as np
 
 from fastforks._core import mlx as mlx_core
 from fastforks._core.mlx import mx, to_mx, to_torch
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_vit
 
 if TYPE_CHECKING:
@@ -128,7 +129,7 @@ def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
 
 
 def _norm(p: dict[str, mx.array], k: str, x: mx.array) -> mx.array:
-    return mx.fast.layer_norm(x, p[k + ".weight"], p[k + ".bias"], EPS)
+    return auto_layer_norm(x, p[k + ".weight"], p[k + ".bias"], EPS)
 
 
 def _mm(p: dict[str, mx.array], k: str, x: mx.array) -> mx.array:

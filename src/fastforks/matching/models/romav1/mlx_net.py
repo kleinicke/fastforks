@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import mx
-from fastforks.kernels.graph_mlx.ops import bilinear_nhwc, depthwise
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm, bilinear_nhwc, depthwise
 from fastforks.kernels.roma_mlx.ops import correlation, sample
 from fastforks.shared import mlx_resize, mlx_vit
 
@@ -264,7 +264,7 @@ class MlxRoma:
         t = t @ self.dino["patch.weight"] + table[1:]
         t = mx.concatenate([mx.broadcast_to(table[:1], (n, 1, table.shape[1])), t], axis=1)
         t, _ = self.trunk(t)
-        t = mx.fast.layer_norm(t, self.dino["norm.weight"], self.dino["norm.bias"], mlx_vit.EPS)
+        t = auto_layer_norm(t, self.dino["norm.weight"], self.dino["norm.bias"], mlx_vit.EPS)
         return t[:, 1:].reshape(n, h0, w0, -1)
 
     def _vgg(self, x: mx.array) -> dict[int, mx.array]:

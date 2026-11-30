@@ -21,7 +21,7 @@ from typing import Any
 import numpy as np
 
 from fastforks._core.mlx import attention, mx
-from fastforks.kernels.graph_mlx.ops import gwc_volume
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm, gwc_volume
 from fastforks.shared.igev_blocks import mlx_blocks as bl
 from fastforks.shared.igev_blocks.mlx_blocks import Conv, Weights
 from fastforks.shared.mlx_port import tap
@@ -177,7 +177,7 @@ def _lin(x: mx.array, m: Lin) -> mx.array:
 
 
 def _ln(x: mx.array, n: Norm) -> mx.array:
-    return mx.fast.layer_norm(x, n[0], n[1], LN_EPS)
+    return auto_layer_norm(x, n[0], n[1], LN_EPS)
 
 
 def _inorm(x: mx.array) -> mx.array:
@@ -185,7 +185,7 @@ def _inorm(x: mx.array) -> mx.array:
     if x.dtype == mx.float32:  # the transposed copies would lift the float32 peak
         return bl.inorm(x)
     n, h, w, c = x.shape
-    y = mx.fast.layer_norm(x.reshape(n, h * w, c).transpose(0, 2, 1), None, None, LN_EPS)
+    y = auto_layer_norm(x.reshape(n, h * w, c).transpose(0, 2, 1), None, None, LN_EPS)
     return y.transpose(0, 2, 1).reshape(n, h, w, c)
 
 

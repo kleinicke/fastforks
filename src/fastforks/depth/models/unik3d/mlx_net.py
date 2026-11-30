@@ -29,6 +29,7 @@ import torch
 
 from fastforks._core.mlx import mx, to_mx, to_torch
 from fastforks.kernels.graph_mlx import ops
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_graph as mg
 from fastforks.shared.mlx_vit import block, dinov2_params, gelu, patches
 
@@ -85,7 +86,7 @@ def _block(blk: un.AttentionBlock, dtype: mx.Dtype) -> dict[str, Any]:
 
 
 def _ln(x: mx.array) -> mx.array:
-    return mx.fast.layer_norm(x, None, None, EPS)
+    return auto_layer_norm(x, None, None, EPS)
 
 
 def _attend(p: dict[str, Any], x: mx.array, context: mx.array, pos: mx.array | None = None) -> mx.array:
@@ -227,7 +228,7 @@ class MlxUniK3D:
         for i in range(max(self.layers)):
             t = block(p, i, t, self.heads, EPS)
             if i + 1 in self.layers:
-                outs.append(mx.fast.layer_norm(t, p["norm.weight"], p["norm.bias"], EPS))
+                outs.append(auto_layer_norm(t, p["norm.weight"], p["norm.bias"], EPS))
             mx.async_eval(t, *outs)
         return outs
 

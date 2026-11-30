@@ -18,6 +18,7 @@ from typing import Any
 
 from fastforks._core.mlx import mx
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_seg, mlx_vit
 from fastforks.shared.swin_sr import mlx_net as swin
 
@@ -70,14 +71,14 @@ def _deconv_gemm(x: mx.array, wm: mx.array) -> mx.array:
 
 def _attention(p: dict[str, mx.array], b: str, x: mx.array, heads: int) -> mx.array:
     """The attention half of `mlx_vit.block` (plain ViT: no qk norm, no RoPE)."""
-    h = mx.fast.layer_norm(x, p[b + "norm1.weight"], p[b + "norm1.bias"], tnet.EPS).astype(p[b + "qkv.weight"].dtype)
+    h = auto_layer_norm(x, p[b + "norm1.weight"], p[b + "norm1.bias"], tnet.EPS).astype(p[b + "qkv.weight"].dtype)
     h = mlx_vit.attention(mx.addmm(p[b + "qkv.bias"], h, p[b + "qkv.weight"]), heads)
     return x + mx.addmm(p[b + "proj.bias"], h, p[b + "proj.weight"])
 
 
 def _mlp(p: dict[str, mx.array], b: str, x: mx.array) -> mx.array:
     """The GELU MLP half of `mlx_vit.block`."""
-    h = mx.fast.layer_norm(x, p[b + "norm2.weight"], p[b + "norm2.bias"], tnet.EPS).astype(p[b + "fc1.weight"].dtype)
+    h = auto_layer_norm(x, p[b + "norm2.weight"], p[b + "norm2.bias"], tnet.EPS).astype(p[b + "fc1.weight"].dtype)
     h = mlx_vit.gelu(mx.addmm(p[b + "fc1.bias"], h, p[b + "fc1.weight"]))
     return x + mx.addmm(p[b + "fc2.bias"], h, p[b + "fc2.weight"])
 
@@ -165,7 +166,7 @@ class Network:
 
     def head(self, t: mx.array) -> mx.array:
         """The final LayerNorm and the decoder: tokens `[P, N, C]` -> heatmaps `[P, K, 4 gh, 4 gw]` float32."""
-        t = mx.fast.layer_norm(t, *self.norm, tnet.EPS)
+        t = auto_layer_norm(t, *self.norm, tnet.EPS)
         y = t.reshape(t.shape[0], self.gh, self.gw, -1)
         if self.simple:
             y = mlx_seg.resize(mx.maximum(y, 0), (self.gh * tnet.UPSAMPLE, self.gw * tnet.UPSAMPLE))

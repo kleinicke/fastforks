@@ -29,6 +29,7 @@ import numpy as np
 from fastforks._core.mlx import mx, to_mx, to_torch
 from fastforks.detection._rtdetr import ANCHOR_SIZE, HEADS, LN_EPS, POS_TEMPERATURE, VALID_EPS
 from fastforks.kernels.graph_mlx import ops
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.cspnext import mlx_net as csp
 
 if TYPE_CHECKING:
@@ -74,7 +75,7 @@ def _norm(layer: Any, dtype: mx.Dtype) -> _Wb:
 
 
 def _ln(x: mx.array, wb: _Wb) -> mx.array:
-    return mx.fast.layer_norm(x, wb[0], wb[1], LN_EPS)
+    return auto_layer_norm(x, wb[0], wb[1], LN_EPS)
 
 
 def _mlp(m: Any, dtype: mx.Dtype) -> Layer:

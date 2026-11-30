@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_seg, mlx_vit
 from fastforks.shared.swin_sr import mlx_net as swin
 
@@ -122,12 +123,12 @@ def _text_block(p: dict[str, mx.array], i: int, x: mx.array, heads: int) -> mx.a
     """`mlx_vit.block` with the causal mask (CLIP's text encoder layer)."""
     b = f"blocks.{i}."
     bsz, n, c = x.shape
-    h = mx.fast.layer_norm(x, p[b + "norm1.weight"], p[b + "norm1.bias"], EPS)
+    h = auto_layer_norm(x, p[b + "norm1.weight"], p[b + "norm1.bias"], EPS)
     qkv = mx.addmm(p[b + "qkv.bias"], h, p[b + "qkv.weight"]).reshape(bsz, n, 3, heads, -1).transpose(2, 0, 3, 1, 4)
     d = c // heads
     o = mx.fast.scaled_dot_product_attention(qkv[0], qkv[1], qkv[2], scale=d**-0.5, mask="causal")
     x = x + mx.addmm(p[b + "proj.bias"], o.transpose(0, 2, 1, 3).reshape(bsz, n, c), p[b + "proj.weight"])
-    h = mx.fast.layer_norm(x, p[b + "norm2.weight"], p[b + "norm2.bias"], EPS)
+    h = auto_layer_norm(x, p[b + "norm2.weight"], p[b + "norm2.bias"], EPS)
     h = quick_gelu(mx.addmm(p[b + "fc1.bias"], h, p[b + "fc1.weight"]))
     return x + mx.addmm(p[b + "fc2.bias"], h, p[b + "fc2.weight"])
 
@@ -195,10 +196,10 @@ class Network:
         b, g, ps = x.shape[0], self.grid, self.patch
         y = x.astype(self.dtype).reshape(b, g, ps, g, ps, 3).transpose(0, 1, 3, 2, 4, 5).reshape(b, g * g, -1)
         t = mx.concatenate([mx.broadcast_to(self.cls, (b, 1, self.cls.shape[0])), y @ self.patch_w], axis=1)
-        t = mx.fast.layer_norm(t + self.pos, *self.pre, EPS)
+        t = auto_layer_norm(t + self.pos, *self.pre, EPS)
         t, _ = mlx_vit.blocks(self.p, self.depth, self.heads, EPS, t, (), act=quick_gelu, bounded=True)
-        t = mx.fast.layer_norm(t.astype(mx.float32), *self.post, EPS)
-        f = mx.fast.layer_norm(t[:, 1:] * t[:, :1], *self.merge, EPS)
+        t = auto_layer_norm(t.astype(mx.float32), *self.post, EPS)
+        f = auto_layer_norm(t[:, 1:] * t[:, :1], *self.merge, EPS)
         emb = swin.dense(f, *self.cls_dense)
         emb = emb / (mx.linalg.norm(emb, axis=-1, keepdims=True) + 1e-6)
         z = f
@@ -222,7 +223,7 @@ class Network:
         t = mx.take(self.tok, mx.array(ids.reshape(-1).astype(np.int32)), axis=0).reshape(q, n, -1) + self.t_pos[:n]
         for i in range(self.t_depth):
             t = _text_block(self.tp, i, t, self.t_heads)
-        t = mx.fast.layer_norm(t, *self.t_final, EPS)
+        t = auto_layer_norm(t, *self.t_final, EPS)
         eot = mx.array(ids.argmax(-1).astype(np.int32))
         pooled = t[mx.arange(q), eot]
         e = (pooled @ self.t_proj).astype(mx.float32)

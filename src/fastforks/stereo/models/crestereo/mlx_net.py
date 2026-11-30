@@ -33,6 +33,7 @@ import numpy as np
 
 from fastforks._core.checkpoint import NUMPY_ARRAYS
 from fastforks._core.mlx import converted, mx, to_mx, to_torch, tuning
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_port import tap
 
 if TYPE_CHECKING:
@@ -188,9 +189,9 @@ def _loftr_layer(p, name, x, source, nhead=8):
     k = (source @ p[f"{name}.k_proj.weight"]).reshape(n, -1, nhead, d)
     v = (source @ p[f"{name}.v_proj.weight"]).reshape(n, -1, nhead, d)
     msg = _linear_attention(q, k, v).reshape(n, length, c) @ p[f"{name}.merge.weight"]
-    msg = mx.fast.layer_norm(msg, p[f"{name}.norm1.weight"], p[f"{name}.norm1.bias"], 1e-5)
+    msg = auto_layer_norm(msg, p[f"{name}.norm1.weight"], p[f"{name}.norm1.bias"], 1e-5)
     msg = mx.maximum(mx.concatenate([x, msg], axis=2) @ p[f"{name}.mlp.0.weight"], 0) @ p[f"{name}.mlp.2.weight"]
-    return x + mx.fast.layer_norm(msg, p[f"{name}.norm2.weight"], p[f"{name}.norm2.bias"], 1e-5)
+    return x + auto_layer_norm(msg, p[f"{name}.norm2.weight"], p[f"{name}.norm2.bias"], 1e-5)
 
 
 def attention(p, f1, f2):

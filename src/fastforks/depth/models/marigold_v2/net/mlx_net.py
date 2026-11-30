@@ -17,6 +17,7 @@ single-head attention (head dim 384, which the fused MLX attention does not take
 from __future__ import annotations
 
 import math
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -79,7 +80,7 @@ def _gate_res(y: mx.array, lora: mx.array, gate: mx.array, res: mx.array) -> mx.
 @mx.compile
 def _modulate(x: mx.array, scale1p: mx.array, shift: mx.array) -> mx.array:
     """`Block._mod`: float32 layer norm (no affine), `* (1 + scale) + shift` in float32, rounded to bf16."""
-    y = mx.fast.layer_norm(x, None, None, EPS)
+    y = auto_layer_norm(x, None, None, EPS)
     return (y * scale1p.astype(F32) + shift.astype(F32)).astype(BF)
 
 
@@ -153,8 +154,22 @@ class Transformer:
             y, lora = _linear(t, name, x)
             return y + lora
 
-        q = Transformer._qk(f32("attn.add_q_proj", xt), f32("attn.to_q", xi), t["attn.norm_added_q.weight"], t["attn.norm_q.weight"], cos, sin)
-        k = Transformer._qk(f32("attn.add_k_proj", xt), f32("attn.to_k", xi), t["attn.norm_added_k.weight"], t["attn.norm_k.weight"], cos, sin)
+        q = Transformer._qk(
+            f32("attn.add_q_proj", xt),
+            f32("attn.to_q", xi),
+            t["attn.norm_added_q.weight"],
+            t["attn.norm_q.weight"],
+            cos,
+            sin,
+        )
+        k = Transformer._qk(
+            f32("attn.add_k_proj", xt),
+            f32("attn.to_k", xi),
+            t["attn.norm_added_k.weight"],
+            t["attn.norm_k.weight"],
+            cos,
+            sin,
+        )
         v = mx.concatenate([bf("attn.add_v_proj", xt), bf("attn.to_v", xi)])
         v = v.reshape(-1, dit.HEADS, dit.HEAD_DIM).transpose(1, 0, 2)[None]
         a = mx.fast.scaled_dot_product_attention(q, k, v, scale=dit.HEAD_DIM**-0.5)
@@ -186,7 +201,7 @@ class Transformer:
             img, txt = self.block(t, img, txt, cos, sin, last=i == self.n - 1)
             mx.eval(img, txt)
             del t
-        x = mx.fast.layer_norm(img, None, None, EPS) * self.out_scale1p + self.out_shift
+        x = auto_layer_norm(img, None, None, EPS) * self.out_scale1p + self.out_shift
         return mx.addmm(self.io["proj_out.bias"], x.astype(BF), self.io["proj_out.weight"].T)
 
 

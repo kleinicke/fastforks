@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import convert_cached, mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_vit
 
 if TYPE_CHECKING:
@@ -160,16 +161,16 @@ class Engine:
         if clip:
             cls = mx.broadcast_to(p["table"][:1], (t.shape[0], 1, t.shape[-1]))
             t = mx.concatenate([cls, t + p["table"][1:]], axis=1)
-            t = mx.fast.layer_norm(t, p["pre.weight"], p["pre.bias"], EPS["clip"])
+            t = auto_layer_norm(t, p["pre.weight"], p["pre.bias"], EPS["clip"])
         else:
             t = t + p["table"]
         t, _ = mlx_vit.blocks(
             p, self.vision_depth, self.vision_heads, EPS[self.kind], t, (), act=ACT[self.kind], bounded=True
         )
         if clip:
-            c = mx.fast.layer_norm(t[:, 0], p["post.weight"], p["post.bias"], EPS["clip"])
+            c = auto_layer_norm(t[:, 0], p["post.weight"], p["post.bias"], EPS["clip"])
             return _l2(c @ p["proj"])
-        t = mx.fast.layer_norm(t, p["post.weight"], p["post.bias"], EPS["siglip"])
+        t = auto_layer_norm(t, p["post.weight"], p["post.bias"], EPS["siglip"])
         return _l2(self._pool(t))
 
     def _pool(self, t: mx.array) -> mx.array:
@@ -181,9 +182,7 @@ class Engine:
         kv = mx.addmm(p["head.kv.bias"], t, p["head.kv.weight"]).reshape(b, n, 2, h, d).transpose(2, 0, 3, 1, 4)
         o = mx.fast.scaled_dot_product_attention(q, kv[0], kv[1], scale=d**-0.5)
         o = mx.addmm(p["head.out.bias"], o.transpose(0, 2, 1, 3).reshape(b, 1, c), p["head.out.weight"])
-        r = mx.fast.layer_norm(o, p["head.ln.weight"], p["head.ln.bias"], EPS["siglip"]).astype(
-            p["head.fc1.weight"].dtype
-        )
+        r = auto_layer_norm(o, p["head.ln.weight"], p["head.ln.bias"], EPS["siglip"]).astype(p["head.fc1.weight"].dtype)
         r = mx.addmm(
             p["head.fc2.bias"], gelu_tanh(mx.addmm(p["head.fc1.bias"], r, p["head.fc1.weight"])), p["head.fc2.weight"]
         )
@@ -200,7 +199,7 @@ class Engine:
         )
         last = mx.array(ids.argmax(axis=-1).astype(np.int32)) if clip else mx.full((n,), length - 1, dtype=mx.int32)
         t = self._pooled(t, last, causal=clip)
-        t = mx.fast.layer_norm(t, p["final.weight"], p["final.bias"], EPS[self.kind]).astype(p["tok"].dtype)
+        t = auto_layer_norm(t, p["final.weight"], p["final.bias"], EPS[self.kind]).astype(p["tok"].dtype)
         if clip:
             return _l2(t @ p["proj"])
         return _l2(mx.addmm(p["head.bias"], t, p["head.weight"]))
@@ -215,7 +214,7 @@ class Engine:
         b = f"blocks.{self.text_depth - 1}."
         n, length, c = t.shape
         w, bias = p[b + "qkv.weight"], p[b + "qkv.bias"]
-        h = mx.fast.layer_norm(t, p[b + "norm1.weight"], p[b + "norm1.bias"], eps).astype(w.dtype)
+        h = auto_layer_norm(t, p[b + "norm1.weight"], p[b + "norm1.bias"], eps).astype(w.dtype)
         at = last.reshape(n, 1, 1)
         q = mx.addmm(bias[:c], mx.take_along_axis(h, at, axis=1), w[:, :c]).reshape(n, 1, heads, c // heads)
         kv = mx.addmm(bias[c:], h, w[:, c:]).reshape(n, length, 2, heads, c // heads).transpose(2, 0, 3, 1, 4)
@@ -226,6 +225,6 @@ class Engine:
         x = mx.take_along_axis(t, at, axis=1) + mx.addmm(
             p[b + "proj.bias"], o.transpose(0, 2, 1, 3).reshape(n, 1, c), p[b + "proj.weight"]
         )
-        h = mx.fast.layer_norm(x, p[b + "norm2.weight"], p[b + "norm2.bias"], eps).astype(p[b + "proj.weight"].dtype)
+        h = auto_layer_norm(x, p[b + "norm2.weight"], p[b + "norm2.bias"], eps).astype(p[b + "proj.weight"].dtype)
         act = ACT[self.kind](mx.addmm(p[b + "fc1.bias"], h, p[b + "fc1.weight"]))
         return (x + mx.addmm(p[b + "fc2.bias"], act, p[b + "fc2.weight"]))[:, 0]

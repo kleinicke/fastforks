@@ -31,6 +31,7 @@ import numpy as np
 
 from fastforks._core.mlx import attention, mx
 from fastforks.kernels.graph_mlx import ops
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_flow as mf
 
 if TYPE_CHECKING:
@@ -311,7 +312,7 @@ class _LayerNorm:
         self.b = mf.put((n,), dt, lambda: mf.np64(sd[f"{p}.bias"]))
 
     def __call__(self, x: mx.array) -> mx.array:
-        return mx.fast.layer_norm(x, self.w, self.b, 1e-5)
+        return auto_layer_norm(x, self.w, self.b, 1e-5)
 
 
 class _Block:

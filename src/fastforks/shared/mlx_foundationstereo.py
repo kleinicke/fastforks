@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import attention, mx, tuning
-from fastforks.kernels.graph_mlx.ops import depthwise, gwc_volume
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm, depthwise, gwc_volume
 from fastforks.shared.depth_anything_v2 import mlx_net as dav2
 from fastforks.shared.igev_blocks.mlx_blocks import (
     GeoLookup,
@@ -312,7 +312,7 @@ def _dw(p: P, k: str, x: mx.array) -> mx.array:
 
 
 def _ln(p: P, k: str, x: mx.array, eps: float = LN_EPS) -> mx.array:
-    return mx.fast.layer_norm(x, p[k + ".w"], p[k + ".b"], eps)
+    return auto_layer_norm(x, p[k + ".w"], p[k + ".b"], eps)
 
 
 def lin(p: P, k: str, x: mx.array) -> mx.array:

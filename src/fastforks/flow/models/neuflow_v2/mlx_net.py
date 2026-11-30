@@ -23,6 +23,7 @@ import numpy as np
 
 from fastforks._core.mlx import attention, mx
 from fastforks.kernels.graph_mlx import ops
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_flow as mf
 from fastforks.shared.cspnext.mlx_net import stepped, steps
 
@@ -96,9 +97,9 @@ class _Layer:
         qkv = mx.addmm(self.qkv_b, x, self.qkv.T)
         q, kv = qkv[..., :d], qkv[::-1, :, d:]
         msg = attention(q[:, None], kv[:, None, :, :d], kv[:, None, :, d:], scale=self.scale)[:, 0]
-        msg = mx.fast.layer_norm(mx.addmm(self.merge[1], msg, self.merge[0].T), *self.n1, 1e-5)
+        msg = auto_layer_norm(mx.addmm(self.merge[1], msg, self.merge[0].T), *self.n1, 1e-5)
         y = mf.gelu(mx.concatenate([x, msg], axis=-1) @ self.m1.T) @ self.m2.T
-        return x + mx.fast.layer_norm(y, *self.n2, 1e-5)
+        return x + auto_layer_norm(y, *self.n2, 1e-5)
 
 
 class _Refine:

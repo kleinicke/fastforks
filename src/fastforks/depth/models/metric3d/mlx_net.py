@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import mx
-from fastforks.kernels.graph_mlx.ops import bilinear, bilinear_nhwc
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm, bilinear, bilinear_nhwc
 from fastforks.shared.mlx_port import tap
 from fastforks.shared.mlx_vit import Stepped, depth_of, dinov2_params, dinov2_table, gelu, patches
 
@@ -217,7 +217,7 @@ def _decode_features(
 
 
 def _layer_norm(p: dict[str, mx.array], k: str, x: mx.array) -> mx.array:
-    return mx.fast.layer_norm(x, p[f"d.{k}.w"], p[f"d.{k}.b"], LN_EPS)
+    return auto_layer_norm(x, p[f"d.{k}.w"], p[f"d.{k}.b"], LN_EPS)
 
 
 def _context(p: dict[str, mx.array], lvl: str, x: mx.array) -> tuple[mx.array, mx.array]:
@@ -339,7 +339,7 @@ class Engine:
         prefix = mx.concatenate([table[:1], self.p["registers"]])
         t = mx.concatenate([mx.broadcast_to(prefix, (x.shape[0], *prefix.shape)), t], axis=1)
         t, _ = self.vit(t)
-        return tap("encoder.norm", mx.fast.layer_norm(t, self.p["norm.weight"], self.p["norm.bias"], EPS))
+        return tap("encoder.norm", auto_layer_norm(t, self.p["norm.weight"], self.p["norm.bias"], EPS))
 
     def decode(self, tokens: mx.array, h0: int, w0: int) -> mx.array:
         """Tokens -> the maps `[B, 4 * 3.5 h0, ., 5]` float32 (depth, confidence, normal xyz)."""

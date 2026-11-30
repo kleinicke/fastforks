@@ -27,6 +27,7 @@ import numpy as np
 from fastforks._core import mlx as mlx_core
 from fastforks._core.lazy import lazy
 from fastforks._core.mlx import mx, to_mx, to_torch
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_port import tap
 
 if TYPE_CHECKING:
@@ -140,15 +141,15 @@ def block(
     """
     b = f"blocks.{i}."
     norm = (p[b + "qk_norm.weight"], p[b + "qk_norm.bias"]) if b + "qk_norm.weight" in p else None
-    h = mx.fast.layer_norm(x, p[b + "norm1.weight"], p[b + "norm1.bias"], eps).astype(p[b + "qkv.weight"].dtype)
+    h = auto_layer_norm(x, p[b + "norm1.weight"], p[b + "norm1.bias"], eps).astype(p[b + "qkv.weight"].dtype)
     h = attention(mx.addmm(p[b + "qkv.bias"], h, p[b + "qkv.weight"]), heads, rope, norm, mask)
     x = x + mx.addmm(p[b + "proj.bias"], h, p[b + "proj.weight"])
-    h = mx.fast.layer_norm(x, p[b + "norm2.weight"], p[b + "norm2.bias"], eps).astype(p[b + "proj.weight"].dtype)
+    h = auto_layer_norm(x, p[b + "norm2.weight"], p[b + "norm2.bias"], eps).astype(p[b + "proj.weight"].dtype)
     if b + "w12.weight" in p:
         x1, x2 = mx.split(mx.addmm(p[b + "w12.bias"], h, p[b + "w12.weight"]), 2, axis=-1)
         h = x1 * mx.sigmoid(x1) * x2
         if b + "ffn_norm.weight" in p:  # EVA-02's SwiGLU: a LayerNorm before the output projection
-            h = mx.fast.layer_norm(h, p[b + "ffn_norm.weight"], p[b + "ffn_norm.bias"], eps)
+            h = auto_layer_norm(h, p[b + "ffn_norm.weight"], p[b + "ffn_norm.bias"], eps)
         return x + mx.addmm(p[b + "w3.bias"], h, p[b + "w3.weight"])
     h = (act or gelu)(mx.addmm(p[b + "fc1.bias"], h, p[b + "fc1.weight"]))
     return x + mx.addmm(p[b + "fc2.bias"], h, p[b + "fc2.weight"])
@@ -324,7 +325,7 @@ class DinoLinearProbe:
             t = patches(x.astype(run_dtype), patch) @ p["patch.weight"] + (table + p["patch.bias"])
             cls = mx.broadcast_to(p["pos.cls"], (x.shape[0], 1, t.shape[-1]))
             t, _ = blocks(p, depth, heads, eps, mx.concatenate([cls, t], axis=1), (), bounded=True)
-            t = mx.fast.layer_norm(t, p["norm.weight"], p["norm.bias"], eps)
+            t = auto_layer_norm(t, p["norm.weight"], p["norm.bias"], eps)
             tokens = t[:, 1:]
             if image_logits:
                 pooled = mx.mean(tokens.astype(mx.float32), axis=1).astype(run_dtype)
@@ -379,7 +380,7 @@ def dinov2_layers(
     MLX operations too (Depth Anything V2, MoGe).
     """
     _, hs = blocks(p, max(layers), heads, EPS, _embed(p, x, table), layers)
-    return [mx.fast.layer_norm(h, p["norm.weight"], p["norm.bias"], norm_eps) for h in hs]
+    return [auto_layer_norm(h, p["norm.weight"], p["norm.bias"], norm_eps) for h in hs]
 
 
 def dinov2_table(cls, grid, bias, h0: int, w0: int, offset: float = 0.1):
@@ -411,7 +412,7 @@ def _feature_forward(
 ) -> tuple[mx.array, ...]:
     """Normalised `[B, 3, H, W]` -> float32 `(last_hidden_state [B, N, C], *hidden states at layers)`."""
     t, hs = blocks(p, depth, heads, EPS, _embed(p, x, table), layers, bounded=True)
-    last = mx.fast.layer_norm(t, p["norm.weight"], p["norm.bias"], EPS)
+    last = auto_layer_norm(t, p["norm.weight"], p["norm.bias"], EPS)
     return tuple(a.astype(mx.float32) for a in (last, *hs))
 
 

@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import attention, metal_kernel, mx, tuning
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -435,14 +436,14 @@ class Unet(Net):
         def merge(a: mx.array) -> mx.array:
             return a.transpose(0, 2, 1, 3).reshape(b, n, c)
 
-        qkv = self.linear(mx.fast.layer_norm(t, None, None, 1e-5), k + ".attn1.qkv")
+        qkv = self.linear(auto_layer_norm(t, None, None, 1e-5), k + ".attn1.qkv")
         q, kk, v = (split(qkv[..., i * c : (i + 1) * c]) for i in range(3))
         t = self.linear(merge(attention(q, kk, v, scale=1.0)), k + ".attn1.out") + t
-        q = split(self.linear(mx.fast.layer_norm(t, None, None, 1e-5), k + ".attn2.q"))
+        q = split(self.linear(auto_layer_norm(t, None, None, 1e-5), k + ".attn2.q"))
         kt, vt = self.p[k + ".attn2.k"], self.p[k + ".attn2.v"]
         kt, vt = (mx.broadcast_to(a, (b, *a.shape[1:])) for a in (kt, vt))
         t = self.linear(merge(attention(q, kt, vt, scale=1.0)), k + ".attn2.out") + t
-        g = self.linear(mx.fast.layer_norm(t, None, None, 1e-5), k + ".ff.proj")
+        g = self.linear(auto_layer_norm(t, None, None, 1e-5), k + ".ff.proj")
         inner = g.shape[-1] // 2
         t = self.linear(g[..., :inner] * gelu(g[..., inner:]), k + ".ff.out") + t
         return self.linear(t, k[: -len(".transformer_blocks.0")] + ".proj_out").reshape(b, h, w, c) + x

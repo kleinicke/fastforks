@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import numpy as np
 
 from fastforks._core.mlx import attention, metal_kernel, mx, tuning
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_resize import antialias_weights, bicubic_host
 from fastforks.shared.mlx_vit import PATCH, blocks, dinov2_params, gelu
 
@@ -300,7 +301,7 @@ def _lin(p: dict[str, mx.array], k: str, x: mx.array) -> mx.array:
 
 
 def _ln(p: dict[str, mx.array], k: str, x: mx.array) -> mx.array:
-    return mx.fast.layer_norm(x, p[k + ".weight"], p[k + ".bias"], NORM_EPS)
+    return auto_layer_norm(x, p[k + ".weight"], p[k + ".bias"], NORM_EPS)
 
 
 def _mlp(p: dict[str, mx.array], k: str, x: mx.array) -> mx.array:
@@ -331,7 +332,7 @@ def _block(
 def encode(p: dict[str, mx.array], t: mx.array) -> list[mx.array]:
     """Tokens `[B, 1 + N, 1024]` (float32) -> the normed tokens after blocks 6, 12, 18 and 24 (float32)."""
     _, hs = blocks(p, DEPTH, HEADS, BLOCK_EPS, t, OUTPUT_LAYERS, bounded=True)
-    return [mx.fast.layer_norm(h, p["norm.weight"], p["norm.bias"], NORM_EPS) for h in hs]
+    return [auto_layer_norm(h, p["norm.weight"], p["norm.bias"], NORM_EPS) for h in hs]
 
 
 def camera(p: dict[str, mx.array], cls: list[mx.array]) -> mx.array:
@@ -462,7 +463,7 @@ def head_inputs(p: dict[str, mx.array], z: mx.array, *, confidence: bool) -> lis
     w, b = p["heads.lin.weight"], p["heads.lin.bias"]
     if not confidence:
         w, b = w[:, :LAST], b[:LAST]
-    n = mx.fast.layer_norm(z, None, None, NORM_EPS)  # the affine is in the Linear
+    n = auto_layer_norm(z, None, None, NORM_EPS)  # the affine is in the Linear
     y = mx.addmm(b, n.reshape(-1, z.shape[-1]), w).reshape(*z.shape[:-1], -1)
     return [y[..., :LAST], y[..., LAST:]][: 2 if confidence else 1]
 

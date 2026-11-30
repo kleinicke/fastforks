@@ -22,6 +22,7 @@ import numpy as np
 
 from fastforks._core.mlx import attention, mx
 from fastforks._core.patch import base_type
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_conv
 from fastforks.shared.swin_sr import mlx_net as swin
 
@@ -297,7 +298,7 @@ class Network:
             t = swin.dense(lq.reshape(b, h * w, c), self.emb_w, self.emb_b)
             for layer in self.layers:
                 t = layer(t, self.pos)
-            y = mx.fast.layer_norm(t.astype(_F32), self.head_w, self.head_b, self.head_eps)
+            y = auto_layer_norm(t.astype(_F32), self.head_w, self.head_b, self.head_eps)
             idx = mx.argmax(y @ self.head_fc, axis=-1)  # [B, L]
             quant = mx.take(self.codebook, idx, axis=0).reshape(b, h, w, -1)
             return self._adain(quant, lq)

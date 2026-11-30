@@ -26,6 +26,7 @@ import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 
 from .model import SCALES, _window_orders
 
@@ -234,14 +235,14 @@ class MlxGMFlow:
             parts.append(mx.fast.scaled_dot_product_attention(qa, ka, va, scale=c**-0.5).reshape(b, count * size, c))
         message = parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=1)
         w, bias, eps = p["norm1"]
-        message = mx.fast.layer_norm(message @ p["merge"], w, bias, eps)
+        message = auto_layer_norm(message @ p["merge"], w, bias, eps)
         if "fc1" in p:
             w, bias, eps = p["norm2"]
             n = query.shape[1]
             outs = []
             for s in range(0, n, _FFN_TOKENS):  # per token: chunks bound the `[2B, n, 8C]` hidden temporaries
                 x = mx.concatenate([query[:, s : s + _FFN_TOKENS], message[:, s : s + _FFN_TOKENS]], axis=-1)
-                outs.append(mx.fast.layer_norm(_gelu(x @ p["fc1"]) @ p["fc2"], w, bias, eps))
+                outs.append(auto_layer_norm(_gelu(x @ p["fc1"]) @ p["fc2"], w, bias, eps))
             message = outs[0] if len(outs) == 1 else mx.concatenate(outs, axis=1)
         return source + message.astype(mx.float32)
 

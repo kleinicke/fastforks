@@ -36,6 +36,7 @@ import numpy as np
 
 from fastforks._core import mlx as mlx_core
 from fastforks._core.mlx import mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_flow as mf
 from fastforks.shared.cspnext.mlx_net import stepped, steps
 from fastforks.shared.depth_anything_v2 import mlx_sd as sdh
@@ -640,7 +641,7 @@ class MlxDepthSplat:
         _, hs = self.dino_blocks(t, None, layers=VIT_LAYERS)
         maps = []
         for t in hs:
-            a = mx.fast.layer_norm(t[:, 1:], self.dino["norm.weight"], self.dino["norm.bias"], DINO_EPS)
+            a = auto_layer_norm(t[:, 1:], self.dino["norm.weight"], self.dino["norm.bias"], DINO_EPS)
             maps.append(sdh.bilinear(a.reshape(v, h14, w14, -1), h // 8, w // 8, align=True))
         return maps, sdh.bilinear(maps[-1], h // 4, w // 4, align=True)
 

@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import mx
-from fastforks.kernels.graph_mlx.ops import channel_stats, grid_sample
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm, channel_stats, grid_sample
 from fastforks.shared import mlx_resize
 
 if TYPE_CHECKING:
@@ -314,7 +314,7 @@ class MlxTapir:
     def _extra_block(self, x: mx.array, k: int) -> mx.array:
         """One `ExtraConvBlock`: the residual adds to the LayerNorm output, not to the block's input."""
         a, p = self.a, f"extra.{k}"
-        x = mx.fast.layer_norm(x, a[f"{p}.ln.w"].astype(x.dtype), a[f"{p}.ln.b"].astype(x.dtype), 1e-5)
+        x = auto_layer_norm(x, a[f"{p}.ln.w"].astype(x.dtype), a[f"{p}.ln.b"].astype(x.dtype), 1e-5)
         h = _bias_gelu(_conv(x, a[f"{p}.c0.w"], padding=1), a[f"{p}.c0.b"])
         return x + _conv(h, a[f"{p}.c1.w"], padding=1) + a[f"{p}.c1.b"]
 
@@ -344,9 +344,9 @@ class MlxTapir:
     def _mixer_block(self, x: mx.array, k: int) -> mx.array:
         a, p = self.a, f"mix.{k}"
         t, n, c = x.shape
-        h = mx.fast.layer_norm(x, a[f"{p}.ln0"].astype(x.dtype), None, 1e-5)
+        h = auto_layer_norm(x, a[f"{p}.ln0"].astype(x.dtype), None, 1e-5)
         x = x + _tconv(h, a[f"{p}.t1.w"], a[f"{p}.t1.b"], a[f"{p}.t2.w"], a[f"{p}.t2.b"])
-        h = mx.fast.layer_norm(x, a[f"{p}.ln1"].astype(x.dtype), None, 1e-5).astype(self.dt).reshape(t * n, c)
+        h = auto_layer_norm(x, a[f"{p}.ln1"].astype(x.dtype), None, 1e-5).astype(self.dt).reshape(t * n, c)
         h = _gelu(mx.addmm(a[f"{p}.up.b"], h, a[f"{p}.up.w"]))
         return x + mx.addmm(a[f"{p}.down.b"], h, a[f"{p}.down.w"]).astype(mx.float32).reshape(t, n, c)
 
@@ -361,7 +361,7 @@ class MlxTapir:
         for k in range(MIXER_BLOCKS):
             x = self._mixer_block(x, k)
             mx.eval(x)  # the block's temporal-conv temporaries free before the next (lazy: 8x the peak, same time)
-        x = mx.fast.layer_norm(x, a["mix.ln.w"].astype(x.dtype), None, 1e-5).astype(self.dt)
+        x = auto_layer_norm(x, a["mix.ln.w"].astype(x.dtype), None, 1e-5).astype(self.dt)
         return mx.addmm(a["mix.out.b"], x.reshape(t * n, -1), a["mix.out.w"]).astype(mx.float32).reshape(t, n, -1)
 
     def _refine(

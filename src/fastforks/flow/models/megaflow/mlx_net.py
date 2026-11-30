@@ -29,6 +29,7 @@ import numpy as np
 
 from fastforks._core.mlx import attention, mx
 from fastforks.kernels.graph_mlx import ops
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_flow as mf
 from fastforks.shared import mlx_vggt
 from fastforks.shared.cspnext.mlx_net import stepped, steps
@@ -218,7 +219,7 @@ class _Head:
     def layer(self, i: int, t: mx.array, pos: mx.array, h0: int, w0: int) -> mx.array:
         """Layer `i`'s patch tokens `[S, h0 w0, 2 C]` -> its resized map (before `layer<i>_rn`)."""
         s = t.shape[0]
-        x = mx.fast.layer_norm(t, self.nw, self.nb, 1e-5).reshape(s, h0, w0, -1)
+        x = auto_layer_norm(t, self.nw, self.nb, 1e-5).reshape(s, h0, w0, -1)
         x = self.proj[i](x) + pos
         if i < len(self.up):
             return self.up[i](x)
@@ -352,7 +353,7 @@ class MlxMegaFlow:
     def _tokens_fn(self, t: mx.array) -> mx.array:
         """The final norm on DINOv2's patch tokens, the aggregator's registers before them: `[2, 4 + N, C]`."""
         p = self.dino
-        pt = mx.fast.layer_norm(t[:, 1 + REGISTERS :], p["norm.weight"], p["norm.bias"], DINO_EPS)
+        pt = auto_layer_norm(t[:, 1 + REGISTERS :], p["norm.weight"], p["norm.bias"], DINO_EPS)
         return mx.concatenate([self.reg.astype(pt.dtype), pt], axis=1)
 
     def _layer_fn(self, i: int, t: mx.array, pos: mx.array) -> mx.array:
@@ -392,8 +393,8 @@ class MlxMegaFlow:
         p = self.temporal[i]
         _, h, w, c = net.shape
         t = net.reshape(h * w, c)
-        t = t + mx.addmm(p["bv"], mx.fast.layer_norm(t, p["norm1.weight"], p["norm1.bias"], 1e-5), p["wv"])
-        y = mx.fast.layer_norm(t, p["norm2.weight"], p["norm2.bias"], 1e-5)
+        t = t + mx.addmm(p["bv"], auto_layer_norm(t, p["norm1.weight"], p["norm1.bias"], 1e-5), p["wv"])
+        y = auto_layer_norm(t, p["norm2.weight"], p["norm2.bias"], 1e-5)
         y = mf.gelu(mx.addmm(p["fc1.bias"], y, p["fc1.weight"]))
         return (t + mx.addmm(p["fc2.bias"], y, p["fc2.weight"])).reshape(net.shape)
 

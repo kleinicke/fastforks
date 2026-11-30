@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_vit
 
 if TYPE_CHECKING:
@@ -63,7 +64,7 @@ class Trunk:
         t, _ = mlx_vit.blocks(
             p, self.depth, self.heads, mlx_vit.EPS, mx.concatenate([cls, t], axis=1), (), bounded=True
         )
-        return mx.fast.layer_norm(t, p["norm.weight"], p["norm.bias"], mlx_vit.EPS) if norm else t
+        return auto_layer_norm(t, p["norm.weight"], p["norm.bias"], mlx_vit.EPS) if norm else t
 
 
 def to_host(a: mx.array) -> np.ndarray:

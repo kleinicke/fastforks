@@ -20,6 +20,7 @@ import numpy as np
 
 from fastforks._core import mlx as mlx_core
 from fastforks._core.mlx import mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_vit
 
 if TYPE_CHECKING:
@@ -99,7 +100,7 @@ class MlxParseq:
         return mx.addmm(self.a[f"{name}.bias"], x, self.a[f"{name}.weight"])
 
     def _ln(self, x: mx.array, name: str, eps: float) -> mx.array:
-        return mx.fast.layer_norm(x, self.a[f"{name}.weight"], self.a[f"{name}.bias"], eps).astype(
+        return auto_layer_norm(x, self.a[f"{name}.weight"], self.a[f"{name}.bias"], eps).astype(
             self.a["head.weight"].dtype
         )
 
@@ -112,7 +113,7 @@ class MlxParseq:
         t = t + self.a["enc.pos"]
         for i in range(self.depth):
             t = mlx_vit.block(self.enc, i, t, self.enc_heads, 1e-6)
-        return mx.fast.layer_norm(t, self.a["enc.norm.weight"], self.a["enc.norm.bias"], 1e-6)
+        return auto_layer_norm(t, self.a["enc.norm.weight"], self.a["enc.norm.bias"], 1e-6)
 
     def _layer(self, q: mx.array, kv_self: mx.array, kv_mem: mx.array, mask: mx.array | None) -> mx.array:
         """The decoder layer and head on queries `q` `[B, L, C]` over the packed self and memory keys / values."""
@@ -125,7 +126,7 @@ class MlxParseq:
         x = x + self._lin(_attend(h, k, v, heads), "dec.ca.o")
         h = mlx_vit.gelu(self._lin(self._ln(x, "dec.norm2", 1e-5), "dec.linear1"))
         x = x + self._lin(h, "dec.linear2")
-        x = mx.fast.layer_norm(x, a["dec.norm.weight"], a["dec.norm.bias"], 1e-5)
+        x = auto_layer_norm(x, a["dec.norm.weight"], a["dec.norm.bias"], 1e-5)
         return self._lin(x, "head").astype(mx.float32)
 
     def _content_kv(self, content: mx.array) -> mx.array:

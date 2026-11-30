@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import math
 import re
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -187,7 +188,9 @@ def memory_position_encoding() -> np.ndarray:
 
 def rope_tables() -> tuple[np.ndarray, np.ndarray]:
     """`Sam3TrackerVideoVisionRotaryEmbedding` on the 72 x 72 grid: cos, sin `[5184, 128]` (one angle per pair)."""
-    inv = np.float32(1.0) / (np.float32(10000.0) ** (np.arange(0, DIM // 2, 2, dtype=np.float32) / np.float32(DIM // 2)))
+    inv = np.float32(1.0) / (
+        np.float32(10000.0) ** (np.arange(0, DIM // 2, 2, dtype=np.float32) / np.float32(DIM // 2))
+    )
     h, w = np.meshgrid(np.arange(TOKENS, dtype=np.float32), np.arange(TOKENS, dtype=np.float32), indexing="ij")
     freqs = np.concatenate([w.reshape(-1, 1) * inv, h.reshape(-1, 1) * inv], axis=-1)  # transformers' order: (w, h)
     return np.cos(freqs).astype(np.float32), np.sin(freqs).astype(np.float32)
@@ -224,7 +227,9 @@ class Tracker:
         self.point_embed = np.array(w["prompt_encoder.point_embed.weight"])
         self.not_a_point = np.array(w["prompt_encoder.not_a_point_embed.weight"])
         c = (np.arange(TOKENS, dtype=np.float32) + 0.5) / TOKENS
-        grid = np.stack([np.broadcast_to(c[None, :], (TOKENS, TOKENS)), np.broadcast_to(c[:, None], (TOKENS, TOKENS))], -1)
+        grid = np.stack(
+            [np.broadcast_to(c[None, :], (TOKENS, TOKENS)), np.broadcast_to(c[:, None], (TOKENS, TOKENS))], -1
+        )
         pe = np.array(w["shared_image_embedding.positional_embedding"])
         self.image_pe = mx.array(self._fourier(grid, pe).reshape(1, TOKENS * TOKENS, DIM))
         mx.eval(self.pos, self.slot_pos, self.tokens, self.image_pe)
@@ -238,7 +243,7 @@ class Tracker:
     def ln(self, x: mx.array, name: str, eps: float = 1e-5) -> mx.array:
         """LayerNorm `name` over the last axis (float32 statistics; the output in the dtype of `x`)."""
         w, b = self.w[f"{name}.weight"], self.w[f"{name}.bias"]
-        return mx.fast.layer_norm(x, w.astype(x.dtype), b.astype(x.dtype), eps)
+        return auto_layer_norm(x, w.astype(x.dtype), b.astype(x.dtype), eps)
 
     def conv(self, x: mx.array, name: str, **kw: int) -> mx.array:
         """Convolution `name` on an NHWC map."""
@@ -356,7 +361,9 @@ class Tracker:
         self, image: mx.array, s0: mx.array, s1: mx.array, sparse: mx.array, dense: mx.array | None, *, multimask: bool
     ) -> tuple[mx.array, mx.array, mx.array]:
         """`video.Tracker.heads`: low-resolution logits `[P, 288, 288]`, object pointer `[P, 256]`, score `[P, 1]`."""
-        low, token, obj = self.decode(image, sparse, self.no_mask if dense is None else dense, s0, s1, multimask=multimask)
+        low, token, obj = self.decode(
+            image, sparse, self.no_mask if dense is None else dense, s0, s1, multimask=multimask
+        )
         present = obj > 0
         low = mx.where(present[:, :, None], low, NO_OBJ)
         ptr = mx.where(present, self.ff(token, "object_pointer_proj"), self.no_ptr)

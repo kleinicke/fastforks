@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import attention, metal_kernel, mx, tuning
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.depth_anything_v2 import mlx_net as dav2
 from fastforks.shared.depth_anything_v2.mlx_net import HEADS, LAYERS, PATCH, head, head_params
 from fastforks.shared.mlx_vit import EPS, _embed, blocks, dinov2_params, dinov2_table, gelu
@@ -221,11 +222,11 @@ def _branch(  # noqa: PLR0913, PLR0917 - the branch's pieces
     dt = p[k + "qk.weight"].dtype
     qk = mx.addmm(p[k + "qk.bias"], x1.astype(dt), p[k + "qk.weight"]).reshape(b, n, 2, heads, c // heads)
     qk = qk.transpose(2, 0, 3, 1, 4)
-    h = mx.fast.layer_norm(pt, p[k + "norm.weight"], p[k + "norm.bias"], 1e-5).astype(dt)
+    h = auto_layer_norm(pt, p[k + "norm.weight"], p[k + "norm.bias"], 1e-5).astype(dt)
     v = mx.addmm(p[k + "bias.bias"], h, p[k + "bias.weight"]).reshape(b, n, heads, c // heads).transpose(0, 2, 1, 3)
     o = attention(qk[0], qk[1], v, scale=(c // heads) ** -0.5, mask=mask)
     pt = pt + mx.addmm(p[k + "proj.bias"], o.transpose(0, 2, 1, 3).reshape(b, n, c), p[k + "proj.weight"])
-    h = mx.fast.layer_norm(pt, p[k + "norm2.weight"], p[k + "norm2.bias"], EPS).astype(dt)
+    h = auto_layer_norm(pt, p[k + "norm2.weight"], p[k + "norm2.bias"], EPS).astype(dt)
     h = gelu(mx.addmm(p[k + "fc1.bias"], h, p[k + "fc1.weight"]))
     return pt + mx.addmm(p[k + "fc2.bias"], h, p[k + "fc2.weight"])
 
@@ -283,7 +284,7 @@ def neck(  # noqa: PLR0913, PLR0917 - the network's pieces
 ) -> mx.array:
     """The block outputs `trunk` returns and the normalised disparity `[B, h, w]` -> float32 disparity `[B, h, w]`."""
     heads, layers = HEADS[arch], LAYERS[arch]
-    feats = [mx.fast.layer_norm(by[i], p["norm.weight"], p["norm.bias"], EPS)[:, 1:] for i in layers]
+    feats = [auto_layer_norm(by[i], p["norm.weight"], p["norm.bias"], EPS)[:, 1:] for i in layers]
     h0, w0 = d.shape[1] // PATCH, d.shape[2] // PATCH
     pre = {j: by[i - 1] for j, i in enumerate(layers[1:])}
     pt, has = embed(p, d, pre[0].astype(mx.float32), etable)
@@ -291,9 +292,9 @@ def neck(  # noqa: PLR0913, PLR0917 - the network's pieces
     mask: mx.array | None = has[:, None, None]
     for j in range(len(pre)):
         i = layers[j + 1] - 1  # the block that follows `pre[j]`: its norm1 feeds the branch's q / k
-        x1 = mx.fast.layer_norm(pre[j], p[f"blocks.{i}.norm1.weight"], p[f"blocks.{i}.norm1.bias"], EPS)
+        x1 = auto_layer_norm(pre[j], p[f"blocks.{i}.norm1.weight"], p[f"blocks.{i}.norm1.bias"], EPS)
         pt = _branch(p, j, heads, x1, pt, mask)
-        q = mx.fast.layer_norm(pt, p["prompt_norm.weight"], p["prompt_norm.bias"], EPS)[:, 1:]
+        q = auto_layer_norm(pt, p["prompt_norm.weight"], p["prompt_norm.bias"], EPS)[:, 1:]
         f = feats[j + 1]
         feats[j + 1] = (_mlp(p, f"scale{j}", q) + 1) * f + _mlp(p, f"fusion{j}", mx.concatenate([f, q], -1))
         mask = None  # upstream: later stages get an all-ones mask

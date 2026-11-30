@@ -30,6 +30,7 @@ import numpy as np
 
 from fastforks._core.mlx import attention, metal_kernel, mx
 from fastforks.kernels.graph_mlx import ops
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_flow as mf
 from fastforks.shared import mlx_graph as mg
 
@@ -344,14 +345,14 @@ class _Transformer:
         q, k, val = (proj[..., j * c : (j + 1) * c].reshape(heads) for j in range(3))
         att = attention(q, k, val, scale=c**-0.5, mask=mode.mask_self).reshape(v, n, c)
         w, b = p["norm1_s"]
-        mid = x + mx.fast.layer_norm(att @ p["merge_s"], w, b, 1e-5)
+        mid = x + auto_layer_norm(att @ p["merge_s"], w, b, 1e-5)
         kv = mx.take(proj[..., 3 * c :].reshape(v * n, 2 * c), mode.gather, axis=0).reshape(v, kk, length * m, 2 * c)
         qc = (mid @ p["q_cross"]).reshape(heads)
         att = attention(qc, kv[..., :c], kv[..., c:], scale=c**-0.5, mask=mode.mask_cross).reshape(v, n, c)
         w, b = p["norm1_c"]
-        msg = mx.fast.layer_norm(att @ p["merge_c"], w, b, 1e-5)
+        msg = auto_layer_norm(att @ p["merge_c"], w, b, 1e-5)
         w, b = p["norm2"]
-        ffn = mx.fast.layer_norm(_gelu(mx.concatenate([mid, msg], -1) @ p["fc1"]) @ p["fc2"], w, b, 1e-5)
+        ffn = auto_layer_norm(_gelu(mx.concatenate([mid, msg], -1) @ p["fc1"]) @ p["fc2"], w, b, 1e-5)
         return mid + ffn
 
 

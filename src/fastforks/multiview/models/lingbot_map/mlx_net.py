@@ -33,6 +33,7 @@ import numpy as np
 
 from fastforks._core import mlx as mlx_core
 from fastforks._core.mlx import mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_flow as mf
 from fastforks.shared import mlx_resize, mlx_vggt
 from fastforks.shared.cspnext.mlx_net import stepped, steps
@@ -161,7 +162,7 @@ class _Head:
         maps = []
         for i, t in enumerate(toks):
             xp, yp = pos[i]
-            x = mx.fast.layer_norm(t, self.nw, self.nb, 1e-5).reshape(t.shape[0], yp.shape[1], xp.shape[2], -1)
+            x = auto_layer_norm(t, self.nw, self.nb, 1e-5).reshape(t.shape[0], yp.shape[1], xp.shape[2], -1)
             x = _add_pos(self.proj[i](x), xp, yp)
             if i < len(self.up):
                 x = self.up[i](x)
@@ -210,13 +211,13 @@ class _Head:
 def _masked_block(p: dict[str, mx.array], i: int, x: mx.array, mask: mx.array) -> mx.array:
     """The camera trunk's block `i` (no RoPE, no q / k norm) on `[1, S, C]` with the attention mask `[S, S]`."""
     b = f"blocks.{i}."
-    h = mx.fast.layer_norm(x, p[b + "norm1.weight"], p[b + "norm1.bias"], EPS).astype(p[b + "qkv.weight"].dtype)
+    h = auto_layer_norm(x, p[b + "norm1.weight"], p[b + "norm1.bias"], EPS).astype(p[b + "qkv.weight"].dtype)
     qkv = mx.addmm(p[b + "qkv.bias"], h, p[b + "qkv.weight"])
     n, c = qkv.shape[1], qkv.shape[2] // 3
     qkv = qkv.reshape(1, n, 3, 16, c // 16).transpose(2, 0, 3, 1, 4)
     o = mlx_core.attention(qkv[0], qkv[1], qkv[2], scale=(c // 16) ** -0.5, mask=mask)
     x = x + mx.addmm(p[b + "proj.bias"], o.transpose(0, 2, 1, 3).reshape(1, n, c), p[b + "proj.weight"])
-    h = mx.fast.layer_norm(x, p[b + "norm2.weight"], p[b + "norm2.bias"], EPS).astype(p[b + "proj.weight"].dtype)
+    h = auto_layer_norm(x, p[b + "norm2.weight"], p[b + "norm2.bias"], EPS).astype(p[b + "proj.weight"].dtype)
     h = gelu(mx.addmm(p[b + "fc1.bias"], h, p[b + "fc1.weight"]))
     return x + mx.addmm(p[b + "fc2.bias"], h, p[b + "fc2.weight"])
 
@@ -255,7 +256,7 @@ class _Camera:
         The trunk's attention mask: frame `q` sees the frames `k < scale_frames` and `k <= q`.
         """
         n = self.norms
-        tok = mx.fast.layer_norm(cam.astype(mx.float32), n["token_norm.weight"], n["token_norm.bias"], EPS)
+        tok = auto_layer_norm(cam.astype(mx.float32), n["token_norm.weight"], n["token_norm.bias"], EPS)
         s = tok.shape[0]
         g = mx.arange(s)
         mask = (g[None] < scale_frames) | (g[None] <= g[:, None])
@@ -264,10 +265,10 @@ class _Camera:
             pose = mx.broadcast_to(self.empty, (s, 9)) if pred is None else pred
             e = mx.addmm(self.embed[1], pose, self.embed[0])
             shift, scale, gate = mx.split(mx.addmm(self.mod[1], e * mx.sigmoid(e), self.mod[0]), 3, axis=-1)
-            x = (gate * (mx.fast.layer_norm(tok, None, None, 1e-6) * (1 + scale) + shift) + tok)[None]
+            x = (gate * (auto_layer_norm(tok, None, None, 1e-6) * (1 + scale) + shift) + tok)[None]
             for i in range(self.depth):
                 x = _masked_block(self.trunk, i, x, mask)
-            h = mx.fast.layer_norm(x[0], n["trunk_norm.weight"], n["trunk_norm.bias"], EPS)
+            h = auto_layer_norm(x[0], n["trunk_norm.weight"], n["trunk_norm.bias"], EPS)
             delta = mx.addmm(self.fc2[1], mf.gelu(mx.addmm(self.fc1[1], h, self.fc1[0])), self.fc2[0])
             pred = delta if pred is None else pred + delta
             mx.eval(pred)
@@ -323,7 +324,7 @@ def _gblock(sd: Mapping[str, Any], b: str, dt: mx.Dtype) -> dict[str, mx.array]:
 
 def _pre(x: mx.array, w: dict[str, mx.array], cos: mx.array, sin: mx.array) -> tuple[mx.array, mx.array, mx.array]:
     """Global block, first half: tokens `[1, N, C]` -> q, k (norm, 3D RoPE) and v `[1, heads, N, 64]`."""
-    h = mx.fast.layer_norm(x, w["norm1.weight"], w["norm1.bias"], EPS).astype(w["qkv.weight"].dtype)
+    h = auto_layer_norm(x, w["norm1.weight"], w["norm1.bias"], EPS).astype(w["qkv.weight"].dtype)
     qkv = mx.addmm(w["qkv.bias"], h, w["qkv.weight"])
     n = qkv.shape[1]
     qkv = qkv.reshape(1, n, 3, HEADS, HEAD_DIM).transpose(2, 0, 3, 1, 4)  # [3, 1, heads, N, 64]
@@ -339,7 +340,7 @@ def _post(x: mx.array, o: mx.array, w: dict[str, mx.array]) -> mx.array:
     """Global block, second half: the attention output `[1, heads, N, 64]` -> the block's output tokens."""
     n = x.shape[1]
     x = x + mx.addmm(w["proj.bias"], o.transpose(0, 2, 1, 3).reshape(1, n, -1), w["proj.weight"])
-    h = mx.fast.layer_norm(x, w["norm2.weight"], w["norm2.bias"], EPS).astype(w["proj.weight"].dtype)
+    h = auto_layer_norm(x, w["norm2.weight"], w["norm2.bias"], EPS).astype(w["proj.weight"].dtype)
     h = gelu(mx.addmm(w["fc1.bias"], h, w["fc1.weight"]))
     return x + mx.addmm(w["fc2.bias"], h, w["fc2.weight"])
 
@@ -509,7 +510,7 @@ class MlxLingbotMap:
         """
         p = self.dino
         t, _ = self.dino_blocks(self._embed(images, table))
-        pt = mx.fast.layer_norm(t[:, 1 + REGISTERS :], p["norm.weight"], p["norm.bias"], DINO_EPS)
+        pt = auto_layer_norm(t[:, 1 + REGISTERS :], p["norm.weight"], p["norm.bias"], DINO_EPS)
         cr = self.special[mx.array([0 if g == 0 else 1 for g in frames])].astype(pt.dtype)
         sc = self.scale[mx.array([0 if g < s else 1 for g in frames])].astype(pt.dtype)
         return mx.concatenate([cr, sc, pt], axis=1)

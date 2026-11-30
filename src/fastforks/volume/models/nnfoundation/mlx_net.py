@@ -40,6 +40,7 @@ import torch
 from fastforks._core.errors import WeightsError
 from fastforks._core.mlx import attention, mx, to_mx
 from fastforks.kernels.graph_mlx import ops
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
@@ -343,7 +344,7 @@ class MlxPrimus:
         dt, h, c = self.dtype, self.heads, self.dim
         n, hd = t.shape[0], c // self.heads
         cos, sin = self.rope
-        x = mx.fast.layer_norm(t, w["n1.w"], w["n1.b"], _EPS).astype(dt)
+        x = auto_layer_norm(t, w["n1.w"], w["n1.b"], _EPS).astype(dt)
         qkv = mx.addmm(w["qkv.b"], x, w["qkv.w"]).reshape(n, 3, h, hd)
         q = _rotate(qkv[:, 0].transpose(1, 0, 2), cos, sin)
         k = _rotate(qkv[:, 1].transpose(1, 0, 2), cos, sin)
@@ -351,12 +352,12 @@ class MlxPrimus:
         mx.eval(q, k, v)  # evaluation points keep the lazy graph from holding the stages' buffers together
         o = attention(q[None], k[None], v[None], scale=hd**-0.5)[0].transpose(1, 0, 2).reshape(n, c)
         mx.eval(o)
-        o = mx.fast.layer_norm(o, w["an.w"], w["an.b"], _EPS)
+        o = auto_layer_norm(o, w["an.w"], w["an.b"], _EPS)
         t = _residual(t, mx.addmm(w["proj.b"], o, w["proj.w"]), w["g1"])
-        x = mx.fast.layer_norm(t, w["n2.w"], w["n2.b"], _EPS).astype(dt)
+        x = auto_layer_norm(t, w["n2.w"], w["n2.b"], _EPS).astype(dt)
         x = _swiglu(mx.addmm(w["fc1.b"], x, w["fc1.w"]))
         mx.eval(x)
-        x = mx.fast.layer_norm(x, w["mn.w"], w["mn.b"], _EPS)
+        x = auto_layer_norm(x, w["mn.w"], w["mn.b"], _EPS)
         return _residual(t, mx.addmm(w["fc2.b"], x, w["fc2.w"]), w["g2"])
 
     def tokens(self, x: mx.array) -> mx.array:
@@ -369,7 +370,7 @@ class MlxPrimus:
         for w in self.blocks:
             t = self._block(w, t)
             mx.eval(t)
-        return mx.fast.layer_norm(t, self.p["norm.w"], self.p["norm.b"], _EPS).astype(self.dtype)
+        return auto_layer_norm(t, self.p["norm.w"], self.p["norm.b"], _EPS).astype(self.dtype)
 
     def __call__(self, volume: torch.Tensor, shape: Sequence[int] | None = None) -> list[torch.Tensor]:
         """The float32 token map `[C, D / 8, H / 8, W / 8]` (cropped to `shape`, a volume's spatial size, if given).

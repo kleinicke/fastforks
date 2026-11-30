@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastforks._core.mlx import mx, to_mx
 from fastforks._core.patch import base_type
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.cspnext import mlx_net as csp
 
 from .net import FFN, HEADS, HIDDEN, STRIDES
@@ -52,10 +53,10 @@ def _encoder(enc: Any, d: mx.Dtype, pos: mx.array) -> Layer:
         q, k = mx.split((x + pos) @ wqk + bqk, 2, axis=-1)
         v = x @ wv + bv
         y = mx.fast.scaled_dot_product_attention(heads(q), heads(k), heads(v), scale=(c // HEADS) ** -0.5)
-        x = mx.fast.layer_norm(x + out(y.transpose(0, 2, 1, 3).reshape(b, n, c)), *norms[0], LN_EPS)
+        x = auto_layer_norm(x + out(y.transpose(0, 2, 1, 3).reshape(b, n, c)), *norms[0], LN_EPS)
         h = fc1(x)
         h = h * (1 + mx.erf(h * 2**-0.5)) / 2  # exact GELU (`F.gelu`)
-        return mx.fast.layer_norm(x + fc2(h), *norms[1], LN_EPS)
+        return auto_layer_norm(x + fc2(h), *norms[1], LN_EPS)
 
     return apply
 

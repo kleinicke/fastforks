@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import math
 import re
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from collections import defaultdict
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -56,12 +57,16 @@ VIT_LAYERS, VIT_HEADS, GLOBAL_LAYERS = 32, 16, (7, 15, 23, 31)
 CLIP_LAYERS, CLIP_HEADS = 24, 16
 GEOMETRY_LAYERS, DETR_LAYERS, QUERIES = 3, 6, 200
 _HALF = ("vision_encoder.", "text_encoder.", "detr_encoder.", "mask_decoder.")  # run in `dt` (`model.half_parts`)
-_ATTN = re.compile(r"(geometry_encoder|detr_decoder)\.layers\.\d+\.(self_attn|cross_attn|text_cross_attn|vision_cross_attn)\.")
+_ATTN = re.compile(
+    r"(geometry_encoder|detr_decoder)\.layers\.\d+\.(self_attn|cross_attn|text_cross_attn|vision_cross_attn)\."
+)
 _TABLES = re.compile(  # 2-D weights that are rows to look up or tokens, not linear layers
     r"(token_embedding|position_embedding|label_embed|cls_embed|query_embed|reference_points|presence_token)\.weight$"
 )
 LAYOUT = "sam3-mlx-v2"  # the cached layout of `read` (this file's hash joins it)
-_PACKED = re.compile(r"(vision_encoder\.backbone\.layers\.\d+\.attention|text_encoder\.text_model\.encoder\.layers\.\d+\.self_attn)\.")
+_PACKED = re.compile(
+    r"(vision_encoder\.backbone\.layers\.\d+\.attention|text_encoder\.text_model\.encoder\.layers\.\d+\.self_attn)\."
+)
 
 
 # --- weights --------------------------------------------------------------------------------------------------------
@@ -290,7 +295,7 @@ class Net:
     def ln(self, x: mx.array, name: str, eps: float = 1e-5) -> mx.array:
         """LayerNorm `name` (float32 statistics; the output in the dtype of `x`)."""
         w, b = self.w[f"{name}.weight"], self.w[f"{name}.bias"]
-        return mx.fast.layer_norm(x, w.astype(x.dtype), b.astype(x.dtype), eps)
+        return auto_layer_norm(x, w.astype(x.dtype), b.astype(x.dtype), eps)
 
     def lin(self, x: mx.array, name: str) -> mx.array:
         """Linear `name` (in the dtype of its weight)."""
@@ -347,7 +352,9 @@ class Net:
         x = x + self.lin(o.transpose(0, 2, 1, 3).reshape(b, n, c), f"{p}attention.o_proj")
         return x + self.mlp(self.ln(x, f"{p}layer_norm2", 1e-6), f"{p}mlp", _gelu)
 
-    def neck(self, t: mx.array, w: dict[str, mx.array] | None = None, p: str = "vision_encoder.neck.") -> list[mx.array]:
+    def neck(
+        self, t: mx.array, w: dict[str, mx.array] | None = None, p: str = "vision_encoder.neck."
+    ) -> list[mx.array]:
         """Trunk output `[1, 72, 72, 1024]` -> the 4x, 2x, 1x levels, NHWC (`sam3.Neck`; `w`: the tracker neck's)."""
         w = self.w if w is None else w
         out = []
@@ -489,7 +496,9 @@ class Net:
             bias = self.rpb(ref)
             x = h + qpos
             h = self.ln(h + self.attn(f"{q}self_attn.", x, x, h), f"{q}self_attn_layer_norm")
-            h = self.ln(h + self.attn(f"{q}text_cross_attn.", h + qpos, prompt, prompt), f"{q}text_cross_attn_layer_norm")
+            h = self.ln(
+                h + self.attn(f"{q}text_cross_attn.", h + qpos, prompt, prompt), f"{q}text_cross_attn_layer_norm"
+            )
             o = self.attn(f"{q}vision_cross_attn.", h + qpos, key_dt, vision_dt, bias.astype(dt))
             h = self.ln(h + o, f"{q}vision_cross_attn_layer_norm")
             h = self.ln(h + self.mlp(h, f"{q}mlp", self._relu), f"{q}mlp_layer_norm")

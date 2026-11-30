@@ -30,6 +30,7 @@ import numpy as np
 
 from fastforks._core import mlx as mlx_core
 from fastforks._core.mlx import mx, tuning
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.depth_anything_v2 import mlx_net as dav2
 from fastforks.shared.depth_anything_v2.mlx_net import HOST, PATCH, head_params
 from fastforks.shared.mlx_port import tap
@@ -113,7 +114,7 @@ def _attention(p: dict[str, mx.array], k: str, h: mx.array) -> mx.array:
     """One pre-norm temporal attention block on `[S, 32, C]` (a sequence over the frames per position)."""
     s, t, c = h.shape
     d = c // TEMPORAL_HEADS
-    x = mx.fast.layer_norm(h, p[k + ".norm.weight"], p[k + ".norm.bias"], LN_EPS)
+    x = auto_layer_norm(h, p[k + ".norm.weight"], p[k + ".norm.bias"], LN_EPS)
     qkv = mx.addmm(p[k + ".qkv.bias"], x, p[k + ".qkv.weight"])
     qkv = qkv.reshape(s, t, 3, TEMPORAL_HEADS, d).transpose(2, 0, 3, 1, 4)
     out = mlx_core.attention(qkv[0], qkv[1], qkv[2], scale=d**-0.5)
@@ -129,7 +130,7 @@ def temporal(p: dict[str, mx.array], m: int, x: mx.array) -> mx.array:
     h = mx.addmm(p[k + ".proj_in.bias"], h, p[k + ".proj_in.weight"]).transpose(1, 0, 2)  # [positions, frames, C]
     for a in range(BLOCKS):
         h = _attention(p, f"{k}.a{a}", h)
-    y = mx.fast.layer_norm(h, p[k + ".ff_norm.weight"], p[k + ".ff_norm.bias"], LN_EPS)
+    y = auto_layer_norm(h, p[k + ".ff_norm.weight"], p[k + ".ff_norm.bias"], LN_EPS)
     g = _geglu(mx.addmm(p[k + ".ff1.bias"], y, p[k + ".ff1.weight"]))
     h = h + mx.addmm(p[k + ".ff2.bias"], g, p[k + ".ff2.weight"])
     h = mx.addmm(p[k + ".proj_out.bias"], h, p[k + ".proj_out.weight"])

@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_matting, mlx_rsu, mlx_swin_net
 from fastforks.shared.cspnext import mlx_net as csp
 
@@ -57,7 +58,7 @@ def _gelu(x: mx.array) -> mx.array:
 
 def _ln(m: Any, dtype: mx.Dtype, eps: float) -> Layer:
     w, b = mlx_swin_net.norm(m, dtype)
-    return lambda x: mx.fast.layer_norm(x, w, b, eps)
+    return lambda x: auto_layer_norm(x, w, b, eps)
 
 
 def _mat(conv: Any, dtype: mx.Dtype) -> mx.array:

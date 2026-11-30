@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import converted, mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_vit import blocks, dinov2_table, gelu, patches
 
 if TYPE_CHECKING:
@@ -158,12 +159,12 @@ def _backbone_block(p: dict[str, mx.array], i: int, x: mx.array, ctx: mx.array) 
     b = f"t.{i}."
     dt = p[b + "sa.qkv"].dtype
     n = x.shape[1]
-    h = mx.fast.layer_norm(x, p[b + "norm1.weight"], p[b + "norm1.bias"], EPS).astype(dt)
+    h = auto_layer_norm(x, p[b + "norm1.weight"], p[b + "norm1.bias"], EPS).astype(dt)
     q, k, v = (a.reshape(1, n, BB_HEADS, -1).transpose(0, 2, 1, 3) for a in mx.split(h @ p[b + "sa.qkv"], 3, axis=-1))
     h = mx.fast.scaled_dot_product_attention(q, k, v, scale=q.shape[-1] ** -0.5)
     h = h.transpose(0, 2, 1, 3).reshape(1, n, -1)
     x = x + mx.addmm(p[b + "sa.out.bias"], h, p[b + "sa.out.weight"])
-    h = mx.fast.layer_norm(x, p[b + "norm2.weight"], p[b + "norm2.bias"], EPS).astype(dt)
+    h = auto_layer_norm(x, p[b + "norm2.weight"], p[b + "norm2.bias"], EPS).astype(dt)
     q = (h @ p[b + "ca.q"]).reshape(1, n, BB_HEADS, -1).transpose(0, 2, 1, 3)
     k, v = (
         a.reshape(1, -1, BB_HEADS, q.shape[-1]).transpose(0, 2, 1, 3) for a in mx.split(ctx @ p[b + "ca.kv"], 2, -1)
@@ -171,7 +172,7 @@ def _backbone_block(p: dict[str, mx.array], i: int, x: mx.array, ctx: mx.array) 
     h = mx.fast.scaled_dot_product_attention(q, k, v, scale=q.shape[-1] ** -0.5)
     h = h.transpose(0, 2, 1, 3).reshape(1, n, -1)
     x = x + mx.addmm(p[b + "ca.out.bias"], h, p[b + "ca.out.weight"])
-    h = mx.fast.layer_norm(x, p[b + "norm3.weight"], p[b + "norm3.bias"], EPS).astype(dt)
+    h = auto_layer_norm(x, p[b + "norm3.weight"], p[b + "norm3.bias"], EPS).astype(dt)
     h, gate = mx.split(mx.addmm(p[b + "ff.proj.bias"], h, p[b + "ff.proj.weight"]), 2, axis=-1)
     return x + mx.addmm(p[b + "ff.out.bias"], h * gelu(gate), p[b + "ff.out.weight"])
 
@@ -183,7 +184,7 @@ def triplane(p: dict[str, mx.array], image: mx.array) -> mx.array:
     x = patches(x.astype(dt), PATCH) @ p["enc.patch.weight"]
     tok = mx.concatenate([mx.zeros((1, 1, x.shape[-1]), x.dtype), x], axis=1).astype(mx.float32) + p["enc.table"]
     tok, _ = blocks(p, 12, HEADS, VIT_EPS, tok, (), None, bounded=True)
-    ctx = mx.fast.layer_norm(tok, p["norm.weight"], p["norm.bias"], VIT_EPS).astype(dt)
+    ctx = auto_layer_norm(tok, p["norm.weight"], p["norm.bias"], VIT_EPS).astype(dt)
     mx.eval(ctx)
     x = p["tok.x0"][None]
     for i in range(BB_DEPTH):

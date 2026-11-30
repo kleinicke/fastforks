@@ -35,6 +35,7 @@ import numpy as np
 
 from fastforks._core.mlx import mx, to_mx, to_torch
 from fastforks.kernels.graph_mlx import ops
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_vit
 
 if TYPE_CHECKING:
@@ -88,7 +89,7 @@ def _silu(x: mx.array) -> mx.array:
 
 
 def _ln(x: mx.array, wb: _Wb, eps: float) -> mx.array:
-    return mx.fast.layer_norm(x, wb[0], wb[1], eps)
+    return auto_layer_norm(x, wb[0], wb[1], eps)
 
 
 def _heads(t: mx.array, heads: int) -> mx.array:

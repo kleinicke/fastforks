@@ -32,6 +32,7 @@ import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_graph as mg
 from fastforks.shared import mlx_port
 from fastforks.shared.cspnext import mlx_net as cspnext
@@ -277,7 +278,7 @@ class ConvNext:
     def __call__(self, x: mx.array) -> mx.array:
         """`[1, h, w, C]` -> `[1, h, w, out]`."""
         _, h, w, _ = x.shape
-        y = mx.fast.layer_norm(self.dw(x), self.lw, self.lb, 1e-6)
+        y = auto_layer_norm(self.dw(x), self.lw, self.lb, 1e-6)
         y = gelu(mx.addmm(self.b1, y.reshape(h * w, -1), self.w1.T))
         y = mx.addmm(self.b2, y, self.w2.T).reshape(x.shape)
         return self.final(x + y)

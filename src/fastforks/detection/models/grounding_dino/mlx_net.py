@@ -44,6 +44,7 @@ import numpy as np
 from fastforks._core.errors import InputError
 from fastforks._core.mlx import attention, mx
 from fastforks.kernels.graph_mlx import ops
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_port, mlx_swin, mlx_vit
 from fastforks.shared.swin_sr import mlx_net as swin
 
@@ -488,7 +489,7 @@ class Network:
         i, p = mx.array(ids.astype(np.int32)), mx.array(pos.astype(np.int32))
         x = (mx.take(self.word, i, axis=0).astype(f32) + mx.take(self.word_pos, p, axis=0).astype(f32)
              + self.word_type.astype(f32))  # fmt: skip
-        x = mx.fast.layer_norm(x, *(a.astype(f32) for a in self.word_norm), BERT_EPS)
+        x = auto_layer_norm(x, *(a.astype(f32) for a in self.word_norm), BERT_EPS)
         mask = mx.array(att)[None, None]
         heads = self.bert_heads
         for layer in self.bert:
@@ -496,9 +497,9 @@ class Network:
             qkv = _linear(x, w["qkv"]).reshape(1, n, 3, heads, -1).transpose(2, 0, 3, 1, 4)
             d = qkv.shape[-1]
             o = _merge(attention(qkv[0], qkv[1], qkv[2], scale=d**-0.5, mask=mask))
-            x = mx.fast.layer_norm(x + _linear(o, w["o"]), *w["ln1"], BERT_EPS)
+            x = auto_layer_norm(x + _linear(o, w["o"]), *w["ln1"], BERT_EPS)
             h = _linear(mlx_vit.gelu(_linear(x, w["fc1"])), w["fc2"])
-            x = mx.fast.layer_norm(x + h, *w["ln2"], BERT_EPS)
+            x = auto_layer_norm(x + h, *w["ln2"], BERT_EPS)
             mx.eval(x)
         feat = mlx_port.tap("text_projection", _linear(x, _cast(self.text_proj, f32))[None])[0].astype(self.dtype)
         tpos = mx.array(self.text_table[pos]).astype(self.dtype)

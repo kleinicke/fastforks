@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import converted, mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.retrieval._mlx import FP32, PATCH, Trunk, prepare_trunk, to_host
 from fastforks.shared import mlx_vit
 
@@ -119,9 +120,9 @@ class Engine:
             mlx_vit.attention(mx.addmm(p[b + "qkv.bias"], x, p[b + "qkv.weight"]), self.agg_heads),
             p[b + "proj.weight"],
         )
-        x = mx.fast.layer_norm(x + a, p[b + "norm1.weight"], p[b + "norm1.bias"], LN_EPS)
+        x = auto_layer_norm(x + a, p[b + "norm1.weight"], p[b + "norm1.bias"], LN_EPS)
         h = mx.maximum(mx.addmm(p[b + "linear1.bias"], x, p[b + "linear1.weight"]), 0)
-        x = mx.fast.layer_norm(
+        x = auto_layer_norm(
             x + mx.addmm(p[b + "linear2.bias"], h, p[b + "linear2.weight"]),
             p[b + "norm2.weight"],
             p[b + "norm2.bias"],
@@ -136,7 +137,7 @@ class Engine:
         )
         o = mx.fast.scaled_dot_product_attention(q.astype(dt), k, v, scale=d**-0.5)
         o = mx.addmm(p[b + "out.bias"], o.transpose(0, 2, 1, 3).reshape(n, nq, c), p[b + "out.weight"])
-        return mx.fast.layer_norm(o, p[b + "norm_out.weight"], p[b + "norm_out.bias"], LN_EPS), x
+        return auto_layer_norm(o, p[b + "norm_out.weight"], p[b + "norm_out.bias"], LN_EPS), x
 
     def forward(self, x: mx.array) -> mx.array:
         """Normalised `[B, 3, H, W]` -> L2-normalised descriptors `[B, dim]` (float32)."""
@@ -144,7 +145,7 @@ class Engine:
         n, h, w = x.shape[0], x.shape[2] // PATCH, x.shape[3] // PATCH
         f = self.trunk.tokens(x, norm=False)[:, 1:].reshape(n, h, w, -1)
         f = mx.conv2d(f, p["agg.proj.weight"], padding=1) + p["agg.proj.bias"]
-        f = mx.fast.layer_norm(f.reshape(n, h * w, -1), p["agg.norm.weight"], p["agg.norm.bias"], LN_EPS)
+        f = auto_layer_norm(f.reshape(n, h * w, -1), p["agg.norm.weight"], p["agg.norm.bias"], LN_EPS)
         outs = []
         for i in range(self.agg_depth):
             o, f = self._block(i, f)

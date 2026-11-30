@@ -28,6 +28,7 @@ import numpy as np
 
 from fastforks._core.mlx import attention, mx
 from fastforks.kernels.graph_mlx import ops
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_flow as mf
 from fastforks.shared import mlx_graph as mg
 from fastforks.shared import mlx_twins as tw
@@ -119,7 +120,7 @@ def _linear(x: mx.array, wb: tuple[mx.array, mx.array]) -> mx.array:
 
 
 def _ln(x: mx.array, p: tuple[mx.array, mx.array]) -> mx.array:
-    return mx.fast.layer_norm(x, p[0], p[1], 1e-5)
+    return auto_layer_norm(x, p[0], p[1], 1e-5)
 
 
 class _CostEncoder:

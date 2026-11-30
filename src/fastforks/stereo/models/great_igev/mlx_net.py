@@ -28,7 +28,7 @@ from typing import Any
 import numpy as np
 
 from fastforks._core.mlx import attention, mx
-from fastforks.kernels.graph_mlx.ops import depthwise
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm, depthwise
 from fastforks.shared import mlx_port
 from fastforks.shared.igev_blocks import mlx_blocks as bl
 from fastforks.shared.igev_blocks import mlx_stereo
@@ -141,7 +141,7 @@ def _mm(x: mx.array, m: Lin) -> mx.array:
 
 
 def _ln(x: mx.array, n: Norm) -> mx.array:
-    return mx.fast.layer_norm(x, n[0], n[1], n[2])
+    return auto_layer_norm(x, n[0], n[1], n[2])
 
 
 def _silu(x: mx.array) -> mx.array:
@@ -326,7 +326,7 @@ def _vtb_fwd(t: mx.array, feats: mx.array, m: dict[str, Any]) -> mx.array:
     k, v = kv[..., :c], kv[..., c:]
     g = (k @ m["q"]) * m["gamma"]  # [1, H, W, C]
     vo = v @ m["wo"]
-    s = (mx.fast.layer_norm(t.astype(F32), None, None, m["eps"]) * g[:, None]).sum(axis=-1)
+    s = (auto_layer_norm(t.astype(F32), None, None, m["eps"]) * g[:, None]).sum(axis=-1)
     p = _softmax_d(s)
     t = (t.astype(F32) + p[..., None] * vo[:, None] + m["bo"]).astype(dt)
     n, a, b = m["ffn"]

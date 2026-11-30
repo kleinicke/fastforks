@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_conv as mc
 from fastforks.shared.swin_sr import mlx_net as swin
 
@@ -286,7 +287,7 @@ class Program:
             if attrs["begin_norm_axis"] not in (-1, 2):
                 msg = "layer_norm over more than the last axis"
                 raise NotImplementedError(msg)
-            return (lambda x: (mx.fast.layer_norm(x[0], wm, bm, eps), False)), [ins[0]]
+            return (lambda x: (auto_layer_norm(x[0], wm, bm, eps), False)), [ins[0]]
         if name == "matmul":
             tx, ty = attrs["transpose_x"], attrs["transpose_y"]
 

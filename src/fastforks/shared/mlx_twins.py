@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import attention, mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_flow as mf
 
 if TYPE_CHECKING:
@@ -62,7 +63,7 @@ def norm(sd: Mapping[str, Any], name: str, dtype: mx.Dtype) -> tuple[mx.array, m
 
 
 def _ln(x: mx.array, p: tuple[mx.array, mx.array]) -> mx.array:
-    return mx.fast.layer_norm(x, p[0], p[1], EPS)
+    return auto_layer_norm(x, p[0], p[1], EPS)
 
 
 class _Block:

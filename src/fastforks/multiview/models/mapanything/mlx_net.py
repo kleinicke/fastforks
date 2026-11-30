@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_flow as mf
 from fastforks.shared.cspnext.mlx_net import stepped, steps
 from fastforks.shared.depth_anything_v2 import mlx_sd as sdh
@@ -120,11 +121,11 @@ def _blk(w: dict[str, mx.array], x: mx.array) -> mx.array:
     """
     p = "blocks.0."
     dt = w[p + "qkv.weight"].dtype
-    h = mx.fast.layer_norm(x, w[p + "norm1.weight"], w[p + "norm1.bias"], EPS).astype(dt)
+    h = auto_layer_norm(x, w[p + "norm1.weight"], w[p + "norm1.bias"], EPS).astype(dt)
     h = attention(mx.addmm(w[p + "qkv.bias"], h, w[p + "qkv.weight"]), HEADS)
     h = mx.addmm(w[p + "proj.bias"], h, w[p + "proj.weight"]).astype(x.dtype)
     x = x + h * w[p + "ls1"]
-    h = mx.fast.layer_norm(x, w[p + "norm2.weight"], w[p + "norm2.bias"], EPS).astype(dt)
+    h = auto_layer_norm(x, w[p + "norm2.weight"], w[p + "norm2.bias"], EPS).astype(dt)
     x1, x2 = mx.split(mx.addmm(w[p + "w12.bias"], h, w[p + "w12.weight"]), 2, axis=-1)
     h = mx.addmm(w[p + "w3.bias"], x1 * mx.sigmoid(x1) * x2, w[p + "w3.weight"]).astype(x.dtype)
     return x + h * w[p + "ls2"]
@@ -174,7 +175,7 @@ class _Info:
                 mx.eval(prev)
             prev = x
             if i in INTERMEDIATE or i == depth - 1:
-                nm = mx.fast.layer_norm(x, self.norm_w, self.norm_b, EPS)
+                nm = auto_layer_norm(x, self.norm_w, self.norm_b, EPS)
                 pt = nm[0, :-1].reshape(v, n + 1, -1)[:, :n]
                 layers.append(pt if i == depth - 1 else pt.astype(self.dt))
                 if i == depth - 1:
@@ -564,7 +565,7 @@ class MlxMapAnything:
         n = gh * gw
         t, _ = self.enc(self._embed(images, gh, gw))
         cls = t[:, 0].astype(mx.float32)
-        feats = mx.fast.layer_norm(t[:, 1:].astype(mx.float32), self.fusion_w, self.fusion_b, EPS)
+        feats = auto_layer_norm(t[:, 1:].astype(mx.float32), self.fusion_w, self.fusion_b, EPS)
         del t
         mx.async_eval(feats, cls)
         mid, final, scale_tok = self.info(self.info.tokens(feats, cls), v, n)

@@ -33,6 +33,7 @@ import numpy as np
 import torch
 
 from fastforks._core.mlx import convert_cached, mx, to_mx, to_torch
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_vit import Stepped, _putter, gelu, patches, rope_tables, transformer_params
 
 from .mlx_features import _act, _deinterleave, _qk_order, gelu_tanh, quick_gelu
@@ -279,7 +280,7 @@ def _pool(p: dict[str, mx.array], cfg: Config, x: mx.array) -> mx.array:
     q = mx.broadcast_to(p["pool.q"].reshape(1, heads, 1, d), (b, heads, 1, d))
     y = mx.fast.scaled_dot_product_attention(q, kv[0], kv[1], scale=d**-0.5).reshape(b, c)
     y = mx.addmm(p["pool.proj.bias"], y, p["pool.proj.weight"])
-    h = mx.fast.layer_norm(y, p["pool.norm.weight"], p["pool.norm.bias"], cfg.pool_eps)
+    h = auto_layer_norm(y, p["pool.norm.weight"], p["pool.norm.bias"], cfg.pool_eps)
     act = cfg.pool_act
     assert act is not None  # noqa: S101 - set with the attention pool
     h = act(mx.addmm(p["pool.fc1.bias"], h, p["pool.fc1.weight"]))
@@ -289,7 +290,7 @@ def _pool(p: dict[str, mx.array], cfg: Config, x: mx.array) -> mx.array:
 def _head(p: dict[str, mx.array], cfg: Config, t: mx.array) -> mx.array:
     """Tokens after the blocks -> logits (or the pooled features without a head), in the run dtype."""
     if cfg.norm_eps is not None:
-        t = mx.fast.layer_norm(t, p["norm.weight"], p["norm.bias"], cfg.norm_eps)
+        t = auto_layer_norm(t, p["norm.weight"], p["norm.bias"], cfg.norm_eps)
     if cfg.pool == "map":
         x = _pool(p, cfg, t if cfg.pool_prefix else t[:, cfg.prefix :])
     elif cfg.pool == "avg":
@@ -297,7 +298,7 @@ def _head(p: dict[str, mx.array], cfg: Config, t: mx.array) -> mx.array:
     else:
         x = t[:, 0]
     if cfg.fc_norm_eps is not None:
-        x = mx.fast.layer_norm(x, p["fc_norm.weight"], p["fc_norm.bias"], cfg.fc_norm_eps)
+        x = auto_layer_norm(x, p["fc_norm.weight"], p["fc_norm.bias"], cfg.fc_norm_eps)
     return mx.addmm(p["head.bias"], x, p["head.weight"]) if "head.weight" in p else x
 
 
@@ -330,7 +331,7 @@ class Network:
         if cfg.prefix:
             t = mx.concatenate([mx.broadcast_to(table[:1], (x.shape[0], 1, t.shape[-1])), t], axis=1)
         if cfg.pre_eps is not None:
-            t = mx.fast.layer_norm(t, p["norm_pre.weight"], p["norm_pre.bias"], cfg.pre_eps)
+            t = auto_layer_norm(t, p["norm_pre.weight"], p["norm_pre.bias"], cfg.pre_eps)
         return t
 
     def forward(self, x: mx.array, *rope: mx.array) -> mx.array:

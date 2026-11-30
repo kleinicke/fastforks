@@ -23,6 +23,7 @@ import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_graph as mg
 from fastforks.shared.mlx_seg import resize
 
@@ -289,7 +290,7 @@ class Engine:
                 x = _block(p, f"b{i}.{j}.", x)
                 if i < len(DEPTHS) - 1:  # the widest maps: one block in flight
                     mx.eval(x)
-            x = mx.fast.layer_norm(x.astype(mx.float32), p[f"norm{i}.weight"], p[f"norm{i}.bias"], LN_EPS).astype(dtype)
+            x = auto_layer_norm(x.astype(mx.float32), p[f"norm{i}.weight"], p[f"norm{i}.bias"], LN_EPS).astype(dtype)
             feats.append(x)  # the stage's normed map also feeds the next stage
         size = feats[0].shape[1:3]
         cat = mx.concatenate([feats[0]] + [resize(f, size) for f in feats[1:]], axis=-1)

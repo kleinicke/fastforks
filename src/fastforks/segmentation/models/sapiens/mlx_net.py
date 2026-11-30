@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastforks._core.mlx import metal_kernel, mx
 from fastforks.kernels.graph_mlx import ops
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_vit
 
 from .net import IN_EPS, LN_EPS, PATCH
@@ -155,7 +156,7 @@ class MlxSapiens:
             t = mlx_vit.patches(x.astype(dt), PATCH) @ p["patch.weight"] + p["pos"]
             for i in range(depth):
                 t = mlx_vit.block(p, i, t, heads, LN_EPS)
-            return mx.fast.layer_norm(t, p["norm.weight"], p["norm.bias"], LN_EPS)
+            return auto_layer_norm(t, p["norm.weight"], p["norm.bias"], LN_EPS)
 
         self._tokens = mx.compile(tokens)
 

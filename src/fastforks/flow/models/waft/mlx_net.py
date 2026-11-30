@@ -26,6 +26,7 @@ import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_flow as mf
 from fastforks.shared.cspnext.mlx_net import stepped, steps
 from fastforks.shared.depth_anything_v2 import mlx_net as da2
@@ -217,7 +218,7 @@ class MlxWAFT:
         """The DPT head's 32 features at the image size and the encoder input `cat[features, image]`."""
         p, (_, h, w, _) = self.da, img.shape
         h0, w0 = h // DA_PATCH, w // DA_PATCH
-        feats = [mx.fast.layer_norm(t[:, 1:], p["norm.weight"], p["norm.bias"], EPS) for t in hs]
+        feats = [auto_layer_norm(t[:, 1:], p["norm.weight"], p["norm.bias"], EPS) for t in hs]
         path = sdh.fusion(self.da_head, feats, h0, w0)
         out = sdh.bilinear(da2._conv(self.da_head, "head.out1", path), h, w, align=True)  # noqa: SLF001
         return [out, mx.concatenate([out, img.astype(out.dtype)], axis=-1)]

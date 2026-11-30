@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_flow as mf
 from fastforks.shared.cspnext.mlx_net import steps
 
@@ -204,7 +205,7 @@ def _layer_norm(sd: Mapping[str, Any], p: str, dt: mx.Dtype) -> Callable[[mx.arr
     c = int(sd[f"{p}.weight"].shape[0])
     w = mf.put((c,), dt, lambda: mf.np64(sd[f"{p}.weight"]))
     b = mf.put((c,), dt, lambda: mf.np64(sd[f"{p}.bias"]))
-    return lambda x: mx.fast.layer_norm(x, w, b, 1e-6)
+    return lambda x: auto_layer_norm(x, w, b, 1e-6)
 
 
 def _convnext(sd: Mapping[str, Any], dt: mx.Dtype) -> list[Callable[[mx.array], mx.array]]:

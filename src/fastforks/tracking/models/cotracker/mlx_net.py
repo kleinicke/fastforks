@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import attention, mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -229,7 +230,7 @@ def _gelu_tanh(y: mx.array) -> mx.array:
 def _inorm(x: mx.array) -> mx.array:
     """Instance norm (no affine, eps 1e-5) of `[N, H, W, C]`: a LayerNorm over each channel's pixels."""
     n, h, w, c = x.shape
-    y = mx.fast.layer_norm(x.transpose(0, 3, 1, 2).reshape(n, c, h * w), None, None, 1e-5)
+    y = auto_layer_norm(x.transpose(0, 3, 1, 2).reshape(n, c, h * w), None, None, 1e-5)
     return y.reshape(n, c, h, w).transpose(0, 2, 3, 1)
 
 
@@ -468,7 +469,7 @@ class MlxCotracker:
 
     @staticmethod
     def _ln(x: mx.array, g: mx.array | None = None, b: mx.array | None = None, eps: float = 1e-6) -> mx.array:
-        return mx.fast.layer_norm(x, g, b, eps)
+        return auto_layer_norm(x, g, b, eps)
 
     def _mha(self, q: mx.array, k: mx.array, v: mx.array, name: str, x: mx.array) -> mx.array:
         """Attention of `q` `[B, Lq, C]` over `k`, `v` `[B, Lk, C]` (8 heads), its output layer, the residual on `x`."""

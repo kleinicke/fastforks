@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import attention, mx, tuning
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_vit import rotate
 
 from .net import EPS, FREQ, GRID, HEAD, LN_EPS, PATCH, THETA, Config, _half_perm
@@ -226,7 +227,7 @@ class Engine:
     def condition(self, hidden: list[mx.array], ln: tuple[mx.array, mx.array], h: int, w: int) -> mx.array:
         """The encoder's 4 hidden states (float32 `[B, n, Ce]`) -> the per-image token constant `[B, N, C]` float32."""
         n = h * w
-        y = [mx.fast.layer_norm(s[:, s.shape[1] - n :], ln[0], ln[1], LN_EPS) for s in hidden]
+        y = [auto_layer_norm(s[:, s.shape[1] - n :], ln[0], ln[1], LN_EPS) for s in hidden]
         y = mx.concatenate(y, axis=-1).astype(self.dtype)
         return (y @ self.p["wy"]).astype(mx.float32) + self.table(h, w)[2]
 

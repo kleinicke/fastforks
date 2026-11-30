@@ -33,6 +33,7 @@ import numpy as np
 
 from fastforks._core.mlx import attention, mx, to_mx, to_torch
 from fastforks._core.patch import base_type
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_port
 from fastforks.shared.mlx_vit import gelu
 
@@ -100,7 +101,7 @@ def linear(layer: Any, dtype: mx.Dtype = F32) -> Callable[[mx.array], mx.array]:
 def layer_norm(norm: Any, dtype: mx.Dtype = F32) -> Callable[[mx.array], mx.array]:
     """A `LayerNorm` (or SAM's `LayerNorm2d`, channels last here) over the last axis."""
     g, b, eps = arr(norm.weight, dtype), arr(norm.bias, dtype), float(norm.eps)
-    return lambda x: mx.fast.layer_norm(x, g, b, eps)
+    return lambda x: auto_layer_norm(x, g, b, eps)
 
 
 def _is(module: Any, name: str) -> bool:

@@ -27,6 +27,7 @@ import numpy as np
 import torch
 
 from fastforks._core.mlx import converted, mx, to_mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_vit import blocks, patches, rope_tables
 
 from .net import CONFIGS, PATCH, REGISTERS, Config, rope_table
@@ -99,7 +100,7 @@ def forward(  # noqa: PLR0913, PLR0917 - the network's pieces
     t = patches(x.astype(prefix.dtype), PATCH) @ p["patch.weight"] + p["patch.bias"]
     t = mx.concatenate([mx.broadcast_to(prefix, (x.shape[0], *prefix.shape)), t], axis=1)
     t, hs = blocks(p, cfg.num_layers, cfg.num_heads, eps, t, layers, (cos, sin), bounded=True)
-    last = mx.fast.layer_norm(t, p["norm.weight"], p["norm.bias"], eps)
+    last = auto_layer_norm(t, p["norm.weight"], p["norm.bias"], eps)
     return (last.astype(mx.float32), *(h.astype(mx.float32) * scale for h in hs))
 
 

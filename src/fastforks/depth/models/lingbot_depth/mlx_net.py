@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_vit import EPS, PATCH, blocks, depth_of, dinov2_params, dinov2_table, patches
 
 if TYPE_CHECKING:
@@ -259,7 +260,7 @@ def encode(p: dict[str, mx.array], t: mx.array, n: int) -> mx.array:
     tokens only; the sum with the normalised class token happens in float32, as upstream's autocast.
     """
     t, _ = blocks(p, depth_of(p), HEADS, EPS, t, (), bounded=True)
-    t = mx.fast.layer_norm(t[:, : n + 1], p["norm.weight"], p["norm.bias"], EPS)
+    t = auto_layer_norm(t[:, : n + 1], p["norm.weight"], p["norm.bias"], EPS)
     f = mx.addmm(p["proj.bias"], t[:, 1:].astype(p["proj.weight"].dtype), p["proj.weight"])
     return (f.astype(mx.float32) + t[:, :1]).astype(p["proj.weight"].dtype)
 

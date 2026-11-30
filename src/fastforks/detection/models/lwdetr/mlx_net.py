@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import mx, to_mx, to_torch
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_vit
 from fastforks.shared.rfdetr.mlx_net import MlxRFDETR
 
@@ -306,7 +307,7 @@ class MlxLWDETR(MlxRFDETR):
         for c1, c2 in p["m"]:
             ys.append(_silu(_conv(_silu(_conv(ys[-1], c1)), c2)))
         y = _silu(_conv(mx.concatenate(ys, axis=-1), p["cv2"]))
-        return mx.fast.layer_norm(y, p["norm"][0], p["norm"][1], _EPS_VIT)
+        return auto_layer_norm(y, p["norm"][0], p["norm"][1], _EPS_VIT)
 
 
 def _mlp_heads(x: mx.array, layers: Sequence[_Wb]) -> mx.array:

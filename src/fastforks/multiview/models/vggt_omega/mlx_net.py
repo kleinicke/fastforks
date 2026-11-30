@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_flow as mf
 from fastforks.shared.cspnext.mlx_net import stepped, steps
 from fastforks.shared.depth_anything_v2 import mlx_sd as sdh
@@ -112,11 +113,11 @@ def _blk(w: dict[str, mx.array], x: mx.array, rope: tuple[mx.array, mx.array] | 
     p = "blocks.0."
     dt = w[p + "qkv.weight"].dtype
     norm = (w[p + "qk_norm.weight"], w[p + "qk_norm.bias"]) if p + "qk_norm.weight" in w else None
-    h = mx.fast.layer_norm(x, w[p + "norm1.weight"], w[p + "norm1.bias"], EPS).astype(dt)
+    h = auto_layer_norm(x, w[p + "norm1.weight"], w[p + "norm1.bias"], EPS).astype(dt)
     h = attention(mx.addmm(w[p + "qkv.bias"], h, w[p + "qkv.weight"]), HEADS, rope, norm)
     h = mx.addmm(w[p + "proj.bias"], h, w[p + "proj.weight"]).astype(mx.float32)
     x = x + (h * w[p + "ls1"] if p + "ls1" in w else h)
-    h = mx.fast.layer_norm(x, w[p + "norm2.weight"], w[p + "norm2.bias"], EPS).astype(dt)
+    h = auto_layer_norm(x, w[p + "norm2.weight"], w[p + "norm2.bias"], EPS).astype(dt)
     h = mx.addmm(w[p + "fc2.bias"], gelu(mx.addmm(w[p + "fc1.bias"], h, w[p + "fc1.weight"])), w[p + "fc2.weight"])
     h = h.astype(mx.float32)
     return x + (h * w[p + "ls2"] if p + "ls2" in w else h)
@@ -262,7 +263,7 @@ class _Dense:
 
     def norm(self, t: mx.array) -> mx.array:
         """The layer norm of a layer's tokens, in the run dtype."""
-        return mx.fast.layer_norm(t, self.nw, self.nb, EPS).astype(self.nw.dtype)
+        return auto_layer_norm(t, self.nw, self.nb, EPS).astype(self.nw.dtype)
 
     def _maps(self, toks: list[mx.array], pos: list[tuple[mx.array, mx.array]]) -> list[mx.array]:
         """The 4 layers' patch tokens `[S, h0 w0, 2 C]` -> their resized maps through `layer<i>_rn`."""
@@ -341,9 +342,9 @@ class _Camera:
         """`[S, 17, 2 C]` -> `pose_enc` `[S, 9]`: translation, quaternion, field of view (ReLU + 0.01)."""
         n = self.norms
         s = tokens.shape[0]
-        tok = mx.fast.layer_norm(tokens.astype(mx.float32), n["token_norm.weight"], n["token_norm.bias"], EPS)
+        tok = auto_layer_norm(tokens.astype(mx.float32), n["token_norm.weight"], n["token_norm.bias"], EPS)
         x = self.steps(tok.reshape(1, s * SPECIAL, -1))
-        h = mx.fast.layer_norm(x.reshape(s, SPECIAL, -1)[:, 0], n["trunk_norm.weight"], n["trunk_norm.bias"], EPS)
+        h = auto_layer_norm(x.reshape(s, SPECIAL, -1)[:, 0], n["trunk_norm.weight"], n["trunk_norm.bias"], EPS)
         raw = mx.addmm(self.fc2[1], mf.gelu(mx.addmm(self.fc1[1], h, self.fc1[0])), self.fc2[0])
         return mx.concatenate([raw[:, :7], mf.relu(raw[:, 7:]) + 0.01], axis=-1)
 
@@ -502,7 +503,7 @@ class MlxVggtOmega:
     def _tokens(self, t: mx.array) -> mx.array:
         """The final norm on the trunk's patch tokens, the aggregator's special tokens before them: `[S, 17 + N, C]`."""
         s = t.shape[0]
-        pt = mx.fast.layer_norm(t[:, 1 + STORAGE :], self.norm_w, self.norm_b, EPS)
+        pt = auto_layer_norm(t[:, 1 + STORAGE :], self.norm_w, self.norm_b, EPS)
         sp = self.special.astype(pt.dtype)
         sp = mx.concatenate([sp[:1], mx.broadcast_to(sp[1:], (s - 1, *sp.shape[1:]))]) if s > 1 else sp[:1]
         return mx.concatenate([sp, pt], axis=1)

@@ -23,6 +23,7 @@ import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_seg, mlx_vit
 from fastforks.shared.swin_sr import mlx_net as swin
 
@@ -170,7 +171,7 @@ class Network:
             if prev is not None:
                 mx.eval(prev)
             prev = t
-        t = mx.fast.layer_norm(t, *self.norm, self.eps)
+        t = auto_layer_norm(t, *self.norm, self.eps)
         q = t[:, : self.nq]
         y = t[:, self.nq + self.prefix :].reshape(b, gh, gw, c)
         for w1, b1, w2, lw, lb in self.up:  # 2 x 2 stride 2 transposed conv as a GEMM, GELU, depthwise 3 x 3, LN
@@ -178,7 +179,7 @@ class Network:
             y = mx.addmm(b1, y.reshape(-1, c), w1).reshape(n, h, w, 2, 2, c).transpose(0, 1, 3, 2, 4, 5)
             y = mlx_vit.gelu(y.reshape(n, 2 * h, 2 * w, c))
             y = ops.depthwise(y, w2, self.zero, (1, 1), (1, 1), (1, 1))
-            y = mx.fast.layer_norm(y, lw, lb, self.ln2d_eps)
+            y = auto_layer_norm(y, lw, lb, self.ln2d_eps)
         (w1, b1), (w2, b2), (w3, b3) = self.mask_head
         m = swin.dense(mlx_vit.gelu(swin.dense(mlx_vit.gelu(swin.dense(q, w1, b1)), w2, b2)), w3, b3)
         h4, w4 = y.shape[1:3]

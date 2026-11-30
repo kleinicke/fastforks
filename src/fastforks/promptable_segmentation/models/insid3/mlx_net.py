@@ -24,6 +24,7 @@ import numpy as np
 
 from fastforks._core.mlx import mx, to_mx, to_torch
 from fastforks.features.models.dinov3 import mlx_net as dino
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_resize, mlx_vit
 
 if TYPE_CHECKING:
@@ -90,7 +91,7 @@ class MlxInsid3:
         for w in self.steps.weights:
             t = self.steps.fn(t, w, *rope)
             mx.eval(t)
-        return mx.fast.layer_norm(t, p["norm.weight"], p["norm.bias"], eps).astype(mx.float32)
+        return auto_layer_norm(t, p["norm.weight"], p["norm.bias"], eps).astype(mx.float32)
 
     def embed(self, image: torch.Tensor) -> torch.Tensor:
         """`[B, 3, H, W]` in `[0, 1]` -> the unit patch features `[B, C, h, w]` (float32 CPU tensor)."""

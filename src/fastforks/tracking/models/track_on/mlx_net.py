@@ -26,6 +26,7 @@ import numpy as np
 
 from fastforks._core.mlx import attention, mx
 from fastforks.kernels.graph_mlx import ops
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_vit
 
 if TYPE_CHECKING:
@@ -364,7 +365,7 @@ def _msda_prep(heads: int, levels: int, points: int) -> Callable[..., tuple[mx.a
 @mx.compile
 def _post_norm(x: mx.array, y: mx.array, g: mx.array, b: mx.array, dup: mx.array) -> mx.array:
     """`LayerNorm(x * dup + y)` in float32 (`dup` 1 or 2: the deformable blocks add the query twice)."""
-    return mx.fast.layer_norm(x * dup + y.astype(mx.float32), g, b, 1e-5)
+    return auto_layer_norm(x * dup + y.astype(mx.float32), g, b, 1e-5)
 
 
 @mx.compile
@@ -385,9 +386,9 @@ def _block_tail(  # noqa: PLR0913, PLR0917 - the block's weights
 ) -> mx.array:
     """The post-norm block after the attention / deformable sampling `o`: projection, residual, norm, ReLU MLP."""
     dt = wo.dtype
-    h = mx.fast.layer_norm(x * dup + mx.addmm(bo, o.astype(dt), wo).astype(mx.float32), g1, b1, 1e-5)
+    h = auto_layer_norm(x * dup + mx.addmm(bo, o.astype(dt), wo).astype(mx.float32), g1, b1, 1e-5)
     f = mx.addmm(bd, mx.maximum(mx.addmm(bu, h.astype(dt), wu), 0), wd)
-    return mx.fast.layer_norm(h + f.astype(mx.float32), g2, b2, 1e-5)
+    return auto_layer_norm(h + f.astype(mx.float32), g2, b2, 1e-5)
 
 
 @mx.compile
@@ -514,7 +515,7 @@ class MlxTrackOn:
         return ops.msda(v, loc, w, shapes)
 
     def _ln(self, x: mx.array, name: str, eps: float) -> mx.array:
-        return mx.fast.layer_norm(x, self.a[f"{name}.g"], self.a[f"{name}.b"], eps)
+        return auto_layer_norm(x, self.a[f"{name}.g"], self.a[f"{name}.b"], eps)
 
     def _inject(self, k: int, xp: mx.array, c: mx.array) -> mx.array:
         a, p = self.a, f"i{k}.inj"

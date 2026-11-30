@@ -24,7 +24,7 @@ from typing import Any
 import numpy as np
 
 from fastforks._core.mlx import metal_kernel, mx
-from fastforks.kernels.graph_mlx.ops import _ERF4
+from fastforks.kernels.graph_mlx.ops import _ERF4, auto_layer_norm
 from fastforks.shared.mlx_graph import conv1x1, conv1x1_ok
 from fastforks.shared.mlx_seg import resize
 
@@ -375,7 +375,7 @@ class MlxSegNeXt:
     def _stage_norm(self, x: mx.array, wbe: tuple[mx.array, mx.array, float]) -> mx.array:
         """A stage's closing layer norm (float32)."""
         w, b, eps = wbe
-        return mx.fast.layer_norm(x.astype(mx.float32), w, b, eps).astype(self.dtype)
+        return auto_layer_norm(x.astype(mx.float32), w, b, eps).astype(self.dtype)
 
     def _decode(self, feats: list[mx.array]) -> mx.array:
         """The decode head on the four stages' maps, in three compiled parts, each evaluated before the next.

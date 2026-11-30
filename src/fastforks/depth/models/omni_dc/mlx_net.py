@@ -37,6 +37,7 @@ import numpy as np
 
 from fastforks._core.mlx import attention, metal_kernel, mx, tuning
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.depth_anything_v2 import mlx_net as dav2
 
 if TYPE_CHECKING:
@@ -451,7 +452,7 @@ def _resblock(p: dict[str, mx.array], k: str, x: mx.array, stride: int = 1) -> m
 
 
 def _layer_norm(p: dict[str, mx.array], k: str, x: mx.array, eps: float) -> mx.array:
-    return mx.fast.layer_norm(x, p[k + ".weight"], p[k + ".bias"], eps)
+    return auto_layer_norm(x, p[k + ".weight"], p[k + ".bias"], eps)
 
 
 def _linear(p: dict[str, mx.array], k: str, x: mx.array) -> mx.array:

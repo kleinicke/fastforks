@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 
 if TYPE_CHECKING:
     from .net.lightglue import LightGlue
@@ -48,7 +49,7 @@ class _Ffn:
         )
 
     def __call__(self, x: mx.array, message: mx.array) -> mx.array:
-        y = mx.fast.layer_norm(self.fc1(mx.concatenate([x, message], axis=-1)), self.g, self.b, self.eps)
+        y = auto_layer_norm(self.fc1(mx.concatenate([x, message], axis=-1)), self.g, self.b, self.eps)
         return x + self.fc2(y * (0.5 + 0.5 * mx.erf(y * 0.7071067811865476)))  # exact GELU
 
 

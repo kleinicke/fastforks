@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import attention, mx
-from fastforks.kernels.graph_mlx.ops import channel_stats, grid_sample
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm, channel_stats, grid_sample
 from fastforks.shared import mlx_resize
 
 if TYPE_CHECKING:
@@ -416,12 +416,12 @@ class MlxLocoTrack:
         h = h.reshape(n, t, -1)
         for k in range(LAYERS):
             p = f"mix.{k}"
-            y = mx.fast.layer_norm(h, a[f"{p}.ln1.g"], a[f"{p}.ln1.b"], 1e-5).astype(self.dt)
+            y = auto_layer_norm(h, a[f"{p}.ln1.g"], a[f"{p}.ln1.b"], 1e-5).astype(self.dt)
             h = h + self._attention(y, k).astype(mx.float32).reshape(n, t, -1)
-            y = mx.fast.layer_norm(h, a[f"{p}.ln2.g"], a[f"{p}.ln2.b"], 1e-5).astype(self.dt).reshape(n * t, -1)
+            y = auto_layer_norm(h, a[f"{p}.ln2.g"], a[f"{p}.ln2.b"], 1e-5).astype(self.dt).reshape(n * t, -1)
             y = _gelu(mx.addmm(a[f"{p}.up.b"], y, a[f"{p}.up.w"]))
             h = h + mx.addmm(a[f"{p}.down.b"], y, a[f"{p}.down.w"]).astype(mx.float32).reshape(n, t, -1)
-        h = mx.fast.layer_norm(h, a["mix.ln.g"], a["mix.ln.b"], 1e-5).astype(self.dt)
+        h = auto_layer_norm(h, a["mix.ln.g"], a["mix.ln.b"], 1e-5).astype(self.dt)
         return mx.addmm(a["mix.out.b"], h.reshape(n * t, -1), a["mix.out.w"]).astype(mx.float32).reshape(n, t, -1)
 
     def _refine(

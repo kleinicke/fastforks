@@ -29,7 +29,7 @@ import numpy as np
 
 from fastforks._core.mlx import metal_kernel, mx
 from fastforks.kernels.graph_mlx import ops
-from fastforks.kernels.graph_mlx.ops import bilinear_nhwc
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm, bilinear_nhwc
 from fastforks.shared.depth_anything_v2 import mlx_net as dav2
 from fastforks.shared.igev_blocks import mlx_blocks as bl
 from fastforks.shared.igev_blocks.mlx_blocks import Weights
@@ -372,7 +372,7 @@ class MlxWaft:
         t = pt @ self.p["patch.weight"] + table[1:]
         t = mx.concatenate([mx.broadcast_to(table[:1], (n, 1, t.shape[-1])), t], axis=1)
         _, hs = self.trunk(t, layers=TAPS)
-        return [mx.fast.layer_norm(h_, self.p["norm.weight"], self.p["norm.bias"], VIT_EPS)[:, 1:] for h_ in hs]
+        return [auto_layer_norm(h_, self.p["norm.weight"], self.p["norm.bias"], VIT_EPS)[:, 1:] for h_ in hs]
 
     def _encode(self, feats: list[mx.array], h: int, w: int) -> tuple[mx.array, mx.array]:
         """The taps `[2, h w, C]` -> the two images' features `[2, 8 h, 8 w, E]` and the hidden map `[1, ., ., E]`."""

@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import attention, mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_stereo
 from fastforks.shared.mlx_seg import resize
 from fastforks.shared.mlx_stereo import Weights
@@ -212,7 +213,7 @@ def _op(x: mx.array, c: Op) -> mx.array:
 
 def _norm(x: mx.array) -> mx.array:
     """`LayerNorm(elementwise_affine=False)`."""
-    return mx.fast.layer_norm(x, None, None, 1e-5)
+    return auto_layer_norm(x, None, None, 1e-5)
 
 
 def _mlp(x: mx.array, ffn: tuple[Lin, Lin]) -> mx.array:
@@ -524,7 +525,7 @@ class MlxS2M2:
         """`DispInit`: disparity, confidence, occlusion `[1, h, w, 1]` (float32) and the correlation `[h, w, w]`."""
         w = feat.shape[2]
         weight, bias, eps = self.ln
-        f = mx.fast.layer_norm(feat, weight, bias, eps)
+        f = auto_layer_norm(feat, weight, bias, eps)
         cv = mx.matmul(f[0], f[1].transpose(0, 2, 1))  # [h, w(i), w(j)] of the left / right features
         f32 = mx.float32
         s = cv.astype(f32)

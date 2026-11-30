@@ -31,6 +31,7 @@ import numpy as np
 import torch
 
 from fastforks._core.mlx import mx, to_mx, tuning
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.depth_anything_v2.mlx_net import _conv
 from fastforks.shared.mlx_vit import blocks, dinov2_params, patches
 
@@ -155,7 +156,7 @@ def _embedded(p: dict[str, mx.array], cols: mx.array) -> mx.array:
 def _vit(p: dict[str, mx.array], cols: mx.array) -> mx.array:
     """Patch rows `[1, 576, 768]` of the 384x384 image -> normalised patch tokens `[1, 24, 24, C]`."""
     t, _ = blocks(p, DEPTH, HEADS, EPS, _embedded(p, cols @ p["patch.weight"]), ())
-    t = mx.fast.layer_norm(t[:, 1:], p["norm.weight"], p["norm.bias"], EPS)
+    t = auto_layer_norm(t[:, 1:], p["norm.weight"], p["norm.bias"], EPS)
     return t.reshape(1, GRID, GRID, -1)
 
 
@@ -176,7 +177,7 @@ def encode(p: dict[str, dict[str, mx.array]], index: tuple[mx.array, ...], x: mx
     t, lat = blocks(pp, DEPTH, HEADS, EPS, _embedded(pp, e[tok]), tuple(i + 1 for i in HOOKS))
     c = t.shape[-1]
     rows = t.reshape(-1, c)
-    f0, f1, f2 = (mx.fast.layer_norm(rows[m][None], pp["norm.weight"], pp["norm.bias"], EPS) for m in (m0, m1, m2))
+    f0, f1, f2 = (auto_layer_norm(rows[m][None], pp["norm.weight"], pp["norm.bias"], EPS) for m in (m0, m1, m2))
     lat0, lat1 = (h.reshape(-1, c)[m0][None] for h in lat)
     g = _vit(p["image"], cols[2])
     low = mx.addmm(q["enc.low.bias"], f2, q["enc.low.patch"]) + g @ q["enc.low.image"]

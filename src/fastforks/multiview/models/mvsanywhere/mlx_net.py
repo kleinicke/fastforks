@@ -44,6 +44,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import metal_kernel, mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_flow as mf
 from fastforks.shared.cspnext.mlx_net import stepped, steps
 from fastforks.shared.depth_anything_v2 import mlx_sd as sdh
@@ -597,7 +598,7 @@ class MlxMvsAnywhere:
         t = patches(x.transpose(0, 3, 1, 2).astype(self.dtype), PATCH) @ self.vit["patch.weight"] + table[1:]
         t = mx.concatenate([table[None, :1], t], axis=1)
         _, hs = self.vit_blocks(t, None, layers=IMG_LAYERS)
-        out = [mx.fast.layer_norm(t, self.vit["norm.weight"], self.vit["norm.bias"], VIT_EPS) for t in hs]
+        out = [auto_layer_norm(t, self.vit["norm.weight"], self.vit["norm.bias"], VIT_EPS) for t in hs]
         mx.eval(out)
         return out
 

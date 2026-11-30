@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import attention, mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_resize
 
 if TYPE_CHECKING:
@@ -301,12 +302,12 @@ class MlxTapnext:
         h = mx.fast.rms_norm(x, a[f"{p}.rn2"], 1e-6).astype(dt)
         x = _add(x, mx.addmm(a[f"{p}.down.b"], _geglu(mx.addmm(a[f"{p}.up.b"], h, a[f"{p}.up.w"])), a[f"{p}.down.w"]))
         # the ViT layer over the frame's tokens
-        h = mx.fast.layer_norm(x, a[f"{p}.ln1.g"], a[f"{p}.ln1.b"], 1e-6).astype(dt)
+        h = auto_layer_norm(x, a[f"{p}.ln1.g"], a[f"{p}.ln1.b"], 1e-6).astype(dt)
         qkv = mx.addmm(a[f"{p}.qkv.b"], h, a[f"{p}.qkv.w"])
         q, kk, v = (z.reshape(n, HEADS, -1).transpose(1, 0, 2)[None] for z in mx.split(qkv, 3, -1))
         o = attention(q, kk, v, scale=(WIDTH // HEADS) ** -0.5)[0].transpose(1, 0, 2).reshape(n, WIDTH)
         x = _add(x, mx.addmm(a[f"{p}.proj.b"], o, a[f"{p}.proj.w"]))
-        h = mx.fast.layer_norm(x, a[f"{p}.ln2.g"], a[f"{p}.ln2.b"], 1e-6).astype(dt)
+        h = auto_layer_norm(x, a[f"{p}.ln2.g"], a[f"{p}.ln2.b"], 1e-6).astype(dt)
         x = _add(x, mx.addmm(a[f"{p}.fc2.b"], _gelu(mx.addmm(a[f"{p}.fc1.b"], h, a[f"{p}.fc1.w"])), a[f"{p}.fc2.w"]))
         return x, (hidden, hist)
 
@@ -314,7 +315,7 @@ class MlxTapnext:
         a = self.a
         for j in (0, 3):
             x = mx.addmm(a[f"head.{name}.{j}.b"], x, a[f"head.{name}.{j}.w"])
-            x = _gelu(mx.fast.layer_norm(x, a[f"head.{name}.{j + 1}.g"], a[f"head.{name}.{j + 1}.b"], 1e-5))
+            x = _gelu(auto_layer_norm(x, a[f"head.{name}.{j + 1}.g"], a[f"head.{name}.{j + 1}.b"], 1e-5))
         return mx.addmm(a[f"head.{name}.6.b"], x, a[f"head.{name}.6.w"])
 
     def step(
@@ -335,7 +336,7 @@ class MlxTapnext:
         for k in range(DEPTH):
             x, s = self._block(x, k, state[k], first=first)
             new.append(s)
-        p = mx.fast.layer_norm(x[GRID * GRID :], a["enc.ln.g"], a["enc.ln.b"], 1e-5)
+        p = auto_layer_norm(x[GRID * GRID :], a["enc.ln.g"], a["enc.ln.b"], 1e-5)
         return _soft_argmax(self._head("coo", p)), self._head("vis", p)[:, 0], new
 
     # ---- the online pass

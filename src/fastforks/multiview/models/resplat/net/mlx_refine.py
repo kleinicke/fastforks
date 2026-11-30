@@ -24,6 +24,7 @@ Precision: the renderer, the Gaussian state and the updates are float32; the net
 from __future__ import annotations
 
 import math
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -528,7 +529,7 @@ def _norm(sd: Mapping[str, Any], name: str) -> tuple[mx.array, mx.array, float]:
 def _ln(norm: tuple[mx.array, mx.array, float], x: mx.array) -> mx.array:
     """LayerNorm with float32 statistics and affine, cast back to `x`'s dtype."""
     w, b, eps = norm
-    return mx.fast.layer_norm(x.astype(F32), w, b, eps).astype(x.dtype)
+    return auto_layer_norm(x.astype(F32), w, b, eps).astype(x.dtype)
 
 
 def _folded_bn(sd: Mapping[str, Any], name: str, dt: mx.Dtype) -> tuple[mx.array, mx.array]:

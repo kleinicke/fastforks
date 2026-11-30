@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import converted, mx, to_mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_vit import gelu
 
 from .net import DEPTH, HEADS, NECK, NOUT, PATCH, TILE, TOKENS
@@ -94,7 +95,7 @@ def _block(p: dict[str, mx.array], i: int, x: mx.array) -> mx.array:
     b = f"blocks.{i}."
     n, d = x.shape[0], DIM // HEADS
     dt = p[b + "qkv.weight"].dtype
-    h = mx.fast.layer_norm(x, p[b + "norm1.weight"], p[b + "norm1.bias"], EPS).astype(dt)
+    h = auto_layer_norm(x, p[b + "norm1.weight"], p[b + "norm1.bias"], EPS).astype(dt)
     qkv = mx.split(mx.addmm(p[b + "qkv.bias"], h, p[b + "qkv.weight"]), 3, -1)
     q, k, v = (a.reshape(n, TOKENS, TOKENS, HEADS, d) for a in qkv)
     rel_h = mx.einsum("bhwnc,hkc->bnhwk", q, p[b + "rel_h"]).reshape(n, HEADS, TOKENS * TOKENS, TOKENS)
@@ -107,7 +108,7 @@ def _block(p: dict[str, mx.array], i: int, x: mx.array) -> mx.array:
     o = mx.fast.scaled_dot_product_attention(qa, ka, va, scale=1.0)[..., :d]
     o = o.transpose(0, 2, 1, 3).reshape(n, TOKENS * TOKENS, DIM)
     x = x + mx.addmm(p[b + "proj.bias"], o, p[b + "proj.weight"])
-    h = mx.fast.layer_norm(x, p[b + "norm2.weight"], p[b + "norm2.bias"], EPS).astype(dt)
+    h = auto_layer_norm(x, p[b + "norm2.weight"], p[b + "norm2.bias"], EPS).astype(dt)
     h = gelu(mx.addmm(p[b + "fc1.bias"], h, p[b + "fc1.weight"]))
     return x + mx.addmm(p[b + "fc2.bias"], h, p[b + "fc2.weight"])
 
@@ -126,9 +127,9 @@ def forward(p: dict[str, mx.array], x: mx.array) -> mx.array:
             mx.eval(prev)
         prev = t
     y = (t @ p["neck.conv1"]).astype(mx.float32)
-    y = mx.fast.layer_norm(y, p["neck.ln1.weight"], p["neck.ln1.bias"], EPS)
+    y = auto_layer_norm(y, p["neck.ln1.weight"], p["neck.ln1.bias"], EPS)
     y = mx.conv2d(y.reshape(n, TOKENS, TOKENS, NECK).astype(p["neck.conv2"].dtype), p["neck.conv2"], padding=1)
-    y = mx.fast.layer_norm(y.astype(mx.float32), p["neck.ln2.weight"], p["neck.ln2.bias"], EPS)
+    y = auto_layer_norm(y.astype(mx.float32), p["neck.ln2.weight"], p["neck.ln2.bias"], EPS)
     y = mx.addmm(p["out.bias"], y.astype(p["out.weight"].dtype), p["out.weight"])  # [B, 32, 32, 3 * 64]
     y = y.reshape(n, TOKENS, TOKENS, NOUT, PATCH, PATCH).transpose(0, 3, 1, 4, 2, 5)  # pixel shuffle
     return y.reshape(n, NOUT, TILE, TILE).astype(mx.float32)

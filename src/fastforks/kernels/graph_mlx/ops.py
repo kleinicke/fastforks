@@ -948,6 +948,25 @@ def row_layer_norm(x: mx.array, w: mx.array | None, b: mx.array | None, eps: flo
     )[0]  # fmt: skip
 
 
+def auto_layer_norm(x: mx.array, w: mx.array | None, b: mx.array | None, eps: float) -> mx.array:
+    """`mx.fast.layer_norm`, through `row_layer_norm` where that is faster.
+
+    MLX's fused kernel is fast only at widths that are multiples of 256; at every other width up to `ROW_LN_MAX`
+    (96, 128, 192, 384, ...) the row kernel is 4 to 50 times faster, at 256 and 512 it is 15 % slower, so those and
+    the wider rows keep MLX's. Weights of another dtype than `x` also keep MLX's (the row kernel reads them as `x`).
+    """
+    c = x.shape[-1]
+    if (
+        c > ROW_LN_MAX
+        or c % 256 == 0
+        or x.size == 0
+        or (w is not None and w.dtype != x.dtype)
+        or (b is not None and b.dtype != x.dtype)
+    ):
+        return mx.fast.layer_norm(x, w, b, eps)
+    return row_layer_norm(x, w, b, eps)
+
+
 def _corr_windows_kernel(levels: int) -> Callable[..., list[mx.array]]:
     """The `corr_windows` kernel of a pyramid of `levels` levels (one input array per level, no concatenated copy)."""
     if levels not in _CORR_WINDOWS:

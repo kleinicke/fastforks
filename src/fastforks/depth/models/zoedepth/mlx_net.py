@@ -25,6 +25,7 @@ import numpy as np
 
 from fastforks._core import mlx as mlx_core
 from fastforks._core.mlx import mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.midas_beit import mlx_net as midas
 from fastforks.shared.mlx_vit import gelu
 
@@ -128,9 +129,9 @@ def _layer(p: dict[str, mx.array], i: int, x: mx.array) -> mx.array:
     d = e // TRANSFORMER_HEADS
     qkv = _lin(p, f"t{i}.qkv", x).reshape(b, s, 3, TRANSFORMER_HEADS, d).transpose(2, 0, 3, 1, 4)
     o = mlx_core.attention(qkv[0], qkv[1], qkv[2], scale=d**-0.5).transpose(0, 2, 1, 3).reshape(b, s, e)
-    x = mx.fast.layer_norm(x + _lin(p, f"t{i}.out", o), p[f"z.t{i}.norm1.w"], p[f"z.t{i}.norm1.b"], 1e-5)
+    x = auto_layer_norm(x + _lin(p, f"t{i}.out", o), p[f"z.t{i}.norm1.w"], p[f"z.t{i}.norm1.b"], 1e-5)
     h = _lin(p, f"t{i}.ff2", mx.maximum(_lin(p, f"t{i}.ff1", x), 0))
-    return mx.fast.layer_norm(x + h, p[f"z.t{i}.norm2.w"], p[f"z.t{i}.norm2.b"], 1e-5)
+    return auto_layer_norm(x + h, p[f"z.t{i}.norm2.w"], p[f"z.t{i}.norm2.b"], 1e-5)
 
 
 def domain(p: dict[str, mx.array], x: mx.array) -> mx.array:

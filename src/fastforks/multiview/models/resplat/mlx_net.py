@@ -40,6 +40,7 @@ import numpy as np
 
 from fastforks._core import mlx as mlx_core
 from fastforks._core.mlx import mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_flow as mf
 from fastforks.shared.cspnext.mlx_net import stepped, steps
 from fastforks.shared.depth_anything_v2 import mlx_sd as sdh
@@ -777,7 +778,7 @@ class MlxReSplat:
         t = mx.concatenate([mx.broadcast_to(table[None, :1], (v, 1, t.shape[-1])), t], axis=1)
         _, hs = self.dino_blocks(t, None, layers=VIT_LAYERS)
         raw = [
-            mx.fast.layer_norm(t[:, 1:], self.dino["norm.weight"], self.dino["norm.bias"], DINO_EPS).reshape(
+            auto_layer_norm(t[:, 1:], self.dino["norm.weight"], self.dino["norm.bias"], DINO_EPS).reshape(
                 v, h14, w14, -1
             )
             for t in hs

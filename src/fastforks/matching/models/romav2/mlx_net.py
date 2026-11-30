@@ -18,6 +18,7 @@ import torch
 from torch import nn
 
 from fastforks._core.mlx import mx, to_mx, to_torch
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.depth_anything_v2.mlx_net import resize as resize_aligned
 from fastforks.shared.mlx_graph import conv1x1, conv1x1_ok
 from fastforks.shared.mlx_vit import gelu, rope_tables, rotate
@@ -65,7 +66,7 @@ def _conv(layer, *, half=False):
 
 def _norm(layer):
     w, b, eps = _array(layer.weight), _array(layer.bias), layer.eps
-    return lambda x: mx.fast.layer_norm(x, w, b, eps)
+    return lambda x: auto_layer_norm(x, w, b, eps)
 
 
 def _bf(x):

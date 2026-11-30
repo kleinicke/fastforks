@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_flow as mf
 from fastforks.shared import mlx_resize, mlx_vggt
 from fastforks.shared.cspnext.mlx_net import stepped, steps
@@ -158,7 +159,7 @@ class _Head:
         maps = []
         for i, t in enumerate(toks):
             xp, yp = pos[i]
-            x = mx.fast.layer_norm(t, self.nw, self.nb, 1e-5).reshape(t.shape[0], yp.shape[1], xp.shape[2], -1)
+            x = auto_layer_norm(t, self.nw, self.nb, 1e-5).reshape(t.shape[0], yp.shape[1], xp.shape[2], -1)
             x = _add_pos(self.proj[i](x), xp, yp)
             if i < len(self.up):
                 x = self.up[i](x)
@@ -234,16 +235,16 @@ class _Camera:
     def __call__(self, cam: mx.array) -> mx.array:
         """Camera tokens `[S, 2 C]` -> `pose_enc` `[S, 9]`: translation, quaternion, field of view (ReLU)."""
         n = self.norms
-        tok = mx.fast.layer_norm(cam.astype(mx.float32), n["token_norm.weight"], n["token_norm.bias"], 1e-5)
+        tok = auto_layer_norm(cam.astype(mx.float32), n["token_norm.weight"], n["token_norm.bias"], 1e-5)
         s = tok.shape[0]
         pred: mx.array | None = None
         for _ in range(ITERATIONS):
             pose = mx.broadcast_to(self.empty, (s, 9)) if pred is None else pred
             e = mx.addmm(self.embed[1], pose, self.embed[0])
             shift, scale, gate = mx.split(mx.addmm(self.mod[1], e * mx.sigmoid(e), self.mod[0]), 3, axis=-1)
-            x = gate * (mx.fast.layer_norm(tok, None, None, 1e-6) * (1 + scale) + shift) + tok
+            x = gate * (auto_layer_norm(tok, None, None, 1e-6) * (1 + scale) + shift) + tok
             x, _ = self.steps(x[None])
-            h = mx.fast.layer_norm(x[0], n["trunk_norm.weight"], n["trunk_norm.bias"], 1e-5)
+            h = auto_layer_norm(x[0], n["trunk_norm.weight"], n["trunk_norm.bias"], 1e-5)
             delta = mx.addmm(self.fc2[1], mf.gelu(mx.addmm(self.fc1[1], h, self.fc1[0])), self.fc2[0])
             pred = delta if pred is None else pred + delta
             mx.eval(pred)
@@ -341,7 +342,7 @@ class MlxVggt:
         """The final norm on DINOv2's patch tokens, the aggregator's special tokens before them: `[S, 5 + N, C]`."""
         p = self.dino
         s = t.shape[0]
-        pt = mx.fast.layer_norm(t[:, 1 + REGISTERS :], p["norm.weight"], p["norm.bias"], DINO_EPS)
+        pt = auto_layer_norm(t[:, 1 + REGISTERS :], p["norm.weight"], p["norm.bias"], DINO_EPS)
         sp = self.special.astype(pt.dtype)
         sp = mx.concatenate([sp[:1], mx.broadcast_to(sp[1:], (s - 1, *sp.shape[1:]))]) if s > 1 else sp[:1]
         return mx.concatenate([sp, pt], axis=1)

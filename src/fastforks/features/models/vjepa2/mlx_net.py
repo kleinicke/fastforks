@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import converted, mx, to_mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_vit import blocks, depth_of
 
 if TYPE_CHECKING:
@@ -96,7 +97,7 @@ def forward(  # noqa: PLR0913, PLR0917 - the network's pieces
     x = x.transpose(0, 1, 4, 6, 3, 2, 5, 7).reshape(b, gt * gh * gw, -1)
     tok = mx.addmm(p["patch.bias"], x, p["patch.weight"]).astype(mx.float32)  # the residual stream stays float32
     tok, hs = blocks(p, depth_of(p), heads, EPS, tok, layers, (cos, sin), bounded=True)
-    last = mx.fast.layer_norm(tok, p["norm.weight"], p["norm.bias"], EPS)
+    last = auto_layer_norm(tok, p["norm.weight"], p["norm.bias"], EPS)
     return (last.astype(mx.float32), *(s.astype(mx.float32) for s in hs))
 
 
