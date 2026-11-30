@@ -206,7 +206,7 @@ def test_kernels_graphs_from_two_streams():
         stream = torch.cuda.Stream()
         stream.wait_stream(torch.cuda.default_stream())
         start.wait()
-        with torch.inference_mode(), torch.cuda.stream(stream):
+        with torch.inference_mode(), torch.cuda.stream(stream), m._session():  # admission is per thread (ContextVar)
             got[i] += [segment(i) for _ in range(12)]
         stream.synchronize()
 
