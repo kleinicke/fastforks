@@ -53,3 +53,12 @@ route in `apple_mlx.json` is only updated by the next survey).
 `mode="kernels"` only changes conv-heavy CNN ports (Winograd 3x3, depthwise and pool Metal kernels). Transformer
 hand ports ignore it, so kernels equals portable there and any survey difference is drift (15 %+). Judge kernels
 vs portable only with `km.py`-style interleaved runs; keep kernels only where it wins on a conv-heavy net.
+
+## MLX slower than MPS, hand port at parity with the graph (2026-11-30 audit)
+
+Rows where the survey has MLX portable more than 3 % slower than MPS, checked against the A/B tables:
+realesrgan x2/x4/anime fp16 and fp32 (hand 0.92-1.00x graph; fp16 `kernels` mode ties MPS: x4plus 2047 vs 2066 ms, peak
+2337 vs 2466 MB; fp32 conv is the floor: 5184 vs 3022 ms), realplksr-nomoswebphoto-x4 (already stepwise with Winograd and
+row GEMMs; 0.9x the graph), span-x2 (kernels fp16 63 vs MPS 74 ms). These nets are conv-bound, so the gap to MPS is the
+Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` has no entry) until a survey shows a
+5 % gain. No change made.
