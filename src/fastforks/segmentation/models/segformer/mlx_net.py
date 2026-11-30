@@ -41,12 +41,14 @@ def _gelu(x: mx.array) -> mx.array:
 
 
 def _layer_norm(x: mx.array, w: mx.array, b: mx.array, eps: float) -> mx.array:
-    """`mx.fast.layer_norm`, written out (float32 statistics) below 256 channels (the fused kernel 4-6x slower)."""
-    if x.shape[-1] >= 256:  # noqa: PLR2004
-        return mx.fast.layer_norm(x, w, b, eps)
-    xf = x.astype(mx.float32)
-    d = xf - xf.mean(axis=-1, keepdims=True)
-    return (d * mx.rsqrt(mx.square(d).mean(axis=-1, keepdims=True) + eps)).astype(x.dtype) * w + b
+    """Layer norm over the channels.
+
+    The shared one-simdgroup-per-row kernel up to `ROW_LN_MAX` wide (MLX's fused kernel is several times slower there,
+    and the graph translation uses the row kernel too), `mx.fast.layer_norm` above.
+    """
+    if x.shape[-1] <= ops.ROW_LN_MAX:
+        return ops.row_layer_norm(x, w, b, eps)
+    return mx.fast.layer_norm(x, w, b, eps)
 
 
 @functools.cache
