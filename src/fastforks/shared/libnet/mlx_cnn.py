@@ -160,7 +160,7 @@ def _norm(layer: Any, dtype: mx.Dtype, *, rows: bool = False) -> Callable:
     translation. Faster on ConvNeXt's many-row maps, slower on EfficientFormer's 49-token stage (L1 float16 3.5 ->
     4.0 ms), so opt-in.
     """
-    w, b = to_mx(layer.weight).astype(dtype), to_mx(layer.bias).astype(dtype)
+    w, b = _mx(layer.weight, dtype), _mx(layer.bias, dtype)
     eps = layer.eps
     from fastforks.kernels.graph_mlx import ops  # noqa: PLC0415 - Metal only
 
@@ -254,7 +254,7 @@ def _segmented(features: Callable, tail: Callable, *, sync: bool = False) -> Cal
 
 
 def _grn(layer: Any, dtype: mx.Dtype) -> Callable:
-    weight, bias, eps = to_mx(layer.weight), to_mx(layer.bias), layer.eps
+    weight, bias, eps = _mx(layer.weight, mx.float32), _mx(layer.bias, mx.float32), layer.eps
 
     def apply(x: mx.array) -> mx.array:
         value = x.astype(mx.float32)
@@ -469,7 +469,7 @@ def _classic_op(layer: Any, dtype: mx.Dtype) -> Callable:
         return _conv_k(layer, None, dtype)
     if isinstance(layer, nn.BatchNorm2d):
         scale = layer.weight.detach().float() / (layer.running_var.float() + layer.eps).sqrt()
-        gain, bias = to_mx(scale).astype(dtype), to_mx(layer.bias - layer.running_mean * scale).astype(dtype)
+        gain, bias = _mx(scale, dtype), _mx(layer.bias - layer.running_mean * scale, dtype)
         return lambda x: x * gain + bias
     if isinstance(layer, nn.Sequential):
         return _chain(*(_classic_op(m, dtype) for m in layer))
@@ -684,7 +684,13 @@ def _module_network(family: str, net: Any, dtype: mx.Dtype) -> tuple[Callable, C
 
 # Families whose builder reads every weight through `_mx`: their arrays come from the conversion cache
 # (`mlx_port.recorded`), so a warm load builds a weightless skeleton and reads no checkpoint
-_RECORDED = {"resnet": "cnn-resnet-v1", "mobilenetv2": "cnn-mobilenetv2-v1"}
+_RECORDED = {
+    f: f"cnn-{f}-v1"
+    for f in (
+        "alexnet", "vgg", "densenet", "squeezenet", "shufflenetv2", "convnext", "convnextv2", "resnet", "mobilenetv2",
+        "efficientnet", "efficientnetv2", "mobilenetv3", "regnet", "mobilenetv1", "starnet", "repvit",
+    )
+}  # fmt: skip
 
 
 class Network:
