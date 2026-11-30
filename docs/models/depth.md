@@ -481,7 +481,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `depthfm-v1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>4854<br>3555<br>3947<br>fails: ONNX export: conversion failed | –<br>–<br>5422 / 7404<br>3768 / 5942<br>9240 / 10292<br>– |
+| `depthfm-v1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>4854<br>3555<br>3947<br>2235 | –<br>–<br>5422 / 7404<br>3768 / 5942<br>9240 / 10292<br>12696 / 12746 |
 | `depthfm-v1` | synthetic (480x640) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>907<br>–<br>353 (fixed-shape exported depth network) | –<br>4430 / 7296<br>–<br>3479 / 3494 |
 
 <details><summary>Details</summary>
@@ -498,7 +498,7 @@ Commercial use: yes.
 - Outputs: depth; kind: `affine_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `depthfm-v1` 1024x1024 (9.8 GiB peak allocated, 15.0 reserved)
-- `depthfm-v1` 994x1482, first call: portable + torch.compile 102 s (cold Inductor cache).
+- `depthfm-v1` 994x1482, first call: portable + torch.compile 102 s (cold Inductor cache), TensorRT fp16 608 s (ONNX + engine).
 - `depthfm-v1` portable 994x1482: Default four-member ensemble with bounded VAE decoding. Prior portable was 5814.353 ms and 13671 MiB peak allocated. Relative AbsRel changes were below 0.000002 on three matched Middlebury inputs.
 - `depthfm-v1` kernels 994x1482: Default four-member ensemble with bounded VAE decoding. Prior kernels was 3578.895 ms and 9258 MiB peak allocated. Relative AbsRel changes were below 0.000002 on three matched Middlebury inputs.
 - `depthfm-v1` portable 480x640: Portable timing measured separately at the TensorRT comparison's input shape, precision and fixed-shape exported depth network scope.
@@ -983,7 +983,6 @@ Commercial use: yes.
 | `moge-2-vitb-normal` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 237<br>102<br>79.1<br>40.7<br>60.9<br>35.5 | 1773 / 1876<br>1469 / 1596<br>681 / 772<br>1093 / 1208<br>972 / 1172<br>1044 / 1092 |
 | `moge-2-vitl-normal` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 501<br>171<br>140<br>73.4<br>124<br>75.6 | 2646 / 2818<br>2339 / 2438<br>1130 / 1272<br>1498 / 1610<br>1411 / 1634<br>1882 / 1936 |
 | `moge-3-vitl` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 843<br>486<br>328<br>149<br>311<br>public API unavailable | 2812 / 2990<br>2505 / 2630<br>1493 / 1684<br>1626 / 1762<br>1500 / 1724<br>– |
-| `moge-3-vitl` | synthetic (480x640) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>1080<br>–<br>1069 (DINOv2 encoder and projections with eager decoder and sparse refinement) | –<br>2859 / 3842<br>–<br>4568 / 5382 |
 
 <details><summary>Details</summary>
 
@@ -1005,7 +1004,6 @@ Commercial use: yes.
 - `moge-2-vitb-normal` 994x1482, first call: portable + torch.compile 133 s (cold Inductor cache), TensorRT fp16 127 s (ONNX + engine).
 - `moge-2-vitl-normal` 994x1482, first call: portable + torch.compile 152 s (cold Inductor cache), TensorRT fp16 173 s (ONNX + engine).
 - `moge-3-vitl` 994x1482, first call: portable + torch.compile 136 s (cold Inductor cache).
-- `moge-3-vitl` portable 480x640: Portable baseline recorded in the same archived timing run as the TensorRT profile at this input size.
 - `moge-2-vits-normal` load / first call: original 0.88 s / 1.501 s, portable 1.18 s / 0.298 s (518x770), kernels 0.21 s / 0.438 s (518x770)
 - `moge-2-vitb-normal` load / first call: original 1.26 s / 0.239 s, portable 0.49 s / 0.397 s (518x770), kernels 1.24 s / 0.285 s (518x770)
 - `moge-2-vitl-normal` load / first call: original 7.24 s / 0.171 s, portable 0.9 s / 0.329 s, kernels 0.63† s / 0.131 s
@@ -1075,7 +1073,6 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `omni-dc` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 875<br>558<br>512<br>411<br>public API unavailable | 5966 / 6732<br>3849 / 5044<br>3873 / 4566<br>4201 / 5932<br>– |
-| `omni-dc` | synthetic (480x640) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>300<br>–<br>253 (Depth Anything V2 with eager prompt fusion and solver) | –<br>2453 / 3296<br>–<br>2930 / 3298 |
 
 <details><summary>Details</summary>
 
@@ -1092,10 +1089,8 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - Input size: any H x W >= 1, resized or padded inside the model (ViT patch 16)
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `omni-dc` 1024x2048 (6.4 GiB peak allocated, 9.2 reserved)
 - `omni-dc` 994x1482, first call: portable + torch.compile 137 s (cold Inductor cache).
-- `omni-dc` 480x640, first call: TensorRT fp32 52 s (ONNX + engine).
 - `omni-dc` original 994x1482: upstream OGNIDC.forward (demo.sh arguments), float32, 16-padded
 - `omni-dc` portable 994x1482, kernels 994x1482: Short decoder convolution bands preserve the full-image attention. Depth matched bitwise on the standard, odd-size and three iBims inputs.
-- `omni-dc` portable 480x640: Portable baseline recorded in the same archived timing run as the TensorRT profile at this input size.
 - `omni-dc` load / first call: original 9.52 s / 2.035 s, portable 2.47 s / 1.062 s, kernels 2.44 s / 0.936 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -1284,9 +1279,9 @@ Commercial use: unclear (treat as no) (weights: other).
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `sapiens2-normal-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels | 659<br>178<br>159<br>no kernels | 3991 / 4306<br>3234 / 4306<br>1432 / 1900<br>no kernels |
-| `sapiens2-normal-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 658<br>177<br>158<br>no kernels<br>127<br>fails: ONNX export: conversion failed | 3991 / 4290<br>3235 / 4306<br>1405 / 1900<br>no kernels<br>1322 / 1360<br>– |
+| `sapiens2-normal-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 658<br>177<br>158<br>no kernels<br>127<br>280 | 3991 / 4290<br>3235 / 4306<br>1405 / 1900<br>no kernels<br>1322 / 1360<br>2324 / 2360 |
 | `sapiens2-normal-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels | 1753<br>440<br>374<br>no kernels | 8578 / 9914<br>9461 / 9914<br>3504 / 4156<br>no kernels |
-| `sapiens2-normal-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1752<br>439<br>373<br>no kernels<br>318<br>fails: ONNX export: conversion failed | 8578 / 9276<br>9461 / 9914<br>3477 / 4156<br>no kernels<br>3394 / 3524<br>– |
+| `sapiens2-normal-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1752<br>439<br>373<br>no kernels<br>318<br>394 | 8578 / 9276<br>9461 / 9914<br>3477 / 4156<br>no kernels<br>3394 / 3524<br>6444 / 6492 |
 
 <details><summary>Details</summary>
 
@@ -1302,8 +1297,8 @@ Commercial use: unclear (treat as no) (weights: other).
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `sapiens2-normal-0.4b` 3000x4000 (1.5 GiB peak allocated, 1.9 reserved); `sapiens2-normal-1b` 3000x4000 (3.5 GiB peak allocated, 4.0 reserved)
 - no kernels: Not added yet: portable only in this first port (SDPA attention, cuDNN convolutions).
-- `sapiens2-normal-0.4b` 1024x768, first call: portable + torch.compile 26 s (cold Inductor cache).
-- `sapiens2-normal-1b` 1024x768, first call: portable + torch.compile 38 s (cold Inductor cache).
+- `sapiens2-normal-0.4b` 1024x768, first call: portable + torch.compile 26 s (cold Inductor cache), TensorRT fp16 66 s (ONNX + engine).
+- `sapiens2-normal-1b` 1024x768, first call: portable + torch.compile 38 s (cold Inductor cache), TensorRT fp16 120 s (ONNX + engine).
 - `sapiens2-normal-0.4b` original (fp32) 2048x1536, original (fp32) 1024x768: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build), fp32, TF32 off
 - `sapiens2-normal-0.4b` original 2048x1536, original 1024x768: facebookresearch/sapiens2@7e5bae88456a config model under torch.autocast bfloat16 (no authors' flag)
 - `sapiens2-normal-1b` original (fp32) 2048x1536, original (fp32) 1024x768: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build), fp32, TF32 off

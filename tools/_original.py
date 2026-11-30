@@ -1609,6 +1609,9 @@ def _dfine(a: Any, full: str) -> Any:  # noqa: ANN401
     elif ref.startswith("lw-detr"):
         a.COMMIT = "transformers-" + importlib.import_module("transformers").__version__
         a.note = "transformers LwDetrForObjectDetection + image processor (CPU), the authors' PostProcess (all kept)"
+    elif ref.startswith("rtdetrv4"):
+        a.COMMIT = _original_coco.RTV4_COMMIT
+        a.note = "official RT-DETRv4 deploy model (EMA); incl. CPU PIL resize + host-to-device copy, RT-DETR postproc."
     elif ref.startswith("deim"):
         a.COMMIT = _original_coco.DEIM_COMMIT
         a.note = "official DEIM deploy model; incl. CPU PIL resize + host-to-device copy, RT-DETR postprocess (all 300)"

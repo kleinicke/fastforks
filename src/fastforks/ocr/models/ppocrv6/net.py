@@ -175,7 +175,9 @@ _OPS["squeeze"] = lambda x, axes: x.reshape(
 _OPS["shape64"] = lambda x: torch.tensor(list(x.shape), dtype=torch.int64)
 _OPS["combine"] = lambda *xs: list(xs)
 _OPS["concat"] = lambda xs, axis=0: torch.cat(xs, _ints(axis)[0] if not isinstance(axis, int) else axis)
-_OPS["stack"] = lambda xs, *, axis: torch.stack(xs, axis)
+_OPS["stack"] = lambda xs, *, axis: torch.stack(
+    [x if isinstance(x, torch.Tensor) else torch.tensor(x) for x in xs], axis
+)
 _OPS["dropout"] = lambda x, *_, **__: x  # is_test
 _OPS["assign"] = lambda x: x
 
@@ -251,8 +253,8 @@ class Program(nn.Module):
             if isinstance(v, torch.Tensor) and v.is_floating_point():
                 self.register_buffer(f"c{i}", v.contiguous())
                 self.bufs[i] = f"c{i}"
-            else:
-                self.consts[i] = v
+            else:  # integer tensors (axes, sizes) as lists: `.tolist()` of a constant breaks torch.export
+                self.consts[i] = v.tolist() if isinstance(v, torch.Tensor) else v
 
     def _fuse_bias(self, known: dict[int, Any]) -> None:
         """`conv -> add(reshape(bias))` as one convolution with a bias."""

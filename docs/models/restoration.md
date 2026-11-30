@@ -986,7 +986,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `uvdoc` | synthetic (512x512) | original (fp32)<br>original<br>portable<br>kernels | 9.48<br>10.7<br>4.99<br>4.17 | 67 / 94<br>62 / 94<br>35 / 60<br>33 / 42 |
+| `uvdoc` | synthetic (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.48<br>10.7<br>4.99<br>4.17<br>1.98<br>0.846 | 67 / 94<br>62 / 94<br>35 / 60<br>33 / 42<br>61 / 80<br>70 / 82 |
 
 <details><summary>Details</summary>
 
@@ -1000,6 +1000,7 @@ Commercial use: yes.
 - Outputs: image
 - Input size: any H x W >= 8, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `uvdoc` 3000x4000 (0.5 GiB peak allocated, 0.6 reserved)
+- `uvdoc` 512x512, first call: portable + torch.compile 9 s (cold Inductor cache), TensorRT fp16 19 s (ONNX + engine).
 - `uvdoc` original (fp32) 512x512, original 512x512: torch 2.14.1+cu130; original code, authors' host-side pre/post-processing
 - `uvdoc` load / first call: original 0.28 s / 0.38 s, portable 0.16 s / 0.251 s, kernels 0.29 s / 0.118 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5

@@ -154,9 +154,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `ppocrv6-tiny` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 203<br>47.9<br>47.9<br>55.0<br>fails: ONNX export: torch.export failed | 196 / 355<br>703 / 718<br>703 / 718<br>703 / 718<br>– |
-| `ppocrv6-small` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 386<br>88.0<br>88.0<br>143<br>fails: ONNX export: torch.export failed | 415 / 1024<br>1377 / 1394<br>1377 / 1394<br>1377 / 1394<br>– |
-| `ppocrv6-medium` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 490<br>224<br>224<br>230<br>fails: ONNX export: torch.export failed | 516 / 950<br>2876 / 2884<br>2876 / 2884<br>2876 / 2904<br>– |
+| `ppocrv6-tiny` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 203<br>47.9<br>47.9<br>55.0<br>2.00 | 196 / 355<br>703 / 718<br>703 / 718<br>703 / 718<br>228 / 298 |
+| `ppocrv6-small` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 386<br>88.0<br>88.0<br>143<br>4.49 | 415 / 1024<br>1377 / 1394<br>1377 / 1394<br>1377 / 1394<br>224 / 270 |
+| `ppocrv6-medium` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 490<br>224<br>224<br>230<br>17.4 | 516 / 950<br>2876 / 2884<br>2876 / 2884<br>2876 / 2904<br>505 / 526 |
 
 <details><summary>Details</summary>
 
@@ -171,9 +171,9 @@ Commercial use: yes.
 - Outputs: boxes, texts, scores
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `ppocrv6-tiny` 3000x4000 (3.8 GiB peak allocated, 4.4 reserved); `ppocrv6-small` 3000x4000 (6.0 GiB peak allocated, 6.0 reserved); `ppocrv6-medium` 1988x2880 (7.5 GiB peak allocated, 7.6 reserved)
-- `ppocrv6-tiny` 1080x1920, first call: portable + torch.compile 50 s (cold Inductor cache).
-- `ppocrv6-small` 1080x1920, first call: portable + torch.compile 47 s (cold Inductor cache).
-- `ppocrv6-medium` 1080x1920, first call: portable + torch.compile 42 s (cold Inductor cache).
+- `ppocrv6-tiny` 1080x1920, first call: portable + torch.compile 50 s (cold Inductor cache), TensorRT fp16 46 s (ONNX + engine).
+- `ppocrv6-small` 1080x1920, first call: portable + torch.compile 47 s (cold Inductor cache), TensorRT fp16 54 s (ONNX + engine).
+- `ppocrv6-medium` 1080x1920, first call: portable + torch.compile 42 s (cold Inductor cache), TensorRT fp16 66 s (ONNX + engine).
 - `ppocrv6-tiny` original 1080x1920: PaddleOCR 3 3.3.3 / paddle 3.3.1 OCR pipeline (GPU Paddle Inference, run mode ['paddle_fp16']), no orientation / unwarping / text-line classifier; paddlex 3.3 has no PP-OCRv6 class: the v5 class of the same size tier (mobile for tiny/small, server for medium) runs the v6 export dirs
 - `ppocrv6-small` original 1080x1920: PaddleOCR 3 3.3.3 / paddle 3.3.1 OCR pipeline (GPU Paddle Inference, run mode ['paddle_fp16']), no orientation / unwarping / text-line classifier; paddlex 3.3 has no PP-OCRv6 class: the v5 class of the same size tier (mobile for tiny/small, server for medium) runs the v6 export dirs
 - `ppocrv6-medium` original 1080x1920: PaddleOCR 3 3.3.3 / paddle 3.3.1 OCR pipeline (GPU Paddle Inference, run mode ['paddle_fp16']), no orientation / unwarping / text-line classifier; paddlex 3.3 has no PP-OCRv6 class: the v5 class of the same size tier (mobile for tiny/small, server for medium) runs the v6 export dirs

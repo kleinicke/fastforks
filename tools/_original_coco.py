@@ -61,6 +61,7 @@ AUTHORS_BF16 = {"sam2"}  # families whose authors run inference under bfloat16 a
 DETR_THRESHOLD = 0.05
 _DEIM: list[str] = []  # the DEIM original built in this process
 DEIM_COMMIT = "09d35d53d39ee3145a1e61e3a989b28b9468d1dd"  # the deim-* variants' code and weights
+RTV4_COMMIT = "55fefaaed7efe2a5f72d0a18fd4e05965e35c292"  # the rtdetrv4-* variants' code (`FF_RTV4_REPO`)
 
 
 @dataclass
@@ -311,10 +312,12 @@ def _deim(ref: str, tier: str) -> _Detector:
         msg = f"one DEIM original per process ({_DEIM[0]} was built)"
         raise RuntimeError(msg)
     card, variant = registry.resolve("detection", ref)
-    repo = Path(os.environ.get("FF_DEIM_REPO", ""))
+    v4 = ref.startswith("rtdetrv4")  # RT-DETRv4: the DEIM network, its own repository and checkpoint layout
+    env, commit = ("FF_RTV4_REPO", RTV4_COMMIT) if v4 else ("FF_DEIM_REPO", DEIM_COMMIT)
+    repo = Path(os.environ.get(env, ""))
     head = subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, text=True, check=False).stdout
-    if head.strip() != DEIM_COMMIT:
-        msg = f"FF_DEIM_REPO must be a DEIM checkout at {DEIM_COMMIT}"
+    if head.strip() != commit:
+        msg = f"{env} must be a checkout at {commit}"
         raise RuntimeError(msg)
     for name in ("torch.utils.tensorboard", "calflops", "faster_coco_eval", "faster_coco_eval.utils",
                  "faster_coco_eval.utils.pytorch", "faster_coco_eval.core", "faster_coco_eval.core.mask"):  # fmt: skip
@@ -326,11 +329,17 @@ def _deim(ref: str, tier: str) -> _Detector:
     from engine.core import YAMLConfig  # noqa: PLC0415  # ty: ignore[unresolved-import]
 
     size = ref.split("-")[1]
-    cfg = YAMLConfig(str(repo / f"configs/deim_dfine/deim_hgnetv2_{size}_coco.yml"))
+    config = f"rtv4/rtv4_hgnetv2_{size}_coco.yml" if v4 else f"deim_dfine/deim_hgnetv2_{size}_coco.yml"
+    cfg = YAMLConfig(str(repo / "configs" / config))
     cfg.yaml_cfg["HGNetv2"]["pretrained"] = False
     (weights,) = registry.weights(card, variant, allow_download=False)
-    cfg.model.load_state_dict(torch.load(weights, map_location="cpu", weights_only=True)["model"])
+    state = torch.load(weights, map_location="cpu", weights_only=True)
+    cfg.model.load_state_dict(state["ema"]["module"] if v4 else state["model"])
     net = cfg.model.deploy().cuda().eval()
+    for m in net.modules():  # RT-DETRv4's encoder keeps its eval pos_embed as a plain attribute (not moved by .cuda())
+        for k, v in list(vars(m).items()):
+            if isinstance(v, torch.Tensor) and v.device.type == "cpu":
+                setattr(m, k, v.cuda())
     t = _Tier(tier, "dfine", [net])
 
     def fn(img: np.ndarray) -> tuple[Any, ...]:
@@ -643,7 +652,7 @@ def load(task: str, ref: str, tier: str) -> Any:  # noqa: ANN401, C901, PLR0911,
             return _yolox(ref, tier)
         if ref.startswith("dfine"):
             return _dfine(ref, tier)
-        if ref.startswith("deim"):
+        if ref.startswith(("deim", "rtdetrv4")):
             return _deim(ref, tier)
         if ref.startswith("lw-detr"):
             return _lwdetr(ref, tier)

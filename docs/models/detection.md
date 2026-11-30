@@ -57,10 +57,10 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`rtdetrv2-ms-coco`](#rtdetrv2) | yes | 5.40, 4.2x | 242, 0.68x |
 | [`rtdetrv2-s-coco`](#rtdetrv2) | yes | 4.10, 3.4x | 208, 0.95x |
 | [`rtdetrv2-x-coco`](#rtdetrv2) | yes | 9.17, 4.0x | 320, 0.54x |
-| [`rtdetrv4-l-coco`](#dfine) | yes | 18.0 | 194 |
-| [`rtdetrv4-m-coco`](#dfine) | yes | 14.9 | 142 |
-| [`rtdetrv4-s-coco`](#dfine) | yes | 12.3 | 128 |
-| [`rtdetrv4-x-coco`](#dfine) | yes | 20.3 | 258 |
+| [`rtdetrv4-l-coco`](#dfine) | yes | 18.0, 2.6x | 194, 0.64x |
+| [`rtdetrv4-m-coco`](#dfine) | yes | 14.9, 2.1x | 142, 0.56x |
+| [`rtdetrv4-s-coco`](#dfine) | yes | 12.3, 2.1x | 128, 0.7x |
+| [`rtdetrv4-x-coco`](#dfine) | yes | 20.3, 2.2x | 258, 0.51x |
 | [`rtmdet-l-coco`](#rtmdet) | yes | 5.52, 3.5x | 286, 0.91x |
 | [`rtmdet-m-coco`](#rtmdet) | yes | 4.27, 3.4x | 182, 0.92x |
 | [`rtmdet-m-person`](#rtmdet) | yes | 3.89, 3.6x | 182, 0.92x |
@@ -85,7 +85,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `cellpose-sam` | Cellpose test images (2048x2048) | original (fp32)<br>original<br>portable<br>kernels | 9313<br>5948<br>3534<br>no kernels | 3072 / 5315<br>1577 / 2939<br>6922 / 8428<br>no kernels |
-| `cellpose-sam` | Cellpose test images (383x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 492<br>294<br>186<br>no kernels<br>144<br>fails: ONNX export: torch.export failed | 2570 / 5315<br>1300 / 2683<br>799 / 1690<br>no kernels<br>803 / 832<br>– |
+| `cellpose-sam` | Cellpose test images (383x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 492<br>294<br>186<br>no kernels<br>144<br>fails: unsupported: torch.export stops at a data-dependent tensor c | 2570 / 5315<br>1300 / 2683<br>799 / 1690<br>no kernels<br>803 / 832<br>– |
 
 <details><summary>Details</summary>
 
@@ -145,10 +145,10 @@ Commercial use: yes.
 | `deim-m-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 31.4<br>13.8<br>5.08<br>6.73<br>2.54 | 210 / 250<br>129 / 142<br>129 / 184<br>149 / 166<br>204 / 232 |
 | `deim-l-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 36.1<br>16.3<br>6.50<br>7.99<br>3.39 | 264 / 322<br>155 / 172<br>151 / 216<br>175 / 198<br>229 / 266 |
 | `deim-x-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 41.3<br>18.7<br>9.53<br>11.0<br>5.10 | 462 / 502<br>230 / 258<br>231 / 298<br>245 / 284<br>352 / 394 |
-| `rtdetrv4-s-coco` | synthetic (800x1344) | original<br>portable<br>kernels | –<br>11.4<br>12.3 | –<br>108 / 128<br>108 / 128 |
-| `rtdetrv4-m-coco` | synthetic (800x1344) | original<br>portable<br>kernels | –<br>13.8<br>14.9 | –<br>129 / 142<br>129 / 142 |
-| `rtdetrv4-l-coco` | synthetic (800x1344) | original<br>portable<br>kernels | –<br>16.4<br>18.0 | –<br>155 / 172<br>155 / 194 |
-| `rtdetrv4-x-coco` | synthetic (800x1344) | original<br>portable<br>kernels | –<br>18.6<br>20.3 | –<br>230 / 258<br>231 / 258 |
+| `rtdetrv4-s-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.3<br>11.4<br>12.3<br>5.52<br>2.06 | 154 / 182<br>108 / 128<br>108 / 128<br>134 / 152<br>151 / 174 |
+| `rtdetrv4-m-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 31.2<br>13.8<br>14.9<br>6.62<br>2.94 | 211 / 252<br>129 / 142<br>129 / 142<br>152 / 186<br>197 / 234 |
+| `rtdetrv4-l-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 46.8<br>16.4<br>18.0<br>7.98<br>3.92 | 265 / 304<br>155 / 172<br>155 / 194<br>178 / 198<br>209 / 236 |
+| `rtdetrv4-x-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 45.0<br>18.6<br>20.3<br>11.0<br>5.69 | 463 / 504<br>230 / 258<br>231 / 258<br>248 / 284<br>342 / 374 |
 
 <details><summary>Details</summary>
 
@@ -186,6 +186,10 @@ Commercial use: yes.
 - `deim-m-coco` 800x1344, first call: portable + torch.compile 39 s (cold Inductor cache), TensorRT fp16 58 s (ONNX + engine).
 - `deim-l-coco` 800x1344, first call: portable + torch.compile 50 s (cold Inductor cache), TensorRT fp16 58 s (ONNX + engine).
 - `deim-x-coco` 800x1344, first call: portable + torch.compile 49 s (cold Inductor cache), TensorRT fp16 66 s (ONNX + engine).
+- `rtdetrv4-s-coco` 800x1344, first call: portable + torch.compile 45 s (cold Inductor cache), TensorRT fp16 70 s (ONNX + engine).
+- `rtdetrv4-m-coco` 800x1344, first call: portable + torch.compile 49 s (cold Inductor cache), TensorRT fp16 82 s (ONNX + engine).
+- `rtdetrv4-l-coco` 800x1344, first call: portable + torch.compile 56 s (cold Inductor cache), TensorRT fp16 98 s (ONNX + engine).
+- `rtdetrv4-x-coco` 800x1344, first call: portable + torch.compile 59 s (cold Inductor cache), TensorRT fp16 103 s (ONNX + engine).
 - `dfine-n-coco` original (fp32) 800x1344: incl. CPU PIL resize + host-to-device copy of the HF-transformers pipeline (the official D-FINE .pth is not in the weights dir)
 - `dfine-n-coco` original 800x1344: torch.autocast(fp16) around the forward; incl. CPU PIL resize + host-to-device copy of the HF-transformers pipeline (the official D-FINE .pth is not in the weights dir); fp16 differs from the reference (box max diff 65.17 px)
 - `dfine-s-coco` original (fp32) 800x1344: incl. CPU PIL resize + host-to-device copy of the HF-transformers pipeline (the official D-FINE .pth is not in the weights dir)
@@ -201,6 +205,10 @@ Commercial use: yes.
 - `deim-m-coco` original 800x1344: torch.autocast(float16) around the call; official DEIM deploy model; incl. CPU PIL resize + host-to-device copy, RT-DETR postprocess (all 300)
 - `deim-l-coco` original 800x1344: torch.autocast(float16) around the call; official DEIM deploy model; incl. CPU PIL resize + host-to-device copy, RT-DETR postprocess (all 300)
 - `deim-x-coco` original 800x1344: torch.autocast(float16) around the call; official DEIM deploy model; incl. CPU PIL resize + host-to-device copy, RT-DETR postprocess (all 300)
+- `rtdetrv4-s-coco` original 800x1344: torch.autocast(float16) around the call; official RT-DETRv4 deploy model (EMA); incl. CPU PIL resize + host-to-device copy, RT-DETR postproc.
+- `rtdetrv4-m-coco` original 800x1344: torch.autocast(float16) around the call; official RT-DETRv4 deploy model (EMA); incl. CPU PIL resize + host-to-device copy, RT-DETR postproc.
+- `rtdetrv4-l-coco` original 800x1344: torch.autocast(float16) around the call; official RT-DETRv4 deploy model (EMA); incl. CPU PIL resize + host-to-device copy, RT-DETR postproc.
+- `rtdetrv4-x-coco` original 800x1344: torch.autocast(float16) around the call; official RT-DETRv4 deploy model (EMA); incl. CPU PIL resize + host-to-device copy, RT-DETR postproc.
 - `dfine-n-coco` load / first call: original 5.24 s / 4.072 s, portable 1.25 s / 0.853 s, kernels 1.21 s / 0.621 s
 - `dfine-s-coco` load / first call: original 2.99 s / 1.443 s, portable 1.24 s / 0.697 s, kernels 1.39 s / 0.358 s
 - `dfine-m-coco` load / first call: original 3.63 s / 1.546 s, portable 1.36 s / 0.702 s, kernels 1.49 s / 0.345 s
@@ -211,10 +219,10 @@ Commercial use: yes.
 - `deim-m-coco` load / first call: original 2.24 s / 0.579 s, portable 1.38 s / 0.676 s, kernels 1.52 s / 0.346 s
 - `deim-l-coco` load / first call: original 2.34 s / 0.516 s, portable 1.51 s / 0.665 s, kernels 1.61 s / 0.321 s
 - `deim-x-coco` load / first call: original 2.63 s / 0.483 s, portable 1.72 s / 0.635 s, kernels 1.84 s / 0.286 s
-- `rtdetrv4-s-coco` load / first call: portable 1.51 s / 0.771 s, kernels 0.59 s / 0.361 s
-- `rtdetrv4-m-coco` load / first call: portable 0.9 s / 0.643 s, kernels 0.69 s / 0.331 s
-- `rtdetrv4-l-coco` load / first call: portable 1.15 s / 0.6 s, kernels 0.82 s / 0.306 s
-- `rtdetrv4-x-coco` load / first call: portable 2.84 s / 0.539 s, kernels 1.25 s / 0.227 s
+- `rtdetrv4-s-coco` load / first call: original 2.37 s / 0.498 s, portable 1.51 s / 0.771 s, kernels 0.59 s / 0.361 s
+- `rtdetrv4-m-coco` load / first call: original 2.67 s / 0.459 s, portable 0.9 s / 0.643 s, kernels 0.69 s / 0.331 s
+- `rtdetrv4-l-coco` load / first call: original 5.14 s / 0.722 s, portable 1.15 s / 0.6 s, kernels 0.82 s / 0.306 s
+- `rtdetrv4-x-coco` load / first call: original 5.08 s / 0.384 s, portable 2.84 s / 0.539 s, kernels 1.25 s / 0.227 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Measured
@@ -400,10 +408,10 @@ Commercial use: yes.
 | `mm-grounding-dino-tiny` | synthetic (320x320) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>69.2<br>55.5<br>13.8 (network with fixed COCO prompts, standalone build) | –<br>842 / 950<br>842 / 950<br>387 / 408 |
 | `mm-grounding-dino-base` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 232<br>132<br>110<br>132<br>158 (fixed 80-class text prompt) | 2895 / 3094<br>1107 / 1324<br>1107 / 1324<br>2669 / 2800<br>1153 / 1160 |
 | `mm-grounding-dino-base` | 320x320 | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>–<br>–<br>17.7 (fixed 80-class text prompt) | –<br>–<br>–<br>641 / 662 |
-| `mm-grounding-dino-large` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 849<br>452<br>344<br>359<br>public API unavailable | 9329 / 9914<br>2484 / 3150<br>2484 / 3148<br>3285 / 3488<br>– |
-| `llmdet-tiny` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 201<br>103<br>80.5<br>80.2<br>public API unavailable | 2544 / 2720<br>989 / 1108<br>989 / 1108<br>1186 / 1226<br>– |
-| `llmdet-base` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 229<br>126<br>103<br>98.6<br>public API unavailable | 2898 / 3098<br>1107 / 1324<br>1107 / 1324<br>1304 / 1344<br>– |
-| `llmdet-large` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 849<br>450<br>343<br>357<br>public API unavailable | 9329 / 9914<br>2484 / 3150<br>2484 / 3148<br>3285 / 3488<br>– |
+| `mm-grounding-dino-large` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 849<br>452<br>344<br>359<br>378 | 9329 / 9914<br>2484 / 3150<br>2484 / 3148<br>3285 / 3488<br>2915 / 2964 |
+| `llmdet-tiny` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 201<br>103<br>80.5<br>80.1<br>82.4 | 2544 / 2720<br>989 / 1108<br>989 / 1108<br>1186 / 1226<br>1113 / 1166 |
+| `llmdet-base` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 229<br>126<br>103<br>98.7<br>95.0 | 2898 / 3098<br>1107 / 1324<br>1107 / 1324<br>1304 / 1344<br>1339 / 1372 |
+| `llmdet-large` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 849<br>450<br>343<br>358<br>376 | 9329 / 9914<br>2484 / 3150<br>2484 / 3148<br>3285 / 3488<br>2915 / 2964 |
 
 <details><summary>Details</summary>
 
@@ -422,7 +430,6 @@ Commercial use: yes.
 - Options: `score_threshold` = 0.25 (0.0 to 1.0), `max_detections` = 100 (>= 1)
 - Kernel libraries: `msda`
 - Variants: `grounding-dino-tiny`, `grounding-dino-base`, `mm-grounding-dino-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `llmdet-tiny`, `llmdet-base`, `llmdet-large`
-- Public ONNX / TensorRT export is unavailable for `grounding-dino-tiny`, `grounding-dino-base`, `mm-grounding-dino-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `llmdet-tiny`, `llmdet-base`, `llmdet-large` (the ONNX converter has no decomposition for aten._is_all_true).
 - Outputs: boxes, scores, labels; label_set: `coco-80`
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `grounding-dino-tiny` 3000x4000 (1.3 GiB peak allocated, 1.5 reserved); `grounding-dino-base` 3000x4000 (1.5 GiB peak allocated, 1.7 reserved); `mm-grounding-dino-tiny` 3000x4000 (1.3 GiB peak allocated, 1.5 reserved); `mm-grounding-dino-base` 3000x4000 (1.5 GiB peak allocated, 1.7 reserved); `mm-grounding-dino-large` 3000x4000 (2.3 GiB peak allocated, 3.1 reserved); `llmdet-tiny` 3000x4000 (1.0 GiB peak allocated, 1.4 reserved); `llmdet-base` 3000x4000 (1.2 GiB peak allocated, 1.5 reserved); `llmdet-large` 3000x4000 (2.3 GiB peak allocated, 3.1 reserved)
@@ -432,10 +439,10 @@ Commercial use: yes.
 - `mm-grounding-dino-tiny` 800x1344, first call: portable + torch.compile 71 s (cold Inductor cache), TensorRT fp32 104 s (ONNX + engine).
 - `mm-grounding-dino-base` 800x1344, first call: portable + torch.compile 105 s (cold Inductor cache), TensorRT fp32 125 s (ONNX + engine).
 - `mm-grounding-dino-base` 320x320, first call: TensorRT fp32 134 s (ONNX + engine).
-- `mm-grounding-dino-large` 800x1344, first call: portable + torch.compile 174 s (cold Inductor cache).
-- `llmdet-tiny` 800x1344, first call: portable + torch.compile 138 s (cold Inductor cache).
-- `llmdet-base` 800x1344, first call: portable + torch.compile 144 s (cold Inductor cache).
-- `llmdet-large` 800x1344, first call: portable + torch.compile 171 s (cold Inductor cache).
+- `mm-grounding-dino-large` 800x1344, first call: portable + torch.compile 175 s (cold Inductor cache), TensorRT fp16 185 s (ONNX + engine).
+- `llmdet-tiny` 800x1344, first call: portable + torch.compile 151 s (cold Inductor cache), TensorRT fp16 164 s (ONNX + engine).
+- `llmdet-base` 800x1344, first call: portable + torch.compile 145 s (cold Inductor cache), TensorRT fp16 166 s (ONNX + engine).
+- `llmdet-large` 800x1344, first call: portable + torch.compile 174 s (cold Inductor cache), TensorRT fp16 183 s (ONNX + engine).
 - `grounding-dino-tiny` original 800x1344: torch.autocast(float16) around the call; transformers GroundingDinoForObjectDetection + processor (CPU), coco-80 caption, text tower per call
 - `grounding-dino-tiny` portable 800x1344, kernels 800x1344: Synthetic 800 × 1344 image and default COCO vocabulary through the full public API.
 - `grounding-dino-tiny` portable 320x320: Full public call on a 320 x 320 image, resized to 800 x 800. The standalone TensorRT row times the fixed 320 x 320 normalized network input.

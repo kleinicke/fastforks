@@ -16,6 +16,7 @@ on the target machine.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import gc
 import importlib.util
@@ -36,7 +37,7 @@ from fastforks._core.export_resize import matmul_antialias
 from fastforks._core.tasks import spec
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
 
     from fastforks._core.cards import ModelCard
     from fastforks._core.model import Model
@@ -286,6 +287,28 @@ def _check_clipseg_bounds(model: Model, size_range: SizeBounds | None) -> None:
         raise InputError(msg)
 
 
+@contextlib.contextmanager
+def _plain_rms_norm() -> Iterator[None]:
+    """`F.rms_norm` as plain ops: CUDA traces `aten._fused_rms_norm`, which ONNX has no rule for."""
+    orig = torch.nn.functional.rms_norm
+
+    def rms_norm(
+        x: torch.Tensor, shape: Sequence[int], weight: torch.Tensor | None = None, eps: float | None = None
+    ) -> torch.Tensor:
+        dims = tuple(range(-len(shape), 0))
+        y = x * torch.rsqrt(
+            x.float().pow(2).mean(dims, keepdim=True) + (torch.finfo(x.dtype).eps if eps is None else eps)
+        )
+        y = y.to(x.dtype)
+        return y if weight is None else y * weight
+
+    torch.nn.functional.rms_norm = rms_norm
+    try:
+        yield
+    finally:
+        torch.nn.functional.rms_norm = orig
+
+
 def _export_onnx(  # noqa: PLR0913 - export_onnx's arguments plus the check switch
     model: Model,
     path: str | Path,
@@ -329,15 +352,16 @@ def _export_onnx(  # noqa: PLR0913 - export_onnx's arguments plus the check swit
             )
             raise InputError(msg) from e
         try:
-            program = torch.onnx.export(
-                module,
-                inputs,
-                dynamic_shapes=dynamic,
-                dynamo=True,
-                input_names=_input_names(model, inputs),
-                output_names=output_names(model, module, out),
-                verbose=False,
-            )
+            with _plain_rms_norm():
+                program = torch.onnx.export(
+                    module,
+                    inputs,
+                    dynamic_shapes=dynamic,
+                    dynamo=True,
+                    input_names=_input_names(model, inputs),
+                    output_names=output_names(model, module, out),
+                    verbose=False,
+                )
         except Exception as e:
             if dynamic is None:
                 raise

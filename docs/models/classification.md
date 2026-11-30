@@ -688,7 +688,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `docling-figure-classifier-v2.5` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels | 6.98<br>7.73<br>4.92<br>2.90 | 61 / 70<br>47 / 66<br>46 / 70<br>46 / 70 |
+| `docling-figure-classifier-v2.5` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.98<br>7.73<br>4.92<br>2.90<br>5.47<br>0.537 | 61 / 70<br>47 / 66<br>46 / 70<br>46 / 70<br>78 / 94<br>79 / 92 |
 
 <details><summary>Details</summary>
 
@@ -702,6 +702,7 @@ Commercial use: yes.
 - Outputs: logits; label_set: `document-figure-26`
 - Input size: fixed 224x224: the input is resized (short side 224) and centre-cropped to it
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `docling-figure-classifier-v2.5` 224x224 (0.0 GiB peak allocated, 0.1 reserved)
+- `docling-figure-classifier-v2.5` 224x224, first call: portable + torch.compile 11 s (cold Inductor cache), TensorRT fp16 20 s (ONNX + engine).
 - `docling-figure-classifier-v2.5` original (fp32) 224x224: original default fp32 (HF EfficientNetForImageClassification)
 - `docling-figure-classifier-v2.5` original 224x224: .half() on 1 modules, fp16 inputs
 - `docling-figure-classifier-v2.5` load / first call: original 0.09 s / 0.008 s, portable 0.15 s / 0.006 s, kernels 0.2† s / 0.003 s
@@ -1625,7 +1626,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `pplcnet-doc-ori` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels | 2.90<br>3.21<br>2.06<br>1.19 | 68 / 68<br>62 / 62<br>38 / 48<br>38 / 46 |
+| `pplcnet-doc-ori` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2.90<br>3.21<br>2.06<br>1.19<br>1.51<br>0.269 | 68 / 68<br>62 / 62<br>38 / 48<br>38 / 46<br>70 / 88<br>68 / 78 |
 
 <details><summary>Details</summary>
 
@@ -1639,6 +1640,7 @@ Commercial use: yes.
 - Outputs: logits; label_set: `page-orientation-4`
 - Input size: fixed 224x224: the input is resized (short side 256) and centre-cropped to it
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `pplcnet-doc-ori` 224x224 (0.0 GiB peak allocated, 0.1 reserved)
+- `pplcnet-doc-ori` 224x224, first call: portable + torch.compile 6 s (cold Inductor cache), TensorRT fp16 32 s (ONNX + engine).
 - `pplcnet-doc-ori` original (fp32) 224x224, original 224x224: paddlepaddle 3.3.1 paddle.inference GPU; original code, authors' host-side pre/post-processing; memory = this process' NVML GPU memory above the idle CUDA context (the predictor's own pools)
 - `pplcnet-doc-ori` load / first call: original 0.61 s / 0.63 s, portable 1.89 s / 0.609 s, kernels 1.82 s / 0.099 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
