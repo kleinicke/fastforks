@@ -514,7 +514,7 @@ def _git(*a: str) -> str:
 
 
 # The version the models and results not in any release yet will ship in.
-UNRELEASED = "0.2.0"
+UNRELEASED = "0.4.0"
 
 
 @functools.cache
