@@ -115,8 +115,8 @@ class CellposeSAM(nn.Module):
             onehot = onehot_keys(TOKENS, p.device, p.dtype)
             self.rel = [
                 (
-                    rel_pos(b.attn.rel_pos_h.float(), TOKENS).to(p.dtype),
-                    rel_pos(b.attn.rel_pos_w.float(), TOKENS).to(p.dtype),
+                    rel_pos(b.attn.rel_pos_h.float(), TOKENS).to(p.dtype),  # ty: ignore[invalid-argument-type, unresolved-attribute]
+                    rel_pos(b.attn.rel_pos_w.float(), TOKENS).to(p.dtype),  # ty: ignore[invalid-argument-type, unresolved-attribute]
                     onehot,
                 )
                 for b in self.encoder.blocks
@@ -129,9 +129,9 @@ class CellposeSAM(nn.Module):
         for blk, rel in zip(e.blocks, self.rel, strict=True):
             x = blk(x, rel)
         n = e.neck
-        y = F.linear(x, n[0].weight.flatten(1))
-        y = F.layer_norm(y, (NECK,), n[1].weight, n[1].bias, 1e-6)
-        y = F.conv2d(y.permute(0, 3, 1, 2), n[2].weight, padding=1)
-        y = F.layer_norm(y.permute(0, 2, 3, 1), (NECK,), n[3].weight, n[3].bias, 1e-6)
+        y = F.linear(x, n[0].weight.flatten(1))  # ty: ignore[call-non-callable]
+        y = F.layer_norm(y, (NECK,), n[1].weight, n[1].bias, 1e-6)  # ty: ignore[invalid-argument-type]
+        y = F.conv2d(y.permute(0, 3, 1, 2), n[2].weight, padding=1)  # ty: ignore[no-matching-overload]
+        y = F.layer_norm(y.permute(0, 2, 3, 1), (NECK,), n[3].weight, n[3].bias, 1e-6)  # ty: ignore[invalid-argument-type]
         y = F.linear(y, self.out.weight.flatten(1), self.out.bias)  # the 1 x 1 out conv, channels last
         return F.pixel_shuffle(y.permute(0, 3, 1, 2), PATCH).float()

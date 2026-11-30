@@ -34,9 +34,12 @@ class Params:
 
 
 def _import_off_stack(name: str) -> None:
-    """Import `name` on a helper thread: torch.fx.wrap keeps the frames of `torch._dynamo.utils`' first import (and
-    their callers), which a meta-device factory call triggers lazily; run on this stack, they would hold the model
-    (a local of the loader or the caller) until gc runs."""
+    """Import `name` on a helper thread, off this stack.
+
+    torch.fx.wrap keeps the frames of `torch._dynamo.utils`' first import (and their callers), which a meta-device
+    factory call triggers lazily; run on this stack, they would hold the model (a local of the loader or the caller)
+    until gc runs.
+    """
     t = threading.Thread(target=importlib.import_module, args=(name,))
     t.start()
     t.join()

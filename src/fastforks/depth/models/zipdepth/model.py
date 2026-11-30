@@ -56,7 +56,7 @@ def _net(ctx: Context) -> ZipDepth:
     p = ctx.params
     net = ZipDepth(list(p.dims), list(p.depths), p.dec_ch, p.half_dec_ch, unfold=p.unfold)
     load_strict(net, ctx.state_dict(), f"{ctx.variant.ref} checkpoint")
-    return fuse(net.eval())
+    return fuse(net.eval())  # ty: ignore[invalid-return-type]
 
 
 def densify_grouped(net: torch.nn.Module) -> None:
@@ -77,7 +77,7 @@ def densify_grouped(net: torch.nn.Module) -> None:
                 d = torch.nn.Conv2d(i * g, o, 1, bias=c.bias is not None).to(w.device)
                 d.weight.data.copy_(w)
                 if c.bias is not None:
-                    d.bias.data.copy_(c.bias.data)
+                    d.bias.data.copy_(c.bias.data)  # ty: ignore[unresolved-attribute]
                 setattr(m, name, d)
 
 

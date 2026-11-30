@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
@@ -71,6 +71,9 @@ class _Holder(nn.Module):
         super().__init__()
         for name, child in children.items():
             self.add_module(name, child)
+
+    def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - the children and parameters are named by the checkpoint
+        return super().__getattr__(name)
 
 
 class _ViTLayer(nn.Module):
@@ -182,6 +185,9 @@ class _Backbone(nn.Module):
 
 class TripoSRNet(nn.Module):
     """Upstream `TSR` (eval): `[B, 3, 512, 512]` RGB in `[0, 1]` -> triplanes `[B, 3, 40, 64, 64]`; and the decoder."""
+
+    mean: torch.Tensor
+    std: torch.Tensor
 
     def __init__(self) -> None:
         """Build the network (the released config)."""

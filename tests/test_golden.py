@@ -307,7 +307,9 @@ def forward(m: Any, ref: str, want: dict[str, np.ndarray] | None) -> tuple[dict[
             warnings.filterwarnings("ignore", message=".*without intrinsics")
             r = m(img, **prompt_kwargs(m))
         maps = {**{k: getattr(r, k) for k in spec("depth").standard}, **r.extras}
-    elif task == "multiview" and m._runner.max_views == 1 and want and "input" in want:  # image-to-3D: the golden's view
+    elif (
+        task == "multiview" and m._runner.max_views == 1 and want and "input" in want
+    ):  # image-to-3D: the golden's view
         r = m([img])
         maps = dict(r.extras)
     elif task == "multiview":
@@ -431,7 +433,7 @@ def outputs(ref: str, want: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
 
 
 def primary(ref: str, maps: dict[str, np.ndarray]) -> str:
-    # the map the GPU tolerances apply to: the first standard output, else (extras only, e.g. a triplane) the first output
+    # the map the GPU tolerances apply to: the first standard output, else (extras only: a triplane) the first one
     return next((k for k in spec(TASK[ref]).standard if k in maps), next(k for k in maps if k not in INPUTS))
 
 

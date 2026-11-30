@@ -168,7 +168,7 @@ def _rss_mb() -> float:
 
 
 def run_open3d(args: argparse.Namespace) -> None:
-    import open3d as o3d
+    import open3d as o3d  # ty: ignore[unresolved-import]
 
     reg = o3d.pipelines.registration
     o3d.utility.set_verbosity_level(o3d.utility.VerbosityLevel.Error)

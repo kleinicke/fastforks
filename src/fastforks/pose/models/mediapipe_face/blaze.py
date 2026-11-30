@@ -234,7 +234,7 @@ class Landmarker(Runner):
         shape = (image.shape[-2], image.shape[-1])
         if not len(score):
             return self.empty(image)
-        centre, side, rot = rois(box, kp, shape, **self.roi)
+        centre, side, rot = rois(box, kp, shape, **self.roi)  # ty: ignore[invalid-argument-type]
         crops = warp(image, centre, side, rot, self.landmark_size)
         lm, presence = self.landmarks(crops)
         keep = presence >= p.presence_threshold

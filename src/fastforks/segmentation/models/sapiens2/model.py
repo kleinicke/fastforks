@@ -72,7 +72,7 @@ class Portable(Runner):
         periods = net.backbone.rope_embed.periods
         dtype = ctx.torch_dtype
         net.to(device=ctx.device, dtype=dtype, memory_format=torch.channels_last)  # ty: ignore[no-matching-overload]
-        self.rope = rope_tables(periods.to(ctx.device), *ctx.params.grid)  # from the bf16 checkpoint buffer
+        self.rope = rope_tables(periods.to(ctx.device), *ctx.params.grid)  # from the bf16 checkpoint buffer  # ty: ignore[invalid-argument-type]
         head = net.decode_head
         cl = torch.channels_last
         self.deconv = [m.weight.contiguous(memory_format=cl) for m in head.deconvs]

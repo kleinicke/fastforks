@@ -143,14 +143,14 @@ def from_photos(  # noqa: PLR0913 - the photos, the intrinsics and the options
         if k2 is not None:
             msg = "k2 needs k1 (the intrinsics of the first photo)"
             raise InputError(msg)
-        v = match(a, b).verify()
+        v = match(a, b).verify()  # ty: ignore[unresolved-attribute]
         _check_matches(v)
         return _uncalibrated(net, a, b, v, scale)
     cams = [
-        _camera(k, (h, w), name).resized(tuple(a.shape[-2:]))
+        _camera(k, (h, w), name).resized(tuple(a.shape[-2:]))  # ty: ignore[invalid-argument-type]
         for k, name in ((k1, "k1"), (k1 if k2 is None else k2, "k2"))
     ]
-    v = match(a, b).verify(*(_matrix(c) for c in cams))
+    v = match(a, b).verify(*(_matrix(c) for c in cams))  # ty: ignore[unresolved-attribute]
     _check_matches(v)
     rig, flipped = _rig(v, cams, baseline)
     pair, views = ((b, a), "right") if flipped else ((a, b), "left")
@@ -185,8 +185,8 @@ def _check_matches(v: VerifiedMatches) -> None:
 
 def _rig(v: VerifiedMatches, cams: list[Camera], baseline: float) -> tuple[StereoRig, bool]:
     """The rig of the relative pose (second photo's centre on +x), and whether the photos had to be swapped."""
-    rot = v.geometry.R.double().cpu().numpy()
-    t = v.geometry.t.double().cpu().numpy() * baseline
+    rot = v.geometry.R.double().cpu().numpy()  # ty: ignore[unresolved-attribute]
+    t = v.geometry.t.double().cpu().numpy() * baseline  # ty: ignore[unresolved-attribute]
     centre = -rot.T @ t  # the second camera's centre in the first camera's frame
     if abs(centre[0]) < max(abs(centre[1]), abs(centre[2])):
         d = centre / np.linalg.norm(centre)
@@ -203,10 +203,10 @@ def _rig(v: VerifiedMatches, cams: list[Camera], baseline: float) -> tuple[Stere
 
 def _uncalibrated(net: StereoModel, a: torch.Tensor, b: torch.Tensor, v: VerifiedMatches, scale: float) -> PhotoStereo:
     keep = v.inliers
-    h1, h2, size, flipped = rectify_uncalibrated(v.geometry.F, v.points1[keep], v.points2[keep], tuple(a.shape[-2:]))
+    h1, h2, size, flipped = rectify_uncalibrated(v.geometry.F, v.points1[keep], v.points2[keep], tuple(a.shape[-2:]))  # ty: ignore[invalid-argument-type, unresolved-attribute]
     left, right = warp_homography(a, h1, size), warp_homography(b, h2, size)
     r = net(left, right)
-    d = r.disparity.float()
+    d = r.disparity.float()  # ty: ignore[unresolved-attribute]
     # the match x - d of each rectified left pixel must lie on the second photo
     xs = torch.arange(size[1], device=d.device, dtype=d.dtype) - d
     ys = torch.arange(size[0], device=d.device, dtype=d.dtype)[:, None].expand_as(d)
@@ -215,15 +215,15 @@ def _uncalibrated(net: StereoModel, a: torch.Tensor, b: torch.Tensor, v: Verifie
     seen = tf.grid_sample(cover, grid, mode="bilinear", padding_mode="zeros", align_corners=False)[0, 0]
     d = d.where(seen > 0.5, torch.nan)  # noqa: PLR2004 - at least half covered
     photo = tuple(a.shape[-2:])
-    disparity = _sample(d, h1, photo)
-    confidence = None if r.confidence is None else _sample(r.confidence, h1, photo)
+    disparity = _sample(d, h1, photo)  # ty: ignore[invalid-argument-type]
+    confidence = None if r.confidence is None else _sample(r.confidence, h1, photo)  # ty: ignore[invalid-argument-type]
     stereo = plain_result(disparity, confidence, {}, r.model, r.backend, r.options, device=disparity.device)
     return PhotoStereo(stereo, a, v, H1=h1, H2=h2, rectified=(left, right), flipped=flipped, scale=scale)
 
 
 def _sample(rectified: torch.Tensor, homography: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
     """Read an `[h, w]` rectified map at `homography @ x` for every pixel `x` of the `size` photo (NaN outside)."""
-    grid = grid_of(homography.double(), size, tuple(rectified.shape[-2:]), rectified.device)
+    grid = grid_of(homography.double(), size, tuple(rectified.shape[-2:]), rectified.device)  # ty: ignore[invalid-argument-type]
     m = rectified.float()[None, None]
     out = tf.grid_sample(m, grid, mode="bilinear", padding_mode="zeros", align_corners=False)[0, 0]
     inside = (grid[0].abs() <= 1).all(-1)

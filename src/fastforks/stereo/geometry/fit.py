@@ -263,8 +263,8 @@ def fit_scale_shift(
         elif i < iterations:  # Tukey's biweight: gross outliers get weight 0
             w = (1 - (r / (_TUKEY * sigma)) ** 2).clamp_min(0) ** 2
     inliers = torch.zeros_like(use)
-    inliers[use] = r.abs() <= 3 * sigma
-    return ScaleShift(a.float(), b.float(), inliers)
+    inliers[use] = r.abs() <= 3 * sigma  # ty: ignore[possibly-unresolved-reference]
+    return ScaleShift(a.float(), b.float(), inliers)  # ty: ignore[possibly-unresolved-reference]
 
 
 # ---------------------------------------------------------------------------------------------------------------------

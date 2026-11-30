@@ -168,7 +168,7 @@ def scipy_ba(args: argparse.Namespace) -> None:
 
 
 def gtsam_ba(args: argparse.Namespace) -> None:
-    import gtsam  # noqa: PLC0415
+    import gtsam  # noqa: PLC0415  # ty: ignore[unresolved-import]
 
     d = load(args.problem)
     c, p = len(d["cams0"]), len(d["pts0"])

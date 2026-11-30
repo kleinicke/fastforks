@@ -12,6 +12,7 @@ import torch
 
 from fastforks import BackendUnavailableError
 from fastforks._core import cli, registry
+from fastforks._core.cli import _tree_size
 from fastforks._core.errors import FastforksError
 
 
@@ -665,8 +666,6 @@ def test_cache_link_says_why_cached_files_were_not_linked(monkeypatch, capsys, t
 
 
 def test_cache_size_counts_each_inode_once(tmp_path):
-    from fastforks._core.cli import _tree_size
-
     blobs, snap = tmp_path / "blobs", tmp_path / "snapshots" / "rev"
     blobs.mkdir()
     snap.mkdir(parents=True)

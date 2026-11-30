@@ -65,7 +65,7 @@ def _write(folder: Path, *, binary: bool, file_scale: float = 0.5) -> None:
         (sparse / "images.bin").write_bytes(b)
         p = struct.pack("<Q", len(POINTS))
         for j, (pid, xyz) in enumerate(zip(POINT_IDS, POINTS, strict=True)):
-            p += struct.pack("<Q3d3BdQ", int(pid), *xyz, 10, 20, 30, 0.5, 2) + struct.pack("<iiii", 1, j, 2, j)
+            p += struct.pack("<Q3d3BdQ", int(pid), *xyz, 10, 20, 30, 0.5, 2) + struct.pack("<iiii", 1, j, 2, j)  # ty: ignore[not-iterable]
         (sparse / "points3D.bin").write_bytes(p)
     else:
         (sparse / "cameras.txt").write_text("# comment\n1 PINHOLE {} {} {} {} {} {}\n".format(W, H, *params))
@@ -77,7 +77,7 @@ def _write(folder: Path, *, binary: bool, file_scale: float = 0.5) -> None:
         (sparse / "images.txt").write_text("\n".join(lines) + "\n")
         pts = [
             f"{pid} {float(x)!r} {float(y)!r} {float(z)!r} 10 20 30 0.5 1 {j} 2 {j}"
-            for j, (pid, (x, y, z)) in enumerate(zip(POINT_IDS, POINTS, strict=True))
+            for j, (pid, (x, y, z)) in enumerate(zip(POINT_IDS, POINTS, strict=True))  # ty: ignore[not-iterable]
         ]
         (sparse / "points3D.txt").write_text("\n".join(pts) + "\n")
     (folder / "images").mkdir()

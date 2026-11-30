@@ -8,6 +8,8 @@ conv + batch-norm pair into one convolution (upstream does the same in `fuse_for
 
 from __future__ import annotations
 
+from typing import Any
+
 import torch
 import torch.nn.functional as F
 from torch import nn
@@ -129,7 +131,8 @@ class MinimalCrossScale(nn.Module):
     def forward(self, x_high: torch.Tensor, x_low: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Apply the block."""
         up = F.interpolate(self.low_to_high(x_low), size=x_high.shape[2:], mode="nearest")
-        down = F.adaptive_avg_pool2d(self.high_to_low(x_high), x_low.shape[2:])
+        h, w = x_low.shape[-2:]
+        down = F.adaptive_avg_pool2d(self.high_to_low(x_high), (h, w))
         return x_high + up * 0.3, x_low + down * 0.3
 
 
@@ -293,7 +296,7 @@ class ZipDepth(nn.Module):
         return self.decoder(*self.encoder(x))
 
 
-def _fuse_pair(conv: nn.Conv2d, bn: nn.BatchNorm2d) -> nn.Conv2d:
+def _fuse_pair(conv: Any, bn: Any) -> Any:  # noqa: ANN401 - modules found by name in the tree
     """One biased convolution equal to `bn(conv(x))` (eval mode)."""
     w, b = fuse_conv_bn_weights(conv.weight, conv.bias, bn.running_mean, bn.running_var, bn.eps, bn.weight, bn.bias)
     out = nn.Conv2d(
@@ -306,7 +309,7 @@ def _fuse_pair(conv: nn.Conv2d, bn: nn.BatchNorm2d) -> nn.Conv2d:
         conv.groups,
         bias=True,
     )
-    out.weight.data, out.bias.data = w.detach(), b.detach()
+    out.weight, out.bias = nn.Parameter(w.detach()), nn.Parameter(b.detach())
     return out
 
 
@@ -334,8 +337,8 @@ def _rep_kernel(m: QARepBlock) -> nn.Conv2d:
     if m.has_identity:
         idx = torch.arange(weight.shape[0])
         weight[idx, idx, 1, 1] += 1.0
-    out = nn.Conv2d(c3.in_channels, c3.out_channels, 3, c3.stride, 1, bias=True)
-    out.weight.data, out.bias.data = weight.detach(), bias.detach()
+    out = nn.Conv2d(c3.in_channels, c3.out_channels, 3, c3.stride, 1, bias=True)  # ty: ignore[invalid-argument-type]
+    out.weight, out.bias = nn.Parameter(weight.detach()), nn.Parameter(bias.detach())
     return out
 
 

@@ -33,12 +33,21 @@ def test_mapping_covers_timm_keys():
                 if k.startswith(f"blocks.{stage}.{block}."):
                     rest = k.split(".", 3)[3]
                     names = (
-                        {"conv_dw": "depthwise_conv.depthwise_conv", "bn1": "depthwise_conv.depthwise_norm",
-                         "conv_pw": "projection.project_conv", "bn2": "projection.project_bn"}
+                        {
+                            "conv_dw": "depthwise_conv.depthwise_conv",
+                            "bn1": "depthwise_conv.depthwise_norm",
+                            "conv_pw": "projection.project_conv",
+                            "bn2": "projection.project_bn",
+                        }
                         if stage == 0
-                        else {"conv_pw": "expansion.expand_conv", "bn1": "expansion.expand_bn",
-                              "conv_dw": "depthwise_conv.depthwise_conv", "bn2": "depthwise_conv.depthwise_norm",
-                              "conv_pwl": "projection.project_conv", "bn3": "projection.project_bn"}
+                        else {
+                            "conv_pw": "expansion.expand_conv",
+                            "bn1": "expansion.expand_bn",
+                            "conv_dw": "depthwise_conv.depthwise_conv",
+                            "bn2": "depthwise_conv.depthwise_norm",
+                            "conv_pwl": "projection.project_conv",
+                            "bn3": "projection.project_bn",
+                        }
                     )
                     head, _, tail = rest.partition(".")
                     if head == "se":

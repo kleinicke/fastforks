@@ -231,7 +231,7 @@ def _step_pose(s: tuple, d: np.ndarray) -> tuple:
 def _lm_pose(s: tuple, args: tuple, first: tuple | None = None) -> tuple[tuple, np.ndarray]:
     """Levenberg-Marquardt with an analytic Jacobian (left perturbations) and a Huber loss over the pose residuals."""
     r, j = first or _pose_residual(s, *args)
-    r, j = r.reshape(-1), j.reshape(-1, 12)
+    r, j = r.reshape(-1), j.reshape(-1, 12)  # ty: ignore[unresolved-attribute]
     scale = float(np.maximum(np.median(np.abs(r)), 1e-12)) * 1.4826 * 3
     c = _cost(r, scale)
     lam = 1e-4
@@ -248,11 +248,11 @@ def _lm_pose(s: tuple, args: tuple, first: tuple | None = None) -> tuple[tuple, 
             if cq < c:
                 gain, s, c, done = c - cq, q, cq, False
                 r, j = _pose_residual(s, *args)
-                r, j = r.reshape(-1), j.reshape(-1, 12)
+                r, j = r.reshape(-1), j.reshape(-1, 12)  # ty: ignore[unresolved-attribute]
                 lam = max(lam / 3, 1e-9)
                 break
             lam *= 5
-        if done or gain < _TOL * c + 1e-18:
+        if done or gain < _TOL * c + 1e-18:  # ty: ignore[possibly-unresolved-reference]
             break
     return s, r
 
@@ -367,7 +367,7 @@ class _Pixels:
                     lam = max(lam / 3, 1e-9)
                     break
                 lam *= 5
-            if done or gain < _TOL * c + 1e-18:
+            if done or gain < _TOL * c + 1e-18:  # ty: ignore[possibly-unresolved-reference]
                 break
         return s
 
@@ -454,7 +454,7 @@ def hand_eye(
             if px.shape[:2] != (len(g), len(pts)) or k.shape != (3, 3):
                 raise InputError("image_points must be [N, M, 2] for object_points [M, 3] and intrinsics [3, 3]")
             ok = np.isfinite(px).all(-1)
-            if int(ok.sum(1).min()) < 4:
+            if int(ok.sum(1).min()) < 4:  # ty: ignore[invalid-argument-type]
                 raise InputError("every view needs at least 4 detected corners")
             sr, st = robot_noise or (0.05, 4e-4 * float(lever[0]))
             gu = g[used]

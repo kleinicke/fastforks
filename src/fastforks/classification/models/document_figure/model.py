@@ -1,4 +1,4 @@
-"""Docling DocumentFigureClassifier: the Hugging Face `EfficientNetForImageClassification` checkpoint in timm's EfficientNet-B0.
+"""Docling DocumentFigureClassifier: the Hugging Face EfficientNet-B0 checkpoint run in timm's EfficientNet-B0.
 
 The Hugging Face network is the TensorFlow EfficientNet-B0 (asymmetric "same" padding of the stride-2 convolutions,
 swish, BatchNorm eps 1e-3, squeeze-excite on the block input width): timm's `tf_efficientnet_b0`. Only the checkpoint's
@@ -81,7 +81,9 @@ def _static_same(net: torch.nn.Module, size: int) -> None:
 
     same = {n: m for n, m in net.named_modules() if isinstance(m, Conv2dSame)}
     sizes = {}
-    hooks = [m.register_forward_pre_hook(lambda _m, a, n=n: sizes.__setitem__(n, a[0].shape[-2:])) for n, m in same.items()]
+    hooks = [
+        m.register_forward_pre_hook(lambda _m, a, n=n: sizes.__setitem__(n, a[0].shape[-2:])) for n, m in same.items()
+    ]
     with torch.no_grad():
         net(torch.zeros(1, 3, size, size))
     for h in hooks:

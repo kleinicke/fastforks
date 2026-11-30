@@ -350,7 +350,7 @@ def _four(hull: np.ndarray, w: int, h: int) -> np.ndarray | None:
     while len(v) > 4:  # noqa: PLR2004
         n = len(v)
         cost = np.where(on == 0, np.abs(_cross(np.roll(v, 1, 0) - v, np.roll(v, -1, 0) - v)) / 2, np.inf)
-        best, step = float(cost.min()), (int(cost.argmin()), [int(cost.argmin())], None)
+        best, step = float(cost.min()), (int(cost.argmin()), [int(cost.argmin())], None)  # ty: ignore[no-matching-overload]
         for e in np.flatnonzero(frame & ~np.roll(frame, 1)).tolist():  # the first side of each run along the border
             run = 1
             while frame[(e + run) % n]:

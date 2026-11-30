@@ -85,7 +85,7 @@ def _bn(x, mean, var, weight, bias, *, epsilon, **_):
 def _pool(x, kernel, *, strides, paddings, pooling_type, padding_algorithm, global_pooling, adaptive, ceil_mode, **_):
     k, s = _ints(kernel), tuple(strides)
     if adaptive and pooling_type == "avg":  # the kernel input is the output size
-        return F.adaptive_avg_pool2d(x, k)
+        return F.adaptive_avg_pool2d(x, k)  # ty: ignore[invalid-argument-type]
     if global_pooling or adaptive or ceil_mode:
         msg = "pool2d variant"
         raise NotImplementedError(msg)

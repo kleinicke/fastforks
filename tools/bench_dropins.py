@@ -107,7 +107,7 @@ def run(args: argparse.Namespace) -> None:
         if args.impl == "ours":
             from fastforks.compat.rembg import new_session, remove
         else:
-            from rembg import new_session, remove
+            from rembg import new_session, remove  # ty: ignore[unresolved-import]
         for name in args.models or REMBG:
             try:
                 s = new_session(name)

@@ -195,7 +195,7 @@ def warp_homography(image: torch.Tensor, homography: torch.Tensor, size: tuple[i
     if x.dim() != 4 or hom.shape[0] not in (1, x.shape[0]) or (not batched and hom.shape[0] != 1):  # noqa: PLR2004
         msg = f"need an image [C, H, W] / [B, C, H, W] and homographies [3, 3] / [B, 3, 3], got {tuple(image.shape)}"
         raise InputError(msg)
-    grid = grid_of(torch.linalg.inv(hom.double()), size, tuple(x.shape[-2:]), x.device)
+    grid = grid_of(torch.linalg.inv(hom.double()), size, tuple(x.shape[-2:]), x.device)  # ty: ignore[invalid-argument-type]
     grid = grid.expand(x.shape[0], -1, -1, -1)
     out = tf.grid_sample(x.float(), grid, mode="bilinear", padding_mode="zeros", align_corners=False)
     out = keep_range(out, x.float()).to(x.dtype)

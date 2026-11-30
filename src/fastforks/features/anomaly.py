@@ -39,7 +39,7 @@ from fastforks._core.outputs import short_repr
 from fastforks.features._api import network_size
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     import torch
     import torch.nn.functional as tf
@@ -250,8 +250,8 @@ def fit(  # noqa: PLR0913 - the options of the method
         x = to_rgb_batch(img, dev)
         if shape is None:
             shape = network_size(*x.shape[-2:], size, net.stride)
-        for frame in x:  # a batch tensor holds several normal images
-            parts.append(_patch_features(net, frame[None], shape, lay)[0])  # one image at a time: any aspect
+        # a batch tensor holds several normal images; one image at a time: any aspect
+        parts.extend(_patch_features(net, frame[None], shape, lay)[0] for frame in x)
     assert shape is not None  # noqa: S101
     bank = torch.cat(parts)
     total, shots = len(bank), len(parts)
@@ -299,8 +299,14 @@ def _image_score(d: torch.Tensor, topk: float) -> float:
     return float(d.topk(k).values.mean())
 
 
-def _leave_one_out(parts: list[torch.Tensor], topk: float, thin=lambda r: r) -> float:
-    """The highest image score of one normal image against the patches of all the others (thinned the way the bank is)."""
+def _identity(r: torch.Tensor) -> torch.Tensor:
+    return r
+
+
+def _leave_one_out(
+    parts: list[torch.Tensor], topk: float, thin: Callable[[torch.Tensor], torch.Tensor] = _identity
+) -> float:
+    """The highest image score of one normal image against the patches of all the others (thinned like the bank)."""
     worst = 0.0
     for i, q in enumerate(parts):
         rest = thin(torch.cat([p for j, p in enumerate(parts) if j != i]))

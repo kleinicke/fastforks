@@ -202,8 +202,8 @@ class VolumeInteractive(_Node):
             for point, sign in [(p, True) for p in positive] + [(p, False) for p in negative]:
                 mask = session.add_point(point, positive=sign)
         out = convert.unique_path(Path(_folder("output")) / prefix.parent, prefix.name, ".nii.gz")
-        volume.write_nifti(out, mask.mask.to(torch.uint8), meta)
-        shown = preview(vol, mask.mask.cpu().numpy().astype(np.uint8), preview_slice)
+        volume.write_nifti(out, mask.mask.to(torch.uint8), meta)  # ty: ignore[possibly-unresolved-reference]
+        shown = preview(vol, mask.mask.cpu().numpy().astype(np.uint8), preview_slice)  # ty: ignore[possibly-unresolved-reference]
         return str(out), convert.to_image([shown], _out_device())
 
 
@@ -314,7 +314,7 @@ class VolumePost(_Node):
                     labels, min_ml=min_ml or None, largest=largest, fill_holes=fill_holes, spacing=meta.spacing
                 )
                 out = str(convert.unique_path(out_dir, prefix.name, ".nii.gz"))
-                volume.write_nifti(out, labels, meta)
+                volume.write_nifti(out, labels, meta)  # ty: ignore[invalid-argument-type]
             stats = volume.statistics(labels, None if image is None else torch.from_numpy(image), meta=meta)
             table = {names.get(s.label, name): dataclasses.asdict(s) for name, s in stats.items()}
             folder, model = "", None
@@ -329,8 +329,8 @@ class VolumePost(_Node):
                     whole = dest.parent / f"{dest.name}.{meshes}"
                     combined(parts).save(whole)
                     model = file_3d(str(whole))
-        lab = labels.cpu().numpy()
-        shown = preview(np.zeros(lab.shape, np.float32) if image is None else image, lab, preview_slice)
+        lab = labels.cpu().numpy()  # ty: ignore[unresolved-attribute]
+        shown = preview(np.zeros(lab.shape, np.float32) if image is None else image, lab, preview_slice)  # ty: ignore[invalid-argument-type, unresolved-attribute]
         del labels
         _mm().soft_empty_cache()
         return out, convert.to_json(table), folder, convert.to_image([shown], _out_device()), model

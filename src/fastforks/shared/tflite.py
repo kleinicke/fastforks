@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import struct
 from dataclasses import dataclass
+from typing import TypeAlias
 
 import numpy as np
 import torch
@@ -30,10 +31,13 @@ PAD, MEAN, PRELU = 34, 40, 54
 _NP_TYPES = {0: np.float32, 1: np.float16, 2: np.int32, 4: np.int64}  # TensorType
 
 
+_Bytes: TypeAlias = bytes  # `_Table.bytes` shadows the builtin in annotations
+
+
 class _Table:
     """A flatbuffer table: field `i` is at vtable slot `i` (absent fields give the default)."""
 
-    def __init__(self, buf: bytes, pos: int) -> None:
+    def __init__(self, buf: _Bytes, pos: int) -> None:
         self.buf, self.pos = buf, pos
         vt = pos - struct.unpack_from("<i", buf, pos)[0]
         self.vt = vt
@@ -61,7 +65,7 @@ class _Table:
             return []
         return list(struct.unpack_from(f"<{v[1]}{fmt}", self.buf, v[0]))
 
-    def bytes(self, i: int) -> bytes:
+    def bytes(self, i: int) -> _Bytes:
         v = self._vec(i)
         return b"" if v is None else self.buf[v[0] : v[0] + v[1]]
 
@@ -274,7 +278,7 @@ class TfliteNet(nn.Module):
             return F.pad(x, (p[4], p[5], p[2], p[3], p[6], p[7]))
         if c == RESHAPE:
             x = env[ins[0]]
-            shape = self._ints(ins[1]) if len(ins) > 1 and ins[1] in self.graph.consts else o.ints(0)  # ty: ignore[possibly-unbound-attribute]
+            shape = self._ints(ins[1]) if len(ins) > 1 and ins[1] in self.graph.consts else o.ints(0)  # ty: ignore[unresolved-attribute]
             if x.dim() == 4:
                 x = x.permute(0, 2, 3, 1)
             y = x.reshape(x.shape[0], *shape[1:])

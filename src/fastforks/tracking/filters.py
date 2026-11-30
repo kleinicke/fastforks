@@ -148,7 +148,7 @@ class OneEuroFilter:
             raise InputError(msg)
         v = v.to(self._x)
         dx = (v - self._x) / dt
-        self._dx = self._dx + _alpha(self.d_cutoff, dt) * (dx - self._dx)
+        self._dx = self._dx + _alpha(self.d_cutoff, dt) * (dx - self._dx)  # ty: ignore[unsupported-operator]
         cutoff = self.min_cutoff + self.beta * self._dx.abs()
         self._x = self._x + _alpha(cutoff, dt) * (v - self._x)
         self._t = t

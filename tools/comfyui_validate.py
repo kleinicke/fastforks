@@ -274,7 +274,7 @@ def _case(nodes: Any, node: str, mid: str, label: str, variant: str = "") -> dic
 
 
 def _sk(name: str) -> np.ndarray:
-    from skimage import data  # noqa: PLC0415
+    from skimage import data  # noqa: PLC0415  # ty: ignore[unresolved-import]
 
     a = getattr(data, name)()
     if isinstance(a, tuple):
@@ -356,7 +356,7 @@ def _linked(path: Path, name: str) -> str:
 
 def _stereo_files() -> tuple[Path, Path]:
     """A Middlebury calib.txt of the motorcycle pair and a sparse metric depth map (.npy) of its left view."""
-    from skimage import data  # noqa: PLC0415
+    from skimage import data  # noqa: PLC0415  # ty: ignore[unresolved-import]
 
     base = WORK / "comfy" / "input"
     calib, sparse = base / "motorcycle_calib.txt", base / "motorcycle_sparse_depth.npy"
@@ -377,7 +377,7 @@ def _dense_lowres_depth() -> str:
     """A hole-free 1/8-resolution metric depth map (LiDAR-like) of the motorcycle's left view, for dense-prompt models."""  # noqa: E501
     path = _stereo_files()[1].with_name("motorcycle_lowres_depth.npy")
     if not path.exists():
-        from skimage import data  # noqa: PLC0415
+        from skimage import data  # noqa: PLC0415  # ty: ignore[unresolved-import]
 
         disp = data.stereo_motorcycle()[2].astype(np.float64)
         depth = BASELINE_MM / 1000 * FOCAL / (disp + DOFFS)
@@ -496,7 +496,7 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0911, PLR0
         if node == "VideoMatte":
             kw["mask"] = _mask(456, 456, (40, 30, 360, 456))
     elif node == "Stereo":
-        from skimage import data  # noqa: PLC0415
+        from skimage import data  # noqa: PLC0415  # ty: ignore[unresolved-import]
 
         left, right, _ = data.stereo_motorcycle()
         kw |= {"left": _image(left), "right": _image(right)}
@@ -517,7 +517,7 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0911, PLR0
     elif node == "VideoScene":
         kw |= {"frames_folder": _tum_folder(), "filename_prefix": f"fastforks/video_{case['model']}"}
     elif node == "DepthCompletion":
-        from skimage import data  # noqa: PLC0415
+        from skimage import data  # noqa: PLC0415  # ty: ignore[unresolved-import]
 
         dense = case["model"].startswith("prompt-depth-anything")  # needs a hole-free prompt (prompt_sparse=False)
         depth_file = _dense_lowres_depth() if dense else _stereo_files()[1].name

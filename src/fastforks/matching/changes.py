@@ -181,7 +181,7 @@ def detect_changes(  # noqa: PLR0913 - the stages' options
     t0 = time.perf_counter()
     thr = float(threshold) if threshold is not None else max(_otsu(score[valid]), min_score)
     parts, keep_mask = _regions(score, valid, thr, min_area)
-    out = _outputs(tuple(full1.shape[-2:]), parts, keep_mask, score, valid)
+    out = _outputs(tuple(full1.shape[-2:]), parts, keep_mask, score, valid)  # ty: ignore[invalid-argument-type]
     seconds["regions"] = time.perf_counter() - t0
     full_aligned = torch.where(out["valid"][None], full_aligned.clamp(0, 1), 0)
     return Changes(
@@ -231,7 +231,7 @@ def _align(  # noqa: PLR0913, PLR0917 - the images at both sizes and the model o
         hom, n = _homography(model, b, a)
         aligned, valid = _warp_h(a, hom, (h, w))
         hom = _rescale(hom, s1, s2)  # original pixels of both photos
-        full_aligned, _ = _warp_h(full2, hom, tuple(full1.shape[-2:]))
+        full_aligned, _ = _warp_h(full2, hom, tuple(full1.shape[-2:]))  # ty: ignore[invalid-argument-type]
         return aligned, valid, full_aligned, hom, n
     if model.sparse:
         msg = f"align='warp' needs a dense matcher (romav1, romav2, loftr-outdoor), {m!r} is sparse"
@@ -269,7 +269,7 @@ def _homography(model: MatchingModel, b: torch.Tensor, a: torch.Tensor) -> tuple
     from fastforks.matching.homography import estimate_homography  # noqa: PLC0415
 
     result = model(b, a)
-    p1, p2 = result.matches() if model.sparse else result.matches(5000)
+    p1, p2 = result.matches() if model.sparse else result.matches(5000)  # ty: ignore[too-many-positional-arguments, unresolved-attribute]
     if len(p1) < MIN_HOMOGRAPHY_INLIERS:
         msg = (
             f"only {len(p1)} matches between the photos: not enough to align them; are they of the same place? "
@@ -317,12 +317,12 @@ def _sample(image: torch.Tensor, warp: torch.Tensor) -> torch.Tensor:
 def _dense_warp(model: MatchingModel, b: torch.Tensor, a: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, int]:
     """The warp of `before` into `after` pixels; uncertain pixels (a change, often) take the certain warp around."""
     result = model(b, a)
-    warp = result.warp.float().to(b.device)
+    warp = result.warp.float().to(b.device)  # ty: ignore[unresolved-attribute]
     h, w = b.shape[-2:]
     if tuple(warp.shape[-2:]) != (h, w):
         msg = f"the matcher gave a {tuple(warp.shape[-2:])} warp for a {h}x{w} image"
         raise InputError(msg)
-    cert = torch.ones(h, w, device=b.device) if result.certainty is None else result.certainty.float().to(b.device)
+    cert = torch.ones(h, w, device=b.device) if result.certainty is None else result.certainty.float().to(b.device)  # ty: ignore[unresolved-attribute]
     good = (cert >= _CERTAIN) & _inside(warp, a)
     n = int(good.sum())
     if n < 0.02 * h * w:

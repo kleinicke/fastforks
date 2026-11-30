@@ -362,7 +362,7 @@ def _object_points(board: Board, square: float | None) -> np.ndarray:
             raise InputError(msg)
         return board.object_points()
     try:
-        sq = float(square)
+        sq = float(square)  # ty: ignore[invalid-argument-type]
     except (TypeError, ValueError):
         sq = float("nan")
     if not np.isfinite(sq) or sq <= 0:

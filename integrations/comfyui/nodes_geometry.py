@@ -573,7 +573,7 @@ class TrackCamera(_Node):
         depths = [convert.read_depth(p, unit) for p in files]
         k = torch.tensor([[fx, 0, cx], [0, fy, cy], [0, 0, 1]])
         with node_errors():
-            traj = matching.visual_odometry(m, frames, depths, k, threshold=threshold, max_depth=max_depth)
+            traj = matching.visual_odometry(m, frames, depths, k, threshold=threshold, max_depth=max_depth)  # ty: ignore[invalid-argument-type]
         out = {
             "poses": traj.poses,
             "inliers": traj.inliers,

@@ -287,7 +287,7 @@ def masks(flows: torch.Tensor, p: Params) -> torch.Tensor:
     yx = sel.nonzero()
     if yx.shape[0] == 0:
         return torch.zeros(sel.shape, dtype=torch.long, device=sel.device)
-    m = cluster(follow(dp * sel / 5.0, yx), yx, sel.shape)
+    m = cluster(follow(dp * sel / 5.0, yx), yx, sel.shape)  # ty: ignore[invalid-argument-type]
     if p.flow_threshold > 0 and int(m.max()) > 0:
         m = flow_qc(m, dp, p.flow_threshold)
     if p.min_size > 0:

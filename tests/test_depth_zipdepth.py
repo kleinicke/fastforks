@@ -1,4 +1,4 @@
-"""ZipDepth: the fused network equals the training-form one, grouped 1x1 convs densify exactly, sizes follow upstream."""
+"""ZipDepth: the fused network equals the training-form one, grouped 1x1 convs densify exactly, sizes as upstream."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def _random_net(*, unfold: bool) -> ZipDepth:
 
 
 @pytest.mark.parametrize("unfold", [True, False])
-def test_fuse_is_exact(unfold: bool) -> None:
+def test_fuse_is_exact(*, unfold: bool) -> None:
     net = _random_net(unfold=unfold)
     x = torch.randn(1, 3, 64, 96)
     with torch.no_grad():
@@ -35,7 +35,7 @@ def test_fuse_is_exact(unfold: bool) -> None:
 
 
 @pytest.mark.parametrize("unfold", [True, False])
-def test_densify_grouped_is_exact(unfold: bool) -> None:
+def test_densify_grouped_is_exact(*, unfold: bool) -> None:
     net = fuse(_random_net(unfold=unfold))
     grouped = [m for m in net.modules() if isinstance(m, torch.nn.Conv2d) and m.groups > 1 and m.kernel_size == (1, 1)]
     assert grouped  # the network has some, or the test checks nothing

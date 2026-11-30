@@ -3,7 +3,8 @@ module that an earlier pass already overrode is False (`type(m)` is a per-instan
 later pass silently skips it and kernels runs slower with the same output (the goldens cannot see it).
 `EXPECTED` was recorded on main f5927bc and eaac007 (bound-method overrides, no class swap; AANet, FS-S and
 LAS2-S re-recorded on main e7cf4f8, where the 10-29..10-31 kernel rounds only added overrides; AANet, BridgeDepth,
-FS-S, HITNet and NMRF on main 8f373685, likewise only added overrides; BridgeDepth, CAS-GWCNet, DEFOM, GWCNet, Metric3D, NMRF and PSMNet re-recorded on v0.3.1 2026-11-29: every count only grew): the smallest variant of
+FS-S, HITNet and NMRF on main 8f373685, likewise only added overrides; BridgeDepth, CAS-GWCNet, DEFOM, GWCNet,
+Metric3D, NMRF and PSMNet re-recorded on v0.3.1 2026-11-29: every count only grew): the smallest variant of
 each family with a kernels backend plus `_VARIANTS`, loaded on CUDA and called once at its minimum input size (some
 passes
 run on the first call)."""

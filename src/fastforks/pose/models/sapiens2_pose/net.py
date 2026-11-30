@@ -26,7 +26,7 @@ class PoseHead(DecodeHead):
 
     def forward(self, f: torch.Tensor) -> torch.Tensor:
         """Feature map -> heatmaps at 4 x its size."""
-        return self.conv_pose(self.conv_layers(self.deconv_layers(f)))
+        return self.conv_pose(self.conv_layers(self.deconv_layers(f)))  # ty: ignore[call-non-callable]
 
 
 class Sapiens2Pose(nn.Module):

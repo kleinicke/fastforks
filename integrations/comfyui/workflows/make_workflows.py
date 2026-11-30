@@ -986,7 +986,8 @@ def w29_image_to_3d() -> WF:
         g,
         "Image to 3D mesh: one photo of a single object (here clip0.png; use a photo of one object) becomes a "
         "coloured triangle mesh in well under a second (TripoSR, MIT). Give the node a mask (e.g. Remove background's "
-        "mask output) or an RGBA image and it cuts the object out and centres it on grey as the model expects. The GLB lands under "
+        "mask output) or an RGBA image and it cuts the object out and centres it on grey as the model expects. "
+        "The GLB lands under "
         "output/fastforks/object_00001.glb and shows in Preview 3D; set `size` to give its longest side in m or mm "
         "(the model's own scale is arbitrary).",
     )

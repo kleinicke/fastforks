@@ -29,7 +29,7 @@ _TIPS = {
     "min_weight": "Views that must see a voxel for it to be meshed (raise it for noisy depth).",
     "remove_islands": "Drop the mesh pieces of fewer faces (0: keep all).",
     "smooth": "Taubin smoothing iterations (0: none); removes the voxel steps without shrinking.",
-    "resolution": "Marching-cubes grid samples per axis: the mesh detail. 256 is about 0.4 s on a recent GPU; 512 about 6x"
+    "resolution": "Marching-cubes grid samples per axis: the mesh detail. 256 is about 0.4 s on a recent GPU; 512 ~6x"
     " as long (and more memory).",
     "size": "Longest side of the mesh in `unit` (0: the model's own frame, a cube of half-side 0.87). The model cannot"
     " know the real scale: give the object's size.",
@@ -43,7 +43,7 @@ def _geometry(mid: str) -> bool:
 
 
 def save_mesh(mesh: Mesh, filename_prefix: str, default: str, fmt: str, *, opencv: bool = True) -> str:
-    """Write `mesh` as a unique `<prefix>_00001.<fmt>` in ComfyUI's output folder (a glb of OpenCV axes turned to y up)."""
+    """Write `mesh` as a unique `<prefix>_00001.<fmt>` in ComfyUI's output folder (a glb is turned to y up)."""
     if fmt == "glb" and opencv:
         mesh = type(mesh)(mesh.vertices * _GLB_UP.to(mesh.vertices.device), mesh.faces, mesh.colors)
     prefix = convert.output_prefix(filename_prefix, default)
@@ -56,7 +56,7 @@ def save_mesh(mesh: Mesh, filename_prefix: str, default: str, fmt: str, *, openc
 def file_3d(path: str) -> object:
     """The written mesh as ComfyUI's FILE_3D (for Preview 3D (Advanced) and Save 3D); the path on older ComfyUI."""
     try:
-        from comfy_api.latest import Types  # noqa: PLC0415 - ComfyUI's, only inside ComfyUI
+        from comfy_api.latest import Types  # noqa: PLC0415 - ComfyUI's, only inside ComfyUI  # ty: ignore[unresolved-import]
     except ImportError:
         return path
     return Types.File3D(path) if hasattr(Types, "File3D") else path
@@ -178,7 +178,7 @@ _UNIT_M = {"m": 1.0, "mm": 1e-3}
 
 
 class ImageTo3D(_Node):
-    """One object photo to a coloured mesh in well under a second (TripoSR): feed-forward, no per-object optimisation."""
+    """One object photo to a coloured mesh in well under a second (TripoSR): feed-forward, no per-object fit."""
 
     DESCRIPTION = (
         "Turns one photo of a single object into a coloured triangle mesh (TripoSR: image encoder, triplane NeRF,"
@@ -213,14 +213,19 @@ class ImageTo3D(_Node):
                     {"default": 256, "min": 16, "max": 1024, "step": 16, "tooltip": _TIPS["resolution"]},
                 ),
                 "size": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1e6, "step": 0.01, "tooltip": _TIPS["size"]}),
-                "unit": (list(_UNIT_M), {"default": "m", "tooltip": "The unit of `size`; the file is written in metres."}),
+                "unit": (
+                    list(_UNIT_M),
+                    {"default": "m", "tooltip": "The unit of `size`; the file is written in metres."},
+                ),
                 "format": (list(MESH_FORMATS), {"default": "glb", "tooltip": _TIPS["format"]}),
                 "filename_prefix": ("STRING", {"default": "fastforks/object"}),
             },
-            "optional": {"mask": ("MASK", {"tooltip": "The object (1 = object); overrides the image's alpha channel."})},
+            "optional": {
+                "mask": ("MASK", {"tooltip": "The object (1 = object); overrides the image's alpha channel."})
+            },
         }
 
-    def run(  # noqa: PLR0913 - the node's inputs
+    def run(  # noqa: PLR0913, C901 - the node's inputs and checks
         self,
         *,
         image: torch.Tensor,
@@ -413,14 +418,19 @@ class VideoScene(_Node):
         m = load(model, backend, dtype)
         with node_errors():
             r = multiview.video_scene(
-                m, _Checked(items), step=step or None, max_gap=max_gap, window=window, overlap=overlap
+                m,  # ty: ignore[invalid-argument-type]
+                _Checked(items),  # ty: ignore[invalid-argument-type]
+                step=step or None,
+                max_gap=max_gap,
+                window=window,
+                overlap=overlap,
             )
         prefix = convert.output_prefix(filename_prefix, "fastforks/video_scene")
         scene_path = mesh_path = ""
         if export != "none":
             base = convert.unique_path(Path(_folder("output")) / prefix.parent, prefix.name)
             with node_errors():
-                r.save_scene(base, export.removesuffix("_scene"))
+                r.save_scene(base, export.removesuffix("_scene"))  # ty: ignore[invalid-argument-type]
             scene_path = str(base)
         if mesh != "none":
             _mm().throw_exception_if_processing_interrupted()
@@ -430,7 +440,7 @@ class VideoScene(_Node):
             del surface
         k = len(r.views)
         shown = sorted({round(i * (k - 1) / max(_PREVIEWS - 1, 1)) for i in range(min(k, _PREVIEWS))})
-        stack = convert.depth_image(r.depth[shown], None)
+        stack = convert.depth_image(r.depth[shown], None)  # ty: ignore[not-subscriptable]
         depth = convert.to_image([stack[:, i] for i in range(len(shown))], _out_device())
         cameras = _cameras(r)
         del r

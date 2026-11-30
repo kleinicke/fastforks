@@ -130,7 +130,7 @@ class Localize(_Node):
         }
 
     @classmethod
-    def VALIDATE_INPUTS(  # noqa: N802 - ComfyUI's name
+    def VALIDATE_INPUTS(  # noqa: N802 - ComfyUI's name  # ty: ignore[invalid-method-override]
         cls, matcher: str | None = None, retrieval: str | None = None, backend: str | None = None
     ) -> bool | str:
         """Backend without `mlx`; listed matcher and retrieval entries."""
@@ -293,7 +293,7 @@ class ChangeDetection(_Node):
         }
 
     @classmethod
-    def VALIDATE_INPUTS(  # noqa: N802 - ComfyUI's name
+    def VALIDATE_INPUTS(  # noqa: N802 - ComfyUI's name  # ty: ignore[invalid-method-override]
         cls, matcher: str | None = None, features: str | None = None, backend: str | None = None
     ) -> bool | str:
         """Backend without `mlx`; listed matcher and features entries (`none` allowed)."""
@@ -330,7 +330,7 @@ class ChangeDetection(_Node):
                 convert.frame(before, 0, dev),
                 convert.frame(after, 0, dev),
                 align=align,  # ty: ignore[invalid-argument-type]
-                matcher=match,
+                matcher=match,  # ty: ignore[invalid-argument-type]
                 features=feats,
                 threshold=threshold or None,
                 min_area=min_area,
@@ -554,7 +554,9 @@ class AnomalyInspector(_Pipeline):
             msg = "one reference image gives no automatic threshold: set threshold (try 0.5)"
             raise ValueError(msg)
         if thr <= 0:
-            msg = "the references are identical, so the automatic threshold is 0: use varied references or set threshold"
+            msg = (
+                "the references are identical, so the automatic threshold is 0: use varied references or set threshold"
+            )
             raise ValueError(msg)
         heats, masks, previews, scores = [], [], [], []
         for i in range(images.shape[0]):

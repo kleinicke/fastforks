@@ -88,8 +88,8 @@ class BaseSession:
         rgb = img.convert("RGB")
         k = max(1, -(-_MIN_SIDE // min(rgb.size)))  # images under _MIN_SIDE px are enlarged, the mask is shrunk back
         if k > 1:
-            mask = _to_mask(self.inner_session(rgb.resize((rgb.width * k, rgb.height * k), Image.BILINEAR)).alpha)
-            return [mask.resize(rgb.size, Image.BILINEAR)]
+            mask = _to_mask(self.inner_session(rgb.resize((rgb.width * k, rgb.height * k), Image.BILINEAR)).alpha)  # ty: ignore[unresolved-attribute]
+            return [mask.resize(rgb.size, Image.BILINEAR)]  # ty: ignore[unresolved-attribute]
         return [_to_mask(self.inner_session(rgb).alpha)]
 
     @classmethod

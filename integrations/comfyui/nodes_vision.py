@@ -144,7 +144,7 @@ class VideoFeatures(_Node):
         """The video encoders of the features task."""
         from fastforks._core.model import runner_class  # noqa: PLC0415 - the runner's class, no weights
 
-        return bool(runner_class(fastforks.model_card(mid), "portable").video)
+        return bool(runner_class(fastforks.model_card(mid), "portable").video)  # ty: ignore[unresolved-attribute]
 
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
@@ -168,7 +168,7 @@ class VideoFeatures(_Node):
         h, w = frames.shape[1], frames.shape[2]
 
         def clip(_: int) -> tuple[str, torch.Tensor]:
-            r = m.video(convert.frames(frames, 0, frames.shape[0], m.device), size=size or None)
+            r = m.video(convert.frames(frames, 0, frames.shape[0], m.device), size=size or None)  # ty: ignore[unresolved-attribute]
             return convert.to_json(r.pooler_output), convert.pca_images(r.feature_map(), (h, w))
 
         ((emb, maps),) = each(1, clip)
@@ -199,7 +199,7 @@ class TextQuery(_Node):
         """The retrieval models with a text tower (the `-text` ids)."""
         from fastforks._core.model import runner_class  # noqa: PLC0415 - the runner's class, no weights
 
-        return bool(runner_class(fastforks.model_card(mid), "portable").text)
+        return bool(runner_class(fastforks.model_card(mid), "portable").text)  # ty: ignore[unresolved-attribute]
 
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
@@ -252,14 +252,14 @@ class TextQuery(_Node):
         _mm().throw_exception_if_processing_interrupted()
         with node_errors():
             desc = torch.stack(
-                [m.encode_image(convert.frame(image, i, m.device)).reshape(-1) for i in range(image.shape[0])]
+                [m.encode_image(convert.frame(image, i, m.device)).reshape(-1) for i in range(image.shape[0])]  # ty: ignore[unresolved-attribute]
             )
             if mode == "zero_shot":
                 probs = torch.stack(
-                    [m.zero_shot(convert.frame(image, i, m.device), lines, template) for i in range(image.shape[0])]
+                    [m.zero_shot(convert.frame(image, i, m.device), lines, template) for i in range(image.shape[0])]  # ty: ignore[unresolved-attribute]
                 )
                 return convert.to_json({"labels": lines, "probabilities": probs}), image
-            scores, index = m.search(lines, desc, k=min(k, desc.shape[0]))
+            scores, index = m.search(lines, desc, k=min(k, desc.shape[0]))  # ty: ignore[unresolved-attribute]
         out = [{"text": t, "index": index[q], "scores": scores[q]} for q, t in enumerate(lines)]
         return convert.to_json({"query": out}), image[index[0].tolist()]
 

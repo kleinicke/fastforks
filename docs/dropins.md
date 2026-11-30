@@ -4,8 +4,8 @@ Two modules replace the import line of existing code and run on fastforks models
 `controlnet_aux`.
 
 ```python
-from fastforks.compat.rembg import new_session, remove          # was: from rembg import ...
-from fastforks.compat.controlnet_aux import HEDdetector         # was: from controlnet_aux import HEDdetector
+from fastforks.compat.rembg import new_session, remove  # was: from rembg import ...
+from fastforks.compat.controlnet_aux import HEDdetector  # was: from controlnet_aux import HEDdetector
 
 cutout = remove(image, session=new_session("birefnet-general"))  # RGBA PIL image
 hint = HEDdetector.from_pretrained("lllyasviel/Annotators")(image, detect_resolution=512, image_resolution=512)

@@ -75,12 +75,12 @@ class Portable(Runner):
         p = ctx.params
         paths = ctx.weights()
         self.net: Any = pretrained(ctx, config=0, weights=1).to(ctx.device, ctx.torch_dtype)
-        self.sigmoid = p.kind == "siglip"
+        self.sigmoid = p.kind == "siglip"  # ty: ignore[invalid-attribute-access]
         self.scale = float(self.net.logit_scale.exp())
         self.bias = float(self.net.logit_bias) if self.sigmoid else 0.0
         self._encode: Callable[[str], list[int]]
         if self.sigmoid:
-            from tokenizers import Tokenizer  # noqa: PLC0415 - a dependency of transformers
+            from tokenizers import Tokenizer  # noqa: PLC0415 - a dependency of transformers  # ty: ignore[unresolved-import]
 
             tok = Tokenizer.from_file(str(paths[2]))
             self._encode = lambda s: tok.encode(s.lower()).ids

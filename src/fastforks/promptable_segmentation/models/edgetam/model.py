@@ -26,7 +26,7 @@ from fastforks.promptable_segmentation.models.sam2.model import (
     PROMPT_DIM,
     STABILITY,
     STRIDE,
-    _Sam2,  # noqa: PLC2701 - the SAM 2 image prompt side, shared (CROSS_FAMILY_IMPORTS in tests/test_policy.py)
+    _Sam2,
 )
 from fastforks.promptable_segmentation.models.sam2.net.image_encoder import FpnNeck, ImageEncoder
 from fastforks.promptable_segmentation.models.sam2.net.mask_decoder import MaskDecoder
@@ -133,7 +133,7 @@ class _EdgeTam(_Sam2):
         net = _net(ctx)
         n = Neck.build(net.image_encoder, net.sam_mask_decoder, net.no_mem_embed)
         self.trunk: FastModel = optimize(
-            net.image_encoder.trunk.body,
+            net.image_encoder.trunk.body,  # ty: ignore[invalid-argument-type]
             mode=ctx.mode,
             device=ctx.device,
             fp16=ctx.dtype == "float16",
@@ -142,7 +142,7 @@ class _EdgeTam(_Sam2):
         self.neck = n.to(ctx.device, ctx.torch_dtype)
         self.no_mem = self.neck.no_mem
         del net.image_encoder
-        self.net = net.to(ctx.device)
+        self.net = net.to(ctx.device)  # ty: ignore[invalid-assignment]
         if ctx.device.type == "cuda":
             torch.cuda.empty_cache()
 

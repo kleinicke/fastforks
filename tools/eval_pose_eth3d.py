@@ -88,7 +88,7 @@ def match(a: argparse.Namespace) -> None:
             times.append(time.perf_counter() - t0)
             runs = []
             for s in range(RUNS):
-                p1, p2 = res.matches(N_MATCHES, seed=s)
+                p1, p2 = res.matches(N_MATCHES, seed=s)  # ty: ignore[too-many-positional-arguments, unknown-argument]
                 x = torch.cat([p1, p2], 1).cpu().numpy()
                 runs.append(np.resize(x, (N_MATCHES, 4)))  # repeat rows if fewer
             rows.append((i, j, o, np.stack(runs)))
@@ -140,7 +140,7 @@ def score(a: argparse.Namespace) -> None:
     else:
         fns = {"opencv": partial(mod.run_opencv, thr=thr), "poselib": partial(mod.run_poselib, thr=thr)}
         if rel:
-            fns["usac"] = partial(mod.run_opencv, usac=True, thr=thr)
+            fns["usac"] = partial(mod.run_opencv, usac=True, thr=thr)  # ty: ignore[unknown-argument]
         with Pool(a.jobs) as pool:
             res = pool.map(fns[a.method], its, chunksize=8)
         errors, wall = [e for e, _ in res], time.perf_counter() - t0

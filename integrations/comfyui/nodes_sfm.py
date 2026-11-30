@@ -141,7 +141,7 @@ class SfM(_Node):
         }
 
     @classmethod
-    def VALIDATE_INPUTS(  # noqa: N802 - ComfyUI's name
+    def VALIDATE_INPUTS(  # noqa: N802 - ComfyUI's name  # ty: ignore[invalid-method-override]
         cls, matcher: str | None = None, retrieval: str | None = None, backend: str | None = None
     ) -> bool | str:
         """Like the one-dropdown nodes: a listed entry (any licence tag), else why not; old backend names map."""
@@ -195,7 +195,7 @@ class SfM(_Node):
                 k=pairs_per_image,
                 threshold=ransac_px,
                 single_camera=single_camera,
-                mode=backend,  # ty: ignore[invalid-argument-type]
+                mode=backend,
                 progress=progress,
             )
         bar.update_absolute(4, 4)

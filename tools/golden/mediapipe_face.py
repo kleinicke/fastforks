@@ -81,7 +81,7 @@ def main() -> None:
         upstream=f"{UPSTREAM}@{COMMIT}",
         patch=None,
         settings="CPU, mediapipe 1.2.3 Tasks vision.FaceLandmarker (float16 face_landmarker.task, num_faces 10, "
-        f"detection / presence confidence 0.5), skimage astronaut.png, x / y in pixels, scores from the port (the Tasks API has none), torch {torch.__version__}",
+        f"detection / presence confidence 0.5), skimage astronaut.png, x / y in pixels, scores from the port (the Tasks API has none), torch {torch.__version__}",  # noqa: E501
         task="pose",
     )
     print(f"{len(pts)} faces, box {boxes.round(1).tolist()}")

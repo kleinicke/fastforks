@@ -69,7 +69,7 @@ def main() -> None:
             family="dfine",
             upstream=f"{UPSTREAM}@{COMMIT}",
             patch=None,
-            settings=f"CPU float32, RT-DETRv4 deploy model + RT-DETR postprocess, 640x640 PIL bilinear, skimage coffee.png, "
+            settings=f"CPU float32, RT-DETRv4 deploy model + RT-DETR postprocess, 640x640 PIL bilinear, skimage coffee.png, "  # noqa: E501
             f"score threshold {threshold}, torch {torch.__version__}",
             task="detection",
         )

@@ -65,9 +65,9 @@ def _gpu_mb() -> float:
     return next((float(m) for p, m in (ln.split(",") for ln in out.splitlines()) if int(p) == os.getpid()), 0.0)
 
 
-def pplcnet(half: bool) -> dict:
-    import paddle  # noqa: PLC0415
-    from paddle import inference  # noqa: PLC0415
+def pplcnet(half: bool) -> dict:  # noqa: FBT001
+    import paddle  # noqa: PLC0415  # ty: ignore[unresolved-import]
+    from paddle import inference  # noqa: PLC0415  # ty: ignore[unresolved-import]
 
     paddle.zeros([1]).numpy()  # CUDA context before the predictor
     base = _gpu_mb()
@@ -102,15 +102,15 @@ def pplcnet(half: bool) -> dict:
         "input": "224x224", "ms": ms, "ms_min": mn, "load_s": load, "first_call_s": first,
         "peak_alloc_mb": used, "peak_reserved_mb": used,
         "lib": f"paddlepaddle {paddle.__version__} paddle.inference GPU",
-        "commit": "PaddlePaddle/PaddleOCR dab3fe35379033fdcb2d0e9572fac0b36c9a9ebf (PaddleX 3.3.13 doc_img_orientation_classification)",
+        "commit": "PaddlePaddle/PaddleOCR dab3fe35379033fdcb2d0e9572fac0b36c9a9ebf (PaddleX 3.3.13 doc_img_orientation_classification)",  # noqa: E501
     }  # fmt: skip
 
 
-def uvdoc(half: bool) -> dict:
+def uvdoc(half: bool) -> dict:  # noqa: FBT001
     import torch  # noqa: PLC0415
 
     sys.path.insert(0, str(ROOT / "src/fastforks/restoration/models/uvdoc/net"))
-    import model as uvmodel  # noqa: PLC0415
+    import model as uvmodel  # noqa: PLC0415  # ty: ignore[unresolved-import]
 
     t0 = time.perf_counter()
     net = uvmodel.UVDocnet(num_filter=32, kernel_size=5)
@@ -157,7 +157,7 @@ def main() -> None:
         "dtype": "float16" if half else "float32",
         "how": ("paddle fp16 GPU precision" if which == "pplcnet" else "autocast") if half else "fp32",
         "note": f"{lib}; original code, authors' host-side pre/post-processing"
-        + ("; memory = this process' NVML GPU memory above the idle CUDA context (the predictor's own pools)" if which == "pplcnet" else ""),
+        + ("; memory = this process' NVML GPU memory above the idle CUDA context (the predictor's own pools)" if which == "pplcnet" else ""),  # noqa: E501
         **{k: (round(v, 3) if k.startswith("ms") else round(v, 2) if k.endswith("_s") else round(v)) if isinstance(v, float) else v for k, v in r.items()},  # noqa: E501
         "scene": "synthetic", "runs": RUNS,
         "protocol": f"median of {RUNS} after {WARM} warm-up, host uint8 image, CUDA-synchronized, peak reset after warm-up; uvdoc: torch.no_grad",  # noqa: E501

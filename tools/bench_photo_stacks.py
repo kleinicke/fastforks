@@ -396,8 +396,8 @@ def part_focus(device: str, runs: int, scenes: int) -> list[dict]:
                 out = focus_stack(batch, align="similarity" if breathing else "none", matcher=matcher, device=device)
                 return out.image.permute(1, 2, 0).cpu().numpy(), out.index.cpu().numpy(), out.confidence.cpu().numpy()
 
-            (img, idx, conf), m1 = measure(ours, device, runs)
-            (cvi, cvidx), m2 = measure(lambda breathing=breathing: cv_focus(sc["slices"], breathing), "cpu", runs)
+            (img, idx, conf), m1 = measure(ours, device, runs)  # ty: ignore[not-iterable]
+            (cvi, cvidx), m2 = measure(lambda breathing=breathing: cv_focus(sc["slices"], breathing), "cpu", runs)  # ty: ignore[not-iterable]
             sharp, gidx = sc["sharp"][crop], sc["index"][crop]
             sure = conf[crop] > 0.2
             for method, dev, out, oidx, m in (
@@ -584,7 +584,7 @@ def part_mosaic(device: str, runs: int, scenes: int) -> list[dict]:
             res = (
                 {"psnr": float("nan"), "coverage": 0.0}
                 if got is None
-                else register_to_texture(*got, sc["texture"], sc["union"])
+                else register_to_texture(*got, sc["texture"], sc["union"])  # ty: ignore[not-iterable]
             )
             rows.append({**base, "method": name, "device": "cpu", "ok": got is not None, **res, **m})
         print(json.dumps(rows[-4:]), file=sys.stderr, flush=True)
@@ -664,7 +664,7 @@ def part_stitch(device: str, runs: int, scenes: int) -> list[dict]:
                 list(st.component()) if status == cv2.Stitcher_OK else [],
             )
 
-        (status, cams, comp), m = measure(cv, "cpu", runs)
+        (status, cams, comp), m = measure(cv, "cpu", runs)  # ty: ignore[not-iterable]
         row = {
             **base,
             "method": "cv2-stitcher-panorama",

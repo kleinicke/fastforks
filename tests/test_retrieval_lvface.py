@@ -18,7 +18,7 @@ def test_card() -> None:
 
 
 def test_network_shapes() -> None:
-    """A small random net: 112 x 112 -> 12 x 12 tokens -> the 512-d head; the state-dict keys of upstream's checkpoint."""
+    """A small random net: 112 x 112 -> 12 x 12 tokens -> the 512-d head; upstream's checkpoint keys."""
     net = LVFaceNet(Params(size=112, dim=512, embed=32, depth=2, heads=4)).eval()
     keys = set(net.state_dict())
     assert {"pos_embed", "mask_token", "patch_embed.proj.weight", "norm.weight", "feature.0.weight"} <= keys

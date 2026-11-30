@@ -171,11 +171,11 @@ class Portable(TopDown):
         periods = net.backbone.rope_embed.periods
         cl = torch.channels_last
         net.to(device=ctx.device, dtype=ctx.torch_dtype, memory_format=cl)  # ty: ignore[no-matching-overload]
-        self.rope = rope_tables(periods.to(ctx.device), *a.grid)  # from the bf16 checkpoint buffer
+        self.rope = rope_tables(periods.to(ctx.device), *a.grid)  # from the bf16 checkpoint buffer  # ty: ignore[invalid-argument-type]
         head = net.decode_head
         self.deconv = [m.weight.contiguous(memory_format=cl) for m in head.deconvs]
         self.convs = [(m.weight.contiguous(memory_format=cl), m.bias) for m in head.convs]
-        self.pose_w = head.conv_pose.weight.contiguous(memory_format=cl)
+        self.pose_w = head.conv_pose.weight.contiguous(memory_format=cl)  # ty: ignore[call-non-callable, unresolved-attribute]
         self.net = net
         self.height, self.width = a.grid[0] * PATCH, a.grid[1] * PATCH
         self.mean = torch.tensor(MEAN, device=ctx.device).view(1, 3, 1, 1)
@@ -198,7 +198,7 @@ class Portable(TopDown):
             f = inorm_silu_(F.conv_transpose2d(f, w, None, 2, 1))
         for w, bias in self.convs:
             f = inorm_silu_(F.conv2d(f, w, bias))
-        return F.conv2d(f, self.pose_w, self.net.decode_head.conv_pose.bias).float().contiguous()
+        return F.conv2d(f, self.pose_w, self.net.decode_head.conv_pose.bias).float().contiguous()  # ty: ignore[no-matching-overload, unresolved-attribute]
 
     def heatmaps(self, crops: torch.Tensor) -> torch.Tensor:
         """float32 heatmaps of crops `[P, 3, h, w]` in 0..255 (flip test: averaged with the mirrored crop's)."""

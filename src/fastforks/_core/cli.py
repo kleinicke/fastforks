@@ -933,7 +933,7 @@ def _tree_size(root: Path) -> int:
     total = 0
     for dirpath, _dirs, files in os.walk(root):  # followlinks=False: a linked directory is never entered
         for name in files:
-            st = os.lstat(os.path.join(dirpath, name))
+            st = (Path(dirpath) / name).lstat()
             if stat.S_ISREG(st.st_mode) and (st.st_dev, st.st_ino) not in seen:
                 seen.add((st.st_dev, st.st_ino))
                 total += st.st_size

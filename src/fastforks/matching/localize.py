@@ -172,7 +172,7 @@ class Localizer:
         from fastforks import matching  # noqa: PLC0415 - the task modules import this one lazily
         from fastforks import retrieval as retrieval_task  # noqa: PLC0415
 
-        self.model = model if isinstance(model, ColmapModel) else read_colmap_model(model)
+        self.model = model if isinstance(model, ColmapModel) else read_colmap_model(model)  # ty: ignore[invalid-argument-type]
         self.mode = mode
         folder = _image_folder(self.model, images)
         self.references = _references(self.model, folder)
@@ -241,7 +241,7 @@ class Localizer:
                 [view, *(self.references[i].path for i in refs)], [(0, j + 1) for j in range(len(refs))]
             )
             for i, result in zip(refs, results, strict=True):
-                pq, pr = result.matches() if self.matcher.sparse else result.matches(matches)
+                pq, pr = result.matches() if self.matcher.sparse else result.matches(matches)  # ty: ignore[too-many-positional-arguments]
                 p2, ids = _lookup(pq, pr, self.references[i], radius)
                 p2_all.append(_unturn(p2, turns, (h, w)))
                 ids_all.append(ids)

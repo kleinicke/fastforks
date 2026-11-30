@@ -1891,10 +1891,10 @@ def _boq(a: Any, full: str) -> Any:  # noqa: ANN401 - adapter signature
 
 
 def _lvface(a: Any, full: str) -> Any:  # noqa: ANN401 - adapter signature
-    """The authors' `backbones.get_model` network with the README's 112 x 112 resize / normalisation, as `tools/golden/lvface.py`.
+    """The authors' `backbones.get_model` network with the README's resize / normalisation (`tools/golden/lvface.py`).
 
-    `FF_LVFACE_REPO`: a bytedance/LVFace checkout; its attention runs under `torch.cuda.amp.autocast` (fp16) whatever the
-    tier, so `upstream` is its default path.
+    `FF_LVFACE_REPO`: a bytedance/LVFace checkout; its attention runs under `torch.cuda.amp.autocast` (fp16)
+    whatever the tier, so `upstream` is its default path.
     """
     from fastforks._core import registry  # noqa: PLC0415
 
@@ -2873,7 +2873,9 @@ LOCAL = {  # family -> adapter where the bench has none or a local one wins (flo
     "starnet": _Local("classification", _convnext, ((224, 224),)),
     "fastvit": _Local("classification", _convnext, ((224, 224),)),  # the authors' reparameterized inference
     "wd_tagger": _Local("classification", _convnext, ((448, 448),)),  # wdv3_timm.py: pad square, BGR
-    "document_figure": _Local("classification", _convnext, ((224, 224),)),  # transformers EfficientNetForImageClassification
+    "document_figure": _Local(
+        "classification", _convnext, ((224, 224),)
+    ),  # transformers EfficientNetForImageClassification
     "nsfw_vit": _Local("classification", _convnext, ((224, 224),)),  # transformers ViTForImageClassification
     "efficientvit_sam": _Local("promptable_segmentation", _efficientvit_sam, ((1024, 1024),), _hwc_point),
     "clipseg": _LocalText("promptable_segmentation", _clipseg, ((840, 1297), (1024, 1024)), _hwc_text),

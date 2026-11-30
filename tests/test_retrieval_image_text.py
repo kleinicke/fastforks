@@ -47,7 +47,7 @@ def _bare(kind: str, context: int) -> Portable:
     """A `Portable` without a network: only the tokenizer fields `tokens` reads."""
     r = object.__new__(Portable)
     r.ctx = SimpleNamespace(params=SimpleNamespace(context=context), device="cpu")
-    r.sigmoid = kind == "siglip"
+    r.sigmoid = kind == "siglip"  # ty: ignore[invalid-attribute-access]
     r._encode = lambda s: [5] * len(s.split()) + ([1] if kind == "siglip" else [])
     return r
 
@@ -69,7 +69,7 @@ class _Text(Runner):
     scale = 10.0
 
     def __init__(self, *, sigmoid: bool) -> None:
-        self.sigmoid = sigmoid
+        self.sigmoid = sigmoid  # ty: ignore[invalid-attribute-access]
         self.bias = -1.0 if sigmoid else 0.0
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
@@ -109,7 +109,7 @@ def test_encode_text_shapes_and_errors() -> None:
         with pytest.raises(InputError, match="texts must be"):
             m.encode_text(bad)  # type: ignore[arg-type]
     plain = _model(_Text(sigmoid=False))
-    plain._runner.text = False  # type: ignore[misc]
+    plain._runner.text = False  # type: ignore[misc]  # ty: ignore[invalid-attribute-access]
     with pytest.raises(InputError, match="no text tower"):
         plain.encode_text("a")
 

@@ -500,8 +500,9 @@ def _draw(image: torch.Tensor, mask: torch.Tensor | None, pts: list[list[float]]
         lines = [" x ".join(_length(v) for v in dims), f"area {info['area']:.3g} m2"]
         if info["volume"] is not None:
             lines.append(f"volume {info['volume'] * 1000:.3g} l")
-        draw.multiline_text((size // 2, size // 2), "\n".join(lines), fill=(255, 255, 0), font=font, stroke_width=2,
-                            stroke_fill=0)
+        draw.multiline_text(
+            (size // 2, size // 2), "\n".join(lines), fill=(255, 255, 0), font=font, stroke_width=2, stroke_fill=0
+        )
     return torch.from_numpy(np.array(canvas)).permute(2, 0, 1).float().div_(255)
 
 
@@ -593,7 +594,7 @@ class TwoPhotoDepth(_Pipeline):
         }
 
     @classmethod
-    def VALIDATE_INPUTS(  # noqa: N802 - ComfyUI's name
+    def VALIDATE_INPUTS(  # noqa: N802 - ComfyUI's name  # ty: ignore[invalid-method-override]
         cls, model: str | None = None, matcher: str | None = None, backend: str | None = None
     ) -> bool | str:
         """The stereo model and backend as every pipeline node, then the matcher."""
@@ -640,10 +641,10 @@ class TwoPhotoDepth(_Pipeline):
             r = from_photos(
                 convert.frame(first, 0, cpu),
                 convert.frame(second, 0, cpu),
-                **ks,
+                **ks,  # ty: ignore[invalid-argument-type]
                 baseline=baseline,
                 model=net,
-                matcher=match,
+                matcher=match,  # ty: ignore[invalid-argument-type]
                 max_size=_size(max_size),
             )
         g = r.matches.geometry
@@ -659,7 +660,7 @@ class TwoPhotoDepth(_Pipeline):
         if focal_px:
             z = torch.as_tensor(r.stereo.depth()).float()
             preview = convert.depth_image(None, 1.0 / z, clip=_STEREO_CLIP)
-            info |= {"rotation": g.R.tolist(), "translation": (g.t * baseline).tolist()}
+            info |= {"rotation": g.R.tolist(), "translation": (g.t * baseline).tolist()}  # ty: ignore[unresolved-attribute]
             if save_ply:
                 prefix = convert.output_prefix(filename_prefix, "fastforks/two_photos")
                 out = convert.unique_path(Path(_folder("output")) / prefix.parent, prefix.name, ".ply")
@@ -668,7 +669,7 @@ class TwoPhotoDepth(_Pipeline):
                 path = str(out)
         else:
             preview = convert.depth_image(None, torch.as_tensor(r.stereo.disparity).float(), clip=_STEREO_CLIP)
-            info |= {"fundamental": g.F.tolist(), "H1": r.H1.tolist(), "H2": r.H2.tolist()}  # ty: ignore[possibly-missing-attribute]
+            info |= {"fundamental": g.F.tolist(), "H1": r.H1.tolist(), "H2": r.H2.tolist()}  # ty: ignore[unresolved-attribute]
         return convert.to_image([preview], _out_device()), convert.to_json(info), path, file_3d(path) if path else None
 
 

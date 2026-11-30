@@ -96,10 +96,10 @@ class Portable(Runner):
         periods = net.backbone.rope_embed.periods
         dtype = ctx.torch_dtype
         net.to(device=ctx.device, dtype=dtype, memory_format=torch.channels_last)  # ty: ignore[no-matching-overload]
-        self.rope = rope_tables(periods.to(ctx.device), *ctx.params.grid)  # from the checkpoint buffer
+        self.rope = rope_tables(periods.to(ctx.device), *ctx.params.grid)  # from the checkpoint buffer  # ty: ignore[invalid-argument-type]
         head = net.decode_head
         cl = torch.channels_last
-        self.input_conv = (head.input_conv[0].weight.contiguous(memory_format=cl), head.input_conv[0].bias)
+        self.input_conv = (head.input_conv[0].weight.contiguous(memory_format=cl), head.input_conv[0].bias)  # ty: ignore[call-non-callable]
         self.ups = [(m.weight.contiguous(memory_format=cl), m.bias) for m in head.ups]
         self.convs = [(m.weight.contiguous(memory_format=cl), m.bias) for m in head.convs]
         self.out = (head.conv_normal.weight.contiguous(memory_format=cl), head.conv_normal.bias)
@@ -118,7 +118,7 @@ class Portable(Runner):
             t = layer(t, self.rope)
         f = bb.ln1(t)[:, -gh * gw :].reshape(b, gh, gw, c).permute(0, 3, 1, 2)
         del t
-        f = _inorm_silu_(F.conv2d(f, *self.input_conv, padding=1))
+        f = _inorm_silu_(F.conv2d(f, *self.input_conv, padding=1))  # ty: ignore[no-matching-overload]
         for w, bias in self.ups:
             f = _inorm_silu_(
                 F.pixel_shuffle(F.conv2d(f, w, bias, padding=1), 2).contiguous(memory_format=torch.channels_last)

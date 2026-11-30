@@ -53,7 +53,7 @@ def kv_heads(a: Arch, i: int) -> int:
 def rope_tables(periods: torch.Tensor, gh: int, gw: int) -> tuple[torch.Tensor, torch.Tensor]:
     """Upstream `RopePositionEmbedding.forward` ("separate" coords) in bf16: (sin, cos) `[gh gw, head_dim]`."""
     dd = {"device": periods.device, "dtype": ROPE_DTYPE}
-    ch, cw = torch.arange(0.5, gh, **dd) / gh, torch.arange(0.5, gw, **dd) / gw
+    ch, cw = torch.arange(0.5, gh, **dd) / gh, torch.arange(0.5, gw, **dd) / gw  # ty: ignore[no-matching-overload]
     coords = torch.stack(torch.meshgrid(ch, cw, indexing="ij"), dim=-1).flatten(0, 1) * 2.0 - 1.0
     angles = (2 * math.pi * coords[:, :, None] / periods.to(ROPE_DTYPE)[None, None, :]).flatten(1, 2).tile(2)
     return torch.sin(angles), torch.cos(angles)
@@ -178,7 +178,7 @@ class Backbone(nn.Module):
         t = t.flatten(2).transpose(1, 2)
         extra = torch.cat((self.cls_token, self.storage_tokens), dim=1).expand(b, -1, -1).to(t.dtype)
         t = torch.cat((extra, t), dim=1)
-        rope = rope_tables(self.rope_embed.periods, gh, gw)
+        rope = rope_tables(self.rope_embed.periods, gh, gw)  # ty: ignore[invalid-argument-type]
         for layer in self.blocks:
             t = layer(t, rope)
         return self.ln1(t)[:, EXTRA_TOKENS:].reshape(b, gh, gw, c).permute(0, 3, 1, 2)

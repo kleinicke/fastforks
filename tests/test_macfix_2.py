@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import logging
 
 import numpy as np
 import pytest
@@ -12,7 +11,6 @@ from PIL import Image
 
 from fastforks import InputError, OptionsError, classification
 from fastforks._core import cli
-from fastforks._core import image as image_mod
 from fastforks._core import io as ffio
 from fastforks._core.image import decode_image
 from fastforks.depth import DepthResult

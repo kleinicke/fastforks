@@ -199,8 +199,8 @@ def _points_of(
     if not isinstance(source, DepthResult):
         from fastforks import depth  # noqa: PLC0415 - the task module imports this one
 
-        net = depth.load(model, mode=mode, device=device) if isinstance(model, str) else model
-        source = result = net(source, intrinsics=intrinsics)
+        net = depth.load(model, mode=mode, device=device) if isinstance(model, str) else model  # ty: ignore[invalid-argument-type]
+        source = result = net(source, intrinsics=intrinsics)  # ty: ignore[invalid-argument-type]
     pts = _depth_points(source)
     valid = pts.isfinite().all(-1)
     if source.mask is not None:

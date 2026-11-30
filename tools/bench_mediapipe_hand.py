@@ -93,9 +93,9 @@ def main() -> None:
                 }
             )
     else:
-        import mediapipe as mp  # noqa: PLC0415
-        from mediapipe.tasks import python as mpt  # noqa: PLC0415
-        from mediapipe.tasks.python import vision  # noqa: PLC0415
+        import mediapipe as mp  # noqa: PLC0415  # ty: ignore[unresolved-import]
+        from mediapipe.tasks import python as mpt  # noqa: PLC0415  # ty: ignore[unresolved-import]
+        from mediapipe.tasks.python import vision  # noqa: PLC0415  # ty: ignore[unresolved-import]
 
         rss0 = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
         t0 = time.perf_counter()

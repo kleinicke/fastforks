@@ -28,7 +28,7 @@ from PIL import Image
 UPSTREAM = "https://github.com/VAST-AI-Research/TripoSR"
 REF_COMMIT = "107cefdc244c39106fa830359024f6a2f1c78871"
 RENAMES = [
-    (r"\.encoder\.layer\.(\d+)\.attention\.attention\.(query|key|value)\.", lambda m: f".layers.{m[1]}.attention.{m[2][0]}_proj."),
+    (r"\.encoder\.layer\.(\d+)\.attention\.attention\.(query|key|value)\.", lambda m: f".layers.{m[1]}.attention.{m[2][0]}_proj."),  # noqa: E501
     (r"\.encoder\.layer\.(\d+)\.attention\.output\.dense\.", r".layers.\1.attention.o_proj."),
     (r"\.encoder\.layer\.(\d+)\.intermediate\.dense\.", r".layers.\1.mlp.fc1."),
     (r"\.encoder\.layer\.(\d+)\.output\.dense\.", r".layers.\1.mlp.fc2."),
@@ -84,13 +84,15 @@ def main() -> None:
         upstream=f"{UPSTREAM}@{REF_COMMIT}",
         patch=None,
         settings=(
-            f"CPU float32, TSR.forward scene code of examples/chair.png prepared as run.py (resize_foreground 0.85, grey "
+            f"CPU float32, TSR.forward scene code of examples/chair.png prepared as run.py (resize_foreground 0.85, grey "  # noqa: E501
             f"background; stored as input), transformers ViT keys renamed + 4.35 position "
             f"interpolation, torch {torch.__version__}"
         ),
         task="multiview",
     )
-    print(f"triposr: triplane {tuple(planes.shape)}, |max| {planes.abs().max():.1f}, median |v| {planes.abs().median():.3f}")
+    print(
+        f"triposr: triplane {tuple(planes.shape)}, |max| {planes.abs().max():.1f}, median |v| {planes.abs().median():.3f}"  # noqa: E501
+    )
 
 
 if __name__ == "__main__":

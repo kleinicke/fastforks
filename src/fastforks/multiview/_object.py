@@ -18,6 +18,11 @@ else:
     torch = lazy("torch")
 
 
+def _scale(t: torch.Tensor) -> float:
+    """The integer maximum of an integer image dtype (`_INT_MAX` is keyed by dtype name), 1 for floats."""
+    return _INT_MAX.get(str(t.dtype).removeprefix("torch."), 1.0)
+
+
 def object_view(image: ImageLike, alpha: np.ndarray | torch.Tensor | None = None, *, ratio: float = 0.85) -> np.ndarray:
     """The object cut out by its alpha, centred in a square it fills to `ratio`, on 50 % grey (TripoSR's `run.py`).
 
@@ -47,11 +52,11 @@ def object_view(image: ImageLike, alpha: np.ndarray | torch.Tensor | None = None
     if t.shape[0] != 1 or t.shape[1] not in {3, 4}:
         msg = f"object_view takes one RGB / RGBA image, got shape {tuple(t.shape)}"
         raise InputError(msg)
-    x = t[0].detach().cpu().permute(1, 2, 0).float() / _INT_MAX.get(t.dtype, 1.0)
+    x = t[0].detach().cpu().permute(1, 2, 0).float() / _scale(t)
     a = x[..., 3] if alpha is None and x.shape[-1] == 4 else None  # noqa: PLR2004
     if alpha is not None:
         m = torch.as_tensor(np.asarray(alpha) if not isinstance(alpha, torch.Tensor) else alpha).detach().cpu()
-        a = m.float() / _INT_MAX.get(m.dtype, 1.0)
+        a = m.float() / _scale(m)
     if a is None:
         msg = "object_view needs a foreground: an RGBA image or alpha= (e.g. a matting model's alpha)"
         raise InputError(msg)

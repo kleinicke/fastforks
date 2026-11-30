@@ -10,8 +10,8 @@
 | hardware | 16-core GPU; the families with an MLX port (device="mlx") |
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
-| measured | 2026-11-19 to 2026-11-29 |
-| rows | 1744 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| measured | 2026-11-19 to 2026-11-30 |
+| rows | 1746 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -217,6 +217,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`mobilenet_v3_large.tv2_in1k`](../models/classification.md#mobilenetv3) | 3.27 | 3.00 | 3.23 | 3.14 | 1.0x | 333 | 332 |
 | [`mobilenetv1_100.ra4_e3600_r224_in1k`](../models/classification.md#mobilenetv1) | 3.18 | 2.62 | unsupported | – | – | 353 | – |
 | [`mobilenetv4_conv_medium.e500_r256_in1k`](../models/classification.md#mobilenetv4) | 3.90 | 3.70 | 3.89 | 3.58 | 1.0x | 389 | 389 |
+| [`pplcnet-doc-ori`](../models/classification.md#pplcnet) | 3.01 (golden fail) | 3.16 (golden fail) | – | – | – | – | – |
 | [`regnety_160.tv2_in1k`](../models/classification.md#regnet) | 19.6 | 18.3 | 19.8 | 18.2 | 1.0x | 747 | 763 |
 | [`repvit_m0_9.dist_300e_in1k`](../models/classification.md#repvit) | 4.51 | 5.65 | unsupported | – | – | 385 | – |
 | [`repvit_m0_9.dist_450e_in1k`](../models/classification.md#repvit) | 5.20 | 4.40 | unsupported | – | – | 364 | – |

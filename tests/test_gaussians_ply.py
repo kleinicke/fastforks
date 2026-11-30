@@ -59,6 +59,7 @@ def _cov(g: Gaussians) -> torch.Tensor:
 def _from_ply(path) -> Gaussians:
     """What a 3DGS loader does with the file: exp(scale), sigmoid(opacity), normalised quaternion, f_rest regrouped."""
     names, c = _read_ply(path)
+
     def col(prefix: str) -> torch.Tensor:
         cols = [c[n].copy() for n in names if n.startswith(prefix)]
         return torch.from_numpy(np.stack(cols, 1)) if cols else torch.zeros(len(c["x"]), 0)

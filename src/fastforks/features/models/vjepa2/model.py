@@ -153,7 +153,7 @@ class Portable(Runner):
             hs[:, index].copy_(tok)
             index += 1
         for i, blk in enumerate(net.blocks, 1):
-            tok = _block(blk, tok, net.heads, cos, sin)
+            tok = _block(blk, tok, net.heads, cos, sin)  # ty: ignore[invalid-argument-type]
             if hs is not None and i in layers:
                 hs[:, index].copy_(tok)
                 index += 1

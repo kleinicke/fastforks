@@ -176,7 +176,7 @@ def stitch(  # noqa: PLR0913 - the photos and the options
         left = ", ".join(str(i) for i in np.flatnonzero(~used))
         warnings.warn(f"photos {left} share too little with the others and are left out", UserWarning, stacklevel=2)
     sizes = [tuple(p.shape[-2:]) for p in photos]
-    f0 = _initial_focal(edges, used, sizes) if focal is None else [focal * s for s in scales]
+    f0 = _initial_focal(edges, used, sizes) if focal is None else [focal * s for s in scales]  # ty: ignore[invalid-argument-type]
     rots = _chain(edges, order, sizes, f0)
     free = torch.from_numpy(used)[:, None].repeat(1, 4)
     free[order[0][0], :3] = False  # the gauge: the first photo's rotation
@@ -717,11 +717,11 @@ def _multiband(cams: list, gains: np.ndarray, canvas: _Canvas, bands: int) -> tu
     del owner
     for s in range(bands + 1):  # num / den in place, one level at a time
         num[s] /= den[s].clamp_min_(1e-8)
-        den[s] = None
+        den[s] = None  # ty: ignore[invalid-assignment]
     out = num[bands]
     for s in range(bands - 1, -1, -1):
         out = _up(out, canvas.wrap).add_(num[s])
-        num[s] = None
+        num[s] = None  # ty: ignore[invalid-assignment]
     mask = best[:h, :w] > 0
     return out[0, :, :h, :w].clamp(0, 1) * mask, mask
 

@@ -261,11 +261,11 @@ def read_ply(path: str | os.PathLike[str]) -> tuple[torch.Tensor, torch.Tensor |
             if any(t is None for _, t in ps):
                 msg = f"{path}: list element {name!r} before the vertices"
                 raise InputError(msg)
-            offset += n * np.dtype([(p, end + t) for p, t in ps]).itemsize
+            offset += n * np.dtype([(p, end + t) for p, t in ps]).itemsize  # ty: ignore[unsupported-operator]
         if any(t is None for _, t in props):
             msg = f"{path}: list properties in the vertex element"
             raise InputError(msg)
-        column = np.frombuffer(body, np.dtype([(p, end + t) for p, t in props]), count, offset)
+        column = np.frombuffer(body, np.dtype([(p, end + t) for p, t in props]), count, offset)  # ty: ignore[unsupported-operator]
     else:
         msg = f"{path}: unknown PLY format {fmt!r}"
         raise InputError(msg)

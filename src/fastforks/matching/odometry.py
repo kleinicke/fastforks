@@ -126,8 +126,8 @@ def visual_odometry(  # noqa: PLR0913 - the frames, the camera and the tracking 
 
     def track(r: int, j: int) -> tuple[torch.Tensor | None, int]:
         """Pose of frame `j` relative to keyframe `r` (x_j = T x_r) and its inlier count."""
-        res = model(images[r], images[j])
-        p1, p2 = res.matches()
+        res = model(images[r], images[j])  # ty: ignore[invalid-argument-type]
+        p1, p2 = res.matches()  # ty: ignore[unresolved-attribute]
         z = _lookup(dep[r], p1)
         ok = torch.isfinite(z) & (z > 0) & (z < max_depth)
         if int(ok.sum()) < _MIN_MATCHES:

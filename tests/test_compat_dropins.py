@@ -4,6 +4,7 @@ import io
 
 import numpy as np
 import pytest
+import torch
 from PIL import Image
 
 from fastforks._core import registry
@@ -144,29 +145,23 @@ def test_pose_drawing_uses_the_openpose_colours():
 
 
 def test_controlnet_aux_helpers_take_grey_alpha_and_tiny_resolution():
-    import numpy as np
-    from PIL import Image
-
-    from fastforks.compat import controlnet_aux as ca
-
     la = Image.new("LA", (20, 10), (100, 255))
     out = ca._hwc3(la)
-    assert out.shape == (10, 20, 3) and (out == 100).all()
+    assert out.shape == (10, 20, 3)
+    assert (out == 100).all()
     assert ca._hwc3(np.zeros((4, 4, 2), np.uint8)).min() == 255  # fully transparent -> white
     assert ca._target_size(100, 200, 8) == (64, 64)
 
 
 def test_rembg_session_enlarges_tiny_images():
-    import torch
-    from PIL import Image
-
-    from fastforks.compat import rembg as rb
-
     seen = []
 
     class _S(rb.BaseSession):
         def __init__(self):
-            self.inner_session = lambda im: seen.append(im.size) or type("R", (), {"alpha": torch.ones(im.height, im.width)})()
+            self.inner_session = lambda im: (
+                seen.append(im.size) or type("R", (), {"alpha": torch.ones(im.height, im.width)})()
+            )
 
     (m,) = _S().predict(Image.new("RGB", (5, 7)))
-    assert m.size == (5, 7) and min(seen[0]) >= 32
+    assert m.size == (5, 7)
+    assert min(seen[0]) >= 32
