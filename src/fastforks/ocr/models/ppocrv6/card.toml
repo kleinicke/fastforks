@@ -39,9 +39,9 @@ mps_dtypes = ["float32", "float16"]
 kernels = ["ocr_levels"]
 
 [[papers]]
-title = "PaddleOCR 3.0 Technical Report"
-url = "https://arxiv.org/abs/2507.05595"
-date = "2025-07-08"
+title = "PP-OCRv6: From 1.5M to 34.5M Parameters, Surpassing Billion-Scale VLMs on OCR Tasks"
+url = "https://arxiv.org/abs/2606.13108"
+date = "2026-06-11"
 venue = "arXiv"
 
 [[papers]]
