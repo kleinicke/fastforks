@@ -141,4 +141,4 @@ class _MlxPortable(Portable):
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
-# no graph-port runners: `torch.export` cannot trace `net.Program` (its shapes are data-dependent), so there is no graph port
+# no graph-port runners: `torch.export` cannot trace `net.Program` (data-dependent shapes)
