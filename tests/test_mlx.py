@@ -1534,6 +1534,7 @@ def _randomize_timm(net):
     [
         ("tinyvit", "tiny_vit_5m_224", 224),
         ("tinyvit", "tiny_vit_21m_224", 200),  # pads the windows
+        ("lcnet", "lcnet_100", 224),
         ("mobilenetv4", "mobilenetv4_conv_medium", 224),
         ("mobilenetv4", "mobilenetv4_conv_small", 160),
         ("inception", "inception_v3", 299),

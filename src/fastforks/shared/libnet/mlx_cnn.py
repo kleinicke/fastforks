@@ -603,7 +603,7 @@ FAMILIES = frozenset(
         "alexnet", "vgg", "densenet", "squeezenet", "shufflenetv2", "convnext", "convnextv2", "resnet", "mobilenetv2",
         "efficientnet", "efficientnetv2", "mobilenetv3", "regnet", "mobilenetv1", "starnet", "repvit",
         "coatnet", "efficientformerv2", "hgnetv2", "focalnet", "swin", "davit", "tinyvit", "mobilenetv4",
-        "inception_v3", "efficientvit", "shvit", "efficientformer", "fastvit",
+        "inception_v3", "efficientvit", "shvit", "efficientformer", "fastvit", "pplcnet",
     }
 )  # fmt: skip
 
@@ -628,6 +628,7 @@ _MODULES = frozenset(
         "shvit",
         "efficientformer",
         "fastvit",
+        "pplcnet",
     }
 )
 
@@ -677,6 +678,10 @@ def _module_network(family: str, net: Any, dtype: mx.Dtype) -> tuple[Callable, C
         from .mlx_efficientformer import efficientformer  # noqa: PLC0415
 
         return efficientformer(net, dtype)
+    if family == "pplcnet":
+        from .mlx_lcnet import lcnet  # noqa: PLC0415
+
+        return lcnet(net, dtype)
     from .mlx_fastvit import fastvit  # noqa: PLC0415
 
     return fastvit(net, dtype)

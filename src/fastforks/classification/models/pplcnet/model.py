@@ -73,4 +73,10 @@ class Kernels(libnet.Kernels):
     network = staticmethod(network)
 
 
-RUNNERS = {"portable": Portable, "kernels": Kernels}
+class Mlx(libnet.Mlx):
+    """The network written out in MLX (`libnet.mlx_lcnet`), its log-softmax in float32."""
+
+    network = staticmethod(network)
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": Mlx, "kernels_mlx": Mlx}
