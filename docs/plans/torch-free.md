@@ -98,7 +98,7 @@ L 494 / 486 / 494; the same MLX engine, NumPy results are a zero-copy `np.asarra
 
 ## Step 2: what it needs
 
-1. `outputs_default()`: `"numpy"` when torch is not installed (one line in `fastforks._core.arrays`).
+1. Done: `outputs_default()` is `"numpy"` when the package metadata says torch is not installed (`fastforks._core.arrays`).
 2. A torch-free `.pth` reader (zip + pickle of storages, restricted unpickler; `safetensors` checkpoints already need
    no torch) so a cold conversion needs no torch either, and the conversion code (`prepare` functions) on NumPy.
 3. `recorded` ports built from the cached `config` alone (no meta-device torch skeleton).
