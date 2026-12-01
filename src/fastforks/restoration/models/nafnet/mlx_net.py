@@ -20,12 +20,12 @@ when it completes, and one lazy graph of the whole U-Net holds far more than its
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
-
-import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
+from fastforks.shared.mlx_swin_net import arr, np64
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -37,8 +37,28 @@ __all__ = ["MlxNAFNet"]
 ONE = (1, 1)
 
 
-def _np(t: Any) -> np.ndarray:  # noqa: ANN401 - a torch tensor
-    return t.detach().float().numpy()
+LAYOUT = "nafnet-v1"
+SOURCES = (Path(__file__), Path(__file__).with_name("model.py"), Path(__file__).with_name("net") / "NAFNet_arch.py")
+
+
+def _w(t: Any, dtype: mx.Dtype, perm: tuple[int, ...]) -> mx.array:  # noqa: ANN401 - a torch tensor (or its skeleton)
+    """`t` permuted by `perm` as an MLX array in `dtype` (read through the conversion cache)."""
+    return arr(tuple(t.shape[i] for i in perm), dtype, lambda: np64(t).transpose(perm))
+
+
+def _down(w: Any, dtype: mx.Dtype) -> mx.array:  # noqa: ANN401 - a 2 x 2 conv's weight
+    """`[O, C, 2, 2]` as `[(i, j, c), O]`, the space-to-depth rows."""
+    shape = (4 * w.shape[1], w.shape[0])
+    return arr(shape, dtype, lambda: np64(w).transpose(2, 3, 1, 0).reshape(shape))
+
+
+def _mat(t: Any, dtype: mx.Dtype) -> mx.array:  # noqa: ANN401 - a 1 x 1 conv's weight
+    """`[O, C, 1, 1]` as `[C, O]`."""
+    return arr((t.shape[1], t.shape[0]), dtype, lambda: np64(t)[:, :, 0, 0].T)
+
+
+def _vec(t: Any, dtype: mx.Dtype) -> mx.array:  # noqa: ANN401 - a bias
+    return arr(tuple(t.shape), dtype, lambda: np64(t))
 
 
 def _shuffle(x: mx.array) -> mx.array:
@@ -140,13 +160,13 @@ class MlxNAFNet:
     def __init__(self, net: Any, dtype: str) -> None:  # noqa: ANN401 - `Portable.net` (folded, scaled)
         """The weights of `net` (float32, upstream layout, prepared by `Portable`) in `dtype`."""
         self.dtype = getattr(mx, dtype)
-        a = lambda v: mx.array(np.ascontiguousarray(v, np.float32)).astype(self.dtype)  # noqa: E731
-        conv3 = lambda m: (a(_np(m.weight).transpose(0, 2, 3, 1)), a(_np(m.bias)))  # noqa: E731 - OHWI
+        dt = self.dtype
+        conv3 = lambda m: (_w(m.weight, dt, (0, 2, 3, 1)), _vec(m.bias, dt))  # noqa: E731 - OHWI
         self.intro, self.ending = conv3(net.intro), conv3(net.ending)
         self.downs = []
         for m in net.downs:  # [O, C, 2, 2] -> [(i, j, c), O] of the space-to-depth rows
-            self.downs.append((a(_np(m.weight).transpose(2, 3, 1, 0).reshape(-1, m.out_channels)), a(_np(m.bias))))
-        self.ups = [a(_np(m[0].weight)[:, :, 0, 0].T) for m in net.ups]
+            self.downs.append((_down(m.weight, dt), _vec(m.bias, dt)))
+        self.ups = [_mat(m[0].weight, dt) for m in net.ups]
         self.padder = net.padder_size
         n = len(net.encoders)
         levels = [*enumerate(net.encoders), (n, net.middle_blks)]
@@ -156,8 +176,8 @@ class MlxNAFNet:
         self.stages = [[self._block(m) for m in stage] for _, stage in levels]
 
     def _block(self, m: Any) -> tuple[Block, list[mx.array]]:  # noqa: ANN401 - a folded `NAFBlock`
-        a = lambda v: mx.array(np.ascontiguousarray(v, np.float32)).astype(self.dtype)  # noqa: E731
-        pw = lambda conv: [a(_np(conv.weight)[:, :, 0, 0].T), a(_np(conv.bias))]  # noqa: E731 - [C in, C out]
+        dt = self.dtype
+        pw = lambda conv: [_mat(conv.weight, dt), _vec(conv.bias, dt)]  # noqa: E731 - [C in, C out]
         if m.norm1.eps != self.eps or m.norm2.eps != self.eps:
             msg = "NAFNet MLX: the blocks' norm epsilons differ"
             raise NotImplementedError(msg)
@@ -165,8 +185,12 @@ class MlxNAFNet:
         window = getattr(pool, "window", 0)  # `_LocalMean` (TLC) or the global `AdaptiveAvgPool2d(1)`
         dw = m.conv2
         depthwise = dw.out_channels % 4 == 0
-        wd = _np(dw.weight)[:, 0].transpose(1, 2, 0) if depthwise else _np(dw.weight).transpose(0, 2, 3, 1)
-        weights = [*pw(m.conv1), a(wd), a(_np(dw.bias)), *pw(m.sca[1]), *pw(m.conv3), *pw(m.conv4), *pw(m.conv5)]
+        w = dw.weight
+        if depthwise:
+            wd = arr((w.shape[2], w.shape[3], w.shape[0]), dt, lambda: np64(w)[:, 0].transpose(1, 2, 0))
+        else:
+            wd = _w(w, dt, (0, 2, 3, 1))
+        weights = [*pw(m.conv1), wd, _vec(dw.bias, dt), *pw(m.sca[1]), *pw(m.conv3), *pw(m.conv4), *pw(m.conv5)]
         key = window * 2 + depthwise
         if key not in self._fns:
             self._fns[key] = _block_fn(window, self.eps, depthwise)

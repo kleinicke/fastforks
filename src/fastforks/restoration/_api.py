@@ -9,8 +9,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+
+from fastforks._core import arrays, registry
 from fastforks._core import model as core
-from fastforks._core import registry
 from fastforks._core.api import is_path, task_api
 from fastforks._core.arguments import typo_checked_load
 from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
@@ -21,6 +23,7 @@ from fastforks._core.io import IMAGE_SUFFIXES, write_rgb
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs, save_images
+from fastforks._core.preprocess import scale_host
 from fastforks.restoration._runner import Crop, crop, scale
 
 if TYPE_CHECKING:
@@ -147,7 +150,7 @@ class RestorationModel(core.Model):
             self._check_tile(tile)
         m = self._mask(mask, x)
         if m is not None:
-            x = torch.cat([x, m], 1)
+            x = _cat_channels([x, m])
         try:
             maps = unbatch(
                 self._batched(
@@ -157,8 +160,8 @@ class RestorationModel(core.Model):
                 ),
                 image,
             )
-        except torch.OutOfMemoryError as e:
-            if tile is not None:
+        except Exception as e:
+            if self._device is arrays.HOST or tile is not None or not isinstance(e, torch.OutOfMemoryError):
                 raise
             h, w = x.shape[-2:]
             msg = (
@@ -186,6 +189,8 @@ class RestorationModel(core.Model):
                 f"{tuple(x.shape[-2:])} px"
             )
             raise InputError(msg)
+        if self._device is arrays.HOST:  # an array runner: NumPy
+            return np.ascontiguousarray(np.broadcast_to((m > 0).astype(np.float32), (x.shape[0], *m.shape[1:])))
         return (m > 0).float().expand(x.shape[0], -1, -1, -1).contiguous()
 
     def example_inputs(
@@ -216,9 +221,25 @@ class RestorationModel(core.Model):
 
         def finish(output: torch.Tensor) -> torch.Tensor:
             out = crop(output, output_region)
-            return self._check_outputs({"image": out}, {"image": shape})["image"].clamp(0, 1)
+            out = self._check_outputs({"image": out}, {"image": shape})["image"]
+            return np.clip(out, 0, 1) if isinstance(out, np.ndarray) else out.clamp(0, 1)
 
         return r.run_with_post(padded, finish)
+
+    def _tiled_host(self, x: np.ndarray, tile: int) -> np.ndarray:
+        """`_run`'s tiles on NumPy arrays: the same blend, no torch."""
+        b, _, h, w = x.shape
+        s = self._runner.scale
+        out = np.zeros((b, 3, h * s, w * s), np.float32)
+        weight = np.zeros((1, 1, h * s, w * s), np.float32)
+        for top in _starts(h, tile):
+            for left in _starts(w, tile):
+                th, tw = min(tile, h - top), min(tile, w - left)
+                y = self._pass(x[..., top : top + th, left : left + tw])
+                m = np.outer(_ramp_host(th * s, OVERLAP * s), _ramp_host(tw * s, OVERLAP * s))
+                out[..., top * s : (top + th) * s, left * s : (left + tw) * s] += y * m
+                weight[..., top * s : (top + th) * s, left * s : (left + tw) * s] += m
+        return np.clip(out / weight, 0, 1)
 
     def _run(self, x: torch.Tensor, *, tile: int | None) -> dict[str, torch.Tensor]:
         """One chunk, in one pass or in tiles (ComfyUI `comfy.utils.tiled_scale`, overlap 32)."""
@@ -226,6 +247,8 @@ class RestorationModel(core.Model):
         if tile is None or (h <= tile and w <= tile):
             return {"image": self._pass(x)}
         s = self._runner.scale
+        if self._device is arrays.HOST:
+            return {"image": self._tiled_host(x, tile)}
         out = torch.zeros(b, 3, h * s, w * s, device=x.device)
         weight = torch.zeros(1, 1, h * s, w * s, device=x.device)
         for top in _starts(h, tile):
@@ -239,11 +262,19 @@ class RestorationModel(core.Model):
         return {"image": out.div_(weight).clamp_(0, 1)}
 
 
+def _cat_channels(parts: list[torch.Tensor]) -> torch.Tensor:
+    """`torch.cat` / `np.concatenate` of `[B, C, H, W]` parts along the channels."""
+    if isinstance(parts[0], np.ndarray):
+        return np.concatenate(parts, 1)  # ty: ignore[invalid-return-type]
+    return torch.cat(parts, 1)
+
+
 def _scale(x: torch.Tensor, io: Io) -> torch.Tensor:
-    """`scale` of the RGB channels; a mask channel (inpainting) stays 0 / 1."""
+    """`scale` of the RGB channels; a mask channel (inpainting) stays 0 / 1 (NumPy arrays: no torch)."""
+    sc = scale_host if isinstance(x, np.ndarray) else scale
     if x.shape[1] == 3:  # noqa: PLR2004 - RGB
-        return scale(x, io)
-    return torch.cat([scale(x[:, :3], io), x[:, 3:]], 1)
+        return sc(x, io)
+    return _cat_channels([sc(x[:, :3], io), x[:, 3:]])
 
 
 def synthetic_mask(height: int, width: int, device: torch.device) -> torch.Tensor:
@@ -267,6 +298,16 @@ def _ramp(n: int, feather: int, device: torch.device) -> torch.Tensor:
         a = torch.arange(1, feather + 1, device=device) / feather
         v[:feather] *= a
         v[n - feather :] *= a.flip(0)
+    return v
+
+
+def _ramp_host(n: int, feather: int) -> np.ndarray:
+    """`_ramp` in NumPy float32."""
+    v = np.ones(n, np.float32)
+    if feather < n:
+        a = np.arange(1, feather + 1, dtype=np.float32) / np.float32(feather)
+        v[:feather] *= a
+        v[n - feather :] *= a[::-1]
     return v
 
 

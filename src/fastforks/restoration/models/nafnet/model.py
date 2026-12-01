@@ -14,7 +14,6 @@ overflows them on small inputs (upstream's `.half()` too). On CUDA the network r
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -31,25 +30,12 @@ from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .net import NAFNet
 from .net.NAFNet_arch import NAFBlock
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from fastforks.restoration._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params` (the test options' `network_g`)."""
-
-    scale: int  # 1
-    width: int  # channels at full resolution
-    enc_blocks: tuple[int, ...]  # NAFBlocks per encoder level
-    middle_blocks: int
-    dec_blocks: tuple[int, ...]  # NAFBlocks per decoder level (deepest first)
-    key: str  # checkpoint key ("params")
-    tlc: int  # training patch size of `NAFNetLocal` (local channel attention, window 1.5 x); 0: `NAFNet` (global)
-    cuda_graphs: bool
 
 
 class _LocalMean(torch.nn.Module):
@@ -200,6 +186,24 @@ def _prepare(net: NAFNet, tlc: int) -> None:
     _scale_stream(net)
 
 
+def _network(p: Params) -> NAFNet:
+    """The network of `p`, without weights loaded."""
+    return NAFNet(
+        img_channel=3, width=p.width, middle_blk_num=p.middle_blocks,
+        enc_blk_nums=list(p.enc_blocks), dec_blk_nums=list(p.dec_blocks),
+    )  # fmt: skip
+
+
+def _prepared(ctx: Context, *, weights: bool) -> NAFNet:
+    """The folded network the MLX port reads (float32, CPU); without `weights` its skeleton (on the meta device)."""
+    p = ctx.params
+    net = _network(p)
+    if weights:
+        load_strict(net, ctx.state_dict(key=p.key), f"{ctx.variant.ref} checkpoint")
+    _prepare(net, p.tlc)
+    return net.eval()
+
+
 class Portable(Runner):
     """Plain PyTorch in the card's dtype, channels-last on CUDA."""
 
@@ -210,10 +214,7 @@ class Portable(Runner):
         """Build the network, fold the norms, set the TLC windows."""
         super().__init__(ctx)
         p = ctx.params
-        self.net = NAFNet(
-            img_channel=3, width=p.width, middle_blk_num=p.middle_blocks,
-            enc_blk_nums=list(p.enc_blocks), dec_blk_nums=list(p.dec_blocks),
-        )  # fmt: skip
+        self.net = _network(p)
         load_strict(self.net, ctx.state_dict(key=p.key), f"{ctx.variant.ref} checkpoint")
         _prepare(self.net, p.tlc)
         self.fmt = torch.channels_last if torch.device(ctx.device).type == "cuda" else torch.contiguous_format
@@ -425,30 +426,9 @@ class Kernels(Portable):
         self._graphs.release()
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the prepared network written in `mlx.core` operations (`mlx_net`)."""
-
-    net: Any  # mlx_net.MlxNAFNet
-    module = Runner.module  # not a PyTorch module
-
-    def __init__(self, ctx: Context) -> None:
-        """Build and prepare the network on the CPU in float32 (`Portable`), then move it to MLX."""
-        super().__init__(ctx)
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        self.net = mlx_net.MlxNAFNet(self.net, mlx_wrap.run_dtype(ctx))
-
-    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """The restored batch."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {"image": to_torch(self.net(to_mx(image.float())))}
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=512),
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, half_wino_f32=True)}  # no kernels_mlx today

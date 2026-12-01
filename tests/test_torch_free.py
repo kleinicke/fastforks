@@ -82,6 +82,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "sea-raft-s@1",
         "sea-raft-m-spring@1",
     ),
+    "restoration": ("nafnet-gopro@1", "nafnet-sidd@1"),
     "interpolation": (
         "rife-4.25@1",
         "rife-4.26@1",
