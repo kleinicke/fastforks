@@ -11,8 +11,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import sys
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
@@ -28,18 +27,10 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .net import BasicBlock, CNBlock, ConvNextBlock, ReCoVEr, ResNetFPN
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.flow._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` and `[options]`."""
-
-    arch: Literal["rn", "mn", "cx"]  # context encoder: ResNet34, MobileNetV3-Large, ConvNeXt-T stages
-    iters: int  # flow updates after the initial regression (upstream `iters`, 4)
-    cuda_graphs: bool  # option: kernels replays CUDA graphs for small repeated shapes
 
 
 @torch.no_grad()
@@ -305,51 +296,9 @@ class _OnePair(Portable):
     batch = 1
 
 
-class _MlxPortable(Runner):
-    """Apple MLX: the network written in MLX operations (`mlx_net`) from the checkpoint's tensors, one pair per call."""
-
-    batch = 1  # one pair per call (`mlx_net`)
-    dtypes = ("float32", "float16")
-    Params = Params
-    module = Runner.module  # the MLX network is not exportable
-    # the buffer cache this mode asks for, by `variant:dtype`, else by variant (none: the base limit). The e2e footprint
-    # carries the cache: these are the largest that keep it below the graph port's rows at 1080 x 1920 (M1 Pro);
-    # 1024 MB was up to 7 % faster but 26-59 % heavier
-    CACHE_MB: ClassVar[dict[str, int]] = {"recover-cx": 256, "recover-rn:float16": 256}
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        super().__init__(ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        arch, iters = ctx.params.arch, ctx.params.iters
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda sd: mlx_net.MlxReCoVEr(sd, arch, ctx.dtype, iters),
-            real=ctx.state_dict,
-            skeleton=lambda: ReCoVEr(arch).state_dict(),
-            sources=mlx_net.SOURCES,
-        )
-        v = ctx.variant.id
-        if mb := self.CACHE_MB.get(f"{v}:{ctx.dtype}", self.CACHE_MB.get(v, 0)):  # held while this runner lives
-            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
-
-            request_cache(self, mb)
-
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Flow of a padded pair."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {"flow": to_torch(self.mlx(to_mx(image1.float()), to_mx(image2.float())))}
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OnePair)}

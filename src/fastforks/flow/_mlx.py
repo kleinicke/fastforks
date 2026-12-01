@@ -33,7 +33,8 @@ class MlxFlow(Runner):
     """Apple MLX: the network written in MLX operations, one pair per call, on NumPy arrays.
 
     Class attributes:
-        cache_mb: MLX buffer cache the network asks for; a mapping gives it per variant id (key `""`: the others).
+        cache_mb: MLX buffer cache the network asks for; a mapping gives it per variant id (`"id:dtype"` for one
+            dtype, `""` for the others).
     """
 
     arrays = "numpy"
@@ -47,7 +48,9 @@ class MlxFlow(Runner):
         cache = (
             self.cache_mb
             if isinstance(self.cache_mb, int)
-            else self.cache_mb.get(ctx.variant.id, self.cache_mb.get("", 0))
+            else self.cache_mb.get(
+                f"{ctx.variant.id}:{ctx.dtype}", self.cache_mb.get(ctx.variant.id, self.cache_mb.get("", 0))
+            )
         )
         if cache:
             from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only

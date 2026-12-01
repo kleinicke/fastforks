@@ -72,6 +72,10 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "waft-a1@1",
         "memfof@1",
         "memfof-kitti@1",
+        "neuflow-v2@1",
+        "recover-cx@1",
+        "recover-rn@1",
+        "memflow@1",
     ),
     "matting": ("u2net@1", "isnet@1", "ben2@1", "birefnet@1", "inspyrenet@1", "vitmatte-s@1"),
     "stereo": (
