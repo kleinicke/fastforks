@@ -35,6 +35,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "ppocrv6-medium@1",
     ),
     "retrieval": ("boq-dinov2@1", "megaloc@1"),
+    "calibration": ("anycalib-pinhole@1",),
     "features": (
         "dinov2-vitb14@1",
         "dinov2-vitb14-reg@1",
@@ -307,7 +308,7 @@ def read(k):
         return out
     return v[int(i)] if i and v is not None else v if v is not None else extras.get(k)
 got = {k: read(k) for k in spec["keys"]}
-got = {k: v for k, v in got.items() if v is not None}
+got = {k: np.asarray(v) for k, v in got.items() if v is not None}
 assert all(isinstance(v, np.ndarray) for v in got.values()), {k: type(v) for k, v in got.items()}
 np.savez(spec["outputs"], **got)
 done()
@@ -335,6 +336,7 @@ def _inputs(task: str, want: dict[str, np.ndarray], model: Any) -> list[np.ndarr
         "matting",
         "pose",
         "ocr",
+        "calibration",
     }:
         return [img]
     msg = f"no torch-free golden call for task {task!r} yet"
