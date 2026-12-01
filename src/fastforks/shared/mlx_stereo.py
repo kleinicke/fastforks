@@ -249,7 +249,7 @@ def _strips_for(cols: int, rows: int) -> int:
     return min(-(-cols // _IM2COL_MAX), rows // 8) if mlx_strips.EAGER_STRIPS else 1
 
 
-def _by_rows(  # noqa: PLR0913 - the geometry of one strided "same" convolution
+def _by_rows(  # noqa: PLR0913, PLR0917 - the geometry of one strided "same" convolution
     x: mx.array, axis: int, k: int, stride: int, padding: int, strips: int, conv: Callable[[mx.array, int], mx.array]
 ) -> mx.array:
     """`conv(x_rows, row_padding)` over `strips` bands of the output rows, each evaluated (when eager) before the next.

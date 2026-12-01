@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import os
 import subprocess
 import sys
@@ -10,6 +9,8 @@ import time
 from pathlib import Path
 
 import pytest
+
+fcntl = pytest.importorskip("fcntl", reason="tools/gpu_lock.py is POSIX-only (flock)")
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 LOCK = TOOLS / "gpu_lock.py"

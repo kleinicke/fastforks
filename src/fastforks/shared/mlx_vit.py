@@ -129,7 +129,7 @@ def attention(qkv: mx.array, heads: int, rope=None, norm=None, mask=None) -> mx.
     return out.transpose(0, 2, 1, 3).reshape(b, n, heads * d)
 
 
-def block(
+def block(  # noqa: PLR0917 - positional array arguments of an MLX building block
     p: dict[str, mx.array], i: int, x: mx.array, heads: int, eps: float, rope=None, act=None, mask=None
 ) -> mx.array:
     """Pre-norm block `i` on tokens `[B, N, C]` (with `blocks.<i>.qk_norm.weight` / `.bias`: `attention`'s `norm`).
@@ -155,7 +155,7 @@ def block(
     return x + mx.addmm(p[b + "fc2.bias"], h, p[b + "fc2.weight"])
 
 
-def blocks(
+def blocks(  # noqa: PLR0917 - positional array arguments of an MLX building block
     p: dict[str, mx.array],
     depth: int,
     heads: int,
@@ -369,7 +369,7 @@ def _embed(p: dict[str, mx.array], x: mx.array, table: mx.array) -> mx.array:
     return mx.concatenate([mx.broadcast_to(prefix, (x.shape[0], *prefix.shape)), t], axis=1)
 
 
-def dinov2_layers(
+def dinov2_layers(  # noqa: PLR0917 - positional array arguments of an MLX building block
     p: dict[str, mx.array], heads: int, x: mx.array, table: mx.array, layers: tuple[int, ...], norm_eps: float = 1e-6
 ) -> list[mx.array]:
     """Normalised `[B, 3, H, W]` -> the tokens `[B, 1 + R + N, C]` after the blocks `layers`, each through the norm.
@@ -383,7 +383,7 @@ def dinov2_layers(
     return [auto_layer_norm(h, p["norm.weight"], p["norm.bias"], norm_eps) for h in hs]
 
 
-def dinov2_table(
+def dinov2_table(  # noqa: PLR0917 - positional array arguments of an MLX building block
     cls, grid, bias, h0: int, w0: int, offset: float = 0.1, *, antialias: bool = False, mode: str = "bicubic"
 ):
     """The embedding table `[1 + h0 * w0, C]` of an `h0 x w0` patch grid (float32): what `_embed` adds.
@@ -412,7 +412,7 @@ def dinov2_table(
     return torch.cat([cls, grid + bias])
 
 
-def _feature_forward(
+def _feature_forward(  # noqa: PLR0917 - positional array arguments of an MLX building block
     p: dict[str, mx.array], depth: int, heads: int, layers: tuple[int, ...], x: mx.array, table: mx.array
 ) -> tuple[mx.array, ...]:
     """Normalised `[B, 3, H, W]` -> float32 `(last_hidden_state [B, N, C], *hidden states at layers)`."""

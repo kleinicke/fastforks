@@ -207,7 +207,10 @@ def test_prune_refuses_a_symlink(cache: Path, tmp_path: Path) -> None:
     victim = _write(tmp_path / "elsewhere" / "victim.safetensors", None)
     link = cache / "classification" / "toy" / "link.safetensors"
     link.parent.mkdir(parents=True)
-    link.symlink_to(victim)
+    try:
+        link.symlink_to(victim)
+    except OSError:
+        pytest.skip("no symlink right (Windows without Developer Mode)")
     with pytest.raises(ValueError, match="refusing"):
         mlx_cache.prune(_models())
     assert victim.exists()

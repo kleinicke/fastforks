@@ -14,7 +14,7 @@ SKIP_SUFFIXES = (
     ".jsonl",
 )  # .cu comments are hashed into the kernel manifests; rows are cleaned by the release script
 # results/ (maintainers' measurement log, archived outside the repo; gitignored) never ships.
-SKIP_DIRS = ("results/",)
+SKIP_DIRS = ("results/", "review/")  # review/: the maintainers' Linux run scripts and notes (they call the GPU queue)
 
 
 def _tracked() -> list[str]:

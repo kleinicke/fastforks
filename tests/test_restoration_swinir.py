@@ -116,13 +116,14 @@ def test_window_residual_preserves_half_rounding(channels: int, shift: int) -> N
 def test_pixelshuffle_stripes_keep_convolution_context(scale: int, monkeypatch: pytest.MonkeyPatch) -> None:
     from fastforks.restoration.models.swinir.net.network_swinir import Upsample  # noqa: PLC0415
     from fastforks.shared import swin_sr  # noqa: PLC0415
+    from fastforks.shared.swin_sr import _torch as swin_sr_torch  # noqa: PLC0415
 
     channels, height, width = 4, 11, 7
     x = torch.randn(2, channels, height, width)
     net = torch.nn.Module()
     net.upsample = Upsample(scale, channels)
     net.conv_last = torch.nn.Conv2d(channels, 3, 3, padding=1)
-    monkeypatch.setattr(swin_sr, "_PIXELSHUFFLE_BYTES", x.element_size() * 2 * channels * width * scale**2 * 2)
+    monkeypatch.setattr(swin_sr_torch, "_PIXELSHUFFLE_BYTES", x.element_size() * 2 * channels * width * scale**2 * 2)
     with torch.inference_mode():
         expected = net.conv_last(net.upsample(x))
         swin_sr.stripe_pixelshuffle(net, scale)

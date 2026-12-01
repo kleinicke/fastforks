@@ -672,6 +672,9 @@ def test_cache_size_counts_each_inode_once(tmp_path):
     (blobs / "a").write_bytes(b"x" * 1000)
     (blobs / "b").write_bytes(b"y" * 500)
     os.link(blobs / "a", snap / "hard")  # same inode
-    (snap / "soft").symlink_to(blobs / "b")  # snapshot link
-    (tmp_path / "dirlink").symlink_to(tmp_path / "blobs")  # linked directory
+    try:
+        (snap / "soft").symlink_to(blobs / "b")  # snapshot link
+        (tmp_path / "dirlink").symlink_to(tmp_path / "blobs")  # linked directory
+    except OSError:
+        pytest.skip("no symlink right (Windows without Developer Mode)")
     assert _tree_size(tmp_path) == 1500

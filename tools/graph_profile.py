@@ -2,7 +2,7 @@
 
     python tools/graph_profile.py REF HEIGHT WIDTH [--out rows.jsonl]
 
-One process per REF (run it under gpulock and a capped systemd unit). Protocol of tools/speed_check.py: first call,
+One process per REF (run it under the GPU lock and a capped systemd unit). Protocol of tools/speed_check.py: first call,
 3 warm-ups, peak reset, 3 rounds x 5 timed calls, median of the round medians, peak allocated + reserved. The graph
 side is admitted through the real `linux_graph_defaults.allows` path by registering the live workload key in
 `APPROVED` for this process only; the printed row carries the entry fields of `_measured_graphs.APPROVED`.

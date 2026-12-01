@@ -508,7 +508,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         _TORCH_214_NATIVE,
     ),
     # dfine-n-coco@1 native planar 800x1344. Measured deltas: -8.508 ms.
-    # Rows results/2026-12-01_graph_800x1344_detectors.jsonl
+    # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("dfine-n-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
             ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
@@ -517,7 +517,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         _TORCH_214_NATIVE,
     ),
     # dfine-s-coco@1 native planar 800x1344. Measured deltas: -8.816 ms.
-    # Rows results/2026-12-01_graph_800x1344_detectors.jsonl
+    # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("dfine-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
             ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
@@ -526,7 +526,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         _TORCH_214_NATIVE,
     ),
     # dfine-m-coco@1 native planar 800x1344. Measured deltas: -10.227 ms.
-    # Rows results/2026-12-01_graph_800x1344_detectors.jsonl
+    # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("dfine-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
             ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
@@ -535,7 +535,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         _TORCH_214_NATIVE,
     ),
     # dfine-l-coco@1 native planar 800x1344. Measured deltas: -11.885 ms.
-    # Rows results/2026-12-01_graph_800x1344_detectors.jsonl
+    # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("dfine-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
             ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
@@ -544,7 +544,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         _TORCH_214_NATIVE,
     ),
     # dfine-x-coco@1 native planar 800x1344. Measured deltas: -11.203 ms.
-    # Rows results/2026-12-01_graph_800x1344_detectors.jsonl
+    # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("dfine-x-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
             ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
@@ -553,7 +553,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         _TORCH_214_NATIVE,
     ),
     # rtdetrv4-s-coco@1 native planar 800x1344. Measured deltas: -8.579 ms.
-    # Rows results/2026-12-01_graph_800x1344_detectors.jsonl
+    # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("rtdetrv4-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
             ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
@@ -562,7 +562,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         _TORCH_214_NATIVE,
     ),
     # rtdetrv4-m-coco@1 native planar 800x1344. Measured deltas: -10.182 ms.
-    # Rows results/2026-12-01_graph_800x1344_detectors.jsonl
+    # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("rtdetrv4-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
             ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
@@ -571,7 +571,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         _TORCH_214_NATIVE,
     ),
     # rtdetrv4-l-coco@1 native planar 800x1344. Measured deltas: -11.721 ms.
-    # Rows results/2026-12-01_graph_800x1344_detectors.jsonl
+    # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("rtdetrv4-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
             ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
@@ -580,7 +580,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         _TORCH_214_NATIVE,
     ),
     # rtdetrv4-x-coco@1 native planar 800x1344. Measured deltas: -11.147 ms.
-    # Rows results/2026-12-01_graph_800x1344_detectors.jsonl
+    # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("rtdetrv4-x-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
             ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),

@@ -34,7 +34,7 @@ import cv2
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = Path(os.environ.get("FASTFORKS_DATA", "/home/florian/projects/data"))
+DATA = Path(os.environ.get("FASTFORKS_DATA", "~/.cache/fastforks/data")).expanduser()
 TIERS = {
     "upstream": ("upstream", None, "float16 weights, CPU XNNPACK"),
     "portable32": ("portable", "float32", None),

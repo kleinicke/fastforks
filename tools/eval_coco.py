@@ -220,7 +220,7 @@ def _pose(model: Any, coco: Any, files: list[Path], rec: dict[str, Any]) -> tupl
         r = model(img, boxes=boxes) if rec["pose_gt_boxes"] else model(img)
         ms.append(1e3 * (_sync() - t))
         # whole-body models: the body keypoints come first (Goliath-308: mapped)
-        sel = GOLIATH_COCO if len(r.keypoint_names) == GOLIATH_K else slice(17)
+        sel = GOLIATH_COCO if r.keypoints.shape[1] == GOLIATH_K else slice(17)
         kp = np.asarray(r.keypoints.float().cpu())[:, sel]
         ks = np.asarray(r.keypoint_scores.float().cpu())[:, sel]
         scores = ks.mean(axis=1) if rec["pose_gt_boxes"] else np.asarray(r.scores.float().cpu())

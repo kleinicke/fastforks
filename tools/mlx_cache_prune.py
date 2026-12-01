@@ -24,7 +24,7 @@ def report(removed: list[tuple[mlx_cache.Entry, str]], root: Path, *, applied: b
     kinds: dict[str, list[int]] = defaultdict(lambda: [0, 0])
     verb = "removed" if applied else "would remove"
     for e, reason in removed:
-        lines.append(f"{verb}  {e.path.relative_to(root)}  {e.size / 2**20:,.0f} MB  ({reason})")
+        lines.append(f"{verb}  {e.path.relative_to(root).as_posix()}  {e.size / 2**20:,.0f} MB  ({reason})")
         kind = reason.split(" ", 1)[0] if reason.startswith(("superseded", "revision")) else reason
         kinds[kind][0] += 1
         kinds[kind][1] += e.size
