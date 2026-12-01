@@ -10,8 +10,8 @@ Best MLX fp16 row against best MPS row of the survey (`docs/data/speed/apple-m1-
 |---|---|---|---|---|
 | siglip2-so400m16-512 / -256 | 224 | 64 / 65 | 57 / 59 | GEMM at M=196; padding, transposed layouts did not help |
 | siglip2-g16-384 / -256 | 224 | 157 / 156 | 143 / 148 | same |
-| matanyone | 1080x1920 | 3233 | 3091 | |
-| totalsegmentator-total-3mm | 200 | 558 | 522 | |
+| matanyone | 1080x1920 | 3233 | 3091 | same session 2026-12-02: MLX 3451 / 3487 vs MPS 3535 / 3312 ms, noise-level parity |
+| totalsegmentator-total-3mm | 200 | 558 | 522 | same session 2026-12-02: MLX 567 / 560 vs MPS 579 / 583 ms, parity (the survey row was noise) |
 | moge-3-vitl | 994x1482 | 2543 | 2415 | same-session A/B (2 rounds, portable fp16): MLX 3002 / 3180 vs MPS 3189 / 3273 ms: MLX not slower (the 2415 row is an MPS kernels run) |
 | hitnet-eth3d | 994x1482 | 144 | 136 | same-session A/B (2 rounds, fp16): MLX 150.1 / 148.1 vs MPS 147.7 / 147.3 ms: parity |
 | anycalib-pinhole | 1080x1920 | 291 | 266 | same-session A/B (loaded Mac): 525 vs 519 ms: parity |
