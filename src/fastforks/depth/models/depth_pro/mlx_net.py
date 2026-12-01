@@ -28,18 +28,18 @@ import itertools
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import torch
 
-from fastforks._core.mlx import mx, to_mx, tuning
+from fastforks._core.mlx import mx, tuning
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.depth_anything_v2.mlx_net import _conv
 from fastforks.shared.mlx_vit import blocks, dinov2_params, patches
 
-from .model import compose_deconv_1x1, compose_head
-from .net import GRID, HOOKS, PATCH, SIZE, tables
+from .params import GRID, HOOKS, PATCH, SIZE, tables
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    import torch
 
 __all__ = ["LAYOUT", "Net", "prepare"]
 
@@ -74,7 +74,9 @@ def _project(first: np.ndarray, deconv: np.ndarray, after: np.ndarray | None = N
 
 
 def prepare(net: Any) -> dict[str, mx.array]:  # noqa: ANN401, C901 - `net.DepthProNet`; a line per layer
-    """The loaded network -> the float32 arrays `Net` uses."""
+    """The loaded network -> the float32 arrays `Net` uses (a conversion-cache miss: imports torch)."""
+    from .model import compose_deconv_1x1, compose_head  # noqa: PLC0415 - torch
+
     out: dict[str, mx.array] = {}
 
     def put(k: str, v: np.ndarray) -> None:
@@ -294,16 +296,16 @@ class Net:
                 freed = 0
         mx.clear_cache()
         q = p["net"]
-        index = tuple(to_mx(t) for t in tables())
+        index = tuple(mx.array(t) for t in tables())
         wrap: Callable[[Callable], Callable] = mx.compile if tuning().compile_steps else (lambda f: f)
         self.encode = {fov: wrap(lambda x, fov=fov: encode(p, index, x, with_fov=fov)) for fov in (False, True)}
         self.decode = wrap(lambda *e: decode(q, *e))
         self.q = q
         self.fov = wrap(lambda z, low: field_of_view(q, z, low))
 
-    def __call__(self, x: torch.Tensor, *, with_fov: bool) -> tuple[torch.Tensor, torch.Tensor | None]:
-        """Normalised `[1, 3, 1536, 1536]` CPU tensor -> float32 CPU (canonical inverse depth, FOV or None)."""
-        enc = list(self.encode[with_fov](to_mx(x)))
+    def __call__(self, x: np.ndarray, *, with_fov: bool) -> tuple[np.ndarray, np.ndarray | None]:
+        """Normalised `[1, 3, 1536, 1536]` array -> float32 NumPy (canonical inverse depth, FOV or None)."""
+        enc = list(self.encode[with_fov](mx.array(x)))
         mx.async_eval(enc)
         z = enc.pop() if with_fov else None
         lat0, e1, *rest = enc
@@ -328,4 +330,4 @@ class Net:
         cid = finish(self.q, feat, e1, lat0, ck)
         del feat, e1, lat0
         mx.eval(cid, *(() if fov is None else (fov,)))
-        return torch.from_numpy(np.array(cid)), None if fov is None else torch.from_numpy(np.array(fov))
+        return np.array(cid), None if fov is None else np.array(fov)

@@ -36,6 +36,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "da3-large-1.1@1",
         "da3metric-large@1",
         "da3mono-large@1",
+        "depth-pro@1",
         "video-depth-anything-s@1",
         "video-depth-anything-metric-s@1",
         "any2full-s@1",
