@@ -13,16 +13,12 @@ antialiasing) stay PyTorch's on the CPU, as `Matcher._resize`.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import numpy as np
 
 from fastforks._core.mlx import mx
-from fastforks.shared.dedode.mlx import MlxDescriptor, MlxDetector
 from fastforks.shared.lightglue.mlx import _heads, _Layer, _Linear, _merge
-
-if TYPE_CHECKING:
-    from .model import Matcher
 
 __all__ = ["MlxLoMa"]
 
@@ -87,15 +83,12 @@ def sample_keypoints(logits: mx.array, k: int, temp: float) -> mx.array:
     return mx.stack([_linspace(w)[x] + ox, _linspace(h)[y] + oy], axis=-1)
 
 
-class MlxLoMa:
-    """The `Matcher` `net` (eval, float32, on the CPU) on MLX in `dtype` (the name)."""
+class MlxMatcher:
+    """`LoMaNet` (the `Matcher`'s `matcher`: a torch module or its skeleton) on MLX in `dtype` (the name)."""
 
-    def __init__(self, net: Matcher, dtype: str) -> None:
-        """Copy the weights of `net` to MLX."""
+    def __init__(self, m: Any, dtype: str) -> None:  # noqa: ANN401 - a torch module or a `Node`
+        """Copy the weights of `m` (read through `mlx_port.tensor`) to MLX."""
         self.dtype = getattr(mx, dtype)
-        self.detector = MlxDetector.from_torch(net.detector, dtype)
-        self.descriptor = MlxDescriptor.from_torch(net.descriptor, dtype)
-        m = net.matcher
         self.input_proj = _Linear(m.input_proj) if hasattr(m.input_proj, "weight") else None
         self.posenc = _Linear(m.posenc.Wr)
         self.layers = [_CrossLayer(layer) for layer in m.transformers]
@@ -103,6 +96,18 @@ class MlxLoMa:
             if obj is not None:
                 _cast(obj, self.dtype)
         self.final_proj = _Linear(m.log_assignment[-1].final_proj)  # float32
+
+
+class MlxLoMa:
+    """The DaD detector, the DeDoDe descriptor (`shared.dedode.mlx`) and the matcher on MLX."""
+
+    def __init__(self, detector: MlxDetector, descriptor: MlxDescriptor, matcher: MlxMatcher) -> None:
+        """The networks (see `MlxMatcher`; the others from `shared.dedode.mlx.prepare`'s arrays)."""
+        self.detector, self.descriptor = detector, descriptor
+        self.matcher = matcher
+        self.dtype = matcher.dtype
+        self.input_proj, self.posenc, self.layers = matcher.input_proj, matcher.posenc, matcher.layers
+        self.final_proj = matcher.final_proj
 
     def keypoints(self, image: mx.array, k: int, temp: float) -> mx.array:
         """The normalised `[1, H, W, 3]` detector image -> normalised keypoints `[k, 2]`."""
