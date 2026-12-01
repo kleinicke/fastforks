@@ -726,6 +726,7 @@ _RECORDED = {
         "efficientnet", "efficientnetv2", "mobilenetv3", "regnet", "mobilenetv1", "starnet", "repvit",
         "coatnet", "efficientformerv2", "hgnetv2", "focalnet", "swin", "davit", "tinyvit", "mobilenetv4",
         "inception_v3", "efficientvit", "shvit", "efficientformer", "fastvit",
+        "pplcnet", "document_figure",
     )
 }  # fmt: skip
 
