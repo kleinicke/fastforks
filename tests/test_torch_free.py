@@ -87,6 +87,8 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "rife-4.26@1",
         "rife-4.25-lite@1",
         "film@1",
+        "gimm-vfi-r@1",
+        "gimm-vfi-r-p@1",
         "ema-vfi@1",
         "ema-vfi-small@1",
         "ema-vfi-t@1",

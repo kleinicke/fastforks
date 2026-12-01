@@ -53,15 +53,15 @@ Torch-free (warm cache, NumPy or torch outputs):
 | Depth Anything V2 (`depth/models/depth_anything_v2`) | all 12 variants (relative, metric Hypersim / VKITTI, Distill-Any-Depth) | portable, kernels | input bicubic + normalisation and output bilinear in `mlx_resize`, bit-identical to the torch-CPU resizes it replaced |
 | Optical flow: RAFT, FlowFormer, FlowSeek, MegaFlow, WAFT, MEMFOF, MEMFlow, NeuFlow v2, ReCoVEr, SEA-RAFT, GMFlow (`flow/models/*`) | one ref each (`TORCH_FREE["flow"]`) | portable | `flow/_mlx.py` (`MlxFlow`, `twin_context`) builds the net from the skeleton, `Params` in `params.py`, weights through `mlx_port.tensor`; core pads/scales on NumPy (`scale_host`, `pad_to_host`); every flow family is done (GMFlow's window gathers are NumPy in `windows.py`) |
 | Stereo: all families but the rig path (GREAT-IGEV, BridgeDepth, CAS-GWCNet, CFNet, GWCNet, HITNet, NMRF, PSMNet, MonSter and ++, DEFOM, WAFT, FoundationStereo, IGEV / selective / ++, AANet, DLNR, RAFT-Stereo, CREStereo) (`stereo/models/*`) | one ref each (`TORCH_FREE["stereo"]`) | portable (+ kernels where the family has them) | plain (uncalibrated) calls only; `stereo/_mlx.py` (`MlxStereo`, `twin_context`) builds the net from the skeleton, `Params` live in `params.py`, weights go through `mlx_port.tensor`; calibrated (`rig`) calls and `run_many` still bridge through CPU torch |
-| Interpolation: RIFE, FILM, EMA-VFI (`interpolation/models/*`) | one ref each (`TORCH_FREE["interpolation"]`) | portable | `mlx.py` array runners (`batch` as before), `Params` in `params.py`; the task scales and pads in NumPy (`scale_host`, `pad_to_host`); EMA-VFI's window constants in `_host.py` (bit-exact to the torch ones) |
+| Interpolation: RIFE, FILM, EMA-VFI, GIMM-VFI (`interpolation/models/*`) | one ref each (`TORCH_FREE["interpolation"]`) | portable | `mlx.py` array runners (`batch` as before), `Params` in `params.py`; the task scales and pads in NumPy (`scale_host`, `pad_to_host`); EMA-VFI's window constants in `_host.py` (bit-exact to the torch ones) |
 
 Not yet, by kind of MLX port (`fastforks.shared.mlx_port`, `mlx_wrap`):
 
 - **`converted` hand ports** (the weights come from the conversion cache without torch; what remains is task-side
   torch pre/post-processing): Depth Anything 3, Depth Pro, R-CNN detection, DINOv2 / DINOv3 / C-RADIO / TIPSv2
   features (the features task resizes and normalises in torch before the runner, and `dinov2/mlx_net` imports the
-  torch `model.py` for its position table: `mlx_vit.dinov2_table` already has the NumPy path), GIMM-VFI
-  interpolation (`ds_factor != 1` runs the graph translation; the other interpolation ports are done), SAM 3 (`mlx_net`, `mlx_tracker`: prompt encoding
+  torch `model.py` for its position table: `mlx_vit.dinov2_table` already has the NumPy path), GIMM-VFI with `ds_factor != 1` (runs the graph translation, torch)
+  interpolation, SAM 3 (`mlx_net`, `mlx_tracker`: prompt encoding
   and mask post-processing in torch), libnet `mlx_features` /
   `mlx_vit_cls` users, volume (`_mlx`). Each needs its pre/post-processing in NumPy or MLX (as `mlx_resize` did for
   DAv2), `arrays = "numpy"` on its MLX runners, a lazy-torch model module, and a ref in `TORCH_FREE`. These are the
