@@ -156,6 +156,64 @@ def _scale(m: int, dtype: mx.Dtype) -> int:
     return 32 if m == 4 else 4
 
 
+_GEMM_SRC = """
+    // one simdgroup per RB * 8 rows of A and all N columns: 8x8 MMA with float32 accumulators, operands straight from
+    // device memory (B is small and cached)
+    uint f = threadgroup_position_in_grid.z;
+    uint row0 = (threadgroup_position_in_grid.x * SGS + simdgroup_index_in_threadgroup) * RB * 8;
+    const device T* ap = a + (size_t(f) * NT + row0) * K;
+    const device T* bp = b + size_t(f) * K * N;
+    simdgroup_float8x8 acc[RB][N / 8];
+    for (int i = 0; i < RB; ++i) for (int j = 0; j < N / 8; ++j) acc[i][j] = simdgroup_float8x8(0.0f);
+    for (int k = 0; k < K; k += 8) {
+        simdgroup_matrix<T, 8, 8> am[RB], bm[N / 8];
+        for (int i = 0; i < RB; ++i) simdgroup_load(am[i], ap + i * 8 * K + k, K);
+        for (int j = 0; j < N / 8; ++j) simdgroup_load(bm[j], bp + k * N + j * 8, N);
+        for (int i = 0; i < RB; ++i) for (int j = 0; j < N / 8; ++j)
+            simdgroup_multiply_accumulate(acc[i][j], am[i], bm[j], acc[i][j]);
+    }
+    device T* op = out + (size_t(f) * NT + row0) * N;
+    for (int i = 0; i < RB; ++i) for (int j = 0; j < N / 8; ++j) {
+        simdgroup_matrix<T, 8, 8> o;
+        o.thread_elements()[0] = T(acc[i][j].thread_elements()[0]);
+        o.thread_elements()[1] = T(acc[i][j].thread_elements()[1]);
+        simdgroup_store(o, op + i * 8 * N + j * 8, N);
+    }
+"""
+_GEMM_RB, _GEMM_SGS, _GEMM_N = 4, 4, 32  # rows per simdgroup / 8, simdgroups per threadgroup, columns it serves
+_gemm_kernel: list[Callable[..., list[mx.array]]] = []
+
+
+def _matmul(v: mx.array, u: mx.array) -> mx.array:
+    """`v @ u` of the batched `[freq, tiles, Cin] x [freq, Cin, Cout]` GEMM.
+
+    `mx.matmul` reaches only about 1.5 TFLOPS with 32 output channels (against 4 with 64): a hand-written MMA kernel
+    doubles that, for the narrow dense-block convs of the RRDB nets. Used where the tile count fills its row blocks.
+    """
+    f, nt, k = v.shape
+    n = u.shape[2]
+    if n != _GEMM_N or k % 8 or nt % (_GEMM_RB * 8 * _GEMM_SGS) or v.dtype != u.dtype or os.environ.get("FF_NO_GEMM32"):
+        return mx.matmul(v, u)
+    if not _gemm_kernel:
+        _gemm_kernel.append(
+            metal_kernel(
+                name="conv_wino_gemm32",
+                input_names=["a", "b"],
+                output_names=["out"],
+                source=_GEMM_SRC,
+                header="#include <metal_simdgroup_matrix>\n",
+            )
+        )
+    return _gemm_kernel[0](
+        inputs=[v, u],
+        template=[("T", v.dtype), ("NT", nt), ("K", k), ("N", n), ("RB", _GEMM_RB), ("SGS", _GEMM_SGS)],
+        grid=(nt // (_GEMM_RB * 8 * _GEMM_SGS) * _GEMM_SGS * 32, 1, f),
+        threadgroup=(_GEMM_SGS * 32, 1, 1),
+        output_shapes=[(f, nt, n)],
+        output_dtypes=[v.dtype],
+    )[0]
+
+
 def _kernels(m: int) -> tuple[Callable[..., list[mx.array]], Callable[..., list[mx.array]]]:
     if m not in _K:
         _K[m] = (
@@ -230,6 +288,11 @@ _BAND_BYTES = (
 )  # target size of one band's transformed activations: bounds the peak of huge images
 
 
+def _wide(a: mx.array) -> mx.array:
+    """`a` padded to 16 elements: MLX binds a few bytes as `constant`, which the kernels' `device` casts reject."""
+    return a if a.size >= 16 else mx.concatenate([a.reshape(-1), mx.zeros((16 - a.size,), a.dtype)])
+
+
 def _as(a: mx.array, dtype: mx.Dtype) -> mx.array:
     """`a` in the activation dtype.
 
@@ -270,7 +333,7 @@ def _band(x: mx.array, u: mx.array, bias, m, act, slope, residual, r0: int, bth:
         output_shapes=[(a * a, nt, c)],
         output_dtypes=[x.dtype],
     )[0]
-    p = mx.matmul(v, u)
+    p = _matmul(v, u)
     zero = mx.zeros((co,), dtype=x.dtype)
     txo = min(_TG // (co // CV), tw) if co // CV < _TG else 1
     return k_out(
@@ -503,9 +566,9 @@ def direct(  # noqa: PLR0913
         inputs=[
             x,
             _as(wt, x.dtype),
-            _as(bias, x.dtype) if bias is not None else zero,
-            _as(slope, x.dtype) if slope is not None else zero,
-            _as(residual, x.dtype) if residual is not None else zero,
+            _wide(_as(bias, x.dtype) if bias is not None else zero),
+            _wide(_as(slope, x.dtype) if slope is not None else zero),
+            _wide(_as(residual, x.dtype) if residual is not None else zero),
         ],
         template=[
             ("T", x.dtype), ("C", c), ("CO", co), ("H", h), ("W", wd), ("OH", oh), ("OW", ow), ("KH", kh), ("KW", kw),

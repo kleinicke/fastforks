@@ -89,3 +89,18 @@ def test_depthwise_mixed_dtypes():
     got = graph_ops.depthwise(x, w, b, (1, 1), (3, 3), (1, 1))
     assert got.dtype == mx.float32
     np.testing.assert_allclose(np.array(got), np.array(ref), atol=1e-4)
+
+
+@pytest.mark.parametrize("dtype", ["float16", "float32"])
+@pytest.mark.parametrize("cin", [64, 96, 160])
+def test_winograd_32_output_channels(dtype, cin):
+    """The hand-written GEMM of 32-channel outputs (dense blocks) agrees with `mx.conv2d`; 64x64 gives 128 tile rows."""
+    rng = np.random.default_rng(cin)
+    dt = getattr(mx, dtype)
+    x = mx.array(rng.standard_normal((1, 64, 64, cin)).astype(np.float32))
+    wt = mx.array((rng.standard_normal((32, 3, 3, cin)) / np.sqrt(9 * cin)).astype(np.float32))
+    b = mx.array(rng.standard_normal(32).astype(np.float32))
+    ref = np.array(mx.conv2d(x, wt, padding=1) + b)
+    y = ops.conv3x3(x.astype(dt), ops.weights(wt, 4, dt), b.astype(dt), m=4)
+    err = np.abs(np.array(y.astype(mx.float32)) - ref).max() / np.abs(ref).max()
+    assert err < (2e-2 if dtype == "float16" else 1e-4)
