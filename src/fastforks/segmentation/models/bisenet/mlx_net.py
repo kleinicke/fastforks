@@ -18,15 +18,13 @@ import numpy as np
 from fastforks._core.mlx import mx
 from fastforks.shared import mlx_rsu
 
-from .net import bisenet as tnet
-
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     Layer = Callable[[mx.array], mx.array]
 
 LAYOUT = "bisenet-v1"
-SOURCES = (Path(__file__), Path(tnet.__file__), Path(mlx_rsu.__file__))
+SOURCES = (Path(__file__), Path(__file__).parent / "net" / "bisenet.py", Path(mlx_rsu.__file__))
 
 
 def _relu(x: mx.array) -> mx.array:

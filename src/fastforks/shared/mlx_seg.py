@@ -230,15 +230,29 @@ def upsample_argmax(scores: torch.Tensor, sizes: Sequence[Sequence[int]]) -> tor
 
 
 def steps_argmax(x: mx.array, sizes: Sequence[Sequence[int]]) -> torch.Tensor:
-    """`upsample_argmax` of float32 MLX scores `[B, h, w, C]` (a hand-written network's logits, no CPU round trip)."""
+    """`steps_argmax_np` as a torch tensor."""
+    import torch  # noqa: PLC0415 - the torch result of a torch caller; the array runners use `steps_argmax_np`
+
+    return torch.from_numpy(steps_argmax_np(x, sizes))
+
+
+def steps_argmax_np(x: mx.array, sizes: Sequence[Sequence[int]]) -> np.ndarray:
+    """`upsample_argmax` of float32 MLX scores `[B, h, w, C]` (a hand-written network's logits): `[B, H, W]` int64."""
     if len(sizes) == 2 and not os.environ.get("FF_MLX_SEG_UNFUSED"):  # noqa: PLR2004 - the usual model + image resize
         return _fused2(x, sizes)
     for size in sizes[:-1]:
         x = _resize(x, size)
-    return resize_argmax(x, sizes[-1])
+    return resize_argmax_np(x, sizes[-1])
 
 
 def resize_argmax(x: mx.array, size: Sequence[int]) -> torch.Tensor:
+    """`resize_argmax_np` as a torch tensor."""
+    import torch  # noqa: PLC0415 - the torch result of a torch caller; the array runners use `resize_argmax_np`
+
+    return torch.from_numpy(resize_argmax_np(x, size))
+
+
+def resize_argmax_np(x: mx.array, size: Sequence[int]) -> np.ndarray:
     """Per-pixel argmax `[B, H, W]` (int64) of the float32 scores `[B, h, w, C]` resized to `size`, in one kernel."""
     b, h, w, c = x.shape
     oh, ow = size
@@ -253,9 +267,7 @@ def resize_argmax(x: mx.array, size: Sequence[int]) -> torch.Tensor:
         output_dtypes=[mx.int32],
     )
     mx.eval(out)
-    import torch  # noqa: PLC0415 - the torch result of a torch caller; the array runners never get here
-
-    return torch.from_numpy(np.array(out)).to(torch.int64)
+    return np.array(out).astype(np.int64)
 
 
 _SLIDE = metal_kernel(
@@ -325,7 +337,7 @@ def slide_scores(
     return out
 
 
-def _fused2(x: mx.array, sizes: Sequence[Sequence[int]]) -> torch.Tensor:
+def _fused2(x: mx.array, sizes: Sequence[Sequence[int]]) -> np.ndarray:
     b, h, w, c = x.shape
     (mh, mw), (oh, ow) = sizes
     my0, my1, mwy = _taps(h, mh)
@@ -341,6 +353,4 @@ def _fused2(x: mx.array, sizes: Sequence[Sequence[int]]) -> torch.Tensor:
         output_dtypes=[mx.int32],
     )
     mx.eval(out)
-    import torch  # noqa: PLC0415 - the torch result of a torch caller; the array runners never get here
-
-    return torch.from_numpy(np.array(out)).to(torch.int64)
+    return np.array(out).astype(np.int64)

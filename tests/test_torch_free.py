@@ -81,6 +81,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "sea-raft-s@1",
         "sea-raft-m-spring@1",
     ),
+    "segmentation": ("bisenet-face-parsing@1",),
     "edges": ("anyline@1", "mlsd@1", "hed@1", "lineart@1", "lineart-anime@1", "pidinet@1", "teed@1"),
     "matting": ("u2net@1", "isnet@1", "ben2@1", "birefnet@1", "inspyrenet@1", "vitmatte-s@1"),
     "stereo": (
@@ -312,7 +313,11 @@ def test_mlx_without_torch(ref, tmp_path):
                 "mode": mode,
                 "dtype": dtype,
                 "options": opts,
-                "kwargs": {"size": 112, "layers": [0, 1]} if task == "features" else {},
+                "kwargs": {"size": 112, "layers": [0, 1]}
+                if task == "features"
+                else {"logits": True}
+                if task == "segmentation"
+                else {},
                 "keys": keys,
                 "inputs": str(tmp_path / "in.npz"),
                 "outputs": str(tmp_path / "out.npz"),
@@ -320,4 +325,6 @@ def test_mlx_without_torch(ref, tmp_path):
             _ok(_blocked(CHILD, json.dumps(spec)))
             with np.load(tmp_path / "out.npz") as z:
                 got = {k: torch.from_numpy(z[k]).float() for k in z.files}
+            if task == "segmentation" and m._runner.probabilities:  # the golden holds the probabilities
+                got["logits"] = got["logits"].exp()
             _check(ref, mode, outputs(ref, want), got, f"{mode} {dtype} without torch: ")
