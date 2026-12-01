@@ -50,7 +50,15 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "aliked-lightglue@1",
         "disk-lightglue@1",
     ),
-    "pose": ("rtmpose-s@1", "hrnet-w32@1", "vitpose-base@1", "sapiens2-pose-0.4b@1", "yunet-n@1"),
+    "pose": (
+        "rtmpose-s@1",
+        "hrnet-w32@1",
+        "vitpose-base@1",
+        "sapiens2-pose-0.4b@1",
+        "yunet-n@1",
+        "retinaface-mobilenet0.25@1",
+        "retinaface-resnet50@1",
+    ),
     "matting": ("u2net@1", "isnet@1", "ben2@1", "birefnet@1", "inspyrenet@1", "vitmatte-s@1"),
     "stereo": (
         "great-igev-kitti@1",

@@ -15,7 +15,6 @@ upstream order: the eye, then the mouth corner, on the image's left first (the p
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import torch
@@ -27,27 +26,13 @@ from fastforks.pose._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
-from .net import ANCHORS, HEAD, Arch, RetinaFace, convert
+from .net import HEAD, RetinaFace, convert
+from .params import ANCHORS, LANDMARKS, MEAN_BGR, MIN_SIZES, STEPS, VARIANCE, Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from fastforks.pose._runner import Context
-
-MEAN_BGR = (104.0, 117.0, 123.0)  # fixed: reference input mean (BGR)
-STEPS = (8, 16, 32)  # fixed: reference feature strides
-MIN_SIZES = ((16, 32), (64, 128), (256, 512))  # fixed: reference anchor sides per level
-VARIANCE = (0.1, 0.2)  # fixed: reference box coding variances (centre, size)
-LANDMARKS = 5  # fixed: reference landmarks per face
-
-
-@dataclass(frozen=True)
-class Params(Arch):
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    nms_iou: float  # NMS IoU threshold
-    score_threshold: float  # option: minimum face probability
-    cuda_graphs: bool  # option: kernels replays the network from CUDA graphs for small repeated shapes
 
 
 def anchors(h: int, w: int, device: torch.device) -> torch.Tensor:
@@ -247,51 +232,9 @@ class _OneImage(Portable):
     batch = 1
 
 
-def _network(ctx: Context) -> RetinaFace:
-    """The network with the checkpoint (heads merged): float32, CPU, BatchNorms unfolded."""
-    net = RetinaFace(ctx.params)
-    net.load_state_dict(convert(ctx.state_dict()))
-    return net.eval()
-
-
-class _MlxPortable(_OneImage):
-    """Apple MLX: the network written in MLX operations (`mlx_net`), decoding and NMS as portable."""
-
-    module = Runner.module  # the MLX network is not exportable
-    CACHE_MB: ClassVar[dict[str, int]] = {}  # the buffer cache this mode asks for, by variant ('*': all)
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        Runner.__init__(self, ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda net: mlx_net.network(net, ctx.dtype),
-            real=lambda: _network(ctx),
-            skeleton=lambda: RetinaFace(ctx.params),
-            sources=mlx_net.SOURCES,
-        )
-        self.net = None
-        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
-            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
-
-            request_cache(self, mb)
-
-    def dense(self, image: torch.Tensor) -> tuple[torch.Tensor, ...]:
-        """float32 head maps of `image` `[B, 3, H, W]` RGB in [0, 1]."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return tuple(to_torch(m) for m in self.mlx(to_mx(image.float())))
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OneImage)}

@@ -19,8 +19,9 @@ from typing import TYPE_CHECKING, Any
 
 from fastforks._core.mlx import mx
 from fastforks.shared.cspnext import mlx_net as csp
+from fastforks.shared.mlx_skeleton import class_name
 
-from . import net as tnet
+from .params import MEAN_BGR
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -28,9 +29,8 @@ if TYPE_CHECKING:
     Layer = Callable[[mx.array], mx.array]
 
 LAYOUT = "retinaface-v1"
-SOURCES = (Path(__file__), Path(tnet.__file__), Path(csp.__file__))
+SOURCES = (Path(__file__), Path(__file__).with_name("net.py"), Path(csp.__file__))
 GRAPH = "portable"  # the translator's conv dispatch (`csp.conv`)
-MEAN_BGR = (104.0, 117.0, 123.0)  # fixed: reference input mean (BGR), as `model.MEAN_BGR`
 
 
 def _act(leaky: float | None) -> Layer:
@@ -43,14 +43,14 @@ def _act(leaky: float | None) -> Layer:
 
 def conv_bn(seq: Any, dtype: mx.Dtype) -> Layer:
     """`net.conv_bn` (`Sequential(conv, bn[, act])`, also the MobileNet's depthwise-separable 6-entry ones)."""
-    mods = list(seq.children())
+    mods = list(seq)
     ops: list[Layer] = []
     i = 0
     while i < len(mods):
         c = csp.conv(csp.folded(mods[i], mods[i + 1]), dtype, GRAPH)
         i += 2
         act = None
-        if i < len(mods) and type(mods[i]).__name__ in ("ReLU", "LeakyReLU"):
+        if i < len(mods) and class_name(mods[i]) in ("ReLU", "LeakyReLU"):
             act = float(getattr(mods[i], "negative_slope", 0.0))
             i += 1
         ops.append(csp.chain(c, _act(act)))
@@ -100,7 +100,7 @@ class Network:
         self.mean = mx.array(MEAN_BGR, mx.float32)
         self.bgr = mx.array([2, 1, 0])
         # a step per piece (a MobileNet conv pair, a bottleneck): one per stage held a stage's transients in one buffer
-        if type(body).__name__ == "MobileNet":
+        if class_name(body) == "MobileNet":
             pieces = [[conv_bn(m, dt) for m in s] for s in (body.stage1, body.stage2, body.stage3)]
             first = pieces[0][0]
             pieces[0][0] = lambda x: first(self._input(x))
