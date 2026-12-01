@@ -12,12 +12,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from torch import nn
-
 from fastforks._core.mlx import attention, mx
-from fastforks.shared.libnet.mlx_cnn import _chain, _linear, _mx, _norm
+from fastforks.shared.libnet.mlx_cnn import _chain, _linear, _mx_lazy, _norm
 from fastforks.shared.libnet.mlx_cnn import _conv_k as _conv
 from fastforks.shared.libnet.mlx_cnn import _gelu_f32 as _gelu
+from fastforks.shared.mlx_skeleton import class_name, is_a
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -42,7 +41,10 @@ def _attention(attn: Any, window: int, dtype: mx.Dtype) -> Callable:
     """Window attention of `[windows, N, C]` tokens: LayerNorm, qkv, fused attention with the position bias, proj."""
     norm, qkv, proj = _norm(attn.norm, dtype), _linear(attn.qkv, dtype), _linear(attn.proj, dtype)
     heads, kd, vd = attn.num_heads, attn.key_dim, attn.val_dim
-    bias = _mx(attn.attention_biases.detach()[:, attn.attention_bias_idxs], dtype)  # [heads, N, N]
+    heads_n, idxs = attn.attention_biases.shape[0], attn.attention_bias_idxs
+    bias = _mx_lazy(  # [heads, N, N]
+        (heads_n, *idxs.shape), lambda: attn.attention_biases.detach()[:, attn.attention_bias_idxs], dtype
+    )
     mx.eval(bias)
     scale = kd**-0.5
     if bias.shape[-1] != window * window:
@@ -86,16 +88,16 @@ def _block(block: Any, dtype: mx.Dtype) -> Callable:
 def tinyvit(net: Any, dtype: mx.Dtype) -> tuple[Callable, Callable]:
     """`(features, head)` of a timm `TinyVit`: NHWC images -> last stage map, pooled `[B, C]` -> logits."""
     head = net.head
-    if not isinstance(head.pre_logits, nn.Identity):
+    if not is_a(head.pre_logits, "Identity"):
         msg = "TinyViT with a hidden head layer has no MLX port"
         raise NotImplementedError(msg)
     pe = net.patch_embed
     ops: list[Callable] = [_cn(pe.conv1, dtype), _gelu, _cn(pe.conv2, dtype)]
     for stage in net.stages:
-        if type(stage).__name__ == "ConvLayer":
+        if class_name(stage) == "ConvLayer":
             ops.extend(_mbconv(block, dtype) for block in stage.blocks)
             continue
-        if not isinstance(stage.downsample, nn.Identity):
+        if not is_a(stage.downsample, "Identity"):
             ops.append(_merge(stage.downsample, dtype))
         ops.extend(_block(block, dtype) for block in stage.blocks)
     return _chain(*ops), _chain(_norm(head.norm, dtype), _linear(head.fc, dtype))

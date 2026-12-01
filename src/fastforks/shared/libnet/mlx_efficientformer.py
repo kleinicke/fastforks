@@ -15,12 +15,12 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import torch
-from torch import nn
 
 from fastforks._core.mlx import attention, mx
 from fastforks.shared.libnet.mlx_cnn import _chain, _linear, _mx, _norm
 from fastforks.shared.libnet.mlx_cnn import _conv_k as _conv
 from fastforks.shared.libnet.mlx_cnn import _gelu_f32 as _gelu
+from fastforks.shared.mlx_skeleton import class_name, is_a
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -51,7 +51,7 @@ def _conv_mlp(m: Any, gamma: torch.Tensor, dtype: mx.Dtype) -> Callable:
     with torch.no_grad():
         fc1 = torch.nn.utils.fuse_conv_bn_eval(m.fc1, m.norm1)
         fc2 = torch.nn.utils.fuse_conv_bn_eval(m.fc2, m.norm2)
-    if not isinstance(m.act, nn.GELU):
+    if not is_a(m.act, "GELU"):
         msg = "EfficientFormer MLP without GELU has no MLX port"
         raise NotImplementedError(msg)
     return _chain(_linear(fc1, dtype), _gelu, _linear(fc2, dtype, gamma))
@@ -94,7 +94,7 @@ def _attention(attn: Any, gamma: torch.Tensor, dtype: mx.Dtype) -> Callable:
 def _block1d(block: Any, dtype: mx.Dtype) -> Callable:
     """`MetaBlock1d`: pre-norm attention and MLP on tokens, the layer scales folded."""
     m = block.mlp
-    if not isinstance(m.norm, nn.Identity) or not isinstance(m.act, nn.GELU):
+    if not is_a(m.norm, "Identity") or not is_a(m.act, "GELU"):
         msg = "EfficientFormer token MLP with a norm or without GELU has no MLX port"
         raise NotImplementedError(msg)
     attn = _chain(_norm(block.norm1, dtype), _attention(block.token_mixer, _scale(block.ls1), dtype))
@@ -113,7 +113,7 @@ def _flat(x: mx.array) -> mx.array:
 
 
 def _layer(m: Any, dtype: mx.Dtype) -> Callable:
-    kind = type(m).__name__
+    kind = class_name(m)
     if kind == "MetaBlock2d":
         return _block2d(m, dtype)
     if kind == "MetaBlock1d":
@@ -126,18 +126,18 @@ def _layer(m: Any, dtype: mx.Dtype) -> Callable:
 
 def efficientformer(net: Any, dtype: mx.Dtype) -> tuple[Callable, Callable]:
     """`(features, head)` of a timm `EfficientFormer`: NHWC images -> normed tokens `[B, 1, N, C]`, pooled -> logits."""
-    if net.global_pool != "avg" or isinstance(net.head, nn.Identity):
+    if net.global_pool != "avg" or is_a(net.head, "Identity"):
         msg = "EfficientFormer without the average pool and distilled heads has no MLX port"
         raise NotImplementedError(msg)
     s = net.stem
     ops: list[Callable] = [_conv(s.conv1, s.norm1, dtype), _relu, _conv(s.conv2, s.norm2, dtype), _relu]
     flat = False
     for stage in net.stages:
-        if not isinstance(stage.downsample, nn.Identity):
+        if not is_a(stage.downsample, "Identity"):
             ops.append(_conv(stage.downsample.conv, stage.downsample.norm, dtype))
         for m in stage.blocks:
             ops.append(_layer(m, dtype))
-            flat = flat or type(m).__name__ == "Flat"
+            flat = flat or class_name(m) == "Flat"
     if not flat:
         ops.append(_flat)
     norm = _norm(net.norm, dtype)

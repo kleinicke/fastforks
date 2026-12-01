@@ -140,3 +140,19 @@ D-FINE / DEIM / RT-DETRv2 run torch-free on a warm cache (guard: `tests/test_tor
 it), `shared/cspnext` is a lazy package (torch half in `_torch.py`), the skeleton records each module's class name
 (`mlx_skeleton.class_name`), and the RT-DETR builder reads scale / bias through `mlx_port.tensor`. The first converting
 load still imports torch. Next: the `libnet` split, `mlx_wrap` helpers, `cudnn_hacc` lazy import, DINOv2 features.
+
+## Done 2026-12-01: classification (ViT and CNN families)
+
+The `libnet` package is lazy (PEP 562): `libnet.mlx_runner.Mlx` is the torch-free runner, `libnet._torch.Mlx` the legacy
+one. All 20 CNN / hybrid classification refs of `TORCH_FREE` plus deit and the NSFW ViT run torch-free on a warm cache,
+golden-checked per mode and dtype. What it took: `mlx_cnn` and the builders read structure through
+`mlx_skeleton.is_a` / `class_name` (MRO names, no `isinstance`), `fuse_conv_bn`, `Shape.flatten` / `unsqueeze` /
+`sqrt`, `Node.children` / `named_children` / slices, and containers recognised by MRO (torchvision's stages subclass
+`Sequential`); builders that do torch maths on weights (TinyViT's bias gather, SHViT's `NormLinear.fuse`) go through
+`mlx_cnn._mx_lazy` or a shape-only twin. The cache key is `skeleton2` (older files get the new skeleton on their next
+hit). Any builder error on the thawed skeleton still falls back to the torch skeleton, so a gap degrades to the old
+speed, never to a failure. The guard test also lets `importlib.util.find_spec("torch*")` through (an install check
+imports nothing).
+
+Still on torch: coatnet-style families whose builders were not in the reference list, the `GraphNet` fallback, and every
+first (converting) load. Next: DINOv2 features, `cudnn_hacc` lazy import, stereo / matting / matching families.

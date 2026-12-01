@@ -17,6 +17,7 @@ from torch import nn
 
 from fastforks._core.mlx import attention, mx
 from fastforks.shared.libnet.mlx_cnn import _activation, _chain, _conv, _linear, _mx, _norm, _pool2d
+from fastforks.shared.mlx_skeleton import class_name, is_a
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -29,11 +30,11 @@ def _gelu(x: mx.array) -> mx.array:
 
 
 def _act(layer: nn.Module) -> Callable:
-    if isinstance(layer, (nn.Identity, nn.Dropout)):
+    if is_a(layer, "Identity", "Dropout"):
         return lambda x: x
-    if type(layer).__name__ == "GELU" and getattr(layer, "approximate", "none") == "none":  # timm's or torch's
+    if class_name(layer) == "GELU" and getattr(layer, "approximate", "none") == "none":  # timm's or torch's
         return _gelu
-    if type(layer).__name__ == "Sigmoid":  # timm's
+    if class_name(layer) == "Sigmoid":  # timm's
         return mx.sigmoid
     return _activation(layer)
 
@@ -54,15 +55,15 @@ def _conv_bn_act(conv: nn.Conv2d, bn: Any, dtype: mx.Dtype) -> Callable:
 
 def _op(layer: Any, dtype: mx.Dtype) -> Callable:  # noqa: PLR0911 - one return per layer kind
     """The simple layers between the blocks: identities, pools, 1x1 expansions, norms."""
-    name = type(layer).__name__
-    if isinstance(layer, (nn.Identity, nn.Dropout)):
+    name = class_name(layer)
+    if is_a(layer, "Identity", "Dropout"):
         return lambda x: x
-    if isinstance(layer, nn.Sequential):
+    if is_a(layer, "Sequential"):
         return _chain(*(_op(m, dtype) for m in layer))
-    if isinstance(layer, nn.Conv2d):
+    if is_a(layer, "Conv2d"):
         return _conv(layer, None, dtype)
-    if isinstance(layer, (nn.AvgPool2d, nn.MaxPool2d)):
-        if isinstance(layer, nn.AvgPool2d) and layer.padding and not layer.count_include_pad:
+    if is_a(layer, "AvgPool2d", "MaxPool2d"):
+        if is_a(layer, "AvgPool2d") and layer.padding and not layer.count_include_pad:
             msg = "CoAtNet on MLX: padded average pooling without the padding in the count"
             raise ValueError(msg)
         return _pool2d(layer)
@@ -76,7 +77,7 @@ def _op(layer: Any, dtype: mx.Dtype) -> Callable:  # noqa: PLR0911 - one return 
 
 
 def _se(layer: Any, dtype: mx.Dtype) -> Callable:
-    if getattr(layer, "add_maxpool", False) or not isinstance(layer.bn, nn.Identity):
+    if getattr(layer, "add_maxpool", False) or not is_a(layer.bn, "Identity"):
         msg = "CoAtNet on MLX: SE with max pooling or a norm"
         raise ValueError(msg)
     gate = _chain(_linear(layer.fc1, dtype), _act(layer.act), _linear(layer.fc2, dtype), _act(layer.gate))
@@ -117,7 +118,7 @@ def _mbconv(block: Any, dtype: mx.Dtype) -> Callable:
 
 def _gamma(layer: Any) -> torch.Tensor | None:
     """A `LayerScale2d`'s scale (folded into the projection before it), or None for an identity."""
-    if isinstance(layer, nn.Identity):
+    if is_a(layer, "Identity"):
         return None
     return layer.gamma.detach().float()
 
@@ -147,7 +148,7 @@ def _transformer(block: Any, dtype: mx.Dtype) -> Callable:
     shortcut, norm1, norm2 = _op(block.shortcut, dtype), _op(block.norm1, dtype), _op(block.norm2, dtype)
     attn = _attention(block.attn, dtype, _gamma(block.ls1))
     mlp = block.mlp
-    if not isinstance(mlp.norm, nn.Identity):
+    if not is_a(mlp.norm, "Identity"):
         msg = "CoAtNet on MLX: MLP with a norm"
         raise TypeError(msg)
     ffn = _chain(_linear(mlp.fc1, dtype), _act(mlp.act), _linear(mlp.fc2, dtype, _gamma(block.ls2)))
@@ -165,7 +166,7 @@ def coatnet(net: Any, dtype: mx.Dtype) -> tuple[Callable, Callable]:
     ops = [_conv_bn_act(stem.conv1, stem.norm1, dtype), _conv(stem.conv2, None, dtype)]
     for stage in net.stages:
         for block in stage.blocks:
-            kind = type(block).__name__
+            kind = class_name(block)
             if kind == "MbConvBlock":
                 ops.append(_mbconv(block, dtype))
             elif kind == "TransformerBlock2d":
@@ -175,7 +176,7 @@ def coatnet(net: Any, dtype: mx.Dtype) -> tuple[Callable, Callable]:
                 raise ValueError(msg)
     ops.append(_op(net.norm, dtype))
     head = net.head
-    if head.global_pool.pool_type != "avg" or not isinstance(head.flatten, nn.Identity):
+    if head.global_pool.pool_type != "avg" or not is_a(head.flatten, "Identity"):
         msg = "CoAtNet on MLX: a head other than average pool + linear"
         raise ValueError(msg)
     return _chain(*ops), _linear(head.fc, dtype)

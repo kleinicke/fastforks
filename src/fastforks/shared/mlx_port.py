@@ -55,7 +55,7 @@ __all__ = ["Tap", "header_skeleton", "recorded", "tap", "taps", "tensor"]
 
 _T = TypeVar("_T")
 
-SKELETON = "skeleton"  # the cache file's config key of the network's structure (`mlx_skeleton.freeze`)
+SKELETON = "skeleton2"  # the cache file's config key of the network's structure (`mlx_skeleton.freeze`)
 
 
 class _Tape:
@@ -156,9 +156,9 @@ def recorded(  # noqa: PLR0913 - the builder, both networks and the cache key
         tape = _Tape(found.arrays)
         try:
             out = _run(tape, make, mlx_skeleton.thaw(frozen))
-        except AttributeError:  # the builder reads what `freeze` does not capture: the torch skeleton below
-            pass
-        else:
+        except Exception:  # noqa: BLE001 - the builder reads what `freeze` does not capture (a value): the torch skeleton
+            out = None
+        if out is not None:
             _check_taken(tape, found.arrays)
             return out
     import torch  # noqa: PLC0415 - the skeleton is a torch module on the meta device

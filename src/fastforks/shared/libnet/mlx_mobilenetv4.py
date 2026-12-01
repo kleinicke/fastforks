@@ -19,19 +19,20 @@ from fastforks._core.mlx import mx
 from fastforks._core.patch import base_type
 from fastforks.shared.libnet.mlx_cnn import _chain, _linear
 from fastforks.shared.libnet.mlx_cnn import _conv_k as _conv
+from fastforks.shared.mlx_skeleton import class_name, is_a
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
 
 def _act(layer: Any) -> Callable | None:
-    if isinstance(layer, nn.Identity):
+    if is_a(layer, "Identity"):
         return None
-    if isinstance(layer, nn.ReLU):
+    if is_a(layer, "ReLU"):
         return lambda x: mx.maximum(x, 0)
-    if isinstance(layer, nn.ReLU6):
+    if is_a(layer, "ReLU6"):
         return lambda x: mx.clip(x, 0, 6)
-    msg = f"MobileNetV4 activation {base_type(layer).__name__} has no MLX port"
+    msg = f"MobileNetV4 activation {class_name(layer)} has no MLX port"
     raise NotImplementedError(msg)
 
 
@@ -40,7 +41,7 @@ def _conv_bn(conv: Any, bn: Any, dtype: mx.Dtype) -> Callable:
     if base_type(conv) is not nn.Conv2d or isinstance(conv.padding, str):
         msg = "MobileNetV4 with `same` padding convolutions has no MLX port"
         raise NotImplementedError(msg)
-    if not isinstance(bn.drop, nn.Identity):
+    if not is_a(bn.drop, "Identity"):
         msg = "MobileNetV4 with norm dropout has no MLX port"
         raise NotImplementedError(msg)
     op, act = _conv(conv, bn, dtype), _act(bn.act)
@@ -49,18 +50,18 @@ def _conv_bn(conv: Any, bn: Any, dtype: mx.Dtype) -> Callable:
 
 def _cna(layer: Any, dtype: mx.Dtype) -> Callable | None:
     """A `ConvNormAct` (or `Identity`, then None)."""
-    return None if isinstance(layer, nn.Identity) else _conv_bn(layer.conv, layer.bn, dtype)
+    return None if is_a(layer, "Identity") else _conv_bn(layer.conv, layer.bn, dtype)
 
 
 def _plain(*layers: Any) -> None:
     for layer in layers:
-        if not isinstance(layer, nn.Identity):
-            msg = f"MobileNetV4 block part {base_type(layer).__name__} has no MLX port"
+        if not is_a(layer, "Identity"):
+            msg = f"MobileNetV4 block part {class_name(layer)} has no MLX port"
             raise NotImplementedError(msg)
 
 
 def _block(block: Any, dtype: mx.Dtype) -> Callable:
-    kind = type(block).__name__
+    kind = class_name(block)
     if kind == "UniversalInvertedResidual":
         _plain(block.se, block.layer_scale)
         parts = [_cna(getattr(block, n), dtype) for n in ("dw_start", "pw_exp", "dw_mid", "pw_proj", "dw_end")]
@@ -79,7 +80,7 @@ def _block(block: Any, dtype: mx.Dtype) -> Callable:
 
 def mobilenetv4(net: Any, dtype: mx.Dtype) -> tuple[Callable, Callable]:
     """`(features, head)` of a timm MobileNetV4: NHWC images -> last map, pooled `[B, C]` -> logits."""
-    if net.global_pool.pool_type != "avg" or isinstance(net.conv_head, nn.Identity):
+    if net.global_pool.pool_type != "avg" or is_a(net.conv_head, "Identity"):
         msg = "MobileNetV4 without the average pool and head conv has no MLX port"
         raise NotImplementedError(msg)
     blocks = [_block(b, dtype) for stage in net.blocks for b in stage]

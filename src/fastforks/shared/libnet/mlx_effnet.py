@@ -14,12 +14,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from torch import nn
-
 from fastforks._core.mlx import mx
-from fastforks._core.patch import base_type
 from fastforks.shared.libnet.mlx_cnn import _activation, _chain, _linear, _mean_spatial, _mx
 from fastforks.shared.libnet.mlx_cnn import _conv_k as _conv
+from fastforks.shared.mlx_skeleton import class_name, is_a
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -28,17 +26,17 @@ if TYPE_CHECKING:
 def _conv_bn(conv: Any, bn: Any, dtype: mx.Dtype) -> Callable:
     """Conv + folded `BatchNormAct2d`, then its activation."""
     pad = None
-    if isinstance(conv, nn.Sequential) and len(conv) == 2 and isinstance(conv[0], nn.ZeroPad2d):  # noqa: PLR2004
+    if is_a(conv, "Sequential") and len(conv) == 2 and is_a(conv[0], "ZeroPad2d"):  # noqa: PLR2004
         (left, right, top, bottom), conv = conv[0].padding, conv[1]
         pad = [(0, 0), (top, bottom), (left, right), (0, 0)]
-    if base_type(conv) is not nn.Conv2d or isinstance(conv.padding, str) or not isinstance(bn.drop, nn.Identity):
+    if class_name(conv) != "Conv2d" or isinstance(conv.padding, str) or not is_a(bn.drop, "Identity"):
         msg = "EfficientNet with dynamic `same` padding convolutions or norm dropout has no MLX port"
         raise NotImplementedError(msg)
     op = _conv(conv, bn, dtype)
     if pad is not None:
         inner = op
         op = lambda x: inner(mx.pad(x, pad))  # noqa: E731
-    return op if isinstance(bn.act, nn.Identity) else _chain(op, _activation(bn.act))
+    return op if is_a(bn.act, "Identity") else _chain(op, _activation(bn.act))
 
 
 def _excite(se: Any, dtype: mx.Dtype) -> Callable:
@@ -49,7 +47,7 @@ def _excite(se: Any, dtype: mx.Dtype) -> Callable:
 
 
 def _block(block: Any, dtype: mx.Dtype) -> Callable:
-    if not (isinstance(block.aa, nn.Identity) and isinstance(block.drop_path, nn.Identity)):
+    if not (is_a(block.aa, "Identity") and is_a(block.drop_path, "Identity")):
         msg = "PP-LCNet block with anti-aliasing or drop path has no MLX port"
         raise NotImplementedError(msg)
     if hasattr(block, "conv_pwl"):  # InvertedResidual: expand, depthwise, squeeze-excite, project
@@ -58,7 +56,7 @@ def _block(block: Any, dtype: mx.Dtype) -> Callable:
     else:  # DepthwiseSeparableConv: depthwise, squeeze-excite, pointwise
         ops = [_conv_bn(block.conv_dw, block.bn1, dtype)]
         project = _conv_bn(block.conv_pw, block.bn2, dtype)
-    if not isinstance(block.se, nn.Identity):
+    if not is_a(block.se, "Identity"):
         ops.append(_excite(block.se, dtype))
     path = _chain(*ops, project)
     return (lambda x: x + path(x)) if block.has_skip else path
@@ -89,7 +87,7 @@ def effnet(net: Any, dtype: mx.Dtype) -> tuple[Callable, Callable]:
         features = _chain(*ops, _conv_bn(net.conv_head, net.bn2, dtype))
         head: list[Callable] = []
     else:  # `MobileNetV3` (PP-LCNet): pool, the bias-free head conv as one GEMM, then its activation
-        if isinstance(net.conv_head, nn.Identity) or not isinstance(net.norm_head, nn.Identity):
+        if is_a(net.conv_head, "Identity") or not is_a(net.norm_head, "Identity"):
             msg = "MobileNetV3 without the head conv or with a head norm has no MLX port"
             raise NotImplementedError(msg)
         features = _chain(*ops)

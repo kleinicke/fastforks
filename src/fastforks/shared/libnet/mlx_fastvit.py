@@ -24,6 +24,7 @@ from fastforks._core.mlx import attention, mx
 from fastforks.shared.libnet.mlx_cnn import _chain, _linear
 from fastforks.shared.libnet.mlx_cnn import _conv_k as _conv
 from fastforks.shared.libnet.mlx_cnn import _gelu_f32 as _gelu
+from fastforks.shared.mlx_skeleton import class_name, is_a
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -34,19 +35,19 @@ def _relu(x: mx.array) -> mx.array:
 
 
 def _act(layer: Any) -> Callable | None:
-    if isinstance(layer, nn.Identity):
+    if is_a(layer, "Identity"):
         return None
-    if isinstance(layer, nn.GELU) and layer.approximate == "none":
+    if is_a(layer, "GELU") and layer.approximate == "none":
         return _gelu
-    if isinstance(layer, nn.ReLU):
+    if is_a(layer, "ReLU"):
         return _relu
-    msg = f"FastViT activation {type(layer).__name__} has no MLX port"
+    msg = f"FastViT activation {class_name(layer)} has no MLX port"
     raise NotImplementedError(msg)
 
 
 def _se(se: Any, dtype: mx.Dtype) -> Callable:
     """The `SEModule` (no norm): mean, 1x1, ReLU, 1x1, sigmoid gate."""
-    if not isinstance(se.bn, nn.Identity) or type(se.gate).__name__ != "Sigmoid":  # torch's or timm's own
+    if not is_a(se.bn, "Identity") or class_name(se.gate) != "Sigmoid":  # torch's or timm's own
         msg = "FastViT squeeze-excitation with a norm or another gate has no MLX port"
         raise NotImplementedError(msg)
     fc1, act, fc2 = _linear(se.fc1, dtype), _act(se.act) or (lambda x: x), _linear(se.fc2, dtype)
@@ -64,7 +65,7 @@ def _rep(m: Any, dtype: mx.Dtype) -> Callable:
         msg = "FastViT's MLX port needs the re-parameterized network (`fastforks._optimize.fold.reparam`)"
         raise NotImplementedError(msg)
     ops = [_conv(m.reparam_conv, None, dtype)]
-    if not isinstance(m.se, nn.Identity):
+    if not is_a(m.se, "Identity"):
         ops.append(_se(m.se, dtype))
     if (act := _act(m.act)) is not None:
         ops.append(act)
@@ -93,7 +94,7 @@ def _scale(layer: Any) -> torch.Tensor:
 
 def _mlp(m: Any, gamma: torch.Tensor, dtype: mx.Dtype) -> Callable:
     """`ConvMlp`: depthwise 7x7 + BN, 1x1, GELU, 1x1 (the layer scale folded in)."""
-    if not isinstance(m.conv.bn.act, nn.Identity) or not isinstance(m.conv.bn.drop, nn.Identity):
+    if not is_a(m.conv.bn.act, "Identity") or not is_a(m.conv.bn.drop, "Identity"):
         msg = "FastViT MLP with an activated norm has no MLX port"
         raise NotImplementedError(msg)
     act = _act(m.act)
@@ -126,7 +127,7 @@ def _attention(block: Any, dtype: mx.Dtype) -> Callable:
 
 
 def _block(block: Any, dtype: mx.Dtype) -> Callable:
-    kind = type(block).__name__
+    kind = class_name(block)
     if kind == "RepMixerBlock":
         if block.token_mixer.reparam_conv is None:
             msg = "FastViT's MLX port needs the re-parameterized network (`fastforks._optimize.fold.reparam`)"
@@ -160,9 +161,9 @@ def fastvit(net: Any, dtype: mx.Dtype) -> tuple[Callable, Callable]:
         raise NotImplementedError(msg)
     ops = [_rep(m, dtype) for m in net.stem]
     for stage in net.stages:
-        if not isinstance(stage.downsample, nn.Identity):
+        if not is_a(stage.downsample, "Identity"):
             ops.extend(_rep(m, dtype) for m in stage.downsample.proj)
-        if not isinstance(stage.pos_emb, nn.Identity):
+        if not is_a(stage.pos_emb, "Identity"):
             if stage.pos_emb.reparam_conv is None:
                 msg = "FastViT's MLX port needs the re-parameterized network (`fastforks._optimize.fold.reparam`)"
                 raise NotImplementedError(msg)

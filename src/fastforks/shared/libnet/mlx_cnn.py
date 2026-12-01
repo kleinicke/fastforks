@@ -6,20 +6,21 @@ from __future__ import annotations
 
 import itertools
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
-import torch
-from torch import nn
 
 from fastforks._core.mlx import mx, to_mx, to_torch
 from fastforks.shared import mlx_port
-from fastforks.shared.libnet import build, skeleton
-from fastforks.shared.mlx_graph import conv1x1, conv1x1_ok
-from fastforks.shared.mlx_wrap import lazy_build
+from fastforks.shared.mlx_convcore import conv1x1, conv1x1_ok
+from fastforks.shared.mlx_skeleton import Node, class_name, fuse_conv_bn, is_a
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    import torch
+    from torch import nn
 
     from fastforks._core.runner import Context
 
@@ -35,13 +36,24 @@ def _mx(t: torch.Tensor, dtype: mx.Dtype) -> mx.array:
     return mlx_port.tensor(t, dtype, convert)
 
 
+def _mx_lazy(shape: tuple[int, ...], make: Callable[[], torch.Tensor], dtype: mx.Dtype) -> mx.array:
+    """`make()` (torch maths on weights) as an `mx.array`: a cache hit knows its `shape` and never calls `make`."""
+
+    def convert() -> mx.array:
+        a = to_mx(make()).astype(dtype)
+        mx.eval(a)
+        return a
+
+    return mlx_port.tensor(SimpleNamespace(shape=shape), dtype, convert)
+
+
 def _conv(conv: nn.Conv2d, bn: nn.BatchNorm2d | None, dtype: mx.Dtype, *, dw_kernel: bool = False) -> Callable:
     """Conv (+ eval batch norm) on NHWC.
 
     `dw_kernel`: a depthwise one as `graph_mlx`'s kernel (float32 accumulation, and never slower than
     `mx.conv2d(groups=C)`, which falls off its fast path at some channel counts).
     """
-    folded = torch.nn.utils.fuse_conv_bn_eval(conv, bn) if bn is not None else conv
+    folded = fuse_conv_bn(conv, bn) if bn is not None else conv
     bias = _mx(folded.bias, dtype) if folded.bias is not None else mx.zeros((conv.out_channels,), dtype)
     stride = (conv.stride[0], conv.stride[1])
     padding = (int(conv.padding[0]), int(conv.padding[1]))
@@ -281,7 +293,7 @@ _gelu_f32 = mx.compile(_gelu_f32, shapeless=True)
 
 def _convnext_block(block: Any, dtype: mx.Dtype) -> Callable:
     act = block.mlp.act
-    tanh = type(act).__name__ == "GELUTanh" or getattr(act, "approximate", "none") == "tanh"  # the WD tagger's
+    tanh = class_name(act) == "GELUTanh" or getattr(act, "approximate", "none") == "tanh"  # the WD tagger's
     from .mlx_features import gelu_tanh  # noqa: PLC0415 - the WD tagger's (mlx_features imports timm's helpers)
 
     ops = [_conv_k(block.conv_dw, None, dtype), _norm(block.norm, dtype, rows=True), _linear(block.mlp.fc1, dtype)]
@@ -295,26 +307,26 @@ def _convnext_block(block: Any, dtype: mx.Dtype) -> Callable:
 def _convnext_trunk(net: Any, dtype: mx.Dtype) -> Callable:
     ops = [_conv(net.stem[0], None, dtype), _norm(net.stem[1], dtype)]
     for stage in net.stages:
-        if not isinstance(stage.downsample, nn.Identity):
+        if not is_a(stage.downsample, "Identity"):
             ops.extend((_norm(stage.downsample[0], dtype), _conv(stage.downsample[1], None, dtype)))
         ops.extend(_convnext_block(block, dtype) for block in stage.blocks)
     return _chain(*ops)
 
 
 def _activation(layer: nn.Module) -> Callable:
-    if isinstance(layer, nn.ReLU6):
+    if is_a(layer, "ReLU6"):
         return lambda x: mx.clip(x, 0, 6)
-    if isinstance(layer, nn.ReLU):
+    if is_a(layer, "ReLU"):
         return lambda x: mx.maximum(x, 0)
-    if isinstance(layer, nn.SiLU):
+    if is_a(layer, "SiLU"):
         return lambda x: x * mx.sigmoid(x)
-    if isinstance(layer, nn.Hardswish):
+    if is_a(layer, "Hardswish"):
         return lambda x: x * (mx.clip(x + 3, 0, 6) / 6)
-    if isinstance(layer, nn.Hardsigmoid):
+    if is_a(layer, "Hardsigmoid"):
         return lambda x: mx.clip(x + 3, 0, 6) / 6
-    if isinstance(layer, nn.Sigmoid):
+    if is_a(layer, "Sigmoid"):
         return mx.sigmoid
-    msg = f"Unsupported MLX activation {type(layer).__name__}"
+    msg = f"Unsupported MLX activation {class_name(layer)}"
     raise ValueError(msg)
 
 
@@ -363,9 +375,9 @@ def _gated_cnn(net: Any, dtype: mx.Dtype, *, regnet: bool) -> tuple[Callable, Ca
         blocks.extend(_mobile_residual(b, dtype) for b in ([stage] if hasattr(stage, "block") else stage))
     features = _chain(_conv_norm(net.features[0], dtype), *blocks, _conv_norm(net.features[-1], dtype))
     head = [
-        _linear(layer, dtype) if isinstance(layer, nn.Linear) else _activation(layer)
+        _linear(layer, dtype) if is_a(layer, "Linear") else _activation(layer)
         for layer in net.classifier
-        if not isinstance(layer, nn.Dropout)
+        if not is_a(layer, "Dropout")
     ]
     return features, _chain(*head)
 
@@ -414,7 +426,7 @@ class DinoConvNext:
         ops = []
         for stage in net.stages:
             ops.extend(
-                _conv(layer, None, self.dtype) if isinstance(layer, nn.Conv2d) else _norm(layer, self.dtype)
+                _conv(layer, None, self.dtype) if is_a(layer, "Conv2d") else _norm(layer, self.dtype)
                 for layer in stage.downsample_layers
             )
             for block in stage.layers:
@@ -447,7 +459,7 @@ def _residual_path(path: Callable) -> Callable:
 def _pool2d(layer: Any) -> Callable:
     """Channels-last square pooling, including torchvision's ceil-mode final window."""
     k, step, pad = layer.kernel_size, layer.stride, layer.padding
-    maximum = isinstance(layer, nn.MaxPool2d)
+    maximum = is_a(layer, "MaxPool2d")
 
     def apply(x: mx.array) -> mx.array:
         n, h, w, c = x.shape
@@ -466,23 +478,23 @@ def _pool2d(layer: Any) -> Callable:
 
 def _classic_op(layer: Any, dtype: mx.Dtype) -> Callable:
     """Convert a torchvision classifier's eval layers to channels-last operations."""
-    if isinstance(layer, nn.Conv2d):
+    if is_a(layer, "Conv2d"):
         return _conv_k(layer, None, dtype)
-    if isinstance(layer, nn.BatchNorm2d):
+    if is_a(layer, "BatchNorm2d"):
         scale = layer.weight.detach().float() / (layer.running_var.float() + layer.eps).sqrt()
         gain, bias = _mx(scale, dtype), _mx(layer.bias - layer.running_mean * scale, dtype)
         return lambda x: x * gain + bias
-    if isinstance(layer, nn.Sequential):
+    if is_a(layer, "Sequential"):
         return _chain(*(_classic_op(m, dtype) for m in layer))
-    if isinstance(layer, (nn.MaxPool2d, nn.AvgPool2d)):
+    if is_a(layer, "MaxPool2d", "AvgPool2d"):
         return _pool2d(layer)
-    if isinstance(layer, nn.Linear):
+    if is_a(layer, "Linear"):
         return _linear(layer, dtype)
     return _classic_block(layer, dtype)
 
 
 def _classic_block(layer: Any, dtype: mx.Dtype) -> Callable:
-    if isinstance(layer, nn.Dropout):
+    if is_a(layer, "Dropout"):
         return lambda x: x
     if hasattr(layer, "expand1x1"):  # SqueezeNet Fire
         squeeze, left, right = (_classic_op(m, dtype) for m in (layer.squeeze, layer.expand1x1, layer.expand3x3))
@@ -516,7 +528,10 @@ def _classic_block(layer: Any, dtype: mx.Dtype) -> Callable:
 
 def _classic(net: Any, family: str, dtype: mx.Dtype) -> Callable:
     if family == "shufflenetv2":
-        trunk = _classic_op(nn.Sequential(net.conv1, net.maxpool, net.stage2, net.stage3, net.stage4, net.conv5), dtype)
+        trunk = _classic_op(
+            Node({"_mro": ["Sequential"]}, [net.conv1, net.maxpool, net.stage2, net.stage3, net.stage4, net.conv5]),
+            dtype,
+        )
         return _chain(trunk, _mean_spatial, _linear(net.fc, dtype))
     trunk = _classic_op(net.features, dtype)
     if family == "densenet":
@@ -573,7 +588,7 @@ def _rep_mlp(layer: Any, dtype: mx.Dtype) -> Callable:
 
 def _rep_block(block: Any, dtype: mx.Dtype, *, dw_kernel: bool = False) -> Callable:
     ops = [_conv(block.token_mixer, None, dtype, dw_kernel=dw_kernel)]
-    if not isinstance(block.se, nn.Identity):
+    if not is_a(block.se, "Identity"):
         gate = _chain(_linear(block.se.fc1, dtype), _activation(block.se.act), _linear(block.se.fc2, dtype), mx.sigmoid)
         ops.append(lambda x: x * gate(_mean_spatial(x))[:, None, None, :])
     return _chain(*ops, _rep_mlp(block.channel_mixer, dtype))
@@ -581,11 +596,12 @@ def _rep_block(block: Any, dtype: mx.Dtype, *, dw_kernel: bool = False) -> Calla
 
 def _rep_vit(net: Any, dtype: mx.Dtype) -> tuple[Callable, Callable]:
     # Timm folds the parallel depthwise branches, BatchNorms and the two distillation heads.
-    net.fuse()
+    if hasattr(net, "fuse"):  # a skeleton was frozen after the fold
+        net.fuse()
     ops = [_conv(net.stem.conv1, None, dtype), _gelu, _conv(net.stem.conv2, None, dtype)]
     for stage in net.stages:
         down = stage.downsample
-        if not isinstance(down, nn.Identity):
+        if not is_a(down, "Identity"):
             ops.extend(
                 (
                     _rep_block(down.pre_block, dtype),
@@ -702,6 +718,13 @@ _RECORDED = {
 }  # fmt: skip
 
 
+def _torch() -> Any:
+    """`libnet._torch`: the PyTorch networks (imports torch; a conversion-cache hit never calls it)."""
+    from . import _torch as torch_nets  # noqa: PLC0415
+
+    return torch_nets
+
+
 class Network:
     """Fold and upload the weights once, then run the full classifier in MLX."""
 
@@ -718,13 +741,15 @@ class Network:
                 ctx,
                 _RECORDED[family],
                 lambda net: self._forward(net, family, ctx.mode),
-                real=lambda: build(ctx),
-                skeleton=lambda: skeleton(ctx),
+                real=lambda: _torch().build(ctx),
+                skeleton=lambda: _torch().skeleton(ctx),
                 sources=tuple(sorted(Path(__file__).parent.glob("mlx_*.py"))),  # the builders are in sibling modules
             )
             return
         # timm and torchvision register architecture-specific layers; the weights stay the memory-mapped checkpoint
-        net = cast("Any", net if net is not None else lazy_build(lambda: build(ctx)))
+        from fastforks.shared.mlx_wrap import lazy_build  # noqa: PLC0415 - torch
+
+        net = cast("Any", net if net is not None else lazy_build(lambda: _torch().build(ctx)))
         self.forward = self._forward(net, family, ctx.mode)
 
     def _forward(self, net: Any, family: str, mode: str) -> Callable:

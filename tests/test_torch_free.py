@@ -27,7 +27,30 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
     "depth": ("depth-anything-v2-s@1",),
     "retrieval": ("boq-dinov2@1", "megaloc@1"),
     "detection": ("deim-s-coco@1", "dfine-n-coco@1", "rtdetrv2-s-coco@1"),
-    "classification": ("deit_base_patch16_224.fb_in1k@1", "falconsai-nsfw-vit@1"),
+    "classification": (
+        "deit_base_patch16_224.fb_in1k@1",
+        "falconsai-nsfw-vit@1",
+        "resnet18.tv_in1k@1",
+        "convnext_tiny.fb_in1k@1",
+        "efficientnet_b0.tv_in1k@1",
+        "mobilenet_v2.tv2_in1k@1",
+        "mobilenet_v3_large.tv2_in1k@1",
+        "regnety_160.tv2_in1k@1",
+        "alexnet.tv_in1k@1",
+        "vgg16.tv_in1k@1",
+        "densenet121.tv_in1k@1",
+        "squeezenet1_1.tv_in1k@1",
+        "shufflenet_v2_x1_0.tv_in1k@1",
+        "focalnet_tiny_lrf.ms_in1k@1",
+        "hgnetv2_b0.ssld_stage2_ft_in1k@1",
+        "davit_tiny.msft_in1k@1",
+        "tiny_vit_5m_224.dist_in22k_ft_in1k@1",
+        "shvit_s1.in1k@1",
+        "efficientvit_b2.r288_in1k@1",
+        "starnet_s1.in1k@1",
+        "repvit_m0_9.dist_300e_in1k@1",
+        "mobilenetv1_100.ra4_e3600_r224_in1k@1",
+    ),
 }
 
 # a meta-path finder that fails every torch import and records it (an `except ImportError` must not hide one)
@@ -37,6 +60,8 @@ BLOCKED = []
 class _NoTorch(importlib.abc.MetaPathFinder):
     def find_spec(self, name, path=None, target=None):
         if name.partition(".")[0] in {"torch", "torchvision", "triton"}:
+            if sys._getframe(2).f_code.co_filename == "<frozen importlib.util>":
+                return None  # `importlib.util.find_spec` (is the library installed?) imports nothing
             BLOCKED.append(name)
             raise ImportError(f"torch-free run imported {name}")
 sys.meta_path.insert(0, _NoTorch())

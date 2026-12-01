@@ -83,7 +83,9 @@ class Mlx(Runner):
 
         twin = self._twin(ctx)
         if ctx.card.family in mlx_cnn.FAMILIES and written:
-            self.net = mlx_cnn.Network(ctx, twin())  # the family's adapted build
+            # a recorded family builds from the conversion cache (a miss loads the torch network inside `Network`)
+            recorded = ctx.card.family in mlx_cnn._RECORDED  # noqa: SLF001
+            self.net = mlx_cnn.Network(ctx, None if recorded else twin())  # the family's adapted build
         elif ctx.card.family in VIT_FAMILIES and written:  # the WD tagger's ConvNeXt (else a ViT `cached` refused)
             self.net = mlx_cnn.Network(ctx, twin(), "convnext")
         else:

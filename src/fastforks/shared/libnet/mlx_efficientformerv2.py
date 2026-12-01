@@ -20,6 +20,7 @@ from fastforks._core.mlx import mx
 from fastforks.shared.libnet.mlx_cnn import _chain, _conv, _linear, _mx
 from fastforks.shared.libnet.mlx_coatnet import _act, _bn_act, _conv_bn_act, _gamma
 from fastforks.shared.mlx_seg import resize
+from fastforks.shared.mlx_skeleton import is_a
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -145,7 +146,7 @@ def efficientformerv2(net: Any, dtype: mx.Dtype) -> tuple[Callable, Callable]:
         raise ValueError(msg)
     ops = [_conv_bn_act(m.conv, m.bn, dtype) for m in (net.stem.conv1, net.stem.conv2)]
     for stage in net.stages:
-        if not isinstance(stage.downsample, nn.Identity):
+        if not is_a(stage.downsample, "Identity"):
             ops.append(_downsample(stage.downsample, dtype))
         ops.extend(_block(block, dtype) for block in stage.blocks)
     ops.append(_bn_act(net.norm, dtype))

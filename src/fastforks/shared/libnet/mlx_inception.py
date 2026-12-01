@@ -18,7 +18,8 @@ import torch
 from fastforks._core.mlx import mx
 from fastforks.shared.libnet.mlx_cnn import _chain, _linear, _mx
 from fastforks.shared.libnet.mlx_cnn import _conv_k as _conv
-from fastforks.shared.mlx_graph import conv1x1
+from fastforks.shared.mlx_convcore import conv1x1
+from fastforks.shared.mlx_skeleton import class_name
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -79,7 +80,7 @@ def _split_pair(first: Callable, a: Callable, b: Callable) -> Callable:
 
 
 def _mixed(block: Any, dtype: mx.Dtype) -> Callable:
-    kind = type(block).__name__
+    kind = class_name(block)
     b = lambda name: _basic(getattr(block, name), dtype)  # noqa: E731
     if kind == "InceptionA":
         pw = _pointwise([block.branch1x1, block.branch5x5_1, block.branch3x3dbl_1], block.branch_pool, dtype)

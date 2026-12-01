@@ -12,11 +12,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from torch import nn
-
 from fastforks._core.mlx import attention, mx
 from fastforks.shared.libnet.mlx_cnn import _chain, _linear, _mx
 from fastforks.shared.libnet.mlx_cnn import _conv_k as _conv
+from fastforks.shared.mlx_skeleton import Node, Shape, class_name, is_a
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -32,7 +31,7 @@ def _cn(layer: Any, dtype: mx.Dtype) -> Callable:
 
 
 def _se(se: Any, dtype: mx.Dtype) -> Callable:
-    if not isinstance(se.bn, nn.Identity) or getattr(se, "add_maxpool", False):
+    if not is_a(se.bn, "Identity") or getattr(se, "add_maxpool", False):
         msg = "SHViT squeeze-excitation with a norm or max pool has no MLX port"
         raise NotImplementedError(msg)
     fc1, fc2 = _linear(se.fc1, dtype), _linear(se.fc2, dtype)
@@ -46,7 +45,7 @@ def _se(se: Any, dtype: mx.Dtype) -> Callable:
 
 def _merge(m: Any, dtype: mx.Dtype) -> Callable:
     """`PatchMerging`: 1x1, ReLU, depthwise 3x3 (stride 2), ReLU, squeeze-excitation, 1x1."""
-    se = None if isinstance(m.se, nn.Identity) else _se(m.se, dtype)
+    se = None if is_a(m.se, "Identity") else _se(m.se, dtype)
     ops = [_cn(m.conv1, dtype), _relu, _cn(m.conv2, dtype), _relu, *([se] if se else []), _cn(m.conv3, dtype)]
     return _chain(*ops)
 
@@ -67,7 +66,7 @@ def _group_norm1(layer: Any, dtype: mx.Dtype) -> Callable:
 
 def _shsa(m: Any, dtype: mx.Dtype) -> Callable:
     norm, qkv, proj = _group_norm1(m.pre_norm, dtype), _cn(m.qkv, dtype), _cn(m.proj[1], dtype)
-    if not isinstance(m.proj[0], nn.ReLU):
+    if not is_a(m.proj[0], "ReLU"):
         msg = "SHViT attention without the ReLU projection has no MLX port"
         raise NotImplementedError(msg)
     pdim, qk, scale = m.pdim, m.qk_dim, m.scale
@@ -88,11 +87,11 @@ def _ffn(m: Any, dtype: mx.Dtype) -> Callable:
 
 def _layer(m: Any, dtype: mx.Dtype) -> Callable | None:
     """A `Residual`, `PatchMerging` or `BasicBlock` (`Identity`: None)."""
-    kind = type(m).__name__
+    kind = class_name(m)
     if kind == "Identity":
         return None
     if kind == "Residual":
-        inner = type(m.m).__name__
+        inner = class_name(m.m)
         path = {"Conv2dNorm": _cn, "FFN": _ffn, "SHSA": _shsa}[inner](m.m, dtype)
         return lambda x: x + path(x)
     if kind == "PatchMerging":
@@ -103,13 +102,21 @@ def _layer(m: Any, dtype: mx.Dtype) -> Callable | None:
     raise NotImplementedError(msg)
 
 
+def _fused_head(head: Any) -> Any:
+    """`NormLinear.fuse()`: the linear with its norm folded in (a skeleton: its shapes)."""
+    if isinstance(head, Node):
+        w = head.l.weight
+        return Node({"weight": w, "bias": Shape((int(w.shape[0]),))})
+    return head.fuse()
+
+
 def shvit(net: Any, dtype: mx.Dtype) -> tuple[Callable, Callable]:
     """`(features, head)` of a timm `SHViT`: NHWC images -> last map, pooled `[B, C]` -> logits."""
-    if net.global_pool.pool_type != "avg" or type(net.head).__name__ != "NormLinear":
+    if net.global_pool.pool_type != "avg" or class_name(net.head) != "NormLinear":
         msg = "SHViT without the average pool and `NormLinear` head has no MLX port"
         raise NotImplementedError(msg)
-    ops: list[Callable] = [_relu if isinstance(layer, nn.ReLU) else _cn(layer, dtype) for layer in net.patch_embed]
+    ops: list[Callable] = [_relu if is_a(layer, "ReLU") else _cn(layer, dtype) for layer in net.patch_embed]
     for stage in net.stages:
-        downsample = list(stage.downsample) if isinstance(stage.downsample, nn.Sequential) else [stage.downsample]
+        downsample = list(stage.downsample) if is_a(stage.downsample, "Sequential") else [stage.downsample]
         ops.extend(op for m in [*downsample, *stage.blocks] if (op := _layer(m, dtype)) is not None)
-    return _chain(*ops), _linear(net.head.fuse(), dtype)
+    return _chain(*ops), _linear(_fused_head(net.head), dtype)

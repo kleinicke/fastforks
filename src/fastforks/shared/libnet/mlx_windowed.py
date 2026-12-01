@@ -16,14 +16,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from torch import nn
-
 from fastforks._core.mlx import attention, mx
 from fastforks.shared.libnet.mlx_cnn import _chain, _conv, _conv_k, _mx, _norm
+from fastforks.shared.mlx_skeleton import class_name, is_a
 from fastforks.shared.mlx_vit import gelu
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from torch import nn
 
 
 def _dense(layer: nn.Linear, dtype: mx.Dtype) -> Callable:
@@ -38,10 +39,10 @@ def _dense(layer: nn.Linear, dtype: mx.Dtype) -> Callable:
 
 def _mlp(mlp: Any, dtype: mx.Dtype) -> Callable:
     """The timm `Mlp` (or TinyViT's `NormMlp`, its LayerNorm first) with an exact GELU."""
-    if type(mlp.act).__name__ != "GELU" or getattr(mlp.act, "approximate", "none") != "none":
-        msg = f"unsupported MLP activation {type(mlp.act).__name__}"
+    if class_name(mlp.act) != "GELU" or getattr(mlp.act, "approximate", "none") != "none":
+        msg = f"unsupported MLP activation {class_name(mlp.act)}"
         raise NotImplementedError(msg)
-    norm = None if isinstance(mlp.norm, nn.Identity) else _norm(mlp.norm, dtype)
+    norm = None if is_a(mlp.norm, "Identity") else _norm(mlp.norm, dtype)
     fc1, fc2 = _dense(mlp.fc1, dtype), _dense(mlp.fc2, dtype)
 
     def apply(x: mx.array) -> mx.array:
@@ -175,10 +176,10 @@ def swin(net: Any, dtype: mx.Dtype) -> tuple[Callable, Callable]:
         msg = "Swin patch embedding must be NHWC"
         raise NotImplementedError(msg)
     ops: list[Callable] = [_conv(pe.proj, None, dtype)]
-    if not isinstance(pe.norm, nn.Identity):
+    if not is_a(pe.norm, "Identity"):
         ops.append(_norm(pe.norm, dtype))
     for stage in net.layers:
-        if not isinstance(stage.downsample, nn.Identity):
+        if not is_a(stage.downsample, "Identity"):
             ops.append(_swin_merge(stage.downsample, dtype))
         ops.extend(_swin_block(block, dtype) for block in stage.blocks)
     ops.append(_norm(net.norm, dtype))
@@ -191,7 +192,7 @@ def swin(net: Any, dtype: mx.Dtype) -> tuple[Callable, Callable]:
 def _cpe(layer: Any, dtype: mx.Dtype) -> Callable:
     """`ConvPosEnc`: `x + act(depthwise conv(x))`, the depthwise conv `graph_mlx`'s kernel."""
     conv = _conv_k(layer.proj, None, dtype)
-    act = None if isinstance(layer.act, nn.Identity) else gelu
+    act = None if is_a(layer.act, "Identity") else gelu
     return lambda x: x + (act(conv(x)) if act is not None else conv(x))
 
 
@@ -215,8 +216,8 @@ def _davit_spatial(block: Any, dtype: mx.Dtype) -> Callable:
 
 
 def _davit_channel(block: Any, dtype: mx.Dtype) -> Callable:
-    if type(block.attn).__name__ != "ChannelAttention":
-        msg = f"DaViT {type(block.attn).__name__} has no MLX port"
+    if class_name(block.attn) != "ChannelAttention":
+        msg = f"DaViT {class_name(block.attn)} has no MLX port"
         raise NotImplementedError(msg)
     heads = block.attn.num_heads
     cpe1, cpe2, norm1 = _cpe(block.cpe1, dtype), _cpe(block.cpe2, dtype), _norm(block.norm1, dtype)
@@ -252,16 +253,16 @@ def _davit_down(layer: Any, dtype: mx.Dtype) -> Callable:
 
 def davit(net: Any, dtype: mx.Dtype) -> tuple[Callable, Callable]:
     """`(features, head)` of a timm `DaVit`: NHWC images -> last stage's map, pooled `[B, C]` -> logits."""
-    if not isinstance(net.norm_pre, nn.Identity) or not isinstance(net.head.pre_logits, nn.Identity):
+    if not is_a(net.norm_pre, "Identity") or not is_a(net.head.pre_logits, "Identity"):
         msg = "DaViT with the norm before the pool or an MLP head has no MLX port"
         raise NotImplementedError(msg)
     stem_conv, stem_norm = _conv(net.stem.conv, None, dtype), _norm(net.stem.norm, dtype)
     ops: list[Callable] = [lambda x: stem_norm(stem_conv(_pad_to(x, 4)))]
     for stage in net.stages:
-        if not isinstance(stage.downsample, nn.Identity):
+        if not is_a(stage.downsample, "Identity"):
             ops.append(_davit_down(stage.downsample, dtype))
         for pair in stage.blocks:
             for block in pair:
-                spatial = type(block).__name__ == "SpatialBlock"
+                spatial = class_name(block) == "SpatialBlock"
                 ops.append(_davit_spatial(block, dtype) if spatial else _davit_channel(block, dtype))
     return _chain(*ops), _chain(_norm(net.head.norm, dtype), _dense(net.head.fc, dtype))

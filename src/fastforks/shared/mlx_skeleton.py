@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     import builtins
     from collections.abc import Iterator
 
-__all__ = ["Fn", "Node", "Shape", "class_name", "freeze", "thaw"]
+__all__ = ["Fn", "Node", "Shape", "class_name", "freeze", "fuse_conv_bn", "is_a", "thaw"]
 
 _SCALARS = (bool, int, float, str, type(None))
 _TORCH_INTERNAL = frozenset(
@@ -73,9 +73,25 @@ class Shape(np.ndarray):
         order = dims[0] if len(dims) == 1 else dims
         return self.transpose(*order)  # ty: ignore[not-iterable]
 
+    def flatten(self, start: int = 0, end: int = -1) -> Shape:  # ty: ignore[invalid-method-override]
+        """`Tensor.flatten(start_dim, end_dim)`."""
+        end %= self.ndim
+        start %= self.ndim
+        return Shape((*self.shape[:start], int(np.prod(self.shape[start : end + 1])), *self.shape[end + 1 :]))
+
+    def unsqueeze(self, dim: int) -> Shape:
+        """`Tensor.unsqueeze`."""
+        shape = list(self.shape)
+        shape.insert(dim if dim >= 0 else dim + self.ndim + 1, 1)
+        return Shape(tuple(shape))
+
     def detach(self) -> Shape:
         """`Tensor.detach`."""
         return self
+
+    def sqrt(self) -> Shape:
+        """`Tensor.sqrt`."""
+        return Shape(self.shape)
 
     double = float = half = cpu = contiguous = detach
 
@@ -117,10 +133,26 @@ class Node:
         self.__dict__.update(attrs)
         self._items = items
 
+    def named_children(self) -> Iterator[tuple[str, Any]]:
+        """`Module.named_children`: the child modules by name, in registration order."""
+        names = self.__dict__.get("_children", ())
+        values = self._items if self._items is not None else [self.__dict__[n] for n in names]
+        return iter([(n, v) for n, v in zip(names, values, strict=True) if v is not None])
+
+    def children(self) -> Iterator[Any]:
+        """`Module.children`."""
+        return iter([v for _, v in self.named_children()])
+
+    def __bool__(self) -> bool:
+        """A container is falsy when empty, as in torch."""
+        return self._items is None or bool(self._items)
+
     def __getitem__(self, i: int | slice) -> Any:  # noqa: ANN401 - a child or a list of them
         """Item `i` of a container."""
         if self._items is None:
             raise TypeError
+        if isinstance(i, slice):  # a slice of a `Sequential` is one
+            return Node({"_mro": ["Sequential"], "_children": []}, self._items[i])
         return self._items[i]
 
     def __len__(self) -> int:
@@ -163,7 +195,7 @@ def _freeze_module(m: Any, seen: set[int]) -> dict[str, Any]:  # noqa: ANN401 - 
     if id(m) in seen:  # a module held twice (shared weights): the second is a reference to the first by id
         return {"$": "ref", "id": id(m)}
     seen.add(id(m))
-    attrs: dict[str, Any] = {"_cls": type(m).__name__}  # `class_name` reads it back
+    attrs: dict[str, Any] = {"_cls": type(m).__name__, "_mro": [c.__name__ for c in type(m).__mro__]}  # `is_a` reads it
     for name, value in vars(m).items():
         if name not in _TORCH_INTERNAL and not name.startswith("__"):
             attrs[name] = _freeze_value(value, seen)
@@ -173,15 +205,32 @@ def _freeze_module(m: Any, seen: set[int]) -> dict[str, Any]:  # noqa: ANN401 - 
         attrs[name] = None if b is None else _freeze_value(b, seen)
     for name, child in m._modules.items():  # noqa: SLF001
         attrs[name] = None if child is None else _freeze_value(child, seen)
+    attrs["_children"] = list(m._modules)  # noqa: SLF001 - `named_children()` reads it (`None` children are skipped)
     out: dict[str, Any] = {"$": "node", "id": id(m), "attrs": attrs}
-    if type(m).__name__ in {"ModuleList", "Sequential"}:
+    if attrs["_mro"] and {"ModuleList", "Sequential"} & set(attrs["_mro"]):  # torchvision's stages subclass them
         out["items"] = [_freeze_value(c, seen) for c in m._modules.values()]  # noqa: SLF001
     return out
 
 
 def class_name(net: Any) -> str:  # noqa: ANN401 - a torch module or a `Node`
     """The class name of a torch module, or of the module a `Node` was frozen from."""
-    return getattr(net, "_cls", None) or type(net).__name__
+    cls = type(net)
+    return getattr(net, "_cls", None) or getattr(cls, "_fastforks_base", cls).__name__  # before any `patch.override`
+
+
+def is_a(net: Any, *names: str) -> bool:  # noqa: ANN401 - a torch module or a `Node`
+    """`isinstance(net, <any of the classes called `names`>)` without importing the classes (a `Node` has no type)."""
+    mro = getattr(net, "_mro", None) or [c.__name__ for c in type(net).__mro__]
+    return any(n in mro for n in names)
+
+
+def fuse_conv_bn(conv: Any, bn: Any) -> Any:  # noqa: ANN401 - a torch module or a `Node`
+    """`torch.nn.utils.fuse_conv_bn_eval(conv, bn)`: a `Node` pair gives the folded conv's weight and bias shapes."""
+    if isinstance(conv, Node):
+        return Node({"weight": conv.weight, "bias": Shape((int(conv.weight.shape[0]),))})
+    import torch  # noqa: PLC0415 - the torch skeleton
+
+    return torch.nn.utils.fuse_conv_bn_eval(conv, bn)
 
 
 def freeze(net: Any) -> dict[str, Any]:  # noqa: ANN401 - a torch module

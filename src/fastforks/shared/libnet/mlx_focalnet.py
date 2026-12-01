@@ -12,13 +12,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from torch import nn
-
 from fastforks._core.mlx import mx
 from fastforks.shared.libnet.mlx_cnn import _chain, _conv, _linear, _mx, _norm
+from fastforks.shared.mlx_skeleton import class_name, is_a
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from torch import nn
 
 
 def _gelu(x: mx.array) -> mx.array:
@@ -28,11 +29,11 @@ def _gelu(x: mx.array) -> mx.array:
 
 
 def _maybe_norm(layer: nn.Module, dtype: mx.Dtype) -> Callable | None:
-    return None if isinstance(layer, nn.Identity) else _norm(layer, dtype)
+    return None if is_a(layer, "Identity") else _norm(layer, dtype)
 
 
 def _gamma(layer: Any) -> Any:
-    return None if isinstance(layer, nn.Identity) else layer.gamma.detach()
+    return None if is_a(layer, "Identity") else layer.gamma.detach()
 
 
 def _modulation(mod: Any, dtype: mx.Dtype, gamma: Any) -> Callable:
@@ -71,7 +72,7 @@ def _block(block: Any, dtype: mx.Dtype) -> Callable:
     modulate = _modulation(block.modulation, dtype, g1 if post1 is None else None)
     mlp = block.mlp
     fc1, fc2 = _linear(mlp.fc1, dtype), _linear(mlp.fc2, dtype, g2 if post2 is None else None)
-    if not isinstance(mlp.norm, nn.Identity):
+    if not is_a(mlp.norm, "Identity"):
         msg = "FocalNet MLP norm has no MLX port"
         raise NotImplementedError(msg)
     s1 = None if post1 is None or g1 is None else _mx(g1, dtype)
@@ -98,14 +99,14 @@ def _downsample(layer: Any, dtype: mx.Dtype) -> Callable:
 
 def focalnet(net: Any, dtype: mx.Dtype) -> tuple[Callable, Callable]:
     """`(features, head)` of a timm `FocalNet`: NHWC images -> normalised map, pooled `[B, C]` -> logits."""
-    if not isinstance(net.norm, nn.Identity) and type(net.head).__name__ != "ClassifierHead":
+    if not is_a(net.norm, "Identity") and class_name(net.head) != "ClassifierHead":
         msg = "FocalNet with an MLP head has no MLX port"
         raise NotImplementedError(msg)
     ops = [_downsample(net.stem, dtype)]
     for stage in net.layers:
-        if not isinstance(stage.downsample, nn.Identity):
+        if not is_a(stage.downsample, "Identity"):
             ops.append(_downsample(stage.downsample, dtype))
         ops.extend(_block(block, dtype) for block in stage.blocks)
-    if not isinstance(net.norm, nn.Identity):
+    if not is_a(net.norm, "Identity"):
         ops.append(_norm(net.norm, dtype))
     return _chain(*ops), _linear(net.head.fc, dtype)

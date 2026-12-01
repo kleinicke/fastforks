@@ -12,10 +12,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from torch import nn
-
 from fastforks._core.mlx import mx
 from fastforks.shared.libnet.mlx_cnn import _chain, _conv, _linear, _mx
+from fastforks.shared.mlx_skeleton import class_name, is_a
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -23,7 +22,7 @@ if TYPE_CHECKING:
 
 def _lab(layer: Any) -> Callable | None:
     """`LearnableAffineBlock` -> `scale * x + bias` (Python scalars: weakly typed, the activations' dtype stays)."""
-    if isinstance(layer, nn.Identity):
+    if is_a(layer, "Identity"):
         return None
     scale = _mx(layer.scale.detach(), mx.float32).item()  # through the conversion cache, like every weight
     bias = _mx(layer.bias.detach(), mx.float32).item()
@@ -33,7 +32,7 @@ def _lab(layer: Any) -> Callable | None:
 def _conv_bn_act(layer: Any, dtype: mx.Dtype) -> Callable:
     """`ConvBNAct`: conv + folded BN, then ReLU and the affine block if the layer has them."""
     ops = [_conv(layer.conv, layer.bn, dtype)]
-    if not isinstance(layer.act, nn.Identity):
+    if not is_a(layer.act, "Identity"):
         ops.append(lambda x: mx.maximum(x, 0))
     if (lab := _lab(layer.lab)) is not None:
         ops.append(lab)
@@ -49,7 +48,7 @@ def _layer(layer: Any, dtype: mx.Dtype) -> Callable:
 def _block(block: Any, dtype: mx.Dtype) -> Callable:
     """`HighPerfGpuBlock` with the V2 ('se') aggregation: two pointwise ConvBNActs over all layers' outputs."""
     layers = [_layer(layer, dtype) for layer in block.layers]
-    if type(block.aggregation[1]).__name__ == "EseModule":
+    if class_name(block.aggregation[1]) == "EseModule":
         msg = "HGNet V1 (ESE aggregation) has no MLX port"
         raise NotImplementedError(msg)
     aggregate = _chain(*(_conv_bn_act(layer, dtype) for layer in block.aggregation))
@@ -84,12 +83,12 @@ def _stem(stem: Any, dtype: mx.Dtype) -> Callable:
 def _head(head: Any, dtype: mx.Dtype) -> Callable:
     """After the global pool: the 1x1 `last_conv` (no bias) as a matmul, ReLU, the affine block, the classifier."""
     ops: list[Callable] = []
-    for layer in head.last_conv if isinstance(head.last_conv, nn.Sequential) else ():
-        if isinstance(layer, nn.Conv2d):
+    for layer in head.last_conv if is_a(head.last_conv, "Sequential") else ():
+        if is_a(layer, "Conv2d"):
             w = _mx(layer.weight.detach().flatten(1).T, dtype)
             mx.eval(w)
             ops.append(lambda x, w=w: x @ w)
-        elif isinstance(layer, nn.ReLU):
+        elif is_a(layer, "ReLU"):
             ops.append(lambda x: mx.maximum(x, 0))
         elif (lab := _lab(layer)) is not None:
             ops.append(lab)
@@ -100,7 +99,7 @@ def hgnetv2(net: Any, dtype: mx.Dtype) -> tuple[Callable, Callable]:
     """`(features, head)` of a timm `HighPerfGpuNet` with the V2 stem: NHWC images -> map, pooled `[B, C]` -> logits."""
     ops = [_stem(net.stem, dtype)]
     for stage in net.stages:
-        if not isinstance(stage.downsample, nn.Identity):
+        if not is_a(stage.downsample, "Identity"):
             ops.append(_conv_bn_act(stage.downsample, dtype))
         ops.extend(_block(block, dtype) for block in stage.blocks)
     return _chain(*ops), _head(net.head, dtype)
