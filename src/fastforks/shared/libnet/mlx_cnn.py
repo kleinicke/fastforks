@@ -725,7 +725,7 @@ _RECORDED = {
         "alexnet", "vgg", "densenet", "squeezenet", "shufflenetv2", "convnext", "convnextv2", "resnet", "mobilenetv2",
         "efficientnet", "efficientnetv2", "mobilenetv3", "regnet", "mobilenetv1", "starnet", "repvit",
         "coatnet", "efficientformerv2", "hgnetv2", "focalnet", "swin", "davit", "tinyvit", "mobilenetv4",
-        "inception_v3", "efficientvit", "shvit", "efficientformer",
+        "inception_v3", "efficientvit", "shvit", "efficientformer", "fastvit",
     )
 }  # fmt: skip
 
@@ -740,21 +740,32 @@ def _torch() -> Any:
 class Network:
     """Fold and upload the weights once, then run the full classifier in MLX."""
 
-    def __init__(self, ctx: Context, net: torch.nn.Module | None = None, family: str | None = None) -> None:
+    def __init__(  # noqa: PLR0913 - the network and what a recorded build starts from
+        self,
+        ctx: Context,
+        net: torch.nn.Module | None = None,
+        family: str | None = None,
+        *,
+        real: Callable[[], Any] | None = None,
+        skeleton: Callable[[], Any] | None = None,
+        layout: str | None = None,
+    ) -> None:
         """Convert the selected network from timm or torchvision.
 
         `net`: the family's network (default: `build(ctx)`'s lazy twin); `family`: the architecture to write it out
         as (default: the card's family; the WD tagger's ConvNeXt is `"convnext"`).
+        `real` / `skeleton` / `layout`: a recorded build of a network `build(ctx)` does not make (the family's own
+        adaptation: folded branches, an RGB stem); without `net`, the layout is `_RECORDED[family]` by default.
         """
         family = family or ctx.card.family
         self.dtype = getattr(mx, ctx.dtype)
-        if net is None and family in _RECORDED:
+        if net is None and (layout or family in _RECORDED):
             self.forward = mlx_port.recorded(
                 ctx,
-                _RECORDED[family],
+                layout or _RECORDED[family],
                 lambda net: self._forward(net, family, ctx.mode),
-                real=lambda: _torch().build(ctx),
-                skeleton=lambda: _torch().skeleton(ctx),
+                real=real or (lambda: _torch().build(ctx)),
+                skeleton=skeleton or (lambda: _torch().skeleton(ctx)),
                 sources=tuple(sorted(Path(__file__).parent.glob("mlx_*.py"))),  # the builders are in sibling modules
             )
             return
