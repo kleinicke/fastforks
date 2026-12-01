@@ -313,7 +313,7 @@ ComfyUI from git run the nodes at the same speed.
 
 ## Example workflows
 
-`integrations/comfyui/workflows/` holds twenty-nine workflows. The first ten put competing models (and, in the second
+`integrations/comfyui/example_workflows/` holds twenty-nine workflows. The first ten put competing models (and, in the second
 one, backends) side by side on one input, so you can swap the `model` / `backend` dropdown or bypass a branch and
 compare: depth, backend comparison, background removal, prompted segmentation, detection, pose, 4x upscaling, frame
 interpolation, stereo and optical flow. The next four show line art / edges, inpainting (object removal from a click,

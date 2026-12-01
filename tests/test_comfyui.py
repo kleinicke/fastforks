@@ -594,7 +594,7 @@ def test_example_workflows_match_the_nodes(pack: Any, monkeypatch: pytest.Monkey
     """Each Fastforks node in the example workflows exists, has one value per widget, a listed model and its links."""
     monkeypatch.setattr(pack.nodes, "upscale_files", list)
     prims = {"STRING", "INT", "FLOAT", "BOOLEAN", "COMBO"}
-    files = sorted((PACK / "workflows").glob("fastforks-w*.json"))
+    files = sorted((PACK / "example_workflows").glob("fastforks-w*.json"))
     assert len(files) >= 14
     for f in files:
         for n in json.loads(f.read_text(encoding="utf-8"))["nodes"]:
@@ -620,7 +620,7 @@ def test_commercial_example_workflows_list_only_commercial_models(pack: Any, mon
     readme = (PACK.parent / "comfyui-commercial" / "README.md").read_text(encoding="utf-8")
     removed = set(re.findall(r"rm example_workflows/(\S+\.json)", readme))
     rejected = set()
-    for f in sorted((PACK / "workflows").glob("fastforks-w*.json")):
+    for f in sorted((PACK / "example_workflows").glob("fastforks-w*.json")):
         for n in json.loads(f.read_text(encoding="utf-8"))["nodes"]:
             if not n["type"].startswith("Fastforks"):
                 continue

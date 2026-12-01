@@ -547,7 +547,7 @@ The registry archive has only this folder, so copy the implementation and the ex
 
 ```bash
 mkdir -p fastforks_comfyui example_workflows && cp ../comfyui/*.py fastforks_comfyui/ && rm fastforks_comfyui/__init__.py
-cp ../comfyui/workflows/fastforks-w*.json example_workflows/ && rm example_workflows/fastforks-w11_edges.json && rm example_workflows/fastforks-w14_video_matte.json && rm example_workflows/fastforks-w27_track_retrieve_splat.json
+cp ../comfyui/example_workflows/fastforks-w*.json example_workflows/ && rm example_workflows/fastforks-w11_edges.json && rm example_workflows/fastforks-w14_video_matte.json && rm example_workflows/fastforks-w27_track_retrieve_splat.json
 comfy node publish
 ```
 
