@@ -24,7 +24,7 @@ import numpy as np
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
-from fastforks.shared import mlx_graph as mg
+from fastforks.shared import mlx_convcore as mg
 from fastforks.shared.mlx_seg import resize
 
 if TYPE_CHECKING:

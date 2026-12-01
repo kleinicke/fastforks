@@ -1,0 +1,271 @@
+"""GeoCalib's host steps on NumPy: pre-processing, the Levenberg-Marquardt camera fit, the camera of the input image.
+
+The same equations as `model.preprocess` and `net.lm_optimizer.LMOptimizer` for the `pinhole` camera model (the only
+model of the card; one focal length and the gravity direction are fitted, upstream's defaults: spherical gravity
+manifold, log focal length, adaptive damping, early stop), without PyTorch.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import numpy as np
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
+    from .params import Params
+
+F32 = np.float32
+STEPS = 30  # `LMOptimizer.num_steps`
+LAMBDA = 0.1  # initial damping
+LAMBDA_RANGE = (1e-6, 1e2)
+TOL = 1e-8  # early stop: `allclose` atol and rtol of the costs
+LOSS_SCALE = 1e-2  # `up_loss_fn_scale` and `lat_loss_fn_scale`
+FOCAL_FOV = (150.0, 5.0)  # the focal length stays between these vertical fields of view (degrees)
+INIT_FOCAL = 0.7  # initial focal length, times the longer side of the fields
+EPS_ROLL = 1e-4  # `Gravity.eps`
+TINY = 1e-7  # the manifold's small-vector threshold
+UP_DIMS = 2  # the up field's components
+
+
+def _gauss(sigma: float) -> np.ndarray:
+    """The 1-D Gaussian of kornia's `resize(antialias=True)`: odd size `max(4 sigma, 3)`, normalised."""
+    k = int(max(4.0 * sigma, 3))
+    k += 1 - k % 2
+    x = np.arange(k, dtype=F32) - k // 2
+    g = np.exp(-(x**2) / (2.0 * np.float32(sigma) ** 2))
+    return (g / g.sum()).astype(F32)
+
+
+def _blur_matrix(n: int, sigma: float) -> np.ndarray:
+    """`[n, n]` matrix of the 1-D Gaussian blur with reflect borders."""
+    g = _gauss(sigma)
+    r = len(g) // 2
+    padded = np.pad(np.eye(n, dtype=F32), ((r, r), (0, 0)), mode="reflect")
+    out = np.zeros((n, n), F32)
+    for i, gi in enumerate(g):
+        out += gi * padded[i : i + n]
+    return out
+
+
+def _bilinear_matrix(n_in: int, n_out: int) -> np.ndarray:
+    """`[n_out, n_in]` matrix of PyTorch's bilinear `interpolate` (`align_corners=False`, no antialiasing)."""
+    src = np.maximum((np.arange(n_out, dtype=np.float64) + 0.5) * (n_in / n_out) - 0.5, 0.0)
+    i0 = np.minimum(src.astype(np.int64), n_in - 1)
+    i1 = np.minimum(i0 + 1, n_in - 1)
+    t = (src - i0).astype(F32)
+    m = np.zeros((n_out, n_in), F32)
+    rows = np.arange(n_out)
+    np.add.at(m, (rows, i0), 1.0 - t)
+    np.add.at(m, (rows, i1), t)
+    return m
+
+
+def _axis(n: int, target: int) -> np.ndarray:
+    """One axis of the resize: kornia's antialiasing blur (only when shrinking), then the bilinear resample."""
+    m = _bilinear_matrix(n, target)
+    factor = n / target
+    if factor > 1 and n > 1:
+        m = m @ _blur_matrix(n, max((factor - 1.0) / 2.0, 0.001))
+    return m
+
+
+def preprocess(image: np.ndarray, side: int, edge: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Upstream `ImagePreprocessor({"resize": side, "edge_divisible_by": edge})` on `[B, 3, H, W]`.
+
+    Returns:
+        `(network input, scales [2] (x, y), crop_pad [2] (x, y, <= 0))`.
+    """
+    h, w = image.shape[-2:]
+    aspect = w / h
+    nh, nw = (side, int(side * aspect)) if aspect >= 1 else (int(side / aspect), side)
+    x = np.matmul(np.matmul(_axis(h, nh), image.astype(F32)), _axis(w, nw).T)
+    pw, ph = (nw // edge) * edge - nw, (nh // edge) * edge - nh  # fit_to_multiple(crop=True): pads <= 0
+    left, top = pw // 2, ph // 2
+    x = x[..., -top : nh + ph - top, -left : nw + pw - left]
+    return np.ascontiguousarray(x), np.array([nw / w, nh / h], F32), np.array([pw, ph], F32)
+
+
+def _unit(x: np.ndarray) -> np.ndarray:
+    """`F.normalize(x, dim=-1)`."""
+    return x / np.maximum(np.linalg.norm(x, axis=-1, keepdims=True), 1e-12)
+
+
+def _householder(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """`SphericalManifold.householder_vector` of `[B, 3]`: the vector `v` and `beta`."""
+    sigma = np.sum(x[..., :-1] ** 2, -1)
+    pivot = x[..., -1]
+    norm = np.linalg.norm(x, axis=-1)
+    sigma = np.where(sigma < TINY, sigma + TINY, sigma)
+    vpiv = np.where(pivot < 0, pivot - norm, -sigma / (pivot + norm))
+    beta = 2 * vpiv**2 / (sigma + vpiv**2)
+    v = np.concatenate([x[..., :-1] / vpiv[..., None], np.ones_like(vpiv)[..., None]], -1)
+    return v, beta
+
+
+def _j_plus(x: np.ndarray) -> np.ndarray:
+    """`SphericalManifold.J_plus`: `[B, 3, 2]`."""
+    v, beta = _householder(x)
+    h = np.eye(3, dtype=x.dtype) - beta[:, None, None] * v[:, :, None] * v[:, None, :]
+    return h[..., :-1]
+
+
+def _plus(x: np.ndarray, delta: np.ndarray) -> np.ndarray:
+    """`SphericalManifold.plus`: `x` moved by the tangent vector `delta` (`[B, 2]`)."""
+    nx = np.linalg.norm(x, axis=-1, keepdims=True)
+    nd = np.linalg.norm(delta, axis=-1, keepdims=True)
+    small = nd < TINY
+    nd_ = np.where(small, nd + TINY, nd)
+    sinc = np.where(small, np.ones_like(nd), np.sin(nd_) / nd_)
+    y = np.concatenate([sinc * delta, np.cos(nd)], -1)
+    v, beta = _householder(x)
+    return nx * (y - v * (beta * np.sum(v * y, -1))[..., None])
+
+
+def _j_vecnorm(v: np.ndarray) -> np.ndarray:
+    """Jacobian of `v / |v|`: `[..., D, D]` (upstream's `norm == 0` guard acts on the whole batch)."""
+    norm = np.linalg.norm(v, axis=-1)[..., None, None]
+    norm = np.where((norm == 0).any(), norm + 1e-6, norm)
+    return np.eye(v.shape[-1], dtype=v.dtype) / norm - v[..., :, None] * v[..., None, :] / norm**3
+
+
+class _Fit:
+    """One LM fit: the fields, the pixel grid and the pinhole camera `(fx, fy, cx, cy)` with the gravity vector."""
+
+    def __init__(self, data: dict[str, np.ndarray], scales: np.ndarray) -> None:
+        up = data["up_field"]
+        b, _, h, w = up.shape
+        self.b, self.h, self.w = b, h, w
+        ys, xs = np.mgrid[0:h, 0:w].astype(F32)
+        self.xy = np.stack([xs.reshape(-1), ys.reshape(-1)], -1)  # [N, 2]
+        self.up = up.transpose(0, 2, 3, 1).reshape(b, -1, 2)
+        self.up_conf = data["up_confidence"].reshape(b, -1)
+        self.sin_lat = np.sin(data["latitude_field"]).reshape(b, -1)
+        self.lat_conf = data["latitude_confidence"].reshape(b, -1)
+        f = np.full(b, INIT_FOCAL * max(h, w), F32)
+        self.ratio = float(scales[0] / scales[1])  # fx / fy (kept through the fit)
+        self.f = np.stack([f * self.ratio, f], -1)  # [B, 2]
+        self.c = np.array([w / 2, h / 2], F32)
+        self.g = np.tile(np.array([0.0, -1.0, 0.0], F32), (b, 1))  # roll = pitch = 0
+        lo = h / 2 / np.tan(np.radians(FOCAL_FOV[0]) / 2)
+        hi = h / 2 / np.tan(np.radians(FOCAL_FOV[1]) / 2)
+        self.limits = (F32(lo), F32(hi))
+
+    def _uv(self) -> np.ndarray:
+        return (self.xy[None] - self.c) / self.f[:, None, :]  # [B, N, 2]
+
+    def residuals(self) -> tuple[np.ndarray, np.ndarray]:
+        """`(up, latitude)` residuals `[B, N, 2]` and `[B, N]` of the current estimate."""
+        uv = self._uv()
+        g = self.g[:, None, :]
+        up = _unit(g[..., :2] - g[..., 2:] * uv)
+        rays = _unit(np.concatenate([uv, np.ones_like(uv[..., :1])], -1))
+        lat = np.clip(np.sum(rays * g, -1), -1 + 1e-6, 1 - 1e-6)
+        return self.up - up, self.sin_lat - lat
+
+    @staticmethod
+    def _huber(r2: np.ndarray, conf: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Scaled Huber cost and weight of the squared residuals, times the confidence."""
+        a2 = LOSS_SCALE**2
+        x = r2 / a2
+        mask = x <= 1
+        sx = np.sqrt(x + 1e-8)
+        isx = np.maximum(1 / sx, np.finfo(F32).eps)
+        loss = np.where(mask, x, 2 * sx - 1) * a2
+        d1 = np.where(mask, 1.0, isx).astype(F32)
+        return loss.astype(F32) * conf, d1 * conf
+
+    def costs(self, res: tuple[np.ndarray, np.ndarray]) -> tuple[np.ndarray, tuple[np.ndarray, np.ndarray]]:
+        """The total cost `[B]` and the weights of both fields."""
+        up_cost, up_w = self._huber(np.sum(res[0] ** 2, -1), self.up_conf)
+        lat_cost, lat_w = self._huber(res[1] ** 2, self.lat_conf)
+        return up_cost.mean(-1) + lat_cost.mean(-1), (up_w, lat_w)
+
+    def jacobians(self) -> tuple[np.ndarray, np.ndarray]:
+        """Jacobians of both fields in `(gravity (2), log focal)`: `[B, N, 2, 3]` and `[B, N, 3]`."""
+        uv = self._uv()
+        g = self.g
+        dg = _j_plus(g)  # [B, 3, 2]
+        c = g[:, 2][:, None, None]
+        proj = g[:, None, :2] - c * uv
+        j_norm = _j_vecnorm(proj)  # [B, N, 2, 2]
+        j_abc = np.zeros((*uv.shape[:2], 2, 3), F32)
+        j_abc[..., 0, 0] = 1
+        j_abc[..., 1, 1] = 1
+        j_abc[..., 0, 2] = -uv[..., 0]
+        j_abc[..., 1, 2] = -uv[..., 1]
+        j_g = j_abc @ dg[:, None]  # [B, N, 2, 2]
+        j_f = (c * uv)[..., None]  # d proj / d log f: [B, N, 2, 1]
+        j_up = j_norm @ np.concatenate([j_g, j_f], -1)  # [B, N, 2, 3]
+        uv1 = np.concatenate([uv, np.ones_like(uv[..., :1])], -1)
+        rays = _unit(uv1)
+        j_lat_g = np.einsum("bni,bij->bnj", rays, dg)  # [B, N, 2]
+        j_rays = _j_vecnorm(uv1)[..., :2]  # [B, N, 3, 2]
+        j_lat_f = np.einsum("bnij,bnj,bi->bn", j_rays, -uv, g)[..., None]
+        return j_up, np.concatenate([j_lat_g, j_lat_f], -1)
+
+    def step(
+        self, res: tuple[np.ndarray, np.ndarray], weights: tuple[np.ndarray, np.ndarray], lamb: np.ndarray
+    ) -> None:
+        """One damped Gauss-Newton step on the camera and the gravity."""
+        j_up, j_lat = self.jacobians()
+        grad = np.zeros((self.b, 3), np.float64)
+        hess = np.zeros((self.b, 3, 3), np.float64)
+        for j, r, w in ((j_up, res[0], weights[0]), (j_lat[:, :, None, :], res[1][..., None], weights[1])):
+            jw = j.astype(np.float64) * w[..., None, None]
+            grad += np.einsum("bnjk,bnj->bk", jw, r)
+            hess += np.einsum("bnjk,bnjl->bkl", jw, j.astype(np.float64))
+        diag = np.diagonal(hess, axis1=-2, axis2=-1) * lamb[:, None]
+        hess = hess + np.einsum("bi,ij->bij", np.maximum(diag, 1e-6), np.eye(3))
+        try:
+            delta = np.linalg.solve(hess, grad[..., None])[..., 0]
+            np.linalg.cholesky(hess)  # a non-positive-definite system of any image gives no step at all
+        except np.linalg.LinAlgError:
+            delta = np.zeros_like(grad)
+        delta = delta.astype(F32)
+        self.g = _unit(_plus(self.g, delta[:, :2]))
+        f = np.exp(np.log(self.f) + delta[:, 2:3])
+        f = np.clip(f, *self.limits)
+        self.f = np.stack([f[:, 1] * self.f[:, 0] / self.f[:, 1], f[:, 1]], -1)
+
+    def run(self) -> None:
+        """The LM loop of `LMOptimizer.optimize`."""
+        res = self.residuals()
+        cost, weights = self.costs(res)
+        lamb = np.full(self.b, LAMBDA, F32)
+        for _ in range(STEPS):
+            self.step(res, weights, lamb)
+            res = self.residuals()
+            new_cost, weights = self.costs(res)
+            lamb = np.clip(lamb * np.where(new_cost > cost, 10.0, 0.1), *LAMBDA_RANGE).astype(F32)
+            if np.allclose(new_cost, cost, rtol=TOL, atol=TOL):
+                break
+            cost = new_cost
+
+
+def _angles(g: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """`Gravity.roll` and `Gravity.pitch`."""
+    roll = np.arcsin(-g[:, 0] / (np.sqrt(1 - g[:, 2] ** 2) + EPS_ROLL))
+    roll = np.where(g[:, 1] < 0, roll, -roll - np.pi * np.sign(g[:, 0]))
+    return roll.astype(F32), np.arcsin(g[:, 2]).astype(F32)
+
+
+def calibrate(
+    image: np.ndarray, p: Params, fields: Callable[[np.ndarray], Sequence[np.ndarray]]
+) -> dict[str, np.ndarray]:
+    """Camera and gravity of `[B, 3, H, W]` RGB in `[0, 1]`; `fields(x)` is the network (four arrays of its fields)."""
+    x, scales, crop = preprocess(image, p.resize, p.edge)
+    names = ("up_field", "up_confidence", "latitude_field", "latitude_confidence")
+    data = dict(zip(names, (np.asarray(a, F32) for a in fields(x)), strict=True))
+    fit = _Fit(data, scales)
+    fit.run()
+    size = np.array([fit.w, fit.h], F32) - crop  # undo_scale_crop: the crop, then the scale
+    c = (fit.c - crop / 2) / scales
+    f = fit.f / scales
+    k = np.zeros((fit.b, 3, 3), F32)
+    k[:, 0, 0], k[:, 1, 1], k[:, 2, 2] = f[:, 0], f[:, 1], 1
+    k[:, 0, 2], k[:, 1, 2] = c[0], c[1]
+    roll, pitch = _angles(fit.g)
+    vfov = 2 * np.arctan(size[1] / scales[1] / (2 * f[:, 1]))
+    return {"intrinsics": k, "gravity": fit.g, "roll": roll, "pitch": pitch, "vfov": vfov.astype(F32)}
