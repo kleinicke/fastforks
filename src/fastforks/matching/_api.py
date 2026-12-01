@@ -9,6 +9,9 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+import numpy as np
+
+from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, synthetic_pair
@@ -17,6 +20,7 @@ from fastforks._core.image import ImageLike, is_batch, to_rgb_batch, to_rgb_batc
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs, short_repr
+from fastforks._core.preprocess import scale_host
 from fastforks._core.upload import device_tensor
 from fastforks.matching._pairs import DecodedImages, PairCache
 from fastforks.matching._runner import scale
@@ -498,7 +502,8 @@ class MatchingModel(core.Model):
         An image is `None` (`match_pairs`, a runner whose `match` does not read the images) if its part is kept.
         """
         io = self.variant.io
-        image1, image2 = (None if x is None else scale(x, io) for x in (image1, image2))
+        sc = scale_host if self._device is arrays.HOST else scale  # an array runner takes NumPy
+        image1, image2 = (None if x is None else sc(x, io) for x in (image1, image2))
         if cache is None:
             return self._runner(image1, image2)  # ty: ignore[invalid-argument-type] - images without a cache
         d1 = cache.get(pair[0], lambda: self._runner.describe(image1))  # ty: ignore[invalid-argument-type] - not kept
@@ -536,9 +541,14 @@ class MatchingModel(core.Model):
         n, m, k = (len(out[key]) for key in ("keypoints1", "keypoints2", "pairs"))
         shapes = {"keypoints1": (n, 2), "keypoints2": (m, 2), "pairs": (k, 2), "scores": (k,)}
         maps = self._check_outputs(out, shapes)
-        pairs = maps["pairs"].long()
-        bad = torch.stack([pairs.min() < 0, pairs[:, 0].max() >= n, pairs[:, 1].max() >= m]) if k else None
-        if bad is not None and bool(bad.any()):  # one host sync (three on device)
+        if self._device is arrays.HOST:  # NumPy: no torch, no host sync
+            pairs = maps["pairs"].astype(np.int64)
+            outside = bool(k) and bool(pairs.min() < 0 or pairs[:, 0].max() >= n or pairs[:, 1].max() >= m)
+        else:
+            pairs = maps["pairs"].long()
+            bad = torch.stack([pairs.min() < 0, pairs[:, 0].max() >= n, pairs[:, 1].max() >= m]) if k else None
+            outside = bad is not None and bool(bad.any())  # one host sync (three on device)
+        if outside:
             msg = f"{self.variant.ref}: runner returned pairs outside the keypoint sets ({n}, {m})"
             raise CardError(msg)
         return SparseMatchingResult(

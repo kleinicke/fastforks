@@ -11,7 +11,6 @@ runs in the context dtype; the coarse and fine similarities, the dual-softmax an
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -26,30 +25,10 @@ from fastforks.shared import cnn_kernels, mlx_wrap
 from fastforks.shared.cnn_kernels import conv_ep
 
 from .net.loftr import BasicBlock, LoFTR, ResNetFPN_8_2
+from .params import DIVISOR, GRAY, Params, resized_size
 
 if TYPE_CHECKING:
     from fastforks.matching._runner import Context
-
-GRAY = (0.299, 0.587, 0.114)  # fixed: OpenCV's RGB -> gray weights (upstream reads the images with cv2 as grayscale)
-DIVISOR = 8  # fixed: the coarse stride (upstream `df`)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant parameters and load options."""
-
-    temp_bug_fix: bool  # the position encoding the weights were trained with (upstream issue #41)
-    border_rm: int  # coarse cells removed at the border (upstream eval configs: outdoor 2, indoor 0)
-    threshold: float  # coarse dual-softmax confidence (upstream 0.2)
-    long_side: int  # longest side the images are matched at; 0 = the input size
-
-
-def resized_size(h: int, w: int, long_side: int) -> tuple[int, int]:
-    """Upstream `get_resized_wh` (longest side `long_side`, rounded) + `get_divisible_wh` (multiples of 8, cut down)."""
-    if long_side > 0:
-        s = long_side / max(h, w)
-        h, w = round(h * s), round(w * s)
-    return h // DIVISOR * DIVISOR, w // DIVISOR * DIVISOR
 
 
 class Matcher(nn.Module):
@@ -185,44 +164,9 @@ class Kernels(Portable):
         override(self.net.loftr, _coarse_matches, "coarse_matches")
 
 
-class _MlxPortable(Runner):
-    """Apple MLX: the whole matcher written in MLX operations (`mlx_net`), fine matching included."""
-
-    dtypes = ("float32", "float16")
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """Copy the weights to MLX."""
-        super().__init__(ctx)
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        sd = ctx.state_dict(0, key="state_dict", strip="matcher.")
-        self.net = mlx_net.MlxLoFTR(mlx_net.prepare(sd), ctx.params, mlx_wrap.run_dtype(ctx))
-
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
-        """The matched points of both images, their index pairs and confidences (CPU tensors)."""
-        from fastforks._core.mlx import to_mx  # noqa: PLC0415 - imports mlx
-
-        for image in (image1, image2):
-            h, w = image.shape[-2:]
-            rh, rw = resized_size(h, w, self.ctx.params.long_side)
-            if min(rh, rw) < DIVISOR * 2:
-                msg = f"image of {w} x {h} px is too small for LoFTR (matched at {rw} x {rh}; at least 16 px per side)"
-                raise ValueError(msg)
-        k1, k2, scores = self.net(to_mx(image1.float()), to_mx(image2.float()))
-        idx = torch.arange(len(scores))
-        return {
-            "keypoints1": torch.from_numpy(k1),
-            "keypoints2": torch.from_numpy(k2),
-            "pairs": torch.stack([idx, idx], -1),
-            "scores": torch.from_numpy(scores),
-        }
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=()),
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {

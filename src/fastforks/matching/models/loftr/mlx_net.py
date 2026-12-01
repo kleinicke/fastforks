@@ -31,21 +31,24 @@ similarities, the dual-softmax and the outputs.
 
 from __future__ import annotations
 
+import math
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
 
-from fastforks._core.mlx import metal_kernel, mx, to_mx
+from fastforks._core.mlx import metal_kernel, mx
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc
-
-from .net.loftr import sine_encoding
 
 if TYPE_CHECKING:
     import torch
 
-    from .model import Params
+    from .params import Params
 
-__all__ = ["MlxLoFTR", "prepare"]
+__all__ = ["LAYOUT", "SOURCES", "MlxLoFTR", "prepare"]
+
+LAYOUT = "loftr-params-v1"  # the cache file: `prepare`'s float32 arrays
+SOURCES = (Path(__file__),)
 
 
 GRAY = (0.299, 0.587, 0.114)  # fixed: as `model.GRAY`
@@ -123,6 +126,22 @@ def prepare(sd: dict[str, torch.Tensor]) -> dict[str, mx.array]:
         else:
             p[key] = v
     return {k: mx.array(np.ascontiguousarray(v, dtype=np.float32)) for k, v in p.items()}
+
+
+def sine_encoding(d_model: int, h: int, w: int, *, temp_bug_fix: bool) -> np.ndarray:
+    """Upstream `PositionEncodingSine.pe[:, :h, :w]` as `[d_model, h, w]` float32 (`net.loftr.sine_encoding`, NumPy).
+
+    `temp_bug_fix=False`: the released outdoor model's buggy frequencies (upstream issue #41).
+    """
+    y = np.cumsum(np.ones((h, w)), 0)  # float64: the encoding to float32 rounding (a libm's float32 sin / exp differ)
+    x = np.cumsum(np.ones((h, w)), 1)
+    i = np.arange(0, d_model // 2, 2, dtype=np.float64)
+    k = -math.log(10000.0) / (d_model // 2) if temp_bug_fix else -math.log(10000.0) / d_model // 2
+    div = np.exp(i * k)[:, None, None]
+    pe = np.zeros((d_model, h, w), np.float32)
+    pe[0::4], pe[1::4] = np.sin(x * div), np.cos(x * div)
+    pe[2::4], pe[3::4] = np.sin(y * div), np.cos(y * div)
+    return pe
 
 
 _WINDOW_ATTENTION = metal_kernel(
@@ -412,8 +431,8 @@ class MlxLoFTR:
     def _tokens(self, coarse: mx.array) -> mx.array:
         """`LoFTR.coarse`'s input: the coarse map `[h, w, C]` plus the position encoding, `[h * w, C]`."""
         h, w, c = coarse.shape
-        pe = sine_encoding(c, h, w, temp_bug_fix=self.params.temp_bug_fix, device="cpu")  # ty: ignore[invalid-argument-type]
-        tokens = coarse.astype(mx.float32) + to_mx(pe[0].permute(1, 2, 0))
+        pe = sine_encoding(c, h, w, temp_bug_fix=self.params.temp_bug_fix)
+        tokens = coarse.astype(mx.float32) + mx.array(pe.transpose(1, 2, 0))
         return tokens.astype(self.dt_coarse).reshape(h * w, c)
 
     def _inside(self, h: int, w: int) -> np.ndarray:

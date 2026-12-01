@@ -15,22 +15,30 @@ import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
+from fastforks.shared.mlx_port import tensor
 
 if TYPE_CHECKING:
     from .net.lightglue import LightGlue
 
-__all__ = ["Features", "MlxLightGlue"]
+__all__ = ["Features", "MlxLightGlue", "resize_long"]
 
 Features = tuple[np.ndarray, mx.array, np.ndarray]
 """One image: keypoints `[N, 2]` in pixels, descriptors `[N, D]` on MLX, the image's `(width, height)`."""
+
+
+def _f32(t: Any, values: Any, *, transpose: bool = False) -> mx.array:  # noqa: ANN401 - torch tensor, its NumPy values
+    """The float32 MLX array of a weight read from the conversion cache (`values()`: its NumPy array, on a miss)."""
+    shape = tuple(int(n) for n in t.shape)
+    stand = np.broadcast_to(np.zeros((), np.float32), shape[::-1] if transpose else shape)
+    return tensor(stand, mx.float32, lambda: mx.array(values()))
 
 
 class _Linear:
     """`nn.Linear` with its weight transposed once."""
 
     def __init__(self, layer: Any) -> None:  # noqa: ANN401 - torch modules of the vendored net
-        self.w = mx.array(layer.weight.detach().float().numpy().T.copy())
-        self.b = None if layer.bias is None else mx.array(layer.bias.detach().float().numpy())
+        self.w = _f32(layer.weight, lambda: layer.weight.detach().float().numpy().T.copy(), transpose=True)  # noqa: PLW0108
+        self.b = None if layer.bias is None else _f32(layer.bias, lambda: layer.bias.detach().float().numpy())
 
     def __call__(self, x: mx.array) -> mx.array:
         y = x @ self.w
@@ -42,11 +50,9 @@ class _Ffn:
 
     def __init__(self, ffn: Any) -> None:  # noqa: ANN401 - torch modules of the vendored net
         self.fc1, self.fc2 = _Linear(ffn[0]), _Linear(ffn[3])
-        self.g, self.b, self.eps = (
-            mx.array(ffn[1].weight.detach().numpy()),
-            mx.array(ffn[1].bias.detach().numpy()),
-            float(ffn[1].eps),
-        )
+        self.g = _f32(ffn[1].weight, lambda: ffn[1].weight.detach().numpy())
+        self.b = _f32(ffn[1].bias, lambda: ffn[1].bias.detach().numpy())
+        self.eps = float(ffn[1].eps)
 
     def __call__(self, x: mx.array, message: mx.array) -> mx.array:
         y = auto_layer_norm(self.fc1(mx.concatenate([x, message], axis=-1)), self.g, self.b, self.eps)
@@ -127,7 +133,8 @@ class MlxLightGlue:
         self.matchability = [_Linear(a.matchability) for a in assignment]
         self.final_proj = [_Linear(a.final_proj) for a in assignment]
         self.token = [_Linear(t.token[0]) for t in confidence]
-        self.thresholds = [float(t) for t in thresholds]
+        values = _f32(thresholds, lambda: thresholds.detach().float().numpy())
+        self.thresholds = [float(v) for v in np.asarray(values).reshape(-1)]
 
     def _encoding(self, kpts: np.ndarray, size: np.ndarray) -> mx.array:
         """`normalize_keypoints` and the Fourier encoding: `[2, 1, N, d]` (cos, sin; per head the same)."""
@@ -199,3 +206,38 @@ class MlxLightGlue:
         m0, m1, best = np.asarray(m0).astype(np.int64), np.asarray(m1), np.asarray(best)
         valid = np.flatnonzero((m1[m0] == np.arange(len(m0))) & (best > self.conf.filter_threshold))
         return np.stack([inds[0][valid], inds[1][m0[valid]]], axis=-1), best[valid]
+
+
+def _blur_matrix(n: int, f: float) -> np.ndarray:
+    """Kornia's antialiasing Gaussian (reflect borders) along one axis of `n` samples, as an `[n, n]` matrix."""
+    sigma = max((f - 1.0) / 2.0, 0.001)
+    k = int(max(4.0 * sigma, 3))
+    k += 1 - k % 2
+    t = np.arange(k, dtype=np.float32) - k // 2
+    g = np.exp(-(t**2) / (2 * np.float32(sigma) ** 2)).astype(np.float32)
+    g /= g.sum()
+    m = np.zeros((n, n), np.float32)
+    for i in range(n):
+        for j in range(k):
+            src = i + j - k // 2  # `F.pad(mode="reflect")`
+            if src < 0:
+                src = -src
+            if src > n - 1:
+                src = 2 * (n - 1) - src
+            m[i, src] += g[j]
+    return m
+
+
+def resize_long(image: mx.array, long_side: int) -> mx.array:
+    """`resize.resize_long` (kornia's long-side resize, antialiased) of an MLX `[1, C, H, W]` image."""
+    from fastforks.kernels.graph_mlx.ops import bilinear_nhwc  # noqa: PLC0415 - circular-free: ops is a leaf
+
+    h, w = image.shape[-2:]
+    ratio = w / h
+    size = (long_side, int(long_side * ratio)) if ratio < 1.0 else (int(long_side / ratio), long_side)
+    factors = (h / size[0], w / size[1])
+    if max(factors) > 1:
+        image = mx.matmul(image, mx.array(_blur_matrix(w, factors[1]).T))
+        image = mx.matmul(mx.array(_blur_matrix(h, factors[0])), image)
+    x = bilinear_nhwc(image.transpose(0, 2, 3, 1), size, (h / size[0], w / size[1]), align=False)
+    return x.transpose(0, 3, 1, 2)
