@@ -8,9 +8,16 @@ loop and the upsampling; its `MlxIgevUpdate` adds the context encoder with its `
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from fastforks.shared.igev_blocks import mlx_blocks as bl
+from fastforks.shared.igev_blocks import mlx_stereo
 from fastforks.shared.igev_blocks.mlx_stereo import MlxIgevUpdate
 
-__all__ = ["MlxIGEV"]
+__all__ = ["LAYOUT", "SOURCES", "MlxIGEV"]
+
+LAYOUT = "igev_stereo-v1"  # bump on any change of the converted arrays (names, shapes, folds)
+SOURCES = (Path(__file__), Path(bl.__file__), Path(mlx_stereo.__file__))
 
 
 class MlxIGEV(MlxIgevUpdate):

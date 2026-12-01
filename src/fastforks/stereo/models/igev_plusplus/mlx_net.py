@@ -8,6 +8,7 @@ time), the per-pixel selective weights that blend their lookups, and the IGEV co
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, cast
 
 import numpy as np
@@ -15,9 +16,13 @@ import numpy as np
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx.ops import gwc_volume, linear_sample
 from fastforks.shared.igev_blocks import mlx_blocks as bl
+from fastforks.shared.igev_blocks import mlx_stereo
 from fastforks.shared.igev_blocks.mlx_stereo import GROUPS, MlxIgevBase
 
-__all__ = ["MlxIGEVPlusPlus"]
+__all__ = ["LAYOUT", "SOURCES", "MlxIGEVPlusPlus"]
+
+LAYOUT = "igev_plusplus-v2"  # bump on any change of the converted arrays (names, shapes, folds)
+SOURCES = (Path(__file__), Path(bl.__file__), Path(mlx_stereo.__file__))
 
 CONTEXT = 6  # constants of the three GRU levels: [cz | cr], cq each
 
@@ -52,10 +57,11 @@ class MlxIGEVPlusPlus(MlxIgevBase):
 
     @staticmethod
     def _patch(w: bl.Weights, m: Any) -> bl.Conv:  # noqa: ANN401 - `nn.Conv3d` (k, 1, 1), stride (k, 1, 1)
-        k = int(m.kernel_size[0])
-        weight = m.weight.detach().float().numpy().transpose(0, 2, 3, 4, 1)
-        bias = w.a(np.zeros(weight.shape[0], np.float32))
-        return cast("bl.Conv", (w.a(weight), bias, (k, 1, 1), 0))  # a tuple stride: `mx.conv3d` takes either
+        shape = tuple(int(n) for n in m.weight.shape)  # (O, I, k, 1, 1)
+        k = shape[2]
+        weight = w.t((shape[0], k, 1, 1, shape[1]), lambda: m.weight.detach().float().numpy().transpose(0, 2, 3, 4, 1))
+        bias = w.t((shape[0],), lambda: np.zeros(shape[0], np.float32))
+        return cast("bl.Conv", (weight, bias, (k, 1, 1), 0))  # a tuple stride: `mx.conv3d` takes either
 
     def _aggregate(self, i: int, vol: mx.array, feats: list[mx.array]) -> tuple[mx.array, mx.array]:
         """Range `i` of the full volume through its hourglass: (geometry volume, float32 disparity `[1, H, W, 1]`)."""

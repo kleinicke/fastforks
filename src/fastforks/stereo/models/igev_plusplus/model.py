@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import types
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from fastforks.kernels import cudnn_hacc
@@ -13,6 +12,7 @@ from fastforks.stereo._runner import Forward, Runner
 
 from .net.igev_stereo import IGEVStereo
 from .net.inference import fold_for_inference
+from .params import Params
 from .portable import forward_fast
 
 if TYPE_CHECKING:
@@ -21,16 +21,7 @@ if TYPE_CHECKING:
     from fastforks.stereo._runner import Context
 
 
-@dataclass(frozen=True)
-class Params:
-    """Architecture (card `[params]`) and load options (card `[options]`)."""
-
-    max_disp: int
-    iters: int
-    cuda_graphs: bool  # option: kernels replays CUDA graphs for small repeated shapes
-
-
-def _net(ctx: Context) -> IGEVStereo:
+def _skeleton(ctx: Context) -> IGEVStereo:
     md = ctx.params.max_disp
     args = types.SimpleNamespace(
         hidden_dims=[128] * 3,
@@ -49,9 +40,13 @@ def _net(ctx: Context) -> IGEVStereo:
         mixed_precision=False,  # the CUDA paths run in pure fp16 / fp32 weights instead of autocast
         precision_dtype="float32",
     )
-    net = IGEVStereo(args)
+    return IGEVStereo(args).eval()
+
+
+def _net(ctx: Context) -> IGEVStereo:
+    net = _skeleton(ctx)
     net.load_state_dict(ctx.state_dict())
-    return net.eval().to(ctx.device)
+    return net.to(ctx.device)
 
 
 class Portable(Runner):
@@ -143,35 +138,10 @@ class MetalKernels(Portable):
         patch_igev(self.net, FastGeoEncodingVolume, ConvGRU, stereo_metal.load(ctx.device))
 
 
-class _MlxPortable(Runner):
-    """The network in MLX operations (`mlx_net`: no exported graph, so no trace on a first call), one pair per call."""
-
-    batch = 1
-    dtypes = ("float32", "float16")
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the PyTorch network on the CPU and copy its weights to MLX."""
-        super().__init__(ctx)
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        self.net = mlx_net.MlxIGEVPlusPlus(_net(ctx), mlx_wrap.run_dtype(ctx), ctx.params.iters)
-
-    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Disparity of a padded pair."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {"disparity": to_torch(self.net(to_mx(left.float()), to_mx(right.float())))}
-
-
-_MLX = mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=512)
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": _MLX,
-    "kernels_mlx": _MLX,  # the same network: no separate kernels on MLX
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {

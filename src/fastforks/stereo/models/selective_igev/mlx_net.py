@@ -9,13 +9,18 @@ Each GRU's input starts with the constant context, so its share of the z / r / q
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from fastforks._core.mlx import mx
 from fastforks.shared.igev_blocks import mlx_blocks as bl
+from fastforks.shared.igev_blocks import mlx_stereo
 from fastforks.shared.igev_blocks.mlx_stereo import MlxIgevBase
 
-__all__ = ["MlxSelectiveIGEV"]
+__all__ = ["LAYOUT", "SOURCES", "MlxSelectiveIGEV"]
+
+LAYOUT = "selective_igev-v1"  # bump on any change of the converted arrays (names, shapes, folds)
+SOURCES = (Path(__file__), Path(bl.__file__), Path(mlx_stereo.__file__))
 
 PER_LEVEL = 5  # constants per GRU level: small [z | r], small q, large [z | r], large q, attention
 
