@@ -36,10 +36,11 @@ import numpy as np
 from fastforks._core.mlx import mx, to_mx, to_torch
 from fastforks.kernels.graph_mlx import ops
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
-from fastforks.shared import mlx_vit
+from fastforks.shared import mlx_port, mlx_vit
+from fastforks.shared.mlx_skeleton import Shape
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Callable, Iterator, Sequence
 
     import torch
 
@@ -55,8 +56,8 @@ _VALID = (0.01, 0.99)  # a proposal inside these bounds is valid (`gen_encoder_o
 _EPS = 1e-5  # torch's default: the decoder's and the two-stage LayerNorms, the query block's
 
 
-def _np(t: Any) -> np.ndarray:  # noqa: ANN401 - a torch tensor
-    return t.detach().double().numpy()
+def _np(t: Any) -> np.ndarray:  # noqa: ANN401 - a torch tensor, or a skeleton's `Shape`
+    return t if isinstance(t, np.ndarray) else t.detach().double().numpy()
 
 
 def _arrays(tree: object) -> Iterator[mx.array]:
@@ -98,18 +99,36 @@ def _heads(t: mx.array, heads: int) -> mx.array:
 
 
 class _Weights:
-    """The exported network's state, read as MLX arrays in the run dtype (Linear weights as `[in, out]`)."""
+    """The exported network's state, read as MLX arrays in the run dtype (Linear weights as `[in, out]`).
 
-    def __init__(self, net: torch.nn.Module, dtype: mx.Dtype) -> None:
-        self.sd, self.dtype = net.state_dict(), dtype
+    `net` is the PyTorch network, or its skeleton (`mlx_skeleton`: a conversion-cache hit): then `get` gives zeros
+    of the right shape and every array is the cached one (`mlx_port.tensor`), so no torch is imported.
+    """
+
+    def __init__(self, net: Any, dtype: mx.Dtype) -> None:  # noqa: ANN401 - a torch module or a `Node`
+        self.net, self.dtype = net, dtype
+        self.sd = net.state_dict() if hasattr(net, "state_dict") else None
 
     def get(self, k: str) -> np.ndarray:
-        return _np(self.sd[k])
+        if self.sd is not None:
+            return _np(self.sd[k])
+        node: Any = self.net
+        for part in k.split("."):
+            node = node[int(part)] if part.isdigit() else getattr(node, part)
+        return _np(node)
 
     def arr(self, v: np.ndarray, dtype: mx.Dtype | None = None) -> mx.array:
         """`v` in `dtype` (default: the run dtype), cast by NumPy: no float32 copy left in MLX's buffer cache."""
+        return self.lazy(v.shape, lambda: v, dtype)
+
+    def lazy(self, shape: tuple[int, ...], make: Callable[[], np.ndarray], dtype: mx.Dtype | None = None) -> mx.array:
+        """`make()` (called only when the array is not cached) in `dtype`, as an array of `shape`."""
         half = (dtype or self.dtype) == mx.float16
-        return mx.array(np.ascontiguousarray(v, dtype=np.float16 if half else np.float32))
+
+        def convert() -> mx.array:
+            return mx.array(np.ascontiguousarray(make(), dtype=np.float16 if half else np.float32))
+
+        return mlx_port.tensor(Shape(tuple(shape)), mx.float16 if half else mx.float32, convert)
 
     def lin(self, k: str) -> _Wb:
         return self.arr(self.get(k + ".weight").T), self.arr(self.get(k + ".bias"))
@@ -129,7 +148,7 @@ class _Weights:
 class MlxRFDETR:
     """The exported RF-DETR network (detection or Seg, one projector level) on MLX in `dtype`."""
 
-    def __init__(self, net: torch.nn.Module, dtype: str, mean: Sequence[float], std: Sequence[float]) -> None:
+    def __init__(self, net: Any, dtype: str, mean: Sequence[float], std: Sequence[float]) -> None:  # noqa: ANN401 - a torch module or a `Node`
         """Copy the weights of the exported PyTorch `net` (float32, CPU) and make the resolution's fixed tables."""
         self.dtype = getattr(mx, dtype)
         a: Any = net  # the vendored LWDETR
@@ -214,8 +233,6 @@ class MlxRFDETR:
 
     def _load_keypoints(self, a: Any, wq: _Weights) -> None:  # noqa: ANN401 - the vendored LWDETR
         """GroupPose keypoints: the initial keypoint queries (made once), the per-layer keypoint weights, the head."""
-        import torch  # noqa: PLC0415 - loaded with the PyTorch twin
-
         t, dec, layer = a.transformer, a.transformer.decoder, a.transformer.decoder.layers[0]
         if a.grouppose_keypoint_dim_downscale != 1 or layer.inter_instance_kp_attn or not layer.keypoint_cross_attn:
             msg = "MlxRFDETR: keypoints at full width, keypoint cross-attention, no inter-instance attention only"
@@ -225,13 +242,19 @@ class MlxRFDETR:
             raise NotImplementedError(msg)
         self.schema = [int(n) for n in a.num_keypoints_per_class]
         self.detection_classes = int(a.class_embed.out_features)
-        with torch.no_grad():  # the decoder's tgt is the learned query features: the initial queries are fixed
-            init = t.keypoint_query_initializer(a.query_feat.weight[: self.num_queries].float())
-        self.kp_init = wq.arr(_np(init))  # [Q, K, C]
         pos = _np(dec.keypoint_pos_embed)
         self.kp_pos = wq.arr(np.concatenate([np.zeros_like(pos[:1]), pos]))  # the instance token: no position
-        mask = dec.keypoint_class_mask.detach().cpu().numpy()
-        self.kp_mask = wq.arr(np.where(mask, -np.inf, 0.0)) if mask.any() else None  # blocks cross-class pairs
+
+        def initial() -> np.ndarray:  # the decoder's tgt is the learned query features: the initial queries are fixed
+            import torch  # noqa: PLC0415 - loaded with the PyTorch twin
+
+            with torch.no_grad():
+                return _np(t.keypoint_query_initializer(a.query_feat.weight[: self.num_queries].float()))
+
+        self.kp_init = wq.lazy((self.num_queries, *pos.shape), initial)  # [Q, K, C]
+        mask = dec.keypoint_class_mask
+        # blocks cross-class pairs (zeros when the classes share one: the mask is data, so it is always cached)
+        self.kp_mask = wq.lazy(tuple(mask.shape), lambda: np.where(_np(mask) > 0, -np.inf, 0.0))
         self.kp_heads, self.kp_ca_heads = layer.kp_inst_self_attn.num_heads, layer.kp_cross_attn.n_heads
         self.kp_points = layer.kp_cross_attn.n_points
         for i, p in enumerate(self.layers):

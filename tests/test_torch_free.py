@@ -57,6 +57,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "sapiens2-pose-0.4b@1",
         "yunet-n@1",
         "rtmo-t@1",
+        "rf-detr-keypoint-preview@1",
         "retinaface-mobilenet0.25@1",
         "retinaface-resnet50@1",
     ),

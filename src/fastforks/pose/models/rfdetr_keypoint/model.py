@@ -6,7 +6,6 @@ The background slot has no joints; only the person class is returned. No NMS or 
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import torch
@@ -20,21 +19,12 @@ from fastforks.pose._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.rfdetr.attention import pack_attention
-from fastforks.shared.rfdetr.build import Arch, export_path, network
+from fastforks.shared.rfdetr.build import export_path, network
+
+from .params import MEAN, PERSON, STD, Params
 
 if TYPE_CHECKING:
     from fastforks.pose._runner import Context
-
-MEAN = (0.485, 0.456, 0.406)  # fixed: upstream ImageNet RGB normalization
-STD = (0.229, 0.224, 0.225)  # fixed: upstream ImageNet RGB normalization
-PERSON = 1  # fixed: checkpoint schema [background, COCO person]
-
-
-@dataclass(frozen=True)
-class Params(Arch):
-    """Card architecture plus the public confidence threshold."""
-
-    score_threshold: float
 
 
 def _keypoint_delta(head: torch.nn.Module, x: torch.Tensor) -> torch.Tensor:
@@ -163,27 +153,9 @@ class Kernels(Portable):
         self.graphs.release()
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the network written in MLX operations (`fastforks.shared.rfdetr.mlx_net`)."""
-
-    module = Runner.module  # the network is MLX, not an exportable PyTorch module
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the PyTorch network (float32, CPU) and copy its weights to MLX."""
-        super().__init__(ctx)
-        from fastforks.shared.rfdetr import mlx_net  # noqa: PLC0415 - imports mlx
-
-        self.mlx = mlx_net.MlxRFDETR(self.net, mlx_wrap.run_dtype(ctx), MEAN, STD)
-        del self.net  # the PyTorch twin: only its weights were needed
-
-    def _raw(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        return self.mlx(image)  # float32 CPU tensors
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=()),
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}

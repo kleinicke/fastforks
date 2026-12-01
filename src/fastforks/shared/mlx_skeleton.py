@@ -172,7 +172,7 @@ def _is_tensor(o: object) -> bool:
     return hasattr(o, "shape") and hasattr(o, "dtype") and hasattr(o, "detach")
 
 
-def _freeze_value(o: Any, seen: set[int]) -> Any:  # noqa: ANN401, PLR0911 - one return per kind
+def _freeze_value(o: Any, seen: set[int]) -> Any:  # noqa: ANN401, C901, PLR0911 - one return per kind
     """JSON-able description of an attribute value (`{"$": kind, ...}` for what JSON cannot say)."""
     if isinstance(o, _SCALARS):
         return o
@@ -188,6 +188,8 @@ def _freeze_value(o: Any, seen: set[int]) -> Any:  # noqa: ANN401, PLR0911 - one
         return _freeze_module(o, seen)
     if isinstance(o, SimpleNamespace):  # a network's argument bag (`net.args`)
         return {"$": "node", "id": id(o), "attrs": {k: _freeze_value(v, seen) for k, v in vars(o).items()}}
+    if callable(getattr(o, "to_dict", None)):  # a library's config object (transformers' `PretrainedConfig`)
+        return {"$": "node", "id": id(o), "attrs": {k: _freeze_value(v, seen) for k, v in o.to_dict().items()}}
     if dataclasses.is_dataclass(o) and not isinstance(o, type):  # a module's config (`layer.cfg`)
         attrs = {f.name: _freeze_value(getattr(o, f.name), seen) for f in dataclasses.fields(o)}
         return {"$": "node", "id": id(o), "attrs": attrs}
