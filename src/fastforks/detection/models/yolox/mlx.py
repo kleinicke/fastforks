@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks.detection._cv2_host import cv2_linear_host
+from fastforks.detection._nms_host import batched_nms
 from fastforks.detection._runner import Runner
-from fastforks.pose._host import nms
 
 from .params import PAD, STRIDES, Params, fit
 
@@ -58,20 +58,6 @@ def decode(maps: tuple[np.ndarray, ...], grid: np.ndarray, strides: np.ndarray) 
     s = strides[:, None]
     centre, half = (box[..., :2] + grid) * s, np.exp(box[..., 2:4]) * s / 2
     return np.concatenate((centre - half, centre + half), -1), _sigmoid(box[..., 4]), _sigmoid(cls)
-
-
-def batched_nms(boxes: np.ndarray, scores: np.ndarray, labels: np.ndarray, iou: float) -> np.ndarray:
-    """Indices class-wise NMS keeps, best score first (torchvision's `batched_nms`)."""
-    order = np.argsort(-scores, kind="stable")
-    kept = []
-    for c in np.unique(labels):
-        sub = order[labels[order] == c]  # this class, best first
-        kept.append(sub[nms(boxes[sub], iou)])
-    # the positions in `order` of the kept boxes are `np.sort`ed: scores fall along them
-    keep = np.concatenate(kept) if kept else np.zeros(0, np.int64)
-    rank = np.empty(len(order), np.int64)
-    rank[order] = np.arange(len(order))
-    return keep[np.argsort(rank[keep], kind="stable")]
 
 
 class MlxPortable(Runner):

@@ -28,7 +28,6 @@ kept), captured when a shape comes a second time.
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -46,27 +45,13 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cspnext import Attention
 from fastforks.shared.cuda_graphs import GraphCache
 
-from .net import STRIDES, Arch, RTMDet, convert, decode, points
+from .net import RTMDet, convert, decode, points
+from .params import MEAN, PAD, STD, STRIDES, Params, fit
 
 if TYPE_CHECKING:
     from fastforks.detection._runner import Context
 
-MEAN = (123.675, 116.28, 103.53)  # fixed: reference data_preprocessor mean (RGB, 0..255)
-STD = (58.395, 57.12, 57.375)  # fixed: reference data_preprocessor std (RGB, 0..255)
-PAD = 114.0  # fixed: reference test pipeline `Pad(pad_val=dict(img=(114, 114, 114)))`
 SPLIT = 10000  # fixed: mmcv `batched_nms` `split_thr`: from this many boxes on, NMS runs in several calls
-
-
-@dataclass(frozen=True)
-class Params(Arch):
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    size: int  # square network input (the image is fitted into it)
-    nms_pre: int  # candidates per level that enter NMS
-    nms_iou: float  # NMS IoU threshold
-    score_threshold: float  # option: minimum class score
-    max_detections: int  # option: detections per image
-    cuda_graphs: bool  # option: kernels replays the network from a CUDA graph
 
 
 def classwise_nms(boxes: torch.Tensor, labels: torch.Tensor, scores: torch.Tensor, iou: float) -> torch.Tensor:
@@ -91,12 +76,6 @@ def classwise_nms(boxes: torch.Tensor, labels: torch.Tensor, scores: torch.Tenso
         n += k
     kept = torch.cat(keep).sort().values
     return kept[scores[kept].argsort(descending=True, stable=True)]
-
-
-def fit(h: int, w: int, size: int) -> tuple[int, int]:
-    """The resized `(height, width)` of an `h x w` image (mmcv `rescale_size`; at least one pixel per side)."""
-    s = size / max(h, w)
-    return max(int(h * s + 0.5), 1), max(int(w * s + 0.5), 1)
 
 
 def canvas(image: torch.Tensor, size: int) -> tuple[torch.Tensor, tuple[float, float]]:
@@ -260,38 +239,6 @@ class Kernels(Portable):
                 cache.release()
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the network written in MLX operations (`mlx_net`), canvases, decoding and NMS as portable."""
-
-    module = Runner.module  # the MLX network is not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the portable network's weights)."""
-        Runner.__init__(self, ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda net: mlx_net.MlxRTMDet(net, ctx.dtype),
-            real=lambda: _network(ctx),
-            skeleton=lambda: RTMDet(ctx.params),
-            sources=mlx_net.SOURCES,
-        )
-        self.net = None
-        self._tables(ctx)
-
-    def run(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
-        """The float32 NCHW head maps of a normalised float32 input."""
-        from fastforks._core.mlx import mx, to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        maps = self.mlx(to_mx(x.float().permute(0, 2, 3, 1)))
-        mx.eval(*maps)
-        return tuple(to_torch(m).permute(0, 3, 1, 2) for m in maps)
-
-
 def _network(ctx: Context) -> RTMDet:
     """The float32 CPU network with the checkpoint, its batch norms folded."""
     net = RTMDet(ctx.params)
@@ -318,7 +265,6 @@ def extra() -> dict[tuple[str, str], object]:
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}
