@@ -38,6 +38,9 @@ FIRST_REF_LEVEL = 2  # from this level on the init also sees the left features t
 REFINE_BLOCKS = 2  # residual blocks of a refinement stage per evaluated graph
 
 
+_LOOKAHEAD = 1  # stages queued before waiting on the oldest
+
+
 def lrelu(x: mx.array) -> mx.array:
     """LeakyReLU(0.2)."""
     return mx.maximum(x, SLOPE * x)
@@ -137,6 +140,7 @@ class MlxHitnet:
             for r in net.refine
         ]
         mx.eval(self._arrays())
+        self._pending: list[mx.array] = []
         self._fns: dict[str, Callable[..., mx.array]] = {}
 
     @staticmethod
@@ -315,7 +319,10 @@ class MlxHitnet:
         if compiled is None:
             compiled = self._fns[key] = mx.compile(fn)
         out = compiled(*args)
-        mx.eval(out)
+        mx.async_eval(out)
+        self._pending.append(out)
+        if len(self._pending) > _LOOKAHEAD:
+            mx.eval(self._pending.pop(0))
         return out
 
     def __call__(self, left: mx.array, right: mx.array) -> mx.array:
@@ -353,4 +360,5 @@ class MlxHitnet:
                 part = functools.partial(self._refine_blocks, r, lo, lo + REFINE_BLOCKS)
                 x = self._run(f"rb{r}.{lo}", part, x)
             hyp = self._run(f"rt{r}", functools.partial(self._refine_tail, r), x, hyp)
+        self._pending.clear()
         return hyp[:, :h, :w, 0]
