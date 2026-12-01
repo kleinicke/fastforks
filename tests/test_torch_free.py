@@ -29,6 +29,8 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "midas-dpt-beit-large-512@1",
         "zoedepth-nk@1",
         "metric3d-vit-large@1",
+        "pointdit-b-512@1",
+        "pointdit-l-512@1",
         "lingbot-depth@1",
         "lingbot-depth-dc@1",
         "prompt-depth-anything-s@1",
