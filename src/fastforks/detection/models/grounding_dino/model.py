@@ -17,15 +17,12 @@ each a box in image pixels.
 
 from __future__ import annotations
 
-import json
 import math
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 
@@ -42,23 +39,11 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.bert_tokenizer import BertTokenizer
 from fastforks.shared.seginfer import pretrained
 
+from .params import LONG, MEAN, SEPARATORS, SHORT, STD, Params, phrase_masks, target_size  # noqa: F401
+from .params import TEXT_CACHE as _TEXT_CACHE
+
 if TYPE_CHECKING:
     from fastforks.detection._runner import Context
-
-MEAN = (0.485, 0.456, 0.406)  # fixed: ImageNet normalisation (the image processor's)
-STD = (0.229, 0.224, 0.225)  # fixed: ImageNet normalisation
-SHORT, LONG = 800, 1333  # fixed: the image processor's shortest_edge / longest_edge
-SEPARATORS = ("[CLS]", "[SEP]", ".", "?")  # fixed: tokens that end a phrase (the model's SPECIAL_TOKENS)
-_TEXT_CACHE = 8  # fixed: cache policy, query lists whose text features are kept
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    arch: str  # transformers class
-    score_threshold: float
-    max_detections: int
 
 
 @dataclass(frozen=True)
@@ -70,33 +55,6 @@ class Text:
     attention: torch.Tensor  # [1, T, T] bool: tokens attend within their phrase (+ themselves)
     positions: torch.Tensor  # [1, T] int64: position ids restarting after each separator
     classes: torch.Tensor  # [C, T] float32: each class's tokens, rows sum to 1
-
-
-def target_size(h: int, w: int) -> tuple[int, int]:
-    """The processor's output size (`get_size_with_aspect_ratio(…, 800, 1333)`)."""
-    size, raw = SHORT, None
-    lo, hi = float(min(h, w)), float(max(h, w))
-    if hi / lo * size > LONG:
-        raw = LONG * lo / hi
-        size = round(raw)
-    if (h <= w and h == size) or (w <= h and w == size):
-        return h, w
-    if w < h:
-        return int((raw if raw is not None else size) * h / w), size
-    return size, int((raw if raw is not None else size) * w / h)
-
-
-def phrase_masks(ids: list[int], separators: set[int]) -> tuple[np.ndarray, np.ndarray]:
-    """`generate_masks_with_special_tokens_and_transfer_map` for one caption: attention `[T, T]`, position ids `[T]`."""
-    t = len(ids)
-    idx = np.arange(t)
-    special = np.array([i in separators for i in ids], dtype=bool)
-    prev = np.maximum.accumulate(np.where(special, idx, -1))
-    nxt = np.minimum.accumulate(np.where(special, idx, t)[::-1])[::-1]
-    valid = (nxt != 0) & (nxt != t - 1) & (nxt != t)
-    att = ((nxt[:, None] == nxt[None, :]) & valid[None, :]) | np.eye(t, dtype=bool)
-    pos = np.maximum(np.where(valid, idx - prev - 1, 0), 0).astype(np.int64)
-    return att, pos
 
 
 def _msda(value, shapes, shapes_list, start, loc, weights, step):  # noqa: ANN001, ANN202, ARG001, PLR0913, PLR0917 - transformers' signature
@@ -416,99 +374,9 @@ class Kernels(Portable):
                 mod.forward = msda.sample
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the network written in MLX operations (`mlx_net`), pre / post-processing in MLX / numpy.
-
-    The network is built from the checkpoint's tensors, not transformers' module (a dict of meta tensors of the
-    safetensors header on a conversion-cache hit). The text features of the latest `_TEXT_CACHE` query lists are kept.
-    """
-
-    module = Runner.module  # the MLX network is not exportable
-    # 1080 x 1920 e2e float16 tiny: 402 / 397 / 388 / 385 / 362 ms at a 0 / 128 / 256 / 512 / 1024 MB cache
-    # (base 582 / 580 / 569 / 573 / 543, float32 tiny 494 / 496 / 482 / 468 / 458); 1024 holds a GB for 6 %
-    CACHE_MB: ClassVar[dict[str, int]] = {"*": 512}
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        Runner.__init__(self, ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        paths = ctx.weights()
-        config = json.loads(Path(paths[0]).read_text())
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda sd: mlx_net.network(sd, config, ctx.dtype),
-            real=lambda: ctx.state_dict(1, strip=""),
-            skeleton=lambda: mlx_port.header_skeleton(paths[1]),
-            sources=mlx_net.SOURCES,
-        )
-        self.net = None
-        self.tokenizer = BertTokenizer(paths[2])
-        self.separators = {self.tokenizer.vocab[s] for s in SEPARATORS}
-        self.max_len = int(config.get("max_text_len", 256))
-        self.default = tuple(label_set(ctx.variant.output_info["label_set"]))
-        self._text: OrderedDict[tuple[str, ...], Any] = OrderedDict()
-        self._lock = threading.Lock()
-        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
-            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
-
-            request_cache(self, mb)
-
-    def queries(self, names: tuple[str, ...]) -> Any:  # noqa: ANN401 - mlx_net.Text and a numpy map
-        """`(mlx_net.Text, classes [C, T] float32 numpy)` of `names` (cached for the `_TEXT_CACHE` latest lists)."""
-        with self._lock:
-            hit = self._text.get(names)
-            if hit is not None:
-                self._text.move_to_end(names)
-                return hit
-        ids, classes = self.caption(names)
-        att, pos = phrase_masks(ids, self.separators)
-        q = (self.mlx.text(np.asarray(ids, np.int64), att, pos), classes.numpy())
-        with self._lock:
-            q = self._text.setdefault(names, q)
-            self._text.move_to_end(names)
-            while len(self._text) > _TEXT_CACHE:
-                self._text.popitem(last=False)
-        return q
-
-    def image(self, x: Any, text: Any) -> tuple[Any, Any]:  # noqa: ANN401  # ty: ignore[invalid-method-override] - MLX in and out
-        """Normalised NHWC input (MLX) + text features -> token logits `[Q, T]` and boxes `[Q, 4]` (float32, MLX)."""
-        return self.mlx.image(x, text)
-
-    @host
-    def __call__(
-        self, image: torch.Tensor, score_threshold: float, text: tuple[str, ...] | None = None
-    ) -> dict[str, torch.Tensor]:
-        """Detections of `text` (default: the card's label set) in one image."""
-        from fastforks._core.mlx import to_mx  # noqa: PLC0415 - imports mlx
-
-        t, classes = self.queries(self.default if text is None else text)
-        h, w = image.shape[-2:]
-        logits, boxes = self.image(self.mlx.pixels(to_mx(image.float()), target_size(h, w)), t)
-        lg, bx = np.array(logits), np.array(boxes)
-        prob = (1 / (1 + np.exp(-lg))) @ classes.T  # [Q, C]
-        n = prob.shape[1]
-        k = min(self.ctx.params.max_detections, prob.size)
-        flat = np.argsort(-prob.reshape(-1), kind="stable")[:k]
-        scores = prob.reshape(-1)[flat]
-        keep = scores > score_threshold
-        scores, flat = scores[keep], flat[keep]
-        cx, cy, bw, bh = bx[flat // n].T
-        xyxy = np.stack((cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2), -1) * np.array([w, h, w, h], np.float32)
-        return {
-            "boxes": torch.from_numpy(xyxy.astype(np.float32).reshape(-1, 4)),
-            "scores": torch.from_numpy(scores.astype(np.float32)),
-            "labels": torch.from_numpy((flat % n).astype(np.int64)),
-        }
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("image",))}
