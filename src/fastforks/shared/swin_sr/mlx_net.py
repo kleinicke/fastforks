@@ -36,10 +36,15 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core import mlx as mlx_core
+from fastforks._core.lazy import lazy
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
-from fastforks.shared import mlx_graph as mg
 from fastforks.shared import mlx_port
+
+if TYPE_CHECKING:
+    from fastforks.shared import mlx_graph as mg
+else:
+    mg = lazy("fastforks.shared.mlx_graph")  # the translator imports torch: only the convolutions' dispatch needs it
 
 if TYPE_CHECKING:
     from collections.abc import Callable

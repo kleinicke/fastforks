@@ -1,14 +1,14 @@
 """`fastforks.shared.topdown`'s person crop in NumPy (the array runners: no torch).
 
 The same values as `crop_boxes`, `fixed` and `crop` there (module docstring of `shared.topdown`), computed in float32
-on the host; `dark_step` has no twin here yet.
+on the host, and `dark_step` with the DARK decoding built on it.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-from . import AB_BITS, PADDING, WARP_BITS
+from . import AB_BITS, DARK_BOUND, DARK_EPS, PADDING, WARP_BITS
 
 
 def crop_boxes(boxes: np.ndarray, height: int, width: int) -> tuple[np.ndarray, np.ndarray]:
@@ -50,3 +50,86 @@ def crop(image: np.ndarray, centre: np.ndarray, size: np.ndarray, height: int, w
             idx = row + np.clip(xx, 0, iw - 1).astype(np.int64)[:, None, :]  # [P, h, w]
             out += np.round(pixels[:, idx].astype(np.float32) * 255) * (wy * wx)
     return np.floor(out.transpose(1, 0, 2, 3) + 0.5)
+
+
+def dark_step(
+    dx: np.ndarray, dy: np.ndarray, dxx: np.ndarray, dyy: np.ndarray, dxy: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """`dark_step` of `fastforks.shared.topdown`: DARK's Newton step, each axis bounded to `DARK_BOUND` pixels."""
+    a, d = dxx + np.float32(DARK_EPS), dyy + np.float32(DARK_EPS)
+    det = a * d - dxy * dxy
+    ok = det != 0
+    safe = np.where(ok, det, 1)
+    ox = np.where(ok, (d * dx - dxy * dy) / safe, 0.0).clip(-DARK_BOUND, DARK_BOUND)
+    oy = np.where(ok, (a * dy - dxy * dx) / safe, 0.0).clip(-DARK_BOUND, DARK_BOUND)
+    return ox.astype(np.float32), oy.astype(np.float32)
+
+
+def blur(hm: np.ndarray, sigma: float, radius: int) -> np.ndarray:
+    """Scipy `gaussian_filter(sigma, radius=radius)` over the last two axes, `reflect` (half-sample) border."""
+    t = np.arange(-radius, radius + 1, dtype=np.float32)
+    k = np.exp(-0.5 * (t / np.float32(sigma)) ** 2)
+    k = (k / k.sum()).astype(np.float32)
+    for axis in (-1, -2):
+        n = hm.shape[axis]
+        i = np.arange(-radius, n + radius)
+        i = np.where(i < 0, -i - 1, np.where(i >= n, 2 * n - 1 - i, i))
+        x = np.take(hm, i, axis=axis)
+        x = np.lib.stride_tricks.sliding_window_view(x, 2 * radius + 1, axis=axis)
+        hm = (x * k).sum(-1)
+    return hm.astype(np.float32)
+
+
+def dark(hm: np.ndarray, sigma: float, radius: int, clip: tuple[float, float]) -> tuple[np.ndarray, np.ndarray]:
+    """(heatmap coordinates `[P, K, 2]` x, y after DARK, scores `[P, K]`) of float32 heatmaps `[P, K, h, w]`."""
+    w = hm.shape[-1]
+    flat = hm.reshape(*hm.shape[:2], -1)
+    idx = flat.argmax(-1)
+    score = np.take_along_axis(flat, idx[..., None], -1)[..., 0]
+    xi, yi = idx % w, idx // w
+    lg = np.log(blur(hm, sigma, radius).clip(*clip))
+    lg = np.pad(lg, ((0, 0), (0, 0), (1, 1), (1, 1)), mode="edge").reshape(*hm.shape[:2], -1)
+    wp = w + 2
+    c = (xi + 1) + (yi + 1) * wp
+
+    def at(dx: int, dy: int) -> np.ndarray:
+        return np.take_along_axis(lg, (c + dx + dy * wp)[..., None], -1)[..., 0]
+
+    i0 = at(0, 0)
+    gx, gy = 0.5 * (at(1, 0) - at(-1, 0)), 0.5 * (at(0, 1) - at(0, -1))
+    dxx = at(1, 0) - 2 * i0 + at(-1, 0)
+    dyy = at(0, 1) - 2 * i0 + at(0, -1)
+    dxy = 0.5 * (at(1, 1) - at(1, 0) - at(0, 1) + 2 * i0 - at(-1, 0) - at(0, -1) + at(-1, -1))
+    ox, oy = dark_step(gx, gy, dxx, dyy, dxy)
+    return np.stack([xi.astype(np.float32) - ox, yi.astype(np.float32) - oy], -1), score
+
+
+def unbiased_crop(image: np.ndarray, centre: np.ndarray, size: np.ndarray, height: int, width: int) -> np.ndarray:
+    """Crops `[P, 3, height, width]` in [0, 1] of `image` `[1, 3, H, W]`: bilinear on the unbiased grid, 0 outside.
+
+    Output pixel `(u, v)` samples `centre - size / 2 + (u, v) * size / (out - 1)` (Huang et al.'s unbiased warp).
+    """
+    ih, iw = image.shape[-2:]
+    x = (
+        centre[:, 0, None]
+        - size[:, 0, None] * 0.5
+        + np.arange(width, dtype=np.float32) / (width - 1) * size[:, 0, None]
+    ).astype(np.float32)
+    y = (
+        centre[:, 1, None]
+        - size[:, 1, None] * 0.5
+        + np.arange(height, dtype=np.float32) / (height - 1) * size[:, 1, None]
+    ).astype(np.float32)
+    inside = ((x >= 0) & (x <= iw - 1))[:, None, :] & ((y >= 0) & (y <= ih - 1))[:, :, None]
+    x, y = x.clip(0, iw - 1), y.clip(0, ih - 1)
+    x0, y0 = np.floor(x), np.floor(y)
+    fx, fy = x - x0, y - y0
+    x1, y1 = np.minimum(x0 + 1, iw - 1), np.minimum(y0 + 1, ih - 1)
+    pixels = image[0].reshape(3, -1).astype(np.float32)
+    out = np.zeros((3, centre.shape[0], height, width), dtype=np.float32)
+    for yy, ty in ((y0, 1 - fy), (y1, fy)):
+        row = yy.astype(np.int64)[:, :, None] * iw
+        for xx, tx in ((x0, 1 - fx), (x1, fx)):
+            idx = row + xx.astype(np.int64)[:, None, :]
+            out += pixels[:, idx] * (ty[:, :, None] * tx[:, None, :])
+    return out.transpose(1, 0, 2, 3) * inside[:, None]

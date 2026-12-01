@@ -190,5 +190,5 @@ Pose has an array path now: `pose._runner.HostTopDown` (NumPy crops from `shared
 person batching), the API takes and returns arrays, and `rtmpose` is the pilot (`rtmpose/mlx.py`, `params.py`;
 `cspnext` dispatches on `mlx_skeleton.class_name`, which a thawed skeleton keeps).
 
-Not done: the other pose families (hrnet, retinaface, rtmo, sapiens2_pose, vitpose, yunet, rfdetr_keypoint;
+`hrnet` and `vitpose` follow (`shared/swin_sr` imports torch lazily). Not done: the other pose families (retinaface, rtmo, sapiens2_pose, yunet, rfdetr_keypoint;
 `mediapipe_face` / `hand`: `shared/tflite` imports torch to parse the bundle), the dense `match_pairs` helpers, and every first converting load.

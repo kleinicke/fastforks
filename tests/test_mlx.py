@@ -2742,7 +2742,8 @@ def test_mlx_vitpose_matches_torch(decoder):
     from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
     from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD  # noqa: PLC0415
     from fastforks.pose.models.vitpose import mlx_net  # noqa: PLC0415
-    from fastforks.pose.models.vitpose.net import Arch, ViTPose  # noqa: PLC0415
+    from fastforks.pose.models.vitpose.net import ViTPose  # noqa: PLC0415
+    from fastforks.pose.models.vitpose.params import Arch  # noqa: PLC0415  # noqa: PLC0415
 
     a = Arch(dim=64, depth=2, heads=2, part=0, experts=0, decoder=decoder, keypoints=5, height=64, width=48)
     net = _randomise(ViTPose(a))
@@ -2761,7 +2762,7 @@ def test_mlx_hrnet_matches_torch():
         pytest.skip("needs Apple Metal")
     from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
     from fastforks.pose.models.hrnet import mlx_net  # noqa: PLC0415
-    from fastforks.pose.models.hrnet.net import HRNet
+    from fastforks.pose.models.hrnet.net import HRNet  # noqa: PLC0415
     from fastforks.pose.models.hrnet.params import Arch  # noqa: PLC0415
 
     net = _randomise(HRNet(Arch(channels=8, keypoints=5, height=128, width=96)))

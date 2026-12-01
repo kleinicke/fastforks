@@ -12,39 +12,21 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
+from .params import EPS, PATCH, PATCH_PAD, UPSAMPLE, Arch
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-PATCH = 16  # fixed: architecture (patch size)
-PATCH_PAD = 2  # fixed: architecture (the reference's patch conv padding)
-EPS = 1e-12  # fixed: architecture (LayerNorm eps of the reference config)
 MLP_RATIO = 4  # fixed: architecture
 DECONV = 256  # fixed: architecture (classic decoder width)
 BN_EPS = 1e-5  # fixed: architecture (torch BatchNorm2d default, as the reference)
-UPSAMPLE = 4  # fixed: architecture (simple decoder scale factor)
 COCO_EXPERT = 0  # fixed: checkpoint layout (dataset index of COCO in ViTPose++)
-
-
-@dataclass(frozen=True)
-class Arch:
-    """Card `[params]` + variant `params`."""
-
-    dim: int  # hidden size
-    depth: int  # blocks
-    heads: int  # attention heads
-    part: int  # ViTPose++: expert channels of the MoE MLP (0: plain MLP)
-    experts: int  # ViTPose++: experts (training datasets); 0 for plain ViTPose
-    decoder: str  # "classic" | "simple"
-    keypoints: int  # heatmap channels
-    height: int  # network input height
-    width: int  # network input width
 
 
 class Block(nn.Module):

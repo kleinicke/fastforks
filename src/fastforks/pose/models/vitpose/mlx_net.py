@@ -22,10 +22,10 @@ from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_seg, mlx_vit
 from fastforks.shared.swin_sr import mlx_net as swin
 
-from . import net as tnet
+from . import params as tnet
 
 LAYOUT = "vitpose-v2"
-SOURCES = (Path(__file__), Path(tnet.__file__), Path(mlx_vit.__file__), Path(swin.__file__))
+SOURCES = (Path(__file__), Path(__file__).with_name("net.py"), Path(mlx_vit.__file__), Path(swin.__file__))
 
 
 def _np(t: Any) -> Any:

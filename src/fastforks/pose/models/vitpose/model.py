@@ -20,8 +20,7 @@ another keypoint's heatmap); here they keep their argmax: the score says they we
 from __future__ import annotations
 
 from contextlib import nullcontext
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
@@ -38,28 +37,17 @@ from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.topdown import dark_step
 
-from .net import EPS, PATCH, PATCH_PAD, Arch, Block, ViTPose, convert
+from .net import Block, ViTPose, convert
+from .params import CLIP, EPS, PADDING, PATCH, PATCH_PAD, RADIUS, SIGMA, Arch, Params
 
 if TYPE_CHECKING:
     from fastforks.pose._runner import Context
 
-PADDING = 1.25  # fixed: reference crop padding (box_to_center_and_scale)
-SIGMA = 0.8  # fixed: reference DARK blur sigma
 UPSAMPLE_OUT = 4  # fixed: architecture (heatmaps at 1/4 of the network input)
-RADIUS = 5  # fixed: reference DARK blur radius (kernel 11)
-CLIP = (0.001, 50.0)  # fixed: reference DARK clip before the log
 GELU = 5  # fixed: fused-GEMM epilogue code of the exact (erf) GELU (`fastforks._optimize.transformer`)
 _MAPPED_CHECKPOINTS = frozenset(("vitpose-plus-large@1", "vitpose-plus-huge@1"))
 # kernels: people per call padded to the next of these, so a CUDA graph per bucket serves every count up to the last
 # (the calls are launch bound there: 192 tokens per person); more people run eagerly in one batch
-
-
-@dataclass(frozen=True)
-class Params(Arch):
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    fp32_accumulate: bool  # kernels: every GEMM through cuBLAS with fp32 accumulation (option)
-    stream: bool = False
 
 
 def crop_boxes(boxes: torch.Tensor, height: int, width: int) -> tuple[torch.Tensor, torch.Tensor]:
@@ -359,45 +347,10 @@ def _network(ctx: Context) -> ViTPose:
     return net.eval()
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the network written in MLX operations (`mlx_net`), crops and DARK decoding as portable."""
-
-    module = Runner.module  # the MLX network is not exportable
-    CACHE_MB: ClassVar[dict[str, int]] = {}  # the buffer cache this mode asks for, by variant ('*': all)
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        Runner.__init__(self, ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda net: mlx_net.network(net, ctx.dtype),
-            real=lambda: _network(ctx),
-            skeleton=lambda: _skeleton(ctx.params),
-            sources=mlx_net.SOURCES,
-        )
-        self.net = None
-        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
-            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
-
-            request_cache(self, mb)
-
-    def heatmaps(self, crops: torch.Tensor) -> torch.Tensor:
-        """float32 heatmaps `[P, K, h / 4, w / 4]` of crops `[P, 3, h, w]` in [0, 1]."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return to_torch(self.mlx(to_mx(crops.float())))
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": _MlxPortable,
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}
