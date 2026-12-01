@@ -24,7 +24,15 @@ from fastforks._core import registry
 
 # task -> refs (with a golden) whose every MLX runner computes on NumPy arrays: a warm MLX run imports no torch
 TORCH_FREE: dict[str, tuple[str, ...]] = {
-    "depth": ("depth-anything-v2-s@1",),
+    "depth": (
+        "depth-anything-v2-s@1",
+        "midas-dpt-beit-large-512@1",
+        "depthfm-v1@1",
+        "lotus-normal-d-v1-1@1",
+        "marigold-depth-v1-1@1",
+        "marigold-normals-lcm-v0-1@1",
+        "stablenormal-turbo@1",
+    ),
     "ocr": (
         "parseq@1",
         "parseq-tiny@1",
