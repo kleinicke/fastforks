@@ -207,3 +207,10 @@ person batching), the API takes and returns arrays, and `rtmpose` is the pilot (
 - Tracking: `TrackingResult`, the `frames(t)` callable and the queries are torch tensors through the whole API layer
   (`tracking/_api.py`), so an array runner there changes the public result type. Needs a design decision first.
 
+
+## Status 2026-12-01: what is left
+
+Every task whose API takes images or arrays has torch-free MLX runners in `TORCH_FREE` except: `multiview`, `volume`,
+`tracking` and `promptable_segmentation` (results or inputs are torch-typed: Gaussians, meshes, masks as tensors,
+video state; `totalsegmentator` is still in development) and the families listed under "Not done" above. These are
+deliberately left on torch: they interoperate with torch objects, so a torch-free path would save little.
