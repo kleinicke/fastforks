@@ -16,10 +16,10 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from fastforks._core.mlx import mx, to_mx, to_torch
+from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
-from fastforks.shared import mlx_conv as mc
-from fastforks.shared import tflite as tf
+from fastforks.shared import mlx_bilinear
+from fastforks.shared import tflite_parse as tf
 
 if TYPE_CHECKING:
     import torch
@@ -86,10 +86,18 @@ class MlxTfliteNet:
             self._cast[tid, dtype] = self.consts[tid].astype(dtype)
         return self._cast[tid, dtype]
 
+    def arrays(self, x: np.ndarray) -> tuple[np.ndarray, ...]:
+        """Run the graph on `x` `[B, C, H, W]`; the outputs as float32 NumPy arrays (4-D ones `[B, C, H, W]`)."""
+        xm = mx.array(np.ascontiguousarray(x, np.float32)).transpose(0, 2, 3, 1).astype(self.dtype)
+        outs = [o.transpose(0, 3, 1, 2) if o.ndim == 4 else o for o in self._run(xm)]
+        mx.eval(outs)
+        return tuple(np.array(o, copy=False).astype(np.float32) for o in outs)
+
     def __call__(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """Run the graph on `x` `[B, C, H, W]` (any float CPU tensor); the outputs as float32 CPU tensors."""
-        outs = self._run(to_mx(x.float()).transpose(0, 2, 3, 1).astype(self.dtype))
-        return tuple(to_torch(o.transpose(0, 3, 1, 2) if o.ndim == 4 else o) for o in outs)
+        import torch  # noqa: PLC0415 - the torch API only
+
+        return tuple(torch.from_numpy(o) for o in self.arrays(x.float().numpy()))
 
     def _forward(self, x: mx.array) -> tuple[mx.array, ...]:
         g = self.graph
@@ -175,7 +183,8 @@ class MlxTfliteNet:
         if c == tf.RESIZE_BILINEAR:
             assert o is not None  # noqa: S101
             size = self.ints[ins[1]]
-            return mc.resize(env[ins[0]].astype(dtype), (size[0], size[1]), align_corners=bool(o.scalar(2, "b")))
+            align = bool(o.scalar(2, "b"))
+            return mlx_bilinear.resize(env[ins[0]].astype(dtype), (size[0], size[1]), align_corners=align)
         if c == tf.MEAN:
             return (
                 env[ins[0]]

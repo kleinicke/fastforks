@@ -60,6 +60,8 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "rf-detr-keypoint-preview@1",
         "retinaface-mobilenet0.25@1",
         "retinaface-resnet50@1",
+        "mediapipe-face-landmarker@1",
+        "mediapipe-hand-landmarker@1",
     ),
     "matting": ("u2net@1", "isnet@1", "ben2@1", "birefnet@1", "inspyrenet@1", "vitmatte-s@1"),
     "stereo": (
