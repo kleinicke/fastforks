@@ -1215,6 +1215,38 @@ def hitnet_refine_sad(d: mx.array, fl: mx.array, fr: mx.array, out: mx.Dtype = m
     )[0]  # fmt: skip
 
 
+_HIT_UP = metal_kernel(
+    name="graph_hitnet_upsample",
+    input_names=["hyp", "k"],
+    output_names=["out"],
+    source="""
+        // one thread per output element (k: dmul, coef): hyp fp32 NHWC [N, H, W, C] -> [N, 2H, 2W, C]. Channel 0 is the
+        // the child, k[0] d + k[1] (+-dx +- dy) (the sign by the child's column / row); the rest repeats the parent.
+        uint c = thread_position_in_grid.x, ox = thread_position_in_grid.y, oyn = thread_position_in_grid.z;
+        if (c >= C || ox >= 2 * W) return;
+        uint n = oyn / (2 * H), oy = oyn % (2 * H);
+        const device float* p = hyp + ((size_t(n) * H + oy / 2) * W + ox / 2) * C;
+        float v = p[c];
+        if (c == 0) {
+            float sx = (ox & 1) ? 1.0f : -1.0f, sy = (oy & 1) ? 1.0f : -1.0f;
+            v = k[0] * p[0] + k[1] * (sx * p[1] + sy * p[2]);
+        }
+        out[((size_t(n) * 2 * H + oy) * 2 * W + ox) * C + c] = v;
+    """,
+)
+
+
+def hitnet_upsample(hyp: mx.array, dmul: float, coef: float) -> mx.array:
+    """HITNet's 2x tile upsampling of fp32 `[N, H, W, C]` hypotheses in one pass (`d' = dmul d + coef (+-dx +- dy)`)."""
+    n, h, w, c = hyp.shape
+    return _HIT_UP(
+        inputs=[mx.contiguous(hyp.astype(mx.float32)), mx.array([dmul, coef], dtype=mx.float32)],
+        template=[("C", c), ("H", h), ("W", w)],
+        grid=(c, 2 * w, 2 * h * n), threadgroup=(c, 8, 4),
+        output_shapes=[(n, 2 * h, 2 * w, c)], output_dtypes=[mx.float32],
+    )[0]  # fmt: skip
+
+
 _TOKEN_GRAM = metal_kernel(
     name="graph_token_gram",
     input_names=["t"],

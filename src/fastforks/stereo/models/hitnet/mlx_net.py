@@ -112,12 +112,7 @@ def _pw(x: mx.array, c: tuple[mx.array, mx.array]) -> mx.array:
 
 def _upsample_hyp(hyp: mx.array, dmul: float, coef: float) -> mx.array:
     """2x tile upsampling of `[n, h, w, 16]`: `d' = dmul d + coef (+-dx +- dy)` per child, the rest nearest."""
-    n, h, w, _ = hyp.shape
-    d, dx, dy = (hyp[..., i].reshape(n, h, 1, w, 1) for i in range(3))
-    s = mx.array([-1.0, 1.0], dtype=mx.float32)
-    e = dmul * d + coef * (s.reshape(1, 1, 1, 1, 2) * dx + s.reshape(1, 1, 2, 1, 1) * dy)  # [n, h, 2 (by), w, 2 (bx)]
-    rest = mx.repeat(mx.repeat(hyp[..., 1:], 2, axis=1), 2, axis=2)
-    return mx.concatenate([e.reshape(n, 2 * h, 2 * w, 1), rest], axis=-1)
+    return ops.hitnet_upsample(hyp, dmul, coef)
 
 
 class MlxHitnet:
