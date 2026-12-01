@@ -27,10 +27,10 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx, to_mx, to_torch
+from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_vit
-from fastforks.shared.rfdetr.mlx_net import MlxRFDETR
+from fastforks.shared.rfdetr.mlx_net import MlxRFDETR, _Weights
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -52,28 +52,8 @@ def _silu(x: mx.array) -> mx.array:
     return x * mx.sigmoid(x)
 
 
-class _State:
-    """The twin's state as MLX arrays, each tensor dropped once read (the PyTorch copy shrinks as the MLX one grows)."""
-
-    def __init__(self, state: dict[str, torch.Tensor], dtype: mx.Dtype) -> None:
-        self.sd, self.dtype = state, dtype
-
-    def get(self, k: str) -> np.ndarray:
-        return self.sd.pop(k).detach().double().numpy()
-
-    def arr(self, v: np.ndarray, dtype: mx.Dtype | None = None) -> mx.array:
-        """`v` in `dtype` (default: the run dtype), cast by NumPy: no float32 copy left in MLX's buffer cache."""
-        half = (dtype or self.dtype) == mx.float16
-        return mx.array(np.ascontiguousarray(v, dtype=np.float16 if half else np.float32))
-
-    def lin(self, k: str) -> _Wb:
-        return self.arr(self.get(k + ".weight").T), self.arr(self.get(k + ".bias"))
-
-    def norm(self, k: str) -> _Wb:
-        return self.arr(self.get(k + ".weight")), self.arr(self.get(k + ".bias"))
-
-    def mlp(self, k: str, n: int) -> list[_Wb]:
-        return [self.lin(f"{k}.layers.{j}") for j in range(n)]
+class _State(_Weights):
+    """The network's tensors as MLX arrays (`_Weights`: the PyTorch network, or its skeleton on a cache hit)."""
 
     def conv(self, k: str) -> _Wb:
         """A folded conv: the weight `[in, out]` (1x1) or OHWI, the bias."""
@@ -93,9 +73,11 @@ def _conv(x: mx.array, wb: _Wb, stride: int = 1) -> mx.array:
 class MlxLWDETR(MlxRFDETR):
     """`model.Network` on MLX in `dtype` at a `size` x `size` input (`MlxRFDETR`'s two-stage selection and decoder)."""
 
-    def __init__(self, state: dict[str, torch.Tensor], config: Any, dtype: str, size: int) -> None:  # noqa: ANN401 - transformers config
-        """Read the folded twin's `state` (emptied) and make the resolution's fixed tables."""
+    def __init__(self, net: Any, dtype: str, size: int) -> None:  # noqa: ANN401 - a torch module or a `Node`
+        """Read the folded twin `net` (or its skeleton) and make the resolution's fixed tables."""
         self.dtype = getattr(mx, dtype)
+        config = net.config
+        self.num_labels = int(net.class_embed.weight.shape[0])
         bb = config.backbone_config
         if config.decoder_activation_function != "relu" or config.activation_function != "silu":
             msg = "MlxLWDETR: ReLU decoder FFN and SiLU projector only"
@@ -120,7 +102,7 @@ class MlxLWDETR(MlxRFDETR):
             int(config.decoder_self_attention_heads),
         )
         self.kp = self.seg = False
-        wt, wq = _State(state, self.dtype), _State(state, mx.float32)
+        wt, wq = _State(net, self.dtype), _State(net, mx.float32)
         self._load_vit(wt)
         self.proj: list[dict[str, Any]] = [
             self._load_level(wt, f"{_PROJ}{i}.", s, len(bb.out_indices)) for i, s in enumerate(self.scales)
@@ -129,29 +111,34 @@ class MlxLWDETR(MlxRFDETR):
         self.layers = [self._layer_lw(wq, f"{_DEC}layers.{i}.") for i in range(int(config.decoder_layers))]
         self.dec_norm = wq.norm(_DEC + "layernorm")
         self.bbox, self.cls = wq.mlp("bbox_embed", 3), wq.lin("class_embed")
-        state.clear()  # the other query groups (training only) and the BatchNorms' leftovers
         mx.eval(_arrays(self.__dict__))
         mx.clear_cache()  # the build's transients
 
     def _load_vit(self, wt: _State) -> None:
         """The ViT in `mlx_vit`'s layout, `/ 255` and the normalisation folded into the patch embedding."""
-        import torch  # noqa: PLC0415 - loaded with the PyTorch twin
-        import torch.nn.functional as F  # noqa: PLC0415
-
-        from fastforks.detection.models.lwdetr.model import MEAN, STD  # noqa: PLC0415 - the runner imports this module
+        from fastforks.detection.models.lwdetr.params import MEAN, STD  # noqa: PLC0415
 
         p, n, vit = self.patch, self.side, {}
         w, b = wt.get(_VIT + "embeddings.projection.weight"), wt.get(_VIT + "embeddings.projection.bias")
         m, s = np.asarray(MEAN).reshape(1, 3, 1, 1), np.asarray(STD).reshape(1, 3, 1, 1)
         b, w = b - (w * m / s).sum((1, 2, 3)), w / (255 * s)
         vit["patch.weight"] = wt.arr(w.transpose(2, 3, 1, 0).reshape(p * p * 3, -1))
-        pos = wt.sd.pop(_VIT + "embeddings.position_embeddings")[0, 1:].float()  # the cls slot dropped
+        pos = wt.get(_VIT + "embeddings.position_embeddings")[0, 1:]  # the cls slot dropped
         g = math.isqrt(pos.shape[0])
-        if g != n:  # `get_absolute_positions`: bicubic, no corner alignment
-            grid = pos.reshape(1, g, g, -1).permute(0, 3, 1, 2)
-            with torch.no_grad():
-                pos = F.interpolate(grid, size=(n, n), mode="bicubic", align_corners=False)[0].permute(1, 2, 0)
-        vit["pos.grid"] = wt.arr(pos.reshape(n * n, -1).double().numpy() + b)
+
+        def grid() -> np.ndarray:  # bicubic as `get_absolute_positions` (first conversion only)
+            import torch  # noqa: PLC0415 - the first conversion only
+            import torch.nn.functional as F  # noqa: PLC0415
+
+            t = torch.from_numpy(np.ascontiguousarray(pos)).float()
+            if g != n:
+                with torch.no_grad():
+                    t = F.interpolate(
+                        t.reshape(1, g, g, -1).permute(0, 3, 1, 2), size=(n, n), mode="bicubic", align_corners=False
+                    )[0].permute(1, 2, 0)
+            return t.reshape(n * n, -1).double().numpy() + b
+
+        vit["pos.grid"] = wt.lazy((n * n, pos.shape[-1]), grid)
         for i in range(self.depth):
             k, o = f"{_VIT}encoder.layer.{i}.", f"blocks.{i}."
             g1, g2 = wt.get(k + "gamma_1"), wt.get(k + "gamma_2")
@@ -176,7 +163,7 @@ class MlxLWDETR(MlxRFDETR):
         for j in range(maps):
             s = f"{k}sampling_layers.{j}.layers."
             if scale == 2.0:  # noqa: PLR2004
-                pre = wq.conv(s + "0.conv") if s + "0.conv.weight" in wq.sd else None  # wide maps: 1x1 ReLU first
+                pre = wq.conv(s + "0.conv") if wq.has(s + "0.conv.weight") else None  # wide maps: 1x1 ReLU first
                 t = s + ("1" if pre is not None else "0")
                 w = wq.get(t + ".weight")  # ConvTranspose2d `[in, out, 2, 2]` -> `[in, (2, 2, out)]`
                 up = (wq.arr(w.transpose(0, 2, 3, 1).reshape(w.shape[0], -1)), wq.arr(np.tile(wq.get(t + ".bias"), 4)))
@@ -189,7 +176,9 @@ class MlxLWDETR(MlxRFDETR):
                 msg = f"MlxLWDETR: projector scale {scale}"
                 raise NotImplementedError(msg)
         c2f = k + "projector_layer."
-        nb = sum(1 for n in wq.sd if n.startswith(c2f + "bottlenecks.") and n.endswith(".conv1.conv.weight"))
+        nb = 0
+        while wq.has(f"{c2f}bottlenecks.{nb}.conv1.conv.weight"):
+            nb += 1
         return {
             "sampling": sampling,
             "cv1": wq.conv(c2f + "conv1.conv"),
@@ -247,6 +236,8 @@ class MlxLWDETR(MlxRFDETR):
 
     def __call__(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:  # ty: ignore[invalid-method-override]
         """`square`'s `[B, 3, size, size]` uint8 values (float, CPU) -> logits `[B, Q, 91]`, boxes `[B, Q, 4]`."""
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415
+
         logits, boxes = self.raw(to_mx(x.float()))
         mx.eval(logits, boxes)
         return to_torch(logits), to_torch(boxes)

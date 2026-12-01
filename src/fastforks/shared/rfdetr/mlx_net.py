@@ -117,6 +117,16 @@ class _Weights:
             node = node[int(part)] if part.isdigit() else getattr(node, part)
         return _np(node)
 
+    def has(self, k: str) -> bool:
+        """Whether the network has the tensor `k`."""
+        if self.sd is not None:
+            return k in self.sd
+        try:
+            self.get(k)
+        except (AttributeError, IndexError):
+            return False
+        return True
+
     def arr(self, v: np.ndarray, dtype: mx.Dtype | None = None) -> mx.array:
         """`v` in `dtype` (default: the run dtype), cast by NumPy: no float32 copy left in MLX's buffer cache."""
         return self.lazy(v.shape, lambda: v, dtype)
