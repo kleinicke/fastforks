@@ -19,62 +19,26 @@ the same levels on every pixel of the tested sizes, float images within a float3
 from __future__ import annotations
 
 import functools
-import math
 import sys
-from typing import Literal
 
 import torch
 import torch.nn.functional as F
 
-_CUBIC_A = -0.75  # fixed: OpenCV's bicubic kernel parameter
-_AREA_EPS = 1e-3  # fixed: OpenCV computeResizeAreaTab's threshold for partial source cells
-
-Kind = Literal["cubic", "area"]
+from fastforks.shared.cv2_resize_np import Kind, area_taps, cubic_taps
 
 
 @functools.lru_cache(maxsize=64)
 def _cubic(n_in: int, n_out: int) -> tuple[torch.Tensor, torch.Tensor]:
     """Source indices `[n_out, 4]` (int64) and float64 weights of OpenCV's INTER_CUBIC along one axis."""
-    scale = n_in / n_out
-    a = _CUBIC_A
-    idx: list[list[int]] = []
-    wts: list[list[float]] = []
-    for o in range(n_out):
-        f = (o + 0.5) * scale - 0.5
-        sx = math.floor(f)
-        t = f - sx
-        c = [
-            ((a * (t + 1) - 5 * a) * (t + 1) + 8 * a) * (t + 1) - 4 * a,
-            ((a + 2) * t - (a + 3)) * t * t + 1,
-            ((a + 2) * (1 - t) - (a + 3)) * (1 - t) * (1 - t) + 1,
-        ]
-        idx.append([min(max(sx - 1 + k, 0), n_in - 1) for k in range(4)])
-        wts.append([*c, 1 - sum(c)])
-    return torch.tensor(idx), torch.tensor(wts, dtype=torch.float64)
+    idx, wts = cubic_taps(n_in, n_out)
+    return torch.from_numpy(idx), torch.from_numpy(wts)
 
 
 @functools.lru_cache(maxsize=64)
 def _area(n_in: int, n_out: int) -> tuple[torch.Tensor, torch.Tensor]:
     """Source indices `[n_out, T]` (int64) and float32 weights of OpenCV's INTER_AREA (shrinking) along one axis."""
-    scale = n_in / n_out
-    taps: list[list[tuple[int, float]]] = []  # (source index, weight) per output
-    for o in range(n_out):
-        f1 = o * scale
-        f2 = f1 + scale
-        cell = min(scale, n_in - f1)
-        s2 = min(math.floor(f2), n_in - 1)
-        s1 = min(math.ceil(f1), s2)
-        row = []
-        if s1 - f1 > _AREA_EPS:
-            row.append((s1 - 1, (s1 - f1) / cell))
-        row += [(s, 1.0 / cell) for s in range(s1, s2)]
-        if f2 - s2 > _AREA_EPS:
-            row.append((s2, min(f2 - s2, 1.0, cell) / cell))
-        taps.append(row)
-    t = max(len(r) for r in taps)
-    pad = [row + [(0, 0.0)] * (t - len(row)) for row in taps]
-    idx = torch.tensor([[s for s, _ in row] for row in pad])
-    return idx, torch.tensor([[w for _, w in row] for row in pad], dtype=torch.float32)  # OpenCV's float tables
+    idx, wts = area_taps(n_in, n_out)
+    return torch.from_numpy(idx), torch.from_numpy(wts)
 
 
 @functools.lru_cache(maxsize=64)

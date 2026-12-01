@@ -28,3 +28,8 @@ class Arch:
 def kv_heads(a: Arch, i: int) -> int:
     """KV heads of block `i`."""
     return a.num_heads if i < MHSA_EDGE or i >= a.depth - MHSA_EDGE else a.num_heads // 2
+
+
+@dataclass(frozen=True)
+class Params(Arch):
+    """Card `[params]` (the network shape and its 1024 x 768 input grid)."""

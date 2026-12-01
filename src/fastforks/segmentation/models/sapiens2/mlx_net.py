@@ -10,10 +10,8 @@ from typing import Any
 from fastforks._core.mlx import mx
 from fastforks.shared import mlx_sapiens2 as core
 
-from . import net as tnet
-
 LAYOUT = "sapiens2-seg-v1"
-SOURCES = (*core.SOURCES, Path(__file__), Path(tnet.__file__))
+SOURCES = (*core.SOURCES, Path(__file__), Path(__file__).with_name("net.py"))
 
 
 class Network:
