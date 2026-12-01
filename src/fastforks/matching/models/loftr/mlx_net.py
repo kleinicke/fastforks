@@ -38,11 +38,10 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import metal_kernel, mx
+from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc
 
 if TYPE_CHECKING:
-    import torch
-
     from .params import Params
 
 __all__ = ["LAYOUT", "SOURCES", "MlxLoFTR", "prepare"]
@@ -67,14 +66,14 @@ _TEMPERATURE = 0.1  # fixed: upstream `dsmax_temperature`
 _SCORE_BYTES = 64 << 20  # float32 scores per block of the coarse matching (`_dual_softmax`)
 
 
-def _folded(sd: dict[str, torch.Tensor], conv: str, bn: str | None) -> tuple[np.ndarray, np.ndarray]:
+def _folded(sd: dict[str, np.ndarray], conv: str, bn: str | None) -> tuple[np.ndarray, np.ndarray]:
     """The convolution `conv` as `[O, kh, kw, I]` with the eval batch norm `bn` folded in, and its bias."""
-    w = sd[f"{conv}.weight"].double().numpy()
+    w = f64(sd[f"{conv}.weight"])
     b = np.zeros(len(w))
     if bn is not None:
-        scale = sd[f"{bn}.weight"].double().numpy() / np.sqrt(sd[f"{bn}.running_var"].double().numpy() + 1e-5)
+        scale = f64(sd[f"{bn}.weight"]) / np.sqrt(f64(sd[f"{bn}.running_var"]) + 1e-5)
         w = w * scale[:, None, None, None]
-        b = sd[f"{bn}.bias"].double().numpy() - sd[f"{bn}.running_mean"].double().numpy() * scale
+        b = f64(sd[f"{bn}.bias"]) - f64(sd[f"{bn}.running_mean"]) * scale
     return w.transpose(0, 2, 3, 1), b
 
 
@@ -85,7 +84,7 @@ def _widened(w: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return np.pad(w, [(0, grow_o), (0, 0), (0, 0), (0, grow_i)]), np.pad(b, (0, grow_o))
 
 
-def _backbone_convs(sd: dict[str, torch.Tensor]) -> list[tuple[str, str | None]]:
+def _backbone_convs(sd: dict[str, np.ndarray]) -> list[tuple[str, str | None]]:
     """The backbone's convolutions and the batch norm after each (names under `backbone.`)."""
     convs: list[tuple[str, str | None]] = [("conv1", "bn1")]
     convs += [(f"layer{i}_outconv", None) for i in (3, 2, 1)]
@@ -100,7 +99,7 @@ def _backbone_convs(sd: dict[str, torch.Tensor]) -> list[tuple[str, str | None]]
     return convs
 
 
-def prepare(sd: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(sd: dict[str, np.ndarray]) -> dict[str, mx.array]:
     """The float32 parameters of the MLX network from upstream's state dict (`matcher.` stripped).
 
     `<conv>.w` `[O, kh, kw, I]` / `<conv>.b`: the backbone's convolutions, batch norm folded, 1x1 ones as the GEMM
@@ -118,7 +117,7 @@ def prepare(sd: dict[str, torch.Tensor]) -> dict[str, mx.array]:
     for key, value in sd.items():
         if key.startswith("backbone."):
             continue
-        v = value.float().numpy()
+        v = np.asarray(f64(value), np.float32)
         if key.endswith(".weight") and v.ndim == 2:  # noqa: PLR2004 - a linear layer
             p[key.removesuffix(".weight") + ".m"] = v.T
         elif key.endswith(".bias") and ".norm" not in key:

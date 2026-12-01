@@ -43,8 +43,8 @@ class MlxPortable(Runner):
         cfg, steps = self.cfg, p.steps
 
         def build() -> dict[str, Any]:
-            sd = ctx.state_dict(1, key="model_ema1", strip="net.")
-            folded = mlx_net.prepare({k: v.detach().float().numpy() for k, v in sd.items()}, cfg, steps)
+            sd = ctx.state_arrays(1, key="model_ema1", strip="net.")
+            folded = mlx_net.prepare({k: np.asarray(v, np.float32) for k, v in sd.items()}, cfg, steps)
             return {k: mx.array(v) for k, v in folded.items()}
 
         p32 = converted(ctx, f"{mlx_net.LAYOUT}-s{steps}", build, dtype=ctx.dtype, fp32=mlx_net.fp32)

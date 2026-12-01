@@ -104,7 +104,7 @@ L 494 / 486 / 494; the same MLX engine, NumPy results are a zero-copy `np.asarra
    `Context.state_arrays`. A file with a global it does not know, a legacy pickle or a TorchScript archive falls back
    to `state_dict` (torch's own `weights_only` loader decides). On it so far, with cold-cache arrays bit-identical to
    the torch path: Depth Anything 3 and V2, MiDaS BEiT, ZoeDepth, Metric3D, UniDepth V2, OmniDC, Video Depth Anything,
-   Any2Full, LingBot-Depth, PARSeq, AnyCalib, RoMa v1 (`f64` in `_core.np_checkpoint` accepts either container). Still
+   Any2Full, LingBot-Depth, PARSeq, AnyCalib, RoMa v1, LoFTR, Prompt Depth Anything, PointDiT, GeoCalib (`f64` in `_core.np_checkpoint` accepts either container). Still
    on torch tensors: the `prepare` functions of the other families. GeoCalib is converted too; its NMF bases are torch's seed-0 draws reproduced from the same MT19937 stream in NumPy (within 1e-8 of torch's normalisation).
 3. `recorded` ports built from the cached `config` alone (no meta-device torch skeleton).
 4. Task-side pre/post-processing in NumPy / MLX for the families above (resizes, padding, prompt encoding, box and

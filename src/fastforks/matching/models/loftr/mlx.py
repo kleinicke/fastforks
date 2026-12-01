@@ -29,7 +29,7 @@ class MlxPortable(Runner):
         from . import mlx_net  # noqa: PLC0415 - imports mlx
 
         def build() -> tuple[dict, dict]:
-            sd = ctx.state_dict(0, key="state_dict", strip="matcher.")  # imports torch: a miss only
+            sd = ctx.state_arrays(0, key="state_dict", strip="matcher.")
             return mlx_net.prepare(sd), {}
 
         found = convert_cached(ctx, mlx_net.LAYOUT, build, dtype="float32", sources=mlx_net.SOURCES)

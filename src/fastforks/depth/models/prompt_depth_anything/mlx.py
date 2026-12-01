@@ -39,7 +39,7 @@ class MlxPortable(Runner):
         from . import mlx_net  # noqa: PLC0415
 
         def build() -> dict[str, Any]:
-            sd = ctx.state_dict(key="state_dict", strip="pipeline.")
+            sd = ctx.state_arrays(key="state_dict", strip="pipeline.")
             return mlx_net.prepare(sd)
 
         p32 = converted(ctx, mlx_net.LAYOUT, build, dtype=ctx.dtype, fp32=dav2.fp32)
