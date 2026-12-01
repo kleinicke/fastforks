@@ -19,10 +19,8 @@ from fastforks._core.mlx import mx
 from fastforks.shared import mlx_matting, mlx_rsu
 from fastforks.shared.cspnext import mlx_net as csp
 
-from .net import isnet as tnet
-
 LAYOUT = "isnet-v1"
-SOURCES = (Path(__file__), Path(tnet.__file__), Path(mlx_rsu.__file__))
+SOURCES = (Path(__file__), Path(__file__).parent / "net" / "isnet.py", Path(mlx_rsu.__file__))
 STAGES = 6
 
 
