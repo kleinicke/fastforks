@@ -17,19 +17,26 @@ replayed from an exported graph: the export alone was 14 s of a 17 s first call.
 
 from __future__ import annotations
 
+import functools
+from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
+from fastforks.shared import mlx_port
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     _Layer = Callable[[mx.array], mx.array]
 
-__all__ = ["MlxDLNR"]
+__all__ = ["LAYOUT", "SOURCES", "MlxDLNR"]
+
+LAYOUT = "dlnr-v1"  # bump on any change of the converted arrays (names, shapes, folds)
+SOURCES = (Path(__file__),)
 
 RADIUS, LEVELS = 4, 4  # correlation lookup (the released architecture)
 MOTION = 126  # the motion encoder's own outputs; the flow takes the channels after them
@@ -40,8 +47,19 @@ def _np(t: Any) -> np.ndarray:  # noqa: ANN401 - a torch tensor
     return t.detach().float().numpy()
 
 
-def _ohwi(conv: Any) -> np.ndarray:  # noqa: ANN401 - a `Conv2d`
-    return _np(conv.weight).transpose(0, 2, 3, 1)
+def _ohwi(a: np.ndarray) -> np.ndarray:
+    """A `Conv2d` weight as `[O, kh, kw, I]`."""
+    return a.transpose(0, 2, 3, 1)
+
+
+def _io(a: np.ndarray) -> np.ndarray:
+    """A 1 x 1 `Conv2d` weight as the matrix `[I, O]`."""
+    return a[:, :, 0, 0].T
+
+
+def _zeros(t: Any) -> np.ndarray:  # noqa: ANN401 - a torch tensor or its skeleton
+    """A zero array of the shape of `t`: what a weight transform is applied to for the shape alone."""
+    return np.broadcast_to(np.zeros((), np.float32), tuple(int(n) for n in t.shape))
 
 
 def _folded(conv: Any, norm: Any) -> tuple[np.ndarray, np.ndarray]:  # noqa: ANN401 - torch modules
@@ -95,27 +113,46 @@ class MlxDLNR:
         self.dtype = getattr(mx, dtype)
         self.iters = iters
         ex = net.extractor
-        self.patch = self._a(_ohwi(ex.patch_embed.proj))
+        self.patch = self._p(ex.patch_embed.proj.weight, _ohwi)
         stages = ("encoder_level1", "encoder_level2", "encoder_level3", "latent", "decoder_level3", "decoder_level2")
         self.stages = {s: [self._block(b) for b in getattr(ex, s)] for s in stages}
         self.heads04 = [[self._block(b) for b in seq] for seq in ex.outputs04]
         self.resample = {
-            s: self._a(_ohwi(getattr(ex, s).body[0]))
+            s: self._p(getattr(ex, s).body[0].weight, _ohwi)
             for s in ("down1_2", "down2_3", "down3_4", "up4_3", "up3_2", "up2_1")
         }
-        self.reduce3 = self._a(_np(ex.reduce_chan_level3.weight)[:, :, 0, 0].T)
-        self.heads08 = [self._a(_np(m.weight)[:, :, 0, 0].T) for m in ex.outputs08]
-        self.head16 = self._a(_np(ex.output16.weight)[:, :, 0, 0].T)
+        self.reduce3 = self._p(ex.reduce_chan_level3.weight, _io)
+        self.heads08 = [self._p(m.weight, _io) for m in ex.outputs08]
+        self.head16 = self._p(ex.output16.weight, _io)
         res, last = net.volume_conv[0], net.volume_conv[1]
-        self.volume = [self._a(_ohwi(res.conv1)), self._a(_ohwi(res.conv2))]  # their biases vanish in the norms
-        self.volume_out = (self._a(_ohwi(last)), self._a(_np(last.bias)))
-        self.context = [(self._a(_ohwi(c)), self._a(_np(c.bias))) for c in net.bias_convs]
+        self.volume = [self._p(res.conv1.weight, _ohwi), self._p(res.conv2.weight, _ohwi)]  # biases vanish in the norms
+        self.volume_out = (self._p(last.weight, _ohwi), self._p(last.bias))
+        self.context = [(self._p(c.weight, _ohwi), self._p(c.bias)) for c in net.bias_convs]
         self._update(net.update_block)
         self._refinement(net.normalizationRefinement)
         self._step = mx.compile(self._iteration)
 
-    def _a(self, a: np.ndarray) -> mx.array:
-        return mx.array(np.ascontiguousarray(a)).astype(self.dtype)
+    def _p(
+        self,
+        t: Any,  # noqa: ANN401 - a torch tensor
+        fn: Callable[[np.ndarray], np.ndarray] = lambda a: a,
+        dtype: mx.Dtype | None = None,
+    ) -> mx.array:
+        """`fn(t)` as an array (`dtype`: the run dtype by default); `fn` sees the values only on a cache miss."""
+        return self._t(tuple(fn(_zeros(t)).shape), lambda: fn(_np(t)), dtype)
+
+    def _t(self, shape: tuple[int, ...], make: Callable[[], np.ndarray], dtype: mx.Dtype | None = None) -> mx.array:
+        """The weight array of `shape` that `make()` computes (cached: `make` is not run on a conversion-cache hit)."""
+        dt = self.dtype if dtype is None else dtype
+
+        def convert() -> mx.array:
+            a = make()
+            if tuple(a.shape) != shape:
+                msg = f"dlnr mlx: built {a.shape}, declared {shape}"
+                raise AssertionError(msg)
+            return mx.array(np.ascontiguousarray(a, np.float32)).astype(dt)
+
+        return mlx_port.tensor(SimpleNamespace(shape=shape), dt, convert)
 
     # Restormer extractor ----------------------------------------------------------------------------------------------
 
@@ -123,23 +160,29 @@ class MlxDLNR:
         at, ff = m.attn, m.ffn
         c, heads = at.qkv.in_channels, at.num_heads
         dtype = self.dtype
-        n1 = (self._a(_np(m.norm1.body.weight)), self._a(_np(m.norm1.body.bias)))
-        n2 = (self._a(_np(m.norm2.body.weight)), self._a(_np(m.norm2.body.bias)))
-        qkv = self._a(_np(at.qkv.weight)[:, :, 0, 0].T)  # [C, 3 C]
-        dw = self._a(_np(at.qkv_dwconv.weight)[:, 0].transpose(1, 2, 0))  # [3, 3, 3 C]
+        n1 = (self._p(m.norm1.body.weight), self._p(m.norm1.body.bias))
+        n2 = (self._p(m.norm2.body.weight), self._p(m.norm2.body.bias))
+        qkv = self._p(at.qkv.weight, _io)  # [C, 3 C]
+        dw = self._p(at.qkv_dwconv.weight, lambda a: a[:, 0].transpose(1, 2, 0))  # [3, 3, 3 C]
         no_bias = mx.zeros((3 * c,), dtype)
-        temperature = mx.array(np.repeat(_np(at.temperature).reshape(-1), c // heads)[None, :, None])
+        temperature = self._p(at.temperature, lambda a: np.repeat(a.reshape(-1), c // heads)[None, :, None], mx.float32)
         head = np.arange(c) // (c // heads)
         other = mx.array(np.where(head[:, None] == head[None, :], 0.0, -np.inf).astype(np.float32))  # across heads
-        proj = mx.array(_np(at.project_out.weight)[:, :, 0, 0])  # [C out, C in], float32
+        proj = self._p(at.project_out.weight, lambda a: a[:, :, 0, 0], mx.float32)  # [C out, C in], float32
         hidden = ff.project_out.in_channels
         wide = -(-hidden // 4) * 4  # `dw_gate` reads four channels per thread
         grow = wide - hidden
-        w_in = _np(ff.project_in.weight)[:, :, 0, 0].T.reshape(c, 2, hidden)
-        w_in = self._a(np.pad(w_in, [(0, 0), (0, 0), (0, grow)]).reshape(c, 2 * wide))
-        w_dw = _np(ff.dwconv.weight)[:, 0].transpose(1, 2, 0).reshape(3, 3, 2, hidden)
-        w_dw = self._a(np.pad(w_dw, [(0, 0), (0, 0), (0, 0), (0, grow)]).reshape(3, 3, 2 * wide))
-        w_out = self._a(np.pad(_np(ff.project_out.weight)[:, :, 0, 0].T, [(0, grow), (0, 0)]))  # [wide, C]
+        w_in = self._p(
+            ff.project_in.weight,
+            lambda a: np.pad(_io(a).reshape(c, 2, hidden), [(0, 0), (0, 0), (0, grow)]).reshape(c, 2 * wide),
+        )
+        w_dw = self._p(
+            ff.dwconv.weight,
+            lambda a: np.pad(
+                a[:, 0].transpose(1, 2, 0).reshape(3, 3, 2, hidden), [(0, 0), (0, 0), (0, 0), (0, grow)]
+            ).reshape(3, 3, 2 * wide),
+        )
+        w_out = self._p(ff.project_out.weight, lambda a: np.pad(_io(a), [(0, grow), (0, 0)]))  # [wide, C]
 
         def run(x: mx.array) -> mx.array:
             b, h, w, _ = x.shape
@@ -199,20 +242,27 @@ class MlxDLNR:
 
     def _update(self, ub: Any) -> None:  # noqa: ANN401 - `LSTMMultiUpdateBlock`
         e = ub.encoder
-        self.gates = [self._a(_ohwi(g.gates)) for g in (ub.lstm08, ub.lstm16, ub.lstm32)]
-        self.convc1 = (self._a(_np(e.convc1.weight)[:, :, 0, 0].T), self._a(_np(e.convc1.bias)))
-        self.convc2 = (self._a(_ohwi(e.convc2)), self._a(_np(e.convc2.bias)))
-        self.convf1 = (mx.array(_ohwi(e.convf1)[..., :1]), mx.array(_np(e.convf1.bias)))  # float32; the y flow is 0
-        self.convf2 = (self._a(_ohwi(e.convf2)), self._a(_np(e.convf2.bias)))
-        w, b = _ohwi(e.conv), _np(e.conv.bias)
-        pad = w.shape[3] - w.shape[0]
-        self.motion = (self._a(np.pad(w, [(0, pad), (0, 0), (0, 0), (0, 0)])), self._a(np.pad(b, (0, pad))))
-        self.flow_slot = self._a(np.eye(w.shape[3], dtype=np.float32)[MOTION])
+        self.gates = [self._p(g.gates.weight, _ohwi) for g in (ub.lstm08, ub.lstm16, ub.lstm32)]
+        self.convc1 = (self._p(e.convc1.weight, _io), self._p(e.convc1.bias))
+        self.convc2 = (self._p(e.convc2.weight, _ohwi), self._p(e.convc2.bias))
+        # float32; the y flow is 0
+        self.convf1 = (
+            self._p(e.convf1.weight, lambda a: _ohwi(a)[..., :1], mx.float32),
+            self._p(e.convf1.bias, dtype=mx.float32),
+        )
+        self.convf2 = (self._p(e.convf2.weight, _ohwi), self._p(e.convf2.bias))
+        out, cin = (int(n) for n in e.conv.weight.shape[:2])
+        pad = cin - out
+        self.motion = (
+            self._p(e.conv.weight, lambda a: np.pad(_ohwi(a), [(0, pad), (0, 0), (0, 0), (0, 0)])),
+            self._p(e.conv.bias, lambda a: np.pad(a, (0, pad))),
+        )
+        self.flow_slot = mx.array(np.eye(cin, dtype=np.float32)[MOTION]).astype(self.dtype)
         f = ub.flow_head
-        self.flow1 = (self._a(_ohwi(f.conv1)), self._a(_np(f.conv1.bias)))
-        self.flow2 = (self._a(_ohwi(f.conv2)[:1]), self._a(_np(f.conv2.bias)[:1]))  # the x flow
-        self.mask1 = (self._a(_ohwi(ub.mask[0])), self._a(_np(ub.mask[0].bias)))
-        self.mask2 = (self._a(_np(ub.mask[2].weight)[:, :, 0, 0].T), self._a(_np(ub.mask[2].bias)))
+        self.flow1 = (self._p(f.conv1.weight, _ohwi), self._p(f.conv1.bias))
+        self.flow2 = (self._p(f.conv2.weight, lambda a: _ohwi(a)[:1]), self._p(f.conv2.bias, lambda a: a[:1]))  # x flow
+        self.mask1 = (self._p(ub.mask[0].weight, _ohwi), self._p(ub.mask[0].bias))
+        self.mask2 = (self._p(ub.mask[2].weight, _io), self._p(ub.mask[2].bias))
         self.taps = mx.arange(-RADIUS, RADIUS + 1, dtype=mx.float32)[None]
 
     def _pool(self, x: mx.array) -> mx.array:
@@ -258,7 +308,11 @@ class MlxDLNR:
 
     def _refinement(self, m: Any) -> None:  # noqa: ANN401 - `NormalizationRefinement`
         def conv(c: Any, norm: Any, slope: float = 0.0) -> _Layer:  # noqa: ANN401
-            w, b = (mx.array(a) for a in _folded(c, norm))
+            shape = tuple(int(n) for n in c.weight.shape)
+            perm = (1, 2, 3, 0) if c.transposed else (0, 2, 3, 1)
+            fold = functools.cache(lambda: _folded(c, norm))
+            w = self._t(tuple(shape[i] for i in perm), lambda: fold()[0], mx.float32)
+            b = self._t((shape[1 if c.transposed else 0],), lambda: fold()[1], mx.float32)
             stride, padding, dilation = c.stride[0], c.padding[0], c.dilation[0]
             if c.transposed:
                 return lambda x: _relu(mx.conv_transpose2d(x, w, stride=stride, padding=padding) + b)
@@ -277,7 +331,7 @@ class MlxDLNR:
         self.ref_up_a = [conv2x(c) for c in (m.deconv4a, m.deconv3a, m.deconv2a, m.deconv1a)]
         self.ref_down_b = [conv2x(c) for c in (m.conv1b, m.conv2b, m.conv3b, m.conv4b)]
         self.ref_up_b = [conv2x(c) for c in (m.deconv4b, m.deconv3b, m.deconv2b, m.deconv1b)]
-        self.ref_final = (mx.array(_ohwi(m.final_conv)), mx.array(_np(m.final_conv.bias)))
+        self.ref_final = (self._p(m.final_conv.weight, _ohwi, mx.float32), self._p(m.final_conv.bias, dtype=mx.float32))
 
     def _refine(self, flow: mx.array, left: mx.array, right: mx.array) -> mx.array:
         """`NormalizationRefinement.forward` of the full-resolution x flow `[1, H, W, 1]` (all negative)."""
