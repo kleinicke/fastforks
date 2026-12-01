@@ -228,11 +228,14 @@ class Layer:
         return x + swin.dense(swin.gelu(swin.dense(self.n2(x), self.f1_w, self.f1_b)), self.f2_w, self.f2_b)
 
 
+_LOOKAHEAD = 2  # blocks queued before waiting on the oldest
+
+
 def _step(x: mx.array, queue: list[mx.array]) -> None:
     """Queue `x` for evaluation and wait for the block before the previous one (one block of look-ahead)."""
     mx.async_eval(x)
     queue.append(x)
-    if len(queue) > 2:
+    if len(queue) > _LOOKAHEAD:
         mx.eval(queue.pop(0))
 
 
