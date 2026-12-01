@@ -16,6 +16,8 @@
 #   details   further hardware facts (cores, power limit, host)
 #   software  OS / driver / torch / toolkit of the shown measurements
 #   hidden    true: rows kept and checked, but the docs show nothing (no page, nav entry or column); for later
+#   dtype     the website's overview times this dtype only (its 16-bit rows, memory included); else the fastest passing row
+#             over all dtypes
 
 [rtx-5060-ti-16gb]
 name = "RTX 5060 Ti 16 GB"
@@ -43,8 +45,9 @@ details = "10-core CPU (8 performance, 2 efficiency), PyTorch's default threads"
 software = "macOS 27, torch 2.14"
 hidden = true
 [apple-m1-pro-mlx-16gb]
-name = "Apple M1 Pro 16 GB (MLX)"
+name = "Apple M1 Pro 16 GB (MLX, fp16)"
 backend = "mlx"
+dtype = "float16"
 match = "Apple M1 Pro"
 memory = "16 GB unified"
 details = "16-core GPU; the families with an MLX port (device=\"mlx\")"
