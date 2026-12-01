@@ -14,7 +14,6 @@ translation of `portable` (`GRAPH_RUNNERS`) instead.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -23,27 +22,13 @@ from fastforks.edges._runner import Forward, Runner, safe_step, to_detect, to_de
 from fastforks.shared import mlx_wrap
 
 from .net import PiDiNet, nets
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.edges._runner import Context
 
 CONFIG = "carv4"  # fixed: controlnet_aux `pidinet()`: 60 channels, dilation 24, spatial attention
 _AD = [3, 0, 1, 6, 4, 2, 7, 8, 5]  # the angular difference's clockwise neighbour of each tap
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + `[options]`.
-
-    Attributes:
-        short_side: The short side of the network input (controlnet_aux detect resolution; rounded to a multiple of 64).
-        safe: Quantize the map to 3 levels as controlnet_aux's `safe=True` (`safe_step`).
-        apply_filter: Threshold the map at 0.5 as controlnet_aux's `apply_filter=True`.
-    """
-
-    short_side: int
-    safe: bool
-    apply_filter: bool
 
 
 def _vanilla(op: str, w: torch.Tensor) -> torch.Tensor:
@@ -116,46 +101,6 @@ class Kernels(Portable):
     _detect = staticmethod(to_detect_cuda)
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the converted network in MLX operations (`mlx_net`); the resizes as `Portable`."""
-
-    module = Runner.module  # the MLX network is not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load folds the checkpoint's pixel differences)."""
-        Runner.__init__(self, ctx)
-        from fastforks._core.mlx import converted, request_cache  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        p = converted(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda: mlx_net.prepare(ctx.state_dict(key="state_dict")),
-            dtype=ctx.dtype,
-            fp32=mlx_net.fp32,
-        )
-        self.mlx = mlx_net.network(p, ctx.dtype)
-        request_cache(self, 128)
-
-    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Soft edge map `[B, H, W]` of `[B, 3, H, W]` RGB in `[0, 1]`."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        x = self._detect(image, self.ctx.params.short_side)  # levels, RGB: the network flips to BGR itself
-        edge = to_torch(self.mlx(to_mx(x.permute(0, 2, 3, 1).contiguous())))
-        if self.ctx.params.apply_filter:
-            edge = (edge > 0.5).float()  # noqa: PLR2004 - upstream's threshold
-        if self.ctx.params.safe:
-            edge = safe_step(edge)
-        return {"edges": to_input(edge, image)}
-
-
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
-    "kernels_mlx": _MlxPortable,
-}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaces
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable), "kernels_mlx": mlx_wrap.port(Portable)}

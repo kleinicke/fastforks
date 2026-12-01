@@ -25,7 +25,7 @@ import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
-from fastforks.shared import mlx_graph as mg
+from fastforks.shared import mlx_convcore as cc
 from fastforks.shared.mlx_conv import resize
 
 if TYPE_CHECKING:
@@ -114,7 +114,7 @@ def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
 
 def _conv(x: mx.array, w: mx.array, b: mx.array | None = None, *, pad: int = 0, dil: int = 1) -> mx.array:
     """A dense convolution of the NHWC map `x` with the OHWI kernel `w` (MLX's, ragged channel counts padded)."""
-    y = mg._conv2d(x, w, (1, 1), (pad, pad), (dil, dil), 1)  # noqa: SLF001
+    y = cc._conv2d(x, w, (1, 1), (pad, pad), (dil, dil), 1)  # noqa: SLF001
     return y if b is None else y + b
 
 
