@@ -12,22 +12,49 @@ Written out instead of replayed from an exported graph: the export and its trans
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from fastforks._core.mlx import mx, to_mx
-from fastforks._core.patch import base_type
+import numpy as np
+
+from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.cspnext import mlx_net as csp
+from fastforks.shared.mlx_skeleton import class_name
 
-from .net import FFN, HEADS, HIDDEN, STRIDES
+from .params import (
+    FFN,
+    GAU_EXPAND,
+    HEADS,
+    HIDDEN,
+    KPT_FEAT,
+    LOGIT_CLAMP,
+    NORM_EPS,
+    SOFTMAX_EPS,
+    STRIDES,
+    TEMPERATURE,
+)
 
 if TYPE_CHECKING:
     from fastforks.shared.cspnext.mlx_net import Layer
 
-__all__ = ["MlxRTMO"]
+__all__ = ["LAYOUT", "SOURCES", "MlxDCC", "MlxRTMO", "positions"]
+
+LAYOUT = "rtmo-v1"  # the conversion cache's layout tag (bump with the arrays: the network, then the DCC's)
+SOURCES = (Path(__file__), Path(__file__).with_name("net.py"), Path(csp.__file__))
 
 GRAPH = "portable"  # the conv dispatch of `cspnext.mlx_net` (RTMO's port has no kernels mode)
 LN_EPS = 1e-5  # fixed: `nn.LayerNorm` default (the encoder's norms)
+
+
+def positions(h: int, w: int) -> np.ndarray:
+    """`Neck.positions`: sine positions `[1, h * w, 256]` (float32): (cos, sin) of the row, then of the column."""
+    n = HIDDEN // 4
+    d = np.float32(TEMPERATURE) ** (np.arange(n, dtype=np.float32) / np.float32(n))
+    ys, xs = (np.arange(k, dtype=np.float32)[:, None] / d for k in (h, w))
+    ey = np.broadcast_to(np.concatenate([np.cos(ys), np.sin(ys)], -1)[:, None], (h, w, 2 * n))
+    ex = np.broadcast_to(np.concatenate([np.cos(xs), np.sin(xs)], -1)[None], (h, w, 2 * n))
+    return np.concatenate([ey, ex], -1).reshape(1, h * w, -1).astype(np.float32)
 
 
 def _linear(layer: Any, d: mx.Dtype) -> Layer:
@@ -77,7 +104,7 @@ def _rep(layer: Any, d: mx.Dtype) -> Layer:
 def _stage(stage: Any, d: mx.Dtype) -> Layer:
     """The stride-2 conv, the SPP (last stage), the `CSPLayer`."""
     build = {"CSPLayer": csp.csp_layer, "SPP": csp.spp}
-    return csp.chain(*(build.get(base_type(m).__name__, csp.conv_act)(m, d, GRAPH) for m in stage))
+    return csp.chain(*(build.get(class_name(m), csp.conv_act)(m, d, GRAPH) for m in list(stage)))
 
 
 class MlxRTMO:
@@ -95,7 +122,7 @@ class MlxRTMO:
         stages = [_stage(getattr(bb, f"stage{i}"), d) for i in range(1, 5)]
         proj = [csp.conv(m, d, GRAPH) for m in neck.input_proj]
         side = size // STRIDES[-1]
-        encoder = _encoder(neck.encoder, d, to_mx(neck.positions(side, side).float()).astype(d))
+        encoder = _encoder(neck.encoder, d, mx.array(positions(side, side)).astype(d))
         lateral = [csp.conv_act(m, d, GRAPH) for m in neck.lateral_convs]
         fpn = [_rep(m, d) for m in neck.fpn_blocks]
         down = [csp.conv_act(m, d, GRAPH) for m in neck.downsample_convs]
@@ -150,3 +177,52 @@ class MlxRTMO:
     def __call__(self, x: mx.array) -> tuple[mx.array, ...]:
         """The head's per-cell outputs of letterboxed images `[B, S, S, 3]` in 0..255."""
         return csp.steps(self.forward, x)
+
+
+class MlxDCC:
+    """`net.DCC` in float32: pose vectors of the kept people -> keypoints (network input pixels)."""
+
+    def __init__(self, dcc: Any) -> None:
+        """The arrays of `dcc` (a `net.DCC` or its skeleton)."""
+        f = mx.float32
+        lin = lambda m: (csp.arr(m.weight.t(), f), None if m.bias is None else csp.arr(m.bias, f))  # noqa: E731
+        self.pose_w, self.pose_b = lin(dcc.pose_to_kpts)
+        self.g = csp.arr(dcc.g, f)
+        self.uv = lin(dcc.uv)[0]
+        self.gamma, self.beta = csp.arr(dcc.gamma, f), csp.arr(dcc.beta, f)
+        self.o = lin(dcc.o)[0]
+        self.res_scale, self.pos_enc = csp.arr(dcc.res_scale, f), csp.arr(dcc.pos_enc, f)
+        self.fc = [lin(m) for m in (dcc.x_fc, dcc.y_fc)]
+        self.bins = [csp.arr(b, f) for b in (dcc.x_bins, dcc.y_bins)]
+        self.dim_t = csp.arr(dcc.dim_t, f)
+        self.keypoints = int(self.pos_enc.shape[0])
+
+    def features(self, vec: mx.array) -> mx.array:
+        """Keypoint features `[P, K, 128]` (the gated attention unit over the keypoints)."""
+        x = (vec @ self.pose_w + self.pose_b).reshape(vec.shape[0], self.keypoints, KPT_FEAT)
+        norm = mx.maximum(mx.sqrt((x * x).sum(-1, keepdims=True)) * KPT_FEAT**-0.5, NORM_EPS)
+        y = x / norm * self.g
+        t = y @ self.uv
+        u, v, base = mx.split(t * mx.sigmoid(t), [GAU_EXPAND, 2 * GAU_EXPAND], axis=-1)
+        q = base * self.gamma[0] + self.beta[0] + self.pos_enc
+        k = base * self.gamma[1] + self.beta[1] + self.pos_enc
+        kernel = mx.square(mx.maximum(q @ k.transpose(0, 2, 1) / KPT_FEAT**0.5, 0))
+        return x * self.res_scale + (u * (kernel @ v)) @ self.o
+
+    def _axis(self, feats: mx.array, axis: int, centre: mx.array, scale: mx.array, offset: mx.array) -> mx.array:
+        """Expected coordinate `[P, K]` over the person's bins; `centre`, `scale`, `offset` are `[P, 1]`."""
+        bins = self.bins[axis][None] * scale + centre  # [P, n]
+        f = (bins - offset)[..., None] / self.dim_t
+        w, b = self.fc[axis]
+        enc = mx.concatenate([mx.cos(f), mx.sin(f)], -1) @ w + b  # [P, n, 128]
+        logits = mx.clip(feats @ enc.transpose(0, 2, 1), -LOGIT_CLAMP, LOGIT_CLAMP)
+        prob = mx.exp(logits - logits.max(-1, keepdims=True))
+        prob = prob / (prob.sum(-1, keepdims=True) + SOFTMAX_EPS)
+        return (prob * bins[:, None]).sum(-1)
+
+    def __call__(self, vec: mx.array, centre: mx.array, scale: mx.array, grid: mx.array) -> mx.array:
+        """Keypoints `[P, K, 2]` of pose vectors `[P, C]`, box centres, padded box sizes and grid cells `[P, 2]`."""
+        feats = self.features(vec)
+        x = self._axis(feats, 0, centre[:, :1], scale[:, :1], grid[:, :1])
+        y = self._axis(feats, 1, centre[:, 1:], scale[:, 1:], grid[:, 1:])
+        return mx.stack([x, y], -1)

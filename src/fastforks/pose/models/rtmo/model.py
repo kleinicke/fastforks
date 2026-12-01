@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import copy
 import functools
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import torch
@@ -32,25 +31,11 @@ from fastforks.pose._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
-from .net import DCC, RTMO, STRIDES, Arch, convert
+from .net import DCC, RTMO, convert
+from .params import AB_BITS, IOU_EPS, PAD, PADDING, STRIDES, WARP_BITS, Params
 
 if TYPE_CHECKING:
     from fastforks.pose._runner import Context
-
-PAD = 114.0  # fixed: reference letterbox fill (BottomupResize pad_val)
-PADDING = 1.25  # fixed: reference box padding for the DCC bins (bbox_padding)
-WARP_BITS = 5  # fixed: OpenCV INTER_BITS (bilinear source coordinates in 1/32 px)
-AB_BITS = 10  # fixed: OpenCV AB_BITS (warpAffine fixed point before the 1/32 rounding)
-IOU_EPS = 1e-6  # fixed: reference lower bound of the union in the NMS IoU
-
-
-@dataclass(frozen=True)
-class Params(Arch):
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    nms_iou: float  # NMS IoU threshold
-    score_threshold: float  # option: minimum person score
-    cuda_graphs: bool = True
 
 
 def _to_warp(q: torch.Tensor) -> torch.Tensor:
@@ -303,44 +288,9 @@ def extra() -> dict[tuple[str, str], object]:
     return {**NUMPY_ARRAYS, ("_codecs", "encode"): latin1_encode}
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the network written in MLX operations (`mlx_net`); letterbox, decoding and the DCC as portable.
-
-    One image per call, as before batching (not measured on Apple GPUs). float16 Winograd convs run in float32
-    (`half_wino_f32`): rtmo-l keypoints p99 0.98 -> 0.31 px.
-    """
-
-    batch = 1
-    module = Runner.module  # the MLX network is not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """The portable network (BatchNorm folded), its weights copied to MLX."""
-        super().__init__(ctx)
-        from fastforks.shared.cspnext import mlx_net as csp  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        with csp.run_dtype_silu():  # as the exported network: the float32 one drifts rtmo-t float16 (see csp)
-            self.mlx = mlx_net.MlxRTMO(self.net, mlx_wrap.run_dtype(ctx), ctx.params.size)
-        self.net = None  # the MLX copy replaces it
-
-    def dense(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
-        """float32 per-cell outputs (`net.Head.forward`) of the letterboxed image `[B, 3, S, S]` in 0..255."""
-        from fastforks._core.mlx import mx, to_mx, to_torch  # noqa: PLC0415 - imports mlx
-        from fastforks.shared.cspnext import mlx_net as csp  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        csp.options(mlx_net.GRAPH, half_wino_f32=True)
-        out = self.mlx(to_mx(x.float().permute(0, 2, 3, 1)))
-        mx.eval(*out)
-        return tuple(to_torch(t) for t in out)
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=()),
 }
 
 
