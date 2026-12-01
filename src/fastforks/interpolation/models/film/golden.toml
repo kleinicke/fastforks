@@ -24,10 +24,10 @@ mean_px = 0.00024
 p99_px = 0.00099
 
 [validated."film@1".windows]
-kernels = ["cudnn_hacc@cudnn92400", "ema_warp@21d377c732d5:sm_120"]
-symbols = {"ema_warp" = {"warp_f16" = "77d008885fb70189", "warp_f32" = "77d008885fb70189"}}
+kernels = ["cudnn_hacc@cudnn92400", "ema_warp@4974d6834555:sm_120"]
+symbols = {"ema_warp" = {"warp_f16" = "d293b62a785d8071", "warp_f16x4" = "d293b62a785d8071", "warp_f32" = "d293b62a785d8071", "warp_write_f16" = "d293b62a785d8071", "warp_write_f16x4" = "d293b62a785d8071", "warp_write_f32" = "d293b62a785d8071"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-23"
+date = "2026-12-01"
 mean_px = 0.00024
 p99_px = 0.00099
