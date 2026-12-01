@@ -35,6 +35,15 @@ date = "2026-11-28"
 mean_px = 0.0
 p99_px = 0.0
 
+[validated."ppocrv6-medium@1".windows]
+kernels = ["ocr_levels@3187ecc54497:sm_120"]
+symbols = {"ocr_levels" = {"bgr_bytes" = "0f29f6c0d2dbff5e"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-01"
+mean_px = 0.0
+p99_px = 0.0
+
 [validated."ppocrv6-small@1"]
 kernels = ["ocr_levels@3187ecc54497:sm_120"]
 symbols = {"ocr_levels" = {"bgr_bytes" = "0f29f6c0d2dbff5e"}}
@@ -44,11 +53,29 @@ date = "2026-11-28"
 mean_px = 0.0
 p99_px = 0.0
 
+[validated."ppocrv6-small@1".windows]
+kernels = ["ocr_levels@3187ecc54497:sm_120"]
+symbols = {"ocr_levels" = {"bgr_bytes" = "0f29f6c0d2dbff5e"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-01"
+mean_px = 0.0
+p99_px = 0.0
+
 [validated."ppocrv6-tiny@1"]
 kernels = ["ocr_levels@3187ecc54497:sm_120"]
 symbols = {"ocr_levels" = {"bgr_bytes" = "0f29f6c0d2dbff5e"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
 date = "2026-11-28"
+mean_px = 0.02083
+p99_px = 1.0
+
+[validated."ppocrv6-tiny@1".windows]
+kernels = ["ocr_levels@3187ecc54497:sm_120"]
+symbols = {"ocr_levels" = {"bgr_bytes" = "0f29f6c0d2dbff5e"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-01"
 mean_px = 0.02083
 p99_px = 1.0
