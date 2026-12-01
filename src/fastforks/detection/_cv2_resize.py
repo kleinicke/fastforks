@@ -16,34 +16,17 @@ from __future__ import annotations
 import functools
 from typing import cast
 
-import numpy as np
 import torch
 
-_COEF_BITS = 11  # fixed: OpenCV INTER_RESIZE_COEF_BITS
+from ._cv2_host import taps
+
 _AREA_FAST = 2  # fixed: OpenCV resizes an exact 2x shrink with INTER_LINEAR as 2 x 2 area means
 
 
 @functools.lru_cache(maxsize=64)
 def _taps(n_in: int, n_out: int, *, rows: bool) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Left / right source indices `[n_out]` (int64) and their 11-bit weights (int32) along one axis."""
-    scale = n_in / n_out  # double, as OpenCV's `1. / inv_scale`
-    f = ((np.arange(n_out, dtype=np.float64) + 0.5) * scale - 0.5).astype(np.float32)
-    s = np.floor(f).astype(np.int64)
-    f = f - s.astype(np.float32)
-    if not rows:
-        low, high = s < 0, s >= n_in - 1
-        f[low | high] = 0.0
-        s[low] = 0
-        s[high] = n_in - 1
-    one = np.float32(1 << _COEF_BITS)
-    a0 = np.rint((np.float32(1.0) - f) * one).astype(np.int32)  # cvRound: to nearest, ties to even
-    a1 = np.rint(f * one).astype(np.int32)
-    return (
-        torch.from_numpy(np.clip(s, 0, n_in - 1)),
-        torch.from_numpy(np.clip(s + 1, 0, n_in - 1)),
-        torch.from_numpy(a0),
-        torch.from_numpy(a1),
-    )
+    return tuple(torch.from_numpy(t) for t in taps(n_in, n_out, rows=rows))  # ty: ignore[invalid-return-type]
 
 
 @functools.lru_cache(maxsize=64)

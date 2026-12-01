@@ -122,6 +122,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "rf-detr-n-coco@1",
         "rf-detr-seg-n-coco@1",
         "lw-detr-tiny-coco@1",
+        "yolox-tiny@1",
     ),
     "classification": (
         "deit_base_patch16_224.fb_in1k@1",

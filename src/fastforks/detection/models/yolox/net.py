@@ -16,27 +16,17 @@ BGR in 0..255; `convert` flips the stem conv's input channels, so this one takes
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 from fastforks.shared.cspnext import SPP, ConvAct, fold_bn
 
+from .params import STRIDES, Arch
+
 BN_EPS = 1e-3  # fixed: architecture (`init_yolo` sets every BatchNorm's eps)
-STRIDES = (8, 16, 32)  # fixed: architecture (the three head levels)
 WIDTHS = (256, 512, 1024)  # fixed: the stride 8 / 16 / 32 maps at width 1.0
 HEAD_WIDTH = 256  # fixed: head channels at width 1.0
-
-
-@dataclass(frozen=True)
-class Arch:
-    """Card `[params]` + variant `params`."""
-
-    depth: float  # depth factor (bottlenecks per `CSPLayer`)
-    width: float  # width factor (channels of backbone, neck and head)
-    num_classes: int  # class logits per cell
 
 
 class Bottleneck(nn.Module):

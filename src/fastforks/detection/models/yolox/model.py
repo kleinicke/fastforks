@@ -25,7 +25,6 @@ when a shape comes a second time.
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -38,29 +37,11 @@ from fastforks.detection._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 
-from .net import STRIDES, YOLOX, Arch, cells, convert, decode
+from .net import STRIDES, YOLOX, cells, convert, decode
+from .params import PAD, Params, fit
 
 if TYPE_CHECKING:
     from fastforks.detection._runner import Context
-
-PAD = 114.0  # fixed: reference `preproc` canvas value
-
-
-@dataclass(frozen=True)
-class Params(Arch):
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    size: int  # square network input (the image is fitted into it)
-    nms_iou: float  # NMS IoU threshold
-    score_threshold: float  # option: minimum score (objectness x class)
-    max_detections: int  # option: detections per image
-    cuda_graphs: bool  # option: kernels replays the network from a CUDA graph
-
-
-def fit(h: int, w: int, size: int) -> tuple[int, int]:
-    """The resized `(height, width)` of an `h x w` image (reference `preproc`: truncated; at least one pixel)."""
-    r = min(size / h, size / w)
-    return max(int(h * r), 1), max(int(w * r), 1)
 
 
 def canvas(image: torch.Tensor, size: int) -> tuple[torch.Tensor, float]:
@@ -197,52 +178,6 @@ class Kernels(Portable):
                 cache.release()
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the network written in MLX operations (`mlx_net`), canvases, decoding and NMS as portable.
-
-    Kernels mode dispatches the convs to the `conv_mlx` kernels as the graph translator does. 1 x 1 convs stay
-    `mx.conv2d` (not the translator's GEMM): they gave ~3 % on yolox-s, and the yolox-x kernels float16 golden
-    drifted past its limit with them (boxes mean |diff| 0.80 of 0.2).
-    """
-
-    module = Runner.module  # the MLX network is not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the portable network's weights)."""
-        Runner.__init__(self, ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-        from fastforks.shared.cspnext import mlx_net as csp  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        self.graph = "kernels" if ctx.mode == "kernels" else "portable"
-
-        def make(net: YOLOX) -> mlx_net.MlxYOLOX:
-            with csp.run_dtype_silu():  # as the exported network: the float32 one drifts yolox-m / -s float16 (csp)
-                return mlx_net.MlxYOLOX(net, ctx.dtype, self.graph)
-
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            make,
-            real=lambda: _network(ctx),
-            skeleton=lambda: YOLOX(ctx.params),
-            sources=mlx_net.SOURCES,
-        )
-        self.net = None
-        self.grid = cells(ctx.params.size, ctx.params.size, ctx.device)
-
-    def run(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
-        """The float32 NCHW head maps of a float32 input in 0..255."""
-        from fastforks._core.mlx import mx, to_mx, to_torch  # noqa: PLC0415 - imports mlx
-        from fastforks.shared.cspnext import mlx_net as csp  # noqa: PLC0415 - imports mlx
-
-        csp.options(self.graph, gemm1x1=False)
-        maps = self.mlx(to_mx(x.float().permute(0, 2, 3, 1)))
-        mx.eval(*maps)
-        return tuple(to_torch(m).permute(0, 3, 1, 2) for m in maps)
-
-
 def _network(ctx: Context) -> YOLOX:
     """The float32 CPU network with the checkpoint, its batch norms folded."""
     net = YOLOX(ctx.params)
@@ -253,8 +188,6 @@ def _network(ctx: Context) -> YOLOX:
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
-    "kernels_mlx": _MlxPortable,
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {  # `gemm1x1=False`: see `_MlxPortable`
