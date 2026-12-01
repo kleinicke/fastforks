@@ -15,7 +15,6 @@ and cuDNN fp16-accumulate plans were 10 % slower than cuDNN's own fp16 convoluti
 from __future__ import annotations
 
 import dataclasses
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -26,33 +25,14 @@ from fastforks._core.half import pure_half
 from fastforks.depth._runner import Forward, Runner, scale
 
 from .net import ZipDepth, fuse
+from .params import Params, network_size
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from fastforks._core.mlx import mx
     from fastforks.depth._runner import Context
 
-MULTIPLE = 32  # fixed: the encoder's total stride
 _MLX_CACHE_MB = 512  # fixed: MLX buffer cache while this runner is the active one
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params` + load options."""
-
-    dims: tuple[int, ...]  # encoder channels per stage
-    depths: tuple[int, ...]  # RepVGG blocks per stage
-    dec_ch: int  # decoder width
-    half_dec_ch: int  # width of the half-resolution decoder stage
-    unfold: bool  # convex x2 upsampling by unfolding (False: the unfold-free blend of the NPU variant)
-    short_side: int  # target length of the shorter side of the network input
-
-
-def network_size(h: int, w: int, short_side: int) -> tuple[int, int]:
-    """Upstream `_compute_target_size`: the shorter side scaled to `short_side`, both rounded to multiples of 32."""
-    s = short_side / min(h, w)
-    return max(MULTIPLE, round(h * s / MULTIPLE) * MULTIPLE), max(MULTIPLE, round(w * s / MULTIPLE) * MULTIPLE)
 
 
 def _net(ctx: Context) -> ZipDepth:
@@ -122,49 +102,6 @@ class Portable(Runner):
         return Forward(self.net, lambda _net, image: self._run(image))
 
 
-class Mlx(Runner):
-    """Apple MLX: the fused network written in MLX operations (`mlx_net`); resizing and normalising stay on torch."""
-
-    dtypes = ("float32", "float16")
-    batch = None
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import request_cache  # noqa: PLC0415 - imports mlx
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        p = ctx.params
-
-        def skeleton() -> torch.nn.Module:
-            return fuse(ZipDepth(list(p.dims), list(p.depths), p.dec_ch, p.half_dec_ch, unfold=p.unfold).eval())
-
-        self.net = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda net: mlx_net.Network(net, ctx.dtype),
-            real=lambda: _net(ctx),
-            skeleton=skeleton,
-            sources=mlx_net.SOURCES,
-        )
-        request_cache(self, _MLX_CACHE_MB)
-
-    def _depth(self, x: torch.Tensor) -> mx.array:
-        from fastforks._core.mlx import to_mx  # noqa: PLC0415 - imports mlx
-
-        return self.net(to_mx(x).transpose(0, 2, 3, 1))
-
-    def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
-        """Relative inverse depth of a batch."""
-        from fastforks._core.mlx import to_torch  # noqa: PLC0415 - imports mlx
-
-        d = to_torch(self._depth(_prepare(self.ctx, image)))
-        return {"inverse_depth": _restore(d[:, None], image.shape[-2:])}
-
-
 class _GraphMlx(Portable):
     """FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the network by the exported-graph translation."""
 
@@ -180,5 +117,5 @@ class _GraphMlx(Portable):
         return _restore(self._mlx(_prepare(self.ctx, image)), image.shape[-2:])
 
 
-RUNNERS = {"portable": Portable, "portable_mlx": Mlx}
+RUNNERS = {"portable": Portable}
 GRAPH_RUNNERS = {"portable_mlx": _GraphMlx}
