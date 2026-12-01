@@ -17,10 +17,8 @@ from fastforks._core.mlx import mx
 from fastforks.shared import mlx_rsu
 from fastforks.shared.cspnext import mlx_net as csp
 
-from .net import u2net as tnet
-
 LAYOUT = "u2net-v1"
-SOURCES = (Path(__file__), Path(tnet.__file__), Path(mlx_rsu.__file__))
+SOURCES = (Path(__file__), Path(__file__).parent / "net" / "u2net.py", Path(mlx_rsu.__file__))
 STAGES = 6
 
 

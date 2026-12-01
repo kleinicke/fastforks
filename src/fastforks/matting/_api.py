@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
+import numpy as np
+
+from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
@@ -19,7 +22,6 @@ from fastforks._core.upload import to_device
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    import numpy as np
     import torch
 
     from fastforks.matting._runner import Runner
@@ -193,6 +195,9 @@ class MattingModel(core.Model):
                 f"{tuple(x.shape[-2:])} px"
             )
             raise InputError(msg)
+        if self._device is arrays.HOST:  # an array runner: NumPy
+            t = (t != 0).astype(np.float32) if mask is not None else t
+            return np.ascontiguousarray(np.broadcast_to(t, (x.shape[0], *t.shape[1:])))  # ty: ignore[invalid-return-type]
         if mask is not None:
             t = t.ne(0).float()
         return t.expand(x.shape[0], -1, -1, -1).contiguous()

@@ -20,7 +20,7 @@ import numpy as np
 from fastforks._core.mlx import mx
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from fastforks.kernels.graph_mlx import ops
-from fastforks.shared import mlx_graph as mg
+from fastforks.shared import mlx_aa
 
 if TYPE_CHECKING:
     from fastforks._core.cards import Io
@@ -32,7 +32,7 @@ TINY = 1e-8  # the PyTorch runners' floor of the normalisation divisors (a const
 
 @functools.lru_cache(maxsize=32)
 def _aa(inp: int, out: int, align: bool, cubic: bool) -> mx.array:  # noqa: FBT001 - cache key
-    return mx.array(mg._aa_matrix(inp, out, align, None, cubic=cubic))  # noqa: SLF001 - the translator's weights
+    return mx.array(mlx_aa._aa_matrix(inp, out, align, None, cubic=cubic))  # noqa: SLF001
 
 
 def resize_aa(x: mx.array, size: tuple[int, int], *, cubic: bool = False, align: bool = False) -> mx.array:

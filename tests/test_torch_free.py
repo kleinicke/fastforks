@@ -36,6 +36,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "pe-core-b16-224@1",
         "pe-spatial-t16-512@1",
     ),
+    "matting": ("u2net@1",),
     "stereo": (
         "great-igev-kitti@1",
         "bridgedepth-sf@1",
@@ -199,7 +200,7 @@ def _inputs(task: str, want: dict[str, np.ndarray], model: Any) -> list[np.ndarr
         return [img]
     if task == "stereo":  # the golden's pair, as NumPy
         return list(pair(*size(model.variant.io.min_size)))
-    if task in {"depth", "classification", "segmentation", "detection", "edges", "restoration", "retrieval"}:
+    if task in {"depth", "classification", "segmentation", "detection", "edges", "restoration", "retrieval", "matting"}:
         return [img]
     msg = f"no torch-free golden call for task {task!r} yet"
     raise NotImplementedError(msg)

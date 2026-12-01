@@ -26,7 +26,7 @@ import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
-from fastforks.shared import mlx_graph as mg
+from fastforks.shared import mlx_convcore as mg
 from fastforks.shared import mlx_port
 
 if TYPE_CHECKING:
