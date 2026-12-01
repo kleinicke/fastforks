@@ -16,10 +16,8 @@ block and the heads in float16 through fvm_conv (fused convs / GEMMs with their 
 from __future__ import annotations
 
 import contextlib
-import dataclasses
 import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -42,6 +40,7 @@ from .net.alltracker import (
     scale_xy,
     upsample,
 )
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -52,16 +51,6 @@ FRAME_CHUNK = 16  # fixed: memory chunking of the feature pass, not an architect
 MPS_FRAME_CHUNK = 2  # fixed: the same on MPS, where smaller chunks cost no time but save memory
 STRIDE = WINDOW // 2  # fixed: upstream's window stride at inference
 VIS_POWER = math.log(0.5) / math.log(0.6)  # fixed: maps upstream's 0.6 visibility threshold to 0.5
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` and `[options]`."""
-
-    encoder: Literal["convnext", "basic"]  # upstream Net() / Net(use_basicencoder=True, no_split=True) (tiny)
-    height: int  # the network's frame size (upstream evaluation image_size)
-    width: int
-    iters: int  # refinement steps per window (upstream inference_iters)
 
 
 def load_weights(ctx: Context) -> dict[str, torch.Tensor]:
@@ -454,46 +443,9 @@ class _Graph(Portable):
         return {"tracks": tracks, "visibility": vis}
 
 
-class _MlxPortable(Runner):
-    """The network in MLX operations (`mlx_net`: no exported graph, no PyTorch network)."""
-
-    dtypes = ("float32", "float16")
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the MLX network from the conversion cache (the checkpoint only on a miss)."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))  # `mlx_wrap.port` builds this in float32
-        tiny = ctx.params.encoder == "basic"
-        arrays = convert_cached(
-            run,
-            mlx_net.LAYOUT,
-            lambda: (mlx_net.prepare(load_weights(ctx), tiny=tiny), {}),
-            dtype=run.dtype,
-            fp32=mlx_net.fp32,
-            sources=mlx_net.SOURCES,
-        ).arrays
-        p = ctx.params
-        self.net = mlx_net.MlxAllTracker(arrays, run.dtype, tiny=tiny, height=p.height, width=p.width, iters=p.iters)
-
-    def __call__(
-        self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor
-    ) -> dict[str, torch.Tensor]:
-        """Tracks and visibility of the queries."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        tracks, visibility = self.net(lambda t: to_mx(frames(t).float()), n, size, queries.float().cpu().numpy())
-        return {"tracks": to_torch(tracks), "visibility": to_torch(visibility)}
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=256),
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced.
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Graph, attrs=(), methods=("_run",), half_wino_f32=True)}

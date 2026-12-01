@@ -224,10 +224,10 @@ Every task whose API takes images or arrays has torch-free MLX runners in `TORCH
 video state; `totalsegmentator` is still in development) and the families listed under "Not done" above. These are
 deliberately left on torch: they interoperate with torch objects, so a torch-free path would save little.
 
-## Done 2026-12-01: tracking (TAPIR, BootsTAPIR, TAPNext, LocoTrack)
+## Done 2026-12-01: tracking (all tracking families)
 
 The tracking API takes array runners: `_queries` validates on NumPy, `_frame` leaves host frames alone on `HOST`, the
 runner gets NumPy queries. `tracking/models/tapir/mlx.py` is the torch-free runner (conversion through
 `ctx.state_arrays`); TAPNext follows (`mlx.py`, `params.py`; the JAX/Lightning conversion imports torch on a cache miss only). The
-exported-graph ports of CoTracker, Track-On and AllTracker stay torch; LocoTrack follows too (`mlx.py`); their hand-written networks
+exported-graph ports stay as GRAPH_RUNNERS diagnostics; CoTracker, LocoTrack, Track-On and AllTracker follow the same way (`mlx.py`, `params.py`); their hand-written networks
 (`mlx_net.py`) can follow the same way.

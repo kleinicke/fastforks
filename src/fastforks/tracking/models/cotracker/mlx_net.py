@@ -40,7 +40,6 @@ from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    import torch
 
 LAYOUT = "cotracker-v1"
 SOURCES = (Path(__file__),)
@@ -77,14 +76,14 @@ def fp32(k: str) -> bool:
 class _Converter:
     """The checkpoint's tensors as float32 numpy, each read once; `put` stores float32 arrays."""
 
-    def __init__(self, state: Mapping[str, torch.Tensor]) -> None:
+    def __init__(self, state: Mapping[str, np.ndarray]) -> None:
         self.state = state
         self.used: set[str] = set()
         self.out: dict[str, mx.array] = {}
 
     def take(self, k: str) -> np.ndarray:
         self.used.add(k)
-        return self.state[k].float().numpy()
+        return np.asarray(self.state[k], np.float32)
 
     def drop(self, k: str) -> None:
         """A tensor that cannot matter: a conv bias before an instance norm (its mean removes it)."""
@@ -169,7 +168,7 @@ class _Converter:
         )
 
 
-def prepare(state: Mapping[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: Mapping[str, np.ndarray]) -> dict[str, mx.array]:
     """The checkpoint (torch tensors, upstream's names) -> float32 arrays: OHWI convs, `[in, out]` linear weights."""
     c = _Converter(state)
     c.encoder()

@@ -34,8 +34,6 @@ spatial axis; the correlation MLP's second layer is composed with the transforme
 
 from __future__ import annotations
 
-import dataclasses
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 import torch
@@ -54,6 +52,7 @@ from .net.blocks import Attention
 from .net.cotracker3_offline import CoTrackerThreeOffline
 from .net.cotracker3_online import CoTrackerThreeBase, CoTrackerThreeOnline, posenc
 from .net.model_utils import get_points_on_a_grid
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -69,14 +68,6 @@ SUPPORT_GRID = 6  # fixed: the offline predictor's support grid (6 x 6 frame-0 q
 THRESHOLD = {False: 0.9, True: 0.6}  # fixed: upstream predictors' visibility thresholds (offline, online)
 FRAME_CHUNK = 16  # fixed: memory chunking of the feature CNN, not an architecture value
 GELU, GELU_TANH = 5, 6  # fixed: fused-epilogue activation codes (fastforks._optimize.conv_ops)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params`."""
-
-    online: bool  # sliding windows (CoTrackerThreeOnline) or the whole video (CoTrackerThreeOffline)
-    window_len: int  # upstream window_len: the time embedding's length (offline: interpolated to the video)
 
 
 def load_weights(ctx: Context) -> dict[str, torch.Tensor]:
@@ -612,41 +603,6 @@ class _OfflineChunks(Portable):
         _chunk_encode(self.core)
 
 
-class _MlxPortable(Runner):
-    """The network in MLX operations (`mlx_net`: no exported graph, no PyTorch network)."""
-
-    dtypes = ("float32", "float16")
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the MLX network from the conversion cache (the checkpoint only on a miss)."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))  # `mlx_wrap.port` builds this in float32
-        arrays = convert_cached(
-            run,
-            mlx_net.LAYOUT,
-            lambda: (mlx_net.prepare(load_weights(ctx)), {}),
-            dtype=run.dtype,
-            fp32=mlx_net.fp32,
-            sources=mlx_net.SOURCES,
-        ).arrays
-        p = cast("Params", ctx.params)
-        self.net = mlx_net.MlxCotracker(arrays, run.dtype, online=p.online, window_len=p.window_len)
-
-    def __call__(
-        self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor
-    ) -> dict[str, torch.Tensor]:
-        """Tracks and visibility of the queries."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        tracks, visibility = self.net(lambda t: to_mx(frames(t).float()), n, size, queries.float().cpu().numpy())
-        return {"tracks": to_torch(tracks), "visibility": to_torch(visibility)}
-
-
 _MlxOnline = mlx_wrap.port(
     _OnlineSteps,
     attrs=("core.net.fnet",),
@@ -668,7 +624,6 @@ class _MlxGraph(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=256),
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced.
 GRAPH_RUNNERS = {"portable_mlx": _MlxGraph}
