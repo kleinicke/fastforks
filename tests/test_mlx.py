@@ -1965,6 +1965,7 @@ def test_mlx_unik3d_matches_torch(monkeypatch, given):
     from fastforks.depth.models.unik3d import net as un  # noqa: PLC0415
 
     monkeypatch.setattr(un, "LAYERS", (0, 1, 2, 3))  # read at run time by both: a 4-block encoder
+    monkeypatch.setattr(mlx_net, "LAYERS", (0, 1, 2, 3))
     torch.manual_seed(0)
     net = un.UniK3DNet()
     net.pixel_encoder.blocks = net.pixel_encoder.blocks[:4]
@@ -1976,9 +1977,16 @@ def test_mlx_unik3d_matches_torch(monkeypatch, given):
     with torch.no_grad():
         rays = net(x, None)[2] if given else None
         want = net(x, rays)
-    got = mlx_net.MlxUniK3D(net, "float32")(x, rays)
-    for g, w in zip(got, want, strict=True):
-        torch.testing.assert_close(g, w, atol=2e-4, rtol=2e-4)
+    from fastforks._core.mlx import mx  # noqa: PLC0415
+
+    state = {k: v.detach().numpy() for k, v in net.state_dict().items()}
+    engine = mlx_net.Engine(mlx_net.prepare(state), "float32")
+    h, w = x.shape[-2:]
+    given_nhwc = None if rays is None else mx.array(rays.numpy().reshape(2, h, w, 3))
+    logr, logc, r = engine.network(mx.array(x.permute(0, 2, 3, 1).numpy()), given_nhwc)
+    got = (np.asarray(logr)[:, None], np.asarray(logc)[:, None], np.asarray(r).reshape(2, h * w, 3))
+    for g, w_ in zip(got, want, strict=True):
+        torch.testing.assert_close(torch.from_numpy(g), w_, atol=2e-4, rtol=2e-4)
 
 
 @pytest.mark.parametrize(
