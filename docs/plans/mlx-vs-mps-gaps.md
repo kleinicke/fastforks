@@ -20,3 +20,11 @@ Best MLX fp16 row against best MPS row of the survey (`docs/data/speed/apple-m1-
 
 Fixed this round (same-session): rtmw-x 118 vs 115, psmnet 1889 vs 2022, cas-gwcnet 2611 vs 2731,
 c-fast-foundationstereo 2503 vs 2471.
+
+## The torch-dependent items of the earlier exception list
+
+Survey rows, fp16, MLX vs best MPS portable: mvsanywhere 417 vs 1034 ms, mvsplat-re10k 514 vs 1110, vggt-1b 5699 vs
+6193, vggt-omega-1b-512 5875 vs 7242, marigold-depth-v1-1 2460 vs 2492, marigold-normals-lcm 1339 vs 1514, the MoGe-2
+normal nets 282-1036 vs 303-1176. seedvr2-3b/7b (14.0 s / 32.4 s at 512x512) and marigold-v2-depth have no MPS row
+(MPS runs out of memory), so MLX is the only Apple path there. None of these is a gap; what is left of the old
+exception list is the table above.
