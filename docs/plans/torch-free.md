@@ -173,3 +173,16 @@ perception_encoder / tipsv2, stereo, matting, matching.
 TIPSv2 follows the same idiom (`params.py`, `mlx_net.py` on `mlx_vit.DinoEngine` with bilinear tables, array-runner `mlx.py`). The lazy `cudnn_hacc` import is moot: families that import it keep it in `model.py`, which the MLX path never loads.
 CLIP, SigLIP 2 and Perception Encoder: `libnet/features_mlx.MlxPortable` is the array runner (per family `mlx.py`; Perception Encoder subclasses it for its `params.Params`). `mlx_features.Engine` reads its `Config` (activations by name, RoPE settings) and the RoPE bands from the conversion cache (`vit-v2`), and computes the per-grid tables in NumPy: `_resample` (`mlx_resize.antialias_host`, bicubic) and `rope_host` (`RotaryEmbeddingCat.get_embed`). `features.MlxPortable` is gone from the torch module; `Params` moved to `libnet/features_params.py`.
 
+
+## Done 2026-12-01: matching (LoFTR, XFeat, DeDoDe, LoMa, RoMa v1/v2, FlexGlue) and matting
+
+Matting runs torch-free for every ref but MatAnyone (video: stays on torch by decision). Matching: `loftr`, `xfeat`,
+`dedode`, `loma`, `romav1`, `romav2` and `aliked-flexglue` have array runners (`<family>/mlx.py`, `params.py`
+torch-free, `model.py` keeps the torch runners). FlexGlue joins ALIKED (`shared/aliked/mlx.py`, now reading through
+`mlx_port.tensor`; the package exports `ALIKED` lazily) and the glue in one `mlx_port.recorded` build.
+`shared/mlx_flow` uses `mlx_convcore` instead of `mlx_graph`, so every user of it (lightglue, mvsanywhere, ...)
+imports no torch from there.
+
+Not done: `lightglue` (aliked / disk extractors still build torch modules), pose (`mediapipe_face` / `hand` and the
+rest: the pose API has no array path, the pipeline's grid-sample warp, NMS and projection are torch, and
+`shared/tflite` imports torch to parse the bundle), the dense `match_pairs` helpers, and every first converting load.
