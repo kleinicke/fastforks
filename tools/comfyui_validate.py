@@ -28,6 +28,7 @@ import gc
 import importlib.util
 import json
 import os
+import re
 import statistics
 import subprocess
 import sys
@@ -41,7 +42,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 PACK = ROOT / "integrations" / "comfyui"
-DATA = Path.home() / "projects/data"
+DATA = Path(os.environ.get("COMFYVAL_DATA", str(Path.home() / "projects/data")))
 WORK = Path(os.environ.get("COMFYVAL_WORK", str(Path.home() / ".cache/ff_r5_tmp/comfyval")))
 DATE = os.environ.get("COMFYVAL_DATE", "2026-11-27")
 RESULTS = Path(os.environ.get("COMFYVAL_RESULTS", ROOT / "results" / f"comfyui-validation-{DATE}.jsonl"))
@@ -815,7 +816,7 @@ def run(budget: float, only: str | None, rerun: str | None) -> int:
     done = _done(rerun)
     pending = [c for c in cases if c["id"] not in done]
     for c in pending:
-        mark = marks / (c["id"].replace("/", "_") + "@" + _commit())
+        mark = marks / (re.sub(r'[\/:*?"<>|]', "_", c["id"]) + "@" + _commit())
         if mark.exists() and int(mark.read_text() or 0) >= 2:  # noqa: PLR2004 - killed twice: give up
             _record(
                 {k: c[k] for k in ("id", "node", "model", "variant", "weights")}
@@ -832,7 +833,7 @@ def run(budget: float, only: str | None, rerun: str | None) -> int:
         elapsed = time.perf_counter() - start
         if elapsed > budget or (ran and c["heavy"] and elapsed > 20):  # noqa: PLR2004
             continue
-        mark = marks / (c["id"].replace("/", "_") + "@" + _commit())
+        mark = marks / (re.sub(r'[\/:*?"<>|]', "_", c["id"]) + "@" + _commit())
         tries = int(mark.read_text() or 0) if mark.exists() else 0
         if tries and ran:  # a retry runs only as the first case of a process
             continue
