@@ -15,32 +15,27 @@ from __future__ import annotations
 
 import contextlib
 import sys
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.half import fp16_accumulate, half_weights
-from fastforks._core.preprocess import mean_std
 from fastforks.depth._runner import Forward, Runner, scale
 from fastforks.kernels import cudnn_hacc, dpt_fused
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import use_sdpa_attention
 from fastforks.shared.depth_anything_v2.fast_vit import FastViT
 
-from .net.unidepthv2 import UniDepthV2, _postprocess, get_paddings, get_resize_factor
+from .net.unidepthv2 import UniDepthV2, _postprocess
 from .net.utils import PinholeCamera
+from .params import RATIO_BOUNDS, Geometry, Params, geometry
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from fastforks.depth._runner import Context
-
-RATIO_BOUNDS = (0.5, 2.5)  # fixed: released config data.augmentations.shape_constraints.ratio_bounds
-PIXELS_BOUNDS = (200000, 600000)  # fixed: released config shape_constraints pixels_min / pixels_max
 
 
 def _config() -> dict[str, Any]:
@@ -64,33 +59,6 @@ def _config() -> dict[str, Any]:
             },
         },
     }
-
-
-@dataclass(frozen=True)
-class Params:
-    """Load options."""
-
-    confidence: bool  # compute the confidence map
-
-
-@dataclass(frozen=True)
-class _Geometry:
-    """Upstream `infer` pre-processing of one input size."""
-
-    paddings: tuple[int, int, int, int]  # left, right, top, bottom
-    padded: tuple[int, int]
-    net: tuple[int, int]
-
-    @property
-    def scales(self) -> tuple[float, float]:
-        """Actual resize per axis `(sx, sy)` padded -> network (the sides are rounded up to 14 px)."""
-        return self.net[1] / self.padded[1], self.net[0] / self.padded[0]
-
-
-def _geometry(h: int, w: int) -> _Geometry:
-    paddings, padded = get_paddings((h, w), RATIO_BOUNDS)
-    _, net = get_resize_factor(padded, PIXELS_BOUNDS)
-    return _Geometry(tuple(paddings), padded, net)
 
 
 def _mapped_checkpoint(ctx: Context) -> bool:
@@ -117,7 +85,7 @@ def _net(ctx: Context) -> UniDepthV2:
 
 def _prepare(ctx: Context, image: torch.Tensor, intrinsics: torch.Tensor | None) -> tuple:
     """Normalised, padded, resized network input (float32) and the camera in network pixels (or `None`)."""
-    g = _geometry(*image.shape[-2:])
+    g = geometry(*image.shape[-2:])
     x = F.pad(scale(image, ctx.io), g.paddings, value=0.0)
     x = F.interpolate(x, size=g.net, mode="bilinear", align_corners=False)
     cam = None
@@ -128,7 +96,7 @@ def _prepare(ctx: Context, image: torch.Tensor, intrinsics: torch.Tensor | None)
 
 
 def _restore(
-    g: _Geometry,
+    g: Geometry,
     points: torch.Tensor,
     confidence: torch.Tensor | None,
     k_net: torch.Tensor | None,
@@ -468,58 +436,9 @@ def _mlx(portable: type[Portable]) -> type[Portable]:
 _Mlx = _mlx(Portable)
 
 
-class MlxPortable(Runner):
-    """Apple MLX (`device="mlx"`): the DINOv2 encoder, the camera, the decoder and the heads in MLX operations.
-
-    NumPy in and out (`arrays`), no PyTorch network: the normalisation, padding and resize to the network size and the
-    resize back (cropped) are gathers on the GPU (`mlx_net`), the geometry (padding, network size) is `_geometry`'s.
-    Both paths run on MLX, the predicted camera (no intrinsics) and the given one. Float32 or fp16 (float32 residual
-    stream, camera and ray embedding, see `mlx_net`).
-    """
-
-    dtypes = ("float32", "float16")
-    arrays = "numpy"
-    batch = None
-    Params = Params
-    intrinsics = "optional"
-    cache_mb = 128  # MLX buffer cache request (MB): 64 to 512 MB warm within 1 % at 994x1482 (fp16 and fp32)
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert or read the cached weights and build the MLX network."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import converted, request_cache  # noqa: PLC0415 - needs the mlx extra
-
-        from . import mlx_net  # noqa: PLC0415
-
-        def build() -> dict[str, Any]:
-            return mlx_net.prepare(ctx.state_dict())
-
-        self.engine = mlx_net.Engine(
-            converted(ctx, mlx_net.LAYOUT, build, dtype=ctx.dtype, fp32=mlx_net.fp32), ctx.dtype
-        )
-        request_cache(self, self.cache_mb)
-
-    def __call__(  # ty: ignore[invalid-method-override] - an array runner: NumPy in and out
-        self, image: np.ndarray, intrinsics: np.ndarray | None
-    ) -> dict[str, np.ndarray]:
-        """Metric depth, points, confidence and (without given intrinsics) estimated intrinsics of a batch."""
-        from fastforks._core.mlx import mx  # noqa: PLC0415 - needs the mlx extra
-
-        from . import mlx_net  # noqa: PLC0415
-
-        g = _geometry(*image.shape[-2:])
-        k_net = None if intrinsics is None else mlx_net.net_intrinsics(intrinsics, g.paddings, g.scales)
-        mean, std = mean_std(self.ctx.io)  # ty: ignore[not-iterable]  # ImageNet statistics
-        out = self.engine(image, g.paddings, g.padded, g.net, k_net, mean, std, confidence=self.ctx.params.confidence)
-        mx.eval(out)
-        return {k: np.asarray(v) for k, v in out.items()}
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": MlxPortable,
-    "kernels_mlx": MlxPortable,
 }
 GRAPH_RUNNERS = {  # `FASTFORKS_MLX_GRAPH=1`: the exported-graph translation the hand port replaces
     "portable_mlx": _Mlx,
