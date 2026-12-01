@@ -20,11 +20,11 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from fastforks._core.mlx import converted, mx, to_mx
+from fastforks._core.mlx import converted, mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_vit import gelu
 
-from .net import DEPTH, HEADS, NECK, NOUT, PATCH, TILE, TOKENS
+from .params import DEPTH, HEADS, NECK, NOUT, PATCH, TILE, TOKENS
 
 if TYPE_CHECKING:
     import torch
@@ -144,10 +144,8 @@ class Engine:
         eye = np.eye(TOKENS, dtype=np.float32)  # key (kh, kw): a 1 in columns kh and TOKENS + kw
         self.p["onehot"] = mx.array(np.concatenate([np.repeat(eye, TOKENS, 0), np.tile(eye, (TOKENS, 1))], 1))
 
-    def __call__(self, tiles: torch.Tensor) -> torch.Tensor:
-        """Normalised `[B, 3, 256, 256]` CPU tiles -> float32 CPU flows `[B, 3, 256, 256]`."""
-        import torch  # noqa: PLC0415 - the runner's tiling and masks are torch
-
-        out = forward(self.p, to_mx(tiles.contiguous()))
+    def __call__(self, tiles: np.ndarray) -> np.ndarray:
+        """Normalised `[B, 3, 256, 256]` float32 tiles -> float32 flows `[B, 3, 256, 256]` (NumPy)."""
+        out = forward(self.p, mx.array(np.ascontiguousarray(tiles, np.float32)))
         mx.eval(out)
-        return torch.from_numpy(np.array(out))
+        return np.array(out)

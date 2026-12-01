@@ -24,42 +24,33 @@ extent. Not ported: the diameter rescale, test-time augmentation, 3D and stitchi
 
 from __future__ import annotations
 
-import math
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks.detection._runner import Forward, Runner
 
-from .net import TILE, CellposeSAM
+from .net import CellposeSAM
+from .params import (
+    BATCH,
+    FILL_CHUNK,
+    GROW_MIN,
+    MAX_SIZE_FRACTION,
+    NITER,
+    QC_FLOAT64_MAX,
+    SEED_MIN,
+    TILE,
+    Params,
+    pads,
+    starts,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from fastforks.detection._runner import Context
-
-BATCH = 8  # fixed: upstream eval batch_size (tiles per network call)
-OVERLAP = 0.1  # fixed: upstream tile_overlap
-NITER = 200  # fixed: upstream niter (no diameter rescale)
-MAX_SIZE_FRACTION = 0.4  # fixed: upstream max_size_fraction
-FILL_CHUNK = 1 << 24  # crop pixels per hole-filling pass
-SEED_MIN = 10  # fixed: upstream get_masks_torch, end points of a seed bin
-GROW_MIN = 2  # fixed: upstream get_masks_torch, end points of a bin a seed grows into
-QC_FLOAT64_MAX = 4e7  # fixed: upstream masks_to_flows_gpu uses float32 above this many pixels
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[options]` (upstream `eval` arguments)."""
-
-    flow_threshold: float  # max mean squared flow error of a mask; 0: no flow QC
-    cellprob_threshold: float  # foreground: cell-probability logit above this
-    min_size: int  # masks with fewer pixels are dropped; 0: none
-    score_threshold: float  # minimum mean cell probability of a mask
 
 
 def normalize(image: torch.Tensor) -> torch.Tensor:
@@ -72,18 +63,6 @@ def normalize(image: torch.Tensor) -> torch.Tensor:
     q = torch.tensor([0.01, 0.99], device=x.device)
     lo, hi = torch.stack([torch.quantile(c.flatten(), q) for c in s]).T[..., None, None]
     return torch.where(hi - lo > 1e-3 / 255, (x - lo) / (hi - lo), 0.0)  # upstream: > 1e-3 in 0..255 units
-
-
-def pads(n: int) -> tuple[int, int]:
-    """Upstream `get_pad_yx(div=16, extra=1, min_size=256)` along one axis."""
-    extra = 16 * math.ceil(n / 16) - n if n >= TILE else max(0, TILE - n - 16)
-    return 8 + extra // 2, 8 + extra - extra // 2
-
-
-def starts(n: int) -> list[int]:
-    """Tile starts along a padded axis (upstream `make_tiles`, no augmentation)."""
-    k = 1 if n <= TILE else math.ceil((1.0 + 2 * OVERLAP) * n / TILE)
-    return np.linspace(0, n - TILE, k).astype(int).tolist()
 
 
 def taper(device: torch.device) -> torch.Tensor:
@@ -391,19 +370,7 @@ class Portable(_Tiled):
         return Forward(self.net, lambda _net, image: self.flows(image)[None], output_names=("flows",))
 
 
-class MlxPortable(_Tiled):
-    """Apple MLX (`device="mlx"`): the tile network hand-written (`mlx_net`), float32 or float16; rest in PyTorch."""
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert or read the cached weights and build the MLX network."""
-        super().__init__(ctx)
-        from . import mlx_net  # noqa: PLC0415 - needs the mlx extra
-
-        self.net = mlx_net.Engine(ctx)
-        self.taper = taper(ctx.device)
-
-
-RUNNERS = {"portable": Portable, "portable_mlx": MlxPortable}
+RUNNERS = {"portable": Portable}
 
 
 def __getattr__(name: str) -> object:

@@ -127,6 +127,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "detr-r50-coco@1",
         "owlv2-b16@1",
         "grounding-dino-tiny@1",
+        "cellpose-sam@1",
         "faster-rcnn-r50-fpn-3x-coco@1",
         "mask-rcnn-r50-fpn-3x-coco@1",
     ),

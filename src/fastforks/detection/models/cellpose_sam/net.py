@@ -16,12 +16,9 @@ from torch import nn
 
 from fastforks.shared.sam_attention import Rel, attend
 
-PATCH = 8  # fixed: upstream CPSAM ps
-TILE = 256  # fixed: upstream bsize for the SAM backbone
-TOKENS = TILE // PATCH
-DIM, DEPTH, HEADS, NECK = 1024, 24, 16, 256  # fixed: SAM ViT-L
+from .params import DEPTH, DIM, HEADS, NECK, NOUT, PATCH, TILE, TOKENS  # noqa: F401
+
 GLOBAL = (5, 11, 17, 23)  # fixed: SAM ViT-L global blocks (rel_pos of length 127; the others 27)
-NOUT = 3
 
 
 class _Attention(nn.Module):
