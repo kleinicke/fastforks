@@ -32,14 +32,12 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.checkpoint import NUMPY_ARRAYS
-from fastforks._core.mlx import converted, mx, to_mx, to_torch, tuning
+from fastforks._core.mlx import converted, mx, tuning
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_port import tap
 
 if TYPE_CHECKING:
     from types import ModuleType
-
-    import torch
 
     from fastforks.stereo._runner import Context
 
@@ -339,7 +337,6 @@ class Engine:
         self.steps = make_steps(ops, self.p, self.dtype, tune.compile_steps)
         self.pair = tune.batch_pair
 
-    def __call__(self, left: torch.Tensor, right: torch.Tensor, iters: int) -> torch.Tensor:
-        """Padded `[1, 3, H, W]` 0-255 CPU tensors -> disparity `[1, H, W]` float32 on the CPU."""
-        out = forward(self.ops, self.p, self.steps, to_mx(left), to_mx(right), iters, self.dtype, self.pair)
-        return to_torch(out)
+    def __call__(self, left: mx.array, right: mx.array, iters: int) -> mx.array:
+        """Padded `[1, 3, H, W]` 0-255 arrays -> disparity `[1, H, W]` float32."""
+        return forward(self.ops, self.p, self.steps, left, right, iters, self.dtype, self.pair)
