@@ -16,10 +16,8 @@ as in float32 (ALIKED 18.2 -> 14.5 ms, DISK 48.7 -> 38.1 ms per 1024 px image on
 from __future__ import annotations
 
 import threading
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import nn
@@ -35,25 +33,13 @@ from fastforks.shared.deform_conv import modulated_deform_conv
 from fastforks.shared.lightglue import LightGlue, match_many, resize_long
 
 from .net.disk import DISK
+from .params import ALIKED_NMS as _ALIKED_NMS
+from .params import DISK_NMS as _DISK_NMS
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.matching._runner import Context
     from fastforks.shared.cuda_graphs import GraphCache
-
-_DISK_NMS = 5  # fixed: upstream DISK extractor `nms_window_size`
-_DISK_PAD = 16  # fixed: the U-Net's stride (`DISK.forward`'s `pad_if_not_divisible`)
-_ALIKED_NMS = 2  # fixed: upstream ALIKED `nms_radius`
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant parameters and load options."""
-
-    extractor: str  # "aliked" (aliked-n16) or "disk" (depth)
-    detection_threshold: float  # upstream extractor default (ALIKED 0.2, DISK 0.0)
-    max_keypoints: int  # per image
-    long_side: int  # longest side the features are detected at; 0 = the input size
-    cuda_graphs: bool  # kernels, ALIKED: replay the feature extractor from a CUDA graph per input size
 
 
 class Matcher(nn.Module):
@@ -266,183 +252,6 @@ class _SplitHead(nn.Module):
         return heat, desc
 
 
-class _MlxMatcher(Portable):
-    """`Portable` for MLX: keypoint selection, descriptors and LightGlue in MLX operations.
-
-    A subclass queues an image's dense maps (`_maps`) and selects its features from them (`_detect`: one host read
-    per image; the descriptors stay on MLX). `__call__` and `match` run the shared `MlxLightGlue`; `describe` hands
-    the features out as CPU tensors (the cached per-image stage); `match_many` is `Portable`'s packed forward on the
-    CPU. The results equal `Portable`'s up to float32 rounding.
-    """
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the PyTorch networks and copy the matcher's weights to MLX."""
-        super().__init__(ctx)
-        from fastforks.shared.lightglue.mlx import MlxLightGlue  # noqa: PLC0415 - imports mlx
-
-        self._glue = MlxLightGlue(self.net.matcher)
-
-    def _maps(self, x: torch.Tensor) -> Any:  # noqa: ANN401 - MLX arrays
-        """Queue the dense maps of the float32 detection image `x` on MLX."""
-        raise NotImplementedError
-
-    def _detect(self, maps: Any) -> tuple[np.ndarray, Any]:  # noqa: ANN401 - MLX arrays
-        """Keypoints `[N, 2]` (`(x, y)` pixels of the detection image) and their MLX descriptors `[N, D]`."""
-        raise NotImplementedError
-
-    def _queue(self, image: torch.Tensor) -> tuple[Any, tuple[int, ...]]:
-        """An image's queued maps, with the `(width, height)` of the input and of the detection image."""
-        p = self.net.params
-        x = resize_long(image.float(), p.long_side) if p.long_side > 0 else image.float()
-        return self._maps(x), (image.shape[-1], image.shape[-2], x.shape[-1], x.shape[-2])
-
-    def _features(self, maps: Any, sizes: tuple[int, ...]) -> tuple[np.ndarray, Any, np.ndarray]:  # noqa: ANN401 - MLX
-        """Keypoints in input pixels (`Matcher.extract`'s), their MLX descriptors and the input's `(width, height)`."""
-        kpts, desc = self._detect(maps)
-        w, h, dw, dh = sizes
-        scale = np.array([dw / w, dh / h], np.float32)
-        kpts = (kpts.astype(np.float32) + np.float32(0.5)) / scale - np.float32(0.5)
-        return kpts, desc, np.array([w, h], np.float32)
-
-    def _result(self, f1: Any, f2: Any) -> dict[str, torch.Tensor]:  # noqa: ANN401 - `_features` results
-        pairs, scores = self._glue(f1, f2)
-        return {
-            "keypoints1": torch.from_numpy(f1[0]),
-            "keypoints2": torch.from_numpy(f2[0]),
-            "pairs": torch.from_numpy(pairs),
-            "scores": torch.from_numpy(scores),
-        }
-
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Keypoints of both images, the index pairs of their matches and the match scores (CPU tensors)."""
-        # both networks are queued first: the second runs while the host selects the first image's keypoints
-        q1, q2 = self._queue(image1), self._queue(image2)
-        return self._result(self._features(*q1), self._features(*q2))
-
-    def describe(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """The image's keypoints and descriptors as CPU tensors (`Matcher.extract`'s dictionary)."""
-        from fastforks._core.mlx import to_torch  # noqa: PLC0415 - imports mlx
-
-        kpts, desc, size = self._features(*self._queue(image))
-        return {
-            "keypoints": torch.from_numpy(kpts)[None],
-            "descriptors": to_torch(desc)[None],
-            "image_size": torch.from_numpy(size)[None],
-        }
-
-    def match(self, image1: torch.Tensor, image2: torch.Tensor, described: tuple[Any, Any]) -> dict[str, torch.Tensor]:
-        """`__call__` with the two images' `describe` results (the images are not read again)."""
-        from fastforks._core.mlx import to_mx  # noqa: PLC0415 - imports mlx
-
-        del image1, image2
-        f1, f2 = (
-            (f["keypoints"][0].numpy(), to_mx(f["descriptors"][0]), f["image_size"][0].numpy()) for f in described
-        )
-        return self._result(f1, f2)
-
-
-class _MlxDisk(_MlxMatcher):
-    """DISK: the U-Net in MLX operations (`mlx_net`); NMS, top-n and the descriptor lookup in `mlx_post`.
-
-    The heatmap's candidates are one host read; the descriptor conv then runs at the keypoints only
-    (`MlxDisk.describe`), so the dense descriptor map (400 MB at 768 x 1024 in float32) is never made.
-    """
-
-    with_extractor = False
-
-    def __init__(self, ctx: Context) -> None:
-        """LightGlue's weights as before, the U-Net from the conversion cache."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        self._unet = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda sd: mlx_net.MlxDisk(sd, getattr(mx, ctx.dtype)),
-            real=lambda: extractor_state(ctx),
-            skeleton=lambda: extractor_state(ctx),  # the memory-mapped checkpoint (shapes only are used)
-            sources=mlx_net.SOURCES,
-        )
-
-    def _maps(self, x: torch.Tensor) -> Any:  # noqa: ANN401 - MLX arrays
-        from fastforks._core.mlx import mx, to_mx  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net, mlx_post  # noqa: PLC0415 - imports mlx
-
-        h, w = x.shape[-2:]
-        image = to_mx(x).transpose(0, 2, 3, 1)
-        image = mx.pad(image, [(0, 0), (0, -h % mlx_net.PAD), (0, -w % mlx_net.PAD), (0, 0)])
-        heat, last = self._unet.maps(image)
-        peak = mlx_post.peaks(heat[0, :h, :w, 0], _DISK_NMS, self.net.params.detection_threshold)
-        mx.async_eval(peak)
-        return peak, last
-
-    def _detect(self, maps: Any) -> tuple[np.ndarray, Any]:  # noqa: ANN401 - MLX arrays
-        from . import mlx_post  # noqa: PLC0415 - imports mlx
-
-        peak, last = maps
-        kpts = mlx_post.keypoints(peak, self.net.params.max_keypoints)
-        return kpts, mlx_post.unit(self._unet.describe(last, kpts[:, 1], kpts[:, 0]))
-
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
-        """`_MlxMatcher.__call__`, one image after the other.
-
-        The U-Net is all of an image's time, so queueing both gains nothing and holds two sets of dense maps: the
-        first image's descriptors are gathered, and its maps released, before the second U-Net runs.
-        """
-        from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
-
-        f1 = self._features(*self._queue(image1))
-        mx.eval(f1[1])
-        return self._result(f1, self._features(*self._queue(image2)))
-
-
-class _MlxAliked(_MlxMatcher):
-    """ALIKED wholly on MLX (`fastforks.shared.aliked.mlx`), float32 in either dtype.
-
-    Dense maps without the full-resolution descriptor map, keypoints from one host read per image, SDDH on MLX.
-    """
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the PyTorch networks and copy their weights to MLX."""
-        super().__init__(ctx)
-        from fastforks.shared.aliked.mlx import MlxAliked  # noqa: PLC0415 - imports mlx
-
-        extractor = self.net.extractor
-        assert isinstance(extractor, ALIKED)  # noqa: S101 - narrows the union for the type checker
-        self._aliked = MlxAliked(extractor)
-
-    def _maps(self, x: torch.Tensor) -> Any:  # noqa: ANN401 - MLX arrays
-        from fastforks._core.mlx import to_mx  # noqa: PLC0415 - imports mlx
-
-        return self._aliked.maps(to_mx(x))
-
-    def _detect(self, maps: Any) -> tuple[np.ndarray, Any]:  # noqa: ANN401 - MLX arrays
-        return self._aliked(maps)
-
-
-_MLX = {
-    "disk": _MlxDisk,
-    "aliked": mlx_wrap.port(_MlxAliked, attrs=()),
-}
-
-
-class MlxRunner(Portable):
-    """Apple MLX: DISK's U-Net (`_MlxDisk`) or ALIKED (`_MlxAliked`) in MLX operations.
-
-    Keypoint selection reads one map per image on the host; descriptors and LightGlue run on MLX (`_MlxMatcher`).
-    """
-
-    def __new__(cls, ctx: Context) -> Runner:  # noqa: D102
-        return cast("Runner", _MLX[ctx.params.extractor](ctx))
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": MlxRunner}
-
-
 class _GraphDisk(Portable):
     """`Portable` with DISK's U-Net behind `_SplitHead` (serves the graph switch)."""
 
@@ -468,4 +277,5 @@ class _GraphRunner(Portable):
 
 
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 GRAPH_RUNNERS = {"portable_mlx": _GraphRunner}

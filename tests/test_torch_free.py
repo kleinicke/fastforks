@@ -47,6 +47,8 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "romav1@1",
         "romav2@1",
         "aliked-flexglue@1",
+        "aliked-lightglue@1",
+        "disk-lightglue@1",
     ),
     "matting": ("u2net@1", "isnet@1", "ben2@1", "birefnet@1", "inspyrenet@1", "vitmatte-s@1"),
     "stereo": (

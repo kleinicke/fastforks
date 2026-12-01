@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import copy
+from typing import Any
 
+import numpy as np
 import pytest
 import torch
 
@@ -12,13 +14,7 @@ from fastforks import matching
 from fastforks._core import registry
 from fastforks._core.errors import WeightsError
 from fastforks.matching import SparseMatchingResult
-from fastforks.matching.models.lightglue.model import (
-    Matcher,
-    Params,
-    _MlxAliked,
-    _MlxDisk,
-    _MlxMatcher,
-)
+from fastforks.matching.models.lightglue.model import Matcher, Params
 from fastforks.shared.lightglue import LightGlue, match_many, resize_long
 
 
@@ -136,7 +132,7 @@ def test_aliked_kernels_graphs_match_eager() -> None:
     assert not graphs.graphs
 
 
-def _mlx_runner(extractor: str, max_keypoints: int, seed: int) -> tuple[Matcher, _MlxMatcher]:
+def _mlx_runner(extractor: str, max_keypoints: int, seed: int) -> tuple[Matcher, Any]:
     """A `Matcher` of random weights and batch norm statistics, and its MLX runner (no weight files)."""
     from fastforks.shared.lightglue.mlx import MlxLightGlue  # noqa: PLC0415 - optional MLX
 
@@ -154,18 +150,36 @@ def _mlx_runner(extractor: str, max_keypoints: int, seed: int) -> tuple[Matcher,
     if extractor == "aliked":
         from fastforks.shared.aliked.mlx import MlxAliked  # noqa: PLC0415 - optional MLX
 
-        runner = _MlxAliked.__new__(_MlxAliked)
-        runner._aliked = MlxAliked(net.extractor)
+        extractor_net = MlxAliked(net.extractor)
     else:
         import mlx.core as mx  # noqa: PLC0415 - optional MLX
 
         from fastforks.matching.models.lightglue.mlx_net import MlxDisk  # noqa: PLC0415 - optional MLX
 
-        runner = _MlxDisk.__new__(_MlxDisk)
-        runner._unet = MlxDisk(net.extractor.state_dict(), mx.float32)
-    runner.net = net
+        extractor_net = MlxDisk(net.extractor.state_dict(), mx.float32)
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fastforks.matching.models.lightglue.mlx import MlxPortable  # noqa: PLC0415 - optional MLX
+
+    runner = MlxPortable.__new__(MlxPortable)
+    runner.ctx = SimpleNamespace(params=net.params)  # ty: ignore[invalid-assignment]
+    runner._extractor = extractor_net
     runner._glue = MlxLightGlue(net.matcher)
     return reference, runner
+
+
+def _described(f: Any) -> dict[str, torch.Tensor]:
+    """`Matcher.extract`'s dictionary of an array runner's `describe` result."""
+    kpts, desc, size = f
+    return {
+        "keypoints": torch.from_numpy(kpts)[None],
+        "descriptors": torch.from_numpy(np.asarray(desc))[None],
+        "image_size": torch.from_numpy(size)[None],
+    }
+
+
+def _out(d: dict[str, Any]) -> dict[str, torch.Tensor]:
+    return {k: torch.from_numpy(np.asarray(v)) for k, v in d.items()}
 
 
 @pytest.mark.mlx
@@ -187,7 +201,7 @@ def test_mlx_features_match_module(extractor: str, size: tuple[int, int], max_ke
     image = torch.rand(1, 3, *size, generator=torch.Generator().manual_seed(5))
     with torch.inference_mode():
         want = net.extract(image)
-        got = runner.describe(image)
+        got = _described(runner.describe(image.numpy()))
     assert want["keypoints"].shape[1] >= min(max_keypoints, 100) - 1  # DISK's rule drops one at the limit
     torch.testing.assert_close(got["keypoints"], want["keypoints"], atol=2e-4, rtol=0)
     torch.testing.assert_close(got["image_size"], want["image_size"])
@@ -204,14 +218,15 @@ def test_mlx_runner_matches_module(extractor: str) -> None:
     if not pytest.importorskip("mlx.core").metal.is_available():
         pytest.skip("needs Apple Metal")
     net, runner = _mlx_runner(extractor, 300, seed=4)
-    for m in (net.matcher, runner.net.matcher):
-        m.conf.filter_threshold = 0.0  # random weights give tiny scores: every mutual nearest neighbour counts
+    for conf in (net.matcher.conf, runner._glue.conf):
+        conf.filter_threshold = 0.0  # random weights give tiny scores: every mutual nearest neighbour counts
     gen = torch.Generator().manual_seed(6)
     image1, image2 = torch.rand(1, 3, 96, 128, generator=gen), torch.rand(1, 3, 110, 150, generator=gen)
     with torch.inference_mode():
         want = net(image1, image2)
-        got = runner(image1, image2)
-        lazy = runner.match(image1, image2, (runner.describe(image1), runner.describe(image2)))
+        a, b = image1.numpy(), image2.numpy()
+        got = _out(runner(a, b))
+        lazy = _out(runner.match(a, b, (runner.describe(a), runner.describe(b))))
     # ALIKED's random-weight descriptors are too alike for more than a pair (its features: the test above)
     assert len(want["pairs"]) >= (10 if extractor == "disk" else 1)
     for out in (got, lazy):
