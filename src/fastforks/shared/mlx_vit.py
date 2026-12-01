@@ -383,7 +383,9 @@ def dinov2_layers(
     return [auto_layer_norm(h, p["norm.weight"], p["norm.bias"], norm_eps) for h in hs]
 
 
-def dinov2_table(cls, grid, bias, h0: int, w0: int, offset: float = 0.1, *, antialias: bool = False):
+def dinov2_table(
+    cls, grid, bias, h0: int, w0: int, offset: float = 0.1, *, antialias: bool = False, mode: str = "bicubic"
+):
     """The embedding table `[1 + h0 * w0, C]` of an `h0 x w0` patch grid (float32): what `_embed` adds.
 
     Row 0 = `cls` (`pos.cls`: class token + its position), the rest = the patch positions `grid` (`pos.grid`, a square
@@ -397,8 +399,8 @@ def dinov2_table(cls, grid, bias, h0: int, w0: int, offset: float = 0.1, *, anti
             from fastforks.shared import mlx_resize  # noqa: PLC0415 - Metal kernels: at first use
 
             g = np.ascontiguousarray(grid.reshape(1, side, side, -1).transpose(0, 3, 1, 2))
-            if antialias:  # the register variants: offset 0, to the grid size, antialiased
-                g = mlx_resize.antialias_host(g, (h0, w0), "bicubic")
+            if antialias:  # the register variants (bicubic) and TIPSv2 (bilinear): to the grid size, antialiased
+                g = mlx_resize.antialias_host(g, (h0, w0), mode)  # ty: ignore[invalid-argument-type]
             else:
                 g = mlx_resize.bicubic_host(g, (h0, w0), ((h0 + offset) / side, (w0 + offset) / side))
             grid = g[0].transpose(1, 2, 0).reshape(h0 * w0, -1)
@@ -486,10 +488,12 @@ class DinoEngine:
         registers: Number of register tokens.
     """
 
-    def __init__(self, p32: dict[str, mx.array], dtype: str, heads: int, offset: float, *, antialias: bool) -> None:
+    def __init__(
+        self, p32: dict[str, mx.array], dtype: str, heads: int, offset: float, *, antialias: bool, mode: str = "bicubic"
+    ) -> None:
         """Use the checkpoint's DINOv2 parameters (`DINO_FP32` ones float32) and the position interpolation."""
         self.dtype = getattr(mx, dtype)
-        self.offset, self.antialias = offset, antialias
+        self.offset, self.antialias, self.mode = offset, antialias, mode
         self.host = {k: np.array(p32.pop(k)) for k in DINO_FP32}
         self.p = {}
         for k in list(p32):  # one by one: a lazy cast keeps its float32 source until it is evaluated
@@ -507,7 +511,14 @@ class DinoEngine:
         if key not in self.tables:
             h = self.host
             t = dinov2_table(
-                h["pos.cls"], h["pos.grid"], h["patch.bias"], h0, w0, self.offset, antialias=self.antialias
+                h["pos.cls"],
+                h["pos.grid"],
+                h["patch.bias"],
+                h0,
+                w0,
+                self.offset,
+                antialias=self.antialias,
+                mode=self.mode,
             )
             table = mx.array(t).astype(self.dtype)
             mx.eval(table)

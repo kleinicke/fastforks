@@ -168,3 +168,5 @@ engine with `dinov2_table`'s host branch (the register variant's antialiased tab
 Golden-checked in a torch-blocked child: `dinov2-vitb14`, `dinov2-vitb14-reg`, `dinov3-vitb16`. Still on the old
 tensor engine: `mlx_vit.DinoFeatureEngine` (tipsv2). Next: `cudnn_hacc` lazy import, then clip / siglip2 /
 perception_encoder / tipsv2, stereo, matting, matching.
+
+TIPSv2 follows the same idiom (`params.py`, `mlx_net.py` on `mlx_vit.DinoEngine` with bilinear tables, array-runner `mlx.py`). The lazy `cudnn_hacc` import is moot: families that import it keep it in `model.py`, which the MLX path never loads.
