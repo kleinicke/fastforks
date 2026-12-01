@@ -25,6 +25,7 @@ from fastforks._core import registry
 # task -> refs (with a golden) whose every MLX runner computes on NumPy arrays: a warm MLX run imports no torch
 TORCH_FREE: dict[str, tuple[str, ...]] = {
     "depth": ("depth-anything-v2-s@1",),
+    "ocr": ("parseq@1", "parseq-tiny@1"),
     "retrieval": ("boq-dinov2@1", "megaloc@1"),
     "features": (
         "dinov2-vitb14@1",
@@ -260,6 +261,11 @@ extras = dict(getattr(r, "extras", {}) or {})
 def read(k):
     name, _, i = k.partition(".")  # "hidden_states.1": entry 1 of the tuple
     v = getattr(r, name, None)
+    if name == "texts":  # OCR goldens store code points, zero-padded
+        out = np.zeros((len(v), max(map(len, v), default=0)), np.float32)
+        for n, t in enumerate(v):
+            out[n, : len(t)] = [ord(c) for c in t]
+        return out
     return v[int(i)] if i and v is not None else v if v is not None else extras.get(k)
 got = {k: read(k) for k in spec["keys"]}
 got = {k: v for k, v in got.items() if v is not None}
@@ -289,6 +295,7 @@ def _inputs(task: str, want: dict[str, np.ndarray], model: Any) -> list[np.ndarr
         "retrieval",
         "matting",
         "pose",
+        "ocr",
     }:
         return [img]
     msg = f"no torch-free golden call for task {task!r} yet"

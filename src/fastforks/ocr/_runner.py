@@ -24,15 +24,15 @@ import math
 from typing import TYPE_CHECKING
 
 import numpy as np
-import torch
 
 from fastforks._core import runner as core
 from fastforks._core.runner import Context, NoParams
-from fastforks.detection._cv2_resize import cv2_linear
 from fastforks.ocr import _crop, _db
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
+
+    import torch
 
     from fastforks._core.runner import Forward
 
@@ -83,6 +83,8 @@ def det_size(height: int, width: int) -> tuple[int, int]:
 
 def det_input(bgr: torch.Tensor) -> torch.Tensor:
     """`[1, 3, H, W]` uint8 BGR -> the detector input `[1, 3, h, w]` float32 (OpenCV linear resize, normalised)."""
+    from fastforks.detection._cv2_resize import cv2_linear  # noqa: PLC0415 - imports torch
+
     size = det_size(*bgr.shape[-2:])
     x = cv2_linear(bgr, *size).float() if size != tuple(bgr.shape[-2:]) else bgr.float()
     for c in range(3):  # NormalizeImage: x * (1/255/std) + (-mean/std), both float32 roundings
@@ -99,6 +101,8 @@ def components(mask: torch.Tensor) -> list[_db.Rows]:
     changes. The fixed point is each component's smallest pixel index whatever the passes; the run passes make
     a long text line converge in a few rounds instead of one per pixel of its length.
     """
+    import torch  # noqa: PLC0415 - the torch detectors only
+
     if mask.device.type == "mps":  # int64 scatter_reduce atomics do not compile on Apple GPUs
         mask = mask.cpu()
     h, w = mask.shape
@@ -179,6 +183,10 @@ def rec_batches(crops: Sequence[torch.Tensor], batch: int) -> Iterator[tuple[lis
         The crop indices and their input `[b, 3, 48, W]` float32 in [-1, 1] (each crop resized to height 48 with
         OpenCV's linear resize, `x / 255`, `- 0.5`, `/ 0.5`; zeros on the right).
     """
+    import torch  # noqa: PLC0415 - the torch recognisers only
+
+    from fastforks.detection._cv2_resize import cv2_linear  # noqa: PLC0415
+
     order = sorted(range(len(crops)), key=lambda i: crops[i].shape[2] / float(crops[i].shape[1]))
     for start in range(0, len(order), batch):
         ids = order[start : start + batch]
@@ -236,5 +244,7 @@ class Runner(core.Runner):
 
 def levels(image: torch.Tensor) -> torch.Tensor:
     """`[B, 3, H, W]` RGB (uint8 or float in [0, 1]) -> uint8 BGR, as OpenCV reads an image file."""
+    import torch  # noqa: PLC0415 - the torch recognisers only
+
     x = image if image.dtype == torch.uint8 else image.mul(255).round_().clamp_(0, 255).to(torch.uint8)
     return x.flip(1)

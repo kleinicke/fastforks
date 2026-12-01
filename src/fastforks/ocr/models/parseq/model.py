@@ -12,7 +12,6 @@ eager early stopping. `module()` is the plain network and exports unchanged.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -24,27 +23,10 @@ from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.pil_resize import pil_bicubic, pil_bicubic_cuda
 
 from .net import IMAGE, PARSeq
+from .params import CHARSET, Params
 
 if TYPE_CHECKING:
     from fastforks.ocr._runner import Context
-
-CHARSET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]`.
-
-    Attributes:
-        dim: Embedding width (384 base, 192 tiny).
-        enc_heads: Encoder attention heads.
-        dec_heads: Decoder attention heads.
-    """
-
-    dim: int
-    enc_heads: int
-    dec_heads: int
-    cuda_graphs: bool  # option: replay the full 26-step decoding from a CUDA graph on CUDA (speed only)
 
 
 def to_input(image: torch.Tensor, *, fused: bool = False) -> torch.Tensor:
@@ -140,37 +122,6 @@ class _Decoding(Portable):
         return self._decode(to_input(image).to(self.dtype))
 
 
-LAYOUT = "parseq-v1"
-
-
-class _MlxPortable(Portable):
-    """Apple MLX: the encoder and the key / value cached decoding of `mlx_net`, converted once into the cache."""
-
-    module = Runner.module  # not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint)."""
-        Runner.__init__(self, ctx)
-        from fastforks._core.mlx import convert_cached, request_cache  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        p = ctx.params
-
-        def build() -> tuple[dict, dict]:
-            return mlx_net.prepare(ctx.state_dict(), p.dim), {}
-
-        found = convert_cached(ctx, LAYOUT, build, dtype=ctx.dtype, sources=mlx_net.SOURCES)
-        self.mlx = mlx_net.MlxParseq(found.arrays, p.dim, p.enc_heads, p.dec_heads)
-        self._graphs = None
-        request_cache(self, 128)
-
-    def _logits(self, image: torch.Tensor) -> torch.Tensor:
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return to_torch(self.mlx(to_mx(to_input(image))))
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Decoding, attrs=(), methods=("_decode",))}
