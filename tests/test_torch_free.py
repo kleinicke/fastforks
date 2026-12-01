@@ -29,6 +29,10 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "midas-dpt-beit-large-512@1",
         "zoedepth-nk@1",
         "metric3d-vit-large@1",
+        "lingbot-depth@1",
+        "lingbot-depth-dc@1",
+        "prompt-depth-anything-s@1",
+        "prompt-depth-anything-l@1",
         "depthfm-v1@1",
         "lotus-normal-d-v1-1@1",
         "marigold-depth-v1-1@1",
@@ -369,6 +373,7 @@ def _inputs(task: str, want: dict[str, np.ndarray], model: Any) -> list[np.ndarr
 def test_mlx_without_torch(ref, tmp_path):
     import torch  # noqa: PLC0415 - the parent compares in torch, the child never imports it
 
+    from synth import prompt_kwargs  # noqa: PLC0415
     from test_golden import API, TASK, _check, golden, options, outputs  # noqa: PLC0415
 
     if importlib.util.find_spec("mlx") is None:
@@ -386,6 +391,8 @@ def test_mlx_without_torch(ref, tmp_path):
                 for k in ("trimap", "mask")
                 if task in {"matting", "restoration"} and k in want
             }
+            if task == "depth":  # the depth prompt of a prompted model, as the golden test builds it
+                guide |= {f"kw_{k}": v for k, v in prompt_kwargs(m).items()}
             if task == "pose" and m.needs_boxes:  # the golden's person boxes
                 guide["kw_boxes"] = np.asarray(want["boxes"], np.float32)
             np.savez(tmp_path / "in.npz", **{f"arg{i}": a for i, a in enumerate(_inputs(task, want, m))}, **guide)
