@@ -49,6 +49,7 @@ Torch-free (warm cache, NumPy or torch outputs):
 
 | Family | Refs | MLX modes | Notes |
 |---|---|---|---|
+| D-FINE / DEIM / RT-DETRv2 (`detection/models/{dfine,rtdetrv2}`) | all variants | portable, kernels | built from the cached skeleton (`mlx_skeleton`: `freeze` stores the module structure with the cache, `thaw` rebuilds it as `Node` / `Shape`); `deim-s-coco` warm first result 0.33 s, 165 MB (was 1.1-1.4 s, 362-408 MB) |
 | Depth Anything V2 (`depth/models/depth_anything_v2`) | all 12 variants (relative, metric Hypersim / VKITTI, Distill-Any-Depth) | portable, kernels | input bicubic + normalisation and output bilinear in `mlx_resize`, bit-identical to the torch-CPU resizes it replaced |
 
 Not yet, by kind of MLX port (`fastforks.shared.mlx_port`, `mlx_wrap`):
@@ -130,3 +131,12 @@ Per family, three more things are needed (the first is shared by a task):
 Torch tensors keep working as inputs: `to_rgb_batch` accepts them when `torch` is in `sys.modules` and never imports
 torch to check. First families to port: D-FINE / DEIM / RT-DETRv2 (the first-call cold rule), then the `libnet` split
 (29 refs for one change), the `mlx_wrap` and `cudnn_hacc` import fixes (14), then features DINOv2 (shared by many).
+
+## Done 2026-12-01: detection pilot
+
+D-FINE / DEIM / RT-DETRv2 run torch-free on a warm cache (guard: `tests/test_torch_free.py`, golden checked for
+`deim-s-coco`, `dfine-n-coco`, `rtdetrv2-s-coco`). What it took beyond the task side (NumPy I/O, `arrays.float32` /
+`int64` / `bool_` in results): the conv dispatch moved to the torch-free `shared/mlx_convcore` (`mlx_graph` re-exports
+it), `shared/cspnext` is a lazy package (torch half in `_torch.py`), the skeleton records each module's class name
+(`mlx_skeleton.class_name`), and the RT-DETR builder reads scale / bias through `mlx_port.tensor`. The first converting
+load still imports torch. Next: the `libnet` split, `mlx_wrap` helpers, `cudnn_hacc` lazy import, DINOv2 features.

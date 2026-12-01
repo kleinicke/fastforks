@@ -1346,10 +1346,9 @@ def _build_mlx(  # noqa: PLR0913 - the resolved arguments of `_load_mlx`
     except KernelUnavailableError as e:
         raise KernelUnavailableError(e.library, e.reason, model=variant.ref) from e
     tags = tags if mode == "kernels" else ()
-    models = registry.import_model(card)
-    rcls = models.RUNNERS[f"{mode}_mlx"]
+    rcls = registry.import_mlx(card).RUNNERS[f"{mode}_mlx"]
     if runtime.graph_switch():  # diagnostics: the exported-graph runner the hand-written network replaced
-        rcls = getattr(models, "GRAPH_RUNNERS", {}).get(f"{mode}_mlx", rcls)
+        rcls = getattr(registry.import_model(card), "GRAPH_RUNNERS", {}).get(f"{mode}_mlx", rcls)
     array_runner = getattr(rcls, "arrays", "torch") == "numpy"
     device = cast("torch.device", arrays.HOST) if array_runner else torch.device("cpu")
     ctx = Context(

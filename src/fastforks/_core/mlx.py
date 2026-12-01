@@ -429,11 +429,13 @@ class Converted:
         arrays: The arrays by name, as stored (lazy reads of the cache file on a hit).
         config: The port's JSON configuration stored with them ({} if it gave none).
         hit: Read from the cache (False: converted by this call).
+        path: The cache file (None: the user's weights, converted for this load only).
     """
 
     arrays: dict[str, mx.array]
     config: dict[str, Any]
     hit: bool
+    path: Path | None = None
 
 
 def _keeper(fp32: tuple[str, ...] | Callable[[str], bool]) -> Callable[[str], bool]:
@@ -525,7 +527,7 @@ def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storag
             # read now: a lazy load captured by `mx.compile` is traced into the graph, which then holds its own copy
             # of the weights beside these (eva02-large: 1.2 GB resident instead of 0.6)
             mx.eval(loaded)
-            return Converted(dict(loaded), json.loads(meta.get("config", "{}")), hit=True)
+            return Converted(dict(loaded), json.loads(meta.get("config", "{}")), hit=True, path=path)
         del loaded  # not ours (another format): converted again below and replaced
     arrays, config = build()
     stored, islands = _store(dict(arrays), dtype, keep, ctx.variant.id)
@@ -556,7 +558,7 @@ def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storag
         tmp.replace(path)
     finally:
         tmp.unlink(missing_ok=True)
-    return Converted(stored, dict(config), hit=False)
+    return Converted(stored, dict(config), hit=False, path=path)
 
 
 CACHE_SRC_ENV = "FASTFORKS_MLX_CACHE_SRC"  # "0": the sources' hash left out of the cache key (development)

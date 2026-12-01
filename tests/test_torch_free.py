@@ -26,6 +26,7 @@ from fastforks._core import registry
 TORCH_FREE: dict[str, tuple[str, ...]] = {
     "depth": ("depth-anything-v2-s@1",),
     "retrieval": ("boq-dinov2@1", "megaloc@1"),
+    "detection": ("deim-s-coco@1", "dfine-n-coco@1", "rtdetrv2-s-coco@1"),
 }
 
 # a meta-path finder that fails every torch import and records it (an `except ImportError` must not hide one)
@@ -82,16 +83,17 @@ def _refs() -> list[str]:
 def test_model_module_without_torch(ref):
     """The model module imports torch-free and its MLX runners compute on NumPy arrays."""
     task = next(t for t, refs in TORCH_FREE.items() if ref in refs)
-    card, _ = registry.resolve(task, ref)
+    _card, _ = registry.resolve(task, ref)
     code = (
-        "import importlib, sys\n"
-        "m = importlib.import_module(sys.argv[1])\n"
+        "import sys\n"
+        "from fastforks._core import registry\n"
+        "m = registry.import_mlx(registry.resolve(sys.argv[1], sys.argv[2])[0])\n"
         "mlx = {k: v for k, v in m.RUNNERS.items() if k.endswith('_mlx')}\n"
         "assert mlx, 'no MLX runner'\n"
         "assert all(v.arrays == 'numpy' for v in mlx.values()), {k: v.arrays for k, v in mlx.items()}\n"
         "done()\n"
     )
-    _ok(_blocked(code, card.module))
+    _ok(_blocked(code, task, ref))
 
 
 # the child: load `ref` on MLX, call it on the stored inputs with NumPy outputs, save the golden's keys

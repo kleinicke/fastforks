@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
+from fastforks._core import arrays
 from fastforks._core.errors import InputError
 from fastforks._core.io import atomic_write
 from fastforks._core.lazy import lazy
@@ -65,7 +66,7 @@ class Instances(NumpyOutputs):
         An int selects one instance (as a result of length 1); out-of-range ints raise `IndexError`, negative ones count
         from the end.
         """
-        if isinstance(index, torch.Tensor):
+        if arrays.is_tensor(index):  # (never imports torch: an index that is a tensor means it is loaded)
             if index.ndim == 0 and not index.dtype.is_floating_point and index.dtype != torch.bool:
                 index = int(index.item())  # a 0-d integer tensor selects like an int (keeps the instance dimension)
         elif isinstance(index, numbers.Integral):  # numpy integer scalars (bool is an Integral too: like Python, 0 / 1)

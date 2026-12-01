@@ -7,6 +7,7 @@ import numbers
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
@@ -159,10 +160,10 @@ class DetectionModel(core.Model):
         self._check_outputs(out, shapes)
         masks = out.get("masks")
         return DetectionResult(
-            boxes=out["boxes"].float(),
-            scores=out["scores"].float(),
-            labels=out["labels"].long(),
-            masks=None if masks is None else masks.bool(),
+            boxes=arrays.float32(out["boxes"]),
+            scores=arrays.float32(out["scores"]),
+            labels=arrays.int64(out["labels"]),
+            masks=None if masks is None else arrays.bool_(masks),
             class_names=self.class_names if names is None else names,
             model=self.variant.ref,
             backend=self.backend,
@@ -172,7 +173,8 @@ class DetectionModel(core.Model):
 
 def bench_inputs(model: DetectionModel, size: BenchSize) -> BenchInputs:
     """`fastforks bench` call: one synthetic uint8 image `[3, H, W]` (a photo's type; resized by the model as usual)."""
-    return ((synthetic_image(size.height, size.width, model._device)[0] * 255).round().to(torch.uint8),), {}  # noqa: SLF001
+    image = (synthetic_image(size.height, size.width, model._device)[0] * 255).round().to(torch.uint8)  # noqa: SLF001
+    return ((arrays.to_numpy(image) if model._arrays else image),), {}  # noqa: SLF001
 
 
 list_models, model_card, load = task_api(

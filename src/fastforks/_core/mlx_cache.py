@@ -17,9 +17,11 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import struct
+import threading
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastforks._core.files import cache_root
 
@@ -95,6 +97,22 @@ def read_header(path: Path) -> dict[str, str] | None:
         return None
     meta = header.get("__metadata__", {}) if isinstance(header, dict) else None
     return {str(k): str(v) for k, v in meta.items()} if isinstance(meta, dict) else None
+
+
+def add_config(path: Path, entries: dict[str, Any]) -> None:
+    """Add `entries` to the stored `config` of the cache file `path` (rewritten atomically, arrays unchanged)."""
+    import mlx.core as mx  # noqa: PLC0415 - MLX only
+
+    arrays, meta = mx.load(str(path), return_metadata=True)
+    config = json.loads(meta.get("config", "{}"))
+    config.update(entries)
+    meta["config"] = json.dumps(config, sort_keys=True)
+    tmp = path.with_name(f".{os.getpid()}.{threading.get_ident()}.{path.name}")  # ends in the suffix MLX wants
+    try:
+        mx.save_safetensors(str(tmp), arrays, metadata=meta)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 @dataclass(frozen=True)

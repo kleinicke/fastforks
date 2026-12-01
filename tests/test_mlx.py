@@ -1481,15 +1481,17 @@ def test_mlx_rtdetr_matches_torch(arch):
         pytest.skip("needs Apple Metal")
     from fastforks.detection import _rtdetr_mlx  # noqa: PLC0415 - optional (the mlx extra)
     from fastforks.detection._attention import Attention  # noqa: PLC0415
+    from fastforks.detection.models.dfine import arch as dfine_arch  # noqa: PLC0415
     from fastforks.detection.models.dfine import net as dfine  # noqa: PLC0415
+    from fastforks.detection.models.rtdetrv2 import arch as rtdetr_arch  # noqa: PLC0415
     from fastforks.detection.models.rtdetrv2 import net as rtdetr  # noqa: PLC0415
 
     torch.manual_seed(0)
     common = {"num_queries": 50, "num_classes": 7}
     if arch in _RTDETR_ARCHS:
-        net = rtdetr.RtDetr(rtdetr.Arch(**_RTDETR_ARCHS[arch], **common)).eval()
+        net = rtdetr.RtDetr(rtdetr_arch.Arch(**_RTDETR_ARCHS[arch], **common)).eval()
     else:
-        net = dfine.DFine(dfine.Arch(**_DFINE_ARCHS[arch], **common)).eval()
+        net = dfine.DFine(dfine_arch.Arch(**_DFINE_ARCHS[arch], **common)).eval()
     with torch.no_grad():
         for m in net.modules():
             if isinstance(m, Attention):  # its projection is `torch.empty` (filled by the checkpoint)
@@ -1501,7 +1503,7 @@ def test_mlx_rtdetr_matches_torch(arch):
     x = torch.rand(1, 3, 192, 256, generator=torch.Generator().manual_seed(1))
     with torch.no_grad():
         want = net(x)
-    got = _rtdetr_mlx.build(net, "float32")(x)
+    got = [torch.from_numpy(np.asarray(t)) for t in _rtdetr_mlx.build(net, "float32")(x.numpy())]  # NumPy in and out
     assert [t.shape for t in got] == [t.shape for t in want]
     torch.testing.assert_close(got[0], want[0], atol=2e-3, rtol=2e-3)
     # random weights score neighbouring anchors almost alike: the top-k may swap them (same box, shifted along a
@@ -1509,7 +1511,7 @@ def test_mlx_rtdetr_matches_torch(arch):
     near = (got[1][:, :, None] - want[1][:, None]).abs().amax(-1).amin(1)
     assert (near < 2e-3).float().mean() >= 0.95, near.max()
     # float16: the query ranking may swap near ties, so compare the sets of the best queries' boxes
-    half = _rtdetr_mlx.build(net, "float16")(x)
+    half = [torch.from_numpy(np.asarray(t)) for t in _rtdetr_mlx.build(net, "float16")(x.numpy())]
     assert all(t.dtype == torch.float32 and torch.isfinite(t).all() for t in half)
     torch.testing.assert_close(half[0].amax(1), want[0].amax(1), atol=0.05, rtol=0.05)
 

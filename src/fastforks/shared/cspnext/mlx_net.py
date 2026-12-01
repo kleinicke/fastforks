@@ -29,7 +29,7 @@ import numpy as np
 from fastforks._core.mlx import mx
 from fastforks._core.patch import base_type
 from fastforks.kernels.graph_mlx import ops
-from fastforks.shared import mlx_graph as mg
+from fastforks.shared import mlx_convcore as mg
 from fastforks.shared import mlx_port
 
 from . import SPP_POOLS

@@ -8,7 +8,7 @@ precomputes them for 640 x 640).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
@@ -19,9 +19,6 @@ from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks.detection._attention import Attention, deformable_sample
 from fastforks.detection._fold import fold_bn_into, merge_repvgg
 from fastforks.detection._rtdetr import (
-    BN_EPS,
-    HEADS,
-    LN_EPS,
     AifiLayer,
     ConvBn,
     CspRep,
@@ -30,27 +27,19 @@ from fastforks.detection._rtdetr import (
     inverse_sigmoid,
     sincos_position,
 )
+from fastforks.detection._rtdetr_consts import BN_EPS, HEADS, LN_EPS
+
+if TYPE_CHECKING:
+    from fastforks.detection._runner import Context
+
+    from .arch import Arch
+
 
 STRIDES = (8, 16, 32)  # fixed: feature strides of the three levels
 POINTS = 4  # fixed: sampling points per level and head (`num_points: [4, 4, 4]`)
 LEVELS = 3
 EMB = 256  # decoder width (the encoder's `hidden_dim` is `Arch.enc_dim`)
 SILU_MID = 2 * EMB  # fixed: query position head hidden width
-
-
-@dataclass(frozen=True)
-class Arch:
-    """Network shape (card `[params]` + variant `params`)."""
-
-    blocks: list[int]  # ResNet blocks per stage
-    bottleneck: bool  # bottleneck blocks (50, 101) or basic blocks (18, 34)
-    enc_dim: int  # hybrid encoder width
-    enc_ffn: int  # AIFI feed-forward width
-    expansion: float  # CSP layers' hidden width / output width
-    dec_layers: int  # decoder layers in the checkpoint
-    eval_layers: int  # decoder layers run at inference (`eval_idx` + 1)
-    num_queries: int
-    num_classes: int
 
 
 class Short(nn.Module):
@@ -309,3 +298,10 @@ def fold_bn(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
             raise CheckpointMismatchError(what, details)
         out.update(fold_bn_into(sd, bn, conv, BN_EPS))
     return merge_repvgg(out)
+
+
+def load_network(ctx: Context) -> RtDetr:
+    """The network with the checkpoint loaded (BatchNorm folded, RepVGG merged): float32, CPU, eval mode."""
+    net = RtDetr(ctx.params)
+    net.load_state_dict(fold_bn(ctx.state_dict(key=("ema", "module"), strip="")))
+    return net.eval()

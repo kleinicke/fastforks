@@ -22,14 +22,16 @@ from __future__ import annotations
 
 import math
 from functools import cache
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx, to_mx, to_torch
-from fastforks.detection._rtdetr import ANCHOR_SIZE, HEADS, LN_EPS, POS_TEMPERATURE, VALID_EPS
+from fastforks._core.mlx import mx
+from fastforks.detection._rtdetr_consts import ANCHOR_SIZE, HEADS, LN_EPS, POS_TEMPERATURE, VALID_EPS
 from fastforks.kernels.graph_mlx import ops
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
+from fastforks.shared import mlx_port, mlx_skeleton
 from fastforks.shared.cspnext import mlx_net as csp
 
 if TYPE_CHECKING:
@@ -39,7 +41,9 @@ if TYPE_CHECKING:
 
     Layer = Callable[[mx.array], mx.array]
 
-__all__ = ["build"]
+__all__ = ["SOURCES", "build"]
+
+SOURCES = (Path(__file__), Path(csp.__file__))  # the files that shape the cached arrays (and the family's net)
 
 _GRAPH = "portable"  # the translator's conv dispatch (`cspnext.mlx_net.conv`)
 _Wb = tuple[mx.array, mx.array]
@@ -97,7 +101,12 @@ def _conv(m: Any, dtype: mx.Dtype) -> Callable[..., mx.array]:
     """`ConvBn` (and D-FINE's `HgConv` with its affine block): `act(conv(x))`, or `relu(conv(x) + res)`."""
     conv, act = csp.conv(m.conv, dtype, _GRAPH), _ACT[m.act]
     lab = getattr(m, "lab", None)
-    affine = None if lab is None else (float(lab.scale.detach()), float(lab.bias.detach()))
+    affine = None
+    if lab is not None:  # the two scalars go through the cache too (the skeleton has no values)
+        affine = tuple(
+            mlx_port.tensor(t, dtype, lambda t=t: mx.array([float(t.detach())]).astype(dtype))
+            for t in (lab.scale, lab.bias)
+        )
 
     def apply(x: mx.array, res: mx.array | None = None) -> mx.array:
         y = conv(x)
@@ -216,12 +225,13 @@ class _Net:
     decoder: Callable[..., Any]
     dtype: mx.Dtype
 
-    def __call__(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """`[B, 3, H, W]` images in 0..1 (float, CPU) -> float32 class logits `[B, Q, classes]`, boxes `[B, Q, 4]`."""
+    def __call__(self, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """`[B, 3, H, W]` images in 0..1 (float NumPy) -> float32 class logits `[B, Q, classes]`, boxes `[B, Q, 4]`."""
         csp.options(_GRAPH)
-        logits, boxes = csp.steps(self.forward, to_mx(x.float().permute(0, 2, 3, 1)))
+        nhwc = mx.array(np.ascontiguousarray(x.transpose(0, 2, 3, 1), dtype=np.float32))
+        logits, boxes = csp.steps(self.forward, nhwc)
         mx.eval(logits, boxes)
-        return to_torch(logits), to_torch(boxes)
+        return np.asarray(logits.astype(mx.float32)), np.asarray(boxes.astype(mx.float32))
 
     def forward(self, x: mx.array) -> tuple[mx.array, mx.array]:
         """NHWC images -> class logits, boxes."""
@@ -587,6 +597,6 @@ def _dfine_layer(m: Any, d: mx.Dtype) -> Callable[..., mx.array]:
 def build(net: torch.nn.Module, dtype: str) -> _Net:
     """The MLX network of an `RtDetr` or a `DFine` (float32, CPU, BatchNorm folded) in `dtype` (the name)."""
     d = getattr(mx, dtype)
-    if type(net).__name__ == "DFine":
+    if mlx_skeleton.class_name(net) == "DFine":
         return _MlxDFine(net, d)
     return _MlxRtDetr(net, d)

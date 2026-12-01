@@ -176,6 +176,20 @@ def float32(x: Any) -> Any:  # noqa: ANN401 - tensor or array
     return x.float()
 
 
+def int64(x: Any) -> Any:  # noqa: ANN401 - tensor or array
+    """`x` as int64 (no copy if it is already)."""
+    if isinstance(x, np.ndarray):
+        return x.astype(np.int64, copy=False)
+    return x.long()
+
+
+def bool_(x: Any) -> Any:  # noqa: ANN401 - tensor or array
+    """`x` as bool (no copy if it is already)."""
+    if isinstance(x, np.ndarray):
+        return x.astype(np.bool_, copy=False)
+    return x.bool()
+
+
 def convert(value: Any, kind: Outputs, device: Any = None) -> Any:  # noqa: ANN401, PLR0911 - any value, by kind
     """`value` with its arrays / tensors as `kind`: results (`NumpyOutputs`), tensors, arrays, lists, tuples, dicts.
 

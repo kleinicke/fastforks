@@ -470,6 +470,20 @@ def import_model(card: ModelCard) -> ModuleType:
     return importlib.import_module(card.module)
 
 
+def import_mlx(card: ModelCard) -> ModuleType:
+    """The module whose `RUNNERS` hold the family's MLX ports: its `mlx.py` if it has one, else `import_model`.
+
+    A family with a torch-free MLX port keeps it in `<family package>/mlx.py` (array runners that never import torch),
+    apart from `model.py`, whose torch runners import torch.
+    """
+    name = f"{card.module.rpartition('.')[0]}.mlx"
+    try:
+        found = importlib.util.find_spec(name)
+    except ModuleNotFoundError:
+        found = None
+    return importlib.import_module(name) if found is not None else import_model(card)
+
+
 WEIGHTS_PATH_ENV = "FASTFORKS_WEIGHTS_PATH"
 
 

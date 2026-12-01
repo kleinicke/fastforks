@@ -40,7 +40,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
+from fastforks._core import mlx_cache
 from fastforks._core.mlx import convert_cached, mx
+from fastforks.shared import mlx_skeleton
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -52,6 +54,8 @@ if TYPE_CHECKING:
 __all__ = ["Tap", "header_skeleton", "recorded", "tap", "taps", "tensor"]
 
 _T = TypeVar("_T")
+
+SKELETON = "skeleton"  # the cache file's config key of the network's structure (`mlx_skeleton.freeze`)
 
 
 class _Tape:
@@ -137,26 +141,43 @@ def recorded(  # noqa: PLR0913 - the builder, both networks and the cache key
         tape = _Tape(None)
         from fastforks.shared.mlx_wrap import lazy_build  # noqa: PLC0415 - torch: only for a first build
 
-        built.append(_run(tape, make, lazy_build(real)))
+        net = lazy_build(real)
+        built.append(_run(tape, make, net))
         arrays = {_key(i): a for i, a in enumerate(tape.arrays)}
         islands.update(k for k, a in arrays.items() if a.dtype == mx.float32)
-        return arrays, {"arrays": len(arrays)}
+        return arrays, {"arrays": len(arrays), SKELETON: mlx_skeleton.freeze(net)}
 
     found = convert_cached(ctx, layout, build, dtype=ctx.dtype, fp32=islands.__contains__, sources=sources)
     if not found.hit:
         return built[0]
+    mx.eval(list(found.arrays.values()))  # read the file now, not in the first call
+    frozen = found.config.get(SKELETON)
+    if frozen is not None:  # the structure stored with the arrays: no torch
+        tape = _Tape(found.arrays)
+        try:
+            out = _run(tape, make, mlx_skeleton.thaw(frozen))
+        except AttributeError:  # the builder reads what `freeze` does not capture: the torch skeleton below
+            pass
+        else:
+            _check_taken(tape, found.arrays)
+            return out
     import torch  # noqa: PLC0415 - the skeleton is a torch module on the meta device
 
-    mx.eval(list(found.arrays.values()))  # read the file now, not in the first call
     with torch.device("meta"):
         net = skeleton()
+    if frozen is None and found.path is not None:  # a file from before skeletons: add it
+        with contextlib.suppress(Exception):  # the cache is an optimisation; a read-only one stays as it is
+            mlx_cache.add_config(found.path, {SKELETON: mlx_skeleton.freeze(net)})
     tape = _Tape(found.arrays)
     out = _run(tape, make, net)
-    if tape.taken != len(found.arrays):
-        n = len(found.arrays)
-        msg = f"MLX port cache: the builder took {tape.taken} of {n} cached arrays (bump the layout tag)"
-        raise RuntimeError(msg)
+    _check_taken(tape, found.arrays)
     return out
+
+
+def _check_taken(tape: _Tape, arrays: dict[str, mx.array]) -> None:
+    if tape.taken != len(arrays):
+        msg = f"MLX port cache: the builder took {tape.taken} of {len(arrays)} cached arrays (bump the layout tag)"
+        raise RuntimeError(msg)
 
 
 def header_skeleton(path: str | Path, *, strip: str = "module.") -> dict[str, Any]:

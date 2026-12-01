@@ -205,7 +205,7 @@ runtime-evaluated-base-classes = []
 # MLX graph translator: op handlers mirror torch/aten signatures (positional flags, many positional operands, Any-typed
 # tensors/args), dispatch on literal ranks/dims, read torch FX private attributes, and import mlx lazily (optional
 # dependency, absent off Apple silicon). Splitting these would only obscure the op-by-op correspondence.
-"src/fastforks/shared/mlx_graph.py" = [
+"src/fastforks/shared/mlx_{graph,convcore}.py" = [
   "ANN401", "FBT001", "FBT002", "SLF001", "PLC0415", "PLR0917", "PLR0913", "PLR2004",
   "C901", "PLR0912", "PLR0915", "PLR0911",
   "ARG001", "ARG005",  # handlers share the aten signature and ignore flags MLX has no equivalent for
