@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import torch
 
 from fastforks._core.deferred_init import skipped_init
+from fastforks.shared.mlx_dtype import RUN_DTYPE, run_dtype, twin_dtype
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
@@ -33,25 +34,6 @@ POST_ON_MLX: contextvars.ContextVar[bool] = contextvars.ContextVar("mlx_post", d
 """Set while an MLX runner computes: segmentation's logits resize and argmax run on MLX (`fastforks.shared.mlx_seg`)."""
 
 _T = TypeVar("_T")
-
-_RUN_DTYPE: contextvars.ContextVar[str | None] = contextvars.ContextVar("mlx_run_dtype", default=None)
-
-
-def run_dtype(ctx: Context) -> str:
-    """The dtype the network runs in: while an MLX runner builds its float32 PyTorch twin, the MLX run dtype.
-
-    A runner that rescales weights for float16 (to keep activations finite) asks this instead of `ctx.dtype`.
-    """
-    return _RUN_DTYPE.get() or ctx.dtype
-
-
-def twin_dtype() -> str | None:
-    """The MLX run dtype while an MLX runner builds its PyTorch twin, else None.
-
-    A runner whose checkpoint is float16 can keep it as it is for a float16 replay (the twin's weights then stay the
-    memory-mapped checkpoint: no float32 copy) by building its float16 graph instead of the float32 one.
-    """
-    return _RUN_DTYPE.get()
 
 
 class LazyTwinError(RuntimeError):
@@ -247,11 +229,11 @@ def port(  # noqa: C901 - one builder for the four wrapping styles
 
         def __init__(self, ctx: Context) -> None:
             """Build the PyTorch runner in float32 on the CPU, then hand its network(s) to MLX."""
-            token = _RUN_DTYPE.set(ctx.dtype)
+            token = RUN_DTYPE.set(ctx.dtype)
             try:
                 lazy_build(lambda: super(Mlx, self).__init__(dataclasses.replace(ctx, dtype="float32")))
             finally:
-                _RUN_DTYPE.reset(token)
+                RUN_DTYPE.reset(token)
             cache = _per_variant(cache_mb, ctx.variant.id)
             chunk = _per_variant(chunk_mb, ctx.variant.id)
             if cache:  # held while this runner lives; the limit is the largest request of the live models
