@@ -75,7 +75,8 @@ Not yet, by kind of MLX port (`fastforks.shared.mlx_port`, `mlx_wrap`):
 - **`mlx_graph` / `mlx_wrap.port` graph runners** (151 model modules, plus every `GRAPH_RUNNERS` entry rebuilt under
   `FASTFORKS_MLX_GRAPH=1`): the network is an exported torch graph (`torch.export`, run op by op in MLX), torch is
   inherent. They become torch-free only by being replaced by hand ports (`docs/plans/mlx-coverage-gaps.md`).
-- **Real-PLKSR**: builds its MLX network from the torch network at every load (no conversion cache yet).
+- **Real-PLKSR** is done (`recorded` cache, in `TORCH_FREE`).
+- **FastViT**: its MLX builder does weight arithmetic on torch tensors and `copy.deepcopy`s convs (`mlx_fastvit._identity_plus`, `_attention`), so a thawed skeleton cannot replay it; the recorded cache would need those folded in `_Tape` ops first (tried 2026-12-01). The same holds for the WD tagger ConvNeXt and `inception_v3` (cache replay falls back to a torch skeleton).
 
 ## Numbers
 
