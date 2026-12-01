@@ -13,14 +13,17 @@ antialiasing) stay PyTorch's on the CPU, as `Matcher._resize`.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.shared.lightglue.mlx import _heads, _Layer, _Linear, _merge
 
-__all__ = ["MlxLoMa"]
+if TYPE_CHECKING:
+    from fastforks.shared.dedode.mlx import MlxDescriptor, MlxDetector
+
+__all__ = ["MlxLoMa", "MlxMatcher"]
 
 EVAL_EVERY = 3  # transformer layers per evaluation
 
