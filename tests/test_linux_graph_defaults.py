@@ -459,3 +459,21 @@ def test_windows_interpolation_retains_legacy_graph_scope(monkeypatch: pytest.Mo
     mock.card.task = "interpolation"
     with model_api.Model._session(mock):
         assert graph_replay_allowed()
+
+
+_DETECTOR_800X1344 = [f"dfine-{s}-coco" for s in "nsmlx"]
+
+
+@pytest.mark.parametrize("ref", _DETECTOR_800X1344)
+def test_detector_800x1344_profiles_pin_the_card_checkpoint(ref: str) -> None:
+    """The measured 800x1344 planar profile of each D-FINE / RT-DETRv4 size names that size's own checkpoint."""
+    from fastforks import detection  # noqa: PLC0415
+
+    key = (f"{ref}@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344))
+    profiles = linux_graph_defaults.APPROVED[key]
+    assert len(profiles) == 1
+    (runtime,) = profiles
+    digest = next(v for v in detection.model_card(ref).variants if v.id == ref).weights[0].sha256
+    assert runtime[-1] == (digest,)
+    assert runtime[-2] == ("cudnn_hacc@cudnn92400", "fvm_conv@f1d064e539e1:sm_120")
+    assert runtime[:3] == ("2.14.1+cu130", "NVIDIA GeForce RTX 5060 Ti", "native")

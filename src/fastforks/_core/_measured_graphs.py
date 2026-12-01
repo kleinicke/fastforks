@@ -507,6 +507,51 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
+    # dfine-n-coco@1 native planar 800x1344. Measured deltas: -8.508 ms.
+    # Rows results/2026-12-01_graph_800x1344_detectors.jsonl
+    ("dfine-n-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("19e06bdc873da819920a8d373b879721a5b9759d822f8213220bb09abbdab58b",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # dfine-s-coco@1 native planar 800x1344. Measured deltas: -8.816 ms.
+    # Rows results/2026-12-01_graph_800x1344_detectors.jsonl
+    ("dfine-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("a144baff3a27bfd538fe37b11fa8d4fca5744b8c054b5301e7c699a1379cd18f",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # dfine-m-coco@1 native planar 800x1344. Measured deltas: -10.227 ms.
+    # Rows results/2026-12-01_graph_800x1344_detectors.jsonl
+    ("dfine-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("5a53154fb87af91ad1ca3081599f21423a5681c46b613e15f2ff556837b02634",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # dfine-l-coco@1 native planar 800x1344. Measured deltas: -11.885 ms.
+    # Rows results/2026-12-01_graph_800x1344_detectors.jsonl
+    ("dfine-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("4e9d77ba937ab6eb8537b183c1c05372262daaa552e7682d721417042e24a8dc",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # dfine-x-coco@1 native planar 800x1344. Measured deltas: -11.203 ms.
+    # Rows results/2026-12-01_graph_800x1344_detectors.jsonl
+    ("dfine-x-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("3ac6ea37c6c995ed65a10beeda703249e97aac1bb40bda18cfaa1c2f6cdca4c5",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
     # deim-m-coco@1 native planar 480x640. Request-15 deltas: -96.379, -97.494 ms.
     # Receipt SHA-256 6d951d0a21b91e1704b0daf5961f934b534ee9a226416a7f8a4e2827eb408ecc.
     ("deim-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (480, 640)): _profiles(
