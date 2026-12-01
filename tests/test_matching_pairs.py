@@ -232,3 +232,8 @@ def test_match_pairs_rejects_bad_indices(monkeypatch):
         list(model.match_pairs(images, [(0, 5)]))
     with pytest.raises(InputError, match="indexes outside"):
         list(model.match_pairs(images, [(-1, 0)]))
+
+
+def test_nbytes_counts_numpy_arrays():
+    value = {"a": np.zeros((2, 4), np.float32), "b": [np.zeros(3, np.uint8)]}
+    assert nbytes(value) == 32 + 3
