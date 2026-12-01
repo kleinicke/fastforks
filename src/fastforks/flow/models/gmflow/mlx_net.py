@@ -5,7 +5,7 @@ graph translation the MLX runner replayed before. The run dtype covers what auto
 
 - the CNN in the run dtype, one image at a time; its instance norms from float32 statistics (`ops.channel_stats`),
   so a convolution before one drops its bias. The trident convolution of `scale2` is one weight at strides 1 and 2.
-- the Transformer in region order (`model._window_orders`: a shifted layer attends within the regions upstream's
+- the Transformer in region order (`windows.window_orders`: a shifted layer attends within the regions upstream's
   mask leaves, one attention per region size); its residual stream float32, projections, attention, merge, norms and
   MLP in the run dtype.
 - float32: positions, matching, propagation, warping, the correlations and the flow. Global matching and global
@@ -20,6 +20,8 @@ graph translation the MLX runner replayed before. The run dtype covers what auto
 from __future__ import annotations
 
 import math
+from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -27,8 +29,11 @@ import numpy as np
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
+from fastforks.shared import mlx_port
+from fastforks.shared.mlx_skeleton import Shape
 
-from .model import SCALES, _window_orders
+from .params import SCALES
+from .windows import window_orders
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -36,13 +41,19 @@ if TYPE_CHECKING:
     _Layer = Callable[[mx.array], mx.array]
     _Wb = tuple[mx.array, mx.array | None]
 
-__all__ = ["MlxGMFlow"]
+__all__ = ["LAYOUT", "SOURCES", "MlxGMFlow"]
+
+LAYOUT = "gmflow-v1"  # bump on any change of the converted arrays (names, shapes, folds)
+SOURCES = (Path(__file__),)
 
 REFINE_RADIUS = 4  # as `model.REFINE_RADIUS`
 _FFN_TOKENS = 32768  # tokens per FFN chunk (1080p scale 2: 4 chunks of the 2 x 129600 tokens)
 
 
-def _np(t: Any) -> np.ndarray:  # noqa: ANN401 - a torch tensor
+def _np(t: Any) -> np.ndarray:  # noqa: ANN401 - a torch tensor or its skeleton
+    """The values of `t` (float64); zeros of its shape for the skeleton (a cache hit reads the shapes only)."""
+    if isinstance(t, Shape):
+        return np.zeros(t.shape, np.float64)
     return t.detach().float().numpy().astype(np.float64)
 
 
@@ -132,7 +143,12 @@ class MlxGMFlow:
     # weights ----------------------------------------------------------------------------------------------------------
 
     def _a(self, a: np.ndarray, dtype: mx.Dtype | None = None) -> mx.array:
-        return mx.array(np.ascontiguousarray(a, dtype=np.float32)).astype(dtype or self.dtype)
+        dt = dtype or self.dtype
+        return mlx_port.tensor(
+            SimpleNamespace(shape=tuple(a.shape)),
+            dt,
+            lambda: mx.array(np.ascontiguousarray(a, dtype=np.float32)).astype(dt),
+        )
 
     def _conv(self, conv: Any, dtype: mx.Dtype | None = None) -> _Wb:  # noqa: ANN401 - a `Conv2d`
         b = None if conv.bias is None else self._a(_np(conv.bias), dtype)
@@ -249,9 +265,9 @@ class MlxGMFlow:
     def _transformer(self, f1: mx.array, f2: mx.array, splits: int) -> tuple[mx.array, mx.array]:
         """`model._region_transformer` of float32 NHWC `[B, h, w, C]` features."""
         b, h, w, c = f1.shape
-        orders, groups = _window_orders(h, w, splits, "cpu")  # model's torch index tensors (cached per shape)
+        orders, groups = window_orders(h, w, splits)  # NumPy index arrays (cached per shape)
         to_plain, plain_to_shifted, shifted_to_plain, shifted_back, plain_back = (
-            mx.array(t.numpy().astype(np.int32)) for t in orders
+            mx.array(t.astype(np.int32)) for t in orders
         )
         plain = ((0, splits**2, h * w // splits**2),)
         tokens = mx.take(mx.concatenate([f1, f2]).reshape(2 * b, h * w, c), to_plain, axis=1)

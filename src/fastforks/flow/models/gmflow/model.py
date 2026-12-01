@@ -15,8 +15,6 @@ from __future__ import annotations
 
 import contextlib
 import functools
-import itertools
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -37,27 +35,14 @@ from .net.matching import local_correlation_softmax, local_correlation_with_flow
 from .net.transformer import FeatureTransformer, TransformerLayer
 from .net.unimatch import UniMatch
 from .net.utils import feature_add_position, upsample_flow_with_mask
+from .params import REFINE_RADIUS, SCALES, Params
+from .windows import window_orders
 
 if TYPE_CHECKING:
     from fastforks.flow._runner import Context
 
     from .net.attention import SelfAttnPropagation
     from .net.reg_refine import BasicUpdateBlock
-
-SCALES = {  # card `scales` -> per scale (attn_splits, corr_radius, prop_radius), upstream scripts/gmflow_evaluate.sh
-    1: ((2, -1, -1),),
-    2: ((2, -1, -1), (8, 4, 1)),
-}
-REFINE_RADIUS = 4  # fixed: upstream's correlation radius of the refinement (the block's weights are made for 81 values)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + load options."""
-
-    scales: int  # 1: matching at 1/8; 2: at 1/8, then 1/4 (upstream num_scales; upsample_factor 8 / 4)
-    refine: int  # local regression refinements after the last scale (upstream num_reg_refine; 0 = no refinement block)
-    cuda_graphs: bool  # option: kernels replays CUDA graphs for small repeated shapes
 
 
 def attend(query: torch.Tensor, key: torch.Tensor, value: torch.Tensor) -> torch.Tensor:
@@ -313,42 +298,13 @@ _GRAPH_PIXELS = 262_144  # fixed: batch x padded H x W; launch-bound up to 384x5
 _GRAPHS = 2  # fixed: graph cache policy
 
 
-def _bands(size: int, window: int) -> list[tuple[int, int]]:
-    """Image rows (or columns) of upstream's shifted-window regions: half a window, whole windows, the rest."""
-    shift = window // 2
-    edges = [0, *range(shift, size, window), size]
-    return [(a, z) for a, z in itertools.pairwise(edges) if z > a]
-
-
 @functools.lru_cache(maxsize=8)
 def _window_orders(
     h: int, w: int, splits: int, device: torch.device
 ) -> tuple[tuple[torch.Tensor, ...], tuple[tuple[int, int, int], ...]]:
-    """Token gathers between image order, the window order of a `splits` x `splits` Swin layer and its region order.
-
-    Upstream's shifted layer rolls by minus half a window, splits into windows and masks the pairs of tokens that the
-    roll brought together from opposite image edges (-100 before the softmax). Its attention is that of the regions
-    the mask leaves: the image cut half a window off each edge and then every window. The region order lists them by
-    size, so each size is one batch of unmasked attention (`groups`: start, regions, tokens per region).
-
-    Returns (image -> windows, windows -> regions, regions -> windows, regions -> image, windows -> image) and `groups`.
-    """
-    wh, ww = h // splits, w // splits
-    image = torch.arange(h * w).view(h, w)
-    plain = image.view(splits, wh, splits, ww).permute(0, 2, 1, 3).reshape(-1)
-    by_size: dict[int, list[torch.Tensor]] = {}
-    for r0, r1 in _bands(h, wh):
-        for c0, c1 in _bands(w, ww):
-            by_size.setdefault((r1 - r0) * (c1 - c0), []).append(image[r0:r1, c0:c1].reshape(-1))
-    groups, start = [], 0
-    for size, regions in sorted(by_size.items(), reverse=True):
-        groups.append((start, len(regions), size))
-        start += len(regions) * size
-    region = torch.cat([t for _, regions in sorted(by_size.items(), reverse=True) for t in regions])
-    to_image = lambda order: torch.empty_like(order).scatter_(0, order, torch.arange(order.numel()))  # noqa: E731
-    plain_back, region_back = to_image(plain), to_image(region)
-    orders = plain, plain_back[region], region_back[plain], region_back, plain_back
-    return tuple(t.to(device) for t in orders), tuple(groups)
+    """`windows.window_orders` as index tensors on `device`."""
+    orders, groups = window_orders(h, w, splits)
+    return tuple(torch.from_numpy(t.astype("int64")).to(device) for t in orders), groups
 
 
 def _window_layer(
@@ -483,28 +439,9 @@ class Kernels(Portable):
         self._graphs.release()
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the network written in MLX operations (`mlx_net`)."""
-
-    module = Runner.module
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the PyTorch network on the CPU and copy its weights to MLX."""
-        super().__init__(ctx)
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        p = ctx.params
-        self.mlx = mlx_net.MlxGMFlow(self.net, mlx_wrap.run_dtype(ctx), p.scales, p.refine)
-        del self.net
-
-    def _flow(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return to_torch(self.mlx(to_mx(image1.float()), to_mx(image2.float())))
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=()),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=())}

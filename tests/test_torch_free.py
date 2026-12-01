@@ -66,6 +66,8 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
     "flow": (
         "raft-small@1",
         "raft-large@1",
+        "gmflow-scale2-regrefine6-sintelft@1",
+        "gmflow-scale1-things@1",
         "flowformer-small-chairs@1",
         "flowseek-t@1",
         "megaflow@1",
