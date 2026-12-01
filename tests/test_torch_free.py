@@ -50,6 +50,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "aliked-lightglue@1",
         "disk-lightglue@1",
     ),
+    "pose": ("rtmpose-s@1",),
     "matting": ("u2net@1", "isnet@1", "ben2@1", "birefnet@1", "inspyrenet@1", "vitmatte-s@1"),
     "stereo": (
         "great-igev-kitti@1",
@@ -217,7 +218,17 @@ def _inputs(task: str, want: dict[str, np.ndarray], model: Any) -> list[np.ndarr
         return list(pair(*size(model.variant.io.min_size)))
     if task == "matching":  # the golden's image pair
         return [img, want["input2"].round().astype(np.uint8)]
-    if task in {"depth", "classification", "segmentation", "detection", "edges", "restoration", "retrieval", "matting"}:
+    if task in {
+        "depth",
+        "classification",
+        "segmentation",
+        "detection",
+        "edges",
+        "restoration",
+        "retrieval",
+        "matting",
+        "pose",
+    }:
         return [img]
     msg = f"no torch-free golden call for task {task!r} yet"
     raise NotImplementedError(msg)
@@ -246,6 +257,8 @@ def test_mlx_without_torch(ref, tmp_path):
                 for k in ("trimap", "mask")
                 if task == "matting" and k in want
             }
+            if task == "pose" and m.needs_boxes:  # the golden's person boxes
+                guide["kw_boxes"] = np.asarray(want["boxes"], np.float32)
             np.savez(tmp_path / "in.npz", **{f"arg{i}": a for i, a in enumerate(_inputs(task, want, m))}, **guide)
             spec: dict[str, Any] = {
                 "task": task,

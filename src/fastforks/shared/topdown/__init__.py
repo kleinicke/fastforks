@@ -14,7 +14,14 @@ blend at its coordinates. The networks normalise the crops with the mmpose means
 
 from __future__ import annotations
 
-import torch
+from typing import TYPE_CHECKING
+
+from fastforks._core.lazy import lazy
+
+if TYPE_CHECKING:
+    import torch
+else:
+    torch = lazy("torch")  # `shared.topdown.host` (NumPy) shares the constants without importing it
 
 PADDING = 1.25  # fixed: reference crop padding (GetBBoxCenterScale)
 MEAN = (123.675, 116.28, 103.53)  # fixed: reference data_preprocessor mean (RGB, 0..255)

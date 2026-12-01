@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, TypeAlias, cast
 
 import numpy as np
 
+from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
@@ -177,7 +178,7 @@ class PoseModel(core.Model):
         batch = is_batch(image)
         per_image = self._boxes(boxes, x.shape[0], batch=batch)
         if self._runner.batch == 1 or x.shape[0] == 1:
-            box_input = PoseBoxes(image, boxes) if not batch and isinstance(boxes, torch.Tensor) else None
+            box_input = PoseBoxes(image, boxes) if not batch and arrays.is_tensor(boxes) else None
             outs = [
                 self._raw(x[i : i + 1], b, graph_input=image if b is None else box_input)
                 for i, b in enumerate(per_image)
@@ -203,7 +204,7 @@ class PoseModel(core.Model):
             raise InputError(msg)
         if not batch:
             return [_boxes_tensor(boxes, self._device)]
-        if isinstance(boxes, Instances | torch.Tensor | np.ndarray) or not isinstance(boxes, Sequence):
+        if isinstance(boxes, Instances | np.ndarray) or arrays.is_tensor(boxes) or not isinstance(boxes, Sequence):
             msg = f"a batch of {n} images takes a list of {n} box arrays (one per image), got {type(boxes).__name__}"
             raise InputError(msg)
         if len(boxes) != n:
@@ -213,6 +214,12 @@ class PoseModel(core.Model):
 
     def _empty(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         k = len(self.keypoint_names)
+        if self._arrays:
+            return {
+                "keypoints": np.zeros((0, k, 2), np.float32),
+                "keypoint_scores": np.zeros((0, k), np.float32),
+                "scores": np.zeros(0, np.float32),
+            }
         return {"keypoints": x.new_zeros(0, k, 2), "keypoint_scores": x.new_zeros(0, k), "scores": x.new_zeros(0)}
 
     def _raw(
@@ -265,7 +272,7 @@ class PoseModel(core.Model):
         return PoseResult(
             keypoints=out["keypoints"],
             keypoint_scores=out["keypoint_scores"],
-            boxes=out["boxes"] if boxes is None else boxes.clone(),  # not the caller's tensor (a view of their input)
+            boxes=out["boxes"] if boxes is None else _copy(boxes),  # not the caller's (a view of their input)
             scores=out["scores"],
             keypoint_names=self.keypoint_names,
             skeleton=self.skeleton,
@@ -273,6 +280,10 @@ class PoseModel(core.Model):
             backend=self.backend,
             options=self.options,
         )
+
+
+def _copy(boxes: Any) -> Any:  # noqa: ANN401 - tensor or array
+    return boxes.copy() if isinstance(boxes, np.ndarray) else boxes.clone()
 
 
 def _check_fractions(x: torch.Tensor, boxes: torch.Tensor | None) -> None:
@@ -284,31 +295,38 @@ def _check_fractions(x: torch.Tensor, boxes: torch.Tensor | None) -> None:
 
 
 def _boxes_tensor(value: Any, device: torch.device) -> torch.Tensor:  # noqa: ANN401
-    """Person boxes -> `[P, 4]` float32 on `device`.
+    """Person boxes -> `[P, 4]` float32 on `device` (a NumPy array on `arrays.HOST`: no torch).
 
     Raises:
         InputError: Not a finite real `[P, 4]` array, or a flipped box (`x1 < x0` or `y1 < y0`).
     """
     if isinstance(value, Instances):
         value = value.boxes
+    host = device is arrays.HOST
     try:
-        t = torch.as_tensor(np.asarray(value, dtype=np.float64) if isinstance(value, list | tuple) else value)
+        if arrays.is_tensor(value):
+            value = arrays.to_numpy(value)
+        t = np.asarray(value)
+        if t.dtype == object or t.dtype.kind not in "biuf":
+            msg = f"not a numeric array (dtype {t.dtype})"
+            raise ValueError(msg)  # noqa: TRY301
     except (TypeError, ValueError, RuntimeError) as e:
         msg = f"boxes: not a numeric array ({e})"
         raise InputError(msg) from e
-    if t.numel() == 0:
-        return torch.zeros(0, 4, device=device)
-    if t.is_complex() or t.dtype == torch.bool or t.ndim != 2 or t.shape[1] != 4:  # noqa: PLR2004 - (x0, y0, x1, y1)
+    if t.size == 0:
+        return cast("torch.Tensor", np.zeros((0, 4), np.float32)) if host else torch.zeros(0, 4, device=device)
+    if t.dtype.kind == "b" or t.ndim != 2 or t.shape[1] != 4:  # noqa: PLR2004 - (x0, y0, x1, y1)
         msg = f"boxes must be a real [P, 4] array (x0, y0, x1, y1), got {t.dtype} {list(t.shape)}"
         raise InputError(msg)
-    t = t.to(dtype=torch.float32)  # checked where it is (host boxes: no device sync), then moved
-    if not bool(torch.isfinite(t).all()) or not bool(torch.isfinite(t[:, 2:] - t[:, :2]).all()):
-        msg = "boxes has non-finite values (or a width / height that overflows float32)"
-        raise InputError(msg)
-    if bad := torch.nonzero((t[:, 2] < t[:, 0]) | (t[:, 3] < t[:, 1]))[:, 0].tolist():
+    t = t.astype(np.float32)
+    with np.errstate(over="ignore", invalid="ignore"):
+        if not np.isfinite(t).all() or not np.isfinite(t[:, 2:] - t[:, :2]).all():
+            msg = "boxes has non-finite values (or a width / height that overflows float32)"
+            raise InputError(msg)
+    if bad := np.flatnonzero((t[:, 2] < t[:, 0]) | (t[:, 3] < t[:, 1])).tolist():
         msg = f"boxes are (x0, y0, x1, y1) with x1 >= x0 and y1 >= y0; box {bad[0]} is {t[bad[0]].tolist()}"
         raise InputError(msg)
-    return t.to(device)
+    return cast("torch.Tensor", t) if host else torch.from_numpy(t).to(device)
 
 
 def bench_inputs(model: PoseModel, size: BenchSize) -> BenchInputs:

@@ -21,7 +21,7 @@ from fastforks.shared.cspnext.mlx_net import arr as _arr
 from fastforks.shared.cspnext.mlx_net import conv as _conv
 from fastforks.shared.cspnext.mlx_net import silu as _silu
 
-from .net import NORM_EPS, SHUFFLE
+from .params import NORM_EPS, SHUFFLE
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -32,7 +32,7 @@ __all__ = ["MlxRTMPose"]
 
 
 def _scale_norm(norm: Any) -> _Layer:
-    scale, g = norm.scale, float(norm.g.detach())
+    scale, g = norm.scale, _arr(norm.g.reshape(()), mx.float32)
 
     def apply(x: mx.array) -> mx.array:
         n = mx.sqrt(mx.sum(x * x, axis=-1, keepdims=True)) * scale
