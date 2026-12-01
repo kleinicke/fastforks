@@ -2196,9 +2196,10 @@ def _features_engine(monkeypatch, net: torch.nn.Module, dtype: str = "float32"):
     """`mlx_features.Engine` of a random timm network (user weights: converted, not cached)."""
     from types import SimpleNamespace  # noqa: PLC0415
 
+    from fastforks.shared import libnet  # noqa: PLC0415
     from fastforks.shared.libnet import mlx_features  # noqa: PLC0415 - optional (the mlx extra)
 
-    monkeypatch.setattr(mlx_features, "build", lambda *_, **__: net)
+    monkeypatch.setattr(libnet._torch, "build", lambda *_, **__: net)
     ctx = SimpleNamespace(dtype=dtype, user_weights=object(), variant=SimpleNamespace(ref="test"))
     return mlx_features.Engine(ctx)  # ty: ignore[invalid-argument-type]
 

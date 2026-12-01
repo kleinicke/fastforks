@@ -28,10 +28,10 @@ OPTIONAL = {
     "onnx_ir": {"_core/export.py"},  # comes with onnxscript (the onnx extra)
     "onnx": {"_core/export.py"},  # the dynamic-export check reads the written file
     "onnxruntime": {"_core/export.py"},  # ... and runs it in range, when installed
-    "timm": {"shared/libnet/__init__.py"},  # the timm / torchvision extras: families built by those libraries
+    "timm": {"shared/libnet/_torch.py"},  # the timm / torchvision extras: families built by those libraries
     "torchvision": {  # R-CNN ops and lazily constructed optional library networks
         "detection/_ops.py",
-        "shared/libnet/__init__.py",
+        "shared/libnet/_torch.py",
         "shared/rfdetr/net/utilities/box_ops.py",
         "shared/rfdetr/net/utilities/tensors.py",
     },
@@ -47,12 +47,15 @@ OPTIONAL = {
     "tapirscan": {"ocr/_scan.py"},  # `ocr.scan_codes` (the `codes` extra)
     "nibabel": {"volume/_nifti.py"},  # `read_nifti` / `write_nifti` (the `nifti` extra)
     "pydicom": {"volume/_nifti.py"},  # `read_dicom` (the `dicom` extra)
-    "mlx": {"_core/mlx.py"},  # the mlx extra (device="mlx"): family and kernel code takes `mx` from this module
+    "mlx": {
+        "_core/mlx.py",
+        "_core/mlx_cache.py",
+    },  # the mlx extra (device="mlx"): family and kernel code takes `mx` from this module
 }
 # Files allowed to import computed module names: the registry imports `fastforks.<task>.models.<family>.model`, the
 # task package its own `<task>` spec modules, the top level the module of each lazily re-exported name, `lazy` the
 # module of a stand-in (torch) at its first use.
-DYNAMIC = {"__init__.py", "_core/lazy.py", "_core/registry.py", "_core/tasks/__init__.py"}
+DYNAMIC = {"__init__.py", "shared/libnet/__init__.py", "_core/lazy.py", "_core/registry.py", "_core/tasks/__init__.py"}
 # Known violations of three rules on main, open in the depth / features workstreams. Exempt per file (and per name),
 # so the rules stay active for every other file of these tasks; remove an entry when its file is fixed.
 # DPT conversions shared from the DAv2 `fused` module (should move to shared/):

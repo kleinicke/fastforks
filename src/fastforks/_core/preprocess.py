@@ -9,6 +9,8 @@ from __future__ import annotations
 import functools
 from typing import TYPE_CHECKING, NamedTuple
 
+import numpy as np
+
 from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
@@ -124,6 +126,58 @@ def resize_crop(x: torch.Tensor, io: Io) -> torch.Tensor:
         if h < io.crop or w < io.crop:  # zero-pad like torchvision's CenterCrop
             pw, ph = max(io.crop - w, 0), max(io.crop - h, 0)
             x = F.pad(x, (pw // 2, (pw + 1) // 2, ph // 2, (ph + 1) // 2))
+            h, w = x.shape[-2:]
+        top, left = round((h - io.crop) / 2), round((w - io.crop) / 2)
+        x = x[..., top : top + io.crop, left : left + io.crop]
+    return x
+
+
+def scale_host(x: np.ndarray, io: Io) -> np.ndarray:
+    """`scale` of a `[B, C, H, W]` float32 array (NumPy, no torch)."""
+    if io.input == "0-255":
+        return x * np.float32(255.0)
+    if (norm := mean_std(io)) is not None:
+        mean, std = (np.asarray(v, np.float32).reshape(1, -1, 1, 1) for v in norm)
+        return (x - mean) / std
+    return x
+
+
+def resize_crop_host(x: np.ndarray, io: Io) -> np.ndarray:
+    """`resize_crop` of a `[B, C, H, W]` float32 array in NumPy: the same steps as `resize_crop`.
+
+    The antialiased resize is `shared.mlx_resize.antialias_host` (torch's filter; the rounding differs in the last
+    float32 bits).
+    """
+    from fastforks.shared.mlx_resize import antialias_host  # noqa: PLC0415 - MLX runners only
+
+    if io.pad_square is not None:
+        h, w = x.shape[-2:]
+        side = max(h, w)
+        left, top = (side - w) // 2, (side - h) // 2
+        if side != min(h, w):
+            x = np.pad(
+                x, ((0, 0), (0, 0), (top, side - h - top), (left, side - w - left)), constant_values=io.pad_square
+            )
+    if io.resize:
+        h, w = x.shape[-2:]
+        if io.stretch:
+            size = (io.resize, io.resize)
+        else:
+            size = (
+                (io.resize, max(1, int(w * io.resize / h))) if h <= w else (max(1, int(h * io.resize / w)), io.resize)
+            )
+        if size != (h, w):
+            if io.interpolation not in {"bilinear", "bicubic"}:
+                msg = f"no NumPy resize for interpolation {io.interpolation!r}"
+                raise NotImplementedError(msg)
+            x = antialias_host(x, size, io.interpolation)
+            if io.interpolation == "bicubic":
+                x = np.clip(x, 0, 1)
+    if io.crop:
+        h, w = x.shape[-2:]
+        if h < io.crop or w < io.crop:
+            pw, ph = max(io.crop - w, 0), max(io.crop - h, 0)
+            x = np.pad(x, ((0, 0), (0, 0), (ph // 2, (ph + 1) // 2), (pw // 2, (pw + 1) // 2)))
             h, w = x.shape[-2:]
         top, left = round((h - io.crop) / 2), round((w - io.crop) / 2)
         x = x[..., top : top + io.crop, left : left + io.crop]

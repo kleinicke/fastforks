@@ -38,8 +38,8 @@ OPTIONAL = {
     "pycolmap",
 }
 GUARDED = {  # (file under src/fastforks, function) -> the guarded helper that may import an optional library
-    ("shared/libnet/__init__.py", "timm"),
-    ("shared/libnet/__init__.py", "torchvision"),
+    ("shared/libnet/_torch.py", "timm"),
+    ("shared/libnet/_torch.py", "torchvision"),
     ("shared/seginfer/__init__.py", "transformers"),
     ("detection/_ops.py", "ops"),
     ("_core/export.py", "_tensorrt"),

@@ -30,7 +30,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import torch
 
 from fastforks._core.mlx import convert_cached, mx, to_mx, to_torch
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
@@ -40,6 +39,8 @@ from .mlx_features import _act, _deinterleave, _qk_order, gelu_tanh, quick_gelu
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    import torch
 
     from fastforks._core.runner import Context
 
@@ -189,6 +190,8 @@ def _decode(d: dict[str, Any]) -> Config:
 
 def _block_state(blk: Any, cfg: Config, order: torch.Tensor | None) -> dict[str, torch.Tensor]:
     """One block under `transformer_params`' names (as block 0); an Eva's packed qkv (RoPE-reordered) and SwiGLU."""
+    import torch  # noqa: PLC0415 - a conversion only (a cache hit is torch-free)
+
     if order is None:
         return {f"blocks.0.{k}": v.detach() for k, v in blk.state_dict().items()}
     state: dict[str, torch.Tensor] = {}
@@ -239,6 +242,8 @@ def _tail_params(net: Any, cfg: Config, put: Callable[[str, np.ndarray], None]) 
 
 def _params(net: Any, cfg: Config, dtype: mx.Dtype) -> dict[str, mx.array]:
     """The network's weights in `mlx_vit`'s layout, in `dtype` (float64 folding, cast one by one)."""
+    import torch  # noqa: PLC0415 - a conversion only
+
     out: dict[str, mx.array] = {}
     put = _putter(out, dtype)
 
@@ -351,6 +356,10 @@ class Network:
     def __call__(self, image: torch.Tensor) -> torch.Tensor:
         """Normalised NCHW CPU images -> float32 CPU logits."""
         return to_torch(self.logits(to_mx(image)))
+
+    def run(self, image: np.ndarray) -> np.ndarray:
+        """Normalised NCHW NumPy images -> float32 NumPy logits."""
+        return np.array(self.logits(mx.array(image)).astype(mx.float32))
 
 
 class _UnsupportedError(Exception):

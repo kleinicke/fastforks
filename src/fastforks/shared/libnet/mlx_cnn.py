@@ -8,6 +8,7 @@ import itertools
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+import numpy as np
 import torch
 from torch import nn
 
@@ -753,3 +754,8 @@ class Network:
     def __call__(self, image: torch.Tensor) -> torch.Tensor:
         """NCHW normalised images to float32 logits."""
         return to_torch(self.forward(to_mx(image.permute(0, 2, 3, 1)).astype(self.dtype)))
+
+    def run(self, image: np.ndarray) -> np.ndarray:
+        """NCHW normalised NumPy images to float32 NumPy logits."""
+        x = mx.array(np.ascontiguousarray(image.transpose(0, 2, 3, 1))).astype(self.dtype)
+        return np.array(self.forward(x).astype(mx.float32))

@@ -30,16 +30,15 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import torch
 
 from fastforks._core.mlx import converted, mx, to_mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_vit import _putter, blocks, gelu, patches, rope_tables, transformer_params
 
-from . import build, timm
-
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    import torch
 
     from fastforks._core.runner import Context
 
@@ -225,6 +224,8 @@ def _qk_order(c: int, heads: int) -> torch.Tensor:
     d = c // heads
     head = _deinterleave(d)
     qk = [np.concatenate([s * c + h * d + head for h in range(heads)]) for s in (0, 1)]
+    import torch  # noqa: PLC0415 - a conversion only (the cached path is torch-free)
+
     return torch.from_numpy(np.concatenate([*qk, np.arange(2 * c, 3 * c)]))
 
 
@@ -351,6 +352,10 @@ class Engine:
 
     def __init__(self, ctx: Context) -> None:
         """Convert (or read the cached) weights for `ctx`; the configuration from timm's (meta) network."""
+        import torch  # noqa: PLC0415 - the features engine (embedding tables) is torch
+
+        from . import build, timm  # noqa: PLC0415 - torch
+
         self.dtype = getattr(mx, ctx.dtype)
         holder: dict[str, Any] = {}
 
@@ -392,6 +397,10 @@ class Engine:
         positions + bias. An Eva's `(cos, sin)` `[prefix + h0 * w0, head dim]`: float32, in the half layout of the
         de-interleaved q / k columns, identity rows for the cls token.
         """
+        import torch  # noqa: PLC0415
+
+        from . import timm  # noqa: PLC0415
+
         key = (h0, w0)
         if key not in self.tables:
             cfg = self.cfg
@@ -440,4 +449,6 @@ class Engine:
         else:
             out = forward(self.p, self.cfg, tuple(layers), to_mx(image), tabs[0])
         mx.eval(*out)
+        import torch  # noqa: PLC0415
+
         return tuple(torch.from_numpy(np.array(a)) for a in out)

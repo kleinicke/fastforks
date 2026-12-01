@@ -27,6 +27,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
     "depth": ("depth-anything-v2-s@1",),
     "retrieval": ("boq-dinov2@1", "megaloc@1"),
     "detection": ("deim-s-coco@1", "dfine-n-coco@1", "rtdetrv2-s-coco@1"),
+    "classification": ("deit_base_patch16_224.fb_in1k@1", "falconsai-nsfw-vit@1"),
 }
 
 # a meta-path finder that fails every torch import and records it (an `except ImportError` must not hide one)
