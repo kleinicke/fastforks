@@ -11,13 +11,11 @@ heads-last view, the first one with the scale and the bias folded in.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
-import torch
-from torch import nn
-
 from fastforks._core.mlx import mx
-from fastforks.shared.libnet.mlx_cnn import _chain, _conv, _linear, _mx
+from fastforks.shared.libnet.mlx_cnn import _chain, _conv, _linear, _mx_lazy
 from fastforks.shared.libnet.mlx_coatnet import _act, _bn_act, _conv_bn_act, _gamma
 from fastforks.shared.mlx_seg import resize
 from fastforks.shared.mlx_skeleton import is_a
@@ -25,15 +23,12 @@ from fastforks.shared.mlx_skeleton import is_a
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    import torch
+
 
 def _conv_norm(layer: Any, dtype: mx.Dtype, gamma: torch.Tensor | None = None) -> Callable:
     """A `ConvNorm` (conv + batch norm, no activation), scaled by a following `LayerScale2d`'s `gamma`."""
-    conv = torch.nn.utils.fuse_conv_bn_eval(layer.conv, layer.bn)
-    if gamma is not None:
-        with torch.no_grad():
-            conv.weight.mul_(gamma[:, None, None, None])
-            conv.bias.mul_(gamma)
-    return _conv(conv, None, dtype)
+    return _conv(layer.conv, layer.bn, dtype, gamma=gamma)
 
 
 def _heads(x: mx.array, heads: int) -> mx.array:
@@ -49,10 +44,14 @@ def _merge(x: mx.array, h: int, w: int) -> mx.array:
 
 
 def _bias(attn: Any, dtype: mx.Dtype) -> mx.array:
-    with torch.no_grad():
-        bias = _mx(attn.attention_biases.detach().float()[:, attn.attention_bias_idxs], dtype)
+    idx = attn.attention_bias_idxs
+    bias = _mx_lazy(  # [heads, N_q, N_k]
+        (int(attn.attention_biases.shape[0]), *map(int, idx.shape)),
+        lambda: attn.attention_biases.detach().float()[:, idx],
+        dtype,
+    )
     mx.eval(bias)
-    return bias  # [heads, N_q, N_k]
+    return bias
 
 
 def _attention(attn: Any, dtype: mx.Dtype, gamma: torch.Tensor | None) -> Callable:
@@ -62,16 +61,37 @@ def _attention(attn: Any, dtype: mx.Dtype, gamma: torch.Tensor | None) -> Callab
     q, k, v = (_conv_norm(m, dtype) for m in (attn.q, attn.k, attn.v))
     v_local = _conv_norm(attn.v_local, dtype)
     act, proj = _act(attn.act), _conv_norm(attn.proj, dtype, gamma)
-    with torch.no_grad():
+    heads_out, heads_in = (int(n) for n in attn.talking_head1.weight.shape[:2])
+    n_q, n_k = (int(n) for n in attn.attention_bias_idxs.shape)
+
+    def weights() -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         w1 = attn.talking_head1.weight.detach().float()[:, :, 0, 0]
         b1 = attn.talking_head1.bias.detach().float()
         w2 = attn.talking_head2.weight.detach().float()[:, :, 0, 0]
         b2 = attn.talking_head2.bias.detach().float()
-        table = attn.attention_biases.detach().float()[:, attn.attention_bias_idxs]  # [heads, N, N]
-        # talking_head1(scale * qk + table) = (scale * W1) qk + (W1 table + b1), all heads-last
-        mix1 = _mx((w1 * scale).T.contiguous(), dtype)
-        bias1 = _mx((torch.einsum("gh,hnm->nmg", w1, table) + b1).contiguous(), dtype)
-        mix2, bias2 = _mx(w2.T.contiguous(), dtype), _mx(b2, dtype)
+        return w1, b1, w2, b2, attn.attention_biases.detach().float()[:, attn.attention_bias_idxs]  # [heads, N, N]
+
+    # talking_head1(scale * qk + table) = (scale * W1) qk + (W1 table + b1), all heads-last
+    def bias1_value() -> torch.Tensor:
+        import torch  # noqa: PLC0415 - a first build only
+
+        w1, b1, _, _, table = weights()
+        return (torch.einsum("gh,hnm->nmg", w1, table) + b1).contiguous()
+
+    def mix1_value() -> torch.Tensor:
+        return (weights()[0] * scale).T.contiguous()
+
+    def mix2_value() -> torch.Tensor:
+        return weights()[2].T.contiguous()
+
+    def bias2_value() -> torch.Tensor:
+        return weights()[3]
+
+    mix1 = _mx_lazy((heads_in, heads_out), mix1_value, dtype)
+    bias1 = _mx_lazy((n_q, n_k, heads_out), bias1_value, dtype)
+    w2_shape = tuple(int(n) for n in attn.talking_head2.weight.shape[:2])
+    mix2 = _mx_lazy(w2_shape[::-1], mix2_value, dtype)
+    bias2 = _mx_lazy((w2_shape[0],), bias2_value, dtype)
     mx.eval(mix1, bias1, mix2, bias2)
     upsample = attn.upsample is not None
 
@@ -150,8 +170,7 @@ def efficientformerv2(net: Any, dtype: mx.Dtype) -> tuple[Callable, Callable]:
             ops.append(_downsample(stage.downsample, dtype))
         ops.extend(_block(block, dtype) for block in stage.blocks)
     ops.append(_bn_act(net.norm, dtype))
-    head = nn.Linear(net.head.in_features, net.head.out_features)
-    with torch.no_grad():  # eval averages the class and distillation heads
-        head.weight.copy_((net.head.weight + net.head_dist.weight) / 2)
-        head.bias.copy_((net.head.bias + net.head_dist.bias) / 2)
+    head = SimpleNamespace(  # eval averages the class and distillation heads
+        weight=(net.head.weight + net.head_dist.weight) / 2, bias=(net.head.bias + net.head_dist.bias) / 2
+    )
     return _chain(*ops), _linear(head, dtype)

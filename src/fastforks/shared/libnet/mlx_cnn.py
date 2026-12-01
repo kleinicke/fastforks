@@ -47,13 +47,26 @@ def _mx_lazy(shape: tuple[int, ...], make: Callable[[], torch.Tensor], dtype: mx
     return mlx_port.tensor(SimpleNamespace(shape=shape), dtype, convert)
 
 
-def _conv(conv: nn.Conv2d, bn: nn.BatchNorm2d | None, dtype: mx.Dtype, *, dw_kernel: bool = False) -> Callable:
+def _conv(
+    conv: nn.Conv2d,
+    bn: nn.BatchNorm2d | None,
+    dtype: mx.Dtype,
+    *,
+    dw_kernel: bool = False,
+    gamma: torch.Tensor | None = None,
+) -> Callable:
     """Conv (+ eval batch norm) on NHWC.
+
+    `gamma`: a following layer scale (one factor per output channel) folded into the weight and bias.
 
     `dw_kernel`: a depthwise one as `graph_mlx`'s kernel (float32 accumulation, and never slower than
     `mx.conv2d(groups=C)`, which falls off its fast path at some channel counts).
     """
     folded = fuse_conv_bn(conv, bn) if bn is not None else conv
+    if gamma is not None:
+        folded = SimpleNamespace(
+            weight=folded.weight.detach() * gamma[:, None, None, None], bias=folded.bias.detach() * gamma
+        )
     bias = _mx(folded.bias, dtype) if folded.bias is not None else mx.zeros((conv.out_channels,), dtype)
     stride = (conv.stride[0], conv.stride[1])
     padding = (int(conv.padding[0]), int(conv.padding[1]))

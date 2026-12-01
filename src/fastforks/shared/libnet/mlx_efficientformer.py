@@ -14,16 +14,16 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
-import torch
-
 from fastforks._core.mlx import attention, mx
-from fastforks.shared.libnet.mlx_cnn import _chain, _linear, _mx, _norm
+from fastforks.shared.libnet.mlx_cnn import _chain, _linear, _mx, _mx_lazy, _norm
 from fastforks.shared.libnet.mlx_cnn import _conv_k as _conv
 from fastforks.shared.libnet.mlx_cnn import _gelu_f32 as _gelu
-from fastforks.shared.mlx_skeleton import class_name, is_a
+from fastforks.shared.mlx_skeleton import class_name, fuse_conv_bn, is_a
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    import torch
 
 
 def _relu(x: mx.array) -> mx.array:
@@ -48,9 +48,7 @@ def _scale(layer: Any) -> torch.Tensor:
 
 def _conv_mlp(m: Any, gamma: torch.Tensor, dtype: mx.Dtype) -> Callable:
     """`ConvMlpWithNorm` (1x1 + BN, GELU, 1x1 + BN) with the layer scale folded into the second 1x1."""
-    with torch.no_grad():
-        fc1 = torch.nn.utils.fuse_conv_bn_eval(m.fc1, m.norm1)
-        fc2 = torch.nn.utils.fuse_conv_bn_eval(m.fc2, m.norm2)
+    fc1, fc2 = fuse_conv_bn(m.fc1, m.norm1), fuse_conv_bn(m.fc2, m.norm2)
     if not is_a(m.act, "GELU"):
         msg = "EfficientFormer MLP without GELU has no MLX port"
         raise NotImplementedError(msg)
@@ -74,7 +72,12 @@ def _attention(attn: Any, gamma: torch.Tensor, dtype: mx.Dtype) -> Callable:
     """Token attention `[B, N, C]` with the position bias as mask; the layer scale folds into `proj`."""
     qkv, proj = _linear(attn.qkv, dtype), _linear(attn.proj, dtype, gamma)
     heads, kd, vd = attn.num_heads, attn.key_dim, attn.val_dim
-    bias = _mx(attn.attention_biases.detach()[:, attn.attention_bias_idxs], dtype)  # [heads, N, N]
+    idx = attn.attention_bias_idxs
+    bias = _mx_lazy(  # [heads, N, N]
+        (int(attn.attention_biases.shape[0]), *map(int, idx.shape)),
+        lambda: attn.attention_biases.detach()[:, idx],
+        dtype,
+    )
     mx.eval(bias)
     n_bias, scale = bias.shape[-1], attn.scale
 
@@ -142,8 +145,8 @@ def efficientformer(net: Any, dtype: mx.Dtype) -> tuple[Callable, Callable]:
         ops.append(_flat)
     norm = _norm(net.norm, dtype)
     ops.append(lambda x: norm(x)[:, None])  # `[B, 1, N, C]`: the global pool averages axes 1 and 2
-    with torch.no_grad():  # inference averages the two distilled heads: one linear layer
-        head = SimpleNamespace(
-            weight=(net.head.weight + net.head_dist.weight) / 2, bias=(net.head.bias + net.head_dist.bias) / 2
-        )
+    # inference averages the two distilled heads: one linear layer
+    head = SimpleNamespace(
+        weight=(net.head.weight + net.head_dist.weight) / 2, bias=(net.head.bias + net.head_dist.bias) / 2
+    )
     return _chain(*ops), _linear(head, dtype)

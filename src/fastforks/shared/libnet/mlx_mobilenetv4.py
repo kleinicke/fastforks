@@ -12,14 +12,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-import torch
-from torch import nn
-
 from fastforks._core.mlx import mx
-from fastforks._core.patch import base_type
 from fastforks.shared.libnet.mlx_cnn import _chain, _linear
 from fastforks.shared.libnet.mlx_cnn import _conv_k as _conv
-from fastforks.shared.mlx_skeleton import class_name, is_a
+from fastforks.shared.mlx_skeleton import class_name, fuse_conv_bn, is_a
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -38,7 +34,7 @@ def _act(layer: Any) -> Callable | None:
 
 def _conv_bn(conv: Any, bn: Any, dtype: mx.Dtype) -> Callable:
     """Conv + folded `BatchNormAct2d`, then its activation."""
-    if base_type(conv) is not nn.Conv2d or isinstance(conv.padding, str):
+    if class_name(conv) != "Conv2d" or isinstance(conv.padding, str):
         msg = "MobileNetV4 with `same` padding convolutions has no MLX port"
         raise NotImplementedError(msg)
     if not is_a(bn.drop, "Identity"):
@@ -85,8 +81,7 @@ def mobilenetv4(net: Any, dtype: mx.Dtype) -> tuple[Callable, Callable]:
         raise NotImplementedError(msg)
     blocks = [_block(b, dtype) for stage in net.blocks for b in stage]
     features = _chain(_conv_bn(net.conv_stem, net.bn1, dtype), *blocks)
-    with torch.no_grad():
-        head = torch.nn.utils.fuse_conv_bn_eval(net.conv_head, net.norm_head)  # the pooled 1x1 conv as a GEMM
+    head = fuse_conv_bn(net.conv_head, net.norm_head)  # the pooled 1x1 conv as a GEMM
     ops = [_linear(head, dtype)]
     if (act := _act(net.norm_head.act)) is not None:
         ops.append(act)

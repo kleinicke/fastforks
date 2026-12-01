@@ -257,6 +257,18 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "starnet_s1.in1k@1",
         "repvit_m0_9.dist_300e_in1k@1",
         "mobilenetv1_100.ra4_e3600_r224_in1k@1",
+        "coatnet_nano_rw_224.sw_in1k@1",
+        "convnextv2_base.fcmae_ft_in22k_in1k@1",
+        "docling-figure-classifier-v2.5@1",
+        "efficientformer_l1.snap_dist_in1k@1",
+        "efficientformerv2_s0.snap_dist_in1k@1",
+        "efficientnet_v2_s.tv_in1k@1",
+        "eva02_large_patch14_448.mim_m38m_ft_in22k_in1k@1",
+        "mobilenetv4_conv_medium.e500_r256_in1k@1",
+        "pplcnet-doc-ori@1",
+        "vit_so400m_patch14_siglip_378.webli_ft_in1k@1",
+        "swin_base_patch4_window7_224.ms_in22k_ft_in1k@1",
+        "vit_base_patch16_224.augreg2_in21k_ft_in1k@1",
     ),
 }
 

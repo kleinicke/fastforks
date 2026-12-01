@@ -17,13 +17,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from fastforks._core.mlx import attention, mx
-from fastforks.shared.libnet.mlx_cnn import _chain, _conv, _conv_k, _mx, _norm
+from fastforks.shared.libnet.mlx_cnn import _chain, _conv, _conv_k, _mx, _mx_lazy, _norm
 from fastforks.shared.mlx_skeleton import class_name, is_a
 from fastforks.shared.mlx_vit import gelu
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    import torch
     from torch import nn
 
 
@@ -109,11 +110,18 @@ def _swin_bias(block: Any, dtype: mx.Dtype) -> mx.array:
     """The block's relative position bias plus its shifted-window mask, `[windows * heads, N, N]` (or `[heads, ..]`)."""
     at = block.attn
     n = at.window_area
-    bias = at.relative_position_bias_table.detach()[at.relative_position_index.view(-1)].view(n, n, -1)
-    bias = bias.permute(2, 0, 1).float()  # [heads, N, N]
-    if block.attn_mask is not None:  # [windows, N, N] of 0 / -100
-        bias = (bias[None] + block.attn_mask.float()[:, None]).flatten(0, 1)
-    out = _mx(bias.contiguous(), dtype)
+    heads = int(at.relative_position_bias_table.shape[1])
+    mask = block.attn_mask
+    shape = (heads, n, n) if mask is None else (int(mask.shape[0]) * heads, n, n)
+
+    def make() -> torch.Tensor:
+        bias = at.relative_position_bias_table.detach()[at.relative_position_index.view(-1)].view(n, n, -1)
+        bias = bias.permute(2, 0, 1).float()  # [heads, N, N]
+        if mask is not None:  # [windows, N, N] of 0 / -100
+            bias = (bias[None] + mask.float()[:, None]).flatten(0, 1)
+        return bias.contiguous()
+
+    out = _mx_lazy(shape, make, dtype)
     mx.eval(out)
     return out
 
