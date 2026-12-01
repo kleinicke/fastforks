@@ -498,8 +498,8 @@ def test_marigold_ddim_step_cached_coefficients(dtype):
 @pytest.mark.parametrize(("h", "w"), [(384, 512), (97, 131), (1000, 30)])
 def test_zoedepth_sizes_are_python_ints(h, w):
     """Resize sizes and pad widths are Python ints (dynamo traces NumPy scalars into tensors)."""
-    from fastforks.depth.models.zoedepth.params import pads as _pads  # noqa: PLC0415
     from fastforks.depth.models.zoedepth.net.midas_core import Resize  # noqa: PLC0415
+    from fastforks.depth.models.zoedepth.params import pads as _pads  # noqa: PLC0415
 
     for method in ("lower_bound", "upper_bound", "minimal"):  # (1000, 30): upper_bound rounds W to 0, as upstream
         size = Resize(512, 384, keep_aspect_ratio=True, ensure_multiple_of=32, resize_method=method).get_size(w, h)
