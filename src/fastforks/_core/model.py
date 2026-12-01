@@ -1021,6 +1021,12 @@ def apple_mlx_passed(ref: str, mode: Mode) -> tuple[Dtype, ...]:
     return tuple(_apple_mlx().get(ref, {}).get("passed", {}).get(mode, ()))
 
 
+def _mlx_float16_default(entry: Mapping[str, Any]) -> tuple[Mode, Dtype] | None:
+    """The validated MLX float16 port of a model without a measured `auto` route (MLX float16 is the Apple default)."""
+    best = entry.get("mlx_default")
+    return (best[0], best[1]) if best and best[1] == "float16" else None
+
+
 def _mlx_for_mps(card: ModelCard, variant: Variant, mode: ModeArg, dtype: Dtype | None) -> tuple[Mode, Dtype] | None:
     """The MLX port's `(mode, dtype)` that `mode="auto"` takes for a load on Apple MPS, or None to stay on PyTorch MPS.
 
@@ -1036,9 +1042,11 @@ def _mlx_for_mps(card: ModelCard, variant: Variant, mode: ModeArg, dtype: Dtype 
         return None
     entry = _apple_mlx().get(variant.ref, {})
     if dtype is None:
-        best = entry.get("auto")
+        best = entry.get("auto") or _mlx_float16_default(entry)
         return (best[0], best[1]) if best else None
     mlx_mode = entry.get("dtypes", {}).get(dtype)
+    if mlx_mode is None and dtype == "float16":
+        mlx_mode = entry.get("mlx", {}).get("float16")  # MLX float16 is the default on Apple silicon
     metal_dtype = card.kernels_dtype_on(arrays.device("mps")) if card.mps_kernel_libs else None
     if mlx_mode is None and dtype not in card.portable_mps_dtypes and dtype != metal_dtype:
         # When MPS has no implementation at the requested precision, a passing MLX run stands on its own.
@@ -1254,7 +1262,13 @@ def _mps_via_mlx(  # noqa: PLR0913 - the resolved arguments of `load_model`
     except (MissingDependencyError, KernelUnavailableError) as e:
         log.warning("%s: the MLX port is unavailable (%s); using PyTorch MPS", variant.ref, e)
         return None
-    log.info("%s: using the MLX port (%s, %s) for Apple MPS", variant.ref, *route)
+    log.info(
+        "%s: Apple silicon default: the MLX port in %s (%s, torch-free where the port allows); "
+        'device="mps" with FASTFORKS_MLX=0 or an explicit mode="portable"/"kernels" runs PyTorch MPS instead',
+        variant.ref,
+        route[1],
+        route[0],
+    )
     m._result_device = m.device = dev  # noqa: SLF001 - set by the loader, like the backend; inputs stay on the CPU
     return m
 

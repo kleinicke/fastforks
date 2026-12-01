@@ -519,6 +519,14 @@
    }
   },
   "c-fast-foundationstereo@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
    "mlx_default": [
     "portable",
     "float16"
@@ -730,6 +738,13 @@
    }
   },
   "cas-gwcnet-gc-sceneflow@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable"
+   },
    "mlx_default": [
     "portable",
     "float16"
@@ -1331,13 +1346,20 @@
    }
   },
   "codeformer@1": {
+   "auto": [
+    "kernels",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "kernels"
+   },
    "mlx_default": [
     "kernels",
     "float16"
    ],
    "mlx": {
     "float16": "kernels",
-    "float32": "portable"
+    "float32": "kernels"
    },
    "mps_dtype": "float16",
    "passed": {
@@ -2299,6 +2321,13 @@
    }
   },
   "defom-stereo-vitl-sceneflow@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable"
+   },
    "mlx_default": [
     "portable",
     "float16"
@@ -4090,6 +4119,13 @@
    }
   },
   "efficientvit-sam-l0@1": {
+   "auto": [
+    "portable",
+    "float32"
+   ],
+   "dtypes": {
+    "float32": "portable"
+   },
    "mlx_default": [
     "portable",
     "float32"
@@ -4146,6 +4182,13 @@
    }
   },
   "efficientvit-sam-xl0@1": {
+   "auto": [
+    "portable",
+    "float32"
+   ],
+   "dtypes": {
+    "float32": "portable"
+   },
    "mlx_default": [
     "portable",
     "float32"
@@ -4160,6 +4203,13 @@
    }
   },
   "efficientvit-sam-xl1@1": {
+   "auto": [
+    "portable",
+    "float32"
+   ],
+   "dtypes": {
+    "float32": "portable"
+   },
    "mlx_default": [
     "portable",
     "float32"
@@ -5948,6 +5998,9 @@
    }
   },
   "hitnet-eth3d@1": {
+   "dtypes": {
+    "float32": "portable"
+   },
    "mlx_default": [
     "portable",
     "float16"
@@ -6041,6 +6094,13 @@
    }
   },
   "hrnet-w48-384@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable"
+   },
    "mlx_default": [
     "portable",
     "float16"
@@ -9262,13 +9322,6 @@
    }
   },
   "realesrgan-x2plus@1": {
-   "auto": [
-    "kernels",
-    "float16"
-   ],
-   "dtypes": {
-    "float16": "kernels"
-   },
    "mlx_default": [
     "kernels",
     "float16"
@@ -9290,6 +9343,13 @@
    }
   },
   "realesrgan-x4plus-anime-6b@1": {
+   "auto": [
+    "kernels",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "kernels"
+   },
    "mlx_default": [
     "kernels",
     "float16"
@@ -9311,6 +9371,13 @@
    }
   },
   "realesrgan-x4plus@1": {
+   "auto": [
+    "kernels",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "kernels"
+   },
    "mlx_default": [
     "kernels",
     "float16"
@@ -11138,9 +11205,6 @@
    }
   },
   "rtmpose-t-face6@1": {
-   "dtypes": {
-    "float16": "portable"
-   },
    "mlx_default": [
     "portable",
     "float16"
@@ -11301,6 +11365,14 @@
    }
   },
   "rtmw-x-384@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
    "mlx_default": [
     "portable",
     "float16"
