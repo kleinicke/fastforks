@@ -108,14 +108,17 @@ def _head(head: Any) -> Callable[[Any], tuple[mx.array, mx.array]]:
     return apply
 
 
+GRAPH = "wino"  # the Winograd kernels for the 3 x 3 convs (`csp.conv`), the 1 x 1 convs stay matrix products
+
+
 class MlxRTMPose:
     """Normalised NHWC crops (float32) -> float32 SimCC logits (x `[B, K, 2 w]`, y `[B, K, 2 h]`)."""
 
     def __init__(self, net: Any, dtype: str) -> None:
         """The MLX layers of `net` (an `RTMPose` with its batch norms folded); the trunk in `dtype`."""
         d = mx.float16 if dtype == "float16" else mx.float32
-        backbone = csp.backbone(net.backbone, d)
-        neck = csp.neck(net.neck, d) if net.neck is not None else None
+        backbone = csp.backbone(net.backbone, d, GRAPH)
+        neck = csp.neck(net.neck, d, GRAPH) if net.neck is not None else None
         head = _head(net.head)
 
         def forward(x: mx.array) -> tuple[mx.array, mx.array]:
@@ -126,4 +129,5 @@ class MlxRTMPose:
 
     def __call__(self, x: mx.array) -> tuple[mx.array, mx.array]:
         """SimCC logits of normalised crops `[B, h, w, 3]`."""
+        csp.options(GRAPH)
         return self.forward(x)
