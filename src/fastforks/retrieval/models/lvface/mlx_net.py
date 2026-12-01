@@ -11,7 +11,7 @@ and normalised in the run dtype; the descriptor is L2-normalised in float32. Tok
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -19,10 +19,12 @@ from fastforks._core.mlx import mx
 from fastforks.shared import mlx_conv as mc
 from fastforks.shared.swin_sr import mlx_net as swin
 
-from . import model as tmodel
+if TYPE_CHECKING:
+    from .model import LVFaceNet
+
 
 LAYOUT = "lvface-v1"
-SOURCES = (Path(__file__), Path(mc.__file__), Path(swin.__file__), Path(tmodel.__file__))
+SOURCES = (Path(__file__), Path(mc.__file__), Path(swin.__file__), Path(__file__).with_name("model.py"))
 
 
 class _Block:
@@ -65,7 +67,7 @@ class Engine:
     """The LVFace network of one loaded model: `[B, 3, H, W]` float32 in `[0, 1]` -> unit descriptors `[B, dim]`."""
 
     def __init__(
-        self, net: tmodel.LVFaceNet, dtype: str, size: int, norm: tuple[tuple[float, ...], tuple[float, ...]]
+        self, net: LVFaceNet, dtype: str, size: int, heads: int, norm: tuple[tuple[float, ...], tuple[float, ...]]
     ) -> None:
         """The arrays of the torch `LVFaceNet` (or its meta skeleton on a cache hit)."""
         dt = getattr(mx, dtype)
@@ -74,7 +76,6 @@ class Engine:
         self.std = mx.array(norm[1], dtype=mx.float32)
         self.embed = mc.Conv(net.patch_embed.proj, dt)
         self.pos = swin.arr(net.pos_embed, dt)
-        heads = int(cast("Any", net.blocks[0]).attn.heads)
         self.blocks = [_Block(b, heads, dt) for b in net.blocks]
         self.norm = swin.layer_norm(net.norm, dt)
         lin1, bn1, lin2, bn2 = net.feature

@@ -42,7 +42,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "ppocrv6-small@1",
         "ppocrv6-medium@1",
     ),
-    "retrieval": ("boq-dinov2@1", "megaloc@1"),
+    "retrieval": ("boq-dinov2@1", "megaloc@1", "lvface-b@1"),
     "calibration": ("anycalib-pinhole@1", "geocalib-pinhole@1"),
     "features": (
         "dinov2-vitb14@1",

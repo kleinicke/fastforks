@@ -12,7 +12,6 @@ The training-time token masking is dropped.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -23,27 +22,10 @@ from fastforks._core.checkpoint import load_strict
 from fastforks.retrieval._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
 
+from .params import Params
+
 if TYPE_CHECKING:
     from fastforks.retrieval._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params`.
-
-    Attributes:
-        size: Network input side (square).
-        dim: Descriptor size.
-        embed: Token width.
-        depth: Transformer blocks.
-        heads: Attention heads.
-    """
-
-    size: int
-    dim: int
-    embed: int
-    depth: int
-    heads: int
 
 
 _PATCH = 9  # fixed: the authors' patch size (the position table and the feature head are sized for 12 x 12 tokens)
@@ -158,37 +140,6 @@ def _network(ctx: Context) -> LVFaceNet:
     return net.eval()
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the network written in MLX operations (`mlx_net`)."""
-
-    module = Runner.module  # the MLX network is not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        Runner.__init__(self, ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        p = ctx.params
-        norm = (tuple(ctx.io.mean), tuple(ctx.io.std))
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda net: mlx_net.Engine(net, ctx.dtype, p.size, norm),
-            real=lambda: _network(ctx),
-            skeleton=lambda: _skeleton(p),
-            sources=mlx_net.SOURCES,
-        )
-        self.net = None
-
-    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Descriptors `[B, dim]` float32 of `[B, 3, H, W]` RGB in `[0, 1]`."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {"descriptor": to_torch(self.mlx(to_mx(image.float())))}
-
-
-RUNNERS = {"portable": Portable, "portable_mlx": _MlxPortable}
+RUNNERS = {"portable": Portable}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}
