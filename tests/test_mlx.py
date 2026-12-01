@@ -1401,7 +1401,15 @@ def test_mlx_loma_matches_torch():
         kp1 = torch.roll(kp, 3, 0) * 0.9
         desc1 = torch.roll(desc, 3, 0) + 0.1 * torch.randn(desc.shape, generator=g)
         want_m, want_s = filter_matches(net.matcher(kp[None], kp1[None], desc[None], desc1[None]), 0.0)
-    m = mlx_net.MlxLoMa(net, "float32")
+    from fastforks.shared.dedode import mlx as dm  # noqa: PLC0415
+
+    arrays, det_cfg = dm.prepare(net.detector, "det", wino=False)
+    _, desc_cfg = dm.prepare(net.descriptor, "desc", wino=False, out=arrays)
+    m = mlx_net.MlxLoMa(
+        dm.MlxDetector(arrays, det_cfg, "float32"),
+        dm.MlxDescriptor(arrays, desc_cfg, "float32"),
+        mlx_net.MlxMatcher(net.matcher, "float32"),
+    )
     nhwc = to_mx(det).transpose(0, 2, 3, 1)
     torch.testing.assert_close(to_torch(m.detector(nhwc)), logits[0, 0], atol=1e-3, rtol=1e-3)
     got_kp = to_torch(m.keypoints(nhwc, params.max_keypoints, SUBPIXEL_TEMP))
@@ -2192,7 +2200,7 @@ def test_mlx_c_radio_engine_matches_torch(layer_scale):
         for blk in vit.blocks:  # ty: ignore[not-iterable]
             t = blk(t)
             want.append(t)
-    got = engine(x, (1, 2))
+    got = {k: torch.as_tensor(v) for k, v in engine(x, (1, 2)).items()}
     assert (engine.prefix_tokens, engine.summaries) == (5, 2)
     torch.testing.assert_close(got["last_hidden_state"], t, atol=2e-3, rtol=2e-3)
     torch.testing.assert_close(got["pooler_output"], t[:, summary].flatten(1), atol=2e-3, rtol=2e-3)
@@ -3096,10 +3104,17 @@ def test_mlx_u2net_matches_torch(arch, hw):
     image = torch.rand(1, 3, 2 * hw[0] + 3, 3 * hw[1] - 5)
     with torch.no_grad():
         want = u2._Matting.__call__(runner, image, None)["alpha"]
-    hand = object.__new__(u2._MlxPortable)
+    hand = object.__new__(_mlx_runner(u2))
     hand.ctx, hand.mlx = runner.ctx, mnet
-    got = hand(image, None)["alpha"]
+    got = torch.as_tensor(hand(image.numpy(), None)["alpha"])
     torch.testing.assert_close(got, want, atol=1e-3, rtol=1e-3)
+
+
+def _mlx_runner(model):
+    """The `MlxPortable` array runner next to a family's `model` module."""
+    import importlib  # noqa: PLC0415
+
+    return importlib.import_module(model.__name__.removesuffix(".model") + ".mlx").MlxPortable
 
 
 def test_mlx_isnet_matches_torch():
@@ -3134,9 +3149,9 @@ def test_mlx_isnet_matches_torch():
     image = torch.rand(1, 3, 203, 157)
     with torch.no_grad():
         want = isnet._Matting.__call__(runner, image, None)["alpha"]
-    hand = object.__new__(isnet._MlxPortable)
+    hand = object.__new__(_mlx_runner(isnet))
     hand.ctx, hand.mlx = runner.ctx, mnet
-    got = hand(image, None)["alpha"]
+    got = torch.as_tensor(hand(image.numpy(), None)["alpha"])
     torch.testing.assert_close(got, want, atol=1e-3, rtol=1e-3)
 
 
@@ -3179,9 +3194,9 @@ def test_mlx_birefnet_matches_torch(monkeypatch):
     image = torch.rand(1, 3, 131, 97)
     with torch.no_grad():
         want = bi._Matting.__call__(runner, image, None)["alpha"]
-    hand = object.__new__(bi._MlxPortable)
+    hand = object.__new__(_mlx_runner(bi))
     hand.ctx, hand.mlx = runner.ctx, mnet
-    torch.testing.assert_close(hand(image, None)["alpha"], want, atol=1e-3, rtol=1e-3)
+    torch.testing.assert_close(torch.as_tensor(hand(image.numpy(), None)["alpha"]), want, atol=1e-3, rtol=1e-3)
 
 
 def test_mlx_vitmatte_matches_torch(monkeypatch):
@@ -3223,9 +3238,11 @@ def test_mlx_vitmatte_matches_torch(monkeypatch):
     image, trimap = torch.rand(1, 3, 201, 270), torch.rand(1, 1, 201, 270)
     with torch.no_grad():
         want = net(vm.pixel_values(image, trimap, io))[:, 0, :201, :270]
-    hand = object.__new__(vm._MlxPortable)
+    hand = object.__new__(_mlx_runner(vm))
     hand.ctx, hand.mlx = SimpleNamespace(io=io), mnet
-    torch.testing.assert_close(hand(image, trimap)["alpha"], want, atol=1e-4, rtol=1e-3)
+    torch.testing.assert_close(
+        torch.as_tensor(hand(image.numpy(), trimap.numpy())["alpha"]), want, atol=1e-4, rtol=1e-3
+    )
 
 
 def test_mlx_ben2_matches_torch(monkeypatch):
@@ -3267,9 +3284,9 @@ def test_mlx_ben2_matches_torch(monkeypatch):
     image = torch.rand(1, 3, 301, 257)
     with torch.no_grad():
         want = ben._Matting.__call__(runner, image, None)["alpha"]
-    hand = object.__new__(ben._MlxPortable)
+    hand = object.__new__(_mlx_runner(ben))
     hand.ctx, hand.mlx = runner.ctx, mnet
-    torch.testing.assert_close(hand(image, None)["alpha"], want, atol=1e-3, rtol=1e-3)
+    torch.testing.assert_close(torch.as_tensor(hand(image.numpy(), None)["alpha"]), want, atol=1e-3, rtol=1e-3)
 
 
 def test_mlx_bisenet_matches_torch():
@@ -3303,11 +3320,11 @@ def test_mlx_bisenet_matches_torch():
         ctx = SimpleNamespace(params=SimpleNamespace(resize=("fixed", 256, 256)), io=SimpleNamespace(input="imagenet"))
         torch_runner = object.__new__(bs.Portable)
         torch_runner.ctx, torch_runner.net, torch_runner.fmt = ctx, net, torch.contiguous_format
-        hand = object.__new__(bs._MlxPortable)
+        hand = object.__new__(_mlx_runner(bs))
         hand.ctx, hand.mlx = ctx, mlx_net.network(net, "float32")
         image = torch.rand(1, 3, 301, 257)
         want = torch_runner(image)["logits"]
-        torch.testing.assert_close(hand(image)["logits"], want, atol=1e-3, rtol=1e-3)
+        torch.testing.assert_close(torch.as_tensor(hand(image.numpy())["logits"]), want, atol=1e-3, rtol=1e-3)
         top2 = want.topk(2, dim=1).values
         clear = top2[:, 0] - top2[:, 1] > 1e-3  # pixels without a near-tie
-        assert torch.equal(hand.labels(image)[clear], want.argmax(1)[clear])
+        assert torch.equal(torch.as_tensor(hand.labels(image.numpy()))[clear], want.argmax(1)[clear])
