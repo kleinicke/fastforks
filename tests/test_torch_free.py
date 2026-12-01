@@ -144,6 +144,8 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "sapiens-seg-0.3b-goliath@1",
         "eomt-l-dinov2-ade20k@1",
         "eomt-l-dinov3-ade20k@1",
+        "mask2former-swinl-ade20k@1",
+        "oneformer-swinl-ade20k@1",
         "dinov2-s-linear-ade20k@1",
     ),
     "edges": ("anyline@1", "mlsd@1", "hed@1", "lineart@1", "lineart-anime@1", "pidinet@1", "teed@1"),

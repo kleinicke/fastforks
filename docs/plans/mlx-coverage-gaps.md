@@ -1343,7 +1343,7 @@ rows need no code change beyond the region-order twin and the hand-written Sapie
   stride-2 transposed convolutions are four phase GEMMs, interleaved. InstanceNorm + SiLU is one Metal kernel on the
   `channel_stats` statistics, and the 1x1 convolutions are `mx.addmm`. The labels come from
   `mlx_seg.resize_argmax`. sapiens-seg-1b shares the runner.
-- OneFormer / Mask2Former (`shared/maskformer/mlx_net.py`, `MlxMaskFormer`): one hand-written network for both,
+- OneFormer / Mask2Former (`shared/mlx_maskformer.py`, `MlxMaskFormer`): one hand-written network for both,
   so nothing is exported and the first call is the shader builds only (0.65-1.0 s against 6-8 s exported). Swin-L:
   each layer is one Metal kernel for LayerNorm + the gather into (shifted) windows by a cached index table, the
   window attention (`ops.window_attention` on the fused qkv in float16: the relative-position bias for all windows,
@@ -1354,7 +1354,7 @@ rows need no code change beyond the region-order twin and the hand-written Sapie
   level from the bilinearly resized mask features and passes a boolean mask to SDPA. OneFormer's task token (once) and
   query transformer run in float32 (the float32-stage trap does not apply: nothing is replayed).
   Inference stays `mlx_seg.mask_sigmoid_rows` + a GEMM with the class probabilities, the labels
-  `mlx_seg.resize_argmax`. The custom op `fastforks::msda` and `shared/maskformer/mlx_ops.py` are gone.
+  `mlx_seg.resize_argmax`. The custom op `fastforks::msda` and `shared/maskformer/mlx_ops.py` are gone (`mlx_net` is now `shared/mlx_maskformer.py`).
 - GMFlow (`_MlxTwin`, used by every GMFlow ref on MLX): the shifted-window Swin layers run in region order. The
   token permutations into plain and shifted windows are constants, built outside the export's fake mode
   (`unset_fake_temporarily`, because the lru cache would otherwise keep fake tensors). Each layer is one
