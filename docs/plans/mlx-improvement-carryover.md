@@ -88,3 +88,11 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
   regenerated with `tools/gen_auto_mode.py`. fast-foundationstereo now auto-routes to MLX fp16; siglip2-g16-256 and
   siglip2-so400m14-224 lose their MLX route (MPS is not beaten by 5 % with the cold first call). Stale MLX cache pruned
   (146 files, 36.9 GB). CUDA box: reachable (RTX 5060 Ti) but at 99 % disk and nothing CUDA-side changed (MLX-only files), so no run.
+- First-call cost (2026-12-01, deim-s-coco 800x1344): the hand port's first call is ~0.1 s when Metal's OS shader cache is
+  warm (any input shape, any process), 1-9 s when it is not (cProfile: ~0 s Python tracing, all inside the compiled call).
+  The graph translation (`FASTFORKS_MLX_GRAPH=1`) is 3.1-3.5 s even warm. The survey's `first_call_s` therefore measures
+  the machine's shader-cache state: re-running 24 unrouted refs twice (warm cache expected) still recorded 6-9 s for deim-s
+  (the cache is evicted between models), so only siglip2-so400m14-224 gained a route. The cold rule in `gen_auto_mode.py`
+  (`COLD_MPS_COLD`, `COLD_MPS_WARM`) blocks ~20 refs where MLX is 10-70 % faster warm (deim-*, parseq, lingbot-depth, resplat-small,
+  mm-grounding-dino, omni-dc, gfpgan, rmbg, pidinet, prompt-depth-s...). Open: why the cache is evicted, and whether to relax the rule.
+  Also: `import torch` still happens at load for families whose `model.py` imports it at top level (dfine): ~0.5 s of the load.
