@@ -33,6 +33,8 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "pointdit-l-512@1",
         "unidepth-v2-vitl14@1",
         "omni-dc@1",
+        "video-depth-anything-s@1",
+        "video-depth-anything-metric-s@1",
         "any2full-s@1",
         "any2full-b@1",
         "any2full-l@1",
