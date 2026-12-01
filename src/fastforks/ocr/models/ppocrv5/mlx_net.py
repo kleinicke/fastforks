@@ -21,8 +21,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import attention, mx
-from fastforks._core.patch import base_type
 from fastforks.shared import mlx_conv
+from fastforks.shared.mlx_skeleton import class_name
 from fastforks.shared.swin_sr import mlx_net as swin
 
 if TYPE_CHECKING:
@@ -62,7 +62,7 @@ def _scalar(v: Callable[[], float], dtype: mx.Dtype) -> mx.array:
 
 
 def _act(layer: Any) -> Callable[[mx.array], mx.array] | None:  # noqa: ANN401 - a torch module
-    return {"ReLU": _relu, "SiLU": _silu}.get(base_type(layer).__name__)
+    return {"ReLU": _relu, "SiLU": _silu}.get(class_name(layer))
 
 
 class _Conv(mlx_conv.Conv):
@@ -180,7 +180,7 @@ def _se(layer: Any, dtype: mx.Dtype) -> Callable[[mx.array], mx.array]:  # noqa:
 def _lc_block(block: Any, dtype: mx.Dtype) -> Callable[[mx.array], mx.array]:  # noqa: ANN401 - torch module
     """PP-LCNetV3's `_LCBlock`: depthwise rep layer, SE, pointwise rep layer."""
     dw, pw = block.dw_conv, block.pw_conv
-    has_se = type(block.se).__name__ != "Identity"
+    has_se = class_name(block.se) != "Identity"
     fold_act = not has_se and dw.act_lab is not None  # the depthwise activation's affine goes into the pointwise conv
     dconv = _Conv(dw.conv, dtype, post=dw.lab)
     pconv = _Conv(pw.conv, dtype, post=pw.lab, pre=dw.act_lab if fold_act else None)
@@ -274,7 +274,7 @@ def _hgnet(net: Any, dtype: mx.Dtype) -> Callable[[mx.array], Any]:  # noqa: ANN
     stem = _hg_stem(net.stem, dtype)
     stages = []
     for stage in net.stages:
-        down = None if type(stage.downsample).__name__ == "Identity" else _cbn(stage.downsample, dtype)
+        down = None if class_name(stage.downsample) == "Identity" else _cbn(stage.downsample, dtype)
         stages.append((down, [_hg_block(b, dtype) for b in stage.blocks]))
 
     def run(x: mx.array) -> Any:  # noqa: ANN401
@@ -321,7 +321,7 @@ def _intra(block: Any, dtype: mx.Dtype, s: float) -> Callable[[mx.array], mx.arr
 
 
 def _neck(net: Any, dtype: mx.Dtype, s: float) -> Callable[[list[mx.array]], mx.array]:  # noqa: ANN401 - torch module
-    if type(net).__name__ == "RSEFPN":
+    if class_name(net) == "RSEFPN":
         ins = [_rse_layer(m, dtype) for m in net.ins_conv]
         inp = [_rse_layer(m, dtype) for m in net.inp_conv]
         incl = None
@@ -357,7 +357,7 @@ class Detector:
     def __init__(self, net: Any, dtype: str) -> None:  # noqa: ANN401 - torch module
         """The arrays of `net` (float32, or the meta skeleton on a cache hit) in `dtype`."""
         dt = getattr(mx, dtype)
-        server = type(net.neck).__name__ == "LKPAN"
+        server = class_name(net.neck) == "LKPAN"
         s = NECK_SCALE if server and dtype == "float16" else 1.0
         self.backbone, self.neck = _backbone(net.backbone, dt), _neck(net.neck, dt, s)
         branch = net.head.binarize

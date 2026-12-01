@@ -14,7 +14,6 @@ are bit-exact to OpenCV / pyclipper.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
@@ -47,6 +46,7 @@ from fastforks.shared.paddle_params import read, state_dict
 from .net import build
 from .net.backbones import _LCBlock, _RepLayer
 from .net.layers import LearnableAffineBlock, freeze_affine
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -57,21 +57,6 @@ if TYPE_CHECKING:
 REC_BATCH = 6  # fixed: PaddleX OCR pipeline `TextRecognition.batch_size`
 FP16_NECK_SCALE = 256.0  # fixed: a power of two (exact); the server neck's ~1.5e6 peaks -> ~6e3 in float16
 _DETECTOR_GRAPH_PIXELS = 1 << 20
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + `[options]`.
-
-    Attributes:
-        server: Server networks (PP-HGNetV2) instead of the mobile ones (PP-LCNetV3).
-        box_threshold: Minimum mean detector score inside a box (PaddleX `text_det_box_thresh`).
-        unclip_ratio: Box growth (PaddleX `text_det_unclip_ratio`): offset = area * ratio / perimeter.
-    """
-
-    server: bool
-    box_threshold: float
-    unclip_ratio: float
 
 
 def _net(kind: str, program: Path, params: Path, *, server: bool, classes: int = 0) -> torch.nn.Module:
@@ -259,60 +244,9 @@ class _Scaled(Portable):
             self.det.scale_neck(FP16_NECK_SCALE)  # ty: ignore[call-non-callable] - Detector
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: both networks written in MLX operations (`mlx_net`), from the conversion cache."""
-
-    compiled_methods = ()
-    module = Runner.module  # the MLX networks are not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """Build both MLX networks (the checkpoints only on a cache miss); no PyTorch network is kept."""
-        Runner.__init__(self, ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        det_program, det_params, rec_program, rec_params, rec_config = ctx.weights()
-        chars = json.loads(rec_config.read_text(encoding="utf-8"))["PostProcess"]["character_dict"]
-        self.chars = ["", *chars, " "]
-        self.dtype = ctx.torch_dtype
-        server, classes = ctx.params.server, len(self.chars)
-        self.det = mlx_port.recorded(
-            ctx,
-            f"{mlx_net.LAYOUT}-det",
-            lambda net: mlx_net.Detector(net, ctx.dtype),
-            real=lambda: _net("det", det_program, det_params, server=server),
-            skeleton=lambda: build("det", server)[0],
-            sources=mlx_net.SOURCES,
-        )
-        self.rec = mlx_port.recorded(
-            ctx,
-            f"{mlx_net.LAYOUT}-rec",
-            lambda net: mlx_net.Recognizer(net, ctx.dtype),
-            real=lambda: _net("rec", rec_program, rec_params, server=server, classes=classes),
-            skeleton=lambda: build("rec", server, classes)[0],
-            sources=mlx_net.SOURCES,
-        )
-        from fastforks._core.mlx import request_cache  # noqa: PLC0415 - imports mlx
-
-        request_cache(self, 128)
-
-    def _detect(self, x: torch.Tensor) -> torch.Tensor:
-        from fastforks._core.mlx import mx, to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        y = self.det(to_mx(x.permute(0, 2, 3, 1).contiguous()).astype(getattr(mx, self.ctx.dtype)))
-        return to_torch(y)[0]
-
-    def _recognise(self, x: torch.Tensor) -> torch.Tensor:
-        from fastforks._core.mlx import mx, to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return to_torch(self.rec(to_mx(x.permute(0, 2, 3, 1).contiguous()).astype(getattr(mx, self.ctx.dtype))))
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written networks replace
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Scaled, attrs=("det", "rec"))}

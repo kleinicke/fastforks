@@ -50,6 +50,7 @@ __all__ = [
     "levels",
     "line_crops",
     "rec_batches",
+    "rec_width",
     "text_boxes",
 ]
 
@@ -168,7 +169,7 @@ def line_crops(bgr: torch.Tensor, quads: np.ndarray) -> list[torch.Tensor]:
     return [_crop.rotate_tall(c) for c in _crop.crop_quads(bgr[0], src, sizes)]
 
 
-def _rec_width(h: int, w: int) -> tuple[int, int]:
+def rec_width(h: int, w: int) -> tuple[int, int]:
     """PaddleX `OCRReisizeNormImg.resize`: (resized width, padded width) of an `h x w` crop."""
     width = int(REC_HEIGHT * max(REC_WIDTH / REC_HEIGHT, w * 1.0 / h))
     if width > REC_MAX_WIDTH:
@@ -190,7 +191,7 @@ def rec_batches(crops: Sequence[torch.Tensor], batch: int) -> Iterator[tuple[lis
     order = sorted(range(len(crops)), key=lambda i: crops[i].shape[2] / float(crops[i].shape[1]))
     for start in range(0, len(order), batch):
         ids = order[start : start + batch]
-        sizes = [_rec_width(*crops[i].shape[1:]) for i in ids]
+        sizes = [rec_width(*crops[i].shape[1:]) for i in ids]
         x = crops[ids[0]].new_zeros((len(ids), 3, REC_HEIGHT, max(p for _, p in sizes)), dtype=torch.float32)
         for k, (i, (rw, _)) in enumerate(zip(ids, sizes, strict=True)):
             line = cv2_linear(crops[i][None], REC_HEIGHT, rw)[0].float()
