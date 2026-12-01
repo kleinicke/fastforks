@@ -527,6 +527,8 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0911, PLR0
     elif node == "Multiview":
         views = 1 if case["model"] == "triposr" else 4  # triposr takes exactly one view
         kw |= {"images": _image(*_garden(views, step=3)), "filename_prefix": f"fastforks/scene_{case['model']}"}
+    elif node == "Gaussians":
+        kw |= {"images": _image(*_garden(4, step=3)), "filename_prefix": f"fastforks/splat_{case['model']}"}
     elif node == "MultiviewMesh":
         kw |= {"images": _image(*_garden(4, step=3)), "filename_prefix": f"fastforks/mesh_{case['model']}"}
     elif node == "ImageTo3D":
