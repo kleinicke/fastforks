@@ -5,8 +5,9 @@ from __future__ import annotations
 import pytest
 import torch
 
-from fastforks.depth.models.sapiens2_normal.model import finish, fit
+from fastforks.depth.models.sapiens2_normal.model import finish
 from fastforks.depth.models.sapiens2_normal.net import Arch, Sapiens2
+from fastforks.depth.models.sapiens2_normal.params import fit
 
 TINY = Arch(embed_dim=64, depth=18, num_heads=4, grid=(4, 3), upsample=(16, 8, 8, 4), convs=(4, 4, 2))
 

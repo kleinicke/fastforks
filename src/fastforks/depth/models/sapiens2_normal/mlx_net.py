@@ -18,11 +18,11 @@ from fastforks.kernels.graph_mlx import ops
 from fastforks.shared import mlx_sapiens2 as core
 from fastforks.shared.swin_sr import mlx_net as swin
 
-from . import net as tnet
+from .params import SHUFFLE
 
 LAYOUT = "sapiens2-normal-v1"
-SOURCES = (*core.SOURCES, Path(__file__), Path(tnet.__file__))
-_R = tnet.SHUFFLE
+SOURCES = (*core.SOURCES, Path(__file__), Path(__file__).with_name("net.py"))
+_R = SHUFFLE
 
 
 def _conv3(m: Any, dtype: mx.Dtype, *, shuffle: bool = False) -> mx.array:
