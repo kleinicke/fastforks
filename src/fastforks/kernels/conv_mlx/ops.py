@@ -87,7 +87,7 @@ _IN_SRC = """
     UR for (int i = 0; i < A; ++i) UR for (int j = 0; j < A; ++j) {
         int ih = ih0 + i, iw = iw0 + j;
         bool ok = dok && ih >= 0 && ih < H && iw >= 0 && iw < W;
-        d[i][j] = ok ? F(xv[((size_t(n) * H + ih) * W + iw) * CC + cc]) : F(0);
+        d[i][j] = ok ? F(xv[((size_t(n) * (H / UP) + ih / UP) * (W / UP) + iw / UP) * CC + cc]) : F(0);
     }
     F t[A][A];
     UR for (int i = 0; i < A; ++i) UR for (int j = 0; j < A; ++j) {
@@ -302,8 +302,9 @@ def _as(a: mx.array, dtype: mx.Dtype) -> mx.array:
     return a if a.dtype == dtype else a.astype(dtype)
 
 
-def _band(x: mx.array, u: mx.array, bias, m, act, slope, residual, r0: int, bth: int):  # noqa: ANN001, ANN202, PLR0913
+def _band(x: mx.array, u: mx.array, bias, m, act, slope, residual, r0: int, bth: int, up: int = 1):  # noqa: ANN001, ANN202, PLR0913
     n, h, wd, c = x.shape
+    h, wd = h * up, wd * up
     a = m + 2
     co = u.shape[2]
     tw = -(-wd // m)
@@ -327,6 +328,7 @@ def _band(x: mx.array, u: mx.array, bias, m, act, slope, residual, r0: int, bth:
             ("CV", CV),
             ("K3", 0),
             ("D", 1),
+            ("UP", up),
         ],
         grid=(c // CV, tw, n * bth),
         threadgroup=(min(c // CV, 256), max(1, tx), 1),
@@ -387,7 +389,7 @@ def conv3d(
         inputs=[x.reshape(n * d, h, wd, c), off],
         template=[
             ("T", x.dtype), ("C", c), ("H", h), ("W", wd), ("TH", th), ("TW", tw), ("NT", nt),
-            ("MO", m), ("SC", _scale(m, x.dtype)), ("CV", CV), ("K3", 1), ("D", d),
+            ("MO", m), ("SC", _scale(m, x.dtype)), ("CV", CV), ("K3", 1), ("D", d), ("UP", 1),
         ],
         grid=(c3 // CV, tw, n * d * th),
         threadgroup=(min(c3 // CV, 256), max(1, tx), 1),
@@ -427,21 +429,25 @@ def conv3x3(  # noqa: PLR0913
     slope: mx.array | None = None,
     residual: mx.array | None = None,
     bands: int | None = None,
+    up: int = 1,
 ) -> mx.array:
     """NHWC 3x3 convolution, stride 1, zero padding 1, with `u = weights(...)`; bias, activation and residual fused.
+
+    `up`: the convolution of the input's `up`-times nearest upsampling (read through the index, never materialised).
 
     `act`: 0 none, 1 ReLU, 2 PReLU with the per-channel `slope` `[Cout]` (a LeakyReLU is a PReLU with a constant slope).
     `bands`: the image is processed in this many bands of tile rows (default: as many as keep one band's transformed
     activations under `_BAND_BYTES`): the transformed tensors of a huge image never exist whole.
     """
     n, h, wd, c = x.shape
+    h, wd = h * up, wd * up
     th = -(-h // m)
     if bands is None:
         v_bytes = (m + 2) ** 2 * n * th * -(-wd // m) * max(c, u.shape[2]) * x.dtype.size
         bands = max(1, v_bytes // _BAND_BYTES)
     bands = min(bands, th)
     bth = -(-th // bands)
-    outs = [_band(x, u, bias, m, act, slope, residual, r0, min(bth, th - r0)) for r0 in range(0, th, bth)]
+    outs = [_band(x, u, bias, m, act, slope, residual, r0, min(bth, th - r0), up) for r0 in range(0, th, bth)]
     return outs[0] if len(outs) == 1 else mx.concatenate(outs, axis=1)
 
 

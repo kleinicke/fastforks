@@ -66,21 +66,31 @@ def prelu(y: mx.array, slope: mx.array) -> mx.array:
 
 
 def conv(
-    x: mx.array, p: dict[str, mx.array], *, slope: mx.array | None = None, residual: mx.array | None = None
+    x: mx.array,
+    p: dict[str, mx.array],
+    *,
+    slope: mx.array | None = None,
+    residual: mx.array | None = None,
+    up: int = 1,
 ) -> mx.array:
-    """`conv(x)`, then `prelu(., slope)` if `slope` is given, then `+ residual`: NHWC, the conv's `params`."""
+    """`conv(x)`, then `prelu(., slope)` if `slope` is given, then `+ residual`: NHWC, the conv's `params`.
+
+    `up`: the conv of the `up`-times nearest upsampling of `x` (kernels mode reads it through the index).
+    """
     if "m" in p:
         y = swin.dense(x, p["m"], p["b"])
     else:
         w = p["w"]
         u = p.get("u")
-        if u is not None and x.shape[1] * x.shape[2] > cc.WINO_SMALL_HW:
+        if u is not None and x.shape[1] * x.shape[2] * up * up > cc.WINO_SMALL_HW:
             from fastforks.kernels.conv_mlx import ops as conv_ops  # noqa: PLC0415 - Metal only
 
-            if conv_ops.supported(tuple(x.shape), w.shape[0]):
+            if conv_ops.supported((x.shape[0], x.shape[1] * up, x.shape[2] * up, x.shape[3]), w.shape[0]):
                 act = NONE if slope is None else PRELU
                 s = None if slope is None else mx.broadcast_to(slope, (w.shape[0],))
-                return conv_ops.conv3x3(x, u, p["b"], m=cc.WINO_TILE, act=act, slope=s, residual=residual)
+                return conv_ops.conv3x3(x, u, p["b"], m=cc.WINO_TILE, act=act, slope=s, residual=residual, up=up)
+        if up > 1:
+            x = swin.up2(x)
         pad = (w.shape[1] // 2, w.shape[2] // 2)
         y = cc._conv2d(x, w, (1, 1), pad, (1, 1), 1) + p["b"]  # noqa: SLF001 - the convolution dispatch
     if slope is not None:

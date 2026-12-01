@@ -131,3 +131,13 @@ def test_fused_winograd_matches_conv2d(h, w, cin, cout, d):
     ref = (mx.conv2d(x, wt, padding=d, dilation=d) + b + res).astype(mx.float32)
     ref = mx.where(ref > 0, ref, ref * 0.2)
     assert float(mx.abs(y.astype(mx.float32) - ref).max()) < 0.08 * max(1.0, float(mx.abs(ref).max()) / 4)
+
+
+@pytest.mark.parametrize(("h", "w", "c"), [(37, 53, 64), (16, 16, 32)])
+def test_winograd_reads_a_nearest_upsampled_input(h: int, w: int, c: int) -> None:
+    """`conv3x3(up=2)` equals the conv of the materialised nearest 2x upsampling."""
+    x = mx.random.normal((1, h, w, c)).astype(mx.float16)
+    u = ops.weights((mx.random.normal((c, 3, 3, c)) * 0.05).astype(mx.float32), 4, mx.float16)
+    b = mx.zeros((c,), dtype=mx.float16)
+    xu = mx.broadcast_to(x[:, :, None, :, None], (1, h, 2, w, 2, c)).reshape(1, 2 * h, 2 * w, c)
+    assert mx.array_equal(ops.conv3x3(x, u, b, m=4, up=2), ops.conv3x3(xu, u, b, m=4))
