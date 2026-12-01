@@ -18,7 +18,7 @@ from fastforks._core.image import ImageLike, is_batch, to_rgb_batch, unbatch
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs
-from fastforks._core.preprocess import scale
+from fastforks._core.preprocess import scale, scale_host
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -153,8 +153,24 @@ def _is_int(v: object) -> bool:
     return isinstance(v, numbers.Integral) and not isinstance(v, bool)
 
 
+def _prepare_host(x: np.ndarray, hw: tuple[int, int], io: Io) -> np.ndarray:
+    """`prepare` of a NumPy batch (an array runner): `mlx_resize`'s antialiased filter, no torch."""
+    from fastforks.shared.mlx_resize import antialias_host  # noqa: PLC0415 - MLX runners only
+
+    if tuple(x.shape[-2:]) != hw:
+        if io.interpolation not in {"bilinear", "bicubic"}:
+            msg = f"the array path resizes bilinear or bicubic, the card says {io.interpolation!r}"
+            raise InputError(msg)
+        x = antialias_host(x, hw, io.interpolation)
+        if io.interpolation == "bicubic":
+            x = np.clip(x, 0, 1)
+    return scale_host(x, io)
+
+
 def prepare(x: torch.Tensor, hw: tuple[int, int], io: Io) -> torch.Tensor:
     """`[B, 3, H, W]` RGB in `[0, 1]` -> resized to `hw` (`io.interpolation`, antialiased) and normalised."""
+    if isinstance(x, np.ndarray):
+        return _prepare_host(x, hw, io)  # ty: ignore[invalid-return-type] - an array runner's batch
     if tuple(x.shape[-2:]) != hw:
         x = F.interpolate(x, size=hw, mode=io.interpolation, antialias=io.interpolation != "nearest")
         if io.interpolation == "bicubic":  # bicubic overshoots; PIL on uint8 clamps to the range

@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import contextlib
 import math
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
@@ -33,22 +32,14 @@ from fastforks.shared.depth_anything_v2.net.dinov2 import DinoVisionTransformer
 from fastforks.shared.depth_anything_v2.net.dinov2_layers import SwiGLUFFN
 from fastforks.shared.host_blocks import StreamedModuleList
 
+from .params import Params
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from fastforks.features._runner import Context
 
 _ARCHS: dict[str, Callable[..., Any]] = {"vits": vit_small, "vitb": vit_base, "vitl": vit_large, "vitg": vit_giant2}
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params`."""
-
-    arch: str  # "vits", "vitb", "vitl" or "vitg"
-    registers: int  # 0 or 4
-    fp16_accumulate: bool  # portable: cuBLAS fp16 accumulation in the GEMMs (option)
-    stream: bool = False
 
 
 def _vit(p: Params) -> Any:  # noqa: ANN401 - vendored DinoVisionTransformer
@@ -304,29 +295,4 @@ class Kernels(Runner):
         return out
 
 
-class MlxPortable(Runner):
-    """Apple MLX (`device="mlx"`): the network in MLX array operations (`mlx_net`), float32 or fp16."""
-
-    batch = None
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert or read the cached weights and build the MLX network."""
-        super().__init__(ctx)
-        from . import mlx_net  # noqa: PLC0415 - needs the mlx extra
-
-        self.engine = mlx_net.Engine(ctx)
-        self.hidden_size, self.num_layers = self.engine.hidden_size, self.engine.depth
-        self.num_register_tokens = self.engine.registers
-        self.num_prefix_tokens = 1 + self.engine.registers
-
-    def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
-        """Features of a resized, normalised batch."""
-        last, hs = self.engine(image, layers)
-        out = {"last_hidden_state": last, "pooler_output": last[:, 0]}
-        if layers:
-            out["hidden_states"] = torch.stack(hs, 1)
-        return out
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}

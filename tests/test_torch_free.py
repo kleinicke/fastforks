@@ -26,6 +26,7 @@ from fastforks._core import registry
 TORCH_FREE: dict[str, tuple[str, ...]] = {
     "depth": ("depth-anything-v2-s@1",),
     "retrieval": ("boq-dinov2@1", "megaloc@1"),
+    "features": ("dinov2-vitb14@1", "dinov2-vitb14-reg@1"),
     "detection": ("deim-s-coco@1", "dfine-n-coco@1", "rtdetrv2-s-coco@1"),
     "classification": (
         "deit_base_patch16_224.fb_in1k@1",
@@ -134,9 +135,13 @@ m = getattr(fastforks, spec["task"]).load(
     spec["ref"], device="mlx", mode=spec["mode"], dtype=spec["dtype"], **spec["options"]
 )
 assert m.backend.device == "mlx" and m.backend.mode == spec["mode"], m.backend
-r = m(*args, outputs="numpy")
+r = m(*args, outputs="numpy", **spec["kwargs"])
 extras = dict(getattr(r, "extras", {}) or {})
-got = {k: getattr(r, k, None) if getattr(r, k, None) is not None else extras.get(k) for k in spec["keys"]}
+def read(k):
+    name, _, i = k.partition(".")  # "hidden_states.1": entry 1 of the tuple
+    v = getattr(r, name, None)
+    return v[int(i)] if i and v is not None else v if v is not None else extras.get(k)
+got = {k: read(k) for k in spec["keys"]}
 got = {k: v for k, v in got.items() if v is not None}
 assert all(isinstance(v, np.ndarray) for v in got.values()), {k: type(v) for k, v in got.items()}
 np.savez(spec["outputs"], **got)
@@ -148,6 +153,8 @@ def _inputs(task: str, want: dict[str, np.ndarray]) -> list[np.ndarray]:
     from test_golden import image  # noqa: PLC0415 - test_golden imports torch: GPU runs only
 
     img = want["input"].round().astype(np.uint8) if "input" in want else image()
+    if task == "features":
+        return [img]
     if task in {"depth", "classification", "segmentation", "detection", "edges", "restoration", "retrieval"}:
         return [img]
     msg = f"no torch-free golden call for task {task!r} yet"
@@ -179,6 +186,7 @@ def test_mlx_without_torch(ref, tmp_path):
                 "mode": mode,
                 "dtype": dtype,
                 "options": opts,
+                "kwargs": {"size": 112, "layers": [0, 1]} if task == "features" else {},
                 "keys": keys,
                 "inputs": str(tmp_path / "in.npz"),
                 "outputs": str(tmp_path / "out.npz"),

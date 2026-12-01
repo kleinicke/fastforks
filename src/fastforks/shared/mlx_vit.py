@@ -13,7 +13,7 @@ Attention is MLX's fused `scaled_dot_product_attention` (the softmax accumulates
 torch fp16 runners have it. RoPE (`rope_tables`, DINOv3) rotates q and k of every token with tables whose prefix rows
 are cos 1 / sin 0, which leaves cls and register tokens as they are without slicing the token axis.
 """
-# ruff: noqa: ANN001, ANN201, PLR0913, PLR0917 - array-in / array-out maths functions (positional
+# ruff: noqa: ANN001, ANN201, PLR0913 - array-in / array-out maths functions (positional
 # arrays, as the torch forwards they mirror); shapes are in the docstrings
 
 from __future__ import annotations
@@ -383,7 +383,7 @@ def dinov2_layers(
     return [auto_layer_norm(h, p["norm.weight"], p["norm.bias"], norm_eps) for h in hs]
 
 
-def dinov2_table(cls, grid, bias, h0: int, w0: int, offset: float = 0.1):
+def dinov2_table(cls, grid, bias, h0: int, w0: int, offset: float = 0.1, *, antialias: bool = False):
     """The embedding table `[1 + h0 * w0, C]` of an `h0 x w0` patch grid (float32): what `_embed` adds.
 
     Row 0 = `cls` (`pos.cls`: class token + its position), the rest = the patch positions `grid` (`pos.grid`, a square
@@ -394,10 +394,13 @@ def dinov2_table(cls, grid, bias, h0: int, w0: int, offset: float = 0.1):
     side = math.isqrt(grid.shape[0])
     if isinstance(grid, np.ndarray):
         if (h0, w0) != (side, side):
-            from fastforks.shared.mlx_resize import bicubic_host  # noqa: PLC0415 - Metal kernels: at first use
+            from fastforks.shared import mlx_resize  # noqa: PLC0415 - Metal kernels: at first use
 
             g = np.ascontiguousarray(grid.reshape(1, side, side, -1).transpose(0, 3, 1, 2))
-            g = bicubic_host(g, (h0, w0), ((h0 + offset) / side, (w0 + offset) / side))
+            if antialias:  # the register variants: offset 0, to the grid size, antialiased
+                g = mlx_resize.antialias_host(g, (h0, w0), "bicubic")
+            else:
+                g = mlx_resize.bicubic_host(g, (h0, w0), ((h0 + offset) / side, (w0 + offset) / side))
             grid = g[0].transpose(1, 2, 0).reshape(h0 * w0, -1)
         return np.concatenate([cls, grid + bias])
     if (h0, w0) != (side, side):
@@ -471,4 +474,53 @@ class DinoFeatureEngine:
         out = _feature_forward(self.p, self.depth, self.heads, tuple(layers), to_mx(image), table)
         mx.eval(*out)
         last, *hs = (torch.from_numpy(np.array(a)) for a in out)
+        return last, hs
+
+
+class DinoEngine:
+    """DINOv2 features on NumPy arrays (no torch): converted weights, position tables and the forward.
+
+    Attributes:
+        hidden_size: Channels of every token.
+        depth: Number of blocks.
+        registers: Number of register tokens.
+    """
+
+    def __init__(self, p32: dict[str, mx.array], dtype: str, heads: int, offset: float, *, antialias: bool) -> None:
+        """Use the checkpoint's DINOv2 parameters (`DINO_FP32` ones float32) and the position interpolation."""
+        self.dtype = getattr(mx, dtype)
+        self.offset, self.antialias = offset, antialias
+        self.host = {k: np.array(p32.pop(k)) for k in DINO_FP32}
+        self.p = {}
+        for k in list(p32):  # one by one: a lazy cast keeps its float32 source until it is evaluated
+            self.p[k] = p32.pop(k).astype(self.dtype)
+            mx.eval(self.p[k])
+        self.heads = heads
+        self.depth = depth_of(self.p)
+        self.hidden_size = int(self.p["norm.weight"].shape[0])
+        self.registers = self.p["registers"].shape[0] if "registers" in self.p else 0
+        self.tables: OrderedDict[tuple[int, int], mx.array] = OrderedDict()
+
+    def table(self, h0: int, w0: int) -> mx.array:
+        """`[1 + h0 * w0, C]` in the run dtype: row 0 = cls token + its position, the rest = positions + patch bias."""
+        key = (h0, w0)
+        if key not in self.tables:
+            h = self.host
+            t = dinov2_table(
+                h["pos.cls"], h["pos.grid"], h["patch.bias"], h0, w0, self.offset, antialias=self.antialias
+            )
+            table = mx.array(t).astype(self.dtype)
+            mx.eval(table)
+            self.tables[key] = table
+            while len(self.tables) > TABLES:
+                self.tables.popitem(last=False)
+        self.tables.move_to_end(key)
+        return self.tables[key]
+
+    def __call__(self, image: np.ndarray, layers: tuple[int, ...]) -> tuple[np.ndarray, list[np.ndarray]]:
+        """Normalised `[B, 3, H, W]` float32 array -> float32 `(last_hidden_state, hidden states at layers)`."""
+        table = self.table(image.shape[2] // PATCH, image.shape[3] // PATCH)
+        out = _feature_forward(self.p, self.depth, self.heads, tuple(layers), mx.array(image), table)
+        mx.eval(*out)
+        last, *hs = (np.array(a) for a in out)
         return last, hs
