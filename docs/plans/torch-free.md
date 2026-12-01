@@ -196,8 +196,11 @@ person batching), the API takes and returns arrays, and `rtmpose` is the pilot (
 
 ## Left on torch, and why (surveyed 2026-12-01)
 
-- Calibration GeoCalib: the network is MLX, but the Levenberg-Marquardt fit and the camera models run in torch on the
-  host (`LMOptimizer`, ~1,800 lines). Torch-free needs that fit ported to NumPy first (AnyCalib's pinhole fit is done).
+- Volume (nnfoundation, nninteractive, totalsegmentator): the task API, resampling, nnU-Net sliding-window engine and
+  post-processing (~3,000 lines) are torch and the results are torch tensors. A torch-free path would save ~0.9 s on
+  calls that take seconds to minutes: skipped as poor value (2026-12-01).
+- MatAnyone: the still `__call__` is small, but `video` hands a `frames(t)` callable and the memory manager (upstream
+  torch code) through the whole API layer: same design question as tracking (2026-12-01).
 - First converting load: imports torch once (the converters and checkpoint readers use torch tensors). Only a machine
   without torch installed would gain from porting it; the cached warm path is already torch-free.
 - Tracking: `TrackingResult`, the `frames(t)` callable and the queries are torch tensors through the whole API layer
