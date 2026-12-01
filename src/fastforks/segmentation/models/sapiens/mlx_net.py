@@ -19,21 +19,25 @@ One image at a time through the decoder (its maps are the peak), each stage eval
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastforks._core.mlx import metal_kernel, mx
 from fastforks.kernels.graph_mlx import ops
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
-from fastforks.shared import mlx_vit
+from fastforks.shared import mlx_port, mlx_vit
 
-from .net import IN_EPS, LN_EPS, PATCH
+from .params import IN_EPS, LN_EPS, PATCH
 
 if TYPE_CHECKING:
-    import torch
+    from collections.abc import Callable
 
-    from .net import Sapiens
+    import numpy as np
 
-__all__ = ["MlxSapiens"]
+__all__ = ["LAYOUT", "SOURCES", "MlxSapiens"]
+
+LAYOUT = "sapiens-seg-v1"  # the arrays this builder asks the cache for (bump with any change of them)
+SOURCES = (Path(__file__), Path(__file__).with_name("net.py"), Path(__file__).with_name("params.py"))
 
 _PHASE_TAPS = ((3, 1), (2, 0))  # kernel index of the two taps of output phase r, by increasing input offset
 
@@ -87,37 +91,45 @@ def _deconv(x: mx.array, taps: list[list[mx.array]]) -> mx.array:
     return y.transpose(2, 0, 3, 1, 4).reshape(2 * h, 2 * w, -1)
 
 
-def _array(t: torch.Tensor | None) -> mx.array:
-    """A float32 parameter on MLX (a bias the layer has)."""
-    assert t is not None  # noqa: S101 - the checkpoint's layers all have one
-    return mx.array(t.detach().numpy())
+def _np(t: Any) -> np.ndarray:  # noqa: ANN401 - a torch tensor
+    return t.detach().numpy()
+
+
+def _get(t: Any, dtype: mx.Dtype, make: Callable[[], mx.array]) -> mx.array:  # noqa: ANN401 - a torch tensor
+    """The cached array of `t` (shape as `make()` returns it) in `dtype`, evaluated."""
+    a = mlx_port.tensor(t, dtype, lambda: make().astype(dtype))
+    mx.eval(a)
+    return a
 
 
 def _linear(m: Any, dtype: mx.Dtype) -> tuple[mx.array, mx.array]:  # noqa: ANN401 - an `nn.Linear`
     """`[in, out]` weight (contiguous: MLX's GEMM copies a transposed view on every call) and bias."""
-    w = mx.contiguous(mx.array(m.weight.detach().numpy()).T).astype(dtype)
-    b = mx.array(m.bias.detach().numpy()).astype(dtype)
-    mx.eval(w, b)
-    return w, b
+    w = _get(m.weight.T, dtype, lambda: mx.contiguous(mx.array(_np(m.weight)).T))
+    return w, _get(m.bias, dtype, lambda: mx.array(_np(m.bias)))
 
 
 class MlxSapiens:
     """The network of one loaded model: weights in the run dtype, `logits(x)` channels-last on MLX."""
 
-    def __init__(self, net: Sapiens, dtype: str) -> None:
+    def __init__(self, net: Any, dtype: str) -> None:  # noqa: ANN401 - the torch network or its skeleton
         """Convert the float32 PyTorch network's weights (layer by layer: no second float32 copy of the model)."""
         self.dtype = dt = getattr(mx, dtype)
         bb, head = net.backbone, net.decode_head
         p: dict[str, mx.array] = {}
 
-        def put(name: str, t: torch.Tensor) -> None:
-            p[name] = mx.array(t.detach().numpy()).astype(dt)
+        def put(name: str, t: Any) -> None:  # noqa: ANN401 - a torch tensor
+            p[name] = _get(t, dt, lambda: mx.array(_np(t)))
 
         proj = bb.patch_embed.projection
         self.embed = proj.weight.shape[0]
-        patch_w = mx.array(proj.weight.detach().numpy()).transpose(2, 3, 1, 0).reshape(PATCH * PATCH * 3, -1)
-        p["patch.weight"] = mx.contiguous(patch_w).astype(dt)
-        p["pos"] = (mx.array(bb.pos_embed.detach().numpy()[0]) + _array(proj.bias)).astype(dt)
+        patch_w = proj.weight.permute(2, 3, 1, 0).reshape(PATCH * PATCH * 3, self.embed)
+        p["patch.weight"] = _get(
+            patch_w,
+            dt,
+            lambda: mx.contiguous(mx.array(_np(proj.weight)).transpose(2, 3, 1, 0)).reshape(PATCH * PATCH * 3, -1),
+        )
+        pos = bb.pos_embed[0]
+        p["pos"] = _get(pos, dt, lambda: mx.array(_np(bb.pos_embed)[0]) + mx.array(_np(proj.bias)))
         self.heads = bb.blocks[0].attn.heads
         self.depth = len(bb.blocks)
         for i, layer in enumerate(bb.blocks):
@@ -134,21 +146,25 @@ class MlxSapiens:
         mx.eval(p)
         self.p = p
         self.deconvs = []
-        for m in head.deconvs:
-            w = mx.array(m.weight.detach().numpy()).astype(dt)  # [Cin, Cout, kh, kw]
+        for m in head.deconvs:  # weight [Cin, Cout, kh, kw]
             taps = [
-                [mx.contiguous(w[:, :, jh, jw]) for jh in _PHASE_TAPS[rh] for jw in _PHASE_TAPS[rw]]
+                [
+                    _get(
+                        m.weight[:, :, jh, jw],
+                        dt,
+                        lambda jh=jh, jw=jw, m=m: mx.array(_np(m.weight)[:, :, jh, jw]),
+                    )
+                    for jh in _PHASE_TAPS[rh]
+                    for jw in _PHASE_TAPS[rw]
+                ]
                 for rh in (0, 1)
                 for rw in (0, 1)
             ]
-            mx.eval(taps)
             self.deconvs.append(taps)
         self.convs = []
         for m in (*head.convs, head.conv_seg):
-            w = mx.contiguous(mx.array(m.weight.detach().numpy())[:, :, 0, 0].T).astype(dt)
-            b = _array(m.bias).astype(dt)
-            mx.eval(w, b)
-            self.convs.append((w, b))
+            w = _get(m.weight[:, :, 0, 0].T, dt, lambda m=m: mx.contiguous(mx.array(_np(m.weight)[:, :, 0, 0].T)))
+            self.convs.append((w, _get(m.bias, dt, lambda m=m: mx.array(_np(m.bias)))))
 
         depth, heads = self.depth, self.heads
 
