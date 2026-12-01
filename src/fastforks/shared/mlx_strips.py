@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 from typing import TYPE_CHECKING, Any
 
 from fastforks._core.mlx import mx
@@ -11,6 +12,14 @@ if TYPE_CHECKING:
 
 TRANSPOSE3D_SLAB_MB = 96
 EAGER_STRIPS = False  # evaluate each strip / slab as it is built (a forward that is not itself compiled or traced)
+
+
+STATS_CHUNK_MB = 64  # float32 rows per partial sum of `_batch_norm_stats_lean`
+
+
+@functools.partial(mx.compile, shapeless=True)
+def _affine_cast(x: mx.array, scale: mx.array, shift: mx.array) -> mx.array:
+    return (x.astype(mx.float32) * scale + shift).astype(x.dtype)
 
 
 def strip(y: mx.array) -> mx.array:

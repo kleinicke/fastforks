@@ -26,7 +26,8 @@ import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc, gwc_volume, gwc_warp, linear_sample
-from fastforks.shared import mlx_graph as mg
+from fastforks.shared import mlx_convcore as cc
+from fastforks.shared import mlx_strips as st
 from fastforks.shared.depth_anything_v2 import mlx_net as dav2
 from fastforks.shared.igev_blocks import mlx_blocks as bl
 from fastforks.shared.mlx_monster import HOST, warp
@@ -53,11 +54,11 @@ def _conv(x: mx.array, c: bl.Conv) -> mx.array:
         return bl.conv(x, c)
     if w.shape[1] * w.shape[2] == 1 and stride == 1 and padding == 0:
         co, ci = w.shape[0], w.shape[3]
-        if mg.conv1x1_ok(ci, co, x.shape[0] * x.shape[1] * x.shape[2], (1, 1), (1, 1), (0, 0), 1):
-            return mg.conv1x1(x, w.reshape(co, ci).T, b)
+        if cc.conv1x1_ok(ci, co, x.shape[0] * x.shape[1] * x.shape[2], (1, 1), (1, 1), (0, 0), 1):
+            return cc.conv1x1(x, w.reshape(co, ci).T, b)
     s = (stride, stride) if isinstance(stride, int) else stride
     p = (padding, padding) if isinstance(padding, int) else padding
-    return mg._conv2d(x, w, s, p, (1, 1), 1) + b  # noqa: SLF001
+    return cc._conv2d(x, w, s, p, (1, 1), 1) + b  # noqa: SLF001
 
 
 BAND_BYTES = 160 << 20  # a banded 3x3's Winograd transforms (about 4 x (in + out) x positions x itemsize) per band
@@ -78,7 +79,7 @@ def _conv_bands(x: mx.array, c: bl.Conv) -> mx.array:
     outs = []
     for k in range(bands):
         a, e = k * h // bands, (k + 1) * h // bands
-        o = mg._conv2d(xp[:, a : e + 2], w, (1, 1), (0, 1), (1, 1), 1) + b  # noqa: SLF001
+        o = cc._conv2d(xp[:, a : e + 2], w, (1, 1), (0, 1), (1, 1), 1) + b  # noqa: SLF001
         mx.eval(o)
         outs.append(o)
     return mx.concatenate(outs, axis=1)
@@ -89,12 +90,12 @@ def _inorm(x: mx.array) -> mx.array:
     c = x.shape[-1]
     flat = x.reshape(-1, c)
     rows = flat.shape[0]
-    step = max(1, (mg.STATS_CHUNK_MB << 20) // (4 * c))
+    step = max(1, (st.STATS_CHUNK_MB << 20) // (4 * c))
     blocks = [flat[i : i + step].astype(mx.float32) for i in range(0, rows, step)]
     mean = sum(mx.sum(f, axis=0) for f in blocks) / rows
     var = sum(mx.sum(mx.square(f - mean), axis=0) for f in blocks) / rows
     scale = mx.rsqrt(mx.maximum(var, 0) + bl.IN_EPS)
-    return mg._affine_cast(flat, scale, -mean * scale).reshape(x.shape)  # noqa: SLF001
+    return st._affine_cast(flat, scale, -mean * scale).reshape(x.shape)  # noqa: SLF001
 
 
 def _basic(x: mx.array, m: tuple[bl.Conv, bool, bool]) -> mx.array:

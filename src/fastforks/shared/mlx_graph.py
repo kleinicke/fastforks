@@ -86,7 +86,9 @@ from fastforks.shared.mlx_convcore import (  # noqa: F401 - re-exported: the han
 )
 from fastforks.shared.mlx_strips import (  # noqa: F401 - the torch-free pieces, re-exported
     EAGER_STRIPS,
+    STATS_CHUNK_MB,
     TRANSPOSE3D_SLAB_MB,
+    _affine_cast,
     _conv_transpose3d_phases,
     _shift_pad,
     strip,
@@ -1063,14 +1065,6 @@ def _batch_norm(
         scale = scale * w.astype(mx.float32)
     shift = -mean.astype(mx.float32) * scale + (b.astype(mx.float32) if b is not None else 0)
     return x * scale.astype(x.dtype).reshape(shape) + shift.astype(x.dtype).reshape(shape), None, None
-
-
-STATS_CHUNK_MB = 64  # float32 rows per partial sum of `_batch_norm_stats_lean`
-
-
-@functools.partial(mx.compile, shapeless=True)
-def _affine_cast(x: mx.array, scale: mx.array, shift: mx.array) -> mx.array:
-    return (x.astype(mx.float32) * scale + shift).astype(x.dtype)
 
 
 def _batch_norm_stats_lean(x: mx.array, w: mx.array | None, b: mx.array | None, eps: float) -> mx.array:

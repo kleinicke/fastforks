@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import dataclasses
 import types
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from fastforks.kernels import cudnn_hacc
@@ -14,20 +12,12 @@ from fastforks.stereo._runner import Forward, Runner
 
 from .net.inference import forward_fast, prepare
 from .net.monster import Monster
+from .params import Params
 
 if TYPE_CHECKING:
     import torch
 
     from fastforks.stereo._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Architecture (card `[params]`)."""
-
-    encoder: str  # DINOv2 encoder of the Depth Anything V2 branch
-    max_disp: int
-    cuda_graphs: bool  # option: kernels replays CUDA graphs for small repeated shapes
 
 
 def _skeleton(ctx: Context) -> Monster:
@@ -138,50 +128,9 @@ class _OnePair(Portable):
     batch = 1
 
 
-class _MlxPortable(Runner):
-    """The network in MLX operations (`shared.mlx_rt_monster`: no exported graph), one pair per call."""
-
-    batch = 1
-    dtypes = ("float32", "float16")
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the MLX network from the conversion caches (the checkpoint only on a miss); no PyTorch one kept."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import converted  # noqa: PLC0415 - imports mlx
-        from fastforks.shared import mlx_monster, mlx_port, mlx_rt_monster  # noqa: PLC0415 - imports mlx
-
-        run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))  # `mlx_wrap.port` builds this in float32
-        dino = converted(
-            run,
-            mlx_monster.DINO_LAYOUT,
-            lambda: mlx_monster.prepare_dino(ctx.state_dict(key="state_dict")),
-            dtype=run.dtype,
-            fp32=mlx_monster.fp32,
-        )
-        self.net = mlx_port.recorded(
-            run,
-            mlx_rt_monster.LAYOUT,
-            lambda net: mlx_rt_monster.MlxRtMonster(net, run.dtype, dino),
-            real=lambda: _net(ctx),
-            skeleton=lambda: _skeleton(ctx),
-            sources=mlx_rt_monster.SOURCES,
-        )
-
-    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Disparity of a padded pair."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {"disparity": to_torch(self.net(to_mx(left.float()), to_mx(right.float())))}
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=128),
-    # the same network: no separate kernels on MLX (Winograd convs gain nothing on it: fp16 994 x 1482 takes 612 ms
-    # with `mg._KERNELS` set and without; the graph port's kernels mode 585-611)
-    "kernels_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=128),
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {
