@@ -77,14 +77,14 @@ def _wino(x: mx.array, c: tuple[mx.array, mx.array, int, int, int]) -> mx.array 
     ):
         return None
     if id(w) not in _WINO_U:
-        _WINO_U[id(w)] = conv_ops.weights(w, 2, x.dtype)
+        _WINO_U[id(w)] = conv_ops.weights_padded(w, x.dtype)
     return _WINO_U[id(w)]
 
 
 def conv2d(x: mx.array, c: tuple[mx.array, mx.array, int, int, int]) -> mx.array:
     """A 2-D convolution of `Weights.dilated` (NHWC), bias included."""
     if (u := _wino(x, c)) is not None:
-        return conv_ops.wino(x, u, c[1], c[4])
+        return conv_ops.wino(x, u, c[1], c[4], cout=c[0].shape[0])
     if _direct(x, c):
         w, b, stride, padding, _ = c
         return conv_ops.direct(x, w, b, (stride, stride), (padding, padding))
@@ -94,8 +94,8 @@ def conv2d(x: mx.array, c: tuple[mx.array, mx.array, int, int, int]) -> mx.array
 def conv_lrelu(x: mx.array, c: tuple[mx.array, mx.array, int, int, int], residual: mx.array | None = None) -> mx.array:
     """`lrelu(conv2d(x, c) + residual)`, both fused into the hand-written convolution where it takes `c`."""
     if (u := _wino(x, c)) is not None:
-        slope = mx.full((u.shape[2],), SLOPE, dtype=x.dtype)
-        return conv_ops.wino(x, u, c[1], c[4], act=2, slope=slope, residual=residual)
+        slope = mx.full((c[0].shape[0],), SLOPE, dtype=x.dtype)
+        return conv_ops.wino(x, u, c[1], c[4], cout=c[0].shape[0], act=2, slope=slope, residual=residual)
     if _direct(x, c):
         w, b, stride, padding, _ = c
         slope = mx.full((w.shape[0],), SLOPE, dtype=x.dtype)

@@ -589,7 +589,7 @@ def direct(  # noqa: PLR0913
 # but the input and the output touches device memory. A dilation `D` is a plain conv on each of the D x D interleaved
 # sub-images.
 _WINO_SRC = """
-    constexpr int NB = CO / 8, KC = C / 8, CSV = C;
+    constexpr int NB = COP / 8, KC = C / 8, CSV = C;
     uint lane = thread_index_in_simdgroup, sgi = simdgroup_index_in_threadgroup;
     uint tile0 = (threadgroup_position_in_grid.x * SGS + sgi) * 8;
     uint ty = threadgroup_position_in_grid.y % TYS;
@@ -633,7 +633,7 @@ _WINO_SRC = """
             simdgroup_matrix<MA, 8, 8> mf = simdgroup_matrix<MA, 8, 8>(MA(0));
             UR for (int kc = 0; kc < KC; ++kc) {
                 simdgroup_matrix<T, 8, 8> bm;
-                simdgroup_load(bm, u + (size_t(f) * C + kc * 8) * CO + j * 8, CO);
+                simdgroup_load(bm, u + (size_t(f) * C + kc * 8) * COP + j * 8, COP);
                 simdgroup_multiply_accumulate(mf, am[kc], bm, mf);
             }
             UR for (int o = 0; o < 4; ++o) {
@@ -653,17 +653,23 @@ _WINO_SRC = """
         size_t at = ((size_t(n) * H + Y) * W + X) * CO;
         UR for (int j = 0; j < NB; ++j) {
             int c = j * 8 + fn;
+            if (c >= CO) continue;
+            bool two = c + 1 < CO;
             float2 s = float2(acc[o][j].thread_elements()[0], acc[o][j].thread_elements()[1]) * float(SC);
-            if (HASB) s += float2(float(b[c]), float(b[c + 1]));
-            if (RES) s += float2(*(const device vec<T, 2>*)(r + at + c));
+            if (HASB) s += float2(float(b[c]), two ? float(b[c + 1]) : 0.0f);
+            if (RES) s += two ? float2(*(const device vec<T, 2>*)(r + at + c)) : float2(float(r[at + c]), 0.0f);
             if (ACT == 1) s = max(s, 0.0f);
-            else if (ACT == 2) s = select(s * float2(float(a[c]), float(a[c + 1])), s, s > 0.0f);
-            *(device vec<T, 2>*)(out + at + c) = vec<T, 2>(s);
+            else if (ACT == 2) s = select(s * float2(float(a[c]), two ? float(a[c + 1]) : 0.0f), s, s > 0.0f);
+            if (CO % 2 == 0) *(device vec<T, 2>*)(out + at + c) = vec<T, 2>(s);
+            else {
+                out[at + c] = T(s.x);
+                if (two) out[at + c + 1] = T(s.y);
+            }
         }
     }
 """
 _WINO: list[object] = []
-_WINO_SGS = 2
+_WINO_SGS = 2  # (1 above 32 input channels: the transformed tiles need 16 KB each)
 _WINO_HALF_C = 32  # from this many input channels the per-frequency product is accumulated in half (CUDA's does too)
 
 
@@ -677,9 +683,8 @@ def wino_supported(cin: int, cout: int, k: tuple[int, int], stride: tuple[int, i
         k == (3, 3)
         and stride == (1, 1)
         and cin % 8 == 0
-        and cout % 8 == 0
-        and 16 <= cin <= 32
-        and 8 <= cout <= 32
+        and 16 <= cin <= 64
+        and 1 <= cout <= 40
         and dtype in (mx.float16, mx.bfloat16)
     )
 
@@ -690,11 +695,15 @@ def wino(  # noqa: PLR0913
     bias: mx.array | None,
     dilation: int = 1,
     *,
+    cout: int | None = None,
     act: int = 0,
     slope: mx.array | None = None,
     residual: mx.array | None = None,
 ) -> mx.array:
-    """Same-padded 3x3 conv with `u = weights(w, 2, dtype)`, bias, `residual` (before the act) and `act` fused."""
+    """Same-padded 3x3 conv with `u = weights_padded(w, dtype)`, bias, `residual` (before the act) and `act` fused.
+
+    `cout`: the real number of output channels when it is not a multiple of 8.
+    """
     if not _WINO:
         _WINO.append(
             metal_kernel(
@@ -706,7 +715,9 @@ def wino(  # noqa: PLR0913
             )
         )
     n, h, wd, c = x.shape
-    co = u.shape[2]
+    cop = u.shape[2]
+    co = cout or cop
+    sgs = _WINO_SGS if c <= 32 else 1
     d = dilation
     tys, txs = (h + 2 * d - 1) // (2 * d), (wd + 2 * d - 1) // (2 * d)  # 2x2 tiles of a sub-image
     zero = mx.zeros((co,), dtype=x.dtype)
@@ -719,13 +730,21 @@ def wino(  # noqa: PLR0913
             _wide(_as(residual, x.dtype) if residual is not None else zero),
         ],
         template=[
-            ("T", x.dtype), ("C", c), ("CO", co), ("H", h), ("W", wd), ("D", d), ("TYS", tys), ("TXS", txs),
-            ("SGS", _WINO_SGS), ("SC", _scale(2, x.dtype)), ("MA", x.dtype if c >= _WINO_HALF_C else mx.float32),
+            ("T", x.dtype), ("C", c), ("CO", co), ("COP", cop), ("H", h), ("W", wd), ("D", d), ("TYS", tys),
+            ("TXS", txs),
+            ("SGS", sgs), ("SC", _scale(2, x.dtype)), ("MA", x.dtype if c >= _WINO_HALF_C else mx.float32),
             ("HASB", bias is not None), ("ACT", act),
             ("RES", residual is not None),
         ],
-        grid=(-(-txs // (8 * _WINO_SGS)) * _WINO_SGS * 32, n * d * tys, d),
-        threadgroup=(_WINO_SGS * 32, 1, 1),
+        grid=(-(-txs // (8 * sgs)) * sgs * 32, n * d * tys, d),
+        threadgroup=(sgs * 32, 1, 1),
         output_shapes=[(n, h, wd, co)],
         output_dtypes=[x.dtype],
     )[0]  # fmt: skip
+
+
+def weights_padded(w: mx.array, dtype: mx.Dtype) -> mx.array:
+    """`weights(w, 2, dtype)` with the output channels zero-padded to a multiple of 8 (what `wino` multiplies)."""
+    u = weights(w, 2, dtype)
+    pad = -u.shape[2] % 8
+    return mx.pad(u, [(0, 0), (0, 0), (0, pad)]) if pad else u
