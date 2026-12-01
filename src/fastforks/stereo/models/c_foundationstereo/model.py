@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import dataclasses
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 import torch
@@ -16,6 +14,7 @@ from fastforks.stereo._runner import Forward, Runner
 from .net.fast_foundation_stereo.ckpt_utils import remap_state_dict, tao_edgenext_keys
 from .net.fast_foundation_stereo.fast_foundation_stereo import FastFoundationStereo
 from .net.foundation_stereo.foundation_stereo import FoundationStereo
+from .params import Params, iters
 from .portable import classifier_taps, mps_half, prepare_portable
 
 if TYPE_CHECKING:
@@ -32,17 +31,6 @@ class _Args(dict):
             return self[name]
         except KeyError:
             raise AttributeError(name) from None
-
-
-@dataclass(frozen=True)
-class Params:
-    """Architecture (card `[params]` + variant `params`) and load options (card `[options]`)."""
-
-    arch: str  # "fs" (C-FoundationStereo) or "ffs" (C-Fast-FoundationStereo)
-    encoder: str  # DINOv2 size ("ffs": only sets the width of the feature slot the ViT filled in FoundationStereo)
-    max_disp: int
-    valid_iters: int  # the variant's GRU iterations (TAO `valid_iters`)
-    iters: int  # option; 0 = `valid_iters`
 
 
 def _args(p: Params) -> _Args:
@@ -161,11 +149,6 @@ def build(ctx: Context) -> nn.Module:
     return net.eval()
 
 
-def iters(p: Params) -> int:
-    """GRU iterations of this load."""
-    return p.iters or p.valid_iters
-
-
 class Portable(Runner):
     """Plain PyTorch: TAO's forward (its fp16 AMP on CUDA, pure fp16 on MPS), the disparity transformer chunked."""
 
@@ -226,84 +209,7 @@ class _PortableMlx(Portable):
         classifier_taps(self.net)
 
 
-class _MlxPortable(Runner):
-    """C-FoundationStereo-S in MLX operations (`mlx_net`: no exported graph), one pair per call."""
-
-    batch = 1
-    dtypes = ("float32", "float16")
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the MLX network from the conversion cache (the checkpoint only on a miss); no PyTorch one kept."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import converted  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))  # `mlx_wrap.port` builds this in float32
-        prm: Params = ctx.params
-        p = converted(
-            run,
-            mlx_net.LAYOUT,
-            lambda: mlx_net.prepare(tao_edgenext_keys(ctx.state_dict(key="state_dict", strip="model.")), prm.max_disp),
-            dtype=run.dtype,
-            fp32=mlx_net.fp32,
-        )
-        self.net = mlx_net.Engine(p, prm.encoder, iters(prm), prm.max_disp, run.dtype)
-
-    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Disparity of a padded pair."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {"disparity": to_torch(self.net(to_mx(left.float()), to_mx(right.float())))}
-
-
-class _MlxFfs(Runner):
-    """The distilled "ffs" nets in MLX operations (`mlx_ffs`: no exported graph), one pair per call."""
-
-    batch = 1
-    dtypes = ("float32", "float16")
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the MLX network from the conversion cache (the checkpoint only on a miss); no PyTorch one kept."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import converted  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_ffs  # noqa: PLC0415 - imports mlx
-
-        run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))
-        prm: Params = ctx.params
-        p = converted(
-            run,
-            mlx_ffs.LAYOUT,
-            lambda: mlx_ffs.prepare(remap_state_dict(ctx.state_dict(strip="", extra=_ffs_extra())), prm.max_disp),
-            dtype=run.dtype,
-            fp32=mlx_ffs.fp32,
-        )
-        self.net = mlx_ffs.Engine(p, iters(prm), prm.max_disp, run.dtype)
-
-    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Disparity of a padded pair."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {"disparity": to_torch(self.net(to_mx(left.float()), to_mx(right.float())))}
-
-
 _GRAPH_MLX = mlx_wrap.port(_PortableMlx, whole="disparity")
-_MLX = {
-    "fs": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=1024),
-    "ffs": mlx_wrap.port(_MlxFfs, attrs=(), cache_mb=256),
-}
-
-
-class MlxRunner(Portable):
-    """Apple MLX, hand-written: C-FoundationStereo-S (`mlx_net`) and the distilled "ffs" nets (`mlx_ffs`)."""
-
-    def __new__(cls, ctx: Context) -> Runner:  # noqa: D102
-        return cast("Runner", _MLX[ctx.params.arch](ctx))
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": MlxRunner}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": _GRAPH_MLX}

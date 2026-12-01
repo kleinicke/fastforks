@@ -57,6 +57,9 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "rt-monster-plusplus-mix-all@1",
         "defom-stereo-vitl-sceneflow@1",
         "waft-stereo-s@1",
+        "foundationstereo-vit-s@1",
+        "c-foundationstereo-s@1",
+        "fast-foundationstereo@1",
     ),
     "detection": ("deim-s-coco@1", "dfine-n-coco@1", "rtdetrv2-s-coco@1"),
     "classification": (
