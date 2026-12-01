@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
+from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
@@ -157,7 +158,9 @@ class TrackingModel(core.Model):
         _check_in_image(q, size)
         # One range check for all frames. Admission uses the original clip and query representation.
         with self._session(graph_input=VideoQueries(video, queries)), deferred_ranges():
-            out = self._runner(frame, n, size, q.to(self._device))
+            out = self._runner(
+                frame, n, size, q if self._device is arrays.HOST else torch.from_numpy(q).to(self._device)
+            )
         maps = self._check_outputs(out, {"tracks": (n, q.shape[0], 2), "visibility": (n, q.shape[0])})
         if single:
             maps = {k: v[:, 0] for k, v in maps.items()}
@@ -166,7 +169,9 @@ class TrackingModel(core.Model):
     def _frame(self, video: Sequence[ImageLike] | np.ndarray | torch.Tensor, t: int) -> torch.Tensor:
         """Frame `t` as a checked `[1, 3, H, W]` batch on the device."""
         v = video[t]
-        if isinstance(v, torch.Tensor):  # a host frame: pinned and async, not a copy that waits for the GPU
+        if self._device is not arrays.HOST and arrays.is_tensor(
+            v
+        ):  # a host frame: pinned and async, not a copy that waits for the GPU
             v = to_device(v, self._device)
         x = to_rgb_batch(cast("ImageLike", v), self._device)
         if x.shape[0] != 1:
@@ -176,36 +181,39 @@ class TrackingModel(core.Model):
         return x
 
 
-def _queries(queries: Any, n: int) -> tuple[torch.Tensor, bool]:  # noqa: ANN401 - array-like
+def _queries(queries: Any, n: int) -> tuple[np.ndarray, bool]:  # noqa: ANN401 - array-like
     """`[Q, 3]` float32 CPU queries and whether a single `[3]` query was given.
 
     Raises:
         InputError: Not a finite real `[Q, 3]` / `[3]` array, or a frame index that is not an integer in `[0, n)`.
     """
     try:
-        q = torch.as_tensor(np.asarray(queries) if isinstance(queries, list | tuple) else queries)
+        q = np.asarray(arrays.to_numpy(queries) if arrays.is_tensor(queries) else queries)
     except (TypeError, ValueError, RuntimeError) as e:
         msg = f"queries: not a numeric array ({e})"
         raise InputError(msg) from e
-    if q.is_complex() or q.dtype == torch.bool:
+    if q.dtype.kind not in "biufc":
+        msg = f"queries: not a numeric array (dtype {q.dtype})"
+        raise InputError(msg)
+    if q.dtype.kind in "bc":
         msg = f"queries must be real numbers, got {q.dtype}"
         raise InputError(msg)
-    q = q.detach().cpu().double()  # not .to("cpu", float64): from MPS (no float64) that gives wrong values (torch 2.14)
+    q = q.astype(np.float64)
     single = q.ndim == 1
     if single:
         q = q[None]
     if q.ndim != 2 or q.shape[1] != 3 or q.shape[0] == 0:  # noqa: PLR2004 - [Q, (t, x, y)]
         msg = f"queries must be [Q, 3] (t, x, y) with Q >= 1, got shape {tuple(q.shape)}"
         raise InputError(msg)
-    if not bool(torch.isfinite(q).all()):
+    if not bool(np.isfinite(q).all()):
         msg = "queries have non-finite values"
         raise InputError(msg)
     t = q[:, 0]
-    if bool((t != t.round()).any()) or bool((t < 0).any()) or bool((t >= n).any()):
-        bad = t[(t != t.round()) | (t < 0) | (t >= n)][:4].tolist()
+    if bool((t != np.round(t)).any()) or bool((t < 0).any()) or bool((t >= n).any()):
+        bad = t[(t != np.round(t)) | (t < 0) | (t >= n)][:4].tolist()
         msg = f"query frame indices must be integers in [0, {n}), got {bad}"
         raise InputError(msg)
-    return q.float(), single
+    return q.astype(np.float32), single
 
 
 def synthetic_video(frames: int, height: int, width: int, device: torch.device) -> torch.Tensor:
@@ -253,7 +261,7 @@ def bench_inputs(model: TrackingModel, size: BenchSize) -> BenchInputs:
 list_models, model_card, load = task_api(TASK, TrackingModel)
 
 
-def _check_in_image(q: torch.Tensor, size: tuple[int, int]) -> None:
+def _check_in_image(q: np.ndarray, size: tuple[int, int]) -> None:
     """Queries are `(t, x, y)` in pixels: raise for a point outside the frame (x, y swapped), warn for 0..1 fractions.
 
     Raises:

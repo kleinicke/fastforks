@@ -103,6 +103,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "mediapipe-face-landmarker@1",
         "mediapipe-hand-landmarker@1",
     ),
+    "tracking": ("tapir@1", "bootstapir@1"),
     "flow": (
         "raft-small@1",
         "raft-large@1",
@@ -360,6 +361,10 @@ def _inputs(task: str, want: dict[str, np.ndarray], model: Any) -> list[np.ndarr
         return [img]
     if task == "stereo":  # the golden's pair, as NumPy
         return list(pair(*size(model.variant.io.min_size)))
+    if task == "tracking":  # tests/synth.py clip() and the golden's queries
+        from synth import clip  # noqa: PLC0415
+
+        return [np.stack(clip()), np.asarray(want["queries"], np.float32)]
     if task in {"matching", "flow", "interpolation"}:  # the golden's image pair
         return [img, want["input2"].round().astype(np.uint8)]
     if task in {

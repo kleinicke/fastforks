@@ -19,13 +19,13 @@ from fastforks.tracking._api import TrackingModel, _queries, grid_queries, synth
 def test_queries_on_mps_keep_their_values() -> None:
     """MPS queries reach the CPU unchanged (`.to("cpu", torch.float64)` from MPS gave wrong values in torch 2.14)."""
     q = grid_queries(480, 854, 16, torch.device("mps"))
-    assert torch.equal(_queries(q, 24)[0], q.cpu())
+    np.testing.assert_array_equal(_queries(q, 24)[0], q.cpu().numpy())
 
 
 def test_queries_shapes_and_frame_indices() -> None:
     q, single = _queries([[0, 1.5, 2.0], [3, 4, 5]], 4)
     assert not single
-    assert q.dtype == torch.float32
+    assert q.dtype == np.float32
     assert q.shape == (2, 3)
     q, single = _queries(np.array([2, 1.0, 1.0]), 4)
     assert single

@@ -18,13 +18,12 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm, channel_stats, grid_sample
 from fastforks.shared import mlx_resize
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
-
-    import torch
 
 LAYOUT = "tapir-v1"
 SOURCES = (Path(__file__),)
@@ -63,14 +62,14 @@ def fp32(k: str, *, extra: bool) -> bool:
 class _Converter:
     """The checkpoint's tensors in float64 numpy, each read once; `put` stores float32 arrays."""
 
-    def __init__(self, state: Mapping[str, torch.Tensor]) -> None:
+    def __init__(self, state: Mapping[str, np.ndarray]) -> None:
         self.state = state
         self.used: set[str] = set()
         self.out: dict[str, mx.array] = {}
 
     def take(self, k: str) -> np.ndarray:
         self.used.add(k)
-        return self.state[k].double().numpy()
+        return f64(self.state[k])
 
     def put(self, k: str, a: np.ndarray) -> None:
         self.out[k] = mx.array(np.ascontiguousarray(a, dtype=np.float32))
@@ -136,7 +135,7 @@ class _Converter:
             self.linear(f"mix.{k}.down", f"{b}.conv_channels_mixer.mlp2_down")
 
 
-def prepare(state: Mapping[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: Mapping[str, np.ndarray]) -> dict[str, mx.array]:
     """The checkpoint (torch tensors) -> float32 arrays: convolutions OHWI, linear weights `[in, out]`, mixer taps."""
     c = _Converter(state)
     c.backbone()
