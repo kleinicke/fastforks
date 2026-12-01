@@ -148,6 +148,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
     ),
     "classification": (
         "deit_base_patch16_224.fb_in1k@1",
+        "dinov2_vitl14_lc@1",
         "falconsai-nsfw-vit@1",
         "resnet18.tv_in1k@1",
         "convnext_tiny.fb_in1k@1",
