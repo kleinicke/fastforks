@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any
 
 from fastforks._core.mlx import mx
-from fastforks.shared import swin_sr
 from fastforks.shared.swin_sr import mlx_net as swin
 
 LAYOUT = "swinir-v1"
@@ -29,7 +28,7 @@ def network(net: Any, dtype: str) -> swin.Network:  # noqa: ANN401 - a SwinIR (t
         blocks = []
         for m in layer.residual_group.blocks:
             a = m.attn
-            bias = swin_sr.relative_bias(a.relative_position_bias_table, a.relative_position_index)
+            bias = swin.relative_bias(a.relative_position_bias_table, a.relative_position_index, dt)
             att = swin.Attention(a.qkv, a.proj, bias, dt, heads=int(a.num_heads), scale=float(a.scale))
             blocks.append(swin.Block(m, att, dt))
         last = half and i == len(net.layers) - 1

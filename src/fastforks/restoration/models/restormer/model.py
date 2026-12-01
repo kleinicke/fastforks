@@ -12,8 +12,6 @@ runs channels-last.
 
 from __future__ import annotations
 
-import dataclasses
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -25,11 +23,11 @@ from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.patch import is_base, override
 from fastforks.kernels import cudnn_hacc, fastbb
 from fastforks.restoration._runner import Crop, Forward, Runner
-from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .net import Restormer
 from .net.restormer_arch import Attention, FeedForward, TransformerBlock, WithBias_LayerNorm
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -39,22 +37,6 @@ if TYPE_CHECKING:
 _EPS = 1e-5  # fixed: upstream's LayerNorm epsilon (hard-coded in restormer_arch.py)
 _FFN_TILE_BYTES = 512 << 20  # fixed: target for an expanded CUDA feed-forward projection
 _FFN_TILE_ROWS = 256  # fixed: cap the height of each CUDA feed-forward stripe
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params` (the test options' `network_g`)."""
-
-    scale: int  # 1
-    dim: int  # 48: channels at full resolution
-    blocks: tuple[int, ...]  # transformer blocks per level (the last: the latent level)
-    refinement: int  # refinement blocks at full resolution
-    heads: tuple[int, ...]  # attention heads per level
-    ffn: float  # 2.66: GDFN expansion factor
-    norm: str  # "WithBias" or "BiasFree" (real denoising)
-    key: str  # checkpoint key ("params")
-    multiple: int  # 8: the test scripts' reflect padding
-    cuda_graphs: bool
 
 
 def _gram(q: torch.Tensor, k: torch.Tensor) -> torch.Tensor:
@@ -465,43 +447,9 @@ class Kernels(Portable):
         self._graphs.release()
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the upstream network written in `mlx.core` operations (`mlx_net`), the padding as `Portable`."""
-
-    net: Any  # mlx_net.MlxRestormer
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the network on MLX from the conversion cache (the checkpoint only on a miss); no PyTorch one kept."""
-        Runner.__init__(self, ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))  # `mlx_wrap.port` builds this in float32
-        self.net = mlx_port.recorded(
-            run,
-            mlx_net.LAYOUT,
-            lambda net: mlx_net.MlxRestormer(net, run.dtype),
-            real=lambda: _network(ctx),
-            skeleton=lambda: _skeleton(ctx.params),
-            sources=mlx_net.SOURCES,
-        )
-
-    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """The restored batch."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {"image": to_torch(self.net(to_mx(image.float())))}
-
-    module = Runner.module
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    # 134-268 MB activations at 512 x 512: at the default 128 MB buffer cache every one is a fresh zero-filled
-    # allocation (M1 Pro, deblur fp16 warm: 1062 ms; 512 MB 858, 1024 MB 732, 2048 MB 699)
-    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=1024),
 }
 
 

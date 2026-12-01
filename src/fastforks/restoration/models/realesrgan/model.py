@@ -8,8 +8,7 @@ As upstream (`inference_realesrgan.py`, no tiling, `pre_pad` 0): the RGB image i
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
@@ -26,22 +25,12 @@ from fastforks.shared.up_deconv import up_deconv_weight
 
 from .net import RRDBNet
 from .net.rrdbnet_arch import RRDB, ResidualDenseBlock
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from fastforks.restoration._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params`."""
-
-    scale: int  # 4, 2 or 1 (x2 / x1: the input is pixel-unshuffled by 2 / 4)
-    num_block: int  # RRDB blocks: 23, 6 in the anime model
-    num_feat: int  # trunk channels (64 in the release models)
-    num_grow: int  # dense-block growth channels (32 in the release models)
-    cuda_graphs: bool
 
 
 _TAIL_TILE_BYTES = 64 * 1024**2  # upper target per high-resolution 64-channel feature map
@@ -207,60 +196,9 @@ class Kernels(Portable):
         self._graphs.release()
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the network written in MLX operations (`mlx_net`), the padding and crop as portable."""
-
-    module = Runner.module  # the MLX network is not exportable
-    KERNELS = False
-    CACHE_MB: ClassVar[dict[str, int]] = {}  # the buffer cache this mode asks for, by variant ('*': all)
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        Runner.__init__(self, ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        kernels = self.KERNELS and ctx.dtype == "float16"  # float32 runs as portable (as the graph port's kernels)
-        self.mlx = mlx_port.recorded(
-            ctx,
-            f"{mlx_net.LAYOUT}-{'kernels' if kernels else 'portable'}",
-            lambda net: mlx_net.network(net, ctx.dtype, kernels=kernels),
-            real=lambda: _network(ctx),
-            skeleton=lambda: _skeleton(ctx.params),
-            sources=mlx_net.SOURCES,
-        )
-        self.net = None
-        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
-            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
-
-            request_cache(self, mb)
-
-    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """The upscaled batch."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {"image": to_torch(self.mlx(to_mx(image.float())))}
-
-
-class _MlxKernels(_MlxPortable):
-    """Apple MLX, float16: the convs through `conv_mlx`'s Winograd kernel, activation and residual fused."""
-
-    KERNELS = True
-    # the kernels' Winograd transforms recycle large buffers (512 x 512 float16, the peak unchanged): x4plus
-    # 3907 / 2326 / 2090 ms at a 128 / 512 / 1024 MB buffer cache, anime-6b 1431 / 784 / 742, x2plus 541 / 525 / 503
-    CACHE_MB: ClassVar[dict[str, int]] = {
-        "realesrgan-x2plus": 128,
-        "realesrgan-x4plus": 1024,
-        "realesrgan-x4plus-anime-6b": 512,
-    }
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
-    "kernels_mlx": _MlxKernels,
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph ports the hand-written network replaced
 GRAPH_RUNNERS = {

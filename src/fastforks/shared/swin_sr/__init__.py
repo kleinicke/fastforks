@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from ._torch import relative_bias as relative_bias
     from ._torch import roll as roll
     from ._torch import shift_mask as shift_mask
+    from ._torch import shifted_window_regions as shifted_window_regions
     from ._torch import stripe_pixelshuffle as stripe_pixelshuffle
     from ._torch import to_2tuple as to_2tuple
     from ._torch import trunc_normal_ as trunc_normal_
@@ -47,6 +48,7 @@ _TORCH = frozenset(
         "relative_bias",
         "roll",
         "shift_mask",
+        "shifted_window_regions",
         "stripe_pixelshuffle",
         "to_2tuple",
         "trunc_normal_",

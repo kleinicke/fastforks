@@ -28,6 +28,7 @@ import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
+from fastforks.shared import mlx_skeleton
 from fastforks.shared.swin_sr import mlx_net as swin
 
 if TYPE_CHECKING:
@@ -40,12 +41,10 @@ _LAST_SCALE = 64.0  # as `model._LAST_SCALE` (float16 only)
 
 
 def _fold(conv: Any, bn: Any) -> tuple[Any, Any]:
-    """`fuse_conv_bn_eval` of a conv and its eval BatchNorm as torch tensors (on meta, a replay: the conv's shapes).
-
-    No arithmetic on meta tensors: it imports `torch._dynamo` (about a second of load).
-    """
-    if conv.weight.is_meta:
-        return conv.weight, conv.bias
+    """The weight and bias of the conv with its eval BatchNorm folded in (a thawed skeleton: their shapes)."""
+    if isinstance(conv, mlx_skeleton.Node):
+        fused = mlx_skeleton.fuse_conv_bn(conv, bn)
+        return fused.weight, fused.bias
     k = bn.weight / (bn.running_var + bn.eps).sqrt()
     return conv.weight * k.reshape(-1, 1, 1, 1), (conv.bias - bn.running_mean) * k + bn.bias
 
@@ -187,12 +186,10 @@ def _shifted(rg: int, b: int) -> bool:
 
 def _reordered_qkv(qkv: Any, dtype: mx.Dtype) -> tuple[mx.array, mx.array]:
     """The spatial attention's `qkv` rows as `[q0 k0 v0 q1 k1 v1]` (the halves of each), as `[in, out]` + bias."""
-    import torch  # noqa: PLC0415 - the module tensors (torch is imported by then)
-
     c = qkv.in_features
     half = c // 2
     order = [j * c + i * half + r for i in range(2) for j in range(3) for r in range(half)]
-    idx = torch.tensor(order, device=qkv.weight.device)
+    idx = np.array(order)
     return swin.arr(qkv.weight[idx].t(), dtype), swin.arr(qkv.bias[idx], dtype)
 
 
@@ -226,7 +223,7 @@ class Block:
         self.shift: tuple[int, int] | None = None
         if index % 2 == 0:  # DSTB
             p["qkv_w"], p["qkv_b"] = _reordered_qkv(a.qkv, dtype)
-            p["bias"] = [swin.arr(_position_bias(s), dtype) for s in a.attns]
+            p["bias"] = [_position_bias(s, dtype) for s in a.attns]
             self.split = (int(a.split_size[0]), int(a.split_size[1]))
             if _shifted(rg, index):
                 self.shift = (int(a.shift_size[0]), int(a.shift_size[1]))
@@ -237,7 +234,11 @@ class Block:
             heads = int(a.num_heads)
             d = c // heads
             p["qkv_w"], p["qkv_b"] = swin.linear(a.qkv, dtype)
-            p["temperature"] = swin.arr(a.temperature.reshape(heads, 1).repeat_interleave(d, 0), mx.float32)
+            p["temperature"] = swin.derived(
+                (heads * d, 1),
+                mx.float32,
+                lambda: a.temperature.reshape(heads, 1).repeat_interleave(d, 0).detach().double().numpy(),
+            )
             head = np.arange(c) // d
             p["block"] = mx.array(np.where(head[:, None] == head[None], 0.0, -np.inf).astype(np.float32))
             self.f = _block(heads, 1.0, None, None, eps)
@@ -257,16 +258,18 @@ class Block:
         return self.f(x, self.p, *masks)
 
 
-def _position_bias(m: Any) -> Any:
-    """`Spatial_Attention`'s dynamic relative position bias `[heads, N, N]` (a torch tensor, meta on a cache hit)."""
-    import torch  # noqa: PLC0415 - the module tensors
-
+def _position_bias(m: Any, dtype: mx.Dtype) -> mx.array:
+    """`Spatial_Attention`'s dynamic relative position bias `[heads, N, N]` (computed once, `derived`)."""
     n = m.H_sp * m.W_sp
-    if m.rpe_biases.is_meta:  # a replay reads the shape only (the MLP on meta tensors imports `torch._dynamo`)
-        return torch.empty((int(m.num_heads), n, n), device="meta")
-    with torch.no_grad():
-        bias = m.pos(m.rpe_biases)[m.relative_position_index.view(-1)].view(n, n, -1)
-    return bias.permute(2, 0, 1)
+
+    def make() -> Any:
+        import torch  # noqa: PLC0415 - only on a miss
+
+        with torch.no_grad():
+            bias = m.pos(m.rpe_biases)[m.relative_position_index.view(-1)]
+        return bias.view(n, n, -1).permute(2, 0, 1).double().numpy()
+
+    return swin.derived((int(m.num_heads), n, n), dtype, make)
 
 
 def network(net: Any, dtype: str) -> swin.Network:

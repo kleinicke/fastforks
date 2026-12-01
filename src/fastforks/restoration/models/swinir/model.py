@@ -19,7 +19,6 @@ from __future__ import annotations
 import math
 import re
 import warnings
-from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -50,26 +49,12 @@ from fastforks.shared.swin_sr.window_tiles import WINDOW_STREAM_BYTES, can_strea
 
 from .net import SwinIR
 from .net.network_swinir import RSTB, PatchEmbed, PatchUnEmbed, SwinTransformerBlock, WindowAttention
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from fastforks.restoration._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params` (`main_test_swinir.py` `define_model`)."""
-
-    scale: int  # 4 or 2
-    embed_dim: int  # 180 (M) or 240 (L)
-    depths: tuple[int, ...]  # Swin layers per residual group
-    heads: tuple[int, ...]  # attention heads per residual group
-    upsampler: str  # "pixelshuffle" (classical) or "nearest+conv" (real-world)
-    resi_connection: str  # "1conv" or "3conv" (L)
-    img_size: int  # training patch size (the size of the stored attention masks)
-    key: str  # checkpoint key: "params" or "params_ema"
-    window: int  # 8: attention window (all released models)
 
 
 class _NoMask:
@@ -273,39 +258,9 @@ def _network(ctx: Context) -> SwinIR:
     return net.eval()
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the network written in MLX operations (`mlx_net`), the padding and crop as portable."""
-
-    module = Runner.module  # the MLX network is not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        Runner.__init__(self, ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda net: mlx_net.network(net, ctx.dtype),
-            real=lambda: _network(ctx),
-            skeleton=lambda: _skeleton(ctx.params),
-            sources=mlx_net.SOURCES,
-        )
-        self.net = None
-
-    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """The upscaled batch."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {"image": to_torch(self.mlx(to_mx(image.float())))}
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}

@@ -3,7 +3,7 @@
 A conv is a dict of arrays (`params`: OHWI weights, bias, and in kernels mode its Winograd-domain weights), applied by
 `conv` inside the networks' compiled steps (one compiled function per step kind, the arrays its arguments):
 
-- portable mode: the graph translator's `mlx_graph._conv2d` (its channel padding onto MLX's fast tiles), as the graph
+- portable mode: the graph translator's `mlx_convcore._conv2d` (its channel padding onto MLX's fast tiles), as the graph
   translation ran these nets; the activation and the residual are `mx.compile`-fused element-wise ops;
 - kernels mode: `conv_mlx.conv3x3` (Winograd F(4,3)) where `conv_mlx.supported` takes the shape, its bias, PReLU /
   LeakyReLU and residual fused into the output transform, as the graph translation's kernels mode ran them; other
@@ -22,7 +22,7 @@ from typing import Any
 import numpy as np
 
 from fastforks._core.mlx import mx
-from fastforks.shared import mlx_graph as mg
+from fastforks.shared import mlx_convcore as cc
 from fastforks.shared.swin_sr import mlx_net as swin
 
 __all__ = ["NONE", "PRELU", "conv", "params", "prelu", "set_mode"]
@@ -39,7 +39,7 @@ def _wino(w: Any, m: int, scale: float) -> np.ndarray:
 
 
 def params(layer: Any, dtype: mx.Dtype, *, wino: bool, scale: float = 1.0) -> dict[str, mx.array]:
-    """An `nn.Conv2d` (stride 1, `same` padding, with bias) as arrays; `wino`: with its F(`mg.WINO_TILE`,3) weights."""
+    """An `nn.Conv2d` (stride 1, `same` padding, with bias) as arrays; `wino`: with its F(`cc.WINO_TILE`,3) weights."""
     k = tuple(layer.kernel_size)
     if tuple(layer.stride) != (1, 1) or layer.groups != 1 or layer.bias is None or k[0] != k[1] or k[0] % 2 == 0:
         msg = f"SR CNN MLX: a stride-1, ungrouped, odd square conv with bias, got {layer}"
@@ -54,7 +54,7 @@ def params(layer: Any, dtype: mx.Dtype, *, wino: bool, scale: float = 1.0) -> di
         return p
     p["w"] = swin.arr(w.permute(0, 2, 3, 1), dtype, scale=scale)
     if wino and k == (3, 3):
-        m = mg.WINO_TILE
+        m = cc.WINO_TILE
         cout, cin = int(w.shape[0]), int(w.shape[1])
         p["u"] = swin.derived(((m + 2) ** 2, cin, cout), dtype, lambda: _wino(w, m, scale))
     return p
@@ -74,20 +74,20 @@ def conv(
     else:
         w = p["w"]
         u = p.get("u")
-        if u is not None and x.shape[1] * x.shape[2] > mg.WINO_SMALL_HW:
+        if u is not None and x.shape[1] * x.shape[2] > cc.WINO_SMALL_HW:
             from fastforks.kernels.conv_mlx import ops as conv_ops  # noqa: PLC0415 - Metal only
 
             if conv_ops.supported(tuple(x.shape), w.shape[0]):
                 act = NONE if slope is None else PRELU
                 s = None if slope is None else mx.broadcast_to(slope, (w.shape[0],))
-                return conv_ops.conv3x3(x, u, p["b"], m=mg.WINO_TILE, act=act, slope=s, residual=residual)
+                return conv_ops.conv3x3(x, u, p["b"], m=cc.WINO_TILE, act=act, slope=s, residual=residual)
         pad = (w.shape[1] // 2, w.shape[2] // 2)
-        y = mg._conv2d(x, w, (1, 1), pad, (1, 1), 1) + p["b"]  # noqa: SLF001 - the translator's dispatch
+        y = cc._conv2d(x, w, (1, 1), pad, (1, 1), 1) + p["b"]  # noqa: SLF001 - the convolution dispatch
     if slope is not None:
         y = prelu(y, slope)
     return y if residual is None else y + residual
 
 
 def set_mode(*, kernels: bool) -> None:
-    """The translator's flags `mlx_graph._conv2d` reads, as `GraphNet` sets them for the mode (before each call)."""
-    mg._KERNELS, mg._GEMM1X1, mg._HALF_WINO_F32, mg._HALF_WINO_PAD = kernels, True, False, False  # noqa: SLF001
+    """The translator's flags `mlx_convcore._conv2d` reads, as `GraphNet` sets them for the mode (before each call)."""
+    cc._KERNELS, cc._GEMM1X1, cc._HALF_WINO_F32, cc._HALF_WINO_PAD = kernels, True, False, False  # noqa: SLF001
