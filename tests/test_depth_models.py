@@ -14,8 +14,10 @@ from fastforks._core import registry
 from fastforks.depth.models.depth_anything_v2 import model as dav2_model
 from fastforks.depth.models.depth_anything_v2.model import network_size
 from fastforks.depth.models.moge import model as moge_model
-from fastforks.depth.models.unidepth_v2.model import RATIO_BOUNDS, _geometry, _prepare, _restore
+from fastforks.depth.models.unidepth_v2.model import _prepare, _restore
 from fastforks.depth.models.unidepth_v2.net.utils import PinholeCamera
+from fastforks.depth.models.unidepth_v2.params import RATIO_BOUNDS
+from fastforks.depth.models.unidepth_v2.params import geometry as _geometry
 from fastforks.depth.models.unik3d import model as unik3d_model
 from fastforks.shared import midas_beit
 from fastforks.shared.midas_beit.net.beit import Attention
