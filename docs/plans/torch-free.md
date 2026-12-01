@@ -206,7 +206,11 @@ person batching), the API takes and returns arrays, and `rtmpose` is the pilot (
   without torch installed would gain from porting it; the cached warm path is already torch-free.
 - Tracking: `TrackingResult`, the `frames(t)` callable and the queries are torch tensors through the whole API layer
   (`tracking/_api.py`), so an array runner there changes the public result type. Needs a design decision first.
-
+- MoGe (2 and 3): the trunk, the folded heads (`_FoldedTop`, built from the torch neck and heads) and the MoGe-3
+  refiner are all converted from torch modules, and the shift solver and `finish` run on torch tensors. A torch-free
+  path means a conversion cache for three pieces plus array post-processing: poor value for the install-only gain.
+- Retrieval `image_text` (CLIP / SigLIP 2): the retrieval API and the text tower's tokenizer are torch-typed; the
+  other retrieval families (`boq`, `megaloc`, `lvface`) are torch-free.
 
 ## Status 2026-12-01: what is left
 
