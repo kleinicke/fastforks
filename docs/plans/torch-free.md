@@ -51,7 +51,7 @@ Torch-free (warm cache, NumPy or torch outputs):
 |---|---|---|---|
 | D-FINE / DEIM / RT-DETRv2 (`detection/models/{dfine,rtdetrv2}`) | all variants | portable, kernels | built from the cached skeleton (`mlx_skeleton`: `freeze` stores the module structure with the cache, `thaw` rebuilds it as `Node` / `Shape`); `deim-s-coco` warm first result 0.33 s, 165 MB (was 1.1-1.4 s, 362-408 MB) |
 | Depth Anything V2 (`depth/models/depth_anything_v2`) | all 12 variants (relative, metric Hypersim / VKITTI, Distill-Any-Depth) | portable, kernels | input bicubic + normalisation and output bilinear in `mlx_resize`, bit-identical to the torch-CPU resizes it replaced |
-| Stereo: GREAT-IGEV, BridgeDepth, CAS-GWCNet, CFNet, GWCNet, HITNet, NMRF, PSMNet (`stereo/models/*`) | one ref each | portable | plain (uncalibrated) calls only; `stereo/_mlx.py` (`MlxStereo`, `twin_context`) builds the net from the skeleton, `Params` live in `params.py`; calibrated (`rig`) calls still bridge through CPU torch |
+| Stereo: all families but the rig path (GREAT-IGEV, BridgeDepth, CAS-GWCNet, CFNet, GWCNet, HITNet, NMRF, PSMNet, MonSter and ++, DEFOM, WAFT, FoundationStereo, IGEV / selective / ++, AANet, DLNR, RAFT-Stereo, CREStereo) (`stereo/models/*`) | one ref each (`TORCH_FREE["stereo"]`) | portable (+ kernels where the family has them) | plain (uncalibrated) calls only; `stereo/_mlx.py` (`MlxStereo`, `twin_context`) builds the net from the skeleton, `Params` live in `params.py`, weights go through `mlx_port.tensor`; calibrated (`rig`) calls and `run_many` still bridge through CPU torch |
 
 Not yet, by kind of MLX port (`fastforks.shared.mlx_port`, `mlx_wrap`):
 
@@ -60,7 +60,7 @@ Not yet, by kind of MLX port (`fastforks.shared.mlx_port`, `mlx_wrap`):
   features (the features task resizes and normalises in torch before the runner, and `dinov2/mlx_net` imports the
   torch `model.py` for its position table: `mlx_vit.dinov2_table` already has the NumPy path), RIFE / EMA-VFI
   interpolation (torch padding and flow warps around the network), SAM 3 (`mlx_net`, `mlx_tracker`: prompt encoding
-  and mask post-processing in torch), CREStereo (stereo padding / disparity post-processing), libnet `mlx_features` /
+  and mask post-processing in torch), libnet `mlx_features` /
   `mlx_vit_cls` users, volume (`_mlx`). Each needs its pre/post-processing in NumPy or MLX (as `mlx_resize` did for
   DAv2), `arrays = "numpy"` on its MLX runners, a lazy-torch model module, and a ref in `TORCH_FREE`. These are the
   next step-1 candidates, most-used first: features DINOv2 (shared with many depth ports), SAM 3, Depth Pro / DA3,
