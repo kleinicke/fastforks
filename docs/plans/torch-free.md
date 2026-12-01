@@ -156,3 +156,15 @@ imports nothing).
 
 Still on torch: coatnet-style families whose builders were not in the reference list, the `GraphNet` fallback, and every
 first (converting) load. Next: DINOv2 features, `cudnn_hacc` lazy import, stereo / matting / matching families.
+
+## Done 2026-12-01: features (DINOv2, DINOv3)
+
+Array runners (`Runner.arrays = "numpy"`): `features/models/{dinov2,dinov3}/mlx.py` hold the torch-free
+`portable_mlx` runner; `params.py` (and DINOv3's `config.py`: sizes and a NumPy `rope_table_host`) are torch-free, and
+`model.py` keeps the torch runners. `features._api.prepare` resizes and scales NumPy input on the host
+(`mlx_resize.antialias_host` / `bicubic_host`, `preprocess.scale_host`); `mlx_vit.DinoEngine` is the NumPy-in / out
+engine with `dinov2_table`'s host branch (the register variant's antialiased table included). DINOv3's `Engine.rope`,
+`p`, `cfg`, `scale` are unchanged, so pointdit and insid3 (which drive the blocks themselves) keep working.
+Golden-checked in a torch-blocked child: `dinov2-vitb14`, `dinov2-vitb14-reg`, `dinov3-vitb16`. Still on the old
+tensor engine: `mlx_vit.DinoFeatureEngine` (tipsv2). Next: `cudnn_hacc` lazy import, then clip / siglip2 /
+perception_encoder / tipsv2, stereo, matting, matching.

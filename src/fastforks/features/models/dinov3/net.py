@@ -12,7 +12,6 @@ exact up to the eps rounding, no extra op at run time. `hidden_states` are multi
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 import torch
@@ -22,33 +21,12 @@ from torch import nn
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.tracing import in_onnx_export
 
+from .config import CONFIGS, PATCH, REGISTERS, Config, rope_table_host  # noqa: F401 - re-exported (callers import them from here)
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-PATCH = 16
-REGISTERS = 4
 _ROPE_SIZES = 8  # fixed: cache policy, RoPE tables kept (one per patch grid)
-
-
-@dataclass(frozen=True)
-class Config:
-    """The `config.json` entries that differ between the sizes."""
-
-    hidden_size: int
-    num_heads: int
-    num_layers: int
-    intermediate_size: int
-    gated: bool  # gated SiLU MLP (ViT-H+) instead of GELU
-    rope_theta: float = 100.0
-    eps: float = 1e-5
-
-
-CONFIGS = {
-    "vits16": Config(384, 6, 12, 1536, gated=False),
-    "vitb16": Config(768, 12, 12, 3072, gated=False),
-    "vitl16": Config(1024, 16, 24, 4096, gated=False),
-    "vith16plus": Config(1280, 20, 32, 5120, gated=True),
-}
 
 
 class _Embeddings(nn.Module):

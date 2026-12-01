@@ -9,8 +9,8 @@ Prepared once, at conversion (exact in real arithmetic, done in float64, stored 
 - the gated SiLU MLP (ViT-H+) as the shared SwiGLU layout: gate and up projections side by side.
 - the patch embedding as one matmul on unfolded patches; cls and register tokens as one prefix `[5, C]`.
 
-Per grid size (cached): the RoPE tables, computed in float32 by the torch runners' `net.rope_table`, with identity
-rows for the prefix tokens.
+Per grid size (cached): the RoPE tables, computed in float32 (`config.rope_table_host`, the NumPy twin of the torch
+runners' `net.rope_table`), with identity rows for the prefix tokens.
 
 float16: weights and activations fp16, LayerNorm statistics and the attention's softmax in fp32 (inside MLX's
 kernels). As in the torch fp16 runners, ViT-B / L / H+ run with the residual stream divided by 8 (it reaches 1e5
@@ -24,15 +24,16 @@ from collections import OrderedDict
 from typing import TYPE_CHECKING
 
 import numpy as np
-import torch
 
-from fastforks._core.mlx import converted, mx, to_mx
+from fastforks._core.mlx import converted, mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_vit import blocks, patches, rope_tables
 
-from .net import CONFIGS, PATCH, REGISTERS, Config, rope_table
+from .config import CONFIGS, PATCH, REGISTERS, Config, rope_table_host
 
 if TYPE_CHECKING:
+    import torch
+
     from fastforks.features._runner import Context
 
 LAYOUT = "v1"  # version of `prepare`'s parameter layout (part of the conversion cache's file name)
@@ -131,8 +132,8 @@ class Engine:
         key = (h0, w0)
         if key not in self.tables:
             cfg = self.cfg
-            cos, sin = rope_table(h0, w0, cfg.hidden_size // cfg.num_heads, cfg.rope_theta, torch.device("cpu"))
-            cs = tuple(a.astype(self.dtype) for a in rope_tables(to_mx(cos), to_mx(sin), 1 + REGISTERS))
+            cos, sin = rope_table_host(h0, w0, cfg.hidden_size // cfg.num_heads, cfg.rope_theta)
+            cs = tuple(a.astype(self.dtype) for a in rope_tables(mx.array(cos), mx.array(sin), 1 + REGISTERS))
             mx.eval(*cs)
             self.tables[key] = (cs[0], cs[1])
             while len(self.tables) > TABLES:
@@ -140,10 +141,10 @@ class Engine:
         self.tables.move_to_end(key)
         return self.tables[key]
 
-    def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> tuple[torch.Tensor, list[torch.Tensor]]:
-        """Normalised `[B, 3, H, W]` CPU tensor -> float32 CPU `(last_hidden_state, hidden states at layers)`."""
+    def __call__(self, image: np.ndarray, layers: tuple[int, ...]) -> tuple[np.ndarray, list[np.ndarray]]:
+        """Normalised `[B, 3, H, W]` float32 array -> float32 `(last_hidden_state, hidden states at layers)`."""
         cos, sin = self.rope(image.shape[2] // PATCH, image.shape[3] // PATCH)
-        out = forward(self.p, self.cfg, tuple(layers), self.scale, to_mx(image), cos, sin)
+        out = forward(self.p, self.cfg, tuple(layers), self.scale, mx.array(image), cos, sin)
         mx.eval(*out)
-        last, *hs = (torch.from_numpy(np.array(a)) for a in out)
+        last, *hs = (np.array(a) for a in out)
         return last, hs

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import contextlib
 import threading
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 import torch
@@ -28,21 +27,14 @@ from fastforks.shared.cuda_graphs import CAPTURE_LOCK, GraphCache, capture_strea
 from fastforks.shared.depth_anything_v2.fast_vit import HEAD_DIM, _flash, _fp16_accumulate
 from fastforks.shared.host_blocks import StreamedModuleList
 
-from .net import CONFIGS, PATCH, REGISTERS, DINOv3ViT, rope_table
+from .config import CONFIGS, PATCH, REGISTERS
+from .net import DINOv3ViT, rope_table
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.features._runner import Context
 
     from .net import _Layer
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params`."""
-
-    arch: str  # "vits16", "vitb16", "vitl16" or "vith16plus"
-    fp16_accumulate: bool  # portable: cuBLAS fp16 accumulation in the GEMMs (option)
-    stream: bool = False
 
 
 _WIDE = 768  # ViT-B and wider: fp16 residual stream past 65504 without the scale
@@ -325,24 +317,4 @@ class Kernels(Runner):
             return outs
 
 
-class MlxPortable(Runner):
-    """Apple MLX (`device="mlx"`): the network in MLX array operations (`mlx_net`), float32 or fp16."""
-
-    batch = None
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert or read the cached weights and build the MLX network."""
-        super().__init__(ctx)
-        from . import mlx_net  # noqa: PLC0415 - needs the mlx extra
-
-        self.engine = mlx_net.Engine(ctx)
-        _init(self, ctx.params.arch)
-
-    def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
-        """Features of a resized, normalised batch."""
-        last, states = self.engine(image, layers)
-        return _outputs(last, torch.stack([state.float() for state in states], 1) if states else None)
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
