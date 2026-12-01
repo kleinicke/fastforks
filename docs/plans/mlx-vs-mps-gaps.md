@@ -13,8 +13,8 @@ Best MLX fp16 row against best MPS row of the survey (`docs/data/speed/apple-m1-
 | matanyone | 1080x1920 | 3233 | 3091 | |
 | totalsegmentator-total-3mm | 200 | 558 | 522 | |
 | moge-3-vitl | 994x1482 | 2543 | 2415 | |
-| hitnet-eth3d | 994x1482 | 144 | 136 | needs a quiet-Mac re-survey |
-| anycalib-pinhole | 1080x1920 | 291 | 266 | |
+| hitnet-eth3d | 994x1482 | 144 | 136 | same-session A/B (2 rounds, fp16): MLX 150.1 / 148.1 vs MPS 147.7 / 147.3 ms: parity |
+| anycalib-pinhole | 1080x1920 | 291 | 266 | same-session A/B (loaded Mac): 525 vs 519 ms: parity |
 | vitpose-plus-small | 1080x1920 | 85 | 66 | survey row is noisy; same-session A/B 51 vs 53 ms (parity) |
 | rtmpose-* , dwpose-* (9 rows) | 1080x1920 | 23-230 | 20-213 | old rows; same-session A/B (rtmpose-t, -t-face6, -m-hand5) is at or below MPS. A survey re-run was noisier than the old rows (Mac shared), so it was discarded |
 
