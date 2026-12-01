@@ -31,8 +31,10 @@ from __future__ import annotations
 import abc
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 from fastforks._core import runner as core
-from fastforks._core.preprocess import Crop, crop, pad_to, scale
+from fastforks._core.preprocess import Crop, crop, pad_to, pad_to_host, scale, scale_host
 from fastforks._core.runner import Context, NoParams
 
 if TYPE_CHECKING:
@@ -40,7 +42,7 @@ if TYPE_CHECKING:
 
     from fastforks._core.runner import Forward
 
-__all__ = ["Context", "Crop", "Forward", "NoParams", "Runner", "crop", "pad_to", "scale"]
+__all__ = ["Context", "Crop", "Forward", "NoParams", "Runner", "crop", "pad_to", "scale", "scale_host"]
 
 
 def __getattr__(name: str) -> object:
@@ -66,6 +68,8 @@ class Runner(core.Runner):
 
     def pad(self, x: torch.Tensor) -> tuple[torch.Tensor, Crop]:
         """Pad a scaled `[B, 3, H, W]` batch as the card's `[io] pad` says."""
+        if isinstance(x, np.ndarray):  # an array runner (`arrays = "numpy"`)
+            return pad_to_host(x, self.ctx.io)
         return pad_to(x, self.ctx.io)
 
     def resize(self, x: torch.Tensor) -> torch.Tensor:

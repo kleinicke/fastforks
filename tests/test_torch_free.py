@@ -63,6 +63,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "mediapipe-face-landmarker@1",
         "mediapipe-hand-landmarker@1",
     ),
+    "flow": ("raft-small@1", "raft-large@1"),
     "matting": ("u2net@1", "isnet@1", "ben2@1", "birefnet@1", "inspyrenet@1", "vitmatte-s@1"),
     "stereo": (
         "great-igev-kitti@1",
@@ -235,7 +236,7 @@ def _inputs(task: str, want: dict[str, np.ndarray], model: Any) -> list[np.ndarr
         return [img]
     if task == "stereo":  # the golden's pair, as NumPy
         return list(pair(*size(model.variant.io.min_size)))
-    if task == "matching":  # the golden's image pair
+    if task in {"matching", "flow"}:  # the golden's image pair
         return [img, want["input2"].round().astype(np.uint8)]
     if task in {
         "depth",

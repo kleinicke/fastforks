@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from fastforks._core.checkpoint import check_fits
 from fastforks.flow._runner import Forward, Runner
@@ -12,20 +11,12 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .net import LARGE, RAFT, SMALL
+from .params import Params
 
 if TYPE_CHECKING:
     import torch
 
     from fastforks.flow._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` and `[options]`."""
-
-    size: Literal["large", "small"]  # torchvision raft_large / raft_small
-    iters: int  # flow updates (torchvision's `num_flow_updates`)
-    cuda_graphs: bool  # option: kernels replays CUDA graphs for small repeated shapes
 
 
 class Portable(Runner):
@@ -132,34 +123,10 @@ class MetalKernels(Portable):
         return {"flow": forward(self.net, self.lib, image1, image2, self.ctx.params.iters)}
 
 
-class _MlxPortable(Runner):
-    """Apple MLX: the network written in MLX operations (`mlx_net`), one pair per call."""
-
-    batch = 1  # one pair per call (`mlx_net`)
-    dtypes = ("float32", "float16")
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the PyTorch network on the CPU and copy its weights to MLX."""
-        super().__init__(ctx)
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        net = RAFT(LARGE if ctx.params.size == "large" else SMALL)
-        sd = ctx.state_dict()
-        check_fits(net.state_dict(), sd, f"{ctx.variant.ref} checkpoint")
-        net.load_state_dict(sd)
-        self.net = mlx_net.MlxRAFT(net.eval(), mlx_wrap.run_dtype(ctx), ctx.params.iters)
-
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Flow of a padded pair."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {"flow": to_torch(self.net(to_mx(image1.float()), to_mx(image2.float())))}
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=1024),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics): the exported-graph port of the torch net
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), cache_mb=1024)}
