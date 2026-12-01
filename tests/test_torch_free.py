@@ -45,6 +45,13 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "hitnet-eth3d@1",
         "nmrf-sceneflow@1",
         "psmnet-sceneflow@1",
+        "fast-acvnet-sceneflow@1",
+        "fast-acvnet-plus-sceneflow@1",
+        "las2-s@1",
+        "las2-h@1",
+        "mocha-v1-sceneflow@1",
+        "mocha-v2-sceneflow@1",
+        "s2m2-s@1",
     ),
     "detection": ("deim-s-coco@1", "dfine-n-coco@1", "rtdetrv2-s-coco@1"),
     "classification": (

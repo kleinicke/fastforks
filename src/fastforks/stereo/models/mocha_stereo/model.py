@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import sys
 import types
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -16,19 +15,10 @@ from fastforks.stereo._runner import Forward, Runner
 
 from .net.inference import fold_for_inference, forward_fast
 from .net.mocha_stereo import Mocha
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.stereo._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Architecture (card `[params]`) and load options (card `[options]`)."""
-
-    max_disp: int
-    mccv: bool  # motif channel correlation volume (V1); V2 feeds the plain left features to the hourglass
-    iters: int
-    cuda_graphs: bool  # kernels replays CUDA graphs for small repeated shapes
 
 
 class _LeftFeatures(torch.nn.Module):
@@ -166,44 +156,9 @@ class _OnePair(Portable):
     batch = 1
 
 
-class _MlxPortable(Runner):
-    """The network in MLX operations (`mlx_net`), one pair per call, loaded from the conversion cache."""
-
-    batch = 1
-    dtypes = ("float32", "float16")
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the MLX network from the conversion cache (the checkpoint only on a miss)."""
-        super().__init__(ctx)
-        import dataclasses  # noqa: PLC0415
-
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))
-        p = ctx.params
-        self.net = mlx_port.recorded(
-            run,
-            mlx_net.LAYOUT,
-            lambda net: mlx_net.MlxMocha(net, run.dtype, p.iters, p.mccv),
-            real=lambda: _net(ctx),
-            skeleton=lambda: _skeleton(ctx),
-            sources=mlx_net.SOURCES,
-        )
-
-    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Disparity of a padded pair."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {"disparity": to_torch(self.net(to_mx(left.float()), to_mx(right.float())))}
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=128),
 }
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OnePair, whole="disparity")}

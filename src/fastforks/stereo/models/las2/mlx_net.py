@@ -25,6 +25,7 @@ from fastforks.kernels.graph_mlx.ops import depthwise, gwc_volume
 from fastforks.shared.igev_blocks import mlx_blocks as bl
 from fastforks.shared.igev_blocks.mlx_blocks import Conv, Weights
 from fastforks.shared.mlx_port import tap
+from fastforks.shared.mlx_skeleton import is_a
 
 __all__ = ["LAYOUT", "SOURCES", "MlxLas2"]
 
@@ -84,19 +85,17 @@ class _Reader:
 
     def blk(self, m: Any) -> tuple[Conv, bool, float | None, bool]:  # noqa: ANN401 - `BasicConv2d` / `BasicDeconv2d`
         """`(conv, instance norm, activation slope, replicate padding)` of a `block` Sequential."""
-        import torch  # noqa: PLC0415 - classifies the vendored modules while copying
-
         seq = list(m.block)
         conv = seq[0]
-        norm = seq[1] if len(seq) > 1 and isinstance(seq[1], torch.nn.modules.batchnorm._BatchNorm) else None  # noqa: SLF001
-        inorm = any(isinstance(s, torch.nn.InstanceNorm2d) for s in seq)
+        norm = seq[1] if len(seq) > 1 and is_a(seq[1], "_BatchNorm") else None
+        inorm = any(is_a(s, "InstanceNorm2d") for s in seq)
         slope: float | None = None
         for s in seq:
-            if isinstance(s, torch.nn.LeakyReLU):
+            if is_a(s, "LeakyReLU"):
                 slope = float(s.negative_slope)
-            elif isinstance(s, torch.nn.ReLU):
+            elif is_a(s, "ReLU"):
                 slope = 0.0
-        c = self.w.deconv(conv, norm) if isinstance(conv, torch.nn.ConvTranspose2d) else self.w.conv(conv, norm)
+        c = self.w.deconv(conv, norm) if is_a(conv, "ConvTranspose2d") else self.w.conv(conv, norm)
         return c, inorm, slope, getattr(conv, "padding_mode", "zeros") == "replicate"
 
     def fblock(self, b: Any) -> tuple[Conv, Conv, Conv]:  # noqa: ANN401 - FasterNetBlock / MLPBlock

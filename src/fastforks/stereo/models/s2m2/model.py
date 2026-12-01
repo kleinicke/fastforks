@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import dataclasses
 import math
 import sys
 from contextlib import nullcontext
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -20,21 +18,10 @@ from fastforks.stereo._runner import Crop, Forward, Runner
 
 from .net import rewrites
 from .net.s2m2 import S2M2
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.stereo._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Architecture of a variant (card `[params]` + variant `params`)."""
-
-    feature_channels: int
-    num_transformer: int
-    dim_expansion: int
-    use_positivity: bool
-    refine_iter: int
-    cuda_graphs: bool  # option: kernels replays CUDA graphs for small repeated shapes
 
 
 _UNUSED = ("feature_flow_attn.q_proj.", "feature_flow_attn.k_proj.", "upsample_mask_4x.", "disp_init.layer_norm1.")
@@ -182,41 +169,9 @@ class _OnePair(Portable):
     batch = 1
 
 
-class _MlxPortable(_S2M2Runner):
-    """The network in MLX operations (`mlx_net`: no exported graph), one pair per call."""
-
-    batch = 1
-    dtypes = ("float32", "float16")
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the MLX network from the conversion cache (the checkpoint only on a miss); no PyTorch one kept."""
-        super().__init__(ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))  # `mlx_wrap.port` builds this in float32
-        self.net = mlx_port.recorded(
-            run,
-            mlx_net.LAYOUT,
-            lambda net: mlx_net.MlxS2M2(net, run.dtype),
-            real=lambda: _net(ctx),
-            skeleton=lambda: _skeleton(ctx),
-            sources=mlx_net.SOURCES,
-        )
-
-    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Disparity, confidence and occlusion of a padded pair."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        out = self.net(to_mx(left.float()), to_mx(right.float()))
-        return {k: to_torch(v) for k, v in out.items()}
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=1024),
 }
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OnePair, attrs=(), methods=("_run",))}
 

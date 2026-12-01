@@ -407,7 +407,7 @@ def forward(m: Any, ref: str, want: dict[str, np.ndarray] | None) -> tuple[dict[
         assert r.logits is not None
         # mask classification: goldens hold upstream's class probabilities (log space would amplify noise near 0)
         maps = {"logits": r.logits.exp() if m._runner.probabilities else r.logits}
-    return {k: v.float().cpu() for k, v in maps.items() if v is not None}, r.backend
+    return {k: torch.as_tensor(np.array(v) if isinstance(v, np.ndarray) else v).float().cpu() for k, v in maps.items() if v is not None}, r.backend
 
 
 # stored inputs of a golden (the image(s); tracking queries; a matting trimap; an inpainting mask; an in-context

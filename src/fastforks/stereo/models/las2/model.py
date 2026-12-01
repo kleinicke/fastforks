@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import dataclasses
-from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -24,21 +22,12 @@ from . import kernels as las2_kernels
 from .net.liteanystereov2 import LiteAnyStereoV2
 from .net.liteanystereov2_H import CombinedGeoEncodingVolume, LiteAnyStereoH, _sample_1d
 from .net.submodule import BasicConv
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks._core.kernels import CubinModule
     from fastforks.shared.cnn_kernels import Patched
     from fastforks.stereo._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Architecture of a variant (card `[params]` + variant `params`)."""
-
-    size: str  # "s", "m", "l" (feed-forward) or "h" (iterative)
-    max_disp: int
-    iters: int  # LAS2-H update iterations
-    cuda_graphs: bool  # option: kernels replays CUDA graphs for small repeated shapes
 
 
 def _net(ctx: Context) -> LiteAnyStereoV2 | LiteAnyStereoH:
@@ -349,42 +338,9 @@ def _skeleton(ctx: Context) -> LiteAnyStereoV2 | LiteAnyStereoH:
     return net.eval()
 
 
-class _MlxPortable(Runner):
-    """The network in MLX operations (`mlx_net`: no exported graph, so no trace on a first call), one pair per call."""
-
-    batch = 1
-    dtypes = ("float32", "float16")
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the MLX network from the conversion cache (the checkpoint only on a miss); no PyTorch one kept."""
-        super().__init__(ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))  # `mlx_wrap.port` builds this in float32
-        p = ctx.params
-        self.net = mlx_port.recorded(
-            run,
-            mlx_net.LAYOUT,
-            lambda net: mlx_net.MlxLas2(net, run.dtype, p.max_disp, p.iters),
-            real=lambda: _net(ctx),
-            skeleton=lambda: _skeleton(ctx),
-            sources=mlx_net.SOURCES,
-        )
-
-    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Disparity of a padded pair (0-255)."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {"disparity": to_torch(self.net(to_mx(left.float()), to_mx(right.float())))}
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=128),
 }
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OnePair, whole="disparity")}
