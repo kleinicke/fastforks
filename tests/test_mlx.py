@@ -2241,7 +2241,7 @@ def test_mlx_features_eva_matches_torch(monkeypatch, kind):
     assert engine.cfg.final_norm is core
     x = torch.randn(2, 3, 48, 80)
     last, pooled, hs = _timm_features(net, x, (1, 3))
-    got_last, got_pooled, *got = engine(x, (1, 3))
+    got_last, got_pooled, *got = map(torch.from_numpy, engine(x.numpy(), (1, 3)))
     torch.testing.assert_close(got_last, last, atol=2e-3, rtol=2e-3)
     torch.testing.assert_close(got_pooled, pooled, atol=2e-3, rtol=2e-3)
     for g, w in zip(got, hs, strict=True):
@@ -2265,7 +2265,7 @@ def test_mlx_features_vit_matches_torch(monkeypatch, kind):
     engine = _features_engine(monkeypatch, net)
     x = torch.randn(2, 3, 48, 80)
     last, pooled, hs = _timm_features(net, x, (2,))
-    got_last, got_pooled, *got = engine(x, (2,))
+    got_last, got_pooled, *got = map(torch.from_numpy, engine(x.numpy(), (2,)))
     torch.testing.assert_close(got_last, last, atol=2e-3, rtol=2e-3)
     torch.testing.assert_close(got_pooled, pooled, atol=2e-3, rtol=2e-3)
     torch.testing.assert_close(got[0], hs[0], atol=2e-3, rtol=2e-3)

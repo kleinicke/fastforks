@@ -170,3 +170,5 @@ tensor engine: `mlx_vit.DinoFeatureEngine` (tipsv2). Next: `cudnn_hacc` lazy imp
 perception_encoder / tipsv2, stereo, matting, matching.
 
 TIPSv2 follows the same idiom (`params.py`, `mlx_net.py` on `mlx_vit.DinoEngine` with bilinear tables, array-runner `mlx.py`). The lazy `cudnn_hacc` import is moot: families that import it keep it in `model.py`, which the MLX path never loads.
+CLIP, SigLIP 2 and Perception Encoder: `libnet/features_mlx.MlxPortable` is the array runner (per family `mlx.py`; Perception Encoder subclasses it for its `params.Params`). `mlx_features.Engine` reads its `Config` (activations by name, RoPE settings) and the RoPE bands from the conversion cache (`vit-v2`), and computes the per-grid tables in NumPy: `_resample` (`mlx_resize.antialias_host`, bicubic) and `rope_host` (`RotaryEmbeddingCat.get_embed`). `features.MlxPortable` is gone from the torch module; `Params` moved to `libnet/features_params.py`.
+

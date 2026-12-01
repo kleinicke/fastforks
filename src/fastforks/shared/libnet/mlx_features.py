@@ -24,14 +24,15 @@ Perception Encoders) run one compiled graph per layer selection, 3-5 % faster th
 
 from __future__ import annotations
 
-import copy
+import dataclasses
 from collections import OrderedDict
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import converted, mx, to_mx
+from fastforks._core.mlx import convert_cached, mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_vit import _putter, blocks, gelu, patches, rope_tables, transformer_params
 
@@ -46,7 +47,7 @@ __all__ = ["Engine"]
 
 # version of `_prepare`'s parameter layout (part of the conversion cache's file name; the Eva layout is new, so its
 # files are new too and the ViTs' cached files stay valid)
-LAYOUT = "vit-v1"
+LAYOUT = "vit-v2"
 COMPILED_MIN_WEIGHTS = 512 << 20  # weights from which the whole forward is compiled (the weights are the peak there)
 TABLES = 8  # embedding tables kept (one per patch grid, least recently used dropped)
 # Refs whose float16 residual stream is float32: L/14 DFN carries a channel near 120, where float16 steps are 0.06
@@ -67,6 +68,7 @@ def _gelu_tanh(x: mx.array) -> mx.array:
 
 quick_gelu = mx.compile(_quick_gelu, shapeless=True)
 gelu_tanh = mx.compile(_gelu_tanh, shapeless=True)
+_ACTS = {"gelu": gelu, "quick_gelu": quick_gelu, "gelu_tanh": gelu_tanh}  # by name: the cached configuration
 
 
 def _act(module: torch.nn.Module) -> Callable[[mx.array], mx.array]:
@@ -104,6 +106,10 @@ class Config:
     final_norm: bool = True  # `norm` is a LayerNorm (PE spatial: Identity)
     avg_pool: bool = False  # `pooler_output` is the mean of the patch tokens (PE spatial)
     rope: bool = False  # 2D RoPE tables (Eva `RotaryEmbeddingCat`, interleaved)
+    rope_pixels: bool = True  # `RotaryEmbeddingCat.in_pixels`: the grid is linspace(-1, 1), else the patch index
+    rope_ref: tuple[int, int] | None = None  # `ref_feat_shape`: the grid rescaled to the pre-training one
+    rope_offset: float = 0.0  # `grid_offset`
+    rope_indexing: str = "ij"  # `grid_indexing`
 
 
 def _sub(module: torch.nn.Module, name: str) -> torch.nn.Module | None:
@@ -211,7 +217,33 @@ def _eva_config(net: Any) -> Config:  # noqa: ANN401 - a timm Eva
         final_norm=type(norm).__name__ != "Identity",
         avg_pool=pool is None and net.global_pool == "avg",
         rope=True,
+        rope_pixels=bool(rope.in_pixels),
+        rope_ref=None if rope.ref_feat_shape is None else (int(rope.ref_feat_shape[0]), int(rope.ref_feat_shape[1])),
+        rope_offset=float(rope.grid_offset),
+        rope_indexing=str(rope.grid_indexing),
     )
+
+
+def _encode(cfg: Config) -> dict[str, Any]:
+    """`cfg` as JSON (the activations by name): what a conversion cache hit builds the network from."""
+    names = {f: n for n, f in _ACTS.items()}
+    # not `dataclasses.asdict`: it deep-copies the fields, and the (compiled) activations cannot be copied
+    out = {f.name: getattr(cfg, f.name) for f in dataclasses.fields(cfg)}
+    out["act"] = names[cfg.act]
+    out["pool_act"] = None if cfg.pool_act is None else names[cfg.pool_act]
+    return out
+
+
+def _decode(d: dict[str, Any]) -> Config:
+    """`_encode`'s inverse."""
+    fields: dict[str, Any] = {
+        **d,
+        "grid": tuple(d["grid"]),
+        "act": _ACTS[d["act"]],
+        "pool_act": None if d["pool_act"] is None else _ACTS[d["pool_act"]],
+        "rope_ref": None if d["rope_ref"] is None else tuple(d["rope_ref"]),
+    }
+    return Config(**fields)
 
 
 def _deinterleave(d: int) -> np.ndarray:
@@ -344,44 +376,70 @@ def forward(  # noqa: PLR0913 - the network's inputs
     return tuple(a.astype(mx.float32) for a in (last, pooled, *hs))
 
 
-_HOST = ("pos", "patch.bias", "cls")  # float32 torch tensors for the embedding tables (cached float32)
+_HOST = ("pos", "patch.bias", "cls")  # the embedding tables' float32 sources (cached float32)
+
+
+def rope_host(bands: np.ndarray, shape: tuple[int, int], cfg: Config) -> tuple[np.ndarray, np.ndarray]:
+    """`RotaryEmbeddingCat.get_embed(shape)` in NumPy (float32): `(cos, sin)` `[h * w, 2 * len(bands)]`, interleaved."""
+    dims = list(shape)
+    ref = None if cfg.rope_ref is None else list(cfg.rope_ref)
+    if cfg.rope_indexing == "xy":  # timm's `swap_shape_xy`
+        dims[0], dims[1] = dims[1], dims[0]
+        if ref is not None:
+            ref[0], ref[1] = ref[1], ref[0]
+    if cfg.rope_pixels:
+        t = [np.linspace(-1.0, 1.0, s, dtype=np.float32) for s in dims]
+    else:
+        t = [np.arange(s, dtype=np.float32) + np.float32(cfg.rope_offset) for s in dims]
+    if ref is not None:  # eva's scheme for resizing rope embeddings (ref shape = pretrain)
+        t = [x / np.float32(f) * np.float32(r) for x, f, r in zip(t, dims, ref, strict=True)]
+    grid = np.stack(np.meshgrid(*t, indexing=cfg.rope_indexing), axis=-1)[..., None]
+    pos = (grid * bands.astype(np.float32)).reshape(shape[0] * shape[1], -1)
+    return np.sin(pos).repeat(2, -1), np.cos(pos).repeat(2, -1)
+
+
+def _resample(pos: np.ndarray, old: tuple[int, int], new: tuple[int, int]) -> np.ndarray:
+    """Timm's `resample_abs_pos_embed` (bicubic, antialiased) of the patch rows `[h * w, C]` of a position table."""
+    from fastforks.shared import mlx_resize  # noqa: PLC0415 - Metal kernels: at first use
+
+    g = np.ascontiguousarray(pos.reshape(1, *old, -1).transpose(0, 3, 1, 2), np.float32)
+    g = mlx_resize.antialias_host(g, new, "bicubic")
+    return g[0].transpose(1, 2, 0).reshape(new[0] * new[1], -1)
 
 
 class Engine:
-    """The MLX network of one loaded model: converted weights and embedding tables."""
+    """The MLX network of one loaded model: converted weights and embedding tables. Torch-free on a cache hit."""
 
     def __init__(self, ctx: Context) -> None:
-        """Convert (or read the cached) weights for `ctx`; the configuration from timm's (meta) network."""
-        import torch  # noqa: PLC0415 - the features engine (embedding tables) is torch
-
-        from . import build, timm  # noqa: PLC0415 - torch
-
+        """Read the cached weights and configuration; a miss converts them (that is where torch is imported)."""
         self.dtype = getattr(mx, ctx.dtype)
-        holder: dict[str, Any] = {}
 
-        def convert() -> dict[str, mx.array]:
-            net = build(ctx, dynamic_img_size=True)
-            holder["cfg"] = _config(net)
-            if holder["cfg"].rope:
-                holder["rope"] = copy.deepcopy(net.rope).float()
+        def build() -> tuple[dict[str, mx.array], dict[str, Any]]:
+            from . import build as build_net  # noqa: PLC0415 - torch
+
+            net = build_net(ctx, dynamic_img_size=True)
+            cfg = _config(net)
+            bands = net.rope.bands.detach().float().numpy() if cfg.rope else None
             state = dict(net.state_dict())
             del net
-            return _prepare(state, holder["cfg"], getattr(mx, ctx.dtype))
+            out = _prepare(state, cfg, self.dtype)
+            if bands is not None:
+                out["rope.bands"] = mx.array(np.ascontiguousarray(bands))
+            return out, _encode(cfg)
 
-        p32 = converted(ctx, LAYOUT, convert, dtype=ctx.dtype, fp32=lambda k: k in _HOST)
-        if "cfg" not in holder:
-            with torch.device("meta"):
-                net = timm().create_model(ctx.params.arch, pretrained=False, dynamic_img_size=True)
-            holder["cfg"] = _config(net)
-            if holder["cfg"].rope:  # its frequency bands: a non-persistent buffer, computed (not in the checkpoint)
-                rope = copy.deepcopy(net.rope).to_empty(device="cpu")
-                rope.init_non_persistent_buffers()
-                holder["rope"] = rope.float()
-            del net
-        self.rope = holder.get("rope")  # Eva: the float32 RoPE module (CPU), for the tables per grid
-        self.cfg = replace(holder["cfg"], stream_f32=ctx.variant.ref.split("@")[0] in STREAM_F32)
-        host = {k: torch.from_numpy(np.array(p32.pop(k))) for k in _HOST if k in p32}
-        self.pos, self.bias, self.cls_token = host["pos"][None], host["patch.bias"], host.get("cls")
+        found = convert_cached(
+            ctx,
+            LAYOUT,
+            build,
+            dtype=ctx.dtype,
+            fp32=lambda k: k in _HOST or k == "rope.bands",
+            sources=(Path(__file__),),
+        )
+        p32 = found.arrays
+        self.cfg = replace(_decode(found.config), stream_f32=ctx.variant.ref.split("@")[0] in STREAM_F32)
+        self.bands = np.array(p32.pop("rope.bands")) if self.cfg.rope else None
+        host = {k: np.array(p32.pop(k)) for k in _HOST if k in p32}
+        self.pos, self.bias, self.cls_token = host["pos"], host["patch.bias"], host.get("cls")
         self.p = {}
         for k in list(p32):  # one by one: a lazy cast keeps its float32 source until it is evaluated
             self.p[k] = p32.pop(k).astype(self.dtype)
@@ -397,28 +455,21 @@ class Engine:
         positions + bias. An Eva's `(cos, sin)` `[prefix + h0 * w0, head dim]`: float32, in the half layout of the
         de-interleaved q / k columns, identity rows for the cls token.
         """
-        import torch  # noqa: PLC0415
-
-        from . import timm  # noqa: PLC0415
-
         key = (h0, w0)
         if key not in self.tables:
             cfg = self.cfg
             npt = 0 if cfg.no_embed_class or not cfg.cls else 1  # prefix rows of the position table
             pos = self.pos
             if (h0, w0) != cfg.grid:
-                pos = timm().layers.resample_abs_pos_embed(
-                    pos, new_size=(h0, w0), old_size=cfg.grid, num_prefix_tokens=npt
-                )
-            pos = pos[0]
+                pos = np.concatenate([pos[:npt], _resample(pos[npt:], cfg.grid, (h0, w0))])
             rows = [pos[npt:] + self.bias]
             if self.cls_token is not None:  # cfg.cls
                 rows.insert(0, self.cls_token + (pos[:1] if npt else 0))
-            tabs = (to_mx(torch.cat(rows)).astype(self.dtype),)
-            if self.rope is not None:
-                sin, cos = self.rope.get_embed(shape=(h0, w0)).chunk(2, -1)  # [N, head dim] each, interleaved
-                head = torch.from_numpy(_deinterleave(cos.shape[-1]))
-                tabs += rope_tables(to_mx(cos[:, head].contiguous()), to_mx(sin[:, head].contiguous()), int(cfg.cls))
+            tabs = (mx.array(np.concatenate(rows)).astype(self.dtype),)
+            if self.bands is not None:
+                sin, cos = rope_host(self.bands, (h0, w0), cfg)
+                head = _deinterleave(cos.shape[-1])
+                tabs += rope_tables(mx.array(cos[:, head]), mx.array(sin[:, head]), int(cfg.cls))
             mx.eval(tabs)
             self.tables[key] = tabs
             while len(self.tables) > TABLES:
@@ -438,17 +489,15 @@ class Engine:
             fn = self.graphs[layers] = mx.compile(run)
         return fn
 
-    def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> tuple[torch.Tensor, ...]:
-        """Normalised `[B, 3, H, W]` CPU tensor -> float32 CPU `(last_hidden_state, pooler_output, *hidden states)`."""
+    def __call__(self, image: np.ndarray, layers: tuple[int, ...]) -> tuple[np.ndarray, ...]:
+        """Normalised `[B, 3, H, W]` array -> float32 `(last_hidden_state, pooler_output, *hidden states)` arrays."""
         patch = self.cfg.patch
         tabs = self.table(image.shape[2] // patch, image.shape[3] // patch)
         if len(tabs) > 1 or self.weight_bytes >= COMPILED_MIN_WEIGHTS:
             # RoPE: one compiled graph beats the bounded blocks by 3-5 % (no peak to bound there); so does a big
             # network's (siglip2 g16-384: 0.98x, the same peak: the weights are the peak)
-            out = self.compiled(tuple(layers))(to_mx(image), *tabs)
+            out = self.compiled(tuple(layers))(mx.array(image), *tabs)
         else:
-            out = forward(self.p, self.cfg, tuple(layers), to_mx(image), tabs[0])
+            out = forward(self.p, self.cfg, tuple(layers), mx.array(image), tabs[0])
         mx.eval(*out)
-        import torch  # noqa: PLC0415
-
-        return tuple(torch.from_numpy(np.array(a)) for a in out)
+        return tuple(np.array(a) for a in out)

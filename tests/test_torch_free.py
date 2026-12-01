@@ -26,7 +26,16 @@ from fastforks._core import registry
 TORCH_FREE: dict[str, tuple[str, ...]] = {
     "depth": ("depth-anything-v2-s@1",),
     "retrieval": ("boq-dinov2@1", "megaloc@1"),
-    "features": ("dinov2-vitb14@1", "dinov2-vitb14-reg@1", "dinov3-vitb16@1", "tipsv2-b14@1"),
+    "features": (
+        "dinov2-vitb14@1",
+        "dinov2-vitb14-reg@1",
+        "dinov3-vitb16@1",
+        "tipsv2-b14@1",
+        "clip-b16-openai@1",
+        "siglip2-b16-256@1",
+        "pe-core-b16-224@1",
+        "pe-spatial-t16-512@1",
+    ),
     "detection": ("deim-s-coco@1", "dfine-n-coco@1", "rtdetrv2-s-coco@1"),
     "classification": (
         "deit_base_patch16_224.fb_in1k@1",
