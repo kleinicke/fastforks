@@ -54,6 +54,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "pe-core-b16-224@1",
         "pe-spatial-t16-512@1",
         "convnext_tiny.fb_in22k@1",
+        "dinov3-convnext-tiny@1",
     ),
     "matching": (
         "loftr-indoor@1",

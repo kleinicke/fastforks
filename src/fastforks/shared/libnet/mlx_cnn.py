@@ -423,35 +423,41 @@ class ConvNextFeatures:
         return to_torch(tokens), to_torch(pooled)
 
 
+def dino_convnext_forward(net: Any, ctx: Context) -> Callable[[mx.array], mx.array]:
+    """The compiled DINOv3 ConvNeXt forward (pooled token then grid tokens, final norm) of the HF-named network."""
+    dtype = getattr(mx, ctx.dtype)
+    ops = []
+    for stage in net.stages:
+        ops.extend(
+            _conv(layer, None, dtype) if is_a(layer, "Conv2d") else _norm(layer, dtype)
+            for layer in stage.downsample_layers
+        )
+        for block in stage.layers:
+            path = _chain(
+                _conv(block.depthwise_conv, None, dtype),
+                _norm(block.layer_norm, dtype),
+                _linear(block.pointwise_conv1, dtype),
+                _gelu,
+                _linear(block.pointwise_conv2, dtype, block.gamma),
+            )
+            ops.append(_residual_path(path))
+    trunk, norm, pool = _chain(*ops), _norm(net.layer_norm, mx.float32), _pool_for(ctx.mode)
+
+    def forward(x: mx.array) -> mx.array:
+        grid = trunk(x).astype(mx.float32)
+        tokens = grid.reshape(grid.shape[0], -1, grid.shape[-1])
+        return norm(mx.concatenate([pool(grid)[:, None], tokens], axis=1))
+
+    return mx.compile(forward)
+
+
 class DinoConvNext:
     """HF DINOv3 ConvNeXt returns the normalised pooled token followed by normalised grid tokens."""
 
     def __init__(self, net: Any, ctx: Context) -> None:
         """Convert HF-named weights, folding LayerScale into the second projection."""
         self.dtype = getattr(mx, ctx.dtype)
-        ops = []
-        for stage in net.stages:
-            ops.extend(
-                _conv(layer, None, self.dtype) if is_a(layer, "Conv2d") else _norm(layer, self.dtype)
-                for layer in stage.downsample_layers
-            )
-            for block in stage.layers:
-                path = _chain(
-                    _conv(block.depthwise_conv, None, self.dtype),
-                    _norm(block.layer_norm, self.dtype),
-                    _linear(block.pointwise_conv1, self.dtype),
-                    _gelu,
-                    _linear(block.pointwise_conv2, self.dtype, block.gamma),
-                )
-                ops.append(_residual_path(path))
-        trunk, norm, pool = _chain(*ops), _norm(net.layer_norm, mx.float32), _pool_for(ctx.mode)
-
-        def forward(x: mx.array) -> mx.array:
-            grid = trunk(x).astype(mx.float32)
-            tokens = grid.reshape(grid.shape[0], -1, grid.shape[-1])
-            return norm(mx.concatenate([pool(grid)[:, None], tokens], axis=1))
-
-        self.forward = mx.compile(forward)
+        self.forward = dino_convnext_forward(net, ctx)
 
     def __call__(self, image: torch.Tensor) -> torch.Tensor:
         """NCHW normalised images to float32 pooled and spatial tokens."""
