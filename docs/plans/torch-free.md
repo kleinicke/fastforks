@@ -103,3 +103,30 @@ L 494 / 486 / 494; the same MLX engine, NumPy results are a zero-copy `np.asarra
    non-ported family is loaded without it (never a silent fallback), and the guard tests run in an environment
    without torch installed.
 6. The graph runners stay torch-only until replaced by hand ports.
+
+## Audit 2026-12-01: what still imports torch (importing each family's `model.py` in a fresh process)
+
+212 of 220 families import torch when their model module is imported; only DAv2, SD2 (marigold, marigold-normals,
+lotus, stablenormal, depthfm) and BoQ / MegaLoc do not. By the first file that imports it:
+
+| First importer | Families | What it takes |
+|---|---|---|
+| their own `model.py` / `net.py` (`from torch ... import`, runner classes that subclass a torch `Portable`) | 166 | the MLX runner moves to its own torch-free module (an array runner), the torch runners stay where they are, `RUNNERS["portable_mlx"]` resolves to the former |
+| `shared/libnet/__init__.py` | 29 (classification, timm/torchvision) | split `libnet` into a torch half and an MLX half (`mlx_features`, `mlx_vit_cls`, `mlx_cnn`) |
+| `shared/mlx_wrap.py` | 8 | `import torch` at the top of the graph-translation wrapper; the hand ports of these (clip, siglip2, perception-encoder, bridgedepth, dlnr, monster, nmrf, mediapipe-face) use it only for `twin_dtype` / `run_dtype`: move those two helpers out |
+| `kernels/cudnn_hacc/__init__.py` | 6 (CREStereo, IGEV, GREAT-IGEV, Selective-IGEV, RT-MONSTER++) | the CUDA kernel library imports torch at load; import it inside the CUDA runners |
+
+Per family, three more things are needed (the first is shared by a task):
+
+1. The task API accepts array runners (`Runner.arrays = "numpy"`, `to_rgb_batch(..., HOST)`, results converted by
+   `arrays.convert`). Done for depth and retrieval; detection, segmentation, pose, flow, stereo, matching, restoration,
+   multiview, ... still decode, batch and post-process with torch.
+2. The family's pre/post-processing in NumPy / MLX (PIL-exact resize exists in `mlx_resize` / `pil_resize`; box
+   decoding, NMS, mask paste, flow warps and padding do not).
+3. The network built from the conversion cache without the torch twin. RT-DETR / D-FINE (`_rtdetr_mlx.build(net)`) read
+   `layer.weight` from the folded torch modules; the builder has to read a stored name -> array table plus the config
+   instead.
+
+Torch tensors keep working as inputs: `to_rgb_batch` accepts them when `torch` is in `sys.modules` and never imports
+torch to check. First families to port: D-FINE / DEIM / RT-DETRv2 (the first-call cold rule), then the `libnet` split
+(29 refs for one change), the `mlx_wrap` and `cudnn_hacc` import fixes (14), then features DINOv2 (shared by many).
