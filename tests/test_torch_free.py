@@ -36,7 +36,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "pe-core-b16-224@1",
         "pe-spatial-t16-512@1",
     ),
-    "matting": ("u2net@1", "isnet@1"),
+    "matting": ("u2net@1", "isnet@1", "ben2@1", "birefnet@1", "inspyrenet@1"),
     "stereo": (
         "great-igev-kitti@1",
         "bridgedepth-sf@1",

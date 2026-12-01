@@ -32,15 +32,13 @@ from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_matting, mlx_rsu, mlx_swin_net
 from fastforks.shared.cspnext import mlx_net as csp
 
-from .net import ben2 as tnet
-
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     Layer = Callable[[mx.array], mx.array]
 
 LAYOUT = "ben2-v1"
-SOURCES = (Path(__file__), Path(tnet.__file__), Path(mlx_rsu.__file__), *mlx_swin_net.SOURCES)
+SOURCES = (Path(__file__), Path(__file__).parent / "net" / "ben2.py", Path(mlx_rsu.__file__), *mlx_swin_net.SOURCES)
 STRIP_BYTES = 64 << 20  # the full-size map of one output strip (activation dtype)
 IN_EPS = 1e-5  # nn.InstanceNorm2d's default
 LN_EPS = 1e-5  # nn.LayerNorm's default
@@ -156,7 +154,9 @@ class _Mclm:
 
     def __init__(self, m: Any, dtype: mx.Dtype) -> None:
         self.dtype, self.ratios = dtype, tuple(int(r) for r in m.pool_ratios)
-        self.feats = int(m.positional_encoding.num_pos_feats)
+        self.feats = (
+            int(m.norm1.weight.shape[0]) // 2
+        )  # `d_model // 2` (the encoding is a plain object: not in the skeleton)
         self.att = [_mha(a, dtype) for a in m.attention]
         self.ffn_g, self.ffn_l = _ffn(m.linear1, m.linear2, dtype), _ffn(m.linear3, m.linear4, dtype)
         self.norm1, self.norm2 = _ln(m.norm1, dtype), _ln(m.norm2, dtype)

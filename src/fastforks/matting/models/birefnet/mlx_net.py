@@ -30,15 +30,13 @@ from fastforks.kernels.graph_mlx import ops
 from fastforks.shared import mlx_rsu, mlx_swin_net
 from fastforks.shared.cspnext import mlx_net as csp
 
-from .net import birefnet as tnet
-
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     Layer = Callable[[mx.array], mx.array]
 
 LAYOUT = "birefnet-v1"
-SOURCES = (Path(__file__), Path(tnet.__file__), Path(mlx_rsu.__file__), *mlx_swin_net.SOURCES)
+SOURCES = (Path(__file__), Path(__file__).parent / "net" / "birefnet.py", Path(mlx_rsu.__file__), *mlx_swin_net.SOURCES)
 CHUNK_BYTES = 64 << 20  # the sampled columns of one deformable ASPP step
 STRIP = 256  # rows of the image branch per step
 

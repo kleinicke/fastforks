@@ -15,8 +15,7 @@ from __future__ import annotations
 
 import sys
 from contextlib import nullcontext
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar, Literal, cast
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -37,25 +36,11 @@ from fastforks.shared.swin_v1.fast import geometry_stamp
 from .net import InSPyReNet_SwinB
 from .net.modules.attention_module import SICA
 from .net.modules.layers import Conv2d
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.matting._runner import Context
     from fastforks.shared.swin_v1.net.swin_v1 import BasicLayer
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]`, variant `params` and model options.
-
-    Attributes:
-        size: Network input side (square; transparent-background's `base_size`).
-        cuda_graph_policy: CUDA graph capture for repeated network inputs.
-        cuda_graph_on_linux: Whether auto captures on Linux for this variant.
-    """
-
-    size: int
-    cuda_graph_policy: Literal["auto", "on", "off"]
-    cuda_graph_on_linux: bool
 
 
 def _sica(
@@ -329,52 +314,9 @@ def _cpu_net(ctx: Context) -> torch.nn.Module:
     return net.eval()
 
 
-class _MlxPortable(Runner):
-    """Apple MLX: the network written in MLX operations (`mlx_net`), the pre- and post-processing on MLX too."""
-
-    Params = Params
-    module = Runner.module  # the MLX network is not exportable
-    batch = 1  # as the graph port's
-    dtypes = ("float32", "float16")
-    CACHE_MB: ClassVar[dict[str, int]] = {}  # the buffer cache this mode asks for, by variant ('*': all)
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        super().__init__(ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda n: mlx_net.network(n, ctx.dtype),
-            real=lambda: _cpu_net(ctx),
-            skeleton=lambda: _skeleton(ctx.params),
-            sources=mlx_net.SOURCES,
-        )
-        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
-            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
-
-            request_cache(self, mb)
-
-    def __call__(self, image: torch.Tensor, trimap: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
-        """Alpha `[B, H, W]` of `[B, 3, H, W]` RGB in `[0, 1]`."""
-        from fastforks._core.mlx import mx, to_mx, to_torch  # noqa: PLC0415 - imports mlx
-        from fastforks.shared import mlx_matting as mm  # noqa: PLC0415 - imports mlx
-
-        # `Portable.__call__` on the GPU: antialiased bilinear resize, normalise, net, sigmoid, min-max, resize back
-        x = to_mx(image.float())
-        s, (h, w) = self.ctx.params.size, x.shape[2:]
-        x = mm.normalise(mm.resize_aa(x, (s, s)), self.ctx.io).transpose(0, 2, 3, 1)
-        y = mx.concatenate([mx.sigmoid(self.mlx(x[i : i + 1])) for i in range(x.shape[0])]).transpose(0, 3, 1, 2)
-        return {"alpha": to_torch(mm.resize(mm.min_max(y, (1, 2, 3)), (h, w), align=True)[:, 0])}
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OneImage, attrs=(), methods=("_net",))}

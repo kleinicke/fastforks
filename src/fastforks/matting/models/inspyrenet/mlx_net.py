@@ -30,22 +30,25 @@ from fastforks._core.mlx import mx
 from fastforks.shared import mlx_rsu, mlx_swin_net
 from fastforks.shared.cspnext import mlx_net as csp
 
-from .net import _cv2
-from .net import inspyrenet as tnet
-from .net.modules import layers as tlayers
-
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     Layer = Callable[[mx.array], mx.array]
 
 LAYOUT = "inspyrenet-v1"
-SOURCES = (Path(__file__), Path(tnet.__file__), Path(tlayers.__file__), Path(mlx_rsu.__file__), *mlx_swin_net.SOURCES)
+SOURCES = (
+    Path(__file__),
+    Path(__file__).parent / "net" / "inspyrenet.py",
+    Path(__file__).parent / "net" / "modules" / "layers.py",
+    Path(mlx_rsu.__file__),
+    *mlx_swin_net.SOURCES,
+)
 STRIP_BYTES = 64 << 20  # the activations of one SICA strip (activation dtype), halo included
 HALO = 5  # rows the SICA output convs reach: two query 3 x 3, then `conv_out1`, `conv_out2`, `conv_out3`
 
 _np, _arr = mlx_swin_net.np64, mlx_swin_net.arr
-_GAUSS = [float(g) * 2 for g in _cv2.getGaussianKernel(7, 1)[:, 0]]  # ImagePyramid's kernel is outer(g, g) * 4
+_G = np.exp(-((np.arange(7) - 3.0) ** 2) / 2)  # `cv2.getGaussianKernel(7, 1)`, unnormalised
+_GAUSS = [float(g) * 2 for g in _G / _G.sum()]
 
 
 def _fold(m: Any) -> tuple[np.ndarray, np.ndarray]:
