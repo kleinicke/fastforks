@@ -228,6 +228,6 @@ deliberately left on torch: they interoperate with torch objects, so a torch-fre
 
 The tracking API takes array runners: `_queries` validates on NumPy, `_frame` leaves host frames alone on `HOST`, the
 runner gets NumPy queries. `tracking/models/tapir/mlx.py` is the torch-free runner (conversion through
-`ctx.state_arrays`); TAPNext follows (`mlx.py`, `params.py`; the JAX/Lightning conversion imports torch on a cache miss only). The
-exported-graph ports stay as GRAPH_RUNNERS diagnostics; CoTracker, LocoTrack, Track-On and AllTracker follow the same way (`mlx.py`, `params.py`); their hand-written networks
-(`mlx_net.py`) can follow the same way.
+`ctx.state_arrays`). TAPNext, LocoTrack, CoTracker, Track-On and AllTracker follow the same way (`mlx.py`,
+`params.py`; TAPNext's JAX/Lightning conversion imports torch on a cache miss only). The exported-graph ports stay as
+GRAPH_RUNNERS diagnostics.
