@@ -10,7 +10,8 @@ What is prepared once, at conversion (exact in real arithmetic, done in float64,
 - The cls token merged with its position; all linear weights stored transposed (`[in, out]`).
 
 Per grid size (cached): the position table, interpolated in float32 with the torch runners' filters
-(`mlx_vit.dinov2_table` on `mlx_resize`, no torch), with the patch embedding's bias added, so the embedding is `patches @ W + table`.
+(`mlx_vit.dinov2_table` on `mlx_resize`, no torch), with the patch embedding's bias added, so the embedding is
+`patches @ W + table`.
 
 float16: weights and activations fp16; the position table is built in fp32; LayerNorm statistics are fp32 inside
 `mx.fast.layer_norm`'s kernel and the attention's softmax accumulates in fp32 inside MLX's fused attention; the
