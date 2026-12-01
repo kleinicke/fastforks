@@ -26,7 +26,7 @@ from fastforks._core.mlx import mx
 from fastforks.kernels.conv_mlx import ops as conv_mlx
 from fastforks.kernels.graph_mlx.ops import depthwise
 from fastforks.shared import mlx_vit
-from fastforks.shared.mlx_graph import _mlx_winograd
+from fastforks.shared.mlx_convcore import _mlx_winograd
 from fastforks.shared.mlx_vit import dinov2_layers, dinov2_params, dinov2_table
 
 if TYPE_CHECKING:
@@ -34,7 +34,17 @@ if TYPE_CHECKING:
 
     from .net.dedode import Descriptor, Detector
 
-__all__ = ["SOURCES", "MlxDescriptor", "MlxDetector", "cast", "fp32_names", "prepare", "resize"]
+__all__ = [
+    "SOURCES",
+    "MlxDescriptor",
+    "MlxDetector",
+    "cast",
+    "dual_softmax_match",
+    "fp32_names",
+    "prepare",
+    "resize",
+    "sample_keypoints",
+]
 
 SOURCES = (Path(__file__), Path(mlx_vit.__file__))
 WINO_M = 2  # F(2,3): the float16 detector logits pick the keypoints; F(4,3) costs recall
@@ -402,3 +412,50 @@ class MlxDescriptor:
         resized = ((1 - fy) * upper + fy * lower).astype(prior.dtype)
         values = (delta + resized).astype(mx.float32)
         return (values * weights[..., None]).sum(axis=0)
+
+
+def _linspace(n: int) -> np.ndarray:
+    """`torch.linspace(-1 + 1 / n, 1 - 1 / n, n)`: the normalised pixel centres (float32)."""
+    return np.linspace(-1 + 1 / n, 1 - 1 / n, n).astype(np.float32)
+
+
+def sample_keypoints(logits: mx.array, k: int) -> tuple[mx.array, mx.array]:
+    """Upstream `detect` (`net.dedode.sample_keypoints`): float32 logits `[H, W]` -> normalised keypoints `[k, 2]`.
+
+    The softmax over all pixels reweighted by the inverse square root of the local density (51-tap Gaussian along
+    both axes), the `k` best pixels (best first). Also their scores `[k]`.
+    """
+    h, w = logits.shape
+    score = mx.softmax(logits.reshape(-1)).reshape(1, h, w, 1)
+    taps = mx.array(np.exp(-(np.linspace(-2, 2, 51, dtype=np.float32) ** 2)))
+    density = mx.conv2d((score + 1e-6) * 10000, taps.reshape(1, 1, 51, 1), padding=(0, 25))
+    density = mx.conv2d(density, taps.reshape(1, 51, 1, 1), padding=(25, 0))
+    flat = (score * (density + 1e-8) ** -0.5).reshape(-1)
+    k = min(k, h * w)
+    top = mx.argpartition(-flat, k - 1)[:k]
+    inds = top[mx.argsort(-flat[top])]  # `torch.topk`'s order: best first
+    xs, ys = mx.array(_linspace(w)), mx.array(_linspace(h))
+    return mx.stack([xs[inds % w], ys[inds // w]], axis=-1), flat[inds]
+
+
+def dual_softmax_match(
+    desc_a: mx.array, desc_b: mx.array, inv_temp: float, threshold: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Upstream `DualSoftMaxMatcher.match(normalize=True)`: mutual maxima of the dual softmax above `threshold`.
+
+    The two softmaxes are one expression of log-sum-exps, so no `[N, M]` matrix beyond the correlation and the
+    probabilities is made; mutual maxima are read from the row and column arg-maxima (ties keep the first). Returns
+    the index pairs `[K, 2]` (row-major order) and their probability `[K]` as NumPy.
+    """
+    a = desc_a / mx.linalg.norm(desc_a, axis=-1, keepdims=True)
+    b = desc_b / mx.linalg.norm(desc_b, axis=-1, keepdims=True)
+    corr = (a @ b.T) * inv_temp
+    p = mx.exp(2 * corr - mx.logsumexp(corr, axis=0, keepdims=True) - mx.logsumexp(corr, axis=1, keepdims=True))
+    best_col, best_row = mx.argmax(p, axis=1), mx.argmax(p, axis=0)
+    rows = mx.arange(p.shape[0])
+    score = mx.take_along_axis(p, best_col[:, None], axis=1)[:, 0]
+    keep = (best_row[best_col] == rows) & (score > threshold)
+    mx.eval(keep, best_col, score)
+    idx = np.flatnonzero(np.array(keep))
+    cols = np.array(best_col)[idx]
+    return np.stack([idx, cols], axis=-1).astype(np.int64), np.array(score)[idx]
