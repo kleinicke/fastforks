@@ -183,6 +183,9 @@ torch-free, `model.py` keeps the torch runners). FlexGlue joins ALIKED (`shared/
 `shared/mlx_flow` uses `mlx_convcore` instead of `mlx_graph`, so every user of it (lightglue, mvsanywhere, ...)
 imports no torch from there.
 
-Not done: `lightglue` (aliked / disk extractors still build torch modules), pose (`mediapipe_face` / `hand` and the
+`lightglue` (ALIKED and DISK extractors) is done too: `lightglue/mlx.py` is an array runner, and the extractor and
+glue weights come from one recorded build.
+
+Not done: pose (`mediapipe_face` / `hand` and the
 rest: the pose API has no array path, the pipeline's grid-sample warp, NMS and projection are torch, and
 `shared/tflite` imports torch to parse the bundle), the dense `match_pairs` helpers, and every first converting load.
