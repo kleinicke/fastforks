@@ -103,7 +103,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "mediapipe-face-landmarker@1",
         "mediapipe-hand-landmarker@1",
     ),
-    "tracking": ("tapir@1", "bootstapir@1", "tapnext@1"),
+    "tracking": ("tapir@1", "bootstapir@1", "tapnext@1", "locotrack-b@1"),
     "flow": (
         "raft-small@1",
         "raft-large@1",

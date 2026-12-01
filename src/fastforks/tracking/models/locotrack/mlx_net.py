@@ -29,7 +29,6 @@ from fastforks.shared import mlx_resize
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    import torch
 
 LAYOUT = "locotrack-v1"
 SOURCES = (Path(__file__),)
@@ -66,14 +65,14 @@ def fp32(k: str) -> bool:
 class _Converter:
     """The checkpoint's tensors in float64 numpy, each read once; `put` stores float32 arrays."""
 
-    def __init__(self, state: Mapping[str, torch.Tensor]) -> None:
+    def __init__(self, state: Mapping[str, np.ndarray]) -> None:
         self.state = state
         self.used: set[str] = set()
         self.out: dict[str, mx.array] = {}
 
     def take(self, k: str) -> np.ndarray:
         self.used.add(k)
-        return self.state[k].double().numpy()
+        return np.asarray(self.state[k], np.float64)
 
     def put(self, k: str, a: np.ndarray) -> None:
         self.out[k] = mx.array(np.ascontiguousarray(a, dtype=np.float32))
@@ -135,7 +134,7 @@ class _Converter:
             self.linear(f"{o}.down", f"{b}.dense.2")
 
 
-def prepare(state: Mapping[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: Mapping[str, np.ndarray]) -> dict[str, mx.array]:
     """The checkpoint (torch tensors) -> float32 arrays: convolutions OHWI, linear weights `[in, out]`, fused q/k/v."""
     c = _Converter(state)
     dim = state["torch_pips_mixer.input_proj.weight"].shape[0]
