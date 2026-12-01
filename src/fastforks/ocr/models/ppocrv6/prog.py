@@ -67,7 +67,7 @@ class Arr:
         """The element count."""
         return self.a.size
 
-    def __array__(self, dtype: Any = None, copy: Any = None) -> np.ndarray:
+    def __array__(self, dtype: Any = None, copy: Any = None) -> np.ndarray:  # noqa: D105
         return self.a if dtype is None else self.a.astype(dtype)
 
 
