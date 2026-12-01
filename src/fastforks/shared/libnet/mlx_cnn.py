@@ -14,7 +14,7 @@ import numpy as np
 from fastforks._core.mlx import mx, to_mx, to_torch
 from fastforks.shared import mlx_port
 from fastforks.shared.mlx_convcore import conv1x1, conv1x1_ok
-from fastforks.shared.mlx_skeleton import Node, class_name, fuse_conv_bn, is_a
+from fastforks.shared.mlx_skeleton import Seq, class_name, fuse_conv_bn, is_a
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -529,7 +529,7 @@ def _classic_block(layer: Any, dtype: mx.Dtype) -> Callable:
 def _classic(net: Any, family: str, dtype: mx.Dtype) -> Callable:
     if family == "shufflenetv2":
         trunk = _classic_op(
-            Node({"_mro": ["Sequential"]}, [net.conv1, net.maxpool, net.stage2, net.stage3, net.stage4, net.conv5]),
+            Seq({"_mro": ["Sequential"]}, [net.conv1, net.maxpool, net.stage2, net.stage3, net.stage4, net.conv5]),
             dtype,
         )
         return _chain(trunk, _mean_spatial, _linear(net.fc, dtype))
