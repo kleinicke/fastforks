@@ -76,6 +76,8 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "recover-cx@1",
         "recover-rn@1",
         "memflow@1",
+        "sea-raft-s@1",
+        "sea-raft-m-spring@1",
     ),
     "matting": ("u2net@1", "isnet@1", "ben2@1", "birefnet@1", "inspyrenet@1", "vitmatte-s@1"),
     "stereo": (

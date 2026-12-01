@@ -18,26 +18,36 @@ exported graph: the export and its translation were most of the first call (sea-
 from __future__ import annotations
 
 import math
+from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
+from fastforks.shared import mlx_port
+from fastforks.shared.mlx_skeleton import Shape
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     _Layer = Callable[[mx.array], mx.array]
 
-__all__ = ["MlxSEARAFT"]
+__all__ = ["LAYOUT", "SOURCES", "MlxSEARAFT"]
+
+LAYOUT = "sea-raft-v1"  # bump on any change of the converted arrays (names, shapes, folds)
+SOURCES = (Path(__file__),)
 
 FACTOR = 8
 ONE = (1, 1)
 F32_CONV = 128  # float16 3 x 3 convs of this width in and out compute in float32
 
 
-def _np(t: Any) -> np.ndarray:  # noqa: ANN401 - a torch tensor
+def _np(t: Any) -> np.ndarray:  # noqa: ANN401 - a torch tensor or its skeleton
+    """The values of `t` (float64); zeros of its shape for the skeleton (a cache hit reads the shapes only)."""
+    if isinstance(t, Shape):
+        return np.zeros(t.shape, np.float64)
     return t.detach().float().numpy().astype(np.float64)
 
 
@@ -94,7 +104,12 @@ class MlxSEARAFT:
         self._step = mx.compile(self._iteration)
 
     def _a(self, a: np.ndarray, dtype: mx.Dtype | None = None) -> mx.array:
-        return mx.array(np.ascontiguousarray(a, dtype=np.float32)).astype(dtype or self.dtype)
+        dt = dtype or self.dtype
+        return mlx_port.tensor(
+            SimpleNamespace(shape=tuple(a.shape)),
+            dt,
+            lambda: mx.array(np.ascontiguousarray(a, dtype=np.float32)).astype(dt),
+        )
 
     def _conv(self, conv: Any) -> tuple[mx.array, mx.array]:  # noqa: ANN401 - a `Conv2d`
         return self._a(_ohwi(conv)), self._a(_np(conv.bias))
