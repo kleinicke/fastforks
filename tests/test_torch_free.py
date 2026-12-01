@@ -63,7 +63,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "mediapipe-face-landmarker@1",
         "mediapipe-hand-landmarker@1",
     ),
-    "flow": ("raft-small@1", "raft-large@1"),
+    "flow": ("raft-small@1", "raft-large@1", "flowformer-small-chairs@1", "flowseek-t@1", "megaflow@1", "waft-a1@1"),
     "matting": ("u2net@1", "isnet@1", "ben2@1", "birefnet@1", "inspyrenet@1", "vitmatte-s@1"),
     "stereo": (
         "great-igev-kitti@1",

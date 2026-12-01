@@ -14,7 +14,7 @@ import numpy as np
 from fastforks.flow._runner import Runner
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
     from typing import Any
 
     from fastforks.flow._runner import Context
@@ -54,6 +54,21 @@ class MlxFlow(Runner):
 
             request_cache(self, cache)
         self.net = self.build(ctx)
+
+    @staticmethod
+    def from_state(ctx: Context, mlx_net: Any, make: Callable[[Any], Any]) -> Any:  # noqa: ANN401 - a module, a network
+        """`make(state_dict)` through the conversion cache (a miss reads the checkpoint, else only its header)."""
+        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
+
+        path = ctx.weights()[0]
+        return mlx_port.recorded(
+            ctx,
+            mlx_net.LAYOUT,
+            make,
+            real=lambda: twin_context(ctx).state_dict(),
+            skeleton=lambda: mlx_port.header_skeleton(path),
+            sources=mlx_net.SOURCES,
+        )
 
     def build(self, ctx: Context) -> Any:  # noqa: ANN401 - the family's MLX network
         """The MLX network `net(image1, image2)` of `[1, 3, H, W]` `mx.array`s -> the flow `[1, 2, H, W]`."""

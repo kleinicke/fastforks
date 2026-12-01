@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, ClassVar, cast
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -20,9 +20,9 @@ from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.cuda_softmax import softmax_rows_
 from fastforks.shared.instance_norm import RELU, instance_norm, is_in_resblock, resblock_forward
 
-if TYPE_CHECKING:
-    from collections.abc import KeysView
+from .params import Params
 
+if TYPE_CHECKING:
     from fastforks.flow._runner import Context
 
     from .net.FlowFormer.LatentCostFormer.attention import BroadMultiHeadAttention, MultiHeadAttention
@@ -39,52 +39,6 @@ GMA_CUDA_MATRIX_BYTES = 512 << 20
 GMA_MATRIX_BYTES = 1 << 30  # fixed: MLX GMA matrix cutoff, with float32 scores
 _ENCODER_PIXELS = 512 << 10  # fixed: split large feature batches before their full-resolution activation peak
 _ENCODER_BATCH = 2  # fixed: the two feature images at the measured working-set size
-
-
-@dataclass(frozen=True)
-class Params:
-    """The released Small architecture and refinement iteration count."""
-
-    library: str
-    pe: str
-    dropout: float
-    encoder_latent_dim: int
-    query_latent_dim: int
-    cost_latent_input_dim: int
-    cost_latent_token_num: int
-    cost_latent_dim: int
-    arc_type: str
-    cost_heads_num: int
-    pretrain: bool
-    context_concat: bool
-    encoder_depth: int
-    feat_cross_attn: bool
-    patch_size: int
-    patch_embed: str
-    no_pe: bool
-    gma: str
-    kernel_size: int
-    rm_res: bool
-    vert_c_dim: int
-    cost_encoder_res: bool
-    cnet: str
-    fnet: str
-    no_sc: bool
-    only_global: bool
-    add_flow_token: bool
-    use_mlp: bool
-    vertical_conv: bool
-    iters: int
-    cuda_graphs: bool = True
-
-    @property
-    def decoder_depth(self) -> int:
-        """Upstream's name for refinement iterations."""
-        return self.iters
-
-    def keys(self) -> KeysView[str]:
-        """Configuration field names for upstream's augmentation-presence check."""
-        return vars(self).keys()
 
 
 def _forward(net: torch.nn.Module, image1: torch.Tensor, image2: torch.Tensor, *, fp16: bool) -> torch.Tensor:
@@ -633,49 +587,9 @@ class _Mlx(Portable):
         _defer_volume(self.net)
 
 
-class _MlxPortable(Runner):
-    """Apple MLX: the network written in MLX operations (`mlx_net`) from the checkpoint's tensors, one pair per call."""
-
-    batch = 1  # one pair per call (`mlx_net`)
-    dtypes = ("float32", "float16")
-    Params = Params
-    module = Runner.module  # the MLX network is not exportable
-    CACHE_MB: ClassVar[dict[str, int]] = {"*": 128}  # the buffer cache this mode asks for, by variant ('*': all)
-    # The e2e footprint carries it: 128 / 256 / 512 / 1024 MB gave 1887 / 2011 / 2288 / 2780 MB float16 and 2175 /
-    # 2228 / 2584 / 3065 float32, warm within 1.5 % (the graph port 1889 / 1966; 1080 x 1920, M1 Pro)
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        super().__init__(ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        iters, path = ctx.params.iters, ctx.weights()[0]
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda sd: mlx_net.MlxFlowFormer(sd, ctx.dtype, iters),
-            real=ctx.state_dict,
-            skeleton=lambda: mlx_port.header_skeleton(path),
-            sources=mlx_net.SOURCES,
-        )
-        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
-            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
-
-            request_cache(self, mb)
-
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Flow of a padded pair."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {"flow": to_torch(self.mlx(to_mx(image1.float()), to_mx(image2.float())))}
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Mlx)}
