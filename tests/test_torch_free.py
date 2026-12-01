@@ -204,6 +204,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "resnet18.tv_in1k@1",
         "wd-vit-tagger-v3@1",
         "wd-convnext-tagger-v3@1",
+        "inception_v3.tv_in1k@1",
         "fastvit_t8.apple_dist_in1k@1",
         "fastvit_sa24.apple_dist_in1k@1",
         "convnext_tiny.fb_in1k@1",
