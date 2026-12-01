@@ -551,6 +551,52 @@ def _classic_block(layer: Any, dtype: mx.Dtype) -> Callable:
     return _activation(layer)
 
 
+def _wino_relu_conv(conv: nn.Conv2d, dtype: mx.Dtype) -> Callable:
+    """A dense 3x3 conv + ReLU: the Winograd kernels where they beat `mx.conv2d` (`conv_mlx.supported`), else MLX's."""
+    from fastforks.kernels.conv_mlx import ops  # noqa: PLC0415 - Metal only
+
+    weight = _mx(conv.weight.detach().permute(0, 2, 3, 1), dtype)
+    bias = _mx(conv.bias.detach(), dtype) if conv.bias is not None else mx.zeros((conv.out_channels,), dtype)
+    mx.eval(weight, bias)
+    plain = _conv(conv, None, dtype)
+    tiles: dict[int, mx.array] = {}
+
+    def apply(x: mx.array) -> mx.array:
+        if not ops.supported(tuple(x.shape), weight.shape[0]):
+            return mx.maximum(plain(x), 0)
+        m = 2 if x.shape[1] * x.shape[2] <= 16 * 16 else 4
+        if m not in tiles:
+            tiles[m] = ops.weights(weight, m, dtype)
+        return ops.conv3x3(x, tiles[m], bias, m=m, act=1)
+
+    return apply
+
+
+def _vgg_features(features: Any, dtype: mx.Dtype) -> Callable:
+    """`_classic_op` of the VGG trunk with each 3x3 conv + ReLU pair as one `_wino_relu_conv`."""
+    layers = list(features)
+    ops: list[Callable] = []
+    i = 0
+    while i < len(layers):
+        layer = layers[i]
+        nxt = layers[i + 1] if i + 1 < len(layers) else None
+        if (
+            is_a(layer, "Conv2d")
+            and nxt is not None
+            and is_a(nxt, "ReLU")
+            and tuple(layer.kernel_size) == (3, 3)
+            and tuple(layer.stride) == (1, 1)
+            and tuple(layer.padding) == (1, 1)
+            and layer.groups == 1
+        ):
+            ops.append(_wino_relu_conv(layer, dtype))
+            i += 2
+        else:
+            ops.append(_classic_op(layer, dtype))
+            i += 1
+    return _chain(*ops)
+
+
 def _classic(net: Any, family: str, dtype: mx.Dtype) -> Callable:
     if family == "shufflenetv2":
         trunk = _classic_op(
@@ -558,7 +604,7 @@ def _classic(net: Any, family: str, dtype: mx.Dtype) -> Callable:
             dtype,
         )
         return _chain(trunk, _mean_spatial, _linear(net.fc, dtype))
-    trunk = _classic_op(net.features, dtype)
+    trunk = _vgg_features(net.features, dtype) if family == "vgg" else _classic_op(net.features, dtype)
     if family == "densenet":
         return _chain(trunk, lambda x: mx.maximum(x, 0), _mean_spatial, _linear(net.classifier, dtype))
     if family == "squeezenet":
