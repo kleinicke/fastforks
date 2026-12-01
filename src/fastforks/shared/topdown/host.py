@@ -107,14 +107,23 @@ def blur(hm: np.ndarray, sigma: float, radius: int) -> np.ndarray:
     return hm.astype(np.float32)
 
 
-def dark(hm: np.ndarray, sigma: float, radius: int, clip: tuple[float, float]) -> tuple[np.ndarray, np.ndarray]:
-    """(heatmap coordinates `[P, K, 2]` x, y after DARK, scores `[P, K]`) of float32 heatmaps `[P, K, h, w]`."""
+def dark(
+    hm: np.ndarray,
+    sigma: float,
+    radius: int,
+    clip: tuple[float, float],
+    blurred: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """(heatmap coordinates `[P, K, 2]` x, y after DARK, scores `[P, K]`) of float32 heatmaps `[P, K, h, w]`.
+
+    `blurred` is `blur(hm, sigma, radius)` when the caller computed it elsewhere (the MLX runner, on the GPU).
+    """
     w = hm.shape[-1]
     flat = hm.reshape(*hm.shape[:2], -1)
     idx = flat.argmax(-1)
     score = np.take_along_axis(flat, idx[..., None], -1)[..., 0]
     xi, yi = idx % w, idx // w
-    lg = np.log(blur(hm, sigma, radius).clip(*clip))
+    lg = np.log((blur(hm, sigma, radius) if blurred is None else blurred).clip(*clip))
     lg = np.pad(lg, ((0, 0), (0, 0), (1, 1), (1, 1)), mode="edge").reshape(*hm.shape[:2], -1)
     wp = w + 2
     c = (xi + 1) + (yi + 1) * wp

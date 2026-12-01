@@ -34,6 +34,51 @@ def crop_boxes(boxes: np.ndarray, height: int, width: int) -> tuple[np.ndarray, 
     return centre.astype(np.float32), (size * PADDING).astype(np.float32)
 
 
+def unbiased_crop_mlx(image: np.ndarray, centre: np.ndarray, size: np.ndarray, height: int, width: int) -> np.ndarray:
+    """`topdown.unbiased_crop` with the four-tap gather on the GPU (NumPy fancy indexing: 23 ms for eight people)."""
+    from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
+
+    ih, iw = image.shape[-2:]
+    ramp = np.arange(width, dtype=np.float32) / (width - 1)
+    x = (centre[:, 0, None] - size[:, 0, None] * 0.5 + ramp * size[:, 0, None]).astype(np.float32)
+    ramp = np.arange(height, dtype=np.float32) / (height - 1)
+    y = (centre[:, 1, None] - size[:, 1, None] * 0.5 + ramp * size[:, 1, None]).astype(np.float32)
+    inside = ((x >= 0) & (x <= iw - 1))[:, None, :] & ((y >= 0) & (y <= ih - 1))[:, :, None]
+    x, y = x.clip(0, iw - 1), y.clip(0, ih - 1)
+    x0, y0 = np.floor(x), np.floor(y)
+    fx, fy = x - x0, y - y0
+    x1, y1 = np.minimum(x0 + 1, iw - 1), np.minimum(y0 + 1, ih - 1)
+    pixels = mx.array(np.ascontiguousarray(image[0], np.float32).reshape(3, -1))
+    out = None
+    for yy, ty in ((y0, 1 - fy), (y1, fy)):
+        row = yy.astype(np.int32)[:, :, None] * iw
+        for xx, tx in ((x0, 1 - fx), (x1, fx)):
+            idx = mx.array(row + xx.astype(np.int32)[:, None, :])
+            wgt = mx.array(ty[:, :, None] * tx[:, None, :])
+            term = pixels[:, idx] * wgt
+            out = term if out is None else out + term
+    out = out.transpose(1, 0, 2, 3) * mx.array(inside[:, None])
+    return np.array(out, copy=False)
+
+
+def blur_mlx(hm: np.ndarray, sigma: float, radius: int) -> np.ndarray:
+    """`topdown.blur` on the GPU: the separable Gaussian as `2 * radius + 1` shifted multiply-adds per axis."""
+    from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
+
+    t = np.arange(-radius, radius + 1, dtype=np.float32)
+    k = np.exp(-0.5 * (t / np.float32(sigma)) ** 2)
+    k = (k / k.sum()).astype(np.float32)
+    x = mx.array(np.ascontiguousarray(hm, np.float32))
+    for axis in (-1, -2):
+        n = hm.shape[axis]
+        i = np.arange(-radius, n + radius)
+        i = np.where(i < 0, -i - 1, np.where(i >= n, 2 * n - 1 - i, i))
+        x = mx.take(x, mx.array(i.astype(np.int32)), axis=axis)
+        parts = [float(k[j]) * mx.take(x, mx.arange(j, j + n), axis=axis) for j in range(2 * radius + 1)]
+        x = sum(parts[1:], parts[0])
+    return np.array(x, copy=False)
+
+
 class MlxPortable(HostTopDown):
     """Apple MLX: the network written in MLX operations (float32 or float16 trunk, float32 heatmaps)."""
 
@@ -82,14 +127,14 @@ class MlxPortable(HostTopDown):
         self, image: np.ndarray, centre: np.ndarray, size: np.ndarray
     ) -> np.ndarray:
         """Crops in [0, 1] at the network size."""
-        return topdown.unbiased_crop(image, centre, size, self.ctx.params.height, self.ctx.params.width)
+        return unbiased_crop_mlx(image, centre, size, self.ctx.params.height, self.ctx.params.width)
 
     def people(  # ty: ignore[invalid-method-override]
         self, crops: np.ndarray, centre: np.ndarray, size: np.ndarray
     ) -> dict[str, np.ndarray]:
         """DARK heatmap decoding, mapped back to the input."""
         hm = self.heatmaps(crops)
-        coords, score = topdown.dark(hm, SIGMA, RADIUS, CLIP)
+        coords, score = topdown.dark(hm, SIGMA, RADIUS, CLIP, blurred=blur_mlx(hm, SIGMA, RADIUS))
         h, w = hm.shape[-2:]
         scale = np.stack([size[:, 0] / (w - 1), size[:, 1] / (h - 1)], 1)
         kp = coords * scale[:, None] + (centre - size * 0.5)[:, None]
