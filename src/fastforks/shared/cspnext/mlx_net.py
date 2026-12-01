@@ -152,7 +152,7 @@ def folded(layer: Any, bn: Any) -> Any:
     `torch._dynamo`).
     """
     w, b = layer.weight, bn.bias
-    if not w.is_meta:
+    if not getattr(w, "is_meta", True):  # a `Shape` (the frozen skeleton) has no values
         s = bn.weight.detach().double() / (bn.running_var.detach().double() + bn.eps).sqrt()
         w = w.detach().double() * s[:, None, None, None]
         b0 = 0.0 if layer.bias is None else layer.bias.detach().double()

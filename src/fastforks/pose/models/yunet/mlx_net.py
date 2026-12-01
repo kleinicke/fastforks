@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from fastforks._core.mlx import mx
 from fastforks.shared.cspnext import mlx_net as csp
 
-from . import net as tnet
+from .params import LEVELS
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     Layer = Callable[[mx.array], mx.array]
 
 LAYOUT = "yunet-v1"
-SOURCES = (Path(__file__), Path(tnet.__file__), Path(csp.__file__))
+SOURCES = (Path(__file__), Path(__file__).with_name("net.py"), Path(csp.__file__))
 GRAPH = "portable"  # the translator's conv dispatch (`csp.conv`)
 
 
@@ -81,7 +81,7 @@ class Network:
         shared = (
             [csp.chain(*(unit(u, dt) for u in seq)) for seq in head.multi_level_share_convs]
             if head.multi_level_share_convs is not None
-            else [lambda x: x] * tnet.LEVELS
+            else [lambda x: x] * LEVELS
         )
         outs = [unit(u, dt) for u in head.heads]
 
