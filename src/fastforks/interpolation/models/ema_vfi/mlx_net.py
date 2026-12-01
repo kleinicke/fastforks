@@ -24,14 +24,12 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import metal_kernel, mx, to_mx, to_torch
+from fastforks._core.mlx import metal_kernel, mx
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc, depthwise, row_layer_norm
 from fastforks.shared.mlx_vit import gelu
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-    import torch
 
     Constants = Callable[[int, int, int], tuple[np.ndarray, np.ndarray | None]]
 
@@ -455,13 +453,15 @@ class Net:
         merged = warped[1] + mask * (warped[0] - warped[1])
         return mx.clip(merged + res, 0, 1)[..., ::-1].transpose(0, 3, 1, 2)
 
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> torch.Tensor:
-        """The frame at `timestep` of one padded RGB pair `[1, 3, H, W]` (float32, CPU), `[1, 3, H, W]` float32."""
+    def __call__(self, image1: np.ndarray, image2: np.ndarray, timestep: float) -> np.ndarray:
+        """The frame at `timestep` of one padded RGB pair `[1, 3, H, W]` (float32 arrays), `[1, 3, H, W]` float32."""
         t = mx.array([timestep], dtype=mx.float32)
-        a, b = to_mx(image1.float()), to_mx(image2.float())
+        a, b = mx.array(image1), mx.array(image2)
         out = self._compiled(a, b, t)
         if self.tta:  # upstream fast_TTA: the mean with the pair turned by 180 degrees
             mx.eval(out)
             turned = self._compiled(a[:, :, ::-1, ::-1], b[:, :, ::-1, ::-1], t)
             out = (out + turned[:, :, ::-1, ::-1]) / 2
-        return to_torch(out)
+        out = out.astype(mx.float32)
+        mx.eval(out)
+        return np.array(out)

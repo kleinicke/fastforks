@@ -20,14 +20,11 @@ The flows and the warps are float32, the features and convolutions the runner's 
 from __future__ import annotations
 
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import numpy as np
 
-from fastforks._core.mlx import metal_kernel, mx, to_mx, to_torch
-
-if TYPE_CHECKING:
-    import torch
+from fastforks._core.mlx import metal_kernel, mx
 
 __all__ = ["LAYOUT", "Net", "prepare"]
 
@@ -384,7 +381,9 @@ class Net:
         del feats[self.fusion_levels :], images[self.fusion_levels :]
         return mx.clip(self._fuse(images, feats, flows, t), 0, 1).transpose(0, 3, 1, 2)
 
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> torch.Tensor:
-        """The frame at `timestep` of padded frames `[B, 3, H, W]` (float32, CPU), `[B, 3, H, W]` float32."""
-        frames = [to_mx(im.float().permute(0, 2, 3, 1)) for im in (image1, image2)]
-        return to_torch(self._forward(*frames, timestep))
+    def __call__(self, image1: np.ndarray, image2: np.ndarray, timestep: float) -> np.ndarray:
+        """The frame at `timestep` of padded frames `[B, 3, H, W]` (float32 arrays), `[B, 3, H, W]` float32."""
+        frames = [mx.array(im).transpose(0, 2, 3, 1) for im in (image1, image2)]
+        out = self._forward(*frames, timestep).astype(mx.float32)
+        mx.eval(out)
+        return np.array(out)

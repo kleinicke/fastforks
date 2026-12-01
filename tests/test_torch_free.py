@@ -82,7 +82,16 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "sea-raft-s@1",
         "sea-raft-m-spring@1",
     ),
-    "interpolation": ("rife-4.25@1", "rife-4.26@1", "rife-4.25-lite@1"),
+    "interpolation": (
+        "rife-4.25@1",
+        "rife-4.26@1",
+        "rife-4.25-lite@1",
+        "film@1",
+        "ema-vfi@1",
+        "ema-vfi-small@1",
+        "ema-vfi-t@1",
+        "ema-vfi-small-t@1",
+    ),
     "segmentation": (
         "bisenet-face-parsing@1",
         "segformer-b0-ade20k@1",

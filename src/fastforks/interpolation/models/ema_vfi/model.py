@@ -14,7 +14,6 @@ features and convolutions run in the runner's dtype.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
@@ -31,11 +30,10 @@ from fastforks.shared.swin_sr import roll
 
 from .net import MotionFormer, MultiScaleFlow
 from .net.feature_extractor import window_partition, window_reverse
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-    import numpy as np
 
     from fastforks.interpolation._runner import Context
 
@@ -43,17 +41,6 @@ if TYPE_CHECKING:
     from .net.flow_estimation import Head
 
 Cache = dict[tuple[Any, ...], Any]
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    width: int  # config.init_model_config F
-    depths: tuple[int, ...]
-    window: int  # attention window of both transformer stages
-    tta: bool  # average with the pair rotated by 180 degrees (upstream fast_TTA)
-    cuda_graphs: bool  # kernels: replay the network from a CUDA graph
 
 
 def _config(p: Params) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -473,41 +460,4 @@ class Kernels(Portable):
             self.graphs.release()
 
 
-def _window_constants(window: int, h: int, w: int, shift: int) -> tuple[np.ndarray, np.ndarray | None]:
-    """`_constants` of one frame for `mlx_net`: the position windows `[nW, N, 2]` and the mask `[nW, N, N]` or None."""
-    win, sh = (window, window), (shift, shift)
-    gx = torch.linspace(-1.0, 1.0, w).view(1, 1, w).expand(1, h, w)
-    gy = torch.linspace(-1.0, 1.0, h).view(1, h, 1).expand(1, h, w)
-    cor = window_partition(_rolled(_padded(torch.stack((gx, gy), -1), win), sh, -1), win)
-    mask = _mask(h, w, win, sh)
-    return cor.numpy(), None if mask is None else mask.numpy()
-
-
-class MlxPortable(Runner):
-    """Apple MLX (`device="mlx"`): the network in `mlx.core` operations and two Metal kernels (`mlx_net`).
-
-    float32, or float16 features and convolutions with the flow, the mask and the warps in float32 (as `Portable`).
-    `tta` runs its two passes one after the other.
-    """
-
-    Params = Params
-    batch = 1
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert or read the cached weights and build the MLX network."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import converted  # noqa: PLC0415 - needs the mlx extra
-
-        from . import mlx_net  # noqa: PLC0415
-
-        p = converted(ctx, mlx_net.LAYOUT, lambda: mlx_net.prepare(_loaded(ctx)), dtype=ctx.dtype, fp32=mlx_net.fp32)
-        params = ctx.params
-        constants = partial(_window_constants, params.window)
-        self.net = mlx_net.Net(p, params.depths, params.window, ctx.dtype, constants, tta=params.tta)
-
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> dict[str, torch.Tensor]:
-        """The frame at `timestep` of one padded pair."""
-        return {"frame": self.net(image1, image2, timestep)}
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}

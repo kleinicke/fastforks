@@ -13,7 +13,6 @@ convolutions in the runner's dtype.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 import torch
@@ -31,6 +30,7 @@ from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .net import Interpolator
 from .net.util import build_image_pyramid, flow_pyramid_synthesis
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -40,20 +40,6 @@ if TYPE_CHECKING:
     from .net.feature_extractor import FeatureExtractor
     from .net.fusion import Fusion
     from .net.pyramid_flow_estimator import FlowEstimator, PyramidFlowEstimator
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + `[options]`."""
-
-    pyramid_levels: int  # image pyramid depth
-    fusion_levels: int  # finest levels warped and fused
-    specialized_levels: int  # decoder levels with their own widths
-    sub_levels: int  # depth of the cascaded feature extractor's sub-trees
-    filters: int  # feature width of the finest level
-    flow_convs: tuple[int, ...]  # 3 x 3 convs of the flow predictors, finest first
-    flow_filters: tuple[int, ...]  # their widths
-    cuda_graphs: bool  # kernels: replay the network from a CUDA graph
 
 
 def _taps(flow: torch.Tensor, dtype: torch.dtype, *, other: bool) -> tuple[torch.Tensor, torch.Tensor]:
@@ -558,32 +544,6 @@ class Kernels(Portable):
         self.graphs.release()
 
 
-class MlxPortable(Runner):
-    """Apple MLX (`device="mlx"`): the network in `mlx.core` operations and two Metal kernels (`mlx_net`).
-
-    float32, or float16 features and convolutions with the flows and the warps in float32 (as `Portable`).
-    """
-
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert or read the cached weights and build the MLX network."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import converted  # noqa: PLC0415 - needs the mlx extra
-
-        from . import mlx_net  # noqa: PLC0415
-
-        p = converted(ctx, mlx_net.LAYOUT, lambda: mlx_net.prepare(_loaded(ctx)), dtype=ctx.dtype)
-        params = ctx.params
-        self.net = mlx_net.Net(
-            p, ctx.dtype, levels=params.pyramid_levels, fusion_levels=params.fusion_levels, sub_levels=params.sub_levels
-        )
-
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> dict[str, torch.Tensor]:
-        """The frame at `timestep` of a padded batch."""
-        return {"frame": self.net(image1, image2, timestep)}
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_run",))}
 """The graph translation of `Portable` (`FASTFORKS_MLX_GRAPH=1`, `tools/mlx_core_ab.py`)."""
