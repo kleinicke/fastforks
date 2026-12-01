@@ -21,7 +21,6 @@ embeddings (the first block's input).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -29,8 +28,9 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import CheckpointMismatchError
-from fastforks.features._runner import Runner
 from fastforks.shared.libnet import features, timm
+
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.features._runner import Context
@@ -40,23 +40,6 @@ _GRID = 128  # fixed: upstream position table side (cpe_max_size 2048 / 16)
 _LS_INIT = 1e-5  # fixed: upstream LayerScale init (B / L), overwritten by the checkpoint
 _PREFIX_KEY = "radio_model."
 _MODEL_KEY = "radio_model.model."
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` / variant `params` / `[options]`."""
-
-    library: str  # "timm": the network is timm's VisionTransformer
-    embed_dim: int
-    depth: int
-    num_heads: int
-    mlp_ratio: float  # MLP width / embed_dim (SO400M: 4304 / 1152)
-    summary_tokens: int  # prefix rows that are summary tokens, one per teacher (v3: 4, v4: 3); the rest are registers
-    layer_scale: bool  # B / L: LayerScale in the blocks
-    pos_align_corners: bool  # the position-table resampling's `align_corners` (B / H: true, L / g: false; upstream)
-    fp16_accumulate: bool  # portable: cuBLAS fp16 accumulation in the GEMMs (option)
-    fp32_accumulate: bool  # kernels: every GEMM through cuBLAS with fp32 accumulation (option)
-    stream: bool = False
 
 
 def _resample(pos: torch.Tensor, h: int, w: int, *, align_corners: bool) -> torch.Tensor:
@@ -184,26 +167,4 @@ class Kernels(_Radio, features.Kernels):
     """Our kernels through `fastforks._optimize` (fused fp16 GEMMs with bias / GELU / residual epilogues)."""
 
 
-class Mlx(Runner):
-    """C-RADIOv3 portable MLX feature extraction."""
-
-    Params = Params
-    batch = None
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the MLX block and patch weights from the same validated checkpoint (converted once, then cached)."""
-        super().__init__(ctx)
-        from .mlx_net import engine  # noqa: PLC0415 - optional MLX
-
-        self.engine = engine(ctx)
-        self.num_layers, self.hidden_size = ctx.params.depth, ctx.params.embed_dim
-        self.num_prefix_tokens = self.engine.prefix_tokens
-        self.num_register_tokens = self.num_prefix_tokens - ctx.params.summary_tokens
-        self.pooler_size = self.engine.summaries * self.hidden_size
-
-    def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
-        """Feature tokens, ordered teacher summaries and the requested intermediate layers."""
-        return self.engine(image, layers)
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": Mlx}
+RUNNERS = {"portable": Portable, "kernels": Kernels}

@@ -48,6 +48,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "dinov2-vitb14@1",
         "dinov2-vitb14-reg@1",
         "dinov3-vitb16@1",
+        "c-radio-v3-b@1",
         "tipsv2-b14@1",
         "clip-b16-openai@1",
         "siglip2-b16-256@1",
