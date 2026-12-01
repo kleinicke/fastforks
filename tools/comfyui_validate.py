@@ -320,7 +320,7 @@ def _sfm_folder() -> Path:
     if not folder.is_dir():
         folder.mkdir(parents=True)
         for f in sorted(GARDEN.glob("*.JPG"))[:10]:
-            (folder / f.name).symlink_to(f)
+            shutil.copy2(f, folder / f.name)
     return folder
 
 
@@ -329,7 +329,7 @@ def _tum_folder() -> str:
     if not folder.is_dir():
         folder.mkdir(parents=True)
         for f in sorted(TUM.glob("*.png"))[:TUM_FRAMES]:
-            (folder / f.name).symlink_to(f)
+            shutil.copy2(f, folder / f.name)
     return folder.name
 
 
@@ -525,14 +525,12 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0911, PLR0
         a, b = _garden(2, step=2)
         kw |= {"image1": _image(a), "image2": _image(b)}
     elif node == "Multiview":
-        kw |= {"images": _image(*_garden(4, step=3)), "filename_prefix": f"fastforks/scene_{case['model']}"}
+        views = 1 if case["model"] == "triposr" else 4  # triposr takes exactly one view
+        kw |= {"images": _image(*_garden(views, step=3)), "filename_prefix": f"fastforks/scene_{case['model']}"}
     elif node == "MultiviewMesh":
         kw |= {"images": _image(*_garden(4, step=3)), "filename_prefix": f"fastforks/mesh_{case['model']}"}
     elif node == "ImageTo3D":
-        from PIL import Image  # noqa: PLC0415
-
-        chair = np.asarray(Image.open(ROOT.parent / "repos" / "TripoSR" / "examples" / "chair.png").convert("RGBA"))
-        kw |= {"image": _image(chair), "size": 500.0, "unit": "mm", "filename_prefix": "fastforks/object"}
+        kw |= {"image": _image(_sk("coffee")), "size": 500.0, "unit": "mm", "filename_prefix": "fastforks/object"}
     elif node == "VideoScene":
         kw |= {"frames_folder": _tum_folder(), "filename_prefix": f"fastforks/video_{case['model']}"}
     elif node == "DepthCompletion":
@@ -577,7 +575,7 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0911, PLR0
         kw |= {"first": _image(a), "second": _image(b), "focal_px": 480.0, "save_ply": True}
         kw["filename_prefix"] = f"fastforks/two_photos_{case['model']}"
     elif node in {"MergePhotos", "Mosaic"}:  # overlapping garden photos (a smoke test of the aligner and the merge)
-        kw["images"] = _image(*_garden(4, step=2))
+        kw["images"] = _image(*_garden(4))
         kw["max_size"] = 800
     elif (
         node == "TrackCamera"
@@ -590,7 +588,7 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0911, PLR0
     elif node == "VolumeInteractive":
         kw |= {
             "volume_path": _linked(CT, "ct_s0013.nii.gz"),
-            "points": "80,256,256",
+            "points": "150,87,115",
             "filename_prefix": "fastforks/click",
         }
     else:
