@@ -11,7 +11,7 @@ element-wise work, which three Metal kernels take:
   maps `attn` and `attn2` are never stored.
 
 The few-channel 3x3 convolutions run on `conv_mlx.direct`, the one-channel transposed convolutions as phase
-multiply-adds (`mlx_graph._conv_transpose2d_phases`). Channels-last throughout.
+multiply-adds (`mlx_strips._conv_transpose2d_phases`). Channels-last throughout.
 """
 
 from __future__ import annotations
@@ -21,7 +21,8 @@ from typing import TYPE_CHECKING, Any
 from fastforks._core.mlx import metal_kernel, mx
 from fastforks.kernels.conv_mlx import ops as conv_ops
 from fastforks.shared.mlx_conv import swin
-from fastforks.shared.mlx_graph import _conv_transpose2d_phases, conv1x1, conv1x1_ok
+from fastforks.shared.mlx_convcore import conv1x1, conv1x1_ok
+from fastforks.shared.mlx_strips import _conv_transpose2d_phases
 
 if TYPE_CHECKING:
     from .net.ted import TED

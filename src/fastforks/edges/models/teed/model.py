@@ -10,7 +10,6 @@ resized to the input size (bilinear).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -22,23 +21,10 @@ from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.teed import TED, edge_map
 from fastforks.shared.teed.net.Xsmish import Smish
 
+from .params import Params
+
 if TYPE_CHECKING:
     from fastforks.edges._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + `[options]`.
-
-    Attributes:
-        short_side: The short side of the network input (controlnet_aux detect resolution; rounded to a multiple of 64).
-        safe_steps: Quantization steps of the map (controlnet_aux `safe_step`); 0 = the soft map.
-        cuda_graphs: Kernels replays a CUDA graph for small repeated shapes.
-    """
-
-    short_side: int
-    safe_steps: int
-    cuda_graphs: bool = True
 
 
 class Portable(Runner):
@@ -106,56 +92,11 @@ class Kernels(Portable):
 
 
 class _OneImage(Portable):
-    """Portable for the MLX port: one image per call, as before batching (not measured on Apple GPUs)."""
+    """Portable for the exported-graph MLX port: one image per call, as before batching."""
 
     batch = 1
 
 
-class _MlxPortable(_OneImage):
-    """Apple MLX: the network written in MLX operations and Metal kernels (`mlx_net`); one image per call."""
-
-    module = Runner.module  # the MLX network is not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        Runner.__init__(self, ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        def real() -> TED:
-            net = TED()
-            net.load_state_dict(ctx.state_dict())
-            return net.eval()
-
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda net: mlx_net.network(net, ctx.dtype),
-            real=real,
-            skeleton=TED,
-            sources=mlx_net.SOURCES,
-        )
-        from fastforks._core.mlx import request_cache  # noqa: PLC0415 - imports mlx
-
-        request_cache(self, 128)  # end to end (1080x1920) 128 MB is as fast as more in fp16, 4 % off the best in fp32
-
-    def _edges(self, x: torch.Tensor) -> torch.Tensor:
-        """The edge map `[B, h, w]` at the detect size of `x` `[B, 3, h, w]` in 0..255."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-        from fastforks.shared.teed import mlx_net  # noqa: PLC0415 - imports mlx
-
-        edge = to_torch(mlx_net.edge_map(self.mlx(to_mx(x.permute(0, 2, 3, 1).float().contiguous()))))
-        if self.ctx.params.safe_steps:
-            edge = safe_step(edge, self.ctx.params.safe_steps)
-        return edge
-
-
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
-    "kernels_mlx": _MlxPortable,
-}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaces
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OneImage), "kernels_mlx": mlx_wrap.port(_OneImage)}
