@@ -109,7 +109,7 @@ L 494 / 486 / 494; the same MLX engine, NumPy results are a zero-copy `np.asarra
 3. `recorded` ports built from the cached `config` alone (no meta-device torch skeleton).
 4. Task-side pre/post-processing in NumPy / MLX for the families above (resizes, padding, prompt encoding, box and
    mask post-processing, flow warps), with bit-exact kernels where torch's arithmetic must be matched.
-5. Packaging: torch as an extra on macOS (`fastforks[torch]`), a clear error naming the extra when a torch mode or a
+5. Packaging (started: a stand-in whose module is missing raises an `ImportError` that says so; torch is still a hard dependency): torch as an extra on macOS (`fastforks[torch]`), a clear error naming the extra when a torch mode or a
    non-ported family is loaded without it (never a silent fallback), and the guard tests run in an environment
    without torch installed.
 6. The graph runners stay torch-only until replaced by hand ports.

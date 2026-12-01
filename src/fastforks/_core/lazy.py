@@ -44,7 +44,16 @@ class _Lazy(types.ModuleType):
         if target is None:
             if name.startswith("__"):  # introspection (copy, pickle, doctest) on a stand-in never imported
                 raise AttributeError(name)
-            target = importlib.import_module(self.__name__)
+            try:
+                target = importlib.import_module(self.__name__)
+            except ModuleNotFoundError as e:
+                if e.name != self.__name__.partition(".")[0]:
+                    raise
+                msg = (
+                    f"{e.name!r} is not installed, and this model, device or first-time conversion needs it: "
+                    f"install PyTorch (`pip install {e.name}`), or run a ported MLX model from its conversion cache"
+                )
+                raise ImportError(msg, name=e.name) from e
             self.__dict__["_ff_target"] = target
         return getattr(target, name)
 
