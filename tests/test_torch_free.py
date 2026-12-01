@@ -53,6 +53,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "siglip2-b16-256@1",
         "pe-core-b16-224@1",
         "pe-spatial-t16-512@1",
+        "convnext_tiny.fb_in22k@1",
     ),
     "matching": (
         "loftr-indoor@1",
@@ -384,7 +385,7 @@ def test_mlx_without_torch(ref, tmp_path):
                 "mode": mode,
                 "dtype": dtype,
                 "options": opts,
-                "kwargs": {"size": 112, "layers": [0, 1]}
+                "kwargs": {"size": 112, "layers": [0, 1] if "hidden_states" in m.variant.outputs else []}
                 if task == "features"
                 else {"logits": True}
                 if task == "segmentation"

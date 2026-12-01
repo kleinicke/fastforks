@@ -395,21 +395,27 @@ def _pool_for(mode: str) -> Callable:
     return _mean_spatial
 
 
+def convnext_forward(net: Any, ctx: Context) -> Callable[[mx.array], tuple[mx.array, mx.array]]:
+    """The compiled ConvNeXt feature forward (patch tokens, normalised pooled embedding) of a headless timm net."""
+    dtype = getattr(mx, ctx.dtype)
+    trunk = _convnext_trunk(net, dtype)
+    norm, pool = _norm(net.head.norm, mx.float32), _pool_for(ctx.mode)
+
+    def forward(x: mx.array) -> tuple[mx.array, mx.array]:
+        grid = trunk(x)
+        tokens = grid.reshape(grid.shape[0], -1, grid.shape[-1])
+        return tokens, norm(pool(grid.astype(mx.float32)))
+
+    return mx.compile(forward)
+
+
 class ConvNextFeatures:
     """A ConvNeXt trunk returning row-major patch tokens and the normalised pooled embedding."""
 
     def __init__(self, net: Any, ctx: Context) -> None:
         """Convert the backbone weights after the caller has removed the classifier."""
         self.dtype = getattr(mx, ctx.dtype)
-        trunk = _convnext_trunk(net, self.dtype)
-        norm, pool = _norm(net.head.norm, mx.float32), _pool_for(ctx.mode)
-
-        def forward(x: mx.array) -> tuple[mx.array, mx.array]:
-            grid = trunk(x)
-            tokens = grid.reshape(grid.shape[0], -1, grid.shape[-1])
-            return tokens, norm(pool(grid.astype(mx.float32)))
-
-        self.forward = mx.compile(forward)
+        self.forward = convnext_forward(net, ctx)
 
     def __call__(self, image: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """NCHW normalised images to float32 tokens and pooled embeddings."""
