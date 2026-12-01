@@ -90,6 +90,8 @@ def tensor(t: Any, dtype: mx.Dtype, convert: Callable[[], mx.array]) -> mx.array
     key = _key(tape.taken)
     a = tape.replay.get(key)
     shape = tuple(int(n) for n in t.shape)
+    if a is not None and shape == () and tuple(a.shape) == (1,):
+        a = a.reshape(())  # the cache file stores a scalar as one element
     if a is None or tuple(a.shape) != shape or a.dtype != dtype:
         found = "nothing" if a is None else f"{tuple(a.shape)} {a.dtype}"
         msg = f"MLX port cache: array {key} is {found}, the builder wants {shape} {dtype} (bump the layout tag)"

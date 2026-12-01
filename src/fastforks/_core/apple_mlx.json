@@ -7636,6 +7636,52 @@
     ]
    }
   },
+  "mm-grounding-dino-base@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "mm-grounding-dino-tiny@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
   "mobile-sam@1": {
    "auto": [
     "portable",
