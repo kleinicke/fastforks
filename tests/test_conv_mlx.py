@@ -104,3 +104,22 @@ def test_winograd_32_output_channels(dtype, cin):
     y = ops.conv3x3(x.astype(dt), ops.weights(wt, 4, dt), b.astype(dt), m=4)
     err = np.abs(np.array(y.astype(mx.float32)) - ref).max() / np.abs(ref).max()
     assert err < (2e-2 if dtype == "float16" else 1e-4)
+
+
+@pytest.mark.parametrize(
+    ("h", "w", "cin", "cout", "d"),
+    [(40, 52, 16, 16, 1), (33, 47, 32, 32, 1), (50, 61, 32, 16, 2), (45, 29, 16, 32, 3), (7, 9, 24, 8, 4)],
+)
+def test_fused_winograd_matches_conv2d(h, w, cin, cout, d):
+    """`ops.wino` (odd sizes, dilations, bias, residual before a leaky ReLU) against `mx.conv2d` on fp16 data."""
+    mx.random.seed(5)
+    x = mx.random.normal((2, h, w, cin)).astype(mx.float16)
+    wt = (mx.random.normal((cout, 3, 3, cin)) * 0.1).astype(mx.float16)
+    b = mx.random.normal((cout,)).astype(mx.float16)
+    res = mx.random.normal((2, h, w, cout)).astype(mx.float16)
+    slope = mx.full((cout,), 0.2).astype(mx.float16)
+    assert ops.wino_supported(cin, cout, (3, 3), (1, 1), mx.float16)
+    y = ops.wino(x, ops.weights(wt, 2, mx.float16), b, d, act=2, slope=slope, residual=res)
+    ref = (mx.conv2d(x, wt, padding=d, dilation=d) + b + res).astype(mx.float32)
+    ref = mx.where(ref > 0, ref, ref * 0.2)
+    assert float(mx.abs(y.astype(mx.float32) - ref).max()) < 0.08 * max(1.0, float(mx.abs(ref).max()) / 4)

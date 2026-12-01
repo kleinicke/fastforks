@@ -62,8 +62,29 @@ def _direct(x: mx.array, c: tuple[mx.array, mx.array, int, int, int]) -> bool:
     )
 
 
+_WINO_U: dict[int, mx.array] = {}  # id of a kernel -> its Winograd-domain weights
+
+
+def _wino(x: mx.array, c: tuple[mx.array, mx.array, int, int, int]) -> mx.array | None:
+    """The Winograd-domain weights of `c` where the fused Winograd convolution takes it, else None."""
+    w, _, stride, padding, dilation = c
+    if (
+        stride != 1
+        or w.shape[1:3] != (3, 3)
+        or padding != dilation
+        or x.shape[1] * x.shape[2] < DIRECT_MIN_HW
+        or not conv_ops.wino_supported(w.shape[3], w.shape[0], (3, 3), (1, 1), x.dtype)
+    ):
+        return None
+    if id(w) not in _WINO_U:
+        _WINO_U[id(w)] = conv_ops.weights(w, 2, x.dtype)
+    return _WINO_U[id(w)]
+
+
 def conv2d(x: mx.array, c: tuple[mx.array, mx.array, int, int, int]) -> mx.array:
     """A 2-D convolution of `Weights.dilated` (NHWC), bias included."""
+    if (u := _wino(x, c)) is not None:
+        return conv_ops.wino(x, u, c[1], c[4])
     if _direct(x, c):
         w, b, stride, padding, _ = c
         return conv_ops.direct(x, w, b, (stride, stride), (padding, padding))
@@ -72,6 +93,9 @@ def conv2d(x: mx.array, c: tuple[mx.array, mx.array, int, int, int]) -> mx.array
 
 def conv_lrelu(x: mx.array, c: tuple[mx.array, mx.array, int, int, int], residual: mx.array | None = None) -> mx.array:
     """`lrelu(conv2d(x, c) + residual)`, both fused into the hand-written convolution where it takes `c`."""
+    if (u := _wino(x, c)) is not None:
+        slope = mx.full((u.shape[2],), SLOPE, dtype=x.dtype)
+        return conv_ops.wino(x, u, c[1], c[4], act=2, slope=slope, residual=residual)
     if _direct(x, c):
         w, b, stride, padding, _ = c
         slope = mx.full((w.shape[0],), SLOPE, dtype=x.dtype)

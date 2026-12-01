@@ -581,3 +581,151 @@ def direct(  # noqa: PLR0913
         output_shapes=[(n, oh, ow, co)],
         output_dtypes=[x.dtype],
     )[0]  # fmt: skip
+
+
+# Fused Winograd F(2,3) for the same narrow convs: one simdgroup handles 8 tiles of 2x2 outputs of one tile row, builds
+# their 16 transformed frequency matrices in threadgroup memory, multiplies each by the weights of its frequency on MMA
+# tiles and folds the products straight into 4 output fragments (the inverse transform is +-1 sums), so nothing
+# but the input and the output touches device memory. A dilation `D` is a plain conv on each of the D x D interleaved
+# sub-images.
+_WINO_SRC = """
+    constexpr int NB = CO / 8, KC = C / 8, CSV = C;
+    uint lane = thread_index_in_simdgroup, sgi = simdgroup_index_in_threadgroup;
+    uint tile0 = (threadgroup_position_in_grid.x * SGS + sgi) * 8;
+    uint ty = threadgroup_position_in_grid.y % TYS;
+    uint n = threadgroup_position_in_grid.y / TYS / D, ry = threadgroup_position_in_grid.y / TYS % D;
+    uint rx = threadgroup_position_in_grid.z;
+    if (tile0 >= TXS) return;
+    threadgroup T vs[SGS][16 * 8 * CSV];
+    threadgroup T* v = vs[sgi];
+    for (uint it = lane; it < 8 * (C / 4); it += 32) {
+        uint t = it / (C / 4), cp = it % (C / 4);
+        int tx = int(tile0 + t);
+        float4 d[4][4];
+        UR for (int a = 0; a < 4; ++a) UR for (int b = 0; b < 4; ++b) {
+            int Y = int(ry) + D * (2 * int(ty) - 1 + a), X = int(rx) + D * (2 * tx - 1 + b);
+            bool ok = Y >= 0 && Y < H && X >= 0 && X < W && tx < TXS;
+            d[a][b] = ok ? float4(*(const device vec<T, 4>*)(x + ((size_t(n) * H + Y) * W + X) * C + cp * 4))
+                         : float4(0);
+        }
+        float4 r[4][4];
+        UR for (int b = 0; b < 4; ++b) {
+            r[0][b] = d[0][b] - d[2][b];
+            r[1][b] = d[1][b] + d[2][b];
+            r[2][b] = d[2][b] - d[1][b];
+            r[3][b] = d[1][b] - d[3][b];
+        }
+        UR for (int a = 0; a < 4; ++a) {
+            float4 s[4] = {r[a][0] - r[a][2], r[a][1] + r[a][2], r[a][2] - r[a][1], r[a][1] - r[a][3]};
+            UR for (int b = 0; b < 4; ++b)
+                *(threadgroup vec<T, 4>*)(v + ((a * 4 + b) * 8 + t) * CSV + cp * 4) =
+                    vec<T, 4>(s[b] * (1.0f / float(SC)));
+        }
+    }
+    simdgroup_barrier(mem_flags::mem_threadgroup);
+    simdgroup_float8x8 acc[4][NB];
+    UR for (int o = 0; o < 4; ++o) UR for (int j = 0; j < NB; ++j) acc[o][j] = simdgroup_float8x8(0.0f);
+    UR for (int f = 0; f < 16; ++f) {
+        simdgroup_matrix<T, 8, 8> am[KC];
+        UR for (int kc = 0; kc < KC; ++kc) simdgroup_load(am[kc], v + f * 8 * CSV + kc * 8, CSV);
+        UR for (int j = 0; j < NB; ++j) {
+            // each frequency's product is summed over the channels in MA (half or float), the 16 of them in float
+            simdgroup_matrix<MA, 8, 8> mf = simdgroup_matrix<MA, 8, 8>(MA(0));
+            UR for (int kc = 0; kc < KC; ++kc) {
+                simdgroup_matrix<T, 8, 8> bm;
+                simdgroup_load(bm, u + (size_t(f) * C + kc * 8) * CO + j * 8, CO);
+                simdgroup_multiply_accumulate(mf, am[kc], bm, mf);
+            }
+            UR for (int o = 0; o < 4; ++o) {
+                const float c = AT[(o / 2) * 4 + f / 4] * AT[(o % 2) * 4 + f % 4];
+                if (c != 0.0f)
+                    UR for (int e = 0; e < 2; ++e) acc[o][j].thread_elements()[e] += c * float(mf.thread_elements()[e]);
+            }
+        }
+    }
+    short qid = lane / 4;
+    short fm = (qid & 4) + ((lane / 2) % 4);
+    short fn = (qid & 2) * 2 + (lane % 2) * 2;
+    int tx = int(tile0) + fm;
+    UR for (int o = 0; o < 4; ++o) {
+        int Y = int(ry) + D * (2 * int(ty) + o / 2), X = int(rx) + D * (2 * tx + o % 2);
+        if (Y >= H || X >= W || tx >= TXS) continue;
+        size_t at = ((size_t(n) * H + Y) * W + X) * CO;
+        UR for (int j = 0; j < NB; ++j) {
+            int c = j * 8 + fn;
+            float2 s = float2(acc[o][j].thread_elements()[0], acc[o][j].thread_elements()[1]) * float(SC);
+            if (HASB) s += float2(float(b[c]), float(b[c + 1]));
+            if (RES) s += float2(*(const device vec<T, 2>*)(r + at + c));
+            if (ACT == 1) s = max(s, 0.0f);
+            else if (ACT == 2) s = select(s * float2(float(a[c]), float(a[c + 1])), s, s > 0.0f);
+            *(device vec<T, 2>*)(out + at + c) = vec<T, 2>(s);
+        }
+    }
+"""
+_WINO: list[object] = []
+_WINO_SGS = 2
+_WINO_HALF_C = 32  # from this many input channels the per-frequency product is accumulated in half (CUDA's does too)
+
+
+def wino_supported(cin: int, cout: int, k: tuple[int, int], stride: tuple[int, int], dtype: mx.Dtype) -> bool:
+    """Whether `wino` takes this dense conv: 3x3 at stride 1, 16..32 input and 8..32 output channels (multiples of 8).
+
+    Float16 or bfloat16 only. Measured (M1 Pro, 1 image): up to 3.6x faster than `mx.conv2d`; against MPS it wins at
+    16 -> 16 and trails by a fifth at 32 -> 32.
+    """
+    return (
+        k == (3, 3)
+        and stride == (1, 1)
+        and cin % 8 == 0
+        and cout % 8 == 0
+        and 16 <= cin <= 32
+        and 8 <= cout <= 32
+        and dtype in (mx.float16, mx.bfloat16)
+    )
+
+
+def wino(  # noqa: PLR0913
+    x: mx.array,
+    u: mx.array,
+    bias: mx.array | None,
+    dilation: int = 1,
+    *,
+    act: int = 0,
+    slope: mx.array | None = None,
+    residual: mx.array | None = None,
+) -> mx.array:
+    """Same-padded 3x3 conv with `u = weights(w, 2, dtype)`, bias, `residual` (before the act) and `act` fused."""
+    if not _WINO:
+        _WINO.append(
+            metal_kernel(
+                name="conv_wino_fused",
+                input_names=["x", "u", "b", "a", "r"],
+                output_names=["out"],
+                source=_WINO_SRC,
+                header="#include <metal_simdgroup_matrix>\n" + _header(2),
+            )
+        )
+    n, h, wd, c = x.shape
+    co = u.shape[2]
+    d = dilation
+    tys, txs = (h + 2 * d - 1) // (2 * d), (wd + 2 * d - 1) // (2 * d)  # 2x2 tiles of a sub-image
+    zero = mx.zeros((co,), dtype=x.dtype)
+    return _WINO[0](  # ty: ignore[call-non-callable]
+        inputs=[
+            x,
+            u,
+            _wide(_as(bias, x.dtype) if bias is not None else zero),
+            _wide(_as(slope, x.dtype) if slope is not None else zero),
+            _wide(_as(residual, x.dtype) if residual is not None else zero),
+        ],
+        template=[
+            ("T", x.dtype), ("C", c), ("CO", co), ("H", h), ("W", wd), ("D", d), ("TYS", tys), ("TXS", txs),
+            ("SGS", _WINO_SGS), ("SC", _scale(2, x.dtype)), ("MA", x.dtype if c >= _WINO_HALF_C else mx.float32),
+            ("HASB", bias is not None), ("ACT", act),
+            ("RES", residual is not None),
+        ],
+        grid=(-(-txs // (8 * _WINO_SGS)) * _WINO_SGS * 32, n * d * tys, d),
+        threadgroup=(_WINO_SGS * 32, 1, 1),
+        output_shapes=[(n, h, wd, co)],
+        output_dtypes=[x.dtype],
+    )[0]  # fmt: skip
