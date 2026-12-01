@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from . import AB_BITS, DARK_BOUND, DARK_EPS, PADDING, WARP_BITS
+from . import AB_BITS, CUBIC_A, DARK_BOUND, DARK_EPS, PADDING, WARP_BITS
 
 
 def crop_boxes(boxes: np.ndarray, height: int, width: int) -> tuple[np.ndarray, np.ndarray]:
@@ -133,3 +133,56 @@ def unbiased_crop(image: np.ndarray, centre: np.ndarray, size: np.ndarray, heigh
             idx = row + xx.astype(np.int64)[:, None, :]
             out += pixels[:, idx] * (ty[:, :, None] * tx[:, None, :])
     return out.transpose(1, 0, 2, 3) * inside[:, None]
+
+
+def _cubic(t: np.ndarray) -> np.ndarray:
+    """OpenCV's bicubic tap weight at distance `t` (float64)."""
+    t, a = np.abs(t), CUBIC_A
+    near = ((a + 2) * t - (a + 3)) * t * t + 1
+    far = ((a * t - 5 * a) * t + 8 * a) * t - 4 * a
+    return np.where(t <= 1, near, np.where(t < 2, far, 0.0))  # noqa: PLR2004 - kernel support
+
+
+def _udp_weights(x: np.ndarray, n: int) -> tuple[np.ndarray, np.ndarray]:
+    """(first tap `[P, m]` int64, float32 weights `[n, P, m]`) of source coordinates `x` for `n` taps (2: bilinear)."""
+    x0 = np.floor(x)
+    f = (x - x0).astype(np.float64)
+    w = np.stack([1 - f, f]) if n == 2 else np.stack([_cubic(f - (k - 1)) for k in range(n)])  # noqa: PLR2004
+    return x0.astype(np.int64) - (n // 2 - 1), w.astype(np.float32)
+
+
+def udp_crop(image: np.ndarray, centre: np.ndarray, size: np.ndarray, height: int, width: int) -> np.ndarray:
+    """Crops `[P, 3, height, width]` in 0..255 (integers) of `image` `[1, 3, H, W]` in [0, 1]: the UDP warp.
+
+    `warpAffine` of the UDP matrix (`get_udp_warp_matrix`): bilinear where the crop is no larger than the box,
+    bicubic (OpenCV's A = -0.75) where it is smaller; pixels outside the image count as 0.
+    """
+    ih, iw = image.shape[-2:]
+    c, s = centre.astype(np.float32), size.astype(np.float32)
+    m = np.array([width - 1, height - 1], np.float32) / s  # [P, 2]
+    off = m * (-c + np.float32(0.5) * s)
+    step = 1.0 / m.astype(np.float64)  # invertAffineTransform in float64 (no rotation), then float32
+    start = (-step * off.astype(np.float64)).astype(np.float32)
+    step = step.astype(np.float32)
+    xs = step[:, :1] * np.arange(width, dtype=np.float32) + start[:, :1]
+    ys = step[:, 1:] * np.arange(height, dtype=np.float32) + start[:, 1:]
+    cubic = m.min(1) >= 1
+    pixels = np.round(image[0] * np.float32(255)).reshape(3, -1).astype(np.float32)
+    out = np.empty((centre.shape[0], 3, height, width), np.float32)
+    for n in (2, 4):
+        sel = np.flatnonzero(cubic if n == 4 else ~cubic)  # noqa: PLR2004 - bicubic
+        if not len(sel):
+            continue
+        x0, wx = _udp_weights(xs[sel], n)
+        y0, wy = _udp_weights(ys[sel], n)
+        acc = np.zeros((3, len(sel), height, width), np.float32)
+        for ky in range(n):
+            yy = y0 + ky
+            row = (np.clip(yy, 0, ih - 1) * iw)[:, :, None]
+            wrow = (wy[ky] * ((yy >= 0) & (yy < ih)))[:, :, None]
+            for kx in range(n):
+                xx = x0 + kx
+                w = wrow * (wx[kx] * ((xx >= 0) & (xx < iw)))[:, None, :]
+                acc += pixels[:, row + np.clip(xx, 0, iw - 1)[:, None, :]] * w
+        out[sel] = np.clip(np.round(acc.transpose(1, 0, 2, 3)), 0, 255)
+    return out

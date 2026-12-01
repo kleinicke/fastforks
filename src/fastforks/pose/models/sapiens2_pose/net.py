@@ -10,10 +10,15 @@ InstanceNorm + SiLU), 3 x (1 x 1 conv + InstanceNorm + SiLU) and a 1 x 1 conv to
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import torch
 from torch import nn
 
-from fastforks.segmentation.models.sapiens2.net import Arch, Backbone, DecodeHead
+from fastforks.segmentation.models.sapiens2.net import Backbone, DecodeHead
+
+if TYPE_CHECKING:
+    from fastforks.segmentation.models.sapiens2.params import Arch
 
 
 class PoseHead(DecodeHead):

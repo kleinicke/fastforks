@@ -28,6 +28,7 @@ MEAN = (123.675, 116.28, 103.53)  # fixed: reference data_preprocessor mean (RGB
 STD = (58.395, 57.12, 57.375)  # fixed: reference data_preprocessor std (RGB, 0..255)
 WARP_BITS = 5  # fixed: OpenCV INTER_BITS (bilinear source coordinates in 1/32 px)
 AB_BITS = 10  # fixed: OpenCV AB_BITS (warpAffine fixed point before the 1/32 rounding)
+CUBIC_A = -0.75  # fixed: OpenCV bicubic kernel parameter (the UDP warp of Sapiens2)
 DARK_EPS = 1.1920928955078125e-07  # fixed: reference DARK Hessian regulariser (float32 machine epsilon)
 DARK_BOUND = 5.0  # fixed: largest DARK step per axis in heatmap pixels (the radius of both families' 11-tap blur)
 # Left / right partner of each keypoint by label set (`flip_indices` of the reference dataset metas)

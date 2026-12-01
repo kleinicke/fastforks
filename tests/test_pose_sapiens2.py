@@ -8,7 +8,7 @@ from fastforks._core.labels import label_set
 from fastforks.pose._api import SKELETONS
 from fastforks.pose.models.sapiens2_pose import model
 from fastforks.pose.models.sapiens2_pose.net import Sapiens2Pose
-from fastforks.segmentation.models.sapiens2.net import Arch
+from fastforks.segmentation.models.sapiens2.params import Arch
 from fastforks.shared.topdown import FLIP
 
 TINY = Arch(embed_dim=64, depth=18, num_heads=4, grid=(4, 3), deconv=(16, 8), convs=(8, 8, 4), num_classes=7)

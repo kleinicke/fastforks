@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import dataclasses
 import functools
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -41,27 +40,14 @@ import torch.nn.functional as F
 
 from fastforks.pose._runner import Forward, TopDown
 from fastforks.segmentation.models.sapiens2.model import inorm_silu_
-from fastforks.segmentation.models.sapiens2.net import PATCH, Arch, rope_tables
-from fastforks.shared.topdown import FLIP, MEAN, STD, crop_boxes, dark_step
+from fastforks.segmentation.models.sapiens2.net import rope_tables
+from fastforks.shared.topdown import CUBIC_A, FLIP, MEAN, STD, crop_boxes, dark_step
 
 from .net import Sapiens2Pose
+from .params import BLUR, CHUNK, CLIP, PATCH, STRIDE, Params
 
 if TYPE_CHECKING:
     from fastforks.pose._runner import Context
-
-_MLX_CACHE_MB = 1024  # fixed: MLX buffer cache; the decoder's large maps are reused, not allocated zeroed per call
-CHUNK = 8  # fixed: people per network pass (bounds the decoder maps and heatmaps), not architecture
-STRIDE = 4  # fixed: heatmaps at a quarter of the crop size
-BLUR = 11  # fixed: UDPHeatmap blur_kernel_size (cv2.GaussianBlur, sigma 0 -> 0.3 * (11 / 2 - 1.5) + 0.8 = 2)
-CLIP = (1e-3, 50.0)  # fixed: refine_keypoints_dark_udp clips the blurred heatmaps before the log
-CUBIC_A = -0.75  # fixed: OpenCV bicubic kernel parameter
-
-
-@dataclass(frozen=True)
-class Params(Arch):
-    """Card `[params]` + variant `params` + `[options]` (`num_classes`: keypoints)."""
-
-    flip_test: bool  # average with the mirrored crop (option; the reference's val_cfg)
 
 
 def _cubic(t: torch.Tensor) -> torch.Tensor:
@@ -247,41 +233,7 @@ class Portable(_Crops):
         return Forward(self.net, fn)
 
 
-class Mlx(_Crops):
-    """Apple MLX: the network written in MLX operations (`mlx_net`); crops and decoding stay on torch."""
-
-    dtypes = ("float32", "float16")
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import request_cache  # noqa: PLC0415 - imports mlx
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        def skeleton() -> Sapiens2Pose:
-            return Sapiens2Pose(ctx.params)
-
-        self.net = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda net: mlx_net.Network(net, ctx.dtype, ctx.params.grid),
-            real=lambda: _load(ctx),
-            skeleton=skeleton,
-            sources=mlx_net.SOURCES,
-        )
-        request_cache(self, _MLX_CACHE_MB)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """float32 heatmaps `[P, K, h / 4, w / 4]` of normalised float32 crops."""
-        from fastforks._core.mlx import mx, to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        hm = self.net(to_mx(x)).astype(mx.float32).transpose(0, 3, 1, 2)
-        return to_torch(hm).contiguous()
-
-
-RUNNERS = {"portable": Portable, "portable_mlx": Mlx}
+RUNNERS = {"portable": Portable}
 
 
 class _GraphMlx(Portable):
