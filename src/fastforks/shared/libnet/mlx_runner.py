@@ -41,7 +41,7 @@ class Mlx(Runner):
 
         written = not graph_switch()  # FASTFORKS_MLX_GRAPH=1: the generic translation (tools/mlx_core_ab.py)
         family = ctx.card.family
-        if family in VIT_FAMILIES - {"wd_tagger"} and written:
+        if family in VIT_FAMILIES and written:
             from . import mlx_vit_cls  # noqa: PLC0415 - optional MLX dependency
 
             # a conversion cache hit builds no network; a miss the meta one, then the twin (memory-mapped checkpoint)

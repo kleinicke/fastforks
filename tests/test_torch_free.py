@@ -200,6 +200,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "dinov2_vitl14_lc@1",
         "falconsai-nsfw-vit@1",
         "resnet18.tv_in1k@1",
+        "wd-vit-tagger-v3@1",
         "convnext_tiny.fb_in1k@1",
         "efficientnet_b0.tv_in1k@1",
         "mobilenet_v2.tv2_in1k@1",

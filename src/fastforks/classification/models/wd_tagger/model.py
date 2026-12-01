@@ -6,25 +6,17 @@ load instead (exact: the mean / std are the same for every channel), so the runn
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import torch
 
 from fastforks._core.labels import label_set
 from fastforks.shared import libnet
 
+from .params import Params
+
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from fastforks._core.runner import Context
-
-
-@dataclass(frozen=True)
-class Params(libnet.Params):
-    """Card `[params]`: `arch` is the bare timm architecture, `model_args` the tagger's `config.json` `model_args`."""
-
-    model_args: Mapping[str, Any]
 
 
 def network(ctx: Context) -> torch.nn.Module:
