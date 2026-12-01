@@ -18,6 +18,7 @@ What `freeze` cannot capture (a property, a method the builder calls, an unsuppo
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
@@ -26,7 +27,7 @@ if TYPE_CHECKING:
     import builtins
     from collections.abc import Iterator
 
-__all__ = ["Fn", "Node", "Shape", "class_name", "freeze", "fuse_conv_bn", "is_a", "thaw"]
+__all__ = ["Fn", "Node", "Seq", "Shape", "class_name", "freeze", "fuse_conv_bn", "is_a", "thaw"]
 
 _SCALARS = (bool, int, float, str, type(None))
 _TORCH_INTERNAL = frozenset(
@@ -143,28 +144,26 @@ class Node:
         """`Module.children`."""
         return iter([v for _, v in self.named_children()])
 
+
+class Seq(Node):
+    """A `ModuleList` / `Sequential`: its items by index, slice and iteration (as in torch)."""
+
     def __bool__(self) -> bool:
         """A container is falsy when empty, as in torch."""
-        return self._items is None or bool(self._items)
+        return bool(self._items)
 
     def __getitem__(self, i: int | slice) -> Any:  # noqa: ANN401 - a child or a list of them
         """Item `i` of a container."""
-        if self._items is None:
-            raise TypeError
         if isinstance(i, slice):  # a slice of a `Sequential` is one
-            return Node({"_mro": ["Sequential"], "_children": []}, self._items[i])
+            return Seq({"_mro": ["Sequential"], "_children": []}, self._items[i])
         return self._items[i]
 
     def __len__(self) -> int:
         """Items of a container."""
-        if self._items is None:
-            raise TypeError
         return len(self._items)
 
     def __iter__(self) -> Iterator[Any]:
         """The items of a container."""
-        if self._items is None:
-            raise TypeError
         return iter(self._items)
 
 
@@ -186,6 +185,8 @@ def _freeze_value(o: Any, seen: set[int]) -> Any:  # noqa: ANN401, PLR0911 - one
         return {"$": "dict", "items": {str(k): _freeze_value(v, seen) for k, v in o.items()}}
     if hasattr(o, "_modules") and hasattr(o, "_parameters"):
         return _freeze_module(o, seen)
+    if isinstance(o, SimpleNamespace):  # a network's argument bag (`net.args`)
+        return {"$": "node", "id": id(o), "attrs": {k: _freeze_value(v, seen) for k, v in vars(o).items()}}
     if callable(o) and hasattr(o, "__name__"):
         return {"$": "fn", "name": o.__name__}
     return {"$": "skip"}  # an object the builder cannot be reading (it is no structure)
@@ -250,11 +251,12 @@ def _thaw(spec: Any, nodes: dict[int, Node]) -> Any:  # noqa: ANN401, PLR0911 - 
         return {k: _thaw(v, nodes) for k, v in spec["items"].items()}
     if kind == "fn":
         return Fn(spec["name"])
-    if kind == "ref":
-        return nodes[spec["id"]]
+    if kind == "ref":  # the cache file's keys are sorted: a reference can come before the module it names
+        return nodes.setdefault(spec["id"], Node({}))
     if kind == "node":
-        node = Node({})
-        nodes[spec["id"]] = node
+        node = nodes.setdefault(spec["id"], Node({}))
+        if "items" in spec:
+            node.__class__ = Seq  # a reference may have come first, as a `Node`
         node.__dict__.update({k: _thaw(v, nodes) for k, v in spec["attrs"].items()})
         if "items" in spec:
             node._items = [_thaw(x, nodes) for x in spec["items"]]  # noqa: SLF001

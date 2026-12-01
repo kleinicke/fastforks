@@ -51,6 +51,7 @@ Torch-free (warm cache, NumPy or torch outputs):
 |---|---|---|---|
 | D-FINE / DEIM / RT-DETRv2 (`detection/models/{dfine,rtdetrv2}`) | all variants | portable, kernels | built from the cached skeleton (`mlx_skeleton`: `freeze` stores the module structure with the cache, `thaw` rebuilds it as `Node` / `Shape`); `deim-s-coco` warm first result 0.33 s, 165 MB (was 1.1-1.4 s, 362-408 MB) |
 | Depth Anything V2 (`depth/models/depth_anything_v2`) | all 12 variants (relative, metric Hypersim / VKITTI, Distill-Any-Depth) | portable, kernels | input bicubic + normalisation and output bilinear in `mlx_resize`, bit-identical to the torch-CPU resizes it replaced |
+| Stereo: GREAT-IGEV, BridgeDepth, CAS-GWCNet, CFNet, GWCNet, HITNet, NMRF, PSMNet (`stereo/models/*`) | one ref each | portable | plain (uncalibrated) calls only; `stereo/_mlx.py` (`MlxStereo`, `twin_context`) builds the net from the skeleton, `Params` live in `params.py`; calibrated (`rig`) calls still bridge through CPU torch |
 
 Not yet, by kind of MLX port (`fastforks.shared.mlx_port`, `mlx_wrap`):
 
@@ -149,7 +150,7 @@ golden-checked per mode and dtype. What it took: `mlx_cnn` and the builders read
 `mlx_skeleton.is_a` / `class_name` (MRO names, no `isinstance`), `fuse_conv_bn`, `Shape.flatten` / `unsqueeze` /
 `sqrt`, `Node.children` / `named_children` / slices, and containers recognised by MRO (torchvision's stages subclass
 `Sequential`); builders that do torch maths on weights (TinyViT's bias gather, SHViT's `NormLinear.fuse`) go through
-`mlx_cnn._mx_lazy` or a shape-only twin. The cache key is `skeleton2` (older files get the new skeleton on their next
+`mlx_cnn._mx_lazy` or a shape-only twin. The cache key is `skeleton3` (older files get the new skeleton on their next
 hit). Any builder error on the thawed skeleton still falls back to the torch skeleton, so a gap degrades to the old
 speed, never to a failure. The guard test also lets `importlib.util.find_spec("torch*")` through (an install check
 imports nothing).

@@ -55,7 +55,7 @@ __all__ = ["Tap", "header_skeleton", "recorded", "tap", "taps", "tensor"]
 
 _T = TypeVar("_T")
 
-SKELETON = "skeleton2"  # the cache file's config key of the network's structure (`mlx_skeleton.freeze`)
+SKELETON = "skeleton3"  # the cache file's config key of the network's structure (`mlx_skeleton.freeze`)
 
 
 class _Tape:

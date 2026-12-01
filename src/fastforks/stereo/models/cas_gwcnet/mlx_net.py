@@ -23,7 +23,7 @@ import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx.ops import trilinear
-from fastforks.shared import mlx_graph, mlx_stereo
+from fastforks.shared import mlx_stereo, mlx_strips
 from fastforks.shared.mlx_seg import resize
 from fastforks.shared.mlx_stereo import Weights, conv2d, conv3d, deconv3d, relu, resnet
 
@@ -287,11 +287,11 @@ class MlxCasGwcNet:
         """The 3-D aggregation of one stage: compiled (fused, faster) once the forward runs stage by stage."""
         if not self._eager:
             return self._aggregate(volume, self.agg[stage])
-        mlx_graph.EAGER_STRIPS = False  # no evaluation inside the trace
+        mlx_strips.EAGER_STRIPS = False  # no evaluation inside the trace
         try:
             return self._compiled_aggregate(volume, stage)
         finally:
-            mlx_graph.EAGER_STRIPS = True
+            mlx_strips.EAGER_STRIPS = True
 
     def _sync(self, *arrays: Any) -> None:  # noqa: ANN401 - arrays or tuples of them
         """Evaluate between the stages when the pair is big, so each stage's transients are freed before the next."""
@@ -306,8 +306,8 @@ class MlxCasGwcNet:
         """
         if left.shape[2] * left.shape[3] <= EAGER_PIXELS:
             return self._compiled(left, right)
-        self._eager = mlx_graph.EAGER_STRIPS = True
+        self._eager = mlx_strips.EAGER_STRIPS = True
         try:
             return self._forward(left, right)
         finally:
-            self._eager = mlx_graph.EAGER_STRIPS = False
+            self._eager = mlx_strips.EAGER_STRIPS = False

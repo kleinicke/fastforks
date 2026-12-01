@@ -66,6 +66,16 @@ def pad_to(x: torch.Tensor, io: Io) -> tuple[torch.Tensor, Crop]:
     return x, Crop(pads[2], pads[0], h, w)
 
 
+def pad_to_host(x: np.ndarray, io: Io) -> tuple[np.ndarray, Crop]:
+    """`pad_to` of a `[B, C, H, W]` NumPy array (no torch): replicate or zero fill."""
+    h, w = x.shape[-2:]
+    left, right, top, bottom = pad_widths(h, w, io)
+    if left or right or top or bottom:
+        widths = ((0, 0), (0, 0), (top, bottom), (left, right))
+        x = np.pad(x, widths, mode="edge") if io.pad_fill == "replicate" else np.pad(x, widths)
+    return x, Crop(top, left, h, w)
+
+
 @functools.cache
 def _channels(values: tuple[float, ...], device: torch.device) -> torch.Tensor:
     """`[1, C, 1, 1]` constant on `device`, made once (a new CUDA tensor from a list is a blocking host copy)."""

@@ -36,6 +36,16 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "pe-core-b16-224@1",
         "pe-spatial-t16-512@1",
     ),
+    "stereo": (
+        "great-igev-kitti@1",
+        "bridgedepth-sf@1",
+        "cas-gwcnet-gc-sceneflow@1",
+        "cfnet-sceneflow@1",
+        "gwcnet-gc-sceneflow@1",
+        "hitnet-eth3d@1",
+        "nmrf-sceneflow@1",
+        "psmnet-sceneflow@1",
+    ),
     "detection": ("deim-s-coco@1", "dfine-n-coco@1", "rtdetrv2-s-coco@1"),
     "classification": (
         "deit_base_patch16_224.fb_in1k@1",
@@ -158,12 +168,14 @@ done()
 """
 
 
-def _inputs(task: str, want: dict[str, np.ndarray]) -> list[np.ndarray]:
-    from test_golden import image  # noqa: PLC0415 - test_golden imports torch: GPU runs only
+def _inputs(task: str, want: dict[str, np.ndarray], model: Any) -> list[np.ndarray]:
+    from test_golden import image, pair, size  # noqa: PLC0415 - test_golden imports torch: GPU runs only
 
     img = want["input"].round().astype(np.uint8) if "input" in want else image()
     if task == "features":
         return [img]
+    if task == "stereo":  # the golden's pair, as NumPy
+        return list(pair(*size(model.variant.io.min_size)))
     if task in {"depth", "classification", "segmentation", "detection", "edges", "restoration", "retrieval"}:
         return [img]
     msg = f"no torch-free golden call for task {task!r} yet"
@@ -185,10 +197,10 @@ def test_mlx_without_torch(ref, tmp_path):
     want = golden(ref)
     opts = options(ref, want)
     keys = sorted(outputs(ref, want))
-    np.savez(tmp_path / "in.npz", **{f"arg{i}": a for i, a in enumerate(_inputs(task, want))})
     for mode in ("portable", "kernels"):
         for dtype in card.mlx_dtypes(mode):
-            API[task].load(ref, device="mlx", mode=mode, dtype=dtype, **opts)  # warms the conversion cache
+            m = API[task].load(ref, device="mlx", mode=mode, dtype=dtype, **opts)  # warms the conversion cache
+            np.savez(tmp_path / "in.npz", **{f"arg{i}": a for i, a in enumerate(_inputs(task, want, m))})
             spec: dict[str, Any] = {
                 "task": task,
                 "ref": ref,

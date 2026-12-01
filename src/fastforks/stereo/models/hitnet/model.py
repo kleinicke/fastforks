@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import dataclasses
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -15,34 +13,12 @@ from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.stereo._runner import Forward, Runner
 
 from .net import weights
-from .net.hitnet import HITNet, Refine
+from .net.hitnet import HITNet
 from .net.pb import read_graph
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.stereo._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Architecture of a variant (card `[params]`, identical to the numbers inside the authors' graph)."""
-
-    in_ch: int
-    channels: list[int]
-    disparities: list[int]
-    refine_channels: list[int]
-    refine_dilations: list[list[int]]
-    refine_sad_scale: list[float]
-    pad_multiple: int
-    pad_value: float
-    pad_value_right: float
-    cuda_graphs: bool  # option: kernels replays CUDA graphs for small repeated shapes
-
-    def refine(self) -> list[Refine]:
-        """The refinement stages (`refine_sad_scale` 0: no warp SAD)."""
-        return [
-            Refine(c, tuple(d), s or None)
-            for c, d, s in zip(self.refine_channels, self.refine_dilations, self.refine_sad_scale, strict=True)
-        ]
 
 
 def _skeleton(ctx: Context) -> HITNet:
@@ -190,44 +166,9 @@ class _OnePair(Portable):
         from . import mlx_costs  # noqa: F401, PLC0415 - needs MLX; registers the lowerings
 
 
-class _MlxPortable(Runner):
-    """The network in MLX operations (`mlx_net`: no exported graph, so no trace on a first call), one pair per call."""
-
-    batch = 1  # not measured on Apple GPUs
-    dtypes = ("float32", "float16")
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the MLX network from the conversion cache (the graph file only on a miss); no PyTorch one kept."""
-        super().__init__(ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))  # `mlx_wrap.port` builds this in float32
-        p = ctx.params
-        self.net = mlx_port.recorded(
-            run,
-            mlx_net.LAYOUT,
-            lambda net: mlx_net.MlxHitnet(
-                net, run.dtype, pad_multiple=p.pad_multiple, pad_value=p.pad_value, pad_value_right=p.pad_value_right
-            ),
-            real=lambda: _net(ctx),
-            skeleton=lambda: _skeleton(ctx),
-            sources=mlx_net.SOURCES,
-        )
-
-    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Disparity of the pair (padded and cropped inside the network)."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {"disparity": to_torch(self.net(to_mx(left.float()), to_mx(right.float())))}
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=256),
 }
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OnePair, whole="disparity")}

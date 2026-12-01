@@ -27,12 +27,12 @@ from typing import TYPE_CHECKING, Any
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx.ops import depthwise, gwc_volume, trilinear, warp_dot
 from fastforks.shared import mlx_stereo
-from fastforks.shared.mlx_graph import _conv_transpose3d_phases
 from fastforks.shared.mlx_stereo import Conv as _Conv
 from fastforks.shared.mlx_stereo import Weights, folded
 from fastforks.shared.mlx_stereo import leaky as _leaky
 from fastforks.shared.mlx_stereo import relu as _relu
 from fastforks.shared.mlx_stereo import relu6 as _relu6
+from fastforks.shared.mlx_strips import _conv_transpose3d_phases
 
 if TYPE_CHECKING:
     from .net.fast_acv import Fast_ACVNet

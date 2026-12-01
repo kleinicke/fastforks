@@ -6,7 +6,7 @@ makes every weight-derived array through `Weights`, which declares the array's f
 arrays, every later load takes them from the conversion cache without a checkpoint (the module `mlx_port`).
 
 Layouts (channels last): a 2-D convolution weight `[O, kh, kw, I]`, a 3-D one `[O, kd, kh, kw, I]`, a transposed 2-D
-one `[O, kh, kw, I]`, a transposed 3-D one stays `[I, O, kd, kh, kw]` (the layout `mlx_graph._conv_transpose3d_phases`
+one `[O, kh, kw, I]`, a transposed 3-D one stays `[I, O, kd, kh, kw]` (the layout `mlx_strips._conv_transpose3d_phases`
 takes), a depthwise one `[kh, kw, C]`.
 """
 
@@ -20,8 +20,8 @@ import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx.ops import depthwise
-from fastforks.shared import mlx_graph, mlx_port
-from fastforks.shared.mlx_graph import _conv_transpose3d_phases
+from fastforks.shared import mlx_port, mlx_strips
+from fastforks.shared.mlx_strips import _conv_transpose3d_phases
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -246,7 +246,7 @@ def conv3d(x: mx.array, c: Conv, *, act: bool = True) -> mx.array:
 
 def _strips_for(cols: int, rows: int) -> int:
     """How many row strips keep an im2col matrix of `cols` bytes under `_IM2COL_MAX` (1: no strips; only when eager)."""
-    return min(-(-cols // _IM2COL_MAX), rows // 8) if mlx_graph.EAGER_STRIPS else 1
+    return min(-(-cols // _IM2COL_MAX), rows // 8) if mlx_strips.EAGER_STRIPS else 1
 
 
 def _by_rows(  # noqa: PLR0913 - the geometry of one strided "same" convolution
@@ -269,7 +269,7 @@ def _by_rows(  # noqa: PLR0913 - the geometry of one strided "same" convolution
         pads[axis] = (max(-lo, 0), max(hi - h, 0))
         if pads[axis] != (0, 0):
             band = mx.pad(band, pads)
-        outs.append(mlx_graph.strip(conv(band, 0)))
+        outs.append(mlx_strips.strip(conv(band, 0)))
     return mx.concatenate(outs, axis=axis)
 
 

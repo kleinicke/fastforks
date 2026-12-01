@@ -23,8 +23,8 @@ import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc, depthwise, linear_sample
-from fastforks.shared import mlx_port
-from fastforks.shared.mlx_graph import _conv_transpose3d_phases
+from fastforks.shared import mlx_port, mlx_skeleton
+from fastforks.shared.mlx_strips import _conv_transpose3d_phases
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -150,7 +150,7 @@ class Weights:
         inorm = bool(getattr(m, "use_in", False))
         bn = m.bn if getattr(m, "use_bn", False) else None
         is3 = m.conv.weight.ndim == 5  # noqa: PLR2004
-        if isinstance(m.conv, _transposed()):
+        if mlx_skeleton.is_a(m.conv, "ConvTranspose2d", "ConvTranspose3d"):
             if is3:
                 w, b = self.pair(m.conv, bn, (0, 1, 2, 3, 4), axis=1)
                 return (w, b, int(m.conv.stride[0]), int(m.conv.padding[0])), inorm, bool(m.relu)
@@ -209,7 +209,7 @@ class Weights:
         for name, sub in m.named_children():
             if name.startswith("feature_att"):
                 out[name] = self.att(sub)
-            elif isinstance(sub, _sequential()):
+            elif mlx_skeleton.is_a(sub, "Sequential"):
                 out[name] = [self.basic(c) for c in sub]
             else:
                 out[name] = self.basic(sub)
@@ -248,18 +248,6 @@ class Weights:
         )
         bias = self.t((3 * o,), lambda: np.concatenate([f()[1] for f in folds]))
         return (zr, (wq, zero, 1, pad)), (ctx, bias, 1, pad)
-
-
-def _transposed() -> tuple[type, ...]:
-    import torch  # noqa: PLC0415 - only to classify the vendored modules while copying
-
-    return (torch.nn.ConvTranspose2d, torch.nn.ConvTranspose3d)
-
-
-def _sequential() -> type:
-    import torch  # noqa: PLC0415
-
-    return torch.nn.Sequential
 
 
 def arrays(*trees: object) -> list[mx.array]:

@@ -12,13 +12,14 @@ import os
 from typing import TYPE_CHECKING
 
 import numpy as np
-import torch
 
 from fastforks._core.mlx import metal_kernel, mx, to_mx
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+
+    import torch
 
 __all__ = ["mask_sigmoid_rows", "resize", "resize_argmax", "slide_scores", "steps_argmax", "upsample_argmax"]
 
@@ -252,6 +253,8 @@ def resize_argmax(x: mx.array, size: Sequence[int]) -> torch.Tensor:
         output_dtypes=[mx.int32],
     )
     mx.eval(out)
+    import torch  # noqa: PLC0415 - the torch result of a torch caller; the array runners never get here
+
     return torch.from_numpy(np.array(out)).to(torch.int64)
 
 
@@ -304,6 +307,8 @@ def slide_scores(
         return None
     ys = [min(i * sh, h - ch) for i in range((h - ch + sh - 1) // sh + 1)]
     xs = [min(j * sw, w - cw) for j in range((w - cw + sw - 1) // sw + 1)]
+    import torch  # noqa: PLC0415 - see `resize_argmax`
+
     low = [logits(torch.cat([x[:, :, y : y + ch, x1 : x1 + cw] for x1 in xs])).astype(mx.float32) for y in ys]
     lows = mx.concatenate(low) if len(low) > 1 else low[0]
     _, gh, gw, c = lows.shape
@@ -336,4 +341,6 @@ def _fused2(x: mx.array, sizes: Sequence[Sequence[int]]) -> torch.Tensor:
         output_dtypes=[mx.int32],
     )
     mx.eval(out)
+    import torch  # noqa: PLC0415 - the torch result of a torch caller; the array runners never get here
+
     return torch.from_numpy(np.array(out)).to(torch.int64)

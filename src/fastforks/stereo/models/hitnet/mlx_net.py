@@ -20,8 +20,6 @@ from fastforks.kernels.graph_mlx import ops
 from fastforks.shared import mlx_stereo
 from fastforks.shared.mlx_stereo import Weights, conv2d
 
-from .net import weights as _weights
-
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -30,7 +28,7 @@ if TYPE_CHECKING:
 __all__ = ["LAYOUT", "SOURCES", "MlxHitnet"]
 
 LAYOUT = "hitnet-v1"
-SOURCES = (Path(__file__), Path(mlx_stereo.__file__), Path(_weights.__file__))
+SOURCES = (Path(__file__), Path(mlx_stereo.__file__), Path(__file__).parent / "net" / "weights.py")
 SLOPE = 0.2  # LeakyReLU slope of every activation of the released graphs
 TILE = 4  # tile size of the hypotheses (pixels)
 HYP = 16  # hypothesis channels

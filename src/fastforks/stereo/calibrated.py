@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Literal, Self, TypeAlias, cast
 
 import numpy as np
 
+from fastforks._core import arrays
 from fastforks._core.arguments import renamed_attributes, warn_renamed
 from fastforks._core.errors import InputError, OptionsError
 from fastforks._core.image import checked_ranges
@@ -203,7 +204,8 @@ def run_views(
             checked_ranges() if i else contextlib.nullcontext(),
             Model._without_graph_admission(model),  # noqa: SLF001 - allow callable models with the same device contract
         ):
-            res = model(left, right) if view == "left" else model(right.flip(-1), left.flip(-1))
+            kw = {"outputs": "torch"} if model._device is arrays.HOST else {}  # noqa: SLF001 - an array runner
+            res = model(left, right, **kw) if view == "left" else model(right.flip(-1), left.flip(-1), **kw)
         out: dict[str, Any] = {"disparity": res.disparity, "confidence": res.confidence, **res.extras}
         if view == "right":
             out = {k: None if v is None else v.flip(-1) for k, v in out.items()}
@@ -496,8 +498,9 @@ def make_view(  # noqa: PLR0913
     rest = {k: v for k, v in maps.items() if k not in ("disparity", "confidence")}
     view = StereoView(name, maps["disparity"], maps.get("confidence"), rest, geometry)
     object.__setattr__(view, "_image", image)  # not fields: numpy() and repr skip them
+    host = device is arrays.HOST  # an array runner's plain call: NumPy maps, no calibration, so no tensor view of them
     object.__setattr__(view, "_device", device or torch.device("cpu"))
-    if isinstance(source, np.ndarray):
+    if isinstance(source, np.ndarray) and not host:
         object.__setattr__(view, "_source", torch.from_numpy(source if source.flags.writeable else source.copy()))
     if depth is not None:
         depth = _readonly(depth) if isinstance(depth, np.ndarray) else depth
@@ -712,6 +715,8 @@ def build_result(
         model.variant.ref, model.backend, model.options, views, geometry, calibrated=geometry is not None
     )
     device = model._device  # noqa: SLF001 - where the model's maps are
+    if device is arrays.HOST:  # an array runner: the calibrated maps are CPU tensors
+        device = torch.device("cpu")
     by_view = {v: make_view(v, m, geometry, image=images[side_of(v)], device=device) for v, m in maps.items()}
     object.__setattr__(result, "_by_view", by_view)
     return result
