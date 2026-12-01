@@ -269,7 +269,6 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - LingBot-Map: `lingbot-map`
   - MapAnything: `mapanything-apache`
   - Pi3: `pi3 [non-commercial]`
-  - TripoSR: `triposr`
   - VGGT: `vggt-1b [non-commercial]`
   - VGGT-Omega: `vggt-omega-1b-512 [non-commercial]`
 - **Depth completion**:

@@ -195,8 +195,9 @@ class Multiview(_Node):
 
     @classmethod
     def lists(cls, mid: str) -> bool:
-        """The models that need nothing but the images (the others need cameras or a depth range)."""
-        return cls.runs(mid)
+        """The models that need nothing but the images (the others need cameras or a depth range) and give depth."""
+        outputs = fastforks.model_card(mid).contract().to_dict()["outputs"]
+        return "depth" in outputs and cls.runs(mid)  # triposr (a mesh from one view) belongs to the image-to-3D node
 
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
