@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import types
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -13,16 +12,10 @@ from fastforks.shared import mlx_wrap
 from fastforks.stereo._runner import Forward, Runner
 
 from .net.raft_stereo import RAFTStereo
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.stereo._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Load options (card `[options]`)."""
-
-    iters: int
 
 
 def _args(*, half: bool = False, cuda: bool = False) -> types.SimpleNamespace:
@@ -124,40 +117,26 @@ class MetalKernels(Portable):
         patch(self.net, stereo_metal.load(ctx.device))
 
 
-class _Mlx(Runner):
-    """Apple MLX: the network written in MLX operations (`mlx_net`), one pair per call.
+def _folded(net: RAFTStereo) -> RAFTStereo:
+    """The inference network the MLX port reads: eval, batch norms folded into their convolutions."""
+    net.eval().fold_batchnorm()
+    return net
 
-    In kernels mode its stride-1 3x3 convolutions are the `conv_mlx` Winograd kernel.
-    """
 
-    batch = 1  # not measured on Apple GPUs
-    dtypes = ("float32", "float16")
-    Params = Params
+def _mlx_skeleton() -> RAFTStereo:
+    return _folded(RAFTStereo(_args()))
 
-    def __init__(self, ctx: Context) -> None:
-        """Build the PyTorch network and copy its weights to MLX."""
-        super().__init__(ctx)
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
 
-        net = RAFTStereo(_args())
-        net.load_state_dict(ctx.state_dict())
-        net.eval().fold_batchnorm()
-        kernels = ctx.mode == "kernels"
-        self.net = mlx_net.MlxRAFTStereo(net, mlx_wrap.run_dtype(ctx), ctx.params.iters, kernels=kernels)
-
-    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Disparity of a padded pair."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {"disparity": to_torch(self.net(to_mx(left.float()), to_mx(right.float())))}
+def _mlx_net(ctx: Context) -> RAFTStereo:
+    net = RAFTStereo(_args())
+    net.load_state_dict(ctx.state_dict())
+    return _folded(net)
 
 
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": mlx_wrap.port(_Mlx, attrs=(), cache_mb=1536),
-    "kernels_mlx": mlx_wrap.port(_Mlx, attrs=(), cache_mb=1536),
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {

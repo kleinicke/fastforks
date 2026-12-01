@@ -65,6 +65,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "aanet-sceneflow@1",
         "aanet-plus-sceneflow@1",
         "dlnr-sceneflow@1",
+        "raft-stereo-sceneflow@1",
         "fast-foundationstereo@1",
     ),
     "detection": ("deim-s-coco@1", "dfine-n-coco@1", "rtdetrv2-s-coco@1"),

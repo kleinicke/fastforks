@@ -16,17 +16,23 @@ instead of replayed from an exported graph: the export was most of a 7-10 s firs
 from __future__ import annotations
 
 import functools
+from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
+from fastforks.shared import mlx_port
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
-__all__ = ["MlxRAFTStereo"]
+__all__ = ["LAYOUT", "SOURCES", "MlxRAFTStereo"]
+
+LAYOUT = "raft_stereo-v1"  # bump on any change of the converted arrays (names, shapes, folds)
+SOURCES = (Path(__file__),)
 
 RADIUS, LEVELS = 4, 4  # correlation lookup (the released architecture)
 MOTION = 126  # the motion encoder's own outputs; the flow takes the channels after them
@@ -36,6 +42,21 @@ WINO_SMALL_HW = 16 * 16  # at most this many pixels: the F(2,3) tile (as `shared
 
 def _np(t: Any) -> np.ndarray:  # noqa: ANN401 - a torch tensor
     return t.detach().float().numpy()
+
+
+def _ohwi(a: np.ndarray) -> np.ndarray:
+    """A `Conv2d` weight as `[O, kh, kw, I]`."""
+    return a.transpose(0, 2, 3, 1)
+
+
+def _io(a: np.ndarray) -> np.ndarray:
+    """A 1 x 1 `Conv2d` weight as the matrix `[I, O]`."""
+    return a[:, :, 0, 0].T
+
+
+def _zeros(t: Any) -> np.ndarray:  # noqa: ANN401 - a torch tensor or its skeleton
+    """A zero array of the shape of `t`: what a weight transform is applied to for the shape alone."""
+    return np.broadcast_to(np.zeros((), np.float32), tuple(int(n) for n in t.shape))
 
 
 def _relu(x: mx.array) -> mx.array:
@@ -66,11 +87,11 @@ def _pool(x: mx.array) -> mx.array:
 class _Conv:
     """A `Conv2d` on NHWC maps: `mx.conv2d`, or the Winograd kernel for a stride-1 3x3 in kernels mode."""
 
-    def __init__(self, w: np.ndarray, b: np.ndarray | None, conv: Any, dtype: mx.Dtype, *, kernels: bool) -> None:  # noqa: ANN401
-        self.w = mx.array(np.ascontiguousarray(w)).astype(dtype)  # [O, kh, kw, I]
-        self.b = None if b is None else mx.array(b).astype(dtype)
+    def __init__(self, w: mx.array, b: mx.array | None, conv: Any, *, kernels: bool) -> None:  # noqa: ANN401
+        self.w = w  # [O, kh, kw, I]
+        self.b = b
         self.stride, self.padding = conv.stride[0], conv.padding[0]
-        self.wino = kernels and w.shape[1:3] == (3, 3) and self.stride == 1 and self.padding == 1
+        self.wino = kernels and tuple(w.shape[1:3]) == (3, 3) and self.stride == 1 and self.padding == 1
         self.u: dict[int, mx.array] = {}  # Winograd-domain weights per tile
 
     def __call__(self, x: mx.array, *, relu: bool = False, bias: bool = True) -> mx.array:
@@ -107,40 +128,66 @@ class MlxRAFTStereo:
         self.context = [self._conv(m) for m in net.context_zqr_convs]
         self.fnet = {n: self._layer(getattr(f, n)) for n in ("layer1", "layer2", "layer3")}
         self.fnet_stem = self._conv(f.conv1)
-        self.fnet_out = (self._a(_np(f.conv2.weight)[:, :, 0, 0].T), self._a(_np(f.conv2.bias)))
+        self.fnet_out = (self._p(f.conv2.weight, _io), self._p(f.conv2.bias))
         self.grus = []
         for g in (ub.gru08, ub.gru16, ub.gru32):
-            zr = np.concatenate([_np(g.convz.weight), _np(g.convr.weight)]).transpose(0, 2, 3, 1)
-            bias = np.concatenate([_np(g.convz.bias), _np(g.convr.bias), _np(g.convq.bias)])
-            self.grus.append(
-                (_Conv(zr, None, g.convz, self.dtype, kernels=kernels), self._conv(g.convq), self._a(bias))
+            zo, ro, qo = (int(m.weight.shape[0]) for m in (g.convz, g.convr, g.convq))
+            kh, kw, cin = (int(n) for n in (*g.convz.weight.shape[2:], g.convz.weight.shape[1]))
+            zr = self._t(
+                (zo + ro, kh, kw, cin),
+                lambda g=g: _ohwi(np.concatenate([_np(g.convz.weight), _np(g.convr.weight)])),
             )
+            bias = self._t(
+                (zo + ro + qo,),
+                lambda g=g: np.concatenate([_np(g.convz.bias), _np(g.convr.bias), _np(g.convq.bias)]),
+            )
+            self.grus.append((_Conv(zr, None, g.convz, kernels=kernels), self._conv(g.convq), bias))
         e = ub.encoder
-        self.convc1 = (self._a(_np(e.convc1.weight)[:, :, 0, 0].T), self._a(_np(e.convc1.bias)))
+        self.convc1 = (self._p(e.convc1.weight, _io), self._p(e.convc1.bias))
         self.convc2, self.convf2 = self._conv(e.convc2), self._conv(e.convf2)
-        self.convf1 = (self._a(_np(e.convf1.weight).transpose(0, 2, 3, 1)[..., :1]), self._a(_np(e.convf1.bias)))
-        w, b = _np(e.conv.weight).transpose(0, 2, 3, 1), _np(e.conv.bias)
-        pad = w.shape[3] - w.shape[0]
+        self.convf1 = (self._p(e.convf1.weight, lambda a: _ohwi(a)[..., :1]), self._p(e.convf1.bias))
+        out, cin = (int(n) for n in e.conv.weight.shape[:2])
+        pad = cin - out
         self.motion = _Conv(
-            np.pad(w, [(0, pad), (0, 0), (0, 0), (0, 0)]), np.pad(b, (0, pad)), e.conv, self.dtype, kernels=kernels
+            self._p(e.conv.weight, lambda a: np.pad(_ohwi(a), [(0, pad), (0, 0), (0, 0), (0, 0)])),
+            self._p(e.conv.bias, lambda a: np.pad(a, (0, pad))),
+            e.conv,
+            kernels=kernels,
         )
-        self.flow_slot = self._a(np.eye(w.shape[3], dtype=np.float32)[MOTION])
+        self.flow_slot = mx.array(np.eye(cin, dtype=np.float32)[MOTION]).astype(self.dtype)
         self.flow1 = self._conv(ub.flow_head.conv1)
         w2 = ub.flow_head.conv2
-        self.flow2 = (self._a(_np(w2.weight).transpose(0, 2, 3, 1)[:1]), self._a(_np(w2.bias)[:1]))  # the x flow
+        self.flow2 = (self._p(w2.weight, lambda a: _ohwi(a)[:1]), self._p(w2.bias, lambda a: a[:1]))  # the x flow
         self.mask1 = self._conv(ub.mask[0])
-        self.mask2 = (self._a(_np(ub.mask[2].weight)[:, :, 0, 0].T), self._a(_np(ub.mask[2].bias)))
+        self.mask2 = (self._p(ub.mask[2].weight, _io), self._p(ub.mask[2].bias))
         self.taps = mx.arange(-RADIUS, RADIUS + 1, dtype=mx.float32)[None]
         self._parts = [mx.compile(f) for f in (self._coarse, self._motion, self._gates0, self._hidden0, self._head)]
         self._step = self._iteration
         self._compiled: dict[tuple[int, str, int], Any] = {}  # `_trunk`'s blocks, two parts each
 
-    def _a(self, a: np.ndarray) -> mx.array:
-        return mx.array(np.ascontiguousarray(a)).astype(self.dtype)
+    def _p(
+        self,
+        t: Any,  # noqa: ANN401 - a torch tensor
+        fn: Callable[[np.ndarray], np.ndarray] = lambda a: a,
+    ) -> mx.array:
+        """`fn(t)` as an array in the run dtype; `fn` sees the values only on a cache miss."""
+        return self._t(tuple(fn(_zeros(t)).shape), lambda: fn(_np(t)))
+
+    def _t(self, shape: tuple[int, ...], make: Callable[[], np.ndarray]) -> mx.array:
+        """The weight array of `shape` that `make()` computes (cached: `make` is not run on a conversion-cache hit)."""
+
+        def convert() -> mx.array:
+            a = make()
+            if tuple(a.shape) != shape:
+                msg = f"raft_stereo mlx: built {a.shape}, declared {shape}"
+                raise AssertionError(msg)
+            return mx.array(np.ascontiguousarray(a, np.float32)).astype(self.dtype)
+
+        return mlx_port.tensor(SimpleNamespace(shape=shape), self.dtype, convert)
 
     def _conv(self, conv: Any) -> _Conv:  # noqa: ANN401 - a `Conv2d`
-        bias = None if conv.bias is None else _np(conv.bias)
-        return _Conv(_np(conv.weight).transpose(0, 2, 3, 1), bias, conv, self.dtype, kernels=self.kernels)
+        bias = None if conv.bias is None else self._p(conv.bias)
+        return _Conv(self._p(conv.weight, _ohwi), bias, conv, kernels=self.kernels)
 
     # encoders ---------------------------------------------------------------------------------------------------------
 
