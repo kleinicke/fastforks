@@ -117,10 +117,62 @@ def _conv_transpose3d_phases(
             xs = x[:, max(a, 0) : min(b, d)]
             if a < 0 or b > d:
                 xs = mx.pad(xs, [(0, 0), (max(-a, 0), max(b - d, 0)), (0, 0), (0, 0), (0, 0)])
-            y = _conv_transpose3d_phases_whole(xs, w, stride, padding)
+            y = _transpose_slab(xs, w, stride, padding)
             slabs.append(strip(y[:, halo * stride[0] : (halo + d1 - d0) * stride[0]]))
         return mx.concatenate(slabs, axis=1)
+    return _transpose_slab(x, w, stride, padding)
+
+
+def _transpose_slab(x: mx.array, w: mx.array, stride: Sequence[int], padding: Sequence[int]) -> mx.array:
+    """A slab (or all) of the transposed conv: the fused GEMM for float16 stride 2, kernel 3, else the phases."""
+    fused = tuple(stride) == (2, 2, 2) and tuple(padding) == (1, 1, 1) and tuple(w.shape[2:]) == (3, 3, 3)
+    if fused and x.dtype == mx.float16:
+        return _conv_transpose3d_fused(x, w)
     return _conv_transpose3d_phases_whole(x, w, stride, padding)
+
+
+_FUSED: dict[
+    int, tuple[mx.array, mx.array]
+] = {}  # id of a constant transposed kernel -> (kernel, its fused 2x2x2 form)
+_FUSED_TAP = ((1, None), (2, 0))  # [phase][input offset] -> kernel index of a stride-2, kernel-3, padding-1 transpose
+
+
+def _fused_weights(w: mx.array) -> mx.array:
+    """`[8 Cout, 2, 2, 2, Cin]` kernel of the 2x2x2 neighbourhood conv that makes all eight output phases at once."""
+    hit = _FUSED.get(id(w))
+    if hit is None:
+        wt = mx.transpose(w, (1, 2, 3, 4, 0))  # [Cout, kd, kh, kw, Cin]
+        zero = mx.zeros((wt.shape[0], wt.shape[4]), w.dtype)
+        rows = []
+        for rd in range(2):
+            for rh in range(2):
+                for rw in range(2):
+                    taps = []
+                    for od in range(2):
+                        for oh in range(2):
+                            for ow in range(2):
+                                jd, jh, jw = _FUSED_TAP[rd][od], _FUSED_TAP[rh][oh], _FUSED_TAP[rw][ow]
+                                full = None not in (jd, jh, jw)
+                                taps.append(wt[:, jd, jh, jw] if full else zero)  # ty: ignore[invalid-argument-type]
+                    rows.append(mx.stack(taps, axis=1).reshape(wt.shape[0], 2, 2, 2, wt.shape[4]))
+        hit = _FUSED[id(w)] = (w, mx.concatenate(rows, axis=0))
+    return hit[1]
+
+
+def _conv_transpose3d_fused(x: mx.array, w: mx.array) -> mx.array:
+    """The stride-2 kernel-3 transposed conv as one GEMM over the eight shifted inputs, then interleaved.
+
+    The 2x2x2 neighbourhood sits side by side along the channels (`K = 8 Cin`) and the output has `8 Cout` channels, one
+    group per phase: `mx.conv3d` of that kernel is ~4x slower than the same GEMM on the shifted slices.
+    """
+    n, d, h, wd, cin = x.shape
+    cout = w.shape[1]
+    xp = mx.pad(x, [(0, 0), (0, 1), (0, 1), (0, 1), (0, 0)])
+    cols = mx.concatenate(
+        [xp[:, i : i + d, j : j + h, k : k + wd] for i in range(2) for j in range(2) for k in range(2)], -1
+    )
+    y = (cols.reshape(-1, 8 * cin) @ _fused_weights(w).reshape(8 * cout, 8 * cin).T).reshape(n, d, h, wd, 2, 2, 2, cout)
+    return mx.transpose(y, (0, 1, 4, 2, 5, 3, 6, 7)).reshape(n, d * 2, h * 2, wd * 2, cout)
 
 
 def _conv_transpose3d_phases_whole(x: mx.array, w: mx.array, stride: Sequence[int], padding: Sequence[int]) -> mx.array:
