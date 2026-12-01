@@ -429,6 +429,7 @@ _DIRECT_SRC = """
         size_t o = ((size_t(n) * OH + oy) * OW + ox) * (CO / 4) + cob * QB;
         UR for (int q = 0; q < QB; ++q) {
             float4 s = acc[p][q];
+            if (RES) s += float4(((const device vec<T, 4>*)r)[o + q]);
             if (ACT == 1) s = max(s, 0.0f);
             else if (ACT == 2) {
                 uint c4 = (cob * QB + q) * 4;
@@ -466,8 +467,11 @@ def direct(  # noqa: PLR0913
     *,
     act: int = 0,
     slope: mx.array | None = None,
+    residual: mx.array | None = None,
 ) -> mx.array:
-    """NHWC dense convolution with an OHWI kernel `w`, bias and `act` (as in `conv3x3`) fused; float32 accumulation.
+    """NHWC dense convolution with an OHWI kernel `w`, bias, `residual` add and `act` (as in `conv3x3`) fused.
+
+    Float32 accumulation; the residual is added before the activation.
 
     Odd input channel counts are zero-padded to a multiple of 4 (a 3-channel image stem).
     """
@@ -475,7 +479,7 @@ def direct(  # noqa: PLR0913
         _DIRECT.append(
             metal_kernel(
                 name="conv_direct",
-                input_names=["x", "w", "b", "a"],
+                input_names=["x", "w", "b", "a", "r"],
                 output_names=["out"],
                 source=_DIRECT_SRC,
                 header='#define UR _Pragma("clang loop unroll(full)")\n',
@@ -501,12 +505,13 @@ def direct(  # noqa: PLR0913
             _as(wt, x.dtype),
             _as(bias, x.dtype) if bias is not None else zero,
             _as(slope, x.dtype) if slope is not None else zero,
+            _as(residual, x.dtype) if residual is not None else zero,
         ],
         template=[
             ("T", x.dtype), ("C", c), ("CO", co), ("H", h), ("W", wd), ("OH", oh), ("OW", ow), ("KH", kh), ("KW", kw),
             ("SH", stride[0]), ("SW", stride[1]), ("PH", padding[0]), ("PW", padding[1]), ("DH", dilation[0]),
             ("DW", dilation[1]), ("PX", px), ("COB", cob), ("CV", 4 if c % 4 == 0 else 2), ("HASB", bias is not None),
-            ("ACT", act),
+            ("ACT", act), ("RES", residual is not None),
         ],
         grid=(ncb, owb, n * oh),
         threadgroup=(ncb, max(1, min(owb, _TG // ncb)), 1),
