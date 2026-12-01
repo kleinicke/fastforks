@@ -21,7 +21,6 @@ kernel.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -34,6 +33,8 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.seginfer import pretrained, resize, target_size, upsample, upsample_argmax
 
+from .params import Params
+
 if TYPE_CHECKING:
     from fastforks.segmentation._runner import Context
 
@@ -44,19 +45,6 @@ _GRAPHS = 2  # fixed: graph cache policy
 _GELU = 5  # fixed: fvm activation code of exact (erf) GELU, the Mix-FFN activation of every SegFormer
 _MIN_SIDE = 29  # fixed: smallest network input side (stage 1: 1/4 grid >= 8, the spatial-reduction kernel)
 _Hf = Any  # transformers modules: attribute access the type checker cannot follow
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params`.
-
-    Attributes:
-        arch: transformers class, `"SegformerForSemanticSegmentation"`.
-        resize: Test-time resize rule (`fastforks.shared.seginfer.target_size`), e.g. `["mmseg", 2048, 512]`.
-    """
-
-    arch: str
-    resize: tuple[str, int, int]
 
 
 class _Net(torch.nn.Module):
@@ -259,36 +247,6 @@ class Kernels(Portable):
     module = Runner.module
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the folded network written in `mlx.core` operations (`mlx_net`), the image handling as `Portable`."""
-
-    net: Any  # mlx_net.MlxSegFormer
-
-    def __init__(self, ctx: Context) -> None:
-        Runner.__init__(self, ctx)
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        self.net = mlx_net.MlxSegFormer(_Net(pretrained(ctx), torch.float32, kernels=False), mlx_wrap.run_dtype(ctx))
-        self.acc = False
-        self.fused = False
-
-    def _forward(self, x: torch.Tensor) -> torch.Tensor:
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return to_torch(self.net(to_mx(x.float())))
-
-    def labels(self, image: torch.Tensor) -> torch.Tensor:
-        """Labels `[B, H, W]`: the logits stay on MLX up to the resize-and-argmax kernel (no CPU copy of the scores)."""
-        from fastforks._core.mlx import to_mx  # noqa: PLC0415 - imports mlx
-        from fastforks.shared import mlx_seg  # noqa: PLC0415 - imports mlx
-
-        x, steps = self._input(image)
-        return mlx_seg.steps_argmax(self.net(to_mx(x.float())), steps)
-
-    module = Runner.module
-
-
-_Mlx = mlx_wrap.port(_MlxPortable, attrs=())  # both modes: the port's depthwise Metal kernel is the network's
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _Mlx, "kernels_mlx": _Mlx}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable), "kernels_mlx": mlx_wrap.port(Portable)}

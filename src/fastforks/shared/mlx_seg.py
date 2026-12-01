@@ -245,6 +245,15 @@ def steps_argmax_np(x: mx.array, sizes: Sequence[Sequence[int]]) -> np.ndarray:
     return resize_argmax_np(x, sizes[-1])
 
 
+def steps_scores_np(x: mx.array, sizes: Sequence[Sequence[int]]) -> np.ndarray:
+    """Float32 scores `[B, h, w, C]` resized through `sizes`, as NumPy `[B, C, H, W]` (a hand-written net's logits)."""
+    for size in sizes:
+        x = resize(x, size)
+    out = x.astype(mx.float32).transpose(0, 3, 1, 2)
+    mx.eval(out)
+    return np.ascontiguousarray(np.array(out))
+
+
 def resize_argmax(x: mx.array, size: Sequence[int]) -> torch.Tensor:
     """`resize_argmax_np` as a torch tensor."""
     import torch  # noqa: PLC0415 - the torch result of a torch caller; the array runners use `resize_argmax_np`

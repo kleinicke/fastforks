@@ -18,18 +18,23 @@ when it completes, and one lazy graph of the whole encoder holds far more than i
 from __future__ import annotations
 
 import functools
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core.mlx import attention, mx
 from fastforks.kernels.graph_mlx import ops
+from fastforks.shared import mlx_port
 from fastforks.shared.mlx_seg import resize
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-__all__ = ["MlxSegFormer"]
+__all__ = ["LAYOUT", "SOURCES", "MlxSegFormer"]
+
+LAYOUT = "segformer-v1"
+SOURCES = (Path(__file__), Path(__file__).with_name("model.py"))  # the folds (`_Net`) shape the arrays
 
 ONE = (1, 1)
 
@@ -153,7 +158,9 @@ class MlxSegFormer:
         mx.eval(self.head, self.head_b, self.cls_w, self.cls_b, [s[0] for s in self.stages])
 
     def _a(self, t: Any) -> mx.array:  # noqa: ANN401 - a torch tensor
-        return mx.array(np.ascontiguousarray(t.detach().float().numpy())).astype(self.dtype)
+        return mlx_port.tensor(
+            t, self.dtype, lambda: mx.array(np.ascontiguousarray(t.detach().float().numpy())).astype(self.dtype)
+        )
 
     def _lin(self, w: Any, b: Any) -> list[mx.array]:  # noqa: ANN401 - torch tensors
         return [self._a(w.T), self._a(b)]
