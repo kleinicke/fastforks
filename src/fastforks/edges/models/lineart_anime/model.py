@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import functools
 import math
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -25,24 +24,10 @@ from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.cv2_resize import cv2_resize
 
 from .net import UnetGenerator
+from .params import PAD, Params
 
 if TYPE_CHECKING:
     from fastforks.edges._runner import Context
-
-PAD = 256  # fixed: the U-Net's 8 stride-2 levels; upstream resizes the detect image to a multiple of 256
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + `[options]`.
-
-    Attributes:
-        short_side: The short side of the network input (controlnet_aux detect resolution; rounded to a multiple of 64).
-        cuda_graphs: Kernels replays a CUDA graph for small repeated shapes.
-    """
-
-    short_side: int
-    cuda_graphs: bool = True
 
 
 def _unet() -> UnetGenerator:
@@ -122,52 +107,11 @@ class Kernels(Portable):
 
 
 class _OneImage(Portable):
-    """Portable for the MLX port: one image per call, as before batching (not measured on Apple GPUs)."""
+    """Portable for the exported-graph MLX port: one image per call, as before batching."""
 
     batch = 1
 
 
-class _MlxPortable(_OneImage):
-    """Apple MLX: the U-Net written in MLX operations (`mlx_net`); one image per call."""
-
-    module = Runner.module  # the MLX network is not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        Runner.__init__(self, ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        def real() -> UnetGenerator:
-            net = _unet()
-            net.load_state_dict(ctx.state_dict())
-            return net.eval()
-
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda net: mlx_net.network(net, ctx.dtype),
-            real=real,
-            skeleton=_unet,
-            sources=mlx_net.SOURCES,
-        )
-        from fastforks._core.mlx import request_cache  # noqa: PLC0415 - imports mlx
-
-        request_cache(self, 128)  # e2e 1080x1920: as fast as 256 / 512, leaner
-
-    def _lines(self, x: torch.Tensor) -> torch.Tensor:
-        """The line levels `[B, 1, H, W]` (0..255) of the padded `x` `[B, 3, H, W]` in 0..255."""
-        from fastforks._core.mlx import mx, to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        y = self.mlx(to_mx((x / 127.5 - 1).permute(0, 2, 3, 1).contiguous()).astype(getattr(mx, self.ctx.dtype)))
-        return to_torch(y.astype(mx.float32)).permute(0, 3, 1, 2) * 127.5 + 127.5
-
-
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
-}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaces
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OneImage)}

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastforks._core.mlx import mx
 from fastforks.shared import mlx_conv
+from fastforks.shared.mlx_skeleton import is_a
 
 if TYPE_CHECKING:
     from .net import UnetGenerator
@@ -31,8 +32,8 @@ class Network:
         block: Any = net.model
         while block is not None:
             layers = list(block.model)
-            down = next(m for m in layers if type(m).__name__ == "Conv2d")
-            up = next(m for m in layers if type(m).__name__ == "ConvTranspose2d")
+            down = next(m for m in layers if is_a(m, "Conv2d"))
+            up = next(m for m in layers if is_a(m, "ConvTranspose2d"))
             outermost = block.outermost
             self.levels.append(
                 (
