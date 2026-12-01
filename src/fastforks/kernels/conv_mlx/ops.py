@@ -269,18 +269,19 @@ def supported(x_shape: tuple[int, ...], cout: int) -> bool:
     return h * w >= 48 * 48 or (min(cin, cout) >= _WIDE_C and h * w * cin * cout >= 1 << 25)
 
 
-def supported3d(x_shape: tuple[int, ...], cout: int, itemsize: int = 2) -> bool:
+def supported3d(x_shape: tuple[int, ...], cout: int, itemsize: int = 2, cap: int | None = None) -> bool:
     """Whether `conv3d` handles an NDHWC input of this shape (even channels, at least 16) within its memory cap.
 
     The 3x3x3 form materialises the transformed input with the three depth taps stacked (`36 x tiles x 3*Cin`) and the
     product (`36 x tiles x Cout`), about 10 activations' worth; layers whose two tensors exceed `_BAND_BYTES` fall back
-    to `mx.conv3d` (whose own temporaries are tiny), so the extra memory stays bounded per layer.
+    to `mx.conv3d` (whose own temporaries are tiny), so the extra memory stays bounded per layer; `cap` replaces the
+    default `_BAND_BYTES` (the stereo cost volumes).
     """
     n, d, h, w, cin = x_shape
     if cin % CV or cout % CV or cin < _MIN_C or cout < _MIN_C or d < _MIN_D or d * h * w < _MIN_VOXELS:
         return False
     tiles = n * d * -(-h // 4) * -(-w // 4)
-    return 36 * tiles * (3 * cin + cout) * itemsize <= _BAND_BYTES
+    return 36 * tiles * (3 * cin + cout) * itemsize <= (_BAND_BYTES if cap is None else cap)
 
 
 _BAND_BYTES = (
