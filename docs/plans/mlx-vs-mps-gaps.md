@@ -28,3 +28,11 @@ Survey rows, fp16, MLX vs best MPS portable: mvsanywhere 417 vs 1034 ms, mvsplat
 normal nets 282-1036 vs 303-1176. seedvr2-3b/7b (14.0 s / 32.4 s at 512x512) and marigold-v2-depth have no MPS row
 (MPS runs out of memory), so MLX is the only Apple path there. None of these is a gap; what is left of the old
 exception list is the table above.
+
+## siglip2: a custom GEMM kernel was tried and dropped
+
+`mx.fast.metal_kernel` with direct-from-device `simdgroup_matrix` loads (4 simdgroups, 64x64 tiles), on the
+M=224, K=1152, N=4304 fp16 shape: 23.6 ms against MLX's `x @ w.T` at 0.60 ms (3.7 TFLOPs, near the M1 Pro's
+fp16 matmul ceiling), and with half accumulation it was also inaccurate. A kernel that could beat MLX's own GEMM
+needs threadgroup staging and double buffering; the headroom is the 10 % between MLX and MPS, so the remaining
+siglip2 gap stays documented, not chased.
