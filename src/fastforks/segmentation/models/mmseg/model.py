@@ -17,7 +17,6 @@ fp16-accumulate graphs or CUTLASS convs plus the epilogue pass).
 from __future__ import annotations
 
 import itertools
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -35,6 +34,8 @@ from fastforks.shared import cnn_kernels as cm
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.seginfer import resize, target_size, upsample, upsample_argmax
+
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.segmentation._runner import Context
@@ -55,22 +56,6 @@ _HR_FUSE = True  # fixed: implementation switch
 _FOLD_BN = True  # fixed: implementation switch
 # portable fp16: the logits resize in fp16 NCHW (as our fork; half the bytes of float32), False: float32 (A/B)
 _RESIZE_FP16 = True  # fixed: implementation switch
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params`.
-
-    Attributes:
-        arch: Network (`net.build`): `fcn-r101-d8`, `psp-r101-d8`, `aspp-r101-d8`, `sepaspp-r101-d8`, `fcn-hr48`.
-        resize: Test-time resize rule (`fastforks.shared.seginfer.target_size`), `["mmseg", 2048, 512]`.
-        hacc: Kernels tier: fp16-accumulate cuDNN convs. Off for HRNet: its ~300 small convs re-plan per input shape and
-            run slower than plain cuDNN fp16.
-    """
-
-    arch: str
-    resize: tuple[str, int, int]
-    hacc: bool = True
 
 
 def network(ctx: Context) -> mm.EncoderDecoder:
@@ -443,32 +428,6 @@ class Kernels(Portable):
     module = Runner.module
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the folded network written in `mlx.core` operations (`mlx_net`), the image handling as `Portable`."""
-
-    net: Any  # mlx_net.MlxMMSeg
-
-    def __init__(self, ctx: Context) -> None:
-        Runner.__init__(self, ctx)
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        net = network(ctx)
-        fold_batchnorms(net)
-        # the PyTorch network is not kept
-        self.net = mlx_net.MlxMMSeg(net, mlx_wrap.run_dtype(ctx), kernels=ctx.mode == "kernels")
-
-    def _input_dtype(self) -> torch.dtype:
-        return torch.float32
-
-    def _forward(self, x: torch.Tensor) -> torch.Tensor:
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return to_torch(self.net(to_mx(x)))
-
-    module = Runner.module
-
-
-_Mlx = mlx_wrap.port(_MlxPortable, attrs=())  # kernels mode: the conv_mlx Winograd and direct kernels
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _Mlx, "kernels_mlx": _Mlx}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable), "kernels_mlx": mlx_wrap.port(Portable)}

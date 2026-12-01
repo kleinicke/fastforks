@@ -18,21 +18,25 @@ every transient at once, and unbounded `mx.async_eval` lets Python encode blocks
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
-from fastforks.shared import mlx_graph as mg
+from fastforks.shared import mlx_convcore as cc
+from fastforks.shared import mlx_port
 from fastforks.shared.mlx_seg import resize
-
-from . import net as mm
+from fastforks.shared.mlx_skeleton import class_name, is_a
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-__all__ = ["MlxMMSeg"]
+__all__ = ["LAYOUT", "SOURCES", "MlxMMSeg"]
+
+LAYOUT = "mmseg-v1"
+SOURCES = (Path(__file__), Path(__file__).with_name("net.py"), Path(__file__).with_name("model.py"))
 
 
 IM2COL_BAND = 1 << 28  # bytes
@@ -69,14 +73,17 @@ class _Conv:
     """A (folded) `Conv2d` on NHWC maps: `conv(x, relu=, r=)` is `relu?(conv(x) + bias + r)`."""
 
     def __init__(self, conv: Any, dtype: mx.Dtype, *, kernels: bool) -> None:  # noqa: ANN401 - a torch `Conv2d`
-        w = _np(conv.weight)  # [O, I/g, kh, kw]
-        self.cout, cin_g, kh, kw = w.shape
+        wt = conv.weight
+        self.cout, cin_g, kh, kw = (int(n) for n in wt.shape)  # [O, I/g, kh, kw]
         self.k = (kh, kw)
         self.stride, self.padding, self.dilation = _pair(conv.stride), _pair(conv.padding), _pair(conv.dilation)
         self.groups = conv.groups
         self.cin = cin_g * self.groups
-        b = _np(conv.bias) if conv.bias is not None else np.zeros(self.cout, np.float32)
-        self.b = mx.array(b).astype(dtype)
+        bt = conv.bias
+        if bt is None:
+            self.b = mx.zeros((self.cout,), dtype=dtype)
+        else:
+            self.b = mlx_port.tensor(bt, dtype, lambda: mx.array(_np(bt)).astype(dtype))
         self.kernels = kernels
         self.dw = self.wm = self.wl = None
         self.u: dict[int, mx.array] = {}  # Winograd-domain weights per tile (kernels mode)
@@ -84,12 +91,22 @@ class _Conv:
             if not (self.groups == self.cin == self.cout and self.cout % 4 == 0 and kh * kw > 1):
                 msg = f"grouped conv {self.cin} -> {self.cout} (groups {self.groups})"
                 raise NotImplementedError(msg)
-            self.dw = mx.array(np.ascontiguousarray(w[:, 0].transpose(1, 2, 0))).astype(dtype)  # [kh, kw, C]
+            self.dw = mlx_port.tensor(  # [kh, kw, C]
+                wt[:, 0].permute(1, 2, 0),
+                dtype,
+                lambda: mx.array(np.ascontiguousarray(_np(wt)[:, 0].transpose(1, 2, 0))).astype(dtype),
+            )
             return
-        if mg.conv1x1_ok(self.cin, self.cout, 0, self.k, self.stride, self.padding, 1):
-            self.wm = mx.array(np.ascontiguousarray(w[:, :, 0, 0].T)).astype(dtype)  # [in, out]
+        if cc.conv1x1_ok(self.cin, self.cout, 0, self.k, self.stride, self.padding, 1):
+            self.wm = mlx_port.tensor(  # [in, out]
+                wt[:, :, 0, 0].T, dtype, lambda: mx.array(np.ascontiguousarray(_np(wt)[:, :, 0, 0].T)).astype(dtype)
+            )
             return
-        self.wl = mx.array(np.ascontiguousarray(w.transpose(0, 2, 3, 1))).astype(dtype)  # OHWI
+        self.wl = mlx_port.tensor(  # OHWI
+            wt.permute(0, 2, 3, 1),
+            dtype,
+            lambda: mx.array(np.ascontiguousarray(_np(wt).transpose(0, 2, 3, 1))).astype(dtype),
+        )
         self.wino = (
             kernels
             and self.k == (3, 3)
@@ -99,15 +116,15 @@ class _Conv:
             and self.cin <= 1024  # noqa: PLR2004 - as `mlx_graph._wino_ok`
             and self.cout <= 1024  # noqa: PLR2004
         )
-        self.direct = kernels and not mg.DIRECT_OFF and _direct_supported(self.cin, self.cout, self.k, self.stride)
+        self.direct = kernels and not cc.DIRECT_OFF and _direct_supported(self.cin, self.cout, self.k, self.stride)
 
     def _winograd(self, x: mx.array) -> mx.array:
         """`mlx_graph._wino_weights`: small layers keep their transformed weights, big ones make them per call."""
         from fastforks.kernels.conv_mlx import ops as conv_ops  # noqa: PLC0415 - kernels mode only
 
         assert self.wl is not None  # noqa: S101 - a dense conv
-        m = mg._wino_tile(x)  # noqa: SLF001 - the translator's tile choice
-        if (m + 2) ** 2 * self.cin * self.cout * x.dtype.size > mg.WINO_LAZY_MB * (1 << 20):
+        m = cc._wino_tile(x)  # noqa: SLF001 - the translator's tile choice
+        if (m + 2) ** 2 * self.cin * self.cout * x.dtype.size > cc.WINO_LAZY_MB * (1 << 20):
             return conv_ops.weights_graph(self.wl, m, x.dtype)
         if m not in self.u:
             self.u[m] = conv_ops.weights(self.wl, m, x.dtype)
@@ -122,7 +139,7 @@ class _Conv:
             return _epilogue(y, None, relu=relu, r=r)
         if self.wm is not None:
             if not relu and r is None:
-                return mg.conv1x1(x, self.wm, self.b)
+                return cc.conv1x1(x, self.wm, self.b)
             n, h, w, _ = x.shape
             y = (x.reshape(-1, self.cin) @ self.wm).reshape(n, h, w, self.cout)
             return _epilogue(y, self.b, relu=relu, r=r)
@@ -130,19 +147,19 @@ class _Conv:
         if self.kernels:
             from fastforks.kernels.conv_mlx import ops as conv_ops  # noqa: PLC0415 - kernels mode only
 
-            if self.direct and x.shape[1] * x.shape[2] >= mg.DIRECT_MIN_HW:
+            if self.direct and x.shape[1] * x.shape[2] >= cc.DIRECT_MIN_HW:
                 y = conv_ops.direct(
                     x, self.wl, self.b, self.stride, self.padding, self.dilation, act=int(relu and r is None)
                 )
                 return y if r is None else _epilogue(y, None, relu=relu, r=r)
             if self.wino and conv_ops.supported(tuple(x.shape), self.cout):
-                m = mg._wino_tile(x)  # noqa: SLF001
+                m = cc._wino_tile(x)  # noqa: SLF001
                 y = conv_ops.conv3x3(x, self._winograd(x), self.b, m=m, act=int(relu and r is None))
                 return y if r is None else _epilogue(y, None, relu=relu, r=r)
         bands = self._bands(x)
         if bands > 1:
             return self._banded(x, bands, relu=relu, r=r)
-        y = mg._conv2d(x, self.wl, self.stride, self.padding, self.dilation, 1)  # noqa: SLF001 - the channel padding
+        y = cc._conv2d(x, self.wl, self.stride, self.padding, self.dilation, 1)  # noqa: SLF001 - the channel padding
         return _epilogue(y, self.b, relu=relu, r=r)
 
     def _out_rows(self, h: int) -> int:
@@ -169,7 +186,7 @@ class _Conv:
             band = x[:, max(lo, 0) : min(hi, h)]
             if lo < 0 or hi > h:
                 band = mx.pad(band, [(0, 0), (max(-lo, 0), max(hi - h, 0)), (0, 0), (0, 0)])
-            y = mg._conv2d(band, self.wl, self.stride, (0, pw), self.dilation, 1)  # noqa: SLF001
+            y = cc._conv2d(band, self.wl, self.stride, (0, pw), self.dilation, 1)  # noqa: SLF001
             y = _epilogue(y, self.b, relu=relu, r=None if r is None else r[:, o0:o1])
             mx.eval(y)
             outs.append(y)
@@ -196,7 +213,7 @@ def _chain(seq: Any, dtype: mx.Dtype, *, kernels: bool) -> list[tuple[_Conv, boo
     """The convs of a folded `Sequential` (nested ones flattened), each with whether a ReLU follows it."""
     out: list[tuple[_Conv, bool]] = []
     for m in seq.children():
-        name = type(m).__name__
+        name = class_name(m)
         if name == "Conv2d":
             out.append((_Conv(m, dtype, kernels=kernels), False))
         elif name == "ReLU":
@@ -342,7 +359,7 @@ class _HRModule:
 class _ResNet:
     """`ResNetV1c`: the deep stem, max pooling, four stages; the four stage outputs."""
 
-    def __init__(self, b: mm.ResNetV1c, dtype: mx.Dtype, *, kernels: bool) -> None:
+    def __init__(self, b: Any, dtype: mx.Dtype, *, kernels: bool) -> None:  # noqa: ANN401 - a torch module or skeleton
         self.stem = _chain(b.stem, dtype, kernels=kernels)
         self.layers = [_blocks(getattr(b, n), dtype, kernels=kernels) for n in b.layers]
 
@@ -358,7 +375,7 @@ class _ResNet:
 class _HRNet:
     """`HRNet`: the stem, the bottleneck stage, then stages of 2 / 3 / 4 branches with their transitions."""
 
-    def __init__(self, b: mm.HRNet, dtype: mx.Dtype, *, kernels: bool) -> None:
+    def __init__(self, b: Any, dtype: mx.Dtype, *, kernels: bool) -> None:  # noqa: ANN401 - a torch module or skeleton
         self.stem = [_Conv(b.conv1, dtype, kernels=kernels), _Conv(b.conv2, dtype, kernels=kernels)]
         self.layer1 = _blocks(b.layer1, dtype, kernels=kernels)
         self.stages = []
@@ -384,7 +401,7 @@ class _HRNet:
 class MlxMMSeg:
     """The folded network `net` (eval, float32 weights) in `dtype` (the name); `kernels`: our Metal conv kernels."""
 
-    def __init__(self, net: mm.EncoderDecoder, dtype: str, *, kernels: bool) -> None:
+    def __init__(self, net: Any, dtype: str, *, kernels: bool) -> None:  # noqa: ANN401 - the torch network or its skeleton
         """Convert the weights of `net`."""
         self.dtype = getattr(mx, dtype)
         self.kernels = kernels
@@ -398,21 +415,21 @@ class MlxMMSeg:
         def ds(m: Any) -> tuple[_Conv, _Conv]:  # noqa: ANN401 - a `DepthwiseSeparableConvModule`
             return cm(m.depthwise_conv), cm(m.pointwise_conv)
 
-        self.backbone: Any = _HRNet(b, dt, **kw) if isinstance(b, mm.HRNet) else _ResNet(b, dt, **kw)
-        self.head = type(head).__name__
+        self.backbone: Any = _HRNet(b, dt, **kw) if is_a(b, "HRNet") else _ResNet(b, dt, **kw)
+        self.head = class_name(head)
         self.conv_seg = _Conv(head.conv_seg, dt, **kw)
-        if isinstance(head, mm.FCNHead):
+        if is_a(head, "FCNHead"):
             self.in_index = head.in_index
             self.convs = [cm(m) for m in head.convs]
             self.conv_cat = None if head.conv_cat is None else cm(head.conv_cat)
-        elif isinstance(head, mm.PSPHead):
+        elif is_a(head, "PSPHead"):
             self.psp = [(int(m[0].s), cm(m[1])) for m in head.psp_modules]
             self.bottleneck = cm(head.bottleneck)
-        elif isinstance(head, mm.ASPPHead):  # DeepLabV3 and DeepLabV3+
+        elif is_a(head, "ASPPHead"):  # DeepLabV3 and DeepLabV3+
             self.image_pool = cm(head.image_pool[1])
-            self.aspp = [ds(m) if isinstance(m, mm.DepthwiseSeparableConvModule) else cm(m) for m in head.aspp_modules]
+            self.aspp = [ds(m) if is_a(m, "DepthwiseSeparableConvModule") else cm(m) for m in head.aspp_modules]
             self.bottleneck = cm(head.bottleneck)
-            if isinstance(head, mm.DepthwiseSeparableASPPHead):
+            if is_a(head, "DepthwiseSeparableASPPHead"):
                 self.c1 = cm(head.c1_bottleneck)
                 self.sep = [ds(m) for m in head.sep_bottleneck]
         else:
@@ -462,8 +479,8 @@ class MlxMMSeg:
     def __call__(self, image: mx.array) -> mx.array:
         """Normalised image `[B, 3, H, W]` -> float32 logits `[B, classes, h, w]` at the head's resolution."""
         # the translator's conv options as its `GraphNet` sets them per call (module state `_conv2d` reads)
-        mg._KERNELS, mg._GEMM1X1 = self.kernels, True  # noqa: SLF001
-        mg._HALF_WINO_F32 = mg._HALF_WINO_PAD = False  # noqa: SLF001
+        cc._KERNELS, cc._GEMM1X1 = self.kernels, True  # noqa: SLF001
+        cc._HALF_WINO_F32 = cc._HALF_WINO_PAD = False  # noqa: SLF001
         x = image.transpose(0, 2, 3, 1).astype(self.dtype)
         try:
             y = self._head(self.backbone(x))
