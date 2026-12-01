@@ -18,6 +18,7 @@ What `freeze` cannot capture (a property, a method the builder calls, an unsuppo
 
 from __future__ import annotations
 
+import dataclasses
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Self
 
@@ -187,6 +188,9 @@ def _freeze_value(o: Any, seen: set[int]) -> Any:  # noqa: ANN401, PLR0911 - one
         return _freeze_module(o, seen)
     if isinstance(o, SimpleNamespace):  # a network's argument bag (`net.args`)
         return {"$": "node", "id": id(o), "attrs": {k: _freeze_value(v, seen) for k, v in vars(o).items()}}
+    if dataclasses.is_dataclass(o) and not isinstance(o, type):  # a module's config (`layer.cfg`)
+        attrs = {f.name: _freeze_value(getattr(o, f.name), seen) for f in dataclasses.fields(o)}
+        return {"$": "node", "id": id(o), "attrs": attrs}
     if callable(o) and hasattr(o, "__name__"):
         return {"$": "fn", "name": o.__name__}
     return {"$": "skip"}  # an object the builder cannot be reading (it is no structure)

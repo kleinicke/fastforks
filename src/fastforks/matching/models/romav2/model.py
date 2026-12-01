@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import functools
 import itertools
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 
 import torch
@@ -33,22 +33,11 @@ from fastforks.matching._runner import Forward, Runner
 
 from .net.refiner import Block, ConvRefiner
 from .net.romav2 import RoMaV2, resize
+from .params import DESCRIPTOR_BLOCKS, Params, validate_sizes
 
 if TYPE_CHECKING:
     from fastforks._core.kernels import CubinModule
     from fastforks.matching._runner import Context
-
-MULTIPLE = 16  # fixed: the descriptor's patch size (the coarse size) and the refiners' largest stride times 4
-DESCRIPTOR_BLOCKS = 18  # fixed: upstream reads DINOv3 layers 11 and 17; the checkpoint's blocks 18-23 are unused
-
-
-@dataclass(frozen=True)
-class Params:
-    """Load options."""
-
-    coarse_size: int  # side of the square the descriptor, matcher and first refinement see (upstream H_lr = W_lr)
-    fine_size: int  # side of the square of the second refinement (upstream H_hr = W_hr); 0 = no second refinement
-    keep_descriptors: int = 0  # reuse the DINOv3 descriptors of the last N images (sequences, one-to-many); 0 = off
 
 
 class Descriptors:
@@ -138,14 +127,6 @@ def cast_autocast_weights(net: RoMaV2, dtype: torch.dtype, *, fold_pending: bool
                 m.to(dtype)
 
 
-def _validate_sizes(ctx: Context) -> None:
-    p = ctx.params
-    if p.coarse_size % MULTIPLE or p.fine_size % MULTIPLE:
-        sizes = f"{p.coarse_size}, {p.fine_size}"
-        msg = f"{ctx.variant.ref}: coarse_size and fine_size must be multiples of {MULTIPLE}, not {sizes}"
-        raise ValueError(msg)
-
-
 def _checkpoint(net: RoMaV2, ctx: Context) -> dict[str, torch.Tensor]:
     sd = {
         k: v
@@ -182,7 +163,7 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
         super().__init__(ctx)
-        _validate_sizes(ctx)
+        validate_sizes(ctx)
         if ctx.device.type == "cuda" and ctx.dtype == "bfloat16":
             net = _load_cuda_bf16(ctx)
         else:
@@ -323,35 +304,8 @@ class MetalKernels(Portable):
         return Runner.module(self)
 
 
-class Mlx(Runner):
-    """The dense matching pipeline on Apple MLX, including its optional fine pass."""
-
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """Verify the checkpoint and convert the descriptor, matcher, DPT and refinement weights."""
-        super().__init__(ctx)
-        from .mlx_net import Engine  # noqa: PLC0415 - optional MLX dependency
-
-        _validate_sizes(ctx)
-        with torch.device("meta"):
-            net = RoMaV2()
-        net.load_state_dict(_checkpoint(net, ctx), assign=True)
-        net.eval().requires_grad_(requires_grad=False)
-        net.refiner_features.float()
-        cast("torch.nn.ModuleDict", net.refiners).float()
-        fold_batch_norms(net)
-        self.engine = Engine(net, ctx.params, kernels=ctx.mode == "kernels", float16=ctx.dtype == "float16")
-
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Return pixel coordinates and overlap for the first image."""
-        return self.engine(image1, image2)
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": Mlx,
-    "kernels_mlx": Mlx,
 }

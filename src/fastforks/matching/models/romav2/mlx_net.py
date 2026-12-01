@@ -12,28 +12,33 @@ residual stream, norms, attention, the global matching, local correlation, warp 
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+import math
+from typing import TYPE_CHECKING
 
-import torch
-from torch import nn
+import numpy as np
 
-from fastforks._core.mlx import mx, to_mx, to_torch
+from fastforks._core.mlx import mx, to_mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
+from fastforks.shared import mlx_port, mlx_resize
 from fastforks.shared.depth_anything_v2.mlx_net import resize as resize_aligned
-from fastforks.shared.mlx_graph import conv1x1, conv1x1_ok
+from fastforks.shared.mlx_convcore import conv1x1, conv1x1_ok
+from fastforks.shared.mlx_skeleton import is_a
 from fastforks.shared.mlx_vit import gelu, rope_tables, rotate
 
-from .net.geometry import get_normalized_grid
-from .net.normalizers import imagenet
-from .net.romav2 import resize
+from .params import ANCHOR_WIDTH, MEAN, STD
 
 if TYPE_CHECKING:
-    from .model import Params
-    from .net.romav2 import RoMaV2
+    from .params import Params
 
 
 def _array(t):
-    return to_mx(t.detach().float())
+    """The float32 MLX array of the torch tensor `t` (read through the conversion cache: `mlx_port.tensor`)."""
+    return mlx_port.tensor(t, mx.float32, lambda: to_mx(t.detach().float()))
+
+
+def _grid(n: int):
+    """`torch.linspace(-1 + 1 / n, 1 - 1 / n, n)`: the normalised pixel centres."""
+    return mx.array(np.linspace(-1 + 1 / n, 1 - 1 / n, n).astype(np.float32))
 
 
 def _linear(layer, *, half=False):
@@ -101,8 +106,17 @@ def _block(layer, *, bf_rope: bool, half: bool):
 
 
 def _rope(vit, side, prefix):
-    sin, cos = vit.rope_embed(H=side, W=side)
-    return rope_tables(_array(cos), _array(sin), prefix)
+    """`RopePositionEmbedding.forward` (eval) from its `periods`: the `[prefix + side * side, D]` cos and sin tables."""
+    embed = vit.rope_embed
+    periods = _array(embed.periods)
+    h = w = side
+    norm = {"max": (max(h, w),) * 2, "min": (min(h, w),) * 2, "separate": (h, w)}[embed.normalize_coords]
+    ch = (mx.arange(h, dtype=mx.float32) + 0.5) / norm[0]
+    cw = (mx.arange(w, dtype=mx.float32) + 0.5) / norm[1]
+    coords = mx.stack([mx.repeat(ch, w), mx.tile(cw, h)], axis=-1) * 2 - 1  # [HW, 2]
+    angles = (2 * math.pi * coords[:, :, None] / periods[None, None, :]).reshape(h * w, -1)
+    angles = mx.tile(angles, (1, 2))
+    return rope_tables(mx.cos(angles), mx.sin(angles), prefix)
 
 
 def _descriptor(vit, side, *, half: bool):
@@ -132,10 +146,10 @@ def _matcher(matcher, side, *, half: bool):
     proj, head, norm = _linear(vit.projector), _linear(vit.output_projector), _norm(vit.norm)
     rope = _rope(vit, side, 0)
     blocks = [_block(layer, bf_rope=True, half=half) for layer in vit.blocks]
-    grid = get_normalized_grid(1, side, side)
-    phases = torch.nn.functional.linear(grid, matcher.scale * matcher.omega)
-    pos = _array(torch.cat([phases.sin(), phases.cos()], -1).flatten(1, 2))
-    temp = float(matcher.temp)
+    grid = mx.stack([mx.tile(_grid(side), side), mx.repeat(_grid(side), side)], axis=-1)  # [HW, 2]: (x, y)
+    phases = grid @ (_array(matcher.scale) * _array(matcher.omega)).T
+    pos = mx.concatenate([mx.sin(phases), mx.cos(phases)], axis=-1)[None]
+    temp = _array(matcher.temp)
 
     def run(a, b):
         x = mx.stack([mx.concatenate(a, -1), mx.concatenate(b, -1)], axis=1)
@@ -161,7 +175,7 @@ def _matcher(matcher, side, *, half: bool):
 
 
 def _resize_layer(layer, *, half: bool):
-    if isinstance(layer, nn.ConvTranspose2d):
+    if is_a(layer, "ConvTranspose2d"):
         # Nonoverlapping transposed convolution: project each pixel into a tile of output pixels.
         w = _array(layer.weight.permute(0, 2, 3, 1).flatten(1))
         bias = _array(layer.bias)
@@ -173,9 +187,9 @@ def _resize_layer(layer, *, half: bool):
             return tiles.transpose(0, 1, 3, 2, 4, 5).reshape(b, h * stride, width * stride, -1) + bias
 
         return run
-    if isinstance(layer, nn.Conv2d):
+    if is_a(layer, "Conv2d"):
         return _conv(layer, half=half)
-    if isinstance(layer, nn.Identity):
+    if is_a(layer, "Identity"):
         return lambda x: x
     msg = f"unsupported RoMa DPT resize layer {type(layer).__name__}"
     raise TypeError(msg)
@@ -292,7 +306,7 @@ def _refine(layer, correlate, sample, *, half: bool):
         _, h, w, _ = a.shape
         warp, conf = _resize_half(warp, h, w), _resize_half(conf, h, w)
         a, b = proj(a), proj(b)
-        grid = _array(get_normalized_grid(1, h, w))
+        grid = mx.stack([mx.tile(_grid(w), h), mx.repeat(_grid(h), w)], axis=-1).reshape(1, h, w, 2)
         parts = [a, sample(b, warp), disp((warp - grid) * scale)]
         if radius is not None:
             parts.append(correlate(a, b, warp, radius))
@@ -310,9 +324,9 @@ def _vgg(net, *, half: bool, keep_half: bool):
     stages = []
     stage = []
     for layer in net.layers:
-        if isinstance(layer, nn.Conv2d):
+        if is_a(layer, "Conv2d"):
             stage.append(_conv(layer, half=half))
-        if isinstance(layer, nn.MaxPool2d):
+        if is_a(layer, "MaxPool2d"):
             stages.append(stage)
             stage = []
 
@@ -334,7 +348,7 @@ def _vgg(net, *, half: bool, keep_half: bool):
 class Engine:
     """MLX descriptor, global matcher and coarse/fine refiners for one verified checkpoint."""
 
-    def __init__(self, net: RoMaV2, params: Params, *, kernels: bool, float16: bool = False) -> None:
+    def __init__(self, net, params: Params, *, kernels: bool, float16: bool = False) -> None:
         """Convert the network and build RoPE tables at the selected coarse size (`float16`: see the module)."""
         self.params = params
         half = kernels or float16
@@ -347,32 +361,31 @@ class Engine:
             from fastforks.kernels.roma_mlx.ops import sample  # noqa: PLC0415
         self.dpt = _dpt(net.matcher.head, up, half=float16)
         self.features = _vgg(net.refiner_features, half=half, keep_half=float16)
-        self.refiners = [
-            (int(k), _refine(v, correlate, sample, half=half)) for k, v in cast("nn.ModuleDict", net.refiners).items()
-        ]
-        self.anchor = net.anchor_width
-        self.kept: list[tuple[torch.Tensor, list[mx.array]]] = []
+        self.refiners = [(int(k), _refine(v, correlate, sample, half=half)) for k, v in net.refiners.named_children()]
+        self.anchor = ANCHOR_WIDTH
+        self.kept: list[tuple[np.ndarray, list[mx.array]]] = []
 
-    def _describe(self, image: torch.Tensor, prepared: mx.array) -> list[mx.array]:
+    def _describe(self, image: np.ndarray, prepared: mx.array) -> list[mx.array]:
         count = self.params.keep_descriptors
         if count:
             for i, (key, features) in enumerate(self.kept):
-                if key.shape == image.shape and torch.equal(key, image):
+                if key.shape == image.shape and np.array_equal(key, image):
                     self.kept.append(self.kept.pop(i))
                     return features
         features = self.describe(prepared)
         if count:
             mx.eval(features)
-            self.kept.append((image.clone(), features))
+            self.kept.append((image.copy(), features))
             if len(self.kept) > count:
                 self.kept.pop(0)
         return features
 
-    def __call__(self, a: torch.Tensor, b: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Dense pixel warp into image B and overlap probability on image A's grid."""
+    def __call__(self, a: np.ndarray, b: np.ndarray) -> dict[str, np.ndarray]:
+        """Dense pixel warp into image B and overlap probability on image A's grid (NumPy `[B, 3, H, W]` in 0..1)."""
 
         def prepare(x, side):
-            return _array(imagenet(resize(x, (side, side))).permute(0, 2, 3, 1))
+            resized = mlx_resize.antialias(mx.array(x), (side, side), "bicubic", MEAN, STD)  # not clamped, as upstream
+            return resized.transpose(0, 2, 3, 1)
 
         coarse = self.params.coarse_size
         x, y = prepare(a, coarse), prepare(b, coarse)
@@ -392,4 +405,4 @@ class Engine:
         warp = _resize_half(warp, *a.shape[-2:])
         confidence = _resize_half(mx.sigmoid(confidence), *a.shape[-2:])
         pixels = (warp + 1) * mx.array([b.shape[-1] / 2, b.shape[-2] / 2]) - 0.5
-        return {"warp": to_torch(pixels.transpose(0, 3, 1, 2)), "certainty": to_torch(confidence[..., 0])}
+        return {"warp": np.array(pixels.transpose(0, 3, 1, 2)), "certainty": np.array(confidence[..., 0])}
