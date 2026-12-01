@@ -26,7 +26,7 @@ import numpy as np
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
 from fastforks.shared import mlx_port
-from fastforks.shared.mlx_graph import _edge_pad
+from fastforks.shared.mlx_convcore import _edge_pad
 
 if TYPE_CHECKING:
     from collections.abc import Callable

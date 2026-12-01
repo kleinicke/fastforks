@@ -1,8 +1,8 @@
 """NHWC convolutions for the hand-written MLX CNNs (edge detectors, restoration nets): one `Conv` per `nn.Conv2d`.
 
 A `Conv` keeps its weights as arrays in the run dtype (OHWI, read through `mlx_port.tensor`, so a cache hit loads
-them without the checkpoint) and applies them as the graph translation does (`mlx_graph`): 1x1 convolutions as one
-GEMM where `conv1x1_ok` says so, depthwise convolutions in `graph_mlx`'s kernel, the rest through `mlx_graph._conv2d`
+them without the checkpoint) and applies them as the graph translation does (`mlx_convcore`): 1x1 convolutions as one
+GEMM where `conv1x1_ok` says so, depthwise convolutions in `graph_mlx`'s kernel, the rest through `mlx_convcore._conv2d`
 (ragged channel counts padded to MLX's GEMM tiles), the bias added afterwards. The translator's dispatch reads
 module-level flags; `mode` sets them around a call (a compiled step reads them while it is traced).
 """
@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import mx
-from fastforks.shared import mlx_graph as mg
+from fastforks.shared import mlx_convcore as cc
 from fastforks.shared.mlx_bilinear import _taps, resize  # noqa: F401 - `resize` is re-exported
 from fastforks.shared.swin_sr import mlx_net as swin
 
@@ -34,12 +34,12 @@ def mode(*, kernels: bool = False, half_wino_f32: bool = False) -> Generator[Non
     `half_wino_f32`: in float16, 3x3 convolutions MLX would run as Winograd (error ~17x the direct conv's) run in
     float32 instead.
     """
-    saved = mg._KERNELS, mg._GEMM1X1, mg._HALF_WINO_F32, mg._HALF_WINO_PAD  # noqa: SLF001
-    mg._KERNELS, mg._GEMM1X1, mg._HALF_WINO_F32, mg._HALF_WINO_PAD = kernels, True, half_wino_f32, False  # noqa: SLF001
+    saved = cc._KERNELS, cc._GEMM1X1, cc._HALF_WINO_F32, cc._HALF_WINO_PAD  # noqa: SLF001
+    cc._KERNELS, cc._GEMM1X1, cc._HALF_WINO_F32, cc._HALF_WINO_PAD = kernels, True, half_wino_f32, False  # noqa: SLF001
     try:
         yield
     finally:
-        mg._KERNELS, mg._GEMM1X1, mg._HALF_WINO_F32, mg._HALF_WINO_PAD = saved  # noqa: SLF001
+        cc._KERNELS, cc._GEMM1X1, cc._HALF_WINO_F32, cc._HALF_WINO_PAD = saved  # noqa: SLF001
 
 
 def _pair(v: Any) -> tuple[int, int]:
@@ -129,24 +129,24 @@ class Conv:
     def __call__(self, x: mx.array, add: mx.array | None = None) -> mx.array:
         """The convolution (and its bias) of the NHWC map `x`, plus `add` (fused into the Winograd epilogue)."""
         co, _, _, ci = self.w.shape
-        if self.wm is not None and mg.conv1x1_ok(
+        if self.wm is not None and cc.conv1x1_ok(
             ci, co, x.shape[0] * x.shape[1] * x.shape[2], (1, 1), (1, 1), (0, 0), 1
         ):
-            y = mg.conv1x1(x, self.wm, self.b)
+            y = cc.conv1x1(x, self.wm, self.b)
             return y if add is None else y + add
-        if self.depthwise and co % 4 == 0 and mg.DW_KERNEL:
+        if self.depthwise and co % 4 == 0 and cc.DW_KERNEL:
             from fastforks.kernels.graph_mlx import ops  # noqa: PLC0415 - Metal only
 
             bias = self.b if self.b is not None else mx.zeros((co,), dtype=x.dtype)
             y = ops.depthwise(x, self.w[:, :, :, 0].transpose(1, 2, 0), bias, self.stride, self.padding, self.dilation)
             return y if add is None else y + add
-        if mg._KERNELS and self.wino_ok(x):  # noqa: SLF001
+        if cc._KERNELS and self.wino_ok(x):  # noqa: SLF001
             from fastforks.kernels.conv_mlx import ops as conv_ops  # noqa: PLC0415 - Metal only
 
-            m = mg._wino_tile(x)  # noqa: SLF001
+            m = cc._wino_tile(x)  # noqa: SLF001
             if (m + 2) ** 2 * co * ci * x.dtype.size <= WINO_KEEP_MB * (1 << 20):  # else: MLX's own convolution
-                return conv_ops.conv3x3(x, mg._wino_weights(self.w, self.w, x.dtype, m), self.b, m=m, residual=add)  # noqa: SLF001
-        y = mg._conv2d(x, self.w, self.stride, self.padding, self.dilation, self.groups)  # noqa: SLF001
+                return conv_ops.conv3x3(x, cc._wino_weights(self.w, self.w, x.dtype, m), self.b, m=m, residual=add)  # noqa: SLF001
+        y = cc._conv2d(x, self.w, self.stride, self.padding, self.dilation, self.groups)  # noqa: SLF001
         y = y if self.b is None else y + self.b
         return y if add is None else y + add
 

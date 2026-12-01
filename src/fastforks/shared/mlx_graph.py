@@ -56,6 +56,7 @@ from fastforks.shared.mlx_convcore import (  # noqa: F401 - re-exported: the han
     ALIGN_OFF,
     DIRECT_MIN_HW,
     DIRECT_OFF,
+    DW_KERNEL,
     MM1X1_ALL,
     MM1X1_MAX_WEIGHT,
     MM1X1_MID_HW,
@@ -73,6 +74,7 @@ from fastforks.shared.mlx_convcore import (  # noqa: F401 - re-exported: the han
     WINO_TILE,
     _conv2d,
     _direct_ok,
+    _edge_pad,
     _mlx_winograd,
     _mm1x1_ok,
     _pair,
@@ -646,11 +648,6 @@ def _set_at(x: mx.array, idx: tuple[object, ...], values: mx.array) -> mx.array:
 OPS[aten.embedding.default] = lambda w, i, *_: mx.take(w, i, axis=0)
 OPS[aten.gather.default] = lambda x, d, i, *_: mx.take_along_axis(x, i, axis=d)
 OPS[aten.index_select.default] = lambda x, d, i: mx.take(x, i, axis=d)
-
-
-# The depthwise kernel in portable mode too: `mx.conv2d(groups=C)` falls off its fast path at some channel counts
-# (DAT's 180-channel 3x3 at 512^2: 75 ms against 2.6 ms, 72 per call, 5.7 of 16.4 s) and is never faster.
-DW_KERNEL = not os.environ.get("FF_MLX_NO_DW_KERNEL")
 
 
 def _mean(x: mx.array, d: Sequence[int] | None = None, keep: bool = False, **_: object) -> mx.array:
@@ -1906,30 +1903,6 @@ _EDGE_PADS = (
 )
 """Kept from the export's decomposition: core ATen makes them index gathers (UniK3D's reflect-padded decoder convs,
 [1, 64, 646, 952] float32: ~20 ms a gather, slices and a concatenation are memory-bound)."""
-
-
-def _edge_pad(x: mx.array, pad: Sequence[int], *, reflect: bool, last: int = 0) -> mx.array:
-    """Reflection / replication padding of the trailing dims (`pad` in `F.pad` order) by slices and concatenations.
-
-    `last`: trailing axes that come after the padded ones (1: `x` is a channels-last view).
-    """
-    for i in range(len(pad) // 2):
-        ax, lo, hi = x.ndim - 1 - last - i, pad[2 * i], pad[2 * i + 1]
-        n = x.shape[ax]
-        parts = []
-        if lo > 0:
-            idx = [slice(None)] * x.ndim
-            idx[ax] = slice(lo, 0, -1) if reflect else slice(0, 1)
-            part = x[tuple(idx)]
-            parts.append(part if reflect else mx.repeat(part, lo, axis=ax))
-        parts.append(x)
-        if hi > 0:
-            idx = [slice(None)] * x.ndim
-            idx[ax] = slice(n - 2, (n - 2 - hi) if n - 2 - hi >= 0 else None, -1) if reflect else slice(n - 1, n)
-            part = x[tuple(idx)]
-            parts.append(part if reflect else mx.repeat(part, hi, axis=ax))
-        x = mx.concatenate(parts, axis=ax) if len(parts) > 1 else x
-    return x
 
 
 def _reflect_pad(x: mx.array, pad: Sequence[int]) -> mx.array:

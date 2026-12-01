@@ -10,7 +10,6 @@ resized to the detect size (bilinear, OpenCV's `INTER_LINEAR`), averaged, sigmoi
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -21,22 +20,10 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels import prepare_generic
 
 from .net import ControlNetHED_Apache2
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.edges._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + `[options]`.
-
-    Attributes:
-        short_side: The short side of the network input (controlnet_aux detect resolution; rounded to a multiple of 64).
-        safe: Quantize the map to 3 levels as controlnet_aux's `safe=True` (`safe_step`).
-    """
-
-    short_side: int
-    safe: bool
 
 
 class Portable(Runner):
@@ -91,59 +78,9 @@ def _skeleton() -> ControlNetHED_Apache2:
     return ControlNetHED_Apache2()
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the network written in MLX operations (`mlx_net`), the side maps' resize and average as `Portable`."""
-
-    module = Runner.module  # the MLX network is not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        Runner.__init__(self, ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        def real() -> ControlNetHED_Apache2:
-            net = _skeleton()
-            net.load_state_dict(ctx.state_dict())
-            return net.eval()
-
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda net: mlx_net.network(net, ctx.dtype),
-            real=real,
-            skeleton=_skeleton,
-            sources=mlx_net.SOURCES,
-        )
-        from fastforks._core.mlx import request_cache  # noqa: PLC0415 - imports mlx
-
-        request_cache(self, 256)  # end to end (1080x1920) fp16 75 ms / 926 MB; 512 is 2 % faster for +200 MB
-
-    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Soft edge map `[B, H, W]` of `[B, 3, H, W]` RGB in `[0, 1]`."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        x = to_detect(image, self.ctx.params.short_side)
-        sides = self.mlx(to_mx(x.permute(0, 2, 3, 1).contiguous()))
-        acc = to_torch(sides[0])[..., 0]
-        for e in sides[1:]:
-            acc = (
-                acc
-                + F.interpolate(to_torch(e).permute(0, 3, 1, 2), x.shape[-2:], mode="bilinear", align_corners=False)[
-                    :, 0
-                ]
-            )
-        edge = torch.sigmoid(acc / len(sides))
-        if self.ctx.params.safe:
-            edge = safe_step(edge)
-        return {"edges": to_input(edge, image)}
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaces
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, half_wino_f32=True)}

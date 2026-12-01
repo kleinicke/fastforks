@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
@@ -80,7 +81,7 @@ class EdgesModel(core.Model):
             out = dict(self._runner(chunk))
             lines = out.pop("lines", None)
             if lines is not None:
-                segments.extend(t.float() for t in lines)
+                segments.extend(arrays.float32(t) for t in lines)
             return self._check_outputs(out, {"edges": (chunk.shape[0], *chunk.shape[-2:])})  # ty: ignore[invalid-argument-type] - lines popped
 
         maps = unbatch(self._batched(run, x, graph_input=image), image)

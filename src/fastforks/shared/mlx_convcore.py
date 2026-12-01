@@ -35,6 +35,11 @@ _HALF_WINO_PAD: bool | tuple[tuple[int, int], ...] = False
 _GEMM1X1: bool = True  # `GraphNet` option: 1x1 convolutions as a GEMM (`conv1x1`)
 
 
+# The depthwise kernel in portable mode too: `mx.conv2d(groups=C)` falls off its fast path at some channel counts
+# (DAT's 180-channel 3x3 at 512^2: 75 ms against 2.6 ms, 72 per call, 5.7 of 16.4 s) and is never faster.
+DW_KERNEL = not os.environ.get("FF_MLX_NO_DW_KERNEL")
+
+
 WINO_TILE = int(os.environ.get("FF_WINO_M", "4"))  # Winograd output tile (2 or 4) of the kernels-mode 3x3 convolution
 
 
@@ -428,3 +433,27 @@ def _conv2d(
             return y[..., :cout] if pad_out else y
     y = mx.conv2d(xl, wl, stride=stride, padding=padding, dilation=dilation, groups=groups)
     return y[..., :cout] if pad_out else y
+
+
+def _edge_pad(x: mx.array, pad: Sequence[int], *, reflect: bool, last: int = 0) -> mx.array:
+    """Reflection / replication padding of the trailing dims (`pad` in `F.pad` order) by slices and concatenations.
+
+    `last`: trailing axes that come after the padded ones (1: `x` is a channels-last view).
+    """
+    for i in range(len(pad) // 2):
+        ax, lo, hi = x.ndim - 1 - last - i, pad[2 * i], pad[2 * i + 1]
+        n = x.shape[ax]
+        parts = []
+        if lo > 0:
+            idx = [slice(None)] * x.ndim
+            idx[ax] = slice(lo, 0, -1) if reflect else slice(0, 1)
+            part = x[tuple(idx)]
+            parts.append(part if reflect else mx.repeat(part, lo, axis=ax))
+        parts.append(x)
+        if hi > 0:
+            idx = [slice(None)] * x.ndim
+            idx[ax] = slice(n - 2, (n - 2 - hi) if n - 2 - hi >= 0 else None, -1) if reflect else slice(n - 1, n)
+            part = x[tuple(idx)]
+            parts.append(part if reflect else mx.repeat(part, hi, axis=ax))
+        x = mx.concatenate(parts, axis=ax) if len(parts) > 1 else x
+    return x
