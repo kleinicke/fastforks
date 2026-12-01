@@ -37,7 +37,7 @@ from fastforks._core.errors import (
 )
 from fastforks._core.kernels import note_fallback
 from fastforks._core.model import eager_in_compile
-from fastforks.shared.seg_size import target_size
+from fastforks.shared.seg_size import eomt_windows, target_size
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Sequence
@@ -415,16 +415,6 @@ def slide(
     if out.is_floating_point() and not out.requires_grad:
         return out.div_(count)  # the privately accumulated logits can hold their own average
     return out / count
-
-
-def eomt_windows(length: int, crop: int) -> list[int]:
-    """EoMT window starts along one axis: `ceil(length / crop)` windows, overlap spread evenly (`int` of the start)."""
-    if length <= crop:
-        return [0]
-    n = -(-length // crop)
-    overlap = n * crop - length
-    step = crop - (overlap / (n - 1) if overlap > 0 else 0)
-    return [int(j * step) for j in range(n)]
 
 
 def mask_semantic(

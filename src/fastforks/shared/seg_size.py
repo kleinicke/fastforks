@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-__all__ = ["target_size"]
+__all__ = ["eomt_windows", "target_size"]
 
 
 def target_size(h: int, w: int, rule: Sequence[Any]) -> tuple[int, int]:
@@ -39,3 +39,13 @@ def target_size(h: int, w: int, rule: Sequence[Any]) -> tuple[int, int]:
         msg = f"unknown resize rule {kind!r}"
         raise ValueError(msg)
     return int(h * s + 0.5), int(w * s + 0.5)
+
+
+def eomt_windows(length: int, crop: int) -> list[int]:
+    """EoMT window starts along one axis: `ceil(length / crop)` windows, overlap spread evenly (`int` of the start)."""
+    if length <= crop:
+        return [0]
+    n = -(-length // crop)
+    overlap = n * crop - length
+    step = crop - (overlap / (n - 1) if overlap > 0 else 0)
+    return [int(j * step) for j in range(n)]

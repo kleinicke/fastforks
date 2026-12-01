@@ -91,6 +91,8 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "deeplabv3plus-r101-d8-ade20k@1",
         "sapiens2-seg-0.4b@1",
         "sapiens-seg-0.3b-goliath@1",
+        "eomt-l-dinov2-ade20k@1",
+        "eomt-l-dinov3-ade20k@1",
     ),
     "edges": ("anyline@1", "mlsd@1", "hed@1", "lineart@1", "lineart-anime@1", "pidinet@1", "teed@1"),
     "matting": ("u2net@1", "isnet@1", "ben2@1", "birefnet@1", "inspyrenet@1", "vitmatte-s@1"),
