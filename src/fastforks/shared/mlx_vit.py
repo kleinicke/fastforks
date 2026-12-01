@@ -20,13 +20,14 @@ from __future__ import annotations
 
 import math
 from collections import OrderedDict
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from fastforks._core import mlx as mlx_core
 from fastforks._core.lazy import lazy
 from fastforks._core.mlx import mx, to_mx, to_torch
+from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_port import tap
 
@@ -243,11 +244,6 @@ def _putter(out: dict[str, mx.array], dtype: mx.Dtype | None) -> Callable[[str, 
         out[k] = a
 
     return put
-
-
-def f64(t: Any) -> np.ndarray:  # noqa: ANN401 - a torch tensor or a NumPy array
-    """A checkpoint tensor (torch, or the NumPy array of `Context.state_arrays`) as float64 NumPy."""
-    return t.astype(np.float64) if isinstance(t, np.ndarray) else t.double().numpy()
 
 
 def transformer_params(state: dict[str, torch.Tensor], dtype: mx.Dtype | None = None) -> dict[str, mx.array]:

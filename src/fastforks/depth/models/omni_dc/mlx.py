@@ -39,7 +39,7 @@ class MlxPortable(Runner):
         from . import mlx_net  # noqa: PLC0415
 
         def build() -> dict[str, Any]:
-            return mlx_net.prepare(ctx.state_dict())
+            return mlx_net.prepare(ctx.state_arrays())
 
         self.engine = mlx_net.Engine(
             converted(ctx, mlx_net.LAYOUT, build, dtype=ctx.dtype, fp32=mlx_net.fp32), ctx.dtype

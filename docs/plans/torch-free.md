@@ -99,11 +99,13 @@ L 494 / 486 / 494; the same MLX engine, NumPy results are a zero-copy `np.asarra
 ## Step 2: what it needs
 
 1. Done: `outputs_default()` is `"numpy"` when the package metadata says torch is not installed (`fastforks._core.arrays`).
-2. Reader done, conversions to move: `fastforks._core.np_checkpoint` reads safetensors and torch zip files as NumPy
-   (restricted unpickler, memory-mapped, bfloat16 widened; legacy and TorchScript files stay with torch), behind
-   `Context.state_arrays` (falls back to `state_dict` for other formats and user states). Depth Anything 3's `prepare`
-   is the first conversion on it (arrays identical to the torch path); the other `prepare` functions still take
-   torch tensors (`f64` in `shared.mlx_vit` accepts either) and move to it family by family.
+2. Reader done, conversions moving: `fastforks._core.np_checkpoint` reads safetensors and torch zip files as NumPy
+   (restricted unpickler, memory-mapped, bfloat16 widened; `Parameter` rebuilds are plain arrays), behind
+   `Context.state_arrays`. A file with a global it does not know, a legacy pickle or a TorchScript archive falls back
+   to `state_dict` (torch's own `weights_only` loader decides). On it so far, with cold-cache arrays bit-identical to
+   the torch path: Depth Anything 3 and V2, MiDaS BEiT, ZoeDepth, Metric3D, UniDepth V2, OmniDC, Video Depth Anything,
+   Any2Full, LingBot-Depth, PARSeq, AnyCalib, RoMa v1 (`f64` in `_core.np_checkpoint` accepts either container). Still
+   on torch tensors: the `prepare` functions of the other families (and GeoCalib, whose head draws torch random bases).
 3. `recorded` ports built from the cached `config` alone (no meta-device torch skeleton).
 4. Task-side pre/post-processing in NumPy / MLX for the families above (resizes, padding, prompt encoding, box and
    mask post-processing, flow warps), with bit-exact kernels where torch's arithmetic must be matched.

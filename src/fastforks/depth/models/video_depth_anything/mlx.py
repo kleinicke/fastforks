@@ -52,7 +52,7 @@ class MlxPortable(Runner):
         from . import mlx_net  # noqa: PLC0415
 
         p32 = converted(
-            ctx, mlx_net.LAYOUT, lambda: mlx_net.prepare(ctx.state_dict()), dtype=ctx.dtype, fp32=mlx_net.dav2.fp32
+            ctx, mlx_net.LAYOUT, lambda: mlx_net.prepare(ctx.state_arrays()), dtype=ctx.dtype, fp32=mlx_net.dav2.fp32
         )
         self.engine = mlx_net.Engine(p32, ctx.params.arch, ctx.dtype)
         norm = mean_std(ctx.io)

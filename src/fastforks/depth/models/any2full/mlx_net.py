@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import attention, metal_kernel, mx, tuning
+from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.depth_anything_v2 import mlx_net as dav2
 from fastforks.shared.depth_anything_v2.mlx_net import HEADS, LAYERS, PATCH, head, head_params
@@ -73,7 +74,7 @@ def prepare(state: dict[str, torch.Tensor], arch: str) -> dict[str, mx.array]:
     out.update(head_params(state))
 
     def take(k: str) -> np.ndarray:
-        return state.pop(k).double().numpy()
+        return f64(state.pop(k))
 
     def put(k: str, v: np.ndarray) -> None:
         out[k] = mx.array(np.ascontiguousarray(v, dtype=np.float32))

@@ -39,7 +39,7 @@ class MlxPortable(Runner):
         arrays = convert_cached(
             ctx,
             mlx_net.LAYOUT,
-            lambda: (mlx_net.prepare(ctx.state_dict(0)), {}),
+            lambda: (mlx_net.prepare(ctx.state_arrays(0)), {}),
             dtype=ctx.dtype,
             fp32=mlx_net.fp32,
             sources=mlx_net.SOURCES,
@@ -47,7 +47,7 @@ class MlxPortable(Runner):
         dino = convert_cached(
             ctx,
             mlx_net.DINO_LAYOUT,
-            lambda: (mlx_net.prepare_dino(ctx.state_dict(1)), {}),
+            lambda: (mlx_net.prepare_dino(ctx.state_arrays(1)), {}),
             dtype=ctx.dtype,
             fp32=mlx_net.DINO_FP32,
             weights=1,

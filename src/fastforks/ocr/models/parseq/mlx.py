@@ -46,7 +46,7 @@ class MlxPortable(Runner):
         p = ctx.params
 
         def build() -> tuple[dict, dict]:
-            return mlx_net.prepare(ctx.state_dict(), p.dim), {}
+            return mlx_net.prepare(ctx.state_arrays(), p.dim), {}
 
         found = convert_cached(ctx, LAYOUT, build, dtype=ctx.dtype, sources=mlx_net.SOURCES)
         self.mlx = mlx_net.MlxParseq(found.arrays, p.dim, p.enc_heads, p.dec_heads)

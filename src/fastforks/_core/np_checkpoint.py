@@ -24,7 +24,7 @@ from fastforks._core.errors import WeightsError
 if TYPE_CHECKING:
     from pathlib import Path
 
-__all__ = ["UnsupportedFormatError", "load_arrays"]
+__all__ = ["UnsupportedFormatError", "f64", "load_arrays"]
 
 _DTYPES = {
     "Float": np.float32,
@@ -53,7 +53,7 @@ _SAFETENSORS = {
 
 
 class UnsupportedFormatError(WeightsError):
-    """The file is not a safetensors or torch zip checkpoint: read it with torch."""
+    """The file is not one this reader handles (other format or a global it does not know): torch reads it."""
 
 
 class _Storage:
@@ -68,6 +68,11 @@ class _StorageType:
 
     def __init__(self, name: str) -> None:
         self.dtype, self.bf16 = _DTYPES[name], name == "BFloat16"
+
+
+def f64(t: Any) -> np.ndarray:  # noqa: ANN401 - a torch tensor or a NumPy array
+    """A checkpoint tensor (torch, or the NumPy array of `Context.state_arrays`) as float64 NumPy."""
+    return t.astype(np.float64) if isinstance(t, np.ndarray) else t.detach().double().numpy()
 
 
 def _widen(a: np.ndarray) -> np.ndarray:
@@ -89,6 +94,16 @@ def _rebuild_tensor(
     return _widen(out) if storage.bf16 else out
 
 
+def _rebuild_from_type(func: Any, _type: object, args: tuple, *_: object) -> Any:  # noqa: ANN401
+    """`torch._tensor._rebuild_from_type_v2`: a tensor subclass (`Parameter`) is its plain tensor here."""
+    return func(*args)
+
+
+def _rebuild_parameter(data: np.ndarray, *_: object) -> np.ndarray:
+    """`torch._utils._rebuild_parameter`: a `Parameter` is its data here."""
+    return data
+
+
 def _check(allowed: Mapping[tuple[str, str], object], path: Path) -> type[pickle.Unpickler]:
     class Unpickler(pickle.Unpickler):
         archive: zipfile.ZipFile
@@ -104,7 +119,7 @@ def _check(allowed: Mapping[tuple[str, str], object], path: Path) -> type[pickle
                     f"{path.name}: the checkpoint references {module}.{name}, which is not on the allow-list; "
                     f"re-save the weights with torch.save(model.state_dict(), path)"
                 )
-                raise WeightsError(msg) from None
+                raise UnsupportedFormatError(msg) from None  # torch's own `weights_only` loader decides
 
         def persistent_load(self, pid: tuple) -> _Storage:
             kind, stype, key, _location, numel = pid[:5]
@@ -122,6 +137,10 @@ def _zip(path: Path, extra: Mapping[tuple[str, str], object] | None) -> Any:  # 
     allowed: dict[tuple[str, str], object] = {
         ("collections", "OrderedDict"): OrderedDict,
         ("torch._utils", "_rebuild_tensor_v2"): _rebuild_tensor,
+        ("torch._tensor", "_rebuild_from_type_v2"): _rebuild_from_type,
+        ("torch._utils", "_rebuild_parameter"): _rebuild_parameter,
+        ("torch.nn.parameter", "Parameter"): object,
+        ("torch", "Tensor"): object,
         **{
             (m, n): getattr(builtins, n)
             for m in ("builtins", "__builtin__")

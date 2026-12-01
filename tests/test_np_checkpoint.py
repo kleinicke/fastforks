@@ -10,7 +10,6 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from fastforks._core.errors import WeightsError  # noqa: E402
 from fastforks._core.np_checkpoint import UnsupportedFormatError, load_arrays  # noqa: E402
 
 if TYPE_CHECKING:
@@ -65,7 +64,7 @@ def test_unsafe_global_refused(tmp_path: Path) -> None:
     import collections  # noqa: PLC0415
 
     torch.save({"x": collections.Counter()}, tmp_path / "m.pth")
-    with pytest.raises(WeightsError, match="allow-list"):
+    with pytest.raises(UnsupportedFormatError, match="allow-list"):
         load_arrays(tmp_path / "m.pth")
 
 

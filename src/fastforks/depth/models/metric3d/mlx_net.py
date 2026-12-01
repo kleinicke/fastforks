@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm, bilinear, bilinear_nhwc
 from fastforks.shared.mlx_port import tap
 from fastforks.shared.mlx_vit import Stepped, depth_of, dinov2_params, dinov2_table, gelu, patches
@@ -75,7 +76,7 @@ def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:  # noqa: C90
     out = dinov2_params(vit, PATCH)
 
     def take(k: str) -> np.ndarray:
-        return state.pop("decoder." + k).double().numpy()
+        return f64(state.pop("decoder." + k))
 
     def put(k: str, v: np.ndarray) -> None:
         out["d." + k] = mx.array(np.ascontiguousarray(v, dtype=np.float32))

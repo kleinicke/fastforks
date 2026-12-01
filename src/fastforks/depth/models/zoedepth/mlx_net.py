@@ -25,6 +25,7 @@ import numpy as np
 
 from fastforks._core import mlx as mlx_core
 from fastforks._core.mlx import mx
+from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.midas_beit import mlx_net as midas
 from fastforks.shared.mlx_vit import gelu
@@ -63,7 +64,7 @@ def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
         out["z." + k] = mx.array(np.ascontiguousarray(v, dtype=np.float32))
 
     def take(k: str) -> np.ndarray:
-        return state.pop(k).double().numpy()
+        return f64(state.pop(k))
 
     def conv(dst: str, src: str) -> None:
         put(dst + ".w", _mat(take(src + ".weight")))

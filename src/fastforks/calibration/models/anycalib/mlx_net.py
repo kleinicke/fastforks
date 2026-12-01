@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import mx, tuning
+from fastforks._core.np_checkpoint import f64
 from fastforks.shared.mlx_vit import EPS, _embed, blocks, dinov2_params, dinov2_table
 
 if TYPE_CHECKING:
@@ -54,7 +55,7 @@ def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
     out.pop("norm.bias")
 
     def take(k: str) -> np.ndarray:
-        return state.pop(k).double().numpy()
+        return f64(state.pop(k))
 
     def put(k: str, v: np.ndarray) -> None:
         out[k] = mx.array(np.ascontiguousarray(v, dtype=np.float32))

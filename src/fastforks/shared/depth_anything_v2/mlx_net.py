@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import mx, tuning
+from fastforks._core.np_checkpoint import f64
 from fastforks.shared.mlx_port import tap
 from fastforks.shared.mlx_vit import dinov2_layers, dinov2_params, dinov2_table
 
@@ -58,7 +59,7 @@ def head_params(  # noqa: C901 - the head's layers in sequence
     out: dict[str, mx.array] = {}
 
     def take(k: str) -> np.ndarray:
-        return state.pop(src + k).double().numpy()
+        return f64(state.pop(src + k))
 
     def put(k: str, v: np.ndarray) -> None:
         out[dst + k] = mx.array(np.ascontiguousarray(v, dtype=np.float32))

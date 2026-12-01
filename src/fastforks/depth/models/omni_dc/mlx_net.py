@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core.mlx import attention, metal_kernel, mx, tuning
+from fastforks._core.np_checkpoint import f64
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.depth_anything_v2 import mlx_net as dav2
@@ -339,7 +340,7 @@ def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:  # noqa: C90
     dav = {k.removeprefix("depth_module."): state.pop(k) for k in list(state) if k.startswith("depth_module.")}
     out = dav2.prepare(dav)
     keep = ("backbone.", "update_block.", "prop_layer.")
-    s = {k: v.double().numpy() for k, v in state.items() if k.startswith(keep)}
+    s = {k: f64(v) for k, v in state.items() if k.startswith(keep)}
     state.clear()
     b = "backbone."
 

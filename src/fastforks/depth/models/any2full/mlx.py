@@ -43,7 +43,7 @@ class MlxPortable(Runner):
         def build() -> dict[str, Any]:
             from .model import EXTRA  # noqa: PLC0415 - imports torch: a first conversion only
 
-            return mlx_net.prepare(ctx.state_dict(key="state_dict", extra=EXTRA), arch)
+            return mlx_net.prepare(ctx.state_arrays(key="state_dict", extra=EXTRA), arch)
 
         p32 = converted(ctx, mlx_net.LAYOUT, build, dtype=ctx.dtype, fp32=mlx_net.fp32)
         self.engine = mlx_net.Engine(p32, arch, ctx.dtype)

@@ -39,7 +39,7 @@ class MlxPortable(Runner):
         p32 = converted(
             ctx,
             mlx_net.LAYOUT,
-            lambda: mlx_net.prepare(ctx.state_dict(key="model")),
+            lambda: mlx_net.prepare(ctx.state_arrays(key="model")),
             dtype=ctx.dtype,
             fp32=mlx_net.fp32,
         )

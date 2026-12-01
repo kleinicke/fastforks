@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import numpy as np
 
 from fastforks._core.mlx import attention, metal_kernel, mx, tuning
+from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_resize import antialias_weights, bicubic_host
 from fastforks.shared.mlx_vit import PATCH, blocks, dinov2_params, gelu
@@ -119,7 +120,7 @@ def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
     vit.pop("register_tokens")  # unused: no register tokens
     vit.pop("mask_token")
     out = dinov2_params(vit, PATCH)
-    s = {k.removeprefix("pixel_decoder."): v.double().numpy() for k, v in state.items()}
+    s = {k.removeprefix("pixel_decoder."): f64(v) for k, v in state.items()}
     state.clear()
     for i in range(len(OUTPUT_LAYERS)):
         _linear(out, f"in{i}", s, f"input_adapter.input_adapters.{i}")
