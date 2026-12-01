@@ -52,6 +52,33 @@ def crop(image: np.ndarray, centre: np.ndarray, size: np.ndarray, height: int, w
     return np.floor(out.transpose(1, 0, 2, 3) + 0.5)
 
 
+def crop_mlx(image: np.ndarray, centre: np.ndarray, size: np.ndarray, height: int, width: int) -> np.ndarray:
+    """`crop` on the MLX GPU (the same float32 arithmetic, a gather per bilinear tap): NumPy in and out."""
+    from fastforks._core.mlx import mx  # noqa: PLC0415 - MLX only
+
+    ih, iw = image.shape[-2:]
+    s = size[:, 0] / np.float32(width)
+    x = fixed(centre[:, 0] - s * np.float32(width / 2), s, width)
+    y = fixed(centre[:, 1] - s * np.float32(height / 2), s, height)
+    x0, y0 = np.floor(x), np.floor(y)
+    fx, fy = mx.array(x - x0), mx.array(y - y0)
+    x0, y0 = mx.array(x0), mx.array(y0)
+    pixels = mx.array(image[0].reshape(3, -1))
+    out = mx.zeros((3, centre.shape[0], height, width), dtype=mx.float32)
+    for dy, ty in ((0, 1 - fy), (1, fy)):
+        yy = y0 + dy
+        wy = (ty * ((yy >= 0) & (yy < ih)))[:, :, None]
+        row = mx.clip(yy, 0, ih - 1).astype(mx.int32)[:, :, None] * iw
+        for dx, tx in ((0, 1 - fx), (1, fx)):
+            xx = x0 + dx
+            wx = (tx * ((xx >= 0) & (xx < iw)))[:, None, :]
+            idx = row + mx.clip(xx, 0, iw - 1).astype(mx.int32)[:, None, :]
+            out = out + mx.round(pixels[:, idx] * 255) * (wy * wx)
+    res = mx.floor(out.transpose(1, 0, 2, 3) + 0.5)
+    mx.eval(res)
+    return np.array(res)
+
+
 def dark_step(
     dx: np.ndarray, dy: np.ndarray, dxx: np.ndarray, dyy: np.ndarray, dxy: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
