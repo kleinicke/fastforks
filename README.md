@@ -47,10 +47,7 @@ memory. Not sure which model to use? The
 [overview](https://fastforks.dev/models) compares them per task and names the
 fastest, the most accurate and the best commercially usable ones.
 
-**ComfyUI:** every task above is also a node pack ([integrations/comfyui](https://github.com/kleinicke/fastforks/tree/main/integrations/comfyui),
-[guide](https://github.com/kleinicke/fastforks/blob/main/docs/comfyui.md)), with
-[29 example workflows](https://github.com/kleinicke/fastforks/tree/main/integrations/comfyui/workflows) from depth
-shootouts to structure from motion, stabilisation and CT segmentation.
+ComfyUI: all of this is also a [node pack](https://github.com/kleinicke/fastforks/tree/main/integrations/comfyui) with example workflows.
 
 ```python
 from fastforks import stereo
