@@ -36,3 +36,20 @@ M=224, K=1152, N=4304 fp16 shape: 23.6 ms against MLX's `x @ w.T` at 0.60 ms (3.
 fp16 matmul ceiling), and with half accumulation it was also inaccurate. A kernel that could beat MLX's own GEMM
 needs threadgroup staging and double buffering; the headroom is the 10 % between MLX and MPS, so the remaining
 siglip2 gap stays documented, not chased.
+
+### siglip2 so400m16: where the 60 ms of the blocks go (2026-12-02, M1 Pro, 196 tokens, float16)
+
+Chain of 27 blocks with random weights, one `mx.eval`: 59.9 ms (stepped), 61.4 (bounded), the real model's compiled
+forward 62 (the embedding, pooling and NumPy hand-off are under 1 ms). Without attention 56.0, without the GELU 58.7.
+
+| Idea | Result |
+|---|---|
+| Per-op share | attention 3.9 ms (0.14 ms a block, launch bound: the FLOPs are trivial), GELU 1.2, rest GEMMs and LayerNorm |
+| Fused SDPA with the head padded 72 -> 80 | 60.2 against 59.9: the pad and slice cost what the fused kernel saves |
+| Hand-written attention (split, `q @ k`, softmax, `@ v`) | 60.8, slower |
+| Stepped compiled block against whole-forward compile | 59.8 against 61.4 for bounded; the model already compiles the whole forward (weights above 512 MB) |
+| GEMM row granularity | `addmm` time follows 64-row tiles: M = 192 0.43 ms, M = 196 / 224 / 256 0.57 ms (fc1). Splitting 196 = 192 + 4 costs 0.60 (the 4-row tail rereads the weights, plus the concatenate), so no gain; padding to 224 no gain |
+| LayerNorm affine folded into the next GEMM | not tried: the row kernel is already fused, 0.25 ms a block |
+
+What is left is a fused small-N attention kernel (at most ~3 ms of the 5-7 ms gap) and a GELU epilogue inside the GEMM
+(~1 ms, needs the custom GEMM that lost to MLX's). Neither closes the gap on its own, so siglip2 stays 10 % behind MPS.
