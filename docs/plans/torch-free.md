@@ -54,7 +54,7 @@ Torch-free (warm cache, NumPy or torch outputs):
 | Optical flow: RAFT, FlowFormer, FlowSeek, MegaFlow, WAFT, MEMFOF, MEMFlow, NeuFlow v2, ReCoVEr, SEA-RAFT, GMFlow (`flow/models/*`) | one ref each (`TORCH_FREE["flow"]`) | portable | `flow/_mlx.py` (`MlxFlow`, `twin_context`) builds the net from the skeleton, `Params` in `params.py`, weights through `mlx_port.tensor`; core pads/scales on NumPy (`scale_host`, `pad_to_host`); every flow family is done (GMFlow's window gathers are NumPy in `windows.py`) |
 | Stereo: all families but the rig path (GREAT-IGEV, BridgeDepth, CAS-GWCNet, CFNet, GWCNet, HITNet, NMRF, PSMNet, MonSter and ++, DEFOM, WAFT, FoundationStereo, IGEV / selective / ++, AANet, DLNR, RAFT-Stereo, CREStereo) (`stereo/models/*`) | one ref each (`TORCH_FREE["stereo"]`) | portable (+ kernels where the family has them) | plain (uncalibrated) calls only; `stereo/_mlx.py` (`MlxStereo`, `twin_context`) builds the net from the skeleton, `Params` live in `params.py`, weights go through `mlx_port.tensor`; calibrated (`rig`) calls and `run_many` still bridge through CPU torch |
 | Interpolation: RIFE, FILM, EMA-VFI, GIMM-VFI (`interpolation/models/*`) | one ref each (`TORCH_FREE["interpolation"]`) | portable | `mlx.py` array runners (`batch` as before), `Params` in `params.py`; the task scales and pads in NumPy (`scale_host`, `pad_to_host`); EMA-VFI's window constants in `_host.py` (bit-exact to the torch ones) |
-| Restoration: NAFNet, Compact, SPAN, Real-ESRGAN, Restormer, DAT, DRCT, HAT, Swin2SR, SwinIR, UVDoc (`restoration/models/*`) | one ref each (`TORCH_FREE["restoration"]`) | portable (+ kernels where the family has them) | `mlx.py` array runners, `Params` in `params.py`; the task pads in NumPy (`restoration/_host.py`: reflect / mirror to a multiple); position biases and the Swin V2 logit scale computed once through `swin.derived` / `swin.relative_bias`; module types checked with `mlx_skeleton.is_a`. Left on torch: CodeFormer, GFPGAN, RealPLKSR, LaMa, SeedVR2 |
+| Restoration: NAFNet, Compact, SPAN, Real-ESRGAN, Restormer, RealPLKSR, CodeFormer, GFPGAN, LaMa, DAT, DRCT, HAT, Swin2SR, SwinIR, UVDoc (`restoration/models/*`) | one ref each (`TORCH_FREE["restoration"]`) | portable (+ kernels where the family has them) | `mlx.py` array runners, `Params` in `params.py`; the task pads in NumPy (`restoration/_host.py`: reflect / mirror to a multiple); position biases and the Swin V2 logit scale computed once through `swin.derived` / `swin.relative_bias`; module types checked with `mlx_skeleton.is_a`. LaMa's mask goes through the NumPy call. Left on torch: SeedVR2 (no MLX port) |
 
 Not yet, by kind of MLX port (`fastforks.shared.mlx_port`, `mlx_wrap`):
 
@@ -69,8 +69,7 @@ Not yet, by kind of MLX port (`fastforks.shared.mlx_port`, `mlx_wrap`):
   next step-1 candidates, most-used first: features DINOv2 (shared with many depth ports), SAM 3, Depth Pro / DA3,
   RIFE.
 - **`recorded` hand ports** (DETR, OWLv2, RTMDet, YOLOX, Lineart, FlowSeek, MemFlow, MemFOF, NeuFlow v2, ReCoVEr,
-  HRNet, RetinaFace, ViTPose, YuNet, SAM 2, the restoration ports Compact / DAT / DRCT / HAT / Real-ESRGAN /
-  Restormer / SPAN / Swin2SR / SwinIR, EoMT, libnet `mlx_cnn`): on a cache hit `mlx_port.recorded` still builds the
+  HRNet, RetinaFace, ViTPose, YuNet, SAM 2, EoMT, libnet `mlx_cnn`): on a cache hit `mlx_port.recorded` still builds the
   torch network on the meta device to replay the builder's tape, so torch is imported. Needs the builders to build
   from the stored `config` JSON alone (no torch skeleton), then the same task-side work as above.
 - **`mlx_graph` / `mlx_wrap.port` graph runners** (151 model modules, plus every `GRAPH_RUNNERS` entry rebuilt under

@@ -11,7 +11,6 @@ is within fp16 rounding of float32 GroupNorm.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -22,10 +21,10 @@ from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import is_base, override
 from fastforks.kernels import cudnn_hacc
 from fastforks.restoration._runner import Forward, Runner
-from fastforks.shared import mlx_wrap
 from fastforks.shared.group_norm import fast_group_norms
 
 from .net import realplksr
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -33,22 +32,9 @@ if TYPE_CHECKING:
     from fastforks.restoration._runner import Context
 
 
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params`."""
-
-    scale: int  # pixel-shuffle factor
-    dim: int  # feature channels
-    n_blocks: int  # PLK blocks
-    kernel_size: int  # the partial large-kernel conv
-    split_ratio: float  # share of the channels the large kernel convolves
-    use_ea: bool  # element-wise attention in each block
-
-
-def _network(ctx: Context) -> realplksr:
-    """The vendored network with the checkpoint loaded (float32, CPU, eval)."""
-    p = ctx.params
-    net = realplksr(
+def _skeleton(p: Params) -> realplksr:
+    """The vendored network of `p` without weights."""
+    return realplksr(
         dim=p.dim,
         n_blocks=p.n_blocks,
         upscaling_factor=p.scale,
@@ -56,6 +42,11 @@ def _network(ctx: Context) -> realplksr:
         split_ratio=p.split_ratio,
         use_ea=p.use_ea,
     )
+
+
+def _network(ctx: Context) -> realplksr:
+    """The vendored network with the checkpoint loaded (float32, CPU, eval)."""
+    net = _skeleton(ctx.params)
     load_strict(net, ctx.state_dict(), f"{ctx.variant.ref} checkpoint")
     return net.eval()
 
@@ -108,32 +99,7 @@ class Kernels(Portable):
             return {"image": self.net(x)}
 
 
-class _MlxPortable(Runner):
-    """Apple MLX: the network written in `mlx.core` operations (`mlx_net`), built from the float32 CPU network."""
-
-    dtypes = ("float32", "float16")
-    Params = Params
-    net: Any  # mlx_net.MlxRealPLKSR
-
-    def __init__(self, ctx: Context) -> None:
-        """Load the checkpoint into the vendored network, then move its weights to MLX."""
-        super().__init__(ctx)
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        self.net = mlx_net.MlxRealPLKSR(_network(ctx), mlx_wrap.run_dtype(ctx))
-
-    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """The upscaled batch."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {"image": to_torch(self.net(to_mx(image.float())))}
-
-
-# the Winograd transients (75-151 MB each at 512 x 512) need the buffer cache: the export port measured 1582 ms float16
-# at the default 128 MB, 1023 at 1024 MB; the cache is resident memory
-_Mlx = mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=1024)
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _Mlx, "kernels_mlx": _Mlx}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 
 _BLOCK = re.compile(r"feats\.(\d+)\.lk\.conv\.weight")
 

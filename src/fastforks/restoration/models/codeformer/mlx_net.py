@@ -21,9 +21,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import attention, mx
-from fastforks._core.patch import base_type
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
-from fastforks.shared import mlx_conv
+from fastforks.shared import mlx_conv, mlx_skeleton
 from fastforks.shared.swin_sr import mlx_net as swin
 
 if TYPE_CHECKING:
@@ -164,7 +163,7 @@ def _blocks(seq: Any, dtype: mx.Dtype) -> list[Any]:
         "Upsample": Up,
         "GroupNorm": Norm,
     }
-    return [kinds[base_type(b).__name__](b, dtype) for b in seq]
+    return [kinds[mlx_skeleton.class_name(b)](b, dtype) for b in seq]
 
 
 class Fuse:
@@ -240,7 +239,7 @@ class Network:
         self.generator = _blocks(net.generator.blocks, dt)
         self.taps = {net.fuse_encoder_block[s] for s in net.connect_list}
         self.fuse_at = {net.fuse_generator_block[s] for s in net.connect_list}
-        self.fuse = {int(s): Fuse(m, dt) for s, m in net.fuse_convs_dict.items()}
+        self.fuse = {int(s): Fuse(m, dt) for s, m in net.fuse_convs_dict.named_children()}
         self.pos = swin.arr(net.position_emb, dt)
         self.emb_w, self.emb_b = swin.linear(net.feat_emb, dt)
         self.layers = [Layer(m, dt) for m in net.ft_layers]

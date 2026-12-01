@@ -93,6 +93,10 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "hat-s-x4@1",
         "swin2sr-x2@1",
         "swinir-m-x2@1",
+        "realplksr-nomoswebphoto-x4@1",
+        "codeformer@1",
+        "big-lama@1",
+        "gfpgan-v1.4@1",
         "restormer-deblur@1",
         "restormer-sidd@1",
         "uvdoc@1",
@@ -350,7 +354,7 @@ def test_mlx_without_torch(ref, tmp_path):
             guide = {
                 f"kw_{k}": want[k].round().astype(np.uint8)
                 for k in ("trimap", "mask")
-                if task == "matting" and k in want
+                if task in {"matting", "restoration"} and k in want
             }
             if task == "pose" and m.needs_boxes:  # the golden's person boxes
                 guide["kw_boxes"] = np.asarray(want["boxes"], np.float32)

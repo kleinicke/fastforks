@@ -16,32 +16,37 @@ when it completes, and one lazy graph of the whole network holds far more than i
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
-
-import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.conv_mlx import ops as conv
 from fastforks.kernels.graph_mlx import ops
+from fastforks.shared.swin_sr import mlx_net as swin
 
 from .mlx_ops import rows_conv
 
-__all__ = ["MlxRealPLKSR"]
+__all__ = ["LAYOUT", "SOURCES", "MlxRealPLKSR"]
+
+LAYOUT = "realplksr-v1"
+SOURCES = (Path(__file__), Path(swin.__file__))
 
 
-def _np(t: Any) -> np.ndarray:  # noqa: ANN401 - a torch tensor
-    return t.detach().float().numpy()
+def _ohwi(t: Any) -> mx.array:  # noqa: ANN401 - a torch conv weight
+    """`[O, I, H, W]` as `[O, H, W, I]` float32."""
+    o, i, h, w = (int(n) for n in t.shape)
+    return swin.derived((o, h, w, i), mx.float32, lambda: t.detach().float().numpy().transpose(0, 2, 3, 1))
 
 
 class _Conv3:
     """A 3 x 3 stride-1 conv (zero padding 1): Winograd F(4,3) where `conv_mlx` supports the shape, else `mx.conv2d`."""
 
     def __init__(self, m: Any, dtype: mx.Dtype) -> None:  # noqa: ANN401 - a `Conv2d`
-        self.w = mx.array(np.ascontiguousarray(_np(m.weight).transpose(0, 2, 3, 1)))  # OHWI float32
-        self.b = mx.array(_np(m.bias)).astype(dtype)
+        self.w = _ohwi(m.weight)  # OHWI float32
+        self.b = swin.arr(m.bias, dtype)
         self.dtype = dtype
         self.u: mx.array | None = None
-        self.co = m.out_channels
+        self.co = int(m.weight.shape[0])
         self.ok: dict[tuple[int, ...], bool] = {}
 
     def __call__(self, x: mx.array, residual: mx.array | None = None) -> mx.array:
@@ -88,14 +93,15 @@ class _Block:
 
     def __init__(self, b: Any, dtype: mx.Dtype) -> None:  # noqa: ANN401 - a `PLKBlock`
         def arr(t: Any) -> mx.array:  # noqa: ANN401 - a torch tensor
-            return mx.array(np.ascontiguousarray(_np(t))).astype(dtype)
+            return swin.arr(t, dtype)
 
         self.mix = (_Conv3(b.channel_mixer[0], dtype), _Conv3(b.channel_mixer[2], dtype))
         self.lk_w, self.lk_b = arr(b.lk.conv.weight), arr(b.lk.conv.bias)
-        self.ea = _Conv3(b.attn.f[0], dtype) if hasattr(b.attn, "f") else None  # `use_ea=False`: Identity
-        self.refine_w, self.refine_b = arr(b.refine.weight.permute(0, 2, 3, 1)), arr(b.refine.bias)
-        self.groups, self.eps = b.norm.num_groups, b.norm.eps
-        self.norm_w, self.norm_b = mx.array(_np(b.norm.weight)), mx.array(_np(b.norm.bias))
+        # `use_ea=False`: Identity, no `f`
+        self.ea = _Conv3(b.attn.f[0], dtype) if getattr(b.attn, "f", None) is not None else None
+        self.refine_w, self.refine_b = _ohwi(b.refine.weight).astype(dtype), arr(b.refine.bias)
+        self.groups, self.eps = int(b.norm.num_groups), float(b.norm.eps)
+        self.norm_w, self.norm_b = swin.arr(b.norm.weight, mx.float32), swin.arr(b.norm.bias, mx.float32)
         mx.eval(self.lk_w, self.lk_b, self.refine_w, self.refine_b, self.norm_w, self.norm_b)
 
     def __call__(self, x: mx.array) -> mx.array:
@@ -129,7 +135,7 @@ class MlxRealPLKSR:
         """The weights of `net` in `dtype`."""
         self.dtype = getattr(mx, dtype)
         feats = list(net.feats)
-        self.scale = net.upscale
+        self.scale = int(net.upscale)
         self.head = _Conv3(feats[0], self.dtype)
         self.tail = _Conv3(feats[-1], self.dtype)
         self.blocks = [_Block(b, self.dtype) for b in feats[1:-2]]
