@@ -14,3 +14,7 @@ Rerun was still running when stopped (progress `..ss.sssss`, no failures so far)
 
 Regression check (git log): none of these is a regression; flowformer disable is from c753fb6a3, TripoSR/mediapipe tests never covered these paths.
 Open: all five rows need the rerun above confirmed; hand-landmarker eager input size unchanged (landmark_size applies to both).
+
+## Rerun 2026-12-01
+- flowformer, triposr, pi3, resplat: 14 passed, 4 skipped (commit ac41c16ca).
+- mediapipe face/hand: remaining dynamo failure "Expected np.nditer base" was `TfliteNet._ints` (numpy const read in forward). Fix in `shared/tflite.py`: integer constants and RESHAPE shape options are read into Python lists in `__init__`; forward has only torch ops + Python values. Result: tests/test_export.py -k mediapipe 4 passed; tests/test_pose_mediapipe_face.py + _hand.py (goldens) pass (15 passed total, 20 GB slot, CPU).

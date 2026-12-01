@@ -77,6 +77,13 @@ class TfliteNet(nn.Module):
         for tid, arr in graph.consts.items():
             if arr.dtype in (np.float16, np.float32):
                 self.consts[str(tid)] = nn.Parameter(torch.from_numpy(arr.astype(np.float32)), requires_grad=False)
+        # integer constants (pads, axes, sizes, shapes) as Python lists, read once: forward has no numpy / struct calls
+        self._ints_c = {
+            tid: [int(v) for v in arr.reshape(-1)] for tid, arr in graph.consts.items() if arr.dtype.kind in "iu"
+        }
+        self._reshape = {
+            op.outputs[0]: op.opts.ints(0) for op in self.ops if op.code == RESHAPE and op.opts is not None
+        }
         self._shared: dict[int, torch.Tensor] = {}
         self._graphs: dict[tuple, tuple] = {}
 
@@ -84,7 +91,7 @@ class TfliteNet(nn.Module):
         return self.consts[str(self._dequant.get(tid, tid))]
 
     def _ints(self, tid: int) -> list[int]:
-        return [int(v) for v in self.graph.consts[tid].reshape(-1)]
+        return self._ints_c[tid]
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """Run the graph on `x` `[B, C, H, W]` (the file's NHWC input transposed); outputs in file order.
@@ -183,7 +190,7 @@ class TfliteNet(nn.Module):
             return F.pad(x, (p[4], p[5], p[2], p[3], p[6], p[7]))
         if c == RESHAPE:
             x = env[ins[0]]
-            shape = self._ints(ins[1]) if len(ins) > 1 and ins[1] in self.graph.consts else o.ints(0)  # ty: ignore[unresolved-attribute]
+            shape = self._ints_c[ins[1]] if len(ins) > 1 and ins[1] in self._ints_c else self._reshape[op.outputs[0]]
             if x.dim() == 4:
                 x = x.permute(0, 2, 3, 1)
             y = x.reshape(x.shape[0], *shape[1:])
