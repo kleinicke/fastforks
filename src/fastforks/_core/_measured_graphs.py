@@ -552,6 +552,42 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
+    # rtdetrv4-s-coco@1 native planar 800x1344. Measured deltas: -8.579 ms.
+    # Rows results/2026-12-01_graph_800x1344_detectors.jsonl
+    ("rtdetrv4-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("238a3f6537bf3b75b55e73f91f9d4cec8d21259b4908b3f21896f3e038b5a3ee",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # rtdetrv4-m-coco@1 native planar 800x1344. Measured deltas: -10.182 ms.
+    # Rows results/2026-12-01_graph_800x1344_detectors.jsonl
+    ("rtdetrv4-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("8f1bd54437e9a227dc41ff3f65986f15097a4aab27e6a4e944c845e441f27501",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # rtdetrv4-l-coco@1 native planar 800x1344. Measured deltas: -11.721 ms.
+    # Rows results/2026-12-01_graph_800x1344_detectors.jsonl
+    ("rtdetrv4-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("935c691dbd4f282a6a4ba59a57d77f13ad6963411dbb1b29615a72af2452f6e1",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # rtdetrv4-x-coco@1 native planar 800x1344. Measured deltas: -11.147 ms.
+    # Rows results/2026-12-01_graph_800x1344_detectors.jsonl
+    ("rtdetrv4-x-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("2925ec2e53d48e6141db8601c8656566219e696cd63bf8d6955190cae6bfd3f9",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
     # deim-m-coco@1 native planar 480x640. Request-15 deltas: -96.379, -97.494 ms.
     # Receipt SHA-256 6d951d0a21b91e1704b0daf5961f934b534ee9a226416a7f8a4e2827eb408ecc.
     ("deim-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (480, 640)): _profiles(

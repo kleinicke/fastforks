@@ -57,10 +57,10 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`rtdetrv2-ms-coco`](#rtdetrv2) | yes | 5.40, 4.2x | 242, 0.68x |
 | [`rtdetrv2-s-coco`](#rtdetrv2) | yes | 4.10, 3.4x | 208, 0.95x |
 | [`rtdetrv2-x-coco`](#rtdetrv2) | yes | 9.17, 4.0x | 320, 0.54x |
-| [`rtdetrv4-l-coco`](#dfine) | yes | 18.0, 2.6x | 194, 0.64x |
-| [`rtdetrv4-m-coco`](#dfine) | yes | 14.9, 2.1x | 142, 0.56x |
-| [`rtdetrv4-s-coco`](#dfine) | yes | 12.3, 2.1x | 128, 0.7x |
-| [`rtdetrv4-x-coco`](#dfine) | yes | 20.3, 2.2x | 258, 0.51x |
+| [`rtdetrv4-l-coco`](#dfine) | yes | 6.58, 7.1x | 216, 0.71x |
+| [`rtdetrv4-m-coco`](#dfine) | yes | 5.11, 6.1x | 218, 0.87x |
+| [`rtdetrv4-s-coco`](#dfine) | yes | 3.75, 7.0x | 194, 1.1x |
+| [`rtdetrv4-x-coco`](#dfine) | yes | 9.51, 4.7x | 304, 0.6x |
 | [`rtmdet-l-coco`](#rtmdet) | yes | 5.52, 3.5x | 286, 0.91x |
 | [`rtmdet-m-coco`](#rtmdet) | yes | 4.27, 3.4x | 182, 0.92x |
 | [`rtmdet-m-person`](#rtmdet) | yes | 3.89, 3.6x | 182, 0.92x |
@@ -155,10 +155,10 @@ Commercial use: yes.
 | `deim-m-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 31.4<br>13.8<br>5.08<br>6.73<br>2.54 | 210 / 250<br>129 / 142<br>129 / 184<br>149 / 166<br>204 / 232 |
 | `deim-l-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 36.1<br>16.3<br>6.50<br>7.99<br>3.39 | 264 / 322<br>155 / 172<br>151 / 216<br>175 / 198<br>229 / 266 |
 | `deim-x-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 41.3<br>18.7<br>9.53<br>11.0<br>5.10 | 462 / 502<br>230 / 258<br>231 / 298<br>245 / 284<br>352 / 394 |
-| `rtdetrv4-s-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.3<br>11.4<br>12.3<br>5.52<br>2.06 | 154 / 182<br>108 / 128<br>108 / 128<br>134 / 152<br>151 / 174 |
-| `rtdetrv4-m-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 31.2<br>13.8<br>14.9<br>6.62<br>2.94 | 211 / 252<br>129 / 142<br>129 / 142<br>152 / 186<br>197 / 234 |
-| `rtdetrv4-l-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 46.8<br>16.4<br>18.0<br>7.98<br>3.92 | 265 / 304<br>155 / 172<br>155 / 194<br>178 / 198<br>209 / 236 |
-| `rtdetrv4-x-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 45.0<br>18.6<br>20.3<br>11.0<br>5.69 | 463 / 504<br>230 / 258<br>231 / 258<br>248 / 284<br>342 / 374 |
+| `rtdetrv4-s-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.3<br>11.4<br>3.75<br>5.52<br>2.06 | 154 / 182<br>108 / 128<br>108 / 194<br>134 / 152<br>151 / 174 |
+| `rtdetrv4-m-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 31.2<br>13.8<br>5.11<br>6.62<br>2.94 | 211 / 252<br>129 / 142<br>130 / 218<br>152 / 186<br>197 / 234 |
+| `rtdetrv4-l-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 46.8<br>16.4<br>6.58<br>7.98<br>3.92 | 265 / 304<br>155 / 172<br>154 / 216<br>178 / 198<br>209 / 236 |
+| `rtdetrv4-x-coco` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 45.0<br>18.6<br>9.51<br>11.0<br>5.69 | 463 / 504<br>230 / 258<br>233 / 304<br>248 / 284<br>342 / 374 |
 
 <details><summary>Details</summary>
 
@@ -229,10 +229,10 @@ Commercial use: yes.
 - `deim-m-coco` load / first call: original 2.24 s / 0.579 s, portable 1.38 s / 0.676 s, kernels 1.52 s / 0.346 s
 - `deim-l-coco` load / first call: original 2.34 s / 0.516 s, portable 1.51 s / 0.665 s, kernels 1.61 s / 0.321 s
 - `deim-x-coco` load / first call: original 2.63 s / 0.483 s, portable 1.72 s / 0.635 s, kernels 1.84 s / 0.286 s
-- `rtdetrv4-s-coco` load / first call: original 2.37 s / 0.498 s, portable 1.51 s / 0.771 s, kernels 0.59 s / 0.361 s
-- `rtdetrv4-m-coco` load / first call: original 2.67 s / 0.459 s, portable 0.9 s / 0.643 s, kernels 0.69 s / 0.331 s
-- `rtdetrv4-l-coco` load / first call: original 5.14 s / 0.722 s, portable 1.15 s / 0.6 s, kernels 0.82 s / 0.306 s
-- `rtdetrv4-x-coco` load / first call: original 5.08 s / 0.384 s, portable 2.84 s / 0.539 s, kernels 1.25 s / 0.227 s
+- `rtdetrv4-s-coco` load / first call: original 2.37 s / 0.498 s, portable 1.51 s / 0.771 s, kernels 0.58 s / 0.343 s
+- `rtdetrv4-m-coco` load / first call: original 2.67 s / 0.459 s, portable 0.9 s / 0.643 s, kernels 0.68 s / 0.326 s
+- `rtdetrv4-l-coco` load / first call: original 5.14 s / 0.722 s, portable 1.15 s / 0.6 s, kernels 0.83 s / 0.305 s
+- `rtdetrv4-x-coco` load / first call: original 5.08 s / 0.384 s, portable 2.84 s / 0.539 s, kernels 1.3 s / 0.228 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Measured

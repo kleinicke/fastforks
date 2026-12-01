@@ -461,7 +461,7 @@ def test_windows_interpolation_retains_legacy_graph_scope(monkeypatch: pytest.Mo
         assert graph_replay_allowed()
 
 
-_DETECTOR_800X1344 = [f"dfine-{s}-coco" for s in "nsmlx"]
+_DETECTOR_800X1344 = [f"dfine-{s}-coco" for s in "nsmlx"] + [f"rtdetrv4-{s}-coco" for s in "smlx"]
 
 
 @pytest.mark.parametrize("ref", _DETECTOR_800X1344)
