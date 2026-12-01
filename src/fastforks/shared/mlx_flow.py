@@ -33,7 +33,7 @@ import numpy as np
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
-from fastforks.shared import mlx_graph as mg
+from fastforks.shared import mlx_convcore as cc
 from fastforks.shared import mlx_port
 from fastforks.shared.cspnext import mlx_net as cspnext
 
@@ -96,8 +96,8 @@ def relu(x: mx.array) -> mx.array:
 
 def options(*, half_wino_f32: bool) -> None:
     """Set the translator's module options `Conv` reads for a call (portable mode, 1 x 1 GEMMs)."""
-    mg._KERNELS, mg._GEMM1X1 = False, True  # noqa: SLF001
-    mg._HALF_WINO_F32, mg._HALF_WINO_PAD = half_wino_f32, False  # noqa: SLF001
+    cc._KERNELS, cc._GEMM1X1 = False, True  # noqa: SLF001
+    cc._HALF_WINO_F32, cc._HALF_WINO_PAD = half_wino_f32, False  # noqa: SLF001
 
 
 class Conv:
@@ -128,9 +128,9 @@ class Conv:
         if self.gemm:
             if self.stride > 1:
                 x = x[:, :: self.stride, :: self.stride]
-            return mg.conv1x1(x, self.w.T, self.b)
+            return cc.conv1x1(x, self.w.T, self.b)
         s, p = (self.stride, self.stride), (self.padding, self.padding)
-        return mg._conv2d(x, self.w, s, p, (1, 1), 1) + self.b  # noqa: SLF001 - the translator's tuned dispatch
+        return cc._conv2d(x, self.w, s, p, (1, 1), 1) + self.b  # noqa: SLF001 - the translator's tuned dispatch
 
 
 class Depthwise:

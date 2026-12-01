@@ -8,6 +8,18 @@ integers), `descriptors` and `keypoint_scores`. Used by the `lightglue` (ALIKED 
 keypoints + FlexGlue) matching families.
 """
 
-from .net.aliked import ALIKED
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .net.aliked import ALIKED
 
 __all__ = ["ALIKED"]
+
+
+def __getattr__(name: str) -> Any:  # noqa: ANN401
+    """`ALIKED` on first use: the torch network, which the MLX port (`aliked.mlx`) does not import."""
+    if name == "ALIKED":
+        from .net.aliked import ALIKED  # noqa: PLC0415
+
+        return ALIKED
+    raise AttributeError(name)

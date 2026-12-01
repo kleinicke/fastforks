@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 __all__ = ["LAYOUT", "SOURCES", "MlxDescriptor", "MlxFlexGlue"]
 
-LAYOUT = "flexglue-mlx-2"
+LAYOUT = "flexglue-mlx-3"
 SOURCES = (Path(__file__), Path(mf.__file__))
 MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)  # fixed: upstream `DINOv3Descriptor` mean / std
 HEADS = 8  # fixed: `FlexGlueNet` default

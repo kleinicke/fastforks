@@ -19,10 +19,8 @@ reference). ALIKED's own descriptors are skipped (unused), the descriptor runs c
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import nn
@@ -40,26 +38,12 @@ from fastforks.shared.lightglue import resize_long
 
 from .net.descriptor import Descriptor
 from .net.flexglue import FlexGlueNet, inside, mutual_nn, sq_dist_gemm
+from .params import ALIKED_NMS, ALIKED_THRESHOLD, STRIDE, Params
 
 if TYPE_CHECKING:
     from fastforks.matching._runner import Context
 
-ALIKED_THRESHOLD = 0.2  # fixed: upstream ALIKED `detection_threshold` (LightGlue extractor default)
-ALIKED_NMS = 2  # fixed: upstream ALIKED `nms_radius`
-STRIDE = 8  # fixed: upstream `FlexGlue.stride`, descriptor input pixels per feature cell
 HEAD = "matcher.heads.9."  # fixed: the last layer's head (9 layers), the one sparse matching reads
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant parameters and load options."""
-
-    threshold: float  # confidence (geometric mean of both directions) a match needs (upstream 0.1)
-    max_distance_px: float  # mean distance of both predictions to their keypoints, descriptor input pixels (3.0)
-    max_keypoints: int  # ALIKED keypoints per image (upstream README 2048)
-    long_side: int  # ALIKED's image: long side (LightGlue extractor resize 1024), aspect kept; 0 = input size
-    size: int  # the descriptor's image: side of the square (upstream 512)
-    cuda_graphs: bool  # replay the descriptor on repeated sizes in kernels mode
 
 
 Described = tuple[torch.Tensor, torch.Tensor]  # keypoints [N, 2] in input pixels, upstream corner origin; features
@@ -249,96 +233,9 @@ class Kernels(Portable):
             self.graphs.release()
 
 
-class _MlxKeypoints(nn.Module):
-    """ALIKED's keypoints from `fastforks.shared.aliked.mlx` (in MLX operations, no descriptors), as the extractor."""
-
-    def __init__(self, extractor: ALIKED) -> None:
-        """Copy `extractor`'s weights to MLX."""
-        super().__init__()
-        from fastforks.shared.aliked.mlx import MlxAliked  # noqa: PLC0415 - imports mlx
-
-        self.aliked = MlxAliked(extractor)
-
-    def forward(self, data: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
-        """`ALIKED.forward`'s keypoints `[1, N, 2]` (pixels) of `data["image"]`, a CPU tensor."""
-        from fastforks._core.mlx import to_mx  # noqa: PLC0415 - imports mlx
-
-        kpts, _ = self.aliked(self.aliked.maps(to_mx(data["image"].float())))
-        return {"keypoints": torch.from_numpy(kpts)[None]}
-
-
-class _MlxPortable(Portable):
-    """`Portable` for MLX: ALIKED's keypoints, the descriptor, the transformer and the match head in MLX operations.
-
-    `describe` queues the ConvNeXt on the squashed image and ALIKED's maps, then reads the keypoints on the host (the
-    features stay on MLX); `match` runs the nine layers, the head and the mutual nearest neighbours
-    (`mlx_net.MlxFlexGlue`) and returns CPU tensors. ALIKED is float32 in either dtype.
-    """
-
-    def __init__(self, ctx: Context) -> None:
-        """Load ALIKED; FlexGlue's own weights come from the conversion cache."""
-        super(Portable, self).__init__(ctx)  # not `Portable.__init__`: no torch descriptor / matcher
-        from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        self.net = load_matcher(ctx, dense=False)
-        self._keypoints = _MlxKeypoints(self.net.extractor)
-        self.net.extractor = self._keypoints  # ty: ignore[invalid-assignment] - ALIKED's MLX stand-in
-        self._glue = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda sd: mlx_net.MlxFlexGlue(sd, getattr(mx, ctx.dtype)),
-            real=lambda: split_checkpoint(ctx.state_dict(0)),
-            skeleton=lambda: split_checkpoint(ctx.state_dict(0)),  # the memory-mapped checkpoint (shapes only)
-            sources=mlx_net.SOURCES,
-        )
-
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Keypoints of both images, the index pairs of their matches and the match scores (CPU tensors)."""
-        return self.match(image1, image2, (self.describe(image1), self.describe(image2)))
-
-    def describe(self, image: torch.Tensor) -> tuple[np.ndarray, Any]:  # ty: ignore[invalid-method-override] - host keypoints
-        """Keypoints `[N, 2]` (input pixels, corner origin) and the descriptor's `[1, h, w, 256]` MLX features."""
-        from fastforks._core.mlx import mx, to_mx  # noqa: PLC0415 - imports mlx
-
-        p = self.net.params
-        image = image.float()
-        h, w = image.shape[-2:]
-        x = resize_long(image, p.long_side) if p.long_side > 0 else image
-        scale = np.array([x.shape[-1] / w, x.shape[-2] / h], np.float32)
-        aliked = self._keypoints.aliked
-        maps = aliked.maps(to_mx(x))  # queued: the ConvNeXt runs while the host reads the keypoints
-        sq = F.interpolate(image, (p.size, p.size), mode="bilinear", align_corners=False)
-        features = self._glue.descriptor(to_mx(sq).transpose(0, 2, 3, 1))
-        mx.async_eval(features)
-        kpts, _ = aliked(maps)
-        return (kpts.astype(np.float32) + np.float32(0.5)) / scale, features
-
-    def match(  # ty: ignore[invalid-method-override] - MLX features
-        self, image1: torch.Tensor, image2: torch.Tensor, described: tuple[tuple[np.ndarray, Any], ...]
-    ) -> dict[str, torch.Tensor]:
-        """`__call__` with the two images' `describe` results."""
-        (k0, f0), (k1, f1) = described
-        p = self.net.params
-        sizes = [np.array([im.shape[-1], im.shape[-2]], np.float32) for im in (image1, image2)]
-        cf = self._glue.decode(f0, f1)
-        pairs, scores = self._glue.match(
-            cf, [f.shape[1:3] for f in (f0, f1)], (k0, k1), sizes, p.threshold, p.max_distance_px, STRIDE
-        )
-        return {
-            "keypoints1": torch.from_numpy(k0 - 0.5),
-            "keypoints2": torch.from_numpy(k1 - 0.5),
-            "pairs": torch.from_numpy(pairs),
-            "scores": torch.from_numpy(scores),
-        }
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {
