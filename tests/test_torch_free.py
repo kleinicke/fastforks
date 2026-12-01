@@ -95,7 +95,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "crestereo-eth3d@1",
         "fast-foundationstereo@1",
     ),
-    "detection": ("deim-s-coco@1", "dfine-n-coco@1", "rtdetrv2-s-coco@1"),
+    "detection": ("deim-s-coco@1", "dfine-n-coco@1", "rtdetrv2-s-coco@1", "rf-detr-n-coco@1", "rf-detr-seg-n-coco@1"),
     "classification": (
         "deit_base_patch16_224.fb_in1k@1",
         "falconsai-nsfw-vit@1",
