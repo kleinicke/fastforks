@@ -13,7 +13,6 @@ warped by one `grid_sample`, and the flow is accumulated in float32.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -29,20 +28,12 @@ from fastforks.shared.cuda_graphs import GraphCache
 
 from .net import IFNet
 from .net.IFNet_HDv3 import ResConv
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.interpolation._runner import Context
 
 _TRAINING_ONLY = ("teacher.", "caltime.")  # in the checkpoints, unused at inference (upstream loads with strict=False)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    scales: tuple[int, ...]  # the five IFBlocks' downscale factors (upstream `scale_list` at `scale` 1)
-    c4: int  # width of the last IFBlock
-    cuda_graphs: bool
 
 
 def _points(n: int, s: int, device: torch.device) -> torch.Tensor:
@@ -330,29 +321,4 @@ class Kernels(Portable):
             self.graphs.release()
 
 
-class MlxPortable(Runner):
-    """Apple MLX (`device="mlx"`): the convolutions in MLX, the warps and resizes between them as Metal kernels.
-
-    `mlx_net`: float32, or float16 convolutions with the flow, the warps and the blend in float32 (as `Portable`).
-    """
-
-    Params = Params
-    batch = 1
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert or read the cached weights and build the MLX network."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import converted  # noqa: PLC0415 - needs the mlx extra
-
-        from . import mlx_net  # noqa: PLC0415
-
-        build = lambda: mlx_net.prepare(_net(ctx).eval())  # noqa: E731
-        p = converted(ctx, mlx_net.LAYOUT, build, dtype=ctx.dtype, fp32=mlx_net.fp32)
-        self.net = mlx_net.Net(p, ctx.params.scales, ctx.dtype)
-
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> dict[str, torch.Tensor]:
-        """The frame at `timestep` of one padded pair."""
-        return {"frame": self.net(image1, image2, timestep)}
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
