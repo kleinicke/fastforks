@@ -154,9 +154,8 @@ class _Mclm:
 
     def __init__(self, m: Any, dtype: mx.Dtype) -> None:
         self.dtype, self.ratios = dtype, tuple(int(r) for r in m.pool_ratios)
-        self.feats = (
-            int(m.norm1.weight.shape[0]) // 2
-        )  # `d_model // 2` (the encoding is a plain object: not in the skeleton)
+        # `d_model // 2` (the encoding is a plain object: not in the skeleton)
+        self.feats = int(m.norm1.weight.shape[0]) // 2
         self.att = [_mha(a, dtype) for a in m.attention]
         self.ffn_g, self.ffn_l = _ffn(m.linear1, m.linear2, dtype), _ffn(m.linear3, m.linear4, dtype)
         self.norm1, self.norm2 = _ln(m.norm1, dtype), _ln(m.norm2, dtype)

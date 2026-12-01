@@ -38,7 +38,7 @@ class MlxPortable(Runner):
         def skeleton() -> object:
             from . import model  # noqa: PLC0415 - imports torch: a miss only
 
-            return model._skeleton(ctx.params)
+            return model._skeleton(ctx.params)  # noqa: SLF001
 
         self.mlx = mlx_port.recorded(
             ctx,

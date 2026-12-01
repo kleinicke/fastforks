@@ -36,7 +36,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "pe-core-b16-224@1",
         "pe-spatial-t16-512@1",
     ),
-    "matting": ("u2net@1", "isnet@1", "ben2@1", "birefnet@1", "inspyrenet@1"),
+    "matting": ("u2net@1", "isnet@1", "ben2@1", "birefnet@1", "inspyrenet@1", "vitmatte-s@1"),
     "stereo": (
         "great-igev-kitti@1",
         "bridgedepth-sf@1",
@@ -173,12 +173,13 @@ import numpy as np
 import fastforks
 spec = json.loads(sys.argv[1])
 with np.load(spec["inputs"]) as z:
-    args = [z[f"arg{i}"] for i in range(len(z.files))]
+    args = [z[f"arg{i}"] for i in range(len(z.files)) if f"arg{i}" in z.files]
+    guide = {k[3:]: z[k] for k in z.files if k.startswith("kw_")}
 m = getattr(fastforks, spec["task"]).load(
     spec["ref"], device="mlx", mode=spec["mode"], dtype=spec["dtype"], **spec["options"]
 )
 assert m.backend.device == "mlx" and m.backend.mode == spec["mode"], m.backend
-r = m(*args, outputs="numpy", **spec["kwargs"])
+r = m(*args, outputs="numpy", **spec["kwargs"], **guide)
 extras = dict(getattr(r, "extras", {}) or {})
 def read(k):
     name, _, i = k.partition(".")  # "hidden_states.1": entry 1 of the tuple
@@ -224,7 +225,12 @@ def test_mlx_without_torch(ref, tmp_path):
     for mode in ("portable", "kernels"):
         for dtype in card.mlx_dtypes(mode):
             m = API[task].load(ref, device="mlx", mode=mode, dtype=dtype, **opts)  # warms the conversion cache
-            np.savez(tmp_path / "in.npz", **{f"arg{i}": a for i, a in enumerate(_inputs(task, want, m))})
+            guide = {
+                f"kw_{k}": want[k].round().astype(np.uint8)
+                for k in ("trimap", "mask")
+                if task == "matting" and k in want
+            }
+            np.savez(tmp_path / "in.npz", **{f"arg{i}": a for i, a in enumerate(_inputs(task, want, m))}, **guide)
             spec: dict[str, Any] = {
                 "task": task,
                 "ref": ref,

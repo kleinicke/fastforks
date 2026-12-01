@@ -33,15 +33,13 @@ from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_matting, mlx_rsu, mlx_swin_net
 from fastforks.shared.cspnext import mlx_net as csp
 
-from .net import vitmatte as tnet
-
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     Layer = Callable[[mx.array], mx.array]
 
 LAYOUT = "vitmatte-v1"
-SOURCES = (Path(__file__), Path(tnet.__file__), Path(mlx_rsu.__file__), *mlx_swin_net.SOURCES)
+SOURCES = (Path(__file__), Path(__file__).parent / "net" / "vitmatte.py", Path(mlx_rsu.__file__), *mlx_swin_net.SOURCES)
 MASK_BYTES = 64 << 20  # bound of one global layer's mask chunk; the result does not depend on it
 STRIP_PIXELS = 1024 * 1024  # upstream `matte_in_strips`: from this many pixels the matting tail runs in strips
 STRIP_ROW_PIXELS = 128 * 1024  # upstream's strip height: this many pixels (at least 32 rows of the half map)
@@ -219,7 +217,7 @@ class Network:
     def __init__(self, net: Any, dtype: str) -> None:
         """The arrays of `net` (float32, or the meta skeleton on a cache hit) in `dtype`."""
         dt = self.dtype = getattr(mx, dtype)
-        cfg, bb = net.config, net.backbone
+        bb = net.backbone
         emb = bb.embeddings
         proj = emb.projection
         c, cin, p, _ = (int(d) for d in proj.weight.shape)
@@ -230,7 +228,7 @@ class Network:
         )
         pos = emb.position_embeddings
         self.pos = _arr(tuple(pos.shape), mx.float32, lambda: _np(pos))  # [1, 1 + S * S, C], the class token first
-        self.layers = [_Layer(layer, dt, float(cfg.layer_norm_eps)) for layer in bb.encoder.layer]
+        self.layers = [_Layer(layer, dt, float(layer.norm1.eps)) for layer in bb.encoder.layer]
         self.geometry: dict[tuple[int, int], tuple[mx.array, list[tuple[mx.array, mx.array]]]] = {}
         dec = net.decoder
         self.stream = [_conv_relu(m, dt) for m in dec.convstream.convs]

@@ -20,7 +20,6 @@ ReLU as one cuDNN fp16-accumulate conv with an fp32 affine epilogue each (`share
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import torch
@@ -38,6 +37,7 @@ from fastforks.shared.cnn_kernels import load as load_cnn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .net.vitmatte import Config, VitMatteForImageMatting, get_rel_pos, matte_in_strips
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks._core.cards import Io
@@ -47,21 +47,6 @@ if TYPE_CHECKING:
 _PAD = 32  # fixed: the processor's `size_divisibility`
 _DIRECT_PACK_ROWS = 4096  # fixed: use one packed allocation in large global attention blocks
 Rel = tuple[torch.Tensor, torch.Tensor, torch.Tensor]
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params`.
-
-    Attributes:
-        hidden_size: Backbone width (S: 384, B: 768).
-        num_heads: Attention heads (head dim 64).
-        cuda_graphs: Replay small, repeated CUDA kernels forwards.
-    """
-
-    hidden_size: int
-    num_heads: int
-    cuda_graphs: bool
 
 
 def _skeleton(p: Params) -> VitMatteForImageMatting:
@@ -424,54 +409,9 @@ class Kernels(_Matting):
         self._graphs.release()
 
 
-class _MlxPortable(Runner):
-    """Apple MLX: the network written in MLX operations (`mlx_net`), the padding and the crop on MLX too."""
-
-    Params = Params
-    trimap: ClassVar = "required"
-    dtypes = ("float32", "float16")
-    CACHE_MB: ClassVar[dict[str, int]] = {}  # the buffer cache this mode asks for, by variant ('*': all)
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        super().__init__(ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda n: mlx_net.network(n, ctx.dtype),
-            real=lambda: _cpu_net(ctx),
-            skeleton=lambda: _skeleton(ctx.params),
-            sources=mlx_net.SOURCES,
-        )
-        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
-            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
-
-            request_cache(self, mb)
-
-    def __call__(self, image: torch.Tensor, trimap: torch.Tensor | None) -> dict[str, torch.Tensor]:
-        """Alpha `[B, H, W]` of `[B, 3, H, W]` RGB and its `[B, 1, H, W]` trimap in `[0, 1]`."""
-        if trimap is None:  # trimap = "required": the task checks it before
-            msg = "ViTMatte needs a trimap"
-            raise RuntimeError(msg)
-        from fastforks._core.mlx import mx, to_mx, to_torch  # noqa: PLC0415 - imports mlx
-        from fastforks.shared import mlx_matting as mm  # noqa: PLC0415 - imports mlx
-
-        # `pixel_values` on the GPU: normalise, the trimap as the 4th channel, zero padding bottom-right; crop back
-        h, w = image.shape[-2:]
-        x = mx.concatenate([mm.normalise(to_mx(image.float()), self.ctx.io), to_mx(trimap.float())], axis=1)
-        x = mx.pad(x.transpose(0, 2, 3, 1), [(0, 0), (0, -h % _PAD), (0, -w % _PAD), (0, 0)])
-        alpha = mx.concatenate([self.mlx(x[i : i + 1])[:, :h, :w, 0] for i in range(x.shape[0])])
-        return {"alpha": to_torch(alpha)}
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_net",))}
