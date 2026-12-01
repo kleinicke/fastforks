@@ -24,7 +24,7 @@ from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.cspnext import mlx_net as csp
 from fastforks.shared.swin_sr import mlx_net as swin
 
-from . import net as tnet
+from . import params as tnet
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     Layer = Callable[[mx.array], mx.array]
 
 LAYOUT = "detr-v1"
-SOURCES = (Path(__file__), Path(tnet.__file__), Path(csp.__file__), Path(swin.__file__))
+SOURCES = (Path(__file__), Path(__file__).with_name("net.py"), Path(csp.__file__), Path(swin.__file__))
 GRAPH = "portable"  # the translator's conv dispatch (`csp.conv`)
 
 

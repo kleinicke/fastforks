@@ -7,7 +7,6 @@ State-dict names follow the official checkpoint, with `backbone.0.body.` shorten
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
 
 import torch
 import torch.nn.functional as F
@@ -16,23 +15,9 @@ from torch import nn
 from fastforks.detection._attention import Attention
 from fastforks.detection._fold import fold_bn_into
 
+from .params import LN_EPS, POS_TEMPERATURE, Arch
+
 FROZEN_BN_EPS = 1e-5  # fixed: DETR `FrozenBatchNorm2d` (torchvision's default is 0 in older releases)
-POS_TEMPERATURE = 10000.0  # fixed: DETR `PositionEmbeddingSine`
-LN_EPS = 1e-5  # fixed: `nn.LayerNorm` default
-
-
-@dataclass(frozen=True)
-class Arch:
-    """Network shape (card `[params]`)."""
-
-    blocks: list[int]  # bottleneck blocks per ResNet stage
-    d_model: int
-    heads: int
-    enc_layers: int
-    dec_layers: int
-    ffn: int
-    num_queries: int
-    num_classes: int  # class ids incl. the unused ones (91); the head has one more output (no object)
 
 
 class Bottleneck(nn.Module):

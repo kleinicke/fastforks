@@ -1444,7 +1444,7 @@ def test_mlx_lwdetr_matches_torch(scales, hidden):
                 m.running_mean.normal_(0, 0.1)
                 m.running_var.uniform_(0.5, 2.0)
     assert lw.fold_batch_norms(net)
-    mnet = mlx_net.MlxLWDETR(net.state_dict(), config, "float32", size)
+    mnet = mlx_net.MlxLWDETR(net, "float32", size)
     x = torch.randint(0, 256, (1, 3, size, size), generator=torch.Generator().manual_seed(1)).float()
     mean, std = torch.tensor(lw.MEAN).view(1, 3, 1, 1), torch.tensor(lw.STD).view(1, 3, 1, 1)
     with torch.no_grad():
