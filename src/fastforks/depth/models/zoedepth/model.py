@@ -10,11 +10,8 @@ the horizontally flipped pass (`flip`). The NK network routes every pass to its 
 
 from __future__ import annotations
 
-import math
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 
@@ -29,26 +26,18 @@ from fastforks.shared.midas_beit.fast import decoder, encode, fp16_accumulate, t
 
 from .net.midas_core import MidasCore, Resize
 from .net.zoedepth_nk_v1 import ZoeDepthNK
+from .params import NET_SIZE, Params, pads
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from fastforks.depth._runner import Context
 
-NET_SIZE = (384, 512)  # fixed: zoedepth_nk config img_size (h, w)
 BIN_CONF = [
     {"name": "nyu", "n_bins": 64, "min_depth": 1e-3, "max_depth": 10.0},
     {"name": "kitti", "n_bins": 64, "min_depth": 1e-3, "max_depth": 80.0},
 ]
 HEADS = ("nyu", "kitti")  # domain classifier classes
-
-
-@dataclass(frozen=True)
-class Params:
-    """Load options."""
-
-    pad_input: bool  # upstream's reflect padding against border artefacts
-    flip: bool  # average with the horizontally flipped pass
 
 
 def _net(ctx: Context) -> ZoeDepthNK:
@@ -81,11 +70,6 @@ def _net(ctx: Context) -> ZoeDepthNK:
     return net.eval()
 
 
-def _pads(h: int, w: int) -> tuple[int, int]:
-    """Upstream `_infer_with_pad_aug` padding (fh = fw = 3): rows, columns per side."""
-    return int(math.sqrt(h / 2) * 3), int(math.sqrt(w / 2) * 3)  # not np: dynamo traces NumPy into tensors
-
-
 def _infer(run: Callable[[torch.Tensor], torch.Tensor], image: torch.Tensor, params: Params) -> torch.Tensor:
     """Upstream `infer(x, pad_input, with_flip_aug)`; `run` maps padded images `[n, 3, h, w]` to depth `[n, 1, h', w']`.
 
@@ -95,7 +79,7 @@ def _infer(run: Callable[[torch.Tensor], torch.Tensor], image: torch.Tensor, par
         InputError: `pad_input` and a side too short to reflect-pad (below 5 px).
     """
     x = image
-    ph, pw = _pads(*image.shape[-2:]) if params.pad_input else (0, 0)
+    ph, pw = pads(*image.shape[-2:]) if params.pad_input else (0, 0)
     if ph >= image.shape[-2] or pw >= image.shape[-1]:
         size = tuple(image.shape[-2:])
         msg = f"zoedepth: pad_input reflect-pads {ph} x {pw} px, needs sides of at least 5 px, got {size}"
@@ -232,75 +216,9 @@ class Kernels(Runner):
         return {"depth": _infer(self._run, image, self.ctx.params)}
 
 
-class MlxPortable(Runner):
-    """Apple MLX (`device="mlx"`): the MiDaS core and the metric heads in MLX operations.
-
-    NumPy in and out (`arrays`), no PyTorch network: upstream's `infer` (reflect padding, flip pass, bilinear resize in,
-    bicubic resize out) around `mlx_net.Engine`, every pass routed to its metric head on its own. The core runs in the
-    run dtype, the heads in float32.
-    """
-
-    dtypes = ("float32", "float16")
-    arrays = "numpy"
-    batch = None
-    Params = Params
-    cache_mb = 128
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert or read the cached weights and build the MLX network."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import converted, request_cache  # noqa: PLC0415 - needs the mlx extra
-
-        from . import mlx_net  # noqa: PLC0415
-
-        p32 = converted(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda: mlx_net.prepare(ctx.state_dict(key="model")),
-            dtype=ctx.dtype,
-            fp32=mlx_net.fp32,
-        )
-        self.engine = mlx_net.Engine(p32, ctx.dtype)
-        self.resize = Resize(
-            NET_SIZE[1], NET_SIZE[0], keep_aspect_ratio=True, ensure_multiple_of=32, resize_method="minimal"
-        )
-        request_cache(self, self.cache_mb)
-
-    def __call__(  # ty: ignore[invalid-method-override] - an array runner: NumPy in and out
-        self,
-        image: np.ndarray,
-        intrinsics: np.ndarray | None,  # noqa: ARG002 - unused
-    ) -> dict[str, np.ndarray]:
-        """Metric depth `[B, H, W]` of a `[B, 3, H, W]` float32 batch (upstream `infer` with the flip pass)."""
-        from fastforks._core.mlx import mx  # noqa: PLC0415 - needs the mlx extra
-        from fastforks.shared import mlx_resize  # noqa: PLC0415 - Metal kernels
-
-        params = self.ctx.params
-        h, w = image.shape[-2:]
-        ph, pw = _pads(h, w) if params.pad_input else (0, 0)
-        if ph >= h or pw >= w:
-            msg = f"zoedepth: pad_input reflect-pads {ph} x {pw} px, needs sides of at least 5 px, got {(h, w)}"
-            raise InputError(msg)
-        x = np.pad(image, ((0, 0), (0, 0), (ph, ph), (pw, pw)), mode="reflect") if params.pad_input else image
-        xs = np.concatenate([x, x[..., ::-1]]) if params.flip else x
-        nw, nh = self.resize.get_size(xs.shape[3], xs.shape[2])
-        net_in = mlx_resize.bilinear_aligned(mx.array(np.ascontiguousarray(xs)), (int(nh), int(nw))) * 2 - 1
-        d = self.engine(net_in)
-        if d.shape[-2:] != x.shape[-2:]:
-            d = mlx_resize.bicubic(d[:, None], x.shape[-2:])[:, 0]
-        d = d[:, ph : d.shape[1] - ph, pw : d.shape[2] - pw]
-        if params.flip:
-            n = image.shape[0]
-            d = (d[:n] + d[n:, :, ::-1]) / 2
-        mx.eval(d)
-        return {"depth": np.asarray(d)}
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": MlxPortable,
-    "kernels_mlx": MlxPortable,
 }
 GRAPH_RUNNERS = {  # `FASTFORKS_MLX_GRAPH=1`: the exported-graph translation the hand port replaced
     "portable_mlx": mlx_wrap.port(Portable),

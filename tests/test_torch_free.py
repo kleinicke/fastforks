@@ -27,6 +27,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
     "depth": (
         "depth-anything-v2-s@1",
         "midas-dpt-beit-large-512@1",
+        "zoedepth-nk@1",
         "depthfm-v1@1",
         "lotus-normal-d-v1-1@1",
         "marigold-depth-v1-1@1",
