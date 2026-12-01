@@ -25,14 +25,14 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import metal_kernel, mx, to_mx, to_torch
+from fastforks._core.mlx import metal_kernel, mx
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     import torch
 
-    from .net import Arch
+    from .params import Arch
 
 __all__ = ["LAYOUT", "Net", "prepare"]
 
@@ -127,7 +127,7 @@ def _roi_align_kernel() -> Callable[..., list[mx.array]]:
     )
 
 
-def roi_align(levels: list[mx.array], boxes: torch.Tensor, lvl: torch.Tensor, side: int) -> mx.array:
+def roi_align(levels: list[mx.array], boxes: np.ndarray, lvl: np.ndarray, side: int) -> mx.array:
     """detectron2 `ROIPooler` over P2..P5 (`[1, H, W, C]`, stride 4 on): `[R, 4]` boxes -> `[R, side, side, C]`.
 
     `lvl` is each box's level (`model.box_levels`); `R` is at least 1 and `C` a multiple of `_CT`.
@@ -135,9 +135,9 @@ def roi_align(levels: list[mx.array], boxes: torch.Tensor, lvl: torch.Tensor, si
     r, c = boxes.shape[0], levels[0].shape[-1]
     rows = max(r, _MIN_ELEMENTS)
     rois = np.zeros((rows, 4), np.float32)
-    rois[:r] = boxes.float().numpy()
+    rois[:r] = boxes
     lv = np.zeros(rows, np.int32)
-    lv[:r] = lvl.numpy()
+    lv[:r] = lvl
     d = mx.array([c, side, r, 0, *(n for f in levels for n in f.shape[1:3])], dtype=mx.int32)
     dtype = levels[0].dtype
     grid = (-(-(c // _CT) // _TILE) * _TILE, -(-(side * side) // _TILE) * _TILE, r)
@@ -266,11 +266,11 @@ class Net:
         obj = mx.concatenate([o for o, _ in heads]).astype(mx.float32)
         return (*feats[:-1], obj, mx.concatenate([d for _, d in heads]).astype(mx.float32))
 
-    def dense(self, x: torch.Tensor) -> tuple[list[mx.array], list[tuple[torch.Tensor, torch.Tensor, tuple[int, int]]]]:
-        """The network input `[1, 3, H, W]` (float32, CPU) -> P2..P5 (on the GPU) and `model._top_proposals`' maps."""
-        *levels, obj, deltas = self._forward(to_mx(x.float()))
+    def dense(self, x: np.ndarray) -> tuple[list[mx.array], list[tuple[np.ndarray, np.ndarray, tuple[int, int]]]]:
+        """The network input `[1, 3, H, W]` (float32, NumPy) -> P2..P5 (on the GPU) and `model._top_proposals`' maps."""
+        *levels, obj, deltas = self._forward(mx.array(np.ascontiguousarray(x, np.float32)))
         mx.eval(obj, deltas)
-        obj_t, deltas_t = to_torch(obj), to_torch(deltas).view(-1, 4)
+        obj_t, deltas_t = np.array(obj), np.array(deltas).reshape(-1, 4)
         maps, at = [], 0
         sizes = [tuple(f.shape[1:3]) for f in levels]
         sizes.append(((sizes[-1][0] + 1) // 2, (sizes[-1][1] + 1) // 2))
@@ -283,27 +283,23 @@ class Net:
     def _linear(self, x: mx.array, name: str) -> mx.array:
         return mx.addmm(self.p[f"{name}.b"], x, self.p[f"{name}.m"])
 
-    def box_head(
-        self, levels: list[mx.array], proposals: torch.Tensor, lvl: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor]:
+    def box_head(self, levels: list[mx.array], proposals: np.ndarray, lvl: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """detectron2 box head and predictor on `[R, 4]` proposals: class logits `[R, K + 1]`, deltas `[R, 4 K]`."""
         k = self.a.num_classes
         if proposals.shape[0] == 0:
-            return proposals.new_zeros(0, k + 1), proposals.new_zeros(0, 4 * k)
+            return np.zeros((0, k + 1), np.float32), np.zeros((0, 4 * k), np.float32)
         x = roi_align(levels, proposals, lvl, self.a.box_pool)
         x = _relu(self._linear(x.reshape(x.shape[0], -1), f"{_ROI}.box_head.fc1"))
         x = _relu(self._linear(x, f"{_ROI}.box_head.fc2")).astype(mx.float32)
         heads = [self._linear(x, f"{_ROI}.box_predictor.{n}") for n in ("cls_score", "bbox_pred")]
-        out = to_torch(mx.concatenate(heads, axis=1))  # one copy
+        out = np.array(mx.concatenate(heads, axis=1))  # one copy
         return out[:, : k + 1], out[:, k + 1 :]
 
-    def mask_head(
-        self, levels: list[mx.array], boxes: torch.Tensor, lvl: torch.Tensor, classes: torch.Tensor
-    ) -> torch.Tensor:
+    def mask_head(self, levels: list[mx.array], boxes: np.ndarray, lvl: np.ndarray, classes: np.ndarray) -> np.ndarray:
         """detectron2 mask head + `mask_rcnn_inference`: `[N, 1, 2 S, 2 S]` probabilities of the predicted classes."""
         n, side = boxes.shape[0], self.a.mask_pool
         if n == 0:
-            return boxes.new_zeros(0, 1, 2 * side, 2 * side)
+            return np.zeros((0, 1, 2 * side, 2 * side), np.float32)
         x = roi_align(levels, boxes, lvl, side)
         for i in range(4):
             x = _relu(self._conv(x, f"{_ROI}.mask_head.mask_fcn{i + 1}"))
@@ -311,9 +307,9 @@ class Net:
         # the deconvolution's four output phases per input position; the pixels stay in (y, x, ky, kx) order, which
         # the per-pixel predictor does not care about
         x = _relu(self._linear(x.reshape(-1, c), _DECONV)).reshape(n, side * side * 4, c)
-        cls = mx.array(classes.numpy())
+        cls = mx.array(classes)
         w = self.p[f"{_ROI}.mask_head.predictor.w"][cls].reshape(n, c, 1)  # the predicted class's filter
         logits = (x @ w).astype(mx.float32).reshape(n, side, side, 2, 2)
         logits = logits + self.p[f"{_ROI}.mask_head.predictor.b"][cls].reshape(n, 1, 1, 1, 1)
         probs = mx.sigmoid(logits.transpose(0, 1, 3, 2, 4).reshape(n, 1, 2 * side, 2 * side))
-        return to_torch(probs)
+        return np.array(probs)

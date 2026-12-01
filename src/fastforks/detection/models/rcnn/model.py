@@ -24,8 +24,7 @@ decoding, NMS, mask pasting) is the same PyTorch code on the CPU.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
@@ -40,47 +39,24 @@ from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.pil_resize import pil_bilinear
 
-from .net import Arch, Rcnn, fold_frozen_bn
+from .net import Rcnn, fold_frozen_bn
+from .params import (
+    BOX_WEIGHTS,
+    CANONICAL_LEVEL,
+    CANONICAL_SIZE,
+    MASK_THRESHOLD,
+    PASTE_LIMIT,
+    PIXEL_MEAN_BGR,
+    RPN_WEIGHTS,
+    SCALE_CLAMP,
+    Params,
+    resized_size,
+)
 
 if TYPE_CHECKING:
     from types import ModuleType
 
     from fastforks.detection._runner import Context
-
-PIXEL_MEAN_BGR = (103.530, 116.280, 123.675)  # fixed: detectron2 MODEL.PIXEL_MEAN (BGR, 0..255; PIXEL_STD is 1)
-RPN_WEIGHTS = (1.0, 1.0, 1.0, 1.0)  # fixed: detectron2 MODEL.RPN.BBOX_REG_WEIGHTS
-BOX_WEIGHTS = (10.0, 10.0, 5.0, 5.0)  # fixed: detectron2 MODEL.ROI_BOX_HEAD.BBOX_REG_WEIGHTS
-SCALE_CLAMP = math.log(1000.0 / 16)  # fixed: detectron2 _DEFAULT_SCALE_CLAMP (largest log-scale of a box delta)
-CANONICAL_LEVEL, CANONICAL_SIZE = 4, 224  # fixed: detectron2 ROIPooler (box of side 224 -> level 4)
-MASK_THRESHOLD = 0.5  # fixed: detectron2 detector_postprocess
-PASTE_LIMIT = 1024**3  # fixed: detectron2 GPU_MEM_LIMIT, bytes of float32 masks pasted at once on a GPU
-
-
-@dataclass(frozen=True)
-class Params(Arch):
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    min_size: int  # shortest edge after resizing
-    max_size: int  # longest edge cap
-    size_divisibility: int  # padding multiple
-    anchor_sizes: list[int]  # anchor side per level P2..P6
-    aspect_ratios: list[float]  # anchor height / width
-    pre_nms_topk: int  # RPN proposals per level before NMS
-    post_nms_topk: int  # RPN proposals after NMS
-    rpn_nms: float  # RPN NMS IoU
-    box_nms: float  # per-class NMS IoU of the detections
-    score_threshold: float  # option: minimum class score
-    max_detections: int  # option: detections per image
-
-
-def resized_size(h: int, w: int, short: int, long: int) -> tuple[int, int]:
-    """detectron2 `ResizeShortestEdge.get_output_shape`."""
-    scale = short / min(h, w)
-    nh, nw = (float(short), scale * w) if h < w else (scale * h, float(short))
-    if max(nh, nw) > long:
-        s = long / max(nh, nw)
-        nh, nw = nh * s, nw * s
-    return int(nh + 0.5), int(nw + 0.5)
 
 
 def prepare(image: torch.Tensor, p: Params) -> tuple[torch.Tensor, tuple[int, int]]:
@@ -441,44 +417,6 @@ class Kernels(_Rcnn):
             return super().__call__(image, score_threshold)
 
 
-class MlxPortable(_Select):
-    """Apple MLX (`device="mlx"`): the network, ROIAlign and the heads on MLX (`mlx_net`), the selection in PyTorch.
-
-    Float16 runs the convolutions, the pooled features and the box head's FCs in half precision; the RPN maps, the
-    box predictor and the mask logits are float32, as are all boxes (CPU).
-    """
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert or read the cached weights and build the MLX network."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import converted, request_cache  # noqa: PLC0415 - needs the mlx extra
-
-        from . import mlx_net  # noqa: PLC0415
-
-        p: Params = ctx.params
-
-        def build() -> dict[str, Any]:
-            return mlx_net.prepare(fold_frozen_bn(ctx.state_dict(key="model", strip="", extra=NUMPY_ARRAYS)), p)
-
-        self.net = mlx_net.Net(converted(ctx, mlx_net.LAYOUT, build, dtype=ctx.dtype, fp32=mlx_net.FP32), p, ctx.dtype)
-        # The stepped dense pass returns each step's transients to the buffer cache: at the 128 MB base limit they go
-        # back to the system and are allocated again (800 x 1344 float16 136 ms, float32 193). 512 MB keeps float16 at
-        # 124 ms in a 1148 MB footprint; float32 needs 1024 MB (145 ms, 1823 MB; 175 ms at 512).
-        request_cache(self, 512 if ctx.dtype == "float16" else 1024)
-
-    def __call__(self, image: torch.Tensor, score_threshold: float) -> dict[str, torch.Tensor]:
-        """detectron2 `DefaultPredictor` on one image."""
-        p: Params = self.ctx.params
-        h, w = image.shape[-2:]
-        x, size = prepare(image, p)
-        levels, maps = self.net.dense(x)
-        proposals = self._top_proposals(maps, size)
-        logits, deltas = self.net.box_head(levels, proposals, box_levels(proposals, len(levels)))
-        boxes, scores, classes = self._select(logits, deltas, proposals, size, score_threshold)
-        probs = self.net.mask_head(levels, boxes, box_levels(boxes, len(levels)), classes) if p.mask else None
-        return self._output(boxes, scores, classes, probs, size, (h, w))
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_dense",))}

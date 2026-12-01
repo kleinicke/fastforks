@@ -606,7 +606,9 @@ def test_rcnn_roi_align_kernel_matches_torchvision(side, count):
     lvl = box_levels(boxes, len(feats))
     assert count == 1 or set(lvl.tolist()) == {0, 1, 2, 3}
     want = pool(feats, boxes, side, tv).permute(0, 2, 3, 1)
-    got = mlx_net.roi_align([mx.array(f.permute(0, 2, 3, 1).numpy()) for f in feats], boxes, lvl, side)
+    got = mlx_net.roi_align(
+        [mx.array(f.permute(0, 2, 3, 1).numpy()) for f in feats], boxes.numpy(), lvl.numpy(), side
+    )
     torch.testing.assert_close(torch.from_numpy(np.array(got)), want, atol=1e-5, rtol=1e-5)
 
 
