@@ -81,7 +81,12 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "sea-raft-s@1",
         "sea-raft-m-spring@1",
     ),
-    "segmentation": ("bisenet-face-parsing@1", "segformer-b0-ade20k@1", "segformer-b2-clothes@1"),
+    "segmentation": (
+        "bisenet-face-parsing@1",
+        "segformer-b0-ade20k@1",
+        "segformer-b2-clothes@1",
+        "segnext-mscan-t-ade20k@1",
+    ),
     "edges": ("anyline@1", "mlsd@1", "hed@1", "lineart@1", "lineart-anime@1", "pidinet@1", "teed@1"),
     "matting": ("u2net@1", "isnet@1", "ben2@1", "birefnet@1", "inspyrenet@1", "vitmatte-s@1"),
     "stereo": (

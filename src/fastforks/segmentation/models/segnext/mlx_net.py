@@ -19,18 +19,27 @@ from __future__ import annotations
 
 import functools
 import math
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core.mlx import metal_kernel, mx
 from fastforks.kernels.graph_mlx.ops import _ERF4, auto_layer_norm
-from fastforks.shared.mlx_graph import conv1x1, conv1x1_ok
+from fastforks.shared import mlx_port
+from fastforks.shared.mlx_convcore import conv1x1, conv1x1_ok
 from fastforks.shared.mlx_seg import resize
 
-from . import net as sn
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
-__all__ = ["MlxSegNeXt"]
+__all__ = ["LAYOUT", "SOURCES", "MlxSegNeXt"]
+
+LAYOUT = "segnext-v1"
+SOURCES = (Path(__file__), Path(__file__).with_name("net.py"), Path(__file__).with_name("model.py"))
+GROUPS = 32  # fixed: `net.GROUPS`, the head's GroupNorm groups (net.py imports torch)
+NMF_STEPS = 7  # fixed: `net.NMF_STEPS`
+NMF_EPS = 1e-6  # fixed: `net.NMF_EPS`
 
 _STRIPS = (7, 11, 21)  # fixed: MSCA's strip lengths, as the kernels below hard-code their tap offsets
 _R = 4  # outputs per thread (2, 4 and 8 measured: 4 fastest)
@@ -211,12 +220,12 @@ def _nmf(x: mx.array, bases: mx.array) -> mx.array:
     xt = x.swapaxes(1, 2)
 
     def coefficients(coef: mx.array, bases: mx.array) -> mx.array:
-        return coef * (x @ bases) / (coef @ (bases.swapaxes(1, 2) @ bases) + sn.NMF_EPS)
+        return coef * (x @ bases) / (coef @ (bases.swapaxes(1, 2) @ bases) + NMF_EPS)
 
     coef = mx.softmax(x @ bases, axis=-1)
-    for _ in range(sn.NMF_STEPS):
+    for _ in range(NMF_STEPS):
         coef = coefficients(coef, bases)
-        bases = bases * (xt @ coef) / (bases @ (coef.swapaxes(1, 2) @ coef) + sn.NMF_EPS)
+        bases = bases * (xt @ coef) / (bases @ (coef.swapaxes(1, 2) @ coef) + NMF_EPS)
     return coefficients(coef, bases) @ bases.swapaxes(1, 2)
 
 
@@ -230,7 +239,7 @@ SYNC_BYTES = 8 << 20
 class MlxSegNeXt:
     """The folded network `net` (eval, float32 weights) in `dtype` (the name): one compiled function per input shape."""
 
-    def __init__(self, net: sn.EncoderDecoder, dtype: str) -> None:
+    def __init__(self, net: Any, dtype: str) -> None:  # noqa: ANN401 - the torch network or its skeleton
         """Convert the weights of `net`."""
         self.dtype = getattr(mx, dtype)
         b: Any = net.backbone
@@ -243,7 +252,8 @@ class MlxSegNeXt:
         self.squeeze = self._module(head.squeeze)
         self.ham_in = self._module(head.hamburger.ham_in)
         self.ham_out = self._module(head.hamburger.ham_out)
-        self.bases = mx.array(head.hamburger.bases.float().numpy())
+        b0 = head.hamburger.bases
+        self.bases = mlx_port.tensor(b0, mx.float32, lambda: mx.array(b0.detach().float().numpy()))
         self.align = self._module(head.align)
         self.classifier = self._pointwise(head.conv_seg)
         # the casts at once: a lazy `astype` keeps its float32 source resident and is redone inside every call
@@ -259,8 +269,12 @@ class MlxSegNeXt:
         self._embeds = [mx.compile(functools.partial(self._embed, convs=e)) for e in self.embeds]
         self._norms = [mx.compile(functools.partial(self._stage_norm, wbe=n)) for n in self.norms]
 
-    def _a(self, t: Any) -> mx.array:  # noqa: ANN401 - a torch tensor
-        return mx.array(np.ascontiguousarray(t.detach().float().numpy())).astype(self.dtype)
+    def _a(self, t: Any, make: Callable[[], mx.array] | None = None) -> mx.array:  # noqa: ANN401 - a torch tensor, the convert callable
+        if make is not None:
+            return mlx_port.tensor(t, self.dtype, lambda: make().astype(self.dtype))
+        return mlx_port.tensor(
+            t, self.dtype, lambda: mx.array(np.ascontiguousarray(t.detach().float().numpy())).astype(self.dtype)
+        )
 
     def _conv(self, conv: Any) -> tuple[mx.array, mx.array]:  # noqa: ANN401 - torch modules
         return self._a(conv.weight.permute(0, 2, 3, 1)), self._a(conv.bias)
@@ -274,7 +288,8 @@ class MlxSegNeXt:
 
     def _depthwise(self, conv: Any) -> mx.array:  # noqa: ANN401
         """`[C, 1, kh, kw]` as `[kh * kw, C]`."""
-        return self._a(conv.weight.flatten(1).T)
+        w = conv.weight
+        return self._a(w.reshape(w.shape[0], w.shape[2] * w.shape[3]).T)
 
     def _block(self, blk: Any) -> dict[str, Any]:  # noqa: ANN401
         sgu, mlp = blk.attn.spatial_gating_unit, blk.mlp
@@ -290,11 +305,14 @@ class MlxSegNeXt:
             ),
             "columns": (
                 mx.concatenate([self._depthwise(m) for m in columns]),
-                self._a(sum(m.bias.detach().double() for m in columns)),
+                self._a(
+                    columns[0].bias,
+                    lambda: mx.array(sum(m.bias.detach().double() for m in columns).float().numpy()),  # ty: ignore[unresolved-attribute]
+                ),
             ),
             "conv3": self._pointwise(sgu.conv3),
             "proj_2": self._pointwise(blk.attn.proj_2),
-            "res_scale": self._a(blk.attn.res_scale.flatten()),
+            "res_scale": self._a(blk.attn.res_scale.reshape(math.prod(blk.attn.res_scale.shape))),
             "fc1": self._pointwise(mlp.fc1),
             "dwconv": (self._depthwise(mlp.dwconv), self._a(mlp.dwconv.bias)),
             "fc2": self._pointwise(mlp.fc2),
@@ -302,7 +320,12 @@ class MlxSegNeXt:
 
     @staticmethod
     def _norm(norm: Any) -> tuple[mx.array, mx.array, float]:  # noqa: ANN401
-        return mx.array(norm.weight.detach().float().numpy()), mx.array(norm.bias.detach().float().numpy()), norm.eps
+        w, b = norm.weight, norm.bias
+        return (
+            mlx_port.tensor(w, mx.float32, lambda: mx.array(w.detach().float().numpy())),
+            mlx_port.tensor(b, mx.float32, lambda: mx.array(b.detach().float().numpy())),
+            norm.eps,
+        )
 
     def _module(self, m: Any) -> tuple[_Pointwise, tuple[mx.array, mx.array, float] | None]:  # noqa: ANN401
         """A head `ConvModule`: its conv and its GroupNorm (None without)."""
@@ -327,7 +350,7 @@ class MlxSegNeXt:
         """GroupNorm of NHWC `x` with float32 statistics."""
         w, b, eps = norm
         n, h, wd, c = x.shape
-        g = x.astype(mx.float32).reshape(n, h * wd, sn.GROUPS, c // sn.GROUPS)
+        g = x.astype(mx.float32).reshape(n, h * wd, GROUPS, c // GROUPS)
         mean = mx.mean(g, axis=(1, 3), keepdims=True)
         var = mx.mean(mx.square(g - mean), axis=(1, 3), keepdims=True)
         return (((g - mean) * mx.rsqrt(var + eps)).reshape(x.shape) * w + b).astype(self.dtype)
