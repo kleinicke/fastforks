@@ -228,6 +228,14 @@ class Layer:
         return x + swin.dense(swin.gelu(swin.dense(self.n2(x), self.f1_w, self.f1_b)), self.f2_w, self.f2_b)
 
 
+def _step(x: mx.array, queue: list[mx.array]) -> None:
+    """Queue `x` for evaluation and wait for the block before the previous one (one block of look-ahead)."""
+    mx.async_eval(x)
+    queue.append(x)
+    if len(queue) > 2:
+        mx.eval(queue.pop(0))
+
+
 class Network:
     """`CodeFormer.forward(x, w, adain=True)[0]`: `[B, 3, 512, 512]` float32 in `[0, 1]` -> the same."""
 
@@ -309,19 +317,21 @@ class Network:
         """
         x = x.transpose(0, 2, 3, 1).astype(self.dtype) * 2 - 1
         enc = {}
+        pending: list[mx.array] = []
         for i, run in enumerate(self._enc):
             x = run(x)
-            mx.eval(x)
+            _step(x, pending)
             if i in self.taps:
                 enc[x.shape[2]] = x
         lq = x
         x = self._quant(lq)
         mx.eval(x)
+        pending.clear()
         for i, run in enumerate(self._gen):
             x = run(x)
             if i in self.fuse_at and self.w > 0:
                 x = self._fuse[x.shape[2]](enc[x.shape[2]], x)
-            mx.eval(x)
+            _step(x, pending)
         out = ((x.astype(_F32) + 1) * 0.5).transpose(0, 3, 1, 2)
         mx.eval(out)
         return out
