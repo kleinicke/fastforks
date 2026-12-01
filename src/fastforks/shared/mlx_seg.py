@@ -9,7 +9,7 @@ while an `mlx_wrap.port` runner is running (`mlx_wrap.POST_ON_MLX`): the same ha
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -313,7 +313,7 @@ _SLIDE = metal_kernel(
 
 
 def slide_scores(
-    logits: Callable[[torch.Tensor], mx.array], x: torch.Tensor, crop: Sequence[int], stride: Sequence[int]
+    logits: Callable[[Any], mx.array], x: torch.Tensor | mx.array, crop: Sequence[int], stride: Sequence[int]
 ) -> mx.array | None:
     """The mmseg `slide_inference` (`seginfer.slide`) of a network with low-resolution logits, on MLX.
 
@@ -328,9 +328,13 @@ def slide_scores(
         return None
     ys = [min(i * sh, h - ch) for i in range((h - ch + sh - 1) // sh + 1)]
     xs = [min(j * sw, w - cw) for j in range((w - cw + sw - 1) // sw + 1)]
-    import torch  # noqa: PLC0415 - see `resize_argmax`
+    if isinstance(x, mx.array):  # a torch-free caller
+        cat = mx.concatenate
+    else:
+        import torch  # noqa: PLC0415 - see `resize_argmax`
 
-    low = [logits(torch.cat([x[:, :, y : y + ch, x1 : x1 + cw] for x1 in xs])).astype(mx.float32) for y in ys]
+        cat = torch.cat
+    low = [logits(cat([x[:, :, y : y + ch, x1 : x1 + cw] for x1 in xs])).astype(mx.float32) for y in ys]
     lows = mx.concatenate(low) if len(low) > 1 else low[0]
     _, gh, gw, c = lows.shape
     oy = mx.array(np.repeat(np.array(ys, np.int32), len(xs)))

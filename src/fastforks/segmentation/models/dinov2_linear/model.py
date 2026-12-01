@@ -14,8 +14,7 @@ fp16-accumulate GEMMs).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
@@ -28,30 +27,12 @@ from fastforks.shared.cuda_graphs import GraphCache, graph_replay_allowed
 from fastforks.shared.depth_anything_v2 import DINOv2, use_fast_vit, use_sdpa_attention
 from fastforks.shared.seginfer import resize, slide, target_size, upsample, upsample_argmax
 
+from .params import Params
+
 if TYPE_CHECKING:
-    from fastforks._core.mlx import mx
     from fastforks.segmentation._runner import Context
 
 _GRAPH_CROP = (1, 3, 518, 518)  # fixed: one official 512² crop padded to 37 patches per side
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params`.
-
-    Attributes:
-        arch: DINOv2 size, `"vits"`, `"vitb"` or `"vitl"`.
-        resize: Test-time resize rule (`fastforks.shared.seginfer.target_size`), `["mmseg", 99999999, 512]`.
-        crop: Sliding-window crop side.
-        stride: Sliding-window stride.
-        cuda_graphs: Replay the ViT-S kernels patch logits for a repeated single full crop.
-    """
-
-    arch: str
-    resize: tuple[str, int, int]
-    crop: int
-    stride: int
-    cuda_graphs: bool = False
 
 
 _HEAD_KEYS = frozenset(
@@ -235,71 +216,4 @@ class Kernels(Portable):
     module = Runner.module
 
 
-class _MlxNet(_Net):
-    def __init__(self, ctx: Context) -> None:
-        torch.nn.Module.__init__(self)
-        from fastforks.shared.mlx_vit import DinoLinearProbe  # noqa: PLC0415 - optional MLX dependency
-
-        vit = DINOv2(ctx.params.arch)
-        vit.load_state_dict(ctx.state_dict(0), assign=True)
-        weight, bias = _head(ctx)
-        self.probe = DinoLinearProbe(vit, weight, bias, ctx.dtype, image_logits=False)
-        self.patch_size, self.dtype = vit.patch_size, ctx.torch_dtype
-
-    def _patch_logits(self, y: torch.Tensor) -> torch.Tensor:
-        return self.probe(y).to(self.dtype)
-
-    def low(self, x: torch.Tensor) -> mx.array:
-        """Normalised crops `[B, 3, h, w]` -> patch logits `[B, gh, gw, 150]` on MLX (`forward` before its resize)."""
-        h, w = x.shape[-2:]
-        p = self.patch_size
-        ph, pw = math.ceil(h / p) * p - h, math.ceil(w / p) * p - w
-        y = F.pad(x, (pw // 2, pw - pw // 2, ph // 2, ph - ph // 2))
-        return self.probe.logits(y).reshape(x.shape[0], (h + ph) // p, (w + pw) // p, -1)
-
-
-class Mlx(Portable):
-    """MLX patch logits; the windows' resize and average and the image-size argmax are Metal kernels (`mlx_seg`).
-
-    In PyTorch on the CPU that post-processing took 4/5 of a call (dinov2-s, 1024x2048: 660 ms, the ViT 90 ms).
-    """
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert the verified DINOv2 backbone and ADE20K head."""
-        Runner.__init__(self, ctx)
-        self.net = _MlxNet(ctx)
-
-    def _slide(self, image: torch.Tensor) -> mx.array | None:
-        """Scores `[B, h, w, 150]` (float32, MLX) at the network input size; None for an image below the crop."""
-        from fastforks.shared import mlx_seg  # noqa: PLC0415 - optional MLX dependency
-
-        p = self.ctx.params
-        h, w = image.shape[-2:]
-        x = scale(resize(image, target_size(h, w, p.resize)), self.ctx.io)
-        return mlx_seg.slide_scores(cast("_MlxNet", self.net).low, x, (p.crop, p.crop), (p.stride, p.stride))
-
-    def _scores(self, image: torch.Tensor) -> torch.Tensor:
-        from fastforks._core.mlx import to_torch  # noqa: PLC0415 - optional MLX dependency
-
-        scores = self._slide(image)
-        if scores is None:
-            return super()._scores(image)
-        return to_torch(scores.transpose(0, 3, 1, 2)).to(self.net.dtype)
-
-    def labels(self, image: torch.Tensor) -> torch.Tensor:
-        """Labels `[B, H, W]` of a batch: the scores stay on MLX up to the argmax."""
-        from fastforks.shared import mlx_seg, mlx_wrap  # noqa: PLC0415 - optional MLX dependency
-
-        scores = self._slide(image)
-        if scores is not None:
-            return mlx_seg.resize_argmax(scores, image.shape[-2:])
-        token = mlx_wrap.POST_ON_MLX.set(True)
-        try:
-            return super().labels(image)
-        finally:
-            mlx_wrap.POST_ON_MLX.reset(token)
-
-    module = Runner.module
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": Mlx}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
