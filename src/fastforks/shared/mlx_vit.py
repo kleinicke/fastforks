@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import math
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -245,12 +245,17 @@ def _putter(out: dict[str, mx.array], dtype: mx.Dtype | None) -> Callable[[str, 
     return put
 
 
+def f64(t: Any) -> np.ndarray:  # noqa: ANN401 - a torch tensor or a NumPy array
+    """A checkpoint tensor (torch, or the NumPy array of `Context.state_arrays`) as float64 NumPy."""
+    return t.astype(np.float64) if isinstance(t, np.ndarray) else t.double().numpy()
+
+
 def transformer_params(state: dict[str, torch.Tensor], dtype: mx.Dtype | None = None) -> dict[str, mx.array]:
     """Convert timm or DINO transformer blocks, folding LayerScale where the checkpoint has it (`dtype`: `_putter`)."""
     out: dict[str, mx.array] = {}
 
     def take(k: str) -> np.ndarray:
-        return state.pop(k).double().numpy()
+        return f64(state.pop(k))
 
     put = _putter(out, dtype)
 
@@ -287,7 +292,7 @@ def dinov2_params(state: dict[str, torch.Tensor], patch: int, dtype: mx.Dtype | 
     out: dict[str, mx.array] = {}
 
     def take(k: str) -> np.ndarray:
-        return state.pop(k).double().numpy()
+        return f64(state.pop(k))
 
     put = _putter(out, dtype)
 

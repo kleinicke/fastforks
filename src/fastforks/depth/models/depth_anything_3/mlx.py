@@ -166,7 +166,7 @@ class MlxPortable(Runner):
         cfgs = dict(zip(("main", "metric"), _CONFIGS[self.arch], strict=False))
 
         def build() -> dict:
-            state = ctx.state_dict(strip="model.")
+            state = ctx.state_arrays(strip="model.")
             sd = {}
             for k in list(state):
                 name = _rename(k, self.arch == "nested")

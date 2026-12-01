@@ -99,8 +99,11 @@ L 494 / 486 / 494; the same MLX engine, NumPy results are a zero-copy `np.asarra
 ## Step 2: what it needs
 
 1. Done: `outputs_default()` is `"numpy"` when the package metadata says torch is not installed (`fastforks._core.arrays`).
-2. A torch-free `.pth` reader (zip + pickle of storages, restricted unpickler; `safetensors` checkpoints already need
-   no torch) so a cold conversion needs no torch either, and the conversion code (`prepare` functions) on NumPy.
+2. Reader done, conversions to move: `fastforks._core.np_checkpoint` reads safetensors and torch zip files as NumPy
+   (restricted unpickler, memory-mapped, bfloat16 widened; legacy and TorchScript files stay with torch), behind
+   `Context.state_arrays` (falls back to `state_dict` for other formats and user states). Depth Anything 3's `prepare`
+   is the first conversion on it (arrays identical to the torch path); the other `prepare` functions still take
+   torch tensors (`f64` in `shared.mlx_vit` accepts either) and move to it family by family.
 3. `recorded` ports built from the cached `config` alone (no meta-device torch skeleton).
 4. Task-side pre/post-processing in NumPy / MLX for the families above (resizes, padding, prompt encoding, box and
    mask post-processing, flow warps), with bit-exact kernels where torch's arithmetic must be matched.

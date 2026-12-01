@@ -31,12 +31,10 @@ import numpy as np
 from fastforks._core.mlx import mx, tuning
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.depth_anything_v2.mlx_net import _conv, _fuse, resize
-from fastforks.shared.mlx_vit import block, dinov2_layers, dinov2_params, dinov2_table, patches
+from fastforks.shared.mlx_vit import block, dinov2_layers, dinov2_params, dinov2_table, f64, patches
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-    import torch
 
     from .params import _Config
 
@@ -75,12 +73,12 @@ def _put(out: dict[str, mx.array], k: str, v: np.ndarray) -> None:
     out[k] = mx.array(np.ascontiguousarray(v, dtype=np.float32))
 
 
-def _encoder(vit: dict[str, torch.Tensor], cfg: _Config) -> dict[str, mx.array]:
+def _encoder(vit: dict[str, np.ndarray], cfg: _Config) -> dict[str, mx.array]:
     """The ViT's checkpoint tensors (emptied) -> `mlx_vit`'s layout, the any-view blocks' q and k in `_rope_order`."""
     out = dinov2_params(vit, PATCH)
     if cfg.alt < 0:
         return out
-    _put(out, "camera", vit.pop("camera_token")[0, 0].double().numpy())
+    _put(out, "camera", f64(vit.pop("camera_token")[0, 0]))
     order = _rope_order()
     heads = HEADS[cfg.vit]
     dim = heads * HEAD_DIM
@@ -91,17 +89,17 @@ def _encoder(vit: dict[str, torch.Tensor], cfg: _Config) -> dict[str, mx.array]:
         _put(out, b + "qkv.weight", np.array(out[b + "qkv.weight"])[:, cols])
         _put(out, b + "qkv.bias", np.array(out[b + "qkv.bias"])[cols])
         for n in ("weight", "bias"):  # q's and k's LayerNorm, stacked
-            qk = [vit.pop(f"{b}attn.{m}_norm.{n}").double().numpy()[order] for m in ("q", "k")]
+            qk = [f64(vit.pop(f"{b}attn.{m}_norm.{n}"))[order] for m in ("q", "k")]
             _put(out, f"{b}qk_norm.{n}", np.stack(qk))
     return out
 
 
-def _decoder(sd: dict[str, torch.Tensor], cfg: _Config) -> dict[str, mx.array]:  # noqa: C901 - a line per layer
+def _decoder(sd: dict[str, np.ndarray], cfg: _Config) -> dict[str, mx.array]:  # noqa: C901 - a line per layer
     """The head's checkpoint tensors (emptied) -> the float32 arrays of `_head`."""
     out: dict[str, mx.array] = {}
 
     def take(k: str) -> np.ndarray:
-        return sd.pop("head." + k).double().numpy()
+        return f64(sd.pop("head." + k))
 
     def conv(dst: str, src: str, *, bias: bool = True) -> None:
         _put(out, f"head.{dst}.weight", take(src + ".weight").transpose(0, 2, 3, 1))
@@ -142,16 +140,16 @@ def _decoder(sd: dict[str, torch.Tensor], cfg: _Config) -> dict[str, mx.array]: 
     return out
 
 
-def _camera(sd: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def _camera(sd: dict[str, np.ndarray]) -> dict[str, mx.array]:
     """The camera decoder's checkpoint tensors (emptied): the two layers of its trunk and the field-of-view layer."""
     out: dict[str, mx.array] = {}
     for dst, src in (("fc0", "backbone.0"), ("fc1", "backbone.2"), ("fov", "fc_fov.0")):
-        _put(out, f"cam.{dst}.weight", sd.pop(f"cam_dec.{src}.weight").double().numpy().T)
-        _put(out, f"cam.{dst}.bias", sd.pop(f"cam_dec.{src}.bias").double().numpy())
+        _put(out, f"cam.{dst}.weight", f64(sd.pop(f"cam_dec.{src}.weight")).T)
+        _put(out, f"cam.{dst}.bias", f64(sd.pop(f"cam_dec.{src}.bias")))
     return out
 
 
-def _branch(sd: dict[str, torch.Tensor], cfg: _Config) -> dict[str, mx.array]:
+def _branch(sd: dict[str, np.ndarray], cfg: _Config) -> dict[str, mx.array]:
     """One branch's checkpoint tensors (`_Branch` names, emptied) -> the float32 arrays `forward` uses."""
     prefix = "backbone.pretrained."
     vit = {k.removeprefix(prefix): sd.pop(k) for k in list(sd) if k.startswith(prefix)}
@@ -163,7 +161,7 @@ def _branch(sd: dict[str, torch.Tensor], cfg: _Config) -> dict[str, mx.array]:
     return out
 
 
-def prepare(state: dict[str, torch.Tensor], cfgs: dict[str, _Config]) -> dict[str, mx.array]:
+def prepare(state: dict[str, np.ndarray], cfgs: dict[str, _Config]) -> dict[str, mx.array]:
     """Checkpoint tensors by `_Net` name (emptied) -> the float32 arrays of every branch, as `<branch>.<name>`."""
     out: dict[str, mx.array] = {}
     for name, cfg in cfgs.items():
