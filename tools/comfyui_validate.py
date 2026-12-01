@@ -29,6 +29,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import statistics
 import subprocess
 import sys
@@ -332,6 +333,16 @@ def _tum_folder() -> str:
     return folder.name
 
 
+def _tum_depth_folder(n: int) -> str:
+    """The first `n` depth maps of the TUM clip (16-bit png, 5000 per metre) in the input folder."""
+    folder = WORK / "comfy" / "input" / f"tum_depth{n}"
+    if not folder.is_dir():
+        folder.mkdir(parents=True)
+        for f in sorted(TUM.parent.joinpath("depth").glob("*.png"))[:n]:
+            shutil.copy2(f, folder / f.name)
+    return folder.name
+
+
 def _organ_labels() -> tuple[str, str]:
     """A label file of s0013's liver, spleen and kidneys (ground truth) in the input folder, and its label names."""
     import nibabel as nib  # noqa: PLC0415
@@ -350,8 +361,15 @@ def _organ_labels() -> tuple[str, str]:
 def _linked(path: Path, name: str) -> str:
     """`path` as a link in ComfyUI's input folder, named as the node's input (inputs stay inside that folder)."""
     link = WORK / "comfy" / "input" / name
-    if not link.is_symlink():
-        link.symlink_to(path)
+    if not link.is_symlink() and not link.exists():
+        link.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            link.symlink_to(path)
+        except OSError:  # Windows without Developer Mode (no symlink right) or a UNC source: a copy does the same
+            if path.is_dir():
+                shutil.copytree(path, link)
+            else:
+                shutil.copy2(path, link)
     return name
 
 
@@ -558,6 +576,23 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0911, PLR0
         a, b = _garden(2)  # Mip-NeRF 360 garden images_8: focal 3845 px at 5187 px wide (COLMAP) = 480 px
         kw |= {"first": _image(a), "second": _image(b), "focal_px": 480.0, "save_ply": True}
         kw["filename_prefix"] = f"fastforks/two_photos_{case['model']}"
+    elif node in {"MergePhotos", "Mosaic"}:  # overlapping garden photos (a smoke test of the aligner and the merge)
+        kw["images"] = _image(*_garden(4, step=2))
+        kw["max_size"] = 800
+    elif (
+        node == "TrackCamera"
+    ):  # TUM freiburg1_room: 12 frames, its depth maps (5000 per metre read as mm: a smoke test)
+        from PIL import Image  # noqa: PLC0415
+
+        frames = [np.asarray(Image.open(f).convert("RGB")) for f in sorted(TUM.glob("*.png"))[:12]]
+        kw |= {"images": _image(*frames), "depth_folder": _tum_depth_folder(12), "unit": "mm"}
+        kw |= {"fx": 517.3, "fy": 516.5, "cx": 318.6, "cy": 255.3}
+    elif node == "VolumeInteractive":
+        kw |= {
+            "volume_path": _linked(CT, "ct_s0013.nii.gz"),
+            "points": "80,256,256",
+            "filename_prefix": "fastforks/click",
+        }
     else:
         msg = f"no input recipe for node {node}"
         raise ValueError(msg)
