@@ -17,8 +17,9 @@ from typing import TYPE_CHECKING, Any
 
 from fastforks._core.mlx import mx
 from fastforks.shared.cspnext import mlx_net as csp
+from fastforks.shared.mlx_skeleton import class_name
 
-from . import net as tnet
+from .params import MODULES
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
     Layer = Callable[[mx.array], mx.array]
 
 LAYOUT = "hrnet-pose-v1"
-SOURCES = (Path(__file__), Path(tnet.__file__), Path(csp.__file__))
+SOURCES = (Path(__file__), Path(__file__).with_name("net.py"), Path(csp.__file__))
 GRAPH = "portable"  # the translator's conv dispatch (`csp.conv`)
 
 
@@ -47,13 +48,13 @@ def _chain(seq: Any, dtype: mx.Dtype) -> Layer:
     ops: list[Layer] = []
 
     def walk(m: Any) -> None:
-        name = type(m).__name__
+        name = class_name(m)
         if name == "Conv2d":
             ops.append(csp.conv(m, dtype, GRAPH))
         elif name == "ReLU":
             ops.append(_relu)
         elif name == "Sequential":
-            for c in m.children():
+            for c in m:
                 walk(c)
         elif name != "Identity":
             msg = f"HRNet MLX: unexpected module {name}"
@@ -68,7 +69,7 @@ def _block(blk: Any, dtype: mx.Dtype) -> Layer:
     names = ("conv1", "conv2", "conv3") if hasattr(blk, "conv3") else ("conv1", "conv2")
     convs = [csp.conv(getattr(blk, n), dtype, GRAPH) for n in names]
     ds = getattr(blk, "downsample", None)  # `BasicBlock`: an identity shortcut
-    down = None if ds is None or type(ds).__name__ == "Identity" else _chain(ds, dtype)
+    down = None if ds is None or class_name(ds) == "Identity" else _chain(ds, dtype)
 
     def apply(x: mx.array) -> mx.array:
         idt = x if down is None else down(x)
@@ -124,7 +125,7 @@ class Network:
         self.stem = [csp.stepped(lambda x: _relu(c2(_relu(c1(x.transpose(0, 2, 3, 1).astype(dt))))))]
         self.stem += [csp.stepped(_block(b, dt)) for b in net.layer1]  # a step each: the widest maps (256 at 1 / 4)
         self.stages: list[tuple[list[Layer], list[Callable[..., Any]]]] = []
-        for n in range(1, len(tnet.MODULES) + 1):
+        for n in range(1, len(MODULES) + 1):
             trans = [_chain(t, dt) for t in getattr(net, f"transition{n}")]
             mods = [_module(m, dt) for m in getattr(net, f"stage{n + 1}")]
             self.stages.append((trans, mods))

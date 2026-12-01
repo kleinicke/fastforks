@@ -18,7 +18,7 @@ import torch
 
 import fastforks.pose.models
 from fastforks.pose.models.hrnet import model as hrnet
-from fastforks.pose.models.hrnet.net import STRIDE
+from fastforks.pose.models.hrnet.params import STRIDE
 from fastforks.pose.models.sapiens2_pose import model as sapiens2_pose
 from fastforks.pose.models.vitpose import model as vitpose
 from fastforks.shared import topdown

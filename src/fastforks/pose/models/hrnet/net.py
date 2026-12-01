@@ -9,7 +9,6 @@ BatchNorm is folded into the convolutions (`convert`); parameter names are the r
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import cast
 
 import torch
@@ -18,21 +17,11 @@ from torch import nn
 from fastforks._core.checkpoint import check_foldable_batchnorm, mismatch_details
 from fastforks._core.errors import CheckpointMismatchError
 
+from .params import MODULES, Arch
+
 BLOCKS = 4  # fixed: residual blocks per branch and module (reference config)
-MODULES = (1, 4, 3)  # fixed: modules of the stages with 2, 3 and 4 branches (reference config)
 STEM = 64  # fixed: stem and first-stage width (reference)
 BN_EPS = 1e-5  # fixed: reference BatchNorm eps
-STRIDE = 4  # fixed: crop pixels per heatmap pixel
-
-
-@dataclass(frozen=True)
-class Arch:
-    """Network size."""
-
-    channels: int  # width of the 1/4 branch (branch b: channels * 2^b)
-    keypoints: int
-    height: int  # crop size
-    width: int
 
 
 def conv(cin: int, cout: int, k: int, stride: int = 1) -> nn.Conv2d:

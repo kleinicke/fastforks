@@ -7,7 +7,8 @@ import torch
 
 from fastforks import CheckpointMismatchError
 from fastforks.pose.models.hrnet import model as hrnet
-from fastforks.pose.models.hrnet.net import BN_EPS, STRIDE, Arch, HRNet, convert
+from fastforks.pose.models.hrnet.net import BN_EPS, HRNet, convert
+from fastforks.pose.models.hrnet.params import STRIDE, Arch
 
 ARCH = Arch(channels=32, keypoints=17, height=64, width=64)
 

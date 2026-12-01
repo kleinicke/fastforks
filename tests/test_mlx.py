@@ -2761,7 +2761,8 @@ def test_mlx_hrnet_matches_torch():
         pytest.skip("needs Apple Metal")
     from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
     from fastforks.pose.models.hrnet import mlx_net  # noqa: PLC0415
-    from fastforks.pose.models.hrnet.net import Arch, HRNet  # noqa: PLC0415
+    from fastforks.pose.models.hrnet.net import HRNet
+    from fastforks.pose.models.hrnet.params import Arch  # noqa: PLC0415
 
     net = _randomise(HRNet(Arch(channels=8, keypoints=5, height=128, width=96)))
     x = torch.randn(2, 3, 128, 96)
