@@ -1,13 +1,15 @@
 """Generate the example ComfyUI workflows (UI format) next to this file.
 
 Usage: python make_workflows.py OBJECT_INFO_JSON [OUT_DIR ...]
-OBJECT_INFO_JSON is the output of `curl localhost:8188/object_info`; it supplies
-widget order and slot names so the files match the installed nodes.
+OBJECT_INFO_JSON is the output of `curl localhost:8188/object_info` (or `tools/comfyui_run_workflows.py
+objinfo`); it supplies widget order and slot names so the files match the installed nodes. WORKFLOWS_ONLY=w30,w31
+writes only those (the comparison examples need the other packs' nodes installed).
 """
 
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -998,11 +1000,157 @@ def w29_image_to_3d() -> WF:
     return g
 
 
+@wf
+def w30_controlnet_preprocessors() -> WF:
+    """Example 30: the ControlNet conditioning images of one photo (depth, normals, edges, pose, segmentation)."""
+    g = WF()
+    note(
+        g,
+        "One photo, five conditioning images for ControlNet: depth, surface normals, soft edges (HED), a pose skeleton "
+        "and an ADE20K segmentation map. Wire any IMAGE output into ComfyUI's Apply ControlNet instead of the preview. "
+        "Every node takes a `model` dropdown (depth 32 models, normals, edges, pose, 25 semantic segmenters).",
+    )
+    img = load(g, "example.png", 0, 0)
+    for k, (typ, title, vals) in enumerate(
+        [
+            ("FastforksDepth", "depth", {"model": "depth-anything-v2-s"}),
+            ("FastforksNormals", "normals", {"model": "lotus-normal-d-v1-1"}),
+            ("FastforksEdges", "soft edges", {"model": "hed"}),
+            ("FastforksPose", "pose skeleton", {"model": "dwpose-l"}),
+            ("FastforksSemanticSegment", "segmentation map", {"model": "segnext-mscan-t-ade20k"}),
+        ]
+    ):
+        n = g.add(typ, 380, k * 400, size=(330, 260), title=title, image=(img, 0), **vals)
+        preview(g, n, 740, k * 400)
+    return g
+
+
+@wf
+def w31_portrait_blur() -> WF:
+    """Example 31: a blurred background behind a sharp subject."""
+    g = WF()
+    note(
+        g,
+        "Portrait mode: Remove background gives the subject's alpha; the photo is blurred (ComfyUI's Image Blur) and "
+        "the sharp photo is composited back through the alpha, softened with Grow Mask. Raise `blur_radius` for a "
+        "stronger blur; switch `model` to ben2 or birefnet for finer hair.",
+    )
+    img = load(g, "example.png", 0, 0)
+    rb = g.add("FastforksRemoveBackground", 380, 0, size=(330, 230), image=(img, 0), model="birefnet-lite")
+    blur = g.add("ImageBlur", 380, 320, size=(300, 110), image=(img, 0), blur_radius=24, sigma=12.0)
+    soft = g.add("GrowMask", 740, 0, size=(240, 80), mask=(rb, 1), expand=-2)
+    out = g.add(
+        "ImageCompositeMasked",
+        1040,
+        0,
+        size=(300, 150),
+        destination=(blur, 0),
+        source=(img, 0),
+        mask=(soft, 0),
+    )
+    preview(g, rb, 740, 160, slot=1, mask=True)
+    preview(g, out, 1380, 0)
+    return g
+
+
+@wf
+def w32_upscale_faces() -> WF:
+    """Example 32: upscale a photo 4x, then restore its faces."""
+    g = WF()
+    note(
+        g,
+        "Real-ESRGAN x4 upscaling, then GFPGAN on the faces of the result. The two branches show what the face model "
+        "adds: the top is the plain upscale, the bottom restores the faces afterwards. Swap `model` for DAT, SwinIR, "
+        "HAT or any of the 30 upscalers; `tile` bounds the memory.",
+    )
+    img = load(g, "example.png", 0, 0)
+    up = g.add("FastforksUpscale", 380, 0, size=(330, 200), image=(img, 0), model="realesrgan-x4plus", tile=512)
+    fr = g.add("FastforksFaceRestore", 740, 360, size=(330, 280), image=(up, 0), model="gfpgan-v1.4")
+    preview(g, up, 740, 0)
+    preview(g, fr, 1100, 360)
+    return g
+
+
+@wf
+def w33_mask_by_words() -> WF:
+    """Example 33: a mask from a phrase, then the object removed."""
+    g = WF()
+    note(
+        g,
+        "Segment by words: CLIPSeg turns the phrase in `text` into a mask (edit it: 'dress', 'person', 'hair'), "
+        "Grow Mask widens it a little and LaMa fills the hole. Replace the phrase node with Segment (SAM) and a click "
+        "for a sharper mask (see example 04).",
+    )
+    img = load(g, "example.png", 0, 0)
+    seg = g.add("FastforksSegment", 380, 0, size=(330, 260), image=(img, 0), model="clipseg", text="the dress")
+    grow = g.add("GrowMask", 740, 0, size=(240, 80), mask=(seg, 0), expand=10)
+    inp = g.add("FastforksInpaint", 1040, 0, size=(330, 200), image=(img, 0), mask=(grow, 0))
+    preview(g, seg, 380, 320, mask=True)
+    preview(g, inp, 1400, 0)
+    return g
+
+
+@wf
+def w34_describe_photo() -> WF:
+    """Example 34: tags, classes, text and a text query for one photo."""
+    g = WF()
+    note(
+        g,
+        "What is in this photo, four ways: the WD tagger's tags, the top ImageNet classes, a zero-shot choice between "
+        "your own labels (edit `text`: comma-separated labels) and the text found in the image. Each result is plain "
+        "text, so it can feed any prompt node.",
+    )
+    img = load(g, "example.png", 0, 0)
+    tag = g.add("FastforksTag", 380, 0, size=(330, 220), image=(img, 0), model="wd-eva02-large-tagger-v3")
+    cls = g.add("FastforksClassify", 380, 300, size=(330, 200), image=(img, 0), model="convnext_tiny.fb_in22k_ft_in1k")
+    tq = g.add(
+        "FastforksTextQuery",
+        380,
+        560,
+        size=(330, 300),
+        image=(img, 0),
+        model="clip-b16-openai-text",
+        text="a dress, a dog, a car, a pair of shoes",
+        mode="zero_shot",
+    )
+    ocr = g.add("FastforksOCR", 380, 940, size=(330, 200), image=(img, 0), model="ppocrv5-mobile")
+    g.add("PreviewAny", 740, 0, size=(420, 200), source=(tag, 0), title="tags")
+    g.add("PreviewAny", 740, 300, size=(420, 200), source=(cls, 0), title="classes")
+    g.add("PreviewAny", 740, 560, size=(420, 200), source=(tq, 0), title="zero-shot choice")
+    g.add("PreviewAny", 740, 940, size=(420, 200), source=(ocr, 0), title="text in the image")
+    return g
+
+
+@wf
+def w35_anomaly_inspection() -> WF:
+    """Example 35: what differs from a few reference photos."""
+    g = WF()
+    note(
+        g,
+        "Anomaly inspection without training: the first three frames are the 'normal' references (a few good "
+        "samples are enough), the fourth is checked. The heat map shows where it looks unlike the references, the "
+        "mask thresholds it (`threshold`, 0 = automatic) and the scores rank images. Use your own good and suspect "
+        "photos in place of the clip frames.",
+    )
+    refs = [load(g, f"clip{i}.png", 0, i * 360) for i in range(3)]
+    b = g.add("ImageBatch", 330, 0, size=(200, 50), image1=(refs[0], 0), image2=(refs[1], 0))
+    b = g.add("ImageBatch", 330, 120, size=(200, 50), image1=(b, 0), image2=(refs[2], 0))
+    test = load(g, "clip3.png", 0, 1080)
+    an = g.add("FastforksAnomalyInspector", 600, 0, size=(360, 330), references=(b, 0), images=(test, 0))
+    preview(g, an, 1000, 0, slot=0, mask=True)
+    preview(g, an, 1000, 340, slot=2)
+    g.add("PreviewAny", 1000, 680, size=(420, 160), source=(an, 3), title="scores")
+    return g
+
+
 def main() -> None:
     """Read the object info, write every workflow to each output folder."""
     OI.update(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))
     outs = [Path(p) for p in sys.argv[2:]] or [Path(__file__).parent]
+    only = [x for x in os.environ.get("WORKFLOWS_ONLY", "").split(",") if x]  # e.g. w30,w31: without other packs' nodes
     for name, fn in WORKFLOWS.items():
+        if only and not any(name.startswith(x) for x in only):
+            continue
         for o in outs:
             o.mkdir(parents=True, exist_ok=True)
             fn().save(o / f"fastforks-{name}.json")
