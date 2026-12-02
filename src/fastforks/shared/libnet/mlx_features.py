@@ -34,7 +34,7 @@ import numpy as np
 
 from fastforks._core.mlx import convert_cached, mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
-from fastforks.shared.mlx_vit import _putter, blocks, gelu, patches, rope_tables, transformer_params
+from fastforks.shared.mlx_vit import _putter, blocks, gelu, gelu_tanh, patches, rope_tables, transformer_params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -61,13 +61,7 @@ def _quick_gelu(x: mx.array) -> mx.array:
     return (y * mx.sigmoid(1.702 * y)).astype(x.dtype)
 
 
-def _gelu_tanh(x: mx.array) -> mx.array:
-    y = x.astype(mx.float32)
-    return (0.5 * y * (1.0 + mx.tanh(0.7978845608028654 * (y + 0.044715 * y * y * y)))).astype(x.dtype)
-
-
 quick_gelu = mx.compile(_quick_gelu, shapeless=True)
-gelu_tanh = mx.compile(_gelu_tanh, shapeless=True)
 _ACTS = {"gelu": gelu, "quick_gelu": quick_gelu, "gelu_tanh": gelu_tanh}  # by name: the cached configuration
 
 

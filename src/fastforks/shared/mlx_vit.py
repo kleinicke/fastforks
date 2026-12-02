@@ -52,6 +52,7 @@ __all__ = [
     "dinov2_params",
     "dinov2_table",
     "gelu",
+    "gelu_tanh",
     "patches",
     "rope_tables",
     "rotate",
@@ -83,6 +84,35 @@ def _gelu(x: mx.array) -> mx.array:
 gelu = mx.compile(_gelu, shapeless=True)
 """Exact (erf) GELU, as torch's default: one fused kernel that computes in float32 (as `mlx_graph`'s; five passes
 uncompiled, MoGe ViT-S 994x1482 float16 282 -> 277 ms; `1 + erf` of a negative input cancels in float16)."""
+
+_GELU_TANH = mlx_core.metal_kernel(
+    name="gelu_tanh",
+    input_names=["x"],
+    output_names=["out"],
+    source="""
+    uint i = thread_position_in_grid.x;
+    float y = float(x[i]);
+    float u = metal::clamp(0.7978845608028654f * (y + 0.044715f * y * y * y), -10.0f, 10.0f);
+    out[i] = T(0.5f * y * (1.0f + metal::fast::tanh(u)));
+    """,
+)
+
+
+def gelu_tanh(x: mx.array) -> mx.array:
+    """The tanh GELU (torch's `approximate="tanh"`) in float32 registers, one pass, rounded once.
+
+    A hand-written kernel: MLX's `tanh` is the precise one, and the compiled elementwise graph took 0.14 ms on the
+    196 x 4304 float16 activations of a SigLIP 2 so400m block, this 0.05 ms (MPS: 0.03). `fast::tanh` is within
+    5e-7 of float64 on its argument clamped to +-10 (where float32 tanh is 1); unclamped it overflows to NaN from 11.
+    """
+    return _GELU_TANH(
+        inputs=[x],
+        template=[("T", x.dtype)],
+        grid=(x.size, 1, 1),
+        threadgroup=(256, 1, 1),
+        output_shapes=[x.shape],
+        output_dtypes=[x.dtype],
+    )[0]
 
 
 def rope_tables(cos: mx.array, sin: mx.array, prefix: int) -> tuple[mx.array, mx.array]:
