@@ -11,6 +11,8 @@ from .params import Params
 if TYPE_CHECKING:
     from fastforks.flow._runner import Context
 
+    from .net import Config
+
 
 class MlxPortable(MlxFlow):
     """The network in MLX operations (`mlx_net`), one pair per call."""
@@ -50,7 +52,7 @@ class MlxPortable(MlxFlow):
         )
 
 
-def _cfg(ctx: Context) -> object:
+def _cfg(ctx: Context) -> Config:
     from .net import LARGE, SMALL  # noqa: PLC0415 - torch: a miss only
 
     return LARGE if ctx.params.size == "large" else SMALL

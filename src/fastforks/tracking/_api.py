@@ -159,7 +159,7 @@ class TrackingModel(core.Model):
         # One range check for all frames. Admission uses the original clip and query representation.
         with self._session(graph_input=VideoQueries(video, queries)), deferred_ranges():
             out = self._runner(
-                frame, n, size, q if self._device is arrays.HOST else torch.from_numpy(q).to(self._device)
+                frame, n, size, q if self._device is arrays.HOST else torch.from_numpy(q).to(self._device)  # ty: ignore[invalid-argument-type] - an array runner: NumPy where the base is torch-typed
             )
         maps = self._check_outputs(out, {"tracks": (n, q.shape[0], 2), "visibility": (n, q.shape[0])})
         if single:

@@ -13,7 +13,7 @@ import logging
 import os
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, Self, TypeAlias, cast
+from typing import TYPE_CHECKING, Any, Literal, Self, TypeAlias, cast
 
 import numpy as np
 
@@ -204,7 +204,7 @@ def run_views(
             checked_ranges() if i else contextlib.nullcontext(),
             Model._without_graph_admission(model),  # noqa: SLF001 - allow callable models with the same device contract
         ):
-            kw = {"outputs": "torch"} if model._device is arrays.HOST else {}  # noqa: SLF001 - an array runner
+            kw: dict[str, Any] = {"outputs": "torch"} if model._device is arrays.HOST else {}  # noqa: SLF001 - an array runner
             res = model(left, right, **kw) if view == "left" else model(right.flip(-1), left.flip(-1), **kw)
         out: dict[str, Any] = {"disparity": res.disparity, "confidence": res.confidence, **res.extras}
         if view == "right":

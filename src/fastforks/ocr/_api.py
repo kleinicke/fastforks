@@ -93,7 +93,7 @@ class OCRModel(core.Model):
             out = dict(self._runner(x))
         texts = list(out.pop("texts"))
         n = len(texts)
-        maps = self._check_outputs(out, {"boxes": (n, 4, 2), "scores": (n,)})  # ty: ignore[invalid-argument-type] - texts popped
+        maps = self._check_outputs(out, {"boxes": (n, 4, 2), "scores": (n,)})
         return OCRResult(maps["boxes"], texts, maps["scores"], self.variant.ref, self.backend, self.options)
 
 

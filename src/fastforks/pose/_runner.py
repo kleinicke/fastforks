@@ -177,17 +177,17 @@ class HostTopDown(TopDown):
     ) -> list[dict[str, np.ndarray]]:
         """Keypoints of the people of every image: crops per image, one network call, split back per image."""
         counts = [b.shape[0] for b in boxes]
-        centre, size = self.regions(np.concatenate(boxes).astype(np.float32))
+        centre, size = self.regions(np.concatenate(boxes).astype(np.float32))  # ty: ignore[invalid-argument-type] - an array runner: NumPy where the base is torch-typed
         cuts = np.cumsum(counts)[:-1]
         parts = zip(np.split(centre, cuts), np.split(size, cuts), strict=True)
-        crops = np.concatenate([self.crops(images[i : i + 1], c, s) for i, (c, s) in enumerate(parts)])
-        out = {k: np.split(v, cuts) for k, v in self.people(crops, centre, size).items()}
-        return [{k: v[i] for k, v in out.items()} for i in range(len(counts))]
+        crops = np.concatenate([self.crops(images[i : i + 1], c, s) for i, (c, s) in enumerate(parts)])  # ty: ignore[invalid-argument-type] - an array runner: NumPy where the base is torch-typed
+        out = {k: np.split(v, cuts) for k, v in self.people(crops, centre, size).items()}  # ty: ignore[invalid-argument-type] - an array runner: NumPy where the base is torch-typed
+        return [{k: v[i] for k, v in out.items()} for i in range(len(counts))]  # ty: ignore[invalid-return-type] - an array runner: NumPy where the base is torch-typed
 
     def __call__(  # ty: ignore[invalid-method-override]
         self, image: np.ndarray, boxes: np.ndarray | None
     ) -> dict[str, np.ndarray]:
         """Keypoints of the people in `boxes`."""
         assert boxes is not None  # noqa: S101 - the task API checks top-down calls
-        centre, size = self.regions(boxes.astype(np.float32))
-        return self.people(self.crops(image, centre, size), centre, size)
+        centre, size = self.regions(boxes.astype(np.float32))  # ty: ignore[invalid-argument-type] - an array runner: NumPy where the base is torch-typed
+        return self.people(self.crops(image, centre, size), centre, size)  # ty: ignore[invalid-argument-type, invalid-return-type] - an array runner: NumPy where the base is torch-typed

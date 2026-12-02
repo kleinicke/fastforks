@@ -190,7 +190,7 @@ class RestorationModel(core.Model):
             )
             raise InputError(msg)
         if self._device is arrays.HOST:  # an array runner: NumPy
-            return np.ascontiguousarray(np.broadcast_to((m > 0).astype(np.float32), (x.shape[0], *m.shape[1:])))
+            return np.ascontiguousarray(np.broadcast_to(np.asarray(m > 0).astype(np.float32), (x.shape[0], *m.shape[1:])))  # ty: ignore[invalid-return-type] - an array runner: NumPy where the base is torch-typed
         return (m > 0).float().expand(x.shape[0], -1, -1, -1).contiguous()
 
     def example_inputs(
@@ -235,7 +235,7 @@ class RestorationModel(core.Model):
         for top in _starts(h, tile):
             for left in _starts(w, tile):
                 th, tw = min(tile, h - top), min(tile, w - left)
-                y = self._pass(x[..., top : top + th, left : left + tw])
+                y = self._pass(x[..., top : top + th, left : left + tw])  # ty: ignore[invalid-argument-type] - an array runner: NumPy where the base is torch-typed
                 m = np.outer(_ramp_host(th * s, OVERLAP * s), _ramp_host(tw * s, OVERLAP * s))
                 out[..., top * s : (top + th) * s, left * s : (left + tw) * s] += y * m
                 weight[..., top * s : (top + th) * s, left * s : (left + tw) * s] += m
@@ -248,7 +248,7 @@ class RestorationModel(core.Model):
             return {"image": self._pass(x)}
         s = self._runner.scale
         if self._device is arrays.HOST:
-            return {"image": self._tiled_host(x, tile)}
+            return {"image": self._tiled_host(x, tile)}  # ty: ignore[invalid-argument-type, invalid-return-type] - an array runner: NumPy where the base is torch-typed
         out = torch.zeros(b, 3, h * s, w * s, device=x.device)
         weight = torch.zeros(1, 1, h * s, w * s, device=x.device)
         for top in _starts(h, tile):

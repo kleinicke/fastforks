@@ -196,7 +196,7 @@ class MattingModel(core.Model):
             )
             raise InputError(msg)
         if self._device is arrays.HOST:  # an array runner: NumPy
-            t = (t != 0).astype(np.float32) if mask is not None else t
+            t = np.asarray(t != 0).astype(np.float32) if mask is not None else t
             return np.ascontiguousarray(np.broadcast_to(t, (x.shape[0], *t.shape[1:])))  # ty: ignore[invalid-return-type]
         if mask is not None:
             t = t.ne(0).float()

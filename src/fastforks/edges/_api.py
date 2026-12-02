@@ -82,7 +82,7 @@ class EdgesModel(core.Model):
             lines = out.pop("lines", None)
             if lines is not None:
                 segments.extend(arrays.float32(t) for t in lines)
-            return self._check_outputs(out, {"edges": (chunk.shape[0], *chunk.shape[-2:])})  # ty: ignore[invalid-argument-type] - lines popped
+            return self._check_outputs(out, {"edges": (chunk.shape[0], *chunk.shape[-2:])})
 
         maps = unbatch(self._batched(run, x, graph_input=image), image)
         lines = (segments if is_batch(image) else segments[0]) if segments else None

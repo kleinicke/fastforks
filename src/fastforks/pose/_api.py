@@ -215,7 +215,7 @@ class PoseModel(core.Model):
     def _empty(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         k = len(self.keypoint_names)
         if self._arrays:
-            return {
+            return {  # ty: ignore[invalid-return-type] - an array runner: NumPy where the base is torch-typed
                 "keypoints": np.zeros((0, k, 2), np.float32),
                 "keypoint_scores": np.zeros((0, k), np.float32),
                 "scores": np.zeros(0, np.float32),

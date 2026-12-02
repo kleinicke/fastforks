@@ -9,6 +9,8 @@ from fastforks.flow._mlx import MlxFlow, twin_context
 from .params import SCALES, Params
 
 if TYPE_CHECKING:
+    import torch
+
     from fastforks.flow._runner import Context
 
 
@@ -19,7 +21,7 @@ def _check(ctx: Context) -> None:
         raise ValueError(msg)
 
 
-def _skeleton(ctx: Context) -> object:
+def _skeleton(ctx: Context) -> torch.nn.Module:
     from .net.unimatch import UniMatch  # noqa: PLC0415 - torch: a miss only
 
     p = ctx.params

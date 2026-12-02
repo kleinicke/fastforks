@@ -39,7 +39,7 @@ class Mlx(Runner):
         def skeleton() -> Any:  # noqa: ANN401 - a torch module
             from fastforks.shared.libnet import skeleton as build  # noqa: PLC0415 - imports torch
 
-            net = build(ctx)
+            net: Any = build(ctx)
             net.reset_classifier(0)
             return net
 

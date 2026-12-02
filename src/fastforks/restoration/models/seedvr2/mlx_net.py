@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-    from .dit import Config
+    from .params import Config
 
 F32 = mx.float32
 BF = mx.bfloat16
