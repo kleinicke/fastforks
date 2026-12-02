@@ -53,3 +53,7 @@ forward 62 (the embedding, pooling and NumPy hand-off are under 1 ms). Without a
 
 What is left is a fused small-N attention kernel (at most ~3 ms of the 5-7 ms gap) and a GELU epilogue inside the GEMM
 (~1 ms, needs the custom GEMM that lost to MLX's). Neither closes the gap on its own, so siglip2 stays 10 % behind MPS.
+
+A scalar fused attention kernel (one thread per query row and head, online softmax, q in registers, 196 x 72 x 16)
+is exact (max error 2.4e-4) but 1.5 ms a call against MLX's 0.15 ms: only a `simdgroup_matrix` kernel could compete,
+and the earlier GEMM attempt shows what that costs for under 3 ms. Not pursued.
