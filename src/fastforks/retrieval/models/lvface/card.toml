@@ -8,7 +8,7 @@ uses = ["mlx_conv", "mlx_port", "mlx_wrap", "swin_sr"]  # fastforks.shared modul
 limitations = [
   "Face crops only: the network expects a face aligned to the standard 112 x 112 five-point template (as insightface's `norm_crop`); whole photos or unaligned crops give unreliable descriptors. Detection and alignment are not part of the model.",
   "Weights are for non-commercial research use: the model card says MIT, but its README states the models are for non-commercial research only, and Glint360K itself (and models trained on it) is non-commercial research data per InsightFace. Listed as non-commercial (`LicenseRef-noncommercial`).",
-  "Portable backend (plain PyTorch, and a hand-written MLX network on Apple silicon), no custom kernels; the model is small (12 x 12 tokens), a face costs well under a millisecond.",
+  "The kernels backend (CUDA, fp16) accumulates the token GEMMs in fp16 and replays the network from a CUDA graph per batch size, captured on its second call; the first call of a new batch size runs eagerly.",
 ]
 
 [upstream]
@@ -38,8 +38,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-status = "none"
-reason = "Not ported: a 12 x 12 token ViT whose portable fp16 path is launch-bound at well under a millisecond per batch."
+kernels = ["fvm_conv"]  # token GEMMs with fused bias / ReLU6 / residual epilogues, fp16 accumulation, CUDA graph
 
 [[papers]]
 title = "LVFace: Progressive Cluster Optimization for Large Vision Models in Face Recognition"

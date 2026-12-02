@@ -8,13 +8,15 @@ image differs from that by up to ~2e-3 end to end (1.4 % of the range), while th
 matches to 4e-7 (rounding the resized image here did not close it). The network is the fused one (RepVGG blocks and
 conv + batch norm folded into single convolutions).
 
-There is no kernels mode: the network is GPU-bound at ~3 ms (480x640 and 1080x1920 alike), CUDA graphs changed nothing
-and cuDNN fp16-accumulate plans were 10 % slower than cuDNN's own fp16 convolutions (measured 2026-11-28).
+`kernels`: eagerly the fp16 call is bound by its ~200 kernel launches (about 1.2 ms of GPU work, 5-7 ms per call on
+Windows); the whole call replays from a CUDA graph, with the conv + ReLU pairs as fused `fvm_conv` kernels (another
+12 % inside the graph). cuDNN fp16-accumulate plans (`cudnn_hacc`) were 10 % slower than cuDNN's own fp16 convolutions.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import sys
 from typing import TYPE_CHECKING
 
 import torch
@@ -23,6 +25,7 @@ import torch.nn.functional as F
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.half import pure_half
 from fastforks.depth._runner import Forward, Runner, scale
+from fastforks.shared.cuda_graphs import GraphCache
 
 from .net import ZipDepth, fuse
 from .params import Params, network_size
@@ -117,5 +120,68 @@ class _GraphMlx(Portable):
         return _restore(self._mlx(_prepare(self.ctx, image)), image.shape[-2:])
 
 
-RUNNERS = {"portable": Portable}
+_RELU = 1  # fixed: the fused conv epilogue's ReLU code (`fastforks._optimize.conv_ops`)
+
+
+class _FusedConv(torch.nn.Module):
+    """`ReLU(conv(x) + bias)` of a fused RepVGG / conv + batch-norm pair as one `fvm_conv` kernel (fp16, NHWC)."""
+
+    def __init__(self, conv: torch.nn.Conv2d) -> None:
+        super().__init__()
+        self.weight = conv.weight.detach().half().contiguous(memory_format=torch.channels_last)
+        self.bias = conv.bias.detach().half()  # ty: ignore[unresolved-attribute]
+        self.padding: tuple[int, int] = conv.padding  # ty: ignore[invalid-assignment] - numbers after `fuse`
+        self.stride: tuple[int, int] = conv.stride  # ty: ignore[invalid-assignment]
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        from fastforks._optimize.conv_ops import conv_fused  # noqa: PLC0415 - loads fvm_conv (kernels mode only)
+
+        return conv_fused(x, self.weight, self.bias, None, self.padding, self.stride, _RELU)
+
+
+class Kernels(Portable):
+    """fp16: the conv + ReLU pairs as fused `fvm_conv` kernels, the whole call replayed from a CUDA graph.
+
+    Every dense convolution followed by a ReLU (the folded RepVGG blocks and conv + batch-norm pairs, except the
+    3-channel stem, which the kernel does not take) runs as one fused conv + bias + ReLU kernel; the rest is the
+    portable network. The resize, normalisation, network and the resize back run from one CUDA graph per input shape
+    (captured on its second call): eagerly the call is bound by its ~200 kernel launches.
+    """
+
+    def __init__(self, ctx: Context) -> None:
+        """The fp16 network with the fused convolutions; the graph cache."""
+        super().__init__(ctx)
+        for m in self.net.modules():
+            c = getattr(m, "conv", None)
+            act = getattr(m, "act", None)
+            # the fused kernel reads 8-channel vectors: not the 3-channel stem
+            if (
+                isinstance(c, torch.nn.Conv2d)
+                and isinstance(act, torch.nn.ReLU)
+                and c.groups == 1
+                and c.in_channels % 8 == 0
+            ):
+                m.conv, m.act = _FusedConv(c), torch.nn.Identity()
+        self.graphs = GraphCache(self._run, graphs=2, capture_warmup=sys.platform != "linux")
+
+    def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
+        """Relative inverse depth of a batch."""
+        out = self.graphs.run((image.device, tuple(image.shape)), image) if image.is_cuda else None
+        return {"inverse_depth": self._run(image) if out is None else out}
+
+    def release_graphs(self) -> None:
+        """Free the CUDA graphs and their memory pool."""
+        self.graphs.release()
+
+    def module(self) -> torch.nn.Module:
+        """No exportable module: the kernels are not PyTorch operations.
+
+        Raises:
+            NotImplementedError: Always (export `mode="portable"`).
+        """
+        msg = f"{type(self).__name__} has no exportable module"
+        raise NotImplementedError(msg)
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 GRAPH_RUNNERS = {"portable_mlx": _GraphMlx}

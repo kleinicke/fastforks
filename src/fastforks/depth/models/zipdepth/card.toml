@@ -42,8 +42,7 @@ cuda_dtype = "float16"
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-status = "none"
-reason = "GPU-bound at ~3 ms in cuDNN fp16 (480x640 to 1080x1920); CUDA graphs changed nothing and cudnn_hacc plans were 10 % slower."
+kernels = ["fvm_conv"]  # conv + bias + ReLU fused, the whole call replayed from a CUDA graph
 
 [[papers]]
 title = "ZipDepth: Bringing Lightweight Zero-Shot Monocular Depth Anywhere, on Any Device"
