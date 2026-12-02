@@ -2751,6 +2751,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | dwpose-m | 1080x1920 | 7.31 ms | 3.80 ms | 2.13 ms (network on person crops only) | 4.86 ms | 12.9 s | 18.9 s | 153 / 196 | 156 / 174 | 133 / 200 | 203 / 228 |
 | dwpose-s | 1080x1920 | 5.16 ms | 2.27 ms | 1.17 ms (network on person crops only) | 3.35 ms | 11.8 s | 16.7 s | 124 / 154 | 135 / 150 | 115 / 178 | 149 / 170 |
 | dwpose-t | 1080x1920 | 7.84 ms | 3.63 ms | 0.940 ms (network on person crops only) | 2.52 ms | 17.4 s | 16.1 s | 104 / 132 | 129 / 148 | 106 / 152 | 136 / 160 |
+| gem-x-body | 360x640 | 300 ms | fails: load: BackendUnavailableError: gem-x-body@1 (portable) has n | – | 60.4 ms | – | – | 3603 / 3648 | – | 1986 / 2108 | – |
 | hrnet-w32 | 1080x1920 | 20.3 ms | 9.94 ms | 5.18 ms (network on person crops only) | 9.75 ms | 21.1 s | 25.5 s | 195 / 238 | 178 / 214 | 155 / 194 | 216 / 254 |
 | hrnet-w32-384 | 1080x1920 | 39.2 ms | 19.6 ms | 10.7 ms (network on person crops only) | 19.7 ms | 21.5 s | 26.3 s | 341 / 414 | 211 / 234 | 250 / 294 | 296 / 320 |
 | hrnet-w48 | 1080x1920 | 32.0 ms | 21.2 ms | 9.46 ms (network on person crops only) | 15.6 ms | 21.3 s | 26.9 s | 262 / 302 | 245 / 282 | 222 / 262 | 346 / 388 |
