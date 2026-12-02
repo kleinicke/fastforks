@@ -1,6 +1,7 @@
-"""GEM-X Body Pose on Apple MLX: the DINOv3 ViT-H+ of `features.models.dinov3.mlx_net` and `mlx_net`'s head.
+"""GEM-X Body Pose on Apple MLX: NumPy in and out, no torch on a warm conversion cache.
 
-No registered runner yet (see `model`). `arrays` converts a loaded checkpoint (needs torch); `BodyPose` does not.
+The networks are the DINOv3 ViT-H+ of `features.models.dinov3.mlx_net` and `mlx_net`'s head, the body model
+`mlx_soma`. `arrays` converts a loaded checkpoint (needs torch).
 """
 
 from __future__ import annotations
@@ -9,22 +10,27 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import convert_cached, converted, mx
 from fastforks.features.models.dinov3 import mlx_net as dinov3
 from fastforks.features.models.dinov3.config import CONFIGS, PATCH, REGISTERS, rope_table_host
+from fastforks.pose._runner import MeshRunner
 from fastforks.shared.mlx_vit import rope_tables
 
-from . import host, mlx_net
+from . import host, mlx_net, mlx_soma, soma_rig
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     import torch
 
+    from fastforks.pose._runner import Context
+
 ARCH = "vith16plus"
 STREAM_SCALE = 8.0  # fixed: the fp16 residual stream of ViT-H+ runs past 65504 without it (as `features` DINOv3)
 VIT = "vit."  # the backbone's arrays (run dtype); everything else is stored float32
 PERIODS = "rope_periods"  # the checkpoint's RoPE periods (float32)
+LAYOUT = "gemx-v1"
+CORRECTIVES_LAYOUT = "soma-correctives-v1"
 _HEAD = "soma_head."
 
 
@@ -67,3 +73,53 @@ class BodyPose:
         out = mlx_net.forward(self.head, context, mx.array(host.cliff_features(squares, intrinsics)))
         mx.eval(out)
         return out
+
+
+class MlxPortable(MeshRunner):
+    """Apple MLX. float16: the backbone's weights and activations; the head and the body model stay float32."""
+
+    dtypes = ("float32", "float16")
+    arrays = "numpy"
+
+    def __init__(self, ctx: Context) -> None:
+        """The networks and the body model's correctives from the conversion cache, the rig from SOMA's files."""
+        super().__init__(ctx)
+
+        def build() -> tuple[dict[str, mx.array], dict[str, str]]:
+            return arrays(ctx.state_dict(0, key="state_dict", strip=""), ctx.dtype), {}
+
+        layout = f"{LAYOUT}-s{STREAM_SCALE:g}" if ctx.dtype == "float16" else LAYOUT
+        net = convert_cached(ctx, layout, build, dtype=ctx.dtype, fp32=lambda name: not name.startswith(VIT)).arrays
+        self.pose = BodyPose(net, ctx.dtype)
+        rig = soma_rig.load(*ctx.weights()[2:5])
+
+        def correctives() -> dict[str, mx.array]:
+            return mlx_soma.correctives_arrays(ctx.state_dict(1, strip=""))  # converting imports torch
+
+        self.body = mlx_soma.Body(rig, converted(ctx, CORRECTIVES_LAYOUT, correctives, weights=1))
+        self.faces = rig.faces.astype(np.int64)  # ty: ignore[invalid-assignment] - an array runner: NumPy
+        self.mesh_shapes = host.mesh_shapes(len(rig.shape))
+
+    def __call__(  # ty: ignore[invalid-method-override] - an array runner: NumPy in and out
+        self, image: np.ndarray, boxes: np.ndarray | None
+    ) -> dict[str, np.ndarray]:
+        """Meshes and keypoints of the people in `boxes`; every score is 1 (the network predicts no confidence)."""
+        assert boxes is not None  # noqa: S101 - the task API checks top-down calls
+        pixels = host.frame(image)
+        squares = host.square_boxes(boxes)
+        parts: list[dict[str, np.ndarray]] = []
+        for s in range(0, len(squares), host.CHUNK):
+            chunk = squares[s : s + host.CHUNK]
+            k = host.default_intrinsics(pixels.shape[1], pixels.shape[0], len(chunk))
+            got = {name: np.array(a) for name, a in self.pose(pixels, chunk, k).items() if name != "token"}
+            body = self.body(got["identity"], got["scales"], got["rotations"], np.zeros((len(chunk), 3), np.float32))
+            joints = np.array(body["joints"])
+            out = host.people(joints, host.translation(got["camera"], chunk, k), k)
+            out["keypoints_3d"], out["vertices"] = joints, np.array(body["vertices"])
+            out["local_rotations"] = got["rotations"]
+            out["shape_params"], out["scale_params"] = got["identity"], got["scales"]
+            parts.append(out)
+        return {name: np.concatenate([p[name] for p in parts]) for name in parts[0]}
+
+
+RUNNERS = {"portable_mlx": MlxPortable}

@@ -27,6 +27,7 @@ SPEC = TaskSpec(
         "model_params",
         "joint_coords",
         "joint_rotations",
+        "local_rotations",
         "hand_boxes",
         "hands_used",
     ),

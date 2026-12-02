@@ -1,1 +1,1 @@
-"""GEM-X (NVIDIA): body pose per person crop (SOMA body parameters). In progress: no model card yet."""
+"""GEM-X (NVIDIA): body mesh recovery per person box, with the SOMA body model."""

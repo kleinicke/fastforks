@@ -83,6 +83,7 @@ there (`device="mps"` still tries, and an op MPS lacks raises).
 | flowformer | fp32 | fp32 | fp32/fp16 | - | fp32/fp16 | - |
 | seedvr2 | bf16 | bf16 | - | - | bf16/fp16 | - |
 | mediapipe_face, mediapipe_hand | fp16 | - | - | - | fp32 | - |
+| gemx, sam3dbody | fp32 | - | fp32/fp16 | - | fp32/fp16 | - |
 | lightglue | fp32 | fp16 | fp32 | - | fp32/fp16 | - |
 | xfeat | fp32 | fp32 | fp32 | - | fp32 | - |
 | marigold_v2 | bf16 | bf16 | - | - | bf16 | - |
@@ -92,7 +93,6 @@ there (`device="mps"` still tries, and an op MPS lacks raises).
 | crestereo | fp16 | fp16 | fp32/fp16 | stereo_metal fp16 | fp32/fp16 | crestereo_mlx, graph_mlx fp32/fp16 |
 | vggt | fp16 | fp16 | fp32/fp16 | vggt_metal fp32 | fp32/fp16 | - |
 | cellpose_sam | fp16 | fp16 | fp32/fp16/bf16 | - | fp32/fp16 | - |
-| sam3dbody | fp32 | - | fp32/fp16 | - | fp32/fp16 | - |
 <!-- capabilities:end -->
 
 On MPS (Apple silicon), `portable` works for every validated family and `mode="auto"` picks the Metal `kernels` where the card lists

@@ -26,9 +26,11 @@ optionally whole people), tracked through a video with `video=True`.
 from fastforks._core.arguments import renamed_attributes
 from fastforks._core.shared_types import OLD_TASK_NAMES
 from fastforks.pose._api import (
+    MHRPoseResult,
     PoseMeshResult,
     PoseModel,
     PoseResult,
+    SOMAPoseResult,
     list_models,
     load,
     model_card,
@@ -38,10 +40,12 @@ from fastforks.pose.video import PoseVideo, openpose_people, track_poses
 
 __all__ = [
     "Anonymized",
+    "MHRPoseResult",
     "PoseMeshResult",
     "PoseModel",
     "PoseResult",
     "PoseVideo",
+    "SOMAPoseResult",
     "anonymize",
     "list_models",
     "load",

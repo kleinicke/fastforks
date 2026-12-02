@@ -1,0 +1,19 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
+# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+
+[tolerance]
+cpu_atol = 0.004
+# Keypoints (input pixels) against NVIDIA's code, measured on an M1 Pro: float32 mean 0.0005 / p99 0.0013 (MPS, MLX and
+# CPU), float16 mean 0.022 / p99 0.09. Joints and vertices (metres) are within 3e-6 in float32. gpu_extra is relative to
+# the reference's median |value|; about three times the largest float16 value measured on MPS and MLX.
+gpu_mean = 0.08
+gpu_p99 = 0.35
+gpu_extra = [["boxes", 1e-06, 1e-06], ["keypoint_scores", 1e-06, 1e-06], ["scores", 1e-06, 1e-06], ["focal", 1e-06, 1e-06], ["keypoints_3d", 0.0005, 0.002], ["vertices", 0.0005, 0.0025], ["translation", 0.0002, 0.0004], ["local_rotations", 0.0009, 0.01], ["shape_params", 0.0035, 0.018], ["scale_params", 0.00015, 0.0003]]
+
+[refs."gem-x-body@1"]
+sha256 = "4193fed7b3e4e5c4d856db89b3b40f9066aa3e2b99f01f008390f72dd0977ffe"
+upstream = "https://github.com/NVlabs/GEM-X@4aef1452e5df171deff4f293c08e643eb450981e"
+settings = "network MPS float32, SOMA (py-soma-x 0.3.3) and camera on the CPU, OpenCV 4.10.0, skimage camera.png, 1 box, torch 2.14.1"

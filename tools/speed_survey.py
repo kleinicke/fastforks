@@ -91,7 +91,10 @@ MIN_FREE_GB = float(os.environ.get("FASTFORKS_MIN_FREE_GB", "15"))
 TIMEOUT_S = 1800
 GOLDEN = "golden"  # merge_check's `input` of a golden row
 # refs the survey measures although the reference floor has no row (no CUDA measurement yet); a floor row replaces these
-NO_FLOOR = {"sam-3d-body-dinov3-h": ("pose", "1080x1920")}  # ref -> (task, standard input)
+NO_FLOOR = {
+    "gem-x-body": ("pose", "1080x1920"),
+    "sam-3d-body-dinov3-h": ("pose", "1080x1920"),
+}  # ref -> (task, standard input)
 _DROP = ("side", "files", "cold", "first_call_cold", "fork_key", "golden_ref", "input_kind", "fails")
 _ENV_KEYS = (
     "gpu", "gpu_cores", "arch", "os", "torch", "mlx", "cuda", "hip", "driver", "power_limit", "clocks",

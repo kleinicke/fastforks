@@ -289,11 +289,9 @@ def build(neutral: dict[str, np.ndarray], template: str, definition: dict) -> Ri
     )
 
 
-def load(folder: str | Path) -> Rig:
-    """The rig from a folder holding the three `nvidia/SOMA-X` files."""
-    folder = Path(folder)
-    with np.load(folder / "SOMA_neutral.npz", allow_pickle=False) as data:
-        neutral = {k: data[k] for k in data.files}
-    template = (folder / "SOMA_template_rig.usda").read_text(encoding="utf-8")
-    definition = json.loads((folder / "SOMA_procedural_transforms.json").read_text(encoding="utf-8"))
-    return build(neutral, template, definition)
+def load(neutral: str | Path, template: str | Path, definition: str | Path) -> Rig:
+    """The rig from the three `nvidia/SOMA-X` files: `SOMA_neutral.npz`, the template rig and the twist definition."""
+    with np.load(neutral, allow_pickle=False) as data:
+        arrays = {k: data[k] for k in data.files}
+    text = Path(template).read_text(encoding="utf-8")
+    return build(arrays, text, json.loads(Path(definition).read_text(encoding="utf-8")))

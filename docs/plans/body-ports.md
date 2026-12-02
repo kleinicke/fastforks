@@ -22,8 +22,9 @@ Three models:
 
 Stages:
 
-- A `gem-x`: body pose per crop. Ported in PyTorch (`pose/models/gemx/model.py`) and MLX (`mlx.py`), not yet
-  registered (no card): it ends at SOMA parameters and the crop camera. The checkpoint loads with the restricted
+- A `gem-x-body`: body pose per crop. Ported in PyTorch (`pose/models/gemx/model.py`) and MLX (`mlx.py`),
+  registered with B's mesh and joints as `gem-x-body@1`, golden from NVIDIA's code (parity in
+  [ports-status.md](ports-status.md)). The checkpoint loads with the restricted
   loader (no unsafe globals), so nothing is converted; its backbone is in Meta's DINOv3 layout like SAM 3D Body's
   (`features.models.dinov3.native`), and the mapping equals upstream's tensor for tensor. Against upstream on the
   real weights (two crops of one frame, MPS, upstream float32): ours float32 on MPS and MLX within 2e-5 in the
@@ -31,14 +32,12 @@ Stages:
   1.5e-3 in the identity coefficients. Upstream's `convert_pose_state_dict` needs `layer.` renamed to `model.layer.`
   under transformers 5.19. The host code (`host.py`, no torch) reproduces upstream's square boxes, camera decode and
   OpenCV 4.10 crops (1500 random squares equal; the row coordinate is rounded once, the column's offset and step
-  separately). Open: card, golden, runners in the registry (with B's mesh and
-  joints), speed rows.
+  separately). Open: speed rows, MLX survey run, CUDA.
 - B the SOMA body model (77 joints, 18056-vertex mesh): our own, in `pose/models/gemx` (`soma_rig`, `soma_fit`,
   `soma_pose` in NumPy; `mlx_soma` for the pose correctives and skinning), without `py-soma-x`, `warp-lang`,
-  `usd-core` or `scipy`; only converting `correctives_model.pt` needs torch. Done on MLX with Body Pose's
+  `usd-core` or `scipy`; only converting `correctives_model.pt` needs torch. Done on MLX and PyTorch with Body Pose's
   `legacy_pose021` twist reference. Against `py-soma-x==0.3.3` (CPU) on the real assets, fed with the Stage A
-  parameters (two people): bind skeleton, rest shape, joints and vertices within 3.6e-6 m. Open: a PyTorch version,
-  the CUDA golden, the `runtime` twist reference for Motion, timing on an idle Mac (preparing a rig takes about 4 s
+  parameters (two people): bind skeleton, rest shape, joints and vertices within 3.6e-6 m. Open: the CUDA golden, the `runtime` twist reference for Motion, timing on an idle Mac (preparing a rig takes about 4 s
   once, mostly the joint regressors).
 - C Body Motion.
 - Deferred: hands, ViPE (CUDA only), contact, rendering, calibrated cameras, smoothing (`gem/pose/smoothing.py`,

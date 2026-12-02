@@ -34,7 +34,17 @@ else:
     torch = lazy("torch")
 
 
-__all__ = ["Backend", "PoseMeshResult", "PoseModel", "PoseResult", "list_models", "load", "model_card"]
+__all__ = [
+    "Backend",
+    "MHRPoseResult",
+    "PoseMeshResult",
+    "PoseModel",
+    "PoseResult",
+    "SOMAPoseResult",
+    "list_models",
+    "load",
+    "model_card",
+]
 
 TASK = "pose"
 
@@ -82,6 +92,13 @@ SKELETONS: dict[str, tuple[tuple[int, int], ...]] = {  # limbs as keypoint index
 }
 # MHR70 (SAM 3D Body) corresponds keypoint by keypoint to the first 63 of goliath-308; the limbs stay within those
 SKELETONS["mhr-70"] = SKELETONS["goliath-308"]
+SKELETONS["soma-77"] = _pairs(  # SOMA-X's public joints without the virtual root, each to its parent
+    "0-1 1-2 2-3 3-4 4-5 5-6 6-7 6-8 6-9 6-10 3-11 11-12 12-13 13-14 14-15 15-16 16-17 17-18 14-19 19-20 "
+    "20-21 21-22 22-23 14-24 24-25 25-26 26-27 27-28 14-29 29-30 30-31 31-32 32-33 14-34 34-35 35-36 "
+    "36-37 37-38 3-39 39-40 40-41 41-42 42-43 43-44 44-45 45-46 42-47 47-48 48-49 49-50 50-51 42-52 52-53 "
+    "53-54 54-55 55-56 42-57 57-58 58-59 59-60 60-61 42-62 62-63 63-64 64-65 65-66 0-67 67-68 68-69 69-70 "
+    "70-71 0-72 72-73 73-74 74-75 75-76"
+)
 
 BoxesLike: TypeAlias = "torch.Tensor | np.ndarray | Sequence[Sequence[float]] | Instances"
 """Person boxes `[P, 4]` `(x0, y0, x1, y1)` in input pixels: a tensor, array, nested list, or a detection result."""
@@ -135,28 +152,18 @@ class PoseResult(Instances):
 
 @dataclass(frozen=True, kw_only=True)
 class PoseMeshResult(PoseResult):
-    """`PoseResult` of a body mesh recovery model: also a 3D mesh and the body model's parameters per person.
+    """`PoseResult` of a body mesh recovery model: also a 3D mesh per person.
 
     The 3D positions are in metres with the camera's axes (x right, y down, z forward) around the body's own origin;
     add `translation` to place them in the camera frame. The camera is a pinhole with focal length `focal` and the
-    principal point in the image centre.
+    principal point in the image centre. The body model's parameters are on the subclass of its body model
+    (`MHRPoseResult`, `SOMAPoseResult`).
 
     Attributes:
         keypoints_3d: `[P, K, 3]` 3D keypoints (`keypoint_names`).
         vertices: `[P, V, 3]` mesh vertices.
         translation: `[P, 3]` body origin in the camera frame.
         focal: `[P]` focal length in pixels of the input image.
-        global_rot: `[P, 3]` root rotation (euler angles, radians).
-        body_pose: `[P, 133]` body pose parameters.
-        hand_pose: `[P, 108]` hand pose parameters, left then right.
-        scale_params: `[P, 28]` skeleton scale components.
-        shape_params: `[P, 45]` identity shape components.
-        expression_params: `[P, 72]` face expression components.
-        model_params: `[P, 204]` the parameters the body model was posed with.
-        joint_coords: `[P, J, 3]` skeleton joint positions.
-        joint_rotations: `[P, J, 3, 3]` global joint rotations.
-        hand_boxes: `[P, 2, 4]` boxes `(x0, y0, x1, y1)` of the left and right hand in input pixels.
-        hands_used: `[P, 2]` bool: whether the hand decoder's result of the left / right hand was used.
         faces: `[F, 3]` int64 vertex indices of the mesh, the same for every person.
     """
 
@@ -164,17 +171,6 @@ class PoseMeshResult(PoseResult):
     vertices: torch.Tensor
     translation: torch.Tensor
     focal: torch.Tensor
-    global_rot: torch.Tensor
-    body_pose: torch.Tensor
-    hand_pose: torch.Tensor
-    scale_params: torch.Tensor
-    shape_params: torch.Tensor
-    expression_params: torch.Tensor
-    model_params: torch.Tensor
-    joint_coords: torch.Tensor
-    joint_rotations: torch.Tensor
-    hand_boxes: torch.Tensor
-    hands_used: torch.Tensor
     faces: torch.Tensor
 
     _per_instance: ClassVar[tuple[str, ...]] = (
@@ -183,17 +179,6 @@ class PoseMeshResult(PoseResult):
         "vertices",
         "translation",
         "focal",
-        "global_rot",
-        "body_pose",
-        "hand_pose",
-        "scale_params",
-        "shape_params",
-        "expression_params",
-        "model_params",
-        "joint_coords",
-        "joint_rotations",
-        "hand_boxes",
-        "hands_used",
     )
 
     def mesh(self, person: int = 0) -> Mesh:
@@ -223,10 +208,83 @@ class PoseMeshResult(PoseResult):
         return rows
 
 
+@dataclass(frozen=True, kw_only=True)
+class MHRPoseResult(PoseMeshResult):
+    """`PoseMeshResult` with the parameters of the MHR body model (SAM 3D Body).
+
+    Attributes:
+        global_rot: `[P, 3]` root rotation (euler angles, radians).
+        body_pose: `[P, 133]` body pose parameters.
+        hand_pose: `[P, 108]` hand pose parameters, left then right.
+        scale_params: `[P, 28]` skeleton scale components.
+        shape_params: `[P, 45]` identity shape components.
+        expression_params: `[P, 72]` face expression components.
+        model_params: `[P, 204]` the parameters the body model was posed with.
+        joint_coords: `[P, J, 3]` skeleton joint positions.
+        joint_rotations: `[P, J, 3, 3]` global joint rotations.
+        hand_boxes: `[P, 2, 4]` boxes `(x0, y0, x1, y1)` of the left and right hand in input pixels.
+        hands_used: `[P, 2]` bool: whether the hand decoder's result of the left / right hand was used.
+    """
+
+    global_rot: torch.Tensor
+    body_pose: torch.Tensor
+    hand_pose: torch.Tensor
+    scale_params: torch.Tensor
+    shape_params: torch.Tensor
+    expression_params: torch.Tensor
+    model_params: torch.Tensor
+    joint_coords: torch.Tensor
+    joint_rotations: torch.Tensor
+    hand_boxes: torch.Tensor
+    hands_used: torch.Tensor
+
+    _per_instance: ClassVar[tuple[str, ...]] = (
+        *PoseMeshResult._per_instance,  # noqa: SLF001
+        "global_rot",
+        "body_pose",
+        "hand_pose",
+        "scale_params",
+        "shape_params",
+        "expression_params",
+        "model_params",
+        "joint_coords",
+        "joint_rotations",
+        "hand_boxes",
+        "hands_used",
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class SOMAPoseResult(PoseMeshResult):
+    """`PoseMeshResult` with the parameters of the SOMA body model (GEM-X).
+
+    Attributes:
+        local_rotations: `[P, 77, 3, 3]` each keypoint joint's rotation relative to its parent and SOMA's reference
+            pose; the first is the body's orientation in the camera frame.
+        shape_params: `[P, 128]` identity coefficients.
+        scale_params: `[P, 57]` skeleton scales: the global scale (always 1), then 56 bone scales.
+    """
+
+    local_rotations: torch.Tensor
+    shape_params: torch.Tensor
+    scale_params: torch.Tensor
+
+    _per_instance: ClassVar[tuple[str, ...]] = (
+        *PoseMeshResult._per_instance,  # noqa: SLF001
+        "local_rotations",
+        "shape_params",
+        "scale_params",
+    )
+
+
+# the result class of a body model, by the label set of its keypoints
+_MESH_RESULTS: dict[str, type[PoseMeshResult]] = {"mhr-70": MHRPoseResult, "soma-77": SOMAPoseResult}
+
+
 class PoseModel(core.Model):
     """A loaded pose estimator. Call it with an image (or a batch) and, for top-down models, the person boxes.
 
-    Body mesh recovery models return `PoseMeshResult`s.
+    Body mesh recovery models return `PoseMeshResult`s (`MHRPoseResult`, `SOMAPoseResult`).
 
     `module()` (portable) is the network on person crops: RGB `[B, 3, h, w]` in `[0, 1]` at the network size (e.g.
     256x192) -> heatmaps `[B, K, h / 4, w / 4]`; the cropping and the keypoint decoding are not part of it.
@@ -251,6 +309,7 @@ class PoseModel(core.Model):
         names = self.variant.output_info["label_set"]
         self.keypoint_names = label_set(names)
         self.skeleton = SKELETONS[names]  # a new label set comes with its limbs
+        self._mesh_result = _MESH_RESULTS.get(names)  # and a new body model with its result class
         self.needs_boxes = runner.needs_boxes
         self._mesh = runner.mesh_shapes if isinstance(runner, MeshRunner) else {}
 
@@ -385,7 +444,8 @@ class PoseModel(core.Model):
         if not self._mesh:
             return PoseResult(**fields)
         faces = _copy(cast("MeshRunner", self._runner).faces)  # the result owns its arrays
-        return PoseMeshResult(**fields, **{name: out[name] for name in self._mesh}, faces=faces)
+        result = cast("type[PoseMeshResult]", self._mesh_result)
+        return result(**fields, **{name: out[name] for name in self._mesh}, faces=faces)
 
 
 def _copy(boxes: Any) -> Any:  # noqa: ANN401 - tensor or array

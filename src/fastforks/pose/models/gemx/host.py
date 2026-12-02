@@ -15,6 +15,10 @@ SIZE = 256  # fixed: the crop's side in pixels
 ENLARGE = 1.2  # fixed: upstream's margin around a person box
 ASPECT = 0.75  # fixed: width / height of the fitted person box
 MIN_SIDE = 1.0  # fixed: pixels; an empty box would give an infinite crop scale (upstream divides by 0)
+JOINTS = 77  # SOMA's public joints without the virtual root
+IDENTITY = 128  # identity coefficients
+SCALES = 57  # the global scale and 56 bone scales
+CHUNK = 8  # fixed: people per network call (memory bound)
 MEAN = np.array((0.485, 0.456, 0.406), np.float32)
 STD = np.array((0.229, 0.224, 0.225), np.float32)
 _AB = 1024  # fixed: OpenCV's AB_SCALE (10 bits)
@@ -92,3 +96,40 @@ def translation(camera: np.ndarray, squares: np.ndarray, intrinsics: np.ndarray)
     sb = camera[:, 0] * squares[:, 2] + np.float32(1e-9)
     xy = camera[:, 1:] + 2 * (squares[:, :2] - intrinsics[:, :2, 2]) / sb[:, None]
     return np.concatenate((xy, (2 * intrinsics[:, 0, 0] / sb)[:, None]), 1).astype(np.float32)
+
+
+def frame(image: np.ndarray) -> np.ndarray:
+    """The uint8 RGB image `[H, W, 3]` of an input `[1, 3, H, W]` float32 in [0, 1]."""
+    pixels = np.clip(np.rint(image[0] * np.float32(255)), 0, 255)
+    return np.ascontiguousarray(pixels.astype(np.uint8).transpose(1, 2, 0))
+
+
+def project(points: np.ndarray, intrinsics: np.ndarray) -> np.ndarray:
+    """Pixels `[B, J, 2]` of camera-frame points `[B, J, 3]` through pinhole cameras `[B, 3, 3]`."""
+    p = points @ np.swapaxes(intrinsics, 1, 2)
+    return p[..., :2] / p[..., 2:]
+
+
+def mesh_shapes(vertices: int) -> dict[str, tuple[int, ...]]:
+    """The per-person shape of every mesh output."""
+    return {
+        "keypoints_3d": (JOINTS, 3),
+        "vertices": (vertices, 3),
+        "translation": (3,),
+        "focal": (),
+        "local_rotations": (JOINTS, 3, 3),
+        "shape_params": (IDENTITY,),
+        "scale_params": (SCALES,),
+    }
+
+
+def people(joints: np.ndarray, translation: np.ndarray, intrinsics: np.ndarray) -> dict[str, np.ndarray]:
+    """The outputs the camera gives: `keypoints` of joints `[B, 77, 3]` placed at `translation`, `focal` and scores."""
+    count = joints.shape[0]
+    return {
+        "keypoints": project(joints + translation[:, None], intrinsics),
+        "keypoint_scores": np.ones((count, JOINTS), np.float32),
+        "scores": np.ones(count, np.float32),
+        "translation": translation,
+        "focal": intrinsics[:, 0, 0].copy(),
+    }
