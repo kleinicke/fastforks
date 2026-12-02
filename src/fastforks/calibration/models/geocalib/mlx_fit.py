@@ -30,11 +30,13 @@ class GpuFit(_Fit):
     """`_Fit` with `terms` evaluated by MLX."""
 
     def __init__(self, data: dict[str, np.ndarray], scales: np.ndarray) -> None:
+        """Upload the fixed fields once."""
         super().__init__(data, scales)
         self._xy, self._up, self._sin_lat = mx.array(self.xy), mx.array(self.up), mx.array(self.sin_lat)
         self._up_conf, self._lat_conf = mx.array(self.up_conf), mx.array(self.lat_conf)
 
     def terms(self):  # noqa: ANN201 - the base class's signature
+        """The cost `[B]` and the (already computed) normal equations of the current estimate."""
         g, f, c = mx.array(self.g), mx.array(self.f), mx.array(self.c)
         dg = mx.array(_j_plus(self.g))  # [B, 3, 2]
         uv = (self._xy[None] - c) / f[:, None, :]  # [B, N, 2]
