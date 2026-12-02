@@ -8,7 +8,7 @@ uses = ["cuda_graphs", "mlx_conv", "mlx_port", "mlx_wrap", "swin_sr"]  # fastfor
 limitations = [
   "Face crops only: the network expects a face aligned to the standard 112 x 112 five-point template (as insightface's `norm_crop`); whole photos or unaligned crops give unreliable descriptors. Detection and alignment are not part of the model.",
   "Weights are for non-commercial research use: the model card says MIT, but its README states the models are for non-commercial research only, and Glint360K itself (and models trained on it) is non-commercial research data per InsightFace. Listed as non-commercial (`LicenseRef-noncommercial`).",
-  "The kernels backend (CUDA, fp16) accumulates the token GEMMs in fp16 and replays the network from a CUDA graph per batch size, captured on its second call; the first call of a new batch size runs eagerly.",
+  "The kernels backend (CUDA, fp16) accumulates the token GEMMs in fp16 and replays the network from a CUDA graph per batch size, captured on its second call; the first call of a new batch size runs eagerly (`cuda_graphs=false`: always eager, no graph pool).",
 ]
 
 [upstream]
@@ -27,6 +27,9 @@ evidence = "https://huggingface.co/bytedance-research/LVFace/blob/b12702ab1f5c72
 input = "mean_std"  # the runner resizes to `size` x `size` first (bilinear, no antialiasing: cv2.resize), then (x - 0.5) / 0.5
 mean = [0.5, 0.5, 0.5]
 std = [0.5, 0.5, 0.5]
+
+[options]
+cuda_graphs = { default = true, effect = "speed" }  # kernels: replay the network from a CUDA graph per batch size (false: eager, no graph pool)
 
 [params]
 size = 112  # network input side (aligned face crop)

@@ -155,6 +155,8 @@ _VITMATTE_KERNELS = tuple(sorted((*_IGEV_KERNELS, "dpt_fused@48e0065bb7cf:sm_120
 _VITMATTE_BASE: _Resources = (_VITMATTE_KERNELS, ("b2521bcc4b719fb24611c39605b6642162fd7502e69b3cc846506ca921757b41",))
 _VITMATTE_SMALL: _Resources = (_VITMATTE_KERNELS, ("bda9289db1bb6762d978b42d1c62ae3f34daf7497171a347a1d09657efd788cb",))
 
+_LVFACE_KERNELS = ("fvm_conv@f1d064e539e1:sm_120",)
+
 
 def _profiles(resources: _Resources, *runtimes: _HostRuntime) -> tuple[tuple[object, ...], ...]:
     """Expand measured host and model data into the existing lookup tuple."""
@@ -712,5 +714,41 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
             ("e61ed7e85763dd83a796e1d650ea78604fff524121750858c54a6b560ac58c82",),
         ),
         _TORCH_214_NATIVE,
+    ),
+    # lvface-t@1 native. Measured deltas: 480x640 -2.671 ms (3.424 -> 0.753; reserved 92 -> 92 MB);
+    # 112x112 -2.668 ms (3.417 -> 0.749; reserved 72 -> 72 MB).
+    # Rows in the maintainers' log: kgap2/lvface_graph_admit.jsonl
+    ("lvface-t@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
+        (_LVFACE_KERNELS, ("1f5b73d6f7a18e431d95d2ccabb4d00dca2a6f2004eb74de2c5788d386cb59ec",)), _TORCH_214_NATIVE
+    ),
+    ("lvface-t@1", "kernels", "float16", "f32-bchw-contiguous", (112, 112)): _profiles(
+        (_LVFACE_KERNELS, ("1f5b73d6f7a18e431d95d2ccabb4d00dca2a6f2004eb74de2c5788d386cb59ec",)), _TORCH_214_NATIVE
+    ),
+    # lvface-s@1 native. Measured deltas: 480x640 -2.202 ms (3.374 -> 1.172; reserved 194 -> 198 MB);
+    # 112x112 -2.251 ms (3.421 -> 1.170; reserved 196 -> 198 MB).
+    # Rows in the maintainers' log: kgap2/lvface_graph_admit.jsonl
+    ("lvface-s@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
+        (_LVFACE_KERNELS, ("6c62c43bde1ac646a90134105c562607ac8d6ab57e00414f5a5defa1558310a8",)), _TORCH_214_NATIVE
+    ),
+    ("lvface-s@1", "kernels", "float16", "f32-bchw-contiguous", (112, 112)): _profiles(
+        (_LVFACE_KERNELS, ("6c62c43bde1ac646a90134105c562607ac8d6ab57e00414f5a5defa1558310a8",)), _TORCH_214_NATIVE
+    ),
+    # lvface-b@1 native. Measured deltas: 480x640 -4.317 ms (6.096 -> 1.779; reserved 282 -> 284 MB);
+    # 112x112 -4.327 ms (6.103 -> 1.776; reserved 262 -> 264 MB).
+    # Rows in the maintainers' log: kgap2/lvface_graph_admit.jsonl
+    ("lvface-b@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
+        (_LVFACE_KERNELS, ("143ded01bf5794aafff91fcd1e3f3408bfbf6b890fc8482274f1c97a82fa7542",)), _TORCH_214_NATIVE
+    ),
+    ("lvface-b@1", "kernels", "float16", "f32-bchw-contiguous", (112, 112)): _profiles(
+        (_LVFACE_KERNELS, ("143ded01bf5794aafff91fcd1e3f3408bfbf6b890fc8482274f1c97a82fa7542",)), _TORCH_214_NATIVE
+    ),
+    # lvface-l@1 native. Measured deltas: 480x640 -4.065 ms (6.654 -> 2.589; reserved 562 -> 582 MB);
+    # 112x112 -3.997 ms (6.586 -> 2.589; reserved 542 -> 562 MB).
+    # Rows in the maintainers' log: kgap2/lvface_graph_admit.jsonl
+    ("lvface-l@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
+        (_LVFACE_KERNELS, ("00bb4e6a5314065b736ebb4f82293064d3dbcc4253f178a54c2b09b9c1ec6905",)), _TORCH_214_NATIVE
+    ),
+    ("lvface-l@1", "kernels", "float16", "f32-bchw-contiguous", (112, 112)): _profiles(
+        (_LVFACE_KERNELS, ("00bb4e6a5314065b736ebb4f82293064d3dbcc4253f178a54c2b09b9c1ec6905",)), _TORCH_214_NATIVE
     ),
 }

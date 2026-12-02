@@ -15,6 +15,7 @@ class Params:
         embed: Token width.
         depth: Transformer blocks.
         heads: Attention heads.
+        cuda_graphs: Kernels replays the network from a CUDA graph per batch size.
     """
 
     size: int
@@ -22,3 +23,4 @@ class Params:
     embed: int
     depth: int
     heads: int
+    cuda_graphs: bool = True

@@ -210,7 +210,7 @@ class Kernels(Portable):
     def _features(self, image: torch.Tensor) -> torch.Tensor:
         s = self.ctx.params.size
         x = scale(F.interpolate(image, (s, s), mode="bilinear", align_corners=False), self.ctx.io).half()
-        out = self.graphs.run((x.device, x.shape[0]), x) if x.is_cuda else None
+        out = self.graphs.run((x.device, x.shape[0]), x) if x.is_cuda and self.ctx.params.cuda_graphs else None
         return self._descriptor(x) if out is None else out
 
     def release_graphs(self) -> None:
