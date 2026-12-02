@@ -498,7 +498,7 @@ class Converted:
         arrays: The arrays by name, as stored (lazy reads of the cache file on a hit).
         config: The port's JSON configuration stored with them ({} if it gave none).
         hit: Read from the cache (False: converted by this call).
-        path: The cache file (None: the user's weights, converted for this load only).
+        path: The cache file (None: not cached: the user's weights, or a cache that cannot be written).
     """
 
     arrays: dict[str, mx.array]
@@ -575,7 +575,7 @@ def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storag
     its metadata holds the provenance and `build`'s configuration. A hit reads neither the checkpoint nor imports
     torch: the arrays are lazy reads of the file (memory-mapped, each read when evaluated). The user's files of
     `load(weights=...)` are converted on every load and never cached. Written atomically (a per-process temporary
-    file, then a rename).
+    file, then a rename); a cache that cannot be written (read-only, full disk) is a warning, not a failed load.
 
     Args:
         ctx: The runner's context.
@@ -629,14 +629,19 @@ def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storag
         "created": datetime.now(UTC).isoformat(timespec="seconds"),
         "config": json.dumps(dict(config), sort_keys=True),
     }
-    path.parent.mkdir(parents=True, exist_ok=True)
     # per process and thread; ends in the suffix `mx.save_safetensors` wants
     tmp = path.with_name(f".{os.getpid()}.{threading.get_ident()}.{path.name}")
     try:
-        mx.save_safetensors(str(tmp), stored, metadata=meta)
-        tmp.replace(path)
-    finally:
-        tmp.unlink(missing_ok=True)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            mx.save_safetensors(str(tmp), stored, metadata=meta)
+            tmp.replace(path)
+        finally:
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
+    except (OSError, RuntimeError) as e:  # read-only cache, full disk (MLX raises RuntimeError): this load goes on
+        logging.getLogger(__name__).warning("could not write the MLX cache file %s, converting every load: %s", path, e)
+        return Converted(stored, dict(config), hit=False)
     return Converted(stored, dict(config), hit=False, path=path)
 
 

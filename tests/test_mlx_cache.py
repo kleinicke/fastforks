@@ -150,7 +150,10 @@ def test_hit_needs_neither_torch_nor_the_checkpoint(cache: Path) -> None:
     assert out.stdout.strip() == "ok"
 
 
-def test_write_is_atomic(cache: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("error", [OSError, RuntimeError])  # RuntimeError: what MLX raises
+def test_a_failed_write_leaves_no_file_and_the_load_goes_on(
+    cache: Path, error: type[Exception], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     mx = pytest.importorskip("mlx.core")
     from fastforks._core import mlx as core_mlx  # noqa: PLC0415 - needs MLX
 
@@ -159,11 +162,13 @@ def test_write_is_atomic(cache: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def broken(path: str, arrays: dict, metadata: dict) -> None:
         Path(path).write_bytes(b"partial")  # a write that dies half-way
         msg = "disk full"
-        raise OSError(msg)
+        raise error(msg)
 
     monkeypatch.setattr(core_mlx.mx, "save_safetensors", broken)
-    with pytest.raises(OSError, match="disk full"):
-        core_mlx.convert_cached(_ctx(), "toy-v1", _build(mx, []), dtype="float16")
+    got = core_mlx.convert_cached(_ctx(), "toy-v1", _build(mx, []), dtype="float16")
+    assert got.path is None
+    assert set(got.arrays) == {"w", "rope"}
+    assert "could not write the MLX cache file" in caplog.text
     assert not [p for p in cache.rglob("*") if p.is_file()]  # neither the file nor the temporary one
     monkeypatch.setattr(core_mlx.mx, "save_safetensors", real)
     core_mlx.convert_cached(_ctx(), "toy-v1", _build(mx, []), dtype="float16")
