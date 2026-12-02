@@ -72,3 +72,26 @@ def test_mlx_head_equals_the_torch_head():
     got = mlx_net.forward(params, mx.array(context.numpy()), mx.array(cliff.numpy()))
     for name, value in want._asdict().items():
         np.testing.assert_allclose(np.array(got[name]), value.numpy(), atol=2e-4, err_msg=name)
+
+
+def test_mlx_crops_equal_the_numpy_crops():
+    mx = pytest.importorskip("mlx.core")
+    from fastforks.pose.models.gemx import mlx  # noqa: PLC0415 - needs MLX
+
+    # beyond the shared squares: partly and entirely outside the image, and an enlarged few-pixel one
+    outside = [[-500.0, -400.0, 64.0], [399.4, 299.6, 700.0], [120.3, 80.9, 1.0]]
+    squares = np.concatenate((SQUARES, np.array(outside, np.float32)))
+    batched = (_image().transpose(2, 0, 1)[None] / np.float32(255)).astype(np.float32)
+    pixels = mlx.frame(batched)
+    np.testing.assert_array_equal(np.array(pixels), host.frame(batched))
+    np.testing.assert_array_equal(np.array(mlx.prepare(pixels, squares)), host.prepare(_image(), squares))
+    assert pixels.dtype == mx.uint8
+
+
+def test_mlx_frame_rounds_like_numpy():
+    pytest.importorskip("mlx.core")
+    from fastforks.pose.models.gemx import mlx  # noqa: PLC0415 - needs MLX
+
+    values = ((np.arange(-4, 1030, dtype=np.float32) / 2) / np.float32(255)).reshape(1, 1, 1, -1)
+    batched = np.repeat(values, 3, 1)  # every half-way value, and some out of range
+    np.testing.assert_array_equal(np.array(mlx.frame(batched)), host.frame(batched))

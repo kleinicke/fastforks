@@ -49,6 +49,34 @@ def arrays(sd: Mapping[str, torch.Tensor], dtype: str) -> dict[str, mx.array]:
     return out
 
 
+def frame(image: np.ndarray) -> mx.array:
+    """`host.frame` on the GPU: the uint8 RGB image `[H, W, 3]` of an input `[1, 3, H, W]` float32 in [0, 1]."""
+    x = mx.array(np.ascontiguousarray(image[0], np.float32))
+    return mx.clip(mx.round(x * 255), 0, 255).astype(mx.uint8).transpose(1, 2, 0)
+
+
+def prepare(image: mx.array, squares: np.ndarray) -> mx.array:
+    """`host.prepare` on the GPU, bit-exact: the same integer taps, the normalisation as a table made in NumPy."""
+    height, width = image.shape[:2]
+    axes = [host._axes(b) for b in squares]  # noqa: SLF001 - the same fixed-point grid as the NumPy crop
+    x, y = (mx.array(np.stack(a).astype(np.int32)) for a in zip(*axes, strict=True))  # [B, SIZE] in 1/32 pixel
+    tab = host._TAB  # noqa: SLF001
+    x0, fx, y0, fy = x // tab, x % tab, y // tab, y % tab
+    out = mx.zeros((len(squares), host.SIZE, host.SIZE, 3), mx.int32)
+    for dy, ty in ((0, tab - fy), (1, fy)):
+        yy = y0 + dy
+        wy = ty * ((yy >= 0) & (yy < height))
+        rows = mx.clip(yy, 0, height - 1)
+        for dx, tx in ((0, tab - fx), (1, fx)):
+            xx = x0 + dx
+            wx = tx * ((xx >= 0) & (xx < width))
+            tap = image[rows[:, :, None], mx.clip(xx, 0, width - 1)[:, None, :]].astype(mx.int32)
+            out = out + tap * (wy[:, :, None] * wx[:, None, :])[..., None]
+    crops = (out + tab * tab // 2) // (tab * tab)
+    table = (np.arange(256, dtype=np.float32)[:, None] / np.float32(255) - host.MEAN) / host.STD
+    return mx.array(np.ascontiguousarray(table, np.float32))[crops, mx.arange(3)].transpose(0, 3, 1, 2)
+
+
 class BodyPose:
     """`model.BodyPose` on MLX arrays."""
 
@@ -64,9 +92,9 @@ class BodyPose:
         cos, sin = rope_table_host(cells, cells, head_dim, self.cfg.rope_theta, np.array(converted[PERIODS]))
         self.rope = tuple(a.astype(self.dtype) for a in rope_tables(mx.array(cos), mx.array(sin), 1 + REGISTERS))
 
-    def __call__(self, image: np.ndarray, squares: np.ndarray, intrinsics: np.ndarray) -> dict[str, mx.array]:
-        """`net.GemBody`'s fields for the people in `squares` of a uint8 RGB image, one forward."""
-        crops = mx.array(host.prepare(image, squares)).astype(self.dtype)
+    def __call__(self, image: mx.array, squares: np.ndarray, intrinsics: np.ndarray) -> dict[str, mx.array]:
+        """`net.GemBody`'s fields for the people in `squares` of a uint8 RGB image (`frame`), one forward."""
+        crops = prepare(image, squares).astype(self.dtype)
         tokens = dinov3.forward(self.vit, self.cfg, (), self.scale, crops, *self.rope)[0]
         context = tokens[:, 1 + REGISTERS :].astype(mx.float32)
         mx.eval(context)
@@ -105,7 +133,7 @@ class MlxPortable(MeshRunner):
     ) -> dict[str, np.ndarray]:
         """Meshes and keypoints of the people in `boxes`; every score is 1 (the network predicts no confidence)."""
         assert boxes is not None  # noqa: S101 - the task API checks top-down calls
-        pixels = host.frame(image)
+        pixels = frame(image)
         squares = host.square_boxes(boxes)
         parts: list[dict[str, np.ndarray]] = []
         for s in range(0, len(squares), host.CHUNK):
