@@ -342,7 +342,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `gem-x-body` | synthetic (1080x1920) | original<br>portable<br>kernels | –<br>886<br>155 | –<br>3879 / 3908<br>2156 / 2268 |
+| `gem-x-body` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | –<br>886<br>155<br>226<br>59.3 (network on person crops only) | –<br>3879 / 3908<br>2156 / 2268<br>2023 / 2104<br>3783 / 3826 |
+| `gem-x-body` | synthetic (360x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | –<br>300<br>60.4<br>78.5<br>37.8 (network on person crops only) | –<br>3603 / 3648<br>1986 / 2108<br>1968 / 2006<br>3728 / 3774 |
 
 <details><summary>Details</summary>
 
@@ -358,6 +359,8 @@ Commercial use: yes.
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, local_rotations, shape_params, scale_params; label_set: `soma-77`
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `gem-x-body` not measured yet
+- `gem-x-body` 1080x1920, first call: portable + torch.compile 37 s (cold Inductor cache), TensorRT fp16 62 s (ONNX + engine).
+- `gem-x-body` 360x640, first call: portable + torch.compile 29 s (cold Inductor cache), TensorRT fp16 70 s (ONNX + engine).
 - `gem-x-body` load / first call: portable 4.47 s / 0.886 s, kernels 4.42 s / 0.156 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -827,7 +830,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sam-3d-body-dinov3-h` | camera.png (scikit-image) (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile | 1017<br>576<br>343<br>223<br>331 | 5236 / 5386<br>3492 / 3712<br>2853 / 2910<br>2844 / 2890<br>2838 / 2954 |
+| `sam-3d-body-dinov3-h` | camera.png (scikit-image) (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1017<br>576<br>343<br>223<br>329 (image encoder compiled; decoders eager)<br>29.6 (image encoder on the body crop only; decoders, hand crops and MHR outside) | 5236 / 5386<br>3492 / 3712<br>2853 / 2910<br>2844 / 2890<br>2864 / 2896<br>4456 / 4486 |
 
 <details><summary>Details</summary>
 
@@ -843,6 +846,7 @@ Commercial use: yes.
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, global_rot, body_pose, hand_pose, scale_params, shape_params, expression_params, model_params, joint_coords, joint_rotations, hand_boxes, hands_used; label_set: `mhr-70`
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `sam-3d-body-dinov3-h` not measured yet
+- `sam-3d-body-dinov3-h` 512x512, first call: portable + torch.compile 22 s (cold Inductor cache), TensorRT fp16 44 s (ONNX + engine).
 - `sam-3d-body-dinov3-h` original (fp32) 512x512: torch 2.14.1+cu130; original code, whole process_one_image call (host crop, network, MHR on the GPU); backbone dtype torch.float32; DINOv3 builder from the dinov3 checkout, training-only imports stubbed
 - `sam-3d-body-dinov3-h` original 512x512: torch 2.14.1+cu130; original code, whole process_one_image call (host crop, network, MHR on the GPU); backbone dtype torch.bfloat16; DINOv3 builder from the dinov3 checkout, training-only imports stubbed
 - `sam-3d-body-dinov3-h` kernels 512x512: final kernels row (DINOv3 backbone kernels + mhr_rig skeleton/skinning kernels); mhr_rig binaries are local-only (FASTFORKS_KERNEL_PATH=build/kernels), not uploaded before the HF release

@@ -9,6 +9,8 @@ first call, 3 warm-up, peak reset, median of 3 rounds x median of 5). Raw rows: 
 | portable | fp32 | 946.7 | 1.26 | 4503 |
 | portable | fp16 | 343.4 | 0.66 | 2853 |
 | torch.compile (backbone + decoder layers, manual) | fp16 | 331.2 | 29.5 | 2838 |
+| `m.compile()` (backbone only, d4c8428da, results/2026-12-02_mesh_export.md) | fp16 | 329.3 | 21.5 | 2864 |
+| TensorRT fp16 engine of `module()` (backbone on 1 crop; network only, not the call) | fp16 | 29.6 | 0.034 (build 25.0 + 18.7) | torch 2780 + engine 1676 |
 | kernels (final) | fp16 | 223.1 | 0.63 | 2844 |
 
 Kernels = DINOv3 backbone kernels (fastbb flash64, dpt_fused fp16-accumulate GEMMs, swiglu, rope) + new `mhr_rig`

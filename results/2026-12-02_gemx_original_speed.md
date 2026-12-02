@@ -7,4 +7,4 @@ Original = NVlabs/GEM-X 4aef1452e `PosePredictor.predict` (host crop, network, p
 | 1080x1920 (15) | 884.1 (5295/6030) | 413.9 (5293/6152) | 886.5 | 155.1 |
 | 360x640 (5) | 267.3 (5261/5668) | 115.9 (5259/5760) | 299.7 | 60.4 |
 
-compile / TensorRT: not available: the card has no exportable module (`BackendUnavailableError ... Portable has no exportable module`, raw/2026-12-02_gemx_compile.jsonl); the card has no tensorrt mode.
+compile / TensorRT: not available at fc8e45e68 (no exportable module, raw/2026-12-02_gemx_compile.jsonl); since d4c8428da portable has `module()`: fp16 compile 226.0 / 78.5 ms, TensorRT fp16 engine (network only) 59.3 / 37.8 ms at 1080x1920 / 360x640 (results/2026-12-02_mesh_export.md).

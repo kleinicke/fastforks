@@ -2751,7 +2751,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | dwpose-m | 1080x1920 | 7.31 ms | 3.80 ms | 2.13 ms (network on person crops only) | 4.86 ms | 12.9 s | 18.9 s | 153 / 196 | 156 / 174 | 133 / 200 | 203 / 228 |
 | dwpose-s | 1080x1920 | 5.16 ms | 2.27 ms | 1.17 ms (network on person crops only) | 3.35 ms | 11.8 s | 16.7 s | 124 / 154 | 135 / 150 | 115 / 178 | 149 / 170 |
 | dwpose-t | 1080x1920 | 7.84 ms | 3.63 ms | 0.940 ms (network on person crops only) | 2.52 ms | 17.4 s | 16.1 s | 104 / 132 | 129 / 148 | 106 / 152 | 136 / 160 |
-| gem-x-body | 360x640 | 300 ms | fails: load: BackendUnavailableError: gem-x-body@1 (portable) has n | – | 60.4 ms | – | – | 3603 / 3648 | – | 1986 / 2108 | – |
+| gem-x-body | 360x640 | 300 ms | 78.5 ms | 37.8 ms (network on person crops only) | 60.4 ms | 29.0 s | 69.6 s | 3603 / 3648 | 1968 / 2006 | 1986 / 2108 | 3728 / 3774 |
+| gem-x-body | 1080x1920 | 886 ms | 226 ms | 59.3 ms (network on person crops only) | 155 ms | 37.1 s | 61.6 s | 3879 / 3908 | 2023 / 2104 | 2156 / 2268 | 3783 / 3826 |
 | hrnet-w32 | 1080x1920 | 20.3 ms | 9.94 ms | 5.18 ms (network on person crops only) | 9.75 ms | 21.1 s | 25.5 s | 195 / 238 | 178 / 214 | 155 / 194 | 216 / 254 |
 | hrnet-w32-384 | 1080x1920 | 39.2 ms | 19.6 ms | 10.7 ms (network on person crops only) | 19.7 ms | 21.5 s | 26.3 s | 341 / 414 | 211 / 234 | 250 / 294 | 296 / 320 |
 | hrnet-w48 | 1080x1920 | 32.0 ms | 21.2 ms | 9.46 ms (network on person crops only) | 15.6 ms | 21.3 s | 26.9 s | 262 / 302 | 245 / 282 | 222 / 262 | 346 / 388 |
@@ -2788,7 +2789,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | rtmw-m | 1080x1920 | 10.9 ms | 6.23 ms | 3.34 ms (network on person crops only) | 7.54 ms | 18.7 s | 23.1 s | 181 / 244 | 183 / 202 | 164 / 266 | 231 / 256 |
 | rtmw-x | 1080x1920 | 24.0 ms | 15.3 ms | 8.47 ms (network on person crops only) | 14.4 ms | 20.4 s | 27.0 s | 335 / 390 | 320 / 328 | 289 / 392 | 497 / 514 |
 | rtmw-x-384 | 1080x1920 | 51.7 ms | 35.8 ms | 19.3 ms (network on person crops only) | 49.1 ms | 31.1 s | 29.8 s | 466 / 552 | 361 / 388 | 496 / 612 | 581 / 624 |
-| sam-3d-body-dinov3-h | 512x512 | 343 ms | 331 ms | – | 223 ms | – | – | 2853 / 2910 | 2838 / 2954 | 2844 / 2890 | – |
+| sam-3d-body-dinov3-h | 512x512 | 343 ms | 329 ms (image encoder compiled; decoders eager) | 29.6 ms (image encoder on the body crop only; decoders, hand crops and MHR outside) | 223 ms | 21.5 s | 43.7 s | 2853 / 2910 | 2864 / 2896 | 2844 / 2890 | 4456 / 4486 |
 | sapiens2-pose-0.4b | 335x500 | 127 ms | 103 ms | 61.5 ms (network on person crops only) | 107 ms | 31.8 s | 58.9 s | 1093 / 1324 | 1034 / 1082 | 1029 / 1160 | 2005 / 2052 |
 | sapiens2-pose-1b | 335x500 | 350 ms | 300 ms | 184 ms (network on person crops only) | 302 ms | 45.6 s | 123 s | 3228 / 3508 | 3168 / 3246 | 3123 / 3206 | 6246 / 6272 |
 | vitpose-base | 1080x1920 | 17.8 ms | 16.4 ms | 8.88 ms (network on person crops only) | 12.0 ms | 10.5 s | 35.8 s | 299 / 322 | 597 / 622 | 274 / 364 | 473 / 516 |
