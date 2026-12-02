@@ -8,11 +8,11 @@ Input: one RGB image. Output: boxes, class labels, scores and instance masks.
 
 Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 800x1344: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak.
 
-Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md); [across devices](../benchmarks.md#other-devices).
+Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md); [across devices](../benchmarks.md#other-devices).
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`cellpose-sam`](#cellpose_sam) | yes | no kernels | no kernels |
+| [`cellpose-sam`](#cellpose_sam) | yes | – | – |
 | [`deim-l-coco`](#dfine) | yes | 6.50, 5.6x | 216, 0.67x |
 | [`deim-m-coco`](#dfine) | yes | 5.08, 6.2x | 184, 0.74x |
 | [`deim-n-coco`](#dfine) | yes | 2.46, 10.0x | 118, 0.95x |
@@ -84,8 +84,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `cellpose-sam` | Cellpose test images (2048x2048) | original (fp32)<br>original<br>portable<br>kernels | 9313<br>5948<br>3534<br>no kernels | 3072 / 5315<br>1577 / 2939<br>6922 / 8428<br>no kernels |
-| `cellpose-sam` | Cellpose test images (383x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 492<br>294<br>186<br>no kernels<br>144<br>fails: unsupported: torch.export stops at a data-dependent tensor c | 2570 / 5315<br>1300 / 2683<br>799 / 1690<br>no kernels<br>803 / 832<br>– |
+| `cellpose-sam` | Cellpose test images (2048x2048) | original (fp32)<br>original<br>portable<br>kernels | 9313<br>5948<br>3534<br>– | 3072 / 5315<br>1577 / 2939<br>6922 / 8428<br>– |
+| `cellpose-sam` | Cellpose test images (383x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 492<br>294<br>186<br>–<br>144<br>fails: unsupported: torch.export stops at a data-dependent tensor c | 2570 / 5315<br>1300 / 2683<br>799 / 1690<br>–<br>803 / 832<br>– |
 
 <details><summary>Details</summary>
 
@@ -96,12 +96,11 @@ Commercial use: yes.
 - Training data: Cellpose-SAM training set: Cellpose (cyto2, nuclei), TissueNet, LIVECell, Omnipose, DeepBacs, YeaZ and the NeurIPS 2022 cell-segmentation challenge (Ma et al. 2024); the encoder was initialised from SAM (SA-1B) (About 22k images from Cellpose, TissueNet, LIVECell, Omnipose, DeepBacs, YeaZ and the NeurIPS 2022 challenge (paper); several are non-commercial. The encoder was initialised from SAM ViT-L.)
 - Licence note: Code and weights are BSD-3-Clause (commercial use allowed), but the training set includes non-commercial data (LIVECell CC-BY-NC-4.0, TissueNet, the Cellpose dataset); check whether that matters for your use.
 - Options: `flow_threshold` = 0.4 (>= 0.0), `cellprob_threshold` = 0.0 (-6.0 to 6.0), `min_size` = 15 (>= 0), `score_threshold` = 0.0 (0.0 to 1.0)
-- Kernel libraries: none (Not needed: the encoder is 24 global-attention ViT-L blocks over 1024 tokens per 256 x 256 tile, compute-bound GEMMs at about 65 % of the fp16 tensor peak in the portable path (24 ms per tile).)
+- Kernel libraries: `cellpose_ops`, `dpt_fused`
 - Variants: `cellpose-sam`
 - Outputs: boxes, scores, labels, masks; label_set: `cell-1`
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `cellpose-sam` 3000x4000 (4.1 GiB peak allocated, 5.4 reserved)
-- no kernels: Not needed: the encoder is 24 global-attention ViT-L blocks over 1024 tokens per 256 x 256 tile, compute-bound GEMMs at about 65 % of the fp16 tensor peak in the portable path (24 ms per tile).
 - `cellpose-sam` 383x512, first call: portable + torch.compile 199 s (cold Inductor cache).
 - `cellpose-sam` original (fp32) 2048x2048, original (fp32) 383x512: MouseLand/cellpose@a54cb48849b7 CellposeModel(use_bfloat16=False).eval, TF32 on (cellpose's own setting)
 - `cellpose-sam` original 2048x2048, original 383x512: the authors' use_bfloat16 option (their default); MouseLand/cellpose@a54cb48849b7 CellposeModel.eval
@@ -124,14 +123,15 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `cellpose-sam` | no kernels backend | - | - |
+| `cellpose-sam` | not measured | - | - |
 
 ### Limitations
 
 - Training data includes non-commercial (CC-BY-NC) datasets; the weights themselves are BSD-3-Clause.
 - 2D only, no diameter rescale and no test-time augmentation (upstream `eval` defaults: diameter None, niter 200). Very small or very large cells (outside roughly 7 to 100 px diameter) segment worse; rescale the image first.
 - Masks are dense `[N, H, W]` booleans, N x H x W bytes: about 1 GB for 250 cells in a 2048 x 2048 image. For very many cells, tile the image yourself.
-- Portable backend only (no custom kernels). On Apple MLX the tile network runs hand-written in float16 or float32; the tiling, flow following and masks run in PyTorch on the CPU.
+- `kernels` (CUDA) speeds up only the tile network (attention without a dense bias mask, fused GEMM epilogues: 8 tiles 216 -> 164 ms on an RTX 5060 Ti); flow following and masks run as in `portable`.
+- On Apple MLX the tile network runs hand-written in float16 or float32; the tiling, flow following and masks run in PyTorch on the CPU.
 
 </details>
 
@@ -1072,7 +1072,7 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 
 | model | modes | code licence | weights licence | training data | commercial | outputs |
 |---|---|---|---|---|---|---|
-| [`cellpose-sam`](#cellpose_sam) | portable | BSD-3-Clause | BSD-3-Clause | cellpose-sam-train | yes | boxes, scores, labels, masks |
+| [`cellpose-sam`](#cellpose_sam) | portable, kernels | BSD-3-Clause | BSD-3-Clause | cellpose-sam-train | yes | boxes, scores, labels, masks |
 | [`deim-l-coco`](#dfine) | portable, kernels | Apache-2.0 | Apache-2.0 (assumed from code) | coco, imagenet-1k | yes | boxes, scores, labels |
 | [`deim-m-coco`](#dfine) | portable, kernels | Apache-2.0 | Apache-2.0 (assumed from code) | coco, imagenet-1k | yes | boxes, scores, labels |
 | [`deim-n-coco`](#dfine) | portable, kernels | Apache-2.0 | Apache-2.0 (assumed from code) | coco, imagenet-1k | yes | boxes, scores, labels |

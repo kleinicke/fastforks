@@ -8,21 +8,21 @@ Input: one RGB image. Output: a global descriptor `[D]` (unit L2 norm) for image
 
 Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 480x640: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak.
 
-Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md); [across devices](../benchmarks.md#other-devices).
+Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md); [across devices](../benchmarks.md#other-devices).
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
 | [`boq-dinov2`](#boq) | yes | 2.84, 2.6x | 256, 1.0x |
-| [`clip-b16-openai-text`](#image_text) | yes | no kernels | no kernels |
-| [`clip-b32-openai-text`](#image_text) | yes | no kernels | no kernels |
-| [`clip-l14-openai-text`](#image_text) | yes | no kernels | no kernels |
-| [`lvface-b`](#lvface) | no | no kernels | no kernels |
-| [`lvface-l`](#lvface) | no | no kernels | no kernels |
-| [`lvface-s`](#lvface) | no | no kernels | no kernels |
-| [`lvface-t`](#lvface) | no | no kernels | no kernels |
+| [`clip-b16-openai-text`](#image_text) | yes | – | – |
+| [`clip-b32-openai-text`](#image_text) | yes | – | – |
+| [`clip-l14-openai-text`](#image_text) | yes | – | – |
+| [`lvface-b`](#lvface) | no | – | – |
+| [`lvface-l`](#lvface) | no | – | – |
+| [`lvface-s`](#lvface) | no | – | – |
+| [`lvface-t`](#lvface) | no | – | – |
 | [`megaloc`](#megaloc) | yes | 4.26, 2.3x | 508, 0.37x |
-| [`siglip2-b16-256-text`](#image_text) | yes | no kernels | no kernels |
-| [`siglip2-l16-256-text`](#image_text) | yes | no kernels | no kernels |
+| [`siglip2-b16-256-text`](#image_text) | yes | – | – |
+| [`siglip2-l16-256-text`](#image_text) | yes | – | – |
 
 <a id="boq"></a>
 
@@ -98,11 +98,11 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `clip-b32-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.61<br>6.28<br>5.70<br>no kernels<br>3.27<br>0.814 | 620 / 664<br>329 / 398<br>340 / 352<br>no kernels<br>361 / 368<br>529 / 548 |
-| `clip-b16-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.85<br>5.07<br>4.35<br>no kernels<br>3.07<br>1.10 | 613 / 668<br>330 / 380<br>336 / 354<br>no kernels<br>360 / 370<br>526 / 548 |
-| `clip-l14-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.3<br>8.79<br>7.94<br>no kernels<br>6.42<br>3.99 | 1684 / 1730<br>860 / 934<br>869 / 894<br>no kernels<br>896 / 906<br>1476 / 1484 |
-| `siglip2-b16-256-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.49<br>5.52<br>4.98<br>no kernels<br>3.23<br>1.15 | 1473 / 1554<br>767 / 1164<br>774 / 794<br>no kernels<br>787 / 804<br>958 / 966 |
-| `siglip2-l16-256-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 20.8<br>9.03<br>8.30<br>no kernels<br>5.31<br>2.96 | 3409 / 3414<br>1720 / 2220<br>1725 / 1740<br>no kernels<br>1754 / 1766<br>2346 / 2368 |
+| `clip-b32-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.61<br>6.28<br>5.70<br>–<br>3.27<br>0.814 | 620 / 664<br>329 / 398<br>340 / 352<br>–<br>361 / 368<br>529 / 548 |
+| `clip-b16-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.85<br>5.07<br>4.35<br>–<br>3.07<br>1.10 | 613 / 668<br>330 / 380<br>336 / 354<br>–<br>360 / 370<br>526 / 548 |
+| `clip-l14-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.3<br>8.79<br>7.94<br>–<br>6.42<br>3.99 | 1684 / 1730<br>860 / 934<br>869 / 894<br>–<br>896 / 906<br>1476 / 1484 |
+| `siglip2-b16-256-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.49<br>5.52<br>4.98<br>–<br>3.23<br>1.15 | 1473 / 1554<br>767 / 1164<br>774 / 794<br>–<br>787 / 804<br>958 / 966 |
+| `siglip2-l16-256-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 20.8<br>9.03<br>8.30<br>–<br>5.31<br>2.96 | 3409 / 3414<br>1720 / 2220<br>1725 / 1740<br>–<br>1754 / 1766<br>2346 / 2368 |
 
 <details><summary>Details</summary>
 
@@ -115,12 +115,11 @@ Commercial use: yes.
 - Training data: WIT: 400M image-text pairs collected from the web by OpenAI (CLIP paper); not released
   - `siglip2-b16-256-text`: WebLI (Google web image-text data, not released) (WebLI image-text pairs (multilingual), sigmoid contrastive loss plus captioning / self-distillation / masked prediction (SigLIP 2 paper); not released)
   - `siglip2-l16-256-text`: WebLI (Google web image-text data, not released) (WebLI image-text pairs (multilingual), sigmoid contrastive loss plus captioning / self-distillation / masked prediction (SigLIP 2 paper); not released)
-- Kernel libraries: none (Not ported: a plain ViT image tower and a 77 / 64 token text tower, both short and launch-bound.)
+- Kernel libraries: `fvm_conv`
 - Variants: `clip-b32-openai-text`, `clip-b16-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
 - Outputs: descriptor
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `clip-b32-openai-text` 3000x4000 (0.7 GiB peak allocated, 0.7 reserved); `clip-b16-openai-text` 3000x4000 (0.7 GiB peak allocated, 0.7 reserved); `clip-l14-openai-text` 3000x4000 (1.2 GiB peak allocated, 1.3 reserved); `siglip2-b16-256-text` 3000x4000 (1.1 GiB peak allocated, 1.2 reserved); `siglip2-l16-256-text` 3000x4000 (2.1 GiB peak allocated, 2.1 reserved)
-- no kernels: Not ported: a plain ViT image tower and a 77 / 64 token text tower, both short and launch-bound.
 - `clip-b32-openai-text` 480x640, first call: portable + torch.compile 9 s (cold Inductor cache), TensorRT fp16 19 s (ONNX + engine).
 - `clip-b16-openai-text` 480x640, first call: portable + torch.compile 9 s (cold Inductor cache), TensorRT fp16 20 s (ONNX + engine).
 - `clip-l14-openai-text` 480x640, first call: portable + torch.compile 13 s (cold Inductor cache), TensorRT fp16 33 s (ONNX + engine).
@@ -158,16 +157,16 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `clip-b32-openai-text` | no kernels backend | - | - |
-| `clip-b16-openai-text` | no kernels backend | - | - |
-| `clip-l14-openai-text` | no kernels backend | - | - |
-| `siglip2-b16-256-text` | no kernels backend | - | - |
-| `siglip2-l16-256-text` | no kernels backend | - | - |
+| `clip-b32-openai-text` | not measured | - | - |
+| `clip-b16-openai-text` | not measured | - | - |
+| `clip-l14-openai-text` | not measured | - | - |
+| `siglip2-b16-256-text` | not measured | - | - |
+| `siglip2-l16-256-text` | not measured | - | - |
 
 ### Limitations
 
 - Requires the optional transformers library (the networks are its `CLIPModel` / `SiglipModel`) and, for SigLIP 2, its `tokenizers` dependency.
-- Portable backend only (no custom kernels; an Apple MLX port of both towers, fp32 and fp16, `device="mlx"`): the image tower is a plain ViT and the text tower is a short sequence (77 / 64 tokens).
+- The kernels backend (CUDA, fp16) speeds up the image tower only (fused fp16-accumulate GEMMs, a CUDA graph per batch size); `encode_text` runs the portable text tower. An Apple MLX port of both towers runs with `device="mlx"` (fp32, fp16).
 - Text is truncated to the context (CLIP 77 tokens, SigLIP 2 64 tokens, the end token kept); SigLIP 2 lower-cases its text as the original tokenizer does. CLIP prompts are expected to be clean Unicode (the ftfy repair of the original tokenizer is left out).
 - The SigLIP 2 checkpoints are the fixed-resolution 256 px models (`model_type: siglip`); the NaFlex variants are not included. SigLIP 2 scores are independent per label (sigmoid with the checkpoint's scale and bias), CLIP scores are a softmax over the labels given.
 - The original in the parity checks and benchmarks is the Hugging Face transformers 5.19.0 port with the authors' weights (openai/clip-vit-*, google/siglip2-*-patch16-256); the authors' openai/CLIP and big_vision code was not run.
@@ -185,10 +184,10 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `lvface-t` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.64<br>8.65<br>3.93<br>no kernels<br>2.05<br>0.371 | 129 / 140<br>146 / 160<br>73 / 100<br>no kernels<br>105 / 120<br>140 / 164 |
-| `lvface-s` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.76<br>9.18<br>4.05<br>no kernels<br>2.22<br>0.756 | 400 / 406<br>472 / 486<br>182 / 210<br>no kernels<br>214 / 230<br>344 / 368 |
-| `lvface-b` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.1<br>17.4<br>6.47<br>no kernels<br>3.79<br>1.24 | 617 / 624<br>688 / 704<br>254 / 276<br>no kernels<br>286 / 296<br>480 / 498 |
-| `lvface-l` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.4<br>18.2<br>6.89<br>no kernels<br>4.28<br>2.00 | 1339 / 1350<br>1500 / 1510<br>526 / 546<br>no kernels<br>558 / 566<br>1043 / 1058 |
+| `lvface-t` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.64<br>8.65<br>3.93<br>–<br>2.05<br>0.371 | 129 / 140<br>146 / 160<br>73 / 100<br>–<br>105 / 120<br>140 / 164 |
+| `lvface-s` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.76<br>9.18<br>4.05<br>–<br>2.22<br>0.756 | 400 / 406<br>472 / 486<br>182 / 210<br>–<br>214 / 230<br>344 / 368 |
+| `lvface-b` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.1<br>17.4<br>6.47<br>–<br>3.79<br>1.24 | 617 / 624<br>688 / 704<br>254 / 276<br>–<br>286 / 296<br>480 / 498 |
+| `lvface-l` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.4<br>18.2<br>6.89<br>–<br>4.28<br>2.00 | 1339 / 1350<br>1500 / 1510<br>526 / 546<br>–<br>558 / 566<br>1043 / 1058 |
 
 <details><summary>Details</summary>
 
@@ -197,12 +196,11 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 - Weights licence: LicenseRef-noncommercial
 - Licence evidence: https://huggingface.co/bytedance-research/LVFace/blob/b12702ab1f5c721748e054a66dc90e1edd1f0724/README.md (metadata: license mit; License section: 'the models downloaded from our repo follow the above license policy (which is for non-commercial research purposes only)') ; https://github.com/deepinsight/insightface/blob/master/recognition/partial_fc/README.md (Glint360K licence)
 - Training data: Glint360K (InsightFace: 17.1 M face images of 360k identities) (Trained on Glint360K (model table of the HF README); the dataset and the models trained on it are non-commercial research only (InsightFace).)
-- Kernel libraries: none (Not ported: a 12 x 12 token ViT whose portable fp16 path is launch-bound at well under a millisecond per batch.)
+- Kernel libraries: `fvm_conv`
 - Variants: `lvface-t`, `lvface-s`, `lvface-b`, `lvface-l`
 - Outputs: descriptor
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `lvface-t` 3000x4000 (0.5 GiB peak allocated, 0.5 reserved); `lvface-s` 3000x4000 (0.6 GiB peak allocated, 0.6 reserved); `lvface-b` 3000x4000 (0.6 GiB peak allocated, 0.7 reserved); `lvface-l` 3000x4000 (0.9 GiB peak allocated, 0.9 reserved)
-- no kernels: Not ported: a 12 x 12 token ViT whose portable fp16 path is launch-bound at well under a millisecond per batch.
 - `lvface-t` 480x640, first call: portable + torch.compile 7 s (cold Inductor cache), TensorRT fp16 14 s (ONNX + engine).
 - `lvface-s` 480x640, first call: portable + torch.compile 7 s (cold Inductor cache), TensorRT fp16 15 s (ONNX + engine).
 - `lvface-b` 480x640, first call: portable + torch.compile 10 s (cold Inductor cache), TensorRT fp16 20 s (ONNX + engine).
@@ -240,16 +238,16 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `lvface-t` | no kernels backend | - | - |
-| `lvface-s` | no kernels backend | - | - |
-| `lvface-b` | no kernels backend | - | - |
-| `lvface-l` | no kernels backend | - | - |
+| `lvface-t` | not measured | - | - |
+| `lvface-s` | not measured | - | - |
+| `lvface-b` | not measured | - | - |
+| `lvface-l` | not measured | - | - |
 
 ### Limitations
 
 - Face crops only: the network expects a face aligned to the standard 112 x 112 five-point template (as insightface's `norm_crop`); whole photos or unaligned crops give unreliable descriptors. Detection and alignment are not part of the model.
 - Weights are for non-commercial research use: the model card says MIT, but its README states the models are for non-commercial research only, and Glint360K itself (and models trained on it) is non-commercial research data per InsightFace. Listed as non-commercial (`LicenseRef-noncommercial`).
-- Portable backend (plain PyTorch, and a hand-written MLX network on Apple silicon), no custom kernels; the model is small (12 x 12 tokens), a face costs well under a millisecond.
+- The kernels backend (CUDA, fp16) accumulates the token GEMMs in fp16 and replays the network from a CUDA graph per batch size, captured on its second call; the first call of a new batch size runs eagerly.
 
 </details>
 
@@ -326,16 +324,16 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | model | modes | code licence | weights licence | training data | commercial | outputs |
 |---|---|---|---|---|---|---|
 | [`boq-dinov2`](#boq) | portable, kernels | MIT | MIT | lvd-142m, gsv-cities | yes | descriptor |
-| [`clip-b16-openai-text`](#image_text) | portable | Apache-2.0 | MIT | unstated | yes | descriptor |
-| [`clip-b32-openai-text`](#image_text) | portable | Apache-2.0 | MIT | unstated | yes | descriptor |
-| [`clip-l14-openai-text`](#image_text) | portable | Apache-2.0 | MIT | unstated | yes | descriptor |
-| [`lvface-b`](#lvface) | portable | MIT | LicenseRef-noncommercial | glint360k | **no** (weights: LicenseRef-noncommercial) | descriptor |
-| [`lvface-l`](#lvface) | portable | MIT | LicenseRef-noncommercial | glint360k | **no** (weights: LicenseRef-noncommercial) | descriptor |
-| [`lvface-s`](#lvface) | portable | MIT | LicenseRef-noncommercial | glint360k | **no** (weights: LicenseRef-noncommercial) | descriptor |
-| [`lvface-t`](#lvface) | portable | MIT | LicenseRef-noncommercial | glint360k | **no** (weights: LicenseRef-noncommercial) | descriptor |
+| [`clip-b16-openai-text`](#image_text) | portable, kernels | Apache-2.0 | MIT | unstated | yes | descriptor |
+| [`clip-b32-openai-text`](#image_text) | portable, kernels | Apache-2.0 | MIT | unstated | yes | descriptor |
+| [`clip-l14-openai-text`](#image_text) | portable, kernels | Apache-2.0 | MIT | unstated | yes | descriptor |
+| [`lvface-b`](#lvface) | portable, kernels | MIT | LicenseRef-noncommercial | glint360k | **no** (weights: LicenseRef-noncommercial) | descriptor |
+| [`lvface-l`](#lvface) | portable, kernels | MIT | LicenseRef-noncommercial | glint360k | **no** (weights: LicenseRef-noncommercial) | descriptor |
+| [`lvface-s`](#lvface) | portable, kernels | MIT | LicenseRef-noncommercial | glint360k | **no** (weights: LicenseRef-noncommercial) | descriptor |
+| [`lvface-t`](#lvface) | portable, kernels | MIT | LicenseRef-noncommercial | glint360k | **no** (weights: LicenseRef-noncommercial) | descriptor |
 | [`megaloc`](#megaloc) | portable, kernels | MIT | MIT | lvd-142m, gsv-cities, msls, megascenes, scannet, sf-xl | yes | descriptor |
-| [`siglip2-b16-256-text`](#image_text) | portable | Apache-2.0 | Apache-2.0 | webli | yes | descriptor |
-| [`siglip2-l16-256-text`](#image_text) | portable | Apache-2.0 | Apache-2.0 | webli | yes | descriptor |
+| [`siglip2-b16-256-text`](#image_text) | portable, kernels | Apache-2.0 | Apache-2.0 | webli | yes | descriptor |
+| [`siglip2-l16-256-text`](#image_text) | portable, kernels | Apache-2.0 | Apache-2.0 | webli | yes | descriptor |
 
 </details>
 

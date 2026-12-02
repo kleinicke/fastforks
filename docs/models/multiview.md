@@ -8,7 +8,7 @@ Input: several images of one scene (posed and calibrated for multi-view stereo, 
 
 Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses each model's own benchmark input (see Benchmarks): kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak.
 
-Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md); [across devices](../benchmarks.md#other-devices).
+Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md); [across devices](../benchmarks.md#other-devices).
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
@@ -22,7 +22,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`pi3`](#pi3) | no | 560, 1.9x | 2296, 0.38x |
 | [`resplat-base-re10k`](#resplat) | no | 1169, 2.2x | 5546, 0.44x |
 | [`resplat-small-dl3dv`](#resplat) | yes | 313, 1.6x | 1208, 0.22x |
-| [`triposr`](#triposr) | yes | no kernels | no kernels |
+| [`triposr`](#triposr) | yes | – | – |
 | [`vggt-1b`](#vggt) | no | 446, 2.2x | 3734, 0.51x |
 | [`vggt-omega-1b-512`](#vggt_omega) | no | 468, 1.9x | 3330, 0.56x |
 
@@ -589,7 +589,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `triposr` | TripoSR example chair (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1628<br>358<br>no kernels<br>279<br>43.1 | 2557 / 3230<br>1656 / 1906<br>no kernels<br>1768 / 1844<br>1810 / 1834 |
+| `triposr` | TripoSR example chair (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1628<br>358<br>–<br>279<br>43.1 | 2557 / 3230<br>1656 / 1906<br>–<br>1768 / 1844<br>1810 / 1834 |
 
 <details><summary>Details</summary>
 
@@ -599,12 +599,11 @@ Commercial use: yes.
 - Licence evidence: https://github.com/VAST-AI-Research/TripoSR/blob/107cefdc244c39106fa830359024f6a2f1c78871/LICENSE and https://huggingface.co/stabilityai/TripoSR/blob/5b521936b01fbe1890f6f9baed0254ab6351c04a/README.md (license: mit)
 - Training data: Objaverse (Deitke et al. 2023): ~800K 3D objects from Sketchfab, rendered views (Per the report (arXiv 2403.02151): a curated subset of Objaverse rendered with varied lighting; the encoder is initialised from DINO ViT-B/16.)
 - Options: `resolution` = 256 (16 to 1024), `threshold` = 25.0 (>= 0.0)
-- Kernel libraries: none (No shared kernel fits: the cost is the 10-layer, 64-wide NeRF decoder MLP on the resolution^3 grid, memory-bound plain GEMMs (a fused grid-MLP kernel is the open speed-up).)
+- Kernel libraries: `triposr_ops`
 - Variants: `triposr`
 - Outputs: mesh, triplane (in `extras`); kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `triposr` 3000x4000 (1.8 GiB peak allocated, 2.0 reserved)
-- no kernels: No shared kernel fits: the cost is the 10-layer, 64-wide NeRF decoder MLP on the resolution^3 grid, memory-bound plain GEMMs (a fused grid-MLP kernel is the open speed-up).
 - `triposr` 512x512, first call: portable + torch.compile 47 s (cold Inductor cache), TensorRT fp16 74 s (ONNX + engine).
 - `triposr` original 512x512: VAST-AI-Research/TripoSR at 107cefdc TSR (run.py default fp32, chunk 8192) + extract_mesh; marching cubes on the CPU (scikit-image in place of torchmcubes, 0.22 s at 256, 1.75 s at 512)
 - `triposr` load / first call: original 11.06 s / 3.25 s (512x512), portable 2.792 s / 1.053 s (512x512)
@@ -616,14 +615,14 @@ CPU, float32: max |diff| <= 0.05 vs the original. GPU, float16 (the default), po
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `triposr` | no kernels backend | - | - |
+| `triposr` | not measured | - | - |
 
 ### Limitations
 
 - One object per call, one view: the input should show a single object centred on a plain background (`multiview.object_view`); clutter or a full scene gives poor shapes. No depth maps or cameras are returned.
 - The mesh is in TripoSR's normalised object frame (inside a cube of half-side 0.87) at an unknown scale; it is not aligned to any camera.
 - Background removal is not part of the model: pass an RGBA image or a matting alpha to `multiview.object_view` (upstream uses rembg).
-- Portable backend only (PyTorch, and Apple MLX written by hand: float32 or float16); the time goes into the NeRF decoder MLP on the resolution^3 grid (exact, factorised per plane, but memory-bound), so `resolution=512` costs about 6x `256`. The marching cubes run in PyTorch on the CPU on Apple MLX.
+- Portable: the time goes into the NeRF decoder MLP on the resolution^3 grid (memory-bound GEMMs), so `resolution=512` costs about 6x `256`; `kernels` (CUDA) fuses that MLP into one tensor-core kernel (RTX 5060 Ti: 372 -> 114 ms at 256). Apple MLX runs the marching cubes in PyTorch on the CPU.
 
 </details>
 
@@ -759,7 +758,7 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`pi3`](#pi3) | portable, kernels | BSD-3-Clause | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | depth, confidence, world_points, cam_to_world |
 | [`resplat-base-re10k`](#resplat) | portable, kernels | MIT | CC-BY-NC-4.0 | realestate10k | **no** (weights: CC-BY-NC-4.0) | depth, confidence, gaussians |
 | [`resplat-small-dl3dv`](#resplat) | portable, kernels | MIT | MIT | dl3dv | yes | depth, confidence, gaussians |
-| [`triposr`](#triposr) | portable | MIT | MIT | objaverse | yes | mesh, triplane |
+| [`triposr`](#triposr) | portable, kernels | MIT | MIT | objaverse | yes | mesh, triplane |
 | [`vggt-1b`](#vggt) | portable, kernels | LicenseRef-VGGT | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | depth, confidence, world_points, intrinsics, cam_to_world, points_confidence |
 | [`vggt-omega-1b-512`](#vggt_omega) | portable, kernels | LicenseRef-FAIR-Noncommercial-Research | LicenseRef-FAIR-Noncommercial-Research | unstated | **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommercial); weights: LicenseRef-FAIR-Noncommercial-Research) | depth, confidence, intrinsics, cam_to_world |
 

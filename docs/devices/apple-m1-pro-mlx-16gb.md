@@ -4,14 +4,14 @@
 
 | | |
 |---|---|
-| device | Apple M1 Pro 16 GB (MLX) |
+| device | Apple M1 Pro 16 GB (MLX, fp16) |
 | backend | mlx |
 | memory | 16 GB unified |
 | hardware | 16-core GPU; the families with an MLX port (device="mlx") |
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
-| measured | 2026-11-19 to 2026-11-30 |
-| rows | 1764 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| measured | 2026-11-19 to 2026-12-02 |
+| rows | 1767 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -27,13 +27,13 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`aanet-sceneflow`](../models/stereo.md#aanet) | 692 | 492 | – | – | – | 1362 | – |
 | [`bridgedepth-rvc-pretrain`](../models/stereo.md#bridgedepth) | 4293 | 3274 | unsupported | – | – | 2565 | – |
 | [`bridgedepth-sf`](../models/stereo.md#bridgedepth) | 4634 | 3416 | – | – | – | 2654 | – |
-| [`c-fast-foundationstereo`](../models/stereo.md#c_foundationstereo) | 3743 | 2678 | – | – | – | 2934 | – |
+| [`c-fast-foundationstereo`](../models/stereo.md#c_foundationstereo) | 3418 | 2503 | unsupported | – | – | 2190 | – |
 | [`c-foundationstereo-s`](../models/stereo.md#c_foundationstereo) | 25387 | 16385 | – | – | – | 4151 | – |
 | [`cas-gwcnet-c-sceneflow`](../models/stereo.md#cas_gwcnet) | 4902 | 2459 | – | – | – | 4587 | – |
-| [`cas-gwcnet-gc-sceneflow`](../models/stereo.md#cas_gwcnet) | 5559 | 3039 | unsupported | – | – | 7831 | – |
+| [`cas-gwcnet-gc-sceneflow`](../models/stereo.md#cas_gwcnet) | 4789 | 2611 | unsupported | – | – | 5401 | – |
 | [`cfnet-sceneflow`](../models/stereo.md#cfnet) | 2960 | 2104 | unsupported | – | – | 3950 | – |
 | [`crestereo-eth3d`](../models/stereo.md#crestereo) | 6118 | 4297 | 5212 | 3558 | 1.2x | 1557 | 1863 |
-| [`defom-stereo-vitl-sceneflow`](../models/stereo.md#defom_stereo) | 14447 | 9589 | – | – | – | 3274 | – |
+| [`defom-stereo-vitl-sceneflow`](../models/stereo.md#defom_stereo) | 14958 | 7917 | unsupported | – | – | 3644 | – |
 | [`dlnr-middlebury`](../models/stereo.md#dlnr) | 2234 | 1711 | unsupported | – | – | 2841 | – |
 | [`dlnr-sceneflow`](../models/stereo.md#dlnr) | 2276 | 1662 | unsupported | – | – | 2844 | – |
 | [`fast-acvnet-generalization`](../models/stereo.md#fast_acvnet) | 383 | 334 | unsupported | – | – | 1202 | – |
@@ -44,7 +44,7 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`fast-acvnet-plus-kitti15`](../models/stereo.md#fast_acvnet) | 456 | 408 | unsupported | – | – | 1400 | – |
 | [`fast-acvnet-plus-sceneflow`](../models/stereo.md#fast_acvnet) | 455 | 408 | unsupported | – | – | 1395 | – |
 | [`fast-acvnet-sceneflow`](../models/stereo.md#fast_acvnet) | 382 | 338 | unsupported | – | – | 1217 | – |
-| [`fast-foundationstereo`](../models/stereo.md#c_foundationstereo) | 3669 | 2832 | unsupported | – | – | 3180 | – |
+| [`fast-foundationstereo`](../models/stereo.md#c_foundationstereo) | 3526 | 2510 | unsupported | – | – | 2202 | – |
 | [`foundationstereo-vit-l`](../models/stereo.md#foundationstereo) | 29074 | 19482 | – | – | – | 5269 | – |
 | [`foundationstereo-vit-s`](../models/stereo.md#foundationstereo) | 22851 | 15074 | – | 17814 | 0.8x | 4151 | 4613 |
 | [`great-igev-eth3d`](../models/stereo.md#great_igev) | 7350 | 5732 | unsupported | – | – | 2890 | – |
@@ -53,8 +53,8 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`great-igev-sceneflow`](../models/stereo.md#great_igev) | 7503 | 5741 | – | – | – | 2865 | – |
 | [`gwcnet-g-sceneflow`](../models/stereo.md#gwcnet) | 2777 | 1769 | – | – | – | 2965 | – |
 | [`gwcnet-gc-sceneflow`](../models/stereo.md#gwcnet) | 3083 | 1991 | unsupported | – | – | 3015 | – |
-| [`hitnet-eth3d`](../models/stereo.md#hitnet) | 335 | 256 | unsupported | – | – | 1158 | – |
-| [`hitnet-middlebury-d400`](../models/stereo.md#hitnet) | 817 | 624 | unsupported | – | – | 1628 | – |
+| [`hitnet-eth3d`](../models/stereo.md#hitnet) | 261 | 144 | unsupported | – | – | 1216 | – |
+| [`hitnet-middlebury-d400`](../models/stereo.md#hitnet) | 729 | 407 | unsupported | – | – | 1822 | – |
 | [`igev-plusplus-eth3d`](../models/stereo.md#igev_plusplus) | 7874 | 5853 | 7868 | 5726 | 1.0x | 2953 | 2959 |
 | [`igev-plusplus-kitti12`](../models/stereo.md#igev_plusplus) | 7956 | 5685 | 7821 | 5705 | 1.0x | 3016 | 2963 |
 | [`igev-plusplus-kitti15`](../models/stereo.md#igev_plusplus) | 7788 | 5768 | 7862 | 5701 | 1.0x | 2962 | 2962 |
@@ -75,7 +75,7 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`monster-plusplus-mix-all`](../models/stereo.md#monster_plusplus) | 12378 | 8843 | unsupported | – | – | 4420 | – |
 | [`monster-sceneflow`](../models/stereo.md#monster) | 11550 | 8467 | unsupported | – | – | 4123 | – |
 | [`nmrf-sceneflow`](../models/stereo.md#nmrf) | 1549 | 1220 | unsupported | – | – | 1862 | – |
-| [`psmnet-sceneflow`](../models/stereo.md#psmnet) | 3042 | 2111 | unsupported | – | – | 2602 | – |
+| [`psmnet-sceneflow`](../models/stereo.md#psmnet) | 2810 | 1889 | unsupported | – | – | 3735 | – |
 | [`raft-stereo-eth3d`](../models/stereo.md#raft_stereo) | 5141 | 3193 | 4194 | 2361 | 1.4x | 2719 | 3875 |
 | [`raft-stereo-middlebury`](../models/stereo.md#raft_stereo) | 5151 | 3214 | 4193 | 2370 | 1.4x | 2746 | 3898 |
 | [`raft-stereo-sceneflow`](../models/stereo.md#raft_stereo) | 5151 | 3169 | 4162 | 2361 | 1.3x | 2741 | 3874 |
@@ -108,9 +108,9 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | portable bf16 | kernels fp32 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, process footprint, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|---|---|
-| [`any2full-b`](../models/depth.md#any2full) | 301 | 240 | – | – | – | – | 1081 | – |
-| [`any2full-l`](../models/depth.md#any2full) | 772 | 609 | – | – | – | – | 2035 | – |
-| [`any2full-s`](../models/depth.md#any2full) | 123 | 99.9 | – | unsupported | – | – | 749 | – |
+| [`any2full-b`](../models/depth.md#any2full) | 343 | 261 | – | – | – | – | 1031 | – |
+| [`any2full-l`](../models/depth.md#any2full) | 921 | 673 | – | – | – | – | 1814 | – |
+| [`any2full-s`](../models/depth.md#any2full) | 144 | 116 | – | unsupported | – | – | 686 | – |
 | [`da3-giant-1.1`](../models/depth.md#depth_anything_3) | 751 | 606 | – | unsupported | – | – | 3231 | – |
 | [`da3-large-1.1`](../models/depth.md#depth_anything_3) | 273 | 226 | – | unsupported | – | – | 1594 | – |
 | [`da3metric-large`](../models/depth.md#depth_anything_3) | 275 | 227 | – | unsupported | – | – | 1561 | – |
@@ -130,8 +130,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`distill-any-depth-b`](../models/depth.md#depth_anything_v2) | 231 | 184 | – | 216 | 170 | 1.1x | 1027 | 1020 |
 | [`distill-any-depth-l`](../models/depth.md#depth_anything_v2) | 685 | 529 | – | 640 | 544 | 1.0x | 1847 | 1769 |
 | [`distill-any-depth-s`](../models/depth.md#depth_anything_v2) | 94.2 | 74.5 | – | 85.2 | 66.9 | 1.1x | 728 | 698 |
-| [`lingbot-depth`](../models/depth.md#lingbot_depth) | 3305 | 2508 | – | unsupported | – | – | 1865 | – |
-| [`lingbot-depth-dc`](../models/depth.md#lingbot_depth) | 3309 | 2508 | – | – | – | – | 1859 | – |
+| [`lingbot-depth`](../models/depth.md#lingbot_depth) | 3318 | 2508 | – | unsupported | – | – | 1856 | – |
+| [`lingbot-depth-dc`](../models/depth.md#lingbot_depth) | 3318 | 2508 | – | – | – | – | 1857 | – |
 | [`lotus-normal-d-v1-1`](../models/depth.md#lotus) | 2462 | 1360 | – | unsupported | – | – | 3910 | – |
 | [`lotus-normal-g-v1-1`](../models/depth.md#lotus) | 2429 | 1322 | – | – | – | – | 3924 | – |
 | [`marigold-depth-v1-1`](../models/depth.md#marigold) | 4268 | 2460 | – | unsupported | – | – | 3944 | – |
@@ -143,11 +143,11 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`moge-2-vitl-normal`](../models/depth.md#moge) | 1339 | 1036 | – | unsupported | – | – | 1950 | – |
 | [`moge-2-vits-normal`](../models/depth.md#moge) | 372 | 282 | – | unsupported | – | – | 1250 | – |
 | [`moge-3-vitl`](../models/depth.md#moge) | 2879 | 2543 | – | unsupported | – | – | 2566 | – |
-| [`omni-dc`](../models/depth.md#omni_dc) | 2584 | 1986 | – | unsupported | – | – | 3474 | – |
+| [`omni-dc`](../models/depth.md#omni_dc) | 2517 | 1942 | – | unsupported | – | – | 3480 | – |
 | [`pointdit-b-512`](../models/depth.md#pointdit) | 309 | 264 | – | – | – | – | 954 | – |
 | [`pointdit-l-512`](../models/depth.md#pointdit) | 954 | 794 | – | – | – | – | 2144 | – |
 | [`prompt-depth-anything-l`](../models/depth.md#prompt_depth_anything) | 1342 | 1006 | – | unsupported | – | – | 2353 | – |
-| [`prompt-depth-anything-s`](../models/depth.md#prompt_depth_anything) | 196 | 151 | – | unsupported | – | – | 847 | – |
+| [`prompt-depth-anything-s`](../models/depth.md#prompt_depth_anything) | 190 | 147 | – | unsupported | – | – | 852 | – |
 | [`stablenormal-turbo`](../models/depth.md#stablenormal) | 2696 | 1453 | – | unsupported | – | – | 4443 | – |
 | [`unidepth-v2-vitl14`](../models/depth.md#unidepth_v2) | 1242 | 947 | – | – | – | – | 1695 | – |
 | [`unik3d-vitl`](../models/depth.md#unik3d) | 1266 | 935 | – | unsupported | – | – | 1948 | – |
@@ -253,7 +253,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`tiny_vit_11m_224.dist_in22k_ft_in1k`](../models/classification.md#tinyvit) | 5.44 | 5.02 | 5.78 | 5.32 | 0.9x | 403 | 407 |
 | [`tiny_vit_21m_224.dist_in22k_ft_in1k`](../models/classification.md#tinyvit) | 7.86 | 7.13 | 8.29 | 7.41 | 1.0x | 450 | 459 |
 | [`tiny_vit_5m_224.dist_in22k_ft_in1k`](../models/classification.md#tinyvit) | 4.68 | 4.24 | 6.97 | 5.31 | 0.8x | 369 | 374 |
-| [`vgg16.tv_in1k`](../models/classification.md#vgg) | 17.4 | 13.9 | unsupported | – | – | 2003 | – |
+| [`vgg16.tv_in1k`](../models/classification.md#vgg) | 12.7 | 9.81 | unsupported | – | – | 932 | – |
 | [`vit_base_patch16_224.augreg2_in21k_ft_in1k`](../models/classification.md#vit) | 16.7 | 14.6 | unsupported | – | – | 400 | – |
 | [`vit_so400m_patch14_siglip_378.webli_ft_in1k`](../models/classification.md#siglip) | 215 | 183 | unsupported | – | – | 1108 | – |
 
@@ -351,7 +351,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`isnet`](../models/matting.md#isnet) | 156 | 118 | 153 | 106 | 1.1x | 1005 | 1118 |
 | [`isnet-general-use`](../models/matting.md#isnet) | 153 | 129 | 167 | 96.8 | 1.3x | 1016 | 1168 |
 | [`matanyone`](../models/matting.md#matanyone) | 4163 | 3233 | unsupported | – | – | 1470 | – |
-| [`rmbg-2.0`](../models/matting.md#birefnet) | 975 | 899 | unsupported | – | – | 1667 | – |
+| [`rmbg-2.0`](../models/matting.md#birefnet) | 1006 | 871 | unsupported | – | – | 1644 | – |
 | [`u2net`](../models/matting.md#u2net) | 69.6 | 57.8 | unsupported | – | – | 723 | – |
 | [`u2net-human-seg`](../models/matting.md#u2net) | 68.8 | 59.3 | unsupported | – | – | 709 | – |
 | [`u2netp`](../models/matting.md#u2net) | 33.2 | 27.9 | unsupported | – | – | 504 | – |
@@ -374,10 +374,10 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, process footprint, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|---|
-| [`hed`](../models/edges.md#hed) | 119 | 75.5 | unsupported | – | – | 1023 | – |
+| [`hed`](../models/edges.md#hed) | 127 | 77.2 | unsupported | – | – | 936 | – |
 | [`lineart-anime`](../models/edges.md#lineart_anime) | 76.3 | 60.0 | unsupported | – | – | 917 | – |
 | [`mlsd`](../models/edges.md#mlsd) | 66.2 | 43.1 | unsupported | – | – | 910 | – |
-| [`pidinet`](../models/edges.md#pidinet) | 128 | 90.7 | 136 | 89.1 | 1.0x | 805 | 1068 |
+| [`pidinet`](../models/edges.md#pidinet) | 129 | 88.0 | 136 | 89.1 | 1.0x | 821 | 1068 |
 | [`teed`](../models/edges.md#teed) | 19.5 | 16.6 | 23.8 | 16.6 | 1.0x | 534 | 535 |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
@@ -389,15 +389,15 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|---|
 | [`clipseg`](../models/promptable_segmentation.md#clipseg) | 33.7 | 33.5 | – | 626 |
-| [`efficientvit-sam-l0`](../models/promptable_segmentation.md#efficientvit_sam) | 59.8 | – | unsupported | 893 |
-| [`efficientvit-sam-l1`](../models/promptable_segmentation.md#efficientvit_sam) | 68.7 | – | unsupported | 1090 |
-| [`efficientvit-sam-l2`](../models/promptable_segmentation.md#efficientvit_sam) | 83.0 | – | unsupported | 1247 |
-| [`efficientvit-sam-xl0`](../models/promptable_segmentation.md#efficientvit_sam) | 219 | – | unsupported | 2075 |
-| [`efficientvit-sam-xl1`](../models/promptable_segmentation.md#efficientvit_sam) | 380 | – | unsupported | 2983 |
+| [`efficientvit-sam-l0`](../models/promptable_segmentation.md#efficientvit_sam) | 46.9 | – | unsupported | 939 |
+| [`efficientvit-sam-l1`](../models/promptable_segmentation.md#efficientvit_sam) | 57.3 | – | unsupported | 1066 |
+| [`efficientvit-sam-l2`](../models/promptable_segmentation.md#efficientvit_sam) | 66.1 | – | unsupported | 1244 |
+| [`efficientvit-sam-xl0`](../models/promptable_segmentation.md#efficientvit_sam) | 107 | – | unsupported | 2464 |
+| [`efficientvit-sam-xl1`](../models/promptable_segmentation.md#efficientvit_sam) | 182 | – | unsupported | 3003 |
 | [`insid3-vitl16`](../models/promptable_segmentation.md#insid3) | 3000 | 2354 | – | 1743 |
 | [`mobile-sam`](../models/promptable_segmentation.md#mobile_sam) | 71.7 | 54.8 | unsupported | 699 |
 | [`sam-hq-vit-b`](../models/promptable_segmentation.md#sam_hq) | 456 | 358 | – | 948 |
-| [`sam-hq-vit-h`](../models/promptable_segmentation.md#sam_hq) | 2056 | 1623 | unsupported | 2153 |
+| [`sam-hq-vit-h`](../models/promptable_segmentation.md#sam_hq) | 2147 | 1677 | unsupported | 2186 |
 | [`sam-hq-vit-l`](../models/promptable_segmentation.md#sam_hq) | 1087 | 888 | – | 1465 |
 | [`sam-vit-b`](../models/promptable_segmentation.md#sam) | 448 | 343 | – | 902 |
 | [`sam-vit-h`](../models/promptable_segmentation.md#sam) | 2055 | 1611 | unsupported | 2111 |
@@ -416,11 +416,11 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, process footprint, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|---|
-| [`deim-l-coco`](../models/detection.md#dfine) | 73.6 | 59.7 | – | – | – | 872 | – |
-| [`deim-m-coco`](../models/detection.md#dfine) | 58.4 | 46.9 | – | – | – | 809 | – |
-| [`deim-n-coco`](../models/detection.md#dfine) | 25.7 | 21.7 | unsupported | – | – | 575 | – |
-| [`deim-s-coco`](../models/detection.md#dfine) | 35.8 | 30.8 | – | – | – | 674 | – |
-| [`deim-x-coco`](../models/detection.md#dfine) | 120 | 94.8 | – | – | – | 1117 | – |
+| [`deim-l-coco`](../models/detection.md#dfine) | 55.7 | 49.3 | – | – | – | 797 | – |
+| [`deim-m-coco`](../models/detection.md#dfine) | 40.4 | 35.0 | – | – | – | 649 | – |
+| [`deim-n-coco`](../models/detection.md#dfine) | 18.5 | 16.8 | unsupported | – | – | 413 | – |
+| [`deim-s-coco`](../models/detection.md#dfine) | 26.3 | 24.5 | – | – | – | 517 | – |
+| [`deim-x-coco`](../models/detection.md#dfine) | 90.8 | 77.7 | – | – | – | 1204 | – |
 | [`detr-r101-coco`](../models/detection.md#detr) | 148 | 120 | – | – | – | 994 | – |
 | [`detr-r50-coco`](../models/detection.md#detr) | 102 | 79.8 | unsupported | – | – | 954 | – |
 | [`dfine-l-coco`](../models/detection.md#dfine) | 63.8 | 52.2 | unsupported | – | – | 785 | – |
@@ -437,8 +437,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`lw-detr-tiny-coco`](../models/detection.md#lwdetr) | 22.8 | 20.0 | unsupported | – | – | 590 | – |
 | [`lw-detr-xlarge-coco`](../models/detection.md#lwdetr) | 111 | 105 | unsupported | – | – | 1440 | – |
 | [`mask-rcnn-r50-fpn-3x-coco`](../models/detection.md#rcnn) | 166 | 147 | unsupported | – | – | 1135 | – |
-| [`mm-grounding-dino-base`](../models/detection.md#grounding_dino) | 1254 | 916 | – | – | – | 1719 | – |
-| [`mm-grounding-dino-tiny`](../models/detection.md#grounding_dino) | 935 | 766 | – | – | – | 1507 | – |
+| [`mm-grounding-dino-base`](../models/detection.md#grounding_dino) | 705 | 595 | – | – | – | 1671 | – |
+| [`mm-grounding-dino-tiny`](../models/detection.md#grounding_dino) | 475 | 385 | – | – | – | 1507 | – |
 | [`owlv2-b16`](../models/detection.md#owlv2) | 374 | 291 | unsupported | – | – | 885 | – |
 | [`owlv2-l14`](../models/detection.md#owlv2) | 1879 | 1428 | unsupported | – | – | 1463 | – |
 | [`rf-detr-l-coco`](../models/detection.md#rfdetr) | 56.5 | 48.1 | unsupported | – | – | 690 | – |
@@ -478,7 +478,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|
 | [`parseq`](../models/ocr.md#parseq) | 11.2 | 10.2 | 286 |
-| [`parseq-tiny`](../models/ocr.md#parseq) | 8.74 | 7.67 | 237 |
+| [`parseq-tiny`](../models/ocr.md#parseq) | 7.91 | 8.13 | 266 |
 
 ### Ocr, synthetic, 1080x1920
 
@@ -507,7 +507,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`hrnet-w32`](../models/pose.md#hrnet) | 118 | 97.0 | unsupported | 691 |
 | [`hrnet-w32-384`](../models/pose.md#hrnet) | 251 | 205 | – | 881 |
 | [`hrnet-w48`](../models/pose.md#hrnet) | 243 | 193 | – | 746 |
-| [`hrnet-w48-384`](../models/pose.md#hrnet) | 488 | 416 | – | 894 |
+| [`hrnet-w48-384`](../models/pose.md#hrnet) | 516 | 365 | – | 1005 |
 | [`retinaface-mobilenet0.25`](../models/pose.md#retinaface) | 22.7 | 15.8 | – | 497 |
 | [`retinaface-resnet50`](../models/pose.md#retinaface) | 173 | 133 | unsupported | 936 |
 | [`rf-detr-keypoint-preview`](../models/pose.md#rfdetr_keypoint) | 76.4 | 65.6 | unsupported | 869 |
@@ -530,20 +530,20 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`rtmpose-s-face6`](../models/pose.md#rtmpose) | 36.1 | 34.2 | – | 709 |
 | [`rtmpose-s-halpe26`](../models/pose.md#rtmpose) | 25.2 | 24.3 | – | 589 |
 | [`rtmpose-t`](../models/pose.md#rtmpose) | 27.7 | 23.1 | unsupported | 521 |
-| [`rtmpose-t-face6`](../models/pose.md#rtmpose) | 33.3 | 31.9 | – | 602 |
+| [`rtmpose-t-face6`](../models/pose.md#rtmpose) | 34.1 | 32.3 | – | 603 |
 | [`rtmpose-t-halpe26`](../models/pose.md#rtmpose) | 24.3 | 23.7 | – | 527 |
 | [`rtmpose-x-halpe26-384`](../models/pose.md#rtmpose) | 283 | 230 | – | 1414 |
 | [`rtmw-l`](../models/pose.md#rtmpose) | 134 | 126 | – | 1258 |
 | [`rtmw-l-384`](../models/pose.md#rtmpose) | 283 | 246 | – | 1343 |
 | [`rtmw-m`](../models/pose.md#rtmpose) | 98.9 | 88.6 | – | 983 |
-| [`rtmw-x`](../models/pose.md#rtmpose) | 235 | 205 | – | 1605 |
-| [`rtmw-x-384`](../models/pose.md#rtmpose) | 531 | 418 | – | 1713 |
+| [`rtmw-x`](../models/pose.md#rtmpose) | 216 | 189 | – | 1531 |
+| [`rtmw-x-384`](../models/pose.md#rtmpose) | 408 | 354 | – | 1149 |
 | [`vitpose-base`](../models/pose.md#vitpose) | 176 | 159 | – | 740 |
 | [`vitpose-base-simple`](../models/pose.md#vitpose) | 170 | 155 | unsupported | 733 |
 | [`vitpose-plus-base`](../models/pose.md#vitpose) | 176 | 160 | – | 749 |
 | [`vitpose-plus-huge`](../models/pose.md#vitpose) | 1017 | 895 | unsupported | 1858 |
 | [`vitpose-plus-large`](../models/pose.md#vitpose) | 510 | 460 | unsupported | 1184 |
-| [`vitpose-plus-small`](../models/pose.md#vitpose) | 85.3 | 74.4 | – | 601 |
+| [`vitpose-plus-small`](../models/pose.md#vitpose) | 98.1 | 84.9 | – | 624 |
 | [`yunet-n`](../models/pose.md#yunet) | 18.8 | 15.6 | unsupported | 579 |
 | [`yunet-s`](../models/pose.md#yunet) | 17.3 | 13.8 | – | 550 |
 
@@ -603,14 +603,14 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`pe-spatial-t16-512`](../models/features.md#perception_encoder) | 4.20 | 4.00 | unsupported | – | – | 343 | – |
 | [`siglip2-b16-256`](../models/features.md#siglip2) | 16.8 | 14.9 | unsupported | – | – | 537 | – |
 | [`siglip2-b16-512`](../models/features.md#siglip2) | 16.8 | 14.5 | unsupported | – | – | 541 | – |
-| [`siglip2-g16-256`](../models/features.md#siglip2) | 185 | 155 | unsupported | – | – | 2677 | – |
-| [`siglip2-g16-384`](../models/features.md#siglip2) | 185 | 155 | unsupported | – | – | 2687 | – |
+| [`siglip2-g16-256`](../models/features.md#siglip2) | 185 | 156 | unsupported | – | – | 2602 | – |
+| [`siglip2-g16-384`](../models/features.md#siglip2) | 189 | 157 | unsupported | – | – | 2603 | – |
 | [`siglip2-l16-256`](../models/features.md#siglip2) | 52.5 | 45.2 | unsupported | – | – | 1000 | – |
 | [`siglip2-l16-512`](../models/features.md#siglip2) | 53.7 | 46.9 | unsupported | – | – | 1024 | – |
-| [`siglip2-so400m14-224`](../models/features.md#siglip2) | 74.0 | 63.9 | unsupported | – | – | 1246 | – |
-| [`siglip2-so400m14-378`](../models/features.md#siglip2) | 74.2 | 64.6 | unsupported | – | – | 1251 | – |
-| [`siglip2-so400m16-256`](../models/features.md#siglip2) | 73.1 | 64.1 | unsupported | – | – | 1266 | – |
-| [`siglip2-so400m16-512`](../models/features.md#siglip2) | 73.3 | 63.9 | unsupported | – | – | 1275 | – |
+| [`siglip2-so400m14-224`](../models/features.md#siglip2) | 74.0 | 64.4 | unsupported | – | – | 1212 | – |
+| [`siglip2-so400m14-378`](../models/features.md#siglip2) | 74.9 | 66.8 | unsupported | – | – | 2531 | – |
+| [`siglip2-so400m16-256`](../models/features.md#siglip2) | 74.8 | 65.4 | unsupported | – | – | 2532 | – |
+| [`siglip2-so400m16-512`](../models/features.md#siglip2) | 76.0 | 64.5 | unsupported | – | – | 1102 | – |
 | [`tipsv2-b14`](../models/features.md#tipsv2) | 20.6 | 18.0 | unsupported | – | – | 433 | – |
 | [`tipsv2-l14`](../models/features.md#tipsv2) | 64.5 | 55.4 | unsupported | – | – | 877 | – |
 
@@ -636,8 +636,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|---|
-| [`anycalib-pinhole`](../models/calibration.md#anycalib) | 309 | 291 | unsupported | 1084 |
-| [`geocalib-pinhole`](../models/calibration.md#geocalib) | 314 | 286 | unsupported | 770 |
+| [`anycalib-pinhole`](../models/calibration.md#anycalib) | 226 | 207 | unsupported | 1132 |
+| [`geocalib-pinhole`](../models/calibration.md#geocalib) | 234 | 200 | unsupported | 670 |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
 
@@ -653,7 +653,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|
-| [`resplat-small-dl3dv`](../models/multiview.md#resplat) | 2155 | 1725 | 1461 |
+| [`resplat-small-dl3dv`](../models/multiview.md#resplat) | 1917 | 1603 | 1441 |
 
 ### Multiview, synthetic, 336x518
 
@@ -713,7 +713,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`memfof`](../models/flow.md#memfof) | 3554 | 2983 | unsupported | 1944 |
 | [`memfof-kitti`](../models/flow.md#memfof) | 18468 | 14923 | unsupported | 3430 |
 | [`memfof-sintel`](../models/flow.md#memfof) | 18650 | 14816 | unsupported | 3430 |
-| [`memfof-spring`](../models/flow.md#memfof) | 3624 | 2983 | unsupported | 1957 |
+| [`memfof-spring`](../models/flow.md#memfof) | 3558 | 2975 | unsupported | 1921 |
 | [`neuflow-v2`](../models/flow.md#neuflow_v2) | 441 | 413 | unsupported | 1900 |
 | [`neuflow-v2-sintel`](../models/flow.md#neuflow_v2) | 448 | 411 | unsupported | 1923 |
 | [`neuflow-v2-things`](../models/flow.md#neuflow_v2) | 441 | 411 | unsupported | 1938 |
@@ -743,7 +743,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, process footprint, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|---|
-| [`aliked-flexglue`](../models/matching.md#flexglue) | 1005 | 877 | unsupported | – | – | 1153 | – |
+| [`aliked-flexglue`](../models/matching.md#flexglue) | 865 | 731 | unsupported | – | – | 1156 | – |
 | [`aliked-lightglue`](../models/matching.md#lightglue) | 101 | 102 | unsupported | – | – | 1105 | – |
 | [`dedode-v2-b`](../models/matching.md#dedode) | 1805 | 1352 | unsupported | – | – | 3081 | – |
 | [`dedode-v2-g`](../models/matching.md#dedode) | 3636 | 2835 | – | – | – | 3972 | – |
@@ -810,23 +810,23 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | model | time (ms): portable fp32 | portable fp16 | portable bf16 | kernels fp32 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, process footprint, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|---|---|
 | [`big-lama`](../models/restoration.md#lama) | 247 | 193 | – | unsupported | – | – | 916 | – |
-| [`codeformer`](../models/restoration.md#codeformer) | 380 | 275 | – | 381 | 224 | 1.2x | 1461 | 1572 |
+| [`codeformer`](../models/restoration.md#codeformer) | 313 | 229 | – | 313 | 180 | 1.3x | 1614 | 1677 |
 | [`dat-2-x4`](../models/restoration.md#dat) | 8587 | 5231 | – | unsupported | – | – | 3643 | – |
 | [`dat-light-x4`](../models/restoration.md#dat) | 1761 | 1031 | – | unsupported | – | – | 2751 | – |
 | [`dat-x4`](../models/restoration.md#dat) | 10244 | 5785 | – | unsupported | – | – | 3572 | – |
 | [`drct-l-x4`](../models/restoration.md#drct) | 12178 | 8199 | – | unsupported | – | – | 2349 | – |
 | [`drct-x4`](../models/restoration.md#drct) | 6303 | 4229 | – | unsupported | – | – | 2306 | – |
-| [`gfpgan-v1.4`](../models/restoration.md#gfpgan) | 165 | 116 | – | unsupported | – | – | 1173 | – |
+| [`gfpgan-v1.4`](../models/restoration.md#gfpgan) | 167 | 113 | – | unsupported | – | – | 1178 | – |
 | [`hat-s-x4`](../models/restoration.md#hat) | 8777 | 6491 | – | unsupported | – | – | 3108 | – |
 | [`hat-x4`](../models/restoration.md#hat) | 11091 | 7478 | – | unsupported | – | – | 3470 | – |
 | [`nafnet-gopro`](../models/restoration.md#nafnet) | 284 | 202 | – | unsupported | – | – | 1295 | – |
 | [`nafnet-sidd`](../models/restoration.md#nafnet) | 260 | 187 | – | unsupported | – | – | 1252 | – |
 | [`real-hat-gan-x4`](../models/restoration.md#hat) | 11457 | 7445 | – | unsupported | – | – | 3416 | – |
 | [`realesr-general-x4v3`](../models/restoration.md#compact) | 236 | 195 | – | 165 | 96.3 | 2.0x | 516 | 968 |
-| [`realesrgan-x2plus`](../models/restoration.md#realesrgan) | 1488 | 1057 | – | 1506 | 567 | 1.9x | 628 | 1130 |
-| [`realesrgan-x4plus`](../models/restoration.md#realesrgan) | 5840 | 4195 | – | 5184 | 2047 | 2.0x | 1248 | 2337 |
-| [`realesrgan-x4plus-anime-6b`](../models/restoration.md#realesrgan) | 1770 | 1304 | – | 1743 | 790 | 1.7x | 1187 | 1922 |
-| [`realplksr-nomoswebphoto-x4`](../models/restoration.md#realplksr) | 2269 | 904 | – | 2150 | 904 | 1.0x | 1850 | 1849 |
+| [`realesrgan-x2plus`](../models/restoration.md#realesrgan) | 1433 | 1016 | – | 1440 | 485 | 2.1x | 649 | 935 |
+| [`realesrgan-x4plus`](../models/restoration.md#realesrgan) | 6185 | 4074 | – | 5275 | 1646 | 2.5x | 1292 | 2427 |
+| [`realesrgan-x4plus-anime-6b`](../models/restoration.md#realesrgan) | 1917 | 1310 | – | 1825 | 664 | 2.0x | 1196 | 1948 |
+| [`realplksr-nomoswebphoto-x4`](../models/restoration.md#realplksr) | 2062 | 902 | – | 2150 | 904 | 1.0x | 1855 | 1849 |
 | [`restormer-deblur`](../models/restoration.md#restormer) | 812 | 555 | – | unsupported | – | – | 2017 | – |
 | [`restormer-derain`](../models/restoration.md#restormer) | 792 | 547 | – | unsupported | – | – | 2198 | – |
 | [`restormer-sidd`](../models/restoration.md#restormer) | 789 | 541 | – | unsupported | – | – | 2218 | – |
@@ -857,10 +857,12 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 ### Volume, synthetic, 200x200
 
-| model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
-|---|---|---|---|
-| [`nnfoundation-cnn`](../models/volume.md#nnfoundation) | 2751 | 2164 | 4870 |
-| [`nninteractive`](../models/volume.md#nninteractive) | 3656 | 1854 | 3564 |
-| [`totalsegmentator-total`](../models/volume.md#totalsegmentator) | 25905 | 19980 | 5853 |
-| [`totalsegmentator-total-3mm`](../models/volume.md#totalsegmentator) | 709 | 495 | 4254 |
+| model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|---|
+| [`nnfoundation-cnn`](../models/volume.md#nnfoundation) | 2751 | 2164 | – | 4870 |
+| [`nninteractive`](../models/volume.md#nninteractive) | 3656 | 1854 | – | 3564 |
+| [`totalsegmentator-total`](../models/volume.md#totalsegmentator) | 25905 | 19980 | – | 5853 |
+| [`totalsegmentator-total-3mm`](../models/volume.md#totalsegmentator) | 692 | 558 | unsupported | 2661 |
+
+Note: the MLX port has no kernels mode (card mlx_dtypes).
 <!-- device:end -->

@@ -8,7 +8,7 @@ Input: one RGB image. Output: dense patch features and a pooled image feature.
 
 Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 224x224: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak.
 
-Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md); [across devices](../benchmarks.md#other-devices).
+Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md); [across devices](../benchmarks.md#other-devices).
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
@@ -70,8 +70,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`siglip2-so400m16-512`](#siglip2) | yes | 4.21, 2.9x | 910, 0.5x |
 | [`tipsv2-b14`](#tipsv2) | yes | 1.49, 4.7x | 226, 0.59x |
 | [`tipsv2-l14`](#tipsv2) | yes | 4.58, 3.1x | 648, 0.53x |
-| [`vjepa2-vitg-fpc64-256`](#vjepa2) | yes | no kernels | no kernels |
-| [`vjepa2-vitl-fpc64-256`](#vjepa2) | yes | no kernels | no kernels |
+| [`vjepa2-vitg-fpc64-256`](#vjepa2) | yes | – | – |
+| [`vjepa2-vitl-fpc64-256`](#vjepa2) | yes | – | – |
 
 <a id="c_radio"></a>
 
@@ -957,8 +957,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `vjepa2-vitl-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 64.6<br>82.1<br>9.63<br>no kernels<br>4.83<br>2.98 | 1410 / 1428<br>1410 / 1428<br>717 / 746<br>no kernels<br>656 / 666<br>1228 / 1238 |
-| `vjepa2-vitg-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 104<br>107<br>15.2<br>no kernels<br>13.7<br>9.40 | 4196 / 4536<br>4196 / 4536<br>2081 / 2228<br>no kernels<br>2017 / 2026<br>3931 / 3950 |
+| `vjepa2-vitl-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 64.6<br>82.1<br>9.63<br>–<br>4.83<br>2.98 | 1410 / 1428<br>1410 / 1428<br>717 / 746<br>–<br>656 / 666<br>1228 / 1238 |
+| `vjepa2-vitg-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 104<br>107<br>15.2<br>–<br>13.7<br>9.40 | 4196 / 4536<br>4196 / 4536<br>2081 / 2228<br>–<br>2017 / 2026<br>3931 / 3950 |
 
 <details><summary>Details</summary>
 
@@ -968,12 +968,11 @@ Commercial use: yes.
   - `vjepa2-vitg-fpc64-256`: Apache-2.0
 - Licence evidence: https://huggingface.co/facebook/vjepa2-vitl-fpc64-256/blob/b3c1679b7c34d3255ef3547f27c7b226aefab26f/README.md (metadata: license mit)
 - Training data: VideoMix22M: Something-Something v2, Kinetics 400/600/700, HowTo100M, YT-Temporal-1B and ImageNet, self-supervised (no labels), per the paper
-- Kernel libraries: none (Not ported yet: the portable path already runs fused cuDNN/cuBLAS fp16 GEMMs and SDPA, 9x (ViT-L, 64 frames) faster than the reference in fp32.)
+- Kernel libraries: `vjepa2_ops`, `fastbb`, `dpt_fused`
 - Variants: `vjepa2-vitl-fpc64-256`, `vjepa2-vitg-fpc64-256`
 - Outputs: last_hidden_state, pooler_output, hidden_states
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `vjepa2-vitl-fpc64-256` 3000x4000 (2.5 GiB peak allocated, 2.8 reserved); `vjepa2-vitg-fpc64-256` 3000x4000 (4.4 GiB peak allocated, 4.9 reserved)
-- no kernels: Not ported yet: the portable path already runs fused cuDNN/cuBLAS fp16 GEMMs and SDPA, 9x (ViT-L, 64 frames) faster than the reference in fp32.
 - `vjepa2-vitl-fpc64-256` 224x224, first call: portable + torch.compile 12 s (cold Inductor cache), TensorRT fp16 37 s (ONNX + engine).
 - `vjepa2-vitg-fpc64-256` 224x224, first call: portable + torch.compile 19 s (cold Inductor cache), TensorRT fp16 74 s (ONNX + engine).
 - `vjepa2-vitl-fpc64-256` original (fp32) 224x224: original default fp32 (HF transformers VJEPA2Model, sdpa)
@@ -1001,15 +1000,15 @@ CPU, float32: max |diff| <= 0.01 vs the original. GPU, float16 (the default), po
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `vjepa2-vitl-fpc64-256` | no kernels backend | - | - |
-| `vjepa2-vitg-fpc64-256` | no kernels backend | - | - |
+| `vjepa2-vitl-fpc64-256` | not measured | - | - |
+| `vjepa2-vitg-fpc64-256` | not measured | - | - |
 
 ### Limitations
 
 - Encoder only: the checkpoints also hold the pre-training predictor, which is not loaded; the action-conditioned world model (V-JEPA 2-AC) and the attentive-probe classifier heads are not ported.
 - No cls token and no pooler in the model: `pooler_output` is the mean of the final-LayerNorm tokens (this port's choice) and `num_prefix_tokens` is 0. An image call repeats the image to one 2-frame tubelet, as Hugging Face does for one frame.
 - Rotary position ids follow the actual `(T/2, h, w)` grid (Hugging Face fixes the square 256 x 256 grid; identical there), so other sizes run but lie outside the training distribution (256 px, 64 frames). Attention is global: 64 frames at 256 px are 8192 tokens.
-- Portable backend and Apple MLX (`device="mlx"`, hand-written, float32 or fp16; hidden-state outputs supported, no custom kernels).
+- Apple MLX (`device="mlx"`) is hand-written, float32 or fp16, with no custom kernels; `mode="kernels"` is CUDA fp16 only (head dim 64) and has no exportable `module()`.
 
 </details>
 
@@ -1079,8 +1078,8 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`siglip2-so400m16-512`](#siglip2) | portable, kernels | Apache-2.0 | Apache-2.0 | webli | yes | last_hidden_state, pooler_output, hidden_states |
 | [`tipsv2-b14`](#tipsv2) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | last_hidden_state, pooler_output, hidden_states |
 | [`tipsv2-l14`](#tipsv2) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | last_hidden_state, pooler_output, hidden_states |
-| [`vjepa2-vitg-fpc64-256`](#vjepa2) | portable | MIT | Apache-2.0 | unstated | yes | last_hidden_state, pooler_output, hidden_states |
-| [`vjepa2-vitl-fpc64-256`](#vjepa2) | portable | MIT | MIT | unstated | yes | last_hidden_state, pooler_output, hidden_states |
+| [`vjepa2-vitg-fpc64-256`](#vjepa2) | portable, kernels | MIT | Apache-2.0 | unstated | yes | last_hidden_state, pooler_output, hidden_states |
+| [`vjepa2-vitl-fpc64-256`](#vjepa2) | portable, kernels | MIT | MIT | unstated | yes | last_hidden_state, pooler_output, hidden_states |
 
 </details>
 

@@ -8,7 +8,7 @@ Input: one RGB image. Output: per-pixel class labels (logits with `logits=True`)
 
 Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 1024x2048: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak.
 
-Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md); [across devices](../benchmarks.md#other-devices).
+Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md); [across devices](../benchmarks.md#other-devices).
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
@@ -27,8 +27,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`pspnet-r101-d8-ade20k`](#mmseg) | yes | 24.9, 1.9x | 394, 0.19x |
 | [`sapiens-seg-0.3b-goliath`](#sapiens) | no | 90.5, 1.9x | 1402, 0.51x |
 | [`sapiens-seg-1b-goliath`](#sapiens) | no | 180, 2.0x | 3022, 0.51x |
-| [`sapiens2-seg-0.4b`](#sapiens2) | unclear | no kernels | no kernels |
-| [`sapiens2-seg-1b`](#sapiens2) | unclear | no kernels | no kernels |
+| [`sapiens2-seg-0.4b`](#sapiens2) | unclear | – | – |
+| [`sapiens2-seg-1b`](#sapiens2) | unclear | – | – |
 | [`segformer-b0-ade20k`](#segformer) (resize 2048x512) | no | 3.49, 4.9x | 178, 0.11x |
 | [`segformer-b2-clothes`](#segformer) (resize 512x512) | no | 3.85, 3.8x | 214, 0.45x |
 | [`segformer-b5-ade20k`](#segformer) (resize 2048x640) | no | 25.4, 2.8x | 432, 0.17x |
@@ -466,10 +466,10 @@ Commercial use: unclear (treat as no) (weights: other).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sapiens2-seg-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels | 479<br>137<br>122<br>no kernels | 2181 / 3206<br>2670 / 3206<br>1082 / 1264<br>no kernels |
-| `sapiens2-seg-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 477<br>135<br>119<br>no kernels<br>95.0<br>291 | 2181 / 2598<br>2672 / 2858<br>1055 / 1264<br>no kernels<br>1044 / 1142<br>1928 / 1958 |
-| `sapiens2-seg-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels | 1520<br>396<br>333<br>no kernels | 6246 / 9664<br>8766 / 9664<br>3111 / 3412<br>no kernels |
-| `sapiens2-seg-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1517<br>394<br>331<br>no kernels<br>282<br>403 | 6246 / 6970<br>8766 / 9316<br>3084 / 3412<br>no kernels<br>3074 / 3148<br>5974 / 6020 |
+| `sapiens2-seg-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels | 479<br>137<br>122<br>– | 2181 / 3206<br>2670 / 3206<br>1082 / 1264<br>– |
+| `sapiens2-seg-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 477<br>135<br>119<br>–<br>95.0<br>291 | 2181 / 2598<br>2672 / 2858<br>1055 / 1264<br>–<br>1044 / 1142<br>1928 / 1958 |
+| `sapiens2-seg-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels | 1520<br>396<br>333<br>– | 6246 / 9664<br>8766 / 9664<br>3111 / 3412<br>– |
+| `sapiens2-seg-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1517<br>394<br>331<br>–<br>282<br>403 | 6246 / 6970<br>8766 / 9316<br>3084 / 3412<br>–<br>3074 / 3148<br>5974 / 6020 |
 
 <details><summary>Details</summary>
 
@@ -479,12 +479,11 @@ Commercial use: unclear (treat as no) (weights: other).
 - Licence evidence: https://huggingface.co/facebook/sapiens2-seg-0.4b/blob/449b3c5335e6722bb94990abdd1aa6e612432f22/README.md (license: other, license_name: sapiens2-license) ; https://github.com/facebookresearch/sapiens2/blob/7e5bae88456ac418ff0e58e74106c9fe192055d4/LICENSE.md
 - Training data: Pretraining on Humans-1B (Meta-internal, not released); segmentation fine-tuning on Shutterstock and Goliath body-part annotations (Meta, not released).
 - Licence note: Sapiens2 License (custom, Meta): commercial use allowed, but with use restrictions (no surveillance, biometric identification, deepfakes, inferring sensitive attributes, military use); redistribution must include the licence. https://github.com/facebookresearch/sapiens2/blob/main/LICENSE.md
-- Kernel libraries: none (Not added yet: portable only in this first port (SDPA attention, cuDNN convolutions).)
+- Kernel libraries: `sapiens2_ops`, `swiglu`
 - Variants: `sapiens2-seg-0.4b`, `sapiens2-seg-1b`
 - Outputs: logits; label_set: `goliath-29`
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `sapiens2-seg-0.4b` 3000x4000 (1.4 GiB peak allocated, 1.5 reserved); `sapiens2-seg-1b` 3000x4000 (3.4 GiB peak allocated, 3.6 reserved)
-- no kernels: Not added yet: portable only in this first port (SDPA attention, cuDNN convolutions).
 - `sapiens2-seg-0.4b` 1024x768, first call: portable + torch.compile 38 s (cold Inductor cache), TensorRT fp16 47 s (ONNX + engine).
 - `sapiens2-seg-1b` 1024x768, first call: portable + torch.compile 50 s (cold Inductor cache), TensorRT fp16 122 s (ONNX + engine).
 - `sapiens2-seg-0.4b` original (fp32) 2048x1536, original (fp32) 1024x768: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build), fp32, TF32 off
@@ -512,14 +511,14 @@ CPU, float32: max |diff| <= 0.05 vs the original. GPU, float16 (the default), po
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sapiens2-seg-0.4b` | no kernels backend | - | - |
-| `sapiens2-seg-1b` | no kernels backend | - | - |
+| `sapiens2-seg-0.4b` | not measured | - | - |
+| `sapiens2-seg-1b` | not measured | - | - |
 
 ### Limitations
 
 - Custom licence with use restrictions: not in the commercial selection (FASTFORKS_COMMERCIAL_ONLY, commercial ComfyUI pack).
 - Every image is resized to 1024 x 768 without keeping the aspect ratio (upstream test protocol); crop to the person first for small people.
-- Portable backend and Apple MLX (hand-written network); no custom kernels.
+- Portable backend, Apple MLX (hand-written network) and fp16 CUDA kernels.
 
 </details>
 
@@ -700,8 +699,8 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`pspnet-r101-d8-ade20k`](#mmseg) | portable, kernels | Apache-2.0 | Apache-2.0 | imagenet-1k, ade20k | yes | logits |
 | [`sapiens-seg-0.3b-goliath`](#sapiens) | portable, kernels | CC-BY-NC-4.0 | CC-BY-NC-4.0 | unstated | **no** (code: CC-BY-NC-4.0 (noncommercial); weights: CC-BY-NC-4.0) | logits |
 | [`sapiens-seg-1b-goliath`](#sapiens) | portable, kernels | CC-BY-NC-4.0 | CC-BY-NC-4.0 | unstated | **no** (code: CC-BY-NC-4.0 (noncommercial); weights: CC-BY-NC-4.0) | logits |
-| [`sapiens2-seg-0.4b`](#sapiens2) | portable | LicenseRef-Sapiens2-License | other | unstated | unclear (treat as no) (weights: other) | logits |
-| [`sapiens2-seg-1b`](#sapiens2) | portable | LicenseRef-Sapiens2-License | other | unstated | unclear (treat as no) (weights: other) | logits |
+| [`sapiens2-seg-0.4b`](#sapiens2) | portable, kernels | LicenseRef-Sapiens2-License | other | unstated | unclear (treat as no) (weights: other) | logits |
+| [`sapiens2-seg-1b`](#sapiens2) | portable, kernels | LicenseRef-Sapiens2-License | other | unstated | unclear (treat as no) (weights: other) | logits |
 | [`segformer-b0-ade20k`](#segformer) | portable, kernels | Apache-2.0 | LicenseRef-NVIDIA-Source-Code-License-NC | imagenet-1k, ade20k | **no** (weights: LicenseRef-NVIDIA-Source-Code-License-NC) | logits |
 | [`segformer-b2-clothes`](#segformer) | portable, kernels | Apache-2.0 | LicenseRef-NVIDIA-Source-Code-License-NC | imagenet-1k, atr | **no** (weights: LicenseRef-NVIDIA-Source-Code-License-NC) | logits |
 | [`segformer-b5-ade20k`](#segformer) | portable, kernels | Apache-2.0 | LicenseRef-NVIDIA-Source-Code-License-NC | imagenet-1k, ade20k | **no** (weights: LicenseRef-NVIDIA-Source-Code-License-NC) | logits |

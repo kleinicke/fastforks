@@ -8,7 +8,7 @@ Input: one RGB image and a box per person. Output: keypoints with confidence sco
 
 Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 1080x1920: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak.
 
-Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md); [across devices](../benchmarks.md#other-devices).
+Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md); [across devices](../benchmarks.md#other-devices).
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
@@ -53,8 +53,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`rtmw-m`](#rtmpose) | yes | 7.54, 22.5x | 266, 0.81x |
 | [`rtmw-x`](#rtmpose) | yes | 14.4, 14.3x | 392, 0.62x |
 | [`rtmw-x-384`](#rtmpose) | yes | 49.1, 5.9x | 612, 0.34x |
-| [`sapiens2-pose-0.4b`](#sapiens2_pose) | unclear | no kernels | no kernels |
-| [`sapiens2-pose-1b`](#sapiens2_pose) | unclear | no kernels | no kernels |
+| [`sapiens2-pose-0.4b`](#sapiens2_pose) | unclear | – | – |
+| [`sapiens2-pose-1b`](#sapiens2_pose) | unclear | – | – |
 | [`vitpose-base`](#vitpose) | yes | 12.0, 8.8x | 364, 0.6x |
 | [`vitpose-base-simple`](#vitpose) | yes | 12.1, 9.0x | 344, 0.49x |
 | [`vitpose-plus-base`](#vitpose) | yes | 11.9, 9.5x | 344, 0.46x |
@@ -422,12 +422,12 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/google-ai-edge/mediapipe/blob/cad7f3ab99ebf175947e40c5252c642612aae927/LICENSE>
 - Training data: Google's own training images (BlazeFace: about 66k geographically diverse photos; face mesh: about 30k mobile-camera photos plus synthetic renders; model cards); not a public dataset
 - Options: `score_threshold` = 0.5 (0.0 to 1.0), `presence_threshold` = 0.5 (0.0 to 1.0)
-- Kernel libraries: none (Not needed: two small depthwise-separable graphs (128 px detector, 256 px mesh) that run in about 3 ms (with a face; 1 ms without) in the portable torch path as CUDA graphs: launch overhead was the cost, there is no kernel a build would replace.)
+- Kernel libraries: none (Not needed: two small depthwise-separable graphs (128 px detector, 256 px mesh) run as CUDA graphs in the portable path. RTX 5060 Ti, 512 px image with one face: 5.5 ms per call, of which the detector net is 0.3 ms and the mesh net 1.0 ms; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by over 40 %, and its convolutions already take 1 to 3 us each.)
 - Variants: `mediapipe-face-landmarker`
 - Outputs: keypoints, keypoint_scores, boxes, scores; label_set: `face-478`
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mediapipe-face-landmarker` 3000x4000 (0.4 GiB peak allocated, 0.4 reserved)
-- no kernels: Not needed: two small depthwise-separable graphs (128 px detector, 256 px mesh) that run in about 3 ms (with a face; 1 ms without) in the portable torch path as CUDA graphs: launch overhead was the cost, there is no kernel a build would replace.
+- no kernels: Not needed: two small depthwise-separable graphs (128 px detector, 256 px mesh) run as CUDA graphs in the portable path. RTX 5060 Ti, 512 px image with one face: 5.5 ms per call, of which the detector net is 0.3 ms and the mesh net 1.0 ms; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by over 40 %, and its convolutions already take 1 to 3 us each.
 - `mediapipe-face-landmarker` 256x256, first call: portable + torch.compile 12 s (cold Inductor cache).
 - `mediapipe-face-landmarker` original 1080x1920, original 256x256: CPU run on all 16 cores of the host (the GPU is unused): memory columns are the process peak RSS above the idle process, not GPU memory
 - `mediapipe-face-landmarker` load / first call: original 0.04 s / 0.008 s, portable 0.35 s / 0.003 s
@@ -480,12 +480,12 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/google-ai-edge/mediapipe/blob/cad7f3ab99ebf175947e40c5252c642612aae927/LICENSE>
 - Training data: Google's own training images (about 30k real-world photos annotated with 21 landmarks plus synthetic hand renders; model card); not a public dataset
 - Options: `score_threshold` = 0.5 (0.0 to 1.0), `presence_threshold` = 0.5 (0.0 to 1.0)
-- Kernel libraries: none (Not needed: two small depthwise-separable graphs (192 px palm detector, 224 px landmark net) in the portable torch path as CUDA graphs: launch overhead was the cost, there is no kernel a build would replace.)
+- Kernel libraries: none (Not needed: two small depthwise-separable graphs (192 px palm detector, 224 px landmark net) run as CUDA graphs in the portable path. RTX 5060 Ti, 960 x 640 image with two hands: 5.5 ms per call, of which the palm net is 0.7 ms and the landmark net 0.7 ms for both hands; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by about 40 %, and its kernels already take 1 to 10 us each.)
 - Variants: `mediapipe-hand-landmarker`
 - Outputs: keypoints, keypoint_scores, boxes, scores; label_set: `coco-wholebody-hand-21`
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mediapipe-hand-landmarker` 3000x4000 (0.4 GiB peak allocated, 0.4 reserved)
-- no kernels: Not needed: two small depthwise-separable graphs (192 px palm detector, 224 px landmark net) in the portable torch path as CUDA graphs: launch overhead was the cost, there is no kernel a build would replace.
+- no kernels: Not needed: two small depthwise-separable graphs (192 px palm detector, 224 px landmark net) run as CUDA graphs in the portable path. RTX 5060 Ti, 960 x 640 image with two hands: 5.5 ms per call, of which the palm net is 0.7 ms and the landmark net 0.7 ms for both hands; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by about 40 %, and its kernels already take 1 to 10 us each.
 - `mediapipe-hand-landmarker` 640x960, first call: portable + torch.compile 9 s (cold Inductor cache).
 - `mediapipe-hand-landmarker` original 1080x1920, original 640x960: CPU run on all 16 cores of the host (the GPU is unused): memory columns are the process peak RSS above the idle process, not GPU memory
 - `mediapipe-hand-landmarker` load / first call: original 0.04 s / 0.028 s, portable 0.43 s / 0.003 s
@@ -732,8 +732,8 @@ Commercial use: unclear (treat as no) (weights: other).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sapiens2-pose-0.4b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 690<br>294<br>127<br>no kernels<br>314<br>197 (network on person crops only) | 2014 / 2436<br>2754 / 2930<br>1093 / 1324<br>no kernels<br>1393 / 1582<br>2635 / 2688 |
-| `sapiens2-pose-1b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1749<br>556<br>350<br>no kernels<br>915<br>565 (network on person crops only) | 6337 / 6898<br>9093 / 9696<br>3228 / 3508<br>no kernels<br>3905 / 3968<br>7026 / 7078 |
+| `sapiens2-pose-0.4b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 690<br>294<br>127<br>–<br>314<br>197 (network on person crops only) | 2014 / 2436<br>2754 / 2930<br>1093 / 1324<br>–<br>1393 / 1582<br>2635 / 2688 |
+| `sapiens2-pose-1b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1749<br>556<br>350<br>–<br>915<br>565 (network on person crops only) | 6337 / 6898<br>9093 / 9696<br>3228 / 3508<br>–<br>3905 / 3968<br>7026 / 7078 |
 
 <details><summary>Details</summary>
 
@@ -744,12 +744,11 @@ Commercial use: unclear (treat as no) (weights: other).
 - Training data: Pretraining on Humans-1B (Meta-internal, not released); pose fine-tuning on Shutterstock, Goliath and 3PO keypoint annotations (Meta, not released).
 - Licence note: Sapiens2 License (custom, Meta): commercial use allowed, but with use restrictions (no surveillance, biometric identification, deepfakes, inferring sensitive attributes, military use); redistribution must include the licence. https://github.com/facebookresearch/sapiens2/blob/main/LICENSE.md
 - Options: `flip_test` = False
-- Kernel libraries: none (Not added yet: portable only in this first port (SDPA attention, cuDNN convolutions).)
+- Kernel libraries: `sapiens2_ops`, `swiglu`
 - Variants: `sapiens2-pose-0.4b`, `sapiens2-pose-1b`
 - Outputs: keypoints, keypoint_scores, boxes, scores; label_set: `goliath-308`
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `sapiens2-pose-0.4b` 3000x4000 (2.6 GiB peak allocated, 4.5 reserved); `sapiens2-pose-1b` 3000x4000 (5.2 GiB peak allocated, 7.3 reserved)
-- no kernels: Not added yet: portable only in this first port (SDPA attention, cuDNN convolutions).
 - `sapiens2-pose-0.4b` 335x500, first call: portable + torch.compile 34 s (cold Inductor cache), TensorRT fp16 65 s (ONNX + engine).
 - `sapiens2-pose-1b` 335x500, first call: portable + torch.compile 50 s (cold Inductor cache), TensorRT fp16 128 s (ONNX + engine).
 - `sapiens2-pose-0.4b` original (fp32) 335x500: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build), fp32, TF32 off
@@ -777,14 +776,14 @@ CPU, float32: max |diff| <= 0.006 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sapiens2-pose-0.4b` | no kernels backend | - | - |
-| `sapiens2-pose-1b` | no kernels backend | - | - |
+| `sapiens2-pose-0.4b` | not measured | - | - |
+| `sapiens2-pose-1b` | not measured | - | - |
 
 ### Limitations
 
 - Custom licence with use restrictions: not in the commercial selection (FASTFORKS_COMMERCIAL_ONLY, commercial ComfyUI pack).
 - Large crops (1024 x 768) and 308 heatmaps per person: about 1 GB of activations per batch of 8 people in fp16.
-- No custom kernels. Apple MLX: a hand-written network (shared Sapiens2 backbone, channels-last head); the crops and the decoding stay on torch.
+- fp16 CUDA kernels (shared with Sapiens2 segmentation). Apple MLX: a hand-written network (shared Sapiens2 backbone, channels-last head); the crops and the decoding stay on torch.
 
 </details>
 
@@ -1002,8 +1001,8 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`rtmw-m`](#rtmpose) | portable, kernels | Apache-2.0 | Apache-2.0 | coco-wholebody, ubody, aic, crowdpose, mpii, jhmdb, halpe, posetrack18, coco, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |
 | [`rtmw-x`](#rtmpose) | portable, kernels | Apache-2.0 | Apache-2.0 | coco-wholebody, ubody, aic, crowdpose, mpii, jhmdb, halpe, posetrack18, coco, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |
 | [`rtmw-x-384`](#rtmpose) | portable, kernels | Apache-2.0 | Apache-2.0 | coco-wholebody, ubody, aic, crowdpose, mpii, jhmdb, halpe, posetrack18, coco, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |
-| [`sapiens2-pose-0.4b`](#sapiens2_pose) | portable | LicenseRef-Sapiens2-License | other | unstated | unclear (treat as no) (weights: other) | keypoints, keypoint_scores, boxes, scores |
-| [`sapiens2-pose-1b`](#sapiens2_pose) | portable | LicenseRef-Sapiens2-License | other | unstated | unclear (treat as no) (weights: other) | keypoints, keypoint_scores, boxes, scores |
+| [`sapiens2-pose-0.4b`](#sapiens2_pose) | portable, kernels | LicenseRef-Sapiens2-License | other | unstated | unclear (treat as no) (weights: other) | keypoints, keypoint_scores, boxes, scores |
+| [`sapiens2-pose-1b`](#sapiens2_pose) | portable, kernels | LicenseRef-Sapiens2-License | other | unstated | unclear (treat as no) (weights: other) | keypoints, keypoint_scores, boxes, scores |
 | [`vitpose-base`](#vitpose) | portable, kernels | Apache-2.0 | Apache-2.0 | coco, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |
 | [`vitpose-base-simple`](#vitpose) | portable, kernels | Apache-2.0 | Apache-2.0 | coco, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |
 | [`vitpose-plus-base`](#vitpose) | portable, kernels | Apache-2.0 | Apache-2.0 | coco, aic, mpii, ap-10k, apt-36k, coco-wholebody, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |
