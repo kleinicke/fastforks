@@ -1,0 +1,6 @@
+{"ref": "lvface-t", "variant": "A_eager_graph_sized", "wall_ms": 3.084, "issue_ms": 3.069, "cuda_ms": 0.433, "kernels": 159.0, "date": "2026-12-02", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130"}
+{"ref": "lvface-t", "variant": "B_eager_fused", "wall_ms": 3.492, "issue_ms": 3.475, "cuda_ms": 0.507, "kernels": 100.0, "date": "2026-12-02", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130"}
+{"ref": "lvface-t", "variant": "C_graph", "wall_ms": 0.517, "issue_ms": 0.108, "cuda_ms": 0.428, "kernels": 161.0, "date": "2026-12-02", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130"}
+{"ref": "lvface-b", "variant": "A_eager_graph_sized", "wall_ms": 5.799, "issue_ms": 5.685, "cuda_ms": 1.468, "kernels": 255.0, "date": "2026-12-02", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130"}
+{"ref": "lvface-b", "variant": "B_eager_fused", "wall_ms": 6.707, "issue_ms": 6.615, "cuda_ms": 1.578, "kernels": 184.0, "date": "2026-12-02", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130"}
+{"ref": "lvface-b", "variant": "C_graph", "wall_ms": 1.577, "issue_ms": 0.141, "cuda_ms": 1.453, "kernels": 257.0, "date": "2026-12-02", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130"}
