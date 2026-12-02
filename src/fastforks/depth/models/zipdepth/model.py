@@ -27,7 +27,7 @@ from fastforks._core.half import pure_half
 from fastforks.depth._runner import Forward, Runner, scale
 from fastforks.shared.cuda_graphs import GraphCache
 
-from .net import ZipDepth, fuse
+from .net import MinimalCrossScale, MinimalMultiScale, UltraLightFusion, ZipDepth, _Fused, fuse
 from .params import Params, network_size
 
 if TYPE_CHECKING:
@@ -123,50 +123,163 @@ class _GraphMlx(Portable):
 _RELU = 1  # fixed: the fused conv epilogue's ReLU code (`fastforks._optimize.conv_ops`)
 
 
+def _dense(c: torch.nn.Conv2d) -> torch.Tensor:
+    """The fp32 weight of a (grouped) 1x1 convolution as a dense `[O, I, 1, 1]` block-diagonal weight."""
+    g, o, i = c.groups, c.out_channels, c.in_channels // c.groups
+    w = c.weight.detach().float()
+    d = w.new_zeros(o, i * g, 1, 1)
+    for k in range(g):
+        d[k * (o // g) : (k + 1) * (o // g), k * i : (k + 1) * i] = w[k * (o // g) : (k + 1) * (o // g)]
+    return d
+
+
+def _bn_affine(bn: torch.nn.BatchNorm2d) -> tuple[torch.Tensor, torch.Tensor]:
+    """fp32 `(scale, shift)` of an eval-mode batch norm."""
+    s = bn.weight.detach().float() / torch.sqrt(bn.running_var.float() + bn.eps)  # ty: ignore[unresolved-attribute]
+    return s, bn.bias.detach().float() - bn.running_mean.float() * s  # ty: ignore[unresolved-attribute]
+
+
 class _FusedConv(torch.nn.Module):
-    """`ReLU(conv(x) + bias)` of a fused RepVGG / conv + batch-norm pair as one `fvm_conv` kernel (fp16, NHWC)."""
+    """`act(conv(x) + bias (+ res))` as one `fvm_conv` kernel (fp16, NHWC; buffers, so `pure_half` converts them)."""
 
-    def __init__(self, conv: torch.nn.Conv2d) -> None:
+    def __init__(
+        self,
+        weight: torch.Tensor,
+        bias: torch.Tensor | None,
+        act: int,
+        padding: Sequence[int] = (0, 0),
+        stride: Sequence[int] = (1, 1),
+    ) -> None:
         super().__init__()
-        self.weight = conv.weight.detach().half().contiguous(memory_format=torch.channels_last)
-        self.bias = conv.bias.detach().half()  # ty: ignore[unresolved-attribute]
-        self.padding: tuple[int, int] = conv.padding  # ty: ignore[invalid-assignment] - numbers after `fuse`
-        self.stride: tuple[int, int] = conv.stride  # ty: ignore[invalid-assignment]
+        self.register_buffer("weight", weight.detach().clone())
+        self.register_buffer("bias", None if bias is None else bias.detach().clone())
+        self.act, self.padding, self.stride = act, tuple(padding), tuple(stride)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, res: torch.Tensor | None = None) -> torch.Tensor:
         from fastforks._optimize.conv_ops import conv_fused  # noqa: PLC0415 - loads fvm_conv (kernels mode only)
 
-        return conv_fused(x, self.weight, self.bias, None, self.padding, self.stride, _RELU)
+        return conv_fused(x, self.weight, self.bias, res, self.padding, self.stride, self.act)
+
+    @classmethod
+    def of(cls, conv: torch.nn.Conv2d, act: int) -> _FusedConv:
+        """A fused (dense, biased) convolution."""
+        return cls(conv.weight, conv.bias, act, conv.padding, conv.stride)  # ty: ignore[invalid-argument-type]
+
+
+class _Fusion(torch.nn.Module):
+    """`UltraLightFusion` as 3 kernels instead of 6: the batch norm folded into both projections.
+
+    The coarse projection runs before the upsampling (both are linear); the sum and ReLU are the fine projection's
+    epilogue.
+    """
+
+    def __init__(self, m: UltraLightFusion) -> None:
+        super().__init__()
+        s, t = _bn_affine(m.bn)
+        self.low = _FusedConv(_dense(m.proj_low) * s.view(-1, 1, 1, 1), None, 0)
+        self.high = _FusedConv(_dense(m.proj_high) * s.view(-1, 1, 1, 1), t, _RELU)
+
+    def forward(self, x_high: torch.Tensor, x_low: torch.Tensor) -> torch.Tensor:
+        up = F.interpolate(self.low(x_low), size=x_high.shape[2:], mode="bilinear", align_corners=False)
+        return self.high(x_high, up)
+
+
+class _MultiScale(torch.nn.Module):
+    """`MinimalMultiScale` as one depthwise 5x5 conv: the dilated 3x3, the 3x3, the batch norm and the identity."""
+
+    def __init__(self, m: MinimalMultiScale) -> None:
+        super().__init__()
+        s, t = _bn_affine(m.bn)
+        w = torch.zeros(5, 5, s.numel(), device=s.device)
+        w[1:4, 1:4] += m.branch1.weight.detach().float()[:, 0].permute(1, 2, 0) * s
+        w[0::2, 0::2] += m.branch2.weight.detach().float()[:, 0].permute(1, 2, 0) * s
+        w[2, 2] += 1.0
+        self.register_buffer("weight", w)
+        self.register_buffer("bias", t)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        from fastforks._optimize.conv_ops import dwconv  # noqa: PLC0415 - loads fvm_conv (kernels mode only)
+
+        return dwconv(x, self.weight, self.bias, (1, 1), (2, 2), 0)
+
+
+class _MaxPool5(torch.nn.Module):
+    """SPPF's 5x5 / stride 1 max pool as the `fvm_conv` kernel."""
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        from fastforks._optimize.conv_ops import maxpool  # noqa: PLC0415 - loads fvm_conv (kernels mode only)
+
+        return maxpool(x, (5, 5), (1, 1), (2, 2))
+
+
+class _CrossScale(torch.nn.Module):
+    """`MinimalCrossScale` with the 0.3 folded into the projections and the sums as residual epilogues.
+
+    Nearest upsampling and the 2x2 average pool (the adaptive pool at exactly half size) commute with the 1x1
+    projections.
+    """
+
+    def __init__(self, m: MinimalCrossScale) -> None:
+        super().__init__()
+        self.up = _FusedConv(_dense(m.low_to_high) * 0.3, None, 0)
+        self.down = _FusedConv(_dense(m.high_to_low) * 0.3, None, 0)
+
+    def forward(self, x_high: torch.Tensor, x_low: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        from fastforks._optimize.conv_ops import avgpool  # noqa: PLC0415 - loads fvm_conv (kernels mode only)
+
+        up = self.up(F.interpolate(x_low, size=x_high.shape[2:], mode="nearest"), x_high)
+        return up, self.down(avgpool(x_high, (2, 2), (2, 2), (0, 0)), x_low)
+
+
+def _kernelize(net: ZipDepth) -> None:
+    """Swap the fused fp32 network's blocks for their `fvm_conv` forms (before `pure_half`, which converts them)."""
+    enc, dec = net.encoder, net.decoder
+    stem = enc.stem_half.conv  # 3 input channels, padded to the 8 of `input_nhwc8`
+    w = F.pad(stem.weight.detach().float(), (0, 0, 0, 0, 0, 8 - stem.in_channels))
+    enc.stem_half = _FusedConv(w, stem.bias, _RELU, stem.padding, stem.stride)  # ty: ignore[invalid-argument-type]
+    for m in list(net.modules()):
+        c, act = getattr(m, "conv", None), getattr(m, "act", None)
+        if isinstance(m, _Fused) and isinstance(c, torch.nn.Conv2d) and isinstance(act, torch.nn.ReLU):
+            m.conv, m.act = _FusedConv.of(c, _RELU), torch.nn.Identity()
+    for i, b in enumerate(enc.stage2):
+        if isinstance(b, MinimalMultiScale):
+            enc.stage2[i] = _MultiScale(b)
+    enc.spp.m = _MaxPool5()
+    enc.cross_scale = _CrossScale(enc.cross_scale)  # ty: ignore[invalid-argument-type]
+    for name in ("fuse3", "fuse2", "fuse1", "fuse_half"):
+        setattr(dec, name, _Fusion(getattr(dec, name)))
 
 
 class Kernels(Portable):
-    """fp16: the conv + ReLU pairs as fused `fvm_conv` kernels, the whole call replayed from a CUDA graph.
+    """fp16: the network's convolutions and fusions as `fvm_conv` kernels, the call replayable from a CUDA graph.
 
-    Every dense convolution followed by a ReLU (the folded RepVGG blocks and conv + batch-norm pairs, except the
-    3-channel stem, which the kernel does not take) runs as one fused conv + bias + ReLU kernel; the rest is the
-    portable network. The resize, normalisation, network and the resize back run from one CUDA graph per input shape
-    (captured on its second call): eagerly the call is bound by its ~200 kernel launches.
+    Every dense convolution followed by a ReLU (the folded RepVGG blocks and conv + batch-norm pairs; the 3-channel
+    stem on the 8-channel padded input) runs as one fused conv + bias + ReLU kernel; each decoder fusion is two fused
+    1x1 convs (batch norm folded, the sum + ReLU in the epilogue) around the upsampling, the multi-scale block one
+    depthwise 5x5 conv, the cross-scale exchange two residual 1x1 convs, SPPF's pools the `fvm_conv` max pool (about
+    half the eager kernel launches of the portable fp16 call). With `cuda_graphs` the resize, normalisation, network
+    and the resize back run from one CUDA graph per input shape (captured on its second call; on Linux only where
+    measured, `fastforks._core.linux_graph_defaults`).
     """
 
     def __init__(self, ctx: Context) -> None:
-        """The fp16 network with the fused convolutions; the graph cache."""
-        super().__init__(ctx)
-        for m in self.net.modules():
-            c = getattr(m, "conv", None)
-            act = getattr(m, "act", None)
-            # the fused kernel reads 8-channel vectors: not the 3-channel stem
-            if (
-                isinstance(c, torch.nn.Conv2d)
-                and isinstance(act, torch.nn.ReLU)
-                and c.groups == 1
-                and c.in_channels % 8 == 0
-            ):
-                m.conv, m.act = _FusedConv(c), torch.nn.Identity()
+        """The fp16 network with the `fvm_conv` blocks; the graph cache."""
+        Runner.__init__(self, ctx)
+        self.net = _net(ctx).to(ctx.device)
+        _kernelize(self.net)  # ty: ignore[invalid-argument-type]
+        densify_grouped(self.net)
+        pure_half(self.net)
         self.graphs = GraphCache(self._run, graphs=2, capture_warmup=sys.platform != "linux")
+
+    def _run(self, image: torch.Tensor) -> torch.Tensor:
+        from fastforks._optimize.conv_ops import input_nhwc8  # noqa: PLC0415 - loads fvm_conv (kernels mode only)
+
+        return _restore(self.net(input_nhwc8(_prepare(self.ctx, image))), image.shape[-2:])
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
         """Relative inverse depth of a batch."""
-        out = self.graphs.run((image.device, tuple(image.shape)), image) if image.is_cuda else None
+        use = image.is_cuda and self.ctx.params.cuda_graphs
+        out = self.graphs.run((image.device, tuple(image.shape)), image) if use else None
         return {"inverse_depth": self._run(image) if out is None else out}
 
     def release_graphs(self) -> None:

@@ -156,6 +156,10 @@ _VITMATTE_BASE: _Resources = (_VITMATTE_KERNELS, ("b2521bcc4b719fb24611c39605b66
 _VITMATTE_SMALL: _Resources = (_VITMATTE_KERNELS, ("bda9289db1bb6762d978b42d1c62ae3f34daf7497171a347a1d09657efd788cb",))
 
 _LVFACE_KERNELS = ("fvm_conv@f1d064e539e1:sm_120",)
+_ZIPDEPTH_BASE: _Resources = (
+    ("fvm_conv@f1d064e539e1:sm_120",),
+    ("a55910bb0b99c8c5e641cb9206e810b269690ad94e8a2ef08c827c4679391a65",),
+)
 
 
 def _profiles(resources: _Resources, *runtimes: _HostRuntime) -> tuple[tuple[object, ...], ...]:
@@ -750,5 +754,14 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ),
     ("lvface-l@1", "kernels", "float16", "f32-bchw-contiguous", (112, 112)): _profiles(
         (_LVFACE_KERNELS, ("00bb4e6a5314065b736ebb4f82293064d3dbcc4253f178a54c2b09b9c1ec6905",)), _TORCH_214_NATIVE
+    ),
+    # zipdepth-base@1 native. Measured deltas: 518x770 -1.167 ms (2.302 -> 1.135; reserved 104 -> 124 MB);
+    # 994x1482 -1.076 ms (2.339 -> 1.263; reserved 118 -> 158 MB).
+    # Rows in the maintainers' log: kgap3/zipdepth_graph_admit.jsonl
+    ("zipdepth-base@1", "kernels", "float16", "f32-bchw-contiguous", (518, 770)): _profiles(
+        _ZIPDEPTH_BASE, _TORCH_214_NATIVE
+    ),
+    ("zipdepth-base@1", "kernels", "float16", "f32-bchw-contiguous", (994, 1482)): _profiles(
+        _ZIPDEPTH_BASE, _TORCH_214_NATIVE
     ),
 }

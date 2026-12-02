@@ -26,8 +26,8 @@ symbols = {"fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = 
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
 date = "2026-12-02"
-mean_px = 0.00325
-p99_px = 0.01461
+mean_px = 0.00277
+p99_px = 0.01097
 
 [validated."zipdepth-base-npu@1".windows]
 kernels = ["fvm_conv@4ab8391e0d66:sm_120"]
@@ -44,8 +44,8 @@ symbols = {"fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = 
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
 date = "2026-12-02"
-mean_px = 0.00484
-p99_px = 0.03228
+mean_px = 0.00546
+p99_px = 0.03602
 
 [validated."zipdepth-base@1".windows]
 kernels = ["fvm_conv@4ab8391e0d66:sm_120"]

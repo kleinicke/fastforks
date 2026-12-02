@@ -19,6 +19,7 @@ class Params:
     half_dec_ch: int  # width of the half-resolution decoder stage
     unfold: bool  # convex x2 upsampling by unfolding (False: the unfold-free blend of the NPU variant)
     short_side: int  # target length of the shorter side of the network input
+    cuda_graphs: bool = True  # kernels: replay the call from a CUDA graph per input shape
 
 
 def network_size(h: int, w: int, short_side: int) -> tuple[int, int]:

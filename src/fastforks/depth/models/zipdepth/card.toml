@@ -33,6 +33,7 @@ pad = "none"
 
 [options]
 short_side = { default = 384, min = 32, aliases = ["input_size"] }  # target length of the shorter side of the network input (the original's input_size)
+cuda_graphs = { default = true, effect = "speed" }  # kernels: replay the call from a CUDA graph per input shape (false: eager, no graph pool)
 
 [params]
 unfold = true  # convex x2 upsampling by unfolding; the NPU variant blends nearest and bilinear instead
@@ -42,7 +43,7 @@ cuda_dtype = "float16"
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fvm_conv"]  # conv + bias + ReLU fused, the whole call replayed from a CUDA graph
+kernels = ["fvm_conv"]  # conv + bias (+ residual) + ReLU fused, fusions folded; the call replayable from a CUDA graph
 
 [[papers]]
 title = "ZipDepth: Bringing Lightweight Zero-Shot Monocular Depth Anywhere, on Any Device"
