@@ -36,4 +36,4 @@ RTX 5060 Ti, torch 2.14.1+cu130, commit 8f22f9cd0. `python tools/speed_check.py 
 
 vjepa2-vitg: kernels 16.44 ms vs portable 15.20 ms (0.92x, re-measured twice, `2026-12-02_speed_vjepa2_recheck.jsonl`): slower, under repair; no floor row until it is not slower.
 
-Note: sapiens2-pose kernels rows (0.4b 1.24x, 1b 1.20x vs portable, same synthetic 3-box input) are NOT in docs/data/speed.jsonl: the floor's pose portable/upstream rows use one real COCO person box, so the inputs are not comparable. Re-measure all three modes on one input to add them.
+Note: sapiens2-pose kernels rows were re-measured on the floor input: see 2026-12-02_speed_pose_kernels.md (added to docs/data/speed.jsonl).
