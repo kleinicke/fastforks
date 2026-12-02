@@ -678,7 +678,8 @@ def _bench(args: argparse.Namespace) -> None:
     if len(modes) == 1:  # nothing to compare: the one-line form, with a hint
         args.mode = "portable"
         _bench(args)
-        print("(no kernels backend on this model or device; --mode kernels needs a supported CUDA GPU or Apple MPS)")
+        needs = "" if args.device == "mlx" else "; --mode kernels needs a supported CUDA GPU or Apple MPS"
+        print(f"(no kernels backend on this model or device{needs})")
         return
     rows = []
     for mode in modes:
