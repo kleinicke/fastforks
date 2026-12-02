@@ -55,30 +55,21 @@ class TransformerDecoder(nn.Module):
         out = self.linear_out(hidden)
         return out
 
-class LinearPts3d (nn.Module):
-    """ 
-    Linear head for dust3r
-    Each token outputs: - 16x16 3D points (+ confidence)
+class PatchHead(nn.Module):
+    """fastforks: every patch token to a `patch_size` square of `output_dim` channels, returned channels-last.
+
+    Written for fastforks; the weights' names (`proj`) are the checkpoint's.
     """
 
-    def __init__(self, patch_size, dec_embed_dim, output_dim=3,):
+    def __init__(self, patch_size, dec_embed_dim, output_dim=3):
         super().__init__()
         self.patch_size = patch_size
+        self.proj = nn.Linear(dec_embed_dim, output_dim * patch_size**2)
 
-        self.proj = nn.Linear(dec_embed_dim, (output_dim)*self.patch_size**2)
-
-    def forward(self, decout, img_shape):
-        H, W = img_shape
-        tokens = decout[-1]
-        B, S, D = tokens.shape
-
-        # extract 3D points
-        feat = self.proj(tokens)  # B,S,D
-        feat = feat.transpose(-1, -2).view(B, -1, H//self.patch_size, W//self.patch_size)
-        feat = F.pixel_shuffle(feat, self.patch_size)  # B,3,H,W
-
-        # permute + norm depth
-        return feat.permute(0, 2, 3, 1)
-    
+    def forward(self, features, size):
+        """The last of `features` `[B, h*w, C]` -> `[B, h*patch_size, w*patch_size, output_dim]`."""
+        tokens = self.proj(features[-1])
+        grid = tokens.unflatten(1, (size[0] // self.patch_size, size[1] // self.patch_size)).movedim(-1, 1)
+        return F.pixel_shuffle(grid, self.patch_size).movedim(1, -1)
 
 # fastforks: the Pi3X-only rest (`ContextOnlyTransformerDecoder`) is removed.

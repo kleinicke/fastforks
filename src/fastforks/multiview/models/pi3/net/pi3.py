@@ -5,10 +5,10 @@ from copy import deepcopy
 
 from .dinov2.layers import Mlp
 # fastforks: homogenize_points of pi3/utils/geometry.py inlined below
-from .layers.pos_embed import RoPE2D, PositionGetter
+from .layers.rope import PositionGetter, RotaryPositionEmbedding2D
 from .layers.block import BlockRope
 from .layers.attention import FlashAttentionRope
-from .layers.transformer_head import TransformerDecoder, LinearPts3d
+from .layers.transformer_head import TransformerDecoder, PatchHead
 from .layers.camera_head import CameraHead
 from .dinov2.hub.backbones import dinov2_vitl14, dinov2_vitl14_reg
 
@@ -40,9 +40,8 @@ class Pi3(nn.Module):  # fastforks: no PyTorchModelHubMixin
         self.pos_type = pos_type if pos_type is not None else 'none'
         self.rope=None
         if self.pos_type.startswith('rope'): # eg rope100 
-            if RoPE2D is None: raise ImportError("Cannot find cuRoPE2D, please install it following the README instructions")
             freq = float(self.pos_type[len('rope'):])
-            self.rope = RoPE2D(freq=freq)
+            self.rope = RotaryPositionEmbedding2D(frequency=freq)
             self.position_getter = PositionGetter()
         else:
             raise NotImplementedError
@@ -106,13 +105,13 @@ class Pi3(nn.Module):  # fastforks: no PyTorchModelHubMixin
             out_dim=1024,
             rope=self.rope,
         )
-        self.point_head = LinearPts3d(patch_size=14, dec_embed_dim=1024, output_dim=3)
+        self.point_head = PatchHead(patch_size=14, dec_embed_dim=1024, output_dim=3)
 
         # ----------------------
         #     Conf Decoder
         # ----------------------
         self.conf_decoder = deepcopy(self.point_decoder)
-        self.conf_head = LinearPts3d(patch_size=14, dec_embed_dim=1024, output_dim=1)
+        self.conf_head = PatchHead(patch_size=14, dec_embed_dim=1024, output_dim=1)
 
         # ----------------------
         #  Camera Pose Decoder

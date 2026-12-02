@@ -25,7 +25,7 @@ MODULES = {
     "vggt": "fastforks.multiview.models.vggt.net.layers.rope",
     "anysplat": "fastforks.multiview.models.anysplat.net.layers.rope",
     "megaflow": "fastforks.flow.models.megaflow.net.layers.rope",
-    "pi3": "fastforks.multiview.models.pi3.net.layers.pos_embed",
+    "pi3": "fastforks.multiview.models.pi3.net.layers.rope",
 }
 H, W = 4, 6
 
@@ -37,15 +37,9 @@ class Net(torch.nn.Module):
         super().__init__()
         mod = importlib.import_module(MODULES[family])
         self.family = family
-        if family == "pi3":
-            from fastforks.multiview.models.pi3.model import _rope_forward  # noqa: PLC0415
-
-            self.rope = mod.RoPE2D(100.0)
-            override(self.rope, _rope_forward)
-        else:
-            self.rope = mod.RotaryPositionEmbedding2D(100.0)
-            if family != "megaflow":
-                override(self.rope, rope_forward)
+        self.rope = mod.RotaryPositionEmbedding2D(100.0)
+        if family != "megaflow":
+            override(self.rope, rope_forward)
         self.pos = mod.PositionGetter()
         self.lin = torch.nn.Linear(16, 16)
 

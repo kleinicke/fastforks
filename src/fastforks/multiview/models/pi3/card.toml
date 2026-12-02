@@ -2,7 +2,7 @@ schema = 2
 name = "Pi3"
 summary = "π³, permutation-equivariant visual geometry learning (Wang et al. 2025): cameras, depth and point maps of every view from unposed images in one forward pass, with no reference view. A DINOv2 ViT-L/14 encoder feeds 36 alternating frame / global attention blocks (q/k norm, 2-D RoPE); three small transformer decoders give local point maps, confidences and camera poses."
 tier = "experimental"
-uses = ["depth_anything_v2", "host_blocks", "mlx_flow", "mlx_port", "mlx_resize", "mlx_vggt", "mlx_vit", "mlx_wrap", "qk_affine"]  # shared modules imported directly by this family (the MLX network: DINOv2 ViT, the alternating aggregator, antialiased position table)
+uses = ["depth_anything_v2", "host_blocks", "mlx_flow", "mlx_port", "mlx_resize", "mlx_vggt", "mlx_vit", "mlx_wrap", "qk_affine", "rope2d"]  # shared modules imported directly by this family (the MLX network: DINOv2 ViT, the alternating aggregator, antialiased position table)
 outputs = ["depth", "confidence", "world_points", "cam_to_world"]  # confidence: sigmoid of the original logit
 
 limitations = [
@@ -25,7 +25,7 @@ commit = "9fa3ddb"
 [licence]
 code = "BSD-3-Clause"
 weights = "CC-BY-NC-4.0"  # README "License": model weights (Pi3 and Pi3X) CC BY-NC 4.0, strictly non-commercial
-files = ["LICENSE"]
+files = ["LICENSE", "LICENSE-Apache-2.0"]  # Apache-2.0: the vendored DINOv2 layers and the 2-D RoPE
 training_data = ["unstated"]
 training_note = "Per the paper (arXiv 2507.13347): a mixture of public synthetic and real multi-view datasets; DINOv2 initialisation. The README restricts the weights to non-commercial use because of the training datasets."
 evidence = "https://github.com/yyfz/Pi3/blob/9fa3ddb/LICENSE and https://github.com/yyfz/Pi3/blob/9fa3ddb/README.md#-license"

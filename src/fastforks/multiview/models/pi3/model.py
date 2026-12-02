@@ -10,7 +10,7 @@ upstream's `conf` logit (upstream's demo keeps points with confidence > 0.1).
 The fp16 and kernels paths (`_Fast`): encoder and decoder in pure fp16 (no autocast); in the 36 alternating
 frame / global decoder blocks the q/k LayerNorm + 2D RoPE run as 4 full passes (affine-free group_norm over q and k,
 LN affine folded into per-token RoPE tables), the 15 head-decoder blocks apply RoPE the same way (no q/k norm); the
-patch heads (`LinearPts3d`) and the camera head run in fp32 (upstream disables autocast there). Kernels: the shared
+patch heads (`PatchHead`) and the camera head run in fp32 (upstream disables autocast there). Kernels: the shared
 fast DINOv2 encoder and the `fastbb` head-dim-64 flash kernel with fp16 accumulation, fp16-accumulate GEMMs.
 """
 
@@ -28,7 +28,6 @@ from torch import nn
 
 from fastforks._core.errors import OptionsError
 from fastforks._core.half import fp16_accumulate
-from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.multiview._runner import Forward, Runner, invert
@@ -37,8 +36,9 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.qk_affine import cached_qk_affine
+from fastforks.shared.rope2d import rope_forward
 
-from .net.layers.pos_embed import RoPE2D
+from .net.layers.rope import RotaryPositionEmbedding2D
 from .net.pi3 import Pi3
 
 if TYPE_CHECKING:
@@ -154,25 +154,9 @@ class _Base(_Common):
     def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
         self.net = _net(ctx)
-        for m in self.net.modules():  # conf_decoder is a deepcopy of point_decoder: its own RoPE2D
-            if isinstance(m, RoPE2D):
-                override(m, _rope_forward)
-
-
-def _rope_forward(self: nn.Module, tokens: torch.Tensor, positions: torch.Tensor) -> torch.Tensor:
-    """Upstream `RoPE2D.forward` with a table sized by the token count, not `positions.max()`.
-
-    Positions are below the token count and a longer table has the same rows, so the result is unchanged; the
-    data-dependent size broke torch.compile / export and cost a device sync. Use with `override(rope, _rope_forward)`.
-    """
-    rope: Any = self
-    d = tokens.size(3) // 2
-    cos, sin = rope.get_cos_sin(d, tokens.size(-2) + 1, tokens.device, tokens.dtype)
-    y, x = tokens.chunk(2, dim=-1)
-    out = torch.cat(
-        (rope.apply_rope1d(y, positions[:, :, 0], cos, sin), rope.apply_rope1d(x, positions[:, :, 1], cos, sin)), -1
-    )
-    return to_run_dtype(out, tokens.dtype)  # the MLX twin's float32 tables would lift a float16 attention to float32
+        for m in self.net.modules():  # conf_decoder is a deepcopy of point_decoder: its own RoPE
+            if isinstance(m, RotaryPositionEmbedding2D):
+                override(m, rope_forward)
 
 
 @functools.cache
