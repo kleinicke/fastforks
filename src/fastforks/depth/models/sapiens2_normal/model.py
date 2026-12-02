@@ -58,6 +58,13 @@ def _inorm_silu_(x: torch.Tensor) -> torch.Tensor:
     return F.silu(torch.addcmul(b, x, a.to(x.dtype), out=x), inplace=True)
 
 
+def _shuffle_cl(y: torch.Tensor) -> torch.Tensor:
+    """`F.pixel_shuffle(y, 2)` of a channels-last map as one copy into channels-last (same values, no NCHW detour)."""
+    b, c4, h, w = y.shape
+    t = y.permute(0, 2, 3, 1).reshape(b, h, w, c4 // 4, 2, 2).permute(0, 1, 4, 2, 5, 3)  # [B, h, i, w, j, c]
+    return t.reshape(b, 2 * h, 2 * w, c4 // 4).permute(0, 3, 1, 2)
+
+
 def finish(n: torch.Tensor, box: tuple[int, int, int, int], size: tuple[int, ...]) -> torch.Tensor:
     """Network normals `[B, 3, 1024, 768]` -> unit normals `[B, H, W, 3]` in the camera frame (float32)."""
     top, left, nh, nw = box
@@ -113,9 +120,7 @@ class Portable(Runner):
         del t
         f = self._norm_act(F.conv2d(f, *self.input_conv, padding=1))  # ty: ignore[no-matching-overload]
         for w, bias in self.ups:
-            f = self._norm_act(
-                F.pixel_shuffle(F.conv2d(f, w, bias, padding=1), 2).contiguous(memory_format=torch.channels_last)
-            )
+            f = self._norm_act(_shuffle_cl(F.conv2d(f, w, bias, padding=1)))
         for w, bias in self.convs:
             f = self._norm_act(F.conv2d(f, w, bias, padding=1))
         return F.conv2d(f, *self.out)
