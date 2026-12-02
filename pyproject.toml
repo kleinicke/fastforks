@@ -219,6 +219,8 @@ runtime-evaluated-base-classes = []
 "tests/test_conv_mlx.py" = ["PLR0917"]
 "tools/mlx_conv_*.py" = ["PLR0917", "SLF001"]
 "src/fastforks/shared/mlx_wrap.py" = ["PLR0913", "FBT003"]
+# Hand-written MLX nets: stage helpers take the parameter dicts and stage tensors positionally.
+"src/fastforks/{shared/mlx_stereo,shared/mlx_vit,stereo/models/cas_gwcnet/mlx_net}.py" = ["PLR0917"]
 # Hand-written RT-MonSter++ MLX net: the compiled step helpers take the layer tuples and stage tensors positionally.
 "src/fastforks/shared/mlx_rt_monster.py" = ["PLR0913", "PLR0917"]
 # Hand-written DEFOM-Stereo MLX net: same positional stage helpers.
