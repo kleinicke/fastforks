@@ -101,18 +101,18 @@ Measured on one RTX 5060 Ti 16 GB at the size in each section header (median of 
 
 50 models; size 994x1482.
 
-- Fastest: [`zipdepth-base`](models/depth.md#zipdepth) (3.0 ms).
+- Fastest: [`zipdepth-base`](models/depth.md#zipdepth) (2.7 ms).
 - Most accurate: [`unik3d-vitl`](models/depth.md#unik3d) (62.8 ms, error 0.0346).
 - Best trade-off: [`da3mono-large`](models/depth.md#depth-anything-3) (14.9 ms, error 0.0402).
-- Fastest commercially usable: [`zipdepth-base`](models/depth.md#zipdepth) (3.0 ms).
+- Fastest commercially usable: [`zipdepth-base`](models/depth.md#zipdepth) (2.7 ms).
 - Most accurate commercially usable: [`moge-3-vitl`](models/depth.md#moge) (149.1 ms, error 0.0356).
 
 The error is AbsRel after a per-image scale and shift alignment for every model: it ranks relative depth quality, not metric accuracy (metric error is not measured here). Best relative, commercially usable: the most accurate pick above. Metric (metres), commercially usable: `da3metric-large` (give `intrinsics=`), `moge-2-vitl-normal`, `zoedepth-nk`; non-commercial: `metric3d-vit-large` (no weights licence on record), `unidepth-v2-vitl14`. See the [depth page](models/depth.md) for `kind` and `intrinsics=`.
 
 | model | commercial use | NYUv2 AbsRel (scale+shift aligned) | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|---|
-| [`zipdepth-base`](models/depth.md#zipdepth) | yes | 0.0765 | 4.4 (994x1482) | 3.0 | – | – | – |
-| [`zipdepth-base-npu`](models/depth.md#zipdepth) | yes | 0.0761 | 4.4 (994x1482) | 3.0 | – | – | – |
+| [`zipdepth-base`](models/depth.md#zipdepth) | yes | 0.0765 | 4.4 (994x1482) | 3.0 | 2.7 | – | 93 |
+| [`zipdepth-base-npu`](models/depth.md#zipdepth) | yes | 0.0761 | 4.4 (994x1482) | 3.0 | 2.7 | – | 93 |
 | [`depth-anything-v2-s`](models/depth.md#depth-anything-v2) | yes | 0.0509 | 41.0 (994x1482) | 7.8 | 4.5 | 9.1x vs original (994x1482) | 190 |
 | [`distill-any-depth-s`](models/depth.md#depth-anything-v2) | yes | 0.0529 | 35.2 (994x1482) | 7.6 | 4.6 | 1.7x vs portable | 152 |
 | [`depth-anything-v2-metric-vkitti-s`](models/depth.md#depth-anything-v2) | yes | 0.1225 | 36.0 (994x1482) | 7.7 | 4.7 | 1.6x vs portable | 152 |
@@ -146,6 +146,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`midas-dpt-beit-large-512`](models/depth.md#midas-v31) | yes | 0.0487 | 333.2 (994x1482) | 78.8 | 63.9 | 5.2x vs original (994x1482) | 1003 |
 | [`moge-2-vitl-normal`](models/depth.md#moge) | yes | 0.0357 | 170.7 (994x1482) | 140.2 | 73.4 | 2.3x vs original (994x1482) | 1498 |
 | [`zoedepth-nk`](models/depth.md#zoedepth) | yes | 0.0532 | 271.2 (994x1482) | 123.6 | 88.9 | 3.1x vs original (994x1482) | 1771 |
+| [`sapiens2-normal-0.4b`](models/depth.md#sapiens2-normals) | unclear | – | – | 158.6 | 137.0 (2048x1536) | – | 1422 |
 | [`metric3d-vit-large`](models/depth.md#metric3d-v2) | no | 0.0546 | 438.5 (994x1482) | 180.8 | 146.2 | 1.2x vs portable | 1412 |
 | [`moge-3-vitl`](models/depth.md#moge) | yes | 0.0356 | 485.6 (994x1482) | 328.5 | 149.1 | 2.2x vs portable | 1626 |
 | [`lingbot-depth-dc`](models/depth.md#lingbot-depth) | yes | – | 297.2 (994x1482) | 280.7 | 161.0 | 1.8x vs original (994x1482) | 1453 |
@@ -156,11 +157,10 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`stablenormal-turbo`](models/depth.md#stablenormal-turbo) | yes | – | 299.2 (994x1482) | 290.6 | 180.3 | 1.7x vs original (994x1482) | 3037 |
 | [`marigold-depth-v1-1`](models/depth.md#marigold) | yes | 0.0561 | 439.2 (994x1482) | 410.0 | 261.4 | 1.6x vs portable | 2343 |
 | [`depth-pro`](models/depth.md#depth-pro) | no | 0.0425 | 568.8 (994x1482) | 520.7 | 276.6 | 1.9x vs portable | 3050 |
+| [`sapiens2-normal-1b`](models/depth.md#sapiens2-normals) | unclear | – | – | 374.1 | 327.0 (2048x1536) | – | 3494 |
 | [`omni-dc`](models/depth.md#omni-dc) | no | – | 875.5 (994x1482) | 558.4 | 512.0 | 1.7x vs original (994x1482) | 3873 |
 | [`depthfm-v1`](models/depth.md#depthfm) | yes | – | OOM (994x1482) | 4854.3 | 3555.4 | 1.4x vs portable | 3768 |
 | [`marigold-v2-depth`](models/depth.md#marigold-v2) | yes | 0.0386 | OOM (994x1482) | 4762.5 | 3804.8 | 1.3x vs portable | 1408 |
-| [`sapiens2-normal-0.4b`](models/depth.md#sapiens2-normals) | unclear | – | – | – | – | – | – |
-| [`sapiens2-normal-1b`](models/depth.md#sapiens2-normals) | unclear | – | – | – | – | – | – |
 
 ## Classification
 
@@ -305,10 +305,10 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`dinov2-l-linear-ade20k`](models/segmentation.md#dinov2-linear) | yes | 95.7 (1024x2048) | 83.9 | 52.8 | 1.8x vs original (1024x2048) | 1189 |
 | [`mask2former-swinl-ade20k`](models/segmentation.md#mask2former) | no | 144.8 (1024x2048) | 103.6 | 60.2 | 2.4x vs original (1024x2048) | 999 |
 | [`sapiens-seg-0.3b-goliath`](models/segmentation.md#sapiens-segmentation) | no | 173.2 (1024x2048) | 131.9 | 90.5 | 1.9x vs original (1024x2048) | 1280 |
+| [`sapiens2-seg-0.4b`](models/segmentation.md#sapiens2-segmentation) | unclear | – | 122.2 | 101.6 (2048x1536) | – | 1045 |
 | [`oneformer-swinl-ade20k`](models/segmentation.md#oneformer) | yes | 205.1 (1024x2048) | 144.6 | 105.5 | 1.9x vs original (1024x2048) | 1768 |
 | [`sapiens-seg-1b-goliath`](models/segmentation.md#sapiens-segmentation) | no | 354.4 (1024x2048) | 277.4 | 179.5 | 2.0x vs original (1024x2048) | 2880 |
-| [`sapiens2-seg-0.4b`](models/segmentation.md#sapiens2-segmentation) | unclear | – | – | – | – | – |
-| [`sapiens2-seg-1b`](models/segmentation.md#sapiens2-segmentation) | unclear | – | – | – | – | – |
+| [`sapiens2-seg-1b`](models/segmentation.md#sapiens2-segmentation) | unclear | – | 332.9 | 287.0 (2048x1536) | – | 3075 |
 
 ## Matting
 
@@ -454,7 +454,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`owlv2-l14`](models/detection.md#owlv2-open-vocabulary-clip-b16-and-l14) | yes | 211.7 (800x1344) | 154.3 | 109.7 | 1.9x vs original (800x1344) | 1027 |
 | [`llmdet-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 849.2 (800x1344) | 450.5 | 343.4 | 2.5x vs original (800x1344) | 2484 |
 | [`mm-grounding-dino-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 849.1 (800x1344) | 451.8 | 343.6 | 2.5x vs original (800x1344) | 2484 |
-| [`cellpose-sam`](models/detection.md#cellpose-sam) | yes | – | – | – | – | – |
+| [`cellpose-sam`](models/detection.md#cellpose-sam) | yes | – | 3533.6 | 2127.4 (2048x2048) | – | 1425 |
 
 ## Ocr
 
@@ -588,13 +588,13 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`clip-l14-laion2b`](models/features.md#clip) | yes | 10.1 (224x224) | 6.0 | 4.8 | 2.1x vs original (224x224) | 622 |
 | [`pe-spatial-l14-448`](models/features.md#perception-encoder) | yes | 17.2 (224x224) | 8.8 | 4.9 | 3.5x vs original (224x224) | 623 |
 | [`pe-core-l14-336`](models/features.md#perception-encoder) | yes | 17.7 (224x224) | 9.1 | 5.0 | 3.6x vs original (224x224) | 648 |
+| [`vjepa2-vitl-fpc64-256`](models/features.md#v-jepa-2) | yes | 64.6 (224x224) | 9.6 | 5.1 | 12.6x vs original (224x224) | 617 |
 | [`c-radio-v4-h`](models/features.md#c-radiov3--v4) | yes | 17.1 (224x224) | 8.9 | 7.4 | 2.3x vs original (224x224) | 1286 |
 | [`c-radio-v3-h`](models/features.md#c-radiov3--v4) | yes | 17.0 (224x224) | 8.9 | 7.4 | 2.3x vs original (224x224) | 1286 |
 | [`clip-h14-378-dfn5b`](models/features.md#clip) | no | 19.5 (224x224) | 11.4 | 8.2 | 2.4x vs original (224x224) | 1251 |
 | [`clip-h14-laion2b`](models/features.md#clip) | yes | 19.3 (224x224) | 11.2 | 8.3 | 2.3x vs original (224x224) | 1250 |
 | [`clip-h14-dfn5b`](models/features.md#clip) | no | 19.4 (224x224) | 11.4 | 8.5 | 2.3x vs original (224x224) | 1250 |
 | [`dinov3-vith16plus`](models/features.md#dinov3-vit) | yes | 16.0 (224x224) | 14.1 | 8.9 | 1.8x vs original (224x224) | 1643 |
-| [`vjepa2-vitl-fpc64-256`](models/features.md#v-jepa-2) | yes | 64.6 (224x224) | 9.6 | – | – | – |
 | [`c-radio-v3-g`](models/features.md#c-radiov3--v4) | yes | 29.5 (224x224) | 14.6 | 10.7 | 2.8x vs original (224x224) | 2263 |
 | [`siglip2-g16-384`](models/features.md#siglip-2) | yes | 31.0 (224x224) | 14.7 | 10.7 | 2.9x vs original (224x224) | 2263 |
 | [`siglip2-g16-256`](models/features.md#siglip-2) | yes | 30.9 (224x224) | 14.7 | 10.7 | 2.9x vs original (224x224) | 2262 |
@@ -614,16 +614,16 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
 | [`boq-dinov2`](models/retrieval.md#boq) | yes | 7.4 (480x640) | 5.7 | 2.8 | 2.6x vs original (480x640) | 227 |
-| [`lvface-t`](models/retrieval.md#lvface) | no | 8.6 (480x640) | 3.9 | – | – | – |
-| [`lvface-s`](models/retrieval.md#lvface) | no | 8.8 (480x640) | 4.1 | – | – | – |
+| [`lvface-t`](models/retrieval.md#lvface) | no | 8.6 (480x640) | 3.9 | 3.4 | 2.6x vs original (480x640) | 73 |
+| [`lvface-s`](models/retrieval.md#lvface) | no | 8.8 (480x640) | 4.1 | 3.4 | 2.6x vs original (480x640) | 183 |
+| [`clip-b32-openai-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 6.3 (480x640) | 5.7 | 3.5 | 1.8x vs original (480x640) | 331 |
+| [`clip-b16-openai-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 5.1 (480x640) | 4.3 | 3.5 | 1.4x vs original (480x640) | 328 |
+| [`siglip2-b16-256-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 5.5 (480x640) | 5.0 | 4.2 | 1.3x vs original (480x640) | 758 |
 | [`megaloc`](models/retrieval.md#megaloc) | yes | 9.7 (480x640) | 5.3 | 4.3 | 2.3x vs original (480x640) | 485 |
-| [`clip-b16-openai-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 5.1 (480x640) | 4.3 | – | – | – |
-| [`siglip2-b16-256-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 5.5 (480x640) | 5.0 | – | – | – |
-| [`clip-b32-openai-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 6.3 (480x640) | 5.7 | – | – | – |
-| [`lvface-b`](models/retrieval.md#lvface) | no | 17.1 (480x640) | 6.5 | – | – | – |
-| [`lvface-l`](models/retrieval.md#lvface) | no | 17.4 (480x640) | 6.9 | – | – | – |
-| [`clip-l14-openai-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 8.8 (480x640) | 7.9 | – | – | – |
-| [`siglip2-l16-256-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 9.0 (480x640) | 8.3 | – | – | – |
+| [`lvface-b`](models/retrieval.md#lvface) | no | 17.1 (480x640) | 6.5 | 5.9 | 2.9x vs original (480x640) | 255 |
+| [`lvface-l`](models/retrieval.md#lvface) | no | 17.4 (480x640) | 6.9 | 6.5 | 2.7x vs original (480x640) | 527 |
+| [`clip-l14-openai-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 8.8 (480x640) | 7.9 | 6.8 | 1.3x vs original (480x640) | 858 |
+| [`siglip2-l16-256-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 9.0 (480x640) | 8.3 | 7.1 | 1.3x vs original (480x640) | 1724 |
 
 ## Calibration
 
@@ -649,9 +649,9 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`patchmatchnet`](models/multiview.md#patchmatchnet) | yes | 219.7 (1536x1024) | 201.3 | 29.5 | 7.4x vs original (1536x1024) | 648 |
 | [`mvsanywhere`](models/multiview.md#mvsanywhere) | no | 218.7 (448x672) | 93.8 | 35.2 | 6.2x vs original (448x672) | 702 |
 | [`depthsplat-small-re10k`](models/multiview.md#depthsplat) | yes | 126.5 (336x518) | 122.5 | 91.4 | 1.4x vs original (336x518) | 766 |
+| [`triposr`](models/multiview.md#triposr) | yes | 1628.1 (512x512) | 358.1 | 112.0 | – | 1025 |
 | [`mvsplat-re10k`](models/multiview.md#mvsplat) | yes | 279.3 (336x518) | 182.1 | 145.1 | 1.9x vs original (336x518) | 1134 |
 | [`resplat-small-dl3dv`](models/multiview.md#resplat) | yes | 493.4 (480x640) | 1679.9 | 313.0 | 1.6x vs original (480x640) | 1089 |
-| [`triposr`](models/multiview.md#triposr) | yes | 1628.1 (512x512) | 358.1 | – | – | – |
 | [`anysplat`](models/multiview.md#anysplat) | no | 741.2 (336x518) | 504.6 | 365.7 | 2.0x vs original (336x518) | 4039 |
 | [`vggt-1b`](models/multiview.md#vggt) | no | 965.0 (336x518) | 654.8 | 445.5 | 2.2x vs original (336x518) | 3507 |
 | [`vggt-omega-1b-512`](models/multiview.md#vggt-omega) | no | 906.4 (336x518) | 725.2 | 467.7 | 1.9x vs original (336x518) | 3130 |

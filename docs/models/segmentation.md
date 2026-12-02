@@ -27,8 +27,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`pspnet-r101-d8-ade20k`](#mmseg) | yes | 24.9, 1.9x | 394, 0.19x |
 | [`sapiens-seg-0.3b-goliath`](#sapiens) | no | 90.5, 1.9x | 1402, 0.51x |
 | [`sapiens-seg-1b-goliath`](#sapiens) | no | 180, 2.0x | 3022, 0.51x |
-| [`sapiens2-seg-0.4b`](#sapiens2) | unclear | – | – |
-| [`sapiens2-seg-1b`](#sapiens2) | unclear | – | – |
+| [`sapiens2-seg-0.4b`](#sapiens2) | unclear | 102 (2048x1536) | 1200 |
+| [`sapiens2-seg-1b`](#sapiens2) | unclear | 287 (2048x1536) | 3206 |
 | [`segformer-b0-ade20k`](#segformer) (resize 2048x512) | no | 3.49, 4.9x | 178, 0.11x |
 | [`segformer-b2-clothes`](#segformer) (resize 512x512) | no | 3.85, 3.8x | 214, 0.45x |
 | [`segformer-b5-ade20k`](#segformer) (resize 2048x640) | no | 25.4, 2.8x | 432, 0.17x |
@@ -466,10 +466,10 @@ Commercial use: unclear (treat as no) (weights: other).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sapiens2-seg-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels | 479<br>137<br>122<br>– | 2181 / 3206<br>2670 / 3206<br>1082 / 1264<br>– |
-| `sapiens2-seg-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 477<br>135<br>119<br>–<br>95.0<br>291 | 2181 / 2598<br>2672 / 2858<br>1055 / 1264<br>–<br>1044 / 1142<br>1928 / 1958 |
-| `sapiens2-seg-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels | 1520<br>396<br>333<br>– | 6246 / 9664<br>8766 / 9664<br>3111 / 3412<br>– |
-| `sapiens2-seg-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1517<br>394<br>331<br>–<br>282<br>403 | 6246 / 6970<br>8766 / 9316<br>3084 / 3412<br>–<br>3074 / 3148<br>5974 / 6020 |
+| `sapiens2-seg-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels | 479<br>137<br>122<br>102 | 2181 / 3206<br>2670 / 3206<br>1082 / 1264<br>1045 / 1200 |
+| `sapiens2-seg-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 477<br>135<br>119<br>98.2<br>95.0<br>291 | 2181 / 2598<br>2672 / 2858<br>1055 / 1264<br>1018 / 1180<br>1044 / 1142<br>1928 / 1958 |
+| `sapiens2-seg-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels | 1520<br>396<br>333<br>287 | 6246 / 9664<br>8766 / 9664<br>3111 / 3412<br>3075 / 3206 |
+| `sapiens2-seg-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1517<br>394<br>331<br>284<br>282<br>403 | 6246 / 6970<br>8766 / 9316<br>3084 / 3412<br>3048 / 3166<br>3074 / 3148<br>5974 / 6020 |
 
 <details><summary>Details</summary>
 
@@ -490,8 +490,8 @@ Commercial use: unclear (treat as no) (weights: other).
 - `sapiens2-seg-0.4b` original 2048x1536, original 1024x768: facebookresearch/sapiens2@7e5bae88456a config model under torch.autocast bfloat16 (no authors' flag)
 - `sapiens2-seg-1b` original (fp32) 2048x1536, original (fp32) 1024x768: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build), fp32, TF32 off
 - `sapiens2-seg-1b` original 2048x1536, original 1024x768: facebookresearch/sapiens2@7e5bae88456a config model under torch.autocast bfloat16 (no authors' flag)
-- `sapiens2-seg-0.4b` load / first call: original 4.17 s / 0.274 s (2048x1536), portable 0.48 s / 0.251 s (2048x1536)
-- `sapiens2-seg-1b` load / first call: original 4.78 s / 0.536 s (2048x1536), portable 1.19 s / 0.455 s (2048x1536)
+- `sapiens2-seg-0.4b` load / first call: original 4.17 s / 0.274 s (2048x1536), portable 0.48 s / 0.251 s (2048x1536), kernels 1.26 s / 0.22 s (1024x768)
+- `sapiens2-seg-1b` load / first call: original 4.78 s / 0.536 s (2048x1536), portable 1.19 s / 0.455 s (2048x1536), kernels 38.2 s / 0.4 s (1024x768)
 - Protocol, median of 20 after 3 warm-ups, batch 1, labels (argmax at the image size); upstream: config test_pipeline + data_preprocessor on the host (not timed), then the network + resize on the GPU; fastforks: float CUDA image in, its own resize on the GPU; peak = one call after the warm-ups (weights included); load / first call: per process (first call at 1024x768)
 
 ### Measured
@@ -511,8 +511,8 @@ CPU, float32: max |diff| <= 0.05 vs the original. GPU, float16 (the default), po
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sapiens2-seg-0.4b` | not measured | - | - |
-| `sapiens2-seg-1b` | not measured | - | - |
+| `sapiens2-seg-0.4b` | 0.00198 / 0.00746 | RTX 5060 Ti, torch 2.14.1+cu130 | `sapiens2_ops@20cfca7e340c:sm_120`, `swiglu@25fe34a2d389:sm_120` |
+| `sapiens2-seg-1b` | 0.00149 / 0.00556 | RTX 5060 Ti, torch 2.14.1+cu130 | `sapiens2_ops@20cfca7e340c:sm_120`, `swiglu@25fe34a2d389:sm_120` |
 
 ### Limitations
 

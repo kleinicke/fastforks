@@ -776,8 +776,8 @@ CPU, float32: max |diff| <= 0.006 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sapiens2-pose-0.4b` | not measured | - | - |
-| `sapiens2-pose-1b` | not measured | - | - |
+| `sapiens2-pose-0.4b` | 1.71769 / 0.14503 | RTX 5060 Ti, torch 2.14.1+cu130 | `sapiens2_ops@20cfca7e340c:sm_120`, `swiglu@25fe34a2d389:sm_120` |
+| `sapiens2-pose-1b` | 0.0207 / 0.07134 | RTX 5060 Ti, torch 2.14.1+cu130 | `sapiens2_ops@20cfca7e340c:sm_120`, `swiglu@25fe34a2d389:sm_120` |
 
 ### Limitations
 

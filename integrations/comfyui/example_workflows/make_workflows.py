@@ -508,7 +508,7 @@ def w12_inpaint() -> WF:
     note(
         g,
         "Inpainting with LaMa. Top: the object under a click (Segment, SAM 2.1) is removed; the mask is grown a "
-        "little so no outline is left. Bottom: a fixed 200 x 200 square at the centre is filled. To paint your own "
+        "little so no outline is left. Bottom: a 200 x 200 square near the centre of a 768 px image is filled. To paint your own "
         "mask, open the image in the mask editor (right-click > Open in MaskEditor) and connect the MASK output of "
         "Load Image to `mask` instead.",
     )
@@ -526,7 +526,10 @@ def w12_inpaint() -> WF:
     n = g.add("FastforksInpaint", 1010, 0, size=(330, 230), title="remove the object", image=(img, 0), mask=(grow, 0))
     preview(g, grow, 1010, 300, mask=True)
     preview(g, n, 1370, 0)
-    base = g.add("SolidMask", 380, 640, size=(240, 100), value=0.0, width=768, height=768)
+    red = g.add("ImageToMask", 380, 560, size=(240, 80), image=(img, 0), channel="red")
+    base = g.add(  # an empty mask of the image's own size, whatever the image is
+        "MaskComposite", 380, 640, size=(240, 130), destination=(red, 0), source=(red, 0), _widgets=[0, 0, "subtract"]
+    )
     box = g.add("SolidMask", 380, 780, size=(240, 100), value=1.0, width=200, height=200)
     sq = g.add(
         "MaskComposite",

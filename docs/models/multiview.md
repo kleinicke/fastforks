@@ -22,7 +22,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`pi3`](#pi3) | no | 560, 1.9x | 2296, 0.38x |
 | [`resplat-base-re10k`](#resplat) | no | 1169, 2.2x | 5546, 0.44x |
 | [`resplat-small-dl3dv`](#resplat) | yes | 313, 1.6x | 1208, 0.22x |
-| [`triposr`](#triposr) | yes | – | – |
+| [`triposr`](#triposr) | yes | 112 | 1046 |
 | [`vggt-1b`](#vggt) | no | 446, 2.2x | 3734, 0.51x |
 | [`vggt-omega-1b-512`](#vggt_omega) | no | 468, 1.9x | 3330, 0.56x |
 
@@ -589,7 +589,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `triposr` | TripoSR example chair (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1628<br>358<br>–<br>279<br>43.1 | 2557 / 3230<br>1656 / 1906<br>–<br>1768 / 1844<br>1810 / 1834 |
+| `triposr` | TripoSR example chair (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1628<br>358<br>112<br>279<br>43.1 | 2557 / 3230<br>1656 / 1906<br>1025 / 1046<br>1768 / 1844<br>1810 / 1834 |
 
 <details><summary>Details</summary>
 
@@ -606,7 +606,7 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `triposr` 3000x4000 (1.8 GiB peak allocated, 2.0 reserved)
 - `triposr` 512x512, first call: portable + torch.compile 47 s (cold Inductor cache), TensorRT fp16 74 s (ONNX + engine).
 - `triposr` original 512x512: VAST-AI-Research/TripoSR at 107cefdc TSR (run.py default fp32, chunk 8192) + extract_mesh; marching cubes on the CPU (scikit-image in place of torchmcubes, 0.22 s at 256, 1.75 s at 512)
-- `triposr` load / first call: original 11.06 s / 3.25 s (512x512), portable 2.792 s / 1.053 s (512x512)
+- `triposr` load / first call: original 11.06 s / 3.25 s (512x512), portable 2.792 s / 1.053 s (512x512), kernels 1.09 s / 0.46 s (512x512)
 - Protocol, median of 5 after 1 warm-up, image to coloured mesh (triplane + density grid + marching cubes + vertex colours); load / first call: per process, first call at resolution 256; resolution 512 in the source note
 
 ### Parity
@@ -615,7 +615,7 @@ CPU, float32: max |diff| <= 0.05 vs the original. GPU, float16 (the default), po
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `triposr` | not measured | - | - |
+| `triposr` | 0.00177 / 0.0112 | RTX 5060 Ti, torch 2.14.1+cu130 | `triposr_ops@2e820d86f19f:sm_120` |
 
 ### Limitations
 

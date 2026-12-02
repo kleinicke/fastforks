@@ -13,16 +13,16 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
 | [`boq-dinov2`](#boq) | yes | 2.84, 2.6x | 256, 1.0x |
-| [`clip-b16-openai-text`](#image_text) | yes | – | – |
-| [`clip-b32-openai-text`](#image_text) | yes | – | – |
-| [`clip-l14-openai-text`](#image_text) | yes | – | – |
-| [`lvface-b`](#lvface) | no | – | – |
-| [`lvface-l`](#lvface) | no | – | – |
-| [`lvface-s`](#lvface) | no | – | – |
-| [`lvface-t`](#lvface) | no | – | – |
+| [`clip-b16-openai-text`](#image_text) | yes | 3.53, 1.4x | 350, 0.92x |
+| [`clip-b32-openai-text`](#image_text) | yes | 3.49, 1.8x | 350, 0.88x |
+| [`clip-l14-openai-text`](#image_text) | yes | 6.84, 1.3x | 886, 0.95x |
+| [`lvface-b`](#lvface) | no | 5.93, 2.9x | 278, 0.45x |
+| [`lvface-l`](#lvface) | no | 6.52, 2.7x | 546, 0.4x |
+| [`lvface-s`](#lvface) | no | 3.39, 2.6x | 232, 0.57x |
+| [`lvface-t`](#lvface) | no | 3.38, 2.6x | 102, 0.73x |
 | [`megaloc`](#megaloc) | yes | 4.26, 2.3x | 508, 0.37x |
-| [`siglip2-b16-256-text`](#image_text) | yes | – | – |
-| [`siglip2-l16-256-text`](#image_text) | yes | – | – |
+| [`siglip2-b16-256-text`](#image_text) | yes | 4.16, 1.3x | 786, 0.68x |
+| [`siglip2-l16-256-text`](#image_text) | yes | 7.13, 1.3x | 1748, 0.79x |
 
 <a id="boq"></a>
 
@@ -98,11 +98,11 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `clip-b32-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.61<br>6.28<br>5.70<br>–<br>3.27<br>0.814 | 620 / 664<br>329 / 398<br>340 / 352<br>–<br>361 / 368<br>529 / 548 |
-| `clip-b16-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.85<br>5.07<br>4.35<br>–<br>3.07<br>1.10 | 613 / 668<br>330 / 380<br>336 / 354<br>–<br>360 / 370<br>526 / 548 |
-| `clip-l14-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.3<br>8.79<br>7.94<br>–<br>6.42<br>3.99 | 1684 / 1730<br>860 / 934<br>869 / 894<br>–<br>896 / 906<br>1476 / 1484 |
-| `siglip2-b16-256-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.49<br>5.52<br>4.98<br>–<br>3.23<br>1.15 | 1473 / 1554<br>767 / 1164<br>774 / 794<br>–<br>787 / 804<br>958 / 966 |
-| `siglip2-l16-256-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 20.8<br>9.03<br>8.30<br>–<br>5.31<br>2.96 | 3409 / 3414<br>1720 / 2220<br>1725 / 1740<br>–<br>1754 / 1766<br>2346 / 2368 |
+| `clip-b32-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.61<br>6.28<br>5.70<br>3.49<br>3.27<br>0.814 | 620 / 664<br>329 / 398<br>340 / 352<br>331 / 350<br>361 / 368<br>529 / 548 |
+| `clip-b16-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.85<br>5.07<br>4.35<br>3.53<br>3.07<br>1.10 | 613 / 668<br>330 / 380<br>336 / 354<br>328 / 350<br>360 / 370<br>526 / 548 |
+| `clip-l14-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.3<br>8.79<br>7.94<br>6.84<br>6.42<br>3.99 | 1684 / 1730<br>860 / 934<br>869 / 894<br>858 / 886<br>896 / 906<br>1476 / 1484 |
+| `siglip2-b16-256-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.49<br>5.52<br>4.98<br>4.16<br>3.23<br>1.15 | 1473 / 1554<br>767 / 1164<br>774 / 794<br>758 / 786<br>787 / 804<br>958 / 966 |
+| `siglip2-l16-256-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 20.8<br>9.03<br>8.30<br>7.13<br>5.31<br>2.96 | 3409 / 3414<br>1720 / 2220<br>1725 / 1740<br>1724 / 1748<br>1754 / 1766<br>2346 / 2368 |
 
 <details><summary>Details</summary>
 
@@ -130,11 +130,11 @@ Commercial use: yes.
 - `clip-l14-openai-text` original (fp32) 480x640, original 480x640: transformers 5.19.0 get_image_features on the HF processor's resize (pre-processing not timed on the same path)
 - `siglip2-b16-256-text` original (fp32) 480x640, original 480x640: transformers 5.19.0 get_image_features on the HF processor's resize (pre-processing not timed on the same path)
 - `siglip2-l16-256-text` original (fp32) 480x640, original 480x640: transformers 5.19.0 get_image_features on the HF processor's resize (pre-processing not timed on the same path)
-- `clip-b32-openai-text` load / first call: original 0.31 s / 0.04 s, portable 0.25 s / 0.01 s
-- `clip-b16-openai-text` load / first call: original 0.27 s / 0.04 s, portable 0.24 s / 0.01 s
-- `clip-l14-openai-text` load / first call: original 0.45 s / 0.08 s, portable 0.44 s / 0.01 s
-- `siglip2-b16-256-text` load / first call: original 1.79 s / 0.46 s, portable 1.13 s / 0.01 s
-- `siglip2-l16-256-text` load / first call: original 2.14 s / 0.03 s, portable 1.54 s / 0.01 s
+- `clip-b32-openai-text` load / first call: original 0.31 s / 0.04 s, portable 0.25 s / 0.01 s, kernels 2.93 s / 0.156 s
+- `clip-b16-openai-text` load / first call: original 0.27 s / 0.04 s, portable 0.24 s / 0.01 s, kernels 2.93 s / 0.161 s
+- `clip-l14-openai-text` load / first call: original 0.45 s / 0.08 s, portable 0.44 s / 0.01 s, kernels 3.61 s / 0.166 s
+- `siglip2-b16-256-text` load / first call: original 1.79 s / 0.46 s, portable 1.13 s / 0.01 s, kernels 4.02 s / 0.139 s
+- `siglip2-l16-256-text` load / first call: original 2.14 s / 0.03 s, portable 1.54 s / 0.01 s, kernels 5.53 s / 0.13 s
 - Protocol, median of 20 after warm-up, uint8 CUDA input, card defaults
 
 ### Measured
@@ -157,11 +157,11 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `clip-b32-openai-text` | not measured | - | - |
-| `clip-b16-openai-text` | not measured | - | - |
-| `clip-l14-openai-text` | not measured | - | - |
-| `siglip2-b16-256-text` | not measured | - | - |
-| `siglip2-l16-256-text` | not measured | - | - |
+| `clip-b32-openai-text` | 0.00095 / 0.00405 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
+| `clip-b16-openai-text` | 0.0005 / 0.00173 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
+| `clip-l14-openai-text` | 0.00048 / 0.00154 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
+| `siglip2-b16-256-text` | 0.0002 / 0.00074 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
+| `siglip2-l16-256-text` | 0.00028 / 0.00094 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
 
 ### Limitations
 
@@ -184,10 +184,10 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `lvface-t` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.64<br>8.65<br>3.93<br>–<br>2.05<br>0.371 | 129 / 140<br>146 / 160<br>73 / 100<br>–<br>105 / 120<br>140 / 164 |
-| `lvface-s` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.76<br>9.18<br>4.05<br>–<br>2.22<br>0.756 | 400 / 406<br>472 / 486<br>182 / 210<br>–<br>214 / 230<br>344 / 368 |
-| `lvface-b` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.1<br>17.4<br>6.47<br>–<br>3.79<br>1.24 | 617 / 624<br>688 / 704<br>254 / 276<br>–<br>286 / 296<br>480 / 498 |
-| `lvface-l` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.4<br>18.2<br>6.89<br>–<br>4.28<br>2.00 | 1339 / 1350<br>1500 / 1510<br>526 / 546<br>–<br>558 / 566<br>1043 / 1058 |
+| `lvface-t` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.64<br>8.65<br>3.93<br>3.38<br>2.05<br>0.371 | 129 / 140<br>146 / 160<br>73 / 100<br>73 / 102<br>105 / 120<br>140 / 164 |
+| `lvface-s` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.76<br>9.18<br>4.05<br>3.39<br>2.22<br>0.756 | 400 / 406<br>472 / 486<br>182 / 210<br>183 / 232<br>214 / 230<br>344 / 368 |
+| `lvface-b` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.1<br>17.4<br>6.47<br>5.93<br>3.79<br>1.24 | 617 / 624<br>688 / 704<br>254 / 276<br>255 / 278<br>286 / 296<br>480 / 498 |
+| `lvface-l` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.4<br>18.2<br>6.89<br>6.52<br>4.28<br>2.00 | 1339 / 1350<br>1500 / 1510<br>526 / 546<br>527 / 546<br>558 / 566<br>1043 / 1058 |
 
 <details><summary>Details</summary>
 
@@ -213,10 +213,10 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 - `lvface-b` original 480x640: torch.autocast(float16) around the call; bytedance/LVFace@80bd20c8bb78 backbones.get_model, 112 x 112 resize, (x - 0.5) / 0.5, L2 norm
 - `lvface-l` original (fp32) 480x640: bytedance/LVFace@80bd20c8bb78 backbones.get_model, 112 x 112 resize, (x - 0.5) / 0.5, L2 norm
 - `lvface-l` original 480x640: torch.autocast(float16) around the call; bytedance/LVFace@80bd20c8bb78 backbones.get_model, 112 x 112 resize, (x - 0.5) / 0.5, L2 norm
-- `lvface-t` load / first call: original 0.26 s / 0.021 s, portable 0.16 s / 0.241 s
-- `lvface-s` load / first call: original 0.96 s / 0.012 s, portable 0.15 s / 0.008 s
-- `lvface-b` load / first call: original 1.52 s / 0.02 s, portable 0.2 s / 0.007 s
-- `lvface-l` load / first call: original 3.17 s / 0.022 s, portable 0.45 s / 0.011 s
+- `lvface-t` load / first call: original 0.26 s / 0.021 s, portable 0.16 s / 0.241 s, kernels 0.33 s / 0.152 s
+- `lvface-s` load / first call: original 0.96 s / 0.012 s, portable 0.15 s / 0.008 s, kernels 0.54 s / 0.129 s
+- `lvface-b` load / first call: original 1.52 s / 0.02 s, portable 0.2 s / 0.007 s, kernels 0.7 s / 0.128 s
+- `lvface-l` load / first call: original 3.17 s / 0.022 s, portable 0.45 s / 0.011 s, kernels 0.95 s / 0.134 s
 - Protocol, median of 15 after 3 warm-up, uint8 CUDA input (synthetic float for bench_inputs), card defaults
 
 ### Measured
@@ -238,10 +238,10 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `lvface-t` | not measured | - | - |
-| `lvface-s` | not measured | - | - |
-| `lvface-b` | not measured | - | - |
-| `lvface-l` | not measured | - | - |
+| `lvface-t` | 0.00013 / 0.00042 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
+| `lvface-s` | 0.00018 / 0.00059 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
+| `lvface-b` | 0.00013 / 0.00046 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
+| `lvface-l` | 0.00011 / 0.00035 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
 
 ### Limitations
 

@@ -71,7 +71,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`tipsv2-b14`](#tipsv2) | yes | 1.49, 4.7x | 226, 0.59x |
 | [`tipsv2-l14`](#tipsv2) | yes | 4.58, 3.1x | 648, 0.53x |
 | [`vjepa2-vitg-fpc64-256`](#vjepa2) | yes | – | – |
-| [`vjepa2-vitl-fpc64-256`](#vjepa2) | yes | – | – |
+| [`vjepa2-vitl-fpc64-256`](#vjepa2) | yes | 5.13, 12.6x | 626, 0.44x |
 
 <a id="c_radio"></a>
 
@@ -285,15 +285,15 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
 | `clip-b16-openai` | 0.02117 / 0.12801 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
-| `clip-l14-openai` | 0.03472 / 0.17675 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
+| `clip-l14-openai` | 0.02575 / 0.10831 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
 | `clip-l14-336-openai` | 0.02813 / 0.13835 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
 | `clip-b16-laion2b` | 0.01804 / 0.07382 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
 | `clip-l14-laion2b` | 0.02455 / 0.13201 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
 | `clip-h14-laion2b` | 0.01887 / 0.15276 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
 | `clip-l14-datacompxl` | 0.04765 / 0.57657 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
-| `clip-l14-dfn2b` | 0.04034 / 0.42562 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
-| `clip-h14-dfn5b` | 0.03854 / 0.25848 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
-| `clip-h14-378-dfn5b` | 0.0654 / 0.34509 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
+| `clip-l14-dfn2b` | 0.04131 / 0.50524 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
+| `clip-h14-dfn5b` | 0.03946 / 0.33589 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
+| `clip-h14-378-dfn5b` | 0.09414 / 0.4895 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
 
 ### Limitations
 
@@ -957,7 +957,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `vjepa2-vitl-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 64.6<br>82.1<br>9.63<br>–<br>4.83<br>2.98 | 1410 / 1428<br>1410 / 1428<br>717 / 746<br>–<br>656 / 666<br>1228 / 1238 |
+| `vjepa2-vitl-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 64.6<br>82.1<br>9.63<br>5.13<br>4.83<br>2.98 | 1410 / 1428<br>1410 / 1428<br>717 / 746<br>617 / 626<br>656 / 666<br>1228 / 1238 |
 | `vjepa2-vitg-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 104<br>107<br>15.2<br>–<br>13.7<br>9.40 | 4196 / 4536<br>4196 / 4536<br>2081 / 2228<br>–<br>2017 / 2026<br>3931 / 3950 |
 
 <details><summary>Details</summary>
@@ -979,7 +979,7 @@ Commercial use: yes.
 - `vjepa2-vitl-fpc64-256` original 224x224: torch.autocast(float16) around the HF transformers VJEPA2Model forward (sdpa)
 - `vjepa2-vitg-fpc64-256` original (fp32) 224x224: original default fp32 (HF transformers VJEPA2Model, sdpa)
 - `vjepa2-vitg-fpc64-256` original 224x224: torch.autocast(float16) around the HF transformers VJEPA2Model forward (sdpa)
-- `vjepa2-vitl-fpc64-256` load / first call: original 1.37 s / 0.295 s, portable 1.02 s / 0.085 s
+- `vjepa2-vitl-fpc64-256` load / first call: original 1.37 s / 0.295 s, portable 1.02 s / 0.085 s, kernels 1.5 s / 0.162 s
 - `vjepa2-vitg-fpc64-256` load / first call: original 1.25 s / 0.263 s, portable 2.2 s / 0.071 s
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input, card defaults; peak = max over the first call and the timed calls
 
@@ -1000,8 +1000,8 @@ CPU, float32: max |diff| <= 0.01 vs the original. GPU, float16 (the default), po
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `vjepa2-vitl-fpc64-256` | not measured | - | - |
-| `vjepa2-vitg-fpc64-256` | not measured | - | - |
+| `vjepa2-vitl-fpc64-256` | 0.03809 / 0.31906 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `vjepa2_ops@cd5139f56468:sm_120` |
+| `vjepa2-vitg-fpc64-256` | 0.05547 / 0.5274 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `vjepa2_ops@cd5139f56468:sm_120` |
 
 ### Limitations
 

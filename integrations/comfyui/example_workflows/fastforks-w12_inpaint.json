@@ -1,6 +1,6 @@
 {
- "last_node_id": 13,
- "last_link_id": 12,
+ "last_node_id": 14,
+ "last_link_id": 15,
  "nodes": [
   {
    "id": 1,
@@ -20,7 +20,7 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Inpainting with LaMa. Top: the object under a click (Segment, SAM 2.1) is removed; the mask is grown a little so no outline is left. Bottom: a fixed 200 x 200 square at the centre is filled. To paint your own mask, open the image in the mask editor (right-click > Open in MaskEditor) and connect the MASK output of Load Image to `mask` instead."
+    "Inpainting with LaMa. Top: the object under a click (Segment, SAM 2.1) is removed; the mask is grown a little so no outline is left. Bottom: a 200 x 200 square near the centre of a 768 px image is filled. To paint your own mask, open the image in the mask editor (right-click > Open in MaskEditor) and connect the MASK output of Load Image to `mask` instead."
    ]
   },
   {
@@ -45,7 +45,8 @@
      "links": [
       1,
       3,
-      10
+      8,
+      13
      ],
      "slot_index": 0
     },
@@ -287,73 +288,46 @@
   },
   {
    "id": 9,
-   "type": "SolidMask",
+   "type": "ImageToMask",
    "pos": [
     380,
-    640
+    560
    ],
    "size": [
     240,
-    100
+    80
    ],
    "flags": {},
    "order": 9,
    "mode": 0,
-   "inputs": [],
+   "inputs": [
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "link": 8
+    }
+   ],
    "outputs": [
     {
      "name": "MASK",
      "type": "MASK",
      "links": [
-      8
+      9,
+      10
      ],
      "slot_index": 0
     }
    ],
    "properties": {},
    "widgets_values": [
-    0.0,
-    768,
-    768
+    "red"
    ]
   },
   {
    "id": 10,
-   "type": "SolidMask",
-   "pos": [
-    380,
-    780
-   ],
-   "size": [
-    240,
-    100
-   ],
-   "flags": {},
-   "order": 10,
-   "mode": 0,
-   "inputs": [],
-   "outputs": [
-    {
-     "name": "MASK",
-     "type": "MASK",
-     "links": [
-      9
-     ],
-     "slot_index": 0
-    }
-   ],
-   "properties": {},
-   "widgets_values": [
-    1.0,
-    200,
-    200
-   ]
-  },
-  {
-   "id": 11,
    "type": "MaskComposite",
    "pos": [
-    740,
+    380,
     640
    ],
    "size": [
@@ -361,18 +335,18 @@
     130
    ],
    "flags": {},
-   "order": 11,
+   "order": 10,
    "mode": 0,
    "inputs": [
     {
      "name": "destination",
      "type": "MASK",
-     "link": 8
+     "link": 9
     },
     {
      "name": "source",
      "type": "MASK",
-     "link": 9
+     "link": 10
     }
    ],
    "outputs": [
@@ -387,13 +361,88 @@
    ],
    "properties": {},
    "widgets_values": [
+    0,
+    0,
+    "subtract"
+   ]
+  },
+  {
+   "id": 11,
+   "type": "SolidMask",
+   "pos": [
+    380,
+    780
+   ],
+   "size": [
+    240,
+    100
+   ],
+   "flags": {},
+   "order": 11,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "MASK",
+     "type": "MASK",
+     "links": [
+      12
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {},
+   "widgets_values": [
+    1.0,
+    200,
+    200
+   ]
+  },
+  {
+   "id": 12,
+   "type": "MaskComposite",
+   "pos": [
+    740,
+    640
+   ],
+   "size": [
+    240,
+    130
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "destination",
+     "type": "MASK",
+     "link": 11
+    },
+    {
+     "name": "source",
+     "type": "MASK",
+     "link": 12
+    }
+   ],
+   "outputs": [
+    {
+     "name": "MASK",
+     "type": "MASK",
+     "links": [
+      14
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {},
+   "widgets_values": [
     284,
     284,
     "add"
    ]
   },
   {
-   "id": 12,
+   "id": 13,
    "type": "FastforksInpaint",
    "pos": [
     1010,
@@ -404,18 +453,18 @@
     230
    ],
    "flags": {},
-   "order": 12,
+   "order": 13,
    "mode": 0,
    "inputs": [
     {
      "name": "image",
      "type": "IMAGE",
-     "link": 10
+     "link": 13
     },
     {
      "name": "mask",
      "type": "MASK",
-     "link": 11
+     "link": 14
     }
    ],
    "outputs": [
@@ -423,7 +472,7 @@
      "name": "image",
      "type": "IMAGE",
      "links": [
-      12
+      15
      ],
      "slot_index": 0
     }
@@ -437,7 +486,7 @@
    ]
   },
   {
-   "id": 13,
+   "id": 14,
    "type": "PreviewImage",
    "pos": [
     1370,
@@ -448,13 +497,13 @@
     300
    ],
    "flags": {},
-   "order": 13,
+   "order": 14,
    "mode": 0,
    "inputs": [
     {
      "name": "images",
      "type": "IMAGE",
-     "link": 12
+     "link": 15
     }
    ],
    "outputs": [
@@ -528,30 +577,38 @@
   ],
   [
    8,
-   9,
-   0,
-   11,
-   0,
-   "MASK"
-  ],
-  [
-   9,
-   10,
-   0,
-   11,
-   1,
-   "MASK"
-  ],
-  [
-   10,
    2,
    0,
-   12,
+   9,
    0,
    "IMAGE"
   ],
   [
+   9,
+   9,
+   0,
+   10,
+   0,
+   "MASK"
+  ],
+  [
+   10,
+   9,
+   0,
+   10,
+   1,
+   "MASK"
+  ],
+  [
    11,
+   10,
+   0,
+   12,
+   0,
+   "MASK"
+  ],
+  [
+   12,
    11,
    0,
    12,
@@ -559,10 +616,26 @@
    "MASK"
   ],
   [
-   12,
+   13,
+   2,
+   0,
+   13,
+   0,
+   "IMAGE"
+  ],
+  [
+   14,
    12,
    0,
    13,
+   1,
+   "MASK"
+  ],
+  [
+   15,
+   13,
+   0,
+   14,
    0,
    "IMAGE"
   ]

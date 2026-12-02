@@ -12,7 +12,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`cellpose-sam`](#cellpose_sam) | yes | – | – |
+| [`cellpose-sam`](#cellpose_sam) | yes | 2127 (2048x2048) | 1558 |
 | [`deim-l-coco`](#dfine) | yes | 6.50, 5.6x | 216, 0.67x |
 | [`deim-m-coco`](#dfine) | yes | 5.08, 6.2x | 184, 0.74x |
 | [`deim-n-coco`](#dfine) | yes | 2.46, 10.0x | 118, 0.95x |
@@ -84,8 +84,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `cellpose-sam` | Cellpose test images (2048x2048) | original (fp32)<br>original<br>portable<br>kernels | 9313<br>5948<br>3534<br>– | 3072 / 5315<br>1577 / 2939<br>6922 / 8428<br>– |
-| `cellpose-sam` | Cellpose test images (383x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 492<br>294<br>186<br>–<br>144<br>fails: unsupported: torch.export stops at a data-dependent tensor c | 2570 / 5315<br>1300 / 2683<br>799 / 1690<br>–<br>803 / 832<br>– |
+| `cellpose-sam` | Cellpose test images (2048x2048) | original (fp32)<br>original<br>portable<br>kernels | 9313<br>5948<br>3534<br>2127 | 3072 / 5315<br>1577 / 2939<br>6922 / 8428<br>1425 / 1558 |
+| `cellpose-sam` | Cellpose test images (383x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 492<br>294<br>186<br>146<br>144<br>fails: unsupported: torch.export stops at a data-dependent tensor c | 2570 / 5315<br>1300 / 2683<br>799 / 1690<br>746 / 760<br>803 / 832<br>– |
 
 <details><summary>Details</summary>
 
@@ -104,7 +104,7 @@ Commercial use: yes.
 - `cellpose-sam` 383x512, first call: portable + torch.compile 199 s (cold Inductor cache).
 - `cellpose-sam` original (fp32) 2048x2048, original (fp32) 383x512: MouseLand/cellpose@a54cb48849b7 CellposeModel(use_bfloat16=False).eval, TF32 on (cellpose's own setting)
 - `cellpose-sam` original 2048x2048, original 383x512: the authors' use_bfloat16 option (their default); MouseLand/cellpose@a54cb48849b7 CellposeModel.eval
-- `cellpose-sam` load / first call: original 2.13 s / 1.08 s (2048x2048), portable 0.29 s / 0.43 s (2048x2048)
+- `cellpose-sam` load / first call: original 2.13 s / 1.08 s (2048x2048), portable 0.29 s / 0.43 s (2048x2048), kernels 1.32 s / 0.355 s (677x677)
 - Protocol, median of 10 (2048x2048: 5) after 1 warm-up, float CUDA input, card defaults (instances with dense masks out); peak = max over the timed calls (reserved carries over from the smaller image before); load / first call: per process, first call on gray_2D
 
 ### Measured
@@ -123,7 +123,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `cellpose-sam` | not measured | - | - |
+| `cellpose-sam` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cellpose_ops@a099e7658cdc:sm_120`, `dpt_fused@48e0065bb7cf:sm_120` |
 
 ### Limitations
 
