@@ -158,7 +158,7 @@ def _zip(path: Path, extra: Mapping[tuple[str, str], object] | None) -> Any:  # 
             msg = f"{path.name}: a zip file without data.pkl"
             raise UnsupportedFormatError(msg)
         unpickler = _check(allowed, path)(z.open(pkl))
-        unpickler.archive, unpickler.prefix = z, pkl.removesuffix("data.pkl")
+        unpickler.archive, unpickler.prefix = z, pkl.removesuffix("data.pkl")  # ty: ignore[unresolved-attribute] - set for `persistent_load`
         return unpickler.load()
 
 

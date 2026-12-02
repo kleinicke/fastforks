@@ -45,7 +45,7 @@ def cv2_linear_host(x: np.ndarray, h: int, w: int, scale: float = 1.0) -> np.nda
     if (hin, win) == (h, w):
         return levels(x).astype(np.uint8)
     if hin == _AREA_FAST * h and win == _AREA_FAST * w:
-        v = sum(levels(x[..., i::2, j::2]) for i in (0, 1) for j in (0, 1))
+        v = levels(x[..., 0::2, 0::2]) + levels(x[..., 0::2, 1::2]) + levels(x[..., 1::2, 0::2]) + levels(x[..., 1::2, 1::2])
         return ((v + 2) >> 2).astype(np.uint8)
     x0, x1, a0, a1 = taps(win, w, rows=False)
     y0, y1, b0, b1 = taps(hin, h, rows=True)

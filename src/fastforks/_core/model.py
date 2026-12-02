@@ -908,12 +908,12 @@ class Model:
 
     def _check_outputs(
         self,
-        out: Mapping[str, torch.Tensor],
+        out: Mapping[str, Any],
         shapes: Mapping[str, tuple[int, ...]],
         *,
         cast: bool = True,
         produced: Collection[str] = (),
-    ) -> dict[str, torch.Tensor]:
+    ) -> dict[str, Any]:  # torch tensors, or NumPy arrays from an array runner
         """Check the runner's maps against the card and the task spec; cast them to the result dtypes.
 
         Args:

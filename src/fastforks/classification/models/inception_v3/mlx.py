@@ -17,7 +17,7 @@ class Mlx(mlx_runner.Mlx):
         """As `model._network` (a conversion cache miss only: imports torch)."""
         from .model import _network  # noqa: PLC0415 - imports torch
 
-        return _network(self, ctx)
+        return _network(self, ctx)  # ty: ignore[invalid-argument-type] - the MLX runner stands in for the torch one
 
 
 RUNNERS = {"portable_mlx": Mlx, "kernels_mlx": Mlx}

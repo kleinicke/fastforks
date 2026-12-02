@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastforks._core import arrays
 from fastforks._core import model as core
@@ -251,7 +251,7 @@ class StereoModel(core.Model):
             out = r(left, right)
         else:
             io = self.variant.io
-            sc = scale_host if self._device is arrays.HOST else scale
+            sc: Any = scale_host if self._device is arrays.HOST else scale
             (lp, region), (rp, _) = r.pad(sc(left, io)), r.pad(sc(right, io))
             out = {k: crop(v, region) for k, v in r(lp, rp).items()}
         want = (left.shape[0], *left.shape[-2:])

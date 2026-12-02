@@ -367,7 +367,7 @@ class DepthModel(core.Model):
             msg = f"{self.variant.ref} does not use a depth prompt; call it without prompt_depth"
             raise InputError(msg)
         if self._device is arrays.HOST:  # an array runner (MLX): NumPy throughout, no torch
-            return self._prompt_host(p, batch)
+            return self._prompt_host(p, batch)  # ty: ignore[invalid-return-type] - NumPy, not torch, for an array runner
         try:
             p = torch.as_tensor(p, dtype=torch.float32)
         except (TypeError, ValueError, RuntimeError) as e:
@@ -398,7 +398,7 @@ class DepthModel(core.Model):
         if p.ndim != _MAP_DIMS + 1 or p.shape[0] not in {1, batch} or min(p.shape[-2:]) < 1:
             msg = f"prompt_depth must be [h, w] or [{batch}, h, w], got shape {tuple(p.shape)}"
             raise InputError(msg)
-        if not self._runner.prompt_sparse and not bool(np.isfinite(p).all() and p.min() > 0):
+        if not self._runner.prompt_sparse and not bool(np.isfinite(p).all() and np.min(p) > 0):
             msg = "prompt_depth must be finite and positive (metres); fill missing LiDAR pixels before the call"
             raise InputError(msg)
         return np.ascontiguousarray(np.broadcast_to(p, (batch, *p.shape[1:]))[:, None])

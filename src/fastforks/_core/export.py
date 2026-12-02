@@ -302,7 +302,7 @@ def _plain_rms_norm() -> Iterator[None]:
         y = y.to(x.dtype)
         return y if weight is None else y * weight
 
-    torch.nn.functional.rms_norm = rms_norm
+    torch.nn.functional.rms_norm = rms_norm  # ty: ignore[invalid-assignment] - the patch renames the parameters
     try:
         yield
     finally:

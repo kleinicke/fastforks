@@ -502,7 +502,7 @@ class MatchingModel(core.Model):
         An image is `None` (`match_pairs`, a runner whose `match` does not read the images) if its part is kept.
         """
         io = self.variant.io
-        sc = scale_host if self._device is arrays.HOST else scale  # an array runner takes NumPy
+        sc: Any = scale_host if self._device is arrays.HOST else scale  # an array runner takes NumPy
         image1, image2 = (None if x is None else sc(x, io) for x in (image1, image2))
         if cache is None:
             return self._runner(image1, image2)  # ty: ignore[invalid-argument-type] - images without a cache

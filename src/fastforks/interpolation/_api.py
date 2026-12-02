@@ -128,7 +128,7 @@ class InterpolationModel(core.Model):
         """Scale, pad, run, crop and check one chunk."""
         r = self._runner
         io = self.variant.io
-        sc = scale_host if self._device is arrays.HOST else scale
+        sc: Any = scale_host if self._device is arrays.HOST else scale
         (p1, region), (p2, _) = r.pad(sc(image1, io)), r.pad(sc(image2, io))
         out = {k: crop(v, region) for k, v in r(p1, p2, timestep).items()}
         return self._check_outputs(out, {"frame": tuple(image1.shape)})

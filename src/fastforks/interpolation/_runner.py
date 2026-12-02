@@ -63,7 +63,7 @@ class Runner(core.Runner):
     def pad(self, x: torch.Tensor) -> tuple[torch.Tensor, Crop]:
         """Pad a scaled `[B, 3, H, W]` batch as the card's `[io] pad` says."""
         if isinstance(x, np.ndarray):  # an array runner (`arrays = "numpy"`)
-            return pad_to_host(x, self.ctx.io)
+            return pad_to_host(x, self.ctx.io)  # ty: ignore[invalid-return-type] - NumPy for an array runner
         return pad_to(x, self.ctx.io)
 
     def module(self) -> torch.nn.Module:

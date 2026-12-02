@@ -120,7 +120,7 @@ class FlowModel(core.Model):
         """Scale, resize (the runner's), pad, run, crop, restore and check one chunk."""
         r = self._runner
         io = self.variant.io
-        sc = scale_host if self._device is arrays.HOST else scale
+        sc: Any = scale_host if self._device is arrays.HOST else scale
         (p1, region), (p2, _) = r.pad(r.resize(sc(image1, io))), r.pad(r.resize(sc(image2, io)))
         size = (image1.shape[-2], image1.shape[-1])
         out = {k: r.restore(crop(v, region), size) for k, v in r(p1, p2).items()}

@@ -271,7 +271,7 @@ def _cat_channels(parts: list[torch.Tensor]) -> torch.Tensor:
 
 def _scale(x: torch.Tensor, io: Io) -> torch.Tensor:
     """`scale` of the RGB channels; a mask channel (inpainting) stays 0 / 1 (NumPy arrays: no torch)."""
-    sc = scale_host if isinstance(x, np.ndarray) else scale
+    sc: Any = scale_host if isinstance(x, np.ndarray) else scale
     if x.shape[1] == 3:  # noqa: PLR2004 - RGB
         return sc(x, io)
     return _cat_channels([sc(x[:, :3], io), x[:, 3:]])
