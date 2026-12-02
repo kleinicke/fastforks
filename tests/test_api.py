@@ -112,8 +112,7 @@ def test_auto_logs_choice(fake_runner, caplog):
     assert m.backend.mode == "portable"
     records = [r for r in caplog.records if "using portable" in r.getMessage()]
     assert [r.levelno for r in records] == [logging.INFO]  # once per load; WARNING only for a kernels failing on CUDA
-    assert "kernels unavailable" in caplog.text
-    assert "needs a CUDA device" in caplog.text
+    assert "kernels need a GPU; using portable" in caplog.text  # the CUDA libraries do not load on the CPU
 
 
 def test_unknown_mode(fake_runner):
