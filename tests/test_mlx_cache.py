@@ -80,6 +80,23 @@ def test_file_name_and_metadata(cache: Path) -> None:
     assert any(n.endswith("-f32.safetensors") and "-toy-v1-" in n and "toy-v1-f32" not in n for n in names)
 
 
+@pytest.mark.parametrize("damage", ["truncated", "empty", "header"])
+def test_a_damaged_file_is_converted_again(cache: Path, damage: str, caplog: pytest.LogCaptureFixture) -> None:
+    mx = pytest.importorskip("mlx.core")
+    from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - needs MLX
+
+    calls: list[int] = []
+    convert_cached(_ctx(), "toy-v1", _build(mx, calls))
+    [path] = list(cache.rglob("*.safetensors"))
+    good = path.read_bytes()
+    path.write_bytes({"truncated": good[:-8], "empty": b"", "header": b"garbage!" * 4}[damage])
+    again = convert_cached(_ctx(), "toy-v1", _build(mx, calls))
+    assert not again.hit
+    assert len(calls) == 2
+    assert "damaged MLX cache file" in caplog.text
+    assert convert_cached(_ctx(), "toy-v1", _build(mx, calls)).hit  # replaced by a good file
+
+
 def test_user_weights_are_never_cached(cache: Path) -> None:
     mx = pytest.importorskip("mlx.core")
     from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - needs MLX

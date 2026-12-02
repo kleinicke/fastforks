@@ -32,6 +32,8 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
   `fastforks stereo run` did not run with `device="mlx"`.
 - Fixed: the GwcNet family (PSMNet, CFNet, CAS-GwcNet), BEN2, BiRefNet and InSPyReNet on MLX failed the same way on a
   second calling thread: constants derived during a thread's first call are now cached per thread.
+- Fixed: a damaged file in the MLX conversion cache (cut short, overwritten) made every later load of that model
+  fail with a `RuntimeError`; it is now converted again, with a warning.
 - Fixed: `fastforks bench --device mlx` could not make its inputs for detection, OCR, tracking, inpainting and
   trimap matting models.
 - Fixed: stereo `run_many` with MPS image tensors on a model that `auto` runs on MLX could fail with "float

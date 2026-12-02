@@ -34,6 +34,7 @@ import functools
 import hashlib
 import itertools
 import json
+import logging
 import os
 import platform
 import re
@@ -542,6 +543,22 @@ def _store(
     return out, islands
 
 
+def _read_cached(path: Path, dtype: str) -> Converted | None:
+    """The cache file `path`, None if it is another format's or damaged: converted again and replaced then."""
+    try:
+        loaded, meta = cast("tuple[dict[str, mx.array], dict[str, str]]", mx.load(str(path), return_metadata=True))
+        if meta.get("format") != mlx_cache.FORMAT or meta.get("dtype") != dtype:
+            return None
+        config = json.loads(meta.get("config", "{}"))
+    except (RuntimeError, ValueError) as e:  # truncated or overwritten: MLX checks the header and offsets here
+        logging.getLogger(__name__).warning("damaged MLX cache file %s, converting again: %s", path, e)
+        return None
+    # read now: a lazy load captured by `mx.compile` is traced into the graph, which then holds its own copy of the
+    # weights beside these (eva02-large: 1.2 GB resident instead of 0.6)
+    mx.eval(loaded)
+    return Converted(dict(loaded), config, hit=True, path=path)
+
+
 def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storage options
     ctx: Context,
     layout: str,
@@ -589,14 +606,8 @@ def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storag
     spec = ctx.variant.weights[weights]
     name = mlx_cache.file_name(ctx.variant.id, ctx.variant.revision, spec.sha256, tag, dtype)
     path = mlx_cache.cache_dir() / ctx.card.task / ctx.card.family / name
-    if path.is_file():
-        loaded, meta = cast("tuple[dict[str, mx.array], dict[str, str]]", mx.load(str(path), return_metadata=True))
-        if meta.get("format") == mlx_cache.FORMAT and meta.get("dtype") == dtype:
-            # read now: a lazy load captured by `mx.compile` is traced into the graph, which then holds its own copy
-            # of the weights beside these (eva02-large: 1.2 GB resident instead of 0.6)
-            mx.eval(loaded)
-            return Converted(dict(loaded), json.loads(meta.get("config", "{}")), hit=True, path=path)
-        del loaded  # not ours (another format): converted again below and replaced
+    if path.is_file() and (hit := _read_cached(path, dtype)) is not None:
+        return hit
     arrays, config = build()
     stored, islands = _store(dict(arrays), dtype, keep, ctx.variant.id)
     from fastforks import __version__  # noqa: PLC0415 - torch-free; only on a miss
