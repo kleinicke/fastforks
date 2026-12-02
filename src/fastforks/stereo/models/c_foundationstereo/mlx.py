@@ -34,7 +34,7 @@ class _MlxFs(MlxStereo):
         p = converted(
             ctx,
             mlx_net.LAYOUT,
-            lambda: mlx_net.prepare(state(), prm.max_disp),
+            lambda: mlx_net.prepare(state(), prm.max_disp),  # ty: ignore[invalid-argument-type]
             dtype=ctx.dtype,
             fp32=mlx_net.fp32,
         )
@@ -64,7 +64,7 @@ class _MlxFfs(MlxStereo):
         p = converted(
             ctx,
             mlx_ffs.LAYOUT,
-            lambda: mlx_ffs.prepare(state(), prm.max_disp),
+            lambda: mlx_ffs.prepare(state(), prm.max_disp),  # ty: ignore[invalid-argument-type]
             dtype=ctx.dtype,
             fp32=mlx_ffs.fp32,
         )

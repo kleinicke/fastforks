@@ -50,7 +50,7 @@ class MlxPortable(Runner):
         )
         request_cache(self, 256)
 
-    def __call__(self, image1: np.ndarray, image2: np.ndarray) -> dict[str, np.ndarray]:
+    def __call__(self, image1: np.ndarray, image2: np.ndarray) -> dict[str, np.ndarray]:  # ty: ignore[invalid-method-override]
         """Return pixel coordinates and overlap for the first image."""
         a, b = (np.asarray(x, np.float32) for x in (image1, image2))
         return self.engine(a, b)

@@ -393,7 +393,7 @@ def rope_host(bands: np.ndarray, shape: tuple[int, int], cfg: Config) -> tuple[n
         t = [np.arange(s, dtype=np.float32) + np.float32(cfg.rope_offset) for s in dims]
     if ref is not None:  # eva's scheme for resizing rope embeddings (ref shape = pretrain)
         t = [x / np.float32(f) * np.float32(r) for x, f, r in zip(t, dims, ref, strict=True)]
-    grid = np.stack(np.meshgrid(*t, indexing=cfg.rope_indexing), axis=-1)[..., None]
+    grid = np.stack(np.meshgrid(*t, indexing=cfg.rope_indexing), axis=-1)[..., None]  # ty: ignore[no-matching-overload]
     pos = (grid * bands.astype(np.float32)).reshape(shape[0] * shape[1], -1)
     return np.sin(pos).repeat(2, -1), np.cos(pos).repeat(2, -1)
 
@@ -419,7 +419,7 @@ class Engine:
 
             net = build_net(ctx, dynamic_img_size=True)
             cfg = _config(net)
-            bands = net.rope.bands.detach().float().numpy() if cfg.rope else None
+            bands = net.rope.bands.detach().float().numpy() if cfg.rope else None  # ty: ignore[call-non-callable, unresolved-attribute]
             state = dict(net.state_dict())
             del net
             out = _prepare(state, cfg, self.dtype)

@@ -205,7 +205,7 @@ def run_views(
             Model._without_graph_admission(model),  # noqa: SLF001 - allow callable models with the same device contract
         ):
             kw = {"outputs": "torch"} if model._device is arrays.HOST else {}  # noqa: SLF001 - an array runner
-            res = model(left, right, **kw) if view == "left" else model(right.flip(-1), left.flip(-1), **kw)
+            res = model(left, right, **kw) if view == "left" else model(right.flip(-1), left.flip(-1), **kw)  # ty: ignore[invalid-argument-type]
         out: dict[str, Any] = {"disparity": res.disparity, "confidence": res.confidence, **res.extras}
         if view == "right":
             out = {k: None if v is None else v.flip(-1) for k, v in out.items()}

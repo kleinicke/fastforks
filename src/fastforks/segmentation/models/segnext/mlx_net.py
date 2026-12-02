@@ -307,7 +307,7 @@ class MlxSegNeXt:
                 mx.concatenate([self._depthwise(m) for m in columns]),
                 self._a(
                     columns[0].bias,
-                    lambda: mx.array(sum(m.bias.detach().double() for m in columns).float().numpy()),  # ty: ignore[unresolved-attribute]
+                    lambda: mx.array(sum(m.bias.detach().double() for m in columns).float().numpy()),
                 ),
             ),
             "conv3": self._pointwise(sgu.conv3),

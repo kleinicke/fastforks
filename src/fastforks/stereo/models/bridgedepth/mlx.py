@@ -31,11 +31,11 @@ class MlxPortable(MlxStereo):
             return model, twin_context(ctx)
 
         def dino_state() -> object:
-            model, t = twin()
+            model, t = twin()  # ty: ignore[not-iterable]
             return model._state(t)  # noqa: SLF001
 
         def real() -> object:
-            model, t = twin()
+            model, t = twin()  # ty: ignore[not-iterable]
             return model._net(t)  # noqa: SLF001
 
         def skeleton() -> object:
@@ -46,7 +46,7 @@ class MlxPortable(MlxStereo):
         dino = converted(
             ctx,
             mlx_net.DINO_LAYOUT,
-            lambda: mlx_net.prepare_dino(dino_state()),
+            lambda: mlx_net.prepare_dino(dino_state()),  # ty: ignore[invalid-argument-type]
             dtype=ctx.dtype,
             fp32=mlx_net.fp32,
         )

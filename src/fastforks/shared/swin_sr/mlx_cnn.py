@@ -90,4 +90,4 @@ def conv(
 
 def set_mode(*, kernels: bool) -> None:
     """The translator's flags `mlx_graph._conv2d` reads, as `GraphNet` sets them for the mode (before each call)."""
-    mg._KERNELS, mg._GEMM1X1, mg._HALF_WINO_F32, mg._HALF_WINO_PAD = kernels, True, False, False  # noqa: SLF001
+    mg._KERNELS, mg._GEMM1X1, mg._HALF_WINO_F32, mg._HALF_WINO_PAD = kernels, True, False, False  # noqa: SLF001  # ty: ignore[unresolved-attribute]

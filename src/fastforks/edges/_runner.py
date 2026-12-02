@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     import torch
 
     from fastforks._core.runner import Forward
+    from fastforks.edges._ops import safe_step, to_detect, to_detect_cuda, to_input  # noqa: F401 - for the type checker only
 
 __all__ = ["Context", "Forward", "NoParams", "Runner", "detect_size"]  # + the torch helpers: `__getattr__`
 

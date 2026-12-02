@@ -23,12 +23,12 @@ output checks, the cast to float32, batching, locking and the device guard.
 from __future__ import annotations
 
 import abc
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core import runner as core
-from fastforks._core.preprocess import Crop, crop, pad_to, pad_to_host, scale, scale_host
+from fastforks._core.preprocess import Crop, crop, pad_to, pad_to_host, scale, scale_any, scale_host
 from fastforks._core.runner import Context, NoParams
 
 if TYPE_CHECKING:
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
     from fastforks._core.runner import Forward
 
-__all__ = ["Context", "Crop", "Forward", "NoParams", "Runner", "crop", "pad_to", "scale", "scale_host"]
+__all__ = ["Context", "Crop", "Forward", "NoParams", "Runner", "crop", "pad_to", "scale", "scale_any", "scale_host"]
 
 
 def __getattr__(name: str) -> object:
@@ -60,7 +60,7 @@ class Runner(core.Runner):
             `{"frame": [B, 3, H, W]}` (any float dtype) in the input's value range.
         """
 
-    def pad(self, x: torch.Tensor) -> tuple[torch.Tensor, Crop]:
+    def pad(self, x: Any) -> tuple[Any, Crop]:  # noqa: ANN401 - a tensor, or a NumPy array on an array runner
         """Pad a scaled `[B, 3, H, W]` batch as the card's `[io] pad` says."""
         if isinstance(x, np.ndarray):  # an array runner (`arrays = "numpy"`)
             return pad_to_host(x, self.ctx.io)

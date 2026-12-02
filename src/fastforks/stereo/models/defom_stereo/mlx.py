@@ -42,7 +42,7 @@ class MlxPortable(MlxStereo):
         dino = converted(
             ctx,
             mlx_defom.DINO_LAYOUT,
-            lambda: mlx_defom.prepare_dino(state()),
+            lambda: mlx_defom.prepare_dino(state()),  # ty: ignore[invalid-argument-type]
             dtype=ctx.dtype,
             fp32=mlx_defom.fp32,
         )
@@ -55,7 +55,7 @@ class MlxPortable(MlxStereo):
             sources=mlx_defom.SOURCES,
         )
 
-    def __call__(self, left: np.ndarray, right: np.ndarray) -> dict[str, np.ndarray]:  # ty: ignore[invalid-method-override]
+    def __call__(self, left: np.ndarray, right: np.ndarray) -> dict[str, np.ndarray]:
         """Disparity of a padded pair."""
         from fastforks._core.mlx import mx  # noqa: PLC0415 - MLX only
 

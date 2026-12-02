@@ -212,8 +212,8 @@ class MlxRestormer:
 
     def __call__(self, image: mx.array) -> mx.array:
         """`Restormer.forward`."""
-        mg._KERNELS, mg._GEMM1X1 = False, True  # noqa: SLF001 - the translator's conv dispatch, as the export ran
-        mg._HALF_WINO_F32 = mg._HALF_WINO_PAD = False  # noqa: SLF001
+        mg._KERNELS, mg._GEMM1X1 = False, True  # noqa: SLF001 - the translator's conv dispatch, as the export ran  # ty: ignore[unresolved-attribute]
+        mg._HALF_WINO_F32 = mg._HALF_WINO_PAD = False  # noqa: SLF001  # ty: ignore[unresolved-attribute]
         try:
             return self._forward(mx.transpose(image, (0, 2, 3, 1)).astype(self.dtype))
         finally:

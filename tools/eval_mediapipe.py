@@ -71,9 +71,9 @@ def hand_items() -> list[tuple[str, list[np.ndarray]]]:
 def make_predict(tier: str, kind: str) -> Any:
     name = f"mediapipe-{kind}-landmarker"
     if tier == "upstream":
-        import mediapipe as mp  # noqa: PLC0415
-        from mediapipe.tasks import python as mpt  # noqa: PLC0415
-        from mediapipe.tasks.python import vision  # noqa: PLC0415
+        import mediapipe as mp  # noqa: PLC0415  # ty: ignore[unresolved-import]
+        from mediapipe.tasks import python as mpt  # noqa: PLC0415  # ty: ignore[unresolved-import]
+        from mediapipe.tasks.python import vision  # noqa: PLC0415  # ty: ignore[unresolved-import]
 
         task = Path(os.environ["FF_MEDIAPIPE_DIR"]) / f"{kind}_landmarker.task"
         if kind == "face":

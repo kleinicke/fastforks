@@ -7,7 +7,6 @@ import math
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, synthetic_pair
@@ -18,7 +17,7 @@ from fastforks._core.lazy import lazy
 from fastforks._core.linux_graph_defaults import ImagePair
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs, save_images
-from fastforks.interpolation._runner import crop, scale, scale_host
+from fastforks.interpolation._runner import crop, scale, scale_any
 
 if TYPE_CHECKING:
     import os
@@ -128,7 +127,7 @@ class InterpolationModel(core.Model):
         """Scale, pad, run, crop and check one chunk."""
         r = self._runner
         io = self.variant.io
-        sc = scale_host if self._device is arrays.HOST else scale
+        sc = scale_any
         (p1, region), (p2, _) = r.pad(sc(image1, io)), r.pad(sc(image2, io))
         out = {k: crop(v, region) for k, v in r(p1, p2, timestep).items()}
         return self._check_outputs(out, {"frame": tuple(image1.shape)})

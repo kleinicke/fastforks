@@ -86,7 +86,7 @@ class Portable(Runner):
         self.sigmoid = ctx.params.kind == "siglip"  # ty: ignore[invalid-attribute-access]
         self._encode: Callable[[str], list[int]]
         if self.sigmoid:
-            from tokenizers import Tokenizer  # noqa: PLC0415 - a dependency of transformers  # ty: ignore[unresolved-import]
+            from tokenizers import Tokenizer  # noqa: PLC0415 - a dependency of transformers
 
             tok = Tokenizer.from_file(str(paths[2]))
             self._encode = lambda s: tok.encode(s.lower()).ids

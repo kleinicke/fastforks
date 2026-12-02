@@ -930,7 +930,7 @@ class Network:
 
     def __call__(self, x: mx.array) -> mx.array:
         """`forward` with its steps (the result evaluated)."""
-        mg._KERNELS, mg._GEMM1X1, mg._HALF_WINO_F32, mg._HALF_WINO_PAD = False, True, False, False  # noqa: SLF001 - the translator's portable defaults
+        mg._KERNELS, mg._GEMM1X1, mg._HALF_WINO_F32, mg._HALF_WINO_PAD = False, True, False, False  # noqa: SLF001 - the translator's portable defaults  # ty: ignore[unresolved-attribute]
         out = steps(self.forward, x)
         mx.eval(out)
         return out

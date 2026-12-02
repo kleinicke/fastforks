@@ -66,7 +66,7 @@ class MlxPortable(Runner):
         self._std = mx.array(np.asarray(STD, np.float32)).reshape(1, 1, 1, 3)
         request_cache(self, CACHE_MB)
 
-    def describe(self, image: np.ndarray) -> tuple[np.ndarray, Any]:
+    def describe(self, image: np.ndarray) -> tuple[np.ndarray, Any]:  # ty: ignore[invalid-method-override]
         """Keypoints (normalised coordinates, NumPy) and descriptions (an MLX array) of one `[1, 3, H, W]` image."""
         from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
         from fastforks.shared import mlx_resize  # noqa: PLC0415 - imports mlx
@@ -87,7 +87,7 @@ class MlxPortable(Runner):
 
     def match(
         self, image1: np.ndarray, image2: np.ndarray, described: tuple[tuple[np.ndarray, Any], tuple[np.ndarray, Any]]
-    ) -> dict[str, np.ndarray]:
+    ) -> dict[str, np.ndarray]:  # ty: ignore[invalid-method-override]
         """The pair's matches from both images' `describe` results."""
         (k1, d1), (k2, d2) = described
         pairs, scores = self._dm.dual_softmax_match(d1, d2, INV_TEMP, self.ctx.params.threshold)

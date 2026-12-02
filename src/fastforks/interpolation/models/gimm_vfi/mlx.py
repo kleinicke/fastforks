@@ -62,7 +62,7 @@ class MlxPortable(Runner):
         if self.bridge is not None:
             import torch  # noqa: PLC0415 - the `ds_factor` option
 
-            out = self.bridge(torch.from_numpy(image1), torch.from_numpy(image2), timestep)["frame"]
+            out = self.bridge(torch.from_numpy(image1), torch.from_numpy(image2), timestep)["frame"]  # ty: ignore[call-non-callable]
             return {"frame": out.float().numpy()}
         return {"frame": self.net(image1, image2, timestep)}
 

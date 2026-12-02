@@ -29,12 +29,12 @@ The core does everything else: image conversion and checks, scaling and padding 
 from __future__ import annotations
 
 import abc
-from typing import TYPE_CHECKING, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
 
 from fastforks._core import runner as core
-from fastforks._core.preprocess import Crop, crop, pad_to, pad_to_host, pad_widths, scale, scale_host
+from fastforks._core.preprocess import Crop, crop, pad_to, pad_to_host, pad_widths, scale, scale_any, scale_host
 from fastforks._core.runner import Context, NoParams
 
 if TYPE_CHECKING:
@@ -42,7 +42,19 @@ if TYPE_CHECKING:
 
     from fastforks._core.runner import Forward
 
-__all__ = ["Context", "Crop", "Forward", "NoParams", "Runner", "crop", "pad_to", "pad_widths", "scale", "scale_host"]
+__all__ = [
+    "Context",
+    "Crop",
+    "Forward",
+    "NoParams",
+    "Runner",
+    "crop",
+    "pad_to",
+    "pad_widths",
+    "scale",
+    "scale_any",
+    "scale_host",
+]
 
 
 def __getattr__(name: str) -> object:
@@ -73,7 +85,7 @@ class Runner(core.Runner):
             `card.outputs`.
         """
 
-    def pad(self, x: torch.Tensor) -> tuple[torch.Tensor, Crop]:
+    def pad(self, x: Any) -> tuple[Any, Crop]:  # noqa: ANN401 - a tensor, or a NumPy array on an array runner
         """Pad a scaled `[B, 3, H, W]` batch; override for `pad.fill = "family"`."""
         if isinstance(x, np.ndarray):  # an array runner (`arrays = "numpy"`)
             return pad_to_host(x, self.ctx.io)

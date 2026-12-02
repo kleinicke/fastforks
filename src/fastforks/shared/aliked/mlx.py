@@ -78,7 +78,7 @@ def _conv(conv: Any, norm: Any = None) -> _Conv:  # noqa: ANN401 - torch modules
     o, i, kh, kw = (int(n) for n in conv.weight.shape)
     w = _arr((o, kh, kw, i), lambda: _folded(conv, norm)[0].transpose(0, 2, 3, 1))
     has_bias = conv.bias is not None or norm is not None
-    b = _arr((o,), lambda: _folded(conv, norm)[1]) if has_bias else None
+    b = _arr((o,), lambda: _folded(conv, norm)[1]) if has_bias else None  # ty: ignore[invalid-argument-type]
     return w, b, int(conv.padding[0])
 
 
@@ -102,7 +102,7 @@ class _Deform:
         self.padding = int(regular.padding[0])
         self.weight = _arr((kh * kw * c, o), lambda: _folded(regular, norm)[0].transpose(2, 3, 1, 0).reshape(-1, o))
         has_bias = regular.bias is not None or norm is not None
-        self.bias = _arr((o,), lambda: _folded(regular, norm)[1]) if has_bias else None  # [(tap, channel), O]
+        self.bias = _arr((o,), lambda: _folded(regular, norm)[1]) if has_bias else None  # [(tap, channel), O]  # ty: ignore[invalid-argument-type]
 
     def __call__(self, x: mx.array) -> mx.array:
         """`[1, H, W, C]` -> `[1, H, W, O]`: `fastforks.shared.deform_conv`'s sampling grid, per tap."""

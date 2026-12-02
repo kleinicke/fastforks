@@ -29,7 +29,7 @@ class MlxPortable(MlxFlow):
 
             from .net import RAFT  # noqa: PLC0415
 
-            net = RAFT(_cfg(ctx))
+            net = RAFT(_cfg(ctx))  # ty: ignore[invalid-argument-type]
             sd = twin_context(ctx).state_dict()
             check_fits(net.state_dict(), sd, f"{ctx.variant.ref} checkpoint")
             net.load_state_dict(sd)
@@ -38,7 +38,7 @@ class MlxPortable(MlxFlow):
         def skeleton() -> object:
             from .net import RAFT  # noqa: PLC0415 - torch: a miss only
 
-            return RAFT(_cfg(ctx)).eval()
+            return RAFT(_cfg(ctx)).eval()  # ty: ignore[invalid-argument-type]
 
         return mlx_port.recorded(
             ctx,

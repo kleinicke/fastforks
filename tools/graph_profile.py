@@ -116,7 +116,7 @@ def main() -> None:
     row = {
         "ref": a.ref,
         "size": f"{a.height}x{a.width}",
-        "key": [str(k) for k in key],
+        "key": [str(k) for k in key],  # ty: ignore[not-iterable]
         "runtime": list(runtime),
         "resources": [list(resources[0]), list(resources[1])],
         "eager": {k: v for k, v in eager.items() if not k.startswith("_")},

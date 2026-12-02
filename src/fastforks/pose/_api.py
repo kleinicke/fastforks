@@ -219,7 +219,7 @@ class PoseModel(core.Model):
                 "keypoints": np.zeros((0, k, 2), np.float32),
                 "keypoint_scores": np.zeros((0, k), np.float32),
                 "scores": np.zeros(0, np.float32),
-            }
+            }  # ty: ignore[invalid-return-type]
         return {"keypoints": x.new_zeros(0, k, 2), "keypoint_scores": x.new_zeros(0, k), "scores": x.new_zeros(0)}
 
     def _raw(

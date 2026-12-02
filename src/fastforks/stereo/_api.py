@@ -12,7 +12,7 @@ from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, _as_tensor, is_batch, to_rgb_pair, unbatch
 from fastforks._core.linux_graph_defaults import ImagePair
 from fastforks._core.model import Backend
-from fastforks.stereo._runner import crop, scale, scale_host
+from fastforks.stereo._runner import crop, scale_any
 from fastforks.stereo.calibrated import (
     StereoResult,
     build_result,
@@ -251,7 +251,7 @@ class StereoModel(core.Model):
             out = r(left, right)
         else:
             io = self.variant.io
-            sc = scale_host if self._device is arrays.HOST else scale
+            sc = scale_any
             (lp, region), (rp, _) = r.pad(sc(left, io)), r.pad(sc(right, io))
             out = {k: crop(v, region) for k, v in r(lp, rp).items()}
         want = (left.shape[0], *left.shape[-2:])

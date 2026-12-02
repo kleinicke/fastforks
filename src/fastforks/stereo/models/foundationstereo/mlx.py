@@ -33,7 +33,7 @@ class MlxPortable(MlxStereo):
         p = converted(
             ctx,
             mlx_net.LAYOUT,
-            lambda: mlx_net.prepare(state(), prm.max_disp),
+            lambda: mlx_net.prepare(state(), prm.max_disp),  # ty: ignore[invalid-argument-type]
             dtype=ctx.dtype,
             fp32=mlx_net.fp32,
         )

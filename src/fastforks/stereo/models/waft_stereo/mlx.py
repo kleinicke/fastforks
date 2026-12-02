@@ -43,7 +43,7 @@ class MlxPortable(MlxStereo):
         dino = converted(
             ctx,
             mlx_net.DINO_LAYOUT,
-            lambda: mlx_net.prepare_dino(state()),
+            lambda: mlx_net.prepare_dino(state()),  # ty: ignore[invalid-argument-type]
             dtype=ctx.dtype,
             fp32=mlx_net.fp32,
         )

@@ -156,16 +156,16 @@ class Seq(Node):
     def __getitem__(self, i: int | slice) -> Any:  # noqa: ANN401 - a child or a list of them
         """Item `i` of a container."""
         if isinstance(i, slice):  # a slice of a `Sequential` is one
-            return Seq({"_mro": ["Sequential"], "_children": []}, self._items[i])
-        return self._items[i]
+            return Seq({"_mro": ["Sequential"], "_children": []}, self._items[i])  # ty: ignore[not-subscriptable]
+        return self._items[i]  # ty: ignore[not-subscriptable]
 
     def __len__(self) -> int:
         """Items of a container."""
-        return len(self._items)
+        return len(self._items)  # ty: ignore[invalid-argument-type]
 
     def __iter__(self) -> Iterator[Any]:
         """The items of a container."""
-        return iter(self._items)
+        return iter(self._items)  # ty: ignore[no-matching-overload]
 
 
 def _is_tensor(o: object) -> bool:

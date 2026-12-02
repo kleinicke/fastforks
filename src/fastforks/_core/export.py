@@ -287,7 +287,7 @@ def _check_clipseg_bounds(model: Model, size_range: SizeBounds | None) -> None:
         raise InputError(msg)
 
 
-@contextlib.contextmanager
+@contextlib.contextmanager  # ty: ignore[deprecated]
 def _plain_rms_norm() -> Iterator[None]:
     """`F.rms_norm` as plain ops: CUDA traces `aten._fused_rms_norm`, which ONNX has no rule for."""
     orig = torch.nn.functional.rms_norm
@@ -302,7 +302,7 @@ def _plain_rms_norm() -> Iterator[None]:
         y = y.to(x.dtype)
         return y if weight is None else y * weight
 
-    torch.nn.functional.rms_norm = rms_norm
+    torch.nn.functional.rms_norm = rms_norm  # ty: ignore[invalid-assignment]
     try:
         yield
     finally:

@@ -21,7 +21,7 @@ class MlxPortable(MlxStereo):
     Params = Params
     cache_mb = 1024
 
-    def pad(self, x: np.ndarray) -> tuple[np.ndarray, Crop]:  # ty: ignore[invalid-method-override] - an array runner
+    def pad(self, x: np.ndarray) -> tuple[np.ndarray, Crop]:
         """Upstream padding: centred, with a blurred copy of the image in the border."""
         from fastforks._core.preprocess import Crop  # noqa: PLC0415
 
@@ -56,7 +56,7 @@ class MlxPortable(MlxStereo):
             sources=mlx_net.SOURCES,
         )
 
-    def __call__(self, left: np.ndarray, right: np.ndarray) -> dict[str, np.ndarray]:  # ty: ignore[invalid-method-override] - an array runner
+    def __call__(self, left: np.ndarray, right: np.ndarray) -> dict[str, np.ndarray]:
         """Disparity, confidence and occlusion of a padded pair."""
         import numpy as np  # noqa: PLC0415
 

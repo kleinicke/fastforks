@@ -99,7 +99,7 @@ class Runner(core.Runner):
         """Run a batch and apply its output transform, which returns a new tensor."""
         return post(self(image)["image"])
 
-    def pad(self, x: torch.Tensor) -> tuple[torch.Tensor, Crop]:
+    def pad(self, x: Any) -> tuple[Any, Crop]:  # noqa: ANN401 - a tensor, or a NumPy array on an array runner
         """Pad a scaled `[B, C, H, W]` batch as the card's `[io] pad` says (fill `family`: override this)."""
         if isinstance(x, np.ndarray):  # an array runner: NumPy
             return pad_to_host(x, self.ctx.io)

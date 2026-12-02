@@ -23,8 +23,8 @@ from fastforks._core.io import IMAGE_SUFFIXES, write_rgb
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs, save_images
-from fastforks._core.preprocess import scale_host
-from fastforks.restoration._runner import Crop, crop, scale
+from fastforks._core.preprocess import scale_any
+from fastforks.restoration._runner import Crop, crop
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -190,7 +190,7 @@ class RestorationModel(core.Model):
             )
             raise InputError(msg)
         if self._device is arrays.HOST:  # an array runner: NumPy
-            return np.ascontiguousarray(np.broadcast_to((m > 0).astype(np.float32), (x.shape[0], *m.shape[1:])))
+            return np.ascontiguousarray(np.broadcast_to((m > 0).astype(np.float32), (x.shape[0], *m.shape[1:])))  # ty: ignore[invalid-return-type, unresolved-attribute]
         return (m > 0).float().expand(x.shape[0], -1, -1, -1).contiguous()
 
     def example_inputs(
@@ -211,7 +211,7 @@ class RestorationModel(core.Model):
             msg = f"tile must be an integer of at least {low} px (or None for one pass), got {tile!r}"
             raise InputError(msg)
 
-    def _pass(self, x: torch.Tensor) -> torch.Tensor:
+    def _pass(self, x: Any) -> Any:  # noqa: ANN401 - a tensor, or a NumPy array on an array runner
         """Scale, pad, run, crop, check and clamp one image or tile."""
         r, s = self._runner, self._runner.scale
         b, _, h, w = x.shape
@@ -226,7 +226,7 @@ class RestorationModel(core.Model):
 
         return r.run_with_post(padded, finish)
 
-    def _tiled_host(self, x: np.ndarray, tile: int) -> np.ndarray:
+    def _tiled_host(self, x: Any, tile: int) -> Any:  # noqa: ANN401 - a tensor, or a NumPy array on an array runner
         """`_run`'s tiles on NumPy arrays: the same blend, no torch."""
         b, _, h, w = x.shape
         s = self._runner.scale
@@ -262,16 +262,16 @@ class RestorationModel(core.Model):
         return {"image": out.div_(weight).clamp_(0, 1)}
 
 
-def _cat_channels(parts: list[torch.Tensor]) -> torch.Tensor:
+def _cat_channels(parts: list[Any]) -> Any:  # noqa: ANN401 - a tensor, or a NumPy array on an array runner
     """`torch.cat` / `np.concatenate` of `[B, C, H, W]` parts along the channels."""
     if isinstance(parts[0], np.ndarray):
-        return np.concatenate(parts, 1)  # ty: ignore[invalid-return-type]
+        return np.concatenate(parts, 1)
     return torch.cat(parts, 1)
 
 
-def _scale(x: torch.Tensor, io: Io) -> torch.Tensor:
+def _scale(x: Any, io: Io) -> Any:  # noqa: ANN401 - a tensor, or a NumPy array on an array runner
     """`scale` of the RGB channels; a mask channel (inpainting) stays 0 / 1 (NumPy arrays: no torch)."""
-    sc = scale_host if isinstance(x, np.ndarray) else scale
+    sc = scale_any
     if x.shape[1] == 3:  # noqa: PLR2004 - RGB
         return sc(x, io)
     return _cat_channels([sc(x[:, :3], io), x[:, 3:]])

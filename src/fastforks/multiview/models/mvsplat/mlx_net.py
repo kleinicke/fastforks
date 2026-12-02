@@ -620,7 +620,7 @@ class MlxMvsplat:
         """
         mf.options(half_wino_f32=False)
         # float16 3x3 convs may pad into MLX's Winograd path (about 2x faster on the 163 / 168-channel Gaussian head)
-        mg._HALF_WINO_PAD = True  # noqa: SLF001
+        mg._HALF_WINO_PAD = True  # noqa: SLF001  # ty: ignore[unresolved-attribute]
         x = images.transpose(0, 2, 3, 1)
         v, hh, ww, _ = x.shape
         feat, cnn = self.backbone(x)

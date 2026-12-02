@@ -7,7 +7,7 @@ families that handle their own inputs (`io = "raw"`).
 from __future__ import annotations
 
 import functools
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 
@@ -150,6 +150,11 @@ def scale_host(x: np.ndarray, io: Io) -> np.ndarray:
         mean, std = (np.asarray(v, np.float32).reshape(1, -1, 1, 1) for v in norm)
         return (x - mean) / std
     return x
+
+
+def scale_any(x: Any, io: Io) -> Any:  # noqa: ANN401 - a tensor, or a NumPy array on an array runner
+    """`scale` of a tensor, `scale_host` of an array."""
+    return scale_host(x, io) if isinstance(x, np.ndarray) else scale(x, io)
 
 
 def resize_crop_host(x: np.ndarray, io: Io) -> np.ndarray:

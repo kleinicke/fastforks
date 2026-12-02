@@ -44,9 +44,9 @@ class MlxPortable(MlxFlow):
 
             net = _skeleton(ctx)
             sd = twin_context(ctx).state_dict(key="model")
-            check_fits(net.state_dict(), sd, f"{ctx.variant.ref} checkpoint")
-            net.load_state_dict(sd)
-            return net.eval()
+            check_fits(net.state_dict(), sd, f"{ctx.variant.ref} checkpoint")  # ty: ignore[unresolved-attribute]
+            net.load_state_dict(sd)  # ty: ignore[unresolved-attribute]
+            return net.eval()  # ty: ignore[unresolved-attribute]
 
         p = ctx.params
         return mlx_port.recorded(

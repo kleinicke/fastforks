@@ -296,8 +296,8 @@ class MlxUniK3D:
         self, x: torch.Tensor, rays: torch.Tensor | None, *, confidence: bool = True
     ) -> tuple[torch.Tensor, torch.Tensor | None, torch.Tensor]:
         """`UniK3DNet.forward` of a float32 CPU input: (log-radius, log-confidence or None, rays), float32 CPU."""
-        mg._KERNELS, mg._GEMM1X1 = False, True  # noqa: SLF001 - the translator's conv dispatch, as the export ran
-        mg._HALF_WINO_F32 = mg._HALF_WINO_PAD = False  # noqa: SLF001
+        mg._KERNELS, mg._GEMM1X1 = False, True  # noqa: SLF001 - the translator's conv dispatch, as the export ran  # ty: ignore[unresolved-attribute]
+        mg._HALF_WINO_F32 = mg._HALF_WINO_PAD = False  # noqa: SLF001  # ty: ignore[unresolved-attribute]
         size = (x.shape[-2], x.shape[-1])
         grid = (size[0] // un.PATCH, size[1] // un.PATCH)
         toks = self._encode(to_mx(x), *grid)

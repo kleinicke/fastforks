@@ -1401,7 +1401,7 @@ def test_mlx_loma_matches_torch():
         kp1 = torch.roll(kp, 3, 0) * 0.9
         desc1 = torch.roll(desc, 3, 0) + 0.1 * torch.randn(desc.shape, generator=g)
         want_m, want_s = filter_matches(net.matcher(kp[None], kp1[None], desc[None], desc1[None]), 0.0)
-    m = mlx_net.MlxLoMa(net, "float32")
+    m = mlx_net.MlxLoMa(net, "float32")  # ty: ignore[missing-argument]
     nhwc = to_mx(det).transpose(0, 2, 3, 1)
     torch.testing.assert_close(to_torch(m.detector(nhwc)), logits[0, 0], atol=1e-3, rtol=1e-3)
     got_kp = to_torch(m.keypoints(nhwc, params.max_keypoints, SUBPIXEL_TEMP))
