@@ -2,6 +2,8 @@
 
 ## 0.4.0 (2026-12-02)
 
+- Fixed: weights read from TorchScript archives with `uint32` tensors or a top-level script class were refused.
+
 Two small model families are new (PP-LCNet document orientation and UVDoc, for the document scanner); the other changes are backends, platforms and the ComfyUI packs.
 
 ### New models (2026-11-28 batch)

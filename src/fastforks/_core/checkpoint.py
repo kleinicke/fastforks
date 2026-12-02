@@ -587,10 +587,12 @@ class _ScriptUnpickler(pickle.Unpickler):
         return window[:nbytes]
 
     def find_class(self, module: str, name: str) -> Any:  # noqa: ANN401 - pickle protocol
-        if module.startswith("__torch__."):
+        if module == "__torch__" or module.startswith("__torch__."):  # a script class, top level or nested
             return _ScriptObject
         if module == "torch.jit._pickle" and name in _SCRIPT_LISTS:  # typed-list wrappers: keep the value as is
             return _script_value
+        if (module, name) == ("torch", "UInt32Storage"):  # script archives name it; torch has no such class
+            return torch.uint32
         try:
             return _base()[module, name]
         except KeyError:
@@ -602,7 +604,7 @@ class _ScriptUnpickler(pickle.Unpickler):
             msg = f"{self.name}: unexpected persistent id {pid!r}"
             raise WeightsError(msg)
         _, kind, key, _, numel = pid
-        dtype = _storage_dtypes().get(kind)
+        dtype = torch.uint32 if kind is torch.uint32 else _storage_dtypes().get(kind)
         if dtype is None:
             msg = f"{self.name}: tensor data {key!r} has an unsupported storage type {kind!r}"
             raise WeightsError(msg)

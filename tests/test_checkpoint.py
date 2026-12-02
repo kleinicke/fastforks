@@ -179,6 +179,8 @@ class _Scripted(torch.nn.Module):
         self.head = torch.nn.Sequential(torch.nn.Linear(4, 2), torch.nn.BatchNorm1d(2))
         self.scale16 = torch.nn.Parameter(torch.randn(5, dtype=torch.float16))
         self.register_buffer("scale_slice", self.scale16.detach()[1::2])
+        # script archives name `torch.UInt32Storage`, which torch has no class for (SAM 3D Body's MHR)
+        self.register_buffer("index", torch.tensor([0, 1, 4_000_000_000], dtype=torch.int64).to(torch.uint32))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.head(self.conv(x).mean((2, 3))) + self.scale16.sum()
