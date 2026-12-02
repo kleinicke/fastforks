@@ -65,5 +65,5 @@ the core wheel. The file is removed: the 2-D RoPE and patch positions are now Me
 file Depth Anything 3 ships) with the shared `rope_forward`, and the linear patch head (docstring "Linear head for
 dust3r" upstream) is rewritten as `PatchHead`. Against the removed classes on random inputs (CPU): positions, float32
 and float16 RoPE and the head are bit-equal; the shared fused `rope_forward` differs by at most 0.004 in float16 and
-not at all in float32. All 1210 checkpoint names still map. Not re-run on the real weights. Releases 0.2.0 to 0.4.0
-contain the old file.
+not at all in float32. All 1210 checkpoint names still map. The `pi3@1` golden passes on the real weights (Mac, MPS and
+MLX). Releases 0.2.0 to 0.4.0 contain the old file.
