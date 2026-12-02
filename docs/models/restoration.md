@@ -44,7 +44,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`swinir-m-x2`](#swinir) | yes | 553, 5.9x | 1454, 0.8x |
 | [`swinir-m-x4`](#swinir) | yes | 576, 6.1x | 1456, 0.71x |
 | [`swinir-m-x4-real`](#swinir) | yes | 584, 4.2x | 1814, 0.61x |
-| [`uvdoc`](#uvdoc) | yes | 4.17, 2.3x | 42, 0.45x |
+| [`uvdoc`](#uvdoc) | yes | 3.24, 2.9x | 42, 0.45x |
 
 <a id="lama"></a>
 
@@ -986,7 +986,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `uvdoc` | synthetic (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.48<br>10.7<br>4.99<br>4.17<br>1.98<br>0.846 | 67 / 94<br>62 / 94<br>35 / 60<br>33 / 42<br>61 / 80<br>70 / 82 |
+| `uvdoc` | synthetic (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.48<br>10.7<br>4.96<br>3.24<br>1.98<br>0.846 | 67 / 94<br>62 / 94<br>35 / 60<br>33 / 42<br>61 / 80<br>70 / 82 |
 
 <details><summary>Details</summary>
 

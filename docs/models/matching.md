@@ -27,8 +27,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`loma-r`](#loma) | yes | 260, 1.5x | 1676, 0.48x |
 | [`romav1`](#romav1) | yes | 218, 1.8x | 1738, 0.42x |
 | [`romav2`](#romav2) | yes | 350, 2.1x | 2460, 0.24x |
-| [`xfeat`](#xfeat) | yes | 17.1, 0.5x | 352, 2.0x |
-| [`xfeat-lighterglue`](#xfeat) | yes | 32.8, 0.7x | 478, 1.0x |
+| [`xfeat`](#xfeat) | yes | 6.59, 1.3x | 152, 0.87x |
+| [`xfeat-lighterglue`](#xfeat) | yes | 20.0, 1.2x | 478, 1.0x |
 
 <a id="flexglue"></a>
 
@@ -542,8 +542,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `xfeat` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 8.89<br>10.6<br>17.1<br>5.65<br>5.50 (standalone image CNN, eager keypoint selection and matching) | 128 / 174<br>122 / 154<br>296 / 352<br>186 / 212<br>268 / 416 |
-| `xfeat-lighterglue` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.6<br>31.8<br>32.8<br>16.2<br>public API unavailable | 448 / 478<br>444 / 476<br>445 / 478<br>262 / 278<br>– |
+| `xfeat` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 8.89<br>8.14<br>6.59<br>5.65<br>5.50 (standalone image CNN, eager keypoint selection and matching) | 128 / 174<br>122 / 154<br>132 / 152<br>186 / 212<br>268 / 416 |
+| `xfeat-lighterglue` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.6<br>21.5<br>20.0<br>16.2<br>public API unavailable | 448 / 478<br>444 / 478<br>445 / 478<br>262 / 278<br>– |
 
 <details><summary>Details</summary>
 
@@ -562,9 +562,7 @@ Commercial use: yes.
 - `xfeat` 768x1024, first call: portable + torch.compile 31 s (cold Inductor cache), TensorRT fp32 12 s (ONNX + engine).
 - `xfeat-lighterglue` 768x1024, first call: portable + torch.compile 40 s (cold Inductor cache).
 - `xfeat` original 768x1024: torch.autocast(float16) around the call; upstream XFeat.detectAndCompute + mnn, top_k 4096
-- `xfeat` portable 768x1024, kernels 768x1024: Convolution and BatchNorm run separately to preserve the reference pose accuracy.
 - `xfeat-lighterglue` original 768x1024: torch.autocast(float16) around the call; upstream XFeat.detectAndCompute + lighterglue, top_k 4096
-- `xfeat-lighterglue` portable 768x1024, kernels 768x1024: Convolution and BatchNorm run separately to preserve the reference pose accuracy.
 - `xfeat` load / first call: original 1.51 s / 0.629 s, portable 0.16 s / 0.74 s, kernels 0.17 s / 0.638 s
 - `xfeat-lighterglue` load / first call: original 1.46 s / 0.692 s, portable 0.25 s / 0.681 s, kernels 0.16 s / 0.727 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5

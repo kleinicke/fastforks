@@ -958,15 +958,15 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | pointdit-l-512 | 994x1482 | – | – | 94.6 | 61.3 | – | 1.5x | – | 1297 / 1430 | 1310 / 1676 |
 | prompt-depth-anything-l | 994x1482 | 572 | 381 | 112 | 63.4 | 6.0x | 1.8x | 2544 / 3268 | 1091 / 1390 | 1075 / 1298 |
 | prompt-depth-anything-s | 994x1482 | 81.4 | 74.2 | 17.5 | 12.0 | 6.2x | 1.5x | 592 / 878 | 306 / 408 | 247 / 368 |
-| sapiens2-normal-0.4b | 2048x1536 | – | – | – | 137 | – | – | – | – | 1422 / 1560 |
-| sapiens2-normal-1b | 2048x1536 | – | – | – | 327 | – | – | – | – | 3494 / 3626 |
+| sapiens2-normal-0.4b | 2048x1536 | – | – | 152 | 131 | – | 1.2x | – | 1423 / 1500 | 1422 / 1518 |
+| sapiens2-normal-1b | 2048x1536 | – | – | 370 | 320 | – | 1.2x | – | 3494 / 3564 | 3494 / 3586 |
 | stablenormal-turbo | 994x1482 | – | 299 | 291 | 180 | 1.7x | 1.6x | 4156 / 4374 | 3316 / 3626 | 3037 / 3172 |
 | unidepth-v2-vitl14 | 994x1482 | – | – | – | 63.0 | – | – | – | – | 1153 / 1252 |
 | unik3d-vitl | 518x770 | 123 | 123 | 99.2 | 58.5 | 2.1x | 1.7x | 3220 / 3530 | 1172 / 1492 | 1070 / 1106 |
 | video-depth-anything-metric-s | 994x1482 | 1812 | 1437 | 161 | 61.8 | 23.3x | 2.6x | 5609 / 8422 | 1083 / 1764 | 852 / 1146 |
 | video-depth-anything-s | 994x1482 | 1814 | 1441 | 161 | 62.2 | 23.2x | 2.6x | 5609 / 8422 | 1083 / 1766 | 852 / 1146 |
-| zipdepth-base | 994x1482 | – | – | – | 2.69 | – | – | – | – | 93 / 114 |
-| zipdepth-base-npu | 994x1482 | – | – | – | 2.73 | – | – | – | – | 93 / 114 |
+| zipdepth-base | 994x1482 | – | – | – | 2.33 | – | – | – | – | 87 / 112 |
+| zipdepth-base-npu | 994x1482 | – | – | – | 2.35 | – | – | – | – | 80 / 92 |
 | zoedepth-nk | 994x1482 | – | – | 124 | – | – | – | – | 1843 / 1944 | – |
 
 ### Depth, Middlebury 2014 half, 994x1482
@@ -1220,7 +1220,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | lineart-coarse | 30.4 | 18.3 | 15.4 | 1.2x | 221 / 264 | 222 / 284 | 217 / 284 |
 | mlsd | 35.6 | 9.33 | 7.73 | 1.2x | 185 / 212 | 127 / 170 | 127 / 148 |
 | pidinet | 35.9 | 13.1 | 12.3 | 1.1x | 339 / 368 | 328 / 372 | 328 / 392 |
-| teed | 29.6 | 4.09 | 3.83 | 1.1x | 149 / 184 | 122 / 146 | 122 / 146 |
+| teed | 29.6 | 3.95 | 1.31 | 3.0x | 149 / 184 | 122 / 146 | 59 / 84 |
 
 ### Promptable segmentation, synthetic, 1024x1024
 
@@ -1497,8 +1497,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | clip-l14-openai-text | 26.3 | 8.79 | 7.94 | 6.84 | 1.3x | 1.2x | 860 / 934 | 869 / 894 | 858 / 886 |
 | lvface-b | 17.1 | 17.4 | 6.47 | 5.93 | 2.9x | 1.1x | 688 / 704 | 254 / 276 | 255 / 278 |
 | lvface-l | 17.4 | 18.2 | 6.89 | 6.52 | 2.7x | 1.1x | 1500 / 1510 | 526 / 546 | 527 / 546 |
-| lvface-s | 8.76 | 9.18 | 4.05 | 3.39 | 2.6x | 1.2x | 472 / 486 | 182 / 210 | 183 / 232 |
-| lvface-t | 8.64 | 8.65 | 3.93 | 3.38 | 2.6x | 1.2x | 146 / 160 | 73 / 100 | 73 / 102 |
+| lvface-s | 8.76 | 9.18 | 3.59 | 3.39 | 2.6x | 1.1x | 472 / 486 | 182 / 190 | 183 / 232 |
+| lvface-t | 8.64 | 8.65 | 3.45 | 3.38 | 2.6x | 1.0x | 146 / 160 | 73 / 100 | 73 / 102 |
 | megaloc | – | 9.68 | 5.29 | 4.26 | 2.3x | 1.2x | 1347 / 1368 | 483 / 508 | 485 / 508 |
 | siglip2-b16-256-text | 9.49 | 5.52 | 4.98 | 4.16 | 1.3x | 1.2x | 767 / 1164 | 774 / 794 | 758 / 786 |
 | siglip2-l16-256-text | 20.8 | 9.03 | 8.30 | 7.13 | 1.3x | 1.2x | 1720 / 2220 | 1725 / 1740 | 1724 / 1748 |
@@ -1610,8 +1610,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | loma-r | 1036 | 383 | 308 | 260 | 1.5x | 1.2x | 1853 / 3494 | 1547 / 2546 | 1177 / 1676 |
 | romav1 | – | 386 | 377 | 218 | 1.8x | 1.7x | 3887 / 4094 | 1597 / 1738 | 1597 / 1738 |
 | romav2 | 1412 | 741 | 550 | 350 | 2.1x | 1.6x | 9881 / 10124 | 1989 / 2476 | 1890 / 2460 |
-| xfeat | – | 8.89 | 10.6 | 17.1 | 0.5x | 0.6x | 128 / 174 | 122 / 154 | 296 / 352 |
-| xfeat-lighterglue | – | 23.6 | 31.8 | 32.8 | 0.7x | 1.0x | 448 / 478 | 444 / 476 | 445 / 478 |
+| xfeat | – | 8.89 | 8.14 | 6.59 | 1.3x | 1.2x | 128 / 174 | 122 / 154 | 132 / 152 |
+| xfeat-lighterglue | – | 23.6 | 21.5 | 20.0 | 1.2x | 1.1x | 448 / 478 | 444 / 478 | 445 / 478 |
 
 ### Tracking, synthetic, 480x854
 
@@ -1622,8 +1622,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | bootstapir | 243 | 233 | 191 | 1.3x | 1.2x | 639 / 774 | 499 / 568 | 499 / 568 |
 | cotracker3-offline | 244 | 162 | 154 | 1.6x | 1.0x | 2221 / 2480 | 755 / 882 | 757 / 882 |
 | cotracker3-online | 328 | 184 | 176 | 1.9x | 1.0x | 1659 / 1886 | 755 / 906 | 757 / 888 |
-| locotrack-b | 203 | 189 | 109 | 1.9x | 1.7x | 719 / 784 | 535 / 596 | 507 / 600 |
-| locotrack-s | 193 | 180 | 151 | 1.3x | 1.2x | 706 / 812 | 759 / 842 | 596 / 642 |
+| locotrack-b | 203 | 168 | 74.2 | 2.7x | 2.3x | 719 / 784 | 535 / 596 | 410 / 474 |
+| locotrack-s | 193 | 143 | 56.4 | 3.4x | 2.5x | 706 / 812 | 523 / 600 | 391 / 480 |
 | tapir | 187 | 182 | 141 | 1.3x | 1.3x | 498 / 574 | 463 / 548 | 463 / 548 |
 | tapnext | 909 | 528 | 381 | 2.4x | 1.4x | 1721 / 1902 | 1220 / 1294 | 1205 / 1254 |
 | tapnext-pp | 1493 | 529 | 382 | 3.9x | 1.4x | 1527 / 1718 | 1028 / 1094 | 1013 / 1074 |
@@ -1689,7 +1689,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | swinir-m-x2 | – | 3252 | 739 | 553 | 5.9x | 1.3x | 1500 / 1818 | 1353 / 1454 | 1353 / 1454 |
 | swinir-m-x4 | – | 3497 | 767 | 576 | 6.1x | 1.3x | 1500 / 2058 | 1499 / 2054 | 1354 / 1456 |
 | swinir-m-x4-real | – | 2462 | 1242 | 584 | 4.2x | 2.1x | 2321 / 2978 | 2387 / 3034 | 1353 / 1814 |
-| uvdoc | 9.48 | 10.7 | 4.99 | 4.17 | 2.3x | 1.2x | 62 / 94 | 35 / 60 | 33 / 42 |
+| uvdoc | 9.48 | 10.7 | 4.96 | 3.24 | 2.9x | 1.5x | 62 / 94 | 35 / 60 | 33 / 42 |
 
 ### Volume, synthetic
 
@@ -1824,8 +1824,8 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | pointdit-l-512 | 9.47 | 3.96 (518x770) | 3.91 (518x770) | 0.12 | 0.25 (518x770) | 0.23 (518x770) |
 | prompt-depth-anything-l | 4.22 | 1.50 (756x1008) | 2.78 (756x1008) | 0.63 | 0.30 (756x1008) | 0.22 (756x1008) |
 | prompt-depth-anything-s | 0.38 | 0.37 (756x1008) | 1.20 (756x1008) | 0.68 | 0.24 (756x1008) | 0.18 (756x1008) |
-| sapiens2-normal-0.4b | 2.97 (2048x1536) | 0.65 (2048x1536) | 1.23 (1024x768) | 0.34 (2048x1536) | 0.31 (2048x1536) | 0.21 (1024x768) |
-| sapiens2-normal-1b | 3.88 (2048x1536) | 1.29 (2048x1536) | 40.73 (1024x768) | 0.59 (2048x1536) | 0.48 (2048x1536) | 0.46 (1024x768) |
+| sapiens2-normal-0.4b | 2.97 (2048x1536) | 1.37 (1024x768) | 1.23 (1024x768) | 0.34 (2048x1536) | 0.27 (1024x768) | 0.21 (1024x768) |
+| sapiens2-normal-1b | 3.88 (2048x1536) | 40.42 (1024x768) | 40.73 (1024x768) | 0.59 (2048x1536) | 0.49 (1024x768) | 0.46 (1024x768) |
 | stablenormal-turbo | 6.36 | 2.94 | 3.25 | 1.13 | 0.54 | 0.35 |
 | unidepth-v2-vitl14 | 3.80 | 4.16 | 1.90 (518x770) | 0.38 | 0.15 | 0.30 (518x770) |
 | unik3d-vitl | 7.28 | 0.88 | 3.77 (518x770) | 0.57 | 0.34 | 0.30 (518x770) |
@@ -2191,8 +2191,8 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | clip-l14-openai-text | 0.45 | 0.44 | 3.61 | 0.08 | 0.01 | 0.17 |
 | lvface-b | 1.52 | 0.20 | 0.70 | 0.02 | 0.01 | 0.13 |
 | lvface-l | 3.17 | 0.45 | 0.95 | 0.02 | 0.01 | 0.13 |
-| lvface-s | 0.96 | 0.15 | 0.54 | 0.01 | 0.01 | 0.13 |
-| lvface-t | 0.26 | 0.16 | 0.33 | 0.02 | 0.24 | 0.15 |
+| lvface-s | 0.96 | 0.34 | 0.54 | 0.01 | 0.17 | 0.13 |
+| lvface-t | 0.26 | 0.16 | 0.33 | 0.02 | 0.25 | 0.15 |
 | megaloc | 2.49 | 0.50 | 1.36 | 0.56 | 0.37 | 0.22 |
 | siglip2-b16-256-text | 1.79 | 1.13 | 4.02 | 0.46 | 0.01 | 0.14 |
 | siglip2-l16-256-text | 2.14 | 1.54 | 5.53 | 0.03 | 0.01 | 0.13 |
@@ -2476,8 +2476,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | prompt-depth-anything-l | 994x1482 | 112 ms | 104 ms (single-image call, CUDA tensor input) | 67.9 ms (single-image engine) | 63.4 ms | 23.4 s | 55.6 s | 1091 / 1390 | 950 / 1108 | 1075 / 1298 | 1631 / 1714 |
 | prompt-depth-anything-s | 756x1008 | 18.4 ms | 16.3 ms | 10.5 ms | 11.4 ms | 14.7 s | 46.6 s | 363 / 442 | 260 / 322 | 297 / 384 | 368 / 410 |
 | prompt-depth-anything-s | 994x1482 | 17.5 ms | 14.0 ms (single-image call, CUDA tensor input) | 9.84 ms (single-image engine) | 12.0 ms | 20.4 s | 40.0 s | 306 / 408 | 254 / 302 | 247 / 368 | 336 / 376 |
-| sapiens2-normal-0.4b | 1024x768 | 158 ms | 127 ms | 280 ms | 136 ms | 26.0 s | 65.7 s | 1405 / 1900 | 1322 / 1360 | 1396 / 1540 | 2324 / 2360 |
-| sapiens2-normal-1b | 1024x768 | 373 ms | 318 ms | 394 ms | 326 ms | 38.2 s | 120 s | 3477 / 4156 | 3394 / 3524 | 3467 / 3586 | 6444 / 6492 |
+| sapiens2-normal-0.4b | 1024x768 | 151 ms | 127 ms | 280 ms | 130 ms | 26.0 s | 65.7 s | 1396 / 1460 | 1322 / 1360 | 1396 / 1498 | 2324 / 2360 |
+| sapiens2-normal-1b | 1024x768 | 368 ms | 318 ms | 394 ms | 319 ms | 38.2 s | 120 s | 3467 / 3524 | 3394 / 3524 | 3467 / 3546 | 6444 / 6492 |
 | stablenormal-turbo | 994x1482 | 291 ms | 238 ms | 118 ms | 180 ms | 76.3 s | 198 s | 3316 / 3626 | 3019 / 3106 | 3037 / 3172 | 5587 / 5626 |
 | unidepth-v2-vitl14 | 994x1482 | 99.8 ms | 96.4 ms | 64.3 ms | 63.0 ms | 31.1 s | 119 s | 1208 / 1472 | 1304 / 1392 | 1153 / 1252 | 1815 / 1842 |
 | unik3d-vitl | 994x1482 | 107 ms | 94.4 ms | 58.0 ms | 62.8 ms | 32.8 s | 105 s | 1063 / 1152 | 1258 / 1312 | 985 / 1066 | 1609 / 1678 |
@@ -2489,8 +2489,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | video-depth-anything-s | 88x480x640 | 954 ms | 762 ms (full 88-frame clip) | 524 ms (full 88-frame clip) | 835 ms | 51.8 s | 181 s | 1730 / 1946 | 2587 / 3260 | 1796 / 1946 | 2753 / 3148 |
 | video-depth-anything-s | 994x1482 | 161 ms | 112 ms (single-image call, CUDA tensor input) | 67.7 ms (single-image engine) | 62.2 ms | 33.6 s | 100 s | 1083 / 1766 | 1263 / 1524 | 852 / 1146 | 988 / 1022 |
 | video-depth-anything-s | 32x994x1482 | 824 ms | 719 ms (32-frame clip, decoded CPU RGB to CPU depth) | 253 ms (32-frame clip, CUDA tensors in and out) | 629 ms | 62.9 s | 104 s | 1368 / 1666 | 1513 / 1990 | 1259 / 1636 | 1995 / 2370 |
-| zipdepth-base | 994x1482 | 2.99 ms | 1.60 ms | 0.725 ms | 2.69 ms | 9.36 s | 23.9 s | 98 / 120 | 112 / 130 | 93 / 114 | 138 / 182 |
-| zipdepth-base-npu | 994x1482 | 3.01 ms | 1.63 ms | 0.669 ms | 2.73 ms | 9.10 s | 16.1 s | 98 / 120 | 112 / 130 | 93 / 114 | 138 / 182 |
+| zipdepth-base | 994x1482 | 2.99 ms | 1.60 ms | 0.725 ms | 2.33 ms | 9.36 s | 23.9 s | 98 / 120 | 112 / 130 | 87 / 112 | 138 / 182 |
+| zipdepth-base-npu | 994x1482 | 3.01 ms | 1.63 ms | 0.669 ms | 2.35 ms | 9.10 s | 16.1 s | 98 / 120 | 112 / 130 | 80 / 92 | 138 / 182 |
 | zoedepth-nk | 994x1482 | 124 ms | 71.7 ms | 73.3 ms | 88.9 ms | 93.8 s | 138 s | 1843 / 1944 | 1813 / 1880 | 1771 / 1960 | 2246 / 2306 |
 | alexnet.tv_in1k | 224x224 | 0.970 ms | 0.824 ms | 0.401 ms | 0.604 ms | 4.33 s | 13.4 s | 151 / 224 | 183 / 204 | 184 / 228 | 278 / 312 |
 | coatnet_0_rw_224.sw_in1k | 224x224 | 6.49 ms | 3.59 ms | 0.849 ms | 1.74 ms | 12.1 s | 38.2 s | 102 / 124 | 120 / 142 | 100 / 144 | 158 / 170 |
@@ -2652,8 +2652,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | mlsd | 1080x1920 | 9.33 ms | 5.18 ms | – | 7.73 ms | 12.2 s | – | 127 / 170 | 159 / 208 | 127 / 148 | – |
 | pidinet | 1024x1024 | 6.59 ms | 5.66 ms | 4.50 ms | 6.37 ms | 12.4 s | 20.4 s | 186 / 228 | 166 / 190 | 186 / 228 | 187 / 200 |
 | pidinet | 1080x1920 | 13.1 ms | 10.6 ms | 9.04 ms | 12.3 ms | 16.1 s | 22.6 s | 328 / 372 | 216 / 246 | 328 / 392 | 307 / 312 |
-| teed | 1024x1024 | 2.54 ms | 1.10 ms | 0.799 ms | 2.43 ms | 9.06 s | 12.5 s | 68 / 88 | 71 / 104 | 68 / 88 | 106 / 120 |
-| teed | 1080x1920 | 4.09 ms | 1.58 ms | 1.95 ms | 3.83 ms | 13.7 s | 13.7 s | 122 / 146 | 103 / 146 | 122 / 146 | 180 / 186 |
+| teed | 1024x1024 | 2.47 ms | 1.10 ms | 0.799 ms | 1.22 ms | 9.06 s | 12.5 s | 68 / 88 | 71 / 104 | 32 / 46 | 106 / 120 |
+| teed | 1080x1920 | 3.95 ms | 1.58 ms | 1.95 ms | 1.31 ms | 13.7 s | 13.7 s | 122 / 146 | 103 / 146 | 59 / 84 | 180 / 186 |
 | clipseg | 1024x1024 | 4.46 ms | 3.19 ms | 1.75 ms (segmentation network on a normalized 352x352 image and precomputed text embedding only) | 2.76 ms | 9.92 s | 39.9 s | 328 / 356 | 348 / 374 | 335 / 362 | 464 / 480 |
 | edgetam | 1024x1024 | 9.33 ms | 6.16 ms | 2.27 ms (image encoder only) | 6.94 ms | 16.9 s | 43.6 s | 126 / 158 | 139 / 162 | 126 / 156 | 165 / 190 |
 | efficientvit-sam-l0 | 1024x1024 | 11.1 ms | 6.44 ms | 5.56 ms, fp32 engine (image encoder only) | 4.55 ms | 25.2 s | 19.9 s | 158 / 190 | 188 / 228 | 164 / 236 | 404 / 428 |
@@ -2866,8 +2866,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | clip-l14-openai-text | 480x640 | 7.94 ms | 6.42 ms | 3.99 ms | 6.84 ms | 12.8 s | 33.0 s | 869 / 894 | 896 / 906 | 858 / 886 | 1476 / 1484 |
 | lvface-b | 480x640 | 6.47 ms | 3.79 ms | 1.24 ms | 5.93 ms | 10.0 s | 20.2 s | 254 / 276 | 286 / 296 | 255 / 278 | 480 / 498 |
 | lvface-l | 480x640 | 6.89 ms | 4.28 ms | 2.00 ms | 6.52 ms | 10.2 s | 23.9 s | 526 / 546 | 558 / 566 | 527 / 546 | 1043 / 1058 |
-| lvface-s | 480x640 | 4.05 ms | 2.22 ms | 0.756 ms | 3.39 ms | 7.17 s | 15.1 s | 182 / 210 | 214 / 230 | 183 / 232 | 344 / 368 |
-| lvface-t | 480x640 | 3.93 ms | 2.05 ms | 0.371 ms | 3.38 ms | 6.99 s | 13.7 s | 73 / 100 | 105 / 120 | 73 / 102 | 140 / 164 |
+| lvface-s | 480x640 | 3.59 ms | 2.22 ms | 0.756 ms | 3.39 ms | 7.17 s | 15.1 s | 182 / 190 | 214 / 230 | 183 / 232 | 344 / 368 |
+| lvface-t | 480x640 | 3.45 ms | 2.05 ms | 0.371 ms | 3.38 ms | 6.99 s | 13.7 s | 73 / 100 | 105 / 120 | 73 / 102 | 140 / 164 |
 | megaloc | 480x640 | 5.29 ms | 4.27 ms | 3.21 ms | 4.26 ms | 13.2 s | 51.1 s | 483 / 508 | 518 / 530 | 485 / 508 | 937 / 964 |
 | siglip2-b16-256-text | 480x640 | 4.98 ms | 3.23 ms | 1.15 ms | 4.16 ms | 8.60 s | 41.8 s | 774 / 794 | 787 / 804 | 758 / 786 | 958 / 966 |
 | siglip2-l16-256-text | 480x640 | 8.30 ms | 5.31 ms | 2.96 ms | 7.13 ms | 11.9 s | 45.4 s | 1725 / 1740 | 1754 / 1766 | 1724 / 1748 | 2346 / 2368 |
@@ -2976,8 +2976,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | loma-r | 768x1024 | 308 ms | 287 ms | 326 ms, bf16 engine | 260 ms | 142 s | 175 s | 1547 / 2546 | 2870 / 3256 | 1177 / 1676 | 1986 / 2010 |
 | romav1 | 768x1024 | 377 ms | 247 ms | public API unavailable | 218 ms | 698 s | – | 1597 / 1738 | 1348 / 1476 | 1597 / 1738 | – |
 | romav2 | 768x1024 | 550 ms | 723 ms | 353 ms | 350 ms | 360 s | 185 s | 1989 / 2476 | 3030 / 3144 | 1890 / 2460 | 6694 / 6740 |
-| xfeat | 768x1024 | 10.6 ms | 5.65 ms | 5.50 ms, fp32 engine (standalone image CNN, eager keypoint selection and matching) | 17.1 ms | 30.8 s | 11.8 s | 122 / 154 | 186 / 212 | 296 / 352 | 268 / 416 |
-| xfeat-lighterglue | 768x1024 | 31.8 ms | 16.2 ms | public API unavailable | 32.8 ms | 39.7 s | – | 444 / 476 | 262 / 278 | 445 / 478 | – |
+| xfeat | 768x1024 | 8.14 ms | 5.65 ms | 5.50 ms, fp32 engine (standalone image CNN, eager keypoint selection and matching) | 6.59 ms | 30.8 s | 11.8 s | 122 / 154 | 186 / 212 | 132 / 152 | 268 / 416 |
+| xfeat-lighterglue | 768x1024 | 21.5 ms | 16.2 ms | public API unavailable | 20.0 ms | 39.7 s | – | 444 / 478 | 262 / 278 | 445 / 478 | – |
 | alltracker | 480x854 | 385 ms | 284 ms | public API unavailable | 213 ms | 105 s | – | 885 / 998 | 1273 / 1358 | 967 / 1068 | – |
 | alltracker | 16x256x256 | 412 ms | – | fails: unsupported: torch.export stops at the data-dependent loop o | – | – | – | 1438 / 2512 | – | – | – |
 | alltracker-tiny | 480x854 | 330 ms | 229 ms | public API unavailable | 217 ms | 103 s | – | 919 / 1178 | 1198 / 1338 | 978 / 1166 | – |
@@ -2987,9 +2987,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | cotracker3-online | 480x854 | 184 ms | 159 ms | public API unavailable | 176 ms | 37.7 s | – | 755 / 906 | 701 / 846 | 757 / 888 | – |
 | cotracker3-online | 8x256x256 | 97.2 ms | – | 50.3 ms, fp32 engine (fixed eight-frame graph with 16 queries) | – | – | 117 s | 936 / 1298 | – | – | 456 / 472 |
 | cotracker3-online | 24x256x256 | 280 ms | – | fails: unsupported: torch.export stops at the data-dependent branch | – | – | – | 2381 / 2694 | – | – | – |
-| locotrack-b | 480x854 | 189 ms | 82.6 ms | 65.8 ms (24 frames with 256 queries) | 109 ms | 146 s | 170 s | 535 / 596 | 1117 / 1140 | 507 / 600 | 849 / 882 |
+| locotrack-b | 480x854 | 168 ms | 78.1 ms | 65.8 ms (24 frames with 256 queries) | 74.2 ms | – | 170 s | 535 / 596 | 825 / 860 | 410 / 474 | 849 / 882 |
 | locotrack-b | 8x480x854 | 27.2 ms | 9.16 ms (fixed 8-frame, 16-query tensor module) | 6.12 ms (fixed 8-frame, 16-query tensor module) | 17.4 ms | 48.8 s | – | 241 / 278 | 262 / 336 | 232 / 290 | 233 / 242 |
-| locotrack-s | 480x854 | 180 ms | 74.1 ms | 49.8 ms (24 frames with 256 queries) | 151 ms | 140 s | 159 s | 759 / 842 | 1000 / 1034 | 596 / 642 | 714 / 762 |
+| locotrack-s | 480x854 | 143 ms | 68.6 ms | 49.8 ms (24 frames with 256 queries) | 56.4 ms | – | 159 s | 523 / 600 | 696 / 754 | 391 / 480 | 714 / 762 |
 | locotrack-s | 8x480x854 | 25.3 ms | 8.84 ms (fixed 8-frame, 16-query tensor module) | 5.66 ms (fixed 8-frame, 16-query tensor module) | 15.5 ms | 46.7 s | 51.4 s | 229 / 280 | 247 / 316 | 220 / 286 | 251 / 256 |
 | tapir | 480x854 | 182 ms | 131 ms | 6.47 ms | 141 ms | 169 s | 55.2 s | 463 / 548 | 630 / 752 | 463 / 548 | 361 / 406 |
 | tapnext | 480x854 | 528 ms | 398 ms | 69.4 ms | 381 ms | 40.5 s | 366 s | 1220 / 1294 | 1164 / 1272 | 1205 / 1254 | 1498 / 1660 |
@@ -3047,7 +3047,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | swinir-m-x2 | 512x512 | 739 ms | 781 ms | 719 ms | 553 ms | 60.3 s | 102 s | 1353 / 1454 | 1683 / 1796 | 1353 / 1454 | 5088 / 5144 |
 | swinir-m-x4 | 512x512 | 767 ms | 795 ms | 727 ms | 576 ms | 61.8 s | 104 s | 1499 / 2054 | 1684 / 1796 | 1354 / 1456 | 5525 / 5604 |
 | swinir-m-x4-real | 512x512 | 1242 ms | 807 ms | 733 ms | 584 ms | 59.6 s | 109 s | 2387 / 3034 | 1683 / 1796 | 1353 / 1814 | 5427 / 5506 |
-| uvdoc | 512x512 | 4.99 ms | 1.98 ms | 0.846 ms | 4.17 ms | 8.84 s | 19.4 s | 35 / 60 | 61 / 80 | 33 / 42 | 70 / 82 |
+| uvdoc | 512x512 | 4.96 ms | 1.98 ms | 0.846 ms | 3.24 ms | 8.84 s | 19.4 s | 35 / 60 | 61 / 80 | 33 / 42 | 70 / 82 |
 | nnfoundation-cnn | 200x200 | 248 ms | 170 ms | 255 ms (encoder on a normalized, padded volume only; memory estimated) | 232 ms | 19.8 s | 49.0 s | 2368 / 3330 | 5067 / 5110 | 2325 / 3330 | 3374 / 3398 |
 | nnfoundation-vit | 192x192 | 1816 ms | 1440 ms | 7024 ms, fp32 engine (standalone encoder, fixed 192³, TF32 disabled) | 1699 ms | 69.5 s | 127 s | 1510 / 1564 | 1406 / 1484 | 1510 / 1564 | 8452 / 8452 |
 | nninteractive | 200x200 | 209 ms | 162 ms | fails: unsupported: the TensorRT export accepts only prepared 192x1 | 193 ms | 18.0 s | – | 2423 / 2772 | 3643 / 3832 | 2423 / 2772 | – |

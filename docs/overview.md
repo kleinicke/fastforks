@@ -101,18 +101,18 @@ Measured on one RTX 5060 Ti 16 GB at the size in each section header (median of 
 
 50 models; size 994x1482.
 
-- Fastest: [`zipdepth-base`](models/depth.md#zipdepth) (2.7 ms).
+- Fastest: [`zipdepth-base`](models/depth.md#zipdepth) (2.3 ms).
 - Most accurate: [`unik3d-vitl`](models/depth.md#unik3d) (62.8 ms, error 0.0346).
 - Best trade-off: [`da3mono-large`](models/depth.md#depth-anything-3) (14.9 ms, error 0.0402).
-- Fastest commercially usable: [`zipdepth-base`](models/depth.md#zipdepth) (2.7 ms).
+- Fastest commercially usable: [`zipdepth-base`](models/depth.md#zipdepth) (2.3 ms).
 - Most accurate commercially usable: [`moge-3-vitl`](models/depth.md#moge) (149.1 ms, error 0.0356).
 
 The error is AbsRel after a per-image scale and shift alignment for every model: it ranks relative depth quality, not metric accuracy (metric error is not measured here). Best relative, commercially usable: the most accurate pick above. Metric (metres), commercially usable: `da3metric-large` (give `intrinsics=`), `moge-2-vitl-normal`, `zoedepth-nk`; non-commercial: `metric3d-vit-large` (no weights licence on record), `unidepth-v2-vitl14`. See the [depth page](models/depth.md) for `kind` and `intrinsics=`.
 
 | model | commercial use | NYUv2 AbsRel (scale+shift aligned) | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|---|
-| [`zipdepth-base`](models/depth.md#zipdepth) | yes | 0.0765 | 4.4 (994x1482) | 3.0 | 2.7 | – | 93 |
-| [`zipdepth-base-npu`](models/depth.md#zipdepth) | yes | 0.0761 | 4.4 (994x1482) | 3.0 | 2.7 | – | 93 |
+| [`zipdepth-base`](models/depth.md#zipdepth) | yes | 0.0765 | 4.4 (994x1482) | 3.0 | 2.3 | – | 87 |
+| [`zipdepth-base-npu`](models/depth.md#zipdepth) | yes | 0.0761 | 4.4 (994x1482) | 3.0 | 2.4 | – | 80 |
 | [`depth-anything-v2-s`](models/depth.md#depth-anything-v2) | yes | 0.0509 | 41.0 (994x1482) | 7.8 | 4.5 | 9.1x vs original (994x1482) | 190 |
 | [`distill-any-depth-s`](models/depth.md#depth-anything-v2) | yes | 0.0529 | 35.2 (994x1482) | 7.6 | 4.6 | 1.7x vs portable | 152 |
 | [`depth-anything-v2-metric-vkitti-s`](models/depth.md#depth-anything-v2) | yes | 0.1225 | 36.0 (994x1482) | 7.7 | 4.7 | 1.6x vs portable | 152 |
@@ -146,7 +146,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`midas-dpt-beit-large-512`](models/depth.md#midas-v31) | yes | 0.0487 | 333.2 (994x1482) | 78.8 | 63.9 | 5.2x vs original (994x1482) | 1003 |
 | [`moge-2-vitl-normal`](models/depth.md#moge) | yes | 0.0357 | 170.7 (994x1482) | 140.2 | 73.4 | 2.3x vs original (994x1482) | 1498 |
 | [`zoedepth-nk`](models/depth.md#zoedepth) | yes | 0.0532 | 271.2 (994x1482) | 123.6 | 88.9 | 3.1x vs original (994x1482) | 1771 |
-| [`sapiens2-normal-0.4b`](models/depth.md#sapiens2-normals) | unclear | – | – | 158.6 | 137.0 (2048x1536) | – | 1422 |
+| [`sapiens2-normal-0.4b`](models/depth.md#sapiens2-normals) | unclear | – | – | 152.2 | 130.7 (2048x1536) | 1.2x vs portable | 1422 |
 | [`metric3d-vit-large`](models/depth.md#metric3d-v2) | no | 0.0546 | 438.5 (994x1482) | 180.8 | 146.2 | 1.2x vs portable | 1412 |
 | [`moge-3-vitl`](models/depth.md#moge) | yes | 0.0356 | 485.6 (994x1482) | 328.5 | 149.1 | 2.2x vs portable | 1626 |
 | [`lingbot-depth-dc`](models/depth.md#lingbot-depth) | yes | – | 297.2 (994x1482) | 280.7 | 161.0 | 1.8x vs original (994x1482) | 1453 |
@@ -157,7 +157,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`stablenormal-turbo`](models/depth.md#stablenormal-turbo) | yes | – | 299.2 (994x1482) | 290.6 | 180.3 | 1.7x vs original (994x1482) | 3037 |
 | [`marigold-depth-v1-1`](models/depth.md#marigold) | yes | 0.0561 | 439.2 (994x1482) | 410.0 | 261.4 | 1.6x vs portable | 2343 |
 | [`depth-pro`](models/depth.md#depth-pro) | no | 0.0425 | 568.8 (994x1482) | 520.7 | 276.6 | 1.9x vs portable | 3050 |
-| [`sapiens2-normal-1b`](models/depth.md#sapiens2-normals) | unclear | – | – | 374.1 | 327.0 (2048x1536) | – | 3494 |
+| [`sapiens2-normal-1b`](models/depth.md#sapiens2-normals) | unclear | – | – | 369.7 | 320.4 (2048x1536) | 1.2x vs portable | 3494 |
 | [`omni-dc`](models/depth.md#omni-dc) | no | – | 875.5 (994x1482) | 558.4 | 512.0 | 1.7x vs original (994x1482) | 3873 |
 | [`depthfm-v1`](models/depth.md#depthfm) | yes | – | OOM (994x1482) | 4854.3 | 3555.4 | 1.4x vs portable | 3768 |
 | [`marigold-v2-depth`](models/depth.md#marigold-v2) | yes | 0.0386 | OOM (994x1482) | 4762.5 | 3804.8 | 1.3x vs portable | 1408 |
@@ -341,12 +341,12 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 8 models; size 1080x1920.
 
-- Fastest: [`teed`](models/edges.md#teed-edges) (3.8 ms).
-- Fastest commercially usable: [`teed`](models/edges.md#teed-edges) (3.8 ms).
+- Fastest: [`teed`](models/edges.md#teed-edges) (1.3 ms).
+- Fastest commercially usable: [`teed`](models/edges.md#teed-edges) (1.3 ms).
 
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
-| [`teed`](models/edges.md#teed-edges) | yes | 29.6 (1080x1920) | 4.1 | 3.8 | 1.1x vs portable | 122 |
+| [`teed`](models/edges.md#teed-edges) | yes | 29.6 (1080x1920) | 3.9 | 1.3 | 3.0x vs portable | 59 |
 | [`lineart-anime`](models/edges.md#anime-line-art) | no | 25.2 (1080x1920) | 8.4 | 6.5 | 1.3x vs portable | 217 |
 | [`mlsd`](models/edges.md#m-lsd-line-segments) | yes | 35.6 (1080x1920) | 9.3 | 7.7 | 1.2x vs portable | 127 |
 | [`hed`](models/edges.md#hed-soft-edges-controlnet-11) | yes | 38.5 (1080x1920) | 11.3 | 8.2 | 1.4x vs portable | 193 |
@@ -617,8 +617,8 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
 | [`boq-dinov2`](models/retrieval.md#boq) | yes | 7.4 (480x640) | 5.7 | 2.8 | 2.6x vs original (480x640) | 227 |
-| [`lvface-t`](models/retrieval.md#lvface) | no | 8.6 (480x640) | 3.9 | 3.4 | 2.6x vs original (480x640) | 73 |
-| [`lvface-s`](models/retrieval.md#lvface) | no | 8.8 (480x640) | 4.1 | 3.4 | 2.6x vs original (480x640) | 183 |
+| [`lvface-t`](models/retrieval.md#lvface) | no | 8.6 (480x640) | 3.5 | 3.4 | 2.6x vs original (480x640) | 73 |
+| [`lvface-s`](models/retrieval.md#lvface) | no | 8.8 (480x640) | 3.6 | 3.4 | 2.6x vs original (480x640) | 183 |
 | [`clip-b32-openai-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 6.3 (480x640) | 5.7 | 3.5 | 1.8x vs original (480x640) | 331 |
 | [`clip-b16-openai-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 5.1 (480x640) | 4.3 | 3.5 | 1.4x vs original (480x640) | 328 |
 | [`siglip2-b16-256-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 5.5 (480x640) | 5.0 | 4.2 | 1.3x vs original (480x640) | 758 |
@@ -726,13 +726,13 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 17 models; size 768x1024.
 
-- Fastest: [`xfeat`](models/matching.md#xfeat) (17.1 ms).
-- Fastest commercially usable: [`xfeat`](models/matching.md#xfeat) (17.1 ms).
+- Fastest: [`xfeat`](models/matching.md#xfeat) (6.6 ms).
+- Fastest commercially usable: [`xfeat`](models/matching.md#xfeat) (6.6 ms).
 
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
-| [`xfeat`](models/matching.md#xfeat) | yes | 8.9 (768x1024) | 10.6 | 17.1 | 0.5x vs original (768x1024) | 296 |
-| [`xfeat-lighterglue`](models/matching.md#xfeat) | yes | 23.6 (768x1024) | 31.8 | 32.8 | 0.7x vs original (768x1024) | 445 |
+| [`xfeat`](models/matching.md#xfeat) | yes | 8.9 (768x1024) | 8.1 | 6.6 | 1.3x vs original (768x1024) | 132 |
+| [`xfeat-lighterglue`](models/matching.md#xfeat) | yes | 23.6 (768x1024) | 21.5 | 20.0 | 1.2x vs original (768x1024) | 445 |
 | [`aliked-lightglue`](models/matching.md#lightglue) | yes | 41.8 (768x1024) | 40.6 | 35.1 | 1.2x vs original (768x1024) | 1238 |
 | [`disk-lightglue`](models/matching.md#lightglue) | yes | 116.7 (768x1024) | 116.3 | 49.2 | 2.4x vs original (768x1024) | 736 |
 | [`loftr-outdoor`](models/matching.md#loftr) | yes | 241.5 (768x1024) | 109.7 | 85.8 | 2.8x vs original (768x1024) | 734 |
@@ -753,14 +753,14 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 12 models; size 480x854.
 
-- Fastest: [`locotrack-b`](models/tracking.md#locotrack) (108.8 ms).
-- Fastest commercially usable: [`locotrack-b`](models/tracking.md#locotrack) (108.8 ms).
+- Fastest: [`locotrack-s`](models/tracking.md#locotrack) (56.4 ms).
+- Fastest commercially usable: [`locotrack-s`](models/tracking.md#locotrack) (56.4 ms).
 
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
-| [`locotrack-b`](models/tracking.md#locotrack) | yes | 203.3 (480x854) | 188.9 | 108.8 | 1.9x vs original (480x854) | 507 |
+| [`locotrack-s`](models/tracking.md#locotrack) | yes | 192.8 (480x854) | 143.1 | 56.4 | 3.4x vs original (480x854) | 391 |
+| [`locotrack-b`](models/tracking.md#locotrack) | yes | 203.3 (480x854) | 168.0 | 74.2 | 2.7x vs original (480x854) | 410 |
 | [`tapir`](models/tracking.md#tapir) | yes | 186.9 (480x854) | 181.8 | 140.8 | 1.3x vs original (480x854) | 463 |
-| [`locotrack-s`](models/tracking.md#locotrack) | yes | 192.8 (480x854) | 179.5 | 150.6 | 1.3x vs original (480x854) | 596 |
 | [`cotracker3-offline`](models/tracking.md#cotracker3) | no | 243.5 (480x854) | 162.0 | 154.4 | 1.6x vs original (480x854) | 757 |
 | [`cotracker3-online`](models/tracking.md#cotracker3) | no | 327.7 (480x854) | 183.7 | 175.9 | 1.9x vs original (480x854) | 757 |
 | [`bootstapir`](models/tracking.md#tapir) | yes | 242.5 (480x854) | 232.9 | 190.7 | 1.3x vs original (480x854) | 499 |
@@ -795,12 +795,12 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 33 models; size 512x512.
 
-- Fastest: [`uvdoc`](models/restoration.md#uvdoc) (4.2 ms).
-- Fastest commercially usable: [`uvdoc`](models/restoration.md#uvdoc) (4.2 ms).
+- Fastest: [`uvdoc`](models/restoration.md#uvdoc) (3.2 ms).
+- Fastest commercially usable: [`uvdoc`](models/restoration.md#uvdoc) (3.2 ms).
 
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
-| [`uvdoc`](models/restoration.md#uvdoc) | yes | 9.5 (512x512) | 5.0 | 4.2 | 2.3x vs original (512x512) | 33 |
+| [`uvdoc`](models/restoration.md#uvdoc) | yes | 9.5 (512x512) | 5.0 | 3.2 | 2.9x vs original (512x512) | 33 |
 | [`span-x4`](models/restoration.md#span) | yes | 26.9 (512x512) | 24.2 | 14.6 | 1.8x vs original (512x512) | 487 |
 | [`span-x2`](models/restoration.md#span) | yes | 24.6 (512x512) | 23.5 | 14.9 | 1.6x vs original (512x512) | 487 |
 | [`gfpgan-v1.4`](models/restoration.md#gfpgan) | yes | 21.9 (512x512) | 21.2 | 18.0 | 1.2x vs original (512x512) | 473 |

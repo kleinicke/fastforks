@@ -184,8 +184,8 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `lvface-t` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.64<br>8.65<br>3.93<br>3.38<br>2.05<br>0.371 | 129 / 140<br>146 / 160<br>73 / 100<br>73 / 102<br>105 / 120<br>140 / 164 |
-| `lvface-s` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.76<br>9.18<br>4.05<br>3.39<br>2.22<br>0.756 | 400 / 406<br>472 / 486<br>182 / 210<br>183 / 232<br>214 / 230<br>344 / 368 |
+| `lvface-t` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.64<br>8.65<br>3.45<br>3.38<br>2.05<br>0.371 | 129 / 140<br>146 / 160<br>73 / 100<br>73 / 102<br>105 / 120<br>140 / 164 |
+| `lvface-s` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.76<br>9.18<br>3.59<br>3.39<br>2.22<br>0.756 | 400 / 406<br>472 / 486<br>182 / 190<br>183 / 232<br>214 / 230<br>344 / 368 |
 | `lvface-b` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.1<br>17.4<br>6.47<br>5.93<br>3.79<br>1.24 | 617 / 624<br>688 / 704<br>254 / 276<br>255 / 278<br>286 / 296<br>480 / 498 |
 | `lvface-l` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.4<br>18.2<br>6.89<br>6.52<br>4.28<br>2.00 | 1339 / 1350<br>1500 / 1510<br>526 / 546<br>527 / 546<br>558 / 566<br>1043 / 1058 |
 
@@ -214,8 +214,8 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 - `lvface-b` original 480x640: torch.autocast(float16) around the call; bytedance/LVFace@80bd20c8bb78 backbones.get_model, 112 x 112 resize, (x - 0.5) / 0.5, L2 norm
 - `lvface-l` original (fp32) 480x640: bytedance/LVFace@80bd20c8bb78 backbones.get_model, 112 x 112 resize, (x - 0.5) / 0.5, L2 norm
 - `lvface-l` original 480x640: torch.autocast(float16) around the call; bytedance/LVFace@80bd20c8bb78 backbones.get_model, 112 x 112 resize, (x - 0.5) / 0.5, L2 norm
-- `lvface-t` load / first call: original 0.26 s / 0.021 s, portable 0.16 s / 0.241 s, kernels 0.33 s / 0.152 s
-- `lvface-s` load / first call: original 0.96 s / 0.012 s, portable 0.15 s / 0.008 s, kernels 0.54 s / 0.129 s
+- `lvface-t` load / first call: original 0.26 s / 0.021 s, portable 0.16 s / 0.248 s, kernels 0.33 s / 0.152 s
+- `lvface-s` load / first call: original 0.96 s / 0.012 s, portable 0.34 s / 0.17 s, kernels 0.54 s / 0.129 s
 - `lvface-b` load / first call: original 1.52 s / 0.02 s, portable 0.2 s / 0.007 s, kernels 0.7 s / 0.128 s
 - `lvface-l` load / first call: original 3.17 s / 0.022 s, portable 0.45 s / 0.011 s, kernels 0.95 s / 0.134 s
 - Protocol, median of 15 after 3 warm-up, uint8 CUDA input (synthetic float for bench_inputs), card defaults

@@ -576,7 +576,7 @@ CPU, float32: max |diff| <= 0.2 vs the original. GPU, float16 (the default), por
 
 ## NLF
 
-NLF-L (Neural Localizer Fields, Sárándi and Pons-Moll, NeurIPS 2024): 3D human pose from one image. Takes person boxes (e.g. from `fastforks.detection`) and returns, per person, the 24 SMPL joints in 2D and in metres, with the expected error of each joint and the position of the person in the camera.
+NLF-L (Neural Localizer Fields, Sárándi and Pons-Moll, 2024): 3D human pose from one image and a box around each person; the 24 SMPL joints in 2D and in metres, with an expected error per joint. MIT code; non-commercial research weights.
 
 Commercial use: **no** (weights: LicenseRef-noncommercial).
 

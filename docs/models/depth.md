@@ -52,15 +52,15 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`pointdit-l-512`](#pointdit) | yes | 0.0410 | 61.3 | 1676 |
 | [`prompt-depth-anything-l`](#prompt_depth_anything) | no | – | 63.4, 6.0x | 1298, 0.4x |
 | [`prompt-depth-anything-s`](#prompt_depth_anything) | yes | – | 12.0, 6.2x | 368, 0.42x |
-| [`sapiens2-normal-0.4b`](#sapiens2_normal) | unclear | – | 137 (2048x1536) | 1560 |
-| [`sapiens2-normal-1b`](#sapiens2_normal) | unclear | – | 327 (2048x1536) | 3626 |
+| [`sapiens2-normal-0.4b`](#sapiens2_normal) | unclear | – | 131 (2048x1536) | 1518 |
+| [`sapiens2-normal-1b`](#sapiens2_normal) | unclear | – | 320 (2048x1536) | 3586 |
 | [`stablenormal-turbo`](#stablenormal) | yes | – | 180, 1.7x | 3172, 0.73x |
 | [`unidepth-v2-vitl14`](#unidepth_v2) | no | 0.0355 | 63.0 | 1252 |
 | [`unik3d-vitl`](#unik3d) | no | 0.0346 | 62.8, 2.1x | 1066, 0.3x |
 | [`video-depth-anything-metric-s`](#video_depth_anything) | yes | – | 61.8, 23.3x | 1146, 0.14x |
 | [`video-depth-anything-s`](#video_depth_anything) | yes | – | 62.2, 23.2x | 1146, 0.14x |
-| [`zipdepth-base`](#zipdepth) | yes | 0.0765 | 2.69 | 114 |
-| [`zipdepth-base-npu`](#zipdepth) | yes | 0.0761 | 2.73 | 114 |
+| [`zipdepth-base`](#zipdepth) | yes | 0.0765 | 2.33 | 112 |
+| [`zipdepth-base-npu`](#zipdepth) | yes | 0.0761 | 2.35 | 92 |
 | [`zoedepth-nk`](#zoedepth) | yes | 0.0532 | 88.9, 3.1x | 1960, 0.91x |
 
 <a id="any2full"></a>
@@ -1278,10 +1278,10 @@ Commercial use: unclear (treat as no) (weights: other).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sapiens2-normal-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels | 659<br>178<br>159<br>137 | 3991 / 4306<br>3234 / 4306<br>1432 / 1900<br>1422 / 1560 |
-| `sapiens2-normal-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 658<br>177<br>158<br>136<br>127<br>280 | 3991 / 4290<br>3235 / 4306<br>1405 / 1900<br>1396 / 1540<br>1322 / 1360<br>2324 / 2360 |
-| `sapiens2-normal-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels | 1753<br>440<br>374<br>327 | 8578 / 9914<br>9461 / 9914<br>3504 / 4156<br>3494 / 3626 |
-| `sapiens2-normal-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1752<br>439<br>373<br>326<br>318<br>394 | 8578 / 9276<br>9461 / 9914<br>3477 / 4156<br>3467 / 3586<br>3394 / 3524<br>6444 / 6492 |
+| `sapiens2-normal-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels | 659<br>178<br>152<br>131 | 3991 / 4306<br>3234 / 4306<br>1423 / 1500<br>1422 / 1518 |
+| `sapiens2-normal-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 658<br>177<br>151<br>130<br>127<br>280 | 3991 / 4290<br>3235 / 4306<br>1396 / 1460<br>1396 / 1498<br>1322 / 1360<br>2324 / 2360 |
+| `sapiens2-normal-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels | 1753<br>440<br>370<br>320 | 8578 / 9914<br>9461 / 9914<br>3494 / 3564<br>3494 / 3586 |
+| `sapiens2-normal-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1752<br>439<br>368<br>319<br>318<br>394 | 8578 / 9276<br>9461 / 9914<br>3467 / 3524<br>3467 / 3546<br>3394 / 3524<br>6444 / 6492 |
 
 <details><summary>Details</summary>
 
@@ -1302,8 +1302,8 @@ Commercial use: unclear (treat as no) (weights: other).
 - `sapiens2-normal-0.4b` original 2048x1536, original 1024x768: facebookresearch/sapiens2@7e5bae88456a config model under torch.autocast bfloat16 (no authors' flag)
 - `sapiens2-normal-1b` original (fp32) 2048x1536, original (fp32) 1024x768: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build), fp32, TF32 off
 - `sapiens2-normal-1b` original 2048x1536, original 1024x768: facebookresearch/sapiens2@7e5bae88456a config model under torch.autocast bfloat16 (no authors' flag)
-- `sapiens2-normal-0.4b` load / first call: original 2.97 s / 0.345 s (2048x1536), portable 0.65 s / 0.313 s (2048x1536), kernels 1.23 s / 0.206 s (1024x768)
-- `sapiens2-normal-1b` load / first call: original 3.88 s / 0.591 s (2048x1536), portable 1.29 s / 0.478 s (2048x1536), kernels 40.73 s / 0.462 s (1024x768)
+- `sapiens2-normal-0.4b` load / first call: original 2.97 s / 0.345 s (2048x1536), portable 1.37 s / 0.273 s (1024x768), kernels 1.23 s / 0.206 s (1024x768)
+- `sapiens2-normal-1b` load / first call: original 3.88 s / 0.591 s (2048x1536), portable 40.42 s / 0.493 s (1024x768), kernels 40.73 s / 0.462 s (1024x768)
 - Protocol, median of 20 after 3 warm-ups, batch 1, unit normals at the image size; upstream: config test_pipeline + data_preprocessor on the host (not timed), then the network + resize on the GPU; fastforks: float CUDA image in, its own resize on the GPU; peak = one call after the warm-ups (weights included); load / first call: per process (first call at 1024x768)
 
 ### Measured
@@ -1609,8 +1609,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `zipdepth-base` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.44<br>7.35<br>2.99<br>2.69<br>1.60<br>0.725 | 120 / 164<br>136 / 174<br>98 / 120<br>93 / 114<br>112 / 130<br>138 / 182 |
-| `zipdepth-base-npu` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.37<br>7.32<br>3.01<br>2.73<br>1.63<br>0.669 | 120 / 148<br>137 / 178<br>98 / 120<br>93 / 114<br>112 / 130<br>138 / 182 |
+| `zipdepth-base` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.44<br>7.35<br>2.99<br>2.33<br>1.60<br>0.725 | 120 / 164<br>136 / 174<br>98 / 120<br>87 / 112<br>112 / 130<br>138 / 182 |
+| `zipdepth-base-npu` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.37<br>7.32<br>3.01<br>2.35<br>1.63<br>0.669 | 120 / 148<br>137 / 178<br>98 / 120<br>80 / 92<br>112 / 130<br>138 / 182 |
 
 <details><summary>Details</summary>
 
@@ -1620,7 +1620,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/fabiotosi92/ZipDepth/blob/91f3fd21e131641f51e8d35736d1958350180e3a/LICENSE (the checkpoints are files of the same repository)
 - Training data: COCO 2017 (train, instance annotations), Objects365 (train, box annotations), ADE20K (SceneParsing, 150 classes), MegaDepth (Internet photo collections with SfM / MVS depth), not stated by the authors (Distilled from Depth Anything V2 Large pseudo-depth on about 14.1M images of 17 domains (ACDC, ADE20K, BDD100K, Cityscapes, COCO, DrivingStereo, Flickr1024, Gated2Depth, GoogleLandmarks, HRWSI, HoloPix50K, Mapillary, MegaDepth, Objects365, OpenImages v7, SA-1B, Trans10K) per the README)
 - Licence note: The repository carries one MIT licence for code; the checkpoints are files of the same repository and have no licence statement of their own (assumed MIT). The pseudo-labels the network was distilled from come from Depth Anything V2 Large, whose weights are CC-BY-NC-4.0: the terms for commercial use of the distilled weights are unclear (a note only).
-- Options: `short_side` = 384 (>= 32; also `input_size`)
+- Options: `short_side` = 384 (>= 32; also `input_size`), `cuda_graphs` = True (speed only)
 - Kernel libraries: `fvm_conv`
 - Variants: `zipdepth-base`, `zipdepth-base-npu`
 - Outputs: inverse_depth; kind: `affine_invariant_inverse`
@@ -1659,8 +1659,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `zipdepth-base` | 0.00484 / 0.03228 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
-| `zipdepth-base-npu` | 0.00325 / 0.01461 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
+| `zipdepth-base` | 0.00546 / 0.03602 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
+| `zipdepth-base-npu` | 0.00277 / 0.01097 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
 
 ### Limitations
 

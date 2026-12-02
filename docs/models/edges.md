@@ -19,7 +19,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`lineart-coarse`](#lineart) | no | 15.4 | 284 |
 | [`mlsd`](#mlsd) | yes | 7.73 | 148 |
 | [`pidinet`](#pidinet) | no | 12.3 | 392 |
-| [`teed`](#teed) | yes | 3.83 | 146 |
+| [`teed`](#teed) | yes | 1.31 | 84 |
 
 <a id="anyline"></a>
 
@@ -382,8 +382,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `teed` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 29.6<br>4.09<br>3.83<br>1.58<br>1.95 | 149 / 184<br>122 / 146<br>122 / 146<br>103 / 146<br>180 / 186 |
-| `teed` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.8<br>2.54<br>2.43<br>1.10<br>0.799 | 89 / 110<br>68 / 88<br>68 / 88<br>71 / 104<br>106 / 120 |
+| `teed` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 29.6<br>3.95<br>1.31<br>1.58<br>1.95 | 149 / 184<br>122 / 146<br>59 / 84<br>103 / 146<br>180 / 186 |
+| `teed` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.8<br>2.47<br>1.22<br>1.10<br>0.799 | 89 / 110<br>68 / 88<br>32 / 46<br>71 / 104<br>106 / 120 |
 
 <details><summary>Details</summary>
 
@@ -401,8 +401,6 @@ Commercial use: yes.
 - `teed` 1080x1920, first call: portable + torch.compile 14 s (cold Inductor cache), TensorRT fp16 14 s (ONNX + engine).
 - `teed` 1024x1024, first call: portable + torch.compile 9 s (cold Inductor cache), TensorRT fp16 12 s (ONNX + engine).
 - `teed` original 1080x1920, original 1024x1024: torch.autocast(float16) around the call; huggingface/controlnet_aux@b1aac318b15c teed, host OpenCV resize, float post-processing
-- `teed` kernels 1080x1920: Fifteen full API calls at the same standard input size as the existing portable comparison.
-- `teed` kernels 1024x1024: Existing CUDA kernel mode on one fixed input with five warm calls.
 - `teed` load / first call: original 0.13 s / 0.083 s, portable 0.16 s / 0.005 s, kernels 0.16 s / 0.443 s (1024x1024)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
