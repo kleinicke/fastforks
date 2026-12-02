@@ -425,6 +425,12 @@ class VideoScene(_Node):
                 window=window,
                 overlap=overlap,
             )
+        if len(r.views) < 2:  # noqa: PLR2004 - a scene needs two views
+            msg = (
+                f"only {len(r.views)} keyframe was picked: the frames barely move. Lower `step` (0 takes every frame) "
+                "or give frames from further apart"
+            )
+            raise ValueError(msg)
         prefix = convert.output_prefix(filename_prefix, "fastforks/video_scene")
         scene_path = mesh_path = ""
         if export != "none":

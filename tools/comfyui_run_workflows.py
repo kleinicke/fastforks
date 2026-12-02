@@ -205,7 +205,7 @@ def stage(inp: Path, data: Path) -> list[str]:  # noqa: C901, PLR0912, PLR0915
         _save(_img(p), inp / f"clip{k}.png")
     if len(clips) < 4:  # noqa: PLR2004
         missing.append("clip0..3 (DAVIS bear)")
-    for k, p in enumerate(sorted((davis / "bear").glob("*.jpg"))[:12] if clips else []):
+    for k, p in enumerate(sorted((davis / "bear").glob("*.jpg"))[:48:4] if clips else []):
         _save(_img(p), inp / "video_frames" / f"{k:05d}.png")
     if big is not None:
         for k, p in enumerate(sorted(garden.parent.glob("*"))[:12]):  # type: ignore[union-attr]
