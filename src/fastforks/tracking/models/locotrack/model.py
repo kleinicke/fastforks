@@ -20,7 +20,7 @@ from fastforks._core.half import fp16_accumulate, fp32_accumulate, half_weights
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.patch import override
 from fastforks._core.tracing import exporting_for_mlx
-from fastforks.kernels.locotrack_sample import initial_heat, neighborhood
+from fastforks.kernels.locotrack_sample import group_norm_relu, initial_heat, neighborhood
 from fastforks.tracking._mlx import port as mlx_port
 from fastforks.tracking._mlx import scale_xy
 from fastforks.tracking._runner import Forward, NoParams, Runner
@@ -190,13 +190,57 @@ def _dense(conv: torch.nn.Conv2d, shape: tuple[int, int, int]) -> tuple[torch.Te
     return out.reshape(n, -1), cast("tuple[int, int, int]", tuple(out.shape[1:]))
 
 
+_Rows = list[tuple[int, int, torch.Tensor, torch.Tensor]]  # per output row: input columns k0:k1, weight, bias
+
+
+def _first_rows(m: torch.Tensor, bias: torch.Tensor) -> list[_Rows] | None:
+    """The first CMDTop conv per direction and output row as GEMMs over only the input rows that row reads.
+
+    `m` `[49 target, CORR_PAD support, 2, C, h, w]` (the dense map) and `bias` `[2, C, h, w]`. The first direction
+    reads the correlation as it is (rows target-major), the second its transpose (support-major, target padded to
+    CORR_PAD): in both the conv's spatial axis is the major one, so an output row reads one contiguous column range.
+    None where that does not halve the dense GEMM's work (base: 2744 x 2048 -> ~1.9 M MACs per track point; small,
+    a 5 x 5 conv with stride 4, reads 4 of 7 rows per output row).
+    """
+    s2 = SUPPORT**2
+    second = F.pad(m[:, :s2, 1].transpose(0, 1), (0, 0, 0, 0, 0, 0, 0, CORR_PAD - s2))  # [support, target, C, h, w]
+    out = []
+    for d, md in enumerate((m[:, :, 0], second)):
+        rows: _Rows = []
+        for oy in range(md.shape[-2]):
+            w = md[..., oy, :]  # [49 spatial, CORR_PAD, C, w]
+            used = w.reshape(SUPPORT, -1).abs().amax(1).nonzero().flatten().tolist()  # spatial rows this row reads
+            k0, k1 = used[0] * SUPPORT * CORR_PAD, (used[-1] + 1) * SUPPORT * CORR_PAD
+            dense = w.reshape(s2 * CORR_PAD, -1)[k0:k1].t().half().contiguous()
+            rows.append((k0, k1, dense, bias[d, :, oy, :].reshape(-1).half()))
+        out.append(rows)
+    work = sum(w.numel() for rows in out for _, _, w, _ in rows)
+    return out if 2 * work < m.numel() else None
+
+
+def _first_stage(corr: torch.Tensor, rows: list[_Rows], shape: tuple[int, int, int]) -> torch.Tensor:
+    """`[B, 49 * CORR_PAD]` correlation -> first-conv outputs `[B * 2, h * C * w]` (direction-major, then row-major).
+
+    Every GEMM writes its output row in place (strided `out`); the second direction reads the transposed correlation.
+    """
+    b, s2 = corr.shape[0], SUPPORT**2
+    c, h, w = shape
+    y = corr.new_empty(b, 2, h, c * w)
+    swapped = F.pad(corr.view(b, s2, CORR_PAD)[..., :s2].transpose(1, 2), (0, CORR_PAD - s2)).view(b, -1)
+    for d, (x, rws) in enumerate(zip((corr, swapped), rows, strict=True)):
+        for oy, (k0, k1, weight, bias) in enumerate(rws):
+            torch.addmm(bias, x[:, k0:k1], weight.t(), out=y[:, d, oy])
+    return y.view(2 * b, -1)
+
+
 def _cmdtop(cmd: CMDTop) -> Callable[[torch.Tensor], torch.Tensor]:
-    """`CMDTop` on the correlation `[B, 49 * CORR_PAD]` (target x zero-padded support) as dense fp16 GEMMs.
+    """`CMDTop` on the correlation `[B, 49 * CORR_PAD]` (target x zero-padded support) as fp16 GEMMs.
 
     On a 7 x 7 map every "SAME" conv is a small linear map: the first one, for both directions at once (the support
-    or the target as channels), reads the correlation in its bmm layout (no permute, no cat), the later ones take both
-    directions as one batch. GroupNorm runs in fp16 with float32 statistics (autocast rounds its float32 output to fp16
-    for the next conv); the GEMMs accumulate in fp32 like the convs (cuDNN).
+    or the target as channels), reads the correlation in its bmm layout (no permute, no cat), split per output row
+    where that skips most zeros (`_first_rows`); the later ones take both directions as one batch, the next dense
+    map's rows reordered to the first one's (row, channel, column) output. GroupNorm + ReLU run in one kernel
+    (float32 statistics, fp16 out); the GEMMs accumulate in fp32 like the convs (cuDNN).
     """
     seqs = [cast("torch.nn.Sequential", s) for s in cmd.conv]
     first = cast("torch.nn.Conv2d", seqs[0][0])
@@ -207,12 +251,17 @@ def _cmdtop(cmd: CMDTop) -> Callable[[torch.Tensor], torch.Tensor]:
     m = F.pad(m, (0, 0, 0, CORR_PAD - s2)).reshape(s2 * CORR_PAD, -1)
     hw = shape[1] * shape[2]
     bias = cast("torch.Tensor", first.bias).detach().float().repeat_interleave(hw).repeat(2)
-    stages = [(m.t().half().contiguous(), bias.half(), shape)]
+    rows1 = _first_rows(m.view(s2, CORR_PAD, 2, *shape), bias.view(2, *shape))
+    stage1 = (m.t().half().contiguous(), bias.half()) if rows1 is None else None
+    stages, last = [], shape
     for seq in seqs[1:]:
         conv = cast("torch.nn.Conv2d", seq[0])
-        m, out = _dense(conv, stages[-1][2])
+        m, out = _dense(conv, last)
+        if rows1 is not None and not stages:  # input rows (c, y, x) -> the split first stage's (y, c, x)
+            m = m.view(*last, -1).transpose(0, 1).reshape(m.shape)
         b = cast("torch.Tensor", conv.bias).detach().float().repeat_interleave(out[1] * out[2])
-        stages.append((m.t().half().contiguous(), b.half(), out))
+        stages.append((m.t().half().contiguous(), b.half()))
+        last = out
     norms = []
     for seq in seqs:
         gn = cast("torch.nn.GroupNorm", seq[1])
@@ -220,12 +269,14 @@ def _cmdtop(cmd: CMDTop) -> Callable[[torch.Tensor], torch.Tensor]:
 
     def forward(corr: torch.Tensor) -> torch.Tensor:
         b = corr.shape[0]
-        y = corr
         with torch.autocast("cuda", enabled=False), fp32_accumulate():
-            for (w, bias, (c, h, w_)), (groups, gamma, beta, eps) in zip(stages, norms, strict=True):
-                y = F.linear(y.reshape(-1, w.shape[1]), w, bias)
-                y = F.group_norm(y.view(-1, c, h * w_), groups, gamma, beta, eps).relu_()
-            c, h, w_ = stages[-1][2]
+            if stage1 is None:
+                y = group_norm_relu(_first_stage(corr, cast("list[_Rows]", rows1), shape), norms[0], a=shape[1])
+            else:
+                y = group_norm_relu(F.linear(corr, *stage1).view(2 * b, -1), norms[0])
+            for (w, bias), norm in zip(stages, norms[1:], strict=True):
+                y = group_norm_relu(F.linear(y.view(-1, w.shape[1]), w, bias), norm)
+            c, h, w_ = last
             return y.view(b, 2 * c, h * w_).mean(-1) if h * w_ > 1 else y.view(b, 2 * c)
 
     return forward

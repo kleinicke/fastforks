@@ -1,4 +1,4 @@
-"""LocoTrack's 7 x 7 local sampling directly into correlation operand layout, and its fused initial estimate."""
+"""LocoTrack's 7 x 7 local sampling into correlation layout, its fused initial estimate, CMDTop's GroupNorm + ReLU."""
 
 from pathlib import Path
 
@@ -11,6 +11,7 @@ SIGNATURES = {
     "sample_half": "pppiiiiillllll",
     "sample_half_xy32": "pppiiiiillllll",
     "initial_heat": "pppppii",
+    "group_norm_relu": "ppppliiiif",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
@@ -87,3 +88,46 @@ def initial_heat(
             maps // t,
         )
     return points, stats
+
+
+Norm = tuple[int, torch.Tensor, torch.Tensor, float]  # GroupNorm (groups, gamma, beta, eps)
+
+
+def group_norm_relu(x: torch.Tensor, norm: Norm, *, a: int = 1) -> torch.Tensor:
+    """`relu(group_norm(x))` of fp16 `x` `[S, a * C * b]` (channel the middle index), in place.
+
+    `norm` is `(groups, gamma, beta, eps)` with fp16 `gamma` / `beta` `[C]`; groups of up to 256 values, float32
+    statistics.
+    """
+    groups, gamma, beta, eps = norm
+    c = gamma.numel()
+    s = x.shape[0]
+    n = x.numel() // max(s, 1)
+    if (
+        x.dtype != torch.float16
+        or gamma.dtype != torch.float16
+        or beta.shape != gamma.shape
+        or c % groups
+        or n % (a * c)
+        or n // groups > 256  # noqa: PLR2004 - GN_MAX values per lane in sample.cu
+        or not x.is_contiguous()
+    ):
+        msg = "Expected a contiguous fp16 [S, a * C * b] map, fp16 gamma / beta [C] and groups of at most 256 values"
+        raise ValueError(msg)
+    if s:
+        load(x.device).launch(
+            "group_norm_relu",
+            ((s * groups + 7) // 8, 1, 1),
+            (256, 1, 1),
+            x,
+            gamma.contiguous(),
+            beta.contiguous(),
+            x,
+            s,
+            groups,
+            a,
+            c,
+            n // (a * c),
+            eps,
+        )
+    return x

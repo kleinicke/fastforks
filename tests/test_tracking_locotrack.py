@@ -1,4 +1,4 @@
-"""LocoTrack: TF-SAME padding, the ALiBi bias, the batched CMDTop and the position encoding (no weights)."""
+"""LocoTrack: TF-SAME padding, the ALiBi bias, the batched CMDTop (module and GEMMs), the position encoding, kernels."""
 
 import math
 
@@ -6,7 +6,8 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from fastforks.kernels.locotrack_sample import initial_heat, neighborhood
+from fastforks.kernels.locotrack_sample import group_norm_relu, initial_heat, neighborhood
+from fastforks.tracking.models.locotrack.model import CORR_PAD, _cmdtop
 from fastforks.tracking.models.locotrack.net.locotrack import (
     SIZE,
     CMDTop,
@@ -115,3 +116,34 @@ def test_implicit_padding_matches_same(hw: tuple[int, int], kernel: int, stride:
     conv = same_conv(3, 8, kernel, stride)
     x = torch.randn(2, 3, *hw)
     torch.testing.assert_close(_same_conv(conv, x), conv(x))
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("a", "c", "b", "groups"), [(1, 64, 16, 8), (4, 64, 4, 8), (2, 128, 2, 32), (1, 128, 1, 4)])
+def test_group_norm_relu_matches_torch(a: int, c: int, b: int, groups: int) -> None:
+    torch.manual_seed(5)
+    x = (torch.randn(37, c, a, b, device="cuda") * 3 + 1).half()  # channel-major reference layout
+    gamma, beta = torch.randn(c, device="cuda").half(), torch.randn(c, device="cuda").half()
+    want = F.group_norm(x.float().view(37, c, -1), groups, gamma.float(), beta.float(), 1e-5).relu().half()
+    got = group_norm_relu(x.transpose(1, 2).contiguous().view(37, -1), (groups, gamma, beta, 1e-5), a=a)
+    torch.testing.assert_close(got.view(37, a, c, b).transpose(1, 2), want.view(37, c, a, b), rtol=0, atol=4e-3)
+
+
+_BASE, _SMALL = ((64, 128, 128), (3, 3, 2), (2, 2, 2)), ((64, 128), (5, 2), (4, 2))
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("config", [_BASE, _SMALL])
+def test_cmdtop_gemms_match_module(config: tuple[tuple[int, ...], ...]) -> None:
+    """base (first conv split per output row, the next one's rows reordered) and small (one dense GEMM)."""
+    torch.manual_seed(2)
+    m = CMDTop(*config).eval().cuda()
+    for seq in m.conv:  # non-trivial GroupNorm affine
+        torch.nn.init.normal_(seq[1].weight, 1, 0.3)
+        torch.nn.init.normal_(seq[1].bias, 0, 0.3)
+    x = torch.randn(70, 7, 7, 7, 7, device="cuda")
+    corr = F.pad(x.view(70, 49, 49), (0, CORR_PAD - 49)).half()
+    got = _cmdtop(m)(corr.view(70, -1))
+    with torch.no_grad():
+        want = m(x.half().float())
+    torch.testing.assert_close(got.float(), want, rtol=0, atol=2e-2)

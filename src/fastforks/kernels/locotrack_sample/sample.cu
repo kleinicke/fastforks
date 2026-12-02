@@ -181,3 +181,52 @@ extern "C" __global__ void __launch_bounds__(THREADS) initial_heat(
         out[1] = wy / norm * (256.f / HI);
     }
 }
+
+// GroupNorm + ReLU of CMDTop's fp16 maps, one warp per (sample, group), float32 statistics (two passes over the
+// warp's registers) and fp16 output, like F.group_norm (fused scale / shift) followed by relu_. A sample holds
+// `a * c * b` values with the channel as the middle index: (c, h * w) maps are a = 1, the row-split first conv
+// writes (h, c, w). In place (`y` may be `x`): each lane writes only the values it read.
+constexpr int GN_MAX = 8;  // values per lane: groups of up to 256 values
+
+extern "C" __global__ void __launch_bounds__(256) group_norm_relu(
+        const half* x, const half* gamma, const half* beta, half* y,
+        int64_t samples, int groups, int a, int c, int b, float eps) {
+    const int64_t warp = (int64_t(blockIdx.x) * blockDim.x + threadIdx.x) / 32;
+    const int lane = threadIdx.x % 32;
+    if (warp >= samples * groups) return;
+    const int64_t sample = warp / groups;
+    const int g = warp % groups, cg = c / groups, inner = cg * b, count = a * inner;
+    const int64_t base = sample * a * c * b + int64_t(g) * inner;
+    float v[GN_MAX];
+    int64_t at[GN_MAX];
+    float sum = 0.f;
+    #pragma unroll
+    for (int k = 0; k < GN_MAX; ++k) {
+        const int j = lane + 32 * k;
+        v[k] = 0.f;
+        at[k] = -1;
+        if (j < count) {
+            at[k] = base + int64_t(j / inner) * c * b + j % inner;
+            v[k] = __half2float(x[at[k]]);
+            sum += v[k];
+        }
+    }
+    #pragma unroll
+    for (int o = 16; o; o >>= 1) sum += __shfl_xor_sync(0xffffffffu, sum, o);
+    const float mean = sum / count;
+    float sq = 0.f;
+    #pragma unroll
+    for (int k = 0; k < GN_MAX; ++k)
+        if (at[k] >= 0) sq += (v[k] - mean) * (v[k] - mean);
+    #pragma unroll
+    for (int o = 16; o; o >>= 1) sq += __shfl_xor_sync(0xffffffffu, sq, o);
+    const float rstd = rsqrtf(sq / count + eps);
+    #pragma unroll
+    for (int k = 0; k < GN_MAX; ++k) {
+        if (at[k] < 0) continue;
+        const int ch = g * cg + (lane + 32 * k) % inner / b;
+        const float scale = rstd * __half2float(gamma[ch]);
+        const float shift = __half2float(beta[ch]) - mean * scale;
+        y[at[k]] = __float2half_rn(fmaxf(v[k] * scale + shift, 0.f));
+    }
+}
