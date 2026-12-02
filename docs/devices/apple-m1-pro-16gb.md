@@ -39,8 +39,8 @@ there on MPS). The spring variants are faster by design: they halve the input fi
 | hardware | 16-core GPU |
 | software | macOS 27, torch 2.14 |
 | torch (rows) | 2.14.1 |
-| measured | 2026-11-06 to 2026-11-28 |
-| rows | 2280 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
+| measured | 2026-11-06 to 2026-12-02 |
+| rows | 2287 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -545,6 +545,7 @@ Note: the card has no kernels mode.
 | [`dwpose-m`](../models/pose.md#rtmpose) | 192 | 56.1 | 52.4 | 50.9 | – | 3.8x | 1.0x | 1991 | 1698 | 1813 |
 | [`dwpose-s`](../models/pose.md#rtmpose) | 164 | 34.9 | 32.1 | 29.8 | – | 5.5x | 1.1x | 1885 | 1543 | 1614 |
 | [`dwpose-t`](../models/pose.md#rtmpose) | 158 | 29.2 | 28.0 | 23.7 | – | 6.7x | 1.2x | 1817 | 1482 | 1557 |
+| [`gem-x-body`](../models/pose.md#gemx) | 2229 | 2203 | 1989 | unsupported | – | – | – | 7256 | 4546 | – |
 | [`hrnet-w32`](../models/pose.md#hrnet) | 304 | 141 | 122 | – | unsupported | – | – | 2014 | 1675 | – |
 | [`hrnet-w32-384`](../models/pose.md#hrnet) | 438 | 256 | 217 | – | unsupported | – | – | 2019 | 1690 | – |
 | [`hrnet-w48`](../models/pose.md#hrnet) | 386 | 215 | 198 | – | unsupported | – | – | 2380 | 2065 | – |
@@ -579,6 +580,7 @@ Note: the card has no kernels mode.
 | [`rtmw-m`](../models/pose.md#rtmpose) | 243 | 96.6 | 90.0 | 95.8 | – | 2.5x | 0.9x | 2018 | 1784 | 1897 |
 | [`rtmw-x`](../models/pose.md#rtmpose) | 365 | 208 | 184 | 201 | – | 1.8x | 0.9x | 2505 | 2266 | 2308 |
 | [`rtmw-x-384`](../models/pose.md#rtmpose) | 585 | 406 | 363 | 393 | – | 1.5x | 0.9x | 3581 | 2268 | 3322 |
+| [`sam-3d-body-dinov3-h`](../models/pose.md#sam3dbody) | – | 26831 | 23718 | unsupported | – | – | – | – | 6078 | – |
 | [`vitpose-base`](../models/pose.md#vitpose) | 288 | 228 | 212 | – | 172 | 1.7x | 1.2x | 2309 | 1929 | 1995 |
 | [`vitpose-base-simple`](../models/pose.md#vitpose) | 254 | 196 | 186 | – | 160 | 1.6x | 1.2x | 2270 | 1910 | 1977 |
 | [`vitpose-plus-base`](../models/pose.md#vitpose) | 358 | 229 | 212 | – | 174 | 2.1x | 1.2x | 2557 | 1939 | 2006 |
@@ -588,6 +590,7 @@ Note: the card has no kernels mode.
 | [`yunet-n`](../models/pose.md#yunet) | 34.1 | 24.9 | 21.6 | – | unsupported | – | – | 1453 | 1377 | – |
 | [`yunet-s`](../models/pose.md#yunet) | 30.5 | 21.1 | 19.4 | – | unsupported | – | – | 1456 | 1380 | – |
 
+Note: the card has no kernels mode.
 Note: no Metal kernels for this family (card mps_kernels).
 
 ## Features

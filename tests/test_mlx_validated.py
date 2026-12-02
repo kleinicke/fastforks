@@ -67,9 +67,6 @@ UNVALIDATED: dict[str, tuple[str, ...]] = {
         "portable float16",
         "portable float32",
     ),
-    # Parity with the reference code was checked on the Mac; the MLX survey runs are still open (the Mac was loaded).
-    "gem-x-body@1": ("portable float16", "portable float32"),
-    "sam-3d-body-dinov3-h@1": ("portable float16", "portable float32"),
     "sapiens2-normal-0.4b@1": (
         "portable float16",
         "portable float32",

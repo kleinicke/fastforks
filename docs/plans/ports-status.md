@@ -313,8 +313,18 @@ exist) and the MPS goldens, all passing. Still open:
 
   Body only, Meta's code: about 1.2 s. MLX loads with the converted weights cached (first load converts: 15-18 s, 6.2 GB
   footprint). Most of a call is the three ViT-H+ passes.
-- Open: survey rows (`tools/speed_survey.py`), CUDA (unmeasured), Metal kernels (none), mask prompt and intrinsics
-  input. The weights are gated: they come through the user's Hugging Face login.
+- Survey (2026-12-02, synthetic 1080x1920 with 15 person boxes, warm, golden checks pass; peak = process footprint):
+
+  | backend | dtype | call | first call | peak footprint |
+  | --- | --- | --- | --- | --- |
+  | fastforks MPS | fp32 | 26.8 s | 29.4 s | 8.8 GB |
+  | fastforks MPS | fp16 | 23.7 s | 24.4 s | 6.1 GB |
+  | fastforks MLX | fp32 | 29.4 s | 31.2 s | 6.1 GB |
+  | fastforks MLX | fp16 | 21.9 s | 22.0 s | 5.9 GB |
+
+- Open: Meta's code on the survey input (not run: 11 GB internal disk free and swap nearly full), CUDA (unmeasured),
+  Metal kernels (none), mask prompt and intrinsics input. The weights are gated: they come through the user's Hugging
+  Face login.
 
 ## GEM-X Body Pose (pose, body mesh recovery): registered, experimental
 
@@ -324,8 +334,21 @@ exist) and the MPS goldens, all passing. Still open:
 - Against that reference (scikit-image `camera.png`, one box, M1 Pro), max over the output: fp32 CPU, MPS and MLX
   keypoints 0.0013 px, joints 3 um, vertices 3 um; fp16 MPS keypoints 0.072 px, vertices 0.15 mm; fp16 MLX keypoints
   0.105 px, vertices 0.21 mm.
-- Open: speed rows with memory (original and ours; the Mac was shared on 2026-12-02), MLX survey run, CUDA golden and
-  validation. The weights are public (NVIDIA Open Model License; backbone under the DINOv3 License).
+- Survey (2026-12-02, synthetic 1080x1920 with 15 person boxes, warm, golden checks pass for ours; peak = process
+  footprint):
+
+  | code | dtype | call | first call | peak footprint |
+  | --- | --- | --- | --- | --- |
+  | NVIDIA's code (MPS, SOMA on CPU) | fp32 | 2.23 s | 5.7 s | 7.3 GB |
+  | NVIDIA's code (MPS, SOMA on CPU) | fp16 autocast | 2.25 s | 5.9 s | 7.3 GB |
+  | fastforks MPS | fp32 | 2.20 s | 4.8 s | 6.5 GB |
+  | fastforks MPS | fp16 | 1.99 s | 3.5 s | 4.5 GB |
+  | fastforks MLX | fp32 | 2.34 s | 2.7 s | 5.0 GB |
+  | fastforks MLX | fp16 | 1.92 s | 2.0 s | 3.2 GB |
+
+  Warm, fp32 is level with NVIDIA's code; the gain is memory, first call and fp16.
+- Open: CUDA golden, speed rows and validation; Metal kernels (none). The weights are public (NVIDIA Open Model
+  License; backbone under the DINOv3 License).
 
 ## Known gaps that wait for a release
 

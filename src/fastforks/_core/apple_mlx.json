@@ -5219,6 +5219,30 @@
     ]
    }
   },
+  "gem-x-body@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
   "geocalib-pinhole@1": {
    "auto": [
     "portable",
@@ -11495,6 +11519,30 @@
    "dtypes": {
     "float16": "portable",
     "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "sam-3d-body-dinov3-h@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable"
    },
    "mlx_default": [
     "portable",

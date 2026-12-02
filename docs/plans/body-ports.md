@@ -32,7 +32,7 @@ Stages:
   1.5e-3 in the identity coefficients. Upstream's `convert_pose_state_dict` needs `layer.` renamed to `model.layer.`
   under transformers 5.19. The host code (`host.py`, no torch) reproduces upstream's square boxes, camera decode and
   OpenCV 4.10 crops (1500 random squares equal; the row coordinate is rounded once, the column's offset and step
-  separately). Open: speed rows, MLX survey run, CUDA.
+  separately). Mac survey rows: 2026-12-02 ([ports-status.md](ports-status.md)). Open: CUDA.
 - B the SOMA body model (77 joints, 18056-vertex mesh): our own, in `pose/models/gemx` (`soma_rig`, `soma_fit`,
   `soma_pose` in NumPy; `mlx_soma` for the pose correctives and skinning), without `py-soma-x`, `warp-lang`,
   `usd-core` or `scipy`; only converting `correctives_model.pt` needs torch. Done on MLX and PyTorch with Body Pose's
