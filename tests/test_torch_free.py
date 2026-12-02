@@ -109,6 +109,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "mediapipe-hand-landmarker@1",
         "sam-3d-body-dinov3-h@1",
         "gem-x-body@1",
+        "nlf-l@1",
     ),
     "tracking": (
         "tapir@1",

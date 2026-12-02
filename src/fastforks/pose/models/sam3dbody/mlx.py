@@ -133,7 +133,7 @@ class MlxPortable(MeshRunner):
         self.mean = np.array(IMAGENET_MEAN, np.float32).reshape(1, 3, 1, 1)
         self.std = np.array(IMAGENET_STD, np.float32).reshape(1, 3, 1, 1)
         self.faces = mhr.faces  # ty: ignore[invalid-assignment] - an array runner: NumPy where the base is torch-typed
-        self.mesh_shapes = mesh_shapes(mhr.base_shape.shape[0], mhr.offsets.shape[0])
+        self.extra_shapes = mesh_shapes(mhr.base_shape.shape[0], mhr.offsets.shape[0])
 
     def features(self, image: np.ndarray, where: Region) -> Any:  # noqa: ANN401 - an MLX array
         """Backbone tokens `[P, 1024, 1280]` of the crops of `image` (without the "no mask" embedding)."""

@@ -104,7 +104,7 @@ RIGHT_SCALE, LEFT_SCALE, SHARED_SCALE, HAND_SHAPE = 8, 9, 18, 40  # fixed: MHR s
 
 
 def mesh_shapes(vertices: int, joints: int) -> dict[str, tuple[int, ...]]:
-    """Per-person shape of every mesh output (`MeshRunner.mesh_shapes`) of a body model of this size."""
+    """Per-person shape of every mesh output (`MeshRunner.extra_shapes`) of a body model of this size."""
     return {
         "keypoints_3d": (KEYPOINTS, 3),
         "vertices": (vertices, 3),

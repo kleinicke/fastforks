@@ -67,8 +67,8 @@ Licence points to settle before a release:
 
 ## NLF
 
-Read from `isarandi/nlf` at `29046738a8101c15dc366ab45945b45e40debf17` and its release list on 2026-12-02; nothing
-downloaded.
+Read from `isarandi/nlf` at `29046738a8101c15dc366ab45945b45e40debf17` and its release list on 2026-12-02. The crop
+model and the data files were downloaded the same day (kept on the Mac under `/Volumes/Daten/ff-nlf`).
 
 | Release file (`v0.3.2`) | Bytes | sha256 |
 |---|---|---|
@@ -80,12 +80,12 @@ downloaded.
   a source to convert from or to mirror.
 - The network localizes any canonical 3D point, so joints need no body model; SMPL vertices would need canonical
   vertex files that follow SMPL's topology and the user's own SMPL files.
-- Four constants are non-persistent buffers, so the crop checkpoint does not hold them: `canonical_nodes3.npy`
-  (its min and max), `canonical_eigval3.npy`, `canonical_loc_symmetric_init_866.npy` and `joint_info_866.pkl`. They
-  come from the author's `PROJDIR`, which the repository does not contain; where they are published (perhaps
-  `nlf_data_files.zip`, `v0.2.0`, 939,515,409 bytes) and under which terms is still to be found out. The pickle must
-  not be loaded with a plain `pickle.load`.
+- The crop checkpoint lacks the canonical body constants (non-persistent buffers). `nlf_data_files.zip` (`v0.2.0`,
+  939,515,409 bytes) holds them; fastforks reads three `.npy` members (nodes, Laplacian eigenvalues, SMPL joints) and
+  never loads its pickle.
 - The weights' only stated terms are the `v0.1.0` note "noncommercial research use only".
+- Done 2026-12-02: `nlf-l@1` in PyTorch and MLX (parity in [ports-status.md](ports-status.md)). Open: Mac speed rows,
+  CUDA, kernels.
 
 ## Dropped: Multi-HMR 2
 

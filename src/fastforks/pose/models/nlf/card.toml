@@ -1,0 +1,67 @@
+schema = 2
+name = "NLF"
+summary = "NLF-L (Neural Localizer Fields, Sárándi and Pons-Moll, NeurIPS 2024): 3D human pose from one image. Takes person boxes (e.g. from `fastforks.detection`) and returns, per person, the 24 SMPL joints in 2D and in metres, with the expected error of each joint and the position of the person in the camera. An EfficientNetV2-L on a 384x384 crop of a virtual camera turned to the box, and a localizer field that gives the output layer of any body point."
+tier = "experimental"
+outputs = ["keypoints", "keypoint_scores", "boxes", "scores", "keypoints_3d", "translation", "focal", "keypoint_uncertainties"]
+uses = ["libnet", "mlx_convcore"]  # fastforks.shared modules this family imports
+licence_notes = [
+  "The weights and the canonical body constants are offered for noncommercial research use only; the code is MIT. They are downloaded only with FASTFORKS_NONCOMMERCIAL=1 and are not mirrored.",
+]
+limitations = [
+  "No camera intrinsics input: a 55 degree field of view of the image's longer side is assumed and the principal point is the image centre (upstream's default). Depth and size scale with this assumption.",
+  "Only the 24 SMPL joints: the field's other body points, the dense mesh and the SMPL parameter fit are not exposed.",
+  "One augmentation and no white padding of image borders (upstream's released export): joints of people cut off by the frame are less reliable.",
+  "keypoint_scores are exp(-expected error in metres), not detection confidences.",
+  "Compared with upstream's code on a Mac (one crop of one image, network in float32).",
+  "CUDA is unmeasured.",
+]
+
+[upstream]
+repo = "https://github.com/isarandi/nlf"
+commit = "29046738a8101c15dc366ab45945b45e40debf17"
+
+[[upstream.official]]
+repo = "https://github.com/isarandi/nlf"
+framework = "PyTorch / TensorFlow"
+reason = "The author's code."
+
+[licence]
+code = "MIT AND BSD-3-Clause"  # the repository; its EfficientNet is derived from torchvision
+weights = "LicenseRef-noncommercial"  # the README: "available for noncommercial research use" under the GitHub releases
+files = ["LICENSE", "NOTICE"]
+training_data = ["unstated"]
+training_note = "the paper trains on a large mix of 3D human datasets (and 2D ones); the release does not list the set of this checkpoint"
+evidence = "https://github.com/isarandi/nlf/blob/29046738a8101c15dc366ab45945b45e40debf17/README.md ; https://github.com/isarandi/nlf/releases/tag/v0.3.2"
+
+[io]
+input = "imagenet"  # the runner crops each box and prepares the crops itself
+
+[params]
+
+[modes.portable]
+cuda_dtype = "float32"
+mps_dtypes = ["float32", "float16"]
+mlx_dtypes = ["float32", "float16"]
+
+[modes.kernels]
+status = "none"
+reason = "Not added yet: portable only in this first port, and no CUDA measurement to start from."
+
+[output]
+label_set = "smpl-24"
+
+[[papers]]
+title = "Neural Localizer Fields for Continuous 3D Human Pose and Shape Estimation"
+url = "https://arxiv.org/abs/2407.07532"
+date = "2024-07-10"
+venue = "NeurIPS 2024"
+
+[[variants]]
+id = "nlf-l"
+revision = 1
+weights = [
+  { name = "nlf_l_crop_0.3.2.patch4.pt", size = 496279052, sha256 = "4c0bc375a2de901ef7cf10f07afcb89cfeda7c9f6567a15f5784be4d63cc7424", url = "https://github.com/isarandi/nlf/releases/download/v0.3.2/nlf_l_crop_0.3.2.patch4.pt" },
+  { name = "canonical_nodes3.npy", size = 18382808, sha256 = "25ba5683a8793050ab03bb04d28e0bb00fb15a82033fd13587acb823e11ab5f1", url = "https://github.com/isarandi/nlf/releases/download/v0.2.0/nlf_data_files.zip", member = "nlf_data_files/canonical_nodes3.npy", archive = { size = 939515409, sha256 = "037dbd5a62e3d00af4e6efc37bd8dcf3e49869d008f8458fdd7b01db26ce0f17" } },
+  { name = "canonical_eigval3.npy", size = 8328, sha256 = "22627fe81de9d9a94baf2378bf1f0b3b3b85cf178e7ab4869522743821af77a4", url = "https://github.com/isarandi/nlf/releases/download/v0.2.0/nlf_data_files.zip", member = "nlf_data_files/canonical_eigval3.npy", archive = { size = 939515409, sha256 = "037dbd5a62e3d00af4e6efc37bd8dcf3e49869d008f8458fdd7b01db26ce0f17" } },
+  { name = "canonical_joints_smpl.npy", size = 416, sha256 = "e13fd8849a852e6f645b9b51798df8f3a7142d99e71c5aa32835bb4ea2992b2c", url = "https://github.com/isarandi/nlf/releases/download/v0.2.0/nlf_data_files.zip", member = "nlf_data_files/canonical_joints/smpl.npy", archive = { size = 939515409, sha256 = "037dbd5a62e3d00af4e6efc37bd8dcf3e49869d008f8458fdd7b01db26ce0f17" } },
+]

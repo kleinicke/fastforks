@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New: NLF-L (`nlf-l`, experimental; pose task): the 24 SMPL joints in 2D and in metres per person box, with the expected error of each joint. PyTorch and a hand-written MLX port, float32 and float16. Weights and body constants for noncommercial research only (`FASTFORKS_NONCOMMERCIAL=1`). CUDA is unmeasured.
 - New: GEM-X Body Pose (`gem-x-body`, experimental; pose task): body mesh (NVIDIA's SOMA model, 18056 vertices), 77 joints and the pose and shape parameters per person box. PyTorch and a hand-written MLX port, float32 and float16. Weights under the NVIDIA Open Model License with a DINOv3 backbone. On CUDA: a `kernels` mode (the backbone on DINOv3's flash attention and fp16 GEMMs) and the person crop and the SOMA identity fit on the GPU, 21 ms per person on an RTX 5060 Ti (kernels, float16).
 - New: SAM 3D Body (`sam-3d-body-dinov3-h`, experimental; pose task): body mesh, 70 keypoints and MHR parameters per person box. PyTorch and a hand-written MLX port, float32 and float16. Gated weights under Meta's SAM License (accept it on Hugging Face, `hf auth login`). CUDA is unmeasured.
 - Fixed: weights read from TorchScript archives with `uint32` tensors or a top-level script class were refused.

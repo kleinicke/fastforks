@@ -98,7 +98,7 @@ class MlxPortable(MeshRunner):
 
         self.body = mlx_soma.Body(rig, converted(ctx, CORRECTIVES_LAYOUT, correctives, weights=1))
         self.faces = rig.faces.astype(np.int64)  # ty: ignore[invalid-assignment] - an array runner: NumPy
-        self.mesh_shapes = host.mesh_shapes(len(rig.shape))
+        self.extra_shapes = host.mesh_shapes(len(rig.shape))
 
     def __call__(  # ty: ignore[invalid-method-override] - an array runner: NumPy in and out
         self, image: np.ndarray, boxes: np.ndarray | None

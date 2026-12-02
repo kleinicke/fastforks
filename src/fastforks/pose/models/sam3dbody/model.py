@@ -69,7 +69,7 @@ class Portable(MeshRunner):
         self.nets = (heads, getattr(backbone, "net", backbone))
         self.estimator = Estimator(heads, backbone, mhr, ctx.device, ctx.torch_dtype)
         self.faces = mhr.faces
-        self.mesh_shapes = mesh_shapes(mhr.base_shape.shape[0], mhr.offsets.shape[0])
+        self.extra_shapes = mesh_shapes(mhr.base_shape.shape[0], mhr.offsets.shape[0])
 
     def _make_backbone(self, sd: dict[str, torch.Tensor], what: str, ctx: Context) -> torch.nn.Module:
         return _backbone(sd, what, ctx.device, ctx.torch_dtype)

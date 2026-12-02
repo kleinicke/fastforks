@@ -1,8 +1,8 @@
 """2D human pose estimation (`fastforks.pose`): keypoints of every person, in input pixels.
 
 Top-down models take one box per person (from a detector, or ground truth) and return the keypoints inside it; the
-keypoint names come from the card's label set (`[output] label_set`, e.g. `coco-keypoints-17`). Body mesh recovery
-models add a 3D mesh and its body-model parameters per person.
+keypoint names come from the card's label set (`[output] label_set`, e.g. `coco-keypoints-17`). 3D models add a 3D
+position per keypoint, body mesh recovery models also a 3D mesh and its body-model parameters per person.
 """
 
 from fastforks._core.tasks._base import LABELS, VALUE_KEYS, TaskSpec
@@ -30,6 +30,8 @@ SPEC = TaskSpec(
         "local_rotations",
         "hand_boxes",
         "hands_used",
+        # NLF
+        "keypoint_uncertainties",
     ),
     bool_outputs=frozenset({"hands_used"}),
     extras=False,

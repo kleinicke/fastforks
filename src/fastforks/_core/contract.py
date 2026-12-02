@@ -397,6 +397,7 @@ _FIXED_TABLES: dict[str, dict[str, tuple[str, str, str, str]]] = {  # output tab
         ),
         "hand_boxes": ("[P, 2, 4]", "float32", "pixels of the input image", "(x0, y0, x1, y1), left then right hand"),
         "hands_used": ("[P, 2]", "bool", "hand decoder result used", "left, right"),
+        "keypoint_uncertainties": ("[P, K]", "float32", "metres", "expected error of each keypoint, lower is better"),
     },
 }
 

@@ -92,7 +92,7 @@ class Portable(MeshRunner):
         rig = soma_rig.load(*ctx.weights()[2:5])
         self.body = soma.Body(rig, soma_correctives.arrays(ctx.state_dict(1, strip="")), ctx.device)
         self.faces = torch.from_numpy(rig.faces.astype(np.int64)).to(ctx.device)
-        self.mesh_shapes = host.mesh_shapes(len(rig.shape))
+        self.extra_shapes = host.mesh_shapes(len(rig.shape))
 
     def _kernels(self, ctx: Context) -> Context | None:  # noqa: ARG002 - the subclass uses it
         """The context the backbone's kernels are built from (none: plain PyTorch)."""

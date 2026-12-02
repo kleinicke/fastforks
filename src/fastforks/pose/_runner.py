@@ -52,6 +52,7 @@ __all__ = [
     "HostTopDown",
     "MeshRunner",
     "NoParams",
+    "Pose3DRunner",
     "Runner",
     "TopDown",
     "in_buckets",
@@ -130,18 +131,26 @@ class Runner(core.Runner):
         return [self(images[i : i + 1], b) for i, b in enumerate(boxes)]
 
 
-class MeshRunner(Runner):
-    """A top-down runner that also recovers a body mesh per person.
+class Pose3DRunner(Runner):
+    """A top-down runner that also places each person in 3D.
 
-    `__call__` returns the keypoint outputs and one output per `mesh_shapes` entry, `[P, *shape]`.
+    `__call__` returns the keypoint outputs and one output per `extra_shapes` entry, `[P, *shape]`.
+
+    Attributes:
+        extra_shapes: Per-person shape of every further output.
+    """
+
+    extra_shapes: Mapping[str, tuple[int, ...]]
+
+
+class MeshRunner(Pose3DRunner):
+    """A `Pose3DRunner` that also recovers a body mesh per person (`vertices` among `extra_shapes`).
 
     Attributes:
         faces: `[F, 3]` int64 vertex indices of the body model's mesh, counter-clockwise seen from outside.
-        mesh_shapes: Per-person shape of every mesh output.
     """
 
     faces: torch.Tensor
-    mesh_shapes: Mapping[str, tuple[int, ...]]
 
 
 class TopDown(Runner):

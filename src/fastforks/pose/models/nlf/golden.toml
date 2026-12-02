@@ -1,0 +1,25 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
+# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+
+[tolerance]
+cpu_atol = 0.002
+cpu_extra = [["keypoints", 0.02]]  # pixels; measured 0.0081 (3e-5 m of float32 noise reprojected)
+gpu_mean = 0.2  # pixels of a 512 px image; MPS: 0.008 float32, 0.093 float16
+gpu_p99 = 1.0  # MPS float16: 0.57 max
+gpu_extra = [
+  ["boxes", 1e-6, 1e-5],
+  ["keypoints_3d", 0.003, 0.02],
+  ["translation", 0.003, 0.01],
+  ["focal", 1e-6, 1e-5],
+  ["keypoint_uncertainties", 0.01, 0.04],
+  ["keypoint_scores", 0.002, 0.01],
+  ["scores", 0.002, 0.005],
+]
+
+[refs."nlf-l@1"]
+sha256 = "ea3fe0d9c07b69b5dd56d61b9ecdc37382d6f73359c5e8f7c513159cd626021a"
+upstream = "https://github.com/isarandi/nlf@29046738a8101c15dc366ab45945b45e40debf17"
+settings = "CPU, network float32 with upstream's float16-rounded localizer weights, the float16 crop sampled in float32, pad_white_pixels off, 24 SMPL joints, 55 degree field of view, skimage camera.png, 1 box, torch 2.14.1"

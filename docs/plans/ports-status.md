@@ -353,6 +353,15 @@ exist) and the MPS goldens, all passing. Still open:
 - Open: CUDA golden, speed rows and validation; Metal kernels (none). The weights are public (NVIDIA Open Model
   License; backbone under the DINOv3 License).
 
+## NLF-L (pose, 3D joints): registered, experimental
+
+- `nlf-l@1`: `pose/models/nlf` (PyTorch portable and a hand-written MLX `portable_mlx`, fp32 / fp16; the 24 SMPL
+  joints), golden from the author's code (`tools/golden/nlf.py`: CPU, network float32). Noncommercial weights.
+- Against that reference (scikit-image `camera.png`, one box, M1 Pro), max over the 2D joints: fp32 CPU 0.008 px, MPS
+  0.047 px, MLX 0.033 px; fp16 MPS 0.57 px, MLX 0.15 px (3D joints 0.6 mm, translation 0.2 mm). MLX imports no torch.
+- Open: Mac speed and memory rows, CUDA golden and speed, kernels, the original's TorchScript is not a reference here
+  (it bundles an AGPL detector).
+
 ## Known gaps that wait for a release
 
 - Original 0.2.0 limitations and measured 0.2.1 follow-up: [KNOWN_BROKEN_0.2.1.md](KNOWN_BROKEN_0.2.1.md).

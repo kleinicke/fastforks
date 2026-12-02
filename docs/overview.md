@@ -475,7 +475,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 ## Pose
 
-53 models; size 1080x1920.
+54 models; size 1080x1920.
 
 - Fastest: [`yunet-s`](models/pose.md#yunet) (2.0 ms).
 - Fastest commercially usable: [`yunet-s`](models/pose.md#yunet) (2.0 ms).
@@ -535,6 +535,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`gem-x-body`](models/pose.md#gem-x) | yes | – | 886.5 | 155.1 | 5.7x vs portable | 2156 |
 | [`sam-3d-body-dinov3-h`](models/pose.md#sam-3d-body) | yes | – | 343.4 | 223.1 (512x512) | 1.5x vs portable | 2844 |
 | [`sapiens2-pose-1b`](models/pose.md#sapiens2-pose) | unclear | – | 349.8 | 301.9 (335x500) | 1.2x vs portable | 3123 |
+| [`nlf-l`](models/pose.md#nlf) | no | – | – | – | – | – |
 
 ## Features
 
