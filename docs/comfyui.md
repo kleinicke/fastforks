@@ -313,23 +313,41 @@ ComfyUI from git run the nodes at the same speed.
 
 ## Example workflows
 
-`integrations/comfyui/example_workflows/` holds forty-four workflows. The first ten put competing models (and, in the second
-one, backends) side by side on one input, so you can swap the `model` / `backend` dropdown or bypass a branch and
-compare: depth, backend comparison, background removal, prompted segmentation, detection, pose, 4x upscaling, frame
-interpolation, stereo and optical flow. The next four show line art / edges, inpainting (object removal from a click,
-and a fixed square), segmenting like a reference, and video matting from a first-frame click; the next five show
-structure from motion from a folder of photos, matching two images, volume segmentation with post-processing (clean,
-measure, one mesh per organ), a mesh from a few views and a video to a 3D scene (type your own path or folder in the
-first, third and last); the next two stitch a panorama and measure a clicked object, and stabilize a clip and take
-depth from two of its frames; w22 tracks and segments people in a clip, tracks their poses (OpenPose JSON) and blurs their faces; w23 localizes a photo in the structure-from-motion model, detects changes between two photos and curates a photo folder; w24 refocuses, relights and moves the camera through one photo and removes an object from a clip; w25 scans a photo of a page and decodes the codes in it; w26 calibrates a camera from chessboard photos, merges an exposure bracket and mosaics a flat wall; w27 tracks objects in a clip, retrieves similar images and makes Gaussian splats from the frames; w28 tracks a camera from RGB-D frames, calibrates hand-eye and runs a bundle adjustment (the last two read a file of ComfyUI's `input` folder); w29 turns one object photo into a mesh with TripoSR; w36 reads barcodes and QR codes in one label and in a long page; w37 scans a batch of page photos to text per page (the multi-page variant of w25); w38 gets stereo depth from a calibrated rig (a calibration file rectifies an unrectified pair) and from several uncalibrated photos, every pair both ways; w39 is temporally consistent depth for a clip (Video Depth Anything); w40 follows the object under one click through a clip (against segment-anything-2 by kijai); w41 compares surface normals (against the Metric3D normals of comfyui_controlnet_aux); w42 tracks points through a clip (against the CoTracker pack); w43 turns clothes parsing into an inpainting mask; w44 tags an image and gates it with an NSFW check (against the WD14 Tagger of pysssss). The other thirty-three use only fastforks and ComfyUI's own nodes. Copy the `fastforks-w*.json`
+`integrations/comfyui/example_workflows/` holds forty-four workflows, named `fastforks-<category>-<nn>_<name>.json` so the
+template browser (alphabetical) groups them by category; `vs` in a name marks a comparison against another pack or
+ComfyUI's own node. Where the name says `vs`, the workflow carries a branch of that pack next to ours.
+
+| Category | Workflows |
+|---|---|
+| `depth` | 01 depth vs controlnet_aux, 02 backend compare (three backends side by side), 03 video depth (Video Depth Anything), 04 normals vs controlnet_aux (Metric3D) |
+| `preprocess` | 01 ControlNet preprocessors (edges, depth, normals, pose from one photo), 02 edges and line art |
+| `segmentation` | 01 prompted vs SAM 2, 02 like a reference, 03 mask by words, 04 video click vs SAM 2 (kijai), 05 clothes parsing to inpaint mask, 06 volume organs (clean, measure, one mesh per organ) |
+| `background` | 01 removal vs RMBG, 02 video matte, 03 portrait blur |
+| `detection` | 01 detection, 02 anomaly inspection |
+| `pose` | 01 pose vs controlnet_aux (DWPose) |
+| `restoration` | 01 upscale vs ComfyUI's upscaler, 02 upscale with faces, 03 inpaint (object removal from a click), 04 photo effects (refocus, relight, parallax, remove video objects) |
+| `video` | 01 interpolation vs Frame-Interpolation, 02 people (track, poses as OpenPose JSON, blur faces), 03 point tracking |
+| `stereo-flow` | 01 stereo, 02 optical flow vs controlnet_aux (Unimatch), 03 stereo from calibration (a rig file, and uncalibrated photos) |
+| `ocr-documents` | 01 scan a page and decode codes, 02 scan a batch of pages, 03 find barcodes and QR codes |
+| `tagging` | 01 describe a photo (tags and caption), 02 tags and NSFW check vs WD14 Tagger |
+| `geometry-3d` | 01 structure from motion, 02 match a pair, 03 multi-view mesh, 04 video to 3D scene, 05 panorama and measure, 06 stabilize and depth from two photos, 07 localize, change detection and curate, 08 calibrate, merge and mosaic, 09 track, retrieve and splat, 10 camera geometry (RGB-D tracking, hand-eye, bundle adjustment), 11 image to 3D (TripoSR) |
+
+Old names (before 0.3.1) to new: w01 depth-01, w02 depth-02, w39 depth-03, w41 depth-04, w30 preprocess-01, w11
+preprocess-02, w04 segmentation-01, w13 -02, w33 -03, w40 -04, w43 -05, w17 -06, w03 background-01, w14 -02, w31 -03,
+w05 detection-01, w35 -02, w06 pose-01, w07 restoration-01, w32 -02, w12 -03, w24 -04, w08 video-01, w22 -02, w42 -03,
+w09 stereo-flow-01, w10 -02, w38 -03, w25 ocr-documents-01, w37 -02, w36 -03, w34 tagging-01, w44 -02, w15 geometry-3d-01,
+w16 -02, w20 -03, w21 -04, w18 -05, w19 -06, w23 -07, w26 -08, w27 -09, w28 -10, w29 -11.
+
+Each workflow ships with a thumbnail of the same name (`.jpg`) from a real run, and a note node that says what to
+change. Copy the `fastforks-*.json`
 files into `ComfyUI/user/default/workflows/` (or drag one into
 the UI; ComfyUI also lists them under the pack's templates). They load these images from ComfyUI's `input` folder;
 only `example.png` ships with ComfyUI, put your own files there under the other names: `scene.png` (a photo with
 people and objects: detection, pose), `small.png` (a small image to upscale), `clip0.png` .. `clip3.png` (consecutive
 frames of a video: interpolation, optical flow, segmenting like a reference, video matting, stabilizing, depth
 from two photos, multi-view mesh, tracking), `before.png` / `after.png` (one place from about the same spot at two times: change detection), `sfm_query.png` (a new photo of the structure-from-motion scene), `pano0.png` .. `pano2.png` (overlapping photos from one spot), `board0.png` .. `board3.png` (a printed chessboard in different poses), `bracket0.png` .. `bracket2.png` (an exposure bracket), `flat0.png` .. `flat2.png` (overlapping photos of a flat scene), `depth/` (one depth file per clip frame), `hand_eye.json` (robot and board poses), `problem.txt` (a BAL problem), `video_frames/`
-(a folder of video frames), `stereo_left.png` / `stereo_right.png` (a rectified stereo pair), `codes_single.png` / `codes_long.png` (a label and a long page with QR and EAN-13 codes), `page0.png` .. `page2.png` (photos of text pages), `rig_left0.png` .. `rig_left3.png` / `rig_right0.png` .. `rig_right3.png` with `rig_stereo.yaml` (an unrectified stereo rig and its OpenCV calibration file) and `sfm_photos/00000.png` .. `00002.png` (photos of one scene from different spots). The last six (w30 to w35) cover a ControlNet preprocessor set (edges, depth, normals, pose from one photo), portrait blur (background removal, then blur behind the subject), upscaling with face restoration, masks from words, describing a photo (tags and caption) and anomaly inspection; the first five load `example.png`, the last one `clip0.png` .. `clip3.png`. Four workflows read other files from `input`: `ct.nii.gz` (volume segmentation), `hand_eye.json` (hand-eye calibration), `problem.txt` (a bundle-adjustment problem in the BAL text format) and a `depth` folder with one depth map per frame (camera tracking). `tools/comfyui_run_workflows.py` stages all of them from the test data and runs every workflow through a real ComfyUI server. Start with w02 Backend Compare to try either pack with `example.png`
-and ComfyUI's built-in nodes. Eleven of the forty-four (w01, w03, w04, w06, w07, w08, w10, w40, w41, w42, w44) also carry branches with another
+(a folder of video frames), `stereo_left.png` / `stereo_right.png` (a rectified stereo pair), `codes_single.png` / `codes_long.png` (a label and a long page with QR and EAN-13 codes), `page0.png` .. `page2.png` (photos of text pages), `rig_left0.png` .. `rig_left3.png` / `rig_right0.png` .. `rig_right3.png` with `rig_stereo.yaml` (an unrectified stereo rig and its OpenCV calibration file) and `sfm_photos/00000.png` .. `00002.png` (photos of one scene from different spots). Four workflows read other files from `input`: `ct.nii.gz` (volume segmentation), `hand_eye.json` (hand-eye calibration), `problem.txt` (a bundle-adjustment problem in the BAL text format) and a `depth` folder with one depth map per frame (camera tracking). `tools/comfyui_run_workflows.py` stages all of them from the test data and runs every workflow through a real ComfyUI server. Start with depth-02 Backend Compare to try either pack with `example.png`
+and ComfyUI's built-in nodes. Ten of the forty-four (the `vs` ones) also carry branches with another
 pack's nodes for comparison (comfyui_controlnet_aux, ComfyUI-RMBG, ComfyUI-segment-anything-2,
 ComfyUI-Frame-Interpolation); without that pack ComfyUI marks those nodes as missing: delete them or install the
 pack. The upscaling one compares with ComfyUI's own upscale-model node, which needs a file in
@@ -338,17 +356,17 @@ have, so it loads everywhere. `make_workflows.py` regenerates them from a runnin
 
 Multi-view mesh, Video to 3D scene, Volume post-processing (all labels in one mesh) and Depth from two photos (the
 point cloud) write their file under `output/fastforks/` and also return it as `model_3d` (FILE_3D): wire it into
-ComfyUI's Preview 3D (Advanced), as w20 and w21 do, or Save 3D. The path strings also work in the older Preview 3D &
+ComfyUI's Preview 3D (Advanced), as multiview-mesh and video-scene do, or Save 3D. The path strings also work in the older Preview 3D &
 Animation node. Load 3D lists only the files in `input/3d`: copy a mesh there to load it in another workflow.
 
 The fourth entry of the `backend` dropdown, `mlx`, is Apple's MLX instead of MPS (Apple silicon only; with our Metal kernels where the family's port has them and they are faster). A model without an MLX port fails with a message; Structure from motion, Stitch panorama, Stabilize video, Measure objects, Depth from two photos, Track and segment objects, Track poses, Anonymize faces, Localize photos in an SfM model, Change detection, Curate image folder, Anomaly inspector, Refocus photo, Relight photo, Parallax clip from a photo, Remove video objects, Scan document, Merge photos, Mosaic flat scenes Register point clouds, Hand-eye calibration, Bundle adjustment and Track camera have no `mlx` entry (their matching, geometry, tracking or page fitting run in PyTorch). Every new input size compiles once on MLX, so its first call is slow; `auto` already picks MLX where it wins. With `dtype` on `auto`, `mlx` runs in the fastest mode and dtype measured on the Mac (often float16, goldens checked).
 
 ### Comparison branches from other ComfyUI packs
 
-Eleven example workflows (w01, w03, w04, w06, w07, w08, w10, w40, w41, w42, w44) also carry a branch from a popular third-party pack, so you can compare against what ComfyUI
+Ten example workflows (the ones with `vs` in the name) also carry a branch from a popular third-party pack, so you can compare against what ComfyUI
 users already have: `comfyui_controlnet_aux` (depth, DWPose/OpenPose), `ComfyUI-RMBG` (INSPYRENET, BEN2),
 `ComfyUI-segment-anything-2` (SAM 2), `ComfyUI-Frame-Interpolation` (RIFE 4.9, FILM; our RIFE is not faster than theirs on the same model, the FILM port is), the Unimatch flow
-preprocessor and Metric3D normals of `comfyui_controlnet_aux`, the CoTracker node of `comfyui_cotracker_node`, the WD14 Tagger of `ComfyUI-WD14-Tagger` (pysssss), and ComfyUI's built-in upscaler (`RealESRGAN_x4plus.pth` in
+preprocessor and Metric3D normals of `comfyui_controlnet_aux`, the WD14 Tagger of `ComfyUI-WD14-Tagger` (pysssss), and ComfyUI's built-in upscaler (`RealESRGAN_x4plus.pth` in
 `models/upscale_models`). Those branches need the pack installed (they show as red nodes otherwise) and download their
 weights on first run; the fastforks branches work without them. The SAM 2 loader is set to `cuda`: pick `mps` or
 `cpu` there on a Mac. The stereo example uses a Middlebury left/right pair, the other examples a crop of a

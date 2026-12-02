@@ -1,6 +1,6 @@
 {
  "last_node_id": 13,
- "last_link_id": 9,
+ "last_link_id": 11,
  "nodes": [
   {
    "id": 1,
@@ -20,7 +20,7 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "**Needs in ComfyUI's `input` folder:** `sfm_query.png`, `before.png`, `after.png`\n\nLocalize: the pose of a new photo of a scene (sfm_query.png) in the COLMAP model Structure from motion (w15) wrote to output/fastforks/sfm_00001; retrieval picks the model photos to match, the JSON holds the camera pose and inliers. Change detection: two photos of one place from about the same spot (before.png, after.png) are aligned and compared; the preview tints and boxes what changed. Curate: near-duplicates and outliers of the input/sfm_photos folder (lists only; no file is deleted)."
+    "**Needs in ComfyUI's `input` folder:** `page0.png` .. `page2.png`\n\nThe multi-page variant of the scan-document example: three photos of text pages (page0.png .. page2.png, on a table, turned and in perspective) are batched. Scan document finds each page, rectifies it, turns it upright and reads it: the pages come out as one image batch, the text as one string (pages separated by a blank line) and the JSON has one entry per page. Below: plain OCR on the same batch (no page finding) for text the page finder does not need to cut out; the quads show where each line was read. Switch on dewarp for curved pages."
    ]
   },
   {
@@ -56,100 +56,23 @@
    ],
    "properties": {},
    "widgets_values": [
-    "sfm_query.png",
+    "page0.png",
     "image"
    ]
   },
   {
    "id": 3,
-   "type": "FastforksLocalize",
-   "pos": [
-    540.0,
-    0.0
-   ],
-   "size": [
-    330,
-    380
-   ],
-   "flags": {},
-   "order": 3,
-   "mode": 0,
-   "inputs": [
-    {
-     "name": "images",
-     "type": "IMAGE",
-     "link": 1
-    }
-   ],
-   "outputs": [
-    {
-     "name": "poses",
-     "type": "STRING",
-     "links": [
-      2
-     ],
-     "slot_index": 0
-    }
-   ],
-   "properties": {},
-   "widgets_values": [
-    "fastforks/sfm_00001/sparse/0",
-    "sfm_photos",
-    "loma-b",
-    "megaloc",
-    "auto",
-    "auto",
-    10,
-    8.0,
-    0.0
-   ]
-  },
-  {
-   "id": 4,
-   "type": "PreviewAny",
-   "pos": [
-    950.0,
-    0.0
-   ],
-   "size": [
-    300,
-    200
-   ],
-   "flags": {},
-   "order": 4,
-   "mode": 0,
-   "inputs": [
-    {
-     "name": "source",
-     "type": "*",
-     "link": 2
-    }
-   ],
-   "outputs": [
-    {
-     "name": "STRING",
-     "type": "STRING",
-     "links": [],
-     "slot_index": 0
-    }
-   ],
-   "properties": {},
-   "title": "poses",
-   "widgets_values": []
-  },
-  {
-   "id": 5,
    "type": "LoadImage",
    "pos": [
     0.0,
-    460.0
+    380.0
    ],
    "size": [
     300,
     340
    ],
    "flags": {},
-   "order": 5,
+   "order": 3,
    "mode": 0,
    "inputs": [],
    "outputs": [
@@ -157,7 +80,7 @@
      "name": "IMAGE",
      "type": "IMAGE",
      "links": [
-      3
+      2
      ],
      "slot_index": 0
     },
@@ -170,23 +93,23 @@
    ],
    "properties": {},
    "widgets_values": [
-    "before.png",
+    "page1.png",
     "image"
    ]
   },
   {
-   "id": 6,
+   "id": 4,
    "type": "LoadImage",
    "pos": [
     0.0,
-    840.0
+    760.0
    ],
    "size": [
     300,
     340
    ],
    "flags": {},
-   "order": 6,
+   "order": 4,
    "mode": 0,
    "inputs": [],
    "outputs": [
@@ -207,16 +130,95 @@
    ],
    "properties": {},
    "widgets_values": [
-    "after.png",
+    "page2.png",
     "image"
    ]
   },
   {
-   "id": 7,
-   "type": "FastforksChangeDetection",
+   "id": 5,
+   "type": "ImageBatch",
    "pos": [
-    540.0,
-    460.0
+    380.0,
+    0.0
+   ],
+   "size": [
+    200,
+    50
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "image1",
+     "type": "IMAGE",
+     "link": 1
+    },
+    {
+     "name": "image2",
+     "type": "IMAGE",
+     "link": 2
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      3
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {},
+   "widgets_values": []
+  },
+  {
+   "id": 6,
+   "type": "ImageBatch",
+   "pos": [
+    660.0,
+    120.0
+   ],
+   "size": [
+    200,
+    50
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "image1",
+     "type": "IMAGE",
+     "link": 3
+    },
+    {
+     "name": "image2",
+     "type": "IMAGE",
+     "link": 4
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      5,
+      9
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {},
+   "widgets_values": []
+  },
+  {
+   "id": 7,
+   "type": "FastforksScanDocument",
+   "pos": [
+    1100.0,
+    0.0
    ],
    "size": [
     330,
@@ -227,72 +229,55 @@
    "mode": 0,
    "inputs": [
     {
-     "name": "before",
+     "name": "image",
      "type": "IMAGE",
-     "link": 3
-    },
-    {
-     "name": "after",
-     "type": "IMAGE",
-     "link": 4
+     "link": 5
     }
    ],
    "outputs": [
     {
-     "name": "mask",
-     "type": "MASK",
+     "name": "page",
+     "type": "IMAGE",
      "links": [
       6
      ],
      "slot_index": 0
     },
     {
-     "name": "score",
-     "type": "MASK",
-     "links": [],
+     "name": "text",
+     "type": "STRING",
+     "links": [
+      7
+     ],
      "slot_index": 1
     },
     {
-     "name": "preview",
-     "type": "IMAGE",
-     "links": [
-      5
-     ],
-     "slot_index": 2
-    },
-    {
-     "name": "aligned",
-     "type": "IMAGE",
-     "links": [],
-     "slot_index": 3
-    },
-    {
-     "name": "changes",
+     "name": "scan",
      "type": "STRING",
      "links": [
       8
      ],
-     "slot_index": 4
+     "slot_index": 2
     }
    ],
    "properties": {},
    "widgets_values": [
-    "homography",
-    "aliked-lightglue",
-    "dinov2-vits14",
+    "ppocrv5-mobile",
     "auto",
     "auto",
-    0.0,
-    0.001,
-    1024
+    true,
+    false,
+    true,
+    "none",
+    false
    ]
   },
   {
    "id": 8,
    "type": "PreviewImage",
    "pos": [
-    950.0,
-    460.0
+    1510.0,
+    0.0
    ],
    "size": [
     300,
@@ -305,7 +290,7 @@
     {
      "name": "images",
      "type": "IMAGE",
-     "link": 5
+     "link": 6
     }
    ],
    "outputs": [
@@ -321,83 +306,50 @@
   },
   {
    "id": 9,
-   "type": "MaskToImage",
+   "type": "PreviewAny",
    "pos": [
-    950.0,
-    1040.0
+    1510.0,
+    340.0
    ],
    "size": [
-    200,
-    30
+    400,
+    400
    ],
    "flags": {},
    "order": 9,
    "mode": 0,
    "inputs": [
     {
-     "name": "mask",
-     "type": "MASK",
-     "link": 6
-    }
-   ],
-   "outputs": [
-    {
-     "name": "IMAGE",
-     "type": "IMAGE",
-     "links": [
-      7
-     ],
-     "slot_index": 0
-    }
-   ],
-   "properties": {},
-   "widgets_values": []
-  },
-  {
-   "id": 10,
-   "type": "PreviewImage",
-   "pos": [
-    1330.0,
-    800.0
-   ],
-   "size": [
-    300,
-    300
-   ],
-   "flags": {},
-   "order": 10,
-   "mode": 0,
-   "inputs": [
-    {
-     "name": "images",
-     "type": "IMAGE",
+     "name": "source",
+     "type": "*",
      "link": 7
     }
    ],
    "outputs": [
     {
-     "name": "images",
-     "type": "IMAGE",
+     "name": "STRING",
+     "type": "STRING",
      "links": [],
      "slot_index": 0
     }
    ],
    "properties": {},
+   "title": "all pages: text",
    "widgets_values": []
   },
   {
-   "id": 11,
+   "id": 10,
    "type": "PreviewAny",
    "pos": [
-    950.0,
-    800.0
+    1510.0,
+    780.0
    ],
    "size": [
-    300,
-    200
+    400,
+    300
    ],
    "flags": {},
-   "order": 11,
+   "order": 10,
    "mode": 0,
    "inputs": [
     {
@@ -415,63 +367,104 @@
     }
    ],
    "properties": {},
-   "title": "changes",
+   "title": "scan (per page)",
    "widgets_values": []
   },
   {
-   "id": 12,
-   "type": "FastforksCurate",
+   "id": 11,
+   "type": "FastforksOCR",
    "pos": [
-    540.0,
-    1320.0
+    1100.0,
+    800.0
    ],
    "size": [
     330,
-    330
+    230
    ],
    "flags": {},
-   "order": 12,
+   "order": 11,
    "mode": 0,
-   "inputs": [],
+   "inputs": [
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "link": 9
+    }
+   ],
    "outputs": [
     {
-     "name": "report",
+     "name": "text",
      "type": "STRING",
      "links": [
-      9
+      11
      ],
      "slot_index": 0
     },
     {
-     "name": "folder",
+     "name": "lines",
      "type": "STRING",
      "links": [],
      "slot_index": 1
+    },
+    {
+     "name": "preview",
+     "type": "IMAGE",
+     "links": [
+      10
+     ],
+     "slot_index": 2
     }
    ],
    "properties": {},
    "widgets_values": [
-    "dinov2-vits14",
+    "ppocrv5-mobile",
     "auto",
     "auto",
-    "sfm_photos",
-    0.985,
-    10,
-    3.0,
-    false,
-    "fastforks/curation"
+    2
    ]
+  },
+  {
+   "id": 12,
+   "type": "PreviewImage",
+   "pos": [
+    1510.0,
+    1120.0
+   ],
+   "size": [
+    300,
+    300
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 10
+    }
+   ],
+   "outputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
+   "properties": {},
+   "widgets_values": []
   },
   {
    "id": 13,
    "type": "PreviewAny",
    "pos": [
-    950.0,
-    1320.0
+    1510.0,
+    1460.0
    ],
    "size": [
-    300,
-    200
+    400,
+    300
    ],
    "flags": {},
    "order": 13,
@@ -480,7 +473,7 @@
     {
      "name": "source",
      "type": "*",
-     "link": 9
+     "link": 11
     }
    ],
    "outputs": [
@@ -492,7 +485,7 @@
     }
    ],
    "properties": {},
-   "title": "report",
+   "title": "text (no page finding)",
    "widgets_values": []
   }
  ],
@@ -501,7 +494,7 @@
    1,
    2,
    0,
-   3,
+   5,
    0,
    "IMAGE"
   ],
@@ -509,31 +502,31 @@
    2,
    3,
    0,
-   4,
-   0,
-   "*"
+   5,
+   1,
+   "IMAGE"
   ],
   [
    3,
    5,
    0,
-   7,
+   6,
    0,
    "IMAGE"
   ],
   [
    4,
-   6,
+   4,
    0,
-   7,
+   6,
    1,
    "IMAGE"
   ],
   [
    5,
+   6,
+   0,
    7,
-   2,
-   8,
    0,
    "IMAGE"
   ],
@@ -541,29 +534,45 @@
    6,
    7,
    0,
-   9,
-   0,
-   "MASK"
-  ],
-  [
-   7,
-   9,
-   0,
-   10,
+   8,
    0,
    "IMAGE"
   ],
   [
+   7,
+   7,
+   1,
+   9,
+   0,
+   "*"
+  ],
+  [
    8,
    7,
-   4,
-   11,
+   2,
+   10,
    0,
    "*"
   ],
   [
    9,
+   6,
+   0,
+   11,
+   0,
+   "IMAGE"
+  ],
+  [
+   10,
+   11,
+   2,
    12,
+   0,
+   "IMAGE"
+  ],
+  [
+   11,
+   11,
    0,
    13,
    0,
@@ -577,8 +586,8 @@
    "bounding": [
     -30.0,
     -90.0,
-    360.0,
-    1300.0
+    920.0,
+    1220.0
    ],
    "color": "#88A",
    "font_size": 24,
@@ -588,10 +597,10 @@
    "id": 2,
    "title": "fastforks",
    "bounding": [
-    510.0,
+    1070.0,
     -90.0,
-    1150.0,
-    1770.0
+    870.0,
+    1880.0
    ],
    "color": "#3f789e",
    "font_size": 24,

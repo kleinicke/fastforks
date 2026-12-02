@@ -15,6 +15,7 @@ every output node that then lacks a required input. Run it under the GPU lock of
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import shutil
@@ -22,6 +23,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -459,8 +461,12 @@ def run_one(port: int, prompt: Json, timeout: float) -> Json:
         if pid in hist:
             h = hist[pid]
             st = h.get("status", {})
+            shots = [  # the image outputs (files in ComfyUI's output / temp folder), in node order
+                im for v in h.get("outputs", {}).values() for im in v.get("images", []) if isinstance(im, dict)
+            ]
             out = {
                 "seconds": round(time.time() - t0, 1),
+                "images": shots,
                 "outputs": {
                     k: {kk: len(vv) if isinstance(vv, list) else vv for kk, vv in v.items()}
                     for k, v in h.get("outputs", {}).items()
@@ -478,6 +484,20 @@ def run_one(port: int, prompt: Json, timeout: float) -> Json:
         time.sleep(1)
     _post(f"http://127.0.0.1:{port}/interrupt", {})
     return {"status": "timeout", "seconds": round(time.time() - t0, 1)}
+
+
+def save_thumb(port: int, shot: Json, path: Path, *, width: int = 512, max_bytes: int = 60_000) -> None:
+    """Fetch one output image from the server and save it as a JPEG of `width` px under `max_bytes`."""
+    q = urllib.parse.urlencode({k: shot.get(k, "") for k in ("filename", "subfolder", "type")})
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/view?{q}", timeout=60) as r:
+        im = Image.open(io.BytesIO(r.read())).convert("RGB")
+    im = im.resize((width, max(1, round(im.height * width / im.width))), Image.Resampling.LANCZOS)
+    for quality in (85, 75, 65, 55, 45, 35):
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=quality, optimize=True)
+        if buf.tell() <= max_bytes:
+            break
+    path.write_bytes(buf.getvalue())
 
 
 def main() -> int:  # noqa: PLR0915
@@ -506,6 +526,7 @@ def main() -> int:  # noqa: PLR0915
     r.add_argument("--only", nargs="*", default=[], help="substrings of workflow file names")
     r.add_argument("--timeout", type=float, default=1500)
     r.add_argument("--port", type=int, default=8199)
+    r.add_argument("--thumbs", type=Path, help="save a 512 px JPEG of each workflow's last image output here")
     r.add_argument("--extra", nargs="*", default=[], help="more ComfyUI arguments, e.g. --lowvram")
     a = ap.parse_args()
     if a.cmd == "stage":
@@ -542,6 +563,9 @@ def main() -> int:  # noqa: PLR0915
                 row.get("error", "")[:200],
                 flush=True,
             )
+            if a.thumbs and row.get("images"):
+                a.thumbs.mkdir(parents=True, exist_ok=True)
+                save_thumb(a.port, row["images"][-1], a.thumbs / f"{f.stem}.jpg")
             with a.results.open("a", encoding="utf-8", newline="") as fh:
                 fh.write(json.dumps(row) + "\n")
     finally:

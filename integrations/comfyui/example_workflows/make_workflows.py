@@ -327,6 +327,55 @@ def shootout(  # noqa: PLR0913 - layout knobs of the one helper all shoot-outs s
         preview(g, n, 740, y, slot=out_slot, mask=mask_out)
 
 
+# file name stems: category-first, so ComfyUI's alphabetical template list groups related workflows; the builder
+# functions keep their old wNN prefix (the numbers of earlier releases)
+NAMES = {
+    "w01": "depth-01_depth_vs_controlnet_aux",
+    "w02": "depth-02_backend_compare",
+    "w39": "depth-03_video_depth",
+    "w41": "depth-04_normals_vs_controlnet_aux",
+    "w30": "preprocess-01_controlnet_preprocessors",
+    "w11": "preprocess-02_edges_line_art",
+    "w04": "segmentation-01_prompted_vs_sam2",
+    "w13": "segmentation-02_like_a_reference",
+    "w33": "segmentation-03_mask_by_words",
+    "w40": "segmentation-04_video_click_vs_sam2",
+    "w43": "segmentation-05_clothes_to_inpaint_mask",
+    "w17": "segmentation-06_volume_organs",
+    "w03": "background-01_removal_vs_rmbg",
+    "w14": "background-02_video_matte",
+    "w31": "background-03_portrait_blur",
+    "w05": "detection-01_detection",
+    "w35": "detection-02_anomaly_inspection",
+    "w06": "pose-01_pose_vs_controlnet_aux",
+    "w07": "restoration-01_upscale_vs_comfyui",
+    "w32": "restoration-02_upscale_faces",
+    "w12": "restoration-03_inpaint_object_removal",
+    "w24": "restoration-04_photo_effects_remove",
+    "w08": "video-01_interpolation_vs_frame_interpolation",
+    "w22": "video-02_people",
+    "w42": "video-03_point_tracking",
+    "w09": "stereo-flow-01_stereo",
+    "w10": "stereo-flow-02_optical_flow_vs_controlnet_aux",
+    "w38": "stereo-flow-03_stereo_from_calibration",
+    "w25": "ocr-documents-01_scan_document_codes",
+    "w37": "ocr-documents-02_scan_pages_batch",
+    "w36": "ocr-documents-03_find_codes",
+    "w34": "tagging-01_describe_photo",
+    "w44": "tagging-02_tags_and_nsfw_vs_wd14",
+    "w15": "geometry-3d-01_structure_from_motion",
+    "w16": "geometry-3d-02_match_pair",
+    "w20": "geometry-3d-03_multiview_mesh",
+    "w21": "geometry-3d-04_video_scene",
+    "w18": "geometry-3d-05_panorama_measure",
+    "w19": "geometry-3d-06_stabilize_two_photos",
+    "w23": "geometry-3d-07_localize_changes_curate",
+    "w26": "geometry-3d-08_calibrate_merge_mosaic",
+    "w27": "geometry-3d-09_track_retrieve_splat",
+    "w28": "geometry-3d-10_camera_geometry",
+    "w29": "geometry-3d-11_image_to_3d",
+}
+
 WORKFLOWS: dict[str, FunctionType] = {}
 
 
@@ -359,7 +408,7 @@ def other(  # noqa: PLR0913, PLR0917 - position, title, input wiring and widget 
 
 def wf(fn: FunctionType) -> FunctionType:
     """Register a workflow builder under its function name."""
-    WORKFLOWS[fn.__name__] = fn
+    WORKFLOWS[NAMES[fn.__name__[:3]]] = fn
     return fn
 
 
@@ -1052,7 +1101,8 @@ def w23_localize_changes_curate() -> WF:
     note(
         g,
         "Localize: the pose of a new photo of a scene (sfm_query.png) in the COLMAP model Structure from motion "
-        "(w15) wrote to output/fastforks/sfm_00001; retrieval picks the model photos to match, the JSON holds the "
+        "(the structure-from-motion example) wrote to output/fastforks/sfm_00001; retrieval picks the model photos to "
+        "match, the JSON holds the "
         "camera pose and inliers. Change detection: two photos of one place from about the same spot "
         "(before.png, after.png) are aligned and compared; the preview tints and boxes what changed. Curate: "
         "near-duplicates and outliers of the input/sfm_photos folder (lists only; no file is deleted).",
@@ -1422,7 +1472,8 @@ def w37_scan_pages_batch() -> WF:
     g = WF()
     note(
         g,
-        "The multi-page variant of w25: three photos of text pages (page0.png .. page2.png, on a table, turned and in "
+        "The multi-page variant of the scan-document example: three photos of text pages (page0.png .. page2.png, "
+        "on a table, turned and in "
         "perspective) are batched. Scan document finds each page, rectifies it, turns it upright and reads it: the "
         "pages come out as one image batch, the text as one string (pages separated by a blank line) and the JSON "
         "has one entry per page. Below: plain OCR on the same batch (no page finding) for text the page finder "
@@ -1639,11 +1690,7 @@ def w42_point_tracking(*, commercial: bool = False) -> WF:
         "is followed through the clip (clip0.png .. clip3.png). The preview draws the trails, tracks is the "
         "text of all positions. AllTracker and TAPIR in fastforks"
     )
-    text += (
-        "."
-        if commercial
-        else ", CoTracker3 (non-commercial) in fastforks and in the CoTracker pack (measured about 1.5x faster)."
-    )
+    text += "." if commercial else ", CoTracker3 (non-commercial; measured about 1.5x faster than the CoTracker pack)."
     note(g, text)
     clip = clip_batch(g)
     models = ["alltracker-tiny", "bootstapir"]
@@ -1662,20 +1709,6 @@ def w42_point_tracking(*, commercial: bool = False) -> WF:
             grid_size=10,
         )
         preview(g, n, 960, y)
-    if not commercial:
-        other(
-            g,
-            "CoTrackerNode",
-            1330,
-            0,
-            "CoTracker pack: CoTracker",
-            (clip, 0),
-            link="images",
-            out=1,
-            tracking_points="",
-            grid_size=10,
-            max_num_of_points=100,
-        )
     return g
 
 
@@ -1768,10 +1801,10 @@ def main() -> None:
         out = Path(__file__).parent.parent / "example_workflows_commercial"
         out.mkdir(exist_ok=True)
         for fn in (w11_edges, w41_normals, w42_point_tracking):
-            fn(commercial=True).save(out / f"fastforks-{fn.__name__}.json")
+            fn(commercial=True).save(out / f"fastforks-{NAMES[fn.__name__[:3]]}.json")
     only = [x for x in os.environ.get("WORKFLOWS_ONLY", "").split(",") if x]  # e.g. w30,w31: without other packs' nodes
     for name, fn in WORKFLOWS.items():
-        if only and not any(name.startswith(x) for x in only):
+        if only and fn.__name__[:3] not in only:
             continue
         for o in outs:
             o.mkdir(parents=True, exist_ok=True)
