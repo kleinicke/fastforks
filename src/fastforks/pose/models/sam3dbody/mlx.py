@@ -120,7 +120,8 @@ class MlxPortable(MeshRunner):
             return {k: mx.array(np.ascontiguousarray(v.numpy())) for k, v in sd.items() if k.startswith(_MHR)}
 
         body_model = converted(ctx, MHR_LAYOUT, build, weights=1)
-        mhr = host.MHR({k: np.array(v) for k, v in body_model.items()})
+        # views of the MLX buffers (unified memory), not copies: the pose correctives alone are 660 MB
+        mhr = host.MHR({k: np.asarray(v) for k, v in body_model.items()})
         self.backbone = mlx_net.Backbone(arrays, ctx.dtype)
         self.decoders = mlx_net.Decoders(arrays)
         heads = {}
