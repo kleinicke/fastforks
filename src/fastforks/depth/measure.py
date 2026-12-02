@@ -139,19 +139,19 @@ def measure(  # noqa: PLR0913 - the source, the object and the options
     if support is not None and not isinstance(support, Plane):
         msg = f"plane must be 'auto', None or a Plane, got {support!r}"
         raise InputError(msg)
-    p = points[obj].double()
-    patch = _patches(points, obj)
+    p = points[obj].cpu().double()  # float64 maths on the CPU (MPS has no float64)
+    patch = _patches(points.cpu(), obj.cpu())
     if support is None:
         box = oriented_box(p)
         length, width, height, volume = float(box.size[0]), float(box.size[1]), None, None
     else:
-        box = oriented_box(p, up=support.normal)
+        box = oriented_box(p, up=support.normal.cpu())
         length, width = sorted((float(box.size[0]), float(box.size[1])), reverse=True)
-        above = support.distance(p.float()).double().clamp_min(0)
+        above = support.distance(p.float()).cpu().double().clamp_min(0)
         height = float(above.max())
         # signed footprint: a patch facing the camera points along -patch; noise on the side walls cancels, and a
         # visible underside takes away the air below it
-        volume = max(0.0, float((above * -(patch @ support.normal.double())).sum()))
+        volume = max(0.0, float((above * -(patch @ support.normal.cpu().double())).sum()))
     return Measurement(
         points,
         obj,
@@ -255,7 +255,7 @@ def _stereo_points(view: object) -> tuple[torch.Tensor, torch.Tensor]:
         torch.arange(z.shape[0], dtype=torch.float64), torch.arange(z.shape[1], dtype=torch.float64), indexing="ij"
     )
     rays, ok = cam.unproject(torch.stack((xs, ys), -1))
-    pts = (rays * (z.double().cpu() / rays[..., 2])[..., None]).float().to(z.device)
+    pts = (rays * (z.cpu().double() / rays[..., 2])[..., None]).float().to(z.device)
     return pts, ok.to(z.device) & pts.isfinite().all(-1)
 
 
@@ -311,7 +311,7 @@ def _patches(points: torch.Tensor, obj: torch.Tensor) -> torch.Tensor:
     Differences to object neighbours only (no jump to the background); the mean of the two sides where both exist.
     Pixels without an object neighbour along an axis get the mean patch of the others.
     """
-    p = points.double()
+    p = points.cpu().double()
 
     def derivative(dim: int) -> tuple[torch.Tensor, torch.Tensor]:
         fwd = torch.zeros_like(p)
@@ -348,6 +348,6 @@ def _distances(points: torch.Tensor, valid: torch.Tensor, between: object) -> to
     x, y = idx[..., 0], idx[..., 1]
     inside = (x >= 0) & (x < w) & (y >= 0) & (y < h)
     x, y = x.clamp(0, w - 1), y.clamp(0, h - 1)
-    p = points[y, x].double()
-    ok = (inside & valid[y, x]).all(1)
+    p = points[y, x].cpu().double()
+    ok = (inside & valid[y, x]).all(1).cpu()
     return (p[:, 0] - p[:, 1]).norm(dim=-1).where(ok, torch.nan).float()

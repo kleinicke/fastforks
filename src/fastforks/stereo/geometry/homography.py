@@ -54,7 +54,7 @@ def rectify_uncalibrated(
     Raises:
         InputError: The epipole is near the image (forward motion) or the warp would distort too much.
     """
-    f = np.asarray(fundamental.double().cpu(), dtype=np.float64)
+    f = np.asarray(fundamental.cpu().double(), dtype=np.float64)
     x1 = _homogeneous(points1)
     x2 = _homogeneous(points2)
     h, w = size
@@ -145,7 +145,7 @@ def _second_centre(f: np.ndarray, x1: np.ndarray, x2: np.ndarray, size: tuple[in
 
 
 def _homogeneous(p: torch.Tensor) -> np.ndarray:
-    x = np.asarray(p.double().cpu(), dtype=np.float64)
+    x = np.asarray(p.cpu().double(), dtype=np.float64)
     if x.ndim != 2 or x.shape[1] != 2 or len(x) < 8:  # noqa: PLR2004
         msg = f"need [N, 2] matches with N >= 8, got {x.shape}"
         raise InputError(msg)
@@ -160,17 +160,17 @@ def _apply(m: np.ndarray, x: np.ndarray) -> np.ndarray:
 def grid_of(m: torch.Tensor, out: tuple[int, int], src: tuple[int, int], device: torch.device) -> torch.Tensor:
     """`[B, h, w, 2]` `grid_sample` grid of the source pixel `m @ p` of every output pixel `p`, `m` `[B, 3, 3]`."""
     h, w = out
-    ys, xs = torch.meshgrid(
-        torch.arange(h, device=device, dtype=torch.float64),
-        torch.arange(w, device=device, dtype=torch.float64),
+    ys, xs = torch.meshgrid(  # float64 on the CPU (MPS has no float64)
+        torch.arange(h, dtype=torch.float64),
+        torch.arange(w, dtype=torch.float64),
         indexing="ij",
     )
     pts = torch.stack((xs, ys, torch.ones_like(xs)), -1).reshape(1, -1, 3)
-    m = m.to(device, torch.float64).reshape(-1, 3, 3)
+    m = m.cpu().to(torch.float64).reshape(-1, 3, 3)
     q = pts @ m.transpose(1, 2)
     xy = q[..., :2] / q[..., 2:]
-    norm = torch.tensor([src[1], src[0]], device=device, dtype=torch.float64)
-    return ((xy + 0.5) / norm * 2 - 1).float().reshape(-1, h, w, 2)
+    norm = torch.tensor([src[1], src[0]], dtype=torch.float64)
+    return ((xy + 0.5) / norm * 2 - 1).float().reshape(-1, h, w, 2).to(device)
 
 
 def warp_homography(image: torch.Tensor, homography: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
@@ -195,7 +195,7 @@ def warp_homography(image: torch.Tensor, homography: torch.Tensor, size: tuple[i
     if x.dim() != 4 or hom.shape[0] not in (1, x.shape[0]) or (not batched and hom.shape[0] != 1):  # noqa: PLR2004
         msg = f"need an image [C, H, W] / [B, C, H, W] and homographies [3, 3] / [B, 3, 3], got {tuple(image.shape)}"
         raise InputError(msg)
-    grid = grid_of(torch.linalg.inv(hom.double()), size, tuple(x.shape[-2:]), x.device)  # ty: ignore[invalid-argument-type]
+    grid = grid_of(torch.linalg.inv(hom.cpu().double()), size, tuple(x.shape[-2:]), x.device)  # ty: ignore[invalid-argument-type]
     grid = grid.expand(x.shape[0], -1, -1, -1)
     out = tf.grid_sample(x.float(), grid, mode="bilinear", padding_mode="zeros", align_corners=False)
     out = keep_range(out, x.float()).to(x.dtype)

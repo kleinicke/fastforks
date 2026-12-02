@@ -185,8 +185,8 @@ def _check_matches(v: VerifiedMatches) -> None:
 
 def _rig(v: VerifiedMatches, cams: list[Camera], baseline: float) -> tuple[StereoRig, bool]:
     """The rig of the relative pose (second photo's centre on +x), and whether the photos had to be swapped."""
-    rot = v.geometry.R.double().cpu().numpy()  # ty: ignore[unresolved-attribute]
-    t = v.geometry.t.double().cpu().numpy() * baseline  # ty: ignore[unresolved-attribute]
+    rot = v.geometry.R.cpu().double().numpy()  # ty: ignore[unresolved-attribute]
+    t = v.geometry.t.cpu().double().numpy() * baseline  # ty: ignore[unresolved-attribute]
     centre = -rot.T @ t  # the second camera's centre in the first camera's frame
     if abs(centre[0]) < max(abs(centre[1]), abs(centre[2])):
         d = centre / np.linalg.norm(centre)
@@ -223,7 +223,7 @@ def _uncalibrated(net: StereoModel, a: torch.Tensor, b: torch.Tensor, v: Verifie
 
 def _sample(rectified: torch.Tensor, homography: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
     """Read an `[h, w]` rectified map at `homography @ x` for every pixel `x` of the `size` photo (NaN outside)."""
-    grid = grid_of(homography.double(), size, tuple(rectified.shape[-2:]), rectified.device)  # ty: ignore[invalid-argument-type]
+    grid = grid_of(homography.cpu().double(), size, tuple(rectified.shape[-2:]), rectified.device)  # ty: ignore[invalid-argument-type]
     m = rectified.float()[None, None]
     out = tf.grid_sample(m, grid, mode="bilinear", padding_mode="zeros", align_corners=False)[0, 0]
     inside = (grid[0].abs() <= 1).all(-1)

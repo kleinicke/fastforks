@@ -207,7 +207,7 @@ def _grid(  # noqa: PLR0913, PLR0917
             raise InputError(msg)
         lo, hi = b[0], b[1]
     else:
-        pts = unproject(d, k, c2w)[valid].double()
+        pts = unproject(d, k, c2w)[valid].cpu().double()  # float64 on the CPU (MPS has no float64)
         if len(pts) > 2**20:  # quantiles of a fixed sample
             gen = torch.Generator(pts.device).manual_seed(0)
             pts = pts[torch.randperm(len(pts), generator=gen, device=pts.device)[: 2**20]]
