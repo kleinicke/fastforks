@@ -830,6 +830,11 @@ def test_readme_model_lists_match_the_registry(pack: Any) -> None:
             "- **Volume post-processing**: no model (it cleans, measures and meshes a label file)",
             "- **Scan codes**: no model (it decodes barcodes and 2D codes with tapirscan)",
             "- **Calibrate camera from a chessboard**: no model (it finds the board corners and solves the camera)",
+            "- **Filter blurry photos**: no model (it scores the photos with the variance of the Laplacian)",
+            (
+                "- **Prepare Gaussian splatting dataset**: no model "
+                "(it undistorts the photos and writes the COLMAP and nerfstudio files)"
+            ),
         ]
         assert "- **Structure from motion**, `matcher`:" in text
         assert "- **Structure from motion**, `retrieval`:" in text

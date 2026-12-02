@@ -374,6 +374,7 @@ NAMES = {
     "w27": "geometry-3d-09_track_retrieve_splat",
     "w28": "geometry-3d-10_camera_geometry",
     "w29": "geometry-3d-11_image_to_3d",
+    "w45": "geometry-3d-12_prepare_gaussian_splatting",
 }
 
 WORKFLOWS: dict[str, FunctionType] = {}
@@ -1790,6 +1791,29 @@ def w44_tag_and_gate() -> WF:
         exclude_tags="",
     )
     g.add("PreviewAny", 740, 700, size=(420, 200), source=(t, 0), title="tags (pysssss)")
+    return g
+
+
+@wf
+def w45_prepare_gaussian_splatting() -> WF:
+    """Example 45: photos to a Gaussian-splat training dataset."""
+    g = WF()
+    note(
+        g,
+        "Photos to a Gaussian-splat training set: the blur filter keeps the sharpest 80 % of the photos of "
+        "input/sfm_photos, structure from motion finds the cameras and a sparse cloud, and the dataset node writes "
+        "undistorted images (images/, images_2, images_4, images_8), a COLMAP model (sparse/0) and a nerfstudio "
+        "transforms.json under output/fastforks/splat_data_00001. Train with `ns-train splatfacto --data <folder>` "
+        "(nerfstudio) or gsplat's `simple_trainer.py default --data_dir <folder> --data_factor 2` (a free Colab "
+        "GPU is enough), or open the folder in any 3DGS trainer. A batch job of minutes; 30 to 200 photos of one "
+        "scene work best.",
+    )
+    sharp = g.add("FastforksSharpFilter", 0, 0, size=(330, 230), images_folder="sfm_photos")
+    sfm = g.add("FastforksSfM", 380, 0, size=(400, 420), images_folder=(sharp, 0), filename_prefix="fastforks/sfm")
+    ds = g.add("FastforksGaussianSplatDataset", 840, 0, size=(330, 230), model_path=(sfm, 0), images_folder=(sharp, 0))
+    g.add("PreviewAny", 1230, 0, size=(300, 120), source=(ds, 0), title="dataset folder")
+    g.add("PreviewAny", 1230, 160, size=(300, 160), source=(ds, 1), title="dataset statistics")
+    g.add("PreviewAny", 840, 300, size=(300, 200), source=(sharp, 1), title="blur scores")
     return g
 
 

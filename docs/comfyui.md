@@ -97,6 +97,8 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Depth from two photos | stereo model (RAFT-Stereo SceneFlow, ...) and matcher dropdowns: `first`, `second` IMAGE (one photo each, taken a step apart, no rig), `focal_px` (0 = uncalibrated), `baseline`, `save_ply` | IMAGE (depth of the first photo, near = white), STRING (JSON cameras), STRING (`.ply` path under `output/`, or empty), FILE_3D (`model_3d`, the same point cloud) |
 | Volume click segmentation | nnInteractive (non-commercial weights): path of a `.nii` / `.nii.gz` file or a DICOM series folder, `points` (object voxels `z,y,x; z,y,x`), optional `negative_points` (background), preview slice | STRING (mask NIfTI path, 0 / 1 on the input's grid), IMAGE (one slice with the mask); needs `nibabel` |
 | Volume post-processing | no model: path of a NIfTI label file (e.g. Volume segmentation's `labels_path`), `min_ml` (islands below it become background), `largest`, `fill_holes`, meshes `none` / `stl` / `ply` / `obj` / `glb` with `smooth`; optional `label_names` (JSON) and `volume_path` (mean intensity, preview background) | STRING (cleaned labels NIfTI path, or the input path if nothing is cleaned), STRING (JSON statistics), STRING (mesh folder under `output/`, one file per label in scanner RAS mm), IMAGE (one labelled slice), FILE_3D (`model_3d`: all labels in one mesh next to the folder, coloured as in the preview); needs `nibabel` |
+| Filter blurry photos | no model: `images_folder`, `keep_fraction` (best share kept), `min_score` (variance of the Laplacian) | STRING (`sharp_folder`: a new output folder with the kept photos), STRING (`scores`) |
+| Prepare Gaussian splatting dataset | no model: `model_path` (from Structure from motion), `images_folder` (the photos it read), `downscale` (`2,4,8`) | STRING (`dataset_folder`), STRING (`stats`) |
 | Gaussian splats from photos | AnySplat (models that predict Gaussians from images alone): IMAGE batch (views of one scene), `reference_view`, `filename_prefix` | STRING (3DGS `.ply` under `output/`), IMAGE (depth, one scale for all views), FILE_3D (`model_3d`, the splat file for 3D viewer nodes) |
 | Image to 3D mesh (TripoSR) | TripoSR (image-to-3D models): one IMAGE (a single object), optional MASK of the object (or an RGBA image; the object is cut out and centred on grey), `resolution` (marching cubes grid, default 256), `size` (0 = keep the model's own scale; else the longest side in `unit` `m` / `mm`), format `glb` (turned to y up), `ply`, `obj` or `stl`, `filename_prefix` | STRING (mesh path under `output/`), FILE_3D (`model_3d`, for 3D viewer nodes) |
 | Multi-view mesh | VGGT, MapAnything, LingBot-Map, ... (models that return depth and cameras): IMAGE batch (views of one scene), `reference_view`, fusion `voxel_size` (0: auto), `min_agree`, `tolerance`, `min_weight`, `remove_islands`, `smooth`, format `glb` (turned to y up), `ply`, `obj` or `stl` | IMAGE (depth, one scale for all views), STRING (JSON cameras), STRING (mesh path under `output/`), FILE_3D (the mesh, for ComfyUI's Preview 3D (Advanced) and Save 3D) |
@@ -190,6 +192,8 @@ STRING outputs with data are JSON. Coordinates are pixels of the input image, `x
 | Measure objects | `measurements` | per image `{length, width, height, area, volume, camera_distance, distances}` in metres, m² and m³: `length` / `width` along the support plane, `height` above it, `volume` down to it (`null` without a mask, or without a plane for `height` / `volume`); `distances` one per `between` pair (`null` where a point has no depth) |
 | Depth from two photos | `cameras` | `{calibrated, size, scale, flipped, matches, inliers}`, `size` and `scale` of the working size the depth map has; with `focal_px` also `rotation` and `translation` of the second camera (`x2 = R x1 + t`, `t` in the unit of `baseline`), without it `fundamental`, `H1`, `H2` (rectifying homographies of the working-size photos) |
 | Volume post-processing | `statistics` | `{class name: {label, voxels, volume_ml, bbox, centroid, intensity, intensity_std}}` per label present: `bbox` the voxel index ranges `[[d0, d1], [h0, h1], [w0, w1]]` (end exclusive), `centroid` in scanner RAS mm, `intensity` / `intensity_std` the mean / std image value (HU for CT) inside the label, `null` without `volume_path`; named by `label_names`, else by label value |
+| Filter blurry photos | `scores` | `{scores: {photo: score}, kept, dropped}`; the score is the variance of the Laplacian at a long side of 1024 px, comparable within one folder |
+| Prepare Gaussian splatting dataset | `stats` | `{images, cameras, points, downscale, output}` |
 | Multi-view mesh, Video to 3D scene | `cameras` | as Multi-view scene; for a video `views` are the keyframes' frame indices and the world is the first keyframe's camera |
 | Track objects, Track and segment objects | `tracks` | per frame a list of `{id, box, score, class_name, held}`: `id` stays the same for one object through the clip (1, 2, ...), `held` true where the detector missed it and the box is the tracker's prediction |
 | Track poses | `keypoints` | per frame a list of `{id, box, keypoints: {name: [x, y, score]}}` (smoothed), `id` as Track and segment objects |
@@ -313,7 +317,7 @@ ComfyUI from git run the nodes at the same speed.
 
 ## Example workflows
 
-`integrations/comfyui/example_workflows/` holds forty-four workflows, named `fastforks-<category>-<nn>_<name>.json` so the
+`integrations/comfyui/example_workflows/` holds forty-five workflows, named `fastforks-<category>-<nn>_<name>.json` so the
 template browser (alphabetical) groups them by category; `vs` in a name marks a comparison against another pack or
 ComfyUI's own node. Where the name says `vs`, the workflow carries a branch of that pack next to ours.
 
@@ -330,13 +334,13 @@ ComfyUI's own node. Where the name says `vs`, the workflow carries a branch of t
 | `stereo-flow` | 01 stereo, 02 optical flow vs controlnet_aux (Unimatch), 03 stereo from calibration (a rig file, and uncalibrated photos) |
 | `ocr-documents` | 01 scan a page and decode codes, 02 scan a batch of pages, 03 find barcodes and QR codes |
 | `tagging` | 01 describe a photo (tags and caption), 02 tags and NSFW check vs WD14 Tagger |
-| `geometry-3d` | 01 structure from motion, 02 match a pair, 03 multi-view mesh, 04 video to 3D scene, 05 panorama and measure, 06 stabilize and depth from two photos, 07 localize, change detection and curate, 08 calibrate, merge and mosaic, 09 track, retrieve and splat, 10 camera geometry (RGB-D tracking, hand-eye, bundle adjustment), 11 image to 3D (TripoSR) |
+| `geometry-3d` | 01 structure from motion, 02 match a pair, 03 multi-view mesh, 04 video to 3D scene, 05 panorama and measure, 06 stabilize and depth from two photos, 07 localize, change detection and curate, 08 calibrate, merge and mosaic, 09 track, retrieve and splat, 10 camera geometry (RGB-D tracking, hand-eye, bundle adjustment), 11 image to 3D (TripoSR), 12 prepare Gaussian splatting (blur filter, SfM, training dataset) |
 
 Old names (before 0.3.1) to new: w01 depth-01, w02 depth-02, w39 depth-03, w41 depth-04, w30 preprocess-01, w11
 preprocess-02, w04 segmentation-01, w13 -02, w33 -03, w40 -04, w43 -05, w17 -06, w03 background-01, w14 -02, w31 -03,
 w05 detection-01, w35 -02, w06 pose-01, w07 restoration-01, w32 -02, w12 -03, w24 -04, w08 video-01, w22 -02, w42 -03,
 w09 stereo-flow-01, w10 -02, w38 -03, w25 ocr-documents-01, w37 -02, w36 -03, w34 tagging-01, w44 -02, w15 geometry-3d-01,
-w16 -02, w20 -03, w21 -04, w18 -05, w19 -06, w23 -07, w26 -08, w27 -09, w28 -10, w29 -11.
+w16 -02, w20 -03, w21 -04, w18 -05, w19 -06, w23 -07, w26 -08, w27 -09, w28 -10, w29 -11; new: geometry-3d-12.
 
 Each workflow ships with a thumbnail of the same name (`.jpg`) from a real run, and a note node that says what to
 change. Copy the `fastforks-*.json`
@@ -347,12 +351,19 @@ people and objects: detection, pose), `small.png` (a small image to upscale), `c
 frames of a video: interpolation, optical flow, segmenting like a reference, video matting, stabilizing, depth
 from two photos, multi-view mesh, tracking), `before.png` / `after.png` (one place from about the same spot at two times: change detection), `sfm_query.png` (a new photo of the structure-from-motion scene), `pano0.png` .. `pano2.png` (overlapping photos from one spot), `board0.png` .. `board3.png` (a printed chessboard in different poses), `bracket0.png` .. `bracket2.png` (an exposure bracket), `flat0.png` .. `flat2.png` (overlapping photos of a flat scene), `depth/` (one depth file per clip frame), `hand_eye.json` (robot and board poses), `problem.txt` (a BAL problem), `video_frames/`
 (a folder of video frames), `stereo_left.png` / `stereo_right.png` (a rectified stereo pair), `codes_single.png` / `codes_long.png` (a label and a long page with QR and EAN-13 codes), `page0.png` .. `page2.png` (photos of text pages), `rig_left0.png` .. `rig_left3.png` / `rig_right0.png` .. `rig_right3.png` with `rig_stereo.yaml` (an unrectified stereo rig and its OpenCV calibration file) and `sfm_photos/00000.png` .. `00002.png` (photos of one scene from different spots). Four workflows read other files from `input`: `ct.nii.gz` (volume segmentation), `hand_eye.json` (hand-eye calibration), `problem.txt` (a bundle-adjustment problem in the BAL text format) and a `depth` folder with one depth map per frame (camera tracking). `tools/comfyui_run_workflows.py` stages all of them from the test data and runs every workflow through a real ComfyUI server. Start with depth-02 Backend Compare to try either pack with `example.png`
-and ComfyUI's built-in nodes. Ten of the forty-four (the `vs` ones) also carry branches with another
+and ComfyUI's built-in nodes. Ten of the forty-five (the `vs` ones) also carry branches with another
 pack's nodes for comparison (comfyui_controlnet_aux, ComfyUI-RMBG, ComfyUI-segment-anything-2,
 ComfyUI-Frame-Interpolation); without that pack ComfyUI marks those nodes as missing: delete them or install the
 pack. The upscaling one compares with ComfyUI's own upscale-model node, which needs a file in
 `models/upscale_models`. The backend comparison uses the three backends every platform lists and a model both packs
 have, so it loads everywhere. `make_workflows.py` regenerates them from a running server's `/object_info`.
+
+Gaussian splatting needs cameras and undistorted photos. `geometry-3d-12_prepare_gaussian_splatting` chains Filter
+blurry photos (variance of the Laplacian; keeps the best `keep_fraction` of a folder), Structure from motion and
+Prepare Gaussian splatting dataset, which writes `images/` (undistorted to an ideal pinhole), `images_2` / `images_4` /
+`images_8`, a COLMAP text model in `sparse/0` and a nerfstudio `transforms.json` with `sparse_pc.ply` under
+`output/fastforks/splat_data_NNNNN`. Train with `ns-train splatfacto --data <folder>`, or gsplat's
+`simple_trainer.py default --data_dir <folder> --data_factor 2` (a free Colab GPU is enough).
 
 Multi-view mesh, Video to 3D scene, Volume post-processing (all labels in one mesh) and Depth from two photos (the
 point cloud) write their file under `output/fastforks/` and also return it as `model_3d` (FILE_3D): wire it into

@@ -481,6 +481,8 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - RoMa: `romav1`
   - RoMa v2: `romav2`
   - XFeat: `xfeat`, `xfeat-lighterglue`
+- **Filter blurry photos**: no model (it scores the photos with the variance of the Laplacian)
+- **Prepare Gaussian splatting dataset**: no model (it undistorts the photos and writes the COLMAP and nerfstudio files)
 - **Localize photos in an SfM model**, `matcher`:
   - FlexGlue: `aliked-flexglue`
   - LightGlue: `aliked-lightglue`, `disk-lightglue`
