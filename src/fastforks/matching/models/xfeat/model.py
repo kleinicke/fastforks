@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import torch
+import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.checkpoint import load_strict
@@ -25,6 +26,7 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import CapturedModule
 from fastforks.shared.lightglue import LightGlue, resize_long
 
+from .net.model import BasicLayer, XFeatModel
 from .net.xfeat import XFeat
 from .params import LIGHTERGLUE, Params
 
@@ -120,23 +122,86 @@ class Portable(Runner):
         return Forward(self.net, lambda net, image1, image2: net(image1, image2))
 
 
-def _precise_conv(layer: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+def _conv_step(conv: nn.Conv2d) -> tuple[int, torch.Tensor, nn.Conv2d]:
+    """How `_dense` runs `conv` at IEEE FP32: cuDNN, im2col + GEMM (wide 3 x 3), or a GEMM (1 x 1)."""
+    plain = conv.stride == conv.dilation == (1, 1) and conv.groups == 1
+    if plain and conv.kernel_size == (1, 1) and conv.padding == (0, 0):
+        return _GEMM, conv.weight.reshape(conv.out_channels, -1), conv
+    # cuDNN's heuristic picks 0.15-1.2 ms FP32 algorithms with 29-217 MB workspace for these 3 x 3 convolutions;
+    # im2col + an FP32 GEMM is 2-7x faster and closer to FP64 (results/xfeat_kspeed/alts.jsonl). Below 64 channels
+    # the im2col buffer outgrows cuDNN's direct kernels at high resolution.
+    if plain and conv.kernel_size == (3, 3) and conv.padding == (1, 1) and conv.in_channels >= 64:  # noqa: PLR2004
+        return _UNFOLD, conv.weight.reshape(conv.out_channels, -1), conv
+    return _CUDNN, conv.weight, conv
+
+
+_CUDNN, _GEMM, _UNFOLD = range(3)
+_Step = tuple[tuple[int, torch.Tensor, nn.Conv2d], BasicLayer | None, bool]
+
+
+def _steps(block: nn.Sequential) -> list[_Step]:
+    """(convolution, its BasicLayer for BatchNorm + ReLU, sigmoid) per layer of one XFeat block."""
+    out: list[_Step] = []
+    for layer in block:
+        if isinstance(layer, BasicLayer):
+            conv, bn, _ = layer.layer
+            layer.register_buffer("invstd", (bn.running_var + bn.eps).sqrt().reciprocal(), persistent=False)
+            out.append((_conv_step(conv), layer, False))
+        elif isinstance(layer, nn.Conv2d):
+            out.append((_conv_step(layer), None, False))
+        elif isinstance(layer, nn.Sigmoid):
+            out.append((*out.pop()[:2], True))
+        elif not isinstance(layer, nn.AvgPool2d):
+            msg = f"XFeat kernels: unexpected layer {type(layer).__name__}"
+            raise TypeError(msg)
+    return out
+
+
+def _run(steps: list[_Step], x: torch.Tensor, bn_relu: keypoint_nms.BnRelu) -> torch.Tensor:
+    for (kind, weight, conv), layer, sigmoid in steps:
+        b, _, h, w = x.shape
+        if kind == _CUDNN:
+            x = F.conv2d(x, weight, conv.bias, conv.stride, conv.padding)
+        else:
+            cols = F.unfold(x, 3, padding=1) if kind == _UNFOLD else x.reshape(b, -1, h * w)
+            x = (torch.mm(weight, cols[0]) if b == 1 else torch.matmul(weight, cols)).view(b, -1, h, w)
+            if conv.bias is not None:
+                x = x.add_(conv.bias.view(-1, 1, 1))
+        if layer is not None and not bn_relu(x, layer.layer[1].running_mean, layer.invstd):
+            x = torch.relu_(layer.layer[1](x))
+        if sigmoid:
+            x = torch.sigmoid(x)
+    return x
+
+
+def _dense(net: XFeatModel, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """`XFeatModel.forward` with every convolution at IEEE FP32 and BatchNorm + ReLU fused, in few host calls."""
     # XFeat's score threshold changes keypoint membership at TF32 convolution precision.
-    return torch.ops.aten._convolution.default(  # noqa: SLF001 - per-call precision control
-        x,
-        layer.weight,
-        layer.bias,
-        layer.stride,
-        layer.padding,
-        layer.dilation,
-        transposed=False,
-        output_padding=[0, 0],
-        groups=layer.groups,
-        benchmark=False,
-        deterministic=False,
-        cudnn_enabled=True,
-        allow_tf32=False,
-    )
+    steps, f = net.steps, net.bn_relu
+    cudnn_tf32, cublas_tf32 = torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32
+    torch.backends.cudnn.allow_tf32 = torch.backends.cuda.matmul.allow_tf32 = False
+    try:
+        x = x.mean(dim=1, keepdim=True)
+        # One-channel InstanceNorm: PyTorch reduces each plane in one block (0.24 ms at 768 x 1024), var_mean in many.
+        var, mean = torch.var_mean(x, dim=(-2, -1), keepdim=True, correction=0)
+        x = (x - mean) * (var + net.norm.eps).sqrt().reciprocal()
+        x1 = _run(steps["block1"], x, f)
+        x2 = _run(steps["block2"], x1.add_(_run(steps["skip1"], net.skip1[0](x), f)), f)
+        del x1
+        x3 = _run(steps["block3"], x2, f)
+        del x2
+        x4 = _run(steps["block4"], x3, f)
+        x5 = _run(steps["block5"], x4, f)
+        size = x3.shape[-2:]
+        fused = x3.add_(F.interpolate(x4, size, mode="bilinear")).add_(F.interpolate(x5, size, mode="bilinear"))
+        del x3, x4, x5
+        feats = _run(steps["block_fusion"], fused, f)
+        del fused
+        heatmap = _run(steps["heatmap_head"], feats, f)
+        keypoints = _run(steps["keypoint_head"], net._unfold2d(x, ws=8), f)  # noqa: SLF001 - upstream helper
+    finally:
+        torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32 = cudnn_tf32, cublas_tf32
+    return feats, keypoints, heatmap
 
 
 def _maxima(_extractor: XFeat, x: torch.Tensor, threshold: float = 0.05, kernel_size: int = 5) -> torch.Tensor:
@@ -146,7 +211,7 @@ def _maxima(_extractor: XFeat, x: torch.Tensor, threshold: float = 0.05, kernel_
 
 
 class Kernels(Portable):
-    """Capture the fixed-shape dense extractor and fuse thresholding with local maxima."""
+    """IEEE FP32 dense extractor with fused BatchNorm + ReLU (captured where admitted), fused threshold + maxima."""
 
     module = Runner.module
 
@@ -154,11 +219,13 @@ class Kernels(Portable):
         """Keep descriptors and scores in the original float32 precision."""
         super().__init__(ctx)
         extractor = self.net.xfeat
-        for layer in extractor.net.modules():
-            if isinstance(layer, nn.Conv2d):
-                override(layer, _precise_conv)
-        # The FP32 convolutions are device-bound at 768 x 1024, where a graph largely adds a private memory pool.
-        dense = CapturedModule(extractor.net, pixels=2**19)
+        net = extractor.net
+        blocks = "skip1 block1 block2 block3 block4 block5 block_fusion heatmap_head keypoint_head"
+        net.steps = {name: _steps(getattr(net, name)) for name in blocks.split()}
+        net.bn_relu = keypoint_nms.BnRelu(ctx.device)
+        override(net, _dense)
+        # Linux replays the graph only where linux_graph_defaults admits the measured workload.
+        dense = CapturedModule(net, pixels=2**19)
         extractor.set_submodule("net", dense)
         self.graphs = dense.graphs
         override(extractor, _maxima, name="NMS")

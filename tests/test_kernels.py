@@ -534,9 +534,13 @@ def test_cubin_launch_checks_the_current_device(monkeypatch):
     module = object.__new__(kernels.CubinModule)
     module.device = torch.device("cuda", 1)
     module.tag = "test"
-    monkeypatch.setattr(torch._C, "_cuda_getDevice", lambda: 0, raising=False)
+    module.signatures, module._funcs = {"example": "p"}, {"example": None}
+    module._get_device, module._get_stream, module._tensor = (lambda: 0), (lambda _: 0), torch.Tensor
+    monkeypatch.setattr(kernels, "_libcuda", type("Lib", (), {"cuLaunchKernel": None}))
     with pytest.raises(RuntimeError, match=r"cannot launch example on cuda:0; the module is bound to cuda:1"):
         module.launch("example", (1, 1, 1), (1, 1, 1))
+    with pytest.raises(RuntimeError, match=r"cannot launch example on cuda:0; the module is bound to cuda:1"):
+        module.prepare("example")((1, 1, 1), (1, 1, 1), None)
 
 
 def _h(*shape: int) -> torch.Tensor:
@@ -687,3 +691,22 @@ def test_multiscale_deformable_sampling():
     want = portable.deformable_sample(value, locations.flatten(3, 4), weights.flatten(3), levels, 4)
     got = module.sample(value, shapes, levels, starts, locations, weights, 0)
     torch.testing.assert_close(got, want, atol=0, rtol=0)
+
+
+@pytest.mark.gpu
+def test_prepared_launch_matches_torch():
+    """A prepared launch (XFeat BatchNorm + ReLU) reuses its argument slots across tensors and keeps the rounding."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    mod = importlib.import_module("fastforks.kernels.keypoint_nms")
+    device = torch.device("cuda")
+    generator = torch.Generator(device=device).manual_seed(5)
+    fused = mod.BnRelu(device)
+    for channels, size in ((8, 12), (24, 20)):
+        x = torch.randn((2, channels, size, size), device=device, generator=generator)
+        mean = torch.randn(channels, device=device, generator=generator)
+        invstd = torch.rand(channels, device=device, generator=generator) + 0.5
+        expected = torch.relu((x - mean.view(-1, 1, 1)) * invstd.view(-1, 1, 1))
+        assert fused(x, mean, invstd)
+        assert torch.equal(x, expected)
+    assert not fused(torch.zeros((1, 8, 3, 3), device=device), mean[:8], invstd[:8])  # plane % 4
