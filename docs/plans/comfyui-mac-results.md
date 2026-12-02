@@ -76,3 +76,22 @@ after the model was cached. Timings are noisy: the Mac is shared and these are s
 
 Segment with a box / text, Video segment, Stereo, Flow, forced `backend=mlx` on the other nodes, Comfy Desktop on macOS,
 and the MLX path of nodes beyond Depth.
+
+## 2026-12-02: example workflows on MLX (auto routing, fp16)
+
+Re-run of the example workflows with `tools/comfyui_run_workflows.py` (`COMFYRUN_PYTHON` points at the Mac venv) after
+`auto` began to pick MLX fp16 for every validated port. Apple models load as `(mlx, float16, ...)`. Runs that passed
+here: w09 (stereo, 24.7 s), w18 (panorama measure, 5.0 s), w19 (stabilize two photos, 4.0 s), w20 (multiview mesh,
+16.3 s), w24 (photo effects, 18.7 s), plus the earlier ones.
+
+Bugs the run found, all fixed and pushed:
+
+- the array runners (stereo) return NumPy where the nodes expected tensors: `convert.depth_image` and
+  `stereo.photos._uncalibrated` now take both (w09, w19);
+- float64 geometry on MPS tensors (`.double()` before `.cpu()` is an error on MPS): the maths moved to the CPU in
+  `depth.measure`, `stereo.geometry.homography`, `multiview._fuse`, `flow.stabilize`, `matching.stitch / changes /
+  localize`, `restoration._stack`, `calibration._board` and the MLX SAM prompt path (w18, w19, w20).
+
+Not fixed, by design or outside the pack: w02 / w04 / w25 (`backend=kernels` has no Mac build and says so; a
+third-party CUDA node; an optional dependency); w14, w15, w17, w21, w23, w26, w28 need input folders staged from datasets
+(mip-NeRF 360, DAVIS) that this Mac does not have.
