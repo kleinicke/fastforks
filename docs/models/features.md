@@ -70,7 +70,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`siglip2-so400m16-512`](#siglip2) | yes | 4.21, 2.9x | 910, 0.5x |
 | [`tipsv2-b14`](#tipsv2) | yes | 1.49, 4.7x | 226, 0.59x |
 | [`tipsv2-l14`](#tipsv2) | yes | 4.58, 3.1x | 648, 0.53x |
-| [`vjepa2-vitg-fpc64-256`](#vjepa2) | yes | – | – |
+| [`vjepa2-vitg-fpc64-256`](#vjepa2) | yes | 14.2, 7.3x | 1988, 0.44x |
 | [`vjepa2-vitl-fpc64-256`](#vjepa2) | yes | 5.13, 12.6x | 626, 0.44x |
 
 <a id="c_radio"></a>
@@ -958,7 +958,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `vjepa2-vitl-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 64.6<br>82.1<br>9.63<br>5.13<br>4.83<br>2.98 | 1410 / 1428<br>1410 / 1428<br>717 / 746<br>617 / 626<br>656 / 666<br>1228 / 1238 |
-| `vjepa2-vitg-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 104<br>107<br>15.2<br>–<br>13.7<br>9.40 | 4196 / 4536<br>4196 / 4536<br>2081 / 2228<br>–<br>2017 / 2026<br>3931 / 3950 |
+| `vjepa2-vitg-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 104<br>107<br>15.2<br>14.2<br>13.7<br>9.40 | 4196 / 4536<br>4196 / 4536<br>2081 / 2228<br>1969 / 1988<br>2017 / 2026<br>3931 / 3950 |
 
 <details><summary>Details</summary>
 
@@ -980,7 +980,7 @@ Commercial use: yes.
 - `vjepa2-vitg-fpc64-256` original (fp32) 224x224: original default fp32 (HF transformers VJEPA2Model, sdpa)
 - `vjepa2-vitg-fpc64-256` original 224x224: torch.autocast(float16) around the HF transformers VJEPA2Model forward (sdpa)
 - `vjepa2-vitl-fpc64-256` load / first call: original 1.37 s / 0.295 s, portable 1.02 s / 0.085 s, kernels 1.5 s / 0.162 s
-- `vjepa2-vitg-fpc64-256` load / first call: original 1.25 s / 0.263 s, portable 2.2 s / 0.071 s
+- `vjepa2-vitg-fpc64-256` load / first call: original 1.25 s / 0.263 s, portable 2.2 s / 0.071 s, kernels 2.22 s / 0.158 s
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input, card defaults; peak = max over the first call and the timed calls
 
 ### Measured
