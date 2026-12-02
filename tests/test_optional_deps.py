@@ -229,8 +229,10 @@ def _code_needs(source: str, package: list[str]) -> tuple[set[str], bool]:  # no
         top = mod.split(".", maxsplit=1)[0]
         if top in OPTIONAL:
             needs.add(top)
-        if mod == "fastforks.shared.libnet" or (mod == "fastforks.shared" and "libnet" in names):
-            libnet = True
+        if (mod == "fastforks.shared.libnet" and not (names and all(n.startswith("mlx_") for n in names))) or (
+            mod == "fastforks.shared" and "libnet" in names
+        ):
+            libnet = True  # a bare `libnet` or its torch side; the `mlx_*` ports import no timm / torchvision
         if mod == "fastforks.shared.seginfer" and (module_form or names & {"pretrained", "transformers"}):
             needs.add("transformers")
         if mod == "fastforks.shared" and "seginfer" in names:
@@ -292,6 +294,8 @@ def test_requires_matches_family_code(task, family):
         ("from fastforks.shared import libnet", set(), True),
         ("import fastforks.shared.libnet as ln", set(), True),
         ("from ....shared import libnet", set(), True),
+        ("from fastforks.shared.libnet import mlx_cnn", set(), False),
+        ("from fastforks.shared.libnet import mlx_cnn, Params", set(), True),
         ("from fastforks.shared.seginfer import pretrained", {"transformers"}, False),
         ("from ....shared import seginfer", {"transformers"}, False),
         ("import importlib\nimportlib.import_module('fastforks.shared.seginfer')", {"transformers"}, False),
