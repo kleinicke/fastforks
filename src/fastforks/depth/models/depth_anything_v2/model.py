@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, TypeVar
 import numpy as np
 
 from fastforks._core.lazy import lazy
+from fastforks._core.netsize import check_network_size
 from fastforks._core.preprocess import mean_std
 from fastforks.depth._runner import Runner, scale
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
@@ -69,7 +70,7 @@ def network_size(h: int, w: int, short_side: int) -> tuple[int, int]:
         y = round(x / PATCH) * PATCH  # numpy's round: half to even, like Python's
         return y if y >= short_side else math.ceil(x / PATCH) * PATCH
 
-    return multiple(s * h), multiple(s * w)
+    return check_network_size(h, w, multiple(s * h), multiple(s * w))
 
 
 def _state_dict(ctx: Context) -> dict[str, torch.Tensor]:

@@ -43,6 +43,7 @@ import torch.nn.functional as tf
 from PIL import Image, ImageDraw
 
 from fastforks._core.errors import ArgumentError
+from fastforks._core.netsize import check_network_size
 
 if TYPE_CHECKING:
     from fastforks.detection import DetectionResult
@@ -93,7 +94,8 @@ def _hwc3(img: Image.Image | np.ndarray) -> np.ndarray:
 def _target_size(h: int, w: int, resolution: int) -> tuple[int, int]:
     """controlnet_aux `resize_image`: the short side becomes `resolution`, both sides a multiple of 64 (rounded)."""
     k = resolution / min(h, w)
-    return max(64, int(np.round(h * k / 64.0)) * 64), max(64, int(np.round(w * k / 64.0)) * 64)
+    nh, nw = (max(64, int(np.round(x * k / 64.0)) * 64) for x in (h, w))
+    return check_network_size(h, w, nh, nw)
 
 
 def _prep(image: Image.Image | np.ndarray, output_type: str | None) -> tuple[np.ndarray, str]:

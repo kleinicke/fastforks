@@ -100,12 +100,12 @@ _BICUBIC = metal_kernel(
         uint pix = thread_position_in_grid.x;
         if (pix >= x_shape[0] * C * OH * OW) return;
         uint ox = pix % OW, oy = (pix / OW) % OH, nc = pix / (OW * OH);
-        const device float* src = x + size_t(nc) * H * W;
+        // indexed, no `device` pointer: MLX binds an input of a few values (a 1x1 image) as `constant`
         float v = 0.0f;
         for (uint j = 0; j < 4; ++j) {
-            const device float* row = src + size_t(iy[j * OH + oy]) * W;
-            float acc = row[ix[ox]] * wx[ox];
-            for (uint k = 1; k < 4; ++k) acc = metal::precise::fma(row[ix[k * OW + ox]], wx[k * OW + ox], acc);
+            size_t row = (size_t(nc) * H + size_t(iy[j * OH + oy])) * W;
+            float acc = x[row + ix[ox]] * wx[ox];
+            for (uint k = 1; k < 4; ++k) acc = metal::precise::fma(x[row + ix[k * OW + ox]], wx[k * OW + ox], acc);
             float wj = wy[j * OH + oy];
             v = j == 0 ? acc * wj : metal::precise::fma(acc, wj, v);
         }
@@ -126,24 +126,22 @@ _BILINEAR = metal_kernel(
         uint pix = thread_position_in_grid.x;
         if (pix >= x_shape[0] * C * OH * OW) return;
         uint ox = pix % OW, oy = (pix / OW) % OH, nc = pix / (OW * OH);
-        const device float* src = x + size_t(nc) * H * W;
         uint x0 = ix[ox], x1 = ix[OW + ox];
         float a0 = wx[ox], a1 = wx[OW + ox], b0 = wy[oy], b1 = wy[OH + oy];
-        const device float* r0 = src + size_t(iy[oy]) * W;
-        const device float* r1 = src + size_t(iy[OH + oy]) * W;
+        size_t r0 = (size_t(nc) * H + size_t(iy[oy])) * W, r1 = (size_t(nc) * H + size_t(iy[OH + oy])) * W;
         if (SMALL) {
             float w00 = b0 * a0, w01 = b0 * a1, w10 = b1 * a0, w11 = b1 * a1;
-            float p00 = r0[x0] * w00, p01 = r0[x1] * w01, p10 = r1[x0] * w10, p11 = r1[x1] * w11;
+            float p00 = x[r0 + x0] * w00, p01 = x[r0 + x1] * w01, p10 = x[r1 + x0] * w10, p11 = x[r1 + x1] * w11;
             if (nc % C < C - C % 4) {
                 out[pix] = p00 + (p01 + (p10 + p11));
             } else {
-                float v = metal::precise::fma(r0[x0], w00, p01);
-                v = metal::precise::fma(r1[x0], w10, v);
-                out[pix] = metal::precise::fma(r1[x1], w11, v);
+                float v = metal::precise::fma(x[r0 + x0], w00, p01);
+                v = metal::precise::fma(x[r1 + x0], w10, v);
+                out[pix] = metal::precise::fma(x[r1 + x1], w11, v);
             }
             return;
         }
-        float t0 = metal::precise::fma(r0[x0], a0, r0[x1] * a1), t1 = metal::precise::fma(r1[x0], a0, r1[x1] * a1);
+        float t0 = metal::precise::fma(x[r0 + x0], a0, x[r0 + x1] * a1), t1 = metal::precise::fma(x[r1 + x0], a0, x[r1 + x1] * a1);
         out[pix] = metal::precise::fma(t0, b0, t1 * b1);
     """,
 )

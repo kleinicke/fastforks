@@ -32,6 +32,11 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
   `fastforks stereo run` did not run with `device="mlx"`.
 - Fixed: the GwcNet family (PSMNet, CFNet, CAS-GwcNet), BEN2, BiRefNet and InSPyReNet on MLX failed the same way on a
   second calling thread: constants derived during a thread's first call are now cached per thread.
+- Fixed: Depth Anything V2 and other bicubic-resizing MLX depth models failed on a 1x1 image with a Metal compile error.
+- Fixed: a very thin image (say 8x4000) given to a model that scales the shorter side up to its input size (Depth
+  Anything V2, Any2Full, ZipDepth, features with `size=`, EoMT, the edge detectors, the controlnet_aux drop-in) asked
+  for hundreds of megapixels and swapped the machine; above 33 Mpx of upscaled network input it is now an `InputError`,
+  as are Video Depth Anything frames beyond what its aspect-ratio cap can express.
 - Fixed: a damaged file in the MLX conversion cache (cut short, overwritten) made every later load of that model
   fail with a `RuntimeError`; it is now converted again, with a warning. A cache that cannot be written (read-only,
   full disk) no longer fails the load either.

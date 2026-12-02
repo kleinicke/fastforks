@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from fastforks._core.netsize import check_network_size
+
 MULTIPLE = 32  # fixed: the encoder's total stride
 
 
@@ -22,4 +24,5 @@ class Params:
 def network_size(h: int, w: int, short_side: int) -> tuple[int, int]:
     """Upstream `_compute_target_size`: the shorter side scaled to `short_side`, both rounded to multiples of 32."""
     s = short_side / min(h, w)
-    return max(MULTIPLE, round(h * s / MULTIPLE) * MULTIPLE), max(MULTIPLE, round(w * s / MULTIPLE) * MULTIPLE)
+    nh, nw = (max(MULTIPLE, round(x * s / MULTIPLE) * MULTIPLE) for x in (h, w))
+    return check_network_size(h, w, nh, nw)

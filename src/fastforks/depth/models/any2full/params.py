@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from fastforks._core.netsize import check_network_size
+
 PATCH = 14  # fixed: the DINOv2 ViT-*/14 patch
 
 
@@ -19,4 +21,5 @@ class Params:
 def network_size(h: int, w: int, short_side: int) -> tuple[int, int]:
     """Upstream `resize_to_multiple`: scale so the shorter side reaches `short_side`, round both sides up to 14."""
     s = max(short_side / h, short_side / w)
-    return int(((h * s + PATCH - 1) // PATCH) * PATCH), int(((w * s + PATCH - 1) // PATCH) * PATCH)
+    nh, nw = (int(((x * s + PATCH - 1) // PATCH) * PATCH) for x in (h, w))
+    return check_network_size(h, w, nh, nw)

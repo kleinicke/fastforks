@@ -17,6 +17,7 @@ from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch, unbatch
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
+from fastforks._core.netsize import check_network_size
 from fastforks._core.outputs import NumpyOutputs
 from fastforks._core.preprocess import scale, scale_host
 
@@ -137,7 +138,7 @@ def network_size(h: int, w: int, size: Size, multiple: int) -> tuple[int, int]:
             msg = f"size must be >= 1, got {size}"
             raise InputError(msg)
         s = size / min(h, w)
-        return snap(h * s), snap(w * s)
+        return check_network_size(h, w, snap(h * s), snap(w * s))
     if not isinstance(size, (tuple, list)) or len(size) != 2 or not all(map(_is_int, size)):  # noqa: PLR2004
         msg = f"size must be None, an int (shorter side) or (height, width) ints, got {size!r}"
         raise InputError(msg)

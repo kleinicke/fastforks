@@ -6,6 +6,8 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from fastforks._core.errors import InputError
+
 if TYPE_CHECKING:
     from fastforks.depth._runner import Context
 
@@ -33,6 +35,9 @@ def network_size(h: int, w: int, short_side: int) -> tuple[int, int]:
     ratio = max(h, w) / min(h, w)
     if ratio > MAX_RATIO:
         short_side = round(int(short_side * 1.777 / ratio) / PATCH) * PATCH
+    if short_side < PATCH:  # upstream's cap leaves no pixels: it fails in the resize
+        msg = f"{h}x{w} frames are too thin for the video model (aspect ratio {ratio:.0f}); crop or pad them"
+        raise InputError(msg)
     s = max(short_side / h, short_side / w)
 
     def multiple(x: float) -> int:
