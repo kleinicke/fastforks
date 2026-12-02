@@ -83,6 +83,13 @@ def test_auto_skips_planned_kernels() -> None:
     assert "kernels not available yet" in reason
 
 
+def test_auto_skips_kernels_on_the_cpu() -> None:
+    """A family without MPS loads on the CPU on a Mac: `auto` must not try its CUDA kernel libraries there."""
+    card = _parse(tomllib.loads(S2M2.read_text(encoding="utf-8")))
+    reason = _no_auto_kernels(card, _variant(), torch.device("cpu"), fp32=False, want=None)
+    assert reason == "kernels need a GPU"
+
+
 def test_shipped_planned_entries_are_valid() -> None:
     planned = [v for t in registry.TASKS for _, v in registry.cards(t).values() if v.planned]
     assert planned, "the shipped cards gate the known-broken features (docs/plans/KNOWN_BROKEN_0.2.1.md)"

@@ -1091,6 +1091,10 @@ def _no_auto_kernels(  # noqa: PLR0911 - one return per reason
         return f"kernels not available yet ({reason})"
     if fp32 and kernels_dtype != "float32":
         return "dtype='float32'"
+    if dev.type not in {"cuda", "mps"}:
+        return (
+            "kernels need a GPU"  # the CUDA libraries are not loadable on the CPU (a family without MPS: Mac default)
+        )
     if dev.type == "mps" and not card.mps_kernel_libs:
         return "no Metal kernels for Apple MPS"
     if dev.type == "mps":
