@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -168,7 +168,7 @@ class _Converter:
         )
 
 
-def prepare(state: Mapping[str, np.ndarray]) -> dict[str, mx.array]:
+def prepare(state: Mapping[str, Any]) -> dict[str, mx.array]:
     """The checkpoint (torch tensors, upstream's names) -> float32 arrays: OHWI convs, `[in, out]` linear weights."""
     c = _Converter(state)
     c.encoder()

@@ -88,7 +88,7 @@ class MlxPortable(Runner):
         return q
 
     @host
-    def __call__(  # ty: ignore[invalid-method-override] - an array runner: NumPy in and out
+    def __call__(
         self, image: np.ndarray, score_threshold: float, text: tuple[str, ...] | None = None
     ) -> dict[str, np.ndarray]:
         """Detections of `text` (default: the card's label set) in one image."""

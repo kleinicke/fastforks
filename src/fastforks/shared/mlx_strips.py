@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 TRANSPOSE3D_SLAB_MB = 96
-EAGER_STRIPS = False  # evaluate each strip / slab as it is built (a forward that is not itself compiled or traced)
+EAGER_STRIPS: bool = False  # evaluate each strip / slab as it is built (a forward not itself compiled or traced)
 
 
 STATS_CHUNK_MB = 64  # float32 rows per partial sum of `_batch_norm_stats_lean`
@@ -153,7 +153,7 @@ def _fused_weights(w: mx.array) -> mx.array:
                             for ow in range(2):
                                 jd, jh, jw = _FUSED_TAP[rd][od], _FUSED_TAP[rh][oh], _FUSED_TAP[rw][ow]
                                 full = None not in (jd, jh, jw)
-                                taps.append(wt[:, jd, jh, jw] if full else zero)  # ty: ignore[invalid-argument-type]
+                                taps.append(wt[:, jd, jh, jw] if full else zero)
                     rows.append(mx.stack(taps, axis=1).reshape(wt.shape[0], 2, 2, 2, wt.shape[4]))
         hit = _FUSED[id(w)] = (w, mx.concatenate(rows, axis=0))
     return hit[1]

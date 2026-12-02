@@ -24,7 +24,7 @@ MLX's kernels or written out), the 1-channel output convolution and what follows
 from __future__ import annotations
 
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -40,7 +40,6 @@ from fastforks.shared.mlx_vit import dinov2_layers, dinov2_params, dinov2_table,
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import torch
 
 LAYOUT = "vda-v1"  # version of `prepare`'s parameter layout (for the conversion cache's file name)
 HEADS = {"vits": 6}
@@ -57,7 +56,7 @@ BLOCKS = 2  # attention blocks per temporal module
 _MM = "head.motion_modules.{}.temporal_transformer."
 
 
-def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:
     """Checkpoint tensors (upstream `VideoDepthAnything` names) -> the float32 arrays `forward` uses."""
     vit = {k.removeprefix("pretrained."): state.pop(k) for k in list(state) if k.startswith("pretrained.")}
     out = dinov2_params(vit, PATCH)

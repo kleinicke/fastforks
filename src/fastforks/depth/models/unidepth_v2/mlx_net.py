@@ -35,7 +35,7 @@ from __future__ import annotations
 import functools
 import math
 from collections import OrderedDict
-from typing import TYPE_CHECKING, NamedTuple
+from typing import Any, NamedTuple
 
 import numpy as np
 
@@ -45,9 +45,6 @@ from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_resample import Taps, inverse, lerp, line_taps, net_intrinsics, rays, resize_taps
 from fastforks.shared.mlx_resize import antialias_weights, bicubic_host
 from fastforks.shared.mlx_vit import PATCH, blocks, dinov2_params, gelu
-
-if TYPE_CHECKING:
-    import torch
 
 __all__ = ["LAYOUT", "PATCH", "Engine", "fp32", "net_intrinsics", "prepare"]
 
@@ -115,7 +112,7 @@ def _w_attention(out: dict[str, mx.array], k: str, src: dict[str, np.ndarray], s
     _w_mlp(out, k + ".mlp", src, s + ".mlp", g2)
 
 
-def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:
     """Checkpoint tensors (upstream names) -> the float32 arrays `Engine` uses."""
     vit = {k.removeprefix("pixel_encoder."): state.pop(k) for k in list(state) if k.startswith("pixel_encoder.")}
     vit.pop("register_tokens")  # unused: no register tokens

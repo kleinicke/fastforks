@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -134,7 +134,7 @@ class _Converter:
             self.linear(f"{o}.down", f"{b}.dense.2")
 
 
-def prepare(state: Mapping[str, np.ndarray]) -> dict[str, mx.array]:
+def prepare(state: Mapping[str, Any]) -> dict[str, mx.array]:
     """The checkpoint (torch tensors) -> float32 arrays: convolutions OHWI, linear weights `[in, out]`, fused q/k/v."""
     c = _Converter(state)
     dim = state["torch_pips_mixer.input_proj.weight"].shape[0]

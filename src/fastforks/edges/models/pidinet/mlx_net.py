@@ -75,7 +75,7 @@ def _a(x: np.ndarray) -> mx.array:
     return mx.array(np.ascontiguousarray(x, dtype=np.float32))
 
 
-def prepare(state: dict[str, np.ndarray]) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:
     """The checkpoint (controlnet_aux's, `module.` stripped) -> the float32 arrays `Network` uses (OHWI kernels)."""
 
     def get(k: str) -> np.ndarray:

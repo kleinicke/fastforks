@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import functools
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -27,7 +27,6 @@ from fastforks.shared.mlx_vit import EPS, _embed, blocks, dinov2_params, dinov2_
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import torch
 
 LAYOUT = "anycalib-v1"  # version of `prepare`'s parameter layout (for the conversion cache's file name)
 PATCH = 14
@@ -45,7 +44,7 @@ def fp32(k: str) -> bool:
     return k in HOST
 
 
-def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:
     """Checkpoint tensors (upstream `AnyCalib` names) -> the float32 arrays `forward` uses."""
     prefix = "backbone.model."
     vit = {k.removeprefix(prefix): state.pop(k) for k in list(state) if k.startswith(prefix)}

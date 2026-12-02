@@ -55,7 +55,7 @@ class Mlx(Runner):
             mlx_net.LAYOUT,
             lambda net: mlx_net.Network(net, ctx.dtype),
             real=real,
-            skeleton=skeleton,  # ty: ignore[invalid-argument-type]
+            skeleton=skeleton,
             sources=mlx_net.SOURCES,
         )
         request_cache(self, _MLX_CACHE_MB)

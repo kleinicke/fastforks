@@ -13,7 +13,7 @@ stream, the points and the logits are float32; the instance-norm statistics are 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -135,7 +135,7 @@ class _Converter:
             self.linear(f"mix.{k}.down", f"{b}.conv_channels_mixer.mlp2_down")
 
 
-def prepare(state: Mapping[str, np.ndarray]) -> dict[str, mx.array]:
+def prepare(state: Mapping[str, Any]) -> dict[str, mx.array]:
     """The checkpoint (torch tensors) -> float32 arrays: convolutions OHWI, linear weights `[in, out]`, mixer taps."""
     c = _Converter(state)
     c.backbone()

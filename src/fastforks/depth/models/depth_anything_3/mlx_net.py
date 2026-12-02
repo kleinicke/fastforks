@@ -24,7 +24,7 @@ convolutions, the activations and the camera decoder run in fp32, as in the torc
 from __future__ import annotations
 
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -161,7 +161,7 @@ def _branch(sd: dict[str, np.ndarray], cfg: _Config) -> dict[str, mx.array]:
     return out
 
 
-def prepare(state: dict[str, np.ndarray], cfgs: dict[str, _Config]) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any], cfgs: dict[str, _Config]) -> dict[str, mx.array]:
     """Checkpoint tensors by `_Net` name (emptied) -> the float32 arrays of every branch, as `<branch>.<name>`."""
     out: dict[str, mx.array] = {}
     for name, cfg in cfgs.items():

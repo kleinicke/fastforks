@@ -62,7 +62,7 @@ def fp32(k: str) -> bool:
     return dav2.fp32(k)
 
 
-def prepare_dino(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare_dino(state: dict[str, Any]) -> dict[str, mx.array]:
     """WAFT-Stereo checkpoint tensors (the encoder's DINOv2 with its LoRA adapters) -> float32 arrays (popped)."""
     import torch  # noqa: PLC0415 - only on a conversion miss
 

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -47,7 +47,7 @@ def _silu(x: np.ndarray) -> np.ndarray:
     return x / (1 + np.exp(-x))
 
 
-def prepare(sd: dict[str, np.ndarray], cfg: Config, steps: int) -> dict[str, np.ndarray]:
+def prepare(sd: dict[str, Any], cfg: Config, steps: int) -> dict[str, np.ndarray]:
     """Upstream `model_ema1` arrays (float32 NumPy) -> the folded float32 parameters (`net.PointDiT.__init__`)."""
     c, cy = cfg.hidden, 4 * cfg.enc_hidden
     f32 = np.float32

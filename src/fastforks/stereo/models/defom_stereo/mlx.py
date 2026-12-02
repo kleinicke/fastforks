@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -35,7 +35,7 @@ class MlxPortable(MlxStereo):
 
             return model._skeleton(ctx)  # noqa: SLF001
 
-        def state() -> object:
+        def state() -> dict[str, Any]:
 
             return twin_context(ctx).state_dict()
 
@@ -55,7 +55,7 @@ class MlxPortable(MlxStereo):
             sources=mlx_defom.SOURCES,
         )
 
-    def __call__(self, left: np.ndarray, right: np.ndarray) -> dict[str, np.ndarray]:  # ty: ignore[invalid-method-override]
+    def __call__(self, left: np.ndarray, right: np.ndarray) -> dict[str, np.ndarray]:
         """Disparity of a padded pair."""
         from fastforks._core.mlx import mx  # noqa: PLC0415 - MLX only
 

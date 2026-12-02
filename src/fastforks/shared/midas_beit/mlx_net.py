@@ -21,7 +21,7 @@ from __future__ import annotations
 import functools
 import math
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -50,7 +50,7 @@ SHUFFLE = (4, 2)  # stride (= kernel) of the transposed convolutions of the two 
 TABLES = 4  # position-bias sets kept (one per window size, least recently used dropped)
 
 
-def prepare(state: dict[str, torch.Tensor], prefix: str = "") -> dict[str, mx.array]:
+def prepare(state: dict[str, Any], prefix: str = "") -> dict[str, mx.array]:
     """Checkpoint tensors (MiDaS names, `prefix` + key) -> the float32 arrays of `Engine`; takes them out of `state`."""
 
     def take(k: str) -> np.ndarray:

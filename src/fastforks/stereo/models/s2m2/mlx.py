@@ -56,7 +56,7 @@ class MlxPortable(MlxStereo):
             sources=mlx_net.SOURCES,
         )
 
-    def __call__(self, left: np.ndarray, right: np.ndarray) -> dict[str, np.ndarray]:  # ty: ignore[invalid-method-override] - an array runner
+    def __call__(self, left: np.ndarray, right: np.ndarray) -> dict[str, np.ndarray]:
         """Disparity, confidence and occlusion of a padded pair."""
         import numpy as np  # noqa: PLC0415
 

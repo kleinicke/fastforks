@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastforks.stereo._mlx import MlxStereo, twin_context
 
@@ -25,7 +25,7 @@ class MlxPortable(MlxStereo):
 
         prm = ctx.params
 
-        def state() -> object:
+        def state() -> dict[str, Any]:
             from . import model  # noqa: PLC0415 - imports torch: a miss only
 
             return twin_context(ctx).state_dict(key="model", strip="", extra=model._extra())  # noqa: SLF001

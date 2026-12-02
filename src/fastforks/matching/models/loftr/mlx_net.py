@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -99,7 +99,7 @@ def _backbone_convs(sd: dict[str, np.ndarray]) -> list[tuple[str, str | None]]:
     return convs
 
 
-def prepare(sd: dict[str, np.ndarray]) -> dict[str, mx.array]:
+def prepare(sd: dict[str, Any]) -> dict[str, mx.array]:
     """The float32 parameters of the MLX network from upstream's state dict (`matcher.` stripped).
 
     `<conv>.w` `[O, kh, kw, I]` / `<conv>.b`: the backbone's convolutions, batch norm folded, 1x1 ones as the GEMM

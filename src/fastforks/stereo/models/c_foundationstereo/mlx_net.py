@@ -12,14 +12,11 @@ TAO's FoundationStereo is the research network with:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import Any
 
 from fastforks._core.mlx import mx
 from fastforks.shared import mlx_foundationstereo as fs
 from fastforks.shared.igev_blocks.mlx_blocks import leaky
-
-if TYPE_CHECKING:
-    import torch
 
 LAYOUT = "tao-v2"  # `fs.LAYOUT`'s layout with TAO's keys mapped
 F32 = mx.float32
@@ -27,7 +24,7 @@ fp32 = fs.fp32
 IN_EPS = 1e-5
 
 
-def prepare(state: dict[str, torch.Tensor], max_disp: int) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any], max_disp: int) -> dict[str, mx.array]:
     """TAO checkpoint tensors (EdgeNeXt keys already in timm layout) -> `fs.prepare`'s arrays."""
 
     def key(k: str) -> str:  # the hourglass's batch norms are `.norm`, its transformer `atts.cost_vol_disp`

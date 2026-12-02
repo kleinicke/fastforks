@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import math
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -274,7 +274,7 @@ def transformer_params(state: dict[str, torch.Tensor], dtype: mx.Dtype | None = 
     return out
 
 
-def dinov2_params(state: dict[str, torch.Tensor], patch: int, dtype: mx.Dtype | None = None) -> dict[str, mx.array]:
+def dinov2_params(state: dict[str, Any], patch: int, dtype: mx.Dtype | None = None) -> dict[str, mx.array]:
     """DINOv2 checkpoint tensors (hub names) -> the float32 arrays of this layout, plus the embedding's.
 
     Exact in real arithmetic (float64, stored float32): LayerScale folded, the patch convolution as

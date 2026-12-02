@@ -19,7 +19,7 @@ grid; the last only for the density row.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -47,7 +47,7 @@ def fp32(name: str) -> bool:
     return name.startswith(("tok.", "dec.first", "dec.last", "dec.colour", "enc.table", "enc.mean", "enc.std"))
 
 
-def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:  # noqa: PLR0915 - one pass over the checkpoint
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:  # noqa: PLR0915 - one pass over the checkpoint
     """The checkpoint's tensors (upstream names) -> the float32 arrays the forward uses. Empties `state`."""
     out: dict[str, mx.array] = {}
 

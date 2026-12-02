@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import functools
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -32,7 +32,6 @@ from fastforks.shared.mlx_vit import EPS, _embed, blocks, dinov2_params, dinov2_
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    import torch
 
 LAYOUT = "a2f-v1"  # version of `prepare`'s parameter layout (for the conversion cache's file name)
 GRIDS = (14, 7, 3)  # fixed: upstream pools each patch to these grids (patch, patch // 2, patch // 4)
@@ -65,7 +64,7 @@ def _remap(key: str, layers: Sequence[int]) -> str:
     return k
 
 
-def prepare(state: dict[str, torch.Tensor], arch: str) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any], arch: str) -> dict[str, mx.array]:
     """Checkpoint tensors (upstream `Any2Full` names) -> the float32 arrays `forward` uses."""
     layers = tuple(i - 1 for i in LAYERS[arch])[1:]  # upstream's 0-based blocks with a prompt branch
     state = {_remap(k, layers): v for k, v in state.items()}

@@ -21,7 +21,7 @@ last layers when the weights are cast, with the LayerNorm eps divided by 64; hid
 from __future__ import annotations
 
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -32,8 +32,6 @@ from fastforks.shared.mlx_vit import blocks, patches, rope_tables
 from .config import CONFIGS, PATCH, REGISTERS, Config, rope_table_host
 
 if TYPE_CHECKING:
-    import torch
-
     from fastforks.features._runner import Context
 
 LAYOUT = "v1"  # version of `prepare`'s parameter layout (part of the conversion cache's file name)
@@ -43,7 +41,7 @@ STREAM_SCALE = 8.0
 SCALED = ("prefix", "patch.", "proj.", "fc2.", "w3.")  # what the stream scale divides (embedding, branch outputs)
 
 
-def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:
     """Checkpoint tensors (HF names) -> the float32 arrays the forward uses. Empties `state` as it goes."""
     out: dict[str, mx.array] = {}
 

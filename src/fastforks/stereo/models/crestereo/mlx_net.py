@@ -49,7 +49,7 @@ LAYOUT = "v1"  # version of `prepare`'s parameter layout (part of the conversion
 
 
 # --------------------------------------------------------------------------- weights
-def prepare(state: dict[str, np.ndarray], *, pad: bool) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any], *, pad: bool) -> dict[str, mx.array]:
     """MegEngine checkpoint arrays -> the float32 arrays the forward uses (see module docstring).
 
     `pad`: widen the encoder's 96-channel stage to 128.

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -150,7 +150,7 @@ def _pad_to(a: np.ndarray, axis: int, size: int) -> np.ndarray:
     return np.pad(a, width)
 
 
-def prepare(state: Mapping[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: Mapping[str, Any]) -> dict[str, mx.array]:
     """`roma_outdoor.pth` (torch tensors) -> float32 arrays: BatchNorms folded (float64), linear weights `[in, out]`."""
     c = _Converter(state)
     c.vgg()
@@ -164,7 +164,7 @@ def prepare(state: Mapping[str, torch.Tensor]) -> dict[str, mx.array]:
     return c.out
 
 
-def prepare_dino(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare_dino(state: dict[str, Any]) -> dict[str, mx.array]:
     """`dinov2_vitl14_pretrain.pth` -> `mlx_vit.dinov2_params`' arrays (float32)."""
     return mlx_vit.dinov2_params(state, PATCH)
 

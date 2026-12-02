@@ -28,7 +28,7 @@ from __future__ import annotations
 import functools
 import math
 from collections import OrderedDict
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 
@@ -110,7 +110,7 @@ def _attention(out: dict[str, mx.array], k: str, s: dict[str, np.ndarray], name:
     out[k + ".mlp2.bias"] = _a(s[name + ".mlp.proj2.bias"] * g2)
 
 
-def prepare(state: dict[str, np.ndarray]) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:
     """Checkpoint arrays (upstream names) -> the float32 arrays `Engine` uses; empties `state`."""
     vit = {k.removeprefix("pixel_encoder."): state.pop(k) for k in list(state) if k.startswith("pixel_encoder.")}
     vit.pop("register_tokens", None)  # unused: no register tokens

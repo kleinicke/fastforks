@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from fastforks.stereo._mlx import MlxStereo, twin_context
 
@@ -26,7 +26,7 @@ class _MlxFs(MlxStereo):
 
         prm: Params = ctx.params
 
-        def state() -> object:
+        def state() -> dict[str, Any]:
             from .net.fast_foundation_stereo.ckpt_utils import tao_edgenext_keys  # noqa: PLC0415 - imports torch: a miss only
 
             return tao_edgenext_keys(twin_context(ctx).state_dict(key="state_dict", strip="model."))
@@ -55,7 +55,7 @@ class _MlxFfs(MlxStereo):
 
         prm: Params = ctx.params
 
-        def state() -> object:
+        def state() -> dict[str, Any]:
             from .model import _ffs_extra  # noqa: PLC0415 - imports torch: a miss only
             from .net.fast_foundation_stereo.ckpt_utils import remap_state_dict  # noqa: PLC0415 - imports torch: a miss only
 

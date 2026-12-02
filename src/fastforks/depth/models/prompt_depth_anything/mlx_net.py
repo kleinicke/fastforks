@@ -16,7 +16,7 @@ from __future__ import annotations
 import functools
 import math
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -38,7 +38,7 @@ TABLES = 8  # position tables kept (one per grid size, least recently used dropp
 AREA_EPS = 1e-3  # OpenCV computeResizeAreaTab's threshold for partial source cells
 
 
-def prepare(state: dict[str, np.ndarray]) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:
     """Checkpoint tensors (upstream `PromptDA` names) -> the float32 arrays `forward` uses."""
     vit = {k.removeprefix("pretrained."): state.pop(k) for k in list(state) if k.startswith("pretrained.")}
     out = dinov2_params(vit, PATCH)

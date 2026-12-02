@@ -17,7 +17,7 @@ The call takes a clip `[B, T, 3, h, w]` (or an image `[B, 3, h, w]`, repeated to
 from __future__ import annotations
 
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -26,8 +26,6 @@ from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_vit import blocks, depth_of
 
 if TYPE_CHECKING:
-    import torch
-
     from fastforks.features._runner import Context
 
 LAYOUT = "v1"  # version of `prepare`'s parameter layout (part of the conversion cache's file name)
@@ -40,7 +38,7 @@ def _pairs(dim: int) -> np.ndarray:
     return np.concatenate([np.arange(0, dim, 2), np.arange(1, dim, 2)])
 
 
-def prepare(state: dict[str, torch.Tensor], heads: int) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any], heads: int) -> dict[str, mx.array]:
     """The fused `model._fuse` state (torch tensors) -> the float32 arrays the forward uses. Empties `state`."""
     out: dict[str, mx.array] = {}
 

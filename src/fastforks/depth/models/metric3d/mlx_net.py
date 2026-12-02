@@ -23,7 +23,7 @@ from __future__ import annotations
 import functools
 import math
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -67,7 +67,7 @@ def _anchors() -> np.ndarray:
     return np.exp(np.where(i < BINS // 2, start + step * i, end - step * (BINS - 1 - i)).astype(np.float32))
 
 
-def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:  # noqa: C901, PLR0915 - the network's layers in sequence
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:  # noqa: C901, PLR0915 - the network's layers in sequence
     """Checkpoint tensors (`depth_model.` stripped) -> the float32 arrays of `Engine`; takes them out of `state`."""
     vit: dict[str, torch.Tensor] = {}
     for k in [k for k in state if k.startswith("encoder.")]:

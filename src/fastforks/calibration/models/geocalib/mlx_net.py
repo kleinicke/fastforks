@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 from functools import partial
+from typing import Any
 
 import numpy as np
 
@@ -65,7 +66,7 @@ def _bases(rng: np.random.RandomState) -> np.ndarray:
     return r / np.maximum(np.sqrt((r**2).sum(1, keepdims=True, dtype=np.float32)), np.float32(1e-12))  # [1, D, R]
 
 
-def prepare(state: dict[str, np.ndarray]) -> dict[str, mx.array]:  # noqa: C901, PLR0915 - a line per layer
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:  # noqa: C901, PLR0915 - a line per layer
     """Checkpoint tensors (upstream `GeoCalib` names, emptied) -> the float32 arrays `forward` uses."""
     out: dict[str, mx.array] = {}
 

@@ -17,7 +17,7 @@ statistics and the softmax accumulate in float32 inside MLX's kernels, the activ
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -104,7 +104,7 @@ def _norm(state: dict[str, torch.Tensor], src: str, dst: str, out: dict[str, mx.
         _put(out, f"{dst}.{leaf}", _np(state, f"{src}.{leaf}"))
 
 
-def prepare(state: dict[str, torch.Tensor], kind: str) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any], kind: str) -> dict[str, mx.array]:
     """The checkpoint's tensors (`vision_model.*`, `text_model.*`, the projections) -> this layout's float32 arrays.
 
     `v.*` is the vision tower, `t.*` the text tower, `scale` / `bias` the checkpoint's logit scale and bias.

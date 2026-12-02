@@ -20,7 +20,7 @@ from __future__ import annotations
 import functools
 import math
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -275,7 +275,7 @@ class _Converter:
         self.put("temb", self.take("t_embedding")[0])
 
 
-def prepare(state: Mapping[str, np.ndarray]) -> dict[str, mx.array]:
+def prepare(state: Mapping[str, Any]) -> dict[str, mx.array]:
     """The checkpoint (torch tensors, upstream's names, the raw time table) -> float32 arrays.
 
     OHWI convolutions, `[in, out]` linears, BatchNorms folded, fused GEMMs.

@@ -16,7 +16,7 @@ kernels); the 1-channel output convolution and what follows run in fp32, as in t
 from __future__ import annotations
 
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -41,7 +41,7 @@ TABLES = 8  # position tables kept (one per grid size, least recently used dropp
 SHUFFLE = (4, 2)  # stride (= kernel) of the transposed convolutions of the two finest levels
 
 
-def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:
     """Checkpoint tensors (upstream `DepthAnythingV2` names) -> the float32 arrays `forward` uses."""
     vit = {k.removeprefix("pretrained."): state.pop(k) for k in list(state) if k.startswith("pretrained.")}
     out = dinov2_params(vit, PATCH)

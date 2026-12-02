@@ -13,7 +13,7 @@ The final linear layer and the L2 normalisation run in float32.
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -58,7 +58,7 @@ def _queries(state: dict[str, torch.Tensor], i: int, heads: int) -> np.ndarray:
     return q @ wc[:c].T + bc[:c]
 
 
-def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:
     """Checkpoint tensors (`backbone.dino.*`, `aggregator.*`) -> the float32 arrays of this layout."""
     out = prepare_trunk(dict(state), "backbone.dino.")
 

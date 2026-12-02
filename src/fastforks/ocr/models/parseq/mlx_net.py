@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -27,7 +27,6 @@ from fastforks.shared import mlx_vit
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    import torch
 
 __all__ = ["SOURCES", "MlxParseq", "prepare"]
 
@@ -38,7 +37,7 @@ STEPS = 26
 EOS = 0
 
 
-def prepare(state: Mapping[str, torch.Tensor], dim: int) -> dict[str, mx.array]:
+def prepare(state: Mapping[str, Any], dim: int) -> dict[str, mx.array]:
     """The checkpoint -> float32 host arrays of this layout (`[in, out]` matrices, the MHA projections split)."""
 
     def take(k: str) -> np.ndarray:

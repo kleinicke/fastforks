@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -218,7 +218,7 @@ class _Converter:
         self.put("time", self.take("time_emb")[0])
 
 
-def prepare(state: Mapping[str, np.ndarray], *, tiny: bool) -> dict[str, mx.array]:
+def prepare(state: Mapping[str, Any], *, tiny: bool) -> dict[str, mx.array]:
     """The checkpoint (torch tensors, upstream's names) -> float32 arrays: OHWI convs, `[in, out]` linear weights."""
     c = _Converter(state)
     if tiny:

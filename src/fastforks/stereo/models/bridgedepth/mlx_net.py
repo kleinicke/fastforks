@@ -19,7 +19,7 @@ in the run dtype.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import numpy as np
 
@@ -30,9 +30,6 @@ from fastforks.shared.igev_blocks import mlx_blocks as bl
 from fastforks.shared.igev_blocks.mlx_blocks import Conv, Weights
 from fastforks.shared.mlx_port import tap
 from fastforks.shared.mlx_vit import dinov2_layers, dinov2_params, dinov2_table
-
-if TYPE_CHECKING:
-    import torch
 
 __all__ = ["DINO_LAYOUT", "LAYOUT", "SOURCES", "MlxBridgeDepth", "fp32", "prepare_dino"]
 
@@ -57,7 +54,7 @@ def fp32(k: str) -> bool:
     return dav2.fp32(k)
 
 
-def prepare_dino(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare_dino(state: dict[str, Any]) -> dict[str, mx.array]:
     """BridgeDepth checkpoint tensors (`mono.pretrained`, `mono.depth_head`) -> float32 arrays (popped)."""
     vit = {k.removeprefix("mono.pretrained."): state.pop(k) for k in list(state) if k.startswith("mono.pretrained.")}
     out = dinov2_params(vit, dav2.PATCH)
