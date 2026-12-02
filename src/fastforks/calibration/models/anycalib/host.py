@@ -244,18 +244,20 @@ def _cost(res: np.ndarray, valid: np.ndarray) -> np.ndarray:
     return (c * valid).sum(-1) / valid.sum(-1)
 
 
-def fit(rays: np.ndarray, h: int, w: int, iters: int) -> np.ndarray:
+def fit(
+    rays: np.ndarray, h: int, w: int, iters: int, residual_jac: Callable[..., tuple[np.ndarray, ...]] = _residual_jac
+) -> np.ndarray:
     """Pinhole `(fx, fy, cx, cy)` `[B, 4]` of rays `[B, h * w, 3]`: linear fit, Gauss-Newton steps (`model.fit`)."""
     xs, ys = np.meshgrid(np.arange(w, dtype=F32), np.arange(h, dtype=F32))
     coords = (np.stack((xs, ys), -1) + F32(0.5)).reshape(h * w, 2)
     init = _linear_fit(coords, rays)
     params = init
     with np.errstate(all="ignore"):
-        res, jac, valid = _residual_jac(params, rays, coords)
+        res, jac, valid = residual_jac(params, rays, coords)
         cost0 = _cost(res, valid)
         for _ in range(iters):
             params = params + _step(jac, res, valid)
-            res, jac, valid = _residual_jac(params, rays, coords)
+            res, jac, valid = residual_jac(params, rays, coords)
         cost = _cost(res, valid)
     return np.where((cost > cost0)[:, None], init, params).astype(F32)
 
@@ -274,7 +276,12 @@ def camera(params: np.ndarray, scale: np.ndarray, shift: np.ndarray, h: int) -> 
     return {"intrinsics": k, "vfov": np.asarray(angles, F32)}
 
 
-def calibrate(image: np.ndarray, p: Params, tangent: Callable[[np.ndarray], np.ndarray]) -> dict[str, np.ndarray]:
+def calibrate(
+    image: np.ndarray,
+    p: Params,
+    tangent: Callable[[np.ndarray], np.ndarray],
+    residual_jac: Callable[..., tuple[np.ndarray, ...]] = _residual_jac,
+) -> dict[str, np.ndarray]:
     """Whole pipeline around `tangent`: network input `[B, 3, h, w]` -> tangent map `[B, h, w, 2]` (float32)."""
     from .params import target_size  # noqa: PLC0415
 
@@ -282,4 +289,4 @@ def calibrate(image: np.ndarray, p: Params, tangent: Callable[[np.ndarray], np.n
     x, scale, shift = preprocess(image, target_size(h, w, p))
     rays = expmap_at_z1(tangent(x))
     b, hh, ww, _ = rays.shape
-    return camera(fit(rays.reshape(b, hh * ww, 3), hh, ww, p.gn_iters), scale, shift, h)
+    return camera(fit(rays.reshape(b, hh * ww, 3), hh, ww, p.gn_iters, residual_jac), scale, shift, h)

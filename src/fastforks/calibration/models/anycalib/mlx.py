@@ -47,7 +47,9 @@ class MlxPortable(Runner):
 
     def __call__(self, image: np.ndarray) -> dict[str, np.ndarray]:  # ty: ignore[invalid-method-override] - an array runner
         """Pinhole intrinsics and vertical field of view of `[B, 3, H, W]` RGB in `[0, 1]`."""
-        return host.calibrate(image, self.ctx.params, self._tangent)
+        from .mlx_fit import residual_jac  # noqa: PLC0415 - imports mlx
+
+        return host.calibrate(image, self.ctx.params, self._tangent, residual_jac)
 
 
 RUNNERS = {"portable_mlx": MlxPortable}
