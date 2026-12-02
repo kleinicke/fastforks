@@ -31,10 +31,15 @@ Stages:
   1.5e-3 in the identity coefficients. Upstream's `convert_pose_state_dict` needs `layer.` renamed to `model.layer.`
   under transformers 5.19. The host code (`host.py`, no torch) reproduces upstream's square boxes, camera decode and
   OpenCV 4.10 crops (1500 random squares equal; the row coordinate is rounded once, the column's offset and step
-  separately). Open until B exists: card, golden, runners in the registry, speed rows.
-- B the SOMA body model (mesh and joints): `py-soma-x==0.3.3` (Apache-2.0; `warp-lang`, `usd-core`, `cholespy`,
-  `rtree`) as the reference for an in-library version; goldens from the CUDA box. Body Pose uses its
-  `legacy_pose021` twist profile, Motion `runtime`.
+  separately). Open: card, golden, runners in the registry (with B's mesh and
+  joints), speed rows.
+- B the SOMA body model (77 joints, 18056-vertex mesh): our own, in `pose/models/gemx` (`soma_rig`, `soma_fit`,
+  `soma_pose` in NumPy; `mlx_soma` for the pose correctives and skinning), without `py-soma-x`, `warp-lang`,
+  `usd-core` or `scipy`; only converting `correctives_model.pt` needs torch. Done on MLX with Body Pose's
+  `legacy_pose021` twist reference. Against `py-soma-x==0.3.3` (CPU) on the real assets, fed with the Stage A
+  parameters (two people): bind skeleton, rest shape, joints and vertices within 3.6e-6 m. Open: a PyTorch version,
+  the CUDA golden, the `runtime` twist reference for Motion, timing on an idle Mac (preparing a rig takes about 4 s
+  once, mostly the joint regressors).
 - C Body Motion.
 - Deferred: hands, ViPE (CUDA only), contact, rendering, calibrated cameras, smoothing (`gem/pose/smoothing.py`,
   `common/detectors/hand_boxes.py`, `camera_models.py`, `undistortion.py` and `restore_source_camera_predictions`
