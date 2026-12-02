@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import gc
 import json
+import os
 import pickle
 
 import pytest
@@ -85,6 +86,8 @@ def _skip_without_bn(ref: str) -> None:
         pytest.skip(f"{ref}: the checkpoint has no BatchNorm statistics")
 
 
+# GitHub CI has no weights cache: this test would download the weights of all 622 refs (hours), so it runs locally only.
+@pytest.mark.skipif(bool(os.environ.get("CI")), reason="downloads every model's weights; run locally")
 @pytest.mark.parametrize("ref", sorted(GOLDEN))
 def test_fp16_batchnorm_stats_are_finite(ref, monkeypatch):
     card = API[TASK[ref]].model_card(ref)
