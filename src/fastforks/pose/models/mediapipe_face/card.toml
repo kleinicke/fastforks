@@ -38,7 +38,7 @@ cuda_dtype = "float16"  # detection decoding, crops and projection stay float32
 
 [modes.kernels]
 status = "none"
-reason = "Not needed: two small depthwise-separable graphs (128 px detector, 256 px mesh) that run in about 3 ms (with a face; 1 ms without) in the portable torch path as CUDA graphs: launch overhead was the cost, there is no kernel a build would replace."
+reason = "Not needed: two small depthwise-separable graphs (128 px detector, 256 px mesh) run as CUDA graphs in the portable path. RTX 5060 Ti, 512 px image with one face: 5.5 ms per call, of which the detector net is 0.3 ms and the mesh net 1.0 ms; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by over 40 %, and its convolutions already take 1 to 3 us each."
 
 [output]
 label_set = "face-478"

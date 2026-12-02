@@ -38,7 +38,7 @@ cuda_dtype = "float16"  # detection decoding, crops and projection stay float32
 
 [modes.kernels]
 status = "none"
-reason = "Not needed: two small depthwise-separable graphs (192 px palm detector, 224 px landmark net) in the portable torch path as CUDA graphs: launch overhead was the cost, there is no kernel a build would replace."
+reason = "Not needed: two small depthwise-separable graphs (192 px palm detector, 224 px landmark net) run as CUDA graphs in the portable path. RTX 5060 Ti, 960 x 640 image with two hands: 5.5 ms per call, of which the palm net is 0.7 ms and the landmark net 0.7 ms for both hands; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by about 40 %, and its kernels already take 1 to 10 us each."
 
 [output]
 label_set = "coco-wholebody-hand-21"
