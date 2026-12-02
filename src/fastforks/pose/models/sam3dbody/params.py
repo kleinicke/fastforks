@@ -8,7 +8,6 @@ CONTEXT = 1280  # fixed: DINOv3 ViT-H+ feature width
 DEPTH = 6  # fixed: decoder layers
 HEADS = 8  # fixed: decoder attention heads
 HEAD_DIM = 64  # fixed: decoder attention head width
-VIT_DEPTH = 32  # fixed: DINOv3 ViT-H+ blocks
 KEYPOINTS = 70  # fixed: MHR70 keypoint set, the first of the keypoint mapping's 308 points
 POSE = 519  # fixed: pose parameters (6 global rotation, 260 body, 45 shape, 28 scale, 108 hand, 72 face)
 CAMERA = 3  # fixed: weak-perspective camera (scale, x, y)

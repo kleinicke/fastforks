@@ -1,7 +1,7 @@
 """SAM 3D Body's prompt encoder, body / hand decoders and heads, with the parameter names of Meta's `model.ckpt`.
 
-The backbone is the family's DINOv3 ViT-H+ (`features.models.dinov3`); `backbone_state` renames Meta's DINOv3
-parameters to that network's. Everything here runs in float32, as Meta's code does whatever the backbone's precision.
+The backbone is the family's DINOv3 ViT-H+ (`features.models.dinov3`; `native` there renames Meta's DINOv3
+parameters to that network's). Everything here runs in float32, as Meta's code does whatever the backbone's precision.
 
 One network per branch: the body decoder works on the person crop, the hand decoder on hand crops; the modules of the
 hand branch carry the suffix `_hand`. Both share the prompt encoder, `prompt_to_token` and the hand detection heads.
@@ -41,11 +41,10 @@ from .params import (
     PROMPTS,
     RAY_BANDS,
     RAY_MAX_FREQUENCY,
-    VIT_DEPTH,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable
 
 
 class LayerNorm2d(nn.Module):
@@ -405,47 +404,3 @@ class SAM3DBody(nn.Module):
             position[:, at_3d] = get("keypoint3d_posemb_linear")(points)
         tokens = decoder.norm_final(tokens)
         return tokens[:, boxes : boxes + 2], predict(tokens[:, POSE_TOKEN])
-
-
-def backbone_periods(sd: Mapping[str, torch.Tensor], prefix: str = "backbone.encoder.") -> torch.Tensor:
-    """The RoPE periods Meta's code runs with (the stored, bfloat16-rounded ones), float32."""
-    return sd[prefix + "rope_embed.periods"].float()
-
-
-def backbone_state(sd: Mapping[str, torch.Tensor], prefix: str = "backbone.encoder.") -> dict[str, torch.Tensor]:
-    """Meta's DINOv3 parameters (`qkv`, `mlp.w1`, ...) under the names of `features.models.dinov3.net.DINOv3ViT`.
-
-    Not among them: `rope_embed.periods`, that network's table rounded to bfloat16 (`backbone_periods`).
-    """
-    width = sd[prefix + "cls_token"].shape[-1]
-    out = {
-        "embeddings.cls_token": sd[prefix + "cls_token"],
-        "embeddings.register_tokens": sd[prefix + "storage_tokens"],
-        "embeddings.mask_token": torch.zeros(1, 1, width),
-        "embeddings.patch_embeddings.weight": sd[prefix + "patch_embed.proj.weight"],
-        "embeddings.patch_embeddings.bias": sd[prefix + "patch_embed.proj.bias"],
-        "norm.weight": sd[prefix + "norm.weight"],
-        "norm.bias": sd[prefix + "norm.bias"],
-    }
-    renamed = {
-        "attn.proj": "attention.o_proj",
-        "mlp.w1": "mlp.gate_proj",
-        "mlp.w2": "mlp.up_proj",
-        "mlp.w3": "mlp.down_proj",
-        "norm1": "norm1",
-        "norm2": "norm2",
-    }
-    for i in range(VIT_DEPTH):
-        theirs, ours = f"{prefix}blocks.{i}.", f"layer.{i}."
-        q, k, v = sd[theirs + "attn.qkv.weight"].chunk(3)
-        # `bias_mask` zeroes the key bias (DINOv3's masked qkv bias)
-        bq, _, bv = (sd[theirs + "attn.qkv.bias"] * sd[theirs + "attn.qkv.bias_mask"]).chunk(3)
-        out[ours + "attention.q_proj.weight"], out[ours + "attention.q_proj.bias"] = q, bq
-        out[ours + "attention.k_proj.weight"] = k
-        out[ours + "attention.v_proj.weight"], out[ours + "attention.v_proj.bias"] = v, bv
-        for source, target in renamed.items():
-            for part in ("weight", "bias"):
-                out[f"{ours}{target}.{part}"] = sd[f"{theirs}{source}.{part}"]
-        out[ours + "layer_scale1.lambda1"] = sd[theirs + "ls1.gamma"]
-        out[ours + "layer_scale2.lambda1"] = sd[theirs + "ls2.gamma"]
-    return out

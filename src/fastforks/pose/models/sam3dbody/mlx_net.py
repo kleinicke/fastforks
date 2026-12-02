@@ -63,11 +63,11 @@ def load_arrays(ctx: Context) -> dict[str, mx.array]:
     scale = STREAM_SCALE if ctx.dtype == "float16" else 1.0
 
     def build() -> tuple[dict[str, mx.array], dict[str, Any]]:
-        from . import net  # noqa: PLC0415 - converting imports torch
+        from fastforks.features.models.dinov3.native import backbone_periods, backbone_state  # noqa: PLC0415 - torch
 
         sd = ctx.state_dict(0, strip="")
-        out = {VIT + k: v for k, v in dinov3.divide_stream(dinov3.prepare(net.backbone_state(sd)), scale).items()}
-        out[_PERIODS] = mx.array(net.backbone_periods(sd).numpy())
+        out = {VIT + k: v for k, v in dinov3.divide_stream(dinov3.prepare(backbone_state(sd)), scale).items()}
+        out[_PERIODS] = mx.array(backbone_periods(sd).numpy())
         heads = {k: v for k, v in sd.items() if not k.startswith(_BACKBONE) and not k.startswith(_UNUSED)}
         shapes = {k: tuple(v.shape) for k, v in heads.items()}
         for name, t in heads.items():

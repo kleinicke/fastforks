@@ -10,7 +10,7 @@ Chosen 2026-12-02, in this order. Licence texts were read the same day. This is 
 ## GEM-X
 
 Read from `NVlabs/GEM-X` at `4aef1452e5df171deff4f293c08e643eb450981e` and the `nvidia/GEM-X` file list at
-`b111f2dc`; no weights downloaded yet.
+`b111f2dc`. Weights on the Mac under `/Volumes/Daten/ff-gemx/weights` (downloaded 2026-12-02, checksums verified).
 
 Three models:
 
@@ -22,12 +22,16 @@ Three models:
 
 Stages:
 
-- A `gem-x`: body pose per crop (PyTorch and MLX). The checkpoint is converted to safetensors (upstream loads it with
-  `weights_only=False`). The head (`pose/models/gemx/net.py`) matches upstream's `SOMABodyHeadV2` on random weights
-  (rotations within 2e-7, all other outputs equal, CPU float32). The host code (`host.py`, no torch) reproduces
-  upstream's square boxes, camera decode and OpenCV 4.10 crops (1500 random squares equal; the row coordinate is
-  rounded once, the column's offset and step separately). Open until the checkpoint is here: its backbone key layout
-  (native or Transformers names), conversion, runners, card and golden.
+- A `gem-x`: body pose per crop. Ported in PyTorch (`pose/models/gemx/model.py`) and MLX (`mlx.py`), not yet
+  registered (no card): it ends at SOMA parameters and the crop camera. The checkpoint loads with the restricted
+  loader (no unsafe globals), so nothing is converted; its backbone is in Meta's DINOv3 layout like SAM 3D Body's
+  (`features.models.dinov3.native`), and the mapping equals upstream's tensor for tensor. Against upstream on the
+  real weights (two crops of one frame, MPS, upstream float32): ours float32 on MPS and MLX within 2e-5 in the
+  backbone features / token and 2e-6 in every head output; float16 within 6e-4 in rotations, 6e-4 in the camera,
+  1.5e-3 in the identity coefficients. Upstream's `convert_pose_state_dict` needs `layer.` renamed to `model.layer.`
+  under transformers 5.19. The host code (`host.py`, no torch) reproduces upstream's square boxes, camera decode and
+  OpenCV 4.10 crops (1500 random squares equal; the row coordinate is rounded once, the column's offset and step
+  separately). Open until B exists: card, golden, runners in the registry, speed rows.
 - B the SOMA body model (mesh and joints): `py-soma-x==0.3.3` (Apache-2.0; `warp-lang`, `usd-core`, `cholespy`,
   `rtree`) as the reference for an in-library version; goldens from the CUDA box. Body Pose uses its
   `legacy_pose021` twist profile, Motion `runtime`.

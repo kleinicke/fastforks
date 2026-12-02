@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import torch
 
 from fastforks._core.checkpoint import load_strict
+from fastforks.features.models.dinov3.native import backbone_periods, backbone_state
 from fastforks.features.models.dinov3.net import CONFIGS, DINOv3ViT
 from fastforks.pose._runner import MeshRunner
 from fastforks.shared.arena import upload
@@ -32,8 +33,8 @@ def _backbone(sd: dict[str, torch.Tensor], what: str, device: torch.device, dtyp
     with torch.device("meta"):
         vit = DINOv3ViT(CONFIGS[ARCH])
     scale = _STREAM_SCALE if dtype == torch.float16 else 1.0
-    vit = vit.load(net.backbone_state(sd), scale, what, dtype).eval().pack()
-    vit.periods = net.backbone_periods(sd)
+    vit = vit.load(backbone_state(sd), scale, what, dtype).eval().pack()
+    vit.periods = backbone_periods(sd)
     if device.type == "cuda":
         upload(vit, device)
         return vit

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 
 import numpy as np
+import pytest
 import torch
 
 from fastforks.pose.models.gemx import host, net
@@ -47,3 +48,21 @@ def test_camera_arithmetic_equals_the_heads():
     np.testing.assert_array_equal(
         host.translation(camera, squares, k), net.translation(t(camera), t(squares), t(k)).numpy()
     )
+
+
+def test_mlx_head_equals_the_torch_head():
+    mx = pytest.importorskip("mlx.core")
+    from fastforks.pose.models.gemx import mlx_net  # noqa: PLC0415 - needs MLX
+
+    torch.manual_seed(0)
+    head = net.BodyHead()
+    with torch.no_grad():
+        for p in head.parameters():
+            p.normal_(0, 0.03)
+    context, cliff = torch.randn(2, 6, net.CONTEXT), torch.randn(2, net.CLIFF)
+    with torch.inference_mode():
+        want = head(context, cliff)
+    params = mlx_net.prepare({k: v.numpy() for k, v in head.state_dict().items()})
+    got = mlx_net.forward(params, mx.array(context.numpy()), mx.array(cliff.numpy()))
+    for name, value in want._asdict().items():
+        np.testing.assert_allclose(np.array(got[name]), value.numpy(), atol=2e-4, err_msg=name)
