@@ -269,11 +269,11 @@ def scan_codes(image: ImageLike, formats: str | list[str] = "common", effort: st
         raise MissingDependencyError(msg) from err
     pixels = _uint8(image, torch.device("cpu")).permute(1, 2, 0).contiguous().numpy()
     try:
-        result = tapirscan.scan(pixels, mode=effort, formats=formats)  # ty: ignore[invalid-argument-type]
+        result = tapirscan.scan(pixels, mode=effort, formats=formats)
     except ValueError as err:
         raise InputError(str(err)) from err
     return [
-        Code(b.text, str(b.format), np.array([[p.x, p.y] for p in b.polygon], np.float32), b.as_dict()["content"])  # ty: ignore[invalid-argument-type]
+        Code(b.text, str(b.format), np.array([[p.x, p.y] for p in b.polygon], np.float32), b.as_dict()["content"])
         for b in result.barcodes
     ]
 
