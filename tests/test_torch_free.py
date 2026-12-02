@@ -327,6 +327,19 @@ def test_load_api_without_torch():
     _ok(_blocked(code))
 
 
+def test_mesh_save_without_torch(tmp_path):
+    """A NumPy mesh (`PoseMeshResult.mesh()` of NumPy outputs) saves without torch."""
+    code = (
+        "import sys\n"
+        "import numpy as np\n"
+        "from fastforks.stereo.geometry.mesh import Mesh\n"
+        "Mesh(np.eye(3, dtype=np.float32), np.array([[0, 1, 2]])).save(sys.argv[1])\n"
+        "done()\n"
+    )
+    _ok(_blocked(code, str(tmp_path / "m.ply")))
+    assert (tmp_path / "m.ply").stat().st_size > 0
+
+
 def _refs() -> list[str]:
     return [ref for refs in TORCH_FREE.values() for ref in refs]
 

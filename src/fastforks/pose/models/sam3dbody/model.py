@@ -15,8 +15,9 @@ from fastforks.features.models.dinov3.net import CONFIGS, DINOv3ViT
 from fastforks.pose._runner import MeshRunner
 from fastforks.shared.arena import upload
 
-from . import body, net
+from . import net
 from .mhr import MHR
+from .params import KEYPOINTS, mesh_shapes
 from .pipeline import Estimator
 
 if TYPE_CHECKING:
@@ -58,24 +59,7 @@ class Portable(MeshRunner):
         self.nets = (heads, backbone)
         self.estimator = Estimator(heads, backbone, mhr, ctx.device, ctx.torch_dtype)
         self.faces = mhr.faces
-        vertices, joints = mhr.base_shape.shape[0], mhr.offsets.shape[0]
-        self.mesh_shapes = {
-            "keypoints_3d": (body.KEYPOINTS, 3),
-            "vertices": (vertices, 3),
-            "translation": (3,),
-            "focal": (),
-            "global_rot": (3,),
-            "body_pose": (133,),
-            "hand_pose": (2 * body.HAND_CONT,),
-            "scale_params": (28,),
-            "shape_params": (45,),
-            "expression_params": (72,),
-            "model_params": (204,),
-            "joint_coords": (joints, 3),
-            "joint_rotations": (joints, 3, 3),
-            "hand_boxes": (2, 4),
-            "hands_used": (2,),
-        }
+        self.mesh_shapes = mesh_shapes(mhr.base_shape.shape[0], mhr.offsets.shape[0])
 
     def networks(self) -> tuple[torch.nn.Module, ...]:
         """The decoders and the backbone; the pipeline around them is data dependent, so there is no `module()`."""
@@ -86,7 +70,7 @@ class Portable(MeshRunner):
         assert boxes is not None  # noqa: S101 - the task API checks top-down calls
         out = self.estimator(image, boxes.float())
         people = boxes.shape[0]
-        out["keypoint_scores"] = boxes.new_ones(people, body.KEYPOINTS, dtype=torch.float32)
+        out["keypoint_scores"] = boxes.new_ones(people, KEYPOINTS, dtype=torch.float32)
         out["scores"] = boxes.new_ones(people, dtype=torch.float32)
         return out
 

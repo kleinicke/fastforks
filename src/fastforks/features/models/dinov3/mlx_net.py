@@ -84,6 +84,18 @@ def prepare(state: dict[str, Any]) -> dict[str, mx.array]:
     return out
 
 
+def divide_stream(arrays: dict[str, mx.array], scale: float) -> dict[str, mx.array]:
+    """`prepare`'s arrays for a residual stream divided by `scale` (a power of two: exact), before any cast."""
+    if scale == 1.0:
+        return arrays
+
+    def scaled(k: str) -> bool:  # `blocks.<i>.proj.weight` -> `proj.weight`
+        name = k.split(".", 2)[2] if k.startswith("blocks.") else k
+        return name.startswith(SCALED)
+
+    return {k: v / scale if scaled(k) else v for k, v in arrays.items()}
+
+
 def forward(  # noqa: PLR0913, PLR0917 - the network's pieces
     p: dict[str, mx.array],
     cfg: Config,
@@ -114,12 +126,8 @@ class Engine:
         self.scale = STREAM_SCALE if half and self.cfg.hidden_size >= WIDE else 1.0
         scale = self.scale
 
-        def scaled(k: str) -> bool:  # `blocks.<i>.proj.weight` -> `proj.weight`
-            name = k.split(".", 2)[2] if k.startswith("blocks.") else k
-            return scale != 1.0 and name.startswith(SCALED)
-
-        def build() -> dict[str, mx.array]:  # the scale (a power of two: exact) before the cache's cast
-            return {k: v / scale if scaled(k) else v for k, v in prepare(ctx.state_dict()).items()}
+        def build() -> dict[str, mx.array]:
+            return divide_stream(prepare(ctx.state_dict()), scale)
 
         layout = LAYOUT if scale == 1.0 else f"{LAYOUT}-s{scale:g}"
         self.p = converted(ctx, layout, build, dtype=ctx.dtype)

@@ -3,7 +3,7 @@ name = "SAM 3D Body"
 summary = "SAM 3D Body (Meta, 2025): full-body mesh recovery from one image. Takes person boxes (e.g. from `fastforks.detection`) and returns, per person, 70 keypoints in 2D and 3D, a mesh of the MHR body model with its pose and shape parameters, and the camera translation. A DINOv3 ViT-H+ backbone, a prompted transformer decoder for the body and one for the hands."
 tier = "experimental"
 outputs = ["keypoints", "keypoint_scores", "boxes", "scores", "keypoints_3d", "vertices", "translation", "focal", "global_rot", "body_pose", "hand_pose", "scale_params", "shape_params", "expression_params", "model_params", "joint_coords", "joint_rotations", "hand_boxes", "hands_used"]
-uses = ["arena", "topdown"]  # fastforks.shared modules this family imports
+uses = ["arena", "mlx_vit", "topdown"]  # fastforks.shared modules this family imports
 licence_notes = [
   "Code and weights use Meta's SAM License (conditions apply); read it before commercial use.",
   "The image backbone runs on fastforks' DINOv3 module with the weights of this checkpoint.",
@@ -40,6 +40,7 @@ input = "imagenet"  # the runner crops each box and normalises the crops itself
 [modes.portable]
 cuda_dtype = "float32"
 mps_dtypes = ["float32", "float16"]
+mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
 status = "none"

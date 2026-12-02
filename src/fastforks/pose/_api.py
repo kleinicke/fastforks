@@ -205,9 +205,11 @@ class PoseMeshResult(PoseResult):
         Raises:
             IndexError: No such person.
         """
-        from fastforks.stereo.geometry.mesh import Mesh  # noqa: PLC0415 - imports torch
+        from fastforks.stereo.geometry.mesh import Mesh  # noqa: PLC0415 - mesh results only
 
-        one = self[person].to("cpu")
+        one = self[person]
+        if arrays.is_tensor(one.vertices):  # NumPy outputs stay NumPy (no torch)
+            one = one.to("cpu")
         return Mesh(one.vertices[0] + one.translation[0], one.faces)
 
     def to_list(self) -> list[dict[str, Any]]:

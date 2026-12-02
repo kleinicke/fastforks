@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from fastforks._core import arrays
 from fastforks._core.errors import InputError
 from fastforks._core.io import atomic_write, check_suffix
 from fastforks._core.lazy import lazy
@@ -192,9 +193,9 @@ class Mesh(NumpyOutputs):
         return Mesh(self.vertices[used], new[faces], colors)
 
     def _arrays(self) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
-        v = self.vertices.detach().cpu().numpy().astype(np.float32, copy=False)
-        f = self.faces.detach().cpu().numpy()
-        c = None if self.colors is None else self.colors.detach().cpu().numpy()
+        v = arrays.to_numpy(self.vertices).astype(np.float32, copy=False)
+        f = arrays.to_numpy(self.faces)
+        c = None if self.colors is None else arrays.to_numpy(self.colors)
         if v.ndim != 2 or v.shape[1] != 3 or f.ndim != 2 or f.shape[1] != 3:  # noqa: PLR2004
             msg = f"a mesh has vertices [V, 3] and faces [F, 3], got {v.shape} and {f.shape}"
             raise InputError(msg)

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fixed: weights read from TorchScript archives with `uint32` tensors or a top-level script class were refused.
+- Fixed: `Mesh.save` failed on a mesh with NumPy arrays (`outputs="numpy"`, `mesh.to("numpy")`).
 
 ## 0.4.0 (2026-12-02)
 

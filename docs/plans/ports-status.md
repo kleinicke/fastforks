@@ -291,16 +291,28 @@ exist) and the MPS goldens, all passing. Still open:
 
 ## SAM 3D Body (pose, body mesh recovery): code in, not registered
 
-- `pose/models/sam3dbody` (PyTorch, portable fp32 / fp16) and `PoseMeshResult` are in. The card is
-  `card.pending.toml`, so the registry skips it: rename it to `card.toml` once there is a golden.
-- Missing: a golden from the upstream reference code (never from our own output), stats and memory rows, CUDA runs,
-  a hand-written MLX port (needs a NumPy reader for the tensors of the TorchScript `mhr_model.pt`).
-- Checked so far: the MHR body model against the released TorchScript module (below 0.0001 cm on CPU and MPS). The
-  network outputs have not been compared numerically with upstream.
-- Mac M-series, MPS, one person on a 2250x1500 photo, warm: about 2.1-3.2 s (fp32 and fp16, noisy, shared
-  machine); MPS driver memory 5.1 GB fp32, 4.0 GB fp16. The weights are gated: they come through the user's
-  Hugging Face login.
+- `pose/models/sam3dbody` (PyTorch portable and a hand-written MLX `portable_mlx`, fp32 / fp16) and `PoseMeshResult`
+  are in. The card is `card.pending.toml`, so the registry skips it: rename it to `card.toml` once there is a golden,
+  and add `sam-3d-body-dinov3-h@1` to `TORCH_FREE["pose"]` in `tests/test_torch_free.py`.
+- Missing: a golden from the upstream reference code (never from our own output), an original-code timing and stats
+  rows, CUDA runs, a parity test in the tree (it needs the registered variant).
+- Checked: the MHR body model against the released TorchScript module (below 0.0001 cm on CPU and MPS); MLX against
+  our PyTorch on MPS, one person, fp32: vertices within 0.022 mm, 2D keypoints within 0.017 px; MLX fp16 against
+  MPS fp32: vertices within 0.18 mm, keypoints within 0.07 px (MPS fp16 against fp32: 0.24 mm, 0.07 px). The same MLX
+  outputs with torch imports blocked and a warm conversion cache. The outputs have not been compared numerically with
+  upstream.
+- M1 Pro 16 GB, one person on a 2250x1500 photo (body crop and both hands), warm, shared machine (2026-12-02):
 
+  | backend | dtype | load | call | peak memory |
+  | --- | --- | --- | --- | --- |
+  | MPS (torch) | fp32 | 14 s | 2.37 s | 5.05 GB driver, 3.9 GB RSS |
+  | MPS (torch) | fp16 | 11 s | 2.12 s | 3.97 GB driver, 3.9 GB RSS |
+  | MLX | fp32 | 5.8 s | 2.29 s | 4.5 GB MLX, 2.9 GB RSS |
+  | MLX | fp16 | 3.7 s | 1.81 s | 2.8 GB MLX, 3.8 GB RSS |
+
+  MLX load times are with the converted weights cached; the first fp16 load converts them (14 s, 6 GB RSS). About
+  85 % of a call is the three ViT-H+ passes (0.52 s each in fp16).
+- The weights are gated: they come through the user's Hugging Face login.
 ## Known gaps that wait for a release
 
 - Original 0.2.0 limitations and measured 0.2.1 follow-up: [KNOWN_BROKEN_0.2.1.md](KNOWN_BROKEN_0.2.1.md).

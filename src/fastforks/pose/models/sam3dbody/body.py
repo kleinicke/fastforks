@@ -17,53 +17,30 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 
+from .params import (
+    BODY_CONT,
+    BODY_HAND,
+    FACE,
+    HAND_CONT,
+    HAND_ONE,
+    HAND_PAIRS,
+    HAND_SIX,
+    HAND_THREE,
+    JAW,
+    KEYPOINTS,
+    RIGHT_HAND,
+    SCALE,
+    SHAPE,
+    SINGLES,
+    SINGULAR,
+    TRANSLATIONS,
+    TRIPLES,
+    WRIST_LIMITS,
+)
+
 if TYPE_CHECKING:
     from .mhr import MHR
     from .net import PoseHead
-
-BODY_CONT = 260  # fixed: MHR continuous body pose
-HAND_CONT = 54  # fixed: MHR hand PCA components per hand
-SHAPE, SCALE, FACE = 45, 28, 72  # fixed: MHR parameter counts
-KEYPOINTS = 70  # fixed: MHR70, the first of the mapping's 308 points
-RIGHT_HAND = slice(21, 42)  # fixed: MHR70 keypoints of the right hand, its wrist (41) last
-WRIST_LIMITS = ((-2.2, 1.0), (-2.2, 1.5), (-1.2, 1.5))  # fixed: x, z, y radians (reference)
-
-# fixed: MHR's layout of the 133 body pose parameters and of their continuous form
-_TRIPLES = (
-    (0, 2, 4), (6, 8, 10), (12, 13, 14), (15, 16, 17), (18, 19, 20), (21, 22, 23), (24, 25, 26), (27, 28, 29),
-    (34, 35, 36), (37, 38, 39), (44, 45, 46), (53, 54, 55), (64, 65, 66), (85, 69, 73), (86, 70, 79), (87, 71, 82),
-    (88, 72, 76), (91, 92, 93), (112, 96, 100), (113, 97, 106), (114, 98, 109), (115, 99, 103), (130, 131, 132),
-)  # fmt: skip
-_SINGLES = (
-    1, 3, 5, 7, 9, 11, 30, 31, 32, 33, 40, 41, 42, 43, 47, 48, 49, 50, 51, 52, 56, 57, 58, 59, 60, 61, 62, 63, 67, 68,
-    74, 75, 77, 78, 80, 81, 83, 84, 89, 90, 94, 95, 101, 102, 104, 105, 107, 108, 110, 111, 116, 117, 118, 119, 120,
-    121, 122, 123,
-)  # fmt: skip
-_TRANSLATIONS = (124, 125, 126, 127, 128, 129)
-_HAND_DOFS = (3, 1, 1, 3, 1, 1, 3, 1, 1, 3, 1, 1, 2, 3, 1, 1)  # fixed: MHR hand joints in parameter order
-_BODY_HAND = slice(62, 116)  # fixed: MHR hand entries of the body pose (the hand PCA drives them)
-_JAW = slice(130, 133)
-_AXES = 3  # fixed: joints with three degrees of freedom are 6D in the continuous form
-_SINGULAR = 1e-6  # fixed: reference (gimbal lock threshold)
-
-
-def _hand_layout() -> tuple[list[int], list[int], list[int], list[int]]:
-    """(continuous indices of the 6D joints, their parameters, continuous indices of the pairs, their parameters)."""
-    six, three, pairs, one = [], [], [], []
-    cont = param = 0
-    for k in _HAND_DOFS:
-        if k == _AXES:
-            six += range(cont, cont + 6)
-            three += range(param, param + 3)
-        else:
-            pairs += range(cont, cont + 2 * k)
-            one += range(param, param + k)
-        cont += 2 * k
-        param += k
-    return six, three, pairs, one
-
-
-_HAND_SIX, _HAND_THREE, _HAND_PAIRS, _HAND_ONE = _hand_layout()
 
 
 def matrix_from_6d(x: torch.Tensor) -> torch.Tensor:
@@ -149,7 +126,7 @@ def euler_from_6d(x: torch.Tensor) -> torch.Tensor:
     third = F.normalize(torch.linalg.cross(first, x[..., 3:]), dim=-1)
     m = torch.stack((first, torch.linalg.cross(third, first), third), -1)
     sy = torch.hypot(m[..., 0, 0], m[..., 1, 0])
-    singular = sy < _SINGULAR
+    singular = sy < SINGULAR
     ex = torch.where(singular, torch.atan2(-m[..., 1, 2], m[..., 1, 1]), torch.atan2(m[..., 2, 1], m[..., 2, 2]))
     ez = torch.where(singular, 0.0, torch.atan2(m[..., 1, 0], m[..., 0, 0]))
     return torch.stack((ex, torch.atan2(-m[..., 2, 0], sy), ez), -1)
@@ -158,22 +135,22 @@ def euler_from_6d(x: torch.Tensor) -> torch.Tensor:
 def body_parameters(cont: torch.Tensor) -> torch.Tensor:
     """The 133 body pose parameters of the continuous form `[B, 260]`."""
     b = cont.shape[0]
-    split = 6 * len(_TRIPLES)
-    pairs = cont[:, split : split + 2 * len(_SINGLES)].reshape(b, -1, 2)
+    split = 6 * len(TRIPLES)
+    pairs = cont[:, split : split + 2 * len(SINGLES)].reshape(b, -1, 2)
     out = cont.new_zeros(b, 133)
-    out[:, [i for t in _TRIPLES for i in t]] = euler_from_6d(cont[:, :split].reshape(b, -1, 6)).flatten(1)
-    out[:, list(_SINGLES)] = torch.atan2(pairs[..., 0], pairs[..., 1])
-    out[:, list(_TRANSLATIONS)] = cont[:, split + 2 * len(_SINGLES) :]
+    out[:, [i for t in TRIPLES for i in t]] = euler_from_6d(cont[:, :split].reshape(b, -1, 6)).flatten(1)
+    out[:, list(SINGLES)] = torch.atan2(pairs[..., 0], pairs[..., 1])
+    out[:, list(TRANSLATIONS)] = cont[:, split + 2 * len(SINGLES) :]
     return out
 
 
 def hand_parameters(cont: torch.Tensor) -> torch.Tensor:
     """The 27 parameters of one hand from its continuous form `[B, 54]`."""
     b = cont.shape[0]
-    pairs = cont[:, _HAND_PAIRS].reshape(b, -1, 2)
+    pairs = cont[:, HAND_PAIRS].reshape(b, -1, 2)
     out = cont.new_zeros(b, 27)
-    out[:, _HAND_THREE] = euler_from_6d(cont[:, _HAND_SIX].reshape(b, -1, 6)).flatten(1)
-    out[:, _HAND_ONE] = torch.atan2(pairs[..., 0], pairs[..., 1])
+    out[:, HAND_THREE] = euler_from_6d(cont[:, HAND_SIX].reshape(b, -1, 6)).flatten(1)
+    out[:, HAND_ONE] = torch.atan2(pairs[..., 0], pairs[..., 1])
     return out
 
 
@@ -219,8 +196,8 @@ class Rig:
         """The named parts of a head output `[B, 519]` (initial estimate already added)."""
         rot6d, cont, shape, scale, hands, face = raw.split((6, BODY_CONT, SHAPE, SCALE, 2 * HAND_CONT, FACE), 1)
         body = body_parameters(cont)
-        body[:, _BODY_HAND] = 0
-        body[:, _JAW] = 0
+        body[:, BODY_HAND] = 0
+        body[:, JAW] = 0
         return {
             "pose_raw": torch.cat((rot6d, cont), 1),
             "global_rot": angles_zyx(matrix_from_6d(rot6d)),

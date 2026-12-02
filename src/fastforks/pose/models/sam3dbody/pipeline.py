@@ -25,28 +25,38 @@ from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from fastforks.shared.topdown import crop
 
 from . import body
-from .net import CROP_EDGE, GRID, INVALID
+from .params import (
+    ASPECT,
+    BODY_PADDING,
+    CHUNK,
+    CROP_EDGE,
+    ELBOWS,
+    GRID,
+    HAND_CONT,
+    HAND_FACTOR,
+    HAND_PADDING,
+    HAND_PIXELS,
+    HAND_SHAPE,
+    HAND_WRISTS,
+    INVALID,
+    LEFT_SCALE,
+    LEFT_WRIST,
+    LOWARMS,
+    RIGHT_SCALE,
+    RIGHT_WRIST,
+    SHARED_SCALE,
+    SIZE,
+    TWISTS,
+    WRIST_ANGLE,
+    WRIST_DISTANCE,
+    WRIST_PARAMS,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from .mhr import MHR
     from .net import SAM3DBody
-
-SIZE = 512  # fixed: the crops the network was trained on
-BODY_PADDING, HAND_PADDING = 1.25, 0.9  # fixed: crop side per box side (reference)
-ASPECT = 0.75  # fixed: boxes are widened to this width / height before they are squared (reference)
-HAND_FACTOR = 10.0  # fixed: camera scale factor of the hand branch (model_config.yaml)
-WRIST_ANGLE = 1.4  # fixed: largest wrist rotation between body and hand decoder, radians (reference)
-HAND_PIXELS = 64.0  # fixed: smallest hand crop, image pixels (reference)
-WRIST_DISTANCE = 0.25  # fixed: largest wrist distance between body and hand decoder, per crop size (reference)
-CHUNK = 8  # fixed: people per backbone call (memory bound)
-_ELBOWS = (7, 8)  # fixed: MHR70 left, right elbow
-_RIGHT_WRIST, _LEFT_WRIST = 41, 62  # fixed: MHR70
-_LOWARMS, _TWISTS = (76, 40), (77, 41)  # fixed: MHR joints left, right: forearm, wrist twist
-_HAND_WRISTS = (78, 42)  # fixed: MHR wrist joints left, right
-_WRIST_PARAMS = (41, 43, 42, 31, 33, 32)  # fixed: body pose entries of the left, right wrist (x, z, y)
-_RIGHT_SCALE, _LEFT_SCALE, _SHARED_SCALE, _HAND_SHAPE = 8, 9, 18, 40  # fixed: MHR scale / shape components
 
 
 class Region(NamedTuple):
@@ -194,9 +204,9 @@ class Estimator:
         )
         accepted &= torch.stack((left_at.side, right_at.side), 1) > HAND_PIXELS
         accepted &= torch.stack([h["keypoints_crop"].abs().amax((1, 2)) < CROP_EDGE for h in (lhand, rhand)], 1)
-        wrists = torch.stack((lhand["keypoints_2d"][:, _RIGHT_WRIST], rhand["keypoints_2d"][:, _RIGHT_WRIST]), 1)
+        wrists = torch.stack((lhand["keypoints_2d"][:, RIGHT_WRIST], rhand["keypoints_2d"][:, RIGHT_WRIST]), 1)
         wrists[:, 0, 0] = width - wrists[:, 0, 0] - 1
-        body_wrists = first["keypoints_2d"][:, [_LEFT_WRIST, _RIGHT_WRIST]]
+        body_wrists = first["keypoints_2d"][:, [LEFT_WRIST, RIGHT_WRIST]]
         distance = (wrists - body_wrists).norm(dim=-1)
         distance /= torch.stack((right_at.side, left_at.side), 1)  # crossed, as the reference
         accepted &= distance < WRIST_DISTANCE
@@ -233,32 +243,32 @@ class Estimator:
         """Turn the right-hand prediction of a mirrored crop into the left hand's parameters, in place."""
         head = self.head
         scale = hand["scale"].clone()
-        scale[:, _LEFT_SCALE] = (
-            head.scale_mean[_RIGHT_SCALE]
-            + head.scale_comps[_RIGHT_SCALE, _RIGHT_SCALE] * scale[:, _RIGHT_SCALE]
-            - head.scale_mean[_LEFT_SCALE]
-        ) / head.scale_comps[_LEFT_SCALE, _LEFT_SCALE]
+        scale[:, LEFT_SCALE] = (
+            head.scale_mean[RIGHT_SCALE]
+            + head.scale_comps[RIGHT_SCALE, RIGHT_SCALE] * scale[:, RIGHT_SCALE]
+            - head.scale_mean[LEFT_SCALE]
+        ) / head.scale_comps[LEFT_SCALE, LEFT_SCALE]
         hand["scale"] = scale
         rotations = hand["joint_rotations"].clone()
-        left, right = _HAND_WRISTS
+        left, right = HAND_WRISTS
         rotations[:, left] = rotations[:, right]
         rotations[:, left, 1:] *= -1
         hand["joint_rotations"] = rotations
         pose = hand["hand"].clone()
-        pose[:, : body.HAND_CONT] = pose[:, body.HAND_CONT :]
+        pose[:, :HAND_CONT] = pose[:, HAND_CONT:]
         hand["hand"] = pose
 
     @staticmethod
     def _local_wrists(body_pose: torch.Tensor) -> torch.Tensor:
         """The wrists' local rotations `[P, left / right, 3, 3]` of body pose parameters."""
-        return body.matrix_xzy(body_pose[:, list(_WRIST_PARAMS)].reshape(-1, 2, 3))
+        return body.matrix_xzy(body_pose[:, list(WRIST_PARAMS)].reshape(-1, 2, 3))
 
     def _fused_wrists(
         self, joint_rotations: torch.Tensor, lhand: dict[str, torch.Tensor], rhand: dict[str, torch.Tensor]
     ) -> torch.Tensor:
         """The local wrist rotations that give the body's forearms the hand decoder's global wrist rotations."""
-        zero = joint_rotations[:, list(_LOWARMS)] @ self.head.joint_rotation[list(_TWISTS)]
-        left, right = _HAND_WRISTS
+        zero = joint_rotations[:, list(LOWARMS)] @ self.head.joint_rotation[list(TWISTS)]
+        left, right = HAND_WRISTS
         wanted = torch.stack((lhand["joint_rotations"][:, left], rhand["joint_rotations"][:, right]), 1)
         return zero.transpose(-1, -2) @ wanted
 
@@ -272,11 +282,11 @@ class Estimator:
         accepted: torch.Tensor,
     ) -> dict[str, torch.Tensor]:
         """The body decoder again, prompted with the accepted hands' wrists and elbows (right, left, right, left)."""
-        elbows = first["keypoints_2d"][:, list(_ELBOWS)]
+        elbows = first["keypoints_2d"][:, list(ELBOWS)]
         points = torch.stack((wrists[:, 1], wrists[:, 0], elbows[:, 1], elbows[:, 0]), 1)  # [P, 4, 2]
         points = torch.cat((points, torch.ones_like(points[..., :1])), -1) @ where.affine.transpose(1, 2)
         points = points / SIZE - 0.5
-        labels = points.new_tensor((_RIGHT_WRIST, _LEFT_WRIST, _ELBOWS[1], _ELBOWS[0]))
+        labels = points.new_tensor((RIGHT_WRIST, LEFT_WRIST, ELBOWS[1], ELBOWS[0]))
         use = accepted[:, [1, 0, 1, 0]]
         inside = points.abs() < CROP_EDGE
         prompt = torch.cat(((points + 0.5).clamp(0, 1), labels.expand(points.shape[0], 4)[..., None]), -1)
@@ -300,30 +310,30 @@ class Estimator:
         accepted: torch.Tensor,
     ) -> None:
         """Put the accepted hands into the body's parameters (in place) and re-solve the wrists."""
-        half = body.HAND_CONT
+        half = HAND_CONT
         hands = torch.cat((lhand["hand"][:, :half], rhand["hand"][:, half:]), 1)
         scale = out["scale"].clone()
-        scale[:, _LEFT_SCALE] = lhand["scale"][:, _LEFT_SCALE]
-        scale[:, _RIGHT_SCALE] = rhand["scale"][:, _RIGHT_SCALE]
+        scale[:, LEFT_SCALE] = lhand["scale"][:, LEFT_SCALE]
+        scale[:, RIGHT_SCALE] = rhand["scale"][:, RIGHT_SCALE]
         shape = out["shape"].clone()
-        shape[:, _HAND_SHAPE:] = (lhand["shape"][:, _HAND_SHAPE:] + rhand["shape"][:, _HAND_SHAPE:]) / 2
-        scale[:, _SHARED_SCALE:] = (lhand["scale"][:, _SHARED_SCALE:] + rhand["scale"][:, _SHARED_SCALE:]) / 2
+        shape[:, HAND_SHAPE:] = (lhand["shape"][:, HAND_SHAPE:] + rhand["shape"][:, HAND_SHAPE:]) / 2
+        scale[:, SHARED_SCALE:] = (lhand["scale"][:, SHARED_SCALE:] + rhand["scale"][:, SHARED_SCALE:]) / 2
         posed = self.rigs[False].pose({**out, "hand": hands, "scale": scale, "shape": shape})
         wrist = self._fused_wrists(posed["joint_rotations"], lhand, rhand)
         angles = body.fix_wrist(body.angles_xzy(wrist))
         valid = (body.angle_between(wrist_before, wrist) < WRIST_ANGLE) & accepted  # [P, left / right]
 
         pose = out["body_pose"].clone()
-        index = list(_WRIST_PARAMS)
+        index = list(WRIST_PARAMS)
         pose[:, index] = torch.where(valid[..., None], angles, pose[:, index].reshape(-1, 2, 3)).reshape(-1, 6)
         both = out["hand"].reshape(-1, 2, half)
         merged = torch.where(valid[..., None], hands.reshape(-1, 2, half), both).reshape(-1, 2 * half)
         new_scale = out["scale"].clone()
-        for side, i in enumerate((_LEFT_SCALE, _RIGHT_SCALE)):
+        for side, i in enumerate((LEFT_SCALE, RIGHT_SCALE)):
             new_scale[:, i] = torch.where(valid[:, side], scale[:, i], new_scale[:, i])
         count = valid.sum(1, keepdim=True)
         new_shape = out["shape"].clone()
-        for target, key, start in ((new_scale, "scale", _SHARED_SCALE), (new_shape, "shape", _HAND_SHAPE)):
+        for target, key, start in ((new_scale, "scale", SHARED_SCALE), (new_shape, "shape", HAND_SHAPE)):
             mixed = lhand[key][:, start:] * valid[:, :1] + rhand[key][:, start:] * valid[:, 1:]
             target[:, start:] = torch.where(count > 0, mixed / (count + 1e-8), target[:, start:])
         out.update(body_pose=pose, hand=merged, scale=new_scale, shape=new_shape)

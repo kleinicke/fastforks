@@ -21,27 +21,31 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from .params import (
+    BEHIND,
+    CAMERA,
+    CONDITION,
+    CONTEXT,
+    CROP_EDGE,
+    DEPTH,
+    DIM,
+    GRID,
+    HEAD_DIM,
+    HEADS,
+    INVALID,
+    KEYPOINTS,
+    PELVIS,
+    POSE,
+    POSE_TOKEN,
+    PREVIOUS,
+    PROMPTS,
+    RAY_BANDS,
+    RAY_MAX_FREQUENCY,
+    VIT_DEPTH,
+)
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
-
-DIM = 1024  # fixed: SAM 3D Body decoder width
-CONTEXT = 1280  # fixed: DINOv3 ViT-H+ feature width
-DEPTH = 6  # fixed: decoder layers
-HEADS = 8  # fixed: decoder attention heads
-HEAD_DIM = 64  # fixed: decoder attention head width
-VIT_DEPTH = 32  # fixed: DINOv3 ViT-H+ blocks
-KEYPOINTS = 70  # fixed: MHR70 keypoint set
-POSE = 519  # fixed: pose parameters (6 global rotation, 260 body, 45 shape, 28 scale, 108 hand, 72 face)
-CAMERA = 3  # fixed: weak-perspective camera (scale, x, y)
-CONDITION = 3  # fixed: CLIFF condition (centre x, centre y, size of the box, over the focal length)
-GRID = 32  # fixed: feature grid of the 512 px crop
-RAY_BANDS = 16  # fixed: Fourier bands of the ray encoding
-RAY_MAX_FREQUENCY = 32.0  # fixed: highest ray frequency (reference max_resolution / 2)
-PELVIS = (9, 10)  # fixed: MHR70 hips
-NOT_A_POINT, INVALID = -1, -2  # fixed: prompt labels (reference)
-BEHIND = 1e-5  # fixed: smallest depth of a keypoint in front of the camera (reference)
-CROP_EDGE = 0.5  # fixed: crop coordinates run from -0.5 to 0.5
-_POSE_TOKEN, _PREVIOUS, _PROMPTS = 0, 1, 2  # fixed: token slots
 
 
 class LayerNorm2d(nn.Module):
@@ -378,17 +382,17 @@ class SAM3DBody(nn.Module):
             ),
             1,
         )
-        boxes = _PROMPTS + prompts.shape[1]
+        boxes = PROMPTS + prompts.shape[1]
         at_2d = slice(boxes + 2, boxes + 2 + k)
         at_3d = slice(boxes + 2 + k, boxes + 2 + 2 * k)
         position = torch.zeros_like(tokens)
-        position[:, _PREVIOUS:boxes] = torch.cat((prior, prompts), 1)
+        position[:, PREVIOUS:boxes] = torch.cat((prior, prompts), 1)
         decoder = cast("Decoder", get("decoder"))
         for i, layer in enumerate(decoder.layers):
             tokens = layer(tokens, image, position, image_position)
             if i == len(decoder.layers) - 1:
                 break
-            read = predict(decoder.norm_final(tokens)[:, _POSE_TOKEN])
+            read = predict(decoder.norm_final(tokens)[:, POSE_TOKEN])
             crop = read["keypoints_crop"]
             valid = (crop.abs() <= CROP_EDGE).all(-1) & (read["depth"] >= BEHIND)
             valid = valid[..., None]
@@ -400,7 +404,7 @@ class SAM3DBody(nn.Module):
             position[:, at_2d] = get("keypoint_posemb_linear")(crop) * valid
             position[:, at_3d] = get("keypoint3d_posemb_linear")(points)
         tokens = decoder.norm_final(tokens)
-        return tokens[:, boxes : boxes + 2], predict(tokens[:, _POSE_TOKEN])
+        return tokens[:, boxes : boxes + 2], predict(tokens[:, POSE_TOKEN])
 
 
 def backbone_state(sd: Mapping[str, torch.Tensor], prefix: str = "backbone.encoder.") -> dict[str, torch.Tensor]:

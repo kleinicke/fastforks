@@ -23,11 +23,11 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 
+from .params import JOINT_PARAMS, ROOT_JOINTS, levels
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-JOINT_PARAMS = 7  # fixed: MHR (translation 3, rotation 3, log2 scale 1)
-ROOT_JOINTS = 2  # fixed: MHR (the first two joints drive no pose correctives)
 _LN2 = math.log(2.0)
 
 
@@ -77,20 +77,6 @@ def _euler_quat(angles: torch.Tensor) -> torch.Tensor:
     )
 
 
-def _levels(parents: list[int]) -> list[tuple[list[int], list[int]]]:
-    """(joints, their parents) per tree depth below the roots, shallowest first."""
-    depth = [0] * len(parents)
-    for j in range(len(parents)):
-        p = parents[j]
-        while p >= 0:
-            depth[j] += 1
-            p = parents[p]
-    return [
-        ([j for j in range(len(parents)) if depth[j] == d], [parents[j] for j in range(len(parents)) if depth[j] == d])
-        for d in range(1, max(depth) + 1)
-    ]
-
-
 class MHR:
     """The body model on one device, from the archive's tensors (`torchscript_state_dict`)."""
 
@@ -108,7 +94,7 @@ class MHR:
         self.offsets = sd[skel + "joint_translation_offsets"].to("cpu", torch.float64)
         self.prerotations = sd[skel + "joint_prerotations"].to("cpu", torch.float64)
         parents = sd[skel + "joint_parents"].tolist()
-        self.levels = [(torch.tensor(j), torch.tensor(p)) for j, p in _levels(parents)]
+        self.levels = [(torch.tensor(j), torch.tensor(p)) for j, p in levels(parents)]
         self.base_shape = get("character_torch.blend_shape.base_shape")
         self.identity = get("character_torch.blend_shape.shape_vectors")
         self.expression = get("face_expressions_model.shape_vectors")
