@@ -456,7 +456,9 @@ _BOX_LIMIT = 1e18  # far beyond any image; crop centres, padded sizes and areas 
 
 
 def _check_fractions(x: torch.Tensor, boxes: torch.Tensor | None) -> None:
-    if boxes is not None and min(x.shape[-2:]) >= 32 and float(boxes.max()) <= 1:  # noqa: PLR2004 - fractions
+    if boxes is None or min(x.shape[-2:]) < 32:  # noqa: PLR2004 - tiny images have such boxes
+        return
+    if float(boxes.min()) >= -1 and float(boxes.max()) <= 1:  # fractions (a normalised detector output)
         warnings.warn(
             "all boxes are <= 1: they are pixels of the image, not fractions (multiply by the width / height)",
             stacklevel=5,
