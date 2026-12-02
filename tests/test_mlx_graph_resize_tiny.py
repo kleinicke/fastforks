@@ -30,3 +30,16 @@ def test_trilinear_of_a_tiny_volume() -> None:
     x = np.random.default_rng(1).random((1, 1, 1, 1, 2), dtype=np.float32)
     got = ops.trilinear(mx.array(x), (4, 4, 8), (1 / 4, 1 / 4, 2 / 8), align=False)
     np.testing.assert_allclose(np.asarray(got), _want(x, (4, 4, 8), "trilinear"), atol=1e-6)
+
+
+@pytest.mark.parametrize("skip", ["nhwc", "projected"])
+def test_up2_skip_of_a_tiny_map(skip: str) -> None:
+    x = np.array([-1.0, 2.0], np.float32).reshape(1, 1, 1, 2)
+    want = np.maximum(_want(x, (2, 4), "bilinear"), 0.0).transpose(0, 2, 3, 1)
+    if skip == "projected":
+        got = ops.up2_skip(
+            mx.array(x.transpose(0, 2, 3, 1)), mx.zeros((1, 2, 2, 4)), mx.ones((1, 2)), mx.zeros((1,)), relu=True
+        )
+    else:
+        got = ops.up2_skip(mx.array(x.transpose(0, 2, 3, 1)), mx.zeros((1, 2, 4, 1)), relu=True)
+    np.testing.assert_allclose(np.asarray(got), want, atol=1e-6)

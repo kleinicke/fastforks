@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 import torch
 
@@ -120,3 +121,24 @@ def test_chunked_point_mlp(monkeypatch: pytest.MonkeyPatch) -> None:
     x = torch.randn(19, 16)
     monkeypatch.setattr(model, "_MLP_TILE_BYTES", 7 * layer.fc1.out_features * x.element_size())
     torch.testing.assert_close(model._point_mlp(layer, x), layer(x))
+
+
+@pytest.mark.mlx
+def test_mlx_render_of_a_single_view() -> None:
+    mx = pytest.importorskip("mlx.core")
+    from fastforks.multiview.models.resplat.net import mlx_refine  # noqa: PLC0415
+
+    gen = np.random.default_rng(0)
+    n, h, w = 50, 32, 48
+    means = mx.array((gen.random((1, n, 3)) + np.array((-0.5, -0.5, 2.5))).astype(np.float32))
+    scales, opac = mx.full((1, n, 3), 0.05), mx.full((1, n), 0.8)
+    rot = mx.array(np.tile(np.array((0, 0, 0, 1), np.float32), (1, n, 1)))
+    sh = mx.array(gen.random((1, n, 3, 16)).astype(np.float32))
+    k = np.array(((1.0, 0, 0.5), (0, 1.0, 0.5), (0, 0, 1)))
+    images = []
+    for views in (1, 2):
+        cams = mlx_refine.cameras(np.tile(np.eye(4), (views, 1, 1)), np.tile(k, (views, 1, 1)), h, w, 0.5, 20.0)
+        cams["src_r"] = cams["src_r"][:1]  # one source view
+        images.append(np.asarray(mlx_refine.render(means, scales, rot, opac, sh, cams, h, w)))
+    assert images[0].max() > 0
+    np.testing.assert_allclose(images[0][0], images[1][0], atol=1e-6)

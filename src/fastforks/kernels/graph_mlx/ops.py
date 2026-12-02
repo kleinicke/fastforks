@@ -368,9 +368,9 @@ _UP2 = metal_kernel(
         int y0 = min(int(ys), H - 1), x0 = min(int(xs), W - 1);
         int y1 = min(y0 + 1, H - 1), x1 = min(x0 + 1, W - 1);
         float wy = ys - float(y0), wx = xs - float(x0);
-        const device T* p = x + size_t(n) * H * W * C + ch;
-        float top = float(p[(y0 * W + x0) * C]) * (1.0f - wx) + float(p[(y0 * W + x1) * C]) * wx;
-        float bot = float(p[(y1 * W + x0) * C]) * (1.0f - wx) + float(p[(y1 * W + x1) * C]) * wx;
+        size_t base = size_t(n) * H * W * C + ch;  // indexed, not a pointer: a tiny `x` is bound as `constant`
+        float top = float(x[base + (y0 * W + x0) * C]) * (1.0f - wx) + float(x[base + (y0 * W + x1) * C]) * wx;
+        float bot = float(x[base + (y1 * W + x0) * C]) * (1.0f - wx) + float(x[base + (y1 * W + x1) * C]) * wx;
         size_t px = (size_t(n) * OH + oy) * OW + ox;
         float acc = top * (1.0f - wy) + bot * wy;
         if (PROJ) {  // `s` is NCHW: K planes

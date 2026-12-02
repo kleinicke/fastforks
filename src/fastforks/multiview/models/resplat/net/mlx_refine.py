@@ -110,8 +110,8 @@ _PROJECT = metal_kernel(
             for (int s = 0; s < 3; ++s) t1[r][s] = rv[r][0] * w[0][s] + rv[r][1] * w[1][s] + rv[r][2] * w[2][s];
         for (int r = 0; r < 3; ++r)
             for (int s = 0; s < 3; ++s) cc[r][s] = t1[r][0] * rv[s][0] + t1[r][1] * rv[s][1] + t1[r][2] * rv[s][2];
-        const device float* kv = kin + 4 * v;
-        float fx = kv[0], fy = kv[1], cx = kv[2], cy = kv[3];
+        // indexed, not a pointer: the 4 values of a single view are bound as `constant`
+        float fx = kin[4 * v], fy = kin[4 * v + 1], cx = kin[4 * v + 2], cy = kin[4 * v + 3];
         float tfx = 0.5f * float(W) / fx, tfy = 0.5f * float(H) / fy;
         float tx = z * clamp(x / z, -(cx / fx + 0.3f * tfx), (float(W) - cx) / fx + 0.3f * tfx);
         float ty = z * clamp(y / z, -(cy / fy + 0.3f * tfy), (float(H) - cy) / fy + 0.3f * tfy);
