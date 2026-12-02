@@ -149,7 +149,40 @@ def stage_files(inp: Path, data: Path) -> list[str]:
         robot.append(g.tolist())
         seen.append((np.linalg.inv(x) @ np.linalg.inv(g) @ board).tolist())
     (inp / "hand_eye.json").write_text(json.dumps({"robot_poses": robot, "board_poses": seen}), encoding="utf-8")
+    (inp / "problem.txt").write_text(_bal_problem(rng), encoding="utf-8")
     return missing
+
+
+def _bal_problem(rng: np.random.Generator, cams: int = 6, pts: int = 80) -> str:
+    """A synthetic bundle-adjustment problem in the BAL text format (noisy start, exact observations)."""
+    points = rng.uniform(-1, 1, (pts, 3)) + np.array([0, 0, -6.0])  # BAL cameras look along -z
+    rotvec = rng.normal(0, 0.05, (cams, 3))
+    trans = rng.normal(0, 0.3, (cams, 3))
+    focal = 500.0
+    obs = []
+    for c in range(cams):
+        cam = Rotation.from_rotvec(rotvec[c]).apply(points) + trans[c]
+        xy = -cam[:, :2] / cam[:, 2:3]
+        obs += [(c, p, *(focal * xy[p])) for p in range(pts)]
+    lines = [f"{cams} {pts} {len(obs)}"]
+    lines += [f"{c} {p} {x:.6f} {y:.6f}" for c, p, x, y in obs]
+    for c in range(cams):  # the start: perturbed cameras (rotation, translation, focal, k1, k2) and points
+        noisy = np.concatenate([rotvec[c] + rng.normal(0, 0.01, 3), trans[c] + rng.normal(0, 0.05, 3), [focal, 0, 0]])
+        lines += [f"{v:.9f}" for v in noisy]
+    lines += [f"{v:.9f}" for v in (points + rng.normal(0, 0.05, points.shape)).ravel()]
+    return "\n".join(lines) + "\n"
+
+
+def _stage_depth(inp: Path, frames: int = 4) -> None:
+    """`depth/`: one metric depth map per clip frame (a tilted plane), for the camera-tracking workflow."""
+    clip = inp / "clip0.png"
+    if not clip.exists():
+        return
+    h, w = _img(clip).shape[:2]
+    (inp / "depth").mkdir(exist_ok=True)
+    plane = (3.0 + 0.002 * np.arange(w)[None, :] + 0.001 * np.arange(h)[:, None]).astype(np.float32)
+    for i in range(frames):
+        np.save(inp / "depth" / f"{i:05d}.npy", plane)
 
 
 def stage(inp: Path, data: Path) -> list[str]:  # noqa: C901, PLR0912, PLR0915
@@ -216,6 +249,7 @@ def stage(inp: Path, data: Path) -> list[str]:  # noqa: C901, PLR0912, PLR0915
         _save(_img(p), inp / f"board{k}.png")
     if len(boards) < 4:  # noqa: PLR2004
         missing.append("board0..3 (opencv samples)")
+    _stage_depth(inp)
     return [*missing, *stage_files(inp, data)]
 
 
