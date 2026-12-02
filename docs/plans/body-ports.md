@@ -24,7 +24,10 @@ Stages:
 
 - A `gem-x`: body pose per crop (PyTorch and MLX). The checkpoint is converted to safetensors (upstream loads it with
   `weights_only=False`). The head (`pose/models/gemx/net.py`) matches upstream's `SOMABodyHeadV2` on random weights
-  (rotations within 2e-7, all other outputs equal, CPU float32).
+  (rotations within 2e-7, all other outputs equal, CPU float32). The host code (`host.py`, no torch) reproduces
+  upstream's square boxes, camera decode and OpenCV 4.10 crops (1500 random squares equal; the row coordinate is
+  rounded once, the column's offset and step separately). Open until the checkpoint is here: its backbone key layout
+  (native or Transformers names), conversion, runners, card and golden.
 - B the SOMA body model (mesh and joints): `py-soma-x==0.3.3` (Apache-2.0; `warp-lang`, `usd-core`, `cholespy`,
   `rtree`) as the reference for an in-library version; goldens from the CUDA box. Body Pose uses its
   `legacy_pose021` twist profile, Motion `runtime`.
@@ -52,6 +55,28 @@ Licence points to settle before a release:
   DINOv3 License although the backbone is DINOv3.
 - No licence is stated for the YOLOX HumanArt weights; `bytetrack.py` has an Apache-2.0 SPDX line and a docstring
   saying MIT.
+
+## NLF
+
+Read from `isarandi/nlf` at `29046738a8101c15dc366ab45945b45e40debf17` and its release list on 2026-12-02; nothing
+downloaded.
+
+| Release file (`v0.3.2`) | Bytes | sha256 |
+|---|---|---|
+| `nlf_l_crop_0.3.2.patch4.pt` (crop model: EfficientNetV2-L, localizer head, field MLP) | 496,279,052 | `4c0bc375a2de901ef7cf10f07afcb89cfeda7c9f6567a15f5784be4d63cc7424` |
+| `nlf_l_multi_0.3.2.patch6.torchscript` (detector, crop model, SMPL fitting) | 549,527,206 | `2f9e377817acdd47e35224aeb70299b3f53ab574e0829372a094920515352a65` |
+
+- Port the crop model. The multi-person TorchScript is built with a `yolov8x.torchscript` detector (Ultralytics
+  YOLOv8, AGPL-3.0) and with SMPL and SMPL-X body models from `smplfitter` (their own registration licence); it is not
+  a source to convert from or to mirror.
+- The network localizes any canonical 3D point, so joints need no body model; SMPL vertices would need canonical
+  vertex files that follow SMPL's topology and the user's own SMPL files.
+- Four constants are non-persistent buffers, so the crop checkpoint does not hold them: `canonical_nodes3.npy`
+  (its min and max), `canonical_eigval3.npy`, `canonical_loc_symmetric_init_866.npy` and `joint_info_866.pkl`. They
+  come from the author's `PROJDIR`, which the repository does not contain; where they are published (perhaps
+  `nlf_data_files.zip`, `v0.2.0`, 939,515,409 bytes) and under which terms is still to be found out. The pickle must
+  not be loaded with a plain `pickle.load`.
+- The weights' only stated terms are the `v0.1.0` note "noncommercial research use only".
 
 ## Dropped: Multi-HMR 2
 
