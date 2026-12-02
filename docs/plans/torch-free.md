@@ -202,6 +202,7 @@ person batching), the API takes and returns arrays, and `rtmpose` is the pilot (
 
 ## Left on torch, and why (surveyed 2026-12-01)
 
+- Dense matching `matches` / `verify` (RoMa, LoMa, DeDoDe-style warps): the warp sampling (torch Generator Gumbel top-k, `cdist` density) and the estimators take and return torch tensors by design; the plain `__call__` of every matcher is torch-free (2026-12-02).
 - Volume (nnfoundation, nninteractive, totalsegmentator): the task API, resampling, nnU-Net sliding-window engine and
   post-processing (~3,000 lines) are torch and the results are torch tensors. A torch-free path would save ~0.9 s on
   calls that take seconds to minutes: skipped as poor value (2026-12-01).
