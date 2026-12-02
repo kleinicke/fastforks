@@ -23,3 +23,14 @@ settings = "CPU float32, config test_pipeline + data_preprocessor (vis_seg.py pr
 sha256 = "3a781851a959ba437f711629af06b7567f152e878d5b52c592bf43ab1f469645"
 upstream = "https://github.com/facebookresearch/sapiens2@7e5bae88456ac418ff0e58e74106c9fe192055d4"
 settings = "CPU float32, config test_pipeline + data_preprocessor (vis_seg.py protocol), torch 2.14.1+cu130"
+
+[validated."sapiens2-seg-0.4b@1"]
+
+[validated."sapiens2-seg-0.4b@1".windows]
+kernels = ["sapiens2_ops@c0aff962016c:sm_120", "swiglu@25fe34a2d389:sm_120"]
+symbols = {"sapiens2_ops" = {"inorm_apply" = "134f41b59a4bd0d2", "inorm_finalize" = "9e3bda2412866a55", "inorm_stats" = "3f3585a3710492d1", "qkv_prep" = "7e44139d8b706e90"}, "swiglu" = {"swiglu" = "407ccde1e32dee74"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00202
+p99_px = 0.00756
