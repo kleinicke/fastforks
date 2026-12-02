@@ -290,9 +290,10 @@ _BILINEAR = metal_kernel(
         int y0 = min(int(ys), H - 1), x0 = min(int(xs), W - 1);
         int y1 = min(y0 + 1, H - 1), x1 = min(x0 + 1, W - 1);
         float wy = ys - float(y0), wx = xs - float(x0);
-        const device T* p = x + size_t(plane) * H * W;
-        float top = float(p[y0 * W + x0]) * (1.0f - wx) + float(p[y0 * W + x1]) * wx;
-        float bot = float(p[y1 * W + x0]) * (1.0f - wx) + float(p[y1 * W + x1]) * wx;
+        // indexed, no `device` pointer: MLX binds an input of a few values as `constant`
+        size_t p = size_t(plane) * H * W;
+        float top = float(x[p + y0 * W + x0]) * (1.0f - wx) + float(x[p + y0 * W + x1]) * wx;
+        float bot = float(x[p + y1 * W + x0]) * (1.0f - wx) + float(x[p + y1 * W + x1]) * wx;
         out[(size_t(plane) * OH + oy) * OW + ox] = T(top * (1.0f - wy) + bot * wy);
     """,
 )
@@ -329,9 +330,10 @@ _BILINEAR_NHWC = metal_kernel(
         int y0 = min(int(ys), H - 1), x0 = min(int(xs), W - 1);
         int y1 = min(y0 + 1, H - 1), x1 = min(x0 + 1, W - 1);
         float wy = ys - float(y0), wx = xs - float(x0);
-        const device T* p = x + size_t(n) * H * W * C + ch;
-        float top = float(p[(y0 * W + x0) * C]) * (1.0f - wx) + float(p[(y0 * W + x1) * C]) * wx;
-        float bot = float(p[(y1 * W + x0) * C]) * (1.0f - wx) + float(p[(y1 * W + x1) * C]) * wx;
+        // indexed, no `device` pointer: MLX binds an input of a few values as `constant`
+        size_t p = size_t(n) * H * W * C + ch;
+        float top = float(x[p + (y0 * W + x0) * C]) * (1.0f - wx) + float(x[p + (y0 * W + x1) * C]) * wx;
+        float bot = float(x[p + (y1 * W + x0) * C]) * (1.0f - wx) + float(x[p + (y1 * W + x1) * C]) * wx;
         out[((size_t(n) * OH + oy) * OW + ox) * C + ch] = T(top * (1.0f - wy) + bot * wy);
     """,
 )
@@ -456,14 +458,14 @@ _TRILINEAR = metal_kernel(
         int z0 = min(int(zs), D - 1), y0 = min(int(ys), H - 1), x0 = min(int(xs), W - 1);
         int z1 = min(z0 + 1, D - 1), y1 = min(y0 + 1, H - 1), x1 = min(x0 + 1, W - 1);
         float wz = zs - float(z0), wy = ys - float(y0), wx = xs - float(x0);
-        const device T* p = x + size_t(plane) * D * H * W;
+        size_t p = size_t(plane) * D * H * W;  // indexed: a tiny input is bound as `constant`
         float acc = 0.0f;
         for (int dz = 0; dz < 2; ++dz) {
             int zz = dz ? z1 : z0;
             float fz = dz ? wz : 1.0f - wz;
-            const device T* q = p + size_t(zz) * H * W;
-            float top = float(q[y0 * W + x0]) * (1.0f - wx) + float(q[y0 * W + x1]) * wx;
-            float bot = float(q[y1 * W + x0]) * (1.0f - wx) + float(q[y1 * W + x1]) * wx;
+            size_t q = p + size_t(zz) * H * W;
+            float top = float(x[q + y0 * W + x0]) * (1.0f - wx) + float(x[q + y0 * W + x1]) * wx;
+            float bot = float(x[q + y1 * W + x0]) * (1.0f - wx) + float(x[q + y1 * W + x1]) * wx;
             acc += fz * (top * (1.0f - wy) + bot * wy);
         }
         out[(size_t(z) * OH + oy) * OW + ox] = T(acc);

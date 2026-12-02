@@ -17,6 +17,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks._core.errors import InputError
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.kernels import dual_softmax
@@ -49,7 +50,7 @@ class Matcher(nn.Module):
         rh, rw = resized_size(h, w, self.params.long_side)
         if min(rh, rw) < DIVISOR * 2:
             msg = f"image of {w} x {h} px is too small for LoFTR (matched at {rw} x {rh}; at least 16 px per side)"
-            raise ValueError(msg)
+            raise InputError(msg)
         g = (image * self.gray).sum(1, keepdim=True)
         if (rh, rw) != (h, w):
             g = F.interpolate(g, size=(rh, rw), mode="bilinear", align_corners=False)

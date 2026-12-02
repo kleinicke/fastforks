@@ -35,3 +35,9 @@ def test_video_depth_frames_beyond_the_ratio_cap_are_an_input_error():
 
 def test_a_large_image_that_is_not_scaled_up_passes():
     assert check_network_size(8000, 8000, 8008, 8008) == (8008, 8008)
+
+
+def test_mmseg_rule_of_a_thin_image_is_refused() -> None:
+    with pytest.raises(InputError, match="thin"):
+        seg_size(16, 2000, ("mmseg", 99999999, 512))
+    assert seg_size(480, 640, ("mmseg", 99999999, 512)) == (512, 683)

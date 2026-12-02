@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from fastforks._core.errors import InputError
 from fastforks.matching._runner import Runner
 
 from .params import DIVISOR, Params, resized_size
@@ -44,7 +45,7 @@ class MlxPortable(Runner):
             rh, rw = resized_size(h, w, self.ctx.params.long_side)
             if min(rh, rw) < DIVISOR * 2:
                 msg = f"image of {w} x {h} px is too small for LoFTR (matched at {rw} x {rh}; at least 16 px per side)"
-                raise ValueError(msg)
+                raise InputError(msg)
         k1, k2, scores = self.net(mx.array(image1), mx.array(image2))
         idx = np.arange(len(scores))
         return {"keypoints1": k1, "keypoints2": k2, "pairs": np.stack([idx, idx], -1), "scores": scores}

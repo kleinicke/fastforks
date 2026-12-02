@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastforks._core.errors import InputError
 
-MAX_PIXELS = 1 << 25  # 33.5 Mpx: far beyond any network input here
+MAX_PIXELS = 1 << 24  # 16.8 Mpx: far beyond any network input here
 _UPSCALE = 4  # a large image the resize keeps at its size, or shrinks, is not this guard's business
 
 

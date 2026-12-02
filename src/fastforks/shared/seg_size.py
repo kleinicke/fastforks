@@ -40,7 +40,7 @@ def target_size(h: int, w: int, rule: Sequence[Any]) -> tuple[int, int]:
     else:
         msg = f"unknown resize rule {kind!r}"
         raise ValueError(msg)
-    return int(h * s + 0.5), int(w * s + 0.5)
+    return check_network_size(h, w, int(h * s + 0.5), int(w * s + 0.5))
 
 
 def eomt_windows(length: int, crop: int) -> list[int]:
