@@ -128,14 +128,14 @@ def _conv_step(conv: nn.Conv2d) -> tuple[int, torch.Tensor, nn.Conv2d]:
     if plain and conv.kernel_size == (1, 1) and conv.padding == (0, 0):
         return _GEMM, conv.weight.reshape(conv.out_channels, -1), conv
     # cuDNN's heuristic picks 0.15-1.2 ms FP32 algorithms with 29-217 MB workspace for these 3 x 3 convolutions;
-    # im2col + an FP32 GEMM is 2-7x faster and closer to FP64 (results/xfeat_kspeed/alts.jsonl).
-    if plain and conv.kernel_size == (3, 3) and conv.padding == (1, 1) and conv.in_channels >= _WIDE:
+    # im2col + an FP32 GEMM is 2-7x faster and closer to FP64 (results/xfeat_kspeed/alts.jsonl). Below 64 channels
+    # the im2col buffer outgrows cuDNN's direct kernels at high resolution.
+    if plain and conv.kernel_size == (3, 3) and conv.padding == (1, 1) and conv.in_channels >= 64:  # noqa: PLR2004
         return _UNFOLD, conv.weight.reshape(conv.out_channels, -1), conv
     return _CUDNN, conv.weight, conv
 
 
 _CUDNN, _GEMM, _UNFOLD = range(3)
-_WIDE = 64  # fewer channels: the im2col buffer outgrows cuDNN's direct kernels at high resolution
 _Step = tuple[tuple[int, torch.Tensor, nn.Conv2d], BasicLayer | None, bool]
 
 
