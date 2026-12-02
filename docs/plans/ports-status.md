@@ -359,8 +359,23 @@ exist) and the MPS goldens, all passing. Still open:
   joints), golden from the author's code (`tools/golden/nlf.py`: CPU, network float32). Noncommercial weights.
 - Against that reference (scikit-image `camera.png`, one box, M1 Pro), max over the 2D joints: fp32 CPU 0.008 px, MPS
   0.047 px, MLX 0.033 px; fp16 MPS 0.57 px, MLX 0.15 px (3D joints 0.6 mm, translation 0.2 mm). MLX imports no torch.
-- Open: Mac speed and memory rows, CUDA golden and speed, kernels, the original's TorchScript is not a reference here
-  (it bundles an AGPL detector).
+- M1 Pro 16 GB, synthetic 1080x1920 frame with 15 boxes, warm median (`tools/speed_survey.py`), process footprint.
+  The author's code is the pipeline of `tools/golden/nlf.py` on MPS with one change (float64 made float32: MPS has
+  none), timed with the same protocol; its TorchScript release is not used (it bundles an AGPL detector).
+
+| | dtype | warm ms | first call s | peak MB |
+| --- | --- | --- | --- | --- |
+| author's code, MPS | float32 | 1035 | 2.06 | 3589 |
+| author's code, MPS | float16 | 973 | 1.89 | 2284 |
+| fastforks PyTorch, MPS | float32 | 1013 | 1.29 | 2412 |
+| fastforks PyTorch, MPS | float16 | 902 | 1.11 | 2114 |
+| fastforks MLX | float32 | 526 | 0.60 | 1768 |
+| fastforks MLX | float16 | 413 | 1.34 | 1184 |
+
+- On MPS the author's code differs from ours on that input by 0.07 px mean, 1.3 px max (fp32) and 0.36 px mean, 6.1 px
+  max (fp16; synthetic content, low-confidence joints). A chunk of 16 crops would make fp32 on MPS 7 % faster for 1 GB
+  more memory, so fp32 stays at 8.
+- Open: CUDA golden and speed, kernels.
 
 ## Known gaps that wait for a release
 

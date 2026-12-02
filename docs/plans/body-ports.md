@@ -84,8 +84,8 @@ model and the data files were downloaded the same day (kept on the Mac under `/V
   939,515,409 bytes) holds them; fastforks reads three `.npy` members (nodes, Laplacian eigenvalues, SMPL joints) and
   never loads its pickle.
 - The weights' only stated terms are the `v0.1.0` note "noncommercial research use only".
-- Done 2026-12-02: `nlf-l@1` in PyTorch and MLX (parity in [ports-status.md](ports-status.md)). Open: Mac speed rows,
-  CUDA, kernels.
+- Done 2026-12-02: `nlf-l@1` in PyTorch and MLX (parity in [ports-status.md](ports-status.md)). Mac speed rows recorded.
+  Open: CUDA, kernels.
 
 ## Dropped: Multi-HMR 2
 
