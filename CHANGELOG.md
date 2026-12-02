@@ -30,6 +30,8 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
 - Fixed: some MLX ports (RAFT-Stereo among them) failed with "There is no Stream(gpu, N) in current thread" when called
   from another thread than the one that loaded them (a web server, ComfyUI), and stereo `run_many` /
   `fastforks stereo run` did not run with `device="mlx"`.
+- Fixed: stereo `run_many` with MPS image tensors on a model that `auto` runs on MLX could fail with "float
+  images must be finite" (the tensors were read before their copy to the CPU had finished).
 - Explicit modes are strict, as in 0.2.0: `mode="portable"` and `mode="kernels"` on `device="mps"` never run MLX.
   `mode="kernels"` runs the family's Metal kernels or raises `BackendUnavailableError`, naming `mode="auto"` and
   `device="mlx"`. `device="mlx"` is the explicit choice of MLX.

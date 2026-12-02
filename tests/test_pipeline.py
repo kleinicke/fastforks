@@ -869,3 +869,12 @@ def test_run_many_drives_an_array_runner(tensors, tmp_path):
         np.testing.assert_array_equal(np.asarray(result.disparity), _expected(left, right))
     saved = list(run_many(FakeArrays(), lefts, rights, save_to=tmp_path, save_format=".npy"))
     np.testing.assert_array_equal(np.load(saved[0].path), _expected(lefts[0], rights[0]))
+
+
+@pytest.mark.skipif(not torch.backends.mps.is_available(), reason="needs MPS")
+def test_an_upload_off_mps_waits_for_the_values() -> None:
+    """`Copies.upload` to the CPU (an array runner behind an MPS model): the host tensor holds the values at once."""
+    copies = core.Copies(torch.device("cpu"), overlap=True, slots=1, wait_slot=lambda: None)
+    t = torch.arange(1 << 22, dtype=torch.float32, device="mps")
+    for step in range(1, 4):
+        assert float(copies.upload(t * step)[-1]) == step * ((1 << 22) - 1)

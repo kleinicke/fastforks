@@ -273,7 +273,8 @@ class Copies:
     def upload(self, t: torch.Tensor) -> torch.Tensor:
         """`t` on the device, same shape, dtype and strides (a fixed device slot when it comes from the host)."""
         if t.device == self.device or not self.overlap or self.direct:
-            return t.to(self.device, non_blocking=True)
+            # off MPS the copy is waited for: the host tensor of an unawaited one is read before its values arrive
+            return t.to(self.device, non_blocking=t.device.type != "mps")
         if not (t.is_contiguous() or t.movedim(-3, -1).is_contiguous()):
             t = t.contiguous()
         nbytes = t.numel() * t.element_size()
