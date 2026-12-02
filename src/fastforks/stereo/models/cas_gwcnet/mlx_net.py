@@ -47,7 +47,7 @@ def _blend(a: mx.array, b: mx.array, m0: mx.array, m1: mx.array) -> mx.array:
     return a.astype(mx.float32) * m0 + b.astype(mx.float32) * m1
 
 
-def _gc_plane(  # noqa: PLR0913, PLR0917 - the pieces of one plane
+def _gc_plane(  # noqa: PLR0913 - the pieces of one plane
     xg: mx.array, xc: mx.array, warped: mx.array, valid: mx.array, groups: int, scale: float
 ) -> mx.array:
     """One hypothesis plane of the group-wise volume: correlation, validity-masked left features, right features."""

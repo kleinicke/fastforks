@@ -328,6 +328,7 @@ allowed-unresolved-imports = [
   "ffweights",  # the original-speed bench module, on sys.path at run time
   "mlx", "mlx.**",
   "mediapipe", "mediapipe.**",  # tools/eval_mediapipe.py
+  "pycolmap", "pycolmap.**",  # optional: matching/sfm.py
   "tapirscan",  # the codes extra (ocr.scan_codes)
   "comfy", "comfy.**", "folder_paths",  # ComfyUI (integrations/comfyui runs inside it)
 ]
