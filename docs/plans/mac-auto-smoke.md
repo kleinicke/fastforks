@@ -118,3 +118,92 @@ sapiens2-normal ran 6.1 s warm on the CPU against 1.7 s on MLX. `load_variant` n
 on Apple silicon to the family's MLX port in float32 when `apple_mlx.json` has no measured route (`_mlx_for_mps(...,
 cpu_default=True)`); results stay on the CPU as before, and a failing port falls back to the CPU load. sapiens2-normal:
 6939 ms to 1688 ms warm.
+
+## Round 3 (2026-12-02): retrieval, calibration, multiview, volume, flow, matching, tracking, interpolation, features, SAM variants
+
+Same method as round 2 (`FASTFORKS_OFFLINE=1`, cached weights only, one fresh process per model, default `load(name)`
+with no device or mode, 3 calls, warm = best of calls 2 and 3). Inputs: 320x240 crops of
+`test_data/depth_scene/l_00_img.png` (shifted by 6 px steps for pairs, 8 shifted frames and two query points for
+trackers, 3 views for multiview, a 96^3 synthetic CT-like volume at 3 mm for volume, a point prompt for SAM).
+MPS warm = `FASTFORKS_MLX=0` (only measured for the slower models). Backend `mlx` = MLX port, `result.*` on `mps`.
+All outputs are torch tensors on `mps` (cpu for vjepa2), finite, no warnings printed, no float64 errors except bug 4.
+
+| model | task | backend | auto first (ms) | auto warm (ms) | MPS warm (ms) | status |
+|---|---|---|---|---|---|---|
+| boq-dinov2 | retrieval | mlx fp16 | 257 | 35 | | ok, descriptor [12288] |
+| lvface-t | retrieval | mps fp32 | 450 | 7 | | ok, [512]; stays on MPS (no MLX route) |
+| megaloc | retrieval | mlx fp16 | 128 | 34 | | ok, [8448] |
+| anycalib-pinhole | calibration | mlx fp16 | 1145 | 517 | 280 | ok, `vfov` 0-d tensor; 1.85x MPS warm |
+| patchmatchnet | multiview | mlx fp16 | 1205 | 11 | | ok with float32 cameras; FAIL with float64, bug 4 |
+| mvsplat-re10k | multiview | mlx fp16 | 3858 | 196 | | ok with float32 cameras; FAIL with float64, bug 4 |
+| depthsplat-small-re10k | multiview | mlx fp16 | 1954 | 198 | | ok with float32 cameras; FAIL with float64, bug 4 |
+| resplat-small-dl3dv | multiview | mlx fp16 | 6602 | 757 | | ok with float32 cameras; FAIL with float64, bug 4 |
+| totalsegmentator-total-3mm | volume | mlx fp16 | 2030 | 527 | 593 | ok, labels [96,96,96] uint8 |
+| nnfoundation-cnn | volume | mlx fp16 | 928 | 219 | | ok, 6 feature maps |
+| nninteractive | volume | mlx fp16 | 4725 | 1915 | 4081 | ok, bool mask |
+| raft-large | flow | mlx fp16 | 369 | 61 | | ok |
+| raft-large-kitti | flow | mlx fp16 | 109 | 61 | | ok |
+| gmflow-scale2-mixdata | flow | mlx fp16 | 910 | 68 | | ok |
+| memflow | flow | mlx fp16 | 4090 | 134 | | ok, 4 s first call |
+| memfof | flow | mlx fp16 | 763 | 117 | | ok at 256x256; 240x320 raises the documented `InputError` (min 256 px) |
+| neuflow-v2 | flow | mlx fp16 | 1886 | 20 | | ok |
+| sea-raft-s | flow | mlx fp16 | 311 | 39 | | ok |
+| flowformer-small-things | flow | mlx fp16 | 1774 | 163 | | ok |
+| flowseek-t | flow | mlx fp16 | 1470 | 128 | | ok |
+| waft-a1 | flow | mlx fp16 | 2888 | 153 | | ok |
+| recover-rn | flow | mlx fp16 | 365 | 30 | | ok |
+| stabilize (neuflow-v2), 12 frames | flow | mlx fp16 | 3010 | 262 | | ok; frames uint8 and path float64 are on the CPU |
+| xfeat | matching | mlx fp32 | 1748 | 9 | | ok, 1.2k keypoints |
+| xfeat-lighterglue | matching | mlx fp32 | 611 | 27 | | ok |
+| disk-lightglue | matching | mlx fp16 | 687 | 299 | 1944 | ok |
+| loftr-indoor | matching | mlx fp16 | 4600 | 450 | 676 | ok, 4.6 s first call |
+| dedode-v2-b | matching | mlx fp16 | 2064 | 1238 | 1454 | ok |
+| loma-b64 | matching | mlx fp16 | 1597 | 745 | 923 | ok |
+| romav2 | matching (dense) | kernels (mlx) fp16 | 3584 | 3287 | 3776 | ok, warp [2,H,W] + certainty |
+| alltracker-tiny | tracking | mlx fp16 | 2362 | 592 | 1168 | ok, tracks [8,2,2] |
+| locotrack-s | tracking | mlx fp16 | 3178 | 75 | | ok |
+| bootstapir | tracking | mlx fp16 | 1933 | 170 | | ok |
+| cotracker3-online | tracking | mlx fp16 | 3574 | 253 | | ok |
+| track-on-r | tracking | mlx fp16 | 3033 | 722 | 1968 | ok |
+| tapnext | tracking | mlx fp16 | 2578 | 1011 | 1498 | ok |
+| film | interpolation | mlx fp16 | 1529 | 129 | | ok |
+| ema-vfi-small | interpolation | mlx fp16 | 2325 | 21 | | ok |
+| gimm-vfi-r | interpolation | mlx fp16 | 2990 | 362 | 1016 | ok |
+| rife-4.26 | interpolation | mlx fp16 | 654 | 12 | | ok |
+| dinov3-vits16 | features | mlx fp16 | 153 | 8 | | ok |
+| dinov3-convnext-tiny | features | mlx fp16 | 223 | 9 | | ok |
+| pe-core-t16-384 | features | mlx fp16 | 176 | 6 | | ok |
+| clip-b16-openai | features | mlx fp16 | 76 | 20 | | ok |
+| c-radio-v3-b | features | mlx fp16 | 85 | 20 | | ok |
+| tipsv2-b14 | features | mlx fp16 | 91 | 25 | | ok |
+| siglip2-b16-256 | features | mlx fp16 | 64 | 20 | | ok |
+| vjepa2-vitl-fpc64-256 | features | mlx fp32 | 154 | 72 | | ok, outputs on the CPU (no-MPS family, as in the round 2 follow-up) |
+| mobile-sam | promptable seg | mlx fp16 | 1165 | 58 | | ok |
+| sam2.1-hiera-tiny | promptable seg | mlx fp16 | 159 | 117 | | ok |
+| efficientvit-sam-l0 | promptable seg | mlx fp32 | 126 | 46 | | ok |
+
+No model is slower than MPS warm by more than 2x (worst: anycalib-pinhole 1.85x). Not run (heavy, > 2 GB weights on the
+shared Mac): vggt-1b, vggt-omega, pi3, lingbot-map, mapanything, anysplat, mvsanywhere, megaflow, c-radio-v3-g/h,
+dinov2-vitg14, sam-hq-vit-h, sam3. `triposr` and `track-on2` were not cached. No weights were downloaded.
+
+### Bugs
+
+4. Open: multiview on the MLX route with `cam_to_world` passed as float64 (documented: float64 stays float64, on the CPU
+   for MPS) fails in `Model._finish`, for every calibrated multiview model (patchmatchnet, mvsplat, depthsplat, resplat):
+
+   ```
+   File ".../_core/model.py", line 556, in _move_result
+     return result if device is None else cast("_Result", _results_to(result, torch.device(str(device))))
+   File ".../_core/model.py", line 301, in _results_to    return out.to(device)
+   File ".../_core/outputs.py", line 108, in to           return self._converted("torch", device)
+   File ".../_core/outputs.py", line 119, in <lambda>     ... t.to(device)
+   TypeError: Cannot convert a MPS Tensor to float64 dtype as the MPS framework doesn't support float64.
+   ```
+
+   Same call with `FASTFORKS_MLX=0` (PyTorch MPS) works and returns `cam_to_world` float64 on the CPU. Float32 cameras
+   work on MLX. Repro: `/tmp/ff3/mv2.py patchmatchnet float64`. Suspected cause: `_results_to` / `Outputs._moved`
+   moves every tensor of the MLX result to `mps`, including the float64 `cam_to_world` that the MPS path keeps on the
+   CPU (`multiview/_api.py` line 444 logic is not mirrored in the MLX `_move_result`).
+
+Minor, not bugs: the first call of memflow / loftr / nninteractive / resplat / mvsplat is 3.9 to 6.6 s (Metal shader
+compile on a first-ever run); `lvface-t` stays on PyTorch MPS with no MLX route (7 ms warm, fine).
