@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -26,6 +27,7 @@ from typing import Any
 
 import numpy as np
 from PIL import Image
+from scipy.spatial.transform import Rotation
 
 ROOT = Path(__file__).resolve().parents[1]
 PACK = ROOT / "integrations" / "comfyui"
@@ -122,6 +124,33 @@ def _img(path: Path) -> np.ndarray:
     return np.asarray(Image.open(path).convert("RGB"))
 
 
+def stage_files(inp: Path, data: Path) -> list[str]:
+    """The non-image inputs: a CT volume and a synthetic hand-eye problem; return what could not be made."""
+    missing: list[str] = []
+    ct = data / "totalsegmentator_subset/s0291/ct.nii.gz"
+    if ct.exists():
+        shutil.copyfile(ct, inp / "ct.nii.gz")
+    else:
+        missing.append("ct.nii.gz (TotalSegmentator subset)")
+    rng = np.random.default_rng(0)
+
+    def pose(rot: np.ndarray, t: np.ndarray) -> np.ndarray:
+        m = np.eye(4)
+        m[:3, :3] = Rotation.from_rotvec(rot).as_matrix()
+        m[:3, 3] = t
+        return m
+
+    x = pose(np.array([0.1, -0.2, 0.3]), np.array([0.03, 0.01, 0.08]))  # camera in the gripper
+    board = pose(np.array([0.2, 0.1, -0.4]), np.array([0.5, 0.1, 0.0]))  # board in the robot base
+    robot, seen = [], []
+    for _ in range(12):
+        g = pose(rng.normal(0, 0.5, 3), rng.normal(0, 0.2, 3) + np.array([0.4, 0, 0.5]))
+        robot.append(g.tolist())
+        seen.append((np.linalg.inv(x) @ np.linalg.inv(g) @ board).tolist())
+    (inp / "hand_eye.json").write_text(json.dumps({"robot_poses": robot, "board_poses": seen}), encoding="utf-8")
+    return missing
+
+
 def stage(inp: Path, data: Path) -> list[str]:  # noqa: C901, PLR0912, PLR0915
     """Make the input images of the example workflows from the test data; return what could not be made."""
     missing: list[str] = []
@@ -186,7 +215,7 @@ def stage(inp: Path, data: Path) -> list[str]:  # noqa: C901, PLR0912, PLR0915
         _save(_img(p), inp / f"board{k}.png")
     if len(boards) < 4:  # noqa: PLR2004
         missing.append("board0..3 (opencv samples)")
-    return missing
+    return [*missing, *stage_files(inp, data)]
 
 
 # --------------------------------------------------------------------------------------------------- the server

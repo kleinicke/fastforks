@@ -18,7 +18,11 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
+from fastforks._core.errors import BackendUnavailableError
 from fastforks.features._runner import Forward, Runner
+from fastforks.kernels import vjepa2_ops
+from fastforks.kernels.dpt_fused import ACT_GELU, DptFused
+from fastforks.kernels.fastbb import Flash64
 
 from .params import Params
 
@@ -27,6 +31,9 @@ if TYPE_CHECKING:
 
 _PATCH, _TUBELET = 16, 2
 _THETA = 10000.0  # fixed: RoPE base of the V-JEPA 2 encoder, same for every size
+# fp16 q k^T and p v accumulators (`Flash64` widens them after an overflow). ViT-L, 64 frames at 256 px, RTX 5060 Ti,
+# cuBLAS GEMMs: 216 ms ("hh") vs 272 ms ("ff"); error of the output vs float32 0.025 vs 0.021 (portable 0.021).
+_FLASH = "hh"
 
 
 class _Block(torch.nn.Module):
@@ -144,7 +151,7 @@ class Portable(Runner):
             hs[:, index].copy_(tok)
             index += 1
         for i, blk in enumerate(net.blocks, 1):
-            tok = _block(blk, tok, net.heads, cos, sin)  # ty: ignore[invalid-argument-type]
+            tok = self._block(blk, tok, cos, sin)  # ty: ignore[invalid-argument-type]
             if hs is not None and i in layers:
                 hs[:, index].copy_(tok)
                 index += 1
@@ -153,6 +160,9 @@ class Portable(Runner):
         if hs is not None:
             out["hidden_states"] = hs
         return out
+
+    def _block(self, b: _Block, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
+        return _block(b, x, self.net.heads, cos, sin)
 
     def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
         """Features of a resized, normalised image batch `[B, 3, h, w]` or clip batch `[B, T, 3, h, w]`."""
@@ -163,7 +173,54 @@ class Portable(Runner):
         return Forward(self.net, lambda _net, x: self._run(x, ())["last_hidden_state"])
 
 
-RUNNERS = {"portable": Portable}
+class Kernels(Portable):
+    """fp16: the RoPE of q and k as one kernel in place on the packed qkv, flash attention on its views, fused GEMMs.
+
+    `vjepa2_ops.rope_qk` rotates q and k in the packed `[B, N, 3, heads, 64]` projection with the portable path's fp16
+    roundings (bit-identical); `fastbb`'s `Flash64` (`_FLASH`) attends straight on the strided q / k / v views (no
+    transposes). The GEMMs are `dpt_fused` fp32-accumulate GEMMs with their epilogues fused (qkv + bias, projection +
+    bias + residual, fc1 + bias + erf GELU, fc2 + bias + residual in place). LayerNorm runs in PyTorch fp16.
+    """
+
+    def __init__(self, ctx: Context) -> None:
+        """Build the fp16 network and load the kernels.
+
+        Raises:
+            BackendUnavailableError: A head dimension the kernels do not implement (not 64).
+        """
+        super().__init__(ctx)
+        if self.hidden_size // self.net.heads != vjepa2_ops.HEAD_DIM:
+            msg = f"the V-JEPA 2 kernels need a head dimension of {vjepa2_ops.HEAD_DIM}"
+            raise BackendUnavailableError(msg)
+        self.ops = vjepa2_ops.load(ctx.device)
+        self.attn = Flash64(_FLASH)
+        self.k = DptFused(ctx.device)
+
+    def _block(self, b: _Block, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
+        """`x` is read, not written (a kept hidden state); the MLP residual is added in place on the new stream."""
+        bs, n, c = x.shape
+        h, k = self.net.heads, self.k
+        y = F.layer_norm(x, (c,), b.norm1.weight, b.norm1.bias, 1e-6)
+        qkv = k.gemm(y, b.qkv.weight, b.qkv.bias, acc32=True).view(bs, n, 3, h, c // h)
+        vjepa2_ops.rope_qk_(self.ops, qkv, cos, sin)
+        o = self.attn(*qkv.unbind(2), (c // h) ** -0.5).view(bs, n, c)
+        del qkv
+        x = k.gemm(o, b.proj.weight, b.proj.bias, res=x, acc32=True)
+        y = F.layer_norm(x, (c,), b.norm2.weight, b.norm2.bias, 1e-6)
+        hid = k.gemm(y, b.fc1.weight, b.fc1.bias, act=ACT_GELU, acc32=True)
+        return k.gemm(hid, b.fc2.weight, b.fc2.bias, res=x, out=x, acc32=True)
+
+    def module(self) -> torch.nn.Module:
+        """No exportable module: the kernels are not PyTorch operations.
+
+        Raises:
+            NotImplementedError: Always (export `mode="portable"`).
+        """
+        msg = f"{type(self).__name__} has no exportable module"
+        raise NotImplementedError(msg)
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 
 
 def __getattr__(name: str) -> object:
