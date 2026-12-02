@@ -40,3 +40,6 @@ birefnet-lite, aliked-lightglue and segformer (1.2 to 4.5 s), then faster warm.
 - The sweep ran `auto` and `mps` in one process, so the first MLX row also pays Metal's shader compile. Fresh-process
   rechecks: rtmpose-m first call 1493 ms in the first process, 570 ms in the next (Metal's on-disk shader cache);
   segformer-b0 599 / 580 ms. The 2.5 s numbers above are first-ever runs.
+  Same recheck, second-run first calls: aliked-lightglue 972 ms (MPS 1387), birefnet-lite 1283 (MPS 1138),
+  realesrgan-x4plus 1306 (MPS 733). So only the very first run on a machine is slow; later processes are within about
+  2x of MPS on the first call and ahead of it warm.
