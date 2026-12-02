@@ -11,6 +11,7 @@ import sys
 import threading
 import tomllib
 import types
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -373,6 +374,21 @@ def test_mlx_export_context_is_only_read_outside_dynamo():
     finally:
         EXPORTING_FOR_MLX.reset(token)
     assert torch.export.export(module, (value,), strict=False).module()(value).item() == 3
+
+
+def test_a_network_built_under_shared_streams_runs_in_any_thread():
+    mx = pytest.importorskip("mlx.core")
+    from fastforks._core import mlx as runtime  # noqa: PLC0415 - needs mlx
+
+    with ThreadPoolExecutor(1) as loader:
+
+        def build():
+            with runtime.shared_streams():
+                constant = mx.arange(3)  # never evaluated at load, and captured by a compiled function
+                return mx.compile(lambda x: x * constant)
+
+        double = loader.submit(build).result()
+        assert double(mx.ones(3)).tolist() == [0.0, 1.0, 2.0]
 
 
 def test_results_move_to_the_requested_device():

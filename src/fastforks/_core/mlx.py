@@ -267,6 +267,29 @@ def tuned(**fields: object) -> Generator[None]:
 GRAPH_ENV = "FASTFORKS_MLX_GRAPH"
 
 
+@functools.cache
+def _shared_streams() -> tuple[Any, Any]:
+    return mx.new_thread_unsafe_stream(mx.cpu), mx.new_thread_unsafe_stream(mx.gpu)
+
+
+@contextlib.contextmanager
+def shared_streams() -> Generator[None]:
+    """Build a network so that any thread may call it.
+
+    MLX's streams are per thread, and an array that is still lazy when its thread hands the model on (a constant never
+    evaluated at load, also one captured by a compiled function) can be evaluated only on its own stream: "There is no
+    Stream(gpu, 1) in current thread" from `run_many`'s GPU thread, a web server or ComfyUI's executor. Arrays made
+    in this block belong to streams every thread can use; calls run on their thread's own streams as before. Older MLX
+    releases have global streams and need nothing.
+    """
+    if not hasattr(mx, "new_thread_unsafe_stream"):
+        yield
+        return
+    cpu, device = _shared_streams()
+    with mx.stream(cpu), mx.stream(device):  # the inner one is the default device
+        yield
+
+
 def graph_switch() -> bool:
     """Whether `FASTFORKS_MLX_GRAPH=1`: the hand-written MLX networks are built as their exported-graph translation.
 

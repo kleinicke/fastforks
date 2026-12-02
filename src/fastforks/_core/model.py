@@ -1412,12 +1412,13 @@ def _build_mlx(  # noqa: PLR0913 - the resolved arguments of `_load_mlx`
         card, variant, mode, device, dtype, make_params(rcls.Params, card, variant, options), tags, weights, state
     )
     if array_runner:  # hand-written on NumPy arrays: no exported graphs, so no plan cache (and no torch)
-        runner = _construct(rcls, ctx)
+        with runtime.shared_streams():
+            runner = _construct(rcls, ctx)
     else:
         from fastforks.shared import mlx_plan_cache  # noqa: PLC0415 - MLX loads only
 
         # the runner's MLX modules get on-disk plan cache keys of this load (FASTFORKS_MLX_PLAN_CACHE; off by default)
-        with mlx_plan_cache.scope(repr((variant.ref, mode, dtype, ctx.params, weights))):
+        with mlx_plan_cache.scope(repr((variant.ref, mode, dtype, ctx.params, weights))), runtime.shared_streams():
             runner = _construct(rcls, ctx)
     if dtype != "float32" and os.environ.get(runtime.AUDIT_ENV) == "1":
         runtime.dtype_audit(runner, f"{variant.ref} {mode} {dtype}")

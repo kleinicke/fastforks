@@ -21,6 +21,7 @@ import torch
 from PIL import Image
 
 from fastforks import InputError
+from fastforks._core import arrays
 from fastforks._core import pipeline as core
 from fastforks.stereo import geometry as g
 from fastforks.stereo.calibrated import StereoResult
@@ -843,3 +844,28 @@ def test_stereo_result_is_exported():
     from fastforks import stereo  # noqa: PLC0415
 
     assert stereo.StereoResult is StereoResult
+
+
+class FakeArrays(Fake):
+    """An array runner (MLX): its device is the NumPy host, and a call inside `run_views` asks for tensors."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.device = self._device = arrays.HOST
+
+    def __call__(self, left, right, outputs=None):
+        assert outputs in (None, "torch")  # None: the warm-up, whose result is discarded
+        lt, rt = torch.as_tensor(left).float(), torch.as_tensor(right).float()
+        return types.SimpleNamespace(disparity=lt.mean(-3) - rt.mean(-3) + 0.5, confidence=None, extras={})
+
+
+@pytest.mark.parametrize("tensors", [False, True])
+def test_run_many_drives_an_array_runner(tensors, tmp_path):
+    lefts, rights = _pairs(3)
+    if tensors:
+        lefts, rights = [_t(x)[0] for x in lefts], [_t(x)[0] for x in rights]
+    results = list(run_many(FakeArrays(), lefts, rights, warmup=True))
+    for result, left, right in zip(results, lefts, rights, strict=True):
+        np.testing.assert_array_equal(np.asarray(result.disparity), _expected(left, right))
+    saved = list(run_many(FakeArrays(), lefts, rights, save_to=tmp_path, save_format=".npy"))
+    np.testing.assert_array_equal(np.load(saved[0].path), _expected(lefts[0], rights[0]))
