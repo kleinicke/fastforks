@@ -313,7 +313,7 @@ ComfyUI from git run the nodes at the same speed.
 
 ## Example workflows
 
-`integrations/comfyui/example_workflows/` holds twenty-nine workflows. The first ten put competing models (and, in the second
+`integrations/comfyui/example_workflows/` holds thirty-five workflows. The first ten put competing models (and, in the second
 one, backends) side by side on one input, so you can swap the `model` / `backend` dropdown or bypass a branch and
 compare: depth, backend comparison, background removal, prompted segmentation, detection, pose, 4x upscaling, frame
 interpolation, stereo and optical flow. The next four show line art / edges, inpainting (object removal from a click,
@@ -328,8 +328,8 @@ only `example.png` ships with ComfyUI, put your own files there under the other 
 people and objects: detection, pose), `small.png` (a small image to upscale), `clip0.png` .. `clip3.png` (consecutive
 frames of a video: interpolation, optical flow, segmenting like a reference, video matting, stabilizing, depth
 from two photos, multi-view mesh, tracking), `before.png` / `after.png` (one place from about the same spot at two times: change detection), `sfm_query.png` (a new photo of the structure-from-motion scene), `pano0.png` .. `pano2.png` (overlapping photos from one spot), `board0.png` .. `board3.png` (a printed chessboard in different poses), `bracket0.png` .. `bracket2.png` (an exposure bracket), `flat0.png` .. `flat2.png` (overlapping photos of a flat scene), `depth/` (one depth file per clip frame), `hand_eye.json` (robot and board poses), `problem.txt` (a BAL problem), `video_frames/`
-(a folder of video frames) and `stereo_left.png` / `stereo_right.png` (a rectified stereo pair). Start with w02 Backend Compare to try either pack with `example.png`
-and ComfyUI's built-in nodes. Six of the twenty-nine also carry branches with another
+(a folder of video frames) and `stereo_left.png` / `stereo_right.png` (a rectified stereo pair). The last six (w30 to w35) cover a ControlNet preprocessor set (edges, depth, normals, pose from one photo), portrait blur (background removal, then blur behind the subject), upscaling with face restoration, masks from words, describing a photo (tags and caption) and anomaly inspection; the first five load `example.png`, the last one `clip0.png` .. `clip3.png`. Four workflows read other files from `input`: `ct.nii.gz` (volume segmentation), `hand_eye.json` (hand-eye calibration), `problem.txt` (a bundle-adjustment problem in the BAL text format) and a `depth` folder with one depth map per frame (camera tracking). `tools/comfyui_run_workflows.py` stages all of them from the test data and runs every workflow through a real ComfyUI server. Start with w02 Backend Compare to try either pack with `example.png`
+and ComfyUI's built-in nodes. Six of the thirty-five also carry branches with another
 pack's nodes for comparison (comfyui_controlnet_aux, ComfyUI-RMBG, ComfyUI-segment-anything-2,
 ComfyUI-Frame-Interpolation); without that pack ComfyUI marks those nodes as missing: delete them or install the
 pack. The upscaling one compares with ComfyUI's own upscale-model node, which needs a file in
