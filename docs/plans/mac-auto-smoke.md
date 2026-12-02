@@ -37,3 +37,6 @@ birefnet-lite, aliked-lightglue and segformer (1.2 to 4.5 s), then faster warm.
 ## Left
 
 - First-call latency of the MLX route (above) is by design; `FASTFORKS_MLX_PLAN_CACHE` helps repeat processes.
+- The sweep ran `auto` and `mps` in one process, so the first MLX row also pays Metal's shader compile. Fresh-process
+  rechecks: rtmpose-m first call 1493 ms in the first process, 570 ms in the next (Metal's on-disk shader cache);
+  segformer-b0 599 / 580 ms. The 2.5 s numbers above are first-ever runs.
