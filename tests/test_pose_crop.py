@@ -37,9 +37,12 @@ def test_crop_reads_the_right_pixels_above_2_pow_24_pixels():
     assert torch.equal(got[0][:, ys][:, :, xs], want)
 
 
-def test_boxes_whose_size_overflows_float32_are_rejected():
+@pytest.mark.parametrize(
+    "box", [[-3e38, -3e38, 3e38, 3e38], [-3e38, 0, 0, 10], [3e38, 0, 3e38, 10], [0, 0, float("nan"), 1]]
+)
+def test_boxes_whose_crop_overflows_float32_are_rejected(box):
     with pytest.raises(InputError, match="non-finite"):
-        _api._boxes_tensor([[-3e38, -3e38, 3e38, 3e38]], torch.device("cpu"))
+        _api._boxes_tensor([box], torch.device("cpu"))
 
 
 @pytest.mark.parametrize("labels", sorted(rtmpose.FLIP))

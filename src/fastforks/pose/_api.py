@@ -392,6 +392,9 @@ def _copy(boxes: Any) -> Any:  # noqa: ANN401 - tensor or array
     return boxes.copy() if isinstance(boxes, np.ndarray) else boxes.clone()
 
 
+_BOX_LIMIT = 1e18  # far beyond any image; crop centres, padded sizes and areas stay finite in float32
+
+
 def _check_fractions(x: torch.Tensor, boxes: torch.Tensor | None) -> None:
     if boxes is not None and min(x.shape[-2:]) >= 32 and float(boxes.max()) <= 1:  # noqa: PLR2004 - fractions
         warnings.warn(
@@ -425,10 +428,9 @@ def _boxes_tensor(value: Any, device: torch.device) -> torch.Tensor:  # noqa: AN
         msg = f"boxes must be a real [P, 4] array (x0, y0, x1, y1), got {t.dtype} {list(t.shape)}"
         raise InputError(msg)
     t = t.astype(np.float32)
-    with np.errstate(over="ignore", invalid="ignore"):
-        if not np.isfinite(t).all() or not np.isfinite(t[:, 2:] - t[:, :2]).all():
-            msg = "boxes has non-finite values (or a width / height that overflows float32)"
-            raise InputError(msg)
+    if not (np.abs(t) < _BOX_LIMIT).all():  # NaN compares false
+        msg = f"boxes has non-finite values or values beyond +-{_BOX_LIMIT:g} (padding the crop would overflow)"
+        raise InputError(msg)
     if bad := np.flatnonzero((t[:, 2] < t[:, 0]) | (t[:, 3] < t[:, 1])).tolist():
         msg = f"boxes are (x0, y0, x1, y1) with x1 >= x0 and y1 >= y0; box {bad[0]} is {t[bad[0]].tolist()}"
         raise InputError(msg)
