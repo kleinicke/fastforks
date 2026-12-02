@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import functools
 import itertools
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 
 import torch
@@ -33,22 +33,11 @@ from fastforks.matching._runner import Forward, Runner
 
 from .net.refiner import Block, ConvRefiner
 from .net.romav2 import RoMaV2, resize
+from .params import DESCRIPTOR_BLOCKS, Params, validate_sizes
 
 if TYPE_CHECKING:
     from fastforks._core.kernels import CubinModule
     from fastforks.matching._runner import Context
-
-MULTIPLE = 16  # fixed: the descriptor's patch size (the coarse size) and the refiners' largest stride times 4
-DESCRIPTOR_BLOCKS = 18  # fixed: upstream reads DINOv3 layers 11 and 17; the checkpoint's blocks 18-23 are unused
-
-
-@dataclass(frozen=True)
-class Params:
-    """Load options."""
-
-    coarse_size: int  # side of the square the descriptor, matcher and first refinement see (upstream H_lr = W_lr)
-    fine_size: int  # side of the square of the second refinement (upstream H_hr = W_hr); 0 = no second refinement
-    keep_descriptors: int = 0  # reuse the DINOv3 descriptors of the last N images (sequences, one-to-many); 0 = off
 
 
 class Descriptors:
@@ -119,29 +108,23 @@ def fold_batch_norms(net: RoMaV2) -> None:
             m.conv_depthwise, m.norm = fuse_conv_bn_eval(m.conv_depthwise, m.norm), nn.Identity()
 
 
-def cast_autocast_weights(net: RoMaV2, dtype: torch.dtype) -> None:
+def cast_autocast_weights(net: RoMaV2, dtype: torch.dtype, *, fold_pending: bool = False) -> None:
     """Linear / conv weights inside the autocast regions in `dtype`; norms stay float32.
 
     The multi-view ViT, the DPT head up to its float32 output conv, the VGG and the refiner blocks: autocast casts
     these weights to `dtype` on every call anyway, so the outputs are the same, without the float32 copies (-220 MB of
     weights, no cast per call).
     """
-    regions: list[nn.Module] = [net.matcher.mv_vit, net.matcher.head, net.refiner_features]
-    regions += [m for m in net.modules() if isinstance(m, Block)]
+    regions: list[nn.Module] = [net.matcher.mv_vit, net.matcher.head]
+    if not fold_pending:
+        regions.append(net.refiner_features)
+        regions.extend(m for m in net.modules() if isinstance(m, Block))
     out_conv = cast("nn.Module", net.matcher.head.scratch.output_conv2)
     skip = set(out_conv.modules())  # after upstream's `out.float()`
     for region in regions:
         for m in region.modules():
             if isinstance(m, (nn.Linear, nn.Conv2d, nn.ConvTranspose2d)) and m not in skip:
                 m.to(dtype)
-
-
-def _validate_sizes(ctx: Context) -> None:
-    p = ctx.params
-    if p.coarse_size % MULTIPLE or p.fine_size % MULTIPLE:
-        sizes = f"{p.coarse_size}, {p.fine_size}"
-        msg = f"{ctx.variant.ref}: coarse_size and fine_size must be multiples of {MULTIPLE}, not {sizes}"
-        raise ValueError(msg)
 
 
 def _checkpoint(net: RoMaV2, ctx: Context) -> dict[str, torch.Tensor]:
@@ -154,6 +137,23 @@ def _checkpoint(net: RoMaV2, ctx: Context) -> dict[str, torch.Tensor]:
     return sd
 
 
+def _load_cuda_bf16(ctx: Context) -> RoMaV2:
+    """Place the descriptor and matcher weights directly in their inference dtype."""
+    with torch.device("meta"):
+        net = RoMaV2()
+    state = _checkpoint(net, ctx)
+    original_dtypes = {key: tensor.dtype for key, tensor in net.state_dict().items()}
+    net.f.bfloat16()
+    cast_autocast_weights(net, torch.bfloat16, fold_pending=True)
+    for key, target in net.state_dict().items():
+        source = state[key]
+        if source.dtype not in (target.dtype, original_dtypes[key]):
+            source = source.to(original_dtypes[key])
+        state[key] = source.to(device=ctx.device, dtype=target.dtype)
+    net.load_state_dict(state, assign=True)
+    return net
+
+
 class Portable(Runner):
     """Plain PyTorch; see the module docstring for the bf16 regions on CUDA."""
 
@@ -163,10 +163,12 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
         super().__init__(ctx)
-        _validate_sizes(ctx)
-        net = RoMaV2()
-        sd = _checkpoint(net, ctx)
-        net.load_state_dict(sd)
+        validate_sizes(ctx)
+        if ctx.device.type == "cuda" and ctx.dtype == "bfloat16":
+            net = _load_cuda_bf16(ctx)
+        else:
+            net = RoMaV2()
+            net.load_state_dict(_checkpoint(net, ctx))
         net.eval().requires_grad_(requires_grad=False).to(ctx.device)
         if ctx.dtype == "bfloat16":
             amp = torch.bfloat16
@@ -264,6 +266,7 @@ class Kernels(Portable):
             if isinstance(m, ConvRefiner) and m.cfg.local_corr_radius is not None:  # (C, r): (192, 3), (48, 1)
                 m.correlate = functools.partial(_kernel_correlate, k)
         if ctx.device.type == "cuda" and ctx.dtype == "bfloat16":
+            self.net.project_vgg_features = True
             for m in self.net.modules():
                 if isinstance(m, ConvRefiner):
                     m.cfg = replace(m.cfg, channels_last=True)
@@ -301,35 +304,8 @@ class MetalKernels(Portable):
         return Runner.module(self)
 
 
-class Mlx(Runner):
-    """The dense matching pipeline on Apple MLX, including its optional fine pass."""
-
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """Verify the checkpoint and convert the descriptor, matcher, DPT and refinement weights."""
-        super().__init__(ctx)
-        from .mlx_net import Engine  # noqa: PLC0415 - optional MLX dependency
-
-        _validate_sizes(ctx)
-        with torch.device("meta"):
-            net = RoMaV2()
-        net.load_state_dict(_checkpoint(net, ctx), assign=True)
-        net.eval().requires_grad_(requires_grad=False)
-        net.refiner_features.float()
-        cast("torch.nn.ModuleDict", net.refiners).float()
-        fold_batch_norms(net)
-        self.engine = Engine(net, ctx.params, kernels=ctx.mode == "kernels", float16=ctx.dtype == "float16")
-
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Return pixel coordinates and overlap for the first image."""
-        return self.engine(image1, image2)
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": Mlx,
-    "kernels_mlx": Mlx,
 }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
@@ -13,17 +14,19 @@ from fastforks._core.checkpoint import check_fits
 from fastforks._core.patch import base_type, override
 from fastforks._core.volume_ops import corr_windows
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import flow_upsample
+from fastforks.kernels import flow_upsample, raft_flow
 from fastforks.shared import libnet, mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.cuda_softmax import softmax_rows_
+from fastforks.shared.instance_norm import RELU, instance_norm, is_in_resblock, resblock_forward
+
+from .params import Params
 
 if TYPE_CHECKING:
-    from collections.abc import KeysView
-
     from fastforks.flow._runner import Context
 
     from .net.FlowFormer.LatentCostFormer.attention import BroadMultiHeadAttention, MultiHeadAttention
+    from .net.FlowFormer.LatentCostFormer.cnn import BasicEncoder
     from .net.FlowFormer.LatentCostFormer.decoder import MemoryDecoder
     from .net.FlowFormer.LatentCostFormer.encoder import CostPerceiverEncoder, MemoryEncoder, PatchEmbed
     from .net.FlowFormer.LatentCostFormer.gma import Aggregate, Attention
@@ -31,56 +34,11 @@ if TYPE_CHECKING:
 
 RADIUS = 4  # fixed: upstream's `encode_flow_token` window: (2 r + 1)^2 = 81 costs per pixel
 LOOKUP_PIXELS = 8192  # fixed: the window lookup gathers 100 feature vectors per pixel for this many pixels at a time
-# fixed: GMA's attention matrix (1/8 pixels squared, float16) is kept up to this size and multiplied once per iteration;
-# the rows beyond it are recomputed as softmax(q k) v with fused attention in each iteration (1080 x 1920: all rows
-# fused 12.6 ms per iteration, the whole 2 GiB matrix 5.9 ms, its first half kept 9.8 ms)
-GMA_MATRIX_BYTES = 1 << 30
-
-
-@dataclass(frozen=True)
-class Params:
-    """The released Small architecture and refinement iteration count."""
-
-    library: str
-    pe: str
-    dropout: float
-    encoder_latent_dim: int
-    query_latent_dim: int
-    cost_latent_input_dim: int
-    cost_latent_token_num: int
-    cost_latent_dim: int
-    arc_type: str
-    cost_heads_num: int
-    pretrain: bool
-    context_concat: bool
-    encoder_depth: int
-    feat_cross_attn: bool
-    patch_size: int
-    patch_embed: str
-    no_pe: bool
-    gma: str
-    kernel_size: int
-    rm_res: bool
-    vert_c_dim: int
-    cost_encoder_res: bool
-    cnet: str
-    fnet: str
-    no_sc: bool
-    only_global: bool
-    add_flow_token: bool
-    use_mlp: bool
-    vertical_conv: bool
-    iters: int
-    cuda_graphs: bool = True
-
-    @property
-    def decoder_depth(self) -> int:
-        """Upstream's name for refinement iterations."""
-        return self.iters
-
-    def keys(self) -> KeysView[str]:
-        """Configuration field names for upstream's augmentation-presence check."""
-        return vars(self).keys()
+# fixed: keep this many bytes of CUDA GMA attention, recomputing the remaining query rows with fused attention.
+GMA_CUDA_MATRIX_BYTES = 512 << 20
+GMA_MATRIX_BYTES = 1 << 30  # fixed: MLX GMA matrix cutoff, with float32 scores
+_ENCODER_PIXELS = 512 << 10  # fixed: split large feature batches before their full-resolution activation peak
+_ENCODER_BATCH = 2  # fixed: the two feature images at the measured working-set size
 
 
 def _forward(net: torch.nn.Module, image1: torch.Tensor, image2: torch.Tensor, *, fp16: bool) -> torch.Tensor:
@@ -174,11 +132,33 @@ class _Volume:
         self.f2 = fmap2
         self.windows: tuple[torch.Tensor, torch.Tensor] | None = None  # the lookup's float16 copies, made once
 
+    def window_features(self) -> tuple[torch.Tensor, torch.Tensor]:
+        """The two contiguous feature maps read by every correlation lookup."""
+        if self.windows is None:
+            b, c, h, w = self.f2.shape
+            dtype = torch.float16 if self.f2.is_cuda else self.f2.dtype
+            self.windows = (
+                self.f1.to(dtype).contiguous(),
+                self.f2.to(dtype).permute(0, 2, 3, 1).reshape(b, h * w, c).contiguous(),
+            )
+        return self.windows
+
 
 def _corr(enc: MemoryEncoder, fmap1: torch.Tensor, fmap2: torch.Tensor) -> _Volume:
     """`MemoryEncoder.corr`, deferred (`_Volume`)."""
     assert enc.cfg.cost_heads_num == 1  # noqa: S101 - the released Small configuration
+    if fmap1.is_cuda:
+        # CUDA's cost encoder and its correlation lookup both use FP16 operands.
+        fmap1, fmap2 = fmap1.half(), fmap2.half()
     return _Volume(fmap1, fmap2)
+
+
+def _padded_cost_maps(f1: torch.Tensor, f2: torch.Tensor, h: int, w: int, rows: int) -> torch.Tensor:
+    """Write the product into strided rows of the final cost map and clear the bottom fringe."""
+    out = f1.new_empty((f1.shape[0], h + rows, w))
+    torch.mm(f1, f2, out=out[:, :h, :].flatten(1))
+    out[:, h:, :].zero_()
+    return out[:, None]
 
 
 def _encode(m: CostPerceiverEncoder, vol: _Volume, data: dict, context: torch.Tensor | None = None) -> torch.Tensor:
@@ -193,17 +173,30 @@ def _encode(m: CostPerceiverEncoder, vol: _Volume, data: dict, context: torch.Te
     data["cost_maps"] = vol
     pe = m.patch_embed
     pad = (0, -w % pe.patch_size, 0, -h % pe.patch_size)
+    # On Linux's native allocator the strided output avoids a padded copy and keeps the same process peak.
+    direct_rows = (
+        pad[1] == 0
+        and pad[3] != 0
+        and f1.is_cuda
+        and sys.platform == "linux"
+        and torch.cuda.get_allocator_backend() == "native"
+    )
     x, size = None, None
     for i in range(b):
         for s in range(0, n, pe.chunk):
             with torch.autocast(f2.device.type, torch.float16, enabled=f2.is_cuda):
-                maps = F.pad(torch.matmul(f1[i, s : s + pe.chunk], f2[i].flatten(1)).view(-1, 1, h, w), pad)
+                left, right = f1[i, s : s + pe.chunk], f2[i].flatten(1)
+                if direct_rows:
+                    maps = _padded_cost_maps(left, right, h, w, pad[3])
+                else:
+                    maps = F.pad(torch.matmul(left, right).view(-1, 1, h, w), pad)
                 emb, size = pe._embed(maps, share_position=True)  # noqa: SLF001 - upstream's per-chunk embedding
+                del maps
                 emb = m.input_layer(m.latent_tokens, emb)
             if x is None:
                 x = emb.new_empty((b * n, *emb.shape[1:]), dtype=torch.float32)
             x[i * n + s : i * n + s + emb.shape[0]].copy_(emb)
-            del maps, emb
+            del emb
     assert x is not None  # noqa: S101 - at least one pixel
     data["H3W3"] = size
     short_cut = x
@@ -330,10 +323,7 @@ def _windows(_decoder: MemoryDecoder, vol: _Volume, coords: torch.Tensor) -> tor
     interpolated; the window index is x offset major, as upstream's grid.
     """
     b, c, h, w = vol.f2.shape
-    if vol.windows is None:
-        dt = torch.float16 if vol.f2.is_cuda else vol.f2.dtype
-        vol.windows = vol.f1.to(dt).contiguous(), vol.f2.to(dt).permute(0, 2, 3, 1).reshape(b, h * w, c).contiguous()
-    f1, f2 = vol.windows
+    f1, f2 = vol.window_features()
     side = 2 * RADIUS + 2
     xy = coords.float().flatten(2)
     out = torch.empty(b, h * w, (side - 1) ** 2, device=coords.device)
@@ -356,18 +346,41 @@ def _windows(_decoder: MemoryDecoder, vol: _Volume, coords: torch.Tensor) -> tor
     return out.view(b, h, w, -1).permute(0, 3, 1, 2)
 
 
+def _windows_cuda(_decoder: MemoryDecoder, vol: _Volume, coords: torch.Tensor) -> torch.Tensor:
+    """Build the local costs from the two feature maps without materializing a neighbourhood tensor."""
+    b, _, h, w = vol.f2.shape
+    f1, f2 = vol.window_features()
+    xy = coords.float().permute(0, 2, 3, 1).contiguous()
+    out = torch.empty((b, h, w, (2 * RADIUS + 1) ** 2), device=coords.device, dtype=torch.float32)
+    cuda = raft_flow.load(coords.device)
+    warps = 8  # each CUDA block computes eight complete windows
+    for i in range(b):
+        cuda.launch(
+            "corr_lookup_flowformer",
+            ((h * w + warps - 1) // warps, 1, 1),
+            (warps * 32, 1, 1),
+            f1[i],
+            f2[i],
+            h,
+            w,
+            xy[i],
+            out[i],
+        )
+    return out.permute(0, 3, 1, 2)
+
+
 def _gma_attention(att: Attention, fmap: torch.Tensor) -> tuple[torch.Tensor, ...]:
     """Upstream GMA `Attention.forward` (one head) in float16: the softmax matrix.
 
-    Beyond `GMA_MATRIX_BYTES` only its first rows: then also `(q, k)` of the remaining queries, for fused attention.
+    Return the first rows up to `GMA_CUDA_MATRIX_BYTES` and the remaining queries and keys for fused attention.
     """
     assert att.heads == 1  # noqa: S101 - FlowFormer's GMA
     q, k = att.to_qk(fmap).chunk(2, dim=1)
     q = (att.scale * q).flatten(2).transpose(1, 2).half()
     k = k.flatten(2).transpose(1, 2).half()
     b, n = q.shape[:2]
-    rows = min(n, GMA_MATRIX_BYTES // (b * n * q.element_size()))
-    matrix = softmax_rows_(torch.bmm(q[:, :rows], k.transpose(1, 2)), 32 << 20)
+    rows = min(n, GMA_CUDA_MATRIX_BYTES // (b * n * q.element_size()))
+    matrix = softmax_rows_(torch.bmm(q[:, :rows], k.transpose(1, 2)))
     if rows == n:
         return (matrix,)
     return matrix, q[:, None, rows:].contiguous(), k[:, None].contiguous()
@@ -392,6 +405,27 @@ def _gma_aggregate(agg: Aggregate, attention: tuple[torch.Tensor, ...], fmap: to
     if agg.project is not None:
         out = agg.project(out.float())
     return torch.addcmul(fmap, agg.gamma, out)
+
+
+def _encode_basic(m: BasicEncoder, x: torch.Tensor) -> torch.Tensor:
+    """Channels-last FP16 feature extraction with CUDA instance normalization."""
+    x = instance_norm(m.norm1, m.conv1(_half_cl(x)), RELU, inplace=True)
+    return m.conv2(m.layer3(m.layer2(m.layer1(x))))
+
+
+def _bounded_basic_forward(m: BasicEncoder, x: torch.Tensor) -> torch.Tensor:
+    """Keep the batch of full-resolution features bounded; the following projection takes FP32."""
+    if x.shape[0] > _ENCODER_BATCH and x.shape[-2] * x.shape[-1] >= _ENCODER_PIXELS:
+        return torch.cat([_encode_basic(m, chunk).float() for chunk in x.split(_ENCODER_BATCH)])
+    return _encode_basic(m, x).float()
+
+
+def _prepare_basic(m: BasicEncoder) -> None:
+    m.half().to(memory_format=torch.channels_last)
+    for block in m.modules():
+        if is_in_resblock(block):
+            override(block, resblock_forward)
+    override(m, _bounded_basic_forward)
 
 
 class Kernels(Portable):
@@ -420,9 +454,15 @@ class Kernels(Portable):
         block.get_submodule("aggregator.to_v").half().to(memory_format=torch.channels_last)
         override(self.net.memory_decoder, _upsample, "upsample_flow")
         override(self.net.memory_encoder, _corr, "corr")
+        from .net.FlowFormer.LatentCostFormer.cnn import BasicEncoder  # noqa: PLC0415 - needs timm
+
+        for encoder in (self.net.memory_encoder.feat_encoder, self.net.context_encoder):
+            if isinstance(encoder, BasicEncoder):
+                _prepare_basic(encoder)
         override(self.net.memory_encoder.cost_perceiver_encoder, _encode)
         _prepare_patch_embed(self.net.memory_encoder.cost_perceiver_encoder.patch_embed)
-        override(self.net.memory_decoder, _windows, "encode_flow_token")
+        lookup = _windows_cuda if ctx.params.encoder_latent_dim == 256 else _windows  # noqa: PLR2004 - kernel width
+        override(self.net.memory_decoder, lookup, "encode_flow_token")
         override(self.net.memory_decoder.att, _gma_attention)
         override(self.net.get_submodule("memory_decoder.update_block.aggregator"), _gma_aggregate)
         from .net.FlowFormer.LatentCostFormer.twins import GlobalSubSampleAttnRPE  # noqa: PLC0415 - needs timm
@@ -550,5 +590,6 @@ class _Mlx(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_Mlx),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Mlx)}

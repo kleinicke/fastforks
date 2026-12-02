@@ -1,0 +1,53 @@
+schema = 2
+name = "UVDoc"
+summary = "UVDoc (Verhoeven et al., SIGGRAPH Asia 2023): document unwarping. A dilated ResNet with six parallel dilated bridges sees the photo at 488 x 712 and predicts a coarse 31 x 45 grid of source positions; the grid is upsampled to the photo's size and the photo is resampled through it at full resolution. For a page photo already cropped to the page (curled, bent or folded paper): the output is the flattened page at the input size."
+tier = "experimental"
+outputs = ["image"]
+uses = ["cnn_kernels", "mlx_conv", "mlx_port", "mlx_wrap", "swin_sr"]  # fastforks.shared modules this family imports
+limitations = [
+  "Expects a photo cropped to one page (`ocr.scan` crops it first); the output keeps the input size, not the page's aspect ratio.",
+  "The network sees the whole photo resized to 488 x 712: run it without `tile=` (tiles would be unwarped one by one).",
+]
+
+[upstream]
+repo = "https://github.com/tanguymagne/UVDoc"
+commit = "4c9b82b537057aff2526e6dd118a847cdd072e82"  # model.py; the call is demo.py unwarp_img (cv2 INTER_LINEAR resize to 488 x 712, model(inp), utils.bilinear_unwarping)
+
+[licence]
+code = "MIT"  # LICENSE
+weights = "MIT"  # model/best_model.pkl, committed in the MIT repository; no separate weights licence
+files = ["LICENSE"]
+training_data = ["doc3d", "uvdoc"]
+training_note = "README / train.py: a mix of Doc3D (with the authors' added 2-D / 3-D grids) and the UVDoc dataset."
+evidence = "https://github.com/tanguymagne/UVDoc/blob/4c9b82b537057aff2526e6dd118a847cdd072e82/LICENSE ; https://github.com/tanguymagne/UVDoc/blob/4c9b82b537057aff2526e6dd118a847cdd072e82/README.md"
+
+[io]
+input = "0-1"  # demo.py: RGB / 255
+pad = "none"  # the network input is a fixed resize of the whole photo
+min_size = 8
+
+[params]
+scale = 1
+num_filter = 32
+kernel_size = 5
+size = [712, 488]  # network input (height, width): utils.IMG_SIZE = [488, 712] as cv2's (width, height)
+key = "model_state"
+
+[modes.portable]
+cuda_dtype = "float16"
+mps_dtypes = ["float32", "float16"]
+mlx_dtypes = ["float32", "float16"]
+
+[modes.kernels]
+kernels = ["igev", "cutlass_conv", "cudnn_hacc"]  # shared.cnn_kernels: fp16 channels-last convs, fused conv-BN-act
+
+[[papers]]
+title = "UVDoc: Neural Grid-based Document Unwarping"
+url = "https://arxiv.org/abs/2302.02887"
+date = "2023-02-06"
+venue = "SIGGRAPH Asia 2023"
+
+[[variants]]
+id = "uvdoc"
+revision = 1
+weights = [{ name = "uvdoc.pkl", size = 32158393, sha256 = "7e90861b8a516eb4bc51f84bd889cb77275743d2d1d3ca8091951ec9f2b7da23", url = "https://raw.githubusercontent.com/tanguymagne/UVDoc/4c9b82b537057aff2526e6dd118a847cdd072e82/model/best_model.pkl" }]

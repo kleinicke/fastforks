@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 import re
 import warnings
-from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -28,32 +28,21 @@ from fastforks._core.errors import WeightsError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import is_base, override
 from fastforks.kernels import cudnn_hacc
-from fastforks.kernels.shift_windows import rearrange
+from fastforks.kernels.shift_windows import rearrange, reverse_residual
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
+from fastforks.shared.sr_layer_norm import fast_layer_norm
 from fastforks.shared.swin_sr import checkpoint_upsampler, pad_heads, patch_unembed, shift_mask, window_attention
+from fastforks.shared.swin_sr.window_tiles import WINDOW_STREAM_BYTES, can_stream, window_tiles
 
 from .net import Swin2SR
 from .net.network_swin2sr import RSTB, PatchEmbed, PatchUnEmbed, SwinTransformerBlock, WindowAttention
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from fastforks.restoration._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params` (`main_test_swin2sr.py` `define_model`)."""
-
-    scale: int  # 4 or 2
-    embed_dim: int  # 180
-    depths: tuple[int, ...]  # Swin V2 layers per residual group
-    heads: tuple[int, ...]  # attention heads per residual group
-    upsampler: str  # "pixelshuffle" (classical) or "nearest+conv" (real-world)
-    resi_connection: str  # "1conv" (released models) or "3conv"
-    img_size: int  # training patch size (the size of the stored attention masks)
-    window: int  # 8: attention window (all released models)
 
 
 class _NoMask:
@@ -153,16 +142,7 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network, precompute the position biases, pad the heads, cache the masks per size."""
         super().__init__(ctx)
-        p = ctx.params
-        with warnings.catch_warnings():  # upstream's torch.meshgrid without `indexing` ("ij", the default) warns
-            warnings.filterwarnings("ignore", "torch.meshgrid", UserWarning)
-            self.net = Swin2SR(
-                upscale=p.scale, in_chans=3, img_size=p.img_size, window_size=p.window, img_range=1.0,
-                depths=list(p.depths), embed_dim=p.embed_dim, num_heads=list(p.heads), mlp_ratio=2,
-                upsampler=p.upsampler, resi_connection=p.resi_connection,
-                strip_nearest_reconstruction=self.strip_nearest_reconstruction,
-            )  # fmt: skip
-        load_strict(self.net, ctx.state_dict(), f"{ctx.variant.ref} checkpoint")
+        self.net = _network(ctx, strip=self.strip_nearest_reconstruction)
         for m in self.net.modules():
             if isinstance(m, WindowAttention):
                 _fold(m)
@@ -209,29 +189,53 @@ def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
     return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
 
 
-def _shifted_block(m: SwinTransformerBlock, x: torch.Tensor, x_size: tuple[int, int]) -> torch.Tensor:
-    """Keep the shifted window layout only while attention consumes it."""
+def _transform_window(m: SwinTransformerBlock, raw: torch.Tensor, bias: torch.Tensor) -> torch.Tensor:
+    attn = m.attn
+    cosine: torch.Tensor = attn.cosine  # ty: ignore[invalid-assignment]
+    attended = window_attention(
+        raw, attn.qkv, attn.proj, heads=attn.num_heads, scale=1.0, bias=bias, mask=None, cosine=cosine
+    )
+    raw.add_(m.drop_path(m.norm1(attended)))
+    return raw.add_(m.drop_path(m.norm2(m.mlp(raw))))
+
+
+def _window_block(m: SwinTransformerBlock, x: torch.Tensor, x_size: tuple[int, int]) -> torch.Tensor:
+    """Complete attention and the MLP before scattering each group of windows."""
+    if x.numel() * x.element_size() >= WINDOW_STREAM_BYTES and can_stream(x, x_size, m.window_size):
+        bias: torch.Tensor = m.attn.bias  # ty: ignore[invalid-assignment]
+        return window_tiles(
+            x,
+            x_size,
+            window=m.window_size,
+            shift=m.shift_size,
+            qkv_width=m.attn.qkv.out_features,
+            bias=bias,
+            transform=partial(_transform_window, m),
+        )
+    if not m.shift_size:
+        return SwinTransformerBlock.forward(m, x, x_size)
     mask = m.attn_mask if m.input_resolution == x_size else m.calculate_mask(x_size)
     windows = rearrange(x, x_size, m.window_size, m.shift_size)
     attended = m.attn(windows, mask=mask)
-    attended = rearrange(attended, x_size, m.window_size, m.shift_size, reverse=True)
-    x = x + m.drop_path(m.norm1(attended))
-    return x + m.drop_path(m.norm2(m.mlp(x)))
+    del windows
+    x = reverse_residual(m.norm1(attended), x, None, x_size, window=m.window_size, shift=m.shift_size)
+    del attended
+    return x.add_(m.drop_path(m.norm2(m.mlp(x))))
 
 
 class Kernels(Portable):
     """float16, fp16-accumulate GEMMs and convolutions (`cudnn_hacc`)."""
 
     module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
-    strip_nearest_reconstruction = False  # keep the whole-image cuDNN convolution plans
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
         cudnn_hacc.load(ctx.device)
+        fast_layer_norm(self.net, ctx.device)
         for m in self.net.modules():
-            if isinstance(m, SwinTransformerBlock) and m.shift_size:
-                override(m, _shifted_block)
+            if isinstance(m, SwinTransformerBlock):
+                override(m, _window_block)
             if is_base(m, torch.nn.Conv2d):
                 override(m, _hacc_conv)
 
@@ -241,11 +245,30 @@ class Kernels(Portable):
             return {"image": self.net(image.to(torch.float16))}
 
 
+def _skeleton(p: Params, *, strip: bool = False) -> Swin2SR:
+    """The network of `p` without weights."""
+    with warnings.catch_warnings():  # upstream's torch.meshgrid without `indexing` ("ij", the default) warns
+        warnings.filterwarnings("ignore", "torch.meshgrid", UserWarning)
+        return Swin2SR(
+            upscale=p.scale, in_chans=3, img_size=p.img_size, window_size=p.window, img_range=1.0,
+            depths=list(p.depths), embed_dim=p.embed_dim, num_heads=list(p.heads), mlp_ratio=2,
+            upsampler=p.upsampler, resi_connection=p.resi_connection, strip_nearest_reconstruction=strip,
+        )  # fmt: skip
+
+
+def _network(ctx: Context, *, strip: bool = False) -> Swin2SR:
+    """The upstream network with the checkpoint (float32, CPU)."""
+    net = _skeleton(ctx.params, strip=strip)
+    load_strict(net, ctx.state_dict(), f"{ctx.variant.ref} checkpoint")
+    return net.eval()
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}
 
 _BLOCK = re.compile(r"layers\.(\d+)\.residual_group\.blocks\.(\d+)\.")
 

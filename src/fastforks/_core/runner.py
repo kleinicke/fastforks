@@ -26,20 +26,24 @@ RUNNERS = {"portable": Portable, "kernels": Kernels}
 from __future__ import annotations
 
 import abc
+import functools
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
-
-import torch
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from fastforks._core import registry
-from fastforks._core.checkpoint import load_state_dict
 from fastforks._core.errors import WeightsError
+from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from pathlib import Path
 
+    import numpy as np
+    import torch
+
     from fastforks._core.cards import Dtype, Io, Mode, ModelCard, Variant
+else:
+    torch = lazy("torch")
 
 
 @dataclass(frozen=True)
@@ -55,7 +59,7 @@ class Context:
         card: The family's card.
         variant: The variant to load.
         mode: The backend.
-        device: Target device.
+        device: Target device (`fastforks._core.arrays.HOST` for an array runner: `Runner.arrays`).
         dtype: Main compute dtype (portable: the card's validated CUDA dtype, or float32 on CPU; kernels: the card's).
         params: The runner's `Params`, filled from the card and the load options.
         kernels: Kernel library tags of `kernels` (`name@build:target`), empty for portable.
@@ -67,7 +71,7 @@ class Context:
     card: ModelCard
     variant: Variant
     mode: Mode
-    device: torch.device
+    device: torch.device  # or `arrays.HOST` (typed as a torch device: torch runners never see it)
     dtype: Dtype
     params: Any
     kernels: tuple[str, ...] = ()
@@ -94,6 +98,35 @@ class Context:
             return list(self.user_weights)
         return registry.weights(self.card, self.variant)
 
+    def state_arrays(
+        self,
+        index: int = 0,
+        *,
+        key: str | tuple[str, ...] | None = None,
+        strip: str = "module.",
+        extra: Mapping[tuple[str, str], object] | None = None,
+    ) -> dict[str, np.ndarray]:
+        """`state_dict` as NumPy arrays (bfloat16 widened to float32), read without importing torch where possible.
+
+        Safetensors and torch zip files (the formats of nearly every weight file) are read by
+        `fastforks._core.np_checkpoint`, memory-mapped; any other file (legacy pickles, TorchScript) and the
+        user's `state_dict` fall back to `state_dict` (imports torch) and are converted. The arguments and errors are
+        `state_dict`'s.
+        """
+        from fastforks._core.np_checkpoint import UnsupportedFormatError, load_arrays  # noqa: PLC0415
+
+        if self.user_state is None:
+            try:
+                return load_arrays(self.weights()[index], key=key, strip=strip, extra=extra)
+            except UnsupportedFormatError:
+                pass  # another format: torch reads it
+            except Exception:
+                if self.user_weights is None:
+                    raise
+                # the user's file: `state_dict` words the error
+        state = self.state_dict(index, key=key, strip=strip, extra=extra)
+        return {k: (v.float() if v.dtype == torch.bfloat16 else v).numpy() for k, v in state.items()}
+
     def state_dict(
         self,
         index: int = 0,
@@ -119,6 +152,8 @@ class Context:
             WeightsError: Missing, unverifiable or unsafe weights, or a user's file that cannot be read (empty,
                 truncated, another format): the message names it and the variant.
         """
+        from fastforks._core.checkpoint import load_state_dict  # noqa: PLC0415 - imports torch
+
         if self.user_state is not None:
             return dict(self.user_state)
         path = self.weights()[index]
@@ -154,6 +189,9 @@ class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each t
         batch_pixels: With `batch = None`, as many inputs per call as fit in this many pixels (inputs x H x W of the
             task API's input; at least one); `None`: no limit. For families whose eager call is launch bound at small
             sizes but gains nothing from a large batch.
+        graph_batch: Inputs per call while CUDA graphs may replay (`graph_replay_allowed`), in place of `batch` and
+            `batch_pixels`; `None`: no difference. For runners that capture one input per graph: eagerly (on Linux
+            every workload without a measured graph receipt) they keep the launch-bound batching.
         Params: Frozen dataclass of the family's parameters.
         deterministic_cudnn: Run each CUDA call with `torch.backends.cudnn.deterministic = True` (restored after).
             Set on the portable runners where cuDNN's default algorithms (atomics in transposed convs) made repeated
@@ -163,6 +201,9 @@ class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each t
         uint8_input: The task API passes uint8 images on as uint8 `[B, 3, H, W]` (levels 0..255) instead of float32 in
             `[0, 1]` (other inputs stay float32): for families that resize the 8-bit levels themselves, so no full-size
             float32 copy is made (detection).
+        arrays: `"numpy"`: the runner takes and returns NumPy arrays (`[B, 3, H, W]` float32 images on the host)
+            instead of torch tensors, so a call never imports torch (MLX ports; `fastforks._core.arrays`). The task
+            API then prepares the images and post-processes the outputs with NumPy.
         compiled_methods: The methods the task API calls, which `Model.compile()` wraps in `torch.compile` (one
             calling another runs inside the caller's graph). A family whose API path calls other methods (a
             multi-view `scene` override) lists those; an override that is host code (`@host`) lists the methods it
@@ -172,11 +213,14 @@ class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each t
     dtypes: ClassVar[tuple[Dtype, ...]] = ("float32",)
     batch: ClassVar[int | None] = 1
     batch_pixels: ClassVar[int | None] = None
+    graph_batch: ClassVar[int | None] = None
     Params: ClassVar[type[Any]] = NoParams
     deterministic_cudnn: ClassVar[bool] = False
     sdpa_auto: ClassVar[str | None] = None
     uint8_input: ClassVar[bool] = False
+    arrays: ClassVar[Literal["torch", "numpy"]] = "torch"
     compiled_methods: ClassVar[tuple[str, ...]] = ("__call__",)
+    extra_kernel_tags: tuple[str, ...] = ()  # optional libraries loaded by a runner
 
     def __init__(self, ctx: Context) -> None:
         """Build the network for `ctx`; subclasses call this first."""
@@ -215,28 +259,42 @@ class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each t
         return (self.module(),)
 
 
-class Forward(torch.nn.Module):
-    """`nn.Module` wrapper for `Runner.module()`: `forward(*inputs) = fn(net, *inputs)`."""
+def __getattr__(name: str) -> Any:  # noqa: ANN401 - `Forward`, made on first use (it subclasses `torch.nn.Module`)
+    if name == "Forward":
+        return _forward()
+    msg = f"module {__name__!r} has no attribute {name!r}"
+    raise AttributeError(msg)
 
-    def __init__(
-        self,
-        net: torch.nn.Module,
-        fn: Callable[..., Any],
-        output_names: tuple[str, ...] = (),
-        query_scores: Callable[[torch.Tensor], torch.Tensor] | None = None,
-    ) -> None:
-        """Wrap `net`; `fn` is called as `fn(net, *inputs)`. `output_names` name a tuple output in an ONNX export.
 
-        `query_scores` (detection transformers): `logits [B, Q, C]` -> the per-query score `[B, Q]`; the CLI's
-        TensorRT check then matches the scored queries by box (an encoder top-k may pick or order them differently).
-        """
-        super().__init__()
-        self.net = net
-        self.fn = fn
-        self.output_names = output_names
-        self.query_scores = query_scores
-        self.training = net.training  # a new Module starts in training mode; only this flag, no recursion
+@functools.cache
+def _forward() -> type[torch.nn.Module]:
+    """The `Forward` class: defined at its first use, since it needs torch (array runners never use it)."""
 
-    def forward(self, *inputs: torch.Tensor) -> Any:  # noqa: ANN401 - whatever the task's module returns
-        """`fn(net, *inputs)`."""
-        return self.fn(self.net, *inputs)
+    class Forward(torch.nn.Module):
+        """`nn.Module` wrapper for `Runner.module()`: `forward(*inputs) = fn(net, *inputs)`."""
+
+        def __init__(
+            self,
+            net: torch.nn.Module,
+            fn: Callable[..., Any],
+            output_names: tuple[str, ...] = (),
+            query_scores: Callable[[torch.Tensor], torch.Tensor] | None = None,
+        ) -> None:
+            """Wrap `net`; `fn` is called as `fn(net, *inputs)`. `output_names` name a tuple output in an ONNX export.
+
+            `query_scores` (detection transformers): `logits [B, Q, C]` -> the per-query score `[B, Q]`; the CLI's
+            TensorRT check then matches the scored queries by box (an encoder top-k may pick or order them differently).
+            """
+            super().__init__()
+            self.net = net
+            self.fn = fn
+            self.output_names = output_names
+            self.query_scores = query_scores
+            self.training = net.training  # a new Module starts in training mode; only this flag, no recursion
+
+        def forward(self, *inputs: torch.Tensor) -> Any:  # noqa: ANN401 - whatever the task's module returns
+            """`fn(net, *inputs)`."""
+            return self.fn(self.net, *inputs)
+
+    Forward.__qualname__ = "Forward"  # pickles as `fastforks._core.runner.Forward` (served by `__getattr__`)
+    return Forward

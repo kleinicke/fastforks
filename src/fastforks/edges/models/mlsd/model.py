@@ -13,7 +13,6 @@ float32 / int64 on the device, without host syncs.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -27,28 +26,10 @@ from fastforks.shared.cnn_kernels import prepare_generic
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .net import MobileV2_MLSD_Large
+from .params import TOPK, Params
 
 if TYPE_CHECKING:
     from fastforks.edges._runner import Context
-
-TOPK = 200  # fixed: upstream pred_lines: deccode_output_score_and_ptss(outputs, 200, 3)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + `[options]`.
-
-    Attributes:
-        short_side: The short side of the network input (controlnet_aux detect resolution; rounded to a multiple of 64).
-        thr_v: Center score threshold (kept if above).
-        thr_d: Segment length threshold in half-resolution pixels (kept if above).
-        cuda_graphs: Kernels replays the network and the line decoding from a CUDA graph for small repeated shapes.
-    """
-
-    short_side: int
-    thr_v: float
-    thr_d: float
-    cuda_graphs: bool = True
 
 
 def decode(maps: torch.Tensor, thr_v: float, thr_d: float) -> tuple[torch.Tensor, torch.Tensor]:
@@ -235,5 +216,6 @@ class Kernels(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaces
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}

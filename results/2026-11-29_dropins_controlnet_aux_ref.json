@@ -1,0 +1,45 @@
+{
+ "HEDdetector": {
+  "ms": 33.0,
+  "peak_mib": 636
+ },
+ "MLSDdetector": {
+  "ms": 26.0,
+  "peak_mib": 648
+ },
+ "TEEDdetector": {
+  "ms": 16.1,
+  "peak_mib": 648
+ },
+ "AnylineDetector": {
+  "ms": 351.7,
+  "peak_mib": 1478
+ },
+ "MidasDetector": {
+  "ms": 60.9,
+  "peak_mib": 1744
+ },
+ "ZoeDetector": {
+  "ms": 589.1,
+  "peak_mib": 3594
+ },
+ "LineartDetector": {
+  "ms": 25.4,
+  "peak_mib": 3594
+ },
+ "LineartAnimeDetector": {
+  "ms": 11.0,
+  "peak_mib": 3594
+ },
+ "PidiNetDetector": {
+  "ms": 29.9,
+  "peak_mib": 3596
+ },
+ "OpenposeDetector": {
+  "ms": 786.2,
+  "peak_mib": 3868
+ },
+ "DWposeDetector": {
+  "error": "NameError: name 'init_detector' is not defined"
+ }
+}

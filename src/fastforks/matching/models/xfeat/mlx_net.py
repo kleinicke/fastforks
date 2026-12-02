@@ -16,6 +16,7 @@ import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc
+from fastforks.shared.mlx_port import tensor
 
 from . import mlx_post
 
@@ -35,20 +36,39 @@ def _aligned(n: int) -> int:
     return n if n < _ALIGN else -(-n // _ALIGN) * _ALIGN
 
 
+def _stand(shape: tuple[int, ...]) -> np.ndarray:
+    """A zero-stride array of `shape`: what `tensor` reads of a replay (shape only)."""
+    return np.broadcast_to(np.zeros((), np.float32), shape)
+
+
 def _conv(conv: Any, norm: Any, *, out: int | None = None) -> _Conv:  # noqa: ANN401 - torch modules of the vendored net
     """A `Conv2d` with its `BatchNorm2d` (or None) folded in, zero-padded to the aligned widths (`out`: outputs)."""
-    w = conv.weight.detach().float().numpy()
-    b = np.zeros(len(w), np.float32) if conv.bias is None else conv.bias.detach().float().numpy()
-    if norm is not None:  # `affine=False`: the running statistics only
-        scale = 1.0 / np.sqrt(norm.running_var.numpy().astype(np.float64) + norm.eps)
-        w = (w * scale[:, None, None, None]).astype(np.float32)
-        b = ((b - norm.running_mean.numpy()) * scale).astype(np.float32)
-    o, i = w.shape[:2]
-    full = np.zeros((out or _aligned(o), w.shape[2], w.shape[3], _aligned(i)), np.float32)
-    full[:o, :, :, :i] = w.transpose(0, 2, 3, 1)
-    bias = np.zeros(len(full), np.float32)
-    bias[:o] = b
-    return mx.array(full), mx.array(bias), int(conv.stride[0]), int(conv.padding[0]), norm is not None
+    o, i, kh, kw = (int(n) for n in conv.weight.shape)
+    full_shape = (out or _aligned(o), kh, kw, _aligned(i))
+
+    def folded() -> tuple[mx.array, mx.array]:
+        w = conv.weight.detach().float().numpy()
+        b = np.zeros(len(w), np.float32) if conv.bias is None else conv.bias.detach().float().numpy()
+        if norm is not None:  # `affine=False`: the running statistics only
+            scale = 1.0 / np.sqrt(norm.running_var.numpy().astype(np.float64) + norm.eps)
+            w = (w * scale[:, None, None, None]).astype(np.float32)
+            b = ((b - norm.running_mean.numpy()) * scale).astype(np.float32)
+        full = np.zeros(full_shape, np.float32)
+        full[:o, :, :, :i] = w.transpose(0, 2, 3, 1)
+        bias = np.zeros(len(full), np.float32)
+        bias[:o] = b
+        return mx.array(full), mx.array(bias)
+
+    pair: list[tuple[mx.array, mx.array]] = []
+
+    def both() -> tuple[mx.array, mx.array]:
+        if not pair:
+            pair.append(folded())
+        return pair[0]
+
+    weight = tensor(_stand(full_shape), mx.float32, lambda: both()[0])
+    bias = tensor(_stand(full_shape[:1]), mx.float32, lambda: both()[1])
+    return weight, bias, int(conv.stride[0]), int(conv.padding[0]), norm is not None
 
 
 def _layers(block: Any, *, out: int | None = None) -> list[_Conv]:  # noqa: ANN401 - torch modules of the vendored net

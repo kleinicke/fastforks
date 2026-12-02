@@ -1,0 +1,71 @@
+schema = 2
+name = "LVFace"
+summary = "LVFace (You et al., ICCV 2025 Highlight, ByteDance): face recognition with a plain vision transformer trained on Glint360K with progressive cluster optimisation. It turns an aligned face crop into a 512-d unit descriptor; the dot product of two descriptors is the cosine similarity used for face verification (same person or not) and face search. Sizes T / S / B / L (76 MB to 1 GB). The input is a face crop already aligned to the standard five-point template at 112 x 112 (the face detector and aligner are not part of the model; see the retinaface / yunet pose models for detection)."
+tier = "experimental"
+outputs = ["descriptor"]
+uses = ["cuda_graphs", "mlx_conv", "mlx_port", "mlx_wrap", "swin_sr"]  # fastforks.shared modules this family imports
+
+limitations = [
+  "Face crops only: the network expects a face aligned to the standard 112 x 112 five-point template (as insightface's `norm_crop`); whole photos or unaligned crops give unreliable descriptors. Detection and alignment are not part of the model.",
+  "Weights are for non-commercial research use: the model card says MIT, but its README states the models are for non-commercial research only, and Glint360K itself (and models trained on it) is non-commercial research data per InsightFace. Listed as non-commercial (`LicenseRef-noncommercial`).",
+  "The kernels backend (CUDA, fp16) accumulates the token GEMMs in fp16 and replays the network from a CUDA graph per batch size, captured on its second call; the first call of a new batch size runs eagerly.",
+]
+
+[upstream]
+repo = "https://github.com/bytedance/LVFace"
+commit = "80bd20c8bb78e56eb708941180d800a27c396a6b"  # backbones/vit.py (inference path re-implemented in model.py)
+
+[licence]
+code = "MIT"  # LICENSE (LICENSE_CODE.txt)
+weights = "LicenseRef-noncommercial"
+files = ["LICENSE"]
+training_data = ["glint360k"]
+training_note = "Trained on Glint360K (model table of the HF README); the dataset and the models trained on it are non-commercial research only (InsightFace)."
+evidence = "https://huggingface.co/bytedance-research/LVFace/blob/b12702ab1f5c721748e054a66dc90e1edd1f0724/README.md (metadata: license mit; License section: 'the models downloaded from our repo follow the above license policy (which is for non-commercial research purposes only)') ; https://github.com/deepinsight/insightface/blob/master/recognition/partial_fc/README.md (Glint360K licence)"
+
+[io]
+input = "mean_std"  # the runner resizes to `size` x `size` first (bilinear, no antialiasing: cv2.resize), then (x - 0.5) / 0.5
+mean = [0.5, 0.5, 0.5]
+std = [0.5, 0.5, 0.5]
+
+[params]
+size = 112  # network input side (aligned face crop)
+dim = 512
+
+[modes.portable]
+cuda_dtype = "float16"
+mps_dtypes = ["float32", "float16"]
+mlx_dtypes = ["float32", "float16"]
+
+[modes.kernels]
+kernels = ["fvm_conv"]  # token GEMMs with fused bias / ReLU6 / residual epilogues, fp16 accumulation, CUDA graph
+
+[[papers]]
+title = "LVFace: Progressive Cluster Optimization for Large Vision Models in Face Recognition"
+url = "https://arxiv.org/abs/2501.13420"
+date = "2025-01-23"
+venue = "ICCV 2025"
+
+[[variants]]
+id = "lvface-t"
+revision = 1
+params = { embed = 256, depth = 12, heads = 8 }
+weights = [{ name = "LVFace-T_Glint360K.pt", size = 76611886, sha256 = "1f5b73d6f7a18e431d95d2ccabb4d00dca2a6f2004eb74de2c5788d386cb59ec", url = "https://huggingface.co/bytedance-research/LVFace/resolve/b12702ab1f5c721748e054a66dc90e1edd1f0724/LVFace-T_Glint360K/LVFace-T_Glint360K.pt" }]
+
+[[variants]]
+id = "lvface-s"
+revision = 1
+params = { embed = 512, depth = 12, heads = 8 }
+weights = [{ name = "LVFace-S_Glint360K.pt", size = 304155950, sha256 = "6c62c43bde1ac646a90134105c562607ac8d6ab57e00414f5a5defa1558310a8", url = "https://huggingface.co/bytedance-research/LVFace/resolve/b12702ab1f5c721748e054a66dc90e1edd1f0724/LVFace-S_Glint360K/LVFace-S_Glint360K.pt" }]
+
+[[variants]]
+id = "lvface-b"
+revision = 1
+params = { embed = 512, depth = 24, heads = 8 }
+weights = [{ name = "LVFace-B_Glint360K.pt", size = 455445494, sha256 = "143ded01bf5794aafff91fcd1e3f3408bfbf6b890fc8482274f1c97a82fa7542", url = "https://huggingface.co/bytedance-research/LVFace/resolve/b12702ab1f5c721748e054a66dc90e1edd1f0724/LVFace-B_Glint360K/LVFace-B_Glint360K.pt" }]
+
+[[variants]]
+id = "lvface-l"
+revision = 1
+params = { embed = 768, depth = 24, heads = 8 }
+weights = [{ name = "LVFace-L_Glint360K.pt", size = 1022851062, sha256 = "00bb4e6a5314065b736ebb4f82293064d3dbcc4253f178a54c2b09b9c1ec6905", url = "https://huggingface.co/bytedance-research/LVFace/resolve/b12702ab1f5c721748e054a66dc90e1edd1f0724/LVFace-L_Glint360K/LVFace-L_Glint360K.pt" }]

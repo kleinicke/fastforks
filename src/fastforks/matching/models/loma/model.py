@@ -20,7 +20,6 @@ runs fused `scaled_dot_product_attention` (as upstream) with its LayerScales fol
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -28,6 +27,8 @@ import torch.nn.functional as F
 from torch import nn
 from torch.nn.utils.fusion import fuse_conv_bn_eval
 
+from fastforks._core.checkpoint import load_strict
+from fastforks._core.deferred_init import skipped_init
 from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor
@@ -53,14 +54,11 @@ from fastforks.shared.depth_anything_v2 import DINOv2, fold_layer_scale, sdpa_at
 
 from .net.dad import sample_keypoints
 from .net.loma import LoMaNet, filter_matches
+from .params import MEAN, NMS_SIZE, STD, STRIDE, SUBPIXEL_TEMP, Params
 
 if TYPE_CHECKING:
     from fastforks.matching._runner import Context
 
-MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)  # fixed: DaD's `normalizer`
-NMS_SIZE = 3  # fixed: upstream `DaD.Cfg.nms_size`
-SUBPIXEL_TEMP = 0.5  # fixed: upstream `DaD.Cfg.subpixel_temp`
-STRIDE = 8  # fixed: upstream `load_image` floors both sides to a multiple of 8
 PREFIXES = {  # checkpoint prefix -> (submodule, the prefix it keeps)
     "_detector.": "detector",
     "_descriptor.encoder.layers.": "descriptor.encoder.layers",
@@ -68,22 +66,6 @@ PREFIXES = {  # checkpoint prefix -> (submodule, the prefix it keeps)
     "_descriptor.encoder.frozen_dinov2.dinov2_vitl14.": "dinov2",
     "_descriptor.decoder.": "descriptor.decoder",
 }
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant parameters and load options."""
-
-    dim: int  # matcher embedding width
-    input_dim: int  # descriptor output width
-    descriptor: str  # dedode_g, dedode_b or dedode_b_vgg11
-    normalize_descriptor: bool
-    heads: int  # attention heads (loma-b: 4)
-    layers: int  # transformer layers (loma-b: 9)
-    threshold: float  # match score (product of the two softmaxes) a match needs (upstream 0.1)
-    long_side: int  # the detector's image: long side (upstream 1024), aspect kept
-    size: int  # the descriptor's image: side of the square (upstream 784)
-    max_keypoints: int  # keypoints per image (upstream default 2048; its benchmarks 4096)
 
 
 Described = tuple[torch.Tensor, torch.Tensor]  # normalised keypoints [N, 2], descriptions [N, dim]
@@ -210,20 +192,45 @@ def split_checkpoint(sd: dict[str, torch.Tensor]) -> dict[str, dict[str, torch.T
     return parts
 
 
+def _build_matcher(ctx: Context, *, assign: bool) -> Matcher:
+    if assign:
+        with skipped_init():
+            net = Matcher(ctx.params)
+    else:
+        net = Matcher(ctx.params)
+    parts = split_checkpoint(ctx.state_dict(0))
+    modules = dict(net.named_modules())
+    for name, sd in parts.items():
+        if not sd and name not in modules:
+            continue
+        part = net.get_submodule(name)
+        if assign:
+            contiguous = {key: weight.contiguous() for key, weight in sd.items()}
+            load_strict(part, contiguous, f"LoMa {name} weights", assign=True)
+        else:
+            part.load_state_dict(sd, strict=True)
+    return net.eval().requires_grad_(requires_grad=False)
+
+
 def load_matcher(ctx: Context) -> Matcher:
     """The matcher with the variant's weights (one file: detector, descriptor, DINOv2, matcher) on `ctx.device`."""
-    p = ctx.params
-    net = Matcher(p)
-    parts = split_checkpoint(ctx.state_dict(0))
-    for name, sd in parts.items():
-        if not sd and name not in dict(net.named_modules()):
-            continue
-        net.get_submodule(name).load_state_dict(sd, strict=True)
-    net.eval().requires_grad_(requires_grad=False).to(ctx.device)
+    amp = None if ctx.dtype == "float32" else ctx.torch_dtype
+    direct = (
+        ctx.device.type == "cuda"
+        and ctx.params.descriptor == "dedode_g"
+        and amp is not None
+        and ctx.user_weights is None
+    )
+    net = _build_matcher(ctx, assign=direct)
+    if direct and net.dinov2 is not None:
+        # Fold in float32 on the host before placing the DINO weights in their compute dtype.
+        fold_layer_scale(net.dinov2)
+        net.dinov2.to(device=ctx.device, dtype=amp)
+    net.to(ctx.device)
     if net.dinov2 is not None:
         sdpa_attention(net.dinov2)
     if ctx.device.type == "cuda":  # not on CPU: the float32 reference parity
-        if net.dinov2 is not None:
+        if net.dinov2 is not None and not direct:
             fold_layer_scale(net.dinov2)
         fold_batch_norms(net)
         for m in net.modules():
@@ -231,7 +238,7 @@ def load_matcher(ctx: Context) -> Matcher:
                 m.to(memory_format=torch.channels_last)
         net.detector.encoder.to(memory_format=torch.channels_last)
         net.descriptor.encoder.to(memory_format=torch.channels_last)
-    net.set_amp(None if ctx.dtype == "float32" else ctx.torch_dtype)
+    net.set_amp(amp)
     return net
 
 
@@ -336,7 +343,8 @@ def _sample_descriptor(net: Matcher, image: torch.Tensor, keypoints: torch.Tenso
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(
-        Portable, attrs=("net.detector", "net.descriptor", "net.matcher"), half_wino_f32=True
-    ),
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {
+    "portable_mlx": mlx_wrap.port(Portable, attrs=("net.detector", "net.descriptor", "net.matcher"), half_wino_f32=True)
 }

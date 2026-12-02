@@ -12,7 +12,6 @@ with the bias and the ReLU in an fp32 epilogue (`shared.cnn_kernels`).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -25,20 +24,10 @@ from fastforks.shared.cnn_kernels import ACT, CL, conv_ep, fold_bn, prepare_gene
 
 from .net import ISNetDIS
 from .net.isnet import REBNCONV
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.matting._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params`.
-
-    Attributes:
-        size: Network input side (square).
-    """
-
-    size: int
 
 
 def _cpu_net(ctx: Context, *, fold: bool) -> torch.nn.Module:
@@ -122,6 +111,9 @@ class Kernels(_Matting):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph ports the hand-written network replaced
+GRAPH_RUNNERS = {
     "portable_mlx": mlx_wrap.port(Portable),
     "kernels_mlx": mlx_wrap.port(Portable, kernels_fp16_only=True),
 }

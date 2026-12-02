@@ -13,27 +13,37 @@ Attention is MLX's fused `scaled_dot_product_attention` (the softmax accumulates
 torch fp16 runners have it. RoPE (`rope_tables`, DINOv3) rotates q and k of every token with tables whose prefix rows
 are cos 1 / sin 0, which leaves cls and register tokens as they are without slicing the token axis.
 """
-# ruff: noqa: ANN001, ANN201, PLR0913, PLR0917 - array-in / array-out maths functions (positional
+# ruff: noqa: ANN001, ANN201, PLR0913 - array-in / array-out maths functions (positional
 # arrays, as the torch forwards they mirror); shapes are in the docstrings
 
 from __future__ import annotations
 
 import math
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import torch
-import torch.nn.functional as F
 
-from fastforks._core.mlx import mx, to_mx, to_torch, tuning
+from fastforks._core import mlx as mlx_core
+from fastforks._core.lazy import lazy
+from fastforks._core.mlx import mx, to_mx, to_torch
+from fastforks._core.np_checkpoint import f64
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
+from fastforks.shared.mlx_port import tap
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    import torch
+    import torch.nn.functional as F
+else:
+    torch = lazy("torch")
+    F = lazy("torch.nn.functional")
+
 __all__ = [
     "DinoFeatureEngine",
     "DinoLinearProbe",
+    "Stepped",
     "attention",
     "block",
     "blocks",
@@ -42,6 +52,7 @@ __all__ = [
     "dinov2_params",
     "dinov2_table",
     "gelu",
+    "gelu_tanh",
     "patches",
     "rope_tables",
     "rotate",
@@ -74,6 +85,35 @@ gelu = mx.compile(_gelu, shapeless=True)
 """Exact (erf) GELU, as torch's default: one fused kernel that computes in float32 (as `mlx_graph`'s; five passes
 uncompiled, MoGe ViT-S 994x1482 float16 282 -> 277 ms; `1 + erf` of a negative input cancels in float16)."""
 
+_GELU_TANH = mlx_core.metal_kernel(
+    name="gelu_tanh",
+    input_names=["x"],
+    output_names=["out"],
+    source="""
+    uint i = thread_position_in_grid.x;
+    float y = float(x[i]);
+    float u = metal::clamp(0.7978845608028654f * (y + 0.044715f * y * y * y), -10.0f, 10.0f);
+    out[i] = T(0.5f * y * (1.0f + metal::fast::tanh(u)));
+    """,
+)
+
+
+def gelu_tanh(x: mx.array) -> mx.array:
+    """The tanh GELU (torch's `approximate="tanh"`) in float32 registers, one pass, rounded once.
+
+    A hand-written kernel: MLX's `tanh` is the precise one, and the compiled elementwise graph took 0.14 ms on the
+    196 x 4304 float16 activations of a SigLIP 2 so400m block, this 0.05 ms (MPS: 0.03). `fast::tanh` is within
+    5e-7 of float64 on its argument clamped to +-10 (where float32 tanh is 1); unclamped it overflows to NaN from 11.
+    """
+    return _GELU_TANH(
+        inputs=[x],
+        template=[("T", x.dtype)],
+        grid=(x.size, 1, 1),
+        threadgroup=(256, 1, 1),
+        output_shapes=[x.shape],
+        output_dtypes=[x.dtype],
+    )[0]
+
 
 def rope_tables(cos: mx.array, sin: mx.array, prefix: int) -> tuple[mx.array, mx.array]:
     """`(cos, sin)` `[N, D]` of the patch tokens -> `[prefix + N, D]` with identity rows for the prefix tokens."""
@@ -90,11 +130,12 @@ def rotate(x: mx.array, cos: mx.array, sin: mx.array) -> mx.array:
     return x * cos + mx.concatenate([-b, a], axis=-1) * sin
 
 
-def attention(qkv: mx.array, heads: int, rope=None, norm=None) -> mx.array:
+def attention(qkv: mx.array, heads: int, rope=None, norm=None, mask=None) -> mx.array:
     """Packed `[B, N, 3 C]` -> `[B, N, C]`; `rope`: `(cos, sin)` `[N, C / heads]` applied to q and k.
 
     `norm`: `(weight, bias)` `[2, C / heads]` of the LayerNorms (torch's default eps) over each head's channels of
-    q and of k, before the rotation (Depth Anything 3's any-view blocks). Written out, with float32 statistics:
+    q and of k, before the rotation (Depth Anything 3's any-view blocks). `mask`: `"causal"` or an additive array
+    (CLIP's text tower). Written out, with float32 statistics:
     `mx.fast.layer_norm` takes its time per row, and these are `2 * heads * N` rows of one head's channels (ViT-g,
     865 tokens, float16: 2.5 ms of a 16 ms block, 0.7 ms like this).
     """
@@ -109,49 +150,140 @@ def attention(qkv: mx.array, heads: int, rope=None, norm=None) -> mx.array:
         w, bias = (a.astype(mx.float32).reshape(2, 1, 1, 1, d) for a in norm)
         y = (y * w + bias).astype(qkv.dtype)
         q, k = y[0], y[1]
-    if rope is not None:
-        q, k = rotate(q, *rope), rotate(k, *rope)
-    out = mx.fast.scaled_dot_product_attention(q, k, qkv[2], scale=d**-0.5)
+    if rope is not None:  # float32 tables (Perception Encoder): rotated in float32, as timm
+        q, k = rotate(q, *rope).astype(qkv.dtype), rotate(k, *rope).astype(qkv.dtype)
+    # Float32: the shared attention (an unfused head size, LW-DETR's 32, materialises float32 scores: medium 420 ->
+    # 225 MB). Float16 keeps MLX's own unfused kernel (float16 scores, half the bytes): the padded fused one is closer
+    # to float32 per call (max error 0.002 against 0.004-0.02), yet LW-DETR-M float16 then loses its golden's 0.91 box.
+    sdpa = mlx_core.attention if q.dtype == mx.float32 else mx.fast.scaled_dot_product_attention
+    out = sdpa(q, k, qkv[2], scale=d**-0.5, mask=mask)
     return out.transpose(0, 2, 1, 3).reshape(b, n, heads * d)
 
 
-def block(p: dict[str, mx.array], i: int, x: mx.array, heads: int, eps: float, rope=None) -> mx.array:
-    """Pre-norm block `i` on tokens `[B, N, C]` (with `blocks.<i>.qk_norm.weight` / `.bias`: `attention`'s `norm`)."""
+def block(
+    p: dict[str, mx.array], i: int, x: mx.array, heads: int, eps: float, rope=None, act=None, mask=None
+) -> mx.array:
+    """Pre-norm block `i` on tokens `[B, N, C]` (with `blocks.<i>.qk_norm.weight` / `.bias`: `attention`'s `norm`).
+
+    `act`: the GELU MLP's activation (default `gelu`; CLIP's QuickGELU, SigLIP 2 giantopt's tanh GELU). A fused
+    SwiGLU (`w12` / `w3`) may have `blocks.<i>.ffn_norm.weight` / `.bias`: a LayerNorm (the blocks' eps) before `w3`.
+    Float32 tokens with float16 weights keep a float32 residual stream: the norms' outputs run the GEMMs in the
+    weights' dtype.
+    """
     b = f"blocks.{i}."
     norm = (p[b + "qk_norm.weight"], p[b + "qk_norm.bias"]) if b + "qk_norm.weight" in p else None
-    h = mx.fast.layer_norm(x, p[b + "norm1.weight"], p[b + "norm1.bias"], eps)
-    h = attention(mx.addmm(p[b + "qkv.bias"], h, p[b + "qkv.weight"]), heads, rope, norm)
+    h = auto_layer_norm(x, p[b + "norm1.weight"], p[b + "norm1.bias"], eps).astype(p[b + "qkv.weight"].dtype)
+    h = attention(mx.addmm(p[b + "qkv.bias"], h, p[b + "qkv.weight"]), heads, rope, norm, mask)
     x = x + mx.addmm(p[b + "proj.bias"], h, p[b + "proj.weight"])
-    h = mx.fast.layer_norm(x, p[b + "norm2.weight"], p[b + "norm2.bias"], eps)
+    h = auto_layer_norm(x, p[b + "norm2.weight"], p[b + "norm2.bias"], eps).astype(p[b + "proj.weight"].dtype)
     if b + "w12.weight" in p:
         x1, x2 = mx.split(mx.addmm(p[b + "w12.bias"], h, p[b + "w12.weight"]), 2, axis=-1)
-        return x + mx.addmm(p[b + "w3.bias"], x1 * mx.sigmoid(x1) * x2, p[b + "w3.weight"])
-    h = gelu(mx.addmm(p[b + "fc1.bias"], h, p[b + "fc1.weight"]))
+        h = x1 * mx.sigmoid(x1) * x2
+        if b + "ffn_norm.weight" in p:  # EVA-02's SwiGLU: a LayerNorm before the output projection
+            h = auto_layer_norm(h, p[b + "ffn_norm.weight"], p[b + "ffn_norm.bias"], eps)
+        return x + mx.addmm(p[b + "w3.bias"], h, p[b + "w3.weight"])
+    h = (act or gelu)(mx.addmm(p[b + "fc1.bias"], h, p[b + "fc1.weight"]))
     return x + mx.addmm(p[b + "fc2.bias"], h, p[b + "fc2.weight"])
 
 
-def blocks(p: dict[str, mx.array], depth: int, heads: int, eps: float, t: mx.array, layers, rope=None):
+def blocks(
+    p: dict[str, mx.array],
+    depth: int,
+    heads: int,
+    eps: float,
+    t: mx.array,
+    layers,
+    rope=None,
+    act=None,
+    *,
+    bounded: bool = False,
+    mask=None,
+):
     """All blocks on the embedded tokens `t`: `(tokens after the last block, [tokens at layers])`.
 
     Layer 0 = `t`, layer `i` = the output of block `i` (1-based, before the final norm), in ascending order.
+
+    `bounded`: evaluate as it goes instead of building one lazy graph (so not inside `mx.compile`): each block is
+    queued (`mx.async_eval`) and the one before it awaited. The GPU stays busy while the next block's graph is built,
+    and only two blocks' activations are alive: one graph of all blocks allocates every block's temporaries before any
+    is freed (ViT-L, 1370 tokens, float16, M1 Pro: 614 MB of transients and 284 ms; bounded 75 MB and 257 ms; at 257
+    tokens the time is equal). `mx.compile` of the whole forward or of each block measured the same as no compile.
     """
     hs = [t] if 0 in layers else []
+    prev = None
     for i in range(depth):
-        t = block(p, i, t, heads, eps, rope)
+        t = tap(f"blocks.{i}", block(p, i, t, heads, eps, rope, act, mask))
+        if bounded:
+            mx.async_eval(t)
+            if prev is not None:
+                mx.eval(prev)
+            prev = t
         if i + 1 in layers:
             hs.append(t)
     return t, hs
 
 
-def transformer_params(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
-    """Convert timm or DINO transformer blocks, folding LayerScale where the checkpoint has it."""
+class Stepped:
+    """The blocks of `p` as one compiled block function, evaluated one in flight.
+
+    Each block's weights are the function's arguments, so the blocks of one shape share one trace.
+    The compile of a whole forward is the fastest at a few hundred tokens but holds every block's transients until its
+    command buffer completes; `blocks(bounded=True)` bounds them but runs each block's ops uncompiled. Like this both:
+    a block is queued (`mx.async_eval`) and the one before it awaited.
+    """
+
+    def __init__(self, p: dict[str, mx.array], depth: int, heads: int, eps: float, act=None) -> None:
+        """`p`: the flat parameters (`blocks.<i>.*` read), `act`: `block`'s MLP activation."""
+        self.weights = []
+        for i in range(depth):
+            k = f"blocks.{i}."
+            self.weights.append({"blocks.0." + n[len(k) :]: v for n, v in p.items() if n.startswith(k)})
+
+        def run(x: mx.array, w: dict[str, mx.array], *rope: mx.array) -> mx.array:
+            return block(w, 0, x, heads, eps, rope or None, act)
+
+        self.fn = mx.compile(run)
+
+    def __call__(self, t: mx.array, rope=None, layers=()) -> tuple[mx.array, list[mx.array]]:
+        """`blocks(...)` on the embedded tokens `t`: the tokens after the last block and those at `layers`."""
+        hs = [t] if 0 in layers else []
+        prev = None
+        for i, w in enumerate(self.weights):
+            t = self.fn(t, w, *(rope or ()))
+            mx.async_eval(t)
+            if prev is not None:
+                mx.eval(prev)
+            prev = t
+            if i + 1 in layers:
+                hs.append(t)
+        return t, hs
+
+
+def _putter(out: dict[str, mx.array], dtype: mx.Dtype | None) -> Callable[[str, np.ndarray], None]:
+    """`put(name, value)`: `value` as a float32 array into `out`, or cast to `dtype` and evaluated one by one.
+
+    Cast as it goes, only the run-dtype copy accumulates (a lazy cast keeps its float32 source until the dict is
+    evaluated: the DINOv2-L probe held 1.2 GB of float32 beside its 0.6 GB of float16).
+    """
+
+    def put(k: str, v: np.ndarray) -> None:
+        a = mx.array(np.ascontiguousarray(v, dtype=np.float32))
+        if dtype is not None and dtype != mx.float32:
+            a = a.astype(dtype)
+            mx.eval(a)
+        out[k] = a
+
+    return put
+
+
+def transformer_params(state: dict[str, torch.Tensor], dtype: mx.Dtype | None = None) -> dict[str, mx.array]:
+    """Convert timm or DINO transformer blocks, folding LayerScale where the checkpoint has it (`dtype`: `_putter`)."""
     out: dict[str, mx.array] = {}
 
     def take(k: str) -> np.ndarray:
-        return state.pop(k).double().numpy()
+        return f64(state.pop(k))
 
-    def put(k: str, v: np.ndarray) -> None:
-        out[k] = mx.array(np.ascontiguousarray(v, dtype=np.float32))
+    put = _putter(out, dtype)
 
     depth = 1 + max(int(k.split(".")[1]) for k in state if k.startswith("blocks."))
     for i in range(depth):
@@ -172,7 +304,7 @@ def transformer_params(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
     return out
 
 
-def dinov2_params(state: dict[str, torch.Tensor], patch: int) -> dict[str, mx.array]:
+def dinov2_params(state: dict[str, Any], patch: int, dtype: mx.Dtype | None = None) -> dict[str, mx.array]:
     """DINOv2 checkpoint tensors (hub names) -> the float32 arrays of this layout, plus the embedding's.
 
     Exact in real arithmetic (float64, stored float32): LayerScale folded, the patch convolution as
@@ -180,15 +312,15 @@ def dinov2_params(state: dict[str, torch.Tensor], patch: int) -> dict[str, mx.ar
     (the patch positions), `registers` if the checkpoint has them, `norm.*`. Takes its keys out of `state` as it
     goes: ViT-g is 4.4 GB, and two float32 copies plus float64 temporaries would not fit.
 
-    Layout changes require new cache versions in the DINOv2, TIPSv2 and Depth Anything V2 ports.
+    Layout changes require new cache versions in the DINOv2, TIPSv2 and Depth Anything V2 ports. `dtype`: the arrays
+    in that dtype instead, cast one by one (`_putter`).
     """
     out: dict[str, mx.array] = {}
 
     def take(k: str) -> np.ndarray:
-        return state.pop(k).double().numpy()
+        return f64(state.pop(k))
 
-    def put(k: str, v: np.ndarray) -> None:
-        out[k] = mx.array(np.ascontiguousarray(v, dtype=np.float32))
+    put = _putter(out, dtype)
 
     put("patch.weight", take("patch_embed.proj.weight").transpose(2, 3, 1, 0).reshape(patch * patch * 3, -1))
     put("patch.bias", take("patch_embed.proj.bias"))
@@ -197,7 +329,7 @@ def dinov2_params(state: dict[str, torch.Tensor], patch: int) -> dict[str, mx.ar
     put("pos.grid", pos[1:])
     if "register_tokens" in state:
         put("registers", take("register_tokens")[0])
-    out.update(transformer_params(state))
+    out.update(transformer_params(state, dtype))
     put("norm.weight", take("norm.weight"))
     put("norm.bias", take("norm.bias"))
     return out
@@ -212,7 +344,7 @@ class DinoLinearProbe:
         self.pos = vit.pos_embed.detach()[:, 1:].float()
         self.offset = getattr(vit, "interpolate_offset", 0.0)
         self.dtype = getattr(mx, dtype)
-        p = {k: v.astype(self.dtype) for k, v in dinov2_params(vit.state_dict(), self.patch).items()}
+        p = dinov2_params(vit.state_dict(), self.patch, self.dtype)
         del p["pos.grid"]
         depth, heads, eps = depth_of(p), vit.blocks[0].attn.num_heads, vit.norm.eps
         w, b = to_mx(weight.T).astype(self.dtype), to_mx(bias).astype(self.dtype)
@@ -223,15 +355,15 @@ class DinoLinearProbe:
         def forward(x, table) -> mx.array:
             t = patches(x.astype(run_dtype), patch) @ p["patch.weight"] + (table + p["patch.bias"])
             cls = mx.broadcast_to(p["pos.cls"], (x.shape[0], 1, t.shape[-1]))
-            t, _ = blocks(p, depth, heads, eps, mx.concatenate([cls, t], axis=1), ())
-            t = mx.fast.layer_norm(t, p["norm.weight"], p["norm.bias"], eps)
+            t, _ = blocks(p, depth, heads, eps, mx.concatenate([cls, t], axis=1), (), bounded=True)
+            t = auto_layer_norm(t, p["norm.weight"], p["norm.bias"], eps)
             tokens = t[:, 1:]
             if image_logits:
                 pooled = mx.mean(tokens.astype(mx.float32), axis=1).astype(run_dtype)
                 tokens = mx.concatenate([t[:, 0], pooled], axis=-1)
             return mx.addmm(b, tokens, w)
 
-        self.forward = mx.compile(forward)
+        self.forward = forward  # evaluated block by block (`blocks`), not one compiled graph
 
     def __call__(self, image: torch.Tensor) -> torch.Tensor:
         """Normalised, patch-aligned NCHW image to logits over images or patch tokens."""
@@ -259,7 +391,6 @@ class DinoLinearProbe:
 EPS = 1e-6  # LayerNorm
 PATCH = 14
 TABLES = 8  # position tables kept (one per grid size, least recently used dropped)
-COMPILED = 8  # compiled forwards kept (one per set of hidden-state layers)
 
 
 def _embed(p: dict[str, mx.array], x: mx.array, table: mx.array) -> mx.array:
@@ -280,19 +411,31 @@ def dinov2_layers(
     MLX operations too (Depth Anything V2, MoGe).
     """
     _, hs = blocks(p, max(layers), heads, EPS, _embed(p, x, table), layers)
-    return [mx.fast.layer_norm(h, p["norm.weight"], p["norm.bias"], norm_eps) for h in hs]
+    return [auto_layer_norm(h, p["norm.weight"], p["norm.bias"], norm_eps) for h in hs]
 
 
 def dinov2_table(
-    cls: torch.Tensor, grid: torch.Tensor, bias: torch.Tensor, h0: int, w0: int, offset: float = 0.1
-) -> torch.Tensor:
+    cls, grid, bias, h0: int, w0: int, offset: float = 0.1, *, antialias: bool = False, mode: str = "bicubic"
+):
     """The embedding table `[1 + h0 * w0, C]` of an `h0 x w0` patch grid (float32): what `_embed` adds.
 
     Row 0 = `cls` (`pos.cls`: class token + its position), the rest = the patch positions `grid` (`pos.grid`, a square
     table) + the patch embedding's `bias`. Another grid size is DINOv2's `interpolate_pos_encoding`: bicubic by scale
-    factors, with its `interpolate_offset`.
+    factors, with its `interpolate_offset`. Torch tensors in, a tensor out; NumPy arrays in, an array out (the same
+    values: `mlx_resize.bicubic_host`, without torch).
     """
     side = math.isqrt(grid.shape[0])
+    if isinstance(grid, np.ndarray):
+        if (h0, w0) != (side, side):
+            from fastforks.shared import mlx_resize  # noqa: PLC0415 - Metal kernels: at first use
+
+            g = np.ascontiguousarray(grid.reshape(1, side, side, -1).transpose(0, 3, 1, 2))
+            if antialias:  # the register variants (bicubic) and TIPSv2 (bilinear): to the grid size, antialiased
+                g = mlx_resize.antialias_host(g, (h0, w0), mode)  # ty: ignore[invalid-argument-type]
+            else:
+                g = mlx_resize.bicubic_host(g, (h0, w0), ((h0 + offset) / side, (w0 + offset) / side))
+            grid = g[0].transpose(1, 2, 0).reshape(h0 * w0, -1)
+        return np.concatenate([cls, grid + bias])
     if (h0, w0) != (side, side):
         g = grid.reshape(1, side, side, -1).permute(0, 3, 1, 2)
         g = F.interpolate(g, scale_factor=((h0 + offset) / side, (w0 + offset) / side), mode="bicubic")
@@ -304,13 +447,16 @@ def _feature_forward(
     p: dict[str, mx.array], depth: int, heads: int, layers: tuple[int, ...], x: mx.array, table: mx.array
 ) -> tuple[mx.array, ...]:
     """Normalised `[B, 3, H, W]` -> float32 `(last_hidden_state [B, N, C], *hidden states at layers)`."""
-    t, hs = blocks(p, depth, heads, EPS, _embed(p, x, table), layers)
-    last = mx.fast.layer_norm(t, p["norm.weight"], p["norm.bias"], EPS)
+    t, hs = blocks(p, depth, heads, EPS, _embed(p, x, table), layers, bounded=True)
+    last = auto_layer_norm(t, p["norm.weight"], p["norm.bias"], EPS)
     return tuple(a.astype(mx.float32) for a in (last, *hs))
 
 
+DINO_FP32 = ("pos.cls", "pos.grid", "patch.bias")  # `DinoFeatureEngine`'s float32 torch tensors (cache them so)
+
+
 class DinoFeatureEngine:
-    """The MLX network of one loaded model: converted weights, position tables and compiled forwards.
+    """The MLX network of one loaded model: converted weights, position tables and the forward (block by block).
 
     Attributes:
         hidden_size: Channels of every token.
@@ -328,21 +474,18 @@ class DinoFeatureEngine:
         """Use the checkpoint's DINOv2 parameters and the family's position interpolation."""
         self.dtype = getattr(mx, dtype)
         self.interpolate = interpolate
-        host = {k: torch.from_numpy(np.array(p32.pop(k))) for k in ("pos.cls", "pos.grid", "patch.bias")}
+        host = {k: torch.from_numpy(np.array(p32.pop(k))) for k in DINO_FP32}
         self.pos = torch.cat([host["pos.cls"], host["pos.grid"]])[None]  # fp32 prefix and patch positions
         self.bias = host["patch.bias"]
-        self.p = {k: v.astype(self.dtype) for k, v in p32.items()}
-        p32.clear()
-        mx.eval(self.p)
+        self.p = {}
+        for k in list(p32):  # one by one: a lazy cast keeps its float32 source until it is evaluated
+            self.p[k] = p32.pop(k).astype(self.dtype)
+            mx.eval(self.p[k])
         self.heads = heads
         self.depth = depth_of(self.p)
         self.hidden_size = int(self.p["norm.weight"].shape[0])
         self.registers = self.p["registers"].shape[0] if "registers" in self.p else 0
-        self.compile = tuning().compile_steps
         self.tables: OrderedDict[tuple[int, int], mx.array] = OrderedDict()
-        self.compiled: OrderedDict[tuple[int, ...], Callable[[mx.array, mx.array], tuple[mx.array, ...]]] = (
-            OrderedDict()
-        )
 
     def table(self, h0: int, w0: int) -> mx.array:
         """`[1 + h0 * w0, C]` in the run dtype: row 0 = cls token + its position, the rest = positions + patch bias."""
@@ -358,23 +501,68 @@ class DinoFeatureEngine:
         self.tables.move_to_end(key)
         return self.tables[key]
 
-    def _forward(self, layers: tuple[int, ...]) -> Callable[[mx.array, mx.array], tuple[mx.array, ...]]:
-        if layers not in self.compiled:
-            params, depth, heads = self.p, self.depth, self.heads
-
-            def run(x: mx.array, table: mx.array) -> tuple[mx.array, ...]:
-                return _feature_forward(params, depth, heads, layers, x, table)
-
-            self.compiled[layers] = mx.compile(run) if self.compile else run
-            while len(self.compiled) > COMPILED:
-                self.compiled.popitem(last=False)
-        self.compiled.move_to_end(layers)
-        return self.compiled[layers]
-
     def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> tuple[torch.Tensor, list[torch.Tensor]]:
         """Normalised `[B, 3, H, W]` CPU tensor -> float32 CPU `(last_hidden_state, hidden states at layers)`."""
         table = self.table(image.shape[2] // PATCH, image.shape[3] // PATCH)
-        out = self._forward(tuple(layers))(to_mx(image), table)
+        out = _feature_forward(self.p, self.depth, self.heads, tuple(layers), to_mx(image), table)
         mx.eval(*out)
         last, *hs = (torch.from_numpy(np.array(a)) for a in out)
+        return last, hs
+
+
+class DinoEngine:
+    """DINOv2 features on NumPy arrays (no torch): converted weights, position tables and the forward.
+
+    Attributes:
+        hidden_size: Channels of every token.
+        depth: Number of blocks.
+        registers: Number of register tokens.
+    """
+
+    def __init__(
+        self, p32: dict[str, mx.array], dtype: str, heads: int, offset: float, *, antialias: bool, mode: str = "bicubic"
+    ) -> None:
+        """Use the checkpoint's DINOv2 parameters (`DINO_FP32` ones float32) and the position interpolation."""
+        self.dtype = getattr(mx, dtype)
+        self.offset, self.antialias, self.mode = offset, antialias, mode
+        self.host = {k: np.array(p32.pop(k)) for k in DINO_FP32}
+        self.p = {}
+        for k in list(p32):  # one by one: a lazy cast keeps its float32 source until it is evaluated
+            self.p[k] = p32.pop(k).astype(self.dtype)
+            mx.eval(self.p[k])
+        self.heads = heads
+        self.depth = depth_of(self.p)
+        self.hidden_size = int(self.p["norm.weight"].shape[0])
+        self.registers = self.p["registers"].shape[0] if "registers" in self.p else 0
+        self.tables: OrderedDict[tuple[int, int], mx.array] = OrderedDict()
+
+    def table(self, h0: int, w0: int) -> mx.array:
+        """`[1 + h0 * w0, C]` in the run dtype: row 0 = cls token + its position, the rest = positions + patch bias."""
+        key = (h0, w0)
+        if key not in self.tables:
+            h = self.host
+            t = dinov2_table(
+                h["pos.cls"],
+                h["pos.grid"],
+                h["patch.bias"],
+                h0,
+                w0,
+                self.offset,
+                antialias=self.antialias,
+                mode=self.mode,
+            )
+            table = mx.array(t).astype(self.dtype)
+            mx.eval(table)
+            self.tables[key] = table
+            while len(self.tables) > TABLES:
+                self.tables.popitem(last=False)
+        self.tables.move_to_end(key)
+        return self.tables[key]
+
+    def __call__(self, image: np.ndarray, layers: tuple[int, ...]) -> tuple[np.ndarray, list[np.ndarray]]:
+        """Normalised `[B, 3, H, W]` float32 array -> float32 `(last_hidden_state, hidden states at layers)`."""
+        table = self.table(image.shape[2] // PATCH, image.shape[3] // PATCH)
+        out = _feature_forward(self.p, self.depth, self.heads, tuple(layers), mx.array(image), table)
+        mx.eval(*out)
+        last, *hs = (np.array(a) for a in out)
         return last, hs

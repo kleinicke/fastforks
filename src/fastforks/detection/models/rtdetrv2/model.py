@@ -17,7 +17,6 @@ input) from a CUDA graph.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from fastforks.detection import _rtdetr_runner as base
@@ -25,22 +24,14 @@ from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 
-from .net import Arch, RtDetr, fold_bn
+from .arch import Params
+from .mlx import MlxPortable
+from .net import load_network
 
 if TYPE_CHECKING:
     import torch
 
     from fastforks.detection._runner import Context
-
-
-@dataclass(frozen=True)
-class Params(Arch):
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    size: int  # square network input
-    score_threshold: float  # option: minimum class score
-    max_detections: int  # option: detections per image
-    cuda_graphs: bool  # option: kernels replays the network from a CUDA graph
 
 
 class Portable(base.Portable):
@@ -51,22 +42,20 @@ class Portable(base.Portable):
 
     def build(self, ctx: Context) -> torch.nn.Module:
         """The network with the checkpoint loaded (BatchNorm folded, RepVGG merged), in eval mode."""
-        net = RtDetr(ctx.params)
-        net.load_state_dict(fold_bn(ctx.state_dict(key=("ema", "module"), strip="")))
-        return net.eval()
+        return load_network(ctx)
 
-    def float_heads(self) -> None:
-        """Keep query selection, box refinement and the heads in float32."""
+    def float_heads(self) -> tuple[torch.nn.Module, ...]:
+        """The modules kept in float32 (query selection, box refinement, the heads), as the forward calls them."""
         dec: Any = self.net.decoder
-        for m in (
-            dec.enc_output,
+        return (
+            dec.enc_output.proj,
+            dec.enc_output.norm,
             dec.enc_score_head,
             dec.enc_bbox_head,
             dec.query_pos_head,
             dec.dec_score_head,
             dec.dec_bbox_head,
-        ):
-            m.float()
+        )
 
 
 class Kernels(base.Kernels, Portable):
@@ -79,5 +68,7 @@ class Kernels(base.Kernels, Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable),
+    "portable_mlx": MlxPortable,  # torch-free: `mlx.py`
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}

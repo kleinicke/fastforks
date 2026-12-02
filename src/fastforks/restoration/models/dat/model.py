@@ -22,7 +22,6 @@ import math
 import re
 import types
 import warnings
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 import torch
@@ -37,7 +36,8 @@ from fastforks._core.patch import is_base, override
 from fastforks.kernels import cudnn_hacc, dat_interaction
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
-from fastforks.shared.swin_sr import attention, checkpoint_upsampler, roll
+from fastforks.shared.sr_layer_norm import fast_layer_norm
+from fastforks.shared.swin_sr import attention, checkpoint_upsampler, roll, stripe_pixelshuffle
 
 from .net import DAT
 from .net.dat_arch import (
@@ -49,27 +49,12 @@ from .net.dat_arch import (
     SpatialGate,
     _Tokens,
 )
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from fastforks.restoration._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params` (the `network_g` section of the test options)."""
-
-    scale: int  # 4
-    embed_dim: int  # 180 (DAT, DAT-2) or 60 (DAT-light)
-    depths: tuple[int, ...]  # blocks per residual group
-    heads: tuple[int, ...]  # attention heads per residual group
-    split: tuple[int, int]  # rectangle window (8, 32)
-    expansion: float  # feed-forward hidden / embed_dim
-    resi: str  # residual group conv: "1conv" or "3conv"
-    upsampler: str  # "pixelshuffle" or "pixelshuffledirect" (DAT-light)
-    img_size: int  # training patch size (the size of the masks upstream registers)
-    key: str  # checkpoint key ("params")
 
 
 @functools.lru_cache(maxsize=32)
@@ -227,6 +212,7 @@ def _shifted_window(  # noqa: PLR0913 - upstream's arguments and the output
                 win[..., d:].zero_()
             for t, wt in zip(qkv.unbind(0), win.unbind(0), strict=True):
                 _rolled_blocks(wt[..., :d], t, grid=grid, rows=rows, cols=cols, shift=shift, to_image=False)
+                del t, wt  # Keep the views from retaining this allocation while the next region is packed.
             q, k, v = win.view(3, b * nr * nc, heads, hs * ws, d + pad).unbind(0)
             y = attention(q, k, v, pos.expand(q.shape[0], -1, -1, -1), m.scale)
             del win, q, k, v
@@ -268,6 +254,29 @@ def _ffn(m: SGFN, x: torch.Tensor, h: int, w: int) -> torch.Tensor:
     return m.fc2(x1 * _tokens(sg.conv(_image(sg.norm(x2), h, w))))
 
 
+def _cuda_ffn(m: SGFN, x: torch.Tensor, h: int, w: int) -> torch.Tensor:
+    """Finish the spatial gate before allocating the independent value branch."""
+    act = m.act
+    if (
+        not is_base(act, nn.GELU)
+        or m.training
+        or torch.is_grad_enabled()
+        or torch.compiler.is_compiling()
+        or torch.jit.is_tracing()
+    ):
+        return _ffn(m, x, h, w)
+    half, fc1, sg = m.fc2.in_features, m.fc1, m.sg
+    bias = fc1.bias
+    gate = F.linear(x, fc1.weight[half:], None if bias is None else bias[half:])
+    gate = sg.norm(torch.ops.aten.gelu_(gate, approximate=act.approximate))
+    gate = _tokens(sg.conv(_image(gate, h, w)))
+    value = F.linear(x, fc1.weight[:half], None if bias is None else bias[:half])
+    torch.ops.aten.gelu_(value, approximate=act.approximate)
+    value.mul_(gate)
+    del gate
+    return m.fc2(value)
+
+
 def _interact(
     channel: torch.Tensor, spatial: torch.Tensor, channel_map: torch.Tensor, spatial_map: torch.Tensor
 ) -> torch.Tensor:
@@ -289,12 +298,15 @@ def _spatial_block(  # noqa: PLR0913 - separate CUDA gate and attention mask spe
     """`Adaptive_Spatial_Attention.forward` with its convolutions on channels-last views (no transposed copies)."""
     b, n, c = x.shape
     qkv = m.qkv(x).reshape(b, -1, 3, c).permute(2, 0, 1, 3)  # 3, b, hw, c
-    v = _image(qkv[2], h, w)
     s = max(m.split_size)
     pad_r, pad_b = -w % s, -h % s
+    # Use a view of the padded values on CUDA so the original QKV storage can be reclaimed.
+    v = None if compact_mask and (pad_r or pad_b) else _image(qkv[2], h, w)
     if pad_r or pad_b:  # no padded copy of q, k, v when the size divides (peak memory)
         qkv = F.pad(qkv.reshape(3 * b, h, w, c), (0, 0, 0, pad_r, 0, pad_b)).reshape(3, b, -1, c)
     hp, wp = h + pad_b, w + pad_r
+    if v is None:
+        v = qkv[2].view(b, hp, wp, c)[:, :h, :w].permute(0, 3, 1, 2)
     half = c // 2
     heads = qkv.new_empty((b, hp, wp, c))  # both branches' outputs, written in place (upstream: a cat)
     if (m.rg_idx % 2 == 0 and m.b_idx > 0 and (m.b_idx - 2) % 4 == 0) or (m.rg_idx % 2 != 0 and m.b_idx % 4 == 0):
@@ -310,6 +322,7 @@ def _spatial_block(  # noqa: PLR0913 - separate CUDA gate and attention mask spe
             part = qkv[..., channels].view(3, b, hp, wp, -1)
             if masks is None:
                 _shifted_window(cast("Spatial_Attention", attn), part, hp, wp, (sh, sw), into=heads[..., channels])
+                del part  # Release padded QKV with the value view before the interaction.
                 continue
             rolled = roll(part, (-sh, -sw), (2, 3)).view(3, b, -1, half)
             out = attn(rolled, hp, wp, mask=masks[i])
@@ -442,6 +455,24 @@ def _scale_last_group(net: DAT) -> None:
     net.norm.eps /= _LAST_SCALE**2  # LayerNorm(x / k, eps / k²) = LayerNorm(x, eps)
 
 
+def _skeleton(p: Params) -> DAT:
+    """The network of `p` without weights."""
+    with warnings.catch_warnings():  # upstream's torch.meshgrid without `indexing` ("ij", the default) warns
+        warnings.filterwarnings("ignore", "torch.meshgrid", UserWarning)
+        return DAT(
+            upscale=p.scale, in_chans=3, img_size=p.img_size, img_range=1.0, split_size=list(p.split),
+            depth=list(p.depths), embed_dim=p.embed_dim, num_heads=list(p.heads), expansion_factor=p.expansion,
+            resi_connection=p.resi, upsampler=p.upsampler,
+        )  # fmt: skip
+
+
+def _network(ctx: Context) -> DAT:
+    """The upstream network with the checkpoint (float32, CPU)."""
+    net = _skeleton(ctx.params)
+    load_strict(net, ctx.state_dict(key=ctx.params.key), f"{ctx.variant.ref} checkpoint")
+    return net.eval()
+
+
 class Portable(Runner):
     """Plain PyTorch in the card's dtype."""
 
@@ -451,16 +482,7 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network, make the position biases, fold the BatchNorms."""
         super().__init__(ctx)
-        p = ctx.params
-        with warnings.catch_warnings():  # upstream's torch.meshgrid without `indexing` ("ij", the default) warns
-            warnings.filterwarnings("ignore", "torch.meshgrid", UserWarning)
-            self.net = DAT(
-                upscale=p.scale, in_chans=3, img_size=p.img_size, img_range=1.0, split_size=list(p.split),
-                depth=list(p.depths), embed_dim=p.embed_dim, num_heads=list(p.heads), expansion_factor=p.expansion,
-                resi_connection=p.resi, upsampler=p.upsampler,
-            )  # fmt: skip
-        load_strict(self.net, ctx.state_dict(key=p.key), f"{ctx.variant.ref} checkpoint")
-        self.net.eval()
+        self.net = _network(ctx)
         _prepare(self.net)
         mean = self.net.mean
         del self.net.mean
@@ -532,11 +554,14 @@ class Kernels(Portable):
         """Build the network and route its dense convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
         cudnn_hacc.load(ctx.device)
+        fast_layer_norm(self.net, ctx.device)
         for m in self.net.modules():
             if isinstance(m, Adaptive_Spatial_Attention):
                 override(m, _cuda_spatial)
             elif isinstance(m, Adaptive_Channel_Attention):
                 override(m, _cuda_channel)
+            elif isinstance(m, SGFN):
+                override(m, _cuda_ffn)
             elif (
                 is_base(m, torch.nn.Conv2d)
                 and m.groups == 1
@@ -545,6 +570,8 @@ class Kernels(Portable):
                 override(m, _hacc_conv)
             elif is_base(m, nn.LayerNorm) and len(m.normalized_shape) == 1 and m.normalized_shape[0] <= _GN_MAX_C:
                 override(m, _narrow_layer_norm)
+        if self.net.upsampler == "pixelshuffle":
+            stripe_pixelshuffle(self.net, self.net.upscale)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
@@ -555,8 +582,9 @@ class Kernels(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}
 
 _BLOCK = re.compile(r"layers\.(\d+)\.blocks\.(\d+)\.")
 

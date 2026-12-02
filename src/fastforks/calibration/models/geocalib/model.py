@@ -19,7 +19,7 @@ each LM step replayed from a CUDA graph per field shape (the host still checks t
 from __future__ import annotations
 
 import functools
-from dataclasses import dataclass
+import sys
 from typing import TYPE_CHECKING, Any, cast
 
 import torch
@@ -27,6 +27,7 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.half import fp16_accumulate
+from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks._core.patch import is_base, override
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
@@ -40,6 +41,7 @@ from .net.gravity import Gravity
 from .net.lm_optimizer import get_trivial_estimation, optimizer_step, update_lambda
 from .net.modules import NMF2D
 from .net.perspective_fields import ImageGrid
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.calibration._runner import Context
@@ -53,23 +55,6 @@ _FIELDS = ("up_field", "up_confidence", "latitude_field", "latitude_confidence")
 def _total(costs: dict[str, torch.Tensor]) -> torch.Tensor:
     """Upstream's total cost `sum(c.mean(-1) for c in costs.values())` (the same values: 0 + x is exact)."""
     return functools.reduce(torch.add, (c.mean(-1) for c in costs.values()))
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card / variant `params`.
-
-    Attributes:
-        resize: Shorter side of the network input.
-        edge: The network input is cropped to multiples of this.
-        camera_model: The LM fit's camera model (`pinhole`, `simple_radial`).
-        cuda_graphs: Option: kernels replays the network and each LM step from CUDA graphs.
-    """
-
-    resize: int
-    edge: int
-    camera_model: str
-    cuda_graphs: bool
 
 
 def _gauss(sigma: float, device: torch.device) -> torch.Tensor:
@@ -217,7 +202,7 @@ class Portable(_GeoCalib):
 
 def _nmf_fp32(self: NMF2D, x: torch.Tensor) -> torch.Tensor:
     """The NMF in float32 (returned in the input dtype)."""
-    return NMF2D.forward(self, x.float()).to(x.dtype)
+    return to_run_dtype(NMF2D.forward(self, to_float32(x)), x.dtype)
 
 
 def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
@@ -238,7 +223,16 @@ class Kernels(Portable):
                 m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
                 override(m, _hacc_conv)
         after = cudnn_hacc.capture_after()
-        self.graphs = GraphCache(self._eager, graphs=1, capture_after=after) if ctx.params.cuda_graphs else None
+        self.graphs = (
+            GraphCache(
+                self._eager,
+                graphs=1,
+                capture_after=after,
+                capture_warmup=sys.platform != "linux" or cudnn_hacc.BUILD_AFTER > 0,
+            )
+            if ctx.params.cuda_graphs
+            else None
+        )
         self.step_graphs = GraphCache(self._step, graphs=2) if ctx.params.cuda_graphs else None
         self._step_shape: tuple[int, int, type[BaseCamera]] | None = None  # the step being run: grid h, w, camera class
 
@@ -319,5 +313,7 @@ class Kernels(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
+}
+GRAPH_RUNNERS = {  # `FASTFORKS_MLX_GRAPH=1`: the exported-graph translation the hand port replaced
     "portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_fields",)),
 }

@@ -15,23 +15,11 @@ The input height and width must be multiples of 32 (the runner pads, as upstream
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-LEVELS = 3  # fixed: reference stride 8 / 16 / 32 maps
-HEAD = 1 + 1 + 4 + 10  # merged head channels: class, objectness, box, 5 landmarks
-PARTS = ("cls", "obj", "bbox", "kps")  # checkpoint head names in merged channel order
-
-
-@dataclass(frozen=True)
-class Arch:
-    """Card `[params]` + variant `params`: the two released sizes differ in two places."""
-
-    stage1: int  # channels out of `model1` (yunet_n 64, yunet_s 32)
-    shared_convs: int  # shared head units per level (yunet_n 1, yunet_s 0)
+from .params import HEAD, LEVELS, PARTS, Arch
 
 
 class Unit(nn.Module):

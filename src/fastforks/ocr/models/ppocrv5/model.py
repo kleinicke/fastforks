@@ -14,7 +14,6 @@ are bit-exact to OpenCV / pyclipper.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
@@ -27,6 +26,7 @@ from fastforks.kernels import ocr_levels
 from fastforks.ocr._runner import (
     DET_MEAN,
     DET_STD,
+    MAX_CANDIDATES,
     Forward,
     Runner,
     ctc_best,
@@ -41,11 +41,12 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels import prepare_generic
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.native_depthwise import native_depthwise
+from fastforks.shared.paddle_params import read, state_dict
 
-from . import convert
 from .net import build
 from .net.backbones import _LCBlock, _RepLayer
 from .net.layers import LearnableAffineBlock, freeze_affine
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -58,24 +59,9 @@ FP16_NECK_SCALE = 256.0  # fixed: a power of two (exact); the server neck's ~1.5
 _DETECTOR_GRAPH_PIXELS = 1 << 20
 
 
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + `[options]`.
-
-    Attributes:
-        server: Server networks (PP-HGNetV2) instead of the mobile ones (PP-LCNetV3).
-        box_threshold: Minimum mean detector score inside a box (PaddleX `text_det_box_thresh`).
-        unclip_ratio: Box growth (PaddleX `text_det_unclip_ratio`): offset = area * ratio / perimeter.
-    """
-
-    server: bool
-    box_threshold: float
-    unclip_ratio: float
-
-
 def _net(kind: str, program: Path, params: Path, *, server: bool, classes: int = 0) -> torch.nn.Module:
     net, layers = build(kind, server, classes)
-    arrays = convert.state_dict(convert.read(program, params), layers)
+    arrays = state_dict(read(program, params), layers)
     state = {k: torch.from_numpy(v.copy()) for k, v in arrays.items()}
     load_strict(net, state, f"PP-OCRv5 {kind} weights", not_in_checkpoint=("num_batches_tracked",))
     return net.eval()
@@ -88,6 +74,7 @@ class Portable(Runner):
     dtypes = ("float32", "float16")
     _levels = staticmethod(levels)
     compiled_methods = ("_detect", "_recognise")  # the networks; boxes, crops and decoding stay eager
+    max_candidates = MAX_CANDIDATES  # DB contours scored per page
 
     def __init__(self, ctx: Context) -> None:
         """Build both networks."""
@@ -117,7 +104,11 @@ class Portable(Runner):
         pred = self._detect(page)
         del page
         quads = text_boxes(
-            pred, (bgr.shape[-2], bgr.shape[-1]), box_threshold=p.box_threshold, unclip_ratio=p.unclip_ratio
+            pred,
+            (bgr.shape[-2], bgr.shape[-1]),
+            box_threshold=p.box_threshold,
+            unclip_ratio=p.unclip_ratio,
+            max_candidates=self.max_candidates,
         )
         crops = line_crops(bgr, quads)
         texts, scores = [""] * len(crops), np.zeros(len(crops), np.float32)
@@ -256,5 +247,6 @@ class _Scaled(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_Scaled, attrs=("det", "rec")),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written networks replace
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Scaled, attrs=("det", "rec"))}

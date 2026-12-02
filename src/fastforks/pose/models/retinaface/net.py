@@ -13,29 +13,11 @@ Activations are LeakyReLU(0.1) where upstream has `out_channels <= 64` (MobileNe
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-LEAKY = 0.1  # fixed: reference slope of the MobileNet backbone and of FPN / SSH when out_channels <= 64
-ANCHORS = 2  # fixed: reference anchors per cell (min_sizes per level)
-HEAD = ANCHORS * (2 + 4 + 10)  # merged head channels: class, box, 5 landmarks
-RESNET_BLOCKS = (3, 4, 6, 3)  # fixed: torchvision ResNet-50
-MOBILENET = (  # fixed: reference MobileNetV1 x 0.25 (stage, out channels, stride) after the stem conv (8, stride 2)
-    (1, 16, 1), (1, 32, 2), (1, 32, 1), (1, 64, 2), (1, 64, 1),
-    (2, 128, 2), (2, 128, 1), (2, 128, 1), (2, 128, 1), (2, 128, 1), (2, 128, 1),
-    (3, 256, 2), (3, 256, 1),
-)  # fmt: skip
-
-
-@dataclass(frozen=True)
-class Arch:
-    """Card `[params]` + variant `params`."""
-
-    backbone: str  # "resnet50" or "mobilenet0.25"
-    out_channels: int  # FPN / SSH / head width
+from .params import HEAD, LEAKY, MOBILENET, RESNET_BLOCKS, Arch
 
 
 def _act(leaky: float) -> nn.Module:

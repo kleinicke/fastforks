@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
-from fastforks.classification._runner import Runner
 from fastforks.shared import libnet
 
 if TYPE_CHECKING:
@@ -49,23 +48,4 @@ class Kernels(libnet.Kernels):
     network = staticmethod(_network)
 
 
-class Mlx(Runner):
-    """MLX DINOv2-L ImageNet linear probe."""
-
-    Params = libnet.Params
-    batch = None
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert the same verified backbone and head as the portable model."""
-        from fastforks.shared.mlx_vit import DinoLinearProbe  # noqa: PLC0415 - optional MLX dependency
-
-        super().__init__(ctx)
-        net = _network(ctx)
-        self.probe = DinoLinearProbe(net.vit, net.head.weight, net.head.bias, ctx.dtype, image_logits=True)
-
-    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Return image logits."""
-        return {"logits": self.probe(image)}
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": Mlx}
+RUNNERS = {"portable": Portable, "kernels": Kernels}

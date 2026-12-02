@@ -12,7 +12,6 @@ slower (2.77 vs 2.41 ms at 512 x 512).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -26,21 +25,12 @@ from fastforks.shared.cnn_kernels import prepare_generic
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.seginfer import resize, target_size, upsample, upsample_argmax
 
+from .params import Params
+
 if TYPE_CHECKING:
     from fastforks.segmentation._runner import Context
 
 _CLASSES = 19  # fixed: the CelebAMask-HQ classes of the checkpoint
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params`.
-
-    Attributes:
-        resize: Test-time resize rule (`fastforks.shared.seginfer.target_size`), `["fixed", 512, 512]`.
-    """
-
-    resize: tuple[str, int, int]
 
 
 def _fold(net: torch.nn.Module) -> None:
@@ -173,6 +163,6 @@ def _mlx(portable: type[Portable]) -> type[Portable]:
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _mlx(Portable),
-    "kernels_mlx": _mlx(Portable),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": _mlx(Portable), "kernels_mlx": _mlx(Portable)}

@@ -28,10 +28,10 @@ OPTIONAL = {
     "onnx_ir": {"_core/export.py"},  # comes with onnxscript (the onnx extra)
     "onnx": {"_core/export.py"},  # the dynamic-export check reads the written file
     "onnxruntime": {"_core/export.py"},  # ... and runs it in range, when installed
-    "timm": {"shared/libnet/__init__.py"},  # the timm / torchvision extras: families built by those libraries
+    "timm": {"shared/libnet/_torch.py"},  # the timm / torchvision extras: families built by those libraries
     "torchvision": {  # R-CNN ops and lazily constructed optional library networks
         "detection/_ops.py",
-        "shared/libnet/__init__.py",
+        "shared/libnet/_torch.py",
         "shared/rfdetr/net/utilities/box_ops.py",
         "shared/rfdetr/net/utilities/tensors.py",
     },
@@ -40,16 +40,29 @@ OPTIONAL = {
         "shared/rfdetr/net/models/backbone/dinov2.py",
         "shared/rfdetr/net/models/backbone/dinov2_with_windowed_attn.py",
     },
+    "tokenizers": {"retrieval/models/image_text/model.py"},  # a dependency of transformers: the SigLIP 2 tokenizer.json
     "laspy": {"stereo/geometry/ply.py"},  # .las / .laz point clouds (dependencies, imported in this module only)
     "lazrs": {"stereo/geometry/ply.py"},
     "pycolmap": {"matching/sfm.py"},  # `sfm.reconstruct` (the `sfm` extra)
+    "tapirscan": {"ocr/_scan.py"},  # `ocr.scan_codes` (the `codes` extra)
     "nibabel": {"volume/_nifti.py"},  # `read_nifti` / `write_nifti` (the `nifti` extra)
     "pydicom": {"volume/_nifti.py"},  # `read_dicom` (the `dicom` extra)
-    "mlx": {"_core/mlx.py"},  # the mlx extra (device="mlx"): family and kernel code takes `mx` from this module
+    "mlx": {
+        "_core/mlx.py",
+        "_core/mlx_cache.py",
+    },  # the mlx extra (device="mlx"): family and kernel code takes `mx` from this module
 }
 # Files allowed to import computed module names: the registry imports `fastforks.<task>.models.<family>.model`, the
-# task package its own `<task>` spec modules, the top level the module of each lazily re-exported name.
-DYNAMIC = {"__init__.py", "_core/registry.py", "_core/tasks/__init__.py"}
+# task package its own `<task>` spec modules, the top level the module of each lazily re-exported name, `lazy` the
+# module of a stand-in (torch) at its first use.
+DYNAMIC = {
+    "__init__.py",
+    "shared/libnet/__init__.py",
+    "shared/lightglue/__init__.py",
+    "_core/lazy.py",
+    "_core/registry.py",
+    "_core/tasks/__init__.py",
+}
 # Known violations of three rules on main, open in the depth / features workstreams. Exempt per file (and per name),
 # so the rules stay active for every other file of these tasks; remove an entry when its file is fixed.
 # DPT conversions shared from the DAv2 `fused` module (should move to shared/):
@@ -84,6 +97,22 @@ CROSS_FAMILY_IMPORTS |= {
 }
 # YuNet reuses RetinaFace's greedy NMS (same face-detection decode).
 CROSS_FAMILY_IMPORTS["pose/models/yunet/model.py"] = "fastforks.pose.models.retinaface.model"
+# EdgeTAM is SAM2 with a RepViT trunk: it reuses the SAM2 prompt side, neck and decoder modules.
+CROSS_FAMILY_IMPORTS["promptable_segmentation/models/edgetam/model.py"] = (
+    "fastforks.promptable_segmentation.models.sam2"
+)
+CROSS_FAMILY_IMPORTS["promptable_segmentation/models/edgetam/mlx_net.py"] = (
+    "fastforks.promptable_segmentation.models.sam2"  # ... and its MLX port reuses SAM2's
+)
+# PP-OCRv6 is PP-OCRv5's pipeline with a new recogniser; MediaPipe Hand runs the face family's BlazeBlock landmarker.
+CROSS_FAMILY_IMPORTS["ocr/models/ppocrv6/model.py"] = "fastforks.ocr.models.ppocrv5"
+CROSS_FAMILY_IMPORTS |= {
+    f"pose/models/mediapipe_hand/{file}.py": "fastforks.pose.models.mediapipe_face" for file in ("model", "mlx")
+}
+# Sapiens2 pose is the segmentation family's Sapiens2 ViT and decoder layers with a heatmap head (same upstream repo).
+CROSS_FAMILY_IMPORTS |= {
+    f"pose/models/sapiens2_pose/{file}.py": "fastforks.segmentation.models.sapiens2" for file in ("model", "net")
+}
 TORCH_LOAD = {"depth/models/midas/model.py", "depth/models/zoedepth/model.py"}  # per-family checkpoint loaders
 UNDOCUMENTED_CONSTANTS = {
     ("depth/models/depth_anything_3/model.py", "PATCH"),
@@ -402,6 +431,17 @@ def test_card_kernels_match_imports(task):
         files += [p for p in _task_helpers(task, files) if p not in files]
         mods = {m for p in files for m in imported_modules(p)} | _optimize_imports(files)
         used = {m.split(".")[2] for m in mods if m.startswith("fastforks.kernels.") and m.split(".")[2] in libs}
+        todo = sorted(used)
+        while todo:  # a kernel library built on another (`sapiens2_ops` calls `swiglu`)
+            lib = todo.pop()
+            new = {
+                m.split(".")[2]
+                for p in (SRC / "kernels" / lib).rglob("*.py")
+                for m in imported_modules(p)
+                if m.startswith("fastforks.kernels.") and m.split(".")[2] in libs
+            } - used
+            used |= new
+            todo += new
         direct = {
             m.split(".")[2]
             for p in family
@@ -421,9 +461,15 @@ def test_card_kernels_match_imports(task):
         # the CUDA one's: check each list on its own.
         metal, mlx = {u for u in used if u.endswith("_metal")}, {u for u in used if u.endswith("_mlx")}
         cuda = used - metal - mlx
-        _kernel_import_bounds(card.family, set(card.kernel_libs), direct & cuda, cuda | via)
+        # Recover-MN reports seg_conv when its guarded Linux acceleration loads it. Other devices and shapes
+        # can use the same runner and the original depthwise convolution without that library.
+        optional_cuda = {"seg_conv"} if (task, card.family) == ("flow", "recover") else set()
+        required_cuda = set(card.kernel_libs)
+        assert optional_cuda <= direct & cuda
+        assert optional_cuda.isdisjoint(required_cuda)
+        _kernel_import_bounds(card.family, required_cuda, (direct & cuda) - optional_cuda, cuda | via)
         _kernel_import_bounds(card.family, set(card.mps_kernel_libs), direct & metal, metal)
-        # A hand-written MLX network (AANet, CoEx, DLNR, HITNet) calls the `graph_mlx` ops from its portable runner
+        # A hand-written MLX network (AANet, DLNR, HITNet) calls the `graph_mlx` ops from its portable runner
         # too: without an MLX kernels mode there is no kernels list for them to go in.
         _kernel_import_bounds(
             card.family, set(card.mlx_kernel_libs), direct & mlx if card.kernels_mlx_dtypes else set(), mlx
@@ -461,9 +507,10 @@ def _calls(path: Path):
 
 @pytest.mark.slow
 def test_unsafe_unpickling_only_in_core_checkpoint():
-    """`weights_only=False` and `pickle.Unpickler` exist in `_core/checkpoint.py` only (the strict unpickler)."""
+    """`weights_only=False` and `pickle.Unpickler` exist in `_core/checkpoint.py` (the strict unpickler) and in its
+    torch-free twin `_core/np_checkpoint.py` (same allow-list rule, no torch import) only."""
     for path in sorted(SRC.rglob("*.py")):
-        if path == SRC / "_core" / "checkpoint.py":
+        if path in {SRC / "_core" / "checkpoint.py", SRC / "_core" / "np_checkpoint.py"}:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
         for node in ast.walk(tree):

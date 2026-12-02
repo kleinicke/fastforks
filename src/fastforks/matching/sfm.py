@@ -27,22 +27,25 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
 import numpy as np
-import torch
-from PIL import Image
 
 from fastforks._core.errors import InputError, MissingDependencyError, OptionsError, install_hint
-from fastforks._core.image import read_images
+from fastforks._core.image import image_size, read_images
+from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
     import os
-    from collections.abc import Generator, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+
+    import torch
 
     from fastforks._core.cards import Dtype
-    from fastforks.matching._api import SparseMatchingResult
-
+    from fastforks._core.model import Model
+    from fastforks.matching._api import MatchingModel, SparseMatchingResult
+else:
+    torch = lazy("torch")
 __all__ = ["DEFAULT_MATCHER", "DatabaseStats", "ReconstructionStats", "colmap_database", "reconstruct"]
 
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff")
@@ -83,9 +86,9 @@ def colmap_database(  # noqa: PLR0913 - the stages' options
     images: str | os.PathLike[str],
     database: str | os.PathLike[str],
     *,
-    matcher: str = DEFAULT_MATCHER,
+    matcher: str | MatchingModel = DEFAULT_MATCHER,
     matcher_options: Mapping[str, Any] | None = None,
-    retrieval: str | None = "megaloc",
+    retrieval: str | Model | None = "megaloc",
     k: int = 20,
     threshold: float = 4.0,
     single_camera: bool = False,
@@ -93,6 +96,7 @@ def colmap_database(  # noqa: PLR0913 - the stages' options
     mode: Literal["auto", "portable", "kernels"] = "auto",
     device: str | torch.device | None = None,
     dtype: Dtype | torch.dtype | None = None,
+    progress: Callable[[str, int], None] | None = None,
 ) -> DatabaseStats:
     """Match an image folder and write a COLMAP database ready for the mapper.
 
@@ -102,9 +106,11 @@ def colmap_database(  # noqa: PLR0913 - the stages' options
         database: The COLMAP database file to write (must not exist).
         matcher: A matching model id (`matching.list_models()`): sparse (`loma-b` = `DEFAULT_MATCHER`, the most
             accurate; `aliked-lightglue`, the fastest and smallest; `disk-lightglue`, ...) or dense (`romav2`, ...:
-            keypoints from the warps, see the module docstring).
+            keypoints from the warps, see the module docstring); or a model you loaded yourself (then
+            `matcher_options`, `device` and `dtype` do not apply to it, and it stays yours: it is not released).
         matcher_options: Load options of the matcher (`options` of `load`), e.g. `{"long_side": 1600}`.
-        retrieval: The retrieval model that picks the pairs (`retrieval.list_models()`); `None`: all pairs.
+        retrieval: The retrieval model that picks the pairs (`retrieval.list_models()`, or a loaded model);
+            `None`: all pairs.
         k: Pairs per image (each image with its `k` most similar others); all pairs if `k >= images - 1`.
         threshold: Inlier threshold of the fundamental-matrix RANSAC in pixels (Sampson distance; 4 as COLMAP).
         single_camera: One camera (intrinsics) for all images of the same size; default one per image, as COLMAP.
@@ -112,6 +118,9 @@ def colmap_database(  # noqa: PLR0913 - the stages' options
         mode: Backend of the models and of the RANSAC.
         device: Of the models (default as `load`).
         dtype: Compute dtype of the matcher (as `load`; default the card's).
+        progress: Called as `progress(stage, done)` before each stage (`retrieval`, `matching`, `database`; `done` the
+            stages finished, 0 to 2) and `reconstruct` adds `mapping`; whatever it raises (a cancel button, say)
+            aborts the run before the next stage starts.
 
     Returns:
         The counts and the time per stage.
@@ -133,24 +142,33 @@ def colmap_database(  # noqa: PLR0913 - the stages' options
     seconds: dict[str, float] = {}
     peak: dict[str, float] = {}
     n = len(paths)
+    report = progress or (lambda _stage, _done: None)
+    report("retrieval", 0)
     with _stage("retrieval", seconds, peak):
         if retrieval is None or k >= n - 1:
             pairs = torch.triu_indices(n, n, 1).T
         else:
-            model = retrieval_task.load(retrieval, mode=mode, device=device)
+            model = (
+                retrieval_task.load(retrieval, mode=mode, device=device) if isinstance(retrieval, str) else retrieval
+            )
             desc = torch.stack([model(image).descriptor for image in read_images(paths)])
             pairs = retrieval_task.pairs(desc, k).cpu()
             del model, desc
     pair_list = [(int(i), int(j)) for i, j in pairs]
     sizes = [_size(p) for p in paths]
+    report("matching", 1)
     with _stage("matching", seconds, peak):
-        model = matching.load(matcher, mode=mode, device=device, dtype=dtype, **(matcher_options or {}))
+        if isinstance(matcher, str):
+            model = matching.load(matcher, mode=mode, device=device, dtype=dtype, **(matcher_options or {}))
+        else:
+            model = matcher
         results = model.match_pairs(paths, pair_list)
         if model.sparse:
             keypoints, raw, verified = _sparse(pair_list, results, threshold, mode)
         else:
             keypoints, raw, verified = _dense(pair_list, results, sizes, dense_matches, (threshold, mode))
         del model
+    report("database", 2)
     with _stage("database", seconds, peak):
         _write(
             Path(database),
@@ -211,7 +229,7 @@ def reconstruct(
         InputError: As `colmap_database`.
     """
     try:
-        import pycolmap  # noqa: PLC0415 - optional  # ty: ignore[unresolved-import]
+        import pycolmap  # noqa: PLC0415 - optional
     except ImportError as err:
         msg = f"sfm.reconstruct needs pycolmap: {install_hint('sfm')}"
         raise MissingDependencyError(msg) from err
@@ -226,6 +244,8 @@ def reconstruct(
     stats = colmap_database(images, database, **options)
     sparse = folder / "sparse"
     sparse.mkdir(exist_ok=True)
+    if options.get("progress"):
+        options["progress"]("mapping", 3)
     t0 = time.perf_counter()
     models = run(database, Path(images), sparse)
     seconds = time.perf_counter() - t0
@@ -239,7 +259,7 @@ def reconstruct(
 Keypoints = dict[int, np.ndarray]
 Raw = dict[tuple[int, int], np.ndarray]
 Verified = dict[tuple[int, int], tuple[np.ndarray, np.ndarray]]
-_Batch = list[tuple[tuple[int, int], torch.Tensor, torch.Tensor, torch.Tensor]]
+_Batch: TypeAlias = "list[tuple[tuple[int, int], torch.Tensor, torch.Tensor, torch.Tensor]]"
 
 
 def _sparse(
@@ -357,9 +377,8 @@ def _one_per_keypoint(ids: torch.Tensor, conf: torch.Tensor) -> torch.Tensor:
 
 
 def _size(path: Path) -> tuple[int, int]:
-    """Width and height from the file header."""
-    with Image.open(path) as image:
-        return image.size
+    """Width and height of the upright photo (EXIF orientation applied as the decoder does), from the file header."""
+    return image_size(path)
 
 
 def _sparse_type() -> type[SparseMatchingResult]:
@@ -399,7 +418,7 @@ def _verify(
     for b, (_, a1, a2, _) in enumerate(batch):
         p1[b, : len(a1)], p2[b, : len(a2)], mask[b, : len(a1)] = a1, a2, True
     fm = estimate_fundamental(p1, p2, threshold=threshold, mask=mask, mode=mode)  # ty: ignore[invalid-argument-type]
-    inliers, ok, f = (fm.inliers & mask).cpu(), fm.ok.cpu(), fm.F.double().cpu().numpy()
+    inliers, ok, f = (fm.inliers & mask).cpu(), fm.ok.cpu(), fm.F.cpu().double().numpy()
     out = {}
     for b, (pair, _, _, index) in enumerate(batch):
         keep = inliers[b, : len(index)]

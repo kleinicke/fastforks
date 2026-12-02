@@ -16,18 +16,26 @@ scan in float32. The GEMM weights are stored in fp16 (autocast would cast them o
 from __future__ import annotations
 
 import contextlib
+import math
+import struct
+import sys
 import threading
-from dataclasses import dataclass
+import zipfile
+from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.checkpoint import check_fits
+from fastforks._core.checkpoint import check_fits, load_strict
+from fastforks._core.deferred_init import skipped_init
+from fastforks._core.errors import WeightsError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.model import eager_in_compile
 from fastforks._core.upload import device_tensor
+from fastforks.kernels import tapnext_state
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.tracking._runner import Forward, Runner
@@ -45,18 +53,48 @@ from .net.tapnext import (
     TAPNext,
     from_jax,
 )
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
     from fastforks.tracking._runner import Context
 
     Step = Callable[..., tuple[torch.Tensor, torch.Tensor, list]]
 
+_ZIP_LOCAL_HEADER = struct.Struct("<4s22xHH")  # signature, unused fields, filename and extra field lengths
+
+
+def _map_bootstapnext(path: Path) -> dict[str, torch.Tensor]:
+    """Map the verified JAX archive's stored float32 arrays until `from_jax` has copied them."""
+    out = {}
+    storage = np.memmap(path, mode="c", dtype=np.uint8)
+    with zipfile.ZipFile(path) as archive:
+        for part in archive.infolist():
+            msg = f"{path.name}: {part.filename!r} is not a stored little-endian float32 NumPy array"
+            if part.compress_type != zipfile.ZIP_STORED or not part.filename.endswith(".npy"):
+                raise WeightsError(msg)
+            with archive.open(part) as entry:
+                if np.lib.format.read_magic(entry) != (1, 0):
+                    raise WeightsError(msg)
+                shape, fortran, dtype = np.lib.format.read_array_header_1_0(entry)
+                header_size = entry.tell()
+            if fortran or dtype != np.dtype("<f4") or header_size + math.prod(shape) * dtype.itemsize != part.file_size:
+                raise WeightsError(msg)
+            signature, name_size, extra_size = _ZIP_LOCAL_HEADER.unpack_from(storage, part.header_offset)
+            if signature != b"PK\x03\x04":
+                raise WeightsError(msg)
+            offset = part.header_offset + _ZIP_LOCAL_HEADER.size + name_size + extra_size + header_size
+            out[part.filename.removesuffix(".npy")] = torch.from_numpy(np.ndarray(shape, dtype, storage, offset))
+    return out
+
 
 def load_weights(ctx: Context) -> dict[str, torch.Tensor]:
     """The variant's state dict: upstream's JAX `.npz` (BootsTAPNext) or the Lightning checkpoint (TAPNext++)."""
     if ctx.variant.weights[0].name.endswith(".npz"):
+        if ctx.variant.ref == "tapnext@1" and ctx.device.type == "cuda" and ctx.user_weights is None:
+            return from_jax(_map_bootstapnext(ctx.weights()[0]))
         return from_jax(ctx.state_dict(strip=""))
     return ctx.state_dict(key="state_dict", strip="tapnext.")
 
@@ -80,13 +118,6 @@ def cast_gemm_weights(net: TAPNext, dtype: torch.dtype) -> None:
             if hasattr(m, name):
                 p = _t(getattr(m, name))
                 p.data = p.data.to(dtype)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]`."""
-
-    cuda_graphs: bool  # kernels: replay every frame after the first from a CUDA graph (option)
 
 
 @eager_in_compile
@@ -140,14 +171,23 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
         super().__init__(ctx)
-        net = TAPNext()
-        sd = load_weights(ctx)
-        check_fits(net.state_dict(), sd, f"{ctx.variant.ref} checkpoint")
-        net.load_state_dict(sd)
+        self.amp = torch.float16 if ctx.dtype == "float16" else None
+        assign = ctx.device.type == "cuda" and self.amp is not None and ctx.user_weights is None
+        if assign:
+            # Keep the large matrix weights off CUDA until they have their inference dtype.
+            with skipped_init():
+                net = TAPNext()
+            sd = {name: weight.contiguous() for name, weight in load_weights(ctx).items()}
+            load_strict(net, sd, f"{ctx.variant.ref} checkpoint", assign=True)
+            cast_gemm_weights(net, torch.float16)
+        else:
+            net = TAPNext()
+            sd = load_weights(ctx)
+            check_fits(net.state_dict(), sd, f"{ctx.variant.ref} checkpoint")
+            net.load_state_dict(sd)
         net.eval().requires_grad_(requires_grad=False)
         net.to_inference_device(ctx.device)
-        self.amp = torch.float16 if ctx.dtype == "float16" else None
-        if self.amp is not None:
+        if self.amp is not None and not assign:
             cast_gemm_weights(net, self.amp)
         self.net = net
 
@@ -191,26 +231,17 @@ class _RingState(NamedTuple):
     first: torch.Tensor
 
 
-def _temporal_graph(m: RecurrentBlock, x: torch.Tensor, y: torch.Tensor, state: _RingState) -> torch.Tensor:
-    """Advance the fixed-address state for one captured recurrent frame."""
-    h, history, order, first = state
-    previous = history.index_select(0, order)
-    history.index_copy_(0, order[:1], x)
-    w, b = _t(m.conv_1d.w), _t(m.conv_1d.b)
-    # Match the eager convolution's addition order and keep the state and gate arithmetic in float32.
-    conv = b + (sum(w[i] * previous[i : i + 1] for i in range(CONV_WIDTH - 1)) + w[-1] * x)
-    cell = m.rg_lru
-    gate = torch.sigmoid(cell.input_gate(conv))
-    log_a = -8.0 * torch.sigmoid(cell.a_gate(conv)) * F.softplus(cell.a_param.float())
-    a = log_a.exp()
-    gain = torch.where(first, 1.0, torch.sqrt(1 - (2 * log_a).exp()))
-    h.mul_(a[0]).add_((conv * gate * gain)[0])
-    return (h[None] * y).to(y.dtype)
-
-
 def _reset_state(inputs: tuple[torch.Tensor, ...]) -> None:
     """Reset cached recurrent state in place when starting a new clip."""
     torch._foreach_zero_(inputs[5:])  # batched GPU fill of the recurrent buffers
+
+
+def _initial_graph_state(video: torch.Tensor, queries: int) -> tuple[torch.Tensor, ...]:
+    """Two scalar zeros viewed as the recurrent inputs that GraphCache clones into its owned, dense buffers."""
+    state_shape = ((SIZE // PATCH) ** 2 + queries, WIDTH)
+    hidden = video.new_zeros((), dtype=torch.float32).expand(state_shape)
+    history = video.new_zeros((), dtype=torch.float16).expand(CONV_WIDTH - 1, *state_shape)
+    return (hidden, history) * DEPTH
 
 
 def _recurrent(m: RecurrentBlock) -> Callable[..., Any]:
@@ -219,16 +250,33 @@ def _recurrent(m: RecurrentBlock) -> Callable[..., Any]:
 
     wy, by, wx, bx = _w4(m.linear_y.weight), _t(m.linear_y.bias), _w4(m.linear_x.weight), _t(m.linear_x.bias)
     wo, bo = _w4(m.linear_out.weight), _t(m.linear_out.bias)
+    cell = m.rg_lru
+    weight, bias = _t(m.conv_1d.w), _t(m.conv_1d.b)
+    a_param = F.softplus(cell.a_param.detach().float())
 
     def forward(
         x: torch.Tensor, cache: tuple[torch.Tensor, torch.Tensor] | _RingState | None, first: torch.Tensor | None = None
     ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor] | _RingState]:
         x16 = x.half()
         y = lin(x16, wy, by, act=GELU_TANH)
-        x = lin(x16, wx, bx).float()
+        x = lin(x16, wx, bx)
         if isinstance(cache, _RingState):
-            return lin(_temporal_graph(m, x, y, cache).half(), wo, bo), cache
-        return m.temporal(x, cache, y, lambda v: lin(v.half(), wo, bo), first)
+            hidden, history, order, initial = cache
+            conv = tapnext_state.history_update(x, weight, bias, order, history)
+            value, _ = tapnext_state.recurrent_update(
+                y, conv, cell.input_gate(conv), cell.a_gate(conv), a_param, initial, hidden, inplace=True
+            )
+            return lin(value, wo, bo), cache
+        if x.shape[0] != 1:
+            previous = (cache[0], cache[1].float()) if cache is not None else None
+            value, (hidden, history) = m.temporal(x.float(), previous, y, lambda v: lin(v.half(), wo, bo), first)
+            return value, (hidden, history.half())
+        previous, history = cache if cache is not None else (None, None)
+        conv, history = tapnext_state.history_eager(x, weight, bias, history)
+        value, state = tapnext_state.recurrent_update(
+            y, conv, cell.input_gate(conv), cell.a_gate(conv), a_param, first, previous, inplace=False
+        )
+        return lin(value, wo, bo), (state, history)
 
     return forward
 
@@ -274,6 +322,7 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """The portable fp16 network with the fused-GEMM forwards (fp16 filters captured in closures)."""
         super().__init__(ctx)
+        tapnext_state.load(ctx.device)
         for m in self.net.modules():
             if isinstance(m, RecurrentBlock):
                 m.forward = _recurrent(m)  # ty: ignore[invalid-assignment]  # per-instance override
@@ -283,7 +332,7 @@ class Kernels(Portable):
                 m.forward = _encoder(m)  # ty: ignore[invalid-assignment]  # per-instance override
         # One graph per query count updates the state in place. When it exists, the first frame resets those same
         # buffers, skipping the eager first frame's separate state allocation. `_lock` isolates each clip.
-        self.steps = GraphCache(self._graph_step, graphs=2) if ctx.params.cuda_graphs else None
+        self.steps = GraphCache(self._graph_step, graphs=2, capture_warmup=False) if ctx.params.cuda_graphs else None
         self._lock = threading.Lock()
         self._ring_origin = 0  # the first replayed frame in the current clip
 
@@ -302,14 +351,23 @@ class Kernels(Portable):
         yx, logit, _, _ = self.net(video, qt, point, t0, cache)
         return yx, logit
 
-    def _step(
-        self, video: torch.Tensor, qt: torch.Tensor, point: torch.Tensor, t: int, state: list | None
+    def _step(  # noqa: PLR0913 - the frame step also handles single-frame clips
+        self,
+        video: torch.Tensor,
+        qt: torch.Tensor,
+        point: torch.Tensor,
+        t: int,
+        state: list | None,
+        *,
+        capture_first_frame: bool = False,
     ) -> tuple[torch.Tensor, torch.Tensor, list]:
         """`track`'s frame step: from the frame's graph once it is captured, else eager."""
         if self.steps is not None:
             key = (video.device, tuple(video.shape), tuple(qt.shape), torch.is_autocast_enabled(video.device.type))
             static = self.steps.static_inputs(key)
-            if static is not None or (state is not None and not self.steps.defer_first_request(key)):
+            if static is not None or (
+                (state is not None or capture_first_frame) and not self.steps.defer_first_request(key)
+            ):
                 if state is None or static is None or state[0][0] is not static[5]:
                     # Start rotating when entering a graph from eager state, or on a fresh clip.
                     self._ring_origin = t
@@ -317,14 +375,16 @@ class Kernels(Portable):
                 phase = t - self._ring_origin
                 order = device_tensor(tuple((phase + i) % history for i in range(history)), device=video.device)
                 t0 = torch.full((), t, dtype=qt.dtype, device=qt.device)
-                if state is None:
-                    assert static is not None  # noqa: S101 - the first frame can only replay an existing graph
-                    inputs = static[5:]
-                else:
+                reset = None
+                if state is not None:
                     inputs = tuple(v for pair in state for v in pair)
-                out = self.steps.run(
-                    key, video, qt, point, t0, order, *inputs, before_replay=_reset_state if state is None else None
-                )
+                elif static is not None:
+                    inputs, reset = static[5:], _reset_state
+                else:
+                    # Capturing frame zero avoids creating an eager frame's dense state just to copy it.
+                    # GraphCache recopies the zero views after any capture warm-up and before replay.
+                    inputs = _initial_graph_state(video, qt.numel())
+                out = self.steps.run(key, video, qt, point, t0, order, *inputs, before_replay=reset)
                 static = self.steps.static_inputs(key)
                 if out is not None and static is not None:
                     return out[0], out[1], list(zip(static[5::2], static[6::2], strict=True))
@@ -342,7 +402,10 @@ class Kernels(Portable):
     ) -> dict[str, torch.Tensor]:
         """Tracks and visibility of the queries."""
         with self._lock, fp16_accumulate():
-            return track(self.net, frames, n, size, queries, self.amp, step=self._step)
+            step = self._step
+            if sys.platform == "linux" and n > 1 and self.steps is not None:
+                step = partial(self._step, capture_first_frame=True)
+            return track(self.net, frames, n, size, queries, self.amp, step=step)
 
     def module(self) -> torch.nn.Module:
         """No exportable module: the GEMMs are kernel launches."""
@@ -396,7 +459,10 @@ class Steps(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced.
+GRAPH_RUNNERS = {
     "portable_mlx": mlx_wrap.port(
         Steps, attrs=(), methods=("_step",), release=True, pipeline=True, fp32_inputs=("point", "state")
-    ),
+    )
 }

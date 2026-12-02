@@ -10,31 +10,26 @@ float32; kernels adds the fp16-accumulate convolutions, our depthwise kernel and
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from torch.nn import functional as F
+
+from fastforks._core.half import fp32_accumulate
+from fastforks._core.patch import override
 from fastforks.detection import _rtdetr_runner as base
 from fastforks.detection._convs import DepthwiseConvs
 from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 
-from .net import Arch, DFine, convert
+from .arch import Params
+from .mlx import MlxPortable
+from .net import load_network
 
 if TYPE_CHECKING:
     import torch
 
     from fastforks.detection._runner import Context
-
-
-@dataclass(frozen=True)
-class Params(Arch):
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    size: int  # square network input
-    score_threshold: float  # option: minimum class score
-    max_detections: int  # option: detections per image
-    cuda_graphs: bool  # option: kernels replays the network from a CUDA graph
 
 
 class Portable(base.Portable):
@@ -45,16 +40,12 @@ class Portable(base.Portable):
 
     def build(self, ctx: Context) -> torch.nn.Module:
         """The network with the checkpoint loaded (BatchNorm folded, RepVGG merged), in eval mode."""
-        net = DFine(ctx.params)
-        name = (ctx.user_weights or ctx.variant.weights)[0].name  # not the resolved path: a cache blob has no suffix
-        key = "model" if name.endswith(".pth") else None  # the authors' (DEIM) training checkpoints
-        net.load_state_dict(convert(ctx.state_dict(key=key), ctx.params.dec_layers))
-        return net.eval()
+        return load_network(ctx)
 
-    def float_heads(self) -> None:
-        """Keep query selection, box refinement and the heads in float32."""
+    def float_heads(self) -> tuple[torch.nn.Module, ...]:
+        """The modules kept in float32 (query selection, box refinement, the heads), as the forward calls them."""
         net: Any = self.net  # the DFine built by `build`
-        for m in (
+        return (
             net.enc_output,
             net.enc_score_head,
             net.enc_bbox_head,
@@ -63,8 +54,12 @@ class Portable(base.Portable):
             net.decoder.bbox_embed,
             net.decoder.class_embed,
             net.decoder.lqe,
-        ):
-            m.float()
+        )
+
+
+def _aifi_linear_float_accumulate(self: torch.nn.Linear, x: torch.Tensor) -> torch.Tensor:
+    with fp32_accumulate():
+        return F.linear(x, self.weight, self.bias)
 
 
 class Kernels(base.Kernels, Portable):
@@ -74,9 +69,18 @@ class Kernels(base.Kernels, Portable):
     GraphCache = GraphCache
     convs = DepthwiseConvs
 
+    def __init__(self, ctx: Context) -> None:
+        """Use wider accumulation at the Nano checkpoint's sensitive encoder projection."""
+        super().__init__(ctx)
+        if ctx.variant.ref == "dfine-n-coco@1":
+            net: Any = self.net
+            override(net.encoder.aifi.linear1, _aifi_linear_float_accumulate)
+
 
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable),
+    "portable_mlx": MlxPortable,  # torch-free: `mlx.py`
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}

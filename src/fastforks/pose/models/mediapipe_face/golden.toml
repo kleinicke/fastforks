@@ -1,0 +1,16 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
+# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+
+[tolerance]
+cpu_atol = 0.05
+gpu_mean = 0.05
+gpu_p99 = 0.15
+gpu_extra = [["boxes", 0.1, 0.2], ["keypoint_scores", 0.01, 0.02], ["scores", 0.01, 0.02]]
+
+[refs."mediapipe-face-landmarker@1"]
+sha256 = "a75232739e12d3cf2946d30bf564c9fc602acf8ef3c2e02289d7803884f526aa"
+upstream = "https://github.com/google-ai-edge/mediapipe@cad7f3ab99ebf175947e40c5252c642612aae927"
+settings = "CPU, mediapipe 1.2.3 Tasks vision.FaceLandmarker (float16 face_landmarker.task, num_faces 10, detection / presence confidence 0.5), skimage astronaut.png, x / y in pixels, scores from the port (the Tasks API has none), torch 2.14.1+cu130"

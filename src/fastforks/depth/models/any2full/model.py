@@ -12,15 +12,16 @@ depth to [1e-6, 1e3]) and resampled to the input size (bilinear, align_corners).
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass
+from contextlib import nullcontext
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.checkpoint import latin1_encode, numeric_scalar
+from fastforks._core.checkpoint import latin1_encode, load_strict, numeric_scalar
 from fastforks._core.half import pure_half
+from fastforks._core.mlx_cast import keep_float32
 from fastforks.depth._runner import Forward, Runner, scale
 from fastforks.depth.models.depth_anything_v2.fused import FusedHead, FusedViT
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
@@ -28,7 +29,8 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.depth_anything_v2 import fold_layer_scale, sdpa_attention
 
-from .net import PATCH, Any2FullNet, PromptBranch
+from .net import GRIDS, Any2FullNet, PromptBranch, _pool_matrix
+from .params import PATCH, Params, network_size
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -46,24 +48,24 @@ EXTRA: dict[tuple[str, str], object] = {  # the released files also pickle the e
 }
 
 
-@dataclass(frozen=True)
-class Params:
-    """Variant `params` + load options."""
-
-    arch: str  # "vits", "vitb" or "vitl"
-    short_side: int  # upstream resize_lower_size: the shorter network side is at least this
-    cuda_graphs: bool  # option: kernels replays CUDA graphs for repeated input shapes
-
-
-def network_size(h: int, w: int, short_side: int) -> tuple[int, int]:
-    """Upstream `resize_to_multiple`: scale so the shorter side reaches `short_side`, round both sides up to 14."""
-    s = max(short_side / h, short_side / w)
-    return int(((h * s + PATCH - 1) // PATCH) * PATCH), int(((w * s + PATCH - 1) // PATCH) * PATCH)
-
-
 def _net(ctx: Context) -> Any2FullNet:
-    net = Any2FullNet(ctx.params.arch)
-    net.load_state_dict(net.checkpoint_keys(ctx.state_dict(key="state_dict", extra=EXTRA)))
+    assign = (
+        ctx.device.type == "cuda"
+        and ctx.variant.ref == "any2full-l@1"
+        and ctx.user_weights is None
+        and ctx.user_state is None
+    )
+    with torch.device("meta") if assign else nullcontext():
+        net = Any2FullNet(ctx.params.arch)
+    state = net.checkpoint_keys(ctx.state_dict(key="state_dict", extra=EXTRA))
+    if assign:
+        # The sparse-depth pooling matrices are deterministic, nonpersistent buffers.
+        with torch.device("cpu"):
+            for grid in GRIDS[1:]:
+                setattr(net.embed, f"pool{grid}", _pool_matrix(grid))
+        load_strict(net, state, f"{ctx.variant.ref} checkpoint", assign=True)
+    else:
+        net.load_state_dict(state)
     return net.eval()
 
 
@@ -125,6 +127,9 @@ class Portable(Runner):
             for m in (net.pretrained, net.branches, net.prompt_norm, net.fusion, net.scale):
                 m.half()
             pure_half(net.depth_head, fp32=[net.depth_head.scratch.output_conv2[2]])
+        elif mlx_wrap.twin_dtype() == "float16":  # the twin of a float16 MLX replay: the same parts stay float32
+            keep_float32(net.embed)
+            keep_float32(net.depth_head.scratch.output_conv2[2])
         self.net = net
 
     def _run(self, image: torch.Tensor, prompt: torch.Tensor) -> torch.Tensor:
@@ -247,16 +252,21 @@ class Kernels(Runner):
                 t = vit._block(i, t)  # noqa: SLF001 - the shared fused block
                 if i in layers:
                     feats.append(vit.vit.norm(t[:, 1:]))
-            p, has = self.embed(dn, pres[0].float())
+            del t, x
+            pres.reverse()  # consume each saved pre-block tensor at its last use
+            p, has = self.embed(dn, pres[-1].float())
+            del dn
             p = p.half()
             mask: torch.Tensor | None = has[:, None, None]
-            for j, pre in enumerate(pres):
-                p = self._branch(j, vit.blocks[layers[j + 1]].norm1(pre), p, mask)
+            for j, layer in enumerate(layers[1:]):
+                p = self._branch(j, vit.blocks[layer].norm1(pres.pop()), p, mask)
                 q = self.prompt_norm(p[:, 1:])
                 f = self._mlp(self.fusion[j], torch.cat([feats[j + 1], q], -1))
                 s = self._mlp(self.scale[j], q)
                 feats[j + 1] = f.addcmul_(s, feats[j + 1]).add_(feats[j + 1])
+                del q, f, s
                 mask = None
+            del p
             pred = self.head(feats, size[0] // PATCH, size[1] // PATCH)[:, None]
         return finish(pred, disp, image.shape[-2:])
 
@@ -268,6 +278,8 @@ class Kernels(Runner):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
+}
+GRAPH_RUNNERS = {  # `FASTFORKS_MLX_GRAPH=1`: the exported-graph translation the hand port replaced
     "portable_mlx": mlx_wrap.port(Portable),
     "kernels_mlx": mlx_wrap.port(Portable),
 }

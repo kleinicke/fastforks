@@ -19,30 +19,39 @@ the shape. They try capturing directly and retry with a checked warm-up if the d
 Every warm-up and capture runs on one shared stream per device (`capture_stream`, under `CAPTURE_LOCK`), and
 kernels that overlap work on side streams take them from `side_stream`: cuBLAS keeps a 32 MB workspace per stream
 for the life of the process, so a new stream per capture or per loaded model grew the memory by 32 MB each time.
+Linux native capture and opt-in eager side slot 0 use separate nonblocking driver streams per CUDA context to
+avoid initializing PyTorch's whole stream pool. Other side work and unavailable driver streams use the Torch pool.
 """
 
 from __future__ import annotations
 
 import contextlib
 import contextvars
+import ctypes
 import functools
 import gc
 import inspect
 import logging
+import os
+import sys
 import threading
 import traceback
 import warnings
 import weakref
 from collections import OrderedDict
-from typing import TYPE_CHECKING, Any, Generic, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
-import torch
-
-from fastforks._core.kernels import checked
+from fastforks._core.kernels import _check, _libcuda, checked, trim_cuda_graph_pool
+from fastforks._core.lazy import lazy
 from fastforks._core.upload import capture_uploads
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Hashable
+
+    import torch
+else:
+    torch = lazy("torch")
+
 
 log = logging.getLogger("fastforks")
 _FAILED = 256  # fixed: shapes remembered as not capturable
@@ -51,25 +60,48 @@ _LARGER = 2  # fixed: a new shape this many times larger than every held graph's
 # serialises the warm-ups + captures on the shared capture stream (reentrant: a captured forward may hold it again)
 CAPTURE_LOCK = threading.RLock()
 _REQUEST: contextvars.ContextVar[object | None] = contextvars.ContextVar("cuda_graph_request", default=None)
+_GRAPH_ADMISSION: contextvars.ContextVar[bool | None] = contextvars.ContextVar("cuda_graph_admission", default=None)
+_NATIVE_CAPTURE: dict[tuple[int, int, int], torch.cuda.Stream | None] = {}  # PID, device, driver context ID
+_NATIVE_SIDE: dict[tuple[int, int, int], torch.cuda.Stream | None] = {}
+_NON_BLOCKING = 1  # CU_STREAM_NON_BLOCKING
 
 
 @contextlib.contextmanager
-def graph_request() -> Generator[None]:
-    """Group the graph-cache calls made by a single inference request."""
-    if _REQUEST.get() is not None:
-        yield
-        return
-    token = _REQUEST.set(object())
+def graph_request(*, allow_replay: bool | None = None) -> Generator[None]:
+    """Group one inference request. An explicit denial remains in force inside nested requests."""
+    request = _REQUEST.set(object()) if _REQUEST.get() is None else None
+    admission = (
+        _GRAPH_ADMISSION.set(allow_replay) if allow_replay is not None and _GRAPH_ADMISSION.get() is not False else None
+    )
     try:
         yield
     finally:
-        _REQUEST.reset(token)
+        if admission is not None:
+            _GRAPH_ADMISSION.reset(admission)
+        if request is not None:
+            _REQUEST.reset(request)
 
 
-class _Graph(torch.cuda.CUDAGraph):
-    """A CUDA graph that holds the pinned host buffers its captured uploads copy from (`capture_uploads`)."""
+def graph_replay_allowed() -> bool:
+    """Allow Linux CUDA graphs only inside an admitted inference request."""
+    admission = _GRAPH_ADMISSION.get()
+    return sys.platform != "linux" if admission is None else admission
 
-    uploads: list[torch.Tensor]
+
+if TYPE_CHECKING:
+
+    class _Graph(torch.cuda.CUDAGraph):
+        uploads: list[torch.Tensor]
+
+
+@functools.cache
+def _graph_class() -> type[_Graph]:
+    class _Graph(torch.cuda.CUDAGraph):
+        """A CUDA graph that keeps borrowed tensors alive while its replays use their addresses."""
+
+        uploads: list[torch.Tensor]
+
+    return cast("Any", _Graph)  # defined at first use: importing this module does not import torch
 
 
 @functools.cache
@@ -82,14 +114,91 @@ def _index(device: torch.device | str) -> int:
     return torch.cuda.current_device() if index is None else index
 
 
+def _current_context(lib: ctypes.CDLL) -> ctypes.c_void_p:
+    context = ctypes.c_void_p()
+    _check(lib.cuCtxGetCurrent(ctypes.byref(context)), "cuCtxGetCurrent")
+    return context
+
+
+def _new_native_stream(lib: ctypes.CDLL, index: int, context: ctypes.c_void_p) -> torch.cuda.Stream:
+    active, requested = ctypes.c_int(), ctypes.c_int()
+    _check(lib.cuCtxGetDevice(ctypes.byref(active)), "cuCtxGetDevice")
+    _check(lib.cuDeviceGet(ctypes.byref(requested), index), "cuDeviceGet")
+    if active.value != requested.value:
+        msg = "The current CUDA context is on a different device"
+        raise RuntimeError(msg)
+    handle = ctypes.c_void_p()
+    _check(lib.cuStreamCreate(ctypes.byref(handle), _NON_BLOCKING), "cuStreamCreate")
+    if handle.value is None:
+        msg = "cuStreamCreate returned no stream"
+        raise RuntimeError(msg)
+    try:
+        stream = torch.cuda.ExternalStream(handle.value, device=index)
+        current = _current_context(lib)
+    except BaseException:
+        # No work was submitted. If a different context is current, its driver must not destroy the handle.
+        with contextlib.suppress(AttributeError, OSError, RuntimeError):
+            if handle.value and _current_context(lib).value == context.value:
+                _check(lib.cuStreamDestroy_v2(handle), "cuStreamDestroy_v2")
+        raise
+    if current.value != context.value:
+        msg = "The CUDA context changed while wrapping its stream"
+        raise RuntimeError(msg)
+    return stream
+
+
+def _native_or_pooled(index: int, slot: int) -> torch.cuda.Stream:
+    if sys.platform != "linux" or torch.cuda.get_allocator_backend() != "native":
+        return _stream(index, slot)
+    cached = _NATIVE_CAPTURE if slot == -1 else _NATIVE_SIDE
+    key = None
+    with CAPTURE_LOCK, torch.cuda.device(index):
+        try:
+            lib = _libcuda()
+            context = _current_context(lib)
+            if context.value is None:
+                # A standalone caller can ask for the stream before PyTorch has materialized its CUDA context.
+                torch.empty(1, device=torch.device("cuda", index))
+                context = _current_context(lib)
+            if context.value is None:
+                return _stream(index, slot)
+            identity = ctypes.c_uint64()
+            _check(lib.cuCtxGetId(context, ctypes.byref(identity)), "cuCtxGetId")
+            key = (os.getpid(), index, identity.value)
+            if key not in cached:
+                # ExternalStream does not own the handle. CUDA owns it through context teardown, so it survives
+                # every graph, allocator event and cuBLAS workspace that may still refer to it.
+                cached[key] = _new_native_stream(lib, index, context)
+            stream = cached[key]
+            if stream is not None:
+                return stream
+        except (AttributeError, OSError, RuntimeError) as e:
+            if key is not None:
+                cached[key] = None
+            log.debug("Using a pooled CUDA stream for slot %s: %s", slot, e)
+        return _stream(index, slot)
+
+
 def capture_stream(device: torch.device | str) -> torch.cuda.Stream:
     """The stream of every graph warm-up and capture on `device` (hold `CAPTURE_LOCK` while using it)."""
-    return _stream(_index(device), -1)
+    return _native_or_pooled(_index(device), -1)
 
 
-def side_stream(device: torch.device | str, i: int = 0) -> torch.cuda.Stream:
-    """Side stream `i` of `device`, shared by every model that overlaps work (callers order it both ways)."""
-    return _stream(_index(device), i)
+def side_stream(device: torch.device | str, i: int = 0, *, driver_owned: bool = False) -> torch.cuda.Stream:
+    """Shared side stream `i` of `device`; callers order it both ways.
+
+    `driver_owned` opts slot 0 into a Linux native CUDA stream when available.
+    """
+    index = _index(device)
+    return _native_or_pooled(index, i) if driver_owned and i == 0 else _stream(index, i)
+
+
+def empty_graph_cache(device: torch.device, *, released: bool) -> None:
+    """Empty the allocator cache and trim unused driver graph memory after releasing a graph."""
+    torch.cuda.empty_cache()
+    if released and torch.cuda.get_allocator_backend() == "cudaMallocAsync":
+        # CUDA keeps memory nodes in a separate device pool, even after the graphs are destroyed.
+        trim_cuda_graph_pool(_index(device))
 
 
 def _weak(forward: Callable[..., Any]) -> Callable[..., Any]:
@@ -108,7 +217,7 @@ def _weak(forward: Callable[..., Any]) -> Callable[..., Any]:
     return call
 
 
-def free_captured(e: BaseException) -> None:
+def free_captured(e: BaseException, *, collect: bool = True) -> None:
     """Free, while the capture is still open, what a forward that raised during capture allocated.
 
     The tensors live on in the frames of the exception's traceback, the cuBLAS workspace in the handle pool. Freed after
@@ -123,7 +232,8 @@ def free_captured(e: BaseException) -> None:
         seen.add(id(err))
         traceback.clear_frames(err.__traceback__)  # skips the frames still running (this one and its callers)
         err = err.__cause__ or err.__context__
-    gc.collect()  # tensors in reference cycles of the cleared frames
+    if collect:
+        gc.collect()  # tensors in reference cycles of the cleared frames
     torch._C._cuda_clearCublasWorkspaces()  # noqa: SLF001 - no public API; a workspace allocated during the capture
 
 
@@ -151,19 +261,20 @@ class GraphCache:
         seen: int = 64,
         capture_after: int = 1,
         share_inputs: tuple[int, ...] = (),
-        capture_warmup: bool = True,
+        capture_warmup: bool | Callable[..., bool] = True,
     ) -> None:
         """Capture after `capture_after` eager calls and retain at most `graphs` graphs.
 
         Input positions in `share_inputs` reuse matching static buffers across keys. All warm-ups, replays and
         output copies on this cache are ordered, including when successive calls use different CUDA streams.
         Disable `capture_warmup` only if the preceding eager calls prepare the runner for capture and replay does
-        not depend on checks of the capture input. The async allocator always uses a warm-up.
+        not depend on checks of the capture input. A predicate can request the warm-up for an unprepared input.
+        The async allocator always uses a warm-up.
         """
         self._share_inputs = share_inputs
         self._forward = _weak(forward)
         self._capture_after = max(1, capture_after)  # one-off shapes never capture
-        self._capture_warmup = capture_warmup
+        self._capture_warmup = _weak(capture_warmup) if callable(capture_warmup) else capture_warmup
         self._max, self._stale, self._seen_max = graphs, stale, seen
         # key -> (graph, static inputs, static output)
         self.graphs: dict[Hashable, tuple[torch.cuda.CUDAGraph, tuple[torch.Tensor, ...], Any]] = {}
@@ -172,11 +283,11 @@ class GraphCache:
         self._failed: OrderedDict[Hashable, None] = OrderedDict()
         self._calls = 0
         self._pool: Any = None
-        self._captured = False  # a graph pool was made since the last `release` (its memory needs an empty_cache)
+        self._pool_device: torch.device | None = None
         self._stream: torch.cuda.Stream | None = None
         self._lock = threading.Lock()
 
-    def run(
+    def run(  # noqa: C901 - admission and the replay/cache lifecycle are ordered together
         self,
         key: Hashable,
         *inputs: torch.Tensor,
@@ -188,7 +299,12 @@ class GraphCache:
         `post(static output)` replaces the copy when it returns new tensors anyway (e.g. a dtype conversion).
         `before_replay(static inputs)` can reset persistent state after the preceding replay is ordered.
         """
-        failed = captured = released = False
+        if not graph_replay_allowed():
+            if sys.platform == "linux" and self.graphs:
+                self._release_for_large_input(key, inputs[0])
+            return None
+        failed = captured = False
+        released: torch.device | None = None
         result = None
         with self._lock:
             cur = torch.cuda.current_stream(inputs[0].device)
@@ -198,25 +314,32 @@ class GraphCache:
             self._calls += 1
             entry = self.graphs.get(key)
             if entry is None and self.graphs and self._much_larger(inputs[0]):
-                released = self._free_graphs()  # a GPU-bound shape: the small shapes' pools only cost memory next to it
+                released = self._pool_device
+                self._free_graphs()  # a GPU-bound shape: the small shapes' pools only cost memory next to it
             if entry is None and key not in self._failed:
+                had_graphs = bool(self.graphs)
                 entry, failed = self._add(key, inputs)
                 captured = entry is not None
+                if failed and had_graphs and not self.graphs:
+                    released, self._pool_device = self._pool_device, None
             if entry is not None:
                 self._used[key] = self._calls
                 graph, static, out = entry
-                for s, x in zip(static, inputs, strict=True):
-                    if s is not x:
-                        s.copy_(x)
+                for static_input, input_tensor in zip(static, inputs, strict=True):
+                    if static_input is not input_tensor:
+                        static_input.copy_(input_tensor)
+                    del static_input
                 if before_replay is not None:
                     before_replay(static)
                 graph.replay()
                 result = _copy(out) if post is None else post(out)
-        if failed or captured or released:
+                # Give release() sole ownership of the cached tensors before it can take the lock.
+                del entry, graph, static, out
+        if failed or captured or released is not None:
             # outside the lock: the partial pool of a failed capture, or the blocks the eager calls and the capture
             # warm-up cached (the warm-up's on the capture stream, which the caller's stream never reuses): replays
             # allocate nothing, so these blocks only doubled the reserved memory (igev++ 1454 -> 720 MiB)
-            torch.cuda.empty_cache()
+            empty_graph_cache(released or inputs[0].device, released=released is not None)
         return result
 
     def static_inputs(self, key: Hashable) -> tuple[torch.Tensor, ...] | None:
@@ -225,11 +348,13 @@ class GraphCache:
         A forward that writes a recurrent state into its own static inputs (in place, at the end) lets the caller pass
         these back on the next call: copying a tensor onto itself launches nothing, so the state never moves.
         """
-        entry = self.graphs.get(key)
+        entry = self.graphs.get(key) if graph_replay_allowed() else None
         return None if entry is None else entry[1]
 
     def defer_first_request(self, key: Hashable) -> bool:
         """Record a first-request eager call before the caller prepares graph-only inputs."""
+        if not graph_replay_allowed():
+            return True
         request = _REQUEST.get()
         if request is None:
             return False
@@ -284,11 +409,13 @@ class GraphCache:
 
     def _capture(self, inputs: tuple[torch.Tensor, ...]) -> tuple[torch.cuda.CUDAGraph, tuple[torch.Tensor, ...], Any]:
         # With cudaMallocAsync, freeing live allocations after an invalidated capture can abort the process.
-        if not self._capture_warmup and torch.cuda.get_allocator_backend() == "native":
-            try:
-                return self._capture_once(inputs, warmup=False)
-            except Exception as e:  # noqa: BLE001 - a library may still need a forward on the capture stream
-                log.debug("Retrying CUDA graph capture with a warm-up: %s: %s", type(e).__name__, e)
+        if torch.cuda.get_allocator_backend() == "native":
+            warmup = self._capture_warmup
+            if not (warmup(*inputs) if callable(warmup) else warmup):
+                try:
+                    return self._capture_once(inputs, warmup=False)
+                except Exception as e:  # noqa: BLE001 - a library may still need a forward on the capture stream
+                    log.debug("Retrying CUDA graph capture with a warm-up: %s: %s", type(e).__name__, e)
         return self._capture_once(inputs, warmup=True)
 
     def _capture_once(
@@ -298,7 +425,7 @@ class GraphCache:
         static = tuple(self._static_input(i, x) for i, x in enumerate(inputs))
         cur = torch.cuda.current_stream(device)
         side = capture_stream(device)
-        graph = _Graph()
+        graph = _graph_class()()
         with CAPTURE_LOCK, torch.cuda.stream(side):
             side.wait_stream(cur)
             try:
@@ -319,25 +446,42 @@ class GraphCache:
                 )
                 torch._C._cuda_clearCublasWorkspaces()  # noqa: SLF001 - no public API
             torch.cuda.empty_cache()  # the warm-up's cached blocks: the capture's pool cannot reuse them
+            collect_in_capture = torch.cuda.get_allocator_backend() != "native"
+            collect_after_capture = False
             graph.capture_begin(self._pool, capture_error_mode="thread_local")
             try:
-                with capture_uploads() as graph.uploads:  # replays copy from these host buffers again
+                with capture_uploads() as graph.uploads:  # replays read these externally owned tensors again
                     out = self._forward(*static)
             except BaseException as e:
-                free_captured(e)
+                collect_after_capture = not collect_in_capture
+                free_captured(e, collect=collect_in_capture)
                 raise
             finally:
                 graph.capture_end()
+                if collect_after_capture:
+                    # Native allocations from cycles can be freed once capture has ended. Collecting sooner
+                    # can destroy a different graph, whose driver reset is prohibited while capturing.
+                    gc.collect()
         cur.wait_stream(side)
         self._pool = graph.pool()
-        self._captured = True
+        self._pool_device = device
         return graph, static, out
 
     def _much_larger(self, x: torch.Tensor) -> bool:
         """`x` has at least `_LARGER` x the elements of the first input of every held graph."""
         return all(x.numel() >= _LARGER * static[0].numel() for _, static, _ in self.graphs.values())
 
-    def _free_graphs(self) -> bool:
+    def _release_for_large_input(self, key: Hashable, image: torch.Tensor) -> None:
+        """An unmeasured large request can reclaim earlier approved requests' graph pools."""
+        with self._lock:
+            if not self.graphs or key in self.graphs or not self._much_larger(image):
+                return
+            device = self._pool_device
+            self._free_graphs()
+        if device is not None:
+            empty_graph_cache(device, released=True)
+
+    def _free_graphs(self) -> None:
         """Drop every graph (the caller's `empty_cache` frees their pool, outside the lock); they capture again."""
         if self._stream is not None:
             self._stream.synchronize()  # the last replay + copy-out are done: the buffers may go
@@ -345,7 +489,7 @@ class GraphCache:
         self._used.clear()
         self._seen.clear()
         self._pool = None
-        return True
+        self._pool_device = None
 
     def _evict(self) -> bool:
         """Drop the least recently used graph if it is stale; False: the cache is busy, run eagerly."""
@@ -360,7 +504,7 @@ class GraphCache:
         return True
 
     def release(self) -> None:
-        """Drop every graph and free the pool on the device (`torch.cuda.empty_cache`)."""
+        """Drop every graph and return its unused pool memory to the device."""
         with self._lock:
             if self.graphs and self._stream is not None:
                 self._stream.synchronize()
@@ -368,12 +512,12 @@ class GraphCache:
             self._used.clear()
             self._seen.clear()
             self._pool = None
-            captured, self._captured = self._captured, False
+            device, self._pool_device = self._pool_device, None
         # a dropped graph pool is only freed by the next empty_cache; without a capture since the last release there is
         # none, and an empty_cache would only make the next eager call allocate again (PP-OCRv5 mobile 1080 x 1920,
         # releasing its recogniser graphs on every large page: 176 -> 163 ms, paired in one process)
-        if captured:
-            torch.cuda.empty_cache()
+        if device is not None:
+            empty_graph_cache(device, released=True)
 
 
 _Output = TypeVar("_Output")
@@ -398,7 +542,7 @@ class SmallShapeGraphs(Generic[_Output]):
         capture_after: int = 1,
         size: Callable[..., int] | None = None,
         one_shape: bool = False,
-        capture_warmup: bool = True,
+        capture_warmup: bool | Callable[..., bool] = True,
     ) -> None:
         """`forward(*tensors) -> Tensor`; at most `graphs` shapes keep a graph (see `GraphCache`).
 
@@ -406,7 +550,8 @@ class SmallShapeGraphs(Generic[_Output]):
         that resizes its input inside: the network size).
         `one_shape` captures only consecutive requests of one signature and releases it before running another.
         Use it when the forward replaces size-dependent buffers a graph may read or to limit overlapping allocations.
-        `capture_warmup` controls whether the native allocator runs a separate forward before the first capture attempt.
+        `capture_warmup` controls whether the native allocator runs a separate forward before the first capture
+        attempt. A predicate receives the input tensors at capture time.
         """
         self.forward = _weak(forward)
         self.pixels = pixels
@@ -427,6 +572,9 @@ class SmallShapeGraphs(Generic[_Output]):
         cache = self.cache
         if cache is None or not x.is_cuda:
             return self.forward(*inputs)
+        allowed = graph_replay_allowed()
+        if not allowed and not cache.graphs:
+            return self.forward(*inputs)
         small = (self.size(*inputs) if self.size else x.shape[0] * x.shape[-2] * x.shape[-1]) <= self.pixels
         key = None
         if small:
@@ -437,7 +585,7 @@ class SmallShapeGraphs(Generic[_Output]):
         if self.one_shape and self._last_key != key:
             if self._last_key is not None:
                 cache.release()
-            self._last_key = key
+            self._last_key = key if allowed else None
         elif key is None and cache.graphs:
             # A large eager forward can reuse memory freed from a held small graph.
             cache.release()
@@ -453,15 +601,37 @@ class SmallShapeGraphs(Generic[_Output]):
             self.cache.release()
 
 
-class CapturedModule(torch.nn.Module):
-    """A dense inference submodule with a bounded per-shape CUDA graph cache."""
+@functools.cache
+def _captured_module() -> type[CapturedModule]:
+    class CapturedModule(torch.nn.Module):
+        """A dense inference submodule with a bounded per-shape CUDA graph cache."""
 
-    def __init__(self, network: torch.nn.Module, *, pixels: int) -> None:
-        """Keep the underlying module registered so its parameters remain visible."""
-        super().__init__()
-        self.network = network
-        self.graphs = SmallShapeGraphs(network, pixels=pixels)
+        def __init__(self, network: torch.nn.Module, *, pixels: int) -> None:
+            """Keep the underlying module registered so its parameters remain visible."""
+            super().__init__()
+            self.network = network
+            self.graphs = SmallShapeGraphs(network, pixels=pixels)
 
-    def forward(self, *inputs: torch.Tensor) -> Any:  # noqa: ANN401 - preserve tensor or tuple module outputs
-        """Replay the complete dense output for a recurring shape."""
-        return self.graphs(*inputs)
+        def forward(self, *inputs: torch.Tensor) -> Any:  # noqa: ANN401 - preserve tensor or tuple module outputs
+            """Replay the complete dense output for a recurring shape."""
+            return self.graphs(*inputs)
+
+    return cast("Any", CapturedModule)
+
+
+if TYPE_CHECKING:
+
+    class CapturedModule(torch.nn.Module):  # noqa: D101 - the class `_captured_module` makes
+        network: torch.nn.Module
+        graphs: SmallShapeGraphs[Any]
+
+        def __init__(self, network: torch.nn.Module, *, pixels: int) -> None: ...  # noqa: D107
+
+else:
+
+    def __getattr__(name: str) -> object:
+        """`CapturedModule` (it subclasses `torch.nn.Module`: made at its first use)."""
+        if name == "CapturedModule":
+            return _captured_module()
+        msg = f"module {__name__!r} has no attribute {name!r}"
+        raise AttributeError(msg)

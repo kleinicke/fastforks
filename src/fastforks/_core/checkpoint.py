@@ -12,21 +12,27 @@ from __future__ import annotations
 
 import builtins
 import contextlib
+import ctypes
+import functools
 import io
 import json
+import mmap
+import os
 import pickle
 import re
+import sys
 import threading
 import types
 import zipfile
 from collections import OrderedDict, defaultdict
 from collections.abc import Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
-import torch
 
 from fastforks._core.errors import CheckpointMismatchError, WeightsError
+from fastforks._core.lazy import lazy
 
 try:  # numpy's array pickle (numpy 2 moved the module; pickles name either)
     from numpy._core.multiarray import _reconstruct
@@ -36,8 +42,13 @@ except ImportError:  # numpy 1
     from numpy.core.multiarray import scalar as _scalar
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-    from pathlib import Path
+    from collections.abc import Callable, Sequence
+    from typing import BinaryIO
+
+    import torch
+else:
+    torch = lazy("torch")
+
 
 __all__ = [
     "NUMPY_ARRAYS",
@@ -46,6 +57,7 @@ __all__ = [
     "SafetensorsReader",
     "empty_bytes",
     "latin1_encode",
+    "load_mapped_safetensors",
     "load_state_dict",
     "load_strict",
     "mismatch_details",
@@ -56,26 +68,37 @@ __all__ = [
 ]
 
 _STORAGES = ("Float", "Double", "Half", "BFloat16", "Long", "Int", "Short", "Char", "Byte", "Bool")
-_BASE: dict[tuple[str, str], object] = {
-    ("collections", "OrderedDict"): OrderedDict,
-    ("torch._utils", "_rebuild_tensor_v2"): torch._utils._rebuild_tensor_v2,  # noqa: SLF001 - torch's own tensor pickle
-    **{("torch", f"{s}Storage"): getattr(torch, f"{s}Storage") for s in _STORAGES},
-    **{
-        (m, n): getattr(builtins, n)
-        for m in ("builtins", "__builtin__")
-        for n in ("list", "dict", "set", "tuple", "int")
-    },
-    ("__builtin__", "long"): int,  # python 2 pickles
-}
-# storage class -> element dtype (without `Storage.dtype`, which warns that TypedStorage is deprecated)
-_STORAGE_DTYPES: dict[object, torch.dtype] = {
-    getattr(torch, f"{s}Storage"): getattr(torch, d)
-    for s, d in zip(
-        _STORAGES,
-        ("float32", "float64", "float16", "bfloat16", "int64", "int32", "int16", "int8", "uint8", "bool"),
-        strict=True,
-    )
-}
+
+
+@functools.cache
+def _base() -> dict[tuple[str, str], object]:
+    """The globals every torch checkpoint may reference (built at first use: importing this module skips torch)."""
+    return {
+        ("collections", "OrderedDict"): OrderedDict,
+        ("torch._utils", "_rebuild_tensor_v2"): torch._utils._rebuild_tensor_v2,  # noqa: SLF001 - torch's own tensor pickle
+        **{("torch", f"{s}Storage"): getattr(torch, f"{s}Storage") for s in _STORAGES},
+        **{
+            (m, n): getattr(builtins, n)
+            for m in ("builtins", "__builtin__")
+            for n in ("list", "dict", "set", "tuple", "int")
+        },
+        ("__builtin__", "long"): int,  # python 2 pickles
+    }
+
+
+@functools.cache
+def _storage_dtypes() -> dict[object, torch.dtype]:
+    """Storage class -> element dtype (without `Storage.dtype`, which warns that TypedStorage is deprecated)."""
+    return {
+        getattr(torch, f"{s}Storage"): getattr(torch, d)
+        for s, d in zip(
+            _STORAGES,
+            ("float32", "float64", "float16", "bfloat16", "int64", "int32", "int16", "int8", "uint8", "bool"),
+            strict=True,
+        )
+    }
+
+
 # torch's legacy (pre-1.6) format starts with this pickled magic number; other non-zip files are plain pickles
 _LEGACY_MAGIC = b"\x80\x02\x8a\x0a\x6c\xfc\x9c\x46\xf9\x20\x6a\xa8\x50\x19"
 # numeric numpy arrays (an object array would need further globals, which stay refused)
@@ -200,10 +223,10 @@ def restricted_load(path: Path, extra: Mapping[tuple[str, str], object] | None =
                 msg = f"{path.name}: not a torch checkpoint (a plain pickle); reading it needs its allowed globals"
                 raise WeightsError(msg)
             with path.open("rb") as f:
-                return _module({**_BASE, **extra}, path).load(f)
+                return _module({**_base(), **extra}, path).load(f)
         if not extra:  # torch's own `weights_only` unpickler is the stricter one; ours is only for the extra globals
             return torch.load(path, map_location="cpu", mmap=not legacy, weights_only=True)
-        table = {**_BASE, **extra}
+        table = {**_base(), **extra}
         return torch.load(
             path, map_location="cpu", mmap=not legacy, weights_only=False, pickle_module=_module(table, path)
         )
@@ -222,19 +245,21 @@ def _is_safetensors(path: Path) -> bool:
     return brace == b"{" and int.from_bytes(size, "little") < path.stat().st_size
 
 
+# safetensors dtype -> torch dtype name
 _SAFETENSORS_DTYPES = {
-    "F64": torch.float64,
-    "F32": torch.float32,
-    "F16": torch.float16,
-    "BF16": torch.bfloat16,
-    "I64": torch.int64,
-    "I32": torch.int32,
-    "I16": torch.int16,
-    "I8": torch.int8,
-    "U8": torch.uint8,
-    "BOOL": torch.bool,
+    "F64": "float64",
+    "F32": "float32",
+    "F16": "float16",
+    "BF16": "bfloat16",
+    "I64": "int64",
+    "I32": "int32",
+    "I16": "int16",
+    "I8": "int8",
+    "U8": "uint8",
+    "BOOL": "bool",
 }
 _READ_CHUNK = 1 << 30  # fixed: below Windows' 2 GiB limit of one read() call
+_SAFETENSORS_MMAP_MIN_BYTES = 1 << 20  # fixed: small tensors keep the shared mapping
 
 
 def _safetensors_header(f: io.RawIOBase, path: Path) -> tuple[int, dict[str, tuple[torch.dtype, torch.Size, int, int]]]:
@@ -252,8 +277,92 @@ def _safetensors_header(f: io.RawIOBase, path: Path) -> tuple[int, dict[str, tup
         if e["dtype"] not in _SAFETENSORS_DTYPES or not 0 <= start <= end <= size - 8 - n:
             msg = f"{path.name}: tensor {k!r} has dtype {e['dtype']} or offsets {start}..{end} out of range"
             raise WeightsError(msg)
-        entries[k] = (_SAFETENSORS_DTYPES[e["dtype"]], torch.Size(e["shape"]), start, end)
+        entries[k] = (getattr(torch, _SAFETENSORS_DTYPES[e["dtype"]]), torch.Size(e["shape"]), start, end)
     return 8 + n, entries
+
+
+def _checkpoint_is_cached(source: io.RawIOBase) -> bool:
+    """Whether samples across a Linux file are resident without faulting any pages in."""
+    if sys.platform != "linux":
+        return False
+    try:
+        stat = os.fstat(source.fileno())
+        # mincore can report fake residency for another owner's file.
+        if not stat.st_size or stat.st_uid != os.geteuid():
+            return False
+        page = mmap.PAGESIZE
+        pages = (stat.st_size + page - 1) // page
+        width = min(64, pages)
+        windows = min(32, (pages + width - 1) // width)
+        marks = (ctypes.c_ubyte * width)()
+        mincore = ctypes.CDLL(None).mincore
+        mincore.argtypes = (ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p)
+        mincore.restype = ctypes.c_int
+        with mmap.mmap(source.fileno(), stat.st_size, access=mmap.ACCESS_COPY) as sample:
+            address = ctypes.addressof(ctypes.c_ubyte.from_buffer(sample))
+            for window in range(windows):
+                offset = (pages - width) * window // max(1, windows - 1)
+                if mincore(address + offset * page, width * page, marks) or not all(bit & 1 for bit in marks):
+                    return False
+    except (AttributeError, OSError, OverflowError, ValueError):
+        return False
+    return True
+
+
+def _prefetch_checkpoint(source: io.RawIOBase) -> bool:
+    """Populate the Linux page cache sequentially without a userspace copy of the checkpoint."""
+    if sys.platform != "linux":
+        return False
+    try:
+        fd = source.fileno()
+        size = os.fstat(fd).st_size
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_SEQUENTIAL)
+        with Path(os.devnull).open("wb", buffering=0) as sink:
+            offset = 0
+            while offset < size:
+                count = os.sendfile(sink.fileno(), fd, offset, min(16 << 20, size - offset))
+                if count == 0:
+                    return False
+                offset += count
+    except (AttributeError, OSError, OverflowError):
+        return False
+    return True
+
+
+def load_mapped_safetensors(
+    path: Path, *, rename: Callable[[str], str | None] | None = None, prefetch_if_cold: bool = False
+) -> dict[str, torch.Tensor]:
+    """Read large tensors through independent file mappings so each can release its source pages.
+
+    Small tensors share the regular safetensors mapping. `rename` can return None for a known unused key.
+    Use the regular reader if sampled file pages are cold. Callers with verified cold read-ahead can set
+    `prefetch_if_cold` to populate the page cache first and use the regular reader if that read cannot complete.
+    """
+    from safetensors import safe_open  # noqa: PLC0415 - optional checkpoint reader
+
+    state = {}
+    with contextlib.ExitStack() as stack:
+        source = stack.enter_context(path.open("rb", buffering=0))
+        if not _checkpoint_is_cached(source) and not (prefetch_if_cold and _prefetch_checkpoint(source)):
+            state = load_state_dict(path, strip="")
+            return (
+                state
+                if rename is None
+                else {name: value for key, value in state.items() if (name := rename(key)) is not None}
+            )
+        mapped = stack.enter_context(safe_open(path, framework="pt", device="cpu"))
+        # safe_open validates the complete file layout before the large tensor views are constructed.
+        base, entries = _safetensors_header(source, path)
+        for key, (dtype, shape, start, end) in entries.items():
+            name = key if rename is None else rename(key)
+            if name is None:
+                continue
+            if end - start < _SAFETENSORS_MMAP_MIN_BYTES:
+                state[name] = mapped.get_tensor(key)
+            else:
+                region = np.memmap(source, dtype=np.uint8, mode="c", offset=base + start, shape=(end - start,))
+                state[name] = torch.from_numpy(region).view(dtype).reshape(shape)
+    return state
 
 
 class SafetensorsReader:
@@ -432,6 +541,7 @@ def _is_torchscript(path: Path) -> bool:
 _SCRIPT_LISTS = frozenset(
     ("build_intlist", "build_tensorlist", "build_doublelist", "build_boollist", "build_genlist", "restore_type_tag")
 )
+_SCRIPT_WINDOW_BYTES = 1 << 20  # keep small storages on the whole-file mapping
 
 
 def _script_value(value: object, *_type: object) -> object:
@@ -448,10 +558,33 @@ class _ScriptObject:
 class _ScriptUnpickler(pickle.Unpickler):
     """`data.pkl` of a TorchScript archive: module classes -> `_ScriptObject`, tensors from the mapped file."""
 
-    def __init__(self, raw: bytes, path: Path, root: str, infos: dict[str, zipfile.ZipInfo]) -> None:
+    def __init__(
+        self,
+        raw: bytes,
+        source: BinaryIO,
+        root: str,
+        infos: dict[str, zipfile.ZipInfo],
+        *,
+        split_large_storages: bool,
+    ) -> None:
         super().__init__(io.BytesIO(raw))
-        self.path, self.root, self.infos = path, root, infos
-        self.mm = np.memmap(path, dtype=np.uint8, mode="c")
+        self.source, self.name = source, Path(source.name).name
+        self.root, self.infos = root, infos
+        self.mm = np.memmap(source, dtype=np.uint8, mode="c")
+        self.split_large_storages = split_large_storages
+        self.windows: dict[int, np.memmap] = {}
+
+    def _storage_bytes(self, info: zipfile.ZipInfo, start: int, nbytes: int) -> np.ndarray:
+        if not self.split_large_storages or info.file_size < _SCRIPT_WINDOW_BYTES or nbytes < 0:
+            return self.mm[start : start + nbytes]
+        key = info.header_offset
+        # A repeated storage record must keep sharing its original mapped bytes.
+        window = self.windows.get(key)
+        if window is None:
+            window = self.windows[key] = np.memmap(
+                self.source, dtype=np.uint8, mode="c", offset=start, shape=(info.file_size,)
+            )
+        return window[:nbytes]
 
     def find_class(self, module: str, name: str) -> Any:  # noqa: ANN401 - pickle protocol
         if module.startswith("__torch__."):
@@ -459,27 +592,28 @@ class _ScriptUnpickler(pickle.Unpickler):
         if module == "torch.jit._pickle" and name in _SCRIPT_LISTS:  # typed-list wrappers: keep the value as is
             return _script_value
         try:
-            return _BASE[module, name]
+            return _base()[module, name]
         except KeyError:
-            msg = f"{self.path.name}: the archive references {module}.{name}, which is not on the allow-list"
+            msg = f"{self.name}: the archive references {module}.{name}, which is not on the allow-list"
             raise WeightsError(msg) from None
 
     def persistent_load(self, pid: Any) -> Any:  # noqa: ANN401 - pickle protocol
         if not (isinstance(pid, tuple) and len(pid) == 5 and pid[0] == "storage"):  # noqa: PLR2004 - torch's id
-            msg = f"{self.path.name}: unexpected persistent id {pid!r}"
+            msg = f"{self.name}: unexpected persistent id {pid!r}"
             raise WeightsError(msg)
         _, kind, key, _, numel = pid
-        dtype = _STORAGE_DTYPES.get(kind)
+        dtype = _storage_dtypes().get(kind)
         if dtype is None:
-            msg = f"{self.path.name}: tensor data {key!r} has an unsupported storage type {kind!r}"
+            msg = f"{self.name}: tensor data {key!r} has an unsupported storage type {kind!r}"
             raise WeightsError(msg)
         info = self.infos.get(f"{self.root}data/{key}")
-        if info is None or info.compress_type != zipfile.ZIP_STORED or int(numel) * dtype.itemsize > info.file_size:
-            msg = f"{self.path.name}: tensor data {key!r} is missing, compressed or too short"
+        nbytes = int(numel) * dtype.itemsize
+        if info is None or info.compress_type != zipfile.ZIP_STORED or nbytes > info.file_size:
+            msg = f"{self.name}: tensor data {key!r} is missing, compressed or too short"
             raise WeightsError(msg)
         header = self.mm[info.header_offset : info.header_offset + 30]  # zip local header: name / extra lengths
         start = info.header_offset + 30 + int(header[26:28].view("<u2")[0]) + int(header[28:30].view("<u2")[0])
-        data = torch.from_numpy(self.mm[start : start + int(numel) * dtype.itemsize])
+        data = torch.from_numpy(self._storage_bytes(info, start, nbytes))
         return torch.TypedStorage(wrap_storage=data.untyped_storage(), dtype=dtype, _internal=True)
 
 
@@ -492,17 +626,20 @@ def _script_tensors(o: object, prefix: str, out: dict[str, torch.Tensor]) -> dic
     return out
 
 
-def torchscript_state_dict(path: Path) -> dict[str, torch.Tensor]:
+def torchscript_state_dict(path: Path, *, split_large_storages: bool = False) -> dict[str, torch.Tensor]:
     """Every tensor attribute of a TorchScript archive, named as `torch.jit.load(path).state_dict()` names them.
 
     The archive's TorchScript code is never loaded or run: `data.pkl` is read with a restricted unpickler, every
     `__torch__.*` class becomes an inert attribute holder, and tensors are views of the memory-mapped file
     (copy-on-write: writes stay private). Only uncompressed, little-endian archives (as torch writes them) are read.
 
+    With `split_large_storages`, each large storage has its own mapping. Its pages leave the process's RSS when
+    the final tensor using that storage is released.
+
     Raises:
         WeightsError: Unsafe or unreadable archive.
     """
-    with zipfile.ZipFile(path) as z:
+    with path.open("rb") as source, zipfile.ZipFile(source) as z:
         infos = {i.filename: i for i in z.infolist()}
         pkl = next((n for n in infos if n.count("/") == 1 and n.endswith("/data.pkl")), None)
         root = (pkl or "").removesuffix("data.pkl")
@@ -513,11 +650,11 @@ def torchscript_state_dict(path: Path) -> dict[str, torch.Tensor]:
             )
             raise WeightsError(msg)
         raw = z.read(pkl)
-    try:
-        obj = _ScriptUnpickler(raw, path, root, infos).load()
-    except (pickle.UnpicklingError, TypeError, ValueError, AttributeError) as e:
-        msg = f"{path.name}: cannot read the TorchScript archive safely: {e}"
-        raise WeightsError(msg) from e
+        try:
+            obj = _ScriptUnpickler(raw, source, root, infos, split_large_storages=split_large_storages).load()
+        except (pickle.UnpicklingError, TypeError, ValueError, AttributeError) as e:
+            msg = f"{path.name}: cannot read the TorchScript archive safely: {e}"
+            raise WeightsError(msg) from e
     return _script_tensors(obj, "", {})
 
 

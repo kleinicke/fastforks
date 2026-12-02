@@ -13,7 +13,6 @@ warped by one `grid_sample`, and the flow is accumulated in float32.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -29,20 +28,12 @@ from fastforks.shared.cuda_graphs import GraphCache
 
 from .net import IFNet
 from .net.IFNet_HDv3 import ResConv
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.interpolation._runner import Context
 
 _TRAINING_ONLY = ("teacher.", "caltime.")  # in the checkpoints, unused at inference (upstream loads with strict=False)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    scales: tuple[int, ...]  # the five IFBlocks' downscale factors (upstream `scale_list` at `scale` 1)
-    c4: int  # width of the last IFBlock
-    cuda_graphs: bool
 
 
 def _points(n: int, s: int, device: torch.device) -> torch.Tensor:
@@ -286,7 +277,9 @@ class Kernels(Portable):
     """float16, channels-last, fp16-accumulate convs and transposed convs (`cudnn_hacc`), one CUDA graph per shape."""
 
     module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
-    batch = 1  # one pair per graph replay: batched pairs are not faster (480 x 640: 3.3 vs 3.1 ms, 720p 8.6 vs 10.4)
+    # one pair per graph replay: batched pairs are not faster (480 x 640: 3.3 vs 3.1 ms, 720p 8.6 vs 10.4); eagerly
+    # `batch_pixels` (7 pairs 480 x 854, Linux, no graph: 27 vs 54 ms)
+    graph_batch = 1
     channels_last = True
     deterministic_cudnn = False  # its convolutions are `cudnn_hacc` plans, not cuDNN's algorithm choice
 
@@ -303,15 +296,21 @@ class Kernels(Portable):
                 override(m, _hacc_deconv)
         self._grids = None  # a captured graph holds its own grids
         after = cudnn_hacc.capture_after()
-        self.graphs = GraphCache(self._eager, graphs=1, capture_after=after) if ctx.params.cuda_graphs else None
+        self.graphs = (
+            GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)
+            if ctx.params.cuda_graphs
+            else None
+        )
 
     def _eager(self, x: torch.Tensor, timestep: torch.Tensor) -> torch.Tensor:
         with fp16_accumulate():
             return self._forward(x, timestep)
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> dict[str, torch.Tensor]:
-        """The frame at `timestep` of a padded batch (the time is a graph input: one graph for every time)."""
-        x = torch.cat((image1, image2), 1).to(torch.float16).contiguous(memory_format=torch.channels_last)
+        """The frame at `timestep` of a padded batch. One graph handles every timestep of the same shape."""
+        b, _, h, w = image1.shape
+        x = torch.empty((b, 6, h, w), dtype=torch.float16, device=image1.device, memory_format=torch.channels_last)
+        torch.cat((image1, image2), dim=1, out=x)
         t = torch.full((x.shape[0], 1, 1, 1), timestep, dtype=x.dtype, device=x.device)
         out = None if self.graphs is None else self.graphs.run((x.device, tuple(x.shape)), x, t)
         return {"frame": self._eager(x, t) if out is None else out}
@@ -322,28 +321,4 @@ class Kernels(Portable):
             self.graphs.release()
 
 
-class MlxPortable(Runner):
-    """Apple MLX (`device="mlx"`): the convolutions in MLX, the warps and resizes between them as Metal kernels.
-
-    `mlx_net`: float32, or float16 convolutions with the flow, the warps and the blend in float32 (as `Portable`).
-    """
-
-    Params = Params
-    batch = 1
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert or read the cached weights and build the MLX network."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import converted  # noqa: PLC0415 - needs the mlx extra
-
-        from . import mlx_net  # noqa: PLC0415
-
-        p = converted(ctx, mlx_net.LAYOUT, lambda: mlx_net.prepare(_net(ctx).eval()))
-        self.net = mlx_net.Net(p, ctx.params.scales, ctx.dtype)
-
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> dict[str, torch.Tensor]:
-        """The frame at `timestep` of one padded pair."""
-        return {"frame": self.net(image1, image2, timestep)}
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}

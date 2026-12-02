@@ -16,7 +16,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
-from fastforks._core.half import fp16_accumulate, half_weights
+from fastforks._core.half import fp16_accumulate, fp32_accumulate, half_weights
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.patch import override
 from fastforks._core.tracing import exporting_for_mlx
@@ -48,7 +48,7 @@ MPS_FRAME_CHUNK = 4  # fixed: the same on MPS, where smaller chunks cost no time
 QUERY_CHUNK = 64  # fixed: upstream's inference chunk
 # the MLX export unrolls every chunk (256 bench queries: 4 x 64); 128 halves the refinement's trace, export 5.4 -> 3.4 s
 # at 4 % more warm time (256: 2.3 s, 8 %). Each query is computed on its own, so the chunk does not change the tracks.
-MLX_QUERY_CHUNK = 128  # fixed: export trace size of the MLX port, not an architecture value
+MLX_QUERY_CHUNK = 128  # fixed: export trace size of the MLX graph port (the hand network runs QUERY_CHUNK)
 GELU = 5  # fixed: fused-epilogue activation code of exact GELU (fastforks._optimize.conv_ops)
 
 
@@ -186,20 +186,41 @@ def _refine(  # noqa: PLR0913, PLR0917 - same signature as LocoTrack.refine
     occ: torch.Tensor,
     expd: torch.Tensor,
     f: Features,
+    *,
+    correlate: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Sample the local grids directly into the fp16 layouts consumed by the three batched GEMMs."""
     b, n, t, _ = points.shape
+    bmm = torch.bmm if correlate is None else correlate
     corrs = []
     for support, grid, cmdtop in zip(supports, f.grids, net.cmdtop, strict=True):
         samples = neighborhood(grid, points).view(b * n, t * SUPPORT**2, -1)
         query = support.reshape(b * n, SUPPORT**2, -1).transpose(1, 2)
-        corr = torch.bmm(samples, query)
+        corr = bmm(samples, query)
         corrs.append(cmdtop(corr.reshape(b * n * t, SUPPORT, SUPPORT, SUPPORT, SUPPORT)).view(b, n, t, -1))
     delta = points[..., :-1, :] - points[..., 1:, :]
     rel = torch.cat([F.pad(delta, (0, 0, 0, 1)), F.pad(-delta, (0, 0, 1, 0))], -1) / SIZE
     x = torch.cat([occ[..., None], expd[..., None], *corrs, posenc(rel)], -1)
     update = net.torch_pips_mixer(x.reshape(b * n, t, -1)).reshape(b, n, t, -1).float()
     return points + update[..., :2], occ + update[..., 2], expd + update[..., 3]
+
+
+def _correlate_fp32(samples: torch.Tensor, query: torch.Tensor) -> torch.Tensor:
+    """Accumulate the local dot products in FP32 while keeping the autocast output dtype."""
+    with fp32_accumulate():
+        return torch.bmm(samples, query)
+
+
+def _refine_small(  # noqa: PLR0913, PLR0917 - same signature as LocoTrack.refine
+    net: LocoTrack,
+    supports: list[torch.Tensor],
+    points: torch.Tensor,
+    occ: torch.Tensor,
+    expd: torch.Tensor,
+    f: Features,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Reduce correlation rounding error before each LocoTrack-S position update."""
+    return _refine(net, supports, points, occ, expd, f, correlate=_correlate_fp32)
 
 
 def _same_conv(conv: Conv2dSamePadding, x: torch.Tensor) -> torch.Tensor:
@@ -233,7 +254,8 @@ class Kernels(Portable):
         for cmd in self.net.cmdtop:
             final = cast("torch.nn.Sequential", cast("CMDTop", cmd).conv[-1])
             override(final[0], _last_corr_conv)
-        override(self.net, _refine, "refine")
+        small = ctx.variant.ref == "locotrack-s@1" and ctx.user_weights is None and ctx.user_state is None
+        override(self.net, _refine_small if small else _refine, "refine")
         mixer = self.net.torch_pips_mixer
         mixer.forward = _mixer(mixer)  # ty: ignore[invalid-assignment]  # per-instance override
         if self.amp == torch.float16:
@@ -254,4 +276,9 @@ class Kernels(Portable):
         return Runner.module(self)
 
 
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": mlx_port(Portable)}
+RUNNERS = {
+    "portable": Portable,
+    "kernels": Kernels,
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced.
+GRAPH_RUNNERS = {"portable_mlx": mlx_port(Portable)}

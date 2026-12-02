@@ -20,8 +20,8 @@ fast-acvnet, las2, rtmo (t/s/m/l), rife-4.25 / 4.25-lite / 4.26, gimm-vfi-r and 
   great_igev. AANet passed fixed and dynamic FP16 TensorRT. Dynamic FP16 ONNX and TensorRT used opt 336 × 384
   and a profile from 288 × 288 to 384 × 432. The engine's mean absolute difference from eager stayed below
   0.0018 pixels at min, opt and max. The 0.2.0 dynamic ONNX export failed on `aten.cudnn_grid_sampler`.
-  CPU ONNX checks passed for CAS-GwcNet-C, CoEx and GREAT-IGEV. BridgeDepth hit the expected top-k tie in ONNX Runtime.
-  With Python 3.11 and CPU PyTorch 2.8, the dynamic AANet and CoEx ONNX graphs ran at all three profile shapes.
+  CPU ONNX checks passed for CAS-GwcNet-C and GREAT-IGEV. BridgeDepth hit the expected top-k tie in ONNX Runtime.
+  With Python 3.11 and CPU PyTorch 2.8, the dynamic AANet ONNX graphs ran at all three profile shapes.
   Their mean disparity differences from eager stayed below 0.000002 pixels.
   Both CAS-GwcNet variants have a TensorRT gate because the fixed engines diverged on rectified KITTI inputs.
 - [x] GMFlow-scale1-mixdata exported from CUDA in FP16 at 256 × 384. ONNX Runtime differed from CUDA eager by
@@ -126,7 +126,7 @@ and reproduces the eager outputs. Full-graph `torch.compile` still graph-breaks 
 
 The public kernel repository held all 644 files at their pinned sizes and SHA-256 digests. The public reference
 dataset held 577 of the 584 expected files with matching digests. The count includes the Windows-specific
-Marigold reference and excludes the CoEx reference per the existing staging policy.
+Marigold reference.
 
 The six missing TotalSegmentator CT references were reproduced with the pinned upstream generator and registered
 checkpoints. Each file matched its committed SHA-256 and passed the portable golden test on Ubuntu CPU and CUDA.

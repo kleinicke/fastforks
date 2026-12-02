@@ -17,26 +17,32 @@ from __future__ import annotations
 
 import itertools
 import math
+import sys
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
 
-import torch
-import torch.nn.functional as F
+import numpy as np
 
 from fastforks._core.checkpoint import NUMPY_ARRAYS, config_globals
+from fastforks._core.lazy import lazy
 from fastforks._core.mps import release
 from fastforks._core.upload import device_tensor
-from fastforks.depth._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc
-from fastforks.shared import mlx_wrap
-from fastforks.shared.pil_resize import pil_bilinear
-from fastforks.shared.sd2 import LATENT_SCALE, Noise, SD2Net, old_attention_names
-from fastforks.shared.sd2.net.fast import Fast
+from fastforks.depth._runner import Runner
+from fastforks.shared.pil_resize_host import pil_bilinear_host
+from fastforks.shared.sd2 import LATENT_SCALE, old_attention_names
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+    import torch
+    import torch.nn.functional as F
+
     from fastforks.depth._runner import Context
+    from fastforks.shared.sd2 import SD2Net
+else:  # an MLX run on a warm cache never imports torch (`MlxPortable`)
+    torch = lazy("torch")
+    F = lazy("torch.nn.functional")
 
 _MULTIPLE = 64  # fixed: upstream `resize_max_res` rounds both sides to multiples of 64
 _DECODE_PIXELS = 2 * 1024 * 1024
@@ -109,6 +115,8 @@ def build(ctx: Context) -> tuple[SD2Net, float]:
     # Allocate the checkpoint destination directly in inference precision. A float32 skeleton converted to float16
     # on the device left 3.1 GiB in the MPS driver pool for good (5.3 instead of 2.2 GiB after loading).
     dtype = torch.float16 if ctx.mode == "kernels" else ctx.torch_dtype
+    from fastforks.shared.sd2 import SD2Net  # noqa: PLC0415 - torch
+
     with torch.device("meta"):
         net = SD2Net(text.shape[1], heads=_HEADS).to(dtype=dtype)
     net.to_empty(device=ctx.device)
@@ -116,9 +124,7 @@ def build(ctx: Context) -> tuple[SD2Net, float]:
     net.unet.load_state_dict(ldm_unet_keys(unet))
     net.vae.load_state_dict({old_attention_names(k): v for k, v in ctx.state_dict(1, strip="").items()})
     net.empty_text.copy_(text)
-    t = cast("int", ckpt["noising_step"]) / _DIFFUSION_STEPS
-    alpha_bar = 1 / (1 + math.exp(2 * math.log(math.tan(math.pi * t / 2) + 1e-5)))  # upstream `cosine_alpha_bar`
-    return net.eval(), alpha_bar
+    return net.eval(), alpha_bar_of(cast("int", ckpt["noising_step"]))
 
 
 def network_size(h: int, w: int, res: int) -> tuple[int, int]:
@@ -132,6 +138,8 @@ def network_size(h: int, w: int, res: int) -> tuple[int, int]:
 def prepare(image: torch.Tensor, res: int) -> torch.Tensor:
     """`[1, 3, H, W]` in `[0, 1]` -> network input in `[-1, 1]` (float32)."""
     size = network_size(*image.shape[-2:], res)
+    from fastforks.shared.pil_resize import pil_bilinear  # noqa: PLC0415 - torch
+
     rgb = image.float().mul(255).round_()  # upstream reads 8-bit images
     if size != tuple(image.shape[-2:]):
         rgb = pil_bilinear(rgb, size)
@@ -176,6 +184,8 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
         super().__init__(ctx)
+        from fastforks.shared.sd2 import Noise  # noqa: PLC0415 - torch
+
         self.net, self.alpha_bar = build(ctx)
         self.dtype = torch.float16 if ctx.dtype == "float16" else torch.float32
         self.net.to(self.dtype)
@@ -207,7 +217,19 @@ class Portable(Runner):
 
         Call it once eagerly per input size before tracing: the seeded noise is drawn outside the graph (`Noise`).
         """
+        from fastforks.depth._runner import Forward  # noqa: PLC0415 - a torch class, made at first use
+
         return Forward(self.net, lambda _net, image: self._run(image))
+
+
+def _fast_class() -> type:
+    """`Fast` with bounded VAE bands and a fused GroupNorm affine pass at native image resolution."""
+    from fastforks.shared.sd2.net.fast import Fast  # noqa: PLC0415 - torch
+
+    class DepthFMFast(Fast):
+        vae_tile_bytes = 192 << 20
+
+    return DepthFMFast
 
 
 class Kernels(Runner):
@@ -219,12 +241,20 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network, convert it and precompute the constants."""
         super().__init__(ctx)
+        from fastforks.kernels import cudnn_hacc, group_silu  # noqa: PLC0415 - torch
+        from fastforks.shared.sd2 import Noise  # noqa: PLC0415
+
         cudnn_hacc.load(ctx.device)
+        group_silu.load(ctx.device)
         net, self.alpha_bar = build(ctx)
         self.net = net.half().to(memory_format=torch.channels_last)
         self.grid = times(ctx.params.steps)
+        # The native allocator can reuse this workspace at full image resolution. The async allocator's peak grew.
+        reuse_activation = sys.platform == "linux" and torch.cuda.get_allocator_backend() == "native"
         with torch.inference_mode():
-            self.fast = Fast(self.net.unet, self.net.empty_text.half(), self.grid[:-1])
+            self.fast = _fast_class()(
+                self.net.unet, self.net.empty_text.half(), self.grid[:-1], reuse_resnet_activation=reuse_activation
+            )
         self.noise = Noise(ctx.params.seed)
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
@@ -241,9 +271,128 @@ class Kernels(Runner):
         return {"depth": finish(decoded, image.shape[-2:])}
 
 
+def alpha_bar_of(noising_step: int) -> float:
+    """Upstream `cosine_alpha_bar` at the checkpoint's `noising_step` (a float64 Python computation)."""
+    t = noising_step / _DIFFUSION_STEPS
+    return 1 / (1 + math.exp(2 * math.log(math.tan(math.pi * t / 2) + 1e-5)))
+
+
+class MlxPortable(Runner):
+    """Apple MLX (`device="mlx"`): the hand-written SD2 UNet and VAE (`fastforks.shared.sd2.mlx_net`).
+
+    NumPy in and out (`arrays`). The Euler steps of the flow and the seeded noise stay on the host (NumPy float32, the
+    noise equal to the CPU generator's up to the last bit of `log` / `cos`); the flow state is float32 between the
+    UNet calls, one evaluated UNet call per step. The input resize is Pillow's 8-bit bilinear, bit-exact, in NumPy; the
+    final antialiased resize is an MLX matrix product. The ensemble is decoded in bounded groups.
+    """
+
+    dtypes = ("float32", "float16")
+    arrays = "numpy"
+    batch = 1  # the ensemble and its seeded noise are per image
+    Params = Params
+    cache_mb = 128  # as marigold (swept there)
+
+    def __init__(self, ctx: Context) -> None:
+        """Convert or read the cached weights and build the MLX network."""
+        super().__init__(ctx)
+        from fastforks._core.mlx import request_cache  # noqa: PLC0415 - needs the mlx extra
+
+        self.unet, self.vae, self.alpha_bar = _load_mlx(ctx)
+        self.grid = times(ctx.params.steps)
+        self.noise: tuple[tuple[int, ...], np.ndarray] | None = None
+        request_cache(self, self.cache_mb)
+
+    def __call__(  # ty: ignore[invalid-method-override] - an array runner: NumPy in and out
+        self,
+        image: np.ndarray,
+        intrinsics: np.ndarray | None,  # noqa: ARG002 - unused
+    ) -> dict[str, np.ndarray]:
+        """Affine-invariant depth `[1, H, W]` of a `[1, 3, H, W]` float32 image in `[0, 1]`."""
+        from fastforks._core.mlx import mx  # noqa: PLC0415 - needs the mlx extra
+        from fastforks.shared import mlx_resize  # noqa: PLC0415 - MLX resizes
+        from fastforks.shared.sd2 import mlx_net  # noqa: PLC0415
+
+        p, dt = self.ctx.params, self.unet.dtype
+        size = tuple(image.shape[-2:])
+        rgb = np.round(image * np.float32(255))  # upstream reads 8-bit images
+        target = network_size(*size, p.long_side)
+        if target != size:
+            rgb = pil_bilinear_host(rgb, target)
+        x = (mx.array(rgb) / 127.5 - 1.0).transpose(0, 2, 3, 1).astype(dt)
+        z = self.vae.encode_mean(x).astype(mx.float32) * LATENT_SCALE
+        mx.eval(z)
+        shape = (p.ensemble, z.shape[3], z.shape[1], z.shape[2])  # NCHW, as torch draws it
+        if self.noise is None or self.noise[0] != shape:
+            (eps,) = mlx_net.randn(shape, p.seed)
+            self.noise = (shape, eps.transpose(0, 2, 3, 1))
+        a = math.sqrt(self.alpha_bar)
+        y = a * z + math.sqrt(1 - self.alpha_bar) * mx.array(self.noise[1])
+        cond = mx.broadcast_to(z.astype(dt), (p.ensemble, *z.shape[1:]))
+        for t, t1 in itertools.pairwise(self.grid):
+            self.unet._bias.clear()  # noqa: SLF001 - the time bias is memoised by int(t): the flow times are fractions
+            v = self.unet(mx.concatenate([y.astype(dt), cond], axis=-1), t).astype(mx.float32)
+            y = y + (t1 - t) * v
+            mx.eval(y)
+        latent = (y / LATENT_SCALE).astype(dt)
+        group = max(1, _DECODE_PIXELS // (64 * latent.shape[1] * latent.shape[2]))
+        parts = []
+        for i in range(0, p.ensemble, group):
+            d = self.vae.decode(latent[i : i + group]).astype(mx.float32).mean(axis=-1)
+            mx.eval(d)
+            parts.append(d.sum(axis=0))
+        d = mx.exp(sum(parts[1:], parts[0]) / p.ensemble)[None, None]  # [1, 1, h, w]
+        d = (d - mx.min(d)) / (mx.max(d) - mx.min(d))
+        if tuple(d.shape[-2:]) != size:
+            d = mlx_resize.antialias(d, size, "bilinear")
+        d = mx.clip(d[:, 0], 0.0, 1.0)
+        mx.eval(d)
+        return {"depth": np.asarray(d)}
+
+
+def _load_mlx(ctx: Context) -> tuple[Any, Any, float]:
+    """The UNet and VAE in `ctx.dtype` and the checkpoint's noised fraction, converted once (`convert_cached`)."""
+    from fastforks._core.mlx import convert_cached, mx  # noqa: PLC0415 - needs the mlx extra
+    from fastforks.shared.sd2 import mlx_net  # noqa: PLC0415
+
+    def build() -> tuple[dict[str, Any], dict[str, Any]]:
+        ckpt = cast("dict[str, object]", ctx.state_dict(0, strip="", extra={**NUMPY_ARRAYS, **config_globals()}))
+        usd = ldm_unet_keys(cast("dict[str, torch.Tensor]", ckpt["state_dict"]))
+        arrays = mlx_net.prepare_unet(usd, _HEADS, ckpt["empty_text_embedding"]).arrays
+        ucfg = mlx_net.unet_config(usd, _HEADS)
+        del usd
+        vsd = {old_attention_names(k): v for k, v in ctx.state_dict(1, strip="").items()}
+        arrays |= mlx_net.prepare_vae(vsd).arrays
+        cfg = {
+            "unet": ucfg,
+            "vae": mlx_net.vae_config(vsd),
+            "alpha_bar": alpha_bar_of(cast("int", ckpt["noising_step"])),
+        }
+        return arrays, cfg
+
+    conv = convert_cached(
+        ctx, f"{mlx_net.LAYOUT}-depthfm-v1", build, dtype=ctx.dtype, sources=(Path(mlx_net.__file__), Path(__file__))
+    )
+    dtype = mx.float16 if ctx.dtype == "float16" else mx.float32
+    unet = mlx_net.Unet(conv.arrays, conv.config["unet"], dtype)
+    return unet, mlx_net.Vae(conv.arrays, conv.config["vae"], dtype), conv.config["alpha_bar"]
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable, attrs=("net.unet",), methods=("net.vae.encode_mean", "net.vae.decode")),
-    "kernels_mlx": mlx_wrap.port(Portable, attrs=("net.unet",), methods=("net.vae.encode_mean", "net.vae.decode")),
+    "portable_mlx": MlxPortable,
+    "kernels_mlx": MlxPortable,
 }
+
+
+def __getattr__(name: str) -> object:
+    """`GRAPH_RUNNERS` (FASTFORKS_MLX_GRAPH=1, tools/mlx_core_ab.py): the exported-graph port the MLX port replaced.
+
+    Built on demand: `mlx_wrap` imports torch, which an MLX run does not.
+    """
+    if name == "GRAPH_RUNNERS":
+        from fastforks.shared import mlx_wrap  # noqa: PLC0415
+
+        port = mlx_wrap.port(Portable, attrs=("net.unet",), methods=("net.vae.encode_mean", "net.vae.decode"))
+        return {"portable_mlx": port, "kernels_mlx": port}
+    raise AttributeError(name)

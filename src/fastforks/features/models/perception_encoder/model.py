@@ -1,19 +1,13 @@
 """Perception Encoder runners: timm's network walked by `fastforks.shared.libnet.features`.
 
-On Apple MPS, kernels is the portable network with the interleaved RoPE as a Metal kernel (`vit_metal`).
+On Apple MPS, kernels is the portable network with the interleaved RoPE as a Metal kernel (`vit_metal`). On Apple MLX
+the network is written by hand (`mlx.py`, `mlx_features`).
 """
-
-from dataclasses import dataclass
 
 from fastforks.shared import mlx_wrap
 from fastforks.shared.libnet import features
 
-
-@dataclass(frozen=True)
-class Params(features.Params):
-    """Perception Encoder options, including CUDA weight streaming."""
-
-    stream: bool = False
+from .params import Params
 
 
 class Portable(features.Portable):
@@ -38,5 +32,6 @@ RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_forward",)),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_forward",))}

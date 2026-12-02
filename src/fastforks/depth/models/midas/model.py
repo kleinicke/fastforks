@@ -8,10 +8,8 @@ OpenCV's `INTER_CUBIC` on the float image; PyTorch's bicubic uses the same kerne
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 
@@ -23,32 +21,12 @@ from fastforks.shared.midas_beit import HEAD_SCALE, DPTDepthModel, dpt_beit_larg
 from fastforks.shared.midas_beit import load as load_state
 from fastforks.shared.midas_beit.fast import decoder, encode, fp16_accumulate, to_kernels
 
+from .params import Params, network_size
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from fastforks.depth._runner import Context
-
-MULTIPLE = 32  # fixed: the BEiT-L/512 input multiple, hard-coded upstream
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params` + load options."""
-
-    input_size: int  # target side of the "minimal" resize
-
-
-def network_size(h: int, w: int, input_size: int) -> tuple[int, int]:
-    """Upstream `Resize(keep_aspect_ratio=True, ensure_multiple_of=32, resize_method="minimal")` for `h x w`.
-
-    A side that upstream rounds to 0 (aspect ratio above ~32) is `MULTIPLE` (stretched).
-    """
-    sh, sw = input_size / h, input_size / w
-    s = sw if abs(1 - sw) < abs(1 - sh) else sh
-    return (
-        max(MULTIPLE, int(np.round(s * h / MULTIPLE)) * MULTIPLE),
-        max(MULTIPLE, int(np.round(s * w / MULTIPLE)) * MULTIPLE),
-    )
 
 
 def _net(ctx: Context) -> DPTDepthModel:
@@ -128,6 +106,8 @@ class Kernels(Runner):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
+}
+GRAPH_RUNNERS = {  # `FASTFORKS_MLX_GRAPH=1`: the exported-graph translation the hand port replaced
     # `gemm1x1=False`: the 1x1 GEMMs gave no time here, and two of six float32 runs of
     # midas-dpt-beit-large-512 peaked about 150 MB higher with them.
     "portable_mlx": mlx_wrap.port(Portable, gemm1x1=False),

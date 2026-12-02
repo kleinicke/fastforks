@@ -14,8 +14,10 @@ cropped to `ceil(n / stride)` of the input.
 
 from __future__ import annotations
 
+import dataclasses
+from contextlib import nullcontext
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
@@ -24,9 +26,11 @@ from torch import nn
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import OptionsError, WeightsError
 from fastforks._core.half import fp16_accumulate
+from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks._core.patch import override
 from fastforks._core.runner import Forward
 from fastforks._core.tracing import in_onnx_export
+from fastforks.kernels import vol_norm
 from fastforks.shared import mlx_wrap
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.volume._nnunet import Encoder, Norm, Plan, UNet, _ConvNormAct
@@ -121,9 +125,9 @@ def _rotate_padded(x: torch.Tensor, sin: torch.Tensor, cos: torch.Tensor, pad: i
 def _ln(norm: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
     """LayerNorm in float32 (as under the original's autocast), returned in the weights' dtype."""
     w, b = norm.weight, norm.bias
-    wf, bf = w.float(), b.float()
+    wf, bf = to_float32(w), to_float32(b)
     if w.dtype != torch.float16 or x.numel() <= _NORM_ELEMENTS or not _eager_cuda(x):
-        return F.layer_norm(x.float(), norm.normalized_shape, wf, bf, norm.eps).to(w.dtype)
+        return to_run_dtype(F.layer_norm(to_float32(x), norm.normalized_shape, wf, bf, norm.eps), w.dtype)
     width = x.shape[-1]
     group = max(1, _NORM_ELEMENTS // width)
     rows = x.reshape(-1, width)
@@ -141,6 +145,7 @@ class _Attention(nn.Module):
     def __init__(self, dim: int, heads: int) -> None:
         super().__init__()
         self.heads = heads
+        self.fused_rotary = False
         self.q_proj = nn.Linear(dim, dim)
         self.k_proj = nn.Linear(dim, dim, bias=False)
         self.v_proj = nn.Linear(dim, dim)
@@ -156,7 +161,11 @@ class _Attention(nn.Module):
 
         def project(layer: nn.Linear) -> torch.Tensor:
             t = layer(x).view(b, n, h, d).transpose(1, 2)
-            return _rotate_padded(t, sin, cos, pad) if bounded else _rotate(t, sin, cos).to(x.dtype)
+            if bounded:
+                if self.fused_rotary and d == vol_norm.ROTARY_WIDTH:
+                    return vol_norm.rotary_padded66(t, sin, cos)
+                return _rotate_padded(t, sin, cos, pad)
+            return to_run_dtype(_rotate(t, sin, cos), x.dtype)
 
         q, k = project(self.q_proj), project(self.k_proj)
         v = self.v_proj(x).view(b, n, h, d).transpose(1, 2)
@@ -199,10 +208,13 @@ class _Block(nn.Module):
         self.mlp = _Mlp(dim, hidden)
         self.gamma_2 = nn.Parameter(torch.ones(dim))
 
-    def forward(self, x: torch.Tensor, sin: torch.Tensor, cos: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, sin: torch.Tensor, cos: torch.Tensor, *, owned: bool = False) -> torch.Tensor:
         """`x`: the float32 residual stream (as under autocast); the branches run in the weights' dtype."""
-        x = torch.addcmul(x, self.gamma_1.float(), self.attn(_ln(self.norm1, x), sin, cos).float())
-        return torch.addcmul(x, self.gamma_2.float(), self.mlp(_ln(self.norm2, x)).float())
+        if owned:
+            x.addcmul_(self.gamma_1, self.attn(_ln(self.norm1, x), sin, cos))
+            return x.addcmul_(self.gamma_2, self.mlp(_ln(self.norm2, x)))
+        x = torch.addcmul(x, to_float32(self.gamma_1), to_float32(self.attn(_ln(self.norm1, x), sin, cos)))
+        return torch.addcmul(x, to_float32(self.gamma_2), to_float32(self.mlp(_ln(self.norm2, x))))
 
 
 class _Eva(nn.Module):
@@ -236,6 +248,7 @@ class Primus(nn.Module):
         """Build the encoder for a fixed `size^3` input (the absolute position table has one row per patch)."""
         super().__init__()
         self.size, self.grid = size, size // patch
+        self.inplace_residual = False
         self.down_projection = _PatchEmbed(patch, dim, channels)
         self.eva = _Eva(dim, depth, heads, hidden, self.grid**3)
         self.rope_dim = round(dim // heads / 1.5)
@@ -246,10 +259,15 @@ class Primus(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Token map of a normalised `[B, C, size, size, size]` volume."""
         t = self.down_projection.proj(x).flatten(2).transpose(1, 2)  # "b c w h d -> b (w h d) c"
-        t = t.float() + self.eva.pos_embed.float()
-        sin, cos = self.rope_sin.float(), self.rope_cos.float()
-        for blk in self.eva.blocks:
-            t = blk(t, sin, cos)
+        t = to_float32(t) + to_float32(self.eva.pos_embed)
+        sin, cos = to_float32(cast("torch.Tensor", self.rope_sin)), to_float32(cast("torch.Tensor", self.rope_cos))
+        if self.inplace_residual and x.dtype == torch.float16 and _eager_cuda(t):
+            # The position addition creates the private residual; each branch returns a separate projection.
+            for blk in self.eva.blocks:
+                t = blk(t, sin, cos, owned=True)
+        else:
+            for blk in self.eva.blocks:
+                t = blk(t, sin, cos)
         t = _ln(self.eva.norm, t)
         g = self.grid
         return t.transpose(1, 2).reshape(x.shape[0], -1, g, g, g)
@@ -258,6 +276,13 @@ class Primus(nn.Module):
 def _encoder_keys(weights: dict[str, torch.Tensor], keep: tuple[str, ...], strip: str = "") -> dict[str, torch.Tensor]:
     sd = UNet.state_dict_of(weights)
     return {k.removeprefix(strip): v for k, v in sd.items() if k.startswith(keep)}
+
+
+def _padded(x: torch.Tensor, arch: str, multiple: int, max_size: int | None) -> torch.Tensor:
+    """`[1, C, *padded]` of a normalised `[C, D, H, W]`: zeros at the far end (ViT: to the fixed input size)."""
+    target = [max_size or 0] * 3 if arch == "vit" else [-(-n // multiple) * multiple for n in x.shape[1:]]
+    pads = [v for n, t in zip(reversed(x.shape[1:]), reversed(target), strict=True) for v in (0, t - n)]
+    return F.pad(x, pads)[None]
 
 
 class Portable(EncoderRunner):
@@ -271,6 +296,14 @@ class Portable(EncoderRunner):
         """Build the encoder and load the encoder weights of the checkpoint."""
         super().__init__(ctx)
         arch = ctx.params.arch
+        # The published ViT weights use the encoder's native dtype and layout.
+        assign = (
+            arch == "vit"
+            and self.fused
+            and ctx.device.type == "cuda"
+            and ctx.user_weights is None
+            and ctx.user_state is None
+        )
         if ctx.params.stream and ctx.device.type != "cuda":
             msg = "stream=True requires CUDA for nnFoundation layer transfers"
             raise OptionsError(msg)
@@ -281,18 +314,22 @@ class Portable(EncoderRunner):
             sd = _encoder_keys(weights, ("encoder.",), "encoder.")
             self.strides, self.widths, self.multiple = (1, 2, 4, 8, 16, 32), res_enc_l().features, 32
         elif arch == "vit":
-            net = Primus()
+            with torch.device("meta") if assign else nullcontext():
+                primus = Primus()
+            if assign:
+                primus.rope_sin, primus.rope_cos = _rope(primus.grid, primus.rope_dim)
+            net = primus
             sd = _encoder_keys(weights, ("down_projection.", "eva."))
             self.strides, self.widths, self.multiple = (8,), (1056,), 8
-            self.max_size = net.size
+            self.max_size = primus.size
         else:
             msg = f"{ctx.variant.ref}: unknown nnFoundation arch {arch!r}"
             raise WeightsError(msg)
-        load_strict(net, sd, ctx.variant.ref)
+        load_strict(net, sd, ctx.variant.ref, assign=assign)
         self.arch = arch
         net = net.eval()
-        if self.half:
-            net = net.half()
+        if self.half:  # resident: cast per tensor on the way to the device (no float16 host copy)
+            net = net.half() if ctx.params.stream else net.to(ctx.device, torch.float16)
             if arch == "vit":  # the rotary tables stay float32 (the original rotates in float32 under autocast)
                 net.rope_sin, net.rope_cos = _rope(cast("int", net.grid), cast("int", net.rope_dim))
         if arch == "cnn" and ctx.device.type == "cuda":
@@ -301,9 +338,13 @@ class Portable(EncoderRunner):
 
     def _prepare(self, net: nn.Module) -> nn.Module:
         """Install inference methods before the host packer moves stage shells to meta."""
-        if self.fused and isinstance(net, Encoder):
+        if self.fused:
+            if isinstance(net, Primus):
+                net.inplace_residual = True
             for module in net.modules():
-                if isinstance(module, _ConvNormAct):
+                if isinstance(module, _Attention):
+                    module.fused_rotary = True
+                elif isinstance(module, _ConvNormAct):
                     override(module, fused_norm_act, "norm_act")
                     if module.conv.bias is not None:
                         override(module, _biased_conv_norm)
@@ -318,12 +359,7 @@ class Portable(EncoderRunner):
 
     def _pad(self, x: torch.Tensor) -> torch.Tensor:
         """`[1, C, *padded]` of a normalised `[C, D, H, W]`: zeros at the far end (ViT: to the fixed input size)."""
-        if self.arch == "vit":
-            target = [self.max_size or 0] * 3
-        else:
-            target = [-(-n // self.multiple) * self.multiple for n in x.shape[1:]]
-        pads = [v for n, t in zip(reversed(x.shape[1:]), reversed(target), strict=True) for v in (0, t - n)]
-        return F.pad(x, pads)[None]
+        return _padded(x, self.arch, self.multiple, self.max_size)
 
     def _encode(self, x: torch.Tensor) -> list[torch.Tensor]:
         dt = torch.float16 if self.half else torch.float32
@@ -363,16 +399,13 @@ class Portable(EncoderRunner):
 
 
 class Kernels(Portable):
-    """Portable + CNN: InstanceNorm + LeakyReLU as one in-place kernel (`vol_norm`); ViT: fp16-accumulate GEMMs."""
+    """In-place convolution normalization for CNN and fused rotary writes and FP16 GEMMs for ViT."""
 
     fused = True
 
     def __init__(self, ctx: Context) -> None:
         """Load the kernels first, then the encoder."""
-        if ctx.params.arch == "cnn":
-            from fastforks.kernels import vol_norm  # noqa: PLC0415 - kernels only
-
-            vol_norm.load(ctx.device)
+        vol_norm.load(ctx.device)
         super().__init__(ctx)
 
     def _encode(self, x: torch.Tensor) -> list[torch.Tensor]:
@@ -382,4 +415,64 @@ class Kernels(Portable):
         return super()._encode(x)
 
 
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": mlx_wrap.port(Portable)}
+class _MlxPortable(EncoderRunner):
+    """The encoder in MLX operations (`mlx_net`: no exported graph), CNN or ViT by the variant."""
+
+    dtypes = ("float32", "float16")
+    Params = Params
+
+    def __init__(self, ctx: Context) -> None:
+        """Build the MLX encoder from the conversion cache (the checkpoint only on a miss); no PyTorch one kept."""
+        super().__init__(ctx)
+        if ctx.params.stream:
+            msg = "stream=True requires CUDA for nnFoundation layer transfers"
+            raise OptionsError(msg)
+        from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        self.arch = arch = ctx.params.arch
+        run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))  # `mlx_wrap.port` builds this in float32
+        if arch == "cnn":
+            plan = res_enc_l()
+            self.strides, self.widths, self.multiple = (1, 2, 4, 8, 16, 32), plan.features, 32
+
+            def build_cnn() -> tuple[dict, dict]:
+                weights = ctx.state_dict(0, key="network_weights", strip="")
+                return mlx_net.prepare_cnn(_encoder_keys(weights, ("encoder.",), "encoder."), plan), {}
+
+            arrays = convert_cached(
+                run, mlx_net.CNN_LAYOUT, build_cnn, dtype=run.dtype, fp32=mlx_net.fp32_cnn, sources=mlx_net.SOURCES
+            ).arrays
+            self.net: Any = mlx_net.MlxResEnc(arrays, plan, run.dtype)
+        elif arch == "vit":
+            self.strides, self.widths, self.multiple, self.max_size = (8,), (1056,), 8, 192
+            heads, depth = 16, 40
+
+            def build_vit() -> tuple[dict, dict]:
+                weights = ctx.state_dict(0, key="network_weights", strip="")
+                sd = _encoder_keys(weights, ("down_projection.", "eva."))
+                return mlx_net.prepare_vit(sd, _rope(192 // 8, round(1056 // heads / 1.5)), heads, depth), {}
+
+            arrays = convert_cached(
+                run, mlx_net.VIT_LAYOUT, build_vit, dtype=run.dtype, fp32=mlx_net.fp32_vit, sources=mlx_net.SOURCES
+            ).arrays
+            self.net = mlx_net.MlxPrimus(arrays, run.dtype, size=192, patch=8, heads=heads, depth=depth)
+        else:
+            msg = f"{ctx.variant.ref}: unknown nnFoundation arch {arch!r}"
+            raise WeightsError(msg)
+
+    def __call__(self, volume: torch.Tensor) -> dict[str, tuple[torch.Tensor, ...]]:
+        """Feature maps of one `[C, D, H, W]` volume, cropped to the input."""
+        x = _padded(normalise(volume), self.arch, self.multiple, self.max_size)
+        maps = self.net(x, tuple(volume.shape[1:]))
+        return {"features": tuple(m.to(volume.device) for m in maps)}
+
+
+RUNNERS = {
+    "portable": Portable,
+    "kernels": Kernels,
+    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=256),
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}

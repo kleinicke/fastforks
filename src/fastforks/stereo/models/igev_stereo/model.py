@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import types
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from fastforks.kernels import cudnn_hacc
@@ -13,6 +12,7 @@ from fastforks.stereo._runner import Forward, Runner
 
 from .net.igev_stereo import IGEVStereo
 from .net.inference import fold_for_inference
+from .params import Params
 
 if TYPE_CHECKING:
     import torch
@@ -20,16 +20,7 @@ if TYPE_CHECKING:
     from fastforks.stereo._runner import Context
 
 
-@dataclass(frozen=True)
-class Params:
-    """Architecture (card `[params]`) and load options (card `[options]`)."""
-
-    max_disp: int
-    iters: int
-    cuda_graphs: bool
-
-
-def _net(ctx: Context) -> IGEVStereo:
+def _skeleton(ctx: Context) -> IGEVStereo:
     args = types.SimpleNamespace(
         hidden_dims=[128] * 3,
         corr_levels=2,
@@ -40,9 +31,13 @@ def _net(ctx: Context) -> IGEVStereo:
         mixed_precision=False,  # the CUDA paths run in pure fp16 / fp32 weights instead of autocast
         precision_dtype="float32",
     )
-    net = IGEVStereo(args)
+    return IGEVStereo(args).eval()
+
+
+def _net(ctx: Context) -> IGEVStereo:
+    net = _skeleton(ctx)
     net.load_state_dict(ctx.state_dict())
-    return net.eval().to(ctx.device)
+    return net.to(ctx.device)
 
 
 class Portable(Runner):
@@ -130,5 +125,6 @@ RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": mlx_wrap.port(Portable, whole="disparity", cache_mb=2048),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, whole="disparity", cache_mb=2048)}

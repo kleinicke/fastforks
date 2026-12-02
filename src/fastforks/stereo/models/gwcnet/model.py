@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -17,23 +16,19 @@ from fastforks.stereo._volume import stacked_volume
 
 from .net.gwcnet import GwcNet
 from .net.submodule import groupwise_correlation
+from .params import Params
 from .regress import upsample_softmax_regress
 
 if TYPE_CHECKING:
     from fastforks.stereo._runner import Context
 
 
-@dataclass(frozen=True)
-class Params:
-    """Architecture of a variant (card `[params]` + variant `params`)."""
-
-    concat_volume: bool
-    max_disp: int
-    cuda_graphs: bool
+def _skeleton(p: Params) -> GwcNet:
+    return GwcNet(p.max_disp, use_concat_volume=p.concat_volume).eval()
 
 
 def _net(ctx: Context) -> GwcNet:
-    net = GwcNet(ctx.params.max_disp, use_concat_volume=ctx.params.concat_volume)
+    net = _skeleton(ctx.params)
     net.load_state_dict(ctx.state_dict(key="model"))
     return net.eval().to(ctx.device)
 
@@ -157,5 +152,6 @@ class Kernels(Runner):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable, whole="disparity"),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, whole="disparity")}

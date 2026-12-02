@@ -29,28 +29,28 @@ def test_released_variants() -> None:
 
 
 @pytest.mark.gpu
-def test_attention_softmax_preserves_cuda_alignment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The half-precision decoder must not pass an unaligned odd row to CUDA softmax."""
+def test_attention_softmax_reuses_odd_cuda_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The half-precision decoder can normalize its full attention matrix in place."""
     from fastforks.flow.models.flowformer.net.FlowFormer.LatentCostFormer import gma  # noqa: PLC0415
 
     attention = gma.Attention(args=None, dim=16, max_pos_size=7, heads=1, dim_head=16).eval().cuda().half()
     features = torch.randn(1, 16, 7, 147, device="cuda", dtype=torch.float16)
     with torch.inference_mode():
         expected = attention(features)
-        row_bytes = 7 * 147 * features.element_size()
         monkeypatch.setattr(gma, "_SOFTMAX_MIN_BYTES", 1)
-        monkeypatch.setattr(gma, "_SOFTMAX_GROUP_BYTES", 18 * row_bytes)
-        softmax = torch.Tensor.softmax
-        alignments = []
+        softmax = gma.softmax_rows_
+        calls = 0
 
-        def checked_softmax(scores: torch.Tensor, dim: int) -> torch.Tensor:
-            alignments.append(scores.data_ptr() % 16)
-            return softmax(scores, dim)
+        def checked_softmax(scores: torch.Tensor) -> torch.Tensor:
+            nonlocal calls
+            result = softmax(scores)
+            assert result is scores
+            calls += 1
+            return result
 
-        monkeypatch.setattr(torch.Tensor, "softmax", checked_softmax)
+        monkeypatch.setattr(gma, "softmax_rows_", checked_softmax)
         actual = attention(features)
-    assert len(alignments) > 1
-    assert not any(alignments)
+    assert calls == 1
     torch.testing.assert_close(actual, expected, atol=0, rtol=0)
 
 
@@ -112,8 +112,43 @@ def test_kernels_chunked_encoder_matches_upstream(monkeypatch: pytest.MonkeyPatc
     torch.testing.assert_close(got, want, rtol=1e-4, atol=1e-4)
 
 
+def test_patch_embed_projects_each_chunk(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The traced / CPU patch embedding applies the latent projection per chunk, as on the whole batch."""
+    pytest.importorskip("timm")
+    from fastforks.flow.models.flowformer.net.FlowFormer.LatentCostFormer.transformer import FlowFormer  # noqa: PLC0415
+
+    card = flow.model_card("flowformer-small-things")
+    torch.manual_seed(0)
+    m = FlowFormer(Params(**card.params, iters=2)).eval().memory_encoder.cost_perceiver_encoder
+    maps = torch.randn(20, 1, 9, 13)
+    project = lambda x: m.input_layer(m.latent_tokens, x)  # noqa: E731
+    with torch.inference_mode():
+        whole, size = m.patch_embed(maps)
+        want = project(whole)
+        monkeypatch.setattr(m.patch_embed, "chunk", 7)  # several chunks, a ragged last one
+        got, got_size = m.patch_embed(maps, after_embed=project)
+    assert got_size == size
+    torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("rows", [1, 7])
+def test_cuda_cost_maps_pad_the_final_rows(rows: int) -> None:
+    """The strided GEMM writes the same half products and zeros the entire padded fringe."""
+    from fastforks.flow.models.flowformer.model import _padded_cost_maps  # noqa: PLC0415
+
+    torch.manual_seed(12)
+    h, w = 25, 40
+    left = torch.randn((256, 37), device="cuda", dtype=torch.float16).t()  # last chunk can be ragged
+    right = torch.randn((256, h * w), device="cuda", dtype=torch.float16)
+    with torch.inference_mode(), torch.autocast("cuda", torch.float16):
+        expected = torch.nn.functional.pad((left @ right).view(37, 1, h, w), (0, 0, 0, rows))
+        actual = _padded_cost_maps(left, right, h, w, rows)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+
 def test_kernels_gma_matrix_rows_and_fused_attention(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Beyond `GMA_MATRIX_BYTES` the matrix keeps its first rows and fused attention adds the rest: the same output."""
+    """Cached and fused CUDA attention rows agree with caching the complete matrix."""
     from fastforks.flow.models.flowformer import model  # noqa: PLC0415
     from fastforks.flow.models.flowformer.net.FlowFormer.LatentCostFormer import gma  # noqa: PLC0415
 
@@ -125,7 +160,7 @@ def test_kernels_gma_matrix_rows_and_fused_attention(monkeypatch: pytest.MonkeyP
     fmap = torch.randn(2, 16, 5, 6)
     with torch.inference_mode():
         whole = model._gma_attention(att, fmap)
-        monkeypatch.setattr(model, "GMA_MATRIX_BYTES", 2 * 30 * 2 * 7)  # 7 of 30 rows per image
+        monkeypatch.setattr(model, "GMA_CUDA_MATRIX_BYTES", 2 * 30 * 2 * 7)  # 7 of 30 rows per image
         split = model._gma_attention(att, fmap)
         assert len(whole) == 1
         assert len(split) == 3

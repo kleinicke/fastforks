@@ -1,9 +1,10 @@
 """The max fusion passes convert as many modules as before `_core.patch.override`: an exact `type(m) is X` check on a
 module that an earlier pass already overrode is False (`type(m)` is a per-instance subclass, see `base_type`), so a
 later pass silently skips it and kernels runs slower with the same output (the goldens cannot see it).
-`EXPECTED` was recorded on main f5927bc and eaac007 (bound-method overrides, no class swap; AANet, CoEx, FS-S and
+`EXPECTED` was recorded on main f5927bc and eaac007 (bound-method overrides, no class swap; AANet, FS-S and
 LAS2-S re-recorded on main e7cf4f8, where the 10-29..10-31 kernel rounds only added overrides; AANet, BridgeDepth,
-FS-S, HITNet and NMRF on main 8f373685, likewise only added overrides): the smallest variant of
+FS-S, HITNet and NMRF on main 8f373685, likewise only added overrides; BridgeDepth, CAS-GWCNet, DEFOM, GWCNet,
+Metric3D, NMRF and PSMNet re-recorded on v0.3.1 2026-11-29: every count only grew): the smallest variant of
 each family with a kernels backend plus `_VARIANTS`, loaded on CUDA and called once at its minimum input size (some
 passes
 run on the first call)."""
@@ -43,11 +44,15 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
     ),
     "bridgedepth-sf@1": (
         1229,
-        104,
+        106,
         {
+            "Backbone.forward": 1,
+            "Conv2d.forward": 1,
             "DinoVisionTransformer.get_intermediate_layers": 1,
+            "InstanceNorm2d.forward": 2,
             "KernelsWindowAttention.attn": 10,
             "MemEffAttention.forward": 24,
+            "ResidualBlock.forward": 6,
         },
     ),
     "c-fast-foundationstereo@1": (
@@ -64,23 +69,8 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "ResnetBasicBlock3D.forward": 1,
         },
     ),
-    "cas-gwcnet-c-sceneflow@1": (692, 124, {"Conv2d.forward": 64, "Conv3d.forward": 60, "ConvTranspose3d.forward": 12}),
+    "cas-gwcnet-c-sceneflow@1": (692, 195, {"Conv2d.forward": 64, "Conv3d.forward": 60, "ConvTranspose3d.forward": 12}),
     "cfnet-sceneflow@1": (666, 111, {"Conv2d.forward": 50, "Conv3d.forward": 70, "ConvTranspose3d.forward": 12}),
-    "coex-sceneflow@1": (  # CostVolume override: stereo_ops cost-volume kernel (kernel round 10-29)
-        526,
-        118,
-        {
-            "BasicConv.forward": 38,
-            "BatchNorm2d.forward": 20,
-            "BatchNorm3d.forward": 19,
-            "BatchNormAct2d.forward": 48,
-            "Conv2d.forward": 75,
-            "Conv3d.forward": 16,
-            "ConvTranspose2d.forward": 5,
-            "ConvTranspose3d.forward": 3,
-            "CostVolume.forward": 1,
-        },
-    ),
     "crestereo-eth3d@1": (126, 0, {"Conv2d.forward": 38, "LinearAttention.feature_map": 2}),
     "da3-giant-1.1@1": (11, 0, {}),
     "da3-large-1.1@1": (11, 0, {}),
@@ -92,6 +82,7 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "BasicEncoder.forward": 1,
             "Conv2d.forward": 100,
             "ConvBlock.forward": 4,
+            "DPTFeat.forward": 1,
             "DinoVisionTransformer.get_intermediate_layers": 1,
             "InstanceNorm2d.forward": 18,
             "MultiBasicEncoder.forward": 1,
@@ -138,7 +129,7 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "ResnetBasicBlock3D.forward": 3,
         },
     ),
-    "gwcnet-g-sceneflow@1": (477, 87, {"Conv2d.forward": 55, "Conv3d.forward": 30, "ConvTranspose3d.forward": 6}),
+    "gwcnet-g-sceneflow@1": (477, 134, {"Conv2d.forward": 55, "Conv3d.forward": 30, "ConvTranspose3d.forward": 6}),
     "great-igev-eth3d@1": (  # recorded on attempt/igevpp-max (new family overrides)
         955,
         113,
@@ -222,6 +213,8 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "ConvGRU.forward": 3,
             "ConvTranspose2dLoRA.lora_dropout": 1,
             "LoRALinear.lora_dropout": 8,
+            "RAFTDepthNormalDPT5.upsample_flow": 1,
+            "Token2Feature.forward": 1,
         },
     ),
     "midas-dpt-beit-large-512@1": (
@@ -282,8 +275,17 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "InstanceNorm2d.forward": 17,
         },
     ),
-    "nmrf-sceneflow@1": (388, 0, {"KernelsWindowAttention.attn": 10}),
-    "psmnet-sceneflow@1": (475, 85, {"Conv2d.forward": 61, "Conv3d.forward": 22, "ConvTranspose3d.forward": 6}),
+    "nmrf-sceneflow@1": (
+        388,
+        2,
+        {
+            "Backbone.forward": 1,
+            "InstanceNorm2d.forward": 2,
+            "KernelsWindowAttention.attn": 10,
+            "ResidualBlock.forward": 6,
+        },
+    ),
+    "psmnet-sceneflow@1": (475, 133, {"Conv2d.forward": 61, "Conv3d.forward": 22, "ConvTranspose3d.forward": 6}),
     "rt-monster-plusplus-mix-all@1": (
         759,
         53,
@@ -347,8 +349,11 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
         1376,
         285,
         {
+            "Attention.flash": 24,
+            "Attention.forward": 24,
             "Conv2d.forward": 173,
             "ConvTranspose2d.forward": 12,
+            "DAv2Encoder.forward": 1,
             "DinoVisionTransformer.get_intermediate_layers": 1,
             "InstanceNorm2d.forward": 92,
             "Mlp.forward": 11,

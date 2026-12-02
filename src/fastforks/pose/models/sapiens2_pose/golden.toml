@@ -1,0 +1,69 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
+# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+
+[tolerance]
+# CPU float32, measured 2026-11-28 (x86-64): keypoints median |diff| 0.020 / 0.028 px (0.4b / 1b), 1.5 % / 0.16 % beyond
+# 0.5 px (argmax ties, DARK Newton steps on flat peaks: up to 210 / 213 px), scores max |diff| 0.0051 / 0.0043. Upstream
+# rotates q / k in bfloat16 in every dtype: 1-ulp fp32 changes upstream of it flip bf16 roundings (as Sapiens2 seg).
+cpu_atol = 0.006
+cpu_extra = [["keypoints", 0.5]]
+cpu_outliers = 0.03
+# CUDA fp16 portable, measured 2026-11-28 (RTX 5060 Ti), keypoints scored >= 0.3 (98 % of them): mean 0.75 / 0.020 px,
+# p99 0.11 / 0.064 px; the 0.4b mean is one DARK Newton outlier (532 px, as upstream's own bf16 run, see results/).
+# Our DARK step is bounded to 5 heatmap px (topdown.dark_step); the reference's unbounded steps beyond that (~1 % of the
+# 0.4b sure keypoints, up to 550 px) set the 0.4b mean (1.72 px; p99 unchanged 0.11 px). Back to the family mean once
+# the golden is regenerated with a bounded reference (golden upload at release; dev-repo results 2026-11-28_nm13_dark_bound.md).
+gpu_mean = 0.05
+gpu_p99 = 0.25
+gpu_min_score = 0.3
+gpu_extra = [["boxes", 1e-06, 1e-06], ["keypoint_scores", 0.004, 0.015], ["scores", 0.002, 0.004]]
+
+[refs."sapiens2-pose-0.4b@1"]
+sha256 = "4888a447e2f38b3b8977a2a7d151e82ae5fd4c08ee21666df63ef585a573b9bf"
+upstream = "https://github.com/facebookresearch/sapiens2@7e5bae88456ac418ff0e58e74106c9fe192055d4"
+settings = "CPU float32, config test_pipeline + data_preprocessor + UDPHeatmap decode, flip test off (vis_pose.py protocol), torch 2.14.1+cu130"
+gpu_mean = 2.5  # 1.72: the reference's unbounded DARK steps (ours <= 5 px), one sure keypoint 691 px off; p99 0.11 px
+
+[refs."sapiens2-pose-1b@1"]
+sha256 = "353d0e22388a08cf7061c4191272b6ea6305cf33df008afbdcd1149fae9c1e51"
+upstream = "https://github.com/facebookresearch/sapiens2@7e5bae88456ac418ff0e58e74106c9fe192055d4"
+settings = "CPU float32, config test_pipeline + data_preprocessor + UDPHeatmap decode, flip test off (vis_pose.py protocol), torch 2.14.1+cu130"
+
+[validated."sapiens2-pose-0.4b@1"]
+kernels = ["sapiens2_ops@20cfca7e340c:sm_120", "swiglu@25fe34a2d389:sm_120"]
+symbols = {"sapiens2_ops" = {"inorm_apply" = "342d1cb585f3fe6f", "inorm_finalize" = "710a7f072d2dc48e", "inorm_stats" = "4a5729dafeee46cd", "qkv_prep" = "2b4030c6eaee34e3"}, "swiglu" = {"swiglu" = "407ccde1e32dee74"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 1.71769
+p99_px = 0.14503
+
+[validated."sapiens2-pose-0.4b@1".windows]
+kernels = ["sapiens2_ops@17af2d120c53:sm_120", "swiglu@25fe34a2d389:sm_120"]
+symbols = {"sapiens2_ops" = {"inorm_apply" = "134f41b59a4bd0d2", "inorm_finalize" = "9e3bda2412866a55", "inorm_stats" = "0563fb01cb8b9972", "qkv_prep" = "7e44139d8b706e90"}, "swiglu" = {"swiglu" = "407ccde1e32dee74"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 1.71789
+p99_px = 0.1285
+
+[validated."sapiens2-pose-1b@1"]
+kernels = ["sapiens2_ops@20cfca7e340c:sm_120", "swiglu@25fe34a2d389:sm_120"]
+symbols = {"sapiens2_ops" = {"inorm_apply" = "342d1cb585f3fe6f", "inorm_finalize" = "710a7f072d2dc48e", "inorm_stats" = "4a5729dafeee46cd", "qkv_prep" = "2b4030c6eaee34e3"}, "swiglu" = {"swiglu" = "407ccde1e32dee74"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.0207
+p99_px = 0.07134
+
+[validated."sapiens2-pose-1b@1".windows]
+kernels = ["sapiens2_ops@17af2d120c53:sm_120", "swiglu@25fe34a2d389:sm_120"]
+symbols = {"sapiens2_ops" = {"inorm_apply" = "134f41b59a4bd0d2", "inorm_finalize" = "9e3bda2412866a55", "inorm_stats" = "0563fb01cb8b9972", "qkv_prep" = "7e44139d8b706e90"}, "swiglu" = {"swiglu" = "407ccde1e32dee74"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.01996
+p99_px = 0.0667

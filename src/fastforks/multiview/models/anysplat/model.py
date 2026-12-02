@@ -21,17 +21,18 @@ import contextlib
 import functools
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.half import fp16_accumulate
+from fastforks._core.half import fp16_accumulate, fp32_accumulate
 from fastforks._core.patch import is_base, override
 from fastforks._core.upload import device_tensor
 from fastforks.kernels.cudnn_hacc import conv_half_acc
 from fastforks.multiview._runner import Forward, Runner, invert
+from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
 from fastforks.shared.qk_affine import cached_qk_affine
@@ -43,6 +44,8 @@ from .net.models.aggregator import Aggregator, slice_expand_and_flatten
 from .net.utils.pose_enc import pose_encoding_to_extri_intri
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from fastforks.multiview._runner import Context
 
 PATCH = 14  # fixed: the ViT patch size
@@ -144,9 +147,15 @@ class Net(nn.Module):
 
 
 def _net(ctx: Context) -> Net:
-    sd = {k.removeprefix("encoder."): v for k, v in ctx.state_dict().items()}  # bf16 + fp32: cast on copy
-    net = Net()
-    net.load_state_dict(sd, strict=True)
+    sd = {k.removeprefix("encoder."): v for k, v in ctx.state_dict().items()}
+    if ctx.device.type == "cuda":
+        with torch.device("meta"):
+            net = Net()
+        half = ("aggregator.", "depth_head.", "gaussian_param_head.") if ctx.dtype != "float32" else ()
+        assign_inference_weights(net, sd, ctx.device, half)
+    else:
+        net = Net()
+        net.load_state_dict(sd, strict=True)
     return net.eval().requires_grad_(requires_grad=False).to(ctx.device)
 
 
@@ -237,7 +246,9 @@ def gaussians(raw: torch.Tensor, pts: torch.Tensor, voxel_size: float) -> dict[s
     }
 
 
-class _Base(Runner):
+class _Common(Runner):
+    """The runner's inputs and outputs around `predict` (the network itself is the subclass's)."""
+
     intrinsics = "unused"
     cam_to_world = "unused"
     depth_range = "unused"
@@ -245,10 +256,6 @@ class _Base(Runner):
     min_views = 1
     batch = None
     Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        super().__init__(ctx)
-        self.net = _net(ctx)
 
     def resize(self, images: torch.Tensor) -> tuple[torch.Tensor, int, int]:
         h0, w0 = images.shape[-2:]
@@ -283,6 +290,12 @@ class _Base(Runner):
         """Depth, points, cameras of every view and the scene's Gaussians, in the frame of `images[0]`."""
         maps = self.forward(images, intrinsics, cam_to_world, depth_range)
         return maps | gaussians(maps.pop(RAW), maps.pop(POINTS), self.ctx.params.voxel_size)
+
+
+class _Base(_Common):
+    def __init__(self, ctx: Context) -> None:
+        super().__init__(ctx)
+        self.net = _net(ctx)
 
 
 class _FP32Out(nn.Module):
@@ -468,6 +481,11 @@ class Portable(_Fast):
 class _PatchEmbed(FastViT):
     """The shared fast DINOv2 path, with upstream VGGT's position interpolation (`size=` instead of `scale_factor=`)."""
 
+    def _project_qkv(self, projection: nn.Linear, x: torch.Tensor) -> torch.Tensor:
+        # Small differences in this encoder reach both the camera and depth heads.
+        with fp32_accumulate():
+            return super()._project_qkv(projection, x)
+
     def interpolate_pos(self, h0: int, w0: int) -> torch.Tensor:
         """Upstream `interpolate_pos_encoding` (interpolate_offset 0: output size), fp32."""
         vit, pe = self.vit, self.pos_fp32.to(self.vit.pos_embed.device)
@@ -485,17 +503,18 @@ class _PatchEmbed(FastViT):
 
 def fast_patch_embed(pe: nn.Module, attn: str) -> _PatchEmbed:
     """The aggregator's DINOv2 (ViT-L/14, 4 registers) rebuilt as the shared ViT -> fast fp16 path (`fastbb` flash)."""
-    vit = vit_large(
-        img_size=518,
-        patch_size=PATCH,
-        num_register_tokens=4,
-        interpolate_antialias=True,
-        interpolate_offset=0.0,
-        block_chunks=0,
-        init_values=1.0,
-    )
-    vit.load_state_dict({k: v.float() for k, v in pe.state_dict().items()}, strict=True)
-    return _PatchEmbed(vit.to(next(pe.parameters()).device).eval(), attn, None)
+    with torch.device("meta"):
+        vit = vit_large(
+            img_size=518,
+            patch_size=PATCH,
+            num_register_tokens=4,
+            interpolate_antialias=True,
+            interpolate_offset=0.0,
+            block_chunks=0,
+            init_values=1.0,
+        )
+    vit.load_state_dict(pe.state_dict(), strict=True, assign=True)
+    return _PatchEmbed(vit.eval(), attn, None)
 
 
 def _hacc_forward(self: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
@@ -564,4 +583,48 @@ class _Upstream(Portable):
         return self.net(x)
 
 
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": mlx_wrap.port(_Upstream)}
+class _MlxPortable(_Common):
+    """Apple MLX: the network written in MLX operations (`mlx_net`) from the checkpoint's tensors."""
+
+    dtypes = ("float32", "float16")
+    module = Runner.module  # the MLX network is not exportable
+    CACHE_MB: ClassVar[dict[str, int]] = {"*": 128}  # the buffer cache this mode asks for, by variant ('*': all)
+
+    def __init__(self, ctx: Context) -> None:
+        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
+        super().__init__(ctx)
+        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        path = ctx.weights()[0]
+
+        def strip(sd: Mapping[str, Any]) -> dict[str, Any]:
+            return {k.removeprefix("encoder."): v for k, v in sd.items()}
+
+        self.mlx = mlx_port.recorded(
+            ctx,
+            mlx_net.LAYOUT,
+            lambda sd: mlx_net.MlxAnySplat(sd, ctx.dtype),
+            real=lambda: strip(ctx.state_dict()),
+            skeleton=lambda: strip(mlx_port.header_skeleton(path)),
+            sources=mlx_net.SOURCES,
+        )
+        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
+            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
+
+            request_cache(self, mb)
+
+    def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Images `[1, S, 3, hn, wn]` in `[0, 1]` -> upstream's prediction dict (`gs` as `[S, C, H, W]`)."""
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        out = self.mlx(to_mx(x[0].float()))
+        pred = {k: to_torch(v)[None] for k, v in out.items() if k != "gs"}
+        pred["gs"] = to_torch(out["gs"])[None].permute(0, 1, 4, 2, 3)  # `outputs` permutes it back: a view, no copy
+        return pred
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Upstream)}

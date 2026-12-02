@@ -17,7 +17,7 @@ image always gives the same logits; upstream draws random ones on every call.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import sys
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -34,6 +34,8 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.seginfer import resize, target_size, upsample, upsample_argmax
 
+from .params import Params
+
 if TYPE_CHECKING:
     from fastforks.segmentation._runner import Context
 
@@ -44,19 +46,6 @@ _GELU = 5  # fixed: fvm activation code of exact (erf) GELU, the MLP activation
 # input the 2048 x 512 resize gives (MSCAN-T 1024x2048 image -> 512x1024: 13.8 -> 5.9 ms, MSCAN-L 30.2 -> 19.2 ms)
 _GRAPH_PIXELS = 512 * 2048  # fixed: batch x network H x W
 _GRAPHS = 2  # fixed: graph cache policy
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params`.
-
-    Attributes:
-        arch: Network (`net.ARCHS`): `mscan-t`, `mscan-s`, `mscan-b`, `mscan-l`.
-        resize: Test-time resize rule (`fastforks.shared.seginfer.target_size`), `["mmseg", 2048, 512]`.
-    """
-
-    arch: str
-    resize: tuple[str, int, int]
 
 
 def network(ctx: Context) -> sn.EncoderDecoder:
@@ -200,7 +189,9 @@ class Kernels(Portable):
         Runner.__init__(self, ctx)
         self.net = network(ctx).to(ctx.device, torch.float16).to(memory_format=_CL)
         _prepare_kernels(self.net, ctx.device)
-        self._graphs = SmallShapeGraphs(self._eager, pixels=_GRAPH_PIXELS, graphs=_GRAPHS)
+        self._graphs = SmallShapeGraphs(
+            self._eager, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, capture_warmup=sys.platform != "linux"
+        )
 
     def _eager(self, x: torch.Tensor) -> torch.Tensor:
         with fp16_accumulate():
@@ -216,27 +207,6 @@ class Kernels(Portable):
     module = Runner.module
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the folded network written in `mlx.core` operations (`mlx_net`), the image handling as `Portable`."""
-
-    net: Any  # mlx_net.MlxSegNeXt
-
-    def __init__(self, ctx: Context) -> None:
-        Runner.__init__(self, ctx)
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        self.net = mlx_net.MlxSegNeXt(network(ctx), mlx_wrap.run_dtype(ctx))  # the PyTorch network is not kept
-
-    def _input_dtype(self) -> torch.dtype:
-        return torch.float32
-
-    def _forward(self, x: torch.Tensor) -> torch.Tensor:
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return to_torch(self.net(to_mx(x)))
-
-    module = Runner.module
-
-
-_Mlx = mlx_wrap.port(_MlxPortable, attrs=())  # both modes: the port's Metal kernels are the network
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _Mlx, "kernels_mlx": _Mlx}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable), "kernels_mlx": mlx_wrap.port(Portable)}

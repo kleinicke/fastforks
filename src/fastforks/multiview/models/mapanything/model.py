@@ -31,7 +31,7 @@ import contextlib
 import itertools
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import torch
 import torch.nn.functional as F
@@ -430,7 +430,9 @@ def _host_blocks(encoder: nn.ModuleList, info: nn.ModuleList, dtype: torch.dtype
     return HostBlocks(layout, fill)
 
 
-class _Base(Runner):
+class _Common(Runner):
+    """The inputs, the resize to the network size and the maps back at the input size; `predict` is the network."""
+
     intrinsics = "unused"
     cam_to_world = "unused"
     depth_range = "unused"
@@ -438,8 +440,59 @@ class _Base(Runner):
     min_views = 1
     batch = None
     Params = Params
+
+    def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Images `[V, 3, h, w]` in [0, 1] (network size) -> the maps at the network size."""
+        raise NotImplementedError
+
+    def forward(
+        self,
+        images: torch.Tensor,
+        intrinsics: torch.Tensor | None = None,  # noqa: ARG002 - unused input of the common signature
+        cam_to_world: torch.Tensor | None = None,  # noqa: ARG002
+        depth_range: torch.Tensor | None = None,  # noqa: ARG002
+    ) -> dict[str, torch.Tensor]:
+        """The runner's inputs -> the maps of `__call__`."""
+        h0, w0 = images.shape[-2:]
+        hn, wn = network_size(h0, w0, self.ctx.params.long_side)
+        x = images.float()
+        if (hn, wn) != (h0, w0):
+            x = F.interpolate(x, (hn, wn), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
+        with torch.autocast(x.device.type, enabled=False):
+            out = self.predict(x)
+        if (hn, wn) == (h0, w0):
+            return out
+
+        def up(t: torch.Tensor) -> torch.Tensor:  # [V, h, w(, c)] -> input size
+            y = t.unsqueeze(1) if t.ndim == 3 else t.permute(0, 3, 1, 2)  # noqa: PLR2004
+            y = F.interpolate(y, (h0, w0), mode="bilinear", align_corners=False)
+            return y[:, 0] if t.ndim == 3 else y.permute(0, 2, 3, 1)  # noqa: PLR2004
+
+        k = out["intrinsics"].clone()
+        sx, sy = w0 / wn, h0 / hn
+        k[:, 0, 0] *= sx
+        k[:, 1, 1] *= sy
+        k[:, 0, 2] = (k[:, 0, 2] + 0.5) * sx - 0.5
+        k[:, 1, 2] = (k[:, 1, 2] + 0.5) * sy - 0.5
+        mask = F.interpolate(out["mask"][:, None].float(), (h0, w0), mode="nearest")[:, 0] > 0.5  # noqa: PLR2004
+        return dict(out, depth=up(out["depth"]), confidence=up(out["confidence"]),
+                    world_points=up(out["world_points"]), mask=mask, intrinsics=k)  # fmt: skip
+
+    def __call__(
+        self,
+        images: torch.Tensor,
+        intrinsics: torch.Tensor | None,
+        cam_to_world: torch.Tensor | None,
+        depth_range: torch.Tensor | None,
+    ) -> dict[str, torch.Tensor]:
+        """Depth, points and cameras of every view, in the frame of `images[0]` (metric)."""
+        return self.forward(images, intrinsics, cam_to_world, depth_range)
+
+
+class _Base(_Common):
     gacc = False  # fp16-accumulate GEMMs in the encoder (except the SwiGLU w3)
     dense_chunk = 8  # views per DPT chunk
+    compact_dense_features = False
 
     def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
@@ -548,8 +601,12 @@ class _Base(Runner):
             else:  # per view: the scale token sits out
                 y = self.block(p, x[:, :-1].reshape(v, n + 1, c))
                 x = torch.cat([y.view(1, -1, c), x[:, -1:]], 1)
-            if i in INTERMEDIATE or i == self.info_count - 1:
-                outs.append(info.norm(x))
+            if i == self.info_count - 1 or i in INTERMEDIATE:
+                normalized = info.norm(x)
+                if i != self.info_count - 1 and self.compact_dense_features:
+                    normalized = normalized.to(self.dt)
+                outs.append(normalized)
+                del normalized
         return [o[0, :-1].view(v, n + 1, c) for o in outs], outs[-1][0, -1]
 
     # ------------------------------------------------------------------ heads
@@ -575,6 +632,24 @@ class _Base(Runner):
             return out.view(*pixels.shape[:-1], channels)
         return F.linear(pixels.float(), self.head_w, self.head_b)
 
+    def _project_by_rows(self, y: torch.Tensor, head: torch.nn.Module, rows: int) -> torch.Tensor:
+        """Preserve the 3x3 head convolution context and retain only the projected output for each stripe."""
+        views, _, h, w = y.shape
+        out = torch.empty((views, h, w, self.head_w.shape[0]), device=y.device, dtype=torch.float32)
+        memory_format = (
+            torch.channels_last if y.is_contiguous(memory_format=torch.channels_last) else torch.contiguous_format
+        )
+        for start in range(0, h, rows):
+            end = min(start + rows, h)
+            lo, hi = max(0, start - 1), min(h, end + 1)
+            stripe = y[..., lo:hi, :].contiguous(memory_format=memory_format)
+            refined = head(stripe)
+            del stripe
+            image = self.project_head(refined)
+            out[:, start:end].copy_(image[:, start - lo : end - lo])
+            del image, refined
+        return out
+
     def dense(self, feats: list[torch.Tensor], h: int, w: int) -> torch.Tensor:
         """DPT on 4 `[V, C, gh, gw]` features -> raw head output `[V, h, w, 6]` (fp32)."""
         dh: Any = self.net.dense_head
@@ -584,8 +659,13 @@ class _Base(Runner):
         for s in range(0, feats[0].shape[0], self.dense_chunk):
             y = dh[0]([f[s : s + self.dense_chunk] for f in feats])
             y = F.interpolate(dh[1].conv1(y), (h, w), mode="bilinear", align_corners=True)
-            y = dh[1].conv2(y)  # 3x3 conv + ReLU (the last 1x1 conv is head_w / head_b)
-            outs.append(self.project_head(y))
+            rows = 128  # bounded head convolution workspace, with the original view batch
+            if self.compact_dense_features and y.numel() * y.element_size() >= 128 << 20 and y.shape[-2] > rows:
+                outs.append(self._project_by_rows(y, dh[1].conv2, rows))
+            else:
+                y = dh[1].conv2(y)  # 3x3 conv + ReLU (the last 1x1 conv is head_w / head_b)
+                outs.append(self.project_head(y))
+            del y
         return torch.cat(outs) if len(outs) > 1 else outs[0]
 
     def _staged_blocks(self) -> Generator[_Blk]:
@@ -600,6 +680,8 @@ class _Base(Runner):
         norm = self.net.fusion_norm_layer
         feats = F.layer_norm(tok[:, 1:].float(), (DIM,), norm.weight, norm.bias, 1e-6)
         layers, scale_tok = self.share(feats, tok[:, 0].float(), info)
+        if self.compact_dense_features:
+            feats = feats.to(self.dt)
         return feats, layers, scale_tok
 
     def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
@@ -640,50 +722,6 @@ class _Base(Runner):
             "metric_scale": scale.expand(v).clone(),
         }
 
-    # ------------------------------------------------------------------ runner interface
-    def forward(
-        self,
-        images: torch.Tensor,
-        intrinsics: torch.Tensor | None = None,  # noqa: ARG002 - unused input of the common signature
-        cam_to_world: torch.Tensor | None = None,  # noqa: ARG002
-        depth_range: torch.Tensor | None = None,  # noqa: ARG002
-    ) -> dict[str, torch.Tensor]:
-        """The runner's inputs -> the maps of `__call__`."""
-        h0, w0 = images.shape[-2:]
-        hn, wn = network_size(h0, w0, self.ctx.params.long_side)
-        x = images.float()
-        if (hn, wn) != (h0, w0):
-            x = F.interpolate(x, (hn, wn), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
-        with torch.autocast(x.device.type, enabled=False):
-            out = self.predict(x)
-        if (hn, wn) == (h0, w0):
-            return out
-
-        def up(t: torch.Tensor) -> torch.Tensor:  # [V, h, w(, c)] -> input size
-            y = t.unsqueeze(1) if t.ndim == 3 else t.permute(0, 3, 1, 2)  # noqa: PLR2004
-            y = F.interpolate(y, (h0, w0), mode="bilinear", align_corners=False)
-            return y[:, 0] if t.ndim == 3 else y.permute(0, 2, 3, 1)  # noqa: PLR2004
-
-        k = out["intrinsics"].clone()
-        sx, sy = w0 / wn, h0 / hn
-        k[:, 0, 0] *= sx
-        k[:, 1, 1] *= sy
-        k[:, 0, 2] = (k[:, 0, 2] + 0.5) * sx - 0.5
-        k[:, 1, 2] = (k[:, 1, 2] + 0.5) * sy - 0.5
-        mask = F.interpolate(out["mask"][:, None].float(), (h0, w0), mode="nearest")[:, 0] > 0.5  # noqa: PLR2004
-        return dict(out, depth=up(out["depth"]), confidence=up(out["confidence"]),
-                    world_points=up(out["world_points"]), mask=mask, intrinsics=k)  # fmt: skip
-
-    def __call__(
-        self,
-        images: torch.Tensor,
-        intrinsics: torch.Tensor | None,
-        cam_to_world: torch.Tensor | None,
-        depth_range: torch.Tensor | None,
-    ) -> dict[str, torch.Tensor]:
-        """Depth, points and cameras of every view, in the frame of `images[0]` (metric)."""
-        return self.forward(images, intrinsics, cam_to_world, depth_range)
-
 
 class Portable(_Base):
     """Plain PyTorch: float32 (CPU / CUDA) or float16 (CUDA) = friendly (fp16 GEMMs, SDPA, fp32 heads)."""
@@ -702,6 +740,8 @@ class Kernels(_Base):
     """`fastbb` flash attention (fp16 accumulation) everywhere, fp16-accumulate encoder GEMMs, not w3."""
 
     gacc = True
+
+    compact_dense_features = True
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
@@ -738,8 +778,43 @@ class Kernels(_Base):
         return self.flash(q, k, v, d**-0.5).view(b, n, h * d)
 
 
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("predict",)),
-}
+class _MlxPortable(_Common):
+    """Apple MLX: the network written in MLX operations (`mlx_net`) from the checkpoint's tensors."""
+
+    dtypes = ("float32", "float16")
+    module = Runner.module  # the MLX network is not exportable
+    CACHE_MB: ClassVar[dict[str, int]] = {"*": 128}  # the buffer cache this mode asks for, by variant ('*': all)
+
+    def __init__(self, ctx: Context) -> None:
+        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
+        super().__init__(ctx)
+        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        path = ctx.weights()[0]
+        self.mlx = mlx_port.recorded(
+            ctx,
+            mlx_net.LAYOUT,
+            lambda sd: mlx_net.MlxMapAnything(sd, ctx.dtype),
+            real=ctx.state_dict,
+            skeleton=lambda: mlx_port.header_skeleton(path),
+            sources=mlx_net.SOURCES,
+        )
+        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
+            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
+
+            request_cache(self, mb)
+
+    def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Images `[V, 3, h, w]` in [0, 1] (network size) -> the maps at the network size."""
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        out = {k: to_torch(v) for k, v in self.mlx(to_mx(x.float())).items()}
+        out["mask"] = out["mask"] > 0.5  # noqa: PLR2004 - 0 / 1
+        return out
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("predict",))}

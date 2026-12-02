@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import contextlib
 import threading
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 import torch
@@ -28,21 +27,14 @@ from fastforks.shared.cuda_graphs import CAPTURE_LOCK, GraphCache, capture_strea
 from fastforks.shared.depth_anything_v2.fast_vit import HEAD_DIM, _flash, _fp16_accumulate
 from fastforks.shared.host_blocks import StreamedModuleList
 
-from .net import CONFIGS, PATCH, REGISTERS, DINOv3ViT, rope_table
+from .config import CONFIGS, PATCH, REGISTERS
+from .net import DINOv3ViT, rope_table
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.features._runner import Context
 
     from .net import _Layer
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params`."""
-
-    arch: str  # "vits16", "vitb16", "vitl16" or "vith16plus"
-    fp16_accumulate: bool  # portable: cuBLAS fp16 accumulation in the GEMMs (option)
-    stream: bool = False
 
 
 _WIDE = 768  # ViT-B and wider: fp16 residual stream past 65504 without the scale
@@ -251,10 +243,13 @@ class Kernels(Runner):
         p = self.k.gemm(cols.view(b, gh * gw, -1), w, conv.bias, acc32=True)  # fp32 sums: the stream starts exact
         return torch.cat([e.cls_token.expand(b, -1, -1), e.register_tokens.expand(b, -1, -1), p], 1)
 
-    def _forward(self, image: torch.Tensor, layers: tuple[int, ...]) -> list[torch.Tensor]:
+    def _forward(
+        self, image: torch.Tensor, layers: tuple[int, ...], cs: torch.Tensor | None = None
+    ) -> list[torch.Tensor]:
         """fp16 `[last_hidden_state, *hidden states at layers]` (hidden states still divided by the stream scale)."""
         net = self.net
-        cs = self._rope_table(image.shape[-2] // PATCH, image.shape[-1] // PATCH, image.device)
+        if cs is None:
+            cs = self._rope_table(image.shape[-2] // PATCH, image.shape[-1] // PATCH, image.device)
         t = self._tokens(image)
         total = t.shape[0] * t.shape[1] * 2 * self.cfg.num_heads * (HEAD_DIM // 4)  # q / k half2 pairs per half head
         grid = kernels.linear(total)
@@ -272,8 +267,13 @@ class Kernels(Runner):
         """Drop every CUDA graph and free its memory pool on the device (`torch.cuda.empty_cache`)."""
         self._cache.release()
 
-    def _graph_forward(self, image: torch.Tensor) -> list[torch.Tensor]:
-        return self._forward(image, self._layers)
+    def _graph_forward(self, image: torch.Tensor) -> tuple[list[torch.Tensor], torch.Tensor]:
+        cs = self._rope_table(image.shape[-2] // PATCH, image.shape[-1] // PATCH, image.device)
+        # The raw RoPE kernel captures this address. Keep the actual table alive even when the FIFO evicts it.
+        return self._forward(image, self._layers, cs), cs
+
+    def _graph_float(self, captured: tuple[list[torch.Tensor], torch.Tensor]) -> dict[str, torch.Tensor]:
+        return self._float(captured[0])
 
     def _float(self, outs: list[torch.Tensor]) -> dict[str, torch.Tensor]:
         """Copy the graph or eager outputs directly into their final FP32 tensors."""
@@ -309,7 +309,7 @@ class Kernels(Runner):
             ):
                 with self._lock:  # `_layers` is the argument of the graph forward
                     self._layers = layers
-                    outs = self._cache.run((tuple(image.shape), layers), image, post=self._float)
+                    outs = self._cache.run((tuple(image.shape), layers), image, post=self._graph_float)
                 if outs is None:  # first call of the shape / cache busy / capture failed
                     outs = self._float(self._eager(image, layers))
             else:
@@ -317,24 +317,4 @@ class Kernels(Runner):
             return outs
 
 
-class MlxPortable(Runner):
-    """Apple MLX (`device="mlx"`): the network in MLX array operations (`mlx_net`), float32 or fp16."""
-
-    batch = None
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert or read the cached weights and build the MLX network."""
-        super().__init__(ctx)
-        from . import mlx_net  # noqa: PLC0415 - needs the mlx extra
-
-        self.engine = mlx_net.Engine(ctx)
-        _init(self, ctx.params.arch)
-
-    def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
-        """Features of a resized, normalised batch."""
-        last, states = self.engine(image, layers)
-        return _outputs(last, torch.stack([state.float() for state in states], 1) if states else None)
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}

@@ -24,11 +24,10 @@ import weakref
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import torch
-import torch.nn.functional as F
 
 from fastforks._core.errors import InputError
-from fastforks._core.sampling import grid_sample
+from fastforks._core.lazy import lazy
+from fastforks._core.sampling import grid_sample, keep_range
 from fastforks._core.upload import device_tensor
 from fastforks.stereo.geometry.cameras import hw_size
 from fastforks.stereo.geometry.rig import (
@@ -46,7 +45,14 @@ from fastforks.stereo.geometry.rig import (
 )
 
 if TYPE_CHECKING:
+    import torch
+    import torch.nn.functional as F
+
     from fastforks.stereo.geometry.cameras import Camera
+else:
+    torch = lazy("torch")
+    F = lazy("torch.nn.functional")
+
 
 _GRID = 9  # border samples per side, as cv::getRectangles (exact OpenCV parity for pinhole models)
 _GRID_WIDE = 33  # non-pinhole models: curved borders need denser samples for a tight inner rectangle
@@ -660,7 +666,7 @@ class Rectification:
         n = x_left.shape[0]
         x = torch.cat([x_left.to(dev), x_right.to(dev)]).to(dtype)  # transfer before the dtype conversion
         grid = grid if n == 1 else grid.repeat_interleave(n, 0)
-        out = grid_sample(x, grid, mode="bilinear", padding_mode="zeros", align_corners=True)
+        out = keep_range(grid_sample(x, grid, mode="bilinear", padding_mode="zeros", align_corners=True), x)
         result = (restore_left(out[:n]), restore_right(out[n:]))
         if return_valid:
             numpy = isinstance(left, np.ndarray)

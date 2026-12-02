@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+import sys
 import types
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -15,19 +15,10 @@ from fastforks.stereo._runner import Forward, Runner
 
 from .net.inference import fold_for_inference, forward_fast
 from .net.mocha_stereo import Mocha
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.stereo._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Architecture (card `[params]`) and load options (card `[options]`)."""
-
-    max_disp: int
-    mccv: bool  # motif channel correlation volume (V1); V2 feeds the plain left features to the hourglass
-    iters: int
-    cuda_graphs: bool  # kernels replays CUDA graphs for small repeated shapes
 
 
 class _LeftFeatures(torch.nn.Module):
@@ -37,7 +28,8 @@ class _LeftFeatures(torch.nn.Module):
         return list(features_left)
 
 
-def _net(ctx: Context) -> Mocha:
+def _skeleton(ctx: Context) -> Mocha:
+    """The network without weights (its structure only)."""
     args = types.SimpleNamespace(  # upstream evaluate_stereo.py defaults
         hidden_dims=[128] * 3,
         n_downsample=2,
@@ -48,9 +40,15 @@ def _net(ctx: Context) -> Mocha:
         mixed_precision=False,  # the CUDA path runs in pure fp16 weights instead of autocast
     )
     net = Mocha(args)
-    sd = ctx.state_dict()
     if not ctx.params.mccv:
         net.mccv = _LeftFeatures()  # ty: ignore[invalid-assignment] - same call signature
+    return net
+
+
+def _net(ctx: Context) -> Mocha:
+    net = _skeleton(ctx)
+    sd = ctx.state_dict()
+    if not ctx.params.mccv:
         sd = {k: v for k, v in sd.items() if not k.startswith("CCV.")}
     net.load_state_dict(sd)
     return net.eval().to(ctx.device)
@@ -115,6 +113,8 @@ class Kernels(Runner):
             graphs=_GRAPHS,
             enabled=ctx.params.cuda_graphs,
             capture_after=cudnn_hacc.capture_after(),
+            # The same shape's eager calls prepare its cuDNN plans on Linux.
+            capture_warmup=sys.platform != "linux" or cudnn_hacc.BUILD_AFTER > 0,
         )
 
     def release_graphs(self) -> None:
@@ -160,5 +160,5 @@ RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": mlx_wrap.port(_OnePair, whole="disparity"),
 }
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OnePair, whole="disparity")}

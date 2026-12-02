@@ -38,14 +38,25 @@ from __future__ import annotations
 import abc
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
+import numpy as np
+
 from fastforks._core import runner as core
-from fastforks._core.preprocess import Crop, crop, pad_to, scale
-from fastforks._core.runner import Context, Forward, NoParams
+from fastforks._core.preprocess import Crop, crop, pad_to, pad_to_host, scale
+from fastforks._core.runner import Context, NoParams
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     import torch
 
+    from fastforks._core.runner import Forward
+
 __all__ = ["Context", "Crop", "Forward", "NoParams", "Runner", "crop", "pad_to", "scale"]
+
+
+def __getattr__(name: str) -> object:
+    """`Forward` (it subclasses `torch.nn.Module`: made at its first use)."""
+    return core.__getattr__(name)
 
 
 class Runner(core.Runner):
@@ -84,8 +95,14 @@ class Runner(core.Runner):
             `{"image": [B, 3, scale * H, scale * W]}` (any float dtype) in the input's value range.
         """
 
-    def pad(self, x: torch.Tensor) -> tuple[torch.Tensor, Crop]:
+    def run_with_post(self, image: torch.Tensor, post: Callable[[torch.Tensor], torch.Tensor]) -> torch.Tensor:
+        """Run a batch and apply its output transform, which returns a new tensor."""
+        return post(self(image)["image"])
+
+    def pad(self, x: Any) -> tuple[Any, Crop]:  # noqa: ANN401 - a tensor, or a NumPy array on an array runner
         """Pad a scaled `[B, C, H, W]` batch as the card's `[io] pad` says (fill `family`: override this)."""
+        if isinstance(x, np.ndarray):  # an array runner: NumPy
+            return pad_to_host(x, self.ctx.io)
         return pad_to(x, self.ctx.io)
 
     def module(self) -> torch.nn.Module:

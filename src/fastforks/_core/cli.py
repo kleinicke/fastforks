@@ -6,6 +6,7 @@
     fastforks download [MODEL ...] [--kernels | --kernels-only] [--arch sm_XX[,sm_YY] | --all-archs] [--commercial-only]
                        [--dry-run | --check]
     fastforks cache link
+    fastforks cache mlx [--prune [--dry-run]]
     fastforks bench MODEL [--mode auto|portable|kernels] [--dtype float32|float16|bfloat16] [--device DEV] [--size HxW]
                     [--views N] [--runs N]
     fastforks export MODEL --format onnx|trt [--size HxW [--size-range MINxMIN:MAXxMAX]] [--fp16] [--output PATH]
@@ -32,6 +33,10 @@ that is not local raises an error that names the file and the command.
 `cache link` (re)builds the browsable view `<cache>/<family>/<file name>` (kernels: `<cache>/<lib>/<name>`),
 as relative symlinks to the blobs, for every file of every card and kernel manifest that is in the cache; the view is
 also made whenever a file is resolved or downloaded. Nothing outside the cache is touched.
+`cache mlx` lists the MLX conversion cache (`<cache>/mlx/<task>/<family>/`, one file per variant, revision, layout and
+run dtype, with its provenance) and marks the stale files: no provenance (an older format), a variant no longer
+installed, another revision or weight file, or a file superseded by one of newer port code. `--prune` deletes the
+stale ones (`--dry-run`: only says which); nothing outside `<cache>/mlx/` is deleted.
 
 `bench` times one model of any task on synthetic input (the task's `bench_inputs`: an image, a pair for stereo,
 `--views` views for multi-view; median wall time and peak CUDA memory; on Apple MPS the Metal driver's memory after the
@@ -58,18 +63,20 @@ import csv
 import difflib
 import gc
 import importlib
+import importlib.metadata
 import importlib.resources
 import importlib.util
 import io
 import json
 import os
 import re
+import stat
 import sys
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, get_args
 
-from fastforks._core import registry
+from fastforks._core import mlx_cache, registry
 from fastforks._core.cards import LIBRARY_EXTRA, Commercial, Tier
 from fastforks._core.errors import (
     BackendUnavailableError,
@@ -137,8 +144,12 @@ def _list(args: argparse.Namespace) -> None:
     if registry.commercial_only() and args.commercial is None:
         print(f"{registry.COMMERCIAL_ONLY_ENV}=1: showing only models cleared for commercial use", file=sys.stderr)
     if not ids and args.pattern != "*":  # exit 0 like the hint below: a filter, not an error
-        close = difflib.get_close_matches(args.pattern.lower(), list(_all_cards()), n=3)
-        hint = f"; did you mean {', '.join(close)}?" if close else ""
+        name = args.pattern.lower()
+        if name in registry.TASKS:  # the pattern is on model ids; a task's name is a likely mix-up
+            hint = f"; {name} is a task: fastforks list --task {name}"
+        else:
+            close = difflib.get_close_matches(name, list(_all_cards()), n=3)
+            hint = f"; did you mean {', '.join(close)}?" if close else ""
         print(f"no model matches {args.pattern!r} (with these filters){hint}", file=sys.stderr)
     if not ids and args.commercial == "yes":
         print(
@@ -234,14 +245,17 @@ def _apple_text(card: ModelCard) -> str:
     return f"auto: portable; dtypes {dt} (float32; auto: float16 where measured better)"
 
 
-def _mlx_text(card: ModelCard) -> str:
+def _mlx_text(card: ModelCard, ref: str) -> str:
     """The `apple mlx` row of `info`: the modes and dtypes of the family's MLX port (`device="mlx"`)."""
     if not card.portable_mlx_dtypes:
         return "no port (device='mlx' raises)"
     text = f"portable: {', '.join(card.portable_mlx_dtypes)}"
     if card.mlx_kernel_libs:
         text = f"auto: kernels ({', '.join(card.kernels_mlx_dtypes)}); " + text
-    return text + " (float32 is the default; needs the mlx extra)"
+    from fastforks._core.model import mlx_default  # noqa: PLC0415 - imports torch
+
+    best = mlx_default(card, ref)
+    return text + f" (default: {best[0]} {best[1]}; needs the mlx extra)"
 
 
 def _info(args: argparse.Namespace) -> None:
@@ -264,7 +278,7 @@ def _info(args: argparse.Namespace) -> None:
         "options": ", ".join(_option_text(card, k, val) for k, val in card.options.items()) or "none",
         "modes": ", ".join(card.modes) + _kernel_libs_text(card) + _auto_text(v),
         "apple gpu": _apple_text(card),
-        "apple mlx": _mlx_text(card),
+        "apple mlx": _mlx_text(card, v.ref),
         "outputs": ", ".join(v.outputs) + "".join(f", {k} = {val}" for k, val in v.output_info.items()),
         "input size": size_range(v, card).describe(),
         "revision": f"{v.revision} (pin with `{v.ref}`)",
@@ -486,6 +500,23 @@ def _cache_link(_args: argparse.Namespace) -> int:
     for (g, name), found in sorted(shas.items()):
         if len(found) > 1:
             print(f"note: {g}/{name} is used by files with different contents; the view shows one", file=sys.stderr)
+    return 0
+
+
+def _cache_mlx(args: argparse.Namespace) -> int:
+    """List the MLX conversion cache with each file's state; `--prune` deletes the stale files."""
+    if args.dry_run and not args.prune:
+        print("error: --dry-run goes with --prune", file=sys.stderr)
+        return 2
+    models = _all_cards()
+    if args.prune:
+        removed = mlx_cache.prune(models, dry_run=args.dry_run, log=print)
+        freed = sum(e.size for e, _ in removed)
+        verb = "would free" if args.dry_run else "freed"
+        print(f"{len(removed)} stale file{'' if len(removed) == 1 else 's'}, {verb} {_human_size(freed)}")
+        return 0
+    for line in mlx_cache.table(mlx_cache.entries(), models):
+        print(line)
     return 0
 
 
@@ -904,11 +935,24 @@ def _flag_text(name: str) -> str:
         return f"invalid ({e})"
 
 
+def _tree_size(root: Path) -> int:
+    """Bytes of the regular files under `root`, each inode once; symlinks are skipped (a snapshot link is its blob)."""
+    seen: set[tuple[int, int]] = set()
+    total = 0
+    for dirpath, _dirs, files in os.walk(root):  # followlinks=False: a linked directory is never entered
+        for name in files:
+            st = (Path(dirpath) / name).lstat()
+            if stat.S_ISREG(st.st_mode) and (st.st_dev, st.st_ino) not in seen:
+                seen.add((st.st_dev, st.st_ino))
+                total += st.st_size
+    return total
+
+
 def _cache_text() -> str:
     """The cache directory and its size (one walk of the cache)."""
     try:
         root = cache_root()
-        size = sum(f.stat().st_size for f in root.rglob("*") if f.is_file()) if root.is_dir() else 0
+        size = _tree_size(root) if root.is_dir() else 0
     except (OSError, FastforksError) as e:
         return f"unusable: {e}"
     return f"{root} ({_human_size(size)})"
@@ -968,6 +1012,17 @@ def _env(_args: argparse.Namespace) -> None:
     )
     for k, val in rows.items():
         print(f"{k:22} {val}")
+
+
+def _add_cache(sub: argparse._SubParsersAction) -> None:
+    p = sub.add_parser("cache", help="the cache folder").add_subparsers(required=True)
+    p.add_parser("link", help="(re)build the browsable <family>/<file name> view of the cache").set_defaults(
+        run=_cache_link
+    )
+    q = p.add_parser("mlx", help="the MLX conversion cache: list its files, prune the stale ones")
+    q.add_argument("--prune", action="store_true", help="delete the stale files (only under <cache>/mlx/)")
+    q.add_argument("--dry-run", action="store_true", help="with --prune: list what would be deleted, delete nothing")
+    q.set_defaults(run=_cache_mlx)
 
 
 def _add_stereo(sub: argparse._SubParsersAction) -> None:
@@ -1059,6 +1114,55 @@ def _add_sfm(sub: argparse._SubParsersAction) -> None:
     p.set_defaults(run=_sfm)
 
 
+def _board_arg(text: str) -> tuple[int, int]:
+    cols, sep, rows = text.lower().partition("x")
+    if not sep or not cols.isdigit() or not rows.isdigit():
+        msg = f"expected COLSxROWS inner corners, e.g. 9x6; got {text!r}"
+        raise argparse.ArgumentTypeError(msg)
+    return int(cols), int(rows)
+
+
+def _calibrate(args: argparse.Namespace) -> None:
+    from fastforks import calibration  # noqa: PLC0415 - only for this command
+
+    out = args.output or ("calib.yaml" if len(args.images) == 1 else "stereo.yaml")
+    board, square = args.board, args.square
+    if args.charuco is not None:  # --board counts squares, as cv2.aruco.CharucoBoard
+        board, square = calibration.Charuco(args.board, args.square, args.charuco, args.dictionary), None
+    common = {"board": board, "square": square, "model": args.model, "device": args.device}
+    if len(args.images) == 1:
+        cal = calibration.calibrate_board(args.images[0], **common)
+        path = cal.save(out, args.format)
+        found = f"{int(cal.used.sum())}/{len(cal.used)} views"
+        c = cal.camera
+        print(f"{found}, RMS {cal.rms:.3f} px, fx {c.fx:.1f} fy {c.fy:.1f} cx {c.cx:.1f} cy {c.cy:.1f} -> {path}")
+        return
+    rig = calibration.calibrate_rig(args.images, **common)
+    path = rig.save(out, args.format)
+    per = ", ".join(f"{r:.3f}" for r in rig.camera_rms)
+    print(f"{int(rig.used.all(1).sum())}/{len(rig.used)} views seen by all, RMS {rig.rms:.3f} px ({per}) -> {path}")
+
+
+def _add_calibrate(sub: argparse._SubParsersAction) -> None:
+    p = sub.add_parser(
+        "calibrate", help="checkerboard / ChArUco photos -> camera (one folder) or rig (one folder per camera)"
+    )
+    p.add_argument("images", nargs="+", help="image folder; several folders: one per camera, same views in name order")
+    p.add_argument(
+        "--board", type=_board_arg, required=True, help="inner corners COLSxROWS, e.g. 9x6 (ChArUco: squares, 11x8)"
+    )
+    p.add_argument("--square", type=float, required=True, help="square side, e.g. 0.025 (the unit of the poses)")
+    p.add_argument("--charuco", type=float, metavar="MARKER", help="a ChArUco board with markers of this side")
+    p.add_argument("--dictionary", default="5x5_100", help="ChArUco marker dictionary, e.g. 4x4_50 (default 5x5_100)")
+    p.add_argument("--model", choices=("pinhole", "radtan", "opencv", "kb4"), default="opencv", help="default opencv")
+    p.add_argument(
+        "--format", choices=("opencv", "ros", "kalibr"), default="opencv", help="file format (default opencv)"
+    )
+    p.add_argument("--device", help="e.g. cpu, cuda, cuda:1 (default: as `load`)")
+    p.add_argument("--output", "-o", help="file to write (default calib.yaml, stereo.yaml for several folders)")
+    p.set_defaults(run=_calibrate)
+
+
 _SHOWN = 6  # model ids `doctor` names before "... (N more)"
 
 
@@ -1117,6 +1221,7 @@ def _weights_local(card: ModelCard, v: Variant) -> bool:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line; returns the exit status."""
     ap = argparse.ArgumentParser(prog="fastforks", description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    ap.add_argument("--version", action="version", version=f"fastforks {importlib.metadata.version('fastforks-core')}")
     sub = ap.add_subparsers(required=True)
     p = sub.add_parser("list", help="installed models")
     p.add_argument("pattern", nargs="?", default="*", help="shell-style pattern on the model id (case-insensitive)")
@@ -1167,10 +1272,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="fetch nothing; exit 1 if a file cannot be resolved without network (prints where from)",
     )
     p.set_defaults(run=_download)
-    p = sub.add_parser("cache", help="the cache folder").add_subparsers(required=True)
-    p.add_parser("link", help="(re)build the browsable <family>/<file name> view of the cache").set_defaults(
-        run=_cache_link
-    )
+    _add_cache(sub)
     p = sub.add_parser("bench", help="time one model on synthetic input (an image; a pair for stereo)")
     p.add_argument("model", help="model id (see `fastforks list`)")
     p.add_argument(
@@ -1222,8 +1324,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "doctor", help="optional libraries (versions, what is missing), runnable models, then `env`"
     ).set_defaults(run=_doctor)
     sub.add_parser("env", help="versions, GPU and kernel binaries (for bug reports)").set_defaults(run=_env)
-    _add_stereo(sub)
-    _add_sfm(sub)
+    for add in (_add_stereo, _add_sfm, _add_calibrate):
+        add(sub)
     return _run(ap.parse_args(argv))
 
 

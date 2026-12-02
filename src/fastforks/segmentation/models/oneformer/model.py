@@ -15,7 +15,6 @@ and fp16-accumulate GEMMs.
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -27,6 +26,8 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.maskformer import MaskFormer
 from fastforks.shared.seginfer import pad_bottom_right, pretrained, resize, target_size
 
+from .params import Params
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
@@ -35,23 +36,6 @@ if TYPE_CHECKING:
 # fixed: mask-logit elements per row chunk of the semantic scores (fp16: 128 MB; 1024 x 2048, 250 queries: 8 chunks)
 _ROW_CHUNK = 1 << 26
 _MASK_RESIZE_CHUNK = 1 << 25
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params`.
-
-    Attributes:
-        arch: transformers class, `"OneFormerForUniversalSegmentation"`.
-        resize: Test-time resize rule (`fastforks.shared.seginfer.target_size`), e.g. `["short", 640, 2560]`.
-        pad: The padded input's sides are multiples of this.
-        task_tokens: Token ids of the task text (CLIP tokenizer), zero-padded to the config's `task_seq_len`.
-    """
-
-    arch: str
-    resize: tuple[str, int, int]
-    pad: int
-    task_tokens: tuple[int, ...]
 
 
 class Portable(Runner):
@@ -71,7 +55,7 @@ class Portable(Runner):
         super().__init__(ctx)
         self.net = MaskFormer(
             pretrained(ctx), ctx.torch_dtype, kernels=self.kernels, task_inputs=ctx.params.task_tokens
-        ).to(ctx.device)
+        ).to_device(ctx.device)
 
     def _rows(self, image: torch.Tensor) -> Iterator[tuple[int, torch.Tensor]]:
         """Semantic scores of one image at its size, row chunk by row chunk: `(row, [1, 150, rows, W])`, net dtype.
@@ -160,6 +144,6 @@ class Kernels(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable),
-    "kernels_mlx": mlx_wrap.port(Portable),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable), "kernels_mlx": mlx_wrap.port(Portable)}

@@ -21,7 +21,6 @@ embeddings (the first block's input).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -29,8 +28,9 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import CheckpointMismatchError
-from fastforks.features._runner import Runner
 from fastforks.shared.libnet import features, timm
+
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.features._runner import Context
@@ -40,23 +40,6 @@ _GRID = 128  # fixed: upstream position table side (cpe_max_size 2048 / 16)
 _LS_INIT = 1e-5  # fixed: upstream LayerScale init (B / L), overwritten by the checkpoint
 _PREFIX_KEY = "radio_model."
 _MODEL_KEY = "radio_model.model."
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` / variant `params` / `[options]`."""
-
-    library: str  # "timm": the network is timm's VisionTransformer
-    embed_dim: int
-    depth: int
-    num_heads: int
-    mlp_ratio: float  # MLP width / embed_dim (SO400M: 4304 / 1152)
-    summary_tokens: int  # prefix rows that are summary tokens, one per teacher (v3: 4, v4: 3); the rest are registers
-    layer_scale: bool  # B / L: LayerScale in the blocks
-    pos_align_corners: bool  # the position-table resampling's `align_corners` (B / H: true, L / g: false; upstream)
-    fp16_accumulate: bool  # portable: cuBLAS fp16 accumulation in the GEMMs (option)
-    fp32_accumulate: bool  # kernels: every GEMM through cuBLAS with fp32 accumulation (option)
-    stream: bool = False
 
 
 def _resample(pos: torch.Tensor, h: int, w: int, *, align_corners: bool) -> torch.Tensor:
@@ -83,8 +66,8 @@ class _RadioWalk(features._Walk):  # noqa: SLF001 - the shared walk, with upstre
         return _resample(pos, h, w, align_corners=self.align_corners)
 
 
-def _network(ctx: Context) -> tuple[Any, torch.Tensor, list[int]]:
-    """Load and validate the ViT, position table and ordered summary token indices."""
+def _checkpoint(ctx: Context) -> tuple[dict[str, torch.Tensor], torch.Tensor, torch.Tensor, list[int]]:
+    """Read and validate the checkpoint: `(timm ViT state, position table, prefix tokens, summary token indices)`."""
     p: Params = ctx.params
     what = f"{ctx.variant.ref} checkpoint"
     sd = ctx.state_dict(0, strip="")
@@ -99,7 +82,24 @@ def _network(ctx: Context) -> tuple[Any, torch.Tensor, list[int]]:
         raise CheckpointMismatchError(
             what, f"summary_idxs {idx} (expected indices of the {p.summary_tokens} summary tokens)"
         )
-    summary_idxs = [int(i) for i in idx]
+    # other keys stay as they are and are reported by `load_strict`
+    state = {k.removeprefix(_MODEL_KEY).replace(".grandma", ".gamma"): v for k, v in sd.items()}
+    pos = state.pop("patch_generator.pos_embed")
+    tok = state.pop("patch_generator.cls_token.token")
+    emb = state.pop("patch_generator.embedder.weight")
+    state.pop("reg_token", None)  # B / L: an unused timm register table (the registers are in `cls_token.token`)
+    prefix = tok.shape[0]
+    if not p.summary_tokens < prefix or tok.shape[1:] != (p.embed_dim,) or pos.shape != (1, _GRID * _GRID, p.embed_dim):
+        msg = f"prefix tokens {tuple(tok.shape)}, position table {tuple(pos.shape)}"
+        raise CheckpointMismatchError(what, msg)
+    state["patch_embed.proj.weight"] = emb.view(p.embed_dim, 3, _PATCH, _PATCH)
+    return state, pos, tok, [int(i) for i in idx]
+
+
+def _network(ctx: Context) -> tuple[Any, torch.Tensor, list[int]]:
+    """Load and validate the ViT, position table and ordered summary token indices."""
+    p: Params = ctx.params
+    state, pos, tok, summary_idxs = _checkpoint(ctx)
     with torch.device("meta"):
         net: Any = (
             timm()
@@ -122,19 +122,9 @@ def _network(ctx: Context) -> tuple[Any, torch.Tensor, list[int]]:
             )
             .eval()
         )
-    # other keys stay as they are and are reported by `load_strict`
-    state = {k.removeprefix(_MODEL_KEY).replace(".grandma", ".gamma"): v for k, v in sd.items()}
-    pos = state.pop("patch_generator.pos_embed")
-    tok = state.pop("patch_generator.cls_token.token")
-    emb = state.pop("patch_generator.embedder.weight")
-    state.pop("reg_token", None)  # B / L: an unused timm register table (the registers are in `cls_token.token`)
-    prefix = tok.shape[0]
-    if not p.summary_tokens < prefix or tok.shape[1:] != (p.embed_dim,) or pos.shape != (1, _GRID * _GRID, p.embed_dim):
-        msg = f"prefix tokens {tuple(tok.shape)}, position table {tuple(pos.shape)}"
-        raise CheckpointMismatchError(what, msg)
-    state["patch_embed.proj.weight"] = emb.view(p.embed_dim, 3, _PATCH, _PATCH)
     state["patch_embed.proj.bias"] = torch.zeros(p.embed_dim)
-    load_strict(net, state, what, assign=True)
+    load_strict(net, state, f"{ctx.variant.ref} checkpoint", assign=True)
+    prefix = tok.shape[0]
     net.cls_token = torch.nn.Parameter(tok[None].clone())
     net.num_prefix_tokens, net.num_reg_tokens = prefix, prefix - p.summary_tokens
     return net, pos, summary_idxs
@@ -177,26 +167,4 @@ class Kernels(_Radio, features.Kernels):
     """Our kernels through `fastforks._optimize` (fused fp16 GEMMs with bias / GELU / residual epilogues)."""
 
 
-class Mlx(Runner):
-    """C-RADIOv3 portable MLX feature extraction."""
-
-    Params = Params
-    batch = None
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the MLX block and patch weights from the same validated checkpoint."""
-        super().__init__(ctx)
-        from .mlx_net import Engine  # noqa: PLC0415 - optional MLX
-
-        net, pos, indices = _network(ctx)
-        self.num_layers, self.hidden_size = ctx.params.depth, ctx.params.embed_dim
-        self.num_prefix_tokens, self.num_register_tokens = net.num_prefix_tokens, net.num_reg_tokens
-        self.pooler_size = len(indices) * self.hidden_size
-        self.engine = Engine(net, pos, indices, ctx)
-
-    def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
-        """Feature tokens, ordered teacher summaries and the requested intermediate layers."""
-        return self.engine(image, layers)
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": Mlx}
+RUNNERS = {"portable": Portable, "kernels": Kernels}

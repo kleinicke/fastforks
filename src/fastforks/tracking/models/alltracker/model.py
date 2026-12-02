@@ -17,8 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -41,6 +40,7 @@ from .net.alltracker import (
     scale_xy,
     upsample,
 )
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -53,19 +53,14 @@ STRIDE = WINDOW // 2  # fixed: upstream's window stride at inference
 VIS_POWER = math.log(0.5) / math.log(0.6)  # fixed: maps upstream's 0.6 visibility threshold to 0.5
 
 
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` and `[options]`."""
-
-    encoder: Literal["convnext", "basic"]  # upstream Net() / Net(use_basicencoder=True, no_split=True) (tiny)
-    height: int  # the network's frame size (upstream evaluation image_size)
-    width: int
-    iters: int  # refinement steps per window (upstream inference_iters)
+def load_weights(ctx: Context) -> dict[str, torch.Tensor]:
+    """The variant's checkpoint tensors (upstream `{"model": state_dict}`)."""
+    return ctx.state_dict(key="model", strip="")
 
 
 def build(ctx: Context) -> AllTracker:
-    """The variant's network from its weights (upstream `{"model": state_dict}`)."""
-    sd = ctx.state_dict(key="model", strip="")
+    """The variant's network from its weights."""
+    sd = load_weights(ctx)
     net = AllTracker(tiny=ctx.params.encoder == "basic")
     check_fits(net.state_dict(), sd, f"{ctx.variant.ref} checkpoint")
     net.load_state_dict(sd)
@@ -451,5 +446,6 @@ class _Graph(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_Graph, attrs=(), methods=("_run",), half_wino_f32=True),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced.
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Graph, attrs=(), methods=("_run",), half_wino_f32=True)}

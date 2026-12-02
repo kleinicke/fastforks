@@ -9,7 +9,6 @@ so its patches are patches of the full grid) and merged with a precomputed row i
 
 from __future__ import annotations
 
-import math
 from typing import Any
 
 import torch
@@ -18,13 +17,10 @@ from torch import nn
 from fastforks._core.checkpoint import load_strict
 from fastforks.shared.depth_anything_v2 import vit_large
 
-SIZE = 1536  # network input side
-WINDOW = 384  # ViT input side
-PATCH = 16
-GRID = WINDOW // PATCH  # 24 tokens per window side
-HOOKS = (5, 11)  # patch encoder blocks whose outputs feed the two highest-resolution levels
-DIMS = (256, 512, 1024, 1024)  # encoder feature dims
-DEC = 256  # decoder features
+from .params import DEC, DIMS, GRID, HOOKS, PATCH, SIZE, WINDOW
+from .params import tables as _tables
+
+__all__ = ["DEC", "GRID", "HOOKS", "PATCH", "SIZE", "DepthProNet", "tables"]
 
 
 def vit() -> Any:  # noqa: ANN401 - the DINOv2 module (duck-typed attributes)
@@ -145,43 +141,6 @@ class DepthProNet(nn.Module):
         return self
 
 
-def _window_rows(steps: int, stride: int, grid: int) -> torch.Tensor:
-    """`[steps^2, GRID^2]` rows of a `grid x grid` token map covered by each window, in upstream `split` order."""
-    out = []
-    for j in range(steps):
-        for i in range(steps):
-            r = torch.arange(GRID) + j * stride
-            c = torch.arange(GRID) + i * stride
-            out.append((r[:, None] * grid + c[None, :]).flatten())
-    return torch.stack(out)
-
-
-def _merge(x: torch.Tensor, padding: int) -> torch.Tensor:
-    """Upstream `DepthProEncoder.merge` for one image: `[steps^2, ..., h, w]` windows -> one map."""
-    steps = math.isqrt(x.shape[0])
-    rows = []
-    for j in range(steps):
-        row = []
-        for i in range(steps):
-            t = x[j * steps + i]
-            t = t[..., padding if j else 0 : -padding if j != steps - 1 else None, :]
-            row.append(t[..., padding if i else 0 : -padding if i != steps - 1 else None])
-        rows.append(torch.cat(row, -1))
-    return torch.cat(rows, -2)
-
-
 def tables() -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Index tables `(tok, m0, m1, m2)` of the window gather and the merges.
-
-    `tok [35, 576]`: window token rows into the stacked per-level patch embeddings; `m0 [96, 96]`, `m1 [48, 48]`,
-    `m2 [24, 24]`: merged maps as rows of the `[35 * 577, C]` encoder output (cls tokens included).
-    """
-    g0, g1, g2 = SIZE // PATCH, SIZE // 2 // PATCH, SIZE // 4 // PATCH
-    w0 = _window_rows(5, WINDOW * 3 // 4 // PATCH, g0)  # overlap 0.25
-    w1 = _window_rows(3, WINDOW // 2 // PATCH, g1) + g0 * g0  # overlap 0.5
-    w2 = _window_rows(1, 0, g2) + g0 * g0 + g1 * g1
-    n = len(w0) + len(w1) + len(w2)
-    rows = torch.arange(n * (GRID * GRID + 1)).view(n, GRID * GRID + 1)[:, 1:].reshape(n, GRID, GRID)
-    m0 = _merge(rows[: len(w0)], 3)
-    m1 = _merge(rows[len(w0) : len(w0) + len(w1)], 6)
-    return torch.cat([w0, w1, w2]), m0, m1, rows[-1]
+    """`params.tables` as torch index tensors."""
+    return tuple(torch.from_numpy(t) for t in _tables())  # ty: ignore[invalid-return-type]

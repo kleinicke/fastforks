@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import functools
 import math
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -15,20 +14,13 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .net import RADIUS, NeuFlow, _grid
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from fastforks._core.kernels import CubinModule
     from fastforks.flow._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[options]`."""
-
-    iters: int  # refinements at 1/8 resolution (upstream `iters_s8`)
-    cuda_graphs: bool  # option: kernels replays CUDA graphs for small repeated shapes
 
 
 class Portable(Runner):
@@ -135,7 +127,7 @@ class Kernels(Portable):
 
 
 class _OnePair(Portable):
-    """Portable for the MLX port: one pair per call, as before batching (not measured on Apple GPUs)."""
+    """Portable for the MLX graph port: one pair per call, as before batching (not measured on Apple GPUs)."""
 
     batch = 1
 
@@ -143,5 +135,6 @@ class _OnePair(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_OnePair, cache_mb=512),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OnePair, cache_mb=512)}

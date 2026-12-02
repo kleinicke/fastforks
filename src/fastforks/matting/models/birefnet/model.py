@@ -12,7 +12,6 @@ fused `deform_conv` kernel (fp32 sampling and accumulation, no column buffer).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -27,22 +26,10 @@ from fastforks.shared.cnn_kernels import CL, Patched, bn_affine
 
 from .net.birefnet import BiRefNet
 from .net.modules.aspp import _ASPPModuleDeformable
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.matting._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params`.
-
-    Attributes:
-        backbone: Swin size, `"swin_v1_l"` (BiRefNet) or `"swin_v1_t"` (BiRefNet_lite).
-        size: Network input side (square).
-    """
-
-    backbone: str
-    size: int
 
 
 def _cpu_net(ctx: Context) -> BiRefNet:
@@ -142,5 +129,6 @@ class Kernels(_Matting):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}

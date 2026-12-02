@@ -35,13 +35,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, TypeVar
 
-import torch
-
 from fastforks._core.errors import CardError, KernelUnavailableError, WeightsError
 from fastforks._core.files import FileSpec, cache_root, locate, read_caches, search_path
+from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
+
+    import torch
+else:
+    torch = lazy("torch")
+
 
 log = logging.getLogger(__name__)
 
@@ -230,6 +234,14 @@ def driver_version() -> tuple[int, int]:
     v = ctypes.c_int()
     _check(_libcuda().cuDriverGetVersion(ctypes.byref(v)), "cuDriverGetVersion")
     return v.value // 1000, v.value % 1000 // 10
+
+
+def trim_cuda_graph_pool(device_index: int) -> None:
+    """Return unused CUDA graph allocator memory on this device to the driver."""
+    lib = _libcuda()
+    device = ctypes.c_int()
+    _check(lib.cuDeviceGet(ctypes.byref(device), device_index), "cuDeviceGet")
+    _check(lib.cuDeviceGraphMemTrim(device), "cuDeviceGraphMemTrim")
 
 
 # Linux driver branch that first supports a CUDA toolkit (for the remedy in `binary`'s error).

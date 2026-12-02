@@ -14,13 +14,15 @@ from typing import TYPE_CHECKING, Any, TypeAlias, cast
 from urllib.parse import urlparse
 
 import numpy as np
-import torch
 from PIL import Image
 
+from fastforks._core import arrays
 from fastforks._core.arguments import renamed_attributes
 from fastforks._core.errors import InputError
-from fastforks._core.image import _as_tensor, is_batch, is_url
+from fastforks._core.image import _as_tensor, image_size, is_batch, is_url
 from fastforks._core.io import atomic_write, write_map
+from fastforks._core.lazy import lazy
+from fastforks._core.model import Model
 from fastforks._core.pipeline import Done, OnError, Pipeline, default_prefetch, default_workers
 from fastforks.stereo import calibrated as _calibrated
 from fastforks.stereo.calibrated import (
@@ -40,11 +42,16 @@ from fastforks.stereo.io import write_disparity
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
 
+    import torch
+
     from fastforks._core.image import ImageLike
     from fastforks._core.pipeline import Copies
     from fastforks.stereo._api import StereoModel
     from fastforks.stereo.calibrated import Geometry
     from fastforks.stereo.geometry.rig import RectifiedRig
+else:
+    torch = lazy("torch")
+
 
 Images: TypeAlias = "str | os.PathLike[str] | Iterable[ImageLike] | np.ndarray | torch.Tensor"
 """One side of `run_many`: a directory, a glob pattern, or an iterable of images (paths, numpy arrays, tensors)."""
@@ -249,11 +256,11 @@ def _peek(first: ImageLike | None) -> tuple[int, int, int] | None:
     try:
         if isinstance(first, (str, os.PathLike)) and not is_url(first):  # a URL is not downloaded twice
             with Image.open(first) as im:
-                (w, h), c = im.size, len(im.getbands())
+                (w, h), c = image_size(first), len(im.getbands())
             return h, w, h * w * (2 * c + 4)  # two decoded images and a float32 map
         if isinstance(first, (bytes, bytearray, io.BytesIO)):
             with Image.open(io.BytesIO(first) if not isinstance(first, io.BytesIO) else first) as im:
-                (w, h), c = im.size, len(im.getbands())
+                (w, h), c = image_size(first), len(im.getbands())
             return h, w, h * w * (2 * c + 4)
         if isinstance(first, (np.ndarray, torch.Tensor)):
             t = _as_tensor(first)
@@ -365,7 +372,10 @@ def run_many(  # noqa: C901, PLR0913, PLR0915 - the options of the method and it
     if prefetch < 1:
         msg = f"prefetch must be at least 1, got {prefetch}"
         raise InputError(msg)
-    device = model._device  # noqa: SLF001 - where the runner takes its inputs
+    # where the pairs are prepared and the maps collected: an array runner (MLX) takes NumPy inside `run_views`,
+    # which hands over CPU tensors
+    host = model._device is arrays.HOST  # noqa: SLF001
+    device = torch.device("cpu") if host else model._device  # noqa: SLF001 - where the runner takes its inputs
 
     def result(**fields: Any) -> StereoResult:  # noqa: ANN401 - the run_many fields of StereoResult
         calibrated = loaded is not None
@@ -430,7 +440,9 @@ def run_many(  # noqa: C901, PLR0913, PLR0915 - the options of the method and it
                 by_view[v] = make_view(v, m, geometry, device=device, depth=m.pop("depth", None))
             kept = result(rectification=geometry, index=pair.index, left_path=left, right_path=right)
             object.__setattr__(kept, "_by_view", by_view)
-            return kept.to(model.device) if isinstance(pair.left, torch.Tensor) and device != model.device else kept
+            # on the model's device, as from a single call (also from an MLX port standing in for MPS)
+            back = isinstance(pair.left, torch.Tensor) and model.device not in (arrays.HOST, device)
+            return kept.to(model.device) if back else kept
         paths = targets(pair)
         if (bad := next((p for p in paths if p.is_dir()), None)) is not None:
             for out in outs:
@@ -461,7 +473,8 @@ def run_many(  # noqa: C901, PLR0913, PLR0915 - the options of the method and it
             hw = geometry.size if isinstance(geometry, Rectification) else peek[:2] if peek else None
             if hw is not None:
                 zeros = torch.zeros(1, 3, *hw, device=device)
-                model(zeros, zeros)
+                with Model._without_graph_admission(model):  # noqa: SLF001 - warm-up is outside the pair workload
+                    model(zeros, zeros)
 
     workers = default_workers()
     return Pipeline(

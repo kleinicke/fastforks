@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 import torch
 
 from fastforks import matching
 from fastforks._core import registry
-from fastforks.matching.models.xfeat.model import LIGHTERGLUE, Matcher, Params, _MlxPortable
+from fastforks.matching.models.xfeat.model import Matcher
 from fastforks.matching.models.xfeat.net.xfeat import XFeat
+from fastforks.matching.models.xfeat.params import LIGHTERGLUE, Params
 from fastforks.shared.lightglue.net.lightglue import LightGlue
 
 
@@ -47,13 +50,16 @@ def _random_matcher(matcher: str, seed: int) -> Matcher:
     return net
 
 
-def _mlx_runner(net: Matcher) -> _MlxPortable:
-    """`_MlxPortable` around `net` (no weight files)."""
+def _mlx_runner(net: Matcher) -> Any:
+    """The MLX runner around `net` (no weight files)."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
     from fastforks.matching.models.xfeat import mlx_net  # noqa: PLC0415 - optional MLX
+    from fastforks.matching.models.xfeat.mlx import MlxPortable  # noqa: PLC0415 - optional MLX
     from fastforks.shared.lightglue.mlx import MlxLightGlue  # noqa: PLC0415
 
-    runner = _MlxPortable.__new__(_MlxPortable)
-    runner.net = net
+    runner = MlxPortable.__new__(MlxPortable)
+    runner.ctx = SimpleNamespace(params=net.params)
     runner._dense = mlx_net.MlxDense(net.xfeat.net, net.params.detection_threshold)
     runner._glue = None if net.matcher is None else MlxLightGlue(net.matcher)
     return runner
@@ -78,7 +84,7 @@ def test_mlx_features_match_module(size: tuple[int, int]) -> None:
     image = torch.rand(1, 3, *size, generator=torch.Generator().manual_seed(5))
     with torch.inference_mode():
         want = net.extract(image)
-        kpts, desc = runner._keypoints(*runner._dense_maps(image))
+        kpts, desc = runner._keypoints(*runner._dense_maps(image.numpy()))
     kpts, desc = torch.from_numpy(kpts), to_torch(desc).cpu()
     assert len(want["keypoints"]) > 100
     torch.testing.assert_close(_by_position(kpts, kpts), _by_position(want["keypoints"], want["keypoints"]))

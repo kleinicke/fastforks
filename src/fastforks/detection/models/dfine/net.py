@@ -9,19 +9,17 @@ are computed from the feature sizes.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.errors import CheckpointMismatchError
+from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks.detection._attention import Attention, sample_maps
 from fastforks.detection._fold import fold_bn_into, merge_repvgg
 from fastforks.detection._rtdetr import (
-    BN_EPS,
-    HEADS,
-    LN_EPS,
     AifiLayer,
     ConvBn,
     CspRep,
@@ -30,6 +28,13 @@ from fastforks.detection._rtdetr import (
     inverse_sigmoid,
     sincos_position,
 )
+from fastforks.detection._rtdetr_consts import BN_EPS, HEADS, LN_EPS
+
+if TYPE_CHECKING:
+    from fastforks.detection._runner import Context
+
+    from .arch import Arch
+
 
 BINS = 32  # fixed: `max_num_bins` (the distribution has BINS + 1 values per box side)
 UP = 0.5  # fixed: `up`
@@ -40,31 +45,6 @@ KERNELS = (3, 3, 5, 5)  # fixed: stage kernel sizes
 LIGHT = (False, False, True, True)  # fixed: stages built from light blocks (1x1 + depthwise)
 CLAMP = 65504.0  # fixed: float16 range, applied before the decoder layer's last norm
 STRIDES = (8, 16, 32)  # fixed: the last `levels` of these are the feature strides
-
-
-@dataclass(frozen=True)
-class Arch:
-    """Network shape (card `[params]` + variant `params`)."""
-
-    stem: list[int]  # the two stem widths
-    mid: list[int]  # per stage: width of the block layers
-    out: list[int]  # per stage: output width
-    blocks: list[int]  # per stage: blocks
-    layers: int  # layers per block
-    lab: bool  # learnable affine block after every activation
-    levels: int  # feature levels used (the last ones of the backbone)
-    enc_dim: int  # hybrid encoder width
-    dec_dim: int  # decoder width
-    enc_ffn: int  # AIFI feed-forward width
-    dec_ffn: int  # decoder feed-forward width
-    csp_blocks: int  # RepVGG blocks per CSP layer
-    expansion: float  # width of the CSP branches relative to the encoder
-    dec_layers: int
-    points: list[int]  # deformable sampling points per level
-    num_queries: int
-    num_classes: int
-    reg_scale: float  # curvature of the bin positions and the edge distance unit (checkpoint's `reg_scale`)
-    act: str  # decoder feed-forward and head MLP activation: "relu" (D-FINE) or "silu" (DEIM)
 
 
 class Lab(nn.Module):
@@ -374,14 +354,14 @@ class Decoder(nn.Module):
         ref_init = ref
         h = prob = ref  # set by the loop (at least one layer)
         for i, layer in enumerate(self.layers):
-            qpos = self.query_pos_head(ref).clamp(-10, 10).to(tgt.dtype)
-            tgt = layer(tgt, ref.to(tgt.dtype).unsqueeze(2), maps, qpos)
-            h = tgt.float()
+            qpos = to_run_dtype(self.query_pos_head(ref).clamp(-10, 10), tgt.dtype)
+            tgt = layer(tgt, to_run_dtype(ref, tgt.dtype).unsqueeze(2), maps, qpos)
+            h = to_float32(tgt)
             if i == 0:
                 ref_init = F.sigmoid(self.pre_bbox_head(h) + inverse_sigmoid(ref))
             corners = self.bbox_embed[i](h + prev) + corners
             prob = F.softmax(corners.unflatten(-1, (4, BINS + 1)), dim=-1)
-            ref = distance2bbox(ref_init, prob @ self.project.float(), self.reg_scale)
+            ref = distance2bbox(ref_init, prob @ to_float32(self.project), self.reg_scale)
             prev = h
         top = prob.topk(TOP_PROBS, dim=-1).values
         stat = torch.cat([top, top.mean(-1, keepdim=True)], dim=-1).flatten(-2)
@@ -415,12 +395,12 @@ class DFine(nn.Module):
         mem = torch.cat([f.flatten(2).transpose(1, 2) for f in feats], dim=1)
         anc, valid = anchors(shapes, mem.device)
         # query selection in float32 (the ranking decides which memory slots the decoder sees)
-        out = self.enc_output((valid.to(mem.dtype) * mem).float())
+        out = self.enc_output(to_float32(valid.to(mem.dtype) * mem))
         coords = self.enc_bbox_head(out) + anc
         idx = self.enc_score_head(out).max(-1).values.topk(min(self.queries, mem.shape[1]), dim=-1).indices
         pick = idx.unsqueeze(-1)
         ref = F.sigmoid(coords.gather(1, pick.expand(-1, -1, 4)))
-        tgt = out.gather(1, pick.expand(-1, -1, self.dim)).to(mem.dtype)
+        tgt = to_run_dtype(out.gather(1, pick.expand(-1, -1, self.dim)), mem.dtype)
         # the decoder samples the maps themselves (a split of `mem` gave NaN in TensorRT 11.4 fp16 engines)
         maps = [f.reshape(f.shape[0] * HEADS, -1, *f.shape[2:]) for f in feats]
         return self.decoder(tgt, ref, maps)
@@ -479,7 +459,9 @@ def _rename(key: str, last: int) -> str | None:
         return (
             f"decoder.class_embed.{m[3]}" if m[1] == "class_embed" else f"decoder.lqe.{m[3].removeprefix('reg_conf.')}"
         )
-    if key.endswith("num_batches_tracked") or key.startswith("denoising") or key in {"decoder.reg_scale", "decoder.up"}:
+    if key.endswith("num_batches_tracked") or key.startswith(("denoising", "encoder.feature_projector.")):
+        return None  # (RT-DETRv4: the projection to the DINOv3 teacher's features, a training loss only)
+    if key in {"decoder.reg_scale", "decoder.up"}:
         return None
     return key
 
@@ -506,3 +488,14 @@ def convert(sd: dict[str, torch.Tensor], layers: int) -> dict[str, torch.Tensor]
             if all(n in out for n in names):  # else the strict load reports it
                 out[f"{p}in_proj_{s}"] = torch.cat([out.pop(n) for n in names])
     return merge_repvgg(out)
+
+
+def load_network(ctx: Context) -> DFine:
+    """The network with the checkpoint loaded (BatchNorm folded, RepVGG merged): float32, CPU, eval mode."""
+    net = DFine(ctx.params)
+    name = (ctx.user_weights or ctx.variant.weights)[0].name  # not the resolved path: a cache blob has no suffix
+    key: str | tuple[str, ...] | None = "model" if name.endswith(".pth") else None  # the authors' (DEIM) checkpoints
+    if name.startswith("rtv4_"):
+        key = ("ema", "module")  # RT-DETRv4: the evaluated weights are the EMA of the training state
+    net.load_state_dict(convert(ctx.state_dict(key=key), ctx.params.dec_layers))
+    return net.eval()

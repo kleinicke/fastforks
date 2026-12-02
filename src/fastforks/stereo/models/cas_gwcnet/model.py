@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 import torch
@@ -13,13 +12,14 @@ from torch.nn.utils.fusion import fuse_conv_bn_eval
 from fastforks._core.layout import nchw
 from fastforks._core.sampling import grid_sample
 from fastforks._core.tracing import exporting_for_mlx
-from fastforks.kernels import cudnn_hacc
+from fastforks.kernels import cfnet_volume, cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.stereo._runner import Forward, Runner
 
 from .net.gwcnet import CostAggregation, GwcNet
 from .net.psmnet import PSMNet
+from .params import VOL_SCALE, Params
 from .regress import upsample_softmax_regress
 
 if TYPE_CHECKING:
@@ -28,23 +28,10 @@ if TYPE_CHECKING:
 BATCHNORMS = (nn.BatchNorm2d, nn.BatchNorm3d)
 # Cost volumes are stored times VOL_SCALE: Cas-GwcNet-gc's stage-2 features reach ~1e4 and their group-wise products
 # ~6e4, at the edge of float16. The factor is folded exactly into the BatchNorm after each first 3D convolution.
-VOL_SCALE = 1.0 / 16
 
 
-@dataclass(frozen=True)
-class Params:
-    """Architecture of a variant (card `[params]` + variant `params`)."""
-
-    arch: str  # "gc": group-wise correlation + concatenation volume (`gwcnet`); "c": concatenation only (`gwcnet-c`)
-    max_disp: int
-    ndisps: list[int]
-    disp_interval: list[float]
-    base_channels: list[int]
-    ns_size: int
-    cuda_graphs: bool
-
-
-def _net(ctx: Context) -> GwcNet | PSMNet:
+def _skeleton(ctx: Context) -> GwcNet | PSMNet:
+    """The network without weights (its structure only)."""
     p = ctx.params
     if p.arch not in {"gc", "c"}:
         msg = f"unknown Cas-GwcNet arch {p.arch!r}"
@@ -58,6 +45,11 @@ def _net(ctx: Context) -> GwcNet | PSMNet:
         grad_method="detach",
         cr_base_chs=list(p.base_channels),
     )
+    return net.eval()
+
+
+def _net(ctx: Context) -> GwcNet | PSMNet:
+    net = _skeleton(ctx)
     net.load_state_dict(ctx.state_dict(key="model"))
     for agg in _aggregations(net):  # BN(conv(v * k)) == BN(conv(v)) with mean * k, var * k^2, eps * k^2 (linear conv)
         bn = cast("nn.BatchNorm3d", cast("nn.Sequential", agg.dres0[0])[1])
@@ -195,7 +187,7 @@ def forward(net: GwcNet | PSMNet, left: torch.Tensor, right: torch.Tensor, *, fu
     """Upstream's eval forward (`outputs["stage2"]["pred"]`); disparity `[B, H, W]` float32.
 
     Inputs are cast to the network's dtype (channels-last on CUDA); hypotheses, warps and regression run in float32.
-    `fused` (kernels): the residual adds and their ReLUs run in the conv epilogues (`cnn_kernels.conv_residual`).
+    `fused` (kernels): write the sampled volume directly and run residual adds and ReLUs in the convolution epilogues.
     """
     p = next(net.parameters())
     fmt = torch.channels_last if p.is_cuda else torch.contiguous_format
@@ -211,7 +203,19 @@ def forward(net: GwcNet | PSMNet, left: torch.Tensor, right: torch.Tensor, *, fu
         else:
             full, low = _next_hypotheses(net, pred, stage, scale)
         key = f"stage{stage + 1}"
-        volume = cost_volume(fl.pop(key), fr.pop(key), low, groups[stage])
+        lf, rf = fl.pop(key), fr.pop(key)
+        if fused:
+            if isinstance(lf, dict) and isinstance(rf, dict):
+                features = (lf["gwc_feature"], rf["gwc_feature"], lf["concat_feature"], rf["concat_feature"])
+            else:
+                assert isinstance(lf, torch.Tensor)  # noqa: S101 - concat checkpoint
+                assert isinstance(rf, torch.Tensor)  # noqa: S101 - concat checkpoint
+                features = (None, None, lf, rf)
+            volume = cfnet_volume.cascade(features, low, groups[stage], VOL_SCALE)
+            del features
+        else:
+            volume = cost_volume(lf, rf, low, groups[stage])
+        del lf, rf
         del low
         cost = agg.dres0(volume)
         del volume
@@ -297,5 +301,5 @@ class Kernels(Runner):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable, whole="disparity"),
 }
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, whole="disparity")}

@@ -10,7 +10,6 @@ resized to the input size (bilinear).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -22,23 +21,10 @@ from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.teed import TED, edge_map
 from fastforks.shared.teed.net.Xsmish import Smish
 
+from .params import Params
+
 if TYPE_CHECKING:
     from fastforks.edges._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + `[options]`.
-
-    Attributes:
-        short_side: The short side of the network input (controlnet_aux detect resolution; rounded to a multiple of 64).
-        safe_steps: Quantization steps of the map (controlnet_aux `safe_step`); 0 = the soft map.
-        cuda_graphs: Kernels replays a CUDA graph for small repeated shapes.
-    """
-
-    short_side: int
-    safe_steps: int
-    cuda_graphs: bool = True
 
 
 class Portable(Runner):
@@ -106,14 +92,11 @@ class Kernels(Portable):
 
 
 class _OneImage(Portable):
-    """Portable for the MLX port: one image per call, as before batching (not measured on Apple GPUs)."""
+    """Portable for the exported-graph MLX port: one image per call, as before batching."""
 
     batch = 1
 
 
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_OneImage),
-    "kernels_mlx": mlx_wrap.port(_OneImage),
-}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaces
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OneImage), "kernels_mlx": mlx_wrap.port(_OneImage)}

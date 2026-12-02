@@ -1,79 +1,85 @@
-"""SEA-RAFT forward for the MLX port: the same function as `net.SEARAFT.forward`, shaped for MLX on an Apple GPU.
-
-Built from a loaded `SEARAFT` (its modules). What differs from the portable forward:
-
-- No correlation volume: `corr_windows` takes each window's dot products from fmap1 and the halved fmap2 levels (the
-  halving is linear, so the correlation with a halved map is the halved correlation). The volume was the peak memory
-  and its `grid_sample` lookups most of the update loop's time.
-- The context encoder's stem (7 x 7, stride 2, on both images stacked as 6 channels) is two 3-channel convolutions
-  summed, the batch norm folded into them: MLX's convolution is ~9x slower on 6 input channels than on 3 (M1 Pro,
-  float16, 1080 x 1920: 46 ms against 2 x 5.3 ms).
-
-Exact regroupings in real arithmetic; outputs differ from the portable forward by rounding only.
-"""
+"""SEA-RAFT on Apple MLX, NumPy in and out: imports no PyTorch from a warm conversion cache."""
 
 from __future__ import annotations
 
-import math
-from typing import Any
+from typing import TYPE_CHECKING, ClassVar
 
-import torch
-import torch.nn.functional as F
-from torch import nn
+import numpy as np
 
-from fastforks._core.mlx_cast import to_float32
-from fastforks._core.volume_ops import corr_windows
+from fastforks.flow._mlx import MlxFlow, twin_context
 
-from .net import FACTOR, SEARAFT, _coords, _upsample
+from .params import Params
+
+if TYPE_CHECKING:
+    from fastforks.flow._runner import Context
 
 
-class MlxSEARAFT(nn.Module):
-    """`SEARAFT` regrouped for MLX; the same signature and result as `SEARAFT.forward` for one pair per call."""
+def _bilinear(x: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+    """`F.interpolate(x, size, mode="bilinear", align_corners=False)` of an NCHW array, as two matrix products."""
+    from fastforks.shared.mlx_bilinear import _taps  # noqa: PLC0415 - the matrices of the MLX resize
 
-    def __init__(self, net: SEARAFT) -> None:
-        """Take over `net`'s modules."""
-        super().__init__()
-        self.cfg = net.cfg
-        self.cnet = net.cnet
-        self.init_conv = net.init_conv
-        self.fnet = net.fnet
-        self.flow_head = net.flow_head
-        self.upsample_weight = net.upsample_weight
-        self.update_block = net.update_block
-        self.w_stem1: torch.Tensor
-        self.w_stem2: torch.Tensor
-        self.b_stem: torch.Tensor
-        stem: Any = net.cnet
-        conv, bn = stem.conv1, stem.bn1
-        k = bn.weight.detach() / torch.sqrt(bn.running_var + bn.eps)
-        w = conv.weight.detach() * k[:, None, None, None]
-        self.register_buffer("w_stem1", w[:, :3].contiguous(), persistent=False)
-        self.register_buffer("w_stem2", w[:, 3:].contiguous(), persistent=False)
-        self.register_buffer("b_stem", (conv.bias.detach() - bn.running_mean) * k + bn.bias.detach(), persistent=False)
+    h, w = x.shape[-2:]
+    rows, cols = _taps(h, size[0], align_corners=False), _taps(w, size[1], align_corners=False)
+    return np.einsum("oh,nchw,pw->ncop", rows, x.astype(np.float32), cols, optimize=True).astype(np.float32)
 
-    def _context(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
-        """`cnet` on the stacked pair, its stem split by image."""
-        cnet = self.cnet
-        x = F.conv2d(image1, self.w_stem1, self.b_stem, stride=2, padding=3)
-        x = F.relu(x + F.conv2d(image2, self.w_stem2, stride=2, padding=3))
-        return cnet.final_conv(cnet.layer3(cnet.layer2(cnet.layer1(x))))
 
-    def forward(self, image1: torch.Tensor, image2: torch.Tensor, iters: int) -> torch.Tensor:
-        """Flow after `iters` updates, float32 `[B, 2, H, W]`."""
-        cfg = self.cfg
-        b, _, h, w = image1.shape
-        net, context = self.init_conv(self._context(image1, image2)).split(cfg.dim, dim=1)
-        flow = to_float32(self.flow_head(net)[:, :2])
-        # `.float()` records nothing in the replay: the feature maps stay in its dtype (as `net.py`'s float16 note)
-        fmap1, fmap2 = self.fnet(torch.cat([image1, image2], dim=0)).float().chunk(2, dim=0)
-        levels = [fmap2]
-        for _ in range(cfg.levels - 1):
-            levels.append(F.interpolate(levels[-1], scale_factor=0.5, mode="bilinear", align_corners=False))
-        scale = 1 / math.sqrt(fmap1.shape[1])
-        grid = _coords(b, h // FACTOR, w // FACTOR, image1.device)
-        for _ in range(iters):
-            corr = corr_windows(fmap1, levels, grid + flow, cfg.radius, scale)
-            net = self.update_block(net, context, corr, flow)
-            flow = flow + to_float32(self.flow_head(net)[:, :2])
-        mask = 0.25 * self.upsample_weight(net)
-        return _upsample(flow, to_float32(mask))
+class MlxPortable(MlxFlow):
+    """The network in MLX operations (`mlx_net`), one pair per call; the card's `scale` as upstream's."""
+
+    Params = Params
+    cache_mb: ClassVar[dict[str, int]] = {"sea-raft-m-spring": 512, "sea-raft-s-spring": 512, "": 1024}
+
+    def __init__(self, ctx: Context) -> None:
+        """Check the card's `scale`, then build the network."""
+        if ctx.params.scale not in (0, -1):
+            msg = f"{ctx.variant.ref}: card scale must be 0 or -1, not {ctx.params.scale!r}"
+            raise ValueError(msg)
+        super().__init__(ctx)
+
+    def build(self, ctx: Context) -> object:
+        """The MLX network from the conversion cache (the PyTorch network and checkpoint only on a miss)."""
+        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        def real() -> object:
+            from fastforks._core.checkpoint import check_fits  # noqa: PLC0415 - torch: a miss only
+
+            from .model import _net  # noqa: PLC0415
+
+            net = _net(ctx.params.size)
+            sd = twin_context(ctx).state_dict()
+            check_fits(net.state_dict(), sd, f"{ctx.variant.ref} checkpoint")
+            net.load_state_dict(sd)
+            return net.eval()
+
+        def skeleton() -> object:
+            from .model import _net  # noqa: PLC0415 - torch: a miss only
+
+            return _net(ctx.params.size).eval()
+
+        return mlx_port.recorded(
+            ctx,
+            mlx_net.LAYOUT,
+            lambda net: mlx_net.MlxSEARAFT(net, ctx.dtype, ctx.params.iters),
+            real=real,
+            skeleton=skeleton,
+            sources=mlx_net.SOURCES,
+        )
+
+    def resize(self, x: np.ndarray) -> np.ndarray:  # ty: ignore[invalid-method-override]
+        """Halve the pair (bilinear) when the card says `scale = -1`."""
+        if self.ctx.params.scale == 0:
+            return x
+        return _bilinear(x, (x.shape[-2] // 2, x.shape[-1] // 2))
+
+    def restore(self, flow: np.ndarray, size: tuple[int, int]) -> np.ndarray:  # ty: ignore[invalid-method-override]
+        """Upsample the half-resolution flow (bilinear) and double it; an odd size repeats the last row / column."""
+        if self.ctx.params.scale == 0:
+            return flow
+        up = _bilinear(flow, (2 * flow.shape[-2], 2 * flow.shape[-1])) * np.float32(2.0)
+        pad = ((0, 0), (0, 0), (0, size[0] - up.shape[-2]), (0, size[1] - up.shape[-1]))
+        return np.pad(up, pad, mode="edge")
+
+
+RUNNERS = {"portable_mlx": MlxPortable}

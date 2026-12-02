@@ -18,7 +18,6 @@ score says they were not found.
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -35,18 +34,11 @@ from fastforks.shared.cspnext import Attention, fold_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.topdown import FLIP, MEAN, STD, crop, crop_boxes, fixed
 
-from .net import SPLIT, Arch, RTMPose, Trunk
+from .net import RTMPose, Trunk
+from .params import SPLIT, Params
 
 if TYPE_CHECKING:
     from fastforks.pose._runner import Context
-
-
-@dataclass(frozen=True)
-class Params(Arch):
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    flip_test: bool  # average with the mirrored crop (option; the reference's COCO AP protocol)
-    conv_accumulation_channels: int = 0  # zero keeps the standard kernel recipe
 
 
 def decode(sx: torch.Tensor, sy: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -261,19 +253,20 @@ def extra() -> dict[tuple[str, str], object]:
     return {**NUMPY_ARRAYS, ("_codecs", "encode"): latin1_encode, ("__builtin__", "bytes"): empty_bytes}
 
 
-# The SimCC head runs as a float32 graph: its 1D-bin argmax flips half-pixel bins on float16 logits (face6-s
-# keypoints mean 0.065 px vs tol 0.061 with a float16 head).
-_Mlx = mlx_wrap.port(
-    Portable,
-    attrs=(),
-    methods=("net.features", "net.head.forward"),
-    fp32_methods=("net.head.forward",),
-    prune=True,
-)
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": _Mlx,
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+# The SimCC head runs as a float32 graph: its 1D-bin argmax flips half-pixel bins on float16 logits (face6-s
+# keypoints mean 0.065 px vs tol 0.061 with a float16 head).
+GRAPH_RUNNERS = {
+    "portable_mlx": mlx_wrap.port(
+        Portable,
+        attrs=(),
+        methods=("net.features", "net.head.forward"),
+        fp32_methods=("net.head.forward",),
+        prune=True,
+    )
 }

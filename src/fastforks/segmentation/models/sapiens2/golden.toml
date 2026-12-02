@@ -1,0 +1,61 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
+# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+
+[tolerance]
+# CPU float32, measured 2026-11-28 (x86-64): max |diff| 3.4 (0.4b) / 0.13 (1b) on logits up to 829 / 4132, mean 7e-4 /
+# 9e-4, labels identical. Upstream rotates q / k in bfloat16 in every dtype: 1-ulp fp32 changes upstream of it flip
+# bf16 roundings; the largest errors sit in the image corners (OpenCV's cubic border vs shared/cv2_resize).
+cpu_atol = 0.05
+cpu_rtol = 0.004
+cpu_outliers = 0.001  # measured 4.9e-4 (0.4b) / 5e-6 (1b) of the logits beyond atol + rtol |golden|
+gpu_mean = 0.01  # CUDA fp16 portable, measured 2026-11-28 (RTX 5060 Ti): mean 2.5e-3 / 1.6e-3, p99 7.8e-3 / 6.0e-3 (0.4b / 1b), labels identical
+gpu_p99 = 0.04
+
+[refs."sapiens2-seg-0.4b@1"]
+sha256 = "47f0fb425f3c18e767e7e3bb30e5f545d7d54190a566e5da78b165e31778c963"
+upstream = "https://github.com/facebookresearch/sapiens2@7e5bae88456ac418ff0e58e74106c9fe192055d4"
+settings = "CPU float32, config test_pipeline + data_preprocessor (vis_seg.py protocol), torch 2.14.1+cu130"
+
+[refs."sapiens2-seg-1b@1"]
+sha256 = "3a781851a959ba437f711629af06b7567f152e878d5b52c592bf43ab1f469645"
+upstream = "https://github.com/facebookresearch/sapiens2@7e5bae88456ac418ff0e58e74106c9fe192055d4"
+settings = "CPU float32, config test_pipeline + data_preprocessor (vis_seg.py protocol), torch 2.14.1+cu130"
+
+[validated."sapiens2-seg-0.4b@1"]
+kernels = ["sapiens2_ops@20cfca7e340c:sm_120", "swiglu@25fe34a2d389:sm_120"]
+symbols = {"sapiens2_ops" = {"inorm_apply" = "342d1cb585f3fe6f", "inorm_finalize" = "710a7f072d2dc48e", "inorm_stats" = "4a5729dafeee46cd", "qkv_prep" = "2b4030c6eaee34e3"}, "swiglu" = {"swiglu" = "407ccde1e32dee74"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00198
+p99_px = 0.00746
+
+[validated."sapiens2-seg-0.4b@1".windows]
+kernels = ["sapiens2_ops@17af2d120c53:sm_120", "swiglu@25fe34a2d389:sm_120"]
+symbols = {"sapiens2_ops" = {"inorm_apply" = "134f41b59a4bd0d2", "inorm_finalize" = "9e3bda2412866a55", "inorm_stats" = "0563fb01cb8b9972", "qkv_prep" = "7e44139d8b706e90"}, "swiglu" = {"swiglu" = "407ccde1e32dee74"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00202
+p99_px = 0.00756
+
+[validated."sapiens2-seg-1b@1"]
+kernels = ["sapiens2_ops@20cfca7e340c:sm_120", "swiglu@25fe34a2d389:sm_120"]
+symbols = {"sapiens2_ops" = {"inorm_apply" = "342d1cb585f3fe6f", "inorm_finalize" = "710a7f072d2dc48e", "inorm_stats" = "4a5729dafeee46cd", "qkv_prep" = "2b4030c6eaee34e3"}, "swiglu" = {"swiglu" = "407ccde1e32dee74"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00149
+p99_px = 0.00556
+
+[validated."sapiens2-seg-1b@1".windows]
+kernels = ["sapiens2_ops@17af2d120c53:sm_120", "swiglu@25fe34a2d389:sm_120"]
+symbols = {"sapiens2_ops" = {"inorm_apply" = "134f41b59a4bd0d2", "inorm_finalize" = "9e3bda2412866a55", "inorm_stats" = "0563fb01cb8b9972", "qkv_prep" = "7e44139d8b706e90"}, "swiglu" = {"swiglu" = "407ccde1e32dee74"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00155
+p99_px = 0.00573

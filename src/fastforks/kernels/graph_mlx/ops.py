@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from fastforks._core.mlx import metal_kernel, mx
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
 _DW = metal_kernel(
     name="graph_dwconv",
@@ -205,6 +205,75 @@ def grid_sample(x: mx.array, grid: mx.array, *, align_corners: bool, border: boo
                   ("ALIGN", align_corners), ("BORDER", border)],
         grid=(-(-cv // tg) * tg, ho * wo, n), threadgroup=(tg, 1, 1),
         output_shapes=[(n, ho, wo, c)], output_dtypes=[x.dtype],
+    )[0]  # fmt: skip
+
+
+_MSDA = metal_kernel(
+    name="graph_msda",
+    input_names=["value", "loc", "w", "shapes"],
+    output_names=["out"],
+    source="""
+        // multi-scale deformable attention: one thread is VEC channels of one (query, head); it walks the head's
+        // L * P sampling points (bilinear, zeros outside, half-pixel centres) and sums them by the attention weights
+        uint cv = thread_position_in_grid.x, qh = thread_position_in_grid.y, n = thread_position_in_grid.z;
+        if (cv >= D / VEC) return;
+        uint hd = qh % NH;
+        size_t S = value_shape[1], Q = w_shape[1];
+        size_t base = (size_t(n) * Q * NH + qh) * (L * P);
+        const device vec<T, VEC>* v4 = (const device vec<T, VEC>*)value;
+        float4 acc = float4(0.0f);
+        for (int l = 0; l < L; ++l) {
+            int H = shapes[3 * l], W = shapes[3 * l + 1];
+            size_t s0 = size_t(n) * S + shapes[3 * l + 2];
+            for (int p = 0; p < P; ++p) {
+                size_t i = base + l * P + p;
+                float wt = float(w[i]);
+                float ix = float(loc[2 * i]) * float(W) - 0.5f, iy = float(loc[2 * i + 1]) * float(H) - 0.5f;
+                float fx = floor(ix), fy = floor(iy);
+                float ax = ix - fx, ay = iy - fy;
+                int x0 = int(fx), y0 = int(fy);
+                for (int dy = 0; dy < 2; ++dy) {
+                    int yy = y0 + dy;
+                    if (yy < 0 || yy >= H) continue;
+                    float wy = wt * (dy ? ay : 1.0f - ay);
+                    for (int dx = 0; dx < 2; ++dx) {
+                        int xx = x0 + dx;
+                        if (xx < 0 || xx >= W) continue;
+                        float wgt = wy * (dx ? ax : 1.0f - ax);
+                        vec<T, VEC> v = v4[((s0 + size_t(yy) * W + xx) * NH + hd) * (D / VEC) + cv];
+                        for (int k = 0; k < VEC; ++k) acc[k] += float(v[k]) * wgt;
+                    }
+                }
+            }
+        }
+        vec<T, VEC> o;
+        for (int k = 0; k < VEC; ++k) o[k] = T(acc[k]);
+        ((device vec<T, VEC>*)out)[(size_t(n) * Q * NH + qh) * (D / VEC) + cv] = o;
+    """,
+)
+
+
+def msda(value: mx.array, loc: mx.array, w: mx.array, shapes: Sequence[tuple[int, int]]) -> mx.array:
+    """Multi-scale deformable attention after its projections (Deformable DETR's `ms_deform_attn`), one kernel.
+
+    `value` `[B, S, heads, D]` (the levels' maps `shapes` = `(H, W)` flattened one after the other), `loc`
+    `[B, Q, heads, L, P, 2]` sampling locations as `(x, y)` in `[0, 1]`, `w` `[B, Q, heads, L, P]` attention weights.
+    Returns `[B, Q, heads * D]` in `value`'s dtype: `sum_lp w * bilinear(value_l, loc)` (zeros outside, as
+    `grid_sample(align_corners=False)`), float32 accumulation. The array form writes the `[B * heads, D, Q, L * P]`
+    samples three times (stack, product, sum).
+    """
+    b, _, nh, d = value.shape
+    q, levels, points = loc.shape[1], loc.shape[3], loc.shape[4]
+    vec = 4 if d % 4 == 0 else 2 if d % 2 == 0 else 1
+    cv = d // vec
+    tg = min(cv, 32)
+    starts = [sum(h * w for h, w in shapes[:i]) for i in range(len(shapes))]
+    meta = mx.array([v for (h, w), s in zip(shapes, starts, strict=True) for v in (h, w, s)], dtype=mx.int32)
+    return _MSDA(
+        inputs=[mx.contiguous(value), mx.contiguous(loc), mx.contiguous(w), meta],
+        template=[("T", value.dtype), ("D", d), ("NH", nh), ("L", levels), ("P", points), ("VEC", vec)],
+        grid=(-(-cv // tg) * tg, q * nh, b), threadgroup=(tg, 1, 1),
+        output_shapes=[(b, q, nh * d)], output_dtypes=[value.dtype],
     )[0]  # fmt: skip
 
 
@@ -818,7 +887,8 @@ _ROW_LN = metal_kernel(
     input_names=["x", "w", "b", "eps"],
     output_names=["out"],
     source="""
-        // one simdgroup per row of C (<= 32 * NPL) elements held in registers: float32 mean, then the centred variance
+        // one simdgroup per row of C (<= 32 * NPL) elements held in registers: float32 mean, then the centred variance;
+        // !CENTER: the row divided by its standard deviation, not centred (Restormer's BiasFree norm)
         uint lane = thread_index_in_simdgroup;
         size_t row = size_t(threadgroup_position_in_grid.x) * SG + simdgroup_index_in_threadgroup;
         if (row >= size_t(ROWS)) return;
@@ -842,7 +912,7 @@ _ROW_LN = metal_kernel(
         for (int i = 0; i < NPL; ++i) {
             uint c = lane + 32 * i;
             if (c < uint(C)) {
-                float y = (v[i] - mean) * rstd;
+                float y = (CENTER ? v[i] - mean : v[i]) * rstd;
                 if (HAS_W) y *= float(w[c]);
                 if (HAS_B) y += float(b[c]);
                 o[c] = T(y);
@@ -856,8 +926,10 @@ ROW_LN_MAX = 512
 512; at 768 `mx.fast.layer_norm` is 15 % faster)."""
 
 
-def row_layer_norm(x: mx.array, w: mx.array | None, b: mx.array | None, eps: float) -> mx.array:
+def row_layer_norm(x: mx.array, w: mx.array | None, b: mx.array | None, eps: float, *, center: bool = True) -> mx.array:
     """Layer norm over the last axis for narrow rows (`C <= ROW_LN_MAX`): one simdgroup per row.
+
+    `center=False`: `x / sqrt(var + eps)` (the variance still about the mean), Restormer's BiasFree norm.
 
     `mx.fast.layer_norm` is several times slower at many such widths (47M float16 elements: C = 180 8.1 against 1.3
     ms, C = 384 5.8 against 1.3 ms, C = 96 25 against 1.3 ms). `w` and `b` are read in `x`'s dtype.
@@ -870,10 +942,29 @@ def row_layer_norm(x: mx.array, w: mx.array | None, b: mx.array | None, eps: flo
         inputs=[mx.contiguous(x), w if w is not None else dummy, b if b is not None else dummy,
                 mx.array([eps], mx.float32)],
         template=[("T", x.dtype), ("C", c), ("NPL", -(-c // 32)), ("SG", sg), ("ROWS", rows),
-                  ("HAS_W", w is not None), ("HAS_B", b is not None)],
+                  ("HAS_W", w is not None), ("HAS_B", b is not None), ("CENTER", center)],
         grid=(-(-rows // sg) * 32 * sg, 1, 1), threadgroup=(32 * sg, 1, 1),
         output_shapes=[x.shape], output_dtypes=[x.dtype],
     )[0]  # fmt: skip
+
+
+def auto_layer_norm(x: mx.array, w: mx.array | None, b: mx.array | None, eps: float) -> mx.array:
+    """`mx.fast.layer_norm`, through `row_layer_norm` where that is faster.
+
+    MLX's fused kernel is fast only at widths that are multiples of 256; at every other width up to `ROW_LN_MAX`
+    (96, 128, 192, 384, ...) the row kernel is 4 to 50 times faster, at 256 and 512 it is 15 % slower, so those and
+    the wider rows keep MLX's. Weights of another dtype than `x` also keep MLX's (the row kernel reads them as `x`).
+    """
+    c = x.shape[-1]
+    if (
+        c > ROW_LN_MAX
+        or c % 256 == 0
+        or x.size == 0
+        or (w is not None and w.dtype != x.dtype)
+        or (b is not None and b.dtype != x.dtype)
+    ):
+        return mx.fast.layer_norm(x, w, b, eps)
+    return row_layer_norm(x, w, b, eps)
 
 
 def _corr_windows_kernel(levels: int) -> Callable[..., list[mx.array]]:
@@ -1121,6 +1212,38 @@ def hitnet_refine_sad(d: mx.array, fl: mx.array, fr: mx.array, out: mx.Dtype = m
         template=[("T", t), ("O", out), ("C", c), ("H", h), ("W", w), ("WR", fr.shape[2]), ("VEC", vec)],
         grid=(w, h, n), threadgroup=(16, 16, 1),
         output_shapes=[(n, h, w, 3)], output_dtypes=[out],
+    )[0]  # fmt: skip
+
+
+_HIT_UP = metal_kernel(
+    name="graph_hitnet_upsample",
+    input_names=["hyp", "k"],
+    output_names=["out"],
+    source="""
+        // one thread per output element (k: dmul, coef): hyp fp32 NHWC [N, H, W, C] -> [N, 2H, 2W, C]. Channel 0 is the
+        // the child, k[0] d + k[1] (+-dx +- dy) (the sign by the child's column / row); the rest repeats the parent.
+        uint c = thread_position_in_grid.x, ox = thread_position_in_grid.y, oyn = thread_position_in_grid.z;
+        if (c >= C || ox >= 2 * W) return;
+        uint n = oyn / (2 * H), oy = oyn % (2 * H);
+        const device float* p = hyp + ((size_t(n) * H + oy / 2) * W + ox / 2) * C;
+        float v = p[c];
+        if (c == 0) {
+            float sx = (ox & 1) ? 1.0f : -1.0f, sy = (oy & 1) ? 1.0f : -1.0f;
+            v = k[0] * p[0] + k[1] * (sx * p[1] + sy * p[2]);
+        }
+        out[((size_t(n) * 2 * H + oy) * 2 * W + ox) * C + c] = v;
+    """,
+)
+
+
+def hitnet_upsample(hyp: mx.array, dmul: float, coef: float) -> mx.array:
+    """HITNet's 2x tile upsampling of fp32 `[N, H, W, C]` hypotheses in one pass (`d' = dmul d + coef (+-dx +- dy)`)."""
+    n, h, w, c = hyp.shape
+    return _HIT_UP(
+        inputs=[mx.contiguous(hyp.astype(mx.float32)), mx.array([dmul, coef], dtype=mx.float32)],
+        template=[("C", c), ("H", h), ("W", w)],
+        grid=(c, 2 * w, 2 * h * n), threadgroup=(c, 8, 4),
+        output_shapes=[(n, 2 * h, 2 * w, c)], output_dtypes=[mx.float32],
     )[0]  # fmt: skip
 
 

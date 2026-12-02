@@ -6,44 +6,57 @@ PostProcess takes the top `num_select` (query, class) pairs of the sigmoid score
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import Inert
+from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.detection._runner import Forward, Runner, split_kept
 from fastforks.kernels import rfdetr_input
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
-from fastforks.shared.rfdetr.build import Arch, export_path, network
+from fastforks.shared.rfdetr.build import export_path, network
+
+from .params import MEAN, STD, Params
+from .params import class_map as class_ids
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from fastforks.detection._runner import Context
 
-MEAN = (0.485, 0.456, 0.406)  # fixed: upstream ImageNet RGB normalization
-STD = (0.229, 0.224, 0.225)  # fixed: upstream ImageNet RGB normalization
-UNUSED_IDS = (12, 26, 29, 30, 45, 66, 68, 69, 71, 83)  # fixed: COCO category ids without a class (1..90)
 RAW = ("pred_boxes", "pred_logits", "pred_masks")  # forward_export's output order
 
 
-@dataclass(frozen=True)
-class Params(Arch):
-    """Card architecture plus the public options."""
+_WIDE_SEG_M_FC2 = ContextVar("rfdetr_portable_wide_seg_m_fc2", default=False)
 
-    score_threshold: float
-    max_detections: int
+
+@contextmanager
+def _seg_m_fc2_scope(*, enabled: bool) -> Generator[None]:
+    token = _WIDE_SEG_M_FC2.set(enabled)
+    try:
+        yield
+    finally:
+        _WIDE_SEG_M_FC2.reset(token)
+
+
+def _portable_seg_m_fc2(self: torch.nn.Linear, input: torch.Tensor) -> torch.Tensor:  # noqa: A002 - Linear keyword
+    if not torch.compiler.is_compiling() and not torch.jit.is_tracing() and _WIDE_SEG_M_FC2.get():
+        from fastforks.shared.rfdetr.kernels import _wide_fc2  # noqa: PLC0415 - CUDA FP16 path only
+
+        return _wide_fc2(self, input)
+    return torch.nn.Linear.forward(self, input)
 
 
 def class_map(num_ids: int) -> torch.Tensor:
     """COCO category id (index) -> `coco-80` label; -1 for id 0 and the unused ids."""
-    out, nxt = torch.full((num_ids,), -1, dtype=torch.int64), 0
-    for i in range(1, min(num_ids, 91)):
-        if i not in UNUSED_IDS:
-            out[i], nxt = nxt, nxt + 1
-    return out
+    return torch.from_numpy(class_ids(num_ids))
 
 
 class Portable(Runner):
@@ -53,6 +66,7 @@ class Portable(Runner):
     batch = None  # `detect_batch`: a batch of images in one network call (box models; Seg pastes masks per image)
     compiled_methods = ("__call__", "detect_batch")
     Params = Params
+    _wide_seg_m_fc2 = False
 
     def __init__(self, ctx: Context) -> None:
         """Build lazily with optional libraries, load checked weights and prepare normalization."""
@@ -71,6 +85,20 @@ class Portable(Runner):
                 state[k] = w.view(p.group_detr, -1, w.shape[-1])[:, : p.num_queries].reshape(-1, w.shape[-1])
         self.net.load_state_dict(state)
         self.net = self.net.eval().to(ctx.device, ctx.torch_dtype)
+        self._wide_seg_m_fc2 = (
+            sys.platform == "linux"
+            and ctx.mode == "portable"
+            and ctx.device.type == "cuda"
+            and ctx.torch_dtype == torch.float16
+            and ctx.variant.ref == "rf-detr-seg-m-coco@1"
+            and ctx.user_weights is None
+            and ctx.user_state is None
+        )
+        if self._wide_seg_m_fc2:
+            # Only the final six DINO-S projections need the wider bias sum.
+            layers = cast("Any", self.net).backbone[0].encoder.encoder.encoder.layer
+            for block in layers[-6:]:
+                override(block.mlp.fc2, _portable_seg_m_fc2)
         export_path(self.net)  # the authors' inference path (their float16 benchmark row uses it)
         from fastforks.shared.rfdetr.net.models.postprocess import (  # noqa: PLC0415 - lazy: heavy vendored import
             PostProcess,
@@ -90,13 +118,33 @@ class Portable(Runner):
     def _raw(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         return dict(zip(RAW, self.net(self._prepare(image)), strict=False))
 
+    def _segmentation_raw(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
+        if self._wide_seg_m_fc2 and not (
+            torch.compiler.is_compiling() or torch.jit.is_tracing() or torch.is_grad_enabled()
+        ):
+            with _seg_m_fc2_scope(enabled=True):
+                return self._raw(image)
+        return self._raw(image)
+
     def __call__(self, image: torch.Tensor, score_threshold: float) -> dict[str, torch.Tensor]:
         """Every detection above the threshold (best first, at most `max_detections`), in input pixels."""
         if not self.ctx.params.segmentation_head:
             return self.detect_batch(image, score_threshold)[0]
-        raw = {k: v.float() for k, v in self._raw(image).items()}
+        raw = {k: v.float() for k, v in self._segmentation_raw(image).items()}
         size = device_tensor([image.shape[-2:]], device=image.device)
-        r = self.postprocess(raw, target_sizes=size, score_threshold=score_threshold)[0]
+        return self._finish_segmentation(raw, size, score_threshold)
+
+    def _finish_segmentation(
+        self,
+        raw: dict[str, torch.Tensor],
+        size: torch.Tensor,
+        score_threshold: float,
+        *,
+        promote_selected_masks: bool = False,
+    ) -> dict[str, torch.Tensor]:
+        r = self.postprocess(
+            raw, target_sizes=size, score_threshold=score_threshold, promote_selected_masks=promote_selected_masks
+        )[0]
         labels = self.ids[r["labels"]]
         keep = ((labels >= 0) & (r["scores"] > score_threshold)).nonzero()[:, 0][: self.ctx.params.max_detections]
         out = {"boxes": r["boxes"][keep], "scores": r["scores"][keep], "labels": labels[keep]}
@@ -136,7 +184,12 @@ class Portable(Runner):
         names = ("boxes", "logits", "masks")[: 2 + self.ctx.params.segmentation_head]
 
         def fn(_net: Any, image: torch.Tensor) -> tuple[torch.Tensor, ...]:  # noqa: ANN401 - vendored network
-            raw = self._raw(image)
+            if self._wide_seg_m_fc2 and not torch.compiler.is_compiling() and _WIDE_SEG_M_FC2.get():
+                # A raw module call can be nested in a hook on the public model.
+                with _seg_m_fc2_scope(enabled=False):
+                    raw = self._raw(image)
+            else:
+                raw = self._raw(image)
             return tuple(raw[k] for k in RAW[: len(names)])
 
         return Forward(self.net, fn, output_names=names, query_scores=lambda logits: logits.sigmoid().amax(-1))
@@ -155,16 +208,52 @@ class Kernels(Portable):
             use_fast_attention,
             use_fast_blocks,
             use_fp16_accumulate,
+            use_wide_dino_fc2,
         )
 
         use_fast_attention(self.net)
         use_fast_blocks(self.net)
         if not ctx.params.segmentation_head:  # the mask head amplifies the backbone's fp16-accumulation differences
             use_fp16_accumulate(self.net)
+        elif (
+            ctx.variant.ref == "rf-detr-seg-m-coco@1"
+            and ctx.torch_dtype == torch.float16
+            and ctx.user_weights is None
+            and ctx.user_state is None
+        ):
+            use_wide_dino_fc2(self.net)
         # The authors offer this fixed-shape inference path and spatial-tensor cache for graph capture.
         prepare_graph(self.net)
         # Seg: the network; box models: network and PostProcess (`_top`), which take the size as a graph input
         self.graphs = GraphCache(self.net if ctx.params.segmentation_head else self._top, graphs=1)
+        self._borrow_seg_masks = (
+            ctx.params.segmentation_head
+            and ctx.device.type == "cuda"
+            and sys.platform == "linux"
+            and torch.cuda.get_allocator_backend() == "native"
+        )
+
+    def __call__(self, image: torch.Tensor, score_threshold: float) -> dict[str, torch.Tensor]:
+        """On native CUDA replay, select masks before copying or widening the graph-owned logits."""
+        if not self._borrow_seg_masks:
+            return super().__call__(image, score_threshold)
+        x = self._input(image)
+        size = device_tensor([image.shape[-2:]], device=image.device)
+
+        def selected(raw: tuple[torch.Tensor, ...]) -> dict[str, torch.Tensor]:
+            boxes, scores, masks = raw
+            return self._finish_segmentation(
+                {"pred_boxes": boxes.float(), "pred_logits": scores.float(), "pred_masks": masks},
+                size,
+                score_threshold,
+                promote_selected_masks=True,
+            )
+
+        out = self.graphs.run((x.device, x.dtype, tuple(x.shape)), x, post=selected)
+        if out is not None:
+            return out
+        raw = {k: v.float() for k, v in zip(RAW, self.net(x), strict=False)}
+        return self._finish_segmentation(raw, size, score_threshold)
 
     def _top(self, x: torch.Tensor, size: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """Box models: `_post` of the network outputs of the prepared input `x`, the graph's forward."""
@@ -195,5 +284,6 @@ class Kernels(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}

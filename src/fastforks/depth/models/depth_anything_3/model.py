@@ -23,18 +23,19 @@ estimates the quantiles from a random sample of 100k pixels on larger maps, so i
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+import sys
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.checkpoint import load_strict
+from fastforks._core.checkpoint import load_mapped_safetensors, load_strict
 from fastforks._core.errors import OptionsError
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Forward, Runner, scale
+from fastforks.shared import mlx_wrap
 from fastforks.shared.cv2_resize import cv2_resize
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.quantile import kth_smallest
@@ -46,53 +47,33 @@ from .net.dinov2.layers import Mlp
 from .net.dpt import DPT
 from .net.dualdpt import DualDPT
 from .net.utils.head_utils import create_uv_grid, make_sincos_pos_embed
+from .params import (
+    _CONFIGS,
+    _EMBED,
+    _FEATURES,
+    _FOCAL,
+    _MIN_DEPTH,
+    _MIN_METRIC,
+    _MIN_PIXELS,
+    _OUT_CHANNELS,
+    _POS_RATIO,
+    _SKY,
+    _SKY_MAX,
+    _SKY_QUANTILE,
+    HEAD_DIM,
+    PATCH,
+    Arch,
+    Params,
+    _Config,
+    _input_use,
+    _rename,
+    network_size,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from fastforks.depth._runner import Context
-
-PATCH = 14
-HEAD_DIM = 64
-_FOCAL = 300.0  # fixed: upstream metric depth is for a 300 px focal length (metres = output * focal / 300)
-_SKY = 0.3  # fixed: upstream compute_sky_mask threshold (non-sky = sky < 0.3)
-_MIN_PIXELS = 10  # fixed: upstream needs more than 10 sky and non-sky pixels to fill the sky
-_SKY_QUANTILE = 0.99  # fixed: upstream sky depth = this quantile of the non-sky depth
-_SKY_MAX = 200.0  # fixed: upstream nested sky depth cap (metres)
-_MIN_DEPTH, _MIN_METRIC = 1e-3, 1e-2  # fixed: upstream compute_alignment_mask thresholds
-_POS_RATIO = 0.1  # fixed: upstream DualDPT._add_pos_embed ratio
-
-Arch = Literal["mono", "metric", "large", "giant", "nested"]
-
-
-@dataclass(frozen=True)
-class _Config:
-    vit: str  # DINOv2 size
-    layers: tuple[int, ...]  # blocks whose tokens feed the head
-    alt: int  # first block with camera token, alternating global attention, qk-norm and RoPE (-1: none)
-    dual: bool  # DualDPT (depth + confidence) and camera decoder, else DPT with sky head
-
-
-_DPT_L = _Config("vitl", (4, 11, 17, 23), -1, dual=False)  # upstream da3mono-large / da3metric-large.yaml
-_CONFIGS = {
-    "mono": (_DPT_L,),
-    "metric": (_DPT_L,),
-    "large": (_Config("vitl", (11, 15, 19, 23), 8, dual=True),),  # da3-large.yaml
-    "giant": (_Config("vitg", (19, 27, 33, 39), 13, dual=True),),  # da3-giant.yaml
-}
-_CONFIGS["nested"] = (_CONFIGS["giant"][0], _DPT_L)  # da3nested-giant-large.yaml: any-view + metric
-_EMBED = {"vitl": 1024, "vitg": 1536}
-_OUT_CHANNELS = (256, 512, 1024, 1024)
-_FEATURES = 256
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params` + load options."""
-
-    arch: Arch
-    long_side: int  # longer side of the network input before rounding to multiples of 14
-    stream: bool = False
 
 
 class _Branch(nn.Module):
@@ -127,17 +108,17 @@ class _Net(nn.Module):
         self.metric = _Branch(cfgs[1]) if len(cfgs) > 1 else None
 
 
-def _rename(key: str, nested: bool) -> str | None:  # noqa: FBT001 - internal
-    """Checkpoint key (without `model.`) -> `_Net` key; None for the modules left out."""
-    if nested:
-        branch, _, rest = key.partition(".")
-        key = {"da3": "main", "da3_metric": "metric"}.get(branch, branch) + "." + rest  # else unexpected
-    else:
-        key = "main." + key
-    part = key.split(".")[1]
-    if part in {"cam_enc", "gs_head", "gs_adapter"} or "_aux." in key:
-        return None
-    return key
+def _split_weights(ctx: Context) -> bool:
+    """Use independent file mappings for the verified resident CUDA kernels."""
+    return (
+        sys.platform == "linux"
+        and getattr(ctx, "mode", None) == "kernels"
+        and ctx.device.type == "cuda"
+        and ctx.variant.ref in {"da3-giant-1.1@1", "da3nested-giant-large-1.1@1"}
+        and not ctx.params.stream
+        and ctx.user_weights is None
+        and ctx.user_state is None
+    )
 
 
 def _net(ctx: Context, device: torch.device | str | None = None) -> _Net:
@@ -145,31 +126,17 @@ def _net(ctx: Context, device: torch.device | str | None = None) -> _Net:
     arch: Arch = ctx.params.arch
     with torch.device("meta"):
         net = _Net(arch)
-    sd = {}
-    for k, v in ctx.state_dict(strip="model.").items():
-        name = _rename(k, arch == "nested")
-        if name is not None:
-            sd[name] = v
+    nested = arch == "nested"
+    if _split_weights(ctx):
+        sd = load_mapped_safetensors(ctx.weights()[0], rename=lambda key: _rename(key.removeprefix("model."), nested))
+    else:
+        sd = {}
+        for k, v in ctx.state_dict(strip="model.").items():
+            name = _rename(k, nested)
+            if name is not None:
+                sd[name] = v
     load_strict(net, sd, f"{ctx.variant.ref} checkpoint", assign=True)
     return net.eval().to(ctx.device if device is None else device)
-
-
-def network_size(h: int, w: int, long_side: int) -> tuple[tuple[int, int], tuple[int, int]]:
-    """Upstream `upper_bound_resize` then `_make_divisible_by_resize`: `(h1, w1)` after the first resize, `(h2, w2)`.
-
-    A side upstream makes 1 (not a patch multiple; aspect ratio above ~70) is one patch (stretched).
-    """
-    if max(h, w) == long_side:
-        h1, w1 = h, w
-    else:
-        s = long_side / max(h, w)
-        h1, w1 = max(1, round(h * s)), max(1, round(w * s))
-
-    def nearest(x: int) -> int:
-        down = x // PATCH * PATCH
-        return max(PATCH, down + PATCH if down + PATCH - x <= x - down else down)
-
-    return (h1, w1), (nearest(h1), nearest(w1))
 
 
 def _prepare(ctx: Context, image: torch.Tensor) -> torch.Tensor:
@@ -347,10 +314,6 @@ def _decode(head: DPT | DualDPT, feats: list[torch.Tensor], ph: int, pw: int) ->
     return p
 
 
-def _input_use(params: Params) -> dict[str, Any]:
-    return {"intrinsics": "optional" if params.arch == "metric" else "unused"}
-
-
 class Portable(Runner):
     """The upstream modules with fused SDPA attention: float32, or float16 (channels-last head; last convs float32)."""
 
@@ -455,12 +418,14 @@ class _FastBackbone:
         self.k, self.flash = k, Flash64("hh")
         self.pos32 = vit.pos_embed.detach().float().to(device)  # upstream interpolates the table in fp32
         self.gammas = [tuple(g.detach().float().to(device) for g in (b.ls1.gamma, b.ls2.gamma)) for b in vit.blocks]
-        vit.half()
         for blk in vit.blocks:
             override(blk, _kernel_block)
         if stream:
+            vit.half()
             vit.blocks = StreamedModuleList(vit.blocks, device)
-        self.vit = vit.to(device)
+            self.vit = vit.to(device)
+        else:  # cast per tensor on the way to the device: no float16 host copy of the network
+            self.vit = vit.to(device, torch.float16)
         self.layers, self.alt = br.cfg.layers, br.cfg.alt
         self.cat = br.cfg.dual
         self._pos: dict[tuple[int, int], torch.Tensor] = {}
@@ -574,6 +539,12 @@ def _kernel_block(blk: nn.Module, x: torch.Tensor, backbone: _FastBackbone, i: i
     return backbone.block(blk, i, x, rope)
 
 
+_LARGE_TAIL_BYTES = 256 << 20
+_TAIL_STRIPE_BYTES = 96 << 20
+_FINE_FUSION_BYTES = 64 << 20
+_FINE_FUSION_STRIPE_BYTES = 48 << 20
+
+
 class _FusedHead:
     """The DPT / DualDPT main branch on dense NHWC fp16 tensors with `dpt_fused` convs / GEMMs.
 
@@ -623,10 +594,8 @@ class _FusedHead:
         w, b, pad, stride = c
         return self.k.conv(x, w, b, padding=pad, stride=stride, **kw)
 
-    def _fuse(
-        self, i: int, x0: torch.Tensor, x1: torch.Tensor | None, r: torch.Tensor, size: tuple[int, int]
-    ) -> torch.Tensor:
-        """FeatureFusionBlock: `x0 (+ rcu1(x1))`, rcu2, out_conv, bilinear; `r` = relu(x1), or relu(x0) without x1."""
+    def _fuse_project(self, i: int, x0: torch.Tensor, x1: torch.Tensor | None, r: torch.Tensor) -> torch.Tensor:
+        """Combine the residual units and project before changing the spatial grid."""
         u1, u2, (wo, bo) = self.fusion[i]
         if x1 is not None:
             if u1 is None:
@@ -637,7 +606,55 @@ class _FusedHead:
             x0 = self._conv(t, u1[1], res=x1, res2=x0, y2=r)
         t = self._conv(r, u2[0], act=ACT_RELU)
         z = self._conv(t, u2[1], res=x0)
-        return self.k.bilinear(self.k.gemm(z, wo, bo), size, align_corners=True)
+        return self.k.gemm(z, wo, bo)
+
+    def _fine_project(self, x0: torch.Tensor, x1: torch.Tensor, r: torch.Tensor) -> torch.Tensor:
+        """Limit the finest fusion's four-convolution workspace with a four-row halo."""
+        b, h, w, c = x0.shape
+        if x0.numel() * x0.element_size() < _FINE_FUSION_BYTES:
+            return self._fuse_project(0, x0, x1, r)
+        rows = max(1, _FINE_FUSION_STRIPE_BYTES // (w * c * x0.element_size()))
+        halo = 4  # four consecutive spatial convolutions, each with one row of padding
+        out = x0.new_empty((b, h, w, self.fusion[0][2][0].shape[0]))
+        for batch in range(b):
+            for start in range(0, h, rows):
+                end = min(start + rows, h)
+                lo, hi = max(0, start - halo), min(end + halo, h)
+                inputs = (t[batch : batch + 1, lo:hi] for t in (x0, x1, r))
+                tile = self._fuse_project(0, *inputs)
+                out[batch, start:end].copy_(tile[0, start - lo : end - lo])
+                del tile
+        return out
+
+    def _tail_tiles(self, small: torch.Tensor, size: tuple[int, int]) -> list[torch.Tensor]:
+        """Interpolate rows at the full output scale and preserve a halo for each output convolution."""
+        b, _, _, channels = small.shape
+        h, width = size
+        # The interpolated FP16 stripe, the FP16 convolution and its cast for the final FP32 projection.
+        row_bytes = width * (2 * channels + 6 * max(w.shape[0] for _, w, _ in self.out))
+        rows = max(1, _TAIL_STRIPE_BYTES // row_bytes)
+        maps = [small.new_empty((b, h, width, w.shape[-1]), dtype=torch.float32) for _, w, _ in self.out]
+        axes = None
+        if self.pos_embed:
+            horizontal, vertical = _position_axes(channels, size, width / h, dtype=torch.float32, device=self.device)
+            axes = horizontal.half(), vertical.half()
+        halo = max(c3[2] for c3, _, _ in self.out)
+        for batch in range(b):
+            src = small[batch : batch + 1]
+            for start in range(0, h, rows):
+                stop = min(start + rows, h)
+                lo, hi = max(0, start - halo), min(stop + halo, h)
+                p = dpt_resize.rows(src, size, (lo, hi))
+                if axes is not None:
+                    horizontal, vertical = axes
+                    p[..., : channels // 2].add_(horizontal[None, None])
+                    p[..., channels // 2 :].add_(vertical[None, lo:hi, None])
+                for dest, (c3, w, bias) in zip(maps, self.out, strict=True):
+                    o = self._conv(p, c3, act=ACT_RELU)[0, start - lo : stop - lo].flatten(0, 1).float()
+                    torch.addmm(bias, o, w, out=dest[batch, start:stop].flatten(0, 1))
+                    del o
+                del p
+        return [x.permute(0, 3, 1, 2) for x in maps]
 
     def __call__(self, feats: list[torch.Tensor], ph: int, pw: int) -> dict:
         """Tokens `[B, ph * pw, C]` of the 4 layers -> activated maps `[B, 14 ph, 14 pw]` (fp32)."""
@@ -659,15 +676,24 @@ class _FusedHead:
         l1, l2, l3, l4 = ls
         r1, r2, r3, r4 = rs
         del ls, rs
-        p = self._fuse(3, l4, None, r4, l3.shape[1:3])
+        p = self._fuse_project(3, l4, None, r4)
         del l4, r4
-        p = self._fuse(2, p, l3, r3, l2.shape[1:3])
+        p = k.bilinear(p, l3.shape[1:3], align_corners=True)
+        p = self._fuse_project(2, p, l3, r3)
         del l3, r3
-        p = self._fuse(1, p, l2, r2, l1.shape[1:3])
+        p = k.bilinear(p, l2.shape[1:3], align_corners=True)
+        p = self._fuse_project(1, p, l2, r2)
         del l2, r2
-        p = self._fuse(0, p, l1, r1, (2 * l1.shape[1], 2 * l1.shape[2]))
+        p = k.bilinear(p, l1.shape[1:3], align_corners=True)
+        p = self._fine_project(p, l1, r1)
+        large = (2 * l1.shape[1], 2 * l1.shape[2])
         del l1, r1
-        p = k.bilinear(self._conv(p, self.oc1), hw, align_corners=True)
+        p = k.bilinear(p, large, align_corners=True)
+        p = self._conv(p, self.oc1)
+        if b * math.prod(hw) * p.shape[-1] * p.element_size() >= _LARGE_TAIL_BYTES:
+            maps = self._tail_tiles(p, hw)
+            return _activate(self.dual, maps[0], None if self.dual else maps[1])
+        p = k.bilinear(p, hw, align_corners=True)
         if self.pos_embed:
             # The final resize only needs the two half-precision axes, with no dense position cache.
             channels = p.shape[-1]
@@ -709,6 +735,7 @@ class Kernels(Runner):
         self.intrinsics = self.input_use(ctx.params)["intrinsics"]  # ty: ignore[invalid-attribute-access] - per variant
         self.assumed_camera = "a 300 px focal length" if self.intrinsics == "optional" else ""  # ty: ignore[invalid-attribute-access]
         k = load_dpt_fused(ctx.device)
+        dpt_resize.load(ctx.device)
         net = _net(ctx, "cpu")  # converted on the CPU: the GPU holds only the fp16 network
         self.parts = []
         for br in [net.main] + ([net.metric] if net.metric is not None else []):
@@ -738,73 +765,53 @@ from fastforks.depth.models.depth_anything_v2.fused import (  # noqa: E402 - sha
     _linear_1x1,
     _resize,
 )
+from fastforks.kernels import dpt_resize  # noqa: E402
 from fastforks.kernels.dpt_fused import ACT_RELU, DptFused  # noqa: E402
 from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
 from fastforks.kernels.fastbb import Flash64  # noqa: E402
 from fastforks.shared.depth_anything_v2 import flash_attention, fp16_accumulate  # noqa: E402
 
-
-class MlxPortable(Runner):
-    """Apple MLX (`device="mlx"`): encoder, head and camera decoder in MLX array operations (`mlx_net`).
-
-    float32, or float16 with the 1x1 output convolutions, the activations and the camera decoder in float32.
-    """
-
-    batch = None
-    Params = Params
-    intrinsics = "optional"  # Metric; set per variant in __init__
-
-    @classmethod
-    def input_use(cls, params: Params) -> dict[str, Any]:
-        """Intrinsics: `"optional"` for the metric variants, else `"unused"`.
-
-        Args:
-            params: The variant's `Params`.
-        """
-        return _input_use(params)
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert or read the cached weights and build the MLX branches."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import converted  # noqa: PLC0415 - needs the mlx extra
-
-        from . import mlx_net  # noqa: PLC0415
-
-        self.arch: Arch = ctx.params.arch
-        self.intrinsics = self.input_use(ctx.params)["intrinsics"]  # ty: ignore[invalid-attribute-access] - per variant
-        self.assumed_camera = "a 300 px focal length" if self.intrinsics == "optional" else ""  # ty: ignore[invalid-attribute-access]
-        if ctx.params.stream:
-            msg = "stream=True requires CUDA for host-to-device block transfers"
-            raise OptionsError(msg)
-        cfgs = dict(zip(("main", "metric"), _CONFIGS[self.arch], strict=False))
-
-        def build() -> dict:
-            state = ctx.state_dict(strip="model.")
-            sd = {}
-            for k in list(state):
-                name = _rename(k, self.arch == "nested")
-                v = state.pop(k)
-                if name is not None:
-                    sd[name] = v
-            return mlx_net.prepare(sd, cfgs)
-
-        p32 = converted(ctx, mlx_net.LAYOUT, build)
-        self.branches = []
-        for name, cfg in cfgs.items():
-            part = {k.removeprefix(name + "."): p32.pop(k) for k in list(p32) if k.startswith(name + ".")}
-            self.branches.append(mlx_net.Branch(part, cfg, ctx.dtype))
-        self._outputs = mlx_net.outputs
-
-    def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
-        """Depth (and mask / confidence / intrinsics) of a batch."""
-        x = _prepare(self.ctx, image)
-        outs = [self._outputs(br, x) for br in self.branches]
-        return _finish(self.arch, outs, intrinsics, image.shape[-2:], x.shape[-2:])
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": MlxPortable,
-    "kernels_mlx": MlxPortable,
 }
+
+
+class _BranchModule(nn.Module):
+    """One branch's forward (backbone, head, activation) as a module: what the MLX graph exports (graph switch)."""
+
+    def __init__(self, host: Portable, br: _Branch) -> None:
+        super().__init__()
+        self.br = br
+        object.__setattr__(self, "host", host)  # not a submodule: the module's tensors are this branch's alone
+
+    def forward(self, x: torch.Tensor) -> dict:
+        return Portable._branch(self.host, self.br, x)  # noqa: SLF001 - the sibling runner's own helper  # ty: ignore[invalid-argument-type]
+
+
+def _graph(portable: type[Portable]) -> type[Portable]:
+    base = mlx_wrap.port(portable, attrs=())
+
+    class Mlx(base):  # ty: ignore[unsupported-base]
+        """Apple MLX: each branch runs through the exported-graph translation (graph switch)."""
+
+        def __init__(self, ctx: Context) -> None:
+            """Wrap the branches."""
+            from fastforks.shared.mlx_graph import MlxModule  # noqa: PLC0415 - MLX only (imports mlx)
+
+            super().__init__(ctx)
+            kernels = ctx.mode == "kernels"
+            self._fns = {
+                id(br): MlxModule(_BranchModule(self, br), ctx.dtype, kernels=kernels, release=True)
+                for br in self._branches()
+            }
+
+        def _branch(self, br: _Branch, x: torch.Tensor) -> dict:
+            return self._fns[id(br)](x)
+
+    Mlx.__name__ = Mlx.__qualname__ = f"Mlx{portable.__name__}"
+    return Mlx
+
+
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": _graph(Portable), "kernels_mlx": _graph(Portable)}

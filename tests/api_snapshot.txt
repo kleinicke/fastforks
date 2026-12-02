@@ -9,10 +9,34 @@ class fastforks._core.sizes.SizeRange(builtins.object)
 class fastforks._optimize.FastModel(torch.nn.modules.module.Module)
 class fastforks.calibration._api.CalibrationModel(fastforks._core.model.Model)
 class fastforks.calibration._api.CalibrationResult(fastforks._core.outputs.NumpyOutputs)
+class fastforks.calibration._charuco.Charuco(builtins.object)
+class fastforks.calibration._hand_eye.HandEye(builtins.object)
+class fastforks.calibration.board.BoardCalibration(builtins.object)
+class fastforks.calibration.board.RigCalibration(builtins.object)
 class fastforks.classification._api.ClassificationModel(fastforks._core.model.Model)
 class fastforks.classification._api.ClassificationResult(fastforks._core.outputs.NumpyOutputs)
+class fastforks.compat.controlnet_aux.AnylineDetector(fastforks.compat.controlnet_aux._EdgeDetector)
+class fastforks.compat.controlnet_aux.DWposeDetector(fastforks.compat.controlnet_aux._PoseBase)
+class fastforks.compat.controlnet_aux.HEDdetector(fastforks.compat.controlnet_aux._EdgeDetector)
+class fastforks.compat.controlnet_aux.LineartAnimeDetector(fastforks.compat.controlnet_aux._EdgeDetector)
+class fastforks.compat.controlnet_aux.LineartDetector(fastforks.compat.controlnet_aux._EdgeDetector)
+class fastforks.compat.controlnet_aux.MLSDdetector(fastforks.compat.controlnet_aux._EdgeDetector)
+class fastforks.compat.controlnet_aux.MidasDetector(fastforks.compat.controlnet_aux._DepthDetector)
+class fastforks.compat.controlnet_aux.OpenposeDetector(fastforks.compat.controlnet_aux._PoseBase)
+class fastforks.compat.controlnet_aux.PidiNetDetector(fastforks.compat.controlnet_aux._EdgeDetector)
+class fastforks.compat.controlnet_aux.TEEDdetector(fastforks.compat.controlnet_aux._EdgeDetector)
+class fastforks.compat.controlnet_aux.ZoeDetector(fastforks.compat.controlnet_aux._DepthDetector)
+class fastforks.compat.controlnet_aux._DepthDetector(fastforks.compat.controlnet_aux._Detector)
+class fastforks.compat.controlnet_aux._Detector(builtins.object)
+class fastforks.compat.controlnet_aux._EdgeDetector(fastforks.compat.controlnet_aux._Detector)
+class fastforks.compat.controlnet_aux._PoseBase(fastforks.compat.controlnet_aux._Detector)
+class fastforks.compat.rembg.BaseSession(builtins.object)
 class fastforks.depth._api.DepthModel(fastforks._core.model.Model)
 class fastforks.depth._api.DepthResult(fastforks._core.outputs.MapOutputs)
+class fastforks.depth.effects.ParallaxClip(builtins.object)
+class fastforks.depth.effects.Refocused(builtins.object)
+class fastforks.depth.effects.Relit(builtins.object)
+class fastforks.depth.measure.Measurement(builtins.object)
 class fastforks.detection._api.DetectionModel(fastforks._core.model.Model)
 class fastforks.detection._api.DetectionResult(fastforks._core.instances.Instances)
 class fastforks.detection._tracks.ByteTracker(builtins.object)
@@ -21,8 +45,11 @@ class fastforks.edges._api.EdgesModel(fastforks._core.model.Model)
 class fastforks.edges._api.EdgesResult(fastforks._core.outputs.MapOutputs)
 class fastforks.features._api.FeaturesModel(fastforks._core.model.Model)
 class fastforks.features._api.FeaturesResult(fastforks._core.outputs.NumpyOutputs)
+class fastforks.features.anomaly.Anomaly(builtins.object)
+class fastforks.features.anomaly.AnomalyBank(builtins.object)
 class fastforks.flow._api.FlowModel(fastforks._core.model.Model)
 class fastforks.flow._api.FlowResult(fastforks._core.outputs.NumpyOutputs)
+class fastforks.flow.stabilize.StabilizedVideo(builtins.object)
 class fastforks.interpolation._api.InterpolationModel(fastforks._core.model.Model)
 class fastforks.interpolation._api.InterpolationResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.matching._api.MatchingModel(fastforks._core.model.Model)
@@ -30,10 +57,20 @@ class fastforks.matching._api.MatchingResult(fastforks._core.outputs.NumpyOutput
 class fastforks.matching._api.SparseMatchingResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.matching._api.VerifiedMatches(builtins.object)
 class fastforks.matching.absolute_pose.AbsolutePose(builtins.object)
+class fastforks.matching.bundle_adjust.BundleAdjustment(builtins.object)
+class fastforks.matching.changes.Changes(builtins.object)
+class fastforks.matching.colmap.ColmapImage(builtins.object)
+class fastforks.matching.colmap.ColmapModel(builtins.object)
+class fastforks.matching.homography.Homography(builtins.object)
+class fastforks.matching.localize.Localization(builtins.object)
+class fastforks.matching.localize.Localizer(builtins.object)
+class fastforks.matching.mosaic.Mosaic(builtins.object)
+class fastforks.matching.odometry.Trajectory(builtins.object)
 class fastforks.matching.relative_pose.FundamentalMatrix(builtins.object)
 class fastforks.matching.relative_pose.RelativePose(builtins.object)
 class fastforks.matching.sfm.DatabaseStats(builtins.object)
 class fastforks.matching.sfm.ReconstructionStats(builtins.object)
+class fastforks.matching.stitch.Panorama(builtins.object)
 class fastforks.matting._api.MattingModel(fastforks._core.model.Model)
 class fastforks.matting._api.MattingResult(fastforks._core.outputs.MapOutputs)
 class fastforks.matting._api.VideoMattingResult(fastforks._core.outputs.NumpyOutputs)
@@ -42,8 +79,12 @@ class fastforks.multiview._api.MultiViewResult(fastforks._core.outputs.MapOutput
 class fastforks.multiview._gaussians.Gaussians(builtins.object)
 class fastforks.ocr._api.OCRModel(fastforks._core.model.Model)
 class fastforks.ocr._api.OCRResult(fastforks._core.outputs.NumpyOutputs)
+class fastforks.ocr._scan.Code(builtins.object)
+class fastforks.ocr._scan.ScannedPage(builtins.object)
 class fastforks.pose._api.PoseModel(fastforks._core.model.Model)
 class fastforks.pose._api.PoseResult(fastforks._core.instances.Instances)
+class fastforks.pose.anonymize.Anonymized(builtins.object)
+class fastforks.pose.video.PoseVideo(builtins.object)
 class fastforks.promptable_segmentation._api.ConceptSegmentationModel(fastforks.promptable_segmentation._api.PromptableSegmentationModel)
 class fastforks.promptable_segmentation._api.ConceptSegmentationResult(fastforks._core.instances.Instances)
 class fastforks.promptable_segmentation._api.ImageEmbeddings(builtins.object)
@@ -52,10 +93,17 @@ class fastforks.promptable_segmentation._api.InContextSegmentationResult(fastfor
 class fastforks.promptable_segmentation._api.PromptableSegmentationModel(fastforks._core.model.Model)
 class fastforks.promptable_segmentation._api.PromptableSegmentationResult(fastforks._core.outputs.MapOutputs)
 class fastforks.promptable_segmentation._api.VideoSegmentationResult(fastforks._core.outputs.NumpyOutputs)
+class fastforks.promptable_segmentation.video_instances.VideoInstances(builtins.object)
 class fastforks.restoration._api.RestorationModel(fastforks._core.model.Model)
 class fastforks.restoration._api.RestorationResult(fastforks._core.outputs.NumpyOutputs)
+class fastforks.restoration.burst.MergedBurst(builtins.object)
+class fastforks.restoration.exposure.MergedExposures(builtins.object)
+class fastforks.restoration.focus.FocusStack(builtins.object)
+class fastforks.restoration.plate.CleanPlate(builtins.object)
+class fastforks.restoration.remove.RemovedVideo(builtins.object)
 class fastforks.retrieval._api.RetrievalModel(fastforks._core.model.Model)
 class fastforks.retrieval._api.RetrievalResult(fastforks._core.outputs.NumpyOutputs)
+class fastforks.retrieval.curate.Curation(builtins.object)
 class fastforks.segmentation._api.SegmentationModel(fastforks._core.model.Model)
 class fastforks.segmentation._api.SegmentationResult(fastforks._core.outputs.MapOutputs)
 class fastforks.stereo._api.StereoModel(fastforks._core.model.Model)
@@ -76,12 +124,20 @@ class fastforks.stereo.geometry.cameras.PinholeOpenCV(fastforks.stereo.geometry.
 class fastforks.stereo.geometry.cameras.ThinPrismFisheye(fastforks.stereo.geometry.cameras._Base)
 class fastforks.stereo.geometry.cameras.UCM(fastforks.stereo.geometry.cameras._Base)
 class fastforks.stereo.geometry.cameras._Base(builtins.object)
+class fastforks.stereo.geometry.fit.OrientedBox(builtins.object)
+class fastforks.stereo.geometry.fit.Plane(builtins.object)
+class fastforks.stereo.geometry.fit.ScaleShift(builtins.object)
+class fastforks.stereo.geometry.fit.Sim3(builtins.object)
+class fastforks.stereo.geometry.mesh.Mesh(fastforks._core.outputs.NumpyOutputs)
 class fastforks.stereo.geometry.rectify.Rectification(builtins.object)
+class fastforks.stereo.geometry.register.Registration(builtins.object)
 class fastforks.stereo.geometry.rig.PointCloud(builtins.tuple)
 class fastforks.stereo.geometry.rig.RectifiedRig(builtins.object)
 class fastforks.stereo.geometry.rig.StereoRig(builtins.object)
+class fastforks.stereo.photos.PhotoStereo(builtins.object)
 class fastforks.tracking._api.TrackingModel(fastforks._core.model.Model)
 class fastforks.tracking._api.TrackingResult(fastforks._core.outputs.NumpyOutputs)
+class fastforks.tracking.filters.OneEuroFilter(builtins.object)
 class fastforks.volume._api.VolumeEncoder(fastforks._core.model.Model)
 class fastforks.volume._api.VolumeFeatures(fastforks._core.outputs.NumpyOutputs)
 class fastforks.volume._api.VolumeInteractive(fastforks._core.model.Model)
@@ -90,6 +146,7 @@ class fastforks.volume._api.VolumeModel(fastforks._core.model.Model)
 class fastforks.volume._api.VolumeResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.volume._api.VolumeSession(builtins.object)
 class fastforks.volume._nifti.VolumeMeta(builtins.object)
+class fastforks.volume._post.LabelStats(builtins.object)
 cli fastforks bench: --device
 cli fastforks bench: --dtype
 cli fastforks bench: --mode
@@ -97,6 +154,17 @@ cli fastforks bench: --runs
 cli fastforks bench: --size
 cli fastforks bench: --views
 cli fastforks bench: model
+cli fastforks cache mlx: --dry-run
+cli fastforks cache mlx: --prune
+cli fastforks calibrate: --board
+cli fastforks calibrate: --charuco
+cli fastforks calibrate: --device
+cli fastforks calibrate: --dictionary
+cli fastforks calibrate: --format
+cli fastforks calibrate: --model
+cli fastforks calibrate: --output/-o
+cli fastforks calibrate: --square
+cli fastforks calibrate: images
 cli fastforks download: --all-archs
 cli fastforks download: --arch
 cli fastforks download: --check
@@ -145,6 +213,7 @@ cli fastforks stereo run: --skip-errors
 cli fastforks stereo run: --skip-existing
 cli fastforks stereo run: left
 cli fastforks stereo run: right
+cli fastforks: --version
 def fastforks._core.cards.ModelCard.contract(self) -> 'Contract'
 def fastforks._core.cards.ModelCard.kernel_libs_on(self, device: 'torch.device') -> 'tuple[str, ...]'
 def fastforks._core.cards.ModelCard.kernels_dtype_on(self, device: 'torch.device') -> 'Dtype'
@@ -179,6 +248,15 @@ def fastforks._optimize.FastModel.traceable(self) -> 'FastModel'
 def fastforks._optimize.FastModel.train(self, mode: 'bool' = True) -> 'FastModel'
 def fastforks.base_type(module: 'object') -> 'type[Any]'
 def fastforks.calibration._api.CalibrationModel.__call__(self, image: 'ImageLike') -> 'CalibrationResult'
+def fastforks.calibration._charuco.Charuco.image(self, pixels_per_square: 'int' = 100) -> 'np.ndarray'
+def fastforks.calibration._charuco.Charuco.object_points(self) -> 'np.ndarray'
+def fastforks.calibration.board.BoardCalibration.save(self, path: 'str | os.PathLike[str]', format: 'WriteFormat' = 'opencv') -> 'Path'
+def fastforks.calibration.board.RigCalibration.save(self, path: 'str | os.PathLike[str]', format: 'WriteFormat' = 'opencv') -> 'Path'
+def fastforks.calibration.board.RigCalibration.stereo(self, left: 'int' = 0, right: 'int' = 1) -> 'StereoRig'
+def fastforks.calibration.calibrate_board(images: 'Images', board: 'Board', square: 'float | None' = None, *, model: 'BoardModel' = 'opencv', device: 'str | torch.device | None' = None) -> 'BoardCalibration'
+def fastforks.calibration.calibrate_rig(cameras: 'Sequence[Images]', board: 'Board', square: 'float | None' = None, *, model: 'BoardModel | Sequence[BoardModel]' = 'opencv', device: 'str | torch.device | None' = None) -> 'RigCalibration'
+def fastforks.calibration.find_board(images: 'Images', board: 'Board', *, device: 'str | torch.device | None' = None) -> 'list[np.ndarray | None]'
+def fastforks.calibration.hand_eye(robot_poses: 'torch.Tensor', board_poses: 'torch.Tensor', *, mode: 'str' = 'eye_in_hand', refine: 'str' = 'auto', object_points: 'torch.Tensor | None' = None, image_points: 'torch.Tensor | None' = None, intrinsics: 'torch.Tensor | None' = None, corner_noise: 'float' = 0.3, robot_noise: 'tuple[float, float] | None' = None) -> 'HandEye'
 def fastforks.calibration.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.calibration.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.calibration._api.CalibrationModel
 def fastforks.calibration.model_card(model: 'str') -> 'ModelCard'
@@ -188,6 +266,23 @@ def fastforks.classification._api.ClassificationResult.top(self, k: 'int' = 5) -
 def fastforks.classification.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.classification.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, class_names: 'Sequence[str] | None' = None, **options: 'object') -> 'ClassificationModel'
 def fastforks.classification.model_card(model: 'str') -> 'ModelCard'
+def fastforks.compat.controlnet_aux.AnylineDetector.__call__(self, input_image: 'Image.Image | np.ndarray', detect_resolution: 'int' = 1280, guassian_sigma: 'float' = 2.0, intensity_threshold: 'int' = 3, output_type: 'str | None' = None, **kwargs: 'Any') -> 'Image.Image | np.ndarray'
+def fastforks.compat.controlnet_aux.DWposeDetector.__call__(self, input_image: 'Image.Image | np.ndarray', detect_resolution: 'int' = 512, image_resolution: 'int' = 512, output_type: 'str | None' = None, **kwargs: 'Any') -> 'Image.Image | np.ndarray'
+def fastforks.compat.controlnet_aux.HEDdetector.__call__(self, input_image: 'Image.Image | np.ndarray', detect_resolution: 'int' = 512, image_resolution: 'int' = 512, safe: 'bool' = False, output_type: 'str | None' = None, scribble: 'bool' = False, **kwargs: 'Any') -> 'Image.Image | np.ndarray'
+def fastforks.compat.controlnet_aux.LineartAnimeDetector.__call__(self, input_image: 'Image.Image | np.ndarray', detect_resolution: 'int' = 512, image_resolution: 'int' = 512, output_type: 'str | None' = None, **kwargs: 'Any') -> 'Image.Image | np.ndarray'
+def fastforks.compat.controlnet_aux.LineartDetector.__call__(self, input_image: 'Image.Image | np.ndarray', coarse: 'bool' = False, detect_resolution: 'int' = 512, image_resolution: 'int' = 512, output_type: 'str | None' = None, **kwargs: 'Any') -> 'Image.Image | np.ndarray'
+def fastforks.compat.controlnet_aux.MLSDdetector.__call__(self, input_image: 'Image.Image | np.ndarray', thr_v: 'float' = 0.1, thr_d: 'float' = 0.1, detect_resolution: 'int' = 512, image_resolution: 'int' = 512, output_type: 'str | None' = None, **kwargs: 'Any') -> 'Image.Image | np.ndarray'
+def fastforks.compat.controlnet_aux.MidasDetector.__call__(self, input_image: 'Image.Image | np.ndarray', a: 'float' = 6.283185307179586, bg_th: 'float' = 0.1, depth_and_normal: 'bool' = False, detect_resolution: 'int' = 512, image_resolution: 'int' = 512, output_type: 'str | None' = None, **kwargs: 'Any') -> 'Any'
+def fastforks.compat.controlnet_aux.OpenposeDetector.__call__(self, input_image: 'Image.Image | np.ndarray', detect_resolution: 'int' = 512, image_resolution: 'int' = 512, include_body: 'bool' = True, include_hand: 'bool' = False, include_face: 'bool' = False, hand_and_face: 'bool | None' = None, output_type: 'str | None' = None, **kwargs: 'Any') -> 'Image.Image | np.ndarray'
+def fastforks.compat.controlnet_aux.PidiNetDetector.__call__(self, input_image: 'Image.Image | np.ndarray', detect_resolution: 'int' = 512, image_resolution: 'int' = 512, safe: 'bool' = False, output_type: 'str | None' = None, scribble: 'bool' = False, apply_filter: 'bool' = False, **kwargs: 'Any') -> 'Image.Image | np.ndarray'
+def fastforks.compat.controlnet_aux.TEEDdetector.__call__(self, input_image: 'Image.Image | np.ndarray', detect_resolution: 'int' = 512, safe_steps: 'int' = 2, output_type: 'str | None' = None, **kwargs: 'Any') -> 'Image.Image | np.ndarray'
+def fastforks.compat.controlnet_aux.ZoeDetector.__call__(self, input_image: 'Image.Image | np.ndarray', detect_resolution: 'int' = 512, image_resolution: 'int' = 512, output_type: 'str | None' = None, gamma_corrected: 'bool' = False, **kwargs: 'Any') -> 'Image.Image | np.ndarray'
+def fastforks.compat.controlnet_aux._Detector.from_pretrained(pretrained_model_or_path: 'str | None' = None, filename: 'str | None' = None, cache_dir: 'str | None' = None, local_files_only: 'bool' = False, **load: 'Any') -> 'Any'
+def fastforks.compat.controlnet_aux._Detector.to(self, device: 'str | torch.device') -> 'Any'
+def fastforks.compat.rembg.BaseSession.name(*args: 'object', **kwargs: 'object') -> 'str'
+def fastforks.compat.rembg.BaseSession.predict(self, img: 'Image.Image', *args: 'object', **kwargs: 'object') -> 'list[Image.Image]'
+def fastforks.compat.rembg.new_session(model_name: 'str' = 'birefnet-general', *args: 'object', **kwargs: 'Any') -> 'BaseSession'
+def fastforks.compat.rembg.remove(data: 'bytes | Image.Image | np.ndarray', alpha_matting: 'bool' = False, alpha_matting_foreground_threshold: 'int' = 240, alpha_matting_background_threshold: 'int' = 10, alpha_matting_erode_size: 'int' = 10, session: 'BaseSession | None' = None, only_mask: 'bool' = False, post_process_mask: 'bool' = False, decontaminate: 'bool' = False, vitmatte: 'bool' = False, vitmatte_model: 'str | None' = None, bgcolor: 'tuple[int, int, int, int] | None' = None, force_return_bytes: 'bool' = False, *args: 'object', **kwargs: 'Any') -> 'bytes | Image.Image | np.ndarray'
 def fastforks.depth.DepthKind(*args, **kwargs)
 def fastforks.depth._api.DepthModel.__call__(self, image: 'ImageLike', *, intrinsics: 'ArrayLike | None' = None, prompt_depth: 'ArrayLike | None' = None) -> 'DepthResult'
 def fastforks.depth._api.DepthModel.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
@@ -195,9 +290,14 @@ def fastforks.depth._api.DepthModel.video(self, frames: 'Sequence[ImageLike] | n
 def fastforks.depth._api.DepthResult.save(self, path: 'str | Path', key: 'str | None' = None, bits: 'int | None' = None, *, max_depth: 'float | None' = None, axes: 'str' = 'opencv') -> 'None'
 def fastforks.depth.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.depth.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.depth._api.DepthModel
+def fastforks.depth.measure(source: 'object', mask: 'torch.Tensor | np.ndarray | None' = None, *, between: 'torch.Tensor | np.ndarray | None' = None, plane: "Plane | Literal['auto'] | None" = 'auto', erode: 'int' = 2, model: 'str | DepthModel' = 'moge-2-vitb-normal', intrinsics: 'torch.Tensor | np.ndarray | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'Measurement'
 def fastforks.depth.model_card(model: 'str') -> 'ModelCard'
+def fastforks.depth.parallax(image: 'ImageLike', path: 'Path3D | torch.Tensor | np.ndarray' = 'orbit', *, frames: 'int' = 60, amount: 'float' = 0.05, fill: "Literal['stretch', 'inpaint']" = 'stretch', inpaint: 'str | RestorationModel' = 'big-lama', depth: 'str | DepthModel | DepthResult' = 'moge-2-vitb-normal', mode: 'Mode' = 'auto', device: 'str | torch.device | None' = None, progress: 'Callable[[int, int], None] | None' = None) -> 'ParallaxClip'
+def fastforks.depth.refocus(image: 'ImageLike', *, focus: 'tuple[float, float] | float | None' = None, aperture: 'float' = 0.02, highlights: 'float' = 0.0, subject: 'str | MattingModel | torch.Tensor | np.ndarray | None' = None, depth: 'str | DepthModel | DepthResult' = 'depth-anything-v2-s', mode: 'Mode' = 'auto', device: 'str | torch.device | None' = None) -> 'Refocused'
+def fastforks.depth.relight(image: 'ImageLike', light: 'Sequence[float]' = (-1.0, -1.0, -1.0), *, strength: 'float' = 0.8, ambient: 'float' = 0.3, soft: 'float' = 0.0, color: 'Sequence[float]' = (1.0, 1.0, 1.0), normals: 'str | DepthModel | DepthResult' = 'moge-2-vitb-normal', mode: 'Mode' = 'auto', device: 'str | torch.device | None' = None) -> 'Relit'
 def fastforks.describe_models(models: 'Sequence[str] | None' = None, **filters: 'Any') -> 'str'
 def fastforks.detection._api.DetectionModel.__call__(self, image: 'ImageLike', *, score_threshold: 'float | None' = None, text: 'Sequence[str] | None' = None) -> 'DetectionResult | list[DetectionResult]'
+def fastforks.detection._tracks.ByteTracker.lost_tracks(self, max_age: 'int | None' = None) -> 'ObjectTracks'
 def fastforks.detection._tracks.ByteTracker.reset(self) -> 'None'
 def fastforks.detection._tracks.ByteTracker.update(self, detections: 'Any') -> 'ObjectTracks'
 def fastforks.detection.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
@@ -210,7 +310,12 @@ def fastforks.edges.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str
 def fastforks.edges.model_card(model: 'str') -> 'ModelCard'
 def fastforks.features._api.FeaturesModel.__call__(self, image: 'ImageLike', *, size: 'Size' = None, layers: 'Layers' = ()) -> 'FeaturesResult'
 def fastforks.features._api.FeaturesModel.module(self) -> 'torch.nn.Module'
+def fastforks.features._api.FeaturesModel.video(self, frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor', *, size: 'Size' = None, layers: 'Layers' = ()) -> 'FeaturesResult'
 def fastforks.features._api.FeaturesResult.feature_map(self, layer: 'int | None' = None) -> 'torch.Tensor'
+def fastforks.features.anomaly.AnomalyBank.save(self, path: 'str | os.PathLike[str]') -> 'None'
+def fastforks.features.anomaly.AnomalyBank.score(self, image: 'ImageLike') -> 'Anomaly'
+def fastforks.features.anomaly.fit(images: 'Sequence[ImageLike]', *, model: 'str | FeaturesModel' = 'dinov2-vits14', size: 'int' = 448, layers: 'Sequence[int]' = (), coreset: 'float | None' = None, method: "Literal['greedy', 'random']" = 'greedy', topk: 'float' = 0.01, blur: 'float' = 4.0, seed: 'int' = 0, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'AnomalyBank'
+def fastforks.features.anomaly.load(path: 'str | os.PathLike[str]', *, device: 'str | torch.device | None' = None) -> 'AnomalyBank'
 def fastforks.features.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.features.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.features._api.FeaturesModel
 def fastforks.features.model_card(model: 'str') -> 'ModelCard'
@@ -220,6 +325,8 @@ def fastforks.flow._api.FlowResult.save(self, path: 'str | os.PathLike[str]') ->
 def fastforks.flow.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.flow.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.flow._api.FlowModel
 def fastforks.flow.model_card(model: 'str') -> 'ModelCard'
+def fastforks.flow.stabilize(frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path', *, smoothing: 'float' = 15.0, max_crop: 'float | None' = 0.1, motion: 'Motion' = 'similarity', flow: 'str | FlowModel' = 'neuflow-v2', max_size: 'int | None' = 960, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'StabilizedVideo'
+def fastforks.get_outputs() -> 'Outputs'
 def fastforks.interpolation._api.InterpolationModel.__call__(self, image1: 'ImageLike', image2: 'ImageLike', *, timestep: 'float' = 0.5) -> 'InterpolationResult'
 def fastforks.interpolation._api.InterpolationModel.module(self) -> 'torch.nn.Module'
 def fastforks.interpolation._api.InterpolationResult.save(self, path: 'str | os.PathLike[str]') -> 'None'
@@ -235,17 +342,31 @@ def fastforks.matching._api.MatchingResult.matches(self, n: 'int' = 5000, *, thr
 def fastforks.matching._api.MatchingResult.verify(self, k1: 'torch.Tensor | None' = None, k2: 'torch.Tensor | None' = None, *, n: 'int' = 5000, seed: 'int' = 0, threshold: 'float | None' = None, mode: 'Mode' = 'auto') -> 'VerifiedMatches'
 def fastforks.matching._api.SparseMatchingResult.matches(self, *, score_threshold: 'float' = 0.0) -> 'tuple[torch.Tensor, torch.Tensor]'
 def fastforks.matching._api.SparseMatchingResult.verify(self, k1: 'torch.Tensor | None' = None, k2: 'torch.Tensor | None' = None, *, threshold: 'float | None' = None, mode: 'Mode' = 'auto') -> 'VerifiedMatches'
-def fastforks.matching.absolute_pose.estimate_absolute_pose(points2d: 'torch.Tensor', points3d: 'torch.Tensor', k: 'torch.Tensor', *, threshold: 'float' = 2.0, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'AbsolutePose'
-def fastforks.matching.estimate_absolute_pose(points2d: 'torch.Tensor', points3d: 'torch.Tensor', k: 'torch.Tensor', *, threshold: 'float' = 2.0, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'AbsolutePose'
-def fastforks.matching.estimate_fundamental(points1: 'torch.Tensor', points2: 'torch.Tensor', *, threshold: 'float' = 0.5, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'FundamentalMatrix'
-def fastforks.matching.estimate_pose(points1: 'torch.Tensor', points2: 'torch.Tensor', k1: 'torch.Tensor', k2: 'torch.Tensor', *, threshold: 'float' = 1.0, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'RelativePose'
+def fastforks.matching.absolute_pose.estimate_absolute_pose(points2d: 'torch.Tensor', points3d: 'torch.Tensor', k: 'torch.Tensor', *, threshold: 'float' = 2.0, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels', 'mlx']" = 'auto') -> 'AbsolutePose'
+def fastforks.matching.bundle_adjust(cameras: 'torch.Tensor', points: 'torch.Tensor', camera_index: 'torch.Tensor', point_index: 'torch.Tensor', observations: 'torch.Tensor', *, refine_intrinsics: 'bool' = True, fixed_cameras: 'Sequence[int]' = (), loss: 'str' = 'huber', loss_scale: 'float' = 1.0, iterations: 'int' = 50, tolerance: 'float' = 1e-08, device: 'str | torch.device | None' = None) -> 'BundleAdjustment'
+def fastforks.matching.changes.Changes.to_dict(self) -> 'dict[str, Any]'
+def fastforks.matching.colmap.ColmapModel.xyz(self, ids: 'np.ndarray') -> 'tuple[np.ndarray, np.ndarray]'
+def fastforks.matching.detect_changes(before: 'ImageLike', after: 'ImageLike', *, align: 'Align' = 'homography', matcher: 'str | MatchingModel | None' = None, features: 'str | Model | None' = 'dinov2-vits14', threshold: 'float | None' = None, min_score: 'float' = 0.25, min_area: 'float' = 0.001, max_size: 'int' = 1024, feature_size: 'int' = 448, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'Changes'
+def fastforks.matching.estimate_absolute_pose(points2d: 'torch.Tensor', points3d: 'torch.Tensor', k: 'torch.Tensor', *, threshold: 'float' = 2.0, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels', 'mlx']" = 'auto') -> 'AbsolutePose'
+def fastforks.matching.estimate_fundamental(points1: 'torch.Tensor', points2: 'torch.Tensor', *, threshold: 'float' = 0.5, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels', 'mlx']" = 'auto') -> 'FundamentalMatrix'
+def fastforks.matching.estimate_homography(points1: 'torch.Tensor', points2: 'torch.Tensor', *, model: 'HomographyModel' = 'homography', threshold: 'float' = 3.0, mask: 'torch.Tensor | None' = None) -> 'Homography'
+def fastforks.matching.estimate_pose(points1: 'torch.Tensor', points2: 'torch.Tensor', k1: 'torch.Tensor', k2: 'torch.Tensor', *, threshold: 'float' = 1.0, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels', 'mlx']" = 'auto') -> 'RelativePose'
 def fastforks.matching.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.matching.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.matching._api.MatchingModel
+def fastforks.matching.localize(query: 'ImageLike', model: 'str | os.PathLike[str] | ColmapModel', images: 'str | os.PathLike[str] | None' = None, **options: 'Any') -> 'Localization'
+def fastforks.matching.localize.Localization.to_dict(self) -> 'dict[str, Any]'
+def fastforks.matching.localize.Localizer.__call__(self, query: 'ImageLike', *, K: 'np.ndarray | torch.Tensor | None' = None, k: 'int' = 10, threshold: 'float' = 8.0, radius: 'float' = 3.0, matches: 'int' = 2000) -> 'Localization'
 def fastforks.matching.model_card(model: 'str') -> 'ModelCard'
-def fastforks.matching.relative_pose.estimate_fundamental(points1: 'torch.Tensor', points2: 'torch.Tensor', *, threshold: 'float' = 0.5, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'FundamentalMatrix'
-def fastforks.matching.relative_pose.estimate_pose(points1: 'torch.Tensor', points2: 'torch.Tensor', k1: 'torch.Tensor', k2: 'torch.Tensor', *, threshold: 'float' = 1.0, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels']" = 'auto') -> 'RelativePose'
-def fastforks.matching.sfm.colmap_database(images: 'str | os.PathLike[str]', database: 'str | os.PathLike[str]', *, matcher: 'str' = 'loma-b', matcher_options: 'Mapping[str, Any] | None' = None, retrieval: 'str | None' = 'megaloc', k: 'int' = 20, threshold: 'float' = 4.0, single_camera: 'bool' = False, dense_matches: 'int' = 4096, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None) -> 'DatabaseStats'
+def fastforks.matching.mosaic(images: 'Sequence[ImageLike] | str | Path', *, pairs: 'Sequence[tuple[int, int]] | None' = None, reference: 'int | None' = None, blend: "Literal['multiband', 'feather']" = 'multiband', matcher: 'str | MatchingModel' = 'aliked-lightglue', max_size: 'int | None' = 1600, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'Mosaic'
+def fastforks.matching.read_bal(path: 'str | Path', *, device: 'str | torch.device' = 'cpu') -> 'tuple[torch.Tensor, ...]'
+def fastforks.matching.read_colmap_model(path: 'str | Path') -> 'ColmapModel'
+def fastforks.matching.relative_pose.estimate_fundamental(points1: 'torch.Tensor', points2: 'torch.Tensor', *, threshold: 'float' = 0.5, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels', 'mlx']" = 'auto') -> 'FundamentalMatrix'
+def fastforks.matching.relative_pose.estimate_pose(points1: 'torch.Tensor', points2: 'torch.Tensor', k1: 'torch.Tensor', k2: 'torch.Tensor', *, threshold: 'float' = 1.0, mask: 'torch.Tensor | None' = None, mode: "Literal['auto', 'portable', 'kernels', 'mlx']" = 'auto') -> 'RelativePose'
+def fastforks.matching.reprojection_errors(cameras: 'torch.Tensor', points: 'torch.Tensor', camera_index: 'torch.Tensor', point_index: 'torch.Tensor', observations: 'torch.Tensor') -> 'torch.Tensor'
+def fastforks.matching.sfm.colmap_database(images: 'str | os.PathLike[str]', database: 'str | os.PathLike[str]', *, matcher: 'str | MatchingModel' = 'loma-b', matcher_options: 'Mapping[str, Any] | None' = None, retrieval: 'str | Model | None' = 'megaloc', k: 'int' = 20, threshold: 'float' = 4.0, single_camera: 'bool' = False, dense_matches: 'int' = 4096, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, progress: 'Callable[[str, int], None] | None' = None) -> 'DatabaseStats'
 def fastforks.matching.sfm.reconstruct(images: 'str | os.PathLike[str]', out: 'str | os.PathLike[str]', *, mapper: "Literal['incremental', 'global']" = 'incremental', **options: 'Any') -> 'ReconstructionStats'
+def fastforks.matching.stitch(images: 'Sequence[ImageLike] | str | Path', *, pairs: 'Sequence[tuple[int, int]] | None' = None, projection: 'Projection' = 'auto', blend: 'Blend' = 'multiband', focal: 'float | None' = None, matcher: 'str | MatchingModel' = 'aliked-lightglue', max_size: 'int | None' = 1600, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'Panorama'
+def fastforks.matching.visual_odometry(model: 'MatchingModel', images: 'Sequence[object]', depths: 'Sequence[object]', intrinsics: 'torch.Tensor', *, threshold: 'float' = 1.0, max_depth: 'float' = 5.0, min_inliers: 'int' = 60, max_motion: 'tuple[float, float]' = (0.25, 0.4)) -> 'Trajectory'
 def fastforks.matting._api.MattingModel.__call__(self, image: 'ImageLike', *, trimap: 'ImageLike | None' = None, mask: 'ImageLike | None' = None) -> 'MattingResult'
 def fastforks.matting._api.MattingModel.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
 def fastforks.matting._api.MattingModel.video(self, frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor', *, mask: 'ImageLike') -> 'VideoMattingResult'
@@ -259,20 +380,35 @@ def fastforks.multiview._api.MultiViewModel.example_inputs(self, height: 'int | 
 def fastforks.multiview._api.MultiViewResult.save(self, path: 'str | Path', key: 'str | None' = None, bits: 'int | None' = None, *, view: 'int | None' = None, max_depth: 'float | None' = None, axes: 'str' = 'opencv') -> 'None'
 def fastforks.multiview._api.MultiViewResult.save_scene(self, folder: 'str | Path', format: 'SceneFormat', *, image_names: 'Sequence[str | os.PathLike[str]] | None' = None, max_points: 'int | None' = 100000) -> 'None'
 def fastforks.multiview._gaussians.Gaussians.save(self, path: 'str | os.PathLike[str]') -> 'None'
+def fastforks.multiview.fuse(depth: 'MultiViewResult | _ArrayLike', intrinsics: '_ArrayLike | None' = None, cam_to_world: '_ArrayLike | None' = None, *, images: 'ImageLike | None' = None, mask: '_ArrayLike | None' = None, voxel_size: 'float | None' = None, bounds: 'Sequence[Sequence[float]] | None' = None, truncation: 'float' = 3.0, min_weight: 'float' = 1.0, min_agree: 'int' = 1, tolerance: 'float' = 0.01) -> 'Mesh'
+def fastforks.multiview.keyframes(frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | str | os.PathLike[str]', *, step: 'float' = 0.1, max_gap: 'int' = 30) -> 'list[int]'
 def fastforks.multiview.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.multiview.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.multiview._api.MultiViewModel
 def fastforks.multiview.model_card(model: 'str') -> 'ModelCard'
+def fastforks.multiview.object_view(image: 'ImageLike', alpha: 'np.ndarray | torch.Tensor | None' = None, *, ratio: 'float' = 0.85) -> 'np.ndarray'
 def fastforks.multiview.unproject(depth: 'torch.Tensor', intrinsics: 'torch.Tensor', cam_to_world: 'torch.Tensor | None' = None) -> 'torch.Tensor'
+def fastforks.multiview.video_scene(model: 'MultiViewModel', frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | str | os.PathLike[str]', *, step: 'float | None' = 0.1, max_gap: 'int' = 30, window: 'int' = 24, overlap: 'int' = 12) -> 'MultiViewResult'
 def fastforks.ocr._api.OCRModel.__call__(self, image: 'ImageLike') -> 'OCRResult | list[OCRResult]'
+def fastforks.ocr._scan.Code.as_dict(self) -> 'dict[str, Any]'
+def fastforks.ocr._scan.ScannedPage.as_dict(self) -> 'dict[str, Any]'
+def fastforks.ocr._scan.ScannedPage.save(self, path: 'str | Path') -> 'None'
 def fastforks.ocr.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.ocr.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.ocr._api.OCRModel
 def fastforks.ocr.model_card(model: 'str') -> 'ModelCard'
+def fastforks.ocr.scan(image: 'ImageLike', *, page: 'str | MattingModel | None' = 'birefnet-lite', dewarp: 'str | RestorationModel | None' = None, orientation: 'str | ClassificationModel | None' = 'pplcnet-doc-ori', clean: 'Clean | RestorationModel' = 'none', ocr: 'str | OCRModel | None' = 'ppocrv5-mobile', codes: 'bool' = False, mode: 'Mode' = 'auto', device: 'str | torch.device | None' = None) -> 'ScannedPage'
+def fastforks.ocr.scan_codes(image: 'ImageLike', formats: 'str | list[str]' = 'common', effort: 'str' = 'medium') -> 'list[Code]'
 def fastforks.patch(model: 'nn.Module', *, mode: 'str' = 'auto', device: 'torch.device | str | None' = None, dtype: 'str | torch.dtype | None' = None) -> 'FastModel'
 def fastforks.pose._api.PoseModel.__call__(self, image: 'ImageLike', *, boxes: 'BoxesLike | Sequence[BoxesLike] | None' = None) -> 'PoseResult | list[PoseResult]'
 def fastforks.pose._api.PoseResult.to_list(self) -> 'list[dict[str, Any]]'
+def fastforks.pose.anonymize(images: 'ImageLike | Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path', *, faces: 'str | PoseModel' = 'retinaface-resnet50', people: 'str | DetectionModel | None' = None, method: "Literal['blur', 'pixelate']" = 'blur', blocks: 'int' = 8, margin: 'float' = 0.2, score_threshold: 'float' = 0.5, video: 'bool' = False, hold: 'int' = 15, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'Anonymized'
 def fastforks.pose.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.pose.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.pose._api.PoseModel
 def fastforks.pose.model_card(model: 'str') -> 'ModelCard'
+def fastforks.pose.openpose_people(keypoints: 'torch.Tensor', scores: 'torch.Tensor', names: 'Sequence[str]', *, threshold: 'float' = 0.0) -> 'list[dict[str, Any]]'
+def fastforks.pose.track_poses(frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path', *, detector: 'str | DetectionModel' = 'rtmdet-m-person', model: 'str | PoseModel' = 'rtmpose-m', score_threshold: 'float' = 0.5, min_cutoff: 'float | None' = 1.0, beta: 'float' = 5.0, fps: 'float' = 30.0, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None, **tracker: 'float') -> 'PoseVideo'
+def fastforks.pose.video.PoseVideo.openpose(self, t: 'int', *, threshold: 'float' = 0.0) -> 'dict[str, Any]'
+def fastforks.pose.video.PoseVideo.save_openpose(self, folder: 'str | Path', *, threshold: 'float' = 0.0) -> 'list[Path]'
+def fastforks.pose.video.PoseVideo.to_list(self) -> 'list[list[dict[str, Any]]]'
 def fastforks.promptable_segmentation.ConceptModelId(*args, **kwargs)
 def fastforks.promptable_segmentation.InContextModelId(*args, **kwargs)
 def fastforks.promptable_segmentation._api.ConceptSegmentationModel.__call__(self, image: 'ImageLike | ImageEmbeddings', *, input_points: 'PromptLike | None' = None, input_labels: 'PromptLike | None' = None, input_boxes: 'PromptLike | None' = None, input_masks: 'PromptLike | None' = None, multimask_output: 'bool' = True, text: 'str | None' = None, input_boxes_labels: 'PromptLike | None' = None, score_threshold: 'float | None' = None, threshold: 'float | None' = None) -> 'ConceptSegmentationResult'
@@ -284,15 +420,31 @@ def fastforks.promptable_segmentation._api.PromptableSegmentationModel.video(sel
 def fastforks.promptable_segmentation.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.promptable_segmentation.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> 'PromptableSegmentationModel'
 def fastforks.promptable_segmentation.model_card(model: 'str') -> 'ModelCard'
+def fastforks.promptable_segmentation.segment_instances(frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path', text: 'str | Sequence[str]', *, detector: 'str | DetectionModel' = 'grounding-dino-tiny', segmenter: 'str | PromptableSegmentationModel' = 'sam2.1-hiera-tiny', score_threshold: 'float' = 0.3, hold: 'int' = 5, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None, progress: 'Callable[[int, int], None] | None' = None, **tracker: 'float') -> 'VideoInstances'
+def fastforks.promptable_segmentation.video_instances.VideoInstances.mask(self, track_id: 'int') -> 'torch.Tensor'
+def fastforks.promptable_segmentation.video_instances.VideoInstances.to_list(self) -> 'list[list[dict[str, Any]]]'
 def fastforks.read_images(sources: 'Iterable[str | os.PathLike[str] | bytes | bytearray | io.BytesIO]', *, workers: 'int' = 4) -> 'Iterator[np.ndarray]'
 def fastforks.restoration._api.RestorationModel.__call__(self, image: 'ImageLike', *, mask: 'ImageLike | None' = None, tile: 'int | None' = None) -> 'RestorationResult'
 def fastforks.restoration._api.RestorationModel.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
 def fastforks.restoration._api.RestorationModel.module(self) -> 'torch.nn.Module'
 def fastforks.restoration._api.RestorationResult.save(self, path: 'str | os.PathLike[str]') -> 'None'
+def fastforks.restoration.clean_plate(images: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path', *, align: "Literal['homography', 'none']" = 'homography', reference: 'int | None' = None, exclude: 'torch.Tensor | np.ndarray | None' = None, matcher: 'str | MatchingModel' = 'aliked-lightglue', max_size: 'int | None' = 1600, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'CleanPlate'
+def fastforks.restoration.exposure.MergedExposures.save_hdr(self, path: 'str | Path') -> 'Path'
+def fastforks.restoration.focus_stack(images: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path', *, align: "Literal['similarity', 'homography', 'none']" = 'similarity', reference: 'int | None' = None, matcher: 'str | MatchingModel' = 'aliked-lightglue', max_size: 'int | None' = 1600, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'FocusStack'
 def fastforks.restoration.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.restoration.load(model: 'str | os.PathLike[str]', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.restoration._api.RestorationModel
+def fastforks.restoration.merge_burst(images: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path', *, align: "Literal['flow', 'homography', 'none']" = 'flow', reference: 'int | None' = None, flow: 'str | FlowModel' = 'neuflow-v2', matcher: 'str | MatchingModel' = 'aliked-lightglue', max_size: 'int | None' = 960, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'MergedBurst'
+def fastforks.restoration.merge_exposures(images: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path', *, method: "Literal['fusion', 'hdr']" = 'fusion', exposures: 'Sequence[float] | None' = None, response: "Literal['srgb', 'linear']" = 'srgb', align: "Literal['homography', 'similarity', 'none']" = 'homography', reference: 'int | None' = None, matcher: 'str | MatchingModel' = 'aliked-lightglue', max_size: 'int | None' = 1600, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'MergedExposures'
 def fastforks.restoration.model_card(model: 'str') -> 'ModelCard'
+def fastforks.restoration.remove_objects(frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path', masks: 'torch.Tensor | np.ndarray | None' = None, *, text: 'str | Sequence[str] | None' = None, boxes: 'torch.Tensor | np.ndarray | Sequence[Sequence[float]] | None' = None, points: 'torch.Tensor | np.ndarray | Sequence[Sequence[float]] | None' = None, dilate: 'int' = 8, flow: 'str | FlowModel' = 'sea-raft-s', inpaint: 'str | RestorationModel' = 'big-lama', segmenter: 'str | PromptableSegmentationModel' = 'sam2.1-hiera-tiny', detector: 'str | DetectionModel' = 'grounding-dino-tiny', max_size: 'int | None' = 960, mode: 'Mode' = 'auto', device: 'str | torch.device | None' = None, progress: 'Callable[[int, int], None] | None' = None) -> 'RemovedVideo'
 def fastforks.retrieval._api.RetrievalModel.__call__(self, image: 'ImageLike') -> 'RetrievalResult'
+def fastforks.retrieval._api.RetrievalModel.encode_image(self, image: 'ImageLike') -> 'torch.Tensor'
+def fastforks.retrieval._api.RetrievalModel.encode_text(self, texts: 'str | Sequence[str]') -> 'torch.Tensor'
+def fastforks.retrieval._api.RetrievalModel.search(self, text: 'str | Sequence[str]', images: 'torch.Tensor | RetrievalResult', k: 'int' = 10) -> 'tuple[torch.Tensor, torch.Tensor]'
+def fastforks.retrieval._api.RetrievalModel.zero_shot(self, image: 'ImageLike', labels: 'Sequence[str]', template: 'str' = 'a photo of a {}.') -> 'torch.Tensor'
+def fastforks.retrieval.curate(images: 'str | os.PathLike[str] | Sequence[str | os.PathLike[str]]', *, model: 'str | Model' = 'dinov2-vits14', duplicate: 'float' = 0.985, k: 'int' = 10, outlier_z: 'float' = 3.0, size: 'int | None' = None, batch: 'int' = 32, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'Curation'
+def fastforks.retrieval.curate.Curation.save(self, folder: 'str | os.PathLike[str]', *, copy: 'bool' = False) -> 'Path'
+def fastforks.retrieval.curate.Curation.to_dict(self) -> 'dict[str, Any]'
 def fastforks.retrieval.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.retrieval.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.retrieval._api.RetrievalModel
 def fastforks.retrieval.model_card(model: 'str') -> 'ModelCard'
@@ -303,6 +455,7 @@ def fastforks.segmentation._api.SegmentationModel.__call__(self, image: 'ImageLi
 def fastforks.segmentation.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.segmentation.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.segmentation._api.SegmentationModel
 def fastforks.segmentation.model_card(model: 'str') -> 'ModelCard'
+def fastforks.set_outputs(kind: 'Outputs | None') -> 'Outputs'
 def fastforks.stereo._api.StereoModel.__call__(self, left: 'ImageLike', right: 'ImageLike', *, rig: 'Rig | None' = None, views: 'Views' = 'left', size: 'tuple[int, int] | None' = None, focal: 'float | None' = None) -> 'StereoResult'
 def fastforks.stereo._api.StereoModel.module(self) -> 'torch.nn.Module'
 def fastforks.stereo._api.StereoModel.run_many(self, lefts: 'Images', rights: 'Images', *, rig: 'Rig | None' = None, views: 'Views' = 'left', size: 'tuple[int, int] | None' = None, focal: 'float | None' = None, save_to: 'str | os.PathLike[str] | None' = None, save_format: 'str' = '.tif', bits: 'int | None' = None, max_depth: 'float | None' = None, skip_existing: 'bool' = False, on_error: 'OnError' = 'raise', prefetch: 'int | None' = None, readers: 'int | None' = None, writers: 'int | None' = None, warmup: 'bool' = False) -> 'Pipeline[StereoResult]'
@@ -320,6 +473,7 @@ def fastforks.stereo.calibrated.StereoView.points(self, *, frame: 'Frame' = 'cam
 def fastforks.stereo.calibrated.StereoView.save(self, path: 'str | Path', key: 'str | None' = None, bits: 'int | None' = None, *, max_depth: 'float | None' = None, axes: 'str' = 'opencv') -> 'None'
 def fastforks.stereo.calibrated.StereoView.to(self, device: 'str | torch.device') -> 'Self'
 def fastforks.stereo.calibrated.StereoView.valid(self, *, grid: 'Grid' = 'original') -> 'Map'
+def fastforks.stereo.from_photos(first: 'ImageLike', second: 'ImageLike', *, k1: 'Camera | torch.Tensor | np.ndarray | None' = None, k2: 'Camera | torch.Tensor | np.ndarray | None' = None, baseline: 'float' = 1.0, model: 'str | StereoModel' = 'raft-stereo-sceneflow', matcher: 'str | MatchingModel' = 'aliked-lightglue', max_size: 'int | None' = 1280, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'PhotoStereo'
 def fastforks.stereo.geometry.camera(model_id: 'str', width: 'int', height: 'int', fx: 'float', fy: 'float', cx: 'float', cy: 'float', *coefficients: 'float') -> 'Camera'
 def fastforks.stereo.geometry.cameras.Camera.project(self, points: 'ArrayT') -> 'tuple[ArrayT, ArrayT]'
 def fastforks.stereo.geometry.cameras.Camera.resized(self, size: 'tuple[int, int]') -> 'Camera'
@@ -327,7 +481,21 @@ def fastforks.stereo.geometry.cameras.Camera.unproject(self, pixels: 'ArrayT') -
 def fastforks.stereo.geometry.cameras._Base.project(self, points: 'ArrayT') -> 'tuple[ArrayT, ArrayT]'
 def fastforks.stereo.geometry.cameras._Base.resized(self, size: 'tuple[int, int]') -> 'Self'
 def fastforks.stereo.geometry.cameras._Base.unproject(self, pixels: 'ArrayT') -> 'tuple[ArrayT, ArrayT]'
+def fastforks.stereo.geometry.fit.OrientedBox.corners(self) -> 'torch.Tensor'
+def fastforks.stereo.geometry.fit.Plane.distance(self, points: 'torch.Tensor') -> 'torch.Tensor'
+def fastforks.stereo.geometry.fit.Plane.project(self, points: 'torch.Tensor') -> 'torch.Tensor'
+def fastforks.stereo.geometry.fit.ScaleShift.apply(self, values: 'torch.Tensor') -> 'torch.Tensor'
+def fastforks.stereo.geometry.fit.Sim3.apply(self, points: 'torch.Tensor') -> 'torch.Tensor'
+def fastforks.stereo.geometry.fit_plane(points: 'torch.Tensor', *, threshold: 'float', mask: 'torch.Tensor | None' = None, samples: 'int' = 1024) -> 'Plane'
+def fastforks.stereo.geometry.fit_scale_shift(source: 'torch.Tensor', target: 'torch.Tensor', *, mask: 'torch.Tensor | None' = None, shift: 'bool' = True, iterations: 'int' = 10) -> 'ScaleShift'
+def fastforks.stereo.geometry.icp(source: 'torch.Tensor', target: 'torch.Tensor', *, threshold: 'float', init: 'torch.Tensor | None' = None, voxel: 'float | None' = None) -> 'Registration'
+def fastforks.stereo.geometry.marching_cubes(field: 'torch.Tensor | np.ndarray', level: 'float' = 0.0, *, spacing: 'Sequence[float]' = (1.0, 1.0, 1.0), origin: 'Sequence[float]' = (0.0, 0.0, 0.0), mask: 'torch.Tensor | np.ndarray | None' = None, colors: 'torch.Tensor | np.ndarray | None' = None) -> 'Mesh'
+def fastforks.stereo.geometry.mesh.Mesh.remove_islands(self, min_faces: 'int') -> 'Mesh'
+def fastforks.stereo.geometry.mesh.Mesh.save(self, path: 'str | os.PathLike[str]') -> 'None'
+def fastforks.stereo.geometry.mesh.Mesh.smooth(self, iterations: 'int' = 10, strength: 'float' = 0.5) -> 'Mesh'
+def fastforks.stereo.geometry.oriented_box(points: 'torch.Tensor', *, mask: 'torch.Tensor | None' = None, up: 'torch.Tensor | None' = None) -> 'OrientedBox'
 def fastforks.stereo.geometry.read_calib(path: 'str | Path', format: 'CalibFormat | None' = None, *, cameras: 'tuple[int, int] | None' = None, size: 'tuple[int, int] | None' = None, unit: "Literal['m', 'cm', 'mm'] | float | None" = None, right: 'str | Path | None' = None, names: 'tuple[str, str] | None' = None) -> 'StereoRig | RectifiedRig'
+def fastforks.stereo.geometry.read_ply(path: 'str | os.PathLike[str]') -> 'tuple[torch.Tensor, torch.Tensor | None]'
 def fastforks.stereo.geometry.rectify(rig: 'StereoRig', *, size: 'tuple[int, int] | None' = None, focal: 'float | None' = None, alpha: 'float | None' = None, fov_max: 'float' = 120.0) -> 'Rectification'
 def fastforks.stereo.geometry.rectify.Rectification.depth(self, disparity: 'ArrayT', *, euclidean: 'bool' = False, view: 'View' = 'left') -> 'ArrayT'
 def fastforks.stereo.geometry.rectify.Rectification.maps(self, device: 'str | torch.device' = 'cpu') -> 'tuple[torch.Tensor, torch.Tensor]'
@@ -335,11 +503,18 @@ def fastforks.stereo.geometry.rectify.Rectification.point_cloud(self, disparity:
 def fastforks.stereo.geometry.rectify.Rectification.prepare(self, device: 'str | torch.device' = 'cuda', *, background: 'bool' = False) -> 'None'
 def fastforks.stereo.geometry.rectify.Rectification.remap(self, left: 'ArrayT', right: 'ArrayT', *, device: 'str | torch.device | None' = None, return_valid: 'bool' = False) -> 'tuple[ArrayT, ...]'
 def fastforks.stereo.geometry.rectify.Rectification.unrectify(self, depth: 'ArrayT', *, device: 'str | torch.device | None' = None, euclidean: 'bool' = False, view: 'View' = 'left') -> 'ArrayT'
+def fastforks.stereo.geometry.rectify_uncalibrated(fundamental: 'torch.Tensor', points1: 'torch.Tensor', points2: 'torch.Tensor', size: 'tuple[int, int]') -> 'tuple[torch.Tensor, torch.Tensor, tuple[int, int], bool]'
+def fastforks.stereo.geometry.register(source: 'torch.Tensor', target: 'torch.Tensor', *, voxel: 'float | None' = None) -> 'Registration'
+def fastforks.stereo.geometry.register.Registration.apply(self, points: 'torch.Tensor') -> 'torch.Tensor'
 def fastforks.stereo.geometry.rig.RectifiedRig.depth(self, disparity: 'ArrayT', *, euclidean: 'bool' = False, view: 'View' = 'left') -> 'ArrayT'
 def fastforks.stereo.geometry.rig.RectifiedRig.point_cloud(self, disparity: 'ArrayT', *, colors: 'ArrayT | None' = None, frame: 'Frame' = 'rectified', view: 'View' = 'left') -> 'PointCloud'
 def fastforks.stereo.geometry.rig.RectifiedRig.resized(self, size: 'tuple[int, int]') -> 'RectifiedRig'
 def fastforks.stereo.geometry.rig.StereoRig.from_poses(left: 'Camera', right: 'Camera', *, left_to_world: 'ArrayLike', right_to_world: 'ArrayLike', unit: "Literal['m', 'cm', 'mm'] | float" = 'm', axes: "Literal['opencv', 'opengl']" = 'opencv') -> 'StereoRig'
 def fastforks.stereo.geometry.rig.StereoRig.resized(self, size: 'tuple[int, int]') -> 'StereoRig'
+def fastforks.stereo.geometry.triangulate(points: 'torch.Tensor', projections: 'torch.Tensor', *, mask: 'torch.Tensor | None' = None) -> 'torch.Tensor'
+def fastforks.stereo.geometry.umeyama(source: 'torch.Tensor', target: 'torch.Tensor', *, scale: 'bool' = True, weights: 'torch.Tensor | None' = None) -> 'Sim3'
+def fastforks.stereo.geometry.warp_homography(image: 'torch.Tensor', homography: 'torch.Tensor', size: 'tuple[int, int]') -> 'torch.Tensor'
+def fastforks.stereo.geometry.write_calib(path: 'str | os.PathLike[str]', calib: 'Camera | StereoRig | Sequence[Camera]', format: 'WriteFormat' = 'opencv', *, poses: 'np.ndarray | None' = None, name: 'str' = 'camera') -> 'Path'
 def fastforks.stereo.geometry.write_las(path: 'str | os.PathLike[str]', points: 'np.ndarray | torch.Tensor', colors: 'np.ndarray | torch.Tensor | None' = None, *, axes: 'str' = 'opencv', frame: 'str | None' = None, units: 'str' = 'metres') -> 'int'
 def fastforks.stereo.geometry.write_ply(path: 'str | os.PathLike[str]', points: 'np.ndarray | torch.Tensor', colors: 'np.ndarray | torch.Tensor | None' = None, *, axes: 'str' = 'opencv', frame: 'str | None' = None, units: 'str' = 'metres') -> 'int'
 def fastforks.stereo.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
@@ -350,9 +525,12 @@ def fastforks.stereo.pipeline.run_many(model: 'StereoModel', lefts: 'Images', ri
 def fastforks.tracking._api.TrackingModel.__call__(self, video: 'Sequence[ImageLike] | np.ndarray | torch.Tensor', queries: 'Any') -> 'TrackingResult'
 def fastforks.tracking._api.TrackingModel.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
 def fastforks.tracking._api.TrackingModel.module(self) -> 'torch.nn.Module'
+def fastforks.tracking.filters.OneEuroFilter.__call__(self, x: 'torch.Tensor', timestamp: 'float | None' = None) -> 'torch.Tensor'
+def fastforks.tracking.filters.OneEuroFilter.reset(self) -> 'None'
 def fastforks.tracking.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.tracking.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.tracking._api.TrackingModel
 def fastforks.tracking.model_card(model: 'str') -> 'ModelCard'
+def fastforks.tracking.smooth_path(values: 'torch.Tensor', sigma: 'float', *, mask: 'torch.Tensor | None' = None) -> 'torch.Tensor'
 def fastforks.volume._api.VolumeEncoder.__call__(self, volume: 'np.ndarray | torch.Tensor') -> 'VolumeFeatures'
 def fastforks.volume._api.VolumeEncoder.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
 def fastforks.volume._api.VolumeInteractive.__call__(self, volume: 'np.ndarray | torch.Tensor', *, point: 'Sequence[float] | None' = None, box: 'Sequence[Sequence[float]] | None' = None, scribble: 'np.ndarray | torch.Tensor | None' = None, positive: 'bool' = True) -> 'VolumeMask'
@@ -366,11 +544,15 @@ def fastforks.volume._api.VolumeSession.add_box(self, box: 'Sequence[Sequence[fl
 def fastforks.volume._api.VolumeSession.add_point(self, point: 'Sequence[float] | None' = None, *, positive: 'bool' = True, zyx: 'Sequence[float] | None' = None) -> 'VolumeMask'
 def fastforks.volume._api.VolumeSession.add_scribble(self, mask: 'np.ndarray | torch.Tensor', *, positive: 'bool' = True) -> 'VolumeMask'
 def fastforks.volume._api.VolumeSession.reset(self) -> 'None'
+def fastforks.volume.clean(labels: '_Labels', *, min_ml: 'float | None' = None, largest: 'bool' = False, fill_holes: 'bool' = False, connectivity: 'Connectivity' = 26, spacing: 'Sequence[float] | None' = None) -> '_Labels'
+def fastforks.volume.connected_components(mask: 'np.ndarray | torch.Tensor', connectivity: 'Connectivity' = 26) -> 'torch.Tensor'
 def fastforks.volume.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.volume.load(model: 'str | os.PathLike[str]', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, folds: 'Sequence[int] | None' = None, step: 'float | None' = None, mirror: 'bool | None' = None, checkpoint: 'str | None' = None, **options: 'object') -> fastforks.volume._api.VolumeModel
+def fastforks.volume.meshes(labels: '_Labels', folder: 'str | os.PathLike[str] | None' = None, *, classes: 'Sequence[str] | None' = None, smooth: 'int' = 10, suffix: 'str' = '.stl', spacing: 'Sequence[float] | None' = None, meta: 'VolumeMeta | None' = None) -> 'dict[str, Mesh]'
 def fastforks.volume.model_card(model: 'str') -> 'ModelCard'
 def fastforks.volume.read_dicom(path: 'str | os.PathLike[str]') -> 'tuple[np.ndarray, VolumeMeta]'
 def fastforks.volume.read_nifti(path: 'str | os.PathLike[str]') -> 'tuple[np.ndarray, VolumeMeta]'
+def fastforks.volume.statistics(labels: '_Labels', image: 'np.ndarray | torch.Tensor | None' = None, *, spacing: 'Sequence[float] | None' = None, meta: 'VolumeMeta | None' = None, path: 'str | os.PathLike[str] | None' = None) -> 'dict[str, LabelStats]'
 def fastforks.volume.write_nifti(path: 'str | os.PathLike[str]', labels: 'np.ndarray | torch.Tensor', meta: 'VolumeMeta') -> 'None'
 field fastforks._core.cards.ModelCard.family: str
 field fastforks._core.cards.ModelCard.io: Io
@@ -445,6 +627,34 @@ field fastforks.calibration._api.CalibrationResult.options: Mapping[str, Any]
 field fastforks.calibration._api.CalibrationResult.pitch: torch.Tensor | None
 field fastforks.calibration._api.CalibrationResult.roll: torch.Tensor | None
 field fastforks.calibration._api.CalibrationResult.vfov: torch.Tensor | None
+field fastforks.calibration._charuco.Charuco.dictionary: str
+field fastforks.calibration._charuco.Charuco.legacy: bool
+field fastforks.calibration._charuco.Charuco.marker: float
+field fastforks.calibration._charuco.Charuco.square: float
+field fastforks.calibration._charuco.Charuco.squares: tuple[int, int]
+field fastforks.calibration._hand_eye.HandEye.board: torch.Tensor
+field fastforks.calibration._hand_eye.HandEye.matrix: torch.Tensor
+field fastforks.calibration._hand_eye.HandEye.method: str
+field fastforks.calibration._hand_eye.HandEye.rmse: torch.Tensor
+field fastforks.calibration._hand_eye.HandEye.used: torch.Tensor
+field fastforks.calibration.board.BoardCalibration.camera: Camera
+field fastforks.calibration.board.BoardCalibration.corners: list[np.ndarray | None]
+field fastforks.calibration.board.BoardCalibration.model: str
+field fastforks.calibration.board.BoardCalibration.rms: float
+field fastforks.calibration.board.BoardCalibration.rotations: np.ndarray
+field fastforks.calibration.board.BoardCalibration.seconds: dict[str, float]
+field fastforks.calibration.board.BoardCalibration.std: dict[str, float]
+field fastforks.calibration.board.BoardCalibration.translations: np.ndarray
+field fastforks.calibration.board.BoardCalibration.used: np.ndarray
+field fastforks.calibration.board.BoardCalibration.view_rms: np.ndarray
+field fastforks.calibration.board.RigCalibration.camera_rms: np.ndarray
+field fastforks.calibration.board.RigCalibration.cameras: list[Camera]
+field fastforks.calibration.board.RigCalibration.corners: list[list[np.ndarray | None]]
+field fastforks.calibration.board.RigCalibration.rms: float
+field fastforks.calibration.board.RigCalibration.rotations: np.ndarray
+field fastforks.calibration.board.RigCalibration.seconds: dict[str, float]
+field fastforks.calibration.board.RigCalibration.translations: np.ndarray
+field fastforks.calibration.board.RigCalibration.used: np.ndarray
 field fastforks.classification._api.ClassificationResult.backend: Backend
 field fastforks.classification._api.ClassificationResult.class_names: tuple[str, ...]
 field fastforks.classification._api.ClassificationResult.logits: torch.Tensor
@@ -463,6 +673,30 @@ field fastforks.depth._api.DepthResult.model: str
 field fastforks.depth._api.DepthResult.normals: torch.Tensor | None
 field fastforks.depth._api.DepthResult.options: Mapping[str, Any]
 field fastforks.depth._api.DepthResult.points: torch.Tensor | None
+field fastforks.depth.effects.ParallaxClip.frames: torch.Tensor
+field fastforks.depth.effects.ParallaxClip.holes: torch.Tensor
+field fastforks.depth.effects.ParallaxClip.intrinsics: torch.Tensor
+field fastforks.depth.effects.ParallaxClip.poses: torch.Tensor
+field fastforks.depth.effects.Refocused.alpha: torch.Tensor | None
+field fastforks.depth.effects.Refocused.focus: torch.Tensor
+field fastforks.depth.effects.Refocused.image: torch.Tensor
+field fastforks.depth.effects.Refocused.nearness: torch.Tensor
+field fastforks.depth.effects.Refocused.radius: torch.Tensor
+field fastforks.depth.effects.Relit.image: torch.Tensor
+field fastforks.depth.effects.Relit.normals: torch.Tensor
+field fastforks.depth.effects.Relit.shading: torch.Tensor
+field fastforks.depth.measure.Measurement.area: float | None
+field fastforks.depth.measure.Measurement.box: OrientedBox | None
+field fastforks.depth.measure.Measurement.camera_distance: float | None
+field fastforks.depth.measure.Measurement.depth: DepthResult | None
+field fastforks.depth.measure.Measurement.distances: torch.Tensor | None
+field fastforks.depth.measure.Measurement.height: float | None
+field fastforks.depth.measure.Measurement.length: float | None
+field fastforks.depth.measure.Measurement.mask: torch.Tensor | None
+field fastforks.depth.measure.Measurement.plane: Plane | None
+field fastforks.depth.measure.Measurement.points: torch.Tensor
+field fastforks.depth.measure.Measurement.volume: float | None
+field fastforks.depth.measure.Measurement.width: float | None
 field fastforks.detection._tracks.ObjectTracks.boxes: torch.Tensor
 field fastforks.detection._tracks.ObjectTracks.ids: torch.Tensor
 field fastforks.detection._tracks.ObjectTracks.labels: torch.Tensor | None
@@ -474,6 +708,7 @@ field fastforks.edges._api.EdgesResult.model: str
 field fastforks.edges._api.EdgesResult.options: Mapping[str, Any]
 field fastforks.features._api.FeaturesResult.backend: Backend
 field fastforks.features._api.FeaturesResult.grid: tuple[int, int]
+field fastforks.features._api.FeaturesResult.grid_t: int | None
 field fastforks.features._api.FeaturesResult.hidden_states: tuple[torch.Tensor | None, ...] | None
 field fastforks.features._api.FeaturesResult.last_hidden_state: torch.Tensor
 field fastforks.features._api.FeaturesResult.layers: tuple[int, ...]
@@ -482,10 +717,31 @@ field fastforks.features._api.FeaturesResult.num_prefix_tokens: int
 field fastforks.features._api.FeaturesResult.num_register_tokens: int
 field fastforks.features._api.FeaturesResult.options: Mapping[str, Any]
 field fastforks.features._api.FeaturesResult.pooler_output: torch.Tensor | None
+field fastforks.features.anomaly.Anomaly.heatmap: torch.Tensor
+field fastforks.features.anomaly.Anomaly.patches: torch.Tensor
+field fastforks.features.anomaly.Anomaly.score: float
+field fastforks.features.anomaly.Anomaly.seconds: dict[str, float]
+field fastforks.features.anomaly.AnomalyBank._net: FeaturesModel | None
+field fastforks.features.anomaly.AnomalyBank.blur: float
+field fastforks.features.anomaly.AnomalyBank.features: torch.Tensor
+field fastforks.features.anomaly.AnomalyBank.layers: tuple[int, ...]
+field fastforks.features.anomaly.AnomalyBank.model: str
+field fastforks.features.anomaly.AnomalyBank.patches: int
+field fastforks.features.anomaly.AnomalyBank.shots: int
+field fastforks.features.anomaly.AnomalyBank.size: tuple[int, int]
+field fastforks.features.anomaly.AnomalyBank.threshold: float | None
+field fastforks.features.anomaly.AnomalyBank.topk: float
 field fastforks.flow._api.FlowResult.backend: Backend
 field fastforks.flow._api.FlowResult.flow: torch.Tensor
 field fastforks.flow._api.FlowResult.model: str
 field fastforks.flow._api.FlowResult.options: Mapping[str, Any]
+field fastforks.flow.stabilize.StabilizedVideo.frames: torch.Tensor
+field fastforks.flow.stabilize.StabilizedVideo.inliers: torch.Tensor
+field fastforks.flow.stabilize.StabilizedVideo.mask: torch.Tensor
+field fastforks.flow.stabilize.StabilizedVideo.path: torch.Tensor
+field fastforks.flow.stabilize.StabilizedVideo.smoothed: torch.Tensor
+field fastforks.flow.stabilize.StabilizedVideo.warps: torch.Tensor
+field fastforks.flow.stabilize.StabilizedVideo.zoom: float
 field fastforks.interpolation._api.InterpolationResult.backend: Backend
 field fastforks.interpolation._api.InterpolationResult.frame: torch.Tensor
 field fastforks.interpolation._api.InterpolationResult.model: str
@@ -511,6 +767,64 @@ field fastforks.matching.absolute_pose.AbsolutePose.R: torch.Tensor
 field fastforks.matching.absolute_pose.AbsolutePose.inliers: torch.Tensor
 field fastforks.matching.absolute_pose.AbsolutePose.ok: torch.Tensor
 field fastforks.matching.absolute_pose.AbsolutePose.t: torch.Tensor
+field fastforks.matching.bundle_adjust.BundleAdjustment.cameras: torch.Tensor
+field fastforks.matching.bundle_adjust.BundleAdjustment.initial_rmse: float
+field fastforks.matching.bundle_adjust.BundleAdjustment.iterations: int
+field fastforks.matching.bundle_adjust.BundleAdjustment.points: torch.Tensor
+field fastforks.matching.bundle_adjust.BundleAdjustment.rmse: float
+field fastforks.matching.bundle_adjust.BundleAdjustment.seconds: float
+field fastforks.matching.changes.Changes.align: str
+field fastforks.matching.changes.Changes.aligned: torch.Tensor
+field fastforks.matching.changes.Changes.areas: torch.Tensor
+field fastforks.matching.changes.Changes.box_scores: torch.Tensor
+field fastforks.matching.changes.Changes.boxes: torch.Tensor
+field fastforks.matching.changes.Changes.homography: np.ndarray | None
+field fastforks.matching.changes.Changes.mask: torch.Tensor
+field fastforks.matching.changes.Changes.matches: int
+field fastforks.matching.changes.Changes.score: torch.Tensor
+field fastforks.matching.changes.Changes.seconds: dict[str, float]
+field fastforks.matching.changes.Changes.threshold: float
+field fastforks.matching.changes.Changes.valid: torch.Tensor
+field fastforks.matching.colmap.ColmapImage.camera_id: int
+field fastforks.matching.colmap.ColmapImage.name: str
+field fastforks.matching.colmap.ColmapImage.point3d_ids: np.ndarray
+field fastforks.matching.colmap.ColmapImage.points2d: np.ndarray
+field fastforks.matching.colmap.ColmapImage.world_to_cam: np.ndarray
+field fastforks.matching.colmap.ColmapModel.cameras: dict[int, Camera]
+field fastforks.matching.colmap.ColmapModel.colors: np.ndarray
+field fastforks.matching.colmap.ColmapModel.errors: np.ndarray
+field fastforks.matching.colmap.ColmapModel.images: dict[int, ColmapImage]
+field fastforks.matching.colmap.ColmapModel.path: Path
+field fastforks.matching.colmap.ColmapModel.point_ids: np.ndarray
+field fastforks.matching.colmap.ColmapModel.points: np.ndarray
+field fastforks.matching.homography.Homography.H: torch.Tensor
+field fastforks.matching.homography.Homography.inliers: torch.Tensor
+field fastforks.matching.homography.Homography.ok: torch.Tensor
+field fastforks.matching.localize.Localization.K: np.ndarray
+field fastforks.matching.localize.Localization.R: np.ndarray
+field fastforks.matching.localize.Localization.inliers: np.ndarray
+field fastforks.matching.localize.Localization.intrinsics: str
+field fastforks.matching.localize.Localization.num_inliers: int
+field fastforks.matching.localize.Localization.ok: bool
+field fastforks.matching.localize.Localization.points2d: np.ndarray
+field fastforks.matching.localize.Localization.points3d: np.ndarray
+field fastforks.matching.localize.Localization.reference_matches: list[int]
+field fastforks.matching.localize.Localization.reference_scores: list[float]
+field fastforks.matching.localize.Localization.references: list[str]
+field fastforks.matching.localize.Localization.seconds: dict[str, float]
+field fastforks.matching.localize.Localization.t: np.ndarray
+field fastforks.matching.mosaic.Mosaic.error: float
+field fastforks.matching.mosaic.Mosaic.gains: torch.Tensor
+field fastforks.matching.mosaic.Mosaic.homographies: torch.Tensor
+field fastforks.matching.mosaic.Mosaic.image: torch.Tensor
+field fastforks.matching.mosaic.Mosaic.mask: torch.Tensor
+field fastforks.matching.mosaic.Mosaic.reference: int
+field fastforks.matching.mosaic.Mosaic.seconds: dict[str, float]
+field fastforks.matching.mosaic.Mosaic.used: torch.Tensor
+field fastforks.matching.odometry.Trajectory.inliers: torch.Tensor
+field fastforks.matching.odometry.Trajectory.keyframes: torch.Tensor
+field fastforks.matching.odometry.Trajectory.lost: torch.Tensor
+field fastforks.matching.odometry.Trajectory.poses: torch.Tensor
 field fastforks.matching.relative_pose.FundamentalMatrix.F: torch.Tensor
 field fastforks.matching.relative_pose.FundamentalMatrix.inliers: torch.Tensor
 field fastforks.matching.relative_pose.FundamentalMatrix.ok: torch.Tensor
@@ -531,6 +845,15 @@ field fastforks.matching.sfm.ReconstructionStats.models: int
 field fastforks.matching.sfm.ReconstructionStats.points: int
 field fastforks.matching.sfm.ReconstructionStats.registered: int
 field fastforks.matching.sfm.ReconstructionStats.seconds: float
+field fastforks.matching.stitch.Panorama.focals: torch.Tensor
+field fastforks.matching.stitch.Panorama.gains: torch.Tensor
+field fastforks.matching.stitch.Panorama.image: torch.Tensor
+field fastforks.matching.stitch.Panorama.mask: torch.Tensor
+field fastforks.matching.stitch.Panorama.origin: tuple[float, float]
+field fastforks.matching.stitch.Panorama.projection: str
+field fastforks.matching.stitch.Panorama.rotations: torch.Tensor
+field fastforks.matching.stitch.Panorama.scale: float
+field fastforks.matching.stitch.Panorama.used: torch.Tensor
 field fastforks.matting._api.MattingResult.alpha: torch.Tensor
 field fastforks.matting._api.MattingResult.backend: Backend
 field fastforks.matting._api.MattingResult.model: str
@@ -548,6 +871,7 @@ field fastforks.multiview._api.MultiViewResult.gaussians: Gaussians | None
 field fastforks.multiview._api.MultiViewResult.intrinsics: torch.Tensor | None
 field fastforks.multiview._api.MultiViewResult.kind: MultiViewKind
 field fastforks.multiview._api.MultiViewResult.mask: torch.Tensor | None
+field fastforks.multiview._api.MultiViewResult.mesh: Mesh | None
 field fastforks.multiview._api.MultiViewResult.model: str
 field fastforks.multiview._api.MultiViewResult.options: Mapping[str, Any]
 field fastforks.multiview._api.MultiViewResult.views: tuple[int, ...]
@@ -563,6 +887,17 @@ field fastforks.ocr._api.OCRResult.model: str
 field fastforks.ocr._api.OCRResult.options: Mapping[str, Any]
 field fastforks.ocr._api.OCRResult.scores: torch.Tensor
 field fastforks.ocr._api.OCRResult.texts: list[str]
+field fastforks.ocr._scan.Code.content: dict[str, Any] | None
+field fastforks.ocr._scan.Code.format: str
+field fastforks.ocr._scan.Code.quad: np.ndarray
+field fastforks.ocr._scan.Code.text: str
+field fastforks.ocr._scan.ScannedPage.codes: list[Code] | None
+field fastforks.ocr._scan.ScannedPage.image: torch.Tensor
+field fastforks.ocr._scan.ScannedPage.lines: list[dict[str, Any]]
+field fastforks.ocr._scan.ScannedPage.page_found: bool
+field fastforks.ocr._scan.ScannedPage.quad: np.ndarray
+field fastforks.ocr._scan.ScannedPage.rotation: int
+field fastforks.ocr._scan.ScannedPage.text: str
 field fastforks.pose._api.PoseResult.class_names: tuple[str, ...]
 field fastforks.pose._api.PoseResult.keypoint_names: tuple[str, ...]
 field fastforks.pose._api.PoseResult.keypoint_scores: torch.Tensor
@@ -570,6 +905,16 @@ field fastforks.pose._api.PoseResult.keypoints: torch.Tensor
 field fastforks.pose._api.PoseResult.labels: torch.Tensor | None
 field fastforks.pose._api.PoseResult.masks: torch.Tensor | None
 field fastforks.pose._api.PoseResult.skeleton: tuple[tuple[int, int], ...]
+field fastforks.pose.anonymize.Anonymized.faces: tuple[torch.Tensor, ...]
+field fastforks.pose.anonymize.Anonymized.images: torch.Tensor
+field fastforks.pose.anonymize.Anonymized.mask: torch.Tensor
+field fastforks.pose.video.PoseVideo.boxes: tuple[torch.Tensor, ...]
+field fastforks.pose.video.PoseVideo.ids: tuple[torch.Tensor, ...]
+field fastforks.pose.video.PoseVideo.keypoint_names: tuple[str, ...]
+field fastforks.pose.video.PoseVideo.keypoint_scores: tuple[torch.Tensor, ...]
+field fastforks.pose.video.PoseVideo.keypoints: tuple[torch.Tensor, ...]
+field fastforks.pose.video.PoseVideo.size: tuple[int, int]
+field fastforks.pose.video.PoseVideo.skeleton: tuple[tuple[int, int], ...]
 field fastforks.promptable_segmentation._api.ImageEmbeddings.backend: Backend
 field fastforks.promptable_segmentation._api.ImageEmbeddings.features: Mapping[str, torch.Tensor]
 field fastforks.promptable_segmentation._api.ImageEmbeddings.image_size: tuple[int, int]
@@ -592,14 +937,68 @@ field fastforks.promptable_segmentation._api.VideoSegmentationResult.model: str
 field fastforks.promptable_segmentation._api.VideoSegmentationResult.object_score_logits: torch.Tensor
 field fastforks.promptable_segmentation._api.VideoSegmentationResult.options: Mapping[str, Any]
 field fastforks.promptable_segmentation._api.VideoSegmentationResult.pred_masks: torch.Tensor
+field fastforks.promptable_segmentation.video_instances.VideoInstances.class_names: tuple[str, ...]
+field fastforks.promptable_segmentation.video_instances.VideoInstances.held: tuple[torch.Tensor, ...]
+field fastforks.promptable_segmentation.video_instances.VideoInstances.ids: torch.Tensor
+field fastforks.promptable_segmentation.video_instances.VideoInstances.labels: torch.Tensor
+field fastforks.promptable_segmentation.video_instances.VideoInstances.tracks: tuple[ObjectTracks, ...]
 field fastforks.restoration._api.RestorationResult.backend: Backend
 field fastforks.restoration._api.RestorationResult.image: torch.Tensor
 field fastforks.restoration._api.RestorationResult.model: str
 field fastforks.restoration._api.RestorationResult.options: Mapping[str, Any]
+field fastforks.restoration.burst.MergedBurst.align: str
+field fastforks.restoration.burst.MergedBurst.image: torch.Tensor
+field fastforks.restoration.burst.MergedBurst.merged: torch.Tensor
+field fastforks.restoration.burst.MergedBurst.reference: int
+field fastforks.restoration.burst.MergedBurst.seconds: dict[str, float]
+field fastforks.restoration.burst.MergedBurst.share: torch.Tensor
+field fastforks.restoration.exposure.MergedExposures.exposures: torch.Tensor
+field fastforks.restoration.exposure.MergedExposures.ghosts: torch.Tensor
+field fastforks.restoration.exposure.MergedExposures.homographies: torch.Tensor
+field fastforks.restoration.exposure.MergedExposures.image: torch.Tensor
+field fastforks.restoration.exposure.MergedExposures.inliers: torch.Tensor
+field fastforks.restoration.exposure.MergedExposures.method: str
+field fastforks.restoration.exposure.MergedExposures.radiance: torch.Tensor | None
+field fastforks.restoration.exposure.MergedExposures.reference: int
+field fastforks.restoration.exposure.MergedExposures.seconds: dict[str, float]
+field fastforks.restoration.exposure.MergedExposures.used: torch.Tensor
+field fastforks.restoration.focus.FocusStack.confidence: torch.Tensor
+field fastforks.restoration.focus.FocusStack.homographies: torch.Tensor
+field fastforks.restoration.focus.FocusStack.image: torch.Tensor
+field fastforks.restoration.focus.FocusStack.index: torch.Tensor
+field fastforks.restoration.focus.FocusStack.inliers: torch.Tensor
+field fastforks.restoration.focus.FocusStack.reference: int
+field fastforks.restoration.focus.FocusStack.seconds: dict[str, float]
+field fastforks.restoration.focus.FocusStack.used: torch.Tensor
+field fastforks.restoration.plate.CleanPlate.boxes: list[torch.Tensor]
+field fastforks.restoration.plate.CleanPlate.coverage: torch.Tensor
+field fastforks.restoration.plate.CleanPlate.homographies: torch.Tensor
+field fastforks.restoration.plate.CleanPlate.image: torch.Tensor
+field fastforks.restoration.plate.CleanPlate.inliers: torch.Tensor
+field fastforks.restoration.plate.CleanPlate.masks: torch.Tensor
+field fastforks.restoration.plate.CleanPlate.reference: int
+field fastforks.restoration.plate.CleanPlate.seconds: dict[str, float]
+field fastforks.restoration.plate.CleanPlate.uncertain: torch.Tensor
+field fastforks.restoration.plate.CleanPlate.used: torch.Tensor
+field fastforks.restoration.remove.RemovedVideo.frames: torch.Tensor
+field fastforks.restoration.remove.RemovedVideo.inpainted: torch.Tensor
+field fastforks.restoration.remove.RemovedVideo.keyframes: tuple[int, ...]
+field fastforks.restoration.remove.RemovedVideo.mask: torch.Tensor
 field fastforks.retrieval._api.RetrievalResult.backend: Backend
 field fastforks.retrieval._api.RetrievalResult.descriptor: torch.Tensor
 field fastforks.retrieval._api.RetrievalResult.model: str
 field fastforks.retrieval._api.RetrievalResult.options: Mapping[str, Any]
+field fastforks.retrieval.curate.Curation.density: torch.Tensor
+field fastforks.retrieval.curate.Curation.duplicate: float
+field fastforks.retrieval.curate.Curation.embeddings: torch.Tensor
+field fastforks.retrieval.curate.Curation.groups: list[list[int]]
+field fastforks.retrieval.curate.Curation.keep: torch.Tensor
+field fastforks.retrieval.curate.Curation.model: str
+field fastforks.retrieval.curate.Curation.outlier_z: float
+field fastforks.retrieval.curate.Curation.outliers: list[int]
+field fastforks.retrieval.curate.Curation.paths: list[str]
+field fastforks.retrieval.curate.Curation.seconds: dict[str, float]
+field fastforks.retrieval.curate.Curation.unreadable: dict[str, str]
 field fastforks.segmentation._api.SegmentationResult.backend: Backend
 field fastforks.segmentation._api.SegmentationResult.class_names: tuple[str, ...]
 field fastforks.segmentation._api.SegmentationResult.labels: torch.Tensor
@@ -674,6 +1073,23 @@ field fastforks.stereo.geometry.cameras._Base.fx: float
 field fastforks.stereo.geometry.cameras._Base.fy: float
 field fastforks.stereo.geometry.cameras._Base.height: int
 field fastforks.stereo.geometry.cameras._Base.width: int
+field fastforks.stereo.geometry.fit.OrientedBox.axes: torch.Tensor
+field fastforks.stereo.geometry.fit.OrientedBox.center: torch.Tensor
+field fastforks.stereo.geometry.fit.OrientedBox.size: torch.Tensor
+field fastforks.stereo.geometry.fit.Plane.inliers: torch.Tensor
+field fastforks.stereo.geometry.fit.Plane.normal: torch.Tensor
+field fastforks.stereo.geometry.fit.Plane.offset: torch.Tensor
+field fastforks.stereo.geometry.fit.Plane.rmse: torch.Tensor
+field fastforks.stereo.geometry.fit.ScaleShift.inliers: torch.Tensor
+field fastforks.stereo.geometry.fit.ScaleShift.scale: torch.Tensor
+field fastforks.stereo.geometry.fit.ScaleShift.shift: torch.Tensor
+field fastforks.stereo.geometry.fit.Sim3.R: torch.Tensor
+field fastforks.stereo.geometry.fit.Sim3.rmse: torch.Tensor
+field fastforks.stereo.geometry.fit.Sim3.scale: torch.Tensor
+field fastforks.stereo.geometry.fit.Sim3.t: torch.Tensor
+field fastforks.stereo.geometry.mesh.Mesh.colors: torch.Tensor | None
+field fastforks.stereo.geometry.mesh.Mesh.faces: torch.Tensor
+field fastforks.stereo.geometry.mesh.Mesh.vertices: torch.Tensor
 field fastforks.stereo.geometry.rectify.Rectification.P1: np.ndarray
 field fastforks.stereo.geometry.rectify.Rectification.P2: np.ndarray
 field fastforks.stereo.geometry.rectify.Rectification.Q: np.ndarray
@@ -685,6 +1101,11 @@ field fastforks.stereo.geometry.rectify.Rectification.rig: StereoRig
 field fastforks.stereo.geometry.rectify.Rectification.roi_left: tuple[int, int, int, int]
 field fastforks.stereo.geometry.rectify.Rectification.roi_right: tuple[int, int, int, int]
 field fastforks.stereo.geometry.rectify.Rectification.size: tuple[int, int]
+field fastforks.stereo.geometry.register.Registration.R: torch.Tensor
+field fastforks.stereo.geometry.register.Registration.fitness: torch.Tensor
+field fastforks.stereo.geometry.register.Registration.matches: torch.Tensor
+field fastforks.stereo.geometry.register.Registration.rmse: torch.Tensor
+field fastforks.stereo.geometry.register.Registration.t: torch.Tensor
 field fastforks.stereo.geometry.rig.PointCloud.colors: ForwardRef('np.ndarray | torch.Tensor | None')
 field fastforks.stereo.geometry.rig.PointCloud.points: ForwardRef('np.ndarray | torch.Tensor')
 field fastforks.stereo.geometry.rig.PointCloud.valid: ForwardRef('np.ndarray | torch.Tensor')
@@ -698,6 +1119,15 @@ field fastforks.stereo.geometry.rig.StereoRig.R: np.ndarray
 field fastforks.stereo.geometry.rig.StereoRig.T: np.ndarray
 field fastforks.stereo.geometry.rig.StereoRig.left: Camera
 field fastforks.stereo.geometry.rig.StereoRig.right: Camera
+field fastforks.stereo.photos.PhotoStereo.H1: torch.Tensor | None
+field fastforks.stereo.photos.PhotoStereo.H2: torch.Tensor | None
+field fastforks.stereo.photos.PhotoStereo.flipped: bool
+field fastforks.stereo.photos.PhotoStereo.image: torch.Tensor
+field fastforks.stereo.photos.PhotoStereo.matches: VerifiedMatches
+field fastforks.stereo.photos.PhotoStereo.rectified: tuple[torch.Tensor, torch.Tensor] | None
+field fastforks.stereo.photos.PhotoStereo.rig: StereoRig | None
+field fastforks.stereo.photos.PhotoStereo.scale: float
+field fastforks.stereo.photos.PhotoStereo.stereo: StereoResult
 field fastforks.tracking._api.TrackingResult.backend: Backend
 field fastforks.tracking._api.TrackingResult.model: str
 field fastforks.tracking._api.TrackingResult.options: Mapping[str, Any]
@@ -718,10 +1148,18 @@ field fastforks.volume._api.VolumeResult.labels: torch.Tensor
 field fastforks.volume._api.VolumeResult.meta: VolumeMeta | None
 field fastforks.volume._api.VolumeResult.model: str
 field fastforks.volume._api.VolumeResult.options: Mapping[str, Any]
+field fastforks.volume._api.VolumeResult.spacing: tuple[float, float, float] | None
 field fastforks.volume._nifti.VolumeMeta.affine: np.ndarray
 field fastforks.volume._nifti.VolumeMeta.header: Any
 field fastforks.volume._nifti.VolumeMeta.shape: tuple[int, int, int]
 field fastforks.volume._nifti.VolumeMeta.spacing: tuple[float, float, float]
+field fastforks.volume._post.LabelStats.bbox: tuple[tuple[int, int], tuple[int, int], tuple[int, int]] | None
+field fastforks.volume._post.LabelStats.centroid: tuple[float, float, float] | None
+field fastforks.volume._post.LabelStats.intensity: float | None
+field fastforks.volume._post.LabelStats.intensity_std: float | None
+field fastforks.volume._post.LabelStats.label: int
+field fastforks.volume._post.LabelStats.volume_ml: float
+field fastforks.volume._post.LabelStats.voxels: int
 name fastforks.ArgumentError = class fastforks._core.errors.ArgumentError
 name fastforks.Backend = class fastforks._core.model.Backend
 name fastforks.BackendUnavailableError = class fastforks._core.errors.BackendUnavailableError
@@ -744,12 +1182,34 @@ name fastforks.WeightsDownloadError = class fastforks._core.errors.WeightsDownlo
 name fastforks.WeightsError = class fastforks._core.errors.WeightsError
 name fastforks.WeightsHashError = class fastforks._core.errors.WeightsHashError
 name fastforks.__version__
+name fastforks.calibration.BoardCalibration = class fastforks.calibration.board.BoardCalibration
 name fastforks.calibration.CalibrationModel = class fastforks.calibration._api.CalibrationModel
 name fastforks.calibration.CalibrationResult = class fastforks.calibration._api.CalibrationResult
+name fastforks.calibration.Charuco = class fastforks.calibration._charuco.Charuco
+name fastforks.calibration.HandEye = class fastforks.calibration._hand_eye.HandEye
+name fastforks.calibration.RigCalibration = class fastforks.calibration.board.RigCalibration
 name fastforks.classification.ClassificationModel = class fastforks.classification._api.ClassificationModel
 name fastforks.classification.ClassificationResult = class fastforks.classification._api.ClassificationResult
+name fastforks.compat.controlnet_aux.AnylineDetector = class fastforks.compat.controlnet_aux.AnylineDetector
+name fastforks.compat.controlnet_aux.DWposeDetector = class fastforks.compat.controlnet_aux.DWposeDetector
+name fastforks.compat.controlnet_aux.HEDdetector = class fastforks.compat.controlnet_aux.HEDdetector
+name fastforks.compat.controlnet_aux.LineartAnimeDetector = class fastforks.compat.controlnet_aux.LineartAnimeDetector
+name fastforks.compat.controlnet_aux.LineartDetector = class fastforks.compat.controlnet_aux.LineartDetector
+name fastforks.compat.controlnet_aux.MLSDdetector = class fastforks.compat.controlnet_aux.MLSDdetector
+name fastforks.compat.controlnet_aux.MidasDetector = class fastforks.compat.controlnet_aux.MidasDetector
+name fastforks.compat.controlnet_aux.OpenposeDetector = class fastforks.compat.controlnet_aux.OpenposeDetector
+name fastforks.compat.controlnet_aux.PidiNetDetector = class fastforks.compat.controlnet_aux.PidiNetDetector
+name fastforks.compat.controlnet_aux.TEEDdetector = class fastforks.compat.controlnet_aux.TEEDdetector
+name fastforks.compat.controlnet_aux.ZoeDetector = class fastforks.compat.controlnet_aux.ZoeDetector
+name fastforks.compat.rembg.BaseSession = class fastforks.compat.rembg.BaseSession
+name fastforks.compat.rembg.SESSIONS
+name fastforks.compat.rembg.sessions_names
 name fastforks.depth.DepthModel = class fastforks.depth._api.DepthModel
 name fastforks.depth.DepthResult = class fastforks.depth._api.DepthResult
+name fastforks.depth.Measurement = class fastforks.depth.measure.Measurement
+name fastforks.depth.ParallaxClip = class fastforks.depth.effects.ParallaxClip
+name fastforks.depth.Refocused = class fastforks.depth.effects.Refocused
+name fastforks.depth.Relit = class fastforks.depth.effects.Relit
 name fastforks.detection.ByteTracker = class fastforks.detection._tracks.ByteTracker
 name fastforks.detection.DetectionModel = class fastforks.detection._api.DetectionModel
 name fastforks.detection.DetectionResult = class fastforks.detection._api.DetectionResult
@@ -758,16 +1218,30 @@ name fastforks.edges.EdgesModel = class fastforks.edges._api.EdgesModel
 name fastforks.edges.EdgesResult = class fastforks.edges._api.EdgesResult
 name fastforks.features.FeaturesModel = class fastforks.features._api.FeaturesModel
 name fastforks.features.FeaturesResult = class fastforks.features._api.FeaturesResult
+name fastforks.features.anomaly
+name fastforks.features.anomaly.Anomaly = class fastforks.features.anomaly.Anomaly
+name fastforks.features.anomaly.AnomalyBank = class fastforks.features.anomaly.AnomalyBank
 name fastforks.flow.FlowModel = class fastforks.flow._api.FlowModel
 name fastforks.flow.FlowResult = class fastforks.flow._api.FlowResult
+name fastforks.flow.StabilizedVideo = class fastforks.flow.stabilize.StabilizedVideo
 name fastforks.interpolation.InterpolationModel = class fastforks.interpolation._api.InterpolationModel
 name fastforks.interpolation.InterpolationResult = class fastforks.interpolation._api.InterpolationResult
 name fastforks.matching.AbsolutePose = class fastforks.matching.absolute_pose.AbsolutePose
+name fastforks.matching.BundleAdjustment = class fastforks.matching.bundle_adjust.BundleAdjustment
+name fastforks.matching.Changes = class fastforks.matching.changes.Changes
+name fastforks.matching.ColmapImage = class fastforks.matching.colmap.ColmapImage
+name fastforks.matching.ColmapModel = class fastforks.matching.colmap.ColmapModel
 name fastforks.matching.FundamentalMatrix = class fastforks.matching.relative_pose.FundamentalMatrix
+name fastforks.matching.Homography = class fastforks.matching.homography.Homography
+name fastforks.matching.Localization = class fastforks.matching.localize.Localization
+name fastforks.matching.Localizer = class fastforks.matching.localize.Localizer
 name fastforks.matching.MatchingModel = class fastforks.matching._api.MatchingModel
 name fastforks.matching.MatchingResult = class fastforks.matching._api.MatchingResult
+name fastforks.matching.Mosaic = class fastforks.matching.mosaic.Mosaic
+name fastforks.matching.Panorama = class fastforks.matching.stitch.Panorama
 name fastforks.matching.RelativePose = class fastforks.matching.relative_pose.RelativePose
 name fastforks.matching.SparseMatchingResult = class fastforks.matching._api.SparseMatchingResult
+name fastforks.matching.Trajectory = class fastforks.matching.odometry.Trajectory
 name fastforks.matching.VerifiedMatches = class fastforks.matching._api.VerifiedMatches
 name fastforks.matching.absolute_pose.AbsolutePose = class fastforks.matching.absolute_pose.AbsolutePose
 name fastforks.matching.relative_pose.FundamentalMatrix = class fastforks.matching.relative_pose.FundamentalMatrix
@@ -781,10 +1255,14 @@ name fastforks.matting.VideoMattingResult = class fastforks.matting._api.VideoMa
 name fastforks.multiview.Gaussians = class fastforks.multiview._gaussians.Gaussians
 name fastforks.multiview.MultiViewModel = class fastforks.multiview._api.MultiViewModel
 name fastforks.multiview.MultiViewResult = class fastforks.multiview._api.MultiViewResult
+name fastforks.ocr.Code = class fastforks.ocr._scan.Code
 name fastforks.ocr.OCRModel = class fastforks.ocr._api.OCRModel
 name fastforks.ocr.OCRResult = class fastforks.ocr._api.OCRResult
+name fastforks.ocr.ScannedPage = class fastforks.ocr._scan.ScannedPage
+name fastforks.pose.Anonymized = class fastforks.pose.anonymize.Anonymized
 name fastforks.pose.PoseModel = class fastforks.pose._api.PoseModel
 name fastforks.pose.PoseResult = class fastforks.pose._api.PoseResult
+name fastforks.pose.PoseVideo = class fastforks.pose.video.PoseVideo
 name fastforks.promptable_segmentation.ConceptSegmentationModel = class fastforks.promptable_segmentation._api.ConceptSegmentationModel
 name fastforks.promptable_segmentation.ConceptSegmentationResult = class fastforks.promptable_segmentation._api.ConceptSegmentationResult
 name fastforks.promptable_segmentation.ImageEmbeddings = class fastforks.promptable_segmentation._api.ImageEmbeddings
@@ -793,13 +1271,21 @@ name fastforks.promptable_segmentation.InContextSegmentationResult = class fastf
 name fastforks.promptable_segmentation.PromptLike
 name fastforks.promptable_segmentation.PromptableSegmentationModel = class fastforks.promptable_segmentation._api.PromptableSegmentationModel
 name fastforks.promptable_segmentation.PromptableSegmentationResult = class fastforks.promptable_segmentation._api.PromptableSegmentationResult
+name fastforks.promptable_segmentation.VideoInstances = class fastforks.promptable_segmentation.video_instances.VideoInstances
 name fastforks.promptable_segmentation.VideoSegmentationResult = class fastforks.promptable_segmentation._api.VideoSegmentationResult
+name fastforks.restoration.CleanPlate = class fastforks.restoration.plate.CleanPlate
+name fastforks.restoration.FocusStack = class fastforks.restoration.focus.FocusStack
+name fastforks.restoration.MergedBurst = class fastforks.restoration.burst.MergedBurst
+name fastforks.restoration.MergedExposures = class fastforks.restoration.exposure.MergedExposures
+name fastforks.restoration.RemovedVideo = class fastforks.restoration.remove.RemovedVideo
 name fastforks.restoration.RestorationModel = class fastforks.restoration._api.RestorationModel
 name fastforks.restoration.RestorationResult = class fastforks.restoration._api.RestorationResult
+name fastforks.retrieval.Curation = class fastforks.retrieval.curate.Curation
 name fastforks.retrieval.RetrievalModel = class fastforks.retrieval._api.RetrievalModel
 name fastforks.retrieval.RetrievalResult = class fastforks.retrieval._api.RetrievalResult
 name fastforks.segmentation.SegmentationModel = class fastforks.segmentation._api.SegmentationModel
 name fastforks.segmentation.SegmentationResult = class fastforks.segmentation._api.SegmentationResult
+name fastforks.stereo.PhotoStereo = class fastforks.stereo.photos.PhotoStereo
 name fastforks.stereo.StereoModel = class fastforks.stereo._api.StereoModel
 name fastforks.stereo.StereoResult = class fastforks.stereo.calibrated.StereoResult
 name fastforks.stereo.StereoView = class fastforks.stereo.calibrated.StereoView
@@ -812,19 +1298,27 @@ name fastforks.stereo.geometry.EUCM = class fastforks.stereo.geometry.cameras.EU
 name fastforks.stereo.geometry.FOV = class fastforks.stereo.geometry.cameras.FOV
 name fastforks.stereo.geometry.Fisheye624 = class fastforks.stereo.geometry.cameras.Fisheye624
 name fastforks.stereo.geometry.KB4 = class fastforks.stereo.geometry.cameras.KB4
+name fastforks.stereo.geometry.Mesh = class fastforks.stereo.geometry.mesh.Mesh
+name fastforks.stereo.geometry.OrientedBox = class fastforks.stereo.geometry.fit.OrientedBox
 name fastforks.stereo.geometry.Pinhole = class fastforks.stereo.geometry.cameras.Pinhole
 name fastforks.stereo.geometry.PinholeOpenCV = class fastforks.stereo.geometry.cameras.PinholeOpenCV
+name fastforks.stereo.geometry.Plane = class fastforks.stereo.geometry.fit.Plane
 name fastforks.stereo.geometry.PointCloud = class fastforks.stereo.geometry.rig.PointCloud
 name fastforks.stereo.geometry.Rectification = class fastforks.stereo.geometry.rectify.Rectification
 name fastforks.stereo.geometry.RectifiedRig = class fastforks.stereo.geometry.rig.RectifiedRig
+name fastforks.stereo.geometry.Registration = class fastforks.stereo.geometry.register.Registration
+name fastforks.stereo.geometry.ScaleShift = class fastforks.stereo.geometry.fit.ScaleShift
+name fastforks.stereo.geometry.Sim3 = class fastforks.stereo.geometry.fit.Sim3
 name fastforks.stereo.geometry.StereoRig = class fastforks.stereo.geometry.rig.StereoRig
 name fastforks.stereo.geometry.ThinPrismFisheye = class fastforks.stereo.geometry.cameras.ThinPrismFisheye
 name fastforks.stereo.geometry.UCM = class fastforks.stereo.geometry.cameras.UCM
 name fastforks.stereo.pipeline.IMAGE_SUFFIXES
 name fastforks.stereo.pipeline.Images
 name fastforks.stereo.pipeline.Rig
+name fastforks.tracking.OneEuroFilter = class fastforks.tracking.filters.OneEuroFilter
 name fastforks.tracking.TrackingModel = class fastforks.tracking._api.TrackingModel
 name fastforks.tracking.TrackingResult = class fastforks.tracking._api.TrackingResult
+name fastforks.volume.LabelStats = class fastforks.volume._post.LabelStats
 name fastforks.volume.VolumeEncoder = class fastforks.volume._api.VolumeEncoder
 name fastforks.volume.VolumeFeatures = class fastforks.volume._api.VolumeFeatures
 name fastforks.volume.VolumeInteractive = class fastforks.volume._api.VolumeInteractive
@@ -873,8 +1367,13 @@ option depth.unidepth_v2.confidence
 option depth.unik3d.confidence
 option depth.unik3d.resolution_level
 option depth.video_depth_anything.short_side aliases input_size
+option depth.zipdepth.short_side aliases input_size
 option depth.zoedepth.flip
 option depth.zoedepth.pad_input
+option detection.cellpose_sam.cellprob_threshold
+option detection.cellpose_sam.flow_threshold
+option detection.cellpose_sam.min_size
+option detection.cellpose_sam.score_threshold
 option detection.detr.cuda_graphs
 option detection.detr.max_detections
 option detection.detr.score_threshold
@@ -979,6 +1478,7 @@ option matching.romav2.keep_descriptors
 option matching.xfeat.long_side
 option matching.xfeat.max_keypoints
 option matting.ben2.cuda_graphs
+option matting.inspyrenet.cuda_graph_policy
 option matting.matanyone.cuda_graphs
 option matting.matanyone.dilate aliases r_dilate
 option matting.matanyone.erode aliases r_erode
@@ -1004,6 +1504,8 @@ option multiview.pi3.pixel_limit
 option multiview.pi3.stream
 option multiview.resplat.iters aliases refine
 option multiview.resplat.long_side
+option multiview.triposr.resolution
+option multiview.triposr.threshold
 option multiview.vggt.long_side
 option multiview.vggt.stream
 option multiview.vggt_omega.area_side aliases resolution
@@ -1011,14 +1513,21 @@ option multiview.vggt_omega.stream
 option ocr.parseq.cuda_graphs
 option ocr.ppocrv5.box_threshold aliases text_det_box_thresh
 option ocr.ppocrv5.unclip_ratio aliases text_det_unclip_ratio
+option ocr.ppocrv6.box_threshold aliases text_det_box_thresh
+option ocr.ppocrv6.unclip_ratio aliases text_det_unclip_ratio
 option pose.hrnet.cuda_graphs
 option pose.hrnet.flip_test
+option pose.mediapipe_face.presence_threshold
+option pose.mediapipe_face.score_threshold
+option pose.mediapipe_hand.presence_threshold
+option pose.mediapipe_hand.score_threshold
 option pose.retinaface.cuda_graphs
 option pose.retinaface.score_threshold
 option pose.rfdetr_keypoint.score_threshold
 option pose.rtmo.cuda_graphs
 option pose.rtmo.score_threshold
 option pose.rtmpose.flip_test
+option pose.sapiens2_pose.flip_test
 option pose.vitpose.fp32_accumulate
 option pose.vitpose.stream
 option pose.yunet.cuda_graphs
@@ -1045,13 +1554,13 @@ option restoration.seedvr2.seed
 option restoration.seedvr2.stream
 option retrieval.boq.stream
 option retrieval.megaloc.stream
+option segmentation.dinov2_linear.cuda_graphs
 option segmentation.sapiens.stream
 option stereo.aanet.cuda_graphs
 option stereo.bridgedepth.cuda_graphs
 option stereo.c_foundationstereo.iters
 option stereo.cas_gwcnet.cuda_graphs
 option stereo.cfnet.cuda_graphs
-option stereo.coex.cuda_graphs
 option stereo.crestereo.cuda_graphs
 option stereo.crestereo.iters
 option stereo.defom_stereo.iters
@@ -1089,7 +1598,15 @@ option volume.totalsegmentator.stream
 property fastforks._core.cards.ModelCard.extras -> tuple[str, ...]
 property fastforks._core.cards.ModelCard.module -> str
 property fastforks._core.cards.ModelCard.requires -> tuple[str, ...]
+property fastforks._core.model.Model.device -> torch.device
 property fastforks._optimize.FastModel.original -> nn.Module
+property fastforks.calibration._charuco.Charuco.cells -> list[tuple[int, int]]
+property fastforks.calibration._charuco.Charuco.corners -> tuple[int, int]
+property fastforks.calibration._hand_eye.HandEye.R -> torch.Tensor
+property fastforks.calibration._hand_eye.HandEye.t -> torch.Tensor
+property fastforks.calibration.board.BoardCalibration.K -> np.ndarray
+property fastforks.calibration.board.BoardCalibration.distortion -> np.ndarray
+property fastforks.calibration.board.RigCalibration.poses -> np.ndarray
 property fastforks.classification._api.ClassificationModel.class_names -> tuple[str, ...]
 property fastforks.classification._api.ClassificationModel.data_config -> dict[str, Any]
 property fastforks.classification._api.ClassificationModel.id2label -> dict[int, str]
@@ -1101,6 +1618,9 @@ property fastforks.features._api.FeaturesResult.patch_tokens -> torch.Tensor
 property fastforks.features._api.FeaturesResult.register_tokens -> torch.Tensor
 property fastforks.matching._api.MatchingModel.sparse -> bool
 property fastforks.matching._api.VerifiedMatches.inlier_ratio -> torch.Tensor
+property fastforks.matching.localize.Localization.cam_to_world -> np.ndarray
+property fastforks.matching.localize.Localization.center -> np.ndarray
+property fastforks.matching.odometry.Trajectory.positions -> torch.Tensor
 property fastforks.multiview._api.MultiViewResult.extrinsics -> torch.Tensor | None
 property fastforks.multiview._gaussians.Gaussians.sh_degree -> int
 property fastforks.restoration._api.RestorationModel.scale -> int
@@ -1120,9 +1640,12 @@ property fastforks.stereo.geometry.cameras.Camera.size -> tuple[int, int]
 property fastforks.stereo.geometry.cameras.Camera.width -> int
 property fastforks.stereo.geometry.cameras._Base.coefficients -> tuple[float, ...]
 property fastforks.stereo.geometry.cameras._Base.size -> tuple[int, int]
+property fastforks.stereo.geometry.fit.OrientedBox.volume -> torch.Tensor
+property fastforks.stereo.geometry.fit.Sim3.matrix -> torch.Tensor
 property fastforks.stereo.geometry.rectify.Rectification.baseline -> float
 property fastforks.stereo.geometry.rectify.Rectification.f -> float
 property fastforks.stereo.geometry.rectify.Rectification.rectified -> RectifiedRig
+property fastforks.stereo.geometry.register.Registration.matrix -> torch.Tensor
 property fastforks.stereo.geometry.rig.StereoRig.baseline -> float
 property fastforks.tracking._api.TrackingResult.visible -> torch.Tensor | None
 property fastforks.volume._api.VolumeSession.mask -> VolumeMask

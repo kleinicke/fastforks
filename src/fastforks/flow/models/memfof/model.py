@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import functools
 import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
@@ -21,6 +20,7 @@ from fastforks.shared import mlx_wrap
 from .net.gma import Aggregate, Attention, rearrange
 from .net.layer import ConvNextBlock
 from .net.model import MEMFOF
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -30,14 +30,6 @@ if TYPE_CHECKING:
 
 _REFINE_ROWS = 24  # fixed: rows per pointwise ConvNeXt chunk for large updates (memory bound, not numerics)
 _REFINE_MIN_PIXELS = 16_384  # fixed: update size from which the pointwise work is chunked
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` and `[options]`."""
-
-    iters: int  # flow updates after the initial regression (upstream `iters`)
-    scale: Literal[0, 1]  # upstream `get_val_scale`: 1 = the frames are upsampled 2x (its KITTI / Sintel evaluation)
 
 
 def _net(ctx: Context) -> MEMFOF:
@@ -264,5 +256,6 @@ class _Mlx(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_Mlx, attrs=(), methods=("_flow",), half_wino_f32=True),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Mlx, attrs=(), methods=("_flow",), half_wino_f32=True)}

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -23,21 +22,12 @@ from . import kernels as las2_kernels
 from .net.liteanystereov2 import LiteAnyStereoV2
 from .net.liteanystereov2_H import CombinedGeoEncodingVolume, LiteAnyStereoH, _sample_1d
 from .net.submodule import BasicConv
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks._core.kernels import CubinModule
     from fastforks.shared.cnn_kernels import Patched
     from fastforks.stereo._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Architecture of a variant (card `[params]` + variant `params`)."""
-
-    size: str  # "s", "m", "l" (feed-forward) or "h" (iterative)
-    max_disp: int
-    iters: int  # LAS2-H update iterations
-    cuda_graphs: bool  # option: kernels replays CUDA graphs for small repeated shapes
 
 
 def _net(ctx: Context) -> LiteAnyStereoV2 | LiteAnyStereoH:
@@ -288,6 +278,7 @@ class Kernels(Runner):
             graphs=_GRAPHS,
             enabled=ctx.params.cuda_graphs,
             capture_after=cudnn_hacc.capture_after(),
+            capture_warmup=cudnn_hacc.BUILD_AFTER > 0,
         )
 
     def release_graphs(self) -> None:
@@ -340,9 +331,16 @@ class _OnePair(Portable):
     batch = 1
 
 
+def _skeleton(ctx: Context) -> LiteAnyStereoV2 | LiteAnyStereoH:
+    """The network without weights (its structure only)."""
+    p = ctx.params
+    net = LiteAnyStereoH(max_disp=p.max_disp, valid_iters=p.iters) if p.size == "h" else LiteAnyStereoV2(p.size)
+    return net.eval()
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": mlx_wrap.port(_OnePair, whole="disparity"),
 }
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OnePair, whole="disparity")}

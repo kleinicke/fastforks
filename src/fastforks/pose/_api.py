@@ -5,25 +5,32 @@ from __future__ import annotations
 import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, TypeAlias, cast
 
 import numpy as np
-import torch
 
+from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
-from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
+from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
 from fastforks._core.instances import Instances
 from fastforks._core.labels import label_set
+from fastforks._core.lazy import lazy
+from fastforks._core.linux_graph_defaults import PoseBoxes
 from fastforks._core.model import Backend
 from fastforks.pose._runner import PEOPLE
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    import torch
+
     from fastforks.pose._runner import Runner
+else:
+    torch = lazy("torch")
+
 
 __all__ = ["Backend", "PoseModel", "PoseResult", "list_models", "load", "model_card"]
 
@@ -59,10 +66,20 @@ SKELETONS: dict[str, tuple[tuple[int, int], ...]] = {  # limbs as keypoint index
     ),
     "lapa-106": (),
     "face-5": (),  # RetinaFace landmarks: points only
+    "face-478": (),  # MediaPipe face mesh: points only
     "ap10k-17": _pairs("0-1 0-2 1-2 2-3 3-4 3-5 5-6 6-7 3-8 8-9 9-10 4-11 11-12 12-13 4-14 14-15 15-16"),
+    # sapiens2 keypoints308 `skeleton_info`: the body, ankle -> toes / heel, each wrist -> its five fingers (no face)
+    "goliath-308": _pairs(
+        "13-11 11-9 14-12 12-10 9-10 5-9 6-10 5-6 5-7 6-8 7-62 8-41 1-2 0-1 0-2 1-3 2-4 3-5 4-6"
+        " 13-15 13-16 13-17 14-18 14-19 14-20"
+        " 62-45 45-44 44-43 43-42 62-49 49-48 48-47 47-46 62-53 53-52 52-51 51-50 62-57 57-56 56-55 55-54"
+        " 62-61 61-60 60-59 59-58"
+        " 41-24 24-23 23-22 22-21 41-28 28-27 27-26 26-25 41-32 32-31 31-30 30-29 41-36 36-35 35-34 34-33"
+        " 41-40 40-39 39-38 38-37"
+    ),
 }
 
-BoxesLike = torch.Tensor | np.ndarray | Sequence[Sequence[float]] | Instances
+BoxesLike: TypeAlias = "torch.Tensor | np.ndarray | Sequence[Sequence[float]] | Instances"
 """Person boxes `[P, 4]` `(x0, y0, x1, y1)` in input pixels: a tensor, array, nested list, or a detection result."""
 
 
@@ -158,15 +175,20 @@ class PoseModel(core.Model):
                 people itself.
         """
         x = to_rgb_batch(image, self._device)
-        per_image = self._boxes(boxes, x.shape[0], batch=is_batch(image))
+        batch = is_batch(image)
+        per_image = self._boxes(boxes, x.shape[0], batch=batch)
         if self._runner.batch == 1 or x.shape[0] == 1:
-            outs = [self._raw(x[i : i + 1], b) for i, b in enumerate(per_image)]
+            box_input = PoseBoxes(image, boxes) if not batch and arrays.is_tensor(boxes) else None
+            outs = [
+                self._raw(x[i : i + 1], b, graph_input=image if b is None else box_input)
+                for i, b in enumerate(per_image)
+            ]
         elif not self.needs_boxes:
             outs = self._raw_images(x)
         else:
             outs = self._raw_batch(x, per_image)
         results = [self._result(out, b) for out, b in zip(outs, per_image, strict=True)]
-        return results if is_batch(image) else results[0]
+        return results if batch else results[0]
 
     def _boxes(self, boxes: Any, n: int, *, batch: bool) -> list[torch.Tensor | None]:  # noqa: ANN401
         if not self.needs_boxes:
@@ -182,7 +204,7 @@ class PoseModel(core.Model):
             raise InputError(msg)
         if not batch:
             return [_boxes_tensor(boxes, self._device)]
-        if isinstance(boxes, Instances | torch.Tensor | np.ndarray) or not isinstance(boxes, Sequence):
+        if isinstance(boxes, Instances | np.ndarray) or arrays.is_tensor(boxes) or not isinstance(boxes, Sequence):
             msg = f"a batch of {n} images takes a list of {n} box arrays (one per image), got {type(boxes).__name__}"
             raise InputError(msg)
         if len(boxes) != n:
@@ -192,13 +214,21 @@ class PoseModel(core.Model):
 
     def _empty(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         k = len(self.keypoint_names)
+        if self._arrays:
+            return {  # ty: ignore[invalid-return-type] - an array runner: NumPy where the base is torch-typed
+                "keypoints": np.zeros((0, k, 2), np.float32),
+                "keypoint_scores": np.zeros((0, k), np.float32),
+                "scores": np.zeros(0, np.float32),
+            }
         return {"keypoints": x.new_zeros(0, k, 2), "keypoint_scores": x.new_zeros(0, k), "scores": x.new_zeros(0)}
 
-    def _raw(self, x: torch.Tensor, boxes: torch.Tensor | None) -> dict[str, torch.Tensor]:
+    def _raw(
+        self, x: torch.Tensor, boxes: torch.Tensor | None, *, graph_input: object = None
+    ) -> dict[str, torch.Tensor]:
         if boxes is not None and boxes.shape[0] == 0:
             return self._empty(x)
         _check_fractions(x, boxes)
-        with self._session():
+        with self._session(graph_input=graph_input):
             return self._runner(x, boxes)
 
     def _raw_images(self, x: torch.Tensor) -> list[dict[str, torch.Tensor]]:
@@ -242,7 +272,7 @@ class PoseModel(core.Model):
         return PoseResult(
             keypoints=out["keypoints"],
             keypoint_scores=out["keypoint_scores"],
-            boxes=out["boxes"] if boxes is None else boxes.clone(),  # not the caller's tensor (a view of their input)
+            boxes=out["boxes"] if boxes is None else _copy(boxes),  # not the caller's (a view of their input)
             scores=out["scores"],
             keypoint_names=self.keypoint_names,
             skeleton=self.skeleton,
@@ -250,6 +280,10 @@ class PoseModel(core.Model):
             backend=self.backend,
             options=self.options,
         )
+
+
+def _copy(boxes: Any) -> Any:  # noqa: ANN401 - tensor or array
+    return boxes.copy() if isinstance(boxes, np.ndarray) else boxes.clone()
 
 
 def _check_fractions(x: torch.Tensor, boxes: torch.Tensor | None) -> None:
@@ -261,42 +295,50 @@ def _check_fractions(x: torch.Tensor, boxes: torch.Tensor | None) -> None:
 
 
 def _boxes_tensor(value: Any, device: torch.device) -> torch.Tensor:  # noqa: ANN401
-    """Person boxes -> `[P, 4]` float32 on `device`.
+    """Person boxes -> `[P, 4]` float32 on `device` (a NumPy array on `arrays.HOST`: no torch).
 
     Raises:
         InputError: Not a finite real `[P, 4]` array, or a flipped box (`x1 < x0` or `y1 < y0`).
     """
     if isinstance(value, Instances):
         value = value.boxes
+    host = device is arrays.HOST
     try:
-        t = torch.as_tensor(np.asarray(value, dtype=np.float64) if isinstance(value, list | tuple) else value)
+        if arrays.is_tensor(value):
+            value = arrays.to_numpy(value)
+        t = np.asarray(value)
+        if t.dtype == object or t.dtype.kind not in "biuf":
+            msg = f"not a numeric array (dtype {t.dtype})"
+            raise ValueError(msg)  # noqa: TRY301
     except (TypeError, ValueError, RuntimeError) as e:
         msg = f"boxes: not a numeric array ({e})"
         raise InputError(msg) from e
-    if t.numel() == 0:
-        return torch.zeros(0, 4, device=device)
-    if t.is_complex() or t.dtype == torch.bool or t.ndim != 2 or t.shape[1] != 4:  # noqa: PLR2004 - (x0, y0, x1, y1)
+    if t.size == 0:
+        return cast("torch.Tensor", np.zeros((0, 4), np.float32)) if host else torch.zeros(0, 4, device=device)
+    if t.dtype.kind == "b" or t.ndim != 2 or t.shape[1] != 4:  # noqa: PLR2004 - (x0, y0, x1, y1)
         msg = f"boxes must be a real [P, 4] array (x0, y0, x1, y1), got {t.dtype} {list(t.shape)}"
         raise InputError(msg)
-    t = t.to(dtype=torch.float32)  # checked where it is (host boxes: no device sync), then moved
-    if not bool(torch.isfinite(t).all()) or not bool(torch.isfinite(t[:, 2:] - t[:, :2]).all()):
-        msg = "boxes has non-finite values (or a width / height that overflows float32)"
-        raise InputError(msg)
-    if bad := torch.nonzero((t[:, 2] < t[:, 0]) | (t[:, 3] < t[:, 1]))[:, 0].tolist():
+    t = t.astype(np.float32)
+    with np.errstate(over="ignore", invalid="ignore"):
+        if not np.isfinite(t).all() or not np.isfinite(t[:, 2:] - t[:, :2]).all():
+            msg = "boxes has non-finite values (or a width / height that overflows float32)"
+            raise InputError(msg)
+    if bad := np.flatnonzero((t[:, 2] < t[:, 0]) | (t[:, 3] < t[:, 1])).tolist():
         msg = f"boxes are (x0, y0, x1, y1) with x1 >= x0 and y1 >= y0; box {bad[0]} is {t[bad[0]].tolist()}"
         raise InputError(msg)
-    return t.to(device)
+    return cast("torch.Tensor", t) if host else torch.from_numpy(t).to(device)
 
 
 def bench_inputs(model: PoseModel, size: BenchSize) -> BenchInputs:
     """`fastforks bench` call: one synthetic image `[3, H, W]` and (top-down) one person box per 128 px of width."""
     h, w = size.height, size.width
     if not model.needs_boxes:
-        return (synthetic_image(h, w, model._device)[0],), {}  # noqa: SLF001
+        return (synthetic_image(h, w, input_device(model))[0],), {}
     n = max(1, w // 128)
     x0 = torch.arange(n, dtype=torch.float32) * (w / n)
     boxes = torch.stack((x0, torch.full_like(x0, h * 0.1), x0 + w / n * 0.9, torch.full_like(x0, h * 0.95)), -1)
-    return (synthetic_image(h, w, model._device)[0],), {"boxes": boxes.to(model._device)}  # noqa: SLF001
+    device = input_device(model)
+    return (synthetic_image(h, w, device)[0],), {"boxes": boxes if device is arrays.HOST else boxes.to(device)}
 
 
 list_models, model_card, load = task_api(TASK, PoseModel)

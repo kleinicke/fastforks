@@ -11,6 +11,8 @@ import fractions
 import functools
 import json
 import math
+import os
+from pathlib import Path, PurePath, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -218,19 +220,26 @@ def from_mask(mask: torch.Tensor, i: int, device: torch.device) -> torch.Tensor:
     return m.to(device=device, dtype=torch.float32)
 
 
-def depth_image(depth: torch.Tensor | None, inverse_depth: torch.Tensor | None, *, clip: float = 0.0) -> torch.Tensor:
+def depth_image(
+    depth: torch.Tensor | None, inverse_depth: torch.Tensor | None, *, clip: float = 0.0, kind: str | None = None
+) -> torch.Tensor:
     """A depth map as a gray RGB map `[3, H, W]`: inverse depth scaled to `[0, 1]` (near = white).
 
     Uses `inverse_depth` when the model returns it (relative models), else `1 / depth`; non-finite and non-positive
-    depths are black. Each image is scaled by its own minimum and maximum, as ControlNet depth preprocessors do; with
-    `clip`, by the `clip` and `1 - clip` quantiles of its valid pixels instead, so that a few outliers do not squash
-    the rest of the map to one gray (the pixels beyond them saturate to black / white).
+    depths are black. For depth with an unknown shift (`kind` `"affine_invariant"`, or `"affine_invariant_log"`: log
+    depth, mostly negative) `1 / depth` does not order the pixels by distance, so `-depth` is shown instead. Each
+    image is scaled by its own minimum and maximum, as ControlNet depth preprocessors do; with `clip`, by the `clip`
+    and `1 - clip` quantiles of its valid pixels instead, so that a few outliers do not squash the rest of the map to
+    one gray (the pixels beyond them saturate to black / white).
     """
     if inverse_depth is not None:
-        inv = inverse_depth.float()
+        inv = torch.as_tensor(inverse_depth).float()  # the array runners (stereo) return NumPy
     elif depth is not None:
-        d = depth.float()
-        inv = torch.where(torch.isfinite(d) & (d > 0), 1 / d, torch.zeros_like(d))
+        d = torch.as_tensor(depth).float()
+        if kind in ("affine_invariant", "affine_invariant_log"):
+            inv = -d
+        else:
+            inv = torch.where(torch.isfinite(d) & (d > 0), 1 / d, torch.zeros_like(d))
     else:
         msg = "the model returned neither depth nor inverse_depth"
         raise ValueError(msg)
@@ -394,6 +403,218 @@ def draw_pose(  # noqa: PLR0913 - the fields of one image's pose result
             if s >= threshold:
                 draw.ellipse([x - width, y - width, x + width, y + width], fill=(255, 255, 255))
     return torch.from_numpy(np.array(canvas)).permute(2, 0, 1).float().div_(255)
+
+
+def pca_image(grid: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+    """A feature map `[C, h, w]` as an RGB image `[3, H, W]` in `[0, 1]`: its first three principal components.
+
+    Each component is scaled to `[0, 1]` by its 1st to 99th percentile (a few outlier tokens do not wash it out) and the
+    map is upsampled (bilinear) to `size = (H, W)`. A constant map gives gray.
+    """
+    return pca_images(grid[:, None], size)[0]
+
+
+def pca_images(grid: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+    """A clip's feature map `[C, T, h, w]` as RGB frames `[T, 3, H, W]`: one PCA over all tokens (shared colours)."""
+    c, t, h, w = grid.shape
+    x = grid.detach().float().reshape(c, t * h * w).T
+    x = x - x.mean(0, keepdim=True)
+    k = min(3, c, t * h * w)
+    comps = torch.linalg.svd(x, full_matrices=False)[0][:, :k] * torch.linalg.svdvals(x)[:k] if k else x[:, :0]
+    out = torch.zeros(t * h * w, 3, device=x.device)
+    out[:, :k] = comps
+    lo, hi = torch.quantile(out, 0.01, dim=0), torch.quantile(out, 0.99, dim=0)
+    out = ((out - lo) / (hi - lo).clamp_min(1e-8)).clamp(0, 1)
+    out[:, hi == lo] = 0.5
+    return torch.nn.functional.interpolate(out.T.reshape(3, t, h, w).transpose(0, 1), size=size, mode="bilinear")
+
+
+def draw_quads(image: torch.Tensor, quads: torch.Tensor, *, width: int) -> torch.Tensor:
+    """`image` `[3, H, W]` in `[0, 1]` with the polygons `quads` `[N, P, 2]` (pixels) outlined in green."""
+    from PIL import Image, ImageDraw  # noqa: PLC0415 - only this node draws
+
+    canvas = Image.fromarray(image.detach().cpu().mul(255).round().byte().permute(1, 2, 0).numpy())
+    draw = ImageDraw.Draw(canvas)
+    for q in quads.tolist():
+        pts = [tuple(p) for p in q]
+        draw.line([*pts, pts[0]], fill=(0, 255, 0), width=width)
+    return torch.from_numpy(np.array(canvas)).permute(2, 0, 1).float().div_(255)
+
+
+def draw_boxes(image: torch.Tensor, boxes: torch.Tensor, ids: Sequence[int], *, width: int) -> torch.Tensor:
+    """`image` `[3, H, W]` in `[0, 1]` with boxes `[N, 4]` (x1, y1, x2, y2 px) outlined, a colour and label per id."""
+    from PIL import Image, ImageDraw  # noqa: PLC0415 - only the tracking node draws
+
+    canvas = Image.fromarray(image.detach().cpu().mul(255).round().byte().permute(1, 2, 0).numpy())
+    draw = ImageDraw.Draw(canvas)
+    for box, i in zip(boxes.tolist(), ids, strict=True):
+        colour = _COLOURS[int(i) % len(_COLOURS)]
+        draw.rectangle(box, outline=colour, width=width)
+        draw.text((box[0] + width + 1, box[1] + width + 1), str(int(i)), fill=colour)
+    return torch.from_numpy(np.array(canvas)).permute(2, 0, 1).float().div_(255)
+
+
+def draw_matches(  # noqa: PLR0913 - the two images and how to draw their matches
+    image1: torch.Tensor,
+    image2: torch.Tensor,
+    points1: torch.Tensor,
+    points2: torch.Tensor,
+    inliers: torch.Tensor,
+    *,
+    max_lines: int,
+    width: int,
+) -> torch.Tensor:
+    """The two images `[3, H, W]` side by side (centred on the taller one, black fill) with the matches as lines.
+
+    Inliers are green, outliers red; `max_lines` of them are drawn (evenly spread over the list, so a sorted list does
+    not show only its best part). Points `[N, 2]` are pixels of their image.
+    """
+    from PIL import Image, ImageDraw  # noqa: PLC0415 - only this node draws
+
+    h = max(image1.shape[1], image2.shape[1])
+    w1 = image1.shape[2]
+    canvas = torch.zeros(3, h, w1 + image2.shape[2])
+    off1, off2 = (h - image1.shape[1]) // 2, (h - image2.shape[1]) // 2
+    canvas[:, off1 : off1 + image1.shape[1], :w1] = image1.cpu()
+    canvas[:, off2 : off2 + image2.shape[1], w1:] = image2.cpu()
+    shown = Image.fromarray(canvas.mul(255).round().byte().permute(1, 2, 0).numpy())
+    draw = ImageDraw.Draw(shown)
+    n = points1.shape[0]
+    keep = range(n) if n <= max_lines else np.linspace(0, n - 1, max_lines).round().astype(int).tolist()
+    p1, p2, ok = points1.cpu().tolist(), points2.cpu().tolist(), inliers.cpu().tolist()
+    for i in keep:
+        colour = (0, 255, 0) if ok[i] else (255, 0, 0)
+        draw.line([(p1[i][0], p1[i][1] + off1), (p2[i][0] + w1, p2[i][1] + off2)], fill=colour, width=width)
+    return torch.from_numpy(np.array(shown)).permute(2, 0, 1).float().div_(255)
+
+
+_DEPTH_UNITS = {"m": 1.0, "mm": 1000.0}
+
+
+def read_depth(path: str | Path, unit: str = "m") -> torch.Tensor:
+    """A depth map file as metres `[H, W]` float32.
+
+    Reads `.npy` / `.npz` (first array), `.tif` / `.tiff` (float or integer) or a 16-bit `.png`; `unit` is the unit
+    of the stored values (`m` or `mm`). Missing pixels may be 0, NaN or inf: the models decide what
+    they accept.
+    """
+    path = Path(path)
+    if unit not in _DEPTH_UNITS:
+        msg = f"unit must be one of {', '.join(_DEPTH_UNITS)}, got {unit!r}"
+        raise ValueError(msg)
+    suffix = path.suffix.lower()
+    if suffix in {".npy", ".npz"}:
+        data = np.load(path)
+        arr = data[data.files[0]] if suffix == ".npz" else data
+    elif suffix in {".png", ".tif", ".tiff"}:
+        from PIL import Image  # noqa: PLC0415 - only this node reads depth files
+
+        with Image.open(path) as im:
+            arr = np.array(im)
+    else:
+        msg = f"cannot read a depth map from {path.name}: use .npy, .npz, .tif / .tiff or a 16-bit .png"
+        raise ValueError(msg)
+    if arr.ndim == _RGB and arr.shape[-1] == 1:
+        arr = arr[..., 0]
+    if arr.ndim != _MAP_DIMS:
+        msg = f"{path.name} is not a single-channel depth map (shape {tuple(arr.shape)})"
+        raise ValueError(msg)
+    return torch.from_numpy(arr.astype(np.float32)) / _DEPTH_UNITS[unit]
+
+
+_MAP_DIMS = 2
+
+
+ALLOW_ABSOLUTE = "FASTFORKS_COMFYUI_ALLOW_ABSOLUTE_PATHS"
+_KINDS = {"file": Path.is_file, "folder": Path.is_dir, "file or folder": Path.exists}
+
+
+def comfy_folders() -> tuple[str, str]:
+    """ComfyUI's input and output folders."""
+    import folder_paths  # noqa: PLC0415 - ComfyUI only
+
+    return str(folder_paths.get_input_directory()), str(folder_paths.get_output_directory())
+
+
+def _absolute(path: str | Path) -> str:
+    """`path` absolute with `..` removed, symlinks kept (a link in the input folder may point to a data disk)."""
+    return os.path.normcase(os.path.abspath(path))  # noqa: PTH100 - Path.resolve follows symlinks
+
+
+def _inside(path: Path, roots: list[str]) -> bool:
+    p = _absolute(path)
+    for root in roots:
+        r = _absolute(root)
+        try:
+            if os.path.commonpath([p, r]) == r:
+                return True
+        except ValueError:  # another drive (Windows)
+            continue
+    return False
+
+
+def resolve_path(text: str, name: str, *, kind: str = "file", folders: Sequence[str | Path] | None = None) -> Path:
+    r"""The `kind` ("file", "folder", "file or folder") the input `name` names, in ComfyUI's input or output folder.
+
+    `text` is relative to the first of `folders` (default: ComfyUI's input, then output folder) that has it; quotes
+    around it (Windows "Copy as path") are removed, and `\` works as a separator on every platform. A path outside
+    the folders (absolute, `C:\...`, `~`, or `..` out of them) is refused unless ComfyUI was started with
+    FASTFORKS_COMFYUI_ALLOW_ABSOLUTE_PATHS=1: a ComfyUI started with `--listen` must not read every file of the server.
+
+    Raises:
+        ValueError: An empty path, or one outside the folders.
+        FileNotFoundError: No such `kind`, naming where it looked.
+    """
+    roots = [str(f) for f in (comfy_folders() if folders is None else folders)]
+    raw = text.strip().strip("\"'").strip()
+    if not raw:
+        msg = f"{name}: empty; type the name of a {kind} in ComfyUI's input folder ({roots[0]})"
+        raise ValueError(msg)
+    typed = raw if os.sep == "\\" else raw.replace("\\", "/")
+    absolute = bool(PureWindowsPath(raw).drive) or raw.startswith(("/", "\\", "~"))
+    candidates = [Path(typed).expanduser()] if absolute else [Path(r) / typed for r in roots]
+    if os.environ.get(ALLOW_ABSOLUTE) != "1" and not all(_inside(c, roots) for c in candidates):
+        msg = (
+            f"{name}: {raw!r} is outside ComfyUI's input and output folders; copy it into {roots[0]} and type the"
+            f" path relative to it, or start ComfyUI with {ALLOW_ABSOLUTE}=1 to allow any path"
+        )
+        raise ValueError(msg)
+    for c in candidates:
+        if _KINDS[kind](c):
+            return Path(os.path.abspath(c))  # noqa: PTH100 - keeps symlinks
+    if found := next((c for c in candidates if c.exists()), None):
+        msg = f"{name}: {raw!r} is a {'folder' if found.is_dir() else 'file'}; a {kind} is needed"
+        raise FileNotFoundError(msg)
+    where = raw if absolute else f"{raw!r} in {' or '.join(roots)}"
+    msg = f"{name}: no {kind} {where}"
+    raise FileNotFoundError(msg)
+
+
+def output_prefix(text: str, default: str = "fastforks/out") -> PurePath:
+    """A `filename_prefix` as a relative path inside ComfyUI's output folder.
+
+    Raises:
+        ValueError: An absolute path or `..` (it would write outside the output folder).
+    """
+    prefix = PurePath(text.strip() or default)
+    if prefix.is_absolute() or prefix.drive or ".." in prefix.parts:
+        msg = "filename_prefix must stay inside ComfyUI's output folder (no absolute path, no '..')"
+        raise ValueError(msg)
+    return prefix
+
+
+def unique_path(folder: str | Path, stem: str, suffix: str = "") -> Path:
+    """`folder/stem_00001<suffix>`, the first number whose path does not exist yet; `folder` is created.
+
+    Safe names on every platform: `stem` keeps only letters, digits, `-`, `_` and `.`.
+    """
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = "".join(c if c.isalnum() or c in "-_." else "_" for c in stem) or "fastforks"
+    n = 1
+    while (p := folder / f"{stem}_{n:05d}{suffix}").exists():
+        n += 1
+    return p
 
 
 def to_json(obj: object) -> str:

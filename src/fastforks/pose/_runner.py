@@ -27,17 +27,41 @@ network size) -> heatmaps; cropping and decoding stay outside.
 from __future__ import annotations
 
 import abc
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
-import torch
+import numpy as np
 
 from fastforks._core import runner as core
-from fastforks._core.runner import Context, Forward, NoParams
+from fastforks._core.lazy import lazy
+from fastforks._core.runner import Context, NoParams
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-__all__ = ["BUCKETS", "Context", "Forward", "NoParams", "Runner", "TopDown", "in_buckets"]
+    import torch
+
+    from fastforks._core.runner import Forward
+else:
+    torch = lazy("torch")
+
+
+__all__ = [
+    "BUCKETS",
+    "Context",
+    "Forward",
+    "HostTopDown",
+    "NoParams",
+    "Runner",
+    "TopDown",
+    "in_buckets",
+    "in_buckets_host",
+]
+
+
+def __getattr__(name: str) -> object:
+    """`Forward` (it subclasses `torch.nn.Module`: made at its first use)."""
+    return core.__getattr__(name)
+
 
 BUCKETS = (1, 2, 4, 8, 16, 32)  # fixed: graph cache policy (people per network call), not architecture
 PEOPLE = BUCKETS[-1]  # fixed: people per `estimate_batch` call the core gathers from several images (memory bound)
@@ -56,6 +80,27 @@ def in_buckets(forward: Callable[[torch.Tensor], torch.Tensor], crops: torch.Ten
         padded = chunk if bucket == p else torch.cat([chunk, chunk.new_zeros(bucket - p, *chunk.shape[1:])])
         outs.append(forward(padded)[:p])
     return outs[0] if len(outs) == 1 else torch.cat(outs)
+
+
+def in_buckets_host(forward: Callable[[np.ndarray], Any], crops: np.ndarray) -> Any:  # noqa: ANN401 - arrays
+    """`in_buckets` on NumPy crops: `forward` over batches of a `BUCKETS` size, zero crops padding up (rows dropped).
+
+    `forward` returns an array or a tuple of arrays (each `[bucket, ...]`); the result has `P` rows in crop order.
+    """
+    outs = []
+    for s in range(0, crops.shape[0], BUCKETS[-1]):
+        chunk = crops[s : s + BUCKETS[-1]]
+        p = chunk.shape[0]
+        bucket = next(n for n in BUCKETS if n >= p)
+        if bucket != p:
+            chunk = np.concatenate([chunk, np.zeros((bucket - p, *chunk.shape[1:]), chunk.dtype)])
+        out = forward(chunk)
+        outs.append(tuple(o[:p] for o in out) if isinstance(out, tuple) else out[:p])
+    if len(outs) == 1:
+        return outs[0]
+    if isinstance(outs[0], tuple):
+        return tuple(np.concatenate(parts) for parts in zip(*outs, strict=True))
+    return np.concatenate(outs)
 
 
 class Runner(core.Runner):
@@ -120,3 +165,29 @@ class TopDown(Runner):
         crops = torch.cat([self.crops(images[i : i + 1], c, s) for i, (c, s) in enumerate(parts)])
         out = {k: v.split(counts) for k, v in self.people(crops, centre, size).items()}
         return [{k: v[i] for k, v in out.items()} for i in range(len(counts))]
+
+
+class HostTopDown(TopDown):
+    """`TopDown` on NumPy arrays (`arrays = "numpy"`: MLX ports, no torch): the same three steps, array in and out."""
+
+    arrays = "numpy"
+
+    def estimate_batch(  # ty: ignore[invalid-method-override] - an array runner: NumPy in and out
+        self, images: np.ndarray, boxes: list[np.ndarray]
+    ) -> list[dict[str, np.ndarray]]:
+        """Keypoints of the people of every image: crops per image, one network call, split back per image."""
+        counts = [b.shape[0] for b in boxes]
+        centre, size = self.regions(np.concatenate(boxes).astype(np.float32))  # ty: ignore[invalid-argument-type] - an array runner: NumPy where the base is torch-typed
+        cuts = np.cumsum(counts)[:-1]
+        parts = zip(np.split(centre, cuts), np.split(size, cuts), strict=True)
+        crops = np.concatenate([self.crops(images[i : i + 1], c, s) for i, (c, s) in enumerate(parts)])  # ty: ignore[invalid-argument-type] - an array runner: NumPy where the base is torch-typed
+        out = {k: np.split(v, cuts) for k, v in self.people(crops, centre, size).items()}  # ty: ignore[invalid-argument-type] - an array runner: NumPy where the base is torch-typed
+        return [{k: v[i] for k, v in out.items()} for i in range(len(counts))]  # ty: ignore[invalid-return-type] - an array runner: NumPy where the base is torch-typed
+
+    def __call__(  # ty: ignore[invalid-method-override]
+        self, image: np.ndarray, boxes: np.ndarray | None
+    ) -> dict[str, np.ndarray]:
+        """Keypoints of the people in `boxes`."""
+        assert boxes is not None  # noqa: S101 - the task API checks top-down calls
+        centre, size = self.regions(boxes.astype(np.float32))  # ty: ignore[invalid-argument-type] - an array runner: NumPy where the base is torch-typed
+        return self.people(self.crops(image, centre, size), centre, size)  # ty: ignore[invalid-argument-type, invalid-return-type] - an array runner: NumPy where the base is torch-typed

@@ -13,13 +13,16 @@ the mask to inf; here it is kept and the mask returned).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import contextlib
+import sys
 from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks._core.checkpoint import load_strict
+from fastforks._core.deferred_init import skipped_init
 from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
@@ -32,6 +35,7 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import fold_layer_scale
 
 from .net import LingBotDepthNet
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -42,17 +46,26 @@ _MIN_DEPTH = 0.01  # fixed: upstream treats depth <= 1 cm as missing
 _TABLES = 2  # fixed: cache policy, position / uv tables per input size (video always hits)
 
 
-@dataclass(frozen=True)
-class Params:
-    """Variant `params` + load options."""
-
-    exp_output: bool  # the head predicts log depth (`-dc`), else metres
-    resolution_level: int  # 0-9: 1200-3600 ViT tokens
+def _assign_checkpoint(ctx: Context) -> bool:
+    """Use the complete official CPU-mapped tensors for Linux CUDA startup."""
+    return (
+        sys.platform == "linux"
+        and ctx.device.type == "cuda"
+        and ctx.dtype == "float16"
+        and ctx.variant.ref in {"lingbot-depth@1", "lingbot-depth-dc@1"}
+        and ctx.user_weights is None
+        and ctx.user_state is None
+    )
 
 
 def _net(ctx: Context) -> LingBotDepthNet:
-    net = LingBotDepthNet()
-    net.load_state_dict(ctx.state_dict(key="model"))
+    assign = _assign_checkpoint(ctx)
+    with skipped_init() if assign else contextlib.nullcontext():
+        net = LingBotDepthNet()
+    if assign:
+        load_strict(net, ctx.state_dict(key="model"), f"{ctx.variant.ref} checkpoint", assign=True)
+    else:
+        net.load_state_dict(ctx.state_dict(key="model"))
     return net.eval()
 
 
@@ -281,7 +294,7 @@ class Kernels(Runner):
 
 
 class _Mlx(mlx_wrap.port(Portable, attrs=(), methods=("_graph",), compile=False)):  # ty: ignore[unsupported-base]
-    """Apple MLX: the whole forward runs through the exported-graph translation.
+    """Apple MLX, the exported-graph translation (`FASTFORKS_MLX_GRAPH=1`): the whole forward runs through it.
 
     Uncompiled: compiled fp16 segments of the full-resolution decoder peak 1.8 GB higher at 7 % higher speed.
     """
@@ -293,6 +306,8 @@ class _Mlx(mlx_wrap.port(Portable, attrs=(), methods=("_graph",), compile=False)
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
+}
+GRAPH_RUNNERS = {  # `FASTFORKS_MLX_GRAPH=1`: the exported-graph translation the hand port replaced
     "portable_mlx": _Mlx,
     "kernels_mlx": _Mlx,
 }

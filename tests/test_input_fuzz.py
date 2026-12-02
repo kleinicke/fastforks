@@ -368,27 +368,6 @@ def test_real_models_16bit_colour_png_raises(real, tmp_path):
 
 @pytest.mark.slow
 @pytest.mark.model
-def test_real_models_exif_orientation_is_ignored(real, tmp_path):
-    """JPEG files are read as stored: the EXIF orientation tag is not applied (see `_core.image`)."""
-    base = _textured(97, 131)
-    ex = Image.Exif()
-    ex[0x0112] = 6  # rotate 90 deg CW when displayed
-    paths = {}
-
-    def make(a, t):
-        paths[t] = tmp_path / f"{t}.jpg"
-        Image.fromarray(a).save(paths[t], quality=95, exif=ex)
-        return paths[t]
-
-    got = _go(real, make, base)
-    plain = {t: np.asarray(Image.open(p).convert("RGB")) for t, p in paths.items()}
-    assert plain["l"].shape == base.shape  # Pillow did not rotate it either
-    ref = _go(real, lambda a, t: plain[t], base)
-    torch.testing.assert_close(got, ref, rtol=0, atol=1e-6)
-
-
-@pytest.mark.slow
-@pytest.mark.model
 def test_real_models_batch_equals_single(real):
     """Batched BHWC / BCHW inputs give, per image, the single-image result."""
     task, m = real

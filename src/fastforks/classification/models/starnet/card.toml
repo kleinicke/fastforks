@@ -3,7 +3,7 @@ name = "StarNet"
 summary = "StarNet (Ma et al. 2024, Rewrite the Stars): a small convolutional classifier whose blocks multiply two branches element-wise (the star operation)."
 tier = "experimental"
 outputs = ["logits"]
-uses = ["libnet", "cuda_graphs"]  # fastforks.shared modules this family imports
+uses = ["cuda_graphs", "libnet"]  # fastforks.shared modules this family imports
 
 [upstream]
 repo = "https://github.com/huggingface/pytorch-image-models"

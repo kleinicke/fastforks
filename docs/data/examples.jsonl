@@ -321,7 +321,6 @@
 {"ref": "cas-gwcnet-c-sceneflow", "task": "stereo", "input": "motorcycle", "date": "2026-11-12", "mode": "kernels", "dtype": "float16", "device": "NVIDIA GeForce RTX 5060 Ti"}
 {"ref": "cas-gwcnet-gc-sceneflow", "task": "stereo", "input": "motorcycle", "date": "2026-11-12", "mode": "kernels", "dtype": "float16", "device": "NVIDIA GeForce RTX 5060 Ti"}
 {"ref": "cfnet-sceneflow", "task": "stereo", "input": "motorcycle", "date": "2026-11-12", "mode": "kernels", "dtype": "float16", "device": "NVIDIA GeForce RTX 5060 Ti"}
-{"ref": "coex-sceneflow", "task": "stereo", "input": "motorcycle", "date": "2026-11-12", "mode": "kernels", "dtype": "float16", "device": "NVIDIA GeForce RTX 5060 Ti"}
 {"ref": "crestereo-eth3d", "task": "stereo", "input": "motorcycle", "date": "2026-11-12", "mode": "kernels", "dtype": "float16", "device": "NVIDIA GeForce RTX 5060 Ti"}
 {"ref": "defom-stereo-vitl-sceneflow", "task": "stereo", "input": "motorcycle", "date": "2026-11-12", "mode": "kernels", "dtype": "float16", "device": "NVIDIA GeForce RTX 5060 Ti"}
 {"ref": "dlnr-middlebury", "task": "stereo", "input": "motorcycle", "date": "2026-11-12", "mode": "kernels", "dtype": "float16", "device": "NVIDIA GeForce RTX 5060 Ti"}

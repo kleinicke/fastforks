@@ -94,7 +94,7 @@ BENCH_TASKS = ("depth", "pose", "matting", "restoration")
 A, B, C = (243, 333), (307, 451), (259, 397)  # odd sizes off every tile; B > A, both small enough for graphs
 LARGE = (1001, 1497)
 VIEWS = {A: (120, 160), B: (144, 200), C: (132, 180), LARGE: (240, 320)}  # multiview scenes (4 views)
-CHEAP_LARGE = {"CoEx", "Fast-ACVNet", "HITNet", "LiteAnyStereo V2", "S2M2"}  # stereo families with a cheap large call
+CHEAP_LARGE = {"Fast-ACVNet", "HITNet", "LiteAnyStereo V2", "S2M2"}  # stereo families with a cheap large call
 
 
 def _smallest() -> list[tuple[str, str]]:
@@ -143,6 +143,7 @@ def _call(m: Any, task: str, hw: tuple[int, int]) -> dict[str, torch.Tensor]:
 
 @pytest.mark.filterwarnings("ignore:.*without intrinsics")  # metric models guess a camera; the stream checks graphs
 @pytest.mark.parametrize(("task", "ref"), REFS, ids=[r for _, r in REFS])
+@pytest.mark.usefixtures("graph_lifecycle")
 def test_size_stream(task: str, ref: str, monkeypatch: pytest.MonkeyPatch) -> None:
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")

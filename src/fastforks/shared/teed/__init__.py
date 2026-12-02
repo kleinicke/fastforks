@@ -6,19 +6,29 @@ outputs resized to the input size (bilinear) and the sigmoid of their mean.
 
 from __future__ import annotations
 
-import torch
-import torch.nn.functional as F
+from typing import TYPE_CHECKING, Any
 
-from .net import TED
+if TYPE_CHECKING:
+    import torch
 
-__all__ = ["TED", "edge_map"]
+__all__ = ["TED", "edge_map"]  # lazily: the MLX network (`mlx_net`) imports this package without torch
+
+
+def __getattr__(name: str) -> Any:  # noqa: ANN401 - TED
+    if name == "TED":
+        from .net import TED  # noqa: PLC0415 - imports torch
+
+        return TED
+    raise AttributeError(name)
 
 
 def edge_map(outputs: list[torch.Tensor]) -> torch.Tensor:
     """TED's four outputs `[B, 1, h, w]` (the first three at the input size) -> the map `[B, h, w]` in `[0, 1]`."""
+    import torch.nn.functional as F  # noqa: PLC0415 - imports torch
+
     size = outputs[0].shape[-2:]
     acc = outputs[0][:, 0].float()
     for out in outputs[1:]:
         e = out.float()
         acc = acc + (e if e.shape[-2:] == size else F.interpolate(e, size, mode="bilinear", align_corners=False))[:, 0]
-    return torch.sigmoid(acc / len(outputs))
+    return (acc / len(outputs)).sigmoid()

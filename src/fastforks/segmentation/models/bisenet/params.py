@@ -1,0 +1,18 @@
+"""BiSeNet's variant `params` (no torch: the MLX runner imports it)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+__all__ = ["Params"]
+
+
+@dataclass(frozen=True)
+class Params:
+    """Variant `params`.
+
+    Attributes:
+        resize: Test-time resize rule (`fastforks.shared.seg_size.target_size`), `["fixed", 512, 512]`.
+    """
+
+    resize: tuple[str, int, int]

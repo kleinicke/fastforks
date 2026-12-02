@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import functools
 import math
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 import torch
@@ -17,21 +16,13 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .net import LEVELS, MemFlowNet, PCBlock, convert
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from fastforks._core.kernels import CubinModule
     from fastforks.flow._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` and `[options]`."""
-
-    iters: int  # flow updates (upstream `val_decoder_depth`)
-    train_avg_length: float  # upstream config value of the attention scale (tokens of its training crop at 1/8, x1.5)
-    cuda_graphs: bool
 
 
 def _net(ctx: Context) -> MemFlowNet:
@@ -289,5 +280,6 @@ class Kernels(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_flow",), cache_mb=1024),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_flow",), cache_mb=1024)}

@@ -15,7 +15,6 @@ the cost). CUDA: channels-last.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -33,6 +32,7 @@ from fastforks.shared.cuda_graphs import GraphCache
 
 from .net import GFPGANv1Clean
 from .net.stylegan2_clean_arch import ModulatedConv2d
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -42,16 +42,6 @@ if TYPE_CHECKING:
     from .net.gfpganv1_clean_arch import ResBlock
 
     Conv = Callable[..., torch.Tensor]
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` (`GFPGANer`'s clean v1.3 / v1.4 network)."""
-
-    scale: int  # 1: the restored face has the input's size
-    size: int  # 512: the aligned face crop (out_size)
-    key: str  # checkpoint key ("params_ema")
-    cuda_graphs: bool  # kernels: replay the network from a CUDA graph
 
 
 def _torch_conv(x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, padding: int, groups: int) -> torch.Tensor:
@@ -245,7 +235,11 @@ class Kernels(Portable):
             if is_base(m, torch.nn.Conv2d):
                 override(m, _hacc_module)
         after = cudnn_hacc.capture_after()
-        self.graphs = GraphCache(self._eager, graphs=1, capture_after=after) if ctx.params.cuda_graphs else None
+        self.graphs = (
+            GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)
+            if ctx.params.cuda_graphs
+            else None
+        )
 
     def _eager(self, image: torch.Tensor) -> torch.Tensor:
         x = (image.to(torch.float16) * 2 - 1).contiguous(memory_format=self.fmt)
@@ -265,7 +259,21 @@ class Kernels(Portable):
             self.graphs.release()
 
 
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": mlx_wrap.port(Portable, whole=True)}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, whole=True)}
+
+
+def _skeleton(p: Params) -> GFPGANv1Clean:
+    """The network of `p` without weights."""
+    return _build(p.size)
+
+
+def _network(ctx: Context) -> GFPGANv1Clean:
+    """The network with `params_ema` loaded (float32, CPU, eval)."""
+    net = _build(ctx.params.size)
+    load_strict(net, ctx.state_dict(key=ctx.params.key), f"{ctx.variant.ref} checkpoint")
+    return net.eval()
 
 
 def _build(size: int) -> GFPGANv1Clean:

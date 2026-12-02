@@ -8,7 +8,9 @@ Per person box (`x0, y0, x1, y1`; the reference takes COCO `x, y, w, h`):
   the border); then ImageNet normalisation
 - decode: argmax per heatmap (score = its maximum), then DARK: the heatmap blurred with a Gaussian (sigma 0.8, radius
   5, scipy's half-sample `reflect` border), clipped to [0.001, 50], log, edge padded by 1; one Newton step from the
-  argmax with central differences; mapped back with `centre - size / 2 + p * size / (heatmap - 1)`
+  argmax with central differences, at most 5 heatmap pixels per axis, the blur radius
+  (`fastforks.shared.topdown.dark_step`: the reference's unbounded step throws flat / singular low-confidence peaks
+  far away); mapped back with `centre - size / 2 + p * size / (heatmap - 1)`
 - `scores`: the mean keypoint score (the reference gives none)
 
 The reference marks keypoints whose heatmap maximum is <= 0 with -1 before the DARK step (and then reads neighbours of
@@ -17,12 +19,13 @@ another keypoint's heatmap); here they keep their argmax: the score says they we
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
 
+from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import OptionsError
 from fastforks._core.half import cublas_gemms, fp16_accumulate
 from fastforks._core.patch import override
@@ -32,28 +35,19 @@ from fastforks.pose._runner import BUCKETS, Forward, Runner, TopDown, in_buckets
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.host_blocks import StreamedModuleList
+from fastforks.shared.topdown import dark_step
 
-from .net import EPS, PATCH, PATCH_PAD, Arch, Block, ViTPose, convert
+from .net import Block, ViTPose, convert
+from .params import CLIP, EPS, PADDING, PATCH, PATCH_PAD, RADIUS, SIGMA, Arch, Params
 
 if TYPE_CHECKING:
     from fastforks.pose._runner import Context
 
-PADDING = 1.25  # fixed: reference crop padding (box_to_center_and_scale)
-SIGMA = 0.8  # fixed: reference DARK blur sigma
 UPSAMPLE_OUT = 4  # fixed: architecture (heatmaps at 1/4 of the network input)
-RADIUS = 5  # fixed: reference DARK blur radius (kernel 11)
-CLIP = (0.001, 50.0)  # fixed: reference DARK clip before the log
 GELU = 5  # fixed: fused-GEMM epilogue code of the exact (erf) GELU (`fastforks._optimize.transformer`)
+_MAPPED_CHECKPOINTS = frozenset(("vitpose-plus-large@1", "vitpose-plus-huge@1"))
 # kernels: people per call padded to the next of these, so a CUDA graph per bucket serves every count up to the last
 # (the calls are launch bound there: 192 tokens per person); more people run eagerly in one batch
-
-
-@dataclass(frozen=True)
-class Params(Arch):
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    fp32_accumulate: bool  # kernels: every GEMM through cuBLAS with fp32 accumulation (option)
-    stream: bool = False
 
 
 def crop_boxes(boxes: torch.Tensor, height: int, width: int) -> tuple[torch.Tensor, torch.Tensor]:
@@ -117,11 +111,7 @@ def decode(hm: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     dxx = at(1, 0) - 2 * i0 + at(-1, 0)
     dyy = at(0, 1) - 2 * i0 + at(0, -1)
     dxy = 0.5 * (at(1, 1) - at(1, 0) - at(0, 1) + 2 * i0 - at(-1, 0) - at(0, -1) + at(-1, -1))
-    eps = torch.finfo(torch.float32).eps
-    a, d = dxx + eps, dyy + eps
-    det = a * d - dxy * dxy
-    ox = (d * dx - dxy * dy) / det
-    oy = (a * dy - dxy * dx) / det
+    ox, oy = dark_step(dx, dy, dxx, dyy, dxy)
     coords = torch.stack([xi.float() - ox, yi.float() - oy], -1)
     return coords, score
 
@@ -139,8 +129,23 @@ class Portable(TopDown):
         if a.stream and ctx.device.type != "cuda":
             msg = "ViTPose stream=True requires CUDA for weight transfers"
             raise OptionsError(msg)
-        net = ViTPose(a)
-        net.load_state_dict(convert(ctx.state_dict(strip=""), a))
+        assign = (
+            ctx.device.type == "cuda"
+            and not a.stream
+            and ctx.variant.ref in _MAPPED_CHECKPOINTS
+            and ctx.user_weights is None
+            and ctx.user_state is None
+        )
+        with torch.device("meta") if assign else nullcontext():
+            net = ViTPose(a)
+        # Resident (assign): each tensor goes to the device in the inference dtype before packing (no host copy).
+        put = (lambda t: t.to(ctx.device, ctx.torch_dtype)) if assign else None
+        sd = convert(ctx.state_dict(strip=""), a, put)
+        if assign:
+            load_strict(net, sd, f"{ctx.variant.ref} checkpoint", assign=True, dtype=ctx.torch_dtype)
+        else:
+            net.load_state_dict(sd)
+        del sd
         if a.stream:
             net.eval().to(ctx.torch_dtype)
             if ctx.mode == "kernels":
@@ -330,9 +335,22 @@ class MetalKernels(Portable):
         return {"keypoints": kp, "keypoint_scores": score, "scores": score.mean(1)}
 
 
+def _skeleton(a: Arch) -> ViTPose:
+    """The network of `a` without weights."""
+    return ViTPose(a)
+
+
+def _network(ctx: Context) -> ViTPose:
+    """The network with the checkpoint (HF keys converted, BatchNorm folded): float32, CPU."""
+    net = ViTPose(ctx.params)
+    net.load_state_dict(convert(ctx.state_dict(strip=""), ctx.params))
+    return net.eval()
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": mlx_wrap.port(Portable),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}

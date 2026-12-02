@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+import gc
 import os
 import subprocess
 import sys
 import textwrap
+import weakref
 
 import numpy as np
 import pytest
 import torch
 
+from fastforks._core.upload import retain_for_cuda_graph
 from fastforks.shared.cuda_graphs import GraphCache, graph_request
 
-pytestmark = pytest.mark.gpu
+pytestmark = [pytest.mark.gpu, pytest.mark.usefixtures("graph_lifecycle")]
 
 # A forward that fails during capture after allocating (intermediates, cuBLAS workspace), and graphs that are evicted
 # and released: under cudaMallocAsync, a captured allocation freed after a failed capture aborted the process.
@@ -22,16 +25,17 @@ _ASYNC_SCRIPT = textwrap.dedent(
     import warnings
 
     import torch
-    from fastforks.shared.cuda_graphs import GraphCache
+    from fastforks.shared.cuda_graphs import GraphCache, _GRAPH_ADMISSION
 
+    _GRAPH_ADMISSION.set(True)
     assert torch.cuda.memory.get_allocator_backend() == "cudaMallocAsync"
     w = torch.randn(256, 256, device="cuda")
 
     def failing(x):
         y = torch.relu(x @ w)
-        d = torch.empty(2, device=x.device)
-        d[0] = 1.5  # a CPU scalar copy: rejected during capture (RIFE's warp did this)
-        return y * d[0]
+        if torch.cuda.is_current_stream_capturing():
+            raise RuntimeError("synthetic failure after allocating during capture")
+        return y * 1.5
 
     def fine(x):
         return torch.relu(x @ w) + 1
@@ -76,7 +80,91 @@ def test_failed_capture_under_cuda_malloc_async_does_not_abort():
     assert "survived" in p.stdout
 
 
-def test_failed_capture_is_logged(caplog: pytest.LogCaptureFixture):
+def test_async_graph_pool_returns_unused_memory():
+    """Releasing a graph, including on a larger input, returns its separate CUDA driver pool."""
+    script = textwrap.dedent(
+        """
+        import contextvars
+        import ctypes
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        import torch
+        from fastforks._core.kernels import _libcuda
+        from fastforks.shared import cuda_graphs
+
+        cuda_graphs._GRAPH_ADMISSION.set(True)
+        assert torch.cuda.get_allocator_backend() == "cudaMallocAsync"
+        device = torch.cuda.current_device()
+
+        def graph_reserved():
+            torch.cuda.synchronize()
+            value = ctypes.c_uint64()
+            reserved_mem_current = 2  # CU_GRAPH_MEM_ATTR_RESERVED_MEM_CURRENT
+            assert _libcuda().cuDeviceGetGraphMemAttribute(device, reserved_mem_current, ctypes.byref(value)) == 0
+            return value.value
+
+        def forward(x):
+            result = x.repeat(32 * 1024, 1).sum(0)
+            if fail and torch.cuda.is_current_stream_capturing():
+                raise RuntimeError("replacement graph failed")
+            return result
+
+        small = torch.ones(1024, device="cuda")
+        large = torch.ones(4096, device="cuda")
+        baseline = graph_reserved()
+        for action in ("release", "grow", "failed replacement"):
+            fail = False
+            cache = cuda_graphs.GraphCache(forward, graphs=1, stale=1)
+            assert cache.run("small", small) is None
+            result = cache.run("small", small)
+            assert result is not None
+            assert graph_reserved() > baseline
+            if action == "grow":
+                assert cache.run("large", large) is None
+            elif action == "release":
+                cache.release()
+            else:
+                fail = True
+                assert cache.run("alternate", small) is None
+                assert cache.run("alternate", small) is None
+            assert not cache.graphs
+            assert graph_reserved() == baseline
+            torch.testing.assert_close(result, small * (32 * 1024))
+
+        # Pause the capture request just after the cache unlocks, while release runs in another thread.
+        fail = False
+        ready, resume = Event(), Event()
+        empty_cache = cuda_graphs.empty_graph_cache
+
+        def wait_after_replay(device, *, released):
+            if not released:
+                ready.set()
+                assert resume.wait(timeout=10)
+            empty_cache(device, released=released)
+
+        cache = cuda_graphs.GraphCache(forward)
+        assert cache.run("small", small) is None
+        cuda_graphs.empty_graph_cache = wait_after_replay
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            future = worker.submit(contextvars.copy_context().run, cache.run, "small", small)
+            try:
+                assert ready.wait(timeout=10)
+                assert graph_reserved() > baseline
+                cache.release()
+                assert graph_reserved() == baseline
+            finally:
+                resume.set()
+            torch.testing.assert_close(future.result(timeout=10), small * (32 * 1024))
+        """
+    )
+    env = {**os.environ, "PYTORCH_CUDA_ALLOC_CONF": "backend:cudaMallocAsync"}
+    p = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True, timeout=60, check=False)
+    assert p.returncode == 0, p.stderr[-4000:]
+
+
+@pytest.mark.parametrize("abandoned_graph", [False, True], ids=["ordinary", "abandoned-graph"])
+def test_failed_capture_is_logged(caplog: pytest.LogCaptureFixture, *, abandoned_graph: bool):
     def forward(x: torch.Tensor) -> torch.Tensor:
         y = x * 2  # the graph is not empty (an empty one warns, an error under pytest's filters)
         if torch.cuda.is_current_stream_capturing():
@@ -86,17 +174,69 @@ def test_failed_capture_is_logged(caplog: pytest.LogCaptureFixture):
 
     cache = GraphCache(forward)
     x = torch.ones(4, device="cuda")
-    with caplog.at_level("WARNING", logger="fastforks"):
-        cache.run("k", x)
-        cache.run("k", x)
-    assert "CUDA graph capture failed" in caplog.text
-    assert "unsupported op during capture" in caplog.text
+    if abandoned_graph and torch.cuda.get_allocator_backend() != "native":
+        pytest.skip("deferred graph collection requires the native CUDA allocator")
+    automatic_gc = gc.isenabled()
+    old_graph = None
+    if abandoned_graph:
+        gc.disable()
+    try:
+        if abandoned_graph:
+            stale = GraphCache(torch.square)
+            assert stale.run("old", x) is None
+            assert stale.run("old", x) is not None
+            old_graph = weakref.ref(stale.graphs["old"][0])
+            cycle: list[object] = [stale]
+            cycle.append(cycle)
+            del cycle, stale
+            assert old_graph() is not None
+        with caplog.at_level("WARNING", logger="fastforks"):
+            cache.run("k", x)
+            cache.run("k", x)
+        assert "CUDA graph capture failed" in caplog.text
+        assert "unsupported op during capture" in caplog.text
+        if old_graph is not None:
+            assert old_graph() is None
+            healthy = GraphCache(torch.square)
+            assert healthy.run("new", x) is None
+            assert torch.equal(healthy.run("new", x), x.square())
+            healthy.release()
+    finally:
+        if abandoned_graph and automatic_gc:
+            gc.enable()
 
 
 @pytest.fixture(autouse=True)
 def _cuda():
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
+
+
+def test_graph_keeps_an_evicted_lookup_table_until_release():
+    lookup = [torch.full((4,), 2.0, device="cuda")]
+    reference = weakref.ref(lookup[0])
+
+    def forward(x: torch.Tensor) -> torch.Tensor:
+        table = lookup[0]
+        retain_for_cuda_graph(table)
+        return x + table
+
+    cache = GraphCache(forward)
+    x = torch.ones(4, device="cuda")
+    expected = torch.full_like(x, 3)
+    assert cache.run("key", x) is None
+    held = cache.run("key", x)
+    assert torch.equal(held, expected)
+    lookup.clear()
+    assert reference() is not None
+
+    with torch.cuda.stream(torch.cuda.Stream()):
+        actual = cache.run("key", x)
+    cache.release()
+
+    assert reference() is None
+    assert torch.equal(actual, expected)
+    assert torch.equal(held, expected)
 
 
 def test_structured_outputs_replay_fresh_copies():
@@ -153,7 +293,7 @@ def test_capture_failure_falls_back_to_eager():
     assert torch.equal(forward(x), x * 2)  # the device is usable after the failed capture
 
 
-_PAGE = 20 * 2**20  # the allocator's large-pool page (expandable segments) / small-buffer segment size
+_PAGE = 20 * 2**20  # the native allocator's large-pool page (expandable segments) / small-buffer segment size
 
 
 @pytest.mark.parametrize(
@@ -166,11 +306,13 @@ _PAGE = 20 * 2**20  # the allocator's large-pool page (expandable segments) / sm
     ids=["small", "large", "matmul"],
 )
 def test_graph_pool_adds_only_the_intermediates(forward):
-    """Steady reserved memory of the replays <= eager reserved + the graph's intermediates in pages.
+    """Native reserved memory of the replays <= eager reserved + the graph's intermediates in pages.
 
     A graph's private pool keeps its intermediates reserved (one page at least); anything above that is the eager or
     warm-up blocks kept next to it (igev++ once reserved twice its eager memory).
     """
+    if torch.cuda.get_allocator_backend() != "native":
+        pytest.skip("the 20 MiB reservation bound applies to the native CUDA allocator")
     x = torch.rand(2048, 1024, device="cuda")
     torch.cuda.synchronize()
     torch.cuda.empty_cache()

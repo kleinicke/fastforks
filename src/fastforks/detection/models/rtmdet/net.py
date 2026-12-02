@@ -18,31 +18,18 @@ The reference network takes BGR; `convert` flips the first conv, so this one tak
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 from fastforks.shared.cspnext import STAGES, ConvAct, CSPLayer, CSPNeXt, conv3, fold_bn
 
+from .params import STRIDES, Arch
+
 # Shared backbone blocks preserve the upstream module names and pyramid ordering.
 
 STAGE_WIDTHS = tuple(s[1] for s in STAGES[1:])  # the stride 8 / 16 / 32 backbone maps at widen 1.0
-STRIDES = (8, 16, 32)  # fixed: architecture (the three head levels)
 STACKED = 2  # fixed: architecture (head `stacked_convs`)
-
-
-@dataclass(frozen=True)
-class Arch:
-    """Card `[params]` + variant `params`."""
-
-    deepen: float  # CSPNeXt depth factor (blocks per stage)
-    widen: float  # width factor (channels of backbone, neck and head)
-    neck_blocks: int  # blocks per neck `CSPLayer`
-    num_classes: int  # class logits per cell
-    exp_on_reg: bool  # distances are exp(output) (M / L / X) rather than the output
-    depthwise: bool  # depthwise-separable 3 x 3 convs (nano)
 
 
 def widths(a: Arch) -> tuple[int, int, int]:

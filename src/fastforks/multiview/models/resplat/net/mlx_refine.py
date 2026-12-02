@@ -1,8 +1,10 @@
 # ruff: noqa: PLR0913, PLR0917, PLR2004 - upstream argument lists and fixed sizes
-"""ReSplat's refinement (`Net.refine`, upstream `forward_update`) on Apple MLX: `mx` operations and three Metal kernels.
+"""ReSplat's point transformer and refinement (`Net.refine`, upstream `forward_update`) on Apple MLX: `mx` operations
+and three Metal kernels, built from the state dict (no torch).
 
-The encoder runs as an exported graph (`mlx_wrap.port`); the render-and-compare loop has data-dependent shapes (the
-rasteriser's tile lists, the kNN of moving points), so it is written here by hand and runs eagerly on the GPU:
+The render-and-compare loop has data-dependent shapes (the rasteriser's tile lists, the kNN of moving points), so it
+is written by hand and runs eagerly on the GPU; `mlx_net.py` uses the same kNN, the multi-view attention and the point
+transformer for the initial Gaussians:
 
 - `render`: `render.py` (gsplat's antialiased rasterisation) as a projection kernel (covariance from scale and
   rotation, EWA projection, opacity compensation, tile rectangle, SH colour; one thread per Gaussian and view), an
@@ -12,8 +14,8 @@ rasteriser's tile lists, the kNN of moving points), so it is written here by han
 - `knn`: exact k nearest neighbours by brute force over z-ordered tiles of 64 points, skipping a tile whose bounding
   box is farther than the current k-th distance (the query's own tile is searched first).
 - `knn_attention`: the point transformer's attention over those neighbours, fused (no `[N, K, C]` gathers).
-- the ResNet-18 features, the multi-view low-resolution attention (`mx.fast.scaled_dot_product_attention`), the point
-  transformer and the update head in `mx`; per-point layers run in row chunks with an evaluation per chunk.
+- the ResNet-18 features, the multi-view low-resolution attention (`mlx_core.attention`), the point transformer and
+  the update head in `mx`; per-point layers run in row chunks with an evaluation per chunk.
 
 Precision: the renderer, the Gaussian state and the updates are float32; the networks run in the run dtype `dt`
 (float32, or float16 with float32 LayerNorm / softmax statistics), as the PyTorch half path does under autocast.
@@ -22,20 +24,22 @@ Precision: the renderer, the Gaussian state and the updates are float32; the net
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Any
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
+from typing import TYPE_CHECKING
 
 import numpy as np
-import torch
 
-from fastforks._core.mlx import metal_kernel, mx, to_mx
-from fastforks.multiview._runner import invert
+from fastforks._core import mlx as mlx_core
+from fastforks._core.mlx import metal_kernel, mx
+from fastforks.shared import mlx_flow as mf
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from torch import nn
+    from collections.abc import Callable, Mapping
+    from typing import Any
 
 F32 = mx.float32
+IMAGENET_MEAN = np.array((0.485, 0.456, 0.406), np.float32)
+IMAGENET_STD = np.array((0.229, 0.224, 0.225), np.float32)
 SH = 16  # fixed: SH degree 3
 STATE = 3 + 3 + 4 + 1 + 3 * SH  # fixed: means, scales, rotation, opacity logit, SH
 STATE_CHANNELS = 512  # fixed
@@ -386,16 +390,16 @@ def render(
     return image[:, :h, :w]
 
 
-def cameras(c2w: torch.Tensor, k_norm: torch.Tensor, h: int, w: int, near: float, far: float) -> dict[str, mx.array]:
+def cameras(c2w: np.ndarray, k_norm: np.ndarray, h: int, w: int, near: float, far: float) -> dict[str, mx.array]:
     """The renderer's per-view camera arrays: source rotations, world-to-camera, pixel intrinsics, centres, depth bounds."""
-    c2w = c2w.float()
-    w2c = invert(c2w)
-    k = k_norm.float() * torch.tensor((w, h, 1.0))[:, None]
+    c2w = c2w.astype(np.float32)
+    w2c = np.linalg.inv(c2w.astype(np.float64)).astype(np.float32)
+    k = k_norm.astype(np.float32) * np.array((w, h, 1.0), np.float32)[:, None]
     return {
-        "src_r": to_mx(c2w[:, :3, :3].reshape(-1, 9)),
-        "w2c": to_mx(w2c[:, :3, :4].reshape(-1, 12)),
-        "kin": to_mx(torch.stack((k[:, 0, 0], k[:, 1, 1], k[:, 0, 2], k[:, 1, 2]), -1)),
-        "cam": to_mx(c2w[:, :3, 3].contiguous()),
+        "src_r": mx.array(c2w[:, :3, :3].reshape(-1, 9)),
+        "w2c": mx.array(w2c[:, :3, :4].reshape(-1, 12)),
+        "kin": mx.array(np.stack((k[:, 0, 0], k[:, 1, 1], k[:, 0, 2], k[:, 1, 2]), -1)),
+        "cam": mx.array(np.ascontiguousarray(c2w[:, :3, 3])),
         "nf": mx.array([near, far], F32),
     }
 
@@ -501,9 +505,11 @@ def _maxpool(x: mx.array) -> mx.array:
     return out
 
 
-def _linear(m: nn.Module, dt: mx.Dtype) -> tuple[mx.array, mx.array | None]:
-    w = to_mx(m.weight.detach().float().T.contiguous()).astype(dt)
-    b = None if m.bias is None else to_mx(m.bias.detach().float()).astype(dt)
+def _linear(sd: Mapping[str, Any], name: str, dt: mx.Dtype) -> tuple[mx.array, mx.array | None]:
+    """The `Linear` `name` as (`[in, out]` weight, bias or None) in `dt`."""
+    o, i = (int(n) for n in sd[f"{name}.weight"].shape)
+    w = mf.put((i, o), dt, lambda: mf.np64(sd[f"{name}.weight"]).T)
+    b = mf.put((o,), dt, lambda: mf.np64(sd[f"{name}.bias"])) if f"{name}.bias" in sd else None
     return w, b
 
 
@@ -512,79 +518,81 @@ def _apply(lin: tuple[mx.array, mx.array | None], x: mx.array) -> mx.array:
     return x @ w if b is None else mx.addmm(b, x, w)
 
 
-def _norm(m: nn.Module) -> tuple[mx.array, mx.array, float]:
-    return to_mx(m.weight.detach().float()), to_mx(m.bias.detach().float()), float(m.eps)
+def _norm(sd: Mapping[str, Any], name: str) -> tuple[mx.array, mx.array, float]:
+    """The `LayerNorm` `name`: float32 weight and bias, epsilon (1e-5, the default of every norm of the network)."""
+    c = int(sd[f"{name}.weight"].shape[0])
+    w = mf.put((c,), F32, lambda: mf.np64(sd[f"{name}.weight"]))
+    b = mf.put((c,), F32, lambda: mf.np64(sd[f"{name}.bias"]))
+    return w, b, 1e-5
 
 
 def _ln(norm: tuple[mx.array, mx.array, float], x: mx.array) -> mx.array:
     """LayerNorm with float32 statistics and affine, cast back to `x`'s dtype."""
     w, b, eps = norm
-    return mx.fast.layer_norm(x.astype(F32), w, b, eps).astype(x.dtype)
+    return auto_layer_norm(x.astype(F32), w, b, eps).astype(x.dtype)
 
 
-def _conv(m: nn.Module, dt: mx.Dtype, bn: nn.Module | None = None) -> tuple[mx.array, mx.array | None]:
-    """A conv's OHWI weight and bias, with the BatchNorm after it folded in."""
-    w = m.weight.detach().float()
-    b = None if m.bias is None else m.bias.detach().float()
-    if bn is not None:
-        s = bn.weight.detach().float() / (bn.running_var.detach().float() + bn.eps).sqrt()
-        w = w * s[:, None, None, None]
-        b = bn.bias.detach().float() - bn.running_mean.detach().float() * s + (0 if b is None else b * s)
-    w_mx = to_mx(w.permute(0, 2, 3, 1).contiguous()).astype(dt)
-    return w_mx, None if b is None else to_mx(b).astype(dt)
+def _folded_bn(sd: Mapping[str, Any], name: str, dt: mx.Dtype) -> tuple[mx.array, mx.array]:
+    """An eval `BatchNorm2d` as a per-channel (scale, shift) in `dt`."""
+    c = int(sd[f"{name}.weight"].shape[0])
 
+    def scale() -> np.ndarray:
+        return mf.np64(sd[f"{name}.weight"]) / np.sqrt(mf.np64(sd[f"{name}.running_var"]) + 1e-5)
 
-def _run_conv(c: tuple[mx.array, mx.array | None], x: mx.array, stride: int = 1) -> mx.array:
-    w, b = c
-    y = mx.conv2d(x, w, stride=stride, padding=w.shape[1] // 2)
-    return y if b is None else y + b
+    s = mf.put((c,), dt, scale)
+    b = mf.put((c,), dt, lambda: mf.np64(sd[f"{name}.bias"]) - mf.np64(sd[f"{name}.running_mean"]) * scale())
+    return s, b
 
 
 class _ResNet:
     """`ResNetFeatureWarpper`: conv1 (output 0), bn1 + relu + maxpool, layer1 (output 1), layer2 (output 2)."""
 
-    def __init__(self, m: Any, dt: mx.Dtype) -> None:
-        self.conv1 = _conv(m.conv1, dt)
-        s = m.bn1.weight.detach().float() / (m.bn1.running_var.detach().float() + m.bn1.eps).sqrt()
-        self.bn1 = (to_mx(s).astype(dt), to_mx(m.bn1.bias.detach().float() - m.bn1.running_mean.float() * s).astype(dt))
-        self.layers = [
-            [
-                (
-                    _conv(blk.conv1, dt, blk.bn1),
-                    _conv(blk.conv2, dt, blk.bn2),
-                    None if blk.downsample is None else _conv(blk.downsample[0], dt, blk.downsample[1]),
-                    blk.conv1.stride[0],
+    def __init__(self, sd: Mapping[str, Any], p: str, dt: mx.Dtype) -> None:
+        self.conv1 = mf.conv(sd, f"{p}.conv1", dt, stride=2)
+        self.bn1 = _folded_bn(sd, f"{p}.bn1", dt)
+        self.layers = []
+        for name, first in (("layer1", 1), ("layer2", 2)):
+            blocks = []
+            for i in range(2):
+                q, s = f"{p}.{name}.{i}", first if i == 0 else 1
+                down = None
+                if f"{q}.downsample.0.weight" in sd:
+                    down = mf.conv(sd, f"{q}.downsample.0", dt, stride=s, padding=0, bn=f"{q}.downsample.1")
+                blocks.append(
+                    (
+                        mf.conv(sd, f"{q}.conv1", dt, stride=s, bn=f"{q}.bn1"),
+                        mf.conv(sd, f"{q}.conv2", dt, bn=f"{q}.bn2"),
+                        down,
+                    )
                 )
-                for blk in layer
-            ]
-            for layer in (m.layer1, m.layer2)
-        ]
+            self.layers.append(blocks)
 
     def __call__(self, x: mx.array) -> list[mx.array]:
-        out = [_run_conv(self.conv1, x, 2)]
+        out = [self.conv1(x)]
         x = _maxpool(mx.maximum(out[0] * self.bn1[0] + self.bn1[1], 0))
         for layer in self.layers:
-            for c1, c2, down, stride in layer:
-                idn = x if down is None else _run_conv(down, x, stride)
-                y = mx.maximum(_run_conv(c1, x, stride), 0)
-                x = mx.maximum(_run_conv(c2, y) + idn, 0)
+            for c1, c2, down in layer:
+                idn = x if down is None else down(x)
+                y = mx.maximum(c1(x), 0)
+                x = mx.maximum(c2(y) + idn, 0)
             out.append(x)
         return out
 
 
-class _LowresAttn:
-    """`MultViewLowresAttn(256, down_factor=4)`: pixel-unshuffled tokens through one DINOv2 block, back, conv."""
+class LowresAttn:
+    """`MultViewLowresAttn(c, down_factor=4)`: pixel-unshuffled tokens through one DINOv2 block, back, conv."""
 
-    def __init__(self, m: nn.Module, dt: mx.Dtype) -> None:
-        self.r = m.down_factor
-        self.proj1, self.norm1 = _linear(m.proj1, dt), _norm(m.norm1)
-        self.proj2, self.norm2 = _linear(m.proj2, dt), _norm(m.norm2)
-        self.conv = _conv(m.conv, dt)
-        blk = m.attn
-        self.heads = blk.attn.num_heads
-        self.bn1, self.bn2 = _norm(blk.norm1), _norm(blk.norm2)
-        self.qkv, self.proj = _linear(blk.attn.qkv, dt), _linear(blk.attn.proj, dt)
-        self.fc1, self.fc2 = _linear(blk.mlp.fc1, dt), _linear(blk.mlp.fc2, dt)
+    def __init__(self, sd: Mapping[str, Any], p: str, dt: mx.Dtype, down: int = 4) -> None:
+        self.r = down
+        c = int(sd[f"{p}.norm1.weight"].shape[0])
+        self.heads = 2 if c % 32 and not c % 16 else 4  # `MultViewLowresAttn`'s rule
+        self.proj1, self.norm1 = _linear(sd, f"{p}.proj1", dt), _norm(sd, f"{p}.norm1")
+        self.proj2, self.norm2 = _linear(sd, f"{p}.proj2", dt), _norm(sd, f"{p}.norm2")
+        self.conv = mf.conv(sd, f"{p}.conv", dt)
+        a = f"{p}.attn"
+        self.bn1, self.bn2 = _norm(sd, f"{a}.norm1"), _norm(sd, f"{a}.norm2")
+        self.qkv, self.proj = _linear(sd, f"{a}.attn.qkv", dt), _linear(sd, f"{a}.attn.proj", dt)
+        self.fc1, self.fc2 = _linear(sd, f"{a}.mlp.fc1", dt), _linear(sd, f"{a}.mlp.fc2", dt)
 
     def __call__(self, x: mx.array, v: int, h: int, w: int) -> mx.array:
         """`x` `[v h w, C]` -> same."""
@@ -594,11 +602,11 @@ class _LowresAttn:
         n = t.shape[0]
         qkv = _apply(self.qkv, _ln(self.bn1, t)).reshape(1, n, 3, self.heads, -1).transpose(2, 0, 3, 1, 4)
         hd = qkv.shape[-1]
-        o = mx.fast.scaled_dot_product_attention(qkv[0], qkv[1], qkv[2], scale=hd**-0.5)
+        o = mlx_core.attention(qkv[0], qkv[1], qkv[2], scale=hd**-0.5)
         t = t + _apply(self.proj, o.transpose(0, 2, 1, 3).reshape(n, -1))
         t = t + _apply(self.fc2, _gelu(_apply(self.fc1, _ln(self.bn2, t))))
         t = _ln(self.norm2, _apply(self.proj2, t))
-        y = _run_conv(self.conv, _shuffle(t.reshape(v, h // r, w // r, -1), r))
+        y = self.conv(_shuffle(t.reshape(v, h // r, w // r, -1), r))
         return y.reshape(-1, c) + x
 
 
@@ -617,15 +625,18 @@ def _rows(fn: Callable[..., mx.array], *xs: mx.array) -> mx.array:
     return mx.concatenate(parts)
 
 
-class _PointTransformer:
-    """`PlainPointTransformer(512, 8, 4 blocks, attn_proj_channels=64)` on fixed kNN indices."""
+class PointTransformer:
+    """`PlainPointTransformer(c, k, blocks, attn_proj_channels=64)` on fixed kNN indices, optionally with `mv_blocks`."""
 
-    def __init__(self, m: Any, dt: mx.Dtype) -> None:
-        self.k = m.knn_samples
+    def __init__(self, sd: Mapping[str, Any], p: str, dt: mx.Dtype, k: int, *, mv: str | None = None) -> None:
+        """`p`: the key prefix of `blocks` (`mv`: that of the multi-view blocks run after each block)."""
+        self.k = k
+        n = 1 + max(int(key.removeprefix(f"{p}.blocks.").split(".")[0]) for key in sd if key.startswith(f"{p}.blocks."))
         self.blocks = []
-        for b in m.blocks:
-            n1, qkv, proj = _norm(b.norm1), _linear(b.attn.qkv, dt), _linear(b.attn.proj, dt)
-            n2, fc1, fc2 = _norm(b.norm2), _linear(b.mlp.fc1, dt), _linear(b.mlp.fc2, dt)
+        for i in range(n):
+            b = f"{p}.blocks.{i}"
+            n1, qkv, proj = _norm(sd, f"{b}.norm1"), _linear(sd, f"{b}.attn.qkv", dt), _linear(sd, f"{b}.attn.proj", dt)
+            n2, fc1, fc2 = _norm(sd, f"{b}.norm2"), _linear(sd, f"{b}.mlp.fc1", dt), _linear(sd, f"{b}.mlp.fc2", dt)
 
             def head(xs: mx.array, n1=n1, qkv=qkv) -> mx.array:  # noqa: ANN001
                 return _apply(qkv, _ln(n1, xs))
@@ -636,34 +647,39 @@ class _PointTransformer:
 
             # compiled: the GELU and LayerNorms fuse (the MLP chunk ~30 % faster)
             self.blocks.append((mx.compile(head), mx.compile(tail)))
+        self.mv = None if mv is None else [LowresAttn(sd, f"{mv}.{i}", dt) for i in range(n)]
 
-    def __call__(self, p: mx.array, x: mx.array) -> mx.array:
+    def __call__(self, p: mx.array, x: mx.array, view: tuple[int, int, int] | None = None) -> mx.array:
+        """Points `[N, 3]`, tokens `[N, C]` (`view`: views, height, width of the token maps, for the multi-view blocks)."""
         nbr = knn(p, self.k)
-        for head, tail in self.blocks:
+        for i, (head, tail) in enumerate(self.blocks):
             q = _rows(head, x)
             a = knn_attention(q, nbr)
             del q
             x = _rows(tail, x, a)
+            if self.mv is not None and view is not None:
+                x = self.mv[i](x, *view)
+                mx.eval(x)
         return x
 
 
 class Refine:
-    """`Net.refine` on MLX (same call and result: PyTorch tensors in and out)."""
+    """`Net.refine` on MLX: the recurrent update of the Gaussians of `encode` (arrays in and out, no torch)."""
 
-    def __init__(self, net: nn.Module, dtype: str) -> None:  # noqa: D107
-        dt = mx.float16 if dtype == "float16" else F32
-        self.p, self.dt = net.p, dt
-        self.update_proj = _conv(net.update_proj, dt)
-        self.rgb_proj, self.rgb_norm = _linear(net.update_rgb_error_proj[0], dt), _norm(net.update_rgb_error_proj[1])
-        self.lin = _linear(net.update_module[0].linear, dt)
-        self.pt = _PointTransformer(net.update_module[1], dt)
-        self.head = [_linear(net.update_head[i], dt) for i in (0, 2, 4, 6)]
+    def __init__(self, sd: Mapping[str, Any], dt: mx.Dtype, *, latent: int, m: int, same_points: bool) -> None:
+        """Convert the `update_*` weights of `sd` (keys without the `encoder.` prefix)."""
+        self.dt, self.latent, self.m, self.same_points = dt, latent, m, same_points
+        self.update_proj = mf.conv(sd, "update_proj", dt)
+        self.rgb_proj = _linear(sd, "update_rgb_error_proj.0", dt)
+        self.rgb_norm = _norm(sd, "update_rgb_error_proj.1")
+        self.lin = _linear(sd, "update_module.0.linear", dt)
+        self.pt = PointTransformer(sd, "update_module.1", dt, 8)
+        self.head = [_linear(sd, f"update_head.{i}", dt) for i in (0, 2, 4, 6)]
         self._head_compiled = mx.compile(self._head)
-        self.resnet = _ResNet(net.update_feature, dt)
-        attns: Any = net.update_error_attn
-        self.attn = [_LowresAttn(b, dt) for b in attns]
-        self.mean = to_mx(net.mean.float().reshape(3))
-        self.std = to_mx(net.std.float().reshape(3))
+        self.resnet = _ResNet(sd, "update_feature", dt)
+        self.attn = [LowresAttn(sd, "update_error_attn.0", dt)]
+        self.mean = mx.array(IMAGENET_MEAN)
+        self.std = mx.array(IMAGENET_STD)
 
     def _features(self, x: mx.array, size: tuple[int, int]) -> mx.array:
         feats = self.resnet(((x - self.mean) / self.std).astype(self.dt))
@@ -674,18 +690,29 @@ class Refine:
             s = _gelu(_apply(lin, s))
         return _apply(self.head[-1], s).astype(F32)
 
-    def __call__(
-        self, g: dict[str, torch.Tensor], images: torch.Tensor, k: torch.Tensor, c2w: torch.Tensor, near: float,
-        far: float, steps: int,
-    ) -> dict[str, torch.Tensor]:  # fmt: skip
-        """Upstream `forward_update`: `steps` recurrent updates of the Gaussians of `encode`."""
-        p, (v, _, h, w), dt = self.p, images.shape, self.dt
-        m = p.gaussians_per_point
+    def __call__(  # noqa: PLR0913 - the recurrent update's inputs
+        self,
+        g: dict[str, mx.array],
+        images: mx.array,
+        k: np.ndarray,
+        c2w: np.ndarray,
+        near: float,
+        far: float,
+        steps: int,
+    ) -> dict[str, mx.array]:
+        """Upstream `forward_update`: `steps` recurrent updates of the Gaussians of `encode`.
+
+        `g`: `condition` `[V, hl, wl, C]` (NHWC), `means` / `scales` / `rotations` / `opacities` / `harmonics`
+        (`[V, n, ...]`, float32); `images` `[V, h, w, 3]` float32 in `[0, 1]`; `k` normalised intrinsics, `c2w`
+        camera-to-world (numpy). Returns the five Gaussian arrays.
+        """
+        dt, m = self.dt, self.m
+        v, h, w, _ = images.shape
         r = round(m**0.5)
-        if m > 1 and not p.same_points:
+        if m > 1 and not self.same_points:
             msg = "ReSplat MLX refine: only one state per Gaussian (refine_same_num_points)"
             raise NotImplementedError(msg)
-        state = _run_conv(self.update_proj, to_mx(g["condition"].float().permute(0, 2, 3, 1)).astype(dt))
+        state = self.update_proj(g["condition"].astype(dt))
         if m in (4, 16):
             hl, wl = state.shape[1:3]
             state = _resize(state, (hl * r, wl * r))
@@ -693,12 +720,12 @@ class Refine:
         state = state.reshape(-1, STATE_CHANNELS)
         mx.eval(state)
         cams = cameras(c2w, k, h, w, near, far)
-        imgs = to_mx(images.float().permute(0, 2, 3, 1))
-        means, scales, rot = (to_mx(g[n].float()) for n in ("means", "scales", "rotations"))
-        o = mx.clip(to_mx(g["opacities"].float()), 1e-6, 1 - 1e-6)
+        imgs = images.astype(F32)
+        means, scales, rot = g["means"], g["scales"], g["rotations"]
+        alpha = g["opacities"]
+        o = mx.clip(alpha, 1e-6, 1 - 1e-6)
         opac = mx.log(o / (1 - o))[..., None]
-        sh = to_mx(g["harmonics"].float()).reshape(v, -1, 3 * SH)
-        alpha = to_mx(g["opacities"].float())
+        sh = g["harmonics"].reshape(v, -1, 3 * SH)
         target = None
         for _ in range(steps):
             rendered = render(means, scales, rot, alpha, sh, cams, h, w)
@@ -712,7 +739,7 @@ class Refine:
             err = (f - target).reshape(-1, f.shape[-1])
             rgb = rendered - imgs
             if m != 4:
-                rgb = _unshuffle(rgb, p.latent)
+                rgb = _unshuffle(rgb, self.latent)
             err = err + _ln(self.rgb_norm, _apply(self.rgb_proj, rgb.reshape(err.shape[0], -1).astype(dt)))
             mx.eval(err)
             del f, rgb, rendered
@@ -735,29 +762,10 @@ class Refine:
             alpha = mx.sigmoid(opac[..., 0])
             mx.eval(means, scales, rot, opac, sh, alpha)
             del delta
-        to_t = _to_torch
         return {
-            "means": to_t(means),
-            "scales": to_t(scales),
-            "rotations": to_t(rot),
-            "opacities": to_t(alpha),
-            "harmonics": to_t(sh).view(v, -1, 3, SH),
+            "means": means,
+            "scales": scales,
+            "rotations": rot,
+            "opacities": alpha,
+            "harmonics": sh.reshape(v, -1, 3, SH),
         }
-
-
-def _to_torch(a: mx.array) -> torch.Tensor:
-    a = a.astype(F32)
-    mx.eval(a)
-    return torch.from_numpy(np.array(a))
-
-
-def _register() -> None:
-    """The encoder's exported `fastforks::resplat_knn` (`point_transformer.knn_op`) lowers to `knn`."""
-    from fastforks.shared.mlx_graph import OPS  # noqa: PLC0415 - the MLX graph translator
-
-    from . import point_transformer  # noqa: F401, PLC0415 - registers the op
-
-    OPS[torch.ops.fastforks.resplat_knn.default] = knn
-
-
-_register()

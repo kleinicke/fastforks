@@ -15,7 +15,6 @@ upstream order: the eye, then the mouth corner, on the image's left first (the p
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import torch
@@ -27,27 +26,13 @@ from fastforks.pose._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
-from .net import ANCHORS, HEAD, Arch, RetinaFace, convert
+from .net import HEAD, RetinaFace, convert
+from .params import ANCHORS, LANDMARKS, MEAN_BGR, MIN_SIZES, STEPS, VARIANCE, Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from fastforks.pose._runner import Context
-
-MEAN_BGR = (104.0, 117.0, 123.0)  # fixed: reference input mean (BGR)
-STEPS = (8, 16, 32)  # fixed: reference feature strides
-MIN_SIZES = ((16, 32), (64, 128), (256, 512))  # fixed: reference anchor sides per level
-VARIANCE = (0.1, 0.2)  # fixed: reference box coding variances (centre, size)
-LANDMARKS = 5  # fixed: reference landmarks per face
-
-
-@dataclass(frozen=True)
-class Params(Arch):
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    nms_iou: float  # NMS IoU threshold
-    score_threshold: float  # option: minimum face probability
-    cuda_graphs: bool  # option: kernels replays the network from CUDA graphs for small repeated shapes
 
 
 def anchors(h: int, w: int, device: torch.device) -> torch.Tensor:
@@ -250,5 +235,6 @@ class _OneImage(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_OneImage),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OneImage)}

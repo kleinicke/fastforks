@@ -22,15 +22,15 @@ SAMURAI (option `samurai`; Yang et al. 2024, Apache-2.0, `sam2_base.py` with `sa
 Kalman filter per object on the box of its mask (`fastforks.shared.box_kalman`, in encoder-input pixels) picks the
 multimask output once the track is stable (15 frames with a predicted IoU above 0.3: score `w * box IoU + (1 - w) *
 predicted IoU`, `w` the variant's `kf_score_weight`), and the memory bank keeps the last 6 frames whose predicted IoU
-is above 0.5 with the object present (plus always the previous frame) instead of the last 6 frames; the heads keep
-a mask down to an object score of -1 (SAM 2: 0). Upstream tracks
+is above 0.5, whose object is present and whose Kalman IoU is positive if scored (plus always the previous frame).
+The heads keep a mask down to an object score of -1 (SAM 2: 0). Upstream tracks
 one object; here every object has its own filter and memory, objects with the same memory frames share one batch.
 """
 
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 import numpy as np
 import torch
@@ -51,6 +51,8 @@ if TYPE_CHECKING:
 
     from .net.mask_decoder import MaskDecoder
     from .net.prompt_encoder import PromptEncoder
+
+_T = TypeVar("_T")
 
 DIM = 256  # fixed: SAM 2's hidden width (all released checkpoints)
 MEM_DIM = 64  # fixed: memory feature width
@@ -180,7 +182,7 @@ def resize_frame(frame: torch.Tensor, size: int) -> torch.Tensor:
     return x.round().clamp(0, 255) / 255
 
 
-def prefetch(load: Callable[[int], torch.Tensor], n: int) -> Iterator[torch.Tensor]:
+def prefetch(load: Callable[[int], _T], n: int) -> Iterator[_T]:
     """`load(0) ... load(n - 1)`, each loaded in a worker thread while the caller works on the previous one.
 
     Frame decoding (PIL releases the GIL) overlaps the GPU work of the previous frame, as upstream
@@ -323,6 +325,10 @@ class Tracker:
         obj = MEM_SCALE * lam + MEM_BIAS
         return low, lam * ptr + (1 - lam) * self.m.no_obj_ptr, obj
 
+    def fill(self, low: torch.Tensor) -> torch.Tensor:
+        """`fill_holes` of the low-resolution logits `[P, 1, h, w]`."""
+        return fill_holes(low)
+
     def encode(self, raw: torch.Tensor, high: torch.Tensor, obj: torch.Tensor, *, binarize: bool) -> torch.Tensor:
         """Upstream `_encode_new_memory`: bfloat16 memory features `[P, 64, t, t]`."""
         m = (high > 0).float() if binarize else high.sigmoid()
@@ -330,6 +336,37 @@ class Tracker:
         feats = self.m.memory_encoder(raw.to(self.dtype), m.to(self.dtype), skip_mask_sigmoid=True)["vision_features"]
         absent = (obj <= 0).to(feats.dtype)[..., None, None]
         return (feats + absent * self.m.no_obj_embed_spatial.to(feats.dtype)[..., None, None]).to(torch.bfloat16)
+
+    @staticmethod
+    def plan(t: int, n_frames: int, memory: list[int] | None) -> tuple[list[tuple[int, int]], list[int], int]:
+        """What frame `t` reads: the memory `(frame, age)` slots, the object-pointer frames, the pointer window.
+
+        Slots: frame 0, then the others, oldest first; pointer frames: frame 0, then the most recent first.
+        """
+        if memory is None:
+            memory = list(range(max(1, t - NUM_MASKMEM + 1), t))
+            ages = [t - k for k in memory]
+        else:
+            ages = list(range(len(memory), 0, -1))
+        max_ptrs = min(n_frames, MAX_PTRS)
+        ptr_frames = [0, *(t - d for d in range(1, max_ptrs) if t - d >= 1)]
+        return [(0, NUM_MASKMEM), *zip(memory, ages, strict=True)], ptr_frames, max_ptrs
+
+    def pointers(
+        self,
+        bank: dict[int, tuple[torch.Tensor | None, torch.Tensor]],
+        ptr_frames: list[int],
+        t: int,
+        max_ptrs: int,
+        rows: torch.Tensor | slice,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """The object pointers as memory tokens `[n, P, 64]` (each pointer split in 4) and their positions `[n, 64]`."""
+        ptrs = torch.stack([bank[k][1][rows] for k in ptr_frames])  # [frames, P, 256]
+        split = ptrs.shape[-1] // MEM_DIM
+        rel = to_device([t - k for k in ptr_frames], ptrs.device)
+        pos = self.m.obj_ptr_tpos_proj(get_1d_sine_pe(rel / (max_ptrs - 1), dim=DIM))
+        ptrs = ptrs.reshape(len(ptr_frames), -1, split, MEM_DIM).permute(0, 2, 1, 3).flatten(0, 1)
+        return ptrs, pos.repeat_interleave(split, dim=0)
 
     def condition(  # noqa: PLR0913, PLR0917 - the memory frames and the objects that use them
         self,
@@ -349,18 +386,11 @@ class Tracker:
         dt = self.dtype
         tpos = self.m.maskmem_tpos_enc.to(dt)
         rows = slice(None) if objects is None else objects
-        if memory is None:
-            memory = list(range(max(1, t - NUM_MASKMEM + 1), t))
-            ages = [t - k for k in memory]
-        else:
-            ages = list(range(len(memory), 0, -1))
-        slots = [(0, NUM_MASKMEM), *zip(memory, ages, strict=True)]  # frame 0, then the others, oldest first
-        max_ptrs = min(n_frames, MAX_PTRS)
-        ptr_frames = [0, *(t - d for d in range(1, max_ptrs) if t - d >= 1)]  # frame 0, then the most recent first
-        split = c // MEM_DIM
+        slots, ptr_frames, max_ptrs = self.plan(t, n_frames, memory)
         frame_tokens = h * w
         bank_tokens = len(slots) * frame_tokens
-        mem_input = raw.new_empty(bank_tokens + len(ptr_frames) * split, p, MEM_DIM, dtype=dt)
+        ptrs, pos = self.pointers(bank, ptr_frames, t, max_ptrs, rows)
+        mem_input = raw.new_empty(bank_tokens + ptrs.shape[0], p, MEM_DIM, dtype=dt)
         poss = []
         for index, (k, age) in enumerate(slots):
             encoded = bank[k][0]
@@ -372,13 +402,8 @@ class Tracker:
             mem_input[start : start + frame_tokens].copy_(feats)
             del feats
             poss.append(self.mem_pos + tpos[age - 1])
-        rel = to_device([t - k for k in ptr_frames], raw.device)
-        ptrs = torch.stack([bank[k][1][rows] for k in ptr_frames])  # [n, P, 256]
-        pos = self.m.obj_ptr_tpos_proj(get_1d_sine_pe(rel / (max_ptrs - 1), dim=DIM))
-        ptrs = ptrs.reshape(-1, p, split, MEM_DIM).permute(0, 2, 1, 3).flatten(0, 1)
         mem_input[bank_tokens:].copy_(ptrs)
-        pos = pos[:, None].repeat_interleave(split, dim=0).to(dt)
-        poss.append(pos)
+        poss.append(pos[:, None].to(dt))
         out = self.m.memory_attention(
             curr=raw.to(dt).flatten(2).permute(2, 0, 1),
             curr_pos=self.pos.expand(-1, p, -1),
@@ -416,10 +441,12 @@ class Tracker:
                     low, ptr, obj = self.mask_as_output(raw, hr, mask)
                 else:
                     multimask = labels is not None and labels.shape[1] <= 1
-                    low, _, ptr, obj = self.heads(pix, hr, coords, labels, None, multimask, motion)
-                low = fill_holes(low)
+                    low, prompt_high, ptr, obj = self.heads(pix, hr, coords, labels, None, multimask, motion)
+                    del prompt_high  # Frame zero encodes the filled low mask instead.
+                low = self.fill(low)
                 high = F.interpolate(low, (self.size, self.size), mode="bilinear", align_corners=False)
                 bank[0] = (self.encode(raw, high, obj, binarize=True), ptr)
+                del high
             else:
                 if motion is None:
                     cond = self.condition(raw, t, n_frames, bank)
@@ -434,6 +461,7 @@ class Tracker:
                             cond[idx] = self.condition(raw[idx], t, n_frames, bank, list(memory), idx)
                 low, high, ptr, obj = self.heads(cond, hr, None, None, None, True, motion)  # noqa: FBT003
                 bank[t] = (self.encode(raw, high, obj, binarize=False), ptr)
+                del high
                 keep = set() if motion is None else motion.kept(t, obj)
                 for k in [k for k in bank if 0 < k <= t - MAX_PTRS + 1 and k not in keep]:  # no later frame reads it
                     del bank[k]
@@ -442,7 +470,7 @@ class Tracker:
                 old = t - NUM_MASKMEM + 1
                 if motion is None and old > 0 and old in bank:
                     bank[old] = (None, bank[old][1])
-                low = fill_holes(low)
+                low = self.fill(low)
             emit(t, low, obj)
 
 
@@ -463,6 +491,7 @@ class Motion:
         self.cov = torch.zeros(objects, 8, 8, dtype=torch.float64, device=device)
         self.stable = torch.zeros(objects, dtype=torch.int64, device=device)
         self.best_iou = torch.zeros(objects, device=device)  # predicted IoU of the chosen mask (this frame)
+        self._memory_motion_ok = torch.ones(objects, dtype=torch.bool, device=device)
         self.valid: list[list[int]] = [[] for _ in range(objects)]  # the last memory frames that passed, per object
         self._flags: tuple[int, torch.Tensor, torch.cuda.Event | None] | None = None  # frame t's flags, in flight
 
@@ -514,6 +543,8 @@ class Motion:
         score = self.weight * kf + (1 - self.weight) * ious.double()  # float64, as upstream
         best = torch.where(scored, score.argmax(1), ious.argmax(1))
         chosen = ious.gather(1, best[:, None])[:, 0]
+        # Upstream's memory filter accepts an absent Kalman score before stable tracking, or a positive score.
+        self._memory_motion_ok = ~scored | (kf.gather(1, best[:, None])[:, 0] > 0)
         ok = torch.where(scored, chosen >= STABLE_IOU, chosen > STABLE_IOU)
         meas = self.xyah(boxes.gather(1, best[:, None, None].expand(-1, 1, 4))[:, 0])
         um, uc = box_kalman.update(mean, cov, meas)
@@ -559,7 +590,7 @@ class Motion:
         """
         self._read_flags()
         if t >= 2:  # noqa: PLR2004 - upstream skips frame 1
-            ok = (self.best_iou.to(obj.device) > MEMORY_IOU) & (obj[:, 0] > 0)
+            ok = (self.best_iou.to(obj.device) > MEMORY_IOU) & (obj[:, 0] > 0) & self._memory_motion_ok.to(obj.device)
             if ok.is_cuda:
                 host = torch.empty(ok.shape, dtype=torch.bool, pin_memory=True)
                 host.copy_(ok, non_blocking=True)

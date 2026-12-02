@@ -7,16 +7,20 @@ A family subclasses `Portable` (its `Params`, `label`, `build`, `float_heads`) a
 
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING, Any
 
 import torch
 
 from fastforks._core.errors import InputError
 from fastforks._core.half import fp16_accumulate
+from fastforks._core.mlx_cast import keep_float32
 from fastforks._core.upload import device_tensor
 from fastforks.detection._convs import FusedConvs
 from fastforks.detection._rtdetr import ConvBn, RepVgg
 from fastforks.detection._runner import Forward, Runner, split_kept
+from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import graph_replay_allowed
 from fastforks.shared.pil_resize import pil_bilinear
 
 if TYPE_CHECKING:
@@ -50,14 +54,18 @@ class Portable(Runner):
         self.mf = torch.channels_last if ctx.device.type == "cuda" else torch.contiguous_format
         self.dt = ctx.torch_dtype
         self.net = self.build(ctx).to(ctx.device, self.dt).to(memory_format=self.mf)
-        self.float_heads()
+        heads = self.float_heads()
+        for m in heads:
+            m.float()
+        if mlx_wrap.twin_dtype() == "float16":  # the twin of a float16 MLX replay: the same modules stay float32
+            keep_float32(*heads)
 
     def build(self, ctx: Context) -> torch.nn.Module:
         """The network with the checkpoint loaded (BatchNorm folded, RepVGG merged), in eval mode."""
         raise NotImplementedError
 
-    def float_heads(self) -> None:
-        """Keep query selection, box refinement and the heads in float32."""
+    def float_heads(self) -> tuple[torch.nn.Module, ...]:
+        """The modules kept in float32 (query selection, box refinement, the heads), as the forward calls them."""
         raise NotImplementedError
 
     def module(self) -> torch.nn.Module:
@@ -128,7 +136,12 @@ class Kernels(Portable):
         self.classes = ctx.params.num_classes
         self._capture_at = self.cudnn_hacc.capture_after() + 1  # the call of a shape that captures its graph
         self._graphs = (
-            self.GraphCache(self._eager, graphs=1, capture_after=self._capture_at - 1)
+            self.GraphCache(
+                self._eager,
+                graphs=1,
+                capture_after=self._capture_at - 1,
+                capture_warmup=self.cudnn_hacc.BUILD_AFTER > 0,
+            )
             if ctx.params.cuda_graphs
             else None
         )
@@ -141,9 +154,10 @@ class Kernels(Portable):
 
     def _forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         out = None
-        if self._graphs is not None:
+        if self._graphs is not None and graph_replay_allowed():
             key = (x.device, x.dtype, tuple(x.shape))
-            fresh = key not in self._graphs.graphs
+            # Linux uses GraphCache's pre-capture and post-capture allocator cleanup.
+            fresh = sys.platform != "linux" and key not in self._graphs.graphs
             if fresh:
                 self._seen[key] = self._seen.pop(key, 0) + 1
                 while len(self._seen) > _SEEN:

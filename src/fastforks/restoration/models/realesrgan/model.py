@@ -8,7 +8,6 @@ As upstream (`inference_realesrgan.py`, no tiling, `pre_pad` 0): the RGB image i
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -26,22 +25,12 @@ from fastforks.shared.up_deconv import up_deconv_weight
 
 from .net import RRDBNet
 from .net.rrdbnet_arch import RRDB, ResidualDenseBlock
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from fastforks.restoration._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params`."""
-
-    scale: int  # 4, 2 or 1 (x2 / x1: the input is pixel-unshuffled by 2 / 4)
-    num_block: int  # RRDB blocks: 23, 6 in the anime model
-    num_feat: int  # trunk channels (64 in the release models)
-    num_grow: int  # dense-block growth channels (32 in the release models)
-    cuda_graphs: bool
 
 
 _TAIL_TILE_BYTES = 64 * 1024**2  # upper target per high-resolution 64-channel feature map
@@ -88,6 +77,18 @@ def _stripe_forward(m: RRDBNet, x: torch.Tensor, ups: _Ups | None = None) -> tor
     return _upsample_stripes(m, feature, ups)
 
 
+def _skeleton(p: Params) -> RRDBNet:
+    """The network of `p` without weights."""
+    return RRDBNet(3, 3, scale=p.scale, num_feat=p.num_feat, num_block=p.num_block, num_grow_ch=p.num_grow)
+
+
+def _network(ctx: Context) -> RRDBNet:
+    """The upstream network with the checkpoint (float32, CPU)."""
+    net = _skeleton(ctx.params)
+    load_strict(net, ctx.state_dict(key="params_ema"), f"{ctx.variant.ref} checkpoint")
+    return net.eval()
+
+
 class Portable(Runner):
     """Plain PyTorch in the card's dtype, channels-last on CUDA.
 
@@ -101,9 +102,7 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
         super().__init__(ctx)
-        p = ctx.params
-        self.net = RRDBNet(3, 3, scale=p.scale, num_feat=p.num_feat, num_block=p.num_block, num_grow_ch=p.num_grow)
-        load_strict(self.net, ctx.state_dict(key="params_ema"), f"{ctx.variant.ref} checkpoint")
+        self.net = _network(ctx)
         self.fmt = torch.channels_last if torch.device(ctx.device).type == "cuda" else torch.contiguous_format
         self.net.eval().to(ctx.device, getattr(torch, ctx.dtype)).to(memory_format=self.fmt)
 
@@ -200,6 +199,9 @@ class Kernels(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph ports the hand-written network replaced
+GRAPH_RUNNERS = {
     "portable_mlx": mlx_wrap.port(Portable),
     # the cache is resident memory: each variant gets the smallest one that keeps its speed (survey, 512x512 float16)
     "kernels_mlx": mlx_wrap.port(

@@ -514,3 +514,38 @@ def test_alpha_1_keeps_the_border_of_a_lens_whose_corners_pass_the_fold():
         r = rays.numpy()[ok.numpy()] @ rot.T
         x, y = p[0, 0] * r[:, 0] / r[:, 2] + p[0, 2], p[1, 1] * r[:, 1] / r[:, 2] + p[1, 2]
         assert ((x >= -0.5) & (x <= 1391.5) & (y >= -0.5) & (y <= 511.5)).mean() > 0.99
+
+
+@pytest.mark.parametrize("warp", ["remap", "homography"])
+def test_float_warps_stay_in_the_source_range(warp):
+    """Bilinear warps of a [0, 1] image stay in [0, 1] (float rounding gave 1.0000001, which the models reject)."""
+    gen = torch.Generator().manual_seed(0)
+    x = torch.randint(200, 256, (1, 3, H, W), generator=gen) / 255
+    x[x > 0.9] = 1  # pixels of 1 next to pixels just below it
+    x[..., :8] = 0
+    if warp == "remap":
+        out = g.rectify(_rig(STRONG), alpha=0.5).remap(x, x)[0]
+    else:
+        hom = torch.tensor([[1.013, 0.021, 3.3], [-0.017, 0.991, 1.7], [1e-5, -2e-5, 1.0]], dtype=torch.float64)
+        out = g.warp_homography(x, hom, (H, W))
+    assert out.min() >= 0
+    assert out.max() <= 1
+    assert (out == 1).any()
+
+
+def test_keep_range_removes_the_rounding_overshoot():
+    """A seeded bilinear sample that rounds above 1 (CPU here; CUDA's FMA hit it on rectified photos) is clamped."""
+    from fastforks._core.sampling import keep_range  # noqa: PLC0415
+
+    gen = torch.Generator().manual_seed(0)
+    over = []
+    for _ in range(8):
+        x = torch.randint(200, 256, (1, 3, 96, 128), generator=gen) / 255
+        x[x > 0.9] = 1
+        grid = torch.rand(1, 96, 128, 2, generator=gen) * 2 - 1
+        out = torch.nn.functional.grid_sample(x, grid, mode="bilinear", padding_mode="zeros", align_corners=True)
+        over.append(float(out.max()) > 1)
+        kept = keep_range(out, x)
+        assert kept.max() <= 1
+        assert torch.equal(kept[out <= 1], out[out <= 1])
+    assert any(over)

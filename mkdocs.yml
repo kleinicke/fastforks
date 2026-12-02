@@ -21,6 +21,7 @@ nav:
   - Export: export.md
   - Stereo geometry: stereo_geometry.md
   - Structure from motion: sfm.md
+  - Drop-ins (rembg, controlnet_aux): dropins.md
   - Which model: overview.md
   - Benchmarks:
       - Methods and RTX 5060 Ti (reference): benchmarks.md

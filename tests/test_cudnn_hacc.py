@@ -360,6 +360,7 @@ def test_plan_outlives_its_instance() -> None:
     assert handle() is None
 
 
+@pytest.mark.usefixtures("graph_lifecycle")
 def test_graph_cache_capture_after() -> None:
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
@@ -390,7 +391,7 @@ def test_no_workspace_stays_resident() -> None:
     gc.collect()
     torch.cuda.empty_cache()
     base = torch.cuda.memory_allocated()
-    a = stereo.load("coex-sceneflow@1", mode="kernels", device="cuda")
+    a = stereo.load("las2-s@1", mode="kernels", device="cuda")
     a(*(torch.rand(1, 3, 384, 640, device="cuda") for _ in range(2)))
     del a
     gc.collect()

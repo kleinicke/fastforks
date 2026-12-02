@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import types
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 import torch
@@ -17,6 +16,7 @@ from fastforks.stereo._runner import Forward, Runner
 from .net.corr import CorrBlock1D
 from .net.defom_stereo import DEFOMStereo
 from .net.utils import get_danv2_io_size
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -24,16 +24,7 @@ if TYPE_CHECKING:
     from fastforks.stereo._runner import Context
 
 
-@dataclass(frozen=True)
-class Params:
-    """Architecture (card `[params]`) and load options (card `[options]`)."""
-
-    encoder: str  # DINOv2 encoder of the Depth Anything V2 branch
-    iters: int
-    scale_iters: int
-
-
-def _net(ctx: Context, *, mixed_precision: bool = False) -> DEFOMStereo:
+def _skeleton(ctx: Context, *, mixed_precision: bool = False) -> DEFOMStereo:
     args = types.SimpleNamespace(
         dinov2_encoder=ctx.params.encoder,
         idepth_scale=0.5,
@@ -48,9 +39,13 @@ def _net(ctx: Context, *, mixed_precision: bool = False) -> DEFOMStereo:
         mixed_precision=mixed_precision,
         shared_backbone=False,
     )
-    net = DEFOMStereo(args)
+    return DEFOMStereo(args).eval()
+
+
+def _net(ctx: Context, *, mixed_precision: bool = False) -> DEFOMStereo:
+    net = _skeleton(ctx, mixed_precision=mixed_precision)
     net.load_state_dict(ctx.state_dict())
-    return net.eval().to(ctx.device)
+    return net.to(ctx.device)
 
 
 class Portable(Runner):
@@ -221,7 +216,14 @@ RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {
     "portable_mlx": mlx_wrap.port(
-        _Split, attrs=(), methods=("_encode", "_dfeat", "_loop"), fp32_methods=("_dfeat",), release=True
+        _Split,
+        attrs=(),
+        methods=("_encode", "_dfeat", "_loop"),
+        fp32_methods=("_dfeat",),
+        release=True,
     ),
 }

@@ -122,11 +122,13 @@ def test_kept_blocks_match_the_streamed_ones() -> None:
     data = {k: torch.randn(shape).to(dt) for spec in specs for k, (dt, shape) in spec.items()}
     hb = host_blocks.HostBlocks(specs, lambda k, dst: dst.copy_(data[k]), workers=3)  # filled from 3 threads
     device = torch.device("cuda")
+    streams = (torch.cuda.current_stream(device), torch.cuda.Stream(device))
     for budget in (0, hb.sizes[0] * 2, hb.sizes[0] * 5, 0):
         kept = hb.keep(budget)
         assert kept == sum(hb.sizes[i] for i in hb.kept) <= budget
-        for _ in range(2):  # the kept blocks are uploaded once, then reused
-            got = {k: v.cpu() for block in hb.run(device) for k, v in block.items()}
+        for stream in streams:  # reuse the upload buffers and kept blocks from a second inference stream
+            with torch.cuda.stream(stream):
+                got = {k: v.cpu() for block in hb.run(device) for k, v in block.items()}
             assert got.keys() == data.keys()
             assert all(torch.equal(got[k], data[k]) for k in data)
 
@@ -180,6 +182,25 @@ def test_nf4_portable_tiles_preserve_scale_boundaries(monkeypatch: pytest.Monkey
     decoded = torch.nn.functional.embedding(q.int(), lut).reshape(-1, nf4.BLOCK)
     expected = (decoded * scales[:, None]).bfloat16().view(13, -1)
     torch.testing.assert_close(nf4.dequant_lut(q, scales, lut, 13), expected, atol=0, rtol=0)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("temporal", [False, True])
+def test_banded_upsample_keeps_folded_convolution_halo(monkeypatch: pytest.MonkeyPatch, *, temporal: bool) -> None:
+    """Odd height and width exercise the outer boundaries, internal row seams and the first-frame crop."""
+    from fastforks.restoration.models.seedvr2 import model  # noqa: PLC0415
+
+    torch.manual_seed(53)
+    monkeypatch.setattr(model, "_UPSAMPLE_BAND_BYTES", 8 * 1024)
+    up = vae.Upsample3D(32, temporal=temporal).to_empty(device="cuda").bfloat16().eval()
+    up.upscale_conv.reset_parameters()
+    up.conv.reset_parameters()
+    up.conv.fold_time()
+    x = torch.randn((2, 32, 1, 13, 33), dtype=torch.bfloat16, device="cuda")
+    with torch.inference_mode():
+        expected = up(x, State.DISABLED)
+        got = model._banded_upsample(up, x, State.DISABLED)
+    torch.testing.assert_close(got, expected, atol=0, rtol=0)
 
 
 @pytest.mark.gpu

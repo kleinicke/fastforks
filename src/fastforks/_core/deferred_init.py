@@ -22,11 +22,16 @@ import threading
 import weakref
 from typing import TYPE_CHECKING, Any
 
-import torch
+from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Sequence
     from types import ModuleType
+
+    import torch
+else:
+    torch = lazy("torch")
+
 
 __all__ = ["deferred_init", "deferred_library_inits", "float32_default", "skipped_init", "trunc_normal_"]
 
@@ -133,7 +138,8 @@ def deferred_init() -> Generator[None]:
     with torch.no_grad():
         for ref, version, storage, fn, args, kwargs in pending:
             tensor = ref()
-            if tensor is None or tensor._version != version:  # noqa: SLF001 - torch's counter
+            # a meta tensor (`mlx_port.recorded`'s skeleton, still referenced) has no values to initialise
+            if tensor is None or tensor.is_meta or tensor._version != version:  # noqa: SLF001 - torch's counter
                 continue
             # still zero: not written through `.data` either (`w.data.copy_(fused)` bumps no version counter; an
             # all-zero write that way cannot be told apart and is initialised)
@@ -169,7 +175,7 @@ def skipped_init() -> Generator[_Skipped]:
 
 _dt_lock = threading.Lock()
 _dt_users = 0  # threads inside `float32_default`
-_dt_saved = torch.float32  # the default dtype before the first one entered
+_dt_saved: torch.dtype | None = None  # the default dtype before the first one entered (set on entry)
 
 
 @contextlib.contextmanager
@@ -178,8 +184,9 @@ def deferred_library_inits(modules: Iterable[ModuleType], names: Sequence[str]) 
 
     For a library's own initialisers, which bypass `torch.nn.init` (timm's `trunc_normal_`, imported by name into each
     model module). Each wraps the whole public function, so a tensor it scales or shifts after its random fill is
-    recorded once, after all of it. Outside a `deferred_init` block, or for a module already patched by another
-    thread's block, nothing changes (that build only initialises at once).
+    recorded once, after all of it. Inside `skipped_init` they do nothing at all, like `torch.nn.init`'s (no memset
+    either: for a ViT the zero fill alone touches as much memory as the weights). Outside a `deferred_init` block, or
+    for a module already patched by another thread's block, nothing changes (that build only initialises at once).
     """
     if getattr(_local, "pending", None) is None:
         yield
@@ -190,7 +197,7 @@ def deferred_library_inits(modules: Iterable[ModuleType], names: Sequence[str]) 
             for name in names:
                 fn = getattr(module, name, None)
                 if callable(fn) and fn not in _library_wrappers:
-                    wrapper = _deferring(name, fn)
+                    wrapper = _deferring(name, fn, skippable=True)
                     _library_wrappers.add(wrapper)
                     setattr(module, name, wrapper)
                     saved.append((module, name, fn))
@@ -222,5 +229,5 @@ def float32_default() -> Generator[None]:
     finally:
         with _dt_lock:
             _dt_users -= 1
-            if _dt_users == 0 and _dt_saved != torch.float32:
+            if _dt_users == 0 and _dt_saved is not None and _dt_saved != torch.float32:
                 torch.set_default_dtype(_dt_saved)

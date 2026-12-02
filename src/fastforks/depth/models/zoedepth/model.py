@@ -10,8 +10,6 @@ the horizontally flipped pass (`flip`). The NK network routes every pass to its 
 
 from __future__ import annotations
 
-import math
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 import torch
@@ -28,26 +26,18 @@ from fastforks.shared.midas_beit.fast import decoder, encode, fp16_accumulate, t
 
 from .net.midas_core import MidasCore, Resize
 from .net.zoedepth_nk_v1 import ZoeDepthNK
+from .params import NET_SIZE, Params, pads
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from fastforks.depth._runner import Context
 
-NET_SIZE = (384, 512)  # fixed: zoedepth_nk config img_size (h, w)
 BIN_CONF = [
     {"name": "nyu", "n_bins": 64, "min_depth": 1e-3, "max_depth": 10.0},
     {"name": "kitti", "n_bins": 64, "min_depth": 1e-3, "max_depth": 80.0},
 ]
 HEADS = ("nyu", "kitti")  # domain classifier classes
-
-
-@dataclass(frozen=True)
-class Params:
-    """Load options."""
-
-    pad_input: bool  # upstream's reflect padding against border artefacts
-    flip: bool  # average with the horizontally flipped pass
 
 
 def _net(ctx: Context) -> ZoeDepthNK:
@@ -80,11 +70,6 @@ def _net(ctx: Context) -> ZoeDepthNK:
     return net.eval()
 
 
-def _pads(h: int, w: int) -> tuple[int, int]:
-    """Upstream `_infer_with_pad_aug` padding (fh = fw = 3): rows, columns per side."""
-    return int(math.sqrt(h / 2) * 3), int(math.sqrt(w / 2) * 3)  # not np: dynamo traces NumPy into tensors
-
-
 def _infer(run: Callable[[torch.Tensor], torch.Tensor], image: torch.Tensor, params: Params) -> torch.Tensor:
     """Upstream `infer(x, pad_input, with_flip_aug)`; `run` maps padded images `[n, 3, h, w]` to depth `[n, 1, h', w']`.
 
@@ -94,7 +79,7 @@ def _infer(run: Callable[[torch.Tensor], torch.Tensor], image: torch.Tensor, par
         InputError: `pad_input` and a side too short to reflect-pad (below 5 px).
     """
     x = image
-    ph, pw = _pads(*image.shape[-2:]) if params.pad_input else (0, 0)
+    ph, pw = pads(*image.shape[-2:]) if params.pad_input else (0, 0)
     if ph >= image.shape[-2] or pw >= image.shape[-1]:
         size = tuple(image.shape[-2:])
         msg = f"zoedepth: pad_input reflect-pads {ph} x {pw} px, needs sides of at least 5 px, got {size}"
@@ -234,6 +219,8 @@ class Kernels(Runner):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
+}
+GRAPH_RUNNERS = {  # `FASTFORKS_MLX_GRAPH=1`: the exported-graph translation the hand port replaced
     "portable_mlx": mlx_wrap.port(Portable),
     "kernels_mlx": mlx_wrap.port(Portable),
 }

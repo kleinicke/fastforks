@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -13,19 +12,12 @@ from fastforks.stereo._runner import Forward, Runner
 
 from .net.inference import forward, prepare
 from .net.nmrf import NMRF, build
+from .params import Params
 
 if TYPE_CHECKING:
     import torch
 
     from fastforks.stereo._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Architecture (card `[params]`)."""
-
-    max_disp: int
-    cuda_graphs: bool  # option: kernels replays CUDA graphs for small repeated shapes
 
 
 def _cfg(p: Params) -> SimpleNamespace:
@@ -134,9 +126,14 @@ class MetalKernels(Portable):
         use_metal_attention(self.net, stereo_metal.load(ctx.device))
 
 
+def _skeleton(ctx: Context) -> NMRF:
+    """The network without weights (its structure only)."""
+    return build(_cfg(ctx.params)).eval()
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": mlx_wrap.port(Portable, whole="disparity", cache_mb=1024),
 }
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, whole="disparity", cache_mb=1024)}

@@ -19,7 +19,6 @@ reference). ALIKED's own descriptors are skipped (unused), the descriptor runs c
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -39,26 +38,12 @@ from fastforks.shared.lightglue import resize_long
 
 from .net.descriptor import Descriptor
 from .net.flexglue import FlexGlueNet, inside, mutual_nn, sq_dist_gemm
+from .params import ALIKED_NMS, ALIKED_THRESHOLD, STRIDE, Params
 
 if TYPE_CHECKING:
     from fastforks.matching._runner import Context
 
-ALIKED_THRESHOLD = 0.2  # fixed: upstream ALIKED `detection_threshold` (LightGlue extractor default)
-ALIKED_NMS = 2  # fixed: upstream ALIKED `nms_radius`
-STRIDE = 8  # fixed: upstream `FlexGlue.stride`, descriptor input pixels per feature cell
 HEAD = "matcher.heads.9."  # fixed: the last layer's head (9 layers), the one sparse matching reads
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant parameters and load options."""
-
-    threshold: float  # confidence (geometric mean of both directions) a match needs (upstream 0.1)
-    max_distance_px: float  # mean distance of both predictions to their keypoints, descriptor input pixels (3.0)
-    max_keypoints: int  # ALIKED keypoints per image (upstream README 2048)
-    long_side: int  # ALIKED's image: long side (LightGlue extractor resize 1024), aspect kept; 0 = input size
-    size: int  # the descriptor's image: side of the square (upstream 512)
-    cuda_graphs: bool  # replay the descriptor on repeated sizes in kernels mode
 
 
 Described = tuple[torch.Tensor, torch.Tensor]  # keypoints [N, 2] in input pixels, upstream corner origin; features
@@ -67,8 +52,8 @@ Described = tuple[torch.Tensor, torch.Tensor]  # keypoints [N, 2] in input pixel
 class Matcher(nn.Module):
     """FlexGlue on an RGB pair: `[1, 3, H1, W1]`, `[1, 3, H2, W2]` in `[0, 1]` -> keypoints, index pairs, scores."""
 
-    def __init__(self, params: Params) -> None:
-        """Build the networks (no weights)."""
+    def __init__(self, params: Params, *, dense: bool = True) -> None:
+        """Build the networks (no weights); `dense=False` leaves out the descriptor and matcher (MLX has its own)."""
         super().__init__()
         self.params = params
         self.extractor = ALIKED(
@@ -79,8 +64,9 @@ class Matcher(nn.Module):
             nms_radius=ALIKED_NMS,
         )
         self.extractor.describe = False  # FlexGlue reads the keypoints only
-        self.descriptor = Descriptor()
-        self.matcher = FlexGlueNet()
+        if dense:
+            self.descriptor = Descriptor()
+            self.matcher = FlexGlueNet()
         self.amp: torch.dtype | None = None
 
     def describe(self, image: torch.Tensor) -> Described:
@@ -165,14 +151,19 @@ def split_checkpoint(sd: dict[str, torch.Tensor]) -> dict[str, dict[str, torch.T
     return parts
 
 
-def load_matcher(ctx: Context) -> Matcher:
-    """The matcher with the variant's weights (file 0: FlexGlue, file 1: ALIKED-n16) on `ctx.device`."""
-    net = Matcher(ctx.params)
-    for name, sd in split_checkpoint(ctx.state_dict(0)).items():
-        net.get_submodule(name).load_state_dict(sd, strict=True)
+def load_matcher(ctx: Context, *, dense: bool = True) -> Matcher:
+    """The matcher with the variant's weights (file 0: FlexGlue, file 1: ALIKED-n16) on `ctx.device`.
+
+    `dense=False`: the ALIKED extractor only (the MLX runner converts FlexGlue's own weights itself).
+    """
+    net = Matcher(ctx.params, dense=dense)
+    if dense:
+        for name, sd in split_checkpoint(ctx.state_dict(0)).items():
+            net.get_submodule(name).load_state_dict(sd, strict=True)
     net.extractor.load_state_dict(ctx.state_dict(1), strict=True)
     net.eval().requires_grad_(requires_grad=False).to(ctx.device)
-    net.descriptor.to(memory_format=torch.channels_last)
+    if dense:
+        net.descriptor.to(memory_format=torch.channels_last)
     net.amp = None if ctx.dtype == "float32" else ctx.torch_dtype
     return net
 
@@ -242,35 +233,13 @@ class Kernels(Portable):
             self.graphs.release()
 
 
-class _MlxKeypoints(nn.Module):
-    """ALIKED's keypoints from `fastforks.shared.aliked.mlx` (in MLX operations, no descriptors), as the extractor."""
-
-    def __init__(self, extractor: ALIKED) -> None:
-        """Copy `extractor`'s weights to MLX."""
-        super().__init__()
-        from fastforks.shared.aliked.mlx import MlxAliked  # noqa: PLC0415 - imports mlx
-
-        self._aliked = MlxAliked(extractor)
-
-    def forward(self, data: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
-        """`ALIKED.forward`'s keypoints `[1, N, 2]` (pixels) of `data["image"]`, a CPU tensor."""
-        from fastforks._core.mlx import to_mx  # noqa: PLC0415 - imports mlx
-
-        kpts, _ = self._aliked(self._aliked.maps(to_mx(data["image"].float())))
-        return {"keypoints": torch.from_numpy(kpts)[None]}
-
-
-class _MlxPortable(Portable):
-    """`Portable` for MLX: ALIKED's keypoints in MLX operations (float32 in every dtype)."""
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the networks and hand the extractor to MLX."""
-        super().__init__(ctx)
-        self.net.extractor = _MlxKeypoints(self.net.extractor)  # ty: ignore[invalid-assignment] - ALIKED's MLX stand-in
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=("net.descriptor",), methods=("net.matcher.decode",)),
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {
+    "portable_mlx": mlx_wrap.port(
+        Portable, attrs=("net.descriptor",), methods=("net.matcher.decode", "net.extractor.detection_maps")
+    )
 }

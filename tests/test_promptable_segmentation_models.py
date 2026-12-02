@@ -70,6 +70,7 @@ def test_box_padding_is_exact_on_cpu():
 
 @pytest.mark.model
 @pytest.mark.gpu
+@pytest.mark.usefixtures("graph_lifecycle")
 def test_kernels_graph_cache_per_bucket():
     """One graph per (token bucket, box bucket), reused across bucket switches; > `BOX_BUCKET` boxes run eagerly."""
     if not torch.cuda.is_available():
@@ -170,6 +171,7 @@ def test_sam3_can_disable_graph_capture(monkeypatch):
 
 @pytest.mark.model
 @pytest.mark.gpu
+@pytest.mark.usefixtures("graph_lifecycle")
 def test_kernels_graphs_from_two_streams():
     """Two threads, each on its own stream, replaying the shared graph buffers = the sequential results.
 
@@ -186,10 +188,16 @@ def test_kernels_graphs_from_two_streams():
     def segment(i: int) -> dict[str, torch.Tensor]:
         return r.segment_concept(feats[i], texts[i], boxes[i])
 
-    with m._session():
-        for i in range(2):
-            segment(i)
-        want = [segment(i) for i in range(2)]
+    def request_both() -> list[dict[str, torch.Tensor]]:
+        with m._session():
+            return [segment(i) for i in range(2)]
+
+    # A bucket stays eager throughout its first logical request. Warm both across requests before comparing replays.
+    request_both()
+    request_both()
+    assert set(r.cache.graphs) == {(8, 0), (8, BOX_BUCKET)}
+
+    want = request_both()
     torch.cuda.synchronize()
     got: list[list[dict[str, torch.Tensor]]] = [[], []]
     start = threading.Barrier(2)
@@ -198,7 +206,7 @@ def test_kernels_graphs_from_two_streams():
         stream = torch.cuda.Stream()
         stream.wait_stream(torch.cuda.default_stream())
         start.wait()
-        with torch.inference_mode(), torch.cuda.stream(stream):
+        with torch.inference_mode(), torch.cuda.stream(stream), m._session():  # admission is per thread (ContextVar)
             got[i] += [segment(i) for _ in range(12)]
         stream.synchronize()
 

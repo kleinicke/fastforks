@@ -8,13 +8,17 @@ to the input size (bilinear).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import contextlib
+import sys
 from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
 
+from fastforks._core.checkpoint import load_strict
+from fastforks._core.deferred_init import skipped_init
 from fastforks._core.half import pure_half
+from fastforks._core.mlx_cast import keep_float32
 from fastforks.depth._runner import Forward, Runner, scale
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.shared import mlx_wrap
@@ -24,43 +28,44 @@ from fastforks.shared.depth_anything_v2 import fold_layer_scale, use_sdpa_attent
 
 from .fused import FusedViT, PromptFusedHead
 from .net import PromptDepthAnything
+from .params import EPS, PATCH, Params, network_size
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from fastforks.depth._runner import Context
 
-PATCH = 14  # fixed: the DINOv2 ViT-*/14 patch; upstream hard-codes it in `load_image`
 _CONFIGS = {  # upstream model_configs
     "vits": {"features": 64, "out_channels": [48, 96, 192, 384]},
     "vitl": {"features": 256, "out_channels": [256, 512, 1024, 1024]},
 }
-_EPS = 1e-6  # fixed: a constant prompt would divide by zero in upstream's min / max scaling
 
 
-@dataclass(frozen=True)
-class Params:
-    """Variant `params` + load options."""
-
-    arch: str  # "vits" or "vitl"
-    max_size: int  # longest network side, rounded down to a multiple of 14
-    cuda_graphs: bool
-
-
-def network_size(h: int, w: int, max_size: int) -> tuple[int, int]:
-    """Upstream `load_image`: shrink so that the longer side is `max_size // 14 * 14`; each side rounds down to 14."""
-    m = max(max_size // PATCH, 1) * PATCH
-    s = min(1.0, m / max(h, w))
-    return max(int(h * s) // PATCH, 1) * PATCH, max(int(w * s) // PATCH, 1) * PATCH
+def _assign_checkpoint(ctx: Context) -> bool:
+    """Leave official Linux CUDA weights mapped until the kernels converter reads them."""
+    return (
+        sys.platform == "linux"
+        and ctx.mode == "kernels"
+        and ctx.device.type == "cuda"
+        and ctx.dtype == "float16"
+        and ctx.variant.ref == "prompt-depth-anything-l@1"
+        and ctx.user_weights is None
+        and ctx.user_state is None
+    )
 
 
 def _net(ctx: Context) -> PromptDepthAnything:
     cfg = _CONFIGS[ctx.params.arch]
-    net = PromptDepthAnything(ctx.params.arch, int(cfg["features"]), list(cfg["out_channels"]))  # ty: ignore[invalid-argument-type]
+    assign = _assign_checkpoint(ctx)
+    with skipped_init() if assign else contextlib.nullcontext():
+        net = PromptDepthAnything(ctx.params.arch, int(cfg["features"]), list(cfg["out_channels"]))  # ty: ignore[invalid-argument-type]
     sd = ctx.state_dict(key="state_dict", strip="pipeline.")
     sd.pop("_mean", None)  # the runners normalise
     sd.pop("_std", None)
-    net.load_state_dict(sd)
+    if assign:
+        load_strict(net, sd, f"{ctx.variant.ref} checkpoint", assign=True)
+    else:
+        net.load_state_dict(sd)
     return net.eval()
 
 
@@ -80,7 +85,7 @@ def _resize(image: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
 def _range(prompt: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """Per-sample min and the (non-zero) max - min of a prompt `[B, 1, h, w]`, both `[B, 1, 1, 1]`."""
     lo = prompt.amin((1, 2, 3), keepdim=True)
-    return lo, (prompt.amax((1, 2, 3), keepdim=True) - lo).clamp_min(_EPS)
+    return lo, (prompt.amax((1, 2, 3), keepdim=True) - lo).clamp_min(EPS)
 
 
 def _restore(d: torch.Tensor, size: Sequence[int]) -> torch.Tensor:
@@ -107,6 +112,8 @@ class Portable(Runner):
         fold_layer_scale(self.net)
         if ctx.dtype == "float16":
             pure_half(self.net, fp32=[self.net.depth_head.scratch.output_conv2[2]])
+        elif mlx_wrap.twin_dtype() == "float16":  # the twin of a float16 MLX replay: the same conv stays float32
+            keep_float32(self.net.depth_head.scratch.output_conv2[2])
 
     def _run(self, image: torch.Tensor, prompt: torch.Tensor) -> torch.Tensor:
         x = scale(_resize(image, network_size(*image.shape[-2:], self.ctx.params.max_size)), self.ctx.io)
@@ -187,6 +194,8 @@ class Kernels(Runner):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
+}
+GRAPH_RUNNERS = {  # `FASTFORKS_MLX_GRAPH=1`: the exported-graph translation the hand port replaced
     "portable_mlx": mlx_wrap.port(Portable),
     "kernels_mlx": mlx_wrap.port(Portable),
 }

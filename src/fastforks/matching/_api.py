@@ -2,21 +2,25 @@
 
 from __future__ import annotations
 
+import functools
 import numbers
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
-import torch
+import numpy as np
 
+from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
-from fastforks._core.bench import BenchInputs, BenchSize, synthetic_pair
+from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_pair
 from fastforks._core.errors import CardError, InputError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch, to_rgb_batches, unbatch
+from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs, short_repr
+from fastforks._core.preprocess import scale_host
 from fastforks._core.upload import device_tensor
 from fastforks.matching._pairs import DecodedImages, PairCache
 from fastforks.matching._runner import scale
@@ -25,7 +29,12 @@ from fastforks.matching.relative_pose import FundamentalMatrix, RelativePose, es
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
 
+    import torch
+
     from fastforks.matching._runner import Runner
+else:
+    torch = lazy("torch")
+
 
 __all__ = [
     "Backend",
@@ -321,7 +330,7 @@ class MatchingModel(core.Model):
         Raises:
             BackendUnavailableError: The backend has no exportable module.
         """
-        return _PortableModule(self._runner, super().module())
+        return _portable_module_class()(self._runner, super().module())
 
     @property
     def sparse(self) -> bool:
@@ -493,7 +502,8 @@ class MatchingModel(core.Model):
         An image is `None` (`match_pairs`, a runner whose `match` does not read the images) if its part is kept.
         """
         io = self.variant.io
-        image1, image2 = (None if x is None else scale(x, io) for x in (image1, image2))
+        sc: Any = scale_host if self._device is arrays.HOST else scale  # an array runner takes NumPy
+        image1, image2 = (None if x is None else sc(x, io) for x in (image1, image2))
         if cache is None:
             return self._runner(image1, image2)  # ty: ignore[invalid-argument-type] - images without a cache
         d1 = cache.get(pair[0], lambda: self._runner.describe(image1))  # ty: ignore[invalid-argument-type] - not kept
@@ -531,9 +541,14 @@ class MatchingModel(core.Model):
         n, m, k = (len(out[key]) for key in ("keypoints1", "keypoints2", "pairs"))
         shapes = {"keypoints1": (n, 2), "keypoints2": (m, 2), "pairs": (k, 2), "scores": (k,)}
         maps = self._check_outputs(out, shapes)
-        pairs = maps["pairs"].long()
-        bad = torch.stack([pairs.min() < 0, pairs[:, 0].max() >= n, pairs[:, 1].max() >= m]) if k else None
-        if bad is not None and bool(bad.any()):  # one host sync (three on device)
+        if self._device is arrays.HOST:  # NumPy: no torch, no host sync
+            pairs = maps["pairs"].astype(np.int64)
+            outside = bool(k) and bool(pairs.min() < 0 or pairs[:, 0].max() >= n or pairs[:, 1].max() >= m)
+        else:
+            pairs = maps["pairs"].long()
+            bad = torch.stack([pairs.min() < 0, pairs[:, 0].max() >= n, pairs[:, 1].max() >= m]) if k else None
+            outside = bad is not None and bool(bad.any())  # one host sync (three on device)
+        if outside:
             msg = f"{self.variant.ref}: runner returned pairs outside the keypoint sets ({n}, {m})"
             raise CardError(msg)
         return SparseMatchingResult(
@@ -546,28 +561,34 @@ def _match_streams(model: MatchingModel, *, lazy: bool) -> int:
     return model._runner.match_streams if lazy and model.device.type == "cuda" else 1  # noqa: SLF001 - its runner
 
 
-class _PortableModule(torch.nn.Module):
-    """Scaling and the portable runner (its network, resizing and precision)."""
+@functools.cache
+def _portable_module_class() -> type:
+    """`_PortableModule` (a torch class: defined at its first use, so importing this module does not import torch)."""
 
-    def __init__(self, runner: Runner, net: torch.nn.Module) -> None:
-        """Wrap a portable runner; `net` (its `Runner.module()`) holds the parameters."""
-        super().__init__()
-        self.net = net.eval().requires_grad_(requires_grad=False)  # inference only
-        self._runner = runner
-        self.eval()
+    class _PortableModule(torch.nn.Module):
+        """Scaling and the portable runner (its network, resizing and precision)."""
 
-    def forward(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
-        """`{"warp": [B, 2, H, W], "certainty": [B, H, W]}` float32 of RGB `[B, 3, H, W]` pairs in `[0, 1]`."""
-        io = self._runner.ctx.io
-        return {
-            k: v.float() if v.is_floating_point() else v
-            for k, v in self.net(scale(image1, io), scale(image2, io)).items()
-        }
+        def __init__(self, runner: Runner, net: torch.nn.Module) -> None:
+            """Wrap a portable runner; `net` (its `Runner.module()`) holds the parameters."""
+            super().__init__()
+            self.net = net.eval().requires_grad_(requires_grad=False)  # inference only
+            self._runner = runner
+            self.eval()
+
+        def forward(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+            """`{"warp": [B, 2, H, W], "certainty": [B, H, W]}` float32 of RGB `[B, 3, H, W]` pairs in `[0, 1]`."""
+            io = self._runner.ctx.io
+            return {
+                k: v.float() if v.is_floating_point() else v
+                for k, v in self.net(scale(image1, io), scale(image2, io)).items()
+            }
+
+    return _PortableModule
 
 
 def bench_inputs(model: MatchingModel, size: BenchSize) -> BenchInputs:
     """`fastforks bench` call: a synthetic textured pair `[1, 3, H, W]` (the second image shifted by 8 px)."""
-    return synthetic_pair(size.height, size.width, model._device), {}  # noqa: SLF001
+    return synthetic_pair(size.height, size.width, input_device(model)), {}
 
 
 list_models, model_card, load = task_api(TASK, MatchingModel)

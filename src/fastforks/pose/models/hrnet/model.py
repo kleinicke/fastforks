@@ -19,33 +19,24 @@ score says they were not found.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import sys
 from typing import TYPE_CHECKING, Any
 
 import torch
 
 from fastforks._core.checkpoint import NUMPY_ARRAYS, Inert, latin1_encode, numeric_scalar
 from fastforks._optimize import optimize
-from fastforks.kernels import pose_warp
+from fastforks.kernels import cudnn_hacc, pose_warp
 from fastforks.pose._runner import BUCKETS, Forward, TopDown, in_buckets
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.topdown import FLIP, MEAN, STD, crop, crop_boxes
 
-from .net import STRIDE, Arch, HRNet, convert
+from .net import HRNet, convert
+from .params import REFINE, STRIDE, Params
 
 if TYPE_CHECKING:
     from fastforks.pose._runner import Context
-
-REFINE = 0.25  # fixed: reference shift towards the larger neighbour, in heatmap pixels (refine_keypoints)
-
-
-@dataclass(frozen=True)
-class Params(Arch):
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    flip_test: bool  # average with the mirrored crop (option; the reference's COCO AP protocol)
-    cuda_graphs: bool  # kernels: replay a CUDA graph per person bucket (option)
 
 
 def decode(hm: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -142,8 +133,20 @@ class Kernels(Portable):
         super().__init__(ctx)
         self.net = self.fast = optimize(self.net.float(), mode="kernels", device=ctx.device, family="cnn")
         a: Params = ctx.params
+        # The first eager crop bucket prepares its cuDNN plans when plan builds are immediate.
+        direct = (
+            sys.platform == "linux"
+            and ctx.variant.ref == "hrnet-w48-384@1"
+            and ctx.user_weights is None
+            and ctx.user_state is None
+            and not a.flip_test
+            and cudnn_hacc.BUILD_AFTER == 0
+        )
         self.graphs = SmallShapeGraphs(
-            self._decoded, pixels=BUCKETS[-1] * a.height * a.width, enabled=ctx.params.cuda_graphs
+            self._decoded,
+            pixels=BUCKETS[-1] * a.height * a.width,
+            enabled=a.cuda_graphs,
+            capture_warmup=not direct,
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -177,8 +180,16 @@ def extra() -> dict[tuple[str, str], object]:
     return {**NUMPY_ARRAYS, ("_codecs", "encode"): latin1_encode, **logs, **scalars}
 
 
+def _network(ctx: Context) -> HRNet:
+    """The network with the checkpoint (BatchNorm folded): float32, CPU."""
+    net = HRNet(ctx.params)
+    net.load_state_dict(convert(ctx.state_dict(key="state_dict", strip="", extra=extra())))
+    return net.eval()
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}

@@ -87,7 +87,7 @@ _IN_SRC = """
     UR for (int i = 0; i < A; ++i) UR for (int j = 0; j < A; ++j) {
         int ih = ih0 + i, iw = iw0 + j;
         bool ok = dok && ih >= 0 && ih < H && iw >= 0 && iw < W;
-        d[i][j] = ok ? F(xv[((size_t(n) * H + ih) * W + iw) * CC + cc]) : F(0);
+        d[i][j] = ok ? F(xv[((size_t(n) * (H / UP) + ih / UP) * (W / UP) + iw / UP) * CC + cc]) : F(0);
     }
     F t[A][A];
     UR for (int i = 0; i < A; ++i) UR for (int j = 0; j < A; ++j) {
@@ -156,6 +156,64 @@ def _scale(m: int, dtype: mx.Dtype) -> int:
     return 32 if m == 4 else 4
 
 
+_GEMM_SRC = """
+    // one simdgroup per RB * 8 rows of A and all N columns: 8x8 MMA with float32 accumulators, operands straight from
+    // device memory (B is small and cached)
+    uint f = threadgroup_position_in_grid.z;
+    uint row0 = (threadgroup_position_in_grid.x * SGS + simdgroup_index_in_threadgroup) * RB * 8;
+    const device T* ap = a + (size_t(f) * NT + row0) * K;
+    const device T* bp = b + size_t(f) * K * N;
+    simdgroup_float8x8 acc[RB][N / 8];
+    for (int i = 0; i < RB; ++i) for (int j = 0; j < N / 8; ++j) acc[i][j] = simdgroup_float8x8(0.0f);
+    for (int k = 0; k < K; k += 8) {
+        simdgroup_matrix<T, 8, 8> am[RB], bm[N / 8];
+        for (int i = 0; i < RB; ++i) simdgroup_load(am[i], ap + i * 8 * K + k, K);
+        for (int j = 0; j < N / 8; ++j) simdgroup_load(bm[j], bp + k * N + j * 8, N);
+        for (int i = 0; i < RB; ++i) for (int j = 0; j < N / 8; ++j)
+            simdgroup_multiply_accumulate(acc[i][j], am[i], bm[j], acc[i][j]);
+    }
+    device T* op = out + (size_t(f) * NT + row0) * N;
+    for (int i = 0; i < RB; ++i) for (int j = 0; j < N / 8; ++j) {
+        simdgroup_matrix<T, 8, 8> o;
+        o.thread_elements()[0] = T(acc[i][j].thread_elements()[0]);
+        o.thread_elements()[1] = T(acc[i][j].thread_elements()[1]);
+        simdgroup_store(o, op + i * 8 * N + j * 8, N);
+    }
+"""
+_GEMM_RB, _GEMM_SGS, _GEMM_N = 4, 4, 32  # rows per simdgroup / 8, simdgroups per threadgroup, columns it serves
+_gemm_kernel: list[Callable[..., list[mx.array]]] = []
+
+
+def _matmul(v: mx.array, u: mx.array) -> mx.array:
+    """`v @ u` of the batched `[freq, tiles, Cin] x [freq, Cin, Cout]` GEMM.
+
+    `mx.matmul` reaches only about 1.5 TFLOPS with 32 output channels (against 4 with 64): a hand-written MMA kernel
+    doubles that, for the narrow dense-block convs of the RRDB nets. Used where the tile count fills its row blocks.
+    """
+    f, nt, k = v.shape
+    n = u.shape[2]
+    if n != _GEMM_N or k % 8 or nt % (_GEMM_RB * 8 * _GEMM_SGS) or v.dtype != u.dtype or os.environ.get("FF_NO_GEMM32"):
+        return mx.matmul(v, u)
+    if not _gemm_kernel:
+        _gemm_kernel.append(
+            metal_kernel(
+                name="conv_wino_gemm32",
+                input_names=["a", "b"],
+                output_names=["out"],
+                source=_GEMM_SRC,
+                header="#include <metal_simdgroup_matrix>\n",
+            )
+        )
+    return _gemm_kernel[0](
+        inputs=[v, u],
+        template=[("T", v.dtype), ("NT", nt), ("K", k), ("N", n), ("RB", _GEMM_RB), ("SGS", _GEMM_SGS)],
+        grid=(nt // (_GEMM_RB * 8 * _GEMM_SGS) * _GEMM_SGS * 32, 1, f),
+        threadgroup=(_GEMM_SGS * 32, 1, 1),
+        output_shapes=[(f, nt, n)],
+        output_dtypes=[v.dtype],
+    )[0]
+
+
 def _kernels(m: int) -> tuple[Callable[..., list[mx.array]], Callable[..., list[mx.array]]]:
     if m not in _K:
         _K[m] = (
@@ -211,23 +269,29 @@ def supported(x_shape: tuple[int, ...], cout: int) -> bool:
     return h * w >= 48 * 48 or (min(cin, cout) >= _WIDE_C and h * w * cin * cout >= 1 << 25)
 
 
-def supported3d(x_shape: tuple[int, ...], cout: int, itemsize: int = 2) -> bool:
+def supported3d(x_shape: tuple[int, ...], cout: int, itemsize: int = 2, cap: int | None = None) -> bool:
     """Whether `conv3d` handles an NDHWC input of this shape (even channels, at least 16) within its memory cap.
 
     The 3x3x3 form materialises the transformed input with the three depth taps stacked (`36 x tiles x 3*Cin`) and the
     product (`36 x tiles x Cout`), about 10 activations' worth; layers whose two tensors exceed `_BAND_BYTES` fall back
-    to `mx.conv3d` (whose own temporaries are tiny), so the extra memory stays bounded per layer.
+    to `mx.conv3d` (whose own temporaries are tiny), so the extra memory stays bounded per layer; `cap` replaces the
+    default `_BAND_BYTES` (the stereo cost volumes).
     """
     n, d, h, w, cin = x_shape
     if cin % CV or cout % CV or cin < _MIN_C or cout < _MIN_C or d < _MIN_D or d * h * w < _MIN_VOXELS:
         return False
     tiles = n * d * -(-h // 4) * -(-w // 4)
-    return 36 * tiles * (3 * cin + cout) * itemsize <= _BAND_BYTES
+    return 36 * tiles * (3 * cin + cout) * itemsize <= (_BAND_BYTES if cap is None else cap)
 
 
 _BAND_BYTES = (
     int(os.environ.get("FF_BAND_MB", "192")) << 20
 )  # target size of one band's transformed activations: bounds the peak of huge images
+
+
+def _wide(a: mx.array) -> mx.array:
+    """`a` padded to 16 elements: MLX binds a few bytes as `constant`, which the kernels' `device` casts reject."""
+    return a if a.size >= 16 else mx.concatenate([a.reshape(-1), mx.zeros((16 - a.size,), a.dtype)])
 
 
 def _as(a: mx.array, dtype: mx.Dtype) -> mx.array:
@@ -239,8 +303,9 @@ def _as(a: mx.array, dtype: mx.Dtype) -> mx.array:
     return a if a.dtype == dtype else a.astype(dtype)
 
 
-def _band(x: mx.array, u: mx.array, bias, m, act, slope, residual, r0: int, bth: int):  # noqa: ANN001, ANN202, PLR0913
+def _band(x: mx.array, u: mx.array, bias, m, act, slope, residual, r0: int, bth: int, up: int = 1):  # noqa: ANN001, ANN202, PLR0913
     n, h, wd, c = x.shape
+    h, wd = h * up, wd * up
     a = m + 2
     co = u.shape[2]
     tw = -(-wd // m)
@@ -264,13 +329,14 @@ def _band(x: mx.array, u: mx.array, bias, m, act, slope, residual, r0: int, bth:
             ("CV", CV),
             ("K3", 0),
             ("D", 1),
+            ("UP", up),
         ],
         grid=(c // CV, tw, n * bth),
         threadgroup=(min(c // CV, 256), max(1, tx), 1),
         output_shapes=[(a * a, nt, c)],
         output_dtypes=[x.dtype],
     )[0]
-    p = mx.matmul(v, u)
+    p = _matmul(v, u)
     zero = mx.zeros((co,), dtype=x.dtype)
     txo = min(_TG // (co // CV), tw) if co // CV < _TG else 1
     return k_out(
@@ -324,7 +390,7 @@ def conv3d(
         inputs=[x.reshape(n * d, h, wd, c), off],
         template=[
             ("T", x.dtype), ("C", c), ("H", h), ("W", wd), ("TH", th), ("TW", tw), ("NT", nt),
-            ("MO", m), ("SC", _scale(m, x.dtype)), ("CV", CV), ("K3", 1), ("D", d),
+            ("MO", m), ("SC", _scale(m, x.dtype)), ("CV", CV), ("K3", 1), ("D", d), ("UP", 1),
         ],
         grid=(c3 // CV, tw, n * d * th),
         threadgroup=(min(c3 // CV, 256), max(1, tx), 1),
@@ -364,21 +430,25 @@ def conv3x3(  # noqa: PLR0913
     slope: mx.array | None = None,
     residual: mx.array | None = None,
     bands: int | None = None,
+    up: int = 1,
 ) -> mx.array:
     """NHWC 3x3 convolution, stride 1, zero padding 1, with `u = weights(...)`; bias, activation and residual fused.
+
+    `up`: the convolution of the input's `up`-times nearest upsampling (read through the index, never materialised).
 
     `act`: 0 none, 1 ReLU, 2 PReLU with the per-channel `slope` `[Cout]` (a LeakyReLU is a PReLU with a constant slope).
     `bands`: the image is processed in this many bands of tile rows (default: as many as keep one band's transformed
     activations under `_BAND_BYTES`): the transformed tensors of a huge image never exist whole.
     """
     n, h, wd, c = x.shape
+    h, wd = h * up, wd * up
     th = -(-h // m)
     if bands is None:
         v_bytes = (m + 2) ** 2 * n * th * -(-wd // m) * max(c, u.shape[2]) * x.dtype.size
         bands = max(1, v_bytes // _BAND_BYTES)
     bands = min(bands, th)
     bth = -(-th // bands)
-    outs = [_band(x, u, bias, m, act, slope, residual, r0, min(bth, th - r0)) for r0 in range(0, th, bth)]
+    outs = [_band(x, u, bias, m, act, slope, residual, r0, min(bth, th - r0), up) for r0 in range(0, th, bth)]
     return outs[0] if len(outs) == 1 else mx.concatenate(outs, axis=1)
 
 
@@ -429,6 +499,7 @@ _DIRECT_SRC = """
         size_t o = ((size_t(n) * OH + oy) * OW + ox) * (CO / 4) + cob * QB;
         UR for (int q = 0; q < QB; ++q) {
             float4 s = acc[p][q];
+            if (RES) s += float4(((const device vec<T, 4>*)r)[o + q]);
             if (ACT == 1) s = max(s, 0.0f);
             else if (ACT == 2) {
                 uint c4 = (cob * QB + q) * 4;
@@ -466,8 +537,11 @@ def direct(  # noqa: PLR0913
     *,
     act: int = 0,
     slope: mx.array | None = None,
+    residual: mx.array | None = None,
 ) -> mx.array:
-    """NHWC dense convolution with an OHWI kernel `w`, bias and `act` (as in `conv3x3`) fused; float32 accumulation.
+    """NHWC dense convolution with an OHWI kernel `w`, bias, `residual` add and `act` (as in `conv3x3`) fused.
+
+    Float32 accumulation; the residual is added before the activation.
 
     Odd input channel counts are zero-padded to a multiple of 4 (a 3-channel image stem).
     """
@@ -475,7 +549,7 @@ def direct(  # noqa: PLR0913
         _DIRECT.append(
             metal_kernel(
                 name="conv_direct",
-                input_names=["x", "w", "b", "a"],
+                input_names=["x", "w", "b", "a", "r"],
                 output_names=["out"],
                 source=_DIRECT_SRC,
                 header='#define UR _Pragma("clang loop unroll(full)")\n',
@@ -499,17 +573,185 @@ def direct(  # noqa: PLR0913
         inputs=[
             x,
             _as(wt, x.dtype),
-            _as(bias, x.dtype) if bias is not None else zero,
-            _as(slope, x.dtype) if slope is not None else zero,
+            _wide(_as(bias, x.dtype) if bias is not None else zero),
+            _wide(_as(slope, x.dtype) if slope is not None else zero),
+            _wide(_as(residual, x.dtype) if residual is not None else zero),
         ],
         template=[
             ("T", x.dtype), ("C", c), ("CO", co), ("H", h), ("W", wd), ("OH", oh), ("OW", ow), ("KH", kh), ("KW", kw),
             ("SH", stride[0]), ("SW", stride[1]), ("PH", padding[0]), ("PW", padding[1]), ("DH", dilation[0]),
             ("DW", dilation[1]), ("PX", px), ("COB", cob), ("CV", 4 if c % 4 == 0 else 2), ("HASB", bias is not None),
-            ("ACT", act),
+            ("ACT", act), ("RES", residual is not None),
         ],
         grid=(ncb, owb, n * oh),
         threadgroup=(ncb, max(1, min(owb, _TG // ncb)), 1),
         output_shapes=[(n, oh, ow, co)],
         output_dtypes=[x.dtype],
     )[0]  # fmt: skip
+
+
+# Fused Winograd F(2,3) for the same narrow convs: one simdgroup handles 8 tiles of 2x2 outputs of one tile row, builds
+# their 16 transformed frequency matrices in threadgroup memory, multiplies each by the weights of its frequency on MMA
+# tiles and folds the products straight into 4 output fragments (the inverse transform is +-1 sums), so nothing
+# but the input and the output touches device memory. A dilation `D` is a plain conv on each of the D x D interleaved
+# sub-images.
+_WINO_SRC = """
+    constexpr int NB = COP / 8, KC = C / 8, CSV = C;
+    uint lane = thread_index_in_simdgroup, sgi = simdgroup_index_in_threadgroup;
+    uint tile0 = (threadgroup_position_in_grid.x * SGS + sgi) * 8;
+    uint ty = threadgroup_position_in_grid.y % TYS;
+    uint n = threadgroup_position_in_grid.y / TYS / D, ry = threadgroup_position_in_grid.y / TYS % D;
+    uint rx = threadgroup_position_in_grid.z;
+    if (tile0 >= TXS) return;
+    threadgroup T vs[SGS][16 * 8 * CSV];
+    threadgroup T* v = vs[sgi];
+    for (uint it = lane; it < 8 * (C / 4); it += 32) {
+        uint t = it / (C / 4), cp = it % (C / 4);
+        int tx = int(tile0 + t);
+        float4 d[4][4];
+        UR for (int a = 0; a < 4; ++a) UR for (int b = 0; b < 4; ++b) {
+            int Y = int(ry) + D * (2 * int(ty) - 1 + a), X = int(rx) + D * (2 * tx - 1 + b);
+            bool ok = Y >= 0 && Y < H && X >= 0 && X < W && tx < TXS;
+            d[a][b] = ok ? float4(*(const device vec<T, 4>*)(x + ((size_t(n) * H + Y) * W + X) * C + cp * 4))
+                         : float4(0);
+        }
+        float4 r[4][4];
+        UR for (int b = 0; b < 4; ++b) {
+            r[0][b] = d[0][b] - d[2][b];
+            r[1][b] = d[1][b] + d[2][b];
+            r[2][b] = d[2][b] - d[1][b];
+            r[3][b] = d[1][b] - d[3][b];
+        }
+        UR for (int a = 0; a < 4; ++a) {
+            float4 s[4] = {r[a][0] - r[a][2], r[a][1] + r[a][2], r[a][2] - r[a][1], r[a][1] - r[a][3]};
+            UR for (int b = 0; b < 4; ++b)
+                *(threadgroup vec<T, 4>*)(v + ((a * 4 + b) * 8 + t) * CSV + cp * 4) =
+                    vec<T, 4>(s[b] * (1.0f / float(SC)));
+        }
+    }
+    simdgroup_barrier(mem_flags::mem_threadgroup);
+    simdgroup_float8x8 acc[4][NB];
+    UR for (int o = 0; o < 4; ++o) UR for (int j = 0; j < NB; ++j) acc[o][j] = simdgroup_float8x8(0.0f);
+    UR for (int f = 0; f < 16; ++f) {
+        simdgroup_matrix<T, 8, 8> am[KC];
+        UR for (int kc = 0; kc < KC; ++kc) simdgroup_load(am[kc], v + f * 8 * CSV + kc * 8, CSV);
+        UR for (int j = 0; j < NB; ++j) {
+            // each frequency's product is summed over the channels in MA (half or float), the 16 of them in float
+            simdgroup_matrix<MA, 8, 8> mf = simdgroup_matrix<MA, 8, 8>(MA(0));
+            UR for (int kc = 0; kc < KC; ++kc) {
+                simdgroup_matrix<T, 8, 8> bm;
+                simdgroup_load(bm, u + (size_t(f) * C + kc * 8) * COP + j * 8, COP);
+                simdgroup_multiply_accumulate(mf, am[kc], bm, mf);
+            }
+            UR for (int o = 0; o < 4; ++o) {
+                const float c = AT[(o / 2) * 4 + f / 4] * AT[(o % 2) * 4 + f % 4];
+                if (c != 0.0f)
+                    UR for (int e = 0; e < 2; ++e) acc[o][j].thread_elements()[e] += c * float(mf.thread_elements()[e]);
+            }
+        }
+    }
+    short qid = lane / 4;
+    short fm = (qid & 4) + ((lane / 2) % 4);
+    short fn = (qid & 2) * 2 + (lane % 2) * 2;
+    int tx = int(tile0) + fm;
+    UR for (int o = 0; o < 4; ++o) {
+        int Y = int(ry) + D * (2 * int(ty) + o / 2), X = int(rx) + D * (2 * tx + o % 2);
+        if (Y >= H || X >= W || tx >= TXS) continue;
+        size_t at = ((size_t(n) * H + Y) * W + X) * CO;
+        UR for (int j = 0; j < NB; ++j) {
+            int c = j * 8 + fn;
+            if (c >= CO) continue;
+            bool two = c + 1 < CO;
+            float2 s = float2(acc[o][j].thread_elements()[0], acc[o][j].thread_elements()[1]) * float(SC);
+            if (HASB) s += float2(float(b[c]), two ? float(b[c + 1]) : 0.0f);
+            if (RES) s += two ? float2(*(const device vec<T, 2>*)(r + at + c)) : float2(float(r[at + c]), 0.0f);
+            if (ACT == 1) s = max(s, 0.0f);
+            else if (ACT == 2) s = select(s * float2(float(a[c]), two ? float(a[c + 1]) : 0.0f), s, s > 0.0f);
+            if (CO % 2 == 0) *(device vec<T, 2>*)(out + at + c) = vec<T, 2>(s);
+            else {
+                out[at + c] = T(s.x);
+                if (two) out[at + c + 1] = T(s.y);
+            }
+        }
+    }
+"""
+_WINO: list[object] = []
+_WINO_SGS = 2  # (1 above 32 input channels: the transformed tiles need 16 KB each)
+_WINO_HALF_C = 32  # from this many input channels the per-frequency product is accumulated in half (CUDA's does too)
+
+
+def wino_supported(cin: int, cout: int, k: tuple[int, int], stride: tuple[int, int], dtype: mx.Dtype) -> bool:
+    """Whether `wino` takes this dense conv: 3x3 at stride 1, 16..32 input and 8..32 output channels (multiples of 8).
+
+    Float16 or bfloat16 only. Measured (M1 Pro, 1 image): up to 3.6x faster than `mx.conv2d`; against MPS it wins at
+    16 -> 16 and trails by a fifth at 32 -> 32.
+    """
+    return (
+        k == (3, 3)
+        and stride == (1, 1)
+        and cin % 8 == 0
+        and 16 <= cin <= 64
+        and 1 <= cout <= 40
+        and dtype in (mx.float16, mx.bfloat16)
+    )
+
+
+def wino(  # noqa: PLR0913
+    x: mx.array,
+    u: mx.array,
+    bias: mx.array | None,
+    dilation: int = 1,
+    *,
+    cout: int | None = None,
+    act: int = 0,
+    slope: mx.array | None = None,
+    residual: mx.array | None = None,
+) -> mx.array:
+    """Same-padded 3x3 conv with `u = weights_padded(w, dtype)`, bias, `residual` (before the act) and `act` fused.
+
+    `cout`: the real number of output channels when it is not a multiple of 8.
+    """
+    if not _WINO:
+        _WINO.append(
+            metal_kernel(
+                name="conv_wino_fused",
+                input_names=["x", "u", "b", "a", "r"],
+                output_names=["out"],
+                source=_WINO_SRC,
+                header="#include <metal_simdgroup_matrix>\n" + _header(2),
+            )
+        )
+    n, h, wd, c = x.shape
+    cop = u.shape[2]
+    co = cout or cop
+    sgs = _WINO_SGS if c <= 32 else 1
+    d = dilation
+    tys, txs = (h + 2 * d - 1) // (2 * d), (wd + 2 * d - 1) // (2 * d)  # 2x2 tiles of a sub-image
+    zero = mx.zeros((co,), dtype=x.dtype)
+    return _WINO[0](  # ty: ignore[call-non-callable]
+        inputs=[
+            x,
+            u,
+            _wide(_as(bias, x.dtype) if bias is not None else zero),
+            _wide(_as(slope, x.dtype) if slope is not None else zero),
+            _wide(_as(residual, x.dtype) if residual is not None else zero),
+        ],
+        template=[
+            ("T", x.dtype), ("C", c), ("CO", co), ("COP", cop), ("H", h), ("W", wd), ("D", d), ("TYS", tys),
+            ("TXS", txs),
+            ("SGS", sgs), ("SC", _scale(2, x.dtype)), ("MA", x.dtype if c >= _WINO_HALF_C else mx.float32),
+            ("HASB", bias is not None), ("ACT", act),
+            ("RES", residual is not None),
+        ],
+        grid=(-(-txs // (8 * sgs)) * sgs * 32, n * d * tys, d),
+        threadgroup=(sgs * 32, 1, 1),
+        output_shapes=[(n, h, wd, co)],
+        output_dtypes=[x.dtype],
+    )[0]  # fmt: skip
+
+
+def weights_padded(w: mx.array, dtype: mx.Dtype) -> mx.array:
+    """`weights(w, 2, dtype)` with the output channels zero-padded to a multiple of 8 (what `wino` multiplies)."""
+    u = weights(w, 2, dtype)
+    pad = -u.shape[2] % 8
+    return mx.pad(u, [(0, 0), (0, 0), (0, pad)]) if pad else u

@@ -5,21 +5,28 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-import torch
+import numpy as np
 
+from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
-from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
+from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import CardError
 from fastforks._core.image import ImageLike, to_rgb_batch, unbatch
 from fastforks._core.labels import label_set
+from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.outputs import MapOutputs
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    import torch
+
     from fastforks.segmentation._runner import Runner
+else:
+    torch = lazy("torch")
+
 
 __all__ = ["Backend", "SegmentationModel", "SegmentationResult", "list_models", "load", "model_card"]
 
@@ -91,11 +98,12 @@ class SegmentationModel(core.Model):
         self._check_size(x)
         (h, w), c = x.shape[-2:], len(self.class_names)
         log_space = self._runner.probabilities
+        host = self._device is arrays.HOST  # an array runner: NumPy in and out, no torch
 
         def run(chunk: torch.Tensor) -> dict[str, torch.Tensor]:  # argmax per chunk: only labels are kept
             if not logits:  # the runner may skip the full-resolution logits
                 labels = self._runner.labels(chunk)
-                if tuple(labels.shape) != (chunk.shape[0], h, w) or labels.dtype != torch.int64:
+                if tuple(labels.shape) != (chunk.shape[0], h, w) or labels.dtype != (np.int64 if host else torch.int64):
                     want = (chunk.shape[0], h, w)
                     msg = f"{self.variant.ref}: labels {labels.dtype} {tuple(labels.shape)}, expected int64 {want}"
                     raise CardError(msg)
@@ -103,6 +111,11 @@ class SegmentationModel(core.Model):
             out = self._runner(chunk)
             scores = self._check_outputs(out, {"logits": (chunk.shape[0], c, h, w)}, cast=False)["logits"]
             labels = scores.argmax(1)  # on the raw scores: the floor below cannot create ties
+            if host:
+                scores = scores.astype(np.float32, copy=False)
+                if log_space:
+                    scores = np.log(np.maximum(scores, np.float32(1e-30)))
+                return {"labels": labels.astype(np.int64, copy=False), "logits": scores}
             if log_space:
                 # Allocate one float32 result while preserving the runner's output.
                 if scores.dtype == torch.float32:
@@ -114,7 +127,7 @@ class SegmentationModel(core.Model):
                 logits_result = scores.float()
             return {"labels": labels, "logits": logits_result}
 
-        maps = unbatch(self._batched(run, x), image)
+        maps = unbatch(self._batched(run, x, graph_input=None if logits else image), image)
         return SegmentationResult(
             maps["labels"], maps.get("logits"), self.class_names, self.variant.ref, self.backend, self.options
         )
@@ -122,7 +135,7 @@ class SegmentationModel(core.Model):
 
 def bench_inputs(model: SegmentationModel, size: BenchSize) -> BenchInputs:
     """`fastforks bench` call: one synthetic image `[1, 3, H, W]`, labels only (the default call)."""
-    return (synthetic_image(size.height, size.width, model._device),), {}  # noqa: SLF001
+    return (synthetic_image(size.height, size.width, input_device(model)),), {}
 
 
 list_models, model_card, load = task_api(TASK, SegmentationModel)

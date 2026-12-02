@@ -9,17 +9,19 @@ while an `mlx_wrap.port` runner is running (`mlx_wrap.POST_ON_MLX`): the same ha
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import torch
 
 from fastforks._core.mlx import metal_kernel, mx, to_mx
+from fastforks.kernels.graph_mlx.ops import bilinear_nhwc
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-__all__ = ["resize_argmax", "slide_scores", "upsample_argmax"]
+    import torch
+
+__all__ = ["mask_sigmoid_rows", "resize", "resize_argmax", "slide_scores", "steps_argmax", "upsample_argmax"]
 
 _CHUNK_ELEMENTS = 1 << 26  # float32 elements of one class chunk's resized scores (256 MB)
 
@@ -44,8 +46,26 @@ def _resize(x: mx.array, size: Sequence[int]) -> mx.array:
         shape = [1, 1, 1, 1]
         shape[axis] = n
         a = mx.take(x, i0, axis=axis)
-        x = a + (mx.take(x, i1, axis=axis) - a) * t.reshape(shape)
+        # weights in the map's own float dtype: float32 taps would promote a float16 map (and every map built on
+        # it) to float32, twice the memory of the graph translation's resize
+        x = a + (mx.take(x, i1, axis=axis) - a) * t.reshape(shape).astype(x.dtype)
     return x
+
+
+def resize(x: mx.array, size: Sequence[int]) -> mx.array:
+    """`[B, h, w, C]` to `[B, *size, C]`: bilinear, half-pixel centres, the values of torch's resize (lazy).
+
+    One pass of the graph translation's NHWC kernel (`ops.bilinear_nhwc`: the four taps read straight from `x`,
+    float32 accumulation, one rounding to `x`'s dtype); `_resize`'s axis-by-axis gathers materialise two maps per
+    axis and round the float16 map twice.
+    """
+    h, w = x.shape[1:3]
+    oh, ow = int(size[0]), int(size[1])
+    if (h, w) == (oh, ow):
+        return x
+    if x.ndim != 4 or x.dtype not in (mx.float16, mx.bfloat16, mx.float32):  # noqa: PLR2004 - NHWC
+        return _resize(x, size)
+    return bilinear_nhwc(x, (oh, ow), (h / oh, w / ow), align=False)
 
 
 def _steps(x: mx.array, sizes: Sequence[Sequence[int]]) -> mx.array:
@@ -130,21 +150,118 @@ _ARGMAX2 = metal_kernel(
 )
 
 
+_MASK_ROWS = metal_kernel(
+    name="seg_mask_resize2_sigmoid",
+    input_names=["x", "my0", "my1", "mwy", "mx0", "mx1", "mwx", "y0", "y1", "wy", "x0", "x1", "wx"],
+    output_names=["out"],
+    source="""
+        // rows of the mask logits after both bilinear steps (as `seg_resize2_argmax`), then the sigmoid: one thread
+        // per output pixel walks the queries, so neither resized grid exists
+        uint ox = thread_position_in_grid.x, oy = thread_position_in_grid.y;
+        if (ox >= OW || oy >= uint(y0_shape[0])) return;
+        int W = x_shape[1];
+        int ty[2] = {int(y0[oy]), int(y1[oy])}, tx[2] = {int(x0[ox]), int(x1[ox])};
+        const device float* q[2][2][2][2];  // [mid row][mid col][source row][source col]
+        float cy[2][2], cx[2][2];
+        for (int i = 0; i < 2; ++i) {
+            for (int j = 0; j < 2; ++j) {
+                int a = ty[i], b = tx[j];
+                cy[i][j] = mwy[a];
+                cx[i][j] = mwx[b];
+                int r0 = my0[a], r1 = my1[a], c0 = mx0[b], c1 = mx1[b];
+                q[i][j][0][0] = x + (size_t(r0) * W + c0) * C;
+                q[i][j][0][1] = x + (size_t(r0) * W + c1) * C;
+                q[i][j][1][0] = x + (size_t(r1) * W + c0) * C;
+                q[i][j][1][1] = x + (size_t(r1) * W + c1) * C;
+            }
+        }
+        float fx = wx[ox], fy = wy[oy];
+        device T* o = out + (size_t(oy) * OW + ox) * C;
+        for (int c = 0; c < C; ++c) {
+            float m[2][2];
+            for (int i = 0; i < 2; ++i) {
+                for (int j = 0; j < 2; ++j) {
+                    float l = q[i][j][0][0][c] + (q[i][j][1][0][c] - q[i][j][0][0][c]) * cy[i][j];
+                    float r = q[i][j][0][1][c] + (q[i][j][1][1][c] - q[i][j][0][1][c]) * cy[i][j];
+                    m[i][j] = l + (r - l) * cx[i][j];
+                }
+            }
+            float top = m[0][0] + (m[0][1] - m[0][0]) * fx;
+            float bot = m[1][0] + (m[1][1] - m[1][0]) * fx;
+            o[c] = T(1.0f / (1.0f + exp(-(top + (bot - top) * fy))));
+        }
+    """,
+)
+
+
+def mask_sigmoid_rows(x: mx.array, sizes: Sequence[Sequence[int]], rows: tuple[int, int], dtype: mx.Dtype) -> mx.array:
+    """Rows `[rows[0], rows[1])` of `sigmoid(resize(resize(x, mid)[:crop[0], :crop[1]], size))`: `[n * W, C]`, lazy.
+
+    `sizes` is `(mid, crop, size)`. `x` `[h, w, C]` float32 mask logits (channels last); both steps bilinear with
+    half-pixel centres, computed in float32 and rounded once to `dtype`. The Mask2Former-family semantic inference at
+    the image size: the padded-size and the image-size logits of every query never exist (250 queries at
+    1024 x 2048: 2 GB in float32).
+    """
+    h, w, c = x.shape
+    mid, crop, size = sizes
+    my0, my1, mwy = _taps(h, mid[0])
+    mx0, mx1, mwx = _taps(w, mid[1])
+    y0, y1, wy = (t[rows[0] : rows[1]] for t in _taps(crop[0], size[0]))
+    x0, x1, wx = _taps(crop[1], size[1])
+    n = rows[1] - rows[0]
+    (out,) = _MASK_ROWS(
+        inputs=[x, my0, my1, mwy, mx0, mx1, mwx, y0, y1, wy, x0, x1, wx],
+        template=[("T", dtype), ("C", c), ("OW", size[1])],
+        grid=(size[1], n, 1),
+        threadgroup=(32, 8, 1),
+        output_shapes=[(n * size[1], c)],
+        output_dtypes=[dtype],
+    )
+    return out
+
+
 def upsample_argmax(scores: torch.Tensor, sizes: Sequence[Sequence[int]]) -> torch.Tensor:
     """Per-pixel argmax `[B, H, W]` (int64) of `scores` resized through `sizes`; the first class wins ties.
 
     Every step but the last runs as array operations on the (small) intermediate scores; the last resize and the
     argmax are one kernel, so the full-resolution scores never exist.
     """
-    x = to_mx(scores.float().permute(0, 2, 3, 1))
+    return steps_argmax(to_mx(scores.float().permute(0, 2, 3, 1)), sizes)
+
+
+def steps_argmax(x: mx.array, sizes: Sequence[Sequence[int]]) -> torch.Tensor:
+    """`steps_argmax_np` as a torch tensor."""
+    import torch  # noqa: PLC0415 - the torch result of a torch caller; the array runners use `steps_argmax_np`
+
+    return torch.from_numpy(steps_argmax_np(x, sizes))
+
+
+def steps_argmax_np(x: mx.array, sizes: Sequence[Sequence[int]]) -> np.ndarray:
+    """`upsample_argmax` of float32 MLX scores `[B, h, w, C]` (a hand-written network's logits): `[B, H, W]` int64."""
     if len(sizes) == 2 and not os.environ.get("FF_MLX_SEG_UNFUSED"):  # noqa: PLR2004 - the usual model + image resize
         return _fused2(x, sizes)
     for size in sizes[:-1]:
         x = _resize(x, size)
-    return resize_argmax(x, sizes[-1])
+    return resize_argmax_np(x, sizes[-1])
+
+
+def steps_scores_np(x: mx.array, sizes: Sequence[Sequence[int]]) -> np.ndarray:
+    """Float32 scores `[B, h, w, C]` resized through `sizes`, as NumPy `[B, C, H, W]` (a hand-written net's logits)."""
+    for size in sizes:
+        x = resize(x, size)
+    out = x.astype(mx.float32).transpose(0, 3, 1, 2)
+    mx.eval(out)
+    return np.ascontiguousarray(np.array(out))
 
 
 def resize_argmax(x: mx.array, size: Sequence[int]) -> torch.Tensor:
+    """`resize_argmax_np` as a torch tensor."""
+    import torch  # noqa: PLC0415 - the torch result of a torch caller; the array runners use `resize_argmax_np`
+
+    return torch.from_numpy(resize_argmax_np(x, size))
+
+
+def resize_argmax_np(x: mx.array, size: Sequence[int]) -> np.ndarray:
     """Per-pixel argmax `[B, H, W]` (int64) of the float32 scores `[B, h, w, C]` resized to `size`, in one kernel."""
     b, h, w, c = x.shape
     oh, ow = size
@@ -159,7 +276,7 @@ def resize_argmax(x: mx.array, size: Sequence[int]) -> torch.Tensor:
         output_dtypes=[mx.int32],
     )
     mx.eval(out)
-    return torch.from_numpy(np.array(out)).to(torch.int64)
+    return np.array(out).astype(np.int64)
 
 
 _SLIDE = metal_kernel(
@@ -196,7 +313,7 @@ _SLIDE = metal_kernel(
 
 
 def slide_scores(
-    logits: Callable[[torch.Tensor], mx.array], x: torch.Tensor, crop: Sequence[int], stride: Sequence[int]
+    logits: Callable[[Any], mx.array], x: torch.Tensor | mx.array, crop: Sequence[int], stride: Sequence[int]
 ) -> mx.array | None:
     """The mmseg `slide_inference` (`seginfer.slide`) of a network with low-resolution logits, on MLX.
 
@@ -211,7 +328,13 @@ def slide_scores(
         return None
     ys = [min(i * sh, h - ch) for i in range((h - ch + sh - 1) // sh + 1)]
     xs = [min(j * sw, w - cw) for j in range((w - cw + sw - 1) // sw + 1)]
-    low = [logits(torch.cat([x[:, :, y : y + ch, x1 : x1 + cw] for x1 in xs])).astype(mx.float32) for y in ys]
+    if isinstance(x, mx.array):  # a torch-free caller
+        cat = mx.concatenate
+    else:
+        import torch  # noqa: PLC0415 - see `resize_argmax`
+
+        cat = torch.cat
+    low = [logits(cat([x[:, :, y : y + ch, x1 : x1 + cw] for x1 in xs])).astype(mx.float32) for y in ys]
     lows = mx.concatenate(low) if len(low) > 1 else low[0]
     _, gh, gw, c = lows.shape
     oy = mx.array(np.repeat(np.array(ys, np.int32), len(xs)))
@@ -227,7 +350,7 @@ def slide_scores(
     return out
 
 
-def _fused2(x: mx.array, sizes: Sequence[Sequence[int]]) -> torch.Tensor:
+def _fused2(x: mx.array, sizes: Sequence[Sequence[int]]) -> np.ndarray:
     b, h, w, c = x.shape
     (mh, mw), (oh, ow) = sizes
     my0, my1, mwy = _taps(h, mh)
@@ -243,4 +366,4 @@ def _fused2(x: mx.array, sizes: Sequence[Sequence[int]]) -> torch.Tensor:
         output_dtypes=[mx.int32],
     )
     mx.eval(out)
-    return torch.from_numpy(np.array(out)).to(torch.int64)
+    return np.array(out).astype(np.int64)

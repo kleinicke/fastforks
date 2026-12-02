@@ -15,7 +15,7 @@ from PIL import Image
 import fastforks
 from fastforks import InputError
 from fastforks._core import image as image_mod
-from fastforks._core.image import to_rgb_batch
+from fastforks._core.image import to_rgb_batch, unbatch
 from fastforks._core.upload import device_tensor
 from fastforks.stereo import pipeline
 
@@ -356,3 +356,22 @@ def test_device_tensor_matches_torch_tensor() -> None:
         got = device_tensor(data, device="cpu", dtype=dtype)
         assert got.dtype == want.dtype
         assert torch.equal(got, want)
+
+
+def test_unbatch_keeps_zero_dim_numpy_arrays() -> None:
+    """The first of an array runner's `[1]` map is a 0-d array (not a NumPy scalar that `to_torch` rejects)."""
+    out = unbatch({"roll": np.zeros(1, np.float32), "t": torch.zeros(1)}, "x.png")
+    assert isinstance(out["roll"], np.ndarray)
+    assert out["roll"].shape == ()
+    assert out["t"].shape == ()
+
+
+def test_float64_arrays_stay_on_the_cpu_for_mps() -> None:
+    """MPS has no float64: `to_torch` keeps such an array on the CPU instead of raising."""
+    import numpy as np  # noqa: PLC0415
+
+    from fastforks._core import arrays  # noqa: PLC0415
+
+    t = arrays.to_torch(np.zeros((2, 2)), "mps")
+    assert t.device.type == "cpu"
+    assert str(t.dtype) == "torch.float64"

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import logging
 
 import numpy as np
 import pytest
@@ -12,7 +11,6 @@ from PIL import Image
 
 from fastforks import InputError, OptionsError, classification
 from fastforks._core import cli
-from fastforks._core import image as image_mod
 from fastforks._core import io as ffio
 from fastforks._core.image import decode_image
 from fastforks.depth import DepthResult
@@ -70,17 +68,6 @@ def _jpeg(orientation):
     buf = io.BytesIO()
     Image.new("RGB", (8, 4), (10, 20, 30)).save(buf, "JPEG", exif=exif)
     return buf.getvalue()
-
-
-def test_exif_orientation_warns_once_without_changing_pixels(monkeypatch, caplog):
-    monkeypatch.setattr(image_mod, "_exif_warned", False)
-    with caplog.at_level(logging.WARNING, logger="fastforks._core.image"):
-        assert decode_image(_jpeg(1)).shape == (4, 8, 3)
-        assert not caplog.records
-        assert decode_image(_jpeg(6)).shape == (4, 8, 3)  # stored pixels, not rotated
-        assert decode_image(_jpeg(3)).shape == (4, 8, 3)
-    assert len(caplog.records) == 1
-    assert "exif_transpose" in caplog.records[0].getMessage()
 
 
 def test_cmyk_hint():

@@ -15,7 +15,7 @@ order: right eye, left eye, nose tip, right and left mouth corner (of the person
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import sys
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import torch
@@ -28,25 +28,13 @@ from fastforks.pose.models.retinaface.model import nms
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
-from .net import HEAD, Arch, YuNet, convert
+from .net import YuNet, convert
+from .params import DIVISOR, HEAD, LANDMARKS, STRIDES, Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from fastforks.pose._runner import Context
-
-STRIDES = (8, 16, 32)  # fixed: reference feature strides
-DIVISOR = 32  # fixed: reference evaluation padding (`Pad(size_divisor=32)`)
-LANDMARKS = 5  # fixed: reference landmarks per face
-
-
-@dataclass(frozen=True)
-class Params(Arch):
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    nms_iou: float  # NMS IoU threshold
-    score_threshold: float  # option: minimum face score
-    cuda_graphs: bool  # option: kernels replays the network from CUDA graphs for small repeated shapes
 
 
 def points(maps: tuple[torch.Tensor, ...]) -> torch.Tensor:
@@ -188,12 +176,17 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Build the network as portable does, with a CUDA graph cache for it."""
         super().__init__(ctx)
+        # The first request builds the cuDNN plans when construction is immediate.
+        capture_directly = (
+            sys.platform == "linux" and cudnn_hacc.BUILD_AFTER == 0 and torch.cuda.get_allocator_backend() == "native"
+        )
         self.graphs = SmallShapeGraphs(
             super().decoded,
             pixels=_GRAPH_PIXELS,
             graphs=_GRAPHS,
             enabled=ctx.params.cuda_graphs,
-            capture_after=cudnn_hacc.capture_after(),
+            capture_after=1 if capture_directly else cudnn_hacc.capture_after(),
+            capture_warmup=not capture_directly,
         )
 
     def decoded(self, image: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -214,5 +207,6 @@ class _OneImage(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_OneImage),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OneImage)}

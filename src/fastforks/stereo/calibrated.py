@@ -13,15 +13,17 @@ import logging
 import os
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, Self, TypeAlias, cast
+from typing import TYPE_CHECKING, Any, Literal, Self, TypeAlias, cast
 
 import numpy as np
-import torch
 
+from fastforks._core import arrays
 from fastforks._core.arguments import renamed_attributes, warn_renamed
 from fastforks._core.errors import InputError, OptionsError
 from fastforks._core.image import checked_ranges
 from fastforks._core.io import MAP_SUFFIXES, check_suffix
+from fastforks._core.lazy import lazy
+from fastforks._core.model import Model
 from fastforks._core.outputs import MapOutputs, short_repr
 from fastforks._core.save import CLOUD_SUFFIXES
 from fastforks.stereo.geometry.calib import read_calib
@@ -34,8 +36,13 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from typing import Any
 
+    import torch
+
     from fastforks._core.model import Backend
     from fastforks.stereo._api import StereoModel
+else:
+    torch = lazy("torch")
+
 
 Views: TypeAlias = Literal["left", "right", "both"]
 Rig: TypeAlias = "str | os.PathLike[str] | StereoRig | Rectification | RectifiedRig"
@@ -193,8 +200,12 @@ def run_views(
     maps: dict[str, dict[str, Any]] = {}
     for i, view in enumerate(view_names(views)):
         # the mirrored pair of "both" has the pixel values just checked by the left run
-        with checked_ranges() if i else contextlib.nullcontext():
-            res = model(left, right) if view == "left" else model(right.flip(-1), left.flip(-1))
+        with (
+            checked_ranges() if i else contextlib.nullcontext(),
+            Model._without_graph_admission(model),  # noqa: SLF001 - allow callable models with the same device contract
+        ):
+            kw: dict[str, Any] = {"outputs": "torch"} if model._device is arrays.HOST else {}  # noqa: SLF001 - an array runner
+            res = model(left, right, **kw) if view == "left" else model(right.flip(-1), left.flip(-1), **kw)
         out: dict[str, Any] = {"disparity": res.disparity, "confidence": res.confidence, **res.extras}
         if view == "right":
             out = {k: None if v is None else v.flip(-1) for k, v in out.items()}
@@ -318,7 +329,7 @@ class StereoView(MapOutputs):
 
     def _carry(self, device: torch.device) -> Self:
         """`dataclasses.replace` with the maps moved and the non-field state (image, device, source, depth cache)."""
-        new = self._moved(lambda t: t.to(device))
+        new = self._moved(lambda t: t if isinstance(t, np.ndarray) else t.to(device))  # numpy maps stay arrays
         image = self.__dict__.get("_image")
         object.__setattr__(new, "_image", None if image is None else image.to(device))
         object.__setattr__(new, "_device", device)
@@ -487,8 +498,9 @@ def make_view(  # noqa: PLR0913
     rest = {k: v for k, v in maps.items() if k not in ("disparity", "confidence")}
     view = StereoView(name, maps["disparity"], maps.get("confidence"), rest, geometry)
     object.__setattr__(view, "_image", image)  # not fields: numpy() and repr skip them
+    host = device is arrays.HOST  # an array runner's plain call: NumPy maps, no calibration, so no tensor view of them
     object.__setattr__(view, "_device", device or torch.device("cpu"))
-    if isinstance(source, np.ndarray):
+    if isinstance(source, np.ndarray) and not host:
         object.__setattr__(view, "_source", torch.from_numpy(source if source.flags.writeable else source.copy()))
     if depth is not None:
         depth = _readonly(depth) if isinstance(depth, np.ndarray) else depth
@@ -691,6 +703,27 @@ def plain_result(  # noqa: PLR0913, PLR0917 - the maps, then what every result n
     return result
 
 
+def host_views_to_torch(result: StereoResult, device: torch.device | None = None) -> StereoResult:
+    """`result` with the NumPy maps of an array runner's plain call (`HOST` views) as tensors on `device` (CPU if None).
+
+    The MLX port computes on arrays; a call that asked for torch outputs (the default with torch installed) gets
+    tensors like every other task, calibrated or `run_many` views are left as they are.
+    """
+    by_view = result.__dict__.get("_by_view")
+    if not by_view or not any(v.__dict__.get("_device") is arrays.HOST for v in by_view.values()):
+        return result
+    target = device or torch.device("cpu")
+
+    def one(v: StereoView) -> StereoView:
+        if v.__dict__.get("_device") is not arrays.HOST:
+            return v
+        maps = {"disparity": v.disparity, "confidence": v.confidence, **v.extras}
+        tensors = {k: None if m is None else arrays.to_torch(m, target) for k, m in maps.items()}  # ty: ignore[invalid-argument-type]
+        return make_view(v.name, tensors, v.rectification, image=v.__dict__.get("_image"), device=target)
+
+    return dataclasses.replace(result, _by_view={n: one(v) for n, v in by_view.items()})
+
+
 def build_result(
     model: StereoModel,
     geometry: Geometry | None,
@@ -703,6 +736,8 @@ def build_result(
         model.variant.ref, model.backend, model.options, views, geometry, calibrated=geometry is not None
     )
     device = model._device  # noqa: SLF001 - where the model's maps are
+    if device is arrays.HOST:  # an array runner: the calibrated maps are CPU tensors
+        device = torch.device("cpu")
     by_view = {v: make_view(v, m, geometry, image=images[side_of(v)], device=device) for v, m in maps.items()}
     object.__setattr__(result, "_by_view", by_view)
     return result

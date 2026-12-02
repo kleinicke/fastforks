@@ -8,7 +8,9 @@ dropdown, weights download automatically, and it runs on Windows, Linux and macO
 Tasks: depth and video depth, surface normals, background removal / matting, segmentation (SAM, SAM 2.1, SAM 3,
 CLIPSeg), video segmentation (SAM 2 / SAMURAI), object detection (open-vocabulary too), pose (body, wholebody, hands,
 faces), frame interpolation, classification, tagging (WD tagger), NSFW check, semantic segmentation, clothes / face
-parsing, stereo disparity, optical flow and warping, point tracking, upscaling / restoration, face restoration.
+parsing, stereo disparity, optical flow and warping, point tracking, upscaling / restoration, face restoration, camera
+calibration, OCR, feature maps, image matching, multi-view scenes (cameras, depth, point clouds), depth completion,
+structure from motion (COLMAP) and medical volume segmentation.
 
 > **Licences.** This pack has every fastforks model. Some are for non-commercial / research use only (their code or
 > weights licence; GPL code: its copyleft terms): their dropdown entries are tagged `[non-commercial]`, and installing
@@ -27,31 +29,33 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
 
 - **Depth**:
   - Depth Anything 3: `da3-giant-1.1 [non-commercial]`, `da3-large-1.1 [non-commercial]`, `da3metric-large`, `da3mono-large`, `da3nested-giant-large-1.1 [non-commercial]`
-  - Depth Anything V2: `depth-anything-v2-b [non-commercial]`, `depth-anything-v2-l [non-commercial]`, `depth-anything-v2-metric-hypersim-b`, `depth-anything-v2-metric-hypersim-l`, `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-b`, `depth-anything-v2-metric-vkitti-l`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-s`, `distill-any-depth-b`, `distill-any-depth-l`, `distill-any-depth-s`
+  - Depth Anything V2: `depth-anything-v2-b [non-commercial]`, `depth-anything-v2-l [non-commercial]`, `depth-anything-v2-metric-hypersim-b [non-commercial]`, `depth-anything-v2-metric-hypersim-l [non-commercial]`, `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-b [non-commercial]`, `depth-anything-v2-metric-vkitti-l [non-commercial]`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-s`, `distill-any-depth-b [non-commercial]`, `distill-any-depth-l [non-commercial]`, `distill-any-depth-s`
   - Depth Pro: `depth-pro [non-commercial]`
   - DepthFM: `depthfm-v1`
   - Marigold: `marigold-depth-v1-1`
   - Marigold V2: `marigold-v2-depth`
-  - Metric3D v2: `metric3d-vit-large`
+  - Metric3D v2: `metric3d-vit-large [non-commercial]`
   - MiDaS v3.1: `midas-dpt-beit-large-512`
   - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
   - PointDiT: `pointdit-b-512`, `pointdit-l-512`
   - UniDepth V2: `unidepth-v2-vitl14 [non-commercial]`
   - UniK3D: `unik3d-vitl [non-commercial]`
+  - ZipDepth: `zipdepth-base`, `zipdepth-base-npu`
   - ZoeDepth: `zoedepth-nk`
 - **Video depth**:
   - Video Depth Anything: `video-depth-anything-metric-s`, `video-depth-anything-s`
 - **Normals**:
   - Lotus normals: `lotus-normal-d-v1-1`, `lotus-normal-g-v1-1`
   - Marigold normals LCM: `marigold-normals-lcm-v0-1`
-  - Metric3D v2: `metric3d-vit-large`
+  - Metric3D v2: `metric3d-vit-large [non-commercial]`
   - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
+  - Sapiens2 normals: `sapiens2-normal-0.4b [licence unclear]`, `sapiens2-normal-1b [licence unclear]`
   - StableNormal turbo: `stablenormal-turbo`
 - **Line art / edges**:
   - AnyLine line art: `anyline`
   - HED soft edges (ControlNet 1.1): `hed`
-  - Line art (informative-drawings): `lineart`, `lineart-coarse`
-  - Anime line art: `lineart-anime`
+  - Line art (informative-drawings): `lineart [non-commercial]`, `lineart-coarse [non-commercial]`
+  - Anime line art: `lineart-anime [non-commercial]`
   - M-LSD line segments: `mlsd`
   - PiDiNet soft edges: `pidinet [non-commercial]`
   - TEED edges: `teed`
@@ -64,6 +68,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - ViTMatte: `vitmatte-b`, `vitmatte-s`
 - **Segment (SAM)**:
   - CLIPSeg (text-prompted segmentation, CLIP B/16): `clipseg`
+  - EdgeTAM: `edgetam`
   - EfficientViT-SAM: `efficientvit-sam-l0`, `efficientvit-sam-l1`, `efficientvit-sam-l2`, `efficientvit-sam-xl0`, `efficientvit-sam-xl1`
   - MobileSAM: `mobile-sam`
   - HQ-SAM: `sam-hq-vit-b`, `sam-hq-vit-h`, `sam-hq-vit-l`
@@ -73,10 +78,11 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
 - **Segment like a reference (INSID3)**:
   - INSID3: `insid3-vitl16`
 - **Detect objects**:
-  - D-FINE (HGNetV2, N / S / M / L / X): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`
+  - Cellpose-SAM: `cellpose-sam`
+  - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
-  - Grounding DINO and MM-Grounding-DINO (open-vocabulary, Swin-T and Swin-B): `grounding-dino-base`, `grounding-dino-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-tiny`
+  - Grounding DINO, MM-Grounding-DINO and LLMDet (open-vocabulary, Swin-T / B / L): `grounding-dino-base`, `grounding-dino-tiny`, `llmdet-base`, `llmdet-large`, `llmdet-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `mm-grounding-dino-tiny`
   - LW-DETR (ViT, tiny / small / medium / large / xlarge): `lw-detr-large-coco`, `lw-detr-medium-coco`, `lw-detr-small-coco`, `lw-detr-tiny-coco`, `lw-detr-xlarge-coco`
   - OWLv2 (open-vocabulary, CLIP B/16 and L/14): `owlv2-b16`, `owlv2-l14`
   - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
@@ -86,9 +92,12 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
 - **Pose**:
   - RTMPose: `dwpose-l`, `dwpose-l-384`, `dwpose-m`, `dwpose-s`, `dwpose-t`, `rtmpose-l`, `rtmpose-l-384`, `rtmpose-l-halpe26`, `rtmpose-l-halpe26-384`, `rtmpose-m`, `rtmpose-m-384`, `rtmpose-m-ap10k`, `rtmpose-m-face6`, `rtmpose-m-halpe26`, `rtmpose-m-halpe26-384`, `rtmpose-m-hand5`, `rtmpose-s`, `rtmpose-s-face6`, `rtmpose-s-halpe26`, `rtmpose-t`, `rtmpose-t-face6`, `rtmpose-t-halpe26`, `rtmpose-x-halpe26-384`, `rtmw-l`, `rtmw-l-384`, `rtmw-m`, `rtmw-x`, `rtmw-x-384`
   - HRNet: `hrnet-w32`, `hrnet-w32-384`, `hrnet-w48`, `hrnet-w48-384`
+  - MediaPipe Face Landmarker: `mediapipe-face-landmarker`
+  - MediaPipe Hand Landmarker: `mediapipe-hand-landmarker`
   - RetinaFace: `retinaface-mobilenet0.25`, `retinaface-resnet50`
   - RF-DETR Keypoint: `rf-detr-keypoint-preview`
   - RTMO: `rtmo-l`, `rtmo-m`, `rtmo-s`, `rtmo-t`
+  - Sapiens2 pose: `sapiens2-pose-0.4b [licence unclear]`, `sapiens2-pose-1b [licence unclear]`
   - ViTPose / ViTPose++: `vitpose-base`, `vitpose-base-simple`, `vitpose-plus-base`, `vitpose-plus-huge`, `vitpose-plus-large`, `vitpose-plus-small`
   - YuNet: `yunet-n`, `yunet-s`
 - **Interpolate frames**:
@@ -105,6 +114,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - DeiT: `deit_base_patch16_224.fb_in1k`
   - DenseNet: `densenet121.tv_in1k`
   - DINOv2 linear: `dinov2_vitl14_lc`
+  - Docling DocumentFigureClassifier v2.5: `docling-figure-classifier-v2.5`
   - EfficientFormer: `efficientformer_l1.snap_dist_in1k`, `efficientformer_l3.snap_dist_in1k`, `efficientformer_l7.snap_dist_in1k`
   - EfficientFormerV2: `efficientformerv2_l.snap_dist_in1k`, `efficientformerv2_s0.snap_dist_in1k`, `efficientformerv2_s1.snap_dist_in1k`, `efficientformerv2_s2.snap_dist_in1k`
   - EfficientNet: `efficientnet_b0.tv_in1k`, `efficientnet_b4.tv_in1k`
@@ -120,6 +130,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - MobileNetV3: `mobilenet_v3_large.tv2_in1k`
   - MobileNetV1: `mobilenetv1_100.ra4_e3600_r224_in1k`
   - MobileNetV4: `mobilenetv4_conv_medium.e500_r256_in1k`
+  - PP-LCNet doc orientation: `pplcnet-doc-ori`
   - RegNet: `regnety_160.tv2_in1k`
   - RepViT: `repvit_m0_9.dist_300e_in1k`, `repvit_m0_9.dist_450e_in1k`, `repvit_m1_0.dist_300e_in1k`, `repvit_m1_0.dist_450e_in1k`, `repvit_m1_1.dist_300e_in1k`, `repvit_m1_1.dist_450e_in1k`, `repvit_m1_5.dist_300e_in1k`, `repvit_m1_5.dist_450e_in1k`, `repvit_m2_3.dist_300e_in1k`, `repvit_m2_3.dist_450e_in1k`
   - ResNet: `resnet152.tv2_in1k`, `resnet18.tv_in1k`, `resnet50.tv2_in1k`
@@ -145,6 +156,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - Mask2Former: `mask2former-swinl-ade20k [non-commercial]`
   - OneFormer: `oneformer-swinl-ade20k`
   - Sapiens segmentation: `sapiens-seg-0.3b-goliath [non-commercial]`, `sapiens-seg-1b-goliath [non-commercial]`
+  - Sapiens2 segmentation: `sapiens2-seg-0.4b [licence unclear]`, `sapiens2-seg-1b [licence unclear]`
   - SegFormer: `segformer-b0-ade20k [non-commercial]`, `segformer-b2-clothes [non-commercial]`, `segformer-b5-ade20k [non-commercial]`, `segformer-b5-face-parsing [non-commercial]`
   - SegNeXt: `segnext-mscan-b-ade20k`, `segnext-mscan-l-ade20k`, `segnext-mscan-s-ade20k`, `segnext-mscan-t-ade20k`
 - **Parse clothes / face**:
@@ -155,7 +167,6 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - C-FoundationStereo: `c-fast-foundationstereo`, `c-foundationstereo-s`, `fast-foundationstereo [non-commercial]`
   - Cas-GwcNet: `cas-gwcnet-c-sceneflow`, `cas-gwcnet-gc-sceneflow`
   - CFNet: `cfnet-sceneflow`
-  - CoEx: `coex-sceneflow`
   - CREStereo: `crestereo-eth3d`
   - DEFOM-Stereo: `defom-stereo-vitl-sceneflow [non-commercial]`
   - DLNR: `dlnr-middlebury`, `dlnr-sceneflow`
@@ -214,11 +225,379 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - SPAN: `span-x2`, `span-x4`
   - Swin2SR: `swin2sr-x2`, `swin2sr-x4`, `swin2sr-x4-real`
   - SwinIR: `swinir-l-x4-real`, `swinir-m-x2`, `swinir-m-x4`, `swinir-m-x4-real`
+  - UVDoc: `uvdoc`
 - **Inpaint / remove objects (LaMa)**:
   - LaMa (big-lama inpainting): `big-lama`
 - **Restore faces (GFPGAN / CodeFormer)**:
   - CodeFormer: `codeformer [non-commercial]`
   - GFPGAN: `gfpgan-v1.4`
+- **Camera calibration**:
+  - AnyCalib: `anycalib-pinhole`
+  - GeoCalib: `geocalib-pinhole`
+- **OCR text**:
+  - PARSeq (scene text recognition): `parseq`, `parseq-tiny`
+  - PP-OCRv5 (server / mobile): `ppocrv5-mobile`, `ppocrv5-server`
+  - PP-OCRv6 (tiny / small / medium): `ppocrv6-medium`, `ppocrv6-small`, `ppocrv6-tiny`
+- **Feature map (PCA)**:
+  - C-RADIOv3 / v4: `c-radio-v3-b`, `c-radio-v3-g`, `c-radio-v3-h`, `c-radio-v3-l`, `c-radio-v4-h`, `c-radio-v4-so400m`
+  - CLIP: `clip-b16-laion2b`, `clip-b16-openai`, `clip-h14-378-dfn5b [non-commercial]`, `clip-h14-dfn5b [non-commercial]`, `clip-h14-laion2b`, `clip-l14-336-openai`, `clip-l14-datacompxl`, `clip-l14-dfn2b [non-commercial]`, `clip-l14-laion2b`, `clip-l14-openai`
+  - ConvNeXt: `convnext_base.fb_in22k`, `convnext_large.fb_in22k`, `convnext_small.fb_in22k`, `convnext_tiny.fb_in22k`
+  - DINOv2: `dinov2-vitb14`, `dinov2-vitb14-reg`, `dinov2-vitg14`, `dinov2-vitg14-reg`, `dinov2-vitl14`, `dinov2-vitl14-reg`, `dinov2-vits14`, `dinov2-vits14-reg`
+  - DINOv3 ConvNeXt: `dinov3-convnext-base`, `dinov3-convnext-large`, `dinov3-convnext-small`, `dinov3-convnext-tiny`
+  - DINOv3 ViT: `dinov3-vitb16`, `dinov3-vith16plus`, `dinov3-vitl16`, `dinov3-vits16`
+  - Perception Encoder: `pe-core-b16-224`, `pe-core-g14-448`, `pe-core-l14-336`, `pe-core-s16-384`, `pe-core-t16-384`, `pe-spatial-b16-512`, `pe-spatial-g14-448`, `pe-spatial-l14-448`, `pe-spatial-s16-512`, `pe-spatial-t16-512`
+  - SigLIP 2: `siglip2-b16-256`, `siglip2-b16-512`, `siglip2-g16-256`, `siglip2-g16-384`, `siglip2-l16-256`, `siglip2-l16-512`, `siglip2-so400m14-224`, `siglip2-so400m14-378`, `siglip2-so400m16-256`, `siglip2-so400m16-512`
+  - TIPSv2: `tipsv2-b14`, `tipsv2-l14`
+  - V-JEPA 2: `vjepa2-vitg-fpc64-256`, `vjepa2-vitl-fpc64-256`
+- **Video features**:
+  - V-JEPA 2: `vjepa2-vitg-fpc64-256`, `vjepa2-vitl-fpc64-256`
+- **Text query**:
+  - Image-text embeddings (CLIP, SigLIP 2): `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
+- **Verify faces**:
+  - LVFace: `lvface-b [non-commercial]`, `lvface-l [non-commercial]`, `lvface-s [non-commercial]`, `lvface-t [non-commercial]`
+- **Match images**:
+  - FlexGlue: `aliked-flexglue`
+  - LightGlue: `aliked-lightglue`, `disk-lightglue`
+  - DeDoDe v2: `dedode-v2-b`, `dedode-v2-g`
+  - LoFTR: `loftr-indoor`, `loftr-outdoor`
+  - LoMa: `loma-b`, `loma-b128`, `loma-b64`, `loma-g`, `loma-l`, `loma-r`
+  - RoMa: `romav1`
+  - RoMa v2: `romav2`
+  - XFeat: `xfeat`, `xfeat-lighterglue`
+- **Multi-view scene (VGGT / Pi3)**:
+  - AnySplat: `anysplat [non-commercial]`
+  - LingBot-Map: `lingbot-map`
+  - MapAnything: `mapanything-apache`
+  - Pi3: `pi3 [non-commercial]`
+  - VGGT: `vggt-1b [non-commercial]`
+  - VGGT-Omega: `vggt-omega-1b-512 [non-commercial]`
+- **Depth completion**:
+  - Any2Full: `any2full-b [non-commercial]`, `any2full-l [non-commercial]`, `any2full-s`
+  - LingBot-Depth: `lingbot-depth`, `lingbot-depth-dc`
+  - OMNI-DC: `omni-dc [non-commercial]`
+  - Prompt Depth Anything: `prompt-depth-anything-l [non-commercial]`, `prompt-depth-anything-s`
+- **Register point clouds**: no model (it matches geometric features and refines with ICP)
+- **Hand-eye calibration**: no model (it solves the transform from the poses)
+- **Track camera, RGB-D odometry**:
+  - FlexGlue: `aliked-flexglue`
+  - LightGlue: `aliked-lightglue`, `disk-lightglue`
+  - DeDoDe v2: `dedode-v2-b`, `dedode-v2-g`
+  - LoFTR: `loftr-indoor`, `loftr-outdoor`
+  - LoMa: `loma-b`, `loma-b128`, `loma-b64`, `loma-g`, `loma-l`, `loma-r`
+  - XFeat: `xfeat`, `xfeat-lighterglue`
+- **Bundle adjustment**: no model (it solves the problem with Levenberg-Marquardt)
+- **Structure from motion**, `matcher`:
+  - FlexGlue: `aliked-flexglue`
+  - LightGlue: `aliked-lightglue`, `disk-lightglue`
+  - DeDoDe v2: `dedode-v2-b`, `dedode-v2-g`
+  - LoFTR: `loftr-indoor`, `loftr-outdoor`
+  - LoMa: `loma-b`, `loma-b128`, `loma-b64`, `loma-g`, `loma-l`, `loma-r`
+  - RoMa: `romav1`
+  - RoMa v2: `romav2`
+  - XFeat: `xfeat`, `xfeat-lighterglue`
+- **Structure from motion**, `retrieval`:
+  - BoQ: `boq-dinov2`
+  - Image-text embeddings (CLIP, SigLIP 2): `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
+  - LVFace: `lvface-b [non-commercial]`, `lvface-l [non-commercial]`, `lvface-s [non-commercial]`, `lvface-t [non-commercial]`
+  - MegaLoc: `megaloc`
+- **Retrieve similar images**:
+  - BoQ: `boq-dinov2`
+  - Image-text embeddings (CLIP, SigLIP 2): `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
+  - LVFace: `lvface-b [non-commercial]`, `lvface-l [non-commercial]`, `lvface-s [non-commercial]`, `lvface-t [non-commercial]`
+  - MegaLoc: `megaloc`
+- **Volume segmentation**:
+  - TotalSegmentator: `totalsegmentator-total`, `totalsegmentator-total-3mm`, `totalsegmentator-total-6mm`, `totalsegmentator-v3-total`, `totalsegmentator-v3-total-3mm`, `totalsegmentator-v3-total-6mm`, `totalsegmentator-v3-total-single`, `totalsegmentator-v3-total-small`, `totalsegmentator-v3-total-small-3mm`
+- **Volume click segmentation**:
+  - nnInteractive: `nninteractive [non-commercial]`
+- **Volume post-processing**: no model (it cleans, measures and meshes a label file)
+- **Stitch panorama**:
+  - FlexGlue: `aliked-flexglue`
+  - LightGlue: `aliked-lightglue`, `disk-lightglue`
+  - DeDoDe v2: `dedode-v2-b`, `dedode-v2-g`
+  - LoFTR: `loftr-indoor`, `loftr-outdoor`
+  - LoMa: `loma-b`, `loma-b128`, `loma-b64`, `loma-g`, `loma-l`, `loma-r`
+  - RoMa: `romav1`
+  - RoMa v2: `romav2`
+  - XFeat: `xfeat`, `xfeat-lighterglue`
+- **Stabilize video**:
+  - FlowFormer Small: `flowformer-small-chairs`, `flowformer-small-sintel`, `flowformer-small-things`
+  - FlowSeek: `flowseek-t`, `flowseek-t-things`, `flowseek-t-things-notartan`
+  - GMFlow: `gmflow-scale1-mixdata`, `gmflow-scale1-things`, `gmflow-scale2-mixdata`, `gmflow-scale2-regrefine6-kitti`, `gmflow-scale2-regrefine6-mixdata`, `gmflow-scale2-regrefine6-sintelft`, `gmflow-scale2-regrefine6-things`, `gmflow-scale2-sintel`, `gmflow-scale2-things`
+  - MegaFlow: `megaflow`
+  - MemFlow: `memflow`, `memflow-kitti`, `memflow-sintel`
+  - MEMFOF: `memfof`, `memfof-kitti`, `memfof-sintel`, `memfof-spring`
+  - NeuFlow v2: `neuflow-v2`, `neuflow-v2-sintel`, `neuflow-v2-things`
+  - RAFT: `raft-large`, `raft-large-kitti`, `raft-large-things`, `raft-small`
+  - ReCoVEr: `recover-cx`, `recover-mn`, `recover-rn`
+  - SEA-RAFT: `sea-raft-m`, `sea-raft-m-kitti`, `sea-raft-m-spring`, `sea-raft-m-things`, `sea-raft-s`, `sea-raft-s-kitti`, `sea-raft-s-spring`
+  - WAFT: `waft-a1`, `waft-a1-kitti`, `waft-a1-sintel`
+- **Measure objects**:
+  - Depth Anything 3: `da3metric-large`, `da3nested-giant-large-1.1 [non-commercial]`
+  - Depth Pro: `depth-pro [non-commercial]`
+  - Metric3D v2: `metric3d-vit-large [non-commercial]`
+  - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
+  - UniDepth V2: `unidepth-v2-vitl14 [non-commercial]`
+  - UniK3D: `unik3d-vitl [non-commercial]`
+- **Depth from two photos**, `model`:
+  - AANet: `aanet-plus-sceneflow`, `aanet-sceneflow`
+  - BridgeDepth: `bridgedepth-rvc-pretrain [non-commercial]`, `bridgedepth-sf [non-commercial]`
+  - C-FoundationStereo: `c-fast-foundationstereo`, `c-foundationstereo-s`, `fast-foundationstereo [non-commercial]`
+  - Cas-GwcNet: `cas-gwcnet-c-sceneflow`, `cas-gwcnet-gc-sceneflow`
+  - CFNet: `cfnet-sceneflow`
+  - CREStereo: `crestereo-eth3d`
+  - DEFOM-Stereo: `defom-stereo-vitl-sceneflow [non-commercial]`
+  - DLNR: `dlnr-middlebury`, `dlnr-sceneflow`
+  - Fast-ACVNet: `fast-acvnet-generalization`, `fast-acvnet-kitti12`, `fast-acvnet-kitti15`, `fast-acvnet-plus-generalization`, `fast-acvnet-plus-kitti12`, `fast-acvnet-plus-kitti15`, `fast-acvnet-plus-sceneflow`, `fast-acvnet-sceneflow`
+  - FoundationStereo: `foundationstereo-vit-l [non-commercial]`, `foundationstereo-vit-s [non-commercial]`
+  - GREAT-IGEV: `great-igev-eth3d`, `great-igev-kitti`, `great-igev-middlebury`, `great-igev-sceneflow`
+  - GwcNet: `gwcnet-g-sceneflow`, `gwcnet-gc-sceneflow`
+  - HITNet: `hitnet-eth3d`, `hitnet-middlebury-d400`
+  - IGEV++: `igev-plusplus-eth3d`, `igev-plusplus-kitti12`, `igev-plusplus-kitti15`, `igev-plusplus-middlebury`, `igev-plusplus-sceneflow`
+  - IGEV-Stereo: `igev-stereo-eth3d`, `igev-stereo-kitti12`, `igev-stereo-kitti15`, `igev-stereo-middlebury`, `igev-stereo-sceneflow`
+  - LiteAnyStereo V2: `las2-h`, `las2-l`, `las2-m`, `las2-s`
+  - MoCha-Stereo: `mocha-v1-sceneflow`, `mocha-v2-sceneflow`
+  - MonSter: `monster-mix-all [non-commercial]`, `monster-sceneflow [non-commercial]`
+  - MonSter++: `monster-plusplus-mix-all [non-commercial]`
+  - NMRF: `nmrf-sceneflow`
+  - PSMNet: `psmnet-sceneflow`
+  - RAFT-Stereo: `raft-stereo-eth3d`, `raft-stereo-middlebury`, `raft-stereo-sceneflow`
+  - RT-MonSter++: `rt-monster-plusplus-mix-all [non-commercial]`
+  - S2M2: `s2m2-l [non-commercial]`, `s2m2-m [non-commercial]`, `s2m2-s [non-commercial]`, `s2m2-xl [non-commercial]`
+  - Selective-IGEV: `selective-igev-eth3d-finetune`, `selective-igev-eth3d-train`, `selective-igev-kitti12`, `selective-igev-kitti15`, `selective-igev-middlebury-finetune`, `selective-igev-middlebury-train`, `selective-igev-sceneflow`
+  - WAFT-Stereo: `waft-stereo-b [non-commercial]`, `waft-stereo-s`
+- **Depth from two photos**, `matcher`:
+  - FlexGlue: `aliked-flexglue`
+  - LightGlue: `aliked-lightglue`, `disk-lightglue`
+  - DeDoDe v2: `dedode-v2-b`, `dedode-v2-g`
+  - LoFTR: `loftr-indoor`, `loftr-outdoor`
+  - LoMa: `loma-b`, `loma-b128`, `loma-b64`, `loma-g`, `loma-l`, `loma-r`
+  - RoMa: `romav1`
+  - RoMa v2: `romav2`
+  - XFeat: `xfeat`, `xfeat-lighterglue`
+- **Multi-view mesh**:
+  - AnySplat: `anysplat [non-commercial]`
+  - LingBot-Map: `lingbot-map`
+  - MapAnything: `mapanything-apache`
+  - VGGT: `vggt-1b [non-commercial]`
+  - VGGT-Omega: `vggt-omega-1b-512 [non-commercial]`
+- **Gaussian splats from photos**:
+  - AnySplat: `anysplat [non-commercial]`
+- **Image to 3D mesh (TripoSR)**:
+  - TripoSR: `triposr`
+- **Video to 3D scene**:
+  - AnySplat: `anysplat [non-commercial]`
+  - LingBot-Map: `lingbot-map`
+  - MapAnything: `mapanything-apache`
+  - VGGT: `vggt-1b [non-commercial]`
+  - VGGT-Omega: `vggt-omega-1b-512 [non-commercial]`
+- **Track objects**:
+  - Cellpose-SAM: `cellpose-sam`
+  - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
+  - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
+  - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
+  - Grounding DINO, MM-Grounding-DINO and LLMDet (open-vocabulary, Swin-T / B / L): `grounding-dino-base`, `grounding-dino-tiny`, `llmdet-base`, `llmdet-large`, `llmdet-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `mm-grounding-dino-tiny`
+  - LW-DETR (ViT, tiny / small / medium / large / xlarge): `lw-detr-large-coco`, `lw-detr-medium-coco`, `lw-detr-small-coco`, `lw-detr-tiny-coco`, `lw-detr-xlarge-coco`
+  - OWLv2 (open-vocabulary, CLIP B/16 and L/14): `owlv2-b16`, `owlv2-l14`
+  - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
+  - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
+  - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
+- **Track and segment objects**, `detector`:
+  - Cellpose-SAM: `cellpose-sam`
+  - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
+  - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
+  - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
+  - Grounding DINO, MM-Grounding-DINO and LLMDet (open-vocabulary, Swin-T / B / L): `grounding-dino-base`, `grounding-dino-tiny`, `llmdet-base`, `llmdet-large`, `llmdet-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `mm-grounding-dino-tiny`
+  - LW-DETR (ViT, tiny / small / medium / large / xlarge): `lw-detr-large-coco`, `lw-detr-medium-coco`, `lw-detr-small-coco`, `lw-detr-tiny-coco`, `lw-detr-xlarge-coco`
+  - OWLv2 (open-vocabulary, CLIP B/16 and L/14): `owlv2-b16`, `owlv2-l14`
+  - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
+  - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
+  - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
+- **Track and segment objects**, `segmenter`:
+  - EdgeTAM: `edgetam`
+  - EfficientViT-SAM: `efficientvit-sam-l0`, `efficientvit-sam-l1`, `efficientvit-sam-l2`, `efficientvit-sam-xl0`, `efficientvit-sam-xl1`
+  - MobileSAM: `mobile-sam`
+  - HQ-SAM: `sam-hq-vit-b`, `sam-hq-vit-h`, `sam-hq-vit-l`
+  - Segment Anything (SAM): `sam-vit-b`, `sam-vit-h`, `sam-vit-l`
+  - Segment Anything 2.1 (SAM 2.1): `sam2.1-hiera-base-plus`, `sam2.1-hiera-large`, `sam2.1-hiera-small`, `sam2.1-hiera-tiny`
+  - Segment Anything 3 (SAM 3), image + video tracker: `sam3`
+- **Track poses**, `model`:
+  - RTMPose: `dwpose-l`, `dwpose-l-384`, `dwpose-m`, `dwpose-s`, `dwpose-t`, `rtmpose-l`, `rtmpose-l-384`, `rtmpose-m`, `rtmpose-m-384`, `rtmpose-s`, `rtmpose-t`, `rtmw-l`, `rtmw-l-384`, `rtmw-m`, `rtmw-x`, `rtmw-x-384`
+  - HRNet: `hrnet-w32`, `hrnet-w32-384`, `hrnet-w48`, `hrnet-w48-384`
+  - ViTPose / ViTPose++: `vitpose-base`, `vitpose-base-simple`, `vitpose-plus-base`, `vitpose-plus-huge`, `vitpose-plus-large`, `vitpose-plus-small`
+- **Track poses**, `detector`:
+  - Cellpose-SAM: `cellpose-sam`
+  - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
+  - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
+  - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
+  - Grounding DINO, MM-Grounding-DINO and LLMDet (open-vocabulary, Swin-T / B / L): `grounding-dino-base`, `grounding-dino-tiny`, `llmdet-base`, `llmdet-large`, `llmdet-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `mm-grounding-dino-tiny`
+  - LW-DETR (ViT, tiny / small / medium / large / xlarge): `lw-detr-large-coco`, `lw-detr-medium-coco`, `lw-detr-small-coco`, `lw-detr-tiny-coco`, `lw-detr-xlarge-coco`
+  - OWLv2 (open-vocabulary, CLIP B/16 and L/14): `owlv2-b16`, `owlv2-l14`
+  - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
+  - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
+  - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
+- **Anonymize faces**, `faces`:
+  - RetinaFace: `retinaface-mobilenet0.25`, `retinaface-resnet50`
+  - YuNet: `yunet-n`, `yunet-s`
+- **Anonymize faces**, `people`:
+  - Cellpose-SAM: `cellpose-sam`
+  - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
+  - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
+  - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
+  - Grounding DINO, MM-Grounding-DINO and LLMDet (open-vocabulary, Swin-T / B / L): `grounding-dino-base`, `grounding-dino-tiny`, `llmdet-base`, `llmdet-large`, `llmdet-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `mm-grounding-dino-tiny`
+  - LW-DETR (ViT, tiny / small / medium / large / xlarge): `lw-detr-large-coco`, `lw-detr-medium-coco`, `lw-detr-small-coco`, `lw-detr-tiny-coco`, `lw-detr-xlarge-coco`
+  - OWLv2 (open-vocabulary, CLIP B/16 and L/14): `owlv2-b16`, `owlv2-l14`
+  - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
+  - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
+  - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
+- **Refocus photo**:
+  - Depth Anything 3: `da3-giant-1.1 [non-commercial]`, `da3-large-1.1 [non-commercial]`, `da3metric-large`, `da3mono-large`, `da3nested-giant-large-1.1 [non-commercial]`
+  - Depth Anything V2: `depth-anything-v2-b [non-commercial]`, `depth-anything-v2-l [non-commercial]`, `depth-anything-v2-metric-hypersim-b [non-commercial]`, `depth-anything-v2-metric-hypersim-l [non-commercial]`, `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-vkitti-b [non-commercial]`, `depth-anything-v2-metric-vkitti-l [non-commercial]`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-s`, `distill-any-depth-b [non-commercial]`, `distill-any-depth-l [non-commercial]`, `distill-any-depth-s`
+  - Depth Pro: `depth-pro [non-commercial]`
+  - DepthFM: `depthfm-v1`
+  - Marigold: `marigold-depth-v1-1`
+  - Marigold V2: `marigold-v2-depth`
+  - Metric3D v2: `metric3d-vit-large [non-commercial]`
+  - MiDaS v3.1: `midas-dpt-beit-large-512`
+  - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
+  - PointDiT: `pointdit-b-512`, `pointdit-l-512`
+  - UniDepth V2: `unidepth-v2-vitl14 [non-commercial]`
+  - UniK3D: `unik3d-vitl [non-commercial]`
+  - ZipDepth: `zipdepth-base`, `zipdepth-base-npu`
+  - ZoeDepth: `zoedepth-nk`
+- **Relight photo**:
+  - Depth Anything 3: `da3-giant-1.1 [non-commercial]`, `da3-large-1.1 [non-commercial]`, `da3metric-large`, `da3nested-giant-large-1.1 [non-commercial]`
+  - Depth Pro: `depth-pro [non-commercial]`
+  - Lotus normals: `lotus-normal-d-v1-1`, `lotus-normal-g-v1-1`
+  - Marigold normals LCM: `marigold-normals-lcm-v0-1`
+  - Metric3D v2: `metric3d-vit-large [non-commercial]`
+  - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
+  - PointDiT: `pointdit-b-512`, `pointdit-l-512`
+  - Sapiens2 normals: `sapiens2-normal-0.4b [licence unclear]`, `sapiens2-normal-1b [licence unclear]`
+  - StableNormal turbo: `stablenormal-turbo`
+  - UniDepth V2: `unidepth-v2-vitl14 [non-commercial]`
+  - UniK3D: `unik3d-vitl [non-commercial]`
+- **Parallax clip from a photo**, `model`:
+  - Depth Anything 3: `da3-giant-1.1 [non-commercial]`, `da3-large-1.1 [non-commercial]`, `da3metric-large`, `da3nested-giant-large-1.1 [non-commercial]`
+  - Depth Pro: `depth-pro [non-commercial]`
+  - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
+  - UniDepth V2: `unidepth-v2-vitl14 [non-commercial]`
+  - UniK3D: `unik3d-vitl [non-commercial]`
+- **Parallax clip from a photo**, `inpaint`:
+  - LaMa (big-lama inpainting): `big-lama`
+- **Remove video objects**, `flow`:
+  - FlowFormer Small: `flowformer-small-chairs`, `flowformer-small-sintel`, `flowformer-small-things`
+  - FlowSeek: `flowseek-t`, `flowseek-t-things`, `flowseek-t-things-notartan`
+  - GMFlow: `gmflow-scale1-mixdata`, `gmflow-scale1-things`, `gmflow-scale2-mixdata`, `gmflow-scale2-regrefine6-kitti`, `gmflow-scale2-regrefine6-mixdata`, `gmflow-scale2-regrefine6-sintelft`, `gmflow-scale2-regrefine6-things`, `gmflow-scale2-sintel`, `gmflow-scale2-things`
+  - MegaFlow: `megaflow`
+  - MemFlow: `memflow`, `memflow-kitti`, `memflow-sintel`
+  - MEMFOF: `memfof`, `memfof-kitti`, `memfof-sintel`, `memfof-spring`
+  - NeuFlow v2: `neuflow-v2`, `neuflow-v2-sintel`, `neuflow-v2-things`
+  - RAFT: `raft-large`, `raft-large-kitti`, `raft-large-things`, `raft-small`
+  - ReCoVEr: `recover-cx`, `recover-mn`, `recover-rn`
+  - SEA-RAFT: `sea-raft-m`, `sea-raft-m-kitti`, `sea-raft-m-spring`, `sea-raft-m-things`, `sea-raft-s`, `sea-raft-s-kitti`, `sea-raft-s-spring`
+  - WAFT: `waft-a1`, `waft-a1-kitti`, `waft-a1-sintel`
+- **Remove video objects**, `inpaint`:
+  - LaMa (big-lama inpainting): `big-lama`
+- **Remove video objects**, `segmenter`:
+  - Segment Anything 2.1 (SAM 2.1): `sam2.1-hiera-base-plus`, `sam2.1-hiera-large`, `sam2.1-hiera-small`, `sam2.1-hiera-tiny`
+- **Remove video objects**, `detector`:
+  - Cellpose-SAM: `cellpose-sam`
+  - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
+  - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
+  - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
+  - Grounding DINO, MM-Grounding-DINO and LLMDet (open-vocabulary, Swin-T / B / L): `grounding-dino-base`, `grounding-dino-tiny`, `llmdet-base`, `llmdet-large`, `llmdet-tiny`, `mm-grounding-dino-base`, `mm-grounding-dino-large`, `mm-grounding-dino-tiny`
+  - LW-DETR (ViT, tiny / small / medium / large / xlarge): `lw-detr-large-coco`, `lw-detr-medium-coco`, `lw-detr-small-coco`, `lw-detr-tiny-coco`, `lw-detr-xlarge-coco`
+  - OWLv2 (open-vocabulary, CLIP B/16 and L/14): `owlv2-b16`, `owlv2-l14`
+  - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
+  - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
+  - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
+- **Scan document**:
+  - PARSeq (scene text recognition): `parseq`, `parseq-tiny`
+  - PP-OCRv5 (server / mobile): `ppocrv5-mobile`, `ppocrv5-server`
+  - PP-OCRv6 (tiny / small / medium): `ppocrv6-medium`, `ppocrv6-small`, `ppocrv6-tiny`
+- **Scan codes**: no model (it decodes barcodes and 2D codes with tapirscan)
+- **Calibrate camera from a chessboard**: no model (it finds the board corners and solves the camera)
+- **Merge photos: HDR / focus / burst / clean plate**:
+  - FlexGlue: `aliked-flexglue`
+  - LightGlue: `aliked-lightglue`, `disk-lightglue`
+  - DeDoDe v2: `dedode-v2-b`, `dedode-v2-g`
+  - LoFTR: `loftr-indoor`, `loftr-outdoor`
+  - LoMa: `loma-b`, `loma-b128`, `loma-b64`, `loma-g`, `loma-l`, `loma-r`
+  - RoMa: `romav1`
+  - RoMa v2: `romav2`
+  - XFeat: `xfeat`, `xfeat-lighterglue`
+- **Mosaic flat scenes**:
+  - FlexGlue: `aliked-flexglue`
+  - LightGlue: `aliked-lightglue`, `disk-lightglue`
+  - DeDoDe v2: `dedode-v2-b`, `dedode-v2-g`
+  - LoFTR: `loftr-indoor`, `loftr-outdoor`
+  - LoMa: `loma-b`, `loma-b128`, `loma-b64`, `loma-g`, `loma-l`, `loma-r`
+  - RoMa: `romav1`
+  - RoMa v2: `romav2`
+  - XFeat: `xfeat`, `xfeat-lighterglue`
+- **Filter blurry photos**: no model (it scores the photos with the variance of the Laplacian)
+- **Prepare Gaussian splatting dataset**: no model (it undistorts the photos and writes the COLMAP and nerfstudio files)
+- **Localize photos in an SfM model**, `matcher`:
+  - FlexGlue: `aliked-flexglue`
+  - LightGlue: `aliked-lightglue`, `disk-lightglue`
+  - DeDoDe v2: `dedode-v2-b`, `dedode-v2-g`
+  - LoFTR: `loftr-indoor`, `loftr-outdoor`
+  - LoMa: `loma-b`, `loma-b128`, `loma-b64`, `loma-g`, `loma-l`, `loma-r`
+  - RoMa: `romav1`
+  - RoMa v2: `romav2`
+  - XFeat: `xfeat`, `xfeat-lighterglue`
+- **Localize photos in an SfM model**, `retrieval`:
+  - BoQ: `boq-dinov2`
+  - Image-text embeddings (CLIP, SigLIP 2): `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
+  - LVFace: `lvface-b [non-commercial]`, `lvface-l [non-commercial]`, `lvface-s [non-commercial]`, `lvface-t [non-commercial]`
+  - MegaLoc: `megaloc`
+- **Change detection**, `matcher`:
+  - FlexGlue: `aliked-flexglue`
+  - LightGlue: `aliked-lightglue`, `disk-lightglue`
+  - DeDoDe v2: `dedode-v2-b`, `dedode-v2-g`
+  - LoFTR: `loftr-indoor`, `loftr-outdoor`
+  - LoMa: `loma-b`, `loma-b128`, `loma-b64`, `loma-g`, `loma-l`, `loma-r`
+  - RoMa: `romav1`
+  - RoMa v2: `romav2`
+  - XFeat: `xfeat`, `xfeat-lighterglue`
+- **Change detection**, `features`:
+  - C-RADIOv3 / v4: `c-radio-v3-b`, `c-radio-v3-g`, `c-radio-v3-h`, `c-radio-v3-l`, `c-radio-v4-h`, `c-radio-v4-so400m`
+  - CLIP: `clip-b16-laion2b`, `clip-b16-openai`, `clip-h14-378-dfn5b [non-commercial]`, `clip-h14-dfn5b [non-commercial]`, `clip-h14-laion2b`, `clip-l14-336-openai`, `clip-l14-datacompxl`, `clip-l14-dfn2b [non-commercial]`, `clip-l14-laion2b`, `clip-l14-openai`
+  - ConvNeXt: `convnext_base.fb_in22k`, `convnext_large.fb_in22k`, `convnext_small.fb_in22k`, `convnext_tiny.fb_in22k`
+  - DINOv2: `dinov2-vitb14`, `dinov2-vitb14-reg`, `dinov2-vitg14`, `dinov2-vitg14-reg`, `dinov2-vitl14`, `dinov2-vitl14-reg`, `dinov2-vits14`, `dinov2-vits14-reg`
+  - DINOv3 ConvNeXt: `dinov3-convnext-base`, `dinov3-convnext-large`, `dinov3-convnext-small`, `dinov3-convnext-tiny`
+  - DINOv3 ViT: `dinov3-vitb16`, `dinov3-vith16plus`, `dinov3-vitl16`, `dinov3-vits16`
+  - Perception Encoder: `pe-core-b16-224`, `pe-core-g14-448`, `pe-core-l14-336`, `pe-core-s16-384`, `pe-core-t16-384`, `pe-spatial-b16-512`, `pe-spatial-g14-448`, `pe-spatial-l14-448`, `pe-spatial-s16-512`, `pe-spatial-t16-512`
+  - SigLIP 2: `siglip2-b16-256`, `siglip2-b16-512`, `siglip2-g16-256`, `siglip2-g16-384`, `siglip2-l16-256`, `siglip2-l16-512`, `siglip2-so400m14-224`, `siglip2-so400m14-378`, `siglip2-so400m16-256`, `siglip2-so400m16-512`
+  - TIPSv2: `tipsv2-b14`, `tipsv2-l14`
+  - V-JEPA 2: `vjepa2-vitg-fpc64-256`, `vjepa2-vitl-fpc64-256`
+- **Curate image folder**:
+  - C-RADIOv3 / v4: `c-radio-v3-b`, `c-radio-v3-g`, `c-radio-v3-h`, `c-radio-v3-l`, `c-radio-v4-h`, `c-radio-v4-so400m`
+  - CLIP: `clip-b16-laion2b`, `clip-b16-openai`, `clip-h14-378-dfn5b [non-commercial]`, `clip-h14-dfn5b [non-commercial]`, `clip-h14-laion2b`, `clip-l14-336-openai`, `clip-l14-datacompxl`, `clip-l14-dfn2b [non-commercial]`, `clip-l14-laion2b`, `clip-l14-openai`
+  - ConvNeXt: `convnext_base.fb_in22k`, `convnext_large.fb_in22k`, `convnext_small.fb_in22k`, `convnext_tiny.fb_in22k`
+  - DINOv2: `dinov2-vitb14`, `dinov2-vitb14-reg`, `dinov2-vitg14`, `dinov2-vitg14-reg`, `dinov2-vitl14`, `dinov2-vitl14-reg`, `dinov2-vits14`, `dinov2-vits14-reg`
+  - DINOv3 ConvNeXt: `dinov3-convnext-base`, `dinov3-convnext-large`, `dinov3-convnext-small`, `dinov3-convnext-tiny`
+  - DINOv3 ViT: `dinov3-vitb16`, `dinov3-vith16plus`, `dinov3-vitl16`, `dinov3-vits16`
+  - Perception Encoder: `pe-core-b16-224`, `pe-core-g14-448`, `pe-core-l14-336`, `pe-core-s16-384`, `pe-core-t16-384`, `pe-spatial-b16-512`, `pe-spatial-g14-448`, `pe-spatial-l14-448`, `pe-spatial-s16-512`, `pe-spatial-t16-512`
+  - SigLIP 2: `siglip2-b16-256`, `siglip2-b16-512`, `siglip2-g16-256`, `siglip2-g16-384`, `siglip2-l16-256`, `siglip2-l16-512`, `siglip2-so400m14-224`, `siglip2-so400m14-378`, `siglip2-so400m16-256`, `siglip2-so400m16-512`
+  - TIPSv2: `tipsv2-b14`, `tipsv2-l14`
+  - V-JEPA 2: `vjepa2-vitg-fpc64-256`, `vjepa2-vitl-fpc64-256`
+- **Anomaly inspector**:
+  - C-RADIOv3 / v4: `c-radio-v3-b`, `c-radio-v3-g`, `c-radio-v3-h`, `c-radio-v3-l`, `c-radio-v4-h`, `c-radio-v4-so400m`
+  - CLIP: `clip-b16-laion2b`, `clip-b16-openai`, `clip-h14-378-dfn5b [non-commercial]`, `clip-h14-dfn5b [non-commercial]`, `clip-h14-laion2b`, `clip-l14-336-openai`, `clip-l14-datacompxl`, `clip-l14-dfn2b [non-commercial]`, `clip-l14-laion2b`, `clip-l14-openai`
+  - ConvNeXt: `convnext_base.fb_in22k`, `convnext_large.fb_in22k`, `convnext_small.fb_in22k`, `convnext_tiny.fb_in22k`
+  - DINOv2: `dinov2-vitb14`, `dinov2-vitb14-reg`, `dinov2-vitg14`, `dinov2-vitg14-reg`, `dinov2-vitl14`, `dinov2-vitl14-reg`, `dinov2-vits14`, `dinov2-vits14-reg`
+  - DINOv3 ConvNeXt: `dinov3-convnext-base`, `dinov3-convnext-large`, `dinov3-convnext-small`, `dinov3-convnext-tiny`
+  - DINOv3 ViT: `dinov3-vitb16`, `dinov3-vith16plus`, `dinov3-vitl16`, `dinov3-vits16`
+  - Perception Encoder: `pe-core-b16-224`, `pe-core-g14-448`, `pe-core-l14-336`, `pe-core-s16-384`, `pe-core-t16-384`, `pe-spatial-b16-512`, `pe-spatial-g14-448`, `pe-spatial-l14-448`, `pe-spatial-s16-512`, `pe-spatial-t16-512`
+  - SigLIP 2: `siglip2-b16-256`, `siglip2-b16-512`, `siglip2-g16-256`, `siglip2-g16-384`, `siglip2-l16-256`, `siglip2-l16-512`, `siglip2-so400m14-224`, `siglip2-so400m14-378`, `siglip2-so400m16-256`, `siglip2-so400m16-512`
+  - TIPSv2: `tipsv2-b14`, `tipsv2-l14`
+  - V-JEPA 2: `vjepa2-vitg-fpc64-256`, `vjepa2-vitl-fpc64-256`
 
 <!-- end of models -->
 

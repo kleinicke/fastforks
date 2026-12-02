@@ -16,40 +16,24 @@ import gc
 import inspect
 import os
 import threading
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import torch
 
 from fastforks._core.deferred_init import skipped_init
+from fastforks.shared.mlx_dtype import RUN_DTYPE, run_dtype, twin_dtype
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
 
     from fastforks._core.runner import Context, Runner
 
-__all__ = ["port", "run_dtype", "twin_dtype"]
+__all__ = ["lazy_build", "port", "run_dtype", "twin_dtype"]
 
 POST_ON_MLX: contextvars.ContextVar[bool] = contextvars.ContextVar("mlx_post", default=False)
 """Set while an MLX runner computes: segmentation's logits resize and argmax run on MLX (`fastforks.shared.mlx_seg`)."""
 
-_RUN_DTYPE: contextvars.ContextVar[str | None] = contextvars.ContextVar("mlx_run_dtype", default=None)
-
-
-def run_dtype(ctx: Context) -> str:
-    """The dtype the network runs in: while an MLX runner builds its float32 PyTorch twin, the MLX run dtype.
-
-    A runner that rescales weights for float16 (to keep activations finite) asks this instead of `ctx.dtype`.
-    """
-    return _RUN_DTYPE.get() or ctx.dtype
-
-
-def twin_dtype() -> str | None:
-    """The MLX run dtype while an MLX runner builds its PyTorch twin, else None.
-
-    A runner whose checkpoint is float16 can keep it as it is for a float16 replay (the twin's weights then stay the
-    memory-mapped checkpoint: no float32 copy) by building its float16 graph instead of the float32 one.
-    """
-    return _RUN_DTYPE.get()
+_T = TypeVar("_T")
 
 
 class LazyTwinError(RuntimeError):
@@ -118,6 +102,20 @@ def _lazy_twin() -> Generator[None]:
     finally:
         _local.lazy = False
         _patch_load(-1)
+
+
+def lazy_build(build: Callable[[], _T]) -> _T:
+    """`build()` (a CPU float32 twin for MLX) with its weights the checkpoint's own tensors (`_lazy_twin`).
+
+    A memory-mapped checkpoint then costs no footprint: only the MLX copy the port converts is resident. Built the
+    eager way if a parameter was left without a value (`LazyTwinError`).
+    """
+    try:
+        with _lazy_twin():
+            return build()
+    except LazyTwinError:
+        gc.collect()
+        return build()
 
 
 class _Method(torch.nn.Module):
@@ -231,16 +229,11 @@ def port(  # noqa: C901 - one builder for the four wrapping styles
 
         def __init__(self, ctx: Context) -> None:
             """Build the PyTorch runner in float32 on the CPU, then hand its network(s) to MLX."""
-            token = _RUN_DTYPE.set(ctx.dtype)
+            token = RUN_DTYPE.set(ctx.dtype)
             try:
-                try:
-                    with _lazy_twin():
-                        super().__init__(dataclasses.replace(ctx, dtype="float32"))
-                except LazyTwinError:
-                    gc.collect()
-                    super().__init__(dataclasses.replace(ctx, dtype="float32"))
+                lazy_build(lambda: super(Mlx, self).__init__(dataclasses.replace(ctx, dtype="float32")))
             finally:
-                _RUN_DTYPE.reset(token)
+                RUN_DTYPE.reset(token)
             cache = _per_variant(cache_mb, ctx.variant.id)
             chunk = _per_variant(chunk_mb, ctx.variant.id)
             if cache:  # held while this runner lives; the limit is the largest request of the live models

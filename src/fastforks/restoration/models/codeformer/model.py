@@ -13,7 +13,6 @@ float16: the transformer's logits head runs in float32, so the code indices do n
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -30,20 +29,10 @@ from fastforks.shared.cuda_graphs import GraphCache
 from .net import CodeFormer
 from .net.codeformer_arch import adaptive_instance_normalization
 from .net.vqgan_arch import AttnBlock
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.restoration._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + `[options]` (`inference_codeformer.py`'s network and call)."""
-
-    scale: int  # 1: the restored face has the input's size
-    size: int  # 512: the aligned face crop (the transformer's 16 x 16 position embedding)
-    fidelity: float  # w (load option): 0.5 by default (upstream default)
-    key: str  # checkpoint key ("params_ema")
-    cuda_graphs: bool  # kernels: replay the network from a CUDA graph
 
 
 def _attn(m: AttnBlock, x: torch.Tensor) -> torch.Tensor:
@@ -85,6 +74,19 @@ def _forward(m: CodeFormer, x: torch.Tensor, w: float) -> torch.Tensor:
             s = str(x.shape[-1])
             x = m.fuse_convs_dict[s](enc[s], x, w)
     return x
+
+
+def _skeleton(_: Params | None = None) -> CodeFormer:
+    """The network of `inference_codeformer.py`'s arguments (no weights)."""
+    return CodeFormer(dim_embd=512, codebook_size=1024, n_head=8, n_layers=9,
+                      connect_list=["32", "64", "128", "256"])  # fmt: skip
+
+
+def _network(ctx: Context) -> CodeFormer:
+    """The network with `params_ema` loaded (float32, CPU, eval)."""
+    net = _skeleton()
+    load_strict(net, ctx.state_dict(key=ctx.params.key), f"{ctx.variant.ref} checkpoint")
+    return net.eval()
 
 
 def _ln(ln: torch.nn.LayerNorm) -> tuple:
@@ -153,7 +155,11 @@ class Kernels(Runner):
         prepare_kernels(self.net, ctx.device)
         self._forward = forward_kernels
         after = cudnn_hacc.capture_after()
-        self.graphs = GraphCache(self._eager, graphs=1, capture_after=after) if p.cuda_graphs else None
+        self.graphs = (
+            GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)
+            if p.cuda_graphs
+            else None
+        )
 
     pad = Portable.pad
 
@@ -172,9 +178,9 @@ class Kernels(Runner):
             self.graphs.release()
 
 
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
+RUNNERS = {"portable": Portable, "kernels": Kernels}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph ports the hand-written network replaced
+GRAPH_RUNNERS = {
     "portable_mlx": mlx_wrap.port(Portable, whole=True),
     "kernels_mlx": mlx_wrap.port(Portable, whole=True, kernels_fp16_only=True, cache_mb=256),
 }

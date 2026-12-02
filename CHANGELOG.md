@@ -1,8 +1,21 @@
 # Changelog
 
-## Unreleased (0.3.0)
+## 0.4.0 (2026-12-02)
 
-No model family is new in this release; the changes are backends, platforms and the ComfyUI packs.
+Two small model families are new (PP-LCNet document orientation and UVDoc, for the document scanner); the other changes are backends, platforms and the ComfyUI packs.
+
+### New models (2026-11-28 batch)
+
+- Detection: RT-DETRv4 (s/m/l/x), MM-Grounding-DINO-large and LLMDet (tiny/base/large) open-vocabulary detectors.
+- Depth: ZipDepth (portable only). Segmentation: EdgeTAM (image mode only).
+- Features: V-JEPA 2 (ViT-L, ViT-g) with `FeaturesModel.video()` and `FeaturesResult.grid_t`.
+- OCR: PP-OCRv6. Classification: Docling DocumentFigureClassifier v2.5. Retrieval: LVFace T/S/B/L (weights non-commercial). Detection: Cellpose-SAM. Pose: MediaPipe face and hand landmarkers, Sapiens2 pose (custom licence). Segmentation, normals: Sapiens2 (custom licence, not in the commercial pack). Multiview: TripoSR (with ComfyUI node and workflow w29). ComfyUI: Video features node (V-JEPA 2). BA is ~20x faster per step; splat .ply export now cuts SH to degree 3 so common viewers load it.
+- Each has goldens, speed and memory rows against the original code; see the model cards.
+- Retrieval: CLIP (B/32, B/16, L/14) and SigLIP 2 (B/16, L/16, 256 px) with text towers (`*-text` ids): `model.encode_text`, `encode_image`, `zero_shot` and `search` for text search and zero-shot classification; MIT / Apache-2.0 weights.
+
+### Drop-ins for rembg and controlnet_aux
+
+- `fastforks.compat.rembg` (`remove`, `new_session`, `sessions_names`) and `fastforks.compat.controlnet_aux` (`HEDdetector`, `MLSDdetector`, `TEEDdetector`, `AnylineDetector`, `MidasDetector`, `ZoeDetector`, `LineartDetector`, `LineartAnimeDetector`, `PidiNetDetector`, `OpenposeDetector`, `DWposeDetector`) take the calls of the two libraries and run fastforks models; neither library is imported. Speed, memory and agreement against the originals: `docs/dropins.md`.
 
 ### Apple silicon
 
@@ -14,9 +27,41 @@ No model family is new in this release; the changes are backends, platforms and 
   `"portable"` or `"kernels"` with the kernel names in `backend.kernels`. Inference results, including `video()` and
   `match_pairs()`, come back on `model.device` (`mps`). `FASTFORKS_MLX=0` keeps `auto` on PyTorch MPS. See "What auto picks on a Mac" in
   `docs/usage.md`.
+- Fixed: some MLX ports (RAFT-Stereo among them) failed with "There is no Stream(gpu, N) in current thread" when called
+  from another thread than the one that loaded them (a web server, ComfyUI), and stereo `run_many` /
+  `fastforks stereo run` did not run with `device="mlx"`.
+- Fixed: the GwcNet family (PSMNet, CFNet, CAS-GwcNet), BEN2, BiRefNet and InSPyReNet on MLX failed the same way on a
+  second calling thread: constants derived during a thread's first call are now cached per thread.
+- Fixed: `fastforks bench --device mlx` could not make its inputs for detection, OCR, tracking, inpainting and
+  trimap matting models.
+- Fixed: stereo `run_many` with MPS image tensors on a model that `auto` runs on MLX could fail with "float
+  images must be finite" (the tensors were read before their copy to the CPU had finished).
 - Explicit modes are strict, as in 0.2.0: `mode="portable"` and `mode="kernels"` on `device="mps"` never run MLX.
   `mode="kernels"` runs the family's Metal kernels or raises `BackendUnavailableError`, naming `mode="auto"` and
   `device="mlx"`. `device="mlx"` is the explicit choice of MLX.
+- NumPy results: `model(..., outputs="numpy")`, `fastforks.set_outputs("numpy")` or `FASTFORKS_OUTPUTS=numpy` give
+  the same result types with NumPy arrays; the default stays torch tensors. `import fastforks` no longer imports
+  torch, and an MLX run of a port that computes on arrays (Depth Anything V2 and its fine-tunes so far) with NumPy
+  results and a warm conversion cache never imports it. Torch is still a dependency.
+  The same holds now for nearly every family (depth, detection, segmentation, pose, flow, stereo, matching, tracking,
+  restoration incl. SeedVR2 and Marigold v2, OCR, calibration, features); families whose public result types are
+  torch tensors (volume, multiview, promptable segmentation, retrieval image-text, MatAnyone video, dense
+  `matches` / `verify`) still import it. The first converting load of a model imports torch once.
+- Every validated MLX port is hand-written and, on Apple silicon, runs in float16 by default for `auto` (with an INFO
+  message naming the engine and dtype); `dtype="float32"` keeps float32.
+- Pose solvers on MLX: `estimate_pose`, `estimate_fundamental` and `estimate_absolute_pose` take `mode="mlx"`
+  (Metal kernels for the minimal solvers, MSAC scoring and the LM polish, float32, batched like the other modes; no
+  torch needed). On Apple silicon `mode="auto"` picks it for CPU and MPS tensors and NumPy inputs (logged at INFO):
+  on synthetic pairs the relative pose is 5-10x faster per pair than one CPU core and 7-12x faster batched than
+  MPS, at the same or better AUC; absolute pose is 1.4x / 5x faster than OpenCV. `FASTFORKS_MLX=0` keeps `auto` on the portable solvers. The portable solvers also run on MPS (float32).
+- WAFT, FlowFormer Small and MegaFlow run as hand-written MLX networks instead of the exported graph: at 1080 x 1920
+  on an M1 Pro, 8-31 % faster in float16 and 15-46 % in float32, with a much cheaper first call (MegaFlow 6.4 s
+  instead of 33 s) and a lower or equal peak, except FlowFormer float32 (up to 21 % higher, still a third of MPS's). FlowSeek
+  no longer imports `torch._dynamo` when it loads.
+- Grounding DINO (tiny, base and the mm variants) runs as a hand-written MLX network instead of the exported graph.
+  At 800 x 1344 on an M1 Pro it is 1.5-2x faster (tiny float16 0.39 s instead of 0.75 s), and the first call takes
+  1.4-1.6 s instead of 5.6-9.2 s. `mode="auto"` now picks it in float16. The float32 peak is 28-41 % higher (the
+  weights are resident), still below MPS's.
 
 ### Windows
 
@@ -24,6 +69,8 @@ No model family is new in this release; the changes are backends, platforms and 
   no C++ toolchain. A library without a Windows build makes `kernels` raise and `auto` run portable, with a warning.
 
 ### CUDA and export
+
+- CoEx removed: GPL-3.0 code.
 
 - CUDA AANet supports dynamic FP16 ONNX export and TensorRT profiles. Eager CUDA keeps the optimized correlation.
 - CAS-GwcNet TensorRT export is gated after accuracy checks on rectified KITTI pairs. ONNX export remains available.
@@ -52,11 +99,135 @@ No model family is new in this release; the changes are backends, platforms and 
 - Weight and kernel downloads show a progress bar on the node; Cancel stops a download (nothing is cached).
 - Upscaler and face-restore checkpoints already in `models/upscale_models`, `facerestore_models` or `facedetection` (e.g.
   `RealESRGAN_x4plus.pth`) are used in place when their SHA-256 matches, instead of being downloaded again.
+- Calibrate camera from a chessboard, Merge photos (HDR / focus / burst / clean plate), Mosaic flat scenes and
+  Register point clouds nodes.
 - Fourteen example workflows, listed under the pack's templates in ComfyUI's workflow browser (fastforks-commercial:
   thirteen, without video matting).
 
+### Geometry and pipelines
+
+- `matching.estimate_homography(points1, points2, model="homography" | "affine" | "similarity")`: batched
+  RANSAC of planar transforms (OpenCV `findHomography` / `estimateAffine2D` / `estimateAffinePartial2D` protocol).
+- `stereo.geometry`: `umeyama` (Sim(3) / rigid alignment of point sets), `fit_scale_shift` (robust scale and shift,
+  e.g. relative to metric depth), `fit_plane` (RANSAC + PCA), `oriented_box` (PCA box; standing on a plane: the
+  smallest rectangle on the floor) and `triangulate` (multi-view DLT).
+- `stereo.from_photos(first, second, k1=None, baseline=1.0)` -> `PhotoStereo`: depth (with intrinsics) or projective
+  disparity (without) from two ordinary photos: matching, pose or fundamental matrix, Bouguet or Hartley rectification
+  (`stereo.geometry.rectify_uncalibrated`, `warp_homography`) and a stereo network.
+- `depth.measure(source, mask, between=None, plane="auto")` -> `Measurement`: length, width, height above the
+  fitted floor, area, volume and pixel-pair distances from a photo (MoGe-2 metric points), a depth or stereo result.
+- `matching.stitch(images)` -> `Panorama`: panoramas from photos taken from one standpoint (homographies, ray
+  bundle adjustment of rotations and focal lengths, horizon straightening, spherical / cylindrical / planar
+  projection, exposure gains, multi-band blending).
+- `flow.stabilize(frames)` -> `StabilizedVideo`: video stabilisation from optical flow (similarity / affine /
+  homography RANSAC per frame pair, Gaussian smoothing of the camera path, one zoom within a crop budget).
+- `tracking.smooth_path` (offline Gaussian smoothing over time, gaps filled) and `tracking.OneEuroFilter` (online).
+- `stereo.geometry.marching_cubes(field, level)` -> `Mesh` (plain PyTorch, any device; closed surfaces, anisotropic
+  spacing, mask and colours) with `Mesh.save` to PLY / OBJ / STL / GLB, `Mesh.smooth` (Taubin) and
+  `Mesh.remove_islands`.
+- `volume.clean` (small islands, largest part, holes), `volume.statistics` (ml, bbox, centroid, intensity; JSON like
+  TotalSegmentator's `--statistics`), `volume.meshes` (one closed STL / GLB / PLY / OBJ surface per class, scanner RAS
+  mm) and `volume.connected_components` (6 / 18 / 26) for any label volume. `VolumeResult.spacing` keeps the voxel size.
+- `multiview.fuse(result)` -> coloured `Mesh` from posed depth: multi-view consistency filter, chunked TSDF fusion
+  (any device) and marching cubes; takes a `MultiViewResult` or depth + cameras.
+- `multiview.keyframes(frames)` (sharp frames at a set image motion) and `multiview.video_scene(model, frames)`:
+  a feed-forward multi-view model in overlapping windows, chained by Sim(3) fits, for videos of any length; export with
+  `save_scene` (COLMAP / nerfstudio). Frames folders or lists; video files are not decoded.
+- `matching.localize` / `matching.Localizer`: the pose of a new photo in a COLMAP model (retrieval, matching, 2D-3D
+  matches from the tracks, P3P RANSAC); `matching.read_colmap_model` reads `.bin` / `.txt` models without pycolmap.
+- `matching.detect_changes(before, after)`: change mask, scores and boxes between two photos (homography or dense
+  warp alignment, DINOv2 feature + photometric difference, Otsu threshold); JSON via `to_dict`.
+- `features.anomaly.fit(reference_images)`: training-free anomaly inspector (PatchCore / AnomalyDINO style memory bank of DINOv2 patch features, greedy k-center coreset on the GPU, plain-torch nearest neighbour); `.score(image)` gives a heat map and an image score, `.save` / `load`. ComfyUI node `Anomaly inspector`. VisA (CC BY 4.0) image / pixel AUROC with 4 normal shots per object: 86.5 / 97.6 (dinov2-vits14, 4.5 ms per photo, 0.76 GB peak), 88.2 / 97.1 (vitb14); 16 shots, vits14: 90.2 / 98.2 (`results/anomaly_visa_*.json`).
+- `retrieval.curate(folder)`: near-duplicate groups and outliers of an image folder (DINOv2 embeddings), JSON report
+  and keep / duplicate / outlier lists; never deletes files.
+- Tracked video pipelines (detector + ByteTrack): `promptable_segmentation.segment_instances(frames, "person, dog")`
+  -> `VideoInstances` (SAM 2 mask per track and frame, id label maps), `pose.track_poses(frames)` -> `PoseVideo`
+  (top-down poses per track, One-Euro smoothed, OpenPose JSON with `person_id`) and `pose.anonymize(images)` ->
+  `Anonymized` (faces and optionally people blurred or pixelated; `video=True` covers missed faces).
+  `ByteTracker.lost_tracks(max_age)` gives the lost tracks at their predicted boxes.
+- Depth effects (plain PyTorch): `depth.refocus(image, focus=, aperture=, subject=)` -> `Refocused` (depth-of-field
+  blur by depth layers in linear light, a matting alpha keeps the subject sharp), `depth.relight(image, light)` ->
+  `Relit` (Lambert / soft shading of MoGe-2 normals, no shadows) and `depth.parallax(image, "orbit" | "dolly" |
+  "dolly_zoom" | poses)` -> `ParallaxClip` (a 3D camera move from one photo; gaps stretched or filled by LaMa).
+- `restoration.remove_objects(frames, masks | text= | boxes= | points=)` -> `RemovedVideo`: video object removal;
+  background other frames show is copied along bidirectional optical flow chains (forward-backward checked), the rest
+  is filled by LaMa on a few keyframes and carried along, so it does not flicker.
+- Chessboard calibration (no model, plain PyTorch on any device): `calibration.calibrate_board(images, board=(9, 6),
+  square=0.025)` -> `BoardCalibration` and `calibration.calibrate_rig([cam0, cam1, ...])` -> `RigCalibration`
+  (`opencv` / `radtan` / `pinhole` / `kb4` fisheye; corner detection, Zhang + Levenberg-Marquardt, outlier views left
+  out), `.save()` to OpenCV / ROS / Kalibr files (`stereo.geometry.write_calib`) and `fastforks calibrate`. On
+  synthetic boards and the OpenCV stereo samples it is at least as accurate as `cv2.calibrateCamera` with
+  `findChessboardCorners` + `cornerSubPix` (hold-out RMS 0.262 vs 0.290 px); batched detection on the GPU is 2.4x
+  faster, on the CPU 1.6-2.8x slower (`dev-repo results 2026-11-28_classical_pipelines.md` in the development repo).
+- ChArUco boards: `calibration.Charuco((11, 8), square=0.03, marker=0.022, dictionary="5x5_100")` works wherever a
+  chessboard does (`find_board`, `calibrate_board`, `calibrate_rig`, `fastforks calibrate --charuco MARKER
+  --dictionary`, the ComfyUI node's `board` input); OpenCV's layout and all 22 predefined ArUco / AprilTag
+  dictionaries (`Charuco.image(px)` is pixel-equal to `cv2.aruco.CharucoBoard.generateImage`), boards partly outside
+  the photo count (unseen corners are NaN; the solver masks them). Corner refinement now samples gradients on the
+  pixel grid (no sub-pixel phase bias, +-0.002 vs +-0.024 px for OpenCV's `cornerSubPix`); the chessboard corner
+  error drops from 0.040 to 0.032 px. Rendered ChArUco views vs `cv2.aruco.CharucoDetector` (6 seeds x 15 views):
+  98.3 vs 97.0 % of the corners found, no wrong ids, median error 0.029 vs 0.039 px, p95 0.078 vs 0.126, camera error
+  0.045 vs 0.065 px (`dev-repo results 2026-11-27_charuco_vs_opencv.md` in the development repo).
+- Photo stacks (aligned with a matcher, or `align="none"`): `restoration.merge_exposures` (Mertens fusion or a
+  Debevec HDR merge, `.hdr` writer), `restoration.focus_stack` (all-in-focus + depth from focus),
+  `restoration.merge_burst` (burst denoising) and `restoration.clean_plate` (the scene without passers-by);
+  `matching.mosaic` for overlapping photos of flat scenes (joint homography refinement, gains, multi-band blend).
+  Against OpenCV 5.0 on rendered scenes with ground truth (GPU vs OpenCV on 16 CPU threads): exposure fusion
+  MEF-SSIM 0.963 vs 0.959 (Mertens), handheld 0.954 vs 0.748 (MTB align), 5x faster; HDR radiance error 0.027 vs
+  0.062 stops (Debevec); focus stack 38.0 vs 36.3 dB (Laplacian argmax), 2.7x faster; mosaic 36.8 vs 28.4 dB (SIFT +
+  MAGSAC++ + multi-band; `cv2.Stitcher` 13.7 dB) in 0.58 vs 0.81 s; panorama rotation error 0.045 vs 0.097 degrees
+  (`cv2.Stitcher`). On the CPU the stacks and the matcher-based mosaic are 10-35x slower than OpenCV.
+  Focus stacks use a diagonal-Laplacian focus measure with soft selection weights (+1-2 dB), alignment resamples
+  bicubic, pyramids use a polyphase Burt-Adelson expand (`dev-repo results 2026-11-27_photo_stacks_vs_opencv.md` in the
+  development repo).
+- Hand-eye calibration: `calibration.hand_eye(robot_poses, board_poses, mode=...)` solves AX = XB for a camera on the
+  gripper (`eye_in_hand`) or fixed (`eye_to_hand`): Park and Martin closed form, then a robust pose refinement, or a
+  reprojection fit of the board corners (`object_points`, `image_points`, `intrinsics`) that also corrects the robot
+  poses. On synthetic data (100 trials per cell, no real data) the reprojection fit has 1.5-2.5x lower rotation and
+  translation error than OpenCV 4.11 `calibrateHandEye` (Park) at 0.5-1 px corner noise; it takes 12-156 ms against
+  OpenCV's 0.14-3.7 ms. Also the Hand-eye calibration ComfyUI node (a JSON of poses).
+- RGB-D visual odometry: `matching.visual_odometry(model, images, depths, intrinsics)` matches every frame to a
+  keyframe with any keypoint matcher, lifts the keypoints with the depth and solves P3P RANSAC (CUDA kernels), chained
+  over keyframes; returns a `Trajectory` (metric camera -> world poses). On TUM freiburg1_room (all 1362 frames,
+  parameters tuned on the first 400) with xfeat: ATE RMSE 0.204 m in 17.0 s against 0.280 m in 22.6 s for ORB +
+  `solvePnPRansac` with the same keyframe rules (OpenCV 4.11); ORB + essential matrix with depth scale 0.975 m.
+  aliked-lightglue 0.274 m in 61 s. Also the Track camera ComfyUI node
+  (`dev-repo results 2026-11-27_visual_odometry_vs_opencv.md` in the development repo).
+- GPU bundle adjustment: `matching.bundle_adjust(cameras, points, camera_index, point_index, pixels)` refines cameras
+  (pose, focal length, k1, k2 as in Bundle Adjustment in the Large) and points with Levenberg-Marquardt and the Schur
+  complement in float64 (dense reduced camera system, up to 2500 cameras), Huber loss; `matching.read_bal` reads BAL
+  files. On synthetic BAL-like problems (no BAL data on the machine) it reaches the same reprojection error as GTSAM
+  4.x (BSD) and scipy `least_squares` (BSD): 49 cameras / 43k observations 1.75 s vs 6.0 s (GTSAM) and 60 s (scipy,
+  not converged after 200 evaluations), 257 cameras / 220k observations 8.0 s vs 46.9 s (GTSAM)
+  (`dev-repo results 2026-11-27_bundle_adjustment_vs_scipy_gtsam.md` in the development repo). Also the Bundle adjustment
+  ComfyUI node (a BAL file).
+- Point-cloud registration: `geometry.register` (global, any start pose: FPFH features on a voxel grid, mutual
+  matches, second-order spatial-compatibility consensus, point-to-plane ICP with Tukey weights; all on the GPU) and
+  `geometry.icp` (local refinement); `geometry.read_ply` reads ascii and binary PLY points and colours. On 159 ETH3D
+  scan pairs (3DMatch-like and low-overlap 3DLoMatch-like) against Open3D 0.20 RANSAC (4M iterations) + ICP:
+  recall 0.950 vs 0.931 (low overlap 0.917 vs 0.867), median translation error 0.009 vs 0.022 voxels, 0.16 vs
+  1.01 s per pair (6.4x faster). On the CPU (8 threads) it is 2.9x slower than Open3D (2.17 vs 0.75 s)
+  (`dev-repo results 2026-11-27_registration_vs_open3d.md` in the development repo).
+- `tools/eval_pose_eth3d.py`: relative and absolute pose on real ETH3D photos (216 wide-baseline pairs, RoMa v2
+  matches, 3D points from the laser scans). `matching.estimate_pose` vs PoseLib 2.0.5: AUC@1/5 88.3 / 97.1 vs
+  88.9 / 97.3 (OpenCV RANSAC 72.9 / 93.3, MAGSAC++ 77.9 / 94.2), 0.056 ms per pair batched and 1.7 ms single vs
+  22.8 ms; `estimate_absolute_pose` 93.0 / 98.6 vs 93.5 / 98.7 (OpenCV 92.3 / 98.5), 0.016 vs 5.3 ms
+  (`dev-repo results 2026-11-27_pose_eth3d.md` in the development repo).
+
+### Document scanner and codes
+
+- `ocr.scan(image)` -> `ScannedPage`: finds the page (BiRefNet lite), rectifies it, optionally flattens it (`dewarp`,
+  UVDoc), turns it upright (PP-LCNet document orientation), optionally denoises (NAFNet) or binarises it and reads it
+  (PP-OCRv5); `page.save` writes the page, its text, JSON or a PDF with a text layer (own minimal writer).
+- `ocr.scan_codes(image)` decodes barcodes and 2D codes with tapirscan (the optional `codes` extra); `scan(...,
+  codes=True)` adds them to the page.
+- New families: `pplcnet-doc-ori` (classification, Apache-2.0) and `uvdoc` (restoration, MIT).
+- ComfyUI: Scan document and Scan codes nodes, example workflow w25.
+
 ### API changes
 
+- `fastforks --version` prints the installed version; `fastforks list <task>` with no match now points to
+  `--task <task>` (the pattern is matched on model ids).
 - `Model.warmup(sizes)` runs the first call of each input size ahead of time (compiles, MLX graphs).
 - `registry.allow_noncommercial()` lets a front end with its own opt-in allow non-commercial weights.
 - `files.download_progress(callback)` reports the bytes of each download in a block to a front end; downloads

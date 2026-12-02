@@ -20,7 +20,6 @@ aligned depth is written into one `[L, H, W]` float32 tensor on the device.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 import torch
@@ -38,48 +37,36 @@ from fastforks.shared.depth_anything_v2 import DINOv2, fold_layer_scale, use_fas
 from .net.dpt_temporal import DPTHeadTemporal
 from .net.motion_module.attention import GEGLU, FeedForward
 from .net.motion_module.motion_module import TemporalAttention
+from .params import (
+    ALIGN,
+    INFER_LEN,
+    INTERP_LEN,
+    KEYFRAMES,
+    OVERLAP,
+    PATCH,
+    STEP,
+    Params,
+    _key,
+    network_size,
+)
 
 if TYPE_CHECKING:
     from fastforks.depth._api import Clip
     from fastforks.depth._runner import Context
 
-PATCH = 14  # fixed: the DINOv2 ViT-S/14 patch size of the checkpoints
-INFER_LEN = 32  # fixed: upstream video_depth.py "infer settings, do not change" (the trained window)
-OVERLAP = 10  # fixed: upstream infer settings
-KEYFRAMES = (0, 12, 24, 25, 26, 27, 28, 29, 30, 31)  # fixed: upstream infer settings
-INTERP_LEN = 8  # fixed: upstream infer settings
-STEP = INFER_LEN - OVERLAP
 DECODE_BATCH = 4  # fixed: the upstream head's decoder micro-batch size
 _OUTPUT_BATCH = 2  # fixed: bound the eager full-resolution output convolution workspace
-ALIGN = OVERLAP - INTERP_LEN  # frames 0 and 1 of a window: keyframes 0 and 12 of the previous one
-MAX_RATIO = 1.78  # fixed: upstream: "process video with ratio smaller than 16:9 due to memory limitation"
+_ENCODER_BATCH_BYTES = 192 << 20
+_LARGE_FRAME_BYTES = 48 << 20
+_ENCODER_BATCH = 8  # fixed: CUDA encoder chunk for bounded temporary activations
+_LARGE_ENCODER_BATCH = 4  # fixed: smaller encoder chunk for high-resolution clips
+_DIRECT_OUTPUT_BYTES = 128 << 20
+_TEMPORAL_CUDA_BYTES = 128 << 20
+_TEMPORAL_CHUNK_BYTES = 64 << 20
 _CONFIGS = {  # fixed: upstream run.py model_configs (per `arch`)
     "vits": {"features": 64, "out_channels": [48, 96, 192, 384]},
 }
 _LAYERS = {"vits": [2, 5, 8, 11]}  # fixed: upstream intermediate_layer_idx (per `arch`)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params` + load options."""
-
-    arch: str  # "vits"
-    short_side: int  # lower bound of both resized sides (upstream input_size)
-    metric: bool  # metric depth (no scale + shift alignment between windows)
-
-
-def network_size(h: int, w: int, short_side: int) -> tuple[int, int]:
-    """Upstream `infer_video_depth` resize for `h x w` frames (16:9 cap, then lower bound, multiples of 14)."""
-    ratio = max(h, w) / min(h, w)
-    if ratio > MAX_RATIO:
-        short_side = round(int(short_side * 1.777 / ratio) / PATCH) * PATCH
-    s = max(short_side / h, short_side / w)
-
-    def multiple(x: float) -> int:
-        y = round(x / PATCH) * PATCH
-        return y if y >= short_side else math.ceil(x / PATCH) * PATCH
-
-    return multiple(s * h), multiple(s * w)
 
 
 class Net(nn.Module):
@@ -107,6 +94,26 @@ class SdpaTemporalAttention(TemporalAttention):
         return self.reshape_batch_dim_to_heads(out.flatten(0, 1))
 
 
+class _DirectTemporalAttention(SdpaTemporalAttention):
+    """Keep the position and head axes separate so SDPA can read the three projection views."""
+
+    def reshape_heads_to_batch_dim(self, tensor: torch.Tensor) -> torch.Tensor:
+        """Use `[positions, heads, frames, channels]` in the unsliced eager path."""
+        if self._slice_size is None and _eager_gpu(tensor):
+            return tensor.unflatten(-1, (self.heads, -1)).transpose(1, 2)
+        return super().reshape_heads_to_batch_dim(tensor)
+
+    def _attention(self, query, key, value, attention_mask=None):  # noqa: ANN001, ANN202 - upstream signature
+        if query.ndim != 4 or attention_mask is not None:  # noqa: PLR2004 - direct `[positions, heads, frames, channels]`
+            return super()._attention(query, key, value, attention_mask)
+        if query.shape[-2] != INFER_LEN or key.shape[-2] != INFER_LEN:
+            # Keep the original layout for variable-length and cached calls.
+            q, k, v = (t.flatten(0, 1).contiguous() for t in (query, key, value))
+            return super()._attention(q, k, v)
+        out = F.scaled_dot_product_attention(query, key, value, scale=self.scale)
+        return out.transpose(1, 2).flatten(2).contiguous()
+
+
 def _eager_gpu(x: torch.Tensor) -> bool:
     return x.device.type in {"cuda", "mps"} and not (
         torch.compiler.is_compiling() or torch.jit.is_tracing() or in_onnx_export() or torch.is_grad_enabled()
@@ -125,13 +132,18 @@ class _WorkspaceGEGLU(GEGLU):
 
 
 class _ChunkedFeedForward(FeedForward):
-    """MPS: token chunks of a 64 MB inner projection (the whole `[tokens, 8 C]` one fragments the 1 GB heaps)."""
+    """Bound the GEGLU projection workspace while retaining all temporal attention tokens."""
+
+    cuda_bands = False
 
     def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
-        """`FeedForward.forward`, row blocks into one output on MPS."""
+        """Apply the independent token MLP in chunks into the final output."""
         x = hidden_states.reshape(-1, hidden_states.shape[-1])
-        rows = max(1, (64 << 20) // (8 * x.shape[-1] * x.element_size()))
-        if x.shape[0] <= rows or not (x.device.type == "mps" and _eager_gpu(x)):
+        # GEGLU projects both gates to 4 C each.
+        row_bytes = 8 * x.shape[-1] * x.element_size()
+        rows = max(1, _TEMPORAL_CHUNK_BYTES // row_bytes)
+        large_cuda = self.cuda_bands and x.is_cuda and x.shape[0] * row_bytes >= _TEMPORAL_CUDA_BYTES
+        if x.shape[0] <= rows or not ((x.device.type == "mps" or large_cuda) and _eager_gpu(x)):
             return super().forward(hidden_states)
         out = x.new_empty(x.shape[0], cast("nn.Linear", self.net[-1]).out_features)
         for i in range(0, x.shape[0], rows):
@@ -153,20 +165,19 @@ class _DepthOutput(nn.Sequential):
 def _cpu_net(ctx: Context) -> Net:
     net = Net(ctx.params.arch)
     net.load_state_dict(ctx.state_dict())
+    # The direct layout reduces native reserve. The async allocator reserves more for a short clip with it.
+    direct = ctx.mode == "kernels" and ctx.device.type == "cuda" and torch.cuda.get_allocator_backend() == "native"
     for m in net.modules():
         if isinstance(m, TemporalAttention):
-            m.__class__ = SdpaTemporalAttention
+            m.__class__ = _DirectTemporalAttention if direct else SdpaTemporalAttention
         elif ctx.dtype == "float16" and isinstance(m, GEGLU):
             m.__class__ = _WorkspaceGEGLU
         elif isinstance(m, FeedForward):
             m.__class__ = _ChunkedFeedForward
+            cast("_ChunkedFeedForward", m).cuda_bands = ctx.mode == "kernels"
     if ctx.dtype == "float16":
         net.head.scratch.output_conv2.__class__ = _DepthOutput
     return net.eval()
-
-
-def _key(ctx: Context) -> str:
-    return "depth" if ctx.params.metric else "inverse_depth"
 
 
 def _scale_shift(p: torch.Tensor, t: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -221,6 +232,23 @@ class _Video(Runner):
         d = self.net.head(pairs, h // PATCH, w // PATCH, INFER_LEN, return_hidden_states=False)[0]
         return F.relu(d[:valid, 0]).float()  # upstream resizes to (h, w) first: the same size, an exact copy
 
+    def _encode_frames(self, image: torch.Tensor | Clip, ids: list[int], size: tuple[int, int]) -> list[torch.Tensor]:
+        frames = F.interpolate(image[ids], size, mode="bicubic", align_corners=False)
+        return self._encode(scale(frames, self.ctx.io))
+
+    def _write_window(
+        self, out: torch.Tensor, depth: torch.Tensor, reference: list[torch.Tensor], start: int, *, more: bool
+    ) -> None:
+        depth = F.interpolate(depth[:, None], out.shape[-2:], mode="bilinear", align_corners=True)[:, 0]
+        if reference:
+            factor, shift = _blend(out, depth, reference, start, metric=self.ctx.params.metric)
+            if more:
+                reference[1] = (depth[KEYFRAMES[1]] * factor + shift).clamp_min(0)
+        else:
+            out[: depth.shape[0]] = depth
+            if more:
+                reference.extend((depth[0].clone(), depth[KEYFRAMES[1]].clone()))
+
     def _video(self, image: torch.Tensor | Clip) -> torch.Tensor:
         """`[L, 3, H, W]` RGB in `[0, 1]` (one video in time order) -> aligned float32 depth `[L, H, W]`.
 
@@ -245,10 +273,9 @@ class _Video(Runner):
             new = [i for i in uniq if i not in cache_ids]
             pool_ids, pool = cache_ids + new, cache
             if new:  # the last window may hold only seen frames (keyframes and padding)
-                x = F.interpolate(image[new], (h, w), mode="bicubic", align_corners=False)
-                fresh = self._encode(scale(x, self.ctx.io))
+                fresh = self._encode_frames(image, new, (h, w))
                 pool = [torch.cat((c, f)) for c, f in zip(cache, fresh, strict=True)] if cache else fresh
-                del x, fresh
+                del fresh
             pos = {f: k for k, f in enumerate(pool_ids)}
             if ids == pool_ids:
                 window = pool
@@ -263,15 +290,7 @@ class _Video(Runner):
             del pool
             d = self._window(window, h, w, valid)
             del window
-            d = F.interpolate(d[:, None], (hh, ww), mode="bilinear", align_corners=True)[:, 0]
-            if ref:
-                s, b = _blend(out, d, ref, start, metric=self.ctx.params.metric)
-                if more:
-                    ref[1] = (d[KEYFRAMES[1]] * s + b).clamp_min(0)
-            else:
-                out[:valid] = d
-                if more:
-                    ref = [d[0].clone(), d[KEYFRAMES[1]].clone()]
+            self._write_window(out, d, ref, start, more=more)
             del d
         return out
 
@@ -373,6 +392,49 @@ class Kernels(_Video):
         pure_half(self.net.head, fp32=[self.net.head.scratch.output_conv2])
         self.net.head.fastforks_layout = torch.channels_last  # token maps as the convs store them
 
+    def _encode_frames(self, image: torch.Tensor | Clip, ids: list[int], size: tuple[int, int]) -> list[torch.Tensor]:
+        # Clip reads convert each requested RGB frame to float32. Bound that full-resolution copy as well as the
+        # encoder's intermediate activations.
+        frame_bytes = math.prod(image.shape[1:]) * torch.float32.itemsize
+        batch = _LARGE_ENCODER_BATCH if frame_bytes >= _LARGE_FRAME_BYTES else _ENCODER_BATCH
+        if len(ids) <= batch or len(ids) * frame_bytes <= _ENCODER_BATCH_BYTES:
+            return super()._encode_frames(image, ids, size)
+        output = []
+        for start in range(0, len(ids), batch):
+            part = super()._encode_frames(image, ids[start : start + batch], size)
+            if not output:
+                output = [t.new_empty((len(ids), *t.shape[1:])) for t in part]
+            for dst, src in zip(output, part, strict=True):
+                dst[start : start + src.shape[0]].copy_(src)
+        return output
+
+    def _write_window(
+        self, out: torch.Tensor, depth: torch.Tensor, reference: list[torch.Tensor], start: int, *, more: bool
+    ) -> None:
+        size = out.shape[-2:]
+        frames = depth.shape[0]
+        if frames * math.prod(size) * out.element_size() < _DIRECT_OUTPUT_BYTES or not _eager_gpu(out):
+            super()._write_window(out, depth, reference, start, more=more)
+            return
+        target = out[start : start + frames]
+        if not reference:
+            torch.ops.aten.upsample_bilinear2d.out(depth[:, None], size, align_corners=True, out=target[:, None])
+            if more:
+                reference.extend((target[0].clone(), target[KEYFRAMES[1]].clone()))
+            return
+
+        # Alignment and overlap blending still consume the original resized values. Only the unblended tail writes
+        # directly into the result.
+        overlap = F.interpolate(depth[:OVERLAP, None], size, mode="bilinear", align_corners=True)[:, 0]
+        factor, shift = _blend(out, overlap, reference, start, metric=self.ctx.params.metric)
+        if frames > OVERLAP:
+            tail = target[OVERLAP:]
+            torch.ops.aten.upsample_bilinear2d.out(depth[OVERLAP:, None], size, align_corners=True, out=tail[:, None])
+            tail.mul_(factor).add_(shift).clamp_min_(0)
+        if more:
+            # Keyframe 12 falls after the blended overlap and is already aligned in the written tail.
+            reference[1] = target[KEYFRAMES[1]].clone()
+
     def _window(self, feats: list[torch.Tensor], h: int, w: int, valid: int) -> torch.Tensor:
         """Use the shortened per-frame decoder for the last, possibly padded window."""
         if valid == INFER_LEN:
@@ -383,6 +445,8 @@ class Kernels(_Video):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
+}
+GRAPH_RUNNERS = {  # `FASTFORKS_MLX_GRAPH=1`: the exported-graph translation the hand port replaced
     "portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_encode", "_window")),
     "kernels_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_encode", "_window")),
 }

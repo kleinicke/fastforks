@@ -9,8 +9,8 @@ As upstream's wild-image path (`engine.py`, `--eval_wild_images`): keep the aspe
 
 from __future__ import annotations
 
+import sys
 import threading
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, Literal
 
 import torch
@@ -43,26 +43,10 @@ from .net import (
     sample,
     unpatchify,
 )
+from .params import Params, network_size
 
 if TYPE_CHECKING:
     from fastforks.depth._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params` + load options."""
-
-    arch: str  # "b" or "l"
-    encoder: str  # fastforks.features DINOv3 id
-    tokens: int  # target token count of the resize (upstream: (img_size / 16)^2)
-    steps: int  # Euler steps (upstream eval: 3)
-    stream: bool  # stage backbone blocks once per image and denoiser blocks once per Euler step
-
-
-def network_size(h: int, w: int, tokens: int) -> tuple[int, int]:
-    """Upstream's wild-image size: aspect kept, sides rounded to multiples of 16, about `tokens` patches."""
-    f = (tokens * PATCH**2 / (h * w)) ** 0.5
-    return max(PATCH, round(h * f / PATCH) * PATCH), max(PATCH, round(w * f / PATCH) * PATCH)
 
 
 _GRAPHS = 8  # fixed: graph cache policy (sampler graphs and RoPE tables kept per model)
@@ -183,9 +167,12 @@ class Kernels(Portable):
         self.k = DptFused(ctx.device)
         self.attn = Flash64("fh")
         self._cs: dict[tuple[int, int], torch.Tensor] = {}
-        self._hw = (0, 0)  # the patch grid of the call in flight (set under `_lock`)
-        self._cache = GraphCache(self._graph_sample, graphs=_GRAPHS)
+        self._cache = GraphCache(self._sample_k, graphs=_GRAPHS, capture_warmup=self._sample_warmup)
         self._lock = threading.Lock()
+
+    def _sample_warmup(self, *_inputs: torch.Tensor) -> bool:
+        """Keep the checked warm-up until the sampler attention has finished its overflow probes."""
+        return sys.platform != "linux" or self.attn.probe > 0
 
     def _table(self, h: int, w: int, device: torch.device) -> torch.Tensor:
         """fp32 `[h * w, 2, 32]`: cos | sin of the first half (the second half repeats it), as `rope_qk_h` reads it."""
@@ -212,10 +199,9 @@ class Kernels(Portable):
             return x.addcmul_(F.linear(hid, blk.w3, blk.b3), blk.g2h[s])
         return k.gemm(hid, blk.w3, blk.b3, scale=blk.g2[s], res=x, out=x)
 
-    def _sample_k(self, cond: torch.Tensor, h: int, w: int) -> torch.Tensor:
+    def _sample_k(self, cond: torch.Tensor, cs: torch.Tensor) -> torch.Tensor:
         """`sample` on the kernels: `cond` `[B, N, C]` float32 -> point tokens float32."""
         net, k = self.net, self.k
-        cs = self._table(h, w, cond.device)
         c16 = cond.half()
         z = None
         for s, (step, one_minus_t) in enumerate(net.schedule):
@@ -229,25 +215,28 @@ class Kernels(Portable):
             raise ValueError(msg)
         return z
 
-    def _graph_sample(self, cond: torch.Tensor) -> torch.Tensor:
-        return self._sample_k(cond, *self._hw)
-
     def release_graphs(self) -> None:
         """Drop every CUDA graph and free its memory pool on the device (`torch.cuda.empty_cache`)."""
-        self._cache.release()
+        with self._lock:
+            self._cache.release()
         self.encoder.release_graphs()
 
     def _sample(self, cond: torch.Tensor, h: int, w: int) -> torch.Tensor:
-        self._table(h, w, cond.device)  # outside the capture
-        with torch.autocast("cuda", enabled=False), _fp16_accumulate():
-            z = None
+        with torch.autocast("cuda", enabled=False), _fp16_accumulate(), self._lock:
             if (
                 not self.ctx.params.stream and cond.numel() <= _GRAPH_WORK
             ):  # larger calls: launches are cheap next to the GEMMs, no graph memory
-                with self._lock:  # `_hw` is the argument of the graph forward
-                    self._hw = (h, w)
-                    z = self._cache.run((tuple(cond.shape), h, w), cond)
-            return self._sample_k(cond, h, w) if z is None else z
+                key = (tuple(cond.shape), h, w)
+                static = self._cache.static_inputs(key)
+                # Capture owns an immutable RoPE input. Replays pass it back without a copy and do not depend on
+                # the eager table cache, which also sees geometries that will never be captured.
+                cs = self._table(h, w, cond.device) if static is None else static[1]
+                z = self._cache.run(key, cond, cs)
+                if z is not None:
+                    return z
+            else:
+                cs = self._table(h, w, cond.device)
+            return self._sample_k(cond, cs)
 
     def module(self) -> torch.nn.Module:
         """Kernels export nothing."""
@@ -261,6 +250,8 @@ class Kernels(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
+}
+GRAPH_RUNNERS = {  # `FASTFORKS_MLX_GRAPH=1`: the exported-graph translation the hand port replaced
     "portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_encode", "_dit"), fp32_methods=("_encode",)),
     "kernels_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_encode", "_dit"), fp32_methods=("_encode",)),
 }

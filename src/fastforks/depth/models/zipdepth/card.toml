@@ -1,0 +1,63 @@
+schema = 2
+name = "ZipDepth"
+summary = "ZipDepth (Tosi et al., ECCV 2026): lightweight zero-shot relative monocular depth from a RepVGG encoder with strip-pooling and global-context attention and a small FPN decoder with a convex x2 upsampler, distilled from Depth Anything V2 Large; the NPU variant replaces the unfold upsampler by an unfold-free blend."
+tier = "experimental"
+outputs = ["inverse_depth"]
+uses = ["cuda_graphs", "mlx_bilinear", "mlx_conv", "mlx_convcore", "mlx_graph", "mlx_port", "mlx_resize", "swin_sr"]  # fastforks.shared modules this family imports
+
+licence_notes = [
+  "The repository carries one MIT licence for code; the checkpoints are files of the same repository and have no licence statement of their own (assumed MIT). The pseudo-labels the network was distilled from come from Depth Anything V2 Large, whose weights are CC-BY-NC-4.0: the terms for commercial use of the distilled weights are unclear (a note only).",
+]
+limitations = [
+  "Relative depth only: inverse depth up to an unknown scale and shift, not metric.",
+]
+
+[output]
+kind = "affine_invariant_inverse"  # relative disparity: inverse depth up to an unknown scale and shift
+
+[upstream]
+repo = "https://github.com/fabiotosi92/ZipDepth"
+commit = "91f3fd2"
+
+[licence]
+code = "MIT"
+weights = "assumed from code"
+files = ["LICENSE"]
+training_data = ["coco", "objects365", "ade20k", "megadepth", "unstated"]  # of 17 domains; the others have no dataset entry
+training_note = "Distilled from Depth Anything V2 Large pseudo-depth on about 14.1M images of 17 domains (ACDC, ADE20K, BDD100K, Cityscapes, COCO, DrivingStereo, Flickr1024, Gated2Depth, GoogleLandmarks, HRWSI, HoloPix50K, Mapillary, MegaDepth, Objects365, OpenImages v7, SA-1B, Trans10K) per the README"
+evidence = "https://github.com/fabiotosi92/ZipDepth/blob/91f3fd21e131641f51e8d35736d1958350180e3a/LICENSE (the checkpoints are files of the same repository)"
+
+[io]
+input = "imagenet"  # the runner resizes (shorter side to short_side, multiple of 32, bilinear) and normalises itself
+pad = "none"
+
+[options]
+short_side = { default = 384, min = 32, aliases = ["input_size"] }  # target length of the shorter side of the network input (the original's input_size)
+
+[params]
+unfold = true  # convex x2 upsampling by unfolding; the NPU variant blends nearest and bilinear instead
+
+[modes.portable]
+cuda_dtype = "float16"
+mlx_dtypes = ["float32", "float16"]
+
+[modes.kernels]
+kernels = ["fvm_conv"]  # conv + bias + ReLU fused, the whole call replayed from a CUDA graph
+
+[[papers]]
+title = "ZipDepth: Bringing Lightweight Zero-Shot Monocular Depth Anywhere, on Any Device"
+url = "https://arxiv.org/abs/2607.08771"
+date = "2026-07-09"
+venue = "ECCV 2026"
+
+[[variants]]
+id = "zipdepth-base"
+revision = 1
+params = { dims = [48, 96, 192, 384], depths = [2, 2, 6, 2], dec_ch = 96, half_dec_ch = 32, unfold = true }
+weights = [{ name = "zipdepth_base.pth", size = 27298978, sha256 = "a55910bb0b99c8c5e641cb9206e810b269690ad94e8a2ef08c827c4679391a65", url = "https://raw.githubusercontent.com/fabiotosi92/ZipDepth/91f3fd21e131641f51e8d35736d1958350180e3a/checkpoints/zipdepth_base.pth" }]
+
+[[variants]]
+id = "zipdepth-base-npu"
+revision = 1
+params = { dims = [48, 96, 192, 384], depths = [2, 2, 6, 2], dec_ch = 96, half_dec_ch = 32, unfold = false }
+weights = [{ name = "zipdepth_base_npu.pth", size = 27295474, sha256 = "627c04fda584133ead4310074884a4a037061b4c01ba86e73e492ea30fab570d", url = "https://raw.githubusercontent.com/fabiotosi92/ZipDepth/91f3fd21e131641f51e8d35736d1958350180e3a/checkpoints/zipdepth_base_npu.pth" }]

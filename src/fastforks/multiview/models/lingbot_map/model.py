@@ -21,7 +21,7 @@ from __future__ import annotations
 import contextlib
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import torch
 import torch.nn.functional as F
@@ -35,6 +35,7 @@ from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor
 from fastforks.multiview._runner import Forward, Runner
+from fastforks.multiview._weights import assign_inference_weights
 from fastforks.multiview.models.vggt import model as vggt
 from fastforks.multiview.models.vggt.net.heads.camera_head import modulate
 from fastforks.multiview.models.vggt.net.heads.head_act import activate_pose
@@ -113,6 +114,15 @@ class Params:
 
 
 def _net(ctx: Context) -> Net:
+    official = ctx.user_weights is None and ctx.user_state is None
+    if ctx.device.type == "cuda" and ctx.dtype == "float16" and (not ctx.params.stream or official):
+        with torch.device("meta"):
+            net = Net()
+        # Streamed blocks are staged (and their Q/K weights permuted) on the host; resident ones go straight to the
+        # device, cast per tensor (no float16 host copy of the network).
+        device = torch.device("cpu") if ctx.params.stream else ctx.device
+        assign_inference_weights(net, ctx.state_dict(), device, ("aggregator.", "depth_head."))
+        return net.eval().requires_grad_(requires_grad=False)
     net = Net()
     net.load_state_dict(ctx.state_dict(), strict=True, assign=ctx.device.type == "mps")  # MPS: no CPU copy (vggt._net)
     return net.eval().requires_grad_(requires_grad=False)
@@ -191,11 +201,19 @@ class _StagedPair(nn.Module):
         return frame, global_out.view_as(frame)
 
 
+def _take_pending(parts: list[torch.Tensor], *, reuse: bool) -> torch.Tensor:
+    """Drain one list of owned features, concatenating only when there are multiple pieces."""
+    out = parts[0] if reuse and len(parts) == 1 else torch.cat(parts)
+    parts.clear()
+    return out
+
+
 class _Fast(vggt._Fast):  # noqa: SLF001 - the VGGT fast path is this family's base
     """The streaming pass (see the module docstring); frame blocks, patch embed and DPT setup from VGGT."""
 
     Params = Params
     max_views = 1024  # upstream 3D RoPE table length
+    _reuse_pending = False
 
     def __init__(self, ctx: Context) -> None:
         Runner.__init__(self, ctx)
@@ -322,10 +340,8 @@ class _Fast(vggt._Fast):  # noqa: SLF001 - the VGGT fast path is this family's b
                 return
             toks: list[torch.Tensor | None] = [None] * self.n_blocks
             for j, li in enumerate(LAYERS):
-                toks[li] = torch.cat(pend[j])[None]
-                pend[j].clear()
-            xi = torch.cat(pend_img)[None]
-            pend_img.clear()
+                toks[li] = _take_pending(pend[j], reuse=self._reuse_pending)[None]
+            xi = _take_pending(pend_img, reuse=self._reuse_pending)[None]
             # MPS: the DPT head one view at a time (as AnySplat). 8 views at once make 0.8 GB fp32 maps at 1/1 that
             # each take a heap of their own; the views are independent, so the output is the same.
             per = 1 if xi.device.type == "mps" else CHUNK
@@ -343,15 +359,18 @@ class _Fast(vggt._Fast):  # noqa: SLF001 - the VGGT fast path is this family's b
             for i, block in enumerate(blocks):
                 if self.staged is None:
                     frame = self.block(block, t, tf)
-                    global_out = self.gblock(agg.global_blocks[i], i, frame.view(1, nf * p, c), tg, cache.kv[i], slots)
-                    t = global_out.view(nf, p, c)
+                    t = self.gblock(agg.global_blocks[i], i, frame.view(1, nf * p, c), tg, cache.kv[i], slots).view(
+                        nf, p, c
+                    )
                 else:
                     frame, t = block(t, self, i, tf, tg, cache.kv[i], slots)
                 if i in LAYERS:
                     pend[LAYERS.index(i)].append(torch.cat([frame, t], -1))
+                del frame
             # An FP32 view would keep the entire fused feature buffer alive until the camera head.
             cam.append(pend[-1][-1][:, 0].to(dtype=torch.float32, copy=True))
             pend_img.append(frame_images.to(self.dt))
+            del t, tg
             if fr.stop < n_img:
                 heads(force=False)
         # The final DPT pass no longer needs any layer's causal keys or values.
@@ -426,6 +445,7 @@ class Kernels(_Fast):
     """VGGT's kernels: `fastbb` flash (frame blocks, scale frames), fp16-accumulate GEMMs, cuDNN half-acc DPT convs."""
 
     gacc = True
+    _reuse_pending = True
     patch_tokens = vggt.Kernels.patch_tokens
     attention = vggt.Kernels.attention
 
@@ -448,8 +468,57 @@ class Kernels(_Fast):
         return self.attention(q, k, v, scale) if q.shape == k.shape else super().gattention(q, k, v, scale)
 
 
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("run",)),
-}
+class _MlxPortable(vggt._Common):  # noqa: SLF001 - VGGT's inputs / outputs around the network are this family's base
+    """Apple MLX: the streaming pass written in MLX operations (`mlx_net`) from the checkpoint's tensors."""
+
+    dtypes = ("float32", "float16")
+    module = Runner.module  # the MLX network is not exportable
+    Params = Params
+    max_views = 1024  # upstream 3D RoPE table length
+    CACHE_MB: ClassVar[dict[str, int]] = {"*": 128}  # the buffer cache this mode asks for, by variant ('*': all)
+
+    def __init__(self, ctx: Context) -> None:
+        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
+        super().__init__(ctx)
+        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        path = ctx.weights()[0]
+        self.mlx = mlx_port.recorded(
+            ctx,
+            mlx_net.LAYOUT,
+            lambda sd: mlx_net.MlxLingbotMap(sd, ctx.dtype),
+            real=ctx.state_dict,
+            skeleton=lambda: mlx_port.header_skeleton(path),
+            sources=mlx_net.SOURCES,
+        )
+        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
+            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
+
+            request_cache(self, mb)
+
+    def run(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Network images `[S, 3, hn, wn]` -> pose encodings `[S, 9]`, depth, confidence `[S, hn, wn]`."""
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        params = self.ctx.params
+        pose, depth, conf = self.mlx(to_mx(x.float()), params.scale_frames, params.window)
+        return to_torch(pose), to_torch(depth), to_torch(conf)
+
+    def forward(
+        self,
+        images: torch.Tensor,
+        intrinsics: torch.Tensor | None = None,  # noqa: ARG002 - unused input of the common signature
+        cam_to_world: torch.Tensor | None = None,  # noqa: ARG002
+        depth_range: torch.Tensor | None = None,  # noqa: ARG002
+    ) -> dict[str, torch.Tensor]:
+        """The runner's inputs -> the maps of `__call__`."""
+        h0, w0 = images.shape[-2:]
+        x, hn, wn = self.resize(images)
+        return outputs(self.run(x), hn, wn, h0, w0)
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("run",))}

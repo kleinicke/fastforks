@@ -3,7 +3,7 @@ name = "Depth Anything V2"
 summary = "Depth Anything V2 (Yang et al. 2024): relative monocular depth from a DINOv2 ViT encoder and a DPT head, trained on synthetic labels and 62M pseudo-labelled real images; with the authors' metric fine-tunes (Hypersim indoor, Virtual KITTI 2 outdoor) and the Distill-Any-Depth checkpoints (He et al. 2025) of the same network."
 tier = "stable"
 outputs = ["inverse_depth", "depth"]  # union; each variant lists its own
-uses = ["cuda_graphs", "depth_anything_v2"]  # fastforks.shared modules this family imports
+uses = ["cuda_graphs", "depth_anything_v2", "mlx_resize"]  # fastforks.shared modules this family imports
 
 licence_notes = [
   "Only the Small weights are Apache-2.0; the Base and Large weights are CC-BY-NC-4.0. The training data of even the Small model has unclear commercial terms (a note only).",
@@ -109,7 +109,7 @@ revision = 1
 outputs = ["depth"]
 output = { kind = "metric" }
 params = { arch = "vitb", max_depth = 20.0 }
-licence = { weights = "Apache-2.0", training_data = ["unstated"], training_note = "Fine-tuned from the relative Depth Anything V2 Base on Hypersim (indoor, synthetic) per the metric_depth README", evidence = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Hypersim-Base (model card: license apache-2.0)" }
+licence = { weights = "CC-BY-NC-4.0", training_data = ["unstated"], training_note = "The Apache-2.0 tag on the hub card does not relicense the CC-BY-NC-4.0 parent, so the weights are treated as non-commercial. Fine-tuned from the relative Depth Anything V2 Base on Hypersim (indoor, synthetic) per the metric_depth README", evidence = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Hypersim-Base (model card: license apache-2.0)" }
 weights = [{ name = "depth_anything_v2_metric_hypersim_vitb.pth", size = 389965138, sha256 = "9dc9e274c5eff55c6daf27b660c0ced0eca4e8593a6da90cdcb04d2b4d3f3fa2", url = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Hypersim-Base/resolve/4ebcd7fd0858cbb953451619ca943ea39ec08e00/depth_anything_v2_metric_hypersim_vitb.pth" }]
 
 [[variants]]
@@ -118,7 +118,7 @@ revision = 1
 outputs = ["depth"]
 output = { kind = "metric" }
 params = { arch = "vitl", max_depth = 20.0 }
-licence = { weights = "Apache-2.0", training_data = ["unstated"], training_note = "Fine-tuned from the relative Depth Anything V2 Large on Hypersim (indoor, synthetic) per the metric_depth README", evidence = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Hypersim-Large (model card: license apache-2.0)" }
+licence = { weights = "CC-BY-NC-4.0", training_data = ["unstated"], training_note = "The Apache-2.0 tag on the hub card does not relicense the CC-BY-NC-4.0 parent, so the weights are treated as non-commercial. Fine-tuned from the relative Depth Anything V2 Large on Hypersim (indoor, synthetic) per the metric_depth README", evidence = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Hypersim-Large (model card: license apache-2.0)" }
 weights = [{ name = "depth_anything_v2_metric_hypersim_vitl.pth", size = 1341401882, sha256 = "6f82ff2bc543ac02ddff4aa31fa363676a8305dd3ccf04e80e2af115a044cb6d", url = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Hypersim-Large/resolve/79720800638389a78b2defc92caa885104f69974/depth_anything_v2_metric_hypersim_vitl.pth" }]
 
 [[variants]]
@@ -136,7 +136,7 @@ revision = 1
 outputs = ["depth"]
 output = { kind = "metric" }
 params = { arch = "vitb", max_depth = 80.0 }
-licence = { weights = "Apache-2.0", training_data = ["unstated"], training_note = "Fine-tuned from the relative Depth Anything V2 Base on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README", evidence = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Base (model card: license apache-2.0)" }
+licence = { weights = "CC-BY-NC-4.0", training_data = ["unstated"], training_note = "The Apache-2.0 tag on the hub card does not relicense the CC-BY-NC-4.0 parent, so the weights are treated as non-commercial. Fine-tuned from the relative Depth Anything V2 Base on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README", evidence = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Base (model card: license apache-2.0)" }
 weights = [{ name = "depth_anything_v2_metric_vkitti_vitb.pth", size = 389964656, sha256 = "4dad67a7cc10b462bca48e6b8569c762b8eb3c1adada170a3851a6d3ba37bb3e", url = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Base/resolve/e96fd0c8cedf1825a55b9c61309f754982948df0/depth_anything_v2_metric_vkitti_vitb.pth" }]
 
 [[variants]]
@@ -145,7 +145,7 @@ revision = 1
 outputs = ["depth"]
 output = { kind = "metric" }
 params = { arch = "vitl", max_depth = 80.0 }
-licence = { weights = "Apache-2.0", training_data = ["unstated"], training_note = "Fine-tuned from the relative Depth Anything V2 Large on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README", evidence = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Large (model card: license apache-2.0)" }
+licence = { weights = "CC-BY-NC-4.0", training_data = ["unstated"], training_note = "The Apache-2.0 tag on the hub card does not relicense the CC-BY-NC-4.0 parent, so the weights are treated as non-commercial. Fine-tuned from the relative Depth Anything V2 Large on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README", evidence = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Large (model card: license apache-2.0)" }
 weights = [{ name = "depth_anything_v2_metric_vkitti_vitl.pth", size = 1341401064, sha256 = "239b1054a369e66da2576e9a118d6d7c12d90dc8ebe609579a9a09cd8e05fe38", url = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Large/resolve/070e97e4b80e317ec1d03c19927304f4091a180b/depth_anything_v2_metric_vkitti_vitl.pth" }]
 
 [[variants]]
@@ -161,7 +161,7 @@ id = "distill-any-depth-b"
 revision = 1
 outputs = ["inverse_depth"]
 params = { arch = "vitb" }
-licence = { weights = "Apache-2.0", training_data = ["unstated"], training_note = "Distilled from Depth Anything V2 and GenPercept teachers on 200K unlabeled SA-1B images per the paper (arXiv 2502.19204)", evidence = "https://huggingface.co/xingyang1/Distill-Any-Depth (model card: license apache-2.0); code https://github.com/Westlake-AGI-Lab/Distill-Any-Depth (MIT)" }
+licence = { weights = "CC-BY-NC-4.0", training_data = ["unstated"], training_note = "Initialised from the CC-BY-NC-4.0 Depth Anything V2 Base weights (author statement, GitHub issue 8), so the weights are treated as non-commercial. Distilled from Depth Anything V2 and GenPercept teachers on 200K unlabeled SA-1B images per the paper (arXiv 2502.19204)", evidence = "https://huggingface.co/xingyang1/Distill-Any-Depth (model card: license apache-2.0); code https://github.com/Westlake-AGI-Lab/Distill-Any-Depth (MIT)" }
 weights = [{ name = "Distill-Any-Depth/base/model.safetensors", size = 389908668, sha256 = "ee99258af6c40302e7046b510190e3e4624d22d03909fa34e543cd6f6ce567ac", url = "https://huggingface.co/xingyang1/Distill-Any-Depth/resolve/38095a41cca1e28a28e8bb6372c68df721455a2d/base/model.safetensors" }]
 
 [[variants]]
@@ -169,5 +169,5 @@ id = "distill-any-depth-l"
 revision = 1
 outputs = ["inverse_depth"]
 params = { arch = "vitl", layout = "dam" }
-licence = { weights = "Apache-2.0", training_data = ["unstated"], training_note = "Distilled from Depth Anything V2 and GenPercept teachers on 200K unlabeled SA-1B images per the paper (arXiv 2502.19204)", evidence = "https://huggingface.co/xingyang1/Distill-Any-Depth (model card: license apache-2.0); code https://github.com/Westlake-AGI-Lab/Distill-Any-Depth (MIT)" }
+licence = { weights = "CC-BY-NC-4.0", training_data = ["unstated"], training_note = "Initialised from the CC-BY-NC-4.0 Depth Anything V2 Large weights, so the weights are treated as derived (non-commercial). Distilled from Depth Anything V2 and GenPercept teachers on 200K unlabeled SA-1B images per the paper (arXiv 2502.19204)", evidence = "https://huggingface.co/xingyang1/Distill-Any-Depth (model card: license apache-2.0); code https://github.com/Westlake-AGI-Lab/Distill-Any-Depth (MIT)" }
 weights = [{ name = "Distill-Any-Depth/large/model.safetensors", size = 1341306476, sha256 = "c7d46f6f0048bc13e40691713294d0e8c6099231bf3130457123ce48aab425eb", url = "https://huggingface.co/xingyang1/Distill-Any-Depth/resolve/38095a41cca1e28a28e8bb6372c68df721455a2d/large/model.safetensors" }]

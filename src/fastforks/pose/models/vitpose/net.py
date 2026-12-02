@@ -12,35 +12,21 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-PATCH = 16  # fixed: architecture (patch size)
-PATCH_PAD = 2  # fixed: architecture (the reference's patch conv padding)
-EPS = 1e-12  # fixed: architecture (LayerNorm eps of the reference config)
+from .params import EPS, PATCH, PATCH_PAD, UPSAMPLE, Arch
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 MLP_RATIO = 4  # fixed: architecture
 DECONV = 256  # fixed: architecture (classic decoder width)
 BN_EPS = 1e-5  # fixed: architecture (torch BatchNorm2d default, as the reference)
-UPSAMPLE = 4  # fixed: architecture (simple decoder scale factor)
 COCO_EXPERT = 0  # fixed: checkpoint layout (dataset index of COCO in ViTPose++)
-
-
-@dataclass(frozen=True)
-class Arch:
-    """Card `[params]` + variant `params`."""
-
-    dim: int  # hidden size
-    depth: int  # blocks
-    heads: int  # attention heads
-    part: int  # ViTPose++: expert channels of the MoE MLP (0: plain MLP)
-    experts: int  # ViTPose++: experts (training datasets); 0 for plain ViTPose
-    decoder: str  # "classic" | "simple"
-    keypoints: int  # heatmap channels
-    height: int  # network input height
-    width: int  # network input width
 
 
 class Block(nn.Module):
@@ -122,8 +108,15 @@ def _fold_bn(sd: dict[str, torch.Tensor], bn: str, w: torch.Tensor) -> tuple[tor
     return (w.double() * s[None, :, None, None]).float(), b.float()
 
 
-def convert(sd: dict[str, torch.Tensor], a: Arch) -> dict[str, torch.Tensor]:
-    """The HF state dict -> `ViTPose`'s: packed qkv, COCO expert folded into fc2, position rows summed, BN folded."""
+def convert(
+    sd: dict[str, torch.Tensor], a: Arch, put: Callable[[torch.Tensor], torch.Tensor] | None = None
+) -> dict[str, torch.Tensor]:
+    """The HF state dict -> `ViTPose`'s: packed qkv, COCO expert folded into fc2, position rows summed, BN folded.
+
+    `put` places every tensor (e.g. on the device in the inference dtype); the packed blocks are concatenated after
+    it, so they never exist on the host (the position sum and the BN fold run before it, in their own precision).
+    """
+    put = put or (lambda t: t)
     out: dict[str, torch.Tensor] = {}
     e = "backbone.embeddings."
     out["patch.weight"] = sd[f"{e}patch_embeddings.projection.weight"]
@@ -134,14 +127,14 @@ def convert(sd: dict[str, torch.Tensor], a: Arch) -> dict[str, torch.Tensor]:
         p, q = f"backbone.encoder.layer.{i}.", f"blocks.{i}."
         att = f"{p}attention.attention."
         for t in ("weight", "bias"):
-            out[f"{q}qkv.{t}"] = torch.cat([sd[f"{att}{n}.{t}"] for n in ("query", "key", "value")])
+            out[f"{q}qkv.{t}"] = torch.cat([put(sd[f"{att}{n}.{t}"]) for n in ("query", "key", "value")])
             out[f"{q}proj.{t}"] = sd[f"{p}attention.output.dense.{t}"]
             out[f"{q}norm1.{t}"] = sd[f"{p}layernorm_before.{t}"]
             out[f"{q}norm2.{t}"] = sd[f"{p}layernorm_after.{t}"]
             out[f"{q}fc1.{t}"] = sd[f"{p}mlp.fc1.{t}"]
             fc2 = sd[f"{p}mlp.fc2.{t}"]
             if a.experts:
-                fc2 = torch.cat([fc2, sd[f"{p}mlp.experts.{COCO_EXPERT}.{t}"]])
+                fc2 = torch.cat([put(fc2), put(sd[f"{p}mlp.experts.{COCO_EXPERT}.{t}"])])
             out[f"{q}fc2.{t}"] = fc2
     for t in ("weight", "bias"):
         out[f"norm.{t}"] = sd[f"backbone.layernorm.{t}"]
@@ -151,4 +144,4 @@ def convert(sd: dict[str, torch.Tensor], a: Arch) -> dict[str, torch.Tensor]:
         out["head.4.weight"], out["head.4.bias"] = sd["head.conv.weight"], sd["head.conv.bias"]
     else:
         out["head.2.weight"], out["head.2.bias"] = sd["head.conv.weight"], sd["head.conv.bias"]
-    return out
+    return {k: put(v) for k, v in out.items()}

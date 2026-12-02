@@ -5,13 +5,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
-import torch
+import numpy as np
 
+from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
-from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
+from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, deferred_ranges, to_rgb_batch, unbatch
+from fastforks._core.lazy import lazy
+from fastforks._core.linux_graph_defaults import MattingTrimap
 from fastforks._core.model import Backend
 from fastforks._core.outputs import MapOutputs, NumpyOutputs
 from fastforks._core.upload import to_device
@@ -19,9 +22,12 @@ from fastforks._core.upload import to_device
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    import numpy as np
+    import torch
 
     from fastforks.matting._runner import Runner
+else:
+    torch = lazy("torch")
+
 
 __all__ = ["Backend", "MattingModel", "MattingResult", "VideoMattingResult", "list_models", "load", "model_card"]
 
@@ -108,7 +114,8 @@ class MattingModel(core.Model):
             out = self._runner(chunk, tri)
             return self._check_outputs(out, {"alpha": (chunk.shape[0], *chunk.shape[-2:])})
 
-        maps = unbatch(self._batched(run, x, t), image)
+        graph_input = None if mask is not None else image if trimap is None else MattingTrimap(image, trimap)
+        maps = unbatch(self._batched(run, x, t, graph_input=graph_input), image)
         return MattingResult(maps["alpha"], self.variant.ref, self.backend, self.options)
 
     def video(self, frames: Sequence[ImageLike] | np.ndarray | torch.Tensor, *, mask: ImageLike) -> VideoMattingResult:
@@ -188,6 +195,9 @@ class MattingModel(core.Model):
                 f"{tuple(x.shape[-2:])} px"
             )
             raise InputError(msg)
+        if self._device is arrays.HOST:  # an array runner: NumPy
+            t = np.asarray(t != 0).astype(np.float32) if mask is not None else t
+            return np.ascontiguousarray(np.broadcast_to(t, (x.shape[0], *t.shape[1:])))  # ty: ignore[invalid-return-type]
         if mask is not None:
             t = t.ne(0).float()
         return t.expand(x.shape[0], -1, -1, -1).contiguous()
@@ -226,9 +236,9 @@ def _synthetic_guide(runner: Runner, height: int, width: int, device: torch.devi
 
 def bench_inputs(model: MattingModel, size: BenchSize) -> BenchInputs:
     """`fastforks bench` call: one synthetic image `[1, 3, H, W]`, plus a synthetic trimap or mask if required."""
-    image = synthetic_image(size.height, size.width, model._device)  # noqa: SLF001
+    image = synthetic_image(size.height, size.width, input_device(model))
     runner = model._runner  # noqa: SLF001 - the task's own runner contract
-    guide = _synthetic_guide(runner, size.height, size.width, model._device)  # noqa: SLF001
+    guide = _synthetic_guide(runner, size.height, size.width, input_device(model))
     if guide is None:
         return (image,), {}
     return (image,), {"trimap" if runner.trimap == "required" else "mask": guide}

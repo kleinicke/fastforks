@@ -12,7 +12,7 @@ def prepare(network: Detector | Descriptor, device: torch.device) -> None:
     """Prepare one VGG encoder and its convolutional decoder for half-precision inference."""
     encoder = network.encoder
     vgg = encoder.vgg if isinstance(encoder, VGGDINOv2) else encoder
-    vgg.layers = nn.Sequential(*vgg.layers)  # ty: ignore[invalid-assignment] - fuse adjacent convolution blocks
+    vgg.layers = nn.Sequential(*vgg.layers)
     cnn_kernels.prepare_generic(vgg, device)
     override(vgg, _vgg_forward)
     for block in network.decoder.modules():

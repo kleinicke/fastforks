@@ -24,7 +24,7 @@ import contextvars
 import itertools
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import torch
 import torch.nn.functional as F
@@ -100,7 +100,7 @@ def outputs(pred: dict[str, torch.Tensor], hn: int, wn: int, h0: int, w0: int) -
     }
 
 
-class _Base(Runner):
+class _Common(Runner):
     intrinsics = "unused"
     cam_to_world = "unused"
     depth_range = "unused"
@@ -108,13 +108,6 @@ class _Base(Runner):
     min_views = 1
     batch = None
     Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        super().__init__(ctx)
-        if ctx.params.stream and ctx.device.type != "cuda":
-            msg = "stream=True requires CUDA for VGGT-Omega block transfers"
-            raise OptionsError(msg)
-        self.net = _net(ctx)
 
     def resize(self, images: torch.Tensor) -> tuple[torch.Tensor, int, int]:
         h0, w0 = images.shape[-2:]
@@ -148,6 +141,15 @@ class _Base(Runner):
     ) -> dict[str, torch.Tensor]:
         """Depth and cameras of every view, in the frame of `images[0]`."""
         return self.forward(images, intrinsics, cam_to_world, depth_range)
+
+
+class _Base(_Common):
+    def __init__(self, ctx: Context) -> None:
+        super().__init__(ctx)
+        if ctx.params.stream and ctx.device.type != "cuda":
+            msg = "stream=True requires CUDA for VGGT-Omega block transfers"
+            raise OptionsError(msg)
+        self.net = _net(ctx)
 
 
 class _StagedCalls:
@@ -360,6 +362,10 @@ class _Fast(_Base):
         w_, b_, eps = self.pe_norm
         return F.layer_norm(tok[:, pre:], (c,), w_, b_, eps)
 
+    def _head_tokens(self, frame: torch.Tensor, inter: torch.Tensor) -> torch.Tensor:
+        weights = self.head_norm
+        return self.ln(torch.cat((frame, inter), dim=-1), weights[:2], weights[2])
+
     def aggregate(self, images: torch.Tensor) -> tuple[list[torch.Tensor | None], torch.Tensor]:
         """Retain normalized FP16 patch features and the final FP32 camera and register tokens."""
         agg: Any = self.net.aggregator
@@ -384,8 +390,8 @@ class _Fast(_Base):
                 t4 = torch.cat([cr, fr[:, :, pre:]], 2)
             tokens = t4
             if i in agg.cached_layer_indices:
-                patches = torch.cat((fr[:, :, pre:], t4[:, :, pre:]), dim=-1)
-                out.append(self.ln(patches, self.head_norm[:2], self.head_norm[2]).view(b, s, n - pre, 2 * c))
+                patches = self._head_tokens(fr[:, :, pre:], t4[:, :, pre:])
+                out.append(patches.view(b, s, n - pre, 2 * c))
                 del patches
             else:
                 out.append(None)
@@ -465,6 +471,7 @@ class Kernels(_Fast):
     """kernels: `fastbb` flash attention (fp16 accumulation), fp16-acc GEMMs (not fc2), `vggt_omega` fusions."""
 
     gacc = True
+    dense_chunk = 2  # bound full-resolution features while refining multiple views
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
@@ -504,6 +511,16 @@ class Kernels(_Fast):
         self._ln_launch("omega_ln_f2h", r * t, x, y, wb[0], wb[1], t, sr, st, c, eps)
         return y
 
+    def _head_tokens(self, frame: torch.Tensor, inter: torch.Tensor) -> torch.Tensor:
+        tokens, width = frame.shape[-2:]
+        a = frame.reshape(-1, tokens, width)
+        b = inter.reshape_as(a)
+        n = a.shape[0] * tokens
+        out = torch.empty((n, 2 * width), dtype=torch.float16, device=a.device)
+        w, bias, eps = self.head_norm
+        self._ln_launch("omega_join_ln", n, a, b, out, w, bias, tokens, *a.stride()[:2], *b.stride()[:2], width, eps)
+        return out
+
     def _qk_attn(self, p: _Blk, qkv: torch.Tensor, rope: tuple[torch.Tensor, torch.Tensor] | None, pre: int) -> Any:  # noqa: ANN401
         """`omega_qk_norm_rope` in place on the packed qkv (q / k LayerNorm, RoPE, softmax scale into q), attention."""
         b, n, _, h, d = qkv.shape
@@ -540,7 +557,9 @@ class Kernels(_Fast):
         y = torch.empty(b * n, c, device=x.device, dtype=torch.float16)
         self._ln_launch("omega_add_ln", b * n, x, o, p.g1, x1, y, p.n2[0], p.n2[1], c, p.eps2)
         del o
-        hdn = F.gelu(F.linear(y, p.w1, p.b1))
+        hdn = F.linear(y, p.w1, p.b1)
+        del y
+        torch.ops.aten.gelu_(hdn)
         torch.backends.cuda.matmul.allow_fp16_accumulation = False  # fc2 accumulates in fp32 (`nofc2`)
         o = F.linear(hdn, p.w2, p.b2)
         torch.backends.cuda.matmul.allow_fp16_accumulation = True
@@ -562,4 +581,41 @@ class _Upstream(Portable):
         return self.net(x)
 
 
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": mlx_wrap.port(_Upstream)}
+class _MlxPortable(_Common):
+    """Apple MLX: the network written in MLX operations (`mlx_net`) from the checkpoint's tensors."""
+
+    dtypes = ("float32", "float16")
+    module = Runner.module  # the MLX network is not exportable
+    CACHE_MB: ClassVar[dict[str, int]] = {"*": 128}  # the buffer cache this mode asks for, by variant ('*': all)
+
+    def __init__(self, ctx: Context) -> None:
+        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
+        super().__init__(ctx)
+        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        path = ctx.weights()[0]
+        self.mlx = mlx_port.recorded(
+            ctx,
+            mlx_net.LAYOUT,
+            lambda sd: mlx_net.MlxVggtOmega(sd, ctx.dtype),
+            real=ctx.state_dict,
+            skeleton=lambda: mlx_port.header_skeleton(path),
+            sources=mlx_net.SOURCES,
+        )
+        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
+            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
+
+            request_cache(self, mb)
+
+    def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Images `[1, S, 3, hn, wn]` in `[0, 1]` -> upstream prediction dict (`[1, S, ...]`)."""
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        return {k: to_torch(v)[None] for k, v in self.mlx(to_mx(x[0].float())).items()}
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Upstream)}

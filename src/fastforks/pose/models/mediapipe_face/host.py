@@ -1,0 +1,153 @@
+"""MediaPipe's landmarker pipeline in NumPy (`blaze.py`'s anchors, decoding, NMS, crops and projection): no PyTorch."""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+__all__ = ["anchor_centres", "decode", "letterbox", "project", "rois", "warp", "weighted_nms"]
+
+STRIDES = (8, 16, 16, 16)  # fixed: reference SSD anchor strides
+MAX_LOGIT = 100.0  # fixed: reference score clipping
+
+
+def anchor_centres(size: int) -> np.ndarray:
+    """`[N, 2]` anchor centres in 0..1: per stride group the cell centres, row-major, each repeated for its anchors."""
+    out = []
+    i = 0
+    while i < len(STRIDES):
+        j = i
+        while j < len(STRIDES) and STRIDES[j] == STRIDES[i]:
+            j += 1
+        n = math.ceil(size / STRIDES[i])
+        c = (np.arange(n, dtype=np.float32) + 0.5) / n
+        y, x = np.meshgrid(c, c, indexing="ij")
+        grid = np.stack([x, y], -1).reshape(-1, 1, 2)
+        out.append(np.broadcast_to(grid, (grid.shape[0], 2 * (j - i), 2)).reshape(-1, 2))
+        i = j
+    return np.concatenate(out).astype(np.float32)
+
+
+def decode(
+    reg: np.ndarray, cls: np.ndarray, anchors: np.ndarray, size: int, keypoints: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Scores `[B, N]`, boxes `[B, N, 4]` (x0, y0, x1, y1) and keypoints `[B, N, K, 2]`, 0..1 in the network input."""
+    reg = reg.astype(np.float32) / size
+    logit = np.clip(cls.astype(np.float64)[..., 0], -MAX_LOGIT, MAX_LOGIT)
+    score = (1 / (1 + np.exp(-logit))).astype(np.float32)
+    centre = reg[..., :2] + anchors
+    half = reg[..., 2:4] / 2
+    kp = reg[..., 4 : 4 + 2 * keypoints].reshape(*reg.shape[:-1], keypoints, 2) + anchors[:, None]
+    return score, np.concatenate([centre - half, centre + half], -1), kp
+
+
+def weighted_nms(
+    score: np.ndarray, boxes: np.ndarray, kp: np.ndarray, threshold: float, iou: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """MediaPipe's WEIGHTED suppression of one image's detections at or above `threshold` (best first)."""
+    idx = np.flatnonzero(score >= threshold)
+    idx = idx[np.argsort(-score[idx], kind="stable")]
+    s, b, k = score[idx], boxes[idx], kp[idx]
+    area = (b[:, 2] - b[:, 0]) * (b[:, 3] - b[:, 1])
+    lt, rb = np.maximum(b[:, None, :2], b[None, :, :2]), np.minimum(b[:, None, 2:], b[None, :, 2:])
+    inter = np.prod(np.maximum(rb - lt, 0), -1)
+    sim = inter / np.maximum(area[:, None] + area[None] - inter, 1e-12)
+    left = np.ones(len(s), bool)
+    keep: list[tuple[np.float32, np.ndarray, np.ndarray]] = []
+    for i in range(len(s)):
+        if not left[i]:
+            continue
+        group = left & (sim[i] > iou)
+        group[i] = True
+        left &= ~group
+        w = s[group] / s[group].sum()
+        keep.append((s[i], (b[group] * w[:, None]).sum(0), (k[group] * w[:, None, None]).sum(0)))
+    if not keep:
+        return np.zeros(0, np.float32), np.zeros((0, 4), np.float32), np.zeros((0, *kp.shape[1:]), np.float32)
+    return (
+        np.stack([x[0] for x in keep]).astype(np.float32),
+        np.stack([x[1] for x in keep]).astype(np.float32),
+        np.stack([x[2] for x in keep]).astype(np.float32),
+    )
+
+
+def normalize_radians(a: np.ndarray) -> np.ndarray:
+    """`a` wrapped into [-pi, pi) (MediaPipe `NormalizeRadians`)."""
+    return a - 2 * math.pi * np.floor((a + math.pi) / (2 * math.pi))
+
+
+def rois(  # noqa: PLR0913
+    box: np.ndarray,
+    kp: np.ndarray,
+    shape: tuple[int, int],
+    *,
+    start: int,
+    end: int,
+    target: float,
+    scale: float,
+    shift_y: float,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Landmark crops of detections in the letterbox square: centres `[N, 2]`, sides `[N]`, rotations `[N]` (pixels)."""
+    h, w = shape
+    side0 = float(max(h, w))
+    off = np.array([w / 2, h / 2], np.float32) - side0 / 2
+
+    def px(p: np.ndarray) -> np.ndarray:
+        return p * np.float32(side0) + off
+
+    b = np.concatenate([px(box[:, :2]), px(box[:, 2:])], -1)
+    p0, p1 = px(kp[:, start]), px(kp[:, end])
+    rot = normalize_radians(target - np.arctan2(-(p1[:, 1] - p0[:, 1]), p1[:, 0] - p0[:, 0])).astype(np.float32)
+    centre, wh = (b[:, :2] + b[:, 2:]) / 2, b[:, 2:] - b[:, :2]
+    if shift_y:
+        c, s = np.cos(rot), np.sin(rot)
+        centre = centre + np.stack([-wh[:, 1] * shift_y * s, wh[:, 1] * shift_y * c], -1)
+    return centre.astype(np.float32), (wh.max(-1) * scale).astype(np.float32), rot
+
+
+def warp(  # noqa: PLR0913, PLR0917
+    image: np.ndarray, centre: np.ndarray, side: np.ndarray, rot: np.ndarray, out: int, padding: str = "border"
+) -> np.ndarray:
+    """Crops `[N, 3, out, out]` of `image` `[1, 3, H, W]`: squares of `side` px at `centre`, rotated by `rot`.
+
+    Bilinear (`F.grid_sample`, align_corners): outside the image the nearest edge pixel (`"border"`) or zero
+    (`"zeros"`).
+    """
+    img = image[0].astype(np.float32)
+    h, w = img.shape[-2:]
+    t = np.arange(out, dtype=np.float32) / out - 0.5
+    dy, dx = np.meshgrid(t, t, indexing="ij")
+    dx, dy = dx[None] * side[:, None, None], dy[None] * side[:, None, None]
+    c, s = np.cos(rot)[:, None, None], np.sin(rot)[:, None, None]
+    x = centre[:, 0, None, None] + c * dx - s * dy
+    y = centre[:, 1, None, None] + s * dx + c * dy
+    if padding == "border":
+        x, y = np.clip(x, 0, w - 1), np.clip(y, 0, h - 1)
+    x0, y0 = np.floor(x).astype(np.int64), np.floor(y).astype(np.int64)
+    fx, fy = (x - x0).astype(np.float32), (y - y0).astype(np.float32)
+
+    def tap(yy: np.ndarray, xx: np.ndarray) -> np.ndarray:
+        ok = (xx >= 0) & (xx < w) & (yy >= 0) & (yy < h)
+        v = img[:, np.clip(yy, 0, h - 1), np.clip(xx, 0, w - 1)]
+        return v * ok[None]
+
+    top = tap(y0, x0) * (1 - fx) + tap(y0, x0 + 1) * fx
+    bottom = tap(y0 + 1, x0) * (1 - fx) + tap(y0 + 1, x0 + 1) * fx
+    return (top * (1 - fy) + bottom * fy).transpose(1, 0, 2, 3).astype(np.float32)
+
+
+def letterbox(image: np.ndarray, size: int) -> np.ndarray:
+    """The detector input `[1, 3, size, size]` of `image` `[1, 3, H, W]`: the centred square, zero padded."""
+    h, w = image.shape[-2:]
+    centre = np.array([[w / 2, h / 2]], np.float32)
+    return warp(image, centre, np.array([max(h, w)], np.float32), np.zeros(1, np.float32), size, "zeros")
+
+
+def project(lm: np.ndarray, centre: np.ndarray, side: np.ndarray, rot: np.ndarray, size: int) -> np.ndarray:
+    """Landmarks `[N, K, 3]` in crop pixels -> `[N, K, 2]` image pixels (rotated back, scaled by the crop's side)."""
+    d = (lm[..., :2] / size - 0.5) * side[:, None, None]
+    c, s = np.cos(rot)[:, None], np.sin(rot)[:, None]
+    x = centre[:, None, 0] + c * d[..., 0] - s * d[..., 1]
+    y = centre[:, None, 1] + s * d[..., 0] + c * d[..., 1]
+    return np.stack([x, y], -1).astype(np.float32)

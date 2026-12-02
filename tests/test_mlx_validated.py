@@ -14,173 +14,109 @@ from fastforks._core.model import _apple_mlx
 # not a goal: run the MLX survey for an entry (`tools/speed_survey.py`), regenerate the table and drop it here, or
 # drop the dtype from the card if its golden fails.
 UNVALIDATED: dict[str, tuple[str, ...]] = {
-    "davit_base.msft_in1k@1": (
+    # Hand-written ports whose reference outputs (goldens) are not on the Mac: checked against the torch network on
+    # the real weights (parity), surveyed for time and memory; the golden check runs on the CUDA box.
+    "docling-figure-classifier-v2.5@1": (
         "kernels float16",
         "kernels float32",
+        "portable float16",
+        "portable float32",
     ),
-    "davit_small.msft_in1k@1": (
-        "kernels float16",
-        "kernels float32",
+    "llmdet-base@1": (
+        "portable float16",
+        "portable float32",
     ),
-    "davit_tiny.msft_in1k@1": (
-        "kernels float16",
-        "kernels float32",
+    "llmdet-large@1": (
+        "portable float16",
+        "portable float32",
     ),
-    "deit_base_patch16_224.fb_in1k@1": (
-        "kernels float16",
-        "kernels float32",
+    "llmdet-tiny@1": (
+        "portable float16",
+        "portable float32",
     ),
-    "efficientformer_l1.snap_dist_in1k@1": (
-        "kernels float16",
-        "kernels float32",
+    "mm-grounding-dino-large@1": (
+        "portable float16",
+        "portable float32",
     ),
-    "efficientformer_l3.snap_dist_in1k@1": (
+    "lvface-t@1": ("portable float16", "portable float32"),
+    "lvface-s@1": ("portable float16", "portable float32"),
+    "lvface-b@1": ("portable float16", "portable float32"),
+    "lvface-l@1": ("portable float16", "portable float32"),
+    "mediapipe-face-landmarker@1": ("portable float32",),
+    "mediapipe-hand-landmarker@1": ("portable float32",),
+    "uvdoc@1": ("portable float16", "portable float32"),
+    "pplcnet-doc-ori@1": (
         "kernels float16",
         "kernels float32",
+        "portable float16",
+        "portable float32",
     ),
-    "efficientformer_l7.snap_dist_in1k@1": (
-        "kernels float16",
-        "kernels float32",
+    "rtdetrv4-l-coco@1": (
+        "portable float16",
+        "portable float32",
     ),
-    "efficientformerv2_l.snap_dist_in1k@1": (
-        "kernels float16",
-        "kernels float32",
+    "rtdetrv4-m-coco@1": (
+        "portable float16",
+        "portable float32",
     ),
-    "efficientformerv2_s0.snap_dist_in1k@1": (
-        "kernels float16",
-        "kernels float32",
+    "rtdetrv4-s-coco@1": (
+        "portable float16",
+        "portable float32",
     ),
-    "efficientformerv2_s1.snap_dist_in1k@1": (
-        "kernels float16",
-        "kernels float32",
+    "rtdetrv4-x-coco@1": (
+        "portable float16",
+        "portable float32",
     ),
-    "efficientformerv2_s2.snap_dist_in1k@1": (
-        "kernels float16",
-        "kernels float32",
+    "sapiens2-normal-0.4b@1": (
+        "portable float16",
+        "portable float32",
     ),
-    "efficientvit_b2.r288_in1k@1": (
-        "kernels float16",
-        "kernels float32",
+    "sapiens2-normal-1b@1": (
+        "portable float16",
+        "portable float32",
     ),
-    "eva02_large_patch14_448.mim_m38m_ft_in22k_in1k@1": (
-        "kernels float16",
-        "kernels float32",
+    "sapiens2-pose-0.4b@1": (
+        "portable float16",
+        "portable float32",
     ),
-    "falconsai-nsfw-vit@1": (
-        "kernels float16",
-        "kernels float32",
+    "sapiens2-pose-1b@1": (
+        "portable float16",
+        "portable float32",
     ),
-    "focalnet_base_lrf.ms_in1k@1": (
-        "kernels float16",
-        "kernels float32",
+    "sapiens2-seg-0.4b@1": (
+        "portable float16",
+        "portable float32",
     ),
-    "focalnet_base_srf.ms_in1k@1": (
-        "kernels float16",
-        "kernels float32",
+    "sapiens2-seg-1b@1": (
+        "portable float16",
+        "portable float32",
     ),
-    "focalnet_small_lrf.ms_in1k@1": (
-        "kernels float16",
-        "kernels float32",
+    "zipdepth-base-npu@1": (
+        "portable float16",
+        "portable float32",
     ),
-    "focalnet_small_srf.ms_in1k@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "focalnet_tiny_lrf.ms_in1k@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "focalnet_tiny_srf.ms_in1k@1": (
-        "kernels float16",
-        "kernels float32",
+    "zipdepth-base@1": (
+        "portable float16",
+        "portable float32",
     ),
     "foundationstereo-vit-l@1": (
         "kernels float16",
         "kernels float32",
-        "portable float32",
     ),
     "foundationstereo-vit-s@1": ("kernels float32",),
-    "gmflow-scale2-things@1": ("portable float32",),
-    "hgnetv2_b0.ssld_stage2_ft_in1k@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "hgnetv2_b1.ssld_stage2_ft_in1k@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "hgnetv2_b3.ssld_stage2_ft_in1k@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "hgnetv2_b4.ssld_stage2_ft_in1k@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "hgnetv2_b5.ssld_stage2_ft_in1k@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "hgnetv2_b6.ssld_stage2_ft_in1k@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "hrnet-w48-fcn-ade20k@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "inception_v3.tv_in1k@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "mobilenetv4_conv_medium.e500_r256_in1k@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "segformer-b5-face-parsing@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "shvit_s1.in1k@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "shvit_s2.in1k@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "shvit_s3.in1k@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "shvit_s4.in1k@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "swin_base_patch4_window7_224.ms_in22k_ft_in1k@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "tiny_vit_11m_224.dist_in22k_ft_in1k@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "tiny_vit_21m_224.dist_in22k_ft_in1k@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "tiny_vit_21m_384.dist_in22k_ft_in1k@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "tiny_vit_21m_512.dist_in22k_ft_in1k@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "tiny_vit_5m_224.dist_in22k_ft_in1k@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
+    "cellpose-sam@1": ("portable float16", "portable float32"),
+    "triposr@1": ("portable float16", "portable float32"),
+    "edgetam@1": ("portable float16", "portable float32"),
+    "vjepa2-vitl-fpc64-256@1": ("portable float16", "portable float32"),
+    "vjepa2-vitg-fpc64-256@1": ("portable float16", "portable float32"),
+    "clip-b16-openai-text@1": ("portable float16", "portable float32"),
+    "clip-b32-openai-text@1": ("portable float16", "portable float32"),
+    "clip-l14-openai-text@1": ("portable float16", "portable float32"),
+    "siglip2-b16-256-text@1": ("portable float16", "portable float32"),
+    "siglip2-l16-256-text@1": ("portable float16", "portable float32"),
+    "ppocrv6-medium@1": ("portable float16", "portable float32"),
+    "ppocrv6-small@1": ("portable float16", "portable float32"),
+    "ppocrv6-tiny@1": ("portable float16", "portable float32"),
     "totalsegmentator-total-6mm@1": (
         "portable float16",
         "portable float32",
@@ -190,6 +126,10 @@ UNVALIDATED: dict[str, tuple[str, ...]] = {
         "portable float32",
     ),
     "totalsegmentator-v3-total-6mm@1": (
+        "portable float16",
+        "portable float32",
+    ),
+    "totalsegmentator-v3-total-single@1": (
         "portable float16",
         "portable float32",
     ),
@@ -204,18 +144,6 @@ UNVALIDATED: dict[str, tuple[str, ...]] = {
     "totalsegmentator-v3-total@1": (
         "portable float16",
         "portable float32",
-    ),
-    "yolox-l@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "yolox-m@1": (
-        "kernels float16",
-        "kernels float32",
-    ),
-    "yolox-x@1": (
-        "kernels float16",
-        "kernels float32",
     ),
 }
 
@@ -256,9 +184,11 @@ def test_the_waiver_list_holds_no_validated_combination():
 
 
 def test_contract_reports_only_passing_mlx_runs_as_validated():
-    card = registry.variant_card(*registry.resolve("segmentation", "segformer-b5-face-parsing"))
+    card = registry.variant_card(*registry.resolve("stereo", "foundationstereo-vit-s"))
     modes = card.contract().modes
+    waived = {c.split()[1] for c in UNVALIDATED["foundationstereo-vit-s@1"] if c.startswith("kernels ")}
+    assert waived == {"float32"}
     assert modes["kernels"]["mlx"]["implemented"] == card.kernels_mlx_dtypes  # declared: `load` accepts them
-    assert modes["kernels"]["mlx"]["validated"] == ()  # ... no passing kernels run on the reference Mac
+    # ... and only the ones with a passing run on the reference Mac are validated
+    assert set(modes["kernels"]["mlx"]["validated"]) == set(card.kernels_mlx_dtypes) - waived
     assert modes["portable"]["mlx"]["validated"] == card.portable_mlx_dtypes
-    assert set(UNVALIDATED["segformer-b5-face-parsing@1"]) == {f"kernels {d}" for d in card.kernels_mlx_dtypes}

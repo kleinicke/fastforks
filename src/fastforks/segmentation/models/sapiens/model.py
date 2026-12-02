@@ -11,24 +11,27 @@ channels-last, the InstanceNorm statistics in fp32 and the normalisation fused w
 decoder maps are 2.4 GB each in fp16). `portable` (friendly) is plain PyTorch: SDPA attention, cuDNN
 convolutions, fp16 on CUDA. `kernels` (kernels) adds fp16-accumulate cuBLAS GEMMs, the `fastbb` flash attention
 kernel (head_dim 64, fp32 `q k^T`) and fp16-accumulate cuDNN convolutions / transposed convolutions (`cudnn_hacc`).
+Apple MLX runs the network written in MLX operations (`mlx_net.py`).
 """
 
 from __future__ import annotations
 
 import dataclasses
-from dataclasses import dataclass
+import sys
 from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
 
 from fastforks._core import mps
+from fastforks._core.checkpoint import torchscript_state_dict
 from fastforks._core.errors import BackendUnavailableError, OptionsError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
-from fastforks.kernels import cudnn_hacc, dpt_fused, fastbb
+from fastforks.kernels import affine_silu, cudnn_hacc, dpt_fused, fastbb
 from fastforks.segmentation._runner import Forward, Runner, scale
-from fastforks.segmentation.models.sapiens.net import IN_EPS, LN_EPS, PATCH, Arch, Layer, Sapiens
+from fastforks.segmentation.models.sapiens.net import IN_EPS, LN_EPS, PATCH, Layer, Sapiens
+from fastforks.segmentation.models.sapiens.params import Params
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.seginfer import upsample, upsample_argmax
 
@@ -38,13 +41,6 @@ if TYPE_CHECKING:
 FLASH_HEAD_DIM = 64  # fixed: head_dim of the fastbb flash kernel
 # The archives' normalisation buffers (the runner uses the card's mean / std); any other key hits the strict load.
 _NOT_THE_NETWORK = frozenset({"data_preprocessor.mean", "data_preprocessor.std"})
-
-
-@dataclass(frozen=True)
-class Params(Arch):
-    """Card `[params]` (the network shape; the input size is the position table's grid x 16)."""
-
-    stream: bool = False
 
 
 def _prepare(image: torch.Tensor, ctx: Context) -> torch.Tensor:
@@ -58,17 +54,32 @@ def _load(ctx: Context) -> Sapiens:
     p: Params = ctx.params
     with torch.device("meta"):
         net = Sapiens(p)
-    sd = ctx.state_dict(strip="")
+    if (
+        sys.platform == "linux"
+        and ctx.device.type == "cuda"
+        and ctx.variant.ref == "sapiens-seg-1b-goliath@1"
+        and not p.stream
+        and ctx.user_weights is None
+        and ctx.user_state is None
+    ):
+        sd = torchscript_state_dict(ctx.weights()[0], split_large_storages=True)
+    else:
+        sd = ctx.state_dict(strip="")
     net.load_state_dict({k: v for k, v in sd.items() if k not in _NOT_THE_NETWORK}, strict=True, assign=True)
     return net.eval().requires_grad_(requires_grad=False)
 
 
-def _inorm_silu_(x: torch.Tensor) -> torch.Tensor:
-    """InstanceNorm (no affine) + SiLU in place on a fresh map (memory format kept); statistics in float32."""
+def _affine(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Scale and bias of instance normalization, in the feature map's dtype."""
     v, m = torch.var_mean(x, dim=(2, 3), keepdim=True, unbiased=False)
     a = (v.float() + IN_EPS).rsqrt()
-    b = (-m.float() * a).to(x.dtype)
-    return F.silu(torch.addcmul(b, x, a.to(x.dtype), out=x), inplace=True)
+    return a.to(x.dtype), (-m.float() * a).to(x.dtype)
+
+
+def _inorm_silu_(x: torch.Tensor) -> torch.Tensor:
+    """InstanceNorm (no affine) + SiLU in place on a fresh map."""
+    a, b = _affine(x)
+    return F.silu(torch.addcmul(b, x, a, out=x), inplace=True)
 
 
 class _Functional(Runner):
@@ -77,6 +88,7 @@ class _Functional(Runner):
     batch = None
     Params = Params
     fused = False  # `seg_up` resizing (kernels)
+    _normalize = staticmethod(_inorm_silu_)
 
     def __init__(self, ctx: Context, dtype: torch.dtype) -> None:
         """Weights on the device in `dtype` (convolutions channels-last)."""
@@ -149,11 +161,11 @@ class _Functional(Runner):
         del t
         for w in self.deconv:
             f = self._deconv(f, w)
-            f = _inorm_silu_(f)
+            f = self._normalize(f)
         # Drop the previous feature map before InstanceNorm allocates its reduction workspace.
         for w, bias in self.convs:
             f = self._conv(f, w, bias, 1)
-            f = _inorm_silu_(f)
+            f = self._normalize(f)
         return self._conv(f, self.seg_w, self.net.decode_head.conv_seg.bias, 1)
 
     def _scores(self, image: torch.Tensor) -> torch.Tensor:
@@ -215,9 +227,15 @@ class Kernels(_Functional):
             raise BackendUnavailableError(msg)  # mode="auto" falls back to portable
         super().__init__(ctx, torch.float16)
         fastbb.load(ctx.device)
+        affine_silu.load(ctx.device)
         self.flash = fastbb.Flash64("fh")
         self.cv = cudnn_hacc.load(ctx.device)
         self.gemm = dpt_fused.load(ctx.device)
+
+    @staticmethod
+    def _normalize(x: torch.Tensor) -> torch.Tensor:
+        a, b = _affine(x)
+        return affine_silu.apply_(x, a, b)
 
     def _conv(self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, stride: int) -> torch.Tensor:
         return self.cv.conv(x, w, b, (0, 0), (stride, stride))
@@ -252,8 +270,14 @@ class Kernels(_Functional):
             return super().labels(image)
 
 
-class MlxPortable(Portable):
-    """Apple MLX: the network (patch embedding, transformer, decoder) runs through the exported-graph translation."""
+RUNNERS = {
+    "portable": Portable,
+    "kernels": Kernels,
+}
+
+
+class _GraphMlx(Portable):
+    """FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the network by the exported-graph translation."""
 
     def __init__(self, ctx: Context) -> None:
         """Build the PyTorch network in float32 on the CPU, then export it to MLX."""
@@ -267,9 +291,5 @@ class MlxPortable(Portable):
         return self._mlx(x)
 
 
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    "portable_mlx": MlxPortable,
-    "kernels_mlx": MlxPortable,
-}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": _GraphMlx, "kernels_mlx": _GraphMlx}

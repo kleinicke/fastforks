@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
-import torch
 
 from fastforks._core import model as core
 from fastforks._core import registry
@@ -20,6 +19,7 @@ from fastforks._core.arguments import typo_checked_load, warn_renamed
 from fastforks._core.errors import CardError, InputError, ModelNotFoundError, OptionsError, WeightsError
 from fastforks._core.files import FileSpec
 from fastforks._core.io import atomic_write, check_suffix
+from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs
 from fastforks.volume._nifti import VolumeMeta, write_nifti
@@ -27,10 +27,15 @@ from fastforks.volume._nifti import VolumeMeta, write_nifti
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    import torch
+
     from fastforks._core.bench import BenchInputs, BenchSize
     from fastforks._core.cards import Dtype
     from fastforks._core.model import ModeArg
     from fastforks.volume._runner import EncoderRunner, InteractiveRunner, Runner
+else:
+    torch = lazy("torch")
+
 
 __all__ = [
     "Backend",
@@ -61,6 +66,7 @@ class VolumeResult(NumpyOutputs):
         backend: The backend that produced the result.
         options: Load options that differ from the validated defaults.
         meta: The `meta=` of the call (the input file's grid), else `None`.
+        spacing: Voxel size in mm along `D`, `H`, `W` (from `spacing=` or `meta=` of the call).
     """
 
     labels: torch.Tensor
@@ -69,6 +75,7 @@ class VolumeResult(NumpyOutputs):
     backend: Backend
     options: Mapping[str, Any] = field(default_factory=dict)
     meta: VolumeMeta | None = None
+    spacing: tuple[float, float, float] | None = None
 
     def save(self, path: str | os.PathLike[str]) -> None:
         """Write the labels: `.nii.gz` / `.nii` on the input file's grid (needs the call's `meta=`), or `.npy` as is.
@@ -233,7 +240,7 @@ class VolumeModel(core.Model):
             _check_intensities(x, self.variant.ref)
             out = self._runner(x, sp)
             labels = self._check_outputs(out, {"labels": tuple(x.shape[1:])}, cast=False)["labels"]
-        return VolumeResult(labels, self.class_names, self.variant.ref, self.backend, self.options, meta)
+        return VolumeResult(labels, self.class_names, self.variant.ref, self.backend, self.options, meta, sp)
 
 
 class VolumeEncoder(core.Model):
@@ -501,13 +508,15 @@ def bench_inputs(model: VolumeModel | VolumeEncoder | VolumeInteractive, size: B
 
     Promptable models: one positive point at the centre.
     """
+    from fastforks._core.bench import input_device  # noqa: PLC0415 - bench only
+
     g = torch.Generator().manual_seed(0)
     vol = torch.randn((model.channels, size.height, size.width, size.width), generator=g) * 300.0
     if isinstance(model, VolumeEncoder):
-        return (vol.to(model._device),), {}  # noqa: SLF001
+        return (vol.to(input_device(model)),), {}
     if isinstance(model, VolumeInteractive):
-        return (vol.to(model._device),), {"point": tuple(n // 2 for n in vol.shape[1:])}  # noqa: SLF001
-    return (vol.to(model._device),), {"spacing": (1.5, 1.5, 1.5)}  # noqa: SLF001
+        return (vol.to(input_device(model)),), {"point": tuple(n // 2 for n in vol.shape[1:])}
+    return (vol.to(input_device(model)),), {"spacing": (1.5, 1.5, 1.5)}
 
 
 def load(  # noqa: PLR0913 - the arguments of every task's `load` + the nnU-Net options
@@ -543,8 +552,8 @@ def load(  # noqa: PLR0913 - the arguments of every task's `load` + the nnU-Net 
         folds: nnU-Net folder: folds to ensemble; `None`: every `fold_<k>` with the checkpoint.
         step: nnU-Net path: sliding-window step (fraction of the patch; `None`: nnU-Net's default 0.5).
         mirror: nnU-Net path: test-time mirroring along the axes the checkpoint allows (`None`: on, nnU-Net's default).
-        checkpoint: nnU-Net folder: checkpoint file name in the fold folders (`None`: `checkpoint_final.pth`;
-            `checkpoint_best.pth`: nnU-Net's best epoch).
+        checkpoint: nnU-Net folder: checkpoint file name in the fold folders (`None`: `checkpoint_final.pth`).
+            For a safetensors export, pass `checkpoint="checkpoint_final.safetensors"`.
 
     Returns:
         The loaded model: a `VolumeModel`, or a `VolumeEncoder` / `VolumeInteractive` for those cards.
@@ -617,7 +626,7 @@ def _load_nnunet(  # noqa: PLR0913 - the arguments of `load` + the nnU-Net optio
     params = {
         "parts": parts,
         "folds": tuple(folds),
-        "spacing": None,
+        "spacing": 0.0,
         "step": step,
         "mirror": mirror,
         "classes": None,

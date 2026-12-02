@@ -32,8 +32,10 @@ import math
 import mmap
 import operator
 import os
+import sys
 import threading
 import time
+import types
 from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
 import numpy as np
@@ -41,12 +43,60 @@ import torch
 import torch.utils._pytree as pytree
 
 from fastforks._core import decoder_ops as _decoder_ops  # noqa: F401 - registers `fastforks::up2_skip`
+from fastforks._core import mlx as mlx_core
 from fastforks._core import mlx_cast as _mlx_cast  # noqa: F401 - registers `fastforks::run_dtype` / `float32`
 from fastforks._core import volume_ops as _volume_ops  # noqa: F401 - registers `fastforks::gwc_volume`
-from fastforks._core.mlx import mx, to_mx, to_torch
+from fastforks._core.mlx import ThreadDict, mx, to_mx, to_torch
 from fastforks._core.runner import Forward
 from fastforks._core.tracing import EXPORTING_FOR_MLX
+from fastforks.shared import mlx_convcore as cc
 from fastforks.shared import mlx_dtype_report, mlx_plan_cache
+from fastforks.shared.mlx_aa import _aa_matrix, _cubic  # noqa: F401 - the hand ports read `mg._aa_matrix`
+from fastforks.shared.mlx_convcore import (  # noqa: F401 - re-exported: the hand ports read them as `mg.<name>`
+    ALIGN_OFF,
+    DIRECT_MIN_HW,
+    DIRECT_OFF,
+    DW_KERNEL,
+    MM1X1_ALL,
+    MM1X1_MAX_WEIGHT,
+    MM1X1_MID_HW,
+    MM1X1_NO_ADDMM,
+    MM1X1_OFF,
+    OUT64_OFF,
+    SPLIT_IN_OFF,
+    WIDE_OUT_OFF,
+    WINO32_OFF,
+    WINO64_OFF,
+    WINO_CHUNK_BYTES,
+    WINO_LAZY_MB,
+    WINO_PAD_SAMPLE_BYTES,
+    WINO_SMALL_HW,
+    WINO_TILE,
+    _conv2d,
+    _direct_ok,
+    _edge_pad,
+    _mlx_winograd,
+    _mm1x1_ok,
+    _pair,
+    _wino3d_ok,
+    _wino3d_weights,
+    _wino_bytes,
+    _wino_ok,
+    _wino_tile,
+    _wino_weights,
+    conv1x1,
+    conv1x1_ok,
+)
+from fastforks.shared.mlx_strips import (  # noqa: F401 - the torch-free pieces, re-exported
+    EAGER_STRIPS,
+    STATS_CHUNK_MB,
+    TRANSPOSE3D_SLAB_MB,
+    _affine_cast,
+    _conv_transpose2d_phases,
+    _conv_transpose3d_phases,
+    _shift_pad,
+    strip,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
@@ -601,21 +651,8 @@ OPS[aten.gather.default] = lambda x, d, i, *_: mx.take_along_axis(x, i, axis=d)
 OPS[aten.index_select.default] = lambda x, d, i: mx.take(x, i, axis=d)
 
 
-# ---- reductions -------------------------------------------------------------------------------------------------
-_KERNELS = (
-    False  # kernels mode: our Metal kernels (`fastforks.kernels.graph_mlx`) for depthwise convolution and pooling
-)
-_HALF_WINO_F32: bool | tuple[tuple[int, int], ...] = False  # `GraphNet` option: half Winograd 3x3 convs run in float32
-# `GraphNet` option: half-precision convs are padded into MLX's Winograd as float32 ones are
-_HALF_WINO_PAD: bool | tuple[tuple[int, int], ...] = False
-_GEMM1X1 = True  # `GraphNet` option: 1x1 convolutions as a GEMM (`conv1x1`)
-# The depthwise kernel in portable mode too: `mx.conv2d(groups=C)` falls off its fast path at some channel counts
-# (DAT's 180-channel 3x3 at 512^2: 75 ms against 2.6 ms, 72 per call, 5.7 of 16.4 s) and is never faster.
-DW_KERNEL = not os.environ.get("FF_MLX_NO_DW_KERNEL")
-
-
 def _mean(x: mx.array, d: Sequence[int] | None = None, keep: bool = False, **_: object) -> mx.array:
-    if _KERNELS and not keep and x.ndim == 4 and d is not None and sorted(d) == [2, 3]:
+    if cc._KERNELS and not keep and x.ndim == 4 and d is not None and sorted(d) == [2, 3]:
         from fastforks.kernels.graph_mlx import ops
 
         return ops.global_avg(_nhwc(x))
@@ -851,10 +888,7 @@ OPS[aten.dot.default] = mx.inner
 OPS[aten.einsum.default] = lambda eq, ts: mx.einsum(eq, *ts)
 
 
-SDPA_FUSED_DIMS = (64, 72, 80, 96, 128)
-"""Head sizes `mx.fast.scaled_dot_product_attention` runs fused (measured, MLX 0.32); others materialise the scores."""
-SDPA_BLOCK_BYTES = 128 << 20
-"""Float32 scores per query block of an unfused attention whose whole score matrix would exceed twice this."""
+SDPA_FUSED_DIMS, SDPA_BLOCK_BYTES = mlx_core.SDPA_FUSED_DIMS, mlx_core.SDPA_BLOCK_BYTES  # see `mlx_core.attention`
 
 
 _MASK_FLOOR = {mx.float16: -32752.0, mx.bfloat16: -1.6947656946257677e38}  # half the dtype's finite minimum
@@ -891,31 +925,7 @@ def _sdpa(
         mask = "causal"
     elif mask is not None and mask.dtype not in {mx.bool_, q.dtype}:
         mask = _additive_mask(mask, q.dtype)
-    d = q.shape[-1]
-    if d in SDPA_FUSED_DIMS or q.ndim != 4 or isinstance(mask, str):
-        return mx.fast.scaled_dot_product_attention(q, k, v, scale=scale, mask=mask)
-    if d < SDPA_FUSED_DIMS[-1] and k.shape[-1] == d and v.shape[-1] == d:
-        # zero-padded to the next fused head size: the same scores, no materialised score matrix (and faster)
-        pad = [(0, 0)] * 3 + [(0, next(f for f in SDPA_FUSED_DIMS if f > d) - d)]
-        out = mx.fast.scaled_dot_product_attention(
-            mx.pad(q, pad), mx.pad(k, pad), mx.pad(v, pad), scale=scale, mask=mask
-        )
-        return out[..., :d]
-    b, h, lq, _ = q.shape
-    row = b * h * k.shape[-2] * 4  # bytes of one query's float32 scores
-    if lq * row <= 2 * SDPA_BLOCK_BYTES:
-        return mx.fast.scaled_dot_product_attention(q, k, v, scale=scale, mask=mask)
-    # a head size MLX does not fuse materialises the scores: query blocks one after the other (`mx.depends`) bound them
-    blk = max(1, SDPA_BLOCK_BYTES // row)
-    per_query = isinstance(mask, mx.array) and mask.ndim >= 2 and mask.shape[-2] == lq
-    outs: list[mx.array] = []
-    for i in range(0, lq, blk):
-        qi = q[:, :, i : i + blk]
-        if outs:
-            qi = mx.depends(qi, outs[-1])
-        mi = mask[..., i : i + blk, :] if per_query else mask
-        outs.append(mx.fast.scaled_dot_product_attention(qi, k, v, scale=scale, mask=mi))
-    return mx.concatenate(outs, axis=2)
+    return mlx_core.attention(q, k, v, scale=scale, mask=mask)
 
 
 WIN_ATTN_OFF = bool(os.environ.get("FF_MLX_NO_WIN_ATTN"))  # masked short attention through `_sdpa` (summed mask)
@@ -1056,14 +1066,6 @@ def _batch_norm(
     return x * scale.astype(x.dtype).reshape(shape) + shift.astype(x.dtype).reshape(shape), None, None
 
 
-STATS_CHUNK_MB = 64  # float32 rows per partial sum of `_batch_norm_stats_lean`
-
-
-@functools.partial(mx.compile, shapeless=True)
-def _affine_cast(x: mx.array, scale: mx.array, shift: mx.array) -> mx.array:
-    return (x.astype(mx.float32) * scale + shift).astype(x.dtype)
-
-
 def _batch_norm_stats_lean(x: mx.array, w: mx.array | None, b: mx.array | None, eps: float) -> mx.array:
     """`_batch_norm_batch_stats` without float32 copies of the map.
 
@@ -1104,7 +1106,7 @@ def _batch_norm_batch_stats(
     c = x.shape[1]
     xl = mx.moveaxis(x, 1, -1)  # the statistics over the channels-last view: the layout convolutions leave behind
     flat = xl.reshape(-1, c)
-    if not (_KERNELS and flat.shape[0] >= 4096):
+    if not (cc._KERNELS and flat.shape[0] >= 4096):
         return _batch_norm_stats_lean(x, w, b, eps), None, None
     from fastforks.kernels.graph_mlx import ops
 
@@ -1145,7 +1147,7 @@ def _instance_norm(
     if not use_input_stats:
         return _batch_norm(x, w, b, running_mean, running_var, eps)[0]  # type: ignore[arg-type]
     n, c = x.shape[:2]
-    if n == 1 or _KERNELS or x.dtype != mx.float32:
+    if n == 1 or cc._KERNELS or x.dtype != mx.float32:
         y = _batch_norm_batch_stats(
             x.reshape(1, n * c, *x.shape[2:]), None, None, training=True, momentum=momentum, eps=eps
         )[0]
@@ -1176,89 +1178,6 @@ def _nhwc(x: mx.array) -> mx.array:
 
 def _nchw(x: mx.array) -> mx.array:
     return mx.transpose(x, (0, 3, 1, 2))
-
-
-WINO_TILE = int(os.environ.get("FF_WINO_M", "4"))  # Winograd output tile (2 or 4) of the kernels-mode 3x3 convolution
-_WINO: dict[
-    Any, tuple[mx.array, mx.array]
-] = {}  # (id(weight), tile) -> (weight, its Winograd-domain form), per GraphNet
-WINO_LAZY_MB = float(os.environ.get("FF_WINO_LAZY_MB", "4"))  # transformed weights above this size are made per call
-WINO_SMALL_HW = 16 * 16  # a map of at most this many pixels uses F(2,3): its weights are 1.8x (not 4x) the 3x3 kernel
-
-
-def _wino_ok(
-    xl: mx.array, w: mx.array, stride: Sequence[int], padding: Sequence[int], dilation: Sequence[int], groups: int
-) -> bool:
-    """Whether the kernels-mode Winograd path takes this (NHWC input) convolution: dense 3x3, stride 1, pad 1."""
-    if groups != 1 or tuple(w.shape[2:]) != (3, 3) or tuple(stride) != (1, 1) or tuple(padding) != (1, 1):
-        return False
-    if tuple(dilation) != (1, 1) or xl.shape[3] != w.shape[1] or w.shape[0] > 1024 or w.shape[1] > 1024:
-        return False
-    from fastforks.kernels.conv_mlx import ops as conv_ops
-
-    return conv_ops.supported(tuple(xl.shape), w.shape[0])
-
-
-def _pair(v: Sequence[int]) -> tuple[int, int]:
-    return cast("tuple[int, int]", tuple(v))
-
-
-def _direct_ok(cin: int, hw: int, wshape: Sequence[int], stride: Sequence[int]) -> bool:
-    """Whether the kernels-mode direct few-channel conv takes this dense 2-D conv (`hw` input pixels, OIHW `wshape`)."""
-    if len(wshape) != 4 or cin != wshape[1] or hw < DIRECT_MIN_HW or DIRECT_OFF:
-        return False
-    from fastforks.kernels.conv_mlx import ops as conv_ops
-
-    return conv_ops.direct_supported(wshape[1], wshape[0], _pair(wshape[2:]), _pair(stride))
-
-
-DIRECT_MIN_HW = 128 * 128  # smaller maps: launch-bound either way, `mx.conv2d` keeps them
-DIRECT_OFF = bool(os.environ.get("FF_MLX_NO_DIRECT"))  # kernels mode without the direct few-channel conv
-
-
-def _wino3d_ok(
-    xl: mx.array, w: mx.array, stride: Sequence[int], padding: Sequence[int], dilation: Sequence[int], groups: int
-) -> bool:
-    """Whether the kernels-mode 3x3x3 Winograd path takes this (NDHWC input) convolution: dense, stride 1, pad 1."""
-    if not _KERNELS or groups != 1 or tuple(w.shape[2:]) != (3, 3, 3) or tuple(stride) != (1, 1, 1):
-        return False
-    if tuple(padding) != (1, 1, 1) or tuple(dilation) != (1, 1, 1) or xl.shape[4] != w.shape[1]:
-        return False
-    from fastforks.kernels.conv_mlx import ops as conv_ops
-
-    return conv_ops.supported3d(tuple(xl.shape), w.shape[0], xl.dtype.size)
-
-
-def _wino3d_weights(w: mx.array, dtype: mx.Dtype) -> mx.array:
-    """The stacked-tap Winograd weights of the constant 3x3x3 kernel `w` (cached like `_wino_weights`)."""
-    hit = _WINO.get((-id(w), 4))
-    if hit is None:
-        from fastforks.kernels.conv_mlx import ops as conv_ops
-
-        hit = _WINO[-id(w), 4] = (w, conv_ops.weights3d(mx.transpose(w, (0, 2, 3, 4, 1)), 4, dtype))
-    return hit[1]
-
-
-def _wino_tile(xl: mx.array) -> int:
-    """The Winograd tile of this NHWC input.
-
-    F(2,3) on tiny maps (16x16 with 512 channels: 0.20 ms against 0.36 for F(4,3), and 8 MB of weights per layer,
-    not 18), else `WINO_TILE`.
-    """
-    return 2 if xl.shape[1] * xl.shape[2] <= WINO_SMALL_HW else WINO_TILE
-
-
-def _wino_weights(w: mx.array, wl: mx.array, dtype: mx.Dtype, m: int) -> mx.array:
-    """The tile-`m` Winograd-domain weights of constant `w`, made on first use (also while tracing a segment)."""
-    hit = _WINO.get((id(w), m))
-    if hit is None:
-        from fastforks.kernels.conv_mlx import ops as conv_ops
-
-        if (m + 2) ** 2 * w.shape[0] * w.shape[1] * dtype.size > WINO_LAZY_MB * (1 << 20):
-            # a big layer's transformed weights are not held (4x the kernel for F(4,3)): one layer's transient per call
-            return conv_ops.weights_graph(wl, m, dtype)
-        hit = _WINO[id(w), m] = (w, conv_ops.weights(wl, m, dtype))  # `w` stays referenced so its id is not reused
-    return hit[1]
 
 
 KEEP_F32_CONV = bool(os.environ.get("FF_MLX_KEEP_F32_CONV"))  # float32 inputs of half-precision convolutions stay
@@ -1467,7 +1386,7 @@ def _conv_res(
 ) -> mx.array:
     """`_conv` plus `residual`; kernels mode adds it in the Winograd output transform."""
     x = _conv_input(x, w)
-    if _KERNELS:
+    if cc._KERNELS:
         xl = _nhwc(x)
         if _wino_ok(xl, w, stride, padding, dilation, groups):
             from fastforks.kernels.conv_mlx import ops as conv_ops
@@ -1481,20 +1400,6 @@ def _conv_res(
 def _channel_slice(y: mx.array, lo: int, hi: int) -> mx.array:
     """Output channels `lo:hi` of a merged convolution (a view)."""
     return y[:, lo:hi]
-
-
-def _shift_pad(x: mx.array, axis: int, lo: int, hi: int) -> mx.array:
-    """Zero-pad `axis` by `lo` / `hi` (a negative amount crops instead)."""
-    if lo < 0 or hi < 0:
-        n = x.shape[axis]
-        idx = [slice(None)] * x.ndim
-        idx[axis] = slice(max(-lo, 0), n - max(-hi, 0))
-        x = x[tuple(idx)]
-    if lo > 0 or hi > 0:
-        widths = [(0, 0)] * x.ndim
-        widths[axis] = (max(lo, 0), max(hi, 0))
-        x = mx.pad(x, widths)
-    return x
 
 
 def _depthwise3d(x: mx.array, w: mx.array, stride: Sequence[int], padding: Sequence[int]) -> mx.array:
@@ -1523,75 +1428,6 @@ def _depthwise3d(x: mx.array, w: mx.array, stride: Sequence[int], padding: Seque
     return acc
 
 
-TRANSPOSE3D_SLAB_MB = 96
-
-
-def _conv_transpose3d_phases(
-    x: mx.array, w: mx.array, stride: Sequence[int], padding: Sequence[int], output_padding: Sequence[int]
-) -> mx.array | None:
-    """NDHWC transposed conv as one small stride-1 conv per output phase (`mx.conv_transpose3d` is ~8x slower).
-
-    `w` is `[Cin, Cout, kd, kh, kw]`; returns None when the output is not `stride` x the input (no phase grid).
-    A big output is made in depth slabs (input rows with a halo, zero beyond the ends as the full conv sees them):
-    the phases, their stack and interleave of one slab are its only transients (FoundationStereo's `conv1_up` at
-    104x256x376x28: 3.1 GB of transients whole, the slabs' concatenation ~0.6 GB).
-    """
-    dims = x.shape[1:4]
-    k = w.shape[2:]
-    if any(
-        (n - 1) * s - 2 * p + kk + op != n * s
-        for n, s, p, kk, op in zip(dims, stride, padding, k, output_padding, strict=False)
-    ):
-        return None
-    d = dims[0]
-    out_bytes = x.shape[0] * d * stride[0] * dims[1] * stride[1] * dims[2] * stride[2] * w.shape[1] * x.dtype.size
-    rows = max(1, int(d * (TRANSPOSE3D_SLAB_MB << 20) // max(out_bytes, 1)))
-    if rows < d:
-        halo = (k[0] - 1) // stride[0] + 1
-        slabs = []
-        for d0 in range(0, d, rows):
-            d1 = min(d, d0 + rows)
-            a, b = d0 - halo, d1 + halo
-            xs = x[:, max(a, 0) : min(b, d)]
-            if a < 0 or b > d:
-                xs = mx.pad(xs, [(0, 0), (max(-a, 0), max(b - d, 0)), (0, 0), (0, 0), (0, 0)])
-            y = _conv_transpose3d_phases_whole(xs, w, stride, padding)
-            slabs.append(y[:, halo * stride[0] : (halo + d1 - d0) * stride[0]])
-        return mx.concatenate(slabs, axis=1)
-    return _conv_transpose3d_phases_whole(x, w, stride, padding)
-
-
-def _conv_transpose3d_phases_whole(x: mx.array, w: mx.array, stride: Sequence[int], padding: Sequence[int]) -> mx.array:
-    """`_conv_transpose3d_phases` of the whole input in one go."""
-    k = w.shape[2:]
-    wt = mx.transpose(w, (1, 2, 3, 4, 0))  # [Cout, kd, kh, kw, Cin]
-    taps: list[Any] = []  # per dim, per phase: (kernel indices ordered by input offset, lo pad, hi pad)
-    for ax in range(3):
-        s, p, kk = stride[ax], padding[ax], k[ax]
-        per = []
-        for r in range(s):
-            ks = sorted((j for j in range(kk) if (r + p - j) % s == 0), reverse=True)  # increasing input offset
-            per.append((ks, -((r + p - ks[0]) // s), (r + p - ks[-1]) // s) if ks else None)
-        taps.append(per)
-    out = []
-    for rd in range(stride[0]):
-        for rh in range(stride[1]):
-            for rw in range(stride[2]):
-                t = (taps[0][rd], taps[1][rh], taps[2][rw])
-                if any(e is None for e in t):
-                    out.append(mx.zeros((*x.shape[:4], wt.shape[0]), x.dtype))
-                    continue
-                sub = wt[:, t[0][0]][:, :, t[1][0]][:, :, :, t[2][0]]
-                xp = x
-                for ax in range(3):
-                    xp = _shift_pad(xp, 1 + ax, t[ax][1], t[ax][2])
-                out.append(mx.conv3d(xp, sub))
-    sd, sh, sw = stride
-    n, d, h, wd = x.shape[:4]
-    y = mx.stack(out).reshape(sd, sh, sw, n, d, h, wd, -1)
-    return mx.transpose(y, (3, 4, 0, 5, 1, 6, 2, 7)).reshape(n, d * sd, h * sh, wd * sw, -1)
-
-
 def _conv_transpose2d_gemm(x: mx.array, w: mx.array, b: mx.array | None) -> mx.array:
     """NHWC transposed conv whose kernel equals its stride, no padding: one GEMM to every output phase, depth-to-space.
 
@@ -1606,58 +1442,6 @@ def _conv_transpose2d_gemm(x: mx.array, w: mx.array, b: mx.array | None) -> mx.a
     y = xm @ wm if b is None else xm @ wm + mx.tile(b, kh * kw)  # the bias add as the other paths (dtype promotion)
     y = mx.transpose(y.reshape(n, h, wd, kh, kw, cout), (0, 1, 3, 2, 4, 5))
     return y.reshape(n, h * kh, wd * kw, cout)
-
-
-def _conv_transpose2d_phases(
-    x: mx.array, w: mx.array, stride: Sequence[int], padding: Sequence[int], output_padding: Sequence[int]
-) -> mx.array | None:
-    """NHWC transposed conv of ONE input channel (`w` `[1, Cout, kh, kw]`) as shifted multiply-adds per output phase.
-
-    None for more input channels or when the output is not `stride` x the input (no phase grid). stride == kernel
-    without padding is a broadcast multiply and a depth-to-space. TEED's single-channel up-sampling, 640 -> 1280
-    float16: k 2 2.7 -> 0.6 ms, k 4 6.5 -> 1.0 ms (`mx.conv_transpose2d`); with 16 channels MLX's own is faster.
-    """
-    n, h, wd, cin = x.shape
-    k = w.shape[2:]
-    dims = (h, wd)
-    if cin != 1 or any(
-        (m - 1) * s - 2 * p + kk + op != m * s
-        for m, s, p, kk, op in zip(dims, stride, padding, k, output_padding, strict=True)
-    ):
-        return None
-    cout = w.shape[1]
-    sh, sw = stride
-    if tuple(stride) == tuple(k) and not any(padding):
-        wm = mx.transpose(w, (0, 2, 3, 1))  # [Cin, kh, kw, Cout]
-        y = x.reshape(n, h, wd, 1, 1, 1) * wm[0]
-        y = mx.transpose(y.reshape(n, h, wd, sh, sw, cout), (0, 1, 3, 2, 4, 5))
-        return y.reshape(n, h * sh, wd * sw, cout)
-    wt = mx.transpose(w, (1, 2, 3, 0))  # [Cout, kh, kw, 1]
-    taps: list[Any] = []  # per dim, per phase: (kernel indices ordered by input offset, lo pad, hi pad)
-    for ax in range(2):
-        s, p, kk = stride[ax], padding[ax], k[ax]
-        per = []
-        for r in range(s):
-            ks = sorted((j for j in range(kk) if (r + p - j) % s == 0), reverse=True)  # increasing input offset
-            per.append((ks, -((r + p - ks[0]) // s), (r + p - ks[-1]) // s) if ks else None)
-        taps.append(per)
-    out = []
-    for rh in range(sh):
-        for rw in range(sw):
-            t = (taps[0][rh], taps[1][rw])
-            if t[0] is None or t[1] is None:
-                out.append(mx.zeros((n, h, wd, cout), x.dtype))
-                continue
-            sub = wt[:, t[0][0]][:, :, t[1][0]]  # [Cout, th, tw, Cin]
-            xp = _shift_pad(_shift_pad(x, 1, t[0][1], t[0][2]), 2, t[1][1], t[1][2])
-            y = None
-            for i in range(sub.shape[1]):
-                for j in range(sub.shape[2]):
-                    term = xp[:, i : i + h, j : j + wd] * sub[:, i, j, 0]
-                    y = term if y is None else y + term
-            out.append(y)
-    y = mx.stack(out).reshape(sh, sw, n, h, wd, cout)
-    return mx.transpose(y, (2, 3, 0, 4, 1, 5)).reshape(n, h * sh, wd * sw, cout)
 
 
 def _conv_core(
@@ -1803,7 +1587,7 @@ def _conv_core(
     else:
         wl = mx.transpose(w, (0, 2, 3, 1))
         if (
-            _KERNELS
+            cc._KERNELS
             and groups > 1
             and (groups < xl.shape[3] or xl.shape[3] <= 4)
             and w.shape[0] % groups == 0
@@ -1823,7 +1607,7 @@ def _conv_core(
             xl = mx.repeat(xl, w.shape[0] // groups, axis=-1)
             groups = w.shape[0]
         if (
-            (_KERNELS or DW_KERNEL)
+            (cc._KERNELS or DW_KERNEL)
             and not act
             and groups > 1
             and groups == xl.shape[3] == w.shape[0]
@@ -1838,13 +1622,13 @@ def _conv_core(
                     xl, mx.transpose(w[:, 0], (1, 2, 0)), bias, _pair(stride), _pair(padding), _pair(dilation)
                 )
             )
-        if _KERNELS and groups == 1 and _direct_ok(xl.shape[3], xl.shape[1] * xl.shape[2], w.shape, stride):
+        if cc._KERNELS and groups == 1 and _direct_ok(xl.shape[3], xl.shape[1] * xl.shape[2], w.shape, stride):
             from fastforks.kernels.conv_mlx import ops as conv_ops
 
             return _nchw(
                 conv_ops.direct(xl, wl, b, _pair(stride), _pair(padding), _pair(dilation), act=act, slope=slope)
             )
-        if _KERNELS and _wino_ok(xl, w, stride, padding, dilation, groups):
+        if cc._KERNELS and _wino_ok(xl, w, stride, padding, dilation, groups):
             from fastforks.kernels.conv_mlx import ops as conv_ops
 
             m = _wino_tile(xl)
@@ -1864,286 +1648,6 @@ MERGE_UNEQUAL = bool(os.environ.get("FF_MLX_MERGE_UNEQUAL"))  # ... merged also 
 # ... and stay separate when one sample's merged output exceeds this (waft-a1 fp32 1080x1920: two 128-output convs on
 # 560x1008, a 551 MB merged map, 8.72 s / 4206 MB merged against 8.52 s / 3018 MB separate)
 MERGE_MAX_BYTES = int(os.environ.get("FF_MLX_MERGE_MB", "256")) << 20
-ALIGN_OFF = bool(os.environ.get("FF_MLX_NO_ALIGN"))  # `mx.conv2d` with ragged channel counts as they are
-WIDE_OUT_OFF = bool(os.environ.get("FF_MLX_NO_WIDE_OUT"))  # 32 / 48-output 3x3 convs on MLX's narrow tile
-SPLIT_IN_OFF = bool(os.environ.get("FF_MLX_NO_SPLIT_IN"))  # very wide-input 3x3 convs as one `mx.conv2d`
-OUT64_OFF = bool(os.environ.get("FF_MLX_NO_OUT64"))  # output counts as they are, not padded to a multiple of 64
-WINO_CHUNK_BYTES = int(os.environ.get("FF_MLX_WINO_CHUNK_MB", "128")) << 20  # see `_conv2d`
-WINO32_OFF = bool(os.environ.get("FF_MLX_NO_WINO32"))  # float32 odd multiples of 16 not padded into MLX's Winograd
-WINO64_OFF = bool(os.environ.get("FF_MLX_NO_WINO64"))  # ... nor narrow multiples of 16 up to the next multiple of 64
-WINO_PAD_SAMPLE_BYTES = int(os.environ.get("FF_MLX_WINO_PAD_MB", "512")) << 20  # see `_conv2d`
-
-
-MM1X1_OFF = bool(os.environ.get("FF_MLX_NO_MM1X1"))  # 1x1 convolutions through `mx.conv2d`, not as a GEMM
-MM1X1_ALL = bool(os.environ.get("FF_MLX_MM1X1_ALL"))  # ... or every one of them as a GEMM, whatever its widths
-MM1X1_NO_ADDMM = bool(os.environ.get("FF_MLX_MM1X1_NO_ADDMM"))  # the GEMM's bias as a separate add, not fused
-MM1X1_MAX_WEIGHT = 1 << 20  # a weight of this many elements or more stays a convolution (`conv1x1_ok`: peak memory)
-MM1X1_MID_HW = 128 * 128  # 17-32 outputs: a GEMM only from this many positions and 64 inputs on (`conv1x1_ok`)
-
-
-def conv1x1_ok(
-    cin: int,
-    cout: int,
-    positions: int,
-    kernel: Sequence[int],
-    stride: Sequence[int],
-    padding: Sequence[int],
-    groups: int,
-) -> bool:
-    """Whether a dense 2-D convolution is faster as `conv1x1`'s GEMM: 1x1, stride 1, unpadded, enough outputs.
-
-    `positions` is `N * H * W` (0 when a hand-written port does not know it while building). M1 Pro, MLX 0.32.4,
-    bias included, GEMM time / `mx.conv2d` time (through `_conv2d`'s channel padding), float16 and float32 alike:
-
-    - 33 outputs and more: 0.4-0.9 at every input width and map size from 32x32 on (512x512: 96 -> 288 0.63 / 0.52,
-      256 -> 256 0.69 / 0.57, 180 -> 180 0.51 / 0.49, 24 -> 96 0.39 / 0.30; 64x64: 256 -> 256 0.84 / 0.81);
-      launch-bound and equal below.
-    - 2-16 outputs: `mx.conv2d` has a narrow-output path there, 1.1-2.2x faster than the GEMM from 16 inputs on
-      (256x256 256 -> 8: 1.70 / 1.37), so these stay.
-    - 17-32 outputs (which `_conv2d` pads to 32): 0.46-0.93 from 64 inputs and 128x128 on; 0.9-1.1 on smaller maps
-      or narrower inputs (48 -> 32 at 512x512: 1.08), so only the first.
-    - 1 output (a matrix-vector product): 0.4-0.95.
-
-    Stride 2 is as fast either way (the conv reads a quarter of the positions), so it stays a conv. So does a
-    weight of `MM1X1_MAX_WEIGHT` elements or more: RegNetY-160's 1232 -> 1232 layers at 14x14 are 25% faster as
-    GEMMs (the net 18.4 -> 16.3 ms) but leave 40 MB more in MLX's buffer cache (peak footprint 1060 -> 1104 MB),
-    with the fused bias or without, from a contiguous matrix or a transposed view; 448 wide there is no difference.
-    The fused bias is not less accurate than the convolution's (float16 against float32, 256 -> 256: relative
-    error 1.8e-4 against 2.0-2.5e-4) and 9-13% of a Restormer or NAFNet (`FF_MLX_MM1X1_NO_ADDMM`).
-    """
-    if MM1X1_OFF or groups != 1 or tuple(kernel) != (1, 1) or tuple(stride) != (1, 1) or any(padding):
-        return False
-    if MM1X1_ALL:
-        return True
-    if cin * cout >= MM1X1_MAX_WEIGHT:
-        return False
-    return cout > 32 or cout == 1 or (cout > 16 and cin >= 64 and positions >= MM1X1_MID_HW)
-
-
-def _mm1x1_ok(
-    xl: mx.array, w: mx.array, b: mx.array | None, stride: Sequence[int], padding: Sequence[int], groups: int
-) -> bool:
-    """Whether `conv1x1` takes this convolution of the translator (NHWC input, OIHW weights)."""
-    positions = xl.shape[0] * xl.shape[1] * xl.shape[2]
-    return (
-        _GEMM1X1
-        and conv1x1_ok(xl.shape[3], w.shape[0], positions, w.shape[2:], stride, padding, groups)
-        and xl.dtype == w.dtype
-        and w.dtype in (mx.float16, mx.bfloat16, mx.float32)
-        and (b is None or b.ndim == 1)
-    )
-
-
-def conv1x1(xl: mx.array, wm: mx.array, b: mx.array | None) -> mx.array:
-    """A 1x1 stride-1 convolution of NHWC `xl` as one GEMM over its `[N * H * W, C]` view; `wm` is `[in, out]`.
-
-    The bias is fused (`mx.addmm`) when it has the data's dtype.
-    """
-    n, h, wd, cin = xl.shape
-    x2 = xl.reshape(-1, cin)
-    if b is None:
-        y = x2 @ wm
-    elif b.dtype == xl.dtype == wm.dtype and not MM1X1_NO_ADDMM:
-        y = mx.addmm(b, x2, wm)
-    else:
-        y = x2 @ wm + b
-    return y.reshape(n, h, wd, wm.shape[1])
-
-
-def _mlx_winograd(
-    wshape: Sequence[int],
-    cout: int,
-    stride: tuple[int, ...],
-    dilation: tuple[int, ...],
-    groups: int,
-    positions: int,
-) -> bool:
-    """Whether `mx.conv2d` runs an OHWI kernel of this shape with `cout` outputs as Winograd.
-
-    MLX 0.32's dispatch: dense 3x3, stride and dilation 1, channels multiples of 32 summing to at least 256, at least
-    4096 positions (checked against the float16 error, which jumps 17x exactly there).
-    """
-    cin = wshape[3]
-    return (
-        groups == 1
-        and tuple(wshape[1:3]) == (3, 3)
-        and stride == (1, 1)
-        and dilation == (1, 1)
-        and cin % 32 == 0
-        and cout % 32 == 0
-        and cin + cout >= 256
-        and positions >= 4096
-    )
-
-
-def _wino_bytes(positions: int, cin: int, cout: int, dtype: mx.Dtype) -> int:
-    """About the bytes of MLX's Winograd transforms (input and output tiles) for one sample of `positions` pixels."""
-    return 4 * positions * (cin + cout) * dtype.size
-
-
-def _conv2d(
-    xl: mx.array,
-    wl: mx.array,
-    stride: tuple[int, ...],
-    padding: tuple[int, ...],
-    dilation: tuple[int, ...],
-    groups: int,
-) -> mx.array:
-    """`mx.conv2d` with ragged channel counts padded to the widths its GEMM tiles take (zero weights, output sliced).
-
-    MLX's implicit GEMM is much slower on output channels that are not a multiple of 16 and on wide inputs that are not
-    a multiple of 32 (M1 Pro, float16, 256x376: 128 -> 126 3x3 11.3 -> 5.0 ms padded to 128; 1x1 1.7 -> 1.2 ms;
-    130 -> 128 9.3 -> 6.4 ms with the input padded to 160; 258 -> 128 17.3 -> 10.1 ms). RAFT-style motion encoders
-    (`128 - 2`), GRU inputs (`128 + 2 + ...`) and correlation features hit both. The padded-input gains are MLX
-    switching to Winograd, so half precision outside kernels mode does not pad into it (see below).
-    """
-    cout, cin = wl.shape[0], wl.shape[3]
-    if (
-        _HALF_WINO_F32
-        and (_HALF_WINO_F32 is True or (cin, cout) in _HALF_WINO_F32)
-        and not _KERNELS
-        and xl.dtype in (mx.float16, mx.bfloat16)
-        and _mlx_winograd(wl.shape, cout, stride, dilation, groups, xl.shape[0] * xl.shape[1] * xl.shape[2])
-    ):
-        # MLX's half Winograd (relative mean 6e-3 against the direct conv's 3.5e-4) is too coarse for some nets
-        f32 = _conv2d(xl.astype(mx.float32), wl.astype(mx.float32), stride, padding, dilation, groups)
-        return f32.astype(xl.dtype)
-    if ALIGN_OFF:
-        return mx.conv2d(xl, wl, stride=stride, padding=padding, dilation=dilation, groups=groups)
-    if (
-        not SPLIT_IN_OFF
-        and groups == 1
-        and wl.shape[1] * wl.shape[2] > 1
-        and stride == (1, 1)
-        and dilation == (1, 1)
-        and xl.shape[1] * xl.shape[2] <= 48 * 48
-        and (cin >= 1920 or (cin >= 1280 and xl.dtype == mx.float32 and xl.shape[1] * xl.shape[2] <= 24 * 24))
-    ):
-        # MLX's implicit GEMM slows down on very wide inputs at small spatial sizes (a UNet's concatenated skips);
-        # input slices of 640 summed are faster (M1 Pro 3x3, 24^2 2560 -> 1280: float16 26.5 -> 12.2 ms, float32
-        # 60.4 -> 14.5 ms; 12^2: 6.9 -> 3.8 / 15.5 -> 5.6 ms; float32 24^2 1280 -> 1280 12.7 -> 7.4 ms)
-        parts = [
-            _conv2d(xl[..., s : s + 640], wl[..., s : s + 640], stride, padding, dilation, groups)
-            for s in range(0, cin, 640)
-        ]
-        return functools.reduce(operator.add, parts)
-    pad_out = (-cout) % 16 if groups == 1 and cout >= 16 else 0
-    spatial = wl.shape[1] * wl.shape[2] > 1
-    pad_in = (-cin) % 32 if groups == 1 and cin >= 64 and stride == (1, 1) and spatial else 0
-    wino_pad = _KERNELS or _HALF_WINO_PAD is True or (_HALF_WINO_PAD and (cin, cout) in _HALF_WINO_PAD)
-    half = not wino_pad and xl.dtype in (mx.float16, mx.bfloat16)  # half precision that stays out of MLX's Winograd
-    o = cout + pad_out
-    per_sample = xl.shape[1] * xl.shape[2]
-    if (
-        pad_in
-        and _mlx_winograd((o, *wl.shape[1:3], cin + pad_in), o, stride, dilation, groups, xl.shape[0] * per_sample)
-        and _wino_bytes(per_sample, cin + pad_in, o, xl.dtype) > WINO_PAD_SAMPLE_BYTES
-    ):
-        # not padded into a big Winograd: no faster there, and a transient that the batch chunks below do not bound
-        # (2 x 312x420 196 -> 128 float32: 54.8 ms / 336 MB as it is, 57.5 ms / 987 MB padded to 224 inputs)
-        pad_in = 0
-    if (
-        not WIDE_OUT_OFF
-        and groups == 1
-        and spatial
-        and stride == (1, 1)
-        and dilation == (1, 1)
-        and (o == 48 or (o == 32 and (cin >= 128 or (cin >= 64 and xl.dtype == mx.float32))))
-    ):
-        # a 3x3 with 32-48 outputs takes MLX's narrow tile, slower than the 64-wide one (512^2, 160 -> 32:
-        # float16 16.5 -> 13.2 ms, float32 27.8 -> 15.6 ms; 64 -> 32 float32 11.2 -> 6.8 ms; 160 -> 48 float32
-        # 21.5 -> 15.8 ms; at 32 -> 32 and float16 64 -> 32 the narrow one is as fast or faster): zero outputs to 64
-        pad_out = 64 - cout
-    o64 = -(-o // 64) * 64
-    if (
-        not OUT64_OFF
-        and groups == 1
-        and dilation == (1, 1)
-        and o > 64
-        and o % 64
-        and (spatial or (xl.dtype == mx.float32 and stride == (1, 1)))
-        and (stride != (1, 1) or o % 64 != 32 or o == 96 or not spatial)
-    ):
-        # MLX's conv GEMM is slow on output counts that are not a multiple of 64 (M1 Pro, 8 x 96x128 3x3, float32:
-        # 128 -> 96 41 -> 7 ms padded to 128, 96 -> 144 67 -> 6.4, 256 -> 112 83 -> 10.5, stride 2 64 -> 96 2.8 -> 1.4;
-        # float16 alike; 1x1 float32 256 -> 208 19.5 -> 4.8). At stride 1, 160 / 224 / 288 outputs are as fast unpadded.
-        # Not into or within MLX's Winograd (a Winograd conv is slower padded): the output stays bit-identical (the
-        # zero columns are sliced off).
-        hw = xl.shape[0] * xl.shape[1] * xl.shape[2]
-        cin_p = cin + pad_in
-        if not any(_mlx_winograd((c, *wl.shape[1:3], cin_p), c, stride, dilation, groups, hw) for c in (o, o64)):
-            pad_out = o64 - cout
-        elif (
-            not WINO32_OFF
-            and not half
-            and o % 32 == 16
-            and _mlx_winograd((o + 16, *wl.shape[1:3], cin_p), o + 16, stride, dilation, groups, hw)
-        ):
-            # an odd multiple of 16 (MLX's implicit GEMM is erratic there, 2-8x off): 16 more outputs put the conv
-            # into MLX's Winograd, always faster in the shapes measured (M1 Pro 3x3, float32: mvsplat's 8 x 160x256
-            # 192 -> 176 275 -> 70 ms, 8 x 96x128 256 -> 112 17.9 -> 9.9; float16
-            # 192 -> 176 107 -> 34 ms). Float32 (error ~4e-6) and kernels mode only: portable half precision stays
-            # out of MLX's Winograd (below). Not for multiples of 32 (256 -> 96 into 128 was slower). Not when one
-            # sample's Winograd transforms exceed `WINO_PAD_SAMPLE_BYTES`: the transient (about 6 x the input) is not
-            # bounded by the batch chunks below (MLX frees a chunk's buffers only once its command buffer completes),
-            # and there the direct conv is only 10-30 % slower (LoFTR's 2 x 312x420 224 -> 208: 70 -> 101 ms, but
-            # +1290 MB; 256x376 256 -> 208 33 -> 37 ms, +436 MB)
-            if _wino_bytes(per_sample, cin_p, o + 16, xl.dtype) <= WINO_PAD_SAMPLE_BYTES:
-                pad_out = o + 16 - cout
-            elif pad_in and not _mlx_winograd((o64, *wl.shape[1:3], cin), o64, stride, dilation, groups, hw):
-                # too big for Winograd: a multiple of 64 outputs on the unpadded (so not Winograd) input instead, the
-                # GEMM's fast tile (2 x 312x420 196 -> 196: 208 outputs on 224 inputs 101-163 ms, 256 on 196 97 ms)
-                pad_out, pad_in = o64 - cout, 0
-        elif (
-            not WINO64_OFF
-            and not half
-            and not _KERNELS
-            and not _mlx_winograd((o, *wl.shape[1:3], cin_p), o, stride, dilation, groups, hw)
-            and _wino_bytes(per_sample, cin_p, o64, xl.dtype) <= WINO_PAD_SAMPLE_BYTES
-        ):
-            # too narrow for MLX's Winograd (inputs + outputs under 256) but in it at the next multiple of 64, and no
-            # odd multiple of 16 to round up above: the GEMM is erratic here too (M1 Pro 3x3, float32, 135x240:
-            # 128 -> 80 3.3 -> 2.2 ms, 128 -> 96 5.4 -> 2.2, 64 -> 144 7.3 -> 1.9; 8 x 96x128 128 -> 80 63 -> 6.0,
-            # 128 -> 96 9.5 -> 6.0; 64x64 0.7 -> 0.55; igev-plusplus-sceneflow's 128 GRU convs 128 -> 96 on 256x376:
-            # 15.7 -> 11.5 s at the same peak). Same precision rule and transient bound as
-            # above (270x480 128 -> 96: 21.5 -> 7.7 ms but 159 -> 776 MB, so not padded there). Not in kernels mode:
-            # no gain there (igev-plusplus-sceneflow float32 10.35 -> 10.33 s, float16 5.38 -> 5.58 s).
-            pad_out = o64 - cout
-    if (pad_out or pad_in) and half:
-        # Half precision: padding must not move the conv into MLX's Winograd, whose float16 error is ~17x the direct
-        # conv's (relative mean 6e-3 against 3.5e-4, bfloat16 4.8e-2; float32 4e-6). Its speed-up was all the input
-        # padding gave: without Winograd a padded input is no faster or much slower (512^2, 144 -> 160 inputs: 4x).
-        # HAT's 180-channel convs padded to 192 put hat-x4 float16 over its golden (mean 0.00058 -> 0.00092).
-        # Kernels mode runs its own Winograd (F(4,3), 2.9e-3) anyway and keeps the padding; so does a net that opts in
-        # (`half_wino_pad`: LoFTR's 196-channel FPN convs, 2 x 192x256 196 -> 196 26 -> 12 ms, 256 -> 196 33 -> 13 ms).
-        pad_in = 0
-        hw = xl.shape[0] * xl.shape[1] * xl.shape[2]
-        if _mlx_winograd(wl.shape, cout + pad_out, stride, dilation, groups, hw) and not _mlx_winograd(
-            wl.shape, cout, stride, dilation, groups, hw
-        ):
-            pad_out = 0
-    if pad_out or pad_in:
-        wl = mx.pad(wl, [(0, pad_out), (0, 0), (0, 0), (0, pad_in)])
-    if pad_in:
-        xl = mx.pad(xl, [(0, 0), (0, 0), (0, 0), (0, pad_in)])
-    n, hw = xl.shape[0], xl.shape[1] * xl.shape[2]
-    if n > 1 and _mlx_winograd(wl.shape, wl.shape[0], stride, dilation, groups, n * hw):
-        # MLX's Winograd holds the transformed input and product of the whole batch (about 4 x the input plus output
-        # per sample): above `WINO_CHUNK_BYTES` the samples run one chunk after the other (`mx.depends`), the same
-        # result with a bounded transient (mvsplat's 8 x 160x256 192 -> 192, float32: peak 3902 -> 3054 MB, faster)
-        per = 4 * hw * (wl.shape[3] + wl.shape[0]) * xl.dtype.size
-        step = max(1, WINO_CHUNK_BYTES // per)
-        if step < n and n * per > 2 * WINO_CHUNK_BYTES:
-            outs: list[mx.array] = []
-            for i in range(0, n, step):
-                xi = xl[i : i + step]
-                if outs:
-                    xi = mx.depends(xi, outs[-1])
-                outs.append(mx.conv2d(xi, wl, stride=stride, padding=padding, dilation=dilation, groups=groups))
-            y = mx.concatenate(outs, axis=0)
-            return y[..., :cout] if pad_out else y
-    y = mx.conv2d(xl, wl, stride=stride, padding=padding, dilation=dilation, groups=groups)
-    return y[..., :cout] if pad_out else y
 
 
 def _pool_windows(
@@ -2350,30 +1854,6 @@ _EDGE_PADS = (
 [1, 64, 646, 952] float32: ~20 ms a gather, slices and a concatenation are memory-bound)."""
 
 
-def _edge_pad(x: mx.array, pad: Sequence[int], *, reflect: bool, last: int = 0) -> mx.array:
-    """Reflection / replication padding of the trailing dims (`pad` in `F.pad` order) by slices and concatenations.
-
-    `last`: trailing axes that come after the padded ones (1: `x` is a channels-last view).
-    """
-    for i in range(len(pad) // 2):
-        ax, lo, hi = x.ndim - 1 - last - i, pad[2 * i], pad[2 * i + 1]
-        n = x.shape[ax]
-        parts = []
-        if lo > 0:
-            idx = [slice(None)] * x.ndim
-            idx[ax] = slice(lo, 0, -1) if reflect else slice(0, 1)
-            part = x[tuple(idx)]
-            parts.append(part if reflect else mx.repeat(part, lo, axis=ax))
-        parts.append(x)
-        if hi > 0:
-            idx = [slice(None)] * x.ndim
-            idx[ax] = slice(n - 2, (n - 2 - hi) if n - 2 - hi >= 0 else None, -1) if reflect else slice(n - 1, n)
-            part = x[tuple(idx)]
-            parts.append(part if reflect else mx.repeat(part, hi, axis=ax))
-        x = mx.concatenate(parts, axis=ax) if len(parts) > 1 else x
-    return x
-
-
 def _reflect_pad(x: mx.array, pad: Sequence[int]) -> mx.array:
     return _edge_pad(x, pad, reflect=True)
 
@@ -2465,35 +1945,6 @@ def _trilinear(x: mx.array, size: Sequence[int] | None, align: bool, scales: Seq
     fs = scales if scales is not None else (None,) * 3
     ratios = tuple(ratio(o, i, f) for o, i, f in zip(out, shape, fs, strict=True))
     return trilinear(x, cast("tuple[int, int, int]", out), cast("tuple[float, float, float]", ratios), align=align)
-
-
-def _cubic(t: np.ndarray) -> np.ndarray:
-    """PyTorch's bicubic filter (a = -0.5)."""
-    t = np.abs(t)
-    near = ((1.5 * t - 2.5) * t) * t + 1.0
-    far = (((-0.5 * t + 2.5) * t) - 4.0) * t + 2.0
-    return np.where(t < 1.0, near, np.where(t < 2.0, far, 0.0))
-
-
-def _aa_matrix(inp: int, out: int, align: bool, scale: float | None, *, cubic: bool = False) -> np.ndarray:
-    """`[out, inp]` weights of PyTorch's antialiased bilinear / bicubic resize along one axis (normalised).
-
-    `align_corners` changes the step only (`(inp - 1) / (out - 1)`, 0 for one output sample): PyTorch keeps the
-    half-pixel centre `step * (i + 0.5)` and the same window for it (`_compute_indices_min_size_weights_aa`).
-    """
-    aligned = (inp - 1) / (out - 1) if out > 1 else 0.0
-    s = aligned if align else (1.0 / scale if scale and scale > 0 else inp / out)
-    support = max(s, 1.0) * (2.0 if cubic else 1.0)
-    inv = 1.0 / s if s >= 1.0 else 1.0
-    m = np.zeros((out, inp), dtype=np.float64)
-    for i in range(out):
-        c = s * (i + 0.5)
-        lo = max(int(c - support + 0.5), 0)
-        hi = min(int(c + support + 0.5), inp)
-        t = (np.arange(lo, hi) - c + 0.5) * inv
-        w = _cubic(t) if cubic else np.maximum(0.0, 1.0 - np.abs(t))
-        m[i, lo:hi] = w / w.sum() if w.sum() > 0 else 0.0
-    return m.astype(np.float32)
 
 
 @_reg(aten._upsample_bilinear2d_aa.default, aten._upsample_bilinear2d_aa.vec)
@@ -2756,7 +2207,7 @@ def _var_mean_cl(
     n, c = x.shape[:2]
     flat = _cl(x).reshape(n, -1, c)
     rows, ddof = flat.shape[1], _ddof(correction)
-    if _KERNELS and rows >= 4096:
+    if cc._KERNELS and rows >= 4096:
         from fastforks.kernels.graph_mlx import ops
 
         stats = [ops.channel_stats(flat[i]) for i in range(n)]
@@ -3353,9 +2804,7 @@ class GraphNet:
         self.pipeline = pipeline
         self._runs: _Signatures[Callable[..., Any]] = _Signatures(type(module).__name__)
         self.on_built: Callable[[], None] | None = None  # called after each export, before its first run
-        self._wino: dict[
-            Any, tuple[mx.array, mx.array]
-        ] = {}  # kernels mode: Winograd-domain weights of 3x3 convolutions, by (id(weight), tile)
+        self._wino = ThreadDict()  # kernels mode: Winograd-domain weights of 3x3 convolutions, by (id(weight), tile)
         self._consts: dict[str, Any] = {} if shared is None else shared
         self._consumed: set[str] = self._consts.setdefault(_CONSUMED, set())  # twin tensors the MLX side has taken over
         self._tune_memo: dict[Any, bool] = self._consts.setdefault(_TUNE_MEMO, {})
@@ -4175,12 +3624,11 @@ class GraphNet:
         `raw=True`: `mx.array` inputs are taken as they are and the outputs stay float32 `mx.array`s (no copies). The
         first call at an input signature exports the network, so it needs CPU tensors.
         """
-        global _KERNELS, _WINO, _HALF_WINO_F32, _HALF_WINO_PAD, _GEMM1X1
-        _KERNELS = self.kernels
-        _GEMM1X1 = self.gemm1x1
-        _HALF_WINO_F32 = self.half_wino_f32
-        _HALF_WINO_PAD = self.half_wino_pad
-        _WINO = self._wino
+        cc._KERNELS = self.kernels
+        cc._GEMM1X1 = self.gemm1x1
+        cc._HALF_WINO_F32 = self.half_wino_f32
+        cc._HALF_WINO_PAD = self.half_wino_pad
+        cc._WINO = self._wino
         key = tuple((s, str(d)) for s, d in map(_sig, tensors))
         run = self._runs.get(key)
         if run is None:
@@ -4396,3 +3844,23 @@ class _Name:
 
     def __init__(self, name: str) -> None:
         self.name = name
+
+
+class _Module(types.ModuleType):
+    """`mg._KERNELS = ...` and friends set the options of the convolution dispatch, which lives in `mlx_convcore`."""
+
+    def __getattr__(self, name: str) -> Any:
+        if name in _CORE_OPTIONS:
+            return getattr(cc, name)
+        msg = f"module {__name__!r} has no attribute {name!r}"
+        raise AttributeError(msg)
+
+    def __setattr__(self, name: str, value: object) -> None:
+        if name in _CORE_OPTIONS:
+            setattr(cc, name, value)
+        else:
+            super().__setattr__(name, value)
+
+
+_CORE_OPTIONS = frozenset({"_KERNELS", "_WINO", "_HALF_WINO_F32", "_HALF_WINO_PAD", "_GEMM1X1"})
+sys.modules[__name__].__class__ = _Module

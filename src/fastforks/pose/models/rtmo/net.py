@@ -16,7 +16,6 @@ concatenated, then a 3 x 3 conv) is one 6 x 6 stride-2 conv, and each RepVGG blo
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
 from typing import cast
 
 import torch
@@ -27,35 +26,28 @@ from fastforks._core.checkpoint import check_foldable_batchnorm
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.tracing import exporting_for_mlx
 
-STAGES = ((64, 128, 3), (128, 256, 9), (256, 512, 9), (512, 1024, 3))  # fixed: CSPDarknet P5 (in, out, blocks)
-SPP_KERNELS = (5, 9, 13)  # fixed: reference SPP max-pool sizes
-HIDDEN = 256  # fixed: reference neck width (all variants)
-HEADS = 8  # fixed: reference encoder attention heads
-FFN = 1024  # fixed: reference encoder feed-forward width
-TEMPERATURE = 10000.0  # fixed: reference sine position temperature of the encoder
-REP_BLOCKS = 3  # fixed: reference CSPRep blocks before the depth factor
-POSE_VEC = 512  # fixed: reference pose vector / projector width before the width factor
-POSE_CONV = 36  # fixed: reference pose branch channels per group before the width factor
-POSE_GROUPS = 8  # fixed: reference pose branch groups
-STRIDES = (16, 32)  # fixed: the two maps the head reads
-KPT_FEAT = 128  # fixed: reference DCC feature channels per keypoint
-GAU_EXPAND = 256  # fixed: reference GAU expanded width (u, v)
-BINS = (192, 256)  # fixed: reference DCC bins along x, y
-BN_EPS_YOLOX = 1e-3  # fixed: reference BatchNorm eps of the backbone and the head convs
-BN_EPS = 1e-5  # fixed: reference BatchNorm eps elsewhere (PyTorch default)
-NORM_EPS = 1e-5  # fixed: reference ScaleNorm eps
-SOFTMAX_EPS = 1e-8  # fixed: reference eps in the bin normalisation
-LOGIT_CLAMP = 5e4  # fixed: reference clamp of the bin logits
-
-
-@dataclass(frozen=True)
-class Arch:
-    """Card `[params]` + variant `params`."""
-
-    deepen: float  # depth factor (blocks per stage)
-    widen: float  # width factor (channels)
-    keypoints: int  # keypoints per person (17 COCO keypoints)
-    size: int  # network input side (square letterbox)
+from .params import (
+    BINS,
+    BN_EPS,
+    BN_EPS_YOLOX,
+    FFN,
+    GAU_EXPAND,
+    HEADS,
+    HIDDEN,
+    KPT_FEAT,
+    LOGIT_CLAMP,
+    NORM_EPS,
+    POSE_CONV,
+    POSE_GROUPS,
+    POSE_VEC,
+    REP_BLOCKS,
+    SOFTMAX_EPS,
+    SPP_KERNELS,
+    STAGES,
+    STRIDES,
+    TEMPERATURE,
+    Arch,
+)
 
 
 class ConvAct(nn.Module):
@@ -345,6 +337,20 @@ class RTMO(nn.Module):
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """`Head.forward` of an image batch `[B, 3, S, S]` (RGB, 0..255)."""
         return self.head(self.neck(self.backbone(x)))
+
+
+class Pair(nn.Module):
+    """The network and its DCC: the one module the MLX conversion cache records."""
+
+    def __init__(
+        self, a: Arch, net_sd: dict[str, torch.Tensor] | None = None, dcc_sd: dict[str, torch.Tensor] | None = None
+    ) -> None:
+        """Both parts for `a`, with the weights of `convert` when given."""
+        super().__init__()
+        self.net, self.dcc = RTMO(a), DCC(a)
+        if net_sd is not None and dcc_sd is not None:
+            self.net.load_state_dict(net_sd)
+            self.dcc.load_state_dict(dcc_sd)
 
 
 def _fold(

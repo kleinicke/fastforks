@@ -28,17 +28,18 @@ import itertools
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import torch
 
-from fastforks._core.mlx import mx, to_mx, tuning
+from fastforks._core.mlx import mx, tuning
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.depth_anything_v2.mlx_net import _conv
 from fastforks.shared.mlx_vit import blocks, dinov2_params, patches
 
-from .model import compose_deconv_1x1, compose_head
-from .net import GRID, HOOKS, PATCH, SIZE, tables
+from .params import GRID, HOOKS, PATCH, SIZE, tables
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    import torch
 
 __all__ = ["LAYOUT", "Net", "prepare"]
 
@@ -49,7 +50,7 @@ DEPTH = 24
 STRIPS = 6  # bands of rows a 768x768 3x3 convolution runs in (see `finish`)
 HEAD_WIDTH = 160  # channels between the head's two 3x3 convolutions (see `prepare`)
 VITS = ("patch", "image", "fov")  # the patch encoder, the image encoder and the field-of-view encoder
-_FP32 = ("head.out.", "fovnet.")  # parameters that stay float32 in a float16 run
+FP32 = ("head.out.", "fovnet.")  # parameters that stay float32 in a float16 run
 _CAST_CACHE = 64 << 20  # bytes of cast float32 weights after which the buffer cache is emptied
 
 
@@ -73,7 +74,9 @@ def _project(first: np.ndarray, deconv: np.ndarray, after: np.ndarray | None = N
 
 
 def prepare(net: Any) -> dict[str, mx.array]:  # noqa: ANN401, C901 - `net.DepthProNet`; a line per layer
-    """The loaded network -> the float32 arrays `Net` uses."""
+    """The loaded network -> the float32 arrays `Net` uses (a conversion-cache miss: imports torch)."""
+    from .model import compose_deconv_1x1, compose_head  # noqa: PLC0415 - torch
+
     out: dict[str, mx.array] = {}
 
     def put(k: str, v: np.ndarray) -> None:
@@ -155,7 +158,7 @@ def _embedded(p: dict[str, mx.array], cols: mx.array) -> mx.array:
 def _vit(p: dict[str, mx.array], cols: mx.array) -> mx.array:
     """Patch rows `[1, 576, 768]` of the 384x384 image -> normalised patch tokens `[1, 24, 24, C]`."""
     t, _ = blocks(p, DEPTH, HEADS, EPS, _embedded(p, cols @ p["patch.weight"]), ())
-    t = mx.fast.layer_norm(t[:, 1:], p["norm.weight"], p["norm.bias"], EPS)
+    t = auto_layer_norm(t[:, 1:], p["norm.weight"], p["norm.bias"], EPS)
     return t.reshape(1, GRID, GRID, -1)
 
 
@@ -176,7 +179,7 @@ def encode(p: dict[str, dict[str, mx.array]], index: tuple[mx.array, ...], x: mx
     t, lat = blocks(pp, DEPTH, HEADS, EPS, _embedded(pp, e[tok]), tuple(i + 1 for i in HOOKS))
     c = t.shape[-1]
     rows = t.reshape(-1, c)
-    f0, f1, f2 = (mx.fast.layer_norm(rows[m][None], pp["norm.weight"], pp["norm.bias"], EPS) for m in (m0, m1, m2))
+    f0, f1, f2 = (auto_layer_norm(rows[m][None], pp["norm.weight"], pp["norm.bias"], EPS) for m in (m0, m1, m2))
     lat0, lat1 = (h.reshape(-1, c)[m0][None] for h in lat)
     g = _vit(p["image"], cols[2])
     low = mx.addmm(q["enc.low.bias"], f2, q["enc.low.patch"]) + g @ q["enc.low.image"]
@@ -282,7 +285,7 @@ class Net:
         freed = 0
         for k in list(p32):  # one at a time: never the float32 and the run dtype's weights of the whole net at once
             v = p32.pop(k)
-            a = v if k.startswith(_FP32) else v.astype(run)
+            a = v if k.startswith(FP32) else v.astype(run)
             mx.eval(a)
             part, _, name = k.removeprefix("vit.").partition(".") if k.startswith("vit.") else ("net", "", k)
             p[part][name] = a
@@ -293,16 +296,16 @@ class Net:
                 freed = 0
         mx.clear_cache()
         q = p["net"]
-        index = tuple(to_mx(t) for t in tables())
+        index = tuple(mx.array(t) for t in tables())
         wrap: Callable[[Callable], Callable] = mx.compile if tuning().compile_steps else (lambda f: f)
         self.encode = {fov: wrap(lambda x, fov=fov: encode(p, index, x, with_fov=fov)) for fov in (False, True)}
         self.decode = wrap(lambda *e: decode(q, *e))
         self.q = q
         self.fov = wrap(lambda z, low: field_of_view(q, z, low))
 
-    def __call__(self, x: torch.Tensor, *, with_fov: bool) -> tuple[torch.Tensor, torch.Tensor | None]:
-        """Normalised `[1, 3, 1536, 1536]` CPU tensor -> float32 CPU (canonical inverse depth, FOV or None)."""
-        enc = list(self.encode[with_fov](to_mx(x)))
+    def __call__(self, x: np.ndarray, *, with_fov: bool) -> tuple[np.ndarray, np.ndarray | None]:
+        """Normalised `[1, 3, 1536, 1536]` array -> float32 NumPy (canonical inverse depth, FOV or None)."""
+        enc = list(self.encode[with_fov](mx.array(x)))
         mx.async_eval(enc)
         z = enc.pop() if with_fov else None
         lat0, e1, *rest = enc
@@ -327,4 +330,4 @@ class Net:
         cid = finish(self.q, feat, e1, lat0, ck)
         del feat, e1, lat0
         mx.eval(cid, *(() if fov is None else (fov,)))
-        return torch.from_numpy(np.array(cid)), None if fov is None else torch.from_numpy(np.array(fov))
+        return np.array(cid), None if fov is None else np.array(fov)

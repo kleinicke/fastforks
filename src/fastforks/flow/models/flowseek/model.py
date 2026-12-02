@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -16,19 +15,13 @@ from fastforks.kernels import flow_upsample, flowseek_corr
 from fastforks.shared import mlx_wrap
 
 from .net import FlowSeek
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from fastforks._core.kernels import CubinModule
     from fastforks.flow._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[options]`."""
-
-    iters: int  # flow updates after the initial regression (upstream `iters`; its "S" is T with 12)
 
 
 class Portable(Runner):
@@ -111,5 +104,6 @@ class Kernels(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable, cache_mb=1024),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, cache_mb=1024)}

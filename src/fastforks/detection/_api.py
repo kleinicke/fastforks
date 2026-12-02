@@ -7,21 +7,26 @@ import numbers
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-import torch
-
+from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
-from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
+from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
 from fastforks._core.instances import Instances
 from fastforks._core.labels import label_set
+from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    import torch
+
     from fastforks.detection._runner import Runner
+else:
+    torch = lazy("torch")
+
 
 __all__ = ["Backend", "DetectionModel", "DetectionResult", "list_models", "load", "model_card"]
 
@@ -88,7 +93,11 @@ class DetectionModel(core.Model):
         changed = score_threshold is not None
         options = core.ReadOnlyDict(self.options, score_threshold=threshold) if changed else self.options
         if self._runner.batch == 1 or names is not None or x.shape[0] == 1:
-            results = [self._detect(x[i : i + 1], threshold, options, names) for i in range(x.shape[0])]
+            graph_input = image if x.shape[0] == 1 and not changed and names is None else None
+            results = [
+                self._detect(x[i : i + 1], threshold, options, names, graph_input=graph_input)
+                for i in range(x.shape[0])
+            ]
         else:
             step = self._runner.batch or x.shape[0]
             with self._session():
@@ -131,9 +140,15 @@ class DetectionModel(core.Model):
         return float(value)
 
     def _detect(
-        self, x: torch.Tensor, threshold: float, options: Mapping[str, Any], names: tuple[str, ...] | None
+        self,
+        x: torch.Tensor,
+        threshold: float,
+        options: Mapping[str, Any],
+        names: tuple[str, ...] | None,
+        *,
+        graph_input: object = None,
     ) -> DetectionResult:
-        with self._session():
+        with self._session(graph_input=graph_input):
             out = self._runner(x, threshold) if names is None else self._runner(x, threshold, text=names)  # ty: ignore[unknown-argument]
         return self._result(out, x, options, names)
 
@@ -145,10 +160,10 @@ class DetectionModel(core.Model):
         self._check_outputs(out, shapes)
         masks = out.get("masks")
         return DetectionResult(
-            boxes=out["boxes"].float(),
-            scores=out["scores"].float(),
-            labels=out["labels"].long(),
-            masks=None if masks is None else masks.bool(),
+            boxes=arrays.float32(out["boxes"]),
+            scores=arrays.float32(out["scores"]),
+            labels=arrays.int64(out["labels"]),
+            masks=None if masks is None else arrays.bool_(masks),
             class_names=self.class_names if names is None else names,
             model=self.variant.ref,
             backend=self.backend,
@@ -158,7 +173,8 @@ class DetectionModel(core.Model):
 
 def bench_inputs(model: DetectionModel, size: BenchSize) -> BenchInputs:
     """`fastforks bench` call: one synthetic uint8 image `[3, H, W]` (a photo's type; resized by the model as usual)."""
-    return ((synthetic_image(size.height, size.width, model._device)[0] * 255).round().to(torch.uint8),), {}  # noqa: SLF001
+    image = (synthetic_image(size.height, size.width, input_device(model))[0] * 255).round().to(torch.uint8)
+    return (image,), {}
 
 
 list_models, model_card, load = task_api(

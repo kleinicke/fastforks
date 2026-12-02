@@ -6,20 +6,25 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import torch
 from PIL import Image, ImageDraw, ImageFont
 
 from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
+from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    import torch
+
     from fastforks._core.bench import BenchInputs, BenchSize
     from fastforks.ocr._runner import Runner
+else:
+    torch = lazy("torch")
+
 
 __all__ = ["Backend", "OCRModel", "OCRResult", "list_models", "load", "model_card"]
 
@@ -80,15 +85,15 @@ class OCRModel(core.Model):
         """
         x = to_rgb_batch(image, self._device, keep_uint8=self._runner.uint8_input)
         self._check_size(x)
-        results = [self._read(x[i : i + 1]) for i in range(x.shape[0])]
+        results = [self._read(x[i : i + 1], graph_input=image) for i in range(x.shape[0])]
         return results if is_batch(image) else results[0]
 
-    def _read(self, x: torch.Tensor) -> OCRResult:
-        with self._session():
+    def _read(self, x: torch.Tensor, *, graph_input: ImageLike) -> OCRResult:
+        with self._session(graph_input=graph_input):
             out = dict(self._runner(x))
         texts = list(out.pop("texts"))
         n = len(texts)
-        maps = self._check_outputs(out, {"boxes": (n, 4, 2), "scores": (n,)})  # ty: ignore[invalid-argument-type] - texts popped
+        maps = self._check_outputs(out, {"boxes": (n, 4, 2), "scores": (n,)})
         return OCRResult(maps["boxes"], texts, maps["scores"], self.variant.ref, self.backend, self.options)
 
 
@@ -156,7 +161,9 @@ def text_page(height: int, width: int) -> np.ndarray:
 
 def bench_inputs(model: OCRModel, size: BenchSize) -> BenchInputs:
     """`fastforks bench` call: one synthetic text page `[3, H, W]` uint8 (`text_page`)."""
-    return (torch.from_numpy(text_page(size.height, size.width)).permute(2, 0, 1).to(model._device),), {}  # noqa: SLF001
+    from fastforks._core.bench import input_device  # noqa: PLC0415 - bench only
+
+    return (torch.from_numpy(text_page(size.height, size.width)).permute(2, 0, 1).to(input_device(model)),), {}
 
 
 list_models, model_card, load = task_api(

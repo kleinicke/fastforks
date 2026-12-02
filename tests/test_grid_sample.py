@@ -155,6 +155,7 @@ def test_cudnn_reachable_calls_use_the_shared_sampler():
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and node.func.attr == "grid_sample"
+        and not (isinstance(node.func.value, ast.Name) and node.func.value.id == "ops")  # MLX ports: no cuDNN
         and _may_use_cudnn(node)
     ]
     assert not bad, f"F.grid_sample that can hit cuDNN's batch limit (use fastforks._core.sampling): {bad}"

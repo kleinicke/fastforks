@@ -9,41 +9,39 @@ Prepared once, at conversion (exact in real arithmetic, done in float64, stored 
 - the gated SiLU MLP (ViT-H+) as the shared SwiGLU layout: gate and up projections side by side.
 - the patch embedding as one matmul on unfolded patches; cls and register tokens as one prefix `[5, C]`.
 
-Per grid size (cached): the RoPE tables, computed in float32 by the torch runners' `net.rope_table`, with identity
-rows for the prefix tokens.
+Per grid size (cached): the RoPE tables, computed in float32 (`config.rope_table_host`, the NumPy twin of the torch
+runners' `net.rope_table`), with identity rows for the prefix tokens.
 
 float16: weights and activations fp16, LayerNorm statistics and the attention's softmax in fp32 (inside MLX's
 kernels). As in the torch fp16 runners, ViT-B / L / H+ run with the residual stream divided by 8 (it reaches 1e5
 unscaled, past the fp16 range): the scale is a power of two folded into the embedding and the residual branches'
 last layers when the weights are cast, with the LayerNorm eps divided by 64; hidden states are multiplied back.
 """
-# ruff: noqa: ANN202 - array-in / array-out functions; shapes are in the docstrings
 
 from __future__ import annotations
 
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import torch
 
-from fastforks._core.mlx import converted, mx, to_mx, tuning
+from fastforks._core.mlx import converted, mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_vit import blocks, patches, rope_tables
 
-from .net import CONFIGS, PATCH, REGISTERS, Config, rope_table
+from .config import CONFIGS, PATCH, REGISTERS, Config, rope_table_host
 
 if TYPE_CHECKING:
     from fastforks.features._runner import Context
 
 LAYOUT = "v1"  # version of `prepare`'s parameter layout (part of the conversion cache's file name)
 TABLES = 8  # RoPE tables kept (one per grid size, least recently used dropped)
-COMPILED = 8  # compiled forwards kept (one per set of hidden-state layers)
 WIDE = 768  # ViT-B and wider: fp16 residual stream past 65504 without the scale
 STREAM_SCALE = 8.0
 SCALED = ("prefix", "patch.", "proj.", "fc2.", "w3.")  # what the stream scale divides (embedding, branch outputs)
 
 
-def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:
     """Checkpoint tensors (HF names) -> the float32 arrays the forward uses. Empties `state` as it goes."""
     out: dict[str, mx.array] = {}
 
@@ -100,13 +98,13 @@ def forward(  # noqa: PLR0913, PLR0917 - the network's pieces
     prefix = p["prefix"]
     t = patches(x.astype(prefix.dtype), PATCH) @ p["patch.weight"] + p["patch.bias"]
     t = mx.concatenate([mx.broadcast_to(prefix, (x.shape[0], *prefix.shape)), t], axis=1)
-    t, hs = blocks(p, cfg.num_layers, cfg.num_heads, eps, t, layers, (cos, sin))
-    last = mx.fast.layer_norm(t, p["norm.weight"], p["norm.bias"], eps)
+    t, hs = blocks(p, cfg.num_layers, cfg.num_heads, eps, t, layers, (cos, sin), bounded=True)
+    last = auto_layer_norm(t, p["norm.weight"], p["norm.bias"], eps)
     return (last.astype(mx.float32), *(h.astype(mx.float32) * scale for h in hs))
 
 
 class Engine:
-    """The MLX network of one loaded model: converted weights, RoPE tables and compiled forwards."""
+    """The MLX network of one loaded model: converted weights, RoPE tables and the forward (block by block)."""
 
     def __init__(self, ctx: Context) -> None:
         """Convert (or read the cached) weights for `ctx`."""
@@ -114,26 +112,26 @@ class Engine:
         self.dtype = getattr(mx, ctx.dtype)
         half = ctx.dtype == "float16"
         self.scale = STREAM_SCALE if half and self.cfg.hidden_size >= WIDE else 1.0
-        p32 = converted(ctx, LAYOUT, lambda: prepare(ctx.state_dict()))
+        scale = self.scale
 
         def scaled(k: str) -> bool:  # `blocks.<i>.proj.weight` -> `proj.weight`
             name = k.split(".", 2)[2] if k.startswith("blocks.") else k
-            return self.scale != 1.0 and name.startswith(SCALED)
+            return scale != 1.0 and name.startswith(SCALED)
 
-        self.p = {k: (v / self.scale if scaled(k) else v).astype(self.dtype) for k, v in p32.items()}
-        del p32
-        mx.eval(self.p)
-        self.compile = tuning().compile_steps
+        def build() -> dict[str, mx.array]:  # the scale (a power of two: exact) before the cache's cast
+            return {k: v / scale if scaled(k) else v for k, v in prepare(ctx.state_dict()).items()}
+
+        layout = LAYOUT if scale == 1.0 else f"{LAYOUT}-s{scale:g}"
+        self.p = converted(ctx, layout, build, dtype=ctx.dtype)
         self.tables: OrderedDict[tuple[int, int], tuple[mx.array, mx.array]] = OrderedDict()
-        self.compiled: OrderedDict[tuple[int, ...], object] = OrderedDict()
 
     def rope(self, h0: int, w0: int) -> tuple[mx.array, mx.array]:
         """`(cos, sin)` `[5 + h0 * w0, head_dim]` in the run dtype (identity rows for cls and registers)."""
         key = (h0, w0)
         if key not in self.tables:
             cfg = self.cfg
-            cos, sin = rope_table(h0, w0, cfg.hidden_size // cfg.num_heads, cfg.rope_theta, torch.device("cpu"))
-            cs = tuple(a.astype(self.dtype) for a in rope_tables(to_mx(cos), to_mx(sin), 1 + REGISTERS))
+            cos, sin = rope_table_host(h0, w0, cfg.hidden_size // cfg.num_heads, cfg.rope_theta)
+            cs = tuple(a.astype(self.dtype) for a in rope_tables(mx.array(cos), mx.array(sin), 1 + REGISTERS))
             mx.eval(*cs)
             self.tables[key] = (cs[0], cs[1])
             while len(self.tables) > TABLES:
@@ -141,22 +139,10 @@ class Engine:
         self.tables.move_to_end(key)
         return self.tables[key]
 
-    def _forward(self, layers: tuple[int, ...]):
-        if layers not in self.compiled:
-
-            def run(x: mx.array, cos: mx.array, sin: mx.array) -> tuple[mx.array, ...]:
-                return forward(self.p, self.cfg, layers, self.scale, x, cos, sin)
-
-            self.compiled[layers] = mx.compile(run) if self.compile else run
-            while len(self.compiled) > COMPILED:
-                self.compiled.popitem(last=False)
-        self.compiled.move_to_end(layers)
-        return self.compiled[layers]
-
-    def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> tuple[torch.Tensor, list[torch.Tensor]]:
-        """Normalised `[B, 3, H, W]` CPU tensor -> float32 CPU `(last_hidden_state, hidden states at layers)`."""
+    def __call__(self, image: np.ndarray, layers: tuple[int, ...]) -> tuple[np.ndarray, list[np.ndarray]]:
+        """Normalised `[B, 3, H, W]` float32 array -> float32 `(last_hidden_state, hidden states at layers)`."""
         cos, sin = self.rope(image.shape[2] // PATCH, image.shape[3] // PATCH)
-        out = self._forward(tuple(layers))(to_mx(image), cos, sin)
+        out = forward(self.p, self.cfg, tuple(layers), self.scale, mx.array(image), cos, sin)
         mx.eval(*out)
-        last, *hs = (torch.from_numpy(np.array(a)) for a in out)
+        last, *hs = (np.array(a) for a in out)
         return last, hs

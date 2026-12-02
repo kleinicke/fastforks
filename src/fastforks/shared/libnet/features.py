@@ -18,9 +18,9 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import sys
 import threading
 from collections import OrderedDict
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -31,7 +31,8 @@ from fastforks._optimize import optimize, transformer
 from fastforks.features._runner import Forward, Runner
 from fastforks.shared.cuda_graphs import GraphCache
 
-from . import build, timm
+from . import _mapped_timm_implementation, build, timm
+from .features_params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -46,17 +47,6 @@ _TABLES = 8  # fixed: cache policy, resampled position / RoPE tables kept (the m
 # ViT-L up to ~300 px, at 16 px patches); larger calls are GPU bound and run eagerly (the same kernels)
 _GRAPH_WORK = 1 << 20  # fixed: launch-bound threshold, measured
 _GRAPHS = 4  # fixed: graph cache policy, not architecture
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` / variant `params` / `[options]`."""
-
-    library: str  # "timm"
-    arch: str  # `timm.create_model` name with the pretrained tag
-    fp16_accumulate: bool  # portable: cuBLAS fp16 accumulation in the GEMMs (option)
-    fp32_accumulate: bool  # kernels: every GEMM through cuBLAS with fp32 accumulation (option)
-    stream: bool = False
 
 
 class _Walk:
@@ -74,15 +64,24 @@ class _Walk:
         self._tables: OrderedDict[tuple, tuple[torch.Tensor | None, Any]] = OrderedDict()  # least recent first
         self._lock = threading.Lock()  # the runner is called from several threads
 
+    @staticmethod
+    def _cacheable() -> bool:
+        if torch.compiler.is_compiling() or torch.compiler.is_exporting():  # first: dynamo cannot trace the next call
+            return False
+        return torch.is_inference_mode_enabled()
+
+    def has_tables(self, h: int, w: int, dtype: torch.dtype, device: torch.device) -> bool:
+        """Whether this call can read already-cached position and RoPE tables."""
+        with self._lock:
+            return self._cacheable() and (h, w, dtype, device) in self._tables
+
     def tables(self, h: int, w: int, dtype: torch.dtype, device: torch.device) -> tuple[Any, Any]:
         """(position table `[1, rows, C]` in `dtype`, RoPE embedding (float32)) of an `h x w` patch grid.
 
         Cached for the `_TABLES` most recently used grids. The cache alone owns a table: whoever keeps its address
         beyond the call (a captured CUDA graph) must keep the returned tuple.
         """
-        cache = (
-            not (torch.compiler.is_compiling() or torch.compiler.is_exporting()) and torch.is_inference_mode_enabled()
-        )  # not in traces / exports / autograd
+        cache = self._cacheable()  # not in traces / exports / autograd
         key = (h, w, dtype, device)
         if cache:
             with self._lock:
@@ -174,7 +173,12 @@ class _TimmFeatures(Runner):
 
             self.fast = streamed_vit(net, ctx)
         else:
-            self.fast = optimize(net, mode=mode, device=ctx.device, fp16=ctx.dtype == "float16")
+            direct_half = mode == "kernels" or (
+                ctx.mode == mode == "portable" and _mapped_timm_implementation(ctx) is not None
+            )
+            self.fast = optimize(
+                net, mode=mode, device=ctx.device, fp16=ctx.dtype == "float16", cast_cpu_weights=direct_half
+            )
         self.net: Any = self.fast.net
         self.gemm: Callable[[], contextlib.AbstractContextManager] = contextlib.nullcontext  # GEMM precision
         if ctx.device.type == "cuda":  # the fp32 weights stay cached otherwise
@@ -266,8 +270,19 @@ class Kernels(_TimmFeatures):
         self.gemm = cublas_gemms if ctx.params.fp32_accumulate else fp16_accumulate
         self.patch: int = self.net.patch_embed.patch_size[0]
         self.graphs: GraphCache | None = (
-            None if self.stream else GraphCache(self._captured, graphs=_GRAPHS)
+            None if self.stream else GraphCache(self._captured, graphs=_GRAPHS, capture_warmup=self._needs_warmup)
         )  # None: no graphs (tests)
+
+    def _needs_warmup(self, image: torch.Tensor) -> bool:
+        """A hidden-state or larger eager request may have evicted a pending capture's shape tables."""
+        from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - CUDA capture only
+
+        h, w = image.shape[-2:]
+        return (
+            sys.platform != "linux"
+            or cudnn_hacc.BUILD_AFTER > 0
+            or not self.walk.has_tables(h // self.patch, w // self.patch, self.ctx.torch_dtype, image.device)
+        )
 
     def _small(self, image: torch.Tensor) -> bool:
         """Whether the call is small enough for a graph: `_GRAPH_WORK` activations over the patch tokens."""

@@ -1,0 +1,176 @@
+{
+ "last_node_id": 4,
+ "last_link_id": 2,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "MarkdownNote",
+   "pos": [
+    0,
+    -372.0
+   ],
+   "size": [
+    640,
+    202
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [],
+   "properties": {},
+   "widgets_values": [
+    "Structure from motion from a folder of photos: retrieval picks the likely pairs, the matcher (RoMa, LoMa, LightGlue, ...) matches them, pycolmap maps. Writes a COLMAP model (cameras, poses, sparse cloud) under output/fastforks/sfm_00001 and returns its path and statistics. Put your photos into ComfyUI's input/sfm_photos folder (or type another folder of input/); it is a batch job of minutes. Needs pycolmap (pip line in the README)."
+   ]
+  },
+  {
+   "id": 2,
+   "type": "FastforksSfM",
+   "pos": [
+    0.0,
+    0.0
+   ],
+   "size": [
+    400,
+    420
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "model_path",
+     "type": "STRING",
+     "links": [
+      1
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "stats",
+     "type": "STRING",
+     "links": [
+      2
+     ],
+     "slot_index": 1
+    }
+   ],
+   "properties": {},
+   "widgets_values": [
+    "sfm_photos",
+    "loma-b",
+    "megaloc",
+    "auto",
+    "auto",
+    20,
+    4.0,
+    false,
+    "incremental",
+    "fastforks/sfm"
+   ]
+  },
+  {
+   "id": 3,
+   "type": "PreviewAny",
+   "pos": [
+    480.0,
+    0.0
+   ],
+   "size": [
+    300,
+    120
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "source",
+     "type": "*",
+     "link": 1
+    }
+   ],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
+   "properties": {},
+   "title": "model path",
+   "widgets_values": []
+  },
+  {
+   "id": 4,
+   "type": "PreviewAny",
+   "pos": [
+    480.0,
+    200.0
+   ],
+   "size": [
+    300,
+    200
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "source",
+     "type": "*",
+     "link": 2
+    }
+   ],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
+   "properties": {},
+   "title": "statistics",
+   "widgets_values": []
+  }
+ ],
+ "links": [
+  [
+   1,
+   2,
+   0,
+   3,
+   0,
+   "*"
+  ],
+  [
+   2,
+   2,
+   1,
+   4,
+   0,
+   "*"
+  ]
+ ],
+ "groups": [
+  {
+   "id": 1,
+   "title": "fastforks",
+   "bounding": [
+    -30.0,
+    -90.0,
+    840.0,
+    540.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
+ "config": {},
+ "extra": {},
+ "version": 0.4
+}

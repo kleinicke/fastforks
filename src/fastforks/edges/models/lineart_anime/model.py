@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import functools
 import math
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -25,24 +24,16 @@ from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.cv2_resize import cv2_resize
 
 from .net import UnetGenerator
+from .params import PAD, Params
 
 if TYPE_CHECKING:
     from fastforks.edges._runner import Context
 
-PAD = 256  # fixed: the U-Net's 8 stride-2 levels; upstream resizes the detect image to a multiple of 256
 
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + `[options]`.
-
-    Attributes:
-        short_side: The short side of the network input (controlnet_aux detect resolution; rounded to a multiple of 64).
-        cuda_graphs: Kernels replays a CUDA graph for small repeated shapes.
-    """
-
-    short_side: int
-    cuda_graphs: bool = True
+def _unet() -> UnetGenerator:
+    """The (untrained) U-Net."""
+    norm = functools.partial(nn.InstanceNorm2d, affine=False, track_running_stats=False)
+    return UnetGenerator(3, 1, 8, 64, norm_layer=norm, use_dropout=False)
 
 
 class Portable(Runner):
@@ -61,8 +52,7 @@ class Portable(Runner):
         """Build the network."""
         super().__init__(ctx)
         self.dtype = getattr(torch, ctx.dtype)
-        norm = functools.partial(nn.InstanceNorm2d, affine=False, track_running_stats=False)
-        net = UnetGenerator(3, 1, 8, 64, norm_layer=norm, use_dropout=False)
+        net = _unet()
         net.load_state_dict(ctx.state_dict())  # `module.` (DataParallel) is stripped
         self.net = net.eval().to(ctx.device, self.dtype)  # NCHW: channels-last is 25-40 % slower (instance norm)
 
@@ -117,13 +107,11 @@ class Kernels(Portable):
 
 
 class _OneImage(Portable):
-    """Portable for the MLX port: one image per call, as before batching (not measured on Apple GPUs)."""
+    """Portable for the exported-graph MLX port: one image per call, as before batching."""
 
     batch = 1
 
 
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_OneImage),
-}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaces
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OneImage)}

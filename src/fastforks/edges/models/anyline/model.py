@@ -10,14 +10,13 @@ size (`edges._runner.to_detect`, 0..255 floats), then resized to the input size 
 - out: `1 - (1 - top) * (1 - base)` where the line art `top` is drawn, else `base`.
 
 `portable`: upstream's modules in plain PyTorch, fp32 or fp16; the line art in float32. On Apple MLX both modes are
-`mlx_net`: MTEED written in `mlx.core` operations, the line art in Metal kernels.
+`mlx.py` (NumPy arrays, no torch): MTEED in `mlx.core` operations, the line art in Metal kernels.
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
@@ -33,6 +32,8 @@ from fastforks.shared.teed import TED, edge_map
 from fastforks.shared.teed.net.Fsmish import smish
 from fastforks.shared.teed.net.ted import DoubleFusion
 
+from .params import Params
+
 if TYPE_CHECKING:
     from fastforks.edges._runner import Context
 
@@ -40,17 +41,6 @@ SIGMA = 2.0  # fixed: upstream hard-codes guassian_sigma
 TAPS = 17  # fixed: OpenCV's float32 kernel size for SIGMA: round(sigma * 4 * 2 + 1) | 1
 THRESHOLD = 3  # fixed: upstream hard-codes intensity_threshold
 MIN_PIXELS = 12  # fixed: upstream remove_small_objects(min_size=36) on 3 identical channels with connectivity 1
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + `[options]`.
-
-    Attributes:
-        short_side: The short side of the network input (controlnet_aux detect resolution; rounded to a multiple of 64).
-    """
-
-    short_side: int
 
 
 def gaussian_blur(x: torch.Tensor) -> torch.Tensor:
@@ -196,27 +186,6 @@ class Kernels(Portable):
     module = Runner.module
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: MTEED and the line art in `mlx.core` operations and Metal kernels (`mlx_net`)."""
-
-    net: Any  # mlx_net.MlxAnyline
-
-    def __init__(self, ctx: Context) -> None:
-        Runner.__init__(self, ctx)
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        net = TED()
-        net.load_state_dict(ctx.state_dict())
-        self.net = mlx_net.MlxAnyline(net, mlx_wrap.run_dtype(ctx))  # the PyTorch network is not kept
-
-    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        x = to_detect(image, self.ctx.params.short_side).float().permute(0, 2, 3, 1)
-        return {"edges": to_input(to_torch(self.net(to_mx(x.contiguous()))), image)}
-
-    module = Runner.module
-
-
-_Mlx = mlx_wrap.port(_MlxPortable, attrs=())
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _Mlx, "kernels_mlx": _Mlx}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable), "kernels_mlx": mlx_wrap.port(Portable)}

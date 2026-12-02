@@ -28,7 +28,6 @@ kept), captured when a shape comes a second time.
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -40,33 +39,19 @@ from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks._optimize import optimize
 from fastforks.detection._cv2_resize import cv2_linear
-from fastforks.detection._ops import ops
+from fastforks.detection._ops import cuda_nms
 from fastforks.detection._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cspnext import Attention
 from fastforks.shared.cuda_graphs import GraphCache
 
-from .net import STRIDES, Arch, RTMDet, convert, decode, points
+from .net import RTMDet, convert, decode, points
+from .params import MEAN, PAD, STD, STRIDES, Params, fit
 
 if TYPE_CHECKING:
     from fastforks.detection._runner import Context
 
-MEAN = (123.675, 116.28, 103.53)  # fixed: reference data_preprocessor mean (RGB, 0..255)
-STD = (58.395, 57.12, 57.375)  # fixed: reference data_preprocessor std (RGB, 0..255)
-PAD = 114.0  # fixed: reference test pipeline `Pad(pad_val=dict(img=(114, 114, 114)))`
 SPLIT = 10000  # fixed: mmcv `batched_nms` `split_thr`: from this many boxes on, NMS runs in several calls
-
-
-@dataclass(frozen=True)
-class Params(Arch):
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    size: int  # square network input (the image is fitted into it)
-    nms_pre: int  # candidates per level that enter NMS
-    nms_iou: float  # NMS IoU threshold
-    score_threshold: float  # option: minimum class score
-    max_detections: int  # option: detections per image
-    cuda_graphs: bool  # option: kernels replays the network from a CUDA graph
 
 
 def classwise_nms(boxes: torch.Tensor, labels: torch.Tensor, scores: torch.Tensor, iou: float) -> torch.Tensor:
@@ -79,24 +64,18 @@ def classwise_nms(boxes: torch.Tensor, labels: torch.Tensor, scores: torch.Tenso
     """
     shifted = boxes + (labels.to(boxes) * (boxes.max() + 1))[:, None]
     if boxes.shape[0] < SPLIT:
-        return ops().nms(shifted, scores, iou)
+        return cuda_nms(shifted, scores, iou)
     counts = torch.bincount(labels).tolist()
     keep, lo, n = [], 0, 0
     for c in range(len(counts) + 1):
         k = counts[c] if c < len(counts) else SPLIT + 1  # past the last class: flush
         if n and n + k > SPLIT:
             m = ((labels >= lo) & (labels < c)).nonzero()[:, 0]
-            keep.append(m[ops().nms(shifted[m], scores[m], iou)])
+            keep.append(m[cuda_nms(shifted[m], scores[m], iou)])
             lo, n = c, 0
         n += k
     kept = torch.cat(keep).sort().values
     return kept[scores[kept].argsort(descending=True, stable=True)]
-
-
-def fit(h: int, w: int, size: int) -> tuple[int, int]:
-    """The resized `(height, width)` of an `h x w` image (mmcv `rescale_size`; at least one pixel per side)."""
-    s = size / max(h, w)
-    return max(int(h * s + 0.5), 1), max(int(w * s + 0.5), 1)
 
 
 def canvas(image: torch.Tensor, size: int) -> tuple[torch.Tensor, tuple[float, float]]:
@@ -120,20 +99,22 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network with the checkpoint (BatchNorm folded) on the device."""
         super().__init__(ctx)
-        p: Params = ctx.params
-        net = RTMDet(p)
-        net.load_state_dict(convert(ctx.state_dict(key="state_dict", strip="", extra=extra())))
         self.mf = torch.channels_last if ctx.device.type == "cuda" else torch.contiguous_format
-        self.net = net.eval().to(ctx.device, ctx.torch_dtype).to(memory_format=self.mf)
+        self.net = _network(ctx).to(ctx.device, ctx.torch_dtype).to(memory_format=self.mf)
+        self._tables(ctx)
+        if ctx.device.type == "mps":  # MPS reduces over two axes ~30x slower than over one (same result)
+            for m in self.net.modules():
+                if isinstance(m, Attention):
+                    override(m, _attention_mps)
+
+    def _tables(self, ctx: Context) -> None:
+        """Normalisation, the cell grid and the cell range of each level."""
+        p: Params = ctx.params
         self.mean = torch.tensor(MEAN, device=ctx.device).view(1, 3, 1, 1)
         self.std = torch.tensor(STD, device=ctx.device).view(1, 3, 1, 1)
         self.grid = points(p.size, p.size, ctx.device)
         cells = [(p.size // s) ** 2 for s in STRIDES]
         self.levels = [(sum(cells[:i]), sum(cells[: i + 1])) for i in range(len(cells))]  # cell ranges per level
-        if ctx.device.type == "mps":  # MPS reduces over two axes ~30x slower than over one (same result)
-            for m in self.net.modules():
-                if isinstance(m, Attention):
-                    override(m, _attention_mps)
 
     def run(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """The head maps of a normalised float32 input."""
@@ -258,6 +239,13 @@ class Kernels(Portable):
                 cache.release()
 
 
+def _network(ctx: Context) -> RTMDet:
+    """The float32 CPU network with the checkpoint, its batch norms folded."""
+    net = RTMDet(ctx.params)
+    net.load_state_dict(convert(ctx.state_dict(key="state_dict", strip="", extra=extra())))
+    return net.eval()
+
+
 def _attention_mps(self: Attention, x: torch.Tensor) -> torch.Tensor:
     """`Attention.forward` with the spatial mean over one flattened axis (MPS: `mean((2, 3))` is ~30x slower)."""
     return x * F.hardsigmoid(self.fc(x.flatten(2).mean(-1)[..., None, None]))
@@ -277,5 +265,6 @@ def extra() -> dict[tuple[str, str], object]:
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}

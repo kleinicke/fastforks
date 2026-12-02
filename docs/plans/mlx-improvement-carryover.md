@@ -1,0 +1,98 @@
+# MLX improvements and where they carry over
+
+One row per trick found while tuning a hand port. "Applied" is where it is in; "Candidates" is what is still to try
+(a carry-over is worth trying even where the net is already faster than the graph). Measure with an in-process
+interleaved hand/graph bench (min of N), not `mlx_core_ab.py quick`, which drifts by 15 %+.
+
+| # | Improvement | Found on | Gain | Applied | Candidates / status |
+|---|-------------|----------|------|---------|---------------------|
+| 1 | Read weights at use in strip kernels instead of copying them into per-thread register arrays (large arrays spill) | segnext strips | 6-7x kernel, nets 0.78-0.88x | segnext | Checked all other Metal kernels: remaining per-thread arrays are 4-16 floats (blend weights, ransac solvers), too small to spill. Only recheck a kernel if a new one copies a big weight tensor. |
+| 2 | Narrow layer norm through the shared `row_layer_norm` (`ops.auto_layer_norm`: rows <= `ROW_LN_MAX`, C not a multiple of 256, dtype matches) instead of `mx.fast.layer_norm` | segformer | b0 fp16 1.24x -> 0.96x | segformer, 86 hand-port `mlx_net.py` files, libnet `_norm` | davit_tiny fp16 1.13x -> 1.01x, davit_small 0.96x, clipseg 0.99x -> 0.75x, prompt-depth-s ~4 % |
+| 3 | Same fix in `libnet.mlx_cnn._norm` (default path) | davit | see #2 | davit, swin, tinyvit, convnext, efficientformer, all libnet users | efficientformer_l1 0.88x, convnext_tiny 0.94x after |
+| 4 | fp32 islands only where proven needed (channel-attention k^T v in fp32) | davit | correctness | davit | fp16 matmul tried: no speedup (kept fp32) |
+| 5 | Gather by flat per-pixel index (`mx.take` on `[b h w, C]`) instead of `take_along_axis`, which broadcasts an int32 index over every channel (a copy as big as the features, per tap and plane) | cas-gwcnet-gc | volume transient several GB at 994x1482 | cas_gwcnet | Any hand port that warps features with `take_along_axis` over a channel axis (grep). |
+| 6 | Big pair / volume: run stage by stage (`mx.eval` per hypothesis plane, per stage, per strip of a big im2col conv, per slab of a transposed 3-D conv), compile only the 3-D aggregation | cas-gwcnet-gc | fp16 994x1482 peak 6550 -> 3500 MB, 0.92x time vs graph | cas_gwcnet (above 1 M pixels) | Other stereo ports with a lazy whole-forward `mx.compile` and big volumes: igev, raft-stereo, c-fast-foundationstereo, defom, loma. `mlx_graph.EAGER_STRIPS` + `mlx_stereo._by_rows` are the shared hooks. |
+| 7 | Exact halo in `_conv_transpose3d_phases` slabs (1 row for k3 s2 p1, was 2): a slab computed 5 input rows to keep 1 | shared | transposed-conv transient 3.0 -> 1.4 GB | FoundationStereo family, cas_gwcnet | bit-identical |
+| 8 | Run the lw-detr projector in the run dtype (output cast to float32 only after it) instead of fp32 on cast features | lw-detr-large | fp16 800x1344 peak 582 -> 361 MB, 0.83x | lwdetr | Other detectors whose neck/projector is forced to fp32 for no proven reason. |
+| 9 | `mx.eval` the normalised pixels (and each blur axis pass) before the towers start | owlv2 | transient 389 -> 190 MB (b16) | owlv2 | Any net whose big pre-processing graph stays lazy into the backbone. |
+| 10 | Bounded async queue in the encoder (`async_eval(t)`, then `mx.eval(prev)`) and staged radial head (`mx.eval` per up-stage / rcu) | unik3d | fp16 994x1482 transient 1680 -> 488 MB, 0.97x | unik3d | Other big ViT + conv-head nets that queue every block. |
+| 11 | Banded im2col convs: a conv whose im2col matrix exceeds a bound runs in output-row bands (halo, eval per band) | mmseg (pspnet, deeplabv3), dav2 head | pspnet-r101 fp16 916 -> 472 MB; any2full-l 835 -> 443 MB (+3 % time) | mmseg, shared dav2 head (eager use only) | Nets with dense fallback convs at full resolution; not inside `mx.compile`. |
+| 12 | Staged head: `sync` hook in the shared Depth Anything head, `mx.eval` after trunk, each branch and fuse stage, out1, resize | any2full-l | fp16 994x1482 transient 1343 -> 443 MB, ~1.05x | any2full | Depth Anything V2 / Video / BridgeDepth users of the shared head (default `sync` is a no-op, so unchanged); try passing `sync=mx.eval` when not compiled. |
+| 13 | Eval each wide head convolution on its own instead of all queued in one evaluation (im2col transients add up) | raft-stereo | fp32 994x1482 call peak 2982 -> 1958 MB, 0.98x | raft_stereo context heads | Any hand port ending in several wide 3x3 heads under one `mx.eval`. |
+| 14 | Eval a big float32 VGG map per stage and band its full-resolution 3x3 convs (im2col bound 256 MB) | loma (shared dedode) | b128 fp32 768x1024 call peak 2855 -> 1778 MB, 0.89x | dedode `_Vgg` / `_Conv3` (eager only) | DeDoDe, DaD, romav2 users of the shared VGG. |
+
+## Checked, no action (in-process interleaved, hand/graph min)
+
+prompt-depth-s fp16 1.01, loma-b64 fp32 0.86, recover-cx fp16 0.99, c-fast-foundationstereo fp16 ~0.97, rf-detr-m 1.00,
+deit-base fp32 0.98, tiny_vit 0.96, realesrgan-anime 0.84, swin2sr-x2 0.74, swinir-m-x2 0.74, deeplabv3plus fp16 0.91.
+shvit-s4 fp16 1.04: GroupNorm1 in fp32 on tiny maps, noise-level, accepted.
+
+## Still to do
+
+segformer-b0 fp32 transient 1.29x; totalsegmentator-total-3mm peak 1.64x vs MPS; heavier-peak group left (igev-stereo,
+mobile-sam fp32, efficientvit-sam, rtmw-l, raft-stereo, retinaface, loma-b128; any2full-l still 443 vs graph 231 MB); siglip2 (features task); defom, da3.
+
+## Tried and rejected
+
+- igev-stereo fp32 994x1482 (hand 0.90x time, call peak 3845 vs graph 2005 MB): the peak is the compiled GRU iteration
+  (3x3 convs on the 384-channel concat at 1/4 resolution). Stage-by-stage volume eval did not move it; an uncompiled
+  iteration with banded GRU convs gave 2488 MB but 1.38x time. Kept compiled: faster, accepted exception.
+
+## Left as measured exceptions (2026-11-30)
+
+All are within 1.1-1.3x of the graph's peak with the hand port equal or faster in time, or tiny in absolute terms:
+mobile-sam fp32 (348 vs 284 MB; the convolutional stage's 336 MB compiled is the floor), efficientvit-sam fp32
+(0.81x time, peak 2375 MB at 1024^2 after the per-block change), igev-stereo fp32 (above), igev-plusplus fp32
+(4170 vs 3729 MB, 0.89-0.93x), segformer-b0 (small absolute), defom (1.03 fp16 / 1.07 fp32 time at 994x1482: banded uncompiled iteration), c-fast-foundationstereo.
+Fixed or checked since: loma fp32 (row 14), disk-lightglue fp16 (re-measured 0.40x time, peak 826 vs graph 974 MB: the
+survey row was drift), totalsegmentator-total-3mm (256 MB cache: first call 2.9 -> 0.5 s, warm 492 vs MPS 522 ms; its
+route in `apple_mlx.json` is only updated by the next survey).
+
+## Kernels mode
+
+`mode="kernels"` only changes conv-heavy CNN ports (Winograd 3x3, depthwise and pool Metal kernels). Transformer
+hand ports ignore it, so kernels equals portable there and any survey difference is drift (15 %+). Judge kernels
+vs portable only with `km.py`-style interleaved runs; keep kernels only where it wins on a conv-heavy net.
+
+## MLX slower than MPS, hand port at parity with the graph (2026-11-30 audit)
+
+Rows where the survey has MLX portable more than 3 % slower than MPS, checked against the A/B tables:
+realesrgan x2/x4/anime fp16 and fp32 (hand 0.92-1.00x graph; fp16 `kernels` mode ties MPS: x4plus 2047 vs 2066 ms, peak
+2337 vs 2466 MB; fp32 conv is the floor: 5184 vs 3022 ms), realplksr-nomoswebphoto-x4 (already stepwise with Winograd and
+row GEMMs; 0.9x the graph), span-x2 (kernels fp16 63 vs MPS 74 ms). These nets are conv-bound, so the gap to MPS is the
+Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` has no entry) until a survey shows a
+5 % gain. No change made.
+
+## fp16 pass (2026-11-30, in-process interleaved, 994x1482)
+
+- siglip2 big ViTs (weights >= 512 MB): compiled whole forward (`COMPILED_MIN_WEIGHTS`), g16-384 154 -> 151 ms with a lower peak.
+- defom fp16: the per-step sync starts at `SYNC_PIXELS_FP16` (3 M pixels) instead of 600 k: 9.7 -> 7.9 s, peak 4361 -> 3709 MB.
+- fast-foundationstereo / c-fast fp16: `STRIP_MB` 256 -> 64 in the hourglass head and patch strips: peak 2162 -> 1497 MB
+  (graph 1833), 2551 -> 2469 ms (graph 2634). Smaller strips (32) gain nothing more.
+- mvsanywhere fp16: 441 vs graph 470 ms, peak 866 vs 767 MB. The peak is the antialias resize of all views in `_prepare`
+  (a per-view eval or an eval of the encoder's tail did not lower it); accepted: far below its fp32 row (1854 MB).
+- cas-gwcnet-gc-sceneflow fp16: 2882 vs graph 3278 ms (0.88x), peak 3424 vs 2651 MB, below the MPS row's 8420 MB; MPS is 2731 ms,
+  so the route stays on MPS until a survey shows a gain.
+- Re-measured fp16 hand vs graph (in-process, interleaved, hand first): dfine-l 48 vs 55 ms (peak 249 vs 274 MB), rf-detr-l 45.6 vs 45.1
+  (177 vs 190), rtdetrv2-l 55 vs 64 (270 vs 259), rtmo-l 55 vs 67 (401 vs 414), gmflow-scale2-sintel equal (3290 ms, 1998 MB),
+  romav2 equal (3400 ms, 2675 MB), aliked-flexglue 729 vs 1090 ms (815 vs 1038), omni-dc 1950 vs 3250-3340 (2957 vs 3657),
+  cotracker3-online 1221 vs 1459 (340 vs 492), resplat-small 1608 vs 2095 (996 vs 1079). All at or ahead of the graph; no change.
+- Kernels vs portable (fp16, interleaved): mvsplat-re10k equal (501 ms), teed equal, segformer-b5 equal (243 ms),
+  foundationstereo-vit-s equal (15.03 s): the survey gaps were drift. hrnet-w48-fcn kernels 165 vs portable 195 ms but
+  peak 519 vs 301 MB; portable stays the default, kernels is a speed option.
+- rf-detr-keypoint-preview fp16 1080x1920: hand 61.8 ms / 260 MB vs graph 64.8 ms / 229 MB (faster, slightly heavier).
+- nnU-Net family fp16 at 200x200, hand vs graph: nninteractive 1.86 s / 2452 MB vs 3.54 s / 4300 MB; nnfoundation-cnn
+  2.16 s / 2252 MB vs 3.2-3.5 s / 5017 MB; totalsegmentator-total-3mm 500 ms / 2058 MB vs 800 ms / 3783 MB.
+  All ahead of the graph in time and peak. Nothing left to re-check in the fp16 pass.
+- Targeted re-survey (2026-12-01, MLX device, 9 refs: the fp16-pass changes; a full re-survey was skipped as too long): routes
+  regenerated with `tools/gen_auto_mode.py`. fast-foundationstereo now auto-routes to MLX fp16; siglip2-g16-256 and
+  siglip2-so400m14-224 lose their MLX route (MPS is not beaten by 5 % with the cold first call). Stale MLX cache pruned
+  (146 files, 36.9 GB). CUDA box: reachable (RTX 5060 Ti) but at 99 % disk and nothing CUDA-side changed (MLX-only files), so no run.
+- First-call cost (2026-12-01, deim-s-coco 800x1344): the hand port's first call is ~0.1 s when Metal's OS shader cache is
+  warm (any input shape, any process), 1-9 s when it is not (cProfile: ~0 s Python tracing, all inside the compiled call).
+  The graph translation (`FASTFORKS_MLX_GRAPH=1`) is 3.1-3.5 s even warm. The survey's `first_call_s` therefore measures
+  the machine's shader-cache state: re-running 24 unrouted refs twice (warm cache expected) still recorded 6-9 s for deim-s
+  (the cache is evicted between models), so only siglip2-so400m14-224 gained a route. The cold rule in `gen_auto_mode.py`
+  (`COLD_MPS_COLD`, `COLD_MPS_WARM`) blocks ~20 refs where MLX is 10-70 % faster warm (deim-*, parseq, lingbot-depth, resplat-small,
+  mm-grounding-dino, omni-dc, gfpgan, rmbg, pidinet, prompt-depth-s...). Open: why the cache is evicted, and whether to relax the rule.
+  Also: `import torch` still happens at load for families whose `model.py` imports it at top level (dfine): ~0.5 s of the load.

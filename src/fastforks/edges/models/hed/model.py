@@ -10,7 +10,6 @@ resized to the detect size (bilinear, OpenCV's `INTER_LINEAR`), averaged, sigmoi
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -21,22 +20,10 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels import prepare_generic
 
 from .net import ControlNetHED_Apache2
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.edges._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + `[options]`.
-
-    Attributes:
-        short_side: The short side of the network input (controlnet_aux detect resolution; rounded to a multiple of 64).
-        safe: Quantize the map to 3 levels as controlnet_aux's `safe=True` (`safe_step`).
-    """
-
-    short_side: int
-    safe: bool
 
 
 class Portable(Runner):
@@ -86,8 +73,14 @@ class Kernels(Portable):
         prepare_generic(self.net, ctx.device)
 
 
+def _skeleton() -> ControlNetHED_Apache2:
+    """The network without its checkpoint."""
+    return ControlNetHED_Apache2()
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable, half_wino_f32=True),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaces
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, half_wino_f32=True)}

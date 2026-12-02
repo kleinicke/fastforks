@@ -8,7 +8,6 @@ for float32). The network is upstream's; on CUDA it runs channels-last.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 import torch
@@ -22,6 +21,7 @@ from fastforks.restoration._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 
 from .net import SRVGGNetCompact
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -29,13 +29,16 @@ if TYPE_CHECKING:
     from fastforks.restoration._runner import Context
 
 
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params`."""
+def _skeleton(p: Params) -> SRVGGNetCompact:
+    """The network of `p` without weights."""
+    return SRVGGNetCompact(3, 3, num_feat=p.num_feat, num_conv=p.num_conv, upscale=p.scale, act_type="prelu")
 
-    scale: int  # pixel-shuffle factor of the last conv
-    num_feat: int  # feature channels
-    num_conv: int  # 3 x 3 convs between the first and the last
+
+def _network(ctx: Context) -> SRVGGNetCompact:
+    """The upstream network with the checkpoint (float32, CPU)."""
+    net = _skeleton(ctx.params)
+    load_strict(net, ctx.state_dict(key="params"), f"{ctx.variant.ref} checkpoint")
+    return net.eval()
 
 
 class Portable(Runner):
@@ -47,9 +50,7 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
         super().__init__(ctx)
-        p = ctx.params
-        self.net = SRVGGNetCompact(3, 3, num_feat=p.num_feat, num_conv=p.num_conv, upscale=p.scale, act_type="prelu")
-        load_strict(self.net, ctx.state_dict(key="params"), f"{ctx.variant.ref} checkpoint")
+        self.net = _network(ctx)
         self.fmt = torch.channels_last if torch.device(ctx.device).type == "cuda" else torch.contiguous_format
         self.net.eval().to(ctx.device, getattr(torch, ctx.dtype)).to(memory_format=self.fmt)
 
@@ -104,6 +105,9 @@ class Kernels(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph ports the hand-written network replaced
+GRAPH_RUNNERS = {
     "portable_mlx": mlx_wrap.port(Portable),
     "kernels_mlx": mlx_wrap.port(Portable, cache_mb=512),
 }

@@ -24,8 +24,11 @@ import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc, grid_sample
+from fastforks.shared import mlx_port
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from .net.aliked import ALIKED
 
 __all__ = ["MlxAliked"]
@@ -45,8 +48,20 @@ def _selu(x: mx.array) -> mx.array:
     return _SELU_SCALE * mx.where(x > 0, x, _SELU_ALPHA * mx.expm1(mx.minimum(x, 0)))
 
 
+class _Shape:
+    """A stand-in with a shape, for `mlx_port.tensor`'s replay check of an array converted to another layout."""
+
+    def __init__(self, *shape: int) -> None:
+        self.shape = shape
+
+
+def _arr(shape: tuple[int, ...], make: Callable[[], Any]) -> mx.array:
+    """The float32 array `make()` (numpy, only called on a conversion-cache miss) read through the cache."""
+    return mlx_port.tensor(_Shape(*shape), mx.float32, lambda: mx.array(np.ascontiguousarray(make(), dtype=_F)))
+
+
 def _folded(conv: Any, norm: Any) -> tuple[np.ndarray, np.ndarray | None]:  # noqa: ANN401 - torch modules of the net
-    """A convolution's weight `[O, I, kh, kw]` and bias with its `BatchNorm2d` (or None) folded in."""
+    """A convolution's weight `[O, I, kh, kw]` and bias with its `BatchNorm2d` (or None) folded in (a miss only)."""
     w = conv.weight.detach().float().numpy()
     b = None if conv.bias is None else conv.bias.detach().float().numpy()
     if norm is not None:
@@ -59,9 +74,12 @@ def _folded(conv: Any, norm: Any) -> tuple[np.ndarray, np.ndarray | None]:  # no
     return w, b
 
 
-def _conv(conv: Any, norm: Any = None) -> _Conv:  # noqa: ANN401 - torch modules of the vendored net
-    w, b = _folded(conv, norm)
-    return mx.array(w.transpose(0, 2, 3, 1)), None if b is None else mx.array(b), int(conv.padding[0])
+def _conv(conv: Any, norm: Any = None) -> _Conv:  # noqa: ANN401 - torch modules (or their skeleton) of the net
+    o, i, kh, kw = (int(n) for n in conv.weight.shape)
+    w = _arr((o, kh, kw, i), lambda: _folded(conv, norm)[0].transpose(0, 2, 3, 1))
+    has_bias = conv.bias is not None or norm is not None
+    b = _arr((o,), lambda: _folded(conv, norm)[1]) if has_bias else None
+    return w, b, int(conv.padding[0])
 
 
 def _run(x: mx.array, conv: _Conv) -> mx.array:
@@ -78,12 +96,13 @@ class _Deform:
             msg = "MlxAliked: the masked deformable convolution is not ported"
             raise NotImplementedError(msg)
         self.offset = _conv(conv.offset_conv)
-        w, b = _folded(conv.regular_conv, norm)
-        o, c, kh, kw = w.shape
+        regular = conv.regular_conv
+        o, c, kh, kw = (int(n) for n in regular.weight.shape)
         self.kernel = (kh, kw)
-        self.padding = int(conv.regular_conv.padding[0])
-        self.weight = mx.array(w.transpose(2, 3, 1, 0).reshape(kh * kw * c, o))  # [(tap, channel), O]
-        self.bias = None if b is None else mx.array(b)
+        self.padding = int(regular.padding[0])
+        self.weight = _arr((kh * kw * c, o), lambda: _folded(regular, norm)[0].transpose(2, 3, 1, 0).reshape(-1, o))
+        has_bias = regular.bias is not None or norm is not None
+        self.bias = _arr((o,), lambda: _folded(regular, norm)[1]) if has_bias else None  # [(tap, channel), O]
 
     def __call__(self, x: mx.array) -> mx.array:
         """`[1, H, W, C]` -> `[1, H, W, O]`: `fastforks.shared.deform_conv`'s sampling grid, per tap."""
@@ -159,22 +178,31 @@ class MlxAliked:
         self.level_convs = [_conv(c) for c in (net.conv1, net.conv2, net.conv3, net.conv4)]
         score_head: Any = net.score_head
         first, rest = score_head[0], [m for m in score_head[1:] if hasattr(m, "weight")]
-        w = first.weight.detach().float().numpy()[:, :, 0, 0]  # [8, 128]: one slice per level
+        n_out, n_in = (int(n) for n in first.weight.shape[:2])  # [8, 128]: one slice per level
         widths = [int(c[0].shape[0]) for c in self.level_convs]
-        self.score_first = [mx.array(s.T.copy()) for s in np.split(w, np.cumsum(widths)[:-1], axis=1)]
+        self.score_first = [
+            _arr((width, n_out), lambda lo=lo, width=width: self._first(first)[:, lo : lo + width].T)
+            for lo, width in zip(np.cumsum([0, *widths[:-1]]).tolist(), widths, strict=True)
+        ]
+        assert sum(widths) == n_in  # noqa: S101
         self.score_rest = [_conv(m) for m in rest]
         # SDDH
         self.n_pos, self.patch = int(head.n_pos), int(head.kernel_size)
         o0, o2 = head.offset_conv[0], head.offset_conv[2]
-        w0 = o0.weight.detach().float().numpy()  # [2 * n_pos, C, ps, ps]
-        self.offset0 = (mx.array(w0.transpose(2, 3, 1, 0).reshape(-1, len(w0))), mx.array(o0.bias.detach().numpy()))
-        self.offset1 = (
-            mx.array(o2.weight.detach().float().numpy()[:, :, 0, 0].T.copy()),
-            mx.array(o2.bias.detach().numpy()),
+        n0, c0, ph, pw = (int(n) for n in o0.weight.shape)  # [2 * n_pos, C, ps, ps]
+        self.offset0 = (
+            _arr((ph * pw * c0, n0), lambda: o0.weight.detach().float().numpy().transpose(2, 3, 1, 0).reshape(-1, n0)),
+            _arr((n0,), lambda: o0.bias.detach().float().numpy()),
         )
-        self.sf = mx.array(head.sf_conv.weight.detach().float().numpy()[:, :, 0, 0].T.copy())
-        agg = head.agg_weights.detach().float().numpy()  # [n_pos, C, D]
-        self.agg = mx.array(agg.reshape(-1, agg.shape[-1]))
+        n2, c2 = (int(n) for n in o2.weight.shape[:2])
+        self.offset1 = (
+            _arr((c2, n2), lambda: o2.weight.detach().float().numpy()[:, :, 0, 0].T),
+            _arr((n2,), lambda: o2.bias.detach().float().numpy()),
+        )
+        so, si = (int(n) for n in head.sf_conv.weight.shape[:2])
+        self.sf = _arr((si, so), lambda: head.sf_conv.weight.detach().float().numpy()[:, :, 0, 0].T)
+        n_pos, c_agg, d = (int(n) for n in head.agg_weights.shape)  # [n_pos, C, D]
+        self.agg = _arr((n_pos * c_agg, d), lambda: head.agg_weights.detach().float().numpy().reshape(-1, d))
         self._compiled = mx.compile(self._maps)
 
     # ------------------------------------------------------------------ dense maps
@@ -208,6 +236,11 @@ class MlxAliked:
             s = _run(_selu(s), conv)
         score = mx.sigmoid(s)[0, top : top + h, left : left + w, 0]
         return levels[0][0], levels[1][0], levels[2][0], levels[3][0], score, _nms(score, self.radius)
+
+    @staticmethod
+    def _first(first: Any) -> np.ndarray:  # noqa: ANN401 - a torch conv (a miss only)
+        """The score head's first 1 x 1 convolution as `[8, 128]`."""
+        return first.weight.detach().float().numpy()[:, :, 0, 0]
 
     @staticmethod
     def _pad(h: int, w: int) -> tuple[int, int]:

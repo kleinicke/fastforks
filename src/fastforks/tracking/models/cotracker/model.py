@@ -25,11 +25,15 @@ Same network maths as upstream, different evaluation order (all runners, also fl
 - float16 (CUDA): the feature CNN (channels-last; InstanceNorm as one `var_mean` + `addcmul`), the feature pyramid,
   the correlation and its MLP and the update transformer run in float16; feature normalisation and pooling, positions,
   visibility and confidence in float32.
+
+MLX (`mlx_net`): a hand-written network, not a translated graph (the old wiring stays as `GRAPH_RUNNERS`, selected by
+`FASTFORKS_MLX_GRAPH=1`). The feature CNN runs one frame at a time with the instance norm as a layer norm over the
+spatial axis; the correlation MLP's second layer is composed with the transformer's input projection; the track state
+(positions, visibility and confidence logits) and the projected time embedding stay float32 in every dtype.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 import torch
@@ -48,6 +52,7 @@ from .net.blocks import Attention
 from .net.cotracker3_offline import CoTrackerThreeOffline
 from .net.cotracker3_online import CoTrackerThreeBase, CoTrackerThreeOnline, posenc
 from .net.model_utils import get_points_on_a_grid
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -65,12 +70,9 @@ FRAME_CHUNK = 16  # fixed: memory chunking of the feature CNN, not an architectu
 GELU, GELU_TANH = 5, 6  # fixed: fused-epilogue activation codes (fastforks._optimize.conv_ops)
 
 
-@dataclass(frozen=True)
-class Params:
-    """Variant `params`."""
-
-    online: bool  # sliding windows (CoTrackerThreeOnline) or the whole video (CoTrackerThreeOffline)
-    window_len: int  # upstream window_len: the time embedding's length (offline: interpolated to the video)
+def load_weights(ctx: Context) -> dict[str, torch.Tensor]:
+    """The variant's checkpoint tensors."""
+    return ctx.state_dict(strip="")
 
 
 def build(ctx: Context) -> CoTrackerThreeBase:
@@ -78,7 +80,7 @@ def build(ctx: Context) -> CoTrackerThreeBase:
     p = cast("Params", ctx.params)
     cls = CoTrackerThreeOnline if p.online else CoTrackerThreeOffline
     net = cls(stride=4, corr_radius=3, window_len=p.window_len)
-    sd = ctx.state_dict(strip="")
+    sd = load_weights(ctx)
     check_fits(net.state_dict(), sd, f"{ctx.variant.ref} checkpoint")
     net.load_state_dict(sd)
     return net
@@ -612,11 +614,16 @@ _MlxOnline = mlx_wrap.port(
 _MlxOffline = mlx_port(_OfflineChunks, cache_mb=1536)
 
 
-class MlxRunner(Portable):
-    """Apple MLX: the whole pass of cotracker3-offline as one graph; cotracker3-online with its window loop eager."""
+class _MlxGraph(Portable):
+    """The graph port: cotracker3-offline as one graph; cotracker3-online with its window loop eager."""
 
-    def __new__(cls, ctx: Context) -> Runner:  # noqa: D102
+    def __new__(cls, ctx: Context) -> Runner:
         return cast("Runner", (_MlxOnline if cast("Params", ctx.params).online else _MlxOffline)(ctx))
 
 
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": MlxRunner}
+RUNNERS = {
+    "portable": Portable,
+    "kernels": Kernels,
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced.
+GRAPH_RUNNERS = {"portable_mlx": _MlxGraph}

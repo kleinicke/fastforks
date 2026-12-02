@@ -30,6 +30,7 @@ from torch import nn
 
 from fastforks._core.half import fp16_accumulate as _fp16_accumulate  # re-exported for the ViT families
 from fastforks._core.patch import override
+from fastforks._core.upload import retain_for_cuda_graph
 from fastforks.kernels.dpt_fused import DEEP_K, DptFused
 from fastforks.kernels.fastbb import Flash64
 from fastforks.shared.host_blocks import StreamedModuleList
@@ -74,6 +75,7 @@ class FastViT:
         swiglu: bool = False,
         cache_pos: bool = True,
         fused: DptFused | None = None,
+        weight_device: torch.device | None = None,
     ) -> None:
         """Check the structure, keep the fp32 position table, convert the ViT to fp16 in place.
 
@@ -82,6 +84,7 @@ class FastViT:
         table is interpolated in fp32 on each call, as upstream on an fp16 model).
         `fused`: run the block GEMMs of large calls (`FUSED_ROWS`) with the `dpt_fused` epilogues (bias, GELU,
         LayerScale in fp32 + residual, in place): fewer launches, no FFN-output temporaries.
+        `weight_device`: convert and transfer each tensor in one operation for a resident model.
         """
         if vit.embed_dim % vit.num_heads or vit.embed_dim // vit.num_heads != HEAD_DIM:
             msg = f"fast ViT needs head_dim {HEAD_DIM}, got {vit.embed_dim}/{vit.num_heads}"
@@ -101,7 +104,7 @@ class FastViT:
         self.blocks: list[Any] = blocks
         self.cache_pos = cache_pos  # upstream interpolates the fp32 table (unused without the cache)
         self.pos_fp32 = vit.pos_embed.detach().float().clone() if cache_pos else torch.empty(0)
-        self.vit = vit.half().eval()
+        self.vit = (vit.half() if weight_device is None else vit.to(device=weight_device, dtype=torch.float16)).eval()
         self.attn, self.out_dtype = Flash64(attn), out_dtype  # ValueError on an unknown variant
         self._pos: dict[tuple[int, int], torch.Tensor] = {}
         self.fused = fused
@@ -129,6 +132,7 @@ class FastViT:
             if len(self._pos) >= POS_SIZES:
                 del self._pos[next(iter(self._pos))]
             pe = self._pos[h0, w0] = self.interpolate_pos(h0, w0).half()
+        retain_for_cuda_graph(pe)
         return pe
 
     def interpolate_pos(self, h0: int, w0: int) -> torch.Tensor:
@@ -186,6 +190,9 @@ class FastViT:
         """Context of the GEMMs: fp16 accumulation (subclasses without the kernels / flag return a null context)."""
         return _fp16_accumulate()
 
+    def _project_qkv(self, projection: nn.Linear, x: torch.Tensor) -> torch.Tensor:
+        return F.linear(x, projection.weight, projection.bias)
+
     def block(self, blk: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - duck-typed DINOv2 block
         """One pre-norm block (eval, no drop path)."""
         a, m = blk.attn, blk.mlp
@@ -193,7 +200,7 @@ class FastViT:
         h = a.num_heads
         if self.fused is not None and b * n >= FUSED_ROWS:
             return self._fused(self.fused, blk, x)
-        qkv = F.linear(blk.norm1(x), a.qkv.weight, a.qkv.bias).view(b, n, 3, h, c // h)
+        qkv = self._project_qkv(a.qkv, blk.norm1(x)).view(b, n, 3, h, c // h)
         o = F.linear(self.attend(qkv, (c // h) ** -0.5), a.proj.weight, a.proj.bias)
         g1 = getattr(blk.ls1, "gamma", None)
         x = torch.addcmul(x, o, g1) if g1 is not None else x + o

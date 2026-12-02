@@ -9,20 +9,25 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
-import torch
 
 from fastforks._core.image import _FILE, decode_image
+from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
+    import torch
+
     from fastforks._core.image import ImageLike
+else:
+    torch = lazy("torch")
 
 
 def nbytes(value: object) -> int:
-    """Bytes of the tensors in `value` (a tensor, or lists / tuples / dict values of them)."""
-    if isinstance(value, torch.Tensor):
-        return value.nbytes
+    """Bytes of the arrays in `value` (a torch / NumPy / MLX array, or lists / tuples / dict values of them)."""
+    size = getattr(value, "nbytes", None)  # torch, NumPy and MLX arrays: no torch import for the others
+    if isinstance(size, int):
+        return size
     if isinstance(value, dict):
         value = list(value.values())
     return sum(nbytes(v) for v in value) if isinstance(value, (list, tuple)) else 0

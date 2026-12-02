@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import math
-from dataclasses import dataclass
+import sys
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -29,7 +29,7 @@ from fastforks._core.patch import base_type, override
 from fastforks._core.sampling import grid_sample
 from fastforks._core.tracing import exporting_for_mlx, in_onnx_export
 from fastforks.interpolation._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc
+from fastforks.kernels import cudnn_hacc, ema_warp, gimm_splat
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
@@ -38,6 +38,7 @@ from .net.modules.fi_components import ResBlock
 from .net.modules.fi_utils import normalize_flow, resize, unnormalize_flow, warp
 from .net.modules.layers import Sine
 from .net.modules.softsplat import softsplat
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -64,15 +65,8 @@ HYPO_PIXELS = 1 << 19  # the hyponet MLP runs over pixel chunks of this size (it
 # fixed: kernels inputs up to this many pixels (batch x H x W) replay a CUDA graph. They are launch-bound (Windows
 # 480 x 854 308 -> 271 ms); 720 x 1280 gains under 2 % while its capture holds about three eager peaks reserved
 GRAPH_PIXELS = 1 << 19
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    iters: int  # RAFT iterations (upstream `raft_iter`)
-    ds_factor: float  # scale of the flow estimation (upstream `--ds-factor`)
-    cuda_graphs: bool  # kernels: replay the whole call from a CUDA graph for small inputs (`GRAPH_PIXELS`)
+CACHE_MB = 512  # fixed: MLX buffer cache asked for (`request_cache`); warm 544 x 960 fp16 x1.12 / x1.06 at 128 / 256
+_MAX_SPLAT_PIXELS = 1 << 24  # fixed: exact range of the original FP32 flattened pixel indices
 
 
 def _config() -> SimpleNamespace:
@@ -325,8 +319,15 @@ def _hyponet_addmm(
     return torch.cat(outs, 0).view(b, -1, outs[0].shape[-1])
 
 
-def _predict_flow(  # noqa: PLR0913 - the network, flow and coordinate inputs, and portable fusion policy
-    net: GIMMVFI_R, f: torch.Tensor, coord: torch.Tensor, t: torch.Tensor, flows: torch.Tensor, *, portable: bool
+def _predict_flow(  # noqa: PLR0913 - the network, flow and coordinate inputs, and splat policy
+    net: GIMMVFI_R,
+    f: torch.Tensor,
+    coord: torch.Tensor,
+    t: torch.Tensor,
+    flows: torch.Tensor,
+    *,
+    portable: bool,
+    reuse_splat_buffer: bool,
 ) -> torch.Tensor:
     """Upstream `predict_flow(f, [(coord, None)], [t], flows)[0]` without the coordinate assert: `[B, 2, 1, H, W]`.
 
@@ -338,11 +339,23 @@ def _predict_flow(  # noqa: PLR0913 - the network, flow and coordinate inputs, a
     mode = net.fwarp_type + "-zeroeps"
     lat0, lat1 = net.cnn_encoder(f[:, :, 0]), net.cnn_encoder(f[:, :, 1])
     tt = t.reshape(-1, 1, 1, 1)
-    s0 = softsplat(tenIn=lat0, tenFlow=flow01 * tt, tenMetric=weights1, strMode=mode)
-    s1 = softsplat(tenIn=lat1, tenFlow=flow10 * (1 - tt), tenMetric=weights2, strMode=mode)
-    del weights1, weights2
-    lat = torch.cat([s0, s1], dim=1)
-    del s0, s1
+    paired_splat = (
+        not portable
+        and lat0.is_cuda
+        and mode == "linear-zeroeps"
+        and tt.dtype == torch.float32
+        and lat0.shape[-2] * lat0.shape[-1] <= _MAX_SPLAT_PIXELS
+        and not (torch.is_grad_enabled() or torch.are_deterministic_algorithms_enabled())
+    )
+    if paired_splat:
+        lat = gimm_splat.pair((lat0, lat1), (flow01, flow10), (weights1, weights2), tt)
+        del weights1, weights2
+    else:
+        s0 = softsplat(tenIn=lat0, tenFlow=flow01 * tt, tenMetric=weights1, strMode=mode)
+        s1 = softsplat(tenIn=lat1, tenFlow=flow10 * (1 - tt), tenMetric=weights2, strMode=mode)
+        del weights1, weights2
+        lat = torch.cat([s0, s1], dim=1)
+        del s0, s1
     release(lat)
     dt = _compute_dtype(lat)
     res = torch.cat([lat0.to(dt), lat1.to(dt), lat.to(dt)], dim=1)
@@ -359,7 +372,8 @@ def _predict_flow(  # noqa: PLR0913 - the network, flow and coordinate inputs, a
     else:
         res = net.res_conv(res)
         del lat0, lat1
-    lat = lat + res
+    # Paired splatting owns its FP32 buffer, and res_conv already consumed the concatenated input.
+    lat = lat.add_(res) if paired_splat and reuse_splat_buffer else lat + res
     del res
     return _hyponet(net.hyponet, coord[:, 0], lat, bias_epilogue=not portable).unsqueeze(1).permute(0, 4, 1, 2, 3)
 
@@ -375,7 +389,14 @@ def _coords(b: int, h: int, w: int, t: torch.Tensor) -> torch.Tensor:
 
 
 def _interpolate(  # noqa: PLR0913 - the network, the pair, the time, the params and the lookup
-    net: GIMMVFI_R, image1: torch.Tensor, image2: torch.Tensor, t: torch.Tensor, p: Params, *, make: Callable
+    net: GIMMVFI_R,
+    image1: torch.Tensor,
+    image2: torch.Tensor,
+    t: torch.Tensor,
+    p: Params,
+    *,
+    make: Callable,
+    reuse_splat_buffer: bool = False,
 ) -> torch.Tensor:
     """`GIMMVFI_R.forward(xs, [coords at t], [t], ds_factor)["imgt_pred"][0]`; `t` is `[B]` in (0, 1)."""
     full = None
@@ -402,7 +423,9 @@ def _interpolate(  # noqa: PLR0913 - the network, the pair, the time, the params
     release(flows)  # MPS: the full-resolution decoder needs the room the encoders' cache holds
     if full is not None:
         h, w = int(full.shape[-2] * p.ds_factor), int(full.shape[-1] * p.ds_factor)  # upstream's upsample_ratio
-    flow_t = _predict_flow(net, normal, _coords(b, h, w, t), t, flows, portable=make is _VolumeCorr)
+    flow_t = _predict_flow(
+        net, normal, _coords(b, h, w, t), t, flows, portable=make is _VolumeCorr, reuse_splat_buffer=reuse_splat_buffer
+    )
     flow_t = unnormalize_flow(flow_t, scalers).squeeze(2)
     return net.frame_synthesize(xs, flow_t, features0, features1, corr_fn, t.reshape(-1, 1, 1, 1), full_img=full)[0]
 
@@ -451,6 +474,7 @@ def _decoder(  # noqa: PLR0913, PLR0917 - upstream's signature
     img1: torch.Tensor,
     *,
     band_pixels: int = BAND_PIXELS,
+    fused_warp: bool = False,
 ) -> tuple[torch.Tensor, ...]:
     """Upstream `NewMultiFlowDecoder.forward` with its full-size input assembled part by part in the conv dtype.
 
@@ -478,7 +502,14 @@ def _decoder(  # noqa: PLR0913, PLR0917 - upstream's signature
     put(ft_)
     del ft_
     for f, flow in ((f0, flow0), (f1, flow1)):
-        put(warp(m.upsample(f), flow))
+        if fused_warp:
+            features = m.upsample(f)
+            channels = features.shape[1]
+            ema_warp.write_rows(features, flow.float(), buf[:, c : c + channels])
+            c += channels
+            del features
+        else:
+            put(warp(m.upsample(f), flow))
     del f0, f1
     for part in (flow0, flow1, mask, img0, img1):
         put(part)
@@ -495,14 +526,20 @@ def _decoder(  # noqa: PLR0913, PLR0917 - upstream's signature
 
 def _kernels_decoder(m: NewMultiFlowDecoder, *args: torch.Tensor, **kwargs: torch.Tensor) -> tuple[torch.Tensor, ...]:
     """`_decoder` in kernels' smaller row bands (`KERNELS_BAND_PIXELS`)."""
-    return _decoder(m, *args, **kwargs, band_pixels=KERNELS_BAND_PIXELS)
+    return _decoder(m, *args, **kwargs, band_pixels=KERNELS_BAND_PIXELS, fused_warp=True)
 
 
-def _net(ctx: Context) -> GIMMVFI_R:
+def _loaded(ctx: Context) -> GIMMVFI_R:
+    """The checkpoint's network on the CPU in float32, eval mode, without the overrides (`mlx_net.prepare`'s input)."""
     net = GIMMVFI_R(_config())
     sd = ctx.state_dict(key="state_dict")
     check_fits(net.state_dict(), sd, f"{ctx.variant.ref} checkpoint")
     net.load_state_dict(sd)
+    return net.eval()
+
+
+def _net(ctx: Context) -> GIMMVFI_R:
+    net = _loaded(ctx)
     override(net.amt_final_decoder, _decoder)
     override(net.flow_estimator.update_block, _update)
     for m in net.amt_final_decoder.convblock:
@@ -522,6 +559,7 @@ class Portable(Runner):
         super().__init__(ctx)
         self.net = _net(ctx)
         self.make: Callable = _VolumeCorr
+        self._reuse_splat_buffer = False
         self.graphs: SmallShapeGraphs | None = None  # kernels only: portable stays the eager reference network
 
     def _forward(self, image1: torch.Tensor, image2: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
@@ -529,7 +567,15 @@ class Portable(Runner):
         with (
             torch.autocast(image1.device.type, torch.float16) if fp16 else contextlib.nullcontext()
         ):  # not `enabled=False`: export wraps it
-            return _interpolate(self.net, image1, image2, t, self.ctx.params, make=self.make).float()
+            return _interpolate(
+                self.net,
+                image1,
+                image2,
+                t,
+                self.ctx.params,
+                make=self.make,
+                reuse_splat_buffer=self._reuse_splat_buffer and _graph_size(image1) <= GRAPH_PIXELS,
+            ).float()
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> dict[str, torch.Tensor]:
         """The frame at `timestep` of a padded batch (the time is a graph input: one graph for every time)."""
@@ -605,6 +651,8 @@ class Kernels(Portable):
         k = raft_flow.load(ctx.device)
         self.make = lambda f1, f2: _kernel_corr(k, f1, f2)
         cudnn_hacc.load(ctx.device)
+        ema_warp.load(ctx.device)
+        gimm_splat.load(ctx.device)
         for m in self.net.amt_final_decoder.modules():
             if isinstance(m, torch.nn.Conv2d) and base_type(m) is torch.nn.Conv2d:
                 m.w16 = m.weight.detach().half().contiguous(memory_format=torch.channels_last)
@@ -620,13 +668,28 @@ class Kernels(Portable):
             self._forward,
             pixels=GRAPH_PIXELS,
             graphs=1,
+            size=_graph_size,
             enabled=ctx.params.cuda_graphs,
             capture_after=cudnn_hacc.capture_after(),
         )
+        # Reuse the owned result on the small shapes that save async graph memory. Large eager shapes run faster
+        # with the separate residual buffer.
+        self._reuse_splat_buffer = (
+            sys.platform == "linux"
+            and ctx.params.cuda_graphs
+            and torch.cuda.get_allocator_backend() == "cudaMallocAsync"
+        )
 
 
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_forward",)),
-}
+def _graph_size(image: torch.Tensor, *_: torch.Tensor) -> int:
+    # A previously captured nondeterministic splat must not replay after the PyTorch flag changes.
+    if torch.are_deterministic_algorithms_enabled():
+        return GRAPH_PIXELS + 1
+    return image.shape[0] * image.shape[-2] * image.shape[-1]
+
+
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_forward",))}
+"""The graph translation of `Portable` (`FASTFORKS_MLX_GRAPH=1`, `tools/mlx_core_ab.py`)."""
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels}

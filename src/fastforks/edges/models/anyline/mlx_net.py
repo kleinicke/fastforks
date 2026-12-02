@@ -12,6 +12,7 @@ the median 14, the label propagation of `remove_small` 41). Here:
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -24,6 +25,8 @@ if TYPE_CHECKING:
 
     from fastforks.shared.teed import TED
 
+LAYOUT = "teed-v1"  # MTEED is TEED's network: the same arrays, the same cache file
+SOURCES = (Path(__file__), Path(teed.__file__))
 SIGMA, TAPS, THRESHOLD, MIN_PIXELS = 2.0, 17, 3, 12  # as `model` (which imports torch-only helpers this must not)
 
 
@@ -137,12 +140,17 @@ def _divisor(intensity: mx.array) -> mx.array:
     return mx.array(np.asarray(out, dtype=np.float32))
 
 
+def network(net: TED, dtype: str) -> teed.MlxTED:
+    """The MLX network of a TED (float32, or the meta skeleton) in `dtype`."""
+    return teed.MlxTED(net, getattr(mx, dtype))
+
+
 class MlxAnyline:
     """`model.anyline(net(x), x)` on MLX: NHWC `[B, h, w, 3]` float32 levels 0..255 -> the map `[B, h, w]` float32."""
 
-    def __init__(self, net: TED, dtype: str) -> None:
-        """Convert the weights of the float32 `net` to `dtype` (the name)."""
-        self.net = teed.MlxTED(net, getattr(mx, dtype))
+    def __init__(self, net: teed.MlxTED) -> None:
+        """Wrap the MLX network `net` (see `network`)."""
+        self.net = net
         self._first = mx.compile(self._maps)
         self._blend = mx.compile(lambda v, med, base: _per_pixel(_BLEND, [v, med, base], v.shape))
 

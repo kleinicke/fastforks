@@ -20,7 +20,6 @@ activations are channels-last and the conv / linear weights of the fp16 regions 
 from __future__ import annotations
 
 import itertools
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 from unittest import mock
 
@@ -38,20 +37,10 @@ from fastforks.shared.depth_anything_v2 import sdpa_attention, use_fast_vit, vit
 from fastforks.shared.depth_anything_v2.net.dinov2 import DinoVisionTransformer
 
 from .net.roma import ConvRefiner, RoMa, TransformerDecoder, imagenet
+from .params import FINE_MULTIPLE, PATCH, Params
 
 if TYPE_CHECKING:
     from fastforks.matching._runner import Context
-
-PATCH = 14  # fixed: DINOv2's patch size (the coarse size)
-FINE_MULTIPLE = 8  # fixed: the refiners' largest stride in the upsampling pass
-
-
-@dataclass(frozen=True)
-class Params:
-    """Load options."""
-
-    coarse_size: int  # side of the square of the coarse pass (upstream coarse_res); a multiple of 14
-    fine_size: int  # side of the square of the upsampling pass (upstream upsample_res); 0 = none; a multiple of 8
 
 
 def resize(img: torch.Tensor, size: int) -> torch.Tensor:
@@ -185,5 +174,6 @@ class Kernels(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable, attrs=("net",)),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=("net",))}

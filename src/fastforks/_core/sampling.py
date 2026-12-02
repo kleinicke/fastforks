@@ -13,10 +13,17 @@ ONNX with dynamic shapes, and a check on a dynamic dimension would constrain it.
 
 from __future__ import annotations
 
-import torch
-import torch.nn.functional as F
+from typing import TYPE_CHECKING
 
+from fastforks._core.lazy import lazy
 from fastforks._core.tracing import in_onnx_export
+
+if TYPE_CHECKING:
+    import torch
+    import torch.nn.functional as F
+else:
+    torch = lazy("torch")
+    F = lazy("torch.nn.functional")
 
 _GRID_Y_MAX = 65535
 MPS_INPUT_BYTES = 512 << 20
@@ -75,3 +82,16 @@ def grid_sample(
             [F.grid_sample(x, g, mode=mode, padding_mode=padding_mode, align_corners=align_corners) for x, g in blocks]
         )
     return F.grid_sample(input, grid, mode=mode, padding_mode=padding_mode, align_corners=align_corners)
+
+
+def keep_range(out: torch.Tensor, source: torch.Tensor) -> torch.Tensor:
+    """Clamp a bilinear, zero-padded resample `out` of a float image `source` to `[min(source, 0), max(source, 0)]`.
+
+    Bilinear weights sum to 1, so the exact result stays in that range; float rounding moves it by an ulp (an image
+    in [0, 1] warps to 1.0000001, which the models' input check rejects). No host sync (tensor bounds).
+    """
+    if not out.is_floating_point():
+        return out
+    lo = source.detach().amin().clamp(max=0).to(out.dtype)
+    hi = source.detach().amax().clamp(min=0).to(out.dtype)
+    return torch.minimum(torch.maximum(out, lo), hi)

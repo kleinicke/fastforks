@@ -28,7 +28,9 @@ in float32 and its memory modules in the compute dtype.
 from __future__ import annotations
 
 import bisect
+import sys
 import threading
+import weakref
 from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, cast
@@ -36,13 +38,14 @@ from typing import TYPE_CHECKING, cast
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.checkpoint import load_strict
+from fastforks._core.checkpoint import load_mapped_safetensors, load_strict
 from fastforks._core.errors import InputError, OptionsError
 from fastforks._core.patch import override
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks.promptable_segmentation._runner import Context, Forward, Runner, bounded_binary_masks, scale
-from fastforks.shared.cuda_graphs import GraphCache
+from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import GraphCache, graph_replay_allowed
 from fastforks.shared.host_blocks import StreamedModuleList
 
 from .net.sam3 import (
@@ -68,6 +71,9 @@ from .video import HostCopies, Tracker, prefetch
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
+
+    from .net.mlx_tracker import Tracker as MlxTracker
 
 SIZE = 1008  # fixed: SAM 3 input side (upstream Sam3Processor resolution)
 PATCH = 14  # fixed: ViT patch size
@@ -92,11 +98,36 @@ def build() -> Sam3:
     return Sam3(VisionEncoder(vit, Neck(1024, 256)), TextEncoder(text))
 
 
+def _mapped_detector(ctx: Context) -> bool:
+    """Consider independent checkpoint mappings only for the verified Linux CUDA detector."""
+    return (
+        sys.platform == "linux"
+        and ctx.device.type == "cuda"
+        and ctx.variant.ref == "sam3@1"
+        and not ctx.params.stream
+        and ctx.user_weights is None
+        and ctx.user_state is None
+    )
+
+
+def _detector_state(path: Path, expected: set[str]) -> dict[str, torch.Tensor]:
+    """Give large detector tensors independent COW mappings so consumed source pages can leave RSS."""
+
+    def rename(key: str) -> str | None:
+        name = key.removeprefix(PREFIX)
+        return None if name not in expected and name.startswith((*TRACKER, *UNUSED)) else name
+
+    return load_mapped_safetensors(path, rename=rename)
+
+
 def load_net(ctx: Context) -> Sam3:
     """`build()` with the checkpoint's detector weights (CPU, float32; the tracker's keys are skipped)."""
-    sd = {k.removeprefix(PREFIX): v for k, v in ctx.state_dict(0, strip="").items()}
+    split = _mapped_detector(ctx)
+    sd = None if split else {k.removeprefix(PREFIX): v for k, v in ctx.state_dict(0, strip="").items()}
     with torch.device("meta"):
         net = build()
+    if sd is None:
+        sd = _detector_state(ctx.weights()[0], set(net.state_dict()))
     load_strict(net, sd, f"{ctx.variant.ref} checkpoint", unused=(*TRACKER, *UNUSED), assign=True)
     return net.eval()
 
@@ -450,7 +481,9 @@ class Kernels(_Sam3):
         fastbb.load(ctx.device)  # BackendUnavailableError before the 3.4 GB checkpoint is read
         cudnn_hacc.load(ctx.device)
         net = load_net(ctx)
-        self.encoder = FastEncoder(net.vision_encoder, ctx.device, stream=ctx.params.stream)
+        self.encoder = FastEncoder(
+            net.vision_encoder, ctx.device, stream=ctx.params.stream, consume=_mapped_detector(ctx)
+        )
         override(net.mask_decoder.pixel_decoder, pixel_decode)
         self.prepare = normalized_rgb
         self.fp16_accumulate = fp16_accumulate
@@ -459,7 +492,7 @@ class Kernels(_Sam3):
         self.lock = threading.Lock()
         del net.vision_encoder
         for mod in (net.text_encoder, *half_parts(net)):
-            mod.half()
+            mod.to(ctx.device, torch.float16)  # cast per tensor on the way: no float16 host copy
         self.net = net.to(ctx.device)
 
     def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
@@ -530,7 +563,8 @@ class Kernels(_Sam3):
                 raw = super(Kernels, self).segment_concept(features, text, boxes, labels)
             return raw if post is None else post(raw)
 
-        if not self.ctx.params.cuda_graphs or n > BOX_BUCKET:  # eager (locked: fp16 accumulation is process-wide)
+        if not self.ctx.params.cuda_graphs or n > BOX_BUCKET or not graph_replay_allowed():
+            # fp16 accumulation is process-wide
             with self.lock:
                 return eager()
         ids = self.tokenizer(VISUAL if text is None else text)
@@ -563,10 +597,12 @@ class Kernels(_Sam3):
 class MlxPortable(_Sam3):
     """Apple MLX (`device="mlx"`): the trunk, neck, text encoder and detector heads in `mx` operations (`net.mlx_net`).
 
-    The weights are read from the checkpoint straight into MLX (no PyTorch twin), with the precision split of
-    `Portable`; the uint8 resize, the tokenizer and the exemplar ROI weights stay PyTorch on the CPU. The features are
-    the neck levels in the run dtype (NCHW views of NHWC memory). `video` runs the tracker heads in PyTorch float32 on
-    the CPU, the frames through the MLX trunk and the tracker's neck.
+    The weights are converted from the checkpoint straight into MLX (no PyTorch twin) and kept in the conversion
+    cache, with the precision split of `Portable`; the uint8 resize, the tokenizer and the exemplar ROI weights stay
+    PyTorch on the CPU. The features are the neck levels in the run dtype (NCHW views of NHWC memory); a prompt on
+    them reads the MLX arrays they view (`_level`), not a copy. `video` runs the tracker on MLX as well
+    (`net.mlx_tracker`: its heads float32, the memory modules in the run dtype); only the frames' uint8 resize and the
+    returned tensors are PyTorch.
     """
 
     dtypes = ("float32", "float16")
@@ -574,20 +610,29 @@ class MlxPortable(_Sam3):
     def __init__(self, ctx: Context) -> None:
         """Read the detector's weights into MLX."""
         super().__init__(ctx)
-        from fastforks.shared.mlx_weights import DTYPES  # noqa: PLC0415 - needs the mlx extra
-
-        from .net import mlx_net  # noqa: PLC0415
+        from .net import mlx_net  # noqa: PLC0415 - needs the mlx extra
 
         self.mlx = mlx_net
-        self.mnet = mlx_net.Net(ctx.weights()[0], DTYPES[ctx.dtype])
+        self.mnet = mlx_net.Net(ctx)
+        self._levels: dict[int, tuple[weakref.ref[torch.Tensor], object]] = {}  # `embed`'s tensors -> MLX arrays
+        self._mlx_video: MlxTracker | None = None  # the tracker, read on the first `video` call
 
     def _pixels(self, image: torch.Tensor) -> object:
         return self.mlx.to_mx(prepare(image.cpu(), self.ctx, exact=True))
 
     def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Neck levels `fpn0 [1, 256, 288, 288]`, `fpn1 [.., 144, 144]`, `fpn2 [.., 72, 72]` (run dtype)."""
-        fpn = self.mnet.encode(self._pixels(image))
-        return {f"fpn{i}": self.mlx.nhwc_to_torch(f) for i, f in enumerate(fpn)}
+        out = {}
+        for i, f in enumerate(self.mnet.encode(self._pixels(image))):
+            t = out[f"fpn{i}"] = self.mlx.nhwc_to_torch(f)
+            key = id(t)
+            self._levels[key] = (weakref.ref(t, lambda _, key=key: self._levels.pop(key, None)), f)
+        return out
+
+    def _level(self, f: torch.Tensor) -> object:
+        """The NHWC MLX array of a neck level: the one `embed` returned `f` as a view of, else a copy of `f`."""
+        ref, a = self._levels.get(id(f), (None, None))
+        return a if ref is not None and ref() is f else self.mlx.to_mx(f.permute(0, 2, 3, 1))
 
     def concept(
         self,
@@ -601,7 +646,7 @@ class MlxPortable(_Sam3):
         """`_Sam3.concept` on MLX (one prompt, no padding: `valid` and `ex.valid` are `None`)."""
         del valid, skip_masks_below
         m = self.mlx
-        levels = [m.to_mx(f.permute(0, 2, 3, 1)) for f in fpn]
+        levels = [self._level(f) for f in fpn]
         fields = None if ex is None else [m.to_mx(t) for t in (ex.boxes, ex.labels, ex.pool_y, ex.pool_x)]
         scores, boxes, masks = self.mnet.detect(levels, ids[0].tolist(), fields)
         return {"scores": m.to_torch(scores), "boxes": m.to_torch(boxes), "pred_masks": m.to_torch(masks)}
@@ -615,17 +660,53 @@ class MlxPortable(_Sam3):
         msg = "SAM 3 on MLX has no PyTorch module; export from device='cpu'"
         raise NotImplementedError(msg)
 
-    def _tracker(self) -> tuple[Tracker, object]:
-        """The tracker heads and memory modules in PyTorch float32 on the CPU (its neck runs on MLX)."""
-        if self._video is None:
-            m, _ = load_tracker(self.ctx)
-            self._video = (Tracker(m, torch.float32), None)
-        return self._video
+    def track(  # noqa: PLR0913 - one argument per prompt kind
+        self,
+        frames: Callable[[int], torch.Tensor],
+        n_frames: int,
+        size: tuple[int, int],
+        *,
+        points: torch.Tensor | None,
+        labels: torch.Tensor | None,
+        boxes: torch.Tensor | None,
+        masks: torch.Tensor | None,
+    ) -> dict[str, torch.Tensor]:
+        """`_Sam3.track` on MLX (`net.mlx_tracker`): no PyTorch between the uint8 resize and the results."""
+        import numpy as np  # noqa: PLC0415 - only this path needs it here
 
-    def _track_embed(self, image: torch.Tensor, neck: object) -> list[torch.Tensor]:
-        del neck
-        levels = self.mnet.tracker_neck(self.mnet.trunk(self._pixels(image)))
-        return [self.mlx.nhwc_to_torch(f) for f in levels]
+        from .net import mlx_tracker  # noqa: PLC0415 - needs the mlx extra
+
+        mx = self.mlx.mx
+        if self._mlx_video is None:
+            self._mlx_video = mlx_tracker.Tracker(mlx_tracker.cached(self.ctx), self.mnet.dt, self.mnet.pos)
+        tracker = self._mlx_video
+        coords = labs = mask = None
+        if masks is not None:
+            mask = tracker.prompt_mask(mx.array(masks.float().cpu().numpy()))
+            p = masks.shape[0]
+        else:
+            (h, w) = size
+            wh = np.array([w, h], dtype=np.float32)
+            cs, ls = [], []
+            if boxes is not None:
+                cs.append(boxes.float().cpu().numpy().reshape(-1, 2, 2) / wh * np.float32(SIZE))
+                ls.append(np.broadcast_to(np.array([[2, 3]]), (boxes.shape[0], 2)))
+            if points is not None and labels is not None:
+                cs.append(points.float().cpu().numpy() / wh * np.float32(SIZE))
+                ls.append(labels.cpu().numpy())
+            coords, labs = np.concatenate(cs, 1), np.concatenate(ls, 1).astype(np.int32)
+            p = coords.shape[0]
+
+        def feats(x: torch.Tensor) -> tuple[object, object, object]:
+            l0, l1, l2 = self.mnet.tracker_neck(self.mnet.trunk(self.mlx.to_mx(x)))
+            return l2.astype(mx.float32), tracker.feat_s0(l0), tracker.feat_s1(l1)
+
+        # the uint8 resize of a frame runs in the loader's thread, while the GPU works on the frame before
+        loaded = prefetch(lambda t: prepare(frames(t).cpu(), self.ctx, exact=True), n_frames)
+        out = tracker.track((feats(x) for x in loaded), n_frames, size, p, coords=coords, labels=labs, mask=mask)
+        return {k: torch.from_numpy(v) for k, v in out.items()}
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": MlxPortable}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("embed",), net_attr="net")}

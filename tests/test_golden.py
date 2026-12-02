@@ -55,13 +55,14 @@ from fastforks import (
     volume,
 )
 from fastforks._core import kernels, registry
+from fastforks._core import model as core_model
 from fastforks._core.errors import BackendUnavailableError, WeightsDownloadError, WeightsError
 from fastforks._core.image import to_rgb_batch
 from fastforks._core.preprocess import resize_crop, scale
 from fastforks._core.tasks import spec
 from fastforks.kernels import cudnn_hacc
 from fastforks.promptable_segmentation._api import _normalised
-from synth import clip, clip_prompts, concepts, image, pair, prompt_kwargs, prompts, scene, size
+from synth import clip, clip_prompts, concepts, image, pair, prompt_kwargs, prompts, scene, size, texts
 
 FAMILIES = goldens.load_all(registry.TASKS)
 GOLDEN = {ref: e for fam in FAMILIES.values() for ref, e in fam["refs"].items()}
@@ -71,6 +72,7 @@ TASK = {ref: FAMILIES[fam]["task"] for ref, fam in FAMILY.items()}
 # (ConvNeXt); HF hidden_states 0, 1 (families that have them)
 FEATURES_SIZE = 112
 FEATURES_LAYERS = (0, 1)
+VIDEO_SIZE = (128, 128)  # video encoders (V-JEPA 2): the clip of `synth.clip(8)` resized to this
 API: dict[str, Any] = {
     "stereo": stereo,
     "depth": depth,
@@ -181,6 +183,9 @@ SWEEP_HEAVY = {
     "depth-pro@1": "two DINOv2-L encoders at a fixed 1536 px (CPU ~65 s per forward; the sweeps took ~560 s)",
     "metric3d-vit-large@1": "ViT-L at a fixed network input (the sweeps took ~260 s; compile + export > 13 GB RSS)",
     "sapiens-seg-0.3b-goliath@1": "a fixed 1024 x 768 network input (the sweeps took ~105 s)",
+    "sapiens2-seg-0.4b@1": "a fixed 1024 x 768 network input (CPU ~25 s per forward)",
+    "sapiens2-normal-0.4b@1": "a fixed 1024 x 768 network input (CPU ~25 s per forward)",
+    "sapiens2-pose-0.4b@1": "a fixed 1024 x 768 crop per person (CPU ~25 s per person)",
     "marigold-v2-depth@1": "a 20 B transformer: every forward expands 8.4 GB of NF4 weights (CPU minutes per call)",
     "seedvr2-3b@1": "a 3 B transformer in bf16 (CPU minutes per call)",
     "seedvr2-7b@1": "a 7 B transformer in bf16 (CPU many minutes per call)",
@@ -302,13 +307,22 @@ def forward(m: Any, ref: str, want: dict[str, np.ndarray] | None) -> tuple[dict[
             warnings.filterwarnings("ignore", message=".*without intrinsics")
             r = m(img, **prompt_kwargs(m))
         maps = {**{k: getattr(r, k) for k in spec("depth").standard}, **r.extras}
+    elif (
+        task == "multiview" and m._runner.max_views == 1 and want and "input" in want
+    ):  # image-to-3D: the golden's view
+        r = m([img])
+        maps = dict(r.extras)
     elif task == "multiview":
         r, maps = _scene(m)
     elif task == "classification":
         r = m(img)
         maps = {"logits": r.logits}
     elif task == "features":
-        r = m(img, size=FEATURES_SIZE, layers=FEATURES_LAYERS if "hidden_states" in m.variant.outputs else ())
+        layers = FEATURES_LAYERS if "hidden_states" in m.variant.outputs else ()
+        if m._runner.video:  # video encoders: the 8-frame synthetic clip at 128 x 128 (the reference's rotary grid)
+            r = m.video(clip(8), size=VIDEO_SIZE, layers=layers)
+        else:
+            r = m(img, size=FEATURES_SIZE, layers=layers)
         maps = {"last_hidden_state": r.last_hidden_state, "pooler_output": r.pooler_output}
         maps |= {f"hidden_states.{i}": r.hidden_states[i] for i in r.layers} if r.hidden_states else {}
     elif task == "promptable_segmentation" and "text" in m.prompts:  # every query's raw output, stored masks only
@@ -380,6 +394,8 @@ def forward(m: Any, ref: str, want: dict[str, np.ndarray] | None) -> tuple[dict[
     elif task == "retrieval":
         r = m(img)
         maps = {"descriptor": r.descriptor}
+        if m._runner.text:
+            maps["text"] = m.encode_text(texts())
     elif task == "calibration":
         r = m(img)
         maps = {k: getattr(r, k) for k in spec(task).standard if getattr(r, k) is not None}
@@ -391,7 +407,11 @@ def forward(m: Any, ref: str, want: dict[str, np.ndarray] | None) -> tuple[dict[
         assert r.logits is not None
         # mask classification: goldens hold upstream's class probabilities (log space would amplify noise near 0)
         maps = {"logits": r.logits.exp() if m._runner.probabilities else r.logits}
-    return {k: v.float().cpu() for k, v in maps.items() if v is not None}, r.backend
+    return {
+        k: torch.as_tensor(np.array(v) if isinstance(v, np.ndarray) else v).float().cpu()
+        for k, v in maps.items()
+        if v is not None
+    }, r.backend
 
 
 # stored inputs of a golden (the image(s); tracking queries; a matting trimap; an inpainting mask; an in-context
@@ -417,7 +437,9 @@ def outputs(ref: str, want: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
 
 
 def primary(ref: str, maps: dict[str, np.ndarray]) -> str:
-    return next(k for k in spec(TASK[ref]).standard if k in maps)  # the map the GPU tolerances apply to
+    # the map the GPU tolerances apply to: the first standard output, else (extras only: a triplane) the first one
+    std = spec(TASK[ref]).standard
+    return next(k for k in (*std, *maps) if k in maps and (k in std or k not in INPUTS))
 
 
 def tolerance(ref: str, mode: str | None = None) -> dict[str, float]:
@@ -614,33 +636,38 @@ def paired_detections(want: dict[str, np.ndarray], got: dict[str, torch.Tensor])
     return {k: v[order] if v.ndim and v.shape[0] == n else v for k, v in got.items()}
 
 
-def _check(ref: str, mode: str, want: dict[str, np.ndarray], got: dict[str, torch.Tensor], what: str) -> np.ndarray:
-    """Assert `got` within the GPU tolerances of the golden; the error map of the primary output."""
+def gpu_errors(ref: str, mode: str, want: dict[str, np.ndarray], got: dict[str, torch.Tensor]) -> dict[str, Any]:
+    """The measures the GPU golden check bounds, of `got` against the golden's outputs `want` (shapes must match).
+
+    `err`: the error map of the primary output (sparse matchers: the distances of the recalled keypoints); `rows`:
+    `{output: (mean, p99, bound mean, bound p99)}`, the primary output first, then the family's `gpu_extra` outputs;
+    sparse matchers add `recall` / `match` (with `min_recall` / `min_match`), the score-masked tasks `sure` (the share
+    of the points the score mask keeps). `tools/mlx_core_ab.py` records them as the A/B's quality column.
+    """
     if TASK[ref] == "detection":
         got = paired_detections(want, got)
-    for k in want.keys() & got.keys() if "pairs" not in want else ():  # e.g. the same detections (not sparse counts)
-        assert tuple(got[k].shape) == want[k].shape, f"{what}{k}: shape {tuple(got[k].shape)}, golden {want[k].shape}"
-    if TASK[ref] == "features":  # hidden states are not compared below: at least no fp16 overflow
-        assert all(bool(torch.isfinite(v).all()) for v in got.values()), f"{what}non-finite features"
     key = primary(ref, want)
     tol = tolerance(ref, mode)
+    out: dict[str, Any] = {"primary": "keypoints" if "pairs" in want else key, "rows": {}}
     if "pairs" in want:  # sparse matchers: the distances of the recalled keypoints
         recall, agree, err, _ = sparse_parity(want, got)
-        assert recall >= tol["gpu_min_recall"], f"{what}keypoints: recall {recall:.4f}"
-        assert agree >= tol["gpu_min_match"], f"{what}matches: agreement {agree:.4f}"
-        assert err.mean() < tol["gpu_mean"], f"{what}keypoints: mean |diff| {err.mean():.4f}"
-        assert np.percentile(err, 99) < tol["gpu_p99"], f"{what}keypoints: p99 |diff| {np.percentile(err, 99):.4f}"
-        return err
+        out |= {
+            "recall": recall,
+            "match": agree,
+            "min_recall": tol["gpu_min_recall"],
+            "min_match": tol["gpu_min_match"],
+        }
+        out["rows"]["keypoints"] = (*_mean_p99(err), tol["gpu_mean"], tol["gpu_p99"])
+        return out | {"err": err}
     unit = np.median(np.abs(want[key])) if tol.get("relative") else 1.0  # scale-free outputs (relative depth)
     err = np.abs(got[key].numpy() - want[key]) / unit
     if key in {"labels", "mask"}:  # volume label maps / masks: the share of differing voxels (mean), p99 0 below 1 %
         err = (err > 0).astype(np.float64)
     if "gpu_min_score" in tol:  # unsure points: pose argmax ties, matching pixels outside the overlap
         sure = sure_mask(want[SCORE[TASK[ref]]] >= tol["gpu_min_score"], err.shape)
-        assert sure.mean() >= MIN_SURE, f"{what}{key}: the score mask keeps {sure.mean():.0%} of the points"
+        out["sure"] = float(sure.mean())
         err = err[sure]
-    assert err.mean() < tol["gpu_mean"], f"{what}{key}: mean |diff| {err.mean():.4f}"
-    assert np.percentile(err, 99) < tol["gpu_p99"], f"{what}{key}: p99 |diff| {np.percentile(err, 99):.4f}"
+    out["rows"][key] = (*_mean_p99(err), tol["gpu_mean"], tol["gpu_p99"])
     rows = tol.get("gpu_extra", [])
     assert isinstance(rows, list)
     extra = {k: (mean, p99) for k, mean, p99 in rows}
@@ -649,9 +676,35 @@ def _check(ref: str, mode: str, want: dict[str, np.ndarray], got: dict[str, torc
     for k, (mean, p99) in ((k, v) for k, v in extra.items() if k in want):
         nz = np.abs(want[k])[want[k] != 0]
         e = np.abs(got[k].numpy() - want[k]) / (np.median(nz) if nz.size else 1.0)  # all-zero reference: absolute
-        assert e.mean() < mean, f"{what}{k}: mean |diff| {e.mean():.4f}"
-        assert np.percentile(e, 99) < p99, f"{what}{k}: p99 |diff| {np.percentile(e, 99):.4f}"
-    return err
+        out["rows"][k] = (*_mean_p99(e), mean, p99)
+    return out | {"err": err}
+
+
+def _mean_p99(err: np.ndarray) -> tuple[float, float]:
+    """Mean and 99th percentile of an error map (NaN for an empty one: no bound holds)."""
+    if not err.size:
+        return float("nan"), float("nan")
+    return float(err.mean()), float(np.percentile(err, 99))
+
+
+def _check(ref: str, mode: str, want: dict[str, np.ndarray], got: dict[str, torch.Tensor], what: str) -> np.ndarray:
+    """Assert `got` within the GPU tolerances of the golden; the error map of the primary output."""
+    if TASK[ref] == "detection":
+        got = paired_detections(want, got)
+    for k in want.keys() & got.keys() if "pairs" not in want else ():  # e.g. the same detections (not sparse counts)
+        assert tuple(got[k].shape) == want[k].shape, f"{what}{k}: shape {tuple(got[k].shape)}, golden {want[k].shape}"
+    if TASK[ref] == "features":  # hidden states are not compared below: at least no fp16 overflow
+        assert all(bool(torch.isfinite(v).all()) for v in got.values()), f"{what}non-finite features"
+    q = gpu_errors(ref, mode, want, got)
+    if "recall" in q:
+        assert q["recall"] >= q["min_recall"], f"{what}keypoints: recall {q['recall']:.4f}"
+        assert q["match"] >= q["min_match"], f"{what}matches: agreement {q['match']:.4f}"
+    if "sure" in q:
+        assert q["sure"] >= MIN_SURE, f"{what}{q['primary']}: the score mask keeps {q['sure']:.0%} of the points"
+    for k, (mean, p99, bound_mean, bound_p99) in q["rows"].items():
+        assert mean < bound_mean, f"{what}{k}: mean |diff| {mean:.4f}"
+        assert p99 < bound_p99, f"{what}{k}: p99 |diff| {p99:.4f}"
+    return q["err"]
 
 
 def gpu_built(ref: str, mode: str) -> bool:
@@ -796,6 +849,35 @@ def test_mlx(ref):
         _check(ref, mode, outputs(ref, want), got, f"{mode} {dtype}: ")
 
 
+@pytest.mark.model
+@pytest.mark.mlx
+@pytest.mark.slow
+@pytest.mark.parametrize("ref", ["yolox-tiny@1"])
+def test_mlx_graph_switch(ref, monkeypatch):
+    """`FASTFORKS_MLX_GRAPH=1` still builds the exported-graph runner the hand-written MLX network replaced, and it
+    stays within the GPU tolerances of the golden, as the hand-written one does (`tools/mlx_core_ab.py` needs it)."""
+    if importlib.util.find_spec("mlx") is None:
+        pytest.skip("no mlx")
+    want = golden(ref)
+    graph = registry.import_model(API[TASK[ref]].model_card(ref)).GRAPH_RUNNERS["portable_mlx"]
+    built = []
+    build = core_model._build_mlx
+
+    def spy(*a, **kw):
+        model = build(*a, **kw)
+        built.append(model._runner)
+        return model
+
+    monkeypatch.setattr(core_model, "_build_mlx", spy)
+    for switch in ("0", "1"):
+        monkeypatch.setenv("FASTFORKS_MLX_GRAPH", switch)
+        (got,), _ = run_or_skip(ref, device="mlx", mode="portable", dtype="float32", opts=options(ref, want), want=want)
+        _check(ref, "portable", outputs(ref, want), got, f"FASTFORKS_MLX_GRAPH={switch}: ")
+    assert len(built) == 2
+    assert not isinstance(built[0], graph)
+    assert isinstance(built[1], graph)
+
+
 def _manifest(lib: str) -> kernels.KernelManifest | None:
     if lib == "cudnn_hacc":  # its binary only builds cuDNN's plans on the host (the ctypes path's plans, see
         return None  # test_native_build_gives_the_ctypes_plan): validated per cuDNN version, like its tag
@@ -832,7 +914,9 @@ def test_gpu_module(ref):
     """Portable `module()` runs without the fp16-accumulate switch of the call: both stay within the GPU tolerance."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
-    want = golden(ref)["logits"]
+    g = golden(ref)
+    want = g["logits"]
+    img = g["input"].round().astype(np.uint8) if "input" in g else image()  # the golden's own input, if stored
     m = classification.load(ref, mode="portable", device="cuda")
     try:
         module = m.module()
@@ -840,9 +924,9 @@ def test_gpu_module(ref):
         pytest.skip(str(e))
     io = m.variant.io
     with torch.inference_mode():
-        got = module(scale(resize_crop(to_rgb_batch(image(), m.device), io), io))[0].float().cpu().numpy()
+        got = module(scale(resize_crop(to_rgb_batch(img, m.device), io), io))[0].float().cpu().numpy()
     tol = tolerance(ref)
-    for name, ref_logits in (("golden", want), ("call", m(image()).logits.cpu().numpy())):
+    for name, ref_logits in (("golden", want), ("call", m(img).logits.cpu().numpy())):
         err = np.abs(got - ref_logits)
         assert err.mean() < tol["gpu_mean"], f"module vs {name}: mean |diff| {err.mean():.4f}"
         assert np.percentile(err, 99) < tol["gpu_p99"], f"module vs {name}: p99 |diff| {np.percentile(err, 99):.4f}"

@@ -15,39 +15,28 @@ larger reserved memory footprint.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import sys
 from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.half import fp16_accumulate
+from fastforks.kernels import cudnn_hacc
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap, swin_v1
 from fastforks.shared.cnn_kernels import CL, prepare_generic, up_deconv
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .net.ben2 import BEN_Base
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.matting._runner import Context
 
 
-@dataclass(frozen=True)
-class Params:
-    """Variant `params`.
-
-    Attributes:
-        size: Network input side (square).
-        cuda_graphs: Replay the fixed-size network in CUDA kernels mode.
-    """
-
-    size: int
-    cuda_graphs: bool
-
-
 def _cpu_net(ctx: Context) -> BEN_Base:
-    net = BEN_Base()
+    net = BEN_Base()  # the skeleton of the MLX conversion cache too
     net.load_state_dict(ctx.state_dict())
     return net.eval()
 
@@ -107,7 +96,12 @@ class Kernels(_Matting):
         swin_v1.fast(net.backbone, sdpa_auto=_SWIN_SDPA)
         self.dtype = torch.float16
         self.net = net
-        self.graphs = SmallShapeGraphs(self._eager, pixels=2**21, enabled=ctx.params.cuda_graphs)
+        self.graphs = SmallShapeGraphs(
+            self._eager,
+            pixels=2**21,
+            enabled=ctx.params.cuda_graphs,
+            capture_warmup=sys.platform != "linux" or cudnn_hacc.BUILD_AFTER > 0,
+        )
 
     def _eager(self, x: torch.Tensor) -> torch.Tensor:
         return self.net(x.contiguous(memory_format=CL))
@@ -124,5 +118,6 @@ class Kernels(_Matting):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}

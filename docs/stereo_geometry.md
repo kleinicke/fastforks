@@ -249,3 +249,85 @@ the image alone, so give such images a calibration of the cropped size (`cx, cy`
 `rect.unrectify(..., view="right")` use the right camera's rotation and maps; holes are NaN.
 
 Calibrated calls keep the rectification maps of the last 8 (calibration, image size, `size`, `focal`) combinations per model (FIFO; an older one is rebuilt when used again). Each holds GPU maps of the rectified size, so many different rigs in one process cycle through that bound; the GPU memory that the allocator reserved for it stays reserved until `torch.cuda.empty_cache()`.
+
+## Fits on points and depth maps
+
+Small solvers for what comes after depth, in plain PyTorch on the input's device:
+
+```python
+import torch
+from fastforks.stereo import geometry as g
+
+sim = g.umeyama(points_a, points_b)  # Sim(3) of corresponding [N, 3] points: b ~ sim.scale * sim.R @ a + sim.t
+fit = g.fit_scale_shift(depth_rel, depth_metric, mask=valid)  # robust: metric ~ fit.scale * rel + fit.shift
+plane = g.fit_plane(cloud, threshold=0.01)  # RANSAC + PCA refit on [N, 3] or [H, W, 3] points
+box = g.oriented_box(cloud, mask=~plane.inliers, up=plane.normal)  # a box standing on the plane
+X = g.triangulate(torch.stack((x1, x2)), torch.stack((P1, P2)))  # DLT: pixels [V, N, 2], cameras [V, 3, 4]
+```
+
+`fit_scale_shift` is IRLS (Huber, then Tukey's biweight) on the median absolute deviation of the residuals: a
+quarter of wrong targets moves the fit by less than 0.5 %. `fit_plane` orients the normal towards the origin (the
+camera) and returns the inliers in the input's shape. `triangulate` normalises each view's pixels (Hartley) before the
+SVD and returns NaN for tracks with fewer than two views in `mask`.
+
+## Depth from two ordinary photos
+
+`stereo.from_photos` takes two photos of a scene taken a step apart (no rig, no calibration file) and returns the
+stereo result of the first one: matches (`aliked-lightglue`), relative pose or fundamental matrix, rectification and
+a stereo network (`raft-stereo-sceneflow`; both commercially usable, any model id or loaded model can be passed).
+
+```python
+from fastforks import stereo
+
+r = stereo.from_photos("a.jpg", "b.jpg", k1=K, baseline=0.12)  # K: [3, 3] or a Camera of the photo size
+r.stereo.depth(), r.stereo.points(), r.stereo.save("a.ply")  # depth in the unit of baseline
+r = stereo.from_photos("a.jpg", "b.jpg")  # no intrinsics: projective disparity of the first photo
+r.stereo.disparity, r.H1, r.H2, r.rectified  # the Hartley homographies and the rectified pair
+```
+
+With intrinsics the relative pose becomes a `StereoRig` (`r.rig`) that is rectified like any calibrated rig, so depth
+and points are metric once `baseline` is the distance between the two camera positions (two photos alone fix the
+scene only up to scale; else align afterwards with `fit_scale_shift` or `umeyama`). Without intrinsics the photos are
+rectified by Hartley's method (`geometry.rectify_uncalibrated`, `geometry.warp_homography`) and the disparity is
+projective: it orders depth within a region but is not inverse depth. Either photo may be the left one; without
+intrinsics a typical field of view decides which, so pass `k1` when it is known. Move the camera sideways by about
+1/30 of the distance to the scene and turn it little: a forward move fails with an error.
+
+## Measuring objects
+
+`depth.measure` turns metric 3D points and an object mask into sizes: length and width along the floor the object
+stands on, height above it, visible surface area, volume down to the floor, and distances between pixel pairs.
+
+```python
+from fastforks import depth
+
+m = depth.measure("shelf.jpg", mask)  # MoGe-2 (MIT) metric points; mask [H, W] bool, e.g. from SAM
+m.length, m.width, m.height, m.area, m.volume, m.plane  # metres; the floor fitted around the mask
+m = depth.measure(m.depth, between=[[[120, 300], [480, 310]]])  # reuse the depth: distance of two pixels
+m = depth.measure(r.stereo, mask)  # a calibrated stereo result (or from_photos with k1) measures more precisely
+```
+
+The floor is a RANSAC plane on a ring of pixels around the mask, below its middle row (`plane="auto"`: the photo
+is taken upright); pass a `Plane` from `fit_plane`
+instead, or `plane=None` for a free object (no height, no volume). Length and width are the smallest rectangle
+around the object points on the floor (`oriented_box(up=...)`), not a PCA box: a half-visible object would tilt
+that. The mask is eroded by `erode=2` pixels against the mixed depth at object edges, which shrinks each side by
+about that many pixels (a few mm at 3 m in a 1280-pixel photo); use `erode=0` for clean masks. Monocular metric
+depth is accurate to a few percent at best and the error grows with distance; relative depth warns.
+## Meshes
+
+`g.marching_cubes(field, level, spacing=, origin=, mask=, colors=)` turns a sampled 3D field (a signed distance, a
+TSDF, a 0 / 1 label mask with `level=0.5`) into a `Mesh` on the field's device; `mesh.save("out.glb")` writes binary
+PLY, OBJ, binary STL or GLB (vertex colours in all but STL).
+
+```python
+mesh = g.marching_cubes(sdf, 0.0, spacing=(0.5, 0.5, 1.0))  # vertices = origin + index * spacing, [A0, A1, A2] order
+mesh = mesh.remove_islands(100).smooth(10)  # drop parts under 100 faces; Taubin smoothing (no shrinking)
+mesh.save("surface.stl")
+```
+
+Vertices match scikit-image's `marching_cubes` (one per crossed grid edge, same positions); faces are counter-clockwise
+seen from outside (normals toward lower values; scikit-image winds the other way). The 256-case table is built in code
+from one rule per cube face, so neighbouring cubes always agree and the mesh is closed wherever the field is sampled and
+inside the `mask`; on ambiguous (saddle) faces the corners above the level stay apart, where scikit-image's
+asymptotic decider may join them. GLB viewers take y as up: an OpenCV-axes mesh needs `vertices * [1, -1, -1]`.

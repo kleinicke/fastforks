@@ -11,8 +11,10 @@ LiteMLA kernels in `kernels`. Its last `LayerNorm2d` runs in float32 on the floa
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
+from weakref import ReferenceType, ref
 
 import torch
 import torch.nn.functional as F
@@ -23,6 +25,7 @@ from fastforks._core.mlx_cast import to_float32
 from fastforks._core.upload import device_tensor
 from fastforks._optimize import optimize
 from fastforks.promptable_segmentation._runner import Forward, Runner
+from fastforks.promptable_segmentation._sam_mlx import PromptSide
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache, SmallShapeGraphs
 
@@ -234,6 +237,18 @@ class Portable(_Sam):
         )
 
 
+def _linux_native_l1(ctx: Context) -> bool:
+    return (
+        sys.platform == "linux"
+        and ctx.device.type == "cuda"
+        and ctx.dtype == "float16"
+        and ctx.variant.ref == "efficientvit-sam-l1@1"
+        and ctx.user_weights is None
+        and ctx.user_state is None
+        and torch.cuda.get_allocator_backend() == "native"
+    )
+
+
 class Kernels(_Sam):
     """Our kernels: fused fp16 convolutions and the LiteMLA linear-attention kernel (`fastforks._optimize`).
 
@@ -250,10 +265,18 @@ class Kernels(_Sam):
             msg = "the kernels image encoder is not a traced graph"
             raise TypeError(msg)
         self.trunk.report["points"] = wide_points(net)
+        self._defer_decoder = ctx.params.cuda_graphs and _linux_native_l1(ctx)
+        # The ordinary eager call already prepares the fixed encoder and the exact decoder layout.
+        warmup = not self._defer_decoder
         self.cache = (
-            GraphCache(self._graph_forward, graphs=GRAPHS, share_inputs=(0,)) if ctx.params.cuda_graphs else None
+            GraphCache(self._graph_forward, graphs=GRAPHS, share_inputs=(0,), capture_warmup=warmup)
+            if ctx.params.cuda_graphs
+            else None
         )
-        self.encoder = SmallShapeGraphs(super()._enc, pixels=ENCODER_GRAPH_PIXELS, enabled=ctx.params.cuda_graphs)
+        self.encoder = SmallShapeGraphs(
+            super()._enc, pixels=ENCODER_GRAPH_PIXELS, enabled=ctx.params.cuda_graphs, capture_warmup=warmup
+        )
+        self._last_embedding: ReferenceType[torch.Tensor] | None = None
 
     def _enc(self, x: torch.Tensor) -> torch.Tensor:
         """`_Sam._enc` from a CUDA graph up to `ENCODER_GRAPH_PIXELS` (one input size per variant: one graph)."""
@@ -271,7 +294,16 @@ class Kernels(_Sam):
         if not given or len(given[0]) > GRAPH_PROMPTS:
             return super()._decode(embedding, points, boxes, masks)
         key = (len(given[0]), points[0].shape[1] if points else 0, boxes is not None, masks is not None)
-        out = None if self.cache is None else self.cache.run(key, embedding, *given)
+        cache = self.cache
+        if cache is not None and self._defer_decoder and key[0] == 1:
+            previous = self._last_embedding
+            if previous is None or previous() is not embedding:
+                self._last_embedding = ref(embedding)
+                # Predict and release are serialized by the public model. Reuse any captured key with the current
+                # embedding; identity only decides whether an absent decoder graph is worth starting.
+                if key not in cache.graphs:
+                    cache = None
+        out = None if cache is None else cache.run(key, embedding, *given)
         return super()._decode(embedding, points, boxes, masks) if out is None else out
 
     def _graph_forward(self, embedding: torch.Tensor, *given: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -283,13 +315,51 @@ class Kernels(_Sam):
 
     def release_graphs(self) -> None:
         """Free the encoder and prompt-decode CUDA graphs and their memory pools (captured again when needed)."""
+        self._last_embedding = None
         self.encoder.release()
         if self.cache is not None:
             self.cache.release()
 
 
+class _MlxPortable(PromptSide, Portable):
+    """Apple MLX: the image encoder (`mlx_net`), the prompt encoder, mask decoder and mask resize (`mlx_sam_heads`)."""
+
+    module = Runner.module  # the MLX encoder is not exportable
+
+    def __init__(self, ctx: Context) -> None:
+        """The MLX networks from the checkpoint (no PyTorch network is kept)."""
+        Runner.__init__(self, ctx)  # not `_Sam`'s: no `fastforks._optimize` pass over a trunk MLX replaces
+        from fastforks.shared import mlx_sam_heads  # noqa: PLC0415 - imports mlx
+
+        from .mlx_net import MlxEncoder  # noqa: PLC0415 - imports mlx
+
+        sam = _sam(ctx)
+        enc = sam.image_encoder
+        self.mlx = MlxEncoder(
+            Trunk(enc, ctx.params.input_size), cast("torch.nn.Module", enc.norm), mlx_wrap.run_dtype(ctx)
+        )
+        self.twins = mlx_sam_heads.Twins()
+        self.mlx_prompts = mlx_sam_heads.MlxPrompts(sam.prompt_encoder)
+        self.mlx_decoder = mlx_sam_heads.MlxDecoder(sam.mask_decoder, self.mlx_prompts.dense_pe)
+        del sam, enc
+        self.net = None
+
+    def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Image embedding `[1, 256, 64, 64]` float32 (the resize and normalisation in PyTorch, as upstream's)."""
+        from fastforks._core.mlx import to_mx  # noqa: PLC0415 - imports mlx
+
+        x = prepare(image, self.ctx.io, self.ctx.params.input_size, exact=image.device.type == "cpu")
+        return {"image_embeddings": self.twins.tensor(self.mlx(to_mx(x.float().permute(0, 2, 3, 1))))}
+
+    def networks(self) -> tuple[torch.nn.Module, ...]:
+        """No PyTorch network."""
+        return ()
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_enc",), net_attr="trunk", compile=False),
+    "portable_mlx": _MlxPortable,
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_enc",), net_attr="trunk", compile=False)}

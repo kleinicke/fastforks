@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 import torch
@@ -15,6 +14,7 @@ from fastforks.stereo._runner import Forward, Runner
 from .net.fast_foundation_stereo.ckpt_utils import remap_state_dict, tao_edgenext_keys
 from .net.fast_foundation_stereo.fast_foundation_stereo import FastFoundationStereo
 from .net.foundation_stereo.foundation_stereo import FoundationStereo
+from .params import Params, iters
 from .portable import classifier_taps, mps_half, prepare_portable
 
 if TYPE_CHECKING:
@@ -31,17 +31,6 @@ class _Args(dict):
             return self[name]
         except KeyError:
             raise AttributeError(name) from None
-
-
-@dataclass(frozen=True)
-class Params:
-    """Architecture (card `[params]` + variant `params`) and load options (card `[options]`)."""
-
-    arch: str  # "fs" (C-FoundationStereo) or "ffs" (C-Fast-FoundationStereo)
-    encoder: str  # DINOv2 size ("ffs": only sets the width of the feature slot the ViT filled in FoundationStereo)
-    max_disp: int
-    valid_iters: int  # the variant's GRU iterations (TAO `valid_iters`)
-    iters: int  # option; 0 = `valid_iters`
 
 
 def _args(p: Params) -> _Args:
@@ -160,11 +149,6 @@ def build(ctx: Context) -> nn.Module:
     return net.eval()
 
 
-def iters(p: Params) -> int:
-    """GRU iterations of this load."""
-    return p.iters or p.valid_iters
-
-
 class Portable(Runner):
     """Plain PyTorch: TAO's forward (its fp16 AMP on CUDA, pure fp16 on MPS), the disparity transformer chunked."""
 
@@ -225,8 +209,7 @@ class _PortableMlx(Portable):
         classifier_taps(self.net)
 
 
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_PortableMlx, whole="disparity"),
-}
+_GRAPH_MLX = mlx_wrap.port(_PortableMlx, whole="disparity")
+RUNNERS = {"portable": Portable, "kernels": Kernels}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": _GRAPH_MLX}

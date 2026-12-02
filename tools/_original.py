@@ -50,6 +50,7 @@ BF16 = {
     "lingbot_depth",
     "lingbot_map",
     "resplat",
+    "cellpose_sam",
 }  # the authors' mixed precision is bfloat16
 NATIVE_HALF = {
     "depth_pro",
@@ -1596,9 +1597,9 @@ def _dfine(a: Any, full: str) -> Any:  # noqa: ANN401
 
     ref = full.split("@", maxsplit=1)[0]
     det = _original_coco.load("detection", ref, "upstream")
-    if "grounding-dino" in ref:  # also mm-grounding-dino
+    if "grounding-dino" in ref or ref.startswith("llmdet"):  # also mm-grounding-dino, LLMDet
         a.COMMIT = "transformers-" + importlib.import_module("transformers").__version__
-        arch = "MMGroundingDino" if ref.startswith("mm-") else "GroundingDino"
+        arch = "MMGroundingDino" if ref.startswith(("mm-", "llmdet")) else "GroundingDino"
         a.note = f"transformers {arch}ForObjectDetection + processor (CPU), coco-80 caption, text tower per call"
     elif ref.startswith("owlv2"):
         a.COMMIT = "transformers-" + importlib.import_module("transformers").__version__
@@ -1608,6 +1609,9 @@ def _dfine(a: Any, full: str) -> Any:  # noqa: ANN401
     elif ref.startswith("lw-detr"):
         a.COMMIT = "transformers-" + importlib.import_module("transformers").__version__
         a.note = "transformers LwDetrForObjectDetection + image processor (CPU), the authors' PostProcess (all kept)"
+    elif ref.startswith("rtdetrv4"):
+        a.COMMIT = _original_coco.RTV4_COMMIT
+        a.note = "official RT-DETRv4 deploy model (EMA); incl. CPU PIL resize + host-to-device copy, RT-DETR postproc."
     elif ref.startswith("deim"):
         a.COMMIT = _original_coco.DEIM_COMMIT
         a.note = "official DEIM deploy model; incl. CPU PIL resize + host-to-device copy, RT-DETR postprocess (all 300)"
@@ -1889,6 +1893,22 @@ def _boq(a: Any, full: str) -> Any:  # noqa: ANN401 - adapter signature
     return lambda image: g.predict(net, image[None].float() / 255)
 
 
+def _lvface(a: Any, full: str) -> Any:  # noqa: ANN401 - adapter signature
+    """The authors' `backbones.get_model` network with the README's resize / normalisation (`tools/golden/lvface.py`).
+
+    `FF_LVFACE_REPO`: a bytedance/LVFace checkout; its attention runs under `torch.cuda.amp.autocast` (fp16)
+    whatever the tier, so `upstream` is its default path.
+    """
+    from fastforks._core import registry  # noqa: PLC0415
+
+    g = _golden("lvface")
+    card, variant = registry.resolve("retrieval", full)
+    (weights,) = registry.weights(card, variant)
+    net = g.network(Path(os.environ["FF_LVFACE_REPO"]), g.NAMES[full.split("-")[1][0]], Path(weights)).cuda()
+    a.note = f"bytedance/LVFace@{g.COMMIT[:12]} backbones.get_model, 112 x 112 resize, (x - 0.5) / 0.5, L2 norm"
+    return lambda image: g.predict(net, image[None].float() / 255)
+
+
 def _geocalib(a: Any, full: str) -> Any:  # noqa: ANN401 - adapter signature
     """The authors' `GeoCalib.calibrate` (resize, network, LM fit, camera of the input), as `tools/golden/geocalib.py`.
 
@@ -1917,6 +1937,23 @@ def _anycalib(a: Any, full: str) -> Any:  # noqa: ANN401 - adapter signature
     net = g.network(Path(os.environ["FF_ANYCALIB_REPO"]), Path(weights)).cuda()
     a.note = f"javrtg/AnyCalib@{g.COMMIT[:12]} AnyCalib.predict (pinhole), its resize / crop / linear + GN fit"
     return lambda image: g.predict(net, image[None].float() / 255)["intrinsics"]
+
+
+def _cellpose_sam(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - the adapter's build(ref, fp16) signature
+    """The authors' `CellposeModel.eval` (normalise, tile, network, flows to masks; label map out), HWC uint8 RGB in.
+
+    `FF_CELLPOSE_REPO`: a MouseLand/cellpose checkout at the card's commit, with its dependencies (ref-venvs/cellpose).
+    fp16: the authors' `use_bfloat16` option (their default); fp32 runs with cellpose's own TF32 setting.
+    """
+    from fastforks._core import registry  # noqa: PLC0415
+
+    sys.path.insert(0, os.environ["FF_CELLPOSE_REPO"])
+    models = importlib.import_module("cellpose.models")
+    card, variant = registry.resolve("detection", full)
+    (weights,) = registry.weights(card, variant)
+    net = models.CellposeModel(gpu=True, pretrained_model=str(weights), use_bfloat16=fp16)
+    a.note = f"MouseLand/cellpose@{card.upstream_commit[:12]} CellposeModel.eval defaults (label map out)"
+    return lambda image: net.eval(image)[0]
 
 
 class _Local:
@@ -1967,6 +2004,7 @@ class _Local:
         api = importlib.import_module(f"fastforks.{self.task}._api")
         like = types.SimpleNamespace(
             device=torch.device("cuda"),
+            _device=torch.device("cuda"),  # the API's bench_inputs read the private name
             needs_boxes=self.needs_boxes,
             prompts=self.prompts,
             _runner=types.SimpleNamespace(
@@ -2534,8 +2572,8 @@ def _flexglue(a: Any, full: str) -> Any:  # noqa: ANN401 - adapter signature
     return call
 
 
-def _loma(a: Any, full: str) -> Any:  # noqa: ANN401 - adapter signature
-    """Upstream `LoMa(LoMaB(mp=False))` as `tools/golden/loma.py` (`build` on CUDA), float32.
+def _loma(a: Any, full: str, *, mixed: bool = False) -> Any:  # noqa: ANN401 - adapter signature
+    """Upstream LoMa on CUDA, with its native mixed-precision option available for evaluation.
 
     Needs `FF_LOMA_REPO` (a checkout with the pinned commit) and the torch hub cache with dad.pth and DINOv2.
     """
@@ -2545,8 +2583,10 @@ def _loma(a: Any, full: str) -> Any:  # noqa: ANN401 - adapter signature
     card, variant = registry.resolve("matching", full)
     sys.path.insert(0, str(g.reference_tree(Path(os.environ["FF_LOMA_REPO"]), g.REF_COMMIT) / "src"))
     params = dict(card.params) | dict(variant.params) | dict(card.options)
-    a.note = f"upstream {variant.id} (mp=False), float32, {params['max_keypoints']} keypoints"
-    run = g.build(registry.weights(card, variant, allow_download=False), params, device="cuda")
+    amp_dtype = importlib.import_module("loma.device").amp_dtype if mixed else None
+    a.dtype = str(amp_dtype).removeprefix("torch.") if mixed else "float32"
+    a.note = f"upstream {variant.id} (mp={mixed}), {a.dtype}, {params['max_keypoints']} keypoints"
+    run = g.build(registry.weights(card, variant, allow_download=False), params, device="cuda", mixed=mixed)
 
     def call(img1: Any, img2: Any) -> Any:  # noqa: ANN401 - uint8 CUDA CHW images
         return run(img1.float() / 255, img2.float() / 255)
@@ -2836,6 +2876,9 @@ LOCAL = {  # family -> adapter where the bench has none or a local one wins (flo
     "starnet": _Local("classification", _convnext, ((224, 224),)),
     "fastvit": _Local("classification", _convnext, ((224, 224),)),  # the authors' reparameterized inference
     "wd_tagger": _Local("classification", _convnext, ((448, 448),)),  # wdv3_timm.py: pad square, BGR
+    "document_figure": _Local(
+        "classification", _convnext, ((224, 224),)
+    ),  # transformers EfficientNetForImageClassification
     "nsfw_vit": _Local("classification", _convnext, ((224, 224),)),  # transformers ViTForImageClassification
     "efficientvit_sam": _Local("promptable_segmentation", _efficientvit_sam, ((1024, 1024),), _hwc_point),
     "clipseg": _LocalText("promptable_segmentation", _clipseg, ((840, 1297), (1024, 1024)), _hwc_text),
@@ -2855,6 +2898,10 @@ LOCAL = {  # family -> adapter where the bench has none or a local one wins (flo
     "ben2": _LocalFp16("matting", _ben2, ((1080, 1920),)),
     "megaloc": _Local("retrieval", _megaloc, ((480, 640),)),
     "boq": _Local("retrieval", _boq, ((480, 640),)),
+    "lvface": _Local("retrieval", _lvface, ((480, 640),)),
+    "cellpose_sam": _LocalFp16(
+        "detection", _cellpose_sam, ((2048, 2048),), lambda a: (a[0].permute(1, 2, 0).contiguous().cpu().numpy(),)
+    ),
     "geocalib": _Local("calibration", _geocalib, ((1080, 1920),)),
     "anycalib": _Local("calibration", _anycalib, ((1080, 1920),)),
     "u2net": _Local("matting", _rsu, ((1080, 1920),)),

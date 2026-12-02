@@ -8,7 +8,6 @@ buffer of the network's dtype and device.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -24,6 +23,7 @@ from fastforks.shared import mlx_wrap
 
 from .net import SPAN
 from .net.span_arch import SPAB, Conv3XC
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -31,18 +31,26 @@ if TYPE_CHECKING:
     from fastforks.restoration._runner import Context
 
 
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params`."""
-
-    scale: int  # 4 or 2
-    channels: int  # feature channels (48 in the release models)
-
-
 def _fused(m: Conv3XC, x: torch.Tensor) -> torch.Tensor:
     """`Conv3XC.forward` in eval mode, without re-fusing the weights."""
     out = m.eval_conv(x)
     return F.leaky_relu(out, negative_slope=0.05) if m.has_relu else out
+
+
+def _skeleton(p: Params) -> SPAN:
+    """The network of `p` without its checkpoint (built on the CPU: upstream makes its mean with `torch.Tensor`)."""
+    with torch.device("cpu"):
+        return SPAN(3, 3, feature_channels=p.channels, upscale=p.scale)
+
+
+def _network(ctx: Context) -> SPAN:
+    """The upstream network with the checkpoint, every `Conv3XC`'s branches fused into `eval_conv` (float32, CPU)."""
+    net = _skeleton(ctx.params)
+    load_strict(net, ctx.state_dict(key="params_ema"), f"{ctx.variant.ref} checkpoint")
+    for m in net.modules():
+        if isinstance(m, Conv3XC):
+            m.update_params()
+    return net.eval()
 
 
 class Portable(Runner):
@@ -54,12 +62,9 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network and fuse its `Conv3XC` branches once."""
         super().__init__(ctx)
-        p = ctx.params
-        self.net = SPAN(3, 3, feature_channels=p.channels, upscale=p.scale)
-        load_strict(self.net, ctx.state_dict(key="params_ema"), f"{ctx.variant.ref} checkpoint")
+        self.net = _network(ctx)
         for m in self.net.modules():
             if isinstance(m, Conv3XC):
-                m.update_params()
                 del m.sk, m.conv  # training branches, folded into eval_conv
                 override(m, _fused)
         mean = self.net.mean
@@ -131,6 +136,9 @@ class Kernels(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph ports the hand-written network replaced
+GRAPH_RUNNERS = {
     "portable_mlx": mlx_wrap.port(Portable),
     "kernels_mlx": mlx_wrap.port(Portable, kernels_fp16_only=True, cache_mb=512),
 }

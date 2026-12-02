@@ -3,7 +3,7 @@ name = "TAPIR"
 summary = "TAPIR (Doersch, Yang, Vecerik et al., Google DeepMind 2023) and BootsTAPIR (Doersch et al. 2024, the same network trained further with BootsTAP self-training on unlabelled real videos): tracking any point offline over a whole video. A ResNet encodes every 256 x 256 frame; per frame, a cost volume against the query's features gives the initial position, visibility and uncertainty, then four PIPs-style refinements (local correlations, a depthwise-conv MLP mixer over the frames of each track) correct the whole track at once."
 tier = "experimental"
 outputs = ["tracks", "visibility"]
-uses = []  # fastforks.shared modules this family imports
+uses = ["mlx_resize"]  # fastforks.shared modules this family imports (the MLX network's antialiased frame resize and runner wrapper)
 limitations = [
   "Offline: the whole video is encoded before tracking (features of every frame in memory, about 3 MB per frame); for live video use an online tracker (TAPNext).",
   "Frames are resized to 256 x 256 (the training size and that of upstream's TAP-Vid numbers), whatever their size and aspect ratio. Upstream's higher-resolution refinement (best at 512 x 512 for BootsTAPIR) is not ported.",
@@ -29,7 +29,7 @@ min_size = 16
 [modes.portable]
 cuda_dtype = "float16"  # autocast; TAP-Vid DAVIS every3 AJ 65.56 vs 65.49 float32 (OA 92.44 vs 92.58)
 mps_dtypes = ["float32", "float16"]
-mlx_dtypes = ["float32"]
+mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
 kernels = ["fvm_conv"]  # the PIPs mixer: depthwise temporal convs (GELU-tanh epilogue) and GEMMs with fused GELU-tanh / residual epilogues, fp16 accumulation

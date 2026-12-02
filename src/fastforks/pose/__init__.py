@@ -17,6 +17,10 @@ RTMW, ViTPose and HRNet run the people of a batch (up to 32 boxes per call) thro
 one person each, 640x480, RTX 5060 Ti under Windows, rtmpose-m 9.9 -> 3.2 ms per frame portable and 1.6 -> 0.6 kernels;
 hrnet-w32 31.1 -> 5.9 portable. A person's keypoints can differ from a call with fewer people in it by the network's
 float16 batch-size differences (as with several people in one image).
+
+`track_poses(frames)` tracks the people of a video (detector, ByteTrack, top-down pose, One-Euro smoothing) and
+writes OpenPose JSON (`PoseVideo.save_openpose`); `anonymize(images)` blurs or pixelates faces (RetinaFace / YuNet,
+optionally whole people), tracked through a video with `video=True`.
 """
 
 from fastforks._core.arguments import renamed_attributes
@@ -28,13 +32,20 @@ from fastforks.pose._api import (
     load,
     model_card,
 )
+from fastforks.pose.anonymize import Anonymized, anonymize
+from fastforks.pose.video import PoseVideo, openpose_people, track_poses
 
 __all__ = [
+    "Anonymized",
     "PoseModel",
     "PoseResult",
+    "PoseVideo",
+    "anonymize",
     "list_models",
     "load",
     "model_card",
+    "openpose_people",
+    "track_poses",
 ]
 
 __getattr__ = renamed_attributes(__name__, OLD_TASK_NAMES)  # the shared types: `fastforks.<Name>`

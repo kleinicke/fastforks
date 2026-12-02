@@ -14,7 +14,9 @@ Results agree with the per-pair forward up to float rounding (other GEMM shapes 
 
 from __future__ import annotations
 
+import functools
 import itertools
+import logging
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -33,10 +35,12 @@ _HEAD_PAIRS = 4  # pairs per padded assignment head call (3 `[M, N]` float32 tem
 def _attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, sq: _Side, sk: _Side) -> torch.Tensor:
     """Attention of every pair's packed queries `[Tq, H, d]` over its keys / values `[Tk, H, d]` -> `[Tq, H, d]`.
 
-    CUDA: variable-length flash attention on float16 (as upstream's SDPA on half). Elsewhere: upstream's SDPA per
-    pair, float32.
+    CUDA with a flash build: variable-length flash attention on float16 (as upstream's SDPA on half). CUDA without
+    flash (PyTorch's Windows wheels) and the CPU: upstream's SDPA per pair, float16 on CUDA like the flash path, float32
+    on the CPU; the CUDA SDPA backends follow `FASTFORKS_SDPA` (logged once).
     """
-    if q.device.type == "cuda":
+    cuda = q.device.type == "cuda"
+    if cuda and torch.backends.cuda.is_flash_attention_available():
         q, k, v = (x.half().contiguous() for x in (q, k, v))
         out = torch.ops.aten._flash_attention_forward(  # noqa: SLF001 - the varlen SDPA (no public API)
             q,
@@ -51,11 +55,22 @@ def _attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, sq: _Side, sk:
             False,  # noqa: FBT003
         )
         return out[0].float()
+    if cuda:
+        _log_no_flash()
+        q, k, v = (x.half() for x in (q, k, v))
     outs = []
     for (a, b), (c, d) in zip(sq.spans(), sk.spans(), strict=True):
         qi, ki, vi = (x.transpose(0, 1).contiguous() for x in (q[a:b], k[c:d], v[c:d]))
         outs.append(F.scaled_dot_product_attention(qi, ki, vi).transpose(0, 1))
-    return torch.cat(outs)
+    return torch.cat(outs).float()
+
+
+@functools.cache
+def _log_no_flash() -> None:
+    logging.getLogger("fastforks").info(
+        "LightGlue batched matching: this PyTorch build has no flash attention, so the packed pairs run as one SDPA "
+        "call per pair (float16, the backends of FASTFORKS_SDPA)"
+    )
 
 
 class _Side:

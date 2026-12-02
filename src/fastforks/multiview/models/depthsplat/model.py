@@ -20,13 +20,17 @@ directions `S`).
 
 fp16 and kernels: fp16 weights under autocast (upstream trains in fp32 / bf16 mixed); kernels adds the `fastbb` DINOv2
 (flash attention, fp16-accumulate GEMMs) and cuDNN fp16-accumulate convs. The Gaussian adapter runs in fp32.
+
+Apple MLX (`portable_mlx`): the network is hand-written (`mlx_net.py`: UniMatch CNN and transformer, the DINOv2
+branch, the plane-sweep cost volume, the U-Net, the two DPT upsamplers, the Gaussian head); the Gaussian decode above
+stays on the host.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 import torch
@@ -45,10 +49,12 @@ from fastforks.shared.depth_anything_v2 import use_fast_vit
 
 from .net.dpt_head import DPTHead
 from .net.matching import projected_grid, projected_rays, reference_cost_volume
+from .net.mv_transformer import TransformerLayer, window_attention_weights
 from .net.mv_unimatch import MultiViewUniMatch
 
 if TYPE_CHECKING:
     import contextlib
+    from collections.abc import Mapping
 
     from fastforks.multiview._runner import Context
 
@@ -56,6 +62,7 @@ MULTIPLE = 16  # fixed: 1/4 features, two UNet downsamplings and the 2 x 2 atten
 SH_DEGREE = 2  # fixed: the released config (gaussian_adapter.sh_degree)
 SH = (SH_DEGREE + 1) ** 2  # fixed: SH coefficients per channel
 _PORTABLE_WARP_BYTES = 128 * 1024**2  # upper target for one warped-feature tensor across a depth slice
+_WINDOW_SCORE_BYTES = 128 * 1024**2  # largest temporary FP32 softmax band, also the dispatch cutoff
 RAW_DIM = 1 + 2 + 3 + 4 + 3 * SH  # fixed: opacity, pixel offset, scales, rotation (x y z w), SH
 NEIGHBOURS = 2  # fixed: upstream local_mv_match (cost volume against the nearest cameras when more than 3 views)
 C0 = 0.28209479177387814  # fixed: degree-0 SH constant (upstream RGB2SH)
@@ -78,6 +85,8 @@ def network_size(h: int, w: int, long_side: int) -> tuple[int, int]:
 
 class Net(nn.Module):
     """`EncoderDepthSplat`'s modules at inference (same attribute names: the checkpoint keys after `encoder.`)."""
+
+    half_gaussian_inputs: bool = False
 
     def __init__(self) -> None:  # noqa: D107
         super().__init__()
@@ -129,9 +138,11 @@ class Net(nn.Module):
         del res
         match_prob = F.interpolate(match_prob, size=depth.shape[-2:], mode="nearest")
         img = images[0].to(features.dtype)
-        out = self.gaussian_regressor(torch.cat((img, depth[:, None].to(features.dtype), match_prob, features), 1))
-        head_inputs = torch.cat((out, img, features, match_prob), 1)
-        del out, img, features
+        # Both convolutions consume half. Cast before packing and replicate padding, which only copy values.
+        head_prob = match_prob.to(features.dtype) if self.half_gaussian_inputs else match_prob
+        out = self.gaussian_regressor(torch.cat((img, depth[:, None].to(features.dtype), head_prob, features), 1))
+        head_inputs = torch.cat((out, img, features, head_prob), 1)
+        del out, img, features, head_prob
         raw = self.gaussian_head(head_inputs)
         return depth, match_prob, raw
 
@@ -259,7 +270,7 @@ def gaussians(
     }
 
 
-class _Base(Runner):
+class _Common(Runner):
     intrinsics = "required"
     cam_to_world = "required"
     depth_range = "required"
@@ -269,15 +280,11 @@ class _Base(Runner):
     dtypes = ("float32", "float16")
     Params = Params
 
-    def __init__(self, ctx: Context) -> None:
-        super().__init__(ctx)
-        self.net = _net(ctx)
-        self.half = ctx.dtype == "float16"
-        if self.half:
-            self.net.half().to(memory_format=torch.channels_last)
-
-    def _amp(self) -> contextlib.AbstractContextManager[Any]:
-        return torch.autocast(self.ctx.device.type, dtype=torch.float16, enabled=self.half)
+    def network(
+        self, x: torch.Tensor, k: torch.Tensor, c2w: torch.Tensor, near: torch.Tensor, far: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """`Net.forward` on views `[V, 3, h, w]` (scene scaled to near = `NEAR`): depth, probability, raw output."""
+        raise NotImplementedError
 
     def forward(
         self, images: torch.Tensor, intrinsics: torch.Tensor, cam_to_world: torch.Tensor, depth_range: torch.Tensor
@@ -294,8 +301,7 @@ class _Base(Runner):
         net_c2w = c2w.clone()
         net_c2w[:, :3, 3] *= s
         near, far = (depth_range[i].float().mul(s).expand(1, n) for i in (0, 1))
-        with self._amp():
-            depth, prob, raw = self.net(x[None], k[None], net_c2w[None], near, far)
+        depth, prob, raw = self.network(x, k, net_c2w, near, far)
         depth = depth.float() / s
 
         def up(t: torch.Tensor) -> torch.Tensor:
@@ -318,6 +324,25 @@ class _Base(Runner):
             msg = "DepthSplat needs intrinsics, cam_to_world and depth_range"
             raise RuntimeError(msg)
         return self.forward(images, intrinsics, cam_to_world, depth_range)
+
+
+class _Base(_Common):
+    def __init__(self, ctx: Context) -> None:
+        super().__init__(ctx)
+        self.net = _net(ctx)
+        self.half = ctx.dtype == "float16"
+        if self.half:
+            self.net.half().to(memory_format=torch.channels_last)
+
+    def _amp(self) -> contextlib.AbstractContextManager[Any]:
+        return torch.autocast(self.ctx.device.type, dtype=torch.float16, enabled=self.half)
+
+    def network(
+        self, x: torch.Tensor, k: torch.Tensor, c2w: torch.Tensor, near: torch.Tensor, far: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """The torch network (autocast in fp16)."""
+        with self._amp():
+            return self.net(x[None], k[None], c2w[None], near, far)
 
 
 def _chunked_cost_volume(  # noqa: PLR0913, PLR0917 - MultiViewUniMatch hook
@@ -410,6 +435,37 @@ def _fused_cost_volume(
     return out
 
 
+def _compact_window_weights(
+    scores: torch.Tensor, mask: torch.Tensor | None, batch: int, neighbors: int
+) -> torch.Tensor:
+    """Reuse owned half scores while keeping FP32 softmax and the original repeated mask order."""
+    if mask is not None:
+        windows, q, k = mask.shape
+        scores.view(batch, windows, q, neighbors, k).add_(mask[None, :, :, None, :])
+    keys = scores.shape[-1]
+    rows = max(1, _WINDOW_SCORE_BYTES // (keys * 4))
+    for part in scores.view(-1, keys).split(rows):
+        # The next matmul under autocast consumes half weights in the original path as well.
+        part.copy_(torch.softmax(part, dim=-1, dtype=torch.float32))
+    return scores
+
+
+def _kernel_window_weights(
+    _layer: TransformerLayer, scores: torch.Tensor, mask: torch.Tensor | None, batch: int, neighbors: int
+) -> torch.Tensor:
+    if (
+        scores.is_cuda
+        and scores.dtype == torch.float16
+        and scores.is_contiguous()
+        and scores.numel() * scores.element_size() > _WINDOW_SCORE_BYTES
+        and torch.is_autocast_enabled("cuda")
+        and torch.get_autocast_dtype("cuda") == torch.float16
+        and not torch.is_grad_enabled()
+    ):
+        return _compact_window_weights(scores, mask, batch, neighbors)
+    return window_attention_weights(scores, mask, batch, neighbors)
+
+
 class Kernels(_Base):
     """fp16: the `fastbb` DINOv2 (flash attention, fp16-accumulate GEMMs), cuDNN fp16-accumulate convs."""
 
@@ -422,9 +478,13 @@ class Kernels(_Base):
         fastbb.load(ctx.device)
         cudnn_hacc.load(ctx.device)
         use_fast_vit(self.net.depth_predictor.pretrained)
+        for layer in self.net.depth_predictor.transformer.modules():
+            if isinstance(layer, TransformerLayer):
+                override(layer, _kernel_window_weights, "window_weights")
         if _hacc_convs(self.net) == 0:
             msg = "DepthSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
+        self.net.half_gaussian_inputs = True
         # about 2000 launches per call: WDDM's per-launch cost made Windows host-bound (wall 102 vs GPU 88 ms)
         after = cudnn_hacc.capture_after()
         self.graphs = GraphCache(self._eager, graphs=2, capture_after=after) if ctx.params.cuda_graphs else None
@@ -450,8 +510,49 @@ class Kernels(_Base):
             self.graphs.release()
 
 
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable, fp32_inputs=("k_norm", "c2w", "near", "far")),
-}
+class _MlxPortable(_Common):
+    """Apple MLX: the network written in MLX operations (`mlx_net`); the Gaussian decode stays on the host (fp32)."""
+
+    dtypes = ("float32", "float16")
+    module = Runner.module  # the MLX network is not exportable
+    CACHE_MB: ClassVar[dict[str, int]] = {"*": 128}  # the buffer cache this mode asks for, by variant ('*': all)
+
+    def __init__(self, ctx: Context) -> None:
+        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
+        super().__init__(ctx)
+        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        path = ctx.weights()[0]
+
+        def strip(sd: Mapping[str, Any]) -> dict[str, Any]:
+            return {k.removeprefix("encoder."): v for k, v in sd.items()}
+
+        self.mlx = mlx_port.recorded(
+            ctx,
+            mlx_net.LAYOUT,
+            lambda sd: mlx_net.MlxDepthSplat(sd, ctx.dtype),
+            real=lambda: strip(ctx.state_dict(key="state_dict")),
+            skeleton=lambda: strip(mlx_port.header_skeleton(path)["state_dict"]),
+            sources=mlx_net.SOURCES,
+        )
+        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
+            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
+
+            request_cache(self, mb)
+
+    def network(
+        self, x: torch.Tensor, k: torch.Tensor, c2w: torch.Tensor, near: torch.Tensor, far: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """The MLX network: depth `[V, h, w]`, probability `[V, 1, h, w]`, raw head output `[V, RAW_DIM, h, w]`."""
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        k_np, c2w_np, near_np, far_np = (a.detach().float().cpu().numpy() for a in (k, c2w, near[0], far[0]))
+        depth, prob, raw = self.mlx(to_mx(x.float()), k_np, c2w_np, near_np, far_np)
+        return to_torch(depth), to_torch(prob)[:, None], to_torch(raw).permute(0, 3, 1, 2)  # a view of the NHWC map
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, fp32_inputs=("k_norm", "c2w", "near", "far"))}

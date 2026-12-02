@@ -12,7 +12,6 @@ COCO category ids are mapped to `coco-80` and the unused ids dropped, then `scor
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -28,33 +27,16 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.seginfer import pretrained
 
+from .params import MEAN, STD, UNUSED_IDS, Params  # noqa: F401
+from .params import class_map as _class_map
+
 if TYPE_CHECKING:
     from fastforks.detection._runner import Context
-
-MEAN = (0.485, 0.456, 0.406)  # fixed: ImageNet normalisation (the image processor's)
-STD = (0.229, 0.224, 0.225)  # fixed: ImageNet normalisation
-UNUSED_IDS = (12, 26, 29, 30, 45, 66, 68, 69, 71, 83)  # fixed: COCO category ids without a class (1..90)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    arch: str  # transformers class
-    size: int  # square network input
-    num_select: int  # PostProcess: the best (query, class) pairs kept before the threshold
-    score_threshold: float
-    max_detections: int
-    cuda_graphs: bool  # option: kernels replays the network from a CUDA graph
 
 
 def class_map(num_ids: int) -> torch.Tensor:
     """COCO category id (index) -> `coco-80` label; -1 for id 0 and the unused ids."""
-    out, nxt = torch.full((num_ids,), -1, dtype=torch.int64), 0
-    for i in range(1, min(num_ids, 91)):
-        if i not in UNUSED_IDS:
-            out[i], nxt = nxt, nxt + 1
-    return out
+    return torch.from_numpy(_class_map(num_ids))
 
 
 def square(image: torch.Tensor, size: int) -> torch.Tensor:
@@ -229,7 +211,11 @@ class Kernels(Portable):
                 m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
                 override(m, _hacc_conv)
         after = cudnn_hacc.capture_after()
-        self.graphs = GraphCache(self._eager, graphs=1, capture_after=after) if ctx.params.cuda_graphs else None
+        self.graphs = (
+            GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)
+            if ctx.params.cuda_graphs
+            else None
+        )
 
     def _eager(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """Normalisation, network and top-k selection of `square`'s `x`, the graph's forward.
@@ -254,5 +240,6 @@ class Kernels(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}

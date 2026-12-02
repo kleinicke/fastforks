@@ -14,29 +14,11 @@ buffers are not part of the network (the runner normalises with the card's mean 
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-LN_EPS = 1e-6  # fixed: mmpretrain VisionTransformer norm_cfg eps of the Sapiens configs
-IN_EPS = 1e-5  # fixed: torch InstanceNorm2d default (VitHead norm_cfg IN)
-PATCH = 16  # fixed: patch size of every Sapiens ViT
-KERNEL = 4  # fixed: VitHead deconv kernel (stride 2, padding 1)
-STAGES = 3  # fixed: deconv and 1 x 1 conv layers of the seg configs (each Sequential holds conv, norm, act)
-
-
-@dataclass(frozen=True)
-class Arch:
-    """Network shape (card `[params]`)."""
-
-    embed_dim: int
-    depth: int
-    num_heads: int
-    grid: tuple[int, int]  # position-table grid (input size / 16)
-    channels: int  # decode head width
-    num_classes: int
+from fastforks.segmentation.models.sapiens.params import IN_EPS, KERNEL, LN_EPS, PATCH, STAGES, Arch
 
 
 class Attention(nn.Module):

@@ -13,12 +13,15 @@ on them in float32; those convs are never cast to float16 (their batch-norm runn
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import sys
+from contextlib import nullcontext
 from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
 
+from fastforks._core.checkpoint import load_strict
+from fastforks._core.deferred_init import skipped_init
 from fastforks._core.half import fp16_accumulate, fp32_accumulate
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.patch import override
@@ -27,25 +30,17 @@ from fastforks.kernels import image_normalize
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap, swin_v1
 from fastforks.shared.cnn_kernels import fold_bn
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, graph_replay_allowed
+from fastforks.shared.swin_v1.fast import geometry_stamp
 
 from .net import InSPyReNet_SwinB
 from .net.modules.attention_module import SICA
 from .net.modules.layers import Conv2d
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.matting._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params`.
-
-    Attributes:
-        size: Network input side (square; transparent-background's `base_size`).
-    """
-
-    size: int
+    from fastforks.shared.swin_v1.net.swin_v1 import BasicLayer
 
 
 def _sica(
@@ -140,11 +135,33 @@ def _fold_batchnorms(net: torch.nn.Module) -> int:
     return n
 
 
+def _assign_checkpoint(ctx: Context) -> bool:
+    """Keep official Linux CUDA checkpoint tensors mapped until the FP32 device move."""
+    return (
+        sys.platform == "linux"
+        and ctx.mode == "kernels"
+        and ctx.device.type == "cuda"
+        and ctx.dtype == "float16"
+        and ctx.user_weights is None
+        and ctx.user_state is None
+        and (
+            ctx.variant.ref == "inspyrenet-fast@1"
+            # Base added first-request VRAM in a paired cudaMallocAsync run.
+            or (ctx.variant.ref == "inspyrenet@1" and torch.cuda.get_allocator_backend() == "native")
+        )
+    )
+
+
 def _net(ctx: Context, dtype: torch.dtype, *, fold: bool = False) -> torch.nn.Module:
     s = ctx.params.size
-    net = InSPyReNet_SwinB(depth=64, pretrained=False, base_size=[s, s], threshold=None)
-    net.load_state_dict(ctx.state_dict())
-    torch.nn.Module.to(net, ctx.device)  # upstream's `to(device)` takes no dtype
+    assign = fold and _assign_checkpoint(ctx)
+    with skipped_init() if assign else nullcontext():
+        net = InSPyReNet_SwinB(depth=64, pretrained=False, base_size=[s, s], threshold=None)
+    if assign:
+        load_strict(net, ctx.state_dict(), f"{ctx.variant.ref} checkpoint", assign=True)
+    else:
+        net.load_state_dict(ctx.state_dict())
+    torch.nn.Module.to(net, ctx.device)  # upstream's `to(device)` takes no dtype; folding mutates the device copy
     if fold and not _fold_batchnorms(net):
         msg = "InSPyReNet kernels: no Conv2d BatchNorm to fold (the module tree changed)"
         raise RuntimeError(msg)
@@ -225,18 +242,58 @@ class Kernels(Portable):
                     override(m, _sica_nhwc)
         self.mean = torch.tensor(IMAGENET_MEAN, device=ctx.device)
         self.std = torch.tensor(IMAGENET_STD, device=ctx.device)
-        self.graphs = SmallShapeGraphs(super()._net, pixels=2**21)
+        policy = ctx.params.cuda_graph_policy
+        enabled = policy == "on" or (policy == "auto" and (sys.platform != "linux" or ctx.params.cuda_graph_on_linux))
+        self._track_geometry = (
+            enabled
+            and sys.platform == "linux"
+            and ctx.device.type == "cuda"
+            and ctx.variant.ref == "inspyrenet-fast@1"
+            and ctx.user_weights is None
+            and ctx.user_state is None
+            and self.dtype == torch.float16
+        )
+        self._prepared_geometry: tuple[object, int] | None = None
+        self.graphs = SmallShapeGraphs(
+            super()._net, pixels=2**21, enabled=enabled, capture_warmup=self._needs_network_warmup
+        )
+
+    def _needs_network_warmup(self, image: torch.Tensor) -> bool:
+        """A successful eager Fast call prepares the window tables and biases for native capture."""
+        return (
+            not self._track_geometry
+            or self._prepared_geometry is None
+            or image.shape != (1, 3, 384, 384)
+            or image.dtype != torch.float16
+            or self._prepared_geometry != geometry_stamp()
+            or any(
+                (bias := getattr(block.attn, "_fast_bias", None)) is None or bias.dtype != image.dtype
+                for layer in cast("swin_v1.SwinTransformer", self.net.backbone).layers
+                for block in cast("BasicLayer", layer).blocks
+            )
+        )
 
     def _normalize(self, x: torch.Tensor) -> torch.Tensor:
         return image_normalize.normalize(x, self.mean, self.std)
 
     def _net(self, x: torch.Tensor) -> torch.Tensor:
         with fp16_accumulate():  # also while a graph captures: its GEMMs keep the fp16-accumulate kernels
+            if (
+                self._track_geometry
+                and self._prepared_geometry is None
+                and x.shape == (1, 3, 384, 384)
+                and graph_replay_allowed()
+                and torch.cuda.get_allocator_backend() == "native"
+            ):
+                result = self.graphs(x)
+                self._prepared_geometry = geometry_stamp()
+                return result
             return self.graphs(x)
 
     def release_graphs(self) -> None:
         """Release captured activation buffers."""
         self.graphs.release()
+        self._prepared_geometry = None
 
 
 class _OneImage(Portable):
@@ -245,8 +302,21 @@ class _OneImage(Portable):
     batch = 1
 
 
+def _skeleton(params: Params) -> torch.nn.Module:
+    """The network without weights (the MLX conversion cache builds it on the meta device)."""
+    s = params.size
+    return InSPyReNet_SwinB(depth=64, pretrained=False, base_size=[s, s], threshold=None)
+
+
+def _cpu_net(ctx: Context) -> torch.nn.Module:
+    net = _skeleton(ctx.params)
+    net.load_state_dict(ctx.state_dict())
+    return net.eval()
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_OneImage, attrs=(), methods=("_net",)),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OneImage, attrs=(), methods=("_net",))}

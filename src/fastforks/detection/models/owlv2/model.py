@@ -9,7 +9,7 @@ As the Hugging Face `Owlv2ImageProcessor` + `post_process_object_detection` (tra
   is above the threshold (strictly); boxes are scaled by the padded square's side (they may leave the image).
 
 The queries are class names (`text`), else the card's label set; each name is tokenized as the `CLIPTokenizer` of the
-checkpoint (max 16 tokens) and embedded by the text tower once (the embeddings of the last `_TEXT_CACHE` query lists
+checkpoint (max 16 tokens) and embedded by the text tower once (the embeddings of the last `TEXT_CACHE` query lists
 are kept). The image tower and the heads run every call: the encoder layers in the compute dtype (portable: merged qkv +
 SDPA; kernels: fused fp16 GEMMs, CUDA graph), the final norms and heads in float32.
 """
@@ -17,9 +17,9 @@ SDPA; kernels: fused fp16 GEMMs, CUDA graph), the final norms and heads in float
 from __future__ import annotations
 
 import math
+import sys
 import threading
 from collections import OrderedDict
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -36,25 +36,12 @@ from fastforks.shared.clip_tokenizer import ClipTokenizer
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.seginfer import pretrained
 
+from .params import CONTEXT, MEAN, QUICK_GELU, SILU, STD, TEXT_CACHE, Params
+
 if TYPE_CHECKING:
     from fastforks.detection._runner import Context
 
-MEAN = (0.48145466, 0.4578275, 0.40821073)  # fixed: OpenAI CLIP normalisation (the image processor's)
-STD = (0.26862954, 0.26130258, 0.27577711)  # fixed: OpenAI CLIP normalisation
-CONTEXT = 16  # fixed: the processor's text max_length (OWL-ViT / OWLv2 position table)
-QUICK_GELU = 1.702  # fixed: QuickGELU(x) = x * sigmoid(1.702 x) = SiLU(1.702 x) / 1.702
-SILU = 3  # fixed: fused-GEMM epilogue code of SiLU (`fastforks._optimize.conv_ops`)
-_TEXT_CACHE = 8  # fixed: cache policy, query lists whose text embeddings are kept
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    arch: str  # transformers class
-    score_threshold: float
-    max_detections: int
-    cuda_graphs: bool
+_DIRECT_CHECKPOINTS = frozenset(("owlv2-b16@1", "owlv2-l14@1"))
 
 
 def gaussian_resize(x: torch.Tensor, size: int) -> torch.Tensor:
@@ -76,6 +63,20 @@ def gaussian_resize(x: torch.Tensor, size: int) -> torch.Tensor:
     return F.interpolate(x, size=(size, size), mode="bilinear", align_corners=False, antialias=False)
 
 
+def _place(net: Any, device: torch.device, dtype: torch.dtype, *, direct: bool) -> None:  # noqa: ANN401 - transformers network
+    """Move the compute towers in their run dtype and keep final vision norms and heads in float32."""
+    owl = net.owlv2
+    vis = owl.vision_model
+    compute = (vis.embeddings, vis.pre_layernorm, vis.encoder, owl.text_model, owl.text_projection)
+    if not direct:
+        net.to(device)
+    for part in compute:
+        part.to(device=device if direct else None, dtype=dtype)
+    if direct:
+        # The already-moved towers are reused. Upload the remaining FP32 heads and buffers.
+        net.to(device)
+
+
 class Portable(Runner):
     """transformers' network; image tower layers in the compute dtype (merged qkv + SDPA), norms and heads float32."""
 
@@ -92,13 +93,15 @@ class Portable(Runner):
         self.dt = ctx.torch_dtype
         vc = net.config.vision_config
         self.size, self.patch = vc.image_size, vc.patch_size
-        net.to(ctx.device)
+        direct = (
+            ctx.device.type == "cuda"
+            and self.dt == torch.float16
+            and ctx.variant.ref in _DIRECT_CHECKPOINTS
+            and ctx.user_weights is None
+            and ctx.user_state is None
+        )
+        _place(net, ctx.device, self.dt, direct=direct)
         vis = net.owlv2.vision_model
-        vis.embeddings.to(self.dt)
-        vis.pre_layernorm.to(self.dt)
-        vis.encoder.to(self.dt)
-        net.owlv2.text_model.to(self.dt)
-        net.owlv2.text_projection.to(self.dt)
         self.net = net
         self.layers = list(vis.encoder.layers)
         for lay in self.layers:
@@ -117,7 +120,7 @@ class Portable(Runner):
         self._lock = threading.Lock()
 
     def queries(self, names: tuple[str, ...]) -> torch.Tensor:
-        """Normalised text embeddings `[Q, D]` float32 of `names` (cached for the `_TEXT_CACHE` latest lists)."""
+        """Normalised text embeddings `[Q, D]` float32 of `names` (cached for the `TEXT_CACHE` latest lists)."""
         with self._lock:
             hit = self._text.get(names)
             if hit is not None:
@@ -135,7 +138,7 @@ class Portable(Runner):
         with self._lock:
             q = self._text.setdefault(names, q)
             self._text.move_to_end(names)
-            while len(self._text) > _TEXT_CACHE:
+            while len(self._text) > TEXT_CACHE:
                 self._text.popitem(last=False)
         return q
 
@@ -264,7 +267,11 @@ class Kernels(Portable):
             del lay.ff_wqkv  # the fused filters replace the Linear weights (the biases stay), as in CLIPSeg
             for mod, name in ((a.out_proj, "weight"), (m.fc1, "weight"), (m.fc1, "bias"), (m.fc2, "weight")):
                 mod.register_parameter(name, None)
-        self.graphs = GraphCache(self._joined, graphs=1) if ctx.params.cuda_graphs else None
+        self.graphs = (
+            GraphCache(self._joined, graphs=1, capture_warmup=sys.platform != "linux")
+            if ctx.params.cuda_graphs
+            else None
+        )
 
     def layer(self, lay: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - an Owlv2EncoderLayer
         """`Owlv2EncoderLayer.forward` with fused GEMM epilogues."""
@@ -304,5 +311,6 @@ class Kernels(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("image",)),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("image",))}

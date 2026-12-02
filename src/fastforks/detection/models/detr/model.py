@@ -17,13 +17,13 @@ stay float32. Kernels runs the ResNet convs as cuDNN fused conv + bias + ReLU (+
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.half import fp16_accumulate
+from fastforks._core.mlx_cast import keep_float32
 from fastforks._core.upload import device_tensor
 from fastforks.detection._convs import Convs, FusedConvs
 from fastforks.detection._runner import Forward, Runner
@@ -32,45 +32,16 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.pil_resize import pil_bilinear
 
-from .net import Arch, Detr, fold_frozen_bn
+from .net import Detr, fold_frozen_bn
+from .params import MEAN, STD, Params, class_ids, resized_size
 
 if TYPE_CHECKING:
     from fastforks.detection._runner import Context
 
-MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)  # fixed: ImageNet statistics of the DETR input transform
-UNUSED_IDS = (12, 26, 29, 30, 45, 66, 68, 69, 71, 83)  # fixed: COCO category ids without a class (1..90)
-
-
-@dataclass(frozen=True)
-class Params(Arch):
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    min_size: int  # shortest edge after resizing
-    max_size: int  # longest edge cap
-    score_threshold: float  # option: minimum class score
-    max_detections: int  # option: detections per image
-    cuda_graphs: bool  # option: kernels replays the network from a CUDA graph for repeated shapes
-
 
 def class_map(num_ids: int) -> torch.Tensor:
     """COCO category id (index) -> `coco-80` label, -1 for the unused ids and the padding id 0 (and ids above 90)."""
-    out, nxt = torch.full((num_ids,), -1, dtype=torch.int64), 0
-    for i in range(1, min(num_ids, 91)):
-        if i not in UNUSED_IDS:
-            out[i], nxt = nxt, nxt + 1
-    return out
-
-
-def resized_size(h: int, w: int, short: int, long: int) -> tuple[int, int]:
-    """DETR `RandomResize.get_size_with_aspect_ratio` (truncating, not rounding)."""
-    size = short
-    if max(h, w) / min(h, w) * size > long:
-        size = round(long * min(h, w) / max(h, w))
-    if min(h, w) == size:
-        return h, w
-    if w < h:
-        return int(size * h / w), size
-    return size, int(size * w / h)
+    return torch.from_numpy(class_ids(num_ids))
 
 
 def prepare(image: torch.Tensor, p: Params) -> torch.Tensor:
@@ -105,6 +76,8 @@ class Portable(Runner):
         self.net = net.to(ctx.device, self.dt).to(memory_format=self.mf)
         self.net.class_embed.float()
         self.net.bbox_embed.float()
+        if mlx_wrap.twin_dtype() == "float16":  # the twin of a float16 MLX replay: the same heads stay float32
+            keep_float32(self.net.class_embed, self.net.bbox_embed)
         self.ids = class_map(ctx.params.num_classes).to(ctx.device)
 
     def _logits(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -174,6 +147,7 @@ class Kernels(Portable):
             pixels=_GRAPH_PIXELS,
             enabled=ctx.params.cuda_graphs,
             capture_after=cudnn_hacc.capture_after(),
+            capture_warmup=cudnn_hacc.BUILD_AFTER > 0,
         )
 
     def _network(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -188,8 +162,16 @@ class Kernels(Portable):
         self.graphs.release()
 
 
+def _network(ctx: Context) -> Detr:
+    """The network with the checkpoint (FrozenBatchNorm folded): float32, CPU."""
+    net = Detr(ctx.params)
+    net.load_state_dict(fold_frozen_bn(ctx.state_dict(key="model", strip="")))
+    return net.eval()
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable, cache_mb=1024),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, cache_mb=1024)}

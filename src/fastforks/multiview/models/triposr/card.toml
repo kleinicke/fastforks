@@ -1,0 +1,55 @@
+schema = 2
+name = "TripoSR"
+summary = "TripoSR (Tochilkin et al. 2024, Stability AI and Tripo AI): a feed-forward image-to-3D model that turns one object photo into a coloured triangle mesh in well under a second. A DINO ViT-B/16 image encoder conditions a 16-block transformer that predicts a triplane NeRF (3 x 40 x 64 x 64); the mesh is the marching-cubes surface of its density, coloured per vertex. Input: one view of a single object on a plain background, best prepared with `multiview.object_view` (object centred on grey from an RGBA image or a matting alpha)."
+tier = "experimental"
+uses = ["mlx_vit", "mlx_wrap"]  # fastforks.shared modules this family imports
+outputs = ["mesh", "triplane"]  # triplane: [1, 3, 40, 64, 64] scene code (the NeRF decoder's input)
+
+limitations = [
+  "One object per call, one view: the input should show a single object centred on a plain background (`multiview.object_view`); clutter or a full scene gives poor shapes. No depth maps or cameras are returned.",
+  "The mesh is in TripoSR's normalised object frame (inside a cube of half-side 0.87) at an unknown scale; it is not aligned to any camera.",
+  "Background removal is not part of the model: pass an RGBA image or a matting alpha to `multiview.object_view` (upstream uses rembg).",
+  "Portable: the time goes into the NeRF decoder MLP on the resolution^3 grid (memory-bound GEMMs), so `resolution=512` costs about 6x `256`; `kernels` (CUDA) fuses that MLP into one tensor-core kernel (RTX 5060 Ti: 372 -> 114 ms at 256). Apple MLX runs the marching cubes in PyTorch on the CPU.",
+]
+
+[output]
+kind = "scale_invariant"  # normalised object frame of unknown scale
+
+[upstream]
+repo = "https://github.com/VAST-AI-Research/TripoSR"
+commit = "107cefdc244c39106fa830359024f6a2f1c78871"  # tsr/system.py forward + extract_mesh re-implemented in model.py
+
+[licence]
+code = "MIT"
+weights = "MIT"  # stabilityai/TripoSR model card: license mit
+files = ["LICENSE"]
+training_data = ["objaverse"]
+training_note = "Per the report (arXiv 2403.02151): a curated subset of Objaverse rendered with varied lighting; the encoder is initialised from DINO ViT-B/16."
+evidence = "https://github.com/VAST-AI-Research/TripoSR/blob/107cefdc244c39106fa830359024f6a2f1c78871/LICENSE and https://huggingface.co/stabilityai/TripoSR/blob/5b521936b01fbe1890f6f9baed0254ab6351c04a/README.md (license: mit)"
+
+[io]
+input = "0-1"  # the runner resizes to 512 x 512 (bilinear, antialiased) and ImageNet-normalises itself
+pad = "none"
+
+[options]
+resolution = { default = 256, min = 16, max = 1024 }  # marching-cubes grid samples per axis (upstream --mc-resolution)
+threshold = { default = 25.0, min = 0.0 }  # iso-level of the activated density (upstream extract_mesh threshold)
+
+[modes.portable]
+cuda_dtype = "float16"
+mps_dtypes = ["float32", "float16"]
+mlx_dtypes = ["float32", "float16"]
+
+[modes.kernels]
+kernels = ["triposr_ops"]
+
+[[papers]]
+title = "TripoSR: Fast 3D Object Reconstruction from a Single Image"
+url = "https://arxiv.org/abs/2403.02151"
+date = "2024-03-04"
+venue = "arXiv"
+
+[[variants]]
+id = "triposr"
+revision = 1
+weights = [{ name = "model.ckpt", size = 1677246742, sha256 = "429e2c6b22a0923967459de24d67f05962b235f79cde6b032aa7ed2ffcd970ee", url = "https://huggingface.co/stabilityai/TripoSR/resolve/5b521936b01fbe1890f6f9baed0254ab6351c04a/model.ckpt" }]

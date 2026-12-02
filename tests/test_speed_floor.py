@@ -8,9 +8,11 @@ violation fails too, so the list shrinks with each fix. Re-measuring against the
 import json
 from argparse import Namespace
 from subprocess import CompletedProcess
+from types import SimpleNamespace
 
 import pytest
 
+import gen_docs
 import merge_check
 import speed_check
 
@@ -26,6 +28,13 @@ def test_allowlist_entries_give_a_reason():
     for key, reason in json.loads(speed_check.ALLOW.read_text(encoding="utf-8")).items():
         assert isinstance(reason, str), key
         assert len(reason) > 20, key
+
+
+def test_startup_distinguishes_a_fresh_process_from_a_new_shape():
+    later = {"mode": "kernels", "input": "1080x1920", "cold": True, "first_call_cold": False, "first_call_s": 0.2}
+    first = later | {"input": "480x854", "first_call_cold": True, "first_call_s": 0.1}
+    assert gen_docs._startup("flow", [later, first], [])["kernels"] == (first, "", "")
+    assert gen_docs._startup("flow", [later], [])["kernels"] == (later, "", gen_docs._WARM)
 
 
 def test_speed_floor_recognizes_task_organized_scene(tmp_path):
@@ -70,6 +79,26 @@ def test_supplemental_tracking_row_is_not_scheduled():
     assert {j["mode"] for j in jobs} == {"portable", "kernels"}
     assert all(j["inputs"] for j in jobs)
     assert all(len(inp["label"].split("x")) == 2 for j in jobs for inp in j["inputs"])
+
+
+def test_edges_compile_and_tensorrt_use_the_task_standard_input():
+    jobs = speed_check.jobs(["hed"], modes=("compile", "tensorrt"))
+    assert {j["mode"] for j in jobs} == {"compile", "tensorrt"}
+    assert all([inp["label"] for inp in j["inputs"]] == ["1080x1920"] for j in jobs)
+
+
+@pytest.mark.parametrize(
+    ("family", "label", "shape"),
+    [("memfof", "375x1242", (1, 375, 1242)), ("sea_raft", "1080x1920", (1, 1080, 1920))],
+)
+def test_flow_export_uses_source_geometry(family, label, shape):
+    """An optical-flow export performs the runner's resize itself."""
+    model = Namespace(card=Namespace(family=family))
+
+    def capture_runner_input():
+        pytest.fail("runner input shape has already been transformed")
+
+    assert speed_check._net_input(model, "flow", capture_runner_input, label) == shape
 
 
 def test_timing_export_preserves_clip_scope(tmp_path, capsys):
@@ -169,6 +198,66 @@ def test_full_timing_can_skip_runner_replay(monkeypatch, tmp_path):
     assert (rows[0]["ms"], rows[0]["peak_alloc_mb"]) == (1.0, 2)
     assert rows[0]["core_skipped"]
     assert "core_ms" not in rows[0]
+
+
+def test_restoration_core_capture_preserves_runner_postprocessing():
+    """Record a runner-only replay without replacing the public output transform."""
+
+    class Runner:
+        def __call__(self, image):
+            return {"image": image * 2}
+
+        def run_with_post(self, image, post):
+            return post(self(image)["image"])
+
+    capture = speed_check._Capture(Runner())
+    assert capture.run_with_post(3, lambda image: image + 1) == 7
+    assert capture.run_with_post(5, lambda image: image + 1) == 11
+    runner, args, kwargs = capture.__dict__["_args"]
+    assert runner(*args, **kwargs) == {"image": 6}
+
+
+def test_core_timing_uses_its_own_input_size(monkeypatch):
+    """Recording the first size's runner must neither measure nor warm the last size."""
+    import torch  # noqa: PLC0415
+
+    built, ran = [], []
+
+    class Model:
+        backend = SimpleNamespace(mode="kernels", dtype="float16", kernels=())
+
+        def __init__(self):
+            self._runner = lambda label: ran.append(label) or label
+
+        def __call__(self, label):
+            return self._runner(label)
+
+    def inputs(_model, _task, _ref, value):
+        built.append(value["label"])
+        return (value["label"],), {}
+
+    task = SimpleNamespace(load=lambda *_args, **_kwargs: Model())
+    monkeypatch.setattr(speed_check, "importlib", SimpleNamespace(import_module=lambda _name: task))
+    monkeypatch.setattr(speed_check, "lib_inputs", inputs)
+    monkeypatch.setattr(speed_check, "_sync", lambda: None)
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
+    spec = {
+        "task": "interpolation",
+        "mode": "kernels",
+        "ref": "example",
+        "inputs": [
+            {"label": "480x854"},
+            {"label": "1080x1920"},
+        ],
+    }
+    _, [(_, _, small_core), (_, _, large_core)] = speed_check._lib_job(spec)
+
+    assert small_core() == "480x854"
+    assert built == ["480x854"]
+    assert ran == ["480x854", "480x854"]  # public recording, then direct runner timing
+    assert large_core() == "1080x1920"
+    assert built == ["480x854", "1080x1920"]
+    assert ran[-2:] == ["1080x1920", "1080x1920"]
 
 
 def test_resume_distinguishes_full_timing_and_runner_timing(monkeypatch):

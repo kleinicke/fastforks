@@ -11,7 +11,6 @@ runs in the context dtype; the coarse and fine similarities, the dual-softmax an
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -26,30 +25,10 @@ from fastforks.shared import cnn_kernels, mlx_wrap
 from fastforks.shared.cnn_kernels import conv_ep
 
 from .net.loftr import BasicBlock, LoFTR, ResNetFPN_8_2
+from .params import DIVISOR, GRAY, Params, resized_size
 
 if TYPE_CHECKING:
     from fastforks.matching._runner import Context
-
-GRAY = (0.299, 0.587, 0.114)  # fixed: OpenCV's RGB -> gray weights (upstream reads the images with cv2 as grayscale)
-DIVISOR = 8  # fixed: the coarse stride (upstream `df`)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant parameters and load options."""
-
-    temp_bug_fix: bool  # the position encoding the weights were trained with (upstream issue #41)
-    border_rm: int  # coarse cells removed at the border (upstream eval configs: outdoor 2, indoor 0)
-    threshold: float  # coarse dual-softmax confidence (upstream 0.2)
-    long_side: int  # longest side the images are matched at; 0 = the input size
-
-
-def resized_size(h: int, w: int, long_side: int) -> tuple[int, int]:
-    """Upstream `get_resized_wh` (longest side `long_side`, rounded) + `get_divisible_wh` (multiples of 8, cut down)."""
-    if long_side > 0:
-        s = long_side / max(h, w)
-        h, w = round(h * s), round(w * s)
-    return h // DIVISOR * DIVISOR, w // DIVISOR * DIVISOR
 
 
 class Matcher(nn.Module):
@@ -188,8 +167,9 @@ class Kernels(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    # float16: the backbone's ragged 3x3 convs (196 channels) padded into MLX's Winograd, as in float32; unpadded
-    # they run on the GEMM path and the backbone is slower than in float32 (854 vs 509 ms at 768 x 1024). The
-    # golden error is the same either way (outdoor mean 0.0023).
-    "portable_mlx": mlx_wrap.port(Portable, attrs=("net.loftr.backbone", "net.loftr.loftr_coarse"), half_wino_pad=True),
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {
+    # float16: the backbone's ragged 3x3 convs (196 channels) padded into MLX's Winograd, as in float32
+    "portable_mlx": mlx_wrap.port(Portable, attrs=("net.loftr.backbone", "net.loftr.loftr_coarse"), half_wino_pad=True)
 }

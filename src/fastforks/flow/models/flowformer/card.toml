@@ -3,7 +3,7 @@ name = "FlowFormer Small"
 summary = "FlowFormer Small (ECCV 2022): convolutional features, a latent cost-memory transformer and recurrent flow decoding. The authors' Small checkpoints, with plain float32 inference."
 tier = "experimental"
 outputs = ["flow"]
-uses = ["cuda_graphs", "libnet", "cuda_softmax", "mlx_wrap"]
+uses = ["cspnext", "cuda_graphs", "cuda_softmax", "instance_norm", "libnet", "mlx_convcore", "mlx_flow", "mlx_twins", "mlx_wrap"]
 limitations = [
   "Only the Small architecture is included.",
   "Default CUDA inference uses the validated float32 precision. The optional float16 portable path requires separate accuracy validation.",
@@ -70,7 +70,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["flow_upsample"]
+kernels = ["flow_upsample", "raft_flow", "fastbb"]
 dtype = "float32"
 
 [[papers]]

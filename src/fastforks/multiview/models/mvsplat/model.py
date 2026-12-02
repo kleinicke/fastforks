@@ -29,7 +29,7 @@ import functools
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 import torch
@@ -554,11 +554,93 @@ class MetalKernels(Portable):
         return Runner.module(self)
 
 
-_Mlx = mlx_wrap.port(Portable, kernels_fp16_only=True)
+class _MlxPortable(Runner):
+    """Apple MLX: the network written in MLX operations and Metal kernels (`mlx_net`) from the checkpoint's tensors."""
+
+    intrinsics = "required"
+    cam_to_world = "required"
+    depth_range = "required"
+    per_view = True
+    min_views = 2
+    batch = None
+    Params = Params
+    dtypes = ("float32", "float16")
+    module = Runner.module  # the MLX network is not exportable
+    CACHE_MB: ClassVar[dict[str, int]] = {"*": 128}  # the buffer cache this mode asks for, by variant ('*': all)
+
+    def __init__(self, ctx: Context) -> None:
+        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
+        super().__init__(ctx)
+        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        def encoder() -> dict[str, Any]:
+            sd = ctx.state_dict(key="state_dict")
+            return {k.removeprefix("encoder."): v for k, v in sd.items() if k.startswith("encoder.")}
+
+        self.mlx = mlx_port.recorded(
+            ctx,
+            mlx_net.LAYOUT,
+            lambda sd: mlx_net.MlxMvsplat(sd, ctx.dtype),
+            real=encoder,
+            skeleton=encoder,
+            sources=mlx_net.SOURCES,
+        )
+        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
+            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
+
+            request_cache(self, mb)
+
+    def __call__(
+        self,
+        images: torch.Tensor,
+        intrinsics: torch.Tensor | None,
+        cam_to_world: torch.Tensor | None,
+        depth_range: torch.Tensor | None,
+    ) -> dict[str, torch.Tensor]:
+        """`_Base.forward` with the network in MLX: depth and confidence of every view and the scene's Gaussians."""
+        if intrinsics is None or cam_to_world is None or depth_range is None:  # the core checks required inputs
+            msg = "MVSplat needs intrinsics, cam_to_world and depth_range"
+            raise RuntimeError(msg)
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        n, _, h0, w0 = images.shape
+        hn, wn = network_size(h0, w0, self.ctx.params.long_side)
+        x = images.float()
+        if (hn, wn) != (h0, w0):
+            x = F.interpolate(x, (hn, wn), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
+        k = normalized_intrinsics(intrinsics, h0, w0)
+        c2w = cam_to_world.float()
+        s = NEAR / depth_range[0].float()  # the network is not scale invariant: depth residuals in 1 / scene units
+        net_c2w = c2w.clone()
+        net_c2w[:, :3, 3] *= s
+        near, far = (depth_range[i].float().mul(s).expand(n) for i in (0, 1))
+        depth, prob, opacity, raw = self.mlx(
+            to_mx(x.contiguous()),
+            k.double().numpy(),
+            net_c2w.double().numpy(),
+            near.double().numpy(),
+            far.double().numpy(),
+        )
+        depth = to_torch(depth) / s
+        raw = to_torch(raw).permute(0, 3, 1, 2)
+
+        def up(t: torch.Tensor) -> torch.Tensor:
+            return F.interpolate(t.float(), (h0, w0), mode="bilinear", align_corners=False)[:, 0]
+
+        return {"depth": up(depth[:, None]), "confidence": up(to_torch(prob)[:, None])} | gaussians(
+            raw, depth, to_torch(opacity), k, c2w
+        )
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": _Mlx,
-    "kernels_mlx": _Mlx,
+    "portable_mlx": _MlxPortable,
+    "kernels_mlx": _MlxPortable,
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the graph port the hand-written network replaced
+_Mlx = mlx_wrap.port(Portable, kernels_fp16_only=True)
+GRAPH_RUNNERS = {"portable_mlx": _Mlx, "kernels_mlx": _Mlx}

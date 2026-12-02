@@ -13,7 +13,6 @@ multi-scale deformable attention) and fp16-accumulate GEMMs.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -32,23 +31,10 @@ from fastforks.shared.seginfer import (
     upsample_argmax,
 )
 
+from .params import Params
+
 if TYPE_CHECKING:
     from fastforks.segmentation._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params`.
-
-    Attributes:
-        arch: transformers class, `"Mask2FormerForUniversalSegmentation"`.
-        resize: Test-time resize rule (`fastforks.shared.seginfer.target_size`), e.g. `["short", 640, 2560]`.
-        pad: The padded input's sides are multiples of this.
-    """
-
-    arch: str
-    resize: tuple[str, int, int]
-    pad: int
 
 
 class Portable(Runner):
@@ -63,7 +49,7 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
         super().__init__(ctx)
-        self.net = MaskFormer(pretrained(ctx), ctx.torch_dtype, kernels=self.kernels).to(ctx.device)
+        self.net = MaskFormer(pretrained(ctx), ctx.torch_dtype, kernels=self.kernels).to_device(ctx.device)
 
     def _scores(self, image: torch.Tensor) -> torch.Tensor:
         """Semantic scores of one image `[1, 150, rh, rw]` at the resized image size, in the network dtype."""
@@ -106,6 +92,6 @@ class Kernels(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable),
-    "kernels_mlx": mlx_wrap.port(Portable),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable), "kernels_mlx": mlx_wrap.port(Portable)}

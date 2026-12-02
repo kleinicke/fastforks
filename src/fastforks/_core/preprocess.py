@@ -7,13 +7,21 @@ families that handle their own inputs (`io = "raw"`).
 from __future__ import annotations
 
 import functools
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
-import torch
-import torch.nn.functional as F
+import numpy as np
+
+from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
+    import torch
+    import torch.nn.functional as F
+
     from fastforks._core.cards import Io
+else:
+    torch = lazy("torch")
+    F = lazy("torch.nn.functional")
+
 
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
@@ -58,18 +66,37 @@ def pad_to(x: torch.Tensor, io: Io) -> tuple[torch.Tensor, Crop]:
     return x, Crop(pads[2], pads[0], h, w)
 
 
+def pad_to_host(x: np.ndarray, io: Io) -> tuple[np.ndarray, Crop]:
+    """`pad_to` of a `[B, C, H, W]` NumPy array (no torch): replicate or zero fill."""
+    h, w = x.shape[-2:]
+    left, right, top, bottom = pad_widths(h, w, io)
+    if left or right or top or bottom:
+        widths = ((0, 0), (0, 0), (top, bottom), (left, right))
+        x = np.pad(x, widths, mode="edge") if io.pad_fill == "replicate" else np.pad(x, widths)
+    return x, Crop(top, left, h, w)
+
+
 @functools.cache
 def _channels(values: tuple[float, ...], device: torch.device) -> torch.Tensor:
     """`[1, C, 1, 1]` constant on `device`, made once (a new CUDA tensor from a list is a blocking host copy)."""
     return torch.tensor(values, device=device, dtype=torch.float32).view(1, -1, 1, 1)
 
 
+def mean_std(io: Io) -> tuple[tuple[float, ...], tuple[float, ...]] | None:
+    """The per-channel `(mean, std)` that `scale` normalises with, or `None` if `io.input` is no normalisation."""
+    if io.input == "imagenet":
+        return IMAGENET_MEAN, IMAGENET_STD
+    if io.input == "mean_std":
+        return tuple(io.mean), tuple(io.std)
+    return None
+
+
 def scale(x: torch.Tensor, io: Io) -> torch.Tensor:
     """`[0, 1]` RGB -> the value range the network expects (`io.input`)."""
     if io.input == "0-255":
         return x * 255.0
-    if io.input in {"imagenet", "mean_std"}:
-        mean, std = (IMAGENET_MEAN, IMAGENET_STD) if io.input == "imagenet" else (io.mean, io.std)
+    if (norm := mean_std(io)) is not None:
+        mean, std = norm
         if torch.compiler.is_compiling() or torch.jit.is_tracing():  # traced graphs keep their constants inline
             m, s = (torch.tensor(v, device=x.device, dtype=torch.float32).view(1, 3, 1, 1) for v in (mean, std))
         else:
@@ -109,6 +136,63 @@ def resize_crop(x: torch.Tensor, io: Io) -> torch.Tensor:
         if h < io.crop or w < io.crop:  # zero-pad like torchvision's CenterCrop
             pw, ph = max(io.crop - w, 0), max(io.crop - h, 0)
             x = F.pad(x, (pw // 2, (pw + 1) // 2, ph // 2, (ph + 1) // 2))
+            h, w = x.shape[-2:]
+        top, left = round((h - io.crop) / 2), round((w - io.crop) / 2)
+        x = x[..., top : top + io.crop, left : left + io.crop]
+    return x
+
+
+def scale_host(x: np.ndarray, io: Io) -> np.ndarray:
+    """`scale` of a `[B, C, H, W]` float32 array (NumPy, no torch)."""
+    if io.input == "0-255":
+        return x * np.float32(255.0)
+    if (norm := mean_std(io)) is not None:
+        mean, std = (np.asarray(v, np.float32).reshape(1, -1, 1, 1) for v in norm)
+        return (x - mean) / std
+    return x
+
+
+def scale_any(x: Any, io: Io) -> Any:  # noqa: ANN401 - a tensor, or a NumPy array on an array runner
+    """`scale` of a tensor, `scale_host` of an array."""
+    return scale_host(x, io) if isinstance(x, np.ndarray) else scale(x, io)
+
+
+def resize_crop_host(x: np.ndarray, io: Io) -> np.ndarray:
+    """`resize_crop` of a `[B, C, H, W]` float32 array in NumPy: the same steps as `resize_crop`.
+
+    The antialiased resize is `shared.mlx_resize.antialias_host` (torch's filter; the rounding differs in the last
+    float32 bits).
+    """
+    from fastforks.shared.mlx_resize import antialias_host  # noqa: PLC0415 - MLX runners only
+
+    if io.pad_square is not None:
+        h, w = x.shape[-2:]
+        side = max(h, w)
+        left, top = (side - w) // 2, (side - h) // 2
+        if side != min(h, w):
+            x = np.pad(
+                x, ((0, 0), (0, 0), (top, side - h - top), (left, side - w - left)), constant_values=io.pad_square
+            )
+    if io.resize:
+        h, w = x.shape[-2:]
+        if io.stretch:
+            size = (io.resize, io.resize)
+        else:
+            size = (
+                (io.resize, max(1, int(w * io.resize / h))) if h <= w else (max(1, int(h * io.resize / w)), io.resize)
+            )
+        if size != (h, w):
+            if io.interpolation not in {"bilinear", "bicubic"}:
+                msg = f"no NumPy resize for interpolation {io.interpolation!r}"
+                raise NotImplementedError(msg)
+            x = antialias_host(x, size, io.interpolation)
+            if io.interpolation == "bicubic":
+                x = np.clip(x, 0, 1)
+    if io.crop:
+        h, w = x.shape[-2:]
+        if h < io.crop or w < io.crop:
+            pw, ph = max(io.crop - w, 0), max(io.crop - h, 0)
+            x = np.pad(x, ((0, 0), (0, 0), (ph // 2, (ph + 1) // 2), (pw // 2, (pw + 1) // 2)))
             h, w = x.shape[-2:]
         top, left = round((h - io.crop) / 2), round((w - io.crop) / 2)
         x = x[..., top : top + io.crop, left : left + io.crop]

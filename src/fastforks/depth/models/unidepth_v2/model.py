@@ -14,12 +14,13 @@ everything under fp16 autocast on CUDA.
 from __future__ import annotations
 
 import contextlib
-from dataclasses import dataclass
+import sys
 from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
 
+from fastforks._core.checkpoint import load_strict
 from fastforks._core.half import fp16_accumulate, half_weights
 from fastforks.depth._runner import Forward, Runner, scale
 from fastforks.kernels import cudnn_hacc, dpt_fused
@@ -27,16 +28,14 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import use_sdpa_attention
 from fastforks.shared.depth_anything_v2.fast_vit import FastViT
 
-from .net.unidepthv2 import UniDepthV2, _postprocess, get_paddings, get_resize_factor
+from .net.unidepthv2 import UniDepthV2, _postprocess
 from .net.utils import PinholeCamera
+from .params import RATIO_BOUNDS, Geometry, Params, geometry
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from fastforks.depth._runner import Context
-
-RATIO_BOUNDS = (0.5, 2.5)  # fixed: released config data.augmentations.shape_constraints.ratio_bounds
-PIXELS_BOUNDS = (200000, 600000)  # fixed: released config shape_constraints pixels_min / pixels_max
 
 
 def _config() -> dict[str, Any]:
@@ -62,42 +61,31 @@ def _config() -> dict[str, Any]:
     }
 
 
-@dataclass(frozen=True)
-class Params:
-    """Load options."""
-
-    confidence: bool  # compute the confidence map
-
-
-@dataclass(frozen=True)
-class _Geometry:
-    """Upstream `infer` pre-processing of one input size."""
-
-    paddings: tuple[int, int, int, int]  # left, right, top, bottom
-    padded: tuple[int, int]
-    net: tuple[int, int]
-
-    @property
-    def scales(self) -> tuple[float, float]:
-        """Actual resize per axis `(sx, sy)` padded -> network (the sides are rounded up to 14 px)."""
-        return self.net[1] / self.padded[1], self.net[0] / self.padded[0]
-
-
-def _geometry(h: int, w: int) -> _Geometry:
-    paddings, padded = get_paddings((h, w), RATIO_BOUNDS)
-    _, net = get_resize_factor(padded, PIXELS_BOUNDS)
-    return _Geometry(tuple(paddings), padded, net)
+def _mapped_checkpoint(ctx: Context) -> bool:
+    """Assign the verified complete checkpoint for resident Linux CUDA."""
+    return (
+        sys.platform == "linux"
+        and ctx.device.type == "cuda"
+        and ctx.variant.ref == "unidepth-v2-vitl14@1"
+        and ctx.user_weights is None
+        and ctx.user_state is None
+    )
 
 
 def _net(ctx: Context) -> UniDepthV2:
-    net = UniDepthV2(_config())
-    net.load_state_dict(ctx.state_dict())
+    assign = _mapped_checkpoint(ctx)
+    with torch.device("meta") if assign else contextlib.nullcontext():
+        net = UniDepthV2(_config())
+    if assign:
+        load_strict(net, ctx.state_dict(), f"{ctx.variant.ref} checkpoint", assign=True)
+    else:
+        net.load_state_dict(ctx.state_dict())
     return net.eval().to(ctx.device)
 
 
 def _prepare(ctx: Context, image: torch.Tensor, intrinsics: torch.Tensor | None) -> tuple:
     """Normalised, padded, resized network input (float32) and the camera in network pixels (or `None`)."""
-    g = _geometry(*image.shape[-2:])
+    g = geometry(*image.shape[-2:])
     x = F.pad(scale(image, ctx.io), g.paddings, value=0.0)
     x = F.interpolate(x, size=g.net, mode="bilinear", align_corners=False)
     cam = None
@@ -108,7 +96,7 @@ def _prepare(ctx: Context, image: torch.Tensor, intrinsics: torch.Tensor | None)
 
 
 def _restore(
-    g: _Geometry,
+    g: Geometry,
     points: torch.Tensor,
     confidence: torch.Tensor | None,
     k_net: torch.Tensor | None,
@@ -282,6 +270,7 @@ class _Fast:
             F.layer_norm(x.permute(0, 2, 3, 1), ln.normalized_shape, ln.weight, ln.bias, ln.eps), lin.weight, lin.bias
         )
         y = self._conv(t.permute(0, 3, 1, 2), lr)
+        del t
         y = self.interp(y, size, align_corners=True)
         c0, act, c1 = hr[0], hr[1], hr[2]
         y = F.leaky_relu_(self._conv(y, c0), act.negative_slope)
@@ -294,6 +283,7 @@ class _Fast:
         ps = self.vit.vit.patch_size
         h, w = nh // ps, nw // ps
         outs = self.vit.get_intermediate_layers(x, self.layers, return_class_token=True)
+        del x
         dec, hd = self.dec, self.head
         k_net = None
         with torch.autocast("cuda", dtype=torch.float16), self._acc():
@@ -312,18 +302,22 @@ class _Fast:
             else:
                 rays = cam.get_rays(shapes=(b, nh, nw))
                 rays_flat = rays.flatten(2).transpose(1, 2)
+            del outs
             hd.set_shapes((h, w))
             hd.set_original_shapes((nh, nw))
             remb = hd.embed_rays(rays_flat)
             cond = [p(f.reshape(b, h * w, -1), remb) for p, f in zip(hd.prompt_camera, feats, strict=False)]
-            lat = hd.to_latents(cond[0])
+            del feats, remb
+            lat = hd.to_latents(cond.pop(0))
         with self._acc():
             z = lat.view(b, h, w, -1).permute(0, 3, 1, 2).contiguous(memory_format=torch.channels_last)
+            del lat
             for i, u in enumerate(hd.ups):
                 k, cout, wm, bias = self.pf[i]
-                y = F.linear(cond[i + 1].reshape(b * h * w, -1).half(), wm, bias)  # [(b h w), (i j c)]
+                y = F.linear(cond.pop(0).reshape(b * h * w, -1).half(), wm, bias)  # [(b h w), (i j c)]
                 zv = z.permute(0, 2, 3, 1).view(b, h, k, w, k, cout)
                 zv.add_(y.view(b, h, w, k, k, cout).permute(0, 1, 3, 2, 4, 5))
+                del zv, y
                 for r in u.convs:
                     z = self._rcu(r, z)
                 z = self._conv(z, u.up[0])
@@ -439,9 +433,14 @@ def _mlx(portable: type[Portable]) -> type[Portable]:
     return Mlx
 
 
+_Mlx = _mlx(Portable)
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _mlx(Portable),
-    "kernels_mlx": _mlx(Portable),
+}
+GRAPH_RUNNERS = {  # `FASTFORKS_MLX_GRAPH=1`: the exported-graph translation the hand port replaces
+    "portable_mlx": _Mlx,
+    "kernels_mlx": _Mlx,
 }

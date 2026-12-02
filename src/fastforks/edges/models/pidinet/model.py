@@ -7,11 +7,13 @@ detect size (`edges._runner.to_detect`), BGR, divided by 255; the fused (last) s
 
 `portable`: the pixel-difference convolutions converted to plain 3x3 / 5x5 depthwise convolutions at load
 (`PDCBlock_converted`, the authors' re-parameterization; the same function), fp32 or fp16 (channels-last on CUDA).
+
+`portable_mlx` / `kernels_mlx`: the hand-written MLX network (`mlx_net`); `FASTFORKS_MLX_GRAPH=1` builds the graph
+translation of `portable` (`GRAPH_RUNNERS`) instead.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -20,27 +22,13 @@ from fastforks.edges._runner import Forward, Runner, safe_step, to_detect, to_de
 from fastforks.shared import mlx_wrap
 
 from .net import PiDiNet, nets
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.edges._runner import Context
 
 CONFIG = "carv4"  # fixed: controlnet_aux `pidinet()`: 60 channels, dilation 24, spatial attention
 _AD = [3, 0, 1, 6, 4, 2, 7, 8, 5]  # the angular difference's clockwise neighbour of each tap
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + `[options]`.
-
-    Attributes:
-        short_side: The short side of the network input (controlnet_aux detect resolution; rounded to a multiple of 64).
-        safe: Quantize the map to 3 levels as controlnet_aux's `safe=True` (`safe_step`).
-        apply_filter: Threshold the map at 0.5 as controlnet_aux's `apply_filter=True`.
-    """
-
-    short_side: int
-    safe: bool
-    apply_filter: bool
 
 
 def _vanilla(op: str, w: torch.Tensor) -> torch.Tensor:
@@ -113,9 +101,6 @@ class Kernels(Portable):
     _detect = staticmethod(to_detect_cuda)
 
 
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable),
-    "kernels_mlx": mlx_wrap.port(Portable),
-}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaces
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable), "kernels_mlx": mlx_wrap.port(Portable)}

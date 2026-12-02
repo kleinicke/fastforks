@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import types
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from fastforks.shared import mlx_wrap
@@ -11,6 +10,7 @@ from fastforks.stereo._runner import Forward, Runner
 
 from .net.inference import fold_for_inference, forward_fast
 from .net.monster import Monster
+from .params import Params
 
 if TYPE_CHECKING:
     import torch
@@ -18,16 +18,7 @@ if TYPE_CHECKING:
     from fastforks.stereo._runner import Context
 
 
-@dataclass(frozen=True)
-class Params:
-    """Architecture (card `[params]`) and load options (card `[options]`)."""
-
-    encoder: str  # DINOv2 encoder of the Depth Anything V2 branch
-    max_disp: int
-    iters: int
-
-
-def _net(ctx: Context) -> Monster:
+def _skeleton(ctx: Context) -> Monster:
     args = types.SimpleNamespace(  # upstream evaluate_stereo.py defaults
         encoder=ctx.params.encoder,
         hidden_dims=[128] * 3,
@@ -38,9 +29,13 @@ def _net(ctx: Context) -> Monster:
         max_disp=ctx.params.max_disp,
         mixed_precision=False,  # the CUDA paths run in pure fp16 / fp32 weights instead of autocast
     )
-    net = Monster(args)
+    return Monster(args).eval()
+
+
+def _net(ctx: Context) -> Monster:
+    net = _skeleton(ctx)
     net.load_state_dict(ctx.state_dict())
-    return net.eval().to(ctx.device)
+    return net.to(ctx.device)
 
 
 class Portable(Runner):
@@ -112,5 +107,6 @@ RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": mlx_wrap.port(Portable, whole="disparity"),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, whole="disparity")}

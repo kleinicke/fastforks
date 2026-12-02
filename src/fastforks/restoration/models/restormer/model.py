@@ -12,7 +12,6 @@ runs channels-last.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -24,11 +23,11 @@ from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.patch import is_base, override
 from fastforks.kernels import cudnn_hacc, fastbb
 from fastforks.restoration._runner import Crop, Forward, Runner
-from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .net import Restormer
 from .net.restormer_arch import Attention, FeedForward, TransformerBlock, WithBias_LayerNorm
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -36,22 +35,8 @@ if TYPE_CHECKING:
     from fastforks.restoration._runner import Context
 
 _EPS = 1e-5  # fixed: upstream's LayerNorm epsilon (hard-coded in restormer_arch.py)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params` (the test options' `network_g`)."""
-
-    scale: int  # 1
-    dim: int  # 48: channels at full resolution
-    blocks: tuple[int, ...]  # transformer blocks per level (the last: the latent level)
-    refinement: int  # refinement blocks at full resolution
-    heads: tuple[int, ...]  # attention heads per level
-    ffn: float  # 2.66: GDFN expansion factor
-    norm: str  # "WithBias" or "BiasFree" (real denoising)
-    key: str  # checkpoint key ("params")
-    multiple: int  # 8: the test scripts' reflect padding
-    cuda_graphs: bool
+_FFN_TILE_BYTES = 512 << 20  # fixed: target for an expanded CUDA feed-forward projection
+_FFN_TILE_ROWS = 256  # fixed: cap the height of each CUDA feed-forward stripe
 
 
 def _gram(q: torch.Tensor, k: torch.Tensor) -> torch.Tensor:
@@ -90,57 +75,6 @@ def _attention(m: Attention, x: torch.Tensor) -> torch.Tensor:
     g = _gram(q, k) * (scale / nq)[:, :, None] / nk[:, None, :] + block
     mat = to_run_dtype(proj @ g.softmax(-1), t.dtype)  # [B, C out, C in]
     return (t[..., 2 * c :] @ mat.mT).view(b, h, w, c).permute(0, 3, 1, 2)
-
-
-# The attention statistics and the GDFN gate as single ops of the MLX export (`.mlx_ops` lowers them to Metal kernels
-# of `fastforks.kernels.graph_mlx`). A custom op's body only runs when the exported program is executed in PyTorch.
-@torch.library.custom_op("fastforks::restormer_token_gram", mutates_args=())
-def token_gram_op(t: torch.Tensor, c: int) -> tuple[torch.Tensor, torch.Tensor]:
-    """Of `[B, N, 3 C]` tokens (q | k | v): float32 `q^T k` `[B, C, C]` and the squared q / k norms `[B, 2 C]`."""
-    qk = t[..., : 2 * c].float()
-    return torch.bmm(qk[..., :c].mT, qk[..., c:]), qk.square().sum(1)
-
-
-@token_gram_op.register_fake
-def _(t: torch.Tensor, c: int) -> tuple[torch.Tensor, torch.Tensor]:
-    b = t.shape[0]
-    return t.new_empty((b, c, c), dtype=torch.float32), t.new_empty((b, 2 * c), dtype=torch.float32)
-
-
-@torch.library.custom_op("fastforks::restormer_dw_gate", mutates_args=())
-def dw_gate_op(x: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
-    """`gelu(d1) * d2` of the halves of the bias-free 3 x 3 depthwise conv of `x` `[B, 2 C, H, W]`: `[B, C, H, W]`."""
-    d1, d2 = F.conv2d(x, weight.to(x.dtype), padding=1, groups=x.shape[1]).chunk(2, 1)
-    return F.gelu(d1) * d2
-
-
-@dw_gate_op.register_fake
-def _(x: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:  # noqa: ARG001 - same schema
-    b, c2, h, w = x.shape
-    return x.new_empty((b, c2 // 2, h, w))
-
-
-def _mlx_attention(m: Attention, x: torch.Tensor) -> torch.Tensor:
-    """`_attention` for the MLX export: `q^T k` and the norms are one op on the stored tokens.
-
-    The graph form (float32 copies of q and k, a GEMM, a norm over the pixel axis of the transposed view) took 37 of
-    the 125 ms of a 96-channel block at 512 x 512 on an M1 Pro.
-    """
-    b, c, h, w = x.shape
-    t = m.qkv_dwconv(m.qkv(x)).permute(0, 2, 3, 1).reshape(b, h * w, 3 * c)
-    gram, sq = token_gram_op(t, c)
-    nq, nk = sq.sqrt().clamp_min(1e-12).split(c, -1)
-    scale: torch.Tensor = m.scale  # ty: ignore[invalid-assignment]
-    block: torch.Tensor = m.block  # ty: ignore[invalid-assignment]
-    proj: torch.Tensor = m.proj  # ty: ignore[invalid-assignment]
-    g = gram * (scale / nq)[:, :, None] / nk[:, None, :] + block
-    mat = to_run_dtype(proj @ g.softmax(-1), t.dtype)  # [B, C out, C in]; .to: a no-op in the float32 twin
-    return (t[..., 2 * c :] @ mat.mT).view(b, h, w, c).permute(0, 3, 1, 2)
-
-
-def _fold_mlx_attention(m: Attention, device: torch.device | str) -> None:
-    _fold_attention(m, device)
-    override(m, _mlx_attention)
 
 
 def _fold_attention(m: Attention, device: torch.device | str) -> None:
@@ -265,18 +199,6 @@ def _ffn(m: FeedForward, x: torch.Tensor) -> torch.Tensor:
     return m.project_out(g.mul_(m.dw2(m.in2(x))))  # ty: ignore[call-non-callable]
 
 
-def _mlx_ffn(m: FeedForward, x: torch.Tensor) -> torch.Tensor:
-    """`FeedForward.forward` for the MLX export: the depthwise conv, the gelu and the product are one op."""
-    return m.project_out(dw_gate_op(m.project_in(x), m.dwconv.weight))
-
-
-def _mlx_gate_ffn(m: FeedForward, _device: torch.device | str) -> None:
-    if m.dwconv.bias is not None:
-        msg = "the MLX gate kernel has no depthwise bias (upstream's models are bias-free)"
-        raise NotImplementedError(msg)
-    override(m, _mlx_ffn)
-
-
 def _gate_ffn(m: FeedForward, _device: torch.device | str) -> None:
     """Pack the depthwise filters before casting the network. dwgate reads fp32 weights in kernel-position order."""
     dw = m.dwconv
@@ -287,8 +209,39 @@ def _gate_ffn(m: FeedForward, _device: torch.device | str) -> None:
 
 
 def _fused_ffn(m: FeedForward, x: torch.Tensor) -> torch.Tensor:
-    gated = fastbb.dwgate(m.project_in(x).permute(0, 2, 3, 1), m.gate_weight, m.gate_bias)  # ty: ignore[invalid-argument-type]
-    return m.project_out(gated.permute(0, 3, 1, 2))
+    return m.project_out(_gated_features(m, x))
+
+
+def _gated_features(m: FeedForward, x: torch.Tensor) -> torch.Tensor:
+    features = m.project_in(x).permute(0, 2, 3, 1)
+    return fastbb.dwgate(features, m.gate_weight, m.gate_bias).permute(0, 3, 1, 2)  # ty: ignore[invalid-argument-type]
+
+
+def _tiled_ffn(m: FeedForward, norm: torch.nn.Module, x: torch.Tensor, rows: int) -> torch.Tensor:
+    """Normalize and gate a stripe at a time, writing its residual sum directly to the output."""
+    height = x.shape[-2]
+    out = torch.empty_like(x)
+    for start in range(0, height, rows):
+        stop = min(start + rows, height)
+        # The 3x3 depthwise kernel reads one more row on either side of the output stripe.
+        lo, hi = max(0, start - 1), min(height, stop + 1)
+        gated = _gated_features(m, norm(x[:, :, lo:hi]))
+        residual = m.project_out(gated[:, :, start - lo : stop - lo])
+        torch.add(x[:, :, start:stop], residual, out=out[:, :, start:stop])
+        del gated, residual
+    return out
+
+
+def _cuda_block(m: TransformerBlock, x: torch.Tensor) -> torch.Tensor:
+    """Keep high-resolution feed-forward activations bounded to a row tile."""
+    x = x.contiguous(memory_format=torch.channels_last)
+    x = x + m.attn(m.norm1(x))
+    height, width = x.shape[-2:]
+    row_bytes = x.shape[0] * width * m.ffn.project_in.out_channels * x.element_size()
+    if height > 1 and row_bytes * height > _FFN_TILE_BYTES:
+        rows = min(_FFN_TILE_ROWS, max(1, _FFN_TILE_BYTES // row_bytes))
+        return _tiled_ffn(m.ffn, m.norm2, x, rows)
+    return x + m.ffn(m.norm2(x))
 
 
 def _fold_norm(norm: torch.nn.Module, conv: torch.nn.Conv2d) -> torch.nn.Module:
@@ -360,6 +313,21 @@ def _restore(net: Restormer, image: torch.Tensor) -> torch.Tensor:
     return net.output(x).add_(image)
 
 
+def _skeleton(p: Params) -> Restormer:
+    """The upstream network of `p` without weights."""
+    return Restormer(
+        dim=p.dim, num_blocks=list(p.blocks), num_refinement_blocks=p.refinement, heads=list(p.heads),
+        ffn_expansion_factor=p.ffn, bias=False, LayerNorm_type=p.norm,
+    )  # fmt: skip
+
+
+def _network(ctx: Context) -> Restormer:
+    """The upstream network with the checkpoint loaded (float32, CPU)."""
+    net = _skeleton(ctx.params)
+    load_strict(net, ctx.state_dict(key=ctx.params.key), f"{ctx.variant.ref} checkpoint")
+    return net.eval()
+
+
 class Portable(Runner):
     """Plain PyTorch in the card's dtype, channels-last on CUDA and MPS.
 
@@ -376,12 +344,7 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network, fold the norms."""
         super().__init__(ctx)
-        p = ctx.params
-        self.net = Restormer(
-            dim=p.dim, num_blocks=list(p.blocks), num_refinement_blocks=p.refinement, heads=list(p.heads),
-            ffn_expansion_factor=p.ffn, bias=False, LayerNorm_type=p.norm,
-        )  # fmt: skip
-        load_strict(self.net, ctx.state_dict(key=p.key), f"{ctx.variant.ref} checkpoint")
+        self.net = _network(ctx)
         for m in self.net.modules():
             if isinstance(m, TransformerBlock):
                 m.norm1 = _fold_norm(m.norm1, m.attn.qkv)  # ty: ignore[invalid-assignment]
@@ -412,11 +375,25 @@ class Portable(Runner):
 
 
 def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
+    return cudnn_hacc.conv_half_acc(
+        x,
+        conv.weight,
+        conv.bias,
+        conv.padding,  # ty: ignore[invalid-argument-type] - Restormer uses integer padding
+        conv.stride,
+        conv.dilation,
+        fuse_bias=conv.kernel_size == (1, 1),
+    )
+
+
+def _attention_depthwise(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    """Depthwise Q/K/V convolution in the channels-last activation layout."""
+    tokens = x.permute(0, 2, 3, 1).contiguous()
+    return fastbb.dwconv3(tokens, conv.get_buffer("_qkv_packed"), None).permute(0, 3, 1, 2)
 
 
 class Kernels(Portable):
-    """float16, channels-last, fp16-accumulate convolutions (`cudnn_hacc`; the depthwise convs stay PyTorch's).
+    """Channels-last FP16 convolutions (`cudnn_hacc`) and packed Q/K/V depthwise convolutions (`fastbb`).
 
     The attention GEMMs keep float32 accumulation (the `q^T k` sums run over all pixels).
     """
@@ -436,6 +413,12 @@ class Kernels(Portable):
             if is_base(m, torch.nn.Conv2d) and m.groups == 1:
                 override(m, _hacc_conv)
             elif isinstance(m, TransformerBlock):
+                override(m, _cuda_block)
+                dw = m.attn.qkv_dwconv
+                if dw.out_channels % 8 == 0 and dw.bias is None:
+                    weight = dw.weight.detach().view(dw.out_channels, 3, 3).permute(1, 2, 0).contiguous()
+                    dw.register_buffer("_qkv_packed", weight, persistent=False)
+                    override(dw, _attention_depthwise)
                 channels = m.attn.qkv.in_channels
                 if channels % 8 or channels > fastbb.LN_MAX_C:
                     continue  # arbitrary-width checkpoint variants use the generic channel normalization
@@ -464,24 +447,9 @@ class Kernels(Portable):
         self._graphs.release()
 
 
-class _Mlx(Portable):
-    """Portable for the MLX port: the attention statistics and the GDFN gate export as single ops (`mlx_ops`)."""
-
-    _prepare_attention = staticmethod(_fold_mlx_attention)
-    _prepare_ffn = staticmethod(_mlx_gate_ffn)
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the network; `mlx_ops` lowers its two ops to Metal kernels."""
-        super().__init__(ctx)
-        from . import mlx_ops  # noqa: F401, PLC0415 - needs MLX; registers the lowerings
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    # 134-268 MB activations at 512 x 512: at the default 128 MB buffer cache every one is a fresh zero-filled
-    # allocation (M1 Pro, deblur fp16 warm: 1062 ms; 512 MB 858, 1024 MB 732, 2048 MB 699)
-    "portable_mlx": mlx_wrap.port(_Mlx, cache_mb=1024),
 }
 
 

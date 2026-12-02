@@ -16,23 +16,22 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-import torch
-import torch.nn.functional as F
-
-from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import OptionsError
-from fastforks.kernels import dpt_fused
-from fastforks.retrieval._runner import Forward, Runner, scale
-from fastforks.shared import mlx_wrap
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
-from fastforks.shared.depth_anything_v2 import FastViT, fp16_accumulate, sdpa_attention, vit_base
-from fastforks.shared.depth_anything_v2.net.dinov2 import DinoVisionTransformer
-from fastforks.shared.host_blocks import StreamedModuleList
-
-from .net.megaloc import Aggregator, get_matching_probs
+from fastforks._core.lazy import lazy
+from fastforks._core.preprocess import mean_std
+from fastforks.retrieval._runner import Runner, scale
 
 if TYPE_CHECKING:
+    import numpy as np
+    import torch
+    import torch.nn.functional as F
+
     from fastforks.retrieval._runner import Context
+
+    from .net.megaloc import Aggregator
+else:  # the MLX runner runs without torch
+    torch = lazy("torch")
+    F = lazy("torch.nn.functional")
 
 
 @dataclass(frozen=True)
@@ -55,6 +54,12 @@ _AGG = {"num_channels": 768, "num_clusters": 64, "cluster_dim": 256, "token_dim"
 
 def _networks(ctx: Context) -> tuple[Any, Aggregator]:
     """`(vit, aggregator)` on the CPU in float32: upstream's `DINOv2()` = the hub ViT-B/14 (img 518, offset 0.1)."""
+    from fastforks._core.checkpoint import load_strict  # noqa: PLC0415 - torch modes only
+    from fastforks.shared.depth_anything_v2 import vit_base  # noqa: PLC0415
+    from fastforks.shared.depth_anything_v2.net.dinov2 import DinoVisionTransformer  # noqa: PLC0415
+
+    from .net.megaloc import Aggregator  # noqa: PLC0415
+
     if ctx.params.stream and ctx.device.type != "cuda":
         msg = "Block streaming requires CUDA"
         raise OptionsError(msg)
@@ -89,6 +94,8 @@ def _aggregate(agg: Aggregator, x: torch.Tensor, t: torch.Tensor) -> torch.Tenso
     f = _mlp(a.cluster_features, x).float().transpose(1, 2)  # [B, cluster_dim, N]
     p = _mlp(a.score, x).float().transpose(1, 2)  # [B, clusters, N]
     t = _mlp(a.token_features, t).float()
+    from .net.megaloc import get_matching_probs  # noqa: PLC0415
+
     p = get_matching_probs(p, a.dust_bin.float(), 3).exp()[:, :-1, :]
     v = torch.cat(
         [F.normalize(t, p=2, dim=-1), F.normalize(torch.einsum("bdn,bkn->bdk", f, p), p=2, dim=1).flatten(1)], -1
@@ -121,6 +128,8 @@ class _MegaLoc(Runner):
         if self.ctx.params.stream:
             msg = "Export requires resident weights; reload with stream=False"
             raise NotImplementedError(msg)
+        from fastforks.retrieval._runner import Forward  # noqa: PLC0415
+
         return Forward(self.agg, lambda _net, image: self(image)["descriptor"])
 
 
@@ -132,6 +141,9 @@ class Portable(_MegaLoc):
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
         super().__init__(ctx)
+        from fastforks.shared.depth_anything_v2 import sdpa_attention  # noqa: PLC0415
+        from fastforks.shared.host_blocks import StreamedModuleList  # noqa: PLC0415
+
         self.dtype = getattr(torch, ctx.dtype)
         vit, agg = _networks(ctx)
         sdpa_attention(vit)
@@ -166,6 +178,10 @@ class Kernels(_MegaLoc):
 
     def __init__(self, ctx: Context) -> None:
         """Build the network on the CPU, convert it to fp16, move it to the device."""
+        from fastforks.kernels import dpt_fused  # noqa: PLC0415
+        from fastforks.shared.cuda_graphs import SmallShapeGraphs  # noqa: PLC0415
+        from fastforks.shared.depth_anything_v2 import FastViT  # noqa: PLC0415
+
         super().__init__(ctx)
         vit, agg = _networks(ctx)
         self.fast = FastViT(vit, "fh", None, fused=dpt_fused.load(ctx.device))  # ViT-B: fp32 q k^T
@@ -179,6 +195,8 @@ class Kernels(_MegaLoc):
 
     def _run(self, x: torch.Tensor) -> torch.Tensor:
         fast = self.fast
+        from fastforks.shared.depth_anything_v2 import fp16_accumulate  # noqa: PLC0415
+
         with torch.autocast("cuda", enabled=False):
             with fp16_accumulate():
                 t = fast.run_blocks(fast.tokens(x), self.staged)
@@ -202,8 +220,50 @@ class _Graph(Portable):
         self.net = torch.nn.ModuleDict({"vit": self.vit, "agg": self.agg})
 
 
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_Graph, attrs=(), methods=("_descriptor",)),
-}
+class _MlxPortable(Runner):
+    """Apple MLX (`device="mlx"`): the backbone and aggregator in MLX array operations (`mlx_net`), float32 or fp16.
+
+    NumPy in and out (`arrays`): the antialiased bilinear resize and the normalisation run on the GPU as two matrix
+    products (`fastforks.shared.mlx_resize.antialias`, torch's `F.interpolate(..., antialias=True)` to about 1e-6).
+    """
+
+    arrays = "numpy"
+    batch = None
+    dtypes = ("float32", "float16")
+    Params = Params
+
+    def __init__(self, ctx: Context) -> None:
+        """Convert or read the cached weights and build the MLX network."""
+        super().__init__(ctx)
+        from . import mlx_net  # noqa: PLC0415 - needs the mlx extra
+
+        self.engine = mlx_net.Engine(ctx)
+        norm = mean_std(ctx.io)
+        if norm is None:
+            msg = "megaloc: the MLX runner normalises with a mean / std, the card has input = " + repr(ctx.io.input)
+            raise ValueError(msg)
+        self.norm = norm
+
+    def __call__(self, image: np.ndarray) -> dict[str, np.ndarray]:  # ty: ignore[invalid-method-override] - an array runner
+        """Descriptors `[B, dim]` of a `[B, 3, H, W]` float32 RGB batch in `[0, 1]`."""
+        from fastforks._core.mlx import mx  # noqa: PLC0415 - needs the mlx extra
+        from fastforks.shared import mlx_resize  # noqa: PLC0415
+
+        s = self.ctx.params.size
+        x = mlx_resize.antialias(mx.array(image), (s, s), "bilinear", *self.norm)
+        return {"descriptor": self.engine(x)}
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+
+
+def __getattr__(name: str) -> object:
+    """`GRAPH_RUNNERS` (FASTFORKS_MLX_GRAPH=1, tools/mlx_core_ab.py): the exported-graph port the MLX port replaced.
+
+    Built on demand: `mlx_wrap` imports torch, which an MLX run does not.
+    """
+    if name == "GRAPH_RUNNERS":
+        from fastforks.shared import mlx_wrap  # noqa: PLC0415
+
+        return {"portable_mlx": mlx_wrap.port(_Graph, attrs=(), methods=("_descriptor",))}
+    raise AttributeError(name)

@@ -22,7 +22,7 @@ import contextlib
 import copy
 import re
 import sys
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
@@ -37,6 +37,7 @@ from fastforks._core.errors import (
 )
 from fastforks._core.kernels import note_fallback
 from fastforks._core.model import eager_in_compile
+from fastforks.shared.seg_size import eomt_windows, target_size
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Sequence
@@ -213,37 +214,6 @@ def pretrained(ctx: Context, config: int = 0, weights: int = 1) -> torch.nn.Modu
         raise CheckpointMismatchError(what, mismatch_details(missing, unexpected, shapes))
     untie_to_checkpoint(net, sd)
     return net.float().eval().requires_grad_(requires_grad=False)
-
-
-def target_size(h: int, w: int, rule: Sequence[Any]) -> tuple[int, int]:
-    """Network input size of an `h x w` image.
-
-    Args:
-        h: Image height.
-        w: Image width.
-        rule: `("mmseg", long, short)`: largest scale that fits `long x short` (mmcv `rescale` with `keep_ratio`);
-            `("short", short, max_long)`: shorter side to `short`, unless the longer side then exceeds `max_long`
-            (detectron2 `ResizeShortestEdge`). Sizes are rounded as both do (`int(x + 0.5)`);
-            `("eomt", short)`: shorter side to `short`, sizes rounded with Python `round` (EoMT
-            `scale_img_size_semantic`); `("fixed", h, w)`: that size whatever the aspect ratio (the Hugging Face
-            `SegformerImageProcessor` of fine-tuned SegFormer checkpoints).
-    """
-    kind = rule[0]
-    if kind == "fixed":
-        return int(rule[1]), int(rule[2])
-    if kind == "mmseg":
-        s = min(rule[1] / max(h, w), rule[2] / min(h, w))
-    elif kind == "short":
-        s = rule[1] / min(h, w)
-        if max(h, w) * s > rule[2]:
-            s = rule[2] / max(h, w)
-    elif kind == "eomt":
-        s = rule[1] / min(h, w)
-        return round(h * s), round(w * s)
-    else:
-        msg = f"unknown resize rule {kind!r}"
-        raise ValueError(msg)
-    return int(h * s + 0.5), int(w * s + 0.5)
 
 
 def resize(x: torch.Tensor, size: Sequence[int], *, pil: bool = False) -> torch.Tensor:
@@ -438,18 +408,13 @@ def slide(
                 out = torch.zeros((b, s.shape[1], h, w), device=x.device, dtype=dtype)
             out[:, :, y1:y2, x1:x2] += s
             count[:, :, y1:y2, x1:x2] += 1
+            del s
+        # Split views keep the whole row's logits alive until their last reference is gone.
+        del logits, crops
     assert out is not None  # noqa: S101 - at least one window
+    if out.is_floating_point() and not out.requires_grad:
+        return out.div_(count)  # the privately accumulated logits can hold their own average
     return out / count
-
-
-def eomt_windows(length: int, crop: int) -> list[int]:
-    """EoMT window starts along one axis: `ceil(length / crop)` windows, overlap spread evenly (`int` of the start)."""
-    if length <= crop:
-        return [0]
-    n = -(-length // crop)
-    overlap = n * crop - length
-    step = crop - (overlap / (n - 1) if overlap > 0 else 0)
-    return [int(j * step) for j in range(n)]
 
 
 def mask_semantic(

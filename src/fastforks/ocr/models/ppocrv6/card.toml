@@ -1,0 +1,88 @@
+schema = 2
+name = "PP-OCRv6 (tiny / small / medium)"
+summary = "PP-OCRv6 (PaddleOCR 3.7, Baidu 2026): a DB text detector (PP-LCNetV4 backbone with a RepLK-FPN neck for tiny and small, a RepLK-PAN neck with IntraCL for medium) finds text lines of any orientation as quads; each line is cut out with a perspective warp and read by a CTC recogniser (PP-LCNetV4; small and medium with an SVTR attention neck) over 6 906 (tiny) or 18 710 (small, medium) characters. Inference as PaddleX's OCR pipeline without the document unwarping and the text-line orientation classifier. The Paddle graphs are exported re-parameterised, so the networks run as the exported operator list (`net.Program`). The portable `module()` is the detector with its normalisation."
+tier = "experimental"
+outputs = ["boxes", "texts", "scores"]
+uses = ["cuda_graphs", "mlx_conv", "paddle_params", "swin_sr"]
+limitations = [
+  "No document orientation / unwarping and no text-line orientation classifier (upside-down lines are read as they are).",
+  "The DB post-processing runs on the CPU (OpenCV-exact geometry); hole contours of the binary map are not boxed (upstream boxes them too; they rarely pass `box_threshold`).",
+  "The detector and recogniser run as the exported Paddle operator list (no per-layer PyTorch modules); the MLX port interprets the same list (compiled per input shape).",
+]
+
+[upstream]
+repo = "https://github.com/PaddlePaddle/PaddleOCR"
+commit = "dab3fe35379033fdcb2d0e9572fac0b36c9a9ebf"  # inference as PaddleX 3.7.2 `OCR` pipeline (paddlex/inference/pipelines/ocr, models/text_detection, models/text_recognition); networks: ppocr/modeling/backbones/rec_lcnetv4.py, necks/db_fpn.py, necks/rnn.py
+
+[licence]
+code = "Apache-2.0"
+weights = "Apache-2.0"  # Hugging Face model cards PaddlePaddle/PP-OCRv6_*: "license: apache-2.0"
+files = ["LICENSE"]
+training_data = ["unstated"]
+training_note = "PaddleOCR does not list the exact training sets of PP-OCRv6 (public and synthetic text data plus Baidu's own data)."
+evidence = "https://github.com/PaddlePaddle/PaddleOCR/blob/dab3fe35379033fdcb2d0e9572fac0b36c9a9ebf/LICENSE ; https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_det"
+
+[io]
+input = "0-255"  # the runner flips RGB to BGR (upstream reads with OpenCV), resizes (OpenCV linear) and normalises itself
+
+[options]
+box_threshold = { default = 0.6, min = 0.0, max = 1.0, aliases = ["text_det_box_thresh"] }  # minimum mean detector score inside a box
+unclip_ratio = { default = 1.5, min = 0.1, aliases = ["text_det_unclip_ratio"] }  # box growth: offset = area * ratio / perimeter
+
+[params]
+
+[modes.portable]
+mlx_dtypes = ["float32", "float16"]
+cuda_dtype = "float16"
+mps_dtypes = ["float32", "float16"]
+
+[modes.kernels]
+kernels = ["ocr_levels"]
+
+[[papers]]
+title = "PP-OCRv6: From 1.5M to 34.5M Parameters, Surpassing Billion-Scale VLMs on OCR Tasks"
+url = "https://arxiv.org/abs/2606.13108"
+date = "2026-06-11"
+venue = "arXiv"
+
+[[papers]]
+title = "Real-time Scene Text Detection with Differentiable Binarization"
+url = "https://arxiv.org/abs/1911.08947"
+date = "2019-11-20"
+venue = "AAAI 2020"
+
+[[variants]]
+id = "ppocrv6-tiny"
+revision = 1
+params = {}
+weights = [
+  { name = "PP-OCRv6_tiny_det/inference.json", size = 229184, sha256 = "935c18972799dd8f2a2ff424b9f8b2c6adee4b89f3a76f0746210ec33ba9b3d8", url = "https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det/resolve/d3177d4e5551463292a61e27cfca2b53e7c3fe9d/inference.json" },
+  { name = "PP-OCRv6_tiny_det/inference.pdiparams", size = 1718055, sha256 = "853f7ed317d4f2f80de646842e5bbc32f9d39c601562cbe466cda42e4bafb1b1", url = "https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det/resolve/d3177d4e5551463292a61e27cfca2b53e7c3fe9d/inference.pdiparams" },
+  { name = "PP-OCRv6_tiny_rec/inference.json", size = 108959, sha256 = "b5b14770c7dcf092781e92f4278a2ae5f95048f08b4b8a04140e88cb2745f147", url = "https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_rec/resolve/0736086f72f666350ebcdc0c3a504eeac89cdfad/inference.json" },
+  { name = "PP-OCRv6_tiny_rec/inference.pdiparams", size = 4420410, sha256 = "bb2f8f54d1e25f28c71b6fa4fe23f5940e159cae27fbee96155c99f822156e57", url = "https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_rec/resolve/0736086f72f666350ebcdc0c3a504eeac89cdfad/inference.pdiparams" },
+  { name = "PP-OCRv6_tiny_rec/inference.yml", size = 55571, sha256 = "66170210bad538e83fff3c4a3867e547d6bf20b50d64b20347c4b913f3034ea1", url = "https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_rec/resolve/0736086f72f666350ebcdc0c3a504eeac89cdfad/inference.yml" },
+]
+
+[[variants]]
+id = "ppocrv6-small"
+revision = 1
+params = {}
+weights = [
+  { name = "PP-OCRv6_small_det/inference.json", size = 229307, sha256 = "89240f689a4a77aad75ef55a8df0a15c8e1d4980a327d17e58f24bbadde5aeab", url = "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det/resolve/106c97591b235f607453300d9fc8c1cad1b25488/inference.json" },
+  { name = "PP-OCRv6_small_det/inference.pdiparams", size = 9817888, sha256 = "5043d4ccc8d63402ccea8feefcee4db57077431a873e78d2191836a178a492da", url = "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det/resolve/106c97591b235f607453300d9fc8c1cad1b25488/inference.pdiparams" },
+  { name = "PP-OCRv6_small_rec/inference.json", size = 208004, sha256 = "f0bf53c853937a917affdd74467472167727f8ab0f0f7bded01c4a16c27e46e6", url = "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec/resolve/bd619643acac4b9650c040234da8d944476ee3f1/inference.json" },
+  { name = "PP-OCRv6_small_rec/inference.pdiparams", size = 21074618, sha256 = "406e1e689c9a7fbb04178007a3fe10cf852afe7bf8bb3bc6dbb9d532b13bd907", url = "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec/resolve/bd619643acac4b9650c040234da8d944476ee3f1/inference.pdiparams" },
+  { name = "PP-OCRv6_small_rec/inference.yml", size = 150579, sha256 = "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1", url = "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec/resolve/bd619643acac4b9650c040234da8d944476ee3f1/inference.yml" },
+]
+
+[[variants]]
+id = "ppocrv6-medium"
+revision = 1
+params = {}
+weights = [
+  { name = "PP-OCRv6_medium_det/inference.json", size = 312150, sha256 = "0f1a7ec35da36173529c7a60238b7f7919e3831929c3f700ad90ad4896adecd5", url = "https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_det/resolve/8e0f56fb2ef86b461d99cfc7ac5c137738985f61/inference.json" },
+  { name = "PP-OCRv6_medium_det/inference.pdiparams", size = 61960476, sha256 = "85218d2e3d98f5a21c58b4220627be923a97aee5db3cc71f39536ab31ac53960", url = "https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_det/resolve/8e0f56fb2ef86b461d99cfc7ac5c137738985f61/inference.pdiparams" },
+  { name = "PP-OCRv6_medium_rec/inference.json", size = 221814, sha256 = "0b2e25e990bd072f1bf77d59d67d508bce6c4bd44af6624e0fb27d6da2cd00e8", url = "https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec/resolve/e5a92bcbc5cc1b494628e458d267778f0704fd7c/inference.json" },
+  { name = "PP-OCRv6_medium_rec/inference.pdiparams", size = 76465087, sha256 = "1b01c79a914587933f615569e75de54f2e638ebb5d3f3b3c1b38c24ede8c7319", url = "https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec/resolve/e5a92bcbc5cc1b494628e458d267778f0704fd7c/inference.pdiparams" },
+  { name = "PP-OCRv6_medium_rec/inference.yml", size = 150580, sha256 = "991b700facf5b50a7de193468207d5f4255b538dde0d312ae3b7c7a9b6873129", url = "https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec/resolve/e5a92bcbc5cc1b494628e458d267778f0704fd7c/inference.yml" },
+]

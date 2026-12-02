@@ -6,16 +6,26 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
+import numpy as np
+
+from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.arguments import legacy_labels, typo_checked_load
-from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
+from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError, OptionsError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
 from fastforks._core.labels import label_set
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs
-from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD, resize_crop, scale
+from fastforks._core.preprocess import (
+    IMAGENET_MEAN,
+    IMAGENET_STD,
+    resize_crop,
+    resize_crop_host,
+    scale,
+    scale_host,
+)
 
 if TYPE_CHECKING:
     import os
@@ -56,6 +66,12 @@ class ClassificationResult(NumpyOutputs):
     @property
     def probs(self) -> torch.Tensor:
         """Softmax of `logits` over the classes; the sigmoid of each logit for a `multi_label` model."""
+        if isinstance(self.logits, np.ndarray):
+            z = self.logits.astype(np.float32)
+            if self.multi_label:
+                return 1 / (1 + np.exp(-z))
+            e = np.exp(z - z.max(-1, keepdims=True))
+            return e / e.sum(-1, keepdims=True)
         return self.logits.sigmoid() if self.multi_label else self.logits.softmax(-1)
 
     def top(self, k: int = 5) -> list[tuple[str, float]] | list[list[tuple[str, float]]]:
@@ -67,7 +83,13 @@ class ClassificationResult(NumpyOutputs):
         if isinstance(k, bool) or not isinstance(k, int) or k < 1:
             msg = f"k must be an integer >= 1, got {k!r}"
             raise InputError(msg)
-        p, i = self.probs.topk(min(k, self.logits.shape[-1]), dim=-1)
+        k = min(k, self.logits.shape[-1])
+        if isinstance(self.logits, np.ndarray):
+            probs = cast("np.ndarray", self.probs)
+            idx = np.argsort(-probs, axis=-1, kind="stable")[..., :k]
+            p, i = np.take_along_axis(probs, idx, -1), idx
+        else:
+            p, i = self.probs.topk(k, dim=-1)
         rows = [
             [(self.class_names[c], v) for c, v in zip(ci, pi, strict=True)]
             for ci, pi in zip(i.reshape(-1, i.shape[-1]).tolist(), p.reshape(-1, p.shape[-1]).tolist(), strict=True)
@@ -159,7 +181,7 @@ class ClassificationModel(core.Model):
         """
         x = to_rgb_batch(image, self._device)
         self._check_size(x)
-        out = self._batched(self._run, x)
+        out = self._batched(self._run, x, graph_input=image)
         logits = self._check_outputs(out, {"logits": (x.shape[0], len(self.class_names))})["logits"]
         return ClassificationResult(
             logits if is_batch(image) else logits[0],
@@ -172,12 +194,14 @@ class ClassificationModel(core.Model):
 
     def _run(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         io = self.variant.io
+        if self._device is arrays.HOST:  # an array runner: NumPy
+            return self._runner(scale_host(resize_crop_host(cast("Any", x), io), io))  # ty: ignore[invalid-argument-type]
         return self._runner(scale(resize_crop(x, io), io))
 
 
 def bench_inputs(model: ClassificationModel, size: BenchSize) -> BenchInputs:
     """`fastforks bench` call: one synthetic image `[1, 3, H, W]` (resized and cropped by the model as usual)."""
-    return (synthetic_image(size.height, size.width, model._device),), {}  # noqa: SLF001
+    return (synthetic_image(size.height, size.width, input_device(model)),), {}
 
 
 list_models, model_card, _load = task_api(TASK, ClassificationModel)

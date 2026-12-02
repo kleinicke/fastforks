@@ -14,7 +14,6 @@ overflows them on small inputs (upstream's `.half()` too). On CUDA the network r
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -31,25 +30,12 @@ from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .net import NAFNet
 from .net.NAFNet_arch import NAFBlock
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from fastforks.restoration._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params` (the test options' `network_g`)."""
-
-    scale: int  # 1
-    width: int  # channels at full resolution
-    enc_blocks: tuple[int, ...]  # NAFBlocks per encoder level
-    middle_blocks: int
-    dec_blocks: tuple[int, ...]  # NAFBlocks per decoder level (deepest first)
-    key: str  # checkpoint key ("params")
-    tlc: int  # training patch size of `NAFNetLocal` (local channel attention, window 1.5 x); 0: `NAFNet` (global)
-    cuda_graphs: bool
 
 
 class _LocalMean(torch.nn.Module):
@@ -73,6 +59,9 @@ def _replicate_pad(kh: int, kw: int) -> tuple[int, int, int, int]:
 
 
 _BOX_BUFFER_BYTES = 16 * 1024**2
+_DEPTHWISE_TILE_BYTES = 128 << 20  # fixed: bound the first gate's expanded pointwise projection
+_FFN_TILE_BYTES = 128 << 20  # fixed: bound the CUDA gate projection of large feature maps
+_FFN_TILE_ROWS = 256  # fixed: cap the number of rows in a CUDA gate tile
 
 
 def _box_mean(x: torch.Tensor, k1: int, k2: int) -> torch.Tensor:
@@ -182,6 +171,39 @@ class _Eps(torch.nn.Module):
         self.eps = eps
 
 
+def _prepare(net: NAFNet, tlc: int) -> None:
+    """Fold the blocks' norms and scales, set the TLC windows (`tlc`: 0 for global attention), scale the stream."""
+    n = len(net.encoders)
+    levels = [*((i, s) for i, s in enumerate(net.encoders)), (n, net.middle_blks)]
+    levels += [(n - 1 - i, s) for i, s in enumerate(net.decoders)]
+    for level, stage in levels:
+        for m in stage:  # ty: ignore[not-iterable]
+            _fold(m)
+            override(m, _block)
+            if tlc:  # upstream's window: (tlc >> level) * (1.5 tlc) // tlc
+                window = (tlc >> level) * (3 * tlc // 2) // tlc
+                m.sca[0] = _LocalMean(window)
+    _scale_stream(net)
+
+
+def _network(p: Params) -> NAFNet:
+    """The network of `p`, without weights loaded."""
+    return NAFNet(
+        img_channel=3, width=p.width, middle_blk_num=p.middle_blocks,
+        enc_blk_nums=list(p.enc_blocks), dec_blk_nums=list(p.dec_blocks),
+    )  # fmt: skip
+
+
+def _prepared(ctx: Context, *, weights: bool) -> NAFNet:
+    """The folded network the MLX port reads (float32, CPU); without `weights` its skeleton (on the meta device)."""
+    p = ctx.params
+    net = _network(p)
+    if weights:
+        load_strict(net, ctx.state_dict(key=p.key), f"{ctx.variant.ref} checkpoint")
+    _prepare(net, p.tlc)
+    return net.eval()
+
+
 class Portable(Runner):
     """Plain PyTorch in the card's dtype, channels-last on CUDA."""
 
@@ -192,22 +214,9 @@ class Portable(Runner):
         """Build the network, fold the norms, set the TLC windows."""
         super().__init__(ctx)
         p = ctx.params
-        self.net = NAFNet(
-            img_channel=3, width=p.width, middle_blk_num=p.middle_blocks,
-            enc_blk_nums=list(p.enc_blocks), dec_blk_nums=list(p.dec_blocks),
-        )  # fmt: skip
+        self.net = _network(p)
         load_strict(self.net, ctx.state_dict(key=p.key), f"{ctx.variant.ref} checkpoint")
-        n = len(p.enc_blocks)
-        levels = [*((i, s) for i, s in enumerate(self.net.encoders)), (n, self.net.middle_blks)]
-        levels += [(n - 1 - i, s) for i, s in enumerate(self.net.decoders)]
-        for level, stage in levels:
-            for m in stage:  # ty: ignore[not-iterable]
-                _fold(m)
-                override(m, _block)
-                if p.tlc:  # upstream's window: (tlc >> level) * (1.5 tlc) // tlc
-                    window = (p.tlc >> level) * (3 * p.tlc // 2) // p.tlc
-                    m.sca[0] = _LocalMean(window)
-        _scale_stream(self.net)
+        _prepare(self.net, p.tlc)
         self.fmt = torch.channels_last if torch.device(ctx.device).type == "cuda" else torch.contiguous_format
         self.net.eval().to(ctx.device, getattr(torch, ctx.dtype)).to(memory_format=self.fmt)
 
@@ -235,12 +244,17 @@ def _gated_block(m: NAFBlock, inp: torch.Tensor) -> torch.Tensor:
 
 
 def _pointwise(
-    conv: torch.nn.Conv2d, x: torch.Tensor, fused: dpt_fused.DptFused, residual: torch.Tensor | None = None
+    conv: torch.nn.Conv2d,
+    x: torch.Tensor,
+    fused: dpt_fused.DptFused,
+    residual: torch.Tensor | None = None,
+    *,
+    overwrite_residual: bool = False,
 ) -> torch.Tensor:
     """Pointwise NHWC convolution with its bias and optional residual in the GEMM epilogue."""
     x = x.permute(0, 2, 3, 1).contiguous()
     res = None if residual is None else residual.permute(0, 2, 3, 1).contiguous()
-    y = fused.gemm(x, conv.weight.flatten(1), conv.bias, res=res)
+    y = fused.gemm(x, conv.weight.flatten(1), conv.bias, res=res, out=res if overwrite_residual else None)
     return y.permute(0, 3, 1, 2)
 
 
@@ -252,8 +266,8 @@ def _scale_features(m: NAFBlock, x: torch.Tensor) -> torch.Tensor:
         # window once before replicating its boundary scores.
         kh, kw = min(h, pool.window), min(w, pool.window)
         means = _box_mean(x, kh, kw).to(dtype=x.dtype, memory_format=torch.channels_last)
-        scores = m.sca[1](means)
-        return x.mul_(F.pad(scores, _replicate_pad(kh, kw), mode="replicate"))
+        scores = m.sca[1](means).contiguous(memory_format=torch.channels_last)
+        return nafnet_gate.scale_replicate_(x, scores)
     return x.mul_(m.sca(x))
 
 
@@ -263,13 +277,69 @@ def _kernel_norm(x: torch.Tensor, eps: float) -> torch.Tensor:
     return _norm(x, eps)
 
 
+def _depthwise_features(m: NAFBlock, inp: torch.Tensor, fused: dpt_fused.DptFused) -> torch.Tensor:
+    """Keep the complete gated map for attention, but build it with bounded 3x3 halo stripes."""
+
+    def project(x: torch.Tensor) -> torch.Tensor:
+        return _pointwise(m.conv1, _kernel_norm(x, m.norm1.eps), fused)
+
+    def gate(x: torch.Tensor) -> torch.Tensor:
+        return nafnet_gate.depthwise_gate(project(x), m.gate_weight, m.conv2.bias)  # ty: ignore[invalid-argument-type]
+
+    b, c, h, w = inp.shape
+    projected = m.conv1.out_channels
+    max_rows = _DEPTHWISE_TILE_BYTES // (b * w * projected * inp.element_size())
+    if h <= max(1, max_rows):
+        return gate(inp)
+    rows = max(1, max_rows - 2)  # account for the two halo rows in an interior stripe
+    bands = (h + rows - 1) // rows
+    # Keep the full-frame GEMM algorithm even for the shortest stripe. The rule is monotone in the row count.
+    if fused.gemm_cfg(b * (h // bands) * w, projected, c, dpt_fused.ACT_NONE) != fused.gemm_cfg(
+        b * h * w, projected, c, dpt_fused.ACT_NONE
+    ):
+        return gate(inp)
+
+    out = torch.empty((b, projected // 2, h, w), device=inp.device, dtype=inp.dtype, memory_format=torch.channels_last)
+    for i in range(bands):
+        start, end = i * h // bands, (i + 1) * h // bands
+        lo, hi = max(0, start - 1), min(h, end + 1)
+        nafnet_gate.depthwise_gate_rows(
+            project(inp[:, :, lo:hi]),
+            m.gate_weight,  # ty: ignore[invalid-argument-type] - installed in Kernels.__init__
+            m.conv2.bias,  # ty: ignore[invalid-argument-type] - NAFBlock constructs a biased conv
+            out,
+            src_top=start - lo,
+            dst_top=start,
+            rows=end - start,
+        )
+    return out
+
+
 def _fused_block(m: NAFBlock, inp: torch.Tensor) -> torch.Tensor:
     fused = dpt_fused.load(inp.device)
-    x = _pointwise(m.conv1, _kernel_norm(inp, m.norm1.eps), fused)
-    x = nafnet_gate.depthwise_gate(x, m.gate_weight, m.conv2.bias)  # ty: ignore[invalid-argument-type]
+    x = _depthwise_features(m, inp, fused)
     y = _pointwise(m.conv3, _scale_features(m, x), fused, inp)
+    del x
+    height, width = y.shape[-2:]
+    row_bytes = y.shape[0] * width * m.conv4.out_channels * y.element_size()
+    rows = max(1, _FFN_TILE_BYTES // row_bytes)
+    if rows >= height:
+        return _finish_fused_gate(m, y, fused)
+    rows = min(rows, _FFN_TILE_ROWS)
+    for start in range(0, height, rows):
+        dest = y[:, :, start : start + rows]
+        result = _finish_fused_gate(m, dest, fused)
+        if result.data_ptr() != dest.data_ptr():
+            dest.copy_(result)  # interleaved batches need a packed tile for the GEMMs
+    return y
+
+
+def _finish_fused_gate(m: NAFBlock, y: torch.Tensor, fused: dpt_fused.DptFused) -> torch.Tensor:
+    """Finish the pointwise gate and reuse its freshly computed residual as the destination."""
     a, b = _pointwise(m.conv4, _kernel_norm(y, m.norm2.eps), fused).chunk(2, 1)
-    return _pointwise(m.conv5, a * b, fused, y)
+    gated = a * b
+    del a, b
+    return _pointwise(m.conv5, gated, fused, y, overwrite_residual=True)
 
 
 class _Shuffle(torch.nn.Module):
@@ -359,9 +429,9 @@ class Kernels(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable, half_wino_f32=True),
-    "kernels_mlx": mlx_wrap.port(Portable, half_wino_f32=True),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, half_wino_f32=True)}  # no kernels_mlx today
 
 _BLOCK = re.compile(r"(encoders|decoders)\.(\d+)\.(\d+)\.beta|middle_blks\.(\d+)\.beta")
 

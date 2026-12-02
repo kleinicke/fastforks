@@ -24,15 +24,17 @@ import math
 from typing import TYPE_CHECKING
 
 import numpy as np
-import torch
 
 from fastforks._core import runner as core
-from fastforks._core.runner import Context, Forward, NoParams
-from fastforks.detection._cv2_resize import cv2_linear
+from fastforks._core.runner import Context, NoParams
 from fastforks.ocr import _crop, _db
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
+
+    import torch
+
+    from fastforks._core.runner import Forward
 
 __all__ = [
     "Context",
@@ -48,8 +50,15 @@ __all__ = [
     "levels",
     "line_crops",
     "rec_batches",
+    "rec_width",
     "text_boxes",
 ]
+
+
+def __getattr__(name: str) -> object:
+    """`Forward` (it subclasses `torch.nn.Module`: made at its first use)."""
+    return core.__getattr__(name)
+
 
 STRIDE = 32  # fixed: the detectors' input sides are multiples of 32
 DET_MIN_SIDE = 64  # fixed: PaddleX `limit_type="min"`, `limit_side_len=64` (PP-OCRv5 defaults)
@@ -75,6 +84,8 @@ def det_size(height: int, width: int) -> tuple[int, int]:
 
 def det_input(bgr: torch.Tensor) -> torch.Tensor:
     """`[1, 3, H, W]` uint8 BGR -> the detector input `[1, 3, h, w]` float32 (OpenCV linear resize, normalised)."""
+    from fastforks.detection._cv2_resize import cv2_linear  # noqa: PLC0415 - imports torch
+
     size = det_size(*bgr.shape[-2:])
     x = cv2_linear(bgr, *size).float() if size != tuple(bgr.shape[-2:]) else bgr.float()
     for c in range(3):  # NormalizeImage: x * (1/255/std) + (-mean/std), both float32 roundings
@@ -91,6 +102,8 @@ def components(mask: torch.Tensor) -> list[_db.Rows]:
     changes. The fixed point is each component's smallest pixel index whatever the passes; the run passes make
     a long text line converge in a few rounds instead of one per pixel of its length.
     """
+    import torch  # noqa: PLC0415 - the torch detectors only
+
     if mask.device.type == "mps":  # int64 scatter_reduce atomics do not compile on Apple GPUs
         mask = mask.cpu()
     h, w = mask.shape
@@ -129,7 +142,14 @@ def components(mask: torch.Tensor) -> list[_db.Rows]:
     return [(row[a:b], x0[a:b], x1[a:b]) for a, b in zip(starts, ends, strict=True)]
 
 
-def text_boxes(pred: torch.Tensor, size: tuple[int, int], *, box_threshold: float, unclip_ratio: float) -> np.ndarray:
+def text_boxes(
+    pred: torch.Tensor,
+    size: tuple[int, int],
+    *,
+    box_threshold: float,
+    unclip_ratio: float,
+    max_candidates: int = MAX_CANDIDATES,
+) -> np.ndarray:
     """PaddleX `DBPostProcess` + `SortQuadBoxes`: int32 quads `[N, 4, 2]` in `size` (h, w) pixels, reading order."""
     comps = components(pred > DET_THRESH)
     quads, _ = _db.boxes_from_rows(
@@ -138,7 +158,7 @@ def text_boxes(pred: torch.Tensor, size: tuple[int, int], *, box_threshold: floa
         size,
         box_thresh=box_threshold,
         unclip_ratio=unclip_ratio,
-        max_candidates=MAX_CANDIDATES,
+        max_candidates=max_candidates,
     )
     return quads[_crop.sort_quads(quads)].astype(np.int32)
 
@@ -149,7 +169,7 @@ def line_crops(bgr: torch.Tensor, quads: np.ndarray) -> list[torch.Tensor]:
     return [_crop.rotate_tall(c) for c in _crop.crop_quads(bgr[0], src, sizes)]
 
 
-def _rec_width(h: int, w: int) -> tuple[int, int]:
+def rec_width(h: int, w: int) -> tuple[int, int]:
     """PaddleX `OCRReisizeNormImg.resize`: (resized width, padded width) of an `h x w` crop."""
     width = int(REC_HEIGHT * max(REC_WIDTH / REC_HEIGHT, w * 1.0 / h))
     if width > REC_MAX_WIDTH:
@@ -164,10 +184,14 @@ def rec_batches(crops: Sequence[torch.Tensor], batch: int) -> Iterator[tuple[lis
         The crop indices and their input `[b, 3, 48, W]` float32 in [-1, 1] (each crop resized to height 48 with
         OpenCV's linear resize, `x / 255`, `- 0.5`, `/ 0.5`; zeros on the right).
     """
+    import torch  # noqa: PLC0415 - the torch recognisers only
+
+    from fastforks.detection._cv2_resize import cv2_linear  # noqa: PLC0415
+
     order = sorted(range(len(crops)), key=lambda i: crops[i].shape[2] / float(crops[i].shape[1]))
     for start in range(0, len(order), batch):
         ids = order[start : start + batch]
-        sizes = [_rec_width(*crops[i].shape[1:]) for i in ids]
+        sizes = [rec_width(*crops[i].shape[1:]) for i in ids]
         x = crops[ids[0]].new_zeros((len(ids), 3, REC_HEIGHT, max(p for _, p in sizes)), dtype=torch.float32)
         for k, (i, (rw, _)) in enumerate(zip(ids, sizes, strict=True)):
             line = cv2_linear(crops[i][None], REC_HEIGHT, rw)[0].float()
@@ -221,5 +245,7 @@ class Runner(core.Runner):
 
 def levels(image: torch.Tensor) -> torch.Tensor:
     """`[B, 3, H, W]` RGB (uint8 or float in [0, 1]) -> uint8 BGR, as OpenCV reads an image file."""
+    import torch  # noqa: PLC0415 - the torch recognisers only
+
     x = image if image.dtype == torch.uint8 else image.mul(255).round_().clamp_(0, 255).to(torch.uint8)
     return x.flip(1)

@@ -113,3 +113,78 @@ The default compute dtype (bfloat16 for `loma-b`) loses no SfM accuracy: in floa
 the run-to-run range (garden 97.7 vs 97.7, facade 59.0 vs 59.8) at 2x the front-end time.
 
 Every single run and the noise measurements are kept in the maintainers' measurement log (2026-11-13, 2026-11-14).
+
+## Panoramas
+
+`matching.stitch` joins photos taken from one standpoint into one panorama, the way OpenCV's `Stitcher` and Hugin do:
+matches between the photos give homographies, a bundle adjustment finds every photo's rotation and focal length,
+the horizon is straightened, and the photos are projected, corrected for exposure and blended.
+
+```python
+from fastforks import matching
+
+pano = matching.stitch("trip/pano")  # a folder or a list of photos; matcher="aliked-lightglue"
+pano.image, pano.mask  # [3, H, W] in [0, 1], [H, W] bool (where a photo covers the panorama)
+pano.used, pano.focals  # photos that joined (others are left out with a warning), focal lengths in pixels
+```
+
+`projection="auto"` picks planar for a narrow view (straight lines stay straight), cylindrical for a wide
+horizontal one and spherical for rows of photos or full circles. `blend="feather"` is faster than the default
+multi-band blending but blurs where the photos disagree. For long ordered sequences pass `pairs` (e.g. each photo
+with the next) instead of matching all pairs. The camera should turn, not move: moving between photos gives ghosts
+at the seams. Lens distortion is not modelled.
+
+## Localisation in an SfM model
+
+`matching.localize` finds the pose of a new photo in a COLMAP model (from `sfm`, COLMAP or a dataset): the `k`
+most similar registered images (`megaloc` retrieval, default 10) are matched with the photo, every match that lands
+on a triangulated keypoint becomes a 2D-3D match, and P3P RANSAC (`estimate_absolute_pose`) solves the pose. The
+model is read in pure Python (`matching.read_colmap_model`, `.bin` or `.txt`); pycolmap is not needed.
+
+```python
+from fastforks import matching
+
+loc = matching.Localizer("scene/sparse/0")  # images from scene/images (or pass images=); matcher="loma-b"
+pose = loc("new_photo.jpg", K=None)  # K: [3, 3] intrinsics; default searched (see below)
+pose.ok, pose.R, pose.t, pose.center  # x_cam = R X + t (model frame); center = camera position
+pose.num_inliers, pose.references  # inlier 2D-3D matches, the reference images used
+json.dumps(pose.to_dict())  # ok, R, t, center, K, num_matches, num_inliers, references [{name, score, matches}]
+```
+
+`Localizer` describes the reference images once; `matching.localize(photo, model)` does it per call. Check `ok`
+(enough inliers) before using the pose. Without `K` the query starts from the camera of a reference photo with the
+same aspect ratio (its distortion included), else a centred camera with 1.2 x the long side, and the focal length is
+searched (0.46 to 2.2 x the start, refined to 0.5 %; the lowest robust reprojection error wins, the reference camera
+is kept unless clearly worse), so a centre crop or a zoom needs no `K`. An off-centre crop moves the principal point and still needs `K`. A photo turned by 90 or 180
+degrees is turned back: the four turns are compared by retrieval, and the best one is matched too when it is not
+the photo as given (the pose with more inliers wins; the pose and the points stay in the pixels of the photo as
+given). Without retrieval (`retrieval=None`) turned photos are matched as given: `aliked-lightglue` is not rotation
+invariant, `loma-b` mostly is.
+
+On Mip-NeRF 360 garden (24 photos held out of a COLMAP model built without them, poses compared with the dataset's
+after a similarity fit): `loma-b` 0.03 degrees and 0.5 % of the camera spacing (median), 1.5 s per photo;
+`matcher="aliked-lightglue"` 0.06 degrees and 1.1 %, 0.27 s. Photos of another scene came back with `ok` false.
+Without `K`, 1.2 and 1.3 x centre zooms and photos turned by 90 degrees either way were all localised within 2 degrees
+on 5 scenes (30 photos, `aliked-lightglue`; median 0.08 degrees); a turned photo takes about twice as long.
+
+## Change detection
+
+`matching.detect_changes(before, after)` finds what changed between two photos of the same place: `after` is
+aligned onto `before`, each pixel is scored by the feature distance (DINOv2 patches) and the photometric
+difference, both taken where `after` covers `before`, an Otsu threshold splits changed from unchanged, and the
+connected regions become boxes.
+
+```python
+from fastforks import matching
+
+ch = matching.detect_changes("before.jpg", "after.jpg", align="homography")
+ch.mask, ch.score, ch.valid  # [H, W] in before's pixels: changed, score in [0, 1], covered by after
+ch.boxes, ch.areas  # [N, 4] x0, y0, x1, y1 pixels, areas in pixels, largest first
+json.dumps(ch.to_dict())  # width, height, align, homography, threshold, changed / covered fraction, boxes
+```
+
+`align="homography"` (default, `aliked-lightglue`) suits a fixed camera, a tripod taken down and set up again, or
+a flat scene; `"warp"` (dense `romav1` warp) suits other standpoints with small parallax: occlusion edges of near
+objects then show as change. `"none"` takes already aligned photos. `features=None` uses the photometric difference
+only (fast, but sensitive to light changes). `threshold` fixes the score threshold; `min_area` drops small regions
+(fraction of the image).

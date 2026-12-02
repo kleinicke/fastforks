@@ -25,7 +25,6 @@ when a shape comes a second time.
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -38,29 +37,11 @@ from fastforks.detection._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 
-from .net import STRIDES, YOLOX, Arch, cells, convert, decode
+from .net import STRIDES, YOLOX, cells, convert, decode
+from .params import PAD, Params, fit
 
 if TYPE_CHECKING:
     from fastforks.detection._runner import Context
-
-PAD = 114.0  # fixed: reference `preproc` canvas value
-
-
-@dataclass(frozen=True)
-class Params(Arch):
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    size: int  # square network input (the image is fitted into it)
-    nms_iou: float  # NMS IoU threshold
-    score_threshold: float  # option: minimum score (objectness x class)
-    max_detections: int  # option: detections per image
-    cuda_graphs: bool  # option: kernels replays the network from a CUDA graph
-
-
-def fit(h: int, w: int, size: int) -> tuple[int, int]:
-    """The resized `(height, width)` of an `h x w` image (reference `preproc`: truncated; at least one pixel)."""
-    r = min(size / h, size / w)
-    return max(int(h * r), 1), max(int(w * r), 1)
 
 
 def canvas(image: torch.Tensor, size: int) -> tuple[torch.Tensor, float]:
@@ -84,12 +65,9 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network with the checkpoint (BatchNorm folded) on the device."""
         super().__init__(ctx)
-        p: Params = ctx.params
-        net = YOLOX(p)
-        net.load_state_dict(convert(ctx.state_dict(key="model", strip="")))
         self.mf = torch.channels_last if ctx.device.type == "cuda" else torch.contiguous_format
-        self.net = net.eval().to(ctx.device, ctx.torch_dtype).to(memory_format=self.mf)
-        self.grid = cells(p.size, p.size, ctx.device)
+        self.net = _network(ctx).to(ctx.device, ctx.torch_dtype).to(memory_format=self.mf)
+        self.grid = cells(ctx.params.size, ctx.params.size, ctx.device)
 
     def run(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """The head maps of a float32 input in 0..255."""
@@ -200,11 +178,19 @@ class Kernels(Portable):
                 cache.release()
 
 
+def _network(ctx: Context) -> YOLOX:
+    """The float32 CPU network with the checkpoint, its batch norms folded."""
+    net = YOLOX(ctx.params)
+    net.load_state_dict(convert(ctx.state_dict(key="model", strip="")))
+    return net.eval()
+
+
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    # `gemm1x1=False`: the 1x1 GEMMs gave ~3 % on yolox-s, and the yolox-x kernels float16 golden drifted past its
-    # limit with them (boxes mean |diff| 0.80 of 0.2).
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {  # `gemm1x1=False`: see `_MlxPortable`
     "portable_mlx": mlx_wrap.port(Portable, gemm1x1=False),
     "kernels_mlx": mlx_wrap.port(Portable, gemm1x1=False),
 }

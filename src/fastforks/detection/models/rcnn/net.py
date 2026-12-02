@@ -9,29 +9,18 @@ a shared RPN head; a 2-FC box head; a 4-conv mask head with a 2x deconvolution).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import torch
 from torch import nn
 
 from fastforks._core.errors import CheckpointMismatchError
 
+if TYPE_CHECKING:
+    from .params import Arch
+
 FROZEN_BN_EPS = 1e-5  # fixed: detectron2 FrozenBatchNorm2d default eps
 STEM_WIDTH = 64  # fixed: ResNet stem width (all detectron2 ResNets)
-
-
-@dataclass(frozen=True)
-class Arch:
-    """Network shape (card `[params]`)."""
-
-    blocks: list[int]  # bottleneck blocks per stage res2..res5
-    fpn_dim: int  # FPN / RPN width
-    num_anchors: int  # anchors per location (aspect ratios)
-    box_pool: int  # box ROIAlign output side
-    mask_pool: int  # mask ROIAlign output side
-    fc_dim: int  # box head FC width
-    num_classes: int
-    mask: bool  # whether the variant has a mask head
 
 
 def _conv(cin: int, cout: int, k: int, stride: int = 1) -> nn.Conv2d:

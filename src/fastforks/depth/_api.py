@@ -7,15 +7,15 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, TypeAlias, cast
 
 import numpy as np
-import torch
 
-from fastforks._core import cameras
+from fastforks._core import arrays, cameras
 from fastforks._core import model as core
 from fastforks._core.api import task_api
-from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
+from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch, to_rgb_batches
 from fastforks._core.io import MAP_SUFFIXES, check_suffix, write_png_x256
+from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.outputs import MapOutputs
 from fastforks._core.save import CLOUD_SUFFIXES
@@ -26,7 +26,12 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from pathlib import Path
 
+    import torch
+
     from fastforks.depth._runner import Runner
+else:
+    torch = lazy("torch")
+
 
 __all__ = ["Backend", "DepthKind", "DepthModel", "DepthResult", "list_models", "load", "model_card"]
 
@@ -65,13 +70,15 @@ class Clip:
             run = ids == list(range(ids[0], ids[0] + len(ids)))  # a window's new frames: a view, no gather copy
             x = frames[ids[0] : ids[0] + len(ids)] if run else frames[ids]
             if isinstance(x, torch.Tensor):  # pinned and async: the GPU keeps working on the previous window
-                x = to_device(x, self.device)
+                x = x.numpy() if self.device is arrays.HOST else to_device(x, self.device)
             return to_rgb_batch(x, self.device)
         parts = to_rgb_batches([self.frames[i] for i in ids], self.device)
         for t, f in zip(ids, parts, strict=True):
             if f.shape[0] != 1 or (t and f.shape[-2:] != self.first.shape[-2:]):
                 msg = f"video frame {t} has shape {tuple(f.shape)}; frames must be single images of one size"
                 raise InputError(msg)
+        if self.device is arrays.HOST:  # an array runner: NumPy frames
+            return cast("torch.Tensor", np.concatenate(parts) if len(parts) > 1 else parts[0])
         return torch.cat(parts) if len(parts) > 1 else parts[0]
 
 
@@ -243,7 +250,12 @@ class DepthModel(core.Model):
             )
         k = self._intrinsics(intrinsics, x.shape[0])
         p = self._prompt(prompt_depth, x.shape[0])
-        maps = self._batched(self._runner, x, k) if p is None else self._batched(self._runner, x, k, p)
+        if p is None:
+            maps = self._batched(
+                self._runner, x, k, graph_input=image if intrinsics is None and prompt_depth is None else None
+            )
+        else:
+            maps = self._batched(self._runner, x, k, p)
         return self._result(maps, x, k, batched=is_batch(image))
 
     def video(self, frames: Sequence[ImageLike] | np.ndarray | torch.Tensor) -> DepthResult:
@@ -330,7 +342,7 @@ class DepthModel(core.Model):
             backend=self.backend,
             options=self.options,
         )
-        if isinstance(x, torch.Tensor):  # not a field: colours of `save` (a cloud is of one image)
+        if isinstance(x, np.ndarray) or arrays.is_tensor(x):  # not a field: colours of `save` (a cloud is of one image)
             object.__setattr__(result, "_image", x if batched else x[0])
         return result
 
@@ -354,6 +366,8 @@ class DepthModel(core.Model):
         if use == "unused":
             msg = f"{self.variant.ref} does not use a depth prompt; call it without prompt_depth"
             raise InputError(msg)
+        if self._device is arrays.HOST:  # an array runner (MLX): NumPy throughout, no torch
+            return self._prompt_host(p, batch)  # ty: ignore[invalid-return-type] - NumPy, not torch, for an array runner
         try:
             p = torch.as_tensor(p, dtype=torch.float32)
         except (TypeError, ValueError, RuntimeError) as e:
@@ -371,6 +385,23 @@ class DepthModel(core.Model):
             msg = "prompt_depth must be finite and positive (metres); fill missing LiDAR pixels before the call"
             raise InputError(msg)
         return p.expand(batch, -1, -1)[:, None].contiguous()  # [B, 1, h, w]
+
+    def _prompt_host(self, p: ArrayLike, batch: int) -> np.ndarray:
+        """`_prompt` for an array runner: the prompt as a NumPy `[B, 1, h, w]` array."""
+        try:
+            p = np.asarray(p, dtype=np.float32)
+        except (TypeError, ValueError, RuntimeError) as e:
+            msg = f"prompt_depth must be a [h, w] or [B, h, w] array: {e}"
+            raise InputError(msg) from e
+        if p.ndim == _MAP_DIMS:
+            p = p[None]
+        if p.ndim != _MAP_DIMS + 1 or p.shape[0] not in {1, batch} or min(p.shape[-2:]) < 1:
+            msg = f"prompt_depth must be [h, w] or [{batch}, h, w], got shape {tuple(p.shape)}"
+            raise InputError(msg)
+        if not self._runner.prompt_sparse and not bool(np.isfinite(p).all() and np.min(p) > 0):
+            msg = "prompt_depth must be finite and positive (metres); fill missing LiDAR pixels before the call"
+            raise InputError(msg)
+        return np.ascontiguousarray(np.broadcast_to(p, (batch, *p.shape[1:]))[:, None])
 
     def _intrinsics(self, k: ArrayLike | None, batch: int) -> torch.Tensor | None:
         use = self._runner.intrinsics
@@ -406,6 +437,12 @@ class DepthModel(core.Model):
         if not bool(cameras.valid(host, "intrinsics")):
             msg = f"intrinsics: {cameras.problem(host, 'intrinsics')}"
             raise InputError(msg)
+        return self._own_matrices(k, given)
+
+    def _own_matrices(self, k: torch.Tensor, given: torch.Tensor) -> torch.Tensor:
+        """The validated matrices on the model's device (NumPy for an array runner such as MLX), owned by the result."""
+        if self._device is arrays.HOST:
+            return cast("torch.Tensor", k.numpy().copy())
         k = k.to(self._device).contiguous()
         return k.clone() if k.data_ptr() == given.data_ptr() else k  # the result owns its matrices (9 floats each)
 
@@ -413,7 +450,7 @@ class DepthModel(core.Model):
 def bench_inputs(model: DepthModel, size: BenchSize) -> BenchInputs:
     """`fastforks bench` call: one synthetic image `[1, 3, H, W]`, plus the intrinsics / prompt the model needs."""
     h, w = size.height, size.width
-    image = synthetic_image(h, w, model._device)  # noqa: SLF001
+    image = synthetic_image(h, w, input_device(model))
     r = model._runner  # noqa: SLF001 - the task's own runner contract
     kwargs: dict[str, Any] = {}
     if r.intrinsics == "required":
@@ -421,12 +458,14 @@ def bench_inputs(model: DepthModel, size: BenchSize) -> BenchInputs:
             [[0.9 * w, 0.0, (w - 1) / 2], [0.0, 0.9 * w, (h - 1) / 2], [0.0, 0.0, 1.0]]
         )  # OpenCV pixels
     if r.prompt_depth == "required":
-        kwargs["prompt_depth"] = synthetic_prompt(h, w, model._device)  # noqa: SLF001
+        kwargs["prompt_depth"] = synthetic_prompt(h, w, input_device(model))
     return (image,), kwargs
 
 
 def synthetic_prompt(h: int, w: int, device: torch.device | str) -> torch.Tensor:
     """A smooth positive depth prompt `[h // 8, w // 8]` in metres (the LiDAR-like 1/8-resolution map)."""
+    if device is arrays.HOST:
+        device = "cpu"
     y = torch.linspace(0, 1, max(h // 8, 1), device=device)[:, None]
     x = torch.linspace(0, 1, max(w // 8, 1), device=device)[None]
     return 1.5 + 2.0 * y + 1.0 * x + 0.3 * torch.sin(9 * x + 5 * y)

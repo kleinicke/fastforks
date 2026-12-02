@@ -21,7 +21,6 @@ kernel.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -34,6 +33,8 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.seginfer import pretrained, resize, target_size, upsample, upsample_argmax
 
+from .params import Params
+
 if TYPE_CHECKING:
     from fastforks.segmentation._runner import Context
 
@@ -44,19 +45,6 @@ _GRAPHS = 2  # fixed: graph cache policy
 _GELU = 5  # fixed: fvm activation code of exact (erf) GELU, the Mix-FFN activation of every SegFormer
 _MIN_SIDE = 29  # fixed: smallest network input side (stage 1: 1/4 grid >= 8, the spatial-reduction kernel)
 _Hf = Any  # transformers modules: attribute access the type checker cannot follow
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params`.
-
-    Attributes:
-        arch: transformers class, `"SegformerForSemanticSegmentation"`.
-        resize: Test-time resize rule (`fastforks.shared.seginfer.target_size`), e.g. `["mmseg", 2048, 512]`.
-    """
-
-    arch: str
-    resize: tuple[str, int, int]
 
 
 class _Net(torch.nn.Module):
@@ -85,7 +73,12 @@ class _Net(torch.nn.Module):
                     bufs["_dw"] = dw.detach()[:, 0].permute(1, 2, 0).contiguous()
                 for k, v in bufs.items():
                     b.register_buffer(k, v.detach(), persistent=False)
+                if kernels:
+                    del a.k_proj, a.v_proj
         self._fold_head(model.decode_head)
+        if kernels:
+            # Kernels has no exportable module. Only the packed projections and folded head move to the device.
+            del model.decode_head
         self.to(dtype)
 
     def _fold_head(self, h: _Hf) -> None:
@@ -147,21 +140,26 @@ class _Net(torch.nn.Module):
             e = pe.proj(x)
             bsz, c, h, w = e.shape
             t = pe.layer_norm(e.permute(0, 2, 3, 1).reshape(bsz, h * w, c))
+            del e
             for b in st.blocks:
                 t = self._block_kernels(b, t, h, w) if self.kernels else self._block(b, t, h, w)
             t = st.layer_norm(t)
             feats.append(t.view(bsz, h, w, c))
+            del t
             x = feats[-1].permute(0, 3, 1, 2)  # channels-last view for the next patch embedding
+        del x  # the lateral list now owns the local references
         h4, w4 = feats[0].shape[1:3]
         acc = None
-        for i, f in enumerate(feats):
-            y = F.linear(f, getattr(self, f"head_w{i}"))  # at the stage's resolution
+        for i in range(len(feats)):
+            y = F.linear(feats.pop(0), getattr(self, f"head_w{i}"))  # consume each lateral at its own resolution
             if i and acc is not None and self._up_add(acc, y):
+                del y
                 continue
             if i:
                 y = F.interpolate(y.permute(0, 3, 1, 2), (h4, w4), mode="bilinear", align_corners=False)
                 y = y.permute(0, 2, 3, 1)
             acc = y.contiguous() if acc is None else acc.add_(y)
+            del y
         assert acc is not None  # noqa: S101 - four stages
         return F.linear(F.relu_(acc.add_(self.head_b)), self.cls_w, self.cls_b)
 
@@ -190,15 +188,19 @@ class Portable(Runner):
         self.acc = False
         self.fused = False  # kernels: logits resize and argmax by `seg_up`
 
-    def _scores(self, image: torch.Tensor) -> tuple[torch.Tensor, tuple[tuple[int, int], ...]]:
-        """Logits at 1/4 size `[B, classes, h, w]` and their resize steps (to the input size, then the image)."""
+    def _input(self, image: torch.Tensor) -> tuple[torch.Tensor, tuple[tuple[int, int], ...]]:
+        """The network input and the logits' resize steps (to the input size, then the image)."""
         h, w = image.shape[-2:]
         size = target_size(h, w, self.ctx.params.resize)
         size = (max(size[0], _MIN_SIDE), max(size[1], _MIN_SIDE))  # very thin images (aspect > 70): stretched
         fixed = self.ctx.params.resize[0] == "fixed"  # HF processor: PIL resize, logits straight to the image size
-        x = scale(resize(image, size, pil=fixed), self.ctx.io)
-        s = self._forward(x).permute(0, 3, 1, 2)
         steps = ((h, w),) if fixed else (size, (h, w))
+        return scale(resize(image, size, pil=fixed), self.ctx.io), steps
+
+    def _scores(self, image: torch.Tensor) -> tuple[torch.Tensor, tuple[tuple[int, int], ...]]:
+        """Logits at 1/4 size `[B, classes, h, w]` and their resize steps (`_input`)."""
+        x, steps = self._input(image)
+        s = self._forward(x).permute(0, 3, 1, 2)
         return (s if self.fused else s.contiguous()), steps  # NCHW: faster PyTorch bilinear upsampling
 
     def _forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -245,9 +247,6 @@ class Kernels(Portable):
     module = Runner.module
 
 
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable),
-    "kernels_mlx": mlx_wrap.port(Portable),
-}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable), "kernels_mlx": mlx_wrap.port(Portable)}

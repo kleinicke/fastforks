@@ -14,7 +14,6 @@ into it, with the bias and the ReLU in an fp32 epilogue (`shared.cnn_kernels`).
 from __future__ import annotations
 
 import operator
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -30,27 +29,19 @@ from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .net import U2NET, U2NETP
 from .net.u2net import REBNCONV
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.matting._runner import Context
 
 
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params`.
-
-    Attributes:
-        size: Network input side (square).
-        arch: `"u2net"` (full, 44 M parameters) or `"u2netp"` (small, 1.1 M).
-    """
-
-    size: int
-    arch: str
-    cuda_graphs: bool = True
+def _skeleton(p: Params) -> torch.nn.Module:
+    """The network of `p` without weights."""
+    return {"u2net": U2NET, "u2netp": U2NETP}[p.arch](3, 1)
 
 
 def _cpu_net(ctx: Context, *, fold: bool) -> torch.nn.Module:
-    net = {"u2net": U2NET, "u2netp": U2NETP}[ctx.params.arch](3, 1)
+    net = _skeleton(ctx.params)
     net.load_state_dict(ctx.state_dict())
     if fold:
         for m in net.modules():
@@ -185,6 +176,7 @@ class Kernels(_Matting):
             graphs=2,  # a batch's full chunks and its last one
             enabled=ctx.params.cuda_graphs,
             capture_after=cudnn_hacc.capture_after(),
+            capture_warmup=cudnn_hacc.BUILD_AFTER > 0,
         )
 
     def release_graphs(self) -> None:
@@ -204,5 +196,6 @@ class _OneImage(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_OneImage),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OneImage)}

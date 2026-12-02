@@ -21,13 +21,17 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-import torch
-
 from fastforks._core.errors import InputError
+from fastforks._core.lazy import lazy
 from fastforks.matching import relative_pose as rp
 
 if TYPE_CHECKING:
+    import torch
+
     from fastforks._core.kernels import CubinModule
+else:
+    torch = lazy("torch")
+
 
 __all__ = ["AbsolutePose", "estimate_absolute_pose"]
 
@@ -62,7 +66,7 @@ def estimate_absolute_pose(  # noqa: PLR0913 - the matches, the intrinsics and t
     *,
     threshold: float = 2.0,
     mask: torch.Tensor | None = None,
-    mode: Literal["auto", "portable", "kernels"] = "auto",
+    mode: Literal["auto", "portable", "kernels", "mlx"] = "auto",
 ) -> AbsolutePose:
     """P3P RANSAC + refinement of pixel-to-world matches, one camera or a batch at once.
 
@@ -72,8 +76,7 @@ def estimate_absolute_pose(  # noqa: PLR0913 - the matches, the intrinsics and t
         k: Intrinsics, `[3, 3]` or `[P, 3, 3]`.
         threshold: Inlier threshold in pixels (reprojection error).
         mask: `[N]` / `[P, N]` bool, the matches to use (cameras of a batch with fewer matches pad with false).
-        mode: `"portable"` is plain PyTorch (any device); `"kernels"` the CUDA kernels (raise
-            `KernelUnavailableError` where they cannot run); `"auto"` the kernels on a CUDA device that has them.
+        mode: As for `estimate_pose` (`"mlx"`: the Metal kernels on Apple silicon).
 
     Returns:
         The `AbsolutePose`, unbatched if the inputs were.
@@ -82,6 +85,10 @@ def estimate_absolute_pose(  # noqa: PLR0913 - the matches, the intrinsics and t
         InputError: Shapes do not match, fewer than 4 matches, or a non-positive threshold.
         KernelUnavailableError: `mode="kernels"` without a usable kernel binary / CUDA device.
     """
+    if rp._mlx(mode, points2d, "absolute"):  # noqa: SLF001
+        from fastforks.matching import mlx_pose  # noqa: PLC0415 - needs the mlx extra
+
+        return mlx_pose.estimate_absolute_pose(points2d, points3d, k, threshold=threshold, mask=mask)
     points2d = rp._tensor(points2d, "points2d")  # noqa: SLF001
     points3d = rp._tensor(points3d, "points3d", points2d.device)  # noqa: SLF001
     batched = points2d.dim() == 3  # noqa: PLR2004 - [P, N, 2]
@@ -139,10 +146,11 @@ class _TorchScorer:
     def hypotheses(self, pairs: torch.Tensor, idx: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Poses `[A, H * 4, 12]` of the samples `idx` `[A, H, 3]` of `pairs`, and which are real."""
         A = idx.shape[0]
-        x = self.x[pairs[:, None, None], idx].reshape(-1, SAMPLE, 2).double()
+        dt = rp._solver_dtype(self.x.device)  # noqa: SLF001 - float64, float32 on MPS
+        x = self.x[pairs[:, None, None], idx].reshape(-1, SAMPLE, 2).to(dt)
         y = torch.cat((x, torch.ones_like(x[..., :1])), -1)
         y = y / y.norm(dim=-1, keepdim=True)
-        X = self.X[pairs[:, None, None], idx].reshape(-1, SAMPLE, 3).double()
+        X = self.X[pairs[:, None, None], idx].reshape(-1, SAMPLE, 3).to(dt)
         m, ok = _p3p(y, X)
         return m.float().reshape(A, -1, 12), ok.reshape(A, -1)
 

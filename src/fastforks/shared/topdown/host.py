@@ -1,0 +1,224 @@
+"""`fastforks.shared.topdown`'s person crop in NumPy (the array runners: no torch).
+
+The same values as `crop_boxes`, `fixed` and `crop` there (module docstring of `shared.topdown`), computed in float32
+on the host, and `dark_step` with the DARK decoding built on it.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from . import AB_BITS, CUBIC_A, DARK_BOUND, DARK_EPS, PADDING, WARP_BITS
+
+
+def crop_boxes(boxes: np.ndarray, height: int, width: int) -> tuple[np.ndarray, np.ndarray]:
+    """(centres `[P, 2]`, crop sizes `[P, 2]` w, h in pixels) of float32 `x0, y0, x1, y1` boxes for a net."""
+    wh = (boxes[:, 2:] - boxes[:, :2]) * np.float32(PADDING)
+    centre = (boxes[:, :2] + boxes[:, 2:]) * np.float32(0.5)
+    aspect = np.float32(width / height)
+    w, h = wh[:, 0], wh[:, 1]
+    wide = w > h * aspect
+    return centre, np.stack([np.where(wide, w, h * aspect), np.where(wide, w / aspect, h)], 1).astype(np.float32)
+
+
+def fixed(offset: np.ndarray, step: np.ndarray, n: int) -> np.ndarray:
+    """Source coordinates `offset + step * i` (i < n) as OpenCV `warpAffine` rounds a column: 1/1024, then 1/32."""
+    i = np.arange(n, dtype=np.float32)
+    one = np.float32(1 << AB_BITS)
+    q = np.round(offset[:, None] * one) + np.round(step[:, None] * i * one)
+    shift = 1 << (AB_BITS - WARP_BITS)
+    return (np.floor((q + shift // 2) / shift) / (1 << WARP_BITS)).astype(np.float32)
+
+
+def crop(image: np.ndarray, centre: np.ndarray, size: np.ndarray, height: int, width: int) -> np.ndarray:
+    """Crops `[P, 3, height, width]` in 0..255 (integers) of `image` `[1, 3, H, W]` in [0, 1]."""
+    ih, iw = image.shape[-2:]
+    s = size[:, 0] / np.float32(width)
+    x = fixed(centre[:, 0] - s * np.float32(width / 2), s, width)  # [P, w]
+    y = fixed(centre[:, 1] - s * np.float32(height / 2), s, height)  # [P, h]
+    x0, y0 = np.floor(x), np.floor(y)
+    fx, fy = x - x0, y - y0
+    pixels = image[0].reshape(3, -1)
+    out = np.zeros((3, centre.shape[0], height, width), dtype=np.float32)
+    for dy, ty in ((0, 1 - fy), (1, fy)):
+        yy = y0 + dy
+        wy = (ty * ((yy >= 0) & (yy < ih)))[:, :, None]
+        row = np.clip(yy, 0, ih - 1).astype(np.int64)[:, :, None] * iw
+        for dx, tx in ((0, 1 - fx), (1, fx)):
+            xx = x0 + dx
+            wx = (tx * ((xx >= 0) & (xx < iw)))[:, None, :]
+            idx = row + np.clip(xx, 0, iw - 1).astype(np.int64)[:, None, :]  # [P, h, w]
+            out += np.round(pixels[:, idx].astype(np.float32) * 255) * (wy * wx)
+    return np.floor(out.transpose(1, 0, 2, 3) + 0.5)
+
+
+def crop_mlx(image: np.ndarray, centre: np.ndarray, size: np.ndarray, height: int, width: int) -> np.ndarray:
+    """`crop` on the MLX GPU (the same float32 arithmetic, a gather per bilinear tap): NumPy in and out."""
+    from fastforks._core.mlx import mx  # noqa: PLC0415 - MLX only
+
+    ih, iw = image.shape[-2:]
+    s = size[:, 0] / np.float32(width)
+    x = fixed(centre[:, 0] - s * np.float32(width / 2), s, width)
+    y = fixed(centre[:, 1] - s * np.float32(height / 2), s, height)
+    x0, y0 = np.floor(x), np.floor(y)
+    fx, fy = mx.array(x - x0), mx.array(y - y0)
+    x0, y0 = mx.array(x0), mx.array(y0)
+    pixels = mx.array(image[0].reshape(3, -1))
+    out = mx.zeros((3, centre.shape[0], height, width), dtype=mx.float32)
+    for dy, ty in ((0, 1 - fy), (1, fy)):
+        yy = y0 + dy
+        wy = (ty * ((yy >= 0) & (yy < ih)))[:, :, None]
+        row = mx.clip(yy, 0, ih - 1).astype(mx.int32)[:, :, None] * iw
+        for dx, tx in ((0, 1 - fx), (1, fx)):
+            xx = x0 + dx
+            wx = (tx * ((xx >= 0) & (xx < iw)))[:, None, :]
+            idx = row + mx.clip(xx, 0, iw - 1).astype(mx.int32)[:, None, :]
+            out = out + mx.round(pixels[:, idx] * 255) * (wy * wx)
+    res = mx.floor(out.transpose(1, 0, 2, 3) + 0.5)
+    mx.eval(res)
+    return np.array(res)
+
+
+def dark_step(
+    dx: np.ndarray, dy: np.ndarray, dxx: np.ndarray, dyy: np.ndarray, dxy: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """`dark_step` of `fastforks.shared.topdown`: DARK's Newton step, each axis bounded to `DARK_BOUND` pixels."""
+    a, d = dxx + np.float32(DARK_EPS), dyy + np.float32(DARK_EPS)
+    det = a * d - dxy * dxy
+    ok = det != 0
+    safe = np.where(ok, det, 1)
+    ox = np.where(ok, (d * dx - dxy * dy) / safe, 0.0).clip(-DARK_BOUND, DARK_BOUND)
+    oy = np.where(ok, (a * dy - dxy * dx) / safe, 0.0).clip(-DARK_BOUND, DARK_BOUND)
+    return ox.astype(np.float32), oy.astype(np.float32)
+
+
+def blur(hm: np.ndarray, sigma: float, radius: int) -> np.ndarray:
+    """Scipy `gaussian_filter(sigma, radius=radius)` over the last two axes, `reflect` (half-sample) border."""
+    t = np.arange(-radius, radius + 1, dtype=np.float32)
+    k = np.exp(-0.5 * (t / np.float32(sigma)) ** 2)
+    k = (k / k.sum()).astype(np.float32)
+    for axis in (-1, -2):
+        n = hm.shape[axis]
+        i = np.arange(-radius, n + radius)
+        i = np.where(i < 0, -i - 1, np.where(i >= n, 2 * n - 1 - i, i))
+        x = np.take(hm, i, axis=axis)
+        x = np.lib.stride_tricks.sliding_window_view(x, 2 * radius + 1, axis=axis)
+        hm = (x * k).sum(-1)
+    return hm.astype(np.float32)
+
+
+def dark(
+    hm: np.ndarray,
+    sigma: float,
+    radius: int,
+    clip: tuple[float, float],
+    blurred: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """(heatmap coordinates `[P, K, 2]` x, y after DARK, scores `[P, K]`) of float32 heatmaps `[P, K, h, w]`.
+
+    `blurred` is `blur(hm, sigma, radius)` when the caller computed it elsewhere (the MLX runner, on the GPU).
+    """
+    w = hm.shape[-1]
+    flat = hm.reshape(*hm.shape[:2], -1)
+    idx = flat.argmax(-1)
+    score = np.take_along_axis(flat, idx[..., None], -1)[..., 0]
+    xi, yi = idx % w, idx // w
+    lg = np.log((blur(hm, sigma, radius) if blurred is None else blurred).clip(*clip))
+    lg = np.pad(lg, ((0, 0), (0, 0), (1, 1), (1, 1)), mode="edge").reshape(*hm.shape[:2], -1)
+    wp = w + 2
+    c = (xi + 1) + (yi + 1) * wp
+
+    def at(dx: int, dy: int) -> np.ndarray:
+        return np.take_along_axis(lg, (c + dx + dy * wp)[..., None], -1)[..., 0]
+
+    i0 = at(0, 0)
+    gx, gy = 0.5 * (at(1, 0) - at(-1, 0)), 0.5 * (at(0, 1) - at(0, -1))
+    dxx = at(1, 0) - 2 * i0 + at(-1, 0)
+    dyy = at(0, 1) - 2 * i0 + at(0, -1)
+    dxy = 0.5 * (at(1, 1) - at(1, 0) - at(0, 1) + 2 * i0 - at(-1, 0) - at(0, -1) + at(-1, -1))
+    ox, oy = dark_step(gx, gy, dxx, dyy, dxy)
+    return np.stack([xi.astype(np.float32) - ox, yi.astype(np.float32) - oy], -1), score
+
+
+def unbiased_crop(image: np.ndarray, centre: np.ndarray, size: np.ndarray, height: int, width: int) -> np.ndarray:
+    """Crops `[P, 3, height, width]` in [0, 1] of `image` `[1, 3, H, W]`: bilinear on the unbiased grid, 0 outside.
+
+    Output pixel `(u, v)` samples `centre - size / 2 + (u, v) * size / (out - 1)` (Huang et al.'s unbiased warp).
+    """
+    ih, iw = image.shape[-2:]
+    x = (
+        centre[:, 0, None]
+        - size[:, 0, None] * 0.5
+        + np.arange(width, dtype=np.float32) / (width - 1) * size[:, 0, None]
+    ).astype(np.float32)
+    y = (
+        centre[:, 1, None]
+        - size[:, 1, None] * 0.5
+        + np.arange(height, dtype=np.float32) / (height - 1) * size[:, 1, None]
+    ).astype(np.float32)
+    inside = ((x >= 0) & (x <= iw - 1))[:, None, :] & ((y >= 0) & (y <= ih - 1))[:, :, None]
+    x, y = x.clip(0, iw - 1), y.clip(0, ih - 1)
+    x0, y0 = np.floor(x), np.floor(y)
+    fx, fy = x - x0, y - y0
+    x1, y1 = np.minimum(x0 + 1, iw - 1), np.minimum(y0 + 1, ih - 1)
+    pixels = image[0].reshape(3, -1).astype(np.float32)
+    out = np.zeros((3, centre.shape[0], height, width), dtype=np.float32)
+    for yy, ty in ((y0, 1 - fy), (y1, fy)):
+        row = yy.astype(np.int64)[:, :, None] * iw
+        for xx, tx in ((x0, 1 - fx), (x1, fx)):
+            idx = row + xx.astype(np.int64)[:, None, :]
+            out += pixels[:, idx] * (ty[:, :, None] * tx[:, None, :])
+    return out.transpose(1, 0, 2, 3) * inside[:, None]
+
+
+def _cubic(t: np.ndarray) -> np.ndarray:
+    """OpenCV's bicubic tap weight at distance `t` (float64)."""
+    t, a = np.abs(t), CUBIC_A
+    near = ((a + 2) * t - (a + 3)) * t * t + 1
+    far = ((a * t - 5 * a) * t + 8 * a) * t - 4 * a
+    return np.where(t <= 1, near, np.where(t < 2, far, 0.0))  # noqa: PLR2004 - kernel support
+
+
+def _udp_weights(x: np.ndarray, n: int) -> tuple[np.ndarray, np.ndarray]:
+    """(first tap `[P, m]` int64, float32 weights `[n, P, m]`) of source coordinates `x` for `n` taps (2: bilinear)."""
+    x0 = np.floor(x)
+    f = (x - x0).astype(np.float64)
+    w = np.stack([1 - f, f]) if n == 2 else np.stack([_cubic(f - (k - 1)) for k in range(n)])  # noqa: PLR2004
+    return x0.astype(np.int64) - (n // 2 - 1), w.astype(np.float32)
+
+
+def udp_crop(image: np.ndarray, centre: np.ndarray, size: np.ndarray, height: int, width: int) -> np.ndarray:
+    """Crops `[P, 3, height, width]` in 0..255 (integers) of `image` `[1, 3, H, W]` in [0, 1]: the UDP warp.
+
+    `warpAffine` of the UDP matrix (`get_udp_warp_matrix`): bilinear where the crop is no larger than the box,
+    bicubic (OpenCV's A = -0.75) where it is smaller; pixels outside the image count as 0.
+    """
+    ih, iw = image.shape[-2:]
+    c, s = centre.astype(np.float32), size.astype(np.float32)
+    m = np.array([width - 1, height - 1], np.float32) / s  # [P, 2]
+    off = m * (-c + np.float32(0.5) * s)
+    step = 1.0 / m.astype(np.float64)  # invertAffineTransform in float64 (no rotation), then float32
+    start = (-step * off.astype(np.float64)).astype(np.float32)
+    step = step.astype(np.float32)
+    xs = step[:, :1] * np.arange(width, dtype=np.float32) + start[:, :1]
+    ys = step[:, 1:] * np.arange(height, dtype=np.float32) + start[:, 1:]
+    cubic = m.min(1) >= 1
+    pixels = np.round(image[0] * np.float32(255)).reshape(3, -1).astype(np.float32)
+    out = np.empty((centre.shape[0], 3, height, width), np.float32)
+    for n in (2, 4):
+        sel = np.flatnonzero(cubic if n == 4 else ~cubic)  # noqa: PLR2004 - bicubic
+        if not len(sel):
+            continue
+        x0, wx = _udp_weights(xs[sel], n)
+        y0, wy = _udp_weights(ys[sel], n)
+        acc = np.zeros((3, len(sel), height, width), np.float32)
+        for ky in range(n):
+            yy = y0 + ky
+            row = (np.clip(yy, 0, ih - 1) * iw)[:, :, None]
+            wrow = (wy[ky] * ((yy >= 0) & (yy < ih)))[:, :, None]
+            for kx in range(n):
+                xx = x0 + kx
+                w = wrow * (wx[kx] * ((xx >= 0) & (xx < iw)))[:, None, :]
+                acc += pixels[:, row + np.clip(xx, 0, iw - 1)[:, None, :]] * w
+        out[sel] = np.clip(np.round(acc.transpose(1, 0, 2, 3)), 0, 255)
+    return out

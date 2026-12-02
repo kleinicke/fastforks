@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import ast
 import copy
 import dataclasses
 import functools
 import gc
+import importlib
 import sys
 import threading
 import tomllib
 import types
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -60,9 +63,9 @@ def portless(monkeypatch):
 def test_card_declares_the_port_per_mode(cre):
     card = parse(cre)
     assert card.portable_mlx_dtypes == ("float32", "float16")
-    assert card.mlx_kernel_libs == ("crestereo_mlx",)
+    assert card.mlx_kernel_libs == ("crestereo_mlx", "graph_mlx")
     assert card.mlx_dtypes("kernels") == ("float32", "float16")
-    assert "  mlx       portable (float32, float16), kernels (float32, float16; crestereo_mlx)" in str(card)
+    assert "  mlx       portable (float32, float16), kernels (float32, float16; crestereo_mlx, graph_mlx)" in str(card)
     for mode in cre["modes"].values():
         mode.pop("mlx_dtypes", None)
         mode.pop("mlx_kernels", None)
@@ -104,7 +107,7 @@ def test_ports_declare_both_dtypes(task, ref, libs):
 def test_romav2_declares_both_mlx_dtypes():
     card = registry.resolve("matching", "romav2")[0]
     assert card.portable_mlx_dtypes == card.mlx_dtypes("kernels") == ("float32", "float16")
-    assert card.mlx_kernel_libs == ("roma_mlx", "dpt_mlx")
+    assert card.mlx_kernel_libs == ("roma_mlx", "dpt_mlx", "graph_mlx")
 
 
 def test_seedvr2_declares_its_reference_dtype_first():
@@ -255,7 +258,8 @@ class TestMpsRouting:
         assert self.route("crestereo-eth3d") == ("kernels", "float16")
         # hand-written, so nothing is exported: the first call (4.3 s) is within MPS's first and two warm ones
         assert self.route("depth-pro", task="depth") == ("portable", "float16")
-        assert self.route("realesr-general-x4v3", task="restoration") is None
+        # MLX kernels fp16 96 ms vs MPS portable fp16 132 ms
+        assert self.route("realesr-general-x4v3", task="restoration") == ("kernels", "float16")
 
     def test_auto_with_a_dtype_takes_mlx_only_where_it_measured_faster(self):
         assert self.route("dinov2-vits14", dtype="float32", task="features") == ("portable", "float32")
@@ -266,6 +270,13 @@ class TestMpsRouting:
 
     def test_portable_stays_on_pytorch(self):
         assert self.route("crestereo-eth3d", mode="portable") is None
+
+    def test_a_family_without_mps_takes_mlx_float32_instead_of_the_cpu(self):
+        """No measured route (sapiens2-normal has none) and the CPU default: MLX float32 beats the CPU 3.6x."""
+        card, variant = registry.resolve("depth", "sapiens2-normal-0.4b")
+        assert core_model._mlx_for_mps(card, variant, "auto", None) is None
+        assert core_model._mlx_for_mps(card, variant, "auto", None, cpu_default=True) == ("portable", "float32")
+        assert core_model._mlx_for_mps(card, variant, "portable", None, cpu_default=True) is None
 
     def test_explicit_kernels_never_crosses_to_mlx(self, monkeypatch):
         """Metal or an error: with or without a Metal runner, an MLX port, MLX kernels or a dtype Metal lacks."""
@@ -364,6 +375,48 @@ def test_mlx_export_context_is_only_read_outside_dynamo():
     finally:
         EXPORTING_FOR_MLX.reset(token)
     assert torch.export.export(module, (value,), strict=False).module()(value).item() == 3
+
+
+def test_a_network_built_under_shared_streams_runs_in_any_thread():
+    mx = pytest.importorskip("mlx.core")
+    from fastforks._core import mlx as runtime  # noqa: PLC0415 - needs mlx
+
+    with ThreadPoolExecutor(1) as loader:
+
+        def build():
+            with runtime.shared_streams():
+                constant = mx.arange(3)  # never evaluated at load, and captured by a compiled function
+                return mx.compile(lambda x: x * constant)
+
+        double = loader.submit(build).result()
+        assert double(mx.ones(3)).tolist() == [0.0, 1.0, 2.0]
+
+
+@pytest.mark.parametrize("cache", ["per_thread_cache", "ThreadDict"])
+def test_a_constant_cached_inside_a_compiled_trace_serves_any_thread(cache):
+    mx = pytest.importorskip("mlx.core")
+    from fastforks._core import mlx as runtime  # noqa: PLC0415 - needs mlx
+
+    if cache == "per_thread_cache":
+        derived = runtime.per_thread_cache(maxsize=2)(lambda n: mx.arange(n) * 2)
+    else:
+        entries = runtime.ThreadDict()
+
+        def derived(n):
+            hit = entries.get(n)
+            if hit is None:
+                hit = entries[n] = mx.arange(n) * 2
+            return hit
+
+    with runtime.shared_streams():
+        add = mx.compile(lambda x: x + derived(3))
+
+    def call():  # each thread traces anew, and must not meet the array another thread's trace derived
+        return add(mx.ones(3)).tolist()
+
+    with ThreadPoolExecutor(1) as other:
+        assert other.submit(call).result() == [1.0, 3.0, 5.0]
+    assert call() == [1.0, 3.0, 5.0]
 
 
 def test_results_move_to_the_requested_device():
@@ -604,7 +657,7 @@ def test_rcnn_roi_align_kernel_matches_torchvision(side, count):
     lvl = box_levels(boxes, len(feats))
     assert count == 1 or set(lvl.tolist()) == {0, 1, 2, 3}
     want = pool(feats, boxes, side, tv).permute(0, 2, 3, 1)
-    got = mlx_net.roi_align([mx.array(f.permute(0, 2, 3, 1).numpy()) for f in feats], boxes, lvl, side)
+    got = mlx_net.roi_align([mx.array(f.permute(0, 2, 3, 1).numpy()) for f in feats], boxes.numpy(), lvl.numpy(), side)
     torch.testing.assert_close(torch.from_numpy(np.array(got)), want, atol=1e-5, rtol=1e-5)
 
 
@@ -877,6 +930,51 @@ def test_float_attention_mask_stays_finite_in_float16(fused):
     assert torch.isfinite(to_torch(clamped)[0, 0, :4]).all()
 
 
+@pytest.mark.parametrize(
+    ("d", "lq", "blocks"), [(32, 300, False), (60, 300, False), (32, 50, False), (160, 300, False), (160, 300, True)]
+)
+def test_shared_attention_pads_and_blocks_exactly(monkeypatch, d, lq, blocks):
+    """`mlx.attention`: a head size MLX does not fuse is zero-padded (smaller; 300 x 260 scores, 50 x 260 unpadded)
+    or run in query blocks (larger)."""
+    pytest.importorskip("mlx.core")
+    import mlx.core as mx  # noqa: PLC0415 - optional (the mlx extra)
+
+    from fastforks._core import mlx as mlx_core  # noqa: PLC0415
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415
+
+    if blocks:  # one query block per 7 rows of scores
+        monkeypatch.setattr(mlx_core, "SDPA_BLOCK_BYTES", 2 * 3 * 260 * 4 * 7)
+    torch.manual_seed(0)
+    q, k, v = (torch.randn(2, 3, n, d) for n in (lq, 260, 260))
+    mask = torch.randn(1, 1, lq, 260)
+    for m in (None, mask):
+        want = torch.nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=m, scale=0.1)
+        got = mlx_core.attention(*map(to_mx, (q, k, v)), scale=0.1, mask=None if m is None else to_mx(m))
+        torch.testing.assert_close(to_torch(got), want, atol=1e-5, rtol=1e-5)
+    half = mlx_core.attention(*(to_mx(t).astype(mx.float16) for t in (q, k, v)), scale=0.1)
+    assert half.dtype == mx.float16
+
+
+@pytest.mark.parametrize("dtype", ["float16", "float32"])
+def test_seg_resize_matches_torch_in_its_dtype(dtype):
+    """`mlx_seg.resize` (the fused NHWC kernel) keeps the map's dtype and gives torch's half-pixel bilinear values."""
+    pytest.importorskip("mlx.core")
+    import mlx.core as mx  # noqa: PLC0415 - optional (the mlx extra)
+
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415
+    from fastforks.shared import mlx_seg  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    x = torch.randn(1, 5, 7, 3)
+    want = torch.nn.functional.interpolate(x.permute(0, 3, 1, 2), (12, 9), mode="bilinear").permute(0, 2, 3, 1)
+    a = to_mx(x).astype(getattr(mx, dtype))
+    for fn in (mlx_seg.resize, mlx_seg._resize):
+        got = fn(a, (12, 9))
+        assert got.dtype == a.dtype
+        tol = 2e-3 if dtype == "float16" else 1e-5
+        torch.testing.assert_close(to_torch(got.astype(mx.float32)), want, atol=tol, rtol=tol)
+
+
 def test_signature_caches_keep_the_most_recent_shapes(caplog):
     """`MlxModule` holds one exported graph per input signature, at most `SIGNATURES`; an evicted one exports again."""
     pytest.importorskip("mlx.core")
@@ -905,6 +1003,10 @@ class TestAutoFallback:
 
             def __init__(self, name, error=None):
                 self.name, self.error = name, error
+
+            @staticmethod
+            def _finish(out, kind):  # noqa: ARG004 - `Model._finish`'s signature
+                return out
 
             @core_model._typo_checked
             def __call__(self, x):
@@ -1001,7 +1103,7 @@ def test_a_model_routed_from_mps_reports_the_device_of_its_results(monkeypatch):
     port.device, port._result_device = torch.device("cpu"), None
     port.backend = core_model.Backend("portable", "mlx", "float16")
     assert port._device == port.device == torch.device("cpu")  # device="mlx": inputs and results on the CPU
-    monkeypatch.setattr(core_model, "_mlx_for_mps", lambda *_a: ("portable", "float16"))
+    monkeypatch.setattr(core_model, "_mlx_for_mps", lambda *_a, **_k: ("portable", "float16"))
     monkeypatch.setattr(core_model, "_load_mlx", lambda *_a, **_k: port)
     card, variant = registry.resolve("stereo", "crestereo-eth3d")
     mps = torch.device("mps")
@@ -1013,3 +1115,2288 @@ def test_a_model_routed_from_mps_reports_the_device_of_its_results(monkeypatch):
     assert (m.device, m._device, m._result_device) == (mps, torch.device("cpu"), mps)
     # what runs, not a relabel: the port's own mode and kernels
     assert (m.backend.device, m.backend.mode, m.backend.kernels) == ("mlx", "portable", ())
+
+
+@pytest.mark.parametrize(("features", "patch"), [((4, 8), 16), ((16, 32, 32), 32)])
+def test_mlx_unet_matches_torch(features, patch):
+    """`volume.mlx_net.MlxUNet` (direct and banded Winograd 3x3x3 convs) against the PyTorch `UNet` in float32."""
+    pytest.importorskip("mlx.core")
+    from fastforks.volume import _nnunet, mlx_net  # noqa: PLC0415 - optional (the mlx extra)
+
+    n = len(features)
+    arch = {
+        "network_class_name": "dynamic_network_architectures.architectures.unet.PlainConvUNet",
+        "arch_kwargs": {
+            "n_stages": n, "features_per_stage": list(features), "kernel_sizes": [[3, 3, 3]] * n,
+            "strides": [[1, 1, 1]] + [[2, 2, 2]] * (n - 1), "n_conv_per_stage": [2] * n,
+            "n_conv_per_stage_decoder": [2] * (n - 1), "conv_bias": True,
+            "norm_op": "torch.nn.modules.instancenorm.InstanceNorm3d", "norm_op_kwargs": {"eps": 1e-5, "affine": True},
+            "nonlin": "torch.nn.LeakyReLU", "nonlin_kwargs": {"inplace": True},
+        },
+    }  # fmt: skip
+    conf = {"patch_size": [patch] * 3, "spacing": [1.5] * 3, "normalization_schemes": ["CTNormalization"],
+            "use_mask_for_norm": [False], "architecture": arch}  # fmt: skip
+    props = {"0": {"mean": 50.0, "std": 200.0, "percentile_00_5": -900.0, "percentile_99_5": 1200.0}}
+    plans = {"configurations": {"3d_fullres": conf}, "foreground_intensity_properties_per_channel": props}
+    plan = _nnunet.read_plan(plans, {"channel_names": {"0": "CT"}, "labels": {"background": 0, "a": 1, "b": 2}})
+    torch.manual_seed(0)
+    net = _nnunet.UNet(plan, 1).eval()
+    with torch.no_grad():
+        for m in net.modules():
+            if isinstance(m, torch.nn.InstanceNorm3d):
+                m.weight.uniform_(0.5, 1.5)
+                m.bias.normal_(0, 0.3)
+    assert mlx_net.supported(plan)
+    mnet = mlx_net.MlxUNet(mlx_net.params(net.state_dict(), plan), plan, "float32")
+    x = torch.randn(1, 1, patch, patch, patch)
+    with torch.no_grad():
+        want = net(x)
+    torch.testing.assert_close(mnet(x), want, atol=2e-3, rtol=2e-3)
+
+
+def test_mlx_rfdetr_keypoint_matches_torch():
+    """`shared.rfdetr.mlx_net.MlxRFDETR` with the keypoint branch against the PyTorch LWDETR (random weights, fp32)."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    pytest.importorskip("transformers")
+    from fastforks.pose.models.rfdetr_keypoint import model as kp  # noqa: PLC0415
+    from fastforks.shared.rfdetr import mlx_net  # noqa: PLC0415 - optional (the mlx extra)
+
+    _, v = registry.resolve("pose", "rf-detr-keypoint-preview")
+    params = core_model.make_params(kp.Params, core_model.model_card("pose", v.id), v, {})
+    torch.manual_seed(0)
+    net = kp.network(params).eval()
+    mnet = mlx_net.MlxRFDETR(net, "float32", kp.MEAN, kp.STD)
+    r = params.resolution
+    image = torch.rand(1, 3, r, r, generator=torch.Generator().manual_seed(1))
+    mean, std = torch.tensor(kp.MEAN).view(1, 3, 1, 1), torch.tensor(kp.STD).view(1, 3, 1, 1)
+    with torch.no_grad():
+        want = net((image - mean) / std)
+    got = mnet(image)
+    for k in ("pred_logits", "pred_boxes", "pred_keypoints"):
+        assert got[k].shape == want[k].shape, k
+        torch.testing.assert_close(got[k], want[k].float(), atol=2e-3, rtol=2e-3, msg=k)
+
+
+@pytest.mark.parametrize(("scales", "refine"), [(1, 0), (2, 0), (2, 2)])
+def test_mlx_gmflow_matches_torch(scales, refine):
+    """`gmflow.mlx_net.MlxGMFlow` against `model.forward` (random weights, float32, a batch of two pairs)."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.flow.models.gmflow import mlx_net  # noqa: PLC0415
+    from fastforks.flow.models.gmflow import model as gm  # noqa: PLC0415
+    from fastforks.flow.models.gmflow.net.unimatch import UniMatch  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = UniMatch(num_scales=scales, upsample_factor=8 // scales, reg_refine=refine > 0, task="flow").eval()
+    with torch.no_grad():  # random weights give sharp softmaxes that amplify rounding; soften the features
+        net.backbone.conv2.weight.mul_(0.3)
+        net.backbone.conv2.bias.mul_(0.3)
+    params = gm.Params(scales=scales, refine=refine, cuda_graphs=False)
+    g = torch.Generator().manual_seed(1)
+    image1 = torch.randn(2, 3, 64, 96, generator=g)
+    image2 = torch.roll(image1, (2, 3), (2, 3)) + 0.1 * torch.randn(2, 3, 64, 96, generator=g)
+    with torch.no_grad():
+        want = gm.forward(net, image1, image2, params, fp16=False)
+    got = to_torch(mlx_net.MlxGMFlow(net, "float32", scales, refine)(to_mx(image1), to_mx(image2)))
+    assert got.shape == want.shape
+    diff = (got - want).abs()
+    bad = (diff > 2e-3 + 2e-3 * want.abs()).float().mean().item()  # the second scale's softmaxes amplify rounding
+    assert bad < 0.01, f"{bad:.2%} outside tolerance, max {diff.max().item():.4g}"
+    assert diff.median().item() < 1e-3  # flows of ~7 px: 4e-4 at two scales
+
+
+@pytest.mark.parametrize("plus", [False, True])
+def test_mlx_fast_acvnet_matches_torch(plus):
+    """`fast_acvnet.mlx_net.MlxFastACV` against `model.forward` (random weights and batch norms, float32)."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.stereo.models.fast_acvnet import mlx_net  # noqa: PLC0415
+    from fastforks.stereo.models.fast_acvnet import model as fa  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = (fa.Fast_ACVNet_plus if plus else fa.Fast_ACVNet)(192, att_weights_only=False).eval()
+    g = torch.Generator().manual_seed(1)
+    with torch.no_grad():
+        for m in net.modules():
+            if isinstance(m, torch.nn.modules.batchnorm._BatchNorm):
+                m.weight.uniform_(0.5, 1.5, generator=g)
+                m.bias.normal_(0, 0.1, generator=g)
+                m.running_mean.normal_(0, 0.1, generator=g)
+                m.running_var.uniform_(0.5, 1.5, generator=g)
+        if not plus:
+            net.gamma.fill_(0.3)
+    net._gb32 = (net.gamma.detach().clone(), net.beta.detach().clone()) if not plus else None
+    left = torch.randn(1, 3, 128, 192, generator=g)
+    right = torch.roll(left, -5, 3) + 0.05 * torch.randn(1, 3, 128, 192, generator=g)
+    with torch.no_grad():
+        want = fa.forward(net, left, right)
+    got = to_torch(mlx_net.MlxFastACV(net, "float32")(to_mx(left), to_mx(right)))
+    assert got.shape == want.shape
+    # random weights leave the final costs of many candidates within 1e-4 of each other (the regression's top-2 pick
+    # is then a tie break); the attention's top-k before it matches to 1e-8 there
+    bad = ((got - want).abs() > 2e-3 + 2e-3 * want.abs()).float().mean().item()
+    assert bad < 0.02, f"{bad:.2%} of the pixels differ"
+    torch.testing.assert_close(got.median(), want.median(), atol=2e-3, rtol=2e-3)
+
+
+def _random_batch_norms(net: torch.nn.Module, g: torch.Generator) -> None:
+    with torch.no_grad():
+        for m in net.modules():
+            if isinstance(m, torch.nn.modules.batchnorm._BatchNorm):
+                m.weight.uniform_(0.5, 1.5, generator=g)
+                m.bias.normal_(0, 0.1, generator=g)
+                m.running_mean.normal_(0, 0.1, generator=g)
+                m.running_var.uniform_(0.5, 1.5, generator=g)
+
+
+def test_mlx_igev_stereo_matches_torch():
+    """`igev_stereo.mlx_net.MlxIGEV` against the folded `forward_fast` (random weights and batch norms, float32)."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    import copy  # noqa: PLC0415
+    import types  # noqa: PLC0415
+
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.stereo.models.igev_stereo import mlx_net  # noqa: PLC0415
+    from fastforks.stereo.models.igev_stereo.net.igev_stereo import IGEVStereo  # noqa: PLC0415
+    from fastforks.stereo.models.igev_stereo.net.inference import fold_for_inference  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    args = types.SimpleNamespace(
+        hidden_dims=[128] * 3, corr_levels=2, corr_radius=4, n_downsample=2, n_gru_layers=3, max_disp=192,
+        mixed_precision=False, precision_dtype="float32",
+    )  # fmt: skip
+    net = IGEVStereo(args).eval()
+    g = torch.Generator().manual_seed(1)
+    _random_batch_norms(net, g)
+    left = torch.rand(1, 3, 128, 192, generator=g) * 255
+    right = (torch.roll(left, -5, 3) + 5 * torch.randn(1, 3, 128, 192, generator=g)).clamp(0, 255)
+    ref = copy.deepcopy(net)
+    fold_for_inference(ref, half=False, channels_last=False)
+    with torch.no_grad():
+        want = ref.forward_fast(left, right, iters=3)[:, 0]
+    got = to_torch(mlx_net.MlxIGEV(net, "float32", 3)(to_mx(left), to_mx(right)))
+    assert got.shape == want.shape
+    torch.testing.assert_close(got, want, atol=2e-3, rtol=2e-3)
+
+
+def test_mlx_selective_igev_matches_torch():
+    """`selective_igev.mlx_net.MlxSelectiveIGEV` against the folded `forward_fast` (random weights and batch norms)."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    import copy  # noqa: PLC0415
+    import types  # noqa: PLC0415
+
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.stereo.models.selective_igev import mlx_net, portable  # noqa: PLC0415
+    from fastforks.stereo.models.selective_igev.net.igev_stereo import IGEVStereo  # noqa: PLC0415
+    from fastforks.stereo.models.selective_igev.net.inference import fold_for_inference  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    args = types.SimpleNamespace(
+        hidden_dims=[128] * 3, corr_levels=2, corr_radius=4, n_downsample=2, n_gru_layers=3, max_disp=192,
+        mixed_precision=False, precision_dtype="float32",
+    )  # fmt: skip
+    net = IGEVStereo(args).eval()
+    g = torch.Generator().manual_seed(1)
+    _random_batch_norms(net, g)
+    left = torch.rand(1, 3, 128, 192, generator=g) * 255
+    right = (torch.roll(left, -5, 3) + 5 * torch.randn(1, 3, 128, 192, generator=g)).clamp(0, 255)
+    ref = copy.deepcopy(net)
+    fold_for_inference(ref, half=False, channels_last=False)
+    with torch.no_grad():
+        want = portable.forward_fast(ref, left, right, 3)[:, 0]
+    got = to_torch(mlx_net.MlxSelectiveIGEV(net, "float32", 3)(to_mx(left), to_mx(right)))
+    assert got.shape == want.shape
+    torch.testing.assert_close(got, want, atol=2e-3, rtol=2e-3)
+
+
+def test_mlx_igev_plusplus_matches_torch():
+    """`igev_plusplus.mlx_net.MlxIGEVPlusPlus` against the folded `forward_fast` (random weights and batch norms).
+
+    max_disp 384: three ranges of 24 bins (1/16 at 1, 1/8 at 2, 1/4 at 4), each halving evenly in the hourglass.
+    """
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    import copy  # noqa: PLC0415
+    import types  # noqa: PLC0415
+
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.stereo.models.igev_plusplus import mlx_net, portable  # noqa: PLC0415
+    from fastforks.stereo.models.igev_plusplus.net.igev_stereo import IGEVStereo  # noqa: PLC0415
+    from fastforks.stereo.models.igev_plusplus.net.inference import fold_for_inference  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    md = 384
+    args = types.SimpleNamespace(
+        hidden_dims=[128] * 3, corr_levels=2, corr_radius=4, n_downsample=2, n_gru_layers=3, max_disp=md,
+        s_disp_range=md // 16, m_disp_range=md // 8, l_disp_range=md // 4,
+        s_disp_interval=1, m_disp_interval=2, l_disp_interval=4, mixed_precision=False, precision_dtype="float32",
+    )  # fmt: skip
+    net = IGEVStereo(args).eval()
+    g = torch.Generator().manual_seed(1)
+    _random_batch_norms(net, g)
+    left = torch.rand(1, 3, 128, 192, generator=g) * 255
+    right = (torch.roll(left, -5, 3) + 5 * torch.randn(1, 3, 128, 192, generator=g)).clamp(0, 255)
+    ref = copy.deepcopy(net)
+    fold_for_inference(ref, half=False, channels_last=False)
+    with torch.no_grad():
+        want = portable.forward_fast(ref, left, right, 3)[:, 0]
+    got = to_torch(mlx_net.MlxIGEVPlusPlus(net, "float32", 3)(to_mx(left), to_mx(right)))
+    assert got.shape == want.shape
+    torch.testing.assert_close(got, want, atol=2e-3, rtol=2e-3)
+
+
+def test_mlx_great_igev_matches_torch():
+    """`great_igev.mlx_net.MlxGREAT` against the folded `forward_fast` (random weights and batch norms, float32): the
+    adaptive refiner, the row cross attention, the outlook / window / shifted-window encoders (every split 8 .. 1),
+    the concat volume in two disparity chunks (its split first convolution), the volume transformer hourglass."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    import copy  # noqa: PLC0415
+    import types  # noqa: PLC0415
+
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.stereo.models.great_igev import mlx_net, portable  # noqa: PLC0415
+    from fastforks.stereo.models.great_igev.net.great_igev import GREATStereo  # noqa: PLC0415
+    from fastforks.stereo.models.great_igev.net.inference import fold_for_inference  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    args = types.SimpleNamespace(
+        hidden_dims=[128] * 3, corr_levels=2, corr_radius=4, n_downsample=2, n_gru_layers=3, max_disp=192
+    )
+    net = GREATStereo(args).eval()
+    g = torch.Generator().manual_seed(1)
+    _random_batch_norms(net, g)
+    left = torch.rand(1, 3, 128, 192, generator=g) * 255
+    right = (torch.roll(left, -5, 3) + 5 * torch.randn(1, 3, 128, 192, generator=g)).clamp(0, 255)
+    ref = copy.deepcopy(net)
+    fold_for_inference(ref, half=False, channels_last=False)
+    with torch.no_grad():
+        want = portable.forward_fast(ref, left, right, 3)[:, 0]
+    old = mlx_net.CC_PLANES
+    mlx_net.CC_PLANES = 2 * 96 * 32 * 48 * 30  # 30 planes: chunks [0, 30), [30, 48) with their halos
+    try:
+        got = to_torch(mlx_net.MlxGREAT(net, "float32", 3)(to_mx(left), to_mx(right)))
+    finally:
+        mlx_net.CC_PLANES = old
+    assert got.shape == want.shape
+    torch.testing.assert_close(got, want, atol=2e-3, rtol=2e-3)
+
+
+@pytest.mark.parametrize(("arch", "size"), [("l0", 512), ("xl0", 512)])
+def test_mlx_efficientvit_sam_matches_torch(arch, size):
+    """`efficientvit_sam.mlx_net.MlxEncoder` against `fast.Trunk` and the final norm (random weights and batch norms).
+
+    L0 covers the MBConv / ResBlock stages and the 5 x 5 attention scales, XL0 the fused MBConvs, the 3 x 3 scales and
+    the four-times-expanded neck.
+    """
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.promptable_segmentation.models.efficientvit_sam import mlx_net  # noqa: PLC0415
+    from fastforks.promptable_segmentation.models.efficientvit_sam.fast import Trunk  # noqa: PLC0415
+    from fastforks.promptable_segmentation.models.efficientvit_sam.model import Params, Sam  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    enc = Sam(Params(image_size=1024, arch=arch, input_size=size, cuda_graphs=False)).image_encoder.eval()
+    g = torch.Generator().manual_seed(1)
+    _random_batch_norms(enc, g)
+    with torch.no_grad():
+        for m in enc.modules():
+            if isinstance(m, torch.nn.LayerNorm):
+                m.weight.uniform_(0.5, 1.5, generator=g)
+                m.bias.normal_(0, 0.1, generator=g)
+    trunk = Trunk(enc, size).eval()
+    x = torch.randn(1, 3, size, size, generator=g)
+    with torch.no_grad():
+        want = enc.norm(trunk(x))
+    got = mlx_net.MlxEncoder(trunk, enc.norm, "float32")(to_mx(x.permute(0, 2, 3, 1)))
+    got = to_torch(got).permute(0, 3, 1, 2)
+    assert got.shape == want.shape
+    torch.testing.assert_close(got, want, atol=2e-3, rtol=2e-3)
+
+
+def test_mlx_loma_matches_torch():
+    """`loma.mlx_net.MlxLoMa` against the PyTorch `Matcher` (random weights and batch norms, float32).
+
+    DaD's detector logits and keypoints, the small DeDoDe-B descriptor sampled at the same keypoints and the matcher's
+    mutual matches on the same keypoints and descriptions (DeDoDe-G's DINOv2 is `mlx_vit`'s, tested there).
+    """
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.matching.models.loma import mlx_net  # noqa: PLC0415
+    from fastforks.matching.models.loma.model import SUBPIXEL_TEMP, Matcher, Params  # noqa: PLC0415
+    from fastforks.matching.models.loma.net.dad import sample_keypoints  # noqa: PLC0415
+    from fastforks.matching.models.loma.net.loma import filter_matches  # noqa: PLC0415
+    from fastforks.shared.dedode import describe_keypoints  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    params = Params(
+        dim=64, input_dim=32, descriptor="dedode_b_vgg11", normalize_descriptor=True, heads=2, layers=4,
+        threshold=0.0, long_side=192, size=128, max_keypoints=256,
+    )  # fmt: skip
+    net = Matcher(params).eval()
+    g = torch.Generator().manual_seed(1)
+    _random_batch_norms(net, g)
+    det = torch.randn(1, 3, 128, 192, generator=g)
+    res = torch.randn(1, 3, 128, 128, generator=g)
+    with torch.no_grad():
+        logits = net.detector(det)
+        kp = sample_keypoints(logits, params.max_keypoints, 3, SUBPIXEL_TEMP)
+        desc = describe_keypoints(net.descriptor(res), kp)
+        kp1 = torch.roll(kp, 3, 0) * 0.9
+        desc1 = torch.roll(desc, 3, 0) + 0.1 * torch.randn(desc.shape, generator=g)
+        want_m, want_s = filter_matches(net.matcher(kp[None], kp1[None], desc[None], desc1[None]), 0.0)
+    from fastforks.shared.dedode import mlx as dm  # noqa: PLC0415
+
+    arrays, det_cfg = dm.prepare(net.detector, "det", wino=False)
+    _, desc_cfg = dm.prepare(net.descriptor, "desc", wino=False, out=arrays)
+    m = mlx_net.MlxLoMa(
+        dm.MlxDetector(arrays, det_cfg, "float32"),
+        dm.MlxDescriptor(arrays, desc_cfg, "float32"),
+        mlx_net.MlxMatcher(net.matcher, "float32"),
+    )
+    nhwc = to_mx(det).transpose(0, 2, 3, 1)
+    torch.testing.assert_close(to_torch(m.detector(nhwc)), logits[0, 0], atol=1e-3, rtol=1e-3)
+    got_kp = to_torch(m.keypoints(nhwc, params.max_keypoints, SUBPIXEL_TEMP))
+    torch.testing.assert_close(got_kp, kp, atol=1e-4, rtol=0)
+    got_desc = to_torch(m.descriptions(to_mx(res).transpose(0, 2, 3, 1), to_mx(kp)))
+    torch.testing.assert_close(got_desc, desc, atol=1e-3, rtol=1e-3)
+    got_m, got_s = (to_torch(t) for t in m.match(*(to_mx(t) for t in (kp, kp1, desc, desc1)), 0.0))
+    torch.testing.assert_close(got_s, want_s, atol=1e-5, rtol=1e-3)
+    assert (got_m == want_m).float().mean() > 0.99
+
+
+@pytest.mark.parametrize(("scales", "hidden"), [((1.0,), 64), ((2.0, 0.5), 64), ((2.0, 0.5), 576)])
+def test_mlx_lwdetr_matches_torch(scales, hidden):
+    """`lwdetr.mlx_net.MlxLWDETR` against the folded PyTorch `model.Network` (random weights, float32).
+
+    The cases cover the one-level projector (tiny / small / medium), the two-level one (large) and the pre-conv
+    upsampling branch of encoders wider than 512 (xlarge).
+    """
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    transformers = pytest.importorskip("transformers")
+    from fastforks.detection.models.lwdetr import mlx_net  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.detection.models.lwdetr import model as lw  # noqa: PLC0415
+
+    size = 256
+    bb = {"hidden_size": hidden, "num_hidden_layers": 4, "num_attention_heads": 4, "image_size": size,
+          "window_block_indices": [0, 2], "out_indices": [2, 4], "model_type": "lw_detr_vit"}  # fmt: skip
+    config = transformers.LwDetrConfig(
+        backbone_config=bb, projector_scale_factors=list(scales), d_model=64, decoder_ffn_dim=128,
+        decoder_cross_attention_heads=4, decoder_self_attention_heads=2, decoder_n_points=2, num_queries=30,
+        num_labels=91,
+    )  # fmt: skip
+    torch.manual_seed(0)
+    net = transformers.LwDetrForObjectDetection(config).eval()
+    with torch.no_grad():
+        for m in net.modules():
+            if isinstance(m, torch.nn.BatchNorm2d | torch.nn.BatchNorm1d):
+                m.weight.uniform_(0.5, 1.5)
+                m.bias.normal_(0, 0.1)
+                m.running_mean.normal_(0, 0.1)
+                m.running_var.uniform_(0.5, 2.0)
+    assert lw.fold_batch_norms(net)
+    mnet = mlx_net.MlxLWDETR(net, "float32", size)
+    x = torch.randint(0, 256, (1, 3, size, size), generator=torch.Generator().manual_seed(1)).float()
+    mean, std = torch.tensor(lw.MEAN).view(1, 3, 1, 1), torch.tensor(lw.STD).view(1, 3, 1, 1)
+    with torch.no_grad():
+        want = lw.Network(net)((x / 255 - mean) / std)
+    got = mnet(x)
+    for name, g, w in zip(("logits", "boxes"), got, want, strict=True):
+        assert g.shape == w.shape, name
+        torch.testing.assert_close(g, w, atol=2e-3, rtol=2e-3, msg=name)
+
+
+_RTDETR_ARCHS = {
+    # RT-DETRv2-S's basic blocks; a bottleneck PResNet that stops before the last decoder layer
+    "rtdetrv2-basic": {"blocks": [1, 1, 1, 1], "bottleneck": False, "enc_dim": 64, "enc_ffn": 128, "expansion": 0.5,
+                       "dec_layers": 3, "eval_layers": 3},
+    "rtdetrv2-bottleneck": {"blocks": [1, 1, 1, 1], "bottleneck": True, "enc_dim": 64, "enc_ffn": 128,
+                            "expansion": 1.0, "dec_layers": 3, "eval_layers": 2},
+}  # fmt: skip
+_DFINE_BASE = {"stem": [16, 16], "mid": [16, 32, 64, 128], "out": [64, 128, 256, 512], "blocks": [1, 1, 2, 1],
+               "layers": 3, "lab": True, "levels": 3, "enc_dim": 64, "dec_dim": 64, "enc_ffn": 128, "dec_ffn": 128,
+               "csp_blocks": 1, "expansion": 0.5, "dec_layers": 3, "points": [3, 6, 3], "reg_scale": 4.0,
+               "act": "relu"}  # fmt: skip
+_DFINE_ARCHS = {
+    "dfine-ragged": _DFINE_BASE,  # D-FINE-S..X: three levels, 3 / 6 / 3 points
+    # D-FINE-N: two levels, a narrower decoder (the decoder input projection); DEIM's SiLU heads
+    "dfine-nano-silu": {**_DFINE_BASE, "levels": 2, "dec_dim": 32, "points": [6, 6], "act": "silu", "lab": False},
+}
+
+
+@pytest.mark.parametrize("arch", [*_RTDETR_ARCHS, *_DFINE_ARCHS])
+def test_mlx_rtdetr_matches_torch(arch):
+    """`detection._rtdetr_mlx` against the PyTorch `RtDetr` / `DFine` (random weights, float32; float16 run)."""
+    mx = pytest.importorskip("mlx.core")
+    if not mx.metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks.detection import _rtdetr_mlx  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.detection._attention import Attention  # noqa: PLC0415
+    from fastforks.detection.models.dfine import arch as dfine_arch  # noqa: PLC0415
+    from fastforks.detection.models.dfine import net as dfine  # noqa: PLC0415
+    from fastforks.detection.models.rtdetrv2 import arch as rtdetr_arch  # noqa: PLC0415
+    from fastforks.detection.models.rtdetrv2 import net as rtdetr  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    common = {"num_queries": 50, "num_classes": 7}
+    if arch in _RTDETR_ARCHS:
+        net = rtdetr.RtDetr(rtdetr_arch.Arch(**_RTDETR_ARCHS[arch], **common)).eval()
+    else:
+        net = dfine.DFine(dfine_arch.Arch(**_DFINE_ARCHS[arch], **common)).eval()
+    with torch.no_grad():
+        for m in net.modules():
+            if isinstance(m, Attention):  # its projection is `torch.empty` (filled by the checkpoint)
+                torch.nn.init.xavier_uniform_(m.in_proj_weight)
+                m.in_proj_bias.normal_(0, 0.02)
+            elif arch in _DFINE_ARCHS and isinstance(m, dfine.Lab):
+                m.scale.uniform_(0.5, 1.5)
+                m.bias.normal_(0, 0.1)
+    x = torch.rand(1, 3, 192, 256, generator=torch.Generator().manual_seed(1))
+    with torch.no_grad():
+        want = net(x)
+    got = [torch.from_numpy(np.asarray(t)) for t in _rtdetr_mlx.build(net, "float32")(x.numpy())]  # NumPy in and out
+    assert [t.shape for t in got] == [t.shape for t in want]
+    torch.testing.assert_close(got[0], want[0], atol=2e-3, rtol=2e-3)
+    # random weights score neighbouring anchors almost alike: the top-k may swap them (same box, shifted along a
+    # row or a column) or swap the last selected one for the next, so each wanted box looks for its match anywhere
+    near = (got[1][:, :, None] - want[1][:, None]).abs().amax(-1).amin(1)
+    assert (near < 2e-3).float().mean() >= 0.95, near.max()
+    # float16: the query ranking may swap near ties, so compare the sets of the best queries' boxes
+    half = [torch.from_numpy(np.asarray(t)) for t in _rtdetr_mlx.build(net, "float16")(x.numpy())]
+    assert all(t.dtype == torch.float32 and torch.isfinite(t).all() for t in half)
+    torch.testing.assert_close(half[0].amax(1), want[0].amax(1), atol=0.05, rtol=0.05)
+
+
+def _randomize_timm(net):
+    """Random batch-norm statistics, attention biases and layer scales (their inits are trivial)."""
+    with torch.no_grad():
+        for m in net.modules():
+            if isinstance(m, torch.nn.BatchNorm2d | torch.nn.BatchNorm1d):
+                m.running_mean.normal_(0, 0.1)
+                m.running_var.uniform_(0.5, 1.5)
+                m.weight.uniform_(0.5, 1.5)
+                m.bias.normal_(0, 0.1)
+            elif hasattr(m, "attention_biases"):
+                m.attention_biases.normal_(0, 0.5)
+            elif isinstance(getattr(m, "gamma", None), torch.nn.Parameter):  # layer scales (init 1e-5)
+                m.gamma.uniform_(0.2, 1.0)
+
+
+@pytest.mark.parametrize(
+    ("family", "arch", "size"),
+    [
+        ("tinyvit", "tiny_vit_5m_224", 224),
+        ("tinyvit", "tiny_vit_21m_224", 200),  # pads the windows
+        ("effnet", "lcnet_100", 224),
+        ("effnet", "efficientnet_b0", 224),
+        ("mobilenetv4", "mobilenetv4_conv_medium", 224),
+        ("mobilenetv4", "mobilenetv4_conv_small", 160),
+        ("inception", "inception_v3", 299),
+        ("efficientvit", "efficientvit_b2", 288),
+        ("efficientvit", "efficientvit_b0", 160),
+        ("shvit", "shvit_s1", 224),
+        ("shvit", "shvit_s4", 256),
+        ("efficientformer", "efficientformer_l1", 224),
+        ("fastvit", "fastvit_t8", 256),
+        ("fastvit", "fastvit_sa12", 224),  # the attention stage
+    ],
+)
+def test_mlx_timm_port_matches_timm(family, arch, size):
+    """The `libnet` hand ports against the timm network (random weights, batch-norm statistics, attention biases)."""
+    mx = pytest.importorskip("mlx.core")
+    if not mx.metal.is_available():
+        pytest.skip("needs Apple Metal")
+    import importlib  # noqa: PLC0415
+
+    import timm  # noqa: PLC0415
+
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415
+
+    port = getattr(importlib.import_module(f"fastforks.shared.libnet.mlx_{family}"), family)
+    torch.manual_seed(0)
+    if family == "inception":  # torchvision's, with the input remap of its ImageNet weights
+        from torchvision.models import inception_v3  # noqa: PLC0415
+
+        net = inception_v3(aux_logits=False, transform_input=True, num_classes=11, init_weights=False).eval()
+    else:
+        net = timm.create_model(arch, pretrained=False, num_classes=11).eval()
+    _randomize_timm(net)
+    x = torch.randn(2, 3, size, size, generator=torch.Generator().manual_seed(1))
+    if family == "mobilenetv4":  # random statistics blow its activations past float16 (1e8): the batch's own instead
+        for m in net.modules():
+            if isinstance(m, torch.nn.BatchNorm2d):
+                m.reset_running_stats()
+                m.momentum = None
+        with torch.no_grad():
+            net.train()(x)
+        net.eval()
+    with torch.no_grad():
+        want = net(x)
+    if family == "fastvit":  # the port takes the re-parameterized network, as the family's runner builds it
+        from fastforks._optimize.fold import reparam  # noqa: PLC0415
+
+        reparam(net)
+    for dtype, tol in ((mx.float32, 2e-3), (mx.float16, 5e-2)):
+        features, head = port(net, dtype)
+        y = features(to_mx(x.permute(0, 2, 3, 1)).astype(dtype))
+        got = to_torch(head(mx.mean(y.astype(mx.float32), axis=(1, 2)).astype(dtype)).astype(mx.float32))
+        torch.testing.assert_close(got, want, atol=tol * want.abs().max().item(), rtol=tol, msg=str(dtype))
+
+
+@pytest.mark.parametrize(
+    ("arch", "kernels"),
+    [
+        ("fcn-r101-d8", False),
+        ("psp-r101-d8", False),
+        ("aspp-r101-d8", False),
+        ("sepaspp-r101-d8", False),
+        ("sepaspp-r101-d8", True),
+        ("fcn-hr48", False),
+        ("fcn-hr48", True),
+    ],
+)
+def test_mlx_mmseg_matches_torch(arch, kernels):
+    """`mmseg.mlx_net.MlxMMSeg` against the folded PyTorch network (random weights and BN statistics, float32)."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.segmentation.models.mmseg import mlx_net  # noqa: PLC0415
+    from fastforks.segmentation.models.mmseg import model as mmodel  # noqa: PLC0415
+    from fastforks.segmentation.models.mmseg import net as mm  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = mm.build(arch).eval()
+    with torch.no_grad():
+        for m in net.modules():
+            if isinstance(m, torch.nn.BatchNorm2d | torch.nn.BatchNorm1d):
+                m.weight.uniform_(0.3, 0.8)
+                m.bias.normal_(0, 0.1)
+                m.running_mean.normal_(0, 0.1)
+                m.running_var.uniform_(0.5, 1.5)
+    mmodel.fold_batchnorms(net)
+    mnet = mlx_net.MlxMMSeg(net, "float32", kernels=kernels)
+    x = torch.randn(1, 3, 224, 256, generator=torch.Generator().manual_seed(1))  # Winograd on the stride-4 maps
+    with torch.no_grad():
+        want = net(x)
+    got = to_torch(mnet(to_mx(x)))
+    assert got.shape == want.shape
+    scale = want.abs().max().item()
+    torch.testing.assert_close(got, want, atol=2e-4 * scale, rtol=1e-3)
+
+
+@pytest.mark.parametrize("norm", ["WithBias", "BiasFree"])
+def test_mlx_restormer_matches_torch(norm):
+    """The hand-written Restormer (`restormer/mlx_net.py`) against the vendored upstream network, float32."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.restoration.models.restormer import mlx_net  # noqa: PLC0415
+    from fastforks.restoration.models.restormer.net import Restormer  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = Restormer(dim=8, num_blocks=[1, 1, 2, 2], num_refinement_blocks=1, heads=[1, 2, 2, 4], LayerNorm_type=norm)
+    for name, p in net.named_parameters():  # init: unit norms and temperatures would hide folding errors
+        if ".norm" in name or name.endswith("temperature"):
+            p.data.add_(torch.randn_like(p) * 0.5)
+    net.eval()
+    x = torch.rand(2, 3, 48, 40)
+    with torch.no_grad():
+        want = net(x)
+    got = to_torch(mlx_net.MlxRestormer(net, "float32")(to_mx(x)))
+    torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-4)
+
+
+def _randomize_norms(net):
+    """Norm weights and biases off their unit / zero init (which would hide a missing or misplaced norm)."""
+    for name, p in net.named_parameters():
+        if "norm" in name:
+            p.data.add_(torch.randn_like(p) * 0.5)
+
+
+@pytest.mark.parametrize(
+    ("scale", "upsampler", "resi"),
+    [(4, "pixelshuffle", "1conv"), (2, "pixelshuffle", "3conv"), (4, "nearest+conv", "3conv")],
+)
+@pytest.mark.filterwarnings("ignore:torch.meshgrid")
+def test_mlx_swinir_matches_torch(scale, upsampler, resi, monkeypatch):
+    """The hand-written SwinIR (`swinir/mlx_net.py`, `shared/swin_sr/mlx_net.py`) against the vendored network,
+    float32: both upsamplers (the tail in row bands), both residual connections, shifted windows (the blocks in bands
+    of window rows), a padded map."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.restoration.models.swinir import mlx_net  # noqa: PLC0415
+    from fastforks.restoration.models.swinir.net import SwinIR  # noqa: PLC0415
+    from fastforks.shared.swin_sr import mlx_net as swin  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = SwinIR(
+        upscale=scale, in_chans=3, img_size=16, window_size=4, img_range=1.0, depths=[2, 2], embed_dim=24,
+        num_heads=[2, 3], mlp_ratio=2, upsampler=upsampler, resi_connection=resi,
+    )  # fmt: skip
+    _randomize_norms(net)
+    net.eval()
+    x = torch.rand(1, 3, 20, 12)  # a multiple of the window, not of the training size
+    with torch.no_grad():
+        want = net(x)
+    monkeypatch.setattr(swin, "TAIL_BAND_BYTES", 64 * 12 * scale * scale * 4 * 6)  # 6-row bands
+    monkeypatch.setattr(swin, "BLOCK_BAND_BYTES", 3 * 16 * 16 * 4 * 3 * 2)  # blocks in bands of 2-3 window rows
+    got = to_torch(mlx_net.network(net, "float32")(to_mx(x)))
+    torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-4)
+
+
+@pytest.mark.parametrize(("scale", "upsampler"), [(2, "pixelshuffle"), (4, "nearest+conv")])
+@pytest.mark.filterwarnings("ignore:torch.meshgrid")
+def test_mlx_swin2sr_matches_torch(scale, upsampler):
+    """The hand-written Swin2SR (`swin2sr/mlx_net.py`) against the vendored network, float32: post-norm blocks,
+    cosine attention with the continuous position bias, the groups' 1 x 1 patch-embedding convs, both upsamplers."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.restoration.models.swin2sr import mlx_net  # noqa: PLC0415
+    from fastforks.restoration.models.swin2sr.net import Swin2SR  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = Swin2SR(
+        upscale=scale, in_chans=3, img_size=16, window_size=4, img_range=1.0, depths=[2, 2], embed_dim=24,
+        num_heads=[2, 3], mlp_ratio=2, upsampler=upsampler, resi_connection="1conv",
+    )  # fmt: skip
+    _randomize_norms(net)
+    with torch.no_grad():
+        for name, t in net.named_parameters():  # the zero-initialised q / v biases would hide their layout
+            if name.endswith(("q_bias", "v_bias")):
+                t.add_(torch.randn_like(t) * 0.5)
+    net.eval()
+    x = torch.rand(1, 3, 20, 12)
+    with torch.no_grad():
+        want = net(x)
+    got = to_torch(mlx_net.network(net, "float32")(to_mx(x)))
+    torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-4)
+
+
+@pytest.mark.filterwarnings("ignore:torch.meshgrid")
+def test_mlx_hat_matches_torch():
+    """The hand-written HAT (`hat/mlx_net.py`) against the vendored network, float32: hybrid attention blocks with the
+    channel-attention branch (weighted 1 here, not 0.01, so it shows), overlapping cross-attention, shifted windows."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.restoration.models.hat import mlx_net  # noqa: PLC0415
+    from fastforks.restoration.models.hat.net import HAT  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = HAT(
+        upscale=4, in_chans=3, img_size=16, window_size=4, compress_ratio=3, squeeze_factor=4, conv_scale=1.0,
+        overlap_ratio=0.5, img_range=1.0, depths=[2, 2], embed_dim=24, num_heads=[2, 3], mlp_ratio=2,
+        upsampler="pixelshuffle", resi_connection="1conv",
+    )  # fmt: skip
+    _randomize_norms(net)
+    net.eval()
+    x = torch.rand(1, 3, 20, 12)
+    with torch.no_grad():
+        want = net(x)
+    got = to_torch(mlx_net.network(net, "float32")(to_mx(x)))
+    torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-4)
+
+
+@pytest.mark.filterwarnings("ignore:torch.meshgrid")
+def test_mlx_drct_matches_torch():
+    """The hand-written DRCT (`drct/mlx_net.py`) against the vendored network, float32: the dense groups (growing
+    widths, their head counts and 1 x 1 adjust convs), shifted windows."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.restoration.models.drct import mlx_net  # noqa: PLC0415
+    from fastforks.restoration.models.drct.net import DRCT  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = DRCT(
+        upscale=4, in_chans=3, img_size=16, window_size=4, img_range=1.0, depths=[6, 6], embed_dim=24,
+        num_heads=[2, 3], mlp_ratio=2, upsampler="pixelshuffle", resi_connection="1conv", gc=8,
+    )  # fmt: skip
+    _randomize_norms(net)
+    net.eval()
+    x = torch.rand(1, 3, 20, 12)
+    with torch.no_grad():
+        want = net(x)
+    got = to_torch(mlx_net.network(net, "float32")(to_mx(x)))
+    torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-4)
+
+
+@pytest.mark.parametrize(
+    ("scale", "kernels", "per_rrdb"), [(4, False, False), (2, False, False), (4, True, True), (1, True, False)]
+)
+def test_mlx_realesrgan_matches_torch(scale, kernels, per_rrdb, monkeypatch):
+    """The hand-written RRDBNet (`realesrgan/mlx_net.py`, `shared/swin_sr/mlx_cnn.py`) against the vendored network,
+    float32: x4 and the pixel-unshuffled x2 / x1 inputs, the tail in row bands, portable and the Winograd kernels
+    (their fused LeakyReLU and `0.2 * conv5 + x`; channels and maps large enough for `conv_mlx.supported`), one step per
+    RRDB or per dense block."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.restoration.models.realesrgan import mlx_net  # noqa: PLC0415
+    from fastforks.restoration.models.realesrgan.net import RRDBNet  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = RRDBNet(3, 3, scale=scale, num_feat=32, num_block=2, num_grow_ch=16).eval()
+    size = {4: (60, 52), 2: (120, 104), 1: (240, 208)}[scale]  # 60 x 52 after the unshuffle
+    x = torch.rand(1, 3, *size)
+    with torch.no_grad():
+        want = net(x)
+    monkeypatch.setattr(mlx_net, "TAIL_BAND_BYTES", 32 * 16 * 52 * 4 * 16)  # 16-row bands
+    monkeypatch.setattr(mlx_net, "RRDB_STEP_BYTES", 0 if per_rrdb else 1 << 30)
+    got = to_torch(mlx_net.network(net, "float32", kernels=kernels)(to_mx(x)))
+    tol = 1e-3 if kernels else 1e-4  # Winograd F(4,3) rounds differently from the direct sum
+    torch.testing.assert_close(got, want, atol=tol, rtol=tol)
+
+
+@pytest.mark.parametrize(("scale", "kernels"), [(4, False), (2, True)])
+def test_mlx_span_matches_torch(scale, kernels):
+    """The hand-written SPAN (`span/mlx_net.py`) against the vendored network (its `Conv3XC`s fused), float32: the
+    SPABs' attention, `conv_cat`'s taps (block 6's SiLU'd first conv), the shuffle; portable and Winograd convs."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.restoration.models.span import mlx_net  # noqa: PLC0415
+    from fastforks.restoration.models.span.net import SPAN  # noqa: PLC0415
+    from fastforks.restoration.models.span.net.span_arch import Conv3XC  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = SPAN(3, 3, feature_channels=32, upscale=scale).eval()
+    for m in net.modules():
+        if isinstance(m, Conv3XC):
+            m.update_params()
+    x = torch.rand(1, 3, 60, 52)
+    with torch.no_grad():
+        want = net(x)
+    got = to_torch(mlx_net.network(net, "float32", kernels=kernels)(to_mx(x)))
+    tol = 1e-3 if kernels else 1e-4  # Winograd F(4,3) rounds differently from the direct sum
+    torch.testing.assert_close(got, want, atol=tol, rtol=tol)
+
+
+@pytest.mark.parametrize(("scale", "kernels"), [(4, False), (2, True)])
+def test_mlx_compact_matches_torch(scale, kernels):
+    """The hand-written SRVGGNetCompact (`compact/mlx_net.py`) against the vendored network, float32: per-channel
+    PReLUs (off their init), the nearest skip added before the shuffle; portable and Winograd convs (fused epilogue)."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.restoration.models.compact import mlx_net  # noqa: PLC0415
+    from fastforks.restoration.models.compact.net import SRVGGNetCompact  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = SRVGGNetCompact(3, 3, num_feat=32, num_conv=4, upscale=scale, act_type="prelu").eval()
+    for m in net.modules():
+        if isinstance(m, torch.nn.PReLU):
+            m.weight.data.uniform_(-0.5, 0.5)
+    x = torch.rand(1, 3, 60, 52)
+    with torch.no_grad():
+        want = net(x)
+    got = to_torch(mlx_net.network(net, "float32", kernels=kernels)(to_mx(x)))
+    tol = 1e-3 if kernels else 1e-4  # Winograd F(4,3) rounds differently from the direct sum
+    torch.testing.assert_close(got, want, atol=tol, rtol=tol)
+
+
+@pytest.mark.parametrize(("upsampler", "resi"), [("pixelshuffle", "1conv"), ("pixelshuffledirect", "3conv")])
+@pytest.mark.filterwarnings("ignore:torch.meshgrid")
+def test_mlx_dat_matches_torch(upsampler, resi):
+    """The hand-written DAT (`dat/mlx_net.py`) against the vendored network, float32: spatial blocks unshifted and
+    shifted in both groups' patterns, channel blocks, a size the windows pad, folded BatchNorms."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.restoration.models.dat import mlx_net  # noqa: PLC0415
+    from fastforks.restoration.models.dat.net import DAT  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = DAT(
+        upscale=4, in_chans=3, img_size=16, img_range=1.0, split_size=[2, 4], depth=[4, 2], embed_dim=32,
+        num_heads=[4, 4], expansion_factor=2.0, resi_connection=resi, upsampler=upsampler,
+    )  # fmt: skip
+    _randomize_norms(net)
+    for m in net.modules():  # eval BatchNorms off their identity init, temperatures off one
+        if isinstance(m, torch.nn.BatchNorm2d):
+            m.running_mean.normal_(0, 0.3)
+            m.running_var.uniform_(0.5, 2.0)
+            m.weight.data.normal_(1, 0.3)
+            m.bias.data.normal_(0, 0.3)
+        if hasattr(m, "temperature"):
+            m.temperature.data.uniform_(0.5, 2.0)
+    net.eval()
+    x = torch.rand(1, 3, 18, 14)  # padded to 20 x 16 in the spatial attention
+    with torch.no_grad():
+        want = net(x)
+    got = to_torch(mlx_net.network(net, "float32")(to_mx(x)))
+    torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-4)
+
+
+@pytest.mark.parametrize(("width", "tlc"), [(16, 32), (3, 0)])
+def test_mlx_nafnet_matches_torch(width, tlc):
+    """The hand-written NAFNet (`nafnet/mlx_net.py`) against the prepared network, float32: TLC windows / global."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.restoration.models.nafnet import mlx_net  # noqa: PLC0415
+    from fastforks.restoration.models.nafnet import model as nm  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = nm.NAFNet(img_channel=3, width=width, middle_blk_num=1, enc_blk_nums=[1, 2], dec_blk_nums=[1, 1])
+    for name, p in net.named_parameters():  # zero beta / gamma and unit norms would hide folding errors
+        if name.endswith(("beta", "gamma")) or ".norm" in name:
+            p.data.add_(torch.randn_like(p) * 0.5)
+    net.eval()
+    with torch.no_grad():
+        nm._prepare(net, tlc)
+        x = torch.rand(2, 3, 38, 54)  # padded to 40 x 56; TLC: box windows at both levels
+        want = net(x)
+    got = to_torch(mlx_net.MlxNAFNet(net, "float32")(to_mx(x)))
+    torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-4)
+
+
+def test_mlx_segformer_matches_torch():
+    """The hand-written SegFormer (`segformer/mlx_net.py`) against `_Net` (the folded transformers network), float32."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    transformers = pytest.importorskip("transformers")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.segmentation.models.segformer import mlx_net  # noqa: PLC0415
+    from fastforks.segmentation.models.segformer.model import _Net  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    config = transformers.SegformerConfig(
+        hidden_sizes=[16, 32, 48, 64], depths=[1, 2, 1, 1], num_attention_heads=[1, 2, 2, 4],
+        decoder_hidden_size=32, num_labels=5,
+    )  # fmt: skip
+    model = transformers.SegformerForSemanticSegmentation(config).eval()
+    for name, p in model.named_parameters():  # unit norms would hide layout errors
+        if "norm" in name:
+            p.data.add_(torch.randn_like(p) * 0.3)
+    bn = model.decode_head.batch_norm
+    bn.running_mean.uniform_(-0.5, 0.5)
+    bn.running_var.uniform_(0.5, 1.5)
+    net = _Net(model, torch.float32, kernels=False).eval()
+    x = torch.randn(2, 3, 70, 90)  # odd stage sizes: the spatial reductions crop
+    with torch.no_grad():
+        want = net(x)
+    got = to_torch(mlx_net.MlxSegFormer(net, "float32")(to_mx(x)))
+    torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-4)
+
+
+@pytest.mark.parametrize(("scale", "use_ea", "size"), [(4, True, (50, 62)), (2, False, (17, 23))])
+def test_mlx_realplksr_matches_torch(scale, use_ea, size):
+    """The hand-written RealPLKSR (`realplksr/mlx_net.py`) against the vendored network, float32.
+
+    50 x 62 takes the Winograd path of the 16 -> 32 channel mixer (`conv_mlx.supported`), 17 x 23 `mx.conv2d`.
+    """
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.restoration.models.realplksr import mlx_net  # noqa: PLC0415
+    from fastforks.restoration.models.realplksr.net import realplksr  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = realplksr(dim=16, n_blocks=2, upscaling_factor=scale, kernel_size=7, use_ea=use_ea)
+    for name, p in net.named_parameters():  # unit norms and zero biases would hide layout errors
+        if "norm" in name:
+            p.data.add_(torch.randn_like(p) * 0.3)
+    net.eval()
+    x = torch.rand(2, 3, *size)
+    with torch.no_grad():
+        want = net(x.clone())
+    got = to_torch(mlx_net.MlxRealPLKSR(net, "float32")(to_mx(x)))
+    torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-4)
+
+
+@pytest.mark.parametrize("given", [False, True])
+def test_mlx_unik3d_matches_torch(monkeypatch, given):
+    """The hand-written UniK3D (`unik3d/mlx_net.py`) against the network, float32: four ViT-L blocks, random decoder."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks.depth.models.unik3d import mlx_net  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.depth.models.unik3d import net as un  # noqa: PLC0415
+
+    monkeypatch.setattr(un, "LAYERS", (0, 1, 2, 3))  # read at run time by both: a 4-block encoder
+    monkeypatch.setattr(mlx_net, "LAYERS", (0, 1, 2, 3))
+    torch.manual_seed(0)
+    net = un.UniK3DNet()
+    net.pixel_encoder.blocks = net.pixel_encoder.blocks[:4]
+    for name, p in net.named_parameters():  # unit norms / scales and zero positions would hide folding errors
+        if "norm" in name or "gamma" in name or "latents_pos" in name or name.endswith(("pos_embed", "cls_token")):
+            p.data.add_(torch.randn_like(p) * 0.3)
+    net.eval()
+    x = torch.randn(2, 3, 112, 154)
+    with torch.no_grad():
+        rays = net(x, None)[2] if given else None
+        want = net(x, rays)
+    from fastforks._core.mlx import mx  # noqa: PLC0415
+
+    state = {k: v.detach().numpy() for k, v in net.state_dict().items()}
+    engine = mlx_net.Engine(mlx_net.prepare(state), "float32")
+    h, w = x.shape[-2:]
+    given_nhwc = None if rays is None else mx.array(rays.numpy().reshape(2, h, w, 3))
+    logr, logc, r = engine.network(mx.array(x.permute(0, 2, 3, 1).numpy()), given_nhwc)
+    got = (np.asarray(logr)[:, None], np.asarray(logc)[:, None], np.asarray(r).reshape(2, h * w, 3))
+    for g, w_ in zip(got, want, strict=True):
+        torch.testing.assert_close(torch.from_numpy(g), w_, atol=2e-4, rtol=2e-4)
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"deepen": 0.167, "widen": 0.375, "neck_blocks": 1, "depthwise": False},  # tiny
+        {"deepen": 0.33, "widen": 0.25, "neck_blocks": 1, "depthwise": True},  # nano (separable convs)
+    ],
+)
+def test_mlx_rtmdet_matches_torch(params):
+    """The hand-written RTMDet (`rtmdet/mlx_net.py`, the shared CSPNeXt layers) against the network, float32."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.detection.models.rtmdet import mlx_net  # noqa: PLC0415
+    from fastforks.detection.models.rtmdet.net import Arch, RTMDet  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = RTMDet(Arch(num_classes=3, exp_on_reg=False, **params)).eval()
+    for p in net.parameters():  # the default init is small: larger weights and biases exercise SiLU and attention
+        p.data.mul_(1.5)
+    x = torch.randn(2, 3, 128, 160, generator=torch.Generator().manual_seed(1))
+    with torch.no_grad():
+        want = net(x)
+    got = mlx_net.MlxRTMDet(net, "float32")(to_mx(x.permute(0, 2, 3, 1)))
+    assert len(got) == len(want) == 6
+    for g, w in zip(got, want, strict=True):
+        torch.testing.assert_close(to_torch(g).permute(0, 3, 1, 2), w, atol=1e-4 * w.abs().max().item(), rtol=1e-3)
+
+
+@pytest.mark.parametrize("graph", ["portable", "kernels"])
+@pytest.mark.parametrize("dtype", ["float32", "float16"])
+def test_mlx_yolox_matches_torch(graph, dtype):
+    """The hand-written YOLOX (`yolox/mlx_net.py`, the shared CSPNeXt layers) against the network (tiny's widths)."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.detection.models.yolox import mlx_net  # noqa: PLC0415
+    from fastforks.detection.models.yolox.net import YOLOX, Arch  # noqa: PLC0415
+    from fastforks.shared.cspnext import mlx_net as csp  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = YOLOX(Arch(depth=0.33, width=0.375, num_classes=3)).eval()
+    x = 255 * torch.rand(2, 3, 128, 160, generator=torch.Generator().manual_seed(1))
+    with torch.no_grad():
+        want = net(x)
+    csp.options(graph, gemm1x1=False)
+    got = mlx_net.MlxYOLOX(net, dtype, graph)(to_mx(x.permute(0, 2, 3, 1)))
+    assert len(got) == len(want) == 6
+    tol = 1e-4 if dtype == "float32" else 2e-2
+    for g, w in zip(got, want, strict=True):
+        torch.testing.assert_close(to_torch(g).permute(0, 3, 1, 2), w, atol=tol * w.abs().max().item(), rtol=tol * 10)
+
+
+@pytest.mark.parametrize("dtype", ["float32", "float16"])
+def test_mlx_rtmo_matches_torch(dtype):
+    """The hand-written RTMO network (`rtmo/mlx_net.py`, the shared CSPNeXt layers) against `net.RTMO`."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.pose.models.rtmo import mlx_net  # noqa: PLC0415
+    from fastforks.pose.models.rtmo.net import RTMO, Arch  # noqa: PLC0415
+    from fastforks.shared.cspnext import mlx_net as csp  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = RTMO(Arch(deepen=0.33, widen=0.375, keypoints=17, size=128)).eval()
+    torch.nn.init.xavier_uniform_(net.neck.encoder.in_proj_weight)  # `torch.empty` parameters (the checkpoint's)
+    torch.nn.init.normal_(net.neck.encoder.in_proj_bias, std=0.02)
+    x = 255 * torch.rand(2, 3, 128, 128, generator=torch.Generator().manual_seed(1))
+    with torch.no_grad():
+        want = net(x)
+    csp.options(mlx_net.GRAPH, half_wino_f32=True)
+    got = mlx_net.MlxRTMO(net, dtype, 128)(to_mx(x.permute(0, 2, 3, 1)))
+    assert len(got) == len(want) == 4
+    tol = 1e-4 if dtype == "float32" else 2e-2
+    for g, w in zip(got, want, strict=True):
+        torch.testing.assert_close(to_torch(g), w, atol=tol * w.abs().max().item(), rtol=tol * 10)
+
+
+def _randomise(net: torch.nn.Module) -> torch.nn.Module:
+    """Random parameters that exercise every term: unit-gain maps, norms and layer scales away from identity."""
+    torch.manual_seed(0)
+    with torch.no_grad():
+        for name, p in net.named_parameters():
+            if p.ndim >= 2:
+                p.normal_(0, p[0].numel() ** -0.5)
+            elif name.endswith(("gamma", "lambda1")) or ("norm" in name and name.endswith("weight")):
+                p.uniform_(0.5, 1.5)
+            else:
+                p.normal_(0, 0.1)
+    return net.eval()
+
+
+@pytest.mark.parametrize(("registers", "ffn"), [(0, "mlp"), (4, "swiglufused")])
+def test_mlx_dinov2_engine_matches_torch(registers, ffn):
+    """`mlx_vit.DinoFeatureEngine` (the shared blocks, evaluated one by one) against the vendored DINOv2 ViT."""
+    pytest.importorskip("mlx.core")
+    from fastforks.features.models.dinov2 import model  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.shared import mlx_vit  # noqa: PLC0415
+    from fastforks.shared.depth_anything_v2.net.dinov2 import DinoVisionTransformer  # noqa: PLC0415
+
+    vit = DinoVisionTransformer(
+        img_size=56, patch_size=14, embed_dim=48, depth=3, num_heads=4, mlp_ratio=4, init_values=1.0, ffn_layer=ffn,
+        block_chunks=0, num_register_tokens=registers, interpolate_antialias=bool(registers),
+        interpolate_offset=0.0 if registers else 0.1,
+    )  # fmt: skip
+    vit.__class__ = model._Vit
+    _randomise(vit)
+    params = mlx_vit.dinov2_params(dict(vit.state_dict()), 14)
+    engine = mlx_vit.DinoFeatureEngine(params, "float32", 4, functools.partial(model._pos_embed, vit))
+    x = torch.randn(2, 3, 42, 70)  # not the table's grid: the positions are interpolated
+    with torch.no_grad():
+        t = vit.prepare_tokens_with_masks(x)
+        want = []
+        for blk in vit.blocks:  # ty: ignore[not-iterable]
+            t = blk(t)
+            want.append(t)
+        last = vit.norm(t)
+    got_last, got = engine(x, (1, 3))
+    assert (engine.depth, engine.registers, engine.hidden_size) == (3, registers, 48)
+    torch.testing.assert_close(got_last, last, atol=2e-3, rtol=2e-3)
+    for g, w in zip(got, (want[0], want[2]), strict=True):
+        torch.testing.assert_close(g, w, atol=2e-3, rtol=2e-3)
+
+
+@pytest.mark.parametrize("image_logits", [True, False])
+def test_mlx_dino_linear_probe_matches_torch(image_logits):
+    """`mlx_vit.DinoLinearProbe`: the image head reads `[cls, mean of patches]`, the patch head every patch token."""
+    pytest.importorskip("mlx.core")
+    from fastforks.shared import mlx_vit  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.shared.depth_anything_v2.net.dinov2 import DinoVisionTransformer  # noqa: PLC0415
+
+    vit = _randomise(
+        DinoVisionTransformer(
+            img_size=56, patch_size=14, embed_dim=48, depth=2, num_heads=4, mlp_ratio=4, init_values=1.0, block_chunks=0
+        )
+    )
+    weight, bias = torch.randn(5, 96 if image_logits else 48) / 7, torch.randn(5)
+    probe = mlx_vit.DinoLinearProbe(vit, weight, bias, "float32", image_logits=image_logits)
+    x = torch.randn(2, 3, 56, 56)
+    with torch.no_grad():
+        t = vit.prepare_tokens_with_masks(x)
+        for blk in vit.blocks:  # ty: ignore[not-iterable]
+            t = blk(t)
+        t = vit.norm(t)
+        tokens = torch.cat([t[:, 0], t[:, 1:].mean(1)], -1) if image_logits else t[:, 1:]
+        want = tokens @ weight.T + bias
+    torch.testing.assert_close(probe(x), want, atol=2e-3, rtol=2e-3)
+
+
+@pytest.mark.parametrize("gated", [False, True])
+def test_mlx_dinov3_matches_torch(gated):
+    """`dinov3.mlx_net` (packed q / k / v, folded LayerScale, RoPE with identity prefix rows) against `DINOv3ViT`."""
+    pytest.importorskip("mlx.core")
+    from fastforks._core.mlx import mx, to_mx  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.features.models.dinov3 import mlx_net, net  # noqa: PLC0415
+    from fastforks.shared.mlx_vit import rope_tables  # noqa: PLC0415
+
+    cfg = net.Config(48, 4, 3, 96, gated=gated)
+    vit = _randomise(net.DINOv3ViT(cfg))
+    params = mlx_net.prepare(dict(vit.state_dict()))
+    x = torch.randn(2, 3, 48, 80)
+    cos, sin = net.rope_table(3, 5, cfg.hidden_size // cfg.num_heads, cfg.rope_theta, torch.device("cpu"))
+    cos, sin = rope_tables(to_mx(cos), to_mx(sin), 1 + net.REGISTERS)
+    out = mlx_net.forward(params, cfg, (0, 2, 3), 1.0, to_mx(x), cos, sin)
+    mx.eval(*out)
+    with torch.no_grad():
+        want, hidden = vit.run(x, (0, 2, 3))
+    torch.testing.assert_close(torch.from_numpy(np.array(out[0])), want, atol=2e-3, rtol=2e-3)
+    torch.testing.assert_close(
+        torch.from_numpy(np.stack([np.array(a) for a in out[1:]], 1)), hidden, atol=2e-3, rtol=2e-3
+    )
+
+
+@pytest.mark.parametrize("layer_scale", [False, True])
+def test_mlx_c_radio_engine_matches_torch(layer_scale):
+    """`c_radio.mlx_net.Engine` from `params` against the timm ViT with the checkpoint's position resampling."""
+    pytest.importorskip("mlx.core")
+    from fastforks.features.models.c_radio import mlx_net, model  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.shared.libnet import timm  # noqa: PLC0415
+
+    dim, heads, patch, grid = 48, 4, model._PATCH, model._GRID
+    vit = _randomise(
+        timm().models.vision_transformer.VisionTransformer(
+            img_size=grid * patch, patch_size=patch, num_classes=0, global_pool="", embed_dim=dim, depth=3,
+            num_heads=heads, mlp_ratio=4, init_values=1.0 if layer_scale else None, class_token=False,
+            pos_embed="none", no_embed_class=True, final_norm=False, dynamic_img_size=True,
+        )
+    )  # fmt: skip
+    with torch.no_grad():
+        vit.patch_embed.proj.bias.zero_()  # the checkpoint's embedder has none
+    pos, tok, summary = torch.randn(1, grid * grid, dim) / 4, torch.randn(5, dim) / 4, [0, 2]
+    state = dict(vit.state_dict())
+    del state["patch_embed.proj.bias"]
+    params = mlx_net.params(state, pos, tok, summary)
+    assert not state
+    engine = mlx_net.Engine(params, heads, "float32", align=False)
+    x = torch.randn(2, 3, 3 * patch, 5 * patch)
+    with torch.no_grad():
+        t = vit.patch_embed.proj(x).flatten(2).transpose(1, 2) + model._resample(pos, 3, 5, align_corners=False)
+        t = torch.cat([tok.expand(2, -1, -1), t], 1)
+        want = []
+        for blk in vit.blocks:  # ty: ignore[not-iterable]
+            t = blk(t)
+            want.append(t)
+    got = {k: torch.as_tensor(v) for k, v in engine(x, (1, 2)).items()}
+    assert (engine.prefix_tokens, engine.summaries) == (5, 2)
+    torch.testing.assert_close(got["last_hidden_state"], t, atol=2e-3, rtol=2e-3)
+    torch.testing.assert_close(got["pooler_output"], t[:, summary].flatten(1), atol=2e-3, rtol=2e-3)
+    torch.testing.assert_close(got["hidden_states"], torch.stack(want[:2], 1), atol=2e-3, rtol=2e-3)
+    assert set(engine(x, ())) == {"last_hidden_state", "pooler_output"}
+
+
+def _features_engine(monkeypatch, net: torch.nn.Module, dtype: str = "float32"):
+    """`mlx_features.Engine` of a random timm network (user weights: converted, not cached)."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fastforks.shared import libnet  # noqa: PLC0415
+    from fastforks.shared.libnet import mlx_features  # noqa: PLC0415 - optional (the mlx extra)
+
+    monkeypatch.setattr(libnet._torch, "build", lambda *_, **__: net)
+    ctx = SimpleNamespace(dtype=dtype, user_weights=object(), variant=SimpleNamespace(ref="test"))
+    return mlx_features.Engine(ctx)  # ty: ignore[invalid-argument-type]
+
+
+def _timm_features(net: torch.nn.Module, x: torch.Tensor, layers: tuple[int, ...]):
+    """timm's `(last_hidden_state, pooler_output, [block outputs at layers])` (as `features._Walk`)."""
+    outs = []
+    hooks = [b.register_forward_hook(lambda *a: outs.append(a[-1])) for b in net.blocks]  # ty: ignore[not-iterable]
+    with torch.no_grad():
+        last = net.forward_features(x)
+        pooled = net.forward_head(last, pre_logits=True)
+    for h in hooks:
+        h.remove()
+    return last, pooled, [outs[i - 1] for i in layers]
+
+
+@pytest.mark.parametrize("kind", ["core", "spatial", "spatial-noclass"])
+def test_mlx_features_eva_matches_torch(monkeypatch, kind):
+    """The Perception Encoder `Eva` of `mlx_features`: de-interleaved RoPE, cls rows, attention pool / patch mean.
+
+    Off its table's grid (the positions resampled, the RoPE tables of the new grid), with LayerScale.
+    """
+    pytest.importorskip("mlx.core")
+    from fastforks.shared.libnet import timm  # noqa: PLC0415
+
+    core = kind == "core"
+    net = _randomise(
+        timm().models.eva.Eva(
+            img_size=64, patch_size=16, embed_dim=64, depth=3, num_heads=4, mlp_ratio=4.0, attn_type="rope",
+            use_pre_transformer_norm=True, use_post_transformer_norm=core, use_fc_norm=False, use_rot_pos_emb=True,
+            ref_feat_shape=(4, 4), rope_grid_offset=1.0 if core else 0.0, rope_grid_indexing="xy",
+            global_pool="map" if core else "avg", attn_pool_num_heads=4, num_classes=0, init_values=1.0,
+            class_token=kind != "spatial-noclass", dynamic_img_size=True,
+        )
+    )  # fmt: skip
+    engine = _features_engine(monkeypatch, net)
+    assert engine.cfg.rope
+    assert engine.cfg.avg_pool is not core
+    assert engine.cfg.final_norm is core
+    x = torch.randn(2, 3, 48, 80)
+    last, pooled, hs = _timm_features(net, x, (1, 3))
+    got_last, got_pooled, *got = map(torch.from_numpy, engine(x.numpy(), (1, 3)))
+    torch.testing.assert_close(got_last, last, atol=2e-3, rtol=2e-3)
+    torch.testing.assert_close(got_pooled, pooled, atol=2e-3, rtol=2e-3)
+    for g, w in zip(got, hs, strict=True):
+        torch.testing.assert_close(g, w, atol=2e-3, rtol=2e-3)
+
+
+@pytest.mark.parametrize("kind", ["clip", "siglip"])
+def test_mlx_features_vit_matches_torch(monkeypatch, kind):
+    """The CLIP / SigLIP ViT of `mlx_features`: `norm_pre`, QuickGELU, cls token / attention pool, resampled table."""
+    pytest.importorskip("mlx.core")
+    from fastforks.shared.libnet import timm  # noqa: PLC0415
+
+    clip = kind == "clip"
+    net = _randomise(
+        timm().models.vision_transformer.VisionTransformer(
+            img_size=64, patch_size=16, embed_dim=64, depth=3, num_heads=4, num_classes=0,
+            global_pool="token" if clip else "map", class_token=clip, pre_norm=clip,
+            act_layer="quick_gelu" if clip else None, dynamic_img_size=True,
+        )
+    )  # fmt: skip
+    engine = _features_engine(monkeypatch, net)
+    x = torch.randn(2, 3, 48, 80)
+    last, pooled, hs = _timm_features(net, x, (2,))
+    got_last, got_pooled, *got = map(torch.from_numpy, engine(x.numpy(), (2,)))
+    torch.testing.assert_close(got_last, last, atol=2e-3, rtol=2e-3)
+    torch.testing.assert_close(got_pooled, pooled, atol=2e-3, rtol=2e-3)
+    torch.testing.assert_close(got[0], hs[0], atol=2e-3, rtol=2e-3)
+
+
+@pytest.mark.parametrize("kind", ["token", "avg-fc-norm", "map", "eva-swiglu", "eva-fused"])
+def test_mlx_vit_classifier_matches_torch(kind):
+    """`mlx_vit_cls.Network` against timm: ViT (cls token / patch mean with `fc_norm` / attention pool, LayerScale) and
+    EVA-02 (separate q / k / v with k unbiased, interleaved RoPE, SwiGLU with its LayerNorm; fused qkv, plain MLP)."""
+    pytest.importorskip("mlx.core")
+    from fastforks.shared.libnet import mlx_vit_cls, timm  # noqa: PLC0415 - optional (the mlx extra)
+
+    models = timm().models
+    if kind.startswith("eva"):
+        swiglu = kind == "eva-swiglu"
+        net = models.eva.Eva(
+            img_size=64, patch_size=16, embed_dim=64, depth=3, num_heads=4, num_classes=7, qkv_fused=not swiglu,
+            swiglu_mlp=swiglu, scale_mlp=swiglu, mlp_ratio=4 * 2 / 3 if swiglu else 4.0, use_rot_pos_emb=True,
+            ref_feat_shape=(4, 4), global_pool="avg", init_values=1.0 if not swiglu else None,
+        )  # fmt: skip
+    else:
+        net = models.vision_transformer.VisionTransformer(
+            img_size=64, patch_size=16, embed_dim=64, depth=3, num_heads=4, num_classes=7,
+            global_pool="token" if kind == "token" else "avg" if kind.startswith("avg") else "map",
+            class_token=kind != "map", fc_norm=kind.startswith("avg") or None, init_values=1.0, pre_norm=kind == "map",
+        )  # fmt: skip
+    net = _randomise(net)
+    engine = mlx_vit_cls.Network(net, "float32")
+    x = torch.randn(2, 3, 64, 64)
+    with torch.no_grad():
+        want = net(x)
+    torch.testing.assert_close(engine(x), want, atol=2e-3, rtol=2e-3)
+    half = mlx_vit_cls.Network(net, "float16")
+    torch.testing.assert_close(half(x), want, atol=5e-2, rtol=5e-2)
+    with pytest.raises(ValueError, match="takes 64 x 64"):
+        engine(torch.randn(1, 3, 48, 64))
+
+
+@pytest.mark.parametrize("family", ["swin", "davit"])
+def test_mlx_windowed_classifier_matches_torch(family):
+    """`mlx_windowed` against timm: Swin (shifted windows, padded last stage), DaViT (spatial / channel blocks)."""
+    pytest.importorskip("mlx.core")
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fastforks.shared.libnet import mlx_cnn, timm  # noqa: PLC0415 - optional (the mlx extra)
+
+    models = timm().models
+    if family == "swin":
+        net = models.swin_transformer.SwinTransformer(
+            img_size=112, patch_size=4, window_size=4, embed_dim=32, depths=(2, 2, 2), num_heads=(2, 4, 4),
+            num_classes=7,
+        )  # fmt: skip  # maps 28 -> 14 -> 7: the last stage padded to 8, 7 > 4 keeps its shift
+        size = 112
+    elif family == "davit":
+        net = models.davit.DaVit(depths=(1, 1, 1), embed_dims=(32, 64, 96), num_heads=(2, 4, 4), window_size=4,
+                                 num_classes=7)  # fmt: skip
+        size = 96  # maps 24 -> 12 -> 6 (6: padded windows)
+    net = _randomise(net)
+    for m in net.modules():  # BatchNorm statistics away from the identity too
+        if isinstance(m, torch.nn.BatchNorm2d):
+            m.running_mean.normal_(0, 0.1)
+            m.running_var.uniform_(0.5, 1.5)
+    x = torch.randn(2, 3, size, size)
+    with torch.no_grad():
+        want = net(x)
+    for dtype, tol in (("float32", 2e-3), ("float16", 5e-2)):
+        ctx = SimpleNamespace(dtype=dtype, mode="portable", card=SimpleNamespace(family=family))
+        engine = mlx_cnn.Network(ctx, net)  # ty: ignore[invalid-argument-type]
+        torch.testing.assert_close(engine(x), want, atol=tol, rtol=tol)
+
+
+@pytest.mark.parametrize("pad_to", [{}, {16: 64, 32: 64}])
+@pytest.mark.parametrize(("dtype", "tol"), [("float32", 2e-3), ("float16", 3e-2)])
+def test_mlx_sam2_encoder_matches_torch(dtype, tol, pad_to):
+    """`sam2.mlx_net.MlxEncoder` against upstream Hiera and the folded neck.
+
+    The small trunk has every block kind: windows that divide the map and windows that need padding, a global block,
+    and the three stage transitions with pooled queries (the last one from padded windows). `pad_to` runs the
+    stages with head dim 16 and 32 through the fused attention kernel, as Base Plus's 56 is.
+    """
+    pytest.importorskip("mlx.core")
+    from fastforks.promptable_segmentation.models.sam2 import fast, mlx_net  # noqa: PLC0415 - optional (mlx extra)
+    from fastforks.promptable_segmentation.models.sam2.net.hieradet import Hiera  # noqa: PLC0415
+
+    trunk = _randomise(
+        Hiera(
+            embed_dim=16, num_heads=1, stages=(1, 2, 3, 2), global_att_blocks=(4,),
+            window_pos_embed_bkg_spatial_size=(7, 7), window_spec=(8, 4, 6, 3),
+        )
+    )  # fmt: skip
+
+    def lin(cout: int, cin: int) -> tuple[torch.Tensor, torch.Tensor]:
+        return torch.randn(cout, cin) * cin**-0.5, torch.randn(cout) / 10
+
+    neck = fast.Neck(lin(24, 128), lin(24, 64), lin(8, 32), lin(4, 16), torch.randn(24) / 10)
+    pos = fast.pos_embed(trunk, 32)
+    x = torch.randn(1, 3, 128, 128)
+    with torch.no_grad():
+        want = fast.neck(neck, fast.trunk(trunk, x, pos))
+    got = mlx_net.MlxEncoder(trunk, neck, pos, dtype, pad_to=pad_to)(x)
+    assert set(got) == set(want)
+    for k, w in want.items():
+        torch.testing.assert_close(got[k], w, atol=tol, rtol=tol)
+
+
+def _sam2_prompt_side(tokens: int):
+    """SAM 2's prompt encoder and mask decoder (the released configuration) for a `tokens` x `tokens` embedding."""
+    from fastforks.promptable_segmentation.models.sam2.net.mask_decoder import MaskDecoder  # noqa: PLC0415
+    from fastforks.promptable_segmentation.models.sam2.net.prompt_encoder import PromptEncoder  # noqa: PLC0415
+    from fastforks.promptable_segmentation.models.sam2.net.transformer import TwoWayTransformer  # noqa: PLC0415
+
+    pe = PromptEncoder(
+        embed_dim=256, image_embedding_size=(tokens, tokens), input_image_size=(16 * tokens, 16 * tokens),
+        mask_in_chans=16,
+    )  # fmt: skip
+    dec = MaskDecoder(
+        num_multimask_outputs=3, transformer=TwoWayTransformer(depth=2, embedding_dim=256, mlp_dim=2048, num_heads=8),
+        transformer_dim=256, iou_head_depth=3, iou_head_hidden_dim=256, use_high_res_features=True,
+        iou_prediction_use_sigmoid=True, pred_obj_scores=True, pred_obj_scores_mlp=True,
+        use_multimask_token_for_obj_ptr=True, dynamic_multimask_via_stability=True,
+        dynamic_multimask_stability_delta=0.05, dynamic_multimask_stability_thresh=0.98,
+    )  # fmt: skip
+    return _randomise(pe), _randomise(dec)
+
+
+def _channels_last(x: torch.Tensor):
+    from fastforks._core.mlx import to_mx  # noqa: PLC0415 - optional (mlx extra)
+
+    return to_mx(x.permute(0, 2, 3, 1))
+
+
+@pytest.mark.parametrize("multimask", [False, True])
+@pytest.mark.parametrize("mask_prompt", [False, True])
+@pytest.mark.parametrize(("prompts", "points"), [(1, 1), (3, 2), (2, 0)])
+def test_mlx_sam2_prompt_side_matches_torch(prompts, points, mask_prompt, multimask):
+    """`sam2.mlx_heads` prompt encoder + mask decoder against the upstream modules: one image for `prompts` prompts.
+
+    Clicks and box corners (or no point at all: only a mask), with and without a mask prompt, the three masks and the
+    single one (mask 0, or the best of the others where it is unstable).
+    """
+    pytest.importorskip("mlx.core")
+    from fastforks.promptable_segmentation.models.sam2 import mlx_heads, mlx_net  # noqa: PLC0415 - optional (mlx extra)
+
+    if not points and not mask_prompt:
+        pytest.skip("no prompt")
+    t = 12
+    pe, dec = _sam2_prompt_side(t)
+    torch.manual_seed(1)
+    embed, s1, s0 = torch.randn(1, 256, t, t), torch.randn(1, 64, 2 * t, 2 * t), torch.randn(1, 32, 4 * t, 4 * t)
+    labels = torch.tensor([[1, 0, 2, 3][:points]]).expand(prompts, points)
+    pts = (torch.rand(prompts, points, 2) * 16 * t, labels) if points else None
+    masks = torch.randn(prompts, 1, 4 * t, 4 * t) if mask_prompt else None
+    with torch.no_grad():
+        sparse, dense = pe(points=pts, boxes=None, masks=masks)
+        want = dec(
+            image_embeddings=embed, image_pe=pe.get_dense_pe(), sparse_prompt_embeddings=sparse,
+            dense_prompt_embeddings=dense, multimask_output=multimask, repeat_image=prompts > 1,
+            high_res_features=[s0, s1],
+        )[:2]  # fmt: skip
+    mp = mlx_heads.MlxPrompts(pe)
+    run = mlx_heads.MlxDecoder(dec, mp.dense_pe)
+    sp = None if pts is None else mp.sparse(pts[0].numpy(), pts[1].numpy())
+    if pts is not None:
+        torch.testing.assert_close(mlx_net.to_torch(sp), sparse, atol=1e-5, rtol=1e-5)
+    dn = mp.no_mask if masks is None else mp.dense(mlx_net.to_mx(masks[:, 0]))
+    got = run.predict(
+        _channels_last(embed), dn, sp, _channels_last(s0), _channels_last(s1), prompts, multimask=multimask
+    )
+    for g, w in zip(got, want, strict=True):
+        torch.testing.assert_close(mlx_net.to_torch(g), w, atol=2e-3, rtol=2e-3)
+
+
+@pytest.mark.parametrize(("dtype", "tol"), [("float32", 2e-3), ("float16", 3e-2)])
+def test_mlx_sam2_memory_matches_torch(dtype, tol):
+    """`sam2.mlx_heads` memory attention and memory encoder against the upstream modules, two objects.
+
+    The memory is two frames and three object pointers (12 tokens the rotary encoding skips); the mask is 16x the
+    features' side, as the image-size mask is.
+    """
+    pytest.importorskip("mlx.core")
+    import mlx.core as mx  # noqa: PLC0415
+
+    from fastforks.promptable_segmentation.models.sam2 import mlx_heads, mlx_net, video  # noqa: PLC0415 - optional
+
+    t, p, plain = 8, 2, 12
+    mods = _randomise(video.VideoModules(t))
+    torch.manual_seed(2)
+    n, m = t * t, 2 * t * t + plain
+    curr, pos = torch.randn(n, p, 256), torch.randn(n, 1, 256)
+    memory, memory_pos = torch.randn(m, p, 64), torch.randn(m, 1, 64)
+    pix, mask = torch.randn(p, 256, t, t), torch.randn(p, 1, 16 * t, 16 * t) * 10
+    with torch.no_grad():
+        want = mods.memory_attention(
+            curr=curr, curr_pos=pos.expand(-1, p, -1), memory=memory, memory_pos=memory_pos.expand(-1, p, -1),
+            num_obj_ptr_tokens=plain,
+        )  # fmt: skip
+        want_mem = mods.memory_encoder(pix, mask, skip_mask_sigmoid=True)["vision_features"]
+
+    def batch_first(x: torch.Tensor) -> mx.array:
+        return mlx_net.to_mx(x.permute(1, 0, 2).contiguous())
+
+    att = mlx_heads.MlxMemoryAttention(mods.memory_attention, getattr(mx, dtype))
+    got = att(batch_first(curr), mlx_net.to_mx(pos[:, 0]), batch_first(memory), mlx_net.to_mx(memory_pos[:, 0]), plain)
+    torch.testing.assert_close(mlx_net.to_torch(got).permute(1, 0, 2), want, atol=tol, rtol=tol)
+    enc = mlx_heads.MlxMemoryEncoder(mods.memory_encoder, getattr(mx, dtype))
+    got = enc(mlx_net.to_mx(pix.permute(0, 2, 3, 1)), mlx_net.to_mx(mask.permute(0, 2, 3, 1)))
+    torch.testing.assert_close(
+        mlx_net.to_torch(got.astype(mx.float32)).permute(0, 3, 1, 2), want_mem, atol=tol, rtol=tol
+    )
+
+
+@pytest.mark.parametrize("p_bg", [0.02, 0.3, 0.6, 0.97])
+def test_mlx_sam2_fill_holes_matches_torch(p_bg):
+    """`sam2.mlx_heads.fill_holes` gives exactly `video.fill_holes`, from sparse to mostly-background masks."""
+    pytest.importorskip("mlx.core")
+    from fastforks.promptable_segmentation.models.sam2 import mlx_heads, mlx_net, video  # noqa: PLC0415 - optional
+
+    torch.manual_seed(4)
+    low = torch.where(torch.rand(3, 1, 48, 40) < p_bg, -1.0, 1.0) * (torch.rand(3, 1, 48, 40) + 0.5)
+    got = mlx_net.to_torch(mlx_heads.fill_holes(mlx_net.to_mx(low[:, 0])))[:, None]
+    assert torch.equal(got, video.fill_holes(low))
+    assert (got != low).any() or p_bg > 0.9
+
+
+class _Sam2Frames:
+    """Stands in for `mlx_net.MlxEncoder` in the tracker tests: frame `i` (the "image" is its index) -> its maps."""
+
+    def __init__(self, feats: list[dict[str, torch.Tensor]], no_mem: torch.Tensor) -> None:
+        from fastforks._core.mlx import to_mx  # noqa: PLC0415 - optional (mlx extra)
+
+        self.feats, self.no_mem = feats, to_mx(no_mem)
+
+    def features(self, x):
+        f = self.feats[int(x.item())]
+        return tuple(_channels_last(f[k]) for k in ("image_embed", "feat_s1", "feat_s0"))
+
+
+@pytest.mark.parametrize(
+    ("prompt", "kf_weight", "frames"),
+    [("point", None, 10), ("box", None, 4), ("mask", None, 9), ("point", 0.25, 19), ("box", 0.25, 6)],
+)
+def test_mlx_sam2_tracker_matches_torch(prompt, kf_weight, frames, monkeypatch):
+    """`sam2.mlx_video.MlxTracker` against `video.Tracker`, two objects (float32).
+
+    A click (multimask on frame 0), a box (the single mask) and a mask prompt (used as frame 0's output); ten frames
+    fill the six-frame memory window and release the oldest maps. With `kf_weight` as SAMURAI: 19 frames reach the
+    filter's scoring (15 stable frames) and the pointer window's end.
+    """
+    pytest.importorskip("mlx.core")
+    import numpy as np  # noqa: PLC0415
+
+    from fastforks.promptable_segmentation.models.sam2 import mlx_heads, mlx_net, mlx_video, video  # noqa: PLC0415
+
+    t, p = 8, 2
+    s = 16 * t
+    monkeypatch.setattr(video, "LOW", s // 4)  # the mask prompt's logits: a quarter of this small input side
+    pe, dec = _sam2_prompt_side(t)
+    mods = _randomise(video.VideoModules(t))
+    torch.manual_seed(3)
+    no_mem = torch.randn(256) / 10
+    feats = [
+        {"image_embed": torch.randn(1, 256, t, t), "feat_s0": torch.randn(1, 32, 4 * t, 4 * t),
+         "feat_s1": torch.randn(1, 64, 2 * t, 2 * t)}
+        for _ in range(frames)
+    ]  # fmt: skip
+    coords = labels = mask = None
+    if prompt == "point":
+        coords, labels = torch.tensor([[[40.0, 50.0]], [[90.0, 30.0]]]), torch.ones(p, 1, dtype=torch.int32)
+    elif prompt == "box":
+        coords = torch.tensor([[[20.0, 30.0], [70.0, 90.0]], [[60.0, 10.0], [120.0, 50.0]]])
+        labels = torch.tensor([[2, 3]], dtype=torch.int32).expand(p, 2)
+    else:
+        mask = torch.zeros(p, 1, s, s)
+        mask[0, 0, 20:70, 30:90] = 1  # the second object's mask is empty: no object on frame 0
+    want = []
+    with torch.no_grad():
+        video.Tracker(mods, pe, dec, no_mem, torch.float32, s).run(
+            iter(feats), frames, coords=coords, labels=labels, mask=mask, emit=lambda *a: want.append(a[1:]),
+            kf_weight=kf_weight,
+        )  # fmt: skip
+    prompts = mlx_heads.MlxPrompts(pe)
+    tracker = mlx_video.MlxTracker(
+        mods, _Sam2Frames(feats, no_mem), prompts, mlx_heads.MlxDecoder(dec, prompts.dense_pe), "float32", s
+    )
+    got = tracker.track(
+        (np.array(i) for i in range(frames)), frames, (40, 56), p,
+        coords=None if coords is None else coords.numpy(), labels=None if labels is None else labels.numpy(),
+        mask=None if mask is None else mlx_net.to_mx(mask[:, 0]), kf_weight=kf_weight,
+    )  # fmt: skip
+    for i, (low, obj) in enumerate(want):
+        torch.testing.assert_close(torch.from_numpy(got["object_score_logits"][i]), obj[:, 0], atol=5e-3, rtol=5e-3)
+        torch.testing.assert_close(torch.from_numpy(got["pred_masks"][i]), low[:, 0], atol=5e-3, rtol=5e-3)
+        up = torch.nn.functional.interpolate(low, (40, 56), mode="bilinear", align_corners=False)[:, 0]
+        clear = up.abs() > 1e-2  # away from the threshold
+        assert torch.equal(torch.from_numpy(got["masks"][i])[clear], (up > 0)[clear])
+
+
+def test_mlx_sam2_motion_matches_torch():
+    """`sam2.mlx_video.Motion` (numpy, the filter steps on the objects they apply to) against `video.Motion`."""
+    pytest.importorskip("mlx.core")
+    import mlx.core as mx  # noqa: PLC0415
+    import numpy as np  # noqa: PLC0415
+
+    from fastforks.promptable_segmentation.models.sam2 import mlx_video, video  # noqa: PLC0415 - optional
+
+    p, size = 3, 64
+    torch.manual_seed(5)
+    ref, got = video.Motion(p, 0.25, torch.device("cpu")), mlx_video.Motion(p, 0.25)
+    for t in range(1, 24):
+        low = torch.randn(p, 3, 16, 16) + 0.3 * torch.linspace(-1, 1, 16)
+        if t % 7 == 0:
+            low[1] = -5.0  # an empty mask: a zero box
+        iou = torch.rand(p, 3) * (0.2 if t % 9 == 0 else 1.0)  # some frames below the stable IoU
+        obj = torch.randn(p, 1)
+        want = ref.select(low, iou, size)
+        box = np.array(mlx_video.boxes(mx.array(low.numpy()), size))
+        assert np.array_equal(box, ref.boxes(low, size).numpy())
+        assert np.array_equal(got.select(box, iou.numpy()), want.numpy())
+        assert got.memory(t) == {k: list(v) for k, v in ref.memory(t).items()}
+        assert got.kept(t, obj.numpy()[:, 0]) == ref.kept(t, obj)
+        np.testing.assert_allclose(got.mean, ref.mean.numpy(), rtol=1e-9, atol=1e-9)
+        assert np.array_equal(got.stable, ref.stable.numpy())
+
+
+@pytest.mark.parametrize("count", [0, 1, 3])
+def test_mlx_sam3_geometry_matches_torch(count):
+    """`sam3.net.mlx_net.Net.geometry` against `sam3.GeometryEncoder`: the exemplar boxes' RoI pooling (two matmuls
+    with the `roi_weights`), the detector's attention at head dim 32 and the float32 residual, on a 12 x 9 map.
+    """
+    pytest.importorskip("mlx.core")
+    import mlx.core as mx  # noqa: PLC0415
+
+    from fastforks.promptable_segmentation.models.sam3.net import mlx_net, sam3  # noqa: PLC0415 - optional (mlx extra)
+
+    torch.manual_seed(0)
+    h, w = 12, 9
+    enc = _randomise(sam3.GeometryEncoder(mlx_net.GEOMETRY_LAYERS))
+    vision, pos = torch.randn(1, h * w, sam3.DIM), torch.randn(1, h * w, sam3.DIM)
+    ex = None
+    if count:
+        boxes = torch.rand(count, 4) * torch.tensor([0.6, 0.6, 0.35, 0.35]) + torch.tensor([0.2, 0.2, 0.02, 0.02])
+        pool_y, pool_x = sam3.roi_weights(boxes, h, w)
+        ex = sam3.Exemplars(boxes[None], torch.arange(count)[None] % 2, pool_y[None], pool_x[None])
+    with torch.no_grad():
+        want = enc(vision, pos, ex)
+
+    net = object.__new__(mlx_net.Net)
+    net.dt = mx.float32
+    net.pos = mx.array(pos.numpy())
+    net.w = {}
+    for k, v in enc.state_dict().items():
+        name = f"geometry_encoder.{k}"
+        net.w[name] = mlx_net._bias(name, mlx_net._layout(name, mx.array(v.numpy())))
+    fields = None if ex is None else [mlx_net.to_mx(t) for t in (ex.boxes, ex.labels, ex.pool_y, ex.pool_x)]
+    got = mlx_net.to_torch(net.geometry(mx.array(vision.numpy()), fields))
+    torch.testing.assert_close(got, want, atol=2e-4, rtol=2e-4)
+
+
+@pytest.mark.parametrize(
+    ("size", "out"), [((300, 500), (1008, 1008)), ((1008, 1008), (288, 288)), ((72, 72), (97, 131))]
+)
+def test_mlx_sam3_tracker_resizes_match_torch(size, out):
+    """`sam3.net.mlx_tracker.resize` / `resize_aa` against `F.interpolate` (bilinear, plain and antialiased)."""
+    pytest.importorskip("mlx.core")
+    import mlx.core as mx  # noqa: PLC0415
+
+    from fastforks.promptable_segmentation.models.sam3.net import mlx_tracker  # noqa: PLC0415 - optional (mlx extra)
+
+    torch.manual_seed(0)
+    x = torch.randn(2, 1, *size)
+    for fn, antialias in ((mlx_tracker.resize, False), (mlx_tracker.resize_aa, True)):
+        want = torch.nn.functional.interpolate(x, out, mode="bilinear", align_corners=False, antialias=antialias)
+        got = torch.from_numpy(np.array(fn(mx.array(x[:, 0].numpy()), out)))
+        torch.testing.assert_close(got, want[:, 0], atol=5e-4, rtol=0)  # float32 sample positions differ slightly
+
+
+@pytest.mark.parametrize(
+    ("prompt", "dtype", "frames", "tol"),
+    [("point", "float32", 9, 5e-3), ("points", "float32", 2, 5e-3), ("mask", "float32", 3, 5e-3),
+     ("point", "float16", 3, 0.5)],
+)  # fmt: skip
+def test_mlx_sam3_tracker_matches_torch(prompt, dtype, frames, tol):
+    """`sam3.net.mlx_tracker.Tracker.track` against `video.Tracker.run` on the float32 PyTorch modules, two objects.
+
+    Nine frames fill the seven-frame memory window and release the oldest memory; `point` takes the multimask path,
+    `points` the single-mask one, `mask` upstream's mask-as-output. float16 runs only the memory attention and the
+    memory encoder in half precision (random weights: a loose tolerance, and the masks must agree).
+    """
+    pytest.importorskip("mlx.core")
+    import mlx.core as mx  # noqa: PLC0415
+
+    from fastforks.promptable_segmentation.models.sam3 import video  # noqa: PLC0415
+    from fastforks.promptable_segmentation.models.sam3.net import mlx_tracker, sam3, tracker  # noqa: PLC0415 - optional
+
+    m = _randomise(tracker.TrackerModel())
+    torch.manual_seed(4)
+    feats = [
+        {"raw": torch.randn(1, 256, 72, 72), "feat_s0": torch.randn(1, 32, 288, 288) / 4,
+         "feat_s1": torch.randn(1, 64, 144, 144) / 4}
+        for _ in range(frames)
+    ]  # fmt: skip
+    coords = labels = mask = None
+    if prompt == "mask":
+        mask = torch.zeros(2, 1, 1008, 1008)
+        mask[0, 0, 200:600, 300:700] = 1  # the second object's mask is empty: the no-object pointer
+    else:
+        n = 1 if prompt == "point" else 3
+        coords, labels = torch.rand(2, n, 2) * 1008, torch.tensor([[1, 0, 1][:n], [1, 1, 0][:n]], dtype=torch.int32)
+    want: list[tuple[torch.Tensor, torch.Tensor]] = []
+    with torch.no_grad():
+        video.Tracker(m, torch.float32).run(
+            iter(feats), frames, coords=coords, labels=labels, mask=mask, emit=lambda *a: want.append(a[1:])
+        )
+
+    raw = {k: mx.array(v.numpy()) for k, v in m.state_dict().items()}
+    pos = sam3.grid_position_encoding(sam3.GRID, sam3.GRID).flatten(2).transpose(1, 2)
+    port = mlx_tracker.Tracker(mlx_tracker.convert(raw, getattr(mx, dtype)), getattr(mx, dtype), mx.array(pos.numpy()))
+    size = (120, 160)
+    got = port.track(
+        (tuple(mx.array(f[k].permute(0, 2, 3, 1).numpy()) for k in ("raw", "feat_s0", "feat_s1")) for f in feats),
+        frames,
+        size,
+        2,
+        coords=None if coords is None else coords.numpy(),
+        labels=None if labels is None else labels.numpy(),
+        mask=None if mask is None else mx.array(mask[:, 0].numpy()),
+    )
+    want_low, want_obj = torch.cat([w[0] for w in want], 1).transpose(0, 1), torch.cat([w[1] for w in want], 1).T
+    low = torch.from_numpy(got["pred_masks"])
+    if dtype == "float32":
+        torch.testing.assert_close(low, want_low, atol=tol, rtol=tol)
+        torch.testing.assert_close(torch.from_numpy(got["object_score_logits"]), want_obj, atol=tol, rtol=tol)
+    else:
+        assert (low - want_low).abs().mean() < tol * want_low.abs().mean()
+    masks = torch.nn.functional.interpolate(want_low, size, mode="bilinear", align_corners=False) > 0
+    assert (torch.from_numpy(got["masks"]) != masks).float().mean() < (1e-3 if dtype == "float32" else 0.05)
+
+
+@pytest.mark.parametrize(("value", "on"), [(None, False), ("", False), ("0", False), ("true", False), ("1", True)])
+def test_graph_switch_is_only_on_for_1(monkeypatch, value, on):
+    pytest.importorskip("mlx.core")  # `_core.mlx` imports mlx at module level
+    from fastforks._core import mlx as runtime  # noqa: PLC0415 - optional (the mlx extra)
+
+    if value is None:
+        monkeypatch.delenv(runtime.GRAPH_ENV, raising=False)
+    else:
+        monkeypatch.setenv(runtime.GRAPH_ENV, value)
+    assert runtime.graph_switch() is on
+
+
+@pytest.mark.slow
+def test_graph_runners_are_mlx_runners_of_the_family():
+    """Each `GRAPH_RUNNERS` (the graph switch) names only MLX modes the family's `RUNNERS` has, as runner classes."""
+    src = Path(registry.__file__).parents[1]
+    found = 0
+    for path in sorted(src.glob("*/models/*/model.py")):
+        if "GRAPH_RUNNERS" not in path.read_text(encoding="utf-8"):
+            continue
+        mod = importlib.import_module(".".join(("fastforks", *path.relative_to(src).with_suffix("").parts)))
+        graph, runners = mod.GRAPH_RUNNERS, set(mod.RUNNERS)
+        ported = path.with_name("mlx.py")  # the torch-free ports (needs the mlx package to import: read its keys)
+        if ported.is_file():
+            for node in ast.parse(ported.read_text(encoding="utf-8")).body:
+                if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "RUNNERS" for t in node.targets):
+                    runners |= {k.value for k in getattr(node.value, "keys", []) if isinstance(k, ast.Constant)}
+        assert graph, path
+        assert set(graph) <= {k for k in runners if k.endswith("_mlx")}, path
+        assert all(isinstance(r, type) and r is not mod.RUNNERS.get(k) for k, r in graph.items()), path
+        found += 1
+    assert found > 40
+
+
+@pytest.mark.parametrize("decoder", ["classic", "simple"])
+def test_mlx_vitpose_matches_torch(decoder):
+    """The hand-written ViTPose (`vitpose/mlx_net.py`) against the network with the runner's normalisation, float32:
+    the padded patch embedding, the shared blocks, both decoders."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD  # noqa: PLC0415
+    from fastforks.pose.models.vitpose import mlx_net  # noqa: PLC0415
+    from fastforks.pose.models.vitpose.net import ViTPose  # noqa: PLC0415
+    from fastforks.pose.models.vitpose.params import Arch  # noqa: PLC0415  # noqa: PLC0415
+
+    a = Arch(dim=64, depth=2, heads=2, part=0, experts=0, decoder=decoder, keypoints=5, height=64, width=48)
+    net = _randomise(ViTPose(a))
+    x = torch.rand(2, 3, 64, 48)
+    mean, std = torch.tensor(IMAGENET_MEAN).view(1, 3, 1, 1), torch.tensor(IMAGENET_STD).view(1, 3, 1, 1)
+    with torch.no_grad():
+        want = net((x - mean) / std)
+    got = to_torch(mlx_net.network(net, "float32")(to_mx(x)))
+    torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-4)
+
+
+def test_mlx_hrnet_matches_torch():
+    """The hand-written HRNet (`hrnet/mlx_net.py`) against the network, float32: the bottleneck stem, the
+    transitions, every module's branches and exchange (nearest upsampling, stride-2 chains), the head."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.pose.models.hrnet import mlx_net  # noqa: PLC0415
+    from fastforks.pose.models.hrnet.net import HRNet  # noqa: PLC0415
+    from fastforks.pose.models.hrnet.params import Arch  # noqa: PLC0415
+
+    net = _randomise(HRNet(Arch(channels=8, keypoints=5, height=128, width=96)))
+    x = torch.randn(2, 3, 128, 96)
+    with torch.no_grad():
+        want = net(x)
+    got = to_torch(mlx_net.network(net, "float32")(to_mx(x)))
+    torch.testing.assert_close(got, want, atol=1e-3, rtol=1e-3)
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_mlx_memfof_matches_torch(blocked, monkeypatch):
+    """The hand-written MEMFOF (`memfof/mlx_net.py`) against `forward_pair`, float32: both encoders (whole, or the
+    stem, layer1 and layer2 in 3 row bands of the 64-row 1/4-resolution map: `BAND_BYTES` shrunk), the merged duplicated
+    frame, the attention (its matrix, or fused attention in 4 query blocks of up to 100 of the 384 tokens:
+    `MATRIX_BYTES` and `SDPA_BLOCK_BYTES` shrunk), the correlation windows of both pyramids, the update steps, the
+    upsampling."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.flow.models.memfof import mlx_net  # noqa: PLC0415
+    from fastforks.flow.models.memfof.net.model import MEMFOF  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    if blocked:
+        monkeypatch.setattr(mlx_net, "MATRIX_BYTES", 0)
+        monkeypatch.setattr(mlx_net, "SDPA_BLOCK_BYTES", 4 * 384 * 100)
+        monkeypatch.setattr(mlx_net, "BAND_BYTES", 64 * 96 * 128 * 4 // 3 + 1)
+    net = _randomise(MEMFOF(dim=64))
+    x1, x2 = torch.rand(1, 3, 256, 384) * 2 - 1, torch.rand(1, 3, 256, 384) * 2 - 1
+    with torch.no_grad():
+        want = net.forward_pair(x1, x2, 3)
+    got = to_torch(mlx_net.MlxMEMFOF(net.state_dict(), "float32", 3)(to_mx(x1), to_mx(x2)))
+    torch.testing.assert_close(got, want, atol=2e-3, rtol=2e-3)
+
+
+@pytest.mark.parametrize("arch", ["rn", "mn", "cx"])
+def test_mlx_recover_matches_torch(arch):
+    """The hand-written ReCoVEr (`recover/mlx_net.py`) against the network, float32: each context encoder (ResNet34
+    stages, MobileNetV3-Large, ConvNeXt-T), the zero-correlation term, the update steps, the upsampling."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.flow.models.recover import mlx_net  # noqa: PLC0415
+    from fastforks.flow.models.recover.net import ReCoVEr  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = _randomise(ReCoVEr(arch))
+    x1, x2 = torch.rand(1, 3, 96, 128) * 2 - 1, torch.rand(1, 3, 96, 128) * 2 - 1
+    with torch.no_grad():
+        want = net(x1, x2, 3)
+    got = to_torch(mlx_net.MlxReCoVEr(net.state_dict(), arch, "float32", 3)(to_mx(x1), to_mx(x2)))
+    torch.testing.assert_close(got, want, atol=2e-3, rtol=2e-3)
+
+
+def test_mlx_neuflow_v2_matches_torch():
+    """The hand-written NeuFlow v2 (`neuflow_v2/mlx_net.py`) against the network, float32: the backbone, the
+    cross-attention, the global matching, both refinement levels (the split first conv), the convex upsampling."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.flow.models.neuflow_v2 import mlx_net  # noqa: PLC0415
+    from fastforks.flow.models.neuflow_v2.net import NeuFlow  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = _randomise(NeuFlow())
+    x1, x2 = torch.rand(1, 3, 128, 192), torch.rand(1, 3, 128, 192)
+    with torch.no_grad():
+        want = net(x1, x2, 3)
+    got = to_torch(mlx_net.MlxNeuFlow(net.state_dict(), "float32", 3)(to_mx(x1), to_mx(x2)))
+    torch.testing.assert_close(got, want, atol=2e-3, rtol=2e-3)
+
+
+def test_mlx_flowseek_matches_torch():
+    """The hand-written FlowSeek-T (`flowseek/mlx_net.py`) against the network, float32, at a size the network pads:
+    Depth Anything V2 (the ViT, the DPT head's fusion feature and depth), the merge head, the motion bases, the
+    three encoders, the update steps, the upsampling and the crop."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.flow.models.flowseek import mlx_net  # noqa: PLC0415
+    from fastforks.flow.models.flowseek.net import FlowSeek  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = _randomise(FlowSeek())
+    x1, x2 = torch.rand(1, 3, 132, 190), torch.rand(1, 3, 132, 190)
+    with torch.no_grad():
+        want = net(x1, x2, 3)
+    got = to_torch(mlx_net.MlxFlowSeek(net.state_dict(), "float32", 3)(to_mx(x1), to_mx(x2)))
+    torch.testing.assert_close(got, want, atol=2e-3 * float(want.abs().max()), rtol=2e-3)
+
+
+@pytest.mark.parametrize("size", [(128, 192), (512, 576)])
+def test_mlx_memflow_matches_torch(size):
+    """The hand-written MemFlowNet (`memflow/mlx_net.py`) against the network, float32: the batch- and instance-norm
+    encoders, the PCBlocks, the readout (its matrix, and fused attention at 512 x 576: 4608 tokens over
+    `MATRIX_BYTES` shrunk to 64 MB), the update steps, the upsampling."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.flow.models.memflow import mlx_net  # noqa: PLC0415
+    from fastforks.flow.models.memflow.net import MemFlowNet  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    net = _randomise(MemFlowNet(6750.0))
+    x1, x2 = torch.rand(1, 3, *size) * 2 - 1, torch.rand(1, 3, *size) * 2 - 1
+    with torch.no_grad():
+        want = net.forward_pair(x1, x2, 3)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(mlx_net, "MATRIX_BYTES", 64 << 20)
+        got = to_torch(mlx_net.MlxMemFlow(net.state_dict(), "float32", 3, 6750.0)(to_mx(x1), to_mx(x2)))
+    # the random net's flow grows to ~1700 px in 3 updates, and float32 rounding with it (128 x 192: 0.0015 / 0.0068 /
+    # 0.021 after 1 / 2 / 3 updates, about 1e-5 of the largest flow): the absolute tolerance scales with it
+    torch.testing.assert_close(got, want, atol=1e-4 * float(want.abs().max()), rtol=2e-3)
+
+
+def test_mlx_detr_matches_torch():
+    """The hand-written DETR (`detr/mlx_net.py`) against the network, float32: the ResNet with its max pool, the
+    sine positions, the encoder and decoder layers, both heads."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.detection.models.detr import mlx_net  # noqa: PLC0415
+    from fastforks.detection.models.detr.net import Arch, Detr  # noqa: PLC0415
+
+    a = Arch(blocks=[1, 1, 2, 1], d_model=32, heads=4, enc_layers=2, dec_layers=2, ffn=64, num_queries=7, num_classes=9)
+    net = _randomise(Detr(a))
+    x = torch.randn(1, 3, 97, 130)
+    with torch.no_grad():
+        want = net(x)
+    got = mlx_net.network(net, "float32")(to_mx(x))
+    for g, w in zip(got, want, strict=True):
+        torch.testing.assert_close(to_torch(g), w, atol=1e-3, rtol=1e-3)
+
+
+@pytest.mark.parametrize("backbone", ["mobilenet0.25", "resnet50"])
+def test_mlx_retinaface_matches_torch(backbone):
+    """The hand-written RetinaFace (`retinaface/mlx_net.py`) against the network with the runner's input transform,
+    float32: BatchNorms folded at load, the FPN's cropped upsampling on odd maps, SSH, the merged heads."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.pose.models.retinaface import mlx_net  # noqa: PLC0415
+    from fastforks.pose.models.retinaface.net import Arch, RetinaFace  # noqa: PLC0415
+
+    net = _randomise(RetinaFace(Arch(backbone=backbone, out_channels=64 if backbone == "mobilenet0.25" else 256)))
+    with torch.no_grad():
+        for m in net.modules():
+            if isinstance(m, torch.nn.BatchNorm2d):
+                m.running_mean.normal_(0, 0.1)
+                m.running_var.uniform_(0.5, 1.5)
+    x = torch.rand(1, 3, 75, 102)
+    mean = torch.tensor(mlx_net.MEAN_BGR).view(1, 3, 1, 1)
+    with torch.no_grad():
+        want = net(x.flip(1) * 255 - mean)
+    got = mlx_net.network(net, "float32")(to_mx(x))
+    for g, w in zip(got, want, strict=True):
+        torch.testing.assert_close(to_torch(g), w, atol=1e-2, rtol=1e-3)
+
+
+@pytest.mark.parametrize(("stage1", "shared"), [(64, 1), (32, 0)])
+def test_mlx_yunet_matches_torch(stage1, shared):
+    """The hand-written YuNet (`yunet/mlx_net.py`) against the network, float32: the units with their BatchNorms
+    folded, the pools, the neck, the shared head units of yunet-n."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.pose.models.yunet import mlx_net  # noqa: PLC0415
+    from fastforks.pose.models.yunet.net import Arch, YuNet  # noqa: PLC0415
+
+    net = _randomise(YuNet(Arch(stage1=stage1, shared_convs=shared)))
+    with torch.no_grad():
+        for m in net.modules():
+            if isinstance(m, torch.nn.BatchNorm2d):
+                m.running_mean.normal_(0, 0.1)
+                m.running_var.uniform_(0.5, 1.5)
+    x = torch.rand(1, 3, 96, 128) * 255
+    with torch.no_grad():
+        want = net(x)
+    got = mlx_net.network(net, "float32")(to_mx(x))
+    for g, w in zip(got, want, strict=True):
+        torch.testing.assert_close(to_torch(g), w, atol=1e-2, rtol=1e-3)
+
+
+def test_mlx_owlv2_matches_torch():
+    """The hand-written OWLv2 (`owlv2/mlx_net.py`) against transformers' network as the portable runner calls it,
+    float32: the processor's blur and resize, the image tower and heads, the causal text tower and its pooling."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    transformers = pytest.importorskip("transformers")
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.detection.models.owlv2 import mlx_net  # noqa: PLC0415
+    from fastforks.detection.models.owlv2 import model as owl  # noqa: PLC0415
+
+    layers = {"intermediate_size": 64, "num_hidden_layers": 2, "num_attention_heads": 4, "hidden_size": 32}
+    config = {
+        "text_config": {**layers, "max_position_embeddings": owl.CONTEXT, "vocab_size": 100},
+        "vision_config": {**layers, "image_size": 64, "patch_size": 16},
+        "projection_dim": 32,
+    }
+    net = _randomise(transformers.Owlv2ForObjectDetection(transformers.Owlv2Config(**config))).eval()
+    image = torch.rand(1, 3, 50, 70)
+    mean, std = torch.tensor(owl.MEAN).view(1, 3, 1, 1), torch.tensor(owl.STD).view(1, 3, 1, 1)
+    ids = torch.zeros(3, owl.CONTEXT, dtype=torch.int64)
+    for i, n in enumerate((3, 5, owl.CONTEXT)):
+        ids[i, :n] = torch.randint(1, 98, (n,))
+        ids[i, n - 1] = 99  # the end-of-text token: the highest id
+    with torch.no_grad():
+        x = (owl.gaussian_resize(torch.nn.functional.pad(image, (0, 0, 0, 20)), 64) - mean) / std
+        t = net.owlv2.vision_model.post_layernorm(net.owlv2.vision_model(pixel_values=x).last_hidden_state)
+        f = net.layer_norm(t[:, 1:] * t[:, :1])
+        emb = net.class_head.dense0(f)
+        want = (
+            emb / (torch.linalg.norm(emb, dim=-1, keepdim=True) + 1e-6),
+            net.class_head.logit_shift(f),
+            torch.nn.functional.elu(net.class_head.logit_scale(f)) + 1,
+            torch.sigmoid(net.box_head(f) + net.box_bias),
+        )
+        q = net.owlv2.text_projection(net.owlv2.text_model(input_ids=ids).pooler_output)
+        q = q / (torch.linalg.norm(q, dim=-1, keepdim=True) + 1e-6)
+    m = mlx_net.network(net.state_dict(), config, "float32")
+    pix = m.pixels(to_mx(image))
+    torch.testing.assert_close(to_torch(pix).permute(0, 3, 1, 2), x, atol=1e-4, rtol=1e-4)
+    for g, w in zip(m.image(pix), want, strict=True):
+        torch.testing.assert_close(to_torch(g), w, atol=1e-3, rtol=1e-3)
+    torch.testing.assert_close(to_torch(m.text(ids.numpy())), q, atol=1e-4, rtol=1e-3)
+
+
+@pytest.mark.parametrize(("arch", "res_scale"), [("dinov2", 1.0), ("dinov3", 4.0)])
+def test_mlx_eomt_matches_torch(arch, res_scale):
+    """The hand-written EoMT (`eomt/mlx_net.py`) against the portable runner's folded network, float32: the blocks
+    (the queries joining for the last ones, DINOv3's RoPE), the upscale blocks and heads, and the semantic scores."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    transformers = pytest.importorskip("transformers")
+    from fastforks._core.mlx import mx, to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.segmentation.models.eomt import mlx_net  # noqa: PLC0415
+    from fastforks.segmentation.models.eomt import model as eomt  # noqa: PLC0415
+    from fastforks.shared.seginfer import mask_semantic  # noqa: PLC0415
+
+    config = {
+        "hidden_size": 64,
+        "num_hidden_layers": 4,
+        "num_attention_heads": 2,
+        "num_blocks": 2,
+        "num_queries": 6,
+        "num_register_tokens": 4,
+        "num_upscale_blocks": 2,
+        "image_size": 64,
+        "patch_size": 16,
+        "num_labels": 5,
+    }
+    if arch == "dinov2":
+        hf = transformers.EomtForUniversalSegmentation(
+            transformers.EomtConfig(**config, mlp_ratio=2, layer_norm_eps=1e-6)
+        )
+    else:
+        hf = transformers.EomtDinov3ForUniversalSegmentation(
+            transformers.EomtDinov3Config(**config, intermediate_size=128, layer_norm_eps=1e-5, rope_theta=100.0)
+        )
+    hf = _randomise(hf)
+    hf.attn_mask_probs.zero_()
+    full = {**hf.config.to_dict(), **config}
+    sd = {k: v.clone() for k, v in hf.state_dict().items()}
+    net = eomt._Net(hf, torch.float32, res_scale=res_scale, kernels=False).eval()  # folds `hf`
+    x = torch.randn(2, 3, 64, 64)
+    with torch.no_grad():
+        masks, classes = net(x)
+        want = mask_semantic(eomt.resize(masks, (64, 64)), classes)
+    m = mlx_net.network(sd, full, res_scale, "float32")
+    got_masks, got_classes = m.forward(to_mx(x).transpose(0, 2, 3, 1))
+    torch.testing.assert_close(to_torch(got_masks).permute(0, 3, 1, 2), masks, atol=2e-3, rtol=2e-3)
+    torch.testing.assert_close(to_torch(got_classes), classes, atol=2e-3, rtol=2e-3)
+    scores = mlx_net.scores(m, to_mx(x[:1]).transpose(0, 2, 3, 1), [(0, 0)], 64)
+    torch.testing.assert_close(to_torch(scores).permute(0, 3, 1, 2), want[:1], atol=1e-4, rtol=1e-3)
+    # two windows of a 64 x 96 image: their scores averaged where they overlap
+    wide = torch.randn(1, 3, 64, 96)
+    with torch.no_grad():
+        mk, cl = net(torch.cat([wide[..., :64], wide[..., 32:]]))
+        lg = mask_semantic(eomt.resize(mk, (64, 64)), cl)
+    ref = torch.zeros(1, lg.shape[1], 64, 96)
+    ref[..., :64] += lg[0]
+    ref[..., 32:] += lg[1]
+    ref[..., 32:64] /= 2
+    got = mlx_net.scores(m, to_mx(wide).transpose(0, 2, 3, 1), [(0, 0), (0, 32)], 64)
+    mx.eval(got)
+    torch.testing.assert_close(to_torch(got).permute(0, 3, 1, 2), ref, atol=1e-4, rtol=1e-3)
+
+
+@pytest.mark.parametrize(("arch", "hw"), [("u2netp", (70, 90)), ("u2net", (64, 64))])
+def test_mlx_u2net_matches_torch(arch, hw):
+    """The hand-written U²-Net (`u2net/mlx_net.py`, `shared.mlx_rsu`) against the network, float32: the residual
+    U-blocks with their BatchNorms folded, odd sides through the ceil-mode pools, the side maps; then the MLX runner's
+    pre- and post-processing (`shared.mlx_matting`) against `_Matting.__call__`."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.matting.models.u2net import mlx_net  # noqa: PLC0415
+    from fastforks.matting.models.u2net import model as u2  # noqa: PLC0415
+    from fastforks.matting.models.u2net.net import U2NET, U2NETP  # noqa: PLC0415
+
+    net = _randomise({"u2net": U2NET, "u2netp": U2NETP}[arch](3, 1))
+    with torch.no_grad():
+        for m in net.modules():
+            if isinstance(m, torch.nn.BatchNorm2d):
+                m.running_mean.normal_(0, 0.1)
+                m.running_var.uniform_(0.5, 1.5)
+    x = torch.randn(1, 3, *hw)
+    with torch.no_grad():
+        want = net(x)[0]
+    mnet = mlx_net.network(net, "float32")
+    got = to_torch(mnet(to_mx(x))).permute(0, 3, 1, 2)
+    torch.testing.assert_close(got, want, atol=2e-4, rtol=1e-3)
+
+    runner = SimpleNamespace(
+        net=net,
+        dtype=torch.float32,
+        ctx=SimpleNamespace(params=SimpleNamespace(size=hw[0]), io=SimpleNamespace(input="imagenet")),
+    )
+    runner._nets = lambda t: net(t)[0]
+    image = torch.rand(1, 3, 2 * hw[0] + 3, 3 * hw[1] - 5)
+    with torch.no_grad():
+        want = u2._Matting.__call__(runner, image, None)["alpha"]
+    hand = object.__new__(_mlx_runner(u2))
+    hand.ctx, hand.mlx = runner.ctx, mnet
+    got = torch.as_tensor(hand(image.numpy(), None)["alpha"])
+    torch.testing.assert_close(got, want, atol=1e-3, rtol=1e-3)
+
+
+def _mlx_runner(model):
+    """The `MlxPortable` array runner next to a family's `model` module."""
+    import importlib  # noqa: PLC0415
+
+    return importlib.import_module(model.__name__.removesuffix(".model") + ".mlx").MlxPortable
+
+
+def test_mlx_isnet_matches_torch():
+    """The hand-written IS-Net (`isnet/mlx_net.py`, `shared.mlx_rsu`) against the network: float32 portable, and
+    float16 kernels mode (Winograd / direct convs) loosely; then the runner's pre- and post-processing."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.matting.models.isnet import mlx_net  # noqa: PLC0415
+    from fastforks.matting.models.isnet import model as isnet  # noqa: PLC0415
+    from fastforks.matting.models.isnet.net import ISNetDIS  # noqa: PLC0415
+
+    net = _randomise(ISNetDIS(3, 1))
+    with torch.no_grad():
+        for m in net.modules():
+            if isinstance(m, torch.nn.BatchNorm2d):
+                m.running_mean.normal_(0, 0.1)
+                m.running_var.uniform_(0.5, 1.5)
+    x = torch.randn(1, 3, 96, 80)
+    with torch.no_grad():
+        want = net(x)[0][0]
+    mnet = mlx_net.network(net, "float32")
+    torch.testing.assert_close(to_torch(mnet(to_mx(x))), want, atol=2e-4, rtol=1e-3)
+    half = mlx_net.network(net, "float16", kernels=True)
+    torch.testing.assert_close(to_torch(half(to_mx(x))), want, atol=3e-2, rtol=0)
+
+    io = SimpleNamespace(input="mean_std", mean=(0.5, 0.5, 0.5), std=(1.0, 1.0, 1.0))
+    runner = SimpleNamespace(net=net, dtype=torch.float32, ctx=SimpleNamespace(params=SimpleNamespace(size=96), io=io))
+    runner._net = lambda t: net(t)[0][0]
+    image = torch.rand(1, 3, 203, 157)
+    with torch.no_grad():
+        want = isnet._Matting.__call__(runner, image, None)["alpha"]
+    hand = object.__new__(_mlx_runner(isnet))
+    hand.ctx, hand.mlx = runner.ctx, mnet
+    got = torch.as_tensor(hand(image.numpy(), None)["alpha"])
+    torch.testing.assert_close(got, want, atol=1e-3, rtol=1e-3)
+
+
+def test_mlx_birefnet_matches_torch(monkeypatch):
+    """The hand-written BiRefNet (`birefnet/mlx_net.py`) against the network, float32, Swin-T at 64 x 64: the Swin v1
+    encoder at two scales (window padding), the deformable ASPP in row chunks, the image patches, the gradient
+    attention, the commuted last projection with the image branch in row strips; float16 loosely; then the runner's
+    pre- and post-processing (bicubic back, clamp)."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.matting.models.birefnet import mlx_net  # noqa: PLC0415
+    from fastforks.matting.models.birefnet import model as bi  # noqa: PLC0415
+    from fastforks.matting.models.birefnet.net.birefnet import BiRefNet  # noqa: PLC0415
+
+    monkeypatch.setattr(mlx_net, "STRIP", 24)  # three strips: top, middle, bottom
+    monkeypatch.setattr(mlx_net, "CHUNK_BYTES", 1 << 14)  # several ASPP chunks per level
+    net = _randomise(BiRefNet("swin_v1_t"))
+    with torch.no_grad():
+        for m in net.modules():
+            if isinstance(m, torch.nn.BatchNorm2d):
+                m.running_mean.normal_(0, 0.1)
+                m.running_var.uniform_(0.5, 1.5)
+    x = torch.randn(1, 3, 64, 64)
+    with torch.no_grad():
+        want = net(x)[-1].sigmoid()
+    mnet = mlx_net.network(net, "float32")
+    torch.testing.assert_close(to_torch(mnet(to_mx(x))), want, atol=2e-4, rtol=1e-3)
+    half = mlx_net.network(net, "float16")
+    torch.testing.assert_close(to_torch(half(to_mx(x))), want, atol=3e-2, rtol=0)
+
+    runner = SimpleNamespace(
+        net=net,
+        dtype=torch.float32,
+        ctx=SimpleNamespace(params=SimpleNamespace(size=64), io=SimpleNamespace(input="imagenet")),
+    )
+    runner._net = lambda t: net(t)[-1]
+    image = torch.rand(1, 3, 131, 97)
+    with torch.no_grad():
+        want = bi._Matting.__call__(runner, image, None)["alpha"]
+    hand = object.__new__(_mlx_runner(bi))
+    hand.ctx, hand.mlx = runner.ctx, mnet
+    torch.testing.assert_close(torch.as_tensor(hand(image.numpy(), None)["alpha"]), want, atol=1e-3, rtol=1e-3)
+
+
+def test_mlx_vitmatte_matches_torch(monkeypatch):
+    """The hand-written ViTMatte (`vitmatte/mlx_net.py`) against `VitMatteForImageMatting`, float32, a 128-wide
+    backbone (64-wide heads) on a 14 x 18 token grid: the bicubic position embedding, the windowed layers (padded
+    windows), the global layers (relative tables resized, the mask in row chunks), the residual bottlenecks, the
+    detail capture, the matting tail in strips; float16 loosely; then the runner's padding and crop."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.matting.models.vitmatte import mlx_net  # noqa: PLC0415
+    from fastforks.matting.models.vitmatte import model as vm  # noqa: PLC0415
+    from fastforks.matting.models.vitmatte.net.vitmatte import Config, VitMatteForImageMatting  # noqa: PLC0415
+
+    net = _randomise(VitMatteForImageMatting(Config(hidden_size=128, num_attention_heads=2)))
+    with torch.no_grad():
+        for m in net.modules():
+            if isinstance(m, torch.nn.BatchNorm2d):
+                m.running_mean.normal_(0, 0.1)
+                m.running_var.uniform_(0.5, 1.5)
+    x = torch.cat([torch.randn(1, 3, 224, 288), torch.rand(1, 1, 224, 288)], 1)
+    with torch.no_grad():
+        want = net(x)
+    monkeypatch.setattr(mlx_net, "MASK_BYTES", 1 << 16)  # several chunks per global layer
+    mnet = mlx_net.network(net, "float32")
+    got = to_torch(mnet(to_mx(x.permute(0, 2, 3, 1).contiguous()))).permute(0, 3, 1, 2)
+    torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-3)
+    monkeypatch.setattr(mlx_net, "STRIP_PIXELS", 0)
+    monkeypatch.setattr(mlx_net, "STRIP_ROW_PIXELS", 0)  # 32-row strips of the 112-row half map
+    monkeypatch.setattr(mlx_net, "FUSION_VALUES", 0)  # 8-row strips of every fusion's input map
+    got = to_torch(mnet(to_mx(x.permute(0, 2, 3, 1).contiguous()))).permute(0, 3, 1, 2)
+    torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-3)
+    half = to_torch(mlx_net.network(net, "float16")(to_mx(x.permute(0, 2, 3, 1).contiguous()))).permute(0, 3, 1, 2)
+    torch.testing.assert_close(half, want, atol=3e-2, rtol=0)
+
+    io = SimpleNamespace(input="mean_std", mean=[0.5] * 3, std=[0.5] * 3)
+    image, trimap = torch.rand(1, 3, 201, 270), torch.rand(1, 1, 201, 270)
+    with torch.no_grad():
+        want = net(vm.pixel_values(image, trimap, io))[:, 0, :201, :270]
+    hand = object.__new__(_mlx_runner(vm))
+    hand.ctx, hand.mlx = SimpleNamespace(io=io), mnet
+    torch.testing.assert_close(
+        torch.as_tensor(hand(image.numpy(), trimap.numpy())["alpha"]), want, atol=1e-4, rtol=1e-3
+    )
+
+
+def test_mlx_ben2_matches_torch(monkeypatch):
+    """The hand-written BEN2 (`ben2/mlx_net.py`) against `BEN_Base` (the logits), float32, a shallow Swin-B (two
+    layers per stage) at 512 x 512, the smallest side the pools allow: the quarter and half-size views, the multi-field
+    cross attention, the refiners, the folded shallow convs, the phase convs of the nearest 2x upsamplings, the output
+    in row strips; float16 loosely; then the runner's pre- and post-processing (sigmoid, bilinear back, min-max)."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.matting.models.ben2 import mlx_net  # noqa: PLC0415
+    from fastforks.matting.models.ben2 import model as ben  # noqa: PLC0415
+    from fastforks.matting.models.ben2.net.ben2 import BEN_Base  # noqa: PLC0415
+    from fastforks.shared.swin_v1.net.swin_v1 import SwinTransformer  # noqa: PLC0415
+
+    s = 512
+    monkeypatch.setattr(mlx_net, "STRIP_BYTES", 40 * 4 * (s // 2) * 128 * 4)  # 40 source rows: seven strips
+    net = BEN_Base()
+    net.backbone = SwinTransformer(embed_dim=128, depths=[2, 2, 2, 2], num_heads=[4, 8, 16, 32], window_size=12)
+    net = _randomise(net.eval())
+    x = torch.randn(1, 3, s, s)
+    with torch.no_grad():
+        want = net(x)
+    scale = want.abs().max().item()
+    mnet = mlx_net.network(net, "float32")
+    got = to_torch(mnet(to_mx(x.permute(0, 2, 3, 1).contiguous()))).permute(0, 3, 1, 2)
+    torch.testing.assert_close(got, want, atol=1e-4 * max(scale, 1), rtol=1e-3)
+    half = to_torch(mlx_net.network(net, "float16")(to_mx(x.permute(0, 2, 3, 1).contiguous()))).permute(0, 3, 1, 2)
+    torch.testing.assert_close(half, want, atol=3e-2 * max(scale, 1), rtol=0)
+
+    runner = SimpleNamespace(
+        net=net,
+        dtype=torch.float32,
+        ctx=SimpleNamespace(params=SimpleNamespace(size=s), io=SimpleNamespace(input="imagenet")),
+    )
+    runner._net = net
+    image = torch.rand(1, 3, 301, 257)
+    with torch.no_grad():
+        want = ben._Matting.__call__(runner, image, None)["alpha"]
+    hand = object.__new__(_mlx_runner(ben))
+    hand.ctx, hand.mlx = runner.ctx, mnet
+    torch.testing.assert_close(torch.as_tensor(hand(image.numpy(), None)["alpha"]), want, atol=1e-3, rtol=1e-3)
+
+
+def test_mlx_bisenet_matches_torch():
+    """The hand-written BiSeNet head (`bisenet/mlx_net.py`) against `model._main_head` of the BN-folded network,
+    float32 at an odd size (the nearest gathers, the max pool's edge), float16 loosely, kernels mode; then the
+    runner's scores."""
+    if not pytest.importorskip("mlx.core").metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.segmentation.models.bisenet import mlx_net  # noqa: PLC0415
+    from fastforks.segmentation.models.bisenet import model as bs  # noqa: PLC0415
+    from fastforks.segmentation.models.bisenet.net import BiSeNet  # noqa: PLC0415
+
+    net = _randomise(BiSeNet(num_class=19))
+    with torch.no_grad():
+        for m in net.modules():
+            if isinstance(m, torch.nn.BatchNorm2d):
+                m.running_mean.normal_(0, 0.1)
+                m.running_var.uniform_(0.5, 1.5)
+        bs._fold(net)
+        for x in (torch.randn(1, 3, 200, 168), torch.randn(1, 3, 256, 256)):
+            want = bs._main_head(net, x)
+            scale = want.abs().max().item()
+            xm = to_mx(x.permute(0, 2, 3, 1).contiguous())
+            for dtype, kernels, tol in (("float32", False, 1e-4), ("float32", True, 1e-3), ("float16", False, 3e-2)):
+                got = to_torch(mlx_net.network(net, dtype, kernels=kernels)(xm)).permute(0, 3, 1, 2)
+                torch.testing.assert_close(got, want, atol=tol * max(scale, 1), rtol=0 if tol > 1e-3 else 1e-3)
+
+        ctx = SimpleNamespace(params=SimpleNamespace(resize=("fixed", 256, 256)), io=SimpleNamespace(input="imagenet"))
+        torch_runner = object.__new__(bs.Portable)
+        torch_runner.ctx, torch_runner.net, torch_runner.fmt = ctx, net, torch.contiguous_format
+        hand = object.__new__(_mlx_runner(bs))
+        hand.ctx, hand.mlx = ctx, mlx_net.network(net, "float32")
+        image = torch.rand(1, 3, 301, 257)
+        want = torch_runner(image)["logits"]
+        torch.testing.assert_close(torch.as_tensor(hand(image.numpy())["logits"]), want, atol=1e-3, rtol=1e-3)
+        top2 = want.topk(2, dim=1).values
+        clear = top2[:, 0] - top2[:, 1] > 1e-3  # pixels without a near-tie
+        assert torch.equal(torch.as_tensor(hand.labels(image.numpy()))[clear], want.argmax(1)[clear])
+
+
+def test_stereo_host_views_become_tensors():
+    from fastforks._core import arrays  # noqa: PLC0415
+    from fastforks.stereo.calibrated import StereoResult, host_views_to_torch, make_view  # noqa: PLC0415
+
+    maps = {"disparity": np.ones((2, 3), np.float32), "confidence": None}
+    result = StereoResult(
+        "test@1",
+        core_model.Backend("portable", "mlx", "float16"),
+        _by_view={"left": make_view("left", maps, None, device=arrays.HOST)},
+    )
+    out = host_views_to_torch(result)
+    assert isinstance(out.disparity, torch.Tensor)
+    assert out.disparity.shape == (2, 3)
+    assert isinstance(result.disparity, np.ndarray)

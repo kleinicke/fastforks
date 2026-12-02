@@ -514,3 +514,39 @@ name = "YouTube-VIS 2021 (video instance segmentation)"
 licence = "not stated"  # the official page (read 2026-11-15) states no licence or terms
 commercial = "unclear"
 url = "https://youtube-vos.org/dataset/vis/"
+
+[doc3d]
+name = "Doc3D (synthetic rendered documents with 3-D shape, Stony Brook)"
+licence = "MIT"  # the repository's licence (read 2026-11-27); the README states no separate data terms, its textures come from several sources
+commercial = "unclear"
+url = "https://github.com/cvlab-stonybrook/doc3D-dataset/blob/33b56c5f6b114071463102f5a1b6a680e5cd9f10/README.md"
+
+[uvdoc]
+name = "UVDoc dataset (pseudo-photorealistic deformed documents, ETH Zurich IGL)"
+licence = "MIT"  # the repository's licence (read 2026-11-27); the README states no separate data terms
+commercial = "unclear"
+url = "https://github.com/tanguymagne/UVDoc-Dataset/blob/8d172d42274bd4875785c7ccfbd2ba6d89ebe137/README.md"
+
+[glint360k]
+name = "Glint360K (InsightFace: 17.1 M face images of 360k identities)"
+licence = "LicenseRef-noncommercial"  # "The Glint360K dataset (and the models trained with this dataset) are available for non-commercial research purposes only." (read 2026-11-28)
+commercial = "no"
+url = "https://github.com/deepinsight/insightface/blob/c6c3af7bd2d0a0bf4b78c78437357f3521aa5d52/recognition/partial_fc/README.md"
+
+[finepdfs-figures]
+name = "Figures of the FinePDFs documents (Hugging Face HuggingFaceFW/finepdfs), labelled by docling-project; the base network was ImageNet-1k pretrained"
+licence = "ODC-By-1.0"  # HuggingFaceFW/finepdfs card; the figure labels themselves are not described further
+commercial = "yes"
+url = "https://huggingface.co/datasets/HuggingFaceFW/finepdfs/blob/220bac3acbf07789502c621d2d33952f51ac7f86/README.md"
+
+[cellpose-sam-train]
+name = "Cellpose-SAM training set: Cellpose (cyto2, nuclei), TissueNet, LIVECell, Omnipose, DeepBacs, YeaZ and the NeurIPS 2022 cell-segmentation challenge (Ma et al. 2024); the encoder was initialised from SAM (SA-1B)"
+licence = "LicenseRef-noncommercial"  # mixed: LIVECell CC-BY-NC-4.0, TissueNet non-commercial, the Cellpose dataset non-commercial (cellpose.org); dataset list from repos/cellpose paper/neurips/figures.py (read 2026-11-28)
+commercial = "no"
+url = "https://www.biorxiv.org/content/10.1101/2025.04.28.651001"
+
+[objaverse]
+name = "Objaverse (Deitke et al. 2023): ~800K 3D objects from Sketchfab, rendered views"
+licence = "ODC-By-1.0"  # the collection; each object keeps its own Creative Commons licence (mostly CC-BY, some NC)
+commercial = "unclear"
+url = "https://objaverse.allenai.org"

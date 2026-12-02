@@ -23,15 +23,13 @@ import os
 import re
 import sys
 import threading
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeVar, cast, get_args
 
-import torch
-
-from fastforks._core import mps, registry, warmup
+from fastforks._core import arrays, linux_graph_defaults, mps, registry, warmup
 from fastforks._core.arguments import bind_error, warn_renamed
 from fastforks._core.cards import Dtype, planned_reason, require_available
 from fastforks._core.checkpoint import mismatch_details, torch_mismatch
@@ -51,20 +49,25 @@ from fastforks._core.errors import (
 from fastforks._core.files import stamped
 from fastforks._core.image import late_ranges
 from fastforks._core.kernels import begin_call, checked, cuda_device
+from fastforks._core.lazy import after_import, lazy
 from fastforks._core.outputs import NumpyOutputs
 from fastforks._core.runner import Context, Runner
 from fastforks._core.sizes import SizeRange, size_range
 from fastforks._core.tasks import spec
 from fastforks.shared import sdpa
 from fastforks.shared.arena import compact_runner
-from fastforks.shared.cuda_graphs import graph_request
+from fastforks.shared.cuda_graphs import graph_replay_allowed, graph_request
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Sequence
     from typing import Self
 
+    import torch
+
     from fastforks._core.cards import Commercial, Mode, ModelCard, Tier, Variant
     from fastforks._core.export import SizeBounds
+else:
+    torch = lazy("torch")
 
 _KERNELS_DEVICE: list[
     torch.device
@@ -145,7 +148,8 @@ class Backend:
     weights: tuple[str, ...] = field(default=(), compare=False, repr=False)
 
 
-torch.serialization.add_safe_globals([ReadOnlyDict, Backend])  # results `torch.save`d by users load with weights_only
+# results `torch.save`d by users load with weights_only (registered when torch is imported: MLX runs need no torch)
+after_import("torch", lambda: sys.modules["torch"].serialization.add_safe_globals([ReadOnlyDict, Backend]))
 
 MLX = "mlx"  # `load(..., device="mlx")`: the Apple MLX backend (`fastforks._core.mlx`), not a `torch.device`
 
@@ -174,9 +178,6 @@ def _deterministic_cudnn() -> Generator[None]:
         torch.backends.cudnn.deterministic = old
 
 
-_TORCH_DIR = str(Path(torch.__file__).parent) + os.sep  # frames of torch itself (`_drop_trace_frames`)
-
-
 def _drop_trace_frames(error: BaseException) -> None:
     """Free the torch frames of a failed compiled call now, keeping torch's dispatch key set as it is.
 
@@ -185,6 +186,7 @@ def _drop_trace_frames(error: BaseException) -> None:
     "PythonDispatcherTLS was not set" (torch 2.14). Clearing torch's frames under a key-set guard runs them here
     instead; the traceback keeps its lines, and user frames keep their locals.
     """
+    torch_dir = str(Path(torch.__file__).parent) + os.sep  # frames of torch itself
     seen: set[int] = set()
     todo: list[BaseException | None] = [error]
     with torch._C._PreserveDispatchKeyGuard():  # noqa: SLF001
@@ -195,7 +197,7 @@ def _drop_trace_frames(error: BaseException) -> None:
             seen.add(id(e))
             tb = e.__traceback__
             while tb is not None:
-                if tb.tb_frame.f_code.co_filename.startswith(_TORCH_DIR):
+                if tb.tb_frame.f_code.co_filename.startswith(torch_dir):
                     with contextlib.suppress(RuntimeError):  # a frame still running
                         tb.tb_frame.clear()
                 tb = tb.tb_next
@@ -216,11 +218,13 @@ def _typo_checked(fn: Callable[..., Any]) -> Callable[..., Any]:
     """`fn` (a model's `__call__`) with a keyword typo reported as `ArgumentError`; nothing runs on the success path.
 
     The call runs inside `late_ranges`: the value-range check of float CUDA images does not stop the host before the
-    network is queued.
+    network is queued. `outputs=` (`"torch"` / `"numpy"`, default `fastforks.set_outputs`) picks the container of the
+    result (`fastforks._core.arrays`).
     """
 
     @functools.wraps(fn)
-    def call(self: Model, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - the signature of `fn`
+    def call(self: Model, *args: Any, outputs: arrays.Outputs | None = None, **kwargs: Any) -> Any:  # noqa: ANN401
+        kind = arrays.resolve_outputs(outputs)
         try:
             with late_ranges():
                 out = fn(self, *args, **kwargs)
@@ -236,7 +240,7 @@ def _typo_checked(fn: Callable[..., Any]) -> Callable[..., Any]:
                 raise
             _fall_back_to_mps(self, e)
             out = fn(self, *args, **kwargs)
-        return self._move_result(out)
+        return self._finish(out, kind)
 
     return call
 
@@ -293,7 +297,7 @@ def _fall_back_to_mps(model: Model, error: Exception) -> None:
 
 def _results_to(out: object, device: torch.device) -> object:
     """A result, tensor, or list / tuple / dict of them moved to `device`; anything else unchanged."""
-    if isinstance(out, NumpyOutputs | torch.Tensor):
+    if isinstance(out, NumpyOutputs) or arrays.is_tensor(out):
         return out.to(device)
     if isinstance(out, dict):
         return {k: _results_to(v, device) for k, v in out.items()}
@@ -464,7 +468,9 @@ def _listwise(fn: Callable[..., Any], images: int, per_input: tuple[str, ...]) -
                 split[k] = v
         rest = {k: v for k, v in bound.items() if k != "self" and k not in names and k not in split}
         seqs = cast("list[Sequence[Any]]", lists)
-        return [fn(self, *(x[i] for x in seqs), **rest, **{k: v[i] for k, v in split.items()}) for i in range(n)]
+        scope = self._without_graph_admission() if isinstance(self, Model) else contextlib.nullcontext()
+        with scope:
+            return [fn(self, *(x[i] for x in seqs), **rest, **{k: v[i] for k, v in split.items()}) for i in range(n)]
 
     return call
 
@@ -510,7 +516,8 @@ class Model:
         self.variant = runner.ctx.variant
         self.backend = backend
         self.options: Mapping[str, Any] = ReadOnlyDict(options)
-        self.device = runner.ctx.device
+        self._arrays = runner.arrays == "numpy" and runner.ctx.device is arrays.HOST  # computes on NumPy arrays
+        self.device = "cpu" if self._arrays else runner.ctx.device
         self.weights = runner.ctx.user_weights
         self._runner = runner
         self._lock = threading.Lock()
@@ -522,14 +529,45 @@ class Model:
             _kernels_entry_points(runner)
 
     @property
+    def device(self) -> torch.device:
+        """The device results come back on (see the class docstring); a `torch.device` once torch is imported.
+
+        Without torch (an MLX run, `fastforks._core.arrays`) a `Device` of the same name, equal to the torch one.
+        """
+        return arrays.device(self._device_name)
+
+    @device.setter
+    def device(self, device: torch.device | str) -> None:
+        self._device_name = str(device)
+
+    @property
     def _device(self) -> torch.device:
-        """Where the runner takes its inputs: `device`, or the CPU when an MLX port stands in for Apple MPS."""
+        """Where the runner takes its inputs: `device`, the CPU when an MLX port stands in for Apple MPS, or `HOST`.
+
+        `HOST` (`fastforks._core.arrays`): the runner takes NumPy arrays (`Runner.arrays`).
+        """
+        if self.__dict__.get("_arrays"):
+            return cast("torch.device", arrays.HOST)
         return self.device if getattr(self, "_result_device", None) is None else torch.device("cpu")
 
     def _move_result(self, result: _Result) -> _Result:
         """Move a result from an MLX runner to the MPS device requested at load time."""
         device = getattr(self, "_result_device", None)
-        return result if device is None else cast("_Result", _results_to(result, device))
+        return result if device is None else cast("_Result", _results_to(result, torch.device(str(device))))
+
+    def _finish(self, result: _Result, kind: arrays.Outputs) -> _Result:
+        """A call's result in the container `kind`: NumPy arrays, or torch tensors on `device`."""
+        if kind == "numpy":
+            return cast("_Result", arrays.convert(result, "numpy"))
+        if self.__dict__.get("_arrays"):  # an array runner's result as tensors, on MPS where it stands in for it
+            device = getattr(self, "_result_device", None)
+            out = arrays.convert(result, "torch", device)
+            if self.card.task == "stereo":  # its views hold NumPy maps after a plain call: tensors like every task
+                from fastforks.stereo.calibrated import host_views_to_torch  # noqa: PLC0415 - stereo only
+
+                out = host_views_to_torch(out, None if device is None else torch.device(str(device)))
+            return cast("_Result", out)
+        return self._move_result(result)
 
     def __repr__(self) -> str:
         """Model ref, backend and the user's weight files, if any."""
@@ -657,7 +695,7 @@ class Model:
 
         for height, width in sizes:
             args, kwargs = bench_inputs(self, BenchSize(int(height), int(width), views))
-            with torch.inference_mode():
+            with torch.inference_mode(), self._without_graph_admission():
                 self(*args, **kwargs)
         return self
 
@@ -674,7 +712,9 @@ class Model:
         """Free the CUDA graphs a kernels runner keeps for small input shapes (RT-MonSter++, DINOv3); else a no-op."""
         release = getattr(self._runner, "release_graphs", None)
         if release is not None:
-            release()
+            # Some runners use graph-owned tensors downstream of the replay, until the inference call ends.
+            with _GPU_CALLS if self._device.type == "cuda" else contextlib.nullcontext(), self._lock:
+                release()
 
     def example_inputs(
         self, height: int | None = None, width: int | None = None, *, batch: int = 1
@@ -783,14 +823,24 @@ class Model:
 
         return export_tensorrt(self, path, height, width, batch=batch, size_range=size_range)
 
+    def _without_graph_admission(self) -> contextlib.AbstractContextManager[None]:
+        """Keep unmeasured compound routes eager on Linux CUDA models."""
+        if sys.platform == "linux" and (device := getattr(self, "_device", None)) is not None and device.type == "cuda":
+            return graph_request(allow_replay=False)
+        return contextlib.nullcontext()
+
     @contextlib.contextmanager
-    def _session(self) -> Generator[None]:
+    def _session(self, *, graph_input: object = None) -> Generator[None]:
         """Locks, CUDA device guard, SDPA policy, inference mode, no inherited autocast, deterministic cuDNN if asked.
 
         `Runner.deterministic_cudnn` asks for deterministic cuDNN.
         """
         if _FORKED:
             self._warn_if_forked()
+        if self.__dict__.get("_arrays"):  # NumPy in and out: no torch state to set
+            with _GPU_CALLS, self._lock:  # MLX: one Metal stream per process
+                yield
+            return
         cuda = self._device.type == "cuda"
         on_device = torch.cuda.device(self._device) if cuda else contextlib.nullcontext()
         if cuda:
@@ -805,7 +855,9 @@ class Model:
             sdpa.policy(self._device, self._runner.sdpa_auto),  # SDPA backends without flash (`fastforks.shared.sdpa`)
             torch.inference_mode(),
             _no_autocast(self._device),
-            graph_request() if cuda else contextlib.nullcontext(),
+            graph_request(allow_replay=linux_graph_defaults.allows(self, graph_input))
+            if cuda
+            else contextlib.nullcontext(),
         ):
             begin_call()
             yield
@@ -845,19 +897,29 @@ class Model:
             raise InputError(msg)
 
     def _batched(
-        self, fn: Callable[..., dict[str, torch.Tensor]], *inputs: torch.Tensor | None
+        self, fn: Callable[..., dict[str, torch.Tensor]], *inputs: torch.Tensor | None, graph_input: object = None
     ) -> dict[str, torch.Tensor]:
-        """`fn` on chunks of `runner.batch` (or `batch_pixels`) inputs (dim 0; `None` stays `None`), concatenated."""
+        """`fn` on chunks of `runner.batch` (or `batch_pixels`; `graph_batch` while graphs replay) inputs, concatenated.
+
+        Chunks along dim 0; `None` stays `None`.
+        """
         first = next(x for x in inputs if x is not None)
-        n, pixels = first.shape[0], self._runner.batch_pixels
-        step = self._runner.batch or (max(1, pixels // (first.shape[-2] * first.shape[-1])) if pixels else n)
-        with self._session():
+        r = self._runner
+        n, pixels = first.shape[0], r.batch_pixels
+        with self._session(graph_input=graph_input):
+            step = r.graph_batch if r.graph_batch is not None and graph_replay_allowed() else r.batch
+            step = step or (max(1, pixels // (first.shape[-2] * first.shape[-1])) if pixels else n)
             outs = [fn(*(None if x is None else x[i : i + step] for x in inputs)) for i in range(0, n, step)]
-        return {k: torch.cat([o[k] for o in outs]) if len(outs) > 1 else outs[0][k] for k in outs[0]}
+        return {k: arrays.cat([o[k] for o in outs]) if len(outs) > 1 else outs[0][k] for k in outs[0]}
 
     def _check_outputs(
-        self, out: Mapping[str, torch.Tensor], shapes: Mapping[str, tuple[int, ...]], *, cast: bool = True
-    ) -> dict[str, torch.Tensor]:
+        self,
+        out: Mapping[str, Any],
+        shapes: Mapping[str, tuple[int, ...]],
+        *,
+        cast: bool = True,
+        produced: Collection[str] = (),
+    ) -> dict[str, Any]:  # torch tensors, or NumPy arrays from an array runner
         """Check the runner's maps against the card and the task spec; cast them to the result dtypes.
 
         Args:
@@ -865,6 +927,8 @@ class Model:
             shapes: Expected shape of every map in `out`.
             cast: Return the maps outside the spec's `bool_outputs` as float32 (no copy if they already are); `False`
                 returns them unchanged, for callers that reduce a large map first (segmentation logits).
+            produced: Card outputs the runner produced outside `out` (e.g. a multi-view `mesh`), counted for the name
+                and required checks.
 
         Returns:
             The maps, cast as asked.
@@ -875,10 +939,11 @@ class Model:
         """
         task = spec(self.card.task)
         outputs, required = self.variant.outputs, task.required
-        if not set(out) <= set(outputs) or not required & out.keys():
+        names = set(out) | set(produced)
+        if not names <= set(outputs) or not required & names:
             msg = (
-                f"{self.variant.ref}: runner returned {sorted(out)}; card outputs are {list(outputs)}, at least one of"
-                f" {sorted(required)} is required"
+                f"{self.variant.ref}: runner returned {sorted(names)}; card outputs are {list(outputs)}, at least one"
+                f" of {sorted(required)} is required"
             )
             raise CardError(msg)
         for k, v in out.items():
@@ -886,13 +951,13 @@ class Model:
             if tuple(v.shape) != want:
                 msg = f"{self.variant.ref}: output {k!r} has shape {tuple(v.shape)}, expected {want}"
                 raise CardError(msg)
-            if (k in task.bool_outputs) != (v.dtype == torch.bool):
+            if (k in task.bool_outputs) != arrays.is_bool(v):
                 want_dtype = "torch.bool" if k in task.bool_outputs else "numbers (torch.bool only for masks)"
                 msg = f"{self.variant.ref}: runner returned a {v.dtype} {k}; {k} maps must be {want_dtype}"
                 raise CardError(msg)
         if not cast:
             return dict(out)
-        return {k: v if k in task.bool_outputs else v.float() for k, v in out.items()}
+        return {k: v if k in task.bool_outputs else arrays.float32(v) for k, v in out.items()}
 
 
 M = TypeVar("M", bound=Model)
@@ -962,7 +1027,15 @@ def apple_mlx_passed(ref: str, mode: Mode) -> tuple[Dtype, ...]:
     return tuple(_apple_mlx().get(ref, {}).get("passed", {}).get(mode, ()))
 
 
-def _mlx_for_mps(card: ModelCard, variant: Variant, mode: ModeArg, dtype: Dtype | None) -> tuple[Mode, Dtype] | None:
+def _mlx_float16_default(entry: Mapping[str, Any]) -> tuple[Mode, Dtype] | None:
+    """The validated MLX float16 port of a model without a measured `auto` route (MLX float16 is the Apple default)."""
+    best = entry.get("mlx_default")
+    return (best[0], best[1]) if best and best[1] == "float16" else None
+
+
+def _mlx_for_mps(
+    card: ModelCard, variant: Variant, mode: ModeArg, dtype: Dtype | None, *, cpu_default: bool = False
+) -> tuple[Mode, Dtype] | None:
     """The MLX port's `(mode, dtype)` that `mode="auto"` takes for a load on Apple MPS, or None to stay on PyTorch MPS.
 
     Only `auto` crosses engines, by the measured routes of apple_mlx.json: an explicit `portable` or `kernels` on
@@ -977,10 +1050,14 @@ def _mlx_for_mps(card: ModelCard, variant: Variant, mode: ModeArg, dtype: Dtype 
         return None
     entry = _apple_mlx().get(variant.ref, {})
     if dtype is None:
-        best = entry.get("auto")
+        best = entry.get("auto") or _mlx_float16_default(entry)
+        if best is None and cpu_default and "float32" in card.portable_mlx_dtypes:
+            return "portable", "float32"  # no MPS validation: the CPU is the alternative, MLX float32 is far faster
         return (best[0], best[1]) if best else None
     mlx_mode = entry.get("dtypes", {}).get(dtype)
-    metal_dtype = card.kernels_dtype_on(torch.device("mps")) if card.mps_kernel_libs else None
+    if mlx_mode is None and dtype == "float16":
+        mlx_mode = entry.get("mlx", {}).get("float16")  # MLX float16 is the default on Apple silicon
+    metal_dtype = card.kernels_dtype_on(arrays.device("mps")) if card.mps_kernel_libs else None
     if mlx_mode is None and dtype not in card.portable_mps_dtypes and dtype != metal_dtype:
         # When MPS has no implementation at the requested precision, a passing MLX run stands on its own.
         mlx_mode = entry.get("mlx", {}).get(dtype)
@@ -989,7 +1066,9 @@ def _mlx_for_mps(card: ModelCard, variant: Variant, mode: ModeArg, dtype: Dtype 
 
 def dtype_name(dtype: str | torch.dtype | None) -> str | None:
     """`"float16"` for `torch.float16` (any `torch.dtype` -> its name); anything else unchanged (validated later)."""
-    return str(dtype).removeprefix("torch.") if isinstance(dtype, torch.dtype) else dtype
+    if dtype is None or isinstance(dtype, str) or "torch" not in sys.modules:  # no torch: not a torch dtype
+        return cast("str | None", dtype)
+    return str(dtype).removeprefix("torch.") if isinstance(dtype, torch.dtype) else cast("str", dtype)
 
 
 def _check_args(mode: str, dtype: str | torch.dtype | None) -> tuple[bool, Dtype | None]:
@@ -1016,6 +1095,10 @@ def _no_auto_kernels(  # noqa: PLR0911 - one return per reason
         return f"kernels not available yet ({reason})"
     if fp32 and kernels_dtype != "float32":
         return "dtype='float32'"
+    if dev.type not in {"cuda", "mps"}:
+        return (
+            "kernels need a GPU"  # the CUDA libraries are not loadable on the CPU (a family without MPS: Mac default)
+        )
     if dev.type == "mps" and not card.mps_kernel_libs:
         return "no Metal kernels for Apple MPS"
     if dev.type == "mps":
@@ -1085,7 +1168,7 @@ def load_variant(  # noqa: C901, PLR0912, PLR0913, PLR0915 - the arguments of `l
     require_available(variant, "load")
     fp32, want = _check_args(mode, dtype)  # every argument is checked before `weights` logs its warning
     on_mlx = isinstance(device, str) and device.strip().lower() == MLX  # "MLX" too
-    dev = torch.device("cpu") if on_mlx else resolve_device(device, card)
+    dev = arrays.device("cpu") if on_mlx else resolve_device(device, card)
     opts = check_options(card, {} if options is None else options, variant.ref)
     files = None if weights is None else user_weights(variant, weights, log)
     if state is not None and files is None:
@@ -1094,12 +1177,27 @@ def load_variant(  # noqa: C901, PLR0912, PLR0913, PLR0915 - the arguments of `l
     asked = "float32" if fp32 else want
     if on_mlx:
         return _load_mlx(cls, card, variant, mode=mode, dtype=asked, options=opts, weights=files, state=state, log=log)
+    # A family without a validated MPS dtype defaults to the CPU on a Mac; its MLX port is still the Apple default.
+    cpu_default = (
+        device is None and dev.type == "cpu" and mode == "auto" and _apple_silicon() and bool(card.portable_mlx_dtypes)
+    )
+    mlx_dev = arrays.device("mps") if cpu_default else dev
     if (
-        dev.type == "mps"
+        mlx_dev.type == "mps"
         and via_mlx
         and (
             m := _mps_via_mlx(
-                cls, card, variant, mode=mode, dtype=asked, dev=dev, opts=opts, files=files, state=state, log=log
+                cls,
+                card,
+                variant,
+                mode=mode,
+                dtype=asked,
+                dev=dev,
+                opts=opts,
+                files=files,
+                state=state,
+                log=log,
+                cpu_default=cpu_default,
             )
         )
         is not None
@@ -1113,13 +1211,14 @@ def load_variant(  # noqa: C901, PLR0912, PLR0913, PLR0915 - the arguments of `l
                 variant,
                 cls,
                 mode=mode,
-                device=dev,
+                device=None if cpu_default else dev,
                 dtype=dtype,
                 options=options,
                 weights=weights,
                 via_mlx=False,
             )
         return m
+    dev = _torch_device(dev)  # a PyTorch load from here on
     if fp32 and mode == "kernels" and card.kernels_dtype_on(dev) != "float32":
         msg = "kernels runs reduced-precision kernels here; use mode='portable' with dtype='float32'"
         raise OptionsError(msg)
@@ -1176,12 +1275,13 @@ def _mps_via_mlx(  # noqa: PLR0913 - the resolved arguments of `load_model`
     files: tuple[Path, ...] | None,
     state: Mapping[str, torch.Tensor] | None,
     log: logging.Logger,
+    cpu_default: bool = False,
 ) -> M | None:
     """The MLX port `mode="auto"` takes for `device="mps"` (`_mlx_for_mps`), results on `dev`; None: PyTorch.
 
     `backend` stays what the port runs: device `"mlx"`, its own mode (`portable`, or `kernels` with their names).
     """
-    if (route := _mlx_for_mps(card, variant, mode, dtype)) is None:
+    if (route := _mlx_for_mps(card, variant, mode, dtype, cpu_default=cpu_default)) is None:
         if mode == "auto" and card.portable_mlx_dtypes and os.environ.get("FASTFORKS_MLX", "1") != "0":
             log.info('%s: an MLX port exists; load(..., device="mlx") runs it (slower first call)', variant.ref)
         return None
@@ -1192,9 +1292,32 @@ def _mps_via_mlx(  # noqa: PLR0913 - the resolved arguments of `load_model`
     except (MissingDependencyError, KernelUnavailableError) as e:
         log.warning("%s: the MLX port is unavailable (%s); using PyTorch MPS", variant.ref, e)
         return None
-    log.info("%s: using the MLX port (%s, %s) for Apple MPS", variant.ref, *route)
+    log.info(
+        "%s: Apple silicon default: the MLX port in %s (%s, torch-free where the port allows); "
+        'device="mps" with FASTFORKS_MLX=0 or an explicit mode="portable"/"kernels" runs PyTorch MPS instead',
+        variant.ref,
+        route[1],
+        route[0],
+    )
     m._result_device = m.device = dev  # noqa: SLF001 - set by the loader, like the backend; inputs stay on the CPU
     return m
+
+
+def _surveyed_mlx(card: ModelCard, ref: str) -> tuple[Mode, Dtype] | None:
+    """The fastest passing MLX run of the Mac survey (`mlx_default` of apple_mlx.json), if the card still offers it."""
+    best = _apple_mlx().get(ref, {}).get("mlx_default")
+    if best and (best[0] == "portable" or card.mlx_kernel_libs) and best[1] in card.mlx_dtypes(best[0]):
+        return best[0], best[1]
+    return None
+
+
+def mlx_default(card: ModelCard, ref: str) -> tuple[Mode, Dtype]:
+    """What `load(ref, device="mlx")` runs without `mode` and `dtype` (for a card with an MLX port)."""
+    best = _surveyed_mlx(card, ref)
+    if best:
+        return best
+    mode: Mode = "kernels" if card.mlx_kernel_libs else "portable"
+    return mode, card.mlx_dtypes(mode)[0]
 
 
 def _load_mlx(  # noqa: PLR0913 - the resolved arguments of `load_model`
@@ -1241,13 +1364,9 @@ def _load_mlx(  # noqa: PLR0913 - the resolved arguments of `load_model`
             state=state,
         )
 
-    best = _apple_mlx().get(variant.ref, {}).get("mlx_default")
+    best = _surveyed_mlx(card, variant.ref)
     if (
-        dtype is None
-        and best
-        and mode in {"auto", best[0]}
-        and (best[0] == "portable" or card.mlx_kernel_libs)
-        and best[1] in card.mlx_dtypes(best[0])
+        dtype is None and best and mode in {"auto", best[0]}
     ):  # the fastest passing MLX run of the survey (goldens checked)
         log.info("%s: using %s %s on mlx (fastest measured)", variant.ref, best[0], best[1])
         return build(best[0], best[1])
@@ -1284,16 +1403,25 @@ def _build_mlx(  # noqa: PLR0913 - the resolved arguments of `_load_mlx`
     except KernelUnavailableError as e:
         raise KernelUnavailableError(e.library, e.reason, model=variant.ref) from e
     tags = tags if mode == "kernels" else ()
-    rcls = registry.import_model(card).RUNNERS[f"{mode}_mlx"]
-    device = torch.device("cpu")
+    rcls = registry.import_mlx(card).RUNNERS[f"{mode}_mlx"]
+    if runtime.graph_switch():  # diagnostics: the exported-graph runner the hand-written network replaced
+        rcls = getattr(registry.import_model(card), "GRAPH_RUNNERS", {}).get(f"{mode}_mlx", rcls)
+    array_runner = getattr(rcls, "arrays", "torch") == "numpy"
+    device = cast("torch.device", arrays.HOST) if array_runner else torch.device("cpu")
     ctx = Context(
         card, variant, mode, device, dtype, make_params(rcls.Params, card, variant, options), tags, weights, state
     )
-    from fastforks.shared import mlx_plan_cache  # noqa: PLC0415 - MLX loads only
+    if array_runner:  # hand-written on NumPy arrays: no exported graphs, so no plan cache (and no torch)
+        with runtime.shared_streams():
+            runner = _construct(rcls, ctx)
+    else:
+        from fastforks.shared import mlx_plan_cache  # noqa: PLC0415 - MLX loads only
 
-    # the runner's MLX modules get on-disk plan cache keys of this load (FASTFORKS_MLX_PLAN_CACHE; off by default)
-    with mlx_plan_cache.scope(repr((variant.ref, mode, dtype, ctx.params, weights))):
-        runner = _construct(rcls, ctx)
+        # the runner's MLX modules get on-disk plan cache keys of this load (FASTFORKS_MLX_PLAN_CACHE; off by default)
+        with mlx_plan_cache.scope(repr((variant.ref, mode, dtype, ctx.params, weights))), runtime.shared_streams():
+            runner = _construct(rcls, ctx)
+    if dtype != "float32" and os.environ.get(runtime.AUDIT_ENV) == "1":
+        runtime.dtype_audit(runner, f"{variant.ref} {mode} {dtype}")
     backend = Backend(
         mode,
         MLX,
@@ -1360,7 +1488,13 @@ def resolve_device(device: str | torch.device | None, card: ModelCard | None = N
 
     The default is CUDA if available, else Apple MPS for a family validated on it (`card.portable_mps_dtypes`),
     else the CPU.
+
+    On Apple silicon without torch imported, the default and `"mps"` / `"cpu"` resolve without importing it (no CUDA
+    there; MPS availability is checked when a PyTorch load needs it, `_torch_device`): the MLX route decides first.
     """
+    if "torch" not in sys.modules and _apple_silicon() and (device is None or device in {"mps", "cpu"}):
+        on_mps = device == "mps" or (device is None and card is not None and bool(card.portable_mps_dtypes))
+        return cast("torch.device", arrays.Device("mps" if on_mps else "cpu"))
     if device is None:
         if torch.cuda.is_available():
             return cuda_device(torch.device("cuda"))
@@ -1387,6 +1521,22 @@ def resolve_device(device: str | torch.device | None, card: ModelCard | None = N
         msg = f"device {device!r}: MPS is not available in this torch build / on this machine"
         raise OptionsError(msg)
     return cuda_device(dev)
+
+
+@functools.cache
+def _apple_silicon() -> bool:
+    """MacOS on Apple silicon: no CUDA, MPS with every supported torch build."""
+    import platform  # noqa: PLC0415 - only here
+
+    return sys.platform == "darwin" and platform.machine() == "arm64"
+
+
+def _torch_device(dev: torch.device) -> torch.device:
+    """`dev` as a `torch.device` (imports torch): a `Device` that `resolve_device` gave without torch, checked."""
+    if isinstance(dev, arrays.Device):
+        importlib.import_module("torch")
+        return resolve_device(str(dev))
+    return dev
 
 
 def claim_kernels_device(device: torch.device) -> None:
@@ -1616,7 +1766,7 @@ def _build(  # noqa: PLR0913 - the resolved arguments of `load_model`
         mode,
         str(device),
         dtype,
-        tags,
+        (*tags, *runner.extra_kernel_tags),
         _checkpoint_id(weights),
         library=_library_version(),
         weights=() if weights else tuple(f.sha256 for f in variant.weights),
@@ -1629,6 +1779,8 @@ def _build(  # noqa: PLR0913 - the resolved arguments of `load_model`
 def _construct(rcls: type[Runner], ctx: Context) -> Runner:
     """`rcls(ctx)`; an error that says the user's `weights=` files do not fit becomes a `CheckpointMismatchError`."""
     try:
+        if getattr(rcls, "arrays", "torch") == "numpy":  # builds no torch modules (and must not import torch)
+            return rcls(ctx)
         # the checkpoint overwrites the initial values: skip the random fill; the build runs at the requested dtype
         # whatever the caller's `torch.set_default_dtype`
         with deferred_init(), float32_default():

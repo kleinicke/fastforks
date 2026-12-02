@@ -15,6 +15,7 @@ runs another. Same class names: a workflow saved with one pack loads in the othe
 
 from __future__ import annotations
 
+import collections.abc
 import contextlib
 import contextvars
 import difflib
@@ -94,6 +95,7 @@ _BACKEND_TIP = (
     " input size compiles once, so its first call is slow (kept on disk for the next start). Models without an MLX"
     " port, and other machines, fail with a message."
 )
+_PREVIEW_TIP = "A 0-1 gray preview (near = white), not metric values."
 _DTYPE_TIP = (
     "auto: the dtype fastforks picks for the backend. portable: float32. kernels: the kernels' own (often float16)."
     " On a Mac, backend auto and mlx take the fastest validated one measured there, often float16; pick float32"
@@ -134,7 +136,8 @@ def model_input(node: type[_Node]) -> tuple[list[str], dict[str, Any]]:
 def _model_input(node: type[_Node]) -> tuple[tuple[str, ...], dict[str, Any]]:
     ids = node.ids()
     entries = labels(ids)
-    pick = next((e for e in entries if model_id(e) == node.DEFAULT), entries[0] if entries else "")
+    default = node.COMMERCIAL_DEFAULT if node.COMMERCIAL_ONLY and node.COMMERCIAL_DEFAULT else node.DEFAULT
+    pick = next((e for e in entries if model_id(e) == default), entries[0] if entries else "")
     task = node.TASK or ""
     missing = not_installed(task)
     if node.COMMERCIAL_ONLY:
@@ -364,6 +367,13 @@ def _locked(fn: Callable[_P, _R]) -> Callable[_P, _R]:
     return locked
 
 
+def _release_graphs(model: fastforks.Model) -> None:
+    try:
+        model.release_graphs()
+    except RuntimeError as exc:
+        log.warning("fastforks: CUDA graph release failed during memory cleanup: %s", exc)
+
+
 @_locked
 def load(label: str, backend: str, dtype: str, options: dict[str, Any] | None = None) -> fastforks.Model:
     """The cached model, or load it on ComfyUI's device after asking ComfyUI to free room for it."""
@@ -378,7 +388,9 @@ def load(label: str, backend: str, dtype: str, options: dict[str, Any] | None = 
         _cache.move_to_end(key)
         return _cache[key]
     while len(_cache) >= _MAX_CACHED:
-        _cache.popitem(last=False)
+        _, evicted = _cache.popitem(last=False)
+        _release_graphs(evicted)
+        del evicted
         gc.collect()
         mm.soft_empty_cache()
         _empty_mlx_cache()
@@ -469,6 +481,8 @@ def unload_all() -> None:
     """Drop every cached model and return their memory to the device."""
     if _cache:
         log.info("fastforks: unloading %d cached model(s)", len(_cache))
+    for key in _cache:
+        _release_graphs(_cache[key])
     _cache.clear()
     gc.collect()
     _mm().soft_empty_cache()
@@ -548,7 +562,7 @@ def make_room(memory_required: float, device: torch.device | None) -> None:
     if not held or _device_free(device) >= memory_required:
         return
     for key in held:
-        _cache[key].release_graphs()
+        _release_graphs(_cache[key])
     gc.collect()
     mm.soft_empty_cache()
     if not short():  # with the graphs gone, PyTorch's cached blocks are free for anyone
@@ -588,6 +602,19 @@ def download_bars() -> Generator[None]:
 
     with files.download_progress(report):
         yield
+
+
+def progress_bar() -> Callable[[int, int], None]:
+    """A library `progress(done, total)` callback: ComfyUI's progress bar, and its cancel between the steps."""
+    import comfy.utils  # noqa: PLC0415 - ComfyUI only
+
+    bar = comfy.utils.ProgressBar(1)
+
+    def update(done: int, total: int) -> None:
+        _mm().throw_exception_if_processing_interrupted()
+        bar.update_absolute(done, total)
+
+    return update
 
 
 def each(n: int, fn: Callable[[int], Any]) -> list[Any]:
@@ -810,7 +837,9 @@ class _Node:
     DESCRIPTION = ""
     RETURN_TYPES: ClassVar[tuple[str, ...]] = ()
     TASK: ClassVar[str | None] = None  # the task of the listed models; None: the node takes no model (Warp)
+    NO_MODEL: ClassVar[str] = ""  # a node without a model: what it does instead, for the README
     DEFAULT: ClassVar[str] = ""  # the default model id ("" or not listed in the pack: the first listed)
+    COMMERCIAL_DEFAULT: ClassVar[str] = ""  # the default in fastforks-commercial when DEFAULT is non-commercial
     COMMERCIAL_ONLY: ClassVar[bool] = False  # a node of fastforks-commercial (`_commercial_class`)
     TAKES: ClassVar[frozenset[str]] = _IMAGE  # the model inputs `run` passes (contract names)
     PROMPTS: ClassVar[frozenset[str]] = frozenset()  # promptable segmentation: the prompt kinds `run` passes
@@ -830,6 +859,11 @@ class _Node:
     def lists(cls, mid: str) -> bool:  # noqa: ARG003 - overridden by the nodes that keep only some ids of the task
         """Whether the node lists the model `mid` of its task (licence aside)."""
         return True
+
+    @classmethod
+    def dropdowns(cls) -> dict[str, type[_Node]]:
+        """The node's model dropdowns by input name, each as the node whose ids it lists (the README lists each)."""
+        return {"model": cls} if cls.TASK else {}
 
     @classmethod
     def ids(cls, *, commercial_only: bool | None = None) -> list[str]:
@@ -898,6 +932,8 @@ class Depth(_Node):
 
     DESCRIPTION = "Depth map (inverse depth scaled to 0-1 per image, near = white)."
     RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("depth",)
+    OUTPUT_TOOLTIPS = (_PREVIEW_TIP,)
     TASK = "depth"
     DEFAULT = "depth-anything-v2-s"
 
@@ -917,7 +953,10 @@ class Depth(_Node):
         """Run the model on every image."""
         m = load(model, backend, dtype)
         maps = each_result(
-            image, m, batch_size, lambda r, k: convert.depth_image(at(r.depth, k), at(r.inverse_depth, k))
+            image,
+            m,
+            batch_size,
+            lambda r, k: convert.depth_image(at(r.depth, k), at(r.inverse_depth, k), kind=r.kind),
         )
         return (convert.to_image(maps, _out_device()),)
 
@@ -927,6 +966,8 @@ class VideoDepth(_Node):
 
     DESCRIPTION = "Depth maps of a frame batch run as one video (near = white; one scale for all frames, no flicker)."
     RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("depth",)
+    OUTPUT_TOOLTIPS = (_PREVIEW_TIP,)
     TASK = "depth"
     DEFAULT = "video-depth-anything-s"
 
@@ -947,7 +988,8 @@ class VideoDepth(_Node):
         video = frames[..., :3].permute(0, 3, 1, 2)  # on the host: the library moves one window at a time
         with node_errors():
             r = m.video(video)  # ty: ignore[unresolved-attribute]
-        maps = convert.depth_image(r.depth, r.inverse_depth)  # [3, T, H, W]: scaled by the clip's min and max
+        # [3, T, H, W]: scaled by the clip's min and max
+        maps = convert.depth_image(r.depth, r.inverse_depth, kind=r.kind)
         return (convert.to_image([maps[:, t] for t in range(maps.shape[1])], _out_device()),)
 
 
@@ -956,6 +998,7 @@ class Normals(_Node):
 
     DESCRIPTION = "Surface normals as colours (red = right, green = up, blue = towards the camera)."
     RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("normals",)
     TASK = "depth"
     DEFAULT = "stablenormal-turbo"
 
@@ -987,8 +1030,10 @@ class Edges(_Node):
         "Line / edge map (white lines on black), e.g. for lineart, soft-edge (HED / PiDiNet) or M-LSD ControlNets."
     )
     RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("edges",)
     TASK = "edges"
     DEFAULT = "lineart"
+    COMMERCIAL_DEFAULT = "hed"
 
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
@@ -1058,6 +1103,7 @@ class Segment(_Node):
 
     DESCRIPTION = "Mask from point / box prompts (SAM, SAM 2, ...) or a text prompt (SAM 3)."
     RETURN_TYPES = ("MASK",)
+    RETURN_NAMES = ("mask",)
     PROMPTS = frozenset({"points", "boxes", "text"})
     TASK = "promptable_segmentation"
     DEFAULT = "sam2.1-hiera-small"
@@ -1137,6 +1183,7 @@ class SegmentLike(_Node):
         " each image, no training. Reference mask i belongs to reference image i, at its size; nonzero = the concept."
     )
     RETURN_TYPES = ("MASK",)
+    RETURN_NAMES = ("mask",)
     PROMPTS = frozenset({"reference"})
     TASK = "promptable_segmentation"
     DEFAULT = "insid3-vitl16"
@@ -1254,7 +1301,7 @@ class Pose(_Node):
         " AP-10K models)."
     )
     RETURN_TYPES = ("IMAGE", "STRING")
-    RETURN_NAMES = ("pose_image", "keypoints")
+    RETURN_NAMES = ("preview", "keypoints")
     TASK = "pose"
     DEFAULT = "vitpose-plus-small"
 
@@ -1323,6 +1370,7 @@ class Interpolate(_Node):
 
     DESCRIPTION = "Frame interpolation: inserts multiplier - 1 frames between consecutive frames of the batch."
     RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("frames",)
     TAKES = frozenset({"image1", "image2"})
     TASK = "interpolation"
     DEFAULT = "rife-4.26"
@@ -1584,6 +1632,8 @@ class Stereo(_Node):
         " white, as Depth; the outer 1 % saturate, so a few outlier pixels do not darken the map)."
     )
     RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("image",)
+    OUTPUT_TOOLTIPS = (_PREVIEW_TIP,)
     TAKES = frozenset({"left", "right"})
     TASK = "stereo"
     DEFAULT = "raft-stereo-middlebury"
@@ -1591,10 +1641,45 @@ class Stereo(_Node):
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
         """ComfyUI inputs."""
-        return {"required": {"left": ("IMAGE",), "right": ("IMAGE",), **common(cls)}, "optional": BATCH}
+        return {
+            "required": {"left": ("IMAGE",), "right": ("IMAGE",), **common(cls)},
+            "optional": {
+                "batch_size": (
+                    BATCH["batch_size"][0],
+                    {
+                        **BATCH["batch_size"][1],
+                        "tooltip": f"{_BATCH_TIP} Ignored with a calibration (one pair a call).",
+                    },
+                ),
+                "calibration": (
+                    "STRING",
+                    {
+                        "default": "",
+                        "tooltip": "Calibration file of the rig (YAML / JSON / OpenCV / KITTI / Middlebury): the pair "
+                        "may then be unrectified and the output can be metric depth. Empty = rectified pair.",
+                    },
+                ),
+                "output": (
+                    ["disparity", "depth"],
+                    {
+                        "default": "disparity",
+                        "tooltip": "depth needs a calibration; both are shown as a 0-1 preview of the inverse depth.",
+                    },
+                ),
+            },
+        }
 
     def run(  # noqa: PLR0913 - the node's inputs
-        self, *, left: torch.Tensor, right: torch.Tensor, model: str, backend: str, dtype: str, batch_size: int = 1
+        self,
+        *,
+        left: torch.Tensor,
+        right: torch.Tensor,
+        model: str,
+        backend: str,
+        dtype: str,
+        batch_size: int = 1,
+        calibration: str = "",
+        output: str = "disparity",
     ) -> tuple[torch.Tensor]:
         """Match every left / right pair, `batch_size` pairs per model call."""
         if left.shape[0] != right.shape[0]:
@@ -1606,14 +1691,27 @@ class Stereo(_Node):
                 "a rectified pair has one size (resize or crop one with an Upscale Image / Image Crop node)"
             )
             raise ValueError(msg)
+        rig = None
+        if calibration.strip():
+            rig = str(convert.resolve_path(calibration, "calibration"))
+        elif output == "depth":
+            msg = "output depth needs a calibration file (the baseline and focal length give the scale)"
+            raise ValueError(msg)
         m = load(model, backend, dtype)
-        n, step = left.shape[0], max(1, batch_size)
+        n, step = left.shape[0], 1 if rig else max(1, batch_size)
         starts = range(0, n, step)
 
         def chunk(j: int) -> list[torch.Tensor]:
             a, b = starts[j], min(n, starts[j] + step)
             if step == 1:
-                r = m(convert.frame(left, a, m.device), convert.frame(right, a, m.device))
+                r = m(
+                    convert.frame(left, a, m.device), convert.frame(right, a, m.device), **({"rig": rig} if rig else {})
+                )
+                if output == "depth":  # metric depth, shown as inverse depth (near = white); NaN = unknown = far
+                    z = torch.as_tensor(r.depth()).float()
+                    return [
+                        convert.depth_image(None, torch.nan_to_num(1.0 / z, nan=0.0, posinf=0.0), clip=_STEREO_CLIP)
+                    ]
                 return [convert.depth_image(None, r.disparity, clip=_STEREO_CLIP)]  # disparity is an inverse depth
             r = m(convert.frames(left, a, b, m.device), convert.frames(right, a, b, m.device))
             return [convert.depth_image(None, d, clip=_STEREO_CLIP) for d in r.disparity]
@@ -1627,7 +1725,7 @@ class Flow(_Node):
 
     DESCRIPTION = "Flow from each frame to the next (B - 1 results): colour-wheel image and raw flow in pixels."
     RETURN_TYPES = ("IMAGE", "FASTFORKS_FLOW")
-    RETURN_NAMES = ("flow_image", "flow")
+    RETURN_NAMES = ("preview", "flow")
     TAKES = frozenset({"image1", "image2"})
     TASK = "flow"
     DEFAULT = "sea-raft-s"
@@ -1667,6 +1765,8 @@ class Warp(_Node):
 
     DESCRIPTION = "Warps image i by flow i: frames[1:] with the Flow output reproduce frames[:-1] (black outside)."
     RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("image",)
+    NO_MODEL = "it applies a flow field"
 
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
@@ -1682,25 +1782,25 @@ class Warp(_Node):
         return (convert.warp(image[:n], flow).to(_out_device()),)
 
 
-class _Frames:
+class _Frames(collections.abc.Sequence[torch.Tensor]):  # a list of frames to the pipelines
     """The frames of an IMAGE batch, each a `[3, H, W]` view when the model asks for it (it moves it to its device).
 
-    `m.video` reads them one at a time (in a prefetch thread): one frame on the GPU instead of the whole clip, and
+    `m.video` and the video pipelines read them one at a time: one frame on the GPU instead of the whole clip, and
     ComfyUI's progress bar and cancel between frames.
     """
 
-    def __init__(self, frames: torch.Tensor) -> None:
-        """`frames` `[T, H, W, C]` (ComfyUI IMAGE)."""
+    def __init__(self, frames: torch.Tensor, passes: int = 1) -> None:
+        """`frames` `[T, H, W, C]` (ComfyUI IMAGE); `passes`: how often the pipeline reads each frame (the bar)."""
         import comfy.utils  # noqa: PLC0415 - ComfyUI only
 
         self.frames = frames
-        self.bar = comfy.utils.ProgressBar(frames.shape[0])
+        self.bar = comfy.utils.ProgressBar(frames.shape[0] * passes)
 
     def __len__(self) -> int:
         """The frame count."""
         return self.frames.shape[0]
 
-    def __getitem__(self, t: int) -> torch.Tensor:
+    def __getitem__(self, t: int) -> torch.Tensor:  # ty: ignore[invalid-method-override] - frames by index only
         """Frame `t`; raises ComfyUI's interrupt once the user cancels."""
         _mm().throw_exception_if_processing_interrupted()
         x = self.frames[t, ..., :3].permute(2, 0, 1)
@@ -1750,6 +1850,7 @@ class VideoSegment(_Node):
 
     DESCRIPTION = "Mask of one object over a frame batch, prompted by points / box on the first frame."
     RETURN_TYPES = ("MASK",)
+    RETURN_NAMES = ("mask",)
     PROMPTS = frozenset({"points", "boxes"})
     TASK = "promptable_segmentation"
     DEFAULT = "sam2.1-hiera-small"
@@ -1808,7 +1909,7 @@ class PointTrack(_Node):
 
     DESCRIPTION = "Tracks of a point grid (or given points) of the first frame, drawn on the frames and as JSON."
     RETURN_TYPES = ("IMAGE", "STRING")
-    RETURN_NAMES = ("tracks_image", "tracks")
+    RETURN_NAMES = ("preview", "tracks")
     TAKES = frozenset({"video", "queries"})
     TASK = "tracking"
     DEFAULT = "tapir"
@@ -1875,6 +1976,7 @@ class Upscale(_Node):
         " HAT and DAT: one pass runs out of memory at 2048 x 1024 on 16 GB."
     )
     RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("image",)
     TASK = "restoration"
     DEFAULT = "realesrgan-x4plus"
 
@@ -1913,6 +2015,7 @@ class Inpaint(_Node):
         " threshold a soft mask first. One mask applies to every image, else mask i to image i."
     )
     RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("image",)
     TAKES = _IMAGE | {"mask"}
     TASK = "restoration"
     DEFAULT = "big-lama"
@@ -1939,12 +2042,13 @@ class Inpaint(_Node):
         return (convert.to_image(each(image.shape[0], fill), _out_device()),)
 
 
-_FACES = ["auto", "detect and paste back", "aligned crops"]
+_FACES = ["auto", "paste_back", "aligned_crops"]
+_OLD_FACES = {"detect and paste back": "paste_back", "aligned crops": "aligned_crops"}  # v0.3.0 entries
 _FACES_TIP = (
-    "detect and paste back: find the faces of a whole image (RetinaFace, the detector of the GFPGAN / CodeFormer"
+    "paste_back: find the faces of a whole image (RetinaFace, the detector of the GFPGAN / CodeFormer"
     " scripts), restore each one as an aligned 512 x 512 crop and blend it back into the image."
-    " aligned crops: the image is already one aligned 512 x 512 face crop (FFHQ alignment)."
-    " auto: aligned crops for 512 x 512 images, else detect."
+    " aligned_crops: the image is already one aligned 512 x 512 face crop (FFHQ alignment)."
+    " auto: aligned_crops for 512 x 512 images, else paste_back."
 )
 _FIDELITY_TIP = (
     "CodeFormer only (GFPGAN ignores it): 0 = the cleanest face from CodeFormer's codebook, 1 = closest to the input"
@@ -1961,13 +2065,24 @@ class FaceRestore(_Node):
         " 512 x 512 images are taken as aligned face crops (FFHQ alignment) unless faces says otherwise."
     )
     RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("image",)
     TASK = "restoration"
     DEFAULT = "codeformer"
+    COMMERCIAL_DEFAULT = "gfpgan-v1.4"
 
     @classmethod
     def lists(cls, mid: str) -> bool:
         """The aligned-face models."""
         return _face(mid)
+
+    @classmethod
+    def VALIDATE_INPUTS(  # noqa: N802 - ComfyUI's name
+        cls, model: str | None = None, backend: str | None = None, faces: str | None = None
+    ) -> bool | str:
+        """`_Node`'s check, and `faces` as listed or as saved by v0.3.0 (`_OLD_FACES`; `run` maps it)."""
+        if faces is not None and faces not in _FACES and faces not in _OLD_FACES:
+            return f"faces must be one of {', '.join(_FACES)}, got {faces!r}"
+        return super().VALIDATE_INPUTS(model, backend)
 
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
@@ -1993,9 +2108,10 @@ class FaceRestore(_Node):
         fidelity: float = 0.5,
     ) -> tuple[torch.Tensor]:
         """Restore every face crop, or the faces of every image."""
+        faces = _OLD_FACES.get(faces, faces)
         takes_fidelity = "fidelity" in fastforks.model_card(model_id(model)).options
         m = load(model, backend, dtype, {"fidelity": float(fidelity)} if takes_fidelity else None)
-        if faces == "aligned crops" or (faces == "auto" and tuple(image.shape[1:3]) == (_faces.FACE_SIZE,) * 2):
+        if faces == "aligned_crops" or (faces == "auto" and tuple(image.shape[1:3]) == (_faces.FACE_SIZE,) * 2):
             return (convert.to_image(each_result(image, m, batch_size, lambda r, k: at(r.image, k)), _out_device()),)
         detector = load(_faces.DETECTOR, backend, "auto")
 
@@ -2013,7 +2129,7 @@ class FaceRestore(_Node):
 # (key, node, display name): ComfyUI's class name is `Fastforks<key>` in both packs (a workflow loads in either; with
 # both installed only the fastforks pack registers them, see integrations/comfyui-commercial); `{pack}` is "fastforks"
 # or "fastforks, commercial".
-_NODES: tuple[tuple[str, type[_Node], str], ...] = (
+_BASE_NODES: tuple[tuple[str, type[_Node], str], ...] = (
     ("Depth", Depth, "Depth ({pack})"),
     ("VideoDepth", VideoDepth, "Video depth ({pack})"),
     ("Normals", Normals, "Normals ({pack})"),
@@ -2040,6 +2156,47 @@ _NODES: tuple[tuple[str, type[_Node], str], ...] = (
     ("FaceRestore", FaceRestore, "Restore faces (GFPGAN / CodeFormer, {pack})"),
 )
 
+# One module per further task group; each imports what it needs from this module (all defined above) and exports
+# `NODES` in the shape of `_BASE_NODES`. Listed here so `_NODES` is complete before `mappings()` runs.
+from . import nodes_geometry, nodes_pipelines, nodes_sfm, nodes_vision, nodes_volume  # noqa: E402 - after the names above, which the group modules import
+
+# isort: split
+from . import nodes_scene  # noqa: E402 - as above
+
+# isort: split
+from . import nodes_video  # noqa: E402 - as above
+
+# isort: split
+from . import nodes_effects  # noqa: E402 - as above
+
+# isort: split
+from . import nodes_scan  # noqa: E402 - as above
+
+# isort: split
+from . import nodes_photo  # noqa: E402 - as above
+
+# isort: split
+from . import nodes_gsprep  # noqa: E402 - as above
+
+_NODES: tuple[tuple[str, type[_Node], str], ...] = (
+    *_BASE_NODES,
+    *nodes_vision.NODES,
+    *nodes_geometry.NODES,
+    *nodes_sfm.NODES,
+    *nodes_volume.NODES,
+    *nodes_pipelines.NODES,
+    *nodes_scene.NODES,
+    *nodes_video.NODES,
+    *nodes_effects.NODES,
+    *nodes_scan.NODES,
+    *nodes_photo.NODES,
+    *nodes_gsprep.NODES,
+)
+
+from . import nodes_locate  # noqa: E402 - as above (imports nodes_pipelines and nodes_sfm)
+
+_NODES = (*_NODES, *nodes_locate.NODES)
+
 
 @functools.cache
 def _pack_class(node: type[_Node], *, commercial_only: bool) -> type[_Node]:
@@ -2062,7 +2219,7 @@ def _pack_class(node: type[_Node], *, commercial_only: bool) -> type[_Node]:
 def mappings(*, commercial_only: bool = False) -> tuple[dict[str, type[_Node]], dict[str, str]]:
     """ComfyUI's NODE_CLASS_MAPPINGS and NODE_DISPLAY_NAME_MAPPINGS of a pack (`commercial_only`: fastforks-commercial).
 
-    A pack has the nodes that list at least one model there (and Warp, which takes no model): in
+    A pack has the nodes that list at least one model there (and the nodes without a model, Warp, ...): in
     fastforks-commercial not Parse, whose models are all non-commercial. Model files of models/upscale_models are not
     counted (they are listed when ComfyUI asks).
     """
@@ -2092,14 +2249,16 @@ def readme_models(*, commercial_only: bool = False) -> str:
         if f"Fastforks{key}" not in classes:
             continue
         name = plain_title(title)
-        ids = classes[f"Fastforks{key}"].ids()
-        if not ids:
-            lines.append(f"- **{name}**: no model (it applies a flow field)")
+        drops = classes[f"Fastforks{key}"].dropdowns()
+        if not drops:
+            lines.append(f"- **{name}**: no model ({node.NO_MODEL})")
             continue
-        families: dict[str, list[str]] = {}
-        for entry in labels(ids):
-            families.setdefault(registry.resolve_any(model_id(entry))[0].name, []).append(f"`{entry}`")
-        own = " (and your own `.pth` / `.safetensors` files in models/upscale_models)" if node is Upscale else ""
-        lines.append(f"- **{name}**{own}:")
-        lines += [f"  - {family}: {', '.join(entries)}" for family, entries in families.items()]
+        for input_name, listing in drops.items():
+            families: dict[str, list[str]] = {}
+            for entry in labels(listing.ids()):
+                families.setdefault(registry.resolve_any(model_id(entry))[0].name, []).append(f"`{entry}`")
+            own = " (and your own `.pth` / `.safetensors` files in models/upscale_models)" if node is Upscale else ""
+            which = f", `{input_name}`" if len(drops) > 1 else ""
+            lines.append(f"- **{name}**{which}{own}:")
+            lines += [f"  - {family}: {', '.join(entries)}" for family, entries in families.items()]
     return "\n".join([*lines, "", README_END])

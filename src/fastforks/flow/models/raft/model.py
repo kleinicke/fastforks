@@ -2,30 +2,21 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, cast
+import sys
+from typing import TYPE_CHECKING
 
 from fastforks._core.checkpoint import check_fits
 from fastforks.flow._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
-from .mlx import MlxRAFT
 from .net import LARGE, RAFT, SMALL
+from .params import Params
 
 if TYPE_CHECKING:
     import torch
 
     from fastforks.flow._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` and `[options]`."""
-
-    size: Literal["large", "small"]  # torchvision raft_large / raft_small
-    iters: int  # flow updates (torchvision's `num_flow_updates`)
-    cuda_graphs: bool  # option: kernels replays CUDA graphs for small repeated shapes
 
 
 class Portable(Runner):
@@ -95,6 +86,7 @@ class Kernels(Runner):
             graphs=_GRAPHS,
             enabled=ctx.params.cuda_graphs,
             capture_after=cudnn_hacc.capture_after(),
+            capture_warmup=sys.platform != "linux" or cudnn_hacc.BUILD_AFTER > 0,
         )
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
@@ -131,20 +123,10 @@ class MetalKernels(Portable):
         return {"flow": forward(self.net, self.lib, image1, image2, self.ctx.params.iters)}
 
 
-class _Mlx(Portable):
-    """The network the MLX port exports: `MlxRAFT` (`mlx.py`), without the correlation volume; one pair per call."""
-
-    batch = 1
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the network; regroup it for MLX."""
-        super().__init__(ctx)
-        self.net = MlxRAFT(cast("RAFT", self.net))  # `Portable`'s network
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": mlx_wrap.port(_Mlx, cache_mb=1024),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics): the exported-graph port of the torch net
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), cache_mb=1024)}

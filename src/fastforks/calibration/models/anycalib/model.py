@@ -21,8 +21,7 @@ shape.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from math import sqrt
+import sys
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
@@ -31,6 +30,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.checkpoint import load_strict
+from fastforks._core.mlx_cast import to_float32
 from fastforks._core.patch import is_base, override
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
@@ -46,6 +46,7 @@ from .net.gauss_newton import GaussNewtonCalib
 from .net.manifolds import Unit3
 from .net.pinhole import Pinhole
 from .net.ray_decoder import ConvexTangentDecoder, cvx_upsample
+from .params import Params, target_size
 
 if TYPE_CHECKING:
     from fastforks.calibration._runner import Context
@@ -53,35 +54,6 @@ if TYPE_CHECKING:
 _OUT_INDEX = (4, 11, 17, 23)  # upstream DINOV2_CFG["dinov2_vitl14"]["out_index"]: un-normed block outputs
 _MEAN = (0.485, 0.456, 0.406)
 _STD = (0.229, 0.224, 0.225)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card / variant `params`.
-
-    Attributes:
-        resolution: Network input pixels (sides rounded to multiples of `edge`).
-        edge: Patch size.
-        ar_min: Lower clamp of the network input's aspect ratio (H / W).
-        ar_max: Upper clamp.
-        gn_iters: Gauss-Newton steps.
-        cuda_graphs: Option: kernels replays the network and the camera fit from a CUDA graph.
-    """
-
-    resolution: int
-    edge: int
-    ar_min: float
-    ar_max: float
-    gn_iters: int
-    cuda_graphs: bool
-
-
-def target_size(h: int, w: int, p: Params) -> tuple[int, int]:
-    """Upstream `compute_target_size(RESOLUTION, clamp(h / w, *AR_RANGE))`: (height, width)."""
-    ar = max(p.ar_min, min(h / w, p.ar_max))
-    tw = sqrt(p.resolution / ar)
-    th = ar * tw
-    return round(th / p.edge) * p.edge, round(tw / p.edge) * p.edge
 
 
 def preprocess(image: torch.Tensor, size: tuple[int, int]) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -153,9 +125,9 @@ def _maps(net: _Net, tokens: list[torch.Tensor], h: int, w: int) -> torch.Tensor
     feats = [t[:, 1:].reshape(b, h // p, w // p, c).permute(0, 3, 1, 2).contiguous() for t in tokens]
     x = net.decoder({"outputs": feats})
     head = net.head
-    tangent = head.tangent_head(x).float()
+    tangent = to_float32(head.tangent_head(x))
     up: Any = head.upsampling_weights_head
-    weights = up[3](up[2](up[1](up[0](x)))).float().softmax(2)  # conv, ReLU, conv, Unflatten; softmax in float32
+    weights = to_float32(up[3](up[2](up[1](up[0](x))))).softmax(2)  # conv, ReLU, conv, Unflatten; softmax in float32
     tangent = cvx_upsample(tangent, weights, head.up_factor)
     return Unit3.expmap_at_z1(tangent.permute(0, 2, 3, 1)).permute(0, 3, 1, 2)
 
@@ -258,6 +230,11 @@ def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
     return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
 
 
+def _capture_warmup(x: torch.Tensor) -> bool:
+    """Keep the checked warm-up for deferred plans, exotic layouts and other platforms."""
+    return sys.platform != "linux" or cudnn_hacc.BUILD_AFTER > 0 or not x.is_contiguous()
+
+
 class Kernels(_AnyCalib):
     """`fastbb` ViT-L (flash attention, fused block GEMMs), `cudnn_hacc` decoder, network + fit in a CUDA graph."""
 
@@ -282,7 +259,11 @@ class Kernels(_AnyCalib):
         after = cudnn_hacc.capture_after()
         # the network and the camera fit (its ~2,000 small Gauss-Newton launches are host-bound on Windows)
         eager = super()._camera
-        self.graphs = GraphCache(eager, graphs=1, capture_after=after) if ctx.params.cuda_graphs else None
+        self.graphs = (
+            GraphCache(eager, graphs=1, capture_after=after, capture_warmup=_capture_warmup)
+            if ctx.params.cuda_graphs
+            else None
+        )
 
     def _rays(self, x: torch.Tensor) -> torch.Tensor:
         net, fast = self.net, self.fast
@@ -308,5 +289,7 @@ class Kernels(_AnyCalib):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
+}
+GRAPH_RUNNERS = {  # `FASTFORKS_MLX_GRAPH=1`: the exported-graph translation the hand port replaced
     "portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_rays",)),
 }

@@ -19,7 +19,6 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
 
 import torch
 import torch.nn.functional as F
@@ -28,28 +27,15 @@ from torch import nn
 from fastforks._core.tracing import in_onnx_export
 from fastforks.shared.cspnext import STAGES, ConvAct, CSPLayer, CSPNeXt
 
+from .params import NORM_EPS, SHUFFLE, SPLIT, Arch
+
 # Shared CSPNeXt preserves the upstream module names and returns its three pyramid levels.
 STRIDE = 32  # fixed: architecture (backbone output stride)
 FINAL_KERNEL = 7  # fixed: architecture (head `final_layer_kernel_size`)
 HIDDEN = 256  # fixed: architecture (GAU `hidden_dims`)
 S = 128  # fixed: architecture (GAU shared q / k width)
 EXPANSION = 2  # fixed: architecture (GAU `expansion_factor`: e = 512)
-SPLIT = 2  # fixed: architecture (SimCC bins per input pixel, `simcc_split_ratio`)
-NORM_EPS = 1e-5  # fixed: architecture (ScaleNorm clamp)
 NECK_BLOCKS = 2  # fixed: architecture (RTMW `CSPNeXtPAFPN` `num_csp_blocks`, every size)
-SHUFFLE = 2  # fixed: architecture (RTMW head pixel shuffle: stride 32 -> 16)
-
-
-@dataclass(frozen=True)
-class Arch:
-    """Card `[params]` + variant `params`."""
-
-    deepen: float  # CSPNeXt depth factor (blocks per stage)
-    widen: float  # CSPNeXt width factor (channels)
-    keypoints: int  # SimCC outputs (the variant's label set)
-    height: int  # network input height
-    width: int  # network input width
-    neck: bool  # RTMW: PAFPN neck + the two-scale head
 
 
 class PAFPN(nn.Module):

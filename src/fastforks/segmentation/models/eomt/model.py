@@ -26,7 +26,6 @@ reading q / k / v as strided views of the packed GEMM output) and fp16-accumulat
 from __future__ import annotations
 
 import contextlib
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -36,6 +35,7 @@ from fastforks._core.errors import BackendUnavailableError
 from fastforks._core.half import fp16_accumulate
 from fastforks.kernels import fastbb
 from fastforks.segmentation._runner import Forward, Runner, scale
+from fastforks.segmentation.models.eomt.params import Params
 from fastforks.shared import mlx_wrap
 from fastforks.shared.seginfer import (
     eomt_windows,
@@ -54,23 +54,6 @@ _Hf = Any  # transformers modules: attribute access the type checker cannot foll
 _FLASH = "fh"  # fixed: fastbb flash variant, fp32 q k^T and fp16 p v (fp16 q k^T loses accuracy at 1029 tokens)
 _ROPE_SIZES = 8  # fixed: cache policy, RoPE tables kept (one per patch grid; video at one size always hits)
 _HEAD_DIM = 64  # fixed: the fastbb flash kernel's head size (EoMT ViT-L: 1024 / 16 heads)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params`.
-
-    Attributes:
-        arch: transformers class, `"EomtForUniversalSegmentation"` or `"EomtDinov3ForUniversalSegmentation"`.
-        resize: Test-time resize rule (`fastforks.shared.seginfer.target_size`), `["eomt", 512]`.
-        window: Side of the square windows (the training crop).
-        res_scale: The residual stream is kept divided by this (exact, see the module docstring).
-    """
-
-    arch: str
-    resize: tuple[str, int]
-    window: int
-    res_scale: float
 
 
 def _fp16_accumulate(*, enabled: bool) -> contextlib.AbstractContextManager[None]:
@@ -117,6 +100,9 @@ class _Net(torch.nn.Module):
         inv_freq = None if rope is None else rope.inv_freq.detach().clone().float()
         for layer in model.layers:
             _fold_layer(layer, self.s)
+            if kernels:
+                # The packed buffers own these projections. The MLP's first linear is kept as ff_fc1.
+                del layer.attention, layer.mlp
         if self.s != 1:
             for ln in [m for layer in model.layers for m in (layer.norm1, layer.norm2)] + [model.layernorm]:
                 ln.eps = ln.eps / self.s**2
@@ -269,6 +255,6 @@ class Kernels(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable),
-    "kernels_mlx": mlx_wrap.port(Portable),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable), "kernels_mlx": mlx_wrap.port(Portable)}

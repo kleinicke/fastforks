@@ -25,102 +25,25 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from ..params import (
+    CONFIGS,
+    EPS,
+    HEAD_DIM,
+    PIXEL_AXIS,
+    PIXEL_MAX_FREQ,
+    ROPE_AXIS,
+    SINUSOID,
+    TIMESTEP,
+    WINDOWS,
+    Config,
+    make_720p_windows,
+    make_shifted_720p_windows,
+)
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
 BF = torch.bfloat16
-HEAD_DIM = 128
-EPS = 1e-5  # every RMS norm
-TIMESTEP = 1000.0  # the one step of SeedVR2: t = T
-SINUSOID = 256  # time embedding input width
-ROPE_AXIS = 42  # 3B RoPE dims per axis (t, h, w): 126 of the 128 head dims rotate
-PIXEL_AXIS = 20  # 7B: `RotaryEmbedding(dim=21, freqs_for="pixel", max_freq=256)`, 10 frequencies per axis: 60 dims
-PIXEL_MAX_FREQ = 256
-WINDOWS = (4, 3, 3)  # windows per (t, h, w) at 720p (45 x 80 tokens), as configured
-WINDOW_AREA = 45 * 80  # token grid of 720p
-
-
-@dataclass(frozen=True)
-class Config:
-    """The transformer's shape (`configs_{3b,7b}/main.yaml`)."""
-
-    dim: int
-    heads: int
-    layers: int
-    mm_layers: int  # blocks with separate video / text weights (the rest share them: `.all.`)
-    swiglu: bool  # 3B: SwiGLU MLP without biases; 7B: tanh-GELU MLP with biases
-    out_norm: bool  # 3B: RMS norm + AdaSingle before `vid_out`
-    mm_rope: bool  # 3B: "lang" RoPE on video and text (text positions first); 7B: "pixel" RoPE on video only
-    last_vid_only: bool  # 3B: the last block's AdaSingle modulates only the video tokens
-
-
-CONFIGS = {
-    "3b": Config(
-        dim=2560, heads=20, layers=32, mm_layers=10, swiglu=True, out_norm=True, mm_rope=True, last_vid_only=True
-    ),
-    "7b": Config(
-        dim=3072, heads=24, layers=36, mm_layers=36, swiglu=False, out_norm=False, mm_rope=False, last_vid_only=False
-    ),
-}
-
-
-# --- windows (models/dit_v2/window.py, vendored) -----------------------------------------------------------------
-
-
-def make_720p_windows(
-    size: tuple[int, int, int], num_windows: tuple[int, int, int]
-) -> list[tuple[slice, slice, slice]]:
-    """`make_720Pwindows_bysize`."""
-    t, h, w = size
-    resized_nt, resized_nh, resized_nw = num_windows
-    scale = math.sqrt(WINDOW_AREA / (h * w))
-    resized_h, resized_w = round(h * scale), round(w * scale)
-    wh, ww = math.ceil(resized_h / resized_nh), math.ceil(resized_w / resized_nw)
-    wt = math.ceil(min(t, 30) / resized_nt)
-    nt, nh, nw = math.ceil(t / wt), math.ceil(h / wh), math.ceil(w / ww)
-    return [
-        (
-            slice(it * wt, min((it + 1) * wt, t)),
-            slice(ih * wh, min((ih + 1) * wh, h)),
-            slice(iw * ww, min((iw + 1) * ww, w)),
-        )
-        for iw in range(nw)
-        if min((iw + 1) * ww, w) > iw * ww
-        for ih in range(nh)
-        if min((ih + 1) * wh, h) > ih * wh
-        for it in range(nt)
-        if min((it + 1) * wt, t) > it * wt
-    ]
-
-
-def make_shifted_720p_windows(
-    size: tuple[int, int, int], num_windows: tuple[int, int, int]
-) -> list[tuple[slice, slice, slice]]:
-    """`make_shifted_720Pwindows_bysize`: shifted by half a window along every axis with more than one window."""
-    t, h, w = size
-    resized_nt, resized_nh, resized_nw = num_windows
-    scale = math.sqrt(WINDOW_AREA / (h * w))
-    resized_h, resized_w = round(h * scale), round(w * scale)
-    wh, ww = math.ceil(resized_h / resized_nh), math.ceil(resized_w / resized_nw)
-    wt = math.ceil(min(t, 30) / resized_nt)
-    st, sh, sw = (0.5 if wt < t else 0, 0.5 if wh < h else 0, 0.5 if ww < w else 0)
-    nt, nh, nw = math.ceil((t - st) / wt), math.ceil((h - sh) / wh), math.ceil((w - sw) / ww)
-    nt, nh, nw = (nt + 1 if st > 0 else 1, nh + 1 if sh > 0 else 1, nw + 1 if sw > 0 else 1)
-    return [
-        (
-            slice(max(int((it - st) * wt), 0), min(int((it - st + 1) * wt), t)),
-            slice(max(int((ih - sh) * wh), 0), min(int((ih - sh + 1) * wh), h)),
-            slice(max(int((iw - sw) * ww), 0), min(int((iw - sw + 1) * ww), w)),
-        )
-        for iw in range(nw)
-        if min(int((iw - sw + 1) * ww), w) > max(int((iw - sw) * ww), 0)
-        for ih in range(nh)
-        if min(int((ih - sh + 1) * wh), h) > max(int((ih - sh) * wh), 0)
-        for it in range(nt)
-        if min(int((it - st + 1) * wt), t) > max(int((it - st) * wt), 0)
-    ]
-
-
 # --- RoPE (rotary-embedding-torch, `freqs_for="lang"`, theta 10000) ------------------------------------------------
 
 
@@ -329,7 +252,9 @@ class Transformer(nn.Module):
                 self.blocks.append(m)
         self.plans: dict[tuple[int, int, int, torch.device], tuple[Plan, Plan]] = {}
         self.txt_rope: tuple[torch.Tensor, torch.Tensor] | None = None
-        self.dequant: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None  # NF4 blocks: (q, absmax) -> bf16
+        self.dequant: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = (
+            None  # NF4 blocks: (q, absmax) -> bf16
+        )
 
     def linear(self, t: Mapping[str, torch.Tensor], name: str, x: torch.Tensor) -> torch.Tensor:
         """A block's linear `name`: its bf16 weight, or the NF4 one (`name.q`, `.absmax`) expanded by `dequant`."""
@@ -412,7 +337,9 @@ class Transformer(nn.Module):
         """SwiGLU (3B) / tanh-GELU (7B) MLP in bf16."""
         n = _mlp_name(t, branch)
         if self.cfg.swiglu:
-            return self.linear(t, n + ".proj_out", F.silu(self.linear(t, n + ".proj_in_gate", x)) * self.linear(t, n + ".proj_in", x))
+            return self.linear(
+                t, n + ".proj_out", F.silu(self.linear(t, n + ".proj_in_gate", x)) * self.linear(t, n + ".proj_in", x)
+            )
         return self.linear(t, n + ".proj_out", F.gelu(self.linear(t, n + ".proj_in", x), approximate="tanh"))
 
     def block(

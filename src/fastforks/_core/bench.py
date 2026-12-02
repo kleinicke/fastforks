@@ -13,10 +13,9 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, TypeAlias
 
-import torch
-import torch.nn.functional as F
-
+from fastforks._core import arrays
 from fastforks._core.errors import FastforksError
+from fastforks._core.lazy import lazy
 
 WARMUP = (
     4  # calls before timing: `kernels` builds a new size's cudnn_hacc plans on its 1st call, CUDA graphs on its 4th
@@ -25,7 +24,14 @@ WARMUP = (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    import torch
+    import torch.nn.functional as F
+
     from fastforks._core.model import Model
+else:
+    torch = lazy("torch")
+    F = lazy("torch.nn.functional")
+
 
 BenchInputs: TypeAlias = tuple[tuple[Any, ...], dict[str, Any]]
 """`(args, kwargs)` of one model call."""
@@ -62,8 +68,19 @@ def bench_inputs(model: Model, size: BenchSize) -> BenchInputs:
     return hook(model, size)
 
 
+def input_device(model: Model) -> torch.device:
+    """Where `bench_inputs` makes its tensors: where `model` takes its inputs, the CPU for an array runner."""
+    device = model._device  # noqa: SLF001 - the library's own benchmark
+    return torch.device("cpu") if device is arrays.HOST else device
+
+
 def synthetic_pair(height: int, width: int, device: torch.device, *, shift: int = 8) -> tuple[torch.Tensor, ...]:
-    """A textured RGB pair `[1, 3, H, W]` in `[0, 1]` whose right view is the left shifted by `shift` px (checks)."""
+    """A textured RGB pair `[1, 3, H, W]` in `[0, 1]` whose right view is the left shifted by `shift` px (checks).
+
+    On `arrays.HOST` (an array runner's input device) the pair stays on the CPU: the runner converts it to NumPy.
+    """
+    if device is arrays.HOST:
+        device = torch.device("cpu")
     gen = torch.Generator().manual_seed(0)
     coarse = torch.rand(1, 3, height // 16 + 2, (width + shift) // 16 + 2, generator=gen)
     img = F.interpolate(coarse, size=(height, width + shift), mode="bicubic", align_corners=False)

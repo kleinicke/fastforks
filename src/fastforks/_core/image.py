@@ -5,9 +5,11 @@ an upload; decoded like a path), PIL images, numpy arrays (channel-last: `HW`, `
 channel-last like numpy; copied to the host once) and torch tensors (channel-first: `HW`, `CHW`, `BCHW`). Integer
 images are scaled by their dtype's maximum (uint8: 255, uint16: 65535);
 floating-point images must already be in `[0, 1]`. One channel is replicated to RGB, a fourth (alpha) channel is
-dropped. numpy arrays and PIL images are RGB (convert OpenCV's BGR first). Files are read as stored: the EXIF
-orientation tag of a JPEG is not applied (apply `PIL.ImageOps.exif_transpose` and pass the image if the photo should
-be upright; one WARNING per process says so).
+dropped. numpy arrays and PIL images are RGB (convert OpenCV's BGR first). Files (paths, URLs, bytes) are read
+upright: the EXIF orientation tag (phone photos, orientation 2-8) is applied, so width and height swap for 5-8;
+intrinsics `K` passed with a file are those of the upright photo. To read the stored pixels set the environment
+variable `FASTFORKS_EXIF_ORIENTATION=0` (or `decode_image(..., exif=False)`). Arrays, tensors and PIL images are never
+rotated (pass `PIL.ImageOps.exif_transpose(img)` yourself).
 
 Paths are a convenience for standard images read with Pillow: PNG, JPEG, BMP, WebP, and 8/16-bit grayscale TIFF / PNG.
 Files Pillow would read lossily (16-bit colour PNG / TIFF, float or 32-bit integer images) raise `InputError`; load
@@ -21,31 +23,34 @@ import collections
 import contextlib
 import io
 import itertools
-import logging
 import os
 import urllib.error
 import urllib.request
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import ContextVar
 from pathlib import Path
-from typing import TYPE_CHECKING, TypeAlias, TypeGuard
+from typing import TYPE_CHECKING, Any, TypeAlias, TypeGuard, cast
 
 import numpy as np
-import torch
 from PIL import Image
 
+from fastforks._core import arrays
 from fastforks._core.errors import InputError
+from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Iterator, Sequence
 
-log = logging.getLogger(__name__)
-_exif_warned = False
+    import torch
+else:
+    torch = lazy("torch")
 
-ImageLike: TypeAlias = str | os.PathLike[str] | bytes | bytearray | io.BytesIO | Image.Image | np.ndarray | torch.Tensor
+ImageLike: TypeAlias = (  # a string: importing this module does not import torch (as `depth.ArrayLike`)
+    "str | os.PathLike[str] | bytes | bytearray | io.BytesIO | Image.Image | np.ndarray | torch.Tensor"
+)
 """Anything `to_rgb_batch` accepts."""
 
-_INT_MAX = {torch.uint8: 255.0, torch.uint16: 65535.0}
+_INT_MAX = {"uint8": 255.0, "uint16": 65535.0}  # by dtype name (torch's without its `torch.` prefix)
 _PIL_MODES = ("L", "I;16", "I;16L", "I;16B", "RGB", "RGBA")  # read as they are
 _PIL_TO_RGB = ("P", "1", "LA")  # 8-bit or less per channel: convert("RGB") is lossless
 _PIL_8BIT_OTHER = ("CMYK", "YCbCr", "LAB", "HSV")  # 8 bits per channel, not RGB
@@ -55,6 +60,7 @@ _HEAD = 26  # bytes of a PNG up to its colour type
 _BYTE = 8
 _UINT16_BITS, _UINT16_MAX = 16, 65535
 _EXIF_ORIENTATION = 0x0112
+_MAX_ORIENTATION, _FIRST_SWAPPED = 8, 5  # orientations 5-8 swap width and height
 _TIFF_BITS, _TIFF_SAMPLES = 258, 277  # BitsPerSample, SamplesPerPixel
 _CHECKED: ContextVar[bool] = ContextVar("fastforks_images_checked", default=False)  # see `checked_ranges`
 _DEFERRED: ContextVar[list | None] = ContextVar("fastforks_images_deferred", default=None)  # `deferred_ranges`
@@ -71,23 +77,29 @@ _DECODERS = 8  # threads at most for the files of one call
 _pool: tuple[int, ThreadPoolExecutor] | None = None  # (pid, pool): a forked child starts its own threads
 
 
-def _as_tensor(img: ImageLike) -> torch.Tensor:
+def _as_tensor(img: ImageLike, *, host: bool = False) -> Any:  # noqa: ANN401, C901 - tensor, or array with `host`
     """Channel-first tensor `[B, C, H, W]` in the input dtype, except float64 -> float32.
 
     The one conversion of every image input (model calls, calibrated / two-view calls, `run_many`): models compute in
     float32 and MPS has no float64, so float64 images give the same numbers as their float32 copy on every path.
+
+    `host`: a NumPy array `[B, C, H, W]` instead (a view of a numpy input; a tensor input is copied to the host), for
+    the array runners (`Runner.arrays`); torch is not imported.
     """
     if isinstance(img, _FILE):
-        return _as_tensor(decode_image(img))
+        return _as_tensor(decode_image(img), host=host)
     shape = tuple(getattr(img, "shape", ()))  # as the caller passed it, for the error messages
     if isinstance(img, Image.Image):
         img = _pil_image(img)
     if type(img).__module__.partition(".")[0] == "mlx":  # an `mx.array`, without importing mlx: laid out as numpy
         img = np.array(img)
     if isinstance(img, np.ndarray):
-        t = _from_numpy(img)
-    elif isinstance(img, torch.Tensor):
-        t = img.float() if img.dtype == torch.float64 else img
+        t = _from_numpy(img, host=host)
+    elif arrays.is_tensor(img):
+        t = img.float() if img.dtype in {torch.float64, torch.bfloat16} and host else img
+        t = t.float() if t.dtype == torch.float64 else t
+        if host:
+            t = t.detach().cpu().numpy()
     else:
         hint = (
             ": not an image (a model call takes a flat list of images; a batch is a BHWC array or BCHW tensor)"
@@ -142,11 +154,14 @@ def _download(url: str) -> bytes:
     return data
 
 
-def decode_image(source: str | os.PathLike[str] | bytes | bytearray | io.BytesIO) -> np.ndarray:
+def decode_image(
+    source: str | os.PathLike[str] | bytes | bytearray | io.BytesIO, *, exif: bool | None = None
+) -> np.ndarray:
     """Read an image file, an `http(s)://` URL (downloaded) or encoded bytes as the numpy array the model calls use.
 
     The array is channel-last (`HW` / `HWC`), uint8 / uint16. The decode of every path / URL / bytes input (Pillow, same
-    checks); thread-safe, so pipelines call it from reader threads.
+    checks); thread-safe, so pipelines call it from reader threads. The EXIF orientation is applied unless `exif` is
+    False (None: on, unless `FASTFORKS_EXIF_ORIENTATION=0`).
 
     Raises:
         InputError: The file is missing or unreadable, the URL cannot be downloaded, the bytes are not an image, or
@@ -163,9 +178,8 @@ def decode_image(source: str | os.PathLike[str] | bytes | bytearray | io.BytesIO
     try:
         with Image.open(fp) as im:
             gray16 = _check_lossless_file(im, name, head)
-            if not _exif_warned:
-                _warn_orientation(im, name)
-            return _pil_array(im, f"{name}: ", gray16=gray16)
+            arr = _pil_array(im, f"{name}: ", gray16=gray16)
+            return _orient(arr, _orientation(im) if _exif_on(exif) else 1)
     except InputError:
         raise
     except (OSError, ValueError, Image.DecompressionBombError) as e:  # missing, not an image, truncated, too large
@@ -228,21 +242,66 @@ def _decoded(imgs: Sequence[ImageLike]) -> Sequence[ImageLike]:
     return out
 
 
-def _warn_orientation(im: Image.Image, name: str) -> None:
-    """One WARNING per process the first time a decoded file has an EXIF orientation other than 1 (pixels unchanged)."""
-    global _exif_warned  # noqa: PLW0603 - once per process
+def _exif_on(exif: bool | None = None) -> bool:  # noqa: FBT001 - a tri-state, not a flag
+    """Whether to apply the EXIF orientation: the argument, else on unless `FASTFORKS_EXIF_ORIENTATION` is 0 / off."""
+    if exif is not None:
+        return exif
+    return os.environ.get("FASTFORKS_EXIF_ORIENTATION", "1").strip().lower() not in {"0", "false", "off", "no"}
+
+
+def _orientation(im: Image.Image) -> int:
+    """The EXIF orientation (1-8) of an opened file; 1 when absent, damaged or out of range."""
     try:
-        orientation = im.getexif().get(_EXIF_ORIENTATION, 1)
+        value = int(im.getexif().get(_EXIF_ORIENTATION, 1))
     except Exception:  # noqa: BLE001 - a damaged EXIF block must not fail the decode
-        return
-    if orientation != 1:
-        _exif_warned = True
-        log.warning(
-            "%s has EXIF orientation %s: the stored pixels are used, not the rotated view (this warning is shown"
-            " once; for an upright photo apply PIL.ImageOps.exif_transpose(Image.open(path)) and pass the image)",
-            name,
-            orientation,
-        )
+        return 1
+    return value if 1 <= value <= _MAX_ORIENTATION else 1
+
+
+def _orient(arr: np.ndarray, orientation: int) -> np.ndarray:
+    """`arr` (`HW` / `HWC`) shown upright: the numpy form of `PIL.ImageOps.exif_transpose` for orientation 1-8."""
+    if orientation == 1:
+        return arr
+    if orientation in {5, 6, 7, 8}:
+        arr = arr.swapaxes(0, 1)  # transpose; 6 and 8 then flip one axis (5: transpose, 7: transverse)
+    flips = {2: (1,), 3: (0, 1), 4: (0,), 5: (), 6: (1,), 7: (0, 1), 8: (0,)}[orientation]
+    return np.ascontiguousarray(np.flip(arr, flips) if flips else arr)
+
+
+def orient_points(xy: np.ndarray, size: tuple[int, int], orientation: int) -> np.ndarray:
+    """Pixel-centre coordinates `[..., 2]` (x, y) in a stored image of `size` (width, height) -> the upright image."""
+    w, h = size
+    x, y = xy[..., 0] + 0.5, xy[..., 1] + 0.5  # continuous coordinates: pixel i spans [i, i + 1]
+    nx, ny = {
+        1: (x, y),
+        2: (w - x, y),
+        3: (w - x, h - y),
+        4: (x, h - y),
+        5: (y, x),
+        6: (h - y, x),
+        7: (h - y, w - x),
+        8: (y, w - x),
+    }[orientation]
+    return np.stack([nx, ny], -1) - 0.5
+
+
+def image_info(source: str | os.PathLike[str] | bytes | bytearray | io.BytesIO) -> tuple[tuple[int, int], int]:
+    """`((width, height), EXIF orientation)` of a file from its header: the stored size, not swapped."""
+    fp = (
+        io.BytesIO(bytes(source) if not isinstance(source, io.BytesIO) else source.getvalue())
+        if isinstance(source, (bytes, bytearray, io.BytesIO))
+        else source
+    )
+    with Image.open(fp) as im:
+        return im.size, _orientation(im)
+
+
+def image_size(
+    source: str | os.PathLike[str] | bytes | bytearray | io.BytesIO, *, exif: bool | None = None
+) -> tuple[int, int]:
+    """`(width, height)` of the image `decode_image` returns for `source`, from the file header (no decode)."""
+    (w, h), orientation = image_info(source)
+    return (h, w) if _exif_on(exif) and orientation >= _FIRST_SWAPPED else (w, h)
 
 
 def _pil_image(im: Image.Image) -> np.ndarray:
@@ -305,8 +364,8 @@ def _check_lossless_file(im: Image.Image, path: str, head: bytes | None = None) 
     return False
 
 
-def _from_numpy(img: np.ndarray) -> torch.Tensor:
-    """Channel-last numpy (`HW`, `HWC`, `BHWC`, any byte order) -> channel-first tensor."""
+def _from_numpy(img: np.ndarray, *, host: bool = False) -> Any:  # noqa: ANN401 - tensor, or array with `host`
+    """Channel-last numpy (`HW`, `HWC`, `BHWC`, any byte order) -> channel-first tensor (`host`: array view)."""
     if img.ndim not in (2, 3, 4):
         msg = f"numpy image must be HW, HWC or BHWC, got shape {img.shape}"
         raise InputError(msg)
@@ -320,6 +379,11 @@ def _from_numpy(img: np.ndarray) -> torch.Tensor:
         img = img.astype(np.float32)  # see `_as_tensor`; one copy, also for the byte order
     elif not img.dtype.isnative:
         img = img.astype(img.dtype.newbyteorder("="))
+    if host:
+        if img.dtype.kind not in "biuf":  # object, string, datetime arrays
+            msg = f"unsupported image dtype {img.dtype} (use uint8, uint16 or float in [0, 1])"
+            raise InputError(msg)
+        return img[None] if img.ndim == 2 else np.moveaxis(img, -1, -3)  # noqa: PLR2004 - HW has no channel axis
     try:
         t = torch.from_numpy(np.require(img, requirements="CW"))  # PIL arrays are read-only: copy those
     except TypeError as e:  # object, string, datetime arrays
@@ -458,6 +522,12 @@ def _check_ranges(bounds: Sequence[tuple[torch.Tensor, torch.Tensor] | None]) ->
     given = [b for b in bounds if b is not None]
     if not given:
         return
+    for lo, hi in given:  # NumPy images (array runners): plain floats, checked now
+        if isinstance(lo, float) and not (lo >= 0 and hi <= 1):  # also NaN
+            raise _range_error(lo, hi)
+    given = [b for b in given if not isinstance(b[0], float)]
+    if not given:
+        return
     pending = _DEFERRED.get()
     if pending is not None:
         pending.extend(given)
@@ -489,8 +559,11 @@ def _to_rgb(
 ) -> tuple[torch.Tensor, int, tuple[torch.Tensor, torch.Tensor] | None]:
     """`to_rgb_batch` without the value-range check: the image, its input channels and its float `[min, max]`.
 
-    The bounds are `None` for integer images and inside `checked_ranges`.
+    The bounds are `None` for integer images and inside `checked_ranges`. On `arrays.HOST` the image is a NumPy array
+    and the bounds are floats (`_to_rgb_host`).
     """
+    if device is arrays.HOST:
+        return cast("Any", _to_rgb_host(img, keep_uint8=keep_uint8))  # NumPy on `HOST` (see above)
     t = _as_tensor(img)
     if t.device.type == "meta":
         msg = "image is a meta tensor (it has no data)"
@@ -507,7 +580,7 @@ def _to_rgb(
     elif keep_uint8 and t.dtype == torch.uint8:
         t = t.to(device, non_blocking=lazy)
     else:
-        scale = _INT_MAX.get(t.dtype)
+        scale = _INT_MAX.get(str(t.dtype).removeprefix("torch."))
         if scale is None:
             msg = f"unsupported image dtype {t.dtype} (use uint8, uint16 or float in [0, 1])"
             raise InputError(msg)
@@ -517,6 +590,29 @@ def _to_rgb(
     return t.contiguous(), c, bounds
 
 
+def _to_rgb_host(img: ImageLike, *, keep_uint8: bool = False) -> tuple[np.ndarray, int, tuple[float, float] | None]:
+    """`_to_rgb` as NumPy (`arrays.HOST`): the same float32 values as the tensor path, computed on the host."""
+    a = _as_tensor(img, host=True)
+    c = a.shape[1]
+    if c == _RGBA:
+        a = a[:, :_RGB]
+    bounds = None
+    if a.dtype.kind == "f":
+        a = a.astype(np.float32, copy=False)
+        if not _CHECKED.get():
+            bounds = (float(a.min()), float(a.max()))
+    elif not (keep_uint8 and a.dtype == np.uint8):
+        scale = _INT_MAX.get(str(a.dtype)) if a.dtype.kind == "u" else None
+        if scale is None:
+            msg = f"unsupported image dtype {a.dtype} (use uint8, uint16 or float in [0, 1])"
+            raise InputError(msg)
+        a = a.astype(np.float32)
+        a /= np.float32(scale)  # in float32, as the tensor path's `div_`
+    if a.shape[1] == 1:
+        a = np.broadcast_to(a, (a.shape[0], _RGB, *a.shape[2:]))
+    return np.ascontiguousarray(a), c, bounds
+
+
 def is_batch(img: ImageLike) -> bool:
     """Whether `img` is a batch (`BHWC` numpy / `BCHW` torch), i.e. whether results keep the leading `B`."""
     return getattr(img, "ndim", 0) == _BATCH_DIMS
@@ -524,4 +620,9 @@ def is_batch(img: ImageLike) -> bool:
 
 def unbatch(maps: dict[str, torch.Tensor], img: ImageLike) -> dict[str, torch.Tensor]:
     """`maps` of a `[1, ...]` batch without the leading dim, unless `img` was a batch."""
-    return maps if is_batch(img) else {k: v[0] for k, v in maps.items()}
+    # `np.asarray`: indexing a NumPy `[1]` array gives a scalar, not the 0-d array (calibration's roll / pitch / vfov)
+    if is_batch(img):
+        return maps
+    return {  # ty: ignore[invalid-return-type] - an array runner's maps are NumPy where the base is torch-typed
+        k: np.asarray(v[0]) if isinstance(v, np.ndarray) else v[0] for k, v in maps.items()
+    }

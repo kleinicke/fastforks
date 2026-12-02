@@ -29,13 +29,11 @@ from fastforks.shared.depth_anything_v2.fast_vit import FastViT
 
 from .net.raft_depth_normal_dpt5 import ConvGRU, RAFTDepthNormalDPT5, Token2Feature, norm_normalize
 from .net.vit_dino_reg import Attention, Mlp, vit_large_reg
+from .params import CANONICAL_FOCAL, MAX_DEPTH, geometry
 
 if TYPE_CHECKING:
     from fastforks.depth._runner import Context
 
-INPUT = (616, 1064)  # fixed: config data_basic.vit_size (multiples of 28)
-CANONICAL_FOCAL = 1000.0  # fixed: config data_basic.canonical_space.focal_length
-MAX_DEPTH = 300.0  # fixed: hubconf clamp
 BINS = 256  # fixed: decoder num_depth_regressor_anchor
 
 
@@ -137,16 +135,8 @@ def _net(ctx: Context) -> _Metric3D:
     return net.eval()
 
 
-def _geometry(h: int, w: int) -> tuple[float, tuple[int, int], tuple[int, int, int, int]]:
-    """Resize factor, resized size and padding (top, bottom, left, right) of an `h x w` input (upstream formulas)."""
-    s = min(INPUT[0] / h, INPUT[1] / w)
-    rh, rw = int(h * s), int(w * s)
-    ph, pw = INPUT[0] - rh, INPUT[1] - rw
-    return s, (rh, rw), (ph // 2, ph - ph // 2, pw // 2, pw - pw // 2)
-
-
 def _prepare(ctx: Context, image: torch.Tensor) -> tuple[torch.Tensor, float, tuple[int, int, int, int]]:
-    s, size, pad = _geometry(*image.shape[-2:])
+    s, size, pad = geometry(*image.shape[-2:])
     x = F.interpolate(scale(image, ctx.io), size=size, mode="bilinear", align_corners=False)
     return F.pad(x, (pad[2], pad[3], pad[0], pad[1]), value=0.0), s, pad
 
@@ -322,6 +312,8 @@ _Mlx = mlx_wrap.port(
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
+}
+GRAPH_RUNNERS = {  # `FASTFORKS_MLX_GRAPH=1`: the exported-graph translation the hand port replaced
     "portable_mlx": _Mlx,
     "kernels_mlx": _Mlx,
 }

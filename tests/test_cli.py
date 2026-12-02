@@ -1,4 +1,5 @@
 import argparse
+import importlib.metadata
 import importlib.util
 import io
 import os
@@ -12,6 +13,7 @@ import torch
 
 from fastforks import BackendUnavailableError
 from fastforks._core import cli, registry
+from fastforks._core.cli import _tree_size
 from fastforks._core.errors import FastforksError
 
 
@@ -531,11 +533,7 @@ def test_download_kernels_only_all_archs_dry_run_real_manifests(capsys):
     assert "licence" not in out
 
 
-def test_list_and_info_flag_copyleft(capsys):
-    assert cli.main(["list", "coex-sceneflow"]) == 0
-    assert "commercial=yes (copyleft)" in capsys.readouterr().out
-    assert cli.main(["info", "coex-sceneflow"]) == 0
-    assert "copyleft: its obligations apply" in capsys.readouterr().out
+def test_list_flags_commercial(capsys):
     assert cli.main(["list", "las2-s"]) == 0
     assert "commercial=yes " in capsys.readouterr().out
 
@@ -666,3 +664,30 @@ def test_cache_link_says_why_cached_files_were_not_linked(monkeypatch, capsys, t
     assert ("Developer Mode" in out.err) == (platform == "win32")
     assert "cached files" in out.err
     assert "the cache works without the view" in out.err
+
+
+def test_cache_size_counts_each_inode_once(tmp_path):
+    blobs, snap = tmp_path / "blobs", tmp_path / "snapshots" / "rev"
+    blobs.mkdir()
+    snap.mkdir(parents=True)
+    (blobs / "a").write_bytes(b"x" * 1000)
+    (blobs / "b").write_bytes(b"y" * 500)
+    os.link(blobs / "a", snap / "hard")  # same inode
+    try:
+        (snap / "soft").symlink_to(blobs / "b")  # snapshot link
+        (tmp_path / "dirlink").symlink_to(tmp_path / "blobs")  # linked directory
+    except OSError:
+        pytest.skip("no symlink right (Windows without Developer Mode)")
+    assert _tree_size(tmp_path) == 1500
+
+
+def test_version_flag(capsys):
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--version"])
+    assert e.value.code == 0
+    assert capsys.readouterr().out == f"fastforks {importlib.metadata.version('fastforks-core')}\n"
+
+
+def test_list_task_name_as_pattern_points_to_the_task_flag(capsys):
+    assert cli.main(["list", "depth"]) == 0
+    assert "fastforks list --task depth" in capsys.readouterr().err

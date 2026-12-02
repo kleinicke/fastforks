@@ -9,27 +9,34 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import torch
+import numpy as np
 
+from fastforks._core import arrays, registry
 from fastforks._core import model as core
-from fastforks._core import registry
 from fastforks._core.api import is_path, task_api
 from fastforks._core.arguments import typo_checked_load
-from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
+from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.checkpoint import load_state_dict
 from fastforks._core.errors import InputError, OptionsError, WeightsError
 from fastforks._core.image import ImageLike, to_rgb_batch, unbatch
 from fastforks._core.io import IMAGE_SUFFIXES, write_rgb
+from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs, save_images
+from fastforks._core.preprocess import scale_host
 from fastforks.restoration._runner import Crop, crop, scale
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    import torch
+
     from fastforks._core.cards import Dtype, Io, ModelCard
     from fastforks._core.model import ModeArg
     from fastforks.restoration._runner import Runner
+else:
+    torch = lazy("torch")
+
 
 __all__ = [
     "Backend",
@@ -105,7 +112,7 @@ class RestorationModel(core.Model):
         Raises:
             BackendUnavailableError: The backend has no exportable module.
         """
-        return _PortableModule(self._runner, super().module())
+        return _portable_module_class()(self._runner, super().module())
 
     def __call__(
         self, image: ImageLike, *, mask: ImageLike | None = None, tile: int | None = None
@@ -143,11 +150,18 @@ class RestorationModel(core.Model):
             self._check_tile(tile)
         m = self._mask(mask, x)
         if m is not None:
-            x = torch.cat([x, m], 1)
+            x = _cat_channels([x, m])
         try:
-            maps = unbatch(self._batched(functools.partial(self._run, tile=tile), x), image)
-        except torch.OutOfMemoryError as e:
-            if tile is not None:
+            maps = unbatch(
+                self._batched(
+                    functools.partial(self._run, tile=tile),
+                    x,
+                    graph_input=image if mask is None and tile is None else None,
+                ),
+                image,
+            )
+        except Exception as e:
+            if self._device is arrays.HOST or tile is not None or not isinstance(e, torch.OutOfMemoryError):
                 raise
             h, w = x.shape[-2:]
             msg = (
@@ -175,6 +189,10 @@ class RestorationModel(core.Model):
                 f"{tuple(x.shape[-2:])} px"
             )
             raise InputError(msg)
+        if self._device is arrays.HOST:  # an array runner: NumPy
+            return np.ascontiguousarray(
+                np.broadcast_to(np.asarray(m > 0).astype(np.float32), (x.shape[0], *m.shape[1:]))
+            )  # ty: ignore[invalid-return-type] - an array runner: NumPy where the base is torch-typed
         return (m > 0).float().expand(x.shape[0], -1, -1, -1).contiguous()
 
     def example_inputs(
@@ -200,8 +218,30 @@ class RestorationModel(core.Model):
         r, s = self._runner, self._runner.scale
         b, _, h, w = x.shape
         padded, region = r.pad(_scale(x, self.variant.io))
-        out = crop(r(padded)["image"], Crop(region.top * s, region.left * s, h * s, w * s))
-        return self._check_outputs({"image": out}, {"image": (b, 3, h * s, w * s)})["image"].clamp(0, 1)
+        output_region = Crop(region.top * s, region.left * s, h * s, w * s)
+        shape = (b, 3, h * s, w * s)
+
+        def finish(output: torch.Tensor) -> torch.Tensor:
+            out = crop(output, output_region)
+            out = self._check_outputs({"image": out}, {"image": shape})["image"]
+            return np.clip(out, 0, 1) if isinstance(out, np.ndarray) else out.clamp(0, 1)
+
+        return r.run_with_post(padded, finish)
+
+    def _tiled_host(self, x: np.ndarray, tile: int) -> np.ndarray:
+        """`_run`'s tiles on NumPy arrays: the same blend, no torch."""
+        b, _, h, w = x.shape
+        s = self._runner.scale
+        out = np.zeros((b, 3, h * s, w * s), np.float32)
+        weight = np.zeros((1, 1, h * s, w * s), np.float32)
+        for top in _starts(h, tile):
+            for left in _starts(w, tile):
+                th, tw = min(tile, h - top), min(tile, w - left)
+                y = self._pass(x[..., top : top + th, left : left + tw])  # ty: ignore[invalid-argument-type] - an array runner: NumPy where the base is torch-typed
+                m = np.outer(_ramp_host(th * s, OVERLAP * s), _ramp_host(tw * s, OVERLAP * s))
+                out[..., top * s : (top + th) * s, left * s : (left + tw) * s] += y * m
+                weight[..., top * s : (top + th) * s, left * s : (left + tw) * s] += m
+        return np.clip(out / weight, 0, 1)
 
     def _run(self, x: torch.Tensor, *, tile: int | None) -> dict[str, torch.Tensor]:
         """One chunk, in one pass or in tiles (ComfyUI `comfy.utils.tiled_scale`, overlap 32)."""
@@ -209,6 +249,8 @@ class RestorationModel(core.Model):
         if tile is None or (h <= tile and w <= tile):
             return {"image": self._pass(x)}
         s = self._runner.scale
+        if self._device is arrays.HOST:
+            return {"image": self._tiled_host(x, tile)}  # ty: ignore[invalid-argument-type, invalid-return-type] - an array runner: NumPy where the base is torch-typed
         out = torch.zeros(b, 3, h * s, w * s, device=x.device)
         weight = torch.zeros(1, 1, h * s, w * s, device=x.device)
         for top in _starts(h, tile):
@@ -218,14 +260,23 @@ class RestorationModel(core.Model):
                 m = _ramp(th * s, OVERLAP * s, x.device)[:, None] * _ramp(tw * s, OVERLAP * s, x.device)[None, :]
                 out[..., top * s : (top + th) * s, left * s : (left + tw) * s] += y * m
                 weight[..., top * s : (top + th) * s, left * s : (left + tw) * s] += m
-        return {"image": (out / weight).clamp_(0, 1)}
+                del y, m
+        return {"image": out.div_(weight).clamp_(0, 1)}
+
+
+def _cat_channels(parts: list[torch.Tensor]) -> torch.Tensor:
+    """`torch.cat` / `np.concatenate` of `[B, C, H, W]` parts along the channels."""
+    if isinstance(parts[0], np.ndarray):
+        return np.concatenate(parts, 1)  # ty: ignore[invalid-return-type]
+    return torch.cat(parts, 1)
 
 
 def _scale(x: torch.Tensor, io: Io) -> torch.Tensor:
-    """`scale` of the RGB channels; a mask channel (inpainting) stays 0 / 1."""
+    """`scale` of the RGB channels; a mask channel (inpainting) stays 0 / 1 (NumPy arrays: no torch)."""
+    sc: Any = scale_host if isinstance(x, np.ndarray) else scale
     if x.shape[1] == 3:  # noqa: PLR2004 - RGB
-        return scale(x, io)
-    return torch.cat([scale(x[:, :3], io), x[:, 3:]], 1)
+        return sc(x, io)
+    return _cat_channels([sc(x[:, :3], io), x[:, 3:]])
 
 
 def synthetic_mask(height: int, width: int, device: torch.device) -> torch.Tensor:
@@ -252,32 +303,48 @@ def _ramp(n: int, feather: int, device: torch.device) -> torch.Tensor:
     return v
 
 
-class _PortableModule(torch.nn.Module):
-    """Scaling, padding, the portable runner (its network and precision), cropping and clamping, without tiling."""
+def _ramp_host(n: int, feather: int) -> np.ndarray:
+    """`_ramp` in NumPy float32."""
+    v = np.ones(n, np.float32)
+    if feather < n:
+        a = np.arange(1, feather + 1, dtype=np.float32) / np.float32(feather)
+        v[:feather] *= a
+        v[n - feather :] *= a[::-1]
+    return v
 
-    def __init__(self, runner: Runner, net: torch.nn.Module) -> None:
-        """Wrap a portable runner; `net` (its `Runner.module()`) holds the parameters."""
-        super().__init__()
-        self.net = net.eval().requires_grad_(requires_grad=False)  # inference only
-        self._runner = runner
-        self.eval()
 
-    def forward(self, image: torch.Tensor, mask: torch.Tensor | None = None) -> torch.Tensor:
-        """`[B, 3, sH, sW]` float32 in `[0, 1]` of RGB `[B, 3, H, W]` in `[0, 1]` (+ inpainting: the mask)."""
-        r, s = self._runner, self._runner.scale
-        h, w = image.shape[-2:]
-        x = image if mask is None else torch.cat([image, (mask > 0).to(image.dtype)], 1)
-        padded, region = r.pad(_scale(x, r.ctx.io))
-        out = crop(r(padded)["image"], Crop(region.top * s, region.left * s, h * s, w * s))
-        return out.float().clamp(0, 1)
+@functools.cache
+def _portable_module_class() -> type:
+    """`_PortableModule` (a torch class: defined at its first use, so importing this module does not import torch)."""
+
+    class _PortableModule(torch.nn.Module):
+        """Scaling, padding, the portable runner (its network and precision), cropping and clamping, without tiling."""
+
+        def __init__(self, runner: Runner, net: torch.nn.Module) -> None:
+            """Wrap a portable runner; `net` (its `Runner.module()`) holds the parameters."""
+            super().__init__()
+            self.net = net.eval().requires_grad_(requires_grad=False)  # inference only
+            self._runner = runner
+            self.eval()
+
+        def forward(self, image: torch.Tensor, mask: torch.Tensor | None = None) -> torch.Tensor:
+            """`[B, 3, sH, sW]` float32 in `[0, 1]` of RGB `[B, 3, H, W]` in `[0, 1]` (+ inpainting: the mask)."""
+            r, s = self._runner, self._runner.scale
+            h, w = image.shape[-2:]
+            x = image if mask is None else torch.cat([image, (mask > 0).to(image.dtype)], 1)
+            padded, region = r.pad(_scale(x, r.ctx.io))
+            out = crop(r(padded)["image"], Crop(region.top * s, region.left * s, h * s, w * s))
+            return out.float().clamp(0, 1)
+
+    return _PortableModule
 
 
 def bench_inputs(model: RestorationModel, size: BenchSize) -> BenchInputs:
     """`fastforks bench` call: one synthetic image `[1, 3, H, W]` in one pass (+ inpainting: a synthetic mask)."""
-    image = synthetic_image(size.height, size.width, model._device)  # noqa: SLF001
+    image = synthetic_image(size.height, size.width, input_device(model))
     if model._runner.mask != "required":  # noqa: SLF001 - the task's own runner contract
         return (image,), {}
-    return (image,), {"mask": synthetic_mask(size.height, size.width, model._device)}  # noqa: SLF001
+    return (image,), {"mask": synthetic_mask(size.height, size.width, input_device(model))}
 
 
 list_models, model_card, _load = task_api(TASK, RestorationModel)

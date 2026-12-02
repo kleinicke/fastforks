@@ -10,13 +10,13 @@ returns the same iterate as upstream's loop.
 from __future__ import annotations
 
 import threading
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.half import pure_half
+from fastforks._core.mlx_cast import keep_float32, to_float32
 from fastforks._core.patch import override
 from fastforks._core.preprocess import IMAGENET_MEAN
 from fastforks._core.tracing import in_onnx_export
@@ -26,20 +26,31 @@ from fastforks.depth.models.depth_anything_v2.fused import FusedHead, FusedViT
 from fastforks.kernels import omni_cg
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.shared import mlx_wrap
-from fastforks.shared.cuda_graphs import CAPTURE_LOCK, capture_stream, free_captured
+from fastforks.shared.cuda_graphs import (
+    CAPTURE_LOCK,
+    capture_stream,
+    empty_graph_cache,
+    free_captured,
+    graph_replay_allowed,
+)
 from fastforks.shared.depth_anything_v2 import fold_layer_scale, sdpa_attention
 
 from .net import (
     MULTIPLE,
+    NUM,
+    PROP,
+    Backbone,
     CBAMBlock,
     CGState,
     OmniDCNet,
+    _cat,
     mono_size,
     quantile_normalise,
     solve,
     sparse_inputs,
     system,
 )
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.depth._runner import Context
@@ -47,13 +58,35 @@ if TYPE_CHECKING:
 _LAYERS = (4, 11, 17, 23)  # fixed: Depth Anything V2 Large's intermediate layers
 _CBAM_BAND_ROWS = 192  # fixed: CBAM convolution band height for large CUDA inputs (memory bound, not numerics)
 _CBAM_MIN_ROWS, _CBAM_MIN_PIXELS = 800, 900_000
+_GUIDE_MIN_PIXELS = 750_000  # fixed: below this, the full-image head's working set is smaller
+_GUIDE_TILE_BYTES = 96 << 20  # fixed: target bytes of one two-branch head input stripe
 
 
-@dataclass(frozen=True)
-class Params:
-    """Options for the depth completion runner."""
-
-    cuda_graphs: bool
+def _banded_guidance(net: Backbone, rgb: torch.Tensor, depth: torch.Tensor) -> tuple[torch.Tensor, ...]:
+    """Assemble the full-resolution guidance heads' inputs a stripe at a time."""
+    b, _, h, w = rgb.shape
+    if b * h * w < _GUIDE_MIN_PIXELS:
+        return Backbone.forward(net, rgb, depth)
+    fe1, fe2, fd2, fd4, fe4 = net.decoder_features(rgb, depth)
+    if fd2.shape[-2:] != fe2.shape[-2:]:
+        fd2 = F.interpolate(fd2, fe2.shape[-2:], mode="bilinear", align_corners=True)
+    guide = fe1.new_empty((b, NUM * PROP, h, w))
+    confidence = fe1.new_empty((b, 1, h, w))
+    rows = max(1, _GUIDE_TILE_BYTES // (b * (fd2.shape[1] + fe2.shape[1]) * fe2.element_size() * w))
+    for start in range(0, h, rows):
+        end = min(start + rows, h)
+        # Each head has two padded 3 x 3 convolutions, giving a two-row input radius.
+        lo, hi = max(start - 2, 0), min(end + 2, h)
+        f2 = torch.cat((fd2[..., lo:hi, :], fe2[..., lo:hi, :]), 1)
+        f1 = fe1[..., lo:hi, :]
+        gd = net.gd_dec0(torch.cat((net.gd_dec1(f2), f1), 1))
+        cf = net.cf_dec0(torch.cat((net.cf_dec1(f2), f1), 1))
+        guide[..., start:end, :].copy_(gd[..., start - lo : end - lo, :])
+        confidence[..., start:end, :].copy_(cf[..., start - lo : end - lo, :])
+        del f2, f1, gd, cf
+    del fe1, fe2, fd2
+    f4 = _cat(fd4, fe4)
+    return guide, confidence, net.ctx_dec0(net.ctx_dec1(f4)), net.cfi_dec0(net.cfi_dec1(f4))
 
 
 def _graph_solve(cg: GraphCG, d: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
@@ -160,6 +193,8 @@ class Portable(Runner):
             pure_half(net.depth_module, fp32=[head.scratch.output_conv2[2]])
             pure_half(net.update_block)  # the RGB-D backbone stays fp32: its PVT features reach ~1e6
             net.prop_layer.float()
+        elif mlx_wrap.twin_dtype() == "float16":  # the twin of a float16 MLX replay: the same conv stays float32
+            keep_float32(net.depth_module.depth_head.scratch.output_conv2[2])
         self.net = net
 
     def _run(self, image: torch.Tensor, prompt: torch.Tensor) -> torch.Tensor:
@@ -191,7 +226,7 @@ class Portable(Runner):
         """The update block and the normal equations `(d, b)` of the linear solve."""
         _, small, mask = sparse_inputs(dep)
         grad, up = self.net.update_block(context)
-        d, b = system(grad.float(), small, mask, conf_in.float())
+        d, b = system(to_float32(grad), small, mask, to_float32(conf_in))
         return d.float(), b.float(), up
 
     def _post(
@@ -223,7 +258,7 @@ class _KernelCG(CGState):
         """Apply the same three-scale FP32 operator in eager execution and graph replay."""
         return omni_cg.apply(p, d)
 
-    CHUNK = 32  # fixed: steps per graph replay (one host sync each)
+    CHUNK = 32  # eager steps between convergence checks
 
     def _advance(self) -> None:
         for _ in range(self.CHUNK):
@@ -240,6 +275,8 @@ class _KernelCG(CGState):
 
 class GraphCG(_KernelCG):
     """Replay CG chunks from a CUDA graph of the repeated solve shape."""
+
+    CHUNK = 16  # shorter capture with the same convergence conditions
 
     def __init__(self, d: torch.Tensor, b: torch.Tensor) -> None:
         """Allocate the state for `b`'s shape and capture the graph."""
@@ -268,7 +305,7 @@ class Kernels(Runner):
     """dpt_fused kernels for Depth Anything V2 Large (fused-epilogue GEMMs, flash attention, NHWC fp16 DPT head).
 
     The GRU step is the portable fp16 module, the RGB-D backbone float32 (its PVT features exceed the fp16 range); the
-    conjugate-gradient solve is float32 replayed as CUDA graphs of 32 steps. The input resize for Depth Anything V2 is
+    conjugate-gradient solve is float32 replayed as CUDA graphs of 16 steps. The input resize for Depth Anything V2 is
     PyTorch's (bicubic, align_corners, as upstream), so the kernels' patch resize is the identity.
     """
 
@@ -288,6 +325,10 @@ class Kernels(Runner):
         self.head = FusedHead(net.depth_module.depth_head, dev, k)
         del net.depth_module
         net.to(dev)
+        override(net.backbone, _banded_guidance)
+        for m in net.backbone.modules():
+            if isinstance(m, torch.nn.ReLU):
+                m.inplace = True
         pure_half(net.update_block)  # the RGB-D backbone stays fp32: its PVT features reach ~1e6
         self.net = net
         self.cg: GraphCG | None = None
@@ -297,7 +338,7 @@ class Kernels(Runner):
 
     def _solve(self, d: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
         """Keep one shape's graph and order its static buffers across CUDA streams."""
-        if not self.ctx.params.cuda_graphs:
+        if not self.ctx.params.cuda_graphs or not graph_replay_allowed():
             return _KernelCG(d, b).run()
         with self._cg_lock:
             if self.cg is not None:
@@ -306,6 +347,7 @@ class Kernels(Runner):
                 else:
                     self._cg_done.synchronize()
                     self.cg = None
+                    empty_graph_cache(b.device, released=True)
             if self.cg is None:
                 if self._cg_seen != b.shape:
                     self._cg_seen = b.shape
@@ -323,6 +365,7 @@ class Kernels(Runner):
             if self.cg is not None:
                 self._cg_done.synchronize()
                 self.cg = None
+                empty_graph_cache(self.ctx.device, released=True)
 
     def _mono(self, image01: torch.Tensor) -> torch.Tensor:
         h, w = image01.shape[-2:]
@@ -352,18 +395,27 @@ class Kernels(Runner):
             d, b = system(grad.float(), small, mask, conf_in.float())
             log_depth = self._solve(d, b)
             depth = torch.exp(net.upsample(log_depth, up))
-            out = net.spn(depth, guide, dep, conf_spn)
+            offsets = net.prop_layer.conv_offset_aff(guide.float())
+            del guide
+            carry = torch.sigmoid(conf_spn.float()) * dep.sign()
+            out = omni_cg.propagate(depth, offsets, 1 - carry, carry * dep)
         return {"depth": out[:, 0, :h, :w]}
 
 
 class _Mlx(
     mlx_wrap.port(  # ty: ignore[unsupported-base]
-        Portable, attrs=(), methods=("_mono", "_backbone", "_update", "_post"), fp32_methods=("_backbone",), prune=True
+        Portable,
+        attrs=(),
+        methods=("_mono", "_backbone", "_update", "_post"),
+        fp32_methods=("_backbone", "_post"),
+        fp32_inputs=("dep", "conf_in"),
+        prune=True,
     )
 ):
     """Apple MLX: the network before and after the linear solve; the conjugate-gradient solve stays PyTorch (CPU).
 
-    As in the portable float16 run, the RGB-D backbone stays float32 (its PVT features overflow float16).
+    As in the portable float16 run, the RGB-D backbone stays float32 (its PVT features overflow float16), and so do
+    the normal equations, the convex upsampling and the propagation.
     """
 
     def _graph(self, x: torch.Tensor, dep: torch.Tensor) -> torch.Tensor:
@@ -374,6 +426,8 @@ class _Mlx(
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
+}
+GRAPH_RUNNERS = {  # `FASTFORKS_MLX_GRAPH=1`: the exported-graph translation the hand port replaced
     "portable_mlx": _Mlx,
     "kernels_mlx": _Mlx,
 }

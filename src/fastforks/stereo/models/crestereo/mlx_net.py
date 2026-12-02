@@ -25,19 +25,18 @@ the upsampling masks' softmax, and the Winograd-domain GRU weights of the kernel
 
 from __future__ import annotations
 
-import functools
 import math
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core.checkpoint import NUMPY_ARRAYS
-from fastforks._core.mlx import converted, mx, to_mx, to_torch, tuning
+from fastforks._core.mlx import converted, mx, per_thread_cache, tuning
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
+from fastforks.shared.mlx_port import tap
 
 if TYPE_CHECKING:
     from types import ModuleType
-
-    import torch
 
     from fastforks.stereo._runner import Context
 
@@ -49,7 +48,7 @@ LAYOUT = "v1"  # version of `prepare`'s parameter layout (part of the conversion
 
 
 # --------------------------------------------------------------------------- weights
-def prepare(state: dict[str, np.ndarray], *, pad: bool) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any], *, pad: bool) -> dict[str, mx.array]:
     """MegEngine checkpoint arrays -> the float32 arrays the forward uses (see module docstring).
 
     `pad`: widen the encoder's 96-channel stage to 128.
@@ -88,12 +87,16 @@ def prepare(state: dict[str, np.ndarray], *, pad: bool) -> dict[str, mx.array]:
     return {k: mx.array(np.ascontiguousarray(v)) for k, v in out.items()}
 
 
-def cast(p32: dict[str, mx.array], dtype: mx.Dtype) -> dict[str, mx.array]:
-    """Parameters in the run dtype; the attention, the flow convolution (fp32 input) and the Winograd-domain GRU
-    weights stay float32.
+def fp32(k: str) -> bool:
+    """Parameters that stay float32 in a float16 run: the attention, the flow convolution (fp32 input) and the
+    Winograd-domain GRU weights (the conversion cache stores them so).
     """
-    keep = lambda k: k.startswith((*ATTENTION, "update_block.encoder.convf1")) or k.endswith(".wino")  # noqa: E731
-    return {k: v if keep(k) else v.astype(dtype) for k, v in p32.items()}
+    return k.startswith((*ATTENTION, "update_block.encoder.convf1")) or k.endswith(".wino")
+
+
+def cast(p32: dict[str, mx.array], dtype: mx.Dtype) -> dict[str, mx.array]:
+    """Parameters in the run dtype, but `fp32`'s (a no-op on arrays the cache stored in the run dtype)."""
+    return {k: v if fp32(k) else v.astype(dtype) for k, v in p32.items()}
 
 
 # --------------------------------------------------------------------------- small ops
@@ -108,7 +111,7 @@ def avg_pool(x, k):
     return x.reshape(n, h // k, k, w // k, k, c).mean(axis=(2, 4))
 
 
-@functools.lru_cache(maxsize=64)
+@per_thread_cache(maxsize=64)
 def _interp_axis(n_in: int, n_out: int):
     src = np.arange(n_out, dtype=np.float64) * ((n_in - 1) / (n_out - 1) if n_out > 1 else 0.0)
     i0 = np.clip(np.floor(src).astype(np.int32), 0, n_in - 1)
@@ -152,7 +155,7 @@ def fnet(ops, p, x):
 
 
 # --------------------------------------------------------------------------- attention at 1/16, float32
-@functools.lru_cache(maxsize=8)
+@per_thread_cache(maxsize=8)
 def position_encoding(c, h, w):
     """`PositionEncodingSine.pe` as `[1, h, w, c]`, with the original's `-log(1e4) / d_model // 2` (a floor
     division: the frequency step is exactly -1).
@@ -183,9 +186,9 @@ def _loftr_layer(p, name, x, source, nhead=8):
     k = (source @ p[f"{name}.k_proj.weight"]).reshape(n, -1, nhead, d)
     v = (source @ p[f"{name}.v_proj.weight"]).reshape(n, -1, nhead, d)
     msg = _linear_attention(q, k, v).reshape(n, length, c) @ p[f"{name}.merge.weight"]
-    msg = mx.fast.layer_norm(msg, p[f"{name}.norm1.weight"], p[f"{name}.norm1.bias"], 1e-5)
+    msg = auto_layer_norm(msg, p[f"{name}.norm1.weight"], p[f"{name}.norm1.bias"], 1e-5)
     msg = mx.maximum(mx.concatenate([x, msg], axis=2) @ p[f"{name}.mlp.0.weight"], 0) @ p[f"{name}.mlp.2.weight"]
-    return x + mx.fast.layer_norm(msg, p[f"{name}.norm2.weight"], p[f"{name}.norm2.bias"], 1e-5)
+    return x + auto_layer_norm(msg, p[f"{name}.norm2.weight"], p[f"{name}.norm2.bias"], 1e-5)
 
 
 def attention(p, f1, f2):
@@ -193,10 +196,10 @@ def attention(p, f1, f2):
     n, h, w, c = f1.shape
     pe = position_encoding(c, h, w)
     s1, s2 = ((x + pe).reshape(n, h * w, c) for x in (f1, f2))
-    s1 = _loftr_layer(p, "self_att_fn.layers.0", s1, s1)
-    s2 = _loftr_layer(p, "self_att_fn.layers.0", s2, s2)
-    s1 = _loftr_layer(p, "cross_att_fn.layers.0", s1, s2)
-    s2 = _loftr_layer(p, "cross_att_fn.layers.0", s2, s1)  # the updated s1, as upstream
+    s1 = tap("self_att_fn[0]", _loftr_layer(p, "self_att_fn.layers.0", s1, s1))
+    s2 = tap("self_att_fn[1]", _loftr_layer(p, "self_att_fn.layers.0", s2, s2))
+    s1 = tap("cross_att_fn[0]", _loftr_layer(p, "cross_att_fn.layers.0", s1, s2))
+    s2 = tap("cross_att_fn[1]", _loftr_layer(p, "cross_att_fn.layers.0", s2, s1))  # the updated s1, as upstream
     return s1.reshape(n, h, w, c), s2.reshape(n, h, w, c)
 
 
@@ -227,11 +230,13 @@ def motion_features(p, flow, corr, dtype, raw=False):
 
 def flow_head(p, hidden):
     h = mx.maximum(conv(hidden, p, "update_block.flow_head.conv1", 1, 1), 0)
-    return conv(h, p, "update_block.flow_head.conv2", 1, 1).astype(mx.float32)
+    return tap("update_block.flow_head", conv(h, p, "update_block.flow_head.conv2", 1, 1)).astype(mx.float32)
 
 
 def mask_head(p, hidden):
-    m = conv(mx.maximum(conv(hidden, p, "update_block.mask.0", 1, 1), 0), p, "update_block.mask.2")
+    m = tap(
+        "update_block.mask", conv(mx.maximum(conv(hidden, p, "update_block.mask.0", 1, 1), 0), p, "update_block.mask.2")
+    )
     return 0.25 * m.astype(mx.float32)
 
 
@@ -276,12 +281,12 @@ def run_pass(ops, p, steps, images, iters, flow_init, dtype, pair=False):
     x = (2 * (images / 255.0) - 1.0).astype(dtype)
     if pair:
         fmaps = steps["fnet"](x)
-        fmap1, fmap2 = fmaps[:1], fmaps[1:]
+        fmap1, fmap2 = tap("fnet", fmaps[:1]), tap("fnet", fmaps[1:])
         mx.eval(fmap1, fmap2)
     else:
-        fmap1 = steps["fnet"](x[:1])
+        fmap1 = tap("fnet", steps["fnet"](x[:1]))
         mx.eval(fmap1)
-        fmap2 = steps["fnet"](x[1:])
+        fmap2 = tap("fnet", steps["fnet"](x[1:]))
         mx.eval(fmap2)
     hidden, inp = mx.tanh(fmap1[..., :HDIM]), mx.maximum(fmap1[..., HDIM:], 0)
     if flow_init is None:
@@ -326,12 +331,11 @@ class Engine:
             layout += f"-{ctx.mode}-wino{int(tune.winograd)}"
         self.ops = ops
         self.dtype = getattr(mx, ctx.dtype)
-        self.p = cast(converted(ctx, layout, build), self.dtype)
+        self.p = cast(converted(ctx, layout, build, dtype=ctx.dtype, fp32=fp32), self.dtype)
         mx.eval(self.p)
         self.steps = make_steps(ops, self.p, self.dtype, tune.compile_steps)
         self.pair = tune.batch_pair
 
-    def __call__(self, left: torch.Tensor, right: torch.Tensor, iters: int) -> torch.Tensor:
-        """Padded `[1, 3, H, W]` 0-255 CPU tensors -> disparity `[1, H, W]` float32 on the CPU."""
-        out = forward(self.ops, self.p, self.steps, to_mx(left), to_mx(right), iters, self.dtype, self.pair)
-        return to_torch(out)
+    def __call__(self, left: mx.array, right: mx.array, iters: int) -> mx.array:
+        """Padded `[1, 3, H, W]` 0-255 arrays -> disparity `[1, H, W]` float32."""
+        return forward(self.ops, self.p, self.steps, left, right, iters, self.dtype, self.pair)

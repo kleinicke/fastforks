@@ -1,0 +1,58 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
+# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+
+[tolerance]
+# CPU float32, measured 2026-11-28 (x86-64): max |diff| 4.3e-3 (0.4b) / 3.8e-3 (1b) on unit normals, mean 5e-4, mean angle
+# 0.06 deg. Upstream rotates q / k in bfloat16 in every dtype, and its resize is OpenCV's uint8 INTER_LINEAR.
+cpu_atol = 0.01
+gpu_mean = 0.003  # CUDA fp16 portable, measured 2026-11-28 (RTX 5060 Ti): mean 4.9e-4 / 5.9e-4, p99 2.2e-3 / 2.5e-3 (0.4b / 1b); bf16 mean 1e-3, p99 4.4e-3
+gpu_p99 = 0.01
+
+[refs."sapiens2-normal-0.4b@1"]
+sha256 = "55446a329f7ed71a07911a744e96be9c6fc81281bb8a7ecbbf0cca3fca1fae01"
+upstream = "https://github.com/facebookresearch/sapiens2@7e5bae88456ac418ff0e58e74106c9fe192055d4"
+settings = "CPU float32, config test_pipeline + data_preprocessor (vis_normal.py protocol), camera frame, torch 2.14.1+cu130"
+
+[refs."sapiens2-normal-1b@1"]
+sha256 = "34062b168cd3a753b3f0ce6635c35842c5394edf3c99d0b324529b114e2eb9fe"
+upstream = "https://github.com/facebookresearch/sapiens2@7e5bae88456ac418ff0e58e74106c9fe192055d4"
+settings = "CPU float32, config test_pipeline + data_preprocessor (vis_normal.py protocol), camera frame, torch 2.14.1+cu130"
+
+[validated."sapiens2-normal-0.4b@1"]
+kernels = ["sapiens2_ops@20cfca7e340c:sm_120", "swiglu@25fe34a2d389:sm_120"]
+symbols = {"sapiens2_ops" = {"inorm_apply" = "342d1cb585f3fe6f", "inorm_finalize" = "710a7f072d2dc48e", "inorm_stats" = "4a5729dafeee46cd", "qkv_prep" = "2b4030c6eaee34e3"}, "swiglu" = {"swiglu" = "407ccde1e32dee74"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00043
+p99_px = 0.00207
+
+[validated."sapiens2-normal-0.4b@1".windows]
+kernels = ["sapiens2_ops@17af2d120c53:sm_120", "swiglu@25fe34a2d389:sm_120"]
+symbols = {"sapiens2_ops" = {"inorm_apply" = "134f41b59a4bd0d2", "inorm_finalize" = "9e3bda2412866a55", "inorm_stats" = "0563fb01cb8b9972", "qkv_prep" = "7e44139d8b706e90"}, "swiglu" = {"swiglu" = "407ccde1e32dee74"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00043
+p99_px = 0.00205
+
+[validated."sapiens2-normal-1b@1"]
+kernels = ["sapiens2_ops@20cfca7e340c:sm_120", "swiglu@25fe34a2d389:sm_120"]
+symbols = {"sapiens2_ops" = {"inorm_apply" = "342d1cb585f3fe6f", "inorm_finalize" = "710a7f072d2dc48e", "inorm_stats" = "4a5729dafeee46cd", "qkv_prep" = "2b4030c6eaee34e3"}, "swiglu" = {"swiglu" = "407ccde1e32dee74"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00055
+p99_px = 0.00238
+
+[validated."sapiens2-normal-1b@1".windows]
+kernels = ["sapiens2_ops@17af2d120c53:sm_120", "swiglu@25fe34a2d389:sm_120"]
+symbols = {"sapiens2_ops" = {"inorm_apply" = "134f41b59a4bd0d2", "inorm_finalize" = "9e3bda2412866a55", "inorm_stats" = "0563fb01cb8b9972", "qkv_prep" = "7e44139d8b706e90"}, "swiglu" = {"swiglu" = "407ccde1e32dee74"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00046
+p99_px = 0.00209

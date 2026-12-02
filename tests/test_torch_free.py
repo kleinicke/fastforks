@@ -1,0 +1,465 @@
+"""MLX runs without torch (docs/plans/torch-free.md, step 1): torch stays installed, but never imported.
+
+- Importing `fastforks` and every task package imports no torch (fast, no GPU).
+- `TORCH_FREE`: the refs whose MLX runners compute on NumPy arrays (`Runner.arrays = "numpy"`); their model modules
+  import without torch. A family joins by porting its MLX runners (see the plan) and adding a ref here.
+- `test_mlx_without_torch`: each of those refs, in a subprocess that cannot import torch, with a warm MLX conversion
+  cache and NumPy outputs, is within the golden's GPU tolerances (`test_golden._check`).
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+from fastforks._core import registry
+
+# task -> refs (with a golden) whose every MLX runner computes on NumPy arrays: a warm MLX run imports no torch
+TORCH_FREE: dict[str, tuple[str, ...]] = {
+    "depth": (
+        "depth-anything-v2-s@1",
+        "midas-dpt-beit-large-512@1",
+        "zoedepth-nk@1",
+        "metric3d-vit-large@1",
+        "pointdit-b-512@1",
+        "pointdit-l-512@1",
+        "unidepth-v2-vitl14@1",
+        "unik3d-vitl@1",
+        "omni-dc@1",
+        "da3-large-1.1@1",
+        "da3metric-large@1",
+        "da3mono-large@1",
+        "depth-pro@1",
+        "video-depth-anything-s@1",
+        "video-depth-anything-metric-s@1",
+        "any2full-s@1",
+        "any2full-b@1",
+        "any2full-l@1",
+        "lingbot-depth@1",
+        "lingbot-depth-dc@1",
+        "prompt-depth-anything-s@1",
+        "prompt-depth-anything-l@1",
+        "depthfm-v1@1",
+        "lotus-normal-d-v1-1@1",
+        "marigold-depth-v1-1@1",
+        "marigold-normals-lcm-v0-1@1",
+        "stablenormal-turbo@1",
+        "moge-2-vits-normal@1",
+        "moge-2-vitb-normal@1",
+        "moge-3-vitl@1",
+        "marigold-v2-depth@1",
+    ),
+    "ocr": (
+        "parseq@1",
+        "parseq-tiny@1",
+        "ppocrv5-mobile@1",
+        "ppocrv5-server@1",
+        "ppocrv6-tiny@1",
+        "ppocrv6-small@1",
+        "ppocrv6-medium@1",
+    ),
+    "retrieval": ("boq-dinov2@1", "megaloc@1", "lvface-b@1"),
+    "calibration": ("anycalib-pinhole@1", "geocalib-pinhole@1"),
+    "features": (
+        "dinov2-vitb14@1",
+        "dinov2-vitb14-reg@1",
+        "dinov3-vitb16@1",
+        "c-radio-v3-b@1",
+        "tipsv2-b14@1",
+        "clip-b16-openai@1",
+        "siglip2-b16-256@1",
+        "pe-core-b16-224@1",
+        "pe-spatial-t16-512@1",
+        "convnext_tiny.fb_in22k@1",
+        "dinov3-convnext-tiny@1",
+    ),
+    "matching": (
+        "loftr-indoor@1",
+        "loftr-outdoor@1",
+        "xfeat@1",
+        "xfeat-lighterglue@1",
+        "dedode-v2-b@1",
+        "dedode-v2-g@1",
+        "loma-b@1",
+        "romav1@1",
+        "romav2@1",
+        "aliked-flexglue@1",
+        "aliked-lightglue@1",
+        "disk-lightglue@1",
+    ),
+    "pose": (
+        "rtmpose-s@1",
+        "hrnet-w32@1",
+        "vitpose-base@1",
+        "sapiens2-pose-0.4b@1",
+        "yunet-n@1",
+        "rtmo-t@1",
+        "rf-detr-keypoint-preview@1",
+        "retinaface-mobilenet0.25@1",
+        "retinaface-resnet50@1",
+        "mediapipe-face-landmarker@1",
+        "mediapipe-hand-landmarker@1",
+    ),
+    "tracking": (
+        "tapir@1",
+        "bootstapir@1",
+        "tapnext@1",
+        "locotrack-b@1",
+        "cotracker3-offline@1",
+        "track-on2@1",
+        "alltracker@1",
+    ),
+    "flow": (
+        "raft-small@1",
+        "raft-large@1",
+        "gmflow-scale2-regrefine6-sintelft@1",
+        "gmflow-scale1-things@1",
+        "flowformer-small-chairs@1",
+        "flowseek-t@1",
+        "megaflow@1",
+        "waft-a1@1",
+        "memfof@1",
+        "memfof-kitti@1",
+        "neuflow-v2@1",
+        "recover-cx@1",
+        "recover-rn@1",
+        "memflow@1",
+        "sea-raft-s@1",
+        "sea-raft-m-spring@1",
+    ),
+    "restoration": (
+        "nafnet-gopro@1",
+        "nafnet-sidd@1",
+        "realesr-general-x4v3@1",
+        "span-x2@1",
+        "realesrgan-x2plus@1",
+        "dat-light-x4@1",
+        "drct-x4@1",
+        "hat-s-x4@1",
+        "swin2sr-x2@1",
+        "swinir-m-x2@1",
+        "realplksr-nomoswebphoto-x4@1",
+        "codeformer@1",
+        "seedvr2-3b@1",
+        "seedvr2-7b@1",
+        "big-lama@1",
+        "gfpgan-v1.4@1",
+        "restormer-deblur@1",
+        "restormer-sidd@1",
+        "uvdoc@1",
+    ),
+    "interpolation": (
+        "rife-4.25@1",
+        "rife-4.26@1",
+        "rife-4.25-lite@1",
+        "film@1",
+        "gimm-vfi-r@1",
+        "gimm-vfi-r-p@1",
+        "ema-vfi@1",
+        "ema-vfi-small@1",
+        "ema-vfi-t@1",
+        "ema-vfi-small-t@1",
+    ),
+    "segmentation": (
+        "bisenet-face-parsing@1",
+        "segformer-b0-ade20k@1",
+        "segformer-b2-clothes@1",
+        "segnext-mscan-t-ade20k@1",
+        "fcn-r101-d8-ade20k@1",
+        "hrnet-w48-fcn-ade20k@1",
+        "deeplabv3plus-r101-d8-ade20k@1",
+        "sapiens2-seg-0.4b@1",
+        "sapiens-seg-0.3b-goliath@1",
+        "eomt-l-dinov2-ade20k@1",
+        "eomt-l-dinov3-ade20k@1",
+        "mask2former-swinl-ade20k@1",
+        "oneformer-swinl-ade20k@1",
+        "dinov2-s-linear-ade20k@1",
+    ),
+    "edges": ("anyline@1", "mlsd@1", "hed@1", "lineart@1", "lineart-anime@1", "pidinet@1", "teed@1"),
+    "matting": ("u2net@1", "isnet@1", "ben2@1", "birefnet@1", "inspyrenet@1", "vitmatte-s@1"),
+    "stereo": (
+        "great-igev-kitti@1",
+        "bridgedepth-sf@1",
+        "cas-gwcnet-gc-sceneflow@1",
+        "cfnet-sceneflow@1",
+        "gwcnet-gc-sceneflow@1",
+        "hitnet-eth3d@1",
+        "nmrf-sceneflow@1",
+        "psmnet-sceneflow@1",
+        "fast-acvnet-sceneflow@1",
+        "fast-acvnet-plus-sceneflow@1",
+        "las2-s@1",
+        "las2-h@1",
+        "mocha-v1-sceneflow@1",
+        "mocha-v2-sceneflow@1",
+        "s2m2-s@1",
+        "monster-sceneflow@1",
+        "monster-plusplus-mix-all@1",
+        "rt-monster-plusplus-mix-all@1",
+        "defom-stereo-vitl-sceneflow@1",
+        "waft-stereo-s@1",
+        "foundationstereo-vit-s@1",
+        "c-foundationstereo-s@1",
+        "igev-stereo-sceneflow@1",
+        "selective-igev-sceneflow@1",
+        "igev-plusplus-sceneflow@1",
+        "aanet-sceneflow@1",
+        "aanet-plus-sceneflow@1",
+        "dlnr-sceneflow@1",
+        "raft-stereo-sceneflow@1",
+        "crestereo-eth3d@1",
+        "fast-foundationstereo@1",
+    ),
+    "detection": (
+        "deim-s-coco@1",
+        "dfine-n-coco@1",
+        "rtdetrv2-s-coco@1",
+        "rf-detr-n-coco@1",
+        "rf-detr-seg-n-coco@1",
+        "lw-detr-tiny-coco@1",
+        "yolox-tiny@1",
+        "rtmdet-tiny-coco@1",
+        "detr-r50-coco@1",
+        "owlv2-b16@1",
+        "grounding-dino-tiny@1",
+        "cellpose-sam@1",
+        "faster-rcnn-r50-fpn-3x-coco@1",
+        "mask-rcnn-r50-fpn-3x-coco@1",
+    ),
+    "classification": (
+        "deit_base_patch16_224.fb_in1k@1",
+        "dinov2_vitl14_lc@1",
+        "falconsai-nsfw-vit@1",
+        "resnet18.tv_in1k@1",
+        "wd-vit-tagger-v3@1",
+        "wd-convnext-tagger-v3@1",
+        "inception_v3.tv_in1k@1",
+        "fastvit_t8.apple_dist_in1k@1",
+        "fastvit_sa24.apple_dist_in1k@1",
+        "convnext_tiny.fb_in1k@1",
+        "efficientnet_b0.tv_in1k@1",
+        "mobilenet_v2.tv2_in1k@1",
+        "mobilenet_v3_large.tv2_in1k@1",
+        "regnety_160.tv2_in1k@1",
+        "alexnet.tv_in1k@1",
+        "vgg16.tv_in1k@1",
+        "densenet121.tv_in1k@1",
+        "squeezenet1_1.tv_in1k@1",
+        "shufflenet_v2_x1_0.tv_in1k@1",
+        "focalnet_tiny_lrf.ms_in1k@1",
+        "hgnetv2_b0.ssld_stage2_ft_in1k@1",
+        "davit_tiny.msft_in1k@1",
+        "tiny_vit_5m_224.dist_in22k_ft_in1k@1",
+        "shvit_s1.in1k@1",
+        "efficientvit_b2.r288_in1k@1",
+        "starnet_s1.in1k@1",
+        "repvit_m0_9.dist_300e_in1k@1",
+        "mobilenetv1_100.ra4_e3600_r224_in1k@1",
+        "coatnet_nano_rw_224.sw_in1k@1",
+        "convnextv2_base.fcmae_ft_in22k_in1k@1",
+        "docling-figure-classifier-v2.5@1",
+        "efficientformer_l1.snap_dist_in1k@1",
+        "efficientformerv2_s0.snap_dist_in1k@1",
+        "efficientnet_v2_s.tv_in1k@1",
+        "eva02_large_patch14_448.mim_m38m_ft_in22k_in1k@1",
+        "mobilenetv4_conv_medium.e500_r256_in1k@1",
+        "pplcnet-doc-ori@1",
+        "vit_so400m_patch14_siglip_378.webli_ft_in1k@1",
+        "swin_base_patch4_window7_224.ms_in22k_ft_in1k@1",
+        "vit_base_patch16_224.augreg2_in21k_ft_in1k@1",
+    ),
+}
+
+# a meta-path finder that fails every torch import and records it (an `except ImportError` must not hide one)
+BLOCK = """
+import importlib.abc, sys
+BLOCKED = []
+class _NoTorch(importlib.abc.MetaPathFinder):
+    def find_spec(self, name, path=None, target=None):
+        if name.partition(".")[0] in {"torch", "torchvision", "triton"}:
+            if sys._getframe(2).f_code.co_filename == "<frozen importlib.util>":
+                return None  # `importlib.util.find_spec` (is the library installed?) imports nothing
+            BLOCKED.append(name)
+            raise ImportError(f"torch-free run imported {name}")
+sys.meta_path.insert(0, _NoTorch())
+def done():
+    assert not BLOCKED, f"imported {BLOCKED}"
+    assert "torch" not in sys.modules
+"""
+
+
+def _blocked(code: str, *args: str) -> subprocess.CompletedProcess[str]:
+    src = Path(__file__).parents[1] / "src"
+    env = os.environ | {"PYTHONPATH": os.pathsep.join([str(src), os.environ.get("PYTHONPATH", "")])}
+    return subprocess.run(
+        [sys.executable, "-c", BLOCK + code, *args], capture_output=True, text=True, env=env, check=False
+    )
+
+
+def _ok(out: subprocess.CompletedProcess[str]) -> None:
+    assert out.returncode == 0, out.stderr[-4000:]
+
+
+def test_import_without_torch():
+    code = "import fastforks\n" + "".join(f"import fastforks.{t}\n" for t in registry.TASKS) + "done()\n"
+    _ok(_blocked(code))
+
+
+def test_load_api_without_torch():
+    """The public names a torch-free run touches: options, the outputs default, model cards, `list_models`."""
+    code = (
+        "import fastforks\n"
+        "assert fastforks.get_outputs() == 'torch'\n"
+        "fastforks.set_outputs('numpy'); assert fastforks.get_outputs() == 'numpy'\n"
+        "assert fastforks.list_models(task='depth')\n"
+        "fastforks.depth.model_card('depth-anything-v2-s')\n"
+        "done()\n"
+    )
+    _ok(_blocked(code))
+
+
+def _refs() -> list[str]:
+    return [ref for refs in TORCH_FREE.values() for ref in refs]
+
+
+@pytest.mark.parametrize("ref", _refs())
+def test_model_module_without_torch(ref):
+    """The model module imports torch-free and its MLX runners compute on NumPy arrays."""
+    pytest.importorskip("mlx.core")  # the MLX modules import it at the top
+    task = next(t for t, refs in TORCH_FREE.items() if ref in refs)
+    _card, _ = registry.resolve(task, ref)
+    code = (
+        "import sys\n"
+        "from fastforks._core import registry\n"
+        "m = registry.import_mlx(registry.resolve(sys.argv[1], sys.argv[2])[0])\n"
+        "mlx = {k: v for k, v in m.RUNNERS.items() if k.endswith('_mlx')}\n"
+        "assert mlx, 'no MLX runner'\n"
+        "assert all(v.arrays == 'numpy' for v in mlx.values()), {k: v.arrays for k, v in mlx.items()}\n"
+        "done()\n"
+    )
+    _ok(_blocked(code, task, ref))
+
+
+# the child: load `ref` on MLX, call it on the stored inputs with NumPy outputs, save the golden's keys
+CHILD = """
+import json
+import numpy as np
+import fastforks
+spec = json.loads(sys.argv[1])
+with np.load(spec["inputs"]) as z:
+    args = [z[f"arg{i}"] for i in range(len(z.files)) if f"arg{i}" in z.files]
+    guide = {k[3:]: z[k] for k in z.files if k.startswith("kw_")}
+m = getattr(fastforks, spec["task"]).load(
+    spec["ref"], device="mlx", mode=spec["mode"], dtype=spec["dtype"], **spec["options"]
+)
+assert m.backend.device == "mlx" and m.backend.mode == spec["mode"], m.backend
+r = m(*args, outputs="numpy", **spec["kwargs"], **guide)
+extras = dict(getattr(r, "extras", {}) or {})
+def read(k):
+    name, _, i = k.partition(".")  # "hidden_states.1": entry 1 of the tuple
+    v = getattr(r, name, None)
+    if name == "texts":  # OCR goldens store code points, zero-padded
+        out = np.zeros((len(v), max(map(len, v), default=0)), np.float32)
+        for n, t in enumerate(v):
+            out[n, : len(t)] = [ord(c) for c in t]
+        return out
+    return v[int(i)] if i and v is not None else v if v is not None else extras.get(k)
+got = {k: read(k) for k in spec["keys"]}
+got = {k: np.asarray(v) for k, v in got.items() if v is not None}
+assert all(isinstance(v, np.ndarray) for v in got.values()), {k: type(v) for k, v in got.items()}
+np.savez(spec["outputs"], **got)
+done()
+"""
+
+
+def _inputs(task: str, want: dict[str, np.ndarray], model: Any) -> list[np.ndarray]:
+    from test_golden import image, pair, size  # noqa: PLC0415 - test_golden imports torch: GPU runs only
+
+    img = want["input"].round().astype(np.uint8) if "input" in want else image()
+    if task == "features":
+        return [img]
+    if task == "stereo":  # the golden's pair, as NumPy
+        return list(pair(*size(model.variant.io.min_size)))
+    if task == "tracking":  # tests/synth.py clip() and the golden's queries
+        from synth import clip  # noqa: PLC0415
+
+        return [np.stack(clip()), np.asarray(want["queries"], np.float32)]
+    if task in {"matching", "flow", "interpolation"}:  # the golden's image pair
+        return [img, want["input2"].round().astype(np.uint8)]
+    if task in {
+        "depth",
+        "classification",
+        "segmentation",
+        "detection",
+        "edges",
+        "restoration",
+        "retrieval",
+        "matting",
+        "pose",
+        "ocr",
+        "calibration",
+    }:
+        return [img]
+    msg = f"no torch-free golden call for task {task!r} yet"
+    raise NotImplementedError(msg)
+
+
+@pytest.mark.model
+@pytest.mark.mlx
+@pytest.mark.parametrize("ref", _refs())
+def test_mlx_without_torch(ref, tmp_path):
+    import torch  # noqa: PLC0415 - the parent compares in torch, the child never imports it
+
+    from synth import prompt_kwargs  # noqa: PLC0415
+    from test_golden import API, TASK, _check, golden, options, outputs  # noqa: PLC0415
+
+    if importlib.util.find_spec("mlx") is None:
+        pytest.skip("no mlx")
+    task = TASK[ref]
+    card = API[task].model_card(ref)
+    want = golden(ref)
+    opts = options(ref, want)
+    keys = sorted(outputs(ref, want))
+    for mode in ("portable", "kernels"):
+        for dtype in card.mlx_dtypes(mode):
+            m = API[task].load(ref, device="mlx", mode=mode, dtype=dtype, **opts)  # warms the conversion cache
+            guide = {
+                f"kw_{k}": want[k].round().astype(np.uint8)
+                for k in ("trimap", "mask")
+                if task in {"matting", "restoration"} and k in want
+            }
+            if task == "depth":  # the depth prompt of a prompted model, as the golden test builds it
+                guide |= {f"kw_{k}": v for k, v in prompt_kwargs(m).items()}
+            if task == "pose" and m.needs_boxes:  # the golden's person boxes
+                guide["kw_boxes"] = np.asarray(want["boxes"], np.float32)
+            np.savez(tmp_path / "in.npz", **{f"arg{i}": a for i, a in enumerate(_inputs(task, want, m))}, **guide)
+            spec: dict[str, Any] = {
+                "task": task,
+                "ref": ref,
+                "mode": mode,
+                "dtype": dtype,
+                "options": opts,
+                "kwargs": {"size": 112, "layers": [0, 1] if "hidden_states" in m.variant.outputs else []}
+                if task == "features"
+                else {"logits": True}
+                if task == "segmentation"
+                else {},
+                "keys": keys,
+                "inputs": str(tmp_path / "in.npz"),
+                "outputs": str(tmp_path / "out.npz"),
+            }
+            _ok(_blocked(CHILD, json.dumps(spec)))
+            with np.load(tmp_path / "out.npz") as z:
+                got = {k: torch.from_numpy(z[k]).float() for k in z.files}
+            if task == "segmentation" and m._runner.probabilities:  # the golden holds the probabilities
+                got["logits"] = got["logits"].exp()
+            _check(ref, mode, outputs(ref, want), got, f"{mode} {dtype} without torch: ")

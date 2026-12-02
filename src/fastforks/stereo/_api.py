@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
-from fastforks._core.bench import BenchInputs, BenchSize, synthetic_pair
+from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_pair
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, _as_tensor, is_batch, to_rgb_pair, unbatch
+from fastforks._core.linux_graph_defaults import ImagePair
 from fastforks._core.model import Backend
-from fastforks.stereo._runner import crop, scale
+from fastforks.stereo._runner import crop, scale, scale_host
 from fastforks.stereo.calibrated import (
     StereoResult,
     build_result,
@@ -116,13 +118,16 @@ class StereoModel(core.Model):
                 raise InputError(msg)
             lt, rt = to_rgb_pair(left, right, self._device)
             self._check_size(lt)
-            maps = unbatch(self._batched(self._run, lt, rt), left)
+            maps = unbatch(self._batched(self._run, lt, rt, graph_input=ImagePair(left, right)), left)
             disparity, confidence = maps.pop("disparity"), maps.pop("confidence", None)
             return plain_result(
                 disparity, confidence, maps, self.variant.ref, self.backend, self.options, device=self._device
             )
         view_names(views)
-        lt, rt = _as_tensor(left).to(self._device), _as_tensor(right).to(self._device)
+        # an array runner (MLX): the calibrated path is torch (rectification maps, flips); the model runs on NumPy
+        # inside it and gives torch tensors (`outputs="torch"`, see `run_views`)
+        device = _cpu() if self._device is arrays.HOST else self._device
+        lt, rt = _as_tensor(left).to(device), _as_tensor(right).to(device)
         if lt.shape != rt.shape:
             msg = f"left and right images differ: {tuple(lt.shape)} vs {tuple(rt.shape)}"
             raise InputError(msg)
@@ -246,15 +251,22 @@ class StereoModel(core.Model):
             out = r(left, right)
         else:
             io = self.variant.io
-            (lp, region), (rp, _) = r.pad(scale(left, io)), r.pad(scale(right, io))
+            sc: Any = scale_host if self._device is arrays.HOST else scale
+            (lp, region), (rp, _) = r.pad(sc(left, io)), r.pad(sc(right, io))
             out = {k: crop(v, region) for k, v in r(lp, rp).items()}
         want = (left.shape[0], *left.shape[-2:])
         return self._check_outputs(out, dict.fromkeys(out, want))
 
 
+def _cpu() -> torch.device:
+    import torch  # noqa: PLC0415 - calibrated calls of an array runner only
+
+    return torch.device("cpu")
+
+
 def bench_inputs(model: StereoModel, size: BenchSize) -> BenchInputs:
     """`fastforks bench` call: a synthetic textured pair `[1, 3, H, W]` (the right view shifted by 8 px)."""
-    return synthetic_pair(size.height, size.width, model._device), {}  # noqa: SLF001
+    return synthetic_pair(size.height, size.width, input_device(model)), {}
 
 
 list_models, model_card, load = task_api(TASK, StereoModel)

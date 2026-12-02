@@ -20,7 +20,7 @@ import contextlib
 import functools
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import torch
 import torch.nn.functional as F
@@ -32,6 +32,7 @@ from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.multiview._runner import Forward, Runner, invert
+from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
 from fastforks.shared.host_blocks import StreamedModuleList
@@ -72,8 +73,14 @@ def _net(ctx: Context) -> Pi3:
     if ctx.params.stream and (ctx.device.type != "cuda" or ctx.dtype != "float16"):
         msg = "Pi3 decoder streaming requires CUDA and float16"
         raise OptionsError(msg)
-    net = Pi3()
-    net.load_state_dict(ctx.state_dict(), strict=True)
+    if ctx.device.type == "cuda" and ctx.dtype == "float16" and not ctx.params.stream:
+        with torch.device("meta"):
+            net = Pi3()
+        half = ("encoder.", "decoder.", "point_decoder.", "conf_decoder.", "camera_decoder.", "register_token")
+        assign_inference_weights(net, ctx.state_dict(), ctx.device, half)
+    else:
+        net = Pi3()
+        net.load_state_dict(ctx.state_dict(), strict=True)
     return net.eval().requires_grad_(requires_grad=False)
 
 
@@ -96,7 +103,9 @@ def outputs(pred: dict[str, torch.Tensor], hn: int, wn: int, h0: int, w0: int) -
     }
 
 
-class _Base(Runner):
+class _Common(Runner):
+    """The runner's inputs and outputs around `predict` (the network itself is the subclass's)."""
+
     intrinsics = "unused"
     cam_to_world = "unused"
     depth_range = "unused"
@@ -104,13 +113,6 @@ class _Base(Runner):
     min_views = 1
     batch = None
     Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        super().__init__(ctx)
-        self.net = _net(ctx)
-        for m in self.net.modules():  # conf_decoder is a deepcopy of point_decoder: its own RoPE2D
-            if isinstance(m, RoPE2D):
-                override(m, _rope_forward)
 
     def resize(self, images: torch.Tensor) -> tuple[torch.Tensor, int, int]:
         h0, w0 = images.shape[-2:]
@@ -144,6 +146,17 @@ class _Base(Runner):
     ) -> dict[str, torch.Tensor]:
         """Depth, points and cameras of every view, in the frame of `images[0]`."""
         return self.forward(images, intrinsics, cam_to_world, depth_range)
+
+
+class _Base(_Common):
+    """The torch network (`net`)."""
+
+    def __init__(self, ctx: Context) -> None:
+        super().__init__(ctx)
+        self.net = _net(ctx)
+        for m in self.net.modules():  # conf_decoder is a deepcopy of point_decoder: its own RoPE2D
+            if isinstance(m, RoPE2D):
+                override(m, _rope_forward)
 
 
 def _rope_forward(self: nn.Module, tokens: torch.Tensor, positions: torch.Tensor) -> torch.Tensor:
@@ -382,17 +395,19 @@ class Kernels(_Fast):
         fastbb.load(ctx.device)
         self.flash, self.check_flash64 = fastbb.Flash64("hh"), fastbb.check_flash64
         enc = self.net.encoder
-        vit = vit_large(
-            img_size=518,
-            patch_size=PATCH,
-            num_register_tokens=4,
-            interpolate_antialias=True,
-            interpolate_offset=0.0,
-            block_chunks=0,
-            init_values=1.0,
-        )
-        vit.half().load_state_dict(enc.state_dict(), strict=False)  # Pi3 deleted the mask token
-        self.encoder = _Encoder(vit.to(ctx.device).eval(), "hh", None)
+        with torch.device("meta"):
+            vit = vit_large(
+                img_size=518,
+                patch_size=PATCH,
+                num_register_tokens=4,
+                interpolate_antialias=True,
+                interpolate_offset=0.0,
+                block_chunks=0,
+                init_values=1.0,
+            )
+        del vit.mask_token  # Pi3's encoder removes the unused masking token.
+        vit.load_state_dict(enc.state_dict(), strict=True, assign=True)
+        self.encoder = _Encoder(vit.eval(), "hh", None)
         self.net.encoder = nn.Identity().eval()  # the fast copy owns the weights now
 
     def patch_tokens(self, x: torch.Tensor) -> torch.Tensor:
@@ -414,4 +429,41 @@ class _Upstream(Portable):
         return self.net(x)
 
 
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": mlx_wrap.port(_Upstream)}
+class _MlxPortable(_Common):
+    """Apple MLX: the network written in MLX operations (`mlx_net`) from the checkpoint's tensors."""
+
+    dtypes = ("float32", "float16")
+    module = Runner.module  # the MLX network is not exportable
+    CACHE_MB: ClassVar[dict[str, int]] = {"*": 128}  # the buffer cache this mode asks for, by variant ('*': all)
+
+    def __init__(self, ctx: Context) -> None:
+        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
+        super().__init__(ctx)
+        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
+
+        from . import mlx_net  # noqa: PLC0415 - imports mlx
+
+        path = ctx.weights()[0]
+        self.mlx = mlx_port.recorded(
+            ctx,
+            mlx_net.LAYOUT,
+            lambda sd: mlx_net.MlxPi3(sd, ctx.dtype),
+            real=ctx.state_dict,
+            skeleton=lambda: mlx_port.header_skeleton(path),
+            sources=mlx_net.SOURCES,
+        )
+        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
+            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
+
+            request_cache(self, mb)
+
+    def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Images `[1, S, 3, hn, wn]` in `[0, 1]` -> upstream prediction dict (`[1, S, ...]`)."""
+        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+
+        return {k: to_torch(v)[None] for k, v in self.mlx(to_mx(x[0].float())).items()}
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Upstream)}

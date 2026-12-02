@@ -14,10 +14,12 @@ from fastforks._core import registry
 from fastforks.depth.models.depth_anything_v2 import model as dav2_model
 from fastforks.depth.models.depth_anything_v2.model import network_size
 from fastforks.depth.models.moge import model as moge_model
-from fastforks.depth.models.unidepth_v2.model import RATIO_BOUNDS, _geometry, _prepare, _restore
+from fastforks.depth.models.unidepth_v2.model import _prepare, _restore
 from fastforks.depth.models.unidepth_v2.net.utils import PinholeCamera
+from fastforks.depth.models.unidepth_v2.params import RATIO_BOUNDS
+from fastforks.depth.models.unidepth_v2.params import geometry as _geometry
 from fastforks.depth.models.unik3d import model as unik3d_model
-from fastforks.shared import midas_beit
+from fastforks.shared.midas_beit import _torch as midas_beit  # the module that holds the index cache
 from fastforks.shared.midas_beit.net.beit import Attention
 from synth import image
 from test_golden import HEAVY_CPU
@@ -79,6 +81,7 @@ def test_dav2_kernels_graph_size(shape, short_side, graphed):
 
 @pytest.mark.model
 @pytest.mark.gpu
+@pytest.mark.usefixtures("graph_lifecycle")
 def test_dav2_kernels_graph_replay_matches_eager():
     """A repeated shape replays a CUDA graph: the eager map bit for bit, fresh outputs, `release_graphs`, opt-out."""
     if not torch.cuda.is_available():
@@ -117,6 +120,7 @@ def test_dav2_kernels_graph_replay_matches_eager():
 
 @pytest.mark.gpu
 @pytest.mark.model
+@pytest.mark.usefixtures("graph_lifecycle")
 def test_any2full_kernels_graph_replay_matches_eager():
     """Any2Full replays its whole pass (embedding, prompt branches, fit) from a graph: eager bit for bit, opt-out."""
     if not torch.cuda.is_available():
@@ -285,7 +289,10 @@ def test_seeded_noise_is_the_cpu_generator_draw(task, family, device):
     The original-code accuracy rows pass the same CPU-generator noise to the authors' pipeline; a device generator
     (upstream's CUDA default) is a different sample, which alone moved Marigold's ETH3D AbsRel by 0.007 (2026-11-11).
     """
-    noise = __import__(f"fastforks.{task}.models.{family}.model", fromlist=["Noise"]).Noise(7)
+    module = __import__(f"fastforks.{task}.models.{family}.model", fromlist=["Noise"])
+    # the SD2 families import the shared `Noise` inside their runners (torch stays out of an MLX run's import)
+    noise_class = getattr(module, "Noise", None) or __import__("fastforks.shared.sd2", fromlist=["Noise"]).Noise
+    noise = noise_class(7)
     dev = torch.device(device)
     # Each family's Noise has its own call (the shapes and dtypes its sampler needs); the first draw is checked:
     # SD2 (Marigold v1, Lotus, ...) casts to the run dtype, Marigold V2 keeps float32, SeedVR2 draws its posterior
@@ -493,8 +500,8 @@ def test_marigold_ddim_step_cached_coefficients(dtype):
 @pytest.mark.parametrize(("h", "w"), [(384, 512), (97, 131), (1000, 30)])
 def test_zoedepth_sizes_are_python_ints(h, w):
     """Resize sizes and pad widths are Python ints (dynamo traces NumPy scalars into tensors)."""
-    from fastforks.depth.models.zoedepth.model import _pads  # noqa: PLC0415
     from fastforks.depth.models.zoedepth.net.midas_core import Resize  # noqa: PLC0415
+    from fastforks.depth.models.zoedepth.params import pads as _pads  # noqa: PLC0415
 
     for method in ("lower_bound", "upper_bound", "minimal"):  # (1000, 30): upper_bound rounds W to 0, as upstream
         size = Resize(512, 384, keep_aspect_ratio=True, ensure_multiple_of=32, resize_method=method).get_size(w, h)
@@ -520,7 +527,7 @@ def test_moge_shift_solver_eager_matches_traced(*, given_focal: bool) -> None:
     want = moge_model._solve_shift(uv, xyz, w, focal)
     keep = w.numpy() > 0
     got = [
-        moge_model._solve_shift_item(
+        moge_model.solve_shift_item(
             uv[i].numpy()[keep[i]], xyz[i].numpy()[keep[i]], None if focal is None else float(focal[i])
         )
         for i in range(2)

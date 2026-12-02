@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import types
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from fastforks.kernels import cudnn_hacc
@@ -13,6 +12,7 @@ from fastforks.stereo._runner import Forward, Runner
 
 from .net.great_igev import GREATStereo
 from .net.inference import fold_for_inference
+from .params import Params
 from .portable import forward_fast
 
 if TYPE_CHECKING:
@@ -21,16 +21,7 @@ if TYPE_CHECKING:
     from fastforks.stereo._runner import Context
 
 
-@dataclass(frozen=True)
-class Params:
-    """Architecture (card `[params]`) and load options (card `[options]`)."""
-
-    max_disp: int
-    iters: int
-    cuda_graphs: bool  # option: kernels replays CUDA graphs for small repeated shapes
-
-
-def _net(ctx: Context) -> GREATStereo:
+def _skeleton(ctx: Context) -> GREATStereo:
     args = types.SimpleNamespace(
         hidden_dims=[128] * 3,
         corr_levels=2,  # upstream `cv_levels` / `cv_radius`
@@ -39,9 +30,13 @@ def _net(ctx: Context) -> GREATStereo:
         n_gru_layers=3,
         max_disp=ctx.params.max_disp,
     )
-    net = GREATStereo(args)
+    return GREATStereo(args).eval()
+
+
+def _net(ctx: Context) -> GREATStereo:
+    net = _skeleton(ctx)
     net.load_state_dict(ctx.state_dict())
-    return net.eval().to(ctx.device)
+    return net.to(ctx.device)
 
 
 class Portable(Runner):
@@ -136,5 +131,6 @@ RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": mlx_wrap.port(Portable, whole="disparity"),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, whole="disparity")}

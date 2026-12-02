@@ -1,0 +1,33 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
+# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+
+[tolerance]
+cpu_atol = 0.002
+gpu_mean = 0.02
+gpu_p99 = 0.25
+
+[refs."cellpose-sam@1"]
+sha256 = "a8e8b73596300e855f74f48c53b9343e24897047db04cd5c44eef866ea8c1cac"
+upstream = "https://github.com/MouseLand/cellpose@a54cb48849b7e225a81e8e43dcb042d42427f543"
+settings = "CPU float32, CellposeModel(gpu=False, use_bfloat16=False).eval defaults, cellpose testdata rgb_2D.png top-left 240x240 crop, instances from the label map (score: mean sigmoid(cellprob)), torch 2.14.1+cu130"
+
+[validated."cellpose-sam@1"]
+kernels = ["cellpose_ops@a099e7658cdc:sm_120", "dpt_fused@48e0065bb7cf:sm_120"]
+symbols = {"cellpose_ops" = {"aug_prep" = "a9dd4c0f993b07f1"}, "dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a628bb6c93ea5c0", "dpt_gemm" = "9ae0a597c481165c", "dpt_head_dot" = "4e1fdc73e46c77bd", "dpt_patches" = "7879a4c7d44a30f9"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.0
+p99_px = 0.0
+
+[validated."cellpose-sam@1".windows]
+kernels = ["cellpose_ops@e1a96639741b:sm_120", "dpt_fused@2d01fadafb47:sm_120"]
+symbols = {"cellpose_ops" = {"aug_prep" = "08cc644750f989a6"}, "dpt_fused" = {"dpt_bilinear" = "002b566d86232c23", "dpt_conv" = "9ab96917f55ef94f", "dpt_gemm" = "5dc50cf17f0f1c83", "dpt_head_dot" = "b8da75530ebd7d20", "dpt_patches" = "28aba0fa764b44f6"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.0
+p99_px = 0.0

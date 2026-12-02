@@ -1,6 +1,6 @@
 [project]
 name = "fastforks-core"
-version = "0.3.0"
+version = "0.4.0"
 description = "Fast, typed inference for published vision models: portable PyTorch and custom-kernel backends."
 readme = "README.md"
 license = "Apache-2.0 AND BSD-3-Clause AND MIT"  # + shared/cnn_kernels (MIT) and the CUTLASS-linked kernels (BSD-3-Clause); tests/test_policy.py checks
@@ -61,6 +61,8 @@ nifti = ["nibabel>=5"]  # fastforks.volume.read_nifti / write_nifti
 transformers = ["transformers>=5.19,<6", "scipy>=1.10"]  # scipy: transformers builds Mask2Former / OneFormer with it
 # `matching.sfm.reconstruct` / `fastforks sfm --reconstruct`: COLMAP's mapper (3.12: also GLOMAP's global mapper).
 sfm = ["pycolmap>=3.11"]
+# `ocr.scan_codes` / `ocr.scan(codes=True)`: barcodes and 2D codes (tapirscan: Rust, MIT OR Apache-2.0).
+codes = ["tapirscan>=1.5"]
 # `device="mlx"`: Apple's MLX runs the families that have a port (card `mlx_dtypes`) on Apple-silicon GPUs.
 mlx = ["mlx>=0.30; sys_platform == 'darwin' and platform_machine == 'arm64'"]
 # Every optional library at once (not TensorRT: CUDA-version specific; not MLX: Apple-silicon only); the `fastforks`
@@ -185,7 +187,7 @@ runtime-evaluated-base-classes = []
   "S603",    # subprocess runs sys.executable with a literal script
 ]
 "src/fastforks/_core/cli.py" = ["T201"]  # the command line prints its output
-"integrations/comfyui/workflows/*.py" = ["T201", "INP001"]  # the example generator: a script that prints
+"integrations/comfyui/example_workflows/*.py" = ["T201", "INP001"]  # the example generator: a script that prints
 "tools/**" = [
   "T201",   # command-line tools print
   "INP001", # scripts, not a package
@@ -203,7 +205,7 @@ runtime-evaluated-base-classes = []
 # MLX graph translator: op handlers mirror torch/aten signatures (positional flags, many positional operands, Any-typed
 # tensors/args), dispatch on literal ranks/dims, read torch FX private attributes, and import mlx lazily (optional
 # dependency, absent off Apple silicon). Splitting these would only obscure the op-by-op correspondence.
-"src/fastforks/shared/mlx_graph.py" = [
+"src/fastforks/shared/mlx_{graph,convcore}.py" = [
   "ANN401", "FBT001", "FBT002", "SLF001", "PLC0415", "PLR0917", "PLR0913", "PLR2004",
   "C901", "PLR0912", "PLR0915", "PLR0911",
   "ARG001", "ARG005",  # handlers share the aten signature and ignore flags MLX has no equivalent for
@@ -217,8 +219,15 @@ runtime-evaluated-base-classes = []
 "tests/test_conv_mlx.py" = ["PLR0917"]
 "tools/mlx_conv_*.py" = ["PLR0917", "SLF001"]
 "src/fastforks/shared/mlx_wrap.py" = ["PLR0913", "FBT003"]
+# Hand-written MLX nets: stage helpers take the parameter dicts and stage tensors positionally.
+"src/fastforks/{shared/mlx_stereo,shared/mlx_vit,stereo/models/cas_gwcnet/mlx_net}.py" = ["PLR0917"]
+# Hand-written RT-MonSter++ MLX net: the compiled step helpers take the layer tuples and stage tensors positionally.
+"src/fastforks/shared/mlx_rt_monster.py" = ["PLR0913", "PLR0917"]
+# Hand-written DEFOM-Stereo MLX net: same positional stage helpers.
+"src/fastforks/shared/mlx_defom.py" = ["ANN401", "ARG002", "ARG004", "FBT001", "PLR0913", "PLR0917", "PLR2004"]
 # One-off measurement scripts (not part of the package, not type-checked).
 "src/fastforks/matching/relative_pose.py" = ["N806"]  # tensor shape names (P, N, A, C)
+"src/fastforks/matching/homography.py" = ["N806"]  # tensor shape names (P, N, C) and coordinates (X, Y)
 "runs/**" = ["ANN", "D", "E501", "FURB", "INP001", "PLC3002", "PLR2004", "PTH", "S607", "SLF001", "T201"]
 # Model packages import their own modules relatively, so a model directory is self-contained.
 "src/fastforks/*/models/**" = ["TID252"]
@@ -318,6 +327,9 @@ allowed-unresolved-imports = [
   "matplotlib", "matplotlib.**",  # one-off chart tools (`uv run --with matplotlib`)
   "ffweights",  # the original-speed bench module, on sys.path at run time
   "mlx", "mlx.**",
+  "mediapipe", "mediapipe.**",  # tools/eval_mediapipe.py
+  "pycolmap", "pycolmap.**",  # optional: matching/sfm.py
+  "tapirscan",  # the codes extra (ocr.scan_codes)
   "comfy", "comfy.**", "folder_paths",  # ComfyUI (integrations/comfyui runs inside it)
 ]
 
@@ -358,7 +370,12 @@ testpaths = ["tests"]
 pythonpath = ["tests", "tools"]  # tests/synth.py (shared with tools/golden); tools checked by tests
 addopts = ["-ra", "--strict-markers", "--strict-config", "--import-mode=importlib"]
 xfail_strict = true
-filterwarnings = ["error"]
+filterwarnings = [
+  "error",
+  # Triton 3.9 warns inside kernel dispatch when this default is implicit. Keep the warning visible
+  # without aborting that dispatch in tests.
+  'default:TRITON_DEFAULT_FP_FUSION is unset:UserWarning:triton\.knobs',
+]
 markers = [
   "model: needs model weights (per-model parity tests)",
   "gpu: needs a CUDA GPU",

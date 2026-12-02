@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -17,17 +16,10 @@ from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.depth_anything_v2 import fold_layer_scale, sdpa_attention
 
 from .net import ViTWarpV8
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.flow._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[options]`."""
-
-    iters: int  # warping iterations (upstream config/eval: 5)
-    cuda_graphs: bool
 
 
 def _net() -> ViTWarpV8:
@@ -120,7 +112,7 @@ class Kernels(Runner):
 
 
 class _OnePair(Portable):
-    """Portable for the MLX port: one pair per call, as before batching (not measured on Apple GPUs)."""
+    """Portable for the graph port: one pair per call, as before batching (not measured on Apple GPUs)."""
 
     batch = 1
 
@@ -128,5 +120,6 @@ class _OnePair(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_OnePair),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OnePair)}

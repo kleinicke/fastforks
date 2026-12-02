@@ -215,7 +215,9 @@ class DptFused:
                 raise ValueError(msg)
             e = self._epi(m, n, y, bias, scale, None, None, None, act)
             e.ldy, e.sh, e.sw, e.gh, e.gw, e.cout = cout, sh, sw, gh, gw, cout
-        cfg = (5 if -(-m // 128) * -(-n // 64) >= self.sms else 6) if acc32 else self.gemm_cfg(m, n, k, act)
+        # fp32-accumulate: always the 64x64 tile (6). A sweep over ViT-B / L / g GEMMs (196 ... 3136 tokens, qkv,
+        # proj, fc1, fc2) found it equal or up to 25 % faster than 128x64 (5): ViT-g fc2 at 196 tokens 113 vs 150 us.
+        cfg = 6 if acc32 else self.gemm_cfg(m, n, k, act)
         self._check(self.lib.dpt_gemm(cfg, m, n, k, x.data_ptr(), lda, w.data_ptr(), e, current_stream()), "gemm")
         return y
 

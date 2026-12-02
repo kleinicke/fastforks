@@ -1313,3 +1313,13 @@ def test_concept_threshold_validated_and_recorded(fake):
     assert m(img, text="coin").options["score_threshold"] == 0.5  # R2-15: the default is recorded too
     assert len(m(img, text="coin", score_threshold=1)) == 0  # the bounds are allowed
     assert m(img, text="coin", score_threshold=0.1).options["score_threshold"] == 0.1
+
+
+def test_bench_inputs_of_an_array_runner_are_made_on_the_cpu():
+    from types import SimpleNamespace  # noqa: PLC0415 - this test only
+
+    from fastforks._core import arrays  # noqa: PLC0415
+    from fastforks._core.bench import input_device  # noqa: PLC0415
+
+    assert input_device(SimpleNamespace(_device=arrays.HOST)) == torch.device("cpu")  # ty: ignore[invalid-argument-type]
+    assert input_device(SimpleNamespace(_device=torch.device("meta"))) == torch.device("meta")  # ty: ignore[invalid-argument-type]

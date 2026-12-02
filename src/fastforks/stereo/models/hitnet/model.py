@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -14,40 +13,24 @@ from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.stereo._runner import Forward, Runner
 
 from .net import weights
-from .net.hitnet import HITNet, Refine
+from .net.hitnet import HITNet
 from .net.pb import read_graph
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.stereo._runner import Context
 
 
-@dataclass(frozen=True)
-class Params:
-    """Architecture of a variant (card `[params]`, identical to the numbers inside the authors' graph)."""
-
-    in_ch: int
-    channels: list[int]
-    disparities: list[int]
-    refine_channels: list[int]
-    refine_dilations: list[list[int]]
-    refine_sad_scale: list[float]
-    pad_multiple: int
-    pad_value: float
-    pad_value_right: float
-    cuda_graphs: bool  # option: kernels replays CUDA graphs for small repeated shapes
-
-    def refine(self) -> list[Refine]:
-        """The refinement stages (`refine_sad_scale` 0: no warp SAD)."""
-        return [
-            Refine(c, tuple(d), s or None)
-            for c, d, s in zip(self.refine_channels, self.refine_dilations, self.refine_sad_scale, strict=True)
-        ]
+def _skeleton(ctx: Context) -> HITNet:
+    """The network without weights (its structure only)."""
+    p = ctx.params
+    return HITNet(p.in_ch, p.channels, p.disparities, p.refine()).eval()
 
 
 def _net(ctx: Context) -> HITNet:
     """The network with the weights of the graph file."""
     p = ctx.params
-    net = HITNet(p.in_ch, p.channels, p.disparities, p.refine())
+    net = _skeleton(ctx)
     path = ctx.weights()[0]
     try:
         state = weights.state_dict(read_graph(path), len(p.channels) - 1)
@@ -187,5 +170,5 @@ RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": mlx_wrap.port(_OnePair, whole="disparity"),
 }
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OnePair, whole="disparity")}

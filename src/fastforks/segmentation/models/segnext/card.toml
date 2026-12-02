@@ -3,7 +3,7 @@ name = "SegNeXt"
 summary = "SegNeXt (Guo et al. 2022): the mmsegmentation ADE20K checkpoints of the MSCAN convolutional-attention backbones (tiny to large) with the light Hamburger head; network vendored from mmsegmentation (no mmseg / mmcv dependency)."
 tier = "stable"
 outputs = ["logits"]
-uses = ["cuda_graphs", "seginfer", "mlx_wrap", "mlx_graph", "mlx_seg"]  # fastforks.shared modules this family imports
+uses = ["cuda_graphs", "mlx_convcore", "mlx_dtype", "mlx_matting", "mlx_port", "mlx_seg", "mlx_wrap", "seg_size", "seginfer"]  # fastforks.shared modules this family imports
 
 [upstream]
 repo = "https://github.com/open-mmlab/mmsegmentation"

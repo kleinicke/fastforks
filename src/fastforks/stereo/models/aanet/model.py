@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -16,6 +15,7 @@ from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.stereo._runner import Forward, Runner
 
 from .net.aanet import AANet
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.stereo._runner import Context
@@ -25,28 +25,13 @@ if TYPE_CHECKING:
 INTERMEDIATE = ("aggregation.fusions.5.fuse_layers.", "aggregation.final_conv.")
 
 
-@dataclass(frozen=True)
-class Params:
-    """Architecture of a variant (variant `params`).
-
-    Attributes:
-        plus: AANet+ (GA-Net feature pyramid + hourglass refinement) instead of AANet (AANet feature extractor + FPN
-            + StereoDRNet refinement).
-        max_disp: Disparity range of the full-resolution cost volume.
-    """
-
-    plus: bool
-    max_disp: int
-    cuda_graphs: bool  # option: kernels replays CUDA graphs for small repeated shapes
-
-
-def _net(ctx: Context) -> AANet:
+def _skeleton(ctx: Context) -> AANet:
     kw = (
         {"feature_type": "ganet", "feature_pyramid": True, "refinement_type": "hourglass"}
         if ctx.params.plus
         else {"feature_type": "aanet", "feature_pyramid_network": True, "refinement_type": "stereodrnet"}
     )
-    net = AANet(
+    return AANet(
         ctx.params.max_disp,
         num_downsample=2,
         no_feature_mdconv=False,
@@ -60,9 +45,13 @@ def _net(ctx: Context) -> AANet:
         mdconv_dilation=2,
         deformable_groups=2,
         **kw,
-    )
+    ).eval()
+
+
+def _net(ctx: Context) -> AANet:
+    net = _skeleton(ctx)
     load_strict(net, ctx.state_dict(), f"{ctx.variant.ref} checkpoint", unused=INTERMEDIATE)
-    return net.eval().to(ctx.device)
+    return net.to(ctx.device)
 
 
 def forward(net: AANet, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
@@ -188,30 +177,16 @@ class MetalKernels(Portable):
         return forward(self.net, left.half(), right.half()).float()  # a float32 disparity
 
 
-class _MlxPortable(Runner):
-    """Apple MLX: the network written in MLX operations (`mlx_net`), one pair per call."""
+class _OnePair(Portable):
+    """Portable for the MLX port: one pair per call (serves the graph switch)."""
 
-    batch = 1  # not measured on Apple GPUs
-    dtypes = ("float32", "float16")
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the PyTorch network and copy its weights to MLX."""
-        super().__init__(ctx)
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        self.net = mlx_net.MlxAANet(_net(ctx), mlx_wrap.run_dtype(ctx))
-
-    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Disparity of a padded pair."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {"disparity": to_torch(self.net(to_mx(left.float()), to_mx(right.float())))}
+    batch = 1
 
 
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=()),
 }
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_OnePair, whole="disparity")}

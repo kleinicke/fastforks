@@ -8,7 +8,6 @@ strips with halos (same values, bounded memory at Middlebury-F); softmax and reg
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 import torch
@@ -31,6 +30,7 @@ from .net.submodule import (
     disparity_variance,
     disparity_variance_confidence,
 )
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -44,14 +44,6 @@ FP32_MODULES = ("dres0_5", "dres1_5", "dres0_6", "dres1_6")
 STRIP, HALO = 256, 64  # stage rows per strip / halo rows (> the 3D stack's receptive field; multiples of 8)
 _CUDA_HALO = 32  # fixed: eager-CUDA strip halo (> the 30-row receptive field below, rounded up for stride alignment)
 _CUDA_HALO_MAX_INPUT = (1024, 1536)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Architecture of a variant (card `[params]` + variant `params`)."""
-
-    max_disp: int
-    cuda_graphs: bool
 
 
 def _net(ctx: Context) -> cfnet:
@@ -369,5 +361,5 @@ RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
     "kernels_mps": MetalKernels,
-    "portable_mlx": mlx_wrap.port(Portable, whole="disparity"),
 }
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, whole="disparity")}

@@ -15,10 +15,10 @@ from __future__ import annotations
 
 import contextlib
 import math
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
+from torch.nn import functional as F
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import fp16_accumulate, half_weights
@@ -28,9 +28,10 @@ from fastforks.shared import mlx_wrap
 from fastforks.tracking._runner import Forward, Runner
 
 from .net.track_on import D, Frame, TrackOn2
+from .params import Params
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
 
     from fastforks.tracking._runner import Context
 
@@ -41,23 +42,17 @@ VIS_SHIFT = math.log(0.8 / 0.2)  # fixed: maps upstream's 0.8 visibility thresho
 GRID_MARGIN = 64  # fixed: upstream get_points_on_a_grid margin W / 64
 
 
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` and `[options]`."""
-
-    arch: str  # DINOv3 backbone of the ViT-Adapter ("vits16plus")
-    vit_scale: float  # upstream vit_upsample_factor: the ViT input is this much larger than the network frame
-    height: int  # the network's frame size (upstream input_size)
-    width: int
-    memory: int  # inference memory in frames (upstream M_i)
-    support_grid: int  # support points per side on frame 0 (upstream support_grid_size; 0 = none)
+def load_weights(ctx: Context) -> dict[str, torch.Tensor]:
+    """The Track-On2 checkpoint (flat) + the DINOv3 ViT (HF safetensors) under the network's names (raw time table)."""
+    sd = ctx.state_dict(0, strip="")
+    sd.update({f"backbone.vit_encoder.dinov3.{k}": v for k, v in ctx.state_dict(1, strip="").items()})
+    return sd
 
 
 def build(ctx: Context) -> TrackOn2:
     """The variant's network from its weights: the Track-On2 checkpoint (flat) + the DINOv3 ViT (HF safetensors)."""
     p = ctx.params
-    sd = ctx.state_dict(0, strip="")
-    sd.update({f"backbone.vit_encoder.dinov3.{k}": v for k, v in ctx.state_dict(1, strip="").items()})
+    sd = load_weights(ctx)
     if "t_embedding" in sd:
         sd["t_embedding"] = TrackOn2.extend_memory(sd["t_embedding"].float(), p.memory)
     net = TrackOn2(p.arch, p.vit_scale, (p.height, p.width), p.memory)
@@ -86,7 +81,7 @@ def track(  # noqa: PLR0913, PLR0917 - the runner call's arguments plus params a
     params: Params,
     amp: torch.dtype | None,
     *,
-    features: Callable[[torch.Tensor], list[Frame]],
+    features: Callable[[torch.Tensor], Iterable[Frame]],
     step: Callable[[torch.Tensor, torch.Tensor, torch.Tensor, Frame], tuple[torch.Tensor, ...]] | None = None,
 ) -> dict[str, torch.Tensor]:
     """`{"tracks": [T, Q, 2], "visibility": [T, Q]}` of frames `frames(t)` `[1, 3, H, W]` in `[0, 1]`."""
@@ -152,7 +147,7 @@ class Portable(Runner):
         self.net = build(ctx).eval().requires_grad_(requires_grad=False).to(ctx.device)
         self.amp = torch.float16 if ctx.dtype == "float16" else None
 
-    def _features(self, video: torch.Tensor) -> list[Frame]:
+    def _features(self, video: torch.Tensor) -> Iterable[Frame]:
         return self.net.features(video)
 
     def _step(  # `TrackOn2.step` with the frame's tensors as arguments: an exportable call
@@ -217,12 +212,23 @@ class Kernels(Portable):
         # every conv / Linear of every frame; stored in fp16 the outputs are bit-identical (480 x 854: 1128 -> 1101 ms)
         half_weights(self.net, channels_last=False)
 
+    def _features(self, video: torch.Tensor) -> Iterable[Frame]:
+        return self.net.iter_features(video)
+
     def __call__(
         self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor
     ) -> dict[str, torch.Tensor]:
         """Tracks and visibility of the queries."""
+
+        def resized(t: int) -> torch.Tensor:
+            return F.interpolate(frames(t), self.net.size, mode="bilinear", align_corners=False)
+
+        # Reduce each large frame before concatenating the encoder batch. Track coordinates still use the input size.
+        h, w = size
+        hn, wn = self.net.size
+        source = resized if h > hn or w > wn else frames
         with fp16_accumulate():
-            return super().__call__(frames, n, size, queries)
+            return super().__call__(source, n, size, queries)
 
     def module(self) -> torch.nn.Module:
         """No exportable module: the blocks run kernel launches."""
@@ -232,5 +238,7 @@ class Kernels(Portable):
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(Portable, attrs=("net.backbone",), methods=("_step",)),
-}  # the per-frame loop is data-dependent: eager; the backbone and the per-frame step are graphs
+}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
+# (the per-frame loop is data-dependent: eager; the backbone and the per-frame step are graphs).
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=("net.backbone",), methods=("_step",))}

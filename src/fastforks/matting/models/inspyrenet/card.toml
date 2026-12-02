@@ -3,7 +3,8 @@ name = "InSPyReNet"
 summary = "InSPyReNet (Kim et al., ACCV 2022): salient object detection with an inverse saliency pyramid: a Swin-B encoder, pyramid attention context modules and scale-invariant context attention that reconstruct the saliency map from a coarse map plus Laplacian residuals. The `transparent-background` models ComfyUI's InSPyReNet nodes run: `inspyrenet` (base, 1024 x 1024) and `inspyrenet-fast` (384 x 384), both trained on the authors' extra-data mix (Plus Ultra)."
 tier = "experimental"
 outputs = ["alpha"]
-uses = ["cnn_kernels", "cuda_graphs", "mlx_wrap", "swin_v1"]  # fastforks.shared modules this family imports
+uses = ["cnn_kernels", "cspnext", "cuda_graphs", "mlx_matting", "mlx_port", "mlx_rsu", "mlx_swin_net", "mlx_wrap", "swin_v1"]  # fastforks.shared modules this family imports
+limitations = ["On Linux CUDA, only measured workloads qualify for graph replay. The base 1024 × 1024 variant currently runs eagerly there. Set `cuda_graph_policy=\"off\"` to keep either variant eager."]
 
 [upstream]
 repo = "https://github.com/plemeri/transparent-background"
@@ -27,6 +28,10 @@ input = "imagenet"  # Remover: static resize to `size` x `size` (PIL bilinear; h
 
 [params]
 size = 1024  # network input side (base_size); the sigmoid map is min-max normalised and resized back (bilinear, align_corners)
+cuda_graph_on_linux = false  # the 1024² replay has little steady benefit and keeps more VRAM
+
+[options]
+cuda_graph_policy = { default = "auto", choices = ["auto", "on", "off"], effect = "speed" }
 
 [modes.portable]
 cuda_dtype = "float16"
@@ -50,5 +55,5 @@ weights = [{ name = "ckpt_base.pth", size = 367520613, sha256 = "0a6fe2a73ab0532
 [[variants]]
 id = "inspyrenet-fast"
 revision = 1
-params = { size = 384 }
+params = { size = 384, cuda_graph_on_linux = true }
 weights = [{ name = "ckpt_fast.pth", size = 367520613, sha256 = "e61ed7e85763dd83a796e1d650ea78604fff524121750858c54a6b560ac58c82", url = "https://github.com/plemeri/transparent-background/releases/download/1.2.12/ckpt_fast.pth" }]

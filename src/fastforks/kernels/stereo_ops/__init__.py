@@ -105,7 +105,7 @@ def dw_line(  # noqa: PLR0913 - input, the conv's weights, axis and the optional
 def soft_argmax(k: CubinModule, cost: torch.Tensor, topk: int = 0) -> torch.Tensor:
     """`sum_d softmax_d(cost) * d` over dim 1 of fp16 `cost` `[N, D, H, W]` (any strides), float32 `[N, 1, H, W]`.
 
-    `topk` 1..8: only the `topk` largest costs per pixel take part (CoEx's top-k regression; lower `d` first on ties).
+    `topk` 1..8: only the `topk` largest costs per pixel take part (top-k regression; lower `d` first on ties).
 
     Raises:
         RuntimeError: Not a 4-D fp16 tensor, no disparities, or `topk` above 8.
@@ -127,7 +127,7 @@ def spx_upsample(k: CubinModule, low: torch.Tensor, logits: torch.Tensor, scale:
     """Superpixel upsampling: each output pixel mixes the 3x3 neighbourhood (zero padded) of its coarse pixel.
 
     `out[n, Y, X] = scale * sum_k softmax_k(logits[n, k, Y, X]) * low[n, Y // f + k // 3 - 1, X // f + k % 3 - 1]`,
-    i.e. `context_upsample(low * scale, softmax(logits))` of LAS2 / `upfeat` of CoEx in one pass, without the
+    i.e. `context_upsample(low * scale, softmax(logits))` of LAS2 in one pass, without the
     unfolded and upsampled float32 intermediates. `low` float32 `[N, 1, h, w]`; `logits` fp16 `[N, 9, h f, w f]`
     (any strides, e.g. a channel slice); returns float32 `[N, h f, w f]`.
 

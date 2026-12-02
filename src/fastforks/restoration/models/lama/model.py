@@ -12,7 +12,6 @@ stay float32 (cuFFT's half precision needs power-of-two sizes).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -28,20 +27,29 @@ from fastforks.shared.cuda_graphs import GraphCache
 
 from .net import FFCResNetGenerator
 from .net.ffc import FourierUnit, fold_batchnorm
+from .params import Params
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from fastforks.restoration._runner import Context
 
 # Lightning checkpoint: the hyper-parameters are OmegaConf containers, the callbacks Lightning's
 _GLOBALS = {**config_globals(), ("pytorch_lightning.callbacks.model_checkpoint", "ModelCheckpoint"): Inert}
 
 
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` and `[options]`."""
+def _skeleton(_: Params | None = None) -> FFCResNetGenerator:
+    """The generator without weights."""
+    return FFCResNetGenerator()
 
-    scale: int  # 1: inpainting keeps the size
-    cuda_graphs: bool  # kernels: replay the network from a CUDA graph
+
+def _network(ctx: Context) -> FFCResNetGenerator:
+    """The generator with the checkpoint loaded (float32, CPU, eval; the BatchNorms not yet folded)."""
+    net = FFCResNetGenerator()
+    sd = ctx.state_dict(key="state_dict", strip="", extra=_GLOBALS)
+    gen = {k.removeprefix("generator."): v for k, v in sd.items() if k.startswith("generator.")}
+    load_strict(net, gen, f"{ctx.variant.ref} checkpoint")
+    return net.eval()
 
 
 def _symmetric(x: torch.Tensor, bottom: int, right: int) -> torch.Tensor:
@@ -114,16 +122,31 @@ class Kernels(Portable):
             if is_base(m, torch.nn.Conv2d) and m.weight.dtype == torch.float16 and m.groups == 1:
                 override(m, _hacc_conv)
         after = cudnn_hacc.capture_after()
-        self.graphs = GraphCache(self._eager, graphs=1, capture_after=after) if ctx.params.cuda_graphs else None
+        self.graphs = (
+            GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)
+            if ctx.params.cuda_graphs
+            else None
+        )
 
     def _eager(self, x: torch.Tensor) -> torch.Tensor:
         with fp16_accumulate():
             return self._inpaint(x)
 
-    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """The inpainted batch."""
-        out = None if self.graphs is None else self.graphs.run((image.device, image.dtype, tuple(image.shape)), image)
-        return {"image": self._eager(image) if out is None else out}
+    def __call__(
+        self, image: torch.Tensor, *, post: Callable[[torch.Tensor], torch.Tensor] | None = None
+    ) -> dict[str, torch.Tensor]:
+        """The inpainted batch, optionally finalized into a new output tensor."""
+        if self.graphs is not None:
+            key = (image.device, image.dtype, tuple(image.shape))
+            out = self.graphs.run(key, image, post=post)
+            if out is not None:
+                return {"image": out}
+        out = self._eager(image)
+        return {"image": out if post is None else post(out)}
+
+    def run_with_post(self, image: torch.Tensor, post: Callable[[torch.Tensor], torch.Tensor]) -> torch.Tensor:
+        """Crop and clamp the borrowed replay output before the cache unlocks."""
+        return self(image, post=post)["image"]
 
     def release_graphs(self) -> None:
         """Free the CUDA graphs and their memory pool."""
@@ -131,4 +154,6 @@ class Kernels(Portable):
             self.graphs.release()
 
 
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": mlx_wrap.port(Portable, whole=True)}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaces
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, whole=True)}

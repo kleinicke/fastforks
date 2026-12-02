@@ -89,3 +89,55 @@ def test_depthwise_mixed_dtypes():
     got = graph_ops.depthwise(x, w, b, (1, 1), (3, 3), (1, 1))
     assert got.dtype == mx.float32
     np.testing.assert_allclose(np.array(got), np.array(ref), atol=1e-4)
+
+
+@pytest.mark.parametrize("dtype", ["float16", "float32"])
+@pytest.mark.parametrize("cin", [64, 96, 160])
+def test_winograd_32_output_channels(dtype, cin):
+    """The hand-written GEMM of 32-channel outputs (dense blocks) agrees with `mx.conv2d`; 64x64 gives 128 tile rows."""
+    rng = np.random.default_rng(cin)
+    dt = getattr(mx, dtype)
+    x = mx.array(rng.standard_normal((1, 64, 64, cin)).astype(np.float32))
+    wt = mx.array((rng.standard_normal((32, 3, 3, cin)) / np.sqrt(9 * cin)).astype(np.float32))
+    b = mx.array(rng.standard_normal(32).astype(np.float32))
+    ref = np.array(mx.conv2d(x, wt, padding=1) + b)
+    y = ops.conv3x3(x.astype(dt), ops.weights(wt, 4, dt), b.astype(dt), m=4)
+    err = np.abs(np.array(y.astype(mx.float32)) - ref).max() / np.abs(ref).max()
+    assert err < (2e-2 if dtype == "float16" else 1e-4)
+
+
+@pytest.mark.parametrize(
+    ("h", "w", "cin", "cout", "d"),
+    [
+        (40, 52, 16, 16, 1),
+        (33, 47, 32, 32, 1),
+        (50, 61, 32, 16, 2),
+        (45, 29, 16, 32, 3),
+        (7, 9, 24, 8, 4),
+        (37, 41, 64, 34, 1),
+        (30, 31, 64, 17, 2),
+    ],
+)
+def test_fused_winograd_matches_conv2d(h, w, cin, cout, d):
+    """`ops.wino` (odd sizes, dilations, bias, residual before a leaky ReLU) against `mx.conv2d` on fp16 data."""
+    mx.random.seed(5)
+    x = mx.random.normal((2, h, w, cin)).astype(mx.float16)
+    wt = (mx.random.normal((cout, 3, 3, cin)) * 0.1).astype(mx.float16)
+    b = mx.random.normal((cout,)).astype(mx.float16)
+    res = mx.random.normal((2, h, w, cout)).astype(mx.float16)
+    slope = mx.full((cout,), 0.2).astype(mx.float16)
+    assert ops.wino_supported(cin, cout, (3, 3), (1, 1), mx.float16)
+    y = ops.wino(x, ops.weights_padded(wt, mx.float16), b, d, cout=cout, act=2, slope=slope, residual=res)
+    ref = (mx.conv2d(x, wt, padding=d, dilation=d) + b + res).astype(mx.float32)
+    ref = mx.where(ref > 0, ref, ref * 0.2)
+    assert float(mx.abs(y.astype(mx.float32) - ref).max()) < 0.08 * max(1.0, float(mx.abs(ref).max()) / 4)
+
+
+@pytest.mark.parametrize(("h", "w", "c"), [(37, 53, 64), (16, 16, 32)])
+def test_winograd_reads_a_nearest_upsampled_input(h: int, w: int, c: int) -> None:
+    """`conv3x3(up=2)` equals the conv of the materialised nearest 2x upsampling."""
+    x = mx.random.normal((1, h, w, c)).astype(mx.float16)
+    u = ops.weights((mx.random.normal((c, 3, 3, c)) * 0.05).astype(mx.float32), 4, mx.float16)
+    b = mx.zeros((c,), dtype=mx.float16)
+    xu = mx.broadcast_to(x[:, :, None, :, None], (1, h, 2, w, 2, c)).reshape(1, 2 * h, 2 * w, c)
+    assert mx.array_equal(ops.conv3x3(x, u, b, m=4, up=2), ops.conv3x3(xu, u, b, m=4))

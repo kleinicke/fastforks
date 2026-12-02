@@ -25,12 +25,11 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import metal_kernel, mx, to_mx, to_torch
+from fastforks._core.mlx import metal_kernel, mx
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import torch
 
 __all__ = ["LAYOUT", "Net", "prepare"]
 
@@ -280,6 +279,11 @@ def _act(x: mx.array) -> mx.array:
     return mx.maximum(x, 0.2 * x)  # LeakyReLU(0.2)
 
 
+def fp32(k: str) -> bool:
+    """`prepare`'s arrays kept (and cached) float32: the biases added in float32."""
+    return k.endswith(("enc.3.b", "last.b"))
+
+
 class Net:
     """The MLX network: the converted weights and one compiled function per image size."""
 
@@ -288,7 +292,7 @@ class Net:
         self.dtype = getattr(mx, dtype)
         self.scales = scales
         # the biases the kernels add stay float32
-        self.p = {k: v if k.endswith(("enc.3.b", "last.b")) else v.astype(self.dtype) for k, v in p32.items()}
+        self.p = {k: v if fp32(k) else v.astype(self.dtype) for k, v in p32.items()}
         mx.eval(self.p)
         self._compiled = mx.compile(self._forward)
 
@@ -320,7 +324,9 @@ class Net:
             levels.append((self._block(x, n), self.p[f"b{n}.last.b"], s))
         return _blend(images, levels)
 
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> torch.Tensor:
-        """The frame at `timestep` of one padded pair `[1, 3, H, W]` (float32, CPU), `[1, 3, H, W]` float32."""
+    def __call__(self, image1: np.ndarray, image2: np.ndarray, timestep: float) -> np.ndarray:
+        """The frame at `timestep` of one padded pair `[1, 3, H, W]` (float32 arrays), `[1, 3, H, W]` float32."""
         t = mx.array([timestep], dtype=mx.float32)
-        return to_torch(self._compiled(to_mx(image1.float()), to_mx(image2.float()), t))
+        out = self._compiled(mx.array(image1), mx.array(image2), t).astype(mx.float32)
+        mx.eval(out)
+        return np.array(out)

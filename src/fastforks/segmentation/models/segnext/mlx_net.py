@@ -1,8 +1,9 @@
 """SegNeXt on Apple MLX, written in `mlx.core` operations (`MlxSegNeXt(net, dtype)`): a normalised image -> logits.
 
-`EncoderDecoder.forward` of the folded network (`net.fold`) as one compiled function, channels last. Written out
-instead of replayed from an exported graph: the export of MSCAN-B's 21 blocks (MSCAN-L: 38) was 1.5-2.3 s of a first
-call whose network runs in 0.1-0.2 s, and the shared depthwise kernel is one Metal shader per layer shape (32 here).
+`EncoderDecoder.forward` of the folded network (`net.fold`), channels last: one compiled function per encoder block
+and three for the decode head, evaluated one in flight. Written out instead of replayed from an exported graph: the
+export of MSCAN-B's 21 blocks (MSCAN-L: 38) was 1.5-2.3 s of a first call whose network runs in 0.1-0.2 s, and the
+shared depthwise kernel is one Metal shader per layer shape (32 here).
 
 - a block's seven strip convolutions are two kernels: the 7, 11 and 21 tap rows in one pass over the 5 x 5 conv's
   output, then their three columns, the sum and the skip in one pass (`a + conv0_2(..) + conv1_2(..) + conv2_2(..)`);
@@ -16,26 +17,34 @@ Depthwise sums accumulate in float32 and are rounded once to the activation dtyp
 
 from __future__ import annotations
 
+import functools
 import math
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core.mlx import metal_kernel, mx
-from fastforks.kernels.graph_mlx.ops import _ERF4
-from fastforks.shared.mlx_graph import conv1x1, conv1x1_ok
-from fastforks.shared.mlx_seg import _resize
-
-from . import net as sn
+from fastforks.kernels.graph_mlx.ops import _ERF4, auto_layer_norm
+from fastforks.shared import mlx_port
+from fastforks.shared.mlx_convcore import conv1x1, conv1x1_ok
+from fastforks.shared.mlx_seg import resize
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-__all__ = ["MlxSegNeXt"]
+__all__ = ["LAYOUT", "SOURCES", "MlxSegNeXt"]
+
+LAYOUT = "segnext-v1"
+SOURCES = (Path(__file__), Path(__file__).with_name("net.py"), Path(__file__).with_name("model.py"))
+GROUPS = 32  # fixed: `net.GROUPS`, the head's GroupNorm groups (net.py imports torch)
+NMF_STEPS = 7  # fixed: `net.NMF_STEPS`
+NMF_EPS = 1e-6  # fixed: `net.NMF_EPS`
 
 _STRIPS = (7, 11, 21)  # fixed: MSCA's strip lengths, as the kernels below hard-code their tap offsets
+_R = 4  # outputs per thread (2, 4 and 8 measured: 4 fastest)
 _PREAMBLE = """
-        const int R = 4;  // outputs per thread
+        const int R = RVAL;  // outputs per thread
         uint c4 = thread_position_in_grid.x, tile = thread_position_in_grid.y, n = thread_position_in_grid.z;
         int H = x_shape[1], W = x_shape[2], C4 = x_shape[3] / 4;
         if (c4 >= C4) return;
@@ -49,7 +58,7 @@ _SQUARE = metal_kernel(
     input_names=["x", "w", "b"],
     output_names=["out"],
     header=_ERF4,
-    source=_PREAMBLE
+    source=_PREAMBLE.replace("RVAL", str(_R))
     + """
         // one thread: 4 adjacent channels of R neighbouring outputs of one row of the K x K depthwise conv (stride 1,
         // same size), with the exact GELU when GELU is set
@@ -86,14 +95,12 @@ _ROWS = metal_kernel(
     name="segnext_strip_rows",
     input_names=["x", "w", "b"],
     output_names=["h7", "h11", "h21"],
-    source=_PREAMBLE
+    source=_PREAMBLE.replace("RVAL", str(_R))
     + """
         // one thread: 4 adjacent channels of R neighbouring outputs of one row of the three 1 x k depthwise convs
         // (`w` holds their 7 + 11 + 21 taps, `b` their biases); every input pixel is loaded once for all of them
         int tiles = (W + R - 1) / R;
         int oh = tile / tiles, ow0 = (tile % tiles) * R;
-        float4 wv[39];
-        for (int j = 0; j < 39; ++j) wv[j] = float4(w4[j * C4 + c4]);
         float4 a7[R], a11[R], a21[R];
         for (int r = 0; r < R; ++r) {
             a7[r] = float4(b4[c4]);
@@ -107,9 +114,9 @@ _ROWS = metal_kernel(
             float4 xv = float4(x4[(row + iw) * C4 + c4]);
             for (int r = 0; r < R; ++r) {
                 int j = t - r;  // the tap of the 21 strip; the shorter strips are centred on it
-                if (j >= 0 && j < 21) a21[r] += xv * wv[18 + j];
-                if (j >= 5 && j < 16) a11[r] += xv * wv[2 + j];
-                if (j >= 7 && j < 14) a7[r] += xv * wv[j - 7];
+                if (j >= 0 && j < 21) a21[r] += xv * float4(w4[(18 + j) * C4 + c4]);
+                if (j >= 5 && j < 16) a11[r] += xv * float4(w4[(2 + j) * C4 + c4]);
+                if (j >= 7 && j < 14) a7[r] += xv * float4(w4[(j - 7) * C4 + c4]);
             }
         }
         for (int r = 0; r < R; ++r) {
@@ -126,7 +133,7 @@ _COLUMNS = metal_kernel(
     name="segnext_strip_columns",
     input_names=["x", "h7", "h11", "h21", "w", "b"],
     output_names=["out"],
-    source=_PREAMBLE
+    source=_PREAMBLE.replace("RVAL", str(_R))
     + """
         // one thread: 4 adjacent channels of R neighbouring outputs of one column of
         // x + conv7x1(h7) + conv11x1(h11) + conv21x1(h21) (`w` holds the 7 + 11 + 21 taps, `b` the summed biases)
@@ -134,8 +141,6 @@ _COLUMNS = metal_kernel(
         const device vec<T, 4>* p7 = (const device vec<T, 4>*)h7;
         const device vec<T, 4>* p11 = (const device vec<T, 4>*)h11;
         const device vec<T, 4>* p21 = (const device vec<T, 4>*)h21;
-        float4 wv[39];
-        for (int j = 0; j < 39; ++j) wv[j] = float4(w4[j * C4 + c4]);
         float4 acc[R];
         for (int r = 0; r < R; ++r) {
             acc[r] = float4(b4[c4]);
@@ -150,9 +155,9 @@ _COLUMNS = metal_kernel(
             float4 v7 = (t >= 7 && t < 14 + R - 1) ? float4(p7[p]) : float4(0.0f);
             for (int r = 0; r < R; ++r) {
                 int j = t - r;
-                if (j >= 0 && j < 21) acc[r] += v21 * wv[18 + j];
-                if (j >= 5 && j < 16) acc[r] += v11 * wv[2 + j];
-                if (j >= 7 && j < 14) acc[r] += v7 * wv[j - 7];
+                if (j >= 0 && j < 21) acc[r] += v21 * float4(w4[(18 + j) * C4 + c4]);
+                if (j >= 5 && j < 16) acc[r] += v11 * float4(w4[(2 + j) * C4 + c4]);
+                if (j >= 7 && j < 14) acc[r] += v7 * float4(w4[(j - 7) * C4 + c4]);
             }
         }
         for (int r = 0; r < R; ++r) {
@@ -176,7 +181,7 @@ def _square(x: mx.array, w: mx.array, b: mx.array, *, gelu: bool = False) -> mx.
     return _SQUARE(
         inputs=[x, w, b],
         template=[("T", x.dtype), ("K", math.isqrt(w.shape[0])), ("GELU", int(gelu))],
-        **_grid(c, h * -(-wd // 4), n),
+        **_grid(c, h * -(-wd // _R), n),
         output_shapes=[x.shape],
         output_dtypes=[x.dtype],
     )[0]
@@ -188,14 +193,14 @@ def _strips(x: mx.array, wh: mx.array, bh: mx.array, wv: mx.array, bv: mx.array)
     rows = _ROWS(
         inputs=[x, wh, bh],
         template=[("T", x.dtype)],
-        **_grid(c, h * -(-wd // 4), n),
+        **_grid(c, h * -(-wd // _R), n),
         output_shapes=[x.shape] * 3,
         output_dtypes=[x.dtype] * 3,
     )
     return _COLUMNS(
         inputs=[x, *rows, wv, bv],
         template=[("T", x.dtype)],
-        **_grid(c, wd * -(-h // 4), n),
+        **_grid(c, wd * -(-h // _R), n),
         output_shapes=[x.shape],
         output_dtypes=[x.dtype],
     )[0]
@@ -215,22 +220,26 @@ def _nmf(x: mx.array, bases: mx.array) -> mx.array:
     xt = x.swapaxes(1, 2)
 
     def coefficients(coef: mx.array, bases: mx.array) -> mx.array:
-        return coef * (x @ bases) / (coef @ (bases.swapaxes(1, 2) @ bases) + sn.NMF_EPS)
+        return coef * (x @ bases) / (coef @ (bases.swapaxes(1, 2) @ bases) + NMF_EPS)
 
     coef = mx.softmax(x @ bases, axis=-1)
-    for _ in range(sn.NMF_STEPS):
+    for _ in range(NMF_STEPS):
         coef = coefficients(coef, bases)
-        bases = bases * (xt @ coef) / (bases @ (coef.swapaxes(1, 2) @ coef) + sn.NMF_EPS)
+        bases = bases * (xt @ coef) / (bases @ (coef.swapaxes(1, 2) @ coef) + NMF_EPS)
     return coefficients(coef, bases) @ bases.swapaxes(1, 2)
 
 
 _Pointwise = tuple[bool, mx.array, mx.array | None]  # GEMM or conv, weight ([in, out] or [out, 1, 1, in]), bias
 
 
+SYNC_BYTES = 8 << 20
+"""An encoder step whose output is at least this large also waits for itself (`_forward`)."""
+
+
 class MlxSegNeXt:
     """The folded network `net` (eval, float32 weights) in `dtype` (the name): one compiled function per input shape."""
 
-    def __init__(self, net: sn.EncoderDecoder, dtype: str) -> None:
+    def __init__(self, net: Any, dtype: str) -> None:  # noqa: ANN401 - the torch network or its skeleton
         """Convert the weights of `net`."""
         self.dtype = getattr(mx, dtype)
         b: Any = net.backbone
@@ -243,13 +252,29 @@ class MlxSegNeXt:
         self.squeeze = self._module(head.squeeze)
         self.ham_in = self._module(head.hamburger.ham_in)
         self.ham_out = self._module(head.hamburger.ham_out)
-        self.bases = mx.array(head.hamburger.bases.float().numpy())
+        b0 = head.hamburger.bases
+        self.bases = mlx_port.tensor(b0, mx.float32, lambda: mx.array(b0.detach().float().numpy()))
         self.align = self._module(head.align)
         self.classifier = self._pointwise(head.conv_seg)
-        self._compiled: Callable[[mx.array], mx.array] = mx.compile(self._forward)
+        # the casts at once: a lazy `astype` keeps its float32 source resident and is redone inside every call
+        mx.eval(self.embeds, self.stages, self.norms, self.squeeze, self.ham_in, self.ham_out, self.bases)
+        mx.eval(self.align, self.classifier)
+        # one compiled function per block (its weights as constants) and three for the head, evaluated one in flight
+        self._blocks = [[mx.compile(functools.partial(self._run_block, p=p)) for p in st] for st in self.stages]
+        self._squeeze_c, self._ham_c, self._out_c = (
+            mx.compile(f) for f in (self._squeeze_step, self._ham_step, self._out_step)
+        )
+        # the patch embeddings and stage norms compiled too: uncompiled, the float32 GELU between the stem's two
+        # convolutions was a chain of full-resolution float32 buffers
+        self._embeds = [mx.compile(functools.partial(self._embed, convs=e)) for e in self.embeds]
+        self._norms = [mx.compile(functools.partial(self._stage_norm, wbe=n)) for n in self.norms]
 
-    def _a(self, t: Any) -> mx.array:  # noqa: ANN401 - a torch tensor
-        return mx.array(np.ascontiguousarray(t.detach().float().numpy())).astype(self.dtype)
+    def _a(self, t: Any, make: Callable[[], mx.array] | None = None) -> mx.array:  # noqa: ANN401 - a torch tensor, the convert callable
+        if make is not None:
+            return mlx_port.tensor(t, self.dtype, lambda: make().astype(self.dtype))
+        return mlx_port.tensor(
+            t, self.dtype, lambda: mx.array(np.ascontiguousarray(t.detach().float().numpy())).astype(self.dtype)
+        )
 
     def _conv(self, conv: Any) -> tuple[mx.array, mx.array]:  # noqa: ANN401 - torch modules
         return self._a(conv.weight.permute(0, 2, 3, 1)), self._a(conv.bias)
@@ -263,7 +288,8 @@ class MlxSegNeXt:
 
     def _depthwise(self, conv: Any) -> mx.array:  # noqa: ANN401
         """`[C, 1, kh, kw]` as `[kh * kw, C]`."""
-        return self._a(conv.weight.flatten(1).T)
+        w = conv.weight
+        return self._a(w.reshape(w.shape[0], w.shape[2] * w.shape[3]).T)
 
     def _block(self, blk: Any) -> dict[str, Any]:  # noqa: ANN401
         sgu, mlp = blk.attn.spatial_gating_unit, blk.mlp
@@ -279,11 +305,14 @@ class MlxSegNeXt:
             ),
             "columns": (
                 mx.concatenate([self._depthwise(m) for m in columns]),
-                self._a(sum(m.bias.detach().double() for m in columns)),
+                self._a(
+                    columns[0].bias,
+                    lambda: mx.array(sum(m.bias.detach().double() for m in columns).float().numpy()),
+                ),
             ),
             "conv3": self._pointwise(sgu.conv3),
             "proj_2": self._pointwise(blk.attn.proj_2),
-            "res_scale": self._a(blk.attn.res_scale.flatten()),
+            "res_scale": self._a(blk.attn.res_scale.reshape(math.prod(blk.attn.res_scale.shape))),
             "fc1": self._pointwise(mlp.fc1),
             "dwconv": (self._depthwise(mlp.dwconv), self._a(mlp.dwconv.bias)),
             "fc2": self._pointwise(mlp.fc2),
@@ -291,7 +320,12 @@ class MlxSegNeXt:
 
     @staticmethod
     def _norm(norm: Any) -> tuple[mx.array, mx.array, float]:  # noqa: ANN401
-        return mx.array(norm.weight.detach().float().numpy()), mx.array(norm.bias.detach().float().numpy()), norm.eps
+        w, b = norm.weight, norm.bias
+        return (
+            mlx_port.tensor(w, mx.float32, lambda: mx.array(w.detach().float().numpy())),
+            mlx_port.tensor(b, mx.float32, lambda: mx.array(b.detach().float().numpy())),
+            norm.eps,
+        )
 
     def _module(self, m: Any) -> tuple[_Pointwise, tuple[mx.array, mx.array, float] | None]:  # noqa: ANN401
         """A head `ConvModule`: its conv and its GroupNorm (None without)."""
@@ -316,7 +350,7 @@ class MlxSegNeXt:
         """GroupNorm of NHWC `x` with float32 statistics."""
         w, b, eps = norm
         n, h, wd, c = x.shape
-        g = x.astype(mx.float32).reshape(n, h * wd, sn.GROUPS, c // sn.GROUPS)
+        g = x.astype(mx.float32).reshape(n, h * wd, GROUPS, c // GROUPS)
         mean = mx.mean(g, axis=(1, 3), keepdims=True)
         var = mx.mean(mx.square(g - mean), axis=(1, 3), keepdims=True)
         return (((g - mean) * mx.rsqrt(var + eps)).reshape(x.shape) * w + b).astype(self.dtype)
@@ -326,25 +360,73 @@ class MlxSegNeXt:
         return x if m[1] is None else self._group_norm(x, m[1])
 
     def _forward(self, image: mx.array) -> mx.array:
+        """The encoder block by block, one evaluation in flight (`step`), then the head (`_decode`).
+
+        One compiled function over the whole network holds every block's transients until its command buffer
+        completes (MSCAN-T float16 at 1024 x 2048: 249 MB against the graph translation's 176). A step whose output is
+        at least `SYNC_BYTES` also waits for itself: two full-size blocks in flight held both's transients (MSCAN-S
+        float32 at 1024 x 2048: 467 MB, one at a time 267, the graph translation 313).
+        """
         x = image.transpose(0, 2, 3, 1).astype(self.dtype)
-        feats = []
-        for embed, blocks, (w, b, eps) in zip(self.embeds, self.stages, self.norms, strict=True):
-            for i, (cw, cb) in enumerate(embed):
-                x = mx.conv2d(_gelu(x) if i else x, cw, stride=2, padding=1) + cb
-            for p in blocks:
-                x = self._run_block(x, p)
-            x = mx.fast.layer_norm(x.astype(mx.float32), w, b, eps).astype(self.dtype)
+        feats, pending = [], []
+
+        def step(y: mx.array) -> mx.array:
+            mx.async_eval(y)
+            if pending:
+                mx.eval(pending.pop())
+            if y.nbytes >= SYNC_BYTES:
+                mx.eval(y)
+            else:
+                pending.append(y)
+            return y
+
+        for embed, blocks, norm in zip(self._embeds, self._blocks, self._norms, strict=True):
+            x = step(embed(x))
+            for block in blocks:
+                x = step(block(x))
+            x = step(norm(x))
             feats.append(x)
+        return self._decode(feats)
+
+    @staticmethod
+    def _embed(x: mx.array, convs: list[tuple[mx.array, mx.array]]) -> mx.array:
+        """A stage's patch embedding: its stride-2 3 x 3 convolutions (a GELU between two)."""
+        for i, (cw, cb) in enumerate(convs):
+            x = mx.conv2d(_gelu(x) if i else x, cw, stride=2, padding=1) + cb
+        return x
+
+    def _stage_norm(self, x: mx.array, wbe: tuple[mx.array, mx.array, float]) -> mx.array:
+        """A stage's closing layer norm (float32)."""
+        w, b, eps = wbe
+        return auto_layer_norm(x.astype(mx.float32), w, b, eps).astype(self.dtype)
+
+    def _decode(self, feats: list[mx.array]) -> mx.array:
+        """The decode head on the four stages' maps, in three compiled parts, each evaluated before the next.
+
+        As one compiled head its transients were alive at once until it completed: MSCAN-T float16 at
+        1024 x 2048, 188 MB against the encoder blocks' 66 at most.
+        """
+        x = self._squeeze_c(feats)
+        mx.eval(x)
+        y = self._ham_c(x)
+        mx.eval(y)
+        return self._out_c(x, y)
+
+    def _squeeze_step(self, feats: list[mx.array]) -> mx.array:
         size = feats[1].shape[1:3]
-        x = mx.concatenate([feats[1]] + [_resize(f, size).astype(self.dtype) for f in feats[2:]], axis=-1)
-        x = _relu(self._conv_module(x, self.squeeze))
+        x = mx.concatenate([feats[1]] + [resize(f, size).astype(self.dtype) for f in feats[2:]], axis=-1)
+        return _relu(self._conv_module(x, self.squeeze))
+
+    def _ham_step(self, x: mx.array) -> mx.array:
         n, h, wd, c = x.shape
         y = _relu(self._conv_module(x, self.ham_in)).astype(mx.float32).reshape(n, h * wd, c)
-        y = _nmf(y, self.bases).reshape(x.shape).astype(self.dtype)
+        return _nmf(y, self.bases).reshape(x.shape).astype(self.dtype)
+
+    def _out_step(self, x: mx.array, y: mx.array) -> mx.array:
         x = _relu(x + self._conv_module(y, self.ham_out))
         x = _relu(self._conv_module(x, self.align))
         return self._pw(x, self.classifier).astype(mx.float32).transpose(0, 3, 1, 2)
 
     def __call__(self, image: mx.array) -> mx.array:
         """Normalised image `[B, 3, H, W]` (sides divisible by 32) -> float32 logits `[B, classes, H / 8, W / 8]`."""
-        return self._compiled(image)
+        return self._forward(image)

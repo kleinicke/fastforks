@@ -14,19 +14,26 @@ convolutions. Written out instead of replayed from an exported graph: the export
 
 from __future__ import annotations
 
+import functools
+from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc, grid_sample, gwc_volume
+from fastforks.shared import mlx_port
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     _Layer = Callable[[mx.array], mx.array]
 
-__all__ = ["MlxAANet"]
+__all__ = ["LAYOUT", "SOURCES", "MlxAANet"]
+
+LAYOUT = "aanet-v1"  # bump on any change of the converted arrays (names, shapes, folds)
+SOURCES = (Path(__file__),)
 
 
 def _folded(weight: Any, bias: Any, norm: Any, axis: int = 0) -> tuple[np.ndarray, np.ndarray]:  # noqa: ANN401 - torch
@@ -106,15 +113,27 @@ class MlxAANet:
 
     # layers: every builder returns a function of one NHWC map ---------------------------------------------------------
 
-    def _a(self, a: np.ndarray) -> mx.array:
-        return mx.array(np.ascontiguousarray(a)).astype(self.dtype)
+    def _t(self, shape: tuple[int, ...], make: Callable[[], np.ndarray]) -> mx.array:
+        """The weight array of `shape` that `make()` computes (cached: `make` is not run on a conversion-cache hit)."""
+
+        def convert() -> mx.array:
+            a = make()
+            if tuple(a.shape) != shape:
+                msg = f"aanet mlx: built {a.shape}, declared {shape}"
+                raise AssertionError(msg)
+            return mx.array(np.ascontiguousarray(a, np.float32)).astype(self.dtype)
+
+        return mlx_port.tensor(SimpleNamespace(shape=shape), self.dtype, convert)
 
     def _conv(self, conv: Any, norm: Any, act: _Layer = _same) -> _Layer:  # noqa: ANN401
         """`conv` (a `Conv2d` or `ConvTranspose2d`), its batch norm or None, and an activation."""
         transposed = bool(conv.transposed)
-        w, b = _folded(conv.weight, conv.bias, norm, axis=1 if transposed else 0)
-        weight = self._a(w.transpose(1, 2, 3, 0) if transposed else w.transpose(0, 2, 3, 1))
-        bias = self._a(b)
+        axis = 1 if transposed else 0
+        perm = (1, 2, 3, 0) if transposed else (0, 2, 3, 1)
+        shape = tuple(int(n) for n in conv.weight.shape)
+        fold = functools.cache(lambda: _folded(conv.weight, conv.bias, norm, axis))
+        weight = self._t(tuple(shape[i] for i in perm), lambda: fold()[0].transpose(perm))
+        bias = self._t((shape[axis],), lambda: fold()[1])
         stride, padding, dilation = int(conv.stride[0]), int(conv.padding[0]), int(conv.dilation[0])
         if transposed:
             return lambda x: act(mx.conv_transpose2d(x, weight, stride=stride, padding=padding) + bias)
@@ -142,13 +161,14 @@ class MlxAANet:
             msg = "MlxAANet: only the modulated deformable convolution with a doubled mask and one group is ported"
             raise NotImplementedError(msg)
         offsets = self._conv(m.offset_conv, None)
-        w, b = _folded(dc.weight, dc.bias, norm)
-        o, c, kh, kw = w.shape
+        o, c, kh, kw = (int(n) for n in dc.weight.shape)
+        fold = functools.cache(lambda: _folded(dc.weight, dc.bias, norm))
         dg, k = int(dc.deformable_groups), kh * kw
         cg = c // dg
         # per offset group, the rows are (tap, channel of the group)
-        weights = [self._a(m) for m in w.reshape(o, dg, cg, k).transpose(1, 3, 2, 0).reshape(dg, k * cg, o)]
-        bias = self._a(b)
+        rows = functools.cache(lambda: fold()[0].reshape(o, dg, cg, k).transpose(1, 3, 2, 0).reshape(dg, k * cg, o))
+        weights = [self._t((k * cg, o), lambda g=g: rows()[g]) for g in range(dg)]
+        bias = self._t((o,), lambda: fold()[1])
         stride, padding, dilation = int(dc.stride), int(dc.padding), int(dc.dilation)
         tap = np.arange(k)
         ty = mx.array((tap // kw * dilation - padding).astype(np.float32))

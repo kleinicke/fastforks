@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 import torch
+from PIL import Image
 
 PACK = Path(__file__).resolve().parents[1] / "integrations" / "comfyui"
 COMMERCIAL_PACK = PACK.parent / "comfyui-commercial"
@@ -207,6 +208,12 @@ def test_depth_and_normals(pack: Any) -> None:
     valid = noisy[noisy.isfinite()]  # scaled by the min / max of the finite pixels (read without a host sync)
     want = torch.where(noisy.isfinite(), ((noisy - valid.min()) / (valid.max() - valid.min())).clamp(0, 1), 0)
     assert torch.equal(c.depth_image(None, noisy)[1], want)
+    log = torch.tensor([[-0.9, -0.2], [0.5, 1.0]])  # log depth with an unknown shift: nearest (-0.9) is white
+    for kind in ("affine_invariant", "affine_invariant_log"):
+        shown = c.depth_image(log, None, kind=kind)[0]
+        assert shown[0, 0] == 1
+        assert shown[1, 1] == 0
+        assert shown[0, 1] > shown[1, 0]
     facing = torch.tensor([0.0, 0.0, -1.0]).expand(2, 3, 3)
     assert torch.allclose(c.normals_image(facing)[:, 0, 0], torch.tensor([0.5, 0.5, 1.0]))
     up = torch.tensor([0.0, -1.0, 0.0]).expand(1, 1, 3)  # y down: -y is up -> green
@@ -274,7 +281,8 @@ def test_batch_size_gives_the_per_image_outputs(pack: Any, monkeypatch: pytest.M
 
         def __call__(self, x: torch.Tensor) -> types.SimpleNamespace:
             shapes.append(tuple(x.shape))
-            return types.SimpleNamespace(depth=None, inverse_depth=x.sum(-3))  # [H, W] or [B, H, W]
+            inv = x.sum(-3)  # [H, W] or [B, H, W]
+            return types.SimpleNamespace(depth=None, inverse_depth=inv, kind="affine_invariant_inverse")
 
     monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Model())
     monkeypatch.setattr(nodes, "each", lambda n, fn: [fn(i) for i in range(n)])
@@ -441,11 +449,11 @@ def test_errors_name_the_backend_input(pack: Any) -> None:
     import fastforks  # noqa: PLC0415
 
     nodes = pack.nodes
-    err = fastforks.KernelUnavailableError("cutlass_conv", "no binary", model="coex")
+    err = fastforks.KernelUnavailableError("cutlass_conv", "no binary", model="psmnet")
     with pytest.raises(fastforks.KernelUnavailableError) as info, nodes.node_errors():
         raise err
     assert str(info.value) == (
-        "coex (backend='kernels'): kernel library 'cutlass_conv' unavailable: no binary; use backend='auto' to fall"
+        "psmnet (backend='kernels'): kernel library 'cutlass_conv' unavailable: no binary; use backend='auto' to fall"
         " back to portable"
     )
     assert info.value.library == "cutlass_conv"
@@ -521,8 +529,11 @@ def test_unlisted_models_say_why(pack: Any, monkeypatch: pytest.MonkeyPatch) -> 
     assert "python_embeded" in why
     assert "did you mean" in str(cstereo.VALIDATE_INPUTS("raft-stereo-middlebur"))
     other_task = str(cstereo.VALIDATE_INPUTS("depth-anything-v2-s"))  # a model of another node: say which one
-    assert other_task == "'depth-anything-v2-s' is not a model of Stereo disparity: it is listed by Depth"
-    assert "no node of this pack runs it" in str(cstereo.VALIDATE_INPUTS("prompt-depth-anything-s"))
+    assert (
+        other_task
+        == "'depth-anything-v2-s' is not a model of Stereo disparity: it is listed by Depth and Refocus photo"
+    )
+    assert "no node of this pack runs it" in str(cstereo.VALIDATE_INPUTS("nnfoundation-cnn"))
     unknown = str(cstereo.VALIDATE_INPUTS("raft-stereo-nothing"))  # only this node's ids are suggested
     assert unknown.startswith("unknown model 'raft-stereo-nothing' for Stereo disparity; did you mean raft-stereo")
     assert "tasks:" not in unknown
@@ -584,7 +595,7 @@ def test_example_workflows_match_the_nodes(pack: Any, monkeypatch: pytest.Monkey
     """Each Fastforks node in the example workflows exists, has one value per widget, a listed model and its links."""
     monkeypatch.setattr(pack.nodes, "upscale_files", list)
     prims = {"STRING", "INT", "FLOAT", "BOOLEAN", "COMBO"}
-    files = sorted((PACK / "workflows").glob("fastforks-w*.json"))
+    files = sorted((PACK / "example_workflows").glob("*.json"))
     assert len(files) >= 14
     for f in files:
         for n in json.loads(f.read_text(encoding="utf-8"))["nodes"]:
@@ -598,25 +609,63 @@ def test_example_workflows_match_the_nodes(pack: Any, monkeypatch: pytest.Monkey
             values = dict(zip(widgets, n["widgets_values"], strict=True))
             if "model" in values:
                 assert values["model"] in ins["model"][0], (f.name, values["model"])
-            assert {i["name"] for i in n["inputs"]} <= set(ins) - set(widgets), (f.name, n["type"])
+            linked = {i["name"] for i in n["inputs"] if "widget" not in i}  # widget inputs: converted widgets
+            assert linked <= set(ins) - set(widgets), (f.name, n["type"])
+            assert {i["widget"]["name"] for i in n["inputs"] if "widget" in i} <= set(widgets), (f.name, n["type"])
+
+
+def test_example_workflows_are_laid_out_cleanly() -> None:
+    """No two nodes or groups overlap, every node is in exactly one group, and each workflow has one note."""
+    sys.path.insert(0, str(PACK / "example_workflows"))
+    try:
+        import make_workflows  # noqa: PLC0415  # ty: ignore[unresolved-import] - the generator holds the checker
+    finally:
+        sys.path.pop(0)
+    for f in sorted((PACK / "example_workflows").glob("*.json")):
+        data = json.loads(f.read_text(encoding="utf-8"))
+        assert make_workflows.overlaps(data) == [], f.name
+        assert any(n["type"] == "MarkdownNote" for n in data["nodes"]), f.name
+        assert data["groups"], f.name
 
 
 def test_commercial_example_workflows_list_only_commercial_models(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """The publish step copies every example workflow but the ones it removes into fastforks-commercial: their models
-    are all in that pack's dropdowns, and the removed ones are exactly those with a model it does not have."""
+    are all in that pack's dropdowns unless the publish step removes the workflow."""
     monkeypatch.setattr(pack.nodes, "upscale_files", list)
     readme = (PACK.parent / "comfyui-commercial" / "README.md").read_text(encoding="utf-8")
-    removed = set(re.findall(r"rm example_workflows/(\S+\.json)", readme))
+    removed = {f"{x}json" for x in re.findall(r"rm example_workflows/(\S+?\.)\* ", readme + " ")}
+    removed |= {f"{x}json" for x in re.findall(r"example_workflows/([\w-]+?\.)\*", readme)}
+    overrides = sorted((PACK / "example_workflows_commercial").glob("*.json"))
+    assert "cp ../comfyui/example_workflows_commercial/*.json" in readme
+    assert len(overrides) == 3
     rejected = set()
-    for f in sorted((PACK / "workflows").glob("fastforks-w*.json")):
+    names = {f.name for f in overrides}
+    files = [f for f in sorted((PACK / "example_workflows").glob("*.json")) if f.name not in names]
+    for f in [*files, *overrides]:
         for n in json.loads(f.read_text(encoding="utf-8"))["nodes"]:
             if not n["type"].startswith("Fastforks"):
                 continue
             node = pack.commercial.NODE_CLASS_MAPPINGS.get(n["type"])
-            model = node.INPUT_TYPES()["required"].get("model") if node else None
-            if node is None or (model and n["widgets_values"][0] not in model[0]):
+            ins = node.INPUT_TYPES() if node else {}
+            model = ins.get("required", {}).get("model")
+            if node is None:
                 rejected.add(f.name)
-    assert removed == rejected == {"fastforks-w14_video_matte.json"}
+            elif model:  # the model's position among the widgets (the converted-to-input ones are not widgets)
+                widgets = [
+                    k
+                    for k, t in {**ins["required"], **ins.get("optional", {})}.items()
+                    if not (len(t) > 1 and t[1].get("forceInput"))
+                    and (isinstance(t[0], list) or t[0] in {"STRING", "INT", "FLOAT", "BOOLEAN", "COMBO"})
+                ]
+                if n["widgets_values"][widgets.index("model")] not in model[0]:
+                    rejected.add(f.name)
+    assert removed == {
+        "background-02_video_matte.json",
+        "geometry-3d-09_track_retrieve.json",
+        "segmentation-05_clothes_mask.json",
+        "video-04_clean_plate.json",
+    }
+    assert rejected <= removed, rejected
 
 
 def test_pack_split(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -624,7 +673,13 @@ def test_pack_split(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     nodes = pack.nodes
     monkeypatch.setattr(nodes, "upscale_files", list)
     full, commercial = pack.NODE_CLASS_MAPPINGS, pack.commercial.NODE_CLASS_MAPPINGS
-    assert set(commercial) == set(full) - {"FastforksParse", "FastforksVideoMatte"}  # only non-commercial models
+    assert set(commercial) == set(full) - {
+        "FastforksGaussians",
+        "FastforksParse",
+        "FastforksVideoMatte",
+        "FastforksVerifyFaces",
+        "FastforksVolumeInteractive",
+    }  # only non-commercial models
     assert all(k.startswith("Fastforks") for k in full)
     assert set(pack.NODE_DISPLAY_NAME_MAPPINGS) == set(full)
     assert set(pack.commercial.NODE_DISPLAY_NAME_MAPPINGS) == set(commercial)
@@ -726,8 +781,18 @@ def test_pack_metadata() -> None:
     assert "sys_platform == 'darwin'" in mlx  # Apple silicon only: the line installs nothing elsewhere
     # the packs call API of this version (`registry.allow_noncommercial`, `device="mlx"`): no older core satisfies;
     # MLX (the `mlx` backends, and what `auto` picks on a Mac) as fastforks-core's `mlx` extra asks for it
-    assert meta["comfyui"]["project"]["dependencies"] == [f"fastforks>={core}", mlx]
-    assert meta["comfyui-commercial"]["project"]["dependencies"] == [f"fastforks-core[timm,transformers]>={core}", mlx]
+    deps = meta["comfyui"]["project"]["dependencies"]
+    assert [deps[0], deps[-1]] == [f"fastforks>={core}", mlx]
+    # the SfM node (pycolmap: wheels for Windows / Linux x86_64 and macOS arm64 only), the Volume node (nibabel) and
+    # Scan codes (tapirscan: no Windows arm64 wheel)
+    extra = deps[1:-1]
+    assert [e.split(">=")[0] for e in extra] == ["pycolmap", "nibabel", "tapirscan"]
+    assert all(sys_platform in extra[0] for sys_platform in ("win32", "linux", "darwin")), extra[0]
+    assert meta["comfyui-commercial"]["project"]["dependencies"] == [
+        f"fastforks-core[timm,transformers]>={core}",
+        *extra,
+        mlx,
+    ]
     assert {m["project"]["version"] for m in meta.values()} == {core}
     assert meta["comfyui-commercial"]["tool"]["comfy"]["DisplayName"].endswith("(commercial use)")
     assert meta["comfyui-commercial"]["tool"]["comfy"]["includes"] == ["fastforks_comfyui", "example_workflows"]
@@ -758,6 +823,72 @@ def test_readme_model_lists_match_the_registry(pack: Any) -> None:
     assert "[non-commercial]" not in commercial
     assert "Parse clothes / face" in full
     assert "Parse clothes / face" not in commercial
+    for text in (full, commercial):  # only the model-free nodes say so; SfM lists both of its dropdowns
+        assert [line for line in text.splitlines() if "no model" in line] == [
+            "- **Warp by flow**: no model (it applies a flow field)",
+            "- **Register point clouds**: no model (it matches geometric features and refines with ICP)",
+            "- **Hand-eye calibration**: no model (it solves the transform from the poses)",
+            "- **Bundle adjustment**: no model (it solves the problem with Levenberg-Marquardt)",
+            "- **Volume post-processing**: no model (it cleans, measures and meshes a label file)",
+            "- **Scan codes**: no model (it decodes barcodes and 2D codes with tapirscan)",
+            "- **Calibrate camera from a chessboard**: no model (it finds the board corners and solves the camera)",
+            "- **Filter blurry photos**: no model (it scores the photos with the variance of the Laplacian)",
+            (
+                "- **Prepare Gaussian splatting dataset**: no model "
+                "(it undistorts the photos and writes the COLMAP and nerfstudio files)"
+            ),
+        ]
+        assert "- **Structure from motion**, `matcher`:" in text
+        assert "- **Structure from motion**, `retrieval`:" in text
+
+
+def test_outputs_are_named_and_defaults_are_listed(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every output socket has a name (and a tooltip if any has one); each pack's default model is one it lists."""
+    monkeypatch.setattr(pack.fp, "get_filename_list", lambda _: [], raising=False)  # Upscale's model files
+    for commercial_only in (False, True):
+        for key, node in pack.nodes.mappings(commercial_only=commercial_only)[0].items():
+            assert len(node.RETURN_NAMES) == len(node.RETURN_TYPES), key
+            assert len(getattr(node, "OUTPUT_TOOLTIPS", node.RETURN_TYPES)) == len(node.RETURN_TYPES), key
+            inputs = node.INPUT_TYPES()["required"]
+            for name, dropdown in node.dropdowns().items():
+                want = (
+                    dropdown.COMMERCIAL_DEFAULT if commercial_only and dropdown.COMMERCIAL_DEFAULT else dropdown.DEFAULT
+                )
+                assert want in dropdown.ids(), f"{key}.{name}: default {want} is not listed (set COMMERCIAL_DEFAULT)"
+                if inputs[name][1]["default"] == inputs[name][0][0] == "none":  # an optional model, off by default
+                    continue
+                assert pack.nodes.model_id(inputs[name][1]["default"]) == want, (key, name)
+
+
+def test_tagged_and_plain_values_validate(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A saved value validates in every dropdown with its licence tag, without it, or with another tag."""
+    monkeypatch.setattr(pack.fp, "get_filename_list", lambda _: [], raising=False)
+    nodes = pack.nodes
+    for commercial_only in (False, True):
+        for key, node in nodes.mappings(commercial_only=commercial_only)[0].items():
+            for name, dropdown in node.dropdowns().items():
+                entries = nodes.labels(dropdown.ids())
+                e = next((x for x in entries if x.endswith("]")), entries[0])
+                plain = nodes.model_id(e)
+                for value in (e, plain, plain + " [licence unclear]", plain + " [non-commercial]"):
+                    assert node.VALIDATE_INPUTS(**{name: value}) is True, (key, name, value)
+                assert node.VALIDATE_INPUTS(**{name: "no-such-model"}) is not True, (key, name)
+
+
+def test_docs_name_every_node(pack: Any) -> None:
+    """docs/comfyui.md has a row per node under its display name; the commercial README names the nodes it lacks."""
+    nodes = pack.nodes
+    docs = (PACK.parents[1] / "docs" / "comfyui.md").read_text(encoding="utf-8")
+    for _, _, title in nodes._NODES:
+        assert f"\n| {nodes.plain_title(title)} |" in docs, title
+    if nodes.not_installed():
+        return
+    readme = (COMMERCIAL_PACK / "README.md").read_text(encoding="utf-8")
+    lacking = readme[readme.index("a node with no such model") :].split("is not in this pack")[0]
+    titles, commercial = nodes.mappings()[1], nodes.mappings(commercial_only=True)[1]
+    for key in set(titles) - set(commercial):
+        name = titles[key].split(" (")[0]
+        assert name in lacking, f"{name}: not named as missing in {COMMERCIAL_PACK / 'README.md'}"
 
 
 def test_prompt_parsing(pack: Any) -> None:
@@ -805,10 +936,10 @@ def test_labels_and_unload_hook(pack: Any) -> None:
     assert nodes.model_id(label) == nc
     assert nodes.labels(["depth-anything-v2-s"]) == ["depth-anything-v2-s"]
     nodes.install_unload_hook()  # second install is a no-op
-    nodes._cache["x"] = object()
+    nodes._cache["x"] = types.SimpleNamespace(release_graphs=lambda: pack.calls.append("graphs"))
     pack.calls.clear()
     pack.mm.unload_all_models()
-    assert pack.calls == ["comfy", "empty"]
+    assert pack.calls == ["comfy", "graphs", "empty"]
     assert not nodes._cache
     assert set(pack.NODE_CLASS_MAPPINGS) == set(pack.NODE_DISPLAY_NAME_MAPPINGS)
 
@@ -851,6 +982,20 @@ def test_comfyui_making_room_frees_our_models(pack: Any, monkeypatch: pytest.Mon
     assert list(nodes._cache) == [("new",), ("elsewhere",)]
     mm.free_memory(100, cuda)  # never enough: every model on that device goes, the other device's stays
     assert list(nodes._cache) == [("elsewhere",)]
+
+
+def test_comfyui_unloads_all_models_after_graph_release_error(pack: Any) -> None:
+    def fail() -> None:
+        msg = "graph release failed"
+        raise RuntimeError(msg)
+
+    nodes = pack.nodes
+    nodes._cache["first"] = SimpleNamespace(release_graphs=fail)
+    nodes._cache["second"] = SimpleNamespace(release_graphs=lambda: pack.calls.append("graphs"))
+    pack.calls.clear()
+    nodes.unload_all()
+    assert pack.calls == ["graphs", "empty"]
+    assert not nodes._cache
 
 
 def test_making_room_on_mps_frees_mlx_models(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -897,10 +1042,13 @@ def test_load_keeps_models_while_memory_lasts(pack: Any, monkeypatch: pytest.Mon
     loads: list[str] = []
     asked: list[float] = []
     cleared: list[str] = []
+    released: list[str] = []
 
     def fake_load(mid: str, **kw: Any) -> Any:
         loads.append(mid)
-        return types.SimpleNamespace(device=kw["device"], backend="portable", release_graphs=lambda: None)
+        return types.SimpleNamespace(
+            device=kw["device"], backend="portable", release_graphs=lambda: released.append(mid)
+        )
 
     monkeypatch.setattr(nodes, "_cache", nodes.OrderedDict())
     monkeypatch.setitem(sys.modules, "mlx.core", SimpleNamespace(clear_cache=lambda: cleared.append("mlx")))
@@ -915,9 +1063,11 @@ def test_load_keeps_models_while_memory_lasts(pack: Any, monkeypatch: pytest.Mon
     assert loads == ids  # each loaded once
     assert asked == [2 * 2**20 + 2**30] * len(ids)  # room asked before each load, never on a cache hit
     assert not cleared
+    assert not released
     monkeypatch.setattr(nodes, "_MAX_CACHED", 2)
     nodes.load("rtdetrv2-r18", "auto", "auto")
     assert [k[0] for k in nodes._cache] == ["realesr-general-x4v3", "rtdetrv2-r18"]  # oldest dropped first
+    assert released == ids[:-1]
     assert cleared == ["mlx"] * (len(ids) - 1)
 
 
@@ -1150,7 +1300,7 @@ def test_video_depth_scales_the_clip(pack: Any, monkeypatch: pytest.MonkeyPatch)
         def video(self, frames: torch.Tensor) -> types.SimpleNamespace:
             seen.append(tuple(frames.shape))
             inv = torch.stack([torch.full((4, 6), 1.0), torch.full((4, 6), 2.0), torch.full((4, 6), 3.0)])
-            return types.SimpleNamespace(depth=None, inverse_depth=inv)
+            return types.SimpleNamespace(depth=None, inverse_depth=inv, kind="affine_invariant_inverse")
 
     monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Clip())
     (out,) = nodes.VideoDepth().run(frames=torch.rand(3, 4, 6, 3), model="m", backend="auto", dtype="auto")
@@ -1684,6 +1834,12 @@ def test_face_restore_detects_aligns_and_pastes_back(pack: Any, monkeypatch: pyt
     nodes.FaceRestore().run(image=one, model="gfpgan-v1.4", backend="auto", dtype="auto", fidelity=0.8)
     assert options == [("codeformer", {"fidelity": 0.8}), ("gfpgan-v1.4", None)]  # GFPGAN has no fidelity
     assert "faces" in nodes.FaceRestore.INPUT_TYPES()["optional"]
+    crops.clear()
+    nodes.FaceRestore().run(image=img[:1], model="codeformer", backend="auto", dtype="auto", faces="aligned crops")
+    assert crops == [(3, 150, 200)]  # the v0.3.0 entry still means aligned_crops: the whole image, no detection
+    for faces in ("paste_back", "aligned crops", "detect and paste back"):  # new and v0.3.0 values validate
+        assert nodes.FaceRestore.VALIDATE_INPUTS(faces=faces) is True
+    assert "faces must be one of" in nodes.FaceRestore.VALIDATE_INPUTS(faces="sideways")
     found = found[:0]  # no face: the image comes back unchanged
     gray = torch.rand(1, 150, 200, 1)
     (out,) = nodes.FaceRestore().run(image=gray, model="codeformer", backend="auto", dtype="auto")
@@ -1742,6 +1898,8 @@ def test_downloads_show_a_progress_bar_and_stop_on_cancel(
 
     from fastforks._core import files  # noqa: PLC0415 - the pack's own import
 
+    for var in ("FASTFORKS_OFFLINE", "HF_HUB_OFFLINE"):  # the test serves its own file: allow the (stubbed) download
+        monkeypatch.delenv(var, raising=False)
     nodes = pack.nodes
     bars: list[Any] = []
 
@@ -1775,3 +1933,44 @@ def test_downloads_show_a_progress_bar_and_stop_on_cancel(
     with pytest.raises(interrupt), nodes.download_bars():
         files.locate(spec, group="fam", env_var="FF_TEST_PATH")
     assert not files.blob_path(spec.sha256).exists()
+
+
+# The models no node lists, each with the reason (all others must be in some dropdown).
+NOT_IN_A_NODE = {
+    **dict.fromkeys(
+        ("depthsplat-small-re10k", "mvsplat-re10k", "resplat-base-re10k", "resplat-small-dl3dv"),
+        "feed-forward splatting: needs known cameras and a depth range, the scene nodes take only images",
+    ),
+    **dict.fromkeys(
+        ("mvsanywhere", "patchmatchnet"),
+        "multi-view stereo: needs known cameras and a depth range, the scene nodes take only images",
+    ),
+    **dict.fromkeys(("nnfoundation-cnn", "nnfoundation-vit"), "volume encoder: features only, no labels to write"),
+}
+
+
+def test_every_model_is_in_a_node_dropdown_or_excluded(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every `list_models()` name is selectable in a node of the full pack, or listed in NOT_IN_A_NODE with a reason."""
+    monkeypatch.setattr(pack.nodes, "upscale_files", list)
+    listed: set[str] = set()
+    for key, node in pack.NODE_CLASS_MAPPINGS.items():
+        if key.startswith("Fastforks"):
+            for part in node.INPUT_TYPES().values():
+                for spec in part.values():
+                    if isinstance(spec[0], list):
+                        listed |= {pack.nodes.model_id(v) for v in spec[0] if isinstance(v, str)}
+    names = set(pack.nodes.fastforks.list_models())
+    assert sorted(names - listed - NOT_IN_A_NODE.keys()) == []
+    assert sorted(NOT_IN_A_NODE.keys() & listed) == []  # stale entries
+    assert sorted(NOT_IN_A_NODE.keys() - names) == []
+
+
+def test_every_example_workflow_has_a_thumbnail() -> None:
+    """ComfyUI's template browser shows `<name>.jpg` next to `<name>.json`: 512 px wide, under 60 KB."""
+
+    for f in sorted((PACK / "example_workflows").glob("*.json")):
+        jpg = f.with_suffix(".jpg")
+        assert jpg.exists(), f"{jpg.name} is missing: run tools/comfyui_run_workflows.py run --thumbs"
+        assert jpg.stat().st_size < 60_000, jpg.name
+        with Image.open(jpg) as im:
+            assert im.size[0] == 512, jpg.name

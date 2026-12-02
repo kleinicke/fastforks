@@ -1,0 +1,147 @@
+"""CLIP / SigLIP 2 text towers: the cards, the token layout and the `encode_text` / `zero_shot` / `search` API."""
+
+from __future__ import annotations
+
+import contextlib
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+from fastforks._core import registry
+from fastforks._core.errors import InputError
+from fastforks.retrieval import RetrievalModel
+from fastforks.retrieval._runner import Runner
+from fastforks.retrieval.models.image_text.model import Portable
+
+REFS = [
+    "clip-b32-openai-text",
+    "clip-b16-openai-text",
+    "clip-l14-openai-text",
+    "siglip2-b16-256-text",
+    "siglip2-l16-256-text",
+]
+
+
+@pytest.mark.parametrize("ref", REFS)
+def test_card(ref: str) -> None:
+    card, variant = registry.cards("retrieval")[ref]
+    p = {**card.params, **variant.params}
+    assert variant.outputs == ("descriptor",)
+    assert (p["kind"] == "siglip") == ref.startswith("siglip2")
+    assert p["context"] == (64 if p["kind"] == "siglip" else 77)
+    licence = (
+        {**card.licence.__dict__, **variant.licence} if hasattr(card.licence, "__dict__") else dict(variant.licence)
+    )
+    assert card.licence.code == "Apache-2.0"
+    assert licence.get("weights", card.licence.weights) in {"MIT", "Apache-2.0"}  # commercial use is allowed
+    assert licence.get("evidence", card.licence.evidence)
+    for w in variant.weights:
+        assert len(w.sha256) == 64
+        assert w.size > 0
+        assert w.url.startswith("https://huggingface.co/")
+        assert "/resolve/" in w.url
+
+
+def _bare(kind: str, context: int) -> Portable:
+    """A `Portable` without a network: only the tokenizer fields `tokens` reads."""
+    r = object.__new__(Portable)
+    r.ctx = SimpleNamespace(params=SimpleNamespace(context=context), device="cpu")
+    r.sigmoid = kind == "siglip"  # ty: ignore[invalid-attribute-access]
+    r._encode = lambda s: [5] * len(s.split()) + ([1] if kind == "siglip" else [])
+    return r
+
+
+def test_siglip_tokens_pad_and_keep_end_token() -> None:
+    r = _bare("siglip", 4)
+    assert r.tokens(["a b"]).tolist() == [[5, 5, 1, 0]]
+    assert r.tokens(["a b c d e f"]).tolist() == [[5, 5, 5, 1]]  # truncated: the end token stays last
+
+
+def test_clip_tokens_pad_to_longest() -> None:
+    assert _bare("clip", 5).tokens(["a b", "a"]).tolist() == [[5, 5], [5, 0]]  # to the longest text, not the context
+
+
+class _Text(Runner):
+    """Two fixed label embeddings; the 'image' is its own descriptor."""
+
+    text = True
+    scale = 10.0
+
+    def __init__(self, *, sigmoid: bool) -> None:
+        self.sigmoid = sigmoid  # ty: ignore[invalid-attribute-access]
+        self.bias = -1.0 if sigmoid else 0.0
+
+    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
+        return {"descriptor": image}
+
+    def encode_text(self, texts: list[str]) -> torch.Tensor:
+        eye = torch.eye(3)
+        return torch.stack([eye[len(t) % 3] for t in texts])
+
+
+def _model(runner: Runner) -> RetrievalModel:
+    class Stub(RetrievalModel):
+        dim = 3  # type: ignore[assignment]
+
+        def __init__(self) -> None:
+            self._runner = runner
+            self.variant = SimpleNamespace(ref="stub@1")
+
+        def _session(self, **_: object):
+            return contextlib.nullcontext()
+
+        def _check_outputs(self, out, shapes, **_):
+            assert {k: tuple(v.shape) for k, v in out.items()} == shapes
+            return out
+
+        def __call__(self, image):
+            return SimpleNamespace(descriptor=image.reshape(-1, 3))
+
+    return Stub()
+
+
+def test_encode_text_shapes_and_errors() -> None:
+    m = _model(_Text(sigmoid=False))
+    assert m.encode_text("a").shape == (3,)
+    assert m.encode_text(["a", "bb"]).shape == (2, 3)
+    for bad in ([], [1], 5):
+        with pytest.raises(InputError, match="texts must be"):
+            m.encode_text(bad)  # type: ignore[arg-type]
+    plain = _model(_Text(sigmoid=False))
+    plain._runner.text = False  # type: ignore[misc]  # ty: ignore[invalid-attribute-access]
+    with pytest.raises(InputError, match="no text tower"):
+        plain.encode_text("a")
+
+
+def test_zero_shot_softmax_and_sigmoid() -> None:
+    img = torch.tensor([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]).reshape(2, 3, 1, 1)
+    labels = ["a", "bb", "ccc"]  # embeddings e1, e2, e0 (length % 3)
+    p = _model(_Text(sigmoid=False)).zero_shot(img, labels, template="{}")
+    assert p.shape == (2, 3)
+    assert torch.allclose(p.sum(-1), torch.ones(2))
+    assert p.argmax(-1).tolist() == [2, 0]
+    s = _model(_Text(sigmoid=True)).zero_shot(img[0], labels, template="{}")
+    assert s.shape == (3,)
+    assert torch.allclose(s[2], torch.sigmoid(torch.tensor(9.0)))
+    assert torch.allclose(s[0], torch.sigmoid(torch.tensor(-1.0)))
+
+
+def test_search_orders_images() -> None:
+    m = _model(_Text(sigmoid=False))
+    db = torch.eye(3)
+    scores, index = m.search("a", db, k=2)  # "a" -> e1
+    assert index[0] == 1
+    assert scores.shape == index.shape == (2,)
+    assert m.search(["a", "bb"], db, k=1)[1].shape == (2, 1)
+
+
+def test_zero_shot_rejects_a_bare_label_string_and_a_template_without_slot() -> None:
+    m = _model(_Text(sigmoid=False))
+    img = torch.tensor([1.0, 0.0, 0.0]).reshape(1, 3, 1, 1)
+    with pytest.raises(InputError, match="labels must be"):
+        m.zero_shot(img, "cat")  # type: ignore[arg-type]
+    with pytest.raises(InputError, match="labels must be"):
+        m.zero_shot(img, [])
+    with pytest.raises(InputError, match=r"template must contain"):
+        m.zero_shot(img, ["a", "b"], template="a photo")

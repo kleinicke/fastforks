@@ -1,0 +1,102 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
+# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+
+[tolerance]
+cpu_atol = 0.002
+gpu_mean = 0.02
+gpu_p99 = 0.25
+
+[refs."lvface-b@1"]
+sha256 = "b5d8d48f756c5311725c83f1bc5133d6c39ca0dd481de6dfb450dab9bd7d721c"
+upstream = "https://github.com/bytedance/LVFace@80bd20c8bb78e56eb708941180d800a27c396a6b"
+settings = "CPU float32, backbones.get_model('vit_b_dp005_mask_005') + HF Glint360K weights, 120x120 astronaut face crop resized to 112x112 bilinear (float), (x - 0.5) / 0.5, L2-normalised, torch 2.14.1+cu130"
+
+[refs."lvface-l@1"]
+sha256 = "8dcd25ec6c6f880f7840fde1cca68afcc1fb2d9e2bae8cbbb7ea0547610d1ad1"
+upstream = "https://github.com/bytedance/LVFace@80bd20c8bb78e56eb708941180d800a27c396a6b"
+settings = "CPU float32, backbones.get_model('vit_l_dp005_mask_005') + HF Glint360K weights, 120x120 astronaut face crop resized to 112x112 bilinear (float), (x - 0.5) / 0.5, L2-normalised, torch 2.14.1+cu130"
+
+[refs."lvface-s@1"]
+sha256 = "a49afc5fd1135ecf2c2333eadb3e994280b5948c9171ecd465583a5053b924d9"
+upstream = "https://github.com/bytedance/LVFace@80bd20c8bb78e56eb708941180d800a27c396a6b"
+settings = "CPU float32, backbones.get_model('vit_s_dp005_mask_0') + HF Glint360K weights, 120x120 astronaut face crop resized to 112x112 bilinear (float), (x - 0.5) / 0.5, L2-normalised, torch 2.14.1+cu130"
+
+[refs."lvface-t@1"]
+sha256 = "53e67e8652a6aa4cdd5af92adcc0101800a332ed5205c129dff651fb03567b63"
+upstream = "https://github.com/bytedance/LVFace@80bd20c8bb78e56eb708941180d800a27c396a6b"
+settings = "CPU float32, backbones.get_model('vit_t_dp005_mask0') + HF Glint360K weights, 120x120 astronaut face crop resized to 112x112 bilinear (float), (x - 0.5) / 0.5, L2-normalised, torch 2.14.1+cu130"
+
+[validated."lvface-b@1"]
+kernels = ["fvm_conv@f1d064e539e1:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00013
+p99_px = 0.00046
+
+[validated."lvface-b@1".windows]
+kernels = ["fvm_conv@4ab8391e0d66:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "7c4c3cf96ee6707d", "fvm_avgpool" = "f711bb4124554601", "fvm_conv_fused" = "380af54661f9af79", "fvm_dwconv" = "bf4471ff20defc41", "fvm_input_nhwc8" = "b731449397d6e022", "fvm_maxpool" = "14932ed76436fc03", "fvm_stem_c8" = "39c4be0ccd8479eb"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00014
+p99_px = 0.00044
+
+[validated."lvface-l@1"]
+kernels = ["fvm_conv@f1d064e539e1:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00011
+p99_px = 0.00035
+
+[validated."lvface-l@1".windows]
+kernels = ["fvm_conv@4ab8391e0d66:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "7c4c3cf96ee6707d", "fvm_avgpool" = "f711bb4124554601", "fvm_conv_fused" = "380af54661f9af79", "fvm_dwconv" = "bf4471ff20defc41", "fvm_input_nhwc8" = "b731449397d6e022", "fvm_maxpool" = "14932ed76436fc03", "fvm_stem_c8" = "39c4be0ccd8479eb"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00013
+p99_px = 0.00042
+
+[validated."lvface-s@1"]
+kernels = ["fvm_conv@f1d064e539e1:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00018
+p99_px = 0.00059
+
+[validated."lvface-s@1".windows]
+kernels = ["fvm_conv@4ab8391e0d66:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "7c4c3cf96ee6707d", "fvm_avgpool" = "f711bb4124554601", "fvm_conv_fused" = "380af54661f9af79", "fvm_dwconv" = "bf4471ff20defc41", "fvm_input_nhwc8" = "b731449397d6e022", "fvm_maxpool" = "14932ed76436fc03", "fvm_stem_c8" = "39c4be0ccd8479eb"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00019
+p99_px = 0.0007
+
+[validated."lvface-t@1"]
+kernels = ["fvm_conv@f1d064e539e1:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00013
+p99_px = 0.00042
+
+[validated."lvface-t@1".windows]
+kernels = ["fvm_conv@4ab8391e0d66:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "7c4c3cf96ee6707d", "fvm_avgpool" = "f711bb4124554601", "fvm_conv_fused" = "380af54661f9af79", "fvm_dwconv" = "bf4471ff20defc41", "fvm_input_nhwc8" = "b731449397d6e022", "fvm_maxpool" = "14932ed76436fc03", "fvm_stem_c8" = "39c4be0ccd8479eb"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00013
+p99_px = 0.00044

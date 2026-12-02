@@ -31,6 +31,7 @@ CLASSES: dict[str, CodeClass] = {
             "Zlib",
             "CC0-1.0",
             "CC-BY-4.0",
+            "ODC-By-1.0",
             "Unlicense",
             "WTFPL",
         ),
@@ -70,6 +71,12 @@ CLASSES: dict[str, CodeClass] = {
     # Meta VGGT License v1 (2025-07-29): royalty-free use / modification / distribution, commercial use not excluded;
     # Acceptable Use Policy applies. https://github.com/facebookresearch/vggt/blob/main/LICENSE.txt (read 2026-10-27).
     "LicenseRef-VGGT": "permissive",
+    # Sapiens2 License (Meta, 2026; Sapiens2 code and weights): royalty-free licence to use, reproduce, distribute and
+    # modify; redistribution must include the licence, publications acknowledge it; an acceptable-use list excludes
+    # e.g. surveillance, biometric identification, deepfakes, inferring sensitive attributes and military uses.
+    # https://github.com/facebookresearch/sapiens2/blob/7e5bae88456ac418ff0e58e74106c9fe192055d4/LICENSE.md (read
+    # 2026-11-28). "permissive" classifies the code terms; the weights cards say `other` (commercially "unclear").
+    "LicenseRef-Sapiens2-License": "permissive",
     **dict.fromkeys(
         ("GPL-2.0-only", "GPL-2.0-or-later", "GPL-3.0-only", "GPL-3.0-or-later", "AGPL-3.0-only", "LGPL-3.0-only"),
         "copyleft",

@@ -2,7 +2,7 @@
 
 The three parts of `model._Rcnn` that are not box arithmetic, channels last, in the run dtype:
 
-- `dense`: ResNet + FPN and the RPN head (one compiled function per input size). The levels P2..P5 stay on the GPU;
+- `dense`: ResNet + FPN and the RPN head (compiled stages, one in flight). The levels P2..P5 stay on the GPU;
   only the RPN head's maps come back (float32, in anchor order, all levels in two arrays).
 - `box_head`: ROIAlign of the proposals, the two FCs and the predictor (float32).
 - `mask_head`: ROIAlign of the detections, the four convs, the deconvolution and the predicted class's mask.
@@ -21,24 +21,23 @@ class only.
 from __future__ import annotations
 
 import functools
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import metal_kernel, mx, to_mx, to_torch
+from fastforks._core.mlx import metal_kernel, mx
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import torch
-
-    from .net import Arch
+    from .params import Arch
 
 __all__ = ["LAYOUT", "Net", "prepare"]
 
 LAYOUT = "v1"  # version of `prepare`'s parameter layout (for the conversion cache's file name)
 
 _BU, _RPN, _ROI = "backbone.bottom_up", "proposal_generator.rpn_head", "roi_heads"
+FP32 = (f"{_ROI}.box_predictor", f"{_ROI}.mask_head.predictor.b")  # evaluated (and cached) in float32
 _DECONV = f"{_ROI}.mask_head.deconv"
 _FC1 = f"{_ROI}.box_head.fc1"
 _GEMM_MIN_OUT = 33  # a 1 x 1 convolution with fewer outputs is faster as `mx.conv2d` (its narrow-output path)
@@ -48,7 +47,7 @@ _TILE = 8  # threads per threadgroup side
 _MIN_ELEMENTS = 8  # MLX hands a kernel shorter arrays in Metal's `constant` address space, a different pointer type
 
 
-def prepare(sd: dict[str, torch.Tensor], a: Arch) -> dict[str, mx.array]:
+def prepare(sd: dict[str, Any], a: Arch) -> dict[str, mx.array]:
     """The float32 parameters of the MLX network, from the folded state dict (`net.fold_frozen_bn`).
 
     `<name>.w` / `<name>.b`: a convolution's weight `[O, kh, kw, I]` and bias; `<name>.m` / `<name>.b`: a linear
@@ -126,7 +125,7 @@ def _roi_align_kernel() -> Callable[..., list[mx.array]]:
     )
 
 
-def roi_align(levels: list[mx.array], boxes: torch.Tensor, lvl: torch.Tensor, side: int) -> mx.array:
+def roi_align(levels: list[mx.array], boxes: np.ndarray, lvl: np.ndarray, side: int) -> mx.array:
     """detectron2 `ROIPooler` over P2..P5 (`[1, H, W, C]`, stride 4 on): `[R, 4]` boxes -> `[R, side, side, C]`.
 
     `lvl` is each box's level (`model.box_levels`); `R` is at least 1 and `C` a multiple of `_CT`.
@@ -134,9 +133,9 @@ def roi_align(levels: list[mx.array], boxes: torch.Tensor, lvl: torch.Tensor, si
     r, c = boxes.shape[0], levels[0].shape[-1]
     rows = max(r, _MIN_ELEMENTS)
     rois = np.zeros((rows, 4), np.float32)
-    rois[:r] = boxes.float().numpy()
+    rois[:r] = boxes
     lv = np.zeros(rows, np.int32)
-    lv[:r] = lvl.numpy()
+    lv[:r] = lvl
     d = mx.array([c, side, r, 0, *(n for f in levels for n in f.shape[1:3])], dtype=mx.int32)
     dtype = levels[0].dtype
     grid = (-(-(c // _CT) // _TILE) * _TILE, -(-(side * side) // _TILE) * _TILE, r)
@@ -155,7 +154,7 @@ def _relu(x: mx.array) -> mx.array:
 
 
 class Net:
-    """The MLX network: the converted weights and one compiled dense function per input size."""
+    """The MLX network: the converted weights and the compiled stages of the dense pass."""
 
     def __init__(self, p32: dict[str, mx.array], a: Arch, dtype: str) -> None:
         """`p32` is `prepare`'s output, `a` the card's network shape, `dtype` the convolutions' and FCs' dtype."""
@@ -163,17 +162,22 @@ class Net:
         self.dtype = dt = getattr(mx, dtype)
         # stride on the first 1 x 1 convolution (and the shortcut) of res3..res5's first block
         self.strided = {f"{_BU}.res{i + 2}.0.{c}" for i in range(1, len(a.blocks)) for c in ("conv1", "shortcut")}
-        f32 = (f"{_ROI}.box_predictor", f"{_ROI}.mask_head.predictor.b")  # evaluated in float32
         p: dict[str, mx.array] = {}
         for key, v in p32.items():
             name = key[:-2]
             if key.endswith(".w") and v.shape[1] == 1 and self._gemm(name, v):
                 p[f"{name}.m"] = v[:, 0, 0, :].T.astype(dt)
             else:
-                p[key] = v if key.startswith(f32) else v.astype(dt)
+                p[key] = v if key.startswith(FP32) else v.astype(dt)
         self.p = p
         mx.eval(p)
-        self._dense = mx.compile(self._forward)
+        names = [f"{_BU}.res{i + 2}.{j}" for i, n in enumerate(a.blocks) for j in range(n)]
+        self._stem = mx.compile(self._stem_fn)
+        self._blocks = [mx.compile(functools.partial(self._block, name=n, first=n.endswith(".0"))) for n in names]
+        levels = range(2, len(a.blocks) + 2)
+        self._lateral = {i: mx.compile(functools.partial(self._lateral_fn, level=i)) for i in levels}
+        self._output = {i: mx.compile(functools.partial(self._conv, name=f"backbone.fpn_output{i}")) for i in levels}
+        self._rpn = mx.compile(self._rpn_fn)
 
     def _gemm(self, name: str, w: mx.array) -> bool:
         """Whether the 1 x 1 convolution `name` (`[O, 1, 1, I]`) runs as a GEMM."""
@@ -192,8 +196,9 @@ class Net:
         wt = self.p[f"{name}.w"]
         return mx.conv2d(x, wt, stride=2 if name in self.strided else 1, padding=wt.shape[1] // 2) + b
 
-    def _features(self, x: mx.array) -> list[mx.array]:
-        """`model.features`: the network input `[1, H, W, 3]` -> P2..P6."""
+    def _stem_fn(self, x: mx.array) -> mx.array:
+        """The stem on the network input `[1, 3, H, W]` (float32): convolution, ReLU, max pooling, NHWC."""
+        x = x.transpose(0, 2, 3, 1).astype(self.dtype)
         w = self.p[f"{_BU}.stem.conv1.w"]
         x = _relu(mx.conv2d(x, w, stride=2, padding=3) + self.p[f"{_BU}.stem.conv1.b"])
         # 3 x 3 stride-2 max pooling with padding 1: zero padding is exact after the ReLU
@@ -204,39 +209,66 @@ class Net:
             (n, (h + 1) // 2, (wd + 1) // 2, 3, 3, c),
             ((h + 2) * (wd + 2) * c, 2 * (wd + 2) * c, 2 * c, (wd + 2) * c, c, 1),
         )
-        x = mx.max(windows, axis=(3, 4))
-        stages = []
-        for i, blocks in enumerate(self.a.blocks):
-            for j in range(blocks):
-                name = f"{_BU}.res{i + 2}.{j}"
-                out = _relu(self._conv(_relu(self._conv(x, f"{name}.conv1")), f"{name}.conv2"))
-                x = _relu(self._conv(out, f"{name}.conv3") + (self._conv(x, f"{name}.shortcut") if j == 0 else x))
-            stages.append(x)
-        top = len(stages) + 1
-        prev = self._conv(stages[-1], f"backbone.fpn_lateral{top}")
-        levels = [self._conv(prev, f"backbone.fpn_output{top}")]
-        for i in range(top - 1, 1, -1):
-            up = mx.repeat(mx.repeat(prev, 2, axis=1), 2, axis=2)  # nearest
-            prev = self._conv(stages[i - 2], f"backbone.fpn_lateral{i}") + up
-            levels.insert(0, self._conv(prev, f"backbone.fpn_output{i}"))
-        levels.append(levels[-1][:, ::2, ::2])  # `LastLevelMaxPool`: 1 x 1, stride 2
-        return levels
+        return mx.max(windows, axis=(3, 4))
+
+    def _block(self, x: mx.array, name: str, first: bool) -> mx.array:  # noqa: FBT001 - a partial's keyword
+        """The bottleneck block `name`."""
+        out = _relu(self._conv(_relu(self._conv(x, f"{name}.conv1")), f"{name}.conv2"))
+        return _relu(self._conv(out, f"{name}.conv3") + (self._conv(x, f"{name}.shortcut") if first else x))
+
+    def _lateral_fn(self, stage: mx.array, *prev: mx.array, level: int) -> mx.array:
+        """The FPN's top-down map at `level` (2..5): the lateral 1 x 1 [+ the nearest 2x upsampling of `prev`]."""
+        x = self._conv(stage, f"backbone.fpn_lateral{level}")
+        return x + mx.repeat(mx.repeat(prev[0], 2, axis=1), 2, axis=2) if prev else x
+
+    def _rpn_fn(self, f: mx.array) -> tuple[mx.array, mx.array]:
+        """The RPN head's objectness logits and anchor deltas of one level (flat, in the run dtype)."""
+        t = _relu(self._conv(f, f"{_RPN}.conv"))
+        obj = self._conv(t, f"{_RPN}.objectness_logits").reshape(-1)
+        return obj, self._conv(t, f"{_RPN}.anchor_deltas").reshape(-1)
 
     def _forward(self, x: mx.array) -> tuple[mx.array, ...]:
-        """P2..P5, and the RPN head's objectness logits and anchor deltas of P2..P6 (float32, flat, level-major)."""
-        feats = self._features(x.transpose(0, 2, 3, 1).astype(self.dtype))
-        obj, deltas = [], []
-        for f in feats:
-            t = _relu(self._conv(f, f"{_RPN}.conv"))
-            obj.append(self._conv(t, f"{_RPN}.objectness_logits").reshape(-1))
-            deltas.append(self._conv(t, f"{_RPN}.anchor_deltas").reshape(-1))
-        return (*feats[:-1], mx.concatenate(obj).astype(mx.float32), mx.concatenate(deltas).astype(mx.float32))
+        """P2..P5, and the RPN head's objectness logits and anchor deltas of P2..P6 (float32, flat, level-major).
 
-    def dense(self, x: torch.Tensor) -> tuple[list[mx.array], list[tuple[torch.Tensor, torch.Tensor, tuple[int, int]]]]:
-        """The network input `[1, 3, H, W]` (float32, CPU) -> P2..P5 (on the GPU) and `model._top_proposals`' maps."""
-        *levels, obj, deltas = self._dense(to_mx(x.float()))
+        Compiled steps (the stem, each block, each FPN lateral and output conv, the RPN head per level), each queued
+        while the one before it finishes (one in flight); the FPN's and RPN head's steps also wait for themselves.
+        MLX returns a command buffer's transients only when it completes: one compiled function over the whole pass
+        held every block's intermediates at once, and one over the FPN or the RPN head every level's 3 x 3 Winograd
+        transforms (800 x 1344 float16: network peak 745 MB, the graph translation 432 MB; stepped, 412 MB).
+        """
+        prev = None
+
+        def step(y: Any, *, wait: bool = False) -> Any:  # noqa: ANN401 - an array or a tuple of them
+            nonlocal prev
+            mx.async_eval(y)
+            if prev is not None:
+                mx.eval(prev)
+            prev = None if wait else y
+            if wait:
+                mx.eval(y)
+            return y
+
+        x = step(self._stem(x))
+        stages, ends = [], {sum(self.a.blocks[: i + 1]) - 1 for i in range(len(self.a.blocks))}
+        for k, block in enumerate(self._blocks):
+            x = step(block(x))
+            if k in ends:
+                stages.append(x)
+        top, feats, down = len(stages) + 1, [], ()
+        for level in range(top, 1, -1):
+            down = (step(self._lateral[level](stages[level - 2], *down), wait=True),)
+            feats.insert(0, step(self._output[level](down[0]), wait=True))
+        del stages, down
+        feats.append(feats[-1][:, ::2, ::2])  # `LastLevelMaxPool`: 1 x 1, stride 2
+        heads = [step(self._rpn(f), wait=True) for f in feats]
+        obj = mx.concatenate([o for o, _ in heads]).astype(mx.float32)
+        return (*feats[:-1], obj, mx.concatenate([d for _, d in heads]).astype(mx.float32))
+
+    def dense(self, x: np.ndarray) -> tuple[list[mx.array], list[tuple[np.ndarray, np.ndarray, tuple[int, int]]]]:
+        """The network input `[1, 3, H, W]` (float32, NumPy) -> P2..P5 (on the GPU) and `model._top_proposals`' maps."""
+        *levels, obj, deltas = self._forward(mx.array(np.ascontiguousarray(x, np.float32)))
         mx.eval(obj, deltas)
-        obj_t, deltas_t = to_torch(obj), to_torch(deltas).view(-1, 4)
+        obj_t, deltas_t = np.array(obj), np.array(deltas).reshape(-1, 4)
         maps, at = [], 0
         sizes = [tuple(f.shape[1:3]) for f in levels]
         sizes.append(((sizes[-1][0] + 1) // 2, (sizes[-1][1] + 1) // 2))
@@ -249,27 +281,23 @@ class Net:
     def _linear(self, x: mx.array, name: str) -> mx.array:
         return mx.addmm(self.p[f"{name}.b"], x, self.p[f"{name}.m"])
 
-    def box_head(
-        self, levels: list[mx.array], proposals: torch.Tensor, lvl: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor]:
+    def box_head(self, levels: list[mx.array], proposals: np.ndarray, lvl: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """detectron2 box head and predictor on `[R, 4]` proposals: class logits `[R, K + 1]`, deltas `[R, 4 K]`."""
         k = self.a.num_classes
         if proposals.shape[0] == 0:
-            return proposals.new_zeros(0, k + 1), proposals.new_zeros(0, 4 * k)
+            return np.zeros((0, k + 1), np.float32), np.zeros((0, 4 * k), np.float32)
         x = roi_align(levels, proposals, lvl, self.a.box_pool)
         x = _relu(self._linear(x.reshape(x.shape[0], -1), f"{_ROI}.box_head.fc1"))
         x = _relu(self._linear(x, f"{_ROI}.box_head.fc2")).astype(mx.float32)
         heads = [self._linear(x, f"{_ROI}.box_predictor.{n}") for n in ("cls_score", "bbox_pred")]
-        out = to_torch(mx.concatenate(heads, axis=1))  # one copy
+        out = np.array(mx.concatenate(heads, axis=1))  # one copy
         return out[:, : k + 1], out[:, k + 1 :]
 
-    def mask_head(
-        self, levels: list[mx.array], boxes: torch.Tensor, lvl: torch.Tensor, classes: torch.Tensor
-    ) -> torch.Tensor:
+    def mask_head(self, levels: list[mx.array], boxes: np.ndarray, lvl: np.ndarray, classes: np.ndarray) -> np.ndarray:
         """detectron2 mask head + `mask_rcnn_inference`: `[N, 1, 2 S, 2 S]` probabilities of the predicted classes."""
         n, side = boxes.shape[0], self.a.mask_pool
         if n == 0:
-            return boxes.new_zeros(0, 1, 2 * side, 2 * side)
+            return np.zeros((0, 1, 2 * side, 2 * side), np.float32)
         x = roi_align(levels, boxes, lvl, side)
         for i in range(4):
             x = _relu(self._conv(x, f"{_ROI}.mask_head.mask_fcn{i + 1}"))
@@ -277,9 +305,9 @@ class Net:
         # the deconvolution's four output phases per input position; the pixels stay in (y, x, ky, kx) order, which
         # the per-pixel predictor does not care about
         x = _relu(self._linear(x.reshape(-1, c), _DECONV)).reshape(n, side * side * 4, c)
-        cls = mx.array(classes.numpy())
+        cls = mx.array(classes)
         w = self.p[f"{_ROI}.mask_head.predictor.w"][cls].reshape(n, c, 1)  # the predicted class's filter
         logits = (x @ w).astype(mx.float32).reshape(n, side, side, 2, 2)
         logits = logits + self.p[f"{_ROI}.mask_head.predictor.b"][cls].reshape(n, 1, 1, 1, 1)
         probs = mx.sigmoid(logits.transpose(0, 1, 3, 2, 4).reshape(n, 1, 2 * side, 2 * side))
-        return to_torch(probs)
+        return np.array(probs)

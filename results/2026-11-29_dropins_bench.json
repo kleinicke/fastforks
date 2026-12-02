@@ -1,0 +1,100 @@
+{
+ "rembg_ours": {
+  "u2netp": {
+   "ms": 11.4,
+   "peak_mib": 284
+  },
+  "u2net": {
+   "ms": 10.5,
+   "peak_mib": 384
+  },
+  "u2net_human_seg": {
+   "ms": 10.5,
+   "peak_mib": 394
+  },
+  "isnet-general-use": {
+   "ms": 13.0,
+   "peak_mib": 774
+  },
+  "birefnet-general-lite": {
+   "ms": 40.9,
+   "peak_mib": 1016
+  },
+  "birefnet-general": {
+   "ms": 103.9,
+   "peak_mib": 1374
+  }
+ },
+ "rembg_ref": {
+  "u2netp": {
+   "ms": 19.6,
+   "peak_mib": 794
+  },
+  "u2net": {
+   "ms": 26.5,
+   "peak_mib": 1298
+  },
+  "u2net_human_seg": {
+   "ms": 26.7,
+   "peak_mib": 1298
+  },
+  "isnet-general-use": {
+   "ms": 110.5,
+   "peak_mib": 1298
+  },
+  "birefnet-general-lite": {
+   "ms": 278.8,
+   "peak_mib": 14614
+  },
+  "birefnet-general": {
+   "ms": 495.6,
+   "peak_mib": 15638
+  }
+ },
+ "controlnet_aux_ours": {
+  "HEDdetector": {
+   "ms": 6.8,
+   "peak_mib": 352
+  },
+  "MLSDdetector": {
+   "ms": 8.4,
+   "peak_mib": 354
+  },
+  "TEEDdetector": {
+   "ms": 4.7,
+   "peak_mib": 310
+  },
+  "AnylineDetector": {
+   "ms": 20.6,
+   "peak_mib": 792
+  },
+  "MidasDetector": {
+   "ms": 50.9,
+   "peak_mib": 1318
+  },
+  "ZoeDetector": {
+   "ms": 147.5,
+   "peak_mib": 2990
+  },
+  "LineartDetector": {
+   "ms": 8.1,
+   "peak_mib": 494
+  },
+  "LineartAnimeDetector": {
+   "ms": 6.6,
+   "peak_mib": 540
+  },
+  "PidiNetDetector": {
+   "ms": 9.8,
+   "peak_mib": 620
+  },
+  "OpenposeDetector": {
+   "ms": 14.1,
+   "peak_mib": 780
+  },
+  "DWposeDetector": {
+   "ms": 14.2,
+   "peak_mib": 970
+  }
+ }
+}

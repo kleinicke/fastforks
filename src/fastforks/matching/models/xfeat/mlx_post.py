@@ -9,11 +9,11 @@ device sort of every pixel); the descriptors stay on MLX for the matcher.
 
 from __future__ import annotations
 
-from functools import lru_cache, reduce
+from functools import reduce
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import mx, per_thread_cache
 
 __all__ = ["detect", "mutual_nearest", "score_map"]
 
@@ -31,7 +31,7 @@ def _unnormalized(n: int, full: int, size: int) -> np.ndarray:
     return ((g + _F(1)) * _F(size) - _F(1)) / _F(2)
 
 
-@lru_cache(maxsize=8)
+@per_thread_cache(maxsize=8)
 def _score_tables(h: int, w: int) -> tuple[_Table, _Table]:
     """Per axis (y, x) of an `h x w` heatmap: its nearest tap (index, in bounds), the bilinear taps of the h/8 map."""
     tables: list[_Table] = []
