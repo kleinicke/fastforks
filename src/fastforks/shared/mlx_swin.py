@@ -17,12 +17,11 @@ to `[1, heads, T, T]`).
 
 from __future__ import annotations
 
-import functools
 from typing import Any, NamedTuple
 
 import numpy as np
 
-from fastforks._core.mlx import attention, metal_kernel, mx
+from fastforks._core.mlx import attention, metal_kernel, mx, per_thread_cache
 from fastforks.kernels.graph_mlx import ops
 from fastforks.shared import mlx_vit
 
@@ -155,7 +154,7 @@ class Win(NamedTuple):
     mask: mx.array | None  # [border windows, 1, T, T] shift mask (-100 / 0) in the run dtype
 
 
-@functools.lru_cache(maxsize=32)
+@per_thread_cache(maxsize=32)
 def windows(h: int, w: int, ws: int, s: int, dtype: mx.Dtype) -> Win:
     """The layout of `ws x ws` windows shifted by `s` on an `h x w` map (padded to window multiples)."""
     hp, wp = -(-h // ws) * ws, -(-w // ws) * ws

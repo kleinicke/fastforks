@@ -20,14 +20,13 @@ multiples of 14), channels last. `Engine.__call__` returns the maps `[B, 616, 10
 
 from __future__ import annotations
 
-import functools
 import math
 from collections import OrderedDict
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import mx, per_thread_cache
 from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm, bilinear, bilinear_nhwc
 from fastforks.shared.mlx_port import tap
@@ -175,7 +174,7 @@ def _pool(x: mx.array) -> mx.array:
     return (acc / 9).astype(x.dtype)
 
 
-@functools.lru_cache(maxsize=4)
+@per_thread_cache(maxsize=4)
 def _nearest(n_in: int, n_out: int) -> mx.array:
     """Source index of each output of torch's `nearest` at `scale_factor=NEAR`: `floor(i * f32(1 / NEAR))`."""
     idx = np.floor(np.arange(n_out, dtype=np.float32) * np.float32(1.0 / NEAR)).astype(np.int32)

@@ -25,14 +25,13 @@ camera part stays float32.
 
 from __future__ import annotations
 
-import functools
 import math
 from collections import OrderedDict
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import mx, per_thread_cache
 from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx import ops
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
@@ -182,7 +181,7 @@ class Taps4(NamedTuple):
     back_cols: Taps
 
 
-@functools.lru_cache(maxsize=8)
+@per_thread_cache(maxsize=8)
 def _grid(net: tuple[int, int]) -> Grid:
     nh, nw = net
     grid = (nh // PATCH, nw // PATCH)
@@ -196,7 +195,7 @@ def _grid(net: tuple[int, int]) -> Grid:
     )
 
 
-@functools.lru_cache(maxsize=8)
+@per_thread_cache(maxsize=8)
 def _taps(
     size: tuple[int, int], paddings: tuple[int, int, int, int], padded: tuple[int, int], net: tuple[int, int]
 ) -> Taps4:

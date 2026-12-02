@@ -8,12 +8,11 @@
 
 from __future__ import annotations
 
-import functools
 import math
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import mx, per_thread_cache
 from fastforks.edges._runner import detect_size
 from fastforks.shared import mlx_matting as mm
 
@@ -22,7 +21,7 @@ __all__ = ["safe_step", "to_detect", "to_input"]
 _AREA_EPS = 1e-3  # fixed: OpenCV computeResizeAreaTab's threshold for partial source cells
 
 
-@functools.lru_cache(maxsize=32)
+@per_thread_cache(maxsize=32)
 def _area(n_in: int, n_out: int) -> mx.array:
     """`[n_out, n_in]` weights of OpenCV's INTER_AREA (shrinking) along one axis."""
     scale = n_in / n_out

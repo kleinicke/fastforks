@@ -18,13 +18,12 @@ block has `pool{i}`), the decoder convs `rebnconv{L-1}d .. rebnconv1d` on the co
 
 from __future__ import annotations
 
-import functools
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import mx, per_thread_cache
 from fastforks.kernels.graph_mlx import ops
 from fastforks.shared import mlx_convcore as mg
 from fastforks.shared import mlx_port
@@ -137,7 +136,7 @@ def pool2(x: mx.array) -> mx.array:
 TINY_MAP = 8  # MLX passes kernel inputs of fewer elements as `constant` buffers, which the resize kernel cannot read
 
 
-@functools.lru_cache(maxsize=64)
+@per_thread_cache(maxsize=64)
 def _lerp(n: int, out: int, align: bool) -> mx.array:  # noqa: FBT001 - cache key
     """`[out, n]` weights of torch's bilinear resize along one axis."""
     if align:

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import ThreadDict, mx
 from fastforks.kernels.conv_mlx import ops as conv_ops
 from fastforks.kernels.graph_mlx import ops
 from fastforks.shared import mlx_stereo
@@ -62,7 +62,7 @@ def _direct(x: mx.array, c: tuple[mx.array, mx.array, int, int, int]) -> bool:
     )
 
 
-_WINO_U: dict[int, mx.array] = {}  # id of a kernel -> its Winograd-domain weights
+_WINO_U = ThreadDict()  # id of a kernel -> its Winograd-domain weights
 
 
 def _wino(x: mx.array, c: tuple[mx.array, mx.array, int, int, int]) -> mx.array | None:
@@ -76,9 +76,10 @@ def _wino(x: mx.array, c: tuple[mx.array, mx.array, int, int, int]) -> mx.array 
         or not conv_ops.wino_supported(w.shape[3], w.shape[0], (3, 3), (1, 1), x.dtype)
     ):
         return None
-    if id(w) not in _WINO_U:
-        _WINO_U[id(w)] = conv_ops.weights_padded(w, x.dtype)
-    return _WINO_U[id(w)]
+    hit = _WINO_U.get(id(w))
+    if hit is None:
+        hit = _WINO_U[id(w)] = (w, conv_ops.weights_padded(w, x.dtype))  # `w` stays referenced: its id is not reused
+    return hit[1]
 
 
 def conv2d(x: mx.array, c: tuple[mx.array, mx.array, int, int, int]) -> mx.array:

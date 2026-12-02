@@ -8,13 +8,12 @@ run-dtype copy is ever resident (ViT-g float16: 2.3 GB instead of the 4.6 GB flo
 
 from __future__ import annotations
 
-from functools import lru_cache
 from typing import TYPE_CHECKING
 
 import numpy as np
 
 from fastforks._core.errors import CheckpointMismatchError
-from fastforks._core.mlx import converted, mx, to_mx
+from fastforks._core.mlx import converted, mx, per_thread_cache, to_mx
 from fastforks.shared.mlx_bilinear import resize
 from fastforks.shared.mlx_vit import blocks, depth_of, patches, transformer_params
 
@@ -86,7 +85,7 @@ class Engine:
         depth = depth_of(params)
         self.prefix_tokens, self.summaries = int(prefix.shape[1]), int(summary.shape[0])
 
-        @lru_cache(maxsize=8)
+        @per_thread_cache(maxsize=8)
         def table(h: int, w: int) -> mx.array:
             # upstream: the square table resized to the longest side, cropped top left
             m = max(h, w)

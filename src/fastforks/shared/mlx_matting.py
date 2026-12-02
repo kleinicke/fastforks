@@ -12,12 +12,11 @@ float32 maps, so that an MLX run converts the image once and keeps it on the GPU
 
 from __future__ import annotations
 
-import functools
 from typing import TYPE_CHECKING
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import mx, per_thread_cache
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from fastforks.kernels.graph_mlx import ops
 from fastforks.shared import mlx_aa
@@ -30,7 +29,7 @@ __all__ = ["min_max", "normalise", "resize", "resize_aa", "resize_cubic"]
 TINY = 1e-8  # the PyTorch runners' floor of the normalisation divisors (a constant image / map: not 0 / 0)
 
 
-@functools.lru_cache(maxsize=32)
+@per_thread_cache(maxsize=32)
 def _aa(inp: int, out: int, align: bool, cubic: bool) -> mx.array:  # noqa: FBT001 - cache key
     return mx.array(mlx_aa._aa_matrix(inp, out, align, None, cubic=cubic))  # noqa: SLF001
 
@@ -59,7 +58,7 @@ def resize(x: mx.array, size: tuple[int, int], *, align: bool = False) -> mx.arr
 CUBIC_A = -0.75  # PyTorch's bicubic coefficient
 
 
-@functools.lru_cache(maxsize=32)
+@per_thread_cache(maxsize=32)
 def _cubic(inp: int, out: int) -> mx.array:
     """`[out, inp]` weights of PyTorch's bicubic resize along one axis (`align_corners=False`, edge taps clamped)."""
     src = (np.arange(out) + 0.5) * (inp / out) - 0.5  # not clamped (PyTorch's cubic source index)

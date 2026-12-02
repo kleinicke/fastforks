@@ -11,9 +11,9 @@ from __future__ import annotations
 import functools
 import operator
 import os
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import ThreadDict, mx
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -43,9 +43,7 @@ DW_KERNEL = not os.environ.get("FF_MLX_NO_DW_KERNEL")
 WINO_TILE = int(os.environ.get("FF_WINO_M", "4"))  # Winograd output tile (2 or 4) of the kernels-mode 3x3 convolution
 
 
-_WINO: dict[
-    Any, tuple[mx.array, mx.array]
-] = {}  # (id(weight), tile) -> (weight, its Winograd-domain form), per GraphNet
+_WINO = ThreadDict()  # (id(weight), tile) -> (weight, its Winograd-domain form), per GraphNet
 
 
 WINO_LAZY_MB = float(os.environ.get("FF_WINO_LAZY_MB", "4"))  # transformed weights above this size are made per call

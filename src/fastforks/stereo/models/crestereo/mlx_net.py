@@ -25,14 +25,13 @@ the upsampling masks' softmax, and the Winograd-domain GRU weights of the kernel
 
 from __future__ import annotations
 
-import functools
 import math
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core.checkpoint import NUMPY_ARRAYS
-from fastforks._core.mlx import converted, mx, tuning
+from fastforks._core.mlx import converted, mx, per_thread_cache, tuning
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_port import tap
 
@@ -112,7 +111,7 @@ def avg_pool(x, k):
     return x.reshape(n, h // k, k, w // k, k, c).mean(axis=(2, 4))
 
 
-@functools.lru_cache(maxsize=64)
+@per_thread_cache(maxsize=64)
 def _interp_axis(n_in: int, n_out: int):
     src = np.arange(n_out, dtype=np.float64) * ((n_in - 1) / (n_out - 1) if n_out > 1 else 0.0)
     i0 = np.clip(np.floor(src).astype(np.int32), 0, n_in - 1)
@@ -156,7 +155,7 @@ def fnet(ops, p, x):
 
 
 # --------------------------------------------------------------------------- attention at 1/16, float32
-@functools.lru_cache(maxsize=8)
+@per_thread_cache(maxsize=8)
 def position_encoding(c, h, w):
     """`PositionEncodingSine.pe` as `[1, h, w, c]`, with the original's `-log(1e4) / d_model // 2` (a floor
     division: the frequency step is exactly -1).

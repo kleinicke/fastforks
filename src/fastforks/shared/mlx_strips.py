@@ -5,7 +5,7 @@ from __future__ import annotations
 import functools
 from typing import TYPE_CHECKING, Any
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import ThreadDict, mx
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -131,9 +131,7 @@ def _transpose_slab(x: mx.array, w: mx.array, stride: Sequence[int], padding: Se
     return _conv_transpose3d_phases_whole(x, w, stride, padding)
 
 
-_FUSED: dict[
-    int, tuple[mx.array, mx.array]
-] = {}  # id of a constant transposed kernel -> (kernel, its fused 2x2x2 form)
+_FUSED = ThreadDict()  # id of a constant transposed kernel -> (kernel, its fused 2x2x2 form)
 _FUSED_TAP = ((1, None), (2, 0))  # [phase][input offset] -> kernel index of a stride-2, kernel-3, padding-1 transpose
 
 

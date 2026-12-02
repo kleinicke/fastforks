@@ -46,7 +46,7 @@ from fastforks._core import decoder_ops as _decoder_ops  # noqa: F401 - register
 from fastforks._core import mlx as mlx_core
 from fastforks._core import mlx_cast as _mlx_cast  # noqa: F401 - registers `fastforks::run_dtype` / `float32`
 from fastforks._core import volume_ops as _volume_ops  # noqa: F401 - registers `fastforks::gwc_volume`
-from fastforks._core.mlx import mx, to_mx, to_torch
+from fastforks._core.mlx import ThreadDict, mx, to_mx, to_torch
 from fastforks._core.runner import Forward
 from fastforks._core.tracing import EXPORTING_FOR_MLX
 from fastforks.shared import mlx_convcore as cc
@@ -2804,9 +2804,7 @@ class GraphNet:
         self.pipeline = pipeline
         self._runs: _Signatures[Callable[..., Any]] = _Signatures(type(module).__name__)
         self.on_built: Callable[[], None] | None = None  # called after each export, before its first run
-        self._wino: dict[
-            Any, tuple[mx.array, mx.array]
-        ] = {}  # kernels mode: Winograd-domain weights of 3x3 convolutions, by (id(weight), tile)
+        self._wino = ThreadDict()  # kernels mode: Winograd-domain weights of 3x3 convolutions, by (id(weight), tile)
         self._consts: dict[str, Any] = {} if shared is None else shared
         self._consumed: set[str] = self._consts.setdefault(_CONSUMED, set())  # twin tensors the MLX side has taken over
         self._tune_memo: dict[Any, bool] = self._consts.setdefault(_TUNE_MEMO, {})

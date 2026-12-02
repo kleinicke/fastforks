@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import ThreadDict, mx
 from fastforks.kernels.graph_mlx.ops import depthwise
 from fastforks.shared import mlx_port, mlx_strips
 from fastforks.shared.mlx_strips import _conv_transpose3d_phases
@@ -250,7 +250,7 @@ def conv3d(x: mx.array, c: Conv, *, act: bool = True) -> mx.array:
 
 
 _WINO3D_CAP = 640 << 20  # bytes of transformed activations one volume layer may use (the cost volumes are large)
-_WINO3D: dict[int, tuple[mx.array, mx.array]] = {}  # id of a constant weight -> (weight, its Winograd form)
+_WINO3D = ThreadDict()  # id of a constant weight -> (weight, its Winograd form)
 
 
 def _wino3d_ok(x: mx.array, w: mx.array, stride: int, padding: int) -> bool:

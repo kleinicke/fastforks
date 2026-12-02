@@ -391,6 +391,33 @@ def test_a_network_built_under_shared_streams_runs_in_any_thread():
         assert double(mx.ones(3)).tolist() == [0.0, 1.0, 2.0]
 
 
+@pytest.mark.parametrize("cache", ["per_thread_cache", "ThreadDict"])
+def test_a_constant_cached_inside_a_compiled_trace_serves_any_thread(cache):
+    mx = pytest.importorskip("mlx.core")
+    from fastforks._core import mlx as runtime  # noqa: PLC0415 - needs mlx
+
+    if cache == "per_thread_cache":
+        derived = runtime.per_thread_cache(maxsize=2)(lambda n: mx.arange(n) * 2)
+    else:
+        entries = runtime.ThreadDict()
+
+        def derived(n):
+            hit = entries.get(n)
+            if hit is None:
+                hit = entries[n] = mx.arange(n) * 2
+            return hit
+
+    with runtime.shared_streams():
+        add = mx.compile(lambda x: x + derived(3))
+
+    def call():  # each thread traces anew, and must not meet the array another thread's trace derived
+        return add(mx.ones(3)).tolist()
+
+    with ThreadPoolExecutor(1) as other:
+        assert other.submit(call).result() == [1.0, 3.0, 5.0]
+    assert call() == [1.0, 3.0, 5.0]
+
+
 def test_results_move_to_the_requested_device():
     @dataclasses.dataclass(frozen=True)
     class R(NumpyOutputs):

@@ -41,12 +41,15 @@ import threading
 import weakref
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar, cast
 
 import numpy as np
 
 from fastforks._core import mlx_cache
 from fastforks._core.errors import MissingDependencyError, OptionsError, install_hint
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
 
 # MLX frees a command buffer's intermediates only when the buffer completes: with its default size (40-50 MB of
 # inputs per buffer on an M1) a deep convolutional trunk holds every activation at once. Smaller buffers cost no speed
@@ -74,6 +77,7 @@ __all__ = [
     "TUNING",
     "Converted",
     "Gpu",
+    "ThreadDict",
     "Tuning",
     "attention",
     "cache_request_limit",
@@ -84,6 +88,7 @@ __all__ = [
     "has_neural_accelerators",
     "metal_kernel",
     "mx",
+    "per_thread_cache",
     "request_cache",
     "setup",
     "source_tag",
@@ -265,6 +270,46 @@ def tuned(**fields: object) -> Generator[None]:
 
 
 GRAPH_ENV = "FASTFORKS_MLX_GRAPH"
+
+
+class ThreadDict(threading.local):
+    """A cache dict of its own per thread, for `mx.array`s derived on first use.
+
+    `mx.compile` traces once per thread, so a first use inside a trace leaves a lazy array on the tracing thread's
+    stream: a cache shared between threads hands it to the next thread's trace, which cannot evaluate it
+    ("There is no Stream(gpu, 3) in current thread"). A thread's entries go with the thread.
+    """
+
+    def __init__(self) -> None:
+        self.entries: dict[Any, Any] = {}
+
+    def get(self, key: Any) -> Any:  # noqa: ANN401
+        return self.entries.get(key)
+
+    def __setitem__(self, key: Any, value: Any) -> None:  # noqa: ANN401
+        self.entries[key] = value
+
+    def clear(self) -> None:
+        """Drop the calling thread's entries."""
+        self.entries.clear()
+
+
+def per_thread_cache(maxsize: int) -> Callable[[Callable[_P, _R]], Callable[_P, _R]]:
+    """`functools.lru_cache(maxsize)` with a cache per thread, for functions that return `mx.array`s (`ThreadDict`)."""
+
+    def wrap(fn: Callable[_P, _R]) -> Callable[_P, _R]:
+        local = threading.local()
+
+        @functools.wraps(fn)
+        def call(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+            cached: Callable[..., _R] | None = getattr(local, "cached", None)
+            if cached is None:
+                cached = local.cached = functools.lru_cache(maxsize)(cast("Callable[..., _R]", fn))
+            return cached(*args, **kwargs)  # ty: ignore[invalid-argument-type] - unhashable keys raise
+
+        return call
+
+    return wrap
 
 
 @functools.cache
