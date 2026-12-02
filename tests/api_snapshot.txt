@@ -213,6 +213,7 @@ cli fastforks stereo run: --skip-errors
 cli fastforks stereo run: --skip-existing
 cli fastforks stereo run: left
 cli fastforks stereo run: right
+cli fastforks: --version
 def fastforks._core.cards.ModelCard.contract(self) -> 'Contract'
 def fastforks._core.cards.ModelCard.kernel_libs_on(self, device: 'torch.device') -> 'tuple[str, ...]'
 def fastforks._core.cards.ModelCard.kernels_dtype_on(self, device: 'torch.device') -> 'Dtype'

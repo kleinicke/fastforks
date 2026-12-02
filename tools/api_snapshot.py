@@ -176,12 +176,12 @@ def release_snapshot() -> str | None:
 
 
 def unlisted_removals(current: str) -> list[str]:
-    """Names the release snapshot has and `current` lost that CHANGELOG.md's "Unreleased" section does not name."""
+    """Names the release snapshot has and `current` lost that CHANGELOG.md's newest section does not name."""
     old = release_snapshot()
     if old is None:
         return []
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    unreleased = text.split("## Unreleased", 1)[-1].split("\n## ", 1)[0]
+    unreleased = text.split("\n## ", 2)[1]  # newest section: Unreleased, or the version heading after release_prep.sh
     return [n for n in removed_items(old, current) if f"`{n}" not in unreleased and f".{n}`" not in unreleased]
 
 

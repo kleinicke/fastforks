@@ -18,30 +18,50 @@ the same levels on every pixel of the tested sizes, float images within a float3
 
 from __future__ import annotations
 
-import functools
 import sys
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
 
 from fastforks.shared.cv2_resize_np import Kind, area_taps, cubic_taps
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
-@functools.lru_cache(maxsize=64)
+_CACHE_SIZE = 64
+
+
+class _memo:  # noqa: N801
+    """A bounded dict cache (`functools.lru_cache` makes torch.compile warn that it ignores the wrapper)."""
+
+    def __init__(self, fn: Callable[..., Any]) -> None:
+        self.raw = fn  # uncached, for torch.compile
+        self._cache: dict[tuple[Any, ...], Any] = {}
+
+    def __call__(self, *key: Any) -> Any:  # noqa: ANN401
+        if key not in self._cache:
+            if len(self._cache) >= _CACHE_SIZE:
+                self._cache.clear()
+            self._cache[key] = self.raw(*key)
+        return self._cache[key]
+
+
+@_memo
 def _cubic(n_in: int, n_out: int) -> tuple[torch.Tensor, torch.Tensor]:
     """Source indices `[n_out, 4]` (int64) and float64 weights of OpenCV's INTER_CUBIC along one axis."""
-    idx, wts = cubic_taps(n_in, n_out)
+    idx, wts = cubic_taps.__wrapped__(n_in, n_out)  # `_memo` caches; the lru_cache wrapper warns under compile
     return torch.from_numpy(idx), torch.from_numpy(wts)
 
 
-@functools.lru_cache(maxsize=64)
+@_memo
 def _area(n_in: int, n_out: int) -> tuple[torch.Tensor, torch.Tensor]:
     """Source indices `[n_out, T]` (int64) and float32 weights of OpenCV's INTER_AREA (shrinking) along one axis."""
-    idx, wts = area_taps(n_in, n_out)
+    idx, wts = area_taps.__wrapped__(n_in, n_out)
     return torch.from_numpy(idx), torch.from_numpy(wts)
 
 
-@functools.lru_cache(maxsize=64)
+@_memo
 def _on_device(kind: Kind, n_in: int, n_out: int, device: torch.device, dtype: torch.dtype) -> tuple[torch.Tensor, ...]:
     """The tables of `kind` on `device` (weights in `dtype`), uploaded once: a pageable upload per call syncs."""
     idx, wts = (_cubic if kind == "cubic" else _area)(n_in, n_out)
@@ -79,8 +99,8 @@ def cv2_resize(x: torch.Tensor, h: int, w: int, kind: Kind, *, levels: bool = Tr
     dtype = torch.float64 if kind == "cubic" else torch.float32
     if x.device.type == "mps":  # no float64 there; 4 taps of levels <= 255 differ by ~1e-5, only exact ties round apart
         dtype = torch.float32
-    if torch.compiler.is_compiling():  # dynamo cannot trace through lru_cache; the graph holds the tables anyway
-        taps = (_cubic if kind == "cubic" else _area).__wrapped__
+    if torch.compiler.is_compiling():  # dynamo cannot trace through the cache; the graph holds the tables anyway
+        taps = (_cubic if kind == "cubic" else _area).raw
         v = _separable(x.to(dtype), taps(x.shape[-1], w), taps(x.shape[-2], h))
     elif kind == "cubic" and dtype == torch.float64:
         v = F.interpolate(x.to(dtype), size=(h, w), mode="bicubic", align_corners=False)
