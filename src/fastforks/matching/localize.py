@@ -492,7 +492,7 @@ def _solve(  # noqa: PLR0913, PLR0917 - the matches, the cameras and the RANSAC 
     out = []
     for i in range(len(ks)):
         inliers = pose.inliers[i].cpu().numpy()
-        r, t = pose.R[i].double().cpu().numpy(), pose.t[i].double().cpu().numpy()
+        r, t = pose.R[i].cpu().double().numpy(), pose.t[i].cpu().double().numpy()
         if not (bool(pose.ok[i]) and use[i].sum() >= MIN_MATCHES and int(inliers.sum()) >= MIN_POSE_INLIERS):
             out.append((*fail[:3], inliers, fail[4]))
             continue

@@ -498,7 +498,7 @@ def _homographies(
     for k, (p, c, p1, _) in enumerate(found):
         n = int(counts[k])
         if bool(h.ok[k]) and n >= max(MIN_INLIERS, 8 + 0.3 * len(p1)) and _sane(h.H[k]):
-            out[p, c] = (h.H[k].double().cpu(), n)
+            out[p, c] = (h.H[k].cpu().double(), n)
     return out
 
 
