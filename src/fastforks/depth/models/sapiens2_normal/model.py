@@ -25,7 +25,16 @@ import torch.nn.functional as F
 
 from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Forward, Runner, scale
-from fastforks.depth.models.sapiens2_normal.net import IN_EPS, PATCH, Arch, Sapiens2, rope_tables
+from fastforks.depth.models.sapiens2_normal.net import (
+    EXTRA_TOKENS,
+    IN_EPS,
+    PATCH,
+    RMS_EPS,
+    Arch,
+    Sapiens2,
+    rope_tables,
+)
+from fastforks.kernels.sapiens2_ops import FastBlocks
 
 if TYPE_CHECKING:
     from fastforks._core.mlx import mx
@@ -109,6 +118,14 @@ class Portable(Runner):
         self.net = net
         self.dtype = dtype
 
+    def _block(self, layer: torch.nn.Module, t: torch.Tensor) -> torch.Tensor:
+        """One transformer block."""
+        return layer(t, self.rope)
+
+    def _norm_act(self, x: torch.Tensor) -> torch.Tensor:
+        """The decoder's InstanceNorm + SiLU."""
+        return _inorm_silu_(x)
+
     def _normals(self, x: torch.Tensor) -> torch.Tensor:
         """Normalised float32 input -> raw normals at the input size (compute dtype, NCHW)."""
         bb = self.net.backbone
@@ -118,16 +135,16 @@ class Portable(Runner):
         extra = torch.cat((bb.cls_token, bb.storage_tokens), dim=1).expand(b, -1, -1)
         t = torch.cat((extra, t), dim=1)
         for layer in bb.blocks:
-            t = layer(t, self.rope)
+            t = self._block(layer, t)
         f = bb.ln1(t)[:, -gh * gw :].reshape(b, gh, gw, c).permute(0, 3, 1, 2)
         del t
-        f = _inorm_silu_(F.conv2d(f, *self.input_conv, padding=1))  # ty: ignore[no-matching-overload]
+        f = self._norm_act(F.conv2d(f, *self.input_conv, padding=1))  # ty: ignore[no-matching-overload]
         for w, bias in self.ups:
-            f = _inorm_silu_(
+            f = self._norm_act(
                 F.pixel_shuffle(F.conv2d(f, w, bias, padding=1), 2).contiguous(memory_format=torch.channels_last)
             )
         for w, bias in self.convs:
-            f = _inorm_silu_(F.conv2d(f, w, bias, padding=1))
+            f = self._norm_act(F.conv2d(f, w, bias, padding=1))
         return F.conv2d(f, *self.out)
 
     def _run(self, image: torch.Tensor) -> torch.Tensor:
@@ -185,7 +202,24 @@ class Mlx(Runner):
         return {"normals": finish(n, box, tuple(image.shape[-2:]))}
 
 
-RUNNERS = {"portable": Portable, "portable_mlx": Mlx}
+class Kernels(Portable):
+    """fp16 on CUDA: the fused attention input, SwiGLU and decoder normalisation of `kernels.sapiens2_ops`."""
+
+    dtypes = ("float16",)
+
+    def __init__(self, ctx: Context) -> None:
+        """Portable's network, with each block's q / k / v weights packed into one matrix."""
+        super().__init__(ctx)
+        self.fast = FastBlocks(ctx.device, self.net.backbone.blocks, self.rope, EXTRA_TOKENS, RMS_EPS)
+
+    def _block(self, layer: torch.nn.Module, t: torch.Tensor) -> torch.Tensor:
+        return self.fast.block(layer, t)
+
+    def _norm_act(self, x: torch.Tensor) -> torch.Tensor:
+        return self.fast.norm_act(x, IN_EPS)
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": Mlx}
 
 
 class _GraphMlx(Portable):

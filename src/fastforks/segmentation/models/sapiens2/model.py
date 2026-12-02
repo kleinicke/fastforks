@@ -17,10 +17,8 @@ from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
-from torch import nn
 
-from fastforks._core.kernels import linear
-from fastforks.kernels import sapiens2_ops, swiglu
+from fastforks.kernels.sapiens2_ops import FastBlocks
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.segmentation.models.sapiens2.net import IN_EPS, PATCH, Sapiens2, rope_tables
 from fastforks.segmentation.models.sapiens2.params import EXTRA_TOKENS, RMS_EPS, Params
@@ -29,7 +27,6 @@ from fastforks.shared.seginfer import upsample, upsample_argmax
 
 if TYPE_CHECKING:
     from fastforks.segmentation._runner import Context
-    from fastforks.segmentation.models.sapiens2.net import Layer
 
 _MLX_CACHE_MB = 1024  # fixed: MLX buffer cache; the decoder's large maps are reused, not allocated zeroed per call
 LEVELS = 255.0  # fixed: upstream resizes the uint8 image (levels 0..255)
@@ -82,7 +79,7 @@ class Portable(Runner):
         self.net = net
         self.dtype = dtype
 
-    def _block(self, layer: Layer, t: torch.Tensor) -> torch.Tensor:
+    def _block(self, layer: torch.nn.Module, t: torch.Tensor) -> torch.Tensor:
         """One transformer block."""
         return layer(t, self.rope)
 
@@ -127,9 +124,9 @@ class Portable(Runner):
 class Kernels(Portable):
     """fp16 on CUDA.
 
-    One fused q / k / v GEMM, q / k RMSNorm + RoPE + repeated heads in one kernel, the SwiGLU
-    activation in one kernel (`kernels.swiglu`), LayerScale and residual in one op, and the decoder's InstanceNorm +
-    SiLU in three launches (`kernels.sapiens2_ops`). The rounding steps of the portable path are kept.
+    One fused q / k / v GEMM, q / k RMSNorm + RoPE + repeated heads in one kernel, the SwiGLU activation in one
+    kernel (`kernels.swiglu`), LayerScale and residual in one op, and the decoder's InstanceNorm + SiLU in three
+    launches (`kernels.sapiens2_ops`). The rounding steps of the portable path are kept.
     """
 
     dtypes = ("float16",)
@@ -137,44 +134,13 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Portable's network, with each block's q / k / v weights packed into one matrix."""
         super().__init__(ctx)
-        self.ops = sapiens2_ops.load(ctx.device)
-        self.swiglu = swiglu.load(ctx.device)
-        self.sin, self.cos = (t.contiguous() for t in self.rope)
-        for layer in self.net.backbone.blocks:
-            a = layer.attn
-            parts = (a.wq, a.wk, a.wv)
-            a.wqkv = torch.cat([m.weight for m in parts])
-            a.bqkv = torch.cat([m.bias for m in parts])
-            for m, w, bias in zip(
-                parts,
-                a.wqkv.split([m.out_features for m in parts]),
-                a.bqkv.split([m.out_features for m in parts]),
-                strict=True,
-            ):
-                m.weight, m.bias = (
-                    nn.Parameter(w, requires_grad=False),
-                    nn.Parameter(bias, requires_grad=False),
-                )  # views
+        self.fast = FastBlocks(ctx.device, self.net.backbone.blocks, self.rope, EXTRA_TOKENS, RMS_EPS)
 
-    def _block(self, layer: Layer, t: torch.Tensor) -> torch.Tensor:
-        """The block as `Layer.forward`, with the fused steps."""
-        a, f = layer.attn, layer.ffn
-        b, n, c = t.shape
-        qkv = F.linear(layer.ln1(t), a.wqkv, a.bqkv)
-        q, k, v = sapiens2_ops.qkv_prep(
-            self.ops, qkv, a.q_norm.weight, a.k_norm.weight, self.sin, self.cos, a.heads, a.kv, EXTRA_TOKENS, RMS_EPS
-        )
-        del qkv
-        o = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, n, c)
-        t = t.addcmul(a.proj(o), a.gamma.weight)
-        packed = F.linear(layer.ln2(t), f.w12.weight, f.w12.bias)
-        hidden = packed.new_empty((b, n, packed.shape[-1] // 2))
-        pairs = hidden.numel() // 2
-        self.swiglu.launch("swiglu", *linear(pairs), packed, hidden, hidden.shape[-1] // 2, pairs)
-        return t.add_(f.w3(hidden))
+    def _block(self, layer: torch.nn.Module, t: torch.Tensor) -> torch.Tensor:
+        return self.fast.block(layer, t)
 
     def _norm_act(self, x: torch.Tensor) -> torch.Tensor:
-        return sapiens2_ops.inorm_silu_(self.ops, x, IN_EPS)
+        return self.fast.norm_act(x, IN_EPS)
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

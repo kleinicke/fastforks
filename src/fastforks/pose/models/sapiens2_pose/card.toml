@@ -11,7 +11,7 @@ licence_notes = [
 limitations = [
   "Custom licence with use restrictions: not in the commercial selection (FASTFORKS_COMMERCIAL_ONLY, commercial ComfyUI pack).",
   "Large crops (1024 x 768) and 308 heatmaps per person: about 1 GB of activations per batch of 8 people in fp16.",
-  "No custom kernels. Apple MLX: a hand-written network (shared Sapiens2 backbone, channels-last head); the crops and the decoding stay on torch.",
+  "fp16 CUDA kernels (shared with Sapiens2 segmentation). Apple MLX: a hand-written network (shared Sapiens2 backbone, channels-last head); the crops and the decoding stay on torch.",
 ]
 
 [upstream]
@@ -41,8 +41,7 @@ mlx_dtypes = ["float32", "float16"]
 cuda_dtype = "float16"  # crops, decoding and keypoint mapping stay float32
 
 [modes.kernels]
-status = "none"
-reason = "Not added yet: portable only in this first port (SDPA attention, cuDNN convolutions)."
+kernels = ["sapiens2_ops", "swiglu"]
 
 [output]
 label_set = "goliath-308"

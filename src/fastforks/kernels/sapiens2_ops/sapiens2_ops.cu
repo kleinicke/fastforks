@@ -62,9 +62,10 @@ extern "C" __global__ void inorm_stats(const half* x, float* part, int hw, int c
     int cc = blockIdx.x * 32 + threadIdx.x, b = blockIdx.y, sp = blockIdx.z;
     int per = (hw + splits - 1) / splits, lo = sp * per, hi = min(hw, lo + per);
     const half* base = x + (long long)b * hw * c;
-    float shift = __half2float(base[cc]);
+    bool live = cc < c;  // the last tile of a width that is no multiple of 32 has idle lanes
+    float shift = live ? __half2float(base[cc]) : 0.f;
     float a = 0.f, q = 0.f;
-    for (int i = lo + threadIdx.y; i < hi; i += 8) {
+    for (int i = lo + threadIdx.y; live && i < hi; i += 8) {
         float d = __half2float(base[(long long)i * c + cc]) - shift;
         a += d;
         q += d * d;
@@ -72,7 +73,7 @@ extern "C" __global__ void inorm_stats(const half* x, float* part, int hw, int c
     s1[threadIdx.y][threadIdx.x] = a;
     s2[threadIdx.y][threadIdx.x] = q;
     __syncthreads();
-    if (threadIdx.y == 0) {
+    if (threadIdx.y == 0 && live) {
         for (int j = 1; j < 8; j++) {
             a += s1[j][threadIdx.x];
             q += s2[j][threadIdx.x];

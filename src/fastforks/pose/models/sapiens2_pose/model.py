@@ -38,9 +38,11 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from fastforks.kernels.sapiens2_ops import FastBlocks
 from fastforks.pose._runner import Forward, TopDown
 from fastforks.segmentation.models.sapiens2.model import inorm_silu_
 from fastforks.segmentation.models.sapiens2.net import rope_tables
+from fastforks.segmentation.models.sapiens2.params import EXTRA_TOKENS, IN_EPS, RMS_EPS
 from fastforks.shared.topdown import CUBIC_A, FLIP, MEAN, STD, crop_boxes, dark_step
 
 from .net import Sapiens2Pose
@@ -208,6 +210,14 @@ class Portable(_Crops):
         self.pose_w = head.conv_pose.weight.contiguous(memory_format=cl)  # ty: ignore[call-non-callable, unresolved-attribute]
         self.net = net
 
+    def _block(self, layer: torch.nn.Module, t: torch.Tensor) -> torch.Tensor:
+        """One transformer block."""
+        return layer(t, self.rope)
+
+    def _norm_act(self, x: torch.Tensor) -> torch.Tensor:
+        """The decoder's InstanceNorm + SiLU."""
+        return inorm_silu_(x)
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """float32 heatmaps `[P, K, h / 4, w / 4]` of normalised float32 crops (compute dtype inside)."""
         bb = self.net.backbone
@@ -215,13 +225,13 @@ class Portable(_Crops):
         b, c, gh, gw = t.shape
         t = torch.cat((torch.cat((bb.cls_token, bb.storage_tokens), 1).expand(b, -1, -1), t.flatten(2).mT), 1)
         for layer in bb.blocks:
-            t = layer(t, self.rope)
+            t = self._block(layer, t)
         f = bb.ln1(t)[:, -gh * gw :].reshape(b, gh, gw, c).permute(0, 3, 1, 2)
         del t
         for w in self.deconv:
-            f = inorm_silu_(F.conv_transpose2d(f, w, None, 2, 1))
+            f = self._norm_act(F.conv_transpose2d(f, w, None, 2, 1))
         for w, bias in self.convs:
-            f = inorm_silu_(F.conv2d(f, w, bias))
+            f = self._norm_act(F.conv2d(f, w, bias))
         return F.conv2d(f, self.pose_w, self.net.decode_head.conv_pose.bias).float().contiguous()  # ty: ignore[no-matching-overload, unresolved-attribute]
 
     def module(self) -> torch.nn.Module:
@@ -233,7 +243,24 @@ class Portable(_Crops):
         return Forward(self.net, fn)
 
 
-RUNNERS = {"portable": Portable}
+class Kernels(Portable):
+    """fp16 on CUDA: the fused attention input, SwiGLU and decoder normalisation of `kernels.sapiens2_ops`."""
+
+    dtypes = ("float16",)
+
+    def __init__(self, ctx: Context) -> None:
+        """Portable's network, with each block's q / k / v weights packed into one matrix."""
+        super().__init__(ctx)
+        self.fast = FastBlocks(ctx.device, self.net.backbone.blocks, self.rope, EXTRA_TOKENS, RMS_EPS)
+
+    def _block(self, layer: torch.nn.Module, t: torch.Tensor) -> torch.Tensor:
+        return self.fast.block(layer, t)
+
+    def _norm_act(self, x: torch.Tensor) -> torch.Tensor:
+        return self.fast.norm_act(x, IN_EPS)
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 
 
 class _GraphMlx(Portable):
