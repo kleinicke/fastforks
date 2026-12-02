@@ -718,7 +718,7 @@ def host_views_to_torch(result: StereoResult, device: torch.device | None = None
         if v.__dict__.get("_device") is not arrays.HOST:
             return v
         maps = {"disparity": v.disparity, "confidence": v.confidence, **v.extras}
-        tensors = {k: None if m is None else arrays.to_torch(m, target) for k, m in maps.items()}
+        tensors = {k: None if m is None else arrays.to_torch(m, target) for k, m in maps.items()}  # ty: ignore[invalid-argument-type]
         return make_view(v.name, tensors, v.rectification, image=v.__dict__.get("_image"), device=target)
 
     return dataclasses.replace(result, _by_view={n: one(v) for n, v in by_view.items()})
