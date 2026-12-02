@@ -41,6 +41,10 @@ input = "imagenet"  # the runner crops each box and normalises the crops itself
 cuda_dtype = "float32"
 mps_dtypes = ["float32", "float16"]
 
+[modes.kernels]
+status = "none"
+reason = "Not added yet: portable only in this first port, and no CUDA measurement to start from."
+
 [output]
 label_set = "mhr-70"
 
