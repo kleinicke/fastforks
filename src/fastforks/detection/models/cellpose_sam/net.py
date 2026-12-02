@@ -121,11 +121,19 @@ class CellposeSAM(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Flows and cell probability of normalised tiles."""
-        e = self.encoder
-        x = e.patch_embed.proj(x.to(e.pos_embed.dtype)).permute(0, 2, 3, 1) + e.pos_embed
-        for blk, rel in zip(e.blocks, self.rel, strict=True):
+        x = self.embed(x)
+        for blk, rel in zip(self.encoder.blocks, self.rel, strict=True):
             x = blk(x, rel)
-        n = e.neck
+        return self.head(x)
+
+    def embed(self, x: torch.Tensor) -> torch.Tensor:
+        """Patch embedding + position: normalised tiles -> tokens `[B, 32, 32, 1024]` in the weights' dtype."""
+        e = self.encoder
+        return e.patch_embed.proj(x.to(e.pos_embed.dtype)).permute(0, 2, 3, 1) + e.pos_embed
+
+    def head(self, x: torch.Tensor) -> torch.Tensor:
+        """Neck and the 1 x 1 output convolution: tokens `[B, 32, 32, 1024]` -> float32 `[B, 3, 256, 256]`."""
+        n = self.encoder.neck
         y = F.linear(x, n[0].weight.flatten(1))  # ty: ignore[call-non-callable]
         y = F.layer_norm(y, (NECK,), n[1].weight, n[1].bias, 1e-6)  # ty: ignore[invalid-argument-type]
         y = F.conv2d(y.permute(0, 3, 1, 2), n[2].weight, padding=1)  # ty: ignore[no-matching-overload]

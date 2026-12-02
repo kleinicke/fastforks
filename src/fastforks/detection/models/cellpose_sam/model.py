@@ -20,23 +20,30 @@ Each mask is one instance: `scores` the mean cell probability over the mask, `la
 extent. Not ported: the diameter rescale, test-time augmentation, 3D and stitching.
 
 `portable`: plain PyTorch (the shared SAM attention), float32, float16 or bfloat16 network; flows float32.
+`kernels` (CUDA, float16): the same blocks with the relative-position attention operands built by `cellpose_ops`
+(head dim 128, cuDNN attention without a dense bias mask) and the projection / MLP GEMMs with fused GELU and residual
+epilogues (`dpt_fused`); post-processing as `portable`.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
+from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from fastforks._core.checkpoint import load_strict
 from fastforks.detection._runner import Forward, Runner
+from fastforks.kernels import cellpose_ops
+from fastforks.kernels.dpt_fused import ACT_GELU, DptFused
 
 from .net import CellposeSAM
 from .params import (
     BATCH,
     FILL_CHUNK,
     GROW_MIN,
+    HEADS,
     MAX_SIZE_FRACTION,
     NITER,
     QC_FLOAT64_MAX,
@@ -370,7 +377,61 @@ class Portable(_Tiled):
         return Forward(self.net, lambda _net, image: self.flows(image)[None], output_names=("flows",))
 
 
-RUNNERS = {"portable": Portable}
+class Kernels(Portable):
+    """fp16 network: the relative-position attention without a dense bias mask, fused GEMM epilogues.
+
+    Each block's attention operands are built in one kernel from the packed qkv (`kernels.cellpose_ops.aug_prep`:
+    the decomposed bias folded into a head dim of 128, the `augmented` form of `shared.sam_attention`) and attended
+    by cuDNN; the projection + bias + residual, fc1 + bias + erf GELU and fc2 + bias + residual are `dpt_fused`
+    fp32-accumulate GEMMs with their epilogues fused. Normalisation, tiling and the mask post-processing are
+    portable's.
+    """
+
+    def __init__(self, ctx: Context) -> None:
+        """Portable's fp16 network, the kernel libraries and the blocks' relative-position tables in kernel order."""
+        super().__init__(ctx)
+        model = self.net
+        if not isinstance(model, CellposeSAM):  # pragma: no cover - Portable builds it
+            raise TypeError(type(model).__name__)
+        self.model = model
+        self.ops = cellpose_ops.load(ctx.device)
+        self.gemm = DptFused(ctx.device)
+        self.tables = [cellpose_ops.rel_tables(rh, rw) for rh, rw, _ in model.rel]
+        self.net = self._forward
+
+    def _block(self, blk: Any, x: torch.Tensor, tables: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - a `net._Block`
+        """`_Block.forward` with the kernels (`x` `[B, 32, 32, C]` is not modified)."""
+        b, h, w, c = x.shape
+        a, m, k = blk.attn, blk.mlp, self.gemm
+        t = x.reshape(b, h * w, c)
+        qkv = F.linear(F.layer_norm(t, (c,), blk.norm1.weight, blk.norm1.bias, 1e-6), a.qkv.weight, a.qkv.bias)
+        qa, ka, v = cellpose_ops.aug_prep(self.ops, qkv, HEADS, *tables)
+        del qkv
+        with sdpa_kernel(SDPBackend.CUDNN_ATTENTION):  # head dim 128 without a mask; no other backend is tried
+            o = F.scaled_dot_product_attention(qa, ka, v, scale=1.0)
+        del qa, ka, v
+        t = k.gemm(o.transpose(1, 2).reshape(b, h * w, c), a.proj.weight, a.proj.bias, res=t, acc32=True)
+        y = F.layer_norm(t, (c,), blk.norm2.weight, blk.norm2.bias, 1e-6)
+        hid = k.gemm(y, m.lin1.weight, m.lin1.bias, act=ACT_GELU, acc32=True)
+        return k.gemm(hid, m.lin2.weight, m.lin2.bias, res=t, out=t, acc32=True).view(b, h, w, c)
+
+    def _forward(self, tiles: torch.Tensor) -> torch.Tensor:
+        x = self.model.embed(tiles).contiguous()  # the conv's channel-strided layout -> rows of channels
+        for blk, tables in zip(self.model.encoder.blocks, self.tables, strict=True):
+            x = self._block(blk, x, tables)
+        return self.model.head(x)
+
+    def module(self) -> torch.nn.Module:
+        """No exportable module: the kernels are not PyTorch operations.
+
+        Raises:
+            NotImplementedError: Always (export `mode="portable"`).
+        """
+        msg = f"{type(self).__name__} has no exportable module"
+        raise NotImplementedError(msg)
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 
 
 def __getattr__(name: str) -> object:

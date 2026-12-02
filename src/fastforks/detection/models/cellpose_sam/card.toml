@@ -12,7 +12,8 @@ limitations = [
   "Training data includes non-commercial (CC-BY-NC) datasets; the weights themselves are BSD-3-Clause.",
   "2D only, no diameter rescale and no test-time augmentation (upstream `eval` defaults: diameter None, niter 200). Very small or very large cells (outside roughly 7 to 100 px diameter) segment worse; rescale the image first.",
   "Masks are dense `[N, H, W]` booleans, N x H x W bytes: about 1 GB for 250 cells in a 2048 x 2048 image. For very many cells, tile the image yourself.",
-  "Portable backend only (no custom kernels). On Apple MLX the tile network runs hand-written in float16 or float32; the tiling, flow following and masks run in PyTorch on the CPU.",
+  "`kernels` (CUDA) speeds up only the tile network (attention without a dense bias mask, fused GEMM epilogues: 8 tiles 216 -> 164 ms on an RTX 5060 Ti); flow following and masks run as in `portable`.",
+  "On Apple MLX the tile network runs hand-written in float16 or float32; the tiling, flow following and masks run in PyTorch on the CPU.",
 ]
 
 [upstream]
@@ -42,8 +43,7 @@ mps_dtypes = ["float32", "float16", "bfloat16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-status = "none"
-reason = "Not needed: the encoder is 24 global-attention ViT-L blocks over 1024 tokens per 256 x 256 tile, compute-bound GEMMs at about 65 % of the fp16 tensor peak in the portable path (24 ms per tile)."
+kernels = ["cellpose_ops", "dpt_fused"]
 
 [output]
 label_set = "cell-1"
