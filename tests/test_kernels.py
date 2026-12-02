@@ -114,7 +114,12 @@ def _expand(src: str) -> str:
 
 
 @pytest.mark.parametrize(
-    "lib", [p for p in BUILT if (p / "manifest.toml").read_text(encoding="utf-8").count('kind = "cubin"')]
+    "lib",
+    [  # a library only built on Windows so far has no `manifest.toml`
+        p
+        for p in BUILT
+        if (p / "manifest.toml").is_file() and 'kind = "cubin"' in (p / "manifest.toml").read_text("utf-8")
+    ],
 )
 def test_signatures_match_sources(lib):
     """`SIGNATURES` (what the launcher packs) matches every `extern "C" __global__` kernel it names."""
@@ -238,9 +243,10 @@ def test_every_export_has_a_manifest_hash(lib):
     from fastforks._core.kernel_symbols import exports  # noqa: PLC0415
 
     cfg = tomllib.loads((lib / "build.toml").read_text(encoding="utf-8"))
-    raw = tomllib.loads((lib / "manifest.toml").read_text(encoding="utf-8"))
+    manifest = lib / "manifest.toml" if (lib / "manifest.toml").is_file() else lib / "manifest.windows.toml"
+    raw = tomllib.loads(manifest.read_text(encoding="utf-8"))
     exported = exports([(lib / s).read_text(encoding="utf-8") for s in cfg["sources"]])
-    assert not set(exported) - set(raw["symbols"]), f"exports without a hash in {lib.name}/manifest.toml"
+    assert not set(exported) - set(raw["symbols"]), f"exports without a hash in {lib.name}/{manifest.name}"
     assert not set(raw["symbols"]) - set(exported), "hash for a function the sources no longer export"
     sigs = getattr(importlib.import_module(f"fastforks.kernels.{lib.name}"), "SIGNATURES", {})
     assert not set(sigs) - set(raw["symbols"]), "declared kernel signature without a hash"
