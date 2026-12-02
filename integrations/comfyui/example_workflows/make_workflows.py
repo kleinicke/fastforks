@@ -1146,6 +1146,127 @@ def w35_anomaly_inspection() -> WF:
     return g
 
 
+@wf
+def w36_find_codes() -> WF:
+    """Example 36: barcodes and 2D codes in one image and in a long page."""
+    g = WF()
+    note(
+        g,
+        "Scan codes finds barcodes and 2D codes (QR, Data Matrix, EAN / UPC, Code 128 ...) on the CPU (tapirscan: "
+        "pip install tapirscan): the preview outlines them, codes holds text, format and corners, first the first "
+        "text. Top: one label (codes_single.png). Below: a long page (codes_long.png, 1400 x 3600) is scanned whole, "
+        "the node has no tiling and reads at full resolution; the two overlapping crops (ImageCrop) show how to "
+        "scan parts of a huge page or scan with a higher effort only where codes are tiny. formats = 1D / 2D / "
+        "retail narrows the search and is faster.",
+    )
+    single = load(g, "codes_single.png", 0, 0)
+    sc = g.add("FastforksScanCodes", 380, 0, size=(330, 230), image=(single, 0))
+    preview(g, sc, 740, 0)
+    g.add("PreviewAny", 1070, 0, size=(300, 200), source=(sc, 1), title="codes")
+    g.add("PreviewAny", 1070, 240, size=(300, 100), source=(sc, 2), title="first")
+    page = load(g, "codes_long.png", 0, 500)
+    whole = g.add("FastforksScanCodes", 380, 500, size=(330, 230), title="whole page", image=(page, 0))
+    preview(g, whole, 740, 500)
+    g.add("PreviewAny", 1070, 500, size=(300, 200), source=(whole, 1), title="codes")
+    for k, y0 in enumerate((0, 1500)):  # two overlapping crops of the long page: 2100 px high each
+        y = 1000 + k * 420
+        crop = g.add(
+            "ImageCrop",
+            380,
+            y,
+            size=(330, 130),
+            title=f"crop {k + 1}",
+            image=(page, 0),
+            _widgets=[1400, 2100, 0, y0],
+        )
+        n = g.add("FastforksScanCodes", 740, y, size=(330, 230), title=f"crop {k + 1}", image=(crop, 0), effort="high")
+        preview(g, n, 1100, y)
+        g.add("PreviewAny", 1430, y, size=(300, 200), source=(n, 1), title="codes")
+    return g
+
+
+@wf
+def w37_scan_pages_batch() -> WF:
+    """Example 37: a batch of page photos scanned to text per page and one combined text."""
+    g = WF()
+    note(
+        g,
+        "The multi-page variant of w25: three photos of text pages (page0.png .. page2.png, on a table, turned and in "
+        "perspective) are batched. Scan document finds each page, rectifies it, turns it upright and reads it: the "
+        "pages come out as one image batch, the text as one string (pages separated by a blank line) and the JSON "
+        "has one entry per page. Below: plain OCR on the same batch (no page finding) for text the page finder "
+        "does not need to cut out; the quads show where each line was read. Switch on dewarp for curved pages.",
+    )
+    imgs = [load(g, f"page{i}.png", 0, i * 360) for i in range(3)]
+    b = g.add("ImageBatch", 330, 0, size=(200, 50), image1=(imgs[0], 0), image2=(imgs[1], 0))
+    b = g.add("ImageBatch", 330, 120, size=(200, 50), image1=(b, 0), image2=(imgs[2], 0))
+    sc = g.add("FastforksScanDocument", 600, 0, size=(330, 380), image=(b, 0))
+    preview(g, sc, 960, 0)
+    g.add("PreviewAny", 1290, 0, size=(400, 400), source=(sc, 1), title="all pages: text")
+    g.add("PreviewAny", 1290, 440, size=(400, 300), source=(sc, 2), title="scan (per page)")
+    ocr = g.add("FastforksOCR", 600, 800, size=(330, 230), image=(b, 0))
+    preview(g, ocr, 960, 800, slot=2)
+    g.add("PreviewAny", 1290, 800, size=(400, 300), source=(ocr, 0), title="text (no page finding)")
+    return g
+
+
+@wf
+def w38_stereo_from_calibration() -> WF:
+    """Example 38: stereo depth from a calibrated rig, and from several uncalibrated photos, pair by pair."""
+    g = WF()
+    note(
+        g,
+        "Left: calibrate a stereo rig from chessboard photos of both cameras (rig_left0..3 / rig_right0..3), "
+        "save_as writes output/fastforks_stereo_opencv.yaml (the kind of file the Stereo node reads as "
+        "`calibration`; run once, then type its name). Stereo here reads input/rig_stereo.yaml (the same rig, "
+        "calibrated by the stager) and rectifies the unrectified pair itself (output depth = metric, shown as "
+        "inverse depth). Right: photos without a rig (sfm_photos/00000..00002): Depth from two photos "
+        "matches each ordered pair, estimates the pose, rectifies and runs stereo; 3 images = 6 pairs, depth for "
+        "both images of every pair. Camera profile of one photo: Calibrate (intrinsics from the single image). "
+        "Gap: the profile of Calibrate / the board file cannot feed focal_px or the Stereo calibration by a link "
+        "(JSON text, path typed by hand).",
+    )
+    left = [load(g, f"rig_left{i}.png", 0, i * 340) for i in range(4)]
+    right = [load(g, f"rig_right{i}.png", 320, i * 340) for i in range(4)]
+    bl, br = left[0], right[0]
+    for i in (1, 2, 3):
+        bl = g.add("ImageBatch", 640, i * 100, size=(200, 50), image1=(bl, 0), image2=(left[i], 0))
+        br = g.add("ImageBatch", 640, 400 + i * 100, size=(200, 50), image1=(br, 0), image2=(right[i], 0))
+    st = g.add(
+        "FastforksStereo",
+        880,
+        500,
+        size=(330, 330),
+        left=(left[0], 0),
+        right=(right[0], 0),
+        calibration="rig_stereo.yaml",
+        output="depth",
+    )
+    preview(g, st, 1240, 500)
+    cal = g.add("FastforksCalibrateBoard", 880, 0, size=(330, 330), images=(bl, 0), images2=(br, 0), save_as="opencv")
+    preview(g, cal, 1240, 0)
+    g.add("PreviewAny", 1570, 0, size=(300, 300), source=(cal, 1), title="rig calibration")
+    clips = [load(g, f"sfm_photos/{i:05d}.png", 0, 1500 + i * 360) for i in range(3)]
+    cp = g.add("FastforksCalibrate", 380, 1500, size=(330, 230), image=(clips[0], 0), title="camera profile of photo 0")
+    g.add("PreviewAny", 740, 1500, size=(400, 300), source=(cp, 0), title="intrinsics")
+    pairs = [(a, b) for a in range(3) for b in range(3) if a != b]
+    for k, (a, b) in enumerate(pairs):
+        y = 1900 + k * 420
+        d = g.add(
+            "FastforksTwoPhotoDepth",
+            380,
+            y,
+            size=(330, 360),
+            title=f"depth of photo {a} (from photo {b})",
+            first=(clips[a], 0),
+            second=(clips[b], 0),
+            max_size=640,
+        )
+        preview(g, d, 740, y)
+        g.add("PreviewAny", 1070, y, size=(300, 160), source=(d, 1), title="cameras")
+    return g
+
+
 def main() -> None:
     """Read the object info, write every workflow to each output folder."""
     OI.update(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))

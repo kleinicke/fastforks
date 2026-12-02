@@ -185,6 +185,142 @@ def _stage_depth(inp: Path, frames: int = 4) -> None:
         np.save(inp / "depth" / f"{i:05d}.npy", plane)
 
 
+_EAN_L = ["0001101", "0011001", "0010011", "0111101", "0100011", "0110001", "0101111", "0111011", "0110111", "0001011"]
+_EAN_PARITY = ["LLLLLL", "LLGLGG", "LLGGLG", "LLGGGL", "LGLLGG", "LGGLLG", "LGGGLL", "LGLGLG", "LGLGGL", "LGGLGL"]
+
+
+def _ean13(digits: str, module: int = 3, height: int = 90) -> np.ndarray:
+    """An EAN-13 symbol (12 digits + check digit) with quiet zones, `[H, W, 3]` uint8."""
+    g_code = [c.translate(str.maketrans("01", "10"))[::-1] for c in _EAN_L]
+    r_code = [c.translate(str.maketrans("01", "10")) for c in _EAN_L]
+    d = [int(c) for c in digits]
+    d.append((10 - sum(v * (3 if i % 2 else 1) for i, v in enumerate(d)) % 10) % 10)
+    left = "".join((_EAN_L if p == "L" else g_code)[v] for p, v in zip(_EAN_PARITY[d[0]], d[1:7], strict=True))
+    bits = "101" + left + "01010" + "".join(r_code[v] for v in d[7:]) + "101"
+    row = np.repeat(np.array([0 if b == "1" else 255 for b in "0" * 11 + bits + "0" * 11], np.uint8), module)
+    return np.repeat(np.tile(row, (height, 1))[..., None], 3, 2)
+
+
+def _qr(text: str, module: int = 5) -> np.ndarray | None:
+    """A QR code of `text` (OpenCV's encoder); None without OpenCV."""
+    try:
+        import cv2  # noqa: PLC0415 - optional, only to make the example inputs
+    except ImportError:
+        return None
+    code = cv2.QRCodeEncoder.create().encode(text)
+    img = cv2.resize(code, None, fx=module, fy=module, interpolation=cv2.INTER_NEAREST)
+    return np.repeat(np.pad(img, 4 * module, constant_values=255)[..., None], 3, 2)
+
+
+_PAGE_TEXT = [
+    "Delivery note and packing list",
+    "Order 2026-1187 shipped to the warehouse in Hamburg.",
+    "Each pallet carries a label with a QR code and an EAN-13",
+    "barcode. Scan the code before the pallet is moved, then",
+    "check the count against this list and sign below.",
+    "Damaged goods are reported to the carrier within 24 hours.",
+]
+
+
+def _text_page(lines: list[str], size: tuple[int, int], *, scale: int = 1) -> Image.Image:
+    """A white page with `lines` of text from the top (DejaVu Sans when installed)."""
+    from PIL import ImageDraw, ImageFont  # noqa: PLC0415
+
+    page = Image.new("RGB", size, "white")
+    try:
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 26 * scale)
+    except OSError:
+        font = ImageFont.load_default()
+    draw = ImageDraw.Draw(page)
+    for k, line in enumerate(lines):
+        draw.text((60 * scale, (60 + 48 * k) * scale), line, fill="black", font=font)
+    return page
+
+
+def _paste(page: Image.Image, code: np.ndarray, xy: tuple[int, int]) -> None:
+    page.paste(Image.fromarray(code), xy)
+
+
+def _stage_codes(inp: Path) -> list[str]:
+    """`codes_single.png` (a parcel label with a QR and an EAN-13 code) and `codes_long.png` (a tall page)."""
+    qr = [_qr(f"https://fastforks.dev/scan?id={k}") for k in (42, 43, 44)]
+    if any(q is None for q in qr):
+        return ["codes_single, codes_long (need OpenCV for the QR encoder)"]
+    label = _text_page(_PAGE_TEXT[:3], (900, 520))
+    _paste(label, qr[0], (60, 230))  # type: ignore[arg-type]
+    _paste(label, _ean13("400638133393", module=3, height=110), (400, 280))
+    _save(np.asarray(label), inp / "codes_single.png")
+    long = _text_page(_PAGE_TEXT * 8, (1400, 3600))  # a long page: text blocks, codes at the top, middle and bottom
+    _paste(long, qr[1], (1000, 40))  # type: ignore[arg-type]
+    _paste(long, _ean13("590123412345", module=3, height=100), (700, 1800))
+    _paste(long, qr[2], (100, 3300))  # type: ignore[arg-type]
+    _save(np.asarray(long), inp / "codes_long.png")
+    return []
+
+
+def _stage_pages(inp: Path, n: int = 3) -> list[str]:
+    """`page0.png` ..: photos of text pages on a dark table, each turned and in perspective (OpenCV)."""
+    try:
+        import cv2  # noqa: PLC0415 - optional, only to make the example inputs
+    except ImportError:
+        return ["page0..2 (need OpenCV for the perspective)"]
+    for k in range(n):
+        text = [f"Page {k + 1} of {n}", "", *_PAGE_TEXT[1:], "", f"Reference number {1187 + k}.", *_PAGE_TEXT[1:3]]
+        page = np.asarray(_text_page(text, (700, 900)))
+        table = np.full((1100, 900, 3), (60, 45, 35), np.uint8)
+        src = np.float32([[0, 0], [700, 0], [700, 900], [0, 900]])
+        dst = np.float32([[110, 90], [800, 60 + 40 * k], [780, 1010], [90 + 30 * k, 980]])
+        warped = cv2.warpPerspective(
+            page, cv2.getPerspectiveTransform(src, dst), (900, 1100), table, cv2.INTER_LINEAR, cv2.BORDER_TRANSPARENT
+        )
+        _save(warped, inp / f"page{k}.png")
+    return []
+
+
+def _stage_rig(inp: Path, data: Path) -> list[str]:
+    """`rig_left0..3.png`, `rig_right0..3.png` (OpenCV sample rig), `rig_stereo.yaml`."""
+    base = data / "calibration/opencv_samples_stereo"
+    pairs = [(f, base / f.name.replace("left", "right")) for f in sorted(base.glob("left*.jpg"))]
+    if not pairs or not all(r.exists() for _, r in pairs):
+        return ["rig_left / rig_right (opencv samples)"]
+    for k, (left, right) in enumerate(pairs[:4]):
+        _save(_img(left), inp / f"rig_left{k}.png")
+        _save(_img(right), inp / f"rig_right{k}.png")
+    try:
+        import cv2  # noqa: PLC0415 - optional, only to make the example inputs
+    except ImportError:
+        return ["rig_stereo.yaml (need OpenCV for the calibration)"]
+    size, board = (640, 480), (9, 6)
+    grid = np.zeros((board[0] * board[1], 3), np.float32)
+    grid[:, :2] = np.mgrid[0 : board[0], 0 : board[1]].T.reshape(-1, 2) * 0.025  # 25 mm squares
+    obj, pl, pr = [], [], []
+    for left, right in pairs:
+        gl, gr = (cv2.imread(str(f), cv2.IMREAD_GRAYSCALE) for f in (left, right))
+        (okl, cl), (okr, cr) = (cv2.findChessboardCorners(g, board) for g in (gl, gr))
+        if okl and okr:
+            obj.append(grid)
+            pl.append(cl)
+            pr.append(cr)
+    _, k1, d1, _, _ = cv2.calibrateCamera(obj, pl, size, None, None)[:5]
+    _, k2, d2, _, _ = cv2.calibrateCamera(obj, pr, size, None, None)[:5]
+    _, k1, d1, k2, d2, rot, trans, _, _ = cv2.stereoCalibrate(
+        obj, pl, pr, k1, d1, k2, d2, size, flags=cv2.CALIB_FIX_INTRINSIC
+    )
+
+    def mat(name: str, a: np.ndarray) -> str:
+        a = np.asarray(a, np.float64)
+        rows, cols = a.shape if a.ndim > 1 else (1, a.size)
+        data_ = ", ".join(repr(float(v)) for v in a.ravel())
+        return f"{name}: !!opencv-matrix\n   rows: {rows}\n   cols: {cols}\n   dt: d\n   data: [ {data_} ]\n"
+
+    text = f"%YAML:1.0\n---\nimage_width: {size[0]}\nimage_height: {size[1]}\n"
+    text += (
+        mat("K1", k1) + mat("D1", d1) + mat("K2", k2) + mat("D2", d2) + mat("R", rot) + mat("T", trans.reshape(3, 1))
+    )
+    (inp / "rig_stereo.yaml").write_text(text, encoding="utf-8")
+    return []
+
+
 def stage(inp: Path, data: Path) -> list[str]:  # noqa: C901, PLR0912, PLR0915
     """Make the input images of the example workflows from the test data; return what could not be made."""
     missing: list[str] = []
@@ -250,6 +386,7 @@ def stage(inp: Path, data: Path) -> list[str]:  # noqa: C901, PLR0912, PLR0915
     if len(boards) < 4:  # noqa: PLR2004
         missing.append("board0..3 (opencv samples)")
     _stage_depth(inp)
+    missing += _stage_codes(inp) + _stage_pages(inp) + _stage_rig(inp, data)
     return [*missing, *stage_files(inp, data)]
 
 
