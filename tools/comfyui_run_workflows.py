@@ -5,6 +5,7 @@ pack, convert each saved workflow (UI format) to the API format with the server'
 `/prompt`, wait for `/history` and record the outcome (executed, error with the failing node, seconds, the outputs).
 
     stage --input DIR       copy or make the input images the workflows name into DIR (a ComfyUI `input` folder)
+    objinfo --comfy DIR     write the server's /object_info (for make_workflows.py)
     run --comfy DIR         start ComfyUI (a portable install's folder), run the workflows, write one jsonl row each
 
 Nodes whose type the server does not have (another pack's branch of a comparison workflow) are dropped, together with
@@ -296,13 +297,18 @@ def run_one(port: int, prompt: Json, timeout: float) -> Json:
     return {"status": "timeout", "seconds": round(time.time() - t0, 1)}
 
 
-def main() -> int:
+def main() -> int:  # noqa: PLR0915
     """Entry point."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("stage")
     s.add_argument("--input", type=Path, required=True)
     s.add_argument("--data", type=Path, default=DEFAULT_DATA)
+    o = sub.add_parser("objinfo", help="write the server's /object_info (the server runs with --cpu: no GPU, no lock)")
+    o.add_argument("--comfy", type=Path, required=True)
+    o.add_argument("--base", type=Path, required=True)
+    o.add_argument("--out", type=Path, required=True)
+    o.add_argument("--port", type=int, default=8198)
     r = sub.add_parser("run")
     r.add_argument("--comfy", type=Path, required=True, help="a portable install's folder (python_embeded, ComfyUI)")
     r.add_argument("--base", type=Path, required=True, help="the server's base directory (input, output, models)")
@@ -316,6 +322,14 @@ def main() -> int:
     if a.cmd == "stage":
         miss = stage(a.input, a.data)
         print("missing:", miss or "nothing")
+        return 0
+    if a.cmd == "objinfo":
+        proc = start_server(a.comfy, a.base, a.port, a.out.with_suffix(".server.log"), ["--cpu"])
+        try:
+            wait_ready(a.port, proc)
+            a.out.write_text(json.dumps(_get(f"http://127.0.0.1:{a.port}/object_info")), encoding="utf-8")
+        finally:
+            proc.terminate()
         return 0
     files = [f for p in a.workflows for f in (sorted(p.glob("fastforks-*.json")) if p.is_dir() else [p])]
     if a.only:

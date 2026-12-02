@@ -7,7 +7,6 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from fastforks.shared.mlx_resize import antialias_host
 from fastforks.shared.torch_rng import Generator
 
 __all__ = ["Params", "network_size", "prepare", "randn", "rope_freqs", "rope_tables"]
@@ -41,6 +40,8 @@ def network_size(h: int, w: int, long_side: int) -> tuple[int, int]:
 
 def prepare(image: np.ndarray, long_side: int) -> np.ndarray:
     """`[B, 3, H, W]` float32 in `[0, 1]` -> network input in `[-1, 1]` (antialiased bicubic when the size changes)."""
+    from fastforks.shared.mlx_resize import antialias_host  # noqa: PLC0415 - imports mlx: only the MLX runner resizes
+
     size = network_size(*image.shape[-2:], long_side)
     if size != tuple(image.shape[-2:]):
         image = np.clip(antialias_host(np.ascontiguousarray(image, np.float32), size, "bicubic"), 0.0, 1.0)
