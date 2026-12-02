@@ -317,21 +317,22 @@ ComfyUI from git run the nodes at the same speed.
 
 ## Example workflows
 
-`integrations/comfyui/example_workflows/` holds forty-five workflows, named `fastforks-<category>-<nn>_<name>.json` so the
-template browser (alphabetical) groups them by category; `vs` in a name marks a comparison against another pack or
+`integrations/comfyui/example_workflows/` holds forty-eight workflows, named `<category>-<nn>_<name>.json` (the template card already says
+`comfyui-fastforks`, and short names are not cut off) so the
+template browser groups them by category when sorted by name (ComfyUI lists the files in directory order; use its sort dropdown); `vs` in a name marks a comparison against another pack or
 ComfyUI's own node. Where the name says `vs`, the workflow carries a branch of that pack next to ours.
 
 | Category | Workflows |
 |---|---|
-| `depth` | 01 depth vs controlnet_aux, 02 backend compare (three backends side by side), 03 video depth (Video Depth Anything), 04 normals vs controlnet_aux (Metric3D) |
+| `depth` | 01 depth vs controlnet_aux, 02 backend compare (three backends side by side), 03 video depth (Video Depth Anything), 04 normals vs controlnet_aux (Metric3D), 05 parallax clip (depth, then a camera move) |
 | `preprocess` | 01 ControlNet preprocessors (edges, depth, normals, pose from one photo), 02 edges and line art |
 | `segmentation` | 01 prompted vs SAM 2, 02 like a reference, 03 mask by words, 04 video click vs SAM 2 (kijai), 05 clothes parsing to inpaint mask, 06 volume organs (clean, measure, one mesh per organ) |
 | `background` | 01 removal vs RMBG, 02 video matte, 03 portrait blur |
 | `detection` | 01 detection, 02 anomaly inspection |
 | `pose` | 01 pose vs controlnet_aux (DWPose) |
-| `restoration` | 01 upscale vs ComfyUI's upscaler, 02 upscale with faces, 03 inpaint (object removal from a click), 04 photo effects (refocus, relight, parallax, remove video objects) |
-| `video` | 01 interpolation vs Frame-Interpolation, 02 people (track, poses as OpenPose JSON, blur faces), 03 point tracking |
-| `stereo-flow` | 01 stereo, 02 optical flow vs controlnet_aux (Unimatch), 03 stereo from calibration (a rig file, and uncalibrated photos) |
+| `restoration` | 01 upscale vs ComfyUI's upscaler, 02 upscale with faces, 03 inpaint (object removal from a click), 04 photo effects (refocus, relight, parallax, remove video objects), 05 relight a portrait (normals, two lights) |
+| `video` | 01 interpolation vs Frame-Interpolation, 02 people (track, poses as OpenPose JSON, blur faces), 03 point tracking, 04 clean plate (video matte, then inpaint) |
+| `stereo-flow` | 01 stereo, 02 optical flow vs controlnet_aux (Unimatch; its branch is resized to a multiple of 16, the pack does not pad), 03 stereo from calibration (a rig file, and uncalibrated photos) |
 | `ocr-documents` | 01 scan a page and decode codes, 02 scan a batch of pages, 03 find barcodes and QR codes |
 | `tagging` | 01 describe a photo (tags and caption), 02 tags and NSFW check vs WD14 Tagger |
 | `geometry-3d` | 01 structure from motion, 02 match a pair, 03 multi-view mesh, 04 video to 3D scene, 05 panorama and measure, 06 stabilize and depth from two photos, 07 localize, change detection and curate, 08 calibrate, merge and mosaic, 09 track, retrieve and splat, 10 camera geometry (RGB-D tracking, hand-eye, bundle adjustment), 11 image to 3D (TripoSR), 12 prepare Gaussian splatting (blur filter, SfM, training dataset) |
@@ -340,10 +341,10 @@ Old names (before 0.3.1) to new: w01 depth-01, w02 depth-02, w39 depth-03, w41 d
 preprocess-02, w04 segmentation-01, w13 -02, w33 -03, w40 -04, w43 -05, w17 -06, w03 background-01, w14 -02, w31 -03,
 w05 detection-01, w35 -02, w06 pose-01, w07 restoration-01, w32 -02, w12 -03, w24 -04, w08 video-01, w22 -02, w42 -03,
 w09 stereo-flow-01, w10 -02, w38 -03, w25 ocr-documents-01, w37 -02, w36 -03, w34 tagging-01, w44 -02, w15 geometry-3d-01,
-w16 -02, w20 -03, w21 -04, w18 -05, w19 -06, w23 -07, w26 -08, w27 -09, w28 -10, w29 -11; new: geometry-3d-12.
+w16 -02, w20 -03, w21 -04, w18 -05, w19 -06, w23 -07, w26 -08, w27 -09, w28 -10, w29 -11; new: geometry-3d-12, video-04, restoration-05, depth-05. Since the file names lost their `fastforks-` prefix and the longest slugs were shortened (for example geometry-3d-01_sfm, stereo-flow-02_flow_vs_cn_aux, geometry-3d-12_splat_dataset), the numbers stay and the category-number prefix is the stable name.
 
 Each workflow ships with a thumbnail of the same name (`.jpg`) from a real run, and a note node that says what to
-change. Copy the `fastforks-*.json`
+change. Copy the `*.json`
 files into `ComfyUI/user/default/workflows/` (or drag one into
 the UI; ComfyUI also lists them under the pack's templates). They load these images from ComfyUI's `input` folder;
 only `example.png` ships with ComfyUI, put your own files there under the other names: `scene.png` (a photo with
@@ -351,7 +352,7 @@ people and objects: detection, pose), `small.png` (a small image to upscale), `c
 frames of a video: interpolation, optical flow, segmenting like a reference, video matting, stabilizing, depth
 from two photos, multi-view mesh, tracking), `before.png` / `after.png` (one place from about the same spot at two times: change detection), `sfm_query.png` (a new photo of the structure-from-motion scene), `pano0.png` .. `pano2.png` (overlapping photos from one spot), `board0.png` .. `board3.png` (a printed chessboard in different poses), `bracket0.png` .. `bracket2.png` (an exposure bracket), `flat0.png` .. `flat2.png` (overlapping photos of a flat scene), `depth/` (one depth file per clip frame), `hand_eye.json` (robot and board poses), `problem.txt` (a BAL problem), `video_frames/`
 (a folder of video frames), `stereo_left.png` / `stereo_right.png` (a rectified stereo pair), `codes_single.png` / `codes_long.png` (a label and a long page with QR and EAN-13 codes), `page0.png` .. `page2.png` (photos of text pages), `rig_left0.png` .. `rig_left3.png` / `rig_right0.png` .. `rig_right3.png` with `rig_stereo.yaml` (an unrectified stereo rig and its OpenCV calibration file) and `sfm_photos/00000.png` .. `00002.png` (photos of one scene from different spots). Four workflows read other files from `input`: `ct.nii.gz` (volume segmentation), `hand_eye.json` (hand-eye calibration), `problem.txt` (a bundle-adjustment problem in the BAL text format) and a `depth` folder with one depth map per frame (camera tracking). `tools/comfyui_run_workflows.py` stages all of them from the test data and runs every workflow through a real ComfyUI server. Start with depth-02 Backend Compare to try either pack with `example.png`
-and ComfyUI's built-in nodes. Ten of the forty-five (the `vs` ones) also carry branches with another
+and ComfyUI's built-in nodes. Ten of the forty-eight (the `vs` ones) also carry branches with another
 pack's nodes for comparison (comfyui_controlnet_aux, ComfyUI-RMBG, ComfyUI-segment-anything-2,
 ComfyUI-Frame-Interpolation); without that pack ComfyUI marks those nodes as missing: delete them or install the
 pack. The upscaling one compares with ComfyUI's own upscale-model node, which needs a file in

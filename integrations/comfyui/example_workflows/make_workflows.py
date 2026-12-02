@@ -330,51 +330,54 @@ def shootout(  # noqa: PLR0913 - layout knobs of the one helper all shoot-outs s
 # file name stems: category-first, so ComfyUI's alphabetical template list groups related workflows; the builder
 # functions keep their old wNN prefix (the numbers of earlier releases)
 NAMES = {
-    "w01": "depth-01_depth_vs_controlnet_aux",
+    "w01": "depth-01_depth_vs_cn_aux",
     "w02": "depth-02_backend_compare",
     "w39": "depth-03_video_depth",
-    "w41": "depth-04_normals_vs_controlnet_aux",
-    "w30": "preprocess-01_controlnet_preprocessors",
+    "w41": "depth-04_normals_vs_cn_aux",
+    "w30": "preprocess-01_controlnet_hints",
     "w11": "preprocess-02_edges_line_art",
-    "w04": "segmentation-01_prompted_vs_sam2",
-    "w13": "segmentation-02_like_a_reference",
+    "w04": "segmentation-01_vs_sam2",
+    "w13": "segmentation-02_like_ref",
     "w33": "segmentation-03_mask_by_words",
-    "w40": "segmentation-04_video_click_vs_sam2",
-    "w43": "segmentation-05_clothes_to_inpaint_mask",
+    "w40": "segmentation-04_video_vs_sam2",
+    "w43": "segmentation-05_clothes_mask",
     "w17": "segmentation-06_volume_organs",
     "w03": "background-01_removal_vs_rmbg",
     "w14": "background-02_video_matte",
     "w31": "background-03_portrait_blur",
     "w05": "detection-01_detection",
-    "w35": "detection-02_anomaly_inspection",
-    "w06": "pose-01_pose_vs_controlnet_aux",
-    "w07": "restoration-01_upscale_vs_comfyui",
+    "w35": "detection-02_anomalies",
+    "w06": "pose-01_pose_vs_cn_aux",
+    "w07": "restoration-01_upscale_vs_comfy",
     "w32": "restoration-02_upscale_faces",
-    "w12": "restoration-03_inpaint_object_removal",
-    "w24": "restoration-04_photo_effects_remove",
-    "w08": "video-01_interpolation_vs_frame_interpolation",
+    "w12": "restoration-03_inpaint_remove",
+    "w24": "restoration-04_photo_effects",
+    "w08": "video-01_interpolate_vs_rife",
     "w22": "video-02_people",
     "w42": "video-03_point_tracking",
     "w09": "stereo-flow-01_stereo",
-    "w10": "stereo-flow-02_optical_flow_vs_controlnet_aux",
-    "w38": "stereo-flow-03_stereo_from_calibration",
-    "w25": "ocr-documents-01_scan_document_codes",
-    "w37": "ocr-documents-02_scan_pages_batch",
+    "w10": "stereo-flow-02_flow_vs_cn_aux",
+    "w38": "stereo-flow-03_calibrated_rig",
+    "w25": "ocr-documents-01_scan_codes",
+    "w37": "ocr-documents-02_scan_batch",
     "w36": "ocr-documents-03_find_codes",
     "w34": "tagging-01_describe_photo",
-    "w44": "tagging-02_tags_and_nsfw_vs_wd14",
-    "w15": "geometry-3d-01_structure_from_motion",
+    "w44": "tagging-02_nsfw_vs_wd14",
+    "w15": "geometry-3d-01_sfm",
     "w16": "geometry-3d-02_match_pair",
     "w20": "geometry-3d-03_multiview_mesh",
     "w21": "geometry-3d-04_video_scene",
-    "w18": "geometry-3d-05_panorama_measure",
-    "w19": "geometry-3d-06_stabilize_two_photos",
-    "w23": "geometry-3d-07_localize_changes_curate",
-    "w26": "geometry-3d-08_calibrate_merge_mosaic",
-    "w27": "geometry-3d-09_track_retrieve_splat",
-    "w28": "geometry-3d-10_camera_geometry",
+    "w18": "geometry-3d-05_panorama",
+    "w19": "geometry-3d-06_stabilize",
+    "w23": "geometry-3d-07_localize_changes",
+    "w26": "geometry-3d-08_calibrate_mosaic",
+    "w27": "geometry-3d-09_track_retrieve",
+    "w28": "geometry-3d-10_cameras",
     "w29": "geometry-3d-11_image_to_3d",
-    "w45": "geometry-3d-12_prepare_gaussian_splatting",
+    "w45": "geometry-3d-12_splat_dataset",
+    "w46": "video-04_clean_plate",
+    "w47": "restoration-05_relight_portrait",
+    "w48": "depth-05_parallax_clip",
 }
 
 WORKFLOWS: dict[str, FunctionType] = {}
@@ -726,7 +729,8 @@ def w10_optical_flow() -> WF:
         g,
         "Optical flow between neighbouring frames (colour-coded) and, bottom, a warp: frame 1 is pushed "
         "along the flow of the chosen model, so a good flow gives a copy of frame 2. "
-        "Compare RAFT, SEA-RAFT, GMFlow and WAFT.",
+        "Compare RAFT, SEA-RAFT, GMFlow and WAFT. The controlnet_aux GMFlow branch is resized to 848 x 480 first: "
+        "that pack does not pad, and its scale-1 model fails on sizes that are not multiples of 16.",
     )
     imgs = [load(g, f"clip{i}.png", 0, i * 360) for i in range(3)]
     b = g.add("ImageBatch", 330, 0, size=(200, 50), image1=(imgs[0], 0), image2=(imgs[1], 0))
@@ -738,13 +742,16 @@ def w10_optical_flow() -> WF:
         if k == 0:
             w = g.add("FastforksWarp", 1300, y, size=(200, 50), image=(b, 0), flow=(n, 1))
             preview(g, w, 1540, y)
+    sc = g.add(  # the pack does not pad: gmflow-scale1 asserts that width and height are multiples of 16
+        "ImageScale", 1000, 720, size=(240, 130), image=(b, 0), upscale_method="bilinear", width=848, height=480
+    )
     other(
         g,
         "Unimatch_OptFlowPreprocessor",
         1330,
         720,
         "controlnet_aux: GMFlow",
-        (b, 0),
+        (sc, 0),
         out=1,
         ckpt_name="gmflow-scale1-mixdata.pth",
     )
@@ -1819,6 +1826,91 @@ def w45_prepare_gaussian_splatting() -> WF:
     return g
 
 
+@wf
+def w46_clean_plate() -> WF:
+    """Example 46: a clean plate of a clip (the object matted, then filled)."""
+    g = WF()
+    note(
+        g,
+        "Clean plate from a clip (clip0.png .. clip3.png): Segment turns a click on the first frame (move it to "
+        "pick another object) into a mask, Video matte (MatAnyone, non-commercial weights) follows it through every "
+        "frame, and the alpha is thresholded and grown a little (no outline is left) before Inpaint (LaMa) fills "
+        "each frame's hole from its surroundings. Top: the matte; bottom: the frames without the object. "
+        "No speed claim is made here.",
+    )
+    clip = clip_batch(g)
+    first = g.add(
+        "FastforksSegment",
+        600,
+        0,
+        size=(330, 230),
+        title="first-frame mask (click)",
+        image=(clip, 0),
+        positive_points="250,290",
+    )
+    vm = g.add("FastforksVideoMatte", 960, 0, size=(330, 230), frames=(clip, 0), mask=(first, 0))
+    preview(g, vm, 1320, 0, slot=1, mask=True)
+    th = g.add("ThresholdMask", 960, 360, size=(240, 80), mask=(vm, 1), value=0.5)
+    grow = g.add("GrowMask", 1250, 360, size=(240, 80), mask=(th, 0), expand=12)
+    n = g.add("FastforksInpaint", 1540, 360, size=(330, 230), title="fill the hole", image=(clip, 0), mask=(grow, 0))
+    preview(g, n, 1900, 360)
+    return g
+
+
+@wf
+def w47_relight_portrait() -> WF:
+    """Example 47: normals, then a photo lit from two new directions."""
+    g = WF()
+    note(
+        g,
+        "Relight a photo (example.png; use a portrait): the surface normals decide how a new light falls on it, "
+        "no diffusion step. Top: Normals shows the colour-coded directions the surfaces face. Relight photo "
+        "estimates the same kind of normals itself (its third output) and shades them with Lambert's law: one "
+        "light from the left, one from the right (light_x). Strength, ambient and soft change how hard the new "
+        "light is; cast shadows and the old light's shadows are not handled. No speed claim is made here.",
+    )
+    img = load(g, "example.png", 0, 0)
+    nm = g.add("FastforksNormals", 380, 0, size=(330, 230), image=(img, 0), title=role("FastforksNormals"))
+    preview(g, nm, 740, 0)
+    for k, lx in enumerate((-1.0, 1.0)):
+        y = 400 + k * 420
+        rl = g.add(
+            "FastforksRelight",
+            380,
+            y,
+            size=(330, 380),
+            title=f"relight, light_x {lx:g}",
+            image=(img, 0),
+            light_x=lx,
+        )
+        preview(g, rl, 740, y)
+        if k == 0:
+            preview(g, rl, 1070, y, slot=2)
+    return g
+
+
+@wf
+def w48_parallax_clip() -> WF:
+    """Example 48: a depth map, then a short camera move through the photo."""
+    g = WF()
+    note(
+        g,
+        "A 2.5D clip from one photo (example.png): Depth shows what the clip is built from (nearer is brighter). "
+        "Parallax clip estimates its own depth, renders a short camera move from it (path orbit, dolly or "
+        "dolly_zoom) and fills the holes behind near objects (stretch, or inpaint with LaMa). The preview "
+        "shows the frames, holes the pixels no view had, cameras the poses as text. Save the frames with "
+        "ComfyUI's video nodes. No speed claim is made here.",
+    )
+    img = load(g, "example.png", 0, 0)
+    d = g.add("FastforksDepth", 380, 0, size=(330, 230), image=(img, 0), title=role("FastforksDepth"))
+    preview(g, d, 740, 0)
+    px = g.add("FastforksParallax", 380, 400, size=(330, 340), image=(img, 0))
+    preview(g, px, 740, 400)
+    preview(g, px, 1070, 400, slot=1, mask=True)
+    g.add("PreviewAny", 1070, 760, size=(300, 160), source=(px, 2), title="cameras")
+    return g
+
+
 def main() -> None:
     """Read the object info, write every workflow to each output folder."""
     OI.update(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))
@@ -1827,14 +1919,14 @@ def main() -> None:
         out = Path(__file__).parent.parent / "example_workflows_commercial"
         out.mkdir(exist_ok=True)
         for fn in (w11_edges, w41_normals, w42_point_tracking):
-            fn(commercial=True).save(out / f"fastforks-{NAMES[fn.__name__[:3]]}.json")
+            fn(commercial=True).save(out / f"{NAMES[fn.__name__[:3]]}.json")
     only = [x for x in os.environ.get("WORKFLOWS_ONLY", "").split(",") if x]  # e.g. w30,w31: without other packs' nodes
     for name, fn in WORKFLOWS.items():
         if only and fn.__name__[:3] not in only:
             continue
         for o in outs:
             o.mkdir(parents=True, exist_ok=True)
-            fn().save(o / f"fastforks-{name}.json")
+            fn().save(o / f"{name}.json")
     print(len(WORKFLOWS), "workflows ->", *outs)
 
 

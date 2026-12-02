@@ -595,7 +595,7 @@ def test_example_workflows_match_the_nodes(pack: Any, monkeypatch: pytest.Monkey
     """Each Fastforks node in the example workflows exists, has one value per widget, a listed model and its links."""
     monkeypatch.setattr(pack.nodes, "upscale_files", list)
     prims = {"STRING", "INT", "FLOAT", "BOOLEAN", "COMBO"}
-    files = sorted((PACK / "example_workflows").glob("fastforks-*.json"))
+    files = sorted((PACK / "example_workflows").glob("*.json"))
     assert len(files) >= 14
     for f in files:
         for n in json.loads(f.read_text(encoding="utf-8"))["nodes"]:
@@ -621,7 +621,7 @@ def test_example_workflows_are_laid_out_cleanly() -> None:
         import make_workflows  # noqa: PLC0415 - the generator holds the checker
     finally:
         sys.path.pop(0)
-    for f in sorted((PACK / "example_workflows").glob("fastforks-*.json")):
+    for f in sorted((PACK / "example_workflows").glob("*.json")):
         data = json.loads(f.read_text(encoding="utf-8"))
         assert make_workflows.overlaps(data) == [], f.name
         assert any(n["type"] == "MarkdownNote" for n in data["nodes"]), f.name
@@ -634,13 +634,13 @@ def test_commercial_example_workflows_list_only_commercial_models(pack: Any, mon
     monkeypatch.setattr(pack.nodes, "upscale_files", list)
     readme = (PACK.parent / "comfyui-commercial" / "README.md").read_text(encoding="utf-8")
     removed = {f"{x}json" for x in re.findall(r"rm example_workflows/(\S+?\.)\* ", readme + " ")}
-    removed |= {f"{x}json" for x in re.findall(r"example_workflows/(fastforks-[\w-]+?\.)\*", readme)}
-    overrides = sorted((PACK / "example_workflows_commercial").glob("fastforks-*.json"))
+    removed |= {f"{x}json" for x in re.findall(r"example_workflows/([\w-]+?\.)\*", readme)}
+    overrides = sorted((PACK / "example_workflows_commercial").glob("*.json"))
     assert "cp ../comfyui/example_workflows_commercial/*.json" in readme
     assert len(overrides) == 3
     rejected = set()
     names = {f.name for f in overrides}
-    files = [f for f in sorted((PACK / "example_workflows").glob("fastforks-*.json")) if f.name not in names]
+    files = [f for f in sorted((PACK / "example_workflows").glob("*.json")) if f.name not in names]
     for f in [*files, *overrides]:
         for n in json.loads(f.read_text(encoding="utf-8"))["nodes"]:
             if not n["type"].startswith("Fastforks"):
@@ -660,9 +660,10 @@ def test_commercial_example_workflows_list_only_commercial_models(pack: Any, mon
                 if n["widgets_values"][widgets.index("model")] not in model[0]:
                     rejected.add(f.name)
     assert removed == {
-        "fastforks-background-02_video_matte.json",
-        "fastforks-geometry-3d-09_track_retrieve_splat.json",
-        "fastforks-segmentation-05_clothes_to_inpaint_mask.json",
+        "background-02_video_matte.json",
+        "geometry-3d-09_track_retrieve.json",
+        "segmentation-05_clothes_mask.json",
+        "video-04_clean_plate.json",
     }
     assert rejected <= removed, rejected
 
@@ -1967,7 +1968,7 @@ def test_every_model_is_in_a_node_dropdown_or_excluded(pack: Any, monkeypatch: p
 def test_every_example_workflow_has_a_thumbnail() -> None:
     """ComfyUI's template browser shows `<name>.jpg` next to `<name>.json`: 512 px wide, under 60 KB."""
 
-    for f in sorted((PACK / "example_workflows").glob("fastforks-*.json")):
+    for f in sorted((PACK / "example_workflows").glob("*.json")):
         jpg = f.with_suffix(".jpg")
         assert jpg.exists(), f"{jpg.name} is missing: run tools/comfyui_run_workflows.py run --thumbs"
         assert jpg.stat().st_size < 60_000, jpg.name

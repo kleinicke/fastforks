@@ -541,7 +541,7 @@ def main() -> int:  # noqa: PLR0915
         finally:
             proc.terminate()
         return 0
-    files = [f for p in a.workflows for f in (sorted(p.glob("fastforks-*.json")) if p.is_dir() else [p])]
+    files = [f for p in a.workflows for f in (sorted(p.glob("*.json")) if p.is_dir() else [p])]
     if a.only:
         files = [f for f in files if any(o in f.name for o in a.only)]
     a.base.mkdir(parents=True, exist_ok=True)
