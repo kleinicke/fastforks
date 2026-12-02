@@ -141,7 +141,8 @@ _BILINEAR = metal_kernel(
             }
             return;
         }
-        float t0 = metal::precise::fma(x[r0 + x0], a0, x[r0 + x1] * a1), t1 = metal::precise::fma(x[r1 + x0], a0, x[r1 + x1] * a1);
+        float t0 = metal::precise::fma(x[r0 + x0], a0, x[r0 + x1] * a1);
+        float t1 = metal::precise::fma(x[r1 + x0], a0, x[r1 + x1] * a1);
         out[pix] = metal::precise::fma(t0, b0, t1 * b1);
     """,
 )
