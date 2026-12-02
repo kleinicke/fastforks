@@ -123,13 +123,6 @@ def _plus(x: np.ndarray, delta: np.ndarray) -> np.ndarray:
     return nx * (y - v * (beta * np.sum(v * y, -1))[..., None])
 
 
-def _j_vecnorm(v: np.ndarray) -> np.ndarray:
-    """Jacobian of `v / |v|`: `[..., D, D]` (upstream's `norm == 0` guard acts on the whole batch)."""
-    norm = np.linalg.norm(v, axis=-1)[..., None, None]
-    norm = np.where((norm == 0).any(), norm + 1e-6, norm)
-    return np.eye(v.shape[-1], dtype=v.dtype) / norm - v[..., :, None] * v[..., None, :] / norm**3
-
-
 class _Fit:
     """One LM fit: the fields, the pixel grid and the pinhole camera `(fx, fy, cx, cy)` with the gravity vector."""
 
@@ -185,37 +178,41 @@ class _Fit:
     def jacobians(self) -> tuple[np.ndarray, np.ndarray]:
         """Jacobians of both fields in `(gravity (2), log focal)`: `[B, N, 2, 3]` and `[B, N, 3]`."""
         uv = self._uv()
+        u0, u1 = uv[..., 0], uv[..., 1]
         g = self.g
         dg = _j_plus(g)  # [B, 3, 2]
-        c = g[:, 2][:, None, None]
-        proj = g[:, None, :2] - c * uv
-        j_norm = _j_vecnorm(proj)  # [B, N, 2, 2]
-        j_abc = np.zeros((*uv.shape[:2], 2, 3), F32)
-        j_abc[..., 0, 0] = 1
-        j_abc[..., 1, 1] = 1
-        j_abc[..., 0, 2] = -uv[..., 0]
-        j_abc[..., 1, 2] = -uv[..., 1]
-        j_g = j_abc @ dg[:, None]  # [B, N, 2, 2]
-        j_f = (c * uv)[..., None]  # d proj / d log f: [B, N, 2, 1]
-        j_up = j_norm @ np.concatenate([j_g, j_f], -1)  # [B, N, 2, 3]
-        uv1 = np.concatenate([uv, np.ones_like(uv[..., :1])], -1)
-        rays = _unit(uv1)
-        j_lat_g = np.einsum("bni,bij->bnj", rays, dg)  # [B, N, 2]
-        j_rays = _j_vecnorm(uv1)[..., :2]  # [B, N, 3, 2]
-        j_lat_f = np.einsum("bnij,bnj,bi->bn", j_rays, -uv, g)[..., None]
-        return j_up, np.concatenate([j_lat_g, j_lat_f], -1)
+        c = g[:, 2][:, None]
+        p0, p1 = g[:, None, 0] - c * u0, g[:, None, 1] - c * u1
+        norm = np.sqrt(p0 * p0 + p1 * p1)
+        norm = np.where((norm == 0).any(), norm + 1e-6, norm)  # upstream's guard acts on the whole batch
+        a, k = 1 / norm, 1 / norm**3
+        n00, n01, n11 = a - p0 * p0 * k, -p0 * p1 * k, a - p1 * p1 * k  # Jacobian of `proj / |proj|`
+        d = [dg[:, None, i, :] for i in range(3)]  # [B, 1, 2]
+        row0 = np.concatenate([d[0] - u0[..., None] * d[2], (c * u0)[..., None]], -1)  # [B, N, 3]
+        row1 = np.concatenate([d[1] - u1[..., None] * d[2], (c * u1)[..., None]], -1)
+        j_up = np.stack(
+            [n00[..., None] * row0 + n01[..., None] * row1, n01[..., None] * row0 + n11[..., None] * row1], 2
+        )
+        m2 = u0 * u0 + u1 * u1 + 1
+        m = np.sqrt(m2)
+        r0, r1, r2 = u0 / m, u1 / m, 1 / m
+        j_lat_g = r0[..., None] * d[0] + r1[..., None] * d[1] + r2[..., None] * d[2]
+        gu = g[:, None, 0] * r0 + g[:, None, 1] * r1 + g[:, None, 2] * r2
+        j_lat_f = -(g[:, None, 0] * u0 + g[:, None, 1] * u1) / m + gu * (m2 - 1) / m**2
+        return j_up, np.concatenate([j_lat_g, j_lat_f[..., None]], -1)
 
     def step(
         self, res: tuple[np.ndarray, np.ndarray], weights: tuple[np.ndarray, np.ndarray], lamb: np.ndarray
     ) -> None:
         """One damped Gauss-Newton step on the camera and the gravity."""
         j_up, j_lat = self.jacobians()
-        grad = np.zeros((self.b, 3), np.float64)
-        hess = np.zeros((self.b, 3, 3), np.float64)
-        for j, r, w in ((j_up, res[0], weights[0]), (j_lat[:, :, None, :], res[1][..., None], weights[1])):
-            jw = j.astype(np.float64) * w[..., None, None]
-            grad += np.einsum("bnjk,bnj->bk", jw, r)
-            hess += np.einsum("bnjk,bnjl->bkl", jw, j.astype(np.float64))
+        b = self.b
+        j = np.concatenate([j_up.reshape(b, -1, 3), j_lat], 1).astype(np.float64)  # [B, 3N, 3]
+        r = np.concatenate([res[0].reshape(b, -1), res[1]], 1).astype(np.float64)
+        w = np.concatenate([np.repeat(weights[0], 2, 1), weights[1]], 1).astype(np.float64)
+        jw = j * w[..., None]
+        grad = np.matmul(jw.transpose(0, 2, 1), r[..., None])[..., 0]
+        hess = np.matmul(jw.transpose(0, 2, 1), j)
         diag = np.diagonal(hess, axis1=-2, axis2=-1) * lamb[:, None]
         hess = hess + np.einsum("bi,ij->bij", np.maximum(diag, 1e-6), np.eye(3))
         try:
