@@ -27,7 +27,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from fastforks._core.mlx import mx
-from fastforks.shared.nf4 import BLOCK, NF4_CODE
+from fastforks.shared.nf4_code import BLOCK, NF4_CODE
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable

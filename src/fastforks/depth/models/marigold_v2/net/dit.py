@@ -22,13 +22,11 @@ from torch import nn
 
 from .nf4 import BF, NF4Linear
 
+from ..params import AXES, HEAD_DIM, HEADS, MAX_POS, N_MOD  # noqa: F401
+
 if TYPE_CHECKING:
     from fastforks.shared.host_blocks import HostBlocks
 
-HEADS, HEAD_DIM = 24, 128
-AXES = (16, 56, 56)  # RoPE dims of the frame, height and width axes
-MAX_POS = 4096  # RoPE table length per axis (upstream's)
-N_MOD = 6  # modulation chunks per stream: shift, scale, gate for attention and MLP
 
 
 def _rope_axis(index: torch.Tensor, dim: int) -> torch.Tensor:

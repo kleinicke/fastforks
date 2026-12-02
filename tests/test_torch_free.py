@@ -55,6 +55,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "moge-2-vits-normal@1",
         "moge-2-vitb-normal@1",
         "moge-3-vitl@1",
+        "marigold-v2-depth@1",
     ),
     "ocr": (
         "parseq@1",
