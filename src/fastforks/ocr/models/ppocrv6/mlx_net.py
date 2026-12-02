@@ -30,7 +30,7 @@ from .prog import Arr
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from . import net as tnet
+    from . import prog as tnet
 
 __all__ = ["Program"]
 

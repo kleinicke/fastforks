@@ -49,7 +49,7 @@ _GELU_TANH = metal_kernel(
     source="""
     uint i = thread_position_in_grid.x;
     float y = float(x[i]);
-    float u = 0.7978845608028654f * (y + 0.044715f * y * y * y);
+    float u = metal::clamp(0.7978845608028654f * (y + 0.044715f * y * y * y), -10.0f, 10.0f);
     out[i] = T(0.5f * y * (1.0f + metal::fast::tanh(u)));
     """,
 )

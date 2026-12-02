@@ -133,7 +133,7 @@ class Node:
     def __init__(self, attrs: dict[str, Any], items: list[Any] | None = None) -> None:
         """Set the attributes (children among them) and, for a container, its items."""
         self.__dict__.update(attrs)
-        self._items = items
+        self._items: list[Any] = items  # ty: ignore[invalid-assignment] - `None` for a plain module (set per node)
 
     def named_children(self) -> Iterator[tuple[str, Any]]:
         """`Module.named_children`: the child modules by name, in registration order."""

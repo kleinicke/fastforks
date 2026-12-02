@@ -190,7 +190,9 @@ class RestorationModel(core.Model):
             )
             raise InputError(msg)
         if self._device is arrays.HOST:  # an array runner: NumPy
-            return np.ascontiguousarray(np.broadcast_to(np.asarray(m > 0).astype(np.float32), (x.shape[0], *m.shape[1:])))  # ty: ignore[invalid-return-type] - an array runner: NumPy where the base is torch-typed
+            return np.ascontiguousarray(
+                np.broadcast_to(np.asarray(m > 0).astype(np.float32), (x.shape[0], *m.shape[1:]))
+            )  # ty: ignore[invalid-return-type] - an array runner: NumPy where the base is torch-typed
         return (m > 0).float().expand(x.shape[0], -1, -1, -1).contiguous()
 
     def example_inputs(

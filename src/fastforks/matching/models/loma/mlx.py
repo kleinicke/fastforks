@@ -124,11 +124,11 @@ class MlxPortable(Runner):
         """Keypoints of both images, the index pairs of their matches and the match scores."""
         return self._result(image1, image2, self._features(image1), self._features(image2))
 
-    def describe(self, image: np.ndarray) -> tuple[Any, Any]:
+    def describe(self, image: np.ndarray) -> tuple[Any, Any]:  # ty: ignore[invalid-method-override] - an array runner: NumPy where the base is torch-typed
         """Keypoints (normalised) and descriptions of one image."""
         return self._features(image)
 
-    def match(self, image1: np.ndarray, image2: np.ndarray, described: tuple[Any, Any]) -> dict[str, np.ndarray]:
+    def match(self, image1: np.ndarray, image2: np.ndarray, described: tuple[Any, Any]) -> dict[str, np.ndarray]:  # ty: ignore[invalid-method-override] - an array runner: NumPy where the base is torch-typed
         """`__call__` with the two images' `describe` results."""
         return self._result(image1, image2, *described)
 

@@ -55,7 +55,7 @@ class _Shape:
         self.shape = shape
 
 
-def _arr(shape: tuple[int, ...], make: Callable[[], np.ndarray]) -> mx.array:
+def _arr(shape: tuple[int, ...], make: Callable[[], Any]) -> mx.array:
     """The float32 array `make()` (numpy, only called on a conversion-cache miss) read through the cache."""
     return mlx_port.tensor(_Shape(*shape), mx.float32, lambda: mx.array(np.ascontiguousarray(make(), dtype=_F)))
 

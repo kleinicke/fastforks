@@ -247,8 +247,8 @@ def antialias_host(x: np.ndarray, size: Sequence[int], mode: Literal["bilinear",
         y = np.moveaxis(x, axis, -1)
         acc = None
         for j in range(idx.shape[1]):
-            acc = _fma(y[..., idx[:, j]], wt[:, j], 0 if acc is None else acc)
-        x = np.moveaxis(acc, -1, axis)
+            acc = _fma(y[..., idx[:, j]], wt[:, j], 0 if acc is None else acc)  # ty: ignore[invalid-argument-type] - `0` seeds the first tap
+        x = np.moveaxis(acc, -1, axis)  # ty: ignore[invalid-argument-type] - `acc` is set by the first tap
     return np.ascontiguousarray(x, np.float32)
 
 

@@ -327,6 +327,7 @@ allowed-unresolved-imports = [
   "matplotlib", "matplotlib.**",  # one-off chart tools (`uv run --with matplotlib`)
   "ffweights",  # the original-speed bench module, on sys.path at run time
   "mlx", "mlx.**",
+  "mediapipe", "mediapipe.**",  # tools/eval_mediapipe.py
   "tapirscan",  # the codes extra (ocr.scan_codes)
   "comfy", "comfy.**", "folder_paths",  # ComfyUI (integrations/comfyui runs inside it)
 ]

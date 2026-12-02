@@ -91,7 +91,9 @@ def _upsample(m: np.ndarray, size: Sequence[int]) -> np.ndarray:
     from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
     from fastforks.shared import mlx_bilinear  # noqa: PLC0415 - imports mlx
 
-    return np.array(mlx_bilinear.resize(mx.array(m.astype(np.float32))[..., None], (int(size[0]), int(size[1]))))[..., 0]
+    return np.array(mlx_bilinear.resize(mx.array(m.astype(np.float32))[..., None], (int(size[0]), int(size[1]))))[
+        ..., 0
+    ]
 
 
 def _finish(

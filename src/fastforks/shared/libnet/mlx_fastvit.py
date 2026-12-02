@@ -96,7 +96,7 @@ def _identity_plus(conv: Any, dtype: mx.Dtype) -> Callable:
             kh, kw = weight.shape[-2:]
             rows = torch.arange(weight.shape[0])
             weight[rows, rows % weight.shape[1], kh // 2, kw // 2] -= 1
-    delta = SimpleNamespace(**{k: getattr(conv, k) for k in _CONV_FIELDS}, weight=weight)
+    delta: Any = SimpleNamespace(**{k: getattr(conv, k) for k in _CONV_FIELDS}, weight=weight)
     apply = _conv(delta, None, dtype)
     return lambda x: x + apply(x)
 

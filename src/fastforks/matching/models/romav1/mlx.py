@@ -56,7 +56,7 @@ class MlxPortable(Runner):
         self.net = mlx_net.MlxRoma(arrays, dino, ctx.dtype)
         request_cache(self, CACHE_MB)
 
-    def __call__(self, image1: np.ndarray, image2: np.ndarray) -> dict[str, np.ndarray]:
+    def __call__(self, image1: np.ndarray, image2: np.ndarray) -> dict[str, np.ndarray]:  # ty: ignore[invalid-method-override] - an array runner: NumPy where the base is torch-typed
         """Warp and certainty of a batch (`[B, 3, H, W]` in 0..1)."""
         from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
 

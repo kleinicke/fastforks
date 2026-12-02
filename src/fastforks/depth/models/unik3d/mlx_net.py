@@ -74,7 +74,9 @@ def _scale(g: np.ndarray | float) -> np.ndarray:
     return np.reshape(g, (-1, 1))
 
 
-def _fold(s: dict[str, np.ndarray], norm: str, lin: str, gamma: np.ndarray | float = 1.0) -> tuple[np.ndarray, np.ndarray]:
+def _fold(
+    s: dict[str, np.ndarray], norm: str, lin: str, gamma: np.ndarray | float = 1.0
+) -> tuple[np.ndarray, np.ndarray]:
     """`lin(norm(x)) * gamma` as `(weight [C, O], bias [O])` on the affine-free normalised `x`."""
     w = s[lin + ".weight"] * _scale(gamma)
     b = w @ s[norm + ".bias"] + (s[lin + ".bias"] * gamma if lin + ".bias" in s else 0.0)

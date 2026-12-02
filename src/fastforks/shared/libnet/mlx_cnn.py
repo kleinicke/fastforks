@@ -62,7 +62,7 @@ def _conv(
     `dw_kernel`: a depthwise one as `graph_mlx`'s kernel (float32 accumulation, and never slower than
     `mx.conv2d(groups=C)`, which falls off its fast path at some channel counts).
     """
-    folded = fuse_conv_bn(conv, bn) if bn is not None else conv
+    folded: Any = fuse_conv_bn(conv, bn) if bn is not None else conv
     if gamma is not None:
         folded = SimpleNamespace(
             weight=folded.weight.detach() * gamma[:, None, None, None], bias=folded.bias.detach() * gamma
