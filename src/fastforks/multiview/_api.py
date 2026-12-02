@@ -13,7 +13,7 @@ import numpy as np
 from fastforks._core import cameras
 from fastforks._core import model as core
 from fastforks._core.api import task_api
-from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
+from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import CardError, InputError
 from fastforks._core.image import ImageLike, to_rgb_batch, to_rgb_batches
 from fastforks._core.io import MAP_SUFFIXES, check_suffix, write_map
@@ -542,7 +542,7 @@ def bench_inputs(model: MultiViewModel, size: BenchSize) -> BenchInputs:
     """
     runner = model._runner  # noqa: SLF001 - the task's own runner contract
     views = max(runner.min_views, size.views if runner.max_views is None else min(size.views, runner.max_views))
-    rig = _rig(size.height, size.width, views, model._device)  # noqa: SLF001
+    rig = _rig(size.height, size.width, views, input_device(model))
     given: dict[str, Any] = {name: rig[name] for name in _CAMERAS if getattr(runner, name) == "required"}
     if "depth_range" in given:
         given["depth_range"] = tuple(given["depth_range"].tolist())

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
-from fastforks._core.bench import BenchInputs, BenchSize, synthetic_pair
+from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_pair
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, _as_tensor, is_batch, to_rgb_pair, unbatch
 from fastforks._core.linux_graph_defaults import ImagePair
@@ -266,7 +266,7 @@ def _cpu() -> torch.device:
 
 def bench_inputs(model: StereoModel, size: BenchSize) -> BenchInputs:
     """`fastforks bench` call: a synthetic textured pair `[1, 3, H, W]` (the right view shifted by 8 px)."""
-    return synthetic_pair(size.height, size.width, model._device), {}  # noqa: SLF001
+    return synthetic_pair(size.height, size.width, input_device(model)), {}
 
 
 list_models, model_card, load = task_api(TASK, StereoModel)

@@ -12,7 +12,7 @@ import numpy as np
 from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.arguments import typo_checked_load, warn_renamed
-from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
+from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError, ModelNotFoundError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
 from fastforks._core.instances import Instances
@@ -972,7 +972,7 @@ def bench_inputs(model: PromptableSegmentationModel, size: BenchSize) -> BenchIn
     three candidate masks); `get_image_embeddings` alone is the encoder.
     """
     h, w = size.height, size.width
-    image = synthetic_image(h, w, model._device)[0]  # noqa: SLF001
+    image = synthetic_image(h, w, input_device(model))[0]
     if "text" in model.prompts:
         return (image,), {"text": "object"}
     if "reference" in model.prompts:

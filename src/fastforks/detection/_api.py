@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
-from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
+from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
 from fastforks._core.instances import Instances
@@ -173,8 +173,8 @@ class DetectionModel(core.Model):
 
 def bench_inputs(model: DetectionModel, size: BenchSize) -> BenchInputs:
     """`fastforks bench` call: one synthetic uint8 image `[3, H, W]` (a photo's type; resized by the model as usual)."""
-    image = (synthetic_image(size.height, size.width, model._device)[0] * 255).round().to(torch.uint8)  # noqa: SLF001
-    return ((arrays.to_numpy(image) if model._arrays else image),), {}  # noqa: SLF001
+    image = (synthetic_image(size.height, size.width, input_device(model))[0] * 255).round().to(torch.uint8)
+    return (image,), {}
 
 
 list_models, model_card, load = task_api(

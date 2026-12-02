@@ -12,7 +12,7 @@ import numpy as np
 from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
-from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
+from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, deferred_ranges, to_rgb_batch
 from fastforks._core.lazy import lazy
@@ -257,8 +257,8 @@ def bench_inputs(model: TrackingModel, size: BenchSize) -> BenchInputs:
 
     The texture moves 2 px per frame.
     """
-    video = synthetic_video(BENCH_FRAMES, size.height, size.width, model._device)  # noqa: SLF001
-    return (video, grid_queries(size.height, size.width, BENCH_GRID, model._device)), {}  # noqa: SLF001
+    video = synthetic_video(BENCH_FRAMES, size.height, size.width, input_device(model))
+    return (video, grid_queries(size.height, size.width, BENCH_GRID, input_device(model))), {}
 
 
 list_models, model_card, load = task_api(TASK, TrackingModel)

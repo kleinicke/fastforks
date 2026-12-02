@@ -161,7 +161,9 @@ def text_page(height: int, width: int) -> np.ndarray:
 
 def bench_inputs(model: OCRModel, size: BenchSize) -> BenchInputs:
     """`fastforks bench` call: one synthetic text page `[3, H, W]` uint8 (`text_page`)."""
-    return (torch.from_numpy(text_page(size.height, size.width)).permute(2, 0, 1).to(model._device),), {}  # noqa: SLF001
+    from fastforks._core.bench import input_device  # noqa: PLC0415 - bench only
+
+    return (torch.from_numpy(text_page(size.height, size.width)).permute(2, 0, 1).to(input_device(model)),), {}
 
 
 list_models, model_card, load = task_api(

@@ -68,6 +68,12 @@ def bench_inputs(model: Model, size: BenchSize) -> BenchInputs:
     return hook(model, size)
 
 
+def input_device(model: Model) -> torch.device:
+    """Where `bench_inputs` makes its tensors: where `model` takes its inputs, the CPU for an array runner."""
+    device = model._device  # noqa: SLF001 - the library's own benchmark
+    return torch.device("cpu") if device is arrays.HOST else device
+
+
 def synthetic_pair(height: int, width: int, device: torch.device, *, shift: int = 8) -> tuple[torch.Tensor, ...]:
     """A textured RGB pair `[1, 3, H, W]` in `[0, 1]` whose right view is the left shifted by `shift` px (checks).
 

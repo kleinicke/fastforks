@@ -508,13 +508,15 @@ def bench_inputs(model: VolumeModel | VolumeEncoder | VolumeInteractive, size: B
 
     Promptable models: one positive point at the centre.
     """
+    from fastforks._core.bench import input_device  # noqa: PLC0415 - bench only
+
     g = torch.Generator().manual_seed(0)
     vol = torch.randn((model.channels, size.height, size.width, size.width), generator=g) * 300.0
     if isinstance(model, VolumeEncoder):
-        return (vol.to(model._device),), {}  # noqa: SLF001
+        return (vol.to(input_device(model)),), {}
     if isinstance(model, VolumeInteractive):
-        return (vol.to(model._device),), {"point": tuple(n // 2 for n in vol.shape[1:])}  # noqa: SLF001
-    return (vol.to(model._device),), {"spacing": (1.5, 1.5, 1.5)}  # noqa: SLF001
+        return (vol.to(input_device(model)),), {"point": tuple(n // 2 for n in vol.shape[1:])}
+    return (vol.to(input_device(model)),), {"spacing": (1.5, 1.5, 1.5)}
 
 
 def load(  # noqa: PLR0913 - the arguments of every task's `load` + the nnU-Net options

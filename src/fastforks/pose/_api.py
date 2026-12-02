@@ -12,7 +12,7 @@ import numpy as np
 from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
-from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
+from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
 from fastforks._core.instances import Instances
@@ -333,11 +333,11 @@ def bench_inputs(model: PoseModel, size: BenchSize) -> BenchInputs:
     """`fastforks bench` call: one synthetic image `[3, H, W]` and (top-down) one person box per 128 px of width."""
     h, w = size.height, size.width
     if not model.needs_boxes:
-        return (synthetic_image(h, w, model._device)[0],), {}  # noqa: SLF001
+        return (synthetic_image(h, w, input_device(model))[0],), {}
     n = max(1, w // 128)
     x0 = torch.arange(n, dtype=torch.float32) * (w / n)
     boxes = torch.stack((x0, torch.full_like(x0, h * 0.1), x0 + w / n * 0.9, torch.full_like(x0, h * 0.95)), -1)
-    device = model._device  # noqa: SLF001
+    device = input_device(model)
     return (synthetic_image(h, w, device)[0],), {"boxes": boxes if device is arrays.HOST else boxes.to(device)}
 
 

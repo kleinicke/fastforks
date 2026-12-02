@@ -15,7 +15,7 @@ from fastforks._core import arrays, registry
 from fastforks._core import model as core
 from fastforks._core.api import is_path, task_api
 from fastforks._core.arguments import typo_checked_load
-from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
+from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.checkpoint import load_state_dict
 from fastforks._core.errors import InputError, OptionsError, WeightsError
 from fastforks._core.image import ImageLike, to_rgb_batch, unbatch
@@ -341,10 +341,10 @@ def _portable_module_class() -> type:
 
 def bench_inputs(model: RestorationModel, size: BenchSize) -> BenchInputs:
     """`fastforks bench` call: one synthetic image `[1, 3, H, W]` in one pass (+ inpainting: a synthetic mask)."""
-    image = synthetic_image(size.height, size.width, model._device)  # noqa: SLF001
+    image = synthetic_image(size.height, size.width, input_device(model))
     if model._runner.mask != "required":  # noqa: SLF001 - the task's own runner contract
         return (image,), {}
-    return (image,), {"mask": synthetic_mask(size.height, size.width, model._device)}  # noqa: SLF001
+    return (image,), {"mask": synthetic_mask(size.height, size.width, input_device(model))}
 
 
 list_models, model_card, _load = task_api(TASK, RestorationModel)

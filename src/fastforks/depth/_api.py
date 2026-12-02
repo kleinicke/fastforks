@@ -11,7 +11,7 @@ import numpy as np
 from fastforks._core import arrays, cameras
 from fastforks._core import model as core
 from fastforks._core.api import task_api
-from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
+from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch, to_rgb_batches
 from fastforks._core.io import MAP_SUFFIXES, check_suffix, write_png_x256
@@ -450,7 +450,7 @@ class DepthModel(core.Model):
 def bench_inputs(model: DepthModel, size: BenchSize) -> BenchInputs:
     """`fastforks bench` call: one synthetic image `[1, 3, H, W]`, plus the intrinsics / prompt the model needs."""
     h, w = size.height, size.width
-    image = synthetic_image(h, w, model._device)  # noqa: SLF001
+    image = synthetic_image(h, w, input_device(model))
     r = model._runner  # noqa: SLF001 - the task's own runner contract
     kwargs: dict[str, Any] = {}
     if r.intrinsics == "required":
@@ -458,7 +458,7 @@ def bench_inputs(model: DepthModel, size: BenchSize) -> BenchInputs:
             [[0.9 * w, 0.0, (w - 1) / 2], [0.0, 0.9 * w, (h - 1) / 2], [0.0, 0.0, 1.0]]
         )  # OpenCV pixels
     if r.prompt_depth == "required":
-        kwargs["prompt_depth"] = synthetic_prompt(h, w, model._device)  # noqa: SLF001
+        kwargs["prompt_depth"] = synthetic_prompt(h, w, input_device(model))
     return (image,), kwargs
 
 

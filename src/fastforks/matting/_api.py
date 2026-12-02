@@ -10,7 +10,7 @@ import numpy as np
 from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
-from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
+from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, deferred_ranges, to_rgb_batch, unbatch
 from fastforks._core.lazy import lazy
@@ -236,9 +236,9 @@ def _synthetic_guide(runner: Runner, height: int, width: int, device: torch.devi
 
 def bench_inputs(model: MattingModel, size: BenchSize) -> BenchInputs:
     """`fastforks bench` call: one synthetic image `[1, 3, H, W]`, plus a synthetic trimap or mask if required."""
-    image = synthetic_image(size.height, size.width, model._device)  # noqa: SLF001
+    image = synthetic_image(size.height, size.width, input_device(model))
     runner = model._runner  # noqa: SLF001 - the task's own runner contract
-    guide = _synthetic_guide(runner, size.height, size.width, model._device)  # noqa: SLF001
+    guide = _synthetic_guide(runner, size.height, size.width, input_device(model))
     if guide is None:
         return (image,), {}
     return (image,), {"trimap" if runner.trimap == "required" else "mask": guide}

@@ -10,7 +10,7 @@ import numpy as np
 from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
-from fastforks._core.bench import BenchInputs, BenchSize, synthetic_image
+from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import CardError
 from fastforks._core.image import ImageLike, to_rgb_batch, unbatch
 from fastforks._core.labels import label_set
@@ -135,7 +135,7 @@ class SegmentationModel(core.Model):
 
 def bench_inputs(model: SegmentationModel, size: BenchSize) -> BenchInputs:
     """`fastforks bench` call: one synthetic image `[1, 3, H, W]`, labels only (the default call)."""
-    return (synthetic_image(size.height, size.width, model._device),), {}  # noqa: SLF001
+    return (synthetic_image(size.height, size.width, input_device(model)),), {}
 
 
 list_models, model_card, load = task_api(TASK, SegmentationModel)
