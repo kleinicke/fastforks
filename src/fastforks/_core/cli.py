@@ -240,14 +240,17 @@ def _apple_text(card: ModelCard) -> str:
     return f"auto: portable; dtypes {dt} (float32; auto: float16 where measured better)"
 
 
-def _mlx_text(card: ModelCard) -> str:
+def _mlx_text(card: ModelCard, ref: str) -> str:
     """The `apple mlx` row of `info`: the modes and dtypes of the family's MLX port (`device="mlx"`)."""
     if not card.portable_mlx_dtypes:
         return "no port (device='mlx' raises)"
     text = f"portable: {', '.join(card.portable_mlx_dtypes)}"
     if card.mlx_kernel_libs:
         text = f"auto: kernels ({', '.join(card.kernels_mlx_dtypes)}); " + text
-    return text + " (float32 is the default; needs the mlx extra)"
+    from fastforks._core.model import mlx_default  # noqa: PLC0415 - imports torch
+
+    best = mlx_default(card, ref)
+    return text + f" (default: {best[0]} {best[1]}; needs the mlx extra)"
 
 
 def _info(args: argparse.Namespace) -> None:
@@ -270,7 +273,7 @@ def _info(args: argparse.Namespace) -> None:
         "options": ", ".join(_option_text(card, k, val) for k, val in card.options.items()) or "none",
         "modes": ", ".join(card.modes) + _kernel_libs_text(card) + _auto_text(v),
         "apple gpu": _apple_text(card),
-        "apple mlx": _mlx_text(card),
+        "apple mlx": _mlx_text(card, v.ref),
         "outputs": ", ".join(v.outputs) + "".join(f", {k} = {val}" for k, val in v.output_info.items()),
         "input size": size_range(v, card).describe(),
         "revision": f"{v.revision} (pin with `{v.ref}`)",

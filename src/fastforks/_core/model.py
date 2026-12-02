@@ -1303,6 +1303,23 @@ def _mps_via_mlx(  # noqa: PLR0913 - the resolved arguments of `load_model`
     return m
 
 
+def _surveyed_mlx(card: ModelCard, ref: str) -> tuple[Mode, Dtype] | None:
+    """The fastest passing MLX run of the Mac survey (`mlx_default` of apple_mlx.json), if the card still offers it."""
+    best = _apple_mlx().get(ref, {}).get("mlx_default")
+    if best and (best[0] == "portable" or card.mlx_kernel_libs) and best[1] in card.mlx_dtypes(best[0]):
+        return best[0], best[1]
+    return None
+
+
+def mlx_default(card: ModelCard, ref: str) -> tuple[Mode, Dtype]:
+    """What `load(ref, device="mlx")` runs without `mode` and `dtype` (for a card with an MLX port)."""
+    best = _surveyed_mlx(card, ref)
+    if best:
+        return best
+    mode: Mode = "kernels" if card.mlx_kernel_libs else "portable"
+    return mode, card.mlx_dtypes(mode)[0]
+
+
 def _load_mlx(  # noqa: PLR0913 - the resolved arguments of `load_model`
     cls: type[M],
     card: ModelCard,
@@ -1347,13 +1364,9 @@ def _load_mlx(  # noqa: PLR0913 - the resolved arguments of `load_model`
             state=state,
         )
 
-    best = _apple_mlx().get(variant.ref, {}).get("mlx_default")
+    best = _surveyed_mlx(card, variant.ref)
     if (
-        dtype is None
-        and best
-        and mode in {"auto", best[0]}
-        and (best[0] == "portable" or card.mlx_kernel_libs)
-        and best[1] in card.mlx_dtypes(best[0])
+        dtype is None and best and mode in {"auto", best[0]}
     ):  # the fastest passing MLX run of the survey (goldens checked)
         log.info("%s: using %s %s on mlx (fastest measured)", variant.ref, best[0], best[1])
         return build(best[0], best[1])
