@@ -200,7 +200,7 @@ def decode(features: mx.array, weights: mx.array, biases: mx.array) -> mx.array:
 
 def pyramid(image: np.ndarray) -> list[mx.array]:
     """`model.pyramid` of an input `[1, 3, H, W]` in [0, 1]: float16 linear-light levels `[H, W, 3]`."""
-    x = mx.array(np.ascontiguousarray(image[0].transpose(1, 2, 0), np.float32))
+    x = mx.array(np.ascontiguousarray(image[0], np.float32)).transpose(1, 2, 0)  # interleaved on the GPU
     linear = (x * 255).astype(mx.float16) * mx.array(1 / 255, mx.float16)
     levels = [mx.power(linear.astype(mx.float32), host.DISPLAY_GAMMA).astype(mx.float16)]
     while len(levels) < host.LEVELS and min(levels[-1].shape[:2]) >= 2:  # noqa: PLR2004 - 2x2 pooling
