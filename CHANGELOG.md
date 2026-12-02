@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.3.0)
+## 0.4.0 (2026-12-02)
 
 Two small model families are new (PP-LCNet document orientation and UVDoc, for the document scanner); the other changes are backends, platforms and the ComfyUI packs.
 

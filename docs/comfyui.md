@@ -337,7 +337,7 @@ ComfyUI's own node. Where the name says `vs`, the workflow carries a branch of t
 | `tagging` | 01 describe a photo (tags and caption), 02 tags and NSFW check vs WD14 Tagger |
 | `geometry-3d` | 01 structure from motion, 02 match a pair, 03 multi-view mesh, 04 video to 3D scene, 05 panorama and measure, 06 stabilize and depth from two photos, 07 localize, change detection and curate, 08 calibrate, merge and mosaic, 09 track, retrieve and splat, 10 camera geometry (RGB-D tracking, hand-eye, bundle adjustment), 11 image to 3D (TripoSR), 12 prepare Gaussian splatting (blur filter, SfM, training dataset) |
 
-Old names (before 0.3.1) to new: w01 depth-01, w02 depth-02, w39 depth-03, w41 depth-04, w30 preprocess-01, w11
+Old names (before 0.4.0) to new: w01 depth-01, w02 depth-02, w39 depth-03, w41 depth-04, w30 preprocess-01, w11
 preprocess-02, w04 segmentation-01, w13 -02, w33 -03, w40 -04, w43 -05, w17 -06, w03 background-01, w14 -02, w31 -03,
 w05 detection-01, w35 -02, w06 pose-01, w07 restoration-01, w32 -02, w12 -03, w24 -04, w08 video-01, w22 -02, w42 -03,
 w09 stereo-flow-01, w10 -02, w38 -03, w25 ocr-documents-01, w37 -02, w36 -03, w34 tagging-01, w44 -02, w15 geometry-3d-01,
