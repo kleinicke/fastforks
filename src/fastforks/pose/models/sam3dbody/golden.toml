@@ -1,0 +1,19 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
+# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+
+[tolerance]
+cpu_atol = 0.002
+# Keypoints (input pixels) against Meta's code, measured on an M1 Pro: float32 mean 0.003 / p99 0.017 (MPS and MLX),
+# float16 mean 0.064 / p99 0.26. The input has the person's hands in view: for hands outside the image the network
+# itself moves them by tens of pixels when the box moves by half a pixel.
+gpu_mean = 0.15
+gpu_p99 = 0.6
+gpu_extra = [["boxes", 1e-06, 1e-06], ["keypoint_scores", 1e-06, 1e-06], ["scores", 1e-06, 1e-06], ["focal", 1e-06, 1e-06], ["keypoints_3d", 0.0007, 0.003], ["vertices", 0.0007, 0.004], ["joint_coords", 0.0007, 0.004], ["translation", 0.0002, 0.0004], ["global_rot", 0.002, 0.003], ["body_pose", 0.006, 0.1], ["hand_pose", 0.04, 0.25], ["scale_params", 0.025, 0.13], ["shape_params", 0.006, 0.06], ["expression_params", 0.05, 0.3], ["model_params", 0.015, 0.18], ["hand_boxes", 0.0002, 0.0004]]
+
+[refs."sam-3d-body-dinov3-h@1"]
+sha256 = "a0900e56e7ee6f3ed6a84878337d504819f10db68f98083c54b423f8224d7c63"
+upstream = "https://github.com/facebookresearch/sam-3d-body@b5c765a0d89d789985e186d396315e7590887b94"
+settings = "MPS float32 (MHR TorchScript on the CPU), DINOv3 code facebookresearch/dinov3@6876159a11b4, OpenCV 4.10.0, skimage camera.png, 1 box, torch 2.14.1; Mac shims in the tool"

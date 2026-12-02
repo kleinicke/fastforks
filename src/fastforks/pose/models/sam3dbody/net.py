@@ -407,10 +407,15 @@ class SAM3DBody(nn.Module):
         return tokens[:, boxes : boxes + 2], predict(tokens[:, POSE_TOKEN])
 
 
+def backbone_periods(sd: Mapping[str, torch.Tensor], prefix: str = "backbone.encoder.") -> torch.Tensor:
+    """The RoPE periods Meta's code runs with (the stored, bfloat16-rounded ones), float32."""
+    return sd[prefix + "rope_embed.periods"].float()
+
+
 def backbone_state(sd: Mapping[str, torch.Tensor], prefix: str = "backbone.encoder.") -> dict[str, torch.Tensor]:
     """Meta's DINOv3 parameters (`qkv`, `mlp.w1`, ...) under the names of `features.models.dinov3.net.DINOv3ViT`.
 
-    The checkpoint's `rope_embed.periods` is the same table as that network's, rounded to bfloat16; it is not used.
+    Not among them: `rope_embed.periods`, that network's table rounded to bfloat16 (`backbone_periods`).
     """
     width = sd[prefix + "cls_token"].shape[-1]
     out = {

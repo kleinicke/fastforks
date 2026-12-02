@@ -33,6 +33,7 @@ def _backbone(sd: dict[str, torch.Tensor], what: str, device: torch.device, dtyp
         vit = DINOv3ViT(CONFIGS[ARCH])
     scale = _STREAM_SCALE if dtype == torch.float16 else 1.0
     vit = vit.load(net.backbone_state(sd), scale, what, dtype).eval().pack()
+    vit.periods = net.backbone_periods(sd)
     if device.type == "cuda":
         upload(vit, device)
         return vit

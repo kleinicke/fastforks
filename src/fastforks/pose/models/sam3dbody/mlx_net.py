@@ -43,11 +43,12 @@ if TYPE_CHECKING:
 
     from fastforks.pose._runner import Context
 
-LAYOUT = "v1"  # version of the converted arrays (this file's and the DINOv3 converter's hashes join it)
+LAYOUT = "v2"  # version of the converted arrays (this file's and the DINOv3 converter's hashes join it)
 ARCH = "vith16plus"
 STREAM_SCALE = 8.0  # fixed: the fp16 residual stream of ViT-H+ runs past 65504 without it (as `features` DINOv3)
 VIT = "vit."  # the backbone's arrays (run dtype); everything else is stored float32
 _BACKBONE = "backbone."
+_PERIODS = "rope_periods"  # the checkpoint's RoPE periods (stored float32)
 _EPS = 1e-6  # fixed: every LayerNorm of the decoders
 _UNUSED = ("hand_cls_embed.", "prompt_encoder.mask_downscaling.")  # no class output, no mask prompt
 
@@ -66,6 +67,7 @@ def load_arrays(ctx: Context) -> dict[str, mx.array]:
 
         sd = ctx.state_dict(0, strip="")
         out = {VIT + k: v for k, v in dinov3.divide_stream(dinov3.prepare(net.backbone_state(sd)), scale).items()}
+        out[_PERIODS] = mx.array(net.backbone_periods(sd).numpy())
         heads = {k: v for k, v in sd.items() if not k.startswith(_BACKBONE) and not k.startswith(_UNUSED)}
         shapes = {k: tuple(v.shape) for k, v in heads.items()}
         for name, t in heads.items():
@@ -103,7 +105,8 @@ class Backbone:
         self.scale = STREAM_SCALE if dtype == "float16" else 1.0
         cfg = self.cfg
         cells = SIZE // PATCH
-        cos, sin = rope_table_host(cells, cells, cfg.hidden_size // cfg.num_heads, cfg.rope_theta)
+        periods = np.array(arrays[_PERIODS])
+        cos, sin = rope_table_host(cells, cells, cfg.hidden_size // cfg.num_heads, cfg.rope_theta, periods)
         self.rope = tuple(
             a.astype(getattr(mx, dtype)) for a in rope_tables(mx.array(cos), mx.array(sin), 1 + REGISTERS)
         )

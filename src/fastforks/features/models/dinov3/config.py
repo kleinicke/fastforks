@@ -32,12 +32,18 @@ CONFIGS = {
 }
 
 
-def rope_table_host(h: int, w: int, head_dim: int, theta: float) -> tuple[np.ndarray, np.ndarray]:
+def rope_table_host(
+    h: int, w: int, head_dim: int, theta: float, periods: np.ndarray | None = None
+) -> tuple[np.ndarray, np.ndarray]:
     """float32 `(cos, sin)` `[h * w, head_dim]` of an `h x w` patch grid: `net.rope_table` in NumPy."""
     ch = np.arange(0.5, h, dtype=np.float32) / np.float32(h)
     cw = np.arange(0.5, w, dtype=np.float32) / np.float32(w)
     gy, gx = np.meshgrid(ch, cw, indexing="ij")
     coords = (2.0 * np.stack([gy, gx], -1).reshape(h * w, 2) - 1.0).astype(np.float32)
-    inv = (1 / np.float32(theta) ** np.arange(0, 1, 4 / head_dim, dtype=np.float32)).astype(np.float32)
-    ang = np.tile((np.float32(2 * math.pi) * coords[:, :, None] * inv[None, None, :]).reshape(h * w, -1), 2)
+    ang = np.float32(2 * math.pi) * coords[:, :, None]
+    if periods is None:
+        ang = ang * (1 / np.float32(theta) ** np.arange(0, 1, 4 / head_dim, dtype=np.float32)).astype(np.float32)
+    else:
+        ang = ang / periods.astype(np.float32)
+    ang = np.tile(ang.reshape(h * w, -1), 2)
     return np.cos(ang).astype(np.float32), np.sin(ang).astype(np.float32)

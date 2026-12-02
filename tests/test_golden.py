@@ -139,6 +139,7 @@ CPU_ALSO = {
 # FASTFORKS_HEAVY_CPU_TESTS=1. The release suite still runs them on the CPU (test_export, test_batch, ...), and the GPU
 # goldens check their parity at the fp16 tolerance.
 CPU_HEAVY = {
+    "sam-3d-body-dinov3-h@1": "ViT-H+ at 512 px, three passes per person (needs about 8 GB of RAM)",
     "vggt-1b@1": "1.2 B parameters on 4 views at 392 x 518 (CPU ~200 s)",
     "nnfoundation-vit@1": "0.67 B parameter ViT on 13824 tokens (192^3 voxels, CPU ~130 s)",
     "mapanything-apache@1": "4 views at 392 x 518 (CPU ~170 s)",
@@ -370,7 +371,9 @@ def forward(m: Any, ref: str, want: dict[str, np.ndarray] | None) -> tuple[dict[
     elif task == "pose":  # the golden's person boxes; they come back as `boxes`
         assert want is not None, "pose goldens store their input image and person boxes"
         r = m(img, boxes=want["boxes"]) if m.needs_boxes else m(img)
-        maps = {k: getattr(r, k) for k in spec("pose").standard if getattr(r, k, None) is not None}  # mesh models: more
+        maps = {k: getattr(r, k) for k in spec("pose").standard if getattr(r, k, None) is not None}
+        if want is not None:  # mesh models: also the outputs of their own that the golden stores
+            maps |= {k: getattr(r, k) for k in want if k != "input" and k not in maps and hasattr(r, k)}
     elif task == "tracking":  # tests/synth.py clip() and the golden's queries
         assert want is not None, "tracking goldens store their queries"
         r = m(clip(), want["queries"])

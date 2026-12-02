@@ -11,7 +11,9 @@ licence_notes = [
 limitations = [
   "No mask prompt and no camera intrinsics input: the focal length is sqrt(H^2 + W^2) pixels and the principal point the image centre.",
   "The network predicts no confidence: keypoint_scores and scores are 1.",
-  "The end-to-end outputs have not been compared numerically with Meta's code; only the MHR body model has (vertices within 0.0001 cm of the released TorchScript, CPU and MPS).",
+  "Compared with Meta's code on a Mac (float32, one person with the hands in view): keypoints within 0.02 px on MPS and MLX; float16 mean 0.06 px, max 0.3 px.",
+  "Hands outside the image are unstable in the network itself: moving the person box by half a pixel moves their keypoints by tens of pixels, and float16 differs from float32 by as much.",
+  "Person crops follow OpenCV 4 warpAffine; Meta's code run with OpenCV 5 gets crops up to 3 grey levels off and results that differ accordingly.",
   "CUDA is unmeasured.",
 ]
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New: SAM 3D Body (`sam-3d-body-dinov3-h`, experimental; pose task): body mesh, 70 keypoints and MHR parameters per person box. PyTorch and a hand-written MLX port, float32 and float16. Gated weights under Meta's SAM License (accept it on Hugging Face, `hf auth login`). CUDA is unmeasured.
 - Fixed: weights read from TorchScript archives with `uint32` tensors or a top-level script class were refused.
 - A weight download that cannot fit on the disk now fails before fetching, and the message says to free space or move `FASTFORKS_CACHE`.
 - Fixed: `Mesh.save` failed on a mesh with NumPy arrays (`outputs="numpy"`, `mesh.to("numpy")`).
