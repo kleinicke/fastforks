@@ -34,6 +34,12 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
   the same result types with NumPy arrays; the default stays torch tensors. `import fastforks` no longer imports
   torch, and an MLX run of a port that computes on arrays (Depth Anything V2 and its fine-tunes so far) with NumPy
   results and a warm conversion cache never imports it. Torch is still a dependency.
+  The same holds now for nearly every family (depth, detection, segmentation, pose, flow, stereo, matching, tracking,
+  restoration incl. SeedVR2 and Marigold v2, OCR, calibration, features); families whose public result types are
+  torch tensors (volume, multiview, promptable segmentation, retrieval image-text, MatAnyone video, dense
+  `matches` / `verify`) still import it. The first converting load of a model imports torch once.
+- Every validated MLX port is hand-written and, on Apple silicon, runs in float16 by default for `auto` (with an INFO
+  message naming the engine and dtype); `dtype="float32"` keeps float32.
 - Pose solvers on MLX: `estimate_pose`, `estimate_fundamental` and `estimate_absolute_pose` take `mode="mlx"`
   (Metal kernels for the minimal solvers, MSAC scoring and the LM polish, float32, batched like the other modes; no
   torch needed). On Apple silicon `mode="auto"` picks it for CPU and MPS tensors and NumPy inputs (logged at INFO):
