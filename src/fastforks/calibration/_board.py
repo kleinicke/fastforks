@@ -163,9 +163,9 @@ def candidates(img: torch.Tensor, keep: int, side: float = 0.2) -> list[Cands]:
         ok = ok | ok2
     good = ok & (score > 0.1 * score.amax(1, keepdim=True).clamp_min(1e-12))
     nbr, sides = _edge_sides(blurred, xy, good, side)
-    xy, dirs, weight = xy.double().cpu().numpy(), dirs.double().cpu().numpy(), (contrast * score).cpu().numpy()
+    xy, dirs, weight = xy.cpu().double().numpy(), dirs.cpu().double().numpy(), (contrast * score).cpu().numpy()
     contrast, good, nbr, sides = (
-        contrast.double().cpu().numpy(),
+        contrast.cpu().double().numpy(),
         good.cpu().numpy(),
         nbr.cpu().numpy(),
         sides.cpu().numpy(),

@@ -284,7 +284,7 @@ def _homography(model: MatchingModel, b: torch.Tensor, a: torch.Tensor) -> tuple
             "try align='warp'"
         )
         raise InputError(msg)
-    return h.H.double().cpu().numpy(), n
+    return h.H.cpu().double().numpy(), n
 
 
 def _rescale(hom: np.ndarray, s1: float, s2: float) -> np.ndarray:

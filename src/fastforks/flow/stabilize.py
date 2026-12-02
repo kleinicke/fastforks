@@ -219,7 +219,7 @@ def _motions(
     )
     share = (h21.inliers.sum(-1) / valid.sum(-1).clamp(min=1)).cpu()
     ok = h21.ok.cpu() & (share >= _MIN_SHARE)
-    steps = h21.H.double().cpu().where(ok[:, None, None], torch.eye(3, dtype=torch.float64))
+    steps = h21.H.cpu().double().where(ok[:, None, None], torch.eye(3, dtype=torch.float64))
     return steps, share.where(ok, 0)
 
 

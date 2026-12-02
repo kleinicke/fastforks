@@ -281,8 +281,8 @@ def _verified(
         c = int(counts[k])
         if bool(h.ok[k]) and c >= max(_MIN_INLIERS, 8 + 0.3 * len(p1)):
             keep = h.inliers[k]
-            a, b = (pts[s, k][keep].double().cpu().numpy() for s in (0, 1))
-            out.append((i, j, h.H[k].double().cpu().numpy(), a, b))
+            a, b = (pts[s, k][keep].cpu().double().numpy() for s in (0, 1))
+            out.append((i, j, h.H[k].cpu().double().numpy(), a, b))
     return out
 
 

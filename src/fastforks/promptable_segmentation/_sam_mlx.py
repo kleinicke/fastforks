@@ -51,11 +51,11 @@ class PromptSide:
         (h, w), s = size, self.ctx.params.image_size
         nh, nw = preprocess_shape(h, w, s)
         xy = np.array([nw / w, nh / h], dtype=np.float64)
-        pts = None if points is None or labels is None else (points.double().cpu().numpy() * xy).astype(np.float32)
+        pts = None if points is None or labels is None else (points.cpu().double().numpy() * xy).astype(np.float32)
         lab = None if points is None or labels is None else labels.cpu().numpy()
         box = None
         if boxes is not None:
-            box = (boxes.double().cpu().numpy().reshape(-1, 2, 2) * xy).astype(np.float32).reshape(-1, 4)
+            box = (boxes.cpu().double().numpy().reshape(-1, 2, 2) * xy).astype(np.float32).reshape(-1, 4)
         sparse = self.mlx_prompts.sparse(pts, lab, box)
         p = sparse.shape[0] if sparse is not None else 1 if masks is None else masks.shape[0]  # upstream's batch
         dense = self.mlx_prompts.no_mask
