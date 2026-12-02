@@ -289,6 +289,18 @@ exist) and the MPS goldens, all passing. Still open:
 - Metal kernels for the families that have none (the feature backbones except Perception Encoder, RTMDet,
   ConvNeXt, the SAM variants): not tried yet. Flow has them since 2026-11-11 (`flow_metal`, see the device page).
 
+## SAM 3D Body (pose, body mesh recovery): code in, not registered
+
+- `pose/models/sam3dbody` (PyTorch, portable fp32 / fp16) and `PoseMeshResult` are in. The card is
+  `card.pending.toml`, so the registry skips it: rename it to `card.toml` once there is a golden.
+- Missing: a golden from the upstream reference code (never from our own output), stats and memory rows, CUDA runs,
+  a hand-written MLX port (needs a NumPy reader for the tensors of the TorchScript `mhr_model.pt`).
+- Checked so far: the MHR body model against the released TorchScript module (below 0.0001 cm on CPU and MPS). The
+  network outputs have not been compared numerically with upstream.
+- Mac M-series, MPS, one person on a 2250x1500 photo, warm: about 2.1-3.2 s (fp32 and fp16, noisy, shared
+  machine); MPS driver memory 5.1 GB fp32, 4.0 GB fp16. The weights are gated: they come through the user's
+  Hugging Face login.
+
 ## Known gaps that wait for a release
 
 - Original 0.2.0 limitations and measured 0.2.1 follow-up: [KNOWN_BROKEN_0.2.1.md](KNOWN_BROKEN_0.2.1.md).

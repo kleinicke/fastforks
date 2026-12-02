@@ -1,0 +1,59 @@
+schema = 2
+name = "SAM 3D Body"
+summary = "SAM 3D Body (Meta, 2025): full-body mesh recovery from one image. Takes person boxes (e.g. from `fastforks.detection`) and returns, per person, 70 keypoints in 2D and 3D, a mesh of the MHR body model with its pose and shape parameters, and the camera translation. A DINOv3 ViT-H+ backbone, a prompted transformer decoder for the body and one for the hands."
+tier = "experimental"
+outputs = ["keypoints", "keypoint_scores", "boxes", "scores", "keypoints_3d", "vertices", "translation", "focal", "global_rot", "body_pose", "hand_pose", "scale_params", "shape_params", "expression_params", "model_params", "joint_coords", "joint_rotations", "hand_boxes", "hands_used"]
+uses = ["arena", "topdown"]  # fastforks.shared modules this family imports
+licence_notes = [
+  "Code and weights use Meta's SAM License (conditions apply); read it before commercial use.",
+  "The image backbone runs on fastforks' DINOv3 module with the weights of this checkpoint.",
+]
+limitations = [
+  "No mask prompt and no camera intrinsics input: the focal length is sqrt(H^2 + W^2) pixels and the principal point the image centre.",
+  "The network predicts no confidence: keypoint_scores and scores are 1.",
+  "The end-to-end outputs have not been compared numerically with Meta's code; only the MHR body model has (vertices within 0.0001 cm of the released TorchScript, CPU and MPS).",
+  "CUDA is unmeasured.",
+]
+
+[upstream]
+repo = "https://github.com/facebookresearch/sam-3d-body"
+commit = "b5c765a0d89d789985e186d396315e7590887b94"
+
+[[upstream.official]]
+repo = "https://github.com/facebookresearch/sam-3d-body"
+framework = "PyTorch"
+reason = "The authors' code."
+
+[licence]
+code = "LicenseRef-SAM-License"
+weights = "LicenseRef-SAM-License"
+files = ["LICENSE"]
+training_data = ["unstated"]
+training_note = "images with body mesh annotations from the paper's data engine and public datasets; not released as one dataset"
+evidence = "https://huggingface.co/facebook/sam-3d-body-dinov3/blob/11aaa346c7204874a1cbafe3d39a979080b2c55a/LICENSE (SAM License, Nov 19 2025); the weights are gated: accept the licence on Hugging Face and log in (`hf auth login`), or point FASTFORKS_WEIGHTS_PATH at a local copy; fastforks never mirrors them"
+
+[io]
+input = "imagenet"  # the runner crops each box and normalises the crops itself
+
+[params]
+
+[modes.portable]
+cuda_dtype = "float32"
+mps_dtypes = ["float32", "float16"]
+
+[output]
+label_set = "mhr-70"
+
+[[papers]]
+title = "SAM 3D Body: Robust Full-Body Human Mesh Recovery"
+url = "https://arxiv.org/abs/2602.15989"
+date = "2026-02-17"
+venue = "arXiv"
+
+[[variants]]
+id = "sam-3d-body-dinov3-h"
+revision = 1
+weights = [
+  { name = "model.ckpt", size = 2109129346, sha256 = "b5a2f9d305dd02626b967aa2e86021fba07065df66ce7a7e00ffb9664f150abf", url = "https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model.ckpt" },
+  { name = "mhr_model.pt", size = 696110248, sha256 = "352e271a6c42729c68554ceaea0c955e866970160c31e35506d782dc0f7377bc", url = "https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/assets/mhr_model.pt" },
+]

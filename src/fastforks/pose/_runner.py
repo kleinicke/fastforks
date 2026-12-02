@@ -36,7 +36,7 @@ from fastforks._core.lazy import lazy
 from fastforks._core.runner import Context, NoParams
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     import torch
 
@@ -50,6 +50,7 @@ __all__ = [
     "Context",
     "Forward",
     "HostTopDown",
+    "MeshRunner",
     "NoParams",
     "Runner",
     "TopDown",
@@ -127,6 +128,20 @@ class Runner(core.Runner):
     def estimate_batch(self, images: torch.Tensor, boxes: list[torch.Tensor]) -> list[dict[str, torch.Tensor]]:
         """`__call__` on each image of `[B, 3, H, W]` with its boxes (`TopDown` or batching one-stage: one call)."""
         return [self(images[i : i + 1], b) for i, b in enumerate(boxes)]
+
+
+class MeshRunner(Runner):
+    """A top-down runner that also recovers a body mesh per person.
+
+    `__call__` returns the keypoint outputs and one output per `mesh_shapes` entry, `[P, *shape]`.
+
+    Attributes:
+        faces: `[F, 3]` int64 vertex indices of the body model's mesh, counter-clockwise seen from outside.
+        mesh_shapes: Per-person shape of every mesh output.
+    """
+
+    faces: torch.Tensor
+    mesh_shapes: Mapping[str, tuple[int, ...]]
 
 
 class TopDown(Runner):

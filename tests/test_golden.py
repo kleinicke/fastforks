@@ -370,7 +370,7 @@ def forward(m: Any, ref: str, want: dict[str, np.ndarray] | None) -> tuple[dict[
     elif task == "pose":  # the golden's person boxes; they come back as `boxes`
         assert want is not None, "pose goldens store their input image and person boxes"
         r = m(img, boxes=want["boxes"]) if m.needs_boxes else m(img)
-        maps = {k: getattr(r, k) for k in spec("pose").standard}
+        maps = {k: getattr(r, k) for k in spec("pose").standard if getattr(r, k, None) is not None}  # mesh models: more
     elif task == "tracking":  # tests/synth.py clip() and the golden's queries
         assert want is not None, "tracking goldens store their queries"
         r = m(clip(), want["queries"])
