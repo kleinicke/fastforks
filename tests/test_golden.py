@@ -140,6 +140,7 @@ CPU_ALSO = {
 # goldens check their parity at the fp16 tolerance.
 CPU_HEAVY = {
     "sam-3d-body-dinov3-h@1": "ViT-H+ at 512 px, three passes per person (needs about 8 GB of RAM)",
+    "gem-x-body@1": "ViT-H+ at 256 px plus the SOMA identity fit in NumPy (needs about 4 GB of RAM; CPU ~10 s)",
     "vggt-1b@1": "1.2 B parameters on 4 views at 392 x 518 (CPU ~200 s)",
     "nnfoundation-vit@1": "0.67 B parameter ViT on 13824 tokens (192^3 voxels, CPU ~130 s)",
     "mapanything-apache@1": "4 views at 392 x 518 (CPU ~170 s)",

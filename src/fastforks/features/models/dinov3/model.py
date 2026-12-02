@@ -196,7 +196,7 @@ class Kernels(Runner):
         if (h, w) not in self._rope:
             if len(self._rope) >= _ROPE_SIZES:
                 del self._rope[next(iter(self._rope))]
-            cos, sin = rope_table(h, w, HEAD_DIM, self.cfg.rope_theta, device)
+            cos, sin = rope_table(h, w, HEAD_DIM, self.cfg.rope_theta, device, self.net.periods)
             self._rope[h, w] = torch.stack((cos[:, : HEAD_DIM // 2], sin[:, : HEAD_DIM // 2]), 1).contiguous()
         return self._rope[h, w]
 

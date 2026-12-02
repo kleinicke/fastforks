@@ -82,6 +82,13 @@ SKELETONS: dict[str, tuple[tuple[int, int], ...]] = {  # limbs as keypoint index
 }
 # MHR70 (SAM 3D Body) corresponds keypoint by keypoint to the first 63 of goliath-308; the limbs stay within those
 SKELETONS["mhr-70"] = SKELETONS["goliath-308"]
+# SOMA (GEM-X): the 77 public joints below the virtual root, each joint -> its parent (the hips are the root)
+SKELETONS["soma-77"] = _pairs(
+    "1-0 2-1 3-2 4-3 5-4 6-5 7-6 8-6 9-6 10-6 11-3 12-11 13-12 14-13 15-14 16-15 17-16 18-17 19-14 20-19 21-20 22-21"
+    " 23-22 24-14 25-24 26-25 27-26 28-27 29-14 30-29 31-30 32-31 33-32 34-14 35-34 36-35 37-36 38-37 39-3 40-39 41-40"
+    " 42-41 43-42 44-43 45-44 46-45 47-42 48-47 49-48 50-49 51-50 52-42 53-52 54-53 55-54 56-55 57-42 58-57 59-58 60-59"
+    " 61-60 62-42 63-62 64-63 65-64 66-65 67-0 68-67 69-68 70-69 71-70 72-0 73-72 74-73 75-74 76-75"
+)
 
 BoxesLike: TypeAlias = "torch.Tensor | np.ndarray | Sequence[Sequence[float]] | Instances"
 """Person boxes `[P, 4]` `(x0, y0, x1, y1)` in input pixels: a tensor, array, nested list, or a detection result."""
@@ -146,17 +153,17 @@ class PoseMeshResult(PoseResult):
         vertices: `[P, V, 3]` mesh vertices.
         translation: `[P, 3]` body origin in the camera frame.
         focal: `[P]` focal length in pixels of the input image.
-        global_rot: `[P, 3]` root rotation (euler angles, radians).
-        body_pose: `[P, 133]` body pose parameters.
-        hand_pose: `[P, 108]` hand pose parameters, left then right.
-        scale_params: `[P, 28]` skeleton scale components.
-        shape_params: `[P, 45]` identity shape components.
-        expression_params: `[P, 72]` face expression components.
-        model_params: `[P, 204]` the parameters the body model was posed with.
+        scale_params: `[P, S]` skeleton scale components of the body model.
+        shape_params: `[P, N]` identity shape components of the body model.
         joint_coords: `[P, J, 3]` skeleton joint positions.
-        joint_rotations: `[P, J, 3, 3]` global joint rotations.
-        hand_boxes: `[P, 2, 4]` boxes `(x0, y0, x1, y1)` of the left and right hand in input pixels.
-        hands_used: `[P, 2]` bool: whether the hand decoder's result of the left / right hand was used.
+        joint_rotations: `[P, J, 3, 3]` joint rotations (model card: global or relative to the parent).
+        global_rot: `[P, 3]` root rotation (euler angles, radians); `None` if the model has none (MHR models only).
+        body_pose: `[P, 133]` body pose parameters (MHR models only, else `None`).
+        hand_pose: `[P, 108]` hand pose parameters, left then right (MHR models only, else `None`).
+        expression_params: `[P, 72]` face expression components (MHR models only, else `None`).
+        model_params: `[P, 204]` the parameters the body model was posed with (MHR models only, else `None`).
+        hand_boxes: `[P, 2, 4]` boxes `(x0, y0, x1, y1)` of the left and right hand in input pixels (MHR models only).
+        hands_used: `[P, 2]` bool: whether the hand decoder's result of the left / right hand was used (MHR only).
         faces: `[F, 3]` int64 vertex indices of the mesh, the same for every person.
     """
 
@@ -164,18 +171,18 @@ class PoseMeshResult(PoseResult):
     vertices: torch.Tensor
     translation: torch.Tensor
     focal: torch.Tensor
-    global_rot: torch.Tensor
-    body_pose: torch.Tensor
-    hand_pose: torch.Tensor
     scale_params: torch.Tensor
     shape_params: torch.Tensor
-    expression_params: torch.Tensor
-    model_params: torch.Tensor
     joint_coords: torch.Tensor
     joint_rotations: torch.Tensor
-    hand_boxes: torch.Tensor
-    hands_used: torch.Tensor
     faces: torch.Tensor
+    global_rot: torch.Tensor | None = None
+    body_pose: torch.Tensor | None = None
+    hand_pose: torch.Tensor | None = None
+    expression_params: torch.Tensor | None = None
+    model_params: torch.Tensor | None = None
+    hand_boxes: torch.Tensor | None = None
+    hands_used: torch.Tensor | None = None
 
     _per_instance: ClassVar[tuple[str, ...]] = (
         *PoseResult._per_instance,  # noqa: SLF001

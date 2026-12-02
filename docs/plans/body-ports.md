@@ -22,8 +22,8 @@ Three models:
 
 Stages:
 
-- A `gem-x`: body pose per crop. Ported in PyTorch (`pose/models/gemx/model.py`) and MLX (`mlx.py`), not yet
-  registered (no card): it ends at SOMA parameters and the crop camera. The checkpoint loads with the restricted
+- A `gem-x`: body pose per crop. Ported in PyTorch (`pose/models/gemx/model.py`) and MLX (`mlx.py`), registered
+  as `gem-x-body` (card, golden, CUDA `kernels` mode; 2026-12-02): it ends at SOMA parameters and the crop camera. The checkpoint loads with the restricted
   loader (no unsafe globals), so nothing is converted; its backbone is in Meta's DINOv3 layout like SAM 3D Body's
   (`features.models.dinov3.native`), and the mapping equals upstream's tensor for tensor. Against upstream on the
   real weights (two crops of one frame, MPS, upstream float32): ours float32 on MPS and MLX within 2e-5 in the
