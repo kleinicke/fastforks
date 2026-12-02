@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 import torch
+from PIL import Image
 
 PACK = Path(__file__).resolve().parents[1] / "integrations" / "comfyui"
 COMMERCIAL_PACK = PACK.parent / "comfyui-commercial"
@@ -1961,3 +1962,14 @@ def test_every_model_is_in_a_node_dropdown_or_excluded(pack: Any, monkeypatch: p
     assert sorted(names - listed - NOT_IN_A_NODE.keys()) == []
     assert sorted(NOT_IN_A_NODE.keys() & listed) == []  # stale entries
     assert sorted(NOT_IN_A_NODE.keys() - names) == []
+
+
+def test_every_example_workflow_has_a_thumbnail() -> None:
+    """ComfyUI's template browser shows `<name>.jpg` next to `<name>.json`: 512 px wide, under 60 KB."""
+
+    for f in sorted((PACK / "example_workflows").glob("fastforks-*.json")):
+        jpg = f.with_suffix(".jpg")
+        assert jpg.exists(), f"{jpg.name} is missing: run tools/comfyui_run_workflows.py run --thumbs"
+        assert jpg.stat().st_size < 60_000, jpg.name
+        with Image.open(jpg) as im:
+            assert im.size[0] == 512, jpg.name

@@ -1,5 +1,5 @@
 {
- "last_node_id": 14,
+ "last_node_id": 16,
  "last_link_id": 13,
  "nodes": [
   {
@@ -7,11 +7,11 @@
    "type": "MarkdownNote",
    "pos": [
     0,
-    -394.0
+    -438.0
    ],
    "size": [
     640,
-    224
+    268
    ],
    "flags": {},
    "order": 1,
@@ -20,7 +20,7 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "**Needs in ComfyUI's `input` folder:** `clip0.png` .. `clip3.png`\n\nStabilize: optical flow follows the camera through the frames (clip0.png .. clip3.png), the smoothed path is applied and the borders are cropped. Depth from two photos: two shots of one scene from a step apart (here the first two frames) are matched, rectified and run through a stereo net; give focal_px and the baseline for metric depth and a point cloud."
+    "**Needs in ComfyUI's `input` folder:** `clip0.png` .. `clip3.png`, `rig_left0.png`, `rig_right0.png`\n\nStabilize: optical flow follows the camera through the frames (clip0.png .. clip3.png), the smoothed path is applied and the borders are cropped. Depth from two photos: two shots of one scene from a step apart (here rig_left0.png and rig_right0.png, a sideways step) are matched, rectified and run through a stereo net; give focal_px and the baseline for metric depth and a point cloud."
    ]
   },
   {
@@ -43,8 +43,7 @@
      "name": "IMAGE",
      "type": "IMAGE",
      "links": [
-      1,
-      10
+      1
      ],
      "slot_index": 0
     },
@@ -81,8 +80,7 @@
      "name": "IMAGE",
      "type": "IMAGE",
      "links": [
-      2,
-      11
+      2
      ],
      "slot_index": 0
     },
@@ -414,6 +412,80 @@
   },
   {
    "id": 12,
+   "type": "LoadImage",
+   "pos": [
+    0.0,
+    1520.0
+   ],
+   "size": [
+    300,
+    340
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      10
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "MASK",
+     "type": "MASK",
+     "links": [],
+     "slot_index": 1
+    }
+   ],
+   "properties": {},
+   "widgets_values": [
+    "rig_left0.png",
+    "image"
+   ]
+  },
+  {
+   "id": 13,
+   "type": "LoadImage",
+   "pos": [
+    0.0,
+    1900.0
+   ],
+   "size": [
+    300,
+    340
+   ],
+   "flags": {},
+   "order": 13,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      11
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "MASK",
+     "type": "MASK",
+     "links": [],
+     "slot_index": 1
+    }
+   ],
+   "properties": {},
+   "widgets_values": [
+    "rig_right0.png",
+    "image"
+   ]
+  },
+  {
+   "id": 14,
    "type": "FastforksTwoPhotoDepth",
    "pos": [
     1380.0,
@@ -424,7 +496,7 @@
     360
    ],
    "flags": {},
-   "order": 12,
+   "order": 14,
    "mode": 0,
    "inputs": [
     {
@@ -482,7 +554,7 @@
    ]
   },
   {
-   "id": 13,
+   "id": 15,
    "type": "PreviewImage",
    "pos": [
     1790.0,
@@ -493,7 +565,7 @@
     300
    ],
    "flags": {},
-   "order": 13,
+   "order": 15,
    "mode": 0,
    "inputs": [
     {
@@ -514,7 +586,7 @@
    "widgets_values": []
   },
   {
-   "id": 14,
+   "id": 16,
    "type": "PreviewAny",
    "pos": [
     1790.0,
@@ -525,7 +597,7 @@
     160
    ],
    "flags": {},
-   "order": 14,
+   "order": 16,
    "mode": 0,
    "inputs": [
     {
@@ -622,33 +694,33 @@
   ],
   [
    10,
-   2,
-   0,
    12,
+   0,
+   14,
    0,
    "IMAGE"
   ],
   [
    11,
-   3,
-   0,
-   12,
-   1,
-   "IMAGE"
-  ],
-  [
-   12,
-   12,
-   0,
    13,
    0,
-   "IMAGE"
-  ],
-  [
-   13,
-   12,
-   1,
    14,
+   1,
+   "IMAGE"
+  ],
+  [
+   12,
+   14,
+   0,
+   15,
+   0,
+   "IMAGE"
+  ],
+  [
+   13,
+   14,
+   1,
+   16,
    0,
    "*"
   ]
@@ -661,7 +733,7 @@
     -30.0,
     -90.0,
     1200.0,
-    1600.0
+    2360.0
    ],
    "color": "#88A",
    "font_size": 24,
