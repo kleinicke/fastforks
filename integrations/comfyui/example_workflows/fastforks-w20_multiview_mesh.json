@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -416.0
    ],
    "size": [
-    520,
-    200
+    640,
+    246
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Multi-view mesh: the model (here MapAnything, Apache-2.0; VGGT, LingBot-Map, ... in the dropdown) predicts depth and cameras of the batched views, the depth maps are fused (TSDF) and meshed (marching cubes). The GLB lands under output/fastforks/mesh_00001.glb and shows in Preview 3D: open it in Blender or any glTF viewer. Use views from around the scene (here clip0..clip3); more views give a fuller mesh."
+    "**Needs in ComfyUI's `input` folder:** `clip0.png` .. `clip3.png`\n\nMulti-view mesh: the model (here MapAnything, Apache-2.0; VGGT, LingBot-Map, ... in the dropdown) predicts depth and cameras of the batched views, the depth maps are fused (TSDF) and meshed (marching cubes). The GLB lands under output/fastforks/mesh_00001.glb and shows in Preview 3D: open it in Blender or any glTF viewer. Use views from around the scene (here clip0..clip3); more views give a fuller mesh."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -64,8 +64,8 @@
    "id": 3,
    "type": "LoadImage",
    "pos": [
-    0,
-    360
+    0.0,
+    380.0
    ],
    "size": [
     300,
@@ -101,8 +101,8 @@
    "id": 4,
    "type": "LoadImage",
    "pos": [
-    0,
-    720
+    0.0,
+    760.0
    ],
    "size": [
     300,
@@ -138,8 +138,8 @@
    "id": 5,
    "type": "LoadImage",
    "pos": [
-    0,
-    1080
+    0.0,
+    1140.0
    ],
    "size": [
     300,
@@ -175,8 +175,8 @@
    "id": 6,
    "type": "ImageBatch",
    "pos": [
-    330,
-    0
+    380.0,
+    0.0
    ],
    "size": [
     200,
@@ -214,8 +214,8 @@
    "id": 7,
    "type": "ImageBatch",
    "pos": [
-    330,
-    120
+    660.0,
+    120.0
    ],
    "size": [
     200,
@@ -253,8 +253,8 @@
    "id": 8,
    "type": "ImageBatch",
    "pos": [
-    330,
-    240
+    940.0,
+    240.0
    ],
    "size": [
     200,
@@ -292,8 +292,8 @@
    "id": 9,
    "type": "FastforksMultiviewMesh",
    "pos": [
-    600,
-    0
+    1380.0,
+    0.0
    ],
    "size": [
     380,
@@ -363,8 +363,8 @@
    "id": 10,
    "type": "PreviewImage",
    "pos": [
-    1020,
-    0
+    1840.0,
+    0.0
    ],
    "size": [
     300,
@@ -395,8 +395,8 @@
    "id": 11,
    "type": "PreviewAny",
    "pos": [
-    1020,
-    400
+    1840.0,
+    980.0
    ],
    "size": [
     300,
@@ -428,8 +428,8 @@
    "id": 12,
    "type": "PreviewAny",
    "pos": [
-    1020,
-    560
+    1840.0,
+    1120.0
    ],
    "size": [
     300,
@@ -461,8 +461,8 @@
    "id": 13,
    "type": "Preview3DAdvanced",
    "pos": [
-    1360,
-    0
+    1840.0,
+    340.0
    ],
    "size": [
     500,
@@ -618,7 +618,34 @@
    "FILE_3D_GLB,FILE_3D_GLTF,FILE_3D_FBX,FILE_3D_OBJ,FILE_3D_STL,FILE_3D_USDZ,FILE_3D"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    1200.0,
+    1600.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    1350.0,
+    -90.0,
+    1020.0,
+    1440.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

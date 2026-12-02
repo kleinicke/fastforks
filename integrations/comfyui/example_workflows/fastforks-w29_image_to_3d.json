@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -438.0
    ],
    "size": [
-    520,
-    200
+    640,
+    268
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Image to 3D mesh: one photo of a single object (here clip0.png; use a photo of one object) becomes a coloured triangle mesh in well under a second (TripoSR, MIT). Give the node a mask (e.g. Remove background's mask output) or an RGBA image and it cuts the object out and centres it on grey as the model expects. The GLB lands under output/fastforks/object_00001.glb and shows in Preview 3D; set `size` to give its longest side in m or mm (the model's own scale is arbitrary)."
+    "**Needs in ComfyUI's `input` folder:** `clip0.png`\n\nImage to 3D mesh: one photo of a single object (here clip0.png; use a photo of one object) becomes a coloured triangle mesh in well under a second (TripoSR, MIT). Give the node a mask (e.g. Remove background's mask output) or an RGBA image and it cuts the object out and centres it on grey as the model expects. The GLB lands under output/fastforks/object_00001.glb and shows in Preview 3D; set `size` to give its longest side in m or mm (the model's own scale is arbitrary)."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -64,8 +64,8 @@
    "id": 3,
    "type": "FastforksImageTo3D",
    "pos": [
-    600,
-    0
+    540.0,
+    0.0
    ],
    "size": [
     380,
@@ -120,8 +120,8 @@
    "id": 4,
    "type": "PreviewAny",
    "pos": [
-    1020,
-    0
+    1000.0,
+    0.0
    ],
    "size": [
     300,
@@ -153,8 +153,8 @@
    "id": 5,
    "type": "Preview3DAdvanced",
    "pos": [
-    1020,
-    160
+    1000.0,
+    160.0
    ],
    "size": [
     500,
@@ -246,7 +246,34 @@
    "FILE_3D_GLB,FILE_3D_GLTF,FILE_3D_FBX,FILE_3D_OBJ,FILE_3D_STL,FILE_3D_USDZ,FILE_3D"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    360.0,
+    460.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    510.0,
+    -90.0,
+    1020.0,
+    880.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

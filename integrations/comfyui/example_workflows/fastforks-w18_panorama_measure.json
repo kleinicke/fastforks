@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -416.0
    ],
    "size": [
-    520,
-    200
+    640,
+    246
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Panorama: three overlapping photos from one spot (pano0.png .. pano2.png, turn the camera between shots) are matched and blended; the JSON holds the cameras. Measure: the object under a click on example.png (Segment) gets its length, width and height in metres from metric depth (MoGe-2); add point pairs in `between` for distances."
+    "**Needs in ComfyUI's `input` folder:** `example.png`, `pano0.png` .. `pano2.png`\n\nPanorama: three overlapping photos from one spot (pano0.png .. pano2.png, turn the camera between shots) are matched and blended; the JSON holds the cameras. Measure: the object under a click on example.png (Segment) gets its length, width and height in metres from metric depth (MoGe-2); add point pairs in `between` for distances."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -64,8 +64,8 @@
    "id": 3,
    "type": "LoadImage",
    "pos": [
-    0,
-    360
+    0.0,
+    380.0
    ],
    "size": [
     300,
@@ -101,8 +101,8 @@
    "id": 4,
    "type": "LoadImage",
    "pos": [
-    0,
-    720
+    0.0,
+    760.0
    ],
    "size": [
     300,
@@ -138,8 +138,8 @@
    "id": 5,
    "type": "ImageBatch",
    "pos": [
-    330,
-    0
+    380.0,
+    0.0
    ],
    "size": [
     200,
@@ -177,8 +177,8 @@
    "id": 6,
    "type": "ImageBatch",
    "pos": [
-    330,
-    120
+    660.0,
+    120.0
    ],
    "size": [
     200,
@@ -216,8 +216,8 @@
    "id": 7,
    "type": "FastforksStitch",
    "pos": [
-    600,
-    0
+    1100.0,
+    0.0
    ],
    "size": [
     330,
@@ -273,8 +273,8 @@
    "id": 8,
    "type": "PreviewImage",
    "pos": [
-    960,
-    0
+    1510.0,
+    0.0
    ],
    "size": [
     300,
@@ -305,8 +305,8 @@
    "id": 9,
    "type": "PreviewAny",
    "pos": [
-    960,
-    340
+    1510.0,
+    340.0
    ],
    "size": [
     300,
@@ -338,8 +338,8 @@
    "id": 10,
    "type": "LoadImage",
    "pos": [
-    0,
-    1140
+    0.0,
+    1140.0
    ],
    "size": [
     300,
@@ -376,8 +376,8 @@
    "id": 11,
    "type": "FastforksSegment",
    "pos": [
-    380,
-    1140
+    1100.0,
+    1140.0
    ],
    "size": [
     330,
@@ -419,8 +419,8 @@
    "id": 12,
    "type": "FastforksMeasure",
    "pos": [
-    740,
-    1140
+    1510.0,
+    1140.0
    ],
    "size": [
     330,
@@ -474,8 +474,8 @@
    "id": 13,
    "type": "PreviewImage",
    "pos": [
-    1100,
-    1140
+    1920.0,
+    1140.0
    ],
    "size": [
     300,
@@ -506,8 +506,8 @@
    "id": 14,
    "type": "PreviewAny",
    "pos": [
-    1100,
-    1480
+    1920.0,
+    1480.0
    ],
    "size": [
     300,
@@ -634,7 +634,34 @@
    "*"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    920.0,
+    1600.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    1070.0,
+    -90.0,
+    1180.0,
+    1760.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

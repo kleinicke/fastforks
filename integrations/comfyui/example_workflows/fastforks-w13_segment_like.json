@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -394.0
    ],
    "size": [
-    520,
-    200
+    640,
+    224
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Segment like a reference (INSID3): one example image with a mask of a concept (here the object under a click on example.png, from Segment) finds the same concept in other images, no prompt per image. Batch more reference images and masks (one mask each) for a broader concept."
+    "**Needs in ComfyUI's `input` folder:** `example.png`, `clip0.png` .. `clip2.png`\n\nSegment like a reference (INSID3): one example image with a mask of a concept (here the object under a click on example.png, from Segment) finds the same concept in other images, no prompt per image. Batch more reference images and masks (one mask each) for a broader concept."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -65,8 +65,8 @@
    "id": 3,
    "type": "FastforksSegment",
    "pos": [
-    380,
-    0
+    1100.0,
+    0.0
    ],
    "size": [
     330,
@@ -109,8 +109,8 @@
    "id": 4,
    "type": "MaskToImage",
    "pos": [
-    740,
-    0
+    1510.0,
+    0.0
    ],
    "size": [
     200,
@@ -143,8 +143,8 @@
    "id": 5,
    "type": "PreviewImage",
    "pos": [
-    970,
-    0
+    1920.0,
+    0.0
    ],
    "size": [
     300,
@@ -175,8 +175,8 @@
    "id": 6,
    "type": "LoadImage",
    "pos": [
-    0,
-    420
+    0.0,
+    420.0
    ],
    "size": [
     300,
@@ -212,8 +212,8 @@
    "id": 7,
    "type": "LoadImage",
    "pos": [
-    0,
-    780
+    0.0,
+    800.0
    ],
    "size": [
     300,
@@ -249,8 +249,8 @@
    "id": 8,
    "type": "LoadImage",
    "pos": [
-    0,
-    1140
+    0.0,
+    1180.0
    ],
    "size": [
     300,
@@ -286,8 +286,8 @@
    "id": 9,
    "type": "ImageBatch",
    "pos": [
-    380,
-    420
+    380.0,
+    420.0
    ],
    "size": [
     200,
@@ -325,8 +325,8 @@
    "id": 10,
    "type": "ImageBatch",
    "pos": [
-    380,
-    540
+    660.0,
+    540.0
    ],
    "size": [
     200,
@@ -364,8 +364,8 @@
    "id": 11,
    "type": "FastforksSegmentLike",
    "pos": [
-    620,
-    420
+    1510.0,
+    420.0
    ],
    "size": [
     330,
@@ -412,8 +412,8 @@
    "id": 12,
    "type": "MaskToImage",
    "pos": [
-    980,
-    420
+    1920.0,
+    420.0
    ],
    "size": [
     200,
@@ -446,8 +446,8 @@
    "id": 13,
    "type": "PreviewImage",
    "pos": [
-    1210,
-    420
+    2300.0,
+    420.0
    ],
    "size": [
     300,
@@ -573,7 +573,34 @@
    "IMAGE"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    920.0,
+    1640.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    1070.0,
+    -90.0,
+    1560.0,
+    840.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

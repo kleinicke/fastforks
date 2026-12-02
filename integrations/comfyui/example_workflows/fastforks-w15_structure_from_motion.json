@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -372.0
    ],
    "size": [
-    520,
-    200
+    640,
+    202
    ],
    "flags": {},
    "order": 1,
@@ -27,8 +27,8 @@
    "id": 2,
    "type": "FastforksSfM",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     400,
@@ -74,8 +74,8 @@
    "id": 3,
    "type": "PreviewAny",
    "pos": [
-    460,
-    0
+    480.0,
+    0.0
    ],
    "size": [
     300,
@@ -107,8 +107,8 @@
    "id": 4,
    "type": "PreviewAny",
    "pos": [
-    460,
-    200
+    480.0,
+    200.0
    ],
    "size": [
     300,
@@ -155,7 +155,21 @@
    "*"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "fastforks",
+   "bounding": [
+    -30.0,
+    -90.0,
+    840.0,
+    540.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

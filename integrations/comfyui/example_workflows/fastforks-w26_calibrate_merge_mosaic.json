@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -460.0
    ],
    "size": [
-    520,
-    200
+    640,
+    290
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Calibrate: photos of a printed chessboard (board0.png .. board3.png; better 10-20, tilted, also near the image corners); set columns x rows to its inner corners and the square size, save_as writes an OpenCV / ROS / Kalibr file. Merge photos: an exposure bracket (bracket0.png .. bracket2.png, dark to bright) fused into one photo; switch merge for focus stacks, noisy bursts or a clean plate. Mosaic: overlapping photos of a flat scene (flat0.png .. flat2.png: a wall, a whiteboard, a map)."
+    "**Needs in ComfyUI's `input` folder:** `board0.png` .. `board3.png`, `bracket0.png` .. `bracket2.png`, `flat0.png` .. `flat2.png`\n\nCalibrate: photos of a printed chessboard (board0.png .. board3.png; better 10-20, tilted, also near the image corners); set columns x rows to its inner corners and the square size, save_as writes an OpenCV / ROS / Kalibr file. Merge photos: an exposure bracket (bracket0.png .. bracket2.png, dark to bright) fused into one photo; switch merge for focus stacks, noisy bursts or a clean plate. Mosaic: overlapping photos of a flat scene (flat0.png .. flat2.png: a wall, a whiteboard, a map)."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -64,8 +64,8 @@
    "id": 3,
    "type": "LoadImage",
    "pos": [
-    0,
-    220
+    0.0,
+    380.0
    ],
    "size": [
     300,
@@ -101,8 +101,8 @@
    "id": 4,
    "type": "LoadImage",
    "pos": [
-    0,
-    440
+    0.0,
+    760.0
    ],
    "size": [
     300,
@@ -138,8 +138,8 @@
    "id": 5,
    "type": "LoadImage",
    "pos": [
-    0,
-    660
+    0.0,
+    1140.0
    ],
    "size": [
     300,
@@ -175,8 +175,8 @@
    "id": 6,
    "type": "ImageBatch",
    "pos": [
-    330,
-    0
+    380.0,
+    0.0
    ],
    "size": [
     200,
@@ -214,8 +214,8 @@
    "id": 7,
    "type": "ImageBatch",
    "pos": [
-    330,
-    120
+    660.0,
+    120.0
    ],
    "size": [
     200,
@@ -253,8 +253,8 @@
    "id": 8,
    "type": "ImageBatch",
    "pos": [
-    330,
-    240
+    940.0,
+    240.0
    ],
    "size": [
     200,
@@ -292,8 +292,8 @@
    "id": 9,
    "type": "FastforksCalibrateBoard",
    "pos": [
-    600,
-    0
+    1380.0,
+    0.0
    ],
    "size": [
     330,
@@ -348,8 +348,8 @@
    "id": 10,
    "type": "PreviewImage",
    "pos": [
-    960,
-    0
+    1790.0,
+    0.0
    ],
    "size": [
     300,
@@ -380,8 +380,8 @@
    "id": 11,
    "type": "PreviewAny",
    "pos": [
-    1290,
-    0
+    1790.0,
+    340.0
    ],
    "size": [
     300,
@@ -413,8 +413,8 @@
    "id": 12,
    "type": "LoadImage",
    "pos": [
-    0,
-    900
+    0.0,
+    1520.0
    ],
    "size": [
     300,
@@ -450,8 +450,8 @@
    "id": 13,
    "type": "LoadImage",
    "pos": [
-    0,
-    1120
+    0.0,
+    1900.0
    ],
    "size": [
     300,
@@ -487,8 +487,8 @@
    "id": 14,
    "type": "LoadImage",
    "pos": [
-    0,
-    1340
+    0.0,
+    2280.0
    ],
    "size": [
     300,
@@ -524,8 +524,8 @@
    "id": 15,
    "type": "ImageBatch",
    "pos": [
-    330,
-    900
+    380.0,
+    900.0
    ],
    "size": [
     200,
@@ -563,8 +563,8 @@
    "id": 16,
    "type": "ImageBatch",
    "pos": [
-    330,
-    1020
+    660.0,
+    1020.0
    ],
    "size": [
     200,
@@ -602,8 +602,8 @@
    "id": 17,
    "type": "FastforksMergePhotos",
    "pos": [
-    600,
-    900
+    1380.0,
+    900.0
    ],
    "size": [
     330,
@@ -659,8 +659,8 @@
    "id": 18,
    "type": "PreviewImage",
    "pos": [
-    960,
-    900
+    1790.0,
+    900.0
    ],
    "size": [
     300,
@@ -691,8 +691,8 @@
    "id": 19,
    "type": "MaskToImage",
    "pos": [
-    960,
-    1240
+    1790.0,
+    1480.0
    ],
    "size": [
     200,
@@ -725,8 +725,8 @@
    "id": 20,
    "type": "PreviewImage",
    "pos": [
-    1190,
-    1240
+    2170.0,
+    1240.0
    ],
    "size": [
     300,
@@ -757,8 +757,8 @@
    "id": 21,
    "type": "PreviewAny",
    "pos": [
-    1290,
-    900
+    1790.0,
+    1240.0
    ],
    "size": [
     300,
@@ -790,8 +790,8 @@
    "id": 22,
    "type": "LoadImage",
    "pos": [
-    0,
-    1800
+    0.0,
+    2660.0
    ],
    "size": [
     300,
@@ -827,8 +827,8 @@
    "id": 23,
    "type": "LoadImage",
    "pos": [
-    0,
-    2020
+    0.0,
+    3040.0
    ],
    "size": [
     300,
@@ -864,8 +864,8 @@
    "id": 24,
    "type": "LoadImage",
    "pos": [
-    0,
-    2240
+    0.0,
+    3420.0
    ],
    "size": [
     300,
@@ -901,8 +901,8 @@
    "id": 25,
    "type": "ImageBatch",
    "pos": [
-    330,
-    1800
+    380.0,
+    1800.0
    ],
    "size": [
     200,
@@ -940,8 +940,8 @@
    "id": 26,
    "type": "ImageBatch",
    "pos": [
-    330,
-    1920
+    660.0,
+    1920.0
    ],
    "size": [
     200,
@@ -979,8 +979,8 @@
    "id": 27,
    "type": "FastforksMosaic",
    "pos": [
-    600,
-    1800
+    1380.0,
+    1800.0
    ],
    "size": [
     330,
@@ -1036,8 +1036,8 @@
    "id": 28,
    "type": "PreviewImage",
    "pos": [
-    960,
-    1800
+    1790.0,
+    1800.0
    ],
    "size": [
     300,
@@ -1068,8 +1068,8 @@
    "id": 29,
    "type": "MaskToImage",
    "pos": [
-    960,
-    2140
+    1790.0,
+    2380.0
    ],
    "size": [
     200,
@@ -1102,8 +1102,8 @@
    "id": 30,
    "type": "PreviewImage",
    "pos": [
-    1190,
-    2140
+    2170.0,
+    2140.0
    ],
    "size": [
     300,
@@ -1134,8 +1134,8 @@
    "id": 31,
    "type": "PreviewAny",
    "pos": [
-    1290,
-    1800
+    1790.0,
+    2140.0
    ],
    "size": [
     300,
@@ -1382,7 +1382,34 @@
    "*"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    1200.0,
+    3880.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    1350.0,
+    -90.0,
+    1150.0,
+    2560.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

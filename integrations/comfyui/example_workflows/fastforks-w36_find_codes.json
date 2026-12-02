@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -460.0
    ],
    "size": [
-    520,
-    200
+    640,
+    290
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Scan codes finds barcodes and 2D codes (QR, Data Matrix, EAN / UPC, Code 128 ...) on the CPU (tapirscan: pip install tapirscan): the preview outlines them, codes holds text, format and corners, first the first text. Top: one label (codes_single.png). Below: a long page (codes_long.png, 1400 x 3600) is scanned whole, the node has no tiling and reads at full resolution; the two overlapping crops (ImageCrop) show how to scan parts of a huge page or scan with a higher effort only where codes are tiny. formats = 1D / 2D / retail narrows the search and is faster."
+    "**Needs in ComfyUI's `input` folder:** `codes_single.png`, `codes_long.png`\n\nScan codes finds barcodes and 2D codes (QR, Data Matrix, EAN / UPC, Code 128 ...) on the CPU (tapirscan: pip install tapirscan): the preview outlines them, codes holds text, format and corners, first the first text. Top: one label (codes_single.png). Below: a long page (codes_long.png, 1400 x 3600) is scanned whole, the node has no tiling and reads at full resolution; the two overlapping crops (ImageCrop) show how to scan parts of a huge page or scan with a higher effort only where codes are tiny. formats = 1D / 2D / retail narrows the search and is faster."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -64,8 +64,8 @@
    "id": 3,
    "type": "FastforksScanCodes",
    "pos": [
-    380,
-    0
+    540.0,
+    0.0
    ],
    "size": [
     330,
@@ -118,8 +118,8 @@
    "id": 4,
    "type": "PreviewImage",
    "pos": [
-    740,
-    0
+    950.0,
+    0.0
    ],
    "size": [
     300,
@@ -150,8 +150,8 @@
    "id": 5,
    "type": "PreviewAny",
    "pos": [
-    1070,
-    0
+    950.0,
+    340.0
    ],
    "size": [
     300,
@@ -183,8 +183,8 @@
    "id": 6,
    "type": "PreviewAny",
    "pos": [
-    1070,
-    240
+    950.0,
+    580.0
    ],
    "size": [
     300,
@@ -216,8 +216,8 @@
    "id": 7,
    "type": "LoadImage",
    "pos": [
-    0,
-    500
+    0.0,
+    500.0
    ],
    "size": [
     300,
@@ -255,8 +255,8 @@
    "id": 8,
    "type": "FastforksScanCodes",
    "pos": [
-    380,
-    500
+    540.0,
+    500.0
    ],
    "size": [
     330,
@@ -308,8 +308,8 @@
    "id": 9,
    "type": "PreviewImage",
    "pos": [
-    740,
-    500
+    950.0,
+    720.0
    ],
    "size": [
     300,
@@ -340,8 +340,8 @@
    "id": 10,
    "type": "PreviewAny",
    "pos": [
-    1070,
-    500
+    950.0,
+    1060.0
    ],
    "size": [
     300,
@@ -373,8 +373,8 @@
    "id": 11,
    "type": "ImageCrop",
    "pos": [
-    380,
-    1000
+    540.0,
+    1000.0
    ],
    "size": [
     330,
@@ -413,8 +413,8 @@
    "id": 12,
    "type": "FastforksScanCodes",
    "pos": [
-    740,
-    1000
+    950.0,
+    1300.0
    ],
    "size": [
     330,
@@ -466,8 +466,8 @@
    "id": 13,
    "type": "PreviewImage",
    "pos": [
-    1100,
-    1000
+    1360.0,
+    1000.0
    ],
    "size": [
     300,
@@ -498,8 +498,8 @@
    "id": 14,
    "type": "PreviewAny",
    "pos": [
-    1430,
-    1000
+    1360.0,
+    1340.0
    ],
    "size": [
     300,
@@ -531,8 +531,8 @@
    "id": 15,
    "type": "ImageCrop",
    "pos": [
-    380,
-    1420
+    540.0,
+    1420.0
    ],
    "size": [
     330,
@@ -571,8 +571,8 @@
    "id": 16,
    "type": "FastforksScanCodes",
    "pos": [
-    740,
-    1420
+    950.0,
+    1570.0
    ],
    "size": [
     330,
@@ -624,8 +624,8 @@
    "id": 17,
    "type": "PreviewImage",
    "pos": [
-    1100,
-    1420
+    1360.0,
+    1580.0
    ],
    "size": [
     300,
@@ -656,8 +656,8 @@
    "id": 18,
    "type": "PreviewAny",
    "pos": [
-    1430,
-    1420
+    1360.0,
+    1920.0
    ],
    "size": [
     300,
@@ -808,7 +808,34 @@
    "*"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    360.0,
+    960.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    510.0,
+    -90.0,
+    1180.0,
+    2240.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

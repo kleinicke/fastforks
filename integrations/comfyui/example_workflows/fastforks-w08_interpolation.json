@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -482.0
    ],
    "size": [
-    520,
-    200
+    640,
+    312
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Frame interpolation: four frames are batched, each model doubles the frame count (multiplier 2; raise it for slow motion). The preview shows the frames; use Save Image/Video nodes to export."
+    "**Needs in ComfyUI's `input` folder:** `clip0.png` .. `clip3.png`\n\nFrame interpolation: four frames are batched, each model doubles the frame count (multiplier 2; raise it for slow motion). The preview shows the frames; use Save Image/Video nodes to export. The other pack's RIFE is version 4.9 and ours 4.26, so they are different networks, not a speed test: run on the same RIFE version, fastforks is no faster (about 0.9x), its gain here is FILM (about 10x).\n\n**Orange group:** the same task in another pack; install it, or delete the group."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -64,8 +64,8 @@
    "id": 3,
    "type": "LoadImage",
    "pos": [
-    0,
-    360
+    0.0,
+    380.0
    ],
    "size": [
     300,
@@ -101,8 +101,8 @@
    "id": 4,
    "type": "LoadImage",
    "pos": [
-    0,
-    720
+    0.0,
+    760.0
    ],
    "size": [
     300,
@@ -138,8 +138,8 @@
    "id": 5,
    "type": "LoadImage",
    "pos": [
-    0,
-    1080
+    0.0,
+    1140.0
    ],
    "size": [
     300,
@@ -175,8 +175,8 @@
    "id": 6,
    "type": "ImageBatch",
    "pos": [
-    330,
-    0
+    380.0,
+    0.0
    ],
    "size": [
     200,
@@ -214,8 +214,8 @@
    "id": 7,
    "type": "ImageBatch",
    "pos": [
-    330,
-    120
+    660.0,
+    120.0
    ],
    "size": [
     200,
@@ -253,8 +253,8 @@
    "id": 8,
    "type": "ImageBatch",
    "pos": [
-    330,
-    240
+    940.0,
+    240.0
    ],
    "size": [
     200,
@@ -297,8 +297,8 @@
    "id": 9,
    "type": "FastforksInterpolate",
    "pos": [
-    600,
-    0
+    1380.0,
+    0.0
    ],
    "size": [
     330,
@@ -325,7 +325,7 @@
     }
    ],
    "properties": {},
-   "title": "rife-4.26",
+   "title": "interpolate 1 (fastforks)",
    "widgets_values": [
     "rife-4.26",
     "auto",
@@ -338,8 +338,8 @@
    "id": 10,
    "type": "PreviewImage",
    "pos": [
-    960,
-    0
+    1790.0,
+    0.0
    ],
    "size": [
     300,
@@ -370,8 +370,8 @@
    "id": 11,
    "type": "FastforksInterpolate",
    "pos": [
-    600,
-    520
+    1380.0,
+    520.0
    ],
    "size": [
     330,
@@ -398,7 +398,7 @@
     }
    ],
    "properties": {},
-   "title": "film",
+   "title": "interpolate 2 (fastforks)",
    "widgets_values": [
     "film",
     "auto",
@@ -411,8 +411,8 @@
    "id": 12,
    "type": "PreviewImage",
    "pos": [
-    960,
-    520
+    1790.0,
+    520.0
    ],
    "size": [
     300,
@@ -443,8 +443,8 @@
    "id": 13,
    "type": "FastforksInterpolate",
    "pos": [
-    600,
-    1040
+    1380.0,
+    1040.0
    ],
    "size": [
     330,
@@ -471,7 +471,7 @@
     }
    ],
    "properties": {},
-   "title": "ema-vfi-small",
+   "title": "interpolate 3 (fastforks)",
    "widgets_values": [
     "ema-vfi-small",
     "auto",
@@ -484,8 +484,8 @@
    "id": 14,
    "type": "PreviewImage",
    "pos": [
-    960,
-    1040
+    1790.0,
+    1040.0
    ],
    "size": [
     300,
@@ -516,8 +516,8 @@
    "id": 15,
    "type": "FastforksInterpolate",
    "pos": [
-    600,
-    1560
+    1380.0,
+    1560.0
    ],
    "size": [
     330,
@@ -544,7 +544,7 @@
     }
    ],
    "properties": {},
-   "title": "rife-4.25-lite",
+   "title": "interpolate 4 (fastforks)",
    "widgets_values": [
     "rife-4.25-lite",
     "auto",
@@ -557,8 +557,8 @@
    "id": 16,
    "type": "PreviewImage",
    "pos": [
-    960,
-    1560
+    1790.0,
+    1560.0
    ],
    "size": [
     300,
@@ -589,8 +589,8 @@
    "id": 17,
    "type": "RIFE VFI",
    "pos": [
-    1330,
-    0
+    1380.0,
+    2070.0
    ],
    "size": [
     330,
@@ -622,7 +622,7 @@
     }
    ],
    "properties": {},
-   "title": "Frame-Interpolation: RIFE 4.9",
+   "title": "Frame-Interpolation: RIFE 4.9 (another version than ours)",
    "widgets_values": [
     "rife49.pth",
     10,
@@ -639,8 +639,8 @@
    "id": 18,
    "type": "PreviewImage",
    "pos": [
-    1690,
-    0
+    1790.0,
+    2070.0
    ],
    "size": [
     300,
@@ -671,8 +671,8 @@
    "id": 19,
    "type": "FILM VFI",
    "pos": [
-    1330,
-    520
+    1380.0,
+    2590.0
    ],
    "size": [
     330,
@@ -715,8 +715,8 @@
    "id": 20,
    "type": "PreviewImage",
    "pos": [
-    1690,
-    520
+    1790.0,
+    2590.0
    ],
    "size": [
     300,
@@ -890,7 +890,47 @@
    "IMAGE"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    1200.0,
+    1600.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    1350.0,
+    -90.0,
+    770.0,
+    1980.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 3,
+   "title": "Other packs (install them, or delete this group)",
+   "bounding": [
+    1350.0,
+    1980.0,
+    770.0,
+    940.0
+   ],
+   "color": "#b58b2a",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

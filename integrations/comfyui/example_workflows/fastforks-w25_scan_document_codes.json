@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -416.0
    ],
    "size": [
-    520,
-    200
+    640,
+    246
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "A photo of a document page (example.png): Scan document finds the page (BiRefNet lite), rectifies its perspective, turns it upright (PP-LCNet) and reads it (PP-OCRv5). Switch on dewarp for curved pages (UVDoc), clean = binarize for a black-on-white page, codes for the barcodes on it. Scan codes decodes barcodes and QR / Data Matrix codes in any image on the CPU (tapirscan: pip install tapirscan)."
+    "**Needs in ComfyUI's `input` folder:** `example.png`\n\nA photo of a document page (example.png): Scan document finds the page (BiRefNet lite), rectifies its perspective, turns it upright (PP-LCNet) and reads it (PP-OCRv5). Switch on dewarp for curved pages (UVDoc), clean = binarize for a black-on-white page, codes for the barcodes on it. Scan codes decodes barcodes and QR / Data Matrix codes in any image on the CPU (tapirscan: pip install tapirscan)."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -65,8 +65,8 @@
    "id": 3,
    "type": "FastforksScanDocument",
    "pos": [
-    380,
-    0
+    540.0,
+    0.0
    ],
    "size": [
     330,
@@ -124,8 +124,8 @@
    "id": 4,
    "type": "PreviewImage",
    "pos": [
-    740,
-    0
+    950.0,
+    0.0
    ],
    "size": [
     300,
@@ -156,8 +156,8 @@
    "id": 5,
    "type": "PreviewAny",
    "pos": [
-    1070,
-    0
+    950.0,
+    340.0
    ],
    "size": [
     300,
@@ -189,8 +189,8 @@
    "id": 6,
    "type": "PreviewAny",
    "pos": [
-    1070,
-    240
+    950.0,
+    580.0
    ],
    "size": [
     300,
@@ -222,8 +222,8 @@
    "id": 7,
    "type": "FastforksScanCodes",
    "pos": [
-    380,
-    440
+    540.0,
+    440.0
    ],
    "size": [
     330,
@@ -274,8 +274,8 @@
    "id": 8,
    "type": "PreviewImage",
    "pos": [
-    740,
-    440
+    950.0,
+    820.0
    ],
    "size": [
     300,
@@ -306,8 +306,8 @@
    "id": 9,
    "type": "PreviewAny",
    "pos": [
-    1070,
-    480
+    950.0,
+    1160.0
    ],
    "size": [
     300,
@@ -394,7 +394,34 @@
    "*"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    360.0,
+    460.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    510.0,
+    -90.0,
+    770.0,
+    1440.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

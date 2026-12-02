@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -372.0
    ],
    "size": [
-    520,
-    200
+    640,
+    202
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "What is in this photo, four ways: the WD tagger's tags, the top ImageNet classes, a zero-shot choice between your own labels (edit `text`: comma-separated labels) and the text found in the image. Each result is plain text, so it can feed any prompt node."
+    "**Needs in ComfyUI's `input` folder:** `example.png`\n\nWhat is in this photo, four ways: the WD tagger's tags, the top ImageNet classes, a zero-shot choice between your own labels (edit `text`: comma-separated labels) and the text found in the image. Each result is plain text, so it can feed any prompt node."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -67,8 +67,8 @@
    "id": 3,
    "type": "FastforksTag",
    "pos": [
-    380,
-    0
+    540.0,
+    0.0
    ],
    "size": [
     330,
@@ -108,8 +108,8 @@
    "id": 4,
    "type": "FastforksClassify",
    "pos": [
-    380,
-    300
+    540.0,
+    300.0
    ],
    "size": [
     330,
@@ -148,8 +148,8 @@
    "id": 5,
    "type": "FastforksTextQuery",
    "pos": [
-    380,
-    560
+    540.0,
+    560.0
    ],
    "size": [
     330,
@@ -196,8 +196,8 @@
    "id": 6,
    "type": "FastforksOCR",
    "pos": [
-    380,
-    940
+    540.0,
+    940.0
    ],
    "size": [
     330,
@@ -247,8 +247,8 @@
    "id": 7,
    "type": "PreviewAny",
    "pos": [
-    740,
-    0
+    950.0,
+    0.0
    ],
    "size": [
     420,
@@ -280,8 +280,8 @@
    "id": 8,
    "type": "PreviewAny",
    "pos": [
-    740,
-    300
+    950.0,
+    300.0
    ],
    "size": [
     420,
@@ -313,8 +313,8 @@
    "id": 9,
    "type": "PreviewAny",
    "pos": [
-    740,
-    560
+    950.0,
+    560.0
    ],
    "size": [
     420,
@@ -346,8 +346,8 @@
    "id": 10,
    "type": "PreviewAny",
    "pos": [
-    740,
-    940
+    950.0,
+    940.0
    ],
    "size": [
     420,
@@ -442,7 +442,34 @@
    "*"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    360.0,
+    460.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    510.0,
+    -90.0,
+    890.0,
+    1260.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

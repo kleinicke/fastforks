@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -394.0
    ],
    "size": [
-    520,
-    200
+    640,
+    224
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Inpainting with LaMa. Top: the object under a click (Segment, SAM 2.1) is removed; the mask is grown a little so no outline is left. Bottom: a 200 x 200 square near the centre of a 768 px image is filled. To paint your own mask, open the image in the mask editor (right-click > Open in MaskEditor) and connect the MASK output of Load Image to `mask` instead."
+    "**Needs in ComfyUI's `input` folder:** `example.png`\n\nInpainting with LaMa. Top: the object under a click (Segment, SAM 2.1) is removed; the mask is grown a little so no outline is left. Bottom: a 200 x 200 square near the centre of a 768 px image is filled. To paint your own mask, open the image in the mask editor (right-click > Open in MaskEditor) and connect the MASK output of Load Image to `mask` instead."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -67,8 +67,8 @@
    "id": 3,
    "type": "FastforksSegment",
    "pos": [
-    380,
-    0
+    540.0,
+    0.0
    ],
    "size": [
     330,
@@ -110,8 +110,8 @@
    "id": 4,
    "type": "GrowMask",
    "pos": [
-    740,
-    0
+    950.0,
+    0.0
    ],
    "size": [
     240,
@@ -148,8 +148,8 @@
    "id": 5,
    "type": "FastforksInpaint",
    "pos": [
-    1010,
-    0
+    1270.0,
+    0.0
    ],
    "size": [
     330,
@@ -192,8 +192,8 @@
    "id": 6,
    "type": "MaskToImage",
    "pos": [
-    1010,
-    300
+    1270.0,
+    300.0
    ],
    "size": [
     200,
@@ -226,8 +226,8 @@
    "id": 7,
    "type": "PreviewImage",
    "pos": [
-    1240,
-    300
+    1680.0,
+    340.0
    ],
    "size": [
     300,
@@ -258,8 +258,8 @@
    "id": 8,
    "type": "PreviewImage",
    "pos": [
-    1370,
-    0
+    1680.0,
+    0.0
    ],
    "size": [
     300,
@@ -290,8 +290,8 @@
    "id": 9,
    "type": "ImageToMask",
    "pos": [
-    380,
-    560
+    540.0,
+    560.0
    ],
    "size": [
     240,
@@ -327,8 +327,8 @@
    "id": 10,
    "type": "MaskComposite",
    "pos": [
-    380,
-    640
+    950.0,
+    640.0
    ],
    "size": [
     240,
@@ -370,8 +370,8 @@
    "id": 11,
    "type": "SolidMask",
    "pos": [
-    380,
-    780
+    540.0,
+    780.0
    ],
    "size": [
     240,
@@ -402,8 +402,8 @@
    "id": 12,
    "type": "MaskComposite",
    "pos": [
-    740,
-    640
+    1270.0,
+    640.0
    ],
    "size": [
     240,
@@ -445,8 +445,8 @@
    "id": 13,
    "type": "FastforksInpaint",
    "pos": [
-    1010,
-    640
+    1680.0,
+    680.0
    ],
    "size": [
     330,
@@ -489,8 +489,8 @@
    "id": 14,
    "type": "PreviewImage",
    "pos": [
-    1370,
-    640
+    2090.0,
+    640.0
    ],
    "size": [
     300,
@@ -640,7 +640,34 @@
    "IMAGE"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    360.0,
+    460.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    510.0,
+    -90.0,
+    1910.0,
+    1060.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

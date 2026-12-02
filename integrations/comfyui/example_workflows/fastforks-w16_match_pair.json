@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -372.0
    ],
    "size": [
-    520,
-    200
+    640,
+    202
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Dense / sparse matching of two views (RoMa v2, LoMa, LoFTR, ALIKED + LightGlue): the lines join the matched points (green = geometrically consistent, red = outliers), the JSON holds the points. Try two frames of one clip. The homography and the relative pose come from the same matches."
+    "**Needs in ComfyUI's `input` folder:** `clip0.png`, `clip3.png`\n\nDense / sparse matching of two views (RoMa v2, LoMa, LoFTR, ALIKED + LightGlue): the lines join the matched points (green = geometrically consistent, red = outliers), the JSON holds the points. Try two frames of one clip. The homography and the relative pose come from the same matches."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -65,8 +65,8 @@
    "id": 3,
    "type": "LoadImage",
    "pos": [
-    0,
-    360
+    0.0,
+    380.0
    ],
    "size": [
     300,
@@ -103,8 +103,8 @@
    "id": 4,
    "type": "FastforksMatch",
    "pos": [
-    380,
-    0
+    540.0,
+    0.0
    ],
    "size": [
     330,
@@ -158,7 +158,7 @@
     }
    ],
    "properties": {},
-   "title": "romav2",
+   "title": "match 1 (fastforks)",
    "widgets_values": [
     "romav2",
     "auto",
@@ -173,8 +173,8 @@
    "id": 5,
    "type": "PreviewImage",
    "pos": [
-    740,
-    0
+    950.0,
+    0.0
    ],
    "size": [
     300,
@@ -205,8 +205,8 @@
    "id": 6,
    "type": "PreviewAny",
    "pos": [
-    1070,
-    0
+    950.0,
+    340.0
    ],
    "size": [
     300,
@@ -238,8 +238,8 @@
    "id": 7,
    "type": "PreviewAny",
    "pos": [
-    1070,
-    150
+    950.0,
+    500.0
    ],
    "size": [
     300,
@@ -271,8 +271,8 @@
    "id": 8,
    "type": "FastforksMatch",
    "pos": [
-    380,
-    420
+    540.0,
+    420.0
    ],
    "size": [
     330,
@@ -326,7 +326,7 @@
     }
    ],
    "properties": {},
-   "title": "loftr-outdoor",
+   "title": "match 2 (fastforks)",
    "widgets_values": [
     "loftr-outdoor",
     "auto",
@@ -341,8 +341,8 @@
    "id": 9,
    "type": "PreviewImage",
    "pos": [
-    740,
-    420
+    950.0,
+    740.0
    ],
    "size": [
     300,
@@ -373,8 +373,8 @@
    "id": 10,
    "type": "PreviewAny",
    "pos": [
-    1070,
-    420
+    950.0,
+    1080.0
    ],
    "size": [
     300,
@@ -406,8 +406,8 @@
    "id": 11,
    "type": "PreviewAny",
    "pos": [
-    1070,
-    570
+    950.0,
+    1240.0
    ],
    "size": [
     300,
@@ -518,7 +518,34 @@
    "*"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    360.0,
+    840.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    510.0,
+    -90.0,
+    770.0,
+    1560.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

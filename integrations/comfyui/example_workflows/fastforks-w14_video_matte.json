@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -394.0
    ],
    "size": [
-    520,
-    200
+    640,
+    224
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Video matting (MatAnyone, non-commercial weights): a mask of the first frame (here the object under a click, from Segment; move the click to pick another object) is followed through the clip, giving an alpha per frame. Only the first mask of a batch is used. Frames are read one at a time, so long clips fit."
+    "**Needs in ComfyUI's `input` folder:** `clip0.png` .. `clip3.png`\n\nVideo matting (MatAnyone, non-commercial weights): a mask of the first frame (here the object under a click, from Segment; move the click to pick another object) is followed through the clip, giving an alpha per frame. Only the first mask of a batch is used. Frames are read one at a time, so long clips fit."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -65,8 +65,8 @@
    "id": 3,
    "type": "LoadImage",
    "pos": [
-    0,
-    360
+    0.0,
+    380.0
    ],
    "size": [
     300,
@@ -102,8 +102,8 @@
    "id": 4,
    "type": "LoadImage",
    "pos": [
-    0,
-    720
+    0.0,
+    760.0
    ],
    "size": [
     300,
@@ -139,8 +139,8 @@
    "id": 5,
    "type": "LoadImage",
    "pos": [
-    0,
-    1080
+    0.0,
+    1140.0
    ],
    "size": [
     300,
@@ -176,8 +176,8 @@
    "id": 6,
    "type": "ImageBatch",
    "pos": [
-    330,
-    0
+    380.0,
+    0.0
    ],
    "size": [
     200,
@@ -215,8 +215,8 @@
    "id": 7,
    "type": "ImageBatch",
    "pos": [
-    330,
-    120
+    660.0,
+    120.0
    ],
    "size": [
     200,
@@ -254,8 +254,8 @@
    "id": 8,
    "type": "ImageBatch",
    "pos": [
-    330,
-    240
+    940.0,
+    240.0
    ],
    "size": [
     200,
@@ -293,8 +293,8 @@
    "id": 9,
    "type": "FastforksSegment",
    "pos": [
-    600,
-    0
+    1380.0,
+    0.0
    ],
    "size": [
     330,
@@ -336,8 +336,8 @@
    "id": 10,
    "type": "FastforksVideoMatte",
    "pos": [
-    960,
-    0
+    1790.0,
+    0.0
    ],
    "size": [
     330,
@@ -385,8 +385,8 @@
    "id": 11,
    "type": "MaskToImage",
    "pos": [
-    1320,
-    0
+    2200.0,
+    0.0
    ],
    "size": [
     200,
@@ -419,8 +419,8 @@
    "id": 12,
    "type": "PreviewImage",
    "pos": [
-    1550,
-    0
+    2480.0,
+    0.0
    ],
    "size": [
     300,
@@ -538,7 +538,34 @@
    "IMAGE"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    1200.0,
+    1600.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    1350.0,
+    -90.0,
+    1460.0,
+    420.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

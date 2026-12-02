@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -460.0
    ],
    "size": [
-    520,
-    200
+    640,
+    290
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Pose estimation (skeleton overlay). Top-down models (rtmpose/vitpose/dwpose) need person boxes, the one-stage rtmo-m finds people itself (the detector node on the left feeds the others). Switch `model` to rtmw-x/dwpose-l for whole body."
+    "**Needs in ComfyUI's `input` folder:** `scene.png`\n\nPose estimation (skeleton overlay). Top-down models (rtmpose/vitpose/dwpose) need person boxes, the one-stage rtmo-m finds people itself (the detector node on the left feeds the others). dwpose-l is the same network as the DWPose of comfyui_controlnet_aux (dw-ll), so those two compare like for like; switch `model` to rtmw-x for whole body.\n\n**Orange group:** the same task in another pack; install it, or delete the group."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -70,8 +70,8 @@
    "id": 3,
    "type": "FastforksDetect",
    "pos": [
-    0,
-    400
+    540.0,
+    400.0
    ],
    "size": [
     330,
@@ -120,8 +120,8 @@
    "id": 4,
    "type": "FastforksPose",
    "pos": [
-    380,
-    0
+    540.0,
+    0.0
    ],
    "size": [
     330,
@@ -159,7 +159,7 @@
     }
    ],
    "properties": {},
-   "title": "rtmo-m",
+   "title": "pose 1 (fastforks)",
    "widgets_values": [
     "rtmo-m",
     "auto",
@@ -173,8 +173,8 @@
    "id": 5,
    "type": "PreviewImage",
    "pos": [
-    740,
-    0
+    950.0,
+    0.0
    ],
    "size": [
     300,
@@ -205,8 +205,8 @@
    "id": 6,
    "type": "FastforksPose",
    "pos": [
-    380,
-    420
+    950.0,
+    420.0
    ],
    "size": [
     330,
@@ -244,7 +244,7 @@
     }
    ],
    "properties": {},
-   "title": "rtmpose-m",
+   "title": "pose 2 (fastforks)",
    "widgets_values": [
     "rtmpose-m",
     "auto",
@@ -258,8 +258,8 @@
    "id": 7,
    "type": "PreviewImage",
    "pos": [
-    740,
-    420
+    1360.0,
+    420.0
    ],
    "size": [
     300,
@@ -290,8 +290,8 @@
    "id": 8,
    "type": "FastforksPose",
    "pos": [
-    380,
-    840
+    950.0,
+    840.0
    ],
    "size": [
     330,
@@ -329,7 +329,7 @@
     }
    ],
    "properties": {},
-   "title": "vitpose-plus-small",
+   "title": "pose 3 (fastforks)",
    "widgets_values": [
     "vitpose-plus-small",
     "auto",
@@ -343,8 +343,8 @@
    "id": 9,
    "type": "PreviewImage",
    "pos": [
-    740,
-    840
+    1360.0,
+    840.0
    ],
    "size": [
     300,
@@ -375,8 +375,8 @@
    "id": 10,
    "type": "FastforksPose",
    "pos": [
-    380,
-    1260
+    950.0,
+    1260.0
    ],
    "size": [
     330,
@@ -414,9 +414,9 @@
     }
    ],
    "properties": {},
-   "title": "dwpose-m",
+   "title": "pose 4 (fastforks)",
    "widgets_values": [
-    "dwpose-m",
+    "dwpose-l",
     "auto",
     "auto",
     0.3,
@@ -428,8 +428,8 @@
    "id": 11,
    "type": "PreviewImage",
    "pos": [
-    740,
-    1260
+    1360.0,
+    1260.0
    ],
    "size": [
     300,
@@ -460,8 +460,8 @@
    "id": 12,
    "type": "DWPreprocessor",
    "pos": [
-    1160,
-    0
+    540.0,
+    1770.0
    ],
    "size": [
     330,
@@ -509,8 +509,8 @@
    "id": 13,
    "type": "PreviewImage",
    "pos": [
-    1520,
-    0
+    950.0,
+    1770.0
    ],
    "size": [
     300,
@@ -541,8 +541,8 @@
    "id": 14,
    "type": "OpenposePreprocessor",
    "pos": [
-    1160,
-    420
+    540.0,
+    2190.0
    ],
    "size": [
     330,
@@ -588,8 +588,8 @@
    "id": 15,
    "type": "PreviewImage",
    "pos": [
-    1520,
-    420
+    950.0,
+    2190.0
    ],
    "size": [
     300,
@@ -747,7 +747,47 @@
    "IMAGE"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    360.0,
+    460.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    510.0,
+    -90.0,
+    1180.0,
+    1680.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 3,
+   "title": "Other packs (install them, or delete this group)",
+   "bounding": [
+    510.0,
+    1680.0,
+    770.0,
+    840.0
+   ],
+   "color": "#b58b2a",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

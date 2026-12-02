@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -416.0
    ],
    "size": [
-    520,
-    200
+    640,
+    246
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Depth: four fastforks models on one image, plus two from the comfyui_controlnet_aux pack (right column). Change `model` in any node (32 depth models) or right-click > Bypass a branch. Mute branches you do not want to run."
+    "**Needs in ComfyUI's `input` folder:** `example.png`\n\nDepth: four fastforks models on one image, plus two from the comfyui_controlnet_aux pack (right column). Change `model` in any node (32 depth models) or right-click > Bypass a branch. Mute branches you do not want to run.\n\n**Orange group:** the same task in another pack; install it, or delete the group."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -69,8 +69,8 @@
    "id": 3,
    "type": "FastforksDepth",
    "pos": [
-    380,
-    0
+    540.0,
+    0.0
    ],
    "size": [
     330,
@@ -97,7 +97,7 @@
     }
    ],
    "properties": {},
-   "title": "depth-anything-v2-s (auto)",
+   "title": "depth 1 (fastforks)",
    "widgets_values": [
     "depth-anything-v2-s",
     "auto",
@@ -109,8 +109,8 @@
    "id": 4,
    "type": "PreviewImage",
    "pos": [
-    740,
-    0
+    950.0,
+    0.0
    ],
    "size": [
     300,
@@ -141,8 +141,8 @@
    "id": 5,
    "type": "FastforksDepth",
    "pos": [
-    380,
-    420
+    540.0,
+    420.0
    ],
    "size": [
     330,
@@ -169,7 +169,7 @@
     }
    ],
    "properties": {},
-   "title": "distill-any-depth-s (auto)",
+   "title": "depth 2 (fastforks)",
    "widgets_values": [
     "distill-any-depth-s",
     "auto",
@@ -181,8 +181,8 @@
    "id": 6,
    "type": "PreviewImage",
    "pos": [
-    740,
-    420
+    950.0,
+    420.0
    ],
    "size": [
     300,
@@ -213,8 +213,8 @@
    "id": 7,
    "type": "FastforksDepth",
    "pos": [
-    380,
-    840
+    540.0,
+    840.0
    ],
    "size": [
     330,
@@ -241,7 +241,7 @@
     }
    ],
    "properties": {},
-   "title": "da3mono-large (auto)",
+   "title": "depth 3 (fastforks)",
    "widgets_values": [
     "da3mono-large",
     "auto",
@@ -253,8 +253,8 @@
    "id": 8,
    "type": "PreviewImage",
    "pos": [
-    740,
-    840
+    950.0,
+    840.0
    ],
    "size": [
     300,
@@ -285,8 +285,8 @@
    "id": 9,
    "type": "FastforksDepth",
    "pos": [
-    380,
-    1260
+    540.0,
+    1260.0
    ],
    "size": [
     330,
@@ -313,7 +313,7 @@
     }
    ],
    "properties": {},
-   "title": "zoedepth-nk (auto)",
+   "title": "depth 4 (fastforks)",
    "widgets_values": [
     "zoedepth-nk",
     "auto",
@@ -325,8 +325,8 @@
    "id": 10,
    "type": "PreviewImage",
    "pos": [
-    740,
-    1260
+    950.0,
+    1260.0
    ],
    "size": [
     300,
@@ -357,8 +357,8 @@
    "id": 11,
    "type": "DepthAnythingV2Preprocessor",
    "pos": [
-    1160,
-    0
+    540.0,
+    1770.0
    ],
    "size": [
     330,
@@ -395,8 +395,8 @@
    "id": 12,
    "type": "PreviewImage",
    "pos": [
-    1520,
-    0
+    950.0,
+    1770.0
    ],
    "size": [
     300,
@@ -427,8 +427,8 @@
    "id": 13,
    "type": "MiDaS-DepthMapPreprocessor",
    "pos": [
-    1160,
-    420
+    540.0,
+    2190.0
    ],
    "size": [
     330,
@@ -466,8 +466,8 @@
    "id": 14,
    "type": "PreviewImage",
    "pos": [
-    1520,
-    420
+    950.0,
+    2190.0
    ],
    "size": [
     300,
@@ -593,7 +593,47 @@
    "IMAGE"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    360.0,
+    460.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    510.0,
+    -90.0,
+    770.0,
+    1680.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 3,
+   "title": "Other packs (install them, or delete this group)",
+   "bounding": [
+    510.0,
+    1680.0,
+    770.0,
+    840.0
+   ],
+   "color": "#b58b2a",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -17,6 +18,11 @@ from typing import TYPE_CHECKING, Any, cast
 if TYPE_CHECKING:
     from types import FunctionType
 
+NOTES = {"Note", "MarkdownNote"}
+GAP_X, GAP_Y, PAD, TITLE = 80, 40, 30, 60  # between columns / rows, group padding, group title bar
+NOTE_W, NOTE_CHARS = 640, 75  # note width in px, characters per line it holds (with a margin)
+GROUP_TITLES = {"in": "Inputs", "ff": "fastforks", "tp": "Other packs (install them, or delete this group)"}
+GROUP_COLORS = {"in": "#88A", "ff": "#3f789e", "tp": "#b58b2a"}
 PRIMS = {"STRING", "INT", "FLOAT", "BOOLEAN", "COLORCODE", "COMBO", "LOAD_3D"}  # LOAD_3D: the 3D viewer widget
 OI: dict[str, Any] = {}  # ComfyUI's /object_info, read in `main`
 Node = dict[str, Any]
@@ -31,12 +37,27 @@ class WF:
         self.nodes: list[Node] = []
         self.links: list[list[Any]] = []
         self.nid = self.lid = 0
+        self.third_party: set[int] = set()  # ids of nodes that belong to another pack's branch
 
-    def add(
-        self, typ: str, x: int, y: int, *, title: str | None = None, size: tuple[int, int] = (300, 200), **vals: object
+    def add(  # noqa: C901, PLR0913 - the widget bookkeeping of one node
+        self,
+        typ: str,
+        x: int,
+        y: int,
+        *,
+        title: str | None = None,
+        size: tuple[int, int] = (300, 200),
+        third_party: bool = False,
+        **vals: object,
     ) -> Node:
-        """Add a node. vals: widget overrides by name, link inputs (also into a widget) as (node, slot)."""
+        """Add a node. vals: widget overrides by name, link inputs (also into a widget) as (node, slot).
+
+        x, y only say where the node roughly sits: `arrange` lays the graph out again on save.
+        third_party: the node belongs to another pack's branch (its own group).
+        """
         self.nid += 1
+        if third_party:
+            self.third_party.add(self.nid)
         spec = OI.get(typ)
         node = {
             "id": self.nid,
@@ -88,14 +109,107 @@ class WF:
         s_node["outputs"][s_slot]["links"].append(self.lid)
         self.links.append([self.lid, s_node["id"], s_slot, node["id"], slot, node["inputs"][slot]["type"]])
 
+    def stages(self) -> dict[int, str]:
+        """The stage of every graph node.
+
+        `in`: loaders and batching; `ff`: fastforks and ComfyUI's own nodes; `tp`: another pack's branch.
+        """
+        prod: dict[int, set[int]] = {n["id"]: set() for n in self.nodes}
+        for _, src, _, dst, _, _ in self.links:
+            prod[dst].add(src)
+        stage: dict[int, str] = {}
+        for n in self.nodes:
+            i = n["id"]
+            if n["type"] in NOTES:
+                continue
+            if i in self.third_party or (prod[i] and all(stage.get(q) == "tp" for q in prod[i])):
+                stage[i] = "tp"
+            elif n["type"] in {"LoadImage", "ImageBatch"} and all(stage.get(q) == "in" for q in prod[i]):
+                stage[i] = "in"
+            else:
+                stage[i] = "ff"
+        return stage
+
+    def arrange(self) -> list[dict[str, Any]]:  # noqa: C901, PLR0912 - one pass: stages, columns, groups, notes
+        """Lay the graph out in three stages and return their groups.
+
+        Inputs left, fastforks right of them, other packs below: columns by depth, no overlaps, the notes above.
+        """
+        stage = self.stages()
+        byid = {n["id"]: n for n in self.nodes}
+        prod: dict[int, set[int]] = {i: set() for i in stage}
+        for _, src, _, dst, _, _ in self.links:
+            if src in stage and dst in stage:
+                prod[dst].add(src)
+        rank: dict[int, int] = {}
+        for i in stage:  # producers have lower ids
+            rank[i] = 1 + max((rank[q] for q in prod[i] if stage[q] == stage[i]), default=-1)
+        boxes: dict[str, tuple[float, float, float, float]] = {}
+        x0 = 0.0
+        y_next = 0.0
+        for st in ("in", "ff", "tp"):
+            ids = [i for i in stage if stage[i] == st]
+            if not ids:
+                continue
+            top = min(byid[i]["pos"][1] for i in ids)
+            x = x0
+            bottom = y_next
+            for r in sorted({rank[i] for i in ids}):
+                col = sorted((i for i in ids if rank[i] == r), key=lambda i: (byid[i]["pos"][1], i))
+                y = y_next
+                for i in col:
+                    node = byid[i]
+                    y = max(y, y_next + node["pos"][1] - top)
+                    node["pos"] = [x, y]
+                    y += node["size"][1] + GAP_Y
+                bottom = max(bottom, y - GAP_Y)
+                x += max(byid[i]["size"][0] for i in col) + GAP_X
+            boxes[st] = (x0, y_next, x - GAP_X - x0, bottom - y_next)
+            if st == "in":
+                x0 = x + 2 * GAP_X  # fastforks and the other packs start right of the inputs
+            else:
+                y_next = bottom + PAD + TITLE + 3 * GAP_Y  # the other packs below the fastforks block
+        groups = [
+            {
+                "id": k,
+                "title": GROUP_TITLES[st],
+                "bounding": [bx - PAD, by - PAD - TITLE, bw + 2 * PAD, bh + 2 * PAD + TITLE],
+                "color": GROUP_COLORS[st],
+                "font_size": 24,
+                "flags": {},
+            }
+            for k, (st, (bx, by, bw, bh)) in enumerate(boxes.items(), 1)
+        ]
+        notes = [n for n in self.nodes if n["type"] in NOTES]
+        if notes:
+            files = _input_files([n["widgets_values"][0] for n in self.nodes if n["type"] == "LoadImage"])
+            head = f"**Needs in ComfyUI's `input` folder:** {files}\n\n" if files else ""
+            tail = (
+                "\n\n**Orange group:** the same task in another pack; install it, or delete the group."
+                if "tp" in boxes
+                else ""
+            )
+            notes[0]["widgets_values"][0] = head + notes[0]["widgets_values"][0] + tail
+        for k, n in enumerate(notes):  # side by side above the groups
+            text = n["widgets_values"][0]
+            lines = sum(-(-max(len(par), 1) // NOTE_CHARS) for par in text.split("\n"))
+            n["size"] = [NOTE_W, 70 + 22 * lines]
+            n["pos"] = [k * (NOTE_W + GAP_X), 0]
+        if notes:
+            top = min((g["bounding"][1] for g in groups), default=0)
+            for n in notes:
+                n["pos"][1] = top - max(m["size"][1] for m in notes) - 2 * GAP_Y
+        return groups
+
     def save(self, path: Path) -> None:
         """Write the workflow JSON."""
+        groups = self.arrange()
         data = {
             "last_node_id": self.nid,
             "last_link_id": self.lid,
             "nodes": self.nodes,
             "links": self.links,
-            "groups": [],
+            "groups": groups,
             "config": {},
             "extra": {},
             "version": 0.4,
@@ -103,9 +217,67 @@ class WF:
         Path(path).write_text(json.dumps(data, indent=1), encoding="utf-8", newline="\n")  # LF on Windows too
 
 
+def _input_files(names: list[str]) -> str:
+    """The input files as Markdown; a run of three or more numbered names is `clip0.png` .. `clip3.png`."""
+    out: list[str] = []
+    runs: dict[tuple[str, str], list[int]] = {}
+    for name in dict.fromkeys(names):
+        m = re.fullmatch(r"(.*?)(\d+)(\.\w+)", name)
+        if m:
+            runs.setdefault((m.group(1), m.group(3)), []).append(int(m.group(2)))
+        else:
+            out.append(f"`{name}`")
+    for (pre, suf), nums in runs.items():
+        if len(nums) >= 3 and nums == list(range(nums[0], nums[0] + len(nums))):  # noqa: PLR2004
+            out.append(f"`{pre}{nums[0]}{suf}` .. `{pre}{nums[-1]}{suf}`")
+        else:
+            out += [f"`{pre}{n}{suf}`" for n in nums]
+    return ", ".join(out)
+
+
+def _hit(a: list[float], b: list[float]) -> bool:
+    """Whether the boxes [x, y, w, h] a and b overlap."""
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
+
+def _inside(inner: list[float], outer: list[float]) -> bool:
+    """Whether box `inner` lies fully in box `outer`."""
+    return (
+        outer[0] <= inner[0]
+        and outer[1] <= inner[1]
+        and inner[0] + inner[2] <= outer[0] + outer[2]
+        and inner[1] + inner[3] <= outer[1] + outer[3]
+    )
+
+
+def overlaps(data: dict[str, Any]) -> list[str]:
+    """What is wrong with a workflow JSON's layout; an empty list = fine.
+
+    Overlapping nodes or groups, and nodes that are not in exactly one group (the notes are in none).
+    """
+    nodes = data["nodes"]
+    box = {n["id"]: [*n["pos"], *n["size"]] for n in nodes}
+    ids = list(box)
+    bad = [f"nodes {a} and {b} overlap" for k, a in enumerate(ids) for b in ids[k + 1 :] if _hit(box[a], box[b])]
+    groups = data["groups"]
+    bad += [
+        f"groups {a['title']!r} and {b['title']!r} overlap"
+        for k, a in enumerate(groups)
+        for b in groups[k + 1 :]
+        if _hit(a["bounding"], b["bounding"])
+    ]
+    for n in nodes:
+        if n["type"] not in NOTES:
+            inside = [g for g in groups if _inside(box[n["id"]], g["bounding"])]
+            if len(inside) != 1:
+                bad.append(f"node {n['id']} ({n['type']}) is in {len(inside)} groups")
+    return bad
+
+
 def note(g: WF, text: str, x: int = 0, y: int = -260) -> None:
-    """A note node above the graph."""
-    g.add("Note", x, y, size=(520, 200), _widgets=[text])
+    """A note above the graph (a MarkdownNote: ComfyUI renders its text as Markdown; its size is set on save)."""
+    del x, y  # the layout places the notes
+    g.add("MarkdownNote", 0, 0, _widgets=[text])
 
 
 def load(g: WF, img: str, x: int, y: int) -> Node:
@@ -143,14 +315,25 @@ def shootout(  # noqa: PLR0913 - layout knobs of the one helper all shoot-outs s
     **common: object,
 ) -> None:
     """One loader feeding N Fastforks nodes (different model/backend), each with a preview."""
+    same_model = len({br["model"] for br in branches}) == 1  # a backend comparison: the backend names the branch
+
+    def title(br: dict[str, Any], k: int) -> str:
+        return f"{role(node_type)}, backend {br.get('backend', 'auto')}" if same_model else role(node_type, k)
+
     for k, br in enumerate(branches):
         y = k * step
         vals = {**common, **br, img_input: (img, img_slot)}
-        n = g.add(node_type, 380, y, size=(330, 230), title=f"{br['model']} ({br.get('backend', 'auto')})", **vals)
+        n = g.add(node_type, 380, y, size=(330, 230), title=title(br, k), **vals)
         preview(g, n, 740, y, slot=out_slot, mask=mask_out)
 
 
 WORKFLOWS: dict[str, FunctionType] = {}
+
+
+def role(node_type: str, k: int | None = None) -> str:
+    """A title that names the node's job, not its model (the dropdown changes the model): 'depth 2 (fastforks)'."""
+    words = re.sub(r"(?<!^)(?=[A-Z])", " ", node_type.removeprefix("Fastforks")).lower()
+    return f"{words}{'' if k is None else f' {k + 1}'} (fastforks)"
 
 
 def other(  # noqa: PLR0913, PLR0917 - position, title, input wiring and widget values of one foreign node
@@ -168,7 +351,7 @@ def other(  # noqa: PLR0913, PLR0917 - position, title, input wiring and widget 
     **vals: object,
 ) -> Node:
     """A node of another ComfyUI pack (installed separately) as one more competing branch, with its preview."""
-    n = g.add(typ, x, y, size=(330, 260), title=title, **{link: src}, **vals)
+    n = g.add(typ, x, y, size=(330, 260), title=title, third_party=True, **{link: src}, **vals)
     for name, s in (extra or {}).items():
         g.link(s, n, name)
     return preview(g, n, x + 360, y, slot=out, mask=mask)
@@ -300,12 +483,21 @@ def w04_segment_prompted() -> WF:
         1160,
         0,
         size=(300, 160),
+        third_party=True,
         model="sam2.1_hiera_small.safetensors",
         segmentor="single_image",
         device="cuda",  # the pack's first entry; pick mps or cpu on a Mac
         precision="fp16",
     )
-    pt = g.add("PrimitiveString", 1160, 700, size=(300, 80), title="click point (JSON)", value='[{"x": 384, "y": 384}]')
+    pt = g.add(
+        "PrimitiveString",
+        1160,
+        700,
+        size=(300, 80),
+        third_party=True,
+        title="click point (JSON)",
+        value='[{"x": 384, "y": 384}]',
+    )
     other(
         g,
         "Sam2Segmentation",
@@ -333,7 +525,7 @@ def w05_detection() -> WF:
     img = load(g, "scene.png", 0, 0)
     for k, m in enumerate(["rf-detr-s-coco", "yolox-s", "rtdetrv2-s-coco", "dfine-s-coco"]):
         y = k * 420
-        n = g.add("FastforksDetect", 380, y, size=(330, 260), title=m, model=m, image=(img, 0))
+        n = g.add("FastforksDetect", 380, y, size=(330, 260), title=role("FastforksDetect", k), model=m, image=(img, 0))
         preview(g, n, 740, y, slot=0, mask=True)
         g.add("PreviewAny", 1260, y, size=(300, 200), source=(n, 1))
     return g
@@ -347,7 +539,8 @@ def w06_pose() -> WF:
         g,
         "Pose estimation (skeleton overlay). Top-down models (rtmpose/vitpose/dwpose) need person "
         "boxes, the one-stage rtmo-m finds people itself (the detector node on the left feeds the others). "
-        "Switch `model` to rtmw-x/dwpose-l for whole body.",
+        "dwpose-l is the same network as the DWPose of comfyui_controlnet_aux (dw-ll), so those two compare "
+        "like for like; switch `model` to rtmw-x for whole body.",
     )
     img = load(g, "scene.png", 0, 0)
     det = g.add(
@@ -359,12 +552,12 @@ def w06_pose() -> WF:
         model="rtmdet-m-person",
         image=(img, 0),
     )
-    for k, m in enumerate(["rtmo-m", "rtmpose-m", "vitpose-plus-small", "dwpose-m"]):
+    for k, m in enumerate(["rtmo-m", "rtmpose-m", "vitpose-plus-small", "dwpose-l"]):
         y = k * 420
         vals = {"model": m, "image": (img, 0)}
         if m != "rtmo-m":
             vals["detections"] = (det, 1)
-        n = g.add("FastforksPose", 380, y, size=(330, 260), title=m, **vals)
+        n = g.add("FastforksPose", 380, y, size=(330, 260), title=role("FastforksPose", k), **vals)
         preview(g, n, 740, y)
     other(g, "DWPreprocessor", 1160, 0, "controlnet_aux: DWPose", (img, 0))
     other(g, "OpenposePreprocessor", 1160, 420, "controlnet_aux: OpenPose", (img, 0))
@@ -390,7 +583,7 @@ def w07_upscale() -> WF:
         step=480,
     )
     # ComfyUI's own upscale-model nodes with the same Real-ESRGAN checkpoint (models/upscale_models)
-    up = g.add("UpscaleModelLoader", 1160, 0, size=(300, 60), model_name="RealESRGAN_x4plus.pth")
+    up = g.add("UpscaleModelLoader", 1160, 0, size=(300, 60), third_party=True, model_name="RealESRGAN_x4plus.pth")
     other(
         g,
         "ImageUpscaleWithModel",
@@ -411,7 +604,9 @@ def w08_interpolation() -> WF:
         g,
         "Frame interpolation: four frames are batched, each model doubles the frame count "
         "(multiplier 2; raise it for slow motion). The preview shows the frames; use Save Image/Video nodes "
-        "to export.",
+        "to export. The other pack's RIFE is version 4.9 and ours 4.26, so they are different networks, not a "
+        "speed test: run on the same RIFE version, fastforks is no faster (about 0.9x), its gain here is "
+        "FILM (about 10x).",
     )
     ys = [0, 360, 720, 1080]
     imgs = [load(g, f"clip{i}.png", 0, y) for i, y in enumerate(ys)]
@@ -420,9 +615,26 @@ def w08_interpolation() -> WF:
     b = g.add("ImageBatch", 330, 240, size=(200, 50), image1=(b, 0), image2=(imgs[3], 0))
     for k, m in enumerate(["rife-4.26", "film", "ema-vfi-small", "rife-4.25-lite"]):
         y = k * 520
-        n = g.add("FastforksInterpolate", 600, y, size=(330, 260), title=m, model=m, frames=(b, 0))
+        n = g.add(
+            "FastforksInterpolate",
+            600,
+            y,
+            size=(330, 260),
+            title=role("FastforksInterpolate", k),
+            model=m,
+            frames=(b, 0),
+        )
         preview(g, n, 960, y)
-    other(g, "RIFE VFI", 1330, 0, "Frame-Interpolation: RIFE 4.9", (b, 0), link="frames", ckpt_name="rife49.pth")
+    other(
+        g,
+        "RIFE VFI",
+        1330,
+        0,
+        "Frame-Interpolation: RIFE 4.9 (another version than ours)",
+        (b, 0),
+        link="frames",
+        ckpt_name="rife49.pth",
+    )
     other(g, "FILM VFI", 1330, 520, "Frame-Interpolation: FILM", (b, 0), link="frames", ckpt_name="film_net_fp32.pt")
     return g
 
@@ -442,7 +654,16 @@ def w09_stereo() -> WF:
         ["raft-stereo-middlebury", "igev-stereo-middlebury", "fast-acvnet-plus-generalization", "waft-stereo-s"]
     ):
         y = k * 420
-        n = g.add("FastforksStereo", 380, y, size=(330, 260), title=m, model=m, left=(left, 0), right=(right, 0))
+        n = g.add(
+            "FastforksStereo",
+            380,
+            y,
+            size=(330, 260),
+            title=role("FastforksStereo", k),
+            model=m,
+            left=(left, 0),
+            right=(right, 0),
+        )
         preview(g, n, 740, y)
     return g
 
@@ -462,7 +683,7 @@ def w10_optical_flow() -> WF:
     b = g.add("ImageBatch", 330, 120, size=(200, 50), image1=(b, 0), image2=(imgs[2], 0))
     for k, m in enumerate(["raft-small", "sea-raft-s", "gmflow-scale1-mixdata", "waft-a1"]):
         y = k * 360
-        n = g.add("FastforksFlow", 600, y, size=(330, 260), title=m, model=m, frames=(b, 0))
+        n = g.add("FastforksFlow", 600, y, size=(330, 260), title=role("FastforksFlow", k), model=m, frames=(b, 0))
         preview(g, n, 960, y)
         if k == 0:
             w = g.add("FastforksWarp", 1300, y, size=(200, 50), image=(b, 0), flow=(n, 1))
@@ -481,23 +702,24 @@ def w10_optical_flow() -> WF:
 
 
 @wf
-def w11_edges() -> WF:
-    """Example 11: line art and edges."""
+def w11_edges(*, commercial: bool = False) -> WF:
+    """Example 11: line art and edges (`commercial`: only the models the commercial pack has)."""
     g = WF()
-    note(
-        g,
-        "Line art and edge maps (white on black), the hints of lineart, soft-edge and M-LSD ControlNets: "
-        "lineart, anime line art, AnyLine, HED, TEED (soft edges) and M-LSD (straight line segments).",
-    )
+    models = ["anyline", "hed", "teed", "mlsd"]
+    if commercial:
+        text = (
+            "Line art and edge maps (white on black), the hints of soft-edge and M-LSD ControlNets: "
+            "AnyLine, HED, TEED (soft edges) and M-LSD (straight line segments)."
+        )
+    else:
+        models = ["lineart [non-commercial]", "lineart-anime [non-commercial]", *models]
+        text = (
+            "Line art and edge maps (white on black), the hints of lineart, soft-edge and M-LSD ControlNets: "
+            "lineart, anime line art, AnyLine, HED, TEED (soft edges) and M-LSD (straight line segments)."
+        )
+    note(g, text)
     img = load(g, "example.png", 0, 0)
-    shootout(
-        g,
-        "FastforksEdges",
-        "image",
-        [{"model": m} for m in ("lineart", "lineart-anime", "anyline", "hed", "teed", "mlsd")],
-        img=img,
-        step=380,
-    )
+    shootout(g, "FastforksEdges", "image", [{"model": m} for m in models], img=img, step=380)
     return g
 
 
@@ -642,7 +864,16 @@ def w16_match_pair() -> WF:
     b = load(g, "clip3.png", 0, 360)
     for k, m in enumerate(["romav2", "loftr-outdoor"]):
         y = k * 420
-        n = g.add("FastforksMatch", 380, y, size=(330, 260), title=m, model=m, image1=(a, 0), image2=(b, 0))
+        n = g.add(
+            "FastforksMatch",
+            380,
+            y,
+            size=(330, 260),
+            title=role("FastforksMatch", k),
+            model=m,
+            image1=(a, 0),
+            image2=(b, 0),
+        )
         preview(g, n, 740, y)
         g.add("PreviewAny", 1070, y, size=(300, 120), source=(n, 2), title="homography")
         g.add("PreviewAny", 1070, y + 150, size=(300, 200), source=(n, 3), title="pose")
@@ -1271,6 +1502,10 @@ def main() -> None:
     """Read the object info, write every workflow to each output folder."""
     OI.update(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))
     outs = [Path(p) for p in sys.argv[2:]] or [Path(__file__).parent]
+    if not sys.argv[2:]:  # the commercial pack's own versions of the workflows with non-commercial models
+        out = Path(__file__).parent.parent / "example_workflows_commercial"
+        out.mkdir(exist_ok=True)
+        w11_edges(commercial=True).save(out / "fastforks-w11_edges.json")
     only = [x for x in os.environ.get("WORKFLOWS_ONLY", "").split(",") if x]  # e.g. w30,w31: without other packs' nodes
     for name, fn in WORKFLOWS.items():
         if only and not any(name.startswith(x) for x in only):

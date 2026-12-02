@@ -402,7 +402,15 @@ def start_server(comfy: Path, base: Path, port: int, log: Path, extra: list[str]
             subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(PACK)], check=True, capture_output=True)
         else:
             link.symlink_to(PACK, target_is_directory=True)
-    env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "PYTHONUTF8": "1", "FASTFORKS_NONCOMMERCIAL": "1"}
+    pypath = [
+        x for x in os.environ.get("COMFYRUN_EXTRA_PYTHONPATH", "").split(os.pathsep) if x
+    ]  # e.g. other packs' deps
+    env = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join([str(ROOT / "src"), *pypath]),
+        "PYTHONUTF8": "1",
+        "FASTFORKS_NONCOMMERCIAL": "1",
+    }
     windows = os.name == "nt"
     python = (
         comfy / "python_embeded" / "python.exe" if windows else Path(os.environ.get("COMFYRUN_PYTHON", sys.executable))

@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -394.0
    ],
    "size": [
-    520,
-    200
+    640,
+    224
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Background removal: five matting/saliency models. The IMAGE output is the cut-out (RGBA)."
+    "**Needs in ComfyUI's `input` folder:** `example.png`\n\nBackground removal: five matting/saliency models. The IMAGE output is the cut-out (RGBA).\n\n**Orange group:** the same task in another pack; install it, or delete the group."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -70,8 +70,8 @@
    "id": 3,
    "type": "FastforksRemoveBackground",
    "pos": [
-    380,
-    0
+    540.0,
+    0.0
    ],
    "size": [
     330,
@@ -109,7 +109,7 @@
     }
    ],
    "properties": {},
-   "title": "birefnet-lite (auto)",
+   "title": "remove background 1 (fastforks)",
    "widgets_values": [
     "birefnet-lite",
     "auto",
@@ -121,8 +121,8 @@
    "id": 4,
    "type": "PreviewImage",
    "pos": [
-    740,
-    0
+    950.0,
+    0.0
    ],
    "size": [
     300,
@@ -153,8 +153,8 @@
    "id": 5,
    "type": "FastforksRemoveBackground",
    "pos": [
-    380,
-    380
+    540.0,
+    380.0
    ],
    "size": [
     330,
@@ -192,7 +192,7 @@
     }
    ],
    "properties": {},
-   "title": "isnet-general-use (auto)",
+   "title": "remove background 2 (fastforks)",
    "widgets_values": [
     "isnet-general-use",
     "auto",
@@ -204,8 +204,8 @@
    "id": 6,
    "type": "PreviewImage",
    "pos": [
-    740,
-    380
+    950.0,
+    380.0
    ],
    "size": [
     300,
@@ -236,8 +236,8 @@
    "id": 7,
    "type": "FastforksRemoveBackground",
    "pos": [
-    380,
-    760
+    540.0,
+    760.0
    ],
    "size": [
     330,
@@ -275,7 +275,7 @@
     }
    ],
    "properties": {},
-   "title": "inspyrenet-fast (auto)",
+   "title": "remove background 3 (fastforks)",
    "widgets_values": [
     "inspyrenet-fast",
     "auto",
@@ -287,8 +287,8 @@
    "id": 8,
    "type": "PreviewImage",
    "pos": [
-    740,
-    760
+    950.0,
+    760.0
    ],
    "size": [
     300,
@@ -319,8 +319,8 @@
    "id": 9,
    "type": "FastforksRemoveBackground",
    "pos": [
-    380,
-    1140
+    540.0,
+    1140.0
    ],
    "size": [
     330,
@@ -358,7 +358,7 @@
     }
    ],
    "properties": {},
-   "title": "u2net (auto)",
+   "title": "remove background 4 (fastforks)",
    "widgets_values": [
     "u2net",
     "auto",
@@ -370,8 +370,8 @@
    "id": 10,
    "type": "PreviewImage",
    "pos": [
-    740,
-    1140
+    950.0,
+    1140.0
    ],
    "size": [
     300,
@@ -402,8 +402,8 @@
    "id": 11,
    "type": "FastforksRemoveBackground",
    "pos": [
-    380,
-    1520
+    540.0,
+    1520.0
    ],
    "size": [
     330,
@@ -441,7 +441,7 @@
     }
    ],
    "properties": {},
-   "title": "ben2 (auto)",
+   "title": "remove background 5 (fastforks)",
    "widgets_values": [
     "ben2",
     "auto",
@@ -453,8 +453,8 @@
    "id": 12,
    "type": "PreviewImage",
    "pos": [
-    740,
-    1520
+    950.0,
+    1520.0
    ],
    "size": [
     300,
@@ -485,8 +485,8 @@
    "id": 13,
    "type": "RMBG",
    "pos": [
-    1160,
-    0
+    540.0,
+    2030.0
    ],
    "size": [
     330,
@@ -543,8 +543,8 @@
    "id": 14,
    "type": "PreviewImage",
    "pos": [
-    1520,
-    0
+    950.0,
+    2030.0
    ],
    "size": [
     300,
@@ -575,8 +575,8 @@
    "id": 15,
    "type": "RMBG",
    "pos": [
-    1160,
-    380
+    540.0,
+    2410.0
    ],
    "size": [
     330,
@@ -633,8 +633,8 @@
    "id": 16,
    "type": "PreviewImage",
    "pos": [
-    1520,
-    380
+    950.0,
+    2410.0
    ],
    "size": [
     300,
@@ -776,7 +776,47 @@
    "IMAGE"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    360.0,
+    460.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    510.0,
+    -90.0,
+    770.0,
+    1940.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 3,
+   "title": "Other packs (install them, or delete this group)",
+   "bounding": [
+    510.0,
+    1940.0,
+    770.0,
+    800.0
+   ],
+   "color": "#b58b2a",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

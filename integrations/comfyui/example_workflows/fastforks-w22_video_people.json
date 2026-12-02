@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -416.0
    ],
    "size": [
-    520,
-    200
+    640,
+    246
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "People in a video (clip0.png .. clip3.png, consecutive frames): Track and segment finds the named classes in every frame, gives each object one id over the clip and segments it (SAM 2; one colour per id). Track poses keeps one id per person, smooths the keypoints over time and writes OpenPose JSON (person_id = id). Anonymize blurs every face; with video on, a face the detector misses in a few frames stays covered."
+    "**Needs in ComfyUI's `input` folder:** `clip0.png` .. `clip3.png`\n\nPeople in a video (clip0.png .. clip3.png, consecutive frames): Track and segment finds the named classes in every frame, gives each object one id over the clip and segments it (SAM 2; one colour per id). Track poses keeps one id per person, smooths the keypoints over time and writes OpenPose JSON (person_id = id). Anonymize blurs every face; with video on, a face the detector misses in a few frames stays covered."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -64,8 +64,8 @@
    "id": 3,
    "type": "LoadImage",
    "pos": [
-    0,
-    360
+    0.0,
+    380.0
    ],
    "size": [
     300,
@@ -101,8 +101,8 @@
    "id": 4,
    "type": "LoadImage",
    "pos": [
-    0,
-    720
+    0.0,
+    760.0
    ],
    "size": [
     300,
@@ -138,8 +138,8 @@
    "id": 5,
    "type": "LoadImage",
    "pos": [
-    0,
-    1080
+    0.0,
+    1140.0
    ],
    "size": [
     300,
@@ -175,8 +175,8 @@
    "id": 6,
    "type": "ImageBatch",
    "pos": [
-    330,
-    0
+    380.0,
+    0.0
    ],
    "size": [
     200,
@@ -214,8 +214,8 @@
    "id": 7,
    "type": "ImageBatch",
    "pos": [
-    330,
-    120
+    660.0,
+    120.0
    ],
    "size": [
     200,
@@ -253,8 +253,8 @@
    "id": 8,
    "type": "ImageBatch",
    "pos": [
-    330,
-    240
+    940.0,
+    240.0
    ],
    "size": [
     200,
@@ -294,8 +294,8 @@
    "id": 9,
    "type": "FastforksTrackSegment",
    "pos": [
-    600,
-    0
+    1380.0,
+    0.0
    ],
    "size": [
     330,
@@ -351,8 +351,8 @@
    "id": 10,
    "type": "PreviewImage",
    "pos": [
-    960,
-    0
+    1790.0,
+    0.0
    ],
    "size": [
     300,
@@ -383,8 +383,8 @@
    "id": 11,
    "type": "PreviewAny",
    "pos": [
-    1290,
-    0
+    1790.0,
+    340.0
    ],
    "size": [
     300,
@@ -416,8 +416,8 @@
    "id": 12,
    "type": "FastforksTrackPoses",
    "pos": [
-    600,
-    460
+    1380.0,
+    460.0
    ],
    "size": [
     330,
@@ -475,8 +475,8 @@
    "id": 13,
    "type": "PreviewImage",
    "pos": [
-    960,
-    460
+    1790.0,
+    580.0
    ],
    "size": [
     300,
@@ -507,8 +507,8 @@
    "id": 14,
    "type": "PreviewAny",
    "pos": [
-    1290,
-    460
+    1790.0,
+    920.0
    ],
    "size": [
     300,
@@ -540,8 +540,8 @@
    "id": 15,
    "type": "FastforksAnonymize",
    "pos": [
-    600,
-    920
+    1380.0,
+    920.0
    ],
    "size": [
     330,
@@ -597,8 +597,8 @@
    "id": 16,
    "type": "PreviewImage",
    "pos": [
-    960,
-    920
+    1790.0,
+    1160.0
    ],
    "size": [
     300,
@@ -740,7 +740,34 @@
    "IMAGE"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    1200.0,
+    1600.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    1350.0,
+    -90.0,
+    770.0,
+    1580.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

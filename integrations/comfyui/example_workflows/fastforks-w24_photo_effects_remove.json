@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -460.0
    ],
    "size": [
-    520,
-    200
+    640,
+    290
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "One photo (example.png): Refocus blurs by depth (focus: a pixel 'x,y', a nearness 0-1, or empty = the subject). Relight shades it with a new light from the normals (no cast shadows). Parallax renders a short camera move from its depth; the holes are stretched or filled with LaMa. Remove video objects (clip0.png .. clip3.png): SAM 2 tracks the named object, its background is copied from other frames along the optical flow and only what no frame shows is filled with LaMa."
+    "**Needs in ComfyUI's `input` folder:** `example.png`, `clip0.png` .. `clip3.png`\n\nOne photo (example.png): Refocus blurs by depth (focus: a pixel 'x,y', a nearness 0-1, or empty = the subject). Relight shades it with a new light from the normals (no cast shadows). Parallax renders a short camera move from its depth; the holes are stretched or filled with LaMa. Remove video objects (clip0.png .. clip3.png): SAM 2 tracks the named object, its background is copied from other frames along the optical flow and only what no frame shows is filled with LaMa."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -66,8 +66,8 @@
    "id": 3,
    "type": "FastforksRefocus",
    "pos": [
-    380,
-    0
+    1380.0,
+    0.0
    ],
    "size": [
     330,
@@ -118,8 +118,8 @@
    "id": 4,
    "type": "PreviewImage",
    "pos": [
-    740,
-    0
+    1790.0,
+    0.0
    ],
    "size": [
     300,
@@ -150,8 +150,8 @@
    "id": 5,
    "type": "FastforksRelight",
    "pos": [
-    380,
-    360
+    1380.0,
+    360.0
    ],
    "size": [
     330,
@@ -207,8 +207,8 @@
    "id": 6,
    "type": "PreviewImage",
    "pos": [
-    740,
-    360
+    1790.0,
+    360.0
    ],
    "size": [
     300,
@@ -239,8 +239,8 @@
    "id": 7,
    "type": "FastforksParallax",
    "pos": [
-    380,
-    800
+    1380.0,
+    800.0
    ],
    "size": [
     330,
@@ -296,8 +296,8 @@
    "id": 8,
    "type": "PreviewImage",
    "pos": [
-    740,
-    800
+    1790.0,
+    800.0
    ],
    "size": [
     300,
@@ -328,8 +328,8 @@
    "id": 9,
    "type": "PreviewAny",
    "pos": [
-    1070,
-    800
+    1790.0,
+    1140.0
    ],
    "size": [
     300,
@@ -361,8 +361,8 @@
    "id": 10,
    "type": "LoadImage",
    "pos": [
-    0,
-    1300
+    0.0,
+    1300.0
    ],
    "size": [
     300,
@@ -398,8 +398,8 @@
    "id": 11,
    "type": "LoadImage",
    "pos": [
-    0,
-    1660
+    0.0,
+    1680.0
    ],
    "size": [
     300,
@@ -435,8 +435,8 @@
    "id": 12,
    "type": "LoadImage",
    "pos": [
-    0,
-    2020
+    0.0,
+    2060.0
    ],
    "size": [
     300,
@@ -472,8 +472,8 @@
    "id": 13,
    "type": "LoadImage",
    "pos": [
-    0,
-    2380
+    0.0,
+    2440.0
    ],
    "size": [
     300,
@@ -509,8 +509,8 @@
    "id": 14,
    "type": "ImageBatch",
    "pos": [
-    330,
-    1300
+    380.0,
+    1300.0
    ],
    "size": [
     200,
@@ -548,8 +548,8 @@
    "id": 15,
    "type": "ImageBatch",
    "pos": [
-    330,
-    1420
+    660.0,
+    1420.0
    ],
    "size": [
     200,
@@ -587,8 +587,8 @@
    "id": 16,
    "type": "ImageBatch",
    "pos": [
-    330,
-    1540
+    940.0,
+    1540.0
    ],
    "size": [
     200,
@@ -626,8 +626,8 @@
    "id": 17,
    "type": "FastforksRemoveObjects",
    "pos": [
-    600,
-    1300
+    1380.0,
+    1300.0
    ],
    "size": [
     330,
@@ -691,8 +691,8 @@
    "id": 18,
    "type": "PreviewImage",
    "pos": [
-    960,
-    1300
+    1790.0,
+    1340.0
    ],
    "size": [
     300,
@@ -723,8 +723,8 @@
    "id": 19,
    "type": "MaskToImage",
    "pos": [
-    960,
-    1660
+    1790.0,
+    1680.0
    ],
    "size": [
     200,
@@ -757,8 +757,8 @@
    "id": 20,
    "type": "PreviewImage",
    "pos": [
-    1190,
-    1660
+    2170.0,
+    1660.0
    ],
    "size": [
     300,
@@ -924,7 +924,34 @@
    "IMAGE"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    1200.0,
+    2900.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    1350.0,
+    -90.0,
+    1150.0,
+    2080.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

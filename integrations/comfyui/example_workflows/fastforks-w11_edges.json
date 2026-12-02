@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -350.0
    ],
    "size": [
-    520,
-    200
+    640,
+    180
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Line art and edge maps (white on black), the hints of lineart, soft-edge and M-LSD ControlNets: lineart, anime line art, AnyLine, HED, TEED (soft edges) and M-LSD (straight line segments)."
+    "**Needs in ComfyUI's `input` folder:** `example.png`\n\nLine art and edge maps (white on black), the hints of lineart, soft-edge and M-LSD ControlNets: lineart, anime line art, AnyLine, HED, TEED (soft edges) and M-LSD (straight line segments)."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -69,8 +69,8 @@
    "id": 3,
    "type": "FastforksEdges",
    "pos": [
-    380,
-    0
+    540.0,
+    0.0
    ],
    "size": [
     330,
@@ -97,7 +97,7 @@
     }
    ],
    "properties": {},
-   "title": "lineart (auto)",
+   "title": "edges 1 (fastforks)",
    "widgets_values": [
     "lineart [non-commercial]",
     "auto",
@@ -109,8 +109,8 @@
    "id": 4,
    "type": "PreviewImage",
    "pos": [
-    740,
-    0
+    950.0,
+    0.0
    ],
    "size": [
     300,
@@ -141,8 +141,8 @@
    "id": 5,
    "type": "FastforksEdges",
    "pos": [
-    380,
-    380
+    540.0,
+    380.0
    ],
    "size": [
     330,
@@ -169,7 +169,7 @@
     }
    ],
    "properties": {},
-   "title": "lineart-anime (auto)",
+   "title": "edges 2 (fastforks)",
    "widgets_values": [
     "lineart-anime [non-commercial]",
     "auto",
@@ -181,8 +181,8 @@
    "id": 6,
    "type": "PreviewImage",
    "pos": [
-    740,
-    380
+    950.0,
+    380.0
    ],
    "size": [
     300,
@@ -213,8 +213,8 @@
    "id": 7,
    "type": "FastforksEdges",
    "pos": [
-    380,
-    760
+    540.0,
+    760.0
    ],
    "size": [
     330,
@@ -241,7 +241,7 @@
     }
    ],
    "properties": {},
-   "title": "anyline (auto)",
+   "title": "edges 3 (fastforks)",
    "widgets_values": [
     "anyline",
     "auto",
@@ -253,8 +253,8 @@
    "id": 8,
    "type": "PreviewImage",
    "pos": [
-    740,
-    760
+    950.0,
+    760.0
    ],
    "size": [
     300,
@@ -285,8 +285,8 @@
    "id": 9,
    "type": "FastforksEdges",
    "pos": [
-    380,
-    1140
+    540.0,
+    1140.0
    ],
    "size": [
     330,
@@ -313,7 +313,7 @@
     }
    ],
    "properties": {},
-   "title": "hed (auto)",
+   "title": "edges 4 (fastforks)",
    "widgets_values": [
     "hed",
     "auto",
@@ -325,8 +325,8 @@
    "id": 10,
    "type": "PreviewImage",
    "pos": [
-    740,
-    1140
+    950.0,
+    1140.0
    ],
    "size": [
     300,
@@ -357,8 +357,8 @@
    "id": 11,
    "type": "FastforksEdges",
    "pos": [
-    380,
-    1520
+    540.0,
+    1520.0
    ],
    "size": [
     330,
@@ -385,7 +385,7 @@
     }
    ],
    "properties": {},
-   "title": "teed (auto)",
+   "title": "edges 5 (fastforks)",
    "widgets_values": [
     "teed",
     "auto",
@@ -397,8 +397,8 @@
    "id": 12,
    "type": "PreviewImage",
    "pos": [
-    740,
-    1520
+    950.0,
+    1520.0
    ],
    "size": [
     300,
@@ -429,8 +429,8 @@
    "id": 13,
    "type": "FastforksEdges",
    "pos": [
-    380,
-    1900
+    540.0,
+    1900.0
    ],
    "size": [
     330,
@@ -457,7 +457,7 @@
     }
    ],
    "properties": {},
-   "title": "mlsd (auto)",
+   "title": "edges 6 (fastforks)",
    "widgets_values": [
     "mlsd",
     "auto",
@@ -469,8 +469,8 @@
    "id": 14,
    "type": "PreviewImage",
    "pos": [
-    740,
-    1900
+    950.0,
+    1900.0
    ],
    "size": [
     300,
@@ -596,7 +596,34 @@
    "IMAGE"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    360.0,
+    460.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    510.0,
+    -90.0,
+    770.0,
+    2320.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

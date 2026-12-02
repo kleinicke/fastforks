@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -504.0
    ],
    "size": [
-    520,
-    200
+    640,
+    334
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Promptable segmentation: a click at the image centre (positive_points = 384,384). Edit the point in pixels, add a box 'x0,y0,x1,y1' or negative points. The click lands on the dress only because the image centre happens to be there: move it to pick another object. Only the two bottom nodes (SAM 3, CLIPSeg) take a text prompt: edit `text` there ('pink dress', 'grass'); the point-based SAM nodes error on text, leave it empty. Compare SAM 2.1, MobileSAM and EfficientViT-SAM."
+    "**Needs in ComfyUI's `input` folder:** `example.png`\n\nPromptable segmentation: a click at the image centre (positive_points = 384,384). Edit the point in pixels, add a box 'x0,y0,x1,y1' or negative points. The click lands on the dress only because the image centre happens to be there: move it to pick another object. Only the two bottom nodes (SAM 3, CLIPSeg) take a text prompt: edit `text` there ('pink dress', 'grass'); the point-based SAM nodes error on text, leave it empty. Compare SAM 2.1, MobileSAM and EfficientViT-SAM.\n\n**Orange group:** the same task in another pack; install it, or delete the group."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -70,8 +70,8 @@
    "id": 3,
    "type": "FastforksSegment",
    "pos": [
-    380,
-    0
+    540.0,
+    0.0
    ],
    "size": [
     330,
@@ -98,7 +98,7 @@
     }
    ],
    "properties": {},
-   "title": "sam2.1-hiera-small (auto)",
+   "title": "segment 1 (fastforks)",
    "widgets_values": [
     "sam2.1-hiera-small",
     "auto",
@@ -113,8 +113,8 @@
    "id": 4,
    "type": "MaskToImage",
    "pos": [
-    740,
-    0
+    950.0,
+    0.0
    ],
    "size": [
     200,
@@ -147,8 +147,8 @@
    "id": 5,
    "type": "PreviewImage",
    "pos": [
-    970,
-    0
+    1230.0,
+    0.0
    ],
    "size": [
     300,
@@ -179,8 +179,8 @@
    "id": 6,
    "type": "FastforksSegment",
    "pos": [
-    380,
-    420
+    540.0,
+    420.0
    ],
    "size": [
     330,
@@ -207,7 +207,7 @@
     }
    ],
    "properties": {},
-   "title": "mobile-sam (auto)",
+   "title": "segment 2 (fastforks)",
    "widgets_values": [
     "mobile-sam",
     "auto",
@@ -222,8 +222,8 @@
    "id": 7,
    "type": "MaskToImage",
    "pos": [
-    740,
-    420
+    950.0,
+    420.0
    ],
    "size": [
     200,
@@ -256,8 +256,8 @@
    "id": 8,
    "type": "PreviewImage",
    "pos": [
-    970,
-    420
+    1230.0,
+    420.0
    ],
    "size": [
     300,
@@ -288,8 +288,8 @@
    "id": 9,
    "type": "FastforksSegment",
    "pos": [
-    380,
-    840
+    540.0,
+    840.0
    ],
    "size": [
     330,
@@ -316,7 +316,7 @@
     }
    ],
    "properties": {},
-   "title": "efficientvit-sam-l0 (auto)",
+   "title": "segment 3 (fastforks)",
    "widgets_values": [
     "efficientvit-sam-l0",
     "auto",
@@ -331,8 +331,8 @@
    "id": 10,
    "type": "MaskToImage",
    "pos": [
-    740,
-    840
+    950.0,
+    840.0
    ],
    "size": [
     200,
@@ -365,8 +365,8 @@
    "id": 11,
    "type": "PreviewImage",
    "pos": [
-    970,
-    840
+    1230.0,
+    840.0
    ],
    "size": [
     300,
@@ -397,8 +397,8 @@
    "id": 12,
    "type": "FastforksSegment",
    "pos": [
-    380,
-    1260
+    540.0,
+    1260.0
    ],
    "size": [
     330,
@@ -425,7 +425,7 @@
     }
    ],
    "properties": {},
-   "title": "sam-vit-b (auto)",
+   "title": "segment 4 (fastforks)",
    "widgets_values": [
     "sam-vit-b",
     "auto",
@@ -440,8 +440,8 @@
    "id": 13,
    "type": "MaskToImage",
    "pos": [
-    740,
-    1260
+    950.0,
+    1260.0
    ],
    "size": [
     200,
@@ -474,8 +474,8 @@
    "id": 14,
    "type": "PreviewImage",
    "pos": [
-    970,
-    1260
+    1230.0,
+    1260.0
    ],
    "size": [
     300,
@@ -506,8 +506,8 @@
    "id": 15,
    "type": "FastforksSegment",
    "pos": [
-    380,
-    1700
+    540.0,
+    1700.0
    ],
    "size": [
     330,
@@ -549,8 +549,8 @@
    "id": 16,
    "type": "MaskToImage",
    "pos": [
-    740,
-    1700
+    950.0,
+    1700.0
    ],
    "size": [
     200,
@@ -583,8 +583,8 @@
    "id": 17,
    "type": "PreviewImage",
    "pos": [
-    970,
-    1700
+    1230.0,
+    1700.0
    ],
    "size": [
     300,
@@ -615,8 +615,8 @@
    "id": 18,
    "type": "FastforksSegment",
    "pos": [
-    380,
-    2120
+    540.0,
+    2120.0
    ],
    "size": [
     330,
@@ -658,8 +658,8 @@
    "id": 19,
    "type": "MaskToImage",
    "pos": [
-    740,
-    2120
+    950.0,
+    2120.0
    ],
    "size": [
     200,
@@ -692,8 +692,8 @@
    "id": 20,
    "type": "PreviewImage",
    "pos": [
-    970,
-    2120
+    1230.0,
+    2120.0
    ],
    "size": [
     300,
@@ -724,8 +724,8 @@
    "id": 21,
    "type": "DownloadAndLoadSAM2Model",
    "pos": [
-    1160,
-    0
+    540.0,
+    2630.0
    ],
    "size": [
     300,
@@ -757,8 +757,8 @@
    "id": 22,
    "type": "PrimitiveString",
    "pos": [
-    1160,
-    700
+    540.0,
+    3330.0
    ],
    "size": [
     300,
@@ -788,8 +788,8 @@
    "id": 23,
    "type": "Sam2Segmentation",
    "pos": [
-    1160,
-    220
+    920.0,
+    2850.0
    ],
    "size": [
     330,
@@ -851,8 +851,8 @@
    "id": 24,
    "type": "MaskToImage",
    "pos": [
-    1520,
-    220
+    1330.0,
+    2850.0
    ],
    "size": [
     200,
@@ -885,8 +885,8 @@
    "id": 25,
    "type": "PreviewImage",
    "pos": [
-    1750,
-    220
+    1610.0,
+    2850.0
    ],
    "size": [
     300,
@@ -1100,7 +1100,47 @@
    "IMAGE"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    360.0,
+    460.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    510.0,
+    -90.0,
+    1050.0,
+    2540.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 3,
+   "title": "Other packs (install them, or delete this group)",
+   "bounding": [
+    510.0,
+    2540.0,
+    1430.0,
+    900.0
+   ],
+   "color": "#b58b2a",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -438.0
    ],
    "size": [
-    520,
-    200
+    640,
+    268
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "The multi-page variant of w25: three photos of text pages (page0.png .. page2.png, on a table, turned and in perspective) are batched. Scan document finds each page, rectifies it, turns it upright and reads it: the pages come out as one image batch, the text as one string (pages separated by a blank line) and the JSON has one entry per page. Below: plain OCR on the same batch (no page finding) for text the page finder does not need to cut out; the quads show where each line was read. Switch on dewarp for curved pages."
+    "**Needs in ComfyUI's `input` folder:** `page0.png` .. `page2.png`\n\nThe multi-page variant of w25: three photos of text pages (page0.png .. page2.png, on a table, turned and in perspective) are batched. Scan document finds each page, rectifies it, turns it upright and reads it: the pages come out as one image batch, the text as one string (pages separated by a blank line) and the JSON has one entry per page. Below: plain OCR on the same batch (no page finding) for text the page finder does not need to cut out; the quads show where each line was read. Switch on dewarp for curved pages."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -64,8 +64,8 @@
    "id": 3,
    "type": "LoadImage",
    "pos": [
-    0,
-    360
+    0.0,
+    380.0
    ],
    "size": [
     300,
@@ -101,8 +101,8 @@
    "id": 4,
    "type": "LoadImage",
    "pos": [
-    0,
-    720
+    0.0,
+    760.0
    ],
    "size": [
     300,
@@ -138,8 +138,8 @@
    "id": 5,
    "type": "ImageBatch",
    "pos": [
-    330,
-    0
+    380.0,
+    0.0
    ],
    "size": [
     200,
@@ -177,8 +177,8 @@
    "id": 6,
    "type": "ImageBatch",
    "pos": [
-    330,
-    120
+    660.0,
+    120.0
    ],
    "size": [
     200,
@@ -217,8 +217,8 @@
    "id": 7,
    "type": "FastforksScanDocument",
    "pos": [
-    600,
-    0
+    1100.0,
+    0.0
    ],
    "size": [
     330,
@@ -276,8 +276,8 @@
    "id": 8,
    "type": "PreviewImage",
    "pos": [
-    960,
-    0
+    1510.0,
+    0.0
    ],
    "size": [
     300,
@@ -308,8 +308,8 @@
    "id": 9,
    "type": "PreviewAny",
    "pos": [
-    1290,
-    0
+    1510.0,
+    340.0
    ],
    "size": [
     400,
@@ -341,8 +341,8 @@
    "id": 10,
    "type": "PreviewAny",
    "pos": [
-    1290,
-    440
+    1510.0,
+    780.0
    ],
    "size": [
     400,
@@ -374,8 +374,8 @@
    "id": 11,
    "type": "FastforksOCR",
    "pos": [
-    600,
-    800
+    1100.0,
+    800.0
    ],
    "size": [
     330,
@@ -427,8 +427,8 @@
    "id": 12,
    "type": "PreviewImage",
    "pos": [
-    960,
-    800
+    1510.0,
+    1120.0
    ],
    "size": [
     300,
@@ -459,8 +459,8 @@
    "id": 13,
    "type": "PreviewAny",
    "pos": [
-    1290,
-    800
+    1510.0,
+    1460.0
    ],
    "size": [
     400,
@@ -579,7 +579,34 @@
    "*"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    920.0,
+    1220.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    1070.0,
+    -90.0,
+    870.0,
+    1880.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

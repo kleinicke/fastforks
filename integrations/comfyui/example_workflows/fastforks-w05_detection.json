@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -372.0
    ],
    "size": [
-    520,
-    200
+    640,
+    202
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Object detection: DETR-family, YOLOX and RF-DETR. Output is a mask of the boxes and a text list. Set `classes` (e.g. 'person, car') to filter, raise score_threshold to cut noise. For open-vocabulary detection swap in grounding-dino-tiny and type what to find in `classes`."
+    "**Needs in ComfyUI's `input` folder:** `scene.png`\n\nObject detection: DETR-family, YOLOX and RF-DETR. Output is a mask of the boxes and a text list. Set `classes` (e.g. 'person, car') to filter, raise score_threshold to cut noise. For open-vocabulary detection swap in grounding-dino-tiny and type what to find in `classes`."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -67,8 +67,8 @@
    "id": 3,
    "type": "FastforksDetect",
    "pos": [
-    380,
-    0
+    540.0,
+    0.0
    ],
    "size": [
     330,
@@ -103,7 +103,7 @@
     }
    ],
    "properties": {},
-   "title": "rf-detr-s-coco",
+   "title": "detect 1 (fastforks)",
    "widgets_values": [
     "rf-detr-s-coco",
     "auto",
@@ -117,8 +117,8 @@
    "id": 4,
    "type": "MaskToImage",
    "pos": [
-    740,
-    0
+    950.0,
+    0.0
    ],
    "size": [
     200,
@@ -151,8 +151,8 @@
    "id": 5,
    "type": "PreviewImage",
    "pos": [
-    970,
-    0
+    1330.0,
+    0.0
    ],
    "size": [
     300,
@@ -183,8 +183,8 @@
    "id": 6,
    "type": "PreviewAny",
    "pos": [
-    1260,
-    0
+    950.0,
+    70.0
    ],
    "size": [
     300,
@@ -215,8 +215,8 @@
    "id": 7,
    "type": "FastforksDetect",
    "pos": [
-    380,
-    420
+    540.0,
+    420.0
    ],
    "size": [
     330,
@@ -251,7 +251,7 @@
     }
    ],
    "properties": {},
-   "title": "yolox-s",
+   "title": "detect 2 (fastforks)",
    "widgets_values": [
     "yolox-s",
     "auto",
@@ -265,8 +265,8 @@
    "id": 8,
    "type": "MaskToImage",
    "pos": [
-    740,
-    420
+    950.0,
+    420.0
    ],
    "size": [
     200,
@@ -299,8 +299,8 @@
    "id": 9,
    "type": "PreviewImage",
    "pos": [
-    970,
-    420
+    1330.0,
+    420.0
    ],
    "size": [
     300,
@@ -331,8 +331,8 @@
    "id": 10,
    "type": "PreviewAny",
    "pos": [
-    1260,
-    420
+    950.0,
+    490.0
    ],
    "size": [
     300,
@@ -363,8 +363,8 @@
    "id": 11,
    "type": "FastforksDetect",
    "pos": [
-    380,
-    840
+    540.0,
+    840.0
    ],
    "size": [
     330,
@@ -399,7 +399,7 @@
     }
    ],
    "properties": {},
-   "title": "rtdetrv2-s-coco",
+   "title": "detect 3 (fastforks)",
    "widgets_values": [
     "rtdetrv2-s-coco",
     "auto",
@@ -413,8 +413,8 @@
    "id": 12,
    "type": "MaskToImage",
    "pos": [
-    740,
-    840
+    950.0,
+    840.0
    ],
    "size": [
     200,
@@ -447,8 +447,8 @@
    "id": 13,
    "type": "PreviewImage",
    "pos": [
-    970,
-    840
+    1330.0,
+    840.0
    ],
    "size": [
     300,
@@ -479,8 +479,8 @@
    "id": 14,
    "type": "PreviewAny",
    "pos": [
-    1260,
-    840
+    950.0,
+    910.0
    ],
    "size": [
     300,
@@ -511,8 +511,8 @@
    "id": 15,
    "type": "FastforksDetect",
    "pos": [
-    380,
-    1260
+    540.0,
+    1260.0
    ],
    "size": [
     330,
@@ -547,7 +547,7 @@
     }
    ],
    "properties": {},
-   "title": "dfine-s-coco",
+   "title": "detect 4 (fastforks)",
    "widgets_values": [
     "dfine-s-coco",
     "auto",
@@ -561,8 +561,8 @@
    "id": 16,
    "type": "MaskToImage",
    "pos": [
-    740,
-    1260
+    950.0,
+    1260.0
    ],
    "size": [
     200,
@@ -595,8 +595,8 @@
    "id": 17,
    "type": "PreviewImage",
    "pos": [
-    970,
-    1260
+    1330.0,
+    1260.0
    ],
    "size": [
     300,
@@ -627,8 +627,8 @@
    "id": 18,
    "type": "PreviewAny",
    "pos": [
-    1260,
-    1260
+    950.0,
+    1330.0
    ],
    "size": [
     300,
@@ -786,7 +786,34 @@
    "*"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    360.0,
+    460.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    510.0,
+    -90.0,
+    1150.0,
+    1680.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

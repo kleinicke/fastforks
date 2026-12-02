@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -460.0
    ],
    "size": [
-    520,
-    200
+    640,
+    290
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Localize: the pose of a new photo of a scene (sfm_query.png) in the COLMAP model Structure from motion (w15) wrote to output/fastforks/sfm_00001; retrieval picks the model photos to match, the JSON holds the camera pose and inliers. Change detection: two photos of one place from about the same spot (before.png, after.png) are aligned and compared; the preview tints and boxes what changed. Curate: near-duplicates and outliers of the input/sfm_photos folder (lists only; no file is deleted)."
+    "**Needs in ComfyUI's `input` folder:** `sfm_query.png`, `before.png`, `after.png`\n\nLocalize: the pose of a new photo of a scene (sfm_query.png) in the COLMAP model Structure from motion (w15) wrote to output/fastforks/sfm_00001; retrieval picks the model photos to match, the JSON holds the camera pose and inliers. Change detection: two photos of one place from about the same spot (before.png, after.png) are aligned and compared; the preview tints and boxes what changed. Curate: near-duplicates and outliers of the input/sfm_photos folder (lists only; no file is deleted)."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -64,8 +64,8 @@
    "id": 3,
    "type": "FastforksLocalize",
    "pos": [
-    380,
-    0
+    540.0,
+    0.0
    ],
    "size": [
     330,
@@ -108,8 +108,8 @@
    "id": 4,
    "type": "PreviewAny",
    "pos": [
-    740,
-    0
+    950.0,
+    0.0
    ],
    "size": [
     300,
@@ -141,8 +141,8 @@
    "id": 5,
    "type": "LoadImage",
    "pos": [
-    0,
-    460
+    0.0,
+    460.0
    ],
    "size": [
     300,
@@ -178,8 +178,8 @@
    "id": 6,
    "type": "LoadImage",
    "pos": [
-    0,
-    820
+    0.0,
+    840.0
    ],
    "size": [
     300,
@@ -215,8 +215,8 @@
    "id": 7,
    "type": "FastforksChangeDetection",
    "pos": [
-    380,
-    460
+    540.0,
+    460.0
    ],
    "size": [
     330,
@@ -291,8 +291,8 @@
    "id": 8,
    "type": "PreviewImage",
    "pos": [
-    740,
-    460
+    950.0,
+    460.0
    ],
    "size": [
     300,
@@ -323,8 +323,8 @@
    "id": 9,
    "type": "MaskToImage",
    "pos": [
-    740,
-    800
+    950.0,
+    1040.0
    ],
    "size": [
     200,
@@ -357,8 +357,8 @@
    "id": 10,
    "type": "PreviewImage",
    "pos": [
-    970,
-    800
+    1330.0,
+    800.0
    ],
    "size": [
     300,
@@ -389,8 +389,8 @@
    "id": 11,
    "type": "PreviewAny",
    "pos": [
-    1070,
-    460
+    950.0,
+    800.0
    ],
    "size": [
     300,
@@ -422,8 +422,8 @@
    "id": 12,
    "type": "FastforksCurate",
    "pos": [
-    380,
-    1320
+    540.0,
+    1320.0
    ],
    "size": [
     330,
@@ -466,8 +466,8 @@
    "id": 13,
    "type": "PreviewAny",
    "pos": [
-    740,
-    1320
+    950.0,
+    1320.0
    ],
    "size": [
     300,
@@ -570,7 +570,34 @@
    "*"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    360.0,
+    1300.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    510.0,
+    -90.0,
+    1150.0,
+    1770.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

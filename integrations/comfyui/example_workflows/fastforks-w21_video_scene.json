@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -394.0
    ],
    "size": [
-    520,
-    200
+    640,
+    224
    ],
    "flags": {},
    "order": 1,
@@ -27,8 +27,8 @@
    "id": 2,
    "type": "FastforksVideoScene",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     400,
@@ -106,8 +106,8 @@
    "id": 3,
    "type": "PreviewImage",
    "pos": [
-    460,
-    0
+    480.0,
+    0.0
    ],
    "size": [
     300,
@@ -138,8 +138,8 @@
    "id": 4,
    "type": "PreviewAny",
    "pos": [
-    460,
-    400
+    480.0,
+    980.0
    ],
    "size": [
     300,
@@ -171,8 +171,8 @@
    "id": 5,
    "type": "PreviewAny",
    "pos": [
-    460,
-    560
+    480.0,
+    1120.0
    ],
    "size": [
     300,
@@ -204,8 +204,8 @@
    "id": 6,
    "type": "PreviewAny",
    "pos": [
-    460,
-    720
+    480.0,
+    1260.0
    ],
    "size": [
     300,
@@ -237,8 +237,8 @@
    "id": 7,
    "type": "Preview3DAdvanced",
    "pos": [
-    800,
-    0
+    480.0,
+    340.0
    ],
    "size": [
     500,
@@ -346,7 +346,21 @@
    "FILE_3D_GLB,FILE_3D_GLTF,FILE_3D_FBX,FILE_3D_OBJ,FILE_3D_STL,FILE_3D_USDZ,FILE_3D"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "fastforks",
+   "bounding": [
+    -30.0,
+    -90.0,
+    1040.0,
+    1580.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

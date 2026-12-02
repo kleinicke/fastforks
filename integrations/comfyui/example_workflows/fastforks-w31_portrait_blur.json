@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -372.0
    ],
    "size": [
-    520,
-    200
+    640,
+    202
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Portrait mode: Remove background gives the subject's alpha; the photo is blurred (ComfyUI's Image Blur) and the sharp photo is composited back through the alpha, softened with Grow Mask. Raise `blur_radius` for a stronger blur; switch `model` to ben2 or birefnet for finer hair."
+    "**Needs in ComfyUI's `input` folder:** `example.png`\n\nPortrait mode: Remove background gives the subject's alpha; the photo is blurred (ComfyUI's Image Blur) and the sharp photo is composited back through the alpha, softened with Grow Mask. Raise `blur_radius` for a stronger blur; switch `model` to ben2 or birefnet for finer hair."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -66,8 +66,8 @@
    "id": 3,
    "type": "FastforksRemoveBackground",
    "pos": [
-    380,
-    0
+    540.0,
+    0.0
    ],
    "size": [
     330,
@@ -117,8 +117,8 @@
    "id": 4,
    "type": "ImageBlur",
    "pos": [
-    380,
-    320
+    540.0,
+    320.0
    ],
    "size": [
     300,
@@ -154,8 +154,8 @@
    "id": 5,
    "type": "GrowMask",
    "pos": [
-    740,
-    0
+    950.0,
+    0.0
    ],
    "size": [
     240,
@@ -191,8 +191,8 @@
    "id": 6,
    "type": "ImageCompositeMasked",
    "pos": [
-    1040,
-    0
+    1270.0,
+    0.0
    ],
    "size": [
     300,
@@ -239,8 +239,8 @@
    "id": 7,
    "type": "MaskToImage",
    "pos": [
-    740,
-    160
+    950.0,
+    160.0
    ],
    "size": [
     200,
@@ -273,8 +273,8 @@
    "id": 8,
    "type": "PreviewImage",
    "pos": [
-    970,
-    160
+    1270.0,
+    190.0
    ],
    "size": [
     300,
@@ -305,8 +305,8 @@
    "id": 9,
    "type": "PreviewImage",
    "pos": [
-    1380,
-    0
+    1650.0,
+    0.0
    ],
    "size": [
     300,
@@ -408,7 +408,34 @@
    "IMAGE"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    360.0,
+    460.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    510.0,
+    -90.0,
+    1470.0,
+    610.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

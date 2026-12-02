@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -416.0
    ],
    "size": [
-    520,
-    200
+    640,
+    246
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Optical flow between neighbouring frames (colour-coded) and, bottom, a warp: frame 1 is pushed along the flow of the chosen model, so a good flow gives a copy of frame 2. Compare RAFT, SEA-RAFT, GMFlow and WAFT."
+    "**Needs in ComfyUI's `input` folder:** `clip0.png` .. `clip2.png`\n\nOptical flow between neighbouring frames (colour-coded) and, bottom, a warp: frame 1 is pushed along the flow of the chosen model, so a good flow gives a copy of frame 2. Compare RAFT, SEA-RAFT, GMFlow and WAFT.\n\n**Orange group:** the same task in another pack; install it, or delete the group."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -64,8 +64,8 @@
    "id": 3,
    "type": "LoadImage",
    "pos": [
-    0,
-    360
+    0.0,
+    380.0
    ],
    "size": [
     300,
@@ -101,8 +101,8 @@
    "id": 4,
    "type": "LoadImage",
    "pos": [
-    0,
-    720
+    0.0,
+    760.0
    ],
    "size": [
     300,
@@ -138,8 +138,8 @@
    "id": 5,
    "type": "ImageBatch",
    "pos": [
-    330,
-    0
+    380.0,
+    0.0
    ],
    "size": [
     200,
@@ -177,8 +177,8 @@
    "id": 6,
    "type": "ImageBatch",
    "pos": [
-    330,
-    120
+    660.0,
+    120.0
    ],
    "size": [
     200,
@@ -221,8 +221,8 @@
    "id": 7,
    "type": "FastforksFlow",
    "pos": [
-    600,
-    0
+    1100.0,
+    0.0
    ],
    "size": [
     330,
@@ -257,7 +257,7 @@
     }
    ],
    "properties": {},
-   "title": "raft-small",
+   "title": "flow 1 (fastforks)",
    "widgets_values": [
     "raft-small",
     "auto",
@@ -269,8 +269,8 @@
    "id": 8,
    "type": "PreviewImage",
    "pos": [
-    960,
-    0
+    1510.0,
+    0.0
    ],
    "size": [
     300,
@@ -301,8 +301,8 @@
    "id": 9,
    "type": "FastforksWarp",
    "pos": [
-    1300,
-    0
+    1510.0,
+    340.0
    ],
    "size": [
     200,
@@ -340,8 +340,8 @@
    "id": 10,
    "type": "PreviewImage",
    "pos": [
-    1540,
-    0
+    1890.0,
+    0.0
    ],
    "size": [
     300,
@@ -372,8 +372,8 @@
    "id": 11,
    "type": "FastforksFlow",
    "pos": [
-    600,
-    360
+    1100.0,
+    360.0
    ],
    "size": [
     330,
@@ -406,7 +406,7 @@
     }
    ],
    "properties": {},
-   "title": "sea-raft-s",
+   "title": "flow 2 (fastforks)",
    "widgets_values": [
     "sea-raft-s",
     "auto",
@@ -418,8 +418,8 @@
    "id": 12,
    "type": "PreviewImage",
    "pos": [
-    960,
-    360
+    1510.0,
+    430.0
    ],
    "size": [
     300,
@@ -450,8 +450,8 @@
    "id": 13,
    "type": "FastforksFlow",
    "pos": [
-    600,
-    720
+    1100.0,
+    720.0
    ],
    "size": [
     330,
@@ -484,7 +484,7 @@
     }
    ],
    "properties": {},
-   "title": "gmflow-scale1-mixdata",
+   "title": "flow 3 (fastforks)",
    "widgets_values": [
     "gmflow-scale1-mixdata",
     "auto",
@@ -496,8 +496,8 @@
    "id": 14,
    "type": "PreviewImage",
    "pos": [
-    960,
-    720
+    1510.0,
+    770.0
    ],
    "size": [
     300,
@@ -528,8 +528,8 @@
    "id": 15,
    "type": "FastforksFlow",
    "pos": [
-    600,
-    1080
+    1100.0,
+    1080.0
    ],
    "size": [
     330,
@@ -562,7 +562,7 @@
     }
    ],
    "properties": {},
-   "title": "waft-a1",
+   "title": "flow 4 (fastforks)",
    "widgets_values": [
     "waft-a1",
     "auto",
@@ -574,8 +574,8 @@
    "id": 16,
    "type": "PreviewImage",
    "pos": [
-    960,
-    1080
+    1510.0,
+    1110.0
    ],
    "size": [
     300,
@@ -606,8 +606,8 @@
    "id": 17,
    "type": "Unimatch_OptFlowPreprocessor",
    "pos": [
-    1330,
-    720
+    1100.0,
+    1620.0
    ],
    "size": [
     330,
@@ -651,8 +651,8 @@
    "id": 18,
    "type": "PreviewImage",
    "pos": [
-    1690,
-    720
+    1510.0,
+    1620.0
    ],
    "size": [
     300,
@@ -818,7 +818,47 @@
    "IMAGE"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    920.0,
+    1220.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    1070.0,
+    -90.0,
+    1150.0,
+    1530.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 3,
+   "title": "Other packs (install them, or delete this group)",
+   "bounding": [
+    1070.0,
+    1530.0,
+    770.0,
+    420.0
+   ],
+   "color": "#b58b2a",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

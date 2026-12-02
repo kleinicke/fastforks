@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -372.0
    ],
    "size": [
-    520,
-    200
+    640,
+    202
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Segment by words: CLIPSeg turns the phrase in `text` into a mask (edit it: 'dress', 'person', 'hair'), Grow Mask widens it a little and LaMa fills the hole. Replace the phrase node with Segment (SAM) and a click for a sharper mask (see example 04)."
+    "**Needs in ComfyUI's `input` folder:** `example.png`\n\nSegment by words: CLIPSeg turns the phrase in `text` into a mask (edit it: 'dress', 'person', 'hair'), Grow Mask widens it a little and LaMa fills the hole. Replace the phrase node with Segment (SAM) and a click for a sharper mask (see example 04)."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -65,8 +65,8 @@
    "id": 3,
    "type": "FastforksSegment",
    "pos": [
-    380,
-    0
+    540.0,
+    0.0
    ],
    "size": [
     330,
@@ -108,8 +108,8 @@
    "id": 4,
    "type": "GrowMask",
    "pos": [
-    740,
-    0
+    950.0,
+    0.0
    ],
    "size": [
     240,
@@ -145,8 +145,8 @@
    "id": 5,
    "type": "FastforksInpaint",
    "pos": [
-    1040,
-    0
+    1270.0,
+    0.0
    ],
    "size": [
     330,
@@ -188,8 +188,8 @@
    "id": 6,
    "type": "MaskToImage",
    "pos": [
-    380,
-    320
+    950.0,
+    320.0
    ],
    "size": [
     200,
@@ -222,8 +222,8 @@
    "id": 7,
    "type": "PreviewImage",
    "pos": [
-    610,
-    320
+    1270.0,
+    320.0
    ],
    "size": [
     300,
@@ -254,8 +254,8 @@
    "id": 8,
    "type": "PreviewImage",
    "pos": [
-    1400,
-    0
+    1680.0,
+    0.0
    ],
    "size": [
     300,
@@ -341,7 +341,34 @@
    "IMAGE"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    360.0,
+    460.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    510.0,
+    -90.0,
+    1500.0,
+    740.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -416.0
    ],
    "size": [
-    520,
-    200
+    640,
+    246
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "Same model, three backends: auto (what fastforks picks on this machine), portable (plain PyTorch) and kernels (our CUDA or Metal kernels where there are any). The fourth entry of the backend dropdown, mlx, is the model's Apple MLX port (Apple silicon only): pick it in a copy of a branch on a Mac. Results should match; time and memory differ. Run the queue twice: the first run includes loading and compilation."
+    "**Needs in ComfyUI's `input` folder:** `example.png`\n\nSame model, three backends: auto (what fastforks picks on this machine), portable (plain PyTorch) and kernels (our CUDA or Metal kernels where there are any). The fourth entry of the backend dropdown, mlx, is the model's Apple MLX port (Apple silicon only): pick it in a copy of a branch on a Mac. Results should match; time and memory differ. Run the queue twice: the first run includes loading and compilation."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -66,8 +66,8 @@
    "id": 3,
    "type": "FastforksDepth",
    "pos": [
-    380,
-    0
+    540.0,
+    0.0
    ],
    "size": [
     330,
@@ -94,7 +94,7 @@
     }
    ],
    "properties": {},
-   "title": "depth-anything-v2-s (auto)",
+   "title": "depth (fastforks), backend auto",
    "widgets_values": [
     "depth-anything-v2-s",
     "auto",
@@ -106,8 +106,8 @@
    "id": 4,
    "type": "PreviewImage",
    "pos": [
-    740,
-    0
+    950.0,
+    0.0
    ],
    "size": [
     300,
@@ -138,8 +138,8 @@
    "id": 5,
    "type": "FastforksDepth",
    "pos": [
-    380,
-    420
+    540.0,
+    420.0
    ],
    "size": [
     330,
@@ -166,7 +166,7 @@
     }
    ],
    "properties": {},
-   "title": "depth-anything-v2-s (portable)",
+   "title": "depth (fastforks), backend portable",
    "widgets_values": [
     "depth-anything-v2-s",
     "portable",
@@ -178,8 +178,8 @@
    "id": 6,
    "type": "PreviewImage",
    "pos": [
-    740,
-    420
+    950.0,
+    420.0
    ],
    "size": [
     300,
@@ -210,8 +210,8 @@
    "id": 7,
    "type": "FastforksDepth",
    "pos": [
-    380,
-    840
+    540.0,
+    840.0
    ],
    "size": [
     330,
@@ -238,7 +238,7 @@
     }
    ],
    "properties": {},
-   "title": "depth-anything-v2-s (kernels)",
+   "title": "depth (fastforks), backend kernels",
    "widgets_values": [
     "depth-anything-v2-s",
     "kernels",
@@ -250,8 +250,8 @@
    "id": 8,
    "type": "PreviewImage",
    "pos": [
-    740,
-    840
+    950.0,
+    840.0
    ],
    "size": [
     300,
@@ -329,7 +329,34 @@
    "IMAGE"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    360.0,
+    460.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    510.0,
+    -90.0,
+    770.0,
+    1260.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4

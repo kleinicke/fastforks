@@ -4,14 +4,14 @@
  "nodes": [
   {
    "id": 1,
-   "type": "Note",
+   "type": "MarkdownNote",
    "pos": [
     0,
-    -260
+    -394.0
    ],
    "size": [
-    520,
-    200
+    640,
+    224
    ],
    "flags": {},
    "order": 1,
@@ -20,15 +20,15 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "One photo, five conditioning images for ControlNet: depth, surface normals, soft edges (HED), a pose skeleton and an ADE20K segmentation map. Wire any IMAGE output into ComfyUI's Apply ControlNet instead of the preview. Every node takes a `model` dropdown (depth 32 models, normals, edges, pose, 25 semantic segmenters)."
+    "**Needs in ComfyUI's `input` folder:** `example.png`\n\nOne photo, five conditioning images for ControlNet: depth, surface normals, soft edges (HED), a pose skeleton and an ADE20K segmentation map. Wire any IMAGE output into ComfyUI's Apply ControlNet instead of the preview. Every node takes a `model` dropdown (depth 32 models, normals, edges, pose, 25 semantic segmenters)."
    ]
   },
   {
    "id": 2,
    "type": "LoadImage",
    "pos": [
-    0,
-    0
+    0.0,
+    0.0
    ],
    "size": [
     300,
@@ -68,8 +68,8 @@
    "id": 3,
    "type": "FastforksDepth",
    "pos": [
-    380,
-    0
+    540.0,
+    0.0
    ],
    "size": [
     330,
@@ -108,8 +108,8 @@
    "id": 4,
    "type": "PreviewImage",
    "pos": [
-    740,
-    0
+    950.0,
+    0.0
    ],
    "size": [
     300,
@@ -140,8 +140,8 @@
    "id": 5,
    "type": "FastforksNormals",
    "pos": [
-    380,
-    400
+    540.0,
+    400.0
    ],
    "size": [
     330,
@@ -180,8 +180,8 @@
    "id": 6,
    "type": "PreviewImage",
    "pos": [
-    740,
-    400
+    950.0,
+    400.0
    ],
    "size": [
     300,
@@ -212,8 +212,8 @@
    "id": 7,
    "type": "FastforksEdges",
    "pos": [
-    380,
-    800
+    540.0,
+    800.0
    ],
    "size": [
     330,
@@ -252,8 +252,8 @@
    "id": 8,
    "type": "PreviewImage",
    "pos": [
-    740,
-    800
+    950.0,
+    800.0
    ],
    "size": [
     300,
@@ -284,8 +284,8 @@
    "id": 9,
    "type": "FastforksPose",
    "pos": [
-    380,
-    1200
+    540.0,
+    1200.0
    ],
    "size": [
     330,
@@ -337,8 +337,8 @@
    "id": 10,
    "type": "PreviewImage",
    "pos": [
-    740,
-    1200
+    950.0,
+    1200.0
    ],
    "size": [
     300,
@@ -369,8 +369,8 @@
    "id": 11,
    "type": "FastforksSemanticSegment",
    "pos": [
-    380,
-    1600
+    540.0,
+    1600.0
    ],
    "size": [
     330,
@@ -428,8 +428,8 @@
    "id": 12,
    "type": "PreviewImage",
    "pos": [
-    740,
-    1600
+    950.0,
+    1600.0
    ],
    "size": [
     300,
@@ -539,7 +539,34 @@
    "IMAGE"
   ]
  ],
- "groups": [],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Inputs",
+   "bounding": [
+    -30.0,
+    -90.0,
+    360.0,
+    460.0
+   ],
+   "color": "#88A",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "fastforks",
+   "bounding": [
+    510.0,
+    -90.0,
+    770.0,
+    2020.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
  "config": {},
  "extra": {},
  "version": 0.4
