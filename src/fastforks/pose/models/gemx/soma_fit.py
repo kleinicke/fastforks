@@ -192,18 +192,24 @@ class Fitter:
         out[:, :, :3, 3] = rig.positions @ out[:, :, :3, 3]
         return out
 
-    def __call__(self, identity: np.ndarray) -> Identity:
-        """Identity coefficients `[B, 128]` -> the rest shape and skeleton in the bind pose."""
+    def settle(self, skeleton: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """The fitted public skeleton `[B, 78, 4, 4]` -> it and the repose's world transforms (template rotations)."""
         rig = self.rig
-        shape = (rig.mean + (np.asarray(identity, np.float32) @ rig.basis).reshape(len(identity), -1, 3)) * CM
         parents = rig.public_parents
-        public = self.expand(self.skeleton(shape))[:, rig.public]
+        public = self.expand(skeleton)[:, rig.public]
         # repose: the fitted skeleton takes the template's local rotations, centred over x and z, feet on the ground
         local = to_local(public, parents)
         local[:, :, :3, :3] = rig.bind_local[rig.public, :3, :3]
         local[:, _ROOT, [0, 2], 3] = 0
         world = forward_kinematics(local, parents)
         world[:, :, 1, 3] -= world[:, :, 1, 3].min(1, keepdims=True)
+        return public, world
+
+    def __call__(self, identity: np.ndarray) -> Identity:
+        """Identity coefficients `[B, 128]` -> the rest shape and skeleton in the bind pose."""
+        rig = self.rig
+        shape = (rig.mean + (np.asarray(identity, np.float32) @ rig.basis).reshape(len(identity), -1, 3)) * CM
+        public, world = self.settle(self.skeleton(shape))
         rest = skin(self.public_weights, world @ inverse(public), shape)
         world[:, 0] = np.eye(4)
         return Identity(rest.astype(np.float32), self.expand(world).astype(np.float32))

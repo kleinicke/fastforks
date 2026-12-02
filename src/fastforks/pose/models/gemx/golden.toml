@@ -21,5 +21,5 @@ symbols = {"dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a6
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
 date = "2026-12-02"
-mean_px = 0.02259
+mean_px = 0.02258
 p99_px = 0.08344

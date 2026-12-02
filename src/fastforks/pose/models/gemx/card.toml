@@ -14,6 +14,7 @@ limitations = [
   "The network predicts no confidence: keypoint_scores and scores are 1.",
   "Joint rotations are relative to the parent joint; the root joint is the pelvis (Hips) and carries no translation: add `translation` to `vertices` and `keypoints_3d` for camera coordinates.",
   "Body pose only: no hands, no face, no motion model (GEM-X Hand Pose and Body Motion are not included).",
+  "On CUDA the person crop (OpenCV-exact bilinear) and the SOMA identity fit run on the GPU (torch, float64 covariance and SVD); the NumPy / MLX host path is kept for Mac and CPU. The GPU fit matches the NumPy one to 2e-6 m.",
   "The golden is the PyTorch port itself (float32 CPU); against NVIDIA's code the port was checked to 2e-6 in the head outputs and 3.6e-6 m in the SOMA joints and vertices (Mac, py-soma-x 0.3.3).",
 ]
 

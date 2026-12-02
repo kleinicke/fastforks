@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import torch
 
+from .cuda import GpuFitter
 from .soma_correctives import IN
 from .soma_fit import Fitter
 from .soma_pose import pose
@@ -43,7 +44,7 @@ class Body:
     def __init__(self, rig: Rig, converted: Mapping[str, np.ndarray], device: torch.device) -> None:
         """`rig`: `soma_rig.load`; `converted`: `soma_correctives.arrays`."""
         self.rig = rig
-        self.fit = Fitter(rig)
+        self.fit = GpuFitter(rig, device) if device.type == "cuda" else Fitter(rig)
         self.device = device
         self.weights = torch.from_numpy(self.fit.weights).to(device)
         self.correctives = {k: torch.from_numpy(v).to(device) for k, v in converted.items()}
@@ -65,7 +66,7 @@ class Body:
         def put(a: np.ndarray) -> torch.Tensor:
             return torch.from_numpy(np.ascontiguousarray(a, np.float32)).to(self.device)
 
-        rest = put(person.rest)
+        rest = person.rest if isinstance(person.rest, torch.Tensor) else put(person.rest)
         shaped = rest + correctives(self.correctives, put(posed.rotations), rest.shape[1])
         transforms = put(posed.world @ inverse(person.bind))
         blended = (self.weights @ transforms[:, :, :3].reshape(len(rest), -1, 12)).reshape(len(rest), -1, 3, 4)

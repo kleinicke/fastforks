@@ -17,7 +17,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`dwpose-m`](#rtmpose) | yes | 4.86, 33.8x | 200, 0.25x |
 | [`dwpose-s`](#rtmpose) | yes | 3.35, 51.6x | 178, 0.21x |
 | [`dwpose-t`](#rtmpose) | yes | 2.52, 63.6x | 152, 0.18x |
-| [`gem-x-body`](#gemx) | yes | – | – |
+| [`gem-x-body`](#gemx) | yes | 155 | 2268 |
 | [`hrnet-w32`](#hrnet) | yes | 9.75, 18.0x | 194, 0.6x |
 | [`hrnet-w32-384`](#hrnet) | yes | 19.7, 9.7x | 294, 0.39x |
 | [`hrnet-w48`](#hrnet) | yes | 15.6, 12.8x | 262, 0.57x |
@@ -339,7 +339,9 @@ NVIDIA's GEM-X body pose (2025): from one image and a box around each person, th
 
 Commercial use: yes.
 
-Speed and memory not measured for: `gem-x-body`.
+| variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
+|---|---|---|---|---|
+| `gem-x-body` | synthetic (1080x1920) | original<br>portable<br>kernels | –<br>886<br>155 | –<br>3879 / 3908<br>2156 / 2268 |
 
 <details><summary>Details</summary>
 
@@ -356,6 +358,8 @@ Speed and memory not measured for: `gem-x-body`.
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, scale_params, shape_params, joint_coords, joint_rotations; label_set: `soma-77`
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `gem-x-body` not measured yet
+- `gem-x-body` load / first call: portable 4.47 s / 0.886 s, kernels 4.42 s / 0.156 s
+- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Parity
 
@@ -371,6 +375,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable float32 and ker
 - The network predicts no confidence: keypoint_scores and scores are 1.
 - Joint rotations are relative to the parent joint; the root joint is the pelvis (Hips) and carries no translation: add `translation` to `vertices` and `keypoints_3d` for camera coordinates.
 - Body pose only: no hands, no face, no motion model (GEM-X Hand Pose and Body Motion are not included).
+- On CUDA the person crop (OpenCV-exact bilinear) and the SOMA identity fit run on the GPU (torch, float64 covariance and SVD); the NumPy / MLX host path is kept for Mac and CPU. The GPU fit matches the NumPy one to 2e-6 m.
 - The golden is the PyTorch port itself (float32 CPU); against NVIDIA's code the port was checked to 2e-6 in the head outputs and 3.6e-6 m in the SOMA joints and vertices (Mac, py-soma-x 0.3.3).
 
 </details>

@@ -21,7 +21,7 @@ from fastforks.features.models.dinov3.net import CONFIGS, DINOv3ViT
 from fastforks.features.models.dinov3.params import Params as DinoParams
 from fastforks.pose._runner import MeshRunner
 
-from . import host, net, soma_correctives, soma_rig
+from . import cuda, host, net, soma_correctives, soma_rig
 from .params import mesh_shapes
 from .soma import Body
 
@@ -107,10 +107,13 @@ class Portable(MeshRunner):
         """Meshes and keypoints of the people in `boxes`; every score is 1 (the network predicts no confidence)."""
         assert boxes is not None  # noqa: S101 - the task API checks top-down calls
         height, width = image.shape[-2:]
-        picture = (image[0].permute(1, 2, 0) * 255).round().clamp(0, 255).byte().cpu().numpy()
+        picture = (image[0].permute(1, 2, 0) * 255).round().clamp(0, 255).byte()
         squares = host.square_boxes(boxes.float().cpu().numpy())
         k = host.default_intrinsics(width, height, len(squares))
-        crops = torch.from_numpy(host.prepare(picture, squares)).to(self.pose.device, self.pose.dtype)
+        if self.pose.device.type == "cuda":  # the same integer arithmetic on the device
+            crops = cuda.prepare(picture, squares, self.pose.device).to(self.pose.dtype)
+        else:
+            crops = torch.from_numpy(host.prepare(picture.cpu().numpy(), squares)).to(self.pose.device, self.pose.dtype)
         cliff = torch.from_numpy(host.cliff_features(squares, k)).to(self.pose.device)
         body = self.network(crops, cliff)
         shift = host.translation(body.camera.cpu().numpy(), squares, k)
