@@ -201,10 +201,10 @@ class _Fit:
         j_lat_f = -(g[:, None, 0] * u0 + g[:, None, 1] * u1) / m + gu * (m2 - 1) / m**2
         return j_up, np.concatenate([j_lat_g, j_lat_f[..., None]], -1)
 
-    def step(
-        self, res: tuple[np.ndarray, np.ndarray], weights: tuple[np.ndarray, np.ndarray], lamb: np.ndarray
-    ) -> None:
-        """One damped Gauss-Newton step on the camera and the gravity."""
+    def normal_equations(
+        self, res: tuple[np.ndarray, np.ndarray], weights: tuple[np.ndarray, np.ndarray]
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """The Gauss-Newton system `(hess [B, 3, 3], grad [B, 3])` of the current estimate (float64)."""
         j_up, j_lat = self.jacobians()
         b = self.b
         j = np.concatenate([j_up.reshape(b, -1, 3), j_lat], 1).astype(np.float64)  # [B, 3N, 3]
@@ -212,7 +212,16 @@ class _Fit:
         w = np.concatenate([np.repeat(weights[0], 2, 1), weights[1]], 1).astype(np.float64)
         jw = j * w[..., None]
         grad = np.matmul(jw.transpose(0, 2, 1), r[..., None])[..., 0]
-        hess = np.matmul(jw.transpose(0, 2, 1), j)
+        return np.matmul(jw.transpose(0, 2, 1), j), grad
+
+    def terms(self) -> tuple[np.ndarray, Callable[[], tuple[np.ndarray, np.ndarray]]]:
+        """The cost `[B]` of the current estimate and, lazily, its Gauss-Newton system."""
+        res = self.residuals()
+        cost, weights = self.costs(res)
+        return cost, lambda: self.normal_equations(res, weights)
+
+    def step(self, hess: np.ndarray, grad: np.ndarray, lamb: np.ndarray) -> None:
+        """One damped Gauss-Newton step on the camera and the gravity."""
         diag = np.diagonal(hess, axis1=-2, axis2=-1) * lamb[:, None]
         hess = hess + np.einsum("bi,ij->bij", np.maximum(diag, 1e-6), np.eye(3))
         try:
@@ -228,13 +237,11 @@ class _Fit:
 
     def run(self) -> None:
         """The LM loop of `LMOptimizer.optimize`."""
-        res = self.residuals()
-        cost, weights = self.costs(res)
+        cost, system = self.terms()
         lamb = np.full(self.b, LAMBDA, F32)
         for _ in range(STEPS):
-            self.step(res, weights, lamb)
-            res = self.residuals()
-            new_cost, weights = self.costs(res)
+            self.step(*system(), lamb)
+            new_cost, system = self.terms()
             lamb = np.clip(lamb * np.where(new_cost > cost, 10.0, 0.1), *LAMBDA_RANGE).astype(F32)
             if np.allclose(new_cost, cost, rtol=TOL, atol=TOL):
                 break
@@ -249,13 +256,16 @@ def _angles(g: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def calibrate(
-    image: np.ndarray, p: Params, fields: Callable[[np.ndarray], Sequence[np.ndarray]]
+    image: np.ndarray,
+    p: Params,
+    fields: Callable[[np.ndarray], Sequence[np.ndarray]],
+    fit_class: type[_Fit] = _Fit,
 ) -> dict[str, np.ndarray]:
     """Camera and gravity of `[B, 3, H, W]` RGB in `[0, 1]`; `fields(x)` is the network (four arrays of its fields)."""
     x, scales, crop = preprocess(image, p.resize, p.edge)
     names = ("up_field", "up_confidence", "latitude_field", "latitude_confidence")
     data = dict(zip(names, (np.asarray(a, F32) for a in fields(x)), strict=True))
-    fit = _Fit(data, scales)
+    fit = fit_class(data, scales)
     fit.run()
     size = np.array([fit.w, fit.h], F32) - crop  # undo_scale_crop: the crop, then the scale
     c = (fit.c - crop / 2) / scales
