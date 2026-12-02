@@ -206,7 +206,7 @@ def _uncalibrated(net: StereoModel, a: torch.Tensor, b: torch.Tensor, v: Verifie
     h1, h2, size, flipped = rectify_uncalibrated(v.geometry.F, v.points1[keep], v.points2[keep], tuple(a.shape[-2:]))  # ty: ignore[invalid-argument-type, unresolved-attribute]
     left, right = warp_homography(a, h1, size), warp_homography(b, h2, size)
     r = net(left, right)
-    d = r.disparity.float()  # ty: ignore[unresolved-attribute]
+    d = torch.as_tensor(r.disparity).to(a.device).float()  # the array runners (MLX) return NumPy
     # the match x - d of each rectified left pixel must lie on the second photo
     xs = torch.arange(size[1], device=d.device, dtype=d.dtype) - d
     ys = torch.arange(size[0], device=d.device, dtype=d.dtype)[:, None].expand_as(d)
@@ -216,7 +216,7 @@ def _uncalibrated(net: StereoModel, a: torch.Tensor, b: torch.Tensor, v: Verifie
     d = d.where(seen > 0.5, torch.nan)  # noqa: PLR2004 - at least half covered
     photo = tuple(a.shape[-2:])
     disparity = _sample(d, h1, photo)  # ty: ignore[invalid-argument-type]
-    confidence = None if r.confidence is None else _sample(r.confidence, h1, photo)  # ty: ignore[invalid-argument-type]
+    confidence = None if r.confidence is None else _sample(torch.as_tensor(r.confidence).to(a.device), h1, photo)  # ty: ignore[invalid-argument-type]
     stereo = plain_result(disparity, confidence, {}, r.model, r.backend, r.options, device=disparity.device)
     return PhotoStereo(stereo, a, v, H1=h1, H2=h2, rectified=(left, right), flipped=flipped, scale=scale)
 
