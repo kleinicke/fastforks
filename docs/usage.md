@@ -1132,7 +1132,7 @@ python tools/mlx_tune.py survey --mps && python tools/mlx_tune.py ratios   # MLX
 
 ## torch.compile, torch.export, ONNX and TensorRT
 
-Every model has `model.module()`, the traceable part of the portable model (what it covers per task: [API](api/index.md#what-modulemodule-covers); stereo and depth include scaling, padding, network and cropping) as an `nn.Module`
+Every model has `model.module()`, the traceable part of the portable model (what it covers per task: [API](api/index.md#what-modelmodule-covers); stereo and depth include scaling, padding, network and cropping) as an `nn.Module`
 (inputs and outputs as the task's runner takes and returns them; see the API pages): for stereo RGB `[B, 3, H, W]`
 float32 in `[0, 1]` for both views in, disparity `[B, H, W]` float32 out; depth one image in, its main map out. Call
 it under `torch.inference_mode()`. ONNX and TensorRT export and `TensorRTEngine` work the same way for every
