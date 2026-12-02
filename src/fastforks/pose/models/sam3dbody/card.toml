@@ -15,7 +15,7 @@ limitations = [
   "Hands outside the image are unstable in the network itself: moving the person box by half a pixel moves their keypoints by tens of pixels, and float16 differs from float32 by as much.",
   "As in Meta's code, a person alone and the same person in a group differ slightly (about 2 px and 3 mm on a photo, more with unclear hands): alone, the second body pass gets only the usable wrist and elbow prompts; in a group everyone gets four, placeholders included.",
   "Person crops follow OpenCV 4 warpAffine; Meta's code run with OpenCV 5 gets crops up to 3 grey levels off and results that differ accordingly.",
-  "CUDA is unmeasured.",
+  "CUDA, RTX 5060 Ti, float16 `kernels` against portable float32 on one person: keypoints mean 0.11 px, max 0.5 px; vertices mean 0.00014, max 0.0012; body pose mean 0.0003.",
 ]
 
 [upstream]
@@ -46,8 +46,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-status = "none"
-reason = "Not added yet: portable only in this first port, and no CUDA measurement to start from."
+kernels = ["fastbb", "dpt_fused", "swiglu", "mhr_rig"]
 
 [output]
 label_set = "mhr-70"
