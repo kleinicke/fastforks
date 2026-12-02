@@ -206,6 +206,7 @@ rtmpose = "OpenMMLab's RTMPose (t, s, m, l; 256x192 and 384x288): real-time top-
 sapiens2_pose = "Meta's Sapiens2 (2026): top-down 2D human pose with 308 keypoints (body, feet, hands and a dense face) from person boxes. Custom Sapiens2 licence with use restrictions (commercial use allowed, not in the commercial pack)."
 gemx = "NVIDIA's GEM-X body pose (2025): from one image and a box around each person, the body as a 3D SOMA mesh with 77 joint rotations, shape and 2D and 3D keypoints, from a DINOv3 ViT-H+ backbone. Apache-2.0 code; NVIDIA Open Model License weights (the model card says ready for commercial use)."
 vitpose = "ViTPose and ViTPose++ (base, small, large, huge): top-down 2D human pose with a plain vision transformer, from the weights published by the University of Sydney on Hugging Face. Apache-2.0."
+nlf = "NLF-L (Neural Localizer Fields, Sárándi and Pons-Moll, 2024): 3D human pose from one image and a box around each person; the 24 SMPL joints in 2D and in metres, with an expected error per joint. MIT code; non-commercial research weights."
 sam3dbody = "Meta's SAM 3D Body (2025): from one image and a box around each person, the body as a 3D mesh with its pose and shape, plus 70 keypoints in 2D and 3D. Meta's SAM License (conditions apply); the weights are gated on Hugging Face."
 
 # --- interpolation
