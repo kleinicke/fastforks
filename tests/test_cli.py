@@ -1,4 +1,5 @@
 import argparse
+import importlib.metadata
 import importlib.util
 import io
 import os
@@ -678,3 +679,15 @@ def test_cache_size_counts_each_inode_once(tmp_path):
     except OSError:
         pytest.skip("no symlink right (Windows without Developer Mode)")
     assert _tree_size(tmp_path) == 1500
+
+
+def test_version_flag(capsys):
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--version"])
+    assert e.value.code == 0
+    assert capsys.readouterr().out == f"fastforks {importlib.metadata.version('fastforks-core')}\n"
+
+
+def test_list_task_name_as_pattern_points_to_the_task_flag(capsys):
+    assert cli.main(["list", "depth"]) == 0
+    assert "fastforks list --task depth" in capsys.readouterr().err

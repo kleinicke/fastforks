@@ -63,6 +63,7 @@ import csv
 import difflib
 import gc
 import importlib
+import importlib.metadata
 import importlib.resources
 import importlib.util
 import io
@@ -143,8 +144,12 @@ def _list(args: argparse.Namespace) -> None:
     if registry.commercial_only() and args.commercial is None:
         print(f"{registry.COMMERCIAL_ONLY_ENV}=1: showing only models cleared for commercial use", file=sys.stderr)
     if not ids and args.pattern != "*":  # exit 0 like the hint below: a filter, not an error
-        close = difflib.get_close_matches(args.pattern.lower(), list(_all_cards()), n=3)
-        hint = f"; did you mean {', '.join(close)}?" if close else ""
+        name = args.pattern.lower()
+        if name in registry.TASKS:  # the pattern is on model ids; a task's name is a likely mix-up
+            hint = f"; {name} is a task: fastforks list --task {name}"
+        else:
+            close = difflib.get_close_matches(name, list(_all_cards()), n=3)
+            hint = f"; did you mean {', '.join(close)}?" if close else ""
         print(f"no model matches {args.pattern!r} (with these filters){hint}", file=sys.stderr)
     if not ids and args.commercial == "yes":
         print(
@@ -1216,6 +1221,7 @@ def _weights_local(card: ModelCard, v: Variant) -> bool:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line; returns the exit status."""
     ap = argparse.ArgumentParser(prog="fastforks", description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    ap.add_argument("--version", action="version", version=f"fastforks {importlib.metadata.version('fastforks-core')}")
     sub = ap.add_subparsers(required=True)
     p = sub.add_parser("list", help="installed models")
     p.add_argument("pattern", nargs="?", default="*", help="shell-style pattern on the model id (case-insensitive)")

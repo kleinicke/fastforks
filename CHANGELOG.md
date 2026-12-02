@@ -226,6 +226,8 @@ Two small model families are new (PP-LCNet document orientation and UVDoc, for t
 
 ### API changes
 
+- `fastforks --version` prints the installed version; `fastforks list <task>` with no match now points to
+  `--task <task>` (the pattern is matched on model ids).
 - `Model.warmup(sizes)` runs the first call of each input size ahead of time (compiles, MLX graphs).
 - `registry.allow_noncommercial()` lets a front end with its own opt-in allow non-commercial weights.
 - `files.download_progress(callback)` reports the bytes of each download in a block to a front end; downloads
