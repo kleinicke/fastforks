@@ -560,7 +560,13 @@ class Model:
         if kind == "numpy":
             return cast("_Result", arrays.convert(result, "numpy"))
         if self.__dict__.get("_arrays"):  # an array runner's result as tensors, on MPS where it stands in for it
-            return cast("_Result", arrays.convert(result, "torch", getattr(self, "_result_device", None)))
+            device = getattr(self, "_result_device", None)
+            out = arrays.convert(result, "torch", device)
+            if self.card.task == "stereo":  # its views hold NumPy maps after a plain call: tensors like every task
+                from fastforks.stereo.calibrated import host_views_to_torch  # noqa: PLC0415 - stereo only
+
+                out = host_views_to_torch(out, None if device is None else torch.device(str(device)))
+            return cast("_Result", out)
         return self._move_result(result)
 
     def __repr__(self) -> str:

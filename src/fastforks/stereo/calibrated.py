@@ -703,6 +703,27 @@ def plain_result(  # noqa: PLR0913, PLR0917 - the maps, then what every result n
     return result
 
 
+def host_views_to_torch(result: StereoResult, device: torch.device | None = None) -> StereoResult:
+    """`result` with the NumPy maps of an array runner's plain call (`HOST` views) as tensors on `device` (CPU if None).
+
+    The MLX port computes on arrays; a call that asked for torch outputs (the default with torch installed) gets
+    tensors like every other task, calibrated or `run_many` views are left as they are.
+    """
+    by_view = result.__dict__.get("_by_view")
+    if not by_view or not any(v.__dict__.get("_device") is arrays.HOST for v in by_view.values()):
+        return result
+    target = device or torch.device("cpu")
+
+    def one(v: StereoView) -> StereoView:
+        if v.__dict__.get("_device") is not arrays.HOST:
+            return v
+        maps = {"disparity": v.disparity, "confidence": v.confidence, **v.extras}
+        tensors = {k: None if m is None else arrays.to_torch(m, target) for k, m in maps.items()}
+        return make_view(v.name, tensors, v.rectification, image=v.__dict__.get("_image"), device=target)
+
+    return dataclasses.replace(result, _by_view={n: one(v) for n, v in by_view.items()})
+
+
 def build_result(
     model: StereoModel,
     geometry: Geometry | None,

@@ -3328,3 +3328,19 @@ def test_mlx_bisenet_matches_torch():
         top2 = want.topk(2, dim=1).values
         clear = top2[:, 0] - top2[:, 1] > 1e-3  # pixels without a near-tie
         assert torch.equal(torch.as_tensor(hand.labels(image.numpy()))[clear], want.argmax(1)[clear])
+
+
+def test_stereo_host_views_become_tensors():
+    from fastforks._core import arrays  # noqa: PLC0415
+    from fastforks.stereo.calibrated import StereoResult, host_views_to_torch, make_view  # noqa: PLC0415
+
+    maps = {"disparity": np.ones((2, 3), np.float32), "confidence": None}
+    result = StereoResult(
+        "test@1",
+        core_model.Backend("portable", "mlx", "float16"),
+        _by_view={"left": make_view("left", maps, None, device=arrays.HOST)},
+    )
+    out = host_views_to_torch(result)
+    assert isinstance(out.disparity, torch.Tensor)
+    assert out.disparity.shape == (2, 3)
+    assert isinstance(result.disparity, np.ndarray)
