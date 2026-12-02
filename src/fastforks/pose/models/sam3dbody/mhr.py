@@ -16,6 +16,7 @@ Units are centimetres.
 
 from __future__ import annotations
 
+import copy
 import math
 from typing import TYPE_CHECKING
 
@@ -124,6 +125,24 @@ class MHR:
         self.skin_joint = sd[skin + "skin_indices_flattened"].to(device, torch.long)
         self.skin_vertex = sd[skin + "vert_indices_flattened"].to(device, torch.long)
         self.skin_weight = get(skin + "skin_weights_flattened")
+
+    def subset(self, vertices: torch.Tensor) -> MHR:
+        """The model of `vertices` (indices) alone: the same skeleton, a mesh of only those, without faces."""
+        out = copy.copy(self)
+        keep = vertices.to(self.base_shape.device)
+        out.base_shape = self.base_shape[keep]
+        out.identity = self.identity[:, keep]
+        out.expression = self.expression[:, keep]
+        hidden = self.dense.shape[1]
+        out.dense = self.dense.reshape(-1, 3, hidden)[keep].reshape(-1, hidden)
+        index = torch.full((self.base_shape.shape[0],), -1, dtype=torch.long, device=keep.device)
+        index[keep] = torch.arange(keep.numel(), device=keep.device)
+        entries = (index[self.skin_vertex] >= 0).nonzero()[:, 0]
+        out.skin_joint = self.skin_joint[entries]
+        out.skin_vertex = index[self.skin_vertex[entries]]
+        out.skin_weight = self.skin_weight[entries]
+        out.faces = self.faces[:0]
+        return out
 
     def skeleton(self, joints: torch.Tensor) -> torch.Tensor:
         """Global skeleton states `[B, J, 8]` of joint parameters `[B, J, 7]` (float64 on the CPU)."""
