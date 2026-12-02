@@ -279,8 +279,11 @@ def _forward() -> type[torch.nn.Module]:
             fn: Callable[..., Any],
             output_names: tuple[str, ...] = (),
             query_scores: Callable[[torch.Tensor], torch.Tensor] | None = None,
+            input_names: tuple[str, ...] = (),
         ) -> None:
             """Wrap `net`; `fn` is called as `fn(net, *inputs)`. `output_names` name a tuple output in an ONNX export.
+
+            `input_names` name the inputs in an ONNX export where they are not the task's (`TaskSpec.inputs`).
 
             `query_scores` (detection transformers): `logits [B, Q, C]` -> the per-query score `[B, Q]`; the CLI's
             TensorRT check then matches the scored queries by box (an encoder top-k may pick or order them differently).
@@ -289,6 +292,7 @@ def _forward() -> type[torch.nn.Module]:
             self.net = net
             self.fn = fn
             self.output_names = output_names
+            self.input_names = input_names
             self.query_scores = query_scores
             self.training = net.training  # a new Module starts in training mode; only this flag, no recursion
 

@@ -13,12 +13,13 @@ import numpy as np
 import torch
 
 from fastforks._core.checkpoint import load_strict
+from fastforks._core.runner import host as host_code
 from fastforks.features.models.dinov3 import model as dino
 from fastforks.features.models.dinov3.config import REGISTERS
 from fastforks.features.models.dinov3.native import backbone_periods, backbone_state
 from fastforks.features.models.dinov3.net import CONFIGS, DINOv3ViT
 from fastforks.features.models.dinov3.params import Params as DinoParams
-from fastforks.pose._runner import MeshRunner
+from fastforks.pose._runner import Forward, MeshRunner
 from fastforks.shared.arena import upload
 
 from . import cuda, host, net, soma, soma_correctives, soma_rig
@@ -70,11 +71,9 @@ class BodyPose:
         else:
             self.backbone = backbone.to(device)
 
-    @torch.inference_mode()
-    def __call__(self, crops: torch.Tensor, squares: np.ndarray, intrinsics: np.ndarray) -> net.GemBody:
-        """Normalised crops `[B, 3, 256, 256]` of the people in `squares` `[B, 3]` (`host.square_boxes`): a forward."""
+    def network(self, crops: torch.Tensor, cliff: torch.Tensor) -> net.GemBody:
+        """Normalised crops `[B, 3, 256, 256]` and their CLIFF features `[B, 3]` (`host.cliff_features`): a forward."""
         context = self.backbone(crops.to(self.device, self.dtype))[:, 1 + REGISTERS :].float()
-        cliff = torch.from_numpy(host.cliff_features(squares, intrinsics)).to(self.device)
         return self.head(context, cliff)
 
 
@@ -82,6 +81,7 @@ class Portable(MeshRunner):
     """Plain PyTorch. float16: the backbone's weights and activations; the head and the body model stay float32."""
 
     dtypes = ("float32", "float16")
+    compiled_methods = ("_network",)  # the crops and the SOMA body model (partly NumPy) stay eager
 
     def __init__(self, ctx: Context) -> None:
         """Build the two networks and the body model."""
@@ -99,9 +99,32 @@ class Portable(MeshRunner):
         return None
 
     def networks(self) -> tuple[torch.nn.Module, ...]:
-        """The head and the backbone; the body model around them runs partly in NumPy, so there is no `module()`."""
+        """The head and the backbone."""
         return (self.pose.head, *(m for m in (self.pose.backbone,) if isinstance(m, torch.nn.Module)))
 
+    def module(self) -> torch.nn.Module:
+        """Backbone and head: crops `[B, 3, 256, 256]` RGB in `[0, 1]` and CLIFF features `[B, 3]` -> SOMA parameters.
+
+        Outputs: `rotations` `[B, 77, 3, 3]`, `identity` `[B, 128]`, `scales` `[B, 57]`, `camera` `[B, 3]` (crop
+        camera); the crops, `host.cliff_features` and the SOMA body model stay outside.
+        """
+        mean, std = (torch.from_numpy(v).to(self.ctx.device).view(1, 3, 1, 1) for v in (host.MEAN, host.STD))
+
+        def fn(_net: torch.nn.Module, crops: torch.Tensor, cliff: torch.Tensor) -> tuple[torch.Tensor, ...]:
+            return tuple(self.pose.network((crops - mean) / std, cliff))[:4]
+
+        names = ("rotations", "identity", "scales", "camera")
+        return Forward(torch.nn.ModuleList(self.networks()), fn, output_names=names, input_names=("image", "cliff"))
+
+    def example_extras(self, crops: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        """`module()`'s CLIFF input for example crops: a person centred in the image, its crop as wide as the focal."""
+        return (crops.new_tensor((0.0, 0.0, 1.0)).expand(crops.shape[0], 3).contiguous(),)
+
+    def _network(self, crops: torch.Tensor, cliff: torch.Tensor) -> net.GemBody:
+        """`BodyPose.network`: the compiled entry point."""
+        return self.pose.network(crops, cliff)
+
+    @host_code
     def __call__(self, image: torch.Tensor, boxes: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """Meshes and keypoints of the people in `boxes`; every score is 1 (the network predicts no confidence)."""
         assert boxes is not None  # noqa: S101 - the task API checks top-down calls
@@ -128,7 +151,8 @@ class Portable(MeshRunner):
                 if cuda_crops
                 else torch.from_numpy(host.prepare(pixels, chunk))
             )
-            got = {name: t.cpu().numpy() for name, t in self.pose(crops, chunk, k)._asdict().items()}
+            cliff = torch.from_numpy(host.cliff_features(chunk, k)).to(self.ctx.device)
+            got = {name: t.cpu().numpy() for name, t in self._network(crops, cliff)._asdict().items()}
             body = self.body(got["identity"], got["scales"], got["rotations"], np.zeros((len(chunk), 3), np.float32))
             seen = host.people(body["joints"].cpu().numpy(), host.translation(got["camera"], chunk, k), k)
             out = {name: put(a) for name, a in seen.items()}
@@ -145,6 +169,8 @@ class Kernels(Portable):
     def _kernels(self, ctx: Context) -> Context:
         """The context itself: `BodyPose` swaps in DINOv3's parameters."""
         return ctx
+
+    module = MeshRunner.module  # the backbone's kernels are not exportable
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

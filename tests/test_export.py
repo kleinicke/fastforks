@@ -178,6 +178,8 @@ def _load(ref: str) -> Any:
 
 _NATIVE_SIZE = {  # nets that need one size (position embeddings, top-k over the tokens) the card does not give
     "clipseg": (352, 352),
+    "gem-x-body": (256, 256),  # module() takes the runner's 256 px person crops
+    "sam-3d-body-dinov3-h": (512, 512),  # module() takes the 512 px crops; the decoders read a 32x32 feature grid
     "grounding-dino-tiny": (320, 320),  # the 900-query top-k needs at least 900 encoder tokens
     "lw-detr-tiny-coco": (640, 640),  # module() expects the runner's 640x640 network input
     "owlv2-b16": (960, 960),
@@ -217,7 +219,8 @@ def _inputs(ref: str, model: Any) -> tuple[torch.Tensor, ...]:
         return pair
     needs_mask = TASK[ref] == "restoration" and model._runner.mask == "required"
     needs_guide = TASK[ref] == "matting" and any(getattr(model._runner, n) == "required" for n in ("trimap", "mask"))
-    if needs_mask or needs_guide:  # image plus the required inpainting mask or matting guide
+    needs_extras = TASK[ref] == "pose" and getattr(model._runner, "example_extras", None)  # GEM-X: CLIFF features
+    if needs_mask or needs_guide or needs_extras:  # image plus the required mask, matting guide or pose box input
         return model.example_inputs(*pair[0].shape[2:])
     if hasattr(model._runner, "condition"):  # CLIPSeg: the image, then the projected text embedding
         return (pair[0], model._runner.condition("a cat"))

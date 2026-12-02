@@ -26,7 +26,7 @@ def test_clipseg_example_condition_and_fixed_size(monkeypatch):
     assert image.min() == 2
     assert condition.shape == (2, 512)
     assert condition.sum() == 1024
-    assert _input_names(model, (image, condition)) == ["image", "condition"]
+    assert _input_names(model, torch.nn.Identity(), (image, condition)) == ["image", "condition"]
     with pytest.raises(InputError, match="352x352"):
         model.example_inputs(224, 224)
     with pytest.raises(InputError, match="fixed size"):

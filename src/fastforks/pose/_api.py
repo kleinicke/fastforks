@@ -327,7 +327,9 @@ class PoseModel(core.Model):
     NLF `UncertainPose3DResult`s.
 
     `module()` (portable) is the network on person crops: RGB `[B, 3, h, w]` in `[0, 1]` at the network size (e.g.
-    256x192) -> heatmaps `[B, K, h / 4, w / 4]`; the cropping and the keypoint decoding are not part of it.
+    256x192) -> heatmaps `[B, K, h / 4, w / 4]`; the cropping and the keypoint decoding are not part of it. Mesh
+    models return their network's outputs instead (GEM-X: SOMA parameters, with CLIFF box features `[B, 3]` as a
+    second input; SAM 3D Body: the backbone's crop features), the body model stays outside.
 
     Besides the attributes of `fastforks.Model`:
 
@@ -352,6 +354,14 @@ class PoseModel(core.Model):
         self._result_3d = _RESULTS_3D.get(names)  # and a new 3D model with its result class
         self.needs_boxes = runner.needs_boxes
         self._extra = runner.extra_shapes if isinstance(runner, Pose3DRunner) else {}
+
+    def example_inputs(
+        self, height: int | None = None, width: int | None = None, *, batch: int = 1
+    ) -> tuple[torch.Tensor, ...]:
+        """Example crops for `module()`, plus the runner's further inputs (`example_extras`: GEM-X's CLIFF features)."""
+        crops = super().example_inputs(height, width, batch=batch)
+        extras = getattr(self._runner, "example_extras", None)
+        return crops if extras is None else (*crops, *extras(crops[0]))
 
     def __call__(
         self, image: ImageLike, *, boxes: BoxesLike | Sequence[BoxesLike] | None = None

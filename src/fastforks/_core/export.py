@@ -274,8 +274,11 @@ def export_onnx(  # noqa: PLR0913 - the size, the batch and the optional dynamic
     return _export_onnx(model, path, height, width, batch=batch, size_range=size_range, run=True)
 
 
-def _input_names(model: Model, inputs: tuple[torch.Tensor, ...]) -> list[str]:
-    """Name the module inputs, including CLIPSeg's projected text condition."""
+def _input_names(model: Model, module: torch.nn.Module, inputs: tuple[torch.Tensor, ...]) -> list[str]:
+    """Name the module inputs: its `input_names` (GEM-X: `image`, `cliff`), else the task's (CLIPSeg: + text)."""
+    declared: list[str] = list(getattr(module, "input_names", ()))
+    if len(declared) == len(inputs):
+        return declared
     if model.card.family == "clipseg":
         return ["image", "condition"]
     return list(spec(model.card.task).inputs)[: len(inputs)]  # multiview: required cameras only
@@ -358,7 +361,7 @@ def _export_onnx(  # noqa: PLR0913 - export_onnx's arguments plus the check swit
                     inputs,
                     dynamic_shapes=dynamic,
                     dynamo=True,
-                    input_names=_input_names(model, inputs),
+                    input_names=_input_names(model, module, inputs),
                     output_names=output_names(model, module, out),
                     verbose=False,
                 )

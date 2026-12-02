@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import torch
 
 from fastforks._core.checkpoint import load_strict
+from fastforks._core.runner import host
 from fastforks.features.models.dinov3.model import _KERNELS_ATTN
 from fastforks.features.models.dinov3.model import Kernels as DinoKernels
 from fastforks.features.models.dinov3.native import backbone_periods, backbone_state
@@ -19,7 +20,7 @@ from fastforks.kernels import swiglu
 from fastforks.kernels.dpt_fused import DptFused
 from fastforks.kernels.fastbb import Flash64
 from fastforks.kernels.fastbb import load as load_kernels
-from fastforks.pose._runner import MeshRunner
+from fastforks.pose._runner import Forward, MeshRunner
 from fastforks.shared.arena import upload
 from fastforks.shared.depth_anything_v2.fast_vit import _fp16_accumulate
 
@@ -53,6 +54,7 @@ class Portable(MeshRunner):
     """Plain PyTorch. float16: the backbone's weights and activations; the decoders and the body model stay float32."""
 
     dtypes = ("float32", "float16")
+    compiled_methods = ("_encode",)  # the backbone; the decoders' read-outs pose MHR (float64, CPU) per layer
 
     def __init__(self, ctx: Context) -> None:
         """Build the backbone, the decoders and the body model."""
@@ -66,8 +68,10 @@ class Portable(MeshRunner):
         backbone = self._make_backbone(sd, what, ctx)
         del sd
         mhr = self._make_mhr(ctx.state_dict(1, strip=""), ctx.device)
+        self.backbone = backbone
         self.nets = (heads, getattr(backbone, "net", backbone))
-        self.estimator = Estimator(heads, backbone, mhr, ctx.device, ctx.torch_dtype)
+        encode = lambda x: self._encode(x)  # noqa: E731, PLW0108 - late bound: compile() swaps in a compiled `_encode`
+        self.estimator = Estimator(heads, encode, mhr, ctx.device, ctx.torch_dtype)
         self.faces = mhr.faces
         self.extra_shapes = mesh_shapes(mhr.base_shape.shape[0], mhr.offsets.shape[0])
 
@@ -78,9 +82,28 @@ class Portable(MeshRunner):
         return MHR(sd, device)
 
     def networks(self) -> tuple[torch.nn.Module, ...]:
-        """The decoders and the backbone; the pipeline around them is data dependent, so there is no `module()`."""
+        """The decoders and the backbone."""
         return self.nets
 
+    def module(self) -> torch.nn.Module:
+        """The backbone: crops `[B, 3, 512, 512]` RGB in `[0, 1]` -> features `[B, 1280, 32, 32]` (with "no mask").
+
+        The decoders stay outside: between their layers each read-out poses the MHR body model (a float64 skeleton
+        on the CPU), and the hand crops and the prompted second pass depend on the first pass's results.
+        """
+        est = self.estimator
+
+        def fn(_net: torch.nn.Module, crops: torch.Tensor) -> torch.Tensor:
+            return est.embed((crops - est.mean) / est.std)
+
+        parts = torch.nn.ModuleList((self.backbone, est.net.prompt_encoder))
+        return Forward(parts, fn, output_names=("embeddings",))
+
+    def _encode(self, x: torch.Tensor) -> torch.Tensor:
+        """The backbone on normalised crops: the compiled entry point."""
+        return self.backbone(x)
+
+    @host
     def __call__(self, image: torch.Tensor, boxes: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """Meshes and keypoints of the people in `boxes`; every score is 1 (the network predicts no confidence)."""
         assert boxes is not None  # noqa: S101 - the task API checks top-down calls
@@ -140,6 +163,8 @@ class Kernels(Portable):
 
     def _make_backbone(self, sd: dict[str, torch.Tensor], what: str, ctx: Context) -> _FastBackbone:
         return _FastBackbone(sd, what, ctx.device)
+
+    module = MeshRunner.module  # the backbone's kernels are not exportable
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

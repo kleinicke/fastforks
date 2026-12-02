@@ -119,14 +119,17 @@ class Estimator:
         self.mean = torch.tensor(IMAGENET_MEAN, device=device).view(1, 3, 1, 1)
         self.std = torch.tensor(IMAGENET_STD, device=device).view(1, 3, 1, 1)
 
-    def features(self, image: torch.Tensor, where: Region) -> torch.Tensor:
-        """Backbone features plus the "no mask" embedding `[P, 1280, 32, 32]` of the crops of `image`."""
-        pixels = crop(image, where.centre, where.side[:, None].expand(-1, 2), SIZE, SIZE)
-        x = (pixels / 255 - self.mean) / self.std
-        out = [self.backbone(chunk.to(self.dtype))[:, 5:].float() for chunk in x.split(CHUNK)]
-        tokens = torch.cat(out)
+    def embed(self, x: torch.Tensor) -> torch.Tensor:
+        """Backbone features plus the "no mask" embedding `[B, 1280, 32, 32]` of normalised crops `[B, 3, 512, 512]`."""
+        tokens = self.backbone(x.to(self.dtype))[:, 5:].float()
         grid = tokens.transpose(1, 2).reshape(tokens.shape[0], -1, GRID, GRID)
         return grid + self.net.prompt_encoder.mask(None, grid.shape[0])
+
+    def features(self, image: torch.Tensor, where: Region) -> torch.Tensor:
+        """`embed` of the crops of `image`."""
+        pixels = crop(image, where.centre, where.side[:, None].expand(-1, 2), SIZE, SIZE)
+        x = (pixels / 255 - self.mean) / self.std
+        return torch.cat([self.embed(chunk) for chunk in x.split(CHUNK)])
 
     def decode(  # noqa: PLR0913 - one decoder pass: its inputs
         self,
