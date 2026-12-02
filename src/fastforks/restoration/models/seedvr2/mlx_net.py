@@ -1,4 +1,4 @@
-"""SeedVR2 on Apple MLX: `dit.Transformer` and `vae.VAE` in `mx` operations, weights read straight from the checkpoints.
+"""SeedVR2 on Apple MLX: the transformer and the VAE in `mx` operations, weights read straight from the checkpoints.
 
 The PyTorch modules are never built: the bf16 safetensors files are opened lazily (`fastforks.shared.mlx_weights`)
 and each transformer block / VAE tensor is read, cast to the run dtype and kept resident one group at a time, so
@@ -11,7 +11,7 @@ embedding, text tokens after `txt_in`, AdaSingle sums) are computed in bf16 as u
 
 The VAE runs one frame (the image API restores one frame, a one-frame clip): its causal 3-D convolutions are then 2-D
 convolutions with the temporal taps summed (`_vae_layout`). The window partition and the RoPE tables are made by the
-PyTorch code (`dit.make_plan`) on the CPU and copied in.
+NumPy (`params.make_plan`) and copied in.
 """
 
 from __future__ import annotations
@@ -20,14 +20,12 @@ import math
 from typing import TYPE_CHECKING
 
 import numpy as np
-import torch
 
 from fastforks._core.mlx import mx
 from fastforks.shared.mlx_weights import Nf4, Weights, nf4_quantize
 
-from . import dit
-from .vae import CHANNELS, GROUPS, LATENT, SCALE, TEMPORAL_DOWN, TEMPORAL_UP
-from .vae import EPS as VAE_EPS
+from . import params as dit
+from .params import CHANNELS, GROUPS, LATENT, SCALE, TEMPORAL_DOWN, TEMPORAL_UP, VAE_EPS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -38,14 +36,6 @@ if TYPE_CHECKING:
 F32 = mx.float32
 BF = mx.bfloat16
 _PLANS = 8  # sizes whose index plans are kept (the least recently used one is dropped)
-
-
-def _mx(t: torch.Tensor) -> mx.array:
-    """A CPU tensor (float32 / int64) as an `mx.array` (int64 indices -> int32)."""
-    t = t.detach().contiguous()
-    if t.dtype == torch.int64:
-        t = t.to(torch.int32)
-    return mx.array(t.numpy())
 
 
 def linear(x: mx.array, w: mx.array, b: mx.array | None = None) -> mx.array:
@@ -79,8 +69,8 @@ class Group:
 
     def __init__(self, g: dit.Group) -> None:
         """Copied from the PyTorch plan."""
-        self.idx = _mx(g.idx)
-        self.cos, self.sin = _mx(g.cos), _mx(g.sin)
+        self.idx = mx.array(g.idx.astype(np.int32))
+        self.cos, self.sin = mx.array(g.cos), mx.array(g.sin)
         self.nw, self.n = g.idx.shape
 
 
@@ -91,8 +81,8 @@ class Plan:
         """Copied from the PyTorch plan."""
         self.groups = [Group(g) for g in p.groups]
         self.count = p.count
-        order = torch.cat([g.idx.reshape(-1) for g in p.groups])
-        self.inverse = _mx(torch.argsort(order))
+        order = np.concatenate([g.idx.reshape(-1) for g in p.groups])
+        self.inverse = mx.array(np.argsort(order).astype(np.int32))
 
 
 class Transformer:
@@ -144,11 +134,15 @@ class Transformer:
             for k in sorted(nf4):
                 block[k] = nf4_quantize(w.take([k])[k])
             self.blocks[i] = {k[len(p) :]: v for k, v in block.items()}
-        a = dit._angles(torch.arange(self.txt.shape[0])).repeat(1, 3)[:, None]  # noqa: SLF001 - the shared RoPE angles
+        a = np.tile(dit.angles(np.arange(self.txt.shape[0])), (1, 3))[:, None]
         pad = dit.HEAD_DIM - 3 * dit.ROPE_AXIS
         self.txt_rope = (
-            mx.pad(_mx(a.cos()), [(0, 0), (0, 0), (0, pad)], constant_values=1.0),
-            mx.pad(_mx(a.sin()), [(0, 0), (0, 0), (0, pad)]),
+            mx.pad(
+                mx.array(np.cos(a.astype(np.float64)).astype(np.float32)),
+                [(0, 0), (0, 0), (0, pad)],
+                constant_values=1.0,
+            ),
+            mx.pad(mx.array(np.sin(a.astype(np.float64)).astype(np.float32)), [(0, 0), (0, 0), (0, pad)]),
         )
         self.plans: dict[tuple[int, int, int], tuple[Plan, Plan]] = {}
 
@@ -166,10 +160,9 @@ class Transformer:
     def _plans(self, size: tuple[int, int, int]) -> tuple[Plan, Plan]:
         if size not in self.plans:
             n = self.txt.shape[0] if self.cfg.mm_rope else None
-            cpu = torch.device("cpu")
             self.plans[size] = (
-                Plan(dit.make_plan(size, shifted=False, txt_len=n, device=cpu)),
-                Plan(dit.make_plan(size, shifted=True, txt_len=n, device=cpu)),
+                Plan(dit.make_plan(size, shifted=False, txt_len=n)),
+                Plan(dit.make_plan(size, shifted=True, txt_len=n)),
             )
             while len(self.plans) > _PLANS:  # a video of every size would otherwise keep each size's index tables
                 del self.plans[next(iter(self.plans))]
@@ -367,7 +360,7 @@ class VAE:
         for k in w.prefixed("encoder.") + w.prefixed("decoder."):  # one at a time: the float32 tap sums are transient
             self.p |= w.take([k], dt, _vae_layout)
 
-    def conv(
+    def conv(  # noqa: PLR0913 - the convolution's pieces
         self,
         name: str,
         x: mx.array,
@@ -449,8 +442,11 @@ class VAE:
         return self.norm_fn(name, x, silu=silu)(x)
 
     def resnet(self, p: str, x: mx.array) -> mx.array:
-        """Each convolution in bands with its norm folded in (`conv`), evaluated per convolution: one lazy graph of
-        a whole stage keeps most of its intermediates alive at once (a 208 x 304 decode: 1.8 GB instead of 0.2 GB)."""
+        """One resnet block: each convolution in bands with its norm folded in (`conv`), evaluated per convolution.
+
+        One lazy graph of
+        a whole stage keeps most of its intermediates alive at once (a 208 x 304 decode: 1.8 GB instead of 0.2 GB).
+        """
         h = self.conv(p + ".conv1", x, pad=1, pre=self.norm_fn(p + ".norm1", x, silu=True))
         mx.eval(h)
         if p + ".conv_shortcut.weight" in self.p:
@@ -461,6 +457,7 @@ class VAE:
         return h
 
     def attention(self, p: str, x: mx.array) -> mx.array:
+        """The VAE's mid-block attention over all pixels."""
         b, h, w, c = x.shape
         y = self.norm(p + ".group_norm", x, silu=False).reshape(b, 1, h * w, c)
         q, k, v = (linear(y, self.p[f"{p}.{m}.weight"], self.p[f"{p}.{m}.bias"]) for m in ("to_q", "to_k", "to_v"))
@@ -469,6 +466,7 @@ class VAE:
         return x + y.reshape(b, h, w, c)
 
     def mid(self, p: str, x: mx.array) -> mx.array:
+        """A mid block: resnet, attention, resnet."""
         x = self.resnet(p + ".resnets.0", x)
         x = self.attention(p + ".attentions.0", x)
         return self.resnet(p + ".resnets.1", x)
@@ -517,7 +515,7 @@ class VAE:
 class Net:
     """`net.Net` on MLX: VAE encode, one transformer step at t = 1000, VAE decode."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - the checkpoints and the run's settings
         self,
         dit_path: Path,
         vae_path: Path,
@@ -528,23 +526,31 @@ class Net:
         stream: bool = False,
         resident: int = 0,
     ) -> None:
-        """Read both checkpoints into the run dtype `dtype` (`quant`: the blocks' linear weights in NF4; `stream`
-        without `quant`: blocks beyond `resident` bytes are read from the file per call, see `Transformer`)."""
+        """Read both checkpoints into the run dtype `dtype`.
+
+        `quant`: the blocks' linear weights in NF4; `stream`
+        without `quant`: blocks beyond `resident` bytes are read from the file per call, see `Transformer`).
+        """
         self.dt = dtype
         self.dit = Transformer(Weights(dit_path), cfg, dtype, quant=quant, stream=stream, resident=resident)
         self.vae = VAE(Weights(vae_path), dtype)
 
-    def __call__(self, x: torch.Tensor, eps: torch.Tensor, noise: torch.Tensor) -> torch.Tensor:
-        """`[1, 3, H, W]` in [-1, 1] (CPU), posterior noise `[1, 16, 1, h, w]`, diffusion noise `[1, h, w, 16]` ->
-        the restored frame `[1, 3, H, W]` float32 (unclamped)."""
+    def __call__(self, x: np.ndarray, eps: np.ndarray, noise: np.ndarray) -> np.ndarray:
+        """The restored frame `[1, 3, H, W]` float32 (unclamped).
+
+        Args:
+            x: The input `[1, 3, H, W]` in [-1, 1].
+            eps: Posterior noise `[1, 16, 1, h, w]`.
+            noise: Diffusion noise `[1, h, w, 16]`.
+        """
         dt = self.dt
-        xm = _mx(x.float()).astype(BF).astype(dt).transpose(0, 2, 3, 1)  # [1, H, W, 3]
-        e = _mx(eps.float()).astype(BF)[:, :, 0].transpose(0, 2, 3, 1)  # [1, h, w, 16]
+        xm = mx.array(np.ascontiguousarray(x, np.float32)).astype(BF).astype(dt).transpose(0, 2, 3, 1)  # [1, H, W, 3]
+        e = mx.array(np.ascontiguousarray(eps, np.float32)).astype(BF)[:, :, 0].transpose(0, 2, 3, 1)  # [1, h, w, 16]
         latent = self.vae.encode(xm, e)
         mx.eval(latent)
-        z = _mx(noise.float()).astype(BF).astype(dt)
+        z = mx.array(np.ascontiguousarray(noise, np.float32)).astype(BF).astype(dt)
         pred = self.dit(mx.concatenate([z, latent, mx.ones_like(latent[..., :1])], axis=-1))
         x0 = (z.astype(F32) - pred.astype(F32)).astype(dt)
         y = self.vae.decode(x0).transpose(0, 3, 1, 2).astype(F32)
         mx.eval(y)
-        return torch.from_numpy(np.array(y))
+        return np.array(y, copy=False)

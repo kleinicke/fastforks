@@ -148,6 +148,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "swinir-m-x2@1",
         "realplksr-nomoswebphoto-x4@1",
         "codeformer@1",
+        "seedvr2-3b@1",
         "big-lama@1",
         "gfpgan-v1.4@1",
         "restormer-deblur@1",

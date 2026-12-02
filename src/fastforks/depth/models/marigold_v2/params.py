@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from fastforks.shared.mlx_resize import antialias_host
+from fastforks.shared.torch_rng import Generator
 
 __all__ = ["Params", "network_size", "prepare", "randn", "rope_freqs", "rope_tables"]
 
@@ -47,34 +48,8 @@ def prepare(image: np.ndarray, long_side: int) -> np.ndarray:
 
 
 def randn(shape: tuple[int, ...], seed: int) -> np.ndarray:
-    """`torch.randn(shape, generator=torch.Generator().manual_seed(seed))` (CPU, float32) in NumPy.
-
-    PyTorch's CPU normal sampler: Mersenne twister words masked to 24 bits as uniforms, Box-Muller over blocks of 16
-    (u1 from the first eight, u2 from the last eight), a short tail redrawn as the last block. Equal to torch's draw
-    to about 2e-6 (the float32 `cos`, `sin` and `log` differ in their last bits).
-    """
-    n = int(np.prod(shape))
-    gen = np.random.MT19937()
-    gen._legacy_seeding(seed)  # noqa: SLF001 - the classic init_genrand seeding torch's mt19937 uses
-
-    def uniform(k: int) -> np.ndarray:
-        return (gen.random_raw(k).astype(np.uint32) & 0xFFFFFF).astype(np.float32) * np.float32(2.0**-24)
-
-    def box_muller(x: np.ndarray) -> None:
-        x = x.reshape(-1, 16)
-        radius = np.sqrt(np.float32(-2) * np.log(np.float32(1) - x[:, :8].astype(np.float64)).astype(np.float32))
-        theta = (2.0 * np.pi * x[:, 8:].astype(np.float64)).astype(np.float32).astype(np.float64)
-        x[:, :8] = radius * np.cos(theta).astype(np.float32)
-        x[:, 8:] = radius * np.sin(theta).astype(np.float32)
-
-    d = uniform(n)
-    if n >= 16:  # noqa: PLR2004
-        box_muller(d[: n - n % 16])
-        if n % 16:
-            tail = uniform(16)
-            box_muller(tail)
-            d[n - 16 :] = tail
-    return d.reshape(shape)
+    """`torch.randn(shape, generator=torch.Generator().manual_seed(seed))` (CPU, float32) in NumPy."""
+    return Generator(seed).randn(shape)
 
 
 # float32 `1 / 10000 ** (arange(0, dim, 2) / dim)` per axis as PyTorch computes it (its `pow` differs in the last bit)

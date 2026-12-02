@@ -26,9 +26,7 @@ frame per call, so every 3-D window reads copies of the same frame (512 x 512 x2
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
@@ -39,24 +37,13 @@ from fastforks.kernels import nf4
 from fastforks.restoration._runner import Forward, Runner
 from fastforks.shared.nf4 import code as nf4_code
 
-from .net import BF, CONFIGS, LATENT, SPATIAL, Net
+from .net import BF, LATENT, SPATIAL, Net
 from .net import load as build_net
 from .net.vae import CausalConv3d, ResnetBlock3D, State, Upsample3D
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.restoration._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    scale: int  # output size / input size
-    variant: str  # "3b" or "7b": the transformer configuration (`net.dit.CONFIGS`)
-    seed: int  # seed of the CPU generator of both noises (upstream's default 666)
-    stream: bool  # transformer blocks on the host, uploaded one at a time (small device memory)
-    quant: str  # "none" (bf16, as upstream) or "nf4" (the blocks' linear weights in 4 bit)
-    keep: float  # GiB of streamed transformer blocks held on the device instead (CUDA, stream=True)
 
 
 class Noise:
@@ -209,71 +196,6 @@ class Kernels(Runner):
         return {"image": infer(self.net, image, self.ctx.params.scale, self.noise)}
 
 
-MLX_RESIDENT_SHARE = 0.25  # fixed: MLX memory budget, see below
-"""MLX `stream=True`: share of unified memory the transformer blocks may keep resident; the rest are read per call."""
-
-
-class MlxPortable(Runner):
-    """Apple MLX (`device="mlx"`): the transformer and VAE in `mx` operations (`net.mlx_net`).
-
-    Weights are read block by block from the bf16 checkpoints into the run dtype (no PyTorch twin), or with
-    `quant = "nf4"` the blocks' linear weights quantised to NF4 as on CUDA; the resize and the noise stay PyTorch.
-    """
-
-    batch = 1
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """Read the checkpoints into MLX."""
-        super().__init__(ctx)
-        _announce(ctx)
-        from fastforks._core.mlx import mx  # noqa: PLC0415 - needs the mlx extra
-        from fastforks.shared.mlx_weights import DTYPES  # noqa: PLC0415
-
-        from .net import mlx_net  # noqa: PLC0415
-
-        p = ctx.params
-        if p.keep:
-            msg = f"keep={p.keep} applies to CUDA streaming only; on MLX `stream` keeps what fits in unified memory"
-            raise ValueError(msg)
-        dit, vae = ctx.weights()
-        resident = int(MLX_RESIDENT_SHARE * mx.device_info()["memory_size"])
-        if p.quant == "none" and p.stream:
-            print(  # noqa: T201
-                f"{ctx.variant.ref}: stream=True, transformer blocks beyond {resident / 2**30:.1f} GiB are read from "
-                "the weight file per call"
-            )
-        elif p.quant == "none":
-            _require_mlx_ram(ctx.variant.ref, (dit, vae), DTYPES[ctx.dtype].size)
-        cfg = CONFIGS[p.variant]
-        self.net: Any = mlx_net.Net(
-            dit, vae, cfg, DTYPES[ctx.dtype], quant=p.quant == "nf4", stream=p.stream, resident=resident
-        )
-        self.noise = Noise(ctx.params.seed)
-
-    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """The restored frame, `scale x` the (padded) input size."""
-        return {"image": infer(self.net, image, self.ctx.params.scale, self.noise)}
-
-
-def _require_mlx_ram(ref: str, paths: tuple[str | Path, ...], itemsize: int) -> None:
-    """Fail clearly when the resident weights (the bf16 checkpoints in the run dtype) exceed 80 % of unified memory.
-
-    Without the check a 7 B transformer in bf16 (16.5 GB) on a 16 GB Mac pages the weights to swap on every call.
-    """
-    from fastforks._core.mlx import mx  # noqa: PLC0415
-
-    need = sum(Path(p).stat().st_size for p in paths) * itemsize // 2
-    ram = int(mx.device_info()["memory_size"])
-    if need > 0.8 * ram:
-        msg = (
-            f"{ref}: the weights need {need / 2**30:.1f} GiB resident in MLX, but this Mac has {ram / 2**30:.0f} GiB "
-            'of unified memory: pass quant="nf4" (the transformer blocks in 4 bit, ~3.5x smaller) or use a Mac with '
-            "more memory"
-        )
-        raise MemoryError(msg)
-
-
 class _Dequant:
     """`fastforks.kernels.nf4.dequant` into one reused bf16 buffer per weight size (no allocator churn).
 
@@ -293,4 +215,4 @@ class _Dequant:
         return out.view(absmax.shape[0], -1)
 
 
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}

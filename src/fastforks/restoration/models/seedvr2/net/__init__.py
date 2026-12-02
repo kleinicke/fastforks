@@ -19,7 +19,8 @@ from fastforks.shared.host_blocks import READERS, HostBlocks
 from fastforks.shared.nf4 import BLOCK, dequant_lut, pair_lut, quantize
 from fastforks.shared.nf4 import code as nf4_code
 
-from .dit import BF, CONFIGS, Config, Transformer, block_keys
+from ..params import CONFIGS, LATENT, SPATIAL, Config
+from .dit import BF, Transformer, block_keys
 from .vae import VAE
 
 if TYPE_CHECKING:
@@ -27,8 +28,6 @@ if TYPE_CHECKING:
 
 __all__ = ["ALIGN", "BF", "CONFIGS", "LATENT", "SPATIAL", "TEMPORAL", "Net", "load"]
 
-LATENT = 16
-SPATIAL = 8  # pixels per latent
 TEMPORAL = 4  # frames per latent frame after the first
 ALIGN = SPATIAL * 2  # pixels per transformer token
 
@@ -36,7 +35,9 @@ ALIGN = SPATIAL * 2  # pixels per transformer token
 class Net(nn.Module):
     """VAE + transformer on one clip: `[T, 3, H, W]` in `[-1, 1]` (T = 4n + 1, H and W multiples of 16)."""
 
-    def __init__(self, dit: dict[str, torch.Tensor], vae: dict[str, torch.Tensor], cfg: Config, *, host: HostBlocks | None = None) -> None:
+    def __init__(
+        self, dit: dict[str, torch.Tensor], vae: dict[str, torch.Tensor], cfg: Config, *, host: HostBlocks | None = None
+    ) -> None:
         """Build from the two checkpoints' tensors; `host`: the streamed transformer blocks, see `load`."""
         super().__init__()
         self.dit = Transformer(dit, cfg, host=None if host is None else host.run)
@@ -61,7 +62,6 @@ class Net(nn.Module):
         return self.decode(self.denoise(self.encode(x, eps), noise))
 
 
-
 def _is_block(k: str) -> bool:
     return k.startswith("blocks.") and ".ada." not in k
 
@@ -73,7 +73,10 @@ def _quantised(k: str, shape: torch.Size) -> bool:
 
 def _nf4_meta(k: str, shape: torch.Size) -> dict[str, tuple[torch.dtype, torch.Size]]:
     base, (n, kk) = k[: -len(".weight")], shape
-    return {base + ".q": (torch.uint8, torch.Size((n * kk // 2,))), base + ".absmax": (BF, torch.Size((n, kk // BLOCK)))}
+    return {
+        base + ".q": (torch.uint8, torch.Size((n * kk // 2,))),
+        base + ".absmax": (BF, torch.Size((n, kk // BLOCK))),
+    }
 
 
 def read_dit(
