@@ -18,7 +18,6 @@ As the Hugging Face processors + models (transformers 5.19), on `[B, 3, H, W]` f
 
 from __future__ import annotations
 
-import functools
 import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -27,6 +26,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.half import fp16_accumulate
+from fastforks._core.patch import override
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks.retrieval._runner import Forward, Runner, scale
@@ -234,6 +234,21 @@ def _w4(w: torch.Tensor) -> torch.Tensor:
     return w.detach().half().reshape(*w.shape, 1, 1).contiguous(memory_format=torch.channels_last)
 
 
+def _layer(lay: Any, hidden_states: torch.Tensor, *_: Any, **__: Any) -> torch.Tensor:  # noqa: ANN401 - a transformers encoder layer; its mask (None) and kwargs
+    """The encoder layer's forward with fused GEMMs (the vision tower has no attention mask)."""
+    from fastforks._optimize.conv_ops import lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
+
+    a, m = lay.self_attn, lay.mlp
+    x = hidden_states
+    b, n, c = x.shape
+    h = a.num_heads
+    q, k, v = lin(lay.layer_norm1(x), lay.ff_qkv, lay.ff_bqkv).view(b, n, 3, h, c // h).permute(2, 0, 3, 1, 4)
+    o = F.scaled_dot_product_attention(q, k, v, scale=a.scale).transpose(1, 2).reshape(b, n, c)
+    x = lin(o, lay.ff_o, a.out_proj.bias, res=x)
+    y = lin(lay.layer_norm2(x), lay.ff_1, lay.ff_b1, act=lay.ff_act)
+    return lin(y, lay.ff_2, m.fc2.bias, res=x)
+
+
 class Kernels(Portable):
     """fp16: the image tower's encoder layers with fused GEMM epilogues (`fvm_conv`), replayed from a CUDA graph.
 
@@ -263,23 +278,9 @@ class Kernels(Portable):
             del a.q_proj, a.k_proj, a.v_proj  # the fused filters replace them (one copy of the weights)
             for mod, name in ((a.out_proj, "weight"), (m.fc1, "weight"), (m.fc1, "bias"), (m.fc2, "weight")):
                 mod.register_parameter(name, None)
-            lay.forward = functools.partial(self._layer, lay, act)
+            lay.ff_act = act
+            override(lay, _layer)
         self.graphs = GraphCache(self._descriptor, graphs=2, capture_warmup=sys.platform != "linux")
-
-    @staticmethod
-    def _layer(lay: Any, act: int, hidden_states: torch.Tensor, *_: Any, **__: Any) -> torch.Tensor:  # noqa: ANN401 - a transformers encoder layer; its mask (None) and kwargs
-        """The encoder layer's forward with fused GEMMs (the vision tower has no attention mask)."""
-        from fastforks._optimize.conv_ops import lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
-
-        a, m = lay.self_attn, lay.mlp
-        x = hidden_states
-        b, n, c = x.shape
-        h = a.num_heads
-        q, k, v = lin(lay.layer_norm1(x), lay.ff_qkv, lay.ff_bqkv).view(b, n, 3, h, c // h).permute(2, 0, 3, 1, 4)
-        o = F.scaled_dot_product_attention(q, k, v, scale=a.scale).transpose(1, 2).reshape(b, n, c)
-        x = lin(o, lay.ff_o, a.out_proj.bias, res=x)
-        y = lin(lay.layer_norm2(x), lay.ff_1, lay.ff_b1, act=act)
-        return lin(y, lay.ff_2, m.fc2.bias, res=x)
 
     def _descriptor(self, x: torch.Tensor) -> torch.Tensor:
         """Normalised fp16 network input -> unit descriptors `[B, dim]` float32."""
