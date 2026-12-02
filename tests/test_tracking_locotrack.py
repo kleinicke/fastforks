@@ -6,7 +6,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from fastforks.kernels.locotrack_sample import neighborhood
+from fastforks.kernels.locotrack_sample import initial_heat, neighborhood
 from fastforks.tracking.models.locotrack.net.locotrack import (
     SIZE,
     CMDTop,
@@ -15,6 +15,7 @@ from fastforks.tracking.models.locotrack.net.locotrack import (
     map_coordinates_2d,
     posenc,
     same_conv,
+    soft_argmax,
 )
 
 
@@ -82,6 +83,28 @@ def test_local_sampler_matches_grid_sample(dtype: torch.dtype, *, strided: bool)
         expected = map_coordinates_2d(grid, yx.unsqueeze(3) + _offsets(device)).half()
         actual = neighborhood(grid, points)
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    if dtype == torch.float16:  # float32 coordinates on the fp16 grid: float32 grid_sample of the same values
+        expected = map_coordinates_2d(grid.float(), yx.unsqueeze(3) + _offsets(device)).half()
+        torch.testing.assert_close(neighborhood(grid, points, round_xy=False), expected, rtol=0, atol=2e-3)
+
+
+@pytest.mark.gpu
+def test_initial_heat_matches_autocast_path() -> None:
+    torch.manual_seed(3)
+    device = torch.device("cuda")
+    t, n = 3, 5
+    hi = torch.randn(t * n, 64, 64, device=device).half()
+    lo = torch.randn(t * n, 32, 32, device=device).half()
+    conv = torch.nn.Conv2d(2, 1, 3, padding=1).to(device).half()
+    points, stats = initial_heat(hi, lo, torch.cat([conv.weight.float().flatten(), conv.bias.float()]), t)
+    with torch.autocast("cuda", dtype=torch.float16):
+        stack = torch.cat([F.interpolate(lo[:, None], (64, 64), mode="bilinear", align_corners=False), hi[:, None]], 1)
+        pos = conv(stack).float()
+        want = torch.cat([stack.mean((2, 3)), stack.amax((2, 3)), stack.amin((2, 3))], -1)
+    heat = F.softmax(pos.reshape(t * n, -1) * 20, -1).view(t, 1, n, 64, 64).permute(1, 2, 0, 3, 4)
+    torch.testing.assert_close(stats, want, rtol=1e-5, atol=1e-5)
+    # a conv output one fp16 ulp apart (cuDNN's summation order) moves a point by ~0.02 px after the 20x softmax
+    torch.testing.assert_close(points.view(1, n, t, 2), soft_argmax(heat) * 4, rtol=0, atol=0.05)
 
 
 @pytest.mark.parametrize(("hw", "kernel", "stride"), [((8, 7), 3, 2), ((7, 7), 5, 4), ((2, 2), 2, 2), ((24, 16), 3, 1)])
