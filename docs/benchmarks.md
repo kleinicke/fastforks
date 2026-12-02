@@ -1396,6 +1396,12 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | sapiens2-pose-0.4b | 690 | 294 | 127 | 107 | 2.8x | 1.2x | 2754 / 2930 | 1093 / 1324 | 1029 / 1160 |
 | sapiens2-pose-1b | 1749 | 556 | 350 | 302 | 1.8x | 1.2x | 9093 / 9696 | 3228 / 3508 | 3123 / 3206 |
 
+### Pose, camera.png (scikit-image), 512x512
+
+| model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
+|---|---|---|---|---|---|---|---|---|---|
+| sam-3d-body-dinov3-h | 1017 | 576 | 343 | 223 | 2.6x | 1.5x | 3492 / 3712 | 2853 / 2910 | 2844 / 2890 |
+
 ### Pose, face photo (mediapipe-assets portrait.jpg), 1080x1920
 
 | model | time (ms): original | portable | peak memory (MiB, allocated / reserved): portable |
@@ -2107,6 +2113,7 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | rtmw-m | 0.54 | 0.32 | 1.02 | 1.21 | 0.90 | 0.30 |
 | rtmw-x | 1.23 | 1.35 | 2.10 | 0.64 | 0.83 | 0.28 |
 | rtmw-x-384 | 1.05 | 0.92 | 1.36 | 0.42 | 0.97 | 0.33 |
+| sam-3d-body-dinov3-h | 11.89 (512x512) | 1.86 (512x512) | 1.40† (512x512) | 2.01 (512x512) | 1.26 (512x512) | 0.63 (512x512) |
 | sapiens2-pose-0.4b | – | 0.36 (335x500) | 0.47 (335x500) | – | 0.47 (335x500) | 0.44 (335x500) |
 | sapiens2-pose-1b | – | 1.31 (335x500) | 1.07 (335x500) | – | 0.56 (335x500) | 0.30 (335x500) |
 | vitpose-base | 0.16 | 0.73 | 0.71 | 0.33 | 0.37 | 0.35 |
@@ -2779,8 +2786,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | rtmw-m | 1080x1920 | 10.9 ms | 6.23 ms | 3.34 ms (network on person crops only) | 7.54 ms | 18.7 s | 23.1 s | 181 / 244 | 183 / 202 | 164 / 266 | 231 / 256 |
 | rtmw-x | 1080x1920 | 24.0 ms | 15.3 ms | 8.47 ms (network on person crops only) | 14.4 ms | 20.4 s | 27.0 s | 335 / 390 | 320 / 328 | 289 / 392 | 497 / 514 |
 | rtmw-x-384 | 1080x1920 | 51.7 ms | 35.8 ms | 19.3 ms (network on person crops only) | 49.1 ms | 31.1 s | 29.8 s | 466 / 552 | 361 / 388 | 496 / 612 | 581 / 624 |
-| sapiens2-pose-0.4b | 335x500 | 127 ms | 314 ms | 197 ms (network on person crops only) | 107 ms | 34.1 s | 65.3 s | 1093 / 1324 | 1393 / 1582 | 1029 / 1160 | 2635 / 2688 |
-| sapiens2-pose-1b | 335x500 | 350 ms | 915 ms | 565 ms (network on person crops only) | 302 ms | 50.2 s | 128 s | 3228 / 3508 | 3905 / 3968 | 3123 / 3206 | 7026 / 7078 |
+| sam-3d-body-dinov3-h | 512x512 | 343 ms | 331 ms | – | 223 ms | – | – | 2853 / 2910 | 2838 / 2954 | 2844 / 2890 | – |
+| sapiens2-pose-0.4b | 335x500 | 127 ms | 103 ms | 61.5 ms (network on person crops only) | 107 ms | 31.8 s | 58.9 s | 1093 / 1324 | 1034 / 1082 | 1029 / 1160 | 2005 / 2052 |
+| sapiens2-pose-1b | 335x500 | 350 ms | 300 ms | 184 ms (network on person crops only) | 302 ms | 45.6 s | 123 s | 3228 / 3508 | 3168 / 3246 | 3123 / 3206 | 6246 / 6272 |
 | vitpose-base | 1080x1920 | 17.8 ms | 16.4 ms | 8.88 ms (network on person crops only) | 12.0 ms | 10.5 s | 35.8 s | 299 / 322 | 597 / 622 | 274 / 364 | 473 / 516 |
 | vitpose-base-simple | 1080x1920 | 18.1 ms | 16.0 ms | 9.36 ms (network on person crops only) | 12.1 ms | 11.8 s | 35.0 s | 312 / 342 | 590 / 622 | 295 / 344 | 499 / 550 |
 | vitpose-plus-base | 1080x1920 | 17.9 ms | 16.4 ms | 8.87 ms (network on person crops only) | 11.9 ms | 10.6 s | 35.0 s | 299 / 322 | 597 / 622 | 274 / 344 | 473 / 516 |

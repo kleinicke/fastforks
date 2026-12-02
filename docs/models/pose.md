@@ -54,7 +54,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`rtmw-m`](#rtmpose) | yes | 7.54, 22.5x | 266, 0.81x |
 | [`rtmw-x`](#rtmpose) | yes | 14.4, 14.3x | 392, 0.62x |
 | [`rtmw-x-384`](#rtmpose) | yes | 49.1, 5.9x | 612, 0.34x |
-| [`sam-3d-body-dinov3-h`](#sam3dbody) | yes | – | – |
+| [`sam-3d-body-dinov3-h`](#sam3dbody) | yes | 223, 2.6x (512x512) | 2890, 0.78x |
 | [`sapiens2-pose-0.4b`](#sapiens2_pose) | unclear | 107, 2.8x (335x500) | 1160, 0.48x |
 | [`sapiens2-pose-1b`](#sapiens2_pose) | unclear | 302, 1.8x (335x500) | 3206, 0.46x |
 | [`vitpose-base`](#vitpose) | yes | 12.0, 8.8x | 364, 0.6x |
@@ -366,7 +366,7 @@ CPU, float32: max |diff| <= 0.004 vs the original. GPU, portable float32 and ker
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `gem-x-body` | not measured | - | - |
+| `gem-x-body` | 0.02258 / 0.08344 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `swiglu@25fe34a2d389:sm_120` |
 
 ### Limitations
 
@@ -781,7 +781,9 @@ Meta's SAM 3D Body (2025): from one image and a box around each person, the body
 
 Commercial use: yes.
 
-Speed and memory not measured for: `sam-3d-body-dinov3-h`.
+| variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
+|---|---|---|---|---|
+| `sam-3d-body-dinov3-h` | camera.png (scikit-image) (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile | 1017<br>576<br>343<br>223<br>331 | 5236 / 5386<br>3492 / 3712<br>2853 / 2910<br>2844 / 2890<br>2838 / 2954 |
 
 <details><summary>Details</summary>
 
@@ -797,6 +799,12 @@ Speed and memory not measured for: `sam-3d-body-dinov3-h`.
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, global_rot, body_pose, hand_pose, scale_params, shape_params, expression_params, model_params, joint_coords, joint_rotations, hand_boxes, hands_used; label_set: `mhr-70`
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `sam-3d-body-dinov3-h` not measured yet
+- `sam-3d-body-dinov3-h` original (fp32) 512x512: torch 2.14.1+cu130; original code, whole process_one_image call (host crop, network, MHR on the GPU); backbone dtype torch.float32; DINOv3 builder from the dinov3 checkout, training-only imports stubbed
+- `sam-3d-body-dinov3-h` original 512x512: torch 2.14.1+cu130; original code, whole process_one_image call (host crop, network, MHR on the GPU); backbone dtype torch.bfloat16; DINOv3 builder from the dinov3 checkout, training-only imports stubbed
+- `sam-3d-body-dinov3-h` kernels 512x512: final kernels row (DINOv3 backbone kernels + mhr_rig skeleton/skinning kernels); mhr_rig binaries are local-only (FASTFORKS_KERNEL_PATH=build/kernels), not uploaded before the HF release
+- `sam-3d-body-dinov3-h` load / first call: original 11.89 s / 2.013 s (512x512), portable 1.86 s / 1.257 s (512x512), kernels 1.4† s / 0.626 s (512x512)
+- † measured after the portable load or an earlier input in the same process.
+- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Parity
 
@@ -828,8 +836,8 @@ Commercial use: unclear (treat as no) (weights: other).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sapiens2-pose-0.4b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 690<br>294<br>127<br>107<br>314<br>197 (network on person crops only) | 2014 / 2436<br>2754 / 2930<br>1093 / 1324<br>1029 / 1160<br>1393 / 1582<br>2635 / 2688 |
-| `sapiens2-pose-1b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1749<br>556<br>350<br>302<br>915<br>565 (network on person crops only) | 6337 / 6898<br>9093 / 9696<br>3228 / 3508<br>3123 / 3206<br>3905 / 3968<br>7026 / 7078 |
+| `sapiens2-pose-0.4b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 690<br>294<br>127<br>107<br>103<br>61.5 (network on person crops only) | 2014 / 2436<br>2754 / 2930<br>1093 / 1324<br>1029 / 1160<br>1034 / 1082<br>2005 / 2052 |
+| `sapiens2-pose-1b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1749<br>556<br>350<br>302<br>300<br>184 (network on person crops only) | 6337 / 6898<br>9093 / 9696<br>3228 / 3508<br>3123 / 3206<br>3168 / 3246<br>6246 / 6272 |
 
 <details><summary>Details</summary>
 
@@ -845,8 +853,8 @@ Commercial use: unclear (treat as no) (weights: other).
 - Outputs: keypoints, keypoint_scores, boxes, scores; label_set: `goliath-308`
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `sapiens2-pose-0.4b` 3000x4000 (2.6 GiB peak allocated, 4.5 reserved); `sapiens2-pose-1b` 3000x4000 (5.2 GiB peak allocated, 7.3 reserved)
-- `sapiens2-pose-0.4b` 335x500, first call: portable + torch.compile 34 s (cold Inductor cache), TensorRT fp16 65 s (ONNX + engine).
-- `sapiens2-pose-1b` 335x500, first call: portable + torch.compile 50 s (cold Inductor cache), TensorRT fp16 128 s (ONNX + engine).
+- `sapiens2-pose-0.4b` 335x500, first call: portable + torch.compile 32 s (cold Inductor cache), TensorRT fp16 59 s (ONNX + engine).
+- `sapiens2-pose-1b` 335x500, first call: portable + torch.compile 46 s (cold Inductor cache), TensorRT fp16 123 s (ONNX + engine).
 - `sapiens2-pose-0.4b` original (fp32) 335x500: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build), fp32, TF32 off
 - `sapiens2-pose-0.4b` original 335x500: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build) under torch.autocast bfloat16 (no authors' flag)
 - `sapiens2-pose-1b` original (fp32) 335x500: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build), fp32, TF32 off
