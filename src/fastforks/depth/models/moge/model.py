@@ -20,8 +20,6 @@ The estimated intrinsics have the principal point at the image centre and square
 
 from __future__ import annotations
 
-import math
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
@@ -29,17 +27,17 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.errors import InputError
 from fastforks._core.half import half_weights
 from fastforks._core.model import eager_in_compile
 from fastforks._core.patch import base_type, override
 from fastforks._core.upload import to_device
 from fastforks.depth._runner import Forward, Runner
 from fastforks.kernels import sparse_conv
-from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import fold_layer_scale, sdpa_attention
 
 from .net import PATCH, ConvStack, MoGeNet, Resampler
+from .params import DEPTH_RES, FIT, REFINE_STEPS, Params, grid, solve_shift_item
+from .params import check_camera as _check_camera
 from .sparse import Level, SparseKernels, SubmConv3d
 
 if TYPE_CHECKING:
@@ -50,28 +48,10 @@ if TYPE_CHECKING:
     from .sparse import SparseUNet
 
 
-_TOKENS = (1200, 3600)  # num_tokens_range of the released checkpoints
-_REFINE_STEPS = 3  # MoGe-3 infer default
-_DEPTH_RES = 256  # MoGe-3 refiner_depth_resolution: z bins per unit of log depth
-_FIT = (64, 64)  # recover_focal_shift subsample
+_REFINE_STEPS = REFINE_STEPS
+_DEPTH_RES = DEPTH_RES
+_FIT = FIT
 _PAD_COPY_MIN_BYTES = 32 * 1024**2
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params` + load options."""
-
-    arch: str  # "vits", "vitb" or "vitl"
-    version: int  # 2 or 3 (sparse refiner)
-    resolution_level: int  # 0-9: 1200-3600 ViT tokens
-    normals: bool  # also run the normal head
-
-
-def grid(h: int, w: int, resolution_level: int) -> tuple[int, int]:
-    """Token rows and columns for an `h x w` image (upstream `MoGeModel.forward`)."""
-    n = int(_TOKENS[0] + resolution_level / 9 * (_TOKENS[1] - _TOKENS[0]))
-    a = w / h
-    return round((n / a) ** 0.5), round((n * a) ** 0.5)
 
 
 def view_plane_uv(w: int, h: int, aspect: float, device: torch.device | str) -> torch.Tensor:
@@ -143,46 +123,6 @@ def _solve_shift(uv: torch.Tensor, xyz: torch.Tensor, w: torch.Tensor, focal: to
     return s
 
 
-def _solve_shift_item(uv: np.ndarray, xyz: np.ndarray, focal: float | None) -> float:
-    """`_solve_shift` of one batch item on its valid points only (`uv` `[n, 2]`, `xyz` `[n, 3]`, float64): eager path.
-
-    The same Levenberg-Marquardt steps; the sums are BLAS dot products over the n valid points and the scalars Python
-    floats, so an iteration costs about 15 vector operations instead of `_solve_shift`'s masked `[B, 4096, 2]` ones
-    (moge-2-vitb 1482 x 994 on Windows: 10.5 -> about 1 ms). The sums are in a different order, so the shift differs
-    from `_solve_shift`'s in the last float64 bits.
-    """
-    u, v, x, y, z = (np.ascontiguousarray(c) for c in (uv[:, 0], uv[:, 1], xyz[:, 0], xyz[:, 1], xyz[:, 2]))
-    dot = np.dot
-
-    def residual(s: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        q = 1 / (z + s)
-        px, py = x * q, y * q
-        qx, qy = px * q, py * q  # -dp/ds
-        if focal is None:
-            a, b = dot(px, u) + dot(py, v), dot(px, px) + dot(py, py)
-            da, db = -(dot(qx, u) + dot(qy, v)), -2 * (dot(px, qx) + dot(py, qy))
-            f, df = a / b, (da * b - a * db) / (b * b)
-        else:
-            f, df = focal, 0.0
-        return f * px - u, f * py - v, df * px - f * qx, df * py - f * qy
-
-    s, lam = 0.0, 1e-3
-    rx, ry, jx, jy = residual(s)
-    cost = dot(rx, rx) + dot(ry, ry)
-    for _ in range(100):
-        g, hess = dot(jx, rx) + dot(jy, ry), dot(jx, jx) + dot(jy, jy)
-        step = -g / max(hess * (1 + lam), 1e-300)
-        r2 = residual(s + step)
-        c2 = dot(r2[0], r2[0]) + dot(r2[1], r2[1])
-        if math.isfinite(c2) and c2 <= cost:
-            s, (rx, ry, jx, jy), cost, lam = s + step, r2, c2, lam / 10
-        else:
-            lam *= 10
-        if abs(step) <= 1e-13 * (abs(s) + 1e-9):
-            break
-    return s
-
-
 def focal_shift(
     points: torch.Tensor, mask: torch.Tensor, focal: torch.Tensor | None = None
 ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -209,7 +149,7 @@ def focal_shift(
         uvn, xyzn, keep = ul.expand(b, -1, -1).numpy(), pl.numpy(), wl.numpy() > 0
         with np.errstate(divide="ignore", invalid="ignore", over="ignore"):  # z + s = 0: an infinite cost, rejected
             items = [
-                _solve_shift_item(uvn[i][keep[i]], xyzn[i][keep[i]], None if fd is None else float(fd[i]))
+                solve_shift_item(uvn[i][keep[i]], xyzn[i][keep[i]], None if fd is None else float(fd[i]))
                 for i in range(b)
             ]
         shift = torch.tensor(items, dtype=torch.float64)
@@ -226,31 +166,10 @@ def focal_shift(
     return f, shift
 
 
-# MoGe accepts relative |fy - fx| / fx (and skew) and |c - size / 2| / size up to these (NYU: cy is 2.9 % off)
-_FY_TOL, _CENTRE_TOL = 0.01, 0.05
-
-
 def check_camera(k: torch.Tensor | None, h: int, w: int) -> None:
     """Reject given intrinsics that MoGe's camera (fx only, square pixels, centred principal point) cannot follow."""
-    if k is None:
-        return
-    fx, fy, skew, cx, cy = k[:, 0, 0], k[:, 1, 1], k[:, 0, 1], k[:, 0, 2], k[:, 1, 2]
-    off = (
-        ((fy - fx).abs() > _FY_TOL * fx.abs())
-        | (skew.abs() > _FY_TOL * fx.abs())
-        | ((cx - (w - 1) / 2).abs() > _CENTRE_TOL * w)
-        | ((cy - (h - 1) / 2).abs() > _CENTRE_TOL * h)
-    )
-    if bool(off.any()):
-        i = int(off.nonzero()[0, 0])
-        msg = (
-            f"MoGe uses only fx of the intrinsics (square pixels, principal point at the image centre); intrinsics "
-            f"{i} have fx={float(fx[i]):g}, fy={float(fy[i]):g}, skew={float(skew[i]):g}, "
-            f"principal point ({float(cx[i]):g}, {float(cy[i]):g}) for a {h}x{w} image "
-            f"(centre ({(w - 1) / 2:g}, {(h - 1) / 2:g})); "
-            "crop the image so the principal point is centred, or pass K with fy = fx and the centre"
-        )
-        raise InputError(msg)
+    if k is not None:
+        _check_camera(k.detach().cpu().numpy(), h, w)
 
 
 def finish(  # noqa: PLR0913, PLR0917 - the network outputs
@@ -836,55 +755,9 @@ class _FoldedTop(nn.Module):
         return y + plane[:, 0].view(1, -1, 1, 1) * u.view(1, 1, 1, -1) + rows
 
 
-class _MlxPortable(Portable):
-    """`Portable` for the MLX runners.
-
-    The trunk is hand-written MLX operations (`mlx_net`: no exported graph, so no trace on a first call) with the
-    heads' full-resolution level folded to half resolution (`_FoldedTop`); the MoGe-3 refiner is hand-written MLX
-    operations and Metal kernels too (`mlx_refine`, float32; on the CPU it took 3.8 s and ~4 GB at 994x1482).
-    """
-
-    module = Runner.module  # MLX operations: nothing to export
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert the trunk's weights (folding the heads' last level); only the refiner stays a module."""
-        Runner.__init__(self, ctx)
-        from . import mlx_net, mlx_refine  # noqa: PLC0415 - MLX only on Apple
-
-        net = _net(ctx)
-        heads = {"points": net.points_head, "mask": net.mask_head}
-        if ctx.params.normals:
-            heads["normal"] = net.normal_head
-        folded: dict[str, nn.Module] = {k: _FoldedTop(net.neck, m) for k, m in heads.items()}
-        self.trunk = mlx_net.Trunk(net, folded, mlx_wrap.run_dtype(ctx))
-        self.refiner = None if net.refiner is None else mlx_refine.MlxRefiner(net.refiner)
-
-    def _forward(self, image: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None, torch.Tensor]:
-        from fastforks._core.mlx import mx, to_torch  # noqa: PLC0415 - MLX only on Apple
-
-        b, _, h, w = image.shape
-        rows, cols = grid(h, w, self.ctx.params.resolution_level)
-        a = w / h
-        axes = [_plane_axes(cols << i, rows << i, a, "cpu") for i in range(5)]
-        tops, scale, feat = self.trunk(image, rows, cols, axes)
-        maps = dict(zip(self.trunk.names, (to_torch(mx.transpose(t, (0, 3, 1, 2))) for t in tops), strict=True))
-        coords = maps["points"]
-        if self.refiner is not None:
-            from . import mlx_refine  # noqa: PLC0415 - MLX only on Apple
-
-            uv0 = torch.stack(torch.meshgrid(*axes[0], indexing="xy"))[None].expand(b, -1, -1, -1)
-            enc = torch.cat([to_torch(mx.transpose(feat, (0, 3, 1, 2))), uv0], 1)
-            coords = mlx_refine.refine(self.refiner, coords, enc, _REFINE_STEPS, _DEPTH_RES)
-        return coords, maps["mask"], maps.get("normal"), to_torch(scale)
-
-
-# `mlx_wrap.port` with nothing to wrap: it builds the runner with float32 weights read lazily from the checkpoint
-_Mlx = mlx_wrap.port(_MlxPortable, attrs=())
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _Mlx,
-    "kernels_mlx": _Mlx,
     "kernels_mps": MetalKernels,
 }
 

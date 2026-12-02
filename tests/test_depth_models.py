@@ -527,7 +527,7 @@ def test_moge_shift_solver_eager_matches_traced(*, given_focal: bool) -> None:
     want = moge_model._solve_shift(uv, xyz, w, focal)
     keep = w.numpy() > 0
     got = [
-        moge_model._solve_shift_item(
+        moge_model.solve_shift_item(
             uv[i].numpy()[keep[i]], xyz[i].numpy()[keep[i]], None if focal is None else float(focal[i])
         )
         for i in range(2)

@@ -1,7 +1,7 @@
 """MoGe-3's sparse refiner (`sparse.SparseUNet`, `model.refine`) on Apple MLX: `mx` operations and two Metal kernels.
 
-The trunk runs as an exported graph (`mlx_wrap.port`); the refiner's voxels depend on the predicted depth, so it is
-written here by hand and runs eagerly on the GPU (one host sync per pooled level, for its voxel count):
+The refiner's voxels depend on the predicted depth, so it runs eagerly on the GPU (one host sync per pooled level,
+for its voxel count), its parameters read from the conversion cache (`mlx_convert.refiner_arrays`):
 
 - neighbour tables `[27, N]`: the finest level (one voxel per pixel) from the neighbour pixels' z bins, the coarser
   ones by binary search over the sorted keys (`moge_nbr` kernel)
@@ -16,15 +16,10 @@ The refiner runs in float32 (as the portable runner off CUDA).
 from __future__ import annotations
 
 import itertools
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-from fastforks._core.mlx import metal_kernel, mx, to_mx, to_torch
+from fastforks._core.mlx import metal_kernel, mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
-
-if TYPE_CHECKING:
-    import torch
-
-    from .sparse import SparseUNet
 
 _LN_EPS = 1e-6  # fixed: upstream SparseResBlock3d LayerNorm
 _TAPS = list(itertools.product((-1, 0, 1), repeat=3))  # (di, dj, dz), FlexGEMM's order (dz fastest)
@@ -211,41 +206,41 @@ class _Pool:
 class MlxRefiner:
     """`SparseUNet` with its parameters on MLX (float32)."""
 
-    def __init__(self, net: SparseUNet) -> None:
-        """Convert the parameters of the PyTorch refiner."""
+    def __init__(self, a: dict[str, mx.array]) -> None:
+        """Read the parameters `mlx_convert.refiner_arrays` made (the `r.*` of the cache)."""
 
-        def lin(m: Any) -> tuple[mx.array, mx.array]:  # noqa: ANN401 - torch modules of the vendored net
-            return to_mx(m.weight.detach().float().t()), to_mx(m.bias.detach().float())
+        def lin(name: str) -> tuple[mx.array, mx.array]:
+            return a[f"r.{name}.w"], a[f"r.{name}.b"]
 
-        def conv(m: Any) -> dict[str, mx.array]:  # noqa: ANN401
-            w = m.weight.detach().float()  # [C_out, 3 (i), 3 (j), 3 (z), C_in]
-            o, c = w.shape[0], w.shape[-1]
-            return {"w": to_mx(w.reshape(o, 27, c).permute(1, 2, 0).contiguous()), "b": to_mx(m.bias.detach().float())}
-
-        def block(stage: Any) -> list[dict[str, mx.array]]:  # noqa: ANN401
+        def stages(name: str) -> list[list[dict[str, Any]]]:
             out = []
-            for blk in stage.children():
-                ln = blk.norm1
+            while f"r.{name}{len(out)}.0.ln_w" in a:
+                out.append(blocks(f"{name}{len(out)}"))
+            return out
+
+        def blocks(name: str) -> list[dict[str, Any]]:
+            out = []
+            while (k := f"r.{name}.{len(out)}") + ".ln_w" in a:
                 out.append(
                     {
-                        "ln_w": to_mx(ln.weight.detach().float()),
-                        "ln_b": to_mx(ln.bias.detach().float()),
-                        "c1": conv(blk.conv1),
-                        "c2": conv(blk.conv2),
+                        "ln_w": a[k + ".ln_w"],
+                        "ln_b": a[k + ".ln_b"],
+                        "c1": {"w": a[k + ".c1.w"], "b": a[k + ".c1.b"]},
+                        "c2": {"w": a[k + ".c2.w"], "b": a[k + ".c2.b"]},
                     }
                 )
             return out
 
-        self.input_proj = lin(net.input_proj)
-        self.encoder_fuse = lin(net.encoder_fuse)
-        self.fuse = (lin(net.fuse_proj[0]), lin(net.fuse_proj[2]))
-        self.down = [block(s) for s in net.down_stages]
-        self.downsample = [lin(m.get_submodule("linear")) for m in net.downsample_blocks]
-        self.bottleneck = block(net.bottleneck_stage)
-        self.upsample = [lin(m.get_submodule("linear")) for m in net.upsample_blocks]
-        self.up = [block(s) for s in net.up_stages]
-        self.out_proj = lin(net.out_proj)
-        mx.eval(self.__dict__)
+        self.input_proj = lin("input_proj")
+        self.encoder_fuse = lin("encoder_fuse")
+        self.fuse = (lin("fuse0"), lin("fuse1"))
+        self.down = stages("down")
+        self.downsample = [lin(f"downsample{i}") for i in range(len(self.down) - 1)]
+        self.bottleneck = blocks("bottleneck")
+        self.upsample = [lin(f"upsample{i}") for i in range(len(self.downsample))]
+        self.up = stages("up")
+        self.out_proj = lin("out_proj")
+        mx.eval({k: v for k, v in a.items() if k.startswith("r.")})
 
     @staticmethod
     def _conv(x: mx.array, lv: _Level, p: dict[str, mx.array]) -> mx.array:
@@ -294,11 +289,9 @@ class MlxRefiner:
         return x @ self.out_proj[0] + self.out_proj[1]
 
 
-def refine(refiner: MlxRefiner, coords: torch.Tensor, enc: torch.Tensor, steps: int, depth_res: int) -> torch.Tensor:
-    """`model.refine` on MLX: `coords [B, 3, h, w]`, `enc [B, C, h/16, w/16]` (float32 CPU) -> refined coords."""
-    b, _, h, w = coords.shape
-    c = mx.transpose(to_mx(coords.float()), (0, 2, 3, 1))
-    e = mx.transpose(to_mx(enc.float()), (0, 2, 3, 1))
+def refine(refiner: MlxRefiner, c: mx.array, e: mx.array, steps: int, depth_res: int) -> mx.array:
+    """`model.refine` on MLX: `c [B, h, w, 3]` (`(x/z, y/z, log z)`), `e [B, h/16, w/16, C]` (float32, NHWC) -> `c`."""
+    b, h, w, _ = c.shape
     for _ in range(steps):
         logz = c[..., 2]
         zq = mx.round(logz * depth_res).astype(mx.int32)
@@ -306,4 +299,4 @@ def refine(refiner: MlxRefiner, coords: torch.Tensor, enc: torch.Tensor, steps: 
         out = refiner(c.reshape(-1, 3), zq, e)
         c = mx.concatenate([c[..., :2], (logz + out.reshape(b, h, w))[..., None]], -1)
         mx.eval(c)
-    return to_torch(mx.transpose(c, (0, 3, 1, 2)))
+    return c

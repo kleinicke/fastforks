@@ -1,8 +1,7 @@
 """MoGe's trunk on Apple MLX (`device="mlx"`): DINOv2 encoder, neck, heads and the metric-scale MLP, hand-written.
 
-The same network as `model._MlxPortable` ran through an exported graph before, as `mx` operations in channels-last
-layout: nothing is traced, so a first call is the Metal kernels' build and no `torch.export` (which cost ~1.5 s of a
-moge-2-vits first call: ~0.6 s of imports in a fresh process and ~0.9 s of tracing). The pieces:
+As `mx` operations in channels-last layout, from the arrays of the conversion cache (`mlx_convert`, torch-free to
+read): nothing is traced, so a first call is the Metal kernels' build and no `torch.export`. The pieces:
 
 - the encoder: the shared DINOv2 blocks (`fastforks.shared.mlx_vit`), the tokens of the read-out blocks projected and
   summed by one matmul each;
@@ -19,92 +18,25 @@ MLP are float32 (the torch fp16 runner keeps its output convolutions and the sca
 from __future__ import annotations
 
 from collections import OrderedDict
-from typing import TYPE_CHECKING, cast
+from typing import Any
 
 import numpy as np
-import torch
-import torch.nn.functional as F
-from torch import nn
 
-from fastforks._core.mlx import mx, to_mx
+from fastforks._core.mlx import mx
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
-from fastforks.shared.mlx_vit import PATCH, dinov2_layers, dinov2_params, dinov2_table
-
-if TYPE_CHECKING:
-    from .net import ConvStack, MoGeNet
+from fastforks.shared.mlx_resize import antialias_weights
+from fastforks.shared.mlx_vit import PATCH, dinov2_layers, dinov2_table
 
 __all__ = ["Trunk"]
 
+LAYOUT = "moge-v1"  # the conversion cache layout: change it with `mlx_convert`
 SIZES = 4  # input sizes whose position table and resize matrices are kept (least recently used dropped)
 _LEVELS = 4  # levels below the folded full-resolution one
 
 
-def _f32(v: torch.Tensor | np.ndarray) -> mx.array:
-    a = v.detach().double().numpy() if isinstance(v, torch.Tensor) else v
-    return mx.array(np.ascontiguousarray(a, dtype=np.float32))
-
-
-def _conv_params(out: dict[str, mx.array], k: str, m: nn.Module) -> None:
-    """A 3x3 convolution as `[O, 3, 3, I]`."""
-    conv = cast("nn.Conv2d", m)
-    out[k + ".weight"] = _f32(conv.weight.permute(0, 2, 3, 1))
-    out[k + ".bias"] = _f32(cast("torch.Tensor", conv.bias))
-
-
-def _stack_params(out: dict[str, mx.array], k: str, cs: ConvStack) -> None:
-    """Residual blocks and resamplers of the levels below the top one (the input convolutions differ per stack)."""
-    for i in range(_LEVELS):
-        for j, blk in enumerate(cast("nn.Sequential", cs.res_blocks[i])):
-            layers = cast("nn.Sequential", blk.layers)  # (norm, relu, conv) twice
-            _conv_params(out, f"{k}.res{i}.{j}.conv1", layers[2])
-            _conv_params(out, f"{k}.res{i}.{j}.conv2", layers[5])
-        if i < _LEVELS - 1:
-            up = cast("nn.Sequential", cs.resamplers[i])
-            t = cast("nn.ConvTranspose2d", up[0])  # [I, O, 2, 2] -> [I, (a, b, O)]
-            out[f"{k}.up{i}.t.weight"] = _f32(t.weight.permute(0, 2, 3, 1).reshape(t.weight.shape[0], -1))
-            out[f"{k}.up{i}.t.bias"] = _f32(cast("torch.Tensor", t.bias).repeat(4))
-            _conv_params(out, f"{k}.up{i}.conv", up[1])
-
-
-def _mat(m: nn.Module) -> torch.Tensor:
-    """A 1x1 convolution's weight as `[O, I]`."""
-    return cast("nn.Conv2d", m).weight.detach()[:, :, 0, 0]
-
-
-def prepare(net: MoGeNet, folded: dict[str, nn.Module]) -> tuple[dict[str, mx.array], dict[str, mx.array]]:
-    """The float32 arrays of `forward`, `(run-dtype part, float32 part)`, from the network and its folded top levels."""
-    p = dinov2_params(net.encoder.backbone.state_dict(), PATCH)
-    f: dict[str, mx.array] = {}
-    proj = [cast("nn.Conv2d", m) for m in net.encoder.output_projections]
-    for i, m in enumerate(proj):
-        p[f"proj{i}.weight"] = _f32(_mat(m).T)
-    p["proj.bias"] = _f32(torch.stack([cast("torch.Tensor", m.bias).detach().double() for m in proj]).sum(0))
-    width = proj[0].weight.shape[0]
-    for i in range(_LEVELS):  # the neck's inputs: the features (level 0) and the view-plane uv
-        m = cast("nn.Conv2d", net.neck.input_blocks[i])
-        w = _mat(m)
-        if i == 0:
-            p["neck.feat.weight"] = _f32(w[:, :width].T)
-        p[f"neck.uv{i}.weight"] = _f32(w[:, -2:].T)  # [2, C]: the rows for u and v
-        p[f"neck.uv{i}.bias"] = _f32(cast("torch.Tensor", m.bias))
-    _stack_params(p, "neck", net.neck)
-    for k, top in folded.items():
-        cs = cast("ConvStack", getattr(net, f"{k}_head"))
-        for i in range(_LEVELS):
-            m = cast("nn.Conv2d", cs.input_blocks[i])
-            p[f"{k}.in{i}.weight"] = _f32(_mat(m).T)
-            p[f"{k}.in{i}.bias"] = _f32(cast("torch.Tensor", m.bias))
-        _stack_params(p, k, cs)
-        f[f"{k}.top.weight"] = _f32(top.get_buffer("head").permute(0, 2, 3, 1))
-        f[f"{k}.plane"] = _f32(top.get_buffer("plane").T)  # [2, O]
-        f[f"{k}.bias"] = _f32(top.get_buffer("bias"))
-    # the neck's part of every head's top level: one convolution, its outputs split per head
-    f["top.neck.weight"] = _f32(torch.cat([top.get_buffer("neck") for top in folded.values()]).permute(0, 2, 3, 1))
-    linear = [m for m in net.scale_head if isinstance(m, nn.Linear)]
-    for i, m in enumerate(linear):
-        f[f"scale{i}.weight"] = _f32(m.weight.T)
-        f[f"scale{i}.bias"] = _f32(m.bias)
-    return p, f
+def fp32(name: str) -> bool:
+    """Arrays stored float32 whatever the run dtype is: the folded tops, the refiner, the position tables."""
+    return name.startswith(("f.", "r.", "p.pos.", "p.patch.bias"))
 
 
 def _pad(x: mx.array) -> mx.array:
@@ -211,19 +143,26 @@ def forward(  # noqa: PLR0913, PLR0917 - the network's pieces
 
 
 class Trunk:
-    """The MLX trunk of one loaded model: converted weights and the per-size tables."""
+    """The MLX trunk of one loaded model: the cached arrays and the per-size tables."""
 
-    def __init__(self, net: MoGeNet, folded: dict[str, nn.Module], dtype: str) -> None:
-        """Convert the float32 `net` (LayerScale unfolded or folded) and its `folded` top levels, by head name."""
+    def __init__(self, arrays: dict[str, mx.array], config: dict[str, Any], dtype: str, *, normals: bool) -> None:
+        """Read `mlx_convert.prepare`'s arrays (the run dtype's, the position tables float32) and configuration."""
         self.dtype = getattr(mx, dtype)
-        self.heads = int(net.encoder.backbone.blocks[0].attn.num_heads)
-        self.layers = tuple(i + 1 for i in net.encoder.layers)
-        self.names = tuple(folded)
-        p32, self.f = prepare(net, folded)
-        host = {k: torch.from_numpy(np.array(p32.pop(k))) for k in ("pos.cls", "pos.grid", "patch.bias")}
-        self.pos, self.cls, self.bias = host["pos.grid"], host["pos.cls"], host["patch.bias"]  # fp32, as upstream
-        self.p = {k: v.astype(self.dtype) for k, v in p32.items()}
-        del p32
+        self.heads = int(config["heads"])
+        self.layers = tuple(config["layers"])
+        self.names = tuple(n for n in config["names"] if normals or n != "normal")
+        p = {
+            k[2:]: v
+            for k, v in arrays.items()
+            if k.startswith("p.") and not (not normals and k.startswith("p.normal."))
+        }
+        self.f = {
+            k[2:]: v for k, v in arrays.items() if k.startswith("f.") and (normals or not k.startswith("f.normal."))
+        }
+        width = sum(self.f[f"{k}.top.weight"].shape[0] for k in self.names)
+        self.f["top.neck.weight"] = self.f["top.neck.weight"][:width]  # the heads that run, in order
+        self.pos, self.cls, self.bias = (np.array(p.pop(k)) for k in ("pos.grid", "pos.cls", "patch.bias"))
+        self.p = p
         mx.eval(self.p, self.f)
         self.mean = mx.array(np.asarray(IMAGENET_MEAN, dtype=np.float32).reshape(1, 3, 1, 1))
         self.std = mx.array(np.asarray(IMAGENET_STD, dtype=np.float32).reshape(1, 3, 1, 1))
@@ -233,13 +172,10 @@ class Trunk:
         """Of one input size: the antialiased resize's row and column matrices (float32) and the position table."""
         key = (h, w, rows, cols)
         if key not in self.sizes:
-
-            def matrix(n: int, m: int) -> mx.array:  # `[m, n]`: PyTorch's own weights, read off an identity
-                eye = torch.eye(n)[None, None]
-                return to_mx(F.interpolate(eye, (m, n), mode="bilinear", align_corners=False, antialias=True)[0, 0])
-
-            table = to_mx(dinov2_table(self.cls, self.pos, self.bias, rows, cols)).astype(self.dtype)
-            self.sizes[key] = (matrix(h, rows * PATCH), matrix(w, cols * PATCH).T, table)
+            table = mx.array(dinov2_table(self.cls, self.pos, self.bias, rows, cols)).astype(self.dtype)
+            wy = mx.array(antialias_weights(h, rows * PATCH, "bilinear"))  # `[m, n]`: PyTorch's own weights
+            wx = mx.array(antialias_weights(w, cols * PATCH, "bilinear")).T
+            self.sizes[key] = (wy, wx, table)
             mx.eval(self.sizes[key])
             while len(self.sizes) > SIZES:
                 self.sizes.popitem(last=False)
@@ -247,13 +183,13 @@ class Trunk:
         return self.sizes[key]
 
     def __call__(
-        self, image: torch.Tensor, rows: int, cols: int, axes: list[tuple[torch.Tensor, torch.Tensor]]
+        self, image: np.ndarray, rows: int, cols: int, axes: list[tuple[np.ndarray, np.ndarray]]
     ) -> tuple[list[mx.array], mx.array, mx.array]:
-        """`[B, 3, H, W]` in `[0, 1]` (CPU) -> `forward`'s lazy outputs; `axes`: the view-plane axes of the levels."""
+        """`[B, 3, H, W]` float32 in `[0, 1]` -> `forward`'s lazy outputs; `axes`: the view-plane axes of the levels."""
         wy, wx, table = self._tables(image.shape[2], image.shape[3], rows, cols)
-        x = (wy @ to_mx(image.float()) @ wx - self.mean) / self.std
+        x = (wy @ mx.array(np.ascontiguousarray(image, np.float32)) @ wx - self.mean) / self.std
         ax = [
-            (to_mx(u).astype(dt), to_mx(v).astype(dt))
+            (mx.array(u).astype(dt), mx.array(v).astype(dt))
             for (u, v), dt in zip(axes, [self.dtype] * _LEVELS + [mx.float32], strict=True)
         ]
         return forward(self.p, self.f, self.heads, self.layers, self.names, x, table, ax)
