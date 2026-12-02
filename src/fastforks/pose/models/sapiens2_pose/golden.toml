@@ -42,3 +42,14 @@ torch = "2.14.1+cu130"
 date = "2026-12-02"
 mean_px = 1.71789
 p99_px = 0.1285
+
+[validated."sapiens2-pose-1b@1"]
+
+[validated."sapiens2-pose-1b@1".windows]
+kernels = ["sapiens2_ops@17af2d120c53:sm_120", "swiglu@25fe34a2d389:sm_120"]
+symbols = {"sapiens2_ops" = {"inorm_apply" = "134f41b59a4bd0d2", "inorm_finalize" = "9e3bda2412866a55", "inorm_stats" = "0563fb01cb8b9972", "qkv_prep" = "7e44139d8b706e90"}, "swiglu" = {"swiglu" = "407ccde1e32dee74"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.01996
+p99_px = 0.0667
