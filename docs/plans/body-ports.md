@@ -1,4 +1,4 @@
-# 3D body ports: GEM-X, NLF, Multi-HMR 2
+# 3D body ports: GEM-X, NLF
 
 Chosen 2026-12-02, in this order. Licence texts were read the same day. This is a reading of the texts, not legal advice.
 
@@ -6,7 +6,6 @@ Chosen 2026-12-02, in this order. Licence texts were read the same day. This is 
 |---|---|---|---|
 | GEM-X (`NVlabs/GEM-X`) | Apache-2.0; per-file exceptions in `ATTRIBUTIONS.md` (see below) | NVIDIA Open Model License per the model card (see below) | `fastforks-core` |
 | NLF (`isarandi/nlf`) | MIT | "noncommercial research use only" (release notes), no other terms stated; do not mirror | `fastforks-core`, weights behind `FASTFORKS_NONCOMMERCIAL=1` |
-| Multi-HMR 2 (`naver/multi-hmr2`) | NAVER Non-Commercial License | the same licence, plus the training datasets' terms (`NOTICE.txt`) | `fastforks-nc` |
 
 ## GEM-X
 
@@ -54,31 +53,17 @@ Licence points to settle before a release:
 - No licence is stated for the YOLOX HumanArt weights; `bytetrack.py` has an Apache-2.0 SPDX line and a docstring
   saying MIT.
 
-## NAVER licence
+## Dropped: Multi-HMR 2
 
-Rules for the port:
+`naver/multi-hmr2` (NAVER Non-Commercial License) expressly grants only a "license to use"; nothing clearly allows
+distributing a modified version. Decided 2026-12-02: not ported, and NAVER is not asked.
 
-- Every derived file (PyTorch changes, MLX port, kernels) stays in the family directory under NAVER's licence, with
-  the copyright notice, the licence, the disclaimer and `NOTICE.txt`. Nothing is relabelled.
-- Nothing derived from it moves into `shared/`, the core package or a kernel library of another family.
-- The restriction is on the "Materials or derivatives thereof"; the text does not address a larger work that includes
-  them.
+## Pi3 header (fixed 2026-12-02)
 
-Open: the only express grant is a "license to use". Clause 1 forbids distributing derivatives "under different terms",
-and clause 2 keeps the notices "in all copies and derivatives", but no sentence grants modification or redistribution,
-and clause 5 excludes implied licences. Port locally; do not release before NAVER confirms in writing.
-
-Draft question for `naver/multi-hmr2` (the user sends it, if they want to):
-
-> We maintain an open-source inference library and would like to include an adapted version of the Multi-HMR 2
-> inference code (PyTorch changes and a port to Apple MLX) in a separate non-commercial package. It would keep your
-> licence, copyright notice, disclaimer and NOTICE.txt on all those files, and the weights would be downloaded from your
-> hosts, not redistributed. The licence forbids distributing derivatives under different terms but expressly grants
-> only use. Does it permit this modification and redistribution under the same licence?
-
-## Pi3 header (found while checking, not changed)
-
-`multiview/models/pi3/net/layers/pos_embed.py` carries "Copyright (C) 2022-present Naver Corporation ... CC BY-NC-SA
-4.0" and `RoPE2D` / `PositionGetter` from it are used, while the Pi3 card says BSD-3-Clause (core wheel). Options:
-replace the two classes with a permissively licensed implementation and drop the file, or class the family's code as
-non-commercial. A scan of the other permissive families' file headers found no second case.
+`multiview/models/pi3/net/layers/pos_embed.py` carried Naver's CC BY-NC-SA 4.0 header inside a BSD-3-Clause family of
+the core wheel. The file is removed: the 2-D RoPE and patch positions are now Meta's Apache-2.0 `layers/rope.py` (the
+file Depth Anything 3 ships) with the shared `rope_forward`, and the linear patch head (docstring "Linear head for
+dust3r" upstream) is rewritten as `PatchHead`. Against the removed classes on random inputs (CPU): positions, float32
+and float16 RoPE and the head are bit-equal; the shared fused `rope_forward` differs by at most 0.004 in float16 and
+not at all in float32. All 1210 checkpoint names still map. Not re-run on the real weights. Releases 0.2.0 to 0.4.0
+contain the old file.
