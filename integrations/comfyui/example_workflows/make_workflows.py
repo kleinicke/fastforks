@@ -460,7 +460,8 @@ def w02_backend_compare() -> WF:
     note(
         g,
         "Same model, three backends: auto (what fastforks picks on this machine), portable (plain PyTorch) and "
-        "kernels (our CUDA or Metal kernels where there are any). The fourth entry of the backend dropdown, mlx, is "
+        "kernels (our CUDA or Metal kernels where there are any; on a Mac, the MLX port's kernels if the model "
+        "has no PyTorch Metal ones). The fourth entry of the backend dropdown, mlx, is "
         "the model's Apple MLX port (Apple silicon only): pick it in a copy of a branch on a Mac. "
         "Results should match; time and memory differ. "
         "Run the queue twice: the first run includes loading and compilation.",
@@ -571,10 +572,11 @@ def w05_detection() -> WF:
     note(
         g,
         "Object detection: DETR-family, YOLOX and RF-DETR. Output is a mask of the boxes and a "
-        "text list. Set `classes` (e.g. 'person, car') to filter, raise score_threshold to cut noise. "
+        "text list. Load a photo with people and objects to see more than example.png's one figure. "
+        "Set `classes` (e.g. 'person, car') to filter, raise score_threshold to cut noise. "
         "For open-vocabulary detection swap in grounding-dino-tiny and type what to find in `classes`.",
     )
-    img = load(g, "scene.png", 0, 0)
+    img = load(g, "example.png", 0, 0)
     for k, m in enumerate(["rf-detr-s-coco", "yolox-s", "rtdetrv2-s-coco", "dfine-s-coco"]):
         y = k * 420
         n = g.add("FastforksDetect", 380, y, size=(330, 260), title=role("FastforksDetect", k), model=m, image=(img, 0))
@@ -622,10 +624,12 @@ def w07_upscale() -> WF:
     g = WF()
     note(
         g,
-        "4x upscaling of a small image: GAN (Real-ESRGAN), light CNN (SPAN), transformer (SwinIR). "
+        "4x upscaling of a small image (here example.png scaled down to a quarter; load your own small image and "
+        "delete or bypass Upscale Image By): GAN (Real-ESRGAN), light CNN (SPAN), transformer (SwinIR). "
         "tile limits memory; 0 runs one pass.",
     )
-    img = load(g, "small.png", 0, 0)
+    full = load(g, "example.png", 0, 0)
+    img = g.add("ImageScaleBy", 0, 400, size=(300, 100), upscale_method="lanczos", scale_by=0.25, image=(full, 0))
     shootout(
         g,
         "FastforksUpscale",
@@ -1279,15 +1283,16 @@ def w29_image_to_3d() -> WF:
     g = WF()
     note(
         g,
-        "Image to 3D mesh: one photo of a single object (here clip0.png; use a photo of one object) becomes a "
-        "coloured triangle mesh in well under a second (TripoSR, MIT). Give the node a mask (e.g. Remove background's "
-        "mask output) or an RGBA image and it cuts the object out and centres it on grey as the model expects. "
+        "Image to 3D mesh: one photo of a single object (here example.png; use a photo of one object) becomes a "
+        "coloured triangle mesh in well under a second (TripoSR, MIT). Remove background's mask (or an RGBA image) "
+        "lets the node cut the object out and centre it on grey as the model expects. "
         "The GLB lands under "
         "output/fastforks/object_00001.glb and shows in Preview 3D; set `size` to give its longest side in m or mm "
         "(the model's own scale is arbitrary).",
     )
-    img = load(g, "clip0.png", 0, 0)
-    n = g.add("FastforksImageTo3D", 600, 0, size=(380, 400), image=(img, 0))
+    img = load(g, "example.png", 0, 0)
+    rb = g.add("FastforksRemoveBackground", 320, 400, size=(330, 230), image=(img, 0), model="birefnet-lite")
+    n = g.add("FastforksImageTo3D", 600, 0, size=(380, 400), image=(img, 0), mask=(rb, 1))
     g.add("PreviewAny", 1020, 0, size=(300, 100), source=(n, 0), title="mesh path")
     preview_3d(g, n, 1020, 160, slot=1)
     return g

@@ -94,12 +94,14 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 - **Pose**:
   - RTMPose: `dwpose-l`, `dwpose-l-384`, `dwpose-m`, `dwpose-s`, `dwpose-t`, `rtmpose-l`, `rtmpose-l-384`, `rtmpose-l-halpe26`, `rtmpose-l-halpe26-384`, `rtmpose-m`, `rtmpose-m-384`, `rtmpose-m-ap10k`, `rtmpose-m-face6`, `rtmpose-m-halpe26`, `rtmpose-m-halpe26-384`, `rtmpose-m-hand5`, `rtmpose-s`, `rtmpose-s-face6`, `rtmpose-s-halpe26`, `rtmpose-t`, `rtmpose-t-face6`, `rtmpose-t-halpe26`, `rtmpose-x-halpe26-384`, `rtmw-l`, `rtmw-l-384`, `rtmw-m`, `rtmw-x`, `rtmw-x-384`
+  - GEM-X: `gem-x-body`
   - HRNet: `hrnet-w32`, `hrnet-w32-384`, `hrnet-w48`, `hrnet-w48-384`
   - MediaPipe Face Landmarker: `mediapipe-face-landmarker`
   - MediaPipe Hand Landmarker: `mediapipe-hand-landmarker`
   - RetinaFace: `retinaface-mobilenet0.25`, `retinaface-resnet50`
   - RF-DETR Keypoint: `rf-detr-keypoint-preview`
   - RTMO: `rtmo-l`, `rtmo-m`, `rtmo-s`, `rtmo-t`
+  - SAM 3D Body: `sam-3d-body-dinov3-h`
   - ViTPose / ViTPose++: `vitpose-base`, `vitpose-base-simple`, `vitpose-plus-base`, `vitpose-plus-huge`, `vitpose-plus-large`, `vitpose-plus-small`
   - YuNet: `yunet-n`, `yunet-s`
 - **Interpolate frames**:

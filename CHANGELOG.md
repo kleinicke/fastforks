@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- ComfyUI packs on a Mac: `backend` `kernels` now runs the MLX port's Metal kernels for a model without PyTorch Metal ones, so a workflow saved on Linux or Windows (the depth backend comparison) runs there too. CUDA behaves as before, and the PyTorch pipeline nodes never switch to MLX.
+- ComfyUI packs: no CUDA-only registry classifier any more (ComfyUI-Manager warned on Macs). The detection, upscale and image-to-3D example workflows use ComfyUI's `example.png`, so they run on a fresh install, and seven example thumbnails that repeated or did not show their result are new.
 - New: NLF-L (`nlf-l`, experimental; pose task): the 24 SMPL joints in 2D and in metres per person box, with the expected error of each joint. PyTorch and a hand-written MLX port, float32 and float16. Weights and body constants for noncommercial research only (`FASTFORKS_NONCOMMERCIAL=1`). CUDA is unmeasured.
 - New: GEM-X Body Pose (`gem-x-body`, experimental; pose task): body mesh (NVIDIA's SOMA model, 18056 vertices), 77 joints and the pose and shape parameters per person box. PyTorch and a hand-written MLX port, float32 and float16. Weights under the NVIDIA Open Model License with a DINOv3 backbone. On CUDA: a `kernels` mode (the backbone on DINOv3's flash attention and fp16 GEMMs) and the person crop and the SOMA identity fit on the GPU, 21 ms per person on an RTX 5060 Ti (kernels, float16).
 - New: SAM 3D Body (`sam-3d-body-dinov3-h`, experimental; pose task): body mesh, 70 keypoints and MHR parameters per person box. PyTorch and a hand-written MLX port, float32 and float16. Gated weights under Meta's SAM License (accept it on Hugging Face, `hf auth login`). CUDA is unmeasured.

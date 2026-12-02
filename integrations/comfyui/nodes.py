@@ -86,14 +86,14 @@ _COMMERCIAL_TIP = (
     " licences."
 )
 _BACKEND_TIP = (
-    "auto: what measured fastest on this machine. Our CUDA kernels where they are faster, else portable PyTorch; on a"
-    " Mac plain PyTorch MPS, our Metal kernels or the model's MLX port, per model. portable: plain PyTorch (any"
-    " device; MPS on a Mac, which starts quickly). kernels: our hand-written kernels only (CUDA on NVIDIA under Linux"
-    " or Windows x86-64; Metal on Apple silicon for the models that have them); a model without them fails with a"
-    " message. mlx (Apple silicon only): Apple's MLX instead of PyTorch MPS, with our Metal kernels where the port"
-    " has them and they are faster. It often needs less memory (try it when MPS runs out of memory), but each new"
-    " input size compiles once, so its first call is slow (kept on disk for the next start). Models without an MLX"
-    " port, and other machines, fail with a message."
+    "auto: what measured fastest on this machine. Our CUDA kernels where they are faster, else portable PyTorch; on"
+    " a Mac plain PyTorch MPS, our Metal kernels or the model's MLX port, per model. portable: plain PyTorch (any "
+    "device; MPS on a Mac, which starts quickly). kernels: our hand-written kernels only (CUDA on NVIDIA under "
+    "Linux or Windows x86-64; Metal on Apple silicon, from the MLX port where there are no PyTorch Metal ones); a "
+    "model without them fails with a message. mlx (Apple silicon only): Apple's MLX instead of PyTorch MPS, with "
+    "our Metal kernels where the port has them and they are faster. It often needs less memory (try it when MPS "
+    "runs out of memory), but each new input size compiles once, so its first call is slow (kept on disk for the "
+    "next start). Models without an MLX port, and other machines, fail with a message."
 )
 _PREVIEW_TIP = "A 0-1 gray preview (near = white), not metric values."
 _DTYPE_TIP = (
@@ -178,6 +178,7 @@ NC_DIST = "fastforks"  # the PyPI metapackage (fastforks-core[nc,libs]) the defa
 _SPEC = re.compile(r"fastforks-core\[[\w,-]+\]")
 # set while a node of the commercial pack runs (`_Node.execute`): `load` refuses other models, errors name the pack
 _COMMERCIAL_RUN: contextvars.ContextVar[bool] = contextvars.ContextVar("fastforks_comfyui_commercial", default=False)
+_RUNNING: contextvars.ContextVar[type[_Node] | None] = contextvars.ContextVar("fastforks_comfyui_node", default=None)
 
 
 def pip_words(specs: str, *, upgrade: bool = False) -> str:
@@ -374,6 +375,15 @@ def _release_graphs(model: fastforks.Model) -> None:
         log.warning("fastforks: CUDA graph release failed during memory cleanup: %s", exc)
 
 
+def _offers_mlx() -> bool:
+    """Whether the running node can use an MLX model: its `backend` dropdown lists `mlx` (PyTorch pipelines: no)."""
+    if (node := _RUNNING.get()) is None:
+        return True
+    inputs = node.INPUT_TYPES()
+    spec = {**inputs.get("required", {}), **inputs.get("optional", {})}.get("backend")
+    return spec is None or "mlx" in spec[0]
+
+
 @_locked
 def load(label: str, backend: str, dtype: str, options: dict[str, Any] | None = None) -> fastforks.Model:
     """The cached model, or load it on ComfyUI's device after asking ComfyUI to free room for it."""
@@ -383,7 +393,9 @@ def load(label: str, backend: str, dtype: str, options: dict[str, Any] | None = 
     mid = model_id(label)
     file = _file(mid)
     version = file.stat().st_mtime if file else None  # a replaced file loads again
-    key = (mid, version, backend, dtype, str(device), tuple(sorted((options or {}).items())))
+    # a Mac `kernels` request may be answered by the MLX port (below), which only some nodes can use
+    crosses = backend == "kernels" and device.type == "mps" and _offers_mlx()
+    key = (mid, version, backend, dtype, str(device), tuple(sorted((options or {}).items())), crosses)
     if key in _cache:
         _cache.move_to_end(key)
         return _cache[key]
@@ -404,7 +416,23 @@ def load(label: str, backend: str, dtype: str, options: dict[str, Any] | None = 
         # weights + activations: ComfyUI unloads its own models, then `make_room` our least recently used ones, until
         # this much is free (no-op if it already is)
         mm.free_memory(2 * (file.stat().st_size if file else _weights_bytes(mid)) + 2**30, device)
-        model = restoration.load(file, **kw) if file else fastforks.load(mid, **(options or {}), **kw)
+
+        def build() -> fastforks.Model:
+            return restoration.load(file, **kw) if file else fastforks.load(mid, **(options or {}), **kw)
+
+        try:
+            model = build()
+        except fastforks.BackendUnavailableError as e:
+            # a Mac model without PyTorch Metal kernels may have them in its MLX port: a `kernels` workflow saved on
+            # Linux or Windows then runs here too. Other devices keep the error
+            if not crosses:
+                raise
+            kw["device"] = "mlx"
+            try:
+                model = build()
+            except fastforks.FastforksError:
+                raise e from None
+            log.info("fastforks: %s has no PyTorch Metal kernels; backend=kernels runs its MLX port's", mid)
     log.info("fastforks: loaded %s (%s)", mid, describe_backend(model.backend))
     _cache[key] = model
     return model
@@ -907,6 +935,7 @@ class _Node:
         any model not cleared for commercial use, and no such weights download.
         """
         token = _COMMERCIAL_RUN.set(self.COMMERCIAL_ONLY)
+        running = _RUNNING.set(type(self))
         try:
             with download_bars(), contextlib.nullcontext() if self.COMMERCIAL_ONLY else registry.allow_noncommercial():
                 return self.run(**inputs)
@@ -915,6 +944,7 @@ class _Node:
                 raise oom from e
             raise
         finally:
+            _RUNNING.reset(running)
             _COMMERCIAL_RUN.reset(token)
 
 

@@ -7,11 +7,11 @@
    "type": "MarkdownNote",
    "pos": [
     0,
-    -372.0
+    -394.0
    ],
    "size": [
     640,
-    202
+    224
    ],
    "flags": {},
    "order": 1,
@@ -20,7 +20,7 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "**Needs in ComfyUI's `input` folder:** `scene.png`\n\nObject detection: DETR-family, YOLOX and RF-DETR. Output is a mask of the boxes and a text list. Set `classes` (e.g. 'person, car') to filter, raise score_threshold to cut noise. For open-vocabulary detection swap in grounding-dino-tiny and type what to find in `classes`."
+    "**Needs in ComfyUI's `input` folder:** `example.png`\n\nObject detection: DETR-family, YOLOX and RF-DETR. Output is a mask of the boxes and a text list. Load a photo with people and objects to see more than example.png's one figure. Set `classes` (e.g. 'person, car') to filter, raise score_threshold to cut noise. For open-vocabulary detection swap in grounding-dino-tiny and type what to find in `classes`."
    ]
   },
   {
@@ -59,7 +59,7 @@
    ],
    "properties": {},
    "widgets_values": [
-    "scene.png",
+    "example.png",
     "image"
    ]
   },

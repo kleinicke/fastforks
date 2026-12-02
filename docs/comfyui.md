@@ -135,7 +135,7 @@ entries on every platform, so a workflow saved on one machine validates on anoth
 |---|---|---|
 | `auto` | our CUDA kernels where they measured faster, else plain PyTorch | plain PyTorch MPS, our Metal kernels or the model's MLX port, as measured per model |
 | `portable` | plain PyTorch | plain PyTorch MPS |
-| `kernels` | our CUDA kernels; an error if the model has none | our Metal kernels; an error if the model has none (it never runs MLX) |
+| `kernels` | our CUDA kernels; an error if the model has none | our Metal kernels: PyTorch ones, else the MLX port's; an error if the model has neither. The PyTorch pipeline nodes (no `mlx` entry) use PyTorch ones only |
 | `mlx` | an error: it needs Apple silicon | the model's MLX port; an error with the pip line if the `mlx` package is missing, or if the model has no port |
 
 - `mlx` is the model's MLX port instead of PyTorch MPS, in its fastest measured configuration (with our Metal
@@ -360,7 +360,7 @@ change. Copy the `*.json`
 files into `ComfyUI/user/default/workflows/` (or drag one into
 the UI; ComfyUI also lists them under the pack's templates). They load these images from ComfyUI's `input` folder;
 only `example.png` ships with ComfyUI, put your own files there under the other names: `scene.png` (a photo with
-people and objects: detection, pose), `small.png` (a small image to upscale), `clip0.png` .. `clip3.png` (consecutive
+people: pose), `clip0.png` .. `clip3.png` (consecutive
 frames of a video: interpolation, optical flow, segmenting like a reference, video matting, stabilizing, depth
 from two photos, multi-view mesh, tracking), `before.png` / `after.png` (one place from about the same spot at two times: change detection), `sfm_query.png` (a new photo of the structure-from-motion scene), `pano0.png` .. `pano2.png` (overlapping photos from one spot), `board0.png` .. `board3.png` (a printed chessboard in different poses), `bracket0.png` .. `bracket2.png` (an exposure bracket), `flat0.png` .. `flat2.png` (overlapping photos of a flat scene), `depth/` (one depth file per clip frame), `hand_eye.json` (robot and board poses), `problem.txt` (a BAL problem), `video_frames/`
 (a folder of video frames), `stereo_left.png` / `stereo_right.png` (a rectified stereo pair), `codes_single.png` / `codes_long.png` (a label and a long page with QR and EAN-13 codes), `page0.png` .. `page2.png` (photos of text pages), `rig_left0.png` .. `rig_left3.png` / `rig_right0.png` .. `rig_right3.png` with `rig_stereo.yaml` (an unrectified stereo rig and its OpenCV calibration file) and `sfm_photos/00000.png` .. `00002.png` (photos of one scene from different spots). Four workflows read other files from `input`: `ct.nii.gz` (volume segmentation), `hand_eye.json` (hand-eye calibration), `problem.txt` (a bundle-adjustment problem in the BAL text format) and a `depth` folder with one depth map per frame (camera tracking). `tools/comfyui_run_workflows.py` stages all of them from the test data and runs every workflow through a real ComfyUI server. Start with depth-02 Backend Compare to try either pack with `example.png`
