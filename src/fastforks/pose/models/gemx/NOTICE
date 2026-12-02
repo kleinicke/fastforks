@@ -1,10 +1,12 @@
 GEM-X
-Copyright (c) NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 
-net.py is adapted from NVlabs/GEM-X (https://github.com/NVlabs/GEM-X, commit 4aef1452e5df171deff4f293c08e643eb450981e),
-licensed under the Apache License 2.0 (see LICENSE); the changes are listed in net.py. The SOMA body model code
-(soma*.py) is written from the behaviour of NVIDIA's SOMA-X (https://huggingface.co/nvidia/SOMA-X, v0.3.3, Apache-2.0).
+net.py and mlx_net.py are derived from NVlabs/GEM-X (https://github.com/NVlabs/GEM-X, commit
+4aef1452e5df171deff4f293c08e643eb450981e), the soma*.py and mlx_soma.py files from py-soma-x 0.3.3
+(https://github.com/NVlabs/SOMA-X), both licensed under the Apache License 2.0 (see LICENSE); each file lists its
+changes.
 
-The weights and the SOMA assets are not included: fastforks downloads them from NVIDIA's Hugging Face pages (nvidia/GEM-X,
-nvidia/SOMA-X). The GEM-X model is governed by the NVIDIA Open Model License Agreement; whoever redistributes the weights
-must ship that notice. The backbone is DINOv3 (Meta); its licence applies to that part of the weights.
+The weights are not included: fastforks downloads them from NVIDIA's Hugging Face pages. The GEM-X Body Pose
+checkpoint is "Licensed by NVIDIA Corporation under the NVIDIA Open Model License"; whoever redistributes it must
+ship that notice. Its backbone is DINOv3 ViT-H+ (see LICENSE-DINOv3). The SOMA body model's assets are published
+under the Apache License 2.0.

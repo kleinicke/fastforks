@@ -54,7 +54,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`rtmw-m`](#rtmpose) | yes | 7.54, 22.5x | 266, 0.81x |
 | [`rtmw-x`](#rtmpose) | yes | 14.4, 14.3x | 392, 0.62x |
 | [`rtmw-x-384`](#rtmpose) | yes | 49.1, 5.9x | 612, 0.34x |
-| [`sam-3d-body-dinov3-h`](#sam3dbody) | yes | no kernels | no kernels |
+| [`sam-3d-body-dinov3-h`](#sam3dbody) | yes | – | – |
 | [`sapiens2-pose-0.4b`](#sapiens2_pose) | unclear | 107, 2.8x (335x500) | 1160, 0.48x |
 | [`sapiens2-pose-1b`](#sapiens2_pose) | unclear | 302, 1.8x (335x500) | 3206, 0.46x |
 | [`vitpose-base`](#vitpose) | yes | 12.0, 8.8x | 364, 0.6x |
@@ -333,7 +333,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 <a id="gemx"></a>
 
-## GEM-X Body Pose
+## GEM-X
 
 NVIDIA's GEM-X body pose (2025): from one image and a box around each person, the body as a 3D SOMA mesh with 77 joint rotations, shape and 2D and 3D keypoints, from a DINOv3 ViT-H+ backbone. Apache-2.0 code; NVIDIA Open Model License weights (the model card says ready for commercial use).
 
@@ -346,16 +346,15 @@ Commercial use: yes.
 <details><summary>Details</summary>
 
 - Original code: <https://github.com/NVlabs/GEM-X> at `4aef1452e5df`
-- Code licence: Apache-2.0 (permissive); files: `LICENSE`, `NOTICE`
-- Weights licence: LicenseRef-NVIDIA-Open-Model-License
-- Licence evidence: https://huggingface.co/nvidia/GEM-X/blob/b111f2dcf3ebcf57965fd53499cb645dfa5ba25c/README.md (NVIDIA Open Model License Agreement for the model, Apache-2.0 for the code); fastforks links the weights and never mirrors them
-- Training data: NVIDIA in-house motion-capture data rendered synthetically (about 1 M images, 300 h of video) plus real data under commercial-compatible licences; the model card says it is ready for commercial use
-- Licence note: Code is Apache-2.0; the weights are governed by the NVIDIA Open Model License Agreement (the model card says it is ready for commercial use).
-- Licence note: The image backbone is DINOv3 (Meta); the model card does not mention the DINOv3 licence, which also applies to the backbone's weights.
-- Licence note: The SOMA body model (SOMA-X: Apache-2.0 code, the assets under the NVIDIA Open Model License) is reimplemented here without py-soma-x; fastforks links the files and never mirrors them.
+- Code licence: Apache-2.0 (permissive); files: `LICENSE`, `LICENSE-DINOv3`, `NOTICE`
+- Weights licence: LicenseRef-NVIDIA-Open-Model-License AND LicenseRef-DINOv3-License AND Apache-2.0
+- Licence evidence: https://huggingface.co/nvidia/GEM-X/blob/b111f2dcf3ebcf57965fd53499cb645dfa5ba25c/README.md (NVIDIA Open Model License) ; https://huggingface.co/nvidia/SOMA-X/blob/d281db2d01553f7230c56e764cec00fe27ef23f7/README.md (apache-2.0)
+- Training data: the model card: synthetic human-motion video rendered from NVIDIA's in-house motion capture and real-world visual data under licences permitting commercial use; the datasets are not named
+- Licence note: The weights use the NVIDIA Open Model License (commercial use allowed, conditions apply); read it before commercial use. The repository's LICENSE file holds the Apache License 2.0, the model card names the NVIDIA licence.
+- Licence note: The checkpoint holds a DINOv3 ViT-H+ backbone: the DINOv3 License (Meta: attribution and conditions apply) is taken to cover it as well; upstream does not mention it.
 - Kernel libraries: `fastbb`, `dpt_fused`, `swiglu`
 - Variants: `gem-x-body`
-- Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, scale_params, shape_params, joint_coords, joint_rotations; label_set: `soma-77`
+- Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, local_rotations, shape_params, scale_params; label_set: `soma-77`
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `gem-x-body` not measured yet
 - `gem-x-body` load / first call: portable 4.47 s / 0.886 s, kernels 4.42 s / 0.156 s
@@ -363,20 +362,21 @@ Commercial use: yes.
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable float32 and kernels float16 (the defaults): mean |diff| <= 0.05 and p99 <= 0.2 (absolute error of the output `keypoints`).
+CPU, float32: max |diff| <= 0.004 vs the original. GPU, portable float32 and kernels float16 (the defaults): mean |diff| <= 0.08 and p99 <= 0.35 (absolute error of the output `keypoints`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `gem-x-body` | 0.02259 / 0.08344 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `swiglu@25fe34a2d389:sm_120` |
+| `gem-x-body` | not measured | - | - |
 
 ### Limitations
 
-- No camera intrinsics input: the focal length is the longer image side in pixels and the principal point the image centre.
+- Body Pose only (one image at a time): GEM-X's video motion model and its separate hand model are not ported.
+- No camera intrinsics input: the focal length is the image's longer side in pixels and the principal point the image centre.
 - The network predicts no confidence: keypoint_scores and scores are 1.
-- Joint rotations are relative to the parent joint; the root joint is the pelvis (Hips) and carries no translation: add `translation` to `vertices` and `keypoints_3d` for camera coordinates.
-- Body pose only: no hands, no face, no motion model (GEM-X Hand Pose and Body Motion are not included).
+- The finger joints come from the body crop; expect them to be rough on small hands.
+- The first load fits the body model's joint regressors on the CPU (a few seconds).
+- Compared with NVIDIA's code on a Mac (two crops of one image): the backbone and head within 2e-5 in float32 and within 1.5e-3 in float16; the SOMA joints and vertices within 4e-6 m of py-soma-x.
 - On CUDA the person crop (OpenCV-exact bilinear) and the SOMA identity fit run on the GPU (torch, float64 covariance and SVD); the NumPy / MLX host path is kept for Mac and CPU. The GPU fit matches the NumPy one to 2e-6 m.
-- The golden is the PyTorch port itself (float32 CPU); against NVIDIA's code the port was checked to 2e-6 in the head outputs and 3.6e-6 m in the SOMA joints and vertices (Mac, py-soma-x 0.3.3).
 
 </details>
 
@@ -792,7 +792,7 @@ Speed and memory not measured for: `sam-3d-body-dinov3-h`.
 - Training data: images with body mesh annotations from the paper's data engine and public datasets; not released as one dataset
 - Licence note: Code and weights use Meta's SAM License (conditions apply); read it before commercial use.
 - Licence note: The image backbone runs on fastforks' DINOv3 module with the weights of this checkpoint.
-- Kernel libraries: none (Not added yet: portable only in this first port, and no CUDA measurement to start from.)
+- Kernel libraries: `fastbb`, `dpt_fused`, `swiglu`, `mhr_rig`
 - Variants: `sam-3d-body-dinov3-h`
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, global_rot, body_pose, hand_pose, scale_params, shape_params, expression_params, model_params, joint_coords, joint_rotations, hand_boxes, hands_used; label_set: `mhr-70`
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -804,7 +804,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable float32 and ker
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sam-3d-body-dinov3-h` | no kernels backend | - | - |
+| `sam-3d-body-dinov3-h` | not measured | - | - |
 
 ### Limitations
 
@@ -812,8 +812,9 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable float32 and ker
 - The network predicts no confidence: keypoint_scores and scores are 1.
 - Compared with Meta's code on a Mac (float32, one person with the hands in view): keypoints within 0.02 px on MPS and MLX; float16 mean 0.06 px, max 0.3 px.
 - Hands outside the image are unstable in the network itself: moving the person box by half a pixel moves their keypoints by tens of pixels, and float16 differs from float32 by as much.
+- As in Meta's code, a person alone and the same person in a group differ slightly (about 2 px and 3 mm on a photo, more with unclear hands): alone, the second body pass gets only the usable wrist and elbow prompts; in a group everyone gets four, placeholders included.
 - Person crops follow OpenCV 4 warpAffine; Meta's code run with OpenCV 5 gets crops up to 3 grey levels off and results that differ accordingly.
-- CUDA is unmeasured.
+- CUDA, RTX 5060 Ti, float16 `kernels` against portable float32 on one person: keypoints mean 0.11 px, max 0.5 px; vertices mean 0.00014, max 0.0012; body pose mean 0.0003.
 
 </details>
 
@@ -1060,7 +1061,7 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`dwpose-m`](#rtmpose) | portable, kernels | Apache-2.0 | Apache-2.0 | coco-wholebody, ubody, coco, aic, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |
 | [`dwpose-s`](#rtmpose) | portable, kernels | Apache-2.0 | Apache-2.0 | coco-wholebody, ubody, coco, aic, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |
 | [`dwpose-t`](#rtmpose) | portable, kernels | Apache-2.0 | Apache-2.0 | coco-wholebody, ubody, coco, aic, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |
-| [`gem-x-body`](#gemx) | portable, kernels | Apache-2.0 | LicenseRef-NVIDIA-Open-Model-License | unstated | yes | keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, scale_params, shape_params, joint_coords, joint_rotations |
+| [`gem-x-body`](#gemx) | portable, kernels | Apache-2.0 | LicenseRef-NVIDIA-Open-Model-License AND LicenseRef-DINOv3-License AND Apache-2.0 | unstated | yes | keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, local_rotations, shape_params, scale_params |
 | [`hrnet-w32`](#hrnet) | portable, kernels | Apache-2.0 | Apache-2.0 | coco, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |
 | [`hrnet-w32-384`](#hrnet) | portable, kernels | Apache-2.0 | Apache-2.0 | coco, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |
 | [`hrnet-w48`](#hrnet) | portable, kernels | Apache-2.0 | Apache-2.0 | coco, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |
@@ -1097,7 +1098,7 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`rtmw-m`](#rtmpose) | portable, kernels | Apache-2.0 | Apache-2.0 | coco-wholebody, ubody, aic, crowdpose, mpii, jhmdb, halpe, posetrack18, coco, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |
 | [`rtmw-x`](#rtmpose) | portable, kernels | Apache-2.0 | Apache-2.0 | coco-wholebody, ubody, aic, crowdpose, mpii, jhmdb, halpe, posetrack18, coco, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |
 | [`rtmw-x-384`](#rtmpose) | portable, kernels | Apache-2.0 | Apache-2.0 | coco-wholebody, ubody, aic, crowdpose, mpii, jhmdb, halpe, posetrack18, coco, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |
-| [`sam-3d-body-dinov3-h`](#sam3dbody) | portable | LicenseRef-SAM-License | LicenseRef-SAM-License | unstated | yes | keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, global_rot, body_pose, hand_pose, scale_params, shape_params, expression_params, model_params, joint_coords, joint_rotations, hand_boxes, hands_used |
+| [`sam-3d-body-dinov3-h`](#sam3dbody) | portable, kernels | LicenseRef-SAM-License | LicenseRef-SAM-License | unstated | yes | keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, global_rot, body_pose, hand_pose, scale_params, shape_params, expression_params, model_params, joint_coords, joint_rotations, hand_boxes, hands_used |
 | [`sapiens2-pose-0.4b`](#sapiens2_pose) | portable, kernels | LicenseRef-Sapiens2-License | other | unstated | unclear (treat as no) (weights: other) | keypoints, keypoint_scores, boxes, scores |
 | [`sapiens2-pose-1b`](#sapiens2_pose) | portable, kernels | LicenseRef-Sapiens2-License | other | unstated | unclear (treat as no) (weights: other) | keypoints, keypoint_scores, boxes, scores |
 | [`vitpose-base`](#vitpose) | portable, kernels | Apache-2.0 | Apache-2.0 | coco, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |

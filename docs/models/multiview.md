@@ -452,7 +452,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 <details><summary>Details</summary>
 
 - Original code: <https://github.com/yyfz/Pi3> at `9fa3ddb`
-- Code licence: BSD-3-Clause (permissive); files: `LICENSE`
+- Code licence: BSD-3-Clause (permissive); files: `LICENSE`, `LICENSE-Apache-2.0`
 - Weights licence: CC-BY-NC-4.0
 - Licence evidence: https://github.com/yyfz/Pi3/blob/9fa3ddb/LICENSE and https://github.com/yyfz/Pi3/blob/9fa3ddb/README.md#-license
 - Training data: Per the paper (arXiv 2507.13347): a mixture of public synthetic and real multi-view datasets; DINOv2 initialisation. The README restricts the weights to non-commercial use because of the training datasets.

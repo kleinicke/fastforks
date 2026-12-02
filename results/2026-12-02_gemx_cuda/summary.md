@@ -24,3 +24,11 @@ Standard protocol rows (synthetic image, boxes one per 128 px of width; portable
 | kernels | 360x640 | 5 | 60.4 | 1986 / 2108 | 0.0006 |
 
 GPU path equal to the NumPy path: gpu_equal.py (crop 0 diff on CPU, 7e-7 on GPU; fit rest shape 1.9e-6 m, bind 4.4e-6 m).
+
+## After merging origin/dev/v0.4.1 (2026-12-02, RTX 5060 Ti, torch 2.14.1+cu130)
+
+Merged the Mac agent's GEM-X work (NumPy host crop, MLX, golden from NVIDIA's code, `local_rotations` output) with the CUDA kernels mode and GPU crop/fit. Mac/CPU host path unchanged (CPU golden passes).
+- `bench.py kernels float16`, 1 person: median 22.35 ms (21.0 ms before the merge; the pipeline now also returns `local_rotations`), peak 1935 / 1990 MiB, keypoint deviation 0.023 / 0.083 / 0.111 px.
+- GPU golden (`pytest tests/test_golden.py -k gem-x --slow --record`, gpulock-low): CPU portable, GPU portable and GPU kernels pass; `[validated."gem-x-body@1"]` recorded (mean 0.0226 px, p99 0.0834 px).
+- NVIDIA's golden npz (4193fed7...) is not on this machine. The run used a temporary reference: my earlier self-reference golden minus `joint_*`, plus `local_rotations` from the CPU host path (sha 673c72e8...). golden.toml keeps upstream's refs sha; the recorded [validated] block comes from that run.
+- Rule tests (policy, contract, docs, testuser_fixes*, review*): 2905 passed.

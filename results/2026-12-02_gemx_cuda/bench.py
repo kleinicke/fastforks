@@ -56,7 +56,7 @@ def main() -> None:
         torch.cuda.synchronize()
         times.append((time.perf_counter() - t0) * 1000)
     dev = {}
-    for k in ("keypoints", "keypoints_3d", "vertices", "translation", "shape_params", "scale_params", "joint_rotations"):
+    for k in ("keypoints", "keypoints_3d", "vertices", "translation", "shape_params", "scale_params"):
         d = np.abs(np.asarray(getattr(r, k).cpu() if hasattr(getattr(r, k), "cpu") else getattr(r, k))[0] - gold[k][0])
         dev[k] = [float(d.mean()), float(np.percentile(d, 99)), float(d.max())]
     out = {

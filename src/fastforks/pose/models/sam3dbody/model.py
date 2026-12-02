@@ -11,15 +11,23 @@ from typing import TYPE_CHECKING
 import torch
 
 from fastforks._core.checkpoint import load_strict
+from fastforks.features.models.dinov3.model import _KERNELS_ATTN
+from fastforks.features.models.dinov3.model import Kernels as DinoKernels
 from fastforks.features.models.dinov3.native import backbone_periods, backbone_state
-from fastforks.features.models.dinov3.net import CONFIGS, DINOv3ViT
+from fastforks.features.models.dinov3.net import CONFIGS, DINOv3ViT, rope_table
+from fastforks.kernels import swiglu
+from fastforks.kernels.dpt_fused import DptFused
+from fastforks.kernels.fastbb import Flash64
+from fastforks.kernels.fastbb import load as load_kernels
 from fastforks.pose._runner import MeshRunner
 from fastforks.shared.arena import upload
+from fastforks.shared.depth_anything_v2.fast_vit import _fp16_accumulate
 
 from . import net
 from .mhr import MHR
 from .params import KEYPOINTS, mesh_shapes
 from .pipeline import Estimator
+from .rig_kernels import FastMHR
 
 if TYPE_CHECKING:
     from fastforks.pose._runner import Context
@@ -55,13 +63,19 @@ class Portable(MeshRunner):
             heads = net.SAM3DBody()
         load_strict(heads, {k: v for k, v in sd.items() if not k.startswith(_BACKBONE)}, what, assign=True)
         heads.eval().to(ctx.device, torch.float32)
-        backbone = _backbone(sd, what, ctx.device, ctx.torch_dtype)
+        backbone = self._make_backbone(sd, what, ctx)
         del sd
-        mhr = MHR(ctx.state_dict(1, strip=""), ctx.device)
-        self.nets = (heads, backbone)
+        mhr = self._make_mhr(ctx.state_dict(1, strip=""), ctx.device)
+        self.nets = (heads, getattr(backbone, "net", backbone))
         self.estimator = Estimator(heads, backbone, mhr, ctx.device, ctx.torch_dtype)
         self.faces = mhr.faces
         self.mesh_shapes = mesh_shapes(mhr.base_shape.shape[0], mhr.offsets.shape[0])
+
+    def _make_backbone(self, sd: dict[str, torch.Tensor], what: str, ctx: Context) -> torch.nn.Module:
+        return _backbone(sd, what, ctx.device, ctx.torch_dtype)
+
+    def _make_mhr(self, sd: dict[str, torch.Tensor], device: torch.device) -> MHR:
+        return MHR(sd, device)
 
     def networks(self) -> tuple[torch.nn.Module, ...]:
         """The decoders and the backbone; the pipeline around them is data dependent, so there is no `module()`."""
@@ -77,4 +91,55 @@ class Portable(MeshRunner):
         return out
 
 
-RUNNERS = {"portable": Portable}
+class _FastBackbone(DinoKernels):
+    """The `features` DINOv3 ViT-H+ kernels network (fastbb flash attention, fused GEMMs, SwiGLU) on this checkpoint."""
+
+    def __init__(self, sd: dict[str, torch.Tensor], what: str, device: torch.device) -> None:
+        """Fold the checkpoint's backbone (scale 8, float16) and pack it; no Runner context (no graphs, no options)."""
+        cfg = CONFIGS[ARCH]
+        bb = backbone_state(sd)
+        self.scales = [
+            (
+                bb[f"layer.{i}.layer_scale1.lambda1"].to(device).float() / _STREAM_SCALE,
+                bb[f"layer.{i}.layer_scale2.lambda1"].to(device).float() / _STREAM_SCALE,
+            )
+            for i in range(cfg.num_layers)
+        ]
+        self.net = _backbone(sd, what, device, torch.float16)
+        self.periods = self.net.periods.to(device)
+        self.swiglu = swiglu.load(device)
+        self.cfg, self.attn = cfg, Flash64(_KERNELS_ATTN[ARCH])
+        self.kernels = load_kernels(device)
+        self.k = DptFused(device)
+        self._rope: dict[tuple[int, int], torch.Tensor] = {}
+
+    def _rope_table(self, h: int, w: int, device: torch.device) -> torch.Tensor:
+        """As DINOv3's, with the checkpoint's stored periods."""
+        if (h, w) not in self._rope:
+            cos, sin = rope_table(
+                h, w, self.cfg.hidden_size // self.cfg.num_heads, self.cfg.rope_theta, device, self.periods
+            )
+            half = cos.shape[1] // 2
+            self._rope[h, w] = torch.stack((cos[:, :half], sin[:, :half]), 1).contiguous()
+        return self._rope[h, w]
+
+    def __call__(self, image: torch.Tensor) -> torch.Tensor:  # ty: ignore[invalid-method-override]
+        """Final-norm tokens `[B, 5 + h w, C]` (float16) of a normalised float16 batch."""
+        with torch.autocast("cuda", enabled=False), _fp16_accumulate():
+            return self._forward(image, ())[0]
+
+
+class Kernels(Portable):
+    """float16 on CUDA: the backbone on the DINOv3 kernels (fastbb, dpt_fused, swiglu) and the MHR rig kernels.
+
+    The decoders stay float32 PyTorch as in portable.
+    """
+
+    def _make_mhr(self, sd: dict[str, torch.Tensor], device: torch.device) -> MHR:
+        return FastMHR(sd, device)
+
+    def _make_backbone(self, sd: dict[str, torch.Tensor], what: str, ctx: Context) -> _FastBackbone:
+        return _FastBackbone(sd, what, ctx.device)
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels}

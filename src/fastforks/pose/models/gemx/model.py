@@ -1,7 +1,7 @@
-"""GEM-X Body Pose: DINOv3 ViT-H+ (`features.models.dinov3`), `net.BodyHead` and the SOMA body model (`soma`).
+"""GEM-X Body Pose in plain PyTorch: body mesh recovery per person box.
 
-`BodyPose` is the network stage (SOMA parameters and the crop camera); `Portable` and `Kernels` add the body model and
-return the meshes. `Kernels` runs the backbone with DINOv3's fastbb and fused fp16-accumulate GEMM kernels.
+DINOv3 ViT-H+ (`features.models.dinov3`) and `net.BodyHead` on the person crops give SOMA parameters and a crop
+camera; the SOMA body model (`soma`) poses the 77 joints and the mesh.
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING
 import numpy as np
 import torch
 
-from fastforks._core import runner as core
 from fastforks._core.checkpoint import load_strict
 from fastforks.features.models.dinov3 import model as dino
 from fastforks.features.models.dinov3.config import REGISTERS
@@ -20,13 +19,12 @@ from fastforks.features.models.dinov3.native import backbone_periods, backbone_s
 from fastforks.features.models.dinov3.net import CONFIGS, DINOv3ViT
 from fastforks.features.models.dinov3.params import Params as DinoParams
 from fastforks.pose._runner import MeshRunner
+from fastforks.shared.arena import upload
 
-from . import cuda, host, net, soma_correctives, soma_rig
-from .params import mesh_shapes
-from .soma import Body
+from . import cuda, host, net, soma, soma_correctives, soma_rig
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Mapping
 
     from fastforks.pose._runner import Context
 
@@ -35,123 +33,118 @@ _STREAM_SCALE = 8.0  # fixed: the fp16 residual stream of ViT-H+ runs past 65504
 _HEAD = "soma_head."
 
 
-def _head(sd: Mapping[str, torch.Tensor], what: str, device: torch.device) -> net.BodyHead:
-    with torch.device("meta"):
-        head = net.BodyHead()
-    state = {k.removeprefix(_HEAD): v for k, v in sd.items() if k.startswith(_HEAD)}
-    load_strict(head, net.head_state(state), what, assign=True)
-    return head.eval().to(device, torch.float32)
-
-
-def _plain_backbone(
-    sd: Mapping[str, torch.Tensor], what: str, device: torch.device, dtype: torch.dtype
-) -> Callable[[torch.Tensor], torch.Tensor]:
-    with torch.device("meta"):
-        vit = DINOv3ViT(CONFIGS[ARCH])
-    scale = _STREAM_SCALE if dtype == torch.float16 else 1.0
-    vit.load(backbone_state(sd), scale, what, dtype).eval().pack()
-    vit.periods = backbone_periods(sd)
-    return vit.to(device)
-
-
 class BodyPose:
-    """The two networks of `body_s240000.ckpt`: `backbone` (crops `[B, 3, 256, 256]` -> tokens) and the head."""
+    """The two networks of `body_s240000.ckpt`. float16: the backbone; the head stays float32."""
 
     def __init__(
-        self, backbone: Callable[[torch.Tensor], torch.Tensor], head: net.BodyHead, dtype: torch.dtype
+        self,
+        sd: Mapping[str, torch.Tensor],
+        what: str,
+        device: torch.device,
+        dtype: torch.dtype,
+        kernels: Context | None = None,
     ) -> None:
-        """`backbone` takes crops of `dtype` and returns `[B, 1 + REGISTERS + 256, C]`; the head stays float32."""
-        self.backbone, self.head, self.dtype = backbone, head, dtype
-        self.device = next(head.parameters()).device
+        """`sd`: the checkpoint's `state_dict` entry with its key names; `kernels`: the backbone on DINOv3's kernels."""
+        with torch.device("meta"):
+            head = net.BodyHead()
+        state = {k.removeprefix(_HEAD): v for k, v in sd.items() if k.startswith(_HEAD)}
+        load_strict(head, net.head_state(state), what, assign=True)
+        self.head = head.eval().to(device, torch.float32)
+        self.device, self.dtype = device, dtype
+        if kernels is not None:  # fastbb flash attention, fused fp16-accumulate GEMMs, RoPE, CUDA graphs
+            params = DinoParams(arch=ARCH, fp16_accumulate=False)
+            runner = dino.Kernels(dataclasses.replace(kernels, params=params, user_state=backbone_state(sd)))
+            runner.net.periods = backbone_periods(sd)
+            self.runner = runner
+            self.backbone = lambda x: runner(x, ())["last_hidden_state"]
+            self.dtype = torch.float32
+            return
+        with torch.device("meta"):
+            backbone = DINOv3ViT(CONFIGS[ARCH])
+        scale = _STREAM_SCALE if dtype == torch.float16 else 1.0
+        backbone.load(backbone_state(sd), scale, what, dtype).eval().pack()
+        backbone.periods = backbone_periods(sd)
+        if device.type == "cuda":
+            upload(backbone, device)
+            self.backbone = backbone
+        else:
+            self.backbone = backbone.to(device)
 
-    def network(self, crops: torch.Tensor, cliff: torch.Tensor) -> net.GemBody:
-        """Normalised crops `[B, 3, 256, 256]` and CLIFF features `[B, 3]` -> the head's outputs."""
-        return self.head(self.backbone(crops)[:, 1 + REGISTERS :].float(), cliff)
+    @torch.inference_mode()
+    def __call__(self, crops: torch.Tensor, squares: np.ndarray, intrinsics: np.ndarray) -> net.GemBody:
+        """Normalised crops `[B, 3, 256, 256]` of the people in `squares` `[B, 3]` (`host.square_boxes`): a forward."""
+        context = self.backbone(crops.to(self.device, self.dtype))[:, 1 + REGISTERS :].float()
+        cliff = torch.from_numpy(host.cliff_features(squares, intrinsics)).to(self.device)
+        return self.head(context, cliff)
 
 
 class Portable(MeshRunner):
-    """Plain PyTorch. float16: the backbone; the head and the body model stay float32."""
+    """Plain PyTorch. float16: the backbone's weights and activations; the head and the body model stay float32."""
 
     dtypes = ("float32", "float16")
-    compiled_methods = ("network",)  # the rest of a call is host code: NumPy crops and the SOMA fit
 
     def __init__(self, ctx: Context) -> None:
-        """Build the backbone, the head and the SOMA body model."""
+        """Build the two networks and the body model."""
         super().__init__(ctx)
-        what = f"{ctx.variant.ref} checkpoint"
         sd = ctx.state_dict(0, key="state_dict", strip="")
-        self.pose = self._pose(ctx, sd, what)
+        self.pose = BodyPose(sd, f"{ctx.variant.ref} checkpoint", ctx.device, ctx.torch_dtype, self._kernels(ctx))
         del sd
         rig = soma_rig.load(*ctx.weights()[2:5])
-        corrective = soma_correctives.arrays(ctx.state_dict(1, strip=""))
-        self.body = Body(rig, corrective, ctx.device)
-        self.faces = torch.from_numpy(np.asarray(rig.faces, np.int64)).to(ctx.device)
-        self.mesh_shapes = mesh_shapes(len(rig.mean))
+        self.body = soma.Body(rig, soma_correctives.arrays(ctx.state_dict(1, strip="")), ctx.device)
+        self.faces = torch.from_numpy(rig.faces.astype(np.int64)).to(ctx.device)
+        self.mesh_shapes = host.mesh_shapes(len(rig.shape))
 
-    def _pose(self, ctx: Context, sd: Mapping[str, torch.Tensor], what: str) -> BodyPose:
-        head = _head(sd, what, ctx.device)
-        return BodyPose(_plain_backbone(sd, what, ctx.device, ctx.torch_dtype), head, ctx.torch_dtype)
+    def _kernels(self, ctx: Context) -> Context | None:  # noqa: ARG002 - the subclass uses it
+        """The context the backbone's kernels are built from (none: plain PyTorch)."""
+        return None
 
     def networks(self) -> tuple[torch.nn.Module, ...]:
-        """The backbone (if a module) and the head; the pipeline around them is data dependent: no `module()`."""
-        return tuple(m for m in (self.pose.backbone, self.pose.head) if isinstance(m, torch.nn.Module))
+        """The head and the backbone; the body model around them runs partly in NumPy, so there is no `module()`."""
+        return (self.pose.head, *(m for m in (self.pose.backbone,) if isinstance(m, torch.nn.Module)))
 
-    @torch.no_grad()
-    def network(self, crops: torch.Tensor, cliff: torch.Tensor) -> net.GemBody:
-        """The two networks on the crops: SOMA parameters and the crop camera."""
-        return self.pose.network(crops, cliff)
-
-    @core.host
-    @torch.no_grad()
     def __call__(self, image: torch.Tensor, boxes: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """Meshes and keypoints of the people in `boxes`; every score is 1 (the network predicts no confidence)."""
         assert boxes is not None  # noqa: S101 - the task API checks top-down calls
-        height, width = image.shape[-2:]
-        picture = (image[0].permute(1, 2, 0) * 255).round().clamp(0, 255).byte()
         squares = host.square_boxes(boxes.float().cpu().numpy())
-        k = host.default_intrinsics(width, height, len(squares))
-        if self.pose.device.type == "cuda":  # the same integer arithmetic on the device
-            crops = cuda.prepare(picture, squares, self.pose.device).to(self.pose.dtype)
+        cuda_crops = (
+            self.ctx.device.type == "cuda"
+        )  # the crops on the device: the same integer arithmetic as `host.crop`
+        if cuda_crops:
+            pixels = (image[0].permute(1, 2, 0) * 255).round().clamp(0, 255).byte()
+            size = pixels.shape[:2]
         else:
-            crops = torch.from_numpy(host.prepare(picture.cpu().numpy(), squares)).to(self.pose.device, self.pose.dtype)
-        cliff = torch.from_numpy(host.cliff_features(squares, k)).to(self.pose.device)
-        body = self.network(crops, cliff)
-        shift = host.translation(body.camera.cpu().numpy(), squares, k)
-        zero = np.zeros_like(shift)  # the vertices and joints around the body origin; `translation` is returned apart
-        out = self.body(body.identity.cpu().numpy(), body.scales.cpu().numpy(), body.rotations.cpu().numpy(), zero)
-        device = image.device
-        t = torch.from_numpy(shift).to(device)
-        joints = out["joints"]
-        cam = joints + t[:, None]
-        focal = torch.from_numpy(k[:, 0, 0]).to(device)
-        centre = torch.from_numpy(k[:, :2, 2]).to(device)
-        keypoints = focal[:, None, None] * cam[..., :2] / cam[..., 2:] + centre[:, None]
-        people = len(squares)
-        return {
-            "keypoints": keypoints,
-            "keypoint_scores": torch.ones(people, joints.shape[1], device=device),
-            "scores": torch.ones(people, device=device),
-            "keypoints_3d": joints,
-            "vertices": out["vertices"],
-            "translation": t,
-            "focal": focal,
-            "shape_params": body.identity.to(device),
-            "scale_params": body.scales.to(device),
-            "joint_coords": joints,
-            "joint_rotations": body.rotations.to(device),
-        }
+            pixels = host.frame(image.float().cpu().numpy())
+            size = pixels.shape[:2]
+
+        def put(a: np.ndarray) -> torch.Tensor:
+            return torch.from_numpy(np.ascontiguousarray(a, np.float32)).to(self.ctx.device)
+
+        parts: list[dict[str, torch.Tensor]] = []
+        for s in range(0, len(squares), host.CHUNK):
+            chunk = squares[s : s + host.CHUNK]
+            k = host.default_intrinsics(size[1], size[0], len(chunk))
+            crops = (
+                cuda.prepare(pixels, chunk, self.ctx.device)
+                if cuda_crops
+                else torch.from_numpy(host.prepare(pixels, chunk))
+            )
+            got = {name: t.cpu().numpy() for name, t in self.pose(crops, chunk, k)._asdict().items()}
+            body = self.body(got["identity"], got["scales"], got["rotations"], np.zeros((len(chunk), 3), np.float32))
+            seen = host.people(body["joints"].cpu().numpy(), host.translation(got["camera"], chunk, k), k)
+            out = {name: put(a) for name, a in seen.items()}
+            out["keypoints_3d"], out["vertices"] = body["joints"], body["vertices"]
+            out["local_rotations"] = put(got["rotations"])
+            out["shape_params"], out["scale_params"] = put(got["identity"]), put(got["scales"])
+            parts.append(out)
+        return {name: torch.cat([p[name] for p in parts]) for name in parts[0]}
 
 
 class Kernels(Portable):
     """The backbone on DINOv3's `Kernels` (fastbb flash attention, fused fp16-accumulate GEMMs, RoPE, CUDA graphs)."""
 
-    def _pose(self, ctx: Context, sd: Mapping[str, torch.Tensor], what: str) -> BodyPose:
-        params = DinoParams(arch=ARCH, fp16_accumulate=False)
-        dctx = dataclasses.replace(ctx, params=params, user_state=backbone_state(sd))
-        runner = dino.Kernels(dctx)
-        runner.net.periods = backbone_periods(sd)
-        self.runner = runner
-        return BodyPose(lambda x: runner(x, ())["last_hidden_state"], _head(sd, what, ctx.device), torch.float32)
+    def _kernels(self, ctx: Context) -> Context:
+        """The context itself: `BodyPose` swaps in DINOv3's parameters."""
+        return ctx
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

@@ -429,6 +429,7 @@ def verified_binary(manifest: KernelManifest, device: torch.device) -> tuple[byt
 
 # p: pointer (tensor, int address or None), i: int32, l: int64, f: float32
 _STRUCT = {"p": "P", "i": "i", "l": "q", "f": "f"}
+_CTYPES = {"p": ctypes.c_void_p, "i": ctypes.c_int32, "l": ctypes.c_int64, "f": ctypes.c_float}
 
 
 class CubinModule:
@@ -457,6 +458,9 @@ class CubinModule:
         self.signatures = dict(signatures)
         self._fmt = {k: "@" + "".join(_STRUCT[c] for c in s) for k, s in signatures.items()}
         self._smem: dict[str, int] = {}
+        # bound once for the launch path: every attribute of the lazy `torch` module costs a lookup
+        self._get_device, self._get_stream = torch._C._cuda_getDevice, torch._C._cuda_getCurrentRawStream  # noqa: SLF001
+        self._tensor = torch.Tensor
         lib = _libcuda()
         with torch.cuda.device(device):
             torch.zeros(1, device=device)  # make torch's primary context current
@@ -482,6 +486,10 @@ class CubinModule:
         _check(status, f"cuFuncGetAttribute {kernel}")
         return v.value
 
+    def prepare(self, kernel: str) -> PreparedLaunch:
+        """A faster launcher of `kernel` for one owner (see `PreparedLaunch`)."""
+        return PreparedLaunch(self, kernel)
+
     def launch(
         self,
         kernel: str,
@@ -495,12 +503,12 @@ class CubinModule:
         Straight to the driver (~3 us). Under `torch.compile` / `torch.export` the whole kernels model is one opaque op
         (`fastforks.stereo._module`), so launches always run eagerly.
         """
-        current = torch._C._cuda_getDevice()  # noqa: SLF001 - raw device lookup on the launch path
+        current = self._get_device()
         if current != self.device.index:
             msg = f"{self.tag}: cannot launch {kernel} on cuda:{current}; the module is bound to {self.device}"
             raise RuntimeError(msg)
         vals = [
-            (a.data_ptr() if isinstance(a, torch.Tensor) else int(a or 0)) if c == "p" else a
+            (a.data_ptr() if isinstance(a, self._tensor) else int(a or 0)) if c == "p" else a
             for c, a in zip(self.signatures[kernel], args, strict=True)
         ]
         buf = struct.pack(self._fmt[kernel], *vals)
@@ -515,8 +523,42 @@ class CubinModule:
         extra = (ctypes.c_void_p * 5)(
             1, ctypes.cast(ctypes.c_char_p(buf), ctypes.c_void_p).value, 2, ctypes.addressof(size), 0
         )
-        stream = torch._C._cuda_getCurrentRawStream(current)  # noqa: SLF001 - raw handle for the verified device
+        stream = self._get_stream(current)
         _check(lib.cuLaunchKernel(func, *grid, *block, smem, stream, None, extra), f"launch {kernel}")
+
+
+class PreparedLaunch:
+    """`CubinModule.launch` of one kernel with its argument slots allocated once (~4 us host time instead of ~12 us).
+
+    For kernels launched many times per call. Not thread-safe (the slots are shared): each owner, e.g. one model
+    running under its lock, prepares its own. No dynamic shared memory.
+    """
+
+    def __init__(self, module: CubinModule, kernel: str) -> None:
+        """Allocate the slots of `kernel`'s signature."""
+        signature = module.signatures[kernel]
+        self._module, self._kernel, self._index = module, kernel, module.device.index
+        self._func = module._funcs[kernel]  # noqa: SLF001 - the same class family
+        self._cu = _libcuda().cuLaunchKernel
+        self._get_device, self._get_stream, self._tensor = module._get_device, module._get_stream, module._tensor  # noqa: SLF001
+        self._slots = [(_CTYPES[c](), c == "p") for c in signature]
+        self._params = (ctypes.c_void_p * len(signature))(*(ctypes.addressof(s) for s, _ in self._slots))
+
+    def __call__(
+        self, grid: tuple[int, int, int], block: tuple[int, int, int], *args: torch.Tensor | float | None
+    ) -> None:
+        """Launch on torch's current stream, as `CubinModule.launch`."""
+        current = self._get_device()
+        if current != self._index:
+            msg = f"{self._module.tag}: cannot launch {self._kernel} on cuda:{current}; the module is bound to "
+            raise RuntimeError(msg + str(self._module.device))
+        if len(args) != len(self._slots):
+            msg = f"{self._kernel}: {len(args)} arguments for {len(self._slots)} slots"
+            raise TypeError(msg)
+        for (slot, pointer), a in zip(self._slots, args):  # noqa: B905 - length checked above
+            slot.value = (a.data_ptr() if isinstance(a, self._tensor) else int(a or 0)) if pointer else a
+        if status := self._cu(self._func, *grid, *block, 0, self._get_stream(current), self._params, None):
+            _check(status, self._kernel)
 
 
 def current_stream() -> int:

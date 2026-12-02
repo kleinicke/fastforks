@@ -5,15 +5,18 @@
 # passed with (`pytest -m gpu --record`). Not shipped in wheels.
 
 [tolerance]
-cpu_atol = 0.002
-gpu_mean = 0.05
-gpu_p99 = 0.2
-gpu_extra = [["boxes", 1e-06, 1e-06], ["keypoint_scores", 1e-06, 1e-06], ["scores", 1e-06, 1e-06], ["keypoints_3d", 0.002, 0.01], ["vertices", 0.002, 0.01], ["joint_coords", 0.002, 0.01], ["translation", 0.001, 0.003], ["focal", 1e-06, 1e-06], ["shape_params", 0.01, 0.1], ["scale_params", 0.01, 0.1], ["joint_rotations", 0.01, 0.1]]
+cpu_atol = 0.004
+# Keypoints (input pixels) against NVIDIA's code, measured on an M1 Pro: float32 mean 0.0005 / p99 0.0013 (MPS, MLX and
+# CPU), float16 mean 0.022 / p99 0.09. Joints and vertices (metres) are within 3e-6 in float32. gpu_extra is relative to
+# the reference's median |value|; about three times the largest float16 value measured on MPS and MLX.
+gpu_mean = 0.08
+gpu_p99 = 0.35
+gpu_extra = [["boxes", 1e-06, 1e-06], ["keypoint_scores", 1e-06, 1e-06], ["scores", 1e-06, 1e-06], ["focal", 1e-06, 1e-06], ["keypoints_3d", 0.0005, 0.002], ["vertices", 0.0005, 0.0025], ["translation", 0.0002, 0.0004], ["local_rotations", 0.0009, 0.01], ["shape_params", 0.0035, 0.018], ["scale_params", 0.00015, 0.0003]]
 
 [refs."gem-x-body@1"]
-sha256 = "50b7a26a0baef236f1ad30abc9476ec89676fa1a264d692a4118e514e408f62c"
+sha256 = "4193fed7b3e4e5c4d856db89b3b40f9066aa3e2b99f01f008390f72dd0977ffe"
 upstream = "https://github.com/NVlabs/GEM-X@4aef1452e5df171deff4f293c08e643eb450981e"
-settings = "fastforks portable runner (self-reference, no run of NVIDIA's code), CPU float32, skimage camera.png, 1 box, torch 2.14.1+cu130, fastforks 0.4.0"
+settings = "network MPS float32, SOMA (py-soma-x 0.3.3) and camera on the CPU, OpenCV 4.10.0, skimage camera.png, 1 box, torch 2.14.1"
 
 [validated."gem-x-body@1"]
 kernels = ["dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "swiglu@25fe34a2d389:sm_120"]

@@ -1,21 +1,21 @@
 schema = 2
-name = "GEM-X Body Pose"
-summary = "GEM-X Body Pose (NVIDIA, 2026): full-body mesh recovery from one image. Takes person boxes (e.g. from `fastforks.detection`) and returns, per person, the 77 joints of the SOMA body model in 2D and 3D, an 18056-vertex SOMA mesh with its identity, bone scales and joint rotations, and the camera translation. A DINOv3 ViT-H+ backbone on 256 px person crops and a transformer decoder."
+name = "GEM-X"
+summary = "GEM-X Body Pose (NVIDIA, 2026): body mesh recovery from one image. Takes person boxes (e.g. from `fastforks.detection`) and returns, per person, 77 keypoints in 2D and 3D (body and hands), the 18056-vertex mesh of the SOMA body model with its joint rotations and shape parameters, and the camera translation. A DINOv3 ViT-H+ backbone on a 256x256 person crop and a six-layer decoder."
 tier = "experimental"
-outputs = ["keypoints", "keypoint_scores", "boxes", "scores", "keypoints_3d", "vertices", "translation", "focal", "scale_params", "shape_params", "joint_coords", "joint_rotations"]
-uses = ["arena", "cuda_graphs", "depth_anything_v2", "host_blocks", "topdown"]  # fastforks.shared modules this family imports
+outputs = ["keypoints", "keypoint_scores", "boxes", "scores", "keypoints_3d", "vertices", "translation", "focal", "local_rotations", "shape_params", "scale_params"]
+uses = ["arena", "cuda_graphs", "depth_anything_v2", "host_blocks", "mlx_vit"]  # fastforks.shared modules this family imports
 licence_notes = [
-  "Code is Apache-2.0; the weights are governed by the NVIDIA Open Model License Agreement (the model card says it is ready for commercial use).",
-  "The image backbone is DINOv3 (Meta); the model card does not mention the DINOv3 licence, which also applies to the backbone's weights.",
-  "The SOMA body model (SOMA-X: Apache-2.0 code, the assets under the NVIDIA Open Model License) is reimplemented here without py-soma-x; fastforks links the files and never mirrors them.",
+  "The weights use the NVIDIA Open Model License (commercial use allowed, conditions apply); read it before commercial use. The repository's LICENSE file holds the Apache License 2.0, the model card names the NVIDIA licence.",
+  "The checkpoint holds a DINOv3 ViT-H+ backbone: the DINOv3 License (Meta: attribution and conditions apply) is taken to cover it as well; upstream does not mention it.",
 ]
 limitations = [
-  "No camera intrinsics input: the focal length is the longer image side in pixels and the principal point the image centre.",
+  "Body Pose only (one image at a time): GEM-X's video motion model and its separate hand model are not ported.",
+  "No camera intrinsics input: the focal length is the image's longer side in pixels and the principal point the image centre.",
   "The network predicts no confidence: keypoint_scores and scores are 1.",
-  "Joint rotations are relative to the parent joint; the root joint is the pelvis (Hips) and carries no translation: add `translation` to `vertices` and `keypoints_3d` for camera coordinates.",
-  "Body pose only: no hands, no face, no motion model (GEM-X Hand Pose and Body Motion are not included).",
+  "The finger joints come from the body crop; expect them to be rough on small hands.",
+  "The first load fits the body model's joint regressors on the CPU (a few seconds).",
+  "Compared with NVIDIA's code on a Mac (two crops of one image): the backbone and head within 2e-5 in float32 and within 1.5e-3 in float16; the SOMA joints and vertices within 4e-6 m of py-soma-x.",
   "On CUDA the person crop (OpenCV-exact bilinear) and the SOMA identity fit run on the GPU (torch, float64 covariance and SVD); the NumPy / MLX host path is kept for Mac and CPU. The GPU fit matches the NumPy one to 2e-6 m.",
-  "The golden is the PyTorch port itself (float32 CPU); against NVIDIA's code the port was checked to 2e-6 in the head outputs and 3.6e-6 m in the SOMA joints and vertices (Mac, py-soma-x 0.3.3).",
 ]
 
 [upstream]
@@ -27,13 +27,18 @@ repo = "https://github.com/NVlabs/GEM-X"
 framework = "PyTorch"
 reason = "The authors' code."
 
+[[upstream.official]]
+repo = "https://github.com/NVlabs/SOMA-X"
+framework = "PyTorch / Warp"
+reason = "The SOMA body model (py-soma-x 0.3.3), by the same authors."
+
 [licence]
 code = "Apache-2.0"
-weights = "LicenseRef-NVIDIA-Open-Model-License"
-files = ["LICENSE", "NOTICE"]
+weights = "LicenseRef-NVIDIA-Open-Model-License AND LicenseRef-DINOv3-License AND Apache-2.0"  # body_s240000.ckpt; its DINOv3 backbone; the SOMA-X assets
+files = ["LICENSE", "LICENSE-DINOv3", "NOTICE"]
 training_data = ["unstated"]
-training_note = "NVIDIA in-house motion-capture data rendered synthetically (about 1 M images, 300 h of video) plus real data under commercial-compatible licences; the model card says it is ready for commercial use"
-evidence = "https://huggingface.co/nvidia/GEM-X/blob/b111f2dcf3ebcf57965fd53499cb645dfa5ba25c/README.md (NVIDIA Open Model License Agreement for the model, Apache-2.0 for the code); fastforks links the weights and never mirrors them"
+training_note = "the model card: synthetic human-motion video rendered from NVIDIA's in-house motion capture and real-world visual data under licences permitting commercial use; the datasets are not named"
+evidence = "https://huggingface.co/nvidia/GEM-X/blob/b111f2dcf3ebcf57965fd53499cb645dfa5ba25c/README.md (NVIDIA Open Model License) ; https://huggingface.co/nvidia/SOMA-X/blob/d281db2d01553f7230c56e764cec00fe27ef23f7/README.md (apache-2.0)"
 
 [io]
 input = "imagenet"  # the runner crops each box and normalises the crops itself
@@ -42,10 +47,11 @@ input = "imagenet"  # the runner crops each box and normalises the crops itself
 
 [modes.portable]
 cuda_dtype = "float32"
-mps_dtypes = ["float32"]
+mps_dtypes = ["float32", "float16"]
+mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "dpt_fused", "swiglu"]
+kernels = ["fastbb", "dpt_fused", "swiglu"]  # the backbone's: DINOv3's kernels
 
 [output]
 label_set = "soma-77"
@@ -54,15 +60,15 @@ label_set = "soma-77"
 title = "GENMO: A GENeralist Model for Human MOtion"
 url = "https://arxiv.org/abs/2505.01425"
 date = "2025-05-02"
-venue = "arXiv"
+venue = "ICCV 2025"
 
 [[variants]]
 id = "gem-x-body"
 revision = 1
 weights = [
   { name = "body_s240000.ckpt", size = 3538753341, sha256 = "e244d27f2834eb6382c5f6b9cbf2a38681b685514a1b2e86f8f3d2592d614959", url = "https://huggingface.co/nvidia/GEM-X/resolve/b111f2dcf3ebcf57965fd53499cb645dfa5ba25c/body_s240000.ckpt" },
-  { name = "correctives_model.pt", size = 70549157, sha256 = "411d061a651051a7a4ec941543495d35eac21e5a7a69c8ce042b89cd12772a43", url = "https://huggingface.co/nvidia/SOMA-X/resolve/3648707b69e1b1dcf14c473e30613266b786b9f1/correctives_model.pt" },
-  { name = "SOMA_neutral.npz", size = 26608121, sha256 = "5829af4a5333abdba5ad449360b868faacee99d395971e62f35c0e7169432b63", url = "https://huggingface.co/nvidia/SOMA-X/resolve/3648707b69e1b1dcf14c473e30613266b786b9f1/SOMA_neutral.npz" },
-  { name = "SOMA_template_rig.usda", size = 28306038, sha256 = "a952cb7bdf4ccd801e355d53122d395b985b69d0d9181439edad5081bb171856", url = "https://huggingface.co/nvidia/SOMA-X/resolve/3648707b69e1b1dcf14c473e30613266b786b9f1/SOMA_template_rig.usda" },
-  { name = "SOMA_procedural_transforms.json", size = 20045, sha256 = "9853e19ab51625ffaa7d9e7ccf0e443272c2740837604e6bacd66604e8edf509", url = "https://huggingface.co/nvidia/SOMA-X/resolve/3648707b69e1b1dcf14c473e30613266b786b9f1/SOMA_procedural_transforms.json" },
+  { name = "correctives_model.pt", size = 70549157, sha256 = "411d061a651051a7a4ec941543495d35eac21e5a7a69c8ce042b89cd12772a43", url = "https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/correctives_model.pt" },
+  { name = "SOMA_neutral.npz", size = 26608121, sha256 = "5829af4a5333abdba5ad449360b868faacee99d395971e62f35c0e7169432b63", url = "https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/SOMA_neutral.npz" },
+  { name = "SOMA_template_rig.usda", size = 28306038, sha256 = "a952cb7bdf4ccd801e355d53122d395b985b69d0d9181439edad5081bb171856", url = "https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/SOMA_template_rig.usda" },
+  { name = "SOMA_procedural_transforms.json", size = 20045, sha256 = "9853e19ab51625ffaa7d9e7ccf0e443272c2740837604e6bacd66604e8edf509", url = "https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/SOMA_procedural_transforms.json" },
 ]

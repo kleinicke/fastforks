@@ -226,7 +226,7 @@ def restricted_load(path: Path, extra: Mapping[tuple[str, str], object] | None =
             with path.open("rb") as f:
                 return _module({**_base(), **extra}, path).load(f)
         if not extra:  # torch's own `weights_only` unpickler is the stricter one; ours is only for the extra globals
-            with warnings.catch_warnings():  # a checkpoint with sparse tensors (SOMA correctives): torch warns per load
+            with warnings.catch_warnings():  # torch announces its scan of sparse tensors: nothing to act on
                 warnings.filterwarnings("ignore", "Validating sparse tensor invariants", UserWarning)
                 return torch.load(path, map_location="cpu", mmap=not legacy, weights_only=True)
         table = {**_base(), **extra}
