@@ -211,6 +211,7 @@ def test_restoration_core_capture_preserves_runner_postprocessing():
             return post(self(image)["image"])
 
     capture = speed_check._Capture(Runner())
+    assert isinstance(capture, Runner)  # the task's isinstance checks (mesh results: `runner.faces`) see the runner
     assert capture.run_with_post(3, lambda image: image + 1) == 7
     assert capture.run_with_post(5, lambda image: image + 1) == 11
     runner, args, kwargs = capture.__dict__["_args"]

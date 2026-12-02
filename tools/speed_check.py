@@ -372,6 +372,11 @@ class _Capture:
             self.__dict__["_args"] = (runner, (image,), {})
         return runner.run_with_post(image, post)
 
+    @property
+    def __class__(self) -> type:  # ty: ignore[invalid-method-override]
+        """The runner's class: the task's `isinstance` checks (mesh results take `runner.faces`) see the runner."""
+        return type(self.__dict__["_runner"])
+
     def __getattr__(self, name: str) -> Any:  # noqa: ANN401
         value = getattr(self.__dict__["_runner"], name)
         return self._record(value) if name in self.METHODS else value
