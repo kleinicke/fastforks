@@ -98,11 +98,9 @@ def test_skinning_keeps_the_eight_largest_weights():
     np.testing.assert_allclose(soma_fit.skin(weights, bones, points)[0], want, atol=1e-5)
 
 
-def test_mlx_correctives_equal_the_dense_layers():
+def _checkpoint():
+    """A small `correctives_model.pt`, rotations for it and the offsets its dense layers give."""
     torch = pytest.importorskip("torch")
-    mx = pytest.importorskip("mlx.core")
-    from fastforks.pose.models.gemx import mlx_soma  # noqa: PLC0415 - needs MLX
-
     torch.manual_seed(0)
     joints, vertices, hidden = 4, 9, 3
     first, second = torch.rand(joints, joints) < 0.5, torch.rand(joints, vertices) < 0.4
@@ -121,5 +119,22 @@ def test_mlx_correctives_equal_the_dense_layers():
     mask = checkpoint["M2_mask"].to_dense().repeat_interleave(hidden, 0).repeat_interleave(3, 1)
     z = torch.relu(x[..., :2].reshape(2, -1) @ w1)
     want = (z @ (checkpoint["W2"].to_dense() * mask)).reshape(2, vertices, 3) * 0.01
-    got = mlx_soma.correctives(mlx_soma.correctives_arrays(checkpoint), mx.array(rotations.numpy()), vertices)
-    np.testing.assert_allclose(np.array(got), want.numpy(), atol=1e-6)
+    return checkpoint, rotations, want.numpy()
+
+
+def test_torch_correctives_equal_the_dense_layers():
+    checkpoint, rotations, want = _checkpoint()
+    torch = pytest.importorskip("torch")
+    from fastforks.pose.models.gemx import soma, soma_correctives  # noqa: PLC0415 - needs torch
+
+    p = {k: torch.from_numpy(v) for k, v in soma_correctives.arrays(checkpoint).items()}
+    np.testing.assert_allclose(soma.correctives(p, rotations, want.shape[1]).numpy(), want, atol=1e-6)
+
+
+def test_mlx_correctives_equal_the_dense_layers():
+    mx = pytest.importorskip("mlx.core")
+    from fastforks.pose.models.gemx import mlx_soma  # noqa: PLC0415 - needs MLX
+
+    checkpoint, rotations, want = _checkpoint()
+    got = mlx_soma.correctives(mlx_soma.correctives_arrays(checkpoint), mx.array(rotations.numpy()), want.shape[1])
+    np.testing.assert_allclose(np.array(got), want, atol=1e-6)
