@@ -808,6 +808,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable float32 and ker
 - The network predicts no confidence: keypoint_scores and scores are 1.
 - Compared with Meta's code on a Mac (float32, one person with the hands in view): keypoints within 0.02 px on MPS and MLX; float16 mean 0.06 px, max 0.3 px.
 - Hands outside the image are unstable in the network itself: moving the person box by half a pixel moves their keypoints by tens of pixels, and float16 differs from float32 by as much.
+- As in Meta's code, a person alone and the same person in a group differ slightly (about 2 px and 3 mm on a photo, more with unclear hands): alone, the second body pass gets only the usable wrist and elbow prompts; in a group everyone gets four, placeholders included.
 - Person crops follow OpenCV 4 warpAffine; Meta's code run with OpenCV 5 gets crops up to 3 grey levels off and results that differ accordingly.
 - CUDA is unmeasured.
 

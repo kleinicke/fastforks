@@ -4,7 +4,9 @@
 2. The hand decoder on the two hand crops of every person (box x 0.9; the left hand mirrored, so both are right hands).
 3. A hand result is used if its wrist rotation agrees with the body's, the crop is large enough, all its keypoints lie
    inside the crop and its wrist lands near the body's wrist.
-4. The body decoder runs again, prompted with the wrists of the accepted hand results and the elbows.
+4. The body decoder runs again, prompted with the wrists of the accepted hand results and the elbows. A person alone
+   gets only the usable prompts (none: no second pass); of several, each gets four, the unusable ones as the dummy.
+   So a person's result depends a little on whether others are in the call (the reference's rule).
 5. The hand pose, hand scales and shape of the accepted hands replace the body's, the wrists are re-solved against
    the new forearms, and the body model is posed once more.
 
