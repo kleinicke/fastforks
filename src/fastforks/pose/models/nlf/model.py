@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 import torch
 import torch.nn.functional as F
+from torch import nn
+from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 from fastforks._core.checkpoint import load_strict
 from fastforks.pose._runner import Pose3DRunner, in_buckets
@@ -21,7 +23,15 @@ from . import host, net
 if TYPE_CHECKING:
     from fastforks.pose._runner import Context
 
-CHUNK = 8  # fixed: crops per network call (memory bound)
+CHUNKS = {torch.float32: 8, torch.float16: 16}  # fixed: crops per network call (peak memory on MPS)
+
+
+def fold_batch_norms(network: nn.Module) -> None:
+    """Fold every batch norm into the convolution before it."""
+    for unit in [m for m in network.modules() if isinstance(m, nn.Sequential) and len(m) > 1]:
+        conv, norm = unit[0], unit[1]
+        if isinstance(conv, nn.Conv2d) and isinstance(norm, nn.BatchNorm2d):
+            unit[0], unit[1] = fuse_conv_bn_eval(conv, norm), nn.Identity()
 
 
 def pyramid(image: torch.Tensor) -> list[torch.Tensor]:
@@ -70,14 +80,15 @@ class Portable(Pose3DRunner):
         what = f"{ctx.variant.ref} checkpoint"
         with torch.device("meta"):
             network, field = net.Network(), net.Field()
-        load_strict(network, net.backbone_state(state), what, assign=True, dtype=ctx.torch_dtype)
+        load_strict(network, net.backbone_state(state), what, assign=True, dtype=torch.float32)
         load_strict(field, net.field_state(state), what, assign=True, dtype=torch.float32)
         del state
         nodes, eigenvalues, joints = (np.load(p, allow_pickle=False) for p in ctx.weights()[1:4])
         field = field.to(ctx.device).eval()
         points = torch.from_numpy(np.ascontiguousarray(joints, np.float32)).to(ctx.device)
         self.weights, self.biases = field(points, nodes, eigenvalues)
-        self.net = network.to(ctx.device).eval()
+        fold_batch_norms(network.eval())  # in float32, then the requested dtype
+        self.net = network.to(ctx.device, ctx.torch_dtype)
         self.extra_shapes = host.extra_shapes()
 
     def networks(self) -> tuple[torch.nn.Module, ...]:
@@ -96,7 +107,11 @@ class Portable(Pose3DRunner):
         height, width = image.shape[-2:]
         cameras = host.crop_cameras(boxes.float().cpu().numpy(), width, height)
         crops = sample(pyramid(image.to(self.ctx.device)), cameras).to(self.ctx.torch_dtype)
-        got = torch.cat([in_buckets(self._decoded, chunk) for chunk in crops.split(CHUNK)]).cpu().numpy()
+        got = (
+            torch.cat([in_buckets(self._decoded, chunk) for chunk in crops.split(CHUNKS[self.ctx.torch_dtype])])
+            .cpu()
+            .numpy()
+        )
         seen = host.people(got[..., :2], got[..., 2:5], got[..., 5], cameras, width, height)
         return {name: torch.from_numpy(np.ascontiguousarray(a)).to(self.ctx.device) for name, a in seen.items()}
 

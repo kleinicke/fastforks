@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
     from fastforks.pose._runner import Context
 
-CHUNK = 8  # fixed: crops per network call (memory bound), as `model.CHUNK`
+CHUNKS = {"float32": 16, "float16": 8}  # fixed: crops per network call (peak memory measured on MLX)
 LAYOUT = "nlf-v1"
 BATCH_NORM_EPS = 1e-3  # fixed
 WEIGHTS, BIASES = "field.weights", "field.biases"  # `[512, P * MAPS]` and `[P * MAPS]`, stored float32
@@ -266,9 +266,10 @@ class MlxPortable(Pose3DRunner):
         height, width = image.shape[-2:]
         cameras = host.crop_cameras(boxes.astype(np.float32), width, height)
         levels = pyramid(image)
+        chunk_size = CHUNKS[self.ctx.dtype]
         parts = []
-        for s in range(0, len(boxes), CHUNK):
-            chunk = host.Crops(*(a[s : s + CHUNK] for a in cameras))
+        for s in range(0, len(boxes), chunk_size):
+            chunk = host.Crops(*(a[s : s + chunk_size] for a in cameras))
             got = self.net(sample(levels, chunk).astype(self.dtype))
             mx.eval(got)
             parts.append(np.array(got))

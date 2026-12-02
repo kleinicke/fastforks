@@ -93,6 +93,7 @@ GOLDEN = "golden"  # merge_check's `input` of a golden row
 # refs the survey measures although the reference floor has no row (no CUDA measurement yet); a floor row replaces these
 NO_FLOOR = {
     "gem-x-body": ("pose", "1080x1920"),
+    "nlf-l": ("pose", "1080x1920"),
     "sam-3d-body-dinov3-h": ("pose", "1080x1920"),
 }  # ref -> (task, standard input)
 _DROP = ("side", "files", "cold", "first_call_cold", "fork_key", "golden_ref", "input_kind", "fails")
