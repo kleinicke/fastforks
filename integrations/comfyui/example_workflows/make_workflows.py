@@ -1053,8 +1053,8 @@ def w19_stabilize_two_photos() -> WF:
         g,
         "Stabilize: optical flow follows the camera through the frames (clip0.png .. clip3.png), the smoothed path "
         "is applied and the borders are cropped. Depth from two photos: two shots of one scene from a step apart "
-        "(here rig_left0.png and rig_right0.png, a sideways step) are matched, rectified and run through a stereo net; give focal_px and "
-        "the baseline for metric depth and a point cloud.",
+        "(here rig_left0.png and rig_right0.png, a sideways step) are matched, rectified and run through a stereo "
+        "net; give focal_px and the baseline for metric depth and a point cloud.",
     )
     imgs = [load(g, f"clip{i}.png", 0, i * 360) for i in range(4)]
     b = g.add("ImageBatch", 330, 0, size=(200, 50), image1=(imgs[0], 0), image2=(imgs[1], 0))
