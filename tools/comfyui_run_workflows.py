@@ -232,11 +232,15 @@ def start_server(comfy: Path, base: Path, port: int, log: Path, extra: list[str]
         else:
             link.symlink_to(PACK, target_is_directory=True)
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "PYTHONUTF8": "1", "FASTFORKS_NONCOMMERCIAL": "1"}
+    windows = os.name == "nt"
+    python = (
+        comfy / "python_embeded" / "python.exe" if windows else Path(os.environ.get("COMFYRUN_PYTHON", sys.executable))
+    )
     cmd = [
-        str(comfy / "python_embeded" / "python.exe"),
+        str(python),
         "-s",
         str(comfy / "ComfyUI" / "main.py"),
-        "--windows-standalone-build",
+        *(["--windows-standalone-build"] if windows else []),
         "--base-directory",
         str(base),
         "--port",
@@ -310,7 +314,13 @@ def main() -> int:  # noqa: PLR0915
     o.add_argument("--out", type=Path, required=True)
     o.add_argument("--port", type=int, default=8198)
     r = sub.add_parser("run")
-    r.add_argument("--comfy", type=Path, required=True, help="a portable install's folder (python_embeded, ComfyUI)")
+    r.add_argument(
+        "--comfy",
+        type=Path,
+        required=True,
+        help="a portable install's folder (python_embeded, ComfyUI); elsewhere the folder holding ComfyUI/, run with"
+        " $COMFYRUN_PYTHON (default: this Python)",
+    )
     r.add_argument("--base", type=Path, required=True, help="the server's base directory (input, output, models)")
     r.add_argument("--results", type=Path, required=True)
     r.add_argument("--workflows", type=Path, nargs="+", default=[PACK / "example_workflows"])

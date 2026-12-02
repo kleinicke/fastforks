@@ -185,8 +185,8 @@ def _check_matches(v: VerifiedMatches) -> None:
 
 def _rig(v: VerifiedMatches, cams: list[Camera], baseline: float) -> tuple[StereoRig, bool]:
     """The rig of the relative pose (second photo's centre on +x), and whether the photos had to be swapped."""
-    rot = v.geometry.R.double().cpu().numpy()  # ty: ignore[unresolved-attribute]
-    t = v.geometry.t.double().cpu().numpy() * baseline  # ty: ignore[unresolved-attribute]
+    rot = v.geometry.R.cpu().double().numpy()  # ty: ignore[unresolved-attribute]
+    t = v.geometry.t.cpu().double().numpy() * baseline  # ty: ignore[unresolved-attribute]
     centre = -rot.T @ t  # the second camera's centre in the first camera's frame
     if abs(centre[0]) < max(abs(centre[1]), abs(centre[2])):
         d = centre / np.linalg.norm(centre)
@@ -206,7 +206,7 @@ def _uncalibrated(net: StereoModel, a: torch.Tensor, b: torch.Tensor, v: Verifie
     h1, h2, size, flipped = rectify_uncalibrated(v.geometry.F, v.points1[keep], v.points2[keep], tuple(a.shape[-2:]))  # ty: ignore[invalid-argument-type, unresolved-attribute]
     left, right = warp_homography(a, h1, size), warp_homography(b, h2, size)
     r = net(left, right)
-    d = r.disparity.float()  # ty: ignore[unresolved-attribute]
+    d = torch.as_tensor(r.disparity).to(a.device).float()  # the array runners (MLX) return NumPy
     # the match x - d of each rectified left pixel must lie on the second photo
     xs = torch.arange(size[1], device=d.device, dtype=d.dtype) - d
     ys = torch.arange(size[0], device=d.device, dtype=d.dtype)[:, None].expand_as(d)
@@ -216,14 +216,14 @@ def _uncalibrated(net: StereoModel, a: torch.Tensor, b: torch.Tensor, v: Verifie
     d = d.where(seen > 0.5, torch.nan)  # noqa: PLR2004 - at least half covered
     photo = tuple(a.shape[-2:])
     disparity = _sample(d, h1, photo)  # ty: ignore[invalid-argument-type]
-    confidence = None if r.confidence is None else _sample(r.confidence, h1, photo)  # ty: ignore[invalid-argument-type]
+    confidence = None if r.confidence is None else _sample(torch.as_tensor(r.confidence).to(a.device), h1, photo)  # ty: ignore[invalid-argument-type]
     stereo = plain_result(disparity, confidence, {}, r.model, r.backend, r.options, device=disparity.device)
     return PhotoStereo(stereo, a, v, H1=h1, H2=h2, rectified=(left, right), flipped=flipped, scale=scale)
 
 
 def _sample(rectified: torch.Tensor, homography: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
     """Read an `[h, w]` rectified map at `homography @ x` for every pixel `x` of the `size` photo (NaN outside)."""
-    grid = grid_of(homography.double(), size, tuple(rectified.shape[-2:]), rectified.device)  # ty: ignore[invalid-argument-type]
+    grid = grid_of(homography.cpu().double(), size, tuple(rectified.shape[-2:]), rectified.device)  # ty: ignore[invalid-argument-type]
     m = rectified.float()[None, None]
     out = tf.grid_sample(m, grid, mode="bilinear", padding_mode="zeros", align_corners=False)[0, 0]
     inside = (grid[0].abs() <= 1).all(-1)

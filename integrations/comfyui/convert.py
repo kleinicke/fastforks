@@ -233,9 +233,9 @@ def depth_image(
     one gray (the pixels beyond them saturate to black / white).
     """
     if inverse_depth is not None:
-        inv = inverse_depth.float()
+        inv = torch.as_tensor(inverse_depth).float()  # the array runners (stereo) return NumPy
     elif depth is not None:
-        d = depth.float()
+        d = torch.as_tensor(depth).float()
         if kind in ("affine_invariant", "affine_invariant_log"):
             inv = -d
         else:

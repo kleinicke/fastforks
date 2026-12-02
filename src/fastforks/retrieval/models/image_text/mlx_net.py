@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import convert_cached, metal_kernel, mx
+from fastforks._core.mlx import convert_cached, mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_vit
 
@@ -42,37 +42,8 @@ def _quick_gelu(x: mx.array) -> mx.array:
     return (y * mx.sigmoid(1.702 * y)).astype(x.dtype)
 
 
-_GELU_TANH = metal_kernel(
-    name="gelu_tanh",
-    input_names=["x"],
-    output_names=["out"],
-    source="""
-    uint i = thread_position_in_grid.x;
-    float y = float(x[i]);
-    float u = metal::clamp(0.7978845608028654f * (y + 0.044715f * y * y * y), -10.0f, 10.0f);
-    out[i] = T(0.5f * y * (1.0f + metal::fast::tanh(u)));
-    """,
-)
-
-
-def gelu_tanh(x: mx.array) -> mx.array:
-    """The tanh GELU in float32 registers, one pass.
-
-    A hand-written kernel: the compiled elementwise graph takes 0.25 ms on the 256 x 4304 float16 activations of a
-    SigLIP 2 so400m block, this 0.08 ms (27 blocks: 4.6 ms of a 66 ms forward).
-    """
-    return _GELU_TANH(
-        inputs=[x],
-        template=[("T", x.dtype)],
-        grid=(x.size, 1, 1),
-        threadgroup=(256, 1, 1),
-        output_shapes=[x.shape],
-        output_dtypes=[x.dtype],
-    )[0]
-
-
 quick_gelu = mx.compile(_quick_gelu, shapeless=True)
-ACT = {"clip": quick_gelu, "siglip": gelu_tanh}
+ACT = {"clip": quick_gelu, "siglip": mlx_vit.gelu_tanh}
 
 
 def _np(state: dict[str, torch.Tensor], key: str) -> np.ndarray:
@@ -207,7 +178,9 @@ class Engine:
         o = mx.addmm(p["head.out.bias"], o.transpose(0, 2, 1, 3).reshape(b, 1, c), p["head.out.weight"])
         r = auto_layer_norm(o, p["head.ln.weight"], p["head.ln.bias"], EPS["siglip"]).astype(p["head.fc1.weight"].dtype)
         r = mx.addmm(
-            p["head.fc2.bias"], gelu_tanh(mx.addmm(p["head.fc1.bias"], r, p["head.fc1.weight"])), p["head.fc2.weight"]
+            p["head.fc2.bias"],
+            mlx_vit.gelu_tanh(mx.addmm(p["head.fc1.bias"], r, p["head.fc1.weight"])),
+            p["head.fc2.weight"],
         )
         return (o + r)[:, 0]
 
