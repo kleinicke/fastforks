@@ -589,8 +589,8 @@ CPU, float32: max |diff| <= 3e-05 vs the original. GPU, float32 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `xfeat` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.10.0+cu130 | `keypoint_nms@3cfcd62bc9a5:sm_120` |
-| `xfeat-lighterglue` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.10.0+cu130 | `keypoint_nms@3cfcd62bc9a5:sm_120` |
+| `xfeat` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `keypoint_nms@3197f5fcd2db:sm_120` |
+| `xfeat-lighterglue` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `keypoint_nms@3197f5fcd2db:sm_120` |
 
 ### Limitations
 
@@ -598,7 +598,7 @@ CPU, float32: max |diff| <= 3e-05 vs the original. GPU, float32 (the default), p
 - One image pair per call internally (batches run pair by pair); the keypoint counts differ per image.
 - Whole-model ONNX and TensorRT export stops at the data-dependent keypoint counts. `torch.compile` runs with graph breaks.
 - `xfeat` (mutual nearest neighbours) has no learned confidence: its scores are the descriptors' cosine similarities.
-- On CUDA, kernels uses IEEE FP32 convolutions. Portable follows PyTorch's cuDNN precision setting. Both modes returned identical keypoints, matches and scores on 32 checked MegaDepth pairs when they used the same convolution precision.
+- On CUDA, kernels uses IEEE FP32 convolutions (wide 3 x 3 ones as im2col + FP32 GEMM). Portable follows PyTorch's cuDNN precision setting. On 32 checked MegaDepth pairs, kernels kept 99.999 % of the keypoints and 99.7-100 % of the matches of portable at IEEE FP32.
 
 </details>
 
