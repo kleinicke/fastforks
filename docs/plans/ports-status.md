@@ -322,6 +322,9 @@ exist) and the MPS goldens, all passing. Still open:
   | fastforks MLX | fp32 | 29.4 s | 31.2 s | 6.1 GB |
   | fastforks MLX | fp16 | 21.9 s | 22.0 s | 5.9 GB |
 
+- The two MLX peaks above were taken while that run converted the weights (a one-time cost), and before the body model
+  stopped being held twice. A single-box load and call on a warm cache peaks at 3.2 GB in fp16. Re-measure the MLX rows
+  when the system disk has the survey's 15 GB free (2026-12-02: 9-11 GB).
 - Open: Meta's code on the survey input (not run: 11 GB internal disk free and swap nearly full), CUDA (unmeasured),
   Metal kernels (none), mask prompt and intrinsics input. The weights are gated: they come through the user's Hugging
   Face login.
