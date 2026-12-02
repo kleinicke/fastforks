@@ -63,9 +63,9 @@ def portless(monkeypatch):
 def test_card_declares_the_port_per_mode(cre):
     card = parse(cre)
     assert card.portable_mlx_dtypes == ("float32", "float16")
-    assert card.mlx_kernel_libs == ("crestereo_mlx",)
+    assert card.mlx_kernel_libs == ("crestereo_mlx", "graph_mlx")
     assert card.mlx_dtypes("kernels") == ("float32", "float16")
-    assert "  mlx       portable (float32, float16), kernels (float32, float16; crestereo_mlx)" in str(card)
+    assert "  mlx       portable (float32, float16), kernels (float32, float16; crestereo_mlx, graph_mlx)" in str(card)
     for mode in cre["modes"].values():
         mode.pop("mlx_dtypes", None)
         mode.pop("mlx_kernels", None)
@@ -107,7 +107,7 @@ def test_ports_declare_both_dtypes(task, ref, libs):
 def test_romav2_declares_both_mlx_dtypes():
     card = registry.resolve("matching", "romav2")[0]
     assert card.portable_mlx_dtypes == card.mlx_dtypes("kernels") == ("float32", "float16")
-    assert card.mlx_kernel_libs == ("roma_mlx", "dpt_mlx")
+    assert card.mlx_kernel_libs == ("roma_mlx", "dpt_mlx", "graph_mlx")
 
 
 def test_seedvr2_declares_its_reference_dtype_first():

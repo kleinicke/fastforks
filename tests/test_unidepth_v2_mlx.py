@@ -29,7 +29,7 @@ def _mx():
 
 @pytest.mark.parametrize("size", _SIZES)
 def test_net_intrinsics_matches_pinhole(size: tuple[int, int]) -> None:
-    g = model._geometry(*size)
+    g = model.geometry(*size)
     k = torch.tensor([[[500.0, 0, 120.5], [0, 480.0, 90.25], [0, 0, 1]]] * 2)
     k[1, 0, 0] = 777.0
     pl, _, pt, _ = g.paddings
@@ -43,7 +43,7 @@ def test_input_taps_match_pad_and_resize(size: tuple[int, int]) -> None:
     """Zero padding in the normalised space and the bilinear resize to the network size: two gather-and-lerps."""
     mx = _mx()
     h, w = size
-    g = model._geometry(h, w)
+    g = model.geometry(h, w)
     x = torch.rand(2, 3, h, w, generator=torch.Generator().manual_seed(0)) - 0.5
     want = F.interpolate(F.pad(x, g.paddings, value=0.0), size=g.net, mode="bilinear", align_corners=False)
     (pl, pr, pt, pb), (nh, nw) = g.paddings, g.net
@@ -58,7 +58,7 @@ def test_output_taps_match_postprocess(size: tuple[int, int]) -> None:
     """The network-size maps resized to the padded size and cropped, as upstream `_postprocess`."""
     mx = _mx()
     h, w = size
-    g = model._geometry(h, w)
+    g = model.geometry(h, w)
     (pl, pr, pt, pb), (nh, nw), (hp, wp) = g.paddings, g.net, g.padded
     x = torch.rand(2, 4, nh, nw, generator=torch.Generator().manual_seed(1))
     want = _postprocess(x, g.padded, g.paddings)
@@ -114,7 +114,7 @@ def test_convt_matches_torch(k: int) -> None:
 def test_rays_match_pinhole(size: tuple[int, int]) -> None:
     """The unit rays of given intrinsics (float64 inverse on the host) and of the predicted camera (closed form)."""
     mx = _mx()
-    g = model._geometry(*size)
+    g = model.geometry(*size)
     nh, nw = g.net
     k = torch.tensor([[[0.9 * nw, 0, nw / 2 + 3.5], [0, 1.1 * nw, nh / 2 - 2.25], [0, 0, 1]]] * 2)
     k[1, 0, 0] = 0.5 * nw
@@ -135,7 +135,7 @@ def test_embed_rays_matches_decoder(size: tuple[int, int]) -> None:
     mx = _mx()
     from fastforks.shared.mlx_resize import antialias_weights  # noqa: PLC0415 - Metal kernels
 
-    nh, nw = model._geometry(*size).net
+    nh, nw = model.geometry(*size).net
     grid = (nh // 14, nw // 14)
     k = torch.tensor([[[0.9 * nw, 0, nw / 2 + 3.5], [0, 1.1 * nw, nh / 2 - 2.25], [0, 0, 1]]])
     rays = PinholeCamera(k).get_rays(shapes=(1, nh, nw)).flatten(2).permute(0, 2, 1)  # [B, nh * nw, 3]
@@ -158,7 +158,7 @@ def test_embed_rays_matches_decoder(size: tuple[int, int]) -> None:
 @pytest.mark.parametrize("size", [(251, 333), (1080, 1920)])
 def test_fill_intrinsics_matches_head(size: tuple[int, int]) -> None:
     mx = _mx()
-    nh, nw = model._geometry(*size).net
+    nh, nw = model.geometry(*size).net
     x = torch.randn(3, 4, generator=torch.Generator().manual_seed(5))
     head = SimpleNamespace(shapes=(nh, nw))
     want = CameraHead.fill_intrinsics(head, x)  # [B, 4]
@@ -200,7 +200,7 @@ def _engine_output(state: dict, io: object, dtype: str, predicate=None) -> dict[
 
     mx = _mx()
     h, w = 512, 736
-    g = model._geometry(h, w)
+    g = model.geometry(h, w)
     img = synthetic_image(h, w, torch.device("cpu")).numpy()
     old = mlx_net.fp32
     if predicate is not None:
