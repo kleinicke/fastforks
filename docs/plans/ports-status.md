@@ -350,6 +350,9 @@ exist) and the MPS goldens, all passing. Still open:
   | fastforks MLX | fp16 | 1.92 s | 2.0 s | 3.2 GB |
 
   Warm, fp32 is level with NVIDIA's code; the gain is memory, first call and fp16.
+- After the table: MLX makes the person crops on the GPU (bit-exact): fp16, old and new alternating in one process,
+  2045 -> 1919 ms. The rows are not re-measured: the machine was shared and warm times moved by up to 15 %. The same
+  crop on MPS (`cuda.prepare`, bit-exact there) gave no gain (2174 / 2185 ms), so MPS keeps the NumPy crop.
 - Open: CUDA golden, speed rows and validation; Metal kernels (none). The weights are public (NVIDIA Open Model
   License; backbone under the DINOv3 License).
 
