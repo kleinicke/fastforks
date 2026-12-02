@@ -698,6 +698,11 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ("bisenet-face-parsing@1", "kernels", "float16", "f32-bchw-contiguous", (512, 768)): _profiles(
         _BISENET_FACE_PARSING, _TORCH_214_NATIVE
     ),
+    # uvdoc@1 native 512x512. Measured deltas: -1.511 ms (3.418 -> 1.907 ms; reserved 42 -> 66 MB).
+    # Rows in the maintainers' log: kgap/graph_admit.jsonl
+    ("uvdoc@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
+        (_IGEV_KERNELS, ("7e90861b8a516eb4bc51f84bd889cb77275743d2d1d3ca8091951ec9f2b7da23",)), _TORCH_214_NATIVE
+    ),
     # InSPyReNet Fast native 1080p. Request-15 deltas: -595.223, -224.158, -161.579, -233.921 ms.
     # ABBA receipt SHA-256 be54d67860b0252d5419f6707589e04410dff82cc6764a803558b11bea483d75.
     # BAAB receipt SHA-256 7be1f9e10a4cfcfee79698ba03c24b4e46c66c8ab9ceb1d02cbb00516ea92bfa.

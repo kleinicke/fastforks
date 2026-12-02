@@ -29,7 +29,7 @@ def load(device: torch.device):  # noqa: ANN201 - CubinModule
 
 def _dense(x: torch.Tensor) -> torch.Tensor:
     """`x` itself if it is dense (contiguous or channels-last), else a contiguous copy."""
-    if x.is_contiguous() or (x.dim() == 4 and x.is_contiguous(memory_format=torch.channels_last)):
+    if x.is_contiguous() or (x.dim() == 4 and x.is_contiguous(memory_format=torch.channels_last)):  # noqa: PLR2004
         return x
     return x.contiguous()
 
@@ -64,14 +64,16 @@ class Head(torch.nn.Module):
         super().__init__()
         self.lib = load(device)
         convs = (fusion.DWconv1, fusion.DWconv2)
-        if any(c.weight.shape != (24, 1, 3, 3) or c.bias is None for c in convs) or fusion.DWconv1.groups != 3:
+        if any(c.weight.shape != (24, 1, 3, 3) or c.bias is None for c in convs) or fusion.DWconv1.groups != 3:  # noqa: PLR2004
             msg = "teed_head expects TEED's DoubleFusion(3, 3)"
             raise ValueError(msg)
         self.params = [t.detach().float().contiguous() for c in convs for t in (c.weight, c.bias)]
 
     def forward(self, outputs: list[torch.Tensor], biases: torch.Tensor, safe_steps: int) -> torch.Tensor:
-        """TED's first three outputs `[B, 1, h, w]` fp16 without their last bias, the biases `[3]` -> the edge map
-        `[B, h, w]` fp32 (after `safe_step`)."""
+        """TED's first three outputs and their biases -> the edge map after `safe_step`.
+
+        `outputs`: `[B, 1, h, w]` fp16 without their last bias, `biases` `[3]`; returns `[B, h, w]` fp32.
+        """
         o = [t.contiguous() for t in outputs]  # one channel: channels-last is already contiguous
         b, _, h, w = o[0].shape
         out = o[0].new_empty((b, h, w), dtype=torch.float32)
@@ -94,8 +96,10 @@ def bias_act(
     b_bias: torch.Tensor | None = None,
     mode: int = 0,
 ) -> torch.Tensor:
-    """In place on `a` (channels-last fp16 `[B, C, H, W]`): `a + a_bias (+ b + b_bias)`, then mode 0: as is,
-    1: smish, 2: * 0.5; every add rounded to fp16 as separate fp16 ops."""
+    """In place on `a` (channels-last fp16 `[B, C, H, W]`): `a + a_bias (+ b + b_bias)`, then an activation.
+
+    Mode 0: as is, 1: smish, 2: * 0.5; every add rounded to fp16 as separate fp16 ops.
+    """
     _nhwc(a)
     if b is not None:
         _nhwc(b)
@@ -111,8 +115,9 @@ def pool_add_smish(x: torch.Tensor, side: torch.Tensor, side_bias: torch.Tensor)
         raise ValueError(msg)
     oh, ow = side.shape[-2:]
     pooled = torch.empty_like(_nhwc(side))
-    load(x.device).launch("pool_add_smish", *linear(side.numel()), x, side, side_bias, pooled, side, h, w, oh, ow, c,
-                          side.numel())
+    load(x.device).launch(
+        "pool_add_smish", *linear(side.numel()), x, side, side_bias, pooled, side, h, w, oh, ow, c, side.numel()
+    )
     return pooled, side
 
 

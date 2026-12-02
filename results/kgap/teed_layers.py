@@ -1,6 +1,6 @@
 """Per-conv CUDA time of TED at the 1080x1920 bench detect size, NCHW vs channels-last (fp16, cuDNN).
 
-    python results/kgap/teed_layers.py
+python results/kgap/teed_layers.py
 """
 
 from __future__ import annotations
@@ -42,6 +42,7 @@ def main() -> None:
     def keep(name):
         def hook(mod, i, o):
             inputs.setdefault(name, i[0].detach().clone())
+
         return hook
 
     hooks = [
@@ -62,14 +63,22 @@ def main() -> None:
             t_nchw = timed(lambda: mod(xi))
             mod_cl = type(mod).__new__(type(mod))
             mod_cl.__dict__ = dict(mod.__dict__)
-            mod_cl._parameters = {k: (None if v is None else nn.Parameter(v.contiguous(memory_format=torch.channels_last) if v.dim() == 4 else v))
-                                  for k, v in mod._parameters.items()}
+            mod_cl._parameters = {
+                k: (
+                    None
+                    if v is None
+                    else nn.Parameter(v.contiguous(memory_format=torch.channels_last) if v.dim() == 4 else v)
+                )
+                for k, v in mod._parameters.items()
+            }
             xc = xi.contiguous(memory_format=torch.channels_last)
             t_cl = timed(lambda: mod_cl(xc))
             tot[0] += t_nchw
             tot[1] += t_cl
-            print(f"{name:32s} {str(tuple(xi.shape)):22s} {mod.__class__.__name__:16s} g{mod.groups:<3d} "
-                  f"NCHW {t_nchw:.4f}  CL {t_cl:.4f}")
+            print(
+                f"{name:32s} {str(tuple(xi.shape)):22s} {mod.__class__.__name__:16s} g{mod.groups:<3d} "
+                f"NCHW {t_nchw:.4f}  CL {t_cl:.4f}"
+            )
     print(f"total NCHW {tot[0]:.3f}  CL {tot[1]:.3f}")
 
 

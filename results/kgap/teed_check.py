@@ -1,6 +1,6 @@
 """TEED kernels vs portable fp16: output diffs (soft map and safe_steps=2), the bilinear kernel vs F.interpolate.
 
-    python results/kgap/teed_check.py
+python results/kgap/teed_check.py
 """
 
 from __future__ import annotations
@@ -26,8 +26,10 @@ def main() -> None:
                 for _ in range(3):  # eager, capture, replay
                     out = k(img).edges.float()
             d = (out - ref).abs()
-            print(f"steps {steps} {b}x{h}x{w}: max {d.max():.5f} mean {d.mean():.6f} "
-                  f"p99 {d.flatten().float().quantile(0.99) if d.numel() < 2**24 else float('nan'):.5f}")
+            print(
+                f"steps {steps} {b}x{h}x{w}: max {d.max():.5f} mean {d.mean():.6f} "
+                f"p99 {d.flatten().float().quantile(0.99) if d.numel() < 2**24 else float('nan'):.5f}"
+            )
     from fastforks.shared.teed.net.Fsmish import smish as fsmish  # noqa: PLC0415
 
     allh = torch.arange(-(2**15), 2**15, dtype=torch.int32, device="cuda").to(torch.int16).view(torch.float16)

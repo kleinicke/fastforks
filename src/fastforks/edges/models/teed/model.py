@@ -70,11 +70,11 @@ GRAPH_PIXELS = 4 * 512 * 512  # fixed: a speed threshold, not the architecture
 
 
 class Kernels(Portable):
-    """TED in channels-last fp16: bias-free cuDNN convs with the bias adds fused into Smish / pooling / sum kernels,
-    DoubleFusion + edge map + `safe_step` in one kernel, the CUDA detector input and bilinear resize.
+    """TED in channels-last fp16 with fused bias / Smish / pooling kernels and a one-kernel head.
 
-    The same fp16 roundings as portable. 1080 x 1920 fp16, RTX 5060 Ti: 3.77 -> see results/kgap/2026-12-02_teed_uvdoc.md
-    (the NCHW body, cuDNN's depthwise fusion convs and ~40 elementwise launches were slower than torch.compile).
+    Bias-free cuDNN convs, the bias adds fused into Smish / pooling / sum kernels, DoubleFusion + edge map + `safe_step`
+    in one kernel, the CUDA detector input and bilinear resize; the same fp16 roundings as portable. 1080 x 1920 fp16,
+    RTX 5060 Ti: 3.75 -> 1.42 ms (torch.compile 1.67 ms; results/kgap/2026-12-02_teed_uvdoc.md).
     """
 
     module = Runner.module
@@ -108,14 +108,18 @@ class Kernels(Portable):
     def _run(self, x: torch.Tensor) -> torch.Tensor:
         """`TED.forward` + `Portable._edges`, fused."""
         if x.shape[-2] % 4 or x.shape[-1] % 4:  # the outputs need portable's resizes
-            return Portable._edges(self, x.contiguous(memory_format=torch.channels_last))
+            return Portable._edges(self, x.contiguous(memory_format=torch.channels_last))  # noqa: SLF001
         n = self.net
         x = x.to(self.dtype, memory_format=torch.channels_last)
-        block_1 = smish.bias_act(_conv(n.block_1.conv2, smish.bias_act(_conv(n.block_1.conv1, x), n.block_1.conv1.bias,
-                                                                       mode=1)), n.block_1.conv2.bias, mode=1)
+        block_1 = smish.bias_act(
+            _conv(n.block_1.conv2, smish.bias_act(_conv(n.block_1.conv1, x), n.block_1.conv1.bias, mode=1)),
+            n.block_1.conv2.bias,
+            mode=1,
+        )
         block_2 = _conv(n.block_2.conv1, block_1)
-        block_2 = smish.bias_act(_conv(n.block_2.conv2, smish.bias_act(block_2, n.block_2.conv1.bias, mode=1)),
-                                 n.block_2.conv2.bias)
+        block_2 = smish.bias_act(
+            _conv(n.block_2.conv2, smish.bias_act(block_2, n.block_2.conv1.bias, mode=1)), n.block_2.conv2.bias
+        )
         block_2_down, add = smish.pool_add_smish(block_2, _conv(n.side_1.conv, block_1), n.side_1.conv.bias)
         dense = n.dblock_3.denselayer1
         new = _conv(dense.conv2, smish.bias_act(_conv(dense.conv1, add), dense.conv1.bias, mode=1))

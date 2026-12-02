@@ -14,11 +14,14 @@ extern "C" __global__ void smish_table() {
     smish_tanh_log[j] = __float2half_rn(tanhf(__half2float(logarithm)));
 }
 
-__device__ __forceinline__ half smish_h(const half x) {
+// `table`: smish_tanh_log or a shared-memory copy of it.
+__device__ __forceinline__ half smish_t(const half x, const half* table) {
     const half s = __float2half_rn(1.f / (1.f + expf(-__half2float(x))));
     const unsigned short v = __half_as_ushort(__hadd(__float2half(1.f), s));
-    return __hmul(x, smish_tanh_log[v == 0x4000 ? 1024 : (v & 0x3ff)]);
+    return __hmul(x, table[v == 0x4000 ? 1024 : (v & 0x3ff)]);
 }
+
+__device__ __forceinline__ half smish_h(const half x) { return smish_t(x, smish_tanh_log); }
 
 extern "C" __global__ void smish(const half* input, half* output, int64_t count) {
     for (int64_t i = blockIdx.x * (int64_t)blockDim.x + threadIdx.x; i < count; i += (int64_t)blockDim.x * gridDim.x)
@@ -107,6 +110,7 @@ extern "C" __global__ void __launch_bounds__(TILE * TILE) teed_head(
     __shared__ float a[3][A][A];
     __shared__ half act[CH][B][B];
     __shared__ float wt[2][CH * 9], bs[2][CH];
+    __shared__ half table[1025];
     const int64_t plane = (int64_t)h * w;
     const int64_t base = blockIdx.z * plane;
     const int x0 = blockIdx.x * TILE, y0 = blockIdx.y * TILE;
@@ -119,52 +123,59 @@ extern "C" __global__ void __launch_bounds__(TILE * TILE) teed_head(
         bs[0][tid] = b1[tid];
         bs[1][tid] = b2[tid];
     }
+    for (int i = tid; i < 1025; i += TILE * TILE) table[i] = smish_tanh_log[i];
+    __syncthreads();
+    // smish(o_k + bias) with a 2-pixel halo (zero outside the image: DWconv1's padding)
     for (int i = tid; i < 3 * A * A; i += TILE * TILE) {
         const int c = i / (A * A), r = i % (A * A), yy = r / A, xx = r % A;
         const int gy = y0 - 2 + yy, gx = x0 - 2 + xx;
         const half* src = c == 0 ? o1 : c == 1 ? o2 : o3;
         a[c][yy][xx] = (gy >= 0 && gy < h && gx >= 0 && gx < w)
-            ? __half2float(smish_h(__hadd(src[base + gy * w + gx], o_bias[c]))) : 0.f;
+            ? __half2float(smish_t(__hadd(src[base + gy * w + gx], o_bias[c]), table)) : 0.f;
     }
     __syncthreads();
-    for (int i = tid; i < CH * B * B; i += TILE * TILE) {
-        const int k = i / (B * B), r = i % (B * B), yy = r / B, xx = r % B;
+    // act = smish(attn) with a 1-pixel halo (zero outside: DWconv2's padding); one input channel's 8 outputs per item
+    for (int i = tid; i < 3 * B * B; i += TILE * TILE) {
+        const int c = i / (B * B), r = i % (B * B), yy = r / B, xx = r % B;
         const int gy = y0 - 1 + yy, gx = x0 - 1 + xx;
-        half s = __float2half(0.f);
-        if (gy >= 0 && gy < h && gx >= 0 && gx < w) {
-            const float* wk = wt[0] + k * 9;
-            const int c = k >> 3;
+        const bool inside = gy >= 0 && gy < h && gx >= 0 && gx < w;
+        float in[9];
+#pragma unroll
+        for (int d = 0; d < 9; ++d) in[d] = a[c][yy + d / 3][xx + d % 3];
+#pragma unroll
+        for (int j = 0; j < 8; ++j) {
+            const int k = c * 8 + j;
             float acc = 0.f;
 #pragma unroll
-            for (int dy = 0; dy < 3; ++dy)
-#pragma unroll
-                for (int dx = 0; dx < 3; ++dx) acc += wk[dy * 3 + dx] * a[c][yy + dy][xx + dx];
-            s = smish_h(__float2half_rn(acc + bs[0][k]));
+            for (int d = 0; d < 9; ++d) acc += wt[0][k * 9 + d] * in[d];
+            act[k][yy][xx] = inside ? smish_t(__float2half_rn(acc + bs[0][k]), table) : __float2half(0.f);
         }
-        act[k][yy][xx] = s;
     }
     __syncthreads();
     const int tx = threadIdx.x, ty = threadIdx.y, gx = x0 + tx, gy = y0 + ty;
     if (gx >= w || gy >= h) return;
     float sum = 0.f;
+#pragma unroll
     for (int c = 0; c < 3; ++c) {
         float in[9];
 #pragma unroll
         for (int d = 0; d < 9; ++d) in[d] = a[c][ty + 1 + d / 3][tx + 1 + d % 3];
-#pragma unroll 2
-        for (int k = c * 8; k < c * 8 + 8; ++k) {
-            const float* wk1 = wt[0] + k * 9;
-            const float* wk2 = wt[1] + k * 9;
+        half t[8];
+#pragma unroll
+        for (int j = 0; j < 8; ++j) {
+            const int k = c * 8 + j;
             float acc1 = 0.f, acc2 = 0.f;
 #pragma unroll
             for (int d = 0; d < 9; ++d) {
-                acc1 += wk1[d] * in[d];
-                acc2 += wk2[d] * __half2float(act[k][ty + d / 3][tx + d % 3]);
+                acc1 += wt[0][k * 9 + d] * in[d];
+                acc2 += wt[1][k * 9 + d] * __half2float(act[k][ty + d / 3][tx + d % 3]);
             }
-            sum += __half2float(__hadd(__float2half_rn(acc2 + bs[1][k]), __float2half_rn(acc1 + bs[0][k])));
+            t[j] = __hadd(__float2half_rn(acc2 + bs[1][k]), __float2half_rn(acc1 + bs[0][k]));
         }
+#pragma unroll
+        for (int j = 0; j < 8; ++j) sum += __half2float(t[j]);
     }
-    const half fused = smish_h(__float2half_rn(sum));
+    const half fused = smish_t(__float2half_rn(sum), table);
     const int64_t p = base + gy * w + gx;
     float e = __half2float(__hadd(o1[p], o_bias[0])) + __half2float(__hadd(o2[p], o_bias[1]));
     e = e + __half2float(__hadd(o3[p], o_bias[2]));
