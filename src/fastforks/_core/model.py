@@ -1033,7 +1033,9 @@ def _mlx_float16_default(entry: Mapping[str, Any]) -> tuple[Mode, Dtype] | None:
     return (best[0], best[1]) if best and best[1] == "float16" else None
 
 
-def _mlx_for_mps(card: ModelCard, variant: Variant, mode: ModeArg, dtype: Dtype | None) -> tuple[Mode, Dtype] | None:
+def _mlx_for_mps(
+    card: ModelCard, variant: Variant, mode: ModeArg, dtype: Dtype | None, *, cpu_default: bool = False
+) -> tuple[Mode, Dtype] | None:
     """The MLX port's `(mode, dtype)` that `mode="auto"` takes for a load on Apple MPS, or None to stay on PyTorch MPS.
 
     Only `auto` crosses engines, by the measured routes of apple_mlx.json: an explicit `portable` or `kernels` on
@@ -1049,6 +1051,8 @@ def _mlx_for_mps(card: ModelCard, variant: Variant, mode: ModeArg, dtype: Dtype 
     entry = _apple_mlx().get(variant.ref, {})
     if dtype is None:
         best = entry.get("auto") or _mlx_float16_default(entry)
+        if best is None and cpu_default and "float32" in card.portable_mlx_dtypes:
+            return "portable", "float32"  # no MPS validation: the CPU is the alternative, MLX float32 is far faster
         return (best[0], best[1]) if best else None
     mlx_mode = entry.get("dtypes", {}).get(dtype)
     if mlx_mode is None and dtype == "float16":
@@ -1173,12 +1177,27 @@ def load_variant(  # noqa: C901, PLR0912, PLR0913, PLR0915 - the arguments of `l
     asked = "float32" if fp32 else want
     if on_mlx:
         return _load_mlx(cls, card, variant, mode=mode, dtype=asked, options=opts, weights=files, state=state, log=log)
+    # A family without a validated MPS dtype defaults to the CPU on a Mac; its MLX port is still the Apple default.
+    cpu_default = (
+        device is None and dev.type == "cpu" and mode == "auto" and _apple_silicon() and bool(card.portable_mlx_dtypes)
+    )
+    mlx_dev = arrays.device("mps") if cpu_default else dev
     if (
-        dev.type == "mps"
+        mlx_dev.type == "mps"
         and via_mlx
         and (
             m := _mps_via_mlx(
-                cls, card, variant, mode=mode, dtype=asked, dev=dev, opts=opts, files=files, state=state, log=log
+                cls,
+                card,
+                variant,
+                mode=mode,
+                dtype=asked,
+                dev=dev,
+                opts=opts,
+                files=files,
+                state=state,
+                log=log,
+                cpu_default=cpu_default,
             )
         )
         is not None
@@ -1192,7 +1211,7 @@ def load_variant(  # noqa: C901, PLR0912, PLR0913, PLR0915 - the arguments of `l
                 variant,
                 cls,
                 mode=mode,
-                device=dev,
+                device=None if cpu_default else dev,
                 dtype=dtype,
                 options=options,
                 weights=weights,
@@ -1256,12 +1275,13 @@ def _mps_via_mlx(  # noqa: PLR0913 - the resolved arguments of `load_model`
     files: tuple[Path, ...] | None,
     state: Mapping[str, torch.Tensor] | None,
     log: logging.Logger,
+    cpu_default: bool = False,
 ) -> M | None:
     """The MLX port `mode="auto"` takes for `device="mps"` (`_mlx_for_mps`), results on `dev`; None: PyTorch.
 
     `backend` stays what the port runs: device `"mlx"`, its own mode (`portable`, or `kernels` with their names).
     """
-    if (route := _mlx_for_mps(card, variant, mode, dtype)) is None:
+    if (route := _mlx_for_mps(card, variant, mode, dtype, cpu_default=cpu_default)) is None:
         if mode == "auto" and card.portable_mlx_dtypes and os.environ.get("FASTFORKS_MLX", "1") != "0":
             log.info('%s: an MLX port exists; load(..., device="mlx") runs it (slower first call)', variant.ref)
         return None

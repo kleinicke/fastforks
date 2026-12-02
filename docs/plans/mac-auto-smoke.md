@@ -110,3 +110,11 @@ already takes MLX.
 - First calls: ppocrv5 (10.5 s), inspyrenet (9 s), stablenormal-turbo (9 s), dfine-s (7.4 s), cotracker3 (4.6 s)
   are first-ever-run numbers in this sweep (Metal shader compile included), by design as in round 1.
 - geocalib-pinhole warm is 1.9x MPS (487 vs 259 ms), under the 2x line; yolox-s 1.4x (34 vs 24 ms).
+
+### Follow-up (2026-12-02): families without MPS now default to MLX float32, not the CPU
+
+The ten families that default to the CPU on a Mac (no validated MPS dtype) never reached their MLX port with `auto`:
+sapiens2-normal ran 6.1 s warm on the CPU against 1.7 s on MLX. `load_variant` now routes `mode="auto"` with no device
+on Apple silicon to the family's MLX port in float32 when `apple_mlx.json` has no measured route (`_mlx_for_mps(...,
+cpu_default=True)`); results stay on the CPU as before, and a failing port falls back to the CPU load. sapiens2-normal:
+6939 ms to 1688 ms warm.
