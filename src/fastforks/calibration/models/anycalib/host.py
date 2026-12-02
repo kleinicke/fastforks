@@ -104,8 +104,14 @@ def expmap_at_z1(v: np.ndarray) -> np.ndarray:
     return np.concatenate((scaled, np.cos(theta)), axis=-1).astype(F32)
 
 
+def _dot3(a: np.ndarray, b: np.ndarray, *, keepdims: bool = False) -> np.ndarray:
+    """`(a * b).sum(-1)` of 3-vectors without the slow reduction over a tiny axis."""
+    d = a[..., 0] * b[..., 0] + a[..., 1] * b[..., 1] + a[..., 2] * b[..., 2]
+    return d[..., None] if keepdims else d
+
+
 def _normalize(x: np.ndarray) -> np.ndarray:
-    return x / np.maximum(np.linalg.norm(x, axis=-1, keepdims=True), 1e-12)
+    return x / np.maximum(np.sqrt(_dot3(x, x, keepdims=True)), 1e-12)
 
 
 def _solve(a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -151,11 +157,20 @@ def _basis(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     ctcp = np.where(pole, F32(1), x[..., 2])
     stcp = np.where(pole, F32(0), x[..., 0])
     par = _normalize(np.stack((ctcp, np.zeros_like(ctcp), -stcp), -1))
-    return par, np.cross(x, par)
+    mer = np.stack(
+        (
+            x[..., 1] * par[..., 2] - x[..., 2] * par[..., 1],
+            x[..., 2] * par[..., 0] - x[..., 0] * par[..., 2],
+            x[..., 0] * par[..., 1] - x[..., 1] * par[..., 0],
+        ),
+        -1,
+    )
+    return par, mer
 
 
 def _distance(x: np.ndarray, y: np.ndarray) -> np.ndarray:
-    chord = np.linalg.norm(x - y, axis=-1)
+    d = x - y
+    chord = np.sqrt(_dot3(d, d))
     return 2 * np.arcsin(np.clip(0.5 * chord, 0, 1 - EPS))
 
 
@@ -167,17 +182,17 @@ def _residual_jac(
     x = _normalize(np.concatenate(((coords - cxy) / fxy, np.ones((*rays.shape[:2], 1), F32)), -1))  # best fit
     y = rays
     par, mer = _basis(x)
-    cos = (x * y).sum(-1)
+    cos = _dot3(x, y)
     not_par = cos < 1 - EPS_PARALLEL
     dist = _distance(x, y)
     theta = np.where(not_par, dist, F32(1))
     scaled = np.where(not_par[..., None], (theta / np.sin(theta))[..., None] * y, y)
-    res = np.stack(((par * scaled).sum(-1), (mer * scaled).sum(-1)), -1)
+    res = np.stack((_dot3(par, scaled), _dot3(mer, scaled)), -1)
     # dlog/dx
     basis = np.stack((par, mer), -2)  # [B, N, 2, 3]
-    by = (basis * y[..., None, :]).sum(-1, keepdims=True)  # [B, N, 2, 1]
+    by = np.stack((_dot3(par, y), _dot3(mer, y)), -1)[..., None]  # [B, N, 2, 1]
     cosg = np.where(not_par, cos, F32(0))
-    cosec2 = 1 / (1 - cosg**2)
+    cosec2 = 1 / (1 - cosg * cosg)
     theta_cosec = dist * np.sqrt(cosec2)
     t1 = np.where(not_par, cosec2 * (1 - cosg * theta_cosec), F32(1 / 3))
     term1 = t1[..., None, None] * by * (x - y)[..., None, :]
@@ -199,14 +214,18 @@ def _residual_jac(
     # dbearing/dparams
     xp = x / np.maximum(x[..., 2:], EPS)
     proj = xp[..., :2]
-    xin = 1 / np.linalg.norm(xp, axis=-1)[..., None, None]
-    eye = np.eye(3, 2, dtype=F32)
-    db = xin * (eye - xin**2 * xp[..., :, None] * proj[..., None, :])  # [B, N, 3, 2]
+    xin = 1 / np.sqrt(_dot3(xp, xp))[..., None, None]  # [B, N, 1, 1]
+    # q = dlog @ dbearing [B, N, 2, 2] with dbearing = xin (eye(3, 2) - xin^2 xp proj^T), without the 3x2 product
+    s = _dot3(dlog, xp[..., None, :], keepdims=True)  # [B, N, 2, 1]
+    q = xin * (dlog[..., :2] - xin**2 * s * proj[..., None, :])
     inf = -1 / fxy  # [B, 1, 2]
-    dfc = np.zeros((*rays.shape[:2], 2, 4), F32)
-    dfc[..., 0, 0], dfc[..., 1, 1] = (proj * inf)[..., 0], (proj * inf)[..., 1]
-    dfc[..., 0, 2], dfc[..., 1, 3] = inf[..., 0], inf[..., 1]
-    jac = np.matmul(dlog, np.matmul(db, dfc))
+    # jac = q @ dfc: dfc has (proj * inf) on the diagonal columns 0-1 and inf on columns 2-3
+    pinf = proj * inf  # [B, N, 2]
+    jac = np.zeros((*rays.shape[:2], 2, 4), F32)
+    jac[..., 0] = q[..., 0] * pinf[..., None, 0]
+    jac[..., 1] = q[..., 1] * pinf[..., None, 1]
+    jac[..., 2] = q[..., 0] * inf[..., None, 0]
+    jac[..., 3] = q[..., 1] * inf[..., None, 1]
     return res, jac, valid
 
 

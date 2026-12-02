@@ -115,9 +115,15 @@ class NumpyOutputs:
         """The outputs as `kind` (`arrays.convert`): tensors on `device` (`None`: where they are), or host arrays."""
         if kind == "numpy":
             return self._moved(arrays.to_numpy)
-        return self._moved(
-            lambda t: arrays.to_torch(t, device) if isinstance(t, np.ndarray) else t if device is None else t.to(device)
-        )
+
+        def move(t: Any) -> Any:  # noqa: ANN401 - a tensor or an array
+            if isinstance(t, np.ndarray):
+                return arrays.to_torch(t, device)
+            if device is None or (str(t.dtype) == "torch.float64" and str(device).startswith("mps")):
+                return t  # no float64 on MPS: such a result (UTM-sized cameras) stays where it is
+            return t.to(device)
+
+        return self._moved(move)
 
     def _moved(self, move: Callable[[Any], Any]) -> Self:
         def one(v: object) -> object:  # tensor, tuple of tensors/None, dataclass of tensors, else unchanged

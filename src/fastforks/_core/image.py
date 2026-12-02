@@ -620,4 +620,9 @@ def is_batch(img: ImageLike) -> bool:
 
 def unbatch(maps: dict[str, torch.Tensor], img: ImageLike) -> dict[str, torch.Tensor]:
     """`maps` of a `[1, ...]` batch without the leading dim, unless `img` was a batch."""
-    return maps if is_batch(img) else {k: v[0] for k, v in maps.items()}
+    # `np.asarray`: indexing a NumPy `[1]` array gives a scalar, not the 0-d array (calibration's roll / pitch / vfov)
+    if is_batch(img):
+        return maps
+    return {  # ty: ignore[invalid-return-type] - an array runner's maps are NumPy where the base is torch-typed
+        k: np.asarray(v[0]) if isinstance(v, np.ndarray) else v[0] for k, v in maps.items()
+    }

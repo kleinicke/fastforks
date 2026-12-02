@@ -269,6 +269,13 @@ class TestMpsRouting:
     def test_portable_stays_on_pytorch(self):
         assert self.route("crestereo-eth3d", mode="portable") is None
 
+    def test_a_family_without_mps_takes_mlx_float32_instead_of_the_cpu(self):
+        """No measured route (sapiens2-normal has none) and the CPU default: MLX float32 beats the CPU 3.6x."""
+        card, variant = registry.resolve("depth", "sapiens2-normal-0.4b")
+        assert core_model._mlx_for_mps(card, variant, "auto", None) is None
+        assert core_model._mlx_for_mps(card, variant, "auto", None, cpu_default=True) == ("portable", "float32")
+        assert core_model._mlx_for_mps(card, variant, "portable", None, cpu_default=True) is None
+
     def test_explicit_kernels_never_crosses_to_mlx(self, monkeypatch):
         """Metal or an error: with or without a Metal runner, an MLX port, MLX kernels or a dtype Metal lacks."""
         assert self.route("crestereo-eth3d", mode="kernels") is None  # Metal runner
@@ -1052,7 +1059,7 @@ def test_a_model_routed_from_mps_reports_the_device_of_its_results(monkeypatch):
     port.device, port._result_device = torch.device("cpu"), None
     port.backend = core_model.Backend("portable", "mlx", "float16")
     assert port._device == port.device == torch.device("cpu")  # device="mlx": inputs and results on the CPU
-    monkeypatch.setattr(core_model, "_mlx_for_mps", lambda *_a: ("portable", "float16"))
+    monkeypatch.setattr(core_model, "_mlx_for_mps", lambda *_a, **_k: ("portable", "float16"))
     monkeypatch.setattr(core_model, "_load_mlx", lambda *_a, **_k: port)
     card, variant = registry.resolve("stereo", "crestereo-eth3d")
     mps = torch.device("mps")

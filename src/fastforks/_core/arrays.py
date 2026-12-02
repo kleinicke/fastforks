@@ -160,7 +160,9 @@ def to_torch(x: np.ndarray, device: Any = None) -> torch.Tensor:  # noqa: ANN401
     import torch  # noqa: PLC0415 - the torch results only
 
     t = torch.from_numpy(np.require(x, requirements="W"))  # torch warns on read-only memory
-    return t if device is None or str(device) == "cpu" else t.to(str(device))
+    if device is None or str(device) == "cpu" or (x.dtype == np.float64 and str(device).startswith("mps")):
+        return t  # no float64 on MPS: it stays on the CPU
+    return t.to(str(device))
 
 
 def cat(parts: list[Any]) -> Any:  # noqa: ANN401 - tensors or arrays
