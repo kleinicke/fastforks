@@ -14,6 +14,8 @@ axis, so the first decoder layer is split per plane and evaluated once per plane
 remaining layers run on x-slabs of the grid in the model dtype, the last only for the density row.
 
 `portable`: plain PyTorch, float32 or float16 (SDPA attention; the decoder's first layer and the density in float32).
+`kernels`: fp16, portable's network; the grid decoder after the per-plane first layer as one fused tensor-core kernel
+(`kernels.triposr_ops`).
 """
 
 from __future__ import annotations
@@ -27,10 +29,13 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.checkpoint import load_strict
+from fastforks.kernels import triposr_ops
 from fastforks.multiview._runner import Forward, Runner
 from fastforks.stereo.geometry.mesh import marching_cubes
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from fastforks.multiview._runner import Context
 
 RADIUS = 0.87  # fixed: upstream renderer radius (trained), the object fits in [-RADIUS, RADIUS]^3
@@ -232,20 +237,37 @@ def query(decoder: nn.Sequential, planes: torch.Tensor, points: torch.Tensor) ->
     return f
 
 
-def density_grid(decoder: nn.Sequential, planes: torch.Tensor, res: int) -> torch.Tensor:
-    """Activated density `exp(raw - 1)` on the `res`^3 grid of upstream `extract_mesh` (axes x, y, z), float32.
+def linears(decoder: nn.Sequential) -> tuple[nn.Linear, list[nn.Linear], nn.Linear]:
+    """The decoder's first, hidden and last linear layers."""
+    layers = [m for m in decoder if isinstance(m, nn.Linear)]
+    return layers[0], layers[1:-1], layers[-1]
+
+
+def plane_maps(
+    decoder: nn.Sequential, planes: torch.Tensor, res: int
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """The first decoder layer per plane on the `res`^2 grid: XY (with the bias), XZ, YZ maps `[res, res, 64]` fp32.
 
     Exact factorisation of upstream's per-point query: the grid's XY / XZ / YZ plane samples are shared along the third
-    axis, so `layers[0](concat(fxy, fxz, fyz)) = Axy + Bxz + Cyz + bias` with per-plane `[res, res, 64]` maps.
+    axis, so `layers[0](concat(fxy, fxz, fyz)) = Axy + Bxz + Cyz + bias` at grid point `(i, j, k)` is
+    `xy[i, j] + xz[i, k] + yz[j, k]`.
     """
-    layers = [m for m in decoder if isinstance(m, nn.Linear)]
-    first, hidden, last = layers[0], layers[1:-1], layers[-1]
+    first = linears(decoder)[0]
     u = _grid_coords(res, planes.device)
     uv = torch.stack(torch.meshgrid(u, u, indexing="ij"), dim=-1)  # [res, res, 2]: (w, h) = (first, second axis)
     f = F.grid_sample(planes.float(), uv.expand(3, -1, -1, -1), mode="bilinear", align_corners=False)  # [3, 40, r, r]
     w = first.weight.float().reshape(-1, 3, f.shape[1])  # [64, 3, 40]
     maps = torch.einsum("pcij,opc->pijo", f, w)  # [3, r, r, 64]: (x, y), (x, z), (y, z)
-    xy, xz, yz = maps[0] + first.bias.float(), maps[1], maps[2]
+    return maps[0] + first.bias.float(), maps[1], maps[2]
+
+
+def density_grid(decoder: nn.Sequential, planes: torch.Tensor, res: int) -> torch.Tensor:
+    """Activated density `exp(raw - 1)` on the `res`^3 grid of upstream `extract_mesh` (axes x, y, z), float32.
+
+    The first layer per plane (`plane_maps`); the remaining layers on x-slabs of the grid in the model dtype.
+    """
+    _, hidden, last = linears(decoder)
+    xy, xz, yz = plane_maps(decoder, planes, res)
     dtype = hidden[0].weight.dtype
     w_last, b_last = last.weight[:1].float(), last.bias[:1].float()
     out = torch.empty(res, res, res, device=planes.device)
@@ -261,13 +283,17 @@ def density_grid(decoder: nn.Sequential, planes: torch.Tensor, res: int) -> torc
 
 
 def extract_mesh(
-    decoder: nn.Sequential, planes: torch.Tensor, resolution: int, threshold: float
+    decoder: nn.Sequential,
+    planes: torch.Tensor,
+    resolution: int,
+    threshold: float,
+    density_fn: Callable[[nn.Sequential, torch.Tensor, int], torch.Tensor] = density_grid,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Upstream `extract_mesh` of one triplane `[3, 40, 64, 64]`.
+    """Upstream `extract_mesh` of one triplane `[3, 40, 64, 64]` (`density_fn`: the `density_grid` implementation).
 
     Returns vertices `[N, 3]` float32 in the object frame, faces `[F, 3]` int64 and vertex colours `[N, 3]` uint8.
     """
-    density = density_grid(decoder, planes, resolution)
+    density = density_fn(decoder, planes, resolution)
     step = 2 * RADIUS / (resolution - 1)
     mesh = marching_cubes(density, threshold, spacing=(step,) * 3, origin=(-RADIUS,) * 3)
     del density
@@ -297,6 +323,10 @@ class Portable(Runner):
         x = F.interpolate(images, (_SIZE, _SIZE), mode="bilinear", align_corners=False, antialias=True)
         return self.net(x.to(self.dtype)).float()
 
+    def density(self, decoder: nn.Sequential, planes: torch.Tensor, res: int) -> torch.Tensor:
+        """`density_grid` of one triplane `[3, 40, 64, 64]` on the `res`^3 grid."""
+        return density_grid(decoder, planes, res)
+
     def __call__(
         self,
         images: torch.Tensor,
@@ -307,7 +337,8 @@ class Portable(Runner):
         """Triplane `[1, 3, 40, 64, 64]` and the coloured mesh (`mesh/*`) of one `[1, 3, H, W]` image."""
         p = self.ctx.params
         planes = self.triplane(images)
-        vertices, faces, colors = extract_mesh(self.net.decoder.layers, planes[0], p.resolution, p.threshold)
+        decoder = self.net.decoder.layers
+        vertices, faces, colors = extract_mesh(decoder, planes[0], p.resolution, p.threshold, self.density)
         return {"triplane": planes, "mesh/vertices": vertices, "mesh/faces": faces, "mesh/colors": colors}
 
     def module(self) -> torch.nn.Module:
@@ -316,6 +347,38 @@ class Portable(Runner):
         The mesh extraction (`extract_mesh`) stays outside.
         """
         return Forward(self.net, lambda _net, images, *_: {"triplane": self.triplane(images)})
+
+
+class Kernels(Portable):
+    """fp16: portable's triplane network; the grid decoder as one fused kernel (`kernels.triposr_ops.grid_mlp`).
+
+    The per-plane first layer stays `plane_maps` (fp32); the SiLU, the eight 64 x 64 hidden layers and the density
+    row of every grid point run in registers on the tensor cores instead of eight memory-bound GEMM + SiLU passes over
+    `resolution`^3 x 64 activations, with the portable fp16 roundings (accumulation order aside).
+    """
+
+    def __init__(self, ctx: Context) -> None:
+        """Portable's fp16 network, the kernel library and the hidden weights in the kernel's fragment order."""
+        super().__init__(ctx)
+        self.ops = triposr_ops.load(ctx.device)
+        _, hidden, last = linears(self.net.decoder.layers)
+        self.frag, self.bias = triposr_ops.fragments(hidden)
+        self.w_last = last.weight[0].float().contiguous()
+        self.b_last = last.bias[:1].float().contiguous()
+
+    def density(self, decoder: nn.Sequential, planes: torch.Tensor, res: int) -> torch.Tensor:
+        """`density_grid` by the fused kernel."""
+        xy, xz, yz = plane_maps(decoder, planes, res)
+        return triposr_ops.grid_mlp(self.ops, xy, xz, yz, self.frag, self.bias, self.w_last, self.b_last)
+
+    def module(self) -> torch.nn.Module:
+        """No exportable module: the kernels are not PyTorch operations.
+
+        Raises:
+            NotImplementedError: Always (export `mode="portable"`).
+        """
+        msg = f"{type(self).__name__} has no exportable module"
+        raise NotImplementedError(msg)
 
 
 class MlxPortable(Runner):
@@ -356,7 +419,7 @@ class MlxPortable(Runner):
         }
 
 
-RUNNERS = {"portable": Portable, "portable_mlx": MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": MlxPortable}
 
 
 def __getattr__(name: str) -> object:

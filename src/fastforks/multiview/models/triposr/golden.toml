@@ -16,3 +16,14 @@ sha256 = "66bcbf867e80aa757a1fbbdbac36e1896d065de7768392be83958f98ba743bc0"
 upstream = "https://github.com/VAST-AI-Research/TripoSR@107cefdc244c39106fa830359024f6a2f1c78871"
 settings = "CPU float32, TSR.forward scene code of examples/chair.png prepared as run.py (resize_foreground 0.85, grey background; stored as input), transformers ViT keys renamed + 4.35 position interpolation, torch 2.14.1+cu130"
 options = [["resolution", 32]]  # the triplane is the golden; a coarse mesh grid keeps the CPU run short
+
+[validated."triposr@1"]
+
+[validated."triposr@1".windows]
+kernels = ["triposr_ops@f3fb5895ac81:sm_120"]
+symbols = {"triposr_ops" = {"grid_mlp" = "a3be8bea56614cc6"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00186
+p99_px = 0.01204
