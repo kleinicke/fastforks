@@ -32,3 +32,8 @@ Merged the Mac agent's GEM-X work (NumPy host crop, MLX, golden from NVIDIA's co
 - GPU golden (`pytest tests/test_golden.py -k gem-x --slow --record`, gpulock-low): CPU portable, GPU portable and GPU kernels pass; `[validated."gem-x-body@1"]` recorded (mean 0.0226 px, p99 0.0834 px).
 - NVIDIA's golden npz (4193fed7...) is not on this machine. The run used a temporary reference: my earlier self-reference golden minus `joint_*`, plus `local_rotations` from the CPU host path (sha 673c72e8...). golden.toml keeps upstream's refs sha; the recorded [validated] block comes from that run.
 - Rule tests (policy, contract, docs, testuser_fixes*, review*): 2905 passed.
+
+## Post-merge follow-up (2026-12-02)
+- Re-measured kernels fp16, 1 person (bench.py, gpulock-low): 22.46, 22.36, 22.35 ms; the pre-merge commit 46ce4cf25 measured now on the same GPU: 21.12 ms. So +1.3 ms (6 %) is real, not noise.
+- Stages (stages2.py, ms): crop 1.04, network 13.36, SOMA body 7.32, camera/people 0.1. Returning `local_rotations` is not the cause: reusing the network's device tensors instead of a host copy changed nothing (22.33 / 22.37 ms, reverted). cProfile (prof.py) shows no single new hotspot; the cause is not found. The 15-person speed.jsonl rows are unchanged (a 6 % shift at 1 person is within what the protocol rows resolve poorly).
+- test_kernels_validated[sam-3d-body-dinov3-h@1] fails because sam3dbody's golden.toml has no `[validated]` block (never recorded), with or without FASTFORKS_KERNEL_PATH; it needs a `--record` GPU golden run with the sam3dbody golden npz and gated weights, neither on this machine.
