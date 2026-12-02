@@ -1,0 +1,49 @@
+"""Weight-free checks of GEM-X Body Pose's host arithmetic (NumPy) against OpenCV 4.10 and the PyTorch head's."""
+
+from __future__ import annotations
+
+import hashlib
+
+import numpy as np
+import torch
+
+from fastforks.pose.models.gemx import host, net
+
+# sha256 of OpenCV 4.10.0's warpAffine crops of `_image` for `SQUARES`, made with upstream's float32 matrix
+CROPS_SHA256 = "59a67122f158f6603cd2394a29505edc682bd6686e884cab506704b720b7e136"
+SQUARES = np.array([[201.37, 149.91, 311.7], [200.2, 150.7, 90.3], [10.0, 280.5, 512.0]], np.float32)
+
+
+def _image() -> np.ndarray:
+    y, x, c = np.mgrid[0:300, 0:400, 0:3]
+    return ((y * 37 + x * 91 + c * 53) % 256).astype(np.uint8)
+
+
+def test_crops_equal_opencv_4():
+    crops = b"".join(host.crop(_image(), s).tobytes() for s in SQUARES)
+    assert hashlib.sha256(crops).hexdigest() == CROPS_SHA256
+
+
+def test_prepare_normalises_the_crops():
+    got = host.prepare(_image(), SQUARES)
+    assert got.shape == (3, 3, host.SIZE, host.SIZE)
+    assert got.dtype == np.float32
+    want = (host.crop(_image(), SQUARES[1]).astype(np.float32) / np.float32(255) - host.MEAN) / host.STD
+    np.testing.assert_array_equal(got[1], want.transpose(2, 0, 1))
+
+
+def test_square_boxes_fit_a_3_to_4_person_box():
+    boxes = np.array([[10.0, 20.0, 40.0, 100.0], [0.0, 0.0, 90.0, 40.0]], np.float32)
+    # tall: the height decides (80 * 1.2); wide: the width over 0.75 does (90 / 0.75 * 1.2)
+    np.testing.assert_allclose(host.square_boxes(boxes), [[25.0, 60.0, 96.0], [45.0, 20.0, 144.0]], rtol=1e-6)
+
+
+def test_camera_arithmetic_equals_the_heads():
+    squares = np.array([[310.5, 200.25, 420.0], [-12.0, 700.0, 33.5]], np.float32)
+    k = host.default_intrinsics(640, 480, 2)
+    camera = np.array([[0.9, 0.1, -0.2], [0.25, -1.5, 0.75]], np.float32)
+    t = torch.from_numpy
+    np.testing.assert_array_equal(host.cliff_features(squares, k), net.cliff_features(t(squares), t(k)).numpy())
+    np.testing.assert_array_equal(
+        host.translation(camera, squares, k), net.translation(t(camera), t(squares), t(k)).numpy()
+    )
