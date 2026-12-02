@@ -634,11 +634,13 @@ def test_commercial_example_workflows_list_only_commercial_models(pack: Any, mon
     readme = (PACK.parent / "comfyui-commercial" / "README.md").read_text(encoding="utf-8")
     removed = {f"{x}json" for x in re.findall(r"rm example_workflows/(\S+?\.)\* ", readme + " ")}
     removed |= {f"{x}json" for x in re.findall(r"example_workflows/(fastforks-w\d+_\w+?\.)\*", readme)}
-    override = PACK / "example_workflows_commercial" / "fastforks-w11_edges.json"
-    assert "cp ../comfyui/example_workflows_commercial/fastforks-w11_edges.json" in readme
+    overrides = sorted((PACK / "example_workflows_commercial").glob("fastforks-w*.json"))
+    assert "cp ../comfyui/example_workflows_commercial/*.json" in readme
+    assert len(overrides) == 3
     rejected = set()
-    files = [f for f in sorted((PACK / "example_workflows").glob("fastforks-w*.json")) if f.name != override.name]
-    for f in [*files, override]:
+    names = {f.name for f in overrides}
+    files = [f for f in sorted((PACK / "example_workflows").glob("fastforks-w*.json")) if f.name not in names]
+    for f in [*files, *overrides]:
         for n in json.loads(f.read_text(encoding="utf-8"))["nodes"]:
             if not n["type"].startswith("Fastforks"):
                 continue
@@ -659,6 +661,7 @@ def test_commercial_example_workflows_list_only_commercial_models(pack: Any, mon
     assert removed == {
         "fastforks-w14_video_matte.json",
         "fastforks-w27_track_retrieve_splat.json",
+        "fastforks-w43_parse_to_inpaint.json",
     }
     assert rejected <= removed, rejected
 

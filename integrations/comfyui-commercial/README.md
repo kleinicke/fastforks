@@ -543,13 +543,13 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
 
 The registry archive has only this folder, so copy the implementation and the example workflows in first
 (`fastforks_comfyui/` and `example_workflows/` are gitignored and listed in `[tool.comfy] includes`; ComfyUI lists
-`example_workflows/` as the pack's templates). Video matting is left out: MatAnyone is non-commercial. The edges example (w11) is replaced by the version with only commercial models.
+`example_workflows/` as the pack's templates). Video matting, the Gaussian splat example and the clothes parsing are left out (their models are non-commercial). The edges, normals and point tracking examples (w11, w41, w42) are replaced by versions with only commercial models.
 
 ```bash
 mkdir -p fastforks_comfyui example_workflows && cp ../comfyui/*.py fastforks_comfyui/ && rm fastforks_comfyui/__init__.py
 cp ../comfyui/example_workflows/fastforks-w*.json ../comfyui/example_workflows/fastforks-w*.jpg example_workflows/
-cp ../comfyui/example_workflows_commercial/fastforks-w11_edges.json example_workflows/
-rm example_workflows/fastforks-w14_video_matte.* example_workflows/fastforks-w27_track_retrieve_splat.*
+cp ../comfyui/example_workflows_commercial/*.json example_workflows/
+rm example_workflows/fastforks-w14_video_matte.* example_workflows/fastforks-w27_track_retrieve_splat.* example_workflows/fastforks-w43_parse_to_inpaint.*
 comfy node publish
 ```
 

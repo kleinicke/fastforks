@@ -1498,14 +1498,277 @@ def w38_stereo_from_calibration() -> WF:
     return g
 
 
+@wf
+def w39_video_depth() -> WF:
+    """Example 39: temporally consistent video depth."""
+    g = WF()
+    note(
+        g,
+        "Video depth: Video Depth Anything on a clip (clip0.png .. clip3.png as frames; use Load Video + Get Video "
+        "Components for a real video). The depth is consistent from frame to frame, so a depth video does not "
+        "flicker. Pick the metric model for depth in metres. Measured on this machine: about 6x faster than the "
+        "Video-Depth-Anything pack and 12 GB vs 1.7 GB peak memory. The pack's own node did not load for "
+        "this example, so there is no branch of it here.",
+    )
+    clip = clip_batch(g)
+    for k, m in enumerate(["video-depth-anything-s", "video-depth-anything-metric-s"]):
+        y = k * 420
+        n = g.add(
+            "FastforksVideoDepth",
+            600,
+            y,
+            size=(330, 230),
+            title=role("FastforksVideoDepth", k),
+            model=m,
+            frames=(clip, 0),
+        )
+        preview(g, n, 960, y)
+    return g
+
+
+@wf
+def w40_video_segment_click() -> WF:
+    """Example 40: click once, follow the object through a clip."""
+    g = WF()
+    note(
+        g,
+        "Click to track: one click at the image centre of the first frame (positive_points = 384,384) and SAM 2.1 "
+        "follows that object through the clip (clip0.png .. clip3.png). Edit the point in pixels of the first frame. "
+        "Bottom: the same with the segment-anything-2 pack by kijai (video segmentor, add points on frame 0, then "
+        "propagate). Measured: about 1.6x faster than that pack.",
+    )
+    clip = clip_batch(g)
+    n = g.add(
+        "FastforksVideoSegment",
+        600,
+        0,
+        size=(330, 300),
+        title=role("FastforksVideoSegment"),
+        model="sam2.1-hiera-small",
+        frames=(clip, 0),
+        positive_points="384,384",
+    )
+    preview(g, n, 960, 0, mask=True)
+    sam = g.add(
+        "DownloadAndLoadSAM2Model",
+        600,
+        520,
+        size=(300, 160),
+        third_party=True,
+        model="sam2.1_hiera_small.safetensors",
+        segmentor="video",
+        device="cuda",
+        precision="fp16",
+    )
+    pt = g.add(
+        "PrimitiveString",
+        960,
+        760,
+        size=(300, 80),
+        third_party=True,
+        title="click point (JSON)",
+        value='[{"x": 384, "y": 384}]',
+    )
+    add = g.add(
+        "Sam2VideoSegmentationAddPoints",
+        960,
+        520,
+        size=(300, 200),
+        third_party=True,
+        title="segment-anything-2: add click",
+        sam2_model=(sam, 0),
+        image=(clip, 0),
+        coordinates_positive=(pt, 0),
+        frame_index=0,
+        object_index=0,
+    )
+    seg = g.add(
+        "Sam2VideoSegmentation",
+        1320,
+        520,
+        size=(300, 120),
+        third_party=True,
+        title="segment-anything-2: propagate",
+        sam2_model=(add, 0),
+        inference_state=(add, 1),
+        keep_model_loaded=False,
+    )
+    preview(g, seg, 1680, 520, mask=True)
+    return g
+
+
+@wf
+def w41_normals(*, commercial: bool = False) -> WF:
+    """Example 41: surface normals (`commercial`: only the commercial models, no Metric3D branches)."""
+    g = WF()
+    text = (
+        "Surface normals (colour-coded: the colour is the direction the surface faces), "
+        "the hint of a normal-map ControlNet. "
+    )
+    text += (
+        "Lotus and Marigold."
+        if commercial
+        else "Metric3D, Lotus and Marigold in fastforks against the Metric3D normal preprocessor of "
+        "comfyui_controlnet_aux (the same model: about 29x faster here)."
+    )
+    note(g, text)
+    img = load(g, "example.png", 0, 0)
+    models = ["lotus-normal-d-v1-1", "marigold-normals-lcm-v0-1"]
+    if not commercial:
+        models.insert(0, "metric3d-vit-large [non-commercial]")
+    shootout(g, "FastforksNormals", "image", [{"model": m} for m in models], img=img)
+    if not commercial:
+        other(
+            g,
+            "Metric3D-NormalMapPreprocessor",
+            1160,
+            0,
+            "controlnet_aux: Metric3D normals",
+            (img, 0),
+            backbone="vit-large",
+        )
+    return g
+
+
+@wf
+def w42_point_tracking(*, commercial: bool = False) -> WF:
+    """Example 42: track points through a clip (`commercial`: only the commercial models, no CoTracker)."""
+    g = WF()
+    text = (
+        "Point tracking: a grid of points on the first frame (grid_size 10 = 10 x 10, or type points 'x,y; x,y') "
+        "is followed through the clip (clip0.png .. clip3.png). The preview draws the trails, tracks is the "
+        "text of all positions. AllTracker and TAPIR in fastforks"
+    )
+    text += (
+        "."
+        if commercial
+        else ", CoTracker3 (non-commercial) in fastforks and in the CoTracker pack (measured about 1.5x faster)."
+    )
+    note(g, text)
+    clip = clip_batch(g)
+    models = ["alltracker-tiny", "bootstapir"]
+    if not commercial:
+        models.append("cotracker3-offline [non-commercial]")
+    for k, m in enumerate(models):
+        y = k * 420
+        n = g.add(
+            "FastforksPointTrack",
+            600,
+            y,
+            size=(330, 300),
+            title=role("FastforksPointTrack", k),
+            model=m,
+            frames=(clip, 0),
+            grid_size=10,
+        )
+        preview(g, n, 960, y)
+    if not commercial:
+        other(
+            g,
+            "CoTrackerNode",
+            1330,
+            0,
+            "CoTracker pack: CoTracker",
+            (clip, 0),
+            link="images",
+            out=1,
+            tracking_points="",
+            grid_size=10,
+            max_num_of_points=100,
+        )
+    return g
+
+
+@wf
+def w43_parse_to_inpaint() -> WF:
+    """Example 43: parse clothes into a mask and fill it."""
+    g = WF()
+    note(
+        g,
+        "Clothes parsing to an edit mask: Parse labels every pixel (face parts or clothes), `classes` picks the "
+        "ones that become the mask (edit: 'Upper-clothes, Pants'), the mask is grown a little and LaMa removes "
+        "what it covers. `classes_found` lists what the model saw in the image.",
+    )
+    img = load(g, "example.png", 0, 0)
+    par = g.add(
+        "FastforksParse",
+        380,
+        0,
+        size=(330, 230),
+        title=role("FastforksParse"),
+        model="segformer-b2-clothes [non-commercial]",
+        image=(img, 0),
+        classes="Upper-clothes, Dress",
+    )
+    preview(g, par, 740, 0)
+    g.add("PreviewAny", 740, 340, size=(300, 120), source=(par, 2), title="classes found")
+    grow = g.add("GrowMask", 740, 520, size=(240, 80), mask=(par, 1), expand=8)
+    preview(g, grow, 1010, 520, mask=True)
+    n = g.add("FastforksInpaint", 1370, 0, size=(330, 230), title="fill the mask", image=(img, 0), mask=(grow, 0))
+    preview(g, n, 1730, 0)
+    return g
+
+
+@wf
+def w44_tag_and_gate() -> WF:
+    """Example 44: tags and an NSFW gate."""
+    g = WF()
+    note(
+        g,
+        "Tags and a safety label for one image: the WD tagger (against the WD14 Tagger of the pysssss pack, the "
+        "same model: about 43x faster here) and an NSFW check that returns a label and a score "
+        "(nsfw_score above your threshold: do not pass the image on).",
+    )
+    img = load(g, "example.png", 0, 0)
+    tag = g.add(
+        "FastforksTag",
+        380,
+        0,
+        size=(330, 220),
+        title=role("FastforksTag"),
+        image=(img, 0),
+        model="wd-eva02-large-tagger-v3",
+    )
+    g.add("PreviewAny", 740, 0, size=(420, 200), source=(tag, 0), title="tags (fastforks)")
+    nsfw = g.add(
+        "FastforksNsfwCheck",
+        380,
+        340,
+        size=(330, 200),
+        title=role("FastforksNsfwCheck"),
+        image=(img, 0),
+        model="falconsai-nsfw-vit",
+    )
+    g.add("PreviewAny", 740, 340, size=(300, 100), source=(nsfw, 0), title="label")
+    g.add("PreviewAny", 740, 500, size=(300, 100), source=(nsfw, 1), title="nsfw score")
+    t = g.add(
+        "WD14Tagger|pysssss",
+        380,
+        700,
+        size=(330, 260),
+        third_party=True,
+        title="pysssss: WD14 Tagger",
+        image=(img, 0),
+        model="wd-eva02-large-tagger-v3",
+        threshold=0.35,
+        character_threshold=0.85,
+        replace_underscore=False,
+        trailing_comma=False,
+        exclude_tags="",
+    )
+    g.add("PreviewAny", 740, 700, size=(420, 200), source=(t, 0), title="tags (pysssss)")
+    return g
+
+
 def main() -> None:
     """Read the object info, write every workflow to each output folder."""
     OI.update(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))
     outs = [Path(p) for p in sys.argv[2:]] or [Path(__file__).parent]
-    if not sys.argv[2:]:  # the commercial pack's own versions of the workflows with non-commercial models
+    if not sys.argv[2:]:  # the commercial pack's versions of the workflows whose models are not all commercial
         out = Path(__file__).parent.parent / "example_workflows_commercial"
         out.mkdir(exist_ok=True)
-        w11_edges(commercial=True).save(out / "fastforks-w11_edges.json")
+        for fn in (w11_edges, w41_normals, w42_point_tracking):
+            fn(commercial=True).save(out / f"fastforks-{fn.__name__}.json")
     only = [x for x in os.environ.get("WORKFLOWS_ONLY", "").split(",") if x]  # e.g. w30,w31: without other packs' nodes
     for name, fn in WORKFLOWS.items():
         if only and not any(name.startswith(x) for x in only):
