@@ -3,7 +3,7 @@ name = "LocoTrack"
 summary = "LocoTrack (Cho et al., ECCV 2024): tracking any point offline over a whole video, TAPIR-like with local 4D correlation. A ResNet encodes every 256 x 256 frame at three resolutions; two cost volumes against the query's features give the initial position, visibility and uncertainty; then four refinements correlate the 7 x 7 neighbourhood of each track point with the 7 x 7 support of its query (a 4D correlation, encoded by small convs) and a transformer with ALiBi attention over the frames of each track corrects the whole track at once."
 tier = "experimental"
 outputs = ["tracks", "visibility"]
-uses = ["mlx_resize", "mlx_wrap"]  # fastforks.shared modules this family imports (the MLX network's antialiased frame resize and runner wrapper)
+uses = ["mlx_resize"]  # fastforks.shared modules this family imports (the MLX network's antialiased frame resize and runner wrapper)
 limitations = [
   "Offline: the whole video is encoded before tracking (features of every frame in memory, about 7 MB per frame in float32); for live video use an online tracker (TAPNext, Track-On2).",
   "Frames are resized to 256 x 256 (the training size and that of upstream's TAP-Vid numbers), whatever their size and aspect ratio. Upstream's higher-resolution refinement is not ported.",

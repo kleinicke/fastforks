@@ -3,7 +3,7 @@ name = "SegFormer"
 summary = "SegFormer (Xie et al. 2021): hierarchical Mix Transformer encoder (overlapping patch embeddings, reduced-key attention, Mix-FFN) and an all-MLP decoder."
 tier = "stable"
 outputs = ["logits"]
-uses = ["cuda_graphs", "seginfer", "mlx_wrap", "mlx_seg"]  # fastforks.shared modules this family imports
+uses = ["cuda_graphs", "mlx_dtype", "mlx_matting", "mlx_port", "mlx_seg", "mlx_wrap", "seg_size", "seginfer"]  # fastforks.shared modules this family imports
 
 [upstream]
 repo = "https://github.com/huggingface/transformers"

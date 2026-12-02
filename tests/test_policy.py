@@ -101,6 +101,14 @@ CROSS_FAMILY_IMPORTS["pose/models/yunet/model.py"] = "fastforks.pose.models.reti
 CROSS_FAMILY_IMPORTS["promptable_segmentation/models/edgetam/model.py"] = (
     "fastforks.promptable_segmentation.models.sam2"
 )
+CROSS_FAMILY_IMPORTS["promptable_segmentation/models/edgetam/mlx_net.py"] = (
+    "fastforks.promptable_segmentation.models.sam2"  # ... and its MLX port reuses SAM2's
+)
+# PP-OCRv6 is PP-OCRv5's pipeline with a new recogniser; MediaPipe Hand runs the face family's BlazeBlock landmarker.
+CROSS_FAMILY_IMPORTS["ocr/models/ppocrv6/model.py"] = "fastforks.ocr.models.ppocrv5"
+CROSS_FAMILY_IMPORTS |= {
+    f"pose/models/mediapipe_hand/{file}.py": "fastforks.pose.models.mediapipe_face" for file in ("model", "mlx")
+}
 # Sapiens2 pose is the segmentation family's Sapiens2 ViT and decoder layers with a heatmap head (same upstream repo).
 CROSS_FAMILY_IMPORTS |= {
     f"pose/models/sapiens2_pose/{file}.py": "fastforks.segmentation.models.sapiens2" for file in ("model", "net")
@@ -423,6 +431,17 @@ def test_card_kernels_match_imports(task):
         files += [p for p in _task_helpers(task, files) if p not in files]
         mods = {m for p in files for m in imported_modules(p)} | _optimize_imports(files)
         used = {m.split(".")[2] for m in mods if m.startswith("fastforks.kernels.") and m.split(".")[2] in libs}
+        todo = sorted(used)
+        while todo:  # a kernel library built on another (`sapiens2_ops` calls `swiglu`)
+            lib = todo.pop()
+            new = {
+                m.split(".")[2]
+                for p in (SRC / "kernels" / lib).rglob("*.py")
+                for m in imported_modules(p)
+                if m.startswith("fastforks.kernels.") and m.split(".")[2] in libs
+            } - used
+            used |= new
+            todo += new
         direct = {
             m.split(".")[2]
             for p in family
@@ -488,9 +507,10 @@ def _calls(path: Path):
 
 @pytest.mark.slow
 def test_unsafe_unpickling_only_in_core_checkpoint():
-    """`weights_only=False` and `pickle.Unpickler` exist in `_core/checkpoint.py` only (the strict unpickler)."""
+    """`weights_only=False` and `pickle.Unpickler` exist in `_core/checkpoint.py` (the strict unpickler) and in its
+    torch-free twin `_core/np_checkpoint.py` (same allow-list rule, no torch import) only."""
     for path in sorted(SRC.rglob("*.py")):
-        if path == SRC / "_core" / "checkpoint.py":
+        if path in {SRC / "_core" / "checkpoint.py", SRC / "_core" / "np_checkpoint.py"}:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
         for node in ast.walk(tree):

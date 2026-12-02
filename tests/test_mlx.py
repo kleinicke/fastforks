@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import copy
 import dataclasses
 import functools
@@ -2791,10 +2792,15 @@ def test_graph_runners_are_mlx_runners_of_the_family():
         if "GRAPH_RUNNERS" not in path.read_text(encoding="utf-8"):
             continue
         mod = importlib.import_module(".".join(("fastforks", *path.relative_to(src).with_suffix("").parts)))
-        graph, runners = mod.GRAPH_RUNNERS, mod.RUNNERS
+        graph, runners = mod.GRAPH_RUNNERS, set(mod.RUNNERS)
+        ported = path.with_name("mlx.py")  # the torch-free ports (needs the mlx package to import: read its keys)
+        if ported.is_file():
+            for node in ast.parse(ported.read_text(encoding="utf-8")).body:
+                if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "RUNNERS" for t in node.targets):
+                    runners |= {k.value for k in getattr(node.value, "keys", []) if isinstance(k, ast.Constant)}
         assert graph, path
         assert set(graph) <= {k for k in runners if k.endswith("_mlx")}, path
-        assert all(isinstance(r, type) and r is not runners[k] for k, r in graph.items()), path
+        assert all(isinstance(r, type) and r is not mod.RUNNERS.get(k) for k, r in graph.items()), path
         found += 1
     assert found > 40
 

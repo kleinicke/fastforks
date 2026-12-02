@@ -3,7 +3,7 @@ name = "UVDoc"
 summary = "UVDoc (Verhoeven et al., SIGGRAPH Asia 2023): document unwarping. A dilated ResNet with six parallel dilated bridges sees the photo at 488 x 712 and predicts a coarse 31 x 45 grid of source positions; the grid is upsampled to the photo's size and the photo is resampled through it at full resolution. For a page photo already cropped to the page (curled, bent or folded paper): the output is the flattened page at the input size."
 tier = "experimental"
 outputs = ["image"]
-uses = ["cnn_kernels", "mlx_port", "mlx_wrap", "swin_sr", "mlx_conv"]  # fastforks.shared modules this family imports
+uses = ["cnn_kernels", "mlx_conv", "mlx_port", "mlx_wrap", "swin_sr"]  # fastforks.shared modules this family imports
 limitations = [
   "Expects a photo cropped to one page (`ocr.scan` crops it first); the output keeps the input size, not the page's aspect ratio.",
   "The network sees the whole photo resized to 488 x 712: run it without `tile=` (tiles would be unwarped one by one).",

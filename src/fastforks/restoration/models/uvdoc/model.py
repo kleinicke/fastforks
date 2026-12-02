@@ -14,6 +14,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
+from fastforks._core.sampling import grid_sample
 from fastforks.restoration._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels import prepare_generic
@@ -32,7 +33,7 @@ def unwarp(net: torch.nn.Module, image: torch.Tensor, size: tuple[int, int], dty
         x = x.contiguous(memory_format=torch.channels_last)
     points, _ = net(x.to(dtype))
     grid = F.interpolate(points.float(), size=image.shape[-2:], mode="bilinear", align_corners=True)
-    return F.grid_sample(image, grid.permute(0, 2, 3, 1), align_corners=True)
+    return grid_sample(image, grid.permute(0, 2, 3, 1), align_corners=True)
 
 
 def _skeleton(p: Params) -> UVDocnet:

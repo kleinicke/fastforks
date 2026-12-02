@@ -3,7 +3,7 @@ name = "Sapiens2 normals"
 summary = "Sapiens2 (Meta 2026) surface normals of people: a ViT with RoPE, grouped-query attention and SwiGLU, pretrained on 1 B human images, fine-tuned with a PixelShuffle upsampling head on rendered humans; 1024 x 768 input (aspect ratio kept, padded), normals at the image size."
 tier = "experimental"
 outputs = ["normals"]
-uses = ["mlx_port", "mlx_sapiens2"]  # fastforks.shared modules this family imports
+uses = ["mlx_bilinear", "mlx_graph", "mlx_port", "mlx_sapiens2", "swin_sr"]  # fastforks.shared modules this family imports
 licence_notes = [
   "Sapiens2 License (custom, Meta): commercial use allowed, but with use restrictions (no surveillance, biometric identification, deepfakes, inferring sensitive attributes, military use); redistribution must include the licence. https://github.com/facebookresearch/sapiens2/blob/main/LICENSE.md",
 ]

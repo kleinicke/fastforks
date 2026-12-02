@@ -22,8 +22,8 @@ import zipfile
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import torch
-import torch.nn.functional as F
 
+from fastforks._core.sampling import grid_sample
 from fastforks.pose._runner import Forward, Runner
 from fastforks.shared.tflite import TfliteNet, parse
 
@@ -160,7 +160,13 @@ def warp(  # noqa: PLR0913, PLR0917
     x = centre[:, 0, None, None] + c * dx - s * dy
     y = centre[:, 1, None, None] + s * dx + c * dy
     grid = torch.stack([x * (2 / (w - 1)) - 1, y * (2 / (h - 1)) - 1], -1)
-    return F.grid_sample(image.expand(len(side), -1, -1, -1), grid.to(image.dtype), "bilinear", padding, True)  # noqa: FBT003
+    return grid_sample(
+        image.expand(len(side), -1, -1, -1),
+        grid.to(image.dtype),
+        mode="bilinear",
+        padding_mode=padding,
+        align_corners=True,
+    )
 
 
 def letterbox(image: torch.Tensor, size: int) -> torch.Tensor:

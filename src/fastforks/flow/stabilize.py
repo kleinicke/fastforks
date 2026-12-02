@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Literal
 from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
+from fastforks._core.sampling import grid_sample
 from fastforks.matching.homography import estimate_homography
 from fastforks.tracking.filters import smooth_path
 
@@ -302,7 +303,7 @@ def _render(clip: Clip, warps: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor
             (q[..., 2] > 0) & (xy >= -_EDGE).all(-1) & (xy[..., 0] <= w - 1 + _EDGE) & (xy[..., 1] <= h - 1 + _EDGE)
         )
         grid = (xy * to_grid - 1).view(end - start, h, w, 2)
-        img = tf.grid_sample(clip[list(range(start, end))], grid, mode="bilinear", align_corners=True)
+        img = grid_sample(clip[list(range(start, end))], grid, mode="bilinear", align_corners=True)
         img = img * inside.view(-1, 1, h, w)
         frames[start:end] = (img * 255).round().clamp(0, 255).to(torch.uint8).cpu()
         mask[start:end] = inside.view(-1, h, w).cpu()

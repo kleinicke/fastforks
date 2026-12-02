@@ -3,7 +3,7 @@ name = "ZipDepth"
 summary = "ZipDepth (Tosi et al., ECCV 2026): lightweight zero-shot relative monocular depth from a RepVGG encoder with strip-pooling and global-context attention and a small FPN decoder with a convex x2 upsampler, distilled from Depth Anything V2 Large; the NPU variant replaces the unfold upsampler by an unfold-free blend."
 tier = "experimental"
 outputs = ["inverse_depth"]
-uses = ["mlx_conv", "mlx_graph", "mlx_port"]  # fastforks.shared modules this family imports
+uses = ["cuda_graphs", "mlx_bilinear", "mlx_conv", "mlx_convcore", "mlx_graph", "mlx_port", "mlx_resize", "swin_sr"]  # fastforks.shared modules this family imports
 
 licence_notes = [
   "The repository carries one MIT licence for code; the checkpoints are files of the same repository and have no licence statement of their own (assumed MIT). The pseudo-labels the network was distilled from come from Depth Anything V2 Large, whose weights are CC-BY-NC-4.0: the terms for commercial use of the distilled weights are unclear (a note only).",

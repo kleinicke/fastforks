@@ -4,7 +4,7 @@ summary = "MediaPipe Face Landmarker (Google, `face_landmarker.task`): the two-s
 tier = "stable"
 limitations = ["module() is the landmark network on crops (landmarks in crop pixels and the presence probability); detection, crops and projection stay outside the exported graph.", "x, y only: the relative z, the 52 blendshape scores and the facial transformation matrix of the Tasks API are not returned.", "Short-range detector: faces smaller than about 1/10 of the image side are missed, and the input is one image per call (batch 1)."]
 outputs = ["keypoints", "keypoint_scores", "boxes", "scores"]
-uses = ["mlx_tflite", "mlx_wrap", "tflite"]  # fastforks.shared modules this family imports
+uses = ["mlx_tflite", "mlx_wrap", "tflite", "tflite_parse"]  # fastforks.shared modules this family imports
 
 [upstream]
 repo = "https://github.com/google-ai-edge/mediapipe"

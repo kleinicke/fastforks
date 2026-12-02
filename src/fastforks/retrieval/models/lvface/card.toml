@@ -3,7 +3,7 @@ name = "LVFace"
 summary = "LVFace (You et al., ICCV 2025 Highlight, ByteDance): face recognition with a plain vision transformer trained on Glint360K with progressive cluster optimisation. It turns an aligned face crop into a 512-d unit descriptor; the dot product of two descriptors is the cosine similarity used for face verification (same person or not) and face search. Sizes T / S / B / L (76 MB to 1 GB). The input is a face crop already aligned to the standard five-point template at 112 x 112 (the face detector and aligner are not part of the model; see the retinaface / yunet pose models for detection)."
 tier = "experimental"
 outputs = ["descriptor"]
-uses = ["mlx_conv", "mlx_port", "mlx_wrap", "swin_sr"]  # fastforks.shared modules this family imports
+uses = ["cuda_graphs", "mlx_conv", "mlx_port", "mlx_wrap", "swin_sr"]  # fastforks.shared modules this family imports
 
 limitations = [
   "Face crops only: the network expects a face aligned to the standard 112 x 112 five-point template (as insightface's `norm_crop`); whole photos or unaligned crops give unreliable descriptors. Detection and alignment are not part of the model.",

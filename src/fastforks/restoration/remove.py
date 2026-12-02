@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Literal, cast
 from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
+from fastforks._core.sampling import grid_sample
 from fastforks._core.upload import to_device
 
 if TYPE_CHECKING:
@@ -555,7 +556,7 @@ def _sample(x: torch.Tensor, xy: torch.Tensor, mode: str) -> torch.Tensor:
     """`x` `[C, h, w]` at pixel positions `xy` `[2, h', w']` (pixel centres at integers; zeros outside)."""
     h, w = x.shape[-2:]
     g = torch.stack((xy[0] * 2 / max(w - 1, 1) - 1, xy[1] * 2 / max(h - 1, 1) - 1), -1)
-    return tf.grid_sample(x[None], g[None], mode=mode, padding_mode="zeros", align_corners=True)[0]
+    return grid_sample(x[None], g[None], mode=mode, padding_mode="zeros", align_corners=True)[0]
 
 
 def _sweep(  # noqa: PLR0913 - the known pixels, both flows, the direction and the start

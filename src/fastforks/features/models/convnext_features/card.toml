@@ -3,7 +3,7 @@ name = "ConvNeXt"
 summary = "ConvNeXt (Liu et al. 2022) as a feature backbone: Meta's ImageNet-22k checkpoints in timm's format (tiny, small, base, large). last_hidden_state = the stride-32 stage-4 map as tokens (no prefix token, un-normalised, as timm's forward_features / features_only and HF ConvNextModel); pooler_output = the head LayerNorm of their mean (timm's pre-logits embedding)."
 tier = "experimental"
 outputs = ["last_hidden_state", "pooler_output"]
-uses = ["convnext_trunk", "cuda_graphs", "libnet"]  # fastforks.shared modules this family imports
+uses = ["convnext_trunk", "cuda_graphs", "libnet", "mlx_port"]  # fastforks.shared modules this family imports
 limitations = [
   "Only the last stage's map is returned: the maps of stages 1-3 (strides 4, 8, 16; timm `features_only=True`) have other sizes than the token grid of this task's outputs.",
   "kernels replays a CUDA graph per small input shape (up to 2^20 input pixels per call), captured on the shape's second call, at most 4 per model; `model.release_graphs()` frees them.",

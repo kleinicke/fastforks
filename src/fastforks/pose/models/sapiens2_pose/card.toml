@@ -2,7 +2,7 @@ schema = 2
 name = "Sapiens2 pose"
 summary = "Sapiens2 (Meta 2026) top-down 2D human pose with 308 keypoints (body, feet, 2 x 21 hand joints, 238 face points incl. eyes, lips and teeth): a ViT with RoPE, grouped-query attention and SwiGLU, pretrained on 1 B human images, fine-tuned with a deconvolution heatmap head on Shutterstock and Goliath; 1024 x 768 person crops, heatmaps at 256 x 192 decoded with DARK-UDP. Takes person boxes (e.g. from `fastforks.detection`). The portable `module()` maps crops to heatmaps."
 tier = "experimental"
-uses = ["mlx_port", "mlx_sapiens2", "topdown"]  # fastforks.shared modules this family imports
+uses = ["mlx_graph", "mlx_port", "mlx_sapiens2", "topdown"]  # fastforks.shared modules this family imports
 outputs = ["keypoints", "keypoint_scores", "boxes", "scores"]
 licence_notes = [
   "Sapiens2 License (custom, Meta): commercial use allowed, but with use restrictions (no surveillance, biometric identification, deepfakes, inferring sensitive attributes, military use); redistribution must include the licence. https://github.com/facebookresearch/sapiens2/blob/main/LICENSE.md",
