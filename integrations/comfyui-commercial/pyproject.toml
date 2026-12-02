@@ -16,7 +16,7 @@ dependencies = [
 classifiers = ["Operating System :: OS Independent", "Environment :: GPU :: NVIDIA CUDA"]
 
 [project.urls]
-Repository = "https://github.com/kleinicke/fastforks"
+Repository = "https://github.com/kleinicke/fastforks/tree/main/integrations/comfyui-commercial"  # the registry allows one node per URL
 Documentation = "https://github.com/kleinicke/fastforks/blob/main/docs/comfyui.md"
 "Bug Tracker" = "https://github.com/kleinicke/fastforks/issues"
 

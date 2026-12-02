@@ -776,6 +776,7 @@ def test_pack_metadata() -> None:
         requirements = (PACK.parent / d / "requirements.txt").read_text(encoding="utf-8").splitlines()
         assert requirements == m["project"]["dependencies"], d
         assert m["project"]["description"].startswith("Fast vision nodes: "), d
+        assert len(m["project"]["description"].encode()) <= 1000, d  # the registry refuses longer ones
     project = tomllib.loads((PACK.parents[1] / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     core, (mlx,) = project["version"], project["optional-dependencies"]["mlx"]
     assert "sys_platform == 'darwin'" in mlx  # Apple silicon only: the line installs nothing elsewhere
@@ -798,6 +799,7 @@ def test_pack_metadata() -> None:
     assert meta["comfyui-commercial"]["tool"]["comfy"]["includes"] == ["fastforks_comfyui", "example_workflows"]
     assert "your responsibility" in meta["comfyui"]["project"]["description"]
     assert "[non-commercial]" in meta["comfyui"]["project"]["description"]
+    assert len({m["project"]["urls"]["Repository"] for m in meta.values()}) == 2  # the registry: one node per URL
     docs = Path(__file__).resolve().parents[1] / "docs" / "comfyui.md"
     for path in [docs, *PACK.glob("*.*"), *COMMERCIAL_PACK.glob("*.*")]:
         text = path.read_text(encoding="utf-8")
@@ -1120,7 +1122,7 @@ def test_cache_setup(pack: Any, tmp_path: Path) -> None:
         "FASTFORKS_READ_CACHES": os.pathsep.join([again, str(first)]),
         "FASTFORKS_WEIGHTS_PATH": str(normal),
     }
-    pack.nodes.setup_cache(environ, platform="linux")
+    assert pack.nodes.setup_cache(environ, platform="linux") == str(first)
     assert environ["FASTFORKS_CACHE"] == str(first)
     ours = str(Path(pack.fp.models_dir) / "fastforks")  # there once the pack kept its model inputs: read as well
     assert [d for d in environ["FASTFORKS_READ_CACHES"].split(os.pathsep) if d != ours] == [str(extra), str(normal)]
@@ -1727,8 +1729,7 @@ def test_describe_backend(pack: Any) -> None:
 
 def test_model_inputs_are_kept_across_starts(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     nodes = pack.nodes
-    monkeypatch.setenv("FASTFORKS_CACHE", str(tmp_path))
-    first = nodes._Inputs()
+    first = nodes._Inputs(str(tmp_path))
     inputs = first.of("sam2.1-hiera-small")
     assert inputs["image"] == "required"
     first.save()
@@ -1739,10 +1740,10 @@ def test_model_inputs_are_kept_across_starts(pack: Any, monkeypatch: pytest.Monk
         raise AssertionError(mid)
 
     monkeypatch.setattr(nodes.fastforks, "model_card", no_contract)
-    assert nodes._Inputs().of("sam2.1-hiera-small") == inputs  # read from the file, not worked out
+    assert nodes._Inputs(str(tmp_path)).of("sam2.1-hiera-small") == inputs  # read from the file, not worked out
     monkeypatch.setattr(nodes, "_source_stamp", lambda: "changed sources")
     with pytest.raises(AssertionError, match=r"sam2\.1-hiera-small"):  # a stale file is not used
-        nodes._Inputs().of("sam2.1-hiera-small")
+        nodes._Inputs(str(tmp_path)).of("sam2.1-hiera-small")
 
 
 @pytest.mark.parametrize(
@@ -1752,11 +1753,10 @@ def test_invalid_model_input_cache_is_rebuilt(
     pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, record: object
 ) -> None:
     nodes = pack.nodes
-    monkeypatch.setenv("FASTFORKS_CACHE", str(tmp_path))
     monkeypatch.setattr(nodes, "_source_stamp", lambda: "test")
     path = tmp_path / nodes._Inputs.NAME
     path.write_text(json.dumps(record), encoding="utf-8")
-    inputs = nodes._Inputs()
+    inputs = nodes._Inputs(str(tmp_path))
     spec = inputs.of("sam2.1-hiera-small")
     assert spec["image"] == "required"
     inputs.save()

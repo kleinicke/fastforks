@@ -162,10 +162,22 @@ an SfM model (`model_path`, `images_folder`), Video to 3D scene (`frames_folder`
 segmentation and Volume post-processing (`volume_path`, `labels_path`), Register point clouds (`source_file`,
 `target_file`), Hand-eye calibration (`poses_file`), Bundle adjustment (`bal_file`), Track camera (`depth_folder`) and the Stereo `calibration` read a path relative to ComfyUI's `input` folder, then its `output` folder: put the file there and
 type `depth.npy` or `scans/ct.nii.gz`. Quotes around the path (Windows "Copy as path") are removed and `\` works as a
-separator everywhere. A path outside these two folders (absolute, `C:\...`, `~/...` or `../`) is refused with a message
+separator everywhere. A path outside the allowed folders (absolute, `C:\...`, `~/...` or `../`) is refused with a message
 saying how to fix it, since a ComfyUI started with `--listen` would otherwise let every visitor read any file of the
-server. On your own machine, start ComfyUI with `FASTFORKS_COMFYUI_ALLOW_ABSOLUTE_PATHS=1` to allow any path. Outputs
-always go into the `output` folder (`filename_prefix` refuses absolute paths and `..`; Depth from two
+server. To open more folders, list them under `fastforks_paths` in ComfyUI's `extra_model_paths.yaml` and restart:
+
+```yaml
+fastforks_inputs:
+  base_path: /data
+  fastforks_paths: |
+    scans
+    videos
+```
+
+Whatever you list there ComfyUI also treats as a model folder: anyone who can reach the server can list its file
+names and the folder's path (`/models/fastforks_paths`), so name only the data folders you need, not a whole disk.
+
+Outputs always go into the `output` folder (`filename_prefix` refuses absolute paths and `..`; Depth from two
 photos writes its `.ply` there).
 
 ### JSON and text outputs
