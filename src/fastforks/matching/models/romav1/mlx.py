@@ -39,7 +39,7 @@ class MlxPortable(Runner):
         arrays = convert_cached(
             ctx,
             mlx_net.LAYOUT,
-            lambda: (mlx_net.prepare(ctx.state_dict(0)), {}),
+            lambda: (mlx_net.prepare(ctx.state_arrays(0)), {}),
             dtype=ctx.dtype,
             fp32=mlx_net.fp32,
             sources=mlx_net.SOURCES,
@@ -47,7 +47,7 @@ class MlxPortable(Runner):
         dino = convert_cached(
             ctx,
             mlx_net.DINO_LAYOUT,
-            lambda: (mlx_net.prepare_dino(ctx.state_dict(1)), {}),
+            lambda: (mlx_net.prepare_dino(ctx.state_arrays(1)), {}),
             dtype=ctx.dtype,
             fp32=mlx_net.DINO_FP32,
             weights=1,
@@ -56,7 +56,7 @@ class MlxPortable(Runner):
         self.net = mlx_net.MlxRoma(arrays, dino, ctx.dtype)
         request_cache(self, CACHE_MB)
 
-    def __call__(self, image1: np.ndarray, image2: np.ndarray) -> dict[str, np.ndarray]:  # ty: ignore[invalid-method-override]
+    def __call__(self, image1: np.ndarray, image2: np.ndarray) -> dict[str, np.ndarray]:  # ty: ignore[invalid-method-override] - an array runner: NumPy where the base is torch-typed
         """Warp and certainty of a batch (`[B, 3, H, W]` in 0..1)."""
         from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
 

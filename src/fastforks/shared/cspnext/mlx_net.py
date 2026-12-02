@@ -108,7 +108,7 @@ def conv(layer: Any, dtype: mx.Dtype, graph: str | None = None) -> Layer:
     stride, padding = (int(layer.stride[0]), int(layer.stride[1])), (int(layer.padding[0]), int(layer.padding[1]))
     w, b = layer.weight, arr(layer.bias, dtype)
     if layer.kernel_size == (1, 1) and stride == (1, 1) and layer.groups == 1:
-        if graph is None:
+        if graph in (None, "wino"):
             m = arr(w[:, :, 0, 0].t(), dtype)
             return lambda x: x @ m + b
         w1 = arr(w.permute(0, 2, 3, 1), dtype)  # one copy: the GEMM takes its transposed `[in, out]` view
@@ -125,10 +125,11 @@ def conv(layer: Any, dtype: mx.Dtype, graph: str | None = None) -> Layer:
     ohwi = arr(w.permute(0, 2, 3, 1), dtype)
     if graph is None:
         return lambda x: mx.conv2d(x, ohwi, stride=stride, padding=padding, groups=g) + b
+    # "wino": the kernels for the 3 x 3 convs only, the 1 x 1 convs keep the plain matrix-product layout
     # the OIHW shape the translator's checks read, and the Winograd weight cache's key (`mlx_graph._wino_weights`):
     # a stand-in, not a second copy of the weights
     oihw: Any = SimpleNamespace(shape=tuple(w.shape))
-    kernels = graph == "kernels"
+    kernels = graph in ("kernels", "wino")
 
     def apply(x: mx.array) -> mx.array:
         if kernels:
@@ -175,7 +176,7 @@ def options(graph: str | None, *, gemm1x1: bool = True, half_wino_f32: bool = Fa
     The `mlx_wrap.port` options of the same names: 1 x 1 convs as GEMMs, float16 Winograd convs run in float32.
     """
     if graph is not None:
-        mg._KERNELS, mg._GEMM1X1 = graph == "kernels", gemm1x1  # noqa: SLF001
+        mg._KERNELS, mg._GEMM1X1 = graph in ("kernels", "wino"), gemm1x1  # noqa: SLF001
         mg._HALF_WINO_F32, mg._HALF_WINO_PAD = half_wino_f32, False  # noqa: SLF001
 
 

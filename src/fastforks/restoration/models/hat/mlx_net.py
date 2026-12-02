@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 from fastforks._core.mlx import mx
-from fastforks.shared import swin_sr
 from fastforks.shared.swin_sr import mlx_net as swin
 
 LAYOUT = "hat-v1"
@@ -32,11 +31,11 @@ def network(net: Any, dtype: str) -> swin.Network:  # noqa: ANN401 - a HAT (ty: 
         blocks: list = []
         for m in group.blocks:
             a = m.attn
-            bias = swin_sr.relative_bias(a.relative_position_bias_table, sa)
+            bias = swin.relative_bias(a.relative_position_bias_table, sa, dt)
             att = swin.Attention(a.qkv, a.proj, bias, dt, heads=int(a.num_heads), scale=float(a.scale))
             blocks.append(swin.Block(m, att, dt, cab=m.conv_block, conv_scale=float(m.conv_scale)))
         o = group.overlap_attn
-        bias = o.relative_position_bias_table[oca.reshape(-1)].view(*oca.shape, -1).permute(2, 0, 1)
+        bias = swin.relative_bias(o.relative_position_bias_table, oca, dt)
         blocks.append(swin.OverlapBlock(o, bias, dt))
         last = half and i == len(net.layers) - 1
         groups.append(swin.Group(blocks, [layer.conv], dt, scale=1 / _LAST_SCALE if last else 1.0))

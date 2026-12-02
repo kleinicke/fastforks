@@ -30,7 +30,15 @@ if TYPE_CHECKING:
 
 LAYOUT = "hrnet-pose-v1"
 SOURCES = (Path(__file__), Path(__file__).with_name("net.py"), Path(csp.__file__))
-GRAPH = "portable"  # the translator's conv dispatch (`csp.conv`)
+
+
+def _graph(dtype: mx.Dtype) -> str:
+    """The translator's conv dispatch (`csp.conv`).
+
+    Float16 runs the Winograd / direct kernels (w48-384 with 8 crops 285 -> 252 ms, w32 equal), float32 stays on
+    MLX's convs (330 -> 357 ms with the kernels).
+    """
+    return "kernels" if dtype == mx.float16 else "portable"
 
 
 def _relu(x: mx.array) -> mx.array:
@@ -50,7 +58,7 @@ def _chain(seq: Any, dtype: mx.Dtype) -> Layer:
     def walk(m: Any) -> None:
         name = class_name(m)
         if name == "Conv2d":
-            ops.append(csp.conv(m, dtype, GRAPH))
+            ops.append(csp.conv(m, dtype, _graph(dtype)))
         elif name == "ReLU":
             ops.append(_relu)
         elif name == "Sequential":
@@ -67,7 +75,7 @@ def _chain(seq: Any, dtype: mx.Dtype) -> Layer:
 def _block(blk: Any, dtype: mx.Dtype) -> Layer:
     """`BasicBlock` / `Bottleneck`: the convs with ReLUs between, the shortcut, the residual ReLU."""
     names = ("conv1", "conv2", "conv3") if hasattr(blk, "conv3") else ("conv1", "conv2")
-    convs = [csp.conv(getattr(blk, n), dtype, GRAPH) for n in names]
+    convs = [csp.conv(getattr(blk, n), dtype, _graph(dtype)) for n in names]
     ds = getattr(blk, "downsample", None)  # `BasicBlock`: an identity shortcut
     down = None if ds is None or class_name(ds) == "Identity" else _chain(ds, dtype)
 
@@ -90,7 +98,7 @@ def _module(m: Any, dtype: mx.Dtype) -> Callable[[list[mx.array]], list[mx.array
             if j == i:
                 terms.append(None)
             elif j > i:  # 1 x 1 conv + nearest 2^(j - i)
-                terms.append((csp.conv(f[0], dtype, GRAPH), 1 << (j - i)))
+                terms.append((csp.conv(f[0], dtype, _graph(dtype)), 1 << (j - i)))
             else:
                 terms.append(_chain(f, dtype))
         fuse.append(terms)
@@ -121,7 +129,7 @@ class Network:
         """The arrays of `net` (float32, or the meta skeleton on a cache hit) in `dtype`."""
         dt = getattr(mx, dtype)
         self.dtype = dt
-        c1, c2 = csp.conv(net.conv1, dt, GRAPH), csp.conv(net.conv2, dt, GRAPH)
+        c1, c2 = csp.conv(net.conv1, dt, _graph(dt)), csp.conv(net.conv2, dt, _graph(dt))
         self.stem = [csp.stepped(lambda x: _relu(c2(_relu(c1(x.transpose(0, 2, 3, 1).astype(dt))))))]
         self.stem += [csp.stepped(_block(b, dt)) for b in net.layer1]  # a step each: the widest maps (256 at 1 / 4)
         self.stages: list[tuple[list[Layer], list[Callable[..., Any]]]] = []
@@ -129,7 +137,7 @@ class Network:
             trans = [_chain(t, dt) for t in getattr(net, f"transition{n}")]
             mods = [_module(m, dt) for m in getattr(net, f"stage{n + 1}")]
             self.stages.append((trans, mods))
-        head = csp.conv(net.head, dt, GRAPH)
+        head = csp.conv(net.head, dt, _graph(dt))
         self.head = csp.stepped(lambda y: head(y).astype(mx.float32).transpose(0, 3, 1, 2))
 
     def forward(self, x: mx.array) -> mx.array:
@@ -146,7 +154,7 @@ class Network:
 
     def __call__(self, x: mx.array) -> mx.array:
         """`forward` with its steps, evaluated."""
-        csp.options(GRAPH)
+        csp.options(_graph(self.dtype))
         out = csp.steps(self.forward, x)
         mx.eval(out)
         return out

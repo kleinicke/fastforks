@@ -16,7 +16,7 @@ The call takes normalised tiles `[B, 3, 256, 256]` and returns float32 `[B, 3, 2
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -27,8 +27,6 @@ from fastforks.shared.mlx_vit import gelu
 from .params import DEPTH, HEADS, NECK, NOUT, PATCH, TILE, TOKENS
 
 if TYPE_CHECKING:
-    import torch
-
     from fastforks.detection._runner import Context
 
 LAYOUT = "v1"  # version of `prepare`'s parameter layout (part of the conversion cache's file name)
@@ -49,7 +47,7 @@ def _rel(table: np.ndarray, side: int) -> np.ndarray:
     return table[idx]
 
 
-def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:
     """The checkpoint (torch tensors) -> the float32 arrays the forward uses. Empties `state`."""
     out: dict[str, mx.array] = {}
 

@@ -15,24 +15,30 @@ The maths of the transformers networks as `fastforks.shared.maskformer` runs the
   model dtype first); the query transformer (over the 1/4-resolution features) runs in float32, as the PyTorch path
   (its values over the sine table of the map are cached per size).
 
-Weights are converted once, layer by layer (no second float32 copy of the model is kept).
+Weights are converted once, layer by layer (no second float32 copy of the model is kept), through
+`mlx_port.tensor`: `MlxMaskFormer(model, ...)` is built by `mlx_port.recorded` from the conversion cache, so a warm
+load needs neither the checkpoint nor PyTorch (the transformers model is a frozen structure, `mlx_skeleton`).
 """
 
 from __future__ import annotations
 
+from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import torch
 
 from fastforks._core.mlx import attention, mx
 from fastforks.kernels.graph_mlx import ops
-from fastforks.shared import mlx_swin, mlx_vit
+from fastforks.shared import mlx_port, mlx_swin, mlx_vit
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
-__all__ = ["MlxMaskFormer", "cache_mb"]
+__all__ = ["LAYOUT", "SOURCES", "MlxMaskFormer", "cache_mb"]
+
+LAYOUT = "maskformer-v1"  # the conversion cache key of this builder (bump it with any change to its arrays)
+SOURCES = (Path(__file__),)
 
 
 def cache_mb(dtype: str) -> int:
@@ -89,14 +95,37 @@ def _arrays(obj: object) -> list[mx.array]:
     return []
 
 
-def _arr(t: torch.Tensor, dtype: mx.Dtype) -> mx.array:
-    return mx.array(t.detach().float().numpy()).astype(dtype)
+def _np(t: Any) -> np.ndarray:  # noqa: ANN401 - a torch tensor
+    return t.detach().float().numpy()
 
 
-def _lin(weight: torch.Tensor, bias: torch.Tensor | None, dtype: mx.Dtype) -> tuple[mx.array, mx.array | None]:
-    """`[in, out]` weight (contiguous: MLX's GEMM copies a transposed view on every call) and bias."""
-    w = mx.contiguous(_arr(weight, dtype).T)
-    return w, None if bias is None else _arr(bias, dtype)
+def _made(shape: tuple[int, ...], make: Callable[[], np.ndarray], dtype: mx.Dtype) -> mx.array:
+    """The array `make()` (NumPy on the weights) as `mx` in `dtype`; a cache hit knows `shape`, never calls `make`."""
+
+    def convert() -> mx.array:
+        a = mx.array(make()).astype(dtype)
+        mx.eval(a)
+        return a
+
+    return mlx_port.tensor(SimpleNamespace(shape=shape), dtype, convert)
+
+
+def _arr(t: Any, dtype: mx.Dtype) -> mx.array:  # noqa: ANN401 - a torch tensor
+    return _made(tuple(t.shape), lambda: _np(t), dtype)
+
+
+def _lin(weight: Any, bias: Any, dtype: mx.Dtype) -> tuple[mx.array, mx.array | None]:  # noqa: ANN401 - torch tensors
+    """`[in, out]` weight (contiguous: MLX's GEMM copies a transposed view on every call) and bias.
+
+    `weight` / `bias` may be tuples of tensors: the output rows concatenated (q / k / v in one GEMM).
+    """
+    ws = weight if isinstance(weight, tuple) else (weight,)
+    bs = bias if isinstance(bias, tuple) else (bias,)
+    out = sum(int(w.shape[0]) for w in ws)
+    w = _made((int(ws[0].shape[1]), out), lambda: np.ascontiguousarray(np.concatenate([_np(x) for x in ws]).T), dtype)
+    if bias is None:
+        return w, None
+    return w, _made((out,), lambda: np.concatenate([_np(x) for x in bs]), dtype)
 
 
 def _attend(q: mx.array, k: mx.array, v: mx.array, mask: mx.array | None = None) -> mx.array:
@@ -119,14 +148,21 @@ class _Swin(mlx_swin.Block):
         self.window, self.shift = int(m.window_size), int(m.shift_size)
         self.heads, self.head_dim = int(a.num_attention_heads), int(a.head_dim)
         self.scale = float(a.scaling)
-        qkv_w = torch.cat([a.q_proj.weight, a.k_proj.weight, a.v_proj.weight])
-        qkv_b = torch.cat([a.q_proj.bias, a.k_proj.bias, a.v_proj.bias])
+        qkv_w = (a.q_proj.weight, a.k_proj.weight, a.v_proj.weight)
+        qkv_b = (a.q_proj.bias, a.k_proj.bias, a.v_proj.bias)
         self.qkv = _lin(qkv_w, qkv_b, dtype)
         self.o = _lin(a.o_proj.weight, a.o_proj.bias, dtype)
         self.fc1 = _lin(m.mlp.fc1.weight, m.mlp.fc1.bias, dtype)
         self.fc2 = _lin(m.mlp.fc2.weight, m.mlp.fc2.bias, dtype)
-        with torch.no_grad():
-            self.rpb = _arr(a.relative_position_bias(), dtype)  # [1, heads, T, T]
+        t = self.window * self.window
+
+        def bias() -> np.ndarray:  # the model's own module, on a first conversion
+            import torch  # noqa: PLC0415 - a first conversion only
+
+            with torch.no_grad():
+                return _np(a.relative_position_bias())
+
+        self.rpb = _made((1, self.heads, t, t), bias, dtype)  # [1, heads, T, T]
         self.ln1 = (_arr(m.layernorm_before.weight, dtype), _arr(m.layernorm_before.bias, dtype))
         self.ln2 = (_arr(m.layernorm_after.weight, dtype), _arr(m.layernorm_after.bias, dtype))
 
@@ -143,7 +179,7 @@ class _MultiheadAttention:
             ws = (m.q_proj.weight, m.k_proj.weight, m.v_proj.weight)
             bs = (m.q_proj.bias, m.k_proj.bias, m.v_proj.bias)
         self.q, self.k, self.v = (_lin(wi, bi, dtype) for wi, bi in zip(ws, bs, strict=True))
-        self.qk = _lin(torch.cat(ws[:2]), torch.cat(bs[:2]), dtype)
+        self.qk = _lin(tuple(ws[:2]), tuple(bs[:2]), dtype)
         self.out = _lin(m.out_proj.weight, m.out_proj.bias, dtype)
 
     def self_attention(self, x: mx.array, pos: mx.array) -> mx.array:
@@ -239,8 +275,12 @@ class MlxMaskFormer:
         emb = sw.embeddings
         proj = emb.patch_embeddings.projection
         self.patch = int(proj.kernel_size[0])
-        pw = proj.weight.detach().float().numpy().transpose(2, 3, 1, 0).reshape(-1, proj.weight.shape[0])
-        self.embed = (mx.contiguous(mx.array(pw).astype(dt)), _arr(proj.bias, dt))
+        co, ci, kh, kw = (int(n) for n in proj.weight.shape)
+
+        def patch_weight() -> np.ndarray:
+            return np.ascontiguousarray(_np(proj.weight).transpose(2, 3, 1, 0).reshape(-1, co))
+
+        self.embed = (_made((kh * kw * ci, co), patch_weight, dt), _arr(proj.bias, dt))
         self.embed_norm = _norm(emb.norm, dt)
         self.stages: list[tuple[list[_Swin], Any]] = []
         for st in sw.encoder.layers:
@@ -249,12 +289,15 @@ class MlxMaskFormer:
             merge = None if ds is None else (_norm(ds.norm, dt), _lin(ds.reduction.weight, None, dt)[0])
             self.stages.append((blocks, merge))
             mx.eval([b.__dict__ for b in blocks], merge)
-        self.stage_norms = [_norm(bb.hidden_states_norms[f"stage{i + 1}"], dt) for i in range(len(self.stages))]
+        self.stage_norms = [
+            _norm(getattr(bb.hidden_states_norms, f"stage{i + 1}"), dt) for i in range(len(self.stages))
+        ]
 
     def _load_pixel_decoder(self, pd: _Hf) -> None:
         dt = self.dtype
-        self.pos_embed = pd.position_embedding  # a parameter-free module: the sine tables, float32 on the CPU
-        self.level_embed = mx.array(pd.level_embed.detach().float().numpy())
+        pe = pd.position_embedding  # a parameter-free module: its settings are the sine tables'
+        self.sine = (int(pe.num_position_features), float(pe.temperature), bool(pe.normalize), float(pe.scale))
+        self.level_embed = _arr(pd.level_embed, mx.float32)
         self.in_proj = [
             (_lin(p[0].weight[:, :, 0, 0], p[0].bias, dt), _norm(p[1], mx.float32)) for p in pd.input_projections
         ]
@@ -262,8 +305,8 @@ class MlxMaskFormer:
         for layer in pd.encoder.layers:
             a = layer.self_attn
             self.levels, self.points = int(a.n_levels), int(a.n_points)
-            ow = torch.cat([a.sampling_offsets.weight, a.attention_weights.weight])
-            ob = torch.cat([a.sampling_offsets.bias, a.attention_weights.bias])
+            ow = (a.sampling_offsets.weight, a.attention_weights.weight)
+            ob = (a.sampling_offsets.bias, a.attention_weights.bias)
             self.enc.append({
                 "value": _lin(a.value_proj.weight, a.value_proj.bias, dt),
                 "offw": _lin(ow, ob, dt),
@@ -276,7 +319,10 @@ class MlxMaskFormer:
         self.n_offsets = int(pd.encoder.layers[0].self_attn.sampling_offsets.weight.shape[0])
         lat, out = pd.adapter_1, pd.layer_1
         self.lateral = (_lin(lat[0].weight[:, :, 0, 0], None, dt)[0], _norm(lat[1], mx.float32))
-        self.fpn_conv = mx.contiguous(_arr(out[0].weight, dt).transpose(0, 2, 3, 1))  # [out, 3, 3, in]
+        o, i, kh, kw = (int(n) for n in out[0].weight.shape)
+        self.fpn_conv = _made(
+            (o, kh, kw, i), lambda: np.ascontiguousarray(_np(out[0].weight).transpose(0, 2, 3, 1)), dt
+        )  # [out, 3, 3, in]
         self.fpn_norm = _norm(out[1], mx.float32)
         self.mask_proj = _lin(pd.mask_projection.weight[:, :, 0, 0], pd.mask_projection.bias, dt)
 
@@ -293,13 +339,19 @@ class MlxMaskFormer:
             if not task_inputs:
                 msg = "OneFormer needs task_inputs"
                 raise ValueError(msg)
-            task = torch.zeros((1, model.config.task_seq_len), dtype=torch.long)
-            task[0, : len(task_inputs)] = torch.tensor(list(task_inputs))
-            with torch.no_grad():
-                token = dec.decoder_norm(m.task_encoder(task.float()))  # [1, E], float32
-            self.task = mx.array(token.numpy())
+            e = int(dec.decoder_norm.weight.shape[0])
+
+            def task_token() -> np.ndarray:  # the model's own task encoder, on a first conversion
+                import torch  # noqa: PLC0415 - a first conversion only
+
+                task = torch.zeros((1, model.config.task_seq_len), dtype=torch.long)
+                task[0, : len(task_inputs)] = torch.tensor(list(task_inputs))
+                with torch.no_grad():
+                    return _np(dec.decoder_norm(m.task_encoder(task.float())))  # [1, E], float32
+
+            self.task = _made((1, e), task_token, mx.float32)
             self.query_transformer = _QueryTransformer(dec.query_transformer)
-            self.qt_pos = mx.array(tm.queries_embedder.weight.detach().float().numpy()[:-1])
+            self.qt_pos = _arr(tm.queries_embedder.weight[:-1], mx.float32)
             qp = dec.query_input_projection
             self.qt_proj = _lin(qp.weight[:, :, 0, 0], qp.bias, mx.float32)
             self.head_norm = _norm(dec.decoder_norm, dt)
@@ -309,14 +361,26 @@ class MlxMaskFormer:
             self.init = _arr(tm.queries_features.weight, dt)
             self.head_norm = _norm(dec.layernorm, dt)
             head, cls = dec.mask_predictor.mask_embedder, model.class_predictor
-        self.mask_mlp = [_lin(lin.weight, lin.bias, dt) for lin in head.modules() if isinstance(lin, torch.nn.Linear)]
+        blocks = head.layers if hasattr(head, "layers") else head  # each block: its Linear, then its activation
+        self.mask_mlp = [_lin(getattr(blk, "0").weight, getattr(blk, "0").bias, dt) for blk in blocks]
         self.cls = _lin(cls.weight, cls.bias, dt)
 
     def _sine(self, h: int, w: int) -> np.ndarray:
         """The sine position table `[h * w, E]` (float32) of an `h x w` map (normalised, as every table here)."""
-        with torch.no_grad():
-            t = self.pos_embed(torch.Size((1, 1, h, w)), "cpu", torch.float32)
-        return t[0].permute(1, 2, 0).reshape(h * w, -1).numpy()
+        n, temperature, normalize, scale = self.sine
+        eps = np.float32(1e-6)
+        y = np.broadcast_to(np.arange(1, h + 1, dtype=np.float32)[:, None], (h, w))
+        x = np.broadcast_to(np.arange(1, w + 1, dtype=np.float32)[None, :], (h, w))
+        if normalize:
+            y = (y - np.float32(0.5)) / (y[-1:, :] + eps) * np.float32(scale)
+            x = (x - np.float32(0.5)) / (x[:, -1:] + eps) * np.float32(scale)
+        dim = np.arange(n, dtype=np.float32)
+        dim = np.float32(temperature) ** (np.float32(2) * np.floor(dim / np.float32(2)) / np.float32(n))
+        out = []
+        for c in (y, x):  # sin on the even channels, cos on the odd ones, interleaved
+            v = c[:, :, None] / dim
+            out.append(np.stack([np.sin(v[:, :, 0::2]), np.cos(v[:, :, 1::2])], axis=3).reshape(h, w, n))
+        return np.concatenate(out, axis=2).reshape(h * w, -1).astype(np.float32)
 
     def _table(self, shapes: tuple[tuple[int, int], ...]) -> dict[str, Any]:
         """Per input size: position tables, reference points, offset normalisers (pixel decoder levels `shapes`)."""
@@ -448,3 +512,27 @@ class MlxMaskFormer:
             mx.eval(t)
             self._memory = {(h, w): t}  # the last input size only
         return self._memory[(h, w)]
+
+
+def load(ctx: Any, task_inputs: Sequence[int] | None = None) -> MlxMaskFormer:  # noqa: ANN401 - a segmentation `Context`
+    """The network of `ctx`'s variant from the conversion cache (a first load converts the checkpoint's weights)."""
+
+    def real() -> Any:  # noqa: ANN401 - a transformers model
+        from fastforks.shared.seginfer import pretrained  # noqa: PLC0415 - imports torch: a first conversion only
+
+        return pretrained(ctx)
+
+    def skeleton() -> Any:  # noqa: ANN401 - a transformers model
+        from fastforks.shared.seginfer import transformers  # noqa: PLC0415 - imports torch: no stored structure only
+
+        cls = getattr(transformers(), ctx.params.arch)
+        return cls(cls.config_class.from_json_file(str(ctx.weights()[0])))
+
+    return mlx_port.recorded(
+        ctx,
+        LAYOUT,
+        lambda net: MlxMaskFormer(net, ctx.dtype, task_inputs),
+        real=real,
+        skeleton=skeleton,
+        sources=SOURCES,
+    )

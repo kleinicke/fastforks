@@ -37,7 +37,7 @@ from fastforks._core.export_resize import matmul_antialias
 from fastforks._core.tasks import spec
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Generator, Sequence
 
     from fastforks._core.cards import ModelCard
     from fastforks._core.model import Model
@@ -287,8 +287,8 @@ def _check_clipseg_bounds(model: Model, size_range: SizeBounds | None) -> None:
         raise InputError(msg)
 
 
-@contextlib.contextmanager  # ty: ignore[deprecated]
-def _plain_rms_norm() -> Iterator[None]:
+@contextlib.contextmanager
+def _plain_rms_norm() -> Generator[None]:
     """`F.rms_norm` as plain ops: CUDA traces `aten._fused_rms_norm`, which ONNX has no rule for."""
     orig = torch.nn.functional.rms_norm
 
@@ -302,7 +302,7 @@ def _plain_rms_norm() -> Iterator[None]:
         y = y.to(x.dtype)
         return y if weight is None else y * weight
 
-    torch.nn.functional.rms_norm = rms_norm  # ty: ignore[invalid-assignment]
+    torch.nn.functional.rms_norm = rms_norm  # ty: ignore[invalid-assignment] - the patch renames the parameters
     try:
         yield
     finally:

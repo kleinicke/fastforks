@@ -502,8 +502,8 @@ class MatchingModel(core.Model):
         An image is `None` (`match_pairs`, a runner whose `match` does not read the images) if its part is kept.
         """
         io = self.variant.io
-        sc = scale_host if self._device is arrays.HOST else scale  # an array runner takes NumPy
-        image1, image2 = (None if x is None else sc(x, io) for x in (image1, image2))  # ty: ignore[invalid-argument-type, invalid-assignment]
+        sc: Any = scale_host if self._device is arrays.HOST else scale  # an array runner takes NumPy
+        image1, image2 = (None if x is None else sc(x, io) for x in (image1, image2))
         if cache is None:
             return self._runner(image1, image2)  # ty: ignore[invalid-argument-type] - images without a cache
         d1 = cache.get(pair[0], lambda: self._runner.describe(image1))  # ty: ignore[invalid-argument-type] - not kept
@@ -542,7 +542,7 @@ class MatchingModel(core.Model):
         shapes = {"keypoints1": (n, 2), "keypoints2": (m, 2), "pairs": (k, 2), "scores": (k,)}
         maps = self._check_outputs(out, shapes)
         if self._device is arrays.HOST:  # NumPy: no torch, no host sync
-            pairs = maps["pairs"].astype(np.int64)  # ty: ignore[unresolved-attribute]
+            pairs = maps["pairs"].astype(np.int64)
             outside = bool(k) and bool(pairs.min() < 0 or pairs[:, 0].max() >= n or pairs[:, 1].max() >= m)
         else:
             pairs = maps["pairs"].long()

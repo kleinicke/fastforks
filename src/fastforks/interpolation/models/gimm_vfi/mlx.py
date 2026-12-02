@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastforks.interpolation._runner import Runner
 
@@ -32,7 +32,7 @@ class MlxPortable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Convert or read the cached weights and build the MLX network."""
         super().__init__(ctx)
-        self.bridge = None
+        self.bridge: Any = None  # the torch graph runner of the `ds_factor` option
         if ctx.params.ds_factor != 1:
             import torch  # noqa: PLC0415 - only for this option
 
@@ -62,7 +62,7 @@ class MlxPortable(Runner):
         if self.bridge is not None:
             import torch  # noqa: PLC0415 - the `ds_factor` option
 
-            out = self.bridge(torch.from_numpy(image1), torch.from_numpy(image2), timestep)["frame"]  # ty: ignore[call-non-callable]
+            out = self.bridge(torch.from_numpy(image1), torch.from_numpy(image2), timestep)["frame"]
             return {"frame": out.float().numpy()}
         return {"frame": self.net(image1, image2, timestep)}
 

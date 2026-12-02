@@ -573,33 +573,7 @@ from fastforks.depth.models.depth_anything_v2.fused import (  # noqa: E402 - sha
 from fastforks.kernels.dpt_fused import ACT_GELU, ACT_NONE, ACT_RELU, DptFused  # noqa: E402
 from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
 
-
-class MlxPortable(Runner):
-    """Apple MLX (`device="mlx"`): the ViTs, the decoder and the heads in MLX array operations (`mlx_net`).
-
-    float32, or float16 with the head's last convolution and the field-of-view head in float32.
-    """
-
-    intrinsics = "optional"  # given intrinsics replace the FOV estimate (fx)
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert or read the cached weights and build the MLX network."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import converted  # noqa: PLC0415 - needs the mlx extra
-
-        from . import mlx_net  # noqa: PLC0415
-
-        p = converted(ctx, mlx_net.LAYOUT, lambda: mlx_net.prepare(_net(ctx)), dtype=ctx.dtype, fp32=mlx_net.FP32)
-        self.net = mlx_net.Net(p, ctx.dtype)
-
-    def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
-        """Depth (and intrinsics when none are given) of one image."""
-        h, w = image.shape[-2:]
-        cid, fov = self.net(_prepare(self.ctx, image, torch.float32), with_fov=intrinsics is None)
-        return _finish(cid, fov, intrinsics, h, w)
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": MlxPortable, "kernels_mlx": MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}  # the MLX runner is `mlx.py` (NumPy, torch-free)
 
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 _GRAPH = mlx_wrap.port(

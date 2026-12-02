@@ -215,11 +215,11 @@ class PoseModel(core.Model):
     def _empty(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         k = len(self.keypoint_names)
         if self._arrays:
-            return {
+            return {  # ty: ignore[invalid-return-type] - an array runner: NumPy where the base is torch-typed
                 "keypoints": np.zeros((0, k, 2), np.float32),
                 "keypoint_scores": np.zeros((0, k), np.float32),
                 "scores": np.zeros(0, np.float32),
-            }  # ty: ignore[invalid-return-type]
+            }
         return {"keypoints": x.new_zeros(0, k, 2), "keypoint_scores": x.new_zeros(0, k), "scores": x.new_zeros(0)}
 
     def _raw(
@@ -337,7 +337,8 @@ def bench_inputs(model: PoseModel, size: BenchSize) -> BenchInputs:
     n = max(1, w // 128)
     x0 = torch.arange(n, dtype=torch.float32) * (w / n)
     boxes = torch.stack((x0, torch.full_like(x0, h * 0.1), x0 + w / n * 0.9, torch.full_like(x0, h * 0.95)), -1)
-    return (synthetic_image(h, w, model._device)[0],), {"boxes": boxes.to(model._device)}  # noqa: SLF001
+    device = model._device  # noqa: SLF001
+    return (synthetic_image(h, w, device)[0],), {"boxes": boxes if device is arrays.HOST else boxes.to(device)}
 
 
 list_models, model_card, load = task_api(TASK, PoseModel)

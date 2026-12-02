@@ -24,22 +24,19 @@ convolutions, the activations and the camera decoder run in fp32, as in the torc
 from __future__ import annotations
 
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import torch
 
-from fastforks._core.mlx import mx, to_mx, tuning
+from fastforks._core.mlx import mx, tuning
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.depth_anything_v2.mlx_net import _conv, _fuse, resize
-from fastforks.shared.mlx_vit import block, dinov2_layers, dinov2_params, dinov2_table, patches
-
-from .net.utils.head_utils import create_uv_grid, make_sincos_pos_embed
+from fastforks.shared.mlx_vit import block, dinov2_layers, dinov2_params, dinov2_table, f64, patches
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from .model import _Config
+    from .params import _Config
 
 __all__ = ["LAYOUT", "Branch", "outputs", "prepare"]
 
@@ -76,12 +73,12 @@ def _put(out: dict[str, mx.array], k: str, v: np.ndarray) -> None:
     out[k] = mx.array(np.ascontiguousarray(v, dtype=np.float32))
 
 
-def _encoder(vit: dict[str, torch.Tensor], cfg: _Config) -> dict[str, mx.array]:
+def _encoder(vit: dict[str, np.ndarray], cfg: _Config) -> dict[str, mx.array]:
     """The ViT's checkpoint tensors (emptied) -> `mlx_vit`'s layout, the any-view blocks' q and k in `_rope_order`."""
     out = dinov2_params(vit, PATCH)
     if cfg.alt < 0:
         return out
-    _put(out, "camera", vit.pop("camera_token")[0, 0].double().numpy())
+    _put(out, "camera", f64(vit.pop("camera_token")[0, 0]))
     order = _rope_order()
     heads = HEADS[cfg.vit]
     dim = heads * HEAD_DIM
@@ -92,17 +89,17 @@ def _encoder(vit: dict[str, torch.Tensor], cfg: _Config) -> dict[str, mx.array]:
         _put(out, b + "qkv.weight", np.array(out[b + "qkv.weight"])[:, cols])
         _put(out, b + "qkv.bias", np.array(out[b + "qkv.bias"])[cols])
         for n in ("weight", "bias"):  # q's and k's LayerNorm, stacked
-            qk = [vit.pop(f"{b}attn.{m}_norm.{n}").double().numpy()[order] for m in ("q", "k")]
+            qk = [f64(vit.pop(f"{b}attn.{m}_norm.{n}"))[order] for m in ("q", "k")]
             _put(out, f"{b}qk_norm.{n}", np.stack(qk))
     return out
 
 
-def _decoder(sd: dict[str, torch.Tensor], cfg: _Config) -> dict[str, mx.array]:  # noqa: C901 - a line per layer
+def _decoder(sd: dict[str, np.ndarray], cfg: _Config) -> dict[str, mx.array]:  # noqa: C901 - a line per layer
     """The head's checkpoint tensors (emptied) -> the float32 arrays of `_head`."""
     out: dict[str, mx.array] = {}
 
     def take(k: str) -> np.ndarray:
-        return sd.pop("head." + k).double().numpy()
+        return f64(sd.pop("head." + k))
 
     def conv(dst: str, src: str, *, bias: bool = True) -> None:
         _put(out, f"head.{dst}.weight", take(src + ".weight").transpose(0, 2, 3, 1))
@@ -143,16 +140,16 @@ def _decoder(sd: dict[str, torch.Tensor], cfg: _Config) -> dict[str, mx.array]: 
     return out
 
 
-def _camera(sd: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def _camera(sd: dict[str, np.ndarray]) -> dict[str, mx.array]:
     """The camera decoder's checkpoint tensors (emptied): the two layers of its trunk and the field-of-view layer."""
     out: dict[str, mx.array] = {}
     for dst, src in (("fc0", "backbone.0"), ("fc1", "backbone.2"), ("fov", "fc_fov.0")):
-        _put(out, f"cam.{dst}.weight", sd.pop(f"cam_dec.{src}.weight").double().numpy().T)
-        _put(out, f"cam.{dst}.bias", sd.pop(f"cam_dec.{src}.bias").double().numpy())
+        _put(out, f"cam.{dst}.weight", f64(sd.pop(f"cam_dec.{src}.weight")).T)
+        _put(out, f"cam.{dst}.bias", f64(sd.pop(f"cam_dec.{src}.bias")))
     return out
 
 
-def _branch(sd: dict[str, torch.Tensor], cfg: _Config) -> dict[str, mx.array]:
+def _branch(sd: dict[str, np.ndarray], cfg: _Config) -> dict[str, mx.array]:
     """One branch's checkpoint tensors (`_Branch` names, emptied) -> the float32 arrays `forward` uses."""
     prefix = "backbone.pretrained."
     vit = {k.removeprefix(prefix): sd.pop(k) for k in list(sd) if k.startswith(prefix)}
@@ -164,7 +161,7 @@ def _branch(sd: dict[str, torch.Tensor], cfg: _Config) -> dict[str, mx.array]:
     return out
 
 
-def prepare(state: dict[str, torch.Tensor], cfgs: dict[str, _Config]) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any], cfgs: dict[str, _Config]) -> dict[str, mx.array]:
     """Checkpoint tensors by `_Net` name (emptied) -> the float32 arrays of every branch, as `<branch>.<name>`."""
     out: dict[str, mx.array] = {}
     for name, cfg in cfgs.items():
@@ -269,26 +266,42 @@ def _rope(h0: int, w0: int, dtype: mx.Dtype) -> tuple[mx.array, ...]:
     local block and (1, 1) in a global one, the camera token (0, 0).
     """
     q = HEAD_DIM // 4
-    inv = 1.0 / (100.0 ** (torch.arange(0, 2 * q, 2).float() / (2 * q)))
-    yy, xx = torch.meshgrid(torch.arange(h0), torch.arange(w0), indexing="ij")
-    zero = torch.zeros(1)
-    local = (torch.cat([zero, yy.flatten() + 1.0]), torch.cat([zero, xx.flatten() + 1.0]))
-    everywhere = (torch.cat([zero, torch.ones(h0 * w0)]),) * 2
+    inv = (1.0 / (100.0 ** (np.arange(0, 2 * q, 2, dtype=np.float32) / (2 * q)))).astype(np.float32)
+    yy, xx = np.meshgrid(np.arange(h0), np.arange(w0), indexing="ij")
+    zero = np.zeros(1, np.float32)
+    local = (
+        np.concatenate([zero, yy.ravel() + 1.0]).astype(np.float32),
+        np.concatenate([zero, xx.ravel() + 1.0]).astype(np.float32),
+    )
+    everywhere = (np.concatenate([zero, np.ones(h0 * w0, np.float32)]),) * 2
     out = []
     for py, px in (local, everywhere):
-        ang = torch.cat([py[:, None] * inv, px[:, None] * inv] * 2, -1)  # [N, 64]: v, h, v, h
-        out += [to_mx(ang.cos()).astype(dtype), to_mx(ang.sin()).astype(dtype)]
+        ang = np.concatenate([py[:, None] * inv, px[:, None] * inv] * 2, -1)  # [N, 64]: v, h, v, h
+        out += [mx.array(np.cos(ang)).astype(dtype), mx.array(np.sin(ang)).astype(dtype)]
     return tuple(out)
+
+
+def _sincos(channels: int, pos: np.ndarray) -> np.ndarray:
+    """Upstream `make_sincos_pos_embed` (base 100) of positions `[M]`: `[M, channels]` float32."""
+    omega = (1.0 / 100.0 ** (np.arange(channels // 2, dtype=np.float32) / (channels / 2.0))).astype(np.float32)
+    out = pos.astype(np.float32)[:, None] * omega[None]
+    return np.concatenate([np.sin(out), np.cos(out)], axis=1).astype(np.float32)
 
 
 def _position(channels: int, h: int, w: int, aspect: float) -> mx.array:
     """Upstream `_add_pos_embed`'s table of an `h x w` map as float32 `[1, h, w, channels]`."""
-    uv = create_uv_grid(w, h, aspect_ratio=aspect, dtype=torch.float32)
-    horizontal = make_sincos_pos_embed(channels // 2, uv[0, :, 0]) * _POS_RATIO  # [w, C / 2]
-    vertical = make_sincos_pos_embed(channels // 2, uv[:, 0, 1]) * _POS_RATIO  # [h, C / 2]
+    diag = (aspect**2 + 1.0) ** 0.5  # `create_uv_grid`: spans by the aspect ratio, normalised by the diagonal
+    span_x, span_y = aspect / diag, 1.0 / diag
+    x = np.linspace(-span_x * (w - 1) / w, span_x * (w - 1) / w, w, dtype=np.float32)
+    y = np.linspace(-span_y * (h - 1) / h, span_y * (h - 1) / h, h, dtype=np.float32)
+    horizontal = _sincos(channels // 2, x) * _POS_RATIO  # [w, C / 2]
+    vertical = _sincos(channels // 2, y) * _POS_RATIO  # [h, C / 2]
     half = (1, h, w, channels // 2)
     return mx.concatenate(
-        [mx.broadcast_to(to_mx(horizontal)[None, None], half), mx.broadcast_to(to_mx(vertical)[None, :, None], half)],
+        [
+            mx.broadcast_to(mx.array(horizontal)[None, None], half),
+            mx.broadcast_to(mx.array(vertical)[None, :, None], half),
+        ],
         axis=-1,
     )
 
@@ -300,7 +313,7 @@ class Branch:
         """Cast the float32 parameters of one branch (`p32`, emptied) to the run dtype."""
         self.cfg = cfg
         self.dtype = getattr(mx, dtype)
-        host = {k: torch.from_numpy(np.array(p32.pop(k))) for k in _HOST}
+        host = {k: np.array(p32.pop(k)) for k in _HOST}
         self.pos, self.cls, self.bias = host["pos.grid"], host["pos.cls"], host["patch.bias"]  # fp32, as upstream
         self.p: dict[str, mx.array] = {}
         freed = 0
@@ -327,7 +340,7 @@ class Branch:
         """Of an `h0 x w0` patch grid: the embedding table, then (any-view) the RoPE and position-embedding tables."""
         key = (h0, w0)
         if key not in self.sizes:
-            out = [to_mx(dinov2_table(self.cls, self.pos, self.bias, h0, w0)).astype(self.dtype)]
+            out = [mx.array(dinov2_table(self.cls, self.pos, self.bias, h0, w0)).astype(self.dtype)]
             if self.cfg.dual:
                 out += _rope(h0, w0, self.dtype)
                 aspect = w0 / h0
@@ -349,9 +362,9 @@ class Branch:
         return self.run(x, *self.tables(x.shape[2] // PATCH, x.shape[3] // PATCH))
 
 
-def outputs(branch: Branch, image: torch.Tensor) -> dict[str, torch.Tensor]:
-    """Normalised `[B, 3, h, w]` CPU tensor -> the branch's float32 CPU maps, by `model._finish`'s names."""
-    out = branch(to_mx(image))
+def outputs(branch: Branch, image: np.ndarray) -> dict[str, np.ndarray]:
+    """Normalised `[B, 3, h, w]` float32 array -> the branch's float32 maps, by `model._finish`'s names."""
+    out = branch(mx.array(image))
     mx.eval(*out)
     names = ("depth", "conf", "fov") if branch.cfg.dual else ("depth", "sky")
-    return {n: torch.from_numpy(np.array(a)) for n, a in zip(names, out, strict=True)}
+    return {n: np.array(a) for n, a in zip(names, out, strict=True)}

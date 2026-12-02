@@ -20,13 +20,14 @@ from __future__ import annotations
 
 import math
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core import mlx as mlx_core
 from fastforks._core.lazy import lazy
 from fastforks._core.mlx import mx, to_mx, to_torch
+from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_port import tap
 
@@ -250,7 +251,7 @@ def transformer_params(state: dict[str, torch.Tensor], dtype: mx.Dtype | None = 
     out: dict[str, mx.array] = {}
 
     def take(k: str) -> np.ndarray:
-        return state.pop(k).double().numpy()
+        return f64(state.pop(k))
 
     put = _putter(out, dtype)
 
@@ -273,7 +274,7 @@ def transformer_params(state: dict[str, torch.Tensor], dtype: mx.Dtype | None = 
     return out
 
 
-def dinov2_params(state: dict[str, torch.Tensor], patch: int, dtype: mx.Dtype | None = None) -> dict[str, mx.array]:
+def dinov2_params(state: dict[str, Any], patch: int, dtype: mx.Dtype | None = None) -> dict[str, mx.array]:
     """DINOv2 checkpoint tensors (hub names) -> the float32 arrays of this layout, plus the embedding's.
 
     Exact in real arithmetic (float64, stored float32): LayerScale folded, the patch convolution as
@@ -287,7 +288,7 @@ def dinov2_params(state: dict[str, torch.Tensor], patch: int, dtype: mx.Dtype | 
     out: dict[str, mx.array] = {}
 
     def take(k: str) -> np.ndarray:
-        return state.pop(k).double().numpy()
+        return f64(state.pop(k))
 
     put = _putter(out, dtype)
 

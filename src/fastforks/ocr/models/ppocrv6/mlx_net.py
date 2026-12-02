@@ -25,14 +25,16 @@ from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_conv as mc
 from fastforks.shared.swin_sr import mlx_net as swin
 
-from . import net as tnet
+from .prog import Arr
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from . import prog as tnet
+
 __all__ = ["Program"]
 
-SOURCES = (Path(__file__), Path(mc.__file__), Path(tnet.__file__))
+SOURCES = (Path(__file__), Path(mc.__file__), Path(__file__).with_name("prog.py"))
 
 _NHWC = (0, 2, 3, 1)  # NCHW -> NHWC
 _NCHW = (0, 3, 1, 2)
@@ -92,12 +94,13 @@ class Program:
         """Fold the constants and the batch norms of `prog`'s operators and keep the parameters as MLX arrays."""
         self.dtype = getattr(mx, dtype)
         self.input_id, self.output_id = prog.input_id, prog.output_id
+        ops = getattr(prog, "OPS", None) or _torch_ops()
         known: dict[int, Any] = {pid: getattr(prog, n) for pid, n in prog.bufs.items()}
         known.update(prog.consts)
         steps = []
         for name, ins, attrs, outs in prog.steps:
             if all(i in known for i in ins):
-                known[outs[0]] = tnet._OPS[name](*[known[i] for i in ins], **attrs)  # noqa: SLF001
+                known[outs[0]] = ops[name](*[known[i] for i in ins], **attrs)
             else:
                 steps.append((name, ins, attrs, outs))
         uses: dict[int, int] = {}
@@ -404,9 +407,13 @@ class Program:
 
 
 def _torch(a: np.ndarray) -> Any:
-    import torch  # noqa: PLC0415 - the program's own tensors
+    return Arr(a)  # the batch norm's arrays, read as `detach().double().numpy()`
 
-    return torch.from_numpy(a)
+
+def _torch_ops() -> dict[str, Callable[..., Any]]:
+    from . import net as tnet  # noqa: PLC0415 - imports torch: the torch program's operators
+
+    return tnet._OPS  # noqa: SLF001
 
 
 _ACT: dict[str, Callable[[dict[str, Any]], Callable[[mx.array], mx.array]]] = {

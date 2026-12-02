@@ -19,16 +19,14 @@ import numpy as np
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
 from fastforks.shared import mlx_conv
-from fastforks.shared.mlx_graph import conv1x1, conv1x1_ok
+from fastforks.shared.mlx_convcore import conv1x1, conv1x1_ok
 from fastforks.shared.swin_sr import mlx_net as swin
-
-from . import net as tnet
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
 LAYOUT = "zipdepth-v1"
-SOURCES = (Path(__file__), Path(tnet.__file__))
+SOURCES = (Path(__file__), Path(__file__).with_name("net.py"))
 _CROSS = 0.3  # the weight of the exchange between the two coarsest scales
 
 

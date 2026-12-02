@@ -11,6 +11,8 @@ from .params import Params
 if TYPE_CHECKING:
     from fastforks.flow._runner import Context
 
+    from .net import Config
+
 
 class MlxPortable(MlxFlow):
     """The network in MLX operations (`mlx_net`), one pair per call."""
@@ -29,7 +31,7 @@ class MlxPortable(MlxFlow):
 
             from .net import RAFT  # noqa: PLC0415
 
-            net = RAFT(_cfg(ctx))  # ty: ignore[invalid-argument-type]
+            net = RAFT(_cfg(ctx))
             sd = twin_context(ctx).state_dict()
             check_fits(net.state_dict(), sd, f"{ctx.variant.ref} checkpoint")
             net.load_state_dict(sd)
@@ -38,7 +40,7 @@ class MlxPortable(MlxFlow):
         def skeleton() -> object:
             from .net import RAFT  # noqa: PLC0415 - torch: a miss only
 
-            return RAFT(_cfg(ctx)).eval()  # ty: ignore[invalid-argument-type]
+            return RAFT(_cfg(ctx)).eval()
 
         return mlx_port.recorded(
             ctx,
@@ -50,7 +52,7 @@ class MlxPortable(MlxFlow):
         )
 
 
-def _cfg(ctx: Context) -> object:
+def _cfg(ctx: Context) -> Config:
     from .net import LARGE, SMALL  # noqa: PLC0415 - torch: a miss only
 
     return LARGE if ctx.params.size == "large" else SMALL

@@ -13,6 +13,7 @@ takes), a depthwise one `[kh, kw, C]`.
 from __future__ import annotations
 
 import functools
+import os
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -232,6 +233,10 @@ def conv3d(x: mx.array, c: Conv, *, act: bool = True) -> mx.array:
     w, b, stride, padding = c
     n, d, h, wd, ci = x.shape
     kh = w.shape[2]
+    if _wino3d_ok(x, w, stride, padding):
+        from fastforks.kernels.conv_mlx import ops as conv_ops  # noqa: PLC0415
+
+        return conv_ops.conv3d(x, _wino3d_weights(w, x.dtype), b.astype(x.dtype), act=1 if act else 0)
     cols = n * d * h * wd * kh * w.shape[1] * w.shape[3] * ci * x.dtype.size // (stride**3)
     strips = _strips_for(cols, h)
     if strips < _MIN_STRIPS or 2 * padding != kh - 1:
@@ -242,6 +247,31 @@ def conv3d(x: mx.array, c: Conv, *, act: bool = True) -> mx.array:
     )
     y = y + b
     return relu(y) if act else y
+
+
+_WINO3D_CAP = 640 << 20  # bytes of transformed activations one volume layer may use (the cost volumes are large)
+_WINO3D: dict[int, tuple[mx.array, mx.array]] = {}  # id of a constant weight -> (weight, its Winograd form)
+
+
+def _wino3d_ok(x: mx.array, w: mx.array, stride: int, padding: int) -> bool:
+    """Whether the Winograd 3x3x3 kernel takes this float16 convolution (stride 1, pad 1, dense, even channels)."""
+    if os.environ.get("FF_NO_WINO3D") or x.dtype != mx.float16 or stride != 1 or padding != 1:
+        return False
+    if tuple(w.shape[1:4]) != (3, 3, 3) or w.shape[4] != x.shape[4]:
+        return False
+    from fastforks.kernels.conv_mlx import ops as conv_ops  # noqa: PLC0415
+
+    return conv_ops.supported3d(tuple(x.shape), w.shape[0], x.dtype.size, _WINO3D_CAP)
+
+
+def _wino3d_weights(w: mx.array, dtype: mx.Dtype) -> mx.array:
+    """The stacked-tap Winograd weights of the constant `[O, 3, 3, 3, I]` kernel `w` (made once)."""
+    hit = _WINO3D.get(id(w))
+    if hit is None:
+        from fastforks.kernels.conv_mlx import ops as conv_ops  # noqa: PLC0415
+
+        hit = _WINO3D[id(w)] = (w, conv_ops.weights3d(w, 4, dtype))
+    return hit[1]
 
 
 def _strips_for(cols: int, rows: int) -> int:

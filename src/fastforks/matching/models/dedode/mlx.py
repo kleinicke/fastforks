@@ -66,7 +66,7 @@ class MlxPortable(Runner):
         self._std = mx.array(np.asarray(STD, np.float32)).reshape(1, 1, 1, 3)
         request_cache(self, CACHE_MB)
 
-    def describe(self, image: np.ndarray) -> tuple[np.ndarray, Any]:  # ty: ignore[invalid-method-override]
+    def describe(self, image: np.ndarray) -> tuple[np.ndarray, Any]:  # ty: ignore[invalid-method-override] - an array runner: NumPy where the base is torch-typed
         """Keypoints (normalised coordinates, NumPy) and descriptions (an MLX array) of one `[1, 3, H, W]` image."""
         from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
         from fastforks.shared import mlx_resize  # noqa: PLC0415 - imports mlx
@@ -85,9 +85,9 @@ class MlxPortable(Runner):
         h, w = image.shape[-2:]
         return ((keypoints + 1) / 2 * np.asarray([w, h], np.float32) - 0.5).astype(np.float32)
 
-    def match(
+    def match(  # ty: ignore[invalid-method-override] - an array runner: NumPy where the base is torch-typed
         self, image1: np.ndarray, image2: np.ndarray, described: tuple[tuple[np.ndarray, Any], tuple[np.ndarray, Any]]
-    ) -> dict[str, np.ndarray]:  # ty: ignore[invalid-method-override]
+    ) -> dict[str, np.ndarray]:
         """The pair's matches from both images' `describe` results."""
         (k1, d1), (k2, d2) = described
         pairs, scores = self._dm.dual_softmax_match(d1, d2, INV_TEMP, self.ctx.params.threshold)

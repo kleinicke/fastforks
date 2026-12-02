@@ -14,19 +14,19 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core import mlx as mlx_core
 from fastforks._core.mlx import mx
+from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_vit
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    import torch
 
 __all__ = ["SOURCES", "MlxParseq", "prepare"]
 
@@ -37,11 +37,11 @@ STEPS = 26
 EOS = 0
 
 
-def prepare(state: Mapping[str, torch.Tensor], dim: int) -> dict[str, mx.array]:
+def prepare(state: Mapping[str, Any], dim: int) -> dict[str, mx.array]:
     """The checkpoint -> float32 host arrays of this layout (`[in, out]` matrices, the MHA projections split)."""
 
     def take(k: str) -> np.ndarray:
-        return state[k].detach().double().numpy()
+        return f64(state[k])
 
     out: dict[str, np.ndarray] = {}
     enc = {k[len("encoder.") :]: v for k, v in state.items() if k.startswith("encoder.blocks.")}

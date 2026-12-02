@@ -20,16 +20,13 @@ aligned depth is written into one `[L, H, W]` float32 tensor on the device.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.half import pure_half
-from fastforks._core.preprocess import mean_std
 from fastforks._core.runner import host
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor
@@ -40,18 +37,23 @@ from fastforks.shared.depth_anything_v2 import DINOv2, fold_layer_scale, use_fas
 from .net.dpt_temporal import DPTHeadTemporal
 from .net.motion_module.attention import GEGLU, FeedForward
 from .net.motion_module.motion_module import TemporalAttention
+from .params import (
+    ALIGN,
+    INFER_LEN,
+    INTERP_LEN,
+    KEYFRAMES,
+    OVERLAP,
+    PATCH,
+    STEP,
+    Params,
+    _key,
+    network_size,
+)
 
 if TYPE_CHECKING:
-    from fastforks._core.mlx import mx
     from fastforks.depth._api import Clip
     from fastforks.depth._runner import Context
 
-PATCH = 14  # fixed: the DINOv2 ViT-S/14 patch size of the checkpoints
-INFER_LEN = 32  # fixed: upstream video_depth.py "infer settings, do not change" (the trained window)
-OVERLAP = 10  # fixed: upstream infer settings
-KEYFRAMES = (0, 12, 24, 25, 26, 27, 28, 29, 30, 31)  # fixed: upstream infer settings
-INTERP_LEN = 8  # fixed: upstream infer settings
-STEP = INFER_LEN - OVERLAP
 DECODE_BATCH = 4  # fixed: the upstream head's decoder micro-batch size
 _OUTPUT_BATCH = 2  # fixed: bound the eager full-resolution output convolution workspace
 _ENCODER_BATCH_BYTES = 192 << 20
@@ -61,35 +63,10 @@ _LARGE_ENCODER_BATCH = 4  # fixed: smaller encoder chunk for high-resolution cli
 _DIRECT_OUTPUT_BYTES = 128 << 20
 _TEMPORAL_CUDA_BYTES = 128 << 20
 _TEMPORAL_CHUNK_BYTES = 64 << 20
-ALIGN = OVERLAP - INTERP_LEN  # frames 0 and 1 of a window: keyframes 0 and 12 of the previous one
-MAX_RATIO = 1.78  # fixed: upstream: "process video with ratio smaller than 16:9 due to memory limitation"
 _CONFIGS = {  # fixed: upstream run.py model_configs (per `arch`)
     "vits": {"features": 64, "out_channels": [48, 96, 192, 384]},
 }
 _LAYERS = {"vits": [2, 5, 8, 11]}  # fixed: upstream intermediate_layer_idx (per `arch`)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params` + load options."""
-
-    arch: str  # "vits"
-    short_side: int  # lower bound of both resized sides (upstream input_size)
-    metric: bool  # metric depth (no scale + shift alignment between windows)
-
-
-def network_size(h: int, w: int, short_side: int) -> tuple[int, int]:
-    """Upstream `infer_video_depth` resize for `h x w` frames (16:9 cap, then lower bound, multiples of 14)."""
-    ratio = max(h, w) / min(h, w)
-    if ratio > MAX_RATIO:
-        short_side = round(int(short_side * 1.777 / ratio) / PATCH) * PATCH
-    s = max(short_side / h, short_side / w)
-
-    def multiple(x: float) -> int:
-        y = round(x / PATCH) * PATCH
-        return y if y >= short_side else math.ceil(x / PATCH) * PATCH
-
-    return multiple(s * h), multiple(s * w)
 
 
 class Net(nn.Module):
@@ -201,10 +178,6 @@ def _cpu_net(ctx: Context) -> Net:
     if ctx.dtype == "float16":
         net.head.scratch.output_conv2.__class__ = _DepthOutput
     return net.eval()
-
-
-def _key(ctx: Context) -> str:
-    return "depth" if ctx.params.metric else "inverse_depth"
 
 
 def _scale_shift(p: torch.Tensor, t: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -469,144 +442,9 @@ class Kernels(_Video):
         return _partial_head(self.net.head, feats, h, w, valid)
 
 
-def _numpy_scale_shift(p: np.ndarray, t: np.ndarray) -> tuple[float, float]:
-    """`_scale_shift` on the host: least squares `t ~ s * p + b` (sums in float64); `(1, 0)` if singular."""
-    p, t = p.ravel(), t.ravel()
-    a00, a01, a11 = float((p * p).sum(dtype=np.float64)), float(p.sum(dtype=np.float64)), float(p.size)
-    b0, b1 = float((p * t).sum(dtype=np.float64)), float(t.sum(dtype=np.float64))
-    det = a00 * a11 - a01 * a01
-    if det == 0:
-        return 1.0, 0.0
-    return (a11 * b0 - a01 * b1) / det, (-a01 * b0 + a00 * b1) / det
-
-
-class MlxPortable(Runner):
-    """Apple MLX (`device="mlx"`): the DINOv2 encoder and the temporal DPT head in MLX operations, float32 or fp16.
-
-    NumPy in and out (`arrays`): the window loop of `_Video._video` (keyframe feature cache, alignment and blending)
-    with the frame resize (bicubic + normalisation), the head's resizes and the blending in MLX, the two-frame
-    least-squares fit on the host. The depth is kept on the host as one `[L, H, W]` float32 array.
-    """
-
-    dtypes = ("float32", "float16")
-    arrays = "numpy"
-    batch = 1  # a batch is independent images; `DepthModel.video` passes the whole video
-    video = True
-    clip_frames = True
-    Params = Params
-    cache_mb = 128  # the port's own buffer cache limit (MB); see the sweep in the commit message
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert or read the cached weights and build the MLX network."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import converted, request_cache  # noqa: PLC0415 - needs the mlx extra
-
-        from . import mlx_net  # noqa: PLC0415
-
-        p32 = converted(
-            ctx, mlx_net.LAYOUT, lambda: mlx_net.prepare(ctx.state_dict()), dtype=ctx.dtype, fp32=mlx_net.dav2.fp32
-        )
-        self.engine = mlx_net.Engine(p32, ctx.params.arch, ctx.dtype)
-        norm = mean_std(ctx.io)
-        if norm is None:
-            msg = f"video_depth_anything: the MLX runner normalises with a mean / std, the card has {ctx.io.input!r}"
-            raise ValueError(msg)
-        self.norm = norm
-        request_cache(self, self.cache_mb)
-
-    def _encode_frames(self, image: Clip | np.ndarray, ids: list[int], size: tuple[int, int]) -> list[mx.array]:
-        from fastforks._core.mlx import mx  # noqa: PLC0415 - needs the mlx extra
-        from fastforks.shared import mlx_resize  # noqa: PLC0415 - Metal kernels
-
-        x = mlx_resize.bicubic(mx.array(image[ids]), size, *self.norm)
-        return self.engine.encode(x)
-
-    def _write(self, out: np.ndarray, d: mx.array, reference: list[np.ndarray], start: int, *, more: bool) -> None:
-        """Resize a window's depth `[frames, h, w]` to the frame size, align it to the previous window and write it."""
-        from fastforks._core.mlx import mx  # noqa: PLC0415 - needs the mlx extra
-        from fastforks.shared import mlx_resize  # noqa: PLC0415 - Metal kernels
-
-        frames = d.shape[0]
-        depth = mlx_resize.bilinear_aligned(d[:, None], out.shape[-2:])[:, 0]
-        if not reference:
-            mx.eval(depth)
-            host = np.asarray(depth)
-            out[:frames] = host
-            if more:
-                reference.extend((host[0].copy(), host[KEYFRAMES[1]].copy()))
-            return
-        if self.ctx.params.metric:
-            factor, shift = 1.0, 0.0
-        else:
-            head = np.asarray(depth[:ALIGN])
-            factor, shift = _numpy_scale_shift(head, np.stack(reference))
-        new = mx.maximum(depth[ALIGN:] * factor + shift, 0)  # float32, as torch's `depth * factor + shift`
-        blend = min(INTERP_LEN, frames - ALIGN)
-        if blend > 0:
-            weight = np.arange(blend, dtype=np.float32) / np.float32(INTERP_LEN - 1)
-            old = mx.array(out[start + ALIGN : start + ALIGN + blend])
-            w = mx.array(weight)[:, None, None]
-            mixed = old * (1 - w) + new[:blend] * w
-            new = mx.concatenate([mixed, new[blend:]]) if frames - ALIGN > blend else mixed
-        mx.eval(new)
-        out[start + ALIGN : start + frames] = np.asarray(new)
-        if more:
-            reference[1] = out[start + KEYFRAMES[1]].copy()
-
-    def __call__(  # ty: ignore[invalid-method-override] - an array runner: NumPy in and out
-        self,
-        image: Clip | np.ndarray,
-        _intrinsics: np.ndarray | None,
-    ) -> dict[str, np.ndarray]:
-        """Relative inverse depth (metric depth for metric checkpoints) of one video `[L, 3, H, W]`, aligned."""
-        from fastforks._core.mlx import mx  # noqa: PLC0415 - needs the mlx extra
-
-        n, _, hh, ww = image.shape
-        h, w = network_size(hh, ww, self.ctx.params.short_side)
-        out = np.empty((n, hh, ww), np.float32)
-        cache_ids: list[int] = []
-        cache: list[mx.array] = []
-        ids: list[int] = []
-        ref: list[np.ndarray] = []
-        end = max(1, n - ALIGN)
-        for start in range(0, end, STEP):
-            valid = min(INFER_LEN, n - start)
-            more = start + STEP < end
-            prev, ids = ids, [min(start + i, n - 1) for i in range(INFER_LEN)]  # padded with the last frame
-            if prev:
-                ids[:OVERLAP] = [prev[k] for k in KEYFRAMES]
-            new = [i for i in sorted(set(ids)) if i not in cache_ids]
-            pool_ids, pool = cache_ids + new, cache
-            if new:  # the last window may hold only seen frames (keyframes and padding)
-                fresh = self._encode_frames(image, new, (h, w))
-                pool = [mx.concatenate((c, f)) for c, f in zip(cache, fresh, strict=True)] if cache else fresh
-                del fresh
-            pos = {f: k for k, f in enumerate(pool_ids)}
-            if ids == pool_ids:
-                window = pool
-            else:
-                sel = mx.array([pos[i] for i in ids], dtype=mx.int32)
-                window = [mx.take(t, sel, axis=0) for t in pool]
-            cache_ids = sorted({ids[k] for k in KEYFRAMES}) if more else []
-            if cache_ids:
-                keep = mx.array([pos[i] for i in cache_ids], dtype=mx.int32)
-                cache = [mx.take(t, keep, axis=0) for t in pool]
-                mx.eval(cache)
-            else:
-                cache = []
-            del pool
-            d = self.engine.window(window, h // PATCH, w // PATCH, valid)
-            del window
-            self._write(out, d, ref, start, more=more)
-            del d
-        return {_key(self.ctx): out}
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": MlxPortable,
-    "kernels_mlx": MlxPortable,
 }
 GRAPH_RUNNERS = {  # `FASTFORKS_MLX_GRAPH=1`: the exported-graph translation the hand port replaced
     "portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_encode", "_window")),

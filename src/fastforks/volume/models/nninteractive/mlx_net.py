@@ -23,7 +23,7 @@ The patch is one lazy graph (not compiled); evaluating it layer by layer lowers 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastforks._core.errors import WeightsError
 from fastforks._core.mlx import mx, to_mx
@@ -70,7 +70,7 @@ def _gemm(t: torch.Tensor) -> mx.array:  # [O, I, *k] (a 1x1x1 kernel) -> [I, O]
     return to_mx(t.detach().float().reshape(t.shape[0], -1).T.contiguous())
 
 
-def prepare(sd: Mapping[str, torch.Tensor], plan: Plan) -> dict[str, mx.array]:
+def prepare(sd: Mapping[str, Any], plan: Plan) -> dict[str, mx.array]:
     """The float32 parameters of a `UNet` (ResEnc) state dict in this module's layout (OIDHW -> ODHWI, GEMM weights)."""
     out: dict[str, mx.array] = {}
     read: set[str] = set()

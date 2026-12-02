@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from pathlib import Path
 
+    import numpy as np
     import torch
 
     from fastforks._core.cards import Dtype, Io, Mode, ModelCard, Variant
@@ -96,6 +97,35 @@ class Context:
         if self.user_weights is not None:
             return list(self.user_weights)
         return registry.weights(self.card, self.variant)
+
+    def state_arrays(
+        self,
+        index: int = 0,
+        *,
+        key: str | tuple[str, ...] | None = None,
+        strip: str = "module.",
+        extra: Mapping[tuple[str, str], object] | None = None,
+    ) -> dict[str, np.ndarray]:
+        """`state_dict` as NumPy arrays (bfloat16 widened to float32), read without importing torch where possible.
+
+        Safetensors and torch zip files (the formats of nearly every weight file) are read by
+        `fastforks._core.np_checkpoint`, memory-mapped; any other file (legacy pickles, TorchScript) and the
+        user's `state_dict` fall back to `state_dict` (imports torch) and are converted. The arguments and errors are
+        `state_dict`'s.
+        """
+        from fastforks._core.np_checkpoint import UnsupportedFormatError, load_arrays  # noqa: PLC0415
+
+        if self.user_state is None:
+            try:
+                return load_arrays(self.weights()[index], key=key, strip=strip, extra=extra)
+            except UnsupportedFormatError:
+                pass  # another format: torch reads it
+            except Exception:
+                if self.user_weights is None:
+                    raise
+                # the user's file: `state_dict` words the error
+        state = self.state_dict(index, key=key, strip=strip, extra=extra)
+        return {k: (v.float() if v.dtype == torch.bfloat16 else v).numpy() for k, v in state.items()}
 
     def state_dict(
         self,

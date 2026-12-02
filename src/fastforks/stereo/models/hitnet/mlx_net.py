@@ -16,9 +16,11 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks.kernels.conv_mlx import ops as conv_ops
 from fastforks.kernels.graph_mlx import ops
 from fastforks.shared import mlx_stereo
-from fastforks.shared.mlx_stereo import Weights, conv2d
+from fastforks.shared.mlx_stereo import Weights
+from fastforks.shared.mlx_stereo import conv2d as _conv2d
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -36,9 +38,70 @@ FIRST_REF_LEVEL = 2  # from this level on the init also sees the left features t
 REFINE_BLOCKS = 2  # residual blocks of a refinement stage per evaluated graph
 
 
+_LOOKAHEAD = 1  # stages queued before waiting on the oldest
+
+
 def lrelu(x: mx.array) -> mx.array:
     """LeakyReLU(0.2)."""
     return mx.maximum(x, SLOPE * x)
+
+
+DIRECT_MIN_HW = 128 * 128  # smaller maps: launch-bound either way
+
+
+def _direct(x: mx.array, c: tuple[mx.array, mx.array, int, int, int]) -> bool:
+    """Whether the hand-written few-channel convolution takes `c` (MLX's own is 2-3x slower at 16-32 channels)."""
+    w, _, stride, padding, dilation = c
+    kh = w.shape[1]
+    return (
+        dilation == 1
+        and kh == w.shape[2]
+        and 2 * padding == kh - 1
+        and x.shape[1] * x.shape[2] >= DIRECT_MIN_HW
+        and conv_ops.direct_supported(w.shape[3], w.shape[0], (kh, kh), (stride, stride))
+    )
+
+
+_WINO_U: dict[int, mx.array] = {}  # id of a kernel -> its Winograd-domain weights
+
+
+def _wino(x: mx.array, c: tuple[mx.array, mx.array, int, int, int]) -> mx.array | None:
+    """The Winograd-domain weights of `c` where the fused Winograd convolution takes it, else None."""
+    w, _, stride, padding, dilation = c
+    if (
+        stride != 1
+        or w.shape[1:3] != (3, 3)
+        or padding != dilation
+        or x.shape[1] * x.shape[2] < DIRECT_MIN_HW
+        or not conv_ops.wino_supported(w.shape[3], w.shape[0], (3, 3), (1, 1), x.dtype)
+    ):
+        return None
+    if id(w) not in _WINO_U:
+        _WINO_U[id(w)] = conv_ops.weights_padded(w, x.dtype)
+    return _WINO_U[id(w)]
+
+
+def conv2d(x: mx.array, c: tuple[mx.array, mx.array, int, int, int]) -> mx.array:
+    """A 2-D convolution of `Weights.dilated` (NHWC), bias included."""
+    if (u := _wino(x, c)) is not None:
+        return conv_ops.wino(x, u, c[1], c[4], cout=c[0].shape[0])
+    if _direct(x, c):
+        w, b, stride, padding, _ = c
+        return conv_ops.direct(x, w, b, (stride, stride), (padding, padding))
+    return _conv2d(x, c)
+
+
+def conv_lrelu(x: mx.array, c: tuple[mx.array, mx.array, int, int, int], residual: mx.array | None = None) -> mx.array:
+    """`lrelu(conv2d(x, c) + residual)`, both fused into the hand-written convolution where it takes `c`."""
+    if (u := _wino(x, c)) is not None:
+        slope = mx.full((c[0].shape[0],), SLOPE, dtype=x.dtype)
+        return conv_ops.wino(x, u, c[1], c[4], cout=c[0].shape[0], act=2, slope=slope, residual=residual)
+    if _direct(x, c):
+        w, b, stride, padding, _ = c
+        slope = mx.full((w.shape[0],), SLOPE, dtype=x.dtype)
+        return conv_ops.direct(x, w, b, (stride, stride), (padding, padding), act=2, slope=slope, residual=residual)
+    y = _conv2d(x, c)
+    return lrelu(y if residual is None else y + residual)
 
 
 def _pw(x: mx.array, c: tuple[mx.array, mx.array]) -> mx.array:
@@ -49,12 +112,7 @@ def _pw(x: mx.array, c: tuple[mx.array, mx.array]) -> mx.array:
 
 def _upsample_hyp(hyp: mx.array, dmul: float, coef: float) -> mx.array:
     """2x tile upsampling of `[n, h, w, 16]`: `d' = dmul d + coef (+-dx +- dy)` per child, the rest nearest."""
-    n, h, w, _ = hyp.shape
-    d, dx, dy = (hyp[..., i].reshape(n, h, 1, w, 1) for i in range(3))
-    s = mx.array([-1.0, 1.0], dtype=mx.float32)
-    e = dmul * d + coef * (s.reshape(1, 1, 1, 1, 2) * dx + s.reshape(1, 1, 2, 1, 1) * dy)  # [n, h, 2 (by), w, 2 (bx)]
-    rest = mx.repeat(mx.repeat(hyp[..., 1:], 2, axis=1), 2, axis=2)
-    return mx.concatenate([e.reshape(n, 2 * h, 2 * w, 1), rest], axis=-1)
+    return ops.hitnet_upsample(hyp, dmul, coef)
 
 
 class MlxHitnet:
@@ -101,6 +159,7 @@ class MlxHitnet:
             for r in net.refine
         ]
         mx.eval(self._arrays())
+        self._pending: list[mx.array] = []
         self._fns: dict[str, Callable[..., mx.array]] = {}
 
     @staticmethod
@@ -160,9 +219,9 @@ class MlxHitnet:
     @staticmethod
     def _run_resnet(x: mx.array, m: tuple[Any, ...]) -> mx.array:
         first, blocks, last = m
-        x = lrelu(conv2d(x, first))
+        x = conv_lrelu(x, first)
         for c1, c2 in blocks:
-            x = lrelu(conv2d(lrelu(conv2d(x, c1)), c2) + x)
+            x = conv_lrelu(conv_lrelu(x, c1), c2, x)
         return conv2d(x, last)
 
     def _input(self, left: mx.array, right: mx.array) -> mx.array:
@@ -181,10 +240,10 @@ class MlxHitnet:
 
     def _down(self, x: mx.array, i: int) -> mx.array:
         """Skip `i + 1` of the contracting path."""
-        return lrelu(conv2d(lrelu(conv2d(x, self.down[i])), self.down1[i + 1]))
+        return conv_lrelu(conv_lrelu(x, self.down[i]), self.down1[i + 1])
 
     def _bottom(self, x: mx.array) -> mx.array:
-        return lrelu(conv2d(lrelu(conv2d(x, self.up1n)), self.up2n))
+        return conv_lrelu(conv_lrelu(x, self.up1n), self.up2n)
 
     def _up_merge(self, x: mx.array, s: mx.array, i: int) -> mx.array:
         """`lrelu(conv_up_0(cat(lrelu(deconv(x)), s)))`, without the concatenation.
@@ -200,7 +259,7 @@ class MlxHitnet:
         return lrelu(u + mx.addmm(b, s, ws.T))
 
     def _up_convs(self, x: mx.array, i: int) -> mx.array:
-        return lrelu(conv2d(lrelu(conv2d(x, self.up1[i])), self.up2[i]))
+        return conv_lrelu(conv_lrelu(x, self.up1[i]), self.up2[i])
 
     def _embed(self, lv: dict[str, Any], fl: mx.array, fr: mx.array) -> tuple[mx.array, mx.array]:
         """Left tile embedding (stride 4) and right embedding (stride (4, 1): every pixel)."""
@@ -248,11 +307,11 @@ class MlxHitnet:
             d = (hyp[..., 0:1] * st["sad_scale"]).reshape(n, 1, h, wd)
             fl = mx.concatenate([fl[..., :-3], ops.hitnet_refine_sad(d, fl, fr, out=fl.dtype)], axis=-1)
         x = lrelu(_pw(mx.concatenate([fl, hyp.astype(fl.dtype)], axis=-1), st["conv1x1"]))
-        return lrelu(conv2d(x, st["net"][0]))
+        return conv_lrelu(x, st["net"][0])
 
     def _refine_blocks(self, r: int, lo: int, hi: int, x: mx.array) -> mx.array:
         for c1, c2 in self.refine[r]["net"][1][lo:hi]:
-            x = lrelu(conv2d(lrelu(conv2d(x, c1)), c2) + x)
+            x = conv_lrelu(conv_lrelu(x, c1), c2, x)
         return x
 
     def _refine_tail(self, r: int, x: mx.array, hyp: mx.array) -> mx.array:
@@ -279,7 +338,10 @@ class MlxHitnet:
         if compiled is None:
             compiled = self._fns[key] = mx.compile(fn)
         out = compiled(*args)
-        mx.eval(out)
+        mx.async_eval(out)
+        self._pending.append(out)
+        if len(self._pending) > _LOOKAHEAD:
+            mx.eval(self._pending.pop(0))
         return out
 
     def __call__(self, left: mx.array, right: mx.array) -> mx.array:
@@ -317,4 +379,5 @@ class MlxHitnet:
                 part = functools.partial(self._refine_blocks, r, lo, lo + REFINE_BLOCKS)
                 x = self._run(f"rb{r}.{lo}", part, x)
             hyp = self._run(f"rt{r}", functools.partial(self._refine_tail, r), x, hyp)
+        self._pending.clear()
         return hyp[:, :h, :w, 0]

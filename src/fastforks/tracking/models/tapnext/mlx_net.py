@@ -17,7 +17,7 @@ token after it.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -144,7 +144,7 @@ class _Converter:
                 self.norm(f"{name}.{j}", f"{head}.{j}")
 
 
-def prepare(state: Mapping[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: Mapping[str, Any]) -> dict[str, mx.array]:
     """The checkpoint (torch tensors, upstream's names) -> float32 arrays: linear weights `[in, out]`, fused GEMMs."""
     c = _Converter(state)
     c.embeddings()

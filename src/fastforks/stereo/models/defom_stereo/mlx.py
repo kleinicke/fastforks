@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -35,14 +35,14 @@ class MlxPortable(MlxStereo):
 
             return model._skeleton(ctx)  # noqa: SLF001
 
-        def state() -> object:
+        def state() -> dict[str, Any]:
 
             return twin_context(ctx).state_dict()
 
         dino = converted(
             ctx,
             mlx_defom.DINO_LAYOUT,
-            lambda: mlx_defom.prepare_dino(state()),  # ty: ignore[invalid-argument-type]
+            lambda: mlx_defom.prepare_dino(state()),
             dtype=ctx.dtype,
             fp32=mlx_defom.fp32,
         )

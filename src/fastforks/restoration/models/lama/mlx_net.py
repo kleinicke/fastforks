@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from fastforks._core.mlx import mx
 from fastforks.shared import mlx_conv
+from fastforks.shared.mlx_skeleton import class_name
 
 if TYPE_CHECKING:
     from .net.ffc import FFCResNetGenerator
@@ -27,7 +28,7 @@ LOCAL = 128  # channels of the local part of the 512 bottleneck channels
 
 
 def _is(m: Any, name: str) -> bool:  # noqa: ANN401 - torch module
-    return type(m).__name__ == name
+    return class_name(m) == name
 
 
 class _Spectral:

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastforks._core.mlx import mx
+from fastforks.shared import mlx_skeleton
 from fastforks.shared.swin_sr import mlx_cnn as cnn
 from fastforks.shared.swin_sr import mlx_net as swin
 
@@ -44,13 +45,11 @@ class Network:
 
     def __init__(self, net: SRVGGNetCompact, dtype: str, *, kernels: bool) -> None:
         """The arrays of `net` (float32, or the meta skeleton on a cache hit) in `dtype`."""
-        from torch import nn  # noqa: PLC0415 - the module types of a built network
-
         dt = getattr(mx, dtype)
         self.dtype, self.kernels, self.scale = dt, kernels, int(net.upscale)
         mods = list(net.body)
-        if not all(isinstance(a, nn.PReLU) for a in mods[1:-1:2]):
-            msg = f"Compact MLX: PReLU activations, got {sorted({type(a).__name__ for a in mods[1:-1:2]})}"
+        if not all(mlx_skeleton.is_a(a, "PReLU") for a in mods[1:-1:2]):
+            msg = f"Compact MLX: PReLU activations, got {sorted({mlx_skeleton.class_name(a) for a in mods[1:-1:2]})}"
             raise NotImplementedError(msg)
         self.body = [
             (cnn.params(c, dt, wino=kernels), swin.arr(a.weight, dt))

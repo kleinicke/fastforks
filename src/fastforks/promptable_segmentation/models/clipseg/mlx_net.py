@@ -21,7 +21,7 @@ the conversion.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -92,7 +92,7 @@ def _position_table(state: dict[str, torch.Tensor]) -> np.ndarray:
     return torch.cat([pos[:1], grid.permute(0, 2, 3, 1).reshape(GRID * GRID, -1)]).numpy()
 
 
-def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:
     """Checkpoint tensors (transformers' `CLIPSegForImageSegmentation` names) -> the float32 arrays the net uses."""
     out: dict[str, mx.array] = {}
     v = "clip.vision_model."

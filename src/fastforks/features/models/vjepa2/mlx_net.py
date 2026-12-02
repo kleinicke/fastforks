@@ -17,17 +17,15 @@ The call takes a clip `[B, T, 3, h, w]` (or an image `[B, 3, h, w]`, repeated to
 from __future__ import annotations
 
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import converted, mx, to_mx
+from fastforks._core.mlx import converted, mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_vit import blocks, depth_of
 
 if TYPE_CHECKING:
-    import torch
-
     from fastforks.features._runner import Context
 
 LAYOUT = "v1"  # version of `prepare`'s parameter layout (part of the conversion cache's file name)
@@ -40,7 +38,7 @@ def _pairs(dim: int) -> np.ndarray:
     return np.concatenate([np.arange(0, dim, 2), np.arange(1, dim, 2)])
 
 
-def prepare(state: dict[str, torch.Tensor], heads: int) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any], heads: int) -> dict[str, mx.array]:
     """The fused `model._fuse` state (torch tensors) -> the float32 arrays the forward uses. Empties `state`."""
     out: dict[str, mx.array] = {}
 
@@ -106,12 +104,12 @@ class Engine:
 
     def __init__(self, ctx: Context) -> None:
         """Convert (or read the cached) weights for `ctx`."""
-        from . import model  # noqa: PLC0415 - the key fusion of the torch runner
-
         prm = ctx.params
         self.heads, self.dim = prm.heads, prm.hidden // prm.heads
 
         def build() -> dict[str, mx.array]:
+            from . import model  # noqa: PLC0415 - imports torch: a first conversion only
+
             return prepare(model._fuse(ctx.state_dict(), prm.depth), prm.heads)  # noqa: SLF001
 
         self.p = converted(ctx, LAYOUT, build, dtype=ctx.dtype)
@@ -128,15 +126,13 @@ class Engine:
         self.tables.move_to_end(grid)
         return self.tables[grid]
 
-    def __call__(self, x: torch.Tensor, layers: tuple[int, ...]) -> tuple[torch.Tensor, list[torch.Tensor]]:
-        """Normalised `[B, T, 3, h, w]` (or `[B, 3, h, w]`) CPU tensor -> float32 CPU `(last_hidden_state, hs)`."""
-        import torch  # noqa: PLC0415 - the retrieval API of this family is torch-typed
-
+    def __call__(self, x: np.ndarray, layers: tuple[int, ...]) -> tuple[np.ndarray, list[np.ndarray]]:
+        """Normalised `[B, T, 3, h, w]` (or `[B, 3, h, w]`) float32 array -> float32 `(last_hidden_state, hs)`."""
         if x.ndim == 4:  # noqa: PLR2004
-            x = x.unsqueeze(1).expand(-1, TUBELET, -1, -1, -1)
+            x = np.repeat(x[:, None], TUBELET, axis=1)
         t, h, w = x.shape[1], x.shape[3], x.shape[4]
         cos, sin = self.rope((t // TUBELET, h // PATCH, w // PATCH))
-        out = forward(self.p, self.heads, tuple(layers), to_mx(x.contiguous()), cos, sin)
+        out = forward(self.p, self.heads, tuple(layers), mx.array(x), cos, sin)
         mx.eval(*out)
-        last, *hs = (torch.from_numpy(np.array(a)) for a in out)
+        last, *hs = (np.array(a) for a in out)
         return last, hs

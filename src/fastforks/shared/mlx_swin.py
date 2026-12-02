@@ -1,6 +1,6 @@
 """Swin (v1) layers on Apple MLX, hand-written: the tokens `[h * w, C]` of one image, the run dtype.
 
-The window shuffles of a Swin layer as gathers (`shared.maskformer.mlx_net`'s, shared with BiRefNet's port):
+The window shuffles of a Swin layer as gathers (`shared.mlx_maskformer`'s, shared with BiRefNet's port):
 
 - LayerNorm + pad + cyclic shift + window partition is one kernel that gathers each window row through an index
   table (padding reads zeros: Swin v1 and transformers pad after the LayerNorm); window reverse + shift back + crop +

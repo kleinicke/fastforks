@@ -41,7 +41,7 @@ class Mlx(Runner):
 
         written = not graph_switch()  # FASTFORKS_MLX_GRAPH=1: the generic translation (tools/mlx_core_ab.py)
         family = ctx.card.family
-        if family in VIT_FAMILIES - {"wd_tagger"} and written:
+        if family in VIT_FAMILIES and written and not ctx.params.arch.startswith("convnext"):
             from . import mlx_vit_cls  # noqa: PLC0415 - optional MLX dependency
 
             # a conversion cache hit builds no network; a miss the meta one, then the twin (memory-mapped checkpoint)
@@ -85,13 +85,21 @@ class Mlx(Runner):
         if ctx.card.family in mlx_cnn.FAMILIES and written:
             # a recorded family builds from the conversion cache (a miss loads the torch network inside `Network`)
             recorded = ctx.card.family in mlx_cnn._RECORDED  # noqa: SLF001
-            self.net = mlx_cnn.Network(ctx, None if recorded else twin())  # the family's adapted build
+            self.net = mlx_cnn.Network(ctx, None if recorded else twin(), **self._own(ctx, recorded=recorded))
         elif ctx.card.family in VIT_FAMILIES and written:  # the WD tagger's ConvNeXt (else a ViT `cached` refused)
-            self.net = mlx_cnn.Network(ctx, twin(), "convnext")
+            self.net = mlx_cnn.Network(ctx, None, "convnext", **self._own(ctx, recorded=True, layout="cnn-convnext-v1"))
         else:
             from fastforks.shared.mlx_graph import GraphNet  # noqa: PLC0415 - optional MLX dependency
 
             self.net = GraphNet(twin(), ctx.dtype, kernels=ctx.mode == "kernels")
+
+    def _own(self, ctx: Context, *, recorded: bool, layout: str | None = None) -> dict[str, Any]:
+        """A subclass's own `network` (adapted weights) as the recorded build's `real` and `skeleton`."""
+        if not recorded:
+            return {}
+        if type(self).network is Mlx.network:  # the library's own network
+            return {} if layout is None else {"layout": layout}
+        return {"real": lambda: self.network(ctx), "skeleton": self._meta(ctx), "layout": layout}
 
     def network(self, ctx: Context) -> Any:  # noqa: ANN401 - a torch module
         """The upstream network with its weights (CPU, eval); families override this to wrap or adapt it."""

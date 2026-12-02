@@ -13,12 +13,10 @@ logits 99th percentile |diff| was 0.071 against a 0.069 bound).
 
 from __future__ import annotations
 
-import copy
+import contextlib
+import sys
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
-
-import torch
-from torch import nn
 
 from fastforks._core.mlx import attention, mx
 from fastforks.shared.libnet.mlx_cnn import _chain, _linear
@@ -72,27 +70,45 @@ def _rep(m: Any, dtype: mx.Dtype) -> Callable:
     return _chain(*ops)
 
 
-def _identity_plus(conv: nn.Conv2d, dtype: mx.Dtype) -> Callable:
+def _no_grad() -> Any:
+    """`torch.no_grad()` for the maths on real weights (a cache miss); a replayed skeleton has no torch to ask."""
+    torch = sys.modules.get("torch")
+    return torch.no_grad() if torch is not None else contextlib.nullcontext()
+
+
+def _is_real(t: Any) -> bool:
+    """Whether `t` is a torch tensor (a miss) and not a skeleton's `Shape` (a replay): only a miss computes."""
+    return hasattr(t, "clone")
+
+
+def _identity_plus(conv: Any, dtype: mx.Dtype) -> Callable:
     """A re-parameterized RepMixer / RepCPE conv as `x + delta(x)`.
 
     Its kernel is the identity plus a small update, whose centre taps (about 1) keep float16's 1e-3 resolution only for
     the update's own digits once split off (folded, t8's logits mean |diff| 0.029 against a 0.023 bound).
     """
-    with torch.no_grad():
-        delta = copy.deepcopy(conv)  # same geometry and bias, the identity taken out of the kernel
-        weight = delta.weight
-        kh, kw = weight.shape[-2:]
-        rows = torch.arange(weight.shape[0])
-        weight[rows, rows % weight.shape[1], kh // 2, kw // 2] -= 1
+    weight = conv.weight
+    if _is_real(weight):  # the same geometry and bias, the identity taken out of the kernel
+        import torch  # noqa: PLC0415 - real weights only: a miss
+
+        with torch.no_grad():
+            weight = weight.clone()
+            kh, kw = weight.shape[-2:]
+            rows = torch.arange(weight.shape[0])
+            weight[rows, rows % weight.shape[1], kh // 2, kw // 2] -= 1
+    delta: Any = SimpleNamespace(**{k: getattr(conv, k) for k in _CONV_FIELDS}, weight=weight)
     apply = _conv(delta, None, dtype)
     return lambda x: x + apply(x)
 
 
-def _scale(layer: Any) -> torch.Tensor:
+_CONV_FIELDS = ("in_channels", "out_channels", "kernel_size", "stride", "padding", "dilation", "groups", "bias")
+
+
+def _scale(layer: Any) -> Any:
     return layer.gamma.detach().flatten()
 
 
-def _mlp(m: Any, gamma: torch.Tensor, dtype: mx.Dtype) -> Callable:
+def _mlp(m: Any, gamma: Any, dtype: mx.Dtype) -> Callable:
     """`ConvMlp`: depthwise 7x7 + BN, 1x1, GELU, 1x1 (the layer scale folded in)."""
     if not is_a(m.conv.bn.act, "Identity") or not is_a(m.conv.bn.drop, "Identity"):
         msg = "FastViT MLP with an activated norm has no MLX port"
@@ -108,8 +124,8 @@ def _attention(block: Any, dtype: mx.Dtype) -> Callable:
     if attn.qkv.bias is not None:
         msg = "FastViT attention with a qkv bias has no MLX port"
         raise NotImplementedError(msg)
-    with torch.no_grad():  # qkv(x * s + t) = x @ (s * W^T) + t @ W^T
-        s = bn.weight / torch.sqrt(bn.running_var + bn.eps)
+    with _no_grad():  # qkv(x * s + t) = x @ (s * W^T) + t @ W^T
+        s = bn.weight / (bn.running_var + bn.eps).sqrt()
         t = bn.bias - bn.running_mean * s
         w = attn.qkv.weight
         qkv = _linear(SimpleNamespace(weight=w * s[None], bias=w @ t), dtype)

@@ -17,7 +17,6 @@ runs in bfloat16 in every dtype, as upstream's `pos_embed_rope_dtype="bf16"` doe
 from __future__ import annotations
 
 import dataclasses
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -25,38 +24,12 @@ import torch.nn.functional as F
 
 from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Forward, Runner, scale
-from fastforks.depth.models.sapiens2_normal.net import (
-    EXTRA_TOKENS,
-    IN_EPS,
-    PATCH,
-    RMS_EPS,
-    Arch,
-    Sapiens2,
-    rope_tables,
-)
+from fastforks.depth.models.sapiens2_normal.net import EXTRA_TOKENS, IN_EPS, RMS_EPS, Sapiens2, rope_tables
+from fastforks.depth.models.sapiens2_normal.params import _CAMERA, LEVELS, NORM_EPS, PATCH, Params, fit
 from fastforks.kernels.sapiens2_ops import FastBlocks
 
 if TYPE_CHECKING:
-    from fastforks._core.mlx import mx
     from fastforks.depth._runner import Context
-
-_MLX_CACHE_MB = 1024  # fixed: MLX buffer cache; the decoder's large maps are reused, not allocated zeroed per call
-LEVELS = 255.0  # fixed: upstream resizes the uint8 image (levels 0..255)
-NORM_EPS = 1e-8  # fixed: vis_normal.py clamps the norm before the division
-_CAMERA = (1.0, -1.0, -1.0)  # fixed: Sapiens2's (x right, y up, z to the viewer) -> camera (x right, y down, z forward)
-
-
-@dataclass(frozen=True)
-class Params(Arch):
-    """Card `[params]` (the network shape and its 1024 x 768 input grid)."""
-
-
-def fit(h: int, w: int, gh: int, gw: int) -> tuple[int, int, int, int]:
-    """Upstream `NormalResizePadImage`: resized size and (top, left) padding of an `h` x `w` image in the grid."""
-    th, tw = gh * PATCH, gw * PATCH
-    s = min(tw / w, th / h)
-    nh, nw = int(h * s), int(w * s)
-    return nh, nw, (th - nh) // 2, (tw - nw) // 2
 
 
 def _prepare(image: torch.Tensor, ctx: Context) -> tuple[torch.Tensor, tuple[int, int, int, int]]:
@@ -160,48 +133,6 @@ class Portable(Runner):
         return Forward(self.net, lambda _net, image: self._run(image))
 
 
-class Mlx(Runner):
-    """Apple MLX: the network written in MLX operations (`mlx_net`); the pre- and post-processing stay on torch."""
-
-    batch = None
-    dtypes = ("float32", "float16")
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import request_cache  # noqa: PLC0415 - imports mlx
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        def skeleton() -> Sapiens2:
-            return Sapiens2(ctx.params)
-
-        self.net = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda net: mlx_net.Network(net, ctx.dtype, ctx.params.grid),
-            real=lambda: _load(ctx),
-            skeleton=skeleton,
-            sources=mlx_net.SOURCES,
-        )
-        request_cache(self, _MLX_CACHE_MB)
-
-    def _normals(self, x: torch.Tensor) -> mx.array:
-        from fastforks._core.mlx import mx, to_mx  # noqa: PLC0415 - imports mlx
-
-        return self.net(to_mx(x)).astype(mx.float32)
-
-    def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
-        """Unit surface normals `[B, H, W, 3]` of a batch (camera frame)."""
-        from fastforks._core.mlx import to_torch  # noqa: PLC0415 - imports mlx
-
-        x, box = _prepare(image, self.ctx)
-        n = to_torch(self._normals(x)).permute(0, 3, 1, 2)
-        return {"normals": finish(n, box, tuple(image.shape[-2:]))}
-
-
 class Kernels(Portable):
     """fp16 on CUDA: the fused attention input, SwiGLU and decoder normalisation of `kernels.sapiens2_ops`."""
 
@@ -217,7 +148,7 @@ class Kernels(Portable):
         return self.fast.norm_act(x, IN_EPS)
 
 
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": Mlx}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 
 
 class _GraphMlx(Portable):

@@ -8,15 +8,12 @@ OpenCV's `INTER_CUBIC` on the float image; PyTorch's bicubic uses the same kerne
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.half import pure_half
-from fastforks._core.preprocess import mean_std
 from fastforks.depth._runner import Forward, Runner, scale
 from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
@@ -24,32 +21,12 @@ from fastforks.shared.midas_beit import HEAD_SCALE, DPTDepthModel, dpt_beit_larg
 from fastforks.shared.midas_beit import load as load_state
 from fastforks.shared.midas_beit.fast import decoder, encode, fp16_accumulate, to_kernels
 
+from .params import Params, network_size
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from fastforks.depth._runner import Context
-
-MULTIPLE = 32  # fixed: the BEiT-L/512 input multiple, hard-coded upstream
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params` + load options."""
-
-    input_size: int  # target side of the "minimal" resize
-
-
-def network_size(h: int, w: int, input_size: int) -> tuple[int, int]:
-    """Upstream `Resize(keep_aspect_ratio=True, ensure_multiple_of=32, resize_method="minimal")` for `h x w`.
-
-    A side that upstream rounds to 0 (aspect ratio above ~32) is `MULTIPLE` (stretched).
-    """
-    sh, sw = input_size / h, input_size / w
-    s = sw if abs(1 - sw) < abs(1 - sh) else sh
-    return (
-        max(MULTIPLE, int(np.round(s * h / MULTIPLE)) * MULTIPLE),
-        max(MULTIPLE, int(np.round(s * w / MULTIPLE)) * MULTIPLE),
-    )
 
 
 def _net(ctx: Context) -> DPTDepthModel:
@@ -126,58 +103,9 @@ class Kernels(Runner):
         return {"inverse_depth": _restore(d[:, 0], image.shape[-2:])}
 
 
-class MlxPortable(Runner):
-    """Apple MLX (`device="mlx"`): the BEiT trunk and the DPT decoder in MLX operations.
-
-    NumPy in and out (`arrays`), no PyTorch network: both bicubic resizes run as Metal kernels. Float32 or fp16 (fp32
-    output convolution, the head scaled by `HEAD_SCALE`).
-    """
-
-    dtypes = ("float32", "float16")
-    arrays = "numpy"
-    batch = None
-    Params = Params
-    cache_mb = 128
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert or read the cached weights and build the MLX network."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import converted, request_cache  # noqa: PLC0415 - needs the mlx extra
-        from fastforks.shared.midas_beit import mlx_net  # noqa: PLC0415
-
-        p32 = converted(
-            ctx, mlx_net.LAYOUT, lambda: mlx_net.prepare(ctx.state_dict()), dtype=ctx.dtype, fp32=mlx_net.fp32
-        )
-        self.engine = mlx_net.Engine(p32, ctx.dtype)
-        norm = mean_std(ctx.io)
-        if norm is None:
-            msg = f"midas: the MLX runner normalises with a mean / std, the card has {ctx.io.input!r}"
-            raise ValueError(msg)
-        self.norm = tuple(np.asarray(v, np.float32).ravel().tolist() for v in norm)
-        request_cache(self, self.cache_mb)
-
-    def __call__(  # ty: ignore[invalid-method-override] - an array runner: NumPy in and out
-        self,
-        image: np.ndarray,
-        intrinsics: np.ndarray | None,  # noqa: ARG002 - unused
-    ) -> dict[str, np.ndarray]:
-        """Relative inverse depth `[B, H, W]` of a `[B, 3, H, W]` float32 batch."""
-        from fastforks._core.mlx import mx  # noqa: PLC0415 - needs the mlx extra
-        from fastforks.shared import mlx_resize  # noqa: PLC0415 - Metal kernels
-        from fastforks.shared.midas_beit import mlx_net  # noqa: PLC0415
-
-        x = mlx_resize.bicubic(mx.array(image), network_size(*image.shape[-2:], self.ctx.params.input_size), *self.norm)
-        d = mlx_net.scale_back(self.engine(x))
-        d = mlx_resize.bicubic(d[:, None], image.shape[-2:])[:, 0]
-        mx.eval(d)
-        return {"inverse_depth": np.asarray(d)}
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": MlxPortable,
-    "kernels_mlx": MlxPortable,
 }
 GRAPH_RUNNERS = {  # `FASTFORKS_MLX_GRAPH=1`: the exported-graph translation the hand port replaced
     # `gemm1x1=False`: the 1x1 GEMMs gave no time here, and two of six float32 runs of

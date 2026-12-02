@@ -18,11 +18,12 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm, bilinear_nhwc, depthwise
 from fastforks.kernels.roma_mlx.ops import correlation, sample
 from fastforks.shared import mlx_resize, mlx_vit
@@ -82,7 +83,7 @@ class _Converter:
 
     def take(self, k: str) -> np.ndarray:
         self.used.add(k)
-        return self.state[k].double().numpy()
+        return f64(self.state[k])
 
     def put(self, k: str, a: np.ndarray) -> None:
         self.out[k] = mx.array(np.ascontiguousarray(a, dtype=np.float32))
@@ -149,7 +150,7 @@ def _pad_to(a: np.ndarray, axis: int, size: int) -> np.ndarray:
     return np.pad(a, width)
 
 
-def prepare(state: Mapping[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: Mapping[str, Any]) -> dict[str, mx.array]:
     """`roma_outdoor.pth` (torch tensors) -> float32 arrays: BatchNorms folded (float64), linear weights `[in, out]`."""
     c = _Converter(state)
     c.vgg()
@@ -163,7 +164,7 @@ def prepare(state: Mapping[str, torch.Tensor]) -> dict[str, mx.array]:
     return c.out
 
 
-def prepare_dino(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare_dino(state: dict[str, Any]) -> dict[str, mx.array]:
     """`dinov2_vitl14_pretrain.pth` -> `mlx_vit.dinov2_params`' arrays (float32)."""
     return mlx_vit.dinov2_params(state, PATCH)
 

@@ -10,10 +10,8 @@ returns the same iterate as upstream's loop.
 from __future__ import annotations
 
 import threading
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 
@@ -52,6 +50,7 @@ from .net import (
     sparse_inputs,
     system,
 )
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.depth._runner import Context
@@ -88,13 +87,6 @@ def _banded_guidance(net: Backbone, rgb: torch.Tensor, depth: torch.Tensor) -> t
     del fe1, fe2, fd2
     f4 = _cat(fd4, fe4)
     return guide, confidence, net.ctx_dec0(net.ctx_dec1(f4)), net.cfi_dec0(net.cfi_dec1(f4))
-
-
-@dataclass(frozen=True)
-class Params:
-    """Options for the depth completion runner."""
-
-    cuda_graphs: bool
 
 
 def _graph_solve(cg: GraphCG, d: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
@@ -431,61 +423,9 @@ class _Mlx(
         return self._post(solve(d, b), up, guide, dep, conf_spn)
 
 
-class MlxPortable(Runner):
-    """Apple MLX (`device="mlx"`): every stage hand-written in MLX operations (`mlx_net`), the CG solve included.
-
-    NumPy in and out (`arrays`), no PyTorch network: Depth Anything V2, the RGB-D backbone, the update block, the
-    conjugate-gradient solve in the block domain, the convex upsampling and the DySPN steps (Metal kernels). The input
-    padding and the sparse-depth statistics run on the host while the GPU runs the monocular network. Float16 keeps
-    the groups of `mlx_net.GROUP_FP32` in float32.
-    """
-
-    dtypes = ("float32", "float16")
-    arrays = "numpy"
-    batch = None
-    Params = Params
-    prompt_depth = "required"
-    prompt_sparse = True
-    cache_mb = 128  # MLX buffer cache request (MB): 128 / 256 / 512 MB warm within 1 % at 994x1482
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert or read the cached weights and build the MLX network."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import converted, request_cache  # noqa: PLC0415 - needs the mlx extra
-
-        from . import mlx_net  # noqa: PLC0415
-
-        def build() -> dict[str, Any]:
-            return mlx_net.prepare(ctx.state_dict())
-
-        self.engine = mlx_net.Engine(
-            converted(ctx, mlx_net.LAYOUT, build, dtype=ctx.dtype, fp32=mlx_net.fp32), ctx.dtype
-        )
-        request_cache(self, self.cache_mb)
-
-    def __call__(  # ty: ignore[invalid-method-override] - an array runner: NumPy in and out
-        self,
-        image: np.ndarray,
-        _intrinsics: np.ndarray | None,
-        prompt_depth: np.ndarray,
-    ) -> dict[str, np.ndarray]:
-        """Metric depth `[B, H, W]` of a `[B, 3, H, W]` float32 batch and its sparse depth maps `[B, 1, h, w]`."""
-        from fastforks._core.mlx import mx  # noqa: PLC0415 - needs the mlx extra
-
-        from . import mlx_net  # noqa: PLC0415
-
-        h, w = image.shape[-2:]
-        x, dep = mlx_net.host_inputs(image, prompt_depth)
-        depth = self.engine(x, dep)[:, :h, :w]
-        mx.eval(depth)
-        return {"depth": np.asarray(depth)}
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": MlxPortable,
-    "kernels_mlx": MlxPortable,
 }
 GRAPH_RUNNERS = {  # `FASTFORKS_MLX_GRAPH=1`: the exported-graph translation the hand port replaced
     "portable_mlx": _Mlx,

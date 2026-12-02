@@ -184,6 +184,11 @@ def bilinear_aligned(x: mx.array, size: Sequence[int]) -> mx.array:
     return _run(_BILINEAR, x, size, taps, [], [("SMALL", int(size[0]) + int(size[1]) <= _SMALL)])
 
 
+def _fma(a: np.ndarray | np.float32, b: np.ndarray, c: np.ndarray | np.float32) -> np.ndarray:
+    """`a * b + c` rounded once to float32 (the float32 product is exact in float64)."""
+    return np.asarray(np.float64(a) * np.float64(b) + np.float64(c), np.float32)
+
+
 @lru_cache(maxsize=64)
 def antialias_weights(n_in: int, n_out: int, mode: Literal["bilinear", "bicubic"]) -> np.ndarray:
     """`[n_out, n_in]` float32 matrix of torch's antialiased interpolation (`align_corners=False`) along one axis.
@@ -204,23 +209,47 @@ def antialias_weights(n_in: int, n_out: int, mode: Literal["bilinear", "bicubic"
         t = np.abs((np.arange(lo, hi, dtype=np.float32) - center + f(0.5)) * inv)
         if mode == "bilinear":
             k = np.where(t < f(1), f(1) - t, f(0))
-        else:
+            w[i, lo:hi] = k / k.sum(dtype=np.float32)
+        else:  # the polynomials as torch's compiled kernel evaluates them: fused multiply-adds, summed in order
             a = f(-0.5)
-            k = np.where(
-                t < f(1),
-                ((a + f(2)) * t - (a + f(3))) * t * t + f(1),
-                np.where(t < f(2), (((t - f(5)) * t + f(8)) * t - f(4)) * a, f(0)),
-            )
-        w[i, lo:hi] = k / k.sum(dtype=np.float32)
+            k1 = _fma(_fma(a + f(2), t, -(a + f(3))) * t, t, f(1))
+            k2 = _fma(_fma(_fma(a, t, -f(5) * a), t, f(8) * a), t, -f(4) * a)
+            k = np.where(t < f(1), k1, np.where(t < f(2), k2, f(0))).astype(np.float32)
+            total = f(0)
+            for v in k:
+                total = f(total + v)
+            w[i, lo:hi] = k / total
     w.flags.writeable = False
     return w
 
 
+def _taps(w: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(source indices, weights) `[n_out, taps]` of a weight matrix's non-zero window, padded with zero weights."""
+    lo = (w != 0).argmax(1)
+    hi = w.shape[1] - (w[:, ::-1] != 0).argmax(1)
+    k = int((hi - lo).max())
+    idx = np.minimum(lo[:, None] + np.arange(k), w.shape[1] - 1)
+    return idx, np.take_along_axis(w, idx, 1) * (lo[:, None] + np.arange(k) < hi[:, None])
+
+
 def antialias_host(x: np.ndarray, size: Sequence[int], mode: Literal["bilinear", "bicubic"]) -> np.ndarray:
-    """`F.interpolate(x, size, mode=mode, align_corners=False, antialias=True)` of `[..., H, W]` float32 in NumPy."""
+    """`F.interpolate(x, size, mode=mode, align_corners=False, antialias=True)` of `[..., H, W]` float32 in NumPy.
+
+    Bicubic is bit-identical to torch's CPU kernel (columns then rows, fused multiply-adds in window order);
+    bilinear is two matrix products.
+    """
     wh = antialias_weights(x.shape[-2], int(size[0]), mode)
     ww = antialias_weights(x.shape[-1], int(size[1]), mode)
-    return np.asarray(wh @ (x @ ww.T), np.float32)
+    if mode == "bilinear":
+        return np.asarray(wh @ (x @ ww.T), np.float32)
+    for axis, w in ((-1, ww), (-2, wh)):
+        idx, wt = _taps(w)
+        y = np.moveaxis(x, axis, -1)
+        acc = None
+        for j in range(idx.shape[1]):
+            acc = _fma(y[..., idx[:, j]], wt[:, j], 0 if acc is None else acc)  # ty: ignore[invalid-argument-type] - `0` seeds the first tap
+        x = np.moveaxis(acc, -1, axis)  # ty: ignore[invalid-argument-type] - `acc` is set by the first tap
+    return np.ascontiguousarray(x, np.float32)
 
 
 def antialias(

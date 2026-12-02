@@ -106,7 +106,7 @@ class MlxPortable(HostTopDown):
         self, image: np.ndarray, centre: np.ndarray, size: np.ndarray
     ) -> np.ndarray:
         """Crops in 0..255 at the network size."""
-        return topdown.crop(image, centre, size, self.ctx.params.height, self.ctx.params.width)
+        return topdown.crop_mlx(image, centre, size, self.ctx.params.height, self.ctx.params.width)
 
     def people(  # ty: ignore[invalid-method-override]
         self, crops: np.ndarray, centre: np.ndarray, size: np.ndarray

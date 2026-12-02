@@ -52,6 +52,33 @@ def crop(image: np.ndarray, centre: np.ndarray, size: np.ndarray, height: int, w
     return np.floor(out.transpose(1, 0, 2, 3) + 0.5)
 
 
+def crop_mlx(image: np.ndarray, centre: np.ndarray, size: np.ndarray, height: int, width: int) -> np.ndarray:
+    """`crop` on the MLX GPU (the same float32 arithmetic, a gather per bilinear tap): NumPy in and out."""
+    from fastforks._core.mlx import mx  # noqa: PLC0415 - MLX only
+
+    ih, iw = image.shape[-2:]
+    s = size[:, 0] / np.float32(width)
+    x = fixed(centre[:, 0] - s * np.float32(width / 2), s, width)
+    y = fixed(centre[:, 1] - s * np.float32(height / 2), s, height)
+    x0, y0 = np.floor(x), np.floor(y)
+    fx, fy = mx.array(x - x0), mx.array(y - y0)
+    x0, y0 = mx.array(x0), mx.array(y0)
+    pixels = mx.array(image[0].reshape(3, -1))
+    out = mx.zeros((3, centre.shape[0], height, width), dtype=mx.float32)
+    for dy, ty in ((0, 1 - fy), (1, fy)):
+        yy = y0 + dy
+        wy = (ty * ((yy >= 0) & (yy < ih)))[:, :, None]
+        row = mx.clip(yy, 0, ih - 1).astype(mx.int32)[:, :, None] * iw
+        for dx, tx in ((0, 1 - fx), (1, fx)):
+            xx = x0 + dx
+            wx = (tx * ((xx >= 0) & (xx < iw)))[:, None, :]
+            idx = row + mx.clip(xx, 0, iw - 1).astype(mx.int32)[:, None, :]
+            out = out + mx.round(pixels[:, idx] * 255) * (wy * wx)
+    res = mx.floor(out.transpose(1, 0, 2, 3) + 0.5)
+    mx.eval(res)
+    return np.array(res)
+
+
 def dark_step(
     dx: np.ndarray, dy: np.ndarray, dxx: np.ndarray, dyy: np.ndarray, dxy: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -80,14 +107,23 @@ def blur(hm: np.ndarray, sigma: float, radius: int) -> np.ndarray:
     return hm.astype(np.float32)
 
 
-def dark(hm: np.ndarray, sigma: float, radius: int, clip: tuple[float, float]) -> tuple[np.ndarray, np.ndarray]:
-    """(heatmap coordinates `[P, K, 2]` x, y after DARK, scores `[P, K]`) of float32 heatmaps `[P, K, h, w]`."""
+def dark(
+    hm: np.ndarray,
+    sigma: float,
+    radius: int,
+    clip: tuple[float, float],
+    blurred: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """(heatmap coordinates `[P, K, 2]` x, y after DARK, scores `[P, K]`) of float32 heatmaps `[P, K, h, w]`.
+
+    `blurred` is `blur(hm, sigma, radius)` when the caller computed it elsewhere (the MLX runner, on the GPU).
+    """
     w = hm.shape[-1]
     flat = hm.reshape(*hm.shape[:2], -1)
     idx = flat.argmax(-1)
     score = np.take_along_axis(flat, idx[..., None], -1)[..., 0]
     xi, yi = idx % w, idx // w
-    lg = np.log(blur(hm, sigma, radius).clip(*clip))
+    lg = np.log((blur(hm, sigma, radius) if blurred is None else blurred).clip(*clip))
     lg = np.pad(lg, ((0, 0), (0, 0), (1, 1), (1, 1)), mode="edge").reshape(*hm.shape[:2], -1)
     wp = w + 2
     c = (xi + 1) + (yi + 1) * wp

@@ -19,12 +19,13 @@ from __future__ import annotations
 
 import functools
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core import mlx as mlx_core
 from fastforks._core.mlx import mx
+from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.midas_beit import mlx_net as midas
 from fastforks.shared.mlx_vit import gelu
@@ -32,7 +33,6 @@ from fastforks.shared.mlx_vit import gelu
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import torch
 
 LAYOUT = "v2"  # version of `prepare`'s parameter layout (for the conversion cache's file name)
 HEADS = ("nyu", "kitti")  # domain classifier classes
@@ -55,7 +55,7 @@ def _mat(w: np.ndarray) -> np.ndarray:
     return w.reshape(w.shape[0], -1).T
 
 
-def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:
     """Checkpoint tensors (ZoeDepth names) -> the float32 arrays of `Engine`; takes them out of `state`."""
     out = midas.prepare(state, PREFIX)
 
@@ -63,7 +63,7 @@ def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
         out["z." + k] = mx.array(np.ascontiguousarray(v, dtype=np.float32))
 
     def take(k: str) -> np.ndarray:
-        return state.pop(k).double().numpy()
+        return f64(state.pop(k))
 
     def conv(dst: str, src: str) -> None:
         put(dst + ".w", _mat(take(src + ".weight")))

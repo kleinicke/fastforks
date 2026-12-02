@@ -9,7 +9,7 @@ cluster sums and the normalisations in float32 (as the torch fp16 runner).
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -17,8 +17,6 @@ from fastforks._core.mlx import converted, mx
 from fastforks.retrieval._mlx import FP32, Trunk, prepare_trunk, to_host
 
 if TYPE_CHECKING:
-    import torch
-
     from fastforks.retrieval._runner import Context
 
 LAYOUT = "megaloc-v1"
@@ -26,7 +24,7 @@ ITERS = 3  # Sinkhorn iterations (upstream `get_matching_probs(p, dust_bin, 3)`)
 MLPS = {"token": ("token_features", 0, 2), "cluster": ("cluster_features", 0, 3), "score": ("score", 0, 3)}
 
 
-def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:
     """Checkpoint tensors (`backbone.*`, `aggregator.*`) -> the float32 arrays of this layout."""
     out = prepare_trunk(state, "backbone.")
 

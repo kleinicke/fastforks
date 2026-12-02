@@ -112,10 +112,10 @@ class SegmentationModel(core.Model):
             scores = self._check_outputs(out, {"logits": (chunk.shape[0], c, h, w)}, cast=False)["logits"]
             labels = scores.argmax(1)  # on the raw scores: the floor below cannot create ties
             if host:
-                scores = scores.astype(np.float32, copy=False)  # ty: ignore[unresolved-attribute]
+                scores = scores.astype(np.float32, copy=False)
                 if log_space:
                     scores = np.log(np.maximum(scores, np.float32(1e-30)))
-                return {"labels": labels.astype(np.int64, copy=False), "logits": scores}  # ty: ignore[unresolved-attribute]
+                return {"labels": labels.astype(np.int64, copy=False), "logits": scores}
             if log_space:
                 # Allocate one float32 result while preserving the runner's output.
                 if scores.dtype == torch.float32:

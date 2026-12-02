@@ -21,9 +21,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import attention, mx
-from fastforks._core.patch import base_type
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
-from fastforks.shared import mlx_conv
+from fastforks.shared import mlx_conv, mlx_skeleton
 from fastforks.shared.swin_sr import mlx_net as swin
 
 if TYPE_CHECKING:
@@ -164,7 +163,7 @@ def _blocks(seq: Any, dtype: mx.Dtype) -> list[Any]:
         "Upsample": Up,
         "GroupNorm": Norm,
     }
-    return [kinds[base_type(b).__name__](b, dtype) for b in seq]
+    return [kinds[mlx_skeleton.class_name(b)](b, dtype) for b in seq]
 
 
 class Fuse:
@@ -229,6 +228,17 @@ class Layer:
         return x + swin.dense(swin.gelu(swin.dense(self.n2(x), self.f1_w, self.f1_b)), self.f2_w, self.f2_b)
 
 
+_LOOKAHEAD = 2  # blocks queued before waiting on the oldest
+
+
+def _step(x: mx.array, queue: list[mx.array]) -> None:
+    """Queue `x` for evaluation and wait for the block before the previous one (one block of look-ahead)."""
+    mx.async_eval(x)
+    queue.append(x)
+    if len(queue) > _LOOKAHEAD:
+        mx.eval(queue.pop(0))
+
+
 class Network:
     """`CodeFormer.forward(x, w, adain=True)[0]`: `[B, 3, 512, 512]` float32 in `[0, 1]` -> the same."""
 
@@ -240,7 +250,7 @@ class Network:
         self.generator = _blocks(net.generator.blocks, dt)
         self.taps = {net.fuse_encoder_block[s] for s in net.connect_list}
         self.fuse_at = {net.fuse_generator_block[s] for s in net.connect_list}
-        self.fuse = {int(s): Fuse(m, dt) for s, m in net.fuse_convs_dict.items()}
+        self.fuse = {int(s): Fuse(m, dt) for s, m in net.fuse_convs_dict.named_children()}
         self.pos = swin.arr(net.position_emb, dt)
         self.emb_w, self.emb_b = swin.linear(net.feat_emb, dt)
         self.layers = [Layer(m, dt) for m in net.ft_layers]
@@ -310,19 +320,21 @@ class Network:
         """
         x = x.transpose(0, 2, 3, 1).astype(self.dtype) * 2 - 1
         enc = {}
+        pending: list[mx.array] = []
         for i, run in enumerate(self._enc):
             x = run(x)
-            mx.eval(x)
+            _step(x, pending)
             if i in self.taps:
                 enc[x.shape[2]] = x
         lq = x
         x = self._quant(lq)
         mx.eval(x)
+        pending.clear()
         for i, run in enumerate(self._gen):
             x = run(x)
             if i in self.fuse_at and self.w > 0:
                 x = self._fuse[x.shape[2]](enc[x.shape[2]], x)
-            mx.eval(x)
+            _step(x, pending)
         out = ((x.astype(_F32) + 1) * 0.5).transpose(0, 3, 1, 2)
         mx.eval(out)
         return out

@@ -30,10 +30,18 @@ _ENV = "FASTFORKS_OUTPUTS"
 
 
 def outputs_default() -> Outputs:
-    """The container when neither `set_outputs` nor `FASTFORKS_OUTPUTS` chose one: torch tensors.
+    """The container when neither `set_outputs` nor `FASTFORKS_OUTPUTS` chose one.
 
-    (Step 2 of the torch-free plan makes this `"numpy"` when torch is not installed; `docs/plans/torch-free.md`.)
+    Torch tensors, or NumPy arrays when torch is not installed (the package metadata says; nothing is imported).
     """
+    if "torch" in sys.modules:
+        return "torch"
+    from importlib import metadata  # noqa: PLC0415 - only on the first call without torch loaded
+
+    try:
+        metadata.version("torch")
+    except metadata.PackageNotFoundError:
+        return "numpy"
     return "torch"
 
 

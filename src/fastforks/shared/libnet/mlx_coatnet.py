@@ -12,15 +12,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-import torch
-from torch import nn
-
 from fastforks._core.mlx import attention, mx
-from fastforks.shared.libnet.mlx_cnn import _activation, _chain, _conv, _linear, _mx, _norm, _pool2d
+from fastforks.shared.libnet.mlx_cnn import _activation, _chain, _conv, _linear, _mx, _mx_lazy, _norm, _pool2d
 from fastforks.shared.mlx_skeleton import class_name, is_a
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    import torch
+    from torch import nn
 
 
 def _gelu(x: mx.array) -> mx.array:
@@ -45,8 +45,8 @@ def _bn_act(layer: Any, dtype: mx.Dtype) -> Callable:
     gain = _mx(scale, dtype)
     shift = _mx(layer.bias.detach().float() - layer.running_mean.float() * scale, dtype)
     mx.eval(gain, shift)
-    act = _act(getattr(layer, "act", nn.Identity()))
-    return lambda x: act(x * gain + shift)
+    act = _act(layer.act) if hasattr(layer, "act") else None
+    return (lambda x: x * gain + shift) if act is None else (lambda x: act(x * gain + shift))
 
 
 def _conv_bn_act(conv: nn.Conv2d, bn: Any, dtype: mx.Dtype) -> Callable:
@@ -130,8 +130,8 @@ def _attention(attn: Any, dtype: mx.Dtype, gamma: torch.Tensor | None) -> Callab
         raise ValueError(msg)
     heads, d, scale = attn.num_heads, attn.dim_head, attn.scale
     qkv, proj = _linear(attn.qkv, dtype), _linear(attn.proj, dtype, gamma)
-    with torch.no_grad():
-        bias = _mx(attn.rel_pos.get_bias().float()[0], dtype)  # [heads, N, N] at the model's input size
+    n = int(attn.rel_pos.bias_shape[0])
+    bias = _mx_lazy((heads, n, n), lambda: attn.rel_pos.get_bias().detach().float()[0], dtype)  # at the input size
     mx.eval(bias)
 
     def apply(x: mx.array) -> mx.array:

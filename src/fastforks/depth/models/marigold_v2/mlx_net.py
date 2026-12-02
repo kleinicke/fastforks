@@ -17,34 +17,25 @@ single-head attention (head dim 384, which the fused MLX attention does not take
 from __future__ import annotations
 
 import math
-from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from typing import TYPE_CHECKING
 
-import numpy as np
-import torch
-
 from fastforks._core.mlx import mx
+from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_weights import Nf4, Weights
 
-from . import dit
+from .params import HEAD_DIM, HEADS, N_MOD, rope_freqs, rope_tables
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+
+    import numpy as np
 
 F32, BF = mx.float32, mx.bfloat16
 PATCH = 2  # latent pixels per transformer token
 EPS = 1e-6  # layer / RMS norms of the transformer
 _BAND_BYTES = 32 << 20  # bytes of a VAE activation handled at once (`VAE.conv`)
 _ATTN_SCORES = 256 << 20  # bytes of float32 scores per query chunk of the VAE's mid-block attention
-
-
-def to_mx(t: torch.Tensor) -> mx.array:
-    """A CPU tensor as an `mx.array` of its dtype (float32 / int64 -> int32)."""
-    t = t.detach().contiguous()
-    if t.dtype == torch.int64:
-        t = t.to(torch.int32)
-    return mx.array(t.numpy())
 
 
 # --- transformer ------------------------------------------------------------------------------------------------------
@@ -94,7 +85,7 @@ def _rope(x: mx.array, cos: mx.array, sin: mx.array) -> mx.array:
 
 def _mods(v: mx.array) -> list[tuple[mx.array, mx.array, mx.array]]:
     """`Block._mods`: `[6 * dim]` bf16 -> `(shift, 1 + scale, gate)` for attention and MLP (`1 + scale` in bf16)."""
-    d = v.shape[0] // dit.N_MOD
+    d = v.shape[0] // N_MOD
     return [(v[o : o + d], 1 + v[o + d : o + 2 * d], v[o + 2 * d : o + 3 * d]) for o in (0, 3 * d)]
 
 
@@ -112,8 +103,7 @@ class Transformer:
         self.n = 1 + max(int(k.split(".")[1]) for k in w.prefixed("transformer_blocks."))
         self.keys = [w.prefixed(f"transformer_blocks.{i}.") for i in range(self.n)]
         self.blocks = None if stream else [self._strip(i, w.take(self.keys[i])) for i in range(self.n)]
-        pos, neg = dit.rope_tables()
-        self.tables = (pos, neg)
+        self.tables = rope_tables()
 
     @staticmethod
     def _strip(i: int, t: dict[str, mx.array]) -> dict[str, mx.array]:
@@ -127,19 +117,19 @@ class Transformer:
         return self._strip(i, self.w.stream(self.keys[i]))
 
     def _freqs(self, h: int, w: int) -> tuple[mx.array, mx.array]:
-        f = dit.freqs(*self.tables, self.txt.shape[0], h, w)  # complex64 [T, 1, 64]
-        return to_mx(f.real.float()), to_mx(f.imag.float())
+        cos, sin = rope_freqs(self.tables, self.txt.shape[0], h, w)  # float32 [T, 64]
+        return mx.array(cos)[:, None], mx.array(sin)[:, None]
 
     @staticmethod
-    def _qk(yt: mx.array, yi: mx.array, wt: mx.array, wi: mx.array, cos: mx.array, sin: mx.array) -> mx.array:
+    def _qk(yt: mx.array, yi: mx.array, wt: mx.array, wi: mx.array, cos: mx.array, sin: mx.array) -> mx.array:  # noqa: PLR0913, PLR0917
         """`Block._qk`: float32 RMS norm of each stream's projection, `[text; image]`, RoPE -> bf16 `[1, H, T, D]`."""
-        heads = (dit.HEADS, dit.HEAD_DIM)
+        heads = (HEADS, HEAD_DIM)
         xt = mx.fast.rms_norm(yt.reshape(-1, *heads), wt.astype(F32), EPS)
         xi = mx.fast.rms_norm(yi.reshape(-1, *heads), wi.astype(F32), EPS)
         return _rope(mx.concatenate([xt, xi]), cos, sin).transpose(1, 0, 2)[None]
 
     @staticmethod
-    def block(
+    def block(  # noqa: PLR0913
         t: dict[str, mx.array], img: mx.array, txt: mx.array, cos: mx.array, sin: mx.array, *, last: bool
     ) -> tuple[mx.array, mx.array]:
         """`dit.Block.forward` on `img [T_img, dim]`, `txt [T_txt, dim]` (float32)."""
@@ -171,9 +161,9 @@ class Transformer:
             sin,
         )
         v = mx.concatenate([bf("attn.add_v_proj", xt), bf("attn.to_v", xi)])
-        v = v.reshape(-1, dit.HEADS, dit.HEAD_DIM).transpose(1, 0, 2)[None]
-        a = mx.fast.scaled_dot_product_attention(q, k, v, scale=dit.HEAD_DIM**-0.5)
-        a = a[0].transpose(1, 0, 2).reshape(-1, dit.HEADS * dit.HEAD_DIM)
+        v = v.reshape(-1, HEADS, HEAD_DIM).transpose(1, 0, 2)[None]
+        a = mx.fast.scaled_dot_product_attention(q, k, v, scale=HEAD_DIM**-0.5)
+        a = a[0].transpose(1, 0, 2).reshape(-1, HEADS * HEAD_DIM)
         img = _gate_res(*_linear(t, "attn.to_out.0", a[n_txt:]), im[0][2], img)
         mx.eval(img, a)  # the attention's q / k / v and expanded weights go before the MLP's
         hidden = _gelu(*_linear(t, "img_mlp.net.0.proj", _modulate(img, im[1][1], im[1][0])))
@@ -205,7 +195,7 @@ class Transformer:
         return mx.addmm(self.io["proj_out.bias"], x.astype(BF), self.io["proj_out.weight"].T)
 
 
-# --- VAE (one frame, NHWC) ---------------------------------------------------------------------------------------------
+# --- VAE (one frame, NHWC) ---------------------------------------------------------------------------------------
 
 
 @mx.compile
@@ -243,9 +233,10 @@ class VAE:
         mx.eval(self.mean, self.std_inv)
 
     def __contains__(self, name: str) -> bool:
+        """Whether the model has a layer `name`."""
         return name + ".weight" in self.p
 
-    def conv(
+    def conv(  # noqa: PLR0913
         self,
         name: str,
         x: mx.array,
@@ -266,7 +257,7 @@ class VAE:
             out = mx.addmm(b, y.reshape(-1, y.shape[-1]), w.T).reshape(*y.shape[:-1], w.shape[0])
             return out if res is None else out + res
         k = w.shape[1]
-        n, h, wd, c = x.shape
+        _, h, wd, c = x.shape
         if up:
             h, wd = 2 * h, 2 * wd
         if stride == 2:  # noqa: PLR2004 - the downsampling resample: pad right / bottom, no bands (quarter output)
@@ -380,10 +371,10 @@ class Net:
         self.vae = VAE(w)
         self.dit = Transformer(w, stream=stream)
 
-    def __call__(self, x: torch.Tensor, noise: torch.Tensor) -> torch.Tensor:
-        """`[1, 3, H, W]` in `[-1, 1]` (CPU float32), noise `[1, 16, H / 8, W / 8]` -> log depth `[1, 1, H, W]` float32."""
-        xm = to_mx(x.float()).transpose(0, 2, 3, 1).astype(BF)
-        lat = self.vae.encode(xm, to_mx(noise.float()).transpose(0, 2, 3, 1))
+    def __call__(self, x: np.ndarray, noise: np.ndarray) -> mx.array:
+        """`[1, 3, H, W]` in `[-1, 1]` (float32), noise `[1, 16, H / 8, W / 8]` -> log depth `[1, H, W, 1]` float32."""
+        xm = mx.array(x).transpose(0, 2, 3, 1).astype(BF)
+        lat = self.vae.encode(xm, mx.array(noise).transpose(0, 2, 3, 1))
         mx.eval(lat)
         _, h, w, c = lat.shape
         hp, wp = h // PATCH, w // PATCH
@@ -391,6 +382,6 @@ class Net:
         pred = self.dit(packed, hp, wp)
         pred = pred.reshape(hp, wp, c, PATCH, PATCH).transpose(0, 3, 1, 4, 2).reshape(1, h, w, c)
         y = self.vae.decode(lat - pred)
-        d = y.astype(F32).mean(axis=-1).astype(BF).astype(F32)[:, None]  # bf16 mean over the three channels
+        d = y.astype(F32).mean(axis=-1).astype(BF).astype(F32)[..., None]  # bf16 mean over the three channels
         mx.eval(d)
-        return torch.from_numpy(np.array(d))
+        return d

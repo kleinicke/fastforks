@@ -15,8 +15,6 @@ on, off with `stream=False`.
 
 from __future__ import annotations
 
-import math
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 import torch
@@ -29,33 +27,12 @@ from fastforks.kernels import nf4
 
 from .net import load as build_net
 from .net.nf4 import NF4Linear
+from .params import LATENT_CHANNELS, VAE_SCALE, Params, network_size
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from fastforks.depth._runner import Context
-
-MULTIPLE = 16  # fixed: the VAE's 8 x the 2 x 2 latent patching of the transformer
-LATENT_CHANNELS = 16  # fixed: the Qwen-Image VAE latent
-VAE_SCALE = 8  # fixed: the Qwen-Image VAE downsampling
-
-
-@dataclass(frozen=True)
-class Params:
-    """Load options."""
-
-    seed: int  # seed of the VAE posterior sample
-    long_side: int  # longest side of the network input before rounding up to a multiple of 16; 0 = the input size
-    stream: bool  # transformer blocks on the host, uploaded one at a time (small device memory)
-    exact_mask: bool  # upstream's all-true attention mask (bit-equal to the authors' code, slower)
-
-
-def network_size(h: int, w: int, long_side: int) -> tuple[int, int]:
-    """The network input size: the longest side scaled to `long_side` (if > 0), both sides rounded up to 16."""
-    if long_side > 0:
-        f = long_side / max(h, w)
-        h, w = max(1, round(h * f)), max(1, round(w * f))
-    return math.ceil(h / MULTIPLE) * MULTIPLE, math.ceil(w / MULTIPLE) * MULTIPLE
 
 
 def prepare(image: torch.Tensor, long_side: int) -> torch.Tensor:
@@ -166,29 +143,6 @@ class Kernels(Runner):
         return {"depth": infer(self.net, image, self.ctx.params, self.noise)}
 
 
-class MlxPortable(Runner):
-    """Apple MLX (`device="mlx"`): the VAE and the transformer in `mx` operations (`net.mlx_net`), NF4 kept packed.
-
-    `stream` (default) reads the transformer blocks from the weight file one block ahead per call instead of keeping
-    the 8.5 GB resident; the resize and the seeded noise stay PyTorch on the CPU.
-    """
-
-    batch = 1
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """Open the checkpoint in MLX (the VAE and constants resident; the blocks too with `stream=False`)."""
-        super().__init__(ctx)
-        from .net import mlx_net  # noqa: PLC0415 - needs the mlx extra
-
-        self.net = mlx_net.Net(ctx.weights()[0], stream=ctx.params.stream)
-        self.noise = Noise(ctx.params.seed)
-
-    def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
-        """Affine-invariant log depth of one image."""
-        return {"depth": infer(self.net, image.cpu(), self.ctx.params, self.noise)}
-
-
 def _dequant(lin: NF4Linear) -> torch.Tensor:
     q, absmax, bias = (cast("torch.Tensor", t) for t in (lin.q, lin.absmax, lin.bias))  # registered buffers
     # A linear consumes the expansion on the current stream. PyTorch's allocator
@@ -198,4 +152,4 @@ def _dequant(lin: NF4Linear) -> torch.Tensor:
     return out.view(bias.numel(), -1)
 
 
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}

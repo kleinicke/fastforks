@@ -17,11 +17,11 @@ statistics and the softmax accumulate in float32 inside MLX's kernels, the activ
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import convert_cached, mx
+from fastforks._core.mlx import convert_cached, metal_kernel, mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_vit
 
@@ -42,13 +42,36 @@ def _quick_gelu(x: mx.array) -> mx.array:
     return (y * mx.sigmoid(1.702 * y)).astype(x.dtype)
 
 
-def _gelu_tanh(x: mx.array) -> mx.array:
-    y = x.astype(mx.float32)
-    return (0.5 * y * (1.0 + mx.tanh(0.7978845608028654 * (y + 0.044715 * y * y * y)))).astype(x.dtype)
+_GELU_TANH = metal_kernel(
+    name="gelu_tanh",
+    input_names=["x"],
+    output_names=["out"],
+    source="""
+    uint i = thread_position_in_grid.x;
+    float y = float(x[i]);
+    float u = metal::clamp(0.7978845608028654f * (y + 0.044715f * y * y * y), -10.0f, 10.0f);
+    out[i] = T(0.5f * y * (1.0f + metal::fast::tanh(u)));
+    """,
+)
+
+
+def gelu_tanh(x: mx.array) -> mx.array:
+    """The tanh GELU in float32 registers, one pass.
+
+    A hand-written kernel: the compiled elementwise graph takes 0.25 ms on the 256 x 4304 float16 activations of a
+    SigLIP 2 so400m block, this 0.08 ms (27 blocks: 4.6 ms of a 66 ms forward).
+    """
+    return _GELU_TANH(
+        inputs=[x],
+        template=[("T", x.dtype)],
+        grid=(x.size, 1, 1),
+        threadgroup=(256, 1, 1),
+        output_shapes=[x.shape],
+        output_dtypes=[x.dtype],
+    )[0]
 
 
 quick_gelu = mx.compile(_quick_gelu, shapeless=True)
-gelu_tanh = mx.compile(_gelu_tanh, shapeless=True)
 ACT = {"clip": quick_gelu, "siglip": gelu_tanh}
 
 
@@ -81,7 +104,7 @@ def _norm(state: dict[str, torch.Tensor], src: str, dst: str, out: dict[str, mx.
         _put(out, f"{dst}.{leaf}", _np(state, f"{src}.{leaf}"))
 
 
-def prepare(state: dict[str, torch.Tensor], kind: str) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any], kind: str) -> dict[str, mx.array]:
     """The checkpoint's tensors (`vision_model.*`, `text_model.*`, the projections) -> this layout's float32 arrays.
 
     `v.*` is the vision tower, `t.*` the text tower, `scale` / `bias` the checkpoint's logit scale and bias.

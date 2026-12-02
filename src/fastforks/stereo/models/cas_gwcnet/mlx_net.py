@@ -291,7 +291,7 @@ class MlxCasGwcNet:
         try:
             return self._compiled_aggregate(volume, stage)
         finally:
-            mlx_strips.EAGER_STRIPS = True  # ty: ignore[invalid-assignment]
+            mlx_strips.EAGER_STRIPS = True
 
     def _sync(self, *arrays: Any) -> None:  # noqa: ANN401 - arrays or tuples of them
         """Evaluate between the stages when the pair is big, so each stage's transients are freed before the next."""
@@ -306,7 +306,7 @@ class MlxCasGwcNet:
         """
         if left.shape[2] * left.shape[3] <= EAGER_PIXELS:
             return self._compiled(left, right)
-        self._eager = mlx_strips.EAGER_STRIPS = True  # ty: ignore[invalid-assignment]
+        self._eager = mlx_strips.EAGER_STRIPS = True
         try:
             return self._forward(left, right)
         finally:

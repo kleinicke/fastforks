@@ -20,7 +20,7 @@ from __future__ import annotations
 import functools
 import math
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -32,7 +32,6 @@ from fastforks.shared import mlx_vit
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    import torch
 
 LAYOUT = "track_on-v1"
 SOURCES = (Path(__file__),)
@@ -88,14 +87,14 @@ def _taps(n_in: int, n_out: int) -> np.ndarray:
 class _Converter:
     """The checkpoint's tensors in float64 numpy, each read once; `put` stores float32 arrays."""
 
-    def __init__(self, state: Mapping[str, torch.Tensor]) -> None:
+    def __init__(self, state: Mapping[str, np.ndarray]) -> None:
         self.state = state
         self.used: set[str] = set()
         self.out: dict[str, mx.array] = {}
 
     def take(self, k: str) -> np.ndarray:
         self.used.add(k)
-        return self.state[k].double().numpy()
+        return np.asarray(self.state[k], np.float64)
 
     def put(self, k: str, a: np.ndarray) -> None:
         self.out[k] = mx.array(np.ascontiguousarray(a, dtype=np.float32))
@@ -276,7 +275,7 @@ class _Converter:
         self.put("temb", self.take("t_embedding")[0])
 
 
-def prepare(state: Mapping[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: Mapping[str, Any]) -> dict[str, mx.array]:
     """The checkpoint (torch tensors, upstream's names, the raw time table) -> float32 arrays.
 
     OHWI convolutions, `[in, out]` linears, BatchNorms folded, fused GEMMs.

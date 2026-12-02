@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -21,7 +21,7 @@ from fastforks._core.mlx import attention, mx, tuning
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_vit import rotate
 
-from .net import EPS, FREQ, GRID, HEAD, LN_EPS, PATCH, THETA, Config, _half_perm
+from .params import EPS, FREQ, GRID, HEAD, LN_EPS, PATCH, THETA, Config, half_perm
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -47,7 +47,7 @@ def _silu(x: np.ndarray) -> np.ndarray:
     return x / (1 + np.exp(-x))
 
 
-def prepare(sd: dict[str, np.ndarray], cfg: Config, steps: int) -> dict[str, np.ndarray]:
+def prepare(sd: dict[str, Any], cfg: Config, steps: int) -> dict[str, np.ndarray]:
     """Upstream `model_ema1` arrays (float32 NumPy) -> the folded float32 parameters (`net.PointDiT.__init__`)."""
     c, cy = cfg.hidden, 4 * cfg.enc_hidden
     f32 = np.float32
@@ -60,7 +60,7 @@ def prepare(sd: dict[str, np.ndarray], cfg: Config, steps: int) -> dict[str, np.
     temb = _silu(temb) @ sd["t_embedder.mlp.2.weight"].T + sd["t_embedder.mlp.2.bias"]
     cond = _silu(temb).astype(f32)  # [steps, C]
     out: dict[str, np.ndarray] = {}
-    perm = _half_perm(cfg.heads).numpy()
+    perm = half_perm(cfg.heads)
     rows = np.concatenate([perm, perm + c, np.arange(2 * c, 3 * c)])
     head = np.concatenate([np.arange(0, HEAD, 2), np.arange(1, HEAD, 2)])
     for i in range(cfg.depth):

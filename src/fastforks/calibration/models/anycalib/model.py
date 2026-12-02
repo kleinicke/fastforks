@@ -22,8 +22,6 @@ shape.
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass
-from math import sqrt
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
@@ -48,6 +46,7 @@ from .net.gauss_newton import GaussNewtonCalib
 from .net.manifolds import Unit3
 from .net.pinhole import Pinhole
 from .net.ray_decoder import ConvexTangentDecoder, cvx_upsample
+from .params import Params, target_size
 
 if TYPE_CHECKING:
     from fastforks.calibration._runner import Context
@@ -55,35 +54,6 @@ if TYPE_CHECKING:
 _OUT_INDEX = (4, 11, 17, 23)  # upstream DINOV2_CFG["dinov2_vitl14"]["out_index"]: un-normed block outputs
 _MEAN = (0.485, 0.456, 0.406)
 _STD = (0.229, 0.224, 0.225)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card / variant `params`.
-
-    Attributes:
-        resolution: Network input pixels (sides rounded to multiples of `edge`).
-        edge: Patch size.
-        ar_min: Lower clamp of the network input's aspect ratio (H / W).
-        ar_max: Upper clamp.
-        gn_iters: Gauss-Newton steps.
-        cuda_graphs: Option: kernels replays the network and the camera fit from a CUDA graph.
-    """
-
-    resolution: int
-    edge: int
-    ar_min: float
-    ar_max: float
-    gn_iters: int
-    cuda_graphs: bool
-
-
-def target_size(h: int, w: int, p: Params) -> tuple[int, int]:
-    """Upstream `compute_target_size(RESOLUTION, clamp(h / w, *AR_RANGE))`: (height, width)."""
-    ar = max(p.ar_min, min(h / w, p.ar_max))
-    tw = sqrt(p.resolution / ar)
-    th = ar * tw
-    return round(th / p.edge) * p.edge, round(tw / p.edge) * p.edge
 
 
 def preprocess(image: torch.Tensor, size: tuple[int, int]) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -316,40 +286,9 @@ class Kernels(_AnyCalib):
             self.graphs.release()
 
 
-class _MlxPortable(_AnyCalib):
-    """Apple MLX: ViT, decoder and convex head in MLX operations (`mlx_net`); the ray map and the fit on the host."""
-
-    dtypes = ("float32", "float16")
-    cache_mb = 128  # the default: the net is a ViT-L at ~1.3 k tokens with a small decoder
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert or read the cached weights and build the MLX network (no PyTorch network)."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import converted, request_cache  # noqa: PLC0415 - needs the mlx extra
-
-        from . import mlx_net  # noqa: PLC0415
-
-        p32 = converted(
-            ctx, mlx_net.LAYOUT, lambda: mlx_net.prepare(ctx.state_dict()), dtype=ctx.dtype, fp32=mlx_net.fp32
-        )
-        self.engine = mlx_net.Engine(p32, ctx.dtype)
-        request_cache(self, self.cache_mb)
-
-    def _rays(self, x: torch.Tensor) -> torch.Tensor:
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - needs the mlx extra
-
-        tangent = to_torch(self.engine(to_mx(x.float())))  # float32 [B, h, w, 2]
-        return Unit3.expmap_at_z1(tangent).permute(0, 3, 1, 2)
-
-    def module(self) -> torch.nn.Module:
-        """Not exportable: the network runs as MLX operations."""
-        raise NotImplementedError
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
 }
 GRAPH_RUNNERS = {  # `FASTFORKS_MLX_GRAPH=1`: the exported-graph translation the hand port replaced
     "portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_rays",)),

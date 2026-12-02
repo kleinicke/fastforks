@@ -22,7 +22,6 @@ import math
 import re
 import types
 import warnings
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 import torch
@@ -50,27 +49,12 @@ from .net.dat_arch import (
     SpatialGate,
     _Tokens,
 )
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from fastforks.restoration._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params` (the `network_g` section of the test options)."""
-
-    scale: int  # 4
-    embed_dim: int  # 180 (DAT, DAT-2) or 60 (DAT-light)
-    depths: tuple[int, ...]  # blocks per residual group
-    heads: tuple[int, ...]  # attention heads per residual group
-    split: tuple[int, int]  # rectangle window (8, 32)
-    expansion: float  # feed-forward hidden / embed_dim
-    resi: str  # residual group conv: "1conv" or "3conv"
-    upsampler: str  # "pixelshuffle" or "pixelshuffledirect" (DAT-light)
-    img_size: int  # training patch size (the size of the masks upstream registers)
-    key: str  # checkpoint key ("params")
 
 
 @functools.lru_cache(maxsize=32)
@@ -595,39 +579,9 @@ class Kernels(Portable):
             return {"image": self.net(image.to(torch.float16))}
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the network written in MLX operations (`mlx_net`), no padding as portable."""
-
-    module = Runner.module  # the MLX network is not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        Runner.__init__(self, ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda net: mlx_net.network(net, ctx.dtype),
-            real=lambda: _network(ctx),
-            skeleton=lambda: _skeleton(ctx.params),
-            sources=mlx_net.SOURCES,
-        )
-        self.net = None
-
-    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """The upscaled batch."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {"image": to_torch(self.mlx(to_mx(image.float())))}
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}

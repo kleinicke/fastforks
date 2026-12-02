@@ -12,16 +12,19 @@ from functools import lru_cache
 from typing import TYPE_CHECKING
 
 import numpy as np
-import torch
 
 from fastforks._core.errors import CheckpointMismatchError
-from fastforks._core.mlx import converted, mx, to_mx, to_torch
+from fastforks._core.mlx import converted, mx, to_mx
+from fastforks.shared.mlx_bilinear import resize
 from fastforks.shared.mlx_vit import blocks, depth_of, patches, transformer_params
 
-from .model import _PATCH, _checkpoint, _resample
-
 if TYPE_CHECKING:
+    import torch
+
     from fastforks.features._runner import Context
+
+_PATCH = 16  # fixed: upstream every C-RADIOv3 / v4 checkpoint
+_GRID = 128  # fixed: upstream position table side (cpe_max_size 2048 / 16)
 
 LAYOUT = "v1"  # change with `_convert` or `mlx_vit.transformer_params`
 _EPS = 1e-6  # timm's VisionTransformer LayerNorm
@@ -45,6 +48,8 @@ def params(
 
 
 def _convert(ctx: Context) -> dict[str, mx.array]:
+    from .model import _checkpoint  # noqa: PLC0415 - imports torch: a first conversion only
+
     state, pos, tok, indices = _checkpoint(ctx)
     out = params(state, pos, tok, indices)
     if state or depth_of(out) != ctx.params.depth:
@@ -71,7 +76,7 @@ class Engine:
     def __init__(self, p32: dict[str, mx.array], heads: int, dtype_name: str, *, align: bool) -> None:
         """Take `params`' arrays (emptied) into the run dtype; positions stay float32 on the host for resampling."""
         dtype = getattr(mx, dtype_name)
-        pos = torch.from_numpy(np.array(p32.pop("pos")))
+        pos = mx.array(np.array(p32.pop("pos")).reshape(1, _GRID, _GRID, -1))
         summary = p32.pop("summary")
         params: dict[str, mx.array] = {}
         for key in list(p32):  # one by one: a lazy cast keeps its float32 source until it is evaluated
@@ -83,7 +88,9 @@ class Engine:
 
         @lru_cache(maxsize=8)
         def table(h: int, w: int) -> mx.array:
-            return to_mx(_resample(pos, h, w, align_corners=align)).astype(dtype)
+            # upstream: the square table resized to the longest side, cropped top left
+            m = max(h, w)
+            return resize(pos, (m, m), align_corners=align)[:, :h, :w].reshape(1, h * w, -1).astype(dtype)
 
         def run(image: mx.array, positions: mx.array, layers: tuple[int, ...]) -> tuple[mx.array, ...]:
             batch = image.shape[0]
@@ -96,14 +103,14 @@ class Engine:
         self.table = table
         self.run = run
 
-    def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
+    def __call__(self, image: np.ndarray, layers: tuple[int, ...]) -> dict[str, np.ndarray]:
         """Return the checkpoint's teacher summaries and tokens for a normalised image batch."""
         h, w = image.shape[-2:]
-        arrays = self.run(to_mx(image), self.table(h // _PATCH, w // _PATCH), tuple(layers))
+        arrays = self.run(mx.array(image), self.table(h // _PATCH, w // _PATCH), tuple(layers))
         mx.eval(*arrays)
         keys = (
             ("last_hidden_state", "pooler_output", "hidden_states")
             if layers
             else ("last_hidden_state", "pooler_output")
         )
-        return {key: to_torch(arr) for key, arr in zip(keys, arrays, strict=True)}
+        return {key: np.array(arr) for key, arr in zip(keys, arrays, strict=True)}

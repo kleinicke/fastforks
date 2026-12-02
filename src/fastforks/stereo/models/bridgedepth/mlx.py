@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastforks.stereo._mlx import MlxStereo, twin_context
 
@@ -25,17 +25,17 @@ class MlxPortable(MlxStereo):
 
         from . import mlx_net  # noqa: PLC0415 - imports mlx
 
-        def twin() -> object:
+        def twin() -> tuple[Any, Any]:
             from . import model  # noqa: PLC0415 - imports torch: a miss only
 
             return model, twin_context(ctx)
 
-        def dino_state() -> object:
-            model, t = twin()  # ty: ignore[not-iterable]
+        def dino_state() -> dict[str, Any]:
+            model, t = twin()
             return model._state(t)  # noqa: SLF001
 
         def real() -> object:
-            model, t = twin()  # ty: ignore[not-iterable]
+            model, t = twin()
             return model._net(t)  # noqa: SLF001
 
         def skeleton() -> object:
@@ -46,7 +46,7 @@ class MlxPortable(MlxStereo):
         dino = converted(
             ctx,
             mlx_net.DINO_LAYOUT,
-            lambda: mlx_net.prepare_dino(dino_state()),  # ty: ignore[invalid-argument-type]
+            lambda: mlx_net.prepare_dino(dino_state()),
             dtype=ctx.dtype,
             fp32=mlx_net.fp32,
         )

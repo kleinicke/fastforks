@@ -9,7 +9,6 @@ HF's per-stage maps have different sizes (not one token grid).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 import torch
@@ -20,23 +19,12 @@ from fastforks._core.checkpoint import load_strict
 from fastforks.features._runner import Forward, Runner
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
+from .params import SIZES, Params
+
 if TYPE_CHECKING:
     from fastforks.features._runner import Context
 
 EPS = 1e-6
-SIZES = {  # depths, hidden_sizes (config.json)
-    "tiny": ((3, 3, 9, 3), (96, 192, 384, 768)),
-    "small": ((3, 3, 27, 3), (96, 192, 384, 768)),
-    "base": ((3, 3, 27, 3), (128, 256, 512, 1024)),
-    "large": ((3, 3, 27, 3), (192, 384, 768, 1536)),
-}
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params`."""
-
-    arch: str  # "tiny", "small", "base" or "large"
 
 
 class _LayerNorm2d(nn.LayerNorm):

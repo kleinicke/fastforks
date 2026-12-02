@@ -366,6 +366,8 @@ class DepthModel(core.Model):
         if use == "unused":
             msg = f"{self.variant.ref} does not use a depth prompt; call it without prompt_depth"
             raise InputError(msg)
+        if self._device is arrays.HOST:  # an array runner (MLX): NumPy throughout, no torch
+            return self._prompt_host(p, batch)  # ty: ignore[invalid-return-type] - NumPy, not torch, for an array runner
         try:
             p = torch.as_tensor(p, dtype=torch.float32)
         except (TypeError, ValueError, RuntimeError) as e:
@@ -376,15 +378,30 @@ class DepthModel(core.Model):
         if p.ndim != _MAP_DIMS + 1 or p.shape[0] not in {1, batch} or min(p.shape[-2:]) < 1:
             msg = f"prompt_depth must be [h, w] or [{batch}, h, w], got shape {tuple(p.shape)}"
             raise InputError(msg)
-        host = self._device is arrays.HOST  # an array runner (MLX): the prompt stays on the CPU as NumPy
-        p = p if host else p.to(self._device)
+        p = p.to(self._device)
         if not self._runner.prompt_sparse and not bool(
             torch.isfinite(p).all() & (p.amin() > 0)
         ):  # one sync, as the other input checks
             msg = "prompt_depth must be finite and positive (metres); fill missing LiDAR pixels before the call"
             raise InputError(msg)
-        p = p.expand(batch, -1, -1)[:, None].contiguous()  # [B, 1, h, w]
-        return cast("torch.Tensor", p.numpy()) if host else p
+        return p.expand(batch, -1, -1)[:, None].contiguous()  # [B, 1, h, w]
+
+    def _prompt_host(self, p: ArrayLike, batch: int) -> np.ndarray:
+        """`_prompt` for an array runner: the prompt as a NumPy `[B, 1, h, w]` array."""
+        try:
+            p = np.asarray(p, dtype=np.float32)
+        except (TypeError, ValueError, RuntimeError) as e:
+            msg = f"prompt_depth must be a [h, w] or [B, h, w] array: {e}"
+            raise InputError(msg) from e
+        if p.ndim == _MAP_DIMS:
+            p = p[None]
+        if p.ndim != _MAP_DIMS + 1 or p.shape[0] not in {1, batch} or min(p.shape[-2:]) < 1:
+            msg = f"prompt_depth must be [h, w] or [{batch}, h, w], got shape {tuple(p.shape)}"
+            raise InputError(msg)
+        if not self._runner.prompt_sparse and not bool(np.isfinite(p).all() and np.min(p) > 0):
+            msg = "prompt_depth must be finite and positive (metres); fill missing LiDAR pixels before the call"
+            raise InputError(msg)
+        return np.ascontiguousarray(np.broadcast_to(p, (batch, *p.shape[1:]))[:, None])
 
     def _intrinsics(self, k: ArrayLike | None, batch: int) -> torch.Tensor | None:
         use = self._runner.intrinsics

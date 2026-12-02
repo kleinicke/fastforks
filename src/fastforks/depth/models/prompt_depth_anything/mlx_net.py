@@ -16,11 +16,12 @@ from __future__ import annotations
 import functools
 import math
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core.mlx import mx, tuning
+from fastforks._core.np_checkpoint import f64
 from fastforks.shared.depth_anything_v2 import mlx_net as dav2
 from fastforks.shared.depth_anything_v2.mlx_net import HOST, PATCH, head_params, levels
 from fastforks.shared.mlx_port import tap
@@ -29,7 +30,6 @@ from fastforks.shared.mlx_vit import dinov2_layers, dinov2_params, dinov2_table
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import torch
 
 LAYOUT = "pda-v1"  # version of `prepare`'s parameter layout (for the conversion cache's file name)
 HEADS = {"vits": 6, "vitl": 16}
@@ -38,14 +38,14 @@ TABLES = 8  # position tables kept (one per grid size, least recently used dropp
 AREA_EPS = 1e-3  # OpenCV computeResizeAreaTab's threshold for partial source cells
 
 
-def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:
     """Checkpoint tensors (upstream `PromptDA` names) -> the float32 arrays `forward` uses."""
     vit = {k.removeprefix("pretrained."): state.pop(k) for k in list(state) if k.startswith("pretrained.")}
     out = dinov2_params(vit, PATCH)
     for i in range(4):  # the prompt branches: conv(1 -> F), conv(F -> F), conv(F -> F), all 3 x 3
         for j, c in enumerate((0, 2, 4)):
             for t in ("weight", "bias"):
-                v = state.pop(f"depth_head.scratch.refinenet{i + 1}.resConfUnit_depth.{c}.{t}").double().numpy()
+                v = f64(state.pop(f"depth_head.scratch.refinenet{i + 1}.resConfUnit_depth.{c}.{t}"))
                 v = v.transpose(0, 2, 3, 1) if t == "weight" else v
                 out[f"head.fuse{i}.depth{j}.{t}"] = mx.array(np.ascontiguousarray(v, dtype=np.float32))
     out.update(head_params(state))

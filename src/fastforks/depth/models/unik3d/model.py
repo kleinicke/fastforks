@@ -13,7 +13,6 @@ so no intrinsics are returned. Upstream runs everything under fp16 autocast on C
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -27,30 +26,11 @@ from fastforks.depth._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import flash_attention, sdpa_attention
 
-from .net import LAYERS, PATCH, UniK3DNet, camera_rays, embed_rays, get_paddings, get_resize_factor, pinhole_rays
+from .net import LAYERS, PATCH, UniK3DNet, camera_rays, embed_rays, pinhole_rays
+from .params import LEVELS, Geometry, Params, geometry
 
 if TYPE_CHECKING:
     from fastforks.depth._runner import Context
-
-LEVELS = 10  # resolution_level 0-9
-
-
-@dataclass(frozen=True)
-class Params:
-    """Load options."""
-
-    resolution_level: int  # 0-9: network input of 200k-240k ... 560k-600k pixels
-    confidence: bool  # compute the confidence map
-
-
-@dataclass(frozen=True)
-class _Geometry:
-    """Upstream `infer` pre-processing of one input size."""
-
-    paddings: tuple[int, int, int, int]  # left, right, top, bottom
-    padded: tuple[int, int]
-    factor: float
-    net: tuple[int, int]
 
 
 def _check(ctx: Context) -> None:
@@ -65,11 +45,10 @@ def _net(ctx: Context) -> UniK3DNet:
 
 def _prepare(
     ctx: Context, image: torch.Tensor, intrinsics: torch.Tensor | None
-) -> tuple[_Geometry, torch.Tensor, torch.Tensor | None]:
+) -> tuple[Geometry, torch.Tensor, torch.Tensor | None]:
     """Normalised, padded, resized network input (float32) and the given camera's rays `[B, H * W, 3]` (or `None`)."""
-    paddings, padded = get_paddings((image.shape[-2], image.shape[-1]))
-    factor, size = get_resize_factor(padded, ctx.params.resolution_level)
-    g = _Geometry(paddings, padded, factor, size)
+    g = geometry(image.shape[-2], image.shape[-1], ctx.params.resolution_level)
+    paddings, padded, size = g.paddings, g.padded, g.net
     x = F.pad(scale(image, ctx.io), paddings, value=0.0)
     x = F.interpolate(x, size=size, mode="bilinear", align_corners=False)
     rays = None
@@ -83,16 +62,14 @@ def _prepare(
     return g, x, rays
 
 
-def _postprocess(t: torch.Tensor, g: _Geometry) -> torch.Tensor:
+def _postprocess(t: torch.Tensor, g: Geometry) -> torch.Tensor:
     """Upstream `_postprocess`: bilinear to the padded size, crop the padding."""
     t = F.interpolate(t, size=g.padded, mode="bilinear", align_corners=False)
     left, right, top, bottom = g.paddings
     return t[..., top : g.padded[0] - bottom, left : g.padded[1] - right]
 
 
-def _restore(
-    g: _Geometry, logr: torch.Tensor, logc: torch.Tensor | None, rays: torch.Tensor
-) -> dict[str, torch.Tensor]:
+def _restore(g: Geometry, logr: torch.Tensor, logc: torch.Tensor | None, rays: torch.Tensor) -> dict[str, torch.Tensor]:
     """Log-radius / log-confidence `[B, 1, H, W]` and rays `[B, H * W, 3]` -> outputs at the input size."""
     b = logr.shape[0]
     h, w = g.net
@@ -441,36 +418,7 @@ class Kernels(Runner):
         return _restore(g, logr, logc, rays)
 
 
-class _MlxPortable(Portable):
-    """`Portable` for the MLX runners: the network in hand-written MLX operations (`mlx_net`).
-
-    No exported graph, so no trace on a first call; the pre- and post-processing are `Portable`'s, on the CPU.
-    """
-
-    module = Runner.module  # MLX operations: nothing to export
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert the network's weights."""
-        Runner.__init__(self, ctx)
-        _check(ctx)
-        from . import mlx_net  # noqa: PLC0415 - MLX only on Apple
-
-        self.net = mlx_net.MlxUniK3D(_net(ctx), mlx_wrap.run_dtype(ctx))
-
-    def _run(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
-        g, x, rays = _prepare(self.ctx, image, intrinsics)
-        logr, logc, rays = self.net(x, rays, confidence=self.ctx.params.confidence)
-        return _restore(g, logr, logc, rays)
-
-
-# `mlx_wrap.port` with nothing to wrap: it builds the runner with float32 weights read lazily from the checkpoint
-_Mlx = mlx_wrap.port(_MlxPortable, attrs=())
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    "portable_mlx": _Mlx,
-    "kernels_mlx": _Mlx,
-}
+RUNNERS = {"portable": Portable, "kernels": Kernels}  # the MLX runners are `mlx.py`
 
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable), "kernels_mlx": mlx_wrap.port(Portable)}

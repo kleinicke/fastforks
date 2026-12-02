@@ -18,45 +18,16 @@ j + 32 share an angle), which leaves q k^T unchanged.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
+from .params import CONFIGS, EPS, FREQ, GRID, HEAD, LN_EPS, PATCH, THETA, Config, encoder_layers, half_perm  # noqa: F401
+
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-PATCH = 16  # fixed: patch size of every released model
-GRID = 32  # fixed: the position-embedding grid (512 px training)
-HEAD = 64  # fixed: head width
-EPS = 1e-6  # fixed: upstream RMSNorm eps
-LN_EPS = 1e-5  # fixed: the DINOv3 final LayerNorm eps ("layernormbf16")
-FREQ = 256  # fixed: timestep frequency embedding size
-THETA = 10000.0  # fixed: RoPE and timestep base
-
-
-@dataclass(frozen=True)
-class Config:
-    """One PointDiT size."""
-
-    depth: int
-    hidden: int
-    heads: int
-    enc_depth: int  # DINOv3 blocks
-    enc_hidden: int
-
-
-CONFIGS = {
-    "b": Config(12, 768, 12, 12, 768),  # PointDiT-B/16 on DINOv3 ViT-B/16
-    "l": Config(24, 1024, 16, 24, 1024),  # PointDiT-L/16 on DINOv3 ViT-L/16
-}
-
-
-def encoder_layers(cfg: Config) -> tuple[int, ...]:
-    """The HF `hidden_states` indices of upstream's 4 equally spaced DINOv3 blocks (`int((i + 1) * depth / 4) - 1`)."""
-    return tuple(int((i + 1) * cfg.enc_depth / 4) for i in range(4))
 
 
 def timesteps(steps: int) -> list[tuple[float, float]]:
@@ -98,10 +69,8 @@ def checkpoint_shapes(cfg: Config) -> dict[str, tuple[int, ...]]:
 
 
 def _half_perm(heads: int) -> torch.Tensor:
-    """Row order of one q (or k) projection: per head, interleaved pairs -> rotate-half layout."""
-    d = torch.arange(HEAD)
-    head = torch.cat([d[0::2], d[1::2]])  # new dim j <- old 2j, new dim j + 32 <- old 2j + 1
-    return (torch.arange(heads)[:, None] * HEAD + head[None]).reshape(-1)
+    """`params.half_perm` as a tensor."""
+    return torch.from_numpy(half_perm(heads))
 
 
 def rope_angles(h: int, w: int, device: torch.device) -> torch.Tensor:

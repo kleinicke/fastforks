@@ -25,6 +25,7 @@ from fastforks._core.mlx_cast import to_float32
 from fastforks._core.upload import device_tensor
 from fastforks._optimize import optimize
 from fastforks.promptable_segmentation._runner import Forward, Runner
+from fastforks.promptable_segmentation._sam_mlx import PromptSide
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache, SmallShapeGraphs
 
@@ -320,13 +321,16 @@ class Kernels(_Sam):
             self.cache.release()
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the image encoder written in MLX operations (`mlx_net`), the prompt side as portable."""
+class _MlxPortable(PromptSide, Portable):
+    """Apple MLX: the image encoder (`mlx_net`), the prompt encoder, mask decoder and mask resize (`mlx_sam_heads`)."""
 
     module = Runner.module  # the MLX encoder is not exportable
 
     def __init__(self, ctx: Context) -> None:
+        """The MLX networks from the checkpoint (no PyTorch network is kept)."""
         Runner.__init__(self, ctx)  # not `_Sam`'s: no `fastforks._optimize` pass over a trunk MLX replaces
+        from fastforks.shared import mlx_sam_heads  # noqa: PLC0415 - imports mlx
+
         from .mlx_net import MlxEncoder  # noqa: PLC0415 - imports mlx
 
         sam = _sam(ctx)
@@ -334,24 +338,28 @@ class _MlxPortable(Portable):
         self.mlx = MlxEncoder(
             Trunk(enc, ctx.params.input_size), cast("torch.nn.Module", enc.norm), mlx_wrap.run_dtype(ctx)
         )
-        del sam.image_encoder, enc
-        self.sam = sam.to(ctx.device)
+        self.twins = mlx_sam_heads.Twins()
+        self.mlx_prompts = mlx_sam_heads.MlxPrompts(sam.prompt_encoder)
+        self.mlx_decoder = mlx_sam_heads.MlxDecoder(sam.mask_decoder, self.mlx_prompts.dense_pe)
+        del sam, enc
+        self.net = None
 
-    def _enc(self, x: torch.Tensor) -> torch.Tensor:
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
+    def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Image embedding `[1, 256, 64, 64]` float32 (the resize and normalisation in PyTorch, as upstream's)."""
+        from fastforks._core.mlx import to_mx  # noqa: PLC0415 - imports mlx
 
-        y = self.mlx(to_mx(x.float().permute(0, 2, 3, 1)))
-        return to_torch(y).permute(0, 3, 1, 2).contiguous()
+        x = prepare(image, self.ctx.io, self.ctx.params.input_size, exact=image.device.type == "cpu")
+        return {"image_embeddings": self.twins.tensor(self.mlx(to_mx(x.float().permute(0, 2, 3, 1))))}
 
     def networks(self) -> tuple[torch.nn.Module, ...]:
-        """The prompt encoder and mask decoder (the image encoder's weights are MLX arrays)."""
-        return (self.sam,)
+        """No PyTorch network."""
+        return ()
 
 
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=()),
+    "portable_mlx": _MlxPortable,
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_enc",), net_attr="trunk", compile=False)}

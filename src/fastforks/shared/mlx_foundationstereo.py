@@ -22,7 +22,7 @@ and the disparity float32.
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING
+from typing import Any
 
 import numpy as np
 
@@ -41,9 +41,6 @@ from fastforks.shared.igev_blocks.mlx_blocks import (
 )
 from fastforks.shared.mlx_resize import bicubic
 from fastforks.shared.mlx_vit import dinov2_layers, dinov2_table
-
-if TYPE_CHECKING:
-    import torch
 
 LAYOUT = "v2"  # version of `prepare`'s parameter layout (for the conversion cache's file name)
 MEAN = (0.485, 0.456, 0.406)
@@ -76,7 +73,7 @@ def positions(length: int, dim: int) -> np.ndarray:
     return pe
 
 
-def prepare(state: dict[str, torch.Tensor], max_disp: int) -> dict[str, mx.array]:  # noqa: C901, PLR0912, PLR0915
+def prepare(state: dict[str, Any], max_disp: int) -> dict[str, mx.array]:  # noqa: C901, PLR0912, PLR0915
     """Checkpoint tensors (upstream `FoundationStereo` names) -> the float32 arrays the forward uses."""
     sub = {k.removeprefix(DINO): state.pop(k) for k in list(state) if k.startswith(DINO)}
     out = {"dino." + k: v for k, v in dav2.prepare(sub).items() if not k.startswith(("head.out2", "head.out3"))}

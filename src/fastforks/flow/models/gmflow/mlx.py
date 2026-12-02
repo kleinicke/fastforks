@@ -9,6 +9,8 @@ from fastforks.flow._mlx import MlxFlow, twin_context
 from .params import SCALES, Params
 
 if TYPE_CHECKING:
+    import torch
+
     from fastforks.flow._runner import Context
 
 
@@ -19,7 +21,7 @@ def _check(ctx: Context) -> None:
         raise ValueError(msg)
 
 
-def _skeleton(ctx: Context) -> object:
+def _skeleton(ctx: Context) -> torch.nn.Module:
     from .net.unimatch import UniMatch  # noqa: PLC0415 - torch: a miss only
 
     p = ctx.params
@@ -44,9 +46,9 @@ class MlxPortable(MlxFlow):
 
             net = _skeleton(ctx)
             sd = twin_context(ctx).state_dict(key="model")
-            check_fits(net.state_dict(), sd, f"{ctx.variant.ref} checkpoint")  # ty: ignore[unresolved-attribute]
-            net.load_state_dict(sd)  # ty: ignore[unresolved-attribute]
-            return net.eval()  # ty: ignore[unresolved-attribute]
+            check_fits(net.state_dict(), sd, f"{ctx.variant.ref} checkpoint")
+            net.load_state_dict(sd)
+            return net.eval()
 
         p = ctx.params
         return mlx_port.recorded(

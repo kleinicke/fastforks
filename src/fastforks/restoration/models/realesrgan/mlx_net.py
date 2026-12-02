@@ -31,9 +31,10 @@ if TYPE_CHECKING:
 LAYOUT = "realesrgan-v1"
 SOURCES = (Path(__file__), Path(cnn.__file__), Path(swin.__file__))
 
-TAIL_BAND_BYTES = 64 << 20
-"""Largest full-resolution map of one band of the tail (x4 at 512 x 512: 2048 x 2048 x 64 in float16, 8 bands; measured
-64 MB at the graph translation's peak, 32 MB 9 % slower, 128 MB 1.3 times the peak in kernels mode)."""
+TAIL_BAND_BYTES = 20 << 20
+"""Largest full-resolution map of one band of the tail (x4 at 512 x 512: 2048 x 2048 x 64 in float16, 26 bands; the
+tail measured 227 ms at 64 MB, 169 at 12, 151 at 16, 149 at 24, 429 at 2 (anime-6b, kernels, float16)): small bands
+keep each step's transients in the buffer cache."""
 
 END_BAND_BYTES = 128 << 20
 """Largest input of one row band of a dense block's last conv in portable mode (its 192-channel input, 4 times that in
@@ -86,7 +87,7 @@ def _steps(dtype: mx.Dtype) -> dict[str, Callable[..., Any]]:
         return rdb_last(functools.reduce(rdb, block[:-1], x), block[-1], x)
 
     def up(x: mx.array, p: dict[str, mx.array]) -> mx.array:
-        return cnn.conv(swin.up2(x), p, slope=slope)
+        return cnn.conv(x, p, slope=slope, up=2)
 
     def hr(x: mx.array, p: dict[str, mx.array]) -> mx.array:
         return cnn.conv(x, p, slope=slope)

@@ -47,13 +47,26 @@ def _mx_lazy(shape: tuple[int, ...], make: Callable[[], torch.Tensor], dtype: mx
     return mlx_port.tensor(SimpleNamespace(shape=shape), dtype, convert)
 
 
-def _conv(conv: nn.Conv2d, bn: nn.BatchNorm2d | None, dtype: mx.Dtype, *, dw_kernel: bool = False) -> Callable:
+def _conv(
+    conv: nn.Conv2d,
+    bn: nn.BatchNorm2d | None,
+    dtype: mx.Dtype,
+    *,
+    dw_kernel: bool = False,
+    gamma: torch.Tensor | None = None,
+) -> Callable:
     """Conv (+ eval batch norm) on NHWC.
+
+    `gamma`: a following layer scale (one factor per output channel) folded into the weight and bias.
 
     `dw_kernel`: a depthwise one as `graph_mlx`'s kernel (float32 accumulation, and never slower than
     `mx.conv2d(groups=C)`, which falls off its fast path at some channel counts).
     """
-    folded = fuse_conv_bn(conv, bn) if bn is not None else conv
+    folded: Any = fuse_conv_bn(conv, bn) if bn is not None else conv
+    if gamma is not None:
+        folded = SimpleNamespace(
+            weight=folded.weight.detach() * gamma[:, None, None, None], bias=folded.bias.detach() * gamma
+        )
     bias = _mx(folded.bias, dtype) if folded.bias is not None else mx.zeros((conv.out_channels,), dtype)
     stride = (conv.stride[0], conv.stride[1])
     padding = (int(conv.padding[0]), int(conv.padding[1]))
@@ -395,26 +408,60 @@ def _pool_for(mode: str) -> Callable:
     return _mean_spatial
 
 
+def convnext_forward(net: Any, ctx: Context) -> Callable[[mx.array], tuple[mx.array, mx.array]]:
+    """The compiled ConvNeXt feature forward (patch tokens, normalised pooled embedding) of a headless timm net."""
+    dtype = getattr(mx, ctx.dtype)
+    trunk = _convnext_trunk(net, dtype)
+    norm, pool = _norm(net.head.norm, mx.float32), _pool_for(ctx.mode)
+
+    def forward(x: mx.array) -> tuple[mx.array, mx.array]:
+        grid = trunk(x)
+        tokens = grid.reshape(grid.shape[0], -1, grid.shape[-1])
+        return tokens, norm(pool(grid.astype(mx.float32)))
+
+    return mx.compile(forward)
+
+
 class ConvNextFeatures:
     """A ConvNeXt trunk returning row-major patch tokens and the normalised pooled embedding."""
 
     def __init__(self, net: Any, ctx: Context) -> None:
         """Convert the backbone weights after the caller has removed the classifier."""
         self.dtype = getattr(mx, ctx.dtype)
-        trunk = _convnext_trunk(net, self.dtype)
-        norm, pool = _norm(net.head.norm, mx.float32), _pool_for(ctx.mode)
-
-        def forward(x: mx.array) -> tuple[mx.array, mx.array]:
-            grid = trunk(x)
-            tokens = grid.reshape(grid.shape[0], -1, grid.shape[-1])
-            return tokens, norm(pool(grid.astype(mx.float32)))
-
-        self.forward = mx.compile(forward)
+        self.forward = convnext_forward(net, ctx)
 
     def __call__(self, image: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """NCHW normalised images to float32 tokens and pooled embeddings."""
         tokens, pooled = self.forward(to_mx(image.permute(0, 2, 3, 1)).astype(self.dtype))
         return to_torch(tokens), to_torch(pooled)
+
+
+def dino_convnext_forward(net: Any, ctx: Context) -> Callable[[mx.array], mx.array]:
+    """The compiled DINOv3 ConvNeXt forward (pooled token then grid tokens, final norm) of the HF-named network."""
+    dtype = getattr(mx, ctx.dtype)
+    ops = []
+    for stage in net.stages:
+        ops.extend(
+            _conv(layer, None, dtype) if is_a(layer, "Conv2d") else _norm(layer, dtype)
+            for layer in stage.downsample_layers
+        )
+        for block in stage.layers:
+            path = _chain(
+                _conv(block.depthwise_conv, None, dtype),
+                _norm(block.layer_norm, dtype),
+                _linear(block.pointwise_conv1, dtype),
+                _gelu,
+                _linear(block.pointwise_conv2, dtype, block.gamma),
+            )
+            ops.append(_residual_path(path))
+    trunk, norm, pool = _chain(*ops), _norm(net.layer_norm, mx.float32), _pool_for(ctx.mode)
+
+    def forward(x: mx.array) -> mx.array:
+        grid = trunk(x).astype(mx.float32)
+        tokens = grid.reshape(grid.shape[0], -1, grid.shape[-1])
+        return norm(mx.concatenate([pool(grid)[:, None], tokens], axis=1))
+
+    return mx.compile(forward)
 
 
 class DinoConvNext:
@@ -423,29 +470,7 @@ class DinoConvNext:
     def __init__(self, net: Any, ctx: Context) -> None:
         """Convert HF-named weights, folding LayerScale into the second projection."""
         self.dtype = getattr(mx, ctx.dtype)
-        ops = []
-        for stage in net.stages:
-            ops.extend(
-                _conv(layer, None, self.dtype) if is_a(layer, "Conv2d") else _norm(layer, self.dtype)
-                for layer in stage.downsample_layers
-            )
-            for block in stage.layers:
-                path = _chain(
-                    _conv(block.depthwise_conv, None, self.dtype),
-                    _norm(block.layer_norm, self.dtype),
-                    _linear(block.pointwise_conv1, self.dtype),
-                    _gelu,
-                    _linear(block.pointwise_conv2, self.dtype, block.gamma),
-                )
-                ops.append(_residual_path(path))
-        trunk, norm, pool = _chain(*ops), _norm(net.layer_norm, mx.float32), _pool_for(ctx.mode)
-
-        def forward(x: mx.array) -> mx.array:
-            grid = trunk(x).astype(mx.float32)
-            tokens = grid.reshape(grid.shape[0], -1, grid.shape[-1])
-            return norm(mx.concatenate([pool(grid)[:, None], tokens], axis=1))
-
-        self.forward = mx.compile(forward)
+        self.forward = dino_convnext_forward(net, ctx)
 
     def __call__(self, image: torch.Tensor) -> torch.Tensor:
         """NCHW normalised images to float32 pooled and spatial tokens."""
@@ -526,6 +551,52 @@ def _classic_block(layer: Any, dtype: mx.Dtype) -> Callable:
     return _activation(layer)
 
 
+def _wino_relu_conv(conv: nn.Conv2d, dtype: mx.Dtype) -> Callable:
+    """A dense 3x3 conv + ReLU: the Winograd kernels where they beat `mx.conv2d` (`conv_mlx.supported`), else MLX's."""
+    from fastforks.kernels.conv_mlx import ops  # noqa: PLC0415 - Metal only
+
+    weight = _mx(conv.weight.detach().permute(0, 2, 3, 1), dtype)
+    bias = _mx(conv.bias.detach(), dtype) if conv.bias is not None else mx.zeros((conv.out_channels,), dtype)
+    mx.eval(weight, bias)
+    plain = _conv(conv, None, dtype)
+    tiles: dict[int, mx.array] = {}
+
+    def apply(x: mx.array) -> mx.array:
+        if not ops.supported(tuple(x.shape), weight.shape[0]):
+            return mx.maximum(plain(x), 0)
+        m = 2 if x.shape[1] * x.shape[2] <= 16 * 16 else 4
+        if m not in tiles:
+            tiles[m] = ops.weights(weight, m, dtype)
+        return ops.conv3x3(x, tiles[m], bias, m=m, act=1)
+
+    return apply
+
+
+def _vgg_features(features: Any, dtype: mx.Dtype) -> Callable:
+    """`_classic_op` of the VGG trunk with each 3x3 conv + ReLU pair as one `_wino_relu_conv`."""
+    layers = list(features)
+    ops: list[Callable] = []
+    i = 0
+    while i < len(layers):
+        layer = layers[i]
+        nxt = layers[i + 1] if i + 1 < len(layers) else None
+        if (
+            is_a(layer, "Conv2d")
+            and nxt is not None
+            and is_a(nxt, "ReLU")
+            and tuple(layer.kernel_size) == (3, 3)
+            and tuple(layer.stride) == (1, 1)
+            and tuple(layer.padding) == (1, 1)
+            and layer.groups == 1
+        ):
+            ops.append(_wino_relu_conv(layer, dtype))
+            i += 2
+        else:
+            ops.append(_classic_op(layer, dtype))
+            i += 1
+    return _chain(*ops)
+
+
 def _classic(net: Any, family: str, dtype: mx.Dtype) -> Callable:
     if family == "shufflenetv2":
         trunk = _classic_op(
@@ -533,7 +604,7 @@ def _classic(net: Any, family: str, dtype: mx.Dtype) -> Callable:
             dtype,
         )
         return _chain(trunk, _mean_spatial, _linear(net.fc, dtype))
-    trunk = _classic_op(net.features, dtype)
+    trunk = _vgg_features(net.features, dtype) if family == "vgg" else _classic_op(net.features, dtype)
     if family == "densenet":
         return _chain(trunk, lambda x: mx.maximum(x, 0), _mean_spatial, _linear(net.classifier, dtype))
     if family == "squeezenet":
@@ -713,7 +784,8 @@ _RECORDED = {
         "alexnet", "vgg", "densenet", "squeezenet", "shufflenetv2", "convnext", "convnextv2", "resnet", "mobilenetv2",
         "efficientnet", "efficientnetv2", "mobilenetv3", "regnet", "mobilenetv1", "starnet", "repvit",
         "coatnet", "efficientformerv2", "hgnetv2", "focalnet", "swin", "davit", "tinyvit", "mobilenetv4",
-        "inception_v3", "efficientvit", "shvit", "efficientformer",
+        "inception_v3", "efficientvit", "shvit", "efficientformer", "fastvit",
+        "pplcnet", "document_figure",
     )
 }  # fmt: skip
 
@@ -728,21 +800,32 @@ def _torch() -> Any:
 class Network:
     """Fold and upload the weights once, then run the full classifier in MLX."""
 
-    def __init__(self, ctx: Context, net: torch.nn.Module | None = None, family: str | None = None) -> None:
+    def __init__(  # noqa: PLR0913 - the network and what a recorded build starts from
+        self,
+        ctx: Context,
+        net: torch.nn.Module | None = None,
+        family: str | None = None,
+        *,
+        real: Callable[[], Any] | None = None,
+        skeleton: Callable[[], Any] | None = None,
+        layout: str | None = None,
+    ) -> None:
         """Convert the selected network from timm or torchvision.
 
         `net`: the family's network (default: `build(ctx)`'s lazy twin); `family`: the architecture to write it out
         as (default: the card's family; the WD tagger's ConvNeXt is `"convnext"`).
+        `real` / `skeleton` / `layout`: a recorded build of a network `build(ctx)` does not make (the family's own
+        adaptation: folded branches, an RGB stem); without `net`, the layout is `_RECORDED[family]` by default.
         """
         family = family or ctx.card.family
         self.dtype = getattr(mx, ctx.dtype)
-        if net is None and family in _RECORDED:
+        if net is None and (layout or family in _RECORDED):
             self.forward = mlx_port.recorded(
                 ctx,
-                _RECORDED[family],
+                layout or _RECORDED[family],
                 lambda net: self._forward(net, family, ctx.mode),
-                real=lambda: _torch().build(ctx),
-                skeleton=lambda: _torch().skeleton(ctx),
+                real=real or (lambda: _torch().build(ctx)),
+                skeleton=skeleton or (lambda: _torch().skeleton(ctx)),
                 sources=tuple(sorted(Path(__file__).parent.glob("mlx_*.py"))),  # the builders are in sibling modules
             )
             return

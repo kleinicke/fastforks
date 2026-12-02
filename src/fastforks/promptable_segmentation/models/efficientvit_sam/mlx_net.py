@@ -2,8 +2,9 @@
 
 `Trunk` (the large backbone and the SAM neck) plus the final `LayerNorm2d`, channels last, without an exported graph.
 The eval BatchNorms are folded into the convolutions (float64 on the host). The 1x1 convolutions are matrix products,
-the depthwise ones `graph_mlx`'s kernel; in float16 the dense 3 x 3 convolutions MLX would run as its own Winograd
-transform (17x the error of the direct convolution) run as `conv_mlx`'s F(2,3) Winograd, the strided ones as im2col
+the depthwise ones `graph_mlx`'s kernel; the dense 3 x 3 convolutions run as `conv_mlx`'s Winograd (F(2,3) in float16,
+where MLX's own transform has 17x the error of the direct convolution; F(4,3) in float32, 1.5x faster than `mx.conv2d`),
+the strided ones as im2col
 and one GEMM. The ReLU linear attention (sums over every position), the neck's bicubic upsampling and the final norm
 are float32 as upstream. Each stage, and the neck, is one `mx.compile`d function; a stage is evaluated while the next
 is scheduled.
@@ -32,7 +33,7 @@ if TYPE_CHECKING:
 
 __all__ = ["MlxEncoder"]
 
-WINO_M = 2  # F(2,3) (relative error ~7e-4)
+WINO_M = {mx.float16: 2, mx.float32: 4}  # F(2,3) in float16 (relative error ~7e-4); float32 takes F(4,3)
 GELU_C = math.sqrt(2 / math.pi)
 
 
@@ -99,14 +100,17 @@ class _Conv:
             self.kind = "dense"
             ohwi = w.transpose(0, 2, 3, 1)
             self.w = _arr(ohwi, dtype)
-            if dtype == mx.float16 and self.k == 3 and self.stride == 1:  # noqa: PLR2004 - conv_mlx is 3 x 3 only
-                self.u = conv_mlx.weights(mx.array(ohwi.astype(np.float32)), WINO_M, dtype)
-            if self.stride > 1:  # strided: im2col and one GEMM, 20-25 % faster than `mx.conv2d` (rows `(i, j, c)`)
+            self.m = WINO_M[dtype]
+            if self.k == 3 and self.stride == 1:  # noqa: PLR2004 - conv_mlx is 3 x 3 only
+                self.u = conv_mlx.weights(mx.array(ohwi.astype(np.float32)), self.m, dtype)
+            if (
+                self.stride > 1 and dtype == mx.float16
+            ):  # strided: im2col and one GEMM, 20-25 % faster than `mx.conv2d` in float16 (not in float32)
                 self.cols = _arr(w.transpose(2, 3, 1, 0).reshape(-1, self.cout), dtype)
 
     def _dense(self, x: mx.array) -> mx.array:
         if self.u is not None and conv_mlx.supported(x.shape, self.cout):
-            return conv_mlx.conv3x3(x, self.u, self.b, m=WINO_M)
+            return conv_mlx.conv3x3(x, self.u, self.b, m=self.m)
         if self.cols is not None:
             k, st, p = self.k, self.stride, self.pad
             ho, wo = (x.shape[1] + 2 * p - k) // st + 1, (x.shape[2] + 2 * p - k) // st + 1

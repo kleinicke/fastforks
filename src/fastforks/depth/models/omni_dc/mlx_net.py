@@ -31,11 +31,12 @@ from __future__ import annotations
 import functools
 import math
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core.mlx import attention, metal_kernel, mx, tuning
+from fastforks._core.np_checkpoint import f64
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.depth_anything_v2 import mlx_net as dav2
@@ -43,7 +44,6 @@ from fastforks.shared.depth_anything_v2 import mlx_net as dav2
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import torch
 
 __all__ = ["LAYOUT", "Engine", "fp32", "host_inputs", "prepare", "sparse_inputs"]
 
@@ -334,12 +334,12 @@ def _spn_weights(ow: np.ndarray, ob: np.ndarray) -> tuple[np.ndarray, np.ndarray
     return w16, b16
 
 
-def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:  # noqa: C901, PLR0915 - the layers in sequence
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:  # noqa: C901, PLR0915 - the layers in sequence
     """Checkpoint tensors (upstream names, `OmniDCNet.checkpoint_keys`) -> the float32 arrays `Engine` uses."""
     dav = {k.removeprefix("depth_module."): state.pop(k) for k in list(state) if k.startswith("depth_module.")}
     out = dav2.prepare(dav)
     keep = ("backbone.", "update_block.", "prop_layer.")
-    s = {k: v.double().numpy() for k, v in state.items() if k.startswith(keep)}
+    s = {k: f64(v) for k, v in state.items() if k.startswith(keep)}
     state.clear()
     b = "backbone."
 

@@ -181,7 +181,7 @@ def _original(ref: str, tier: str) -> tuple[Any, dict[str, Any]]:  # noqa: C901,
         )  # fmt: skip
         folder = Path(tempfile.mkdtemp(prefix="ff-vjepa2-"))  # the cached blob under the name transformers looks for
         (folder / "model.safetensors").symlink_to(Path(registry.weights(card, variant)[0]).resolve())
-        net = transformers.VJEPA2Model.from_pretrained(folder, config=cfg, dtype=torch.float32).cuda().eval()  # ty: ignore[missing-argument]
+        net = transformers.VJEPA2Model.from_pretrained(folder, config=cfg, dtype=torch.float32).cuda().eval()  # ty: ignore[missing-argument] - a transformers `from_pretrained` wrapper
 
         def feat(x: torch.Tensor) -> torch.Tensor:
             return net(pixel_values_videos=x[:, None].expand(-1, 2, -1, -1, -1).contiguous()).last_hidden_state.mean(1)

@@ -133,7 +133,7 @@ class Node:
     def __init__(self, attrs: dict[str, Any], items: list[Any] | None = None) -> None:
         """Set the attributes (children among them) and, for a container, its items."""
         self.__dict__.update(attrs)
-        self._items = items
+        self._items: list[Any] = items  # ty: ignore[invalid-assignment] - `None` for a plain module (set per node)
 
     def named_children(self) -> Iterator[tuple[str, Any]]:
         """`Module.named_children`: the child modules by name, in registration order."""
@@ -156,16 +156,16 @@ class Seq(Node):
     def __getitem__(self, i: int | slice) -> Any:  # noqa: ANN401 - a child or a list of them
         """Item `i` of a container."""
         if isinstance(i, slice):  # a slice of a `Sequential` is one
-            return Seq({"_mro": ["Sequential"], "_children": []}, self._items[i])  # ty: ignore[not-subscriptable]
-        return self._items[i]  # ty: ignore[not-subscriptable]
+            return Seq({"_mro": ["Sequential"], "_children": []}, self._items[i])
+        return self._items[i]
 
     def __len__(self) -> int:
         """Items of a container."""
-        return len(self._items)  # ty: ignore[invalid-argument-type]
+        return len(self._items)
 
     def __iter__(self) -> Iterator[Any]:
         """The items of a container."""
-        return iter(self._items)  # ty: ignore[no-matching-overload]
+        return iter(self._items)
 
 
 def _is_tensor(o: object) -> bool:

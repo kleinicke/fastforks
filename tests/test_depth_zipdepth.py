@@ -7,8 +7,9 @@ import copy
 import pytest
 import torch
 
-from fastforks.depth.models.zipdepth.model import densify_grouped, network_size
+from fastforks.depth.models.zipdepth.model import densify_grouped
 from fastforks.depth.models.zipdepth.net import ZipDepth, fuse
+from fastforks.depth.models.zipdepth.params import network_size
 
 
 def _random_net(*, unfold: bool) -> ZipDepth:

@@ -229,7 +229,7 @@ def reconstruct(
         InputError: As `colmap_database`.
     """
     try:
-        import pycolmap  # noqa: PLC0415 - optional  # ty: ignore[unresolved-import]
+        import pycolmap  # noqa: PLC0415 - optional
     except ImportError as err:
         msg = f"sfm.reconstruct needs pycolmap: {install_hint('sfm')}"
         raise MissingDependencyError(msg) from err

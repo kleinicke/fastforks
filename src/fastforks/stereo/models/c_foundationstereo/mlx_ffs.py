@@ -10,7 +10,7 @@ convolutions, GRU, up-sampling); the full-resolution volume stages run in row st
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -113,7 +113,7 @@ class _Prep:
         self.conv(dst + ".b", src + ".feat_att.1")
 
 
-def prepare(state: dict[str, torch.Tensor], max_disp: int) -> dict[str, mx.array]:  # noqa: C901, PLR0912, PLR0915
+def prepare(state: dict[str, Any], max_disp: int) -> dict[str, mx.array]:  # noqa: C901, PLR0912, PLR0915
     """C-FFS checkpoint tensors (EdgeNeXt keys in timm layout) -> the arrays `Engine` uses."""
     q = _Prep(state)
     sd, out = q.sd, q.out

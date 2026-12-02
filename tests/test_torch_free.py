@@ -24,18 +24,62 @@ from fastforks._core import registry
 
 # task -> refs (with a golden) whose every MLX runner computes on NumPy arrays: a warm MLX run imports no torch
 TORCH_FREE: dict[str, tuple[str, ...]] = {
-    "depth": ("depth-anything-v2-s@1",),
-    "ocr": ("parseq@1", "parseq-tiny@1", "ppocrv5-mobile@1", "ppocrv5-server@1"),
-    "retrieval": ("boq-dinov2@1", "megaloc@1"),
+    "depth": (
+        "depth-anything-v2-s@1",
+        "midas-dpt-beit-large-512@1",
+        "zoedepth-nk@1",
+        "metric3d-vit-large@1",
+        "pointdit-b-512@1",
+        "pointdit-l-512@1",
+        "unidepth-v2-vitl14@1",
+        "unik3d-vitl@1",
+        "omni-dc@1",
+        "da3-large-1.1@1",
+        "da3metric-large@1",
+        "da3mono-large@1",
+        "depth-pro@1",
+        "video-depth-anything-s@1",
+        "video-depth-anything-metric-s@1",
+        "any2full-s@1",
+        "any2full-b@1",
+        "any2full-l@1",
+        "lingbot-depth@1",
+        "lingbot-depth-dc@1",
+        "prompt-depth-anything-s@1",
+        "prompt-depth-anything-l@1",
+        "depthfm-v1@1",
+        "lotus-normal-d-v1-1@1",
+        "marigold-depth-v1-1@1",
+        "marigold-normals-lcm-v0-1@1",
+        "stablenormal-turbo@1",
+        "moge-2-vits-normal@1",
+        "moge-2-vitb-normal@1",
+        "moge-3-vitl@1",
+        "marigold-v2-depth@1",
+    ),
+    "ocr": (
+        "parseq@1",
+        "parseq-tiny@1",
+        "ppocrv5-mobile@1",
+        "ppocrv5-server@1",
+        "ppocrv6-tiny@1",
+        "ppocrv6-small@1",
+        "ppocrv6-medium@1",
+    ),
+    "retrieval": ("boq-dinov2@1", "megaloc@1", "lvface-b@1"),
+    "calibration": ("anycalib-pinhole@1", "geocalib-pinhole@1"),
     "features": (
         "dinov2-vitb14@1",
         "dinov2-vitb14-reg@1",
         "dinov3-vitb16@1",
+        "c-radio-v3-b@1",
         "tipsv2-b14@1",
         "clip-b16-openai@1",
         "siglip2-b16-256@1",
         "pe-core-b16-224@1",
         "pe-spatial-t16-512@1",
+        "convnext_tiny.fb_in22k@1",
+        "dinov3-convnext-tiny@1",
     ),
     "matching": (
         "loftr-indoor@1",
@@ -64,6 +108,15 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "mediapipe-face-landmarker@1",
         "mediapipe-hand-landmarker@1",
     ),
+    "tracking": (
+        "tapir@1",
+        "bootstapir@1",
+        "tapnext@1",
+        "locotrack-b@1",
+        "cotracker3-offline@1",
+        "track-on2@1",
+        "alltracker@1",
+    ),
     "flow": (
         "raft-small@1",
         "raft-large@1",
@@ -82,7 +135,27 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "sea-raft-s@1",
         "sea-raft-m-spring@1",
     ),
-    "restoration": ("nafnet-gopro@1", "nafnet-sidd@1"),
+    "restoration": (
+        "nafnet-gopro@1",
+        "nafnet-sidd@1",
+        "realesr-general-x4v3@1",
+        "span-x2@1",
+        "realesrgan-x2plus@1",
+        "dat-light-x4@1",
+        "drct-x4@1",
+        "hat-s-x4@1",
+        "swin2sr-x2@1",
+        "swinir-m-x2@1",
+        "realplksr-nomoswebphoto-x4@1",
+        "codeformer@1",
+        "seedvr2-3b@1",
+        "seedvr2-7b@1",
+        "big-lama@1",
+        "gfpgan-v1.4@1",
+        "restormer-deblur@1",
+        "restormer-sidd@1",
+        "uvdoc@1",
+    ),
     "interpolation": (
         "rife-4.25@1",
         "rife-4.26@1",
@@ -107,6 +180,8 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "sapiens-seg-0.3b-goliath@1",
         "eomt-l-dinov2-ade20k@1",
         "eomt-l-dinov3-ade20k@1",
+        "mask2former-swinl-ade20k@1",
+        "oneformer-swinl-ade20k@1",
         "dinov2-s-linear-ade20k@1",
     ),
     "edges": ("anyline@1", "mlsd@1", "hed@1", "lineart@1", "lineart-anime@1", "pidinet@1", "teed@1"),
@@ -165,6 +240,11 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "dinov2_vitl14_lc@1",
         "falconsai-nsfw-vit@1",
         "resnet18.tv_in1k@1",
+        "wd-vit-tagger-v3@1",
+        "wd-convnext-tagger-v3@1",
+        "inception_v3.tv_in1k@1",
+        "fastvit_t8.apple_dist_in1k@1",
+        "fastvit_sa24.apple_dist_in1k@1",
         "convnext_tiny.fb_in1k@1",
         "efficientnet_b0.tv_in1k@1",
         "mobilenet_v2.tv2_in1k@1",
@@ -184,6 +264,18 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "starnet_s1.in1k@1",
         "repvit_m0_9.dist_300e_in1k@1",
         "mobilenetv1_100.ra4_e3600_r224_in1k@1",
+        "coatnet_nano_rw_224.sw_in1k@1",
+        "convnextv2_base.fcmae_ft_in22k_in1k@1",
+        "docling-figure-classifier-v2.5@1",
+        "efficientformer_l1.snap_dist_in1k@1",
+        "efficientformerv2_s0.snap_dist_in1k@1",
+        "efficientnet_v2_s.tv_in1k@1",
+        "eva02_large_patch14_448.mim_m38m_ft_in22k_in1k@1",
+        "mobilenetv4_conv_medium.e500_r256_in1k@1",
+        "pplcnet-doc-ori@1",
+        "vit_so400m_patch14_siglip_378.webli_ft_in1k@1",
+        "swin_base_patch4_window7_224.ms_in22k_ft_in1k@1",
+        "vit_base_patch16_224.augreg2_in21k_ft_in1k@1",
     ),
 }
 
@@ -281,7 +373,7 @@ def read(k):
         return out
     return v[int(i)] if i and v is not None else v if v is not None else extras.get(k)
 got = {k: read(k) for k in spec["keys"]}
-got = {k: v for k, v in got.items() if v is not None}
+got = {k: np.asarray(v) for k, v in got.items() if v is not None}
 assert all(isinstance(v, np.ndarray) for v in got.values()), {k: type(v) for k, v in got.items()}
 np.savez(spec["outputs"], **got)
 done()
@@ -296,6 +388,10 @@ def _inputs(task: str, want: dict[str, np.ndarray], model: Any) -> list[np.ndarr
         return [img]
     if task == "stereo":  # the golden's pair, as NumPy
         return list(pair(*size(model.variant.io.min_size)))
+    if task == "tracking":  # tests/synth.py clip() and the golden's queries
+        from synth import clip  # noqa: PLC0415
+
+        return [np.stack(clip()), np.asarray(want["queries"], np.float32)]
     if task in {"matching", "flow", "interpolation"}:  # the golden's image pair
         return [img, want["input2"].round().astype(np.uint8)]
     if task in {
@@ -309,6 +405,7 @@ def _inputs(task: str, want: dict[str, np.ndarray], model: Any) -> list[np.ndarr
         "matting",
         "pose",
         "ocr",
+        "calibration",
     }:
         return [img]
     msg = f"no torch-free golden call for task {task!r} yet"
@@ -321,6 +418,7 @@ def _inputs(task: str, want: dict[str, np.ndarray], model: Any) -> list[np.ndarr
 def test_mlx_without_torch(ref, tmp_path):
     import torch  # noqa: PLC0415 - the parent compares in torch, the child never imports it
 
+    from synth import prompt_kwargs  # noqa: PLC0415
     from test_golden import API, TASK, _check, golden, options, outputs  # noqa: PLC0415
 
     if importlib.util.find_spec("mlx") is None:
@@ -336,8 +434,10 @@ def test_mlx_without_torch(ref, tmp_path):
             guide = {
                 f"kw_{k}": want[k].round().astype(np.uint8)
                 for k in ("trimap", "mask")
-                if task == "matting" and k in want
+                if task in {"matting", "restoration"} and k in want
             }
+            if task == "depth":  # the depth prompt of a prompted model, as the golden test builds it
+                guide |= {f"kw_{k}": v for k, v in prompt_kwargs(m).items()}
             if task == "pose" and m.needs_boxes:  # the golden's person boxes
                 guide["kw_boxes"] = np.asarray(want["boxes"], np.float32)
             np.savez(tmp_path / "in.npz", **{f"arg{i}": a for i, a in enumerate(_inputs(task, want, m))}, **guide)
@@ -347,7 +447,7 @@ def test_mlx_without_torch(ref, tmp_path):
                 "mode": mode,
                 "dtype": dtype,
                 "options": opts,
-                "kwargs": {"size": 112, "layers": [0, 1]}
+                "kwargs": {"size": 112, "layers": [0, 1] if "hidden_states" in m.variant.outputs else []}
                 if task == "features"
                 else {"logits": True}
                 if task == "segmentation"

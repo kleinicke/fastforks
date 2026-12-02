@@ -12,7 +12,6 @@ stay float32 (cuFFT's half precision needs power-of-two sizes).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
@@ -28,6 +27,7 @@ from fastforks.shared.cuda_graphs import GraphCache
 
 from .net import FFCResNetGenerator
 from .net.ffc import FourierUnit, fold_batchnorm
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -38,12 +38,18 @@ if TYPE_CHECKING:
 _GLOBALS = {**config_globals(), ("pytorch_lightning.callbacks.model_checkpoint", "ModelCheckpoint"): Inert}
 
 
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` and `[options]`."""
+def _skeleton(_: Params | None = None) -> FFCResNetGenerator:
+    """The generator without weights."""
+    return FFCResNetGenerator()
 
-    scale: int  # 1: inpainting keeps the size
-    cuda_graphs: bool  # kernels: replay the network from a CUDA graph
+
+def _network(ctx: Context) -> FFCResNetGenerator:
+    """The generator with the checkpoint loaded (float32, CPU, eval; the BatchNorms not yet folded)."""
+    net = FFCResNetGenerator()
+    sd = ctx.state_dict(key="state_dict", strip="", extra=_GLOBALS)
+    gen = {k.removeprefix("generator."): v for k, v in sd.items() if k.startswith("generator.")}
+    load_strict(net, gen, f"{ctx.variant.ref} checkpoint")
+    return net.eval()
 
 
 def _symmetric(x: torch.Tensor, bottom: int, right: int) -> torch.Tensor:
@@ -148,46 +154,6 @@ class Kernels(Portable):
             self.graphs.release()
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the generator written in MLX operations (`mlx_net`); the masking and paste-back as `Portable`."""
-
-    module = Runner.module  # the MLX network is not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load folds the norms into the convolutions)."""
-        Runner.__init__(self, ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        def real() -> FFCResNetGenerator:
-            net = FFCResNetGenerator()
-            sd = ctx.state_dict(key="state_dict", strip="", extra=_GLOBALS)
-            gen = {k.removeprefix("generator."): v for k, v in sd.items() if k.startswith("generator.")}
-            load_strict(net, gen, f"{ctx.variant.ref} checkpoint")
-            return net.eval()
-
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda net: mlx_net.network(net, ctx.dtype),
-            real=real,
-            skeleton=FFCResNetGenerator,
-            sources=mlx_net.SOURCES,
-        )
-        from fastforks._core.mlx import request_cache  # noqa: PLC0415 - imports mlx
-
-        request_cache(self, 256)  # the buffer cache the network's temporaries reuse (held while this runner lives)
-
-    def _inpaint(self, x: torch.Tensor) -> torch.Tensor:
-        from fastforks._core.mlx import mx, to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        image, mask = x[:, :3], x[:, 3:]
-        inp = torch.cat([image * (1 - mask), mask], 1).permute(0, 2, 3, 1).contiguous()
-        pred = to_torch(self.mlx(to_mx(inp).astype(getattr(mx, self.ctx.dtype))).astype(mx.float32))
-        return mask * pred.permute(0, 3, 1, 2) + (1 - mask) * image
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaces
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, whole=True)}

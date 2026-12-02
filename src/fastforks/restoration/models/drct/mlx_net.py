@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastforks._core.mlx import mx
-from fastforks.shared import swin_sr
 from fastforks.shared.swin_sr import mlx_net as swin
 
 if TYPE_CHECKING:
@@ -44,12 +43,12 @@ class DenseGroup:
         self.blocks = []
         self.adjust = []
         for k in range(1, _LAYERS + 1):
-            b = m.get_submodule(f"swin{k}")
+            b = getattr(m, f"swin{k}")
             a = b.attn
-            bias = swin_sr.relative_bias(a.relative_position_bias_table, a.relative_position_index)
+            bias = swin.relative_bias(a.relative_position_bias_table, a.relative_position_index, dtype)
             att = swin.Attention(a.qkv, a.proj, bias, dtype, heads=int(a.num_heads), scale=float(a.scale))
             self.blocks.append(swin.Block(b, att, dtype))
-            c = m.get_submodule(f"adjust{k}")  # a 1 x 1 Conv2d
+            c = getattr(m, f"adjust{k}")  # a 1 x 1 Conv2d
             self.adjust.append((swin.arr(c.weight[:, :, 0, 0].t(), dtype), swin.arr(c.bias, dtype)))
 
     def __call__(self, x: mx.array) -> mx.array:

@@ -11,15 +11,14 @@ zero padding), so the pool reads 32-192 channels instead of 192-2048.
 
 from __future__ import annotations
 
+import itertools
 from typing import TYPE_CHECKING, Any
 
-import torch
-
 from fastforks._core.mlx import mx
-from fastforks.shared.libnet.mlx_cnn import _chain, _linear, _mx
+from fastforks.shared.libnet.mlx_cnn import _chain, _linear, _mx, _mx_lazy
 from fastforks.shared.libnet.mlx_cnn import _conv_k as _conv
 from fastforks.shared.mlx_convcore import conv1x1
-from fastforks.shared.mlx_skeleton import class_name
+from fastforks.shared.mlx_skeleton import class_name, fuse_conv_bn
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -36,13 +35,27 @@ def _basic(layer: Any, dtype: mx.Dtype) -> Callable:
 
 def _pointwise(layers: list[Any], pooled: Any, dtype: mx.Dtype) -> Callable:
     """The block's 1x1 `BasicConv2d`s (and the pool branch's, without its bias) as one GEMM -> their outputs."""
-    with torch.no_grad():
-        folded = [torch.nn.utils.fuse_conv_bn_eval(m.conv, m.bn) for m in [*layers, pooled]]
-        weight = torch.cat([f.weight[:, :, 0, 0] for f in folded]).t().contiguous()
-        bias = torch.cat([f.bias for f in folded[:-1]] + [torch.zeros_like(folded[-1].bias)])
-    w, b, pool_bias = _mx(weight, dtype), _mx(bias, dtype), _mx(folded[-1].bias, dtype)
+    folded = [fuse_conv_bn(m.conv, m.bn) for m in [*layers, pooled]]
+    outs = [int(f.weight.shape[0]) for f in folded]
+    cin, total = int(folded[0].weight.shape[1]), sum(outs)
+
+    def weight_matrix() -> Any:
+        import torch  # noqa: PLC0415 - real weights only: a conversion cache miss
+
+        with torch.no_grad():
+            return torch.cat([f.weight[:, :, 0, 0] for f in folded]).t().contiguous()
+
+    def bias_vector() -> Any:
+        import torch  # noqa: PLC0415 - real weights only
+
+        with torch.no_grad():
+            return torch.cat([f.bias for f in folded[:-1]] + [torch.zeros_like(folded[-1].bias)])
+
+    w = _mx_lazy((cin, total), weight_matrix, dtype)
+    b = _mx_lazy((total,), bias_vector, dtype)
+    pool_bias = _mx(folded[-1].bias, dtype)
     mx.eval(w, b, pool_bias)
-    cuts = [int(c) for c in torch.tensor([f.out_channels for f in folded]).cumsum(0)[:-1]]
+    cuts = list(itertools.accumulate(outs))[:-1]
 
     def apply(x: mx.array) -> list[mx.array]:
         *parts, pre = mx.split(conv1x1(x, w, b), cuts, axis=-1)
@@ -125,12 +138,25 @@ def _mixed(block: Any, dtype: mx.Dtype) -> Callable:
 
 def _pointwise_pair(first: Any, second: Any, dtype: mx.Dtype) -> Callable:
     """Two 1x1 `BasicConv2d`s of one input as one GEMM."""
-    with torch.no_grad():
-        folded = [torch.nn.utils.fuse_conv_bn_eval(m.conv, m.bn) for m in (first, second)]
-        w = _mx(torch.cat([f.weight[:, :, 0, 0] for f in folded]).t().contiguous(), dtype)
-        b = _mx(torch.cat([f.bias for f in folded]), dtype)
+    folded = [fuse_conv_bn(m.conv, m.bn) for m in (first, second)]
+    cut = int(folded[0].weight.shape[0])
+    cin, total = int(folded[0].weight.shape[1]), cut + int(folded[1].weight.shape[0])
+
+    def weight_matrix() -> Any:
+        import torch  # noqa: PLC0415 - real weights only: a conversion cache miss
+
+        with torch.no_grad():
+            return torch.cat([f.weight[:, :, 0, 0] for f in folded]).t().contiguous()
+
+    def bias_vector() -> Any:
+        import torch  # noqa: PLC0415 - real weights only
+
+        with torch.no_grad():
+            return torch.cat([f.bias for f in folded])
+
+    w = _mx_lazy((cin, total), weight_matrix, dtype)
+    b = _mx_lazy((total,), bias_vector, dtype)
     mx.eval(w, b)
-    cut = folded[0].out_channels
 
     def apply(x: mx.array) -> list[mx.array]:
         return mx.split(_relu(conv1x1(x, w, b)), [cut], axis=-1)

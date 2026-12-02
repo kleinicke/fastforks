@@ -69,7 +69,7 @@ def devices() -> list[Device]:
     """The registry in its order; exactly one reference device."""
     out = []
     for slug, d in tomllib.loads(REGISTRY.read_text(encoding="utf-8")).items():
-        extra = set(d) - {"name", "backend", "match", "memory", "details", "software", "reference", "hidden"}
+        extra = set(d) - {"name", "backend", "match", "memory", "details", "software", "reference", "hidden", "dtype"}
         if not _SLUG.match(slug) or extra or d.get("backend") not in BACKENDS:
             msg = f"devices.toml [{slug}]: bad slug, unknown keys {sorted(extra)} or backend not one of {BACKENDS}"
             raise ValueError(msg)

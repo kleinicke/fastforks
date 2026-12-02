@@ -17,18 +17,16 @@ from __future__ import annotations
 
 import math
 from functools import partial
-from typing import TYPE_CHECKING
+from typing import Any
 
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx import ops
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
-from fastforks.shared import mlx_graph as mg
+from fastforks.shared import mlx_convcore as mg
 from fastforks.shared.mlx_seg import resize
-
-if TYPE_CHECKING:
-    import torch
 
 LAYOUT = "geocalib-v4"  # version of `prepare`'s parameter layout (for the conversion cache's file name)
 DEPTHS = (3, 3, 12, 3)
@@ -52,23 +50,28 @@ def fp32(k: str) -> bool:
     return k.startswith(("norm", "embed1", "embed2", "embed3")) or k.endswith(".bases")
 
 
-def _bn(state: dict[str, torch.Tensor], k: str) -> tuple[np.ndarray, np.ndarray]:
+def _bn(state: dict[str, np.ndarray], k: str) -> tuple[np.ndarray, np.ndarray]:
     """The affine map `(scale, shift)` of the eval `BatchNorm2d` `k` (float64)."""
-    g, b = state.pop(k + ".weight").double().numpy(), state.pop(k + ".bias").double().numpy()
-    m, v = state.pop(k + ".running_mean").double().numpy(), state.pop(k + ".running_var").double().numpy()
+    g, b = f64(state.pop(k + ".weight")), f64(state.pop(k + ".bias"))
+    m, v = f64(state.pop(k + ".running_mean")), f64(state.pop(k + ".running_var"))
     state.pop(k + ".num_batches_tracked")
     s = g / np.sqrt(v + BN_EPS)
     return s, b - m * s
 
 
-def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:  # noqa: C901, PLR0915 - a line per layer
-    """Checkpoint tensors (upstream `GeoCalib` names, emptied) -> the float32 arrays `forward` uses."""
-    import torch  # noqa: PLC0415 - the NMF bases are torch's seed-0 draws
+def _bases(rng: np.random.RandomState) -> np.ndarray:
+    """`F.normalize(torch.rand((1, 512, RANK)), dim=1)` of torch's CPU generator: its 24 low bits per 32-bit draw."""
+    raw = rng.randint(0, 2**32, size=512 * RANK, dtype=np.uint32)
+    r = ((raw & 0xFFFFFF).astype(np.float32) * np.float32(2.0**-24)).reshape(1, 512, RANK)
+    return r / np.maximum(np.sqrt((r**2).sum(1, keepdims=True, dtype=np.float32)), np.float32(1e-12))  # [1, D, R]
 
+
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:  # noqa: C901, PLR0915 - a line per layer
+    """Checkpoint tensors (upstream `GeoCalib` names, emptied) -> the float32 arrays `forward` uses."""
     out: dict[str, mx.array] = {}
 
     def take(k: str) -> np.ndarray:
-        return state.pop(k).double().numpy()
+        return f64(state.pop(k))
 
     def put(k: str, v: np.ndarray) -> None:
         out[k] = mx.array(np.ascontiguousarray(v, dtype=np.float32))
@@ -128,7 +131,8 @@ def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:  # noqa: C90
     conv("ll1", "ll_enc.conv1.conv")
     conv("ll2", "ll_enc.conv2.conv")
 
-    gen = torch.Generator().manual_seed(0)  # the PyTorch runner's order: up head, then latitude head
+    rng = np.random.RandomState(0)  # = `torch.Generator().manual_seed(0)`: the same MT19937 stream
+    # the PyTorch runner's order: up head, then latitude head
     for head in HEADS:
         d = f"perspective_decoder.{head}_head.decoder."
         h = head[:3]
@@ -143,8 +147,7 @@ def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:  # noqa: C90
         conv(h + ".unc0", d + "linear_pred_uncertainty.0.conv", bias=False)
         matmul(h + ".unc1", *pw(d + "linear_pred_uncertainty.1"))
         matmul(h + ".pred", *pw(f"perspective_decoder.{head}_head.linear_pred_{'up' if h == 'up' else 'latitude'}"))
-        bases = torch.nn.functional.normalize(torch.rand((1, 512, RANK), generator=gen), dim=1)  # [1, D, R]
-        put(h + ".bases", bases.numpy())
+        put(h + ".bases", _bases(rng))
     return out
 
 

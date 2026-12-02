@@ -24,9 +24,10 @@ else:
 
 
 def nbytes(value: object) -> int:
-    """Bytes of the tensors in `value` (a tensor, or lists / tuples / dict values of them)."""
-    if isinstance(value, torch.Tensor):
-        return value.nbytes
+    """Bytes of the arrays in `value` (a torch / NumPy / MLX array, or lists / tuples / dict values of them)."""
+    size = getattr(value, "nbytes", None)  # torch, NumPy and MLX arrays: no torch import for the others
+    if isinstance(size, int):
+        return size
     if isinstance(value, dict):
         value = list(value.values())
     return sum(nbytes(v) for v in value) if isinstance(value, (list, tuple)) else 0

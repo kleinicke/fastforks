@@ -21,12 +21,13 @@ from __future__ import annotations
 import functools
 import math
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core import mlx as mlx_core
 from fastforks._core.mlx import mx
+from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_port import tap
 from fastforks.shared.mlx_vit import gelu, patches
@@ -49,11 +50,11 @@ SHUFFLE = (4, 2)  # stride (= kernel) of the transposed convolutions of the two 
 TABLES = 4  # position-bias sets kept (one per window size, least recently used dropped)
 
 
-def prepare(state: dict[str, torch.Tensor], prefix: str = "") -> dict[str, mx.array]:
+def prepare(state: dict[str, Any], prefix: str = "") -> dict[str, mx.array]:
     """Checkpoint tensors (MiDaS names, `prefix` + key) -> the float32 arrays of `Engine`; takes them out of `state`."""
 
     def take(k: str) -> np.ndarray:
-        return state.pop(prefix + k).double().numpy()
+        return f64(state.pop(prefix + k))
 
     out: dict[str, mx.array] = {}
 
@@ -129,7 +130,7 @@ def _head_params(  # noqa: C901 - the head's layers in sequence
     out: dict[str, mx.array] = {}
 
     def take(k: str) -> np.ndarray:
-        return state.pop(src + k).double().numpy()
+        return f64(state.pop(src + k))
 
     def put(k: str, v: np.ndarray) -> None:
         out[dst + k] = mx.array(np.ascontiguousarray(v, dtype=np.float32))

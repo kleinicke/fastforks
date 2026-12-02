@@ -6,6 +6,7 @@ import functools
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, synthetic_pair
@@ -15,7 +16,7 @@ from fastforks._core.lazy import lazy
 from fastforks._core.linux_graph_defaults import ImagePair
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs, save_images
-from fastforks.flow._runner import crop, scale, scale_any
+from fastforks.flow._runner import crop, scale, scale_host
 
 if TYPE_CHECKING:
     import os
@@ -119,7 +120,7 @@ class FlowModel(core.Model):
         """Scale, resize (the runner's), pad, run, crop, restore and check one chunk."""
         r = self._runner
         io = self.variant.io
-        sc = scale_any
+        sc: Any = scale_host if self._device is arrays.HOST else scale
         (p1, region), (p2, _) = r.pad(r.resize(sc(image1, io))), r.pad(r.resize(sc(image2, io)))
         size = (image1.shape[-2], image1.shape[-1])
         out = {k: r.restore(crop(v, region), size) for k, v in r(p1, p2).items()}

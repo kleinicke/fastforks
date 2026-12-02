@@ -87,6 +87,7 @@ def main() -> None:
     torch.cuda.empty_cache()
     model = load(a.ref, mode="kernels", device="cuda", cuda_graphs=True)
     key = lgd._workload_key(model, image, model._device)  # noqa: SLF001
+    assert key is not None  # noqa: S101 - a graphed workload has a key
     runtime = (
         str(torch.__version__),
         torch.cuda.get_device_name(0),

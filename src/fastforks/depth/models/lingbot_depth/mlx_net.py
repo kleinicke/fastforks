@@ -21,16 +21,14 @@ from __future__ import annotations
 
 import functools
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import Any
 
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_vit import EPS, PATCH, blocks, depth_of, dinov2_params, dinov2_table, patches
-
-if TYPE_CHECKING:
-    import torch
 
 __all__ = ["LAYOUT", "PATCH", "Engine", "depth_input", "fp32", "grid", "prepare"]
 
@@ -183,14 +181,14 @@ def _fold(state: dict[str, np.ndarray], head: str) -> dict[str, np.ndarray]:
     }
 
 
-def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:
     """Checkpoint tensors (upstream names) -> the float32 arrays `forward` uses."""
     vit = {k.removeprefix("encoder.backbone."): state.pop(k) for k in list(state) if k.startswith("encoder.backbone.")}
-    dw, db = vit.pop("depth_patch_embed.proj.weight").double().numpy(), vit.pop("depth_patch_embed.proj.bias")
+    dw, db = f64(vit.pop("depth_patch_embed.proj.weight")), vit.pop("depth_patch_embed.proj.bias")
     out = dinov2_params(vit, PATCH)
     out["dpatch.weight"] = _a(dw.reshape(dw.shape[0], -1).T)  # [14 * 14, C]: patch rows, then columns
-    out["dpatch.bias"] = _a(db.double().numpy())
-    np_state = {k: v.double().numpy() for k, v in state.items() if not k.startswith("encoder.image_")}
+    out["dpatch.bias"] = _a(f64(db))
+    np_state = {k: f64(v) for k, v in state.items() if not k.startswith("encoder.image_")}
     state.clear()
     out["proj.weight"] = _a(np_state["encoder.output_projections.0.weight"][:, :, 0, 0].T)
     out["proj.bias"] = _a(np_state["encoder.output_projections.0.bias"])

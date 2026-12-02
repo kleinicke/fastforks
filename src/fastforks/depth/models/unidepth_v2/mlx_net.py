@@ -35,17 +35,16 @@ from __future__ import annotations
 import functools
 import math
 from collections import OrderedDict
-from typing import TYPE_CHECKING, NamedTuple
+from typing import Any, NamedTuple
 
 import numpy as np
 
 from fastforks._core.mlx import attention, metal_kernel, mx, tuning
+from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
+from fastforks.shared.mlx_resample import Taps, inverse, lerp, line_taps, net_intrinsics, rays, resize_taps
 from fastforks.shared.mlx_resize import antialias_weights, bicubic_host
 from fastforks.shared.mlx_vit import PATCH, blocks, dinov2_params, gelu
-
-if TYPE_CHECKING:
-    import torch
 
 __all__ = ["LAYOUT", "PATCH", "Engine", "fp32", "net_intrinsics", "prepare"]
 
@@ -113,13 +112,13 @@ def _w_attention(out: dict[str, mx.array], k: str, src: dict[str, np.ndarray], s
     _w_mlp(out, k + ".mlp", src, s + ".mlp", g2)
 
 
-def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:
     """Checkpoint tensors (upstream names) -> the float32 arrays `Engine` uses."""
     vit = {k.removeprefix("pixel_encoder."): state.pop(k) for k in list(state) if k.startswith("pixel_encoder.")}
     vit.pop("register_tokens")  # unused: no register tokens
     vit.pop("mask_token")
     out = dinov2_params(vit, PATCH)
-    s = {k.removeprefix("pixel_decoder."): v.double().numpy() for k, v in state.items()}
+    s = {k.removeprefix("pixel_decoder."): f64(v) for k, v in state.items()}
     state.clear()
     for i in range(len(OUTPUT_LAYERS)):
         _linear(out, f"in{i}", s, f"input_adapter.input_adapters.{i}")
@@ -167,76 +166,15 @@ def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
 
 
 # ------------------------------------------------------------------------------------------------ host side
-def net_intrinsics(k: np.ndarray, paddings: tuple[int, int, int, int], scales: tuple[float, float]) -> np.ndarray:
-    """Given intrinsics `[B, 3, 3]` in input pixels -> in network pixels (upstream `PinholeCamera.crop().resize()`)."""
-    k = np.array(k, dtype=np.float32)
-    k[..., 0, 2] -= np.float32(-paddings[0] - 0.5)
-    k[..., 1, 2] -= np.float32(-paddings[2] - 0.5)
-    k[..., 0, :] *= np.float32(scales[0])
-    k[..., 1, :] *= np.float32(scales[1])
-    return k
-
-
 def fourier_scales(grid: tuple[int, int]) -> np.ndarray:
     """The band frequencies `2 ** linspace(0, log2(max(grid) // 2), 256)` `[256]` (float32)."""
     return (2.0 ** np.linspace(0.0, math.log2(max(grid) // 2), BANDS)).astype(np.float32)
 
 
 @functools.lru_cache(maxsize=64)
-def _taps(n_in: int, n_out: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Bilinear (`align_corners=False`) taps of one axis: `(i0, i1, weight of i1)`, as torch computes them (fp32)."""
-    scale = np.float32(n_in) / np.float32(n_out)
-    pos = np.arange(n_out, dtype=np.float32) + np.float32(0.5)
-    src = np.maximum(
-        (np.asarray(scale, np.float64) * pos - 0.5).astype(np.float32), np.float32(0)
-    )  # torch fuses the multiply-add
-    i0 = np.minimum(np.floor(src).astype(np.int32), n_in - 1)
-    return i0, np.minimum(i0 + 1, n_in - 1), (src - i0).astype(np.float32)
-
-
-class Taps(NamedTuple):
-    """Two gather indices and their weights along one axis (`lerp`)."""
-
-    i0: mx.array
-    i1: mx.array
-    w0: mx.array
-    w1: mx.array
-
-
-def _tap_arrays(i0: np.ndarray, i1: np.ndarray, w0: np.ndarray, w1: np.ndarray) -> Taps:
-    return Taps(mx.array(i0.astype(np.int32)), mx.array(i1.astype(np.int32)), mx.array(w0), mx.array(w1))
-
-
-def resize_taps(  # noqa: PLR0913 - the line, the crop and the pad of one axis
-    n_in: int, n_out: int, *, lo: int = 0, size: int | None = None, pad: int = 0, outer: int | None = None
-) -> Taps:
-    """`F.interpolate(mode="bilinear", align_corners=False)` of `n_in` samples to `n_out`, a crop and a pad folded in.
-
-    The padded line has `outer` samples, the source `n_in` of them from `pad` on (zeros elsewhere: a tap there has
-    weight 0); the result is cropped to `size` samples from `lo` on.
-    """
-    outer = n_in if outer is None else outer
-    i0, i1, t = _taps(outer, n_out) if outer != n_in or pad else _taps(n_in, n_out)
-    if size is not None:
-        i0, i1, t = i0[lo : lo + size], i1[lo : lo + size], t[lo : lo + size]
-    j0, j1 = i0 - pad, i1 - pad
-    w0 = np.where((j0 >= 0) & (j0 < n_in), np.float32(1) - t, np.float32(0)).astype(np.float32)
-    w1 = np.where((j1 >= 0) & (j1 < n_in), t, np.float32(0)).astype(np.float32)
-    return _tap_arrays(np.clip(j0, 0, n_in - 1), np.clip(j1, 0, n_in - 1), w0, w1)
-
-
-def lerp(x: mx.array, taps: Taps, axis: int) -> mx.array:
-    """`x` resampled along `axis` by two taps: `w0 * x[i0] + w1 * x[i1]`."""
-    shape = [1] * x.ndim
-    shape[axis] = -1
-    w0, w1 = taps.w0.reshape(shape).astype(x.dtype), taps.w1.reshape(shape).astype(x.dtype)
-    return mx.take(x, taps.i0, axis=axis) * w0 + mx.take(x, taps.i1, axis=axis) * w1
-
-
-@functools.lru_cache(maxsize=64)
 def _matrix(n_in: int, n_out: int) -> np.ndarray:
     """Dense linear-interpolation matrix `[n_out, n_in]` (float32) of one axis (`align_corners=False`)."""
-    i0, i1, t = _taps(n_in, n_out)
+    i0, i1, t = line_taps(n_in, n_out)
     m = np.zeros((n_out, n_in), np.float32)
     rows = np.arange(n_out)
     np.add.at(m, (rows, i0), 1 - t)
@@ -248,7 +186,7 @@ def bilinear(x: mx.array, h: int, w: int) -> mx.array:
     """`F.interpolate(mode="bilinear", align_corners=False)` of `[B, H, W, C]` to `[B, h, w, C]` (width by gathers)."""
     b, h0, w0, c = x.shape
     if w != w0:
-        i0, i1, t = _taps(w0, w)
+        i0, i1, t = line_taps(w0, w)
         a = mx.take(x, mx.array(i0), axis=2)
         x = a + (mx.take(x, mx.array(i1), axis=2) - a) * mx.array(t.reshape(1, 1, w, 1)).astype(x.dtype)
     if h != h0:
@@ -354,25 +292,6 @@ def fill_intrinsics(x: mx.array, cd: float, cw: float, ch: float) -> tuple[mx.ar
     """`[B, 4]` -> `fx, fy, cx, cy` in network pixels, each `[B]`."""
     x = x.astype(mx.float32)
     return mx.exp(x[:, 0]) * cd, mx.exp(x[:, 1]) * cd, mx.sigmoid(x[:, 2]) * cw, mx.sigmoid(x[:, 3]) * ch
-
-
-def inverse(fx: mx.array, fy: mx.array, cx: mx.array, cy: mx.array) -> mx.array:
-    """`K^-1` `[B, 3, 3]` of `K = [[fx, 0, cx], [0, fy, cy], [0, 0, 1]]`."""
-    zero, one = mx.zeros_like(fx), mx.ones_like(fx)
-    rows = [[1 / fx, zero, -cx / fx], [zero, 1 / fy, -cy / fy], [zero, zero, one]]
-    return mx.stack([mx.stack(r, axis=-1) for r in rows], axis=1)
-
-
-def rays(kinv: mx.array, xs: mx.array, ys: mx.array) -> mx.array:
-    """The unit rays `[B, nh, nw, 3]` of the pixel centres `xs` `[nw]`, `ys` `[nh]` (float32)."""
-
-    def row(i: int) -> mx.array:
-        k = kinv[:, i]
-        return (k[:, 0, None, None] * xs + k[:, 1, None, None] * ys[:, None]) + k[:, 2, None, None]
-
-    r = mx.stack([row(0), row(1), row(2)], axis=-1)
-    r = r / mx.maximum(r[..., 2:3], 1e-4)
-    return r / mx.maximum(mx.sqrt(mx.sum(r * r, axis=-1, keepdims=True)), 1e-4)
 
 
 def embed_rays(r: mx.array, ah: mx.array, aw: mx.array, scales: mx.array) -> mx.array:

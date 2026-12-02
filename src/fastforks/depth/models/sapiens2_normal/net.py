@@ -18,32 +18,18 @@ Normals (not unit length) come out at the input size (16x upsampling of the 1/16
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
+from .params import IN_EPS, PATCH, SHUFFLE, Arch
+
 RMS_EPS = 1e-6  # fixed: nn.RMSNorm eps of every Sapiens2 norm
-IN_EPS = 1e-5  # fixed: torch InstanceNorm2d default (NormalHead norm)
-PATCH = 16  # fixed: patch size of every Sapiens2 ViT
 EXTRA_TOKENS = 9  # fixed: class token + 8 storage tokens in front of the patch tokens
 MHSA_EDGE = 8  # fixed: the first and last 8 blocks use full multi-head attention, the others half the KV heads
 KERNEL = 3  # fixed: NormalHead conv kernel (padding 1)
-SHUFFLE = 2  # fixed: NormalHead PixelShuffle factor per upsampling block
 ROPE_DTYPE = torch.bfloat16  # fixed: upstream `pos_embed_rope_dtype="bf16"`: sin / cos and the q / k rotation in bf16
-
-
-@dataclass(frozen=True)
-class Arch:
-    """Network shape (card `[params]`)."""
-
-    embed_dim: int
-    depth: int
-    num_heads: int
-    grid: tuple[int, int]  # token grid of the network input (input size / 16)
-    upsample: tuple[int, ...]  # decode head upsampling-block widths (after the PixelShuffle)
-    convs: tuple[int, ...]  # decode head 3 x 3 conv widths
 
 
 def kv_heads(a: Arch, i: int) -> int:

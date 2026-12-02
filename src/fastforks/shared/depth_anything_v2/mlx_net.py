@@ -16,11 +16,12 @@ kernels); the 1-channel output convolution and what follows run in fp32, as in t
 from __future__ import annotations
 
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core.mlx import mx, tuning
+from fastforks._core.np_checkpoint import f64
 from fastforks.shared.mlx_port import tap
 from fastforks.shared.mlx_vit import dinov2_layers, dinov2_params, dinov2_table
 
@@ -40,7 +41,7 @@ TABLES = 8  # position tables kept (one per grid size, least recently used dropp
 SHUFFLE = (4, 2)  # stride (= kernel) of the transposed convolutions of the two finest levels
 
 
-def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:
     """Checkpoint tensors (upstream `DepthAnythingV2` names) -> the float32 arrays `forward` uses."""
     vit = {k.removeprefix("pretrained."): state.pop(k) for k in list(state) if k.startswith("pretrained.")}
     out = dinov2_params(vit, PATCH)
@@ -58,7 +59,7 @@ def head_params(  # noqa: C901 - the head's layers in sequence
     out: dict[str, mx.array] = {}
 
     def take(k: str) -> np.ndarray:
-        return state.pop(src + k).double().numpy()
+        return f64(state.pop(src + k))
 
     def put(k: str, v: np.ndarray) -> None:
         out[dst + k] = mx.array(np.ascontiguousarray(v, dtype=np.float32))

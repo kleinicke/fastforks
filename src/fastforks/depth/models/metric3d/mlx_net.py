@@ -23,11 +23,12 @@ from __future__ import annotations
 import functools
 import math
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm, bilinear, bilinear_nhwc
 from fastforks.shared.mlx_port import tap
 from fastforks.shared.mlx_vit import Stepped, depth_of, dinov2_params, dinov2_table, gelu, patches
@@ -66,7 +67,7 @@ def _anchors() -> np.ndarray:
     return np.exp(np.where(i < BINS // 2, start + step * i, end - step * (BINS - 1 - i)).astype(np.float32))
 
 
-def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:  # noqa: C901, PLR0915 - the network's layers in sequence
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:  # noqa: C901, PLR0915 - the network's layers in sequence
     """Checkpoint tensors (`depth_model.` stripped) -> the float32 arrays of `Engine`; takes them out of `state`."""
     vit: dict[str, torch.Tensor] = {}
     for k in [k for k in state if k.startswith("encoder.")]:
@@ -75,7 +76,7 @@ def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:  # noqa: C90
     out = dinov2_params(vit, PATCH)
 
     def take(k: str) -> np.ndarray:
-        return state.pop("decoder." + k).double().numpy()
+        return f64(state.pop("decoder." + k))
 
     def put(k: str, v: np.ndarray) -> None:
         out["d." + k] = mx.array(np.ascontiguousarray(v, dtype=np.float32))

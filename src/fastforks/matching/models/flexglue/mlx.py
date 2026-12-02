@@ -66,7 +66,7 @@ class MlxPortable(Runner):
             sources=(*mlx_net.SOURCES, Path(aliked_mlx.__file__)),
         )
 
-    def describe(self, image: np.ndarray) -> tuple[np.ndarray, Any]:  # ty: ignore[invalid-method-override]
+    def describe(self, image: np.ndarray) -> tuple[np.ndarray, Any]:  # ty: ignore[invalid-method-override] - an array runner: NumPy where the base is torch-typed
         """Keypoints `[N, 2]` (input pixels, corner origin) and the descriptor's `[1, h, w, 256]` MLX features."""
         from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
         from fastforks.kernels.graph_mlx.ops import bilinear_nhwc  # noqa: PLC0415 - imports mlx
@@ -84,7 +84,7 @@ class MlxPortable(Runner):
         kpts, _ = self._aliked(maps)
         return (kpts.astype(np.float32) + np.float32(0.5)) / scale, features
 
-    def match(self, image1: np.ndarray, image2: np.ndarray, described: tuple[Any, Any]) -> dict[str, np.ndarray]:  # ty: ignore[invalid-method-override]
+    def match(self, image1: np.ndarray, image2: np.ndarray, described: tuple[Any, Any]) -> dict[str, np.ndarray]:  # ty: ignore[invalid-method-override] - an array runner: NumPy where the base is torch-typed
         """`__call__` with the two images' `describe` results."""
         (k0, f0), (k1, f1) = described
         p = self.ctx.params

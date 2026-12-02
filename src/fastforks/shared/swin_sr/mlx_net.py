@@ -36,15 +36,11 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core import mlx as mlx_core
-from fastforks._core.lazy import lazy
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
+from fastforks.shared import mlx_convcore as cc
 from fastforks.shared import mlx_port
-
-if TYPE_CHECKING:
-    from fastforks.shared import mlx_graph as mg
-else:
-    mg = lazy("fastforks.shared.mlx_graph")  # the translator imports torch: only the convolutions' dispatch needs it
+from fastforks.shared.mlx_skeleton import class_name, is_a
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -100,6 +96,18 @@ def arr(t: Any, dtype: mx.Dtype, *, scale: float = 1.0) -> mx.array:
     meta tensor imports `torch._dynamo`, about a second of load).
     """
     return mlx_port.tensor(t, dtype, lambda: _cast(t.detach().double().numpy() * scale, dtype))
+
+
+def relative_bias(table: Any, index: Any, dtype: mx.Dtype) -> mx.array:
+    """`[nH, N, N]` relative position bias (`table[index]`) gathered in NumPy at conversion, cached as one array."""
+    rows, cols = int(index.shape[0]), int(index.shape[-1])
+    heads = int(table.shape[1])
+
+    def make() -> np.ndarray:
+        t, i = table.detach().double().numpy(), index.detach().numpy().reshape(-1)
+        return t[i].reshape(rows, cols, -1).transpose(2, 0, 1)
+
+    return derived((heads, rows, cols), dtype, make)
 
 
 def derived(shape: tuple[int, ...], dtype: mx.Dtype, make: Callable[[], np.ndarray]) -> mx.array:
@@ -172,7 +180,7 @@ def conv(layer: Any, dtype: mx.Dtype, *, scale: float = 1.0) -> Layer:
         m = arr(w[:, :, 0, 0].t(), dtype, scale=scale)
         return lambda x: dense(x, m, bias)
     ohwi, padding = arr(w.permute(0, 2, 3, 1), dtype, scale=scale), (int(layer.padding[0]), int(layer.padding[1]))
-    return lambda x: mg._conv2d(x, ohwi, ONE, padding, ONE, 1) + bias  # noqa: SLF001 - the translator's dispatch
+    return lambda x: cc._conv2d(x, ohwi, ONE, padding, ONE, 1) + bias  # noqa: SLF001 - the convolution dispatch
 
 
 def stages(layer: Any, dtype: mx.Dtype) -> list[list[Layer]]:
@@ -180,20 +188,18 @@ def stages(layer: Any, dtype: mx.Dtype) -> list[list[Layer]]:
 
     A stage per conv, the activations and shuffles after it in its stage.
     """
-    from torch import nn  # noqa: PLC0415 - the module types of a built network (torch is imported by then)
-
-    mods = list(layer) if isinstance(layer, nn.Sequential) else [layer]
+    mods = list(layer) if is_a(layer, "Sequential") else [layer]
     out: list[list[Layer]] = []
     for m in mods:
-        if isinstance(m, nn.Conv2d):
+        if is_a(m, "Conv2d"):
             out.append([conv(m, dtype)])
             continue
-        if isinstance(m, nn.LeakyReLU):
+        if is_a(m, "LeakyReLU"):
             op: Layer = functools.partial(lrelu, slope=float(m.negative_slope))
-        elif isinstance(m, nn.PixelShuffle):
+        elif is_a(m, "PixelShuffle"):
             op = functools.partial(pixel_shuffle, r=int(m.upscale_factor))
         else:
-            msg = f"Swin SR MLX: unsupported layer {type(m).__name__}"
+            msg = f"Swin SR MLX: unsupported layer {class_name(m)}"
             raise NotImplementedError(msg)
         if not out:
             out.append([])
@@ -212,10 +218,8 @@ def _chain(ops: list[Layer]) -> Layer:
 
 def _convs3(layer: Any) -> int:
     """The 3 x 3 (wider than 1 x 1) convs of an `nn.Conv2d` or an `nn.Sequential`."""
-    from torch import nn  # noqa: PLC0415 - the module types of a built network (torch is imported by then)
-
-    mods = list(layer) if isinstance(layer, nn.Sequential) else [layer]
-    return sum(isinstance(m, nn.Conv2d) and m.kernel_size[0] > 1 for m in mods)
+    mods = list(layer) if is_a(layer, "Sequential") else [layer]
+    return sum(is_a(m, "Conv2d") and m.kernel_size[0] > 1 for m in mods)
 
 
 def seq(layer: Any, dtype: mx.Dtype) -> tuple[Layer, int]:
@@ -331,10 +335,10 @@ class Attention:
         """The projections and the relative position bias of one attention in `dtype`."""
         self.qkv_w = arr(qkv.weight.t(), dtype)
         b = qkv.bias if qkv_bias is None else qkv_bias
-        self.qkv_b = None if b is None else arr(b, dtype)
+        self.qkv_b = None if b is None else (b if isinstance(b, mx.array) else arr(b, dtype))
         self.proj_w, self.proj_b = linear(proj, dtype)
-        self.bias = arr(bias, dtype)
-        self.cosine = None if cosine is None else arr(cosine, mx.float32)
+        self.bias = bias if isinstance(bias, mx.array) else arr(bias, dtype)
+        self.cosine = None if cosine is None else cosine if isinstance(cosine, mx.array) else arr(cosine, mx.float32)
         self.heads, self.scale = heads, scale
 
     def params(self) -> dict[str, mx.array]:
@@ -535,7 +539,7 @@ def reconstruct(net: Any, dtype: mx.Dtype) -> Callable[[mx.array], mx.array]:
 
 def _conv3(x: mx.array, w: mx.array, b: mx.array) -> mx.array:
     """A 3 x 3 conv (padding 1, OHWI weights) through the translator's `_conv2d`."""
-    return mg._conv2d(x, w, ONE, ONE, ONE, 1) + b  # noqa: SLF001 - the translator's dispatch
+    return cc._conv2d(x, w, ONE, ONE, ONE, 1) + b  # noqa: SLF001 - the convolution dispatch
 
 
 def _cab(y: mx.array, p: dict[str, mx.array]) -> mx.array:
@@ -830,7 +834,14 @@ class OverlapBlock:
         """The arrays of HAT's `OCAB` `m` and its position `bias` in `dtype`."""
         w, b = linear(m.qkv, dtype)
         pw, pb = linear(m.proj, dtype)
-        self.p = {"qkv_w": w, "qkv_b": b, "proj_w": pw, "proj_b": pb, "bias": arr(bias, dtype), **_mlp_norms(m, dtype)}
+        self.p = {
+            "qkv_w": w,
+            "qkv_b": b,
+            "proj_w": pw,
+            "proj_b": pb,
+            "bias": bias if isinstance(bias, mx.array) else arr(bias, dtype),
+            **_mlp_norms(m, dtype),
+        }
         self.f = _ocab(
             int(m.num_heads),
             float(m.scale),
@@ -852,19 +863,17 @@ class Group:
 
     def __init__(self, blocks: list[Any], convs: list[Any], dtype: mx.Dtype, *, scale: float = 1.0) -> None:
         """The group's built `blocks` and the arrays of its `convs` in `dtype`."""
-        from torch import nn  # noqa: PLC0415 - the module types of a built network
-
         self.blocks = blocks
-        mods = [c for layer in convs for c in (layer if isinstance(layer, nn.Sequential) else [layer])]
-        last = max(i for i, c in enumerate(mods) if isinstance(c, nn.Conv2d))
+        mods = [c for layer in convs for c in (layer if is_a(layer, "Sequential") else [layer])]
+        last = max(i for i, c in enumerate(mods) if is_a(c, "Conv2d"))
         ops: list[Layer] = []
         for i, c in enumerate(mods):
-            if isinstance(c, nn.Conv2d):
+            if is_a(c, "Conv2d"):
                 ops.append(conv(c, dtype, scale=scale if i == last else 1.0))
-            elif isinstance(c, nn.LeakyReLU):
+            elif is_a(c, "LeakyReLU"):
                 ops.append(functools.partial(lrelu, slope=float(c.negative_slope)))
             else:
-                msg = f"Swin SR MLX: unsupported layer {type(c).__name__} in a group's conv"
+                msg = f"Swin SR MLX: unsupported layer {class_name(c)} in a group's conv"
                 raise NotImplementedError(msg)
 
         def tail(y: mx.array, x: mx.array) -> mx.array:
@@ -930,7 +939,7 @@ class Network:
 
     def __call__(self, x: mx.array) -> mx.array:
         """`forward` with its steps (the result evaluated)."""
-        mg._KERNELS, mg._GEMM1X1, mg._HALF_WINO_F32, mg._HALF_WINO_PAD = False, True, False, False  # noqa: SLF001 - the translator's portable defaults  # ty: ignore[unresolved-attribute]
+        cc._KERNELS, cc._GEMM1X1, cc._HALF_WINO_F32, cc._HALF_WINO_PAD = False, True, False, False  # noqa: SLF001 - the portable defaults
         out = steps(self.forward, x)
         mx.eval(out)
         return out

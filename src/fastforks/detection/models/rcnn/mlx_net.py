@@ -30,8 +30,6 @@ from fastforks._core.mlx import metal_kernel, mx
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import torch
-
     from .params import Arch
 
 __all__ = ["LAYOUT", "Net", "prepare"]
@@ -49,7 +47,7 @@ _TILE = 8  # threads per threadgroup side
 _MIN_ELEMENTS = 8  # MLX hands a kernel shorter arrays in Metal's `constant` address space, a different pointer type
 
 
-def prepare(sd: dict[str, torch.Tensor], a: Arch) -> dict[str, mx.array]:
+def prepare(sd: dict[str, Any], a: Arch) -> dict[str, mx.array]:
     """The float32 parameters of the MLX network, from the folded state dict (`net.fold_frozen_bn`).
 
     `<name>.w` / `<name>.b`: a convolution's weight `[O, kh, kw, I]` and bias; `<name>.m` / `<name>.b`: a linear

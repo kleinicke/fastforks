@@ -19,13 +19,8 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-CHANNELS = (128, 256, 512, 512)
-LATENT = 16
-GROUPS = 32
-EPS = 1e-6
-SCALE = 0.9152  # latent scaling factor
-TEMPORAL_DOWN = (False, True, True)  # encoder downsamplers 0..2
-TEMPORAL_UP = (True, True, False)  # decoder upsamplers 0..2
+from ..params import CHANNELS, GROUPS, LATENT, SCALE, TEMPORAL_DOWN, TEMPORAL_UP
+from ..params import VAE_EPS as EPS
 
 
 class State(Enum):

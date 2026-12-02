@@ -11,7 +11,7 @@ of replayed from an exported graph: the export was ~3 s of a 3.5-4.4 s first cal
   output is one GEMM of the v tokens;
 - GDFN: the depthwise conv, the gelu and the product are one Metal kernel (`dw_gate`); its four channels per thread
   and MLX's GEMM tiles take the hidden width padded to a multiple of 8 (127 -> 128, ...; zero filters);
-- the 3 x 3 convolutions go through `mlx_graph._conv2d` (its channel padding onto MLX's fast tiles), as the graph
+- the 3 x 3 convolutions go through `mlx_convcore._conv2d` (its channel padding onto MLX's fast tiles), as the graph
   translation ran them.
 
 Each block's attention and FFN halves are evaluated one by one, one in flight (`_step`): MLX frees a command buffer's
@@ -31,10 +31,9 @@ import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
-from fastforks.shared import mlx_graph as mg
+from fastforks.shared import mlx_convcore as cc
 from fastforks.shared import mlx_port
-
-from .net.restormer_arch import WithBias_LayerNorm
+from fastforks.shared.mlx_skeleton import is_a
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -99,7 +98,7 @@ class _Block:
             msg = "Restormer MLX: convolution biases (bias=True) are not supported (upstream's models are bias-free)"
             raise NotImplementedError(msg)
         self.c, self.dtype = c, dtype
-        self.center = isinstance(m.norm1.body, WithBias_LayerNorm)
+        self.center = is_a(m.norm1.body, "WithBias_LayerNorm")
         self.qkv, self.qkv_b = self._fold(m.norm1.body, lambda: _np(at.qkv.weight)[:, :, 0, 0], (3 * c, c), dtype)
         self.dw = _arr((3, 3, 3 * c), dtype, lambda: _np(at.qkv_dwconv.weight)[:, 0].transpose(1, 2, 0))
         self.dw_b = mx.zeros((3 * c,), dtype)
@@ -134,7 +133,7 @@ class _Block:
     ) -> tuple[mx.array, mx.array | None]:
         """The bias-free 1 x 1 conv `w()` `[O, C]` after the norm `body` with its affine folded in: `[C, O]`, bias."""
         o, c = shape
-        b = _arr((o,), dtype, lambda: w() @ _np(body.bias)) if isinstance(body, WithBias_LayerNorm) else None
+        b = _arr((o,), dtype, lambda: w() @ _np(body.bias)) if is_a(body, "WithBias_LayerNorm") else None
         return _arr((c, o), dtype, lambda: (w() * _np(body.weight)[None, :]).T), b
 
     def _linear(self, x: mx.array, w: mx.array, b: mx.array | None) -> mx.array:
@@ -203,7 +202,7 @@ class MlxRestormer:
         return _arr(shape, self.dtype, lambda: view(_np(t)))
 
     def _conv(self, name: str, x: mx.array) -> mx.array:
-        return mg._conv2d(x, self.convs[name], ONE, ONE, ONE, 1)  # noqa: SLF001 - the translator's conv dispatch
+        return cc._conv2d(x, self.convs[name], ONE, ONE, ONE, 1)  # noqa: SLF001 - the translator's conv dispatch
 
     def _stage(self, name: str, x: mx.array) -> mx.array:
         for block in self.stages[name]:
@@ -212,8 +211,8 @@ class MlxRestormer:
 
     def __call__(self, image: mx.array) -> mx.array:
         """`Restormer.forward`."""
-        mg._KERNELS, mg._GEMM1X1 = False, True  # noqa: SLF001 - the translator's conv dispatch, as the export ran  # ty: ignore[unresolved-attribute]
-        mg._HALF_WINO_F32 = mg._HALF_WINO_PAD = False  # noqa: SLF001  # ty: ignore[unresolved-attribute]
+        cc._KERNELS, cc._GEMM1X1 = False, True  # noqa: SLF001 - the translator's conv dispatch, as the export ran
+        cc._HALF_WINO_F32 = cc._HALF_WINO_PAD = False  # noqa: SLF001
         try:
             return self._forward(mx.transpose(image, (0, 2, 3, 1)).astype(self.dtype))
         finally:

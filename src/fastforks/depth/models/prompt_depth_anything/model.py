@@ -10,10 +10,8 @@ from __future__ import annotations
 
 import contextlib
 import sys
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 
@@ -21,7 +19,6 @@ from fastforks._core.checkpoint import load_strict
 from fastforks._core.deferred_init import skipped_init
 from fastforks._core.half import pure_half
 from fastforks._core.mlx_cast import keep_float32
-from fastforks._core.preprocess import mean_std
 from fastforks.depth._runner import Forward, Runner, scale
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.shared import mlx_wrap
@@ -31,35 +28,17 @@ from fastforks.shared.depth_anything_v2 import fold_layer_scale, use_sdpa_attent
 
 from .fused import FusedViT, PromptFusedHead
 from .net import PromptDepthAnything
+from .params import EPS, PATCH, Params, network_size
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from fastforks._core.mlx import mx
     from fastforks.depth._runner import Context
 
-PATCH = 14  # fixed: the DINOv2 ViT-*/14 patch; upstream hard-codes it in `load_image`
 _CONFIGS = {  # upstream model_configs
     "vits": {"features": 64, "out_channels": [48, 96, 192, 384]},
     "vitl": {"features": 256, "out_channels": [256, 512, 1024, 1024]},
 }
-_EPS = 1e-6  # fixed: a constant prompt would divide by zero in upstream's min / max scaling
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params` + load options."""
-
-    arch: str  # "vits" or "vitl"
-    max_size: int  # longest network side, rounded down to a multiple of 14
-    cuda_graphs: bool
-
-
-def network_size(h: int, w: int, max_size: int) -> tuple[int, int]:
-    """Upstream `load_image`: shrink so that the longer side is `max_size // 14 * 14`; each side rounds down to 14."""
-    m = max(max_size // PATCH, 1) * PATCH
-    s = min(1.0, m / max(h, w))
-    return max(int(h * s) // PATCH, 1) * PATCH, max(int(w * s) // PATCH, 1) * PATCH
 
 
 def _assign_checkpoint(ctx: Context) -> bool:
@@ -106,7 +85,7 @@ def _resize(image: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
 def _range(prompt: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """Per-sample min and the (non-zero) max - min of a prompt `[B, 1, h, w]`, both `[B, 1, 1, 1]`."""
     lo = prompt.amin((1, 2, 3), keepdim=True)
-    return lo, (prompt.amax((1, 2, 3), keepdim=True) - lo).clamp_min(_EPS)
+    return lo, (prompt.amax((1, 2, 3), keepdim=True) - lo).clamp_min(EPS)
 
 
 def _restore(d: torch.Tensor, size: Sequence[int]) -> torch.Tensor:
@@ -212,82 +191,9 @@ class Kernels(Runner):
         self._graphs.release()
 
 
-class MlxPortable(Runner):
-    """Apple MLX (`device="mlx"`): the DINOv2 ViT, the DPT head and the prompt branches in MLX operations.
-
-    NumPy in and out (`arrays`), no PyTorch network: the image resize (OpenCV's area weights), the prompt's min / max
-    scaling and the output resize run in MLX and NumPy. Float32 or fp16 (fp32 output convolution).
-    """
-
-    dtypes = ("float32", "float16")
-    arrays = "numpy"
-    batch = None
-    Params = Params
-    prompt_depth = "required"
-    cache_mb = 128  # swept 128/256/512/1024: warm within 4 % (s) or flat (l), peak 15-30 % lower than at 1024
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert or read the cached weights and build the MLX network."""
-        super().__init__(ctx)
-        from fastforks._core.mlx import converted, request_cache  # noqa: PLC0415 - needs the mlx extra
-        from fastforks.shared.depth_anything_v2 import mlx_net as dav2  # noqa: PLC0415
-
-        from . import mlx_net  # noqa: PLC0415
-
-        def build() -> dict[str, Any]:
-            sd = ctx.state_dict(key="state_dict", strip="pipeline.")
-            return mlx_net.prepare(sd)
-
-        p32 = converted(ctx, mlx_net.LAYOUT, build, dtype=ctx.dtype, fp32=dav2.fp32)
-        self.engine = mlx_net.Engine(p32, ctx.params.arch, ctx.dtype)
-        norm = mean_std(ctx.io)
-        if norm is None:
-            msg = f"prompt_depth_anything: the MLX runner normalises with a mean / std, the card has {ctx.io.input!r}"
-            raise ValueError(msg)
-        self.norm = tuple(np.asarray(v, np.float32).reshape(1, 3, 1, 1) for v in norm)
-        request_cache(self, self.cache_mb)
-
-    def _image(self, image: np.ndarray, size: tuple[int, int]) -> mx.array:
-        """`[B, 3, H, W]` float32 in `[0, 1]` -> the normalised network input (`_resize` and `scale`)."""
-        from fastforks._core.mlx import mx  # noqa: PLC0415 - needs the mlx extra
-        from fastforks.shared import mlx_resize  # noqa: PLC0415 - Metal kernels
-
-        from . import mlx_net  # noqa: PLC0415
-
-        x = mx.array(image)
-        mean, std = self.norm
-        if size[0] > image.shape[-2] or size[1] > image.shape[-1]:  # the odd up-rounding: bicubic
-            return mlx_resize.bicubic(x, size, mean.ravel().tolist(), std.ravel().tolist())
-        if tuple(image.shape[-2:]) != size:
-            x = mlx_net.area(x, *size)
-        return (x - mx.array(mean)) / mx.array(std)
-
-    def __call__(  # ty: ignore[invalid-method-override] - an array runner: NumPy in and out
-        self,
-        image: np.ndarray,
-        _intrinsics: np.ndarray | None,
-        prompt_depth: np.ndarray,
-    ) -> dict[str, np.ndarray]:
-        """Metric depth `[B, H, W]` of a `[B, 3, H, W]` float32 batch and its depth prompts `[B, 1, h, w]`."""
-        from fastforks._core.mlx import mx  # noqa: PLC0415 - needs the mlx extra
-
-        from . import mlx_net  # noqa: PLC0415
-
-        x = self._image(image, network_size(*image.shape[-2:], self.ctx.params.max_size))
-        lo = prompt_depth.min(axis=(1, 2, 3), keepdims=True)
-        span = np.maximum(prompt_depth.max(axis=(1, 2, 3), keepdims=True) - lo, np.float32(_EPS))
-        prompt = mx.array(((prompt_depth - lo) / span).transpose(0, 2, 3, 1))
-        d = self.engine(x, prompt) * mx.array(span[:, 0]) + mx.array(lo[:, 0])
-        d = mlx_net.bilinear(d[..., None], *image.shape[-2:])[..., 0]
-        mx.eval(d)
-        return {"depth": np.asarray(d)}
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": MlxPortable,
-    "kernels_mlx": MlxPortable,
 }
 GRAPH_RUNNERS = {  # `FASTFORKS_MLX_GRAPH=1`: the exported-graph translation the hand port replaced
     "portable_mlx": mlx_wrap.port(Portable),

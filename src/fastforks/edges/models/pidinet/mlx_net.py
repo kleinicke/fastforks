@@ -31,7 +31,6 @@ from fastforks.shared.mlx_conv import resize
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import torch
 
 LAYOUT = "pidinet-v1"
 SOURCES = (Path(__file__),)
@@ -76,11 +75,11 @@ def _a(x: np.ndarray) -> mx.array:
     return mx.array(np.ascontiguousarray(x, dtype=np.float32))
 
 
-def prepare(state: dict[str, torch.Tensor]) -> dict[str, mx.array]:
+def prepare(state: dict[str, Any]) -> dict[str, mx.array]:
     """The checkpoint (controlnet_aux's, `module.` stripped) -> the float32 arrays `Network` uses (OHWI kernels)."""
 
     def get(k: str) -> np.ndarray:
-        return state[k].detach().double().numpy()
+        return state[k].astype(np.float64)
 
     blocks = [f"block{s}_{j}" for s, n in enumerate(STAGES, 1) for j in range(1, n + 1)]
     out: dict[str, mx.array] = {}
