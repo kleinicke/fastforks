@@ -508,9 +508,9 @@ def w12_inpaint() -> WF:
     note(
         g,
         "Inpainting with LaMa. Top: the object under a click (Segment, SAM 2.1) is removed; the mask is grown a "
-        "little so no outline is left. Bottom: a 200 x 200 square near the centre of a 768 px image is filled. To paint your own "
-        "mask, open the image in the mask editor (right-click > Open in MaskEditor) and connect the MASK output of "
-        "Load Image to `mask` instead.",
+        "little so no outline is left. Bottom: a 200 x 200 square near the centre of a 768 px image is filled. "
+        "To paint your own mask, open the image in the mask editor (right-click > Open in MaskEditor) "
+        "and connect the MASK output of Load Image to `mask` instead.",
     )
     img = load(g, "example.png", 0, 0)
     seg = g.add(
