@@ -182,7 +182,7 @@ def test_geometry_helpers(pack: Any, tmp_path: Path) -> None:  # noqa: F811
 
 
 def test_paths_stay_in_comfyui_folders(pack: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
-    """Paths are relative to the input, then the output folder; outside them only with the opt-in variable."""
+    """Paths are relative to the input, then the output folder; outside them only in the folders the owner lists."""
     convert = pack.convert
     inp, out, other = tmp_path / "in", tmp_path / "out", tmp_path / "other"
     for d in (inp / "sub", out, other):
@@ -190,13 +190,12 @@ def test_paths_stay_in_comfyui_folders(pack: Any, tmp_path: Path, monkeypatch: p
     for f in (inp / "sub" / "a.npy", out / "b.npy", other / "c.npy"):
         f.touch()
     roots = (inp, out)
-    monkeypatch.delenv(convert.ALLOW_ABSOLUTE, raising=False)
     assert convert.resolve_path(' "sub\\a.npy" ', "f", folders=roots) == inp / "sub" / "a.npy"  # quotes, Windows "\"
     assert convert.resolve_path("b.npy", "f", folders=roots) == out / "b.npy"
     assert convert.resolve_path(str(inp / "sub" / "a.npy"), "f", folders=roots) == inp / "sub" / "a.npy"
     assert convert.resolve_path("sub", "f", kind="folder", folders=roots) == inp / "sub"
     for outside in (str(other / "c.npy"), "../other/c.npy", "C:\\data\\c.npy", "~/c.npy"):
-        with pytest.raises(ValueError, match=f"depth_file: .* start ComfyUI with {convert.ALLOW_ABSOLUTE}=1"):
+        with pytest.raises(ValueError, match=f"depth_file: .* list its folder under `{convert.PATHS_KEY}`"):
             convert.resolve_path(outside, "depth_file", folders=roots)
     with pytest.raises(ValueError, match="depth_file: empty; type the name of a file"):
         convert.resolve_path(' "" ', "depth_file", folders=roots)
@@ -204,9 +203,15 @@ def test_paths_stay_in_comfyui_folders(pack: Any, tmp_path: Path, monkeypatch: p
         convert.resolve_path("sub", "f", folders=roots)
     with pytest.raises(FileNotFoundError, match=r"f: no file 'x\.npy' in"):
         convert.resolve_path("x.npy", "f", folders=roots)
-    monkeypatch.setenv(convert.ALLOW_ABSOLUTE, "1")
-    assert convert.resolve_path(str(other / "c.npy"), "f", folders=roots) == other / "c.npy"
-    assert convert.resolve_path("../other/c.npy", "f", folders=roots) == other / "c.npy"
+    monkeypatch.setattr(pack.fp, "get_input_directory", lambda: str(inp), raising=False)
+    monkeypatch.setattr(pack.fp, "get_output_directory", lambda: str(out), raising=False)
+    monkeypatch.delitem(pack.fp.paths, convert.PATHS_KEY, raising=False)
+    assert convert.comfy_folders() == (str(inp), str(out))
+    monkeypatch.setitem(pack.fp.paths, convert.PATHS_KEY, [str(other)])
+    assert convert.resolve_path(str(other / "c.npy"), "f") == other / "c.npy"
+    assert convert.resolve_path("c.npy", "f") == other / "c.npy"
+    with pytest.raises(ValueError, match="outside the allowed folders"):
+        convert.resolve_path(str(tmp_path / "secret"), "f")
 
 
 def test_geometry_nodes_run(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811, PLR0915

@@ -413,7 +413,7 @@ def load(label: str, backend: str, dtype: str, options: dict[str, Any] | None = 
 _PLAN_ENV = "FASTFORKS_MLX_PLAN_CACHE"  # the library's on-disk MLX plan cache (fastforks >= 0.3.0; ignored before)
 
 
-def setup_cache(environ: os._Environ[str] | dict[str, str] = os.environ, platform: str = sys.platform) -> None:
+def setup_cache(environ: os._Environ[str] | dict[str, str] = os.environ, platform: str = sys.platform) -> str:
     """Download weights and kernels into ComfyUI's `models/fastforks` (the first `fastforks` model folder).
 
     Files already in the HF hub or torch hub cache, the normal fastforks cache or other `fastforks` folders of
@@ -422,6 +422,9 @@ def setup_cache(environ: os._Environ[str] | dict[str, str] = os.environ, platfor
     after the user's own entries), and so are upstream checkpoints in `upscale_models` / `facerestore_models`
     / `facedetection` (`shared_folders`), all hash-checked. On macOS
     the MLX ports' first-run plans go to `models/fastforks/mlx-plans` unless `FASTFORKS_MLX_PLAN_CACHE` is set.
+
+    Returns:
+        The download folder.
     """
     import folder_paths  # noqa: PLC0415 - ComfyUI only
 
@@ -446,6 +449,7 @@ def setup_cache(environ: os._Environ[str] | dict[str, str] = os.environ, platfor
         # the next ComfyUI start reuses it. Set FASTFORKS_MLX_PLAN_CACHE to "" to turn it off.
         environ[_PLAN_ENV] = str(Path(dirs[0]) / "mlx-plans")
         log.info("fastforks: MLX first-run plans are kept in %s", environ[_PLAN_ENV])
+    return dirs[0]
 
 
 # fixed: ComfyUI folders where other nodes keep upstream checkpoints of our cards
@@ -493,7 +497,7 @@ def unload_all() -> None:
 def start() -> None:
     """Once per process, by whichever pack imports this module first: the unload hook and the cache folders."""
     install_unload_hook()
-    setup_cache()
+    _inputs.folder = setup_cache()
 
 
 def install_unload_hook() -> None:
@@ -721,16 +725,17 @@ def takes(mid: str, given: frozenset[str] = _IMAGE, prompts: frozenset[str] = fr
 
 
 class _Inputs:
-    """`contract().inputs` per model id, kept in `<FASTFORKS_CACHE>/comfyui-inputs.json` across ComfyUI starts.
+    """`contract().inputs` per model id, kept in `<folder>/comfyui-inputs.json` across ComfyUI starts.
 
     A contract imports the model's code (~8 ms per model, about 0.7 s of the pack's start for every listed model);
-    the file is valid while the installed fastforks sources are unchanged (`_source_stamp`). Without
-    `FASTFORKS_CACHE` (outside ComfyUI) nothing is kept on disk.
+    the file is valid while the installed fastforks sources are unchanged (`_source_stamp`). `folder` is the
+    download folder (`start`); without one (outside ComfyUI) nothing is kept on disk.
     """
 
     NAME = "comfyui-inputs.json"
 
-    def __init__(self) -> None:
+    def __init__(self, folder: str | None = None) -> None:
+        self.folder = folder
         self.data: dict[str, dict[str, Any]] | None = None
         self.stamp, self.path, self.new = "", None, False
 
@@ -759,10 +764,9 @@ class _Inputs:
 
     def _read(self) -> None:
         self.data = {}
-        cache = os.environ.get("FASTFORKS_CACHE")
-        if not cache:
+        if not self.folder:
             return
-        self.path, self.stamp = Path(cache) / self.NAME, _source_stamp()
+        self.path, self.stamp = Path(self.folder) / self.NAME, _source_stamp()
         with contextlib.suppress(OSError, ValueError):  # missing or unreadable: worked out again and rewritten
             kept = json.loads(self.path.read_text(encoding="utf-8"))
             if isinstance(kept, dict) and kept.get("stamp") == self.stamp:

@@ -13,6 +13,9 @@
 
 ## 0.4.0 (2026-12-02)
 
+ComfyUI registry packs only (changed after the `v0.4.0` tag): folders outside `input` / `output` are opened for path
+inputs under `fastforks_paths` in `extra_model_paths.yaml`; this replaces `FASTFORKS_COMFYUI_ALLOW_ABSOLUTE_PATHS`.
+
 Two small model families are new (PP-LCNet document orientation and UVDoc, for the document scanner); the other changes are backends, platforms and the ComfyUI packs.
 
 ### New models (2026-11-28 batch)

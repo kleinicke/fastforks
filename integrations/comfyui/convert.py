@@ -525,15 +525,19 @@ def read_depth(path: str | Path, unit: str = "m") -> torch.Tensor:
 _MAP_DIMS = 2
 
 
-ALLOW_ABSOLUTE = "FASTFORKS_COMFYUI_ALLOW_ABSOLUTE_PATHS"
+PATHS_KEY = "fastforks_paths"  # folders the server's owner opens to path inputs (extra_model_paths.yaml)
 _KINDS = {"file": Path.is_file, "folder": Path.is_dir, "file or folder": Path.exists}
 
 
-def comfy_folders() -> tuple[str, str]:
-    """ComfyUI's input and output folders."""
+def comfy_folders() -> tuple[str, ...]:
+    """ComfyUI's input and output folders, then the `fastforks_paths` folders of `extra_model_paths.yaml`."""
     import folder_paths  # noqa: PLC0415 - ComfyUI only
 
-    return str(folder_paths.get_input_directory()), str(folder_paths.get_output_directory())
+    try:
+        extra = folder_paths.get_folder_paths(PATHS_KEY)
+    except KeyError:  # none configured
+        extra = []
+    return str(folder_paths.get_input_directory()), str(folder_paths.get_output_directory()), *map(str, extra)
 
 
 def _absolute(path: str | Path) -> str:
@@ -556,10 +560,11 @@ def _inside(path: Path, roots: list[str]) -> bool:
 def resolve_path(text: str, name: str, *, kind: str = "file", folders: Sequence[str | Path] | None = None) -> Path:
     r"""The `kind` ("file", "folder", "file or folder") the input `name` names, in ComfyUI's input or output folder.
 
-    `text` is relative to the first of `folders` (default: ComfyUI's input, then output folder) that has it; quotes
+    `text` is relative to the first of `folders` (default: `comfy_folders`) that has it; quotes
     around it (Windows "Copy as path") are removed, and `\` works as a separator on every platform. A path outside
-    the folders (absolute, `C:\...`, `~`, or `..` out of them) is refused unless ComfyUI was started with
-    FASTFORKS_COMFYUI_ALLOW_ABSOLUTE_PATHS=1: a ComfyUI started with `--listen` must not read every file of the server.
+    the folders (absolute, `C:\...`, `~`, or `..` out of them) is refused: a ComfyUI started with `--listen` must
+    not read every file of the server. Its owner opens more folders under `fastforks_paths` in `extra_model_paths.yaml`
+    (`comfy_folders`).
 
     Raises:
         ValueError: An empty path, or one outside the folders.
@@ -573,10 +578,10 @@ def resolve_path(text: str, name: str, *, kind: str = "file", folders: Sequence[
     typed = raw if os.sep == "\\" else raw.replace("\\", "/")
     absolute = bool(PureWindowsPath(raw).drive) or raw.startswith(("/", "\\", "~"))
     candidates = [Path(typed).expanduser()] if absolute else [Path(r) / typed for r in roots]
-    if os.environ.get(ALLOW_ABSOLUTE) != "1" and not all(_inside(c, roots) for c in candidates):
+    if not all(_inside(c, roots) for c in candidates):
         msg = (
-            f"{name}: {raw!r} is outside ComfyUI's input and output folders; copy it into {roots[0]} and type the"
-            f" path relative to it, or start ComfyUI with {ALLOW_ABSOLUTE}=1 to allow any path"
+            f"{name}: {raw!r} is outside the allowed folders; copy it into {roots[0]} and type the path relative to"
+            f" it, or list its folder under `{PATHS_KEY}` in ComfyUI's extra_model_paths.yaml"
         )
         raise ValueError(msg)
     for c in candidates:

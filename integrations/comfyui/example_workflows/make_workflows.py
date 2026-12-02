@@ -1,15 +1,14 @@
 """Generate the example ComfyUI workflows (UI format) next to this file.
 
-Usage: python make_workflows.py OBJECT_INFO_JSON [OUT_DIR ...]
+Usage: python make_workflows.py [--only=w30,w31] OBJECT_INFO_JSON [OUT_DIR ...]
 OBJECT_INFO_JSON is the output of `curl localhost:8188/object_info` (or `tools/comfyui_run_workflows.py
-objinfo`); it supplies widget order and slot names so the files match the installed nodes. WORKFLOWS_ONLY=w30,w31
-writes only those (the comparison examples need the other packs' nodes installed).
+objinfo`); it supplies widget order and slot names so the files match the installed nodes. `--only` writes only
+those (the comparison examples need the other packs' nodes installed).
 """
 
 from __future__ import annotations
 
 import json
-import os
 import re
 import sys
 from pathlib import Path
@@ -1912,14 +1911,15 @@ def w48_parallax_clip() -> WF:
 
 def main() -> None:
     """Read the object info, write every workflow to each output folder."""
-    OI.update(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))
-    outs = [Path(p) for p in sys.argv[2:]] or [Path(__file__).parent]
-    if not sys.argv[2:]:  # the commercial pack's versions of the workflows whose models are not all commercial
+    args = [a for a in sys.argv[1:] if not a.startswith("--only=")]
+    only = [x for a in sys.argv[1:] if a.startswith("--only=") for x in a.removeprefix("--only=").split(",") if x]
+    OI.update(json.loads(Path(args[0]).read_text(encoding="utf-8")))
+    outs = [Path(p) for p in args[1:]] or [Path(__file__).parent]
+    if not args[1:]:  # the commercial pack's versions of the workflows whose models are not all commercial
         out = Path(__file__).parent.parent / "example_workflows_commercial"
         out.mkdir(exist_ok=True)
         for fn in (w11_edges, w41_normals, w42_point_tracking):
             fn(commercial=True).save(out / f"{NAMES[fn.__name__[:3]]}.json")
-    only = [x for x in os.environ.get("WORKFLOWS_ONLY", "").split(",") if x]  # e.g. w30,w31: without other packs' nodes
     for name, fn in WORKFLOWS.items():
         if only and fn.__name__[:3] not in only:
             continue
