@@ -89,6 +89,7 @@ def levels(parents: list[int]) -> list[tuple[list[int], list[int]]]:
 SIZE = 512  # fixed: the crops the network was trained on
 BODY_PADDING, HAND_PADDING = 1.25, 0.9  # fixed: crop side per box side (reference)
 ASPECT = 0.75  # fixed: boxes are widened to this width / height before they are squared (reference)
+MIN_SIDE = 1.0  # fixed: pixels; an empty box would give an infinite crop scale (the reference gives NaN)
 HAND_FACTOR = 10.0  # fixed: camera scale factor of the hand branch (model_config.yaml)
 WRIST_ANGLE = 1.4  # fixed: largest wrist rotation between body and hand decoder, radians (reference)
 HAND_PIXELS = 64.0  # fixed: smallest hand crop, image pixels (reference)

@@ -42,6 +42,7 @@ from .params import (
     LEFT_SCALE,
     LEFT_WRIST,
     LOWARMS,
+    MIN_SIDE,
     RIGHT_SCALE,
     RIGHT_WRIST,
     SHARED_SCALE,
@@ -71,7 +72,7 @@ def region(boxes: torch.Tensor, padding: float) -> Region:
     """The crops of `x0, y0, x1, y1` boxes `[P, 4]`."""
     centre = (boxes[:, :2] + boxes[:, 2:]) * 0.5
     w, h = ((boxes[:, 2:] - boxes[:, :2]) * padding).unbind(1)
-    side = torch.maximum(h, w / ASPECT)  # widened / heightened to 3 : 4, then squared on the longer side
+    side = torch.maximum(h, w / ASPECT).clamp(min=MIN_SIDE)  # widened / heightened to 3 : 4, then the longer side
     s = SIZE / side
     affine = boxes.new_zeros(boxes.shape[0], 2, 3)
     affine[:, 0, 0] = affine[:, 1, 1] = s

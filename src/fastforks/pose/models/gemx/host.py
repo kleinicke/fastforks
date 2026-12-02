@@ -14,6 +14,7 @@ import numpy as np
 SIZE = 256  # fixed: the crop's side in pixels
 ENLARGE = 1.2  # fixed: upstream's margin around a person box
 ASPECT = 0.75  # fixed: width / height of the fitted person box
+MIN_SIDE = 1.0  # fixed: pixels; an empty box would give an infinite crop scale (upstream divides by 0)
 MEAN = np.array((0.485, 0.456, 0.406), np.float32)
 STD = np.array((0.229, 0.224, 0.225), np.float32)
 _AB = 1024  # fixed: OpenCV's AB_SCALE (10 bits)
@@ -25,6 +26,7 @@ def square_boxes(boxes: np.ndarray) -> np.ndarray:
     b = np.asarray(boxes, np.float32)
     wh = b[:, 2:] - b[:, :2]
     side = np.maximum(wh[:, 1], wh[:, 0] / np.float32(ASPECT)) * np.float32(ENLARGE)
+    side = np.maximum(side, np.float32(MIN_SIDE))
     return np.concatenate(((b[:, :2] + b[:, 2:]) / np.float32(2), side[:, None]), 1)
 
 

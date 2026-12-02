@@ -39,6 +39,12 @@ def test_square_boxes_fit_a_3_to_4_person_box():
     np.testing.assert_allclose(host.square_boxes(boxes), [[25.0, 60.0, 96.0], [45.0, 20.0, 144.0]], rtol=1e-6)
 
 
+def test_an_empty_box_still_has_a_crop():
+    squares = host.square_boxes(np.array([[40.0, 50.0, 40.0, 50.0]], np.float32))
+    np.testing.assert_array_equal(squares, [[40.0, 50.0, host.MIN_SIDE]])
+    assert host.prepare(_image(), squares).shape == (1, 3, host.SIZE, host.SIZE)
+
+
 def test_camera_arithmetic_equals_the_heads():
     squares = np.array([[310.5, 200.25, 420.0], [-12.0, 700.0, 33.5]], np.float32)
     k = host.default_intrinsics(640, 480, 2)

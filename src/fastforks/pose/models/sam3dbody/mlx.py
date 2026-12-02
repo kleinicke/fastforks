@@ -34,6 +34,7 @@ from .params import (
     LEFT_SCALE,
     LEFT_WRIST,
     LOWARMS,
+    MIN_SIDE,
     RIGHT_SCALE,
     RIGHT_WRIST,
     SHARED_SCALE,
@@ -65,7 +66,7 @@ def region(boxes: np.ndarray, padding: float) -> Region:
     """`pipeline.region`."""
     centre = (boxes[:, :2] + boxes[:, 2:]) * np.float32(0.5)
     wh = (boxes[:, 2:] - boxes[:, :2]) * np.float32(padding)
-    side = np.maximum(wh[:, 1], wh[:, 0] / np.float32(ASPECT))
+    side = np.maximum(np.maximum(wh[:, 1], wh[:, 0] / np.float32(ASPECT)), np.float32(MIN_SIDE))
     s = np.float32(SIZE) / side
     affine = np.zeros((boxes.shape[0], 2, 3), np.float32)
     affine[:, 0, 0] = affine[:, 1, 1] = s
