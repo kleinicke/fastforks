@@ -20,7 +20,7 @@ settings = "the family's own net on NVIDIA GeForce RTX 5060 Ti (bf16 GEMMs, floa
 # maintainer decision 2026-11-21: the RoPE tables come from CPU torch.polar, whose scalar cos / sin differ between
 # MSVC UCRT and glibc (13452 of 524288 entries, last bit); Windows reads this golden, written by this family's tool
 # on Windows (FASTFORKS_GOLDEN_OS=windows). Upload it with `tools/stage_hf.py goldens` like the Linux one.
-sha256 = "525c0eaea2ba8149a4cc4a0424ac3d930649840143043c0639b18f36f00ee0c6"
+sha256 = "d94cc9babc62fe92644ed52a79b6eac8d03f162ca2d8d9fc00c93938dd1b6be0"
 upstream = "https://github.com/huawei-bayerlab/marigold-v2@main"
 settings = "the family's own net on NVIDIA GeForce RTX 5060 Ti (bf16 GEMMs, float32 glue) with exact_mask = True (bit-equal to the authors' code on an RTX 3090), lean checkpoint depth/Log-stage2, 1 step, CPU generator seed 2026, torch 2.14.1+cu130"
 
