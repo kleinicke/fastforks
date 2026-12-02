@@ -173,6 +173,17 @@ def test_download_errors(tmp_path):
         locate(spec_for(b"x"), group="fam", env_var=ENV)
 
 
+def test_download_into_a_full_disk_fails_before_fetching(tmp_path, monkeypatch):
+    src = tmp_path / "remote.bin"
+    src.write_bytes(b"x" * 4096)
+    usage = files.shutil.disk_usage(tmp_path)
+    monkeypatch.setattr(files.shutil, "disk_usage", lambda _: usage._replace(free=4095))
+    monkeypatch.setattr(files, "_fetch", lambda *_: pytest.fail("fetched"))
+    with pytest.raises(WeightsDownloadError, match=r"needs 4 KB, .* are free .* point FASTFORKS_CACHE"):
+        locate(spec_for(b"x" * 4096, src.as_uri()), group="fam", env_var=ENV)
+    assert not cache_files()
+
+
 def test_verification_is_remembered(tmp_path, monkeypatch):
     f = tmp_path / "w.bin"
     f.write_bytes(b"z")

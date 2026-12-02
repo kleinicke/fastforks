@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import errno
 import hashlib
 import http
 import json
@@ -515,6 +516,7 @@ def download(
     else:
         log.debug("downloading %s%s (part of the kernel download above)", url, size)
     try:
+        _check_space(dest.parent, n)
         if spec.member is None:
             _place(tmp / "file", _fetch(url, tmp / "file", _limit(spec.size), spec.size), spec, dest, url)
             return
@@ -612,6 +614,23 @@ class _Progress:
             self.logged = now
             of = f" of {_human_size(self.total)} ({100 * n // self.total} %)" if self.total else ""
             log.info("downloading %s: %s%s", self.what, _human_size(n), of)
+
+
+def _check_space(directory: Path, n: int | None) -> None:
+    """Refuse a download that cannot fit before fetching it: `n` bytes (the recorded size) into `directory`.
+
+    Raises:
+        OSError: `ENOSPC`. A file system that does not report its free space is not checked.
+    """
+    if not n:
+        return
+    try:
+        free = shutil.disk_usage(directory).free
+    except OSError:
+        return
+    if free < n:
+        msg = f"the download needs {_human_size(n)}, {_human_size(free)} are free in {directory}"
+        raise OSError(errno.ENOSPC, msg)
 
 
 def _copy(src: IO[bytes], out: Path, limit: int | None, what: str, progress: _Progress | None = None) -> str:
@@ -940,7 +959,9 @@ def _unavailable(  # noqa: PLR0913 - what the message needs
     by_hand = f"fetch it by hand from {spec.url} and put it in a directory listed in {env_var}"
     by_hand += f" (as <dir>/{group}/{spec.name}; its SHA-256 is checked)"
     code = cause.code if isinstance(cause, urllib.error.HTTPError) else None
-    if code in (401, 403):  # retrying cannot help: the host refuses us
+    if isinstance(cause, OSError) and cause.errno in (errno.ENOSPC, errno.EDQUOT):  # retrying cannot help either
+        advice = f"free disk space or point FASTFORKS_CACHE at a disk with room; or {by_hand}"
+    elif code in (401, 403):  # retrying cannot help: the host refuses us
         advice = f"the host refuses access (HTTP {code}: private repository or missing permission); {by_hand}"
     elif code == http.HTTPStatus.NOT_FOUND:
         advice = f"the host has no such file (HTTP 404: missing build or moved); {by_hand}"
