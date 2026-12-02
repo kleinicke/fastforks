@@ -129,8 +129,6 @@ class Kernels(Portable):
     launches (`kernels.sapiens2_ops`). The rounding steps of the portable path are kept.
     """
 
-    dtypes = ("float16",)
-
     def __init__(self, ctx: Context) -> None:
         """Portable's network, with each block's q / k / v weights packed into one matrix."""
         super().__init__(ctx)

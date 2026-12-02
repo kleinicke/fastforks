@@ -205,8 +205,6 @@ class Mlx(Runner):
 class Kernels(Portable):
     """fp16 on CUDA: the fused attention input, SwiGLU and decoder normalisation of `kernels.sapiens2_ops`."""
 
-    dtypes = ("float16",)
-
     def __init__(self, ctx: Context) -> None:
         """Portable's network, with each block's q / k / v weights packed into one matrix."""
         super().__init__(ctx)

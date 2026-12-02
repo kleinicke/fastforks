@@ -8,7 +8,7 @@ pack, convert each saved workflow (UI format) to the API format with the server'
     run --comfy DIR         start ComfyUI (a portable install's folder), run the workflows, write one jsonl row each
 
 Nodes whose type the server does not have (another pack's branch of a comparison workflow) are dropped, together with
-every output node that then lacks a required input. Run it through the GPU lock: `gpulock.py -- python ...`.
+every output node that then lacks a required input. Run it under the GPU lock of the machine.
 """
 
 from __future__ import annotations
