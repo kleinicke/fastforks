@@ -19,7 +19,7 @@ from fastforks.depth.models.unidepth_v2.net.utils import PinholeCamera
 from fastforks.depth.models.unidepth_v2.params import RATIO_BOUNDS
 from fastforks.depth.models.unidepth_v2.params import geometry as _geometry
 from fastforks.depth.models.unik3d import model as unik3d_model
-from fastforks.shared import midas_beit
+from fastforks.shared.midas_beit import _torch as midas_beit  # the module that holds the index cache
 from fastforks.shared.midas_beit.net.beit import Attention
 from synth import image
 from test_golden import HEAVY_CPU

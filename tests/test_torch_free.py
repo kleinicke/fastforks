@@ -334,6 +334,7 @@ def _refs() -> list[str]:
 @pytest.mark.parametrize("ref", _refs())
 def test_model_module_without_torch(ref):
     """The model module imports torch-free and its MLX runners compute on NumPy arrays."""
+    pytest.importorskip("mlx.core")  # the MLX modules import it at the top
     task = next(t for t, refs in TORCH_FREE.items() if ref in refs)
     _card, _ = registry.resolve(task, ref)
     code = (
