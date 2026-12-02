@@ -393,7 +393,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/xavysp/TEED/blob/40fa4b1391dc6424f88989d0ca75d5b592c8681d/LICENSE ; https://github.com/xavysp/TEED/tree/40fa4b1391dc6424f88989d0ca75d5b592c8681d/checkpoints/BIPED/5
 - Training data: BIPED (Barcelona Images for Perceptual Edge Detection) (BIPED (the repository's checkpoints/BIPED folder and README); the dataset is for non-commercial use.)
 - Options: `short_side` = 512 (>= 64; also `resolution`; also `detect_resolution`), `safe_steps` = 2 (0 to 255), `cuda_graphs` = True (speed only)
-- Kernel libraries: `smish`
+- Kernel libraries: `cv_resample`, `smish`
 - Variants: `teed`
 - Outputs: edges
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -423,7 +423,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `teed` | 0.00023 / 0.00137 | RTX 5060 Ti, torch 2.10.0+cu130 | `smish@c9aaf63e6ef7:sm_120` |
+| `teed` | 0.00023 / 0.00137 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@969307ab22a7:sm_120`, `smish@255046f9f723:sm_120` |
 
 </details>
 

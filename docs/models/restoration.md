@@ -995,6 +995,7 @@ Commercial use: yes.
 - Weights licence: MIT
 - Licence evidence: https://github.com/tanguymagne/UVDoc/blob/4c9b82b537057aff2526e6dd118a847cdd072e82/LICENSE ; https://github.com/tanguymagne/UVDoc/blob/4c9b82b537057aff2526e6dd118a847cdd072e82/README.md
 - Training data: Doc3D (synthetic rendered documents with 3-D shape, Stony Brook), UVDoc dataset (pseudo-photorealistic deformed documents, ETH Zurich IGL) (README / train.py: a mix of Doc3D (with the authors' added 2-D / 3-D grids) and the UVDoc dataset.)
+- Options: `cuda_graphs` = True (speed only)
 - Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`
 - Variants: `uvdoc`
 - Outputs: image
@@ -1011,7 +1012,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `uvdoc` | 0.00176 / 0.01257 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120` |
+| `uvdoc` | 0.00178 / 0.01307 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120` |
 
 ### Limitations
 
