@@ -30,6 +30,13 @@ upstream = "https://github.com/bytedance/LVFace@80bd20c8bb78e56eb708941180d800a2
 settings = "CPU float32, backbones.get_model('vit_t_dp005_mask0') + HF Glint360K weights, 120x120 astronaut face crop resized to 112x112 bilinear (float), (x - 0.5) / 0.5, L2-normalised, torch 2.14.1+cu130"
 
 [validated."lvface-b@1"]
+kernels = ["fvm_conv@f1d064e539e1:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00013
+p99_px = 0.00046
 
 [validated."lvface-b@1".windows]
 kernels = ["fvm_conv@4ab8391e0d66:sm_120"]
@@ -41,6 +48,13 @@ mean_px = 0.00014
 p99_px = 0.00044
 
 [validated."lvface-l@1"]
+kernels = ["fvm_conv@f1d064e539e1:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00011
+p99_px = 0.00035
 
 [validated."lvface-l@1".windows]
 kernels = ["fvm_conv@4ab8391e0d66:sm_120"]
@@ -52,6 +66,13 @@ mean_px = 0.00013
 p99_px = 0.00042
 
 [validated."lvface-s@1"]
+kernels = ["fvm_conv@f1d064e539e1:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00018
+p99_px = 0.00059
 
 [validated."lvface-s@1".windows]
 kernels = ["fvm_conv@4ab8391e0d66:sm_120"]
@@ -63,6 +84,13 @@ mean_px = 0.00019
 p99_px = 0.0007
 
 [validated."lvface-t@1"]
+kernels = ["fvm_conv@f1d064e539e1:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.00013
+p99_px = 0.00042
 
 [validated."lvface-t@1".windows]
 kernels = ["fvm_conv@4ab8391e0d66:sm_120"]

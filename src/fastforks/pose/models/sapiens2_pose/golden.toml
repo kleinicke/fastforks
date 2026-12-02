@@ -33,6 +33,13 @@ upstream = "https://github.com/facebookresearch/sapiens2@7e5bae88456ac418ff0e58e
 settings = "CPU float32, config test_pipeline + data_preprocessor + UDPHeatmap decode, flip test off (vis_pose.py protocol), torch 2.14.1+cu130"
 
 [validated."sapiens2-pose-0.4b@1"]
+kernels = ["sapiens2_ops@20cfca7e340c:sm_120", "swiglu@25fe34a2d389:sm_120"]
+symbols = {"sapiens2_ops" = {"inorm_apply" = "342d1cb585f3fe6f", "inorm_finalize" = "710a7f072d2dc48e", "inorm_stats" = "4a5729dafeee46cd", "qkv_prep" = "2b4030c6eaee34e3"}, "swiglu" = {"swiglu" = "407ccde1e32dee74"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 1.71769
+p99_px = 0.14503
 
 [validated."sapiens2-pose-0.4b@1".windows]
 kernels = ["sapiens2_ops@17af2d120c53:sm_120", "swiglu@25fe34a2d389:sm_120"]
@@ -44,6 +51,13 @@ mean_px = 1.71789
 p99_px = 0.1285
 
 [validated."sapiens2-pose-1b@1"]
+kernels = ["sapiens2_ops@20cfca7e340c:sm_120", "swiglu@25fe34a2d389:sm_120"]
+symbols = {"sapiens2_ops" = {"inorm_apply" = "342d1cb585f3fe6f", "inorm_finalize" = "710a7f072d2dc48e", "inorm_stats" = "4a5729dafeee46cd", "qkv_prep" = "2b4030c6eaee34e3"}, "swiglu" = {"swiglu" = "407ccde1e32dee74"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
+mean_px = 0.0207
+p99_px = 0.07134
 
 [validated."sapiens2-pose-1b@1".windows]
 kernels = ["sapiens2_ops@17af2d120c53:sm_120", "swiglu@25fe34a2d389:sm_120"]
