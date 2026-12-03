@@ -13,3 +13,10 @@ Memory trade-off: peak alloc ~300 -> 426 MB kernels / 435 MB portable (+~130 MB 
 
 ## 2026-12-03 coatnet_rmlp_2_rw_384 graphs admitted (native, OMP 4, 1 thread)
 graph_admit.py (fa230dd06): eager 10.038 -> graph 6.770 ms (TRT 3.69), logits max diff 0.0, peak alloc 443 -> 365 MB, reserved 792 -> 904 MB. Row: results/kgap/graph_admit.jsonl. Key added to APPROVED + BUILDER_VERSIONS (timm 1.0.30). Tests: linux_graph_defaults, speed_floor, policy pass.
+
+## 2026-12-03 deim-n/s/m/l/x + rtdetrv2-s/ms/m/l/x at 800x1344: graphs admitted (root cause of the 'deim-m 15.3 vs 5.08' row)
+Finding: current kernels default for a non-admitted key is eager and host-bound (deim-m: 835 kernels, 4.8 ms GPU, 15.4 ms wall; 355 cudnn_hacc conv calls through python). The old site rows (5.08) were measured when graphs were always on. graph_admit.py (22ea79f03), eager -> graph ms, logits/boxes diff 0.0 for all:
+deim-n 10.96 -> 2.48 | deim-s 12.45 -> 3.72 | deim-m 15.12 -> 5.07 | deim-l 18.68 -> 6.49 | deim-x 21.03 -> 9.51
+rtdetrv2-s 8.96 -> 4.11 | -ms 9.57 -> 5.40 | -m 10.25 -> 5.20 | -l 12.57 -> 6.52 | -x 13.79 -> 9.16 (TRT 1.1-5.6 ms; still ~2x).
+Rows: results/kgap/ga_det.jsonl; keys added to APPROVED. Tests (linux_graph_defaults, speed_floor, policy, docs) pass. Reserved memory +36..+76 MB (graph pool).
+Remaining 2x TRT gap of these families is GPU time (fp32 sgemm/magma 0.4+0.3 ms, 75 add + 41 addcmul + 69 silu elementwise kernels): next target.

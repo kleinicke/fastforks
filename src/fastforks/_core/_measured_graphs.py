@@ -645,6 +645,96 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
+    # deim-n-coco@1 native planar 800x1344. Measured deltas: -8.473 ms (10.955 -> 2.482 ms; reserved 124 -> 160 MB).
+    # Rows in the maintainers' log: kgap/ga_det.jsonl
+    ("deim-n-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("8536a97a57bad2951cb4679e8578be225e4a19db678ab568a44e538f4f0fc917",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # deim-s-coco@1 native planar 800x1344. Measured deltas: -8.734 ms (12.451 -> 3.717 ms; reserved 138 -> 194 MB).
+    # Rows in the maintainers' log: kgap/ga_det.jsonl
+    ("deim-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("a089c9eb798f8a0322e05f757fe8e8188eee34aa578788a35ec253bcec8a6b38",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # deim-m-coco@1 native planar 800x1344. Measured deltas: -10.049 ms (15.118 -> 5.069 ms; reserved 156 -> 218 MB).
+    # Rows in the maintainers' log: kgap/ga_det.jsonl
+    ("deim-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("2b6cd0582a4aa711f583982057b7fb0f3daebdd98e4dc168824714014c3219bc",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # deim-l-coco@1 native planar 800x1344. Measured deltas: -12.192 ms (18.684 -> 6.492 ms; reserved 194 -> 222 MB).
+    # Rows in the maintainers' log: kgap/ga_det.jsonl
+    ("deim-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("a9ac1f9bf51a41a7ec02c373c85e0109f84908dde11d80759b43248dcb638baa",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # deim-x-coco@1 native planar 800x1344. Measured deltas: -11.517 ms (21.029 -> 9.512 ms; reserved 260 -> 314 MB).
+    # Rows in the maintainers' log: kgap/ga_det.jsonl
+    ("deim-x-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("e729436f96d95e78dbf67452bf3fb654cd5bed37de43067f5cf0aafb24d0fc7a",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # rtdetrv2-s-coco@1 native planar 800x1344. Measured deltas: -4.849 ms (8.957 -> 4.108 ms; reserved 162 -> 236 MB).
+    # Rows in the maintainers' log: kgap/ga_det.jsonl
+    ("rtdetrv2-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400",),
+            ("2ace52184b620204004509b72752ac7bfe64aadaf7fc1d076b18df8ab5a5c77e",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # rtdetrv2-ms-coco@1 native planar 800x1344. Measured deltas: -4.164 ms (9.568 -> 5.404 ms; reserved 202 -> 244 MB).
+    # Rows in the maintainers' log: kgap/ga_det.jsonl
+    ("rtdetrv2-ms-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400",),
+            ("f2df6de019052b6f8fff31f6c2258c2aebc0a24663a4a4e4e957dd8deb446d80",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # rtdetrv2-m-coco@1 native planar 800x1344. Measured deltas: -5.042 ms (10.245 -> 5.203 ms; reserved 184 -> 260 MB).
+    # Rows in the maintainers' log: kgap/ga_det.jsonl
+    ("rtdetrv2-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400",),
+            ("ff617569a0b78adb857b3e7aefe10186e4222cdbf9661135ee0eb864c3fdb03e",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # rtdetrv2-l-coco@1 native planar 800x1344. Measured deltas: -6.045 ms (12.567 -> 6.522 ms; reserved 216 -> 270 MB).
+    # Rows in the maintainers' log: kgap/ga_det.jsonl
+    ("rtdetrv2-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400",),
+            ("a1f30829515a5096702dbf2ab2e06b5b0c7c6cd96234c257d9862abe45f03641",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # rtdetrv2-x-coco@1 native planar 800x1344. Measured deltas: -4.632 ms (13.789 -> 9.157 ms; reserved 278 -> 342 MB).
+    # Rows in the maintainers' log: kgap/ga_det.jsonl
+    ("rtdetrv2-x-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400",),
+            ("790b95401eca78a3167a2a044aa95a076ba3395354f8ad1caf5c8152eb629cfc",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
     # EfficientFormerV2-L. Request-15 deltas: -124.620, -127.783 ms.
     # Receipt SHA-256 c378bf2ebe5d41ea90ec7c2210cf7ac90bbf4d7c89e6737c450a2cb040e37241.
     ("efficientformerv2_l.snap_dist_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
