@@ -524,3 +524,10 @@ Result: rtmw-x-384 38.67 -> 36.91 ms (-4.6 %), rtmw-l 8.87 -> 8.84 ms. Goldens `
 ## 2026-12-03 Item 4j: yunet max-pools through the NHWC fp16 pool kernel
 Command: scratch/yu.py (1080x1920, B=1, graph-replay host env), gpulock-low, RTX 5060 Ti. The 4 `F.max_pool2d` calls were functional, so `replace_maxpool` (which only swaps `nn.MaxPool2d` modules) skipped them: 4 torch pools 0.255 ms. Change: yunet's net uses one `nn.MaxPool2d(2)` module (no parameters).
 Result: yunet-s 1.55 -> 1.34 ms, yunet-n 1.78 -> 1.53 ms (TRT 0.68 / 0.79). Goldens `-k yunet` 7 passed. Not changed: making `replace_maxpool` handle functional `F.max_pool2d` everywhere (about 25 files use it; needs per-family goldens). The fp32 pad copy (0.126 ms) remains.
+
+## Item 5: full-table fresh sweep (2026-12-03d, commit 87ad70af9, RTX 5060 Ti)
+Command: scratch/fresh_sweep_d.sh (capped unit, gpulock-low, graph host env: graphenv PYTHONPATH, PYTORCH_CUDA_ALLOC_CONF=backend:native, OMP_NUM_THREADS=4).
+Raw: results/kgap_trt/final/sweep_fresh_2026-12-03d.jsonl (195 rows). Table: results/kgap_trt/gap_table_fresh_2026-12-03d.tsv (kernel_vs_trt.py with --fresh, 180 fresh rows, rest keep previous numbers).
+- 15 refs have no measurement because kernel binaries 404 on HF (uploaded at release): las2-m/s, waft-stereo-s, ben2, u2net family, isnet(-general-use), ema-vfi (4), inspyrenet (vit_gemm), hed.
+- pe-core/pe-spatial rows now 0.78-1.07 ms (t16/s16) instead of ~4 ms eager; ratios 1.8x (s/t), 1.1-1.3x (b/l/g).
+- Updated: parseq 3.24 ms (1.94x), yunet-s 1.37 / yunet-n 1.55 ms (~2.0x), rtmw-x-384 36.7 ms (1.90x), efficientformerv2 1.6-1.7x.
