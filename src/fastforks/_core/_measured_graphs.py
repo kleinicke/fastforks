@@ -1419,4 +1419,434 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
+    # efficientformerv2_s0.snap_dist_in1k@1 224x224. Deltas: -4.822 ms (6.118 -> 1.296; res 66 -> 78 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("efficientformerv2_s0.snap_dist_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("ad4ce93472a2589572d46370ea214937a10bd522e35da9ccb7b10fd7eeb68f0c",)), _TORCH_214_NATIVE
+    ),
+    # rtmdet-m-person@1 800x1344. Deltas: -1.021 ms (4.844 -> 3.823; res 158 -> 328 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("rtmdet-m-person@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (_FVM_KERNELS, ("235e820939cb2ff33c505441e71f7e9532958c281636a963c6829d100867aed9",)), _TORCH_214_NATIVE
+    ),
+    # bisenet-face-parsing@1 1024x2048. Deltas: -0.905 ms (3.282 -> 2.377; res 202 -> 236 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("bisenet-face-parsing@1", "kernels", "float16", "f32-bchw-contiguous", (1024, 2048)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "igev@f075827d68c6:sm_120"),
+            ("468e13ca13a9b43cc0881a9f99083a430e9c0a38abd935431d1c28ee94b26567",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # inception_v3.tv_in1k@1 224x224. Deltas: -1.856 ms (3.283 -> 1.427; res 226 -> 332 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("inception_v3.tv_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("0cc3c7bd75056d25e46cba549dc184522069b81e9787eff6df84f397bd52a5ef",)), _TORCH_214_NATIVE
+    ),
+    # hgnetv2_b3.ssld_stage2_ft_in1k@1 224x224. Deltas: -3.094 ms (4.119 -> 1.025; res 86 -> 172 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("hgnetv2_b3.ssld_stage2_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("f9769b32ab1f6a4f127821f5776f6a19b736149af4f3ec22bab339748bf2dac7",)), _TORCH_214_NATIVE
+    ),
+    # densenet121.tv_in1k@1 224x224. Deltas: -3.809 ms (5.211 -> 1.402; res 90 -> 154 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("densenet121.tv_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("a639ec97d7c33b07ae66f0b5fb7d0192f95a3b11b7576c66c0126c2a727c4395",)), _TORCH_214_NATIVE
+    ),
+    # fastvit_sa24.apple_dist_in1k@1 256x256. Deltas: -2.230 ms (3.755 -> 1.525; res 118 -> 178 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("fastvit_sa24.apple_dist_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (256, 256)): _profiles(
+        (_FVM_KERNELS, ("c38594c380a5542da9e6ac3c36af95ab180d54e8982c822c677e452e03217a10",)), _TORCH_214_NATIVE
+    ),
+    # wd-convnext-tagger-v3@1 448x448. Deltas: -1.284 ms (5.847 -> 4.563; res 288 -> 412 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("wd-convnext-tagger-v3@1", "kernels", "float16", "f32-bchw-contiguous", (448, 448)): _profiles(
+        (_FVM_KERNELS, ("77ad172eb1f7a697dc629bef7da7d50402e93ef0b1c86d7f69a865d31be64022",)), _TORCH_214_NATIVE
+    ),
+    # fastvit_t12.apple_dist_in1k@1 256x256. Deltas: -1.079 ms (1.979 -> 0.900; res 66 -> 98 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("fastvit_t12.apple_dist_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (256, 256)): _profiles(
+        (_FVM_KERNELS, ("eadebc66215173c3892da3bcb09b504c488aa242208cec16083d8d2b2c344fb0",)), _TORCH_214_NATIVE
+    ),
+    # fastvit_t8.apple_dist_in1k@1 256x256. Deltas: -0.972 ms (1.791 -> 0.819; res 118 -> 94 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("fastvit_t8.apple_dist_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (256, 256)): _profiles(
+        (_FVM_KERNELS, ("9e31da81a225d20bc9e326baf1cc88ccc0e68fe2c43ea0154a870c409747f6aa",)), _TORCH_214_NATIVE
+    ),
+    # efficientformer_l1.snap_dist_in1k@1 224x224. Deltas: -2.191 ms (3.011 -> 0.820; res 158 -> 210 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("efficientformer_l1.snap_dist_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("dab9ad0e328fe94a9c155497dc3f46cb456ae0223e19184d377e03adc3e3e08e",)), _TORCH_214_NATIVE
+    ),
+    # repvit_m2_3.dist_450e_in1k@1 224x224. Deltas: -5.255 ms (7.034 -> 1.779; res 110 -> 166 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("repvit_m2_3.dist_450e_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("14ae2ea276682bb33dfa8313abdca16ac8f8ee7cb76e95f938c431f39afd8d6f",)), _TORCH_214_NATIVE
+    ),
+    # hgnetv2_b2.ssld_stage2_ft_in1k@1 224x224. Deltas: -2.737 ms (3.631 -> 0.894; res 78 -> 126 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("hgnetv2_b2.ssld_stage2_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("184700043cfb108f74b88537344f37ab97060d2e47afe1485c823e551b85655a",)), _TORCH_214_NATIVE
+    ),
+    # convnext_small.fb_in22k_ft_in1k_384@1 224x224. Deltas: -2.850 ms (5.495 -> 2.645; res 164 -> 188 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("convnext_small.fb_in22k_ft_in1k_384@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("17e4aa3c6ba437a7ba160dc2792c86ec35a22d4a9d51443f0422e97e14f49097",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # convnext_small.fb_in1k@1 224x224. Deltas: -4.065 ms (6.017 -> 1.952; res 142 -> 186 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("convnext_small.fb_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("5ec5ed9e97fb835093aaf3e6c3fce406b160b367117b6a2b8c7b703386218d1b",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # hgnetv2_b5.ssld_stage2_ft_in1k@1 224x224. Deltas: -2.793 ms (4.183 -> 1.390; res 150 -> 254 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("hgnetv2_b5.ssld_stage2_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("839782a6a43c68f93821ebed03795fb3d38989a208acd1011e7e61dceb9d2693",)), _TORCH_214_NATIVE
+    ),
+    # hgnetv2_b4.ssld_stage2_ft_in1k@1 224x224. Deltas: -1.803 ms (2.770 -> 0.967; res 102 -> 172 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("hgnetv2_b4.ssld_stage2_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("8d05f750c5301cd5c7d5139ae2417d13711da2c6ab067653579848bf31dcbeba",)), _TORCH_214_NATIVE
+    ),
+    # repvit_m2_3.dist_300e_in1k@1 224x224. Deltas: -5.263 ms (7.042 -> 1.779; res 110 -> 166 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("repvit_m2_3.dist_300e_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("6fb7b94f16070547b1c6941873530093858edeef72cde0ce91f26e523501eff0",)), _TORCH_214_NATIVE
+    ),
+    # tiny_vit_11m_224.dist_in22k_ft_in1k@1 224x224. Deltas: -2.770 ms (3.828 -> 1.058; res 72 -> 122 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("tiny_vit_11m_224.dist_in22k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (("fvm_conv@f1d064e539e1:sm_120",), ("b08354fdef9d217fc07df517162c1ae6f473e091c48b9575dc339e0bd538b1b6",)),
+        _TORCH_214_NATIVE,
+    ),
+    # convnext_small.fb_in22k_ft_in1k@1 224x224. Deltas: -4.054 ms (5.999 -> 1.945; res 142 -> 186 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("convnext_small.fb_in22k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("2457488bec2ffcb2061b9e3fdd63360114549615e3e35ef6dc5c5efe549cbbc9",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # convnext_tiny.fb_in22k_ft_in1k_384@1 224x224. Deltas: -1.412 ms (3.090 -> 1.678; res 122 -> 146 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("convnext_tiny.fb_in22k_ft_in1k_384@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("a5cbe10cfa2e90ec787a082253033ac0a61de0264b68210815a988e53a1a5d7c",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # shvit_s3.in1k@1 224x224. Deltas: -6.348 ms (7.476 -> 1.128; res 84 -> 112 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("shvit_s3.in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("1d34510f19259c4ea7840e63fa4ed69d0160478c310eeb8bbd092c4e38ca41f1",)), _TORCH_214_NATIVE
+    ),
+    # shvit_s2.in1k@1 224x224. Deltas: -5.596 ms (6.685 -> 1.089; res 80 -> 104 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("shvit_s2.in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("7a8861fe040a552ce75cf8d2dd7c443a69d51c56e8e5cc5d1219aa50677d0cee",)), _TORCH_214_NATIVE
+    ),
+    # convnext_small.fb_in22k@1 224x224. Deltas: -4.114 ms (6.010 -> 1.896; res 142 -> 186 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("convnext_small.fb_in22k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("73a192db2a11f1afd86556fcbcdf589dab94af7d4e5a0fe3d57f492bca5159e1",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # convnext_tiny.fb_in1k@1 224x224. Deltas: -2.012 ms (3.278 -> 1.266; res 100 -> 144 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("convnext_tiny.fb_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("08b9dc9c3a3a29421de7996761e176501896d1ae7fc3085cf56a643772329276",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # tiny_vit_21m_224.dist_in22k_ft_in1k@1 224x224. Deltas: -2.517 ms (3.848 -> 1.331; res 96 -> 136 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("tiny_vit_21m_224.dist_in22k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (("fvm_conv@f1d064e539e1:sm_120",), ("e223acf2362cd6fc07f796cb54b103334626f3f6c8fe3765f242448b4d4d9301",)),
+        _TORCH_214_NATIVE,
+    ),
+    # resnet18.tv_in1k@1 224x224. Deltas: -0.384 ms (0.971 -> 0.587; res 68 -> 178 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("resnet18.tv_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("f37072fd47e89c5e827621c5baffa7500819f7896bbacec160b1a16c560e07ec",)), _TORCH_214_NATIVE
+    ),
+    # convnext_tiny.fb_in22k_ft_in1k@1 224x224. Deltas: -1.998 ms (3.262 -> 1.264; res 100 -> 144 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("convnext_tiny.fb_in22k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("77b619e187de71bce58721689da0c009e84cc20677293d7d43105307e34d868a",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # hgnetv2_b6.ssld_stage2_ft_in1k@1 224x224. Deltas: -3.202 ms (5.407 -> 2.205; res 214 -> 392 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("hgnetv2_b6.ssld_stage2_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("4febffb69be0dfa0773d15f1c800bdb51d220b9b6d1271ffe7567f815e68a745",)), _TORCH_214_NATIVE
+    ),
+    # hgnetv2_b1.ssld_stage2_ft_in1k@1 224x224. Deltas: -2.046 ms (2.749 -> 0.703; res 62 -> 106 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("hgnetv2_b1.ssld_stage2_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("4a9d49b24bcab4d76136c5468ba9c982962cad85dda3efae4484446592331957",)), _TORCH_214_NATIVE
+    ),
+    # swin_base_patch4_window7_224.ms_in22k_ft_in1k@1 224x224. Deltas: -6.839 ms (9.124 -> 2.285; res 248 -> 282 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    (
+        "swin_base_patch4_window7_224.ms_in22k_ft_in1k@1",
+        "kernels",
+        "float16",
+        "f32-bchw-contiguous",
+        (224, 224),
+    ): _profiles(
+        (_FVM_KERNELS, ("c5d8c5ec47726ea2f4fd2b60954972ffe9d765f2c166812ffc2b1d61eef02cb8",)), _TORCH_214_NATIVE
+    ),
+    # resnet50.tv2_in1k@1 224x224. Deltas: -0.825 ms (1.776 -> 0.951; res 110 -> 208 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("resnet50.tv2_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("11ad3fa62ca79e40addfd354a8ec4b7c75143b3038b8d2a807fbc68deab379ca",)), _TORCH_214_NATIVE
+    ),
+    # convnextv2_base.fcmae_ft_in22k_in1k@1 224x224. Deltas: -6.994 ms (10.066 -> 3.072; res 304 -> 378 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("convnextv2_base.fcmae_ft_in22k_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("3b04d2fd7f5268b706210542bd6b6833ad75d6a5e4612a1ae34e8414dbd50b81",)), _TORCH_214_NATIVE
+    ),
+    # efficientformer_l3.snap_dist_in1k@1 224x224. Deltas: -4.015 ms (5.332 -> 1.317; res 232 -> 306 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("efficientformer_l3.snap_dist_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("ab0c5bfd7c1863e6b7625a08615d0ea88b6acb978d30fdd0fbb24e2e12da3e2a",)), _TORCH_214_NATIVE
+    ),
+    # efficientformer_l7.snap_dist_in1k@1 224x224. Deltas: -5.784 ms (7.939 -> 2.155; res 352 -> 666 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("efficientformer_l7.snap_dist_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("c497103536ff7d140713aea3d5122100f791e74c3f4fa132e471848b160b3d68",)), _TORCH_214_NATIVE
+    ),
+    # mobilenetv4_conv_medium.e500_r256_in1k@1 224x224. Deltas: -1.599 ms (2.367 -> 0.768; res 74 -> 90 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("mobilenetv4_conv_medium.e500_r256_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("35ca23dc46c0075d9acdcab06d30e5395c4d97e422d8cb5e5e627823aeb7c1fa",)), _TORCH_214_NATIVE
+    ),
+    # mobilenetv1_100.ra4_e3600_r224_in1k@1 224x224. Deltas: -0.520 ms (1.017 -> 0.497; res 62 -> 68 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("mobilenetv1_100.ra4_e3600_r224_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("15c2f1411deb8e0533acbb41fe9523062f80d444d0393e7ad2b429f41378efc3",)), _TORCH_214_NATIVE
+    ),
+    # pe-core-s16-384@1 224x224. Deltas: -2.962 ms (4.032 -> 1.070; res 94 -> 128 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("pe-core-s16-384@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("b07ccd4489dcef7e1d2f3878a8232eb2457ba5b2d2086bd1512def4644cbfdda",)), _TORCH_214_NATIVE
+    ),
+    # deit_base_patch16_224.fb_in1k@1 224x224. Deltas: -1.599 ms (3.373 -> 1.774; res 218 -> 262 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("deit_base_patch16_224.fb_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("cd2da27b74ed7f68b599f16c77af3e1e80f01c75f9ad96029d22ce747a247e8e",)), _TORCH_214_NATIVE
+    ),
+    # repvit_m1_5.dist_450e_in1k@1 224x224. Deltas: -4.172 ms (5.491 -> 1.319; res 66 -> 96 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("repvit_m1_5.dist_450e_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("222d8399b87bc23e6b57557284d9660e09ca9ec950b840a3147f865b6175838f",)), _TORCH_214_NATIVE
+    ),
+    # tiny_vit_5m_224.dist_in22k_ft_in1k@1 224x224. Deltas: -2.830 ms (3.799 -> 0.969; res 70 -> 98 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("tiny_vit_5m_224.dist_in22k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (("fvm_conv@f1d064e539e1:sm_120",), ("6887cbcb87b340515b477b1582bdada6a7cafff15720dd1a9c102b3aaa579c82",)),
+        _TORCH_214_NATIVE,
+    ),
+    # repvit_m1_5.dist_300e_in1k@1 224x224. Deltas: -4.223 ms (5.539 -> 1.316; res 66 -> 96 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("repvit_m1_5.dist_300e_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("1df0cc52b089c5e3c2d6566eadcba0f508328a683f54b9170a55560f5ebe8ff0",)), _TORCH_214_NATIVE
+    ),
+    # vit_base_patch16_224.augreg2_in21k_ft_in1k@1 224x224. Deltas: -1.572 ms (3.347 -> 1.775; res 218 -> 262 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    (
+        "vit_base_patch16_224.augreg2_in21k_ft_in1k@1",
+        "kernels",
+        "float16",
+        "f32-bchw-contiguous",
+        (224, 224),
+    ): _profiles(
+        (_FVM_KERNELS, ("32aa17d6e17b43500f531d5f6dc9bc93e56ed8841b8a75682e1bb295d722405b",)), _TORCH_214_NATIVE
+    ),
+    # efficientnet_v2_s.tv_in1k@1 224x224. Deltas: -5.133 ms (7.156 -> 2.023; res 132 -> 186 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("efficientnet_v2_s.tv_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("dd5fe13b1d60ec15317ccc8ca158186e134d3366c3dde9cb9a4e301f2dc66c74",)), _TORCH_214_NATIVE
+    ),
+    # tiny_vit_21m_384.dist_in22k_ft_in1k@1 384x384. Deltas: -1.599 ms (3.508 -> 1.909; res 152 -> 182 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("tiny_vit_21m_384.dist_in22k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (384, 384)): _profiles(
+        (("fvm_conv@f1d064e539e1:sm_120",), ("db553e0da53f9d97d1415b0d541cee1057954d4e17f279357d5e695ef55c2ed9",)),
+        _TORCH_214_NATIVE,
+    ),
+    # convnext_large.fb_in1k@1 224x224. Deltas: -2.467 ms (5.946 -> 3.479; res 452 -> 620 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("convnext_large.fb_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("657d0be988c24d14138f74805c34c69b5e493596a92dadbd3a63e7079ddbe28e",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # falconsai-nsfw-vit@1 224x224. Deltas: -1.574 ms (3.296 -> 1.722; res 218 -> 280 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("falconsai-nsfw-vit@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("97b2ce64ec146884b37f98ee7944ca4891aa72f6827dc0cb10684a1cbecd5830",)), _TORCH_214_NATIVE
+    ),
+    # convnext_large.fb_in22k_ft_in1k@1 224x224. Deltas: -2.489 ms (5.900 -> 3.411; res 452 -> 620 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("convnext_large.fb_in22k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("e70c6c68fbd2bc7a4151f6004553116f0787dd9c08162fcfced6064f9fe77cee",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # convnext_base.fb_in22k_ft_in1k_384@1 224x224. Deltas: -2.299 ms (5.415 -> 3.116; res 244 -> 266 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("convnext_base.fb_in22k_ft_in1k_384@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("bc0cfafc7d7755e8271f51343c4374725bf6409c0434e64028a863c4aca7d9fe",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # pe-spatial-s16-512@1 224x224. Deltas: -2.797 ms (3.834 -> 1.037; res 94 -> 106 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("pe-spatial-s16-512@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("ed334e352f8490867ca875ce13f8db766497f32a30f88b3a6c87da89a2649229",)), _TORCH_214_NATIVE
+    ),
+    # repvit_m1_0.dist_450e_in1k@1 224x224. Deltas: -2.521 ms (3.426 -> 0.905; res 52 -> 66 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("repvit_m1_0.dist_450e_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("9350ed15b205ec9d4ebcde95333e8a9ad2ddda26510a358b57b81fd8a8fde055",)), _TORCH_214_NATIVE
+    ),
+    # convnext_base.fb_in22k_ft_in1k@1 224x224. Deltas: -3.795 ms (5.920 -> 2.125; res 226 -> 270 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("convnext_base.fb_in22k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("4853efc8d5dd3ed9b0f888a9c601d7556373599f944f9ac79af8b8ec81aa7381",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # convnext_base.fb_in1k@1 224x224. Deltas: -3.730 ms (5.858 -> 2.128; res 226 -> 270 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("convnext_base.fb_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("0d397521d5943d55f8fda5d98560b70e9d8e6a4b68c26bdaf806669961123487",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # convnext_tiny.fb_in22k@1 224x224. Deltas: -2.066 ms (3.274 -> 1.208; res 100 -> 166 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("convnext_tiny.fb_in22k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("2b40f8d53b566a8c08c0c75f93ff5ac6fa33bd213afb27ee40766af7ffe5943b",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # repvit_m1_1.dist_300e_in1k@1 224x224. Deltas: -2.412 ms (3.290 -> 0.878; res 54 -> 72 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("repvit_m1_1.dist_300e_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("0c1a155cef8febda765b17e27a6a8d5c201281bf8247700f9aa311cbaa5f47fb",)), _TORCH_214_NATIVE
+    ),
+    # shvit_s1.in1k@1 224x224. Deltas: -5.738 ms (6.656 -> 0.918; res 54 -> 70 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("shvit_s1.in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("ba604812c7952d9b9c90fc0790651bfc669df573ca3d3bfdbdaec619a3986fad",)), _TORCH_214_NATIVE
+    ),
+    # hgnetv2_b0.ssld_stage2_ft_in1k@1 224x224. Deltas: -1.821 ms (2.487 -> 0.666; res 80 -> 88 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("hgnetv2_b0.ssld_stage2_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("a84094d2a9edc77106d797ee48ed41a806123f5ca786b32388f344577da0d150",)), _TORCH_214_NATIVE
+    ),
+    # repvit_m1_1.dist_450e_in1k@1 224x224. Deltas: -2.396 ms (3.272 -> 0.876; res 54 -> 72 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("repvit_m1_1.dist_450e_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("071d227f69657c02d1bee8ae3317772ce7f9540af6f7865bf27e3f051e2cd160",)), _TORCH_214_NATIVE
+    ),
+    # repvit_m1_0.dist_300e_in1k@1 224x224. Deltas: -2.625 ms (3.534 -> 0.909; res 52 -> 66 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("repvit_m1_0.dist_300e_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("792cf8a2e2651a1584bb5f23b9e38c3bfdf38da0dd2ecc6f0bdffa858356daa0",)), _TORCH_214_NATIVE
+    ),
+    # repvit_m0_9.dist_450e_in1k@1 224x224. Deltas: -2.646 ms (3.527 -> 0.881; res 46 -> 60 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("repvit_m0_9.dist_450e_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("c2dd32622df856ea7a68d6b241c1623f0e6fbec8acde381a3519cb5a5463e9cf",)), _TORCH_214_NATIVE
+    ),
+    # pe-core-t16-384@1 224x224. Deltas: -3.288 ms (4.089 -> 0.801; res 48 -> 60 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("pe-core-t16-384@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("d97f3436c9bf0cf067d92954d868012df87b74d438d153e386a4d2295166c253",)), _TORCH_214_NATIVE
+    ),
+    # repvit_m0_9.dist_300e_in1k@1 224x224. Deltas: -2.626 ms (3.515 -> 0.889; res 46 -> 60 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("repvit_m0_9.dist_300e_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("89440fd4da9cadffbf80c36b7aef1c3e4aefa133348e3d93f348112f8eff75f9",)), _TORCH_214_NATIVE
+    ),
+    # pe-spatial-t16-512@1 224x224. Deltas: -2.988 ms (3.765 -> 0.777; res 48 -> 56 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("pe-spatial-t16-512@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("7242055f36d8973c569cfdd1c26ebdef0f4c00e8e4acdad1a7ffc6e94fa8043a",)), _TORCH_214_NATIVE
+    ),
+    # efficientvit_b2.r288_in1k@1 224x224. Deltas: -1.814 ms (3.059 -> 1.245; res 118 -> 184 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("efficientvit_b2.r288_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("f5726851b5c55fab49f8302a79c3a898814e11bc20df76cc23cab28ae15c7328",)), _TORCH_214_NATIVE
+    ),
+    # squeezenet1_1.tv_in1k@1 224x224. Deltas: -0.441 ms (0.933 -> 0.492; res 10 -> 16 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("squeezenet1_1.tv_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("b8a52dc049b60e4b6ab68ad0df457362afab8b6304b2febdc1650a5dab4d7e7b",)), _TORCH_214_NATIVE
+    ),
+    # alexnet.tv_in1k@1 224x224. Deltas: -0.143 ms (0.877 -> 0.734; res 240 -> 492 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("alexnet.tv_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("7be5be791159472b1fbf3c69796f7cb30dca7ad8466c2df70058c37116cdee02",)), _TORCH_214_NATIVE
+    ),
+    # efficientnet_b0.tv_in1k@1 224x224. Deltas: -2.691 ms (3.587 -> 0.896; res 84 -> 146 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("efficientnet_b0.tv_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("7f5810bc96def8f7552d5b7e68d53c4786f81167d28291b21c0d90e1fca14934",)), _TORCH_214_NATIVE
+    ),
+    # dinov2-vits14@1 224x224. Deltas: -2.359 ms (3.304 -> 0.945; res 92 -> 120 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("dinov2-vits14@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120"),
+            ("b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # dinov2-vits14-reg@1 224x224. Deltas: -2.102 ms (3.050 -> 0.948; res 92 -> 120 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("dinov2-vits14-reg@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120"),
+            ("f433177089a681826f849f194ece3bb48f4d63fb38d32fc837e3dc7a4e5641fb",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # mobilenet_v3_large.tv2_in1k@1 224x224. Deltas: -1.747 ms (2.419 -> 0.672; res 66 -> 78 MB).
+    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    ("mobilenet_v3_large.tv2_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("5c1a416349c4cf298f2a6a5e2600ed0ee55e604713578f5e74e6bc8bcaef7997",)), _TORCH_214_NATIVE
+    ),
 }

@@ -55,3 +55,6 @@ GPU kernel time 30.4 ms/call (TRT 16.3): convs ~12 ms, GroupNorm (normalize_silu
 
 ## 2026-12-03 faster-rcnn-r50-fpn-3x 800x1344 (kernels, profile only, no change)
 GPU kernel time 17.5 ms/call (wall 18.9, TRT 5.35): convs ~8 ms (fp16, fp32-out epilogues), box head GEMMs ~3 ms, roi_align 1.0, NMS gather 0.5, upsample 0.6, elementwise ~1.5 ms over 633 launches. Diffuse, no single recurring fix; no change.
+
+## 2026-12-03 batch 3 admission (70 models, kernels at the host runtime key)
+results/kgap/ga_batch3.jsonl, graph_admit protocol, all outputs bit-identical (diff 0.0), only >= 1.15x admitted. Eager -> graph ms, examples: shvit_s1 6.66 -> 0.92, repvit_m2_3 7.03 -> 1.78, dinov2-vits14 3.30 -> 0.95, convnext_base.fb_in1k 5.86 -> 2.13, pe-core-t16-384 4.09 -> 0.80, swin_base 9.12 -> 2.29, efficientnet_b0 3.59 -> 0.90, resnet50.tv2 1.78 -> 0.95, bisenet-face-parsing 3.28 -> 2.38, wd-convnext-tagger-v3 5.85 -> 4.56. Detection/pose GPU-bound rows (vitpose-base, yolox-x, rtmdet-x) < 1.15x: not admitted. Targeted tests (graph defaults, classification/features/pose graphs, policy): 2796 passed; 3 failed + 4 errors only for dinov3 (vit_gemm kernel 404 in this env, not related).
