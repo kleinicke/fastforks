@@ -14,7 +14,7 @@ from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks._core.volume_ops import corr_windows
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc, dpt_fused, raft_flow
+from fastforks.kernels import cudnn_hacc, dpt_fused, fs, raft_flow
 from fastforks.kernels.flow_upsample import convex
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels import fold_bn
@@ -77,6 +77,21 @@ def _refine_in_rows(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
 
 
 _FUSED: list = []
+_FS: list = []
+
+
+def _dwconv(dw: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    """Depthwise 7 x 7 conv + bias of a channels-last fp16 map with the tiled `fs` kernel (cuDNN: ~1 ms a call)."""
+    b, c, h, w = x.shape
+    if dw.kernel_size != (7, 7) or b != 1 or c % 8 or not _FS:
+        return dw(x)
+    if not hasattr(dw, "_wt"):
+        dw._wt = dw.weight.detach().float().view(-1, 49).t().contiguous()  # noqa: SLF001 - [(ky, kx), C]
+        dw._bf = dw.bias.detach().float().contiguous()  # noqa: SLF001
+    wt, bf = dw._wt, dw._bf  # noqa: SLF001
+    out = torch.empty_like(x)
+    _FS[0].launch("dwconv7_nhwc", ((w + 31) // 32, (h + 15) // 16, c // 8), (8, 16, 1), x, wt, bf, out, h, w, c)
+    return out
 
 
 def _refine_fused(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
@@ -91,7 +106,7 @@ def _refine_fused(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
     x = x.contiguous(memory_format=torch.channels_last)
     b, c, h, w = x.shape
     with torch.autocast("cuda", enabled=False):
-        y = F.layer_norm(block.dwconv(x).permute(0, 2, 3, 1), (c,), ln_w, ln_b, block.norm.eps)
+        y = F.layer_norm(_dwconv(block.dwconv, x).permute(0, 2, 3, 1), (c,), ln_w, ln_b, block.norm.eps)
         hid = f.gemm(y.reshape(-1, c), block.pwconv1.weight, block.pwconv1.bias, act=f.gelu)
         res = x.permute(0, 2, 3, 1).reshape(-1, c)
         out = f.gemm(hid, block.pwconv2.weight, block.pwconv2.bias, scale=gamma, res=res)
@@ -283,6 +298,7 @@ class Kernels(Portable):
         _fold_batchnorms(self.net)
         half_weights(self.net)  # the encoders and each recurrent update reuse the autocast weights
         _FUSED[:] = [dpt_fused.load(ctx.device)]
+        _FS[:] = [fs.load(ctx.device)]
         cudnn_hacc.load(ctx.device)
         for name, m in self.net.named_modules():
             if isinstance(m, torch.nn.Conv2d) and m.kernel_size == (3, 3) and name.startswith(_HACC_PREFIX):

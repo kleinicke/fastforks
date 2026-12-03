@@ -235,3 +235,8 @@ Not done: padded weights to read the full buffer (changes fp16 accumulation orde
 - The VGGT-style block rotated q|k with 2 `index_select` swaps and 3 addcmul passes over the full [B, N, 2, H, 64] map (288 non-vectorized addcmul launches, 20.3 ms plus gathers). New `rope_affine` kernel (new local-only lib, build id 426b1dadfcd5): one pass, 8 elements per thread, the same fp16 roundings (bit-identical to the chain, tests/test_rope_affine.py uses torch.equal). Kernels mode only (`Kernels.rotate`); portable keeps the chain. Not applied to pi3 (no TRT row), vggt has `vggt_rotary`.
 - Goldens: anysplat kernels pass. Binary local-only (CUDA 13.1): rebuild with 13.0 and upload at release.
 - Command: scratch/tmf.sh multiview anysplat 336x518, RTX 5060 Ti, 2026-12-03, standard protocol.
+
+## 2026-12-03 win: memfof depthwise 7x7 with the existing tiled `fs` dwconv7_nhwc (1080x1920: 250.8 -> 239.7 ms; TRT 160)
+- The 16 refine ConvNeXt depthwise 7x7 convs (2048 ch, 68x120) took ~2 ms each in cuDNN (aten conv + nhwc kernel). The fs lib's NHWC fp16 kernel (fp32 accumulate, bias fused) replaces them in `_refine_fused` (Kernels mode only; falls back to the conv for other shapes).
+- Goldens: memfof kitti/sintel/spring/base kernels pass (4 passed); policy/kernel tests pass. No new binary (fs already published).
+- Command: scratch/tmf.sh flow memfof 1080x1920, RTX 5060 Ti, 2026-12-03, standard protocol.
