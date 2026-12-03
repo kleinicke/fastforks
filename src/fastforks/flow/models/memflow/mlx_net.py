@@ -20,7 +20,7 @@ import math
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from fastforks._core.mlx import attention, mx
+from fastforks._core.mlx import attention, fixed_mean, mx
 from fastforks.kernels.graph_mlx import ops
 from fastforks.shared import mlx_flow as mf
 from fastforks.shared.cspnext.mlx_net import stepped, steps
@@ -48,8 +48,8 @@ def _gelu(x: mx.array) -> mx.array:
 def _instance(x: mx.array) -> mx.array:
     """`InstanceNorm2d` (no affine, eps 1e-5) of `[N, H, W, C]`, float32 statistics."""
     y = x.astype(mx.float32)
-    mean = y.mean(axis=(1, 2), keepdims=True)
-    var = mx.square(y - mean).mean(axis=(1, 2), keepdims=True)
+    mean = fixed_mean(y, (1, 2))
+    var = fixed_mean(mx.square(y - mean), (1, 2))
     return ((y - mean) * mx.rsqrt(var + 1e-5)).astype(x.dtype)
 
 
@@ -161,7 +161,8 @@ class MlxMemFlow:
         net, inp = mx.tanh(c[..., :DIM]), mf.relu(c[..., DIM:])
         n = h * w
         qk = self.qk(inp).reshape(n, 2 * DIM)
-        q = qk[:, :DIM] * (DIM**-0.5 * math.log(n, self.tal))
+        # the factor as an array: a scalar that follows the size is written into the compiled Metal code
+        q = qk[:, :DIM] * mx.full((1, 1), DIM**-0.5 * math.log(n, self.tal), qk.dtype)
         k = qk[:, DIM:]
         if n * n * 4 <= MATRIX_BYTES:
             return [net, inp, mx.softmax(q @ k.T, axis=-1, precise=True)]

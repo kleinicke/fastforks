@@ -177,3 +177,15 @@ def test_sized_compile_replaces_the_function_after_its_shape_limit(monkeypatch):
     assert len(built) == 1  # shapes seen before keep their traces
     assert run([mx.ones(3), mx.ones(3)], 3).item() == 18
     assert len(built) == 2
+
+
+def test_fixed_mean_is_the_mean_bit_for_bit():
+    mx = pytest.importorskip("mlx.core")
+    from fastforks._core.mlx import fixed_mean  # noqa: PLC0415
+
+    run = mx.compile(lambda x: fixed_mean(x, (1, 2)))
+    for h, w in ((3, 5), (17, 29), (64, 96)):
+        x = mx.random.normal((2, h, w, 3), key=mx.random.key(h)) * 100
+        want = x.mean(axis=(1, 2), keepdims=True)
+        assert mx.array_equal(fixed_mean(x, (1, 2)), want)
+        assert mx.array_equal(run(x), want)

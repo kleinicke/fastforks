@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX: MemFlow and FlowFormer no longer stall for about 3 s on every image size they have not seen (M1 Pro: about 0.1 s over a repeated size now); outputs are bit for bit the same.
 - MLX: TotalSegmentator 3 runs 2.5 to 6 times faster at 3 and 6 mm on an M1 Pro: the resampled logits are interpolated and decided on the GPU, and the residual-encoder (`-small`) networks are hand-written instead of exported graphs.
 - ComfyUI: `fastforks-commercial` is no longer in the Comfy registry (it can still be installed from a clone); with `fastforks`, `FASTFORKS_COMMERCIAL_ONLY=1` refuses models not cleared for commercial use. The registry description of `fastforks` is much shorter.
 - ComfyUI registry packs: an icon and a banner (the website's logo and link preview).

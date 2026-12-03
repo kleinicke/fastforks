@@ -84,6 +84,7 @@ __all__ = [
     "cache_request_limit",
     "convert_cached",
     "converted",
+    "fixed_mean",
     "gpu",
     "graph_switch",
     "has_neural_accelerators",
@@ -346,6 +347,16 @@ def sized_compile(fn: Callable[..., _R], shapes: int = COMPILED_SHAPES) -> Calla
 @functools.cache
 def _shared_streams() -> tuple[Any, Any]:
     return mx.new_thread_unsafe_stream(mx.cpu), mx.new_thread_unsafe_stream(mx.gpu)
+
+
+def fixed_mean(x: mx.array, axes: tuple[int, ...]) -> mx.array:
+    """`x.mean(axes, keepdims=True)` of a float32 array, safe inside `mx.compile` over any image size.
+
+    A compiled trace writes `mean`'s reciprocal element count into the generated Metal code, so every new size builds
+    its kernels again (about 0.25 s each). Here the sum is multiplied by the count as an array: the same bits.
+    """
+    total = x.sum(axis=axes, keepdims=True)
+    return total * mx.full(total.shape, 1.0 / (x.size // total.size), total.dtype)
 
 
 @contextlib.contextmanager
