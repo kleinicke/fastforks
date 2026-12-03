@@ -180,3 +180,9 @@ RTX 5060 Ti, scratch/tmf.sh flow flowseek-t 1080x1920.
 All 3x3 convs (motion-basis encoder, Depth Anything head, update block) through cudnn_hacc `fuse_bias=True`; card kernels += cudnn_hacc.
 1080x1920 kernels: 209.8 -> 170.5 ms (TRT 167.9), peak 1161 MB unchanged. 3 flowseek kernels goldens pass, policy/contract/docs tests pass.
 RTX 5060 Ti, scratch/tmf.sh flow flowseek-t 1080x1920. Idea carried over from memfof; candidate for other flow/dense families with ReLU CNNs.
+
+## 2026-12-03 mvsplat: plane_sweep vectorized (8-byte loads, 4 channels per lane) WIN
+mvsplat-re10k 336x518 kernels: 133.7 -> 122.7 ms (peak 970 MB unchanged). Goldens test_gpu[mvsplat-re10k@1-kernels] pass.
+Local-only binary (CUDA 13.1 build, --cuda-home /usr/local/cuda; manifest id ad71533ac59b): rebuild with 13.0 + HF upload at release.
+Commit: see git log. Cmd: scratch/tmf.sh multiview mvsplat-re10k 336x518; GPU RTX 5060 Ti.
+## 2026-12-03 no-change attempts: mvsplat fuse_bias (1%, reverted); gmflow re-profile (fp32 matching accuracy-bound, TF32 rejected by goldens); inspyrenet (real 77 vs TRT 51, already tuned)
