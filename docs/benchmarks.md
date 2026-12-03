@@ -180,8 +180,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`unik3d-vitl`](models/depth.md#unik3d) | 62.9 ms · kernels fp16 | 1129 ms · portable fp16 | 935 ms · portable fp16 | 88.9 ms · kernels fp16 | 27.7 ms · kernels fp16 | 78.4 ms · kernels fp16 | 29.8 ms · kernels fp16 | 19.1 ms · kernels fp16 |
 | [`video-depth-anything-metric-s`](models/depth.md#video_depth_anything) | – | 780 ms · portable fp16 | 478 ms · portable fp16 | 76.2 ms · kernels fp16 | 22.1 ms · kernels fp16 | 54.0 ms · kernels fp16 | – | – |
 | [`video-depth-anything-s`](models/depth.md#video_depth_anything) | – | 779 ms · portable fp16 | 478 ms · portable fp16 | 75.5 ms · kernels fp16 | 21.9 ms · kernels fp16 | 54.4 ms · kernels fp16 | – | – |
-| [`zipdepth-base`](models/depth.md#zipdepth) | 2.99 ms · portable fp16 | 15.2 ms · portable fp32 | 10.4 ms · portable fp16 | – | – | – | – | – |
-| [`zipdepth-base-npu`](models/depth.md#zipdepth) | 3.01 ms · portable fp16 | 15.8 ms · portable fp32 | 41.3 ms · portable fp16 | – | – | – | – | – |
+| [`zipdepth-base`](models/depth.md#zipdepth) | 2.99 ms · portable fp16 | 15.2 ms · portable fp32 | 11.2 ms · portable fp16 | – | – | – | – | – |
+| [`zipdepth-base-npu`](models/depth.md#zipdepth) | 3.01 ms · portable fp16 | 15.8 ms · portable fp32 | 10.5 ms · portable fp16 | – | – | – | – | – |
 | [`zoedepth-nk`](models/depth.md#zoedepth) | 88.9 ms · kernels fp16 | 778 ms · portable fp32 | 526 ms · portable fp16 | 116 ms · kernels fp16 | 32.1 ms · kernels fp16 | 92.9 ms · kernels fp16 | 41.2 ms · kernels fp16 | 19.2 ms · kernels fp16 |
 
 #### Classification, 224x224

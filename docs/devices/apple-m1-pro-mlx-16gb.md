@@ -156,8 +156,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`unik3d-vitl`](../models/depth.md#unik3d) | 1266 | 935 | – | unsupported | – | – | 1948 | – |
 | [`video-depth-anything-metric-s`](../models/depth.md#video_depth_anything) | 578 | 478 | – | unsupported | – | – | 1418 | – |
 | [`video-depth-anything-s`](../models/depth.md#video_depth_anything) | 579 | 478 | – | unsupported | – | – | 1418 | – |
-| [`zipdepth-base`](../models/depth.md#zipdepth) | 11.5 | 10.4 | – | – | – | – | 451 | – |
-| [`zipdepth-base-npu`](../models/depth.md#zipdepth) | 42.1 | 41.3 | – | unsupported | – | – | 439 | – |
+| [`zipdepth-base`](../models/depth.md#zipdepth) | 11.8 | 11.2 | – | – | – | – | 418 | – |
+| [`zipdepth-base-npu`](../models/depth.md#zipdepth) | 10.6 | 10.5 | – | unsupported | – | – | 393 | – |
 | [`zoedepth-nk`](../models/depth.md#zoedepth) | 647 | 526 | – | unsupported | – | – | 2062 | – |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
