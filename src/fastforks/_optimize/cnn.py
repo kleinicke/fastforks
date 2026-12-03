@@ -209,12 +209,48 @@ def pad_conv_pairs(gm: fx.GraphModule) -> int:
     return n
 
 
+def pad_split_convs(gm: fx.GraphModule) -> int:
+    """Conv2d (out % 8 != 0) whose only user is `torch.split(.., sizes, dim=1)`: zero-pad outputs to a multiple of 8.
+
+    FocalNet's modulation projection (2C + L + 1 outputs) otherwise runs on cuDNN with a layout transform per call. The
+    split gets one more chunk for the padding, which nothing reads.
+    """
+    mods = _mods(gm)
+    uses = module_uses(gm.graph)
+    n = 0
+    for node in list(gm.graph.nodes):
+        a = _module(mods, node)
+        if not is_base(a, nn.Conv2d) or a.groups != 1 or a.out_channels % 8 == 0 or len(node.users) != 1:
+            continue
+        u = next(iter(node.users))
+        if u.op != "call_function" or u.target is not torch.functional.split or uses[str(node.target)] != 1:
+            continue
+        sizes = u.args[1] if len(u.args) > 1 else u.kwargs.get("split_size_or_sections")
+        dim = u.args[2] if len(u.args) > 2 else u.kwargs.get("dim", 0)  # noqa: PLR2004
+        if dim != 1 or not isinstance(sizes, list | tuple) or sum(sizes) != a.out_channels:
+            continue
+        c = a.out_channels
+        cp = _rup(c, 8)
+        with torch.no_grad():
+            wa = torch.zeros((cp, *a.weight.shape[1:]), dtype=a.weight.dtype, device=a.weight.device)
+            wa[:c] = a.weight
+            a.weight = nn.Parameter(wa, requires_grad=False)
+            if a.bias is not None:
+                ba = torch.zeros(cp, dtype=a.bias.dtype, device=a.bias.device)
+                ba[:c] = a.bias
+                a.bias = nn.Parameter(ba, requires_grad=False)
+        a.out_channels = cp
+        u.args = (node, [*sizes, cp - c], *u.args[2:])
+        n += 1
+    return n
+
+
 def fuse_graph(gm: fx.GraphModule) -> int:
     """Conv -> [add(other)] -> [act]  ==>  ops.conv_fused(x, w, b, other, pad, stride, act). Returns the count.
 
     LayerScales are folded before (`fold_layer_scale`, in the portable pipeline), so the residual add follows the conv.
     """
-    _flag(gm, "npad", pad_conv_pairs(gm))
+    _flag(gm, "npad", pad_conv_pairs(gm) + pad_split_convs(gm))
     _flag(gm, "raw_input", direct_stem(gm))
     _flag(gm, "pad8", False if gm.raw_input else pad_stem(gm))
     mods = _mods(gm)

@@ -526,3 +526,23 @@ def test_relpos_mlp_bias_is_cached_and_equal():
         blocks.uncache_relpos_bias(net)
         assert not any("rel_bias_cached" in m._buffers for m in net.modules())
         assert torch.equal(net(x), ref)
+
+
+def test_pad_split_convs_keeps_the_output():
+    class M(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.f = nn.Conv2d(8, 13, 1)
+
+        def forward(self, x):
+            a, b, c = torch.split(self.f(x), [4, 8, 1], 1)
+            return a.sum() + b.sum() * 2 + c.sum() * 3
+
+    m = M().eval()
+    x = torch.randn(2, 8, 5, 5)
+    ref = m(x)
+    gm = torch.fx.symbolic_trace(m)
+    assert cnn.pad_split_convs(gm) == 1
+    gm.recompile()
+    assert gm.f.out_channels == 16
+    torch.testing.assert_close(gm(x), ref)
