@@ -2095,4 +2095,182 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ): _profiles(
         (_FVM_KERNELS, ("ed2d4850b8792c239689b043c47046ec239b6e808a3d9b6ae676c803fd8780df",)), _TORCH_214_NATIVE
     ),
+    # clip-b32-openai-text@1 480x640. Deltas: -1.924 ms (3.534 -> 1.610; res 372 -> 534 MB).
+    # Rows in the maintainers' log: kgap/ga_image_text_image.jsonl
+    ("clip-b32-openai-text@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120",),
+            (
+                "b575ef3c36f2a057fa19e221650105052d61cc9c1a972ec15019c6261ec98770",
+                "a63082132ba4f97a80bea76823f544493bffa8082296d62d71581a4feff1576f",
+                "5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363",
+                "f526393189112391ce6f9795d4695f704121ce452c3aad1f5335cc41337eba85",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # siglip2-b16-256-text@1 480x640. Deltas: -2.368 ms (4.269 -> 1.901; res 814 -> 998 MB).
+    # Rows in the maintainers' log: kgap/ga_image_text_image.jsonl
+    ("siglip2-b16-256-text@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120",),
+            (
+                "7b5aedcb8893e31376e129c1ffd7a5392f1a806dbc793ce53eda220c2ec59edf",
+                "6125cacc01fa93bdc98a0c5101cefcd69b2ed1f8ab4f38d86f4ad5984f5dc863",
+                "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # clip-b16-openai-text@1 480x640. Deltas: -1.732 ms (3.590 -> 1.858; res 372 -> 538 MB).
+    # Rows in the maintainers' log: kgap/ga_image_text_image.jsonl
+    ("clip-b16-openai-text@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120",),
+            (
+                "eaf1c9089a8553c913d27ea66407f8bfc2be9989c80c9f331ddb3d63d4c5e8ad",
+                "ec89c7b09c749a60aae3c9cd910516f24b58214a7df060b48962d14c469cfbf0",
+                "3f0c4f7d2086b61b38487075278ea9ed04edb53a03cbb045b86c27190fa8fb69",
+                "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # siglip2-l16-256-text@1 480x640. Deltas: -3.422 ms (7.238 -> 3.816; res 1818 -> 2258 MB).
+    # Rows in the maintainers' log: kgap/ga_image_text_image.jsonl
+    ("siglip2-l16-256-text@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120",),
+            (
+                "172e39dbf0143b8fe22d2f08921730eb8c397967e58cb37d133161e28aa34104",
+                "fa34f822f016dbb167d8d0e3a8af99b5e199aa28573360d4295252b9ec418e2a",
+                "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # clip-l14-openai-text@1 480x640. Deltas: -1.744 ms (6.911 -> 5.167; res 968 -> 1348 MB).
+    # Rows in the maintainers' log: kgap/ga_image_text_image.jsonl
+    ("clip-l14-openai-text@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120",),
+            (
+                "8a09b467700c58138c29d53c605b34ebc69beaadd13274a8a2af8ad2c2f4032a",
+                "a2bf730a0c7debf160f7a6b50b3aaf3703e7e88ac73de7a314903141db026dcb",
+                "3f0c4f7d2086b61b38487075278ea9ed04edb53a03cbb045b86c27190fa8fb69",
+                "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # clip-b32-openai-text@1 16x1. Deltas: -2.782 ms (4.271 -> 1.489; res 374 -> 516 MB).
+    # Rows in the maintainers' log: kgap/ga_image_text_text.jsonl
+    ("clip-b32-openai-text@1", "kernels", "float16", "text-batch", (("text-count", (16,)),)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120",),
+            (
+                "b575ef3c36f2a057fa19e221650105052d61cc9c1a972ec15019c6261ec98770",
+                "a63082132ba4f97a80bea76823f544493bffa8082296d62d71581a4feff1576f",
+                "5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363",
+                "f526393189112391ce6f9795d4695f704121ce452c3aad1f5335cc41337eba85",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # clip-b32-openai-text@1 1x1. Deltas: -3.207 ms (3.953 -> 0.746; res 370 -> 514 MB).
+    # Rows in the maintainers' log: kgap/ga_image_text_text.jsonl
+    ("clip-b32-openai-text@1", "kernels", "float16", "text-batch", (("text-count", (1,)),)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120",),
+            (
+                "b575ef3c36f2a057fa19e221650105052d61cc9c1a972ec15019c6261ec98770",
+                "a63082132ba4f97a80bea76823f544493bffa8082296d62d71581a4feff1576f",
+                "5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363",
+                "f526393189112391ce6f9795d4695f704121ce452c3aad1f5335cc41337eba85",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # clip-b16-openai-text@1 16x1. Deltas: -2.807 ms (4.294 -> 1.487; res 374 -> 520 MB).
+    # Rows in the maintainers' log: kgap/ga_image_text_text.jsonl
+    ("clip-b16-openai-text@1", "kernels", "float16", "text-batch", (("text-count", (16,)),)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120",),
+            (
+                "eaf1c9089a8553c913d27ea66407f8bfc2be9989c80c9f331ddb3d63d4c5e8ad",
+                "ec89c7b09c749a60aae3c9cd910516f24b58214a7df060b48962d14c469cfbf0",
+                "3f0c4f7d2086b61b38487075278ea9ed04edb53a03cbb045b86c27190fa8fb69",
+                "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # clip-b16-openai-text@1 1x1. Deltas: -3.284 ms (4.034 -> 0.750; res 370 -> 516 MB).
+    # Rows in the maintainers' log: kgap/ga_image_text_text.jsonl
+    ("clip-b16-openai-text@1", "kernels", "float16", "text-batch", (("text-count", (1,)),)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120",),
+            (
+                "eaf1c9089a8553c913d27ea66407f8bfc2be9989c80c9f331ddb3d63d4c5e8ad",
+                "ec89c7b09c749a60aae3c9cd910516f24b58214a7df060b48962d14c469cfbf0",
+                "3f0c4f7d2086b61b38487075278ea9ed04edb53a03cbb045b86c27190fa8fb69",
+                "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # clip-l14-openai-text@1 16x1. Deltas: -1.289 ms (4.455 -> 3.166; res 968 -> 1326 MB).
+    # Rows in the maintainers' log: kgap/ga_image_text_text.jsonl
+    ("clip-l14-openai-text@1", "kernels", "float16", "text-batch", (("text-count", (16,)),)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120",),
+            (
+                "8a09b467700c58138c29d53c605b34ebc69beaadd13274a8a2af8ad2c2f4032a",
+                "a2bf730a0c7debf160f7a6b50b3aaf3703e7e88ac73de7a314903141db026dcb",
+                "3f0c4f7d2086b61b38487075278ea9ed04edb53a03cbb045b86c27190fa8fb69",
+                "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # clip-l14-openai-text@1 1x1. Deltas: -2.927 ms (3.933 -> 1.006; res 964 -> 1304 MB).
+    # Rows in the maintainers' log: kgap/ga_image_text_text.jsonl
+    ("clip-l14-openai-text@1", "kernels", "float16", "text-batch", (("text-count", (1,)),)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120",),
+            (
+                "8a09b467700c58138c29d53c605b34ebc69beaadd13274a8a2af8ad2c2f4032a",
+                "a2bf730a0c7debf160f7a6b50b3aaf3703e7e88ac73de7a314903141db026dcb",
+                "3f0c4f7d2086b61b38487075278ea9ed04edb53a03cbb045b86c27190fa8fb69",
+                "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # siglip2-b16-256-text@1 1x1. Deltas: -1.338 ms (4.081 -> 2.743; res 812 -> 972 MB).
+    # Rows in the maintainers' log: kgap/ga_image_text_text.jsonl
+    ("siglip2-b16-256-text@1", "kernels", "float16", "text-batch", (("text-count", (1,)),)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120",),
+            (
+                "7b5aedcb8893e31376e129c1ffd7a5392f1a806dbc793ce53eda220c2ec59edf",
+                "6125cacc01fa93bdc98a0c5101cefcd69b2ed1f8ab4f38d86f4ad5984f5dc863",
+                "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # siglip2-l16-256-text@1 1x1. Deltas: -2.519 ms (7.513 -> 4.994; res 1816 -> 2238 MB).
+    # Rows in the maintainers' log: kgap/ga_image_text_text.jsonl
+    ("siglip2-l16-256-text@1", "kernels", "float16", "text-batch", (("text-count", (1,)),)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120",),
+            (
+                "172e39dbf0143b8fe22d2f08921730eb8c397967e58cb37d133161e28aa34104",
+                "fa34f822f016dbb167d8d0e3a8af99b5e199aa28573360d4295252b9ec418e2a",
+                "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
 }

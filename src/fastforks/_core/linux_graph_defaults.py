@@ -157,6 +157,12 @@ def _tracking_inputs(call: VideoQueries, device: torch.device) -> tuple[TensorSi
     )
 
 
+class TextBatch(NamedTuple):
+    """Number of texts of one text-tower request (the tokens are produced inside the request)."""
+
+    count: int
+
+
 class PromptDecode(NamedTuple):
     """Point prompts of a promptable-segmentation decode (device tensors; boxes / masks are not admitted)."""
 
@@ -243,6 +249,15 @@ def _prompt_key(head: tuple[str, str, str], call: PromptDecode, device: torch.de
     return None if args is None else (*head, "prompt-decode", args)
 
 
+def _call_key(head: tuple[str, str, str], task: str, call: object, device: torch.device) -> MeasuredKey | None:
+    """Pose (image + boxes, or the image alone), point-prompt decodes and text-tower requests."""
+    if isinstance(call, TextBatch):
+        return (*head, "text-batch", (("text-count", (call.count,)),))
+    if isinstance(call, PromptDecode):
+        return _prompt_key(head, call, device) if task == "promptable_segmentation" else None
+    return _pose_key(head, call, device)  # ty: ignore[invalid-argument-type]
+
+
 def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredKey | None:
     ref, mode, dtype, task = model.variant.ref, model.backend.mode, model.backend.dtype, model.card.task
     if isinstance(call, ImagePair) and task in _PAIR_TASKS:
@@ -259,10 +274,8 @@ def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredK
     if isinstance(call, MattingTrimap) and task == "matting":
         args = _matting_inputs(call, device)
         return None if args is None else (ref, mode, dtype, "matting-trimap", args)
-    if (task == "pose" and isinstance(call, PoseBoxes | torch.Tensor)) or (
-        task == "promptable_segmentation" and isinstance(call, PromptDecode)
-    ):
-        return (_pose_key if task == "pose" else _prompt_key)((ref, mode, dtype), call, device)
+    if isinstance(call, TextBatch | PromptDecode) or (task == "pose" and isinstance(call, PoseBoxes | torch.Tensor)):
+        return _call_key((ref, mode, dtype), task, call, device)
     image = (
         None if task in _PAIR_TASKS or task == "tracking" else _image_tensor(call, device, planar=task == "detection")
     )

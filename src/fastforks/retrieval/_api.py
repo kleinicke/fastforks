@@ -11,6 +11,7 @@ from fastforks._core.bench import BenchInputs, BenchSize, input_device, syntheti
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
 from fastforks._core.lazy import lazy
+from fastforks._core.linux_graph_defaults import TextBatch
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs
 
@@ -115,7 +116,7 @@ class RetrievalModel(core.Model):
         if not items or not all(isinstance(t, str) for t in items):
             msg = f"texts must be a string or a non-empty list of strings, got {texts!r:.80}"
             raise InputError(msg)
-        with self._session():
+        with self._session(graph_input=TextBatch(len(items))):
             out = self._runner.encode_text(items)
         self._check_outputs({"descriptor": out}, {"descriptor": (len(items), self.dim)})
         return out[0] if one else out

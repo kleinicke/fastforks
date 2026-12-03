@@ -24,6 +24,8 @@ from tools.graph_profile import _time  # noqa: PLC2701 - the shared protocol
 
 
 def _tensors(out: object) -> dict[str, torch.Tensor]:
+    if isinstance(out, torch.Tensor):
+        return {"out": out.float()}
     items = dataclasses.asdict(out) if dataclasses.is_dataclass(out) else dict(vars(out))
     return {k: v.float() for k, v in items.items() if isinstance(v, torch.Tensor)}
 
@@ -63,6 +65,11 @@ def main() -> None:
         fn = (lambda x, _m=model, _k=kw: _m(x, **_k)) if kw else model  # noqa: E731
         if a.task == "tracking":
             fn = lambda x, _m=model, _a=args: _m(*_a)  # noqa: E731
+        if a.task == "retrieval" and os.getenv("ITEXT"):  # H = number of texts
+            prompts = [f"a photo of {x}" for x in ("a dog", "a cat", "a red car", "an astronaut", "a mountain lake", "a plate of food", "a city street at night", "a person riding a bike", "a wooden chair", "a snowy forest", "a small boat", "a bowl of fruit", "a bridge", "a tall building", "a flower", "a train")][: a.height]  # fmt: skip
+            call = lgd.TextBatch(len(prompts))
+            key = lgd._workload_key(model, call, model._device)  # noqa: SLF001
+            fn = lambda _x, _m=model, _p=prompts: _m.encode_text(_p)  # noqa: E731
         runtime = (
             str(torch.__version__),
             torch.cuda.get_device_name(0),

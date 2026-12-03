@@ -31,7 +31,7 @@ from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks.retrieval._runner import Forward, Runner, scale
 from fastforks.shared.clip_tokenizer import ClipTokenizer
-from fastforks.shared.cuda_graphs import GraphCache
+from fastforks.shared.cuda_graphs import GraphCache, graph_replay_allowed
 from fastforks.shared.seginfer import pretrained
 
 if TYPE_CHECKING:
@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 
     from fastforks.retrieval._runner import Context
 
+_TEXT_LENGTHS = (16, 32)  # fixed: token widths a text batch is padded to for graph replay (then the context)
 _TEXT_BATCH = 256  # fixed: texts per forward (bounds the activations of a long label list)
 _SIGLIP_EOS = 1  # fixed: the SigLIP 2 tokenizer's end-of-sequence id (`tokenizer.json`)
 
@@ -281,6 +282,7 @@ class Kernels(Portable):
             lay.ff_act = act
             override(lay, _layer)
         self.graphs = GraphCache(self._descriptor, graphs=2, capture_warmup=sys.platform != "linux")
+        self.text_graphs = GraphCache(super()._text_features, graphs=3, capture_warmup=sys.platform != "linux")
 
     def _descriptor(self, x: torch.Tensor) -> torch.Tensor:
         """Normalised fp16 network input -> unit descriptors `[B, dim]` float32."""
@@ -292,9 +294,24 @@ class Kernels(Portable):
         out = self.graphs.run((x.device, x.shape[0]), x) if x.is_cuda else None
         return self._descriptor(x) if out is None else out
 
+    def _text_features(self, ids: torch.Tensor) -> torch.Tensor:
+        """The text tower from one CUDA graph per batch size (eager when none is admitted).
+
+        The texts are padded to the next of `_TEXT_LENGTHS` (the context at most); the tower is causal, so the end-token
+        embedding of each text is the same.
+        """
+        n, length = ids.shape
+        if not ids.is_cuda or length > self.ctx.params.context:
+            return super()._text_features(ids)
+        width = next(w for w in (*_TEXT_LENGTHS, self.ctx.params.context) if w >= length)
+        ids = F.pad(ids, (0, width - length))  # eager and replay run the same shapes (the same bits)
+        out = self.text_graphs.run((ids.device, n, width), ids) if graph_replay_allowed() else None
+        return super()._text_features(ids) if out is None else out
+
     def release_graphs(self) -> None:
         """Free the CUDA graphs and their memory pool."""
         self.graphs.release()
+        self.text_graphs.release()
 
     def module(self) -> torch.nn.Module:
         """No exportable module: the kernels are not PyTorch operations.
