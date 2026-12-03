@@ -499,7 +499,7 @@ class _Common(Runner):
 
 
 class _Base(_Common):
-    gacc = False  # fp16-accumulate GEMMs in the encoder and info sharing (except the SwiGLU w3)
+    gacc = False  # fp16-accumulate GEMMs in the encoder and info sharing
     dense_chunk = 8  # views per DPT chunk
     compact_dense_features = False
     glu_rows = False  # w12 / b12 in `vit_gemm.swiglu_rows` order (`swiglu_in` with the fused epilogue)
@@ -556,15 +556,10 @@ class _Base(_Common):
         b: torch.Tensor,
         g: torch.Tensor,
         *,
-        acc32: bool = False,
         inplace: bool = False,
     ) -> torch.Tensor:
-        """`x + g * (a @ w^T + b)` (in place on `x` if allowed and not differentiating); `acc32`: fp32 accumulation."""
-        if acc32:
-            torch.backends.cuda.matmul.allow_fp16_accumulation = False
+        """`x + g * (a @ w^T + b)` (in place on `x` if allowed and not differentiating)."""
         o = F.linear(a, w, b)
-        if acc32:
-            torch.backends.cuda.matmul.allow_fp16_accumulation = True
         return torch.addcmul(x, o, g) if inplace is False or torch.is_grad_enabled() else x.addcmul_(o, g)
 
     def gate(self, packed: torch.Tensor) -> torch.Tensor:
@@ -576,7 +571,7 @@ class _Base(_Common):
         """The packed gate / up projection and its SwiGLU."""
         return self.gate(self.linear(x, w, b))
 
-    def block(self, p: _Blk, x: torch.Tensor, *, w3_fp32acc: bool = False) -> torch.Tensor:
+    def block(self, p: _Blk, x: torch.Tensor) -> torch.Tensor:
         """One block on `x` `[B, N, C]` (stream dtype: `dt` in the encoder, fp32 in info sharing) -> a new tensor."""
         b, n, c = x.shape
         y = F.layer_norm(x.to(self.dt), (c,), *p.n1, 1e-6)
@@ -584,8 +579,8 @@ class _Base(_Common):
         x = self.residual_linear(x, self.attention(q, k, v), p.wp, p.bp, p.g1)
         del q, k, v, y
         h = self.swiglu_in(F.layer_norm(x.to(self.dt), (c,), *p.n2, 1e-6), p.w12, p.b12)
-        # "now3": the K = 4096 down projection accumulates in fp32
-        return self.residual_linear(x, h, p.w3, p.b3, p.g2, acc32=w3_fp32acc, inplace=True)
+        # the K = 4096 down projection too (fp16 accumulate in Kernels: ETH3D AbsRel +0.0002, -10 % runtime)
+        return self.residual_linear(x, h, p.w3, p.b3, p.g2, inplace=True)
 
     def pos_embed(self, gh: int, gw: int) -> torch.Tensor:
         """DINOv2 `interpolate_pos_encoding` (bicubic on the fp32 37 x 37 table, offset 0.1) in `dt`."""
@@ -613,7 +608,7 @@ class _Base(_Common):
         t = torch.cat([self.cls.expand(v, -1, -1), t.flatten(2).transpose(1, 2)], 1) + self.pos_embed(gh, gw)
         with _fp16_accumulate(on=self.gacc):
             for p in blocks:
-                t = self.block(p, t, w3_fp32acc=self.gacc)
+                t = self.block(p, t)
         return t
 
     def share(
@@ -632,9 +627,9 @@ class _Base(_Common):
         for i, p in enumerate(blocks):
             with _fp16_accumulate(on=self.gacc):  # ETH3D AbsRel / d1.25 as with fp32 accumulation, -10 % runtime
                 if i % 2 == 0:  # global: all views + the scale token
-                    x = self.block(p, x, w3_fp32acc=self.gacc)
+                    x = self.block(p, x)
                 else:  # per view: the scale token sits out
-                    y = self.block(p, x[:, :-1].reshape(v, n + 1, c), w3_fp32acc=self.gacc)
+                    y = self.block(p, x[:, :-1].reshape(v, n + 1, c))
                     x = torch.cat([y.view(1, -1, c), x[:, -1:]], 1)
             if i == self.info_count - 1 or i in INTERMEDIATE:
                 normalized = info.norm(x)
@@ -772,7 +767,7 @@ class Portable(_Base):
 
 
 class Kernels(_Base):
-    """`fastbb` flash attention (fp16 accumulation) everywhere, fp16-accumulate encoder / info-sharing GEMMs, not w3."""
+    """`fastbb` flash attention (fp16 accumulation) everywhere, fp16-accumulate encoder / info-sharing GEMMs."""
 
     gacc = True
     glu_rows = True
@@ -813,13 +808,12 @@ class Kernels(_Base):
         b: torch.Tensor,
         g: torch.Tensor,
         *,
-        acc32: bool = False,
         inplace: bool = False,
     ) -> torch.Tensor:
         """The projection, layer scale and residual add in one GEMM epilogue (fp16 stream)."""
         if x.dtype != torch.float16 or a.dtype != torch.float16 or torch.is_grad_enabled():
-            return super().residual_linear(x, a, w, b, g, acc32=acc32, inplace=inplace)
-        acc32 = acc32 or not torch.backends.cuda.matmul.allow_fp16_accumulation
+            return super().residual_linear(x, a, w, b, g, inplace=inplace)
+        acc32 = not torch.backends.cuda.matmul.allow_fp16_accumulation
         g32 = self._scales.get(id(g))
         if g32 is None:
             g32 = self._scales[id(g)] = g.float().contiguous()  # the epilogue wants fp32 [N]

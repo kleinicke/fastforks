@@ -15,7 +15,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`anysplat`](#anysplat) | no | 337, 2.2x | 4214, 0.45x |
 | [`depthsplat-small-re10k`](#depthsplat) | yes | 91.4, 1.4x | 844, 0.14x |
 | [`lingbot-map`](#lingbot_map) | yes | 520, 1.9x | 5932, 0.77x |
-| [`mapanything-apache`](#mapanything) | yes | 449, 4.4x | 3512, 0.4x |
+| [`mapanything-apache`](#mapanything) | yes | 387, 5.1x | 3512, 0.4x |
 | [`mvsanywhere`](#mvsanywhere) | no | 35.2, 6.2x | 760, 0.51x |
 | [`mvsplat-re10k`](#mvsplat) | yes | 124, 2.3x | 1056, 0.25x |
 | [`patchmatchnet`](#patchmatchnet) | yes | 29.5, 7.4x | 772, 0.61x |
@@ -209,7 +209,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mapanything-apache` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2875<br>1967<br>637<br>449<br>596<br>367 | 8064 / 8672<br>10227 / 10952<br>3252 / 3652<br>3152 / 3512<br>3347 / 3792<br>6220 / 6248 |
+| `mapanything-apache` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2875<br>1967<br>637<br>387<br>596<br>367 | 8064 / 8672<br>10227 / 10952<br>3252 / 3652<br>3152 / 3512<br>3347 / 3792<br>6220 / 6248 |
 
 <details><summary>Details</summary>
 

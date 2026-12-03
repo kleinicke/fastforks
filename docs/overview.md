@@ -657,8 +657,8 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`resplat-small-dl3dv`](models/multiview.md#resplat) | yes | 493.4 (480x640) | 1679.9 | 313.0 | 1.6x vs original (480x640) | 1089 |
 | [`anysplat`](models/multiview.md#anysplat) | no | 741.2 (336x518) | 504.6 | 337.1 | 2.2x vs original (336x518) | 4039 |
 | [`vggt-omega-1b-512`](models/multiview.md#vggt-omega) | no | 906.4 (336x518) | 725.2 | 386.7 | 2.3x vs original (336x518) | 2996 |
+| [`mapanything-apache`](models/multiview.md#mapanything) | yes | 1966.8 (336x518) | 637.0 | 387.4 | 5.1x vs original (336x518) | 3152 |
 | [`vggt-1b`](models/multiview.md#vggt) | no | 965.0 (336x518) | 654.8 | 445.5 | 2.2x vs original (336x518) | 3507 |
-| [`mapanything-apache`](models/multiview.md#mapanything) | yes | 1966.8 (336x518) | 637.0 | 449.2 | 4.4x vs original (336x518) | 3152 |
 | [`lingbot-map`](models/multiview.md#lingbot-map) | yes | 992.8 (480x640) | 733.4 | 520.2 | 1.9x vs original (480x640) | 3919 |
 | [`pi3`](models/multiview.md#pi3) | no | 1056.6 (336x518) | 822.1 | 559.8 | 1.9x vs original (336x518) | 2217 |
 | [`resplat-base-re10k`](models/multiview.md#resplat) | no | 2520.8 (480x640) | 6868.2 | 1169.2 | 2.2x vs original (480x640) | 4348 |
