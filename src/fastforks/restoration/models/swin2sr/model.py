@@ -27,7 +27,7 @@ from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import is_base, override
-from fastforks.kernels import cudnn_hacc
+from fastforks.kernels import cudnn_hacc, qk_cosine
 from fastforks.kernels.shift_windows import rearrange, reverse_residual
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
@@ -66,7 +66,10 @@ def _attention(m: WindowAttention, x: torch.Tensor, mask: torch.Tensor | None = 
     """`WindowAttention.forward` (cosine attention) with the bias and logit scale made at load and one SDPA call."""
     bias: torch.Tensor = m.bias  # ty: ignore[invalid-assignment]
     cosine: torch.Tensor = m.cosine  # ty: ignore[invalid-assignment]
-    return window_attention(x, m.qkv, m.proj, heads=m.num_heads, scale=1.0, bias=bias, mask=mask, cosine=cosine)
+    qk_norm = getattr(m, "qk_norm", None)
+    return window_attention(
+        x, m.qkv, m.proj, heads=m.num_heads, scale=1.0, bias=bias, mask=mask, cosine=cosine, qk_norm=qk_norm
+    )
 
 
 def _fold(m: WindowAttention) -> None:
@@ -193,7 +196,15 @@ def _transform_window(m: SwinTransformerBlock, raw: torch.Tensor, bias: torch.Te
     attn = m.attn
     cosine: torch.Tensor = attn.cosine  # ty: ignore[invalid-assignment]
     attended = window_attention(
-        raw, attn.qkv, attn.proj, heads=attn.num_heads, scale=1.0, bias=bias, mask=None, cosine=cosine
+        raw,
+        attn.qkv,
+        attn.proj,
+        heads=attn.num_heads,
+        scale=1.0,
+        bias=bias,
+        mask=None,
+        cosine=cosine,
+        qk_norm=getattr(attn, "qk_norm", None),
     )
     raw.add_(m.drop_path(m.norm1(attended)))
     return raw.add_(m.drop_path(m.norm2(m.mlp(raw))))
@@ -223,6 +234,15 @@ def _window_block(m: SwinTransformerBlock, x: torch.Tensor, x_size: tuple[int, i
     return x.add_(m.drop_path(m.norm2(m.mlp(x))))
 
 
+def _qk_norm(qkv: torch.Tensor, cosine: torch.Tensor, heads: int, d: int) -> None:
+    """Normalise q and k of the packed projection in one kernel (cosine attention), else the library's torch ops."""
+    cosine = cosine.to(torch.float16).contiguous()
+    if not qk_cosine.supported(qkv, cosine, heads, d):
+        msg = "qk_cosine: expected contiguous aligned CUDA fp16 projections with head dim 16, 32 or 64"
+        raise ValueError(msg)
+    qk_cosine.normalize(qkv, cosine, heads, d)
+
+
 class Kernels(Portable):
     """float16, fp16-accumulate GEMMs and convolutions (`cudnn_hacc`)."""
 
@@ -234,6 +254,8 @@ class Kernels(Portable):
         cudnn_hacc.load(ctx.device)
         fast_layer_norm(self.net, ctx.device)
         for m in self.net.modules():
+            if isinstance(m, WindowAttention):
+                m.qk_norm = _qk_norm
             if isinstance(m, SwinTransformerBlock):
                 override(m, _window_block)
             if is_base(m, torch.nn.Conv2d):

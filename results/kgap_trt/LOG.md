@@ -134,3 +134,9 @@ Current kernels 227.0 ms (the 446 ms in the gap table is stale; TRT 188.5). Scop
 - Same fp16-end-to-end fusion as memfof (LayerNorm fp16, GELU GEMM, layer scale + residual epilogue) in `update_block.refine`.
 - flow flowseek-t 1080x1920, kernels, RTX 5060 Ti, standard protocol: 252.9 -> 224.1 ms (TRT 168), peak alloc 1161 MB unchanged.
 - Goldens flowseek-t, flowseek-t-things pass; policy/contract/docs/kernel tests 2783 passed. Command: scratch/tmf.sh flow flowseek-t 1080x1920.
+
+## 2026-12-03 swin2sr: fused q/k cosine normalisation (new kernel library `qk_cosine`)
+- Swin V2 cosine attention normalised q and k with `F.normalize` (half norm reduce 97 ms + divide 53 ms + scale per forward). One in-place kernel on the packed qkv projection (fp32 sums, one rounding) replaces them; SDPA call unchanged.
+- restoration swin2sr-x4 512x512, kernels, RTX 5060 Ti, standard protocol: 635.2 -> 511.0 ms (TRT 556: now faster), peak alloc 1437 -> 1285 MB.
+- Goldens swin2sr-x2, -x4, -x4-real pass; tests/test_qk_cosine.py (6 GPU cases) pass; policy/contract/docs/kernel tests 2785 passed.
+- The qk_cosine binary is local-only (built with CUDA 13.1): rebuild with the 13.0 toolchain and upload at release.
