@@ -400,3 +400,8 @@ Angle: layout-copy removal / merged launches. `_in_act` cloned the map to channe
 
 ## 2026-12-03 Item 1: fresh kernels sweep on 30b7694d7 (201 refs ok, 2 errors/timeouts)
 Same protocol as the final sweep; table: results/kgap_trt/gap_table_fresh_2026-12-03b.tsv (187 of 201 rows > 1.25x TRT). No row moved by more than 2 % versus gap_table_final_2026-12-03 (the Opus flash_hacc fp32 accumulation did not change the ranking); this sweep predates the waft-s change (253.9 ms here, 214.8 ms after). Largest absolute gaps: waft-stereo-s, metric3d-vit-large, triposr, ema-vfi, inspyrenet, ema-vfi-small, recover-cx, ben2.
+
+## 2026-12-03 Phase 2 item 2: negative results re-tried with a different angle (closed again)
+- ema-vfi 1080x1920 (165 vs 124 ms): torch's prelu was 13.2 ms / 26 calls, but `sr_ops.bias_activation` (in-place NHWC PReLU, bit-identical output) costs 11.9 ms / 24 calls: the maps are 130-270 MB, so both are bandwidth-bound. Net 165.07 -> 164.1 ms; reverted. Only a PReLU in the cudnn_hacc conv epilogue would help (TRT fuses it).
+- isnet 1080x1920 (12.1 vs 6.7 ms): no dominant kernel (upsample 1.65 ms/33x, cat 1.0 ms/50x, max-pool 0.85, affine_act8 0.9). Writing the upsample straight into the cat buffer saves < 1 ms; not worth a shared RSU rewrite.
+- metric3d-vit-large (144 vs 91): 70 ms in 226 cuDNN decoder convs (NCHW fp16 under autocast; an fp16 decoder misses the golden, channels-last was slower earlier).
