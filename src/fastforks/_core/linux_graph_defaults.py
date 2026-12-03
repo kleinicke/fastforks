@@ -199,6 +199,15 @@ def _matting_inputs(call: MattingTrimap, device: torch.device) -> tuple[TensorSi
     return rgb, ("f32-b1hw-cuda-contiguous", tuple(trimap.shape))
 
 
+def _pose_key(head: tuple[str, str, str], call: PoseBoxes | torch.Tensor, device: torch.device) -> MeasuredKey | None:
+    """Top-down pose: image + boxes; one-stage pose (no boxes): the planar float image alone."""
+    boxed = isinstance(call, PoseBoxes)
+    args = _pose_inputs(call if boxed else PoseBoxes(call, torch.empty((0, _BOX_COORDINATES), device=device)), device)
+    if args is None:
+        return None
+    return (*head, "pose-boxes", args) if boxed else (*head, "pose-image", (args[0],))
+
+
 def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredKey | None:
     ref, mode, dtype, task = model.variant.ref, model.backend.mode, model.backend.dtype, model.card.task
     if isinstance(call, ImagePair) and task in _PAIR_TASKS:
@@ -212,12 +221,11 @@ def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredK
     if isinstance(call, VideoQueries) and task == "tracking":
         args = _tracking_inputs(call, device)
         return None if args is None else (ref, mode, dtype, "tracking-video-queries", args)
-    if isinstance(call, PoseBoxes) and task == "pose":
-        args = _pose_inputs(call, device)
-        return None if args is None else (ref, mode, dtype, "pose-boxes", args)
     if isinstance(call, MattingTrimap) and task == "matting":
         args = _matting_inputs(call, device)
         return None if args is None else (ref, mode, dtype, "matting-trimap", args)
+    if task == "pose" and isinstance(call, PoseBoxes | torch.Tensor):
+        return _pose_key((ref, mode, dtype), call, device)
     image = (
         None if task in _PAIR_TASKS or task == "tracking" else _image_tensor(call, device, planar=task == "detection")
     )

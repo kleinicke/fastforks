@@ -2016,4 +2016,72 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
+    # rtmo-t@1 1080x1920. Deltas: -3.482 ms (5.794 -> 2.312; res 138 -> 122 MB).
+    # Rows in the maintainers' log: kgap/ga_rtmo.jsonl
+    ("rtmo-t@1", "kernels", "float16", "pose-image", (("f32-chw-contiguous", (3, 1080, 1920)),)): _profiles(
+        (
+            (
+                "box_nms@daa010d75e1a:sm_120",
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+                "pose_warp@1589e39c4cb2:sm_120",
+            ),
+            ("f48f75cbd59d7026b1d18378ef3e408c80f25b50144ba07deeebc4dc5e54714c",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # rtmo-s@1 1080x1920. Deltas: -2.705 ms (5.717 -> 3.012; res 144 -> 178 MB).
+    # Rows in the maintainers' log: kgap/ga_rtmo.jsonl
+    ("rtmo-s@1", "kernels", "float16", "pose-image", (("f32-chw-contiguous", (3, 1080, 1920)),)): _profiles(
+        (
+            (
+                "box_nms@daa010d75e1a:sm_120",
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+                "pose_warp@1589e39c4cb2:sm_120",
+            ),
+            ("dac2bf749bbfb51e69ca577ca0327dff4433e3be9a56b782f0b7ef94fb45247e",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # rtmo-m@1 1080x1920. Deltas: -2.003 ms (6.448 -> 4.445; res 200 -> 236 MB).
+    # Rows in the maintainers' log: kgap/ga_rtmo.jsonl
+    ("rtmo-m@1", "kernels", "float16", "pose-image", (("f32-chw-contiguous", (3, 1080, 1920)),)): _profiles(
+        (
+            (
+                "box_nms@daa010d75e1a:sm_120",
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+                "pose_warp@1589e39c4cb2:sm_120",
+            ),
+            ("39e78cc4afed7d1dd31ea73ee04842f7d8f8e695d900d41b90746e94728a01c3",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # rtmo-l@1 1080x1920. Deltas: -1.993 ms (8.106 -> 6.113; res 232 -> 330 MB).
+    # Rows in the maintainers' log: kgap/ga_rtmo.jsonl
+    ("rtmo-l@1", "kernels", "float16", "pose-image", (("f32-chw-contiguous", (3, 1080, 1920)),)): _profiles(
+        (
+            (
+                "box_nms@daa010d75e1a:sm_120",
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+                "pose_warp@1589e39c4cb2:sm_120",
+            ),
+            ("b37118cee39b43531c23d9e443fbb4f0b8987f590d9c6ed61978d12ecfce84df",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
 }

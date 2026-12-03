@@ -332,3 +332,13 @@ Commit: see git log (stereo: rt-monster fp32-region copies).
 
 ## 2026-12-03 queue item 1: mediapipe compile/TRT rows
 Rows for mediapipe-face/hand compile + tensorrt @ 1080x1920 exist in docs/data/speed_compile.jsonl (lines 1713-1716, 2026-12-03, RTX 5060 Ti): hand compile 4.89 / TRT 0.263 ms, face compile 8.61 / TRT 0.588 ms (net only). The gap table's "never measured" list was the pre-fill state; its heading now says so. No re-measure needed.
+
+## 2026-12-03 queue item 2a: rtmo-t/s/m/l admitted for CUDA graphs (1080x1920)
+Cause of the 5.7-8.1 ms: the dense network and DCC graphs (SmallShapeGraphs, already in rtmo/model.py) were never replayed because `_workload_key` had no key for a boxless pose call (f32 CHW tensor). Fix (shared): `_pose_key` in linux_graph_defaults.py adds route "pose-image" for one-stage pose (the NMS/top-k tail stays eager; it was never the graph's job). Admission via results/kgap/graph_admit.py, rows results/kgap/ga_rtmo.jsonl, 4 APPROVED entries.
+| model | eager ms | graph ms | TRT (net only) | max abs diff |
+|---|---|---|---|---|
+| rtmo-t | 5.794 | 2.312 | 0.886 | 0.0 |
+| rtmo-s | 5.717 | 3.012 | 1.206 | 0.0 |
+| rtmo-m | 6.448 | 4.445 | 2.032 | 0.0 |
+| rtmo-l | 8.106 | 6.113 | 2.902 | 0.0 |
+Parity on 12 real COCO val images (rtmo-t 98 people, rtmo-l 72 people, 480x640, eager vs admitted): max diff 0. Reserved memory -16 / +34 / +36 / +98 MB. Tests: policy suite 2859 passed, tests/test_linux_graph_defaults.py 28 passed.
