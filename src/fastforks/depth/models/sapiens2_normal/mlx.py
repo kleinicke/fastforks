@@ -14,8 +14,6 @@ from .params import _CAMERA, LEVELS, NORM_EPS, PATCH, Params, fit
 if TYPE_CHECKING:
     from fastforks.depth._runner import Context
 
-_MLX_CACHE_MB = 1024  # fixed: MLX buffer cache; the decoder's large maps are reused, not allocated zeroed per call
-
 
 class Mlx(Runner):
     """The network written in MLX operations (`mlx_net`); the pre- and post-processing in MLX too."""
@@ -28,7 +26,6 @@ class Mlx(Runner):
     def __init__(self, ctx: Context) -> None:
         """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
         super().__init__(ctx)
-        from fastforks._core.mlx import request_cache  # noqa: PLC0415 - imports mlx
         from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
 
         from . import mlx_net  # noqa: PLC0415 - imports mlx
@@ -57,7 +54,6 @@ class Mlx(Runner):
             skeleton=skeleton,
             sources=mlx_net.SOURCES,
         )
-        request_cache(self, _MLX_CACHE_MB)
 
     def __call__(self, image: np.ndarray, intrinsics: np.ndarray | None) -> dict[str, np.ndarray]:  # noqa: ARG002 - unused  # ty: ignore[invalid-method-override] - an array runner
         """Unit surface normals `[B, H, W, 3]` of a `[B, 3, H, W]` batch (camera frame)."""
