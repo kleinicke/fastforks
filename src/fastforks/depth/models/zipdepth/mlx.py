@@ -63,10 +63,14 @@ class Mlx(Runner):
     def __call__(self, image: np.ndarray, intrinsics: np.ndarray | None) -> dict[str, np.ndarray]:  # noqa: ARG002 - unused  # ty: ignore[invalid-method-override] - an array runner
         """Relative inverse depth `[B, H, W]` of a `[B, 3, H, W]` batch."""
         from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
-        from fastforks.shared import mlx_bilinear, mlx_resize  # noqa: PLC0415 - imports mlx
+        from fastforks.kernels.graph_mlx import ops  # noqa: PLC0415 - imports mlx
+        from fastforks.shared import mlx_resize  # noqa: PLC0415 - imports mlx
 
         h, w = image.shape[-2:]
-        x = mlx_bilinear.resize(mx.array(image).transpose(0, 2, 3, 1), network_size(h, w, self.ctx.params.short_side))
+        size = network_size(h, w, self.ctx.params.short_side)
+        x = mx.array(image).transpose(0, 2, 3, 1)
+        if size != (h, w):  # one gather kernel: the dense matrices of a downscale took 31 of the call's 41 ms
+            x = ops.bilinear_nhwc(x, size, (h / size[0], w / size[1]), align=False)
         mean, std = (mx.array(v, dtype=mx.float32) for v in self.norm)
         d = self.net((x - mean) / std)
         d = mlx_resize.bilinear_aligned(d[:, None].astype(mx.float32), (h, w))[:, 0]
