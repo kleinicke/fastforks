@@ -42,7 +42,10 @@ def main() -> None:
     size = type("S", (), {"height": a.height, "width": a.width})()
     rows, outs = {}, {}
     for graphs in (False, True):
-        model = api.load(a.ref, mode="kernels", device="cuda", cuda_graphs=graphs)
+        try:
+            model = api.load(a.ref, mode="kernels", device="cuda", cuda_graphs=graphs)
+        except Exception:  # noqa: BLE001 - cards without the option are admitted by the key alone
+            model = api.load(a.ref, mode="kernels", device="cuda")
         image = importlib.import_module(f"fastforks.{a.task}._api").bench_inputs(model, size)[0][0]
         key = lgd._workload_key(model, image, model._device)  # noqa: SLF001
         runtime = (

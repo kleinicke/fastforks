@@ -188,6 +188,7 @@ def _profiles(resources: _Resources, *runtimes: _HostRuntime) -> tuple[tuple[obj
 # The measured graph route uses the loaded provider version from the paired replay checks.
 BUILDER_VERSIONS: dict[str, tuple[str, str]] = {
     "coatnet_0_rw_224.sw_in1k@1": ("timm", "1.0.30"),
+    "coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k@1": ("timm", "1.0.30"),
     "mobilenet_v2.tv2_in1k@1": ("torchvision", "0.29.1+cu130"),
     "efficientformerv2_l.snap_dist_in1k@1": ("timm", "1.0.30"),
 }
@@ -744,6 +745,11 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Receipt SHA-256 2e86865e0be77f1950e0354ae42b2834d83a658de7d3846637db94c0ec993819.
     ("bisenet-face-parsing@1", "kernels", "float16", "f32-bchw-contiguous", (512, 768)): _profiles(
         _BISENET_FACE_PARSING, _TORCH_214_NATIVE
+    ),
+    # coatnet_rmlp_2_rw_384 native 384x384. Measured deltas: -3.268 ms (10.038 -> 6.770 ms; reserved 792 -> 904 MB).
+    # Rows in the maintainers' log: kgap/graph_admit.jsonl
+    ("coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (384, 384)): _profiles(
+        (_FVM_KERNELS, ("91570c7af10fea0af03c1b0a49be3e4775596239890eb4193c75129b3045623e",)), _TORCH_214_NATIVE
     ),
     # uvdoc@1 native 512x512. Measured deltas: -1.511 ms (3.418 -> 1.907 ms; reserved 42 -> 66 MB).
     # Rows in the maintainers' log: kgap/graph_admit.jsonl
