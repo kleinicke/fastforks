@@ -644,3 +644,8 @@ Not measured here: ben2 (igev 404 blocks local kernels run).
 - pointdit-l-512 994x1482: GPU 53.5 ms of ~61 ms; 144+192 fused_gemm_kernel launches 29 ms, flash 6 ms, 291 small elementwise 2.2 ms. GEMM-bound, no launch-overhead part; gap to TRT (49.1 ms) is GEMM kernel quality. No change.
 - sam-vit-l 1024x1024: GPU 75.2 ms; 325 direct_copy kernels 11.4 ms (15 %) come from the augmented-operand construction of shared/sam_attention.py (q/k/v plane copies, window partition) which is already hand-tuned (see its docstring); removing them needs a fused qkv-to-augmented kernel (new binary id). Logged as a candidate (about 5 ms of 75), not done.
 - recover-cx: the ConvNeXt dw7x7+LN kernel (ad6d4c94e) is already in; not re-profiled.
+
+## Item 19: SDPA attn_mask alignment audit; sub-ms fusion candidates (2026-12-03)
+- grep of every `attn_mask=` SDPA call in src (excluding MLX): masks are either small per-window [heads, N, N] tensors (tinyvit, mobile_sam N=49: the pad copy is a few KB), already padded (swin_sr, gmflow channels slice, _optimize swin), or None-heavy; only midas_beit had a large [nH, N, N] mask with N % 8 != 0 (fixed, Item 17). locotrack-b profile: GPU-bound (conv/gemm 36 ms of 72), alibi bias small, no pad cost.
+- efficientformerv2 / pe-* (sub-ms refs, graph-admitted, table-g gaps 0.35-0.85 ms): a GELU / layer-scale or add+LayerNorm kernel needs a new kernel binary id, which invalidates every APPROVED entry listing the old id and would need HF upload; expected gain <10 % of 0.5-2 ms. Not done: no clear gain.
+- Opus detr_ops commits: none on origin/dev/v0.4.1 yet; re-sweep deferred.
