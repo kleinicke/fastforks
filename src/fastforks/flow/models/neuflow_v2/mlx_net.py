@@ -195,8 +195,9 @@ class MlxNeuFlow:
         img = mf.pyramid(img, 2)[1]
         x16 = self.cat16(mx.concatenate([self.b16_1(img), self.b8_16(x8)], axis=-1))
         n, h, w, _ = x16.shape
-        ys = mx.broadcast_to((mx.arange(h, dtype=mx.float32) - h / 2)[:, None], (h, w))
-        xs = mx.broadcast_to((mx.arange(w, dtype=mx.float32) - w / 2)[None], (h, w))
+        # the centres as arrays: a scalar that follows the size is written into the compiled Metal code
+        ys = mx.broadcast_to((mx.arange(h, dtype=mx.float32) - mx.full((1,), h / 2))[:, None], (h, w))
+        xs = mx.broadcast_to((mx.arange(w, dtype=mx.float32) - mx.full((1,), w / 2))[None], (h, w))
         pos = mx.broadcast_to(mx.stack([ys, xs], axis=-1)[None], (n, h, w, 2))
         return mx.concatenate([x16, pos], axis=-1), x8
 

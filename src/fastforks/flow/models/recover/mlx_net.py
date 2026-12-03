@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import fixed_mean, mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_flow as mf
 from fastforks.shared.cspnext.mlx_net import steps
@@ -110,7 +110,7 @@ def _inverted(  # noqa: PLR0913 - the block's layers
     if gate is not None:
         # the squeeze (a mean over the whole map) and the gating in float32: in float16 they cost the flow 20 % of p99
         f32 = mx.float32
-        s = mf.relu(gate[0](y.astype(f32).mean(axis=(1, 2), keepdims=True).astype(y.dtype)))
+        s = mf.relu(gate[0](fixed_mean(y.astype(f32), (1, 2)).astype(y.dtype)))
         y = (y.astype(f32) * _hardsigmoid(gate[1](s).astype(f32))).astype(y.dtype)
     y = project(y)
     return x + y if residual else y
