@@ -6,7 +6,7 @@ import torch
 
 from fastforks._core.kernels import cubin_library, linear
 
-SIGNATURES = {"selective": "ppppiiiiilllllllll"}
+SIGNATURES = {"selective": "ppppiiiiilllllllll", "selective_px": "ppppiiiiilllllllll"}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -28,10 +28,11 @@ def volume(left: torch.Tensor, right: torch.Tensor, samples: torch.Tensor, depth
         msg = "Expected paired fp16 BCHW features and matching float32 BDHW disparities"
         raise ValueError(msg)
     out = left.new_empty((b, groups, depth, h, w))
+    px = channels // groups <= 32  # noqa: PLR2004  (one thread per pixel, the warp's channel tree kept in registers)
     if out.numel():
         load(left.device).launch(
-            "selective",
-            *linear(out.numel() * 32),
+            "selective_px" if px else "selective",
+            *linear(out.numel() // groups if px else out.numel() * 32),
             left,
             right,
             samples.contiguous(),
@@ -43,6 +44,6 @@ def volume(left: torch.Tensor, right: torch.Tensor, samples: torch.Tensor, depth
             w,
             *left.stride(),
             *right.stride(),
-            out.numel(),
+            out.numel() // groups if px else out.numel(),
         )
     return out

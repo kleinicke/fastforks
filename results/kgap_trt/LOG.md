@@ -220,3 +220,8 @@ Not done: padded weights to read the full buffer (changes fp16 accumulation orde
 ## 2026-12-03 memfof ResNet conv epilogues (raft_flow bias_res_relu8, cudnn_hacc epilogue hook)
 - `raft_flow.bias_res_relu_`: [relu]((x + bias) + res) in one pass (separate fp16 roundings as before). `cudnn_hacc.conv(epilogue=)` hands it the bias the plan did not fuse; layer3 convs run without PyTorch's bias `add_` and the bias, residual and ReLU follow in one kernel. memfof 1080x1920 255.3 -> 250.8 ms (TRT 160); 4 kernels goldens pass.
 - Rejected: cuDNN `cudnn_convolution_relu` / `_add_relu` for the layer3 convs (247.3 ms): the fp32 bias epilogue moves memfof-spring mean flow diff to 1.04e-3 (> 0.99e-3 bound), golden fails. raft_flow build d82e86d509ed local-only (CUDA 13.1). RTX 5060 Ti, 2026-12-03.
+
+## 2026-12-03 win: monster_gwc selective_px, one thread per pixel (rt-monster-plusplus 994x1482: 91.3 -> 82.3 ms; TRT 44.1)
+- `selective` ran one warp per output element with only 12 of 32 lanes busy (96 ch / 8 groups) and recomputed the sampling per group (20.9 ms for 2 calls). New `selective_px` (groups of <= 32 channels): one thread per (b, d, y, x), coordinates once for all groups, the warp's shuffle tree reproduced in registers; bit-identical to `selective` (torch.equal on 96/32/40/256 channels).
+- Goldens: monster-mix-all, monster-plusplus-mix-all, monster-sceneflow, rt-monster-plusplus kernels pass; tests/test_stereo_monster_gwc.py pass. Binary local-only (CUDA 13.1 build, build id 075e705e69f6): rebuild with 13.0 + HF upload at release.
+- Command: scratch/tmf.sh stereo rt-monster-plusplus-mix-all 994x1482, RTX 5060 Ti, 2026-12-03, protocol standard.
