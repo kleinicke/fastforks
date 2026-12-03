@@ -59,7 +59,7 @@ class MlxInsid3:
         self.mean, self.std = norm
         self.interpolation = interpolation
         cfg = engine.cfg
-        self.steps = mlx_vit.Stepped(engine.p, cfg.num_layers, cfg.num_heads, cfg.eps / engine.scale**2)
+        self.steps = mlx_vit.Stepped(engine.p, cfg.num_layers, cfg.num_heads, cfg.eps / engine.scale**2, fused=True)
 
     def _input(self, x: mx.array) -> mx.array:
         """`[B, 3, H, W]` float32 in `[0, 1]` -> resized (as the features API) and normalised."""

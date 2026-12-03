@@ -344,15 +344,17 @@ class Stepped:
     a block is queued (`mx.async_eval`) and the one before it awaited.
     """
 
-    def __init__(self, p: dict[str, mx.array], depth: int, heads: int, eps: float, act=None) -> None:
-        """`p`: the flat parameters (`blocks.<i>.*` read), `act`: `block`'s MLP activation."""
+    def __init__(
+        self, p: dict[str, mx.array], depth: int, heads: int, eps: float, act=None, *, fused: bool = False
+    ) -> None:
+        """`p`: the flat parameters (`blocks.<i>.*` read), `act` / `fused`: `block`'s."""
         self.weights = []
         for i in range(depth):
             k = f"blocks.{i}."
             self.weights.append({"blocks.0." + n[len(k) :]: v for n, v in p.items() if n.startswith(k)})
 
         def run(x: mx.array, w: dict[str, mx.array], *rope: mx.array) -> mx.array:
-            return block(w, 0, x, heads, eps, rope or None, act)
+            return block(w, 0, x, heads, eps, rope or None, act, fused=fused)
 
         self.fn = mx.compile(run)
 

@@ -166,7 +166,7 @@ class Network:
             if i == self.first:
                 t = mx.concatenate([mx.broadcast_to(self.query, (b, *self.query.shape)), t], axis=1)
             rope = None if ropes is None else ropes[i >= self.first]
-            t = mlx_vit.block(self.p, i, t, self.heads, self.eps, rope)
+            t = mlx_vit.block(self.p, i, t, self.heads, self.eps, rope, fused=True)
             mx.async_eval(t)
             if prev is not None:
                 mx.eval(prev)
