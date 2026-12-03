@@ -82,7 +82,7 @@ _RAFT_SMALL_ALTERNATE: _Resources = (
     ("cudnn_hacc@cudnn92600", *_RAFT_CUDA_KERNELS),
     _RAFT_SMALL_WEIGHTS,
 )
-_DINOV3_VIT_KERNELS = ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@7891e113246b:sm_120")
+_DINOV3_VIT_KERNELS = ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@42a629ce00e8:sm_120")
 _DINOV3_VITS16: _Resources = (
     _DINOV3_VIT_KERNELS,
     ("4610ad75edef83e75afdebf162d148dc628045ea6cbb83d67d4708c709c4f91d",),
@@ -1831,7 +1831,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
     ("dinov2-vits14@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@7891e113246b:sm_120"),
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@42a629ce00e8:sm_120"),
             ("b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9",),
         ),
         _TORCH_214_NATIVE,
@@ -1842,7 +1842,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
     ("dinov2-vits14-reg@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@7891e113246b:sm_120"),
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@42a629ce00e8:sm_120"),
             ("f433177089a681826f849f194ece3bb48f4d63fb38d32fc837e3dc7a4e5641fb",),
         ),
         _TORCH_214_NATIVE,
@@ -1853,7 +1853,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
     ("dinov2-vitb14@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@7891e113246b:sm_120"),
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@42a629ce00e8:sm_120"),
             ("0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73",),
         ),
         _TORCH_214_NATIVE,
@@ -1864,7 +1864,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
     ("dinov2-vitb14-reg@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@7891e113246b:sm_120"),
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@42a629ce00e8:sm_120"),
             ("73182a088cf94833c94b1666d1c99e02fe87e2007bff57b564fb6206e25dba71",),
         ),
         _TORCH_214_NATIVE,
@@ -1875,7 +1875,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
     ("dinov2-vitl14@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@7891e113246b:sm_120"),
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@42a629ce00e8:sm_120"),
             ("d5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428",),
         ),
         _TORCH_214_NATIVE,
@@ -1886,7 +1886,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
     ("dinov2-vitl14-reg@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@7891e113246b:sm_120"),
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@42a629ce00e8:sm_120"),
             ("36e4deffbaef061a2576705b0c36f93621e2ae20bf6274694821b0b492551b51",),
         ),
         _TORCH_214_NATIVE,
@@ -1897,7 +1897,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
     ("dinov2-vitg14@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@7891e113246b:sm_120"),
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@42a629ce00e8:sm_120"),
             ("baf8467e50af277596bbbafa06887c177ee899ab46033649c383577d7e9309d3",),
         ),
         _TORCH_214_NATIVE,
@@ -1908,7 +1908,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
     ("dinov2-vitg14-reg@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@7891e113246b:sm_120"),
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@42a629ce00e8:sm_120"),
             ("746ecb8c6301c645c5c855be91687d274587d6e48fdaec4a729753160b34a283",),
         ),
         _TORCH_214_NATIVE,
@@ -1991,7 +1991,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
                 "dpt_fused@48e0065bb7cf:sm_120",
                 "fastbb@7d058322634d:sm_120",
                 "mhr_rig@a66141ba5dd3:sm_120",
-                "vit_gemm@7891e113246b:sm_120",
+                "vit_gemm@42a629ce00e8:sm_120",
             ),
             (
                 "b5a2f9d305dd02626b967aa2e86021fba07065df66ce7a7e00ffb9664f150abf",

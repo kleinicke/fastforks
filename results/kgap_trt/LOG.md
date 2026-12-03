@@ -289,3 +289,6 @@ rtdetrv2-s 800x1344 (4.10 ms, GPU 3.77, TRT 1.8): fp32 query-selection GEMMs (ma
 
 ## 2026-12-03 sam3, sapiens2-pose: not profiled locally
 Both load the vit_gemm kernel binary (fastforks/kernels vit_gemm-7891e113246b-sm_120.so), which is not downloadable (HF 404). A local rebuild changes the build id (42a629ce00e8) and would need manifest, golden and graph-tag re-keying; not applied. Gaps stay sam3 103.5 vs 89.5 (16%), sapiens2-pose-0.4b 64.8 vs 61.5 (5%).
+
+## 2026-12-03 vit_gemm rebuilt locally (CUDA 13.0): 7891e113246b -> 42a629ce00e8
+Re-keyed manifest, 7 golden.toml and `_measured_graphs.py`. Goldens (kernels): dinov3/insid3 10 pass, sam3 pass, dinov2 + sapiens2 (seg/pose/normal) + depth-anything 33 pass; policy/contract/docs/cards 2857 pass. gem-x-body golden fails on the npz sha vs golden.toml (golden/gem-x-body@1.npz dated 12-02 20:54 does not match the toml from f2784159a): not caused by the rebuild, owner's golden file needs regenerating. sam-3d-body golden npz is missing (skipped).
