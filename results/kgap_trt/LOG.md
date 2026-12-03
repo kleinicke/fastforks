@@ -607,3 +607,7 @@ Sweep over 104 gap-table refs below 20 ms that had no entry (scratch/gc2.py, sam
 | c-radio-v3-h | 224x224 | 8.79 | 7.55 | 1.17x | 6.616 |
 | c-radio-v4-h | 224x224 | 8.73 | 7.52 | 1.16x | 6.644 |
 Not admitted (below 1.15x or GPU-bound, ratio about 1.00): clip-h14, siglip2-g16, c-radio-v3-g, pe-*-g14, yolox-x, rtmdet-x, vjepa2, all rtmpose/rtmw/dwpose/vitpose/hrnet (already graphed or GPU-bound), depth-anything-v2-s, da3, any2full, prompt-depth-anything, retinaface, pidinet, faster-rcnn, tipsv2-l14 (1.14x), tiny_vit (1.11x), shufflenet (1.06x). Not measurable here (kernel binary 404 on HF until release upload): xfeat (keypoint_nms), hed/isnet/lineart (igev), span (sr_ops). sam2 and sea-raft rows were not admitted by the live rules. detr/rfdetr skipped (Opus-owned).
+
+## Item 12 (2026-12-03): functional F.max_pool2d -> ops.maxpool
+
+`cnn.replace_maxpool` now also rewrites `F.max_pool2d` call_function nodes with constant geometry (no dilation, no indices), not only `nn.MaxPool2d` modules. CPU fx test `test_replace_maxpool_functional` passes (2 replaced, dilated one kept, output equal). Not measured on dfine/ppocrv5/mlsd/cas_gwcnet/rcnn: their kernel binaries are not built locally; goldens of those families run at release.

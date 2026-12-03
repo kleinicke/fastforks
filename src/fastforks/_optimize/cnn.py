@@ -524,17 +524,38 @@ def merge_cat_convs(gm: fx.GraphModule) -> int:  # noqa: C901, PLR0915 - one pat
     return n
 
 
+_MAX_ARGS = ("input", "kernel_size", "stride", "padding", "dilation", "ceil_mode", "return_indices")
+
+
 def replace_maxpool(gm: fx.GraphModule) -> int:
-    """nn.MaxPool2d (no dilation / indices)  ==>  ops.maxpool."""
+    """nn.MaxPool2d / F.max_pool2d (constant geometry, no dilation / indices)  ==>  ops.maxpool."""
     mods = _mods(gm)
     n = 0
     for node in list(gm.graph.nodes):
         m = _module(mods, node)
-        if not is_base(m, nn.MaxPool2d) or m.dilation not in {1, (1, 1)} or m.return_indices:
+        geo = None
+        if is_base(m, nn.MaxPool2d):
+            if m.dilation in {1, (1, 1)} and not m.return_indices:
+                geo = (m.kernel_size, m.stride if m.stride is not None else m.kernel_size, m.padding, m.ceil_mode)
+        elif node.op == "call_function" and node.target is F.max_pool2d and node.args:
+            a = dict(zip(_MAX_ARGS, node.args, strict=False))
+            a.update(node.kwargs)
+            if (
+                a.get("dilation", 1) in {1, (1, 1)}
+                and not a.get("return_indices", False)
+                and "kernel_size" in a
+                and all(not isinstance(a.get(k), fx.Node) for k in ("kernel_size", "stride", "padding", "ceil_mode"))
+            ):
+                geo = (
+                    a["kernel_size"],
+                    a.get("stride") or a["kernel_size"],
+                    a.get("padding", 0),
+                    a.get("ceil_mode", False),
+                )
+        if geo is None:
             continue
-        st = m.stride if m.stride is not None else m.kernel_size
         with gm.graph.inserting_before(node):
-            args = (node.args[0], pair(m.kernel_size), pair(st), pair(m.padding), bool(m.ceil_mode))
+            args = (node.args[0], pair(geo[0]), pair(geo[1]), pair(geo[2]), bool(geo[3]))
             new = gm.graph.call_function(ops.maxpool, args)
         node.replace_all_uses_with(new)
         gm.graph.erase_node(node)

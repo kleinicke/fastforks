@@ -567,3 +567,26 @@ def test_replace_upsample_is_exact():
     got = net(x)
     assert torch.equal(got, want)
     assert got.is_contiguous(memory_format=torch.channels_last)
+
+
+def test_replace_maxpool_functional():
+    """F.max_pool2d with constant geometry becomes ops.maxpool; dilation / indices stay untouched."""
+    import torch.nn.functional as F  # noqa: N812, PLC0415
+    from torch import fx  # noqa: PLC0415
+
+    from fastforks._optimize import cnn, conv_ops  # noqa: PLC0415
+
+    class Net(torch.nn.Module):
+        def forward(self, x):
+            a = F.max_pool2d(x, 3, 2, 1)
+            b = F.max_pool2d(x, 2, 1, 0, ceil_mode=True)
+            c = F.max_pool2d(x, 3, 1, 1, 2)  # dilation 2: kept
+            return a.sum() + b.sum() + c.sum()
+
+    net = Net()
+    gm = fx.symbolic_trace(net)
+    assert cnn.replace_maxpool(gm) == 2
+    targets = [n.target for n in gm.graph.nodes if n.op == "call_function"]
+    assert targets.count(conv_ops.maxpool) == 2
+    x = torch.randn(1, 8, 9, 9)
+    assert torch.equal(gm(x), net(x))
