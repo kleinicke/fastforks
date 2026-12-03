@@ -16,6 +16,7 @@ from fastforks._core.volume_ops import corr_windows
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels.flow_upsample import convex
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cnn_kernels import fold_bn
 
 from .net.gma import Aggregate, Attention, rearrange
 from .net.layer import ConvNextBlock
@@ -165,12 +166,28 @@ def _kernel_lookup(k: CubinModule, f1: torch.Tensor, f2: torch.Tensor) -> Callab
     return lookup
 
 
+def _fold_batchnorms(net: torch.nn.Module) -> None:
+    """Fold each ResNet BatchNorm into the convolution before it; the `bn` becomes an identity."""
+    for mod in list(net.modules()):
+        if isinstance(mod, torch.nn.Sequential):
+            for i in range(len(mod) - 1):
+                if isinstance(mod[i], torch.nn.Conv2d) and isinstance(mod[i + 1], torch.nn.BatchNorm2d):
+                    fold_bn(mod[i], mod[i + 1])
+                    mod[i + 1] = torch.nn.Identity()
+        for name, child in list(mod.named_children()):
+            conv = getattr(mod, "conv" + name[2:], None) if name.startswith("bn") else None
+            if isinstance(child, torch.nn.BatchNorm2d) and isinstance(conv, torch.nn.Conv2d):
+                fold_bn(conv, child)
+                setattr(mod, name, torch.nn.Identity())
+
+
 class Kernels(Portable):
     """The portable fp16 pass with the correlation windows computed on the fly (`raft_flow`): no all-pairs volume."""
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and bind the lookup kernel."""
         super().__init__(ctx)
+        _fold_batchnorms(self.net)
         half_weights(self.net)  # the encoders and each recurrent update reuse the autocast weights
         from fastforks.kernels import raft_flow  # noqa: PLC0415 - needs the kernel library
 

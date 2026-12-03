@@ -46,3 +46,6 @@ efficientformerv2_l 224 14.42 -> 3.17 (TRT 1.20; the site 3.05 value is restored
 Already admitted at the default key (rows not stale; remaining gap is GPU time): coatnet_0_rw_224, u2net*, inspyrenet-fast, uvdoc, lvface-t/s/b/l, zipdepth-base.
 Not admitted (GPU-bound, <1.15x): tiny_vit_21m_512 3.61 -> 3.23, isnet 12.1 -> 12.1, hed 8.16 -> 8.20, lineart 9.9 -> 10.0.
 Failed to run: yunet-s/n, retinaface-mobilenet0.25 (pose task, not a pose-boxes model), clipseg (prompt input).
+
+## 2026-12-03 memfof BatchNorm fold (kernels)
+RTX 5060 Ti, torch 2.14.1+cu130, graphenv protocol. memfof kernels 70.5 -> 67.6 ms (peak alloc 301 MB), 540x960 flow vs previous: mean 4.4e-4 px, p99 2.2e-3 px (golden tol 1e-3 / 6.8e-3). TRT 160 ms at 1080p row not rerun; gain is ~4 %, remaining gap is fp16 conv/GEMM and corr_lookup.
