@@ -44,8 +44,8 @@ These terms apply to every device:
 
 ## Other devices
 
-- [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 580 models, 2289 rows, measured 2026-11-06 to 2026-12-02.
-- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 590 models, 1775 rows, measured 2026-11-19 to 2026-12-03.
+- [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 592 models, 2322 rows, measured 2026-11-06 to 2026-12-03.
+- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 599 models, 1799 rows, measured 2026-11-19 to 2026-12-03.
 - [NVIDIA L4](devices/l4-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-29.
 - [NVIDIA L40S](devices/l40s-44gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
@@ -216,7 +216,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`deit_base_patch16_224.fb_in1k`](models/classification.md#deit) | 1.79 ms · kernels fp16 | 16.5 ms · portable fp16 | 14.8 ms · portable fp16 | 1.90 ms · kernels fp16 | 1.22 ms · kernels fp16 | 1.77 ms · kernels fp16 | 2.21 ms · kernels fp16 | 1.02 ms · kernels fp16 |
 | [`densenet121.tv_in1k`](models/classification.md#densenet) | – | 27.7 ms · portable fp16 | 9.71 ms · portable fp16 | 1.80 ms · kernels fp16 | 1.40 ms · kernels fp16 | 1.91 ms · kernels fp16 | 2.69 ms · kernels fp16 | 1.31 ms · kernels fp16 |
 | [`dinov2_vitl14_lc`](models/classification.md#dinov2_linear_cls) | 5.24 ms · kernels fp16 | 63.2 ms · portable fp16 | 56.1 ms · portable fp16 | 6.65 ms · kernels fp16 | 2.76 ms · kernels fp16 | 5.94 ms · portable fp16 | 4.71 ms · kernels fp16 | 2.22 ms · portable fp16 |
-| [`docling-figure-classifier-v2.5`](models/classification.md#document_figure) | 2.90 ms · kernels | – | 4.42 ms · portable fp32 | – | – | – | – | – |
+| [`docling-figure-classifier-v2.5`](models/classification.md#document_figure) | 2.90 ms · kernels | 12.9 ms · portable fp32 | 4.42 ms · portable fp32 | – | – | – | – | – |
 | [`efficientformer_l1.snap_dist_in1k`](models/classification.md#efficientformer) | – | 9.34 ms · portable fp16 | 3.96 ms · kernels fp16 | 1.11 ms · kernels fp16 | 0.839 ms · kernels fp16 | 0.971 ms · kernels fp16 | – | – |
 | [`efficientformer_l3.snap_dist_in1k`](models/classification.md#efficientformer) | – | 15.4 ms · portable fp16 | 6.68 ms · portable fp16 | 1.74 ms · kernels fp16 | 1.21 ms · kernels fp16 | 1.53 ms · kernels fp16 | – | – |
 | [`efficientformer_l7.snap_dist_in1k`](models/classification.md#efficientformer) | – | 26.6 ms · portable fp16 | 13.2 ms · portable fp16 | 2.71 ms · kernels fp16 | 1.86 ms · kernels fp16 | 2.42 ms · kernels fp16 | – | – |
@@ -249,7 +249,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`mobilenet_v3_large.tv2_in1k`](models/classification.md#mobilenetv3) | 0.630 ms · kernels fp16 | 8.20 ms · portable fp16 | 3.00 ms · portable fp16 | 0.853 ms · kernels fp16 | 0.632 ms · kernels fp16 | 0.777 ms · kernels fp16 | 1.05 ms · kernels fp16 | 0.489 ms · kernels fp16 |
 | [`mobilenetv1_100.ra4_e3600_r224_in1k`](models/classification.md#mobilenetv1) | – | 4.10 ms · portable fp16 | 2.62 ms · portable fp16 | 0.593 ms · kernels fp16 | 0.413 ms · kernels fp16 | 0.448 ms · kernels fp16 | 0.574 ms · kernels fp16 | 0.253 ms · kernels fp16 |
 | [`mobilenetv4_conv_medium.e500_r256_in1k`](models/classification.md#mobilenetv4) | 0.750 ms · kernels fp16 | 9.82 ms · portable fp16 | 3.58 ms · kernels fp16 | 0.955 ms · kernels fp16 | 0.722 ms · kernels fp16 | 0.900 ms · kernels fp16 | 1.19 ms · kernels fp16 | 0.592 ms · kernels fp16 |
-| [`pplcnet-doc-ori`](models/classification.md#pplcnet) | – | – | – | – | – | – | – | – |
+| [`pplcnet-doc-ori`](models/classification.md#pplcnet) | – | 4.62 ms · portable fp16 | 2.45 ms · kernels fp32 | – | – | – | – | – |
 | [`regnety_160.tv2_in1k`](models/classification.md#regnet) | – | 34.0 ms · portable fp16 | 18.2 ms · kernels fp16 | 2.37 ms · kernels fp16 | 1.58 ms · kernels fp16 | 2.27 ms · kernels fp16 | 2.70 ms · kernels fp16 | 1.46 ms · kernels fp16 |
 | [`repvit_m0_9.dist_300e_in1k`](models/classification.md#repvit) | – | 12.2 ms · portable fp32 | 4.51 ms · portable fp32 | 1.27 ms · kernels fp16 | 0.951 ms · kernels fp16 | 1.17 ms · kernels fp16 | – | – |
 | [`repvit_m0_9.dist_450e_in1k`](models/classification.md#repvit) | – | 12.4 ms · portable fp32 | 4.40 ms · portable fp16 | 1.26 ms · kernels fp16 | 0.989 ms · kernels fp16 | 1.17 ms · kernels fp16 | – | – |
@@ -422,6 +422,9 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 |---|---|---|---|---|---|
 | [`ppocrv5-mobile`](models/ocr.md#ppocrv5) | 736 ms · portable fp16 | 59.4 ms · portable fp16 | 109 ms · kernels fp16 | 57.4 ms · kernels fp16 | 99.8 ms · kernels fp16 |
 | [`ppocrv5-server`](models/ocr.md#ppocrv5) | 1607 ms · portable fp16 | 1402 ms · portable fp16 | 254 ms · portable fp16 | 89.1 ms · portable fp16 | 217 ms · kernels fp16 |
+| [`ppocrv6-medium`](models/ocr.md#ppocrv6) | 1385 ms · portable fp16 | 1447 ms · portable fp16 | – | – | – |
+| [`ppocrv6-small`](models/ocr.md#ppocrv6) | 546 ms · portable fp16 | 859 ms · portable fp16 | – | – | – |
+| [`ppocrv6-tiny`](models/ocr.md#ppocrv6) | 288 ms · portable fp16 | 600 ms · portable fp16 | – | – | – |
 
 #### Pose, 1080x1920
 
@@ -540,16 +543,18 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`siglip2-so400m16-512`](models/features.md#siglip2) | – | 57.2 ms · portable fp16 | 64.5 ms · portable fp16 | 10.2 ms · portable fp16 | 8.11 ms · portable fp16 | 5.65 ms · kernels fp16 | – | – |
 | [`tipsv2-b14`](models/features.md#tipsv2) | – | 24.0 ms · portable fp16 | 18.0 ms · portable fp16 | 1.99 ms · kernels fp16 | 1.14 ms · kernels fp16 | 1.67 ms · kernels fp16 | – | – |
 | [`tipsv2-l14`](models/features.md#tipsv2) | – | 61.7 ms · portable fp16 | 55.4 ms · portable fp16 | 6.24 ms · kernels fp16 | 2.42 ms · kernels fp16 | 5.31 ms · portable fp16 | – | – |
+| [`vjepa2-vitl-fpc64-256`](models/features.md#vjepa2) | 9.63 ms · portable | – | 53.6 ms · portable fp32 | – | – | – | – | – |
 
 #### Retrieval, 480x640
 
 | model | RTX 5060 Ti 16 GB | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX, fp16) | NVIDIA L4 | NVIDIA L40S | NVIDIA A10 |
 |---|---|---|---|---|---|---|
 | [`boq-dinov2`](models/retrieval.md#boq) | – | 48.2 ms · portable fp16 | 35.3 ms · portable fp16 | 7.69 ms · portable fp16 | 5.46 ms · portable fp16 | 4.75 ms · portable fp16 |
-| [`lvface-b`](models/retrieval.md#lvface) | 6.47 ms · portable fp16 | – | 13.9 ms · portable fp16 | – | – | – |
-| [`lvface-s`](models/retrieval.md#lvface) | 4.05 ms · portable fp16 | – | 8.70 ms · portable fp16 | – | – | – |
-| [`lvface-t`](models/retrieval.md#lvface) | 3.93 ms · portable fp16 | – | 5.74 ms · portable fp16 | – | – | – |
+| [`lvface-b`](models/retrieval.md#lvface) | 6.47 ms · portable fp16 | 18.4 ms · portable fp16 | 13.9 ms · portable fp16 | – | – | – |
+| [`lvface-s`](models/retrieval.md#lvface) | 4.05 ms · portable fp16 | 10.1 ms · portable fp16 | 8.70 ms · portable fp16 | – | – | – |
+| [`lvface-t`](models/retrieval.md#lvface) | 3.93 ms · portable fp16 | 6.81 ms · portable fp32 | 5.74 ms · portable fp16 | – | – | – |
 | [`megaloc`](models/retrieval.md#megaloc) | – | 45.2 ms · portable fp16 | 34.5 ms · portable fp16 | 8.71 ms · portable fp16 | 5.91 ms · portable fp16 | 5.40 ms · portable fp16 |
+| [`siglip2-b16-256-text`](models/retrieval.md#image_text) | 4.98 ms · portable fp16 | 24.0 ms · portable fp32 | 15.7 ms · portable fp16 | – | – | – |
 
 #### Calibration, 1080x1920
 
@@ -696,7 +701,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`swinir-m-x2`](models/restoration.md#swinir) | 3674 ms · portable fp16 | 3118 ms · portable fp16 | 738 ms · kernels fp16 | 221 ms · kernels fp16 | 478 ms · kernels fp16 |
 | [`swinir-m-x4`](models/restoration.md#swinir) | 3750 ms · portable fp16 | 3492 ms · portable fp16 | 777 ms · kernels fp16 | 233 ms · kernels fp16 | 504 ms · kernels fp16 |
 | [`swinir-m-x4-real`](models/restoration.md#swinir) | 3829 ms · portable fp16 | 3360 ms · portable fp16 | 778 ms · kernels fp16 | 230 ms · kernels fp16 | 509 ms · kernels fp16 |
-| [`uvdoc`](models/restoration.md#uvdoc) | – | 20.1 ms · portable fp16 | – | – | – |
+| [`uvdoc`](models/restoration.md#uvdoc) | 28.9 ms · portable fp16 | 20.1 ms · portable fp16 | – | – | – |
 
 #### Volume, 200x200
 
@@ -706,6 +711,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`nninteractive`](models/volume.md#nninteractive) | 3525 ms · portable fp32 | 1854 ms · portable fp16 | 207 ms · kernels fp16 | 64.7 ms · kernels fp16 | 143 ms · kernels fp16 |
 | [`totalsegmentator-total`](models/volume.md#totalsegmentator) | 23070 ms · portable fp16 | 19980 ms · portable fp16 | 1904 ms · kernels fp16 | 616 ms · kernels fp16 | 1300 ms · kernels fp16 |
 | [`totalsegmentator-total-3mm`](models/volume.md#totalsegmentator) | 522 ms · portable fp16 | 558 ms · portable fp16 | 91.0 ms · kernels fp16 | 42.4 ms · kernels fp16 | 54.9 ms · kernels fp16 |
+| [`totalsegmentator-v3-total`](models/volume.md#totalsegmentator) | 38295 ms · portable fp16 | 17868 ms · portable fp16 | – | – | – |
+| [`totalsegmentator-v3-total-small`](models/volume.md#totalsegmentator) | 34866 ms · portable fp16 | 32329 ms · portable fp16 | – | – | – |
 <!-- devices:end -->
 
 ## RTX 5060 Ti 16 GB (reference)
@@ -952,14 +959,14 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | moge-2-vitb-normal | 994x1482 | – | – | 79.1 | 40.7 | – | 1.9x | – | 681 / 772 | 1093 / 1208 |
 | moge-2-vitl-normal | 518x770 | 500 | 169 | 145 | 73.9 | 2.3x | 2.0x | 2326 / 2418 | 1645 / 1836 | 1481 / 1610 |
 | moge-2-vits-normal | 994x1482 | – | – | 58.1 | 33.3 | – | 1.7x | – | 530 / 612 | 932 / 1048 |
-| moge-3-vitl | 994x1482 | – | – | 328 | 149 | – | 2.2x | – | 1493 / 1684 | 1626 / 1762 |
+| moge-3-vitl | 994x1482 | – | – | 328 | 142 | – | 2.3x | – | 1493 / 1684 | 1416 / 1502 |
 | omni-dc | 994x1482 | – | 875 | 558 | 512 | 1.7x | 1.1x | 5966 / 6732 | 3849 / 5044 | 3873 / 4566 |
 | pointdit-b-512 | 994x1482 | – | – | 31.1 | 20.5 | – | 1.5x | – | 446 / 504 | 462 / 630 |
 | pointdit-l-512 | 994x1482 | – | – | 94.6 | 61.3 | – | 1.5x | – | 1297 / 1430 | 1310 / 1676 |
 | prompt-depth-anything-l | 994x1482 | 572 | 381 | 112 | 63.4 | 6.0x | 1.8x | 2544 / 3268 | 1091 / 1390 | 1075 / 1298 |
 | prompt-depth-anything-s | 994x1482 | 81.4 | 74.2 | 17.5 | 12.0 | 6.2x | 1.5x | 592 / 878 | 306 / 408 | 247 / 368 |
-| sapiens2-normal-0.4b | 2048x1536 | – | – | 152 | 131 | – | 1.2x | – | 1423 / 1500 | 1422 / 1518 |
-| sapiens2-normal-1b | 2048x1536 | – | – | 370 | 320 | – | 1.2x | – | 3494 / 3564 | 3494 / 3586 |
+| sapiens2-normal-0.4b | 2048x1536 | – | – | 152 | 92.7 | – | 1.6x | – | 1423 / 1500 | 1391 / 1518 |
+| sapiens2-normal-1b | 2048x1536 | – | – | 370 | 204 | – | 1.8x | – | 3494 / 3564 | 3462 / 3546 |
 | stablenormal-turbo | 994x1482 | – | 299 | 291 | 180 | 1.7x | 1.6x | 4156 / 4374 | 3316 / 3626 | 3037 / 3172 |
 | unidepth-v2-vitl14 | 994x1482 | – | – | – | 63.0 | – | – | – | – | 1153 / 1252 |
 | unik3d-vitl | 518x770 | 123 | 123 | 99.2 | 58.5 | 2.1x | 1.7x | 3220 / 3530 | 1172 / 1492 | 1070 / 1106 |
@@ -1166,8 +1173,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | pspnet-r101-d8-ade20k | 1024x2048 | 92.5 | 47.2 | 48.7 | 24.9 | 1.9x | 2.0x | 1922 / 2222 | 414 / 472 | 335 / 394 |
 | sapiens-seg-0.3b-goliath | 1024x2048 | 466 | 173 | 132 | 90.5 | 1.9x | 1.5x | 2520 / 2724 | 1280 / 1402 | 1280 / 1402 |
 | sapiens-seg-1b-goliath | 1024x2048 | 1189 | 354 | 277 | 180 | 2.0x | 1.5x | 5721 / 5906 | 2880 / 3024 | 2880 / 3022 |
-| sapiens2-seg-0.4b | 2048x1536 | – | – | – | 102 | – | – | – | – | 1045 / 1200 |
-| sapiens2-seg-1b | 2048x1536 | – | – | – | 287 | – | – | – | – | 3075 / 3206 |
+| sapiens2-seg-0.4b | 2048x1536 | – | – | – | 64.1 | – | – | – | – | 1013 / 1198 |
+| sapiens2-seg-1b | 2048x1536 | – | – | – | 172 | – | – | – | – | 3043 / 3166 |
 | segformer-b0-ade20k | 1024x2048 | 17.2 | 17.4 | 11.4 | 3.49 | 4.9x | 3.3x | 1590 / 1766 | 339 / 376 | 105 / 178 |
 | segformer-b2-clothes | 1024x2048 | 20.0 | 14.7 | 8.81 | 3.85 | 3.8x | 2.3x | 451 / 480 | 205 / 270 | 156 / 214 |
 | segformer-b5-ade20k | 1024x2048 | 132 | 72.0 | 38.9 | 25.4 | 2.8x | 1.5x | 2531 / 2620 | 444 / 490 | 294 / 432 |
@@ -1245,7 +1252,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | sam2.1-hiera-large | 242 | 86.4 | 68.0 | 49.1 | 1.8x | 1.4x | 1656 / 1724 | 730 / 768 | 748 / 808 |
 | sam2.1-hiera-small | 74.8 | 41.8 | 18.8 | 15.6 | 2.7x | 1.2x | 618 / 662 | 318 / 366 | 330 / 386 |
 | sam2.1-hiera-tiny | 66.3 | 38.0 | 16.6 | 13.9 | 2.7x | 1.2x | 577 / 636 | 304 / 382 | 316 / 362 |
-| sam3 | 695 | 254 | 173 | 107 | 2.4x | 1.6x | 2052 / 2124 | 1822 / 1904 | 1900 / 2044 |
+| sam3 | 695 | 254 | 173 | 103 | 2.5x | 1.7x | 2052 / 2124 | 1822 / 1904 | 1868 / 1922 |
 
 ### Promptable segmentation, EdgeTAM repo notebooks/images/truck.jpg, 1200x1800
 
@@ -1333,9 +1340,9 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | parseq-tiny | 32x128 | 14.6 | 18.0 | 2.17 | 2.19 | 6.6x | 1.0x | 56 / 58 | 44 / 46 | 44 / 46 |
 | ppocrv5-mobile | 1080x1920 | 619 | 418 | 153 | 156 | 2.7x | 1.0x | 393 / 1005 | 289 / 448 | 289 / 448 |
 | ppocrv5-server | 1080x1920 | – | 762 (fp32) | 279 | 231 | 3.3x | 1.2x | 2355 / 2901 | 615 / 752 | 607 / 654 |
-| ppocrv6-medium | 1080x1920 | – | 490 | 224 | 224 | 2.2x | 1.0x | 516 / 950 | 2876 / 2884 | 2876 / 2884 |
-| ppocrv6-small | 1080x1920 | – | 386 | 88.0 | 88.0 | 4.4x | 1.0x | 415 / 1024 | 1377 / 1394 | 1377 / 1394 |
-| ppocrv6-tiny | 1080x1920 | – | 203 | 47.9 | 47.9 | 4.2x | 1.0x | 196 / 355 | 703 / 718 | 703 / 718 |
+| ppocrv6-medium | 1080x1920 | – | 490 | 224 | 173 | 2.8x | 1.3x | 516 / 950 | 2876 / 2884 | 2876 / 2884 |
+| ppocrv6-small | 1080x1920 | – | 386 | 88.0 | 78.9 | 4.9x | 1.1x | 415 / 1024 | 1377 / 1394 | 1377 / 1394 |
+| ppocrv6-tiny | 1080x1920 | – | 203 | 47.9 | 44.8 | 4.5x | 1.1x | 196 / 355 | 703 / 718 | 703 / 718 |
 
 ### Pose, synthetic, 1080x1920
 
@@ -1395,8 +1402,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|
-| sapiens2-pose-0.4b | 690 | 294 | 127 | 107 | 2.8x | 1.2x | 2754 / 2930 | 1093 / 1324 | 1029 / 1160 |
-| sapiens2-pose-1b | 1749 | 556 | 350 | 302 | 1.8x | 1.2x | 9093 / 9696 | 3228 / 3508 | 3123 / 3206 |
+| sapiens2-pose-0.4b | 690 | 294 | 127 | 68.7 | 4.3x | 1.8x | 2754 / 2930 | 1093 / 1324 | 999 / 1080 |
+| sapiens2-pose-1b | 1749 | 556 | 350 | 186 | 3.0x | 1.9x | 9093 / 9696 | 3228 / 3508 | 3090 / 3206 |
 
 ### Pose, camera.png (scikit-image), 512x512
 
@@ -1825,8 +1832,8 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | pointdit-l-512 | 9.47 | 3.96 (518x770) | 3.91 (518x770) | 0.12 | 0.25 (518x770) | 0.23 (518x770) |
 | prompt-depth-anything-l | 4.22 | 1.50 (756x1008) | 2.78 (756x1008) | 0.63 | 0.30 (756x1008) | 0.22 (756x1008) |
 | prompt-depth-anything-s | 0.38 | 0.37 (756x1008) | 1.20 (756x1008) | 0.68 | 0.24 (756x1008) | 0.18 (756x1008) |
-| sapiens2-normal-0.4b | 2.97 (2048x1536) | 1.37 (1024x768) | 1.23 (1024x768) | 0.34 (2048x1536) | 0.27 (1024x768) | 0.21 (1024x768) |
-| sapiens2-normal-1b | 3.88 (2048x1536) | 40.42 (1024x768) | 40.73 (1024x768) | 0.59 (2048x1536) | 0.49 (1024x768) | 0.46 (1024x768) |
+| sapiens2-normal-0.4b | 2.97 (2048x1536) | 1.37 (1024x768) | 1.17 (1024x768) | 0.34 (2048x1536) | 0.27 (1024x768) | 0.17 (1024x768) |
+| sapiens2-normal-1b | 3.88 (2048x1536) | 40.42 (1024x768) | 40.40 (1024x768) | 0.59 (2048x1536) | 0.49 (1024x768) | 0.28 (1024x768) |
 | stablenormal-turbo | 6.36 | 2.94 | 3.25 | 1.13 | 0.54 | 0.35 |
 | unidepth-v2-vitl14 | 3.80 | 4.16 | 1.90 (518x770) | 0.38 | 0.15 | 0.30 (518x770) |
 | unik3d-vitl | 7.28 | 0.88 | 3.77 (518x770) | 0.57 | 0.34 | 0.30 (518x770) |
@@ -1953,8 +1960,8 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | pspnet-r101-d8-ade20k | 1.35 (512x512) | 1.42 (512x512) | 1.59 (512x512) | 0.09 (512x512) | 0.30 (512x512) | 0.04 (512x512) |
 | sapiens-seg-0.3b-goliath | 4.92 (512x512) | 1.28 | 0.76 | 1.02 (512x512) | 0.30 | 0.22 |
 | sapiens-seg-1b-goliath | 11.33 (512x512) | 0.80 | 1.03 | 0.57 (512x512) | 0.47 | 0.29 |
-| sapiens2-seg-0.4b | 4.17 (2048x1536) | 0.48 (2048x1536) | 1.26 (1024x768) | 0.27 (2048x1536) | 0.25 (2048x1536) | 0.22 (1024x768) |
-| sapiens2-seg-1b | 4.78 (2048x1536) | 1.19 (2048x1536) | 38.20 (1024x768) | 0.54 (2048x1536) | 0.46 (2048x1536) | 0.40 (1024x768) |
+| sapiens2-seg-0.4b | 4.17 (2048x1536) | 0.48 (2048x1536) | 1.04 (1024x768) | 0.27 (2048x1536) | 0.25 (2048x1536) | 0.17 (1024x768) |
+| sapiens2-seg-1b | 4.78 (2048x1536) | 1.19 (2048x1536) | 38.48 (1024x768) | 0.54 (2048x1536) | 0.46 (2048x1536) | 0.27 (1024x768) |
 | segformer-b0-ade20k | 4.83 (512x512) | 2.55 | 2.92 | 2.23 (512x512) | 0.08 | 0.01 |
 | segformer-b2-clothes | 2.80 | 3.72 (512x512) | 3.65 (512x512) | 1.23 | 0.24 (512x512) | 0.06 (512x512) |
 | segformer-b5-ade20k | 1.24 (512x512) | 3.09 | 3.43 | 0.50 (512x512) | 0.08 | 0.03 |
@@ -2004,7 +2011,7 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | sam2.1-hiera-large | 1.95 | 1.46 | 2.07 | 0.18 | 0.23 | 0.22 |
 | sam2.1-hiera-small | 0.48 | 0.36 | 0.13† | 0.14 | 0.02† | 0.02† |
 | sam2.1-hiera-tiny | 0.41 | 0.25 | 0.11† | 0.15 | 0.02† | 0.01† |
-| sam3 | 1.35 | 3.85 | 4.03 | 0.26 | 0.30 | 0.20 |
+| sam3 | 1.35 | 3.85 | 1.19 | 0.26 | 0.30 | 0.27 |
 | cellpose-sam | 2.13 (2048x2048) | 0.29 (2048x2048) | 1.32 (677x677) | 1.08 (2048x2048) | 0.43 (2048x2048) | 0.35 (677x677) |
 | deim-l-coco | 2.34 | 1.51 | 1.61 | 0.52 | 0.67 | 0.32 |
 | deim-m-coco | 2.24 | 1.38 | 1.52 | 0.58 | 0.68 | 0.35 |
@@ -2070,9 +2077,9 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | parseq-tiny | 0.34 (32x128) | 0.74 (32x128) | 0.76 (32x128) | 0.95 (32x128) | 0.20 (32x128) | 0.19 (32x128) |
 | ppocrv5-mobile | 1.51 | 0.27 | 0.41 | 1.82 | 2.82 | 3.00 |
 | ppocrv5-server | 2.07 | 0.56 | 1.07 | 2.03 | 1.87 | 1.11 |
-| ppocrv6-medium | 1.16 | 0.26 | 0.26 | 1.09 | 2.33 | 2.32 |
-| ppocrv6-small | 0.87 | 0.15 | 0.15 | 1.16 | 2.24 | 2.24 |
-| ppocrv6-tiny | 0.93 | 0.15 | 0.15 | 1.19 | 2.50 | 2.50 |
+| ppocrv6-medium | 1.16 | 0.26 | 0.25 | 1.09 | 2.33 | 2.15 |
+| ppocrv6-small | 0.87 | 0.15 | 0.15 | 1.16 | 2.24 | 2.11 |
+| ppocrv6-tiny | 0.93 | 0.15 | 0.15 | 1.19 | 2.50 | 2.36 |
 | dwpose-l | 0.50 | 0.88 | 1.64 | 1.14 | 1.83 | 0.28 |
 | dwpose-l-384 | 0.42 | 0.58 | 1.67 | 0.42 | 1.10 | 0.28 |
 | dwpose-m | 0.26 | 0.24 | 1.51 | 0.60 | 1.10 | 0.29 |
@@ -2117,8 +2124,8 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | rtmw-x | 1.23 | 1.35 | 2.10 | 0.64 | 0.83 | 0.28 |
 | rtmw-x-384 | 1.05 | 0.92 | 1.36 | 0.42 | 0.97 | 0.33 |
 | sam-3d-body-dinov3-h | 11.89 (512x512) | 1.86 (512x512) | 1.40† (512x512) | 2.01 (512x512) | 1.26 (512x512) | 0.63 (512x512) |
-| sapiens2-pose-0.4b | – | 0.36 (335x500) | 0.47 (335x500) | – | 0.47 (335x500) | 0.44 (335x500) |
-| sapiens2-pose-1b | – | 1.31 (335x500) | 1.07 (335x500) | – | 0.56 (335x500) | 0.30 (335x500) |
+| sapiens2-pose-0.4b | – | 0.36 (335x500) | 1.92 (335x500) | – | 0.47 (335x500) | 0.38 (335x500) |
+| sapiens2-pose-1b | – | 1.31 (335x500) | 15.37 (335x500) | – | 0.56 (335x500) | 0.48 (335x500) |
 | vitpose-base | 0.16 | 0.73 | 0.71 | 0.33 | 0.37 | 0.35 |
 | vitpose-base-simple | 0.15 | 0.40 | 1.04 | 0.17 | 0.41 | 0.41 |
 | vitpose-plus-base | 0.19 | 0.65 | 1.10 | 0.12 | 0.34 | 0.34 |
@@ -2468,7 +2475,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | moge-2-vitb-normal | 994x1482 | 79.1 ms | 60.9 ms | 35.5 ms | 40.7 ms | 133 s | 127 s | 681 / 772 | 972 / 1172 | 1093 / 1208 | 1044 / 1092 |
 | moge-2-vitl-normal | 994x1482 | 140 ms | 124 ms | 75.6 ms | 73.4 ms | 152 s | 173 s | 1130 / 1272 | 1411 / 1634 | 1498 / 1610 | 1882 / 1936 |
 | moge-2-vits-normal | 994x1482 | 58.1 ms | 43.9 ms | 24.5 ms | 33.3 ms | 124 s | 131 s | 530 / 612 | 836 / 992 | 932 / 1048 | 768 / 852 |
-| moge-3-vitl | 994x1482 | 328 ms | 311 ms | public API unavailable | 149 ms | 136 s | – | 1493 / 1684 | 1500 / 1724 | 1626 / 1762 | – |
+| moge-3-vitl | 994x1482 | 328 ms | 311 ms | public API unavailable | 142 ms | 136 s | – | 1493 / 1684 | 1500 / 1724 | 1416 / 1502 | – |
 | moge-3-vitl | 480x640 | 1080 ms | – | fails: unsupported: torch.export stops at a data-dependent grid siz | – | – | – | 2859 / 3842 | – | – | – |
 | omni-dc | 994x1482 | 558 ms | 411 ms | public API unavailable | 512 ms | 137 s | – | 3849 / 5044 | 4201 / 5932 | 3873 / 4566 | – |
 | omni-dc | 480x640 | 300 ms | – | fails: unsupported: torch.export stops at the data-dependent conver | – | – | – | 2453 / 3296 | – | – | – |
@@ -2478,10 +2485,10 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | prompt-depth-anything-l | 994x1482 | 112 ms | 104 ms (single-image call, CUDA tensor input) | 67.9 ms (single-image engine) | 63.4 ms | 23.4 s | 55.6 s | 1091 / 1390 | 950 / 1108 | 1075 / 1298 | 1631 / 1714 |
 | prompt-depth-anything-s | 756x1008 | 18.4 ms | 16.3 ms | 10.5 ms | 11.4 ms | 14.7 s | 46.6 s | 363 / 442 | 260 / 322 | 297 / 384 | 368 / 410 |
 | prompt-depth-anything-s | 994x1482 | 17.5 ms | 14.0 ms (single-image call, CUDA tensor input) | 9.84 ms (single-image engine) | 12.0 ms | 20.4 s | 40.0 s | 306 / 408 | 254 / 302 | 247 / 368 | 336 / 376 |
-| sapiens2-normal-0.4b | 1024x768 | 151 ms | 127 ms | 280 ms | 130 ms | 26.0 s | 65.7 s | 1396 / 1460 | 1322 / 1360 | 1396 / 1498 | 2324 / 2360 |
-| sapiens2-normal-0.4b | 2048x1536 | 152 ms | 127 ms | fails: ONNX export: conversion failed | 131 ms | 27.4 s | – | 1423 / 1500 | 1349 / 1500 | 1422 / 1518 | – |
-| sapiens2-normal-1b | 1024x768 | 368 ms | 318 ms | 394 ms | 319 ms | 38.2 s | 120 s | 3467 / 3524 | 3394 / 3524 | 3467 / 3546 | 6444 / 6492 |
-| sapiens2-normal-1b | 2048x1536 | 370 ms | 318 ms | fails: ONNX export: conversion failed | 320 ms | 38.7 s | – | 3494 / 3564 | 3421 / 3544 | 3494 / 3586 | – |
+| sapiens2-normal-0.4b | 1024x768 | 151 ms | 127 ms | 280 ms | 91.8 ms | 26.0 s | 65.7 s | 1396 / 1460 | 1322 / 1360 | 1364 / 1478 | 2324 / 2360 |
+| sapiens2-normal-0.4b | 2048x1536 | 152 ms | 127 ms | fails: ONNX export: conversion failed | 92.7 ms | 27.4 s | – | 1423 / 1500 | 1349 / 1500 | 1391 / 1518 | – |
+| sapiens2-normal-1b | 1024x768 | 368 ms | 318 ms | 394 ms | 203 ms | 38.2 s | 120 s | 3467 / 3524 | 3394 / 3524 | 3435 / 3506 | 6444 / 6492 |
+| sapiens2-normal-1b | 2048x1536 | 370 ms | 318 ms | fails: ONNX export: conversion failed | 204 ms | 38.7 s | – | 3494 / 3564 | 3421 / 3544 | 3462 / 3546 | – |
 | stablenormal-turbo | 994x1482 | 291 ms | 238 ms | 118 ms | 180 ms | 76.3 s | 198 s | 3316 / 3626 | 3019 / 3106 | 3037 / 3172 | 5587 / 5626 |
 | unidepth-v2-vitl14 | 994x1482 | 99.8 ms | 96.4 ms | 64.3 ms | 63.0 ms | 31.1 s | 119 s | 1208 / 1472 | 1304 / 1392 | 1153 / 1252 | 1815 / 1842 |
 | unik3d-vitl | 994x1482 | 107 ms | 94.4 ms | 58.0 ms | 62.8 ms | 32.8 s | 105 s | 1063 / 1152 | 1258 / 1312 | 985 / 1066 | 1609 / 1678 |
@@ -2615,10 +2622,10 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | pspnet-r101-d8-ade20k | 1024x2048 | 48.7 ms | 41.3 ms | 29.8 ms | 24.9 ms | 11.0 s | 44.1 s | 414 / 472 | 414 / 472 | 335 / 394 | 1859 / 1898 |
 | sapiens-seg-0.3b-goliath | 1024x2048 | 132 ms | 118 ms | 156 ms | 90.5 ms | 12.5 s | 52.9 s | 1280 / 1402 | 1373 / 1462 | 1280 / 1402 | 2465 / 2526 |
 | sapiens-seg-1b-goliath | 1024x2048 | 277 ms | 263 ms | 244 ms | 180 ms | 18.8 s | 84.9 s | 2880 / 3024 | 2986 / 3084 | 2880 / 3022 | 5694 / 5742 |
-| sapiens2-seg-0.4b | 1024x768 | 119 ms | 95.0 ms | 291 ms | 98.2 ms | 37.8 s | 47.4 s | 1055 / 1264 | 1044 / 1142 | 1018 / 1180 | 1928 / 1958 |
-| sapiens2-seg-0.4b | 2048x1536 | 122 ms | 97.0 ms | 292 ms | 102 ms | 30.3 s | 48.9 s | 1082 / 1264 | 1069 / 1162 | 1045 / 1200 | 2252 / 2278 |
-| sapiens2-seg-1b | 1024x768 | 331 ms | 282 ms | 403 ms | 284 ms | 50.5 s | 122 s | 3084 / 3412 | 3074 / 3148 | 3048 / 3166 | 5974 / 6020 |
-| sapiens2-seg-1b | 2048x1536 | 333 ms | 284 ms | 405 ms | 287 ms | 44.3 s | 130 s | 3111 / 3412 | 3099 / 3186 | 3075 / 3206 | 6278 / 6340 |
+| sapiens2-seg-0.4b | 1024x768 | 119 ms | 95.0 ms | 291 ms | 61.1 ms | 37.8 s | 47.4 s | 1055 / 1264 | 1044 / 1142 | 986 / 1158 | 1928 / 1958 |
+| sapiens2-seg-0.4b | 2048x1536 | 122 ms | 97.0 ms | 292 ms | 64.1 ms | 30.3 s | 48.9 s | 1082 / 1264 | 1069 / 1162 | 1013 / 1198 | 2252 / 2278 |
+| sapiens2-seg-1b | 1024x768 | 331 ms | 282 ms | 403 ms | 169 ms | 50.5 s | 122 s | 3084 / 3412 | 3074 / 3148 | 3016 / 3166 | 5974 / 6020 |
+| sapiens2-seg-1b | 2048x1536 | 333 ms | 284 ms | 405 ms | 172 ms | 44.3 s | 130 s | 3111 / 3412 | 3099 / 3186 | 3043 / 3166 | 6278 / 6340 |
 | segformer-b0-ade20k | 1024x2048 | 11.4 ms | 9.27 ms | 5.51 ms | 3.49 ms | 12.3 s | 60.9 s | 339 / 376 | 336 / 356 | 105 / 178 | 1480 / 1522 |
 | segformer-b2-clothes | 512x512 | 8.13 ms | 4.38 ms | 2.68 ms | 3.61 ms | 17.6 s | 63.1 s | 156 / 168 | 182 / 228 | 133 / 170 | 312 / 328 |
 | segformer-b2-clothes | 1024x2048 | 8.81 ms | 4.85 ms | 3.33 ms (full-resolution logits engine) | 3.85 ms | 19.6 s | 61.4 s | 205 / 270 | 204 / 228 | 156 / 214 | 459 / 508 |
@@ -2679,7 +2686,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | sam2.1-hiera-large | 1024x1024 | 68.0 ms | 59.5 ms | 38.1 ms (image encoder only) | 49.1 ms | 38.9 s | 55.3 s | 730 / 768 | 678 / 748 | 748 / 808 | 1212 / 1232 |
 | sam2.1-hiera-small | 1024x1024 | 18.8 ms | 14.9 ms | 9.93 ms (image encoder only) | 15.6 ms | 24.5 s | 40.2 s | 318 / 366 | 283 / 326 | 330 / 386 | 429 / 452 |
 | sam2.1-hiera-tiny | 1024x1024 | 16.6 ms | 14.2 ms | 8.56 ms (image encoder only) | 13.9 ms | 13.4 s | 34.1 s | 304 / 382 | 270 / 322 | 316 / 362 | 414 / 446 |
-| sam3 | 1024x1024 | 173 ms | 167 ms | 89.5 ms (image encoder only) | 107 ms | 66.6 s | 54.2 s | 1822 / 1904 | 1863 / 1944 | 1900 / 2044 | 2926 / 2944 |
+| sam3 | 1024x1024 | 173 ms | 167 ms | 89.5 ms (image encoder only) | 103 ms | 66.6 s | 54.2 s | 1822 / 1904 | 1863 / 1944 | 1868 / 1922 | 2926 / 2944 |
 | cellpose-sam | 383x512 | 186 ms | 144 ms | fails: unsupported: torch.export stops at a data-dependent tensor c | 146 ms | 199 s | – | 799 / 1690 | 803 / 832 | 746 / 760 | – |
 | cellpose-sam | 2048x2048 | 3534 ms | 2319 ms | 55.4 ms | 2127 ms | 500 s | 39.1 s | 6922 / 8428 | 1443 / 1572 | 1425 / 1558 | 1372 / 1384 |
 | deim-l-coco | 800x1344 | 16.3 ms | 7.99 ms | 3.39 ms | 6.50 ms | 49.8 s | 58.1 s | 155 / 172 | 175 / 198 | 151 / 216 | 229 / 266 |
@@ -2750,9 +2757,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | parseq-tiny | 32x128 | 2.17 ms | 1.54 ms | 1.67 ms | 2.19 ms | 18.0 s | 102 s | 44 / 46 | 76 / 94 | 44 / 46 | 82 / 90 |
 | ppocrv5-mobile | 1080x1920 | 153 ms | 115 ms | 2.68 ms | 156 ms | 75.0 s | 156 s | 289 / 448 | 292 / 448 | 289 / 448 | 241 / 268 |
 | ppocrv5-server | 1080x1920 | 279 ms | 277 ms | 25.1 ms | 231 ms | 105 s | 40.6 s | 615 / 752 | 958 / 1132 | 607 / 654 | 1131 / 1146 |
-| ppocrv6-medium | 1080x1920 | 224 ms | 230 ms | 17.4 ms | 224 ms | 42.0 s | 66.3 s | 2876 / 2884 | 2876 / 2904 | 2876 / 2884 | 505 / 526 |
-| ppocrv6-small | 1080x1920 | 88.0 ms | 143 ms | 4.49 ms | 88.0 ms | 46.8 s | 54.2 s | 1377 / 1394 | 1377 / 1394 | 1377 / 1394 | 224 / 270 |
-| ppocrv6-tiny | 1080x1920 | 47.9 ms | 55.0 ms | 2.00 ms | 47.9 ms | 50.2 s | 46.1 s | 703 / 718 | 703 / 718 | 703 / 718 | 228 / 298 |
+| ppocrv6-medium | 1080x1920 | 224 ms | 230 ms | 17.4 ms | 173 ms | 42.0 s | 66.3 s | 2876 / 2884 | 2876 / 2904 | 2876 / 2884 | 505 / 526 |
+| ppocrv6-small | 1080x1920 | 88.0 ms | 143 ms | 4.49 ms | 78.9 ms | 46.8 s | 54.2 s | 1377 / 1394 | 1377 / 1394 | 1377 / 1394 | 224 / 270 |
+| ppocrv6-tiny | 1080x1920 | 47.9 ms | 55.0 ms | 2.00 ms | 44.8 ms | 50.2 s | 46.1 s | 703 / 718 | 703 / 718 | 703 / 718 | 228 / 298 |
 | dwpose-l | 1080x1920 | 10.3 ms | 5.75 ms | 3.33 ms (network on person crops only) | 6.20 ms | 14.8 s | 20.0 s | 211 / 260 | 197 / 216 | 163 / 266 | 277 / 294 |
 | dwpose-l-384 | 1080x1920 | 21.4 ms | 11.9 ms | 7.46 ms (network on person crops only) | 12.7 ms | 14.9 s | 20.6 s | 325 / 418 | 253 / 296 | 229 / 404 | 347 / 370 |
 | dwpose-m | 1080x1920 | 7.31 ms | 3.80 ms | 2.13 ms (network on person crops only) | 4.86 ms | 12.9 s | 18.9 s | 153 / 196 | 156 / 174 | 133 / 200 | 203 / 228 |
@@ -2801,8 +2808,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | rtmw-x | 1080x1920 | 24.0 ms | 15.3 ms | 8.47 ms (network on person crops only) | 14.4 ms | 20.4 s | 27.0 s | 335 / 390 | 320 / 328 | 289 / 392 | 497 / 514 |
 | rtmw-x-384 | 1080x1920 | 51.7 ms | 35.8 ms | 19.3 ms (network on person crops only) | 49.1 ms | 31.1 s | 29.8 s | 466 / 552 | 361 / 388 | 496 / 612 | 581 / 624 |
 | sam-3d-body-dinov3-h | 512x512 | 343 ms | 329 ms (image encoder compiled; decoders eager) | 29.6 ms (image encoder on the body crop only; decoders, hand crops and MHR outside) | 223 ms | 21.5 s | 43.7 s | 2853 / 2910 | 2864 / 2896 | 2844 / 2890 | 4456 / 4486 |
-| sapiens2-pose-0.4b | 335x500 | 127 ms | 103 ms | 61.5 ms (network on person crops only) | 107 ms | 31.8 s | 58.9 s | 1093 / 1324 | 1034 / 1082 | 1029 / 1160 | 2005 / 2052 |
-| sapiens2-pose-1b | 335x500 | 350 ms | 300 ms | 184 ms (network on person crops only) | 302 ms | 45.6 s | 123 s | 3228 / 3508 | 3168 / 3246 | 3123 / 3206 | 6246 / 6272 |
+| sapiens2-pose-0.4b | 335x500 | 127 ms | 103 ms | 61.5 ms (network on person crops only) | 68.7 ms | 31.8 s | 58.9 s | 1093 / 1324 | 1034 / 1082 | 999 / 1080 | 2005 / 2052 |
+| sapiens2-pose-1b | 335x500 | 350 ms | 300 ms | 184 ms (network on person crops only) | 186 ms | 45.6 s | 123 s | 3228 / 3508 | 3168 / 3246 | 3090 / 3206 | 6246 / 6272 |
 | vitpose-base | 1080x1920 | 17.8 ms | 16.4 ms | 8.88 ms (network on person crops only) | 12.0 ms | 10.5 s | 35.8 s | 299 / 322 | 597 / 622 | 274 / 364 | 473 / 516 |
 | vitpose-base-simple | 1080x1920 | 18.1 ms | 16.0 ms | 9.36 ms (network on person crops only) | 12.1 ms | 11.8 s | 35.0 s | 312 / 342 | 590 / 622 | 295 / 344 | 499 / 550 |
 | vitpose-plus-base | 1080x1920 | 17.9 ms | 16.4 ms | 8.87 ms (network on person crops only) | 11.9 ms | 10.6 s | 35.0 s | 299 / 322 | 597 / 622 | 274 / 344 | 473 / 516 |

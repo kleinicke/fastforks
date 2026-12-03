@@ -31,7 +31,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`sam2.1-hiera-large`](#sam2) | yes | 49.1, 1.8x | 808, 0.53x |
 | [`sam2.1-hiera-small`](#sam2) | yes | 15.6, 2.7x | 386, 0.58x |
 | [`sam2.1-hiera-tiny`](#sam2) | yes | 13.9, 2.7x | 362, 0.57x |
-| [`sam3`](#sam3) | yes | 107, 2.4x | 2044, 0.96x |
+| [`sam3`](#sam3) | yes | 103, 2.5x | 1922, 0.9x |
 
 <a id="clipseg"></a>
 
@@ -570,7 +570,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sam3` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 695<br>254<br>173<br>107<br>167<br>89.5 (image encoder only) | 3865 / 3934<br>2052 / 2124<br>1822 / 1904<br>1900 / 2044<br>1863 / 1944<br>2926 / 2944 |
+| `sam3` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 695<br>254<br>173<br>103<br>167<br>89.5 (image encoder only) | 3865 / 3934<br>2052 / 2124<br>1822 / 1904<br>1868 / 1922<br>1863 / 1944<br>2926 / 2944 |
 
 ### Weight streaming
 
@@ -589,7 +589,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Training data: the SA-Co data engine's image and video annotations plus public and internal datasets per the paper; not released as one dataset
 - Licence note: The weights use Meta's SAM License, not Apache-2.0; its terms were not re-checked here.
 - Options: `stream` = False (speed only), `cuda_graphs` = True (speed only)
-- Kernel libraries: `fastbb`, `cudnn_hacc`, `dpt_fused`, `sam3_fpn`, `sam3_tracker`, `sam3_resize`
+- Kernel libraries: `fastbb`, `cudnn_hacc`, `dpt_fused`, `sam3_fpn`, `sam3_tracker`, `sam3_resize`, `vit_gemm`
 - Variants: `sam3`
 - Outputs: boxes, scores, masks
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1008x1008 (the default export size)
@@ -597,7 +597,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - `sam3` 1024x1024, first call: portable + torch.compile 67 s (cold Inductor cache), TensorRT fp16 54 s (ONNX + engine).
 - `sam3` original 1024x1024: Transformers FP16 weights, FP16 inputs; original adapter casting hooks; 500-image COCO accuracy checked
 - `sam3` portable 1024x1024: Synthetic object prompt through the full API. No query exceeded the default threshold, so the portable mask decoder was skipped.
-- `sam3` load / first call: original 1.35 s / 0.256 s, portable 3.85 s / 0.299 s, kernels 4.03 s / 0.205 s
+- `sam3` load / first call: original 1.35 s / 0.256 s, portable 3.85 s / 0.299 s, kernels 1.19 s / 0.273 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Measured
@@ -616,7 +616,7 @@ CPU, float32: max |diff| <= 0.0005 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sam3` | 0.13385 / 0.76664 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `sam3_fpn@41c390d9b837:sm_120`, `sam3_resize@9fc75790cedf:sm_120`, `sam3_tracker@e8c0241b36fa:sm_120` |
+| `sam3` | 0.13545 / 0.76493 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `sam3_fpn@41c390d9b837:sm_120`, `sam3_resize@9fc75790cedf:sm_120`, `sam3_tracker@e8c0241b36fa:sm_120`, `vit_gemm@7891e113246b:sm_120` |
 
 ### Limitations
 

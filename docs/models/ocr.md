@@ -16,9 +16,9 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`parseq-tiny`](#parseq) | yes | 2.19, 6.6x (32x128) | 46, 0.79x |
 | [`ppocrv5-mobile`](#ppocrv5) | yes | 156, 2.7x | 448, 0.45x |
 | [`ppocrv5-server`](#ppocrv5) | yes | 231, 3.3x | 654, 0.23x |
-| [`ppocrv6-medium`](#ppocrv6) | yes | 224, 2.2x | 2884, 3.0x |
-| [`ppocrv6-small`](#ppocrv6) | yes | 88.0, 4.4x | 1394, 1.4x |
-| [`ppocrv6-tiny`](#ppocrv6) | yes | 47.9, 4.2x | 718, 2.0x |
+| [`ppocrv6-medium`](#ppocrv6) | yes | 173, 2.8x | 2884, 3.0x |
+| [`ppocrv6-small`](#ppocrv6) | yes | 78.9, 4.9x | 1394, 1.4x |
+| [`ppocrv6-tiny`](#ppocrv6) | yes | 44.8, 4.5x | 718, 2.0x |
 
 <a id="parseq"></a>
 
@@ -154,9 +154,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `ppocrv6-tiny` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 203<br>47.9<br>47.9<br>55.0<br>2.00 | 196 / 355<br>703 / 718<br>703 / 718<br>703 / 718<br>228 / 298 |
-| `ppocrv6-small` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 386<br>88.0<br>88.0<br>143<br>4.49 | 415 / 1024<br>1377 / 1394<br>1377 / 1394<br>1377 / 1394<br>224 / 270 |
-| `ppocrv6-medium` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 490<br>224<br>224<br>230<br>17.4 | 516 / 950<br>2876 / 2884<br>2876 / 2884<br>2876 / 2904<br>505 / 526 |
+| `ppocrv6-tiny` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 203<br>47.9<br>44.8<br>55.0<br>2.00 | 196 / 355<br>703 / 718<br>703 / 718<br>703 / 718<br>228 / 298 |
+| `ppocrv6-small` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 386<br>88.0<br>78.9<br>143<br>4.49 | 415 / 1024<br>1377 / 1394<br>1377 / 1394<br>1377 / 1394<br>224 / 270 |
+| `ppocrv6-medium` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 490<br>224<br>173<br>230<br>17.4 | 516 / 950<br>2876 / 2884<br>2876 / 2884<br>2876 / 2904<br>505 / 526 |
 
 <details><summary>Details</summary>
 
@@ -177,9 +177,9 @@ Commercial use: yes.
 - `ppocrv6-tiny` original 1080x1920: PaddleOCR 3 3.3.3 / paddle 3.3.1 OCR pipeline (GPU Paddle Inference, run mode ['paddle_fp16']), no orientation / unwarping / text-line classifier; paddlex 3.3 has no PP-OCRv6 class: the v5 class of the same size tier (mobile for tiny/small, server for medium) runs the v6 export dirs
 - `ppocrv6-small` original 1080x1920: PaddleOCR 3 3.3.3 / paddle 3.3.1 OCR pipeline (GPU Paddle Inference, run mode ['paddle_fp16']), no orientation / unwarping / text-line classifier; paddlex 3.3 has no PP-OCRv6 class: the v5 class of the same size tier (mobile for tiny/small, server for medium) runs the v6 export dirs
 - `ppocrv6-medium` original 1080x1920: PaddleOCR 3 3.3.3 / paddle 3.3.1 OCR pipeline (GPU Paddle Inference, run mode ['paddle_fp16']), no orientation / unwarping / text-line classifier; paddlex 3.3 has no PP-OCRv6 class: the v5 class of the same size tier (mobile for tiny/small, server for medium) runs the v6 export dirs
-- `ppocrv6-tiny` load / first call: original 0.93 s / 1.192 s, portable 0.15 s / 2.505 s, kernels 0.15 s / 2.503 s
-- `ppocrv6-small` load / first call: original 0.87 s / 1.163 s, portable 0.15 s / 2.24 s, kernels 0.15 s / 2.237 s
-- `ppocrv6-medium` load / first call: original 1.16 s / 1.093 s, portable 0.26 s / 2.325 s, kernels 0.26 s / 2.318 s
+- `ppocrv6-tiny` load / first call: original 0.93 s / 1.192 s, portable 0.15 s / 2.505 s, kernels 0.15 s / 2.359 s
+- `ppocrv6-small` load / first call: original 0.87 s / 1.163 s, portable 0.15 s / 2.24 s, kernels 0.15 s / 2.106 s
+- `ppocrv6-medium` load / first call: original 1.16 s / 1.093 s, portable 0.26 s / 2.325 s, kernels 0.25 s / 2.154 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Measured

@@ -11,7 +11,7 @@
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-19 to 2026-12-03 |
-| rows | 1775 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| rows | 1799 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -225,7 +225,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`mobilenet_v3_large.tv2_in1k`](../models/classification.md#mobilenetv3) | 3.27 | 3.00 | 3.23 | 3.14 | 1.0x | 333 | 332 |
 | [`mobilenetv1_100.ra4_e3600_r224_in1k`](../models/classification.md#mobilenetv1) | 3.18 | 2.62 | unsupported | – | – | 353 | – |
 | [`mobilenetv4_conv_medium.e500_r256_in1k`](../models/classification.md#mobilenetv4) | 3.90 | 3.70 | 3.89 | 3.58 | 1.0x | 389 | 389 |
-| [`pplcnet-doc-ori`](../models/classification.md#pplcnet) | 3.01 (golden fail) | 3.16 (golden fail) | – | – | – | – | – |
+| [`pplcnet-doc-ori`](../models/classification.md#pplcnet) | 3.13 | 3.35 | 2.45 | 2.84 | 1.3x | 239 | 238 |
 | [`regnety_160.tv2_in1k`](../models/classification.md#regnet) | 19.6 | 18.3 | 19.8 | 18.2 | 1.0x | 747 | 763 |
 | [`repvit_m0_9.dist_300e_in1k`](../models/classification.md#repvit) | 4.51 | 5.65 | unsupported | – | – | 385 | – |
 | [`repvit_m0_9.dist_450e_in1k`](../models/classification.md#repvit) | 5.20 | 4.40 | unsupported | – | – | 364 | – |
@@ -482,18 +482,39 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 ### Ocr, synthetic, 1080x1920
 
-| model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
-|---|---|---|---|
-| [`ppocrv5-mobile`](../models/ocr.md#ppocrv5) | 503 | 59.4 | 766 |
-| [`ppocrv5-server`](../models/ocr.md#ppocrv5) | 1725 | 1402 | 2345 |
+| model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|---|
+| [`ppocrv5-mobile`](../models/ocr.md#ppocrv5) | 503 | 59.4 | – | 766 |
+| [`ppocrv5-server`](../models/ocr.md#ppocrv5) | 1725 | 1402 | – | 2345 |
+| [`ppocrv6-medium`](../models/ocr.md#ppocrv6) | 1732 | 1447 | unsupported | 2297 |
+| [`ppocrv6-small`](../models/ocr.md#ppocrv6) | 901 | 859 | unsupported | 1853 |
+| [`ppocrv6-tiny`](../models/ocr.md#ppocrv6) | 618 | 600 | unsupported | 1166 |
+
+Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 ## Pose
+
+### Pose, synthetic, 256x256
+
+| model | time (ms): portable fp32 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|
+| [`mediapipe-face-landmarker`](../models/pose.md#mediapipe_face) | 12.6 | unsupported | 266 |
+
+Note: the card has no kernels mode.
 
 ### Pose, synthetic, 335x500
 
 | model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|
 | [`sapiens2-pose-0.4b`](../models/pose.md#sapiens2_pose) | 11596 | 6981 | 2987 |
+
+### Pose, synthetic, 640x960
+
+| model | time (ms): portable fp32 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|
+| [`mediapipe-hand-landmarker`](../models/pose.md#mediapipe_hand) | 7.00 | unsupported | 300 |
+
+Note: the card has no kernels mode.
 
 ### Pose, synthetic, 1080x1920
 
@@ -617,6 +638,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`siglip2-so400m16-512`](../models/features.md#siglip2) | 76.0 | 64.5 | unsupported | – | – | 1102 | – |
 | [`tipsv2-b14`](../models/features.md#tipsv2) | 20.6 | 18.0 | unsupported | – | – | 433 | – |
 | [`tipsv2-l14`](../models/features.md#tipsv2) | 64.5 | 55.4 | unsupported | – | – | 877 | – |
+| [`vjepa2-vitl-fpc64-256`](../models/features.md#vjepa2) | 53.6 | 57.4 | unsupported | – | – | 1424 | – |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
 
@@ -631,6 +653,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`lvface-s`](../models/retrieval.md#lvface) | 11.0 | 8.70 | – | 401 |
 | [`lvface-t`](../models/retrieval.md#lvface) | 6.44 | 5.74 | – | 281 |
 | [`megaloc`](../models/retrieval.md#megaloc) | 41.7 | 34.5 | unsupported | 716 |
+| [`siglip2-b16-256-text`](../models/retrieval.md#image_text) | 18.1 | 15.7 | – | 1126 |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
 
@@ -867,6 +890,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`nninteractive`](../models/volume.md#nninteractive) | 3656 | 1854 | – | 3564 |
 | [`totalsegmentator-total`](../models/volume.md#totalsegmentator) | 25905 | 19980 | – | 5853 |
 | [`totalsegmentator-total-3mm`](../models/volume.md#totalsegmentator) | 692 | 558 | unsupported | 2661 |
+| [`totalsegmentator-v3-total`](../models/volume.md#totalsegmentator) | 25719 | 17868 | – | 5887 |
+| [`totalsegmentator-v3-total-small`](../models/volume.md#totalsegmentator) | 39167 | 32329 | – | 8337 |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
 <!-- device:end -->

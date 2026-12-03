@@ -39,8 +39,8 @@ there on MPS). The spring variants are faster by design: they halve the input fi
 | hardware | 16-core GPU |
 | software | macOS 27, torch 2.14 |
 | torch (rows) | 2.14.1 |
-| measured | 2026-11-06 to 2026-12-02 |
-| rows | 2289 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
+| measured | 2026-11-06 to 2026-12-03 |
+| rows | 2322 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -226,6 +226,7 @@ Note: the original needs flex_gemm, a CUDA-only extension.
 | [`deit_base_patch16_224.fb_in1k`](../models/classification.md#deit) | 17.5 | 19.4 | 16.5 | – | unsupported | 1147 | 1159 |
 | [`densenet121.tv_in1k`](../models/classification.md#densenet) | 31.5 | 28.7 | 27.7 | – | unsupported | 554 | 704 |
 | [`dinov2_vitl14_lc`](../models/classification.md#dinov2_linear_cls) | 64.1 | 68.7 | 63.2 | – | unsupported | 3291 | 3268 |
+| [`docling-figure-classifier-v2.5`](../models/classification.md#document_figure) | – | 12.9 | 13.6 | – | unsupported | – | 562 |
 | [`efficientformer_l1.snap_dist_in1k`](../models/classification.md#efficientformer) | 12.5 | 9.36 | 9.34 | unsupported | unsupported | 550 | 581 |
 | [`efficientformer_l3.snap_dist_in1k`](../models/classification.md#efficientformer) | 21.6 | 17.5 | 15.4 | unsupported | unsupported | 747 | 835 |
 | [`efficientformer_l7.snap_dist_in1k`](../models/classification.md#efficientformer) | 34.9 | 27.4 | 26.6 | unsupported | unsupported | 1146 | 2245 |
@@ -257,6 +258,7 @@ Note: the original needs flex_gemm, a CUDA-only extension.
 | [`mobilenet_v3_large.tv2_in1k`](../models/classification.md#mobilenetv3) | 13.4 | 8.59 | 8.20 | – | unsupported | 440 | 488 |
 | [`mobilenetv1_100.ra4_e3600_r224_in1k`](../models/classification.md#mobilenetv1) | 8.11 | 4.86 | 4.10 | – | unsupported | 446 | 432 |
 | [`mobilenetv4_conv_medium.e500_r256_in1k`](../models/classification.md#mobilenetv4) | 18.1 | 13.8 | 9.82 | – | unsupported | 544 | 563 |
+| [`pplcnet-doc-ori`](../models/classification.md#pplcnet) | – | 4.75 | 4.62 | – | unsupported | – | 471 |
 | [`regnety_160.tv2_in1k`](../models/classification.md#regnet) | 46.1 | 41.2 | 34.0 | – | unsupported | 2209 | 2046 |
 | [`repvit_m0_9.dist_300e_in1k`](../models/classification.md#repvit) | 24.5 | 12.2 | 12.9 | – | unsupported | 478 | 413 |
 | [`repvit_m0_9.dist_450e_in1k`](../models/classification.md#repvit) | 25.0 | 12.4 | 12.7 | – | unsupported | 479 | 411 |
@@ -526,13 +528,17 @@ Note: the card has no kernels mode.
 
 ### Ocr, synthetic, 1080x1920
 
-| model | time (ms): original fp32 | portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
-|---|---|---|---|---|---|
-| [`ppocrv5-mobile`](../models/ocr.md#ppocrv5) | unsupported | 884 | 736 | unsupported | 2987 |
-| [`ppocrv5-server`](../models/ocr.md#ppocrv5) | unsupported | 2067 | 1607 | unsupported | 6545 |
+| model | time (ms): original fp32 | portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|---|---|---|
+| [`ppocrv5-mobile`](../models/ocr.md#ppocrv5) | unsupported | 884 | 736 | unsupported | – | 2987 |
+| [`ppocrv5-server`](../models/ocr.md#ppocrv5) | unsupported | 2067 | 1607 | unsupported | – | 6545 |
+| [`ppocrv6-medium`](../models/ocr.md#ppocrv6) | – | OOM | 1385 | – | unsupported | 9535 |
+| [`ppocrv6-small`](../models/ocr.md#ppocrv6) | – | 630 | 546 | – | unsupported | 6203 |
+| [`ppocrv6-tiny`](../models/ocr.md#ppocrv6) | – | 303 | 288 | – | unsupported | 2957 |
 
 Note: no local original adapter for this family in tools/_original.py (the authors' code was not run on this Mac).
 Note: the card has no kernels mode.
+Note: no Metal kernels for this family (card mps_kernels).
 
 ## Pose
 
@@ -668,7 +674,11 @@ Note: no Metal kernels for this family (card mps_kernels).
 | model | time (ms): original fp32 | portable fp32 | portable fp16 | kernels fp16 | peak memory (MiB, process footprint, fastest dtype): original | portable |
 |---|---|---|---|---|---|---|
 | [`boq-dinov2`](../models/retrieval.md#boq) | 63.7 | 57.2 | 48.2 | unsupported | 1448 | 849 |
+| [`lvface-b`](../models/retrieval.md#lvface) | – | 19.9 | 18.4 | unsupported | – | 1882 |
+| [`lvface-s`](../models/retrieval.md#lvface) | – | 11.1 | 10.1 | unsupported | – | 1717 |
+| [`lvface-t`](../models/retrieval.md#lvface) | – | 6.81 | 7.24 | unsupported | – | 1366 |
 | [`megaloc`](../models/retrieval.md#megaloc) | 58.5 | 53.8 | 45.2 | unsupported | 2092 | 2617 |
+| [`siglip2-b16-256-text`](../models/retrieval.md#image_text) | – | 24.0 | 25.2 | – | – | 2136 |
 
 Note: no Metal kernels for this family (card mps_kernels).
 
@@ -888,6 +898,7 @@ Note: original needs cupy (CUDA softsplat kernels), no CUDA on the Mac.
 | [`swinir-m-x2`](../models/restoration.md#swinir) | 8690 | 4760 | 3674 | – | unsupported | – | 5520 | 3492 |
 | [`swinir-m-x4`](../models/restoration.md#swinir) | 8782 | 4824 | 3750 | – | unsupported | – | 7699 | 5064 |
 | [`swinir-m-x4-real`](../models/restoration.md#swinir) | 8901 | 5045 | 3829 | – | unsupported | – | 7694 | 5059 |
+| [`uvdoc`](../models/restoration.md#uvdoc) | – | 30.9 | 28.9 | – | unsupported | – | – | 374 |
 
 Note: no Metal kernels for this family (card mps_kernels).
 Note: the card has no kernels mode.
@@ -913,6 +924,8 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`nninteractive`](../models/volume.md#nninteractive) | – | 3525 | – | unsupported | 11439 |
 | [`totalsegmentator-total`](../models/volume.md#totalsegmentator) | unsupported | 27804 | 23070 | unsupported | 6058 |
 | [`totalsegmentator-total-3mm`](../models/volume.md#totalsegmentator) | unsupported | 593 | 522 | unsupported | 2588 |
+| [`totalsegmentator-v3-total`](../models/volume.md#totalsegmentator) | – | 43447 | 38295 | – | 7984 |
+| [`totalsegmentator-v3-total-small`](../models/volume.md#totalsegmentator) | – | 42321 | 34866 | – | 8425 |
 
 Note: no local original adapter for this family in tools/_original.py (the authors' code was not run on this Mac).
 Note: no Metal kernels for this family (card mps_kernels).
