@@ -1,0 +1,46 @@
+FAIL aanet-sceneflow
+SHARE any2full-b 16.6 ms copy% 0.7 elem% 4.2
+SHARE any2full-l 39.93 ms copy% 0.3 elem% 1.8
+SHARE anycalib-pinhole 13.01 ms copy% 3.6 elem% 36.3
+SHARE anyline 26.55 ms copy% 2.8 elem% 48.7
+FAIL ben2
+SHARE birefnet 102.2 ms copy% 2.7 elem% 13.3
+FAIL codeformer
+SHARE cotracker3-offline 164.54 ms copy% 2.0 elem% 19.7
+SHARE da3-giant-1.1 44.03 ms copy% 1.2 elem% 11.8
+SHARE da3-large-1.1 16.77 ms copy% 1.6 elem% 8.7
+SHARE da3metric-large 14.1 ms copy% 1.1 elem% 3.3
+SHARE da3mono-large 14.05 ms copy% 1.1 elem% 3.2
+SHARE da3nested-giant-large-1.1 57.74 ms copy% 1.2 elem% 9.2
+SHARE depthsplat-small-re10k 16.36 ms copy% 21.5 elem% 19.6
+SHARE detr-r101-coco 9.38 ms copy% 1.1 elem% 9.1
+SHARE dinov2-vitg14 12.04 ms copy% 0.0 elem% 3.2
+SHARE dinov2-vitg14-reg 12.13 ms copy% 0.0 elem% 3.2
+FAIL ema-vfi
+FAIL ema-vfi-small
+FAIL ema-vfi-small-t
+FAIL ema-vfi-t
+SHARE eva02_large_patch14_448.mim_m38m_ft_in22k_in1k 13.79 ms copy% 0.6 elem% 1.9
+FAIL fast-acvnet-generalization
+FAIL fast-acvnet-kitti12
+FAIL fast-acvnet-kitti15
+FAIL fast-acvnet-plus-generalization
+FAIL fast-acvnet-plus-kitti12
+FAIL fast-acvnet-plus-kitti15
+FAIL fast-acvnet-plus-sceneflow
+FAIL fast-acvnet-sceneflow
+SHARE faster-rcnn-r50-fpn-3x-coco 13.29 ms copy% 6.3 elem% 18.6
+SHARE gem-x-body 118.86 ms copy% 1.7 elem% 5.4
+SHARE gfpgan-v1.4 13.81 ms copy% 8.8 elem% 12.4
+SHARE hrnet-w32-384 17.69 ms copy% 0.1 elem% 15.4
+SHARE hrnet-w48 15.06 ms copy% 0.0 elem% 11.3
+SHARE hrnet-w48-384 32.71 ms copy% 0.0 elem% 13.2
+SHARE insid3-vitl16 134.34 ms copy% 0.6 elem% 8.0
+FAIL inspyrenet
+FAIL isnet
+FAIL isnet-general-use
+FAIL las2-l
+FAIL las2-m
+FAIL las2-s
+FAIL lineart
+DONE

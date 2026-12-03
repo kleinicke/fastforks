@@ -25,16 +25,19 @@ from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import to_device
 from fastforks.edges._runner import Forward, Runner, safe_step, to_detect, to_input
-from fastforks.kernels import edge_components
+from fastforks.kernels import edge_components, smish
 from fastforks.shared import mlx_wrap
 from fastforks.shared.quantile import kth_smallest
 from fastforks.shared.teed import TED, edge_map
-from fastforks.shared.teed.net.Fsmish import smish
-from fastforks.shared.teed.net.ted import DoubleFusion
+from fastforks.shared.teed.net.Fsmish import smish as smish_fn
+from fastforks.shared.teed.net.ted import DoubleFusion, _DenseLayer
+from fastforks.shared.teed.net.Xsmish import Smish
 
 from .params import Params
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from fastforks.edges._runner import Context
 
 SIGMA = 2.0  # fixed: upstream hard-codes guassian_sigma
@@ -131,7 +134,9 @@ def _activation(x: torch.Tensor) -> torch.Tensor:
     return x.sigmoid().add_(1).log_().tanh_().mul_(x)
 
 
-def _fuse_heads(fusion: DoubleFusion, x: torch.Tensor) -> torch.Tensor:
+def _fuse_heads(
+    fusion: DoubleFusion, x: torch.Tensor, act: Callable[[torch.Tensor], torch.Tensor] | None = None
+) -> torch.Tensor:
     """Fuse the edge heads with a smaller eager CUDA workspace."""
     if (
         not x.is_cuda
@@ -143,9 +148,19 @@ def _fuse_heads(fusion: DoubleFusion, x: torch.Tensor) -> torch.Tensor:
     ):
         return DoubleFusion.forward(fusion, x)
     # PixelShuffle(1) leaves the spatial and channel order unchanged.
-    first = fusion.DWconv1(_activation(x))
-    second = fusion.DWconv2(_activation(first))
-    return smish(second.add_(first).sum(1, keepdim=True))
+    act = act or _activation
+    first = fusion.DWconv1(act(x))
+    second = fusion.DWconv2(act(first))
+    return (smish_fn if act is _activation else act)(second.add_(first).sum(1, keepdim=True))
+
+
+def _dense_layer(
+    layer: _DenseLayer, x: tuple[torch.Tensor, torch.Tensor], act: Callable[[torch.Tensor], torch.Tensor]
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """`_DenseLayer.forward` with the fused Smish in place of the functional one."""
+    x1, x2 = x
+    new_features = torch.nn.Sequential.forward(layer, act(x1))
+    return 0.5 * (new_features + x2), x2
 
 
 class Portable(Runner):
@@ -184,6 +199,19 @@ class Kernels(Portable):
 
     fused_components = True
     module = Runner.module
+
+    def __init__(self, ctx: Context) -> None:
+        """Portable's network with the fused fp16 Smish kernel (the same fp16 roundings) for its activations."""
+        super().__init__(ctx)
+        if ctx.device.type == "cuda" and self.dtype == torch.float16:
+            act = smish.Activation(ctx.device)
+            for name, module in list(self.net.named_modules(remove_duplicate=False)):
+                if isinstance(module, Smish):
+                    self.net.set_submodule(name, act)
+                elif isinstance(module, _DenseLayer):
+                    override(module, lambda layer, x: _dense_layer(layer, x, act))
+            self.act = act
+            override(self.net.block_cat, lambda fusion, x: _fuse_heads(fusion, x, act))
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}
