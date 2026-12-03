@@ -21,7 +21,7 @@ import torch.nn.functional as F
 
 from fastforks._core.half import cublas_gemms
 from fastforks._optimize import conv_ops
-from fastforks.kernels import affine_silu, cudnn_hacc, fastbb, nf4, seg_up, sr_norm, vol_norm
+from fastforks.kernels import affine_silu, cudnn_hacc, fastbb, nf4, ocr_levels, seg_up, sr_norm, vol_norm
 from fastforks.shared import cnn_kernels
 from fastforks.stereo.models.las2 import kernels as las2_kernels
 
@@ -102,6 +102,18 @@ def _half_cl(t: torch.Tensor, dev: torch.device) -> torch.Tensor:
 
 
 # --- fvm_conv (generic graphs: arbitrary shapes from user models) -----------------------------------------------------
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_depthwise9(dev, seed, record_property):
+    """PP-OCRv6's depthwise 9x9 (stride 1, padding 4) on NCHW fp16 maps, off its 64x32 tiles, with and without bias."""
+    r, g, mag = _rng(seed, "depthwise9"), _gen(seed), MAGS[seed % 3]
+    n, c, h, w = r.choice((1, 2)), r.randint(1, 40), r.randint(1, 75), r.randint(1, 140)
+    x = _randn(g, n, c, h, w, mag=mag).to(dev).half()
+    wt, b = (_randn(g, c, 1, 9, 9) / 9).to(dev).half(), _randn(g, c, mag=mag).to(dev).half()
+    for bias in (None, b):
+        ref = F.conv2d(x.float(), wt.float(), None if bias is None else bias.float(), padding=4, groups=c)
+        _cmp(record_property, "depthwise9", ocr_levels.depthwise9(x, wt, bias), ref, 2e-3, shape=[n, c, h, w])
 
 
 @pytest.mark.parametrize("seed", SEEDS)

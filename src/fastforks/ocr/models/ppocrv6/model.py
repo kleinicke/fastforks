@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from fastforks._core.half import fp16_accumulate
 from fastforks.kernels import ocr_levels
 from fastforks.ocr._runner import Runner
 from fastforks.ocr.models.ppocrv5 import model as v5
@@ -54,7 +55,10 @@ class Portable(v5.Portable):
 
 
 class Kernels(Portable):
-    """`Portable` with the image levels kernel, 1x1 convolutions as matmuls and CUDA graphs of the networks."""
+    """`Portable` with the image levels and depthwise 9x9 kernels, 1x1 convs as matmuls and CUDA graphs of the networks.
+
+    The recogniser's GEMMs accumulate in fp16 (2x the GeForce tensor rate; medium -10 ms at 1080x1920, texts equal).
+    """
 
     module = Runner.module
     _levels = staticmethod(ocr_levels.levels)
@@ -63,9 +67,10 @@ class Kernels(Portable):
         """Route the 1x1 convolutions to cuBLAS and capture graphs per input shape."""
         super().__init__(ctx)
         self.det.pointwise_as_matmul()
+        self.det.depthwise9_kernel()
         self.rec.pointwise_as_matmul()
         self.det_graphs = SmallShapeGraphs(super()._detect, pixels=_DET_GRAPH_PIXELS)
-        self.rec_graphs = SmallShapeGraphs(super()._recognise, pixels=2**22)
+        self.rec_graphs = SmallShapeGraphs(self._recognise_fp16, pixels=2**22)
 
     def _detect(self, x: torch.Tensor) -> torch.Tensor:
         return self.det_graphs(x)
@@ -77,7 +82,11 @@ class Kernels(Portable):
         if page.shape[0] * page.shape[-2] * page.shape[-1] <= _DET_GRAPH_PIXELS:
             return self._recognise
         self.rec_graphs.release()  # retire recognition graphs before the large detector allocates its activations
-        return super()._recognise
+        return self._recognise_fp16
+
+    def _recognise_fp16(self, x: torch.Tensor) -> torch.Tensor:
+        with fp16_accumulate():
+            return super()._recognise(x)
 
     def release_graphs(self) -> None:
         """Release captured activation buffers."""

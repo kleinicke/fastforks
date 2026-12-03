@@ -17,6 +17,8 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks.kernels import ocr_levels
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from pathlib import Path
@@ -69,6 +71,7 @@ def _conv(x, w, bias=None, *, strides, paddings, dilations, groups, padding_algo
 
 
 _OPS["depthwise_conv2d"] = _conv
+_CONV_OPS = ("conv2d", "depthwise_conv2d")
 
 
 @_op("pointwise")
@@ -79,6 +82,12 @@ def _pointwise(x, w, bias=None, **_):
     if bias is not None:
         y += bias.reshape(1, -1, 1)
     return y.view(b, -1, h, wd)
+
+
+@_op("depthwise9")
+def _depthwise9(x, w, bias=None, **_):
+    """A depthwise 9x9 convolution (stride 1, padding 4) on the `ocr_levels` CUDA kernel."""
+    return ocr_levels.depthwise9(x, w, bias)
 
 
 @_op("conv2d_transpose")
@@ -309,6 +318,29 @@ class Program(nn.Module):
                 and not any(attrs["paddings"])
             ):
                 name = "pointwise"  # noqa: PLW2901
+            steps.append((name, ins, attrs, outs))
+        self.steps = steps
+
+    def depthwise9_kernel(self) -> None:
+        """Run the depthwise 9x9 convolutions on `ocr_levels.depthwise9` (CUDA fp16; ~6x PyTorch's generic kernel).
+
+        The detector's 9x9 layers took ~10 of PP-OCRv6-medium's 39 ms detector time at 1088x1920 on an RTX 5060 Ti.
+        """
+        steps = []
+        for name, ins, attrs, outs in self.steps:
+            w = getattr(self, self.bufs[ins[1]]) if name in _CONV_OPS and ins[1] in self.bufs else None
+            if (
+                w is not None
+                and w.dtype == torch.float16
+                and w.is_cuda
+                and w.shape[1:] == (1, 9, 9)
+                and attrs["groups"] == w.shape[0]
+                and list(attrs["strides"]) == [1, 1]
+                and list(attrs["dilations"]) == [1, 1]
+                and attrs["padding_algorithm"] == "EXPLICIT"
+                and _pad(attrs["paddings"]) == (4, 4)
+            ):
+                name = "depthwise9"  # noqa: PLW2901
             steps.append((name, ins, attrs, outs))
         self.steps = steps
 
