@@ -105,7 +105,8 @@ def _augmented(
     return qa, ka, va
 
 
-_RP_MIN_TOKENS = 1024  # below it (the admitted 320x480 graph) the SDPA route stays, the graph receipt is bit-exact
+# Dispatch threshold: below it (the admitted 320x480 graph, bit-exact receipt) the SDPA route stays.
+_RP_MIN_TOKENS = 1024  # fixed: dispatch threshold, not architecture
 
 
 def _attend_rp(qkv: torch.Tensor, heads: int, rel: Rel, hw: tuple[int, int]) -> torch.Tensor | None:
