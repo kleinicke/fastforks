@@ -1849,4 +1849,25 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ("mobilenet_v3_large.tv2_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (_FVM_KERNELS, ("5c1a416349c4cf298f2a6a5e2600ed0ee55e604713578f5e74e6bc8bcaef7997",)), _TORCH_214_NATIVE
     ),
+    # parseq@1 32x128. Deltas: -8.194 ms (12.802 -> 4.608; res 90 -> 156 MB).
+    # Rows in the maintainers' log: kgap/ga_batch4.jsonl
+    ("parseq@1", "kernels", "float16", "u8-chw-rgb-interleaved", (32, 128)): _profiles(
+        (("pil_resample@a432ef0451fe:sm_120",), ("bb5792a68e367476abca029cbf8699abc805f3d3dc7e57aae45c8ec4f7b7cd00",)),
+        _TORCH_214_NATIVE,
+    ),
+    # parseq-tiny@1 32x128. Deltas: -8.647 ms (11.692 -> 3.045; res 46 -> 88 MB).
+    # Rows in the maintainers' log: kgap/ga_batch4.jsonl
+    ("parseq-tiny@1", "kernels", "float16", "u8-chw-rgb-interleaved", (32, 128)): _profiles(
+        (("pil_resample@a432ef0451fe:sm_120",), ("e7a21b543c98e67414a584c93b1dbb71c26e9463ae4aaa391d54e833660a4711",)),
+        _TORCH_214_NATIVE,
+    ),
+    # megaloc@1 480x640. Deltas: -1.536 ms (4.928 -> 3.392; res 512 -> 846 MB).
+    # Rows in the maintainers' log: kgap/ga_batch4.jsonl
+    ("megaloc@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
+        (
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120"),
+            ("d4f9f2bcb60018f91eb6a8e061ed054fd55654e10c2569cf13841ea986ffb4f8",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
 }
