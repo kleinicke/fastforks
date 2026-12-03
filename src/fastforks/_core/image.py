@@ -540,7 +540,9 @@ def _check_ranges(bounds: Sequence[tuple[torch.Tensor, torch.Tensor] | None]) ->
         and all(lo.device == device for lo, _ in given)
         and not torch.compiler.is_compiling()
     ):
-        stats = torch.stack([torch.stack(b) for b in given])  # [n, 2]: min, max
+        stats = (
+            torch.stack(given[0])[None] if len(given) == 1 else torch.stack([torch.stack(b) for b in given])
+        )  # [n, 2]
         host = torch.empty(stats.shape, dtype=stats.dtype, pin_memory=True)
         host.copy_(stats, non_blocking=True)
         event = torch.cuda.Event()
