@@ -47,7 +47,8 @@ def prepare(image: torch.Tensor, squares: np.ndarray, device: torch.device) -> t
 
 def _best_rotation(target: torch.Tensor, origin: torch.Tensor, count: torch.Tensor) -> torch.Tensor:
     """`soma_fit.best_rotation` for `[M, N, 3]` float64 pairs, of which a row's first `count` `[M]` are real."""
-    h = target.transpose(1, 2) @ origin
+    # a batched [3, N] @ [N, 3] float64 GEMM runs one thread block per row (N is thousands): a parallel reduction is faster
+    h = (target[:, :, :, None] * origin[:, :, None, :]).sum(1)
     if target.shape[1] > 1:
         normals = [torch.linalg.cross(v[:, 0], v[:, 1]) for v in (target, origin)]
         lengths = [n.norm(dim=1) for n in normals]
