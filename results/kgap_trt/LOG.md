@@ -453,3 +453,4 @@ parseq 32x128 (graph call): 709 launches, 2.08 ms GPU, graph 4.608 ms vs TRT mod
 ## Item 3d (2026-12-03): graph_admit batch 13
 
 Rows: results/kgap/ga_batch13.jsonl. Admitted (bit-identical, >= 1.15x): mobile-sam prompt-decode 1024x1024 9.201 -> 7.102 ms; zipdepth-base-npu 518x770 2.286 -> 1.088 ms. retinaface-mobilenet0.25 1080x1920 re-measured 3.037 -> 2.173 ms (already admitted). Other rows below the 1.15x bar (no gain). clipseg and hed graph_admit FAILED (logs scratch/ga_batch13_*.log), not yet analysed.
+Failure causes (batch 13): hed: kernel library igev@9e0975f1e04d unpublished on HF (404), owner uploads at release; clipseg: graph_admit.py finds no tensor-only call (text-prompt input), not graph-capturable by this tool.
