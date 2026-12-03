@@ -41,7 +41,7 @@ mps_dtypes = ["float32"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["raft_flow", "flow_upsample"]  # the correlation windows on the fly (four levels, 1024 channels, radius 4) instead of the all-pairs volumes; the network stays the portable fp16 one
+kernels = ["dpt_fused", "raft_flow", "flow_upsample"]  # the correlation windows on the fly (four levels, 1024 channels, radius 4) instead of the all-pairs volumes; the network stays the portable fp16 one
 
 [[papers]]
 title = "MEMFOF: High-Resolution Training for Memory-Efficient Multi-Frame Optical Flow Estimation"

@@ -123,3 +123,9 @@ Current kernels 227.0 ms (the 446 ms in the gap table is stale; TRT 188.5). Scop
 - marigold-depth-v1-1 994x1482 kernels: 224.8 -> 214.8 ms (TRT 172), peak alloc 2563.5 MB unchanged. depthfm-v1 994x1482: 3128 -> 2734 ms (TRT 2235; its 40-wide heads are padded to 64), peak alloc 3899 MB unchanged. Standard protocol, RTX 5060 Ti, scratch/tm.py, date 2026-12-03.
 - Goldens (GPU, kernels) pass: depthfm-v1, lotus-normal-d/g, marigold-depth-v1-1 (see below for the rest).
 - Binary built locally with CUDA 13.1 (`build/kernels/flash_hacc`, local-only: no HF upload before release; rebuild with the 13.0 pip toolchain for release). Open: d=80 and d=160 heads of depthfm (flash 96 ms + others), VAE d=512 (fmha 348 ms).
+
+## 2026-12-03 memfof ConvNeXt refine blocks in fp16 with dpt_fused GEMM epilogues (kernels)
+- Profile (1080x1920): autocast ran each of the 4 refine ConvNeXt blocks per iteration with fp32 LayerNorm output and casts of the 2048-channel tensors (dwconv input, MLP input, `final` input) plus a GEMM-less gamma/residual pass, about 16 ms of float16 copies per forward.
+- `_refine_fused`: dwconv (fp16) -> fp16 LayerNorm -> `dpt_fused.gemm(act=gelu)` -> `gemm(scale=gamma, res=x)` -> final conv; no casts.
+- memfof 1080x1920 kernels: 342.9 -> 294.1 ms (TRT 160), peak alloc 956 -> 923 MB. Standard protocol, RTX 5060 Ti, scratch/tm.py, 2026-12-03. Goldens (GPU, kernels) pass: memfof, memfof-kitti, memfof-sintel, memfof-spring.
+- Left: corr_lookup 29 ms, GMA attention matrix fp32 -> fp16 cast per iteration (7.9 ms), fprop convs.

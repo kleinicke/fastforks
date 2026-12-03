@@ -14,6 +14,7 @@ from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks._core.volume_ops import corr_windows
 from fastforks.flow._runner import Forward, Runner
+from fastforks.kernels import dpt_fused
 from fastforks.kernels.flow_upsample import convex
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels import fold_bn
@@ -72,6 +73,28 @@ def _refine_in_rows(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
         del part, value
     assert result is not None  # noqa: S101 - the nonempty feature map yields at least one group
     return result
+
+
+_FUSED: list = []
+
+
+def _refine_fused(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
+    """`ConvNextBlock.forward` in fp16 end to end: LayerNorm, GELU MLP, layer scale and residual in GEMM epilogues.
+
+    Autocast runs the LayerNorm in fp32 and casts its output, the MLP input and the residual sum back (about 16 ms of
+    copies in the 1080 x 1920 forward); here the tensors stay fp16 and the 2048-wide hidden layer is one GEMM + GELU.
+    """
+    f = _FUSED[0]
+    ln_w, ln_b, gamma = block._fused  # noqa: SLF001 - fp16 LayerNorm parameters and fp32 layer scale
+    x = image if image.dtype == torch.float16 else image.half()
+    x = x.contiguous(memory_format=torch.channels_last)
+    b, c, h, w = x.shape
+    with torch.autocast("cuda", enabled=False):
+        y = F.layer_norm(block.dwconv(x).permute(0, 2, 3, 1), (c,), ln_w, ln_b, block.norm.eps)
+        hid = f.gemm(y.reshape(-1, c), block.pwconv1.weight, block.pwconv1.bias, act=f.gelu)
+        res = x.permute(0, 2, 3, 1).reshape(-1, c)
+        out = f.gemm(hid, block.pwconv2.weight, block.pwconv2.bias, scale=gamma, res=res)
+        return block.final(out.view(b, h, w, c).permute(0, 3, 1, 2))
 
 
 class _Scaled(Runner):
@@ -197,6 +220,15 @@ class Kernels(Portable):
         super().__init__(ctx)
         _fold_batchnorms(self.net)
         half_weights(self.net)  # the encoders and each recurrent update reuse the autocast weights
+        _FUSED[:] = [dpt_fused.load(ctx.device)]
+        for block in self.net.update_block.refine:
+            if block.gamma is not None and block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:
+                block._fused = (  # noqa: SLF001
+                    block.norm.weight.detach().half(),
+                    block.norm.bias.detach().half(),
+                    block.gamma.detach().float().contiguous(),
+                )
+                override(block, _refine_fused)
         from fastforks.kernels import raft_flow  # noqa: PLC0415 - needs the kernel library
 
         self.lookup = functools.partial(_kernel_lookup, raft_flow.load(ctx.device))
