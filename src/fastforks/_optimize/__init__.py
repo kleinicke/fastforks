@@ -597,4 +597,5 @@ def _fuse_cnn(gm: fx.GraphModule, names: set[str], report: dict[str, Any]) -> in
         report["conv_tc"] = cnn.to_conv_tc(gm)
         report["pw"] = cnn.to_pw(gm)
         report["upsample_cl"] = cnn.replace_upsample(gm)
+        report["upsample_add"] = cnn.fuse_upsample_add(gm)
         return n

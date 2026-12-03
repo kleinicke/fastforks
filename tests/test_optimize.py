@@ -569,6 +569,31 @@ def test_replace_upsample_is_exact():
     assert got.is_contiguous(memory_format=torch.channels_last)
 
 
+@pytest.mark.parametrize("cl", [False, True])
+@pytest.mark.parametrize("s", [2, 4])
+def test_fuse_upsample_add_is_exact(s, cl):
+    """add(a, nn.Upsample(nearest)(b)) becomes one broadcast add: bit-identical values, the layout of `a` kept."""
+
+    class Net(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.up = nn.Upsample(scale_factor=s, mode="nearest")
+
+        def forward(self, a, b):
+            return a + self.up(b)
+
+    net = fx.symbolic_trace(Net())
+    fmt = torch.channels_last if cl else torch.contiguous_format
+    a = torch.randn(2, 5, 8, 12).contiguous(memory_format=fmt)
+    b = torch.randn(2, 5, 8 // s, 12 // s).contiguous(memory_format=fmt)
+    want = net(a, b)
+    assert cnn.fuse_upsample_add(net) == 1
+    net.recompile()
+    got = net(a, b)
+    assert torch.equal(got, want)
+    assert got.is_contiguous(memory_format=fmt)
+
+
 def test_replace_maxpool_functional():
     """F.max_pool2d with constant geometry becomes ops.maxpool; dilation / indices stay untouched."""
     import torch.nn.functional as F  # noqa: PLC0415

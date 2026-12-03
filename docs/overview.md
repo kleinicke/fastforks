@@ -513,7 +513,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`rf-detr-keypoint-preview`](models/pose.md#rf-detr-keypoint) | yes | 19.3 (1080x1920) | 17.2 | 9.0 | 2.1x vs original (1080x1920) | 176 |
 | [`rtmpose-m-384`](models/pose.md#rtmpose) | yes | 167.2 (1080x1920) | 13.3 | 9.2 | 18.1x vs original (1080x1920) | 178 |
 | [`rtmpose-m-halpe26-384`](models/pose.md#rtmpose) | yes | 192.0 (1080x1920) | 13.4 | 9.3 | 20.7x vs original (1080x1920) | 179 |
-| [`hrnet-w32`](models/pose.md#hrnet) | yes | 176.0 (1080x1920) | 20.3 | 9.8 | 18.0x vs original (1080x1920) | 155 |
+| [`hrnet-w32`](models/pose.md#hrnet) | yes | 176.0 (1080x1920) | 20.3 | 9.5 | 18.6x vs original (1080x1920) | 160 |
 | [`rtmw-l`](models/pose.md#rtmpose) | yes | 202.7 (1080x1920) | 15.3 | 10.0 | 20.3x vs original (1080x1920) | 217 |
 | [`rtmpose-l-384`](models/pose.md#rtmpose) | yes | 171.2 (1080x1920) | 19.4 | 11.4 | 14.9x vs original (1080x1920) | 217 |
 | [`rtmpose-l-halpe26-384`](models/pose.md#rtmpose) | yes | 206.2 (1080x1920) | 19.5 | 11.5 | 18.0x vs original (1080x1920) | 218 |
@@ -523,12 +523,12 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`vitpose-base-simple`](models/pose.md#vitpose--vitpose) | yes | 109.1 (1080x1920) | 18.1 | 12.1 | 9.0x vs original (1080x1920) | 295 |
 | [`dwpose-l-384`](models/pose.md#rtmpose) | yes | 193.8 (1080x1920) | 21.4 | 12.7 | 15.2x vs original (1080x1920) | 229 |
 | [`rtmw-x`](models/pose.md#rtmpose) | yes | 207.0 (1080x1920) | 24.0 | 14.4 | 14.3x vs original (1080x1920) | 289 |
-| [`hrnet-w48`](models/pose.md#hrnet) | yes | 199.9 (1080x1920) | 32.0 | 15.6 | 12.8x vs original (1080x1920) | 222 |
+| [`hrnet-w48`](models/pose.md#hrnet) | yes | 199.9 (1080x1920) | 32.0 | 14.8 | 13.5x vs original (1080x1920) | 226 |
+| [`hrnet-w32-384`](models/pose.md#hrnet) | yes | 189.8 (1080x1920) | 39.2 | 16.7 | 11.4x vs original (1080x1920) | 260 |
 | [`rtmpose-x-halpe26-384`](models/pose.md#rtmpose) | yes | 217.4 (1080x1920) | 33.8 | 19.1 | 11.4x vs original (1080x1920) | 280 |
-| [`hrnet-w32-384`](models/pose.md#hrnet) | yes | 189.8 (1080x1920) | 39.2 | 19.7 | 9.7x vs original (1080x1920) | 250 |
 | [`rtmw-l-384`](models/pose.md#rtmpose) | yes | 274.5 (1080x1920) | 31.8 | 20.6 | 13.3x vs original (1080x1920) | 276 |
+| [`hrnet-w48-384`](models/pose.md#hrnet) | yes | 244.5 (1080x1920) | 70.7 | 30.8 | 7.9x vs original (1080x1920) | 327 |
 | [`vitpose-plus-large`](models/pose.md#vitpose--vitpose) | yes | 165.3 (1080x1920) | 53.7 | 33.2 | 5.0x vs original (1080x1920) | 706 |
-| [`hrnet-w48-384`](models/pose.md#hrnet) | yes | 244.5 (1080x1920) | 70.7 | 34.2 | 7.1x vs original (1080x1920) | 317 |
 | [`nlf-l`](models/pose.md#nlf) | no | 107.2 (1080x1920) | 151.1 | 35.1 | 3.1x vs original (1080x1920) | 412 |
 | [`rtmw-x-384`](models/pose.md#rtmpose) | yes | 290.6 (1080x1920) | 51.7 | 49.1 | 5.9x vs original (1080x1920) | 496 |
 | [`vitpose-plus-huge`](models/pose.md#vitpose--vitpose) | yes | 242.4 (1080x1920) | 101.7 | 62.5 | 3.9x vs original (1080x1920) | 1351 |

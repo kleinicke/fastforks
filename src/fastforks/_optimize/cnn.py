@@ -628,6 +628,38 @@ def replace_upsample(gm: fx.GraphModule) -> int:
     return n
 
 
+def add_upsampled(a: torch.Tensor, b: torch.Tensor, s: int) -> torch.Tensor:
+    """`a + nearest-upsample(b, s)` as one broadcast add on split views (bit-identical; ~3x less traffic in NHWC)."""
+    n, c, h, w = a.shape if a.dim() == 4 else (0, 0, 0, 0)  # noqa: PLR2004
+    if h % s or w % s or b.shape != (n, c, h // s, w // s):  # not 4-D, or not an exact multiple: the plain ops
+        return a + F.interpolate(b, scale_factor=s, mode="nearest")
+    return (a.view(n, c, h // s, s, w // s, s) + b.view(n, c, h // s, 1, w // s, 1)).reshape(n, c, h, w)
+
+
+def fuse_upsample_add(gm: fx.GraphModule) -> int:
+    """add(a, nn.Upsample(nearest, integer scale)(b)), the upsample used only there  ==>  add_upsampled(a, b, s)."""
+    mods = _mods(gm)
+    n = 0
+    for node in list(gm.graph.nodes):
+        m = _module(mods, node)
+        if not is_base(m, nn.Upsample) or m.size is not None or m.mode != "nearest" or len(node.users) != 1:
+            continue
+        s = m.scale_factor
+        u = next(iter(node.users))
+        if not isinstance(s, (int, float)) or s != int(s) or s < 2 or u.op != "call_function" or u.target not in ADDS:  # noqa: PLR2004
+            continue
+        if len(u.args) != 2 or u.kwargs or u.args[0] is u.args[1]:  # noqa: PLR2004
+            continue
+        other = u.args[1] if u.args[0] is node else u.args[0]
+        with gm.graph.inserting_before(u):
+            new = gm.graph.call_function(add_upsampled, (other, node.args[0], int(s)))
+        u.replace_all_uses_with(new)
+        gm.graph.erase_node(u)
+        gm.graph.erase_node(node)
+        n += 1
+    return n
+
+
 def fuse_stem_pool(gm: fx.GraphModule) -> int:
     """ops.stem_direct -> ops.maxpool (square, only consumer)  ==>  ops.stem_pool."""
     g = gm.graph

@@ -18,10 +18,10 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`dwpose-s`](#rtmpose) | yes | 3.35, 51.6x | 178, 0.21x |
 | [`dwpose-t`](#rtmpose) | yes | 2.52, 63.6x | 152, 0.18x |
 | [`gem-x-body`](#gemx) | yes | 155 | 2268 |
-| [`hrnet-w32`](#hrnet) | yes | 9.75, 18.0x | 194, 0.6x |
-| [`hrnet-w32-384`](#hrnet) | yes | 19.7, 9.7x | 294, 0.39x |
-| [`hrnet-w48`](#hrnet) | yes | 15.6, 12.8x | 262, 0.57x |
-| [`hrnet-w48-384`](#hrnet) | yes | 34.2, 7.1x | 360, 0.39x |
+| [`hrnet-w32`](#hrnet) | yes | 9.47, 18.6x | 194, 0.6x |
+| [`hrnet-w32-384`](#hrnet) | yes | 16.7, 11.4x | 334, 0.44x |
+| [`hrnet-w48`](#hrnet) | yes | 14.8, 13.5x | 262, 0.57x |
+| [`hrnet-w48-384`](#hrnet) | yes | 30.8, 7.9x | 400, 0.43x |
 | [`mediapipe-face-landmarker`](#mediapipe_face) | yes | no kernels | no kernels |
 | [`mediapipe-hand-landmarker`](#mediapipe_hand) | yes | no kernels | no kernels |
 | [`nlf-l`](#nlf) | no | 35.1, 3.1x | 482, 0.73x |
@@ -394,10 +394,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `hrnet-w32` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 176<br>190<br>20.3<br>9.75<br>9.94<br>5.18 (network on person crops only) | 270 / 324<br>336 / 398<br>195 / 238<br>155 / 194<br>178 / 214<br>216 / 254 |
-| `hrnet-w32-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 216<br>190<br>39.2<br>19.7<br>19.6<br>10.7 (network on person crops only) | 682 / 762<br>653 / 760<br>341 / 414<br>250 / 294<br>211 / 234<br>296 / 320 |
-| `hrnet-w48` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 200<br>206<br>32.0<br>15.6<br>21.2<br>9.46 (network on person crops only) | 879 / 1022<br>440 / 462<br>262 / 302<br>222 / 262<br>245 / 282<br>346 / 388 |
-| `hrnet-w48-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 276<br>245<br>70.7<br>34.2<br>46.0<br>22.3 (network on person crops only) | 841 / 928<br>1014 / 1082<br>408 / 458<br>317 / 360<br>278 / 300<br>427 / 454 |
+| `hrnet-w32` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 176<br>190<br>20.3<br>9.47<br>9.94<br>5.18 (network on person crops only) | 270 / 324<br>336 / 398<br>195 / 238<br>160 / 194<br>178 / 214<br>216 / 254 |
+| `hrnet-w32-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 216<br>190<br>39.2<br>16.7<br>19.6<br>10.7 (network on person crops only) | 682 / 762<br>653 / 760<br>341 / 414<br>260 / 334<br>211 / 234<br>296 / 320 |
+| `hrnet-w48` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 200<br>206<br>32.0<br>14.8<br>21.2<br>9.46 (network on person crops only) | 879 / 1022<br>440 / 462<br>262 / 302<br>226 / 262<br>245 / 282<br>346 / 388 |
+| `hrnet-w48-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 276<br>245<br>70.7<br>30.8<br>46.0<br>22.3 (network on person crops only) | 841 / 928<br>1014 / 1082<br>408 / 458<br>327 / 400<br>278 / 300<br>427 / 454 |
 
 <details><summary>Details</summary>
 

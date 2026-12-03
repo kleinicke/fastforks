@@ -1375,10 +1375,10 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | dwpose-s | 173 | 180 | 5.16 | 3.35 | 51.6x | 1.5x | 806 / 848 | 124 / 154 | 115 / 178 |
 | dwpose-t | 160 | 174 | 7.84 | 2.52 | 63.6x | 3.1x | 832 / 858 | 104 / 132 | 106 / 152 |
 | gem-x-body | – | – | 886 | 155 | – | 5.7x | – | 3879 / 3908 | 2156 / 2268 |
-| hrnet-w32 | 176 | 190 | 20.3 | 9.75 | 18.0x | 2.1x | 336 / 398 | 195 / 238 | 155 / 194 |
-| hrnet-w32-384 | 216 | 190 | 39.2 | 19.7 | 9.7x | 2.0x | 653 / 760 | 341 / 414 | 250 / 294 |
-| hrnet-w48 | 200 | 206 | 32.0 | 15.6 | 12.8x | 2.1x | 440 / 462 | 262 / 302 | 222 / 262 |
-| hrnet-w48-384 | 276 | 245 | 70.7 | 34.2 | 7.1x | 2.1x | 1014 / 1082 | 408 / 458 | 317 / 360 |
+| hrnet-w32 | 176 | 190 | 20.3 | 9.47 | 18.6x | 2.1x | 336 / 398 | 195 / 238 | 160 / 194 |
+| hrnet-w32-384 | 216 | 190 | 39.2 | 16.7 | 11.4x | 2.3x | 653 / 760 | 341 / 414 | 260 / 334 |
+| hrnet-w48 | 200 | 206 | 32.0 | 14.8 | 13.5x | 2.2x | 440 / 462 | 262 / 302 | 226 / 262 |
+| hrnet-w48-384 | 276 | 245 | 70.7 | 30.8 | 7.9x | 2.3x | 1014 / 1082 | 408 / 458 | 327 / 400 |
 | nlf-l | – | 107 | 151 | 35.1 | 3.1x | 4.3x | 534 / 658 | 760 / 824 | 412 / 482 |
 | retinaface-mobilenet0.25 | 75.9 | 77.4 | 3.44 | 2.74 | 27.7x | 1.3x | 87 / 110 | 86 / 108 | 105 / 128 |
 | retinaface-resnet50 | 81.0 | 79.4 | 24.3 | 11.7 | 6.8x | 2.1x | 371 / 490 | 405 / 504 | 379 / 464 |
@@ -2788,10 +2788,10 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | dwpose-t | 1080x1920 | 7.84 ms | 3.63 ms | 0.940 ms (network on person crops only) | 2.52 ms | 17.4 s | 16.1 s | 104 / 132 | 129 / 148 | 106 / 152 | 136 / 160 |
 | gem-x-body | 360x640 | 300 ms | 78.5 ms | 37.8 ms (network on person crops only) | 60.4 ms | 29.0 s | 69.6 s | 3603 / 3648 | 1968 / 2006 | 1986 / 2108 | 3728 / 3774 |
 | gem-x-body | 1080x1920 | 886 ms | 226 ms | 59.3 ms (network on person crops only) | 155 ms | 37.1 s | 61.6 s | 3879 / 3908 | 2023 / 2104 | 2156 / 2268 | 3783 / 3826 |
-| hrnet-w32 | 1080x1920 | 20.3 ms | 9.94 ms | 5.18 ms (network on person crops only) | 9.75 ms | 21.1 s | 25.5 s | 195 / 238 | 178 / 214 | 155 / 194 | 216 / 254 |
-| hrnet-w32-384 | 1080x1920 | 39.2 ms | 19.6 ms | 10.7 ms (network on person crops only) | 19.7 ms | 21.5 s | 26.3 s | 341 / 414 | 211 / 234 | 250 / 294 | 296 / 320 |
-| hrnet-w48 | 1080x1920 | 32.0 ms | 21.2 ms | 9.46 ms (network on person crops only) | 15.6 ms | 21.3 s | 26.9 s | 262 / 302 | 245 / 282 | 222 / 262 | 346 / 388 |
-| hrnet-w48-384 | 1080x1920 | 70.7 ms | 46.0 ms | 22.3 ms (network on person crops only) | 34.2 ms | 22.6 s | 28.3 s | 408 / 458 | 278 / 300 | 317 / 360 | 427 / 454 |
+| hrnet-w32 | 1080x1920 | 20.3 ms | 9.94 ms | 5.18 ms (network on person crops only) | 9.47 ms | 21.1 s | 25.5 s | 195 / 238 | 178 / 214 | 160 / 194 | 216 / 254 |
+| hrnet-w32-384 | 1080x1920 | 39.2 ms | 19.6 ms | 10.7 ms (network on person crops only) | 16.7 ms | 21.5 s | 26.3 s | 341 / 414 | 211 / 234 | 260 / 334 | 296 / 320 |
+| hrnet-w48 | 1080x1920 | 32.0 ms | 21.2 ms | 9.46 ms (network on person crops only) | 14.8 ms | 21.3 s | 26.9 s | 262 / 302 | 245 / 282 | 226 / 262 | 346 / 388 |
+| hrnet-w48-384 | 1080x1920 | 70.7 ms | 46.0 ms | 22.3 ms (network on person crops only) | 30.8 ms | 22.6 s | 28.3 s | 408 / 458 | 278 / 300 | 327 / 400 | 427 / 454 |
 | mediapipe-face-landmarker | 256x256 | 3.00 ms | 2.54 ms | fails: unsupported: the ONNX export traces the 128x128 net input to | – | 12.4 s | – | 28 / 74 | 38 / 94 | – | – |
 | mediapipe-face-landmarker | 1080x1920 | 3.04 ms | 8.61 ms | 0.588 ms (network on person crops only) | – | 26.2 s | 46.3 s | 35 / 98 | 71 / 108 | – | 38 / 100 |
 | mediapipe-hand-landmarker | 640x960 | 3.07 ms | 1.18 ms | fails: unsupported: torch.export of the generic tflite executor fai | – | 8.55 s | – | 107 / 156 | 50 / 134 | – | – |
