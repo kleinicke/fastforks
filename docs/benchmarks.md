@@ -44,8 +44,8 @@ These terms apply to every device:
 
 ## Other devices
 
-- [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 621 models, 2397 rows, measured 2026-11-06 to 2026-12-03.
-- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 621 models, 1863 rows, measured 2026-11-19 to 2026-12-03.
+- [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 625 models, 2409 rows, measured 2026-11-06 to 2026-12-03.
+- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 625 models, 1875 rows, measured 2026-11-19 to 2026-12-03.
 - [NVIDIA L4](devices/l4-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-29.
 - [NVIDIA L40S](devices/l40s-44gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
@@ -553,6 +553,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`siglip2-so400m16-512`](models/features.md#siglip2) | – | 57.2 ms · portable fp16 | 64.5 ms · portable fp16 | 10.2 ms · portable fp16 | 8.11 ms · portable fp16 | 5.65 ms · kernels fp16 | – | – |
 | [`tipsv2-b14`](models/features.md#tipsv2) | – | 24.0 ms · portable fp16 | 18.0 ms · portable fp16 | 1.99 ms · kernels fp16 | 1.14 ms · kernels fp16 | 1.67 ms · kernels fp16 | – | – |
 | [`tipsv2-l14`](models/features.md#tipsv2) | – | 61.7 ms · portable fp16 | 55.4 ms · portable fp16 | 6.24 ms · kernels fp16 | 2.42 ms · kernels fp16 | 5.31 ms · portable fp16 | – | – |
+| [`vjepa2-vitg-fpc64-256`](models/features.md#vjepa2) | 15.2 ms · portable | 148 ms · portable fp16 | 149 ms · portable fp16 | – | – | – | – | – |
 | [`vjepa2-vitl-fpc64-256`](models/features.md#vjepa2) | 9.63 ms · portable | 48.8 ms · portable fp16 | 53.6 ms · portable fp32 | – | – | – | – | – |
 
 #### Retrieval, 480x640

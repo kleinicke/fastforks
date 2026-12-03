@@ -59,6 +59,7 @@ import os
 import platform
 import re
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -544,6 +545,11 @@ def _measure(
                 text=True,
             )
             tail = f"rc={r.returncode}: " + " ".join(r.stderr.split()[-60:])
+            # a memory watchdog outside the tool that kills a worker says why in this file: the row's error, once
+            note = Path(os.environ.get("FASTFORKS_KILL_NOTE") or Path(tmp) / "none")
+            if r.returncode == -signal.SIGKILL and note.is_file():
+                tail = f"rc={r.returncode}: " + note.read_text(encoding="utf-8").strip()
+                note.unlink()
         except subprocess.TimeoutExpired:
             tail = f"timeout after {timeout:g} s"
         got = (

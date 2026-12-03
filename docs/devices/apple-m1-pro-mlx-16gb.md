@@ -11,7 +11,7 @@
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-19 to 2026-12-03 |
-| rows | 1863 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| rows | 1875 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -100,9 +100,12 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 ### Depth, synthetic, 1024x768
 
-| model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
-|---|---|---|---|
-| [`sapiens2-normal-0.4b`](../models/depth.md#sapiens2_normal) | 2012 | 1362 | 3472 |
+| model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|---|
+| [`sapiens2-normal-0.4b`](../models/depth.md#sapiens2_normal) | 2012 | 1362 | – | 3472 |
+| [`sapiens2-normal-1b`](../models/depth.md#sapiens2_normal) | 4784 | 3350 | unsupported | 6667 |
+
+Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 ### Depth, synthetic, 994x1482
 
@@ -307,9 +310,12 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 ### Segmentation, synthetic, 1024x768
 
-| model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
-|---|---|---|---|
-| [`sapiens2-seg-0.4b`](../models/segmentation.md#sapiens2) | 1614 | 996 | 2399 |
+| model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|---|
+| [`sapiens2-seg-0.4b`](../models/segmentation.md#sapiens2) | 1614 | 996 | – | 2399 |
+| [`sapiens2-seg-1b`](../models/segmentation.md#sapiens2) | 4473 | 2899 | unsupported | 5003 |
+
+Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 ### Segmentation, synthetic, 1024x2048
 
@@ -522,9 +528,12 @@ Note: the card has no kernels mode.
 
 ### Pose, synthetic, 335x500
 
-| model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
-|---|---|---|---|
-| [`sapiens2-pose-0.4b`](../models/pose.md#sapiens2_pose) | 3668 | 2876 | 2647 |
+| model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|---|
+| [`sapiens2-pose-0.4b`](../models/pose.md#sapiens2_pose) | 3668 | 2876 | – | 2647 |
+| [`sapiens2-pose-1b`](../models/pose.md#sapiens2_pose) | 13363 | 8965 | unsupported | 5273 |
+
+Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 ### Pose, synthetic, 640x960
 
@@ -656,6 +665,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`siglip2-so400m16-512`](../models/features.md#siglip2) | 76.0 | 64.5 | unsupported | – | – | 1102 | – |
 | [`tipsv2-b14`](../models/features.md#tipsv2) | 20.6 | 18.0 | unsupported | – | – | 433 | – |
 | [`tipsv2-l14`](../models/features.md#tipsv2) | 64.5 | 55.4 | unsupported | – | – | 877 | – |
+| [`vjepa2-vitg-fpc64-256`](../models/features.md#vjepa2) | 171 | 149 | unsupported | – | – | 6805 | – |
 | [`vjepa2-vitl-fpc64-256`](../models/features.md#vjepa2) | 53.6 | 57.4 | unsupported | – | – | 1424 | – |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).

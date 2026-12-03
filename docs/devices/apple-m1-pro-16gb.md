@@ -40,7 +40,7 @@ there on MPS). The spring variants are faster by design: they halve the input fi
 | software | macOS 27, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-06 to 2026-12-03 |
-| rows | 2397 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
+| rows | 2409 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -139,9 +139,12 @@ Note: no Metal kernels for this family (card mps_kernels).
 
 ### Depth, synthetic, 1024x768
 
-| model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
-|---|---|---|---|
-| [`sapiens2-normal-0.4b`](../models/depth.md#sapiens2_normal) | 1785 | 1579 | 2815 |
+| model | time (ms): portable fp32 | portable fp16 | kernels fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|---|
+| [`sapiens2-normal-0.4b`](../models/depth.md#sapiens2_normal) | 1785 | 1579 | – | 2815 |
+| [`sapiens2-normal-1b`](../models/depth.md#sapiens2_normal) | OOM | 3875 | unsupported | 4677 |
+
+Note: no Metal kernels for this family (card mps_kernels).
 
 ### Depth, synthetic, 994x1482
 
@@ -358,9 +361,12 @@ Note: no Metal kernels for this family (card mps_kernels).
 
 ### Segmentation, synthetic, 1024x768
 
-| model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
-|---|---|---|---|
-| [`sapiens2-seg-0.4b`](../models/segmentation.md#sapiens2) | 1654 | 1460 | 2802 |
+| model | time (ms): portable fp32 | portable fp16 | kernels fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|---|
+| [`sapiens2-seg-0.4b`](../models/segmentation.md#sapiens2) | 1654 | 1460 | – | 2802 |
+| [`sapiens2-seg-1b`](../models/segmentation.md#sapiens2) | OOM | 3693 | unsupported | 4610 |
+
+Note: no Metal kernels for this family (card mps_kernels).
 
 ### Segmentation, synthetic, 1024x2048
 
@@ -581,9 +587,12 @@ Note: no Metal kernels for this family (card mps_kernels).
 
 ### Pose, synthetic, 335x500
 
-| model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
-|---|---|---|---|
-| [`sapiens2-pose-0.4b`](../models/pose.md#sapiens2_pose) | 5755 | 4716 | 3871 |
+| model | time (ms): portable fp32 | portable fp16 | kernels fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|---|
+| [`sapiens2-pose-0.4b`](../models/pose.md#sapiens2_pose) | 5755 | 4716 | – | 3871 |
+| [`sapiens2-pose-1b`](../models/pose.md#sapiens2_pose) | OOM | 13761 | unsupported | 5820 |
+
+Note: no Metal kernels for this family (card mps_kernels).
 
 ### Pose, synthetic, 640x960
 
@@ -713,6 +722,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`siglip2-so400m16-512`](../models/features.md#siglip2) | 118 | 65.5 | 57.2 | unsupported | – | – | 5580 | 3917 | – |
 | [`tipsv2-b14`](../models/features.md#tipsv2) | 31.7 | 25.9 | 24.0 | unsupported | – | – | 930 | 777 | – |
 | [`tipsv2-l14`](../models/features.md#tipsv2) | 78.5 | 72.3 | 61.7 | unsupported | – | – | 3149 | 1574 | – |
+| [`vjepa2-vitg-fpc64-256`](../models/features.md#vjepa2) | – | 175 | 148 | unsupported | – | – | – | 5127 | – |
 | [`vjepa2-vitl-fpc64-256`](../models/features.md#vjepa2) | – | 56.3 | 48.8 | – | – | – | – | 1778 | – |
 
 Note: no Metal kernels for this family (card mps_kernels).
