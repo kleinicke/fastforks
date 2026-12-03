@@ -1377,6 +1377,20 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ("zipdepth-base@1", "kernels", "float16", "f32-bchw-contiguous", (994, 1482)): _profiles(
         _ZIPDEPTH_BASE, _TORCH_214_NATIVE
     ),
+    # 1080x1920 (2 MP). Deltas: zipdepth-base -0.938 ms (2.376 -> 1.438), zipdepth-base-npu -0.973 ms
+    # (2.348 -> 1.375); bit-identical. Rows in the maintainers' log: kgap/ga_batch5.jsonl
+    ("zipdepth-base@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
+        _ZIPDEPTH_BASE, _TORCH_214_NATIVE
+    ),
+    ("zipdepth-base-npu@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
+        (("fvm_conv@f1d064e539e1:sm_120",), ("627c04fda584133ead4310074884a4a037061b4c01ba86e73e492ea30fab570d",)),
+        _TORCH_214_NATIVE,
+    ),
+    # shvit_s4.in1k@1 1080x1920. Delta: -6.857 ms (8.879 -> 2.020; res 162 -> 150 MB); bit-identical.
+    # Rows in the maintainers' log: kgap/ga_batch5.jsonl
+    ("shvit_s4.in1k@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
+        (_FVM_KERNELS, ("5be4002f0bb6bde3bd57774b91357d5687f43b4dd780c71fd59c1523938f1b47",)), _TORCH_214_NATIVE
+    ),
     # mobilenet_v2.tv2_in1k@1 224x224. Deltas: -0.892 ms (1.462 -> 0.570; res 62 -> 70 MB).
     # Rows in the maintainers' log: kgap/ga_batch2.jsonl
     ("mobilenet_v2.tv2_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
