@@ -1217,14 +1217,14 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | model | time (ms): original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|
 | ben2 | 201 | 115 | 70.5 | 2.8x | 1.6x | 2466 / 2772 | 1296 / 1376 | 949 / 1050 |
-| birefnet | 234 | 133 | 103 | 2.3x | 1.3x | 1666 / 1930 | 1165 / 1288 | 1062 / 1116 |
-| birefnet-lite | 75.1 | 58.1 | 47.6 | 1.6x | 1.2x | 913 / 974 | 748 / 792 | 594 / 660 |
+| birefnet | 234 | 133 | 83.5 | 2.8x | 1.6x | 1666 / 1930 | 1165 / 1288 | 1062 / 1116 |
+| birefnet-lite | 75.1 | 58.1 | 36.9 | 2.0x | 1.6x | 913 / 974 | 748 / 792 | 606 / 658 |
 | inspyrenet | 241 | 107 | 53.7 | 4.5x | 2.0x | 3240 / 3262 | 1153 / 1468 | 1068 / 1192 |
 | inspyrenet-fast | 71.1 | 45.4 | 15.8 | 4.5x | 2.9x | 810 / 836 | 363 / 448 | 363 / 454 |
 | isnet | 38.5 | 21.0 | 12.1 | 3.2x | 1.7x | 993 / 1042 | 512 / 562 | 487 / 522 |
 | isnet-general-use | 38.5 | 21.0 | 12.1 | 3.2x | 1.7x | 993 / 1042 | 512 / 562 | 487 / 522 |
 | matanyone | 1220 | 966 | 911 | 1.3x | 1.1x | 2978 / 3208 | 2268 / 2726 | 2268 / 2706 |
-| rmbg-2.0 | 149 | 133 | 103 | 1.4x | 1.3x | 1672 / 1990 | 1165 / 1288 | 1062 / 1116 |
+| rmbg-2.0 | 149 | 133 | 83.5 | 1.8x | 1.6x | 1672 / 1990 | 1165 / 1288 | 1062 / 1116 |
 | u2net | 15.9 | 9.77 | 5.18 | 3.1x | 1.9x | 476 / 502 | 240 / 278 | 161 / 236 |
 | u2net-human-seg | 16.0 | 10.0 | 5.14 | 3.1x | 2.0x | 476 / 502 | 240 / 278 | 161 / 236 |
 | u2netp | 14.8 | 15.1 | 2.92 | 5.1x | 5.2x | 280 / 314 | 139 / 180 | 72 / 124 |
@@ -1543,19 +1543,19 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | input | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|---|
-| anysplat | 336x518 | – | 741 | 505 | 337 | 2.2x | 1.5x | 8931 / 9394 | 4032 / 4452 | 4039 / 4214 |
+| anysplat | 336x518 | – | 741 | 505 | 320 | 2.3x | 1.6x | 8931 / 9394 | 4032 / 4452 | 4039 / 4214 |
 | depthsplat-small-re10k | 336x518 | – | 126 | 122 | 91.4 | 1.4x | 1.3x | 5694 / 5892 | 764 / 854 | 766 / 844 |
-| lingbot-map | 480x640 | – | 993 | 733 | 520 | 1.9x | 1.4x | 7141 / 7672 | 3910 / 5734 | 3919 / 5932 |
+| lingbot-map | 480x640 | – | 993 | 733 | 456 | 2.2x | 1.6x | 7141 / 7672 | 3910 / 5734 | 3868 / 4050 |
 | mapanything-apache | 336x518 | 2875 | 1967 | 637 | 387 | 5.1x | 1.6x | 10227 / 10952 | 3252 / 3652 | 3152 / 3512 |
 | mvsanywhere | 448x672 | 273 | 219 | 93.8 | 35.2 | 6.2x | 2.7x | 1504 / 1576 | 712 / 868 | 702 / 760 |
 | mvsplat-re10k | 336x518 | – | 279 | 182 | 124 | 2.3x | 1.5x | 2889 / 4160 | 1134 / 1212 | 925 / 1056 |
 | patchmatchnet | 1536x1024 | 248 | 220 | 201 | 29.5 | 7.4x | 6.8x | 1228 / 1272 | 1039 / 1212 | 648 / 772 |
-| pi3 | 336x518 | – | 1057 | 822 | 560 | 1.9x | 1.5x | 5926 / 6016 | 2209 / 2254 | 2217 / 2296 |
+| pi3 | 336x518 | – | 1057 | 822 | 511 | 2.1x | 1.6x | 5926 / 6016 | 2209 / 2254 | 2217 / 2294 |
 | resplat-base-re10k | 480x640 | – | 2521 | 6868 | 1169 | 2.2x | 5.9x | 10139 / 12684 | 4336 / 5596 | 4348 / 5546 |
 | resplat-small-dl3dv | 480x640 | – | 493 | 1680 | 313 | 1.6x | 5.4x | 5148 / 5376 | 1103 / 1240 | 1089 / 1208 |
 | triposr | 512x512 | – | – | – | 112 | – | – | – | – | 1025 / 1046 |
-| vggt-1b | 336x518 | 2502 | 965 | 655 | 446 | 2.2x | 1.5x | 8688 / 9158 | 3500 / 3694 | 3507 / 3734 |
-| vggt-omega-1b-512 | 336x518 | 2650 | 906 | 725 | 387 | 2.3x | 1.9x | 7495 / 7654 | 3130 / 3252 | 2996 / 3090 |
+| vggt-1b | 336x518 | 2502 | 965 | 655 | 413 | 2.3x | 1.6x | 8688 / 9158 | 3500 / 3694 | 3507 / 3694 |
+| vggt-omega-1b-512 | 336x518 | 2650 | 906 | 725 | 388 | 2.3x | 1.9x | 7495 / 7654 | 3130 / 3252 | 2996 / 3090 |
 
 ### Multiview, TripoSR example chair, 512x512
 
@@ -1582,7 +1582,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | gmflow-scale2-regrefine6-things | 3230 | 2175 | 1382 | 1384 | 1.6x | 1.0x | 8537 / 8822 | 3005 / 3192 | 3005 / 3212 |
 | gmflow-scale2-sintel | 2541 | 1607 | 915 | 916 | 1.8x | 1.0x | 8425 / 8552 | 2995 / 3184 | 2995 / 3204 |
 | gmflow-scale2-things | 2537 | 1599 | 914 | 916 | 1.7x | 1.0x | 8425 / 8552 | 2995 / 3184 | 2995 / 3204 |
-| megaflow | – | 1588 | 1116 | 735 | 2.2x | 1.5x | 8230 / 8786 | 2629 / 2766 | 2639 / 2866 |
+| megaflow | – | 1588 | 1116 | 699 | 2.3x | 1.6x | 8230 / 8786 | 2629 / 2766 | 2642 / 2766 |
 | memflow | – | 3116 | 965 | 865 | 3.6x | 1.1x | 15061 / 15594 | 6001 / 6294 | 968 / 1022 |
 | memflow-kitti | – | 3247 | 964 | 865 | 3.8x | 1.1x | 15061 / 15594 | 5985 / 6102 | 968 / 1022 |
 | memflow-sintel | – | 3214 | 964 | 865 | 3.7x | 1.1x | 15061 / 15634 | 5985 / 6102 | 968 / 1022 |
@@ -2658,15 +2658,15 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | segnext-mscan-s-ade20k | 1024x2048 | 18.5 ms | 24.9 ms | 18.0 ms | 8.04 ms | 17.2 s | 56.6 s | 350 / 402 | 465 / 482 | 164 / 202 | 1493 / 1544 |
 | segnext-mscan-t-ade20k | 1024x2048 | 15.9 ms | 16.6 ms | 16.0 ms | 9.02 ms | 19.1 s | 59.6 s | 332 / 378 | 446 / 480 | 110 / 158 | 1476 / 1498 |
 | ben2 | 1080x1920 | 115 ms | 103 ms | 58.2 ms | 70.5 ms | 70.8 s | 140 s | 1296 / 1376 | 813 / 916 | 949 / 1050 | 1280 / 1326 |
-| birefnet | 1080x1920 | 133 ms | 138 ms | 87.8 ms | 103 ms | 93.8 s | 201 s | 1165 / 1288 | 1874 / 1932 | 1062 / 1116 | 1753 / 1814 |
-| birefnet-lite | 1080x1920 | 58.1 ms | 50.2 ms | 49.0 ms | 47.6 ms | 75.1 s | 156 s | 748 / 792 | 1469 / 1552 | 594 / 660 | 874 / 934 |
+| birefnet | 1080x1920 | 133 ms | 138 ms | 87.8 ms | 83.5 ms | 93.8 s | 201 s | 1165 / 1288 | 1874 / 1932 | 1062 / 1116 | 1753 / 1814 |
+| birefnet-lite | 1080x1920 | 58.1 ms | 50.2 ms | 49.0 ms | 36.9 ms | 75.1 s | 156 s | 748 / 792 | 1469 / 1552 | 606 / 658 | 874 / 934 |
 | inspyrenet | 1080x1920 | 107 ms | 85.8 ms | 51.1 ms | 53.7 ms | 70.8 s | 133 s | 1153 / 1468 | 913 / 1018 | 1068 / 1192 | 1181 / 1252 |
 | inspyrenet-fast | 1080x1920 | 45.4 ms | 17.7 ms | 6.99 ms | 15.8 ms | 76.6 s | 138 s | 363 / 448 | 345 / 376 | 363 / 454 | 561 / 600 |
 | isnet | 1080x1920 | 21.0 ms | 13.1 ms | 6.70 ms | 12.1 ms | 33.8 s | 34.4 s | 512 / 562 | 350 / 400 | 487 / 522 | 404 / 436 |
 | isnet-general-use | 1080x1920 | 21.0 ms | 13.1 ms | 6.66 ms | 12.1 ms | 33.9 s | 32.3 s | 512 / 562 | 350 / 400 | 487 / 522 | 404 / 436 |
 | matanyone | 1080x1920 | 966 ms | 635 ms | fails: unsupported: the portable matanyone path is a stateful video | 911 ms | 35.9 s | – | 2268 / 2726 | 1363 / 3452 | 2268 / 2706 | – |
 | matanyone | 100x288x512 | 1721 ms | – | 1476 ms, fp32 engine (frame and key encoder with eager video memory and alpha decoder, 100 frames) | – | – | 15.8 s | 414 / 496 | – | – | 474 / 542 |
-| rmbg-2.0 | 1080x1920 | 133 ms | 110 ms | 88.1 ms | 103 ms | 82.9 s | 219 s | 1165 / 1288 | 1874 / 1932 | 1062 / 1116 | 1723 / 1784 |
+| rmbg-2.0 | 1080x1920 | 133 ms | 110 ms | 88.1 ms | 83.5 ms | 82.9 s | 219 s | 1165 / 1288 | 1874 / 1932 | 1062 / 1116 | 1723 / 1784 |
 | u2net | 1080x1920 | 9.77 ms | 9.09 ms | 3.07 ms | 5.18 ms | – | 36.0 s | 240 / 278 | 221 / 258 | 161 / 236 | 335 / 390 |
 | u2net-human-seg | 1080x1920 | 10.0 ms | 6.18 ms | 3.08 ms | 5.14 ms | – | 34.7 s | 240 / 278 | 193 / 234 | 161 / 236 | 335 / 390 |
 | u2netp | 1080x1920 | 15.1 ms | 5.73 ms | 1.87 ms | 2.92 ms | – | 26.1 s | 139 / 180 | 129 / 144 | 72 / 124 | 206 / 236 |
@@ -2914,14 +2914,14 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | anycalib-pinhole | 480x640 | 29.9 ms | – | 12.4 ms | – | – | 118 s | 693 / 704 | – | – | 750 / 768 |
 | geocalib-pinhole | 1080x1920 | 68.0 ms | 73.1 ms | public API unavailable | 68.4 ms | 28.4 s | – | 320 / 376 | 246 / 300 | 277 / 336 | – |
 | geocalib-pinhole | 1920x1440 | 123 ms | – | 109 ms, fp32 engine (field predictor only, standalone build) | – | – | 42.9 s | 433 / 560 | – | – | 540 / 558 |
-| anysplat | 336x518 | 505 ms | 427 ms | 314 ms | 337 ms | 80.3 s | 215 s | 4032 / 4452 | 4137 / 4694 | 4039 / 4214 | 7629 / 7674 |
+| anysplat | 336x518 | 505 ms | 427 ms | 314 ms | 320 ms | 80.3 s | 215 s | 4032 / 4452 | 4137 / 4694 | 4039 / 4214 | 7629 / 7674 |
 | depthsplat-small-re10k | 336x518 | 122 ms | 82.2 ms | 86.4 ms | 91.4 ms | 80.0 s | 224 s | 764 / 854 | 5432 / 5526 | 766 / 844 | 3148 / 3194 |
-| lingbot-map | 480x640 | 733 ms | 657 ms | 489 ms | 520 ms | 71.0 s | 181 s | 3910 / 5734 | 3339 / 3468 | 3919 / 5932 | 6280 / 6338 |
+| lingbot-map | 480x640 | 733 ms | 657 ms | 489 ms | 456 ms | 71.0 s | 181 s | 3910 / 5734 | 3339 / 3468 | 3868 / 4050 | 6280 / 6338 |
 | mapanything-apache | 336x518 | 637 ms | 596 ms | 367 ms | 387 ms | 46.2 s | 137 s | 3252 / 3652 | 3347 / 3792 | 3152 / 3512 | 6220 / 6248 |
 | mvsanywhere | 448x672 | 93.8 ms | 70.8 ms | 75.4 ms (standalone build) | 35.2 ms | 153 s | 217 s | 712 / 868 | 818 / 860 | 702 / 760 | 1581 / 1658 |
 | mvsplat-re10k | 336x518 | 182 ms | 115 ms | 106 ms | 124 ms | 102 s | 241 s | 1134 / 1212 | 2762 / 2810 | 925 / 1056 | 4953 / 4972 |
 | patchmatchnet | 1536x1024 | 201 ms | 175 ms | 51.0 ms | 29.5 ms | 29.4 s | 82.1 s | 1039 / 1212 | 1798 / 1888 | 648 / 772 | 1073 / 1106 |
-| pi3 | 336x518 | 822 ms | 752 ms | public API unavailable | 560 ms | 55.6 s | – | 2209 / 2254 | 2205 / 2334 | 2217 / 2296 | – |
+| pi3 | 336x518 | 822 ms | 752 ms | public API unavailable | 511 ms | 55.6 s | – | 2209 / 2254 | 2205 / 2334 | 2217 / 2294 | – |
 | pi3 | 8x512x640 | – | – | 735 ms (DINOv2 encoder with eager scene decoding, 8 views) | – | – | 53.8 s | – | – | – | 2586 / 2976 |
 | pi3 | 8x336x518 | 826 ms | – | 691 ms (34 decoder blocks with eager encoder and output heads, 8 views) | – | – | 58.0 s | 2213 / 2328 | – | – | 2600 / 2952 |
 | resplat-base-re10k | 480x640 | 6868 ms | 7098 ms (standalone Gaussian initialization and recurrent refinement heads, eager rendering and geometry) | fails: unsupported: the full model cannot be exported (the Gaussian | 1169 ms | 12.6 s | – | 4336 / 5596 | 4656 / 7630 | 4348 / 5546 | – |
@@ -2929,8 +2929,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | resplat-small-dl3dv | 480x640 | 1680 ms | 1538 ms | public API unavailable | 313 ms | 243 s | – | 1103 / 1240 | 4995 / 5138 | 1089 / 1208 | – |
 | resplat-small-dl3dv | 256x448 | 1361 ms | – | 1362 ms (Gaussian initialization and refinement heads with eager depth and rendering) | – | – | – | 1204 / 1658 | – | – | 1367 / 1800 |
 | triposr | 512x512 | 358 ms | 279 ms | 43.1 ms | 112 ms | 46.9 s | 74.5 s | 1656 / 1906 | 1768 / 1844 | 1025 / 1046 | 1810 / 1834 |
-| vggt-1b | 336x518 | 655 ms | 557 ms | 424 ms | 446 ms | 74.3 s | 199 s | 3500 / 3694 | 3611 / 3856 | 3507 / 3734 | 6421 / 6472 |
-| vggt-omega-1b-512 | 336x518 | 725 ms | 589 ms | 377 ms | 387 ms | 65.7 s | 187 s | 3130 / 3252 | 3082 / 3154 | 2996 / 3090 | 5657 / 5766 |
+| vggt-1b | 336x518 | 655 ms | 557 ms | 424 ms | 413 ms | 74.3 s | 199 s | 3500 / 3694 | 3611 / 3856 | 3507 / 3694 | 6421 / 6472 |
+| vggt-omega-1b-512 | 336x518 | 725 ms | 589 ms | 377 ms | 388 ms | 65.7 s | 187 s | 3130 / 3252 | 3082 / 3154 | 2996 / 3090 | 5657 / 5766 |
 | flowformer-small-chairs | 1080x1920 | 4006 ms | 3498 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 3951 ms | 104 s | – | 8780 / 8960 | 10137 / 10216 | 8696 / 8822 | – |
 | flowformer-small-chairs | 375x1242 | 338 ms | 250 ms | 202 ms | 326 ms | 98.7 s | 118 s | 744 / 838 | 2438 / 3196 | 740 / 838 | 2087 / 2138 |
 | flowformer-small-sintel | 1080x1920 | 4003 ms | 3500 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 3958 ms | 103 s | – | 8780 / 8960 | 10137 / 10216 | 8696 / 8822 | – |
@@ -2958,7 +2958,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | gmflow-scale2-sintel | 384x1248 | 210 ms | – | 212 ms, fp32 engine (standalone feature CNN, eager transformer and flow update) | – | – | 12.7 s | 1410 / 2272 | – | – | 1616 / 2560 |
 | gmflow-scale2-things | 1080x1920 | 914 ms | 765 ms | public API unavailable | 916 ms | 46.7 s | – | 2995 / 3184 | 10865 / 10904 | 2995 / 3204 | – |
 | gmflow-scale2-things | 384x1248 | 210 ms | – | 212 ms, fp32 engine (standalone feature CNN, eager transformer and flow update) | – | – | 13.6 s | 1410 / 2272 | – | – | 1616 / 2560 |
-| megaflow | 1080x1920 | 1116 ms | 917 ms | 677 ms | 735 ms | 102 s | 214 s | 2629 / 2766 | 2611 / 2886 | 2639 / 2866 | 9265 / 9300 |
+| megaflow | 1080x1920 | 1116 ms | 917 ms | 677 ms | 699 ms | 102 s | 214 s | 2629 / 2766 | 2611 / 2886 | 2642 / 2766 | 9265 / 9300 |
 | memflow | 1080x1920 | 965 ms | 1642 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 865 ms | 78.9 s | – | 6001 / 6294 | 6813 / 6946 | 968 / 1022 | – |
 | memflow | 384x1248 | 279 ms | – | 178 ms, fp32 engine (full fixed-shape flow network, standalone trace export and build) | – | – | 99.3 s | 535 / 848 | – | – | 1171 / 1176 |
 | memflow-kitti | 1080x1920 | 964 ms | 1644 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 865 ms | 72.6 s | – | 5985 / 6102 | 6813 / 6946 | 968 / 1022 | – |

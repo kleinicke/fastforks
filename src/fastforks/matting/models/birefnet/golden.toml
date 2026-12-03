@@ -27,13 +27,13 @@ gpu_mean = 0.00013  # RMBG-2.0 in fp16 is further from fp32 than BiRefNet (9e-05
 gpu_p99 = 0.00055
 
 [validated."birefnet-lite@1"]
-kernels = ["deform_conv@a38662ea1bfc:sm_120"]
-symbols = {"deform_conv" = {"deform_conv_fwd" = "3d728397880ef467"}}
+kernels = ["deform_conv@a38662ea1bfc:sm_120", "vit_gemm@e24d9aff88e4:sm_120"]
+symbols = {"deform_conv" = {"deform_conv_fwd" = "3d728397880ef467"}, "vit_gemm" = {"vit_gemm" = "2c99d9a5764f5ee1"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-12"
+date = "2026-12-03"
 mean_px = 0.0
-p99_px = 1e-05
+p99_px = 2e-05
 
 [validated."birefnet-lite@1".windows]
 kernels = ["deform_conv@a38662ea1bfc:sm_120"]
@@ -45,11 +45,11 @@ mean_px = 0.0
 p99_px = 1e-05
 
 [validated."birefnet@1"]
-kernels = ["deform_conv@a38662ea1bfc:sm_120"]
-symbols = {"deform_conv" = {"deform_conv_fwd" = "3d728397880ef467"}}
+kernels = ["deform_conv@a38662ea1bfc:sm_120", "vit_gemm@e24d9aff88e4:sm_120"]
+symbols = {"deform_conv" = {"deform_conv_fwd" = "3d728397880ef467"}, "vit_gemm" = {"vit_gemm" = "2c99d9a5764f5ee1"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-12"
+date = "2026-12-03"
 mean_px = 0.0
 p99_px = 0.0
 
@@ -63,13 +63,13 @@ mean_px = 0.0
 p99_px = 0.0
 
 [validated."rmbg-2.0@1"]
-kernels = ["deform_conv@a38662ea1bfc:sm_120"]
-symbols = {"deform_conv" = {"deform_conv_fwd" = "3d728397880ef467"}}
+kernels = ["deform_conv@a38662ea1bfc:sm_120", "vit_gemm@e24d9aff88e4:sm_120"]
+symbols = {"deform_conv" = {"deform_conv_fwd" = "3d728397880ef467"}, "vit_gemm" = {"vit_gemm" = "2c99d9a5764f5ee1"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-14"
-mean_px = 9e-05
-p99_px = 0.00038
+date = "2026-12-03"
+mean_px = 8e-05
+p99_px = 0.00036
 
 [validated."rmbg-2.0@1".windows]
 kernels = ["deform_conv@a38662ea1bfc:sm_120"]

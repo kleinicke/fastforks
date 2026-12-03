@@ -29,7 +29,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["deform_conv"]
+kernels = ["deform_conv", "vit_gemm"]
 
 [[papers]]
 title = "Bilateral Reference for High-Resolution Dichotomous Image Segmentation"

@@ -12,19 +12,19 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`anysplat`](#anysplat) | no | 337, 2.2x | 4214, 0.45x |
+| [`anysplat`](#anysplat) | no | 320, 2.3x | 4214, 0.45x |
 | [`depthsplat-small-re10k`](#depthsplat) | yes | 91.4, 1.4x | 844, 0.14x |
-| [`lingbot-map`](#lingbot_map) | yes | 520, 1.9x | 5932, 0.77x |
+| [`lingbot-map`](#lingbot_map) | yes | 456, 2.2x | 4050, 0.53x |
 | [`mapanything-apache`](#mapanything) | yes | 387, 5.1x | 3512, 0.4x |
 | [`mvsanywhere`](#mvsanywhere) | no | 35.2, 6.2x | 760, 0.51x |
 | [`mvsplat-re10k`](#mvsplat) | yes | 124, 2.3x | 1056, 0.25x |
 | [`patchmatchnet`](#patchmatchnet) | yes | 29.5, 7.4x | 772, 0.61x |
-| [`pi3`](#pi3) | no | 560, 1.9x | 2296, 0.38x |
+| [`pi3`](#pi3) | no | 511, 2.1x | 2294, 0.38x |
 | [`resplat-base-re10k`](#resplat) | no | 1169, 2.2x | 5546, 0.44x |
 | [`resplat-small-dl3dv`](#resplat) | yes | 313, 1.6x | 1208, 0.22x |
 | [`triposr`](#triposr) | yes | 112 | 1046 |
-| [`vggt-1b`](#vggt) | no | 446, 2.2x | 3734, 0.51x |
-| [`vggt-omega-1b-512`](#vggt_omega) | no | 387, 2.3x | 3090, 0.52x |
+| [`vggt-1b`](#vggt) | no | 413, 2.3x | 3694, 0.5x |
+| [`vggt-omega-1b-512`](#vggt_omega) | no | 388, 2.3x | 3090, 0.52x |
 
 <a id="anysplat"></a>
 
@@ -36,7 +36,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `anysplat` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741<br>505<br>337<br>427<br>314 | 8931 / 9394<br>4032 / 4452<br>4039 / 4214<br>4137 / 4694<br>7629 / 7674 |
+| `anysplat` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741<br>505<br>320<br>427<br>314 | 8931 / 9394<br>4032 / 4452<br>4039 / 4214<br>4137 / 4694<br>7629 / 7674 |
 
 <details><summary>Details</summary>
 
@@ -150,7 +150,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `lingbot-map` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 993<br>733<br>520<br>657<br>489 | 7141 / 7672<br>3910 / 5734<br>3919 / 5932<br>3339 / 3468<br>6280 / 6338 |
+| `lingbot-map` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 993<br>733<br>456<br>657<br>489 | 7141 / 7672<br>3910 / 5734<br>3868 / 4050<br>3339 / 3468<br>6280 / 6338 |
 
 <details><summary>Details</summary>
 
@@ -167,7 +167,7 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `lingbot-map` 3000x4000 (5.5 GiB peak allocated, 6.8 reserved)
 - `lingbot-map` 480x640, first call: portable + torch.compile 71 s (cold Inductor cache), TensorRT fp16 181 s (ONNX + engine).
 - `lingbot-map` original 480x640: the authors' mixed-precision option (bfloat16); upstream GCTStream.inference_streaming (demo defaults, SDPA), bfloat16 aggregator
-- `lingbot-map` portable 480x640, kernels 480x640: Released the causal cache before the final depth head. Both synthetic sequences and five labeled scenes were bitwise identical.
+- `lingbot-map` portable 480x640: Released the causal cache before the final depth head. Both synthetic sequences and five labeled scenes were bitwise identical.
 - `lingbot-map` load / first call: original 131.28 s / 4.645 s (480x640), portable 6.58 s / 1.077 s (480x640), kernels 5.69 s / 0.843 s (480x640)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -436,7 +436,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `pi3` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1057<br>822<br>560<br>752<br>public API unavailable | 5926 / 6016<br>2209 / 2254<br>2217 / 2296<br>2205 / 2334<br>– |
+| `pi3` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1057<br>822<br>511<br>752<br>public API unavailable | 5926 / 6016<br>2209 / 2254<br>2217 / 2294<br>2205 / 2334<br>– |
 | `pi3` | synthetic (8x336x518) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>826<br>–<br>691 (34 decoder blocks with eager encoder and output heads, 8 views) | –<br>2213 / 2328<br>–<br>2600 / 2952 |
 | `pi3` | 8x512x640 | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>735 (DINOv2 encoder with eager scene decoding, 8 views) | –<br>–<br>–<br>2586 / 2976 |
 
@@ -468,7 +468,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - `pi3` 8x336x518, first call: TensorRT fp16 58 s (ONNX + engine).
 - `pi3` 8x512x640, first call: TensorRT fp16 54 s (ONNX + engine).
 - `pi3` original 336x518: the authors' mixed-precision option (bfloat16); yyfz/Pi3@9fa3ddb3f8d5 Pi3.forward, PIXEL_LIMIT 255000
-- `pi3` portable 336x518, kernels 336x518: Eight-view FP16 profile. The paired decoder lifetime change saves 150 MiB peak allocation and reproduces the synthetic outputs and the matching depth and camera tensors on three DTU scenes.
+- `pi3` portable 336x518: Eight-view FP16 profile. The paired decoder lifetime change saves 150 MiB peak allocation and reproduces the synthetic outputs and the matching depth and camera tensors on three DTU scenes.
 - `pi3` portable 8x336x518: Portable baseline recorded in the same archived timing run as the TensorRT profile at this input size.
 - `pi3` load / first call: original 10.64 s / 4.059 s (336x518), portable 3.46 s / 1.284 s (336x518), kernels 3.78 s / 0.7 s (336x518)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
@@ -636,7 +636,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `vggt-1b` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2502<br>965<br>655<br>446<br>557<br>424 | 6958 / 7358<br>8688 / 9158<br>3500 / 3694<br>3507 / 3734<br>3611 / 3856<br>6421 / 6472 |
+| `vggt-1b` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2502<br>965<br>655<br>413<br>557<br>424 | 6958 / 7358<br>8688 / 9158<br>3500 / 3694<br>3507 / 3694<br>3611 / 3856<br>6421 / 6472 |
 
 <details><summary>Details</summary>
 
@@ -655,7 +655,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - `vggt-1b` 336x518, first call: portable + torch.compile 74 s (cold Inductor cache), TensorRT fp16 199 s (ONNX + engine).
 - `vggt-1b` original (fp32) 336x518: float32 (the authors' autocast off)
 - `vggt-1b` original 336x518: original default (README / demo): torch.autocast(bfloat16)
-- `vggt-1b` portable 336x518, kernels 336x518: Eight views at 336 x 518. Coarse-to-fine DPT fusion releases each projected scale after use. All maps matched bitwise on the paired synthetic input and three DTU scans.
+- `vggt-1b` portable 336x518: Eight views at 336 x 518. Coarse-to-fine DPT fusion releases each projected scale after use. All maps matched bitwise on the paired synthetic input and three DTU scans.
 - `vggt-1b` load / first call: original 19.37 s / 1.289 s (336x518), portable 6.78 s / 1.025 s (336x518), kernels 7.03 s / 0.751 s (336x518)
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
@@ -693,7 +693,7 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `vggt-omega-1b-512` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2650<br>906<br>725<br>387<br>589<br>377 | 5765 / 5912<br>7495 / 7654<br>3130 / 3252<br>2996 / 3090<br>3082 / 3154<br>5657 / 5766 |
+| `vggt-omega-1b-512` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2650<br>906<br>725<br>388<br>589<br>377 | 5765 / 5912<br>7495 / 7654<br>3130 / 3252<br>2996 / 3090<br>3082 / 3154<br>5657 / 5766 |
 
 <details><summary>Details</summary>
 

@@ -13,14 +13,14 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | model | commercial | DIS-VD MAE ↓ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
 | [`ben2`](#ben2) | yes | 0.0403 | 70.5, 2.8x | 1050, 0.38x |
-| [`birefnet`](#birefnet) | yes | 0.0325 | 103, 2.3x | 1116, 0.58x |
-| [`birefnet-lite`](#birefnet) | yes | – | 47.6, 1.6x | 660, 0.68x |
+| [`birefnet`](#birefnet) | yes | 0.0325 | 83.5, 2.8x | 1116, 0.58x |
+| [`birefnet-lite`](#birefnet) | yes | – | 36.9, 2.0x | 658, 0.68x |
 | [`inspyrenet`](#inspyrenet) | yes | – | 53.7, 4.5x | 1192, 0.37x |
 | [`inspyrenet-fast`](#inspyrenet) | yes | – | 15.8, 4.5x | 454, 0.54x |
 | [`isnet`](#isnet) | yes | – | 12.1, 3.2x | 522, 0.5x |
 | [`isnet-general-use`](#isnet) | yes | – | 12.1, 3.2x | 522, 0.5x |
 | [`matanyone`](#matanyone) | no | – | 911, 1.3x | 2706, 0.84x |
-| [`rmbg-2.0`](#birefnet) | no | – | 103, 1.4x | 1116, 0.56x |
+| [`rmbg-2.0`](#birefnet) | no | – | 83.5, 1.8x | 1116, 0.56x |
 | [`u2net`](#u2net) | yes | – | 5.18, 3.1x | 236, 0.47x |
 | [`u2net-human-seg`](#u2net) | yes | – | 5.14, 3.1x | 236, 0.47x |
 | [`u2netp`](#u2net) | yes | – | 2.92, 5.1x | 124, 0.39x |
@@ -89,9 +89,9 @@ Commercial use: `birefnet`, `birefnet-lite`: yes; `rmbg-2.0`: **no** (weights: C
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `birefnet` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 234<br>133<br>103<br>138<br>87.8 | 1666 / 1930<br>1165 / 1288<br>1062 / 1116<br>1874 / 1932<br>1753 / 1814 |
-| `birefnet-lite` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 75.1<br>58.1<br>47.6<br>50.2<br>49.0 | 913 / 974<br>748 / 792<br>594 / 660<br>1469 / 1552<br>874 / 934 |
-| `rmbg-2.0` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 149<br>133<br>103<br>110<br>88.1 | 1672 / 1990<br>1165 / 1288<br>1062 / 1116<br>1874 / 1932<br>1723 / 1784 |
+| `birefnet` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 234<br>133<br>83.5<br>138<br>87.8 | 1666 / 1930<br>1165 / 1288<br>1062 / 1116<br>1874 / 1932<br>1753 / 1814 |
+| `birefnet-lite` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 75.1<br>58.1<br>36.9<br>50.2<br>49.0 | 913 / 974<br>748 / 792<br>606 / 658<br>1469 / 1552<br>874 / 934 |
+| `rmbg-2.0` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 149<br>133<br>83.5<br>110<br>88.1 | 1672 / 1990<br>1165 / 1288<br>1062 / 1116<br>1874 / 1932<br>1723 / 1784 |
 
 <details><summary>Details</summary>
 
@@ -102,7 +102,7 @@ Commercial use: `birefnet`, `birefnet-lite`: yes; `rmbg-2.0`: **no** (weights: C
 - Licence evidence: https://huggingface.co/ZhengPeng7/BiRefNet/blob/e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4/README.md ; https://huggingface.co/ZhengPeng7/BiRefNet_lite/blob/aa62cd87eafb9cc43056d08ef3615a14628b831d/README.md ; https://github.com/ZhengPeng7/BiRefNet/blob/f7079632d681ecf12161fcea8905682934e59e51/LICENSE
 - Training data: DIS5K (dichotomous image segmentation), DUTS (salient object detection), HRSOD (high-resolution salient object detection), UHRSD (ultra-high-resolution salient object detection), HRS10K (high-resolution salient object detection), P3M-10k (privacy-preserving portrait matting) (General-use checkpoints: DIS5K-TR, DIS-TEs, DUTS-TR/TE, HRSOD-TR/TE, UHRSD-TR/TE, HRS10K-TR/TE, TR-P3M-10k, TE-P3M-500-NP, TE-P3M-500-P, TR-humans (HF model card). Some of these sets carry research-only terms; only the weights licence (MIT) counts for the commercial flag.)
   - `rmbg-2.0`: BRIA proprietary background-removal data (BRIA's own data: over 15,000 manually labelled images it says are fully licensed (HF model card).)
-- Kernel libraries: `deform_conv`
+- Kernel libraries: `deform_conv`, `vit_gemm`
 - Variants: `birefnet`, `birefnet-lite`, `rmbg-2.0`
 - Outputs: alpha
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -113,7 +113,7 @@ Commercial use: `birefnet`, `birefnet-lite`: yes; `rmbg-2.0`: **no** (weights: C
 - `birefnet` original 1080x1920: the authors' float16 model option; HF ZhengPeng7/BiRefNet@e2bf8e4460fc birefnet.py, the card's resize / normalisation / sigmoid / resize back
 - `birefnet` portable 1080x1920: The final eager CUDA FP16 decoder processes row strips with a two-row halo. One synthetic input and an odd-size two-image batch matched bitwise. Three labeled DIS-VD masks also matched bitwise.
 - `birefnet-lite` original 1080x1920: the authors' float16 model option; HF ZhengPeng7/BiRefNet_lite@aa62cd87eafb birefnet.py, the card's resize / normalisation / sigmoid / resize back
-- `birefnet-lite` portable 1080x1920, kernels 1080x1920: The final eager CUDA FP16 decoder processes row strips with a two-row halo. One synthetic input and an odd-size two-image batch matched bitwise. Three labeled DIS-VD masks also matched bitwise.
+- `birefnet-lite` portable 1080x1920: The final eager CUDA FP16 decoder processes row strips with a two-row halo. One synthetic input and an odd-size two-image batch matched bitwise. Three labeled DIS-VD masks also matched bitwise.
 - `rmbg-2.0` original 1080x1920: the authors' float16 model option; HF briaai/RMBG-2.0@2fd7b4b0f239 birefnet.py, the card's resize / normalisation / sigmoid / resize back
 - `rmbg-2.0` portable 1080x1920: The final eager CUDA FP16 decoder processes row strips with a two-row halo. One synthetic input and an odd-size two-image batch matched bitwise.
 - `birefnet` load / first call: original 3.6 s / 0.387 s, portable 0.46 s / 0.556 s, kernels 13.58 s / 0.368 s
@@ -140,9 +140,9 @@ CPU, float32: max |diff| <= 7.8e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `birefnet` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `deform_conv@a38662ea1bfc:sm_120` |
-| `birefnet-lite` | 0.0 / 1e-05 | RTX 5060 Ti, torch 2.14.1+cu130 | `deform_conv@a38662ea1bfc:sm_120` |
-| `rmbg-2.0` | 9e-05 / 0.00038 | RTX 5060 Ti, torch 2.14.1+cu130 | `deform_conv@a38662ea1bfc:sm_120` |
+| `birefnet` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `deform_conv@a38662ea1bfc:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `birefnet-lite` | 0.0 / 2e-05 | RTX 5060 Ti, torch 2.14.1+cu130 | `deform_conv@a38662ea1bfc:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `rmbg-2.0` | 8e-05 / 0.00036 | RTX 5060 Ti, torch 2.14.1+cu130 | `deform_conv@a38662ea1bfc:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
 
 </details>
 

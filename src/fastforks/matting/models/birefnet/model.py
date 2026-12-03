@@ -18,8 +18,10 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.errors import BackendUnavailableError
+from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks.kernels import deform_conv as deform_kernels
+from fastforks.kernels import vit_gemm
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap, swin_v1
 from fastforks.shared.cnn_kernels import CL, Patched, bn_affine
@@ -108,7 +110,11 @@ def _aspp_forward(self: Patched, x: torch.Tensor) -> torch.Tensor:
 
 
 class Kernels(_Matting):
-    """fp16 channels-last network, gather-based Swin blocks, the fused `deform_conv` kernel in the deformable ASPP."""
+    """fp16 channels-last network, gather-based Swin blocks, the fused `deform_conv` kernel in the deformable ASPP.
+
+    The Swin MLPs run as two `vit_gemm` GEMMs (GELU / residual in the epilogue) and every GEMM accumulates in fp16
+    (1080p, RTX 5060 Ti: 102.9 -> 83.5 ms).
+    """
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and convert the deformable branches."""
@@ -120,10 +126,14 @@ class Kernels(_Matting):
                 _prepare_aspp(m)
         self.dtype = torch.float16
         self.net = net.to(ctx.device, torch.float16).to(memory_format=CL)
-        swin_v1.fast(self.net.bb)
+        swin_v1.fast(self.net.bb, gemm=vit_gemm.load(ctx.device))
         for m in self.net.modules():
             if isinstance(m, _ASPPModuleDeformable):
                 m._w, m._s, m._t = (v.to(ctx.device) for v in (m._w, m._s, m._t))  # noqa: SLF001
+
+    def _net(self, x: torch.Tensor) -> torch.Tensor:
+        with fp16_accumulate():  # the Swin qkv / projection GEMMs
+            return self.net(x)[-1]
 
 
 RUNNERS = {

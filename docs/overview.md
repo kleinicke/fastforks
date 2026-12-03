@@ -315,10 +315,10 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 14 models; size 1080x1920.
 
 - Fastest: [`u2netp`](models/matting.md#u²-net) (2.9 ms).
-- Most accurate: [`birefnet`](models/matting.md#birefnet) (102.9 ms, error 0.0325).
+- Most accurate: [`birefnet`](models/matting.md#birefnet) (83.5 ms, error 0.0325).
 - Best trade-off: [`ben2`](models/matting.md#ben2) (70.5 ms, error 0.0403).
 - Fastest commercially usable: [`u2netp`](models/matting.md#u²-net) (2.9 ms).
-- Most accurate commercially usable: [`birefnet`](models/matting.md#birefnet) (102.9 ms, error 0.0325).
+- Most accurate commercially usable: [`birefnet`](models/matting.md#birefnet) (83.5 ms, error 0.0325).
 
 | model | commercial use | DIS-VD MAE | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|---|
@@ -328,13 +328,13 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`isnet-general-use`](models/matting.md#is-net) | yes | – | 38.5 (1080x1920) | 21.0 | 12.1 | 3.2x vs original (1080x1920) | 487 |
 | [`isnet`](models/matting.md#is-net) | yes | – | 38.5 (1080x1920) | 21.0 | 12.1 | 3.2x vs original (1080x1920) | 487 |
 | [`inspyrenet-fast`](models/matting.md#inspyrenet) | yes | – | 71.1 (1080x1920) | 45.4 | 15.8 | 4.5x vs original (1080x1920) | 363 |
-| [`birefnet-lite`](models/matting.md#birefnet) | yes | – | 75.1 (1080x1920) | 58.1 | 47.6 | 1.6x vs original (1080x1920) | 594 |
+| [`birefnet-lite`](models/matting.md#birefnet) | yes | – | 75.1 (1080x1920) | 58.1 | 36.9 | 2.0x vs original (1080x1920) | 606 |
 | [`vitmatte-s`](models/matting.md#vitmatte) | yes | – | 140.2 (1080x1920) | 101.9 | 50.2 | 2.8x vs original (1080x1920) | 591 |
 | [`inspyrenet`](models/matting.md#inspyrenet) | yes | – | 240.9 (1080x1920) | 107.5 | 53.7 | 4.5x vs original (1080x1920) | 1068 |
 | [`ben2`](models/matting.md#ben2) | yes | 0.0403 | 200.6 (1080x1920) | 115.0 | 70.5 | 2.8x vs original (1080x1920) | 949 |
+| [`birefnet`](models/matting.md#birefnet) | yes | 0.0325 | 234.4 (1080x1920) | 132.9 | 83.5 | 2.8x vs original (1080x1920) | 1062 |
+| [`rmbg-2.0`](models/matting.md#birefnet) | no | – | 149.0 (1080x1920) | 132.9 | 83.5 | 1.8x vs original (1080x1920) | 1062 |
 | [`vitmatte-b`](models/matting.md#vitmatte) | yes | – | 257.3 (1080x1920) | 180.5 | 83.9 | 3.1x vs original (1080x1920) | 722 |
-| [`rmbg-2.0`](models/matting.md#birefnet) | no | – | 149.0 (1080x1920) | 132.9 | 102.8 | 1.4x vs original (1080x1920) | 1062 |
-| [`birefnet`](models/matting.md#birefnet) | yes | 0.0325 | 234.4 (1080x1920) | 132.9 | 102.9 | 2.3x vs original (1080x1920) | 1062 |
 | [`matanyone`](models/matting.md#matanyone) | no | – | 1219.9 (1080x1920) | 966.4 | 910.7 | 1.3x vs original (1080x1920) | 2268 |
 
 ## Edges
@@ -655,12 +655,12 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`triposr`](models/multiview.md#triposr) | yes | 1628.1 (512x512) | 358.1 | 112.0 | – | 1025 |
 | [`mvsplat-re10k`](models/multiview.md#mvsplat) | yes | 279.3 (336x518) | 182.1 | 123.7 | 2.3x vs original (336x518) | 925 |
 | [`resplat-small-dl3dv`](models/multiview.md#resplat) | yes | 493.4 (480x640) | 1679.9 | 313.0 | 1.6x vs original (480x640) | 1089 |
-| [`anysplat`](models/multiview.md#anysplat) | no | 741.2 (336x518) | 504.6 | 337.1 | 2.2x vs original (336x518) | 4039 |
-| [`vggt-omega-1b-512`](models/multiview.md#vggt-omega) | no | 906.4 (336x518) | 725.2 | 386.7 | 2.3x vs original (336x518) | 2996 |
+| [`anysplat`](models/multiview.md#anysplat) | no | 741.2 (336x518) | 504.6 | 319.7 | 2.3x vs original (336x518) | 4039 |
 | [`mapanything-apache`](models/multiview.md#mapanything) | yes | 1966.8 (336x518) | 637.0 | 387.4 | 5.1x vs original (336x518) | 3152 |
-| [`vggt-1b`](models/multiview.md#vggt) | no | 965.0 (336x518) | 654.8 | 445.5 | 2.2x vs original (336x518) | 3507 |
-| [`lingbot-map`](models/multiview.md#lingbot-map) | yes | 992.8 (480x640) | 733.4 | 520.2 | 1.9x vs original (480x640) | 3919 |
-| [`pi3`](models/multiview.md#pi3) | no | 1056.6 (336x518) | 822.1 | 559.8 | 1.9x vs original (336x518) | 2217 |
+| [`vggt-omega-1b-512`](models/multiview.md#vggt-omega) | no | 906.4 (336x518) | 725.2 | 387.6 | 2.3x vs original (336x518) | 2996 |
+| [`vggt-1b`](models/multiview.md#vggt) | no | 965.0 (336x518) | 654.8 | 413.4 | 2.3x vs original (336x518) | 3507 |
+| [`lingbot-map`](models/multiview.md#lingbot-map) | yes | 992.8 (480x640) | 733.4 | 456.3 | 2.2x vs original (480x640) | 3868 |
+| [`pi3`](models/multiview.md#pi3) | no | 1056.6 (336x518) | 822.1 | 511.1 | 2.1x vs original (336x518) | 2217 |
 | [`resplat-base-re10k`](models/multiview.md#resplat) | no | 2520.8 (480x640) | 6868.2 | 1169.2 | 2.2x vs original (480x640) | 4348 |
 
 ## Flow
@@ -701,7 +701,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`waft-a1`](models/flow.md#waft) | yes | 2.621 | 1533.1 (1080x1920) | 741.0 | 389.8 | 3.9x vs original (1080x1920) | 1410 |
 | [`waft-a1-sintel`](models/flow.md#waft) | yes | 0.993 † | 1532.7 (1080x1920) | 741.1 | 389.8 | 3.9x vs original (1080x1920) | 1410 |
 | [`waft-a1-kitti`](models/flow.md#waft) | yes | 0.696 † | 1533.3 (1080x1920) | 741.1 | 390.0 | 3.9x vs original (1080x1920) | 1410 |
-| [`megaflow`](models/flow.md#megaflow) | yes | 1.714 † | 1588.5 (1080x1920) | 1116.1 | 735.4 | 2.2x vs original (1080x1920) | 2639 |
+| [`megaflow`](models/flow.md#megaflow) | yes | 1.714 † | 1588.5 (1080x1920) | 1116.1 | 699.0 | 2.3x vs original (1080x1920) | 2642 |
 | [`memflow-sintel`](models/flow.md#memflow) | yes | 1.218 † | 3214.2 (1080x1920) | 963.8 | 864.5 | 3.7x vs original (1080x1920) | 968 |
 | [`memflow-kitti`](models/flow.md#memflow) | yes | 0.600 † | 3247.3 (1080x1920) | 963.7 | 864.6 | 3.8x vs original (1080x1920) | 968 |
 | [`memflow`](models/flow.md#memflow) | yes | 4.103 | 3115.6 (1080x1920) | 964.5 | 864.8 | 3.6x vs original (1080x1920) | 968 |
