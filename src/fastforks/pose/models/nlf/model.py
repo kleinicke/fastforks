@@ -88,8 +88,6 @@ class Portable(Pose3DRunner):
         del state
         nodes, eigenvalues, joints = (np.load(p, allow_pickle=False) for p in ctx.weights()[1:4])
         field = field.to(ctx.device).eval()
-        if ctx.device.type == "cuda":
-            torch.cuda.synchronize()  # without it the field's first matmuls fault: the upload reads the mapped checkpoint
         points = torch.from_numpy(np.ascontiguousarray(joints, np.float32)).to(ctx.device)
         self.weights, self.biases = field(points, nodes, eigenvalues)
         fold_batch_norms(network.eval())  # in float32, then the requested dtype

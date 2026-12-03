@@ -55,10 +55,16 @@ def test_wait_skips_the_remaining_steps(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(warmup.torch.cuda, "device", lambda _d: contextlib.nullcontext())
     monkeypatch.setattr(warmup.torch.cuda, "synchronize", lambda _d: None)
     monkeypatch.setattr(warmup, "_threads", {})
+    freed = []
+    monkeypatch.setattr(warmup, "_release", lambda _d: freed.append(threading.get_ident()))
     warmup.start(torch.device("cuda", 96))
     started.wait()
+    assert not freed
     warmup.wait(torch.device("cuda", 96))
     assert done == [1]
+    # Freed once, by the waiting thread: clearing the cuBLAS workspaces next to a model build's matmuls (another
+    # thread) broke them (NLF's localizer field: wrong weights, CUBLAS_STATUS_INTERNAL_ERROR, illegal addresses).
+    assert freed == [threading.get_ident()]
 
 
 @pytest.mark.gpu
