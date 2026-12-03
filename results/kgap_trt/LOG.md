@@ -143,3 +143,9 @@ Current kernels 227.0 ms (the 446 ms in the gap table is stale; TRT 188.5). Scop
 
 ## 2026-12-03 vggt-omega-1b-512 (336x518, kernels, RTX 5060 Ti)
 fc1 + bias + GELU fused into one dpt_fused fp16-accumulate GEMM epilogue: 465.8 -> 444.9 ms (TRT 376.8); peak 3150 MB. Golden (kernels) passes. Rest is GEMM-bound.
+
+## 2026-12-03 re-measure of stale hat/dat rows (kernels, 512x512, standard protocol)
+hat-x4 821.5 (TRT 961.8), hat-s-x4 594.4 (604.3), real-hat-gan-x4 822.5 (960.7), dat-x4 966.3 (1000.8), dat-2-x4 806.8 (920.7): all at or below TRT, nothing to do. dat-light-x4 176.5 vs TRT 135.9 stays open.
+
+## 2026-12-03 dat-light-x4 (512x512, kernels, RTX 5060 Ti)
+Dropped the narrow-LayerNorm group_norm override (60 channels); the sr_norm row kernel (C % 4 == 0) handles it: 176.5 -> 152.0 ms (TRT 135.9), peak alloc 415.8 MB unchanged. dat-x4 / dat-2-x4 unaffected (C > 96). Kernels goldens pass.
