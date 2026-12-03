@@ -12,10 +12,10 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`ema-vfi`](#ema_vfi) | yes | 185, 1.6x | 2102, 0.49x |
-| [`ema-vfi-small`](#ema_vfi) | yes | 84.4, 1.4x | 1914, 0.8x |
-| [`ema-vfi-small-t`](#ema_vfi) | yes | 84.3, 1.4x | 1914, 0.8x |
-| [`ema-vfi-t`](#ema_vfi) | yes | 207, 1.4x | 3566, 0.83x |
+| [`ema-vfi`](#ema_vfi) | yes | 139, 2.1x | 1924, 0.45x |
+| [`ema-vfi-small`](#ema_vfi) | yes | 54.2, 2.2x | 1292, 0.54x |
+| [`ema-vfi-small-t`](#ema_vfi) | yes | 54.2, 2.1x | 1292, 0.54x |
+| [`ema-vfi-t`](#ema_vfi) | yes | 139, 2.1x | 1924, 0.45x |
 | [`film`](#film) | yes | 328, 1.4x | 2942, 0.83x |
 | [`gimm-vfi-r`](#gimm_vfi) | no | 1521 | 5282 |
 | [`gimm-vfi-r-p`](#gimm_vfi) | no | 1520 | 5282 |
@@ -33,10 +33,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `ema-vfi` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 296<br>233<br>185<br>165<br>124 | 3940 / 4290<br>1659 / 2082<br>1659 / 2102<br>3325 / 3542<br>1719 / 1786 |
-| `ema-vfi-small` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 121<br>89.4<br>84.4<br>59.6<br>43.7 | 2272 / 2384<br>1614 / 1792<br>271 / 1914<br>1809 / 1890<br>1018 / 1110 |
-| `ema-vfi-t` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 287<br>233<br>207<br>165<br>125 | 3940 / 4290<br>2827 / 3184<br>368 / 3566<br>3325 / 3702<br>1719 / 1766 |
-| `ema-vfi-small-t` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 114<br>89.4<br>84.3<br>59.8<br>43.4 | 2272 / 2384<br>1614 / 1792<br>271 / 1914<br>1809 / 1890<br>1018 / 1110 |
+| `ema-vfi` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 296<br>233<br>139<br>165<br>124 | 3940 / 4290<br>1659 / 2082<br>1611 / 1924<br>3325 / 3542<br>1719 / 1786 |
+| `ema-vfi-small` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 121<br>89.4<br>54.2<br>59.6<br>43.7 | 2272 / 2384<br>1614 / 1792<br>987 / 1292<br>1809 / 1890<br>1018 / 1110 |
+| `ema-vfi-t` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 287<br>233<br>139<br>165<br>125 | 3940 / 4290<br>2827 / 3184<br>1611 / 1924<br>3325 / 3702<br>1719 / 1766 |
+| `ema-vfi-small-t` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 114<br>89.4<br>54.2<br>59.8<br>43.4 | 2272 / 2384<br>1614 / 1792<br>987 / 1292<br>1809 / 1890<br>1018 / 1110 |
 
 <details><summary>Details</summary>
 
@@ -46,7 +46,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/MCG-NJU/EMA-VFI/blob/75b6f6a889e695df875e103374040d47a4cfac7c/LICENSE ; https://github.com/MCG-NJU/EMA-VFI/blob/75b6f6a889e695df875e103374040d47a4cfac7c/README.md (checkpoints: https://drive.google.com/drive/folders/16jUa3HkQ85Z5lb5gce1yoaWkP-rdCd0o)
 - Training data: Vimeo-90K (septuplets / triplets for frame interpolation) (README: the fixed-time models train on Vimeo-90K triplets (train.py); the arbitrary-time `_t` models are evaluated on 4x / 8x benchmarks, their training data is not stated (the paper: Vimeo-90K septuplets).)
 - Options: `cuda_graphs` = True (speed only), `tta` = False
-- Kernel libraries: `cudnn_hacc`, `ema_warp`
+- Kernel libraries: `cudnn_hacc`, `ema_warp`, `sr_ops`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`
 - Variants: `ema-vfi`, `ema-vfi-small`, `ema-vfi-t`, `ema-vfi-small-t`
 - Outputs: frame
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -56,7 +56,7 @@ Commercial use: yes.
 - `ema-vfi-t` 1080x1920, first call: portable + torch.compile 85 s (cold Inductor cache), TensorRT fp16 92 s (ONNX + engine).
 - `ema-vfi-small-t` 1080x1920, first call: portable + torch.compile 78 s (cold Inductor cache), TensorRT fp16 69 s (ONNX + engine).
 - `ema-vfi` original 1080x1920: torch.autocast(float16) around the call; upstream MultiScaleFlow as Model.inference (no TTA), timestep 0.5, BGR, replicate pad to 32
-- `ema-vfi` portable 1080x1920, kernels 1080x1920: FP16 native path with reused attention and flow buffers. Synthetic and three labeled DAVIS outputs match the previous path bitwise.
+- `ema-vfi` portable 1080x1920: FP16 native path with reused attention and flow buffers. Synthetic and three labeled DAVIS outputs match the previous path bitwise.
 - `ema-vfi-small` original 1080x1920: torch.autocast(float16) around the call; upstream MultiScaleFlow as Model.inference (no TTA), timestep 0.5, BGR, replicate pad to 32
 - `ema-vfi-t` original 1080x1920: torch.autocast(float16) around the call; upstream MultiScaleFlow as Model.inference (no TTA), timestep 0.5, BGR, replicate pad to 32
 - `ema-vfi-small-t` original 1080x1920: torch.autocast(float16) around the call; upstream MultiScaleFlow as Model.inference (no TTA), timestep 0.5, BGR, replicate pad to 32

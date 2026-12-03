@@ -14,6 +14,7 @@ features and convolutions run in the runner's dtype.
 
 from __future__ import annotations
 
+import itertools
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
@@ -23,13 +24,15 @@ import torch.nn.functional as F
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import base_type, override
+from fastforks._optimize import ops as fvm
 from fastforks.interpolation._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc, ema_warp
+from fastforks.kernels import cudnn_hacc, ema_warp, sr_ops
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.swin_sr import roll
+from fastforks.shared.up_deconv import parity_weight
 
 from .net import MotionFormer, MultiScaleFlow
-from .net.feature_extractor import window_partition, window_reverse
+from .net.feature_extractor import Mlp, window_partition, window_reverse
 from .params import Params
 
 if TYPE_CHECKING:
@@ -421,6 +424,71 @@ def _hacc_deconv(deconv: torch.nn.ConvTranspose2d, x: torch.Tensor) -> torch.Ten
     return y.add_(deconv.bias.view(1, -1, 1, 1))  # ty: ignore[unresolved-attribute]
 
 
+_GELU = 5  # fixed: fvm activation code of exact (erf) GELU, the MLP activation
+
+
+def _conv_prelu(conv: torch.nn.Conv2d, act: torch.nn.PReLU, x: torch.Tensor) -> torch.Tensor:
+    """`prelu(conv(x) + bias)`: the fp16-accumulate conv, then bias + PReLU in one in-place pass (`sr_ops`)."""
+
+    def epilogue(y: torch.Tensor, bias: torch.Tensor | None) -> None:
+        if bias is None:  # no cuDNN plan: the torch conv added the bias
+            y.copy_(F.prelu(y, act.weight))
+        else:
+            sr_ops.bias_activation(y, bias, act.weight)
+
+    return cudnn_hacc.conv_half_acc(  # ty: ignore[invalid-argument-type]
+        x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, epilogue=epilogue
+    )
+
+
+def _deconv_prelu(deconv: torch.nn.ConvTranspose2d, act: torch.nn.PReLU, x: torch.Tensor) -> torch.Tensor:
+    """`prelu(deconv(x) + bias)` of the 4x4 stride-2 transposed conv: a 2x2 parity conv, then gather + bias + PReLU."""
+    z = cudnn_hacc.conv_half_acc(x, deconv.parity, None, (1, 1), (1, 1))  # ty: ignore[invalid-argument-type]
+    return sr_ops.deconv_gather(z, deconv.bias, act.weight)
+
+
+def _fusable(m: torch.nn.Module, act: torch.nn.Module) -> bool:
+    """`m` then `act` is a dense conv or the Unet's 4x4 stride-2 transposed conv, then a per-channel PReLU."""
+    if not (isinstance(act, torch.nn.PReLU) and act.weight.numel() == getattr(m, "out_channels", 0) > 1):
+        return False
+    if base_type(m) is torch.nn.Conv2d:
+        return m.groups == 1 and m.bias is not None
+    return (
+        base_type(m) is torch.nn.ConvTranspose2d
+        and m.kernel_size == (4, 4)
+        and m.stride == (2, 2)
+        and m.padding == (1, 1)
+        and m.groups == 1
+        and m.bias is not None
+        and m.out_channels % 8 == 0
+    )
+
+
+def _sequential(seq: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
+    """The Sequential with each (conv, PReLU) pair as one conv + epilogue."""
+    mods = list(seq)
+    i = 0
+    while i < len(mods):
+        m = mods[i]
+        if i + 1 < len(mods) and _fusable(m, mods[i + 1]):
+            fn = _conv_prelu if isinstance(m, torch.nn.Conv2d) else _deconv_prelu
+            x = fn(m, mods[i + 1], x)
+            i += 2
+        else:
+            x = m(x)
+            i += 1
+    return x
+
+
+def _mlp(mlp: Mlp, x: torch.Tensor, h: int, w: int) -> torch.Tensor:
+    """fc1, then the depthwise 3x3 with its bias and GELU as one `fvm_conv` kernel on the token map (no transposes)."""
+    y = mlp.fc1(x)
+    b, n, c = y.shape
+    dw = mlp.dwconv.dwconv
+    z = fvm.dwconv(y.view(b, h, w, c).permute(0, 3, 1, 2), dw.w_rsc, dw.bias, [1, 1], [1, 1], _GELU)
+    return mlp.fc2(z.permute(0, 2, 3, 1).reshape(b, n, c))
+
+
 class Kernels(Portable):
     """float16, channels-last, fp16-accumulate convs and transposed convs (`cudnn_hacc`), one CUDA graph per shape."""
 
@@ -431,11 +499,20 @@ class Kernels(Portable):
         super().__init__(ctx)
         cudnn_hacc.load(ctx.device)
         ema_warp.load(ctx.device)
+        sr_ops.load(ctx.device)
+        fvm.libraries(ctx.device)
         for m in self.net.modules():
             if isinstance(m, torch.nn.Conv2d) and base_type(m) is torch.nn.Conv2d and m.groups == 1:
                 override(m, _hacc_conv)
             elif isinstance(m, torch.nn.ConvTranspose2d) and base_type(m) is torch.nn.ConvTranspose2d:
                 override(m, _hacc_deconv)  # Unet's up blocks: kernel 4, stride 2, padding 1, groups 1
+                m.register_buffer("parity", parity_weight(m.weight.detach()), persistent=False)
+            elif base_type(m) is torch.nn.Sequential and any(_fusable(a, b) for a, b in itertools.pairwise(m)):
+                override(m, _sequential)
+            elif base_type(m) is Mlp and m.fc1.out_features % 8 == 0:
+                dw = m.dwconv.dwconv
+                dw.register_buffer("w_rsc", dw.weight.detach()[:, 0].permute(1, 2, 0).contiguous(), persistent=False)
+                override(m, _mlp)
         after = cudnn_hacc.capture_after()
         self.graphs = (
             GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)

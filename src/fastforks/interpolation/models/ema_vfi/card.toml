@@ -41,7 +41,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "ema_warp"]  # fp16-accumulate convolutions, paired border warps with float32 interpolation
+kernels = ["cudnn_hacc", "ema_warp", "sr_ops", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3"]  # fp16-accumulate convolutions (transposed ones as parity convs + sr_ops gather, bias + PReLU in one pass), paired border warps with float32 interpolation, the MLP depthwise 3x3 + GELU (fvm_conv)
 
 [[papers]]
 title = "Extracting Motion and Appearance via Inter-Frame Attention for Efficient Video Frame Interpolation"

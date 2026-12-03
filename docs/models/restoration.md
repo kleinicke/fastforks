@@ -14,9 +14,9 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 |---|---|---|---|
 | [`big-lama`](#lama) | yes | 21.2, 1.8x | 284, 0.99x |
 | [`codeformer`](#codeformer) | no | 40.4, 2.1x | 496, 0.46x |
-| [`dat-2-x4`](#dat) | yes | 1037, 4.7x | 2220, 0.88x |
-| [`dat-light-x4`](#dat) | yes | 230, 9.6x | 532, 0.32x |
-| [`dat-x4`](#dat) | yes | 1209, 7.9x | 2226, 0.88x |
+| [`dat-2-x4`](#dat) | yes | 707, 6.9x | 1018, 0.4x |
+| [`dat-light-x4`](#dat) | yes | 105, 21.1x | 370, 0.22x |
+| [`dat-x4`](#dat) | yes | 867, 11.0x | 1024, 0.41x |
 | [`drct-l-x4`](#drct) | yes | 1314, 11.2x | 1790, 0.26x |
 | [`drct-x4`](#drct) | yes | 674, 11.1x | 1748, 0.44x |
 | [`gfpgan-v1.4`](#gfpgan) | yes | 18.0, 1.2x | 530, 0.79x |
@@ -166,9 +166,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `dat-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9564<br>1386<br>1209<br>1063<br>1001 | 2443 / 2528<br>1427 / 2246<br>1406 / 2226<br>2552 / 2606<br>9010 / 9056 |
-| `dat-2-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4880<br>1156<br>1037<br>964<br>921 | 2436 / 2518<br>1420 / 2220<br>1399 / 2220<br>2546 / 2598<br>9001 / 9048 |
-| `dat-light-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2204<br>234<br>230<br>158<br>136 | 1606 / 1656<br>521 / 532<br>521 / 532<br>1385 / 1412<br>4144 / 4192 |
+| `dat-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9564<br>1386<br>867<br>1063<br>1001 | 2443 / 2528<br>1427 / 2246<br>1015 / 1024<br>2552 / 2606<br>9010 / 9056 |
+| `dat-2-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4880<br>1156<br>707<br>964<br>921 | 2436 / 2518<br>1420 / 2220<br>1008 / 1018<br>2546 / 2598<br>9001 / 9048 |
+| `dat-light-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2204<br>234<br>105<br>158<br>136 | 1606 / 1656<br>521 / 532<br>361 / 370<br>1385 / 1412<br>4144 / 4192 |
 
 <details><summary>Details</summary>
 

@@ -90,3 +90,39 @@ extern "C" __global__ void shuffle_residual(const half* low, const half* skip, h
         out[i] = __hadd_rn(low[(base * c + chan) * scale * scale + subpixel], skip[base * c + chan]);
     }
 }
+
+// The stride-2 4x4 padding-1 transposed conv from one 2x2 conv (padding 1, 4k output channels, parity-major):
+// y[n, 2i+a, 2j+b, o] = act(z[n, i+a, j+b, (2a+b)k + o] + bias[o]), z NHWC [n, h+1, w+1, 4k], y NHWC [n, 2h, 2w, k];
+// eight channels per thread (k % 8 == 0, 16-byte aligned). act: 0 none, 1 per-channel PReLU, 2 LeakyReLU 0.2; bias
+// may be null. The per-element arithmetic is that of bias_activation.
+extern "C" __global__ void deconv_gather8(const half* z, half* y, const half* bias, const half* prelu, int act,
+        int h, int w, int k, int64_t count) {
+    const int packs = k / 8;
+    for (int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x;
+         i < count; i += int64_t(gridDim.x) * blockDim.x) {
+        const int pack = i % packs;
+        const int64_t pix = i / packs;
+        const int x = pix % (2 * w);
+        const int64_t rows = pix / (2 * w);
+        const int r = rows % (2 * h);
+        const int64_t image = rows / (2 * h);
+        const int a = r & 1, b = x & 1;
+        const int64_t src = ((image * (h + 1) + (r >> 1) + a) * (w + 1) + (x >> 1) + b) * 4 * k + (2 * a + b) * k;
+        uint4 xv = *reinterpret_cast<const uint4*>(z + src + pack * 8);
+        if (bias || act) {
+            uint4 bv = bias ? reinterpret_cast<const uint4*>(bias)[pack] : xv;
+            uint4 pv = act == 1 ? reinterpret_cast<const uint4*>(prelu)[pack] : bv;
+            half* values = reinterpret_cast<half*>(&xv);
+            const half* biases = reinterpret_cast<const half*>(&bv);
+            const half* slopes = reinterpret_cast<const half*>(&pv);
+            #pragma unroll
+            for (int j = 0; j < 8; ++j) {
+                half value = bias ? __hadd_rn(values[j], biases[j]) : values[j];
+                if (act && float(value) < 0)
+                    value = act == 1 ? __hmul_rn(value, slopes[j]) : __float2half_rn(float(value) * .2f);
+                values[j] = value;
+            }
+        }
+        reinterpret_cast<uint4*>(y)[i] = xv;
+    }
+}
