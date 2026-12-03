@@ -23,3 +23,6 @@ Documentation = "https://github.com/kleinicke/fastforks/blob/main/docs/comfyui.m
 [tool.comfy]
 PublisherId = "kleinicke"  # Confirm this ID in the Comfy Registry publisher account before publishing.
 DisplayName = "fastforks – fast vision models"
+# registry and ComfyUI-Manager images (the website's logo and link preview); served from main, so push it before publishing
+Icon = "https://raw.githubusercontent.com/kleinicke/fastforks/main/docs/assets/comfyui/icon.png"  # square, at most 400x400
+Banner = "https://raw.githubusercontent.com/kleinicke/fastforks/main/docs/assets/comfyui/banner.png"  # 21:9
