@@ -89,3 +89,6 @@ those convs, ~3 % of total). Rule change would touch every fvm_conv family for <
 - Result (scratch/leaky_ab.py, RTX 5060 Ti, fused vs conv+bias then in-place `leaky_relu_`, ms): 64ch 270x480 0.220 vs 0.162; 128ch 135x240 0.169 vs 0.144; 32ch 540x960 0.435 vs 0.342; 256ch 68x120 0.139 vs 0.127; 1x1 48->64 0.092 vs 0.048. Max abs diff 0 to 0.023 (fp16 rounding). The fused plans pick slower engines: reverted, nothing committed.
 - Profile also shows film: avg_pool2d 11.4 ms (21x), copy_ 14.3 ms (49x), cat 5.2 ms.
 - gem-x-body / insid3 profile attempts failed to load (kernel download / load error in this sandbox); not profiled.
+
+## 2026-12-03 film (interpolation) in-place leaky_relu
+- film 1080x1920 kernels measured 210.2-211.0 ms now (gap table's 327.7 ms is stale; TRT 189.5). Setting every `nn.LeakyReLU.inplace=True` on the kernels path: 210.19/210.69 ms vs 210.96 ms without = noise. No change, reverted. (RTX 5060 Ti, std protocol, scratch/film_ab.py)
