@@ -621,3 +621,11 @@ Measured (scratch/cs_admit.py, per-call synchronised, median of 5 x 20, GPU RTX 
 - Normalise fold (resnet18 / mobilenetv1 / squeezenet): these refs are already graph-admitted (Item 9); graphed wall is 0.567 / 0.471 / 0.468 ms with 276 us of GPU kernels for resnet18 (34 launches; the rest is host + sync round trip). The `(x - mean) / std` is two tiny elementwise launches (about 4.5 us of GPU time for both) and zero-padding of the stem would make a weight fold inexact at the border (a zero pad in normalised space is the mean in raw space), so a fold would move the goldens for at most 1 %. Not done.
 - yunet pad-free stem: the fp32 pad copy is 0.126 ms of 1.37 ms (9 %), below the 15 % keep bar, and a changed `fvm_mb` build id would invalidate every APPROVED entry that lists `fvm_mb@720dd3f29bf7`. Not done.
 - More graph entries (xfeat, hed, isnet, lineart, span): the kernel libs they need (keypoint_nms, igev, sr_ops, ocr_levels) do not rebuild to the committed ids with the local CUDA 13.0 nvcc (keypoint_nms manifest says toolkit 12.8, build id 3197f5fcd2db vs a new one; igev a0d00d5a373a vs 9e0975f1e04d; ocr_levels fe3585978c95 vs 144c48f68de2). An APPROVED entry must list the shipped id, so these wait for the owner's rebuild + HF upload. ppocrv5-mobile measured with local builds anyway: 96.5 ms eager = 96.5 ms graphed (1.00x; 85.6 ms of GPU kernel time, 2288 launches; the gap table's TRT 2.7 ms is the detector only), so no graph gain.
+
+## Item 15: graph-gain hunt in other families (2026-12-03)
+Forced-admission test (scratch/cs_force.py, per-call synchronised median 5x20, bit-identity checked):
+- parseq 32x128 kernels: eager 3.243 ms, graph 3.194 ms = 1.015x (identical). Below 1.15x, not admitted (already ~GPU-bound: 2.77 ms GPU time, 1162 launches).
+- detection single image already passes graph_input (api line 96); the batch path (line 103) is a rare multi-image route, not worth a key.
+- depth video paths (depth/_api.py 299, 313) carry temporal state; graph keys would need a stateful route, skipped.
+- matching/multiview/volume have no graph_input; lightglue/aliked/disk blocked by igev build-id drift (see owner items).
+No code change.
