@@ -14,10 +14,19 @@ if TYPE_CHECKING:
 _ARCH = "coatnet_0_rw_224.sw_in1k"
 
 
-class Kernels(libnet.PoolKernels):
-    """CoAtNet warms each fixed crop and batch on its first eager request."""
+# coatnet_2 (in12k) drifts past the golden tolerance (logits mean |diff| 0.008) with fused convs: keep its native convs.
+_NATIVE_CONVS = frozenset({"coatnet_2_rw_224.sw_in12k_ft_in1k"})
+
+
+class Kernels(libnet.CNNKernels):
+    """CoAtNet warms each fixed crop and batch on its first eager request; fused convs except the sensitive variants."""
 
     _graph_capture_warmup = False
+
+    @property
+    def fuse_convs(self) -> bool:  # ty: ignore[invalid-method-override]
+        """Fuse convolutions unless the variant's architecture is in `_NATIVE_CONVS`."""
+        return self.ctx.params.arch not in _NATIVE_CONVS
 
     def _probe_batchnorm(self, net: torch.nn.Module, /) -> bool:
         ctx = self.ctx

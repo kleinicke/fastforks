@@ -467,3 +467,6 @@ Cause found in the shvit_s4 profile: shvit's kernels runner was `libnet.PoolKern
 
 ## Item 3h (2026-12-03): coatnet with CNNKernels (fused convs): faster but rejected on accuracy
 Rows results/kgap/ga_batch18.jsonl (CNNKernels) vs ga_batch19.jsonl (current PoolKernels), 224x224: coatnet_nano 1.517 -> 1.419 ms, coatnet_0 1.769 -> 1.511, coatnet_2 3.449 -> 2.645. GPU goldens `-k coatnet`: coatnet_2_rw_224.sw_in12k_ft_in1k kernels FAILED (call 1 logits mean |diff| 0.0080, over the golden tolerance); 40 others passed. This is the sensitive classifier PoolKernels exists for, so the change was reverted (no re-record to widen tolerance). Possible follow-up: CNNKernels for the nano/0/1 variants only if their goldens are re-validated.
+
+## Item 3i (2026-12-03): coatnet fused convs except coatnet_2
+Per-variant `fuse_convs` (native convs only for coatnet_2_rw_224.sw_in12k_ft_in1k, `_NATIVE_CONVS` in coatnet/model.py). GPU goldens `-k coatnet`: 41 passed. 224x224 graph-admitted path (ga_batch18 vs ga_batch19): coatnet_nano 1.517 -> 1.419 ms, coatnet_0 1.769 -> 1.511 ms; coatnet_2 unchanged (3.449). Other variants pass their goldens with fused convs.
