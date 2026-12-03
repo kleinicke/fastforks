@@ -98,7 +98,15 @@ NO_FLOOR = {
     "sam-3d-body-dinov3-h": ("pose", "1080x1920"),
     **{
         f"totalsegmentator-{v}": ("volume", "200x200")
-        for v in ("total-6mm", "v3-total-3mm", "v3-total-6mm", "v3-total-single", "v3-total-small-3mm")
+        for v in (
+            "total-6mm",
+            "v3-total",
+            "v3-total-3mm",
+            "v3-total-6mm",
+            "v3-total-single",
+            "v3-total-small",
+            "v3-total-small-3mm",
+        )
     },
 }  # ref -> (task, standard input)
 _DROP = ("side", "files", "cold", "first_call_cold", "fork_key", "golden_ref", "input_kind", "fails")
