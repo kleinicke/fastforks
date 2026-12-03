@@ -149,3 +149,6 @@ hat-x4 821.5 (TRT 961.8), hat-s-x4 594.4 (604.3), real-hat-gan-x4 822.5 (960.7),
 
 ## 2026-12-03 dat-light-x4 (512x512, kernels, RTX 5060 Ti)
 Dropped the narrow-LayerNorm group_norm override (60 channels); the sr_norm row kernel (C % 4 == 0) handles it: 176.5 -> 152.0 ms (TRT 135.9), peak alloc 415.8 MB unchanged. dat-x4 / dat-2-x4 unaffected (C > 96). Kernels goldens pass.
+
+## 2026-12-03 memfof fp16-accumulate 3x3 convolutions (kernels, 1080x1920, RTX 5060 Ti)
+cudnn_hacc on a subset of the 3x3 convs (init_conv, upsample_weight.0, flow_head.0, fnet layer1/2): 294.3 -> 276.3 ms (TRT 160), peak alloc 923 MB unchanged. The golden tolerance (mean flow diff 9.9e-4 px) is the limit: all encoder 3x3 convs give 257 ms but memfof-spring fails (1.12e-3), all convs 236 ms fail on all four variants (1.3-1.6e-3). Four memfof kernels goldens pass. Standard protocol, scratch/tm.py.

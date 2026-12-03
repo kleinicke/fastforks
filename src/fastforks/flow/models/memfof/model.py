@@ -14,7 +14,7 @@ from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks._core.volume_ops import corr_windows
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import dpt_fused
+from fastforks.kernels import cudnn_hacc, dpt_fused
 from fastforks.kernels.flow_upsample import convex
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels import fold_bn
@@ -95,6 +95,18 @@ def _refine_fused(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
         res = x.permute(0, 2, 3, 1).reshape(-1, c)
         out = f.gemm(hid, block.pwconv2.weight, block.pwconv2.bias, scale=gamma, res=res)
         return block.final(out.view(b, h, w, c).permute(0, 3, 1, 2))
+
+
+def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    """`Conv2d` with fp16 accumulation (cuDNN half-compute plan), fp16 in and out."""
+    x = x if x.dtype == torch.float16 else x.half()
+    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
+
+
+# 3 x 3 convolutions run with fp16 accumulation: the head convolutions and the first two feature-encoder stages. Each
+# further one (fnet stage 3, the context encoder, the update block) pushes memfof-spring over its golden tolerance
+# (mean flow diff 1.1e-3 px vs 9.9e-4).
+_HACC_PREFIX = ("init_conv", "upsample_weight.0", "flow_head.0", "fnet.resnet.layer1", "fnet.resnet.layer2")
 
 
 class _Scaled(Runner):
@@ -221,6 +233,10 @@ class Kernels(Portable):
         _fold_batchnorms(self.net)
         half_weights(self.net)  # the encoders and each recurrent update reuse the autocast weights
         _FUSED[:] = [dpt_fused.load(ctx.device)]
+        cudnn_hacc.load(ctx.device)
+        for name, m in self.net.named_modules():
+            if isinstance(m, torch.nn.Conv2d) and m.kernel_size == (3, 3) and name.startswith(_HACC_PREFIX):
+                override(m, _hacc_conv)
         for block in self.net.update_block.refine:
             if block.gamma is not None and block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:
                 block._fused = (  # noqa: SLF001
