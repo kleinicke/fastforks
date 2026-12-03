@@ -92,3 +92,6 @@ those convs, ~3 % of total). Rule change would touch every fvm_conv family for <
 
 ## 2026-12-03 film (interpolation) in-place leaky_relu
 - film 1080x1920 kernels measured 210.2-211.0 ms now (gap table's 327.7 ms is stale; TRT 189.5). Setting every `nn.LeakyReLU.inplace=True` on the kernels path: 210.19/210.69 ms vs 210.96 ms without = noise. No change, reverted. (RTX 5060 Ti, std protocol, scratch/film_ab.py)
+
+## 2026-12-03 triposr: ViT + backbone Linear via dpt_fused fp16-accumulate GEMM
+- triposr 512x512 kernels: 111.99 -> 93.07 ms (TRT 43.09). Profile: addmm 36.3 + mm 10.3 + flash 19.7 ms of ~80 ms GPU; cuBLAS fp32-acc GEMMs at ~40 TFLOPs. The 147+ Linear calls of image tokenizer + backbone (not the decoder) now call `dpt_fused.gemm` (bias epilogue). Peak alloc 1048 MB / reserved 1202 MB. Golden (GPU, kernels, --record): mean 0.00177 -> 0.00404 px-rel (tol 0.01), p99 0.0112 -> 0.0236 (tol 0.05): passes, error grows with fp16 accumulation. RTX 5060 Ti, 2026-12-03, std protocol (scratch/tri_ab.py).

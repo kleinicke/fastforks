@@ -29,7 +29,8 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.checkpoint import load_strict
-from fastforks.kernels import triposr_ops
+from fastforks._core.patch import override
+from fastforks.kernels import dpt_fused, triposr_ops
 from fastforks.multiview._runner import Forward, Runner
 from fastforks.stereo.geometry.mesh import marching_cubes
 
@@ -349,6 +350,13 @@ class Portable(Runner):
         return Forward(self.net, lambda _net, images, *_: {"triplane": self.triplane(images)})
 
 
+_FUSED: list = []
+
+
+def _linear_fused(m: nn.Linear, x: torch.Tensor) -> torch.Tensor:
+    return _FUSED[0].gemm(x.contiguous(), m.weight, m.bias)
+
+
 class Kernels(Portable):
     """fp16: portable's triplane network; the grid decoder as one fused kernel (`kernels.triposr_ops.grid_mlp`).
 
@@ -361,6 +369,10 @@ class Kernels(Portable):
         """Portable's fp16 network, the kernel library and the hidden weights in the kernel's fragment order."""
         super().__init__(ctx)
         self.ops = triposr_ops.load(ctx.device)
+        _FUSED[:] = [dpt_fused.load(ctx.device)]
+        for m in (*self.net.image_tokenizer.modules(), *self.net.backbone.modules()):
+            if isinstance(m, nn.Linear) and m.in_features % 8 == 0 and m.out_features % 8 == 0:
+                override(m, _linear_fused)
         _, hidden, last = linears(self.net.decoder.layers)
         self.frag, self.bias = triposr_ops.fragments(hidden)
         self.w_last = last.weight[0].float().contiguous()

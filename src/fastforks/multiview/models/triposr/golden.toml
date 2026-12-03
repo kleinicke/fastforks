@@ -18,13 +18,13 @@ settings = "CPU float32, TSR.forward scene code of examples/chair.png prepared a
 options = [["resolution", 32]]  # the triplane is the golden; a coarse mesh grid keeps the CPU run short
 
 [validated."triposr@1"]
-kernels = ["triposr_ops@2e820d86f19f:sm_120"]
-symbols = {"triposr_ops" = {"grid_mlp" = "c4d9cbac1c931f2b"}}
+kernels = ["dpt_fused@48e0065bb7cf:sm_120", "triposr_ops@2e820d86f19f:sm_120"]
+symbols = {"dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a628bb6c93ea5c0", "dpt_gemm" = "9ae0a597c481165c", "dpt_head_dot" = "4e1fdc73e46c77bd", "dpt_patches" = "7879a4c7d44a30f9"}, "triposr_ops" = {"grid_mlp" = "c4d9cbac1c931f2b"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-12-02"
-mean_px = 0.00177
-p99_px = 0.0112
+date = "2026-12-03"
+mean_px = 0.00404
+p99_px = 0.02362
 
 [validated."triposr@1".windows]
 kernels = ["triposr_ops@f3fb5895ac81:sm_120"]
