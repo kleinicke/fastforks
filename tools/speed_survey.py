@@ -95,6 +95,10 @@ NO_FLOOR = {
     "gem-x-body": ("pose", "1080x1920"),
     "nlf-l": ("pose", "1080x1920"),
     "sam-3d-body-dinov3-h": ("pose", "1080x1920"),
+    **{
+        f"totalsegmentator-{v}": ("volume", "200x200")
+        for v in ("total-6mm", "v3-total-3mm", "v3-total-6mm", "v3-total-single", "v3-total-small-3mm")
+    },
 }  # ref -> (task, standard input)
 _DROP = ("side", "files", "cold", "first_call_cold", "fork_key", "golden_ref", "input_kind", "fails")
 _ENV_KEYS = (

@@ -11,7 +11,7 @@
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-19 to 2026-12-03 |
-| rows | 1799 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| rows | 1838 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -154,6 +154,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`video-depth-anything-metric-s`](../models/depth.md#video_depth_anything) | 578 | 478 | – | unsupported | – | – | 1418 | – |
 | [`video-depth-anything-s`](../models/depth.md#video_depth_anything) | 579 | 478 | – | unsupported | – | – | 1418 | – |
 | [`zipdepth-base`](../models/depth.md#zipdepth) | 11.5 | 10.4 | – | – | – | – | 451 | – |
+| [`zipdepth-base-npu`](../models/depth.md#zipdepth) | 42.1 | 41.3 | – | unsupported | – | – | 439 | – |
 | [`zoedepth-nk`](../models/depth.md#zoedepth) | 647 | 526 | – | unsupported | – | – | 2062 | – |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
@@ -389,6 +390,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|---|
 | [`clipseg`](../models/promptable_segmentation.md#clipseg) | 33.7 | 33.5 | – | 626 |
+| [`edgetam`](../models/promptable_segmentation.md#edgetam) | 40.7 | 34.4 | unsupported | 886 |
 | [`efficientvit-sam-l0`](../models/promptable_segmentation.md#efficientvit_sam) | 46.9 | – | unsupported | 939 |
 | [`efficientvit-sam-l1`](../models/promptable_segmentation.md#efficientvit_sam) | 57.3 | – | unsupported | 1066 |
 | [`efficientvit-sam-l2`](../models/promptable_segmentation.md#efficientvit_sam) | 66.1 | – | unsupported | 1244 |
@@ -431,6 +433,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`faster-rcnn-r50-fpn-3x-coco`](../models/detection.md#rcnn) | 146 | 123 | unsupported | – | – | 1123 | – |
 | [`grounding-dino-base`](../models/detection.md#grounding_dino) | 689 | 606 | unsupported | – | – | 1645 | – |
 | [`grounding-dino-tiny`](../models/detection.md#grounding_dino) | 463 | 387 | unsupported | – | – | 1525 | – |
+| [`llmdet-base`](../models/detection.md#grounding_dino) | 716 | 632 | unsupported | – | – | 2140 | – |
+| [`llmdet-tiny`](../models/detection.md#grounding_dino) | 487 | 396 | unsupported | – | – | 1975 | – |
 | [`lw-detr-large-coco`](../models/detection.md#lwdetr) | 63.2 | 60.2 | unsupported | – | – | 1005 | – |
 | [`lw-detr-medium-coco`](../models/detection.md#lwdetr) | 45.3 | 40.7 | unsupported | – | – | 730 | – |
 | [`lw-detr-small-coco`](../models/detection.md#lwdetr) | 30.8 | 28.4 | unsupported | – | – | 661 | – |
@@ -456,6 +460,10 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`rtdetrv2-ms-coco`](../models/detection.md#rtdetrv2) | 53.9 | 46.2 | unsupported | – | – | 788 | – |
 | [`rtdetrv2-s-coco`](../models/detection.md#rtdetrv2) | 39.2 | 33.2 | unsupported | – | – | 631 | – |
 | [`rtdetrv2-x-coco`](../models/detection.md#rtdetrv2) | 104 | 88.6 | unsupported | – | – | 1115 | – |
+| [`rtdetrv4-l-coco`](../models/detection.md#dfine) | 98.8 | 89.1 | unsupported | – | – | 1140 | – |
+| [`rtdetrv4-m-coco`](../models/detection.md#dfine) | 81.4 | 75.0 | unsupported | – | – | 891 | – |
+| [`rtdetrv4-s-coco`](../models/detection.md#dfine) | 68.0 | 65.7 | unsupported | – | – | 664 | – |
+| [`rtdetrv4-x-coco`](../models/detection.md#dfine) | 132 | 120 | unsupported | – | – | 1745 | – |
 | [`rtmdet-l-coco`](../models/detection.md#rtmdet) | 77.2 | 63.9 | unsupported | – | – | 1096 | – |
 | [`rtmdet-m-coco`](../models/detection.md#rtmdet) | 51.2 | 43.7 | unsupported | – | – | 958 | – |
 | [`rtmdet-m-person`](../models/detection.md#rtmdet) | 51.1 | 41.5 | unsupported | – | – | 830 | – |
@@ -649,7 +657,11 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|---|
 | [`boq-dinov2`](../models/retrieval.md#boq) | 40.9 | 35.3 | unsupported | 476 |
+| [`clip-b16-openai-text`](../models/retrieval.md#image_text) | 17.9 | 15.6 | unsupported | 563 |
+| [`clip-b32-openai-text`](../models/retrieval.md#image_text) | 7.39 | 6.85 | unsupported | 555 |
+| [`clip-l14-openai-text`](../models/retrieval.md#image_text) | 71.7 | 58.6 | unsupported | 1108 |
 | [`lvface-b`](../models/retrieval.md#lvface) | 17.6 | 13.9 | – | 1332 |
+| [`lvface-l`](../models/retrieval.md#lvface) | 31.1 | 24.7 | unsupported | 2752 |
 | [`lvface-s`](../models/retrieval.md#lvface) | 11.0 | 8.70 | – | 401 |
 | [`lvface-t`](../models/retrieval.md#lvface) | 6.44 | 5.74 | – | 281 |
 | [`megaloc`](../models/retrieval.md#megaloc) | 41.7 | 34.5 | unsupported | 716 |
@@ -693,6 +705,14 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`pi3`](../models/multiview.md#pi3) | 9814 | 7586 | – | – | – | 2957 | – |
 | [`vggt-1b`](../models/multiview.md#vggt) | 7267 | 5699 | – | – | – | 3906 | – |
 | [`vggt-omega-1b-512`](../models/multiview.md#vggt_omega) | 7361 | 5875 | – | – | – | 3537 | – |
+
+### Multiview, synthetic, 512x512
+
+| model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|---|
+| [`triposr`](../models/multiview.md#triposr) | 1885 | 1500 | unsupported | 1911 |
+
+Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 ### Multiview, synthetic, 448x672
 

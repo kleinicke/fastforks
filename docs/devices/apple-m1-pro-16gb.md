@@ -40,7 +40,7 @@ there on MPS). The spring variants are faster by design: they halve the input fi
 | software | macOS 27, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-06 to 2026-12-03 |
-| rows | 2335 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
+| rows | 2371 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -192,6 +192,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`video-depth-anything-metric-s`](../models/depth.md#video_depth_anything) | – | 836 | 780 | – | unsupported | – | – | – | – | 4581 | – |
 | [`video-depth-anything-s`](../models/depth.md#video_depth_anything) | – | 839 | 779 | – | unsupported | – | – | – | – | 4578 | – |
 | [`zipdepth-base`](../models/depth.md#zipdepth) | – | 15.2 | 17.4 | – | – | – | – | – | – | 1472 | – |
+| [`zipdepth-base-npu`](../models/depth.md#zipdepth) | – | 15.8 | 17.7 | – | unsupported | – | – | – | – | 1468 | – |
 | [`zoedepth-nk`](../models/depth.md#zoedepth) | 1268 | 778 | 785 | – | unsupported | – | – | – | 4223 | 3558 | – |
 
 Note: no Metal kernels for this family (card mps_kernels).
@@ -444,6 +445,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | model | time (ms): original fp32 | portable fp32 | portable fp16 | kernels fp16 | peak memory (MiB, process footprint, fastest dtype): original | portable |
 |---|---|---|---|---|---|---|
 | [`clipseg`](../models/promptable_segmentation.md#clipseg) | 67.6 | 44.7 | 37.7 | unsupported | 1606 | 1561 |
+| [`edgetam`](../models/promptable_segmentation.md#edgetam) | – | unsupported | – | unsupported | – | – |
 | [`efficientvit-sam-l0`](../models/promptable_segmentation.md#efficientvit_sam) | 70.5 | 50.6 | – | unsupported | 1959 | 1779 |
 | [`efficientvit-sam-l1`](../models/promptable_segmentation.md#efficientvit_sam) | 85.4 | 75.2 | – | unsupported | 2075 | 1783 |
 | [`efficientvit-sam-l2`](../models/promptable_segmentation.md#efficientvit_sam) | 102 | 91.2 | – | unsupported | 2144 | 2004 |
@@ -464,6 +466,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`sam3`](../models/promptable_segmentation.md#sam3) | 2203 | 3620 | 3688 | unsupported | 4842 | 5807 |
 
 Note: no Metal kernels for this family (card mps_kernels).
+Note: the family is not validated on MPS (card mps_dtypes).
 
 ## Detection
 
@@ -486,6 +489,8 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`faster-rcnn-r50-fpn-3x-coco`](../models/detection.md#rcnn) | 240 | 214 | 192 | – | unsupported | 1938 | 1932 |
 | [`grounding-dino-base`](../models/detection.md#grounding_dino) | 1132 | 1075 | – | unsupported | unsupported | 5081 | 3952 |
 | [`grounding-dino-tiny`](../models/detection.md#grounding_dino) | 912 | 846 | – | unsupported | – | 4899 | 4787 |
+| [`llmdet-base`](../models/detection.md#grounding_dino) | – | 1088 | – | – | unsupported | – | 3998 |
+| [`llmdet-tiny`](../models/detection.md#grounding_dino) | – | 885 | – | – | unsupported | – | 3822 |
 | [`lw-detr-large-coco`](../models/detection.md#lwdetr) | 88.2 | 88.5 | 72.7 | – | unsupported | 1765 | 1622 |
 | [`lw-detr-medium-coco`](../models/detection.md#lwdetr) | 56.8 | 158 | 47.2 | – | unsupported | 1660 | 1525 |
 | [`lw-detr-small-coco`](../models/detection.md#lwdetr) | 68.5 | 69.1 | 54.7 | – | unsupported | 1886 | 1781 |
@@ -511,6 +516,10 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`rtdetrv2-ms-coco`](../models/detection.md#rtdetrv2) | 122 | 67.9 | 62.7 | – | unsupported | 1996 | 1821 |
 | [`rtdetrv2-s-coco`](../models/detection.md#rtdetrv2) | 65.2 | 44.0 | 44.4 | – | unsupported | 1768 | 1650 |
 | [`rtdetrv2-x-coco`](../models/detection.md#rtdetrv2) | 238 | 114 | 109 | – | unsupported | 2356 | 2017 |
+| [`rtdetrv4-l-coco`](../models/detection.md#dfine) | – | 77.5 | 71.0 | – | unsupported | – | 2110 |
+| [`rtdetrv4-m-coco`](../models/detection.md#dfine) | – | 62.2 | 57.6 | – | unsupported | – | 1887 |
+| [`rtdetrv4-s-coco`](../models/detection.md#dfine) | – | 42.6 | 40.9 | – | unsupported | – | 1638 |
+| [`rtdetrv4-x-coco`](../models/detection.md#dfine) | – | 111 | 98.1 | – | unsupported | – | 2679 |
 | [`rtmdet-l-coco`](../models/detection.md#rtmdet) | 109 | 85.1 | 75.8 | – | unsupported | 2230 | 1941 |
 | [`rtmdet-m-coco`](../models/detection.md#rtmdet) | 71.9 | 56.0 | 51.4 | – | unsupported | 2155 | 1869 |
 | [`rtmdet-m-person`](../models/detection.md#rtmdet) | 69.8 | 53.4 | 48.8 | – | unsupported | 2022 | 1753 |
@@ -706,7 +715,11 @@ Note: no Metal kernels for this family (card mps_kernels).
 | model | time (ms): original fp32 | portable fp32 | portable fp16 | kernels fp16 | peak memory (MiB, process footprint, fastest dtype): original | portable |
 |---|---|---|---|---|---|---|
 | [`boq-dinov2`](../models/retrieval.md#boq) | 63.7 | 57.2 | 48.2 | unsupported | 1448 | 849 |
+| [`clip-b16-openai-text`](../models/retrieval.md#image_text) | – | 24.0 | 22.1 | unsupported | – | 1523 |
+| [`clip-b32-openai-text`](../models/retrieval.md#image_text) | – | 15.9 | 14.9 | unsupported | – | 1516 |
+| [`clip-l14-openai-text`](../models/retrieval.md#image_text) | – | 70.8 | 66.8 | unsupported | – | 1538 |
 | [`lvface-b`](../models/retrieval.md#lvface) | – | 19.9 | 18.4 | unsupported | – | 1882 |
+| [`lvface-l`](../models/retrieval.md#lvface) | – | 30.7 | 28.3 | unsupported | – | 2503 |
 | [`lvface-s`](../models/retrieval.md#lvface) | – | 11.1 | 10.1 | unsupported | – | 1717 |
 | [`lvface-t`](../models/retrieval.md#lvface) | – | 6.81 | 7.24 | unsupported | – | 1366 |
 | [`megaloc`](../models/retrieval.md#megaloc) | 58.5 | 53.8 | 45.2 | unsupported | 2092 | 2617 |
@@ -743,6 +756,14 @@ Note: the authors' code builds its DPT position embedding in float64 (src/model/
 Note: no Metal kernels for this family (card mps_kernels).
 Note: the authors' spherical-harmonic rotation (src/misc/sh_rotation.py) calls e3nn's wigner_D, which builds complex tensors on the device; MPS cannot concatenate complex tensors (cat_int32_t_float_float2).
 Note: upstream's Gaussian rotation (e3nn Wigner D) builds complex tensors, which MPS cannot concatenate (cat_int32_t_float_float2).
+
+### Multiview, synthetic, 512x512
+
+| model | time (ms): portable fp32 | portable fp16 | kernels fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|---|
+| [`triposr`](../models/multiview.md#triposr) | 2795 | 2525 | unsupported | 3126 |
+
+Note: no Metal kernels for this family (card mps_kernels).
 
 ### Multiview, synthetic, 448x672
 
