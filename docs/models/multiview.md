@@ -249,7 +249,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `mapanything-apache` | 0.00044 / 0.0009 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `map_geometry@7ae987ff90e0:sm_120`, `vit_gemm@f7a8a08e554c:sm_120` |
+| `mapanything-apache` | 0.00044 / 0.0009 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `map_geometry@7ae987ff90e0:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
 
 ### Limitations
 
