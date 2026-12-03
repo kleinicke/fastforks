@@ -292,3 +292,6 @@ Both load the vit_gemm kernel binary (fastforks/kernels vit_gemm-7891e113246b-sm
 
 ## 2026-12-03 vit_gemm rebuilt locally (CUDA 13.0): 7891e113246b -> 42a629ce00e8
 Re-keyed manifest, 7 golden.toml and `_measured_graphs.py`. Goldens (kernels): dinov3/insid3 10 pass, sam3 pass, dinov2 + sapiens2 (seg/pose/normal) + depth-anything 33 pass; policy/contract/docs/cards 2857 pass. gem-x-body golden fails on the npz sha vs golden.toml (golden/gem-x-body@1.npz dated 12-02 20:54 does not match the toml from f2784159a): not caused by the rebuild, owner's golden file needs regenerating. sam-3d-body golden npz is missing (skipped).
+
+## 2026-12-03 ConvNeXt (classification + features) trunk: fs depthwise 7x7
+shared/convnext_trunk now runs the tiled `fs.dwconv7_nhwc` kernel for batch 1 (cuDNN branch for small maps dropped). 224x224 kernels, graph, ms (before -> after): convnext_small.fb_in1k 1.95 -> 1.74, base 2.19 -> 1.81, large 3.60 -> 3.08. 13 graph rows re-keyed (+fs tag), 17 convnext goldens pass, policy suite passes. Command: scratch tm harness (gpulock-low), RTX 5060 Ti, 2026-12-03.

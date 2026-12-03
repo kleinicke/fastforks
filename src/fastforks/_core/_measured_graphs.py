@@ -1492,7 +1492,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_small.fb_in22k_ft_in1k_384@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
             ("17e4aa3c6ba437a7ba160dc2792c86ec35a22d4a9d51443f0422e97e14f49097",),
         ),
         _TORCH_214_NATIVE,
@@ -1501,7 +1501,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_small.fb_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
             ("5ec5ed9e97fb835093aaf3e6c3fce406b160b367117b6a2b8c7b703386218d1b",),
         ),
         _TORCH_214_NATIVE,
@@ -1531,7 +1531,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_small.fb_in22k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
             ("2457488bec2ffcb2061b9e3fdd63360114549615e3e35ef6dc5c5efe549cbbc9",),
         ),
         _TORCH_214_NATIVE,
@@ -1540,7 +1540,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_tiny.fb_in22k_ft_in1k_384@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
             ("a5cbe10cfa2e90ec787a082253033ac0a61de0264b68210815a988e53a1a5d7c",),
         ),
         _TORCH_214_NATIVE,
@@ -1559,7 +1559,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_small.fb_in22k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
             ("73a192db2a11f1afd86556fcbcdf589dab94af7d4e5a0fe3d57f492bca5159e1",),
         ),
         _TORCH_214_NATIVE,
@@ -1568,7 +1568,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_tiny.fb_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
             ("08b9dc9c3a3a29421de7996761e176501896d1ae7fc3085cf56a643772329276",),
         ),
         _TORCH_214_NATIVE,
@@ -1588,7 +1588,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_tiny.fb_in22k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
             ("77b619e187de71bce58721689da0c009e84cc20677293d7d43105307e34d868a",),
         ),
         _TORCH_214_NATIVE,
@@ -1696,7 +1696,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_large.fb_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
             ("657d0be988c24d14138f74805c34c69b5e493596a92dadbd3a63e7079ddbe28e",),
         ),
         _TORCH_214_NATIVE,
@@ -1710,7 +1710,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_large.fb_in22k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
             ("e70c6c68fbd2bc7a4151f6004553116f0787dd9c08162fcfced6064f9fe77cee",),
         ),
         _TORCH_214_NATIVE,
@@ -1719,7 +1719,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_base.fb_in22k_ft_in1k_384@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
             ("bc0cfafc7d7755e8271f51343c4374725bf6409c0434e64028a863c4aca7d9fe",),
         ),
         _TORCH_214_NATIVE,
@@ -1738,7 +1738,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_base.fb_in22k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
             ("4853efc8d5dd3ed9b0f888a9c601d7556373599f944f9ac79af8b8ec81aa7381",),
         ),
         _TORCH_214_NATIVE,
@@ -1747,7 +1747,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_base.fb_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
             ("0d397521d5943d55f8fda5d98560b70e9d8e6a4b68c26bdaf806669961123487",),
         ),
         _TORCH_214_NATIVE,
@@ -1756,7 +1756,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("convnext_tiny.fb_in22k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
+            ("fs@f6f8de2cca1e:sm_120", "fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120"),
             ("2b40f8d53b566a8c08c0c75f93ff5ac6fa33bd213afb27ee40766af7ffe5943b",),
         ),
         _TORCH_214_NATIVE,
