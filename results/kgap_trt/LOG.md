@@ -67,3 +67,16 @@ results/kgap/ga_batch5.jsonl: lw-detr-large 10.76 -> 5.65 ms, lw-detr-medium 9.1
 
 ## 2026-12-03 SPP max pools as chained 5x5 pools (shared cspnext + rtmo)
 RTX 5060 Ti, graphenv protocol. 5/9/13 stride-1 pools = 5, 5∘5, 5∘5∘5 (values identical, checked bit-exact on CPU fp32 and CUDA fp16 channels_last, 3 shapes). rtmpose-l-384 9.15 -> 8.57 ms (GPU time of the three pools 0.79 -> ~0.2 ms); rtmdet-l-coco unchanged (6.07, pools small at 800x1344); rtmo-l 7.96 ms. TRT rtmpose-l-384 7.08. Tests: rtmo/rtmdet/policy 2745 passed.
+
+## 2026-12-03 fvm_conv tile-config sweep (rtmpose-l-384 b16, resnet152, rtmdet-m)
+
+Hooked `conv_ops._conv_impl`, timed every unique conv shape under cfg 0-16 vs the rule (scratch microbench, gpulock-low, RTX 5060 Ti).
+Oracle best-per-shape vs rule: rtmpose-l-384 4.79 -> 4.58 ms conv sum (4 %), resnet152 b1 3.09 -> 2.98, rtmdet-m b1 2.50 -> 2.40 (batch-1 shapes
+sit on the ~19 us launch floor, differences are timing noise). Only real signal: small spatial (12x9), K >= 512 prefers cfg 7 over 8 (-15..20 % on
+those convs, ~3 % of total). Rule change would touch every fvm_conv family for < 1 % end to end: not done. Result: no change.
+
+## 2026-12-03 SD2 GroupNorm statistics via group_silu tile kernels (marigold-depth-v1-1 994x1482)
+- Change: `shared/sd2/net/fast._group_affine` uses `group_silu.group_stats` (tile_moments + group_moments, fp32) for maps <= 32M elements; var_mean stays above (largest VAE maps).
+- Before/after kernels: 237.8 -> 231.8 ms (x2 rounds: 237.78/238.13 vs 231.80/232.01), peak alloc 2450 -> 2456 MB, reserved 2720 unchanged. TRT not compared for this family (gap ~1.5x remains: convs + residual adds).
+- Kernels GPU goldens pass (depthfm-v1, lotus-normal-d/g, marigold-depth-v1-1, marigold-normals-lcm, stablenormal-turbo). GTX: RTX 5060 Ti, scratch/gn_ab.py, date 2026-12-03.
+- Test hang (2026-12-03): the pytest runs of test_group_norm/test_kernels_structure/test_policy without CUDA_VISIBLE_DEVICES= created CUDA contexts and hung 14-27 min (GPU-marked tests waiting on the GPU/lock), blocking gpulock waiters. Killed. Rule: tests of CPU-only scope run with CUDA_VISIBLE_DEVICES= and `timeout`; GPU goldens only under gpulock-low. CPU rerun of test_group_norm + test_kernels_structure passed (4 s).
