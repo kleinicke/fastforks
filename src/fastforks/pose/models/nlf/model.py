@@ -58,7 +58,9 @@ def sample(levels: list[torch.Tensor], cameras: host.Crops) -> torch.Tensor:
         seen = pixels @ homographies.transpose(1, 2)  # [K, 384 * 384, 3]
         position = seen[..., :2] / seen[..., 2:]
         size = torch.tensor([image.shape[-1], image.shape[-2]], dtype=torch.float32, device=device)
-        grid = (position * (2 / (size - 1).clamp(min=1)) - 1).half()  # upstream rounds the grid to float16
+        # a pixel whose ray runs along the image plane, or far outside, has no finite float16 position: it is outside
+        grid = (position * (2 / (size - 1).clamp(min=1)) - 1).nan_to_num(nan=-2.0).clamp(-2.0, 2.0)
+        grid = grid.half()  # upstream rounds the grid to float16
         # sampled in float32: float16 grid_sample is wrong on some CPUs; the K crops share one tall grid
         got = F.grid_sample(
             image.float(), grid.float().reshape(1, -1, host.SIZE, 2), mode="bilinear", align_corners=True
