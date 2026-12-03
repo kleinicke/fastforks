@@ -91,6 +91,18 @@ _DINOV3_VITH16PLUS: _Resources = (
     _DINOV3_VIT_KERNELS,
     ("3e1d4d18b9bfa9f28fad8e9de6a783f1313532d3460efa4cd0b12521d81d1a4d",),
 )
+_DINOV3_VITB16: _Resources = (
+    _DINOV3_VIT_KERNELS,
+    ("9a21ac3df0c63839d62612dda6f454d816c25611cc7a52966ed5a5a94921dc8b",),
+)
+_DINOV3_VITL16: _Resources = (
+    _DINOV3_VIT_KERNELS,
+    ("dcb2e45127cccbf1601e5f42fef165eea275c8e5213197e8dcf3f48822718179",),
+)
+_DINOV3_CONVNEXT_LARGE: _Resources = (
+    _DINOV3_CONVNEXT_KERNELS,
+    ("8bab82eaa133954d0557bebf70416e0b667fa417a19ea47b697683b34190633d",),
+)
 _DINOV3_CONVNEXT_BASE: _Resources = (
     _DINOV3_CONVNEXT_KERNELS,
     ("ec90bd798b5fc5b8e30443796a6c24a7a73e28ad85c6c0ceda78b1d249a694cc",),
@@ -393,20 +405,41 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ("dinov3-vith16plus@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         _DINOV3_VITH16PLUS, _TORCH_214_NATIVE, _TORCH_214_ASYNC
     ),
+    # DINOv3 ViT-B/16 (vit_gemm). Measured deltas: native -1.456 ms (2.817 -> 1.361; reserved 190 -> 196 MB);
+    # cudaMallocAsync -1.598 ms (2.979 -> 1.381; reserved 224 -> 224 MB). Outputs identical.
+    # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
+    ("dinov3-vitb16@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        _DINOV3_VITB16, _TORCH_214_NATIVE, _TORCH_214_ASYNC
+    ),
+    # DINOv3 ViT-L/16 (vit_gemm). Measured deltas: native -3.294 ms (6.375 -> 3.081; reserved 638 -> 642 MB);
+    # cudaMallocAsync -3.294 ms (6.419 -> 3.125; reserved 672 -> 672 MB). Outputs identical.
+    # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
+    ("dinov3-vitl16@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        _DINOV3_VITL16, _TORCH_214_NATIVE, _TORCH_214_ASYNC
+    ),
+    # DINOv3 ConvNeXt Large. Measured deltas: native -0.989 ms (4.705 -> 3.716; reserved 450 -> 474 MB);
+    # cudaMallocAsync -1.576 ms (5.318 -> 3.742; reserved 480 -> 512 MB). Outputs identical.
+    # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
+    ("dinov3-convnext-large@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        _DINOV3_CONVNEXT_LARGE, _TORCH_214_NATIVE, _TORCH_214_ASYNC
+    ),
     # DINOv3 ConvNeXt Base. Request-15 deltas: -17.271, -15.698 ms.
     # Receipt SHA-256 3f03004acd403c87509e50ed50e0e0959d115dbfa4958bd046c7ea31b72cfb2b.
+    # cudaMallocAsync (2026-12-03): 4.972 -> 2.327 ms, outputs identical (raw/2026-12-03_vitfam/graph_admit.jsonl).
     ("dinov3-convnext-base@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        _DINOV3_CONVNEXT_BASE, _TORCH_214_NATIVE
+        _DINOV3_CONVNEXT_BASE, _TORCH_214_NATIVE, _TORCH_214_ASYNC
     ),
     # DINOv3 ConvNeXt Small. Request-15 deltas: -17.824, -19.294 ms.
     # Receipt SHA-256 a70293a99b21e39f6cd78f304241fe6bdeafedeb16160a18b4c8d1a0390df78e.
+    # cudaMallocAsync (2026-12-03): 5.005 -> 2.117 ms, outputs identical (raw/2026-12-03_vitfam/graph_admit.jsonl).
     ("dinov3-convnext-small@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        _DINOV3_CONVNEXT_SMALL, _TORCH_214_NATIVE
+        _DINOV3_CONVNEXT_SMALL, _TORCH_214_NATIVE, _TORCH_214_ASYNC
     ),
     # DINOv3 ConvNeXt Tiny. Request-15 deltas: -11.659, -9.118 ms.
     # Receipt SHA-256 66a02143d0fe1ac677d78293842545d1ffeb529c78a837f2cc93771344e280f0.
+    # cudaMallocAsync (2026-12-03): 2.897 -> 1.330 ms, outputs identical (raw/2026-12-03_vitfam/graph_admit.jsonl).
     ("dinov3-convnext-tiny@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        _DINOV3_CONVNEXT_TINY, _TORCH_214_NATIVE
+        _DINOV3_CONVNEXT_TINY, _TORCH_214_NATIVE, _TORCH_214_ASYNC
     ),
     # SegNeXt MSCAN-S. Request-15 deltas: -13.554, -23.325 ms.
     # Receipt SHA-256 37b289ec759650893d852131ed7744afae6ae9c7b562ce96c0051468df611922.
