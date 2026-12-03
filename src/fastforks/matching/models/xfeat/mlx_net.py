@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import fixed_mean, mx
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc
 from fastforks.shared.mlx_port import tensor
 
@@ -116,7 +116,8 @@ class MlxDense:
         if x.shape[1:3] != (h, w):  # upstream resizes always: at the same size that is the identity
             x = _resize(x, h, w)
         x = x.mean(axis=-1, keepdims=True)
-        x = (x - x.mean()) * mx.rsqrt(x.var() + self.eps)  # `InstanceNorm2d(1)`
+        mean = fixed_mean(x, (0, 1, 2, 3))  # `InstanceNorm2d(1)`, safe in the compiled trace over any size
+        x = (x - mean) * mx.rsqrt(fixed_mean(mx.square(x - mean), (0, 1, 2, 3)) + self.eps)
         skip = x.reshape(1, h // 4, 4, w // 4, 4).mean(axis=(2, 4))[..., None]
         x1 = _run(x, self.blocks[0]) + (skip * self.skip[0].reshape(-1) + self.skip[1])
         x3 = _run(_run(x1, self.blocks[1]), self.blocks[2])
