@@ -162,3 +162,8 @@ cudnn_hacc on a subset of the 3x3 convs (init_conv, upsample_weight.0, flow_head
 - `Kernels.linear` / `residual_linear`: the CUTLASS GEMM (isolated 8-15 % faster than cuBLAS fp16-accumulate on 7112x1536x{8192,4608,1536}) replaces F.linear for qkv, proj and SwiGLU fc1; proj and the fc2 (acc32, as before) also fold `x + g * (.)` into the epilogue (no addcmul pass). Only for fp16 streams; the fp32 info-sharing blocks keep cuBLAS. card kernels += dpt_fused.
 - mapanything-apache 336x518 kernels: 458.9 -> 435.4 ms (TRT 366.9), peak alloc 3306 MB unchanged (first step alone, linear only: 444.2). Standard protocol, scratch/tmf.sh, RTX 5060 Ti, 2026-12-03.
 - Golden (GPU, kernels) mapanything-apache passes. Remaining: the 7113-row global blocks use misaligned (align2) cuBLAS tiles for w3 (acc32 dpt equal), GEMM-bound otherwise.
+
+## memfof: fuse_bias on the fp16-accumulate 3x3 convs (2026-12-03)
+`_hacc_conv` passes `fuse_bias=True` (no separate broadcast bias-add kernel). 1080x1920 kernels: 276.3 -> 269.5 ms,
+launches 952 -> 881, peak 923 -> 924 MB (TRT 160). All 4 memfof kernels goldens pass. RTX 5060 Ti, 540x960/1080x1920 via scratch/tmf.sh.
+Remaining: bias adds of non-hacc convs, GMA einsum/softmax path, corr_lookup 29.5 ms, fp16 copies 12.5 ms.

@@ -100,7 +100,9 @@ def _refine_fused(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
 def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
     """`Conv2d` with fp16 accumulation (cuDNN half-compute plan), fp16 in and out."""
     x = x if x.dtype == torch.float16 else x.half()
-    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
+    return cudnn_hacc.conv_half_acc(  # ty: ignore[invalid-argument-type]
+        x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, fuse_bias=True
+    )
 
 
 # 3 x 3 convolutions run with fp16 accumulation: the head convolutions and the first two feature-encoder stages. Each
