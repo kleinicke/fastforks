@@ -593,12 +593,12 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 - Licence evidence: https://github.com/isarandi/nlf/blob/29046738a8101c15dc366ab45945b45e40debf17/README.md ; https://github.com/isarandi/nlf/releases/tag/v0.3.2
 - Training data: the paper trains on a large mix of 3D human datasets (and 2D ones); the release does not list the set of this checkpoint
 - Licence note: The weights and the canonical body constants are offered for noncommercial research use only; the code is MIT. They are downloaded only with FASTFORKS_NONCOMMERCIAL=1 and are not mirrored.
-- Kernel libraries: none (Not added yet: portable only in this first port, and no CUDA measurement to start from.)
+- Kernel libraries: none (No kernel library covers the network yet. Profile (float16, 5 crops, 19 ms, channels_last): 6.5 ms are elementwise adds, SiLU, scales and means around the convolutions (341 add launches), the rest cuDNN convolutions. Needs a fused conv + SiLU / residual / squeeze-excite epilogue for EfficientNetV2 (a convnet kernel), not an existing library.)
 - Variants: `nlf-l`
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, translation, focal, keypoint_uncertainties; label_set: `smpl-24`
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `nlf-l` not measured yet
-- no kernels: Not added yet: portable only in this first port, and no CUDA measurement to start from.
+- no kernels: No kernel library covers the network yet. Profile (float16, 5 crops, 19 ms, channels_last): 6.5 ms are elementwise adds, SiLU, scales and means around the convolutions (341 add launches), the rest cuDNN convolutions. Needs a fused conv + SiLU / residual / squeeze-excite epilogue for EfficientNetV2 (a convnet kernel), not an existing library.
 - `nlf-l` 1080x1920, first call: portable + torch.compile 15 s (cold Inductor cache), TensorRT fp16 38 s (ONNX + engine).
 - `nlf-l` 360x640, first call: portable + torch.compile 23 s (cold Inductor cache), TensorRT fp16 37 s (ONNX + engine).
 - `nlf-l` original 1080x1920, original 360x640: the authors' mixed-precision option (float16); upstream crop warp + EfficientNetV2-L (float16 (network and field weights)) + decode + reconstruction (tools/reference/nlf.py), boxes given
@@ -621,7 +621,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable float32 and ker
 - One augmentation and no white padding of image borders (upstream's released export): joints of people cut off by the frame are less reliable.
 - keypoint_scores are exp(-expected error in metres), not detection confidences.
 - Compared with upstream's code on a Mac (one crop of one image, network in float32).
-- CUDA is unmeasured.
+- On CUDA, float16 deviates from float32 by at most 0.33 px (2D) and 0.8 mm (3D) on the golden input; the card default stays float32.
 
 </details>
 
