@@ -87,28 +87,57 @@ def _mlp_fused(x: torch.Tensor, y: torch.Tensor, fc1: nn.Linear, fc2: nn.Linear)
     return f.gemm(hid, fc2.weight, fc2.bias, res=res).view(b, h, w, c).permute(0, 3, 1, 2)
 
 
+def _dw_norm(conv: nn.Conv2d, norm: nn.Module, x: torch.Tensor) -> torch.Tensor:
+    """`norm(conv(x).permute(0, 2, 3, 1))`: one `recover_motion` kernel for a channels-last fp16 input."""
+    taps = getattr(conv, "dw_taps", None)
+    if taps is not None and x.is_contiguous(memory_format=torch.channels_last) and x.data_ptr() % 4 == 0:
+        return recover_motion.dwconv7_layer_norm(x, taps, cast("torch.Tensor", conv.bias), norm)
+    return norm(conv(x).permute(0, 2, 3, 1))
+
+
 def _cn_block_fused(self: CNBlock, x: torch.Tensor) -> torch.Tensor:
-    y = self.block[2](self.block[0](x).permute(0, 2, 3, 1))
-    return _mlp_fused(x, y, self.block[3], self.block[5])
+    return _mlp_fused(x, _dw_norm(self.block[0], self.block[2], x), self.block[3], self.block[5])
 
 
 def _convnext_block_fused(self: ConvNextBlock, x: torch.Tensor) -> torch.Tensor:
-    y = self.norm(self.dwconv(x).permute(0, 2, 3, 1))
-    return self.final(_mlp_fused(x, y, self.pwconv1, self.pwconv2))
+    return self.final(_mlp_fused(x, _dw_norm(self.dwconv, self.norm, x), self.pwconv1, self.pwconv2))
+
+
+@torch.no_grad()
+def _prepare_dw_norm(conv: nn.Conv2d) -> None:
+    """Give a ConvNeXt 7 x 7 depthwise conv its fp32 `[49, C]` taps for `recover_motion.dwconv7_layer_norm`."""
+    c = conv.out_channels
+    if (
+        conv.groups == c == conv.in_channels
+        and conv.kernel_size == (7, 7)
+        and conv.padding == (3, 3)
+        and conv.stride == (1, 1)
+        and conv.dilation == (1, 1)
+        and conv.bias is not None
+        and c % 32 == 0
+        and c <= recover_motion.DWLN_CHANNELS
+    ):
+        taps = conv.weight[:, 0].float().permute(1, 2, 0).reshape(49, c).contiguous()
+        conv.register_buffer("dw_taps", taps, persistent=False)
 
 
 def _fuse_mlps(net: nn.Module, device: torch.device) -> int:
-    """Route the ConvNeXt MLPs (Linear-GELU-Linear + residual) through `dpt_fused` GEMM epilogues."""
+    """Route the ConvNeXt MLPs (Linear-GELU-Linear + residual) through `dpt_fused` GEMM epilogues.
+
+    The 7 x 7 depthwise conv + LayerNorm before each runs as one `recover_motion` kernel.
+    """
     _FUSED[:] = [dpt_fused.load(device)]
     n = 0
     for m in net.modules():
         if isinstance(m, CNBlock):
-            ok, fn = m.block[3].in_features % 8 == 0, _cn_block_fused
+            ok, fn, conv = m.block[3].in_features % 8 == 0, _cn_block_fused, m.block[0]
         elif isinstance(m, ConvNextBlock):
-            ok, fn = m.pwconv1.in_features % 8 == 0 and m.pwconv1.out_features % 8 == 0, _convnext_block_fused
+            ok = m.pwconv1.in_features % 8 == 0 and m.pwconv1.out_features % 8 == 0
+            fn, conv = _convnext_block_fused, m.dwconv
         else:
             continue
         if ok:
+            _prepare_dw_norm(conv)
             override(m, fn)
             n += 1
     return n

@@ -8,8 +8,9 @@ from fastforks._core.kernels import cubin_library, linear
 
 _MOTION_CHANNELS = 126
 _TILE = 5
+DWLN_CHANNELS = 768
 
-SIGNATURES = {"pack": "ppppiilllll"}
+SIGNATURES = {"pack": "ppppiilllll"} | {f"dwln7_{t}": "ppppppiiif" for t in (8, 16, 32)}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -38,5 +39,46 @@ def pack(motion: torch.Tensor, tile: torch.Tensor, flow: torch.Tensor) -> torch.
         w,
         *flow.stride(),
         out.numel(),
+    )
+    return out
+
+
+def dwconv7_layer_norm(
+    x: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor, norm: torch.nn.Module, tile: int | None = None
+) -> torch.Tensor:
+    """`layer_norm(conv2d(x, w, bias, padding=3, groups=C).permute(0, 2, 3, 1))` of a ConvNeXt block in one kernel.
+
+    `x` channels-last fp16 `[B, C, H, W]` (C % 32 == 0, C <= 768), `weight` fp32 `[49, C]` (the 7 x 7 taps), `bias`,
+    `norm.weight`, `norm.bias` fp16 `[C]`. Returns the normalized `[B, H, W, C]` fp16 (rows contiguous).
+    """
+    b, c, h, w = x.shape
+    if (
+        c % 32
+        or c > DWLN_CHANNELS
+        or not x.is_contiguous(memory_format=torch.channels_last)
+        or weight.shape != (49, c)
+        or weight.dtype != torch.float32
+        or any(t.shape != (c,) or t.dtype != torch.float16 for t in (bias, norm.weight, norm.bias))
+        or x.dtype != torch.float16
+    ):
+        msg = f"Expected channels-last fp16 [B, C, H, W] with C % 32 == 0 and C <= {DWLN_CHANNELS}, fp32 [49, C] taps"
+        raise ValueError(msg)
+    tile = tile or (8 if c <= 384 else 32)  # noqa: PLR2004 - measured, RTX 5060 Ti
+    out = torch.empty((b, h, w, c), device=x.device, dtype=x.dtype)
+    load(x.device).launch(
+        f"dwln7_{tile}",
+        (b * h * ((w + tile - 1) // tile), 1, 1),
+        (c // 2, 1, 1),
+        x,
+        weight,
+        bias,
+        norm.weight,
+        norm.bias,
+        out,
+        h,
+        w,
+        c,
+        float(norm.eps),
+        smem=tile * c * 2,
     )
     return out

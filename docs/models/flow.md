@@ -42,9 +42,9 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`raft-large-kitti`](#raft) | yes | 0.614 † | 84.2, 5.7x | 352, 0.032x |
 | [`raft-large-things`](#raft) | yes | 4.834 | 83.5, 5.8x | 352, 0.032x |
 | [`raft-small`](#raft) | yes | 7.834 | 36.5, 5.4x | 204, 0.019x |
-| [`recover-cx`](#recover) | yes | 1.043 † | 68.6, 2.6x | 612, 0.52x |
-| [`recover-mn`](#recover) | yes | 1.681 † | 41.8, 2.5x | 676, 0.65x |
-| [`recover-rn`](#recover) | yes | 1.292 † | 51.3, 2.5x | 672, 0.64x |
+| [`recover-cx`](#recover) | yes | 1.043 † | 55.6, 3.2x | 592, 0.51x |
+| [`recover-mn`](#recover) | yes | 1.681 † | 28.3, 3.6x | 416, 0.4x |
+| [`recover-rn`](#recover) | yes | 1.292 † | 37.0, 3.5x | 412, 0.39x |
 | [`sea-raft-m`](#sea_raft) | yes | 0.880 † | 73.4, 5.0x | 454, 0.053x |
 | [`sea-raft-m-kitti`](#sea_raft) | yes | 0.808 † | 73.3, 5.0x | 454, 0.053x |
 | [`sea-raft-m-spring`](#sea_raft) | yes | 6.783 † | 23.5, 2.4x | 194, 0.24x |
@@ -782,9 +782,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `recover-cx` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 179<br>107<br>68.6<br>89.9<br>47.5 | 1066 / 1168<br>733 / 892<br>559 / 612<br>504 / 572<br>603 / 632 |
-| `recover-rn` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 130<br>64.1<br>51.3<br>48.8<br>28.9 | 950 / 1046<br>590 / 672<br>590 / 672<br>375 / 432<br>419 / 466 |
-| `recover-mn` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 103<br>45.5<br>41.8<br>32.2<br>21.2 | 921 / 1036<br>580 / 676<br>580 / 676<br>365 / 416<br>425 / 466 |
+| `recover-cx` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 179<br>107<br>55.6<br>89.9<br>47.5 | 1066 / 1168<br>733 / 892<br>561 / 592<br>504 / 572<br>603 / 632 |
+| `recover-rn` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 130<br>64.1<br>37.0<br>48.8<br>28.9 | 950 / 1046<br>590 / 672<br>394 / 412<br>375 / 432<br>419 / 466 |
+| `recover-mn` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 103<br>45.5<br>28.3<br>32.2<br>21.2 | 921 / 1036<br>580 / 676<br>349 / 416<br>365 / 416<br>425 / 466 |
 
 <details><summary>Details</summary>
 
@@ -828,9 +828,9 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `recover-cx` | 0.00353 / 0.01055 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flow_upsample@5eca8c1a6d3b:sm_120`, `recover_motion@22e3acc5bbcd:sm_120` |
-| `recover-rn` | 0.00259 / 0.01058 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flow_upsample@5eca8c1a6d3b:sm_120`, `recover_motion@22e3acc5bbcd:sm_120` |
-| `recover-mn` | 0.00762 / 0.04174 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `flow_upsample@5eca8c1a6d3b:sm_120`, `recover_motion@22e3acc5bbcd:sm_120` |
+| `recover-cx` | 0.00239 / 0.0075 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `recover_motion@19f53c9206b0:sm_120` |
+| `recover-rn` | 0.00205 / 0.00879 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `recover_motion@19f53c9206b0:sm_120` |
+| `recover-mn` | 0.0079 / 0.04396 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `recover_motion@19f53c9206b0:sm_120`, `seg_conv@8eec95783e28:sm_120` |
 
 </details>
 
