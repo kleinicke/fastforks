@@ -106,6 +106,10 @@ class Portable(Runner):
         """The decoder's InstanceNorm + SiLU."""
         return _inorm_silu_(x)
 
+    def _conv(self, x: torch.Tensor, w: torch.Tensor, bias: torch.Tensor | None) -> torch.Tensor:
+        """A decoder 3 x 3 convolution."""
+        return F.conv2d(x, w, bias, padding=1)
+
     def _normals(self, x: torch.Tensor) -> torch.Tensor:
         """Normalised float32 input -> raw normals at the input size (compute dtype, NCHW)."""
         bb = self.net.backbone
@@ -118,11 +122,11 @@ class Portable(Runner):
             t = self._block(layer, t)
         f = bb.ln1(t)[:, -gh * gw :].reshape(b, gh, gw, c).permute(0, 3, 1, 2)
         del t
-        f = self._norm_act(F.conv2d(f, *self.input_conv, padding=1))  # ty: ignore[no-matching-overload]
+        f = self._norm_act(self._conv(f, *self.input_conv))
         for w, bias in self.ups:
-            f = self._norm_act(_shuffle_cl(F.conv2d(f, w, bias, padding=1)))
+            f = self._norm_act(_shuffle_cl(self._conv(f, w, bias)))
         for w, bias in self.convs:
-            f = self._norm_act(F.conv2d(f, w, bias, padding=1))
+            f = self._norm_act(self._conv(f, w, bias))
         return F.conv2d(f, *self.out)
 
     def _run(self, image: torch.Tensor) -> torch.Tensor:
@@ -151,6 +155,9 @@ class Kernels(Portable):
 
     def _norm_act(self, x: torch.Tensor) -> torch.Tensor:
         return self.fast.norm_act(x, IN_EPS)
+
+    def _conv(self, x: torch.Tensor, w: torch.Tensor, bias: torch.Tensor | None) -> torch.Tensor:
+        return self.fast.conv(x, w, bias, 1)
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

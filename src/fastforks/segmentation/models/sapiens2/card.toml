@@ -43,7 +43,7 @@ cuda_dtype = "float16"
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["sapiens2_ops", "vit_gemm", "fastbb"]
+kernels = ["sapiens2_ops", "vit_gemm", "fastbb", "cudnn_hacc"]
 
 [output]
 label_set = "goliath-29"

@@ -41,7 +41,7 @@ mlx_dtypes = ["float32", "float16"]
 cuda_dtype = "float16"  # crops, decoding and keypoint mapping stay float32
 
 [modes.kernels]
-kernels = ["sapiens2_ops", "vit_gemm", "fastbb"]
+kernels = ["sapiens2_ops", "vit_gemm", "fastbb", "cudnn_hacc"]
 
 [output]
 label_set = "goliath-308"
