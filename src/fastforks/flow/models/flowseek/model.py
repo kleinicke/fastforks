@@ -12,7 +12,7 @@ from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import dpt_fused, flow_upsample, flowseek_corr
+from fastforks.kernels import cudnn_hacc, dpt_fused, flow_upsample, flowseek_corr
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels import fold_bn
 
@@ -105,6 +105,14 @@ def _refine_fused(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
         return block.final(out.view(b, h, w, c).permute(0, 3, 1, 2))
 
 
+def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    """`Conv2d` with fp16 accumulation (cuDNN half-compute plan), fp16 in and out, the bias in the epilogue."""
+    x = x if x.dtype == torch.float16 else x.half()
+    return cudnn_hacc.conv_half_acc(  # ty: ignore[invalid-argument-type]
+        x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, fuse_bias=True
+    )
+
+
 def _fold_batchnorms(net: torch.nn.Module) -> None:
     """Fold each ResNet BatchNorm of the motion-basis encoder into the convolution before it (the `bn` is then gone)."""
     for m in net.modules():
@@ -128,6 +136,10 @@ class Kernels(Portable):
         super().__init__(ctx)
         _fold_batchnorms(self.net)
         half_weights(self.net)  # reuse cast weights across the depth encoder and recurrent updates
+        cudnn_hacc.load(ctx.device)
+        for m in self.net.modules():
+            if isinstance(m, torch.nn.Conv2d) and m.kernel_size == (3, 3):
+                override(m, _hacc_conv)
         self.k = flowseek_corr.load(ctx.device)
         _FUSED[:] = [dpt_fused.load(ctx.device)]
         for block in self.net.update_block.refine:

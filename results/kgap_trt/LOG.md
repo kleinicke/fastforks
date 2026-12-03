@@ -175,3 +175,8 @@ affine_act8 grew by the same amount. 0.4 %, not worth the golden risk; reverted.
 ## flowseek-t: fold the motion-basis encoder BatchNorms into the convs (2026-12-03)
 Kernels mode `_fold_batchnorms` (as memfof): 1080x1920 224.1 -> 209.8 ms (launches 1107), peak 1161 MB, TRT 168. 3 flowseek kernels goldens pass.
 RTX 5060 Ti, scratch/tmf.sh flow flowseek-t 1080x1920.
+
+## flowseek-t: fp16-accumulate 3x3 convs with fused bias (2026-12-03)
+All 3x3 convs (motion-basis encoder, Depth Anything head, update block) through cudnn_hacc `fuse_bias=True`; card kernels += cudnn_hacc.
+1080x1920 kernels: 209.8 -> 170.5 ms (TRT 167.9), peak 1161 MB unchanged. 3 flowseek kernels goldens pass, policy/contract/docs tests pass.
+RTX 5060 Ti, scratch/tmf.sh flow flowseek-t 1080x1920. Idea carried over from memfof; candidate for other flow/dense families with ReLU CNNs.
