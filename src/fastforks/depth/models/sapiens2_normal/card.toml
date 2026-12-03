@@ -46,7 +46,7 @@ cuda_dtype = "float16"
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["sapiens2_ops", "swiglu"]
+kernels = ["sapiens2_ops", "vit_gemm", "fastbb"]
 
 # Not added: 0.8b (time-boxed first port) and 5b (does not fit a 16 GB GPU in fp32).
 
