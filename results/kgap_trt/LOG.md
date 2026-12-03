@@ -113,3 +113,6 @@ GELU fused in the fc1 epilogue, residual add fused in the fc2 epilogue (removes 
 | recover-rn | 43.24 | 40.82 | 28.9 | 466 -> 433 |
 | recover-mn | 34.49 | 32.01 | 21.2 | 420 -> 386 |
 Output max abs diff 0.008-0.012 on flow of mean magnitude 4.0; goldens (kernels) pass for cx/rn/mn. Accepted.
+
+## 2026-12-03 gmflow-scale1-things (1080x1920): TF32 for the fp32 matching GEMMs - rejected
+Current kernels 227.0 ms (the 446 ms in the gap table is stale; TRT 188.5). Scoped `allow_tf32` in `_chunked`: 211.0 ms, flow max diff 3e-3 px (mean 3e-4), but 6 of 9 gmflow kernels goldens fail (tolerances are tuned to the fp32 matching). Reverted; accuracy rule wins.
