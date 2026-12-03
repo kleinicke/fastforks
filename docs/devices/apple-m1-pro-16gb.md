@@ -581,7 +581,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`dwpose-l-384`](../models/pose.md#rtmpose) | 319 | 167 | 157 | 155 | – | 2.1x | 1.0x | 2034 | 1878 | 1938 |
 | [`dwpose-m`](../models/pose.md#rtmpose) | 192 | 56.1 | 52.4 | 50.9 | – | 3.8x | 1.0x | 1991 | 1698 | 1813 |
 | [`dwpose-s`](../models/pose.md#rtmpose) | 164 | 34.9 | 32.1 | 29.8 | – | 5.5x | 1.1x | 1885 | 1543 | 1614 |
-| [`dwpose-t`](../models/pose.md#rtmpose) | 158 | 29.2 | 28.0 | 23.7 | – | 6.7x | 1.2x | 1817 | 1482 | 1557 |
+| [`dwpose-t`](../models/pose.md#rtmpose) | 158 | 29.2 | 28.0 | 23.2 | – | 6.8x | 1.2x | 1817 | 1482 | 1500 |
 | [`gem-x-body`](../models/pose.md#gemx) | 2229 | 2203 | 1989 | unsupported | – | – | – | 7256 | 4546 | – |
 | [`hrnet-w32`](../models/pose.md#hrnet) | 304 | 141 | 122 | – | unsupported | – | – | 2014 | 1675 | – |
 | [`hrnet-w32-384`](../models/pose.md#hrnet) | 438 | 256 | 217 | – | unsupported | – | – | 2019 | 1690 | – |
@@ -610,8 +610,8 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`rtmpose-s-face6`](../models/pose.md#rtmpose) | 170 | 39.4 | 38.2 | 31.9 | – | 5.3x | 1.2x | 1861 | 1518 | 1587 |
 | [`rtmpose-s-halpe26`](../models/pose.md#rtmpose) | 160 | 30.9 | 28.4 | 24.9 | – | 6.4x | 1.1x | 1831 | 1500 | 1567 |
 | [`rtmpose-t`](../models/pose.md#rtmpose) | 157 | 25.7 | 25.6 | 20.1 | – | 7.8x | 1.3x | 1804 | 1460 | 1532 |
-| [`rtmpose-t-face6`](../models/pose.md#rtmpose) | 162 | 32.6 | 31.3 | 25.2 | – | 6.4x | 1.2x | 1820 | 1461 | 1533 |
-| [`rtmpose-t-halpe26`](../models/pose.md#rtmpose) | 156 | 25.5 | 25.6 | 20.0 | – | 7.8x | 1.3x | 1816 | 1454 | 1513 |
+| [`rtmpose-t-face6`](../models/pose.md#rtmpose) | 162 | 32.6 | 31.3 | 25.2 | – | 6.4x | 1.2x | 1820 | 1461 | 1493 |
+| [`rtmpose-t-halpe26`](../models/pose.md#rtmpose) | 156 | 25.5 | 25.6 | 19.8 | – | 7.9x | 1.3x | 1816 | 1454 | 1481 |
 | [`rtmpose-x-halpe26-384`](../models/pose.md#rtmpose) | 395 | 239 | 213 | 225 | – | 1.8x | 1.0x | 3244 | 2017 | 2130 |
 | [`rtmw-l`](../models/pose.md#rtmpose) | 294 | 142 | 125 | 137 | – | 2.1x | 0.9x | 2064 | 2079 | 2097 |
 | [`rtmw-l-384`](../models/pose.md#rtmpose) | 455 | 278 | 248 | 268 | – | 1.7x | 0.9x | 2071 | 2076 | 2127 |
@@ -624,7 +624,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`vitpose-plus-base`](../models/pose.md#vitpose) | 358 | 229 | 212 | – | 174 | 2.1x | 1.2x | 2557 | 1939 | 2006 |
 | [`vitpose-plus-huge`](../models/pose.md#vitpose) | 1543 | 1247 | 1158 | – | 1182 | 1.3x | 1.0x | 6040 | 4956 | 4957 |
 | [`vitpose-plus-large`](../models/pose.md#vitpose) | 842 | 646 | 603 | – | 526 | 1.6x | 1.1x | 5237 | 2663 | 2741 |
-| [`vitpose-plus-small`](../models/pose.md#vitpose) | 213 | 101 | 92.3 | – | 66.5 | 3.2x | 1.4x | 1865 | 1545 | 1633 |
+| [`vitpose-plus-small`](../models/pose.md#vitpose) | 213 | 101 | 92.3 | – | 56.7 | 3.7x | 1.6x | 1865 | 1545 | 1592 |
 | [`yunet-n`](../models/pose.md#yunet) | 34.1 | 24.9 | 21.6 | – | unsupported | – | – | 1453 | 1377 | – |
 | [`yunet-s`](../models/pose.md#yunet) | 30.5 | 21.1 | 19.4 | – | unsupported | – | – | 1456 | 1380 | – |
 

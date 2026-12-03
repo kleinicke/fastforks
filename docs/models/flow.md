@@ -794,7 +794,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/visinf/ReCoVEr/blob/503a27e38bad1080bd29da91df74c5523e11f8d8/LICENSE>
 - Training data: TartanAir, FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (TartanAir, FlyingChairs, FlyingThings3D (part of SceneFlow), then a mix of FlyingThings3D, Sintel, KITTI 2015 and HD1K (TSKH), as upstream's config/recover_*/Tartan*.json stages)
 - Options: `iters` = 4 (>= 1), `cuda_graphs` = True (speed only)
-- Kernel libraries: `recover_motion`, `flow_upsample`, `cudnn_hacc`
+- Kernel libraries: `recover_motion`, `flow_upsample`, `cudnn_hacc`, `dpt_fused`
 - Variants: `recover-cx`, `recover-rn`, `recover-mn`
 - Outputs: flow
 - Input size: any H x W >= 64, padded to a multiple of 8

@@ -6,9 +6,14 @@ on the host, and `dark_step` with the DARK decoding built on it.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 from . import AB_BITS, CUBIC_A, DARK_BOUND, DARK_EPS, PADDING, WARP_BITS
+
+if TYPE_CHECKING:
+    from fastforks._core.mlx import mx
 
 
 def crop_boxes(boxes: np.ndarray, height: int, width: int) -> tuple[np.ndarray, np.ndarray]:
@@ -53,30 +58,24 @@ def crop(image: np.ndarray, centre: np.ndarray, size: np.ndarray, height: int, w
 
 
 def crop_mlx(image: np.ndarray, centre: np.ndarray, size: np.ndarray, height: int, width: int) -> np.ndarray:
-    """`crop` on the MLX GPU (the same float32 arithmetic, a gather per bilinear tap): NumPy in and out."""
+    """`crop` on the MLX GPU (the same float32 arithmetic in one Metal kernel): NumPy in and out."""
     from fastforks._core.mlx import mx  # noqa: PLC0415 - MLX only
 
-    ih, iw = image.shape[-2:]
+    res = crop_lazy(image, centre, size, height, width, nhwc=False)
+    mx.eval(res)
+    return np.array(res)
+
+
+def crop_lazy(  # noqa: PLR0913 - `crop`'s operands and the layout
+    image: np.ndarray, centre: np.ndarray, size: np.ndarray, height: int, width: int, *, nhwc: bool = True
+) -> mx.array:
+    """`crop` as an unevaluated MLX array (`[P, height, width, 3]`, or `[P, 3, height, width]` without `nhwc`)."""
+    from . import mlx_crop  # noqa: PLC0415 - MLX only
+
     s = size[:, 0] / np.float32(width)
     x = fixed(centre[:, 0] - s * np.float32(width / 2), s, width)
     y = fixed(centre[:, 1] - s * np.float32(height / 2), s, height)
-    x0, y0 = np.floor(x), np.floor(y)
-    fx, fy = mx.array(x - x0), mx.array(y - y0)
-    x0, y0 = mx.array(x0), mx.array(y0)
-    pixels = mx.array(image[0].reshape(3, -1))
-    out = mx.zeros((3, centre.shape[0], height, width), dtype=mx.float32)
-    for dy, ty in ((0, 1 - fy), (1, fy)):
-        yy = y0 + dy
-        wy = (ty * ((yy >= 0) & (yy < ih)))[:, :, None]
-        row = mx.clip(yy, 0, ih - 1).astype(mx.int32)[:, :, None] * iw
-        for dx, tx in ((0, 1 - fx), (1, fx)):
-            xx = x0 + dx
-            wx = (tx * ((xx >= 0) & (xx < iw)))[:, None, :]
-            idx = row + mx.clip(xx, 0, iw - 1).astype(mx.int32)[:, None, :]
-            out = out + mx.round(pixels[:, idx] * 255) * (wy * wx)
-    res = mx.floor(out.transpose(1, 0, 2, 3) + 0.5)
-    mx.eval(res)
-    return np.array(res)
+    return mlx_crop.affine(image, x, y, nhwc=nhwc)
 
 
 def dark_step(
@@ -92,44 +91,47 @@ def dark_step(
     return ox.astype(np.float32), oy.astype(np.float32)
 
 
-def blur(hm: np.ndarray, sigma: float, radius: int) -> np.ndarray:
-    """Scipy `gaussian_filter(sigma, radius=radius)` over the last two axes, `reflect` (half-sample) border."""
+def _reflect(i: np.ndarray, n: int) -> np.ndarray:
+    """Indices `i` (outside `0..n-1` by at most `n`) under scipy's `reflect` (half-sample) border."""
+    return np.where(i < 0, -i - 1, np.where(i >= n, 2 * n - 1 - i, i))
+
+
+def blurred_around(hm: np.ndarray, x: np.ndarray, y: np.ndarray, sigma: float, radius: int) -> np.ndarray:
+    """The 3 x 3 pixels around `(x, y)` `[P, K]` of the Gaussian-blurred heatmaps `[P, K, h, w]`: `[P, K, 3, 3]`.
+
+    Scipy `gaussian_filter(sigma, radius=radius)` over the last two axes, `reflect` border, then edge-padded by one
+    pixel (a neighbour outside the map is the border pixel). Only these nine values are computed: DARK reads no others.
+    """
+    h, w = hm.shape[-2:]
     t = np.arange(-radius, radius + 1, dtype=np.float32)
     k = np.exp(-0.5 * (t / np.float32(sigma)) ** 2)
     k = (k / k.sum()).astype(np.float32)
-    for axis in (-1, -2):
-        n = hm.shape[axis]
-        i = np.arange(-radius, n + radius)
-        i = np.where(i < 0, -i - 1, np.where(i >= n, 2 * n - 1 - i, i))
-        x = np.take(hm, i, axis=axis)
-        x = np.lib.stride_tricks.sliding_window_view(x, 2 * radius + 1, axis=axis)
-        hm = (x * k).sum(-1)
-    return hm.astype(np.float32)
+    step, tap = np.array([-1, 0, 1]), np.arange(-radius, radius + 1)
+    xs = _reflect(np.clip(x[..., None] + step, 0, w - 1)[..., None] + tap, w)  # [P, K, 3, taps]
+    ys = _reflect(np.clip(y[..., None] + step, 0, h - 1)[..., None] + tap, h)
+    maps = np.arange(x.size).reshape(*x.shape, 1, 1, 1, 1) * (h * w)
+    idx = maps + ys[:, :, :, :, None, None] * w + xs[:, :, None, None, :, :]  # [P, K, dy, ty, dx, tx]
+    patch = np.take(hm, idx)
+    rows = patch[..., 0] * k[0]
+    for i in range(1, k.size):
+        rows += patch[..., i] * k[i]
+    out = rows[:, :, :, 0] * k[0]  # [P, K, dy, dx]
+    for j in range(1, k.size):
+        out += rows[:, :, :, j] * k[j]
+    return out
 
 
-def dark(
-    hm: np.ndarray,
-    sigma: float,
-    radius: int,
-    clip: tuple[float, float],
-    blurred: np.ndarray | None = None,
-) -> tuple[np.ndarray, np.ndarray]:
-    """(heatmap coordinates `[P, K, 2]` x, y after DARK, scores `[P, K]`) of float32 heatmaps `[P, K, h, w]`.
-
-    `blurred` is `blur(hm, sigma, radius)` when the caller computed it elsewhere (the MLX runner, on the GPU).
-    """
+def dark(hm: np.ndarray, sigma: float, radius: int, clip: tuple[float, float]) -> tuple[np.ndarray, np.ndarray]:
+    """(heatmap coordinates `[P, K, 2]` x, y after DARK, scores `[P, K]`) of float32 heatmaps `[P, K, h, w]`."""
     w = hm.shape[-1]
     flat = hm.reshape(*hm.shape[:2], -1)
     idx = flat.argmax(-1)
     score = np.take_along_axis(flat, idx[..., None], -1)[..., 0]
     xi, yi = idx % w, idx // w
-    lg = np.log((blur(hm, sigma, radius) if blurred is None else blurred).clip(*clip))
-    lg = np.pad(lg, ((0, 0), (0, 0), (1, 1), (1, 1)), mode="edge").reshape(*hm.shape[:2], -1)
-    wp = w + 2
-    c = (xi + 1) + (yi + 1) * wp
+    lg = np.log(blurred_around(hm, xi, yi, sigma, radius).clip(*clip))
 
     def at(dx: int, dy: int) -> np.ndarray:
-        return np.take_along_axis(lg, (c + dx + dy * wp)[..., None], -1)[..., 0]
+        return lg[:, :, dy + 1, dx + 1]
 
     i0 = at(0, 0)
     gx, gy = 0.5 * (at(1, 0) - at(-1, 0)), 0.5 * (at(0, 1) - at(0, -1))

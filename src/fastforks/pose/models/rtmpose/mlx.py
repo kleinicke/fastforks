@@ -1,9 +1,9 @@
 """RTMPose / RTMW / DWPose on Apple MLX: NumPy in and out, no torch on a warm conversion cache.
 
-An array runner (`Runner.arrays = "numpy"`): the crops (`shared.topdown.host`: the NumPy twin of mmpose's affine
-crop), the SimCC decoding and the mapping back to the image run in NumPy, the network is `mlx_net` read from the
-conversion cache (`mlx_port.recorded`: the first load of a variant converts the checkpoint, which imports torch).
-`model.py` keeps the torch runners.
+An array runner (`Runner.arrays = "numpy"`): the crops (`shared.topdown.mlx_crop`: mmpose's affine crop as one Metal
+kernel) stay on the GPU through the normalisation and the network, the SimCC decoding and the mapping back to the image
+run in NumPy; the network is `mlx_net` read from the conversion cache (`mlx_port.recorded`: the first load of a
+variant converts the checkpoint, which imports torch). `model.py` keeps the torch runners.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from fastforks.shared.topdown import host as topdown
 from .params import SPLIT, Params
 
 if TYPE_CHECKING:
+    from fastforks._core.mlx import mx
     from fastforks.pose._runner import Context
 
 __all__ = ["RUNNERS", "MlxPortable"]
@@ -56,8 +57,9 @@ class MlxPortable(HostTopDown):
             skeleton=lambda: self.skeleton(ctx),
             sources=(Path(mlx_net.__file__), Path(__file__).with_name("net.py"), Path(__file__).with_name("model.py")),
         )
-        self.mean = np.array(MEAN, np.float32).reshape(1, 3, 1, 1)
-        self.std = np.array(STD, np.float32).reshape(1, 3, 1, 1)
+        from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
+
+        self.mean, self.std = mx.array(MEAN, mx.float32), mx.array(STD, mx.float32)  # per channel (NHWC)
         self.flip = np.array(FLIP[ctx.variant.output_info["label_set"]])
         self.net_size = np.array([a.width, a.height], np.float32)
 
@@ -78,16 +80,16 @@ class MlxPortable(HostTopDown):
 
         return RTMPose(ctx.params).eval()
 
-    def logits(self, crops: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """float32 SimCC logits (x `[P, K, 2 w]`, y `[P, K, 2 h]`) of crops `[P, 3, h, w]` in 0..255."""
+    def logits(self, crops: mx.array) -> tuple[np.ndarray, np.ndarray]:
+        """float32 SimCC logits (x `[P, K, 2 w]`, y `[P, K, 2 h]`) of crops `[P, h, w, 3]` in 0..255."""
         from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
 
-        x = (crops.astype(np.float32) - self.mean) / self.std
+        x = (crops - self.mean) / self.std
         p = x.shape[0]
         flip = self.ctx.params.flip_test
         if flip:
-            x = np.concatenate([x, x[..., ::-1]])
-        mx_x, mx_y = self.mlx(mx.array(np.ascontiguousarray(x.transpose(0, 2, 3, 1))))
+            x = mx.concatenate([x, x[:, :, ::-1]])
+        mx_x, mx_y = self.mlx(x)
         mx.eval(mx_x, mx_y)
         sx, sy = np.array(mx_x, copy=False).astype(np.float32), np.array(mx_y, copy=False).astype(np.float32)
         if not flip:
@@ -102,12 +104,18 @@ class MlxPortable(HostTopDown):
 
     def crops(  # ty: ignore[invalid-method-override]
         self, image: np.ndarray, centre: np.ndarray, size: np.ndarray
-    ) -> np.ndarray:
-        """Crops in 0..255 at the network size."""
-        return topdown.crop_mlx(image, centre, size, self.ctx.params.height, self.ctx.params.width)
+    ) -> mx.array:
+        """Crops `[P, h, w, 3]` in 0..255 at the network size, on the GPU (evaluated with the network)."""
+        return topdown.crop_lazy(image, centre, size, self.ctx.params.height, self.ctx.params.width)
+
+    def join(self, crops: list[mx.array]) -> mx.array:
+        """The crops of several images as one batch."""
+        from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
+
+        return mx.concatenate(crops)
 
     def people(  # ty: ignore[invalid-method-override]
-        self, crops: np.ndarray, centre: np.ndarray, size: np.ndarray
+        self, crops: mx.array, centre: np.ndarray, size: np.ndarray
     ) -> dict[str, np.ndarray]:
         """SimCC decoding, mapped back to the input."""
         coords, score = decode(*self.logits(crops))

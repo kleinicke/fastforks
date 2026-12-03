@@ -3821,8 +3821,13 @@
    }
   },
   "dwpose-t@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
    "dtypes": {
-    "float16": "portable"
+    "float16": "portable",
+    "float32": "portable"
    },
    "mlx_default": [
     "portable",
@@ -6112,7 +6117,8 @@
     "float16"
    ],
    "dtypes": {
-    "float16": "portable"
+    "float16": "portable",
+    "float32": "portable"
    },
    "mlx_default": [
     "portable",
@@ -11271,6 +11277,13 @@
    }
   },
   "rtmpose-t-face6@1": {
+   "auto": [
+    "portable",
+    "float32"
+   ],
+   "dtypes": {
+    "float32": "portable"
+   },
    "mlx_default": [
     "portable",
     "float16"
@@ -11291,6 +11304,10 @@
    }
   },
   "rtmpose-t-halpe26@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
    "dtypes": {
     "float16": "portable"
    },
