@@ -144,9 +144,9 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`unidepth-v2-vitl14`](models/depth.md#unidepth-v2) | no | 0.0355 | 132.0 (994x1482) | 99.8 | 63.0 | – | 1153 |
 | [`prompt-depth-anything-l`](models/depth.md#prompt-depth-anything) | no | – | 380.8 (994x1482) | 111.9 | 63.4 | 6.0x vs original (994x1482) | 1075 |
 | [`midas-dpt-beit-large-512`](models/depth.md#midas-v31) | yes | 0.0487 | 333.2 (994x1482) | 78.8 | 63.9 | 5.2x vs original (994x1482) | 1003 |
+| [`zoedepth-nk`](models/depth.md#zoedepth) | yes | 0.0532 | 271.2 (994x1482) | 123.6 | 69.4 | 3.9x vs original (994x1482) | 1710 |
 | [`moge-2-vitl-normal`](models/depth.md#moge) | yes | 0.0357 | 170.7 (994x1482) | 140.2 | 73.4 | 2.3x vs original (994x1482) | 1498 |
 | [`sapiens2-normal-0.4b`](models/depth.md#sapiens2-normals) | unclear | – | – | 152.2 | 81.3 (2048x1536) | 1.9x vs portable | 1391 |
-| [`zoedepth-nk`](models/depth.md#zoedepth) | yes | 0.0532 | 271.2 (994x1482) | 123.6 | 88.9 | 3.1x vs original (994x1482) | 1771 |
 | [`lotus-normal-g-v1-1`](models/depth.md#lotus-normals) | yes | – | 344.1 (994x1482) | 267.5 | 114.6 | 3.0x vs original (994x1482) | 2427 |
 | [`lotus-normal-d-v1-1`](models/depth.md#lotus-normals) | yes | – | 344.3 (994x1482) | 267.6 | 115.0 | 3.0x vs original (994x1482) | 2427 |
 | [`marigold-normals-lcm-v0-1`](models/depth.md#marigold-normals-lcm) | yes | – | 279.5 (994x1482) | 272.0 | 118.5 | 2.4x vs original (994x1482) | 2322 |

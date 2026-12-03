@@ -574,3 +574,22 @@ def test_moge_folded_top_level_matches_the_conv_stack(name: str) -> None:
         )
     assert got.shape == want.shape
     torch.testing.assert_close(got.double(), want, rtol=0, atol=2e-5 * float(want.abs().max()))
+
+
+@pytest.mark.parametrize(("n_attractors", "dtype"), [(16, torch.float32), (1, torch.float32), (4, torch.float16)])
+def test_zoedepth_attract_matches_upstream_attractor(n_attractors, dtype):
+    """The kernels runner's three-pass `_attract` equals upstream `AttractorLayerUnnormed.forward` (inverse, mean)."""
+    from fastforks.depth.models.zoedepth.model import _attract  # noqa: PLC0415
+    from fastforks.depth.models.zoedepth.net.attractor import AttractorLayerUnnormed  # noqa: PLC0415
+
+    torch.manual_seed(n_attractors)
+    layer = AttractorLayerUnnormed(
+        8, 64, n_attractors, mlp_dim=16, alpha=1000, gamma=2, kind="mean", attractor_type="inv", memory_efficient=True
+    ).eval()
+    x, emb = torch.randn(2, 8, 7, 9), torch.randn(2, 8, 4, 5)
+    b_prev = (torch.rand(2, 64, 4, 5) * 3).to(dtype)
+    with torch.inference_mode():
+        want = layer(x, b_prev, emb, interpolate=True)[0]
+        got = _attract(layer, x, b_prev, emb, interpolate=True)[0]
+    assert got.dtype == want.dtype
+    torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-6)
