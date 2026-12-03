@@ -4,12 +4,14 @@ Faster versions of published vision models behind one API: stereo matching, mono
 classification, semantic and promptable segmentation (SAM), object detection and feature backbones (DINOv2, DINOv3).
 You load a model by its id and get the original network's output, faster.
 
-Docs, model tables and benchmarks: **[fastforks.dev](https://fastforks.dev)**.
+Docs, model tables and benchmarks: **[fastforks.dev](https://fastforks.dev)**. Also available as
+[ComfyUI nodes](#comfyui).
 
 Every model has two backends; kernels run only where the GPU and driver fit (otherwise `auto` uses portable):
 
 - **portable**: the original network in plain PyTorch, checked against the authors' code. Validated on CPU, NVIDIA
-  CUDA and Apple MPS; other PyTorch devices are untested.
+  CUDA and Apple MPS; other PyTorch devices are untested. On Apple silicon,
+  many models also have an [MLX](https://fastforks.dev/usage#apple-silicon-mlx) port.
 - **kernels**: the same network with our CUDA kernels (NVIDIA sm_80 or newer, Linux or Windows x86-64) and, for 19 families, Metal
   kernels on Apple silicon. Across the models and sizes we measured, the median is 1.6x faster than portable, with a
   quarter at 2.5x or more and the best at 11x (small classifiers at batch 1). A few plain ViT classifiers gain nothing
@@ -46,8 +48,6 @@ The task links go to the model pages, which list every model of the task with it
 memory. Not sure which model to use? The
 [overview](https://fastforks.dev/models) compares them per task and names the
 fastest, the most accurate and the best commercially usable ones.
-
-ComfyUI: all of this is also a [node pack](https://github.com/kleinicke/fastforks/tree/main/integrations/comfyui) with example workflows.
 
 ```python
 from fastforks import stereo
@@ -140,6 +140,22 @@ capability 8.0 or newer (RTX 30 series, A100 and later) and a driver >= 570. So 
 RTX 5060 Ti: `fastforks env` shows what your GPU would use, and
 [Other GPUs](https://fastforks.dev/other-gpus) explains how to measure it and send
 us the numbers.
+
+## ComfyUI
+
+The `fastforks` node pack brings these models to ComfyUI: one node per task with a model dropdown and automatic weight
+download, on Windows, Linux and macOS. Install it with ComfyUI-Manager (search for `fastforks`) or with
+
+```
+comfy node install fastforks
+```
+
+then restart ComfyUI; example workflows are among its templates. The same models run up to 29x faster than in popular
+nodes, with less VRAM (RTX 5060 Ti: Metric3D v2 normals 29x, Depth Anything V2 6x). Unlike the Python package,
+installing the pack allows downloading non-commercial weights (tagged `[non-commercial]`); set
+`FASTFORKS_COMMERCIAL_ONLY=1` to refuse every model not cleared for commercial use. See the
+[nodes and models](https://github.com/kleinicke/fastforks/tree/main/integrations/comfyui) and the
+[node reference](https://github.com/kleinicke/fastforks/blob/main/docs/comfyui.md).
 
 ## Models and licences
 
