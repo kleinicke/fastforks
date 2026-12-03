@@ -494,3 +494,7 @@ Rows: results/kgap_trt/final/sweep_fresh_2026-12-03c.jsonl (commit 893bef3b1).
 | mobilenetv4_conv_medium | 0.767 | 0.763 | 55 |
 | regnety_160 | n/a | 3.876 | 206 |
 Only models with BatchNormAct2d + act change (efficientformerv2); the others are within noise, as expected.
+
+## Item 4e: pe-* kernel-count check (2026-12-03, scratch/kprof.py, RTX 5060 Ti, pe-core-t16-384 at 384x384, kernels, graph admitted)
+0.736 ms GPU/call, 169 launches (12 blocks): flash splitkv attention 0.181 + combine 0.036, GEMMs ~0.26 (cutlass wmma/tensorop), LayerNorm 0.100 (27x), GELU 0.032 (13x), residual add 0.028 (26x), rope_qk 0.026, patch conv 0.037.
+Verdict: GPU-bound, not kernel-count bound (with the admitted graph wall ~ GPU time). Cheap-fusion candidates are only elementwise: add+LayerNorm (~0.1 ms) and GEMM-epilogue GELU/residual add (~0.06 ms), together at most ~0.16 ms (22 %) and each needs a new fused kernel (no existing fastbb/CNNKernels path applies to a ViT); not taken in this window. resnet18 / mobilenetv1: already fully fused (see 3i).
