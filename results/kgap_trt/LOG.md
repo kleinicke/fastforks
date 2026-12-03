@@ -39,3 +39,10 @@ tapnext (480x854, 24 frames): kernels 325.5 ms (graphenv), CUDA time ~321 ms at 
 TRT 69 ms is a network-only engine and not physically possible for the same workload. vit_gemm would give 10-20% on the GEMMs only (local-only kernel, not pursued).
 ppocrv5-mobile 1080x1920: pipeline split rec ~55 ms, text_boxes 14.7, line_crops 10.9, detect 7.4. TRT 2.68 ms is the detector only. Not comparable.
 Tracking patch of graph_admit.py (VideoQueries) and rows: results/kgap/ga_trk.jsonl, results/kgap_trt/prof_a.jsonl.
+
+## 2026-12-03 batch 2 graph admission (needs-review rows, matting/edges/retrieval/segmentation)
+Rows results/kgap/ga_batch2.jsonl (eager -> graph ms, diff 0.0 all). Newly admitted: mobilenet_v2.tv2_in1k 224 1.46 -> 0.57 (TRT 0.26),
+efficientformerv2_l 224 14.42 -> 3.17 (TRT 1.20; the site 3.05 value is restored), segformer-b5-face-parsing 1024x2048 19.24 -> 9.55 and 512 19.13 -> 9.32 (TRT 7.03).
+Already admitted at the default key (rows not stale; remaining gap is GPU time): coatnet_0_rw_224, u2net*, inspyrenet-fast, uvdoc, lvface-t/s/b/l, zipdepth-base.
+Not admitted (GPU-bound, <1.15x): tiny_vit_21m_512 3.61 -> 3.23, isnet 12.1 -> 12.1, hed 8.16 -> 8.20, lineart 9.9 -> 10.0.
+Failed to run: yunet-s/n, retinaface-mobilenet0.25 (pose task, not a pose-boxes model), clipseg (prompt input).

@@ -1371,4 +1371,52 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ("zipdepth-base@1", "kernels", "float16", "f32-bchw-contiguous", (994, 1482)): _profiles(
         _ZIPDEPTH_BASE, _TORCH_214_NATIVE
     ),
+    # mobilenet_v2.tv2_in1k@1 224x224. Deltas: -0.892 ms (1.462 -> 0.570; res 62 -> 70 MB).
+    # Rows in the maintainers' log: kgap/ga_batch2.jsonl
+    ("mobilenet_v2.tv2_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("7ebf99e03e254b273379b23edca7ec0da9f48273b23a332b93c1c99d49e86e8f",)), _TORCH_214_NATIVE
+    ),
+    # efficientformerv2_l.snap_dist_in1k@1 224x224. Deltas: -11.245 ms (14.416 -> 3.171; res 166 -> 266 MB).
+    # Rows in the maintainers' log: kgap/ga_batch2.jsonl
+    ("efficientformerv2_l.snap_dist_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("a92de90055b116562f85322e596494829e54d86c56471652e3c07ed39957c92a",)), _TORCH_214_NATIVE
+    ),
+    # segformer-b5-face-parsing@1 1024x2048. Deltas: -9.690 ms (19.239 -> 9.549; res 278 -> 404 MB).
+    # Rows in the maintainers' log: kgap/ga_batch2.jsonl
+    ("segformer-b5-face-parsing@1", "kernels", "float16", "f32-bchw-contiguous", (1024, 2048)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+                "seg_up@3e44e71200cd:sm_120",
+            ),
+            (
+                "01d82e818569beda6aec804642e34ce187bed43326337d52ce370ff015964d68",
+                "c2bec795a8c243db71bd95be538fd62559003566466c71237e45c99b920f4b62",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # segformer-b5-face-parsing@1 512x512. Deltas: -9.812 ms (19.128 -> 9.316; res 268 -> 362 MB).
+    # Rows in the maintainers' log: kgap/ga_batch2.jsonl
+    ("segformer-b5-face-parsing@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+                "seg_up@3e44e71200cd:sm_120",
+            ),
+            (
+                "01d82e818569beda6aec804642e34ce187bed43326337d52ce370ff015964d68",
+                "c2bec795a8c243db71bd95be538fd62559003566466c71237e45c99b920f4b62",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
 }
