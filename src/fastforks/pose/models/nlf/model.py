@@ -16,7 +16,7 @@ from torch import nn
 from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 from fastforks._core.checkpoint import load_strict
-from fastforks.pose._runner import Pose3DRunner, in_buckets
+from fastforks.pose._runner import Forward, Pose3DRunner, in_buckets
 
 from . import host, net
 
@@ -72,6 +72,7 @@ class Portable(Pose3DRunner):
     """Plain PyTorch. float16: the network; the crops are float16 in both modes (as upstream), the decode float32."""
 
     dtypes = ("float32", "float16")
+    compiled_methods = ("_decoded",)  # the network and the field read-out; the box geometry around it is NumPy
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and evaluate the localizer field at the 24 SMPL joints."""
@@ -85,15 +86,33 @@ class Portable(Pose3DRunner):
         del state
         nodes, eigenvalues, joints = (np.load(p, allow_pickle=False) for p in ctx.weights()[1:4])
         field = field.to(ctx.device).eval()
+        if ctx.device.type == "cuda":
+            torch.cuda.synchronize()  # without it the field's first matmuls fault: the upload reads the mapped checkpoint
         points = torch.from_numpy(np.ascontiguousarray(joints, np.float32)).to(ctx.device)
         self.weights, self.biases = field(points, nodes, eigenvalues)
         fold_batch_norms(network.eval())  # in float32, then the requested dtype
         self.net = network.to(ctx.device, ctx.torch_dtype)
+        self.layout = torch.channels_last if ctx.device.type == "cuda" else torch.contiguous_format  # cuDNN: no transposes
+        self.net.to(memory_format=self.layout)
         self.extra_shapes = host.extra_shapes()
 
     def networks(self) -> tuple[torch.nn.Module, ...]:
-        """The crop network; the geometry around it runs partly in NumPy, so there is no `module()`."""
+        """The crop network."""
         return (self.net,)
+
+    def module(self) -> torch.nn.Module:
+        """Crops `[B, 3, 384, 384]` (linear light with the gamma applied, in [0, 1]) -> `[B, 24, 6]`.
+
+        Per joint: 2D crop position (2), metric point (3) and uncertainty (1). The box geometry before (the virtual
+        cameras and their sampling) and after (the placement in the image) stays outside.
+        """
+        weights, biases, dtype = self.weights, self.biases, self.ctx.torch_dtype
+
+        def fn(network: torch.nn.Module, crops: torch.Tensor) -> torch.Tensor:
+            got = net.decode(network(crops.to(dtype)), weights, biases)
+            return torch.cat((got.pixels, got.points, got.uncertainty[..., None]), -1)
+
+        return Forward(self.net, fn, output_names=("joints",))
 
     def _decoded(self, crops: torch.Tensor) -> torch.Tensor:
         """Crops -> `[N, 24, 6]`: 2D crop position, metric point and uncertainty of every joint."""
@@ -106,12 +125,10 @@ class Portable(Pose3DRunner):
         assert boxes is not None  # noqa: S101 - the task API checks top-down calls
         height, width = image.shape[-2:]
         cameras = host.crop_cameras(boxes.float().cpu().numpy(), width, height)
-        crops = sample(pyramid(image.to(self.ctx.device)), cameras).to(self.ctx.torch_dtype)
-        got = (
-            torch.cat([in_buckets(self._decoded, chunk) for chunk in crops.split(CHUNKS[self.ctx.torch_dtype])])
-            .cpu()
-            .numpy()
-        )
+        crops = sample(pyramid(image.to(self.ctx.device)), cameras).to(self.ctx.torch_dtype, memory_format=self.layout)
+        # eager: the crops as they come; compiled (`compile()` replaces `_decoded`): padded to a person bucket, one graph each
+        run = in_buckets if type(self)._decoded is not Portable._decoded else (lambda f, c: f(c))  # noqa: SLF001
+        got = torch.cat([run(self._decoded, chunk) for chunk in crops.split(CHUNKS[self.ctx.torch_dtype])]).cpu().numpy()
         seen = host.people(got[..., :2], got[..., 2:5], got[..., 5], cameras, width, height)
         return {name: torch.from_numpy(np.ascontiguousarray(a)).to(self.ctx.device) for name, a in seen.items()}
 

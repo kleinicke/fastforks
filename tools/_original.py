@@ -1048,6 +1048,47 @@ def _vitpose(a: Any, full: str) -> Any:  # noqa: ANN401
     return call
 
 
+def _nlf(a: Any, full: str, fp16: bool) -> Any:  # noqa: FBT001  # noqa: ANN401
+    """Upstream's crop model and `_estimate_poses_batched` (`tools/golden/nlf.py`, `FF_NLF_REPO`), network float32.
+
+    The image is uint8 CHW on the GPU; the author's crop warp, network, decode and absolute reconstruction are inside the
+    timed call; the localizer field's weights are evaluated once at build (as upstream). The multi-person TorchScript
+    (AGPL detector, SMPL fitting) is not used: the boxes are given.
+    """
+    import tempfile  # noqa: PLC0415
+
+    import torch  # noqa: PLC0415
+
+    from fastforks._core import registry  # noqa: PLC0415
+
+    repo = os.environ.get("FF_NLF_REPO")
+    if not repo:
+        msg = "FF_NLF_REPO: a checkout of isarandi/nlf with the pinned commit (tools/golden/nlf.py)"
+        raise RuntimeError(msg)
+    g = _golden("nlf")
+    card, variant = registry.resolve("pose", full)
+    files = registry.weights(card, variant, allow_download=False)
+    constants = Path(tempfile.mkdtemp(prefix="ff-nlf-"))
+    (constants / "canonical_joints").mkdir()
+    (constants / "canonical_joints" / "smpl.npy").symlink_to(files[3])
+    (constants / "canonical_nodes3.npy").symlink_to(files[1])
+    (constants / "canonical_eigval3.npy").symlink_to(files[2])
+    crop, host, joints = g.reference(Path(repo), files[0], constants)
+    crop.cuda()
+    weights = g.field_weights(crop, joints)
+    precision = "float32"
+    if fp16:  # the released multi-person export runs the crop model in float16: network and field weights
+        crop.half()
+        weights = {k: v.half() for k, v in weights.items()}
+        precision = "float16 (network and field weights)"
+    a.note = f"upstream crop warp + EfficientNetV2-L ({precision}) + decode + reconstruction (tools/golden/nlf.py), boxes given"
+
+    def call(image: Any, boxes: Any) -> Any:  # noqa: ANN401 - uint8 CHW CUDA tensor, [P, 5] xywh + score
+        return g.estimate(host, weights, image[None], [boxes])
+
+    return call
+
+
 def _topdown(a: Any, full: str) -> Any:  # noqa: ANN401
     """`inference_topdown` of mmpose (flip test off) on the `tools/golden/<family>.py` model (`FF_MMPOSE_SITE`).
 
@@ -2783,6 +2824,10 @@ class _LocalMatteMask(_LocalFp16):
     mask = "required"
 
 
+def _xywh_score(boxes: Any) -> Any:  # noqa: ANN401 - [P, 4] xyxy tensor -> [P, 5] x, y, w, h, score 1
+    return boxes.new_tensor([[x0, y0, x1 - x0, y1 - y0, 1.0] for x0, y0, x1, y1 in boxes.tolist()])
+
+
 def _xywh(boxes: Any) -> list[list[float]]:  # noqa: ANN401 - [P, 4] xyxy tensor
     return [[x0, y0, x1 - x0, y1 - y0] for x0, y0, x1, y1 in boxes.tolist()]
 
@@ -2818,6 +2863,12 @@ LOCAL = {  # family -> adapter where the bench has none or a local one wins (flo
     "flowseek": _Local("flow", _flowseek, ((1080, 1920), (375, 1242))),
     "waft": _Local("flow", _waft, ((1080, 1920), (375, 1242))),
     "vitpose": _Local("pose", _vitpose, ((1080, 1920),), lambda a: (a[0].permute(1, 2, 0).cpu().numpy(), _xywh(a[1]))),
+    "nlf": _LocalFp16(
+        "pose",
+        _nlf,
+        ((360, 640), (1080, 1920)),
+        lambda a: (a[0], _xywh_score(a[1])),
+    ),
     "rtmpose": _Local(
         "pose", _topdown, ((1080, 1920),), lambda a: (a[0].flip(0).permute(1, 2, 0).cpu().numpy(), a[1].cpu().numpy())
     ),

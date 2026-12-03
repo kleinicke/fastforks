@@ -13,7 +13,7 @@ limitations = [
   "One augmentation and no white padding of image borders (upstream's released export): joints of people cut off by the frame are less reliable.",
   "keypoint_scores are exp(-expected error in metres), not detection confidences.",
   "Compared with upstream's code on a Mac (one crop of one image, network in float32).",
-  "CUDA is unmeasured.",
+  "On CUDA, float16 deviates from float32 by at most 0.33 px (2D) and 0.8 mm (3D) on the golden input; the card default stays float32.",
 ]
 
 [upstream]
@@ -45,7 +45,7 @@ mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
 status = "none"
-reason = "Not added yet: portable only in this first port, and no CUDA measurement to start from."
+reason = "No kernel library covers the network yet. Profile (float16, 5 crops, 19 ms, channels_last): 6.5 ms are elementwise adds, SiLU, scales and means around the convolutions (341 add launches), the rest cuDNN convolutions. Needs a fused conv + SiLU / residual / squeeze-excite epilogue for EfficientNetV2 (a convnet kernel), not an existing library."
 
 [output]
 label_set = "smpl-24"

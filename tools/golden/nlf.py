@@ -73,24 +73,10 @@ def stand_ins(constants: Path) -> None:
     module("nlf.paths", PROJDIR=str(constants), DATA_ROOT=str(constants))
 
 
-def main() -> None:
-    """Run upstream on the golden input and write the golden."""
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--upstream", type=Path, required=True)
-    parser.add_argument("--weights", type=Path, required=True)
-    parser.add_argument("--constants", type=Path, required=True)
-    parser.add_argument("--image", type=Path, required=True)
-    args = parser.parse_args()
-
-    from PIL import Image  # noqa: PLC0415
-
-    if hashlib.sha256(args.image.read_bytes()).hexdigest() != IMAGE_SHA256:
-        msg = f"{args.image} is not scikit-image's camera.png"
-        raise SystemExit(msg)
-    image = np.asarray(Image.open(args.image).convert("RGB")).copy()
-
-    stand_ins(args.constants.resolve())
-    sys.path.insert(0, str(reference_tree(args.upstream, COMMIT)))
+def reference(upstream: Path, weights_file: Path, constants: Path) -> tuple[nn.Module, type, torch.Tensor]:
+    """Upstream's crop model (CPU, float32), the `_estimate_poses_batched` host class and the 24 SMPL joints."""
+    stand_ins(constants.resolve())
+    sys.path.insert(0, str(reference_tree(upstream, COMMIT)))
     from nlf.pt.backbones import efficientnet  # noqa: PLC0415
     from nlf.pt.models import field, nlf_model  # noqa: PLC0415
     from nlf.pt.multiperson import multiperson_model as multi  # noqa: PLC0415
@@ -117,9 +103,9 @@ def main() -> None:
             self.heatmap_head = nlf_model.LocalizerHead(field.build_field(), norm, in_channels=1280)
 
         def get_features(self, crops: torch.Tensor) -> torch.Tensor:
-            return nlf_model.NLFModel.get_features(self, crops.float())
+            return nlf_model.NLFModel.get_features(self, crops.to(next(self.parameters()).dtype))
 
-    state = torch.load(args.weights, map_location="cpu", weights_only=True, mmap=True)
+    state = torch.load(weights_file, map_location="cpu", weights_only=True, mmap=True)
     state = {k: v for k, v in state.items() if not k.startswith("canonical_")}
     crop = Crop()
     crop.load_state_dict(state, strict=True)
@@ -137,28 +123,46 @@ def main() -> None:
         _get_new_rotation_and_scale = multi.MultipersonNLF._get_new_rotation_and_scale  # noqa: SLF001
         _predict_empty = multi.MultipersonNLF._predict_empty  # noqa: SLF001
 
-    joints = torch.from_numpy(np.load(args.constants / "canonical_joints" / "smpl.npy", allow_pickle=False))
+    joints = torch.from_numpy(np.load(constants / "canonical_joints" / "smpl.npy", allow_pickle=False))
+    return crop, Multi, joints
+
+
+def field_weights(crop: nn.Module, joints: torch.Tensor) -> dict[str, torch.Tensor]:
+    """The localizer field's output weights of the joints, on the device of `crop` (once per model, as upstream)."""
+    with torch.inference_mode():
+        weights = crop.heatmap_head.get_weights_for_canonical_points(joints.to(next(crop.parameters()).device).float())
+        return {k: v.float() for k, v in weights.items()}  # upstream's float16 rounding, float32 arithmetic
+
+
+def estimate(host: type, weights: dict[str, torch.Tensor], images: torch.Tensor, boxes: list[torch.Tensor]) -> dict:
+    """Upstream's pose estimate of `images` `[N, 3, H, W]` uint8 and `boxes` (per image `[P, 5]` x, y, w, h, score)."""
+    with torch.inference_mode():
+        return host()._estimate_poses_batched(  # noqa: SLF001 - upstream's pipeline
+            images, boxes, weights, None, None, None, None, 55.0, 64, 1, 1, 25.0, False  # noqa: FBT003
+        )
+
+
+def main() -> None:
+    """Run upstream on the golden input and write the golden."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--upstream", type=Path, required=True)
+    parser.add_argument("--weights", type=Path, required=True)
+    parser.add_argument("--constants", type=Path, required=True)
+    parser.add_argument("--image", type=Path, required=True)
+    args = parser.parse_args()
+
+    from PIL import Image  # noqa: PLC0415
+
+    if hashlib.sha256(args.image.read_bytes()).hexdigest() != IMAGE_SHA256:
+        msg = f"{args.image} is not scikit-image's camera.png"
+        raise SystemExit(msg)
+    image = np.asarray(Image.open(args.image).convert("RGB")).copy()
+
+    crop, host, joints = reference(args.upstream, args.weights, args.constants)
     x0, y0, x1, y1 = BOX[0]
     boxes = [torch.tensor([[x0, y0, x1 - x0, y1 - y0, 1.0]], dtype=torch.float32)]
     images = torch.from_numpy(image).permute(2, 0, 1)[None]
-    with torch.inference_mode():
-        weights = crop.heatmap_head.get_weights_for_canonical_points(joints.float())
-        weights = {k: v.float() for k, v in weights.items()}  # upstream's float16 rounding, float32 arithmetic
-        result = Multi()._estimate_poses_batched(  # noqa: SLF001 - upstream's pipeline
-            images,
-            boxes,
-            weights,
-            None,
-            None,
-            None,
-            None,
-            55.0,
-            64,
-            1,
-            1,
-            25.0,
-            False,  # noqa: FBT003
-        )
+    result = estimate(host, field_weights(crop, joints), images, boxes)
 
     poses = result["poses3d"][0].numpy().astype(np.float64) / 1000  # camera frame, metres
     uncertainty = result["uncertainties"][0].numpy().astype(np.float32)
