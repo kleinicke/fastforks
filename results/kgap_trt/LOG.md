@@ -454,3 +454,7 @@ parseq 32x128 (graph call): 709 launches, 2.08 ms GPU, graph 4.608 ms vs TRT mod
 
 Rows: results/kgap/ga_batch13.jsonl. Admitted (bit-identical, >= 1.15x): mobile-sam prompt-decode 1024x1024 9.201 -> 7.102 ms; zipdepth-base-npu 518x770 2.286 -> 1.088 ms. retinaface-mobilenet0.25 1080x1920 re-measured 3.037 -> 2.173 ms (already admitted). Other rows below the 1.15x bar (no gain). clipseg and hed graph_admit FAILED (logs scratch/ga_batch13_*.log), not yet analysed.
 Failure causes (batch 13): hed: kernel library igev@9e0975f1e04d unpublished on HF (404), owner uploads at release; clipseg: graph_admit.py finds no tensor-only call (text-prompt input), not graph-capturable by this tool.
+
+## Item 3e (2026-12-03): fresh-sweep top ratios were un-admitted floor sizes
+
+The fresh kernel_vs_trt sweep (gap_table_fresh_2026-12-03b.tsv) showed pe-core/pe-spatial (6.9-9.4x) and docling-figure (6.3x) as largest ratios: their graphs were admitted only at 224x224, but the floor inputs are 384/512/1543x679, so the sweep ran eager. Re-ran graph_admit at the floor sizes (results/kgap/ga_batch14.jsonl, ga_batch15.jsonl), all bit-identical, all admitted. Eager -> graph ms: pe-core-t16-384 4.097 -> 1.025; pe-core-s16-384 3.989 -> 1.431; pe-spatial-t16-512 3.844 -> 1.677; pe-spatial-s16-512 4.051 -> 2.491; docling-figure-classifier-v2.5 1543x679 3.317 -> 0.917. Remaining gap to TRT (0.43-0.58 ms) is pe attention/MLP launch count and GPU time; needs fusion kernels, not graphs.

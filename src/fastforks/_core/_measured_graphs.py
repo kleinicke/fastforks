@@ -2206,6 +2206,31 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         (("fvm_conv@f1d064e539e1:sm_120",), ("627c04fda584133ead4310074884a4a037061b4c01ba86e73e492ea30fab570d",)),
         _TORCH_214_NATIVE,
     ),
+    # docling-figure-classifier-v2.5@1 1543x679. Deltas: -2.400 ms (3.317 -> 0.917), bit-identical.
+    # Rows in the maintainers' log: kgap/ga_batch14.jsonl
+    ("docling-figure-classifier-v2.5@1", "kernels", "float16", "f32-bchw-contiguous", (1543, 679)): _profiles(
+        (_FVM_KERNELS, ("6bf1e44d6bce316dcade6eb9929d8f8d23b6e8d9d29062b3b4011cff87c7c3cd",)), _TORCH_214_NATIVE
+    ),
+    # pe-core-t16-384@1 384x384. Deltas: -3.072 ms (4.097 -> 1.025), bit-identical.
+    # Rows in the maintainers' log: kgap/ga_batch15.jsonl
+    ("pe-core-t16-384@1", "kernels", "float16", "f32-bchw-contiguous", (384, 384)): _profiles(
+        (_FVM_KERNELS, ("d97f3436c9bf0cf067d92954d868012df87b74d438d153e386a4d2295166c253",)), _TORCH_214_NATIVE
+    ),
+    # pe-core-s16-384@1 384x384. Deltas: -2.558 ms (3.989 -> 1.431), bit-identical.
+    # Rows in the maintainers' log: kgap/ga_batch15.jsonl
+    ("pe-core-s16-384@1", "kernels", "float16", "f32-bchw-contiguous", (384, 384)): _profiles(
+        (_FVM_KERNELS, ("b07ccd4489dcef7e1d2f3878a8232eb2457ba5b2d2086bd1512def4644cbfdda",)), _TORCH_214_NATIVE
+    ),
+    # pe-spatial-t16-512@1 512x512. Deltas: -2.167 ms (3.844 -> 1.677), bit-identical.
+    # Rows in the maintainers' log: kgap/ga_batch15.jsonl
+    ("pe-spatial-t16-512@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
+        (_FVM_KERNELS, ("7242055f36d8973c569cfdd1c26ebdef0f4c00e8e4acdad1a7ffc6e94fa8043a",)), _TORCH_214_NATIVE
+    ),
+    # pe-spatial-s16-512@1 512x512. Deltas: -1.560 ms (4.051 -> 2.491), bit-identical.
+    # Rows in the maintainers' log: kgap/ga_batch15.jsonl
+    ("pe-spatial-s16-512@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
+        (_FVM_KERNELS, ("ed334e352f8490867ca875ce13f8db766497f32a30f88b3a6c87da89a2649229",)), _TORCH_214_NATIVE
+    ),
     # clip-b32-openai-text@1 480x640. Deltas: -1.924 ms (3.534 -> 1.610; res 372 -> 534 MB).
     # Rows in the maintainers' log: kgap/ga_image_text_image.jsonl
     ("clip-b32-openai-text@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
