@@ -127,7 +127,7 @@ def augmented(
         # Write each relative plane directly, so the two projections and the value padding need no shared temporary.
         shape = (b, nh, n, d + h + w + pad)
         qa = qt.new_empty(shape)
-        qa[..., :d].copy_(qt * d**-0.5)
+        torch.mul(qt, d**-0.5, out=qa[..., :d])
         qa[..., d : d + h].copy_(torch.einsum("bhwnc,hkc->bnhwk", r_q, rh).reshape(b, nh, n, h))
         qa[..., d + h : d + h + w].copy_(torch.einsum("bhwnc,wkc->bnhwk", r_q, rw).reshape(b, nh, n, w))
         qa[..., d + h + w :].zero_()
