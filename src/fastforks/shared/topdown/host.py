@@ -187,13 +187,10 @@ def _udp_weights(x: np.ndarray, n: int) -> tuple[np.ndarray, np.ndarray]:
     return x0.astype(np.int64) - (n // 2 - 1), w.astype(np.float32)
 
 
-def udp_crop(image: np.ndarray, centre: np.ndarray, size: np.ndarray, height: int, width: int) -> np.ndarray:
-    """Crops `[P, 3, height, width]` in 0..255 (integers) of `image` `[1, 3, H, W]` in [0, 1]: the UDP warp.
-
-    `warpAffine` of the UDP matrix (`get_udp_warp_matrix`): bilinear where the crop is no larger than the box,
-    bicubic (OpenCV's A = -0.75) where it is smaller; pixels outside the image count as 0.
-    """
-    ih, iw = image.shape[-2:]
+def _udp_grid(
+    centre: np.ndarray, size: np.ndarray, height: int, width: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(source x `[P, width]`, y `[P, height]` float32, bicubic `[P]`) of the UDP warp, as `warpAffine` has them."""
     c, s = centre.astype(np.float32), size.astype(np.float32)
     m = np.array([width - 1, height - 1], np.float32) / s  # [P, 2]
     off = m * (-c + np.float32(0.5) * s)
@@ -202,7 +199,17 @@ def udp_crop(image: np.ndarray, centre: np.ndarray, size: np.ndarray, height: in
     step = step.astype(np.float32)
     xs = step[:, :1] * np.arange(width, dtype=np.float32) + start[:, :1]
     ys = step[:, 1:] * np.arange(height, dtype=np.float32) + start[:, 1:]
-    cubic = m.min(1) >= 1
+    return xs, ys, m.min(1) >= 1
+
+
+def udp_crop(image: np.ndarray, centre: np.ndarray, size: np.ndarray, height: int, width: int) -> np.ndarray:
+    """Crops `[P, 3, height, width]` in 0..255 (integers) of `image` `[1, 3, H, W]` in [0, 1]: the UDP warp.
+
+    `warpAffine` of the UDP matrix (`get_udp_warp_matrix`): bilinear where the crop is no larger than the box,
+    bicubic (OpenCV's A = -0.75) where it is smaller; pixels outside the image count as 0.
+    """
+    ih, iw = image.shape[-2:]
+    xs, ys, cubic = _udp_grid(centre, size, height, width)
     pixels = np.round(image[0] * np.float32(255)).reshape(3, -1).astype(np.float32)
     out = np.empty((centre.shape[0], 3, height, width), np.float32)
     for n in (2, 4):
@@ -221,4 +228,35 @@ def udp_crop(image: np.ndarray, centre: np.ndarray, size: np.ndarray, height: in
                 w = wrow * (wx[kx] * ((xx >= 0) & (xx < iw)))[:, None, :]
                 acc += pixels[:, row + np.clip(xx, 0, iw - 1)[:, None, :]] * w
         out[sel] = np.clip(np.round(acc.transpose(1, 0, 2, 3)), 0, 255)
+    return out
+
+
+def udp_crop_mlx(image: np.ndarray, centre: np.ndarray, size: np.ndarray, height: int, width: int) -> np.ndarray:
+    """`udp_crop` with the tap gathers on the MLX GPU (NumPy: 0.45 s for three 1024 x 768 crops): NumPy in and out."""
+    from fastforks._core.mlx import mx  # noqa: PLC0415 - MLX only
+
+    ih, iw = image.shape[-2:]
+    xs, ys, cubic = _udp_grid(centre, size, height, width)
+    pixels = mx.array(np.round(image[0] * np.float32(255)).reshape(3, -1).astype(np.float32))
+    out = np.empty((centre.shape[0], 3, height, width), np.float32)
+    for n in (2, 4):
+        sel = np.flatnonzero(cubic if n == 4 else ~cubic)  # noqa: PLR2004 - bicubic
+        if not len(sel):
+            continue
+        x0, wx = _udp_weights(xs[sel], n)
+        y0, wy = _udp_weights(ys[sel], n)
+        acc = mx.zeros((3, len(sel), height, width), dtype=mx.float32)
+        for ky in range(n):
+            yy = y0 + ky
+            row = mx.array((np.clip(yy, 0, ih - 1) * iw).astype(np.int32))[:, :, None]
+            wrow = mx.array(wy[ky] * ((yy >= 0) & (yy < ih)))[:, :, None]
+            for kx in range(n):
+                xx = x0 + kx
+                column = mx.array(np.clip(xx, 0, iw - 1).astype(np.int32))[:, None, :]
+                w = wrow * mx.array(wx[kx] * ((xx >= 0) & (xx < iw)))[:, None, :]
+                acc = acc + pixels[:, row + column] * w
+            mx.eval(acc)  # one row of taps in flight
+        res = mx.clip(mx.round(acc.transpose(1, 0, 2, 3)), 0, 255)
+        mx.eval(res)
+        out[sel] = np.array(res, copy=False)
     return out

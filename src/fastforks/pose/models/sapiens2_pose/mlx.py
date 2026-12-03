@@ -1,9 +1,10 @@
 """Sapiens2 pose on Apple MLX: NumPy in and out, no torch on a warm conversion cache.
 
-An array runner (`Runner.arrays = "numpy"`): the UDP crops (`shared.topdown.host.udp_crop`), the heatmap decoding (a
-float32 Gaussian blur, DARK refinement) and the mapping back to the image run in NumPy, the network is `mlx_net` read
-from the conversion cache (`mlx_port.recorded`: the first load of a variant converts the checkpoint, which imports
-torch). `model.py` keeps the torch runners.
+An array runner (`Runner.arrays = "numpy"`): the UDP crops' gathers (`shared.topdown.host.udp_crop_mlx`) and the
+heatmaps' argmax and Gaussian blur (`decode_mlx`) run on the GPU, the crop coordinates, the DARK step and the mapping
+back to the image in NumPy. The network is `mlx_net` read from the conversion cache (`mlx_port.recorded`: the first
+load of a variant converts the checkpoint, which imports torch). `model.py` keeps the torch runners; `decode` here is
+the NumPy reference of `decode_mlx`.
 """
 
 from __future__ import annotations
@@ -20,9 +21,10 @@ from fastforks.shared.topdown import host as topdown
 from .params import BLUR, CHUNK, CLIP, PATCH, STRIDE, Params
 
 if TYPE_CHECKING:
+    from fastforks._core.mlx import mx
     from fastforks.pose._runner import Context
 
-__all__ = ["RUNNERS", "MlxPortable", "decode"]
+__all__ = ["RUNNERS", "MlxPortable", "decode", "decode_mlx"]
 
 _MLX_CACHE_MB = 1024  # fixed: MLX buffer cache; the decoder's large maps are reused, not allocated zeroed per call
 
@@ -46,27 +48,86 @@ def _blur(hm: np.ndarray) -> np.ndarray:
     return hm
 
 
+_POINTS = ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1))  # (dx, dy) of the values DARK reads
+
+
 def decode(hm: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """(crop coordinates `[P, K, 2]` x, y in heatmap pixels, scores `[P, K]`) of float32 heatmaps `[P, K, h, w]`."""
     p, k, h, w = hm.shape
     flat = hm.reshape(p, k, -1)
     idx = flat.argmax(-1)
     score = np.take_along_axis(flat, idx[..., None], -1)[..., 0]
-    x, y = idx % w, idx // w
     b = _blur(hm).reshape(p, k, -1)
-    b = np.log((b * (score / b.max(-1))[..., None]).clip(*CLIP))
+    x, y = idx % w, idx // w
+    at = [np.clip(y + dy, 0, h - 1) * w + np.clip(x + dx, 0, w - 1) for dx, dy in _POINTS]
+    return _refine(np.take_along_axis(b, np.stack(at, -1), -1), b.max(-1), score, x, y)
 
-    def at(dx: int, dy: int) -> np.ndarray:
-        """Log-heatmap at the maximum + (dx, dy), edge-padded."""
-        i = (np.clip(y + dy, 0, h - 1) * w + np.clip(x + dx, 0, w - 1))[..., None]
-        return np.take_along_axis(b, i, -1)[..., 0]
 
-    i, xp, xm, yp, ym = at(0, 0), at(1, 0), at(-1, 0), at(0, 1), at(0, -1)
+def _refine(
+    near: np.ndarray, peak: np.ndarray, score: np.ndarray, x: np.ndarray, y: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """DARK-UDP's step from the blurred values `near` `[P, K, 7]` at `_POINTS` around the maximum (edge-padded).
+
+    `peak` `[P, K]` is the blurred map's maximum: the values are rescaled to the old maximum, clipped and logged.
+    """
+    v = np.log((near * (score / peak)[..., None]).clip(*CLIP))
+    i, xp, xm, yp, ym, pp, mm = (v[..., n] for n in range(len(_POINTS)))
     dx, dy = 0.5 * (xp - xm), 0.5 * (yp - ym)
     dxx, dyy = xp - 2 * i + xm, yp - 2 * i + ym
-    dxy = 0.5 * (at(1, 1) - xp - yp + i + i - xm - ym + at(-1, -1))
+    dxy = 0.5 * (pp - xp - yp + i + i - xm - ym + mm)
     ox, oy = topdown.dark_step(dx, dy, dxx, dyy, dxy)
     return np.stack([x - ox, y - oy], -1).astype(np.float32), score
+
+
+@functools.cache
+def _blur_kernel() -> Any:  # noqa: ANN401 - an MLX kernel
+    """One axis of `_blur` on a channels-last map: `BLUR` taps `STRIDE_` elements apart along an axis of `N`."""
+    from fastforks._core.mlx import metal_kernel  # noqa: PLC0415 - imports mlx
+
+    return metal_kernel(
+        name="sapiens_pose_blur",
+        input_names=["x", "g"],
+        output_names=["out"],
+        source="""
+            uint i = thread_position_in_grid.x;
+            int pos = int((i / uint(STRIDE_)) % uint(N));
+            float acc = 0.0f;
+            for (int t = max(0, R - pos); t < min(2 * R + 1, N + R - pos); ++t) {
+                acc += x[int(i) + (t - R) * STRIDE_] * g[t];
+            }
+            out[i] = acc;
+        """,
+    )
+
+
+def decode_mlx(hm: mx.array) -> tuple[np.ndarray, np.ndarray]:
+    """`decode` of channels-last float32 MLX heatmaps `[P, h, w, K]`: argmax and blur on the GPU, one person at a time.
+
+    (NumPy blurs 308 maps of 256 x 192 per person: 0.5 s each.) Only the values DARK reads come to the host.
+    """
+    from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
+
+    p, h, w, k = hm.shape
+    g = mx.array(_gauss())
+    parts = []
+    for n in range(p):
+        m = mx.contiguous(hm[n])
+        flat = m.reshape(h * w, k)
+        idx = mx.argmax(flat, axis=0).astype(mx.int32)
+        score = mx.max(flat, axis=0)
+        b = m
+        for length, stride in ((w, k), (h, w * k)):  # rows, then columns (as OpenCV)
+            b = _blur_kernel()(
+                inputs=[b, g], template=[("N", length), ("STRIDE_", stride), ("R", BLUR // 2)],
+                grid=(b.size, 1, 1), threadgroup=(256, 1, 1), output_shapes=[b.shape], output_dtypes=[mx.float32],
+            )[0]  # fmt: skip
+        b = b.reshape(h * w, k)
+        x, y = idx % w, idx // w
+        at = mx.stack([mx.clip(y + dy, 0, h - 1) * w + mx.clip(x + dx, 0, w - 1) for dx, dy in _POINTS])
+        out = (mx.take_along_axis(b, at, axis=0).T, mx.max(b, axis=0), score, x, y)
+        mx.eval(*out)
+        parts.append([np.array(a) for a in out])
+    return _refine(*(np.stack(c) for c in zip(*parts, strict=True)))
 
 
 class MlxPortable(HostTopDown):
@@ -112,19 +173,22 @@ class MlxPortable(HostTopDown):
 
         return Sapiens2Pose(ctx.params)
 
-    def forward(self, x: np.ndarray) -> np.ndarray:
-        """float32 heatmaps `[P, K, h / 4, w / 4]` of normalised crops `[P, 3, h, w]`."""
+    def forward(self, x: np.ndarray) -> mx.array:
+        """float32 MLX heatmaps `[P, h / 4, w / 4, K]` of normalised crops `[P, 3, h, w]`."""
         from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
 
-        hm = self.net(mx.array(np.ascontiguousarray(x))).astype(mx.float32)
-        return np.array(hm, copy=False).transpose(0, 3, 1, 2)
+        return self.net(mx.array(np.ascontiguousarray(x))).astype(mx.float32)
 
-    def heatmaps(self, crops: np.ndarray) -> np.ndarray:
-        """float32 heatmaps of crops `[P, 3, h, w]` in 0..255 (flip test: averaged with the mirrored crop's)."""
+    def heatmaps(self, crops: np.ndarray) -> mx.array:
+        """`forward` of crops `[P, 3, h, w]` in 0..255 (flip test: averaged with the mirrored crop's)."""
+        from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
+
         x = (crops.astype(np.float32) - self.mean) / self.std
         hm = self.forward(x)
+        mx.eval(hm)
         if self.ctx.params.flip_test:
-            hm = (hm + self.forward(np.ascontiguousarray(x[..., ::-1]))[..., ::-1][:, self.flip]) * 0.5
+            mirrored = self.forward(np.ascontiguousarray(x[..., ::-1]))
+            hm = (hm + mirrored[:, :, ::-1][..., mx.array(self.flip)]) * 0.5
         return hm
 
     def regions(self, boxes: np.ndarray) -> tuple[np.ndarray, np.ndarray]:  # ty: ignore[invalid-method-override]
@@ -135,13 +199,13 @@ class MlxPortable(HostTopDown):
         self, image: np.ndarray, centre: np.ndarray, size: np.ndarray
     ) -> np.ndarray:
         """UDP crops in 0..255 at the network size."""
-        return topdown.udp_crop(image, centre, size, self.height, self.width)
+        return topdown.udp_crop_mlx(image, centre, size, self.height, self.width)
 
     def people(  # ty: ignore[invalid-method-override]
         self, crops: np.ndarray, centre: np.ndarray, size: np.ndarray
     ) -> dict[str, np.ndarray]:
         """Heatmaps and decoding `CHUNK` people at a time, mapped back to the input."""
-        parts = [decode(self.heatmaps(crops[i : i + CHUNK])) for i in range(0, len(crops), CHUNK)]
+        parts = [decode_mlx(self.heatmaps(crops[i : i + CHUNK])) for i in range(0, len(crops), CHUNK)]
         coords, score = np.concatenate([q[0] for q in parts]), np.concatenate([q[1] for q in parts])
         kp = coords / self.steps * size[:, None] + (centre - size * 0.5)[:, None]
         return {"keypoints": kp.astype(np.float32), "keypoint_scores": score, "scores": score.mean(1)}

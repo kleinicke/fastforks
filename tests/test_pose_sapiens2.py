@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import numpy as np
+import pytest
 import torch
 
 from fastforks._core.labels import label_set
@@ -9,7 +11,7 @@ from fastforks.pose._api import SKELETONS
 from fastforks.pose.models.sapiens2_pose import model
 from fastforks.pose.models.sapiens2_pose.net import Sapiens2Pose
 from fastforks.segmentation.models.sapiens2.params import Arch
-from fastforks.shared.topdown import FLIP
+from fastforks.shared.topdown import FLIP, host
 
 TINY = Arch(embed_dim=64, depth=18, num_heads=4, grid=(4, 3), deconv=(16, 8), convs=(8, 8, 4), num_classes=7)
 
@@ -71,3 +73,21 @@ def test_goliath_flip_pairs_swap_left_and_right() -> None:
         assert flip[j] == i
         assert {side(names[i]), side(names[j])} in ({""}, {"l", "r"}), (names[i], names[j])
     assert all(0 <= a < 308 and 0 <= b < 308 for a, b in SKELETONS["goliath-308"])
+
+
+@pytest.mark.mlx
+def test_mlx_crop_and_decode_match_numpy() -> None:
+    """The MLX runner's GPU crop gathers and heatmap blur against the NumPy reference (shrunk and enlarged boxes)."""
+    mx = pytest.importorskip("mlx.core")
+    from fastforks.pose.models.sapiens2_pose import mlx  # noqa: PLC0415 - MLX only
+
+    rng = np.random.default_rng(0)
+    image = rng.random((1, 3, 40, 50), np.float32)
+    centre, size = host.crop_boxes(np.array([[2, 3, 20, 30], [-9, -9, 90, 80]], np.float32), 32, 24)
+    want = host.udp_crop(image, centre, size, 32, 24)
+    np.testing.assert_array_equal(host.udp_crop_mlx(image, centre, size, 32, 24), want)
+    hm = (rng.integers(0, 16, (2, 5, 20, 16)) / 16).astype(np.float32)  # ties: the first maximum
+    coords, score = mlx.decode(hm)
+    got, got_score = mlx.decode_mlx(mx.array(hm.transpose(0, 2, 3, 1)))
+    np.testing.assert_array_equal(got_score, score)
+    np.testing.assert_allclose(got, coords, atol=0.01)
