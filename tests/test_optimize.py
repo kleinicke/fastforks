@@ -571,7 +571,7 @@ def test_replace_upsample_is_exact():
 
 def test_replace_maxpool_functional():
     """F.max_pool2d with constant geometry becomes ops.maxpool; dilation / indices stay untouched."""
-    import torch.nn.functional as F  # noqa: N812, PLC0415
+    import torch.nn.functional as F  # noqa: PLC0415
     from torch import fx  # noqa: PLC0415
 
     from fastforks._optimize import cnn, conv_ops  # noqa: PLC0415
