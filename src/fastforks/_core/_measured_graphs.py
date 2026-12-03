@@ -1870,4 +1870,40 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
+    # lw-detr-large-coco@1 800x1344. Deltas: -5.111 ms (10.760 -> 5.649; res 236 -> 302 MB).
+    # Rows in the maintainers' log: kgap/ga_batch5.jsonl
+    ("lw-detr-large-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400",),
+            (
+                "4ce0d981459da716bc4b883a5d5d7dab437396c40f2d57722af20fa1edc09351",
+                "c9d4a1066e29df42e9bbe81cdaf0cd877c0d500e90c50d5cfbbf606f23f4ac5c",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # lw-detr-medium-coco@1 800x1344. Deltas: -5.277 ms (9.118 -> 3.841; res 152 -> 204 MB).
+    # Rows in the maintainers' log: kgap/ga_batch5.jsonl
+    ("lw-detr-medium-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400",),
+            (
+                "d04681b8a578091d2e6a0087e5aa5dd6ec3e08b39927c1bc4515df2c00b502f3",
+                "1707a8b1112d469f8edea743604f9ee4c6c8a3d13be1f54e5853e07cce61e16c",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # lw-detr-xlarge-coco@1 800x1344. Deltas: -1.582 ms (11.069 -> 9.487; res 372 -> 440 MB).
+    # Rows in the maintainers' log: kgap/ga_batch5.jsonl
+    ("lw-detr-xlarge-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400",),
+            (
+                "a2d2679802faab8c918eed6f6b333516fd2db45491c3fb9664d53510bc0206f3",
+                "2918313e50816fe9a9593e7f90a945b645c96492cdd2214002b15217b43979db",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
 }

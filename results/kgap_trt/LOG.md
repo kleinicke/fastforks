@@ -61,3 +61,6 @@ results/kgap/ga_batch3.jsonl, graph_admit protocol, all outputs bit-identical (d
 
 ## 2026-12-03 batch 4 admission
 results/kgap/ga_batch4.jsonl: parseq 12.80 -> 4.61 ms, parseq-tiny 11.69 -> 3.05, megaloc 4.93 -> 3.39 (outputs bit-identical, admitted). anyline 27.0 / pidinet 12.3 / lineart-coarse 9.97 ms: GPU-bound, graphs < 1.15x, not admitted. mobile-sam and edgetam fail in graph_admit (prompt inputs), not admitted.
+
+## 2026-12-03 batch 5 admission
+results/kgap/ga_batch5.jsonl: lw-detr-large 10.76 -> 5.65 ms, lw-detr-medium 9.12 -> 3.84, lw-detr-xlarge 11.07 -> 9.49 (bit-identical, admitted). hrnet-w48(-384), rtmpose-l(-halpe26)-384, rtmpose-x-halpe26-384, vitpose-base-simple are GPU-bound (graphs 1.00x), not admitted.
