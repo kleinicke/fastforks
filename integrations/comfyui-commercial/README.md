@@ -23,7 +23,8 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
 
 ## Install
 
-- ComfyUI-Manager or the Comfy registry: `comfy node install fastforks-commercial`, then restart ComfyUI.
+- This pack is not in the Comfy registry; install it from a clone (below). From the registry, install `fastforks`
+  and set `FASTFORKS_COMMERCIAL_ONLY=1` to refuse models not cleared for commercial use.
 - On Apple silicon the requirements include Apple's `mlx` (an environment marker; nothing on other platforms),
   which the `auto` and `mlx` backends use.
 - From a fastforks clone (see [docs/comfyui.md](../../docs/comfyui.md#install)): link this folder into

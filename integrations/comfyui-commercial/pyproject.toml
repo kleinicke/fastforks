@@ -1,5 +1,6 @@
-# Comfy registry metadata of the fastforks-commercial pack (https://docs.comfy.org/registry/specifications). Publish
-# from this folder after copying the implementation in (README.md); the pack with every model is integrations/comfyui.
+# Not published: the registry entry was removed (2026-12). Metadata of the fastforks-commercial pack
+# (https://docs.comfy.org/registry/specifications), kept so it can be published again from this folder after copying
+# the implementation in (README.md); the pack with every model is integrations/comfyui.
 [project]
 name = "fastforks-commercial"
 description = "Fast vision nodes: the same models up to 29x faster than the popular nodes with less VRAM (RTX 5060 Ti: Metric3D normals 29x, Depth Anything V2 6x vs kijai, BiRefNet 3.6x, Real-ESRGAN 3.6x). One node per task with a model dropdown, automatic weight download, Windows / Linux / macOS. Tasks: depth, video depth, normals, background removal, SAM / SAM 2.1 / SAM 3 segmentation, video segmentation, detection, pose, frame interpolation (RIFE), classification, WD tagger, NSFW check, semantic segmentation, stereo, optical flow, point tracking, matching, multi-view reconstruction, depth completion, camera calibration, OCR, feature maps, structure from motion (COLMAP), 3D volume segmentation (TotalSegmentator), upscaling (Real-ESRGAN, SwinIR, HAT), face restoration (GFPGAN). Only models cleared for commercial use (code and weights); never downloads non-commercial weights. The fastforks pack has every model."

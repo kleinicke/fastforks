@@ -1,13 +1,13 @@
 # ComfyUI nodes
 
-Two ComfyUI node packs over the public API (`fastforks.load(...)`, then a call per image). They add no models of their
+ComfyUI node packs over the public API (`fastforks.load(...)`, then a call per image). They add no models of their
 own: every dropdown lists fastforks ids of that task.
 
 - **fastforks** (`integrations/comfyui`, the default): every fastforks model, those not cleared for commercial use
   tagged `[non-commercial]`. Some models are for non-commercial use only; using each within its licence is your
   responsibility (see [Licences](#licences)). It installs the `fastforks` package (`fastforks-core` with every model
   family).
-- **fastforks-commercial** (`integrations/comfyui-commercial`): the same nodes with only the models cleared for
+- **fastforks-commercial** (`integrations/comfyui-commercial`, not in the Comfy registry; from a clone): the same nodes with only the models cleared for
   commercial use (code and weights licence); it never downloads non-commercial weights. It installs
   `fastforks-core[timm,transformers]`.
 
@@ -16,7 +16,7 @@ models, generated from the registry (`tools/gen_comfyui_readme.py`).
 
 ## Install
 
-With ComfyUI-Manager or the Comfy registry: `comfy node install fastforks` (or `fastforks-commercial`), then
+With ComfyUI-Manager or the Comfy registry: `comfy node install fastforks`, then
 restart ComfyUI.
 
 From a clone: a pack is a folder of `integrations/`, not the repository. Clone the repository outside `custom_nodes`

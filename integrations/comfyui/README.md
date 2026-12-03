@@ -15,8 +15,8 @@ structure from motion (COLMAP) and medical volume segmentation.
 > **Licences.** This pack has every fastforks model. Some are for non-commercial / research use only (their code or
 > weights licence; GPL code: its copyleft terms): their dropdown entries are tagged `[non-commercial]`, and installing
 > this pack is your opt-in to download their weights. Using each model within its licence is your responsibility
-> (`fastforks info MODEL` shows the licences). For commercial work, install
-> [fastforks-commercial](../comfyui-commercial) instead: the same nodes with only the models cleared for commercial use.
+> (`fastforks info MODEL` shows the licences). For commercial work, set the environment variable
+> `FASTFORKS_COMMERCIAL_ONLY=1` before starting ComfyUI: models not cleared for commercial use are then refused.
 
 Install with ComfyUI-Manager or `comfy node install fastforks`; from a fastforks clone see
 [docs/comfyui.md](../../docs/comfyui.md#install). On Apple silicon the requirements include Apple's `mlx`, which

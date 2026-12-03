@@ -256,8 +256,8 @@ def licence_state(*, commercial_only: bool = False) -> str:
     line = (
         f"fastforks: {FULL_PACK} pack: {nc} of its models are not cleared for commercial use (tagged [non-commercial]"
         " or [licence unclear]); installing this pack is the opt-in to download their weights, for its nodes only"
-        f" (not the environment). Using each model within its licence is your responsibility; {COMMERCIAL_PACK} is"
-        " the pack with commercial models only"
+        f" (not the environment). Using each model within its licence is your responsibility;"
+        f" {registry.COMMERCIAL_ONLY_ENV}=1 refuses models not cleared for commercial use"
     )
     if missing:
         spec = f'"{NC_DIST}"'
@@ -2094,8 +2094,8 @@ class FaceRestore(_Node):
     """Face restoration (GFPGAN, CodeFormer): the faces of whole images (detected, aligned, pasted back) or crops."""
 
     DESCRIPTION = (
-        "Face restoration: GFPGAN v1.4, or CodeFormer (fidelity 0.5; [non-commercial], not in"
-        " fastforks-commercial). Whole images: each face RetinaFace finds is aligned, restored and blended back."
+        "Face restoration: GFPGAN v1.4, or CodeFormer (fidelity 0.5; [non-commercial])."
+        " Whole images: each face RetinaFace finds is aligned, restored and blended back."
         " 512 x 512 images are taken as aligned face crops (FFHQ alignment) unless faces says otherwise."
     )
     RETURN_TYPES = ("IMAGE",)

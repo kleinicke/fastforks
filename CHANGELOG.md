@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- ComfyUI: `fastforks-commercial` is no longer in the Comfy registry (it can still be installed from a clone); with `fastforks`, `FASTFORKS_COMMERCIAL_ONLY=1` refuses models not cleared for commercial use. The registry description of `fastforks` is much shorter.
 - ComfyUI registry packs: an icon and a banner (the website's logo and link preview).
 - ComfyUI packs on a Mac: `backend` `kernels` now runs the MLX port's Metal kernels for a model without PyTorch Metal ones, so a workflow saved on Linux or Windows (the depth backend comparison) runs there too. CUDA behaves as before, and the PyTorch pipeline nodes never switch to MLX.
 - ComfyUI packs: no CUDA-only registry classifier any more (ComfyUI-Manager warned on Macs). The detection, upscale and image-to-3D example workflows use ComfyUI's `example.png`, so they run on a fresh install, and seven example thumbnails that repeated or did not show their result are new.
