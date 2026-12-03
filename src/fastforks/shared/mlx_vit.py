@@ -54,8 +54,10 @@ __all__ = [
     "gelu",
     "gelu_tanh",
     "patches",
+    "rope_qkv",
     "rope_tables",
     "rotate",
+    "swiglu",
     "transformer_params",
 ]
 
@@ -130,7 +132,97 @@ def rotate(x: mx.array, cos: mx.array, sin: mx.array) -> mx.array:
     return x * cos + mx.concatenate([-b, a], axis=-1) * sin
 
 
-def attention(qkv: mx.array, heads: int, rope=None, norm=None, mask=None) -> mx.array:
+_ROPE_QKV = mlx_core.metal_kernel(
+    name="vit_rope_qkv",
+    input_names=["qkv", "cos", "sin"],
+    output_names=["q", "k", "v"],
+    source="""
+        // One thread per (token row r, head h, pair j < D / 2): elements j and j + D / 2 of q, k (rotated) and v.
+        constexpr uint HALF = D / 2;
+        uint j = thread_position_in_grid.x, h = thread_position_in_grid.y, r = thread_position_in_grid.z;
+        uint i = r * 3 * C + h * D + j, o = r * C + h * D + j, t = (r % N) * D + j;
+        float c0 = cos[t], c1 = cos[t + HALF], s0 = sin[t], s1 = sin[t + HALF];
+        float a = qkv[i], b = qkv[i + HALF];
+        q[o] = T(a * c0 - b * s0);
+        q[o + HALF] = T(b * c1 + a * s1);
+        a = qkv[i + C];
+        b = qkv[i + C + HALF];
+        k[o] = T(a * c0 - b * s0);
+        k[o + HALF] = T(b * c1 + a * s1);
+        v[o] = qkv[i + 2 * C];
+        v[o + HALF] = qkv[i + 2 * C + HALF];
+    """,
+)
+
+
+def rope_qkv(qkv: mx.array, cos: mx.array, sin: mx.array, heads: int) -> tuple[mx.array, mx.array, mx.array]:
+    """Packed `[B, N, 3 C]` -> `(q, k, v)` `[B, heads, N, D]`, q and k rotated (`rotate`) by `[N, D]` tables.
+
+    One Metal pass: the rotation in float32 registers, rounded once (MLX's ops round `x * cos`, the rotated half
+    times `sin` and their sum in float16, and take five passes plus the copy of the strided v). The outputs are
+    `[B, N, heads, D]` arrays seen as `[B, heads, N, D]`: MLX's attention reads that layout as fast as its own and
+    writes its output so, which makes the transpose back to tokens free (ViT-H+, 8 x 1029 tokens, float16, M1 Pro:
+    6.1 ms -> 1.0 ms).
+    """
+    b, n, c3 = qkv.shape
+    c = c3 // 3
+    d = c // heads
+    if qkv.size >= 2**32 and b > 1:  # the kernel indexes with 32-bit `uint`
+        parts = [rope_qkv(qkv[: b // 2], cos, sin, heads), rope_qkv(qkv[b // 2 :], cos, sin, heads)]
+        return tuple(mx.concatenate([u, w]) for u, w in zip(*parts, strict=True))
+    tx = d // 2
+    outs = _ROPE_QKV(
+        inputs=[mx.contiguous(qkv), cos, sin],
+        template=[("T", qkv.dtype), ("N", n), ("C", c), ("D", d)],
+        grid=(tx, heads, b * n),
+        threadgroup=(tx, max(1, min(heads, 256 // tx)), 1),
+        output_shapes=[(b, n, heads, d)] * 3,
+        output_dtypes=[qkv.dtype] * 3,
+    )
+    return tuple(o.transpose(0, 2, 1, 3) for o in outs)
+
+
+_SWIGLU = mlx_core.metal_kernel(
+    name="vit_swiglu",
+    input_names=["x"],
+    output_names=["out"],
+    source="""
+        // One thread per (row, V consecutive channels of the F outputs): silu(gate) * up in float32 registers.
+        uint j = thread_position_in_grid.x * V, r = thread_position_in_grid.y;
+        uint i = r * 2 * F + j, o = r * F + j;
+        for (uint e = 0; e < V; ++e) {
+            float g = x[i + e], u = x[i + F + e];
+            out[o + e] = T(g / (1.0f + metal::exp(-g)) * u);
+        }
+    """,
+)
+
+
+def swiglu(x: mx.array) -> mx.array:
+    """`[..., 2 F]` -> `[..., F]`: `silu(first half) * second half`, the SwiGLU gate of a packed `w12` output.
+
+    One Metal pass in float32 registers, rounded once (MLX's ops: split, sigmoid and two products, four passes over
+    the large `[B, N, 2 F]` activations rounded three times; ViT-H+, 8 x 1029 tokens, float16, M1 Pro: 4.8 ms ->
+    1.6 ms; `mx.compile` of those ops 1.8 ms, still in float16).
+    """
+    *lead, f2 = x.shape
+    f = f2 // 2
+    rows = x.size // f2
+    if x.size >= 2**32 and rows > 1:  # the kernel indexes with 32-bit `uint`
+        flat = x.reshape(rows, f2)
+        return mx.concatenate([swiglu(flat[: rows // 2]), swiglu(flat[rows // 2 :])]).reshape(*lead, f)
+    vec = 4 if f % 4 == 0 else 1
+    return _SWIGLU(
+        inputs=[mx.contiguous(x)],
+        template=[("T", x.dtype), ("F", f), ("V", vec)],
+        grid=(f // vec, rows, 1),
+        threadgroup=(min(256, f // vec), 1, 1),
+        output_shapes=[(*lead, f)],
+        output_dtypes=[x.dtype],
+    )[0]
+
+
+def attention(qkv: mx.array, heads: int, rope=None, norm=None, mask=None, *, fused: bool = False) -> mx.array:
     """Packed `[B, N, 3 C]` -> `[B, N, C]`; `rope`: `(cos, sin)` `[N, C / heads]` applied to q and k.
 
     `norm`: `(weight, bias)` `[2, C / heads]` of the LayerNorms (torch's default eps) over each head's channels of
@@ -138,9 +230,14 @@ def attention(qkv: mx.array, heads: int, rope=None, norm=None, mask=None) -> mx.
     (CLIP's text tower). Written out, with float32 statistics:
     `mx.fast.layer_norm` takes its time per row, and these are `2 * heads * N` rows of one head's channels (ViT-g,
     865 tokens, float16: 2.5 ms of a 16 ms block, 0.7 ms like this).
+    `fused`: the rotation by the `rope_qkv` kernel (without `norm`; opt-in per family, as it rounds differently).
     """
     b, n, c3 = qkv.shape
     d = c3 // (3 * heads)
+    if fused and rope is not None and norm is None and d % 2 == 0 and tuple(rope[0].shape) == (n, d):
+        q, k, v = rope_qkv(qkv, *rope, heads)
+        sdpa = mlx_core.attention if q.dtype == mx.float32 else mx.fast.scaled_dot_product_attention
+        return sdpa(q, k, v, scale=d**-0.5, mask=mask).transpose(0, 2, 1, 3).reshape(b, n, heads * d)
     qkv = qkv.reshape(b, n, 3, heads, d).transpose(2, 0, 3, 1, 4)
     q, k = qkv[0], qkv[1]
     if norm is not None:
@@ -161,24 +258,37 @@ def attention(qkv: mx.array, heads: int, rope=None, norm=None, mask=None) -> mx.
 
 
 def block(
-    p: dict[str, mx.array], i: int, x: mx.array, heads: int, eps: float, rope=None, act=None, mask=None
+    p: dict[str, mx.array],
+    i: int,
+    x: mx.array,
+    heads: int,
+    eps: float,
+    rope=None,
+    act=None,
+    mask=None,
+    *,
+    fused: bool = False,
 ) -> mx.array:
     """Pre-norm block `i` on tokens `[B, N, C]` (with `blocks.<i>.qk_norm.weight` / `.bias`: `attention`'s `norm`).
 
     `act`: the GELU MLP's activation (default `gelu`; CLIP's QuickGELU, SigLIP 2 giantopt's tanh GELU). A fused
     SwiGLU (`w12` / `w3`) may have `blocks.<i>.ffn_norm.weight` / `.bias`: a LayerNorm (the blocks' eps) before `w3`.
     Float32 tokens with float16 weights keep a float32 residual stream: the norms' outputs run the GEMMs in the
-    weights' dtype.
+    weights' dtype. `fused`: the RoPE (`attention`'s) and the SwiGLU gate (`swiglu`) as one Metal pass each.
     """
     b = f"blocks.{i}."
     norm = (p[b + "qk_norm.weight"], p[b + "qk_norm.bias"]) if b + "qk_norm.weight" in p else None
     h = auto_layer_norm(x, p[b + "norm1.weight"], p[b + "norm1.bias"], eps).astype(p[b + "qkv.weight"].dtype)
-    h = attention(mx.addmm(p[b + "qkv.bias"], h, p[b + "qkv.weight"]), heads, rope, norm, mask)
+    h = attention(mx.addmm(p[b + "qkv.bias"], h, p[b + "qkv.weight"]), heads, rope, norm, mask, fused=fused)
     x = x + mx.addmm(p[b + "proj.bias"], h, p[b + "proj.weight"])
     h = auto_layer_norm(x, p[b + "norm2.weight"], p[b + "norm2.bias"], eps).astype(p[b + "proj.weight"].dtype)
     if b + "w12.weight" in p:
-        x1, x2 = mx.split(mx.addmm(p[b + "w12.bias"], h, p[b + "w12.weight"]), 2, axis=-1)
-        h = x1 * mx.sigmoid(x1) * x2
+        h = mx.addmm(p[b + "w12.bias"], h, p[b + "w12.weight"])
+        if fused:
+            h = swiglu(h)
+        else:
+            x1, x2 = mx.split(h, 2, axis=-1)
+            h = x1 * mx.sigmoid(x1) * x2
         if b + "ffn_norm.weight" in p:  # EVA-02's SwiGLU: a LayerNorm before the output projection
             h = auto_layer_norm(h, p[b + "ffn_norm.weight"], p[b + "ffn_norm.bias"], eps)
         return x + mx.addmm(p[b + "w3.bias"], h, p[b + "w3.weight"])
@@ -198,6 +308,7 @@ def blocks(
     *,
     bounded: bool = False,
     mask=None,
+    fused: bool = False,
 ):
     """All blocks on the embedded tokens `t`: `(tokens after the last block, [tokens at layers])`.
 
@@ -208,11 +319,12 @@ def blocks(
     and only two blocks' activations are alive: one graph of all blocks allocates every block's temporaries before any
     is freed (ViT-L, 1370 tokens, float16, M1 Pro: 614 MB of transients and 284 ms; bounded 75 MB and 257 ms; at 257
     tokens the time is equal). `mx.compile` of the whole forward or of each block measured the same as no compile.
+    `fused`: `block`'s.
     """
     hs = [t] if 0 in layers else []
     prev = None
     for i in range(depth):
-        t = tap(f"blocks.{i}", block(p, i, t, heads, eps, rope, act, mask))
+        t = tap(f"blocks.{i}", block(p, i, t, heads, eps, rope, act, mask, fused=fused))
         if bounded:
             mx.async_eval(t)
             if prev is not None:

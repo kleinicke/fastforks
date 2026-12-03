@@ -104,13 +104,18 @@ def forward(  # noqa: PLR0913, PLR0917 - the network's pieces
     x: mx.array,
     cos: mx.array,
     sin: mx.array,
+    *,
+    fused: bool = True,
 ) -> tuple[mx.array, ...]:
-    """Normalised `[B, 3, H, W]` -> float32 `(last_hidden_state [B, N, C], *hidden states at layers)`."""
+    """Normalised `[B, 3, H, W]` -> float32 `(last_hidden_state [B, N, C], *hidden states at layers)`.
+
+    `fused`: RoPE and the SwiGLU gate as Metal kernels (`mlx_vit.rope_qkv` / `swiglu`); `False`: MLX ops only.
+    """
     eps = cfg.eps / scale**2
     prefix = p["prefix"]
     t = patches(x.astype(prefix.dtype), PATCH) @ p["patch.weight"] + p["patch.bias"]
     t = mx.concatenate([mx.broadcast_to(prefix, (x.shape[0], *prefix.shape)), t], axis=1)
-    t, hs = blocks(p, cfg.num_layers, cfg.num_heads, eps, t, layers, (cos, sin), bounded=True)
+    t, hs = blocks(p, cfg.num_layers, cfg.num_heads, eps, t, layers, (cos, sin), bounded=True, fused=fused)
     last = auto_layer_norm(t, p["norm.weight"], p["norm.bias"], eps)
     return (last.astype(mx.float32), *(h.astype(mx.float32) * scale for h in hs))
 

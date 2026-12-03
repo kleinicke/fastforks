@@ -289,6 +289,41 @@ exist) and the MPS goldens, all passing. Still open:
 - Metal kernels for the families that have none (the feature backbones except Perception Encoder, RTMDet,
   ConvNeXt, the SAM variants): not tried yet. Flow has them since 2026-11-11 (`flow_metal`, see the device page).
 
+## DINOv3 ViT-H+ on MLX: where the time goes, two Metal kernels (2026-12-03)
+
+- Profile, fp16, 8 x 1029 tokens (512 px), one block, M1 Pro 16-core (about 5.3 TFLOPS fp16 peak): a square 4096
+  matmul reaches 4.35 TFLOPS (82 %). The block's four GEMMs run at 3.65-4.36 TFLOPS (qkv 18.6 ms, proj 7.4, w12 50.8,
+  w3 25.4) and take about 81 % of the 125 ms block; attention (MLX SDPA) 12.9 ms at 3.4 TFLOPS, about 10 %; the
+  rest (LayerNorms, RoPE with the q/k/v copies, the SwiGLU gate) about 10 %. So the GEMMs are at the rate MLX
+  reaches on square matrices, and only the elementwise part had room.
+- Kept, as `mlx_vit.rope_qkv` and `mlx_vit.swiglu` (`block(fused=True)`, on by default in `dinov3.mlx_net.forward`,
+  so SAM 3D Body, GEM-X, PointDiT and the feature engine get them): RoPE of q and k plus the v copy in one pass
+  (6.1 -> 1.0 ms fp16, 8.6 -> 1.7 ms fp32) and the SwiGLU gate in one pass (4.8 -> 1.6 ms fp16, 8.3 -> 3.1 ms fp32),
+  both in float32 registers with one rounding. Kernel errors against float32: RoPE 0.006 vs 0.009 before, SwiGLU 0.05
+  vs 0.10.
+- Whole backbone, alternating in one process, warm:
+
+  | dtype | batch | before | after | speed-up | MLX peak before / after | footprint before / after |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | fp16 | 1 | 517 ms | 491 ms | 1.05x | 1.76 / 1.79 GB | 1.88 / 1.89 GB |
+  | fp16 | 8 | 482 ms/img | 447 ms/img | 1.08x | 2.47 / 2.60 GB | 2.94 / 2.84 GB |
+  | fp32 | 1 | 640 ms | 600 ms | 1.07x | 3.56 / 3.47 GB | 3.67 / 3.58 GB |
+  | fp32 | 8 | 589 ms/img | 549 ms/img | 1.07x | 4.92 / 5.14 GB | 5.59 / 5.39 GB |
+
+  The batch-8 MLX peak rises by about 0.13-0.22 GB, from the SwiGLU kernel's output (with the RoPE kernel alone it
+  does not); the process footprint falls.
+- Accuracy (2 crops, layers 8/16/24/32, against the unfused fp32 run): fp32 fused max 0.008 at values up to 2.3e4
+  (relative 4e-7). fp16 mean error 0.0341 vs 0.0356 before at layer 32, p99.99 0.72 vs 0.72, lowest cosine 0.99993
+  vs 0.99992; the max error lands on the outlier channels (|x| about 2e4, where fp16 steps by 16) and moves either way
+  (layer 16: 0.33 vs 0.61; layer 32: 28 vs 16).
+- Tried, no gain, not kept: a fused residual add + LayerNorm kernel (0.84 vs 0.96 ms, lost in the noise of a block);
+  that kernel also writing the next bias and moving the residual into the `addmm` epilogue (block 118.6 vs 116.1 ms);
+  `mx.compile` of the SwiGLU ops (1.8 ms, still rounding in fp16). Not attempted: own GEMM or flash attention, since
+  the GEMMs already run at the square-matmul rate and attention is a tenth of the block.
+- Side effect: editing `mlx_vit.py` and `dinov3/mlx_net.py` changes the source hashes of the converted-weight caches
+  of SAM 3D Body and of the families that hash `mlx_vit.py` (EoMT, PARSeq, Sapiens 2, DeDoDe, ViTPose, OWLv2,
+  RoMa v1); each converts once more on its next load.
+
 ## SAM 3D Body (pose, body mesh recovery): registered, experimental
 
 - `sam-3d-body-dinov3-h@1`: `pose/models/sam3dbody` (PyTorch portable and a hand-written MLX `portable_mlx`, fp32 /

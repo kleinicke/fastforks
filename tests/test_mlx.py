@@ -3400,3 +3400,45 @@ def test_stereo_host_views_become_tensors():
     assert isinstance(out.disparity, torch.Tensor)
     assert out.disparity.shape == (2, 3)
     assert isinstance(result.disparity, np.ndarray)
+
+
+@pytest.mark.parametrize(("dtype", "atol"), [("float32", 2e-5), ("float16", 5e-2)])
+@pytest.mark.parametrize("case", [(2, 3, 64, True), (1, 4, 32, False), (3, 2, 80, True)])  # batch, heads, d, gated
+def test_fused_vit_block_matches_mlx_ops(dtype, atol, case):
+    """`mlx_vit.block(fused=True)` (the `rope_qkv` and `swiglu` kernels) against the MLX-ops block on a float32
+    reference: about as close as the unfused block in float16, within float32 rounding in float32."""
+    pytest.importorskip("mlx.core")
+    import mlx.core as mx  # noqa: PLC0415 - optional (the mlx extra)
+
+    from fastforks.features.models.dinov3.config import rope_table_host  # noqa: PLC0415
+    from fastforks.shared import mlx_vit  # noqa: PLC0415
+
+    batch, heads, d, gated = case
+    rng = np.random.default_rng(3)
+    c, n, f = heads * d, 2 + 7 * 5, 3 * heads * d
+
+    def r(*shape, s=0.1):
+        return mx.array((rng.standard_normal(shape) * s).astype(np.float32))
+
+    p = {"blocks.0.norm1.weight": 1 + r(c), "blocks.0.norm1.bias": r(c), "blocks.0.norm2.weight": 1 + r(c),
+         "blocks.0.norm2.bias": r(c), "blocks.0.qkv.weight": r(c, 3 * c), "blocks.0.qkv.bias": r(3 * c),
+         "blocks.0.proj.weight": r(c, c), "blocks.0.proj.bias": r(c)}  # fmt: skip
+    if gated:
+        p |= {"blocks.0.w12.weight": r(c, 2 * f), "blocks.0.w12.bias": r(2 * f), "blocks.0.w3.weight": r(f, c),
+              "blocks.0.w3.bias": r(c)}  # fmt: skip
+    else:
+        p |= {"blocks.0.fc1.weight": r(c, f), "blocks.0.fc1.bias": r(f), "blocks.0.fc2.weight": r(f, c),
+              "blocks.0.fc2.bias": r(c)}  # fmt: skip
+    cos, sin = rope_table_host(7, 5, d, 100.0)
+    rope = mlx_vit.rope_tables(mx.array(cos), mx.array(sin), 2)
+    x = r(batch, n, c, s=1.0)
+    want = mlx_vit.block(p, 0, x, heads, 1e-5, rope)
+    dt = getattr(mx, dtype)
+    p_dt, rope_dt, x_dt = {k: v.astype(dt) for k, v in p.items()}, tuple(a.astype(dt) for a in rope), x.astype(dt)
+    got = mlx_vit.block(p_dt, 0, x_dt, heads, 1e-5, rope_dt, fused=True)
+    old = mlx_vit.block(p_dt, 0, x_dt, heads, 1e-5, rope_dt)
+    assert got.dtype == dt
+    err, old_err = (float(mx.abs(a.astype(mx.float32) - want).max()) for a in (got, old))
+    assert err <= atol
+    if dtype == "float16":  # float32: the MLX-ops block is the reference itself
+        assert err <= 1.25 * old_err
