@@ -139,10 +139,14 @@ def _dense(m: ResidualDenseBlock, x: torch.Tensor) -> torch.Tensor:
     )
     packed[:, :c].copy_(x)
     backend = cudnn_hacc.load(x.device)
+    # the conv writes a contiguous temporary (cuDNN would copy a strided destination); one kernel adds bias + LeakyReLU
+    # while storing it into its slice
+    grown = torch.empty(
+        (b, m.conv1.out_channels, h, w), device=x.device, dtype=x.dtype, memory_format=torch.channels_last
+    )
     for conv in (m.conv1, m.conv2, m.conv3, m.conv4):
-        tail = packed[:, c : c + conv.out_channels]
-        backend.conv_into(packed[:, :c], conv.weight, tail, padding=1, stride=1)
-        sr_ops.bias_activation(tail, conv.get_parameter("bias"))
+        backend.conv_into(packed[:, :c], conv.weight, grown, padding=1, stride=1)
+        sr_ops.bias_leaky_store(grown, packed[:, c : c + conv.out_channels], conv.get_parameter("bias"))
         c += conv.out_channels
     return sr_ops.residual(m.conv5(packed), x)
 

@@ -41,6 +41,29 @@ extern "C" __global__ void bias_activation8(half* x, const half* bias, const hal
     }
 }
 
+// `bias_activation8` reading a contiguous NHWC map `src` and writing the channel slice of a packed buffer
+// (`dst`, row pitch `pitch`): the bias add and LeakyReLU of a conv written to a temporary.
+extern "C" __global__ void bias_activation_store8(const half* src, half* dst, const half* bias,
+        int channels, int pitch, int64_t count) {
+    const int packs = channels / 8;
+    for (int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x;
+         i < count; i += int64_t(gridDim.x) * blockDim.x) {
+        const int pack = i % packs;
+        uint4 xv = reinterpret_cast<const uint4*>(src)[i];
+        uint4 bv = reinterpret_cast<const uint4*>(bias)[pack];
+        half* values = reinterpret_cast<half*>(&xv);
+        const half* biases = reinterpret_cast<const half*>(&bv);
+        #pragma unroll
+        for (int j = 0; j < 8; ++j) {
+            half value = __hadd_rn(values[j], biases[j]);
+            if (float(value) < 0)
+                value = __float2half_rn(float(value) * .2f);
+            values[j] = value;
+        }
+        *reinterpret_cast<uint4*>(dst + (i / packs) * pitch + pack * 8) = xv;
+    }
+}
+
 extern "C" __global__ void scaled_residual(half* branch, const half* skip, int64_t n) {
     for (int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x; i < n; i += int64_t(gridDim.x) * blockDim.x)
         branch[i] = __hadd_rn(__float2half_rn(float(branch[i]) * .2f), skip[i]);

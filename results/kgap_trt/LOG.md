@@ -205,3 +205,8 @@ graph_admit.py: eager 29.105 -> graph 23.748 ms (TRT 16.3), image max diff 0.0, 
 Scalar bias_activation took 10.1 ms of 21.9 (33 calls x 0.31 ms on 67 MB). Same per-element arithmetic, uint4 loads/stores.
 512x512 kernels: realesr-general-x4v3 21.73 -> 16.94 ms (TRT 12), realesrgan-x4plus-anime-6b 129 -> 107.6 ms (TRT 83). Goldens pass (7: lineart-anime, realesr-general, realesrgan x2plus/x4plus/anime, span x2/x4).
 Local-only binary (CUDA 13.1, id 87f7e96a6e72). Cmd: scratch/tmf.sh restoration <ref> 512x512; RTX 5060 Ti.
+
+## 2026-12-03 realesrgan RDB: conv into a contiguous temporary + bias_activation_store8 WIN
+cuDNN copied every strided destination (nhwcSliceC, 552 calls, 121 ms of 353). conv_into now writes a 32-channel contiguous temporary and one sr_ops kernel adds bias + LeakyReLU while storing into the packed slice; the strided input slice copy remains (about 60 ms).
+512x512 kernels: realesrgan-x4plus 364 (323.8 with bias_activation8 included; was 389.7 in the gap table) -> 323.8 ms (TRT 272.8), anime-6b 107.6 -> 100.6 ms (TRT 83). Goldens pass (7). Local-only sr_ops binary id 2ef814dbadcc.
+Not done: padded weights to read the full buffer (changes fp16 accumulation order, +38% conv FLOPs) and per-prefix buffers (about 7%).

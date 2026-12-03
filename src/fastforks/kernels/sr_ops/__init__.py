@@ -9,6 +9,7 @@ from fastforks._core.kernels import cubin_library, linear
 SIGNATURES = {
     "bias_activation": "pppiil",
     "bias_activation8": "pppiil",
+    "bias_activation_store8": "pppiil",
     "scaled_residual": "ppl",
     "span_gate": "ppl",
     "shuffle_residual": "pppiiiil",
@@ -72,3 +73,28 @@ def shuffle_residual(low: torch.Tensor, skip: torch.Tensor, scale: int) -> torch
     out = torch.empty((b, c, h * scale, w * scale), device=low.device, dtype=low.dtype, memory_format=_CL)
     load(low.device).launch("shuffle_residual", *linear(out.numel()), low, skip, out, h, w, c, scale, out.numel())
     return out
+
+
+def bias_leaky_store(src: torch.Tensor, dst: torch.Tensor, bias: torch.Tensor) -> torch.Tensor:
+    """`dst = leaky_relu(src + bias, 0.2)`: contiguous NHWC fp16 `src` into a channel slice `dst` of a packed buffer."""
+    n, c, h, w = src.shape
+    pitch = dst.stride(3)
+    if (
+        not src.is_contiguous(memory_format=_CL)
+        or src.dtype != torch.float16
+        or dst.shape != src.shape
+        or dst.stride(1) != 1
+        or c % 8
+        or pitch % 8
+        or (h > 1 and dst.stride(2) != w * pitch)
+        or (n > 1 and dst.stride(0) != h * w * pitch)
+        or any(t.data_ptr() % 16 for t in (src, dst, bias))
+        or bias.shape != (c,)
+        or bias.dtype != src.dtype
+        or not bias.is_contiguous()
+    ):
+        msg = "Expected a contiguous fp16 NHWC source, an aligned channel slice and an fp16 bias"
+        raise ValueError(msg)
+    count = src.numel() // 8
+    load(src.device).launch("bias_activation_store8", *linear(count), src, dst, bias, c, pitch, count)
+    return dst
