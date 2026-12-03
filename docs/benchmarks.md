@@ -553,7 +553,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`siglip2-so400m16-512`](models/features.md#siglip2) | – | 57.2 ms · portable fp16 | 64.5 ms · portable fp16 | 10.2 ms · portable fp16 | 8.11 ms · portable fp16 | 5.65 ms · kernels fp16 | – | – |
 | [`tipsv2-b14`](models/features.md#tipsv2) | – | 24.0 ms · portable fp16 | 18.0 ms · portable fp16 | 1.99 ms · kernels fp16 | 1.14 ms · kernels fp16 | 1.67 ms · kernels fp16 | – | – |
 | [`tipsv2-l14`](models/features.md#tipsv2) | – | 61.7 ms · portable fp16 | 55.4 ms · portable fp16 | 6.24 ms · kernels fp16 | 2.42 ms · kernels fp16 | 5.31 ms · portable fp16 | – | – |
-| [`vjepa2-vitg-fpc64-256`](models/features.md#vjepa2) | 15.2 ms · portable | 148 ms · portable fp16 | 149 ms · portable fp16 | – | – | – | – | – |
+| [`vjepa2-vitg-fpc64-256`](models/features.md#vjepa2) | 15.2 ms · portable | 148 ms · portable fp16 | 152 ms · portable fp16 | – | – | – | – | – |
 | [`vjepa2-vitl-fpc64-256`](models/features.md#vjepa2) | 9.63 ms · portable | 48.8 ms · portable fp16 | 53.6 ms · portable fp32 | – | – | – | – | – |
 
 #### Retrieval, 480x640

@@ -665,7 +665,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`siglip2-so400m16-512`](../models/features.md#siglip2) | 76.0 | 64.5 | unsupported | – | – | 1102 | – |
 | [`tipsv2-b14`](../models/features.md#tipsv2) | 20.6 | 18.0 | unsupported | – | – | 433 | – |
 | [`tipsv2-l14`](../models/features.md#tipsv2) | 64.5 | 55.4 | unsupported | – | – | 877 | – |
-| [`vjepa2-vitg-fpc64-256`](../models/features.md#vjepa2) | 171 | 149 | unsupported | – | – | 6805 | – |
+| [`vjepa2-vitg-fpc64-256`](../models/features.md#vjepa2) | 179 | 152 | unsupported | – | – | 2212 | – |
 | [`vjepa2-vitl-fpc64-256`](../models/features.md#vjepa2) | 53.6 | 57.4 | unsupported | – | – | 1424 | – |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
