@@ -27,7 +27,9 @@ from fastforks._core.upload import retain_for_cuda_graph
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import flow_upsample, gmflow
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cnn_kernels import CL
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.instance_norm import RELU, instance_norm, is_in_resblock, resblock_forward
 
 from .net.attention import sdpa
 from .net.geometry import coords_grid, flow_warp
@@ -406,6 +408,24 @@ def _refine_forward(self: BasicUpdateBlock, net, inp, corr, flow, *, upsample=Tr
     return net, mask, delta_flow
 
 
+def _encoder_forward(self: Any, x: torch.Tensor) -> list[torch.Tensor]:  # noqa: ANN401 - a torch module, typed dynamically
+    """`CNNEncoder.forward` in fp16 channels-last with the stem ReLU inside its instance-norm pass (autocast's dtypes)."""
+    x = instance_norm(self.norm1, self.conv1(x.half().contiguous(memory_format=CL)), RELU, inplace=True)
+    x = self.conv2(self.layer3(self.layer2(self.layer1(x))))
+    return [x] if self.num_branch == 1 else self.trident_conv([x] * self.num_branch)
+
+
+def _fuse_encoder(encoder: Any) -> None:  # noqa: ANN401 - a torch module, typed dynamically
+    """Run the CNN's instance norms with their ReLUs and residual adds on the `fastbb` kernels (fp16, in place)."""
+    blocks = [m for m in encoder.modules() if type(m).__name__ == "ResidualBlock"]
+    if encoder.return_all_scales or not all(is_in_resblock(b) for b in blocks):
+        return
+    for block in blocks:
+        override(block, resblock_forward)
+    override(encoder, _encoder_forward)
+    encoder.to(memory_format=CL)
+
+
 class Kernels(Portable):
     """Use explicit attention heads for fused SDPA, chunked GEMMs for global matching and fuse the convex upsampling.
 
@@ -424,6 +444,8 @@ class Kernels(Portable):
             if isinstance(layer, TransformerLayer):
                 layer.window_options = {"attention": _headed}
         override(self.net.transformer, _window_transformer)
+        if self.fp16:
+            _fuse_encoder(self.net.backbone)
         if ctx.params.refine:
             self.net.refine.to(memory_format=torch.channels_last)
             override(self.net.refine, _refine_forward)
