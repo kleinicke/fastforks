@@ -531,3 +531,8 @@ Raw: results/kgap_trt/final/sweep_fresh_2026-12-03d.jsonl (195 rows). Table: res
 - 15 refs have no measurement because kernel binaries 404 on HF (uploaded at release): las2-m/s, waft-stereo-s, ben2, u2net family, isnet(-general-use), ema-vfi (4), inspyrenet (vit_gemm), hed.
 - pe-core/pe-spatial rows now 0.78-1.07 ms (t16/s16) instead of ~4 ms eager; ratios 1.8x (s/t), 1.1-1.3x (b/l/g).
 - Updated: parseq 3.24 ms (1.94x), yunet-s 1.37 / yunet-n 1.55 ms (~2.0x), rtmw-x-384 36.7 ms (1.90x), efficientformerv2 1.6-1.7x.
+
+## Item 6: sweep e (2026-12-03e, commit d9cfd7dd8): the 69 graph-admitted refs sweep d skipped
+Command: scratch/fresh_sweep_e.sh (same graph host env as d). Raw: results/kgap_trt/final/sweep_fresh_2026-12-03e.jsonl (71 rows, 36 with a measurement; the rest fail loading because vit_gemm/other kernel binaries 404 on HF until the release upload).
+Table: results/kgap_trt/gap_table_fresh_2026-12-03e.tsv (d + e fresh rows, 193+ fresh). Rows that did not load keep their older numbers.
+Findings: the clip/siglip text rows and the rtmo rows were stale eager numbers (rtmo-t 2.96 -> 2.30 ms). Remaining host-bound small rows (mobilenetv1, resnet18, squeezenet: wall 2.5x the GPU time) are dominated by the shared image path (value-range check = host sync, antialiased resize, clamp, normalise, crop), which TRT rows do not include.
