@@ -80,9 +80,14 @@ __device__ __forceinline__ float2 unpack_half2(uint32_t v) {
     return __half22float2(*reinterpret_cast<__half2*>(&v));
 }
 
-// 64-row x 64-half tile, 16-byte chunks XOR-swizzled by row so ldmatrix is conflict free.
+// Tile rows of RS halves. RS = 64: 16-byte chunks XOR-swizzled by row so ldmatrix is conflict free. Wider head dims
+// (80): rows padded to an odd number of chunks (88 halves = 11), which spreads 8 rows of one chunk over all banks.
+template <int RS>
 __device__ __forceinline__ __half* tile_ptr(__half* base, int row, int chunk) {
-    return base + row * D + ((chunk ^ (row & 7)) << 3);
+    if constexpr (RS == D)
+        return base + row * D + ((chunk ^ (row & 7)) << 3);
+    else
+        return base + row * RS + (chunk << 3);
 }
 
 // RP: a decomposed relative-position bias is added to the scores, bias[i][j] = relh[i][j / kwid] + relw[i][j % kwid]
@@ -99,11 +104,13 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
                                       const __half* __restrict__ v, __half* __restrict__ o, const int64_t* st, int nq,
                                       int nk, float scale_log2, Rel rel = Rel{nullptr, nullptr, nullptr, 1}) {
     constexpr int BM = 4 * 16 * MT;
-    static_assert(DH % 8 == 0 && DH <= D, "head dim: multiple of 8, at most 64");
+    constexpr int RS = DH <= D ? D : DH + 8;  // shared-memory row stride (halves)
+    static_assert(DH % 8 == 0 && (DH <= D || (RS / 8) % 2 == 1), "head dim: multiple of 8; above 64 a multiple of 16");
+    static_assert(2 * 2 * BN * RS * 2 <= 48 * 1024, "K/V stages fit the static shared memory");
     constexpr int KS = (DH + 15) / 16;  // Q K^T k-steps of 16
     constexpr int CQ = 2 * KS;          // Q / K chunks of 8 halves read by the k-steps (the ones past DH are zero)
     constexpr int CV = DH / 8;          // chunks per row in global memory (= P V n8 tiles)
-    __shared__ __align__(128) __half smem[2 * 2 * BN * D];  // 2 stages x (K, V); Q aliases it at the start
+    __shared__ __align__(128) __half smem[2 * 2 * BN * RS];  // 2 stages x (K, V); Q aliases it at the start
     const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
     const int b = blockIdx.z, h = blockIdx.y, q0 = blockIdx.x * BM;
     q += b * st[0] + h * st[1];
@@ -125,7 +132,7 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
     for (int i = tid; i < BM * CQ; i += THREADS) {
         int r = i / CQ, c = i - r * CQ;
         bool ok = q0 + r < nq && c < CV;
-        cp_async16(tile_ptr(smem, r, c), q + (int64_t)(ok ? q0 + r : 0) * sq + (ok ? c : 0) * 8, ok);
+        cp_async16(tile_ptr<RS>(smem, r, c), q + (int64_t)(ok ? q0 + r : 0) * sq + (ok ? c : 0) * 8, ok);
     }
     cp_commit();
     cp_wait_all();
@@ -137,25 +144,25 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
         for (int ks = 0; ks < KS; ++ks) {
             int row = warp * 16 * MT + mt * 16 + (lane & 15);
             ldmatrix_x4(qf[mt][ks][0], qf[mt][ks][1], qf[mt][ks][2], qf[mt][ks][3],
-                        tile_ptr(smem, row, ks * 2 + (lane >> 4)));
+                        tile_ptr<RS>(smem, row, ks * 2 + (lane >> 4)));
         }
     __syncthreads();
     if constexpr (CQ > CV)  // K columns DH..16 * KS of both stages stay zero (the loads below never write them)
         for (int i = tid; i < 2 * BN * (CQ - CV); i += THREADS) {
             int r = i / (CQ - CV), c = CV + i - r * (CQ - CV);
-            *reinterpret_cast<uint4*>(tile_ptr(smem + (r / BN) * 2 * BN * D, r % BN, c)) = make_uint4(0, 0, 0, 0);
+            *reinterpret_cast<uint4*>(tile_ptr<RS>(smem + (r / BN) * 2 * BN * RS, r % BN, c)) = make_uint4(0, 0, 0, 0);
         }
 
     auto load_kv = [&](int tile, int stage) {
-        __half* ks_ = smem + stage * 2 * BN * D;
-        __half* vs_ = ks_ + BN * D;
+        __half* ks_ = smem + stage * 2 * BN * RS;
+        __half* vs_ = ks_ + BN * RS;
         for (int i = tid; i < BN * CV; i += THREADS) {
             int r = i / CV, c = i - r * CV;
             int key = tile * BN + r;
             bool ok = key < nk;
             int64_t kk = ok ? key : 0;
-            cp_async16(tile_ptr(ks_, r, c), k + kk * sk + c * 8, ok);
-            cp_async16(tile_ptr(vs_, r, c), v + kk * sv + c * 8, ok);
+            cp_async16(tile_ptr<RS>(ks_, r, c), k + kk * sk + c * 8, ok);
+            cp_async16(tile_ptr<RS>(vs_, r, c), v + kk * sv + c * 8, ok);
         }
         cp_commit();
     };
@@ -177,8 +184,8 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
         cp_wait_all();
         __syncthreads();
         if (t + 1 < ntiles) load_kv(t + 1, (t + 1) & 1);
-        const __half* ks_ = smem + (t & 1) * 2 * BN * D;
-        const __half* vs_ = ks_ + BN * D;
+        const __half* ks_ = smem + (t & 1) * 2 * BN * RS;
+        const __half* vs_ = ks_ + BN * RS;
 
         uint32_t s[MT][8][2];   // fp16 scores (half2 pairs: row, row + 8)
         float s32[MT][8][4];    // fp32 scores (S32)
@@ -195,7 +202,7 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
             for (int j = 0; j < KS / 2; ++j) {
                 uint32_t b0, b1, b2, b3;
                 int row = nt * 8 + (lane & 7);
-                ldmatrix_x4(b0, b1, b2, b3, tile_ptr(const_cast<__half*>(ks_), row, 4 * j + (lane >> 3)));
+                ldmatrix_x4(b0, b1, b2, b3, tile_ptr<RS>(const_cast<__half*>(ks_), row, 4 * j + (lane >> 3)));
 #pragma unroll
                 for (int mt = 0; mt < MT; ++mt) {
                     if constexpr (S32) {
@@ -210,7 +217,7 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
             if constexpr (KS & 1) {  // last k-step alone (head dim 40: columns 32..47)
                 uint32_t b0, b1;
                 int row = nt * 8 + (lane & 7);
-                ldmatrix_x2(b0, b1, tile_ptr(const_cast<__half*>(ks_), row, 2 * (KS - 1) + ((lane >> 3) & 1)));
+                ldmatrix_x2(b0, b1, tile_ptr<RS>(const_cast<__half*>(ks_), row, 2 * (KS - 1) + ((lane >> 3) & 1)));
 #pragma unroll
                 for (int mt = 0; mt < MT; ++mt) {
                     if constexpr (S32)
@@ -309,7 +316,7 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
                 uint32_t b0, b1, b2, b3;
                 int mat = lane >> 3;
                 int row = kk * 16 + (mat & 1) * 8 + (lane & 7);
-                ldmatrix_x4_t(b0, b1, b2, b3, tile_ptr(const_cast<__half*>(vs_), row, 2 * j + (mat >> 1)));
+                ldmatrix_x4_t(b0, b1, b2, b3, tile_ptr<RS>(const_cast<__half*>(vs_), row, 2 * j + (mat >> 1)));
 #pragma unroll
                 for (int mt = 0; mt < MT; ++mt) {
                     uint32_t a[4] = {pf[mt][2 * kk][0], pf[mt][2 * kk][1], pf[mt][2 * kk + 1][0],
@@ -338,7 +345,7 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
             for (int kk = 0; kk < 4; ++kk) {
                 uint32_t b0, b1;
                 int row = kk * 16 + ((lane >> 3) & 1) * 8 + (lane & 7);
-                ldmatrix_x2_t(b0, b1, tile_ptr(const_cast<__half*>(vs_), row, CV - 1));
+                ldmatrix_x2_t(b0, b1, tile_ptr<RS>(const_cast<__half*>(vs_), row, CV - 1));
 #pragma unroll
                 for (int mt = 0; mt < MT; ++mt) {
                     uint32_t a[4] = {pf[mt][2 * kk][0], pf[mt][2 * kk][1], pf[mt][2 * kk + 1][0],
@@ -385,7 +392,7 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
 
 }  // namespace
 
-// st: q (b, h, n), k (b, h, n), v (b, h, n), o (b, h, n) strides in elements; flash64s_* / flash40s_*: fp32 scores
+// st: q (b, h, n), k (b, h, n), v (b, h, n), o (b, h, n) strides in elements; flash64s_* / flash40s_* / flash80s_*: fp32 scores
 extern "C" __global__ void __launch_bounds__(128)
     flash64_m1(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
                int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
@@ -488,4 +495,36 @@ extern "C" __global__ void __launch_bounds__(128)
                int64_t on, int nq, int nk, float scale_log2) {
     const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
     flash<40, 2, false, true>(q, k, v, o, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash80_m1(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
+               int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
+               int64_t on, int nq, int nk, float scale_log2) {
+    const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<80, 1, false, false>(q, k, v, o, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash80s_m1(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
+               int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
+               int64_t on, int nq, int nk, float scale_log2) {
+    const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<80, 1, false, true>(q, k, v, o, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash80_m2(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
+               int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
+               int64_t on, int nq, int nk, float scale_log2) {
+    const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<80, 2, false, false>(q, k, v, o, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash80s_m2(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
+               int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
+               int64_t on, int nq, int nk, float scale_log2) {
+    const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<80, 2, false, true>(q, k, v, o, st, nq, nk, scale_log2);
 }

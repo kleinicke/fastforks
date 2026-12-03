@@ -159,7 +159,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`sapiens2-normal-1b`](models/depth.md#sapiens2-normals) | unclear | – | – | 369.7 | 192.0 (2048x1536) | 1.9x vs portable | 3462 |
 | [`depth-pro`](models/depth.md#depth-pro) | no | 0.0425 | 568.8 (994x1482) | 520.7 | 276.6 | 1.9x vs portable | 3050 |
 | [`omni-dc`](models/depth.md#omni-dc) | no | – | 875.5 (994x1482) | 558.4 | 512.0 | 1.7x vs original (994x1482) | 3873 |
-| [`depthfm-v1`](models/depth.md#depthfm) | yes | – | OOM (994x1482) | 4854.3 | 2207.0 | 2.2x vs portable | 3699 |
+| [`depthfm-v1`](models/depth.md#depthfm) | yes | – | OOM (994x1482) | 4854.3 | 2178.1 | 2.2x vs portable | 3699 |
 | [`marigold-v2-depth`](models/depth.md#marigold-v2) | yes | 0.0386 | OOM (994x1482) | 4762.5 | 3804.8 | 1.3x vs portable | 1408 |
 
 ## Classification

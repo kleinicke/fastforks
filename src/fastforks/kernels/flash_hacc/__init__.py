@@ -13,11 +13,11 @@ import torch.nn.functional as F
 
 from fastforks._core.kernels import cubin_library
 
-SIGNATURES = {f"flash{d}{s}_m{m}": "pppp" + "l" * 12 + "iif" for d in (64, 40) for s in ("", "s") for m in (1, 2)}
+SIGNATURES = {f"flash{d}{s}_m{m}": "pppp" + "l" * 12 + "iif" for d in (64, 40, 80) for s in ("", "s") for m in (1, 2)}
 SIGNATURES.update({f"flash64{s}_rp_m{m}": "pppppp" + "l" * 18 + "iifi" for s in ("", "s") for m in (1, 2)})
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 HEAD_DIM = 64
-NATIVE_DIMS = (64, 40)  # head dims with their own kernels; other multiples of 8 below 64 are zero-padded to 64
+NATIVE_DIMS = (64, 40, 80)  # head dims with their own kernels; other multiples of 8 below 64 are zero-padded to 64
 _ROWS = 64  # query rows per block and m16 tile (4 warps)
 
 
@@ -32,7 +32,7 @@ def attention(  # noqa: PLR0913 - the kernel options
 ) -> torch.Tensor:
     """`softmax(q k^T / sqrt(d)) v` for fp16 `[B, H, N, d]` tensors (any batch/head/token strides, d contiguous).
 
-    d = 64 or 40, or another multiple of 8 below 64 (zero-padded to 64).
+    d = 64, 40 or 80, or another multiple of 8 below 64 (zero-padded to 64).
     Returns a new `[B, H, Nq, d]` tensor laid out `[B, Nq, H, d]` in memory (a transposed view), as the caller's
     `[B, Nq, H * d]` output projection wants.
     """
@@ -49,7 +49,7 @@ def attention(  # noqa: PLR0913 - the kernel options
         or any(t.dtype != torch.float16 or t.stride(-1) != 1 or t.data_ptr() % 16 for t in (q, k, v))
         or any(t.stride(i) % 8 for t in (q, k, v) for i in range(3))
     ):
-        msg = "Expected fp16 [B, H, N, 64 or 40] tensors with unit head-dim stride and 16-byte aligned rows"
+        msg = "Expected fp16 [B, H, N, 64, 40 or 80] tensors with unit head-dim stride and 16-byte aligned rows"
         raise ValueError(msg)
     out = q.new_empty((b, nq, h, d)).transpose(1, 2)
     strides = [*q.stride()[:3], *k.stride()[:3], *v.stride()[:3], *out.stride()[:3]]

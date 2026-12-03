@@ -30,7 +30,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`depth-anything-v2-metric-vkitti-s`](#depth_anything_v2) | yes | 0.1225 | 4.67 | 208 |
 | [`depth-anything-v2-s`](#depth_anything_v2) | yes | 0.0509 | 4.51, 9.1x | 248, 0.59x |
 | [`depth-pro`](#depth_pro) | no | 0.0425 | 277 | 3198 |
-| [`depthfm-v1`](#depthfm) | yes | – | 2207 | 4126 |
+| [`depthfm-v1`](#depthfm) | yes | – | 2178 | 4126 |
 | [`distill-any-depth-b`](#depth_anything_v2) | no | 0.0470 | 10.8 | 396 |
 | [`distill-any-depth-l`](#depth_anything_v2) | no | 0.0444 | 31.8 | 1034 |
 | [`distill-any-depth-s`](#depth_anything_v2) | yes | 0.0529 | 4.63 | 208 |
@@ -481,7 +481,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `depthfm-v1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>4854<br>2207<br>3947<br>2235 | –<br>–<br>5422 / 7404<br>3699 / 4126<br>9240 / 10292<br>12696 / 12746 |
+| `depthfm-v1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>4854<br>2178<br>3947<br>2235 | –<br>–<br>5422 / 7404<br>3699 / 4126<br>9240 / 10292<br>12696 / 12746 |
 | `depthfm-v1` | synthetic (480x640) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>907<br>–<br>353 (fixed-shape exported depth network) | –<br>4430 / 7296<br>–<br>3479 / 3494 |
 
 <details><summary>Details</summary>

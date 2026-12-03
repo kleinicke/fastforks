@@ -272,7 +272,7 @@ class Fast:
     def self_attention(self, blk: BasicTransformerBlock, x: torch.Tensor) -> torch.Tensor:
         """The attention part of `blk.attn1(x)` (without `to_out`) as `[B, N, C]`.
 
-        Packed q | k | v GEMM; long fp16 head-dim-40/64 sequences use the fp16-accumulate flash kernel.
+        Packed q | k | v GEMM; long fp16 head-dim-40/64/80 sequences use the fp16-accumulate flash kernel.
         """
         a = blk.attn1
         b, n, c = x.shape
@@ -281,7 +281,7 @@ class Fast:
         else:
             qkv = self.gemm.gemm(x, self.qkv[blk]).view(b, n, 3, a.heads, -1)
             q, k, v = (t.transpose(1, 2) for t in qkv.unbind(2))
-        flash = n >= FLASH_MIN_TOKENS and c // a.heads in (40, 64) and x.dtype == torch.float16
+        flash = n >= FLASH_MIN_TOKENS and c // a.heads in flash_hacc.NATIVE_DIMS and x.dtype == torch.float16
         o = flash_hacc.attention(q, k, v) if flash else F.scaled_dot_product_attention(q, k, v)
         return o.transpose(1, 2).reshape(b, n, c)
 
