@@ -103,22 +103,36 @@ def _value(v: object) -> str:
 
 
 def _kept(p: Path) -> dict[tuple[str, str], tuple[list[str], str]]:
-    """Lines of an existing file by (table header, key): the comment lines above the key and the key's own line."""
+    """Lines of an existing file by (table header, key): the comment lines above the key and the key's own lines.
+
+    A multi-line array runs up to the line that closes it.
+    """
     out: dict[tuple[str, str], tuple[list[str], str]] = {}
     if not p.is_file():
         return out
-    table, pending = "", []
-    for line in p.read_text(encoding="utf-8").splitlines():
+    table, pending, lines = "", [], iter(p.read_text(encoding="utf-8").splitlines())
+    for line in lines:
         if line.startswith("#"):
             pending.append(line)
         elif line.startswith("["):
             table, pending = line, []
         elif "=" in line:
-            out[table, line.split("=", 1)[0].strip()] = (pending, line)
+            value = line
+            while not _parses(value):
+                value += "\n" + next(lines)
+            out[table, line.split("=", 1)[0].strip()] = (pending, value)
             pending = []
         else:
             pending = []
     return out
+
+
+def _parses(text: str) -> bool:
+    try:
+        tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return False
+    return True
 
 
 def dump(family: str, data: dict, task: str = "stereo") -> None:

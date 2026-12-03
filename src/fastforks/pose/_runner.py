@@ -79,7 +79,15 @@ def in_buckets(forward: Callable[[torch.Tensor], torch.Tensor], crops: torch.Ten
     for chunk in crops.split(BUCKETS[-1]):
         p = chunk.shape[0]
         bucket = next(n for n in BUCKETS if n >= p)
-        padded = chunk if bucket == p else torch.cat([chunk, chunk.new_zeros(bucket - p, *chunk.shape[1:])])
+        padded = chunk
+        if bucket != p:  # in the crops' memory layout (channels-last crops stay channels-last)
+            last = chunk.dim() == 4 and not chunk.is_contiguous()  # noqa: PLR2004 - image crops
+            layout = torch.channels_last if last else torch.contiguous_format
+            padded = torch.empty(
+                (bucket, *chunk.shape[1:]), dtype=chunk.dtype, device=chunk.device, memory_format=layout
+            )
+            padded[:p] = chunk
+            padded[p:] = 0
         outs.append(forward(padded)[:p])
     return outs[0] if len(outs) == 1 else torch.cat(outs)
 

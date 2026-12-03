@@ -16,6 +16,7 @@ from torch import nn
 from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 from fastforks._core.checkpoint import load_strict
+from fastforks._optimize import optimize
 from fastforks.pose._runner import Forward, Pose3DRunner, in_buckets
 
 from . import host, net
@@ -92,7 +93,8 @@ class Portable(Pose3DRunner):
         self.weights, self.biases = field(points, nodes, eigenvalues)
         fold_batch_norms(network.eval())  # in float32, then the requested dtype
         self.net = network.to(ctx.device, ctx.torch_dtype)
-        self.layout = torch.channels_last if ctx.device.type == "cuda" else torch.contiguous_format  # cuDNN: no transposes
+        cuda = ctx.device.type == "cuda"
+        self.layout = torch.channels_last if cuda else torch.contiguous_format  # cuDNN: no transposes
         self.net.to(memory_format=self.layout)
         self.extra_shapes = host.extra_shapes()
 
@@ -126,11 +128,31 @@ class Portable(Pose3DRunner):
         height, width = image.shape[-2:]
         cameras = host.crop_cameras(boxes.float().cpu().numpy(), width, height)
         crops = sample(pyramid(image.to(self.ctx.device)), cameras).to(self.ctx.torch_dtype, memory_format=self.layout)
-        # eager: the crops as they come; compiled (`compile()` replaces `_decoded`): padded to a person bucket, one graph each
-        run = in_buckets if type(self)._decoded is not Portable._decoded else (lambda f, c: f(c))  # noqa: SLF001
-        got = torch.cat([run(self._decoded, chunk) for chunk in crops.split(CHUNKS[self.ctx.torch_dtype])]).cpu().numpy()
+        # eager: the crops as they come; compiled (`compile()` replaces `_decoded`, `_ff_eager` marks its runner
+        # class): padded to a person bucket, one graph each. Not by method identity: kernels runners' entry points
+        # are wrapped at load as well (padding 5 crops to 8 cost 6 ms).
+        run = in_buckets if hasattr(self, "_ff_eager") else (lambda f, c: f(c))
+        chunks = crops.split(CHUNKS[self.ctx.torch_dtype])
+        got = torch.cat([run(self._decoded, chunk) for chunk in chunks]).cpu().numpy()
         seen = host.people(got[..., :2], got[..., 2:5], got[..., 5], cameras, width, height)
         return {name: torch.from_numpy(np.ascontiguousarray(a)).to(self.ctx.device) for name, a in seen.items()}
 
 
-RUNNERS = {"portable": Portable}
+class Kernels(Portable):
+    """CUDA float16: the network through `fastforks._optimize` (fused conv + SiLU / residual / squeeze-excite).
+
+    The field read-out and the box geometry are the portable ones.
+    """
+
+    def __init__(self, ctx: Context) -> None:
+        """The portable network, then its optimized version (replaces it: one set of weights)."""
+        super().__init__(ctx)
+        self.net = optimize(self.net, mode="kernels", device=ctx.device, family="cnn")
+
+    def _decoded(self, crops: torch.Tensor) -> torch.Tensor:
+        """Crops -> `[N, 24, 6]`, the features in float16 as in the portable float16 network."""
+        got = net.decode(self.net.forward_native(crops), self.weights, self.biases)
+        return torch.cat((got.pixels, got.points, got.uncertainty[..., None]), -1)
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels}

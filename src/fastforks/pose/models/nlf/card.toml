@@ -44,8 +44,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-status = "none"
-reason = "No kernel library covers the network yet. Profile (float16, 5 crops, 19 ms, channels_last): 6.5 ms are elementwise adds, SiLU, scales and means around the convolutions (341 add launches), the rest cuDNN convolutions. Needs a fused conv + SiLU / residual / squeeze-excite epilogue for EfficientNetV2 (a convnet kernel), not an existing library."
+kernels = ["fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3"]  # the network through fastforks._optimize (BatchNorm folded, fused conv + SiLU / residual / squeeze-excite, fp16, channels-last)
 
 [output]
 label_set = "smpl-24"

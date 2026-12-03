@@ -1007,6 +1007,19 @@ def test_dump_writes_valid_toml(tmp_path, monkeypatch):
     assert goldens.load("fam") == store
 
 
+def test_dump_keeps_multi_line_arrays(tmp_path, monkeypatch):
+    """A hand-written multi-line `[tolerance]` array (nlf's `gpu_extra`) stays as written (`--record` crashed on it)."""
+    monkeypatch.setattr(goldens, "SRC", tmp_path)
+    (tmp_path / "stereo" / "models" / "fam").mkdir(parents=True)
+    extra = '# per output\ngpu_extra = [\n  ["boxes", 1e-6, 1e-5],  # px\n  ["scores", 0.002, 0.005],\n]'
+    goldens.path("fam").write_text(f"[tolerance]\ncpu_atol = 0.002\n{extra}\n", encoding="utf-8")
+    store = goldens.load("fam")
+    store["validated"] = {"fam-a@1": {"kernels": ["lib@abc:sm_120"], "mean_px": 0.01}}
+    goldens.dump("fam", store)
+    assert extra in goldens.path("fam").read_text(encoding="utf-8")
+    assert goldens.load("fam") == store
+
+
 def test_dump_writes_the_windows_record_as_a_sub_table(tmp_path, monkeypatch):
     """A Windows `--record` lands in `[validated."<ref>".windows]`: the Linux keys stay, the file loads back unchanged
     and is written with LF line endings on every OS."""

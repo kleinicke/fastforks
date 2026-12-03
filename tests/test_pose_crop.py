@@ -141,6 +141,16 @@ def test_in_buckets_runs_bucket_sized_batches_in_order(people):
     assert sum(seen) - people < BUCKETS[-1]
 
 
+@pytest.mark.parametrize("layout", [torch.channels_last, torch.contiguous_format])
+def test_in_buckets_keeps_the_crops_layout(layout):
+    # a channels-last network fed NCHW padding ran 6 ms slower (NLF kernels, 5 crops padded to 8)
+    crops = torch.rand(5, 3, 4, 6).contiguous(memory_format=layout)
+    seen = []
+    got = in_buckets(lambda x: seen.append(x.is_contiguous(memory_format=layout)) or x + 1, crops)
+    assert seen == [True]
+    assert torch.equal(got, crops + 1)
+
+
 @pytest.mark.gpu
 @pytest.mark.parametrize(("height", "width"), [(13, 17), (256, 192)])
 def test_cuda_topdown_crop_matches_portable(height: int, width: int) -> None:
