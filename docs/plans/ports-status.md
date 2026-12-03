@@ -323,6 +323,11 @@ exist) and the MPS goldens, all passing. Still open:
 - At 224 px (single image, old and new alternated in one process): ViT-L fp32 58.8 -> 55.8 ms, fp16 45.7 -> 43.6 ms;
   ViT-H+ fp32 152.4 -> 145.1 ms, fp16 118.2 -> 112.2 ms. The `dinov3-vit*` MLX survey rows are re-measured with the
   kernels (golden checks pass).
+- Also on in INSID3 (`mlx_vit.Stepped(fused=True)`), Track-On and EoMT (only its DINOv3 variants have RoPE). A/B in one
+  process at the models' native inputs, fp32 / fp16: INSID3 2.4 / 2.5 % faster warm, Track-On2 4.6 / 6.5 %, EoMT-L
+  DINOv3 5.2 / 3.9 % (9.8 / 6.5 % in an earlier run); golden checks pass and the rows are re-measured. Track-On's peak
+  process footprint is higher than in the 2026-11-29 rows (fp16 1.51 vs 1.33 GB); MLX's own peak is not the cause
+  (fp16 1.86 GB without the kernel, 1.82 GB with it).
 - Side effect: editing `mlx_vit.py` and `dinov3/mlx_net.py` changes the source hashes of the converted-weight caches
   of SAM 3D Body and of the families that hash `mlx_vit.py` (EoMT, PARSeq, Sapiens 2, DeDoDe, ViTPose, OWLv2,
   RoMa v1); each converts once more on its next load.

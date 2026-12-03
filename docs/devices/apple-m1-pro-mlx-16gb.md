@@ -320,7 +320,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`dinov2-l-linear-ade20k`](../models/segmentation.md#dinov2_linear) | 941 | 760 | unsupported | – | – | 2178 | – |
 | [`dinov2-s-linear-ade20k`](../models/segmentation.md#dinov2_linear) | 135 | 115 | unsupported | – | – | 1201 | – |
 | [`eomt-l-dinov2-ade20k`](../models/segmentation.md#eomt) | 571 | 474 | – | – | – | 2317 | – |
-| [`eomt-l-dinov3-ade20k`](../models/segmentation.md#eomt) | 583 | 484 | – | – | – | 2357 | – |
+| [`eomt-l-dinov3-ade20k`](../models/segmentation.md#eomt) | 567 | 469 | – | – | – | 2355 | – |
 | [`fcn-r101-d8-ade20k`](../models/segmentation.md#mmseg) | 477 | 362 | 528 | 366 | 1.0x | 1359 | 1391 |
 | [`hrnet-w48-fcn-ade20k`](../models/segmentation.md#mmseg) | 243 | 204 | 262 | 234 | 0.9x | 1054 | 1500 |
 | [`mask2former-swinl-ade20k`](../models/segmentation.md#mask2former) | 772 | 649 | unsupported | – | – | 2170 | – |
@@ -394,7 +394,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`efficientvit-sam-l2`](../models/promptable_segmentation.md#efficientvit_sam) | 66.1 | – | unsupported | 1244 |
 | [`efficientvit-sam-xl0`](../models/promptable_segmentation.md#efficientvit_sam) | 107 | – | unsupported | 2464 |
 | [`efficientvit-sam-xl1`](../models/promptable_segmentation.md#efficientvit_sam) | 182 | – | unsupported | 3003 |
-| [`insid3-vitl16`](../models/promptable_segmentation.md#insid3) | 3000 | 2354 | – | 1743 |
+| [`insid3-vitl16`](../models/promptable_segmentation.md#insid3) | 2990 | 2332 | – | 1729 |
 | [`mobile-sam`](../models/promptable_segmentation.md#mobile_sam) | 71.7 | 54.8 | unsupported | 699 |
 | [`sam-hq-vit-b`](../models/promptable_segmentation.md#sam_hq) | 456 | 358 | – | 948 |
 | [`sam-hq-vit-h`](../models/promptable_segmentation.md#sam_hq) | 2147 | 1677 | unsupported | 2186 |
@@ -783,8 +783,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`tapir`](../models/tracking.md#tapir) | 995 | 970 | unsupported | 1121 |
 | [`tapnext`](../models/tracking.md#tapnext) | 3835 | 3568 | – | 2218 |
 | [`tapnext-pp`](../models/tracking.md#tapnext) | 3844 | 3581 | – | 1222 |
-| [`track-on-r`](../models/tracking.md#track_on) | 3305 | 2865 | unsupported | 1344 |
-| [`track-on2`](../models/tracking.md#track_on) | 3323 | 2865 | unsupported | 1333 |
+| [`track-on-r`](../models/tracking.md#track_on) | 3296 | 2808 | unsupported | 1509 |
+| [`track-on2`](../models/tracking.md#track_on) | 3241 | 2781 | unsupported | 1509 |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
 
