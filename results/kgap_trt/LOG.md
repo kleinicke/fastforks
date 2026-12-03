@@ -629,3 +629,9 @@ Forced-admission test (scratch/cs_force.py, per-call synchronised median 5x20, b
 - depth video paths (depth/_api.py 299, 313) carry temporal state; graph keys would need a stateful route, skipped.
 - matching/multiview/volume have no graph_input; lightglue/aliked/disk blocked by igev build-id drift (see owner items).
 No code change.
+
+## Item 16: table-g re-check of the next gaps (2026-12-03)
+- faster-rcnn-r50-fpn-3x 800x1344: kernels now 14.76 ms (table g 19.47, before 0c6b26967 dense convs on fvm_conv); forced graph 14.80 (0.998x): GPU-bound, remaining gap to TRT 5.3 ms is kernel time, not launch overhead.
+- rtmw-x-384 1080x1920: 36.65 ms, forced graph 0.999x: GPU-bound (pipeline incl. 1080p H2D), no admission.
+- codeformer: blocked, igev@9e0975f1e04d 404 (owner rebuild/upload).
+- Opus agent not finished (no detr_ops commits on dev/v0.4.1 yet); re-sweep of non-reproducible refs deferred.
