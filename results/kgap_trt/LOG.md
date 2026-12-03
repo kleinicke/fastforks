@@ -261,3 +261,8 @@ Not done: padded weights to read the full buffer (changes fp16 accumulation orde
 - Goldens (kernels) 4 passed, policy/contract/docs/cards tests pass.
 - Note: harness runs without `torch.set_num_threads(1)` are not admitted to graphs (runtime key has threads=1) and read about 2x slower.
 - Remaining gap: ln_gather_h (0.14 ms / 41 launches) and the fc GEMMs; a fused dwconv+LN kernel is the next angle.
+
+## 2026-12-03 DINOv2 vits14 @224 (graph 0.83 vs TRT 0.60): profile only, no change
+- GPU kernel time per call 0.651 ms over 136 launches (cuBLAS wmma/h16816 GEMMs 0.43, flash64 0.065, 25 LayerNorms 0.058, 24 addcmul 0.044, patch-embed conv 0.067, GELU 0.026). The remaining ~0.18 ms of the 0.83 is inter-kernel gaps inside the graph.
+- The fused-epilogue path (dpt_fused) is already measured slower below 512 tokens (FUSED_ROWS); cuBLASLt `_addmm_activation` GELU is the tanh form, not bit-compatible with erf GELU. Patch-embed as unfold+GEMM would save ~0.04 ms (<5 %); not done.
+- vit_gemm has no local build with the current manifest (HF 404, rebuild changes its id to 42a629ce00e8 and re-keys 8 families' graph rows and goldens: not worth it for a <5 % row owned partly by other agents). Build was reverted.
