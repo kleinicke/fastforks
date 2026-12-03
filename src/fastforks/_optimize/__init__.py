@@ -480,7 +480,10 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
     if is_kernels and "_DenseBlock" in names:
         report["densenet_blocks"] = blocks.patch_densenet(model)
     net: nn.Module = model
-    if "RelPosMlp" in names:  # before the FX trace: the bias becomes a constant instead of an MLP + gather per call
+    if names & {
+        "RelPosMlp",
+        "RelPosBias",
+    }:  # before the FX trace: the bias becomes a constant instead of an MLP + gather per call
         report["relpos_cached"] = blocks.cache_relpos_bias(model)
     if conv_like:
         net, rep = fold.fold_bn(model, probe=probe_batchnorm)
@@ -593,4 +596,5 @@ def _fuse_cnn(gm: fx.GraphModule, names: set[str], report: dict[str, Any]) -> in
         report["gconv2"], report["se_scale"] = cnn.fuse_regnet(gm)
         report["conv_tc"] = cnn.to_conv_tc(gm)
         report["pw"] = cnn.to_pw(gm)
+        report["upsample_cl"] = cnn.replace_upsample(gm)
         return n

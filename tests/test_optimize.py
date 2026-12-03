@@ -546,3 +546,24 @@ def test_pad_split_convs_keeps_the_output():
     gm.recompile()
     assert gm.f.out_channels == 16
     torch.testing.assert_close(gm(x), ref)
+
+
+def test_replace_upsample_is_exact():
+    """nn.Upsample(bilinear) becomes a channels_last interpolate with identical values."""
+
+    class Net(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.up = nn.Upsample(scale_factor=2, mode="bilinear")
+
+        def forward(self, x):
+            return self.up(x) + 1
+
+    net = fx.symbolic_trace(Net())
+    x = torch.randn(2, 5, 7, 7)
+    want = net(x)
+    assert cnn.replace_upsample(net) == 1
+    net.recompile()
+    got = net(x)
+    assert torch.equal(got, want)
+    assert got.is_contiguous(memory_format=torch.channels_last)

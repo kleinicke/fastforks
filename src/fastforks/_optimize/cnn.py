@@ -581,6 +581,32 @@ def replace_avgpool(gm: fx.GraphModule) -> int:
     return n
 
 
+def upsample_cl(x: torch.Tensor, scale_factor: float, mode: str, align_corners: bool | None) -> torch.Tensor:  # noqa: FBT001
+    """Upsample on a channels_last copy (the NHWC CUDA kernel is ~25x faster than the NCHW one)."""
+    return F.interpolate(
+        x.contiguous(memory_format=torch.channels_last),
+        scale_factor=scale_factor,
+        mode=mode,
+        align_corners=align_corners,
+    )
+
+
+def replace_upsample(gm: fx.GraphModule) -> int:
+    """nn.Upsample (constant scale_factor, bilinear, 4-D)  ==>  upsample_cl."""
+    mods = _mods(gm)
+    n = 0
+    for node in list(gm.graph.nodes):
+        m = _module(mods, node)
+        if not is_base(m, nn.Upsample) or m.size is not None or m.mode != "bilinear" or m.scale_factor is None:
+            continue
+        with gm.graph.inserting_before(node):
+            new = gm.graph.call_function(upsample_cl, (node.args[0], m.scale_factor, m.mode, m.align_corners))
+        node.replace_all_uses_with(new)
+        gm.graph.erase_node(node)
+        n += 1
+    return n
+
+
 def fuse_stem_pool(gm: fx.GraphModule) -> int:
     """ops.stem_direct -> ops.maxpool (square, only consumer)  ==>  ops.stem_pool."""
     g = gm.graph

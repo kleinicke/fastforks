@@ -439,3 +439,10 @@ gem-x-body (report only): golden.toml expects sha256 4193fed7...7ffe for gem-x-b
 
 ## 2026-12-03 Item 6 (queue): bisenet-face-parsing
 With a local igev build the model loads. 1024x1024 profile: 1.76 ms GPU, 110 launches: fused convs 25x 0.61 ms (35 %), bilinear upsample 0.35 ms, avg-pool 0.13, argmax 0.10, 25 separate clamp kernels 0.05. Graphs are already admitted at 512x768 and 1024x2048; re-measured 512x768 (results/kgap/ga_batch9.jsonl): eager 2.635 -> graph 1.772 ms, labels identical. The remaining gap to the 0.68 ms TRT row is the public call's resize/argmax and post-processing, not the net (not like-for-like); no further change.
+
+## 2026-12-03 Item 3b (queue): efficientformerv2 / coatnet 224 (2.0-2.7x gaps) profile + two general fixes
+Profiles (GPU kernel time per call, kppf): efficientformerv2_l 2.85 ms / 697 launches, 30 % in 6 NCHW `upsample_bilinear2d_out_frame` calls (the 7x7 -> 14x14 x2 upsample of the downsample attention, 0.14 ms each; the NHWC kernel does the same in 0.04 ms: 1.15 vs 0.042 ms in a standalone test). coatnet_2_rw_224 3.82 ms / 609 launches: 0.56 ms (15 %) in 16 `vectorized_gather` calls = the uncached `RelPosBias` table gather per attention (only `RelPosMlp` was cached).
+Fixes (shared `_optimize`, general):
+- `cnn.replace_upsample` (FX pass in `_fuse_cnn`): `nn.Upsample` bilinear with a constant scale becomes an interpolate on a channels_last copy (output stays channels_last, what the next conv wants). efficientformerv2_l 224, graph: 3.171 -> 2.307 ms (-27 %), logits bit-identical (maxdiff 0.0), rows results/kgap/ga_batch10.jsonl. Test: tests/test_optimize.py::test_replace_upsample_is_exact.
+- `blocks.cache_relpos_bias` now also covers `RelPosBias` (CoAtNet rw; exact gather, cached once). coatnet_2_rw_224 in12k, graph: 4.124 -> 3.444 ms (-16 %), rows results/kgap/ga_batch11.jsonl; TRT 1.786 -> ratio 2.31 -> 1.93.
+Tests: optimize / classification graphs / graph defaults / policy 2813 passed; GPU goldens `efficientformerv2 or coatnet` 58 passed, 28 skipped (3m53s). The remaining coatnet gap is the 67 cuDNN fp32-accumulate 3x3 convs (1.24 ms) and 80 layout copies; not pursued here.

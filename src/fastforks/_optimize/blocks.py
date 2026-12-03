@@ -409,14 +409,15 @@ _CACHED_RELPOS: dict[type, type] = {}
 
 
 def cache_relpos_bias(net: nn.Module) -> int:
-    """timm `RelPosMlp` (CoAtNet rmlp): the bias depends only on the weights, so it is computed once at load.
+    """timm `RelPosMlp` (CoAtNet rmlp) / `RelPosBias` (CoAtNet rw): the bias depends only on the
+    weights, so it is computed once at load.
 
     Upstream recomputes the MLP and gathers the `[1, heads, N, N]` table in every attention call. It becomes a buffer
     (follows `.to` / `.half()`), computed in the weights' own dtype before the cast, and `get_bias` returns it.
     """
     n = 0
     for m in net.modules():
-        if type(m).__name__ != "RelPosMlp" or not hasattr(m, "get_bias"):
+        if type(m).__name__ not in {"RelPosMlp", "RelPosBias"} or not hasattr(m, "get_bias"):
             continue
         with torch.no_grad():
             m.register_buffer("rel_bias_cached", m.get_bias().detach().clone(), persistent=False)
