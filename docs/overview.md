@@ -534,8 +534,8 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`sapiens2-pose-0.4b`](models/pose.md#sapiens2-pose) | unclear | – | 127.0 | 64.8 (335x500) | 2.0x vs portable | 999 |
 | [`nlf-l`](models/pose.md#nlf) | no | 107.2 (1080x1920) | 151.1 | – | – | – |
 | [`gem-x-body`](models/pose.md#gem-x) | yes | – | 886.5 | 155.1 | 5.7x vs portable | 2156 |
+| [`sam-3d-body-dinov3-h`](models/pose.md#sam-3d-body) | yes | – | 343.4 | 162.8 (512x512) | 2.1x vs portable | 2836 |
 | [`sapiens2-pose-1b`](models/pose.md#sapiens2-pose) | unclear | – | 349.8 | 177.9 (335x500) | 2.0x vs portable | 3090 |
-| [`sam-3d-body-dinov3-h`](models/pose.md#sam-3d-body) | yes | – | 343.4 | 223.1 (512x512) | 1.5x vs portable | 2844 |
 
 ## Features
 

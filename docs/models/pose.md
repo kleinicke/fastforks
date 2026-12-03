@@ -55,7 +55,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`rtmw-m`](#rtmpose) | yes | 7.54, 22.5x | 266, 0.81x |
 | [`rtmw-x`](#rtmpose) | yes | 14.4, 14.3x | 392, 0.62x |
 | [`rtmw-x-384`](#rtmpose) | yes | 49.1, 5.9x | 612, 0.34x |
-| [`sam-3d-body-dinov3-h`](#sam3dbody) | yes | 223, 2.6x (512x512) | 2890, 0.78x |
+| [`sam-3d-body-dinov3-h`](#sam3dbody) | yes | 163, 3.5x (512x512) | 2874, 0.77x |
 | [`sapiens2-pose-0.4b`](#sapiens2_pose) | unclear | 64.8, 4.5x (335x500) | 1100, 0.45x |
 | [`sapiens2-pose-1b`](#sapiens2_pose) | unclear | 178, 3.1x (335x500) | 3206, 0.46x |
 | [`vitpose-base`](#vitpose) | yes | 12.0, 8.8x | 364, 0.6x |
@@ -842,7 +842,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sam-3d-body-dinov3-h` | camera.png (scikit-image) (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1017<br>576<br>343<br>223<br>329 (image encoder compiled; decoders eager)<br>29.6 (image encoder on the body crop only; decoders, hand crops and MHR outside) | 5236 / 5386<br>3492 / 3712<br>2853 / 2910<br>2844 / 2890<br>2864 / 2896<br>4456 / 4486 |
+| `sam-3d-body-dinov3-h` | camera.png (scikit-image) (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1017<br>576<br>343<br>163<br>329 (image encoder compiled; decoders eager)<br>29.6 (image encoder on the body crop only; decoders, hand crops and MHR outside) | 5236 / 5386<br>3492 / 3712<br>2853 / 2910<br>2836 / 2874<br>2864 / 2896<br>4456 / 4486 |
 
 <details><summary>Details</summary>
 
@@ -861,7 +861,7 @@ Commercial use: yes.
 - `sam-3d-body-dinov3-h` 512x512, first call: portable + torch.compile 22 s (cold Inductor cache), TensorRT fp16 44 s (ONNX + engine).
 - `sam-3d-body-dinov3-h` original (fp32) 512x512: torch 2.14.1+cu130; original code, whole process_one_image call (host crop, network, MHR on the GPU); backbone dtype torch.float32; DINOv3 builder from the dinov3 checkout, training-only imports stubbed
 - `sam-3d-body-dinov3-h` original 512x512: torch 2.14.1+cu130; original code, whole process_one_image call (host crop, network, MHR on the GPU); backbone dtype torch.bfloat16; DINOv3 builder from the dinov3 checkout, training-only imports stubbed
-- `sam-3d-body-dinov3-h` kernels 512x512: final kernels row (DINOv3 backbone kernels + mhr_rig skeleton/skinning kernels); mhr_rig binaries are local-only (FASTFORKS_KERNEL_PATH=build/kernels), not uploaded before the HF release
+- `sam-3d-body-dinov3-h` kernels 512x512: eager kernels (decoder passes without host syncs); the bench's permuted image is not contiguous, so no graph admission: admitted (contiguous image) 136.8 ms, results/2026-12-03_sam3dbody_graphs.md; mhr_rig binaries local-only
 - `sam-3d-body-dinov3-h` load / first call: original 11.89 s / 2.013 s (512x512), portable 1.86 s / 1.257 s (512x512), kernels 1.4† s / 0.626 s (512x512)
 - † measured after the portable load or an earlier input in the same process.
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5

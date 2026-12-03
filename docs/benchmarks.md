@@ -1409,7 +1409,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|
-| sam-3d-body-dinov3-h | 1017 | 576 | 343 | 223 | 2.6x | 1.5x | 3492 / 3712 | 2853 / 2910 | 2844 / 2890 |
+| sam-3d-body-dinov3-h | 1017 | 576 | 343 | 163 | 3.5x | 2.1x | 3492 / 3712 | 2853 / 2910 | 2836 / 2874 |
 
 ### Pose, face photo (mediapipe-assets portrait.jpg), 1080x1920
 
@@ -2807,7 +2807,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | rtmw-m | 1080x1920 | 10.9 ms | 6.23 ms | 3.34 ms (network on person crops only) | 7.54 ms | 18.7 s | 23.1 s | 181 / 244 | 183 / 202 | 164 / 266 | 231 / 256 |
 | rtmw-x | 1080x1920 | 24.0 ms | 15.3 ms | 8.47 ms (network on person crops only) | 14.4 ms | 20.4 s | 27.0 s | 335 / 390 | 320 / 328 | 289 / 392 | 497 / 514 |
 | rtmw-x-384 | 1080x1920 | 51.7 ms | 35.8 ms | 19.3 ms (network on person crops only) | 49.1 ms | 31.1 s | 29.8 s | 466 / 552 | 361 / 388 | 496 / 612 | 581 / 624 |
-| sam-3d-body-dinov3-h | 512x512 | 343 ms | 329 ms (image encoder compiled; decoders eager) | 29.6 ms (image encoder on the body crop only; decoders, hand crops and MHR outside) | 223 ms | 21.5 s | 43.7 s | 2853 / 2910 | 2864 / 2896 | 2844 / 2890 | 4456 / 4486 |
+| sam-3d-body-dinov3-h | 512x512 | 343 ms | 329 ms (image encoder compiled; decoders eager) | 29.6 ms (image encoder on the body crop only; decoders, hand crops and MHR outside) | 163 ms | 21.5 s | 43.7 s | 2853 / 2910 | 2864 / 2896 | 2836 / 2874 | 4456 / 4486 |
 | sapiens2-pose-0.4b | 335x500 | 127 ms | 103 ms | 61.5 ms (network on person crops only) | 64.8 ms | 31.8 s | 58.9 s | 1093 / 1324 | 1034 / 1082 | 999 / 1100 | 2005 / 2052 |
 | sapiens2-pose-1b | 335x500 | 350 ms | 300 ms | 184 ms (network on person crops only) | 178 ms | 45.6 s | 123 s | 3228 / 3508 | 3168 / 3246 | 3090 / 3206 | 6246 / 6272 |
 | vitpose-base | 1080x1920 | 17.8 ms | 16.4 ms | 8.88 ms (network on person crops only) | 12.0 ms | 10.5 s | 35.8 s | 299 / 322 | 597 / 622 | 274 / 364 | 473 / 516 |
