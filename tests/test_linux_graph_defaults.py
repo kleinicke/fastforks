@@ -306,6 +306,17 @@ def test_measured_graph_requires_the_loaded_model_provider(monkeypatch: pytest.M
     assert linux_graph_defaults.allows(model, image)
 
 
+def test_measured_graph_uses_installed_provider_version_when_not_imported(monkeypatch: pytest.MonkeyPatch) -> None:
+    model, image = _profile_model(monkeypatch)
+    name = "_fastforks_graph_test_installed"
+    monkeypatch.setitem(linux_graph_defaults.BUILDER_VERSIONS, model.variant.ref, (name, "1.0"))
+    versions = {name: "1.1"}
+    monkeypatch.setattr(linux_graph_defaults, "_installed_version", versions.get)
+    assert not linux_graph_defaults.allows(model, image)
+    versions[name] = "1.0"
+    assert linux_graph_defaults.allows(model, image)
+
+
 def test_windows_no_scope_keeps_legacy_and_explicit_deny_is_sticky(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cuda_graphs.sys, "platform", "win32")
     assert graph_replay_allowed()

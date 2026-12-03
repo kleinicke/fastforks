@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import importlib.metadata
 import os
 import sys
 from typing import TYPE_CHECKING, NamedTuple
@@ -312,13 +313,22 @@ def _standard_torch_settings(model: Model) -> bool:
         return False
 
 
+@functools.lru_cache(maxsize=None)
+def _installed_version(name: str) -> str | None:
+    try:
+        return importlib.metadata.version(name)
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
 def _builder_matches(ref: str) -> bool:
     """Check the loaded model provider without importing it in the hot path."""
     if (builder := BUILDER_VERSIONS.get(ref)) is None:
         return True
     name, version = builder
-    module = sys.modules.get(name)
-    return module is not None and vars(module).get("__version__") == version
+    if (module := sys.modules.get(name)) is not None:
+        return vars(module).get("__version__") == version
+    return _installed_version(name) == version  # a cached build need not import the provider
 
 
 def allows(model: Model, call: object = None) -> bool:
