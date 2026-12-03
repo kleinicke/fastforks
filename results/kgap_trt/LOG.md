@@ -703,3 +703,21 @@ Speed floor, kernels vs portable:
 - The 53 REGRESSION lines of `speed_check check` on the 04 rows (las2-*, u2net*, bisenet, hrnet-w48-fcn, rt-monster, ...) are not code regressions: the local rebuilds carry other ids than the committed manifests (igev@93019bef17eb vs approved ids), so no APPROVED graph key matches and the nets run eager (las2-s 11.2 vs 4.0 ms floor). They return to floor speed once the 12.8 libs are rebuilt with the committed ids (owner item). rt-monster 32.5 vs floor 29.5 ms is the same (uses igev).
 - Floor rows vs table after_ms (217 matched): the 34 refs more than 5 % above the floor kernels row are listed in scratch/audit; those at 1080p with graph-approved keys (birefnet, rmbg, recover-*, swin2sr, hat) differ because the floor rows predate the sr_conv/vit_gemm id changes (rows not refreshed on this host), and the rest sit at the 224 launch-bound sizes (0.8 vs 0.7 ms) within host-state noise. No ref where auto picks a slower backend than portable remains at a measured size.
 Peak memory (allocated, reserved), kernels, start-of-mandate sweep 12-03b vs final: 201 refs compared; only coatnet_0_rw_224 (+9 %, 90 -> 98 MB, 1.86 -> 1.44 ms) and coatnet_2_rw_224 (+13 %, 186 -> 211 MB, 4.12 -> 3.41 ms) rise by more than 10 % in alloc (CUDA graph pool of the admitted graph: speed for 25 MB). Reserved rises (20-70 % on small nets, ppocr, waft, ema-vfi, vitmatte) come from the sweep allocator setting (backend:native, graph pools) against floor rows measured with the default; allocated is unchanged within 2 % for all of them. Against the older floor, alloc +10 % or more: pe-core/pe-spatial 384/512 (+30..240 %, 25 -> 85 MB), docling-figure 1543x679 (+28 %), zipdepth-base(-npu) (+14/24 %), yolox-tiny (+14 %): all graph admissions made before this mandate's baseline (pools, 1.6-3x faster); dwpose/rtmpose 1080p +15-18 % (152 -> 178 MB) is already in the 12-03b baseline (not this mandate, faster 5.7 -> 4.5 ms); sapiens2 +12-23 % is the bench box count. Not fixed: graph pools are the accepted price of admission.
+
+## Item 28: refs behind TRT outside the Opus list (re-profile) and the host-side image path (2026-12-04)
+RTX 5060 Ti, 2026-12-04, commit see git log. All three refs were already profiled and tuned earlier in this mandate; re-profiled now, nothing new found that is cheap.
+- locotrack-b 480x854 (74.2 vs TRT 65.8, 1.13x): re-profiled with scratch/kp2.py, same picture as the 12-03 entry (sample_half_xy32 6.9 ms, 192 fused convs 6.9, cuDNN convs 6.8, group_norm_relu 6.1, copies ~4 ms; no kernel above 10 %). Not changed.
+- codeformer 512x512 (22.0 after the 12-03 final-GroupNorm fix vs TRT 16.3), rt-monster-plusplus 994x1482 (77.6 vs 44.1): both already got the fp32-region/GroupNorm copy fusions (entries above); the remaining gap is spread over many small kernels. The local igev build has a non-committed id, so no graph approval is possible for rt-monster here (owner item: rebuild igev with the committed id, then re-run `scratch/cs_admit.py`).
+- dat-light: `git log` shows 2d5d07a01 (fused window attention) and 421729885 already touched it; not touched again.
+- Host-side image path (1080p, `to_rgb_batch`, median of 40 calls incl. sync; results/kgap_trt/final/h2d_bench.py):
+
+| path | ms |
+|---|---|
+| to_rgb_batch fp32 CHW cpu tensor | 1.98 |
+| raw `t.to(cuda, non_blocking=True)` pageable fp32 | 1.89 |
+| pinned staging buffer (copy into pinned, then H2D) | 3.91 |
+| H2D from a pre-existing pinned tensor | 1.78 |
+| to_rgb_batch uint8 CHW | 0.62 |
+| to_rgb_batch numpy uint8 HWC | 0.81 |
+
+Finding: the shared path costs 0.1 ms over the raw copy. A pinned staging buffer is slower (an extra 25 MB host memcpy, +2 ms) unless the caller already holds pinned memory, whose gain is only 0.1 ms. The range check is already one async aminmax plus a pinned event copy (`_check_ranges`, late mode), never a second sync. No code change; bit-identity trivially holds.
