@@ -116,15 +116,18 @@ class Portable(Runner):
         super().__init__(ctx)
         net = YuNet(ctx.params)
         sd = ctx.state_dict()
-        net.load_state_dict(convert(sd.get("state_dict", sd)))  # ty: ignore[invalid-argument-type]
+        sd = convert(sd.get("state_dict", sd))  # ty: ignore[invalid-argument-type]
+        # the BGR flip and the 0..255 scale of the input live in the stem conv (3 channels, linear: exact)
+        sd["backbone.model0.conv1.weight"] = sd["backbone.model0.conv1.weight"].flip(1) * 255
+        net.load_state_dict(sd)
         self.net = optimize(net.eval(), mode=ctx.mode, device=ctx.device, fp16=ctx.dtype == "float16", family="cnn")
         if ctx.device.type == "cuda":  # the fp32 weights of the optimise passes stay cached otherwise
             torch.cuda.empty_cache()
 
     def dense(self, image: torch.Tensor) -> tuple[torch.Tensor, ...]:
-        """float32 head maps of `image` `[B, 3, H, W]` RGB in [0, 1] (padded to multiples of 32 here)."""
+        """float32 head maps of `image` `[B, 3, H, W]` RGB in [0, 1] (padded to multiples of 32 here; the stem takes it)."""
         h, w = image.shape[-2:]
-        x = F.pad(image.flip(1) * 255, (0, -w % DIVISOR, 0, -h % DIVISOR))
+        x = F.pad(image, (0, -w % DIVISOR, 0, -h % DIVISOR))
         return tuple(m.float() for m in self.net(x))
 
     def decoded(self, image: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
