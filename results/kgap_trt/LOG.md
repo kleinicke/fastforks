@@ -216,3 +216,7 @@ Not done: padded weights to read the full buffer (changes fp16 accumulation orde
 
 ## 2026-12-03 memfof attention matrix stays fp16
 - Under autocast the GMA softmax returned fp32 (266 MB) and each of the 8 updates cast it back to fp16 (copy_ 7.9 ms total). `softmax(dtype=float16)`: same values (rounded once either way). memfof 1080x1920 kernels 263.6 -> 255.3 ms (TRT 160), peak reserved 924 -> 792 MB. Kernels + portable goldens pass (4+4). RTX 5060 Ti, 2026-12-03.
+
+## 2026-12-03 memfof ResNet conv epilogues (raft_flow bias_res_relu8, cudnn_hacc epilogue hook)
+- `raft_flow.bias_res_relu_`: [relu]((x + bias) + res) in one pass (separate fp16 roundings as before). `cudnn_hacc.conv(epilogue=)` hands it the bias the plan did not fuse; layer3 convs run without PyTorch's bias `add_` and the bias, residual and ReLU follow in one kernel. memfof 1080x1920 255.3 -> 250.8 ms (TRT 160); 4 kernels goldens pass.
+- Rejected: cuDNN `cudnn_convolution_relu` / `_add_relu` for the layer3 convs (247.3 ms): the fp32 bias epilogue moves memfof-spring mean flow diff to 1.04e-3 (> 0.99e-3 bound), golden fails. raft_flow build d82e86d509ed local-only (CUDA 13.1). RTX 5060 Ti, 2026-12-03.

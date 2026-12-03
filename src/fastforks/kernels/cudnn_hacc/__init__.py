@@ -363,8 +363,12 @@ class CudnnHalfConv:
         dilation: Sequence[int] | None = None,
         *,
         fuse_bias: bool = False,
+        epilogue: Callable[[torch.Tensor, torch.Tensor | None], None] | None = None,
     ) -> torch.Tensor:
         """fp16 conv (groups 1) with fp16 accumulation; `x` any layout, `w` channels-last fp16. Returns NHWC.
+
+        `epilogue(y, bias)` (in place on the result) replaces the separate bias add: `bias` is the bias the plan did
+        not fuse (None if it did, or there is none), so one kernel can add it together with the next elementwise ops.
 
         `fuse_bias` (a model's choice, validated by its goldens): a dense fp16 bias (16-byte aligned) is added in a
         conv + bias plan (`_backend.op_graph`), one pass over `y` instead of a separate `add_`, where cuDNN has a
@@ -389,11 +393,17 @@ class CudnnHalfConv:
         key = ("conv_bias" if fuse else "conv", *geometry)
         e = self._plan(key, lambda: self._build(x, w, None, padding, stride, dilation=dil, bias=fuse))
         if not isinstance(e, _Plan):
-            return _torch_conv(x, w, b, padding, stride, dil).contiguous(memory_format=mf)
+            y = _torch_conv(x, w, b, padding, stride, dil).contiguous(memory_format=mf)
+            if epilogue is not None:
+                epilogue(y, None)
+            return y
         y = torch.empty(e.out_shape, device=x.device, dtype=x.dtype, memory_format=mf)
         self._execute(e, x, w, y, b if e.bias else None)
-        if b is not None and not e.bias:
-            y.add_(b.view(1, -1, *([1] * (x.dim() - 2))))
+        pending = b if b is not None and not e.bias else None
+        if epilogue is not None:
+            epilogue(y, pending)
+        elif pending is not None:
+            y.add_(pending.view(1, -1, *([1] * (x.dim() - 2))))
         return y
 
     def deconv(
@@ -662,6 +672,7 @@ def conv_half_acc(  # noqa: PLR0913, PLR0917 - the conv geometry
     dilation: Sequence[int] | None = None,
     *,
     fuse_bias: bool = False,
+    epilogue: Callable[[torch.Tensor, torch.Tensor | None], None] | None = None,
 ) -> torch.Tensor:
     """`CudnnHalfConv.conv` of the process-wide instance."""
-    return _instance().conv(x, w, b, padding, stride, dilation, fuse_bias=fuse_bias)
+    return _instance().conv(x, w, b, padding, stride, dilation, fuse_bias=fuse_bias, epilogue=epilogue)

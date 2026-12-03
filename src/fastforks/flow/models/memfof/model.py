@@ -98,12 +98,51 @@ def _refine_fused(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
         return block.final(out.view(b, h, w, c).permute(0, 3, 1, 2))
 
 
+def _hacc_block_conv(
+    conv: torch.nn.Conv2d, x: torch.Tensor, res: torch.Tensor | None, *, relu: bool = True
+) -> torch.Tensor:
+    """The fp16-accumulate conv with the bias the cuDNN plan did not fuse, the residual and the ReLU in one kernel."""
+
+    def epilogue(y: torch.Tensor, bias: torch.Tensor | None) -> None:
+        raft_flow.bias_res_relu_(y, bias, res, relu=relu)
+
+    x = x if x.dtype == torch.float16 else x.half()
+    return cudnn_hacc.conv_half_acc(  # ty: ignore[invalid-argument-type]
+        x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, fuse_bias=True, epilogue=epilogue
+    )
+
+
+def _conv_bias_act(conv: torch.nn.Conv2d, x: torch.Tensor, res: torch.Tensor | None = None) -> torch.Tensor:
+    """`relu(conv(x) + bias [+ res])`: the conv without its bias, then the rest in one kernel (same fp16 roundings)."""
+    out = F.conv2d(x, conv.weight, None, conv.stride, conv.padding, conv.dilation, conv.groups)
+    return raft_flow.bias_res_relu_(out, conv.bias, res)
+
+
+def _plain(block: BasicBlock, x: torch.Tensor) -> bool:
+    """Whether the block's convolutions can run as cuDNN's fused conv + bias + ReLU (fp16 channels-last, no hacc)."""
+    return (
+        x.dtype == torch.float16
+        and x.is_contiguous(memory_format=torch.channels_last)
+        and not getattr(block.conv1, "_hacc", False)
+        and not getattr(block.conv2, "_hacc", False)
+        and block.conv1.weight.dtype == torch.float16
+        and block.conv1.bias is not None
+        and block.conv2.bias is not None
+    )
+
+
 def _basic_block(block: BasicBlock, x: torch.Tensor) -> torch.Tensor:
-    """ResNet block with the residual add and the final ReLU in one kernel (the BatchNorms are folded)."""
-    out = block.relu(block.bn1(block.conv1(x)))
-    out = block.bn2(block.conv2(out))
+    """ResNet block with the unfused conv bias, the residual add and the ReLUs fused (BatchNorms folded)."""
     identity = x if block.downsample is None else block.downsample(x)
-    return raft_flow.add_relu_(out, identity)
+    if _plain(block, x):
+        return _conv_bias_act(block.conv2, _conv_bias_act(block.conv1, x), identity)
+    if getattr(block.conv1, "_hacc", False):
+        out = _hacc_block_conv(block.conv1, x, None)
+    else:
+        out = block.relu(block.bn1(block.conv1(x)))
+    if getattr(block.conv2, "_hacc", False) and identity.dtype == torch.float16:
+        return _hacc_block_conv(block.conv2, out, identity)
+    return raft_flow.bias_res_relu_(block.bn2(block.conv2(out)), None, identity)
 
 
 def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
@@ -248,6 +287,7 @@ class Kernels(Portable):
         for name, m in self.net.named_modules():
             if isinstance(m, torch.nn.Conv2d) and m.kernel_size == (3, 3) and name.startswith(_HACC_PREFIX):
                 override(m, _hacc_conv)
+                m._hacc = True  # noqa: SLF001 - read by `_basic_block`
         for block in self.net.update_block.refine:
             if block.gamma is not None and block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:
                 block._fused = (  # noqa: SLF001

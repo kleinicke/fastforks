@@ -36,26 +36,39 @@ SIGNATURES = {
     "upsample_convex": "ppiip",
     "upsample_bilinear": "piip",
     "dwconv7_ln_384": "piiippppfp",
-    "add_relu8": "ppl",
+    "bias_res_relu8": "ppplii",
 }
 
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
-def add_relu_(x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
-    """`relu_(x + y)` for same-layout fp16 maps (eight channels per thread); other inputs take PyTorch's ops."""
+def bias_res_relu_(
+    x: torch.Tensor, bias: torch.Tensor | None = None, res: torch.Tensor | None = None, *, relu: bool = True
+) -> torch.Tensor:
+    """In place `[relu]((x + bias) + res)` on a channels-last (or contiguous) fp16 map, one pass.
+
+    `bias` is a dense `[C]` fp16 vector, `res` has the layout of `x`; the adds round to fp16 one after the other, as the
+    separate ops do. Inputs the kernel does not take run PyTorch's ops.
+    """
+    c = x.shape[1]
+    aligned = x.data_ptr() % 16 == 0 and (res is None or res.data_ptr() % 16 == 0)
     if (
-        x.dtype != torch.float16
-        or y.dtype != torch.float16
-        or x.shape != y.shape
-        or x.stride() != y.stride()
-        or x.numel() % 8
-        or x.data_ptr() % 16
-        or y.data_ptr() % 16
-        or not (x.is_contiguous() or x.is_contiguous(memory_format=torch.channels_last))
-        or not x.is_cuda
+        not x.is_cuda
+        or x.dtype != torch.float16
+        or c % 8
+        or not aligned
+        or not x.is_contiguous(memory_format=torch.channels_last)
+        or (res is not None and (res.dtype != x.dtype or res.shape != x.shape or res.stride() != x.stride()))
+        or (
+            bias is not None
+            and (bias.dtype != x.dtype or bias.shape != (c,) or not bias.is_contiguous() or bias.data_ptr() % 16)
+        )
     ):
-        return torch.relu_(x.add_(y))
+        if bias is not None:
+            x.add_(bias.view(1, -1, *([1] * (x.dim() - 2))))
+        if res is not None:
+            x.add_(res)
+        return torch.relu_(x) if relu else x
     n8 = x.numel() // 8
-    load(x.device).launch("add_relu8", *linear(n8), x, y, n8)
+    load(x.device).launch("bias_res_relu8", *linear(n8), x, bias, res, n8, c // 8, int(relu))
     return x
