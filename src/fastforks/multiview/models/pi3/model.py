@@ -35,7 +35,7 @@ from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
 from fastforks.shared.host_blocks import StreamedModuleList
-from fastforks.shared.qk_affine import cached_qk_affine
+from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate
 from fastforks.shared.rope2d import rope_forward
 
 from .net.layers.rope import RotaryPositionEmbedding2D
@@ -169,6 +169,11 @@ def _swap(t: torch.Tensor) -> torch.Tensor:
     return t.index_select(-1, _swap_index(t.device))
 
 
+def _rotate(nrm: torch.Tensor, w: torch.Tensor, bb: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
+    """The q/k LayerNorm affine + RoPE on the normalised q|k: `nrm*(w*cos) + swap(nrm)*(swap(w)*sin) + bb-terms`."""
+    return torch.addcmul(torch.addcmul(bb * cos, _swap(bb), sin), nrm, w * cos).addcmul_(_swap(nrm), _swap(w) * sin)
+
+
 def _sdpa_forward(self: Any, x: torch.Tensor, attn_bias: torch.Tensor | None = None) -> torch.Tensor:  # noqa: ANN401 - vendored DINOv2 Attention
     """The encoder's `MemEffAttention` without xFormers, as SDPA (upstream: explicit softmax(q k^T) v)."""
     del attn_bias
@@ -189,6 +194,7 @@ class _Fast(_Base):
     """fp16 encoder + decoder with fused q/k-norm + RoPE, fp32 patch and camera heads (see the module docstring)."""
 
     gacc = False
+    qk_fused = False  # kernels runners: rope_affine fuses the q/k group_norm into the RoPE pass
 
     def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
@@ -249,11 +255,9 @@ class _Fast(_Base):
         v = F.linear(xn, a.qkv.weight[2 * c :], a.qkv.bias[2 * c :]).view(bsz, n, nh, d)
         del xn
         if isinstance(a.q_norm, nn.LayerNorm):
-            nrm = F.group_norm(qk.view(bsz * n, 2 * nh, d), 2 * nh, None, None, a.q_norm.eps).view(bsz, n, 2, nh, d)
-            w, bb = self.qk_affine(a)
-            qk = torch.addcmul(torch.addcmul(bb * cos, _swap(bb), sin), nrm, w * cos)
-            qk = qk.addcmul_(_swap(nrm), _swap(w) * sin)
-            del nrm
+            qk = norm_rotate(
+                qk.view(bsz, n, 2, nh, d), self.qk_affine(a), tab, a.q_norm.eps, _rotate, fused=self.qk_fused
+            )
         else:  # the head decoders: RoPE only
             qk = qk.view(bsz, n, 2, nh, d)
             qk = torch.addcmul(qk * cos, _swap(qk), sin)
@@ -371,6 +375,7 @@ class Kernels(_Fast):
     """The shared fast DINOv2, `fastbb` flash attention (fp16 accumulation), fp16-accumulate GEMMs."""
 
     gacc = True
+    qk_fused = True
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)

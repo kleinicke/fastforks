@@ -38,7 +38,7 @@ from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
 from fastforks.shared.host_blocks import StreamedModuleList
-from fastforks.shared.qk_affine import cached_qk_affine
+from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate
 from fastforks.shared.rope2d import rope_forward
 
 from .net.heads.camera_head import CameraHead
@@ -224,6 +224,7 @@ class _Fast(_Base):
 
     attn = "sdpa"
     gacc = False
+    qk_fused = False  # kernels runners: rope_affine fuses the q/k group_norm into the RoPE pass
 
     def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
@@ -288,12 +289,11 @@ class _Fast(_Base):
         bsz, n, c = x.shape
         nh, d = a.num_heads, c // a.num_heads
         xn = blk.norm1(x)
-        cos, sin = tab
         qk = F.linear(xn, a.qkv.weight[: 2 * c], a.qkv.bias[: 2 * c])  # contiguous q|k: no copy for group_norm
         v = F.linear(xn, a.qkv.weight[2 * c :], a.qkv.bias[2 * c :]).view(bsz, n, nh, d)
-        nrm = F.group_norm(qk.view(bsz * n, 2 * nh, d), 2 * nh, None, None, a.q_norm.eps).view(bsz, n, 2, nh, d)
-        w, bb = self.qk_affine(a)
-        qk = self.rotate(nrm, w, bb, cos, sin)
+        qk = norm_rotate(
+            qk.view(bsz, n, 2, nh, d), self.qk_affine(a), tab, a.q_norm.eps, self.rotate, fused=self.qk_fused
+        )
         o = F.linear(self.attention(qk[:, :, 0], qk[:, :, 1], v, a.scale), a.proj.weight, a.proj.bias)
         x = torch.addcmul(x, o, blk.ls1.gamma)
         m = blk.mlp
@@ -487,6 +487,7 @@ class Kernels(_Fast):
     """`fastbb` flash attention (fp16 accumulation), fp16-accumulate GEMMs, cuDNN half-acc DPT convs."""
 
     gacc = True
+    qk_fused = True  # rope_affine: the q/k group_norm fused into the RoPE pass
     rotate = staticmethod(vggt_rotary.apply)
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107

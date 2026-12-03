@@ -42,7 +42,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["vggt_rotary", "fastbb", "cudnn_hacc"]
+kernels = ["vggt_rotary", "rope_affine", "fastbb", "cudnn_hacc"]
 mps_kernels = ["vggt_metal"]  # the aggregator's q / k LayerNorm + RoPE
 mps_dtype = "float32"  # MPS runs VGGT in float32 only (mps_dtypes)
 

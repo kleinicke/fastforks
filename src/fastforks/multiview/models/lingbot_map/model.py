@@ -292,11 +292,19 @@ class _Fast(vggt._Fast):  # noqa: SLF001 - the VGGT fast path is this family's b
         nh, d = a.num_heads, c // a.num_heads
         xn = blk.norm1(x)
         qk = F.linear(xn, a.qkv.weight[: 2 * c], a.qkv.bias[: 2 * c])
-        nrm = F.group_norm(qk.view(bsz * n, 2 * nh, d), 2 * nh, None, None, a.q_norm.eps).view(bsz, n, 2, nh, d)
         w, bb = self._gaff[i]
-        y = torch.addcmul(bb, nrm, w)
         cos, sin = tab
-        y = torch.addcmul(y * cos, y.roll(32, -1), sin)
+        y = None
+        if self.qk_fused and not torch.is_grad_enabled() and cos.numel() == bsz * n * d:
+            from fastforks.kernels import rope_affine  # noqa: PLC0415 - kernels runners only
+
+            # the four ops below in one pass, rounded the same
+            t5 = (cos.view(bsz, n, 1, 1, d), sin.view(bsz, n, 1, 1, d))
+            y = rope_affine.norm_apply(qk.view(bsz, n, 2, nh, d), w, bb, t5, a.q_norm.eps, half_swap=True)
+        if y is None:
+            nrm = F.group_norm(qk.view(bsz * n, 2 * nh, d), 2 * nh, None, None, a.q_norm.eps).view(bsz, n, 2, nh, d)
+            y = torch.addcmul(bb, nrm, w)
+            y = torch.addcmul(y * cos, y.roll(32, -1), sin)
         kb, vb = kv
         kb[:, put] = y[:, :, 1]
         vb[:, put] = F.linear(xn, a.qkv.weight[2 * c :], a.qkv.bias[2 * c :]).view(bsz, n, nh, d)
@@ -354,16 +362,22 @@ class _Fast(vggt._Fast):  # noqa: SLF001 - the VGGT fast path is this family's b
             frame_images = images[fr.start : fr.stop]
             t = self.tokens(((frame_images - mean) / std).to(self.dt), fr, s)
             tg = self.rope3d(fr, rows, cols)
+            # per-frame tables `[nf, P, 1, 1, 64]`: the fused q / k norm + RoPE kernel reads one row per token
+            tfn = (
+                tf
+                if nf == 1 or not self.qk_fused
+                else (tf[0].expand(nf, -1, -1, -1, -1).contiguous(), tf[1].expand(nf, -1, -1, -1, -1).contiguous())
+            )
             slots = cache.step(fr)
             blocks = self.staged if self.staged is not None else agg.frame_blocks
             for i, block in enumerate(blocks):
                 if self.staged is None:
-                    frame = self.block(block, t, tf)
+                    frame = self.block(block, t, tfn)
                     t = self.gblock(agg.global_blocks[i], i, frame.view(1, nf * p, c), tg, cache.kv[i], slots).view(
                         nf, p, c
                     )
                 else:
-                    frame, t = block(t, self, i, tf, tg, cache.kv[i], slots)
+                    frame, t = block(t, self, i, tfn, tg, cache.kv[i], slots)
                 if i in LAYERS:
                     pend[LAYERS.index(i)].append(torch.cat([frame, t], -1))
                 del frame
@@ -445,6 +459,7 @@ class Kernels(_Fast):
     """VGGT's kernels: `fastbb` flash (frame blocks, scale frames), fp16-accumulate GEMMs, cuDNN half-acc DPT convs."""
 
     gacc = True
+    qk_fused = True
     _reuse_pending = True
     patch_tokens = vggt.Kernels.patch_tokens
     attention = vggt.Kernels.attention
