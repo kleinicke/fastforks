@@ -1229,7 +1229,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | u2net-human-seg | 16.0 | 10.0 | 5.14 | 3.1x | 2.0x | 476 / 502 | 240 / 278 | 161 / 236 |
 | u2netp | 14.8 | 15.1 | 2.92 | 5.1x | 5.2x | 280 / 314 | 139 / 180 | 72 / 124 |
 | vitmatte-b | 257 | 180 | 83.9 | 3.1x | 2.2x | 5070 / 5128 | 891 / 1036 | 722 / 790 |
-| vitmatte-s | 140 | 102 | 84.1 | 1.7x | 1.2x | 2536 / 2582 | 1401 / 1524 | 1305 / 1404 |
+| vitmatte-s | 140 | 102 | 50.2 | 2.8x | 2.0x | 2536 / 2582 | 1401 / 1524 | 591 / 664 |
 
 ### Matting, YouTubeMatte youtubematte_motion/0004 (100 frames), 100x288x512
 
@@ -2671,7 +2671,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | u2net-human-seg | 1080x1920 | 10.0 ms | 6.18 ms | 3.08 ms | 5.14 ms | – | 34.7 s | 240 / 278 | 193 / 234 | 161 / 236 | 335 / 390 |
 | u2netp | 1080x1920 | 15.1 ms | 5.73 ms | 1.87 ms | 2.92 ms | – | 26.1 s | 139 / 180 | 129 / 144 | 72 / 124 | 206 / 236 |
 | vitmatte-b | 1080x1920 | 180 ms | 157 ms | 108 ms | 83.9 ms | 32.6 s | 48.8 s | 891 / 1036 | 1166 / 1472 | 722 / 790 | 1233 / 1262 |
-| vitmatte-s | 1080x1920 | 102 ms | 81.9 ms | 54.6 ms | 84.1 ms | 31.5 s | 51.3 s | 1401 / 1524 | 1025 / 1284 | 1305 / 1404 | 876 / 920 |
+| vitmatte-s | 1080x1920 | 102 ms | 81.9 ms | 54.6 ms | 50.2 ms | 31.5 s | 51.3 s | 1401 / 1524 | 1025 / 1284 | 591 / 664 | 876 / 920 |
 | anyline | 1024x1024 | 21.0 ms | 11.6 ms | 12.9 ms (full line map only; memory estimated) | 18.8 ms | 40.0 s | 29.6 s | 362 / 384 | 306 / 346 | 362 / 384 | 528 / 542 |
 | anyline | 1080x1920 | 45.2 ms | 24.6 ms | 23.7 ms (full line map only; memory estimated) | 35.0 ms | 33.3 s | 29.3 s | 648 / 702 | 508 / 548 | 648 / 702 | 625 / 632 |
 | hed | 1024x1024 | 6.02 ms | 4.81 ms | 2.57 ms | 4.44 ms | 9.37 s | 11.6 s | 117 / 146 | 137 / 166 | 121 / 146 | 170 / 178 |

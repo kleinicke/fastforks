@@ -25,7 +25,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`u2net-human-seg`](#u2net) | yes | – | 5.14, 3.1x | 236, 0.47x |
 | [`u2netp`](#u2net) | yes | – | 2.92, 5.1x | 124, 0.39x |
 | [`vitmatte-b`](#vitmatte) | yes | – | 83.9, 3.1x | 790, 0.15x |
-| [`vitmatte-s`](#vitmatte) | yes | – | 84.1, 1.7x | 1404, 0.54x |
+| [`vitmatte-s`](#vitmatte) | yes | – | 50.2, 2.8x | 664, 0.26x |
 
 <a id="ben2"></a>
 
@@ -393,7 +393,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `vitmatte-s` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 140<br>102<br>84.1<br>81.9<br>54.6 | 2536 / 2582<br>1401 / 1524<br>1305 / 1404<br>1025 / 1284<br>876 / 920 |
+| `vitmatte-s` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 140<br>102<br>50.2<br>81.9<br>54.6 | 2536 / 2582<br>1401 / 1524<br>591 / 664<br>1025 / 1284<br>876 / 920 |
 | `vitmatte-b` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 257<br>180<br>83.9<br>157<br>108 | 5070 / 5128<br>891 / 1036<br>722 / 790<br>1166 / 1472<br>1233 / 1262 |
 
 <details><summary>Details</summary>
