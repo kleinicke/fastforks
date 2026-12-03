@@ -7,8 +7,9 @@ and token valid), channels last, the run dtype unless noted:
   taps, width then height, each pass rounded); ImageNet mean / std; float32 NHWC.
 - Swin backbone: the input padded to the patch, the patch convolution as one GEMM, the layers on `shared.mlx_swin`
   (transformers' Swin: pad after the LayerNorm, -100 shift mask; a map no wider than the window gets no shift), each
-  odd map zero-padded before `PatchMerging`; stages 2-4 normed. Stage 1's blocks run in two steps (attention, MLP).
-- Input projections: 1 x 1 convolutions as GEMMs, the fourth level a 3 x 3 stride-2 convolution of the stage-4 map,
+  odd map zero-padded before `PatchMerging`; the stages of the config's `out_indices` normed (2-4; the large
+  checkpoints 1-4). Stage 1's blocks run in two steps (attention, MLP).
+- Input projections: 1 x 1 convolutions as GEMMs, the last level a 3 x 3 stride-2 convolution of the stage-4 map,
   GroupNorm (32) with float32 statistics.
 - Text tower (`text`, once per query list): BERT with the phrase mask and phrase position ids, weights stored in the
   run dtype and computed in float32 (upcast layer by layer), the projection; the text position table (transformers
@@ -59,7 +60,7 @@ EPS = 1e-5  # fixed: the transformer's LayerNorm / GroupNorm eps (config `layer_
 BERT_EPS = 1e-12  # fixed: BERT's LayerNorm eps
 GROUPS = 32  # fixed: the input projections' GroupNorm groups
 HEADS = 8  # fixed: deformable / decoder attention heads (config `encoder_attention_heads`, `decoder_attention_heads`)
-LEVELS, POINTS = 4, 4  # fixed: feature levels and sampling points per level
+POINTS = 4  # fixed: sampling points per level
 REF_EPS = 1e-5  # fixed: the decoder's `torch.special.logit(eps=1e-5)`
 WEIGHT_BITS = 22  # fixed: the uint8 resize's fixed-point precision limit (weights below 2^15: int16)
 VALID = (0.01, 0.99)  # fixed: proposals with a coordinate outside are invalid (`generate_encoder_output_proposals`)
@@ -402,10 +403,12 @@ class Network:
             if p + "downsample.reduction.weight" in sd:
                 ds = (_norm(sd, p + "downsample.norm", dt), _lin(sd, p + "downsample.reduction", dt)[0])
             self.stages.append((blocks, ds))
-        self.stage_norms = {i: _norm(sd, f"{_SW}hidden_states_norms.stage{i + 1}", dt) for i in range(1, n_layers)}
+        stages = config.get("backbone_config", {}).get("out_indices") or [2, 3, 4]  # 1-based; large: 1-4
+        self.stage_norms = {i - 1: _norm(sd, f"{_SW}hidden_states_norms.stage{i}", dt) for i in stages}
+        self.levels = int(config.get("num_feature_levels", 4))
         # input projections
         self.in_proj = []
-        for lvl in range(LEVELS):
+        for lvl in range(self.levels):
             w = sd[f"model.input_proj_vision.{lvl}.0.weight"]  # [256, C, k, k]
             o, ci, kh, kw = (int(v) for v in w.shape)
             if kh == 1:
@@ -510,7 +513,7 @@ class Network:
     # image
 
     def _swin(self, x: mx.array) -> list[tuple[mx.array, tuple[int, int]]]:
-        """Normalised `[1, H, W, 3]` -> the normed stage 2-4 maps `([h * w, C], (h, w))`."""
+        """Normalised `[1, H, W, 3]` -> the normed `out_indices` stage maps `([h * w, C], (h, w))`."""
         ps = self.patch
         hp, wp = -(-x.shape[1] // ps) * ps, -(-x.shape[2] // ps) * ps
         x = mx.pad(x.astype(self.dtype), [(0, 0), (0, hp - x.shape[1]), (0, wp - x.shape[2]), (0, 0)])
@@ -590,11 +593,12 @@ class Network:
         loc: Any,
     ) -> mx.array:
         """Multi-scale deformable attention: `loc(offsets [1, Q, heads, L, P, 2])` -> sampling locations."""
-        nq, s, no = q.shape[0], value.shape[0], HEADS * LEVELS * POINTS * 2
+        levels = len(shapes)
+        nq, s, no = q.shape[0], value.shape[0], HEADS * levels * POINTS * 2
         v = _linear(value, p["value"]).reshape(1, s, HEADS, -1)
         ow = mx.addmm(p["offw"][1], q, p["offw"][0]).astype(mx.float32)
-        off = ow[:, :no].reshape(1, nq, HEADS, LEVELS, POINTS, 2)
-        aw = mx.softmax(ow[:, no:].reshape(1, nq, HEADS, -1), axis=-1).reshape(1, nq, HEADS, LEVELS, POINTS)
+        off = ow[:, :no].reshape(1, nq, HEADS, levels, POINTS, 2)
+        aw = mx.softmax(ow[:, no:].reshape(1, nq, HEADS, -1), axis=-1).reshape(1, nq, HEADS, levels, POINTS)
         return _linear(ops.msda(v, loc(off), aw, shapes)[0], p["out"])
 
     def _fusion(self, p: dict[str, Any], v: mx.array, t: mx.array) -> tuple[mx.array, mx.array]:

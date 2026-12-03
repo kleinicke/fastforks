@@ -44,8 +44,8 @@ These terms apply to every device:
 
 ## Other devices
 
-- [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 617 models, 2386 rows, measured 2026-11-06 to 2026-12-03.
-- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 617 models, 1851 rows, measured 2026-11-19 to 2026-12-03.
+- [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 621 models, 2397 rows, measured 2026-11-06 to 2026-12-03.
+- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 621 models, 1863 rows, measured 2026-11-19 to 2026-12-03.
 - [NVIDIA L4](devices/l4-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-29.
 - [NVIDIA L40S](devices/l40s-44gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
@@ -381,6 +381,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`grounding-dino-base`](models/detection.md#grounding_dino) | – | 1075 ms · portable fp32 | 606 ms · portable fp16 | 130 ms · kernels fp16 | 48.5 ms · kernels fp16 | 105 ms · kernels fp16 | – | – |
 | [`grounding-dino-tiny`](models/detection.md#grounding_dino) | – | 846 ms · portable fp32 | 387 ms · portable fp16 | 104 ms · kernels fp16 | 40.2 ms · kernels fp16 | 84.2 ms · kernels fp16 | – | – |
 | [`llmdet-base`](models/detection.md#grounding_dino) | – | 1088 ms · portable fp32 | 632 ms · portable fp16 | – | – | – | – | – |
+| [`llmdet-large`](models/detection.md#grounding_dino) | – | 4100 ms · portable fp32 | 1725 ms · portable fp16 | – | – | – | – | – |
 | [`llmdet-tiny`](models/detection.md#grounding_dino) | – | 885 ms · portable fp32 | 396 ms · portable fp16 | – | – | – | – | – |
 | [`lw-detr-large-coco`](models/detection.md#lwdetr) | – | 72.7 ms · portable fp16 | 60.2 ms · portable fp16 | 6.25 ms · kernels fp16 | 2.98 ms · kernels fp16 | 6.31 ms · kernels fp16 | – | – |
 | [`lw-detr-medium-coco`](models/detection.md#lwdetr) | – | 47.2 ms · portable fp16 | 40.7 ms · portable fp16 | 3.98 ms · kernels fp16 | 2.18 ms · kernels fp16 | 4.14 ms · kernels fp16 | – | – |
@@ -389,6 +390,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`lw-detr-xlarge-coco`](models/detection.md#lwdetr) | – | 130 ms · portable fp16 | 105 ms · portable fp16 | 12.0 ms · kernels fp16 | 12.6 ms · portable fp16 | 11.5 ms · kernels fp16 | – | – |
 | [`mask-rcnn-r50-fpn-3x-coco`](models/detection.md#rcnn) | 21.0 ms · kernels fp16 | 203 ms · portable fp16 | 147 ms · portable fp16 | 22.1 ms · kernels fp16 | 11.8 ms · kernels fp16 | 20.1 ms · kernels fp16 | 14.7 ms · kernels fp16 | 6.55 ms · kernels fp16 |
 | [`mm-grounding-dino-base`](models/detection.md#grounding_dino) | – | 1273 ms · portable fp32 | 595 ms · portable fp16 | 131 ms · kernels fp16 | 51.1 ms · kernels fp16 | 106 ms · kernels fp16 | – | – |
+| [`mm-grounding-dino-large`](models/detection.md#grounding_dino) | – | 4110 ms · portable fp32 | 1730 ms · portable fp16 | – | – | – | – | – |
 | [`mm-grounding-dino-tiny`](models/detection.md#grounding_dino) | – | 1104 ms · portable fp32 | 385 ms · portable fp16 | 104 ms · kernels fp16 | 42.7 ms · kernels fp16 | 84.4 ms · kernels fp16 | – | – |
 | [`owlv2-b16`](models/detection.md#owlv2) | – | 394 ms · portable fp32 | 291 ms · portable fp16 | 30.2 ms · portable fp16 | 8.97 ms · portable fp16 | 27.0 ms · portable fp16 | – | – |
 | [`owlv2-l14`](models/detection.md#owlv2) | – | 2047 ms · portable fp32 | 1428 ms · portable fp16 | 150 ms · portable fp16 | 45.6 ms · portable fp16 | 119 ms · portable fp16 | – | – |
@@ -567,6 +569,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`lvface-t`](models/retrieval.md#lvface) | 3.93 ms · portable fp16 | 6.81 ms · portable fp32 | 5.74 ms · portable fp16 | – | – | – |
 | [`megaloc`](models/retrieval.md#megaloc) | – | 45.2 ms · portable fp16 | 34.5 ms · portable fp16 | 8.71 ms · portable fp16 | 5.91 ms · portable fp16 | 5.40 ms · portable fp16 |
 | [`siglip2-b16-256-text`](models/retrieval.md#image_text) | 4.98 ms · portable fp16 | 24.0 ms · portable fp32 | 15.7 ms · portable fp16 | – | – | – |
+| [`siglip2-l16-256-text`](models/retrieval.md#image_text) | 8.30 ms · portable fp16 | 56.0 ms · portable fp16 | 49.4 ms · portable fp16 | – | – | – |
 
 #### Calibration, 1080x1920
 
@@ -1714,7 +1717,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | swinir-m-x2 | – | 3252 | 739 | 553 | 5.9x | 1.3x | 1500 / 1818 | 1353 / 1454 | 1353 / 1454 |
 | swinir-m-x4 | – | 3497 | 767 | 576 | 6.1x | 1.3x | 1500 / 2058 | 1499 / 2054 | 1354 / 1456 |
 | swinir-m-x4-real | – | 2462 | 1242 | 584 | 4.2x | 2.1x | 2321 / 2978 | 2387 / 3034 | 1353 / 1814 |
-| uvdoc | 9.48 | 10.7 | 4.96 | 3.24 | 2.9x | 1.5x | 62 / 94 | 35 / 60 | 33 / 42 |
+| uvdoc | 9.48 | 10.7 | 4.96 | 2.83 | 3.4x | 1.8x | 62 / 94 | 35 / 60 | 35 / 42 |
 
 ### Volume, synthetic
 
@@ -3082,7 +3085,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | swinir-m-x2 | 512x512 | 739 ms | 781 ms | 719 ms | 553 ms | 60.3 s | 102 s | 1353 / 1454 | 1683 / 1796 | 1353 / 1454 | 5088 / 5144 |
 | swinir-m-x4 | 512x512 | 767 ms | 795 ms | 727 ms | 576 ms | 61.8 s | 104 s | 1499 / 2054 | 1684 / 1796 | 1354 / 1456 | 5525 / 5604 |
 | swinir-m-x4-real | 512x512 | 1242 ms | 807 ms | 733 ms | 584 ms | 59.6 s | 109 s | 2387 / 3034 | 1683 / 1796 | 1353 / 1814 | 5427 / 5506 |
-| uvdoc | 512x512 | 4.96 ms | 1.98 ms | 0.846 ms | 3.24 ms | 8.84 s | 19.4 s | 35 / 60 | 61 / 80 | 33 / 42 | 70 / 82 |
+| uvdoc | 512x512 | 4.96 ms | 1.98 ms | 0.846 ms | 2.83 ms | 8.84 s | 19.4 s | 35 / 60 | 61 / 80 | 35 / 42 | 70 / 82 |
 | nnfoundation-cnn | 200x200 | 248 ms | 170 ms | 255 ms (encoder on a normalized, padded volume only; memory estimated) | 232 ms | 19.8 s | 49.0 s | 2368 / 3330 | 5067 / 5110 | 2325 / 3330 | 3374 / 3398 |
 | nnfoundation-vit | 192x192 | 1816 ms | 1440 ms | 7024 ms, fp32 engine (standalone encoder, fixed 192³, TF32 disabled) | 1699 ms | 69.5 s | 127 s | 1510 / 1564 | 1406 / 1484 | 1510 / 1564 | 8452 / 8452 |
 | nninteractive | 200x200 | 209 ms | 162 ms | fails: unsupported: the TensorRT export accepts only prepared 192x1 | 193 ms | 18.0 s | – | 2423 / 2772 | 3643 / 3832 | 2423 / 2772 | – |

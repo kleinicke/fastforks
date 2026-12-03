@@ -11,7 +11,7 @@
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-19 to 2026-12-03 |
-| rows | 1851 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| rows | 1863 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -414,6 +414,14 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 ## Detection
 
+### Detection, synthetic, 383x512
+
+| model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|---|
+| [`cellpose-sam`](../models/detection.md#cellpose_sam) | 1779 | 1396 | unsupported | 1211 |
+
+Note: the MLX port has no kernels mode (card mlx_dtypes).
+
 ### Detection, synthetic, 800x1344
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, process footprint, fastest dtype): portable | kernels |
@@ -434,6 +442,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`grounding-dino-base`](../models/detection.md#grounding_dino) | 689 | 606 | unsupported | – | – | 1645 | – |
 | [`grounding-dino-tiny`](../models/detection.md#grounding_dino) | 463 | 387 | unsupported | – | – | 1525 | – |
 | [`llmdet-base`](../models/detection.md#grounding_dino) | 716 | 632 | unsupported | – | – | 2140 | – |
+| [`llmdet-large`](../models/detection.md#grounding_dino) | 2088 | 1725 | unsupported | – | – | 3473 | – |
 | [`llmdet-tiny`](../models/detection.md#grounding_dino) | 487 | 396 | unsupported | – | – | 1975 | – |
 | [`lw-detr-large-coco`](../models/detection.md#lwdetr) | 63.2 | 60.2 | unsupported | – | – | 1005 | – |
 | [`lw-detr-medium-coco`](../models/detection.md#lwdetr) | 45.3 | 40.7 | unsupported | – | – | 730 | – |
@@ -442,6 +451,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`lw-detr-xlarge-coco`](../models/detection.md#lwdetr) | 111 | 105 | unsupported | – | – | 1440 | – |
 | [`mask-rcnn-r50-fpn-3x-coco`](../models/detection.md#rcnn) | 166 | 147 | unsupported | – | – | 1135 | – |
 | [`mm-grounding-dino-base`](../models/detection.md#grounding_dino) | 705 | 595 | – | – | – | 1671 | – |
+| [`mm-grounding-dino-large`](../models/detection.md#grounding_dino) | 2029 | 1730 | unsupported | – | – | 3412 | – |
 | [`mm-grounding-dino-tiny`](../models/detection.md#grounding_dino) | 475 | 385 | – | – | – | 1507 | – |
 | [`owlv2-b16`](../models/detection.md#owlv2) | 374 | 291 | unsupported | – | – | 885 | – |
 | [`owlv2-l14`](../models/detection.md#owlv2) | 1879 | 1428 | unsupported | – | – | 1463 | – |
@@ -666,6 +676,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`lvface-t`](../models/retrieval.md#lvface) | 6.44 | 5.74 | – | 281 |
 | [`megaloc`](../models/retrieval.md#megaloc) | 41.7 | 34.5 | unsupported | 716 |
 | [`siglip2-b16-256-text`](../models/retrieval.md#image_text) | 18.1 | 15.7 | – | 1126 |
+| [`siglip2-l16-256-text`](../models/retrieval.md#image_text) | 58.7 | 49.4 | unsupported | 2110 |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
 

@@ -795,12 +795,12 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 33 models; size 512x512.
 
-- Fastest: [`uvdoc`](models/restoration.md#uvdoc) (3.2 ms).
-- Fastest commercially usable: [`uvdoc`](models/restoration.md#uvdoc) (3.2 ms).
+- Fastest: [`uvdoc`](models/restoration.md#uvdoc) (2.8 ms).
+- Fastest commercially usable: [`uvdoc`](models/restoration.md#uvdoc) (2.8 ms).
 
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
-| [`uvdoc`](models/restoration.md#uvdoc) | yes | 9.5 (512x512) | 5.0 | 3.2 | 2.9x vs original (512x512) | 33 |
+| [`uvdoc`](models/restoration.md#uvdoc) | yes | 9.5 (512x512) | 5.0 | 2.8 | 3.4x vs original (512x512) | 35 |
 | [`span-x4`](models/restoration.md#span) | yes | 26.9 (512x512) | 24.2 | 14.6 | 1.8x vs original (512x512) | 487 |
 | [`span-x2`](models/restoration.md#span) | yes | 24.6 (512x512) | 23.5 | 14.9 | 1.6x vs original (512x512) | 487 |
 | [`gfpgan-v1.4`](models/restoration.md#gfpgan) | yes | 21.9 (512x512) | 21.2 | 18.0 | 1.2x vs original (512x512) | 473 |

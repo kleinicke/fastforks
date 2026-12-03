@@ -40,7 +40,7 @@ there on MPS). The spring variants are faster by design: they halve the input fi
 | software | macOS 27, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-06 to 2026-12-03 |
-| rows | 2386 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
+| rows | 2397 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -469,6 +469,14 @@ Note: no Metal kernels for this family (card mps_kernels).
 
 ## Detection
 
+### Detection, synthetic, 383x512
+
+| model | time (ms): portable fp32 | portable fp16 | portable bf16 | kernels fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|---|---|
+| [`cellpose-sam`](../models/detection.md#cellpose_sam) | 2144 | 1707 | 2593 | unsupported | 1959 |
+
+Note: no Metal kernels for this family (card mps_kernels).
+
 ### Detection, synthetic, 800x1344
 
 | model | time (ms): original fp32 | portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | peak memory (MiB, process footprint, fastest dtype): original | portable |
@@ -489,6 +497,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`grounding-dino-base`](../models/detection.md#grounding_dino) | 1132 | 1075 | – | unsupported | unsupported | 5081 | 3952 |
 | [`grounding-dino-tiny`](../models/detection.md#grounding_dino) | 912 | 846 | – | unsupported | – | 4899 | 4787 |
 | [`llmdet-base`](../models/detection.md#grounding_dino) | – | 1088 | – | – | unsupported | – | 3998 |
+| [`llmdet-large`](../models/detection.md#grounding_dino) | – | 4100 | – | – | unsupported | – | 9571 |
 | [`llmdet-tiny`](../models/detection.md#grounding_dino) | – | 885 | – | – | unsupported | – | 3822 |
 | [`lw-detr-large-coco`](../models/detection.md#lwdetr) | 88.2 | 88.5 | 72.7 | – | unsupported | 1765 | 1622 |
 | [`lw-detr-medium-coco`](../models/detection.md#lwdetr) | 56.8 | 158 | 47.2 | – | unsupported | 1660 | 1525 |
@@ -497,6 +506,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`lw-detr-xlarge-coco`](../models/detection.md#lwdetr) | 157 | 168 | 130 | – | unsupported | 1964 | 1765 |
 | [`mask-rcnn-r50-fpn-3x-coco`](../models/detection.md#rcnn) | 245 | 222 | 203 | – | unsupported | 1964 | 1931 |
 | [`mm-grounding-dino-base`](../models/detection.md#grounding_dino) | 1084 | 1273 | – | unsupported | – | 5074 | 4952 |
+| [`mm-grounding-dino-large`](../models/detection.md#grounding_dino) | – | 4110 | – | – | unsupported | – | 9573 |
 | [`mm-grounding-dino-tiny`](../models/detection.md#grounding_dino) | 882 | 1104 | – | unsupported | – | 4903 | 4804 |
 | [`owlv2-b16`](../models/detection.md#owlv2) | 468 | 394 | – | – | unsupported | 2079 | 1515 |
 | [`owlv2-l14`](../models/detection.md#owlv2) | 2176 | 2047 | – | – | unsupported | 4155 | 3556 |
@@ -723,6 +733,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`lvface-t`](../models/retrieval.md#lvface) | – | 6.81 | 7.24 | unsupported | – | 1366 |
 | [`megaloc`](../models/retrieval.md#megaloc) | 58.5 | 53.8 | 45.2 | unsupported | 2092 | 2617 |
 | [`siglip2-b16-256-text`](../models/retrieval.md#image_text) | – | 24.0 | 25.2 | – | – | 2136 |
+| [`siglip2-l16-256-text`](../models/retrieval.md#image_text) | – | 66.2 | 56.0 | unsupported | – | 2892 |
 
 Note: no Metal kernels for this family (card mps_kernels).
 

@@ -269,13 +269,19 @@ def fill_holes(m: torch.Tensor) -> torch.Tensor:
 
 
 def masks(flows: torch.Tensor, p: Params) -> torch.Tensor:
-    """Label map `[H, W]` int64 (`1 .. K`) of the flows `[3, H, W]` (`dy, dx`, cell-probability logit)."""
+    """Label map `[H, W]` int64 (`1 .. K`) of the flows `[3, H, W]` (`dy, dx`, cell-probability logit).
+
+    Apple MPS follows the flows and then labels on the CPU (the M1's GPU has no 64-bit atomics): the map is there.
+    """
     dp, prob = flows[:2], flows[2]
     sel = prob > p.cellprob_threshold
     yx = sel.nonzero()
     if yx.shape[0] == 0:
         return torch.zeros(sel.shape, dtype=torch.long, device=sel.device)
-    m = cluster(follow(dp * sel / 5.0, yx), yx, sel.shape)  # ty: ignore[invalid-argument-type]
+    end = follow(dp * sel / 5.0, yx)
+    if end.device.type == "mps":
+        end, yx, dp = end.cpu(), yx.cpu(), dp.cpu()
+    m = cluster(end, yx, sel.shape)  # ty: ignore[invalid-argument-type]
     if p.flow_threshold > 0 and int(m.max()) > 0:
         m = flow_qc(m, dp, p.flow_threshold)
     if p.min_size > 0:
@@ -353,7 +359,9 @@ class _Tiled(Runner):
     def __call__(self, image: torch.Tensor, score_threshold: float) -> dict[str, torch.Tensor]:
         """Cell instances of `[1, 3, H, W]` RGB in `[0, 1]`."""
         f = self.flows(image)
-        return instances(masks(f, self.ctx.params), f[2], score_threshold)
+        m = masks(f, self.ctx.params)
+        out = instances(m, f[2].to(m.device), score_threshold)
+        return {k: v.to(f.device) for k, v in out.items()}
 
 
 class Portable(_Tiled):
