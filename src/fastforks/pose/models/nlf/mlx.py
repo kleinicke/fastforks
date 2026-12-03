@@ -224,7 +224,10 @@ def sample(levels: list[mx.array], cameras: host.Crops) -> mx.array:
         seen = pixels @ mx.array(cameras.homographies[which]).transpose(0, 2, 1)  # [K, 384 * 384, 3]
         position = seen[..., :2] / seen[..., 2:]
         size = mx.array([image.shape[1], image.shape[0]], mx.float32)
-        grid = (position * (2 / mx.maximum(size - 1, 1)) - 1).astype(mx.float16)  # upstream rounds the grid
+        grid = mx.clip(
+            mx.nan_to_num(position * (2 / mx.maximum(size - 1, 1)) - 1, nan=-2.0), -2.0, 2.0
+        )  # `model.sample`
+        grid = grid.astype(mx.float16)  # upstream rounds the grid
         got = ops.grid_sample(
             image.astype(mx.float32)[None],
             grid.astype(mx.float32).reshape(1, -1, host.SIZE, 2),
