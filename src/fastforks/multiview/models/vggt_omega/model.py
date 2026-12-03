@@ -475,13 +475,14 @@ class Kernels(_Fast):
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import fastbb  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import dpt_fused, fastbb  # noqa: PLC0415 - kernels only
 
         fastbb.load(ctx.device)
         self.flash = fastbb.Flash64("hh")
         from fastforks.kernels import vggt_omega  # noqa: PLC0415 - kernels only
 
         self.kv = vggt_omega.load(ctx.device)
+        self.dpt = dpt_fused.load(ctx.device)
         self.max_c = vggt_omega.LN_MAX_C
         self.qk_rows = vggt_omega.QK_ROWS
 
@@ -557,9 +558,8 @@ class Kernels(_Fast):
         y = torch.empty(b * n, c, device=x.device, dtype=torch.float16)
         self._ln_launch("omega_add_ln", b * n, x, o, p.g1, x1, y, p.n2[0], p.n2[1], c, p.eps2)
         del o
-        hdn = F.linear(y, p.w1, p.b1)
+        hdn = self.dpt.gemm(y, p.w1, p.b1, act=self.dpt.gelu)  # fc1 + bias + erf GELU in one epilogue
         del y
-        torch.ops.aten.gelu_(hdn)
         torch.backends.cuda.matmul.allow_fp16_accumulation = False  # fc2 accumulates in fp32 (`nofc2`)
         o = F.linear(hdn, p.w2, p.b2)
         torch.backends.cuda.matmul.allow_fp16_accumulation = True

@@ -39,7 +39,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "vggt_omega"]
+kernels = ["fastbb", "vggt_omega", "dpt_fused"]
 
 [[papers]]
 title = "VGGT-Ω"

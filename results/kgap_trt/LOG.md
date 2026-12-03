@@ -140,3 +140,6 @@ Current kernels 227.0 ms (the 446 ms in the gap table is stale; TRT 188.5). Scop
 - restoration swin2sr-x4 512x512, kernels, RTX 5060 Ti, standard protocol: 635.2 -> 511.0 ms (TRT 556: now faster), peak alloc 1437 -> 1285 MB.
 - Goldens swin2sr-x2, -x4, -x4-real pass; tests/test_qk_cosine.py (6 GPU cases) pass; policy/contract/docs/kernel tests 2785 passed.
 - The qk_cosine binary is local-only (built with CUDA 13.1): rebuild with the 13.0 toolchain and upload at release.
+
+## 2026-12-03 vggt-omega-1b-512 (336x518, kernels, RTX 5060 Ti)
+fc1 + bias + GELU fused into one dpt_fused fp16-accumulate GEMM epilogue: 465.8 -> 444.9 ms (TRT 376.8); peak 3150 MB. Golden (kernels) passes. Rest is GEMM-bound.
