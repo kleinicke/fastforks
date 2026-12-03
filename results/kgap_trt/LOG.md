@@ -49,3 +49,9 @@ Failed to run: yunet-s/n, retinaface-mobilenet0.25 (pose task, not a pose-boxes 
 
 ## 2026-12-03 memfof BatchNorm fold (kernels)
 RTX 5060 Ti, torch 2.14.1+cu130, graphenv protocol. memfof kernels 70.5 -> 67.6 ms (peak alloc 301 MB), 540x960 flow vs previous: mean 4.4e-4 px, p99 2.2e-3 px (golden tol 1e-3 / 6.8e-3). TRT 160 ms at 1080p row not rerun; gain is ~4 %, remaining gap is fp16 conv/GEMM and corr_lookup.
+
+## 2026-12-03 codeformer 512x512 (kernels, profile only, no change)
+GPU kernel time 30.4 ms/call (TRT 16.3): convs ~12 ms, GroupNorm (normalize_silu 6.7 + tile_moments 3.4 + affine 2.2) ~12 ms, elementwise 1.8 ms. Norm passes already run near the DRAM roofline (~105 us per 33 MB fp16 map); only fusing the normalise into the next conv's prologue would help (large kernel work, not attempted). No change.
+
+## 2026-12-03 faster-rcnn-r50-fpn-3x 800x1344 (kernels, profile only, no change)
+GPU kernel time 17.5 ms/call (wall 18.9, TRT 5.35): convs ~8 ms (fp16, fp32-out epilogues), box head GEMMs ~3 ms, roi_align 1.0, NMS gather 0.5, upsample 0.6, elementwise ~1.5 ms over 633 launches. Diffuse, no single recurring fix; no change.
