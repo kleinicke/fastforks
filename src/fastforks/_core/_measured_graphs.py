@@ -173,6 +173,8 @@ _VITMATTE_KERNELS = tuple(sorted((*_IGEV_KERNELS, "dpt_fused@48e0065bb7cf:sm_120
 _VITMATTE_BASE: _Resources = (_VITMATTE_KERNELS, ("b2521bcc4b719fb24611c39605b6642162fd7502e69b3cc846506ca921757b41",))
 _VITMATTE_SMALL: _Resources = (_VITMATTE_KERNELS, ("bda9289db1bb6762d978b42d1c62ae3f34daf7497171a347a1d09657efd788cb",))
 
+_ANYCALIB_KERNELS = ("cudnn_hacc@cudnn92400", "dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120")
+_GEOCALIB_KERNELS = ("cudnn_hacc@cudnn92400",)
 _LVFACE_KERNELS = ("fvm_conv@f1d064e539e1:sm_120",)
 _ZIPDEPTH_BASE: _Resources = (
     ("fvm_conv@f1d064e539e1:sm_120",),
@@ -2295,4 +2297,24 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         "pose-image",
         (("f32-chw-contiguous", (3, 1080, 1920)),),
     ): _profiles(_RETINAFACE_MOBILENET, _TORCH_214_NATIVE),
+    # anycalib-pinhole@1 1080x1920. Deltas: 28.46 -> 13.24 ms (the Gauss-Newton fit's launches replayed), bit-identical.
+    # Rows in the maintainers' log: kgap_trt/graph_admit_2026-12-03.jsonl
+    ("anycalib-pinhole@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
+        (_ANYCALIB_KERNELS, ("e73b174563bcb90dc9a0e348ee64fbb898901d2a1786623e62fc0e3b176a1a38",)), _TORCH_214_NATIVE
+    ),
+    # anycalib-pinhole@1 480x640. Deltas: 28.29 -> 13.79 ms (the Gauss-Newton fit's launches replayed), bit-identical.
+    # Rows in the maintainers' log: kgap_trt/graph_admit_2026-12-03.jsonl
+    ("anycalib-pinhole@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
+        (_ANYCALIB_KERNELS, ("e73b174563bcb90dc9a0e348ee64fbb898901d2a1786623e62fc0e3b176a1a38",)), _TORCH_214_NATIVE
+    ),
+    # geocalib-pinhole@1 1080x1920. Deltas: 54.34 -> 30.49 ms (the Gauss-Newton fit's launches replayed), bit-identical.
+    # Rows in the maintainers' log: kgap_trt/graph_admit_2026-12-03.jsonl
+    ("geocalib-pinhole@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
+        (_GEOCALIB_KERNELS, ("86d6aeacd8bbd974c59ce39f61854e00d36911c732ad89be471476fd708722ac",)), _TORCH_214_NATIVE
+    ),
+    # geocalib-pinhole@1 480x640. Deltas: 51.02 -> 24.09 ms (the Gauss-Newton fit's launches replayed), bit-identical.
+    # Rows in the maintainers' log: kgap_trt/graph_admit_2026-12-03.jsonl
+    ("geocalib-pinhole@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
+        (_GEOCALIB_KERNELS, ("86d6aeacd8bbd974c59ce39f61854e00d36911c732ad89be471476fd708722ac",)), _TORCH_214_NATIVE
+    ),
 }

@@ -84,7 +84,7 @@ class CalibrationModel(core.Model):
             shapes = {k: (b, *_SHAPES[k]) if k in _SHAPES else (b, *v.shape[1:]) for k, v in out.items()}
             return self._check_outputs(out, shapes)
 
-        out = unbatch(self._batched(run, x), image)
+        out = unbatch(self._batched(run, x, graph_input=image), image)
         return CalibrationResult(
             **{name: out.pop(name, None) for name in _STANDARD},  # ty: ignore[invalid-argument-type]
             extras=out,
