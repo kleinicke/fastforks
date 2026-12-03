@@ -169,7 +169,7 @@ Commercial use: yes.
   - `flowseek-t-things`: TartanAir, FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa) (TartanAir, FlyingChairs, then FlyingThings3D (part of SceneFlow))
   - `flowseek-t-things-notartan`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa) (FlyingChairs, then FlyingThings3D (part of SceneFlow))
 - Options: `iters` = 4 (>= 1)
-- Kernel libraries: `flowseek_corr`, `flow_upsample`
+- Kernel libraries: `dpt_fused`, `flowseek_corr`, `flow_upsample`
 - Variants: `flowseek-t`, `flowseek-t-things`, `flowseek-t-things-notartan`
 - Outputs: flow
 - Input size: any H x W >= 128, resized or padded inside the model
@@ -546,7 +546,7 @@ Commercial use: yes.
   - `memfof-sintel`: TartanAir, Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (TartanAir, FlyingThings3D, the TSKH mix, then fine-tuned on Sintel)
   - `memfof-spring`: TartanAir, Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark, Spring (scene flow / optical flow / stereo, University of Stuttgart) (TartanAir, FlyingThings3D, the TSKH mix, then fine-tuned on Spring)
 - Options: `iters` = 8 (>= 1)
-- Kernel libraries: `raft_flow`, `flow_upsample`
+- Kernel libraries: `dpt_fused`, `raft_flow`, `flow_upsample`
 - Variants: `memfof`, `memfof-kitti`, `memfof-sintel`, `memfof-spring`
 - Outputs: flow
 - Input size:

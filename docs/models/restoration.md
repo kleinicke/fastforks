@@ -860,7 +860,7 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: https://github.com/mv-lab/swin2sr/blob/6f25d7689813f7dd12c5a212b638066fa71bc9e6/LICENSE ; https://github.com/mv-lab/swin2sr/releases/tag/v0.0.1
 - Training data: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR) (README, Results: trained mainly on DIV2K and Flickr2K, setup as SwinIR (classical SR: bicubic-downsampled HR images).)
-- Kernel libraries: `cudnn_hacc`, `sr_norm`, `shift_windows`
+- Kernel libraries: `cudnn_hacc`, `sr_norm`, `shift_windows`, `qk_cosine`
 - Variants: `swin2sr-x4`, `swin2sr-x2`, `swin2sr-x4-real`
 - Outputs: image
 - Input size: any H x W >= 32, padded to a multiple of 32

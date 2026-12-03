@@ -493,7 +493,7 @@ Commercial use: yes.
 - Training data: Stable Diffusion 2.1 (LAION-5B subsets) fine-tuned on the synthetic Hypersim and Virtual KITTI 2 datasets per the DepthFM paper (arXiv 2403.13788)
 - Licence note: The UNet is fine-tuned from Stable Diffusion 2.1 (OpenRAIL++-M) and runs with the Stable Diffusion 1.5 VAE (OpenRAIL-M): commercial use is allowed but with use restrictions that must be passed on; the training data terms are not checked.
 - Options: `steps` = 2 (1 to 1000; also `num_steps`), `ensemble` = 4 (>= 1; also `ensemble_size`), `long_side` = 0 (>= 0; also `processing_res`), `seed` = 2024
-- Kernel libraries: `cudnn_hacc`, `group_silu`
+- Kernel libraries: `cudnn_hacc`, `flash_hacc`, `group_silu`
 - Variants: `depthfm-v1`
 - Outputs: depth; kind: `affine_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -614,7 +614,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/EnVision-Research/Lotus/blob/b737e12238d2a41fc582ee8c6c6b1104d318d799/LICENSE (Apache-2.0); https://huggingface.co/jingheya/lotus-normal-g-v1-1/blob/92b42fd7f5c3f97f09a2af8e96263d87ea899bf1/README.md (license: apache-2.0)
 - Training data: Stable Diffusion 2 base (LAION-5B subsets) fine-tuned on the synthetic Hypersim and Virtual KITTI 2 per the Lotus paper (arXiv 2409.18124)
 - Options: `long_side` = 768 (>= 0; also `processing_res`), `seed` = 42
-- Kernel libraries: `cudnn_hacc`, `group_silu`
+- Kernel libraries: `cudnn_hacc`, `flash_hacc`, `group_silu`
 - Variants: `lotus-normal-g-v1-1`, `lotus-normal-d-v1-1`
 - Outputs: normals; kind: `none`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -677,7 +677,7 @@ Commercial use: yes.
 - Training data: Stable Diffusion 2 (LAION-5B subsets) fine-tuned on the synthetic Hypersim and Virtual KITTI 2 datasets per the Marigold papers (arXiv 2312.02145, 2505.09358)
 - Licence note: The weights use the OpenRAIL++-M licence: commercial use is allowed but with use restrictions that must be passed on; the training data terms are not checked.
 - Options: `steps` = 4 (1 to 1000), `long_side` = 768 (>= 0; also `processing_res`), `seed` = 2024
-- Kernel libraries: `cudnn_hacc`, `group_silu`
+- Kernel libraries: `cudnn_hacc`, `flash_hacc`, `group_silu`
 - Variants: `marigold-depth-v1-1`
 - Outputs: depth; kind: `affine_invariant`
 - Input size: any H x W >= 8, resized or padded inside the model
@@ -736,7 +736,7 @@ Commercial use: yes.
 - Licence evidence: https://huggingface.co/prs-eth/marigold-normals-lcm-v0-1/blob/28214f06633a6a73088b569d1d068c3e48ea7902/README.md (license: apache-2.0)
 - Training data: Stable Diffusion 2 (LAION-5B subsets) fine-tuned on the synthetic Hypersim, Virtual KITTI 2 and other synthetic datasets per the Marigold paper (arXiv 2505.09358), then LCM-distilled
 - Options: `steps` = 1 (1 to 50), `long_side` = 768 (>= 0; also `processing_res`), `seed` = 2024
-- Kernel libraries: `cudnn_hacc`, `group_silu`
+- Kernel libraries: `cudnn_hacc`, `flash_hacc`, `group_silu`
 - Variants: `marigold-normals-lcm-v0-1`
 - Outputs: normals; kind: `none`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -1359,7 +1359,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/Stable-X/StableNormal/blob/594b934630ab3bc71f35c77d14ec7feb98480cd0/LICENSE.txt (Apache-2.0); https://huggingface.co/Stable-X/yoso-normal-v0-3/blob/2202fcb69960d94b437e06c19c556a12ceeb57c0/README.md (license: apache-2.0)
 - Training data: Stable Diffusion 2 (LAION-5B subsets) fine-tuned on synthetic and real normals datasets (Hypersim, Replica, ScanNet and others per the StableNormal paper, arXiv 2406.16864)
 - Options: `long_side` = 768 (>= 0; also `processing_res`), `seed` = 0
-- Kernel libraries: `cudnn_hacc`, `group_silu`
+- Kernel libraries: `cudnn_hacc`, `flash_hacc`, `group_silu`
 - Variants: `stablenormal-turbo`
 - Outputs: normals; kind: `none`
 - Input size: any H x W >= 1, resized or padded inside the model
