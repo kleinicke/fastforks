@@ -25,6 +25,7 @@ from torch import nn
 
 from fastforks._core.patch import is_base, override
 from fastforks.kernels import dpt_fused, stereo_warp
+from fastforks.kernels.group_silu import group_silu
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import ACT, CL, conv_ep
 from fastforks.shared.depth_anything_v2 import use_fast_vit
@@ -43,8 +44,30 @@ if TYPE_CHECKING:
 _NO_AFFINE = "the kernels path implements InstanceNorm2d without affine parameters and SiLU only"
 
 
+_UNIT_NORMS: dict[tuple[torch.device, int, float], nn.GroupNorm] = {}
+
+
+def _unit_norm(x: torch.Tensor, eps: float) -> nn.GroupNorm:
+    """A GroupNorm with one group per channel and unit weight: InstanceNorm2d for `group_silu`'s statistics + SiLU."""
+    key = (x.device, x.shape[1], eps)
+    if (norm := _UNIT_NORMS.get(key)) is None:
+        norm = nn.GroupNorm(x.shape[1], x.shape[1], eps).to(x.device, torch.float16)
+        norm.weight.data.fill_(1)
+        norm.bias.data.zero_()
+        _UNIT_NORMS[key] = norm
+    return norm
+
+
 def _in_act(x: torch.Tensor, eps: float, act: int, *, inplace: bool) -> torch.Tensor:
-    """InstanceNorm2d (no affine) + activation as one epilogue per sample; a channels-last copy unless `inplace`."""
+    """InstanceNorm2d (no affine) + activation: tile statistics + one SiLU write (out of place unless `inplace`)."""
+    if (
+        act == ACT["silu"]
+        and x.dtype == torch.float16
+        and x.shape[1] % 8 == 0
+        and x.is_contiguous(memory_format=CL)
+        and x.data_ptr() % 16 == 0
+    ):
+        return group_silu(_unit_norm(x, eps), x, inplace=inplace)
     y = x if inplace else x.clone(memory_format=CL)
     for i in range(y.shape[0]):  # the epilogue's scale / shift are per channel, so one launch per sample
         cnn_kernels.instance_norm(y[i : i + 1], eps, act)
