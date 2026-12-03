@@ -91,3 +91,31 @@ def test_mlx_crop_and_decode_match_numpy() -> None:
     got, got_score = mlx.decode_mlx(mx.array(hm.transpose(0, 2, 3, 1)))
     np.testing.assert_array_equal(got_score, score)
     np.testing.assert_allclose(got, coords, atol=0.01)
+
+
+@pytest.mark.gpu
+def test_kernel_crop_and_decode_match_portable() -> None:
+    """`pose_heatmap.udp_gather` is bit-identical to the tap loop; `heatmap_decode` (fp16 channels-last and strided
+    float32 maps, ties, edge maxima) matches `decode`."""
+    from fastforks.kernels import pose_heatmap  # noqa: PLC0415 - CUDA only
+
+    lib, dev = pose_heatmap.load(torch.device("cuda")), "cuda"
+    torch.manual_seed(0)
+    image = torch.rand(1, 3, 97, 131, device=dev)
+    boxes = torch.tensor([[2.0, 3.0, 20.0, 30.0], [-9.0, -9.0, 140.0, 110.0], [40.0, 10.0, 90.0, 95.0]], device=dev)
+    centre, size = model.crop_boxes(boxes, 64, 48)
+    want = model.udp_crop(image, centre, size, 64, 48)
+    got = model.udp_crop(image, centre, size, 64, 48, gather=lambda *a: pose_heatmap.udp_gather(lib, *a))
+    torch.testing.assert_close(got, want, atol=0, rtol=0)
+
+    g = torch.tensor(model._gauss(), device=dev)
+    hm = (torch.randint(0, 16, (3, 10, 40, 36), device=dev) / 16).half()  # ties: the first maximum
+    hm[0, 0] = 0
+    hm[0, 0, 0, 0] = 1  # maxima at the corners
+    hm[0, 1, 39, 35] = 2
+    for maps in (hm.contiguous(memory_format=torch.channels_last), hm.float().transpose(2, 3).contiguous().mT):
+        coords, score = model.decode(maps.float().contiguous())
+        s, idx, peak, near = pose_heatmap.heatmap_decode(lib, maps, g)
+        torch.testing.assert_close(s, score, atol=0, rtol=0)
+        got_coords, _ = model.refine(near, peak, s, idx % 36, idx // 36)
+        torch.testing.assert_close(got_coords, coords, atol=1e-4, rtol=0)

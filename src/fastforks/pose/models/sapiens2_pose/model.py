@@ -38,6 +38,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from fastforks.kernels import pose_heatmap
+from fastforks.kernels.pose_heatmap import DECODE_MAX_WIDTH, heatmap_decode, udp_gather
 from fastforks.kernels.sapiens2_ops import FastBlocks
 from fastforks.pose._runner import Forward, TopDown
 from fastforks.segmentation.models.sapiens2.model import inorm_silu_
@@ -49,6 +51,8 @@ from .net import Sapiens2Pose
 from .params import BLUR, CHUNK, CLIP, PATCH, STRIDE, Params
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from fastforks.pose._runner import Context
 
 
@@ -84,8 +88,19 @@ def _weights(x: torch.Tensor, n: int) -> tuple[torch.Tensor, torch.Tensor]:
     return x0.long() - (n // 2 - 1), w.float()
 
 
-def udp_crop(image: torch.Tensor, centre: torch.Tensor, size: torch.Tensor, height: int, width: int) -> torch.Tensor:
-    """Crops `[P, 3, height, width]` in 0..255 (integers, float32) of `image` `[1, 3, H, W]` in [0, 1] (docstring)."""
+def udp_crop(  # noqa: PLR0913 - the crop and its sampler
+    image: torch.Tensor,
+    centre: torch.Tensor,
+    size: torch.Tensor,
+    height: int,
+    width: int,
+    *,
+    gather: Callable[..., None] | None = None,
+) -> torch.Tensor:
+    """Crops `[P, 3, height, width]` in 0..255 (integers, float32) of `image` `[1, 3, H, W]` in [0, 1] (docstring).
+
+    `gather(pixels, x0, wx, y0, wy, sel, out, (H, W))` replaces the tap loop (`pose_heatmap.udp_gather` signature).
+    """
     ih, iw = image.shape[-2:]
     # coordinates and tap weights need float64, which MPS does not have: they are computed on the CPU there
     calc = torch.device("cpu") if image.device.type == "mps" else image.device
@@ -99,6 +114,9 @@ def udp_crop(image: torch.Tensor, centre: torch.Tensor, size: torch.Tensor, heig
         x0, wx = (t.to(image.device) for t in _weights(xs[sel], n))
         y0, wy = (t.to(image.device) for t in _weights(ys[sel], n))
         sel = sel.to(image.device)
+        if gather is not None:
+            gather(pixels, x0.contiguous(), wx.contiguous(), y0.contiguous(), wy.contiguous(), sel, out, (ih, iw))
+            continue
         acc = torch.zeros(3, len(sel), height, width, device=image.device)
         for ky in range(n):
             yy = y0 + ky
@@ -120,6 +138,9 @@ def _gauss() -> tuple[float, ...]:
     return tuple(float(v) for v in (g / g.sum()).astype(np.float32))
 
 
+_POINTS = ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1))  # (dx, dy) of the values DARK reads
+
+
 def decode(hm: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """(crop coordinates `[P, K, 2]` x, y in heatmap pixels, scores `[P, K]`) of float32 heatmaps `[P, K, h, w]`."""
     p, k, h, w = hm.shape
@@ -129,16 +150,22 @@ def decode(hm: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     r = BLUR // 2
     b = F.conv2d(hm.reshape(p * k, 1, h, w), g.view(1, 1, 1, -1), padding=(0, r))  # rows, then columns (cv2)
     b = F.conv2d(b, g.view(1, 1, -1, 1), padding=(r, 0)).view(p, k, h * w)
-    b = (b * (score / b.amax(-1))[..., None]).clamp_(*CLIP).log_()
+    at = [(y + dy).clamp(0, h - 1) * w + (x + dx).clamp(0, w - 1) for dx, dy in _POINTS]  # edge-padded
+    return refine(b.gather(-1, torch.stack(at, -1)), b.amax(-1), score, x, y)
 
-    def at(dx: int, dy: int) -> torch.Tensor:
-        """Log-heatmap at the maximum + (dx, dy), edge-padded."""
-        return b.gather(-1, ((y + dy).clamp(0, h - 1) * w + (x + dx).clamp(0, w - 1))[..., None])[..., 0]
 
-    i, xp, xm, yp, ym = at(0, 0), at(1, 0), at(-1, 0), at(0, 1), at(0, -1)
+def refine(
+    near: torch.Tensor, peak: torch.Tensor, score: torch.Tensor, x: torch.Tensor, y: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """DARK-UDP's step from the blurred values `near` `[P, K, 7]` at `_POINTS` around the maximum `x`, `y`.
+
+    `peak` `[P, K]` is the blurred map's maximum: the values are rescaled to the old maximum `score`, clipped, logged.
+    """
+    v = (near * (score / peak)[..., None]).clamp_(*CLIP).log_()
+    i, xp, xm, yp, ym, pp, mm = v.unbind(-1)
     dx, dy = 0.5 * (xp - xm), 0.5 * (yp - ym)
     dxx, dyy = xp - 2 * i + xm, yp - 2 * i + ym
-    dxy = 0.5 * (at(1, 1) - xp - yp + i + i - xm - ym + at(-1, -1))
+    dxy = 0.5 * (pp - xp - yp + i + i - xm - ym + mm)
     ox, oy = dark_step(dx, dy, dxx, dyy, dxy)
     return torch.stack([x - ox, y - oy], -1), score
 
@@ -187,9 +214,13 @@ class _Crops(TopDown):
         """UDP crops in 0..255 at the network size."""
         return udp_crop(image, centre, size, self.height, self.width)
 
+    def decode(self, crops: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """`decode` of the heatmaps of crops `[P, 3, h, w]` in 0..255."""
+        return decode(self.heatmaps(crops))
+
     def people(self, crops: torch.Tensor, centre: torch.Tensor, size: torch.Tensor) -> dict[str, torch.Tensor]:
         """Heatmaps and decoding `CHUNK` people at a time, mapped back to the input."""
-        parts = [decode(self.heatmaps(c)) for c in crops.split(CHUNK)]
+        parts = [self.decode(c) for c in crops.split(CHUNK)]
         coords, score = torch.cat([q[0] for q in parts]), torch.cat([q[1] for q in parts])
         kp = coords / self.steps * size[:, None] + (centre - size * 0.5)[:, None]
         return {"keypoints": kp, "keypoint_scores": score, "scores": score.mean(1)}
@@ -231,6 +262,10 @@ class Portable(_Crops):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """float32 heatmaps `[P, K, h / 4, w / 4]` of normalised float32 crops (compute dtype inside)."""
+        return self.logits(x).float().contiguous()
+
+    def logits(self, x: torch.Tensor) -> torch.Tensor:
+        """The head's heatmaps of normalised float32 crops in the compute dtype (channels-last)."""
         bb = self.net.backbone
         t = bb.patch_embed.projection(x.to(self.ctx.torch_dtype))
         b, c, gh, gw = t.shape
@@ -243,7 +278,7 @@ class Portable(_Crops):
             f = self._norm_act(self._deconv(f, w))
         for w, bias in self.convs:
             f = self._norm_act(self._conv(f, w, bias))
-        return F.conv2d(f, self.pose_w, self.net.decode_head.conv_pose.bias).float().contiguous()  # ty: ignore[no-matching-overload, unresolved-attribute]
+        return F.conv2d(f, self.pose_w, self.net.decode_head.conv_pose.bias)  # ty: ignore[no-matching-overload, unresolved-attribute]
 
     def module(self) -> torch.nn.Module:
         """The network: crops `[B, 3, h, w]` RGB in [0, 1] at the network size -> heatmaps `[B, K, h / 4, w / 4]`."""
@@ -255,12 +290,32 @@ class Portable(_Crops):
 
 
 class Kernels(Portable):
-    """fp16 on CUDA: the fused attention input, SwiGLU and decoder normalisation of `kernels.sapiens2_ops`."""
+    """fp16 on CUDA: `kernels.sapiens2_ops`' fused blocks and decoder normalisation; `pose_heatmap` crops, decoding.
+
+    The crops are bit-identical; the heatmaps are decoded from the head's fp16 output (no float32 copy), the blur in
+    float32 FMA.
+    """
 
     def __init__(self, ctx: Context) -> None:
         """Portable's network, with each block's q / k / v weights packed into one matrix."""
         super().__init__(ctx)
         self.fast = FastBlocks(ctx.device, self.net.backbone.blocks, self.rope, EXTRA_TOKENS, RMS_EPS)
+        self.gauss = torch.tensor(_gauss(), device=ctx.device)
+        self.heat = pose_heatmap.load(ctx.device)
+
+    def crops(self, image: torch.Tensor, centre: torch.Tensor, size: torch.Tensor) -> torch.Tensor:
+        """`udp_crop` with the taps summed by `pose_heatmap.udp_gather` (bit-identical)."""
+        return udp_crop(image, centre, size, self.height, self.width, gather=functools.partial(udp_gather, self.heat))
+
+    def decode(self, crops: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """`decode` by `pose_heatmap.heatmap_decode` of the head's output."""
+        flip = self.ctx.params.flip_test  # the float32 average of both passes, as portable
+        hm = self.heatmaps(crops) if flip else self.logits((crops - self.mean) / self.std)
+        if hm.shape[-1] > DECODE_MAX_WIDTH:
+            return decode(hm.float().contiguous())
+        score, idx, peak, near = heatmap_decode(self.heat, hm, self.gauss)
+        w = hm.shape[-1]
+        return refine(near, peak, score, idx % w, idx // w)
 
     def _block(self, layer: torch.nn.Module, t: torch.Tensor) -> torch.Tensor:
         return self.fast.block(layer, t)
