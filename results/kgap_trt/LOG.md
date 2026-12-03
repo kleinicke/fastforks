@@ -64,3 +64,6 @@ results/kgap/ga_batch4.jsonl: parseq 12.80 -> 4.61 ms, parseq-tiny 11.69 -> 3.05
 
 ## 2026-12-03 batch 5 admission
 results/kgap/ga_batch5.jsonl: lw-detr-large 10.76 -> 5.65 ms, lw-detr-medium 9.12 -> 3.84, lw-detr-xlarge 11.07 -> 9.49 (bit-identical, admitted). hrnet-w48(-384), rtmpose-l(-halpe26)-384, rtmpose-x-halpe26-384, vitpose-base-simple are GPU-bound (graphs 1.00x), not admitted.
+
+## 2026-12-03 SPP max pools as chained 5x5 pools (shared cspnext + rtmo)
+RTX 5060 Ti, graphenv protocol. 5/9/13 stride-1 pools = 5, 5∘5, 5∘5∘5 (values identical, checked bit-exact on CPU fp32 and CUDA fp16 channels_last, 3 shapes). rtmpose-l-384 9.15 -> 8.57 ms (GPU time of the three pools 0.79 -> ~0.2 ms); rtmdet-l-coco unchanged (6.07, pools small at 800x1344); rtmo-l 7.96 ms. TRT rtmpose-l-384 7.08. Tests: rtmo/rtmdet/policy 2745 passed.

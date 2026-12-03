@@ -25,6 +25,7 @@ from torch import nn
 from fastforks._core.checkpoint import check_foldable_batchnorm
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.tracing import exporting_for_mlx
+from fastforks.shared.cspnext._torch import chained_pools
 
 from .params import (
     BINS,
@@ -120,7 +121,7 @@ class SPP(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """The pooled map."""
         x = self.conv1(x)
-        return self.conv2(torch.cat([x, *(F.max_pool2d(x, k, 1, k // 2) for k in SPP_KERNELS)], 1))
+        return self.conv2(torch.cat([x, *chained_pools(x)], 1))
 
 
 class Backbone(nn.Module):

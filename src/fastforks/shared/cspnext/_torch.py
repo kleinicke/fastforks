@@ -105,6 +105,22 @@ class CSPLayer(nn.Module):
         return self.final_conv(y)
 
 
+def chained_pools(x: torch.Tensor) -> list[torch.Tensor]:
+    """The SPP max pools (5, 9, 13; stride 1, same size) as repeated 5 x 5 pools: 9 = 5 twice, 13 = 5 three times.
+
+    The maximum over a larger window is the maximum of the 5 x 5 maxima inside it (the -inf padding never wins), so the
+    values are identical and the pooling kernel reads 25 instead of 25 + 81 + 169 taps per output.
+    """
+    k = SPP_POOLS[0]
+    pools = [F.max_pool2d(x, k, 1, k // 2)]
+    for size in SPP_POOLS[1:]:
+        y = pools[-1]
+        for _ in range((size - SPP_POOLS[len(pools) - 1]) // (k - 1)):
+            y = F.max_pool2d(y, k, 1, k // 2)
+        pools.append(y)
+    return pools
+
+
 class SPP(nn.Module):
     """SPP bottleneck: 1 x 1 conv to half, cat with max pools (stride 1, same size), 1 x 1 conv."""
 
@@ -117,7 +133,7 @@ class SPP(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """conv2(cat(x, pools(x)))."""
         x = self.conv1(x)
-        return self.conv2(torch.cat([x, *(F.max_pool2d(x, k, 1, k // 2) for k in SPP_POOLS)], 1))
+        return self.conv2(torch.cat([x, *chained_pools(x)], 1))
 
 
 def blocks_of(n: int, deepen: float) -> int:
