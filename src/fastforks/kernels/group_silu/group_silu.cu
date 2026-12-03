@@ -145,6 +145,35 @@ extern "C" __global__ void normalize_silu(const half* x, half* out, const float2
     }
 }
 
+// normalize_silu with eight channels per thread (channels % 8 == 0, 16-byte aligned maps); the per-element
+// arithmetic is that of normalize_silu.
+extern "C" __global__ void normalize_silu8(const half* x, half* out, const float2* stats, const half* weight,
+                                           const half* bias, int channels, int width, int64_t spatial, int64_t count) {
+    const int packs = channels / 8;
+    const int groups = channels / width;
+    const int64_t sample = spatial * packs;
+    for (int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x; i < count; i += int64_t(gridDim.x) * blockDim.x) {
+        const int pack = i % packs;
+        const int64_t batch = i / sample;
+        uint4 xv = reinterpret_cast<const uint4*>(x)[i];
+        uint4 wv = reinterpret_cast<const uint4*>(weight)[pack];
+        uint4 bv = reinterpret_cast<const uint4*>(bias)[pack];
+        uint4 output;
+        const half* values = reinterpret_cast<const half*>(&xv);
+        const half* weights = reinterpret_cast<const half*>(&wv);
+        const half* biases = reinterpret_cast<const half*>(&bv);
+        half* result = reinterpret_cast<half*>(&output);
+        #pragma unroll
+        for (int j = 0; j < 8; ++j) {
+            float2 group = stats[batch * groups + (pack * 8 + j) / width];
+            float y = (__half2float(values[j]) - group.x) * group.y;
+            y = fmaf(y, __half2float(weights[j]), __half2float(biases[j]));
+            result[j] = __float2half_rn(y / (1.f + expf(-y)));
+        }
+        reinterpret_cast<uint4*>(out)[i] = output;
+    }
+}
+
 // Apply group statistics already folded into FP16 scale and shift. The
 // normalized value is rounded exactly once before the SiLU evaluation.
 extern "C" __global__ void affine_silu_h(const half* x, const half* scale, const half* shift, half* out,

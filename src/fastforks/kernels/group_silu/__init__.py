@@ -8,6 +8,7 @@ from fastforks._core.kernels import cubin_library, linear
 
 SIGNATURES = {"tile_moments": "ppiili", "group_moments": "ppilf", "normalize_silu": "pppppiill"}
 SIGNATURES["affine_silu_h"] = "ppppilll"
+SIGNATURES["normalize_silu8"] = "pppppiill"
 SIGNATURES["rows_moments"] = "ppiilii"
 SIGNATURES["rows_finish"] = "ppiiilf"
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
@@ -66,6 +67,14 @@ def group_silu(norm: torch.nn.GroupNorm, x: torch.Tensor, *, inplace: bool) -> t
     stats = group_stats(x, g, norm.eps)
     lib = load(x.device)
     out = x if inplace else torch.empty_like(x)
+    if (
+        c % 8 == 0
+        and all(t.data_ptr() % 16 == 0 for t in (x, out, norm.weight, norm.bias))
+        and x.stride(0) == spatial * c
+    ):
+        count = x.numel() // 8
+        lib.launch("normalize_silu8", *linear(count), x, out, stats, norm.weight, norm.bias, c, width, spatial, count)
+        return out
     lib.launch(
         "normalize_silu", *linear(x.numel()), x, out, stats, norm.weight, norm.bias, c, width, spatial, x.numel()
     )

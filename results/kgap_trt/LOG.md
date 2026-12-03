@@ -193,3 +193,7 @@ kernels: lotus 124.8 -> 118.2, marigold-normals 128.3 -> 122.1, depthfm 2539 -> 
 Local-only binary (CUDA 13.1, id d5a3861450a2): rebuild with 13.0 + HF upload at release. Cmd: scratch/tmf.sh <task> <ref> <HxW>; RTX 5060 Ti.
 
 ## 2026-12-03 no-change: span/anycalib cudnn_hacc fuse_bias (span 11.99 -> 44.8 ms regression, anycalib 1%; both reverted); rt-monster and birefnet re-profile (copies spread thin, birefnet 102 vs TRT 87.8 tight)
+
+## 2026-12-03 group_silu: normalize_silu8 (8 channels per thread) WIN
+Same per-element arithmetic as normalize_silu, uint4 loads, no int64 div per element. codeformer 512x512 kernels 31.4 -> 29.06 ms (TRT 16.3); goldens codeformer + depthfm pass.
+Local-only binary (CUDA 13.1, id c92edb06b16d). Cmd: scratch/tmf.sh restoration codeformer 512x512; RTX 5060 Ti.
