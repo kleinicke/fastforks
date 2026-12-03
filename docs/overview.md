@@ -375,14 +375,14 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`efficientvit-sam-xl1`](models/promptable_segmentation.md#efficientvit-sam) | yes | 40.9 (1024x1024) | 28.9 | 15.3 | 2.7x vs original (1024x1024) | 569 |
 | [`sam2.1-hiera-small`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 41.8 (1024x1024) | 18.8 | 15.6 | 2.7x vs original (1024x1024) | 330 |
 | [`sam2.1-hiera-base-plus`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 47.2 (1024x1024) | 31.9 | 25.4 | 1.9x vs original (1024x1024) | 414 |
-| [`sam-hq-vit-b`](models/promptable_segmentation.md#hq-sam) | yes | 102.9 (1024x1024) | 48.3 | 35.3 | 2.9x vs original (1024x1024) | 420 |
-| [`sam-vit-b`](models/promptable_segmentation.md#segment-anything-sam) | yes | 98.2 (1024x1024) | 46.6 | 35.5 | 2.8x vs original (1024x1024) | 365 |
+| [`sam-vit-b`](models/promptable_segmentation.md#segment-anything-sam) | yes | 98.2 (1024x1024) | 46.6 | 31.9 | 3.1x vs original (1024x1024) | 359 |
+| [`sam-hq-vit-b`](models/promptable_segmentation.md#hq-sam) | yes | 102.9 (1024x1024) | 48.3 | 34.2 | 3.0x vs original (1024x1024) | 369 |
 | [`sam2.1-hiera-large`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 86.4 (1024x1024) | 68.0 | 49.1 | 1.8x vs original (1024x1024) | 748 |
-| [`sam-hq-vit-l`](models/promptable_segmentation.md#hq-sam) | yes | 201.9 (1024x1024) | 114.4 | 79.0 | 2.6x vs original (1024x1024) | 877 |
-| [`sam-vit-l`](models/promptable_segmentation.md#segment-anything-sam) | yes | 197.2 (1024x1024) | 112.9 | 79.0 | 2.5x vs original (1024x1024) | 818 |
+| [`sam-vit-l`](models/promptable_segmentation.md#segment-anything-sam) | yes | 197.2 (1024x1024) | 112.9 | 70.3 | 2.8x vs original (1024x1024) | 811 |
+| [`sam-hq-vit-l`](models/promptable_segmentation.md#hq-sam) | yes | 201.9 (1024x1024) | 114.4 | 72.7 | 2.8x vs original (1024x1024) | 824 |
 | [`sam3`](models/promptable_segmentation.md#segment-anything-3-sam-3-image--video-tracker) | yes | 253.5 (1024x1024) | 172.8 | 103.1 | 2.5x vs original (1024x1024) | 1868 |
-| [`sam-vit-h`](models/promptable_segmentation.md#segment-anything-sam) | yes | 306.5 (1024x1024) | 211.1 | 140.1 | 2.2x vs original (1024x1024) | 1467 |
-| [`sam-hq-vit-h`](models/promptable_segmentation.md#hq-sam) | yes | 311.0 (1024x1024) | 213.0 | 140.4 | 2.2x vs original (1024x1024) | 1528 |
+| [`sam-vit-h`](models/promptable_segmentation.md#segment-anything-sam) | yes | 306.5 (1024x1024) | 211.1 | 124.3 | 2.5x vs original (1024x1024) | 1457 |
+| [`sam-hq-vit-h`](models/promptable_segmentation.md#hq-sam) | yes | 311.0 (1024x1024) | 213.0 | 126.9 | 2.5x vs original (1024x1024) | 1473 |
 | [`insid3-vitl16`](models/promptable_segmentation.md#insid3) | yes | 713.5 (1024x1024) | 254.9 | 143.3 | 5.0x vs original (1024x1024) | 986 |
 
 ## Detection

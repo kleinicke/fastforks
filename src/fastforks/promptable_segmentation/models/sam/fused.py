@@ -4,11 +4,12 @@ Same maths as upstream `ImageEncoderViT.forward`, fp16 weights and activations:
 
 - patch embedding: the 16 x 16 stride-16 conv as one GEMM over the patch rows (fp32 accumulation, K = 768), the
   epilogue adds the bias and the position embedding
-- blocks: qkv + bias, proj + bias (+ the residual for global blocks; windowed blocks add it after un-partitioning),
-  lin1 + bias + GELU (erf), lin2 + bias + residual as fused GEMMs with fp16 accumulation; LayerNorm in PyTorch (fp32
-  statistics); attention with the decomposed relative-position bias folded into an augmented q / k (`fast.augmented`)
-  through SDPA (flash). The input is always padded to the square `image_size`, so every geometry is fixed: the
-  relative-position tables and the one-hot key columns are built once.
+- blocks: qkv + bias, proj + bias + residual, lin1 + bias + GELU (erf), lin2 + bias + residual as fused GEMMs with
+  fp16 accumulation, on the unpadded token rows (the qkv of a window-padding token is its bias); LayerNorm in PyTorch
+  (fp32 statistics); attention with the decomposed relative-position bias folded into an augmented q / k
+  (`shared.sam_attention.attend_rows`: in windowed blocks the `sam_ops` kernels partition into windows and build the
+  operands in one pass, SDPA flash, one pass back to rows; global blocks in PyTorch). The input is always padded to
+  the square `image_size`, so every geometry is fixed: the relative-position tables are built once.
 - neck: 1 x 1 conv as a GEMM, LayerNorm, 3 x 3 conv as an NHWC implicit-GEMM conv, LayerNorm
 
 Anything else (another block layout) raises `BackendUnavailableError` (no PyTorch fallback; `auto` uses portable).
@@ -23,9 +24,9 @@ import torch.nn.functional as F
 
 from fastforks._core.errors import BackendUnavailableError
 from fastforks.kernels.dpt_fused import ACT_GELU
-from fastforks.shared.sam_attention import attend
+from fastforks.shared.sam_attention import attend_rows
 
-from .fast import rel_tables, window_partition, window_unpartition
+from .fast import rel_tables
 
 if TYPE_CHECKING:
     from fastforks.kernels.dpt_fused import DptFused
@@ -78,24 +79,13 @@ class FusedEncoder:
         self.neck_ln1, self.neck_ln2 = _ln(n[1], device), _ln(n[3], device)
         self.neck3 = _half(n[2].weight.permute(0, 2, 3, 1), device)  # [K, R, S, C]
 
-    def _attention(self, b: _Block, x: torch.Tensor) -> torch.Tensor:
-        """`[B, h, w, C]` (normed, partitioned) -> attention output before proj, rows `[B * h * w, C]`."""
-        bw, h, w, c = x.shape
-        qkv = self.k.gemm(x.view(-1, c), *b.qkv).view(bw, h * w, 3 * c)
-        o = attend(qkv, b.heads, b.rel, (h, w))
-        return o.transpose(1, 2).reshape(-1, c)
-
     def _block(self, b: _Block, x: torch.Tensor) -> torch.Tensor:
         k, t, c = self.k, self.tokens, self.dim
         rows = x.view(-1, c)
-        y = F.layer_norm(x, (c,), *b.n1[:2], b.n1[2])
-        if b.ws:
-            y, pad_hw = window_partition(y, b.ws)
-            o = k.gemm(self._attention(b, y), *b.proj).view(-1, b.ws, b.ws, c)
-            x = x + window_unpartition(o, b.ws, pad_hw, (t, t))
-            rows = x.view(-1, c)
-        else:
-            rows = k.gemm(self._attention(b, y), *b.proj, res=rows)
+        y = F.layer_norm(rows, (c,), *b.n1[:2], b.n1[2])
+        win = (b.ws, b.ws) if b.ws else (t, t)
+        o = attend_rows(k.gemm(y, *b.qkv), b.qkv[1], b.heads, b.rel, (t, t), win)
+        rows = k.gemm(o, *b.proj, res=rows)
         hid = k.gemm(F.layer_norm(rows, (c,), *b.n2[:2], b.n2[2]), *b.lin1, act=ACT_GELU)
         return k.gemm(hid, *b.lin2, res=rows, out=rows).view(1, t, t, c)
 

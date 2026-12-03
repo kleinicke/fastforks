@@ -146,3 +146,37 @@ def augmented(
     ka = F.pad(torch.cat([k.transpose(1, 2), onehot.expand(b, nh, n, h + w)], -1), (0, pad))
     va = F.pad(v.transpose(1, 2), (0, h + w + pad))
     return qa, ka, va, d
+
+
+def attend_rows(  # noqa: PLR0913, PLR0917 - the operands
+    qkv: torch.Tensor, bias: torch.Tensor, nh: int, rel: Rel, grid: tuple[int, int], window: tuple[int, int]
+) -> torch.Tensor:
+    """The qkv rows `[gh * gw, 3C]` of the unpadded token grid -> attention output rows `[gh * gw, C]` (before proj).
+
+    Windowed (`window` smaller than `grid`) or global attention as upstream: the grid is zero-padded to whole windows
+    before the qkv projection, so padded tokens take `bias` (the qkv of a zero row). Windowed attention in fp16 on
+    CUDA with flash runs the `sam_ops` kernels (partition + augmented operands in one pass, SDPA, un-partition in one
+    pass; SAM ViT-H 1024 x 1024: 136.4 -> 124.9 ms); global attention, and anything else, the same steps in PyTorch
+    through `attend` (at 64 + 64 relative columns the einsum on tensor cores beats the kernel's CUDA-core dot
+    products: ViT-B 32.1 -> 33.5 ms with the kernel).
+    """
+    from fastforks.kernels import sam_ops  # noqa: PLC0415 - kernels mode only
+
+    (gh, gw), (wh, ww) = grid, window
+    c = qkv.shape[-1] // 3
+    d = c // nh
+    if window != grid and not use_biased(qkv, d, window):
+        packed = sam_ops.pack(qkv, bias, nh, rel[0], rel[1], grid, window)
+        if packed is not None:
+            qa, ka, va, d = packed
+            out = sam_ops.unpack(F.scaled_dot_product_attention(qa, ka, va, scale=1.0), d, grid, window)
+            if out is not None:
+                return out
+    hp, wp = gh + -gh % wh, gw + -gw % ww
+    x = qkv.view(1, gh, gw, 3 * c)
+    if (hp, wp) != (gh, gw):
+        x = torch.cat([x, bias.expand(1, gh, wp - gw, 3 * c)], 2)
+        x = torch.cat([x, bias.expand(1, hp - gh, wp, 3 * c)], 1)
+    x = x.view(hp // wh, wh, wp // ww, ww, 3 * c).transpose(1, 2).reshape(-1, wh * ww, 3 * c)
+    o = attend(x, nh, rel, window).transpose(1, 2).reshape(hp // wh, wp // ww, wh, ww, c)
+    return o.transpose(1, 2).reshape(hp, wp, c)[:gh, :gw].reshape(gh * gw, c)

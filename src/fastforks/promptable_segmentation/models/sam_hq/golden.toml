@@ -42,13 +42,13 @@ gpu_p99 = 0.017
 gpu_extra = [["box_iou_scores", 9.1e-05, 9.1e-05], ["box_pred_masks", 0.0012, 0.0039], ["iou_scores", 0.0013, 0.0013]]
 
 [validated."sam-hq-vit-b@1"]
-kernels = ["dpt_fused@48e0065bb7cf:sm_120"]
-symbols = {"dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a628bb6c93ea5c0", "dpt_gemm" = "9ae0a597c481165c", "dpt_head_dot" = "4e1fdc73e46c77bd", "dpt_patches" = "7879a4c7d44a30f9"}}
+kernels = ["dpt_fused@48e0065bb7cf:sm_120", "sam_ops@c4b74f4e8fc4:sm_120"]
+symbols = {"dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a628bb6c93ea5c0", "dpt_gemm" = "9ae0a597c481165c", "dpt_head_dot" = "4e1fdc73e46c77bd", "dpt_patches" = "7879a4c7d44a30f9"}, "sam_ops" = {"sam_pack" = "6f748e0798859858", "sam_unpack" = "627744abe9c48016"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-10"
-mean_px = 0.00121
-p99_px = 0.00352
+date = "2026-12-03"
+mean_px = 0.00277
+p99_px = 0.00878
 
 [validated."sam-hq-vit-b@1".windows]
 kernels = ["dpt_fused@2d01fadafb47:sm_120"]
@@ -60,13 +60,13 @@ mean_px = 0.00288
 p99_px = 0.00957
 
 [validated."sam-hq-vit-h@1"]
-kernels = ["dpt_fused@48e0065bb7cf:sm_120"]
-symbols = {"dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a628bb6c93ea5c0", "dpt_gemm" = "9ae0a597c481165c", "dpt_head_dot" = "4e1fdc73e46c77bd", "dpt_patches" = "7879a4c7d44a30f9"}}
+kernels = ["dpt_fused@48e0065bb7cf:sm_120", "sam_ops@c4b74f4e8fc4:sm_120"]
+symbols = {"dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a628bb6c93ea5c0", "dpt_gemm" = "9ae0a597c481165c", "dpt_head_dot" = "4e1fdc73e46c77bd", "dpt_patches" = "7879a4c7d44a30f9"}, "sam_ops" = {"sam_pack" = "6f748e0798859858", "sam_unpack" = "627744abe9c48016"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-10"
-mean_px = 0.00141
-p99_px = 0.00561
+date = "2026-12-03"
+mean_px = 0.00134
+p99_px = 0.00544
 
 [validated."sam-hq-vit-h@1".windows]
 kernels = ["dpt_fused@2d01fadafb47:sm_120"]
@@ -78,13 +78,13 @@ mean_px = 0.00144
 p99_px = 0.00491
 
 [validated."sam-hq-vit-l@1"]
-kernels = ["dpt_fused@48e0065bb7cf:sm_120"]
-symbols = {"dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a628bb6c93ea5c0", "dpt_gemm" = "9ae0a597c481165c", "dpt_head_dot" = "4e1fdc73e46c77bd", "dpt_patches" = "7879a4c7d44a30f9"}}
+kernels = ["dpt_fused@48e0065bb7cf:sm_120", "sam_ops@c4b74f4e8fc4:sm_120"]
+symbols = {"dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a628bb6c93ea5c0", "dpt_gemm" = "9ae0a597c481165c", "dpt_head_dot" = "4e1fdc73e46c77bd", "dpt_patches" = "7879a4c7d44a30f9"}, "sam_ops" = {"sam_pack" = "6f748e0798859858", "sam_unpack" = "627744abe9c48016"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-10"
-mean_px = 0.00286
-p99_px = 0.0111
+date = "2026-12-03"
+mean_px = 0.00279
+p99_px = 0.00969
 
 [validated."sam-hq-vit-l@1".windows]
 kernels = ["dpt_fused@2d01fadafb47:sm_120"]

@@ -82,3 +82,43 @@ def test_cpu_call_keeps_augmented(monkeypatch: pytest.MonkeyPatch) -> None:
     qkv, _ = _case(1, 1, 64, 64, 64)
     with torch.no_grad():
         assert not sam_attention.use_biased(qkv, 64, (64, 64))
+
+
+def _windowed_case(
+    nh: int, d: int, grid: tuple[int, int], ws: int
+) -> tuple[torch.Tensor, torch.Tensor, sam_attention.Rel]:
+    g = torch.Generator().manual_seed(1)
+    qkv = torch.randn(grid[0] * grid[1], 3 * nh * d, generator=g, dtype=torch.float64)
+    bias = torch.randn(3 * nh * d, generator=g, dtype=torch.float64)
+    return qkv, bias, _case(1, nh, d, ws, ws)[1]
+
+
+def test_attend_rows_matches_upstream_windows() -> None:
+    """Rows -> zero-padded windows (padding = the qkv bias) -> upstream attention -> rows in image order, cropped."""
+    nh, d, (gh, gw), ws = 2, 8, (11, 16), 7
+    qkv, bias, rel = _windowed_case(nh, d, (gh, gw), ws)
+    hp, wp = gh + -gh % ws, gw + -gw % ws
+    full = bias.expand(hp, wp, -1).clone()
+    full[:gh, :gw] = qkv.view(gh, gw, -1)
+    wins = full.view(hp // ws, ws, wp // ws, ws, -1).transpose(1, 2).reshape(-1, ws * ws, full.shape[-1])
+    o = _upstream(wins, nh, rel, (ws, ws)).transpose(1, 2).reshape(hp // ws, wp // ws, ws, ws, nh * d)
+    want = o.transpose(1, 2).reshape(hp, wp, nh * d)[:gh, :gw].reshape(gh * gw, nh * d)
+    torch.testing.assert_close(sam_attention.attend_rows(qkv, bias, nh, rel, (gh, gw), (ws, ws)), want)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("grid", "ws"), [((64, 64), 14), ((20, 27), 14), ((13, 30), 14)])
+def test_sam_ops_attend_rows_matches_pytorch(monkeypatch: pytest.MonkeyPatch, grid: tuple[int, int], ws: int) -> None:
+    """The `sam_ops` kernels (window partition + augmented operands, un-partition) against the PyTorch steps."""
+    from fastforks.kernels import sam_ops  # noqa: PLC0415
+
+    nh, d = 4, 64
+    qkv, bias, (rh, rw, onehot) = _windowed_case(nh, d, grid, ws)
+    qkv, bias, rh, rw, onehot = (t.cuda().half() for t in (qkv, bias, rh, rw, onehot))
+    rel = (rh, rw, onehot)
+    assert sam_ops.pack(qkv, bias, nh, rel[0], rel[1], grid, (ws, ws)) is not None
+    with torch.inference_mode():
+        got = sam_attention.attend_rows(qkv, bias, nh, rel, grid, (ws, ws))
+        monkeypatch.setattr(sam_ops, "pack", lambda *_: None)
+        want = sam_attention.attend_rows(qkv, bias, nh, rel, grid, (ws, ws))
+    torch.testing.assert_close(got, want, rtol=3e-3, atol=3e-3)

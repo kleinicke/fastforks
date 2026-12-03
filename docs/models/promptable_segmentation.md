@@ -21,12 +21,12 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`efficientvit-sam-xl1`](#efficientvit_sam) | yes | 15.3, 2.7x | 686, 0.67x |
 | [`insid3-vitl16`](#insid3) | yes | 143, 5.0x | 1106, 0.63x |
 | [`mobile-sam`](#mobile_sam) | yes | 7.22, 3.3x | 296, 1.0x |
-| [`sam-hq-vit-b`](#sam_hq) | yes | 35.3, 2.9x | 544, 0.31x |
-| [`sam-hq-vit-h`](#sam_hq) | yes | 140, 2.2x | 1648, 0.38x |
-| [`sam-hq-vit-l`](#sam_hq) | yes | 79.0, 2.6x | 1006, 0.33x |
-| [`sam-vit-b`](#sam) | yes | 35.5, 2.8x | 400, 0.22x |
-| [`sam-vit-h`](#sam) | yes | 140, 2.2x | 1484, 0.27x |
-| [`sam-vit-l`](#sam) | yes | 79.0, 2.5x | 862, 0.25x |
+| [`sam-hq-vit-b`](#sam_hq) | yes | 34.2, 3.0x | 402, 0.23x |
+| [`sam-hq-vit-h`](#sam_hq) | yes | 127, 2.5x | 1526, 0.35x |
+| [`sam-hq-vit-l`](#sam_hq) | yes | 72.7, 2.8x | 882, 0.29x |
+| [`sam-vit-b`](#sam) | yes | 31.9, 3.1x | 380, 0.21x |
+| [`sam-vit-h`](#sam) | yes | 124, 2.5x | 1524, 0.28x |
+| [`sam-vit-l`](#sam) | yes | 70.3, 2.8x | 842, 0.24x |
 | [`sam2.1-hiera-base-plus`](#sam2) | yes | 25.4, 1.9x | 464, 0.53x |
 | [`sam2.1-hiera-large`](#sam2) | yes | 49.1, 1.8x | 808, 0.53x |
 | [`sam2.1-hiera-small`](#sam2) | yes | 15.6, 2.7x | 386, 0.58x |
@@ -349,9 +349,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sam-hq-vit-b` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 172<br>103<br>48.3<br>35.3<br>39.4<br>28.0 (image encoder only) | 2886 / 2934<br>1704 / 1756<br>375 / 422<br>420 / 544<br>372 / 422<br>609 / 642 |
-| `sam-hq-vit-l` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 412<br>202<br>114<br>79.0<br>97.0<br>68.3 (image encoder only) | 4545 / 4576<br>2969 / 3018<br>834 / 862<br>877 / 1006<br>822 / 902<br>1482 / 1538 |
-| `sam-hq-vit-h` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 738<br>311<br>213<br>140<br>187<br>125 (image encoder only) | 5848 / 5896<br>4266 / 4318<br>1488 / 1526<br>1528 / 1648<br>1476 / 1526<br>2790 / 2818 |
+| `sam-hq-vit-b` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 172<br>103<br>48.3<br>34.2<br>39.4<br>28.0 (image encoder only) | 2886 / 2934<br>1704 / 1756<br>375 / 422<br>369 / 402<br>372 / 422<br>609 / 642 |
+| `sam-hq-vit-l` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 412<br>202<br>114<br>72.7<br>97.0<br>68.3 (image encoder only) | 4545 / 4576<br>2969 / 3018<br>834 / 862<br>824 / 882<br>822 / 902<br>1482 / 1538 |
+| `sam-hq-vit-h` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 738<br>311<br>213<br>127<br>187<br>125 (image encoder only) | 5848 / 5896<br>4266 / 4318<br>1488 / 1526<br>1473 / 1526<br>1476 / 1526<br>2790 / 2818 |
 
 <details><summary>Details</summary>
 
@@ -360,7 +360,7 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: https://huggingface.co/lkeab/hq-sam/blob/09b02a333b37772133eff3997bdba997867374b7/README.md (license: apache-2.0); code: https://github.com/SysCV/sam-hq/blob/e696978d60352dc9a26b12631cd91781502c6546/LICENSE
 - Training data: the HQ head is trained on HQSeg-44K (six existing fine-mask datasets, per the paper; their terms were not checked) on top of SAM's frozen weights (SA-1B, under the SA-1B research licence)
-- Kernel libraries: `dpt_fused`
+- Kernel libraries: `dpt_fused`, `sam_ops`
 - Variants: `sam-hq-vit-b`, `sam-hq-vit-l`, `sam-hq-vit-h`
 - Outputs: pred_masks, iou_scores
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1024x1024 (the default export size)
@@ -370,13 +370,13 @@ Commercial use: yes.
 - `sam-hq-vit-h` 1024x1024, first call: portable + torch.compile 42 s (cold Inductor cache), TensorRT fp16 69 s (ONNX + engine).
 - `sam-hq-vit-b` original (fp32) 1024x1024: upstream SamPredictor.set_image + predict (centre point, multimask_output=True, hq_token_only=False)
 - `sam-hq-vit-b` original 1024x1024: torch.autocast(float16) around the call; upstream SamPredictor.set_image + predict (centre point, multimask_output=True, hq_token_only=False)
-- `sam-hq-vit-b` portable 1024x1024, kernels 1024x1024: CUDA FP16 encoder attention with directly written relative-position padding.
+- `sam-hq-vit-b` portable 1024x1024: CUDA FP16 encoder attention with directly written relative-position padding.
 - `sam-hq-vit-l` original (fp32) 1024x1024: upstream SamPredictor.set_image + predict (centre point, multimask_output=True, hq_token_only=False)
 - `sam-hq-vit-l` original 1024x1024: torch.autocast(float16) around the call; upstream SamPredictor.set_image + predict (centre point, multimask_output=True, hq_token_only=False)
-- `sam-hq-vit-l` portable 1024x1024, kernels 1024x1024: CUDA FP16 encoder attention with directly written relative-position padding.
+- `sam-hq-vit-l` portable 1024x1024: CUDA FP16 encoder attention with directly written relative-position padding.
 - `sam-hq-vit-h` original (fp32) 1024x1024: upstream SamPredictor.set_image + predict (centre point, multimask_output=True, hq_token_only=False)
 - `sam-hq-vit-h` original 1024x1024: torch.autocast(float16) around the call; upstream SamPredictor.set_image + predict (centre point, multimask_output=True, hq_token_only=False)
-- `sam-hq-vit-h` portable 1024x1024, kernels 1024x1024: CUDA FP16 encoder attention with directly written relative-position padding.
+- `sam-hq-vit-h` portable 1024x1024: CUDA FP16 encoder attention with directly written relative-position padding.
 - `sam-hq-vit-b` load / first call: original 0.77 s / 0.192 s, portable 0.69 s / 0.386 s, kernels 0.97 s / 0.378 s
 - `sam-hq-vit-l` load / first call: original 1.98 s / 0.205 s, portable 1.35 s / 0.432 s, kernels 1.25 s / 0.419 s
 - `sam-hq-vit-h` load / first call: original 3.92 s / 0.317 s, portable 2.27 s / 0.522 s, kernels 2.01 s / 0.481 s
@@ -400,9 +400,9 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sam-hq-vit-b` | 0.00121 / 0.00352 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120` |
-| `sam-hq-vit-l` | 0.00286 / 0.0111 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120` |
-| `sam-hq-vit-h` | 0.00141 / 0.00561 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120` |
+| `sam-hq-vit-b` | 0.00277 / 0.00878 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `sam_ops@c4b74f4e8fc4:sm_120` |
+| `sam-hq-vit-l` | 0.00279 / 0.00969 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `sam_ops@c4b74f4e8fc4:sm_120` |
+| `sam-hq-vit-h` | 0.00134 / 0.00544 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `sam_ops@c4b74f4e8fc4:sm_120` |
 
 ### Limitations
 
@@ -420,9 +420,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sam-vit-b` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 168<br>98.2<br>46.6<br>35.5<br>40.9<br>27.3 (image encoder only) | 2798 / 2832<br>1769 / 1802<br>365 / 400<br>365 / 400<br>362 / 400<br>545 / 582 |
-| `sam-vit-l` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 406<br>197<br>113<br>79.0<br>97.2<br>67.5 (image encoder only) | 4428 / 4474<br>3411 / 3464<br>821 / 882<br>818 / 862<br>793 / 862<br>1453 / 1520 |
-| `sam-vit-h` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 734<br>306<br>211<br>140<br>188<br>124 (image encoder only) | 5702 / 5754<br>5295 / 5404<br>1472 / 1504<br>1467 / 1484<br>1436 / 1484<br>2744 / 2784 |
+| `sam-vit-b` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 168<br>98.2<br>46.6<br>31.9<br>40.9<br>27.3 (image encoder only) | 2798 / 2832<br>1769 / 1802<br>365 / 400<br>359 / 380<br>362 / 400<br>545 / 582 |
+| `sam-vit-l` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 406<br>197<br>113<br>70.3<br>97.2<br>67.5 (image encoder only) | 4428 / 4474<br>3411 / 3464<br>821 / 882<br>811 / 842<br>793 / 862<br>1453 / 1520 |
+| `sam-vit-h` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 734<br>306<br>211<br>124<br>188<br>124 (image encoder only) | 5702 / 5754<br>5295 / 5404<br>1472 / 1504<br>1457 / 1524<br>1436 / 1484<br>2744 / 2784 |
 
 <details><summary>Details</summary>
 
@@ -432,7 +432,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/facebookresearch/segment-anything/blob/main/README.md (License section: model checkpoints and code under Apache 2.0)
 - Training data: SA-1B (11M licensed images, 1.1B automatically generated masks) per the paper; the dataset itself is under the SA-1B research licence
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `dpt_fused`
+- Kernel libraries: `dpt_fused`, `sam_ops`
 - Variants: `sam-vit-b`, `sam-vit-l`, `sam-vit-h`
 - Outputs: pred_masks, iou_scores
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1024x1024 (the default export size)
@@ -441,11 +441,11 @@ Commercial use: yes.
 - `sam-vit-l` 1024x1024, first call: portable + torch.compile 33 s (cold Inductor cache), TensorRT fp16 53 s (ONNX + engine).
 - `sam-vit-h` 1024x1024, first call: portable + torch.compile 43 s (cold Inductor cache), TensorRT fp16 70 s (ONNX + engine).
 - `sam-vit-b` original 1024x1024: torch.autocast(float16) around the call
-- `sam-vit-b` portable 1024x1024, kernels 1024x1024: CUDA FP16 encoder attention with directly written relative-position padding.
+- `sam-vit-b` portable 1024x1024: CUDA FP16 encoder attention with directly written relative-position padding.
 - `sam-vit-l` original 1024x1024: torch.autocast(float16) around the call
-- `sam-vit-l` portable 1024x1024, kernels 1024x1024: CUDA FP16 encoder attention with directly written relative-position padding.
+- `sam-vit-l` portable 1024x1024: CUDA FP16 encoder attention with directly written relative-position padding.
 - `sam-vit-h` original 1024x1024: torch.autocast(float16) around the call
-- `sam-vit-h` portable 1024x1024, kernels 1024x1024: CUDA FP16 encoder attention with directly written relative-position padding.
+- `sam-vit-h` portable 1024x1024: CUDA FP16 encoder attention with directly written relative-position padding.
 - `sam-vit-b` load / first call: original 0.75 s / 0.176 s, portable 0.32 s / 0.558 s, kernels 0.33 s / 0.536 s
 - `sam-vit-l` load / first call: original 1.8 s / 0.268 s, portable 0.81 s / 0.416 s, kernels 0.68 s / 0.409 s
 - `sam-vit-h` load / first call: original 4.61 s / 0.376 s, portable 1.38 s / 0.525 s, kernels 1.27 s / 0.443 s
@@ -469,9 +469,9 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sam-vit-b` | 0.00044 / 0.00203 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120` |
-| `sam-vit-l` | 0.01589 / 0.06758 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120` |
-| `sam-vit-h` | 0.00329 / 0.01177 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120` |
+| `sam-vit-b` | 0.00074 / 0.00412 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `sam_ops@c4b74f4e8fc4:sm_120` |
+| `sam-vit-l` | 0.01503 / 0.06518 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `sam_ops@c4b74f4e8fc4:sm_120` |
+| `sam-vit-h` | 0.00354 / 0.01206 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `sam_ops@c4b74f4e8fc4:sm_120` |
 
 ### Limitations
 

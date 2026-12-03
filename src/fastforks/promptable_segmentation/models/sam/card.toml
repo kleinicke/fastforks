@@ -36,7 +36,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["dpt_fused"]
+kernels = ["dpt_fused", "sam_ops"]
 
 [options]
 cuda_graphs = { default = true, effect = "speed" }  # kernels: replay CUDA graphs of the decode of up to 4 prompts (false: eager, no extra memory)

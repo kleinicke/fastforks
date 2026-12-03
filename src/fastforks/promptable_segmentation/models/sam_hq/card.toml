@@ -35,7 +35,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["dpt_fused"]  # fused fp16 image encoder; the prompt decode of up to 4 prompts replays a CUDA graph (float32; `release_graphs()` frees them)
+kernels = ["dpt_fused", "sam_ops"]  # fused fp16 image encoder; the prompt decode of up to 4 prompts replays a CUDA graph (float32; `release_graphs()` frees them)
 
 [[papers]]
 title = "Segment Anything in High Quality"

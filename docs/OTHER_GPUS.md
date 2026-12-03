@@ -187,6 +187,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `sam3_fpn` | sam3 |
 | `sam3_resize` | sam3 |
 | `sam3_tracker` | sam3 |
+| `sam_ops` | sam, sam_hq |
 | `sapiens2_ops` | sapiens2, sapiens2_normal, sapiens2_pose |
 | `seg_conv` | mmseg, segnext |
 | `seg_up` | dinov2_linear, eomt, mask2former, matanyone, mmseg, oneformer, sapiens, segformer, segnext |
