@@ -200,3 +200,8 @@ Local-only binary (CUDA 13.1, id c92edb06b16d). Cmd: scratch/tmf.sh restoration 
 
 ## 2026-12-03 codeformer 512x512: graphs admitted
 graph_admit.py: eager 29.105 -> graph 23.748 ms (TRT 16.3), image max diff 0.0, peak alloc 414 -> 233 MB, reserved 496 -> 592 MB. Row results/kgap/ga_kg4.jsonl. Key carries group_silu@c92edb06b16d (local-only build): re-run emit.py after the release rebuild.
+
+## 2026-12-03 sr_ops: bias_activation8 (8 channels per thread) WIN
+Scalar bias_activation took 10.1 ms of 21.9 (33 calls x 0.31 ms on 67 MB). Same per-element arithmetic, uint4 loads/stores.
+512x512 kernels: realesr-general-x4v3 21.73 -> 16.94 ms (TRT 12), realesrgan-x4plus-anime-6b 129 -> 107.6 ms (TRT 83). Goldens pass (7: lineart-anime, realesr-general, realesrgan x2plus/x4plus/anime, span x2/x4).
+Local-only binary (CUDA 13.1, id 87f7e96a6e72). Cmd: scratch/tmf.sh restoration <ref> 512x512; RTX 5060 Ti.

@@ -15,6 +15,32 @@ extern "C" __global__ void bias_activation(half* x, const half* bias, const half
     }
 }
 
+// bias_activation with eight channels per thread (channels % 8 == 0, pitch % 8 == 0, 16-byte aligned); the
+// per-element arithmetic is that of bias_activation. `count` is the number of 8-channel packs.
+extern "C" __global__ void bias_activation8(half* x, const half* bias, const half* prelu,
+        int channels, int pitch, int64_t count) {
+    const int packs = channels / 8;
+    for (int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x;
+         i < count; i += int64_t(gridDim.x) * blockDim.x) {
+        const int pack = i % packs;
+        uint4* address = reinterpret_cast<uint4*>(x + (i / packs) * pitch + pack * 8);
+        uint4 xv = *address;
+        uint4 bv = reinterpret_cast<const uint4*>(bias)[pack];
+        uint4 pv = prelu ? reinterpret_cast<const uint4*>(prelu)[pack] : bv;
+        half* values = reinterpret_cast<half*>(&xv);
+        const half* biases = reinterpret_cast<const half*>(&bv);
+        const half* slopes = reinterpret_cast<const half*>(&pv);
+        #pragma unroll
+        for (int j = 0; j < 8; ++j) {
+            half value = __hadd_rn(values[j], biases[j]);
+            if (float(value) < 0)
+                value = prelu ? __hmul_rn(value, slopes[j]) : __float2half_rn(float(value) * .2f);
+            values[j] = value;
+        }
+        *address = xv;
+    }
+}
+
 extern "C" __global__ void scaled_residual(half* branch, const half* skip, int64_t n) {
     for (int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x; i < n; i += int64_t(gridDim.x) * blockDim.x)
         branch[i] = __hadd_rn(__float2half_rn(float(branch[i]) * .2f), skip[i]);

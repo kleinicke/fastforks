@@ -6,7 +6,13 @@ import torch
 
 from fastforks._core.kernels import cubin_library, linear
 
-SIGNATURES = {"bias_activation": "pppiil", "scaled_residual": "ppl", "span_gate": "ppl", "shuffle_residual": "pppiiiil"}
+SIGNATURES = {
+    "bias_activation": "pppiil",
+    "bias_activation8": "pppiil",
+    "scaled_residual": "ppl",
+    "span_gate": "ppl",
+    "shuffle_residual": "pppiiiil",
+}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 _CL = torch.channels_last
 
@@ -34,7 +40,11 @@ def bias_activation(x: torch.Tensor, bias: torch.Tensor, prelu: torch.Tensor | N
     ):
         msg = "Expected fp16 NHWC channel slices and matching contiguous bias/PReLU vectors"
         raise ValueError(msg)
-    load(x.device).launch("bias_activation", *linear(x.numel()), x, bias, prelu, c, pitch, x.numel())
+    lib = load(x.device)
+    if c % 8 == 0 and pitch % 8 == 0 and all(t is None or t.data_ptr() % 16 == 0 for t in (x, bias, prelu)):
+        lib.launch("bias_activation8", *linear(x.numel() // 8), x, bias, prelu, c, pitch, x.numel() // 8)
+        return x
+    lib.launch("bias_activation", *linear(x.numel()), x, bias, prelu, c, pitch, x.numel())
     return x
 
 
