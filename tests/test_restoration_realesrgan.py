@@ -114,9 +114,15 @@ def test_packed_dense_block_matches_concatenation() -> None:
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize(("k", "side"), [(32, 16), (32, 128), (64, 16), (64, 128), (128, 16), (256, 128)])
-def test_sr_conv_every_tile_matches_conv_leaky(k: int, side: int) -> None:
-    """Each `_tile` configuration (narrow / wide, 32 to 256 output channels) computes `leaky(conv(x) + bias, 0.2)`."""
+@pytest.mark.parametrize(
+    ("k", "side", "slope"),
+    [(32, 16, 0.2), (32, 128, 0.2), (64, 16, 0.2), (64, 128, 0.2), (128, 16, 0.2), (256, 128, 0.2), (64, 128, 0.0)],
+)
+def test_sr_conv_every_tile_matches_conv_leaky(k: int, side: int, slope: float) -> None:
+    """Each `_tile` configuration (narrow / wide, 32 to 256 output channels) computes `leaky(conv(x) + bias, slope)`.
+
+    Slope 0 is InSPyReNet's ReLU.
+    """
     import torch.nn.functional as F  # noqa: PLC0415
 
     from fastforks.kernels import sr_conv  # noqa: PLC0415
@@ -127,8 +133,8 @@ def test_sr_conv_every_tile_matches_conv_leaky(k: int, side: int) -> None:
     weight = (torch.randn(k, 64, 3, 3, device="cuda") / 24).half().to(memory_format=cl)
     bias = torch.randn(k, device="cuda", dtype=torch.float16)
     out = torch.empty((1, k, side, side), device="cuda", dtype=torch.float16, memory_format=cl)
-    got = sr_conv.load(x.device).conv(x, weight, bias, out)
-    want = F.leaky_relu(F.conv2d(x.float(), weight.float(), bias.float(), padding=1), 0.2)
+    got = sr_conv.load(x.device).conv(x, weight, bias, out, scale=slope)
+    want = F.leaky_relu(F.conv2d(x.float(), weight.float(), bias.float(), padding=1), slope)
     torch.testing.assert_close(got.float(), want, rtol=0.01, atol=0.01)
 
 

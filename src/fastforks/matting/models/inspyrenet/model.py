@@ -26,7 +26,7 @@ from fastforks._core.half import fp16_accumulate, fp32_accumulate
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.patch import override
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
-from fastforks.kernels import image_normalize
+from fastforks.kernels import image_normalize, sr_conv
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap, swin_v1
 from fastforks.shared.cnn_kernels import fold_bn
@@ -41,6 +41,15 @@ from .params import Params
 if TYPE_CHECKING:
     from fastforks.matting._runner import Context
     from fastforks.shared.swin_v1.net.swin_v1 import BasicLayer
+
+
+def _conv_relu(lib: sr_conv.SrConvs, m: Conv2d, x: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor:
+    """`relu(conv(x) + bias)` of a folded 3x3 `Conv2d` block in one `sr_conv` pass (fp16 NHWC in and out)."""
+    if out is None:
+        n, _, h, w = x.shape
+        k = m.conv.out_channels
+        out = torch.empty((n, k, h, w), device=x.device, dtype=x.dtype, memory_format=torch.channels_last)
+    return lib.conv(x, m.conv.weight, cast("torch.Tensor", m.conv.bias), out, scale=0.0)
 
 
 def _sica(
@@ -78,7 +87,15 @@ def _sica(
     if CTX_SCALE_ATTR in m.__dict__:  # a float16 MLX replay: its key / value convs read float16 (see `_scale_context`)
         context = context * (1 / m.__dict__[CTX_SCALE_ATTR])
     del f, pr, prob
-    if nhwc:
+    sr = m.__dict__.get(SR_ATTR) if nhwc else None
+    if sr is not None:  # x and conv_out1's output side by side in one NHWC buffer: conv_out2 reads it, no cat
+        packed = torch.empty(
+            (b, x.shape[1] + m.depth, h, w), device=x.device, dtype=x.dtype, memory_format=torch.channels_last
+        )
+        x = packed[:, : x.shape[1]].copy_(x)
+        query = _conv_relu(sr, m.conv_query[1], _conv_relu(sr, m.conv_query[0], x))
+        query = query.permute(0, 2, 3, 1).reshape(b, h * w, m.depth)
+    elif nhwc:
         x = x.contiguous(memory_format=torch.channels_last)
         query = m.conv_query(x).permute(0, 2, 3, 1).reshape(b, h * w, m.depth)  # a view of the NHWC output
     else:
@@ -92,6 +109,8 @@ def _sica(
     else:
         context = torch.bmm(sim, value).permute(0, 2, 1).contiguous().view(b, -1, h, w)
     del sim, value
+    if sr is not None:
+        return _sica_out(m, sr, packed, context)
     x = torch.cat([x, m.conv_out1(context)], dim=1)
     del context
     x = m.conv_out3(m.conv_out2(x))
@@ -99,7 +118,23 @@ def _sica(
     return (x.contiguous(), out.contiguous()) if nhwc else (x, out)
 
 
+def _sica_out(
+    m: SICA, sr: sr_conv.SrConvs, packed: torch.Tensor, context: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """SICA's output convs with `sr_conv`: `packed` holds `x` in front of the slice conv_out1 writes (no cat)."""
+    _conv_relu(sr, m.conv_out1, context, packed[:, -m.depth :])
+    x = _conv_relu(sr, m.conv_out3, _conv_relu(sr, m.conv_out2, packed))
+    out = m.conv_out4(x).contiguous()
+    # the next stage's context GEMM views its input in NCHW order; `forward_inspyre` drops attention0's features
+    return (x if m.__dict__.get(UNUSED_X_ATTR) else x.contiguous()), out
+
+
 CTX_SCALE_ATTR = "_ff_ctx_scale"
+UNUSED_X_ATTR = "_ff_unused_x"  # kernels: attention0, whose refined features `forward_inspyre` discards
+SR_ATTR = "_ff_sr_conv"  # kernels, float16: the loaded `sr_conv` library for the SICA 3x3 conv + ReLU blocks
+# network side from which the SICA blocks use `sr_conv` (1024, RTX 5060 Ti: 77.3 -> 60.5 ms per image); at 384 it saves
+# ~1.3 of 28 ms eager, and inspyrenet-fast runs as a measured CUDA graph admitted for its current kernel set
+SR_MIN_SIZE = 768  # fixed: a speed threshold between the two variants, not an architecture value
 CTX_SCALE = 4096.0  # fixed: float16 range; base checkpoint context sums reach 1.6e5, key / value BN variances 5.4e10
 
 
@@ -235,11 +270,15 @@ class Kernels(Portable):
         super().__init__(ctx)
         swin_v1.fast(self.net.backbone)
         if self.dtype == torch.float16:
+            sr_size = ctx.device.type == "cuda" and ctx.params.size >= SR_MIN_SIZE
             for m in self.net.modules():
                 if isinstance(m, SICA):
                     for conv in (m.conv_query, m.conv_out1, m.conv_out2, m.conv_out3, m.conv_out4):
                         conv.to(memory_format=torch.channels_last)
+                    if sr_size and m.depth % 8 == 0 and m.in_channel % 8 == 0:
+                        m.__dict__[SR_ATTR] = sr_conv.load(ctx.device)
                     override(m, _sica_nhwc)
+            self.net.attention0.__dict__[UNUSED_X_ATTR] = True
         self.mean = torch.tensor(IMAGENET_MEAN, device=ctx.device)
         self.std = torch.tensor(IMAGENET_STD, device=ctx.device)
         policy = ctx.params.cuda_graph_policy

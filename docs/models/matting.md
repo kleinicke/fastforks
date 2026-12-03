@@ -15,7 +15,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`ben2`](#ben2) | yes | 0.0403 | 105, 1.9x | 1118, 0.4x |
 | [`birefnet`](#birefnet) | yes | 0.0325 | 121, 1.9x | 1256, 0.65x |
 | [`birefnet-lite`](#birefnet) | yes | – | 47.6, 1.6x | 660, 0.68x |
-| [`inspyrenet`](#inspyrenet) | yes | – | 107, 2.3x | 1494, 0.46x |
+| [`inspyrenet`](#inspyrenet) | yes | – | 60.7, 4.0x | 1192, 0.37x |
 | [`inspyrenet-fast`](#inspyrenet) | yes | – | 15.8, 4.5x | 454, 0.54x |
 | [`isnet`](#isnet) | yes | – | 12.1, 3.2x | 522, 0.5x |
 | [`isnet-general-use`](#isnet) | yes | – | 12.1, 3.2x | 522, 0.5x |
@@ -156,7 +156,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `inspyrenet` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 241<br>107<br>107<br>85.8<br>51.1 | 3240 / 3262<br>1153 / 1468<br>1153 / 1494<br>913 / 1018<br>1181 / 1252 |
+| `inspyrenet` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 241<br>107<br>60.7<br>85.8<br>51.1 | 3240 / 3262<br>1153 / 1468<br>1068 / 1192<br>913 / 1018<br>1181 / 1252 |
 | `inspyrenet-fast` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 71.1<br>45.4<br>15.8<br>17.7<br>6.99 | 810 / 836<br>363 / 448<br>363 / 454<br>345 / 376<br>561 / 600 |
 
 <details><summary>Details</summary>

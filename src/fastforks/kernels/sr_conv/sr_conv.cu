@@ -1,6 +1,6 @@
 // 3x3 implicit-GEMM convolutions over channel slices of a packed NHWC buffer (CUTLASS 2.x API, sm_80-style mma.sync,
 // fp16 accumulation) with the residual-dense-block epilogues fused, for the RRDB networks (Real-ESRGAN / ESRGAN), and
-// dense 3x3 conv + bias + LeakyReLU(0.2) (FILM).
+// dense 3x3 conv + bias + LeakyReLU(0.2) (FILM) or ReLU (InSPyReNet).
 // Problem size, pixel strides and batch are runtime arguments: nothing is compiled or tuned per size.
 //
 // A dense block's growth convolutions read the first c channels of a packed [N, H, W, Cp] buffer and write their 32
@@ -9,7 +9,7 @@
 // stores into the slice (pixel stride ds). The epilogue (EpilogueWithVisitor, as in cutlass_conv.cu) gets each
 // thread's 8-channel fp16 accumulator vectors with their (pixel p, channel n) coordinates:
 //   v = acc + bias[n] (fp16, round to nearest)
-//   mode 0: d[p*ds + n] = v < 0 ? fp16(0.2 v) : v                                   (growth conv + LeakyReLU(0.2))
+//   mode 0: d[p*ds + n] = v < 0 ? fp16(scale v) : v      (growth conv + LeakyReLU(0.2); scale 0: ReLU, InSPyReNet)
 //   mode 1: o = fp16(scale * v) + r[p*rs + n]; if r2: o = fp16(scale2 * o) + r2[p*r2s + n]; d[p*ds + n] = o
 //           (conv5 + the block's scaled residual, and the RRDB's scaled residual for the last block)
 //   d2 != null: the result is also stored to d2[p*d2s + n] (the next RRDB's input, kept for its residual)
@@ -54,7 +54,7 @@ __device__ __noinline__ uint4 epi8(uint4 acc, uint4 bv, SrArgs const& a, const _
     for (int k = 0; k < 8; ++k) {
         __half v = __hadd_rn(H8(acc)[k], H8(bv)[k]);
         if (a.mode == 0) {
-            if (__half2float(v) < 0.f) v = __float2half_rn(__half2float(v) * 0.2f);
+            if (__half2float(v) < 0.f) v = a.scale == 0.f ? __float2half_rn(0.f) : __float2half_rn(__half2float(v) * a.scale);
         } else {
             v = __hadd_rn(__float2half_rn(__half2float(v) * a.scale), H8(rv)[k]);
             if (r2) v = __hadd_rn(__float2half_rn(__half2float(v) * a.scale2), H8(r2v)[k]);

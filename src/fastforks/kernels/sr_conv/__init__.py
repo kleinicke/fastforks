@@ -93,7 +93,7 @@ class SrConvs:
         outer_scale: float = 0.2,
         copy: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        """`out = leaky(conv(x) + bias, 0.2)`, or a residual epilogue (with `residual`).
+        """`out = leaky(conv(x) + bias, scale)` (`scale` 0: ReLU), or a residual epilogue (with `residual`).
 
         With `residual`: `o = scale (conv(x) + bias) + residual`, then `outer_scale o + outer` with `outer`; `copy`: a
         second destination of the result.
