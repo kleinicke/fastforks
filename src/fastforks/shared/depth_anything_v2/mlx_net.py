@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx, tuning
+from fastforks._core.mlx import mx, sized_compile, tuning
 from fastforks._core.np_checkpoint import f64
 from fastforks.shared.mlx_port import tap
 from fastforks.shared.mlx_vit import dinov2_layers, dinov2_params, dinov2_table
@@ -279,7 +279,7 @@ class Engine:
         def run(x: mx.array, table: mx.array) -> mx.array:
             return forward(self.p, arch, x, table, sigmoid=sigmoid, up=up)
 
-        self.run: Callable[[mx.array, mx.array], mx.array] = mx.compile(run) if tuning().compile_steps else run
+        self.run: Callable[[mx.array, mx.array], mx.array] = sized_compile(run) if tuning().compile_steps else run
         self.tables: OrderedDict[tuple[int, int], mx.array] = OrderedDict()
 
     def table(self, h0: int, w0: int) -> mx.array:

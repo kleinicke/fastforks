@@ -42,6 +42,7 @@ SOURCES = (Path(__file__), Path(bl.__file__), Path(mlx_stereo.__file__))
 EPS = 1e-6  # the attention layers' sink eps
 OUTLOOK_CHUNK = 2**24  # outlook logits per chunk (elements), as `transformers.OUTLOOK_CHUNK`
 CC_PLANES = 2**28  # concat-volume elements (2 C x H x W per plane) per disparity chunk, as `great_igev.CC_CHUNK`
+SIZES = 8  # image sizes whose positional encodings and window masks are kept
 F32 = mx.float32
 
 Lin = tuple[mx.array, mx.array | None]  # [I, O] weight, bias
@@ -161,7 +162,7 @@ def _ffn_fwd(x: mx.array, f: dict[str, Any]) -> mx.array:
     return _mm(y + _silu(_mm(z, f["pw"])), f["out"])
 
 
-@functools.cache
+@functools.lru_cache(maxsize=SIZES)
 def _position(h: int, w: int, npf: int) -> np.ndarray:
     """`PositionalEmbeddingCosine2D(npf, normalize=True)` `[H, W, 2 npf]` float32 (`[y | x]`)."""
 
@@ -198,7 +199,7 @@ def _windows(t: mx.array, s: int) -> mx.array:
     return t.reshape(s, h // s, s, w // s, c).transpose(0, 2, 1, 3, 4).reshape(s, s, (h // s) * (w // s), c)
 
 
-@functools.cache
+@functools.lru_cache(maxsize=SIZES)
 def _shift_masks(h: int, w: int, s: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The boolean masks of the last-column, last-row and corner windows (`shift_regions`): same region attends."""
     wh, ww = h // s, w // s

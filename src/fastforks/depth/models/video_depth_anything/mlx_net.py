@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core import mlx as mlx_core
-from fastforks._core.mlx import mx, tuning
+from fastforks._core.mlx import mx, sized_compile, tuning
 from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.depth_anything_v2 import mlx_net as dav2
@@ -198,9 +198,9 @@ class Engine:
             return decode(self.p, path, mid, low, h0, w0, up)
 
         compile_steps = tuning().compile_steps
-        self._enc: Callable[..., list[mx.array]] = mx.compile(enc) if compile_steps else enc
-        self._front: Callable[..., tuple[mx.array, ...]] = mx.compile(fro) if compile_steps else fro
-        self._dec: Callable[..., mx.array] = mx.compile(dec) if compile_steps else dec
+        self._enc: Callable[..., list[mx.array]] = sized_compile(enc) if compile_steps else enc
+        self._front: Callable[..., tuple[mx.array, ...]] = sized_compile(fro) if compile_steps else fro
+        self._dec: Callable[..., mx.array] = sized_compile(dec) if compile_steps else dec
         self.tables: OrderedDict[tuple[int, int], mx.array] = OrderedDict()
 
     def table(self, h0: int, w0: int) -> mx.array:

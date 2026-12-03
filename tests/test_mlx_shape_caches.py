@@ -15,6 +15,7 @@ from torch._subclasses.fake_tensor import FakeTensorMode
 
 pytest.importorskip("mlx.core")
 
+from fastforks._core.mlx import sized_compile
 from fastforks.depth.models.pointdit.model import Kernels as PointDiTKernels
 from fastforks.depth.models.pointdit.net import GRID, PointDiT
 from fastforks.interpolation.models.ema_vfi.model import _constants
@@ -163,3 +164,16 @@ def test_midas_beit_exports_share_no_fake_tensor(sdpa):
         midas_beit._INDEX.clear()
     assert _plain(midas_beit._INDEX)
     assert _plain(net.a.relative_position_indices)
+
+
+def test_sized_compile_replaces_the_function_after_its_shape_limit(monkeypatch):
+    mx = pytest.importorskip("mlx.core")
+    built = []
+    compile_ = mx.compile
+    monkeypatch.setattr(mx, "compile", lambda fn: (built.append(fn), compile_(fn))[1])
+    run = sized_compile(lambda parts, k: sum(p.sum() for p in parts) * k, shapes=2)
+    for n in (1, 2, 1, 2):
+        assert run([mx.ones(n), mx.ones(n)], 3).item() == 6 * n
+    assert len(built) == 1  # shapes seen before keep their traces
+    assert run([mx.ones(3), mx.ones(3)], 3).item() == 18
+    assert len(built) == 2

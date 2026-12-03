@@ -149,9 +149,11 @@ def _nms(scores: mx.array, radius: int) -> mx.array:
         supp_scores = mx.where(supp_mask, 0.0, scores)
         new_max_mask = supp_scores == _local_max(supp_scores, radius)
         max_mask = max_mask | (new_max_mask & ~supp_mask)
-    inner = np.zeros((h, w), bool)
-    inner[radius : h - radius, radius : w - radius] = True
-    return mx.where(max_mask & mx.array(inner), scores, 0.0)
+    kept = mx.where(max_mask, scores, 0.0)
+    if min(h, w) <= 2 * radius:
+        return mx.zeros_like(kept)
+    # sliced and padded back: a border mask array would stay in the compiled function's cache, one per image size
+    return mx.pad(kept[radius : h - radius, radius : w - radius], radius)
 
 
 class MlxAliked:

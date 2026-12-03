@@ -181,5 +181,7 @@ class Engine:
             return head(self.p, decode(self.p, feats, h0, w0))
         fn = self.compiled.get((h0, w0))
         if fn is None:  # one trace per grid: the decoder's shapes are static
+            if len(self.compiled) >= TABLES:  # a dropped function takes its trace and constants with it
+                self.compiled.clear()
             fn = self.compiled[h0, w0] = mx.compile(lambda *f: head(self.p, decode(self.p, list(f), h0, w0)))
         return fn(*feats)

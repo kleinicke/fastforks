@@ -313,6 +313,36 @@ def per_thread_cache(maxsize: int) -> Callable[[Callable[_P, _R]], Callable[_P, 
     return wrap
 
 
+COMPILED_SHAPES = 16  # input shapes a `sized_compile`d function keeps traces for
+
+
+def _shapes(a: object) -> object:
+    if isinstance(a, list | tuple):
+        return tuple(map(_shapes, a))
+    return getattr(a, "shape", a)
+
+
+def sized_compile(fn: Callable[..., _R], shapes: int = COMPILED_SHAPES) -> Callable[..., _R]:
+    """`mx.compile(fn)` for a function whose input shapes follow the image size: at most `shapes` of them are kept.
+
+    MLX never drops a trace, and a trace holds the constants made inside it (resize matrices, masks): memory would grow
+    with every new image size. At the next new shape the compiled function is replaced (its traces go with it) and the
+    shapes in use trace again. Positional arguments only: arrays, lists of them, or Python scalars.
+    """
+    state: list[tuple[Callable[..., _R], set[object]]] = [(mx.compile(fn), set())]
+
+    def call(*args: object) -> _R:
+        compiled, seen = state[0]
+        key = _shapes(args)
+        if key not in seen:
+            if len(seen) >= shapes:
+                state[0] = compiled, seen = mx.compile(fn), set()
+            seen.add(key)
+        return compiled(*args)
+
+    return call
+
+
 @functools.cache
 def _shared_streams() -> tuple[Any, Any]:
     return mx.new_thread_unsafe_stream(mx.cpu), mx.new_thread_unsafe_stream(mx.gpu)
