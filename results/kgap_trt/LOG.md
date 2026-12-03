@@ -449,3 +449,7 @@ Tests: optimize / classification graphs / graph defaults / policy 2813 passed; G
 
 ## 2026-12-03 Item 3c (queue): parseq cross-attention keys/values projected once
 parseq 32x128 (graph call): 709 launches, 2.08 ms GPU, graph 4.608 ms vs TRT module() 1.69. The decoder re-projected the (unchanged) image-token keys/values in every one of the 26 AR steps + refine. `DecoderLayer.memory_kv` / `_cross` project them once per call (plain ops, still exportable; mlx port untouched). Graph: parseq 4.608 -> 4.019 ms (-13 %), parseq-tiny 3.045 -> 2.907 ms; boxes/scores bit-identical eager vs graph (results/kgap/ga_batch12.jsonl). GPU goldens parseq: 7 passed, 4 skipped; parseq tests 16 passed. The rest of the gap is the 677 small launches (12-block encoder + 27 decoder steps): needs a fused decoder-step kernel, not done.
+
+## Item 3d (2026-12-03): graph_admit batch 13
+
+Rows: results/kgap/ga_batch13.jsonl. Admitted (bit-identical, >= 1.15x): mobile-sam prompt-decode 1024x1024 9.201 -> 7.102 ms; zipdepth-base-npu 518x770 2.286 -> 1.088 ms. retinaface-mobilenet0.25 1080x1920 re-measured 3.037 -> 2.173 ms (already admitted). Other rows below the 1.15x bar (no gain). clipseg and hed graph_admit FAILED (logs scratch/ga_batch13_*.log), not yet analysed.

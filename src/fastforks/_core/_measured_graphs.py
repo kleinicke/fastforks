@@ -2189,6 +2189,23 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ): _profiles(
         (_FVM_KERNELS, ("ed2d4850b8792c239689b043c47046ec239b6e808a3d9b6ae676c803fd8780df",)), _TORCH_214_NATIVE
     ),
+    # mobile-sam@1 1024x1024. Deltas: -2.099 ms (9.201 -> 7.102).
+    # Rows in the maintainers' log: kgap/ga_batch13.jsonl
+    (
+        "mobile-sam@1",
+        "kernels",
+        "float16",
+        "prompt-decode",
+        (("f32-pn2-cuda-contiguous", (1, 1, 2)), ("torch.int64-pn-cuda-contiguous", (1, 1))),
+    ): _profiles(
+        (_FVM_KERNELS, ("6dbb90523a35330fedd7f1d3dfc66f995213d81b29a5ca8108dbcdd4e37d6c2f",)), _TORCH_214_NATIVE
+    ),
+    # zipdepth-base-npu@1 518x770. Deltas: -1.198 ms (2.286 -> 1.088).
+    # Rows in the maintainers' log: kgap/ga_batch13.jsonl
+    ("zipdepth-base-npu@1", "kernels", "float16", "f32-bchw-contiguous", (518, 770)): _profiles(
+        (("fvm_conv@f1d064e539e1:sm_120",), ("627c04fda584133ead4310074884a4a037061b4c01ba86e73e492ea30fab570d",)),
+        _TORCH_214_NATIVE,
+    ),
     # clip-b32-openai-text@1 480x640. Deltas: -1.924 ms (3.534 -> 1.610; res 372 -> 534 MB).
     # Rows in the maintainers' log: kgap/ga_image_text_image.jsonl
     ("clip-b32-openai-text@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
