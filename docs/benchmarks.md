@@ -755,7 +755,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | cfnet-sceneflow | 194 | 155 | – | – | – | – | 2211 / 2584 | – | – |
 | crestereo-eth3d | 636 | 480 | 209 | 83.1 | 5.8x | 2.5x | 516 / 642 | 315 / 370 | 245 / 292 |
 | defom-stereo-vitl-sceneflow | 947 | 509 | 404 | 184 | 2.8x | 2.2x | 2458 / 2610 | 2394 / 2538 | 1604 / 1846 |
-| dlnr-middlebury | 292 | 168 | 117 | 71.5 | 2.4x | 1.6x | 1173 / 1334 | 915 / 1082 | 495 / 606 |
+| dlnr-middlebury | 292 | 168 | 117 | 70.6 | 2.4x | 1.7x | 1173 / 1334 | 915 / 1082 | 371 / 422 |
 | dlnr-sceneflow | 292 | 168 | 117 | 71.5 | 2.4x | 1.6x | 1173 / 1334 | 915 / 1082 | 495 / 606 |
 | fast-acvnet-generalization | 28.1 | 24.1 | – | – | – | – | 461 / 486 | – | – |
 | fast-acvnet-kitti12 | 28.1 | 24.1 | – | – | – | – | 461 / 486 | – | – |
@@ -770,7 +770,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | foundationstereo-vit-s | 2139 | 1052 | 737 | 358 | 2.9x | 2.1x | 2388 / 2484 | 1542 / 1744 | 977 / 1090 |
 | great-igev-eth3d | 659 | 425 | 301 | 126 | 3.4x | 2.4x | 2831 / 3074 | 1039 / 1258 | 572 / 704 |
 | great-igev-kitti | 659 | 425 | 301 | 126 | 3.4x | 2.4x | 2831 / 3074 | 1039 / 1258 | 572 / 704 |
-| great-igev-middlebury | 1055 | 705 | 492 | 175 | 4.0x | 2.8x | 10728 / 10974 | 1165 / 1298 | 1093 / 1184 |
+| great-igev-middlebury | 1055 | 705 | 492 | 175 | 4.0x | 2.8x | 10728 / 10974 | 1165 / 1298 | 1062 / 1144 |
 | great-igev-sceneflow | 659 | 425 | 301 | 126 | 3.4x | 2.4x | 2831 / 3074 | 1039 / 1258 | 572 / 704 |
 | gwcnet-g-sceneflow | 175 | 104 | 104 | 72.7 | 1.4x | 1.4x | 1622 / 1734 | 686 / 882 | 598 / 782 |
 | gwcnet-gc-sceneflow | 183 | 107 | 107 | 78.3 | 1.4x | 1.4x | 1867 / 1976 | 687 / 982 | 567 / 642 |
@@ -784,13 +784,13 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | igev-stereo-eth3d | 449 | 279 | 213 | 96.4 | 2.9x | 2.2x | 626 / 702 | 426 / 532 | 393 / 494 |
 | igev-stereo-kitti12 | 449 | 279 | 213 | 96.4 | 2.9x | 2.2x | 626 / 702 | 426 / 532 | 393 / 494 |
 | igev-stereo-kitti15 | 449 | 279 | 213 | 96.4 | 2.9x | 2.2x | 626 / 702 | 426 / 532 | 393 / 494 |
-| igev-stereo-middlebury | 449 | 279 | 213 | 96.4 | 2.9x | 2.2x | 626 / 702 | 426 / 532 | 393 / 494 |
+| igev-stereo-middlebury | 449 | 279 | 213 | 92.6 | 3.0x | 2.3x | 626 / 702 | 426 / 532 | 370 / 456 |
 | igev-stereo-sceneflow | 449 | 279 | 213 | 96.4 | 2.9x | 2.2x | 626 / 702 | 426 / 532 | 393 / 494 |
 | las2-h | 51.1 | 36.4 | – | – | – | – | 352 / 386 | – | – |
 | las2-l | 46.9 | 30.1 | 30.9 | 8.96 | 3.4x | 3.4x | 422 / 488 | 424 / 458 | 169 / 380 |
 | las2-m | 23.9 | 20.0 | 23.2 | 5.28 | 3.8x | 4.4x | 360 / 404 | 360 / 386 | 136 / 332 |
 | las2-s | 19.3 | 17.3 | – | – | – | – | 345 / 382 | – | – |
-| mocha-v1-sceneflow | 648 | 451 | 321 | 165 | 2.7x | 1.9x | 1430 / 1608 | 668 / 750 | 657 / 750 |
+| mocha-v1-sceneflow | 648 | 451 | 321 | 161 | 2.8x | 2.0x | 1430 / 1608 | 668 / 750 | 608 / 690 |
 | mocha-v2-sceneflow | 615 | 398 | 315 | 164 | 2.4x | 1.9x | 1411 / 1588 | 668 / 750 | 656 / 750 |
 | monster-mix-all | 993 | 995 | – | – | – | – | 2733 / 2958 | – | – |
 | monster-plusplus-mix-all | 1012 | 1009 | 432 | 195 | 5.2x | 2.2x | 2810 / 3018 | 1339 / 1618 | 1308 / 1660 |
@@ -810,10 +810,10 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | selective-igev-kitti12 | 637 | 422 | 279 | 114 | 3.7x | 2.4x | 698 / 740 | 427 / 548 | 389 / 490 |
 | selective-igev-kitti15 | 637 | 422 | 279 | 114 | 3.7x | 2.4x | 698 / 740 | 427 / 548 | 389 / 490 |
 | selective-igev-middlebury-finetune | 637 | 422 | 279 | 114 | 3.7x | 2.4x | 698 / 740 | 427 / 548 | 389 / 490 |
-| selective-igev-middlebury-train | 637 | 422 | 279 | 114 | 3.7x | 2.4x | 698 / 740 | 427 / 548 | 389 / 490 |
+| selective-igev-middlebury-train | 637 | 422 | 279 | 110 | 3.8x | 2.5x | 698 / 740 | 427 / 548 | 366 / 452 |
 | selective-igev-sceneflow | 637 | 422 | 279 | 114 | 3.7x | 2.4x | 698 / 740 | 427 / 548 | 389 / 490 |
-| waft-stereo-b | 380 | 208 | 208 | 93.6 | 2.2x | 2.2x | 1674 / 1860 | 1610 / 1732 | 851 / 936 |
-| waft-stereo-s | 234 | 128 | 129 | 65.2 | 2.0x | 2.0x | 1326 / 1480 | 1281 / 1356 | 489 / 566 |
+| waft-stereo-b | 380 | 208 | 208 | 73.0 | 2.8x | 2.9x | 1674 / 1860 | 1610 / 1732 | 612 / 696 |
+| waft-stereo-s | 234 | 128 | 129 | 53.0 | 2.4x | 2.4x | 1326 / 1480 | 1281 / 1356 | 367 / 444 |
 
 ### Stereo, Middlebury 2014 half, 994x1482
 
@@ -830,7 +830,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | cfnet-sceneflow | 659 | 545 | – | – | – | – | 6765 / 7880 | – | – |
 | crestereo-eth3d | 1980 | 1597 | 724 | 229 | 7.0x | 3.2x | 1541 / 1752 | 810 / 946 | 644 / 732 |
 | defom-stereo-vitl-sceneflow | 4175 | 2816 | 1531 | 659 | 4.3x | 2.3x | 8639 / 8766 | 4362 / 4838 | 3154 / 3566 |
-| dlnr-middlebury | 978 | 598 | 398 | 214 | 2.8x | 1.9x | 3004 / 3552 | 2635 / 3142 | 1236 / 1606 |
+| dlnr-middlebury | 978 | 598 | 398 | 213 | 2.8x | 1.9x | 3004 / 3552 | 2635 / 3142 | 860 / 962 |
 | dlnr-sceneflow | 978 | 598 | 398 | 214 | 2.8x | 1.9x | 3004 / 3552 | 2635 / 3142 | 1236 / 1606 |
 | fast-acvnet-generalization | 101 | 60.6 | – | – | – | – | 1421 / 1506 | – | – |
 | fast-acvnet-kitti12 | 101 | 60.6 | – | – | – | – | 1421 / 1506 | – | – |
@@ -845,7 +845,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | foundationstereo-vit-s | 7129 | 3609 | 2514 | 1120 | 3.2x | 2.2x | 6987 / 7280 | 2493 / 2606 | 2169 / 2470 |
 | great-igev-eth3d | 2252 | 1458 | 1085 | 393 | 3.7x | 2.8x | 8861 / 9206 | 1402 / 1678 | 1192 / 1564 |
 | great-igev-kitti | 2252 | 1458 | 1085 | 393 | 3.7x | 2.8x | 8861 / 9206 | 1402 / 1678 | 1192 / 1564 |
-| great-igev-middlebury | OOM | OOM | 1785 | 579 | – | 3.1x | – | 1875 / 2078 | 1553 / 1744 |
+| great-igev-middlebury | OOM | OOM | 1785 | 580 | – | 3.1x | – | 1875 / 2078 | 1480 / 1622 |
 | great-igev-sceneflow | 2252 | 1458 | 1085 | 393 | 3.7x | 2.8x | 8861 / 9206 | 1402 / 1678 | 1192 / 1564 |
 | gwcnet-g-sceneflow | 604 | 352 | 344 | 238 | 1.5x | 1.4x | 5105 / 5414 | 2081 / 2402 | 1799 / 2102 |
 | gwcnet-gc-sceneflow | 632 | 365 | 353 | 257 | 1.4x | 1.4x | 5887 / 6214 | 2082 / 2402 | 1768 / 1962 |
@@ -859,13 +859,13 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | igev-stereo-eth3d | 1518 | 941 | 763 | 288 | 3.3x | 2.6x | 1789 / 1936 | 1237 / 1492 | 1113 / 1374 |
 | igev-stereo-kitti12 | 1518 | 941 | 763 | 288 | 3.3x | 2.6x | 1789 / 1936 | 1237 / 1492 | 1113 / 1374 |
 | igev-stereo-kitti15 | 1518 | 941 | 763 | 288 | 3.3x | 2.6x | 1789 / 1936 | 1237 / 1492 | 1113 / 1374 |
-| igev-stereo-middlebury | 1518 | 941 | 763 | 288 | 3.3x | 2.6x | 1789 / 1936 | 1237 / 1492 | 1113 / 1374 |
+| igev-stereo-middlebury | 1518 | 941 | 763 | 282 | 3.3x | 2.7x | 1789 / 1936 | 1237 / 1492 | 834 / 972 |
 | igev-stereo-sceneflow | 1518 | 941 | 763 | 288 | 3.3x | 2.6x | 1789 / 1936 | 1237 / 1492 | 1113 / 1374 |
 | las2-h | 205 | 135 | – | – | – | – | 1022 / 1084 | – | – |
 | las2-l | 154 | 90.8 | 80.3 | 29.9 | 3.0x | 2.7x | 1010 / 1082 | 1036 / 1098 | 397 / 600 |
 | las2-m | 79.1 | 52.4 | 54.1 | 18.3 | 2.9x | 3.0x | 948 / 1000 | 972 / 1026 | 329 / 572 |
 | las2-s | 62.0 | 43.5 | – | – | – | – | 933 / 978 | – | – |
-| mocha-v1-sceneflow | 2148 | 1456 | 1057 | 455 | 3.2x | 2.3x | 3637 / 3982 | 1632 / 1770 | 1588 / 1730 |
+| mocha-v1-sceneflow | 2148 | 1456 | 1057 | 454 | 3.2x | 2.3x | 3637 / 3982 | 1632 / 1770 | 1456 / 1588 |
 | mocha-v2-sceneflow | 2054 | 1295 | 1033 | 448 | 2.9x | 2.3x | 3576 / 3982 | 1632 / 1770 | 1587 / 1790 |
 | monster-mix-all | 4275 | 4277 | – | – | – | – | 6382 / 6430 | – | – |
 | monster-plusplus-mix-all | 4339 | 4334 | 1633 | 658 | 6.6x | 2.5x | 6382 / 6430 | 2181 / 2394 | 1919 / 2054 |
@@ -885,10 +885,10 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | selective-igev-kitti12 | 2201 | 1455 | 998 | 349 | 4.2x | 2.9x | 2013 / 2152 | 1238 / 1488 | 1109 / 1390 |
 | selective-igev-kitti15 | 2201 | 1455 | 998 | 349 | 4.2x | 2.9x | 2013 / 2152 | 1238 / 1488 | 1109 / 1390 |
 | selective-igev-middlebury-finetune | 2201 | 1455 | 998 | 349 | 4.2x | 2.9x | 2013 / 2152 | 1238 / 1488 | 1109 / 1390 |
-| selective-igev-middlebury-train | 2201 | 1455 | 998 | 349 | 4.2x | 2.9x | 2013 / 2152 | 1238 / 1488 | 1109 / 1390 |
+| selective-igev-middlebury-train | 2201 | 1455 | 998 | 343 | 4.2x | 2.9x | 2013 / 2152 | 1238 / 1488 | 830 / 970 |
 | selective-igev-sceneflow | 2201 | 1455 | 998 | 349 | 4.2x | 2.9x | 2013 / 2152 | 1238 / 1488 | 1109 / 1390 |
-| waft-stereo-b | 1898 | 1140 | 1137 | 393 | 2.9x | 2.9x | 5743 / 5876 | 5775 / 5852 | 1907 / 2316 |
-| waft-stereo-s | 1252 | 689 | 653 | 284 | 2.4x | 2.3x | 3314 / 3398 | 1609 / 1794 | 1113 / 1286 |
+| waft-stereo-b | 1898 | 1140 | 1137 | 292 | 3.9x | 3.9x | 5743 / 5876 | 5775 / 5852 | 1296 / 1532 |
+| waft-stereo-s | 1252 | 689 | 653 | 213 | 3.2x | 3.1x | 3314 / 3398 | 1609 / 1794 | 832 / 922 |
 
 ### Stereo, synthetic, 994x1482
 
@@ -921,7 +921,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | igev-plusplus-eth3d | – | – | 1079 | 394 | 2.7x | 1583 / 1696 | 970 / 1154 |
 | igev-plusplus-kitti12 | – | – | 1080 | 395 | 2.7x | 1583 / 1696 | 970 / 1154 |
 | igev-plusplus-kitti15 | – | – | 1080 | 395 | 2.7x | 1583 / 1696 | 970 / 1154 |
-| igev-plusplus-middlebury | – | – | 1080 | 395 | 2.7x | 1583 / 1696 | 970 / 1154 |
+| igev-plusplus-middlebury | – | – | 1080 | 385 | 2.8x | 1583 / 1696 | 970 / 1114 |
 | igev-plusplus-sceneflow | – | – | 1079 | 395 | 2.7x | 1583 / 1696 | 970 / 1154 |
 | las2-h | – | – | 113 | 53.6 | 2.1x | 1002 / 1046 | 872 / 960 |
 | las2-l | – | – | 75.7 | 30.1 | 2.5x | 648 / 716 | 268 / 362 |
@@ -1607,7 +1607,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | sea-raft-s | 365 | 300 | 211 | 50.6 | 5.9x | 4.2x | 7323 / 8502 | 6019 / 6136 | 404 / 452 |
 | sea-raft-s-kitti | 365 | 299 | 210 | 50.7 | 5.9x | 4.2x | 7323 / 8502 | 6019 / 6136 | 404 / 432 |
 | sea-raft-s-spring | 67.1 | 42.4 | 32.8 | 16.2 | 2.6x | 2.0x | 699 / 764 | 611 / 656 | 150 / 172 |
-| waft-a1 | – | 1533 | 741 | 519 | 3.0x | 1.4x | 5537 / 5916 | 1832 / 2196 | 1851 / 2264 |
+| waft-a1 | – | 1533 | 741 | 390 | 3.9x | 1.9x | 5537 / 5916 | 1832 / 2196 | 1410 / 1664 |
 | waft-a1-kitti | – | 1533 | 741 | 519 | 3.0x | 1.4x | 5537 / 5936 | 1832 / 2196 | 1851 / 2264 |
 | waft-a1-sintel | – | 1533 | 741 | 519 | 3.0x | 1.4x | 5537 / 5916 | 1832 / 2196 | 1851 / 2264 |
 
@@ -1783,13 +1783,13 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | igev-stereo-eth3d | 0.32 (375x1242) | 0.47 | 0.15† | 2.56 (375x1242) | 0.76† | 0.29† |
 | igev-stereo-kitti12 | 0.32 (375x1242) | 0.47 | 0.15† | 2.56 (375x1242) | 0.76† | 0.29† |
 | igev-stereo-kitti15 | 0.32 (375x1242) | 0.47 | 0.15† | 2.56 (375x1242) | 0.76† | 0.29† |
-| igev-stereo-middlebury | 0.32 (375x1242) | 0.47 | 0.15† | 2.56 (375x1242) | 0.76† | 0.29† |
+| igev-stereo-middlebury | 0.32 (375x1242) | 0.47 | 0.56 (375x1242) | 2.56 (375x1242) | 0.76† | 0.53 (375x1242) |
 | igev-stereo-sceneflow | 0.32 (375x1242) | 0.47 | 0.15† | 2.56 (375x1242) | 0.76† | 0.29† |
 | las2-h | 0.26 (375x1242) | 0.38 (375x1242) | 0.60 (375x1242) | 1.21 (375x1242) | 0.41 (375x1242) | 0.24 (375x1242) |
 | las2-l | 0.39 (375x1242) | 0.53 (375x1242) | 0.66 (375x1242) | 0.04 (375x1242) | 0.33 (375x1242) | 0.18 (375x1242) |
 | las2-m | 0.17 (375x1242) | 0.25 (375x1242) | 0.77 (375x1242) | 0.02 (375x1242) | 0.40 (375x1242) | 0.18 (375x1242) |
 | las2-s | 0.11 (375x1242) | 0.66 (375x1242) | 0.60 (375x1242) | 0.02 (375x1242) | 0.34 (375x1242) | 0.17 (375x1242) |
-| mocha-v1-sceneflow | 1.95 (375x1242) | 0.79 | 0.48† | 1.85 (375x1242) | 1.06† | 0.45† |
+| mocha-v1-sceneflow | 1.95 (375x1242) | 0.79 | 1.24 (375x1242) | 1.85 (375x1242) | 1.06† | 0.61 (375x1242) |
 | mocha-v2-sceneflow | 2.37 (375x1242) | 1.30 | 0.45† | 0.40 (375x1242) | 1.03† | 0.45† |
 | monster-mix-all | 5.85 (375x1242) | 2.02 (375x1242) | 2.69 (375x1242) | 1.26 (375x1242) | 0.70 (375x1242) | 0.55 (375x1242) |
 | monster-plusplus-mix-all | 8.37 (375x1242) | 1.05 | 3.12 (375x1242) | 1.23 (375x1242) | 1.85 | 0.42 (375x1242) |
@@ -1809,7 +1809,7 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | selective-igev-kitti12 | 0.36 (375x1242) | 0.50 | 0.14† | 2.25 (375x1242) | 1.02† | 0.35† |
 | selective-igev-kitti15 | 0.36 (375x1242) | 0.50 | 0.14† | 2.25 (375x1242) | 1.02† | 0.35† |
 | selective-igev-middlebury-finetune | 0.36 (375x1242) | 0.50 | 0.14† | 2.25 (375x1242) | 1.02† | 0.35† |
-| selective-igev-middlebury-train | 0.36 (375x1242) | 0.50 | 0.14† | 2.25 (375x1242) | 1.02† | 0.35† |
+| selective-igev-middlebury-train | 0.36 (375x1242) | 0.50 | 0.59 (375x1242) | 2.25 (375x1242) | 1.02† | 0.56 (375x1242) |
 | selective-igev-sceneflow | 0.36 (375x1242) | 0.50 | 0.14† | 2.25 (375x1242) | 1.02† | 0.35† |
 | waft-stereo-b | 3.07 (375x1242) | 0.55 | 1.77 (375x1242) | 0.44 (375x1242) | 1.36 | 0.46 (375x1242) |
 | waft-stereo-s | 1.60 (375x1242) | 1.03 | 1.47 (375x1242) | 0.14 (375x1242) | 0.87 | 0.32 (375x1242) |
@@ -2398,7 +2398,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | crestereo-eth3d | 994x1482 | 724 ms | 398 ms | 298 ms | 229 ms | 120 s | 224 s | 810 / 946 | 695 / 748 | 644 / 732 | 703 / 740 |
 | defom-stereo-vitl-sceneflow | 994x1482 | 1436 ms | 1002 ms | public API unavailable | 645 ms | 122 s | – | 3109 / 3452 | 3021 / 3292 | 2781 / 4234 | – |
 | defom-stereo-vitl-sceneflow | 375x1242 | 404 ms | – | 1151 ms, bf16 engine (whole graph at fixed 375 x 1242) | 180 ms | – | 168 s | 2394 / 2538 | – | 1627 / 1786 | 1782 / 1790 |
-| dlnr-middlebury | 994x1482 | 399 ms | 303 ms | 241 ms | 215 ms | 67.9 s | 156 s | 1502 / 1976 | 1343 / 1692 | 851 / 982 | 1455 / 1546 |
+| dlnr-middlebury | 994x1482 | 399 ms | 303 ms | 241 ms | 213 ms | 67.9 s | 156 s | 1502 / 1976 | 1343 / 1692 | 860 / 962 | 1455 / 1546 |
 | dlnr-sceneflow | 994x1482 | 398 ms | 301 ms | 241 ms | 214 ms | 69.0 s | 161 s | 2635 / 3142 | 1343 / 1672 | 1236 / 1606 | 1711 / 1784 |
 | fast-acvnet-generalization | 994x1482 | 54.7 ms | 36.4 ms | 36.1 ms | 38.1 ms | 41.9 s | 68.4 s | 653 / 756 | 549 / 678 | 654 / 716 | 573 / 624 |
 | fast-acvnet-kitti12 | 994x1482 | 54.7 ms | 36.2 ms | 36.2 ms | 38.1 ms | 42.0 s | 68.7 s | 653 / 756 | 549 / 678 | 654 / 716 | 573 / 624 |
@@ -2413,8 +2413,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | foundationstereo-vit-s | 994x1482 | 2514 ms | 2044 ms | 1196 ms | 1120 ms | 212 s | 545 s | 2493 / 2606 | 2822 / 3646 | 2169 / 2470 | 2794 / 2872 |
 | great-igev-eth3d | 994x1482 | 1085 ms | 829 ms | 940 ms | 397 ms | 224 s | 685 s | 1402 / 1678 | 2831 / 3362 | 1134 / 1302 | 6151 / 6172 |
 | great-igev-kitti | 994x1482 | 1085 ms | 830 ms | 942 ms | 396 ms | 225 s | 687 s | 1402 / 1678 | 2831 / 3362 | 1134 / 1302 | 6155 / 6234 |
-| great-igev-middlebury | 994x1482 | 1789 ms | 1676 ms | fails: unsupported: the engine builds, but its execution context ne | 580 ms | 326 s | – | 1602 / 1878 | 5228 / 5720 | 1472 / 1642 | – |
-| great-igev-middlebury | 375x1242 | 492 ms | – | 3697 ms, fp32 engine (MobileNetV2 feature pyramid with eager stereo inference) | 176 ms | – | 13.1 s | 1165 / 1298 | – | 1060 / 1144 | 2388 / 4022 |
+| great-igev-middlebury | 994x1482 | 1789 ms | 1676 ms | fails: unsupported: the engine builds, but its execution context ne | 580 ms | 326 s | – | 1602 / 1878 | 5228 / 5720 | 1480 / 1622 | – |
+| great-igev-middlebury | 375x1242 | 492 ms | – | 3697 ms, fp32 engine (MobileNetV2 feature pyramid with eager stereo inference) | 175 ms | – | 13.1 s | 1165 / 1298 | – | 1062 / 1144 | 2388 / 4022 |
 | great-igev-sceneflow | 994x1482 | 1085 ms | 830 ms | 944 ms | 397 ms | 224 s | 675 s | 1402 / 1678 | 2831 / 3362 | 1134 / 1302 | 6155 / 6234 |
 | gwcnet-g-sceneflow | 994x1482 | 344 ms | 417 ms | 275 ms | 238 ms | 52.6 s | 66.0 s | 2081 / 2402 | 1527 / 1864 | 1799 / 2102 | 3634 / 3648 |
 | gwcnet-gc-sceneflow | 994x1482 | 353 ms | 420 ms | 669 ms | 259 ms | 83.8 s | 117 s | 1792 / 2102 | 1774 / 2246 | 1510 / 1782 | 2732 / 2786 |
@@ -2423,19 +2423,19 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | igev-plusplus-eth3d | 994x1482 | 1079 ms | 716 ms | 494 ms | 394 ms | 159 s | 425 s | 1583 / 1696 | 952 / 1074 | 970 / 1154 | 3765 / 3786 |
 | igev-plusplus-kitti12 | 994x1482 | 1080 ms | 718 ms | 494 ms | 395 ms | 158 s | 422 s | 1583 / 1696 | 917 / 1054 | 970 / 1154 | 3821 / 3900 |
 | igev-plusplus-kitti15 | 994x1482 | 1080 ms | 718 ms | 494 ms | 395 ms | 159 s | 425 s | 1583 / 1696 | 917 / 1052 | 970 / 1154 | 3821 / 3900 |
-| igev-plusplus-middlebury | 994x1482 | 1080 ms | 718 ms | 494 ms | 395 ms | 157 s | 436 s | 1583 / 1696 | 917 / 1054 | 970 / 1154 | 3821 / 3900 |
+| igev-plusplus-middlebury | 994x1482 | 1080 ms | 718 ms | 494 ms | 385 ms | 157 s | 436 s | 1583 / 1696 | 917 / 1054 | 970 / 1114 | 3821 / 3900 |
 | igev-plusplus-sceneflow | 994x1482 | 1079 ms | 718 ms | 495 ms | 395 ms | 158 s | 426 s | 1583 / 1696 | 917 / 1054 | 970 / 1154 | 3821 / 3900 |
 | igev-stereo-eth3d | 994x1482 | 763 ms | 527 ms | 339 ms | 288 ms | 111 s | 213 s | 1237 / 1492 | 807 / 1052 | 1113 / 1374 | 1350 / 1370 |
 | igev-stereo-kitti12 | 994x1482 | 763 ms | 527 ms | 340 ms | 288 ms | 112 s | 215 s | 1237 / 1492 | 771 / 1012 | 1113 / 1374 | 1313 / 1372 |
 | igev-stereo-kitti15 | 994x1482 | 763 ms | 527 ms | 340 ms | 288 ms | 110 s | 214 s | 1237 / 1492 | 771 / 1012 | 1113 / 1374 | 1315 / 1374 |
-| igev-stereo-middlebury | 994x1482 | 763 ms | 527 ms | 338 ms | 288 ms | 110 s | 214 s | 1237 / 1492 | 771 / 1012 | 1113 / 1374 | 1317 / 1376 |
+| igev-stereo-middlebury | 994x1482 | 763 ms | 527 ms | 338 ms | 282 ms | 110 s | 214 s | 1237 / 1492 | 771 / 1012 | 834 / 972 | 1317 / 1376 |
 | igev-stereo-sceneflow | 994x1482 | 763 ms | 527 ms | 340 ms | 288 ms | 111 s | 216 s | 1237 / 1492 | 771 / 1012 | 1113 / 1374 | 1317 / 1376 |
 | las2-h | 994x1482 | 113 ms | 75.0 ms | public API unavailable | 53.6 ms | 37.5 s | – | 1002 / 1046 | 579 / 724 | 872 / 960 | – |
 | las2-h | 375x1242 | 35.5 ms | – | 17.5 ms (whole graph at fixed 375 x 1242) | 15.0 ms | – | 100 s | 365 / 390 | – | 298 / 368 | 300 / 308 |
 | las2-l | 994x1482 | 75.7 ms | 46.6 ms | 23.4 ms | 30.1 ms | 30.5 s | 97.5 s | 648 / 716 | 385 / 432 | 268 / 362 | 393 / 424 |
 | las2-m | 994x1482 | 37.1 ms | 28.6 ms | 13.2 ms | 18.1 ms | 24.0 s | 98.3 s | 584 / 664 | 252 / 300 | 235 / 336 | 343 / 386 |
 | las2-s | 994x1482 | 27.9 ms | 23.7 ms | 10.3 ms | 14.3 ms | 22.4 s | 86.9 s | 557 / 608 | 238 / 264 | 226 / 320 | 258 / 304 |
-| mocha-v1-sceneflow | 994x1482 | 1057 ms | 735 ms | 447 ms | 455 ms | 154 s | 371 s | 1632 / 1770 | 1129 / 1268 | 1588 / 1730 | 1466 / 1590 |
+| mocha-v1-sceneflow | 994x1482 | 1057 ms | 735 ms | 447 ms | 454 ms | 154 s | 371 s | 1632 / 1770 | 1129 / 1268 | 1456 / 1588 | 1466 / 1590 |
 | mocha-v2-sceneflow | 994x1482 | 1033 ms | 713 ms | 437 ms | 448 ms | 148 s | 361 s | 1632 / 1770 | 1122 / 1308 | 1587 / 1790 | 1400 / 1486 |
 | monster-mix-all | 994x1482 | 1585 ms | 1098 ms | 674 ms | 656 ms | 105 s | 391 s | 1926 / 2092 | 2081 / 2272 | 1829 / 1954 | 2898 / 2960 |
 | monster-plusplus-mix-all | 994x1482 | 1633 ms | 1126 ms | 697 ms | 658 ms | 109 s | 416 s | 2181 / 2394 | 2328 / 2532 | 1919 / 2054 | 3489 / 3552 |
@@ -2455,11 +2455,11 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | selective-igev-kitti12 | 994x1482 | 998 ms | 691 ms | 462 ms | 349 ms | 125 s | 255 s | 1238 / 1488 | 915 / 1028 | 1109 / 1390 | 1278 / 1334 |
 | selective-igev-kitti15 | 994x1482 | 998 ms | 691 ms | 462 ms | 349 ms | 127 s | 256 s | 1238 / 1488 | 915 / 1028 | 1109 / 1390 | 1278 / 1334 |
 | selective-igev-middlebury-finetune | 994x1482 | 998 ms | 692 ms | 462 ms | 349 ms | 127 s | 258 s | 1238 / 1488 | 915 / 1028 | 1109 / 1390 | 1280 / 1316 |
-| selective-igev-middlebury-train | 994x1482 | 998 ms | 692 ms | 462 ms | 349 ms | 128 s | 256 s | 1238 / 1488 | 915 / 1028 | 1109 / 1390 | 1278 / 1334 |
+| selective-igev-middlebury-train | 994x1482 | 998 ms | 692 ms | 462 ms | 343 ms | 128 s | 256 s | 1238 / 1488 | 915 / 1028 | 830 / 970 | 1278 / 1334 |
 | selective-igev-sceneflow | 994x1482 | 998 ms | 692 ms | 463 ms | 349 ms | 127 s | 255 s | 1238 / 1488 | 915 / 1028 | 1109 / 1390 | 1278 / 1334 |
-| waft-stereo-b | 994x1482 | 1094 ms | 571 ms | public API unavailable | 388 ms | 104 s | – | 2999 / 3070 | 3908 / 3936 | 1664 / 1932 | – |
+| waft-stereo-b | 994x1482 | 1094 ms | 571 ms | public API unavailable | 292 ms | 104 s | – | 2999 / 3070 | 3908 / 3936 | 1296 / 1532 | – |
 | waft-stereo-b | 384x1248 | 363 ms | – | 1209 ms, fp32 engine (standalone build) | – | – | 107 s | 1528 / 1826 | – | – | 1447 / 1454 |
-| waft-stereo-s | 994x1482 | 653 ms | 357 ms | 170 ms | 284 ms | 95.1 s | 152 s | 1609 / 1794 | 2024 / 2058 | 954 / 1102 | 1061 / 1114 |
+| waft-stereo-s | 994x1482 | 653 ms | 357 ms | 170 ms | 213 ms | 95.1 s | 152 s | 1609 / 1794 | 2024 / 2058 | 832 / 922 | 1061 / 1114 |
 | any2full-b | 994x1482 | 26.8 ms | 24.2 ms | 15.8 ms | 17.2 ms | 97.0 s | 64.4 s | 538 / 596 | 442 / 496 | 481 / 536 | 731 / 794 |
 | any2full-l | 994x1482 | 67.7 ms | 63.8 ms | 40.2 ms | 42.3 ms | 33.9 s | 79.0 s | 1178 / 1250 | 987 / 1092 | 1115 / 1210 | 1860 / 1928 |
 | any2full-s | 994x1482 | 12.4 ms | 9.88 ms | 6.72 ms | 9.47 ms | 26.4 s | 59.0 s | 274 / 312 | 223 / 294 | 218 / 252 | 366 / 398 |
@@ -2997,7 +2997,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | sea-raft-s-kitti | 1080x1920 | 210 ms | 150 ms | 108 ms | 50.7 ms | 31.8 s | 67.3 s | 6019 / 6136 | 5828 / 5876 | 404 / 432 | 11043 / 11078 |
 | sea-raft-s-spring | 1080x1920 | 32.8 ms | 25.1 ms | 15.0 ms | 16.2 ms | 18.7 s | 45.6 s | 611 / 656 | 582 / 596 | 150 / 172 | 909 / 954 |
 | sea-raft-s-spring | 544x960 | – | – | 3.01 ms (fixed 544x960 source pair with the checkpoint's internal half resize) | – | – | 38.8 s | – | – | – | 215 / 278 |
-| waft-a1 | 1080x1920 | 741 ms | 610 ms | 343 ms | 519 ms | 84.7 s | 166 s | 1832 / 2196 | 3479 / 3638 | 1851 / 2264 | 1625 / 1672 |
+| waft-a1 | 1080x1920 | 741 ms | 610 ms | 343 ms | 390 ms | 84.7 s | 166 s | 1832 / 2196 | 3479 / 3638 | 1410 / 1664 | 1625 / 1672 |
 | waft-a1-kitti | 1080x1920 | 741 ms | 610 ms | 343 ms | 519 ms | 84.1 s | 168 s | 1832 / 2196 | 3479 / 3758 | 1851 / 2264 | 1625 / 1672 |
 | waft-a1-sintel | 1080x1920 | 741 ms | 610 ms | 343 ms | 519 ms | 84.7 s | 166 s | 1832 / 2196 | 3479 / 3578 | 1851 / 2264 | 1625 / 1672 |
 | aliked-flexglue | 768x1024 | 129 ms | 96.1 ms | 328 ms, fp32 engine (dense descriptor with eager ALIKED and matching) | 129 ms | 78.8 s | 22.3 s | 1775 / 1886 | 1762 / 1826 | 1814 / 2178 | 2225 / 2410 |

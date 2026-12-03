@@ -367,9 +367,38 @@ def fold_bn(conv: nn.Conv2d, bn: nn.BatchNorm2d) -> None:
 _STATS_CHUNK_BYTES = 1 << 25  # fp32 temporary of one statistics pass: 32 MiB
 
 
+_STATS_BLOCKS = 288  # in_stats8 blocks per sample (8 per SM of a 36-SM GPU), fixed: the sums do not depend on the GPU
+_STATS_MAX_C = 2048  # in_stats8: 8 channels per thread, 256 threads
+
+
+def _stats_kernel(x: torch.Tensor, eps: float) -> tuple[torch.Tensor, torch.Tensor] | None:
+    """`igev.in_stats8` + `in_finish` on a dense channels-last fp16 `x`: fp32 `[N, C]` pairs, else None.
+
+    eps >= 0: the instance-norm affine (rstd, -mean * rstd); eps < 0: (mean, biased variance). One read of `x`, no fp32
+    copy (the torch path below converts the map, 2 full passes + a 2x-sized temporary).
+    """
+    rows = _rows(x)
+    k = _KERNELS.get(x.device.index) if x.is_cuda else None
+    if rows is None or k is None or x.shape[1] % 8 or x.shape[1] > _STATS_MAX_C or x.data_ptr() % 16:
+        return None
+    n, c = x.shape[:2]
+    p = rows[0] // n
+    nblk = min(_STATS_BLOCKS, -(-p // (256 // (c // 8))))
+    part = torch.empty((n, nblk, 2 * c), device=x.device, dtype=torch.float64)
+    k.launch("in_stats8", (nblk, n, 1), (256, 1, 1), x, p, c, part)
+    s = torch.empty((n, c), device=x.device, dtype=torch.float32)
+    t = torch.empty_like(s)
+    k.launch("in_finish", *linear(n * c), x, part, nblk, p, c, n * c, eps, s, t)
+    return s, t
+
+
 def instance_stats(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """Per-sample, per-channel mean and (biased) variance over the spatial dims, fp32."""
+    """Per-sample, per-channel mean and (biased) variance over the spatial dims, fp32 `[N, C, 1, ...]`."""
     dims = tuple(range(2, x.dim()))
+    got = _stats_kernel(x, -1.0)
+    if got is not None:
+        view = (*x.shape[:2],) + (1,) * len(dims)
+        return got[0].view(view), got[1].view(view)
     if x.dtype == torch.float32 or x.numel() * 4 <= _STATS_CHUNK_BYTES:
         var, mean = torch.var_mean(x.float(), dim=dims, keepdim=True, unbiased=False)
         return mean, var
@@ -385,9 +414,13 @@ def instance_stats(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
 
 def instance_norm(x: torch.Tensor, eps: float, act: int = 0) -> torch.Tensor:
     """`act(InstanceNorm(x))` (no affine) in place on a channels-last `x`, one epilogue per sample."""
-    mean, var = instance_stats(x)
-    rstd = torch.rsqrt(var + eps)
-    shift = -mean * rstd
+    got = _stats_kernel(x, eps)
+    if got is not None:
+        rstd, shift = got
+    else:
+        mean, var = instance_stats(x)
+        rstd = torch.rsqrt(var + eps)
+        shift = -mean * rstd
     if x.shape[0] == 1:
         return epilogue(x, rstd.view(-1).contiguous(), shift.view(-1).contiguous(), act)
     for i in range(x.shape[0]):  # the epilogue's scale / shift are per channel

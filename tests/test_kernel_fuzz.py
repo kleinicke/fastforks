@@ -417,6 +417,59 @@ def test_cnn_epilogue_instance_norm(dev, seed, record_property):
             _cmp(record_property, "igev instance_norm", got, ref, 5e-3, mag=mag, shape=[n, c, h, w])
 
 
+def test_cnn_instance_stats_large_maps(dev):
+    """`instance_stats` / `instance_norm` on maps above one stats block per sample, with a mean far above the spread
+    (the kernel's shifted sums): mean, variance and the normalized map vs fp32 PyTorch, 4-D and 5-D, batch 1 and 2."""
+    g = _gen(0)
+    cnn_kernels.load(dev)
+    for n, c, sp in ((1, 48, (203, 301)), (2, 64, (157, 211)), (1, 8, (6, 50, 70)), (2, 2048, (9, 11))):
+        x = (
+            (_randn(g, n, c, *sp) * 0.1 + 50)
+            .to(dev)
+            .half()
+            .contiguous(memory_format=cnn_kernels.memory_format(2 + len(sp)))
+        )
+        dims = tuple(range(2, x.dim()))
+        var, mean = torch.var_mean(x.float(), dims, unbiased=False, keepdim=True)
+        m_got, v_got = cnn_kernels.instance_stats(x)
+        torch.testing.assert_close(m_got.float(), mean, rtol=0, atol=1e-5 * 50)
+        torch.testing.assert_close(v_got.float(), var, rtol=2e-3, atol=1e-6)
+        ref = (x.float() - mean) * torch.rsqrt(var + 1e-5)
+        _cmp(
+            lambda *_: None,
+            "igev instance_norm big",
+            cnn_kernels.instance_norm(x, 1e-5, cnn_kernels.ACT["none"]),
+            ref,
+            5e-3,
+        )
+
+
+def test_timm_blocks_on_dpt_fused(dev):
+    """`use_flash_attention(fused=...)`: timm ViT blocks on `dpt_fused` GEMMs (fp16) vs the fp32 blocks; the input
+    tokens stay unchanged (the iterative ViTs keep them)."""
+    from fastforks.kernels import dpt_fused  # noqa: PLC0415
+    from fastforks.shared.timm_blocks import Block, create_vit_blocks  # noqa: PLC0415
+    from fastforks.shared.timm_blocks.flash import use_flash_attention  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    vit = create_vit_blocks("vit_small_patch16_224").to(dev).eval()
+    x = torch.randn(2, 333, 384, device=dev)
+    with torch.inference_mode():
+        blocks = [b for b in vit.modules() if isinstance(b, Block)][:3]
+        ref = x
+        for b in blocks:
+            ref = b(ref)
+        for b in blocks:
+            b.half()
+        assert use_flash_attention(torch.nn.Sequential(*blocks), fused=dpt_fused.load(dev)) == 3
+        y = xh = x.half()
+        keep = xh.clone()
+        for b in blocks:
+            y = b(y)
+        assert torch.equal(xh, keep)
+    _cmp(lambda *_: None, "timm block dpt_fused", y, ref, 2e-2)
+
+
 @pytest.mark.parametrize("seed", SEEDS)
 def test_vol_norm(dev, seed, record_property):
     """`vol_norm.norm_act_` (channels-last 3D, batch 1 and 2) = `leaky_relu(instance_norm(x, w, b))` in fp32."""

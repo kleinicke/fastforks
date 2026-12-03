@@ -5,7 +5,7 @@ Port of our WAFT-Stereo fork's `cuda-kernels` branch (model/waft_fast.py @ 8dec3
 `prepare_kernels(model, device)`, then `forward_kernels(model, left, right)` (images `[B, 3, H, W]`, 0..255, any size):
   - LoRA adapters merged into the base weights (W + B A alpha / r, exact up to rounding), DINOv2 as the fastbb fp16 ViT (flash kernel, fp16-accumulate GEMMs)
   - the iterative ViT's attention through the same fastbb flash kernel (`timm_blocks.flash`; SDPA's cuDNN kernel
-    before)
+    before), its linears as `dpt_fused` GEMMs with bias / GELU / residual in the epilogues
   - pure fp16 weights and NHWC activations; every conv through `cnn_kernels.conv_ep` (fp16-accumulate cuDNN graphs, or CUTLASS
     with the epilogue fused for >= 128 output channels)
   - the pre-activation `resconv` blocks as InstanceNorm + SiLU in one epilogue each and conv + bias + residual in
@@ -144,7 +144,8 @@ def prepare_kernels(model: WAFT, device: torch.device) -> None:
     model.eval()
     stereo_warp.load(device)
     _merge_lora(model)
-    use_fast_vit(model.encoder.encoder, fused=dpt_fused.load(device))  # fp16 DINOv2 with the fastbb flash kernel
+    fused = dpt_fused.load(device)
+    use_fast_vit(model.encoder.encoder, fused=fused)  # fp16 DINOv2 with the fastbb flash kernel
     override(model.encoder, _stream_dpt)
     for m in model.modules():
         if isinstance(m, resconv):
@@ -162,7 +163,7 @@ def prepare_kernels(model: WAFT, device: torch.device) -> None:
         wide.bias.data = fc1.bias.data.clone()
         model.delta_proj.fc1 = wide
     cnn_kernels.prepare_generic(model, device)
-    use_flash_attention(model)  # the iterative ViT (DINOv2's blocks are not timm `Attention`s)
+    use_flash_attention(model, fused=fused)  # the iterative ViT (DINOv2's blocks are not timm `Attention`s)
     # `WAFT.normalize_image`'s constants, on the device once: its `new_tensor` is a host copy per call
     model._image_mean = torch.tensor([0.485, 0.456, 0.406], device=device).view(1, 3, 1, 1)
     model._image_std = torch.tensor([0.229, 0.224, 0.225], device=device).view(1, 3, 1, 1)

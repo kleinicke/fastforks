@@ -278,3 +278,80 @@ extern "C" __global__ void defom_lookup(const float* __restrict__ c0, int W0, co
         out[i] = __float2half(a * (1.f - w) + b * w);
     }
 }
+
+// ---- Instance-norm statistics of a dense channels-last fp16 tensor [N, P, C] (C % 8 == 0, C <= 2048, 16-byte
+// aligned), deterministic (no atomics). in_stats8: sample n = blockIdx.y, per-block sums of (x - x[n, 0, c])^{1, 2},
+// 8 channels per thread (16-byte loads), fp32 per thread, fp64 across threads:
+// part[(n * gridDim.x + blockIdx.x) * 2C + 2c + {0, 1}]. Same scheme as fs.chan_stats8 (shift = the first row).
+extern "C" __global__ void __launch_bounds__(256) in_stats8(const __half* __restrict__ x, long long P, int C,
+                                                            double* __restrict__ part) {
+    __shared__ float sm[256][17];  // per thread: 8 sums + 8 square sums (+1: no bank conflicts)
+    const int CV = C / 8, rpb = blockDim.x / CV;  // rows per block step
+    const int v = threadIdx.x % CV, r0 = threadIdx.x / CV, n = blockIdx.y;
+    const __half* xs = x + (long long)n * P * C + v * 8;
+    float sh[8], s1[8], s2[8];
+    {
+        uint4 u = *reinterpret_cast<const uint4*>(xs);
+        const __half* h = reinterpret_cast<const __half*>(&u);
+#pragma unroll
+        for (int j = 0; j < 8; ++j) {
+            sh[j] = __half2float(h[j]);
+            s1[j] = s2[j] = 0.f;
+        }
+    }
+    if (r0 < rpb) {
+        for (long long p = (long long)blockIdx.x * rpb + r0; p < P; p += (long long)gridDim.x * rpb) {
+            uint4 u = *reinterpret_cast<const uint4*>(xs + p * C);
+            const __half2* h = reinterpret_cast<const __half2*>(&u);
+#pragma unroll
+            for (int j = 0; j < 4; ++j) {
+                float2 f = __half22float2(h[j]);
+                float a = f.x - sh[2 * j], b = f.y - sh[2 * j + 1];
+                s1[2 * j] += a;
+                s2[2 * j] += a * a;
+                s1[2 * j + 1] += b;
+                s2[2 * j + 1] += b * b;
+            }
+        }
+    }
+#pragma unroll
+    for (int j = 0; j < 8; ++j) {
+        sm[threadIdx.x][j] = s1[j];
+        sm[threadIdx.x][8 + j] = s2[j];
+    }
+    __syncthreads();
+    double* o = part + ((long long)n * gridDim.x + blockIdx.x) * 2 * C;
+    for (int i = threadIdx.x; i < 2 * C; i += blockDim.x) {  // i = 2 c + {0: sum, 1: square sum}
+        int c = i >> 1, q = i & 1, cv = c / 8, j = c % 8;
+        double s = 0.0;
+        for (int r = 0; r < rpb; ++r) s += sm[r * CV + cv][q * 8 + j];
+        o[i] = s;
+    }
+}
+
+// Sums the nblk block partials of in_stats8 in order, one thread per (n, c), NC = N * C:
+// eps >= 0: s = rstd = 1 / sqrt(var + eps), t = -mean * rstd (the instance-norm affine); eps < 0: s = mean, t = var.
+extern "C" __global__ void in_finish(const __half* __restrict__ x, const double* __restrict__ part, int nblk,
+                                     long long P, int C, int NC, float eps, float* __restrict__ s,
+                                     float* __restrict__ t) {
+    GRID_STRIDE(i, NC) {
+        int n = (int)(i / C), c = (int)(i - (long long)n * C);
+        const double* q = part + (long long)n * nblk * 2 * C + 2 * c;
+        double s1 = 0.0, s2 = 0.0;
+        for (int b = 0; b < nblk; ++b) {
+            s1 += q[(long long)b * 2 * C];
+            s2 += q[(long long)b * 2 * C + 1];
+        }
+        double m = s1 / (double)P;
+        float var = (float)fmax(s2 / (double)P - m * m, 0.0);
+        float mean = (float)(m + (double)__half2float(x[(long long)n * P * C + c]));
+        if (eps >= 0.f) {
+            float r = rsqrtf(var + eps);
+            s[i] = r;
+            t[i] = -mean * r;
+        } else {
+            s[i] = mean;
+            t[i] = var;
+        }
+    }
+}

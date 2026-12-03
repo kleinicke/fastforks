@@ -52,7 +52,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`sea-raft-s`](#sea_raft) | yes | 1.054 † | 50.6, 5.9x | 452, 0.053x |
 | [`sea-raft-s-kitti`](#sea_raft) | yes | 0.935 † | 50.7, 5.9x | 432, 0.051x |
 | [`sea-raft-s-spring`](#sea_raft) | yes | 7.757 † | 16.2, 2.6x | 172, 0.23x |
-| [`waft-a1`](#waft) | yes | 2.621 | 519, 3.0x | 2264, 0.38x |
+| [`waft-a1`](#waft) | yes | 2.621 | 390, 3.9x | 1664, 0.28x |
 | [`waft-a1-kitti`](#waft) | yes | 0.696 † | 519, 3.0x | 2264, 0.38x |
 | [`waft-a1-sintel`](#waft) | yes | 0.993 † | 519, 3.0x | 2264, 0.38x |
 
@@ -949,7 +949,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `waft-a1` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1533<br>741<br>519<br>610<br>343 | 5537 / 5916<br>1832 / 2196<br>1851 / 2264<br>3479 / 3638<br>1625 / 1672 |
+| `waft-a1` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1533<br>741<br>390<br>610<br>343 | 5537 / 5916<br>1832 / 2196<br>1410 / 1664<br>3479 / 3638<br>1625 / 1672 |
 | `waft-a1-kitti` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1533<br>741<br>519<br>610<br>343 | 5537 / 5936<br>1832 / 2196<br>1851 / 2264<br>3479 / 3758<br>1625 / 1672 |
 | `waft-a1-sintel` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1533<br>741<br>519<br>610<br>343 | 5537 / 5916<br>1832 / 2196<br>1851 / 2264<br>3479 / 3578<br>1625 / 1672 |
 

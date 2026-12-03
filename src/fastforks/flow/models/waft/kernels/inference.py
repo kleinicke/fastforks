@@ -4,7 +4,8 @@ Same recipe as WAFT-Stereo's: `prepare_kernels(net, device)`, then `forward_kern
 (images `[B, 3, H, W]`, 0..255):
   - Depth Anything's DINOv2 as the fp16 `fastbb` ViT (flash kernel, fp16-accumulate GEMMs, `use_fast_vit`)
   - the refinement ViT's attention through the same `fastbb` flash kernel (q, k, v read as views of the packed
-    qkv; SDPA's cuDNN kernel took 2.7 ms per block at 1080p)
+    qkv; SDPA's cuDNN kernel took 2.7 ms per block at 1080p); its linears as `dpt_fused` GEMMs with bias / GELU /
+    residual in the epilogues
   - pure fp16 weights and NHWC activations; every conv through `cnn_kernels.conv_ep` (fp16-accumulate cuDNN graphs, or
     CUTLASS with the epilogue fused for >= 128 output channels)
   - the two DPT heads' bilinear resizes through `dpt_fused`'s NHWC kernel (bit-identical, 4x PyTorch's NHWC one)
@@ -73,7 +74,7 @@ def prepare_kernels(net: ViTWarpV8, device: torch.device) -> None:
     for m in net.modules():
         if isinstance(m, resconv):
             override(m, _stem_resconv_forward if m is net.fnet.ds1 else _resconv_forward)
-    use_flash_attention(net.refine_net)
+    use_flash_attention(net.refine_net, fused=fused)  # its blocks' GEMMs on dpt_fused, epilogues fused
     # The 3 C + 2 channel input of the warp's 1 x 1 conv gets zero channels up to a multiple of 8: 16-byte pixels, so
     # each iteration's writes into it are vectorized copies (1080p: 194 channels, 3.6 ms of copies per iteration).
     lin = net.warp_linear
