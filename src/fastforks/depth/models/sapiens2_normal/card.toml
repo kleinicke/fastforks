@@ -42,6 +42,7 @@ upsample = [768, 512, 256, 128]  # NormalHead upsample_channels
 convs = [64, 32, 16]  # NormalHead conv_out_channels (3 x 3)
 
 [modes.portable]
+mps_dtypes = ["float32", "float16"]
 cuda_dtype = "float16"
 mlx_dtypes = ["float32", "float16"]
 

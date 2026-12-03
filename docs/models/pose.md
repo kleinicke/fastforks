@@ -56,8 +56,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`rtmw-x`](#rtmpose) | yes | 14.4, 14.3x | 392, 0.62x |
 | [`rtmw-x-384`](#rtmpose) | yes | 49.1, 5.9x | 612, 0.34x |
 | [`sam-3d-body-dinov3-h`](#sam3dbody) | yes | 223, 2.6x (512x512) | 2890, 0.78x |
-| [`sapiens2-pose-0.4b`](#sapiens2_pose) | unclear | 68.7, 4.3x (335x500) | 1080, 0.44x |
-| [`sapiens2-pose-1b`](#sapiens2_pose) | unclear | 186, 3.0x (335x500) | 3206, 0.46x |
+| [`sapiens2-pose-0.4b`](#sapiens2_pose) | unclear | 64.8, 4.5x (335x500) | 1100, 0.45x |
+| [`sapiens2-pose-1b`](#sapiens2_pose) | unclear | 178, 3.1x (335x500) | 3206, 0.46x |
 | [`vitpose-base`](#vitpose) | yes | 12.0, 8.8x | 364, 0.6x |
 | [`vitpose-base-simple`](#vitpose) | yes | 12.1, 9.0x | 344, 0.49x |
 | [`vitpose-plus-base`](#vitpose) | yes | 11.9, 9.5x | 344, 0.46x |
@@ -896,8 +896,8 @@ Commercial use: unclear (treat as no) (weights: other).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sapiens2-pose-0.4b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 690<br>294<br>127<br>68.7<br>103<br>61.5 (network on person crops only) | 2014 / 2436<br>2754 / 2930<br>1093 / 1324<br>999 / 1080<br>1034 / 1082<br>2005 / 2052 |
-| `sapiens2-pose-1b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1749<br>556<br>350<br>186<br>300<br>184 (network on person crops only) | 6337 / 6898<br>9093 / 9696<br>3228 / 3508<br>3090 / 3206<br>3168 / 3246<br>6246 / 6272 |
+| `sapiens2-pose-0.4b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 690<br>294<br>127<br>64.8<br>103<br>61.5 (network on person crops only) | 2014 / 2436<br>2754 / 2930<br>1093 / 1324<br>999 / 1100<br>1034 / 1082<br>2005 / 2052 |
+| `sapiens2-pose-1b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1749<br>556<br>350<br>178<br>300<br>184 (network on person crops only) | 6337 / 6898<br>9093 / 9696<br>3228 / 3508<br>3090 / 3206<br>3168 / 3246<br>6246 / 6272 |
 
 <details><summary>Details</summary>
 
@@ -908,7 +908,7 @@ Commercial use: unclear (treat as no) (weights: other).
 - Training data: Pretraining on Humans-1B (Meta-internal, not released); pose fine-tuning on Shutterstock, Goliath and 3PO keypoint annotations (Meta, not released).
 - Licence note: Sapiens2 License (custom, Meta): commercial use allowed, but with use restrictions (no surveillance, biometric identification, deepfakes, inferring sensitive attributes, military use); redistribution must include the licence. https://github.com/facebookresearch/sapiens2/blob/main/LICENSE.md
 - Options: `flip_test` = False
-- Kernel libraries: `sapiens2_ops`, `vit_gemm`, `fastbb`
+- Kernel libraries: `sapiens2_ops`, `vit_gemm`, `fastbb`, `cudnn_hacc`
 - Variants: `sapiens2-pose-0.4b`, `sapiens2-pose-1b`
 - Outputs: keypoints, keypoint_scores, boxes, scores; label_set: `goliath-308`
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -919,8 +919,8 @@ Commercial use: unclear (treat as no) (weights: other).
 - `sapiens2-pose-0.4b` original 335x500: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build) under torch.autocast bfloat16 (no authors' flag)
 - `sapiens2-pose-1b` original (fp32) 335x500: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build), fp32, TF32 off
 - `sapiens2-pose-1b` original 335x500: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build) under torch.autocast bfloat16 (no authors' flag)
-- `sapiens2-pose-0.4b` load / first call: portable 0.36 s / 0.474 s (335x500), kernels 1.92 s / 0.375 s (335x500)
-- `sapiens2-pose-1b` load / first call: portable 1.31 s / 0.557 s (335x500), kernels 15.37 s / 0.482 s (335x500)
+- `sapiens2-pose-0.4b` load / first call: portable 0.36 s / 0.474 s (335x500), kernels 1.34 s / 0.438 s (335x500)
+- `sapiens2-pose-1b` load / first call: portable 1.31 s / 0.557 s (335x500), kernels 14.87 s / 0.489 s (335x500)
 - Protocol, median of 20 after 3 warm-ups, one person box (COCO GT), 1024x768 crop; upstream: vis_pose.py process_one_image (config test_pipeline crop + data_preprocessor on the host, network on the GPU, UDPHeatmap decode on the host), all in the timed call; fastforks: float CUDA image in, crop + network + decode on the GPU; peak = one call after the warm-ups (weights included); load / first call: per process
 
 ### Measured

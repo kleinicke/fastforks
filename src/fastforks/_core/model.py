@@ -1003,6 +1003,11 @@ def model_card(task: str, model: str) -> ModelCard:
     return registry.variant_card(*registry.resolve(task, model))
 
 
+# Families validated on Apple MPS against torch CPU float32 only (no golden on the survey Mac, so apple_mlx.json has
+# no run to route by): until it has one, their Mac default stays the torch-free MLX float32 port.
+_MLX_UNTIL_ROUTED = frozenset(
+    {"mediapipe_face", "mediapipe_hand", "sapiens2", "sapiens2_normal", "sapiens2_pose", "vjepa2", "zipdepth"}
+)
 _AMPERE = 8  # first GPU generation (compute capability major) with bfloat16 hardware
 
 
@@ -1025,6 +1030,11 @@ def _apple_mlx() -> Mapping[str, Mapping[str, Any]]:
 def apple_mlx_passed(ref: str, mode: Mode) -> tuple[Dtype, ...]:
     """The dtypes in which `mode` of the MLX port of `ref` passed its golden check on the reference Mac."""
     return tuple(_apple_mlx().get(ref, {}).get("passed", {}).get(mode, ()))
+
+
+def _mlx_until_routed(card: ModelCard, variant: Variant) -> bool:
+    """Whether the Mac default of `variant` is still MLX float32 although MPS is validated (`_MLX_UNTIL_ROUTED`)."""
+    return card.family in _MLX_UNTIL_ROUTED and variant.ref not in _apple_mlx()
 
 
 def _mlx_float16_default(entry: Mapping[str, Any]) -> tuple[Mode, Dtype] | None:
@@ -1052,7 +1062,7 @@ def _mlx_for_mps(
     if dtype is None:
         best = entry.get("auto") or _mlx_float16_default(entry)
         if best is None and cpu_default and "float32" in card.portable_mlx_dtypes:
-            return "portable", "float32"  # no MPS validation: the CPU is the alternative, MLX float32 is far faster
+            return "portable", "float32"  # the default of a family without a measured route (see `cpu_default`)
         return (best[0], best[1]) if best else None
     mlx_mode = entry.get("dtypes", {}).get(dtype)
     if mlx_mode is None and dtype == "float16":
@@ -1177,11 +1187,17 @@ def load_variant(  # noqa: C901, PLR0912, PLR0913, PLR0915 - the arguments of `l
     asked = "float32" if fp32 else want
     if on_mlx:
         return _load_mlx(cls, card, variant, mode=mode, dtype=asked, options=opts, weights=files, state=state, log=log)
-    # A family without a validated MPS dtype defaults to the CPU on a Mac; its MLX port is still the Apple default.
+    # A family without a validated MPS dtype defaults to the CPU on a Mac; its MLX port is still the Apple default, as
+    # for a family of `_MLX_UNTIL_ROUTED` that no survey run routes yet. Results then stay on the CPU.
     cpu_default = (
-        device is None and dev.type == "cpu" and mode == "auto" and _apple_silicon() and bool(card.portable_mlx_dtypes)
+        device is None
+        and mode == "auto"
+        and _apple_silicon()
+        and bool(card.portable_mlx_dtypes)
+        and (dev.type == "cpu" or (dev.type == "mps" and _mlx_until_routed(card, variant)))
     )
     mlx_dev = arrays.device("mps") if cpu_default else dev
+    result_dev = resolve_device("cpu") if cpu_default and dev.type == "mps" else dev
     if (
         mlx_dev.type == "mps"
         and via_mlx
@@ -1192,7 +1208,7 @@ def load_variant(  # noqa: C901, PLR0912, PLR0913, PLR0915 - the arguments of `l
                 variant,
                 mode=mode,
                 dtype=asked,
-                dev=dev,
+                dev=result_dev,
                 opts=opts,
                 files=files,
                 state=state,

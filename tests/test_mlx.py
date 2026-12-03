@@ -271,12 +271,17 @@ class TestMpsRouting:
     def test_portable_stays_on_pytorch(self):
         assert self.route("crestereo-eth3d", mode="portable") is None
 
-    def test_a_family_without_mps_takes_mlx_float32_instead_of_the_cpu(self):
-        """No measured route (sapiens2-normal has none) and the CPU default: MLX float32 beats the CPU 3.6x."""
+    def test_a_family_without_a_measured_route_takes_mlx_float32_by_default(self, monkeypatch):
+        """sapiens2-normal's MPS is validated against the CPU only: without a golden run to route by, the Mac default
+        stays MLX float32 (also what a family without MPS gets instead of the CPU)."""
+        monkeypatch.setattr(core_model, "_apple_mlx", dict)
         card, variant = registry.resolve("depth", "sapiens2-normal-0.4b")
         assert core_model._mlx_for_mps(card, variant, "auto", None) is None
         assert core_model._mlx_for_mps(card, variant, "auto", None, cpu_default=True) == ("portable", "float32")
         assert core_model._mlx_for_mps(card, variant, "portable", None, cpu_default=True) is None
+        assert core_model._mlx_until_routed(card, variant)
+        monkeypatch.setattr(core_model, "_apple_mlx", lambda: {variant.ref: {}})
+        assert not core_model._mlx_until_routed(card, variant)  # a measured route decides from then on
 
     def test_explicit_kernels_never_crosses_to_mlx(self, monkeypatch):
         """Metal or an error: with or without a Metal runner, an MLX port, MLX kernels or a dtype Metal lacks."""

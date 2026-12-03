@@ -39,6 +39,7 @@ cuda_graphs = { default = true, effect = "speed" }  # kernels: replay the call f
 unfold = true  # convex x2 upsampling by unfolding; the NPU variant blends nearest and bilinear instead
 
 [modes.portable]
+mps_dtypes = ["float32", "float16"]
 cuda_dtype = "float16"
 mlx_dtypes = ["float32", "float16"]
 

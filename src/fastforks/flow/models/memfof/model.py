@@ -108,6 +108,9 @@ class Portable(_Scaled):
         super().__init__(ctx)
         self.net = _net(ctx)
         self.fp16 = ctx.dtype == "float16"
+        if ctx.device.type == "mps":  # large GMA matrices are recomputed, not retained (small ones: upstream)
+            override(self.net.att, _attention_qk)
+            override(self.net.update_block.aggregator, _aggregate_sdpa)
         if ctx.device.type == "cuda" and self.fp16:
             for block in self.net.update_block.refine:
                 override(block, _refine_in_rows)
@@ -116,6 +119,11 @@ class Portable(_Scaled):
             self.net.to(memory_format=torch.channels_last)
 
     def _flow(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
+        pixels = image1.shape[-2] * image1.shape[-1] // 256  # of the 1/16 features
+        if image1.device.type == "mps" and pixels**2 * 4 > _GMA_MATRIX_BYTES:
+            # a float32 volume per direction would not fit unified memory (2160 x 3840: 4.2 GB each)
+            corr_fn = functools.partial(_windows_in_chunks, self.net)
+            return self.net.forward_pair(image1, image2, self.ctx.params.iters, corr_fn=corr_fn, fp16=self.fp16)
         return self.net.forward_pair(image1, image2, self.ctx.params.iters, fp16=self.fp16)
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
@@ -214,7 +222,9 @@ class Kernels(Portable):
         return Runner.module(self)
 
 
-_GMA_MATRIX_BYTES = 1 << 30  # fixed: float32 attention matrix from which the MLX pass recomputes it (memory bound)
+_GMA_MATRIX_BYTES = 1 << 30  # fixed: float32 attention matrix from which MLX and MPS recompute it (memory bound)
+_QUERY_ROWS = 4096  # fixed: queries per attention call on Apple MPS (memory bound, not numerics)
+_WINDOW_PIXELS = 2048  # fixed: pixels per correlation lookup chunk on Apple MPS (memory bound, not numerics)
 
 
 def _windows(net: MEMFOF, f1: torch.Tensor, f2: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
@@ -228,6 +238,26 @@ def _windows(net: MEMFOF, f1: torch.Tensor, f2: torch.Tensor) -> Callable[[torch
         levels.append(F.avg_pool2d(levels[-1], 2))
     radius, scale = net.corr_radius, f1.shape[1] ** -0.5
     return lambda coords: corr_windows(f1, levels, coords, radius, scale)
+
+
+def _windows_in_chunks(net: MEMFOF, f1: torch.Tensor, f2: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
+    """`_windows` `_WINDOW_PIXELS` pixels at a time: the eager gather holds (2r + 2)^2 features per pixel."""
+    levels = [f2]
+    for _ in range(net.corr_levels - 1):
+        levels.append(F.avg_pool2d(levels[-1], 2))
+    radius, scale = net.corr_radius, f1.shape[1] ** -0.5
+    h, w = f1.shape[-2:]
+    rows = f1.flatten(2).unsqueeze(2)
+
+    def lookup(coords: torch.Tensor) -> torch.Tensor:
+        xy = coords.flatten(2).unsqueeze(2)
+        parts = [
+            corr_windows(a, levels, c, radius, scale)
+            for a, c in zip(rows.split(_WINDOW_PIXELS, -1), xy.split(_WINDOW_PIXELS, -1), strict=True)
+        ]
+        return torch.cat(parts, -1).view(f1.shape[0], -1, h, w)
+
+    return lookup
 
 
 def _attention_qk(att: Attention, fmap: torch.Tensor) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
@@ -249,7 +279,11 @@ def _aggregate_sdpa(
     _, _, h, w = fmap.shape
     v = rearrange(agg.to_v(fmap), "b (h d) x y -> b h (x y) d", h=agg.heads)
     q, k = attn
-    out = F.scaled_dot_product_attention(q, k, v.to(q.dtype), scale=1.0)
+    v = v.to(q.dtype)
+    if q.device.type == "mps":  # one call materialises the whole N x N matrix there: query rows in chunks
+        out = torch.cat([F.scaled_dot_product_attention(part, k, v, scale=1.0) for part in q.split(_QUERY_ROWS, 2)], 2)
+    else:
+        out = F.scaled_dot_product_attention(q, k, v, scale=1.0)
     out = rearrange(out, "b h (x y) d -> b (h d) x y", x=h, y=w)
     if agg.project is not None:
         out = agg.project(out)

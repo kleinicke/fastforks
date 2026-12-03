@@ -52,8 +52,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`pointdit-l-512`](#pointdit) | yes | 0.0410 | 61.3 | 1676 |
 | [`prompt-depth-anything-l`](#prompt_depth_anything) | no | – | 63.4, 6.0x | 1298, 0.4x |
 | [`prompt-depth-anything-s`](#prompt_depth_anything) | yes | – | 12.0, 6.2x | 368, 0.42x |
-| [`sapiens2-normal-0.4b`](#sapiens2_normal) | unclear | – | 92.7 (2048x1536) | 1518 |
-| [`sapiens2-normal-1b`](#sapiens2_normal) | unclear | – | 204 (2048x1536) | 3546 |
+| [`sapiens2-normal-0.4b`](#sapiens2_normal) | unclear | – | 81.3 (2048x1536) | 1518 |
+| [`sapiens2-normal-1b`](#sapiens2_normal) | unclear | – | 192 (2048x1536) | 3546 |
 | [`stablenormal-turbo`](#stablenormal) | yes | – | 180, 1.7x | 3172, 0.73x |
 | [`unidepth-v2-vitl14`](#unidepth_v2) | no | 0.0355 | 63.0 | 1252 |
 | [`unik3d-vitl`](#unik3d) | no | 0.0346 | 62.8, 2.1x | 1066, 0.3x |
@@ -1278,10 +1278,10 @@ Commercial use: unclear (treat as no) (weights: other).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sapiens2-normal-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 659<br>178<br>152<br>92.7<br>127<br>fails: ONNX export: conversion failed | 3991 / 4306<br>3234 / 4306<br>1423 / 1500<br>1391 / 1518<br>1349 / 1500<br>– |
-| `sapiens2-normal-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 658<br>177<br>151<br>91.8<br>127<br>280 | 3991 / 4290<br>3235 / 4306<br>1396 / 1460<br>1364 / 1478<br>1322 / 1360<br>2324 / 2360 |
-| `sapiens2-normal-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1753<br>440<br>370<br>204<br>318<br>fails: ONNX export: conversion failed | 8578 / 9914<br>9461 / 9914<br>3494 / 3564<br>3462 / 3546<br>3421 / 3544<br>– |
-| `sapiens2-normal-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1752<br>439<br>368<br>203<br>318<br>394 | 8578 / 9276<br>9461 / 9914<br>3467 / 3524<br>3435 / 3506<br>3394 / 3524<br>6444 / 6492 |
+| `sapiens2-normal-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 659<br>178<br>152<br>81.3<br>127<br>fails: ONNX export: conversion failed | 3991 / 4306<br>3234 / 4306<br>1423 / 1500<br>1391 / 1518<br>1349 / 1500<br>– |
+| `sapiens2-normal-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 658<br>177<br>151<br>80.4<br>127<br>280 | 3991 / 4290<br>3235 / 4306<br>1396 / 1460<br>1364 / 1478<br>1322 / 1360<br>2324 / 2360 |
+| `sapiens2-normal-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1753<br>440<br>370<br>192<br>318<br>fails: ONNX export: conversion failed | 8578 / 9914<br>9461 / 9914<br>3494 / 3564<br>3462 / 3546<br>3421 / 3544<br>– |
+| `sapiens2-normal-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1752<br>439<br>368<br>190<br>318<br>394 | 8578 / 9276<br>9461 / 9914<br>3467 / 3524<br>3435 / 3506<br>3394 / 3524<br>6444 / 6492 |
 
 <details><summary>Details</summary>
 
@@ -1291,7 +1291,7 @@ Commercial use: unclear (treat as no) (weights: other).
 - Licence evidence: https://huggingface.co/facebook/sapiens2-normal-0.4b/blob/52886591372f049acd4d59ae6d0a792ae1a61ac5/README.md (license: other, license_name: sapiens2-license) ; https://github.com/facebookresearch/sapiens2/blob/7e5bae88456ac418ff0e58e74106c9fe192055d4/LICENSE.md
 - Training data: Pretraining on Humans-1B (Meta-internal, not released); normal fine-tuning on rendered people (Meta's MetaSim and RenderPeople scans; not released).
 - Licence note: Sapiens2 License (custom, Meta): commercial use allowed, but with use restrictions (no surveillance, biometric identification, deepfakes, inferring sensitive attributes, military use); redistribution must include the licence. https://github.com/facebookresearch/sapiens2/blob/main/LICENSE.md
-- Kernel libraries: `sapiens2_ops`, `vit_gemm`, `fastbb`
+- Kernel libraries: `sapiens2_ops`, `vit_gemm`, `fastbb`, `cudnn_hacc`
 - Variants: `sapiens2-normal-0.4b`, `sapiens2-normal-1b`
 - Outputs: normals; kind: `none`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -1304,8 +1304,8 @@ Commercial use: unclear (treat as no) (weights: other).
 - `sapiens2-normal-0.4b` original 2048x1536, original 1024x768: facebookresearch/sapiens2@7e5bae88456a config model under torch.autocast bfloat16 (no authors' flag)
 - `sapiens2-normal-1b` original (fp32) 2048x1536, original (fp32) 1024x768: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build), fp32, TF32 off
 - `sapiens2-normal-1b` original 2048x1536, original 1024x768: facebookresearch/sapiens2@7e5bae88456a config model under torch.autocast bfloat16 (no authors' flag)
-- `sapiens2-normal-0.4b` load / first call: original 2.97 s / 0.345 s (2048x1536), portable 1.37 s / 0.273 s (1024x768), kernels 1.17 s / 0.168 s (1024x768)
-- `sapiens2-normal-1b` load / first call: original 3.88 s / 0.591 s (2048x1536), portable 40.42 s / 0.493 s (1024x768), kernels 40.4 s / 0.28 s (1024x768)
+- `sapiens2-normal-0.4b` load / first call: original 2.97 s / 0.345 s (2048x1536), portable 1.37 s / 0.273 s (1024x768), kernels 1.39 s / 0.15 s (1024x768)
+- `sapiens2-normal-1b` load / first call: original 3.88 s / 0.591 s (2048x1536), portable 40.42 s / 0.493 s (1024x768), kernels 26.97 s / 0.605 s (1024x768)
 - Protocol, median of 20 after 3 warm-ups, batch 1, unit normals at the image size; upstream: config test_pipeline + data_preprocessor on the host (not timed), then the network + resize on the GPU; fastforks: float CUDA image in, its own resize on the GPU; peak = one call after the warm-ups (weights included); load / first call: per process (first call at 1024x768)
 
 ### Measured

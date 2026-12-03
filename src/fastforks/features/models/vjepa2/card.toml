@@ -30,6 +30,7 @@ interpolation = "bicubic"  # the core resizes (never pads / crops) to multiples 
 pad = { multiple = 16, mode = "none" }
 
 [modes.portable]
+mps_dtypes = ["float32", "float16"]
 cuda_dtype = "float16"
 mlx_dtypes = ["float32", "float16"]
 

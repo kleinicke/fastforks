@@ -87,15 +87,18 @@ def _weights(x: torch.Tensor, n: int) -> tuple[torch.Tensor, torch.Tensor]:
 def udp_crop(image: torch.Tensor, centre: torch.Tensor, size: torch.Tensor, height: int, width: int) -> torch.Tensor:
     """Crops `[P, 3, height, width]` in 0..255 (integers, float32) of `image` `[1, 3, H, W]` in [0, 1] (docstring)."""
     ih, iw = image.shape[-2:]
-    xs, ys, cubic = _source(centre, size, height, width)
+    # coordinates and tap weights need float64, which MPS does not have: they are computed on the CPU there
+    calc = torch.device("cpu") if image.device.type == "mps" else image.device
+    xs, ys, cubic = _source(centre.to(calc), size.to(calc), height, width)
     pixels = (image[0] * 255).round_().flatten(1)  # [3, H * W]
     out = torch.empty(centre.shape[0], 3, height, width, device=image.device)
     for n in (2, 4):
         sel = (cubic if n == 4 else ~cubic).nonzero()[:, 0]  # noqa: PLR2004 - bicubic
         if not len(sel):
             continue
-        x0, wx = _weights(xs[sel], n)
-        y0, wy = _weights(ys[sel], n)
+        x0, wx = (t.to(image.device) for t in _weights(xs[sel], n))
+        y0, wy = (t.to(image.device) for t in _weights(ys[sel], n))
+        sel = sel.to(image.device)
         acc = torch.zeros(3, len(sel), height, width, device=image.device)
         for ky in range(n):
             yy = y0 + ky

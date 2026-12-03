@@ -44,7 +44,7 @@ These terms apply to every device:
 
 ## Other devices
 
-- [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 592 models, 2322 rows, measured 2026-11-06 to 2026-12-03.
+- [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 599 models, 2335 rows, measured 2026-11-06 to 2026-12-03.
 - [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 599 models, 1799 rows, measured 2026-11-19 to 2026-12-03.
 - [NVIDIA L4](devices/l4-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-29.
 - [NVIDIA L40S](devices/l40s-44gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
@@ -180,7 +180,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`unik3d-vitl`](models/depth.md#unik3d) | 62.9 ms · kernels fp16 | 1129 ms · portable fp16 | 935 ms · portable fp16 | 88.9 ms · kernels fp16 | 27.7 ms · kernels fp16 | 78.4 ms · kernels fp16 | 29.8 ms · kernels fp16 | 19.1 ms · kernels fp16 |
 | [`video-depth-anything-metric-s`](models/depth.md#video_depth_anything) | – | 780 ms · portable fp16 | 478 ms · portable fp16 | 76.2 ms · kernels fp16 | 22.1 ms · kernels fp16 | 54.0 ms · kernels fp16 | – | – |
 | [`video-depth-anything-s`](models/depth.md#video_depth_anything) | – | 779 ms · portable fp16 | 478 ms · portable fp16 | 75.5 ms · kernels fp16 | 21.9 ms · kernels fp16 | 54.4 ms · kernels fp16 | – | – |
-| [`zipdepth-base`](models/depth.md#zipdepth) | 2.99 ms · portable fp16 | – | 10.4 ms · portable fp16 | – | – | – | – | – |
+| [`zipdepth-base`](models/depth.md#zipdepth) | 2.99 ms · portable fp16 | 15.2 ms · portable fp32 | 10.4 ms · portable fp16 | – | – | – | – | – |
 | [`zoedepth-nk`](models/depth.md#zoedepth) | 88.9 ms · kernels fp16 | 778 ms · portable fp32 | 526 ms · portable fp16 | 116 ms · kernels fp16 | 32.1 ms · kernels fp16 | 92.9 ms · kernels fp16 | 41.2 ms · kernels fp16 | 19.2 ms · kernels fp16 |
 
 #### Classification, 224x224
@@ -543,7 +543,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`siglip2-so400m16-512`](models/features.md#siglip2) | – | 57.2 ms · portable fp16 | 64.5 ms · portable fp16 | 10.2 ms · portable fp16 | 8.11 ms · portable fp16 | 5.65 ms · kernels fp16 | – | – |
 | [`tipsv2-b14`](models/features.md#tipsv2) | – | 24.0 ms · portable fp16 | 18.0 ms · portable fp16 | 1.99 ms · kernels fp16 | 1.14 ms · kernels fp16 | 1.67 ms · kernels fp16 | – | – |
 | [`tipsv2-l14`](models/features.md#tipsv2) | – | 61.7 ms · portable fp16 | 55.4 ms · portable fp16 | 6.24 ms · kernels fp16 | 2.42 ms · kernels fp16 | 5.31 ms · portable fp16 | – | – |
-| [`vjepa2-vitl-fpc64-256`](models/features.md#vjepa2) | 9.63 ms · portable | – | 53.6 ms · portable fp32 | – | – | – | – | – |
+| [`vjepa2-vitl-fpc64-256`](models/features.md#vjepa2) | 9.63 ms · portable | 48.8 ms · portable fp16 | 53.6 ms · portable fp32 | – | – | – | – | – |
 
 #### Retrieval, 480x640
 
@@ -587,7 +587,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`memflow-kitti`](models/flow.md#memflow) | 9826 ms · portable fp32 | 5576 ms · portable fp16 | 710 ms · kernels fp16 | 193 ms · kernels fp16 | 691 ms · kernels fp16 |
 | [`memflow-sintel`](models/flow.md#memflow) | 10075 ms · portable fp32 | 5606 ms · portable fp16 | 720 ms · kernels fp16 | 194 ms · kernels fp16 | 695 ms · kernels fp16 |
 | [`memfof`](models/flow.md#memfof) | 3054 ms · portable fp32 | 2983 ms · portable fp16 | 384 ms · kernels fp16 | 102 ms · kernels fp16 | 294 ms · kernels fp16 |
-| [`memfof-kitti`](models/flow.md#memfof) | OOM | 14923 ms · portable fp16 | 1737 ms · kernels fp16 | 468 ms · kernels fp16 | 1279 ms · kernels fp16 |
+| [`memfof-kitti`](models/flow.md#memfof) | 99026 ms · portable fp32 | 14923 ms · portable fp16 | 1737 ms · kernels fp16 | 468 ms · kernels fp16 | 1279 ms · kernels fp16 |
 | [`memfof-sintel`](models/flow.md#memfof) | OOM | 14816 ms · portable fp16 | 1736 ms · kernels fp16 | 475 ms · kernels fp16 | 1285 ms · kernels fp16 |
 | [`memfof-spring`](models/flow.md#memfof) | 3060 ms · portable fp32 | 2975 ms · portable fp16 | 384 ms · kernels fp16 | 102 ms · kernels fp16 | 295 ms · kernels fp16 |
 | [`neuflow-v2`](models/flow.md#neuflow_v2) | 702 ms · portable fp16 | 413 ms · portable fp16 | 61.1 ms · kernels fp16 | 17.7 ms · kernels fp16 | 57.1 ms · kernels fp16 |
@@ -965,8 +965,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | pointdit-l-512 | 994x1482 | – | – | 94.6 | 61.3 | – | 1.5x | – | 1297 / 1430 | 1310 / 1676 |
 | prompt-depth-anything-l | 994x1482 | 572 | 381 | 112 | 63.4 | 6.0x | 1.8x | 2544 / 3268 | 1091 / 1390 | 1075 / 1298 |
 | prompt-depth-anything-s | 994x1482 | 81.4 | 74.2 | 17.5 | 12.0 | 6.2x | 1.5x | 592 / 878 | 306 / 408 | 247 / 368 |
-| sapiens2-normal-0.4b | 2048x1536 | – | – | 152 | 92.7 | – | 1.6x | – | 1423 / 1500 | 1391 / 1518 |
-| sapiens2-normal-1b | 2048x1536 | – | – | 370 | 204 | – | 1.8x | – | 3494 / 3564 | 3462 / 3546 |
+| sapiens2-normal-0.4b | 2048x1536 | – | – | 152 | 81.3 | – | 1.9x | – | 1423 / 1500 | 1391 / 1518 |
+| sapiens2-normal-1b | 2048x1536 | – | – | 370 | 192 | – | 1.9x | – | 3494 / 3564 | 3462 / 3546 |
 | stablenormal-turbo | 994x1482 | – | 299 | 291 | 180 | 1.7x | 1.6x | 4156 / 4374 | 3316 / 3626 | 3037 / 3172 |
 | unidepth-v2-vitl14 | 994x1482 | – | – | – | 63.0 | – | – | – | – | 1153 / 1252 |
 | unik3d-vitl | 518x770 | 123 | 123 | 99.2 | 58.5 | 2.1x | 1.7x | 3220 / 3530 | 1172 / 1492 | 1070 / 1106 |
@@ -1173,8 +1173,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | pspnet-r101-d8-ade20k | 1024x2048 | 92.5 | 47.2 | 48.7 | 24.9 | 1.9x | 2.0x | 1922 / 2222 | 414 / 472 | 335 / 394 |
 | sapiens-seg-0.3b-goliath | 1024x2048 | 466 | 173 | 132 | 90.5 | 1.9x | 1.5x | 2520 / 2724 | 1280 / 1402 | 1280 / 1402 |
 | sapiens-seg-1b-goliath | 1024x2048 | 1189 | 354 | 277 | 180 | 2.0x | 1.5x | 5721 / 5906 | 2880 / 3024 | 2880 / 3022 |
-| sapiens2-seg-0.4b | 2048x1536 | – | – | – | 64.1 | – | – | – | – | 1013 / 1198 |
-| sapiens2-seg-1b | 2048x1536 | – | – | – | 172 | – | – | – | – | 3043 / 3166 |
+| sapiens2-seg-0.4b | 2048x1536 | – | – | – | 62.4 | – | – | – | – | 1013 / 1200 |
+| sapiens2-seg-1b | 2048x1536 | – | – | – | 170 | – | – | – | – | 3043 / 3166 |
 | segformer-b0-ade20k | 1024x2048 | 17.2 | 17.4 | 11.4 | 3.49 | 4.9x | 3.3x | 1590 / 1766 | 339 / 376 | 105 / 178 |
 | segformer-b2-clothes | 1024x2048 | 20.0 | 14.7 | 8.81 | 3.85 | 3.8x | 2.3x | 451 / 480 | 205 / 270 | 156 / 214 |
 | segformer-b5-ade20k | 1024x2048 | 132 | 72.0 | 38.9 | 25.4 | 2.8x | 1.5x | 2531 / 2620 | 444 / 490 | 294 / 432 |
@@ -1402,8 +1402,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|
-| sapiens2-pose-0.4b | 690 | 294 | 127 | 68.7 | 4.3x | 1.8x | 2754 / 2930 | 1093 / 1324 | 999 / 1080 |
-| sapiens2-pose-1b | 1749 | 556 | 350 | 186 | 3.0x | 1.9x | 9093 / 9696 | 3228 / 3508 | 3090 / 3206 |
+| sapiens2-pose-0.4b | 690 | 294 | 127 | 64.8 | 4.5x | 2.0x | 2754 / 2930 | 1093 / 1324 | 999 / 1100 |
+| sapiens2-pose-1b | 1749 | 556 | 350 | 178 | 3.1x | 2.0x | 9093 / 9696 | 3228 / 3508 | 3090 / 3206 |
 
 ### Pose, camera.png (scikit-image), 512x512
 
@@ -1832,8 +1832,8 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | pointdit-l-512 | 9.47 | 3.96 (518x770) | 3.91 (518x770) | 0.12 | 0.25 (518x770) | 0.23 (518x770) |
 | prompt-depth-anything-l | 4.22 | 1.50 (756x1008) | 2.78 (756x1008) | 0.63 | 0.30 (756x1008) | 0.22 (756x1008) |
 | prompt-depth-anything-s | 0.38 | 0.37 (756x1008) | 1.20 (756x1008) | 0.68 | 0.24 (756x1008) | 0.18 (756x1008) |
-| sapiens2-normal-0.4b | 2.97 (2048x1536) | 1.37 (1024x768) | 1.17 (1024x768) | 0.34 (2048x1536) | 0.27 (1024x768) | 0.17 (1024x768) |
-| sapiens2-normal-1b | 3.88 (2048x1536) | 40.42 (1024x768) | 40.40 (1024x768) | 0.59 (2048x1536) | 0.49 (1024x768) | 0.28 (1024x768) |
+| sapiens2-normal-0.4b | 2.97 (2048x1536) | 1.37 (1024x768) | 1.39 (1024x768) | 0.34 (2048x1536) | 0.27 (1024x768) | 0.15 (1024x768) |
+| sapiens2-normal-1b | 3.88 (2048x1536) | 40.42 (1024x768) | 26.97 (1024x768) | 0.59 (2048x1536) | 0.49 (1024x768) | 0.60 (1024x768) |
 | stablenormal-turbo | 6.36 | 2.94 | 3.25 | 1.13 | 0.54 | 0.35 |
 | unidepth-v2-vitl14 | 3.80 | 4.16 | 1.90 (518x770) | 0.38 | 0.15 | 0.30 (518x770) |
 | unik3d-vitl | 7.28 | 0.88 | 3.77 (518x770) | 0.57 | 0.34 | 0.30 (518x770) |
@@ -1960,8 +1960,8 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | pspnet-r101-d8-ade20k | 1.35 (512x512) | 1.42 (512x512) | 1.59 (512x512) | 0.09 (512x512) | 0.30 (512x512) | 0.04 (512x512) |
 | sapiens-seg-0.3b-goliath | 4.92 (512x512) | 1.28 | 0.76 | 1.02 (512x512) | 0.30 | 0.22 |
 | sapiens-seg-1b-goliath | 11.33 (512x512) | 0.80 | 1.03 | 0.57 (512x512) | 0.47 | 0.29 |
-| sapiens2-seg-0.4b | 4.17 (2048x1536) | 0.48 (2048x1536) | 1.04 (1024x768) | 0.27 (2048x1536) | 0.25 (2048x1536) | 0.17 (1024x768) |
-| sapiens2-seg-1b | 4.78 (2048x1536) | 1.19 (2048x1536) | 38.48 (1024x768) | 0.54 (2048x1536) | 0.46 (2048x1536) | 0.27 (1024x768) |
+| sapiens2-seg-0.4b | 4.17 (2048x1536) | 0.48 (2048x1536) | 1.21 (1024x768) | 0.27 (2048x1536) | 0.25 (2048x1536) | 0.18 (1024x768) |
+| sapiens2-seg-1b | 4.78 (2048x1536) | 1.19 (2048x1536) | 33.16 (1024x768) | 0.54 (2048x1536) | 0.46 (2048x1536) | 0.49 (1024x768) |
 | segformer-b0-ade20k | 4.83 (512x512) | 2.55 | 2.92 | 2.23 (512x512) | 0.08 | 0.01 |
 | segformer-b2-clothes | 2.80 | 3.72 (512x512) | 3.65 (512x512) | 1.23 | 0.24 (512x512) | 0.06 (512x512) |
 | segformer-b5-ade20k | 1.24 (512x512) | 3.09 | 3.43 | 0.50 (512x512) | 0.08 | 0.03 |
@@ -2124,8 +2124,8 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | rtmw-x | 1.23 | 1.35 | 2.10 | 0.64 | 0.83 | 0.28 |
 | rtmw-x-384 | 1.05 | 0.92 | 1.36 | 0.42 | 0.97 | 0.33 |
 | sam-3d-body-dinov3-h | 11.89 (512x512) | 1.86 (512x512) | 1.40† (512x512) | 2.01 (512x512) | 1.26 (512x512) | 0.63 (512x512) |
-| sapiens2-pose-0.4b | – | 0.36 (335x500) | 1.92 (335x500) | – | 0.47 (335x500) | 0.38 (335x500) |
-| sapiens2-pose-1b | – | 1.31 (335x500) | 15.37 (335x500) | – | 0.56 (335x500) | 0.48 (335x500) |
+| sapiens2-pose-0.4b | – | 0.36 (335x500) | 1.34 (335x500) | – | 0.47 (335x500) | 0.44 (335x500) |
+| sapiens2-pose-1b | – | 1.31 (335x500) | 14.87 (335x500) | – | 0.56 (335x500) | 0.49 (335x500) |
 | vitpose-base | 0.16 | 0.73 | 0.71 | 0.33 | 0.37 | 0.35 |
 | vitpose-base-simple | 0.15 | 0.40 | 1.04 | 0.17 | 0.41 | 0.41 |
 | vitpose-plus-base | 0.19 | 0.65 | 1.10 | 0.12 | 0.34 | 0.34 |
@@ -2485,10 +2485,10 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | prompt-depth-anything-l | 994x1482 | 112 ms | 104 ms (single-image call, CUDA tensor input) | 67.9 ms (single-image engine) | 63.4 ms | 23.4 s | 55.6 s | 1091 / 1390 | 950 / 1108 | 1075 / 1298 | 1631 / 1714 |
 | prompt-depth-anything-s | 756x1008 | 18.4 ms | 16.3 ms | 10.5 ms | 11.4 ms | 14.7 s | 46.6 s | 363 / 442 | 260 / 322 | 297 / 384 | 368 / 410 |
 | prompt-depth-anything-s | 994x1482 | 17.5 ms | 14.0 ms (single-image call, CUDA tensor input) | 9.84 ms (single-image engine) | 12.0 ms | 20.4 s | 40.0 s | 306 / 408 | 254 / 302 | 247 / 368 | 336 / 376 |
-| sapiens2-normal-0.4b | 1024x768 | 151 ms | 127 ms | 280 ms | 91.8 ms | 26.0 s | 65.7 s | 1396 / 1460 | 1322 / 1360 | 1364 / 1478 | 2324 / 2360 |
-| sapiens2-normal-0.4b | 2048x1536 | 152 ms | 127 ms | fails: ONNX export: conversion failed | 92.7 ms | 27.4 s | – | 1423 / 1500 | 1349 / 1500 | 1391 / 1518 | – |
-| sapiens2-normal-1b | 1024x768 | 368 ms | 318 ms | 394 ms | 203 ms | 38.2 s | 120 s | 3467 / 3524 | 3394 / 3524 | 3435 / 3506 | 6444 / 6492 |
-| sapiens2-normal-1b | 2048x1536 | 370 ms | 318 ms | fails: ONNX export: conversion failed | 204 ms | 38.7 s | – | 3494 / 3564 | 3421 / 3544 | 3462 / 3546 | – |
+| sapiens2-normal-0.4b | 1024x768 | 151 ms | 127 ms | 280 ms | 80.4 ms | 26.0 s | 65.7 s | 1396 / 1460 | 1322 / 1360 | 1364 / 1478 | 2324 / 2360 |
+| sapiens2-normal-0.4b | 2048x1536 | 152 ms | 127 ms | fails: ONNX export: conversion failed | 81.3 ms | 27.4 s | – | 1423 / 1500 | 1349 / 1500 | 1391 / 1518 | – |
+| sapiens2-normal-1b | 1024x768 | 368 ms | 318 ms | 394 ms | 190 ms | 38.2 s | 120 s | 3467 / 3524 | 3394 / 3524 | 3435 / 3506 | 6444 / 6492 |
+| sapiens2-normal-1b | 2048x1536 | 370 ms | 318 ms | fails: ONNX export: conversion failed | 192 ms | 38.7 s | – | 3494 / 3564 | 3421 / 3544 | 3462 / 3546 | – |
 | stablenormal-turbo | 994x1482 | 291 ms | 238 ms | 118 ms | 180 ms | 76.3 s | 198 s | 3316 / 3626 | 3019 / 3106 | 3037 / 3172 | 5587 / 5626 |
 | unidepth-v2-vitl14 | 994x1482 | 99.8 ms | 96.4 ms | 64.3 ms | 63.0 ms | 31.1 s | 119 s | 1208 / 1472 | 1304 / 1392 | 1153 / 1252 | 1815 / 1842 |
 | unik3d-vitl | 994x1482 | 107 ms | 94.4 ms | 58.0 ms | 62.8 ms | 32.8 s | 105 s | 1063 / 1152 | 1258 / 1312 | 985 / 1066 | 1609 / 1678 |
@@ -2622,10 +2622,10 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | pspnet-r101-d8-ade20k | 1024x2048 | 48.7 ms | 41.3 ms | 29.8 ms | 24.9 ms | 11.0 s | 44.1 s | 414 / 472 | 414 / 472 | 335 / 394 | 1859 / 1898 |
 | sapiens-seg-0.3b-goliath | 1024x2048 | 132 ms | 118 ms | 156 ms | 90.5 ms | 12.5 s | 52.9 s | 1280 / 1402 | 1373 / 1462 | 1280 / 1402 | 2465 / 2526 |
 | sapiens-seg-1b-goliath | 1024x2048 | 277 ms | 263 ms | 244 ms | 180 ms | 18.8 s | 84.9 s | 2880 / 3024 | 2986 / 3084 | 2880 / 3022 | 5694 / 5742 |
-| sapiens2-seg-0.4b | 1024x768 | 119 ms | 95.0 ms | 291 ms | 61.1 ms | 37.8 s | 47.4 s | 1055 / 1264 | 1044 / 1142 | 986 / 1158 | 1928 / 1958 |
-| sapiens2-seg-0.4b | 2048x1536 | 122 ms | 97.0 ms | 292 ms | 64.1 ms | 30.3 s | 48.9 s | 1082 / 1264 | 1069 / 1162 | 1013 / 1198 | 2252 / 2278 |
-| sapiens2-seg-1b | 1024x768 | 331 ms | 282 ms | 403 ms | 169 ms | 50.5 s | 122 s | 3084 / 3412 | 3074 / 3148 | 3016 / 3166 | 5974 / 6020 |
-| sapiens2-seg-1b | 2048x1536 | 333 ms | 284 ms | 405 ms | 172 ms | 44.3 s | 130 s | 3111 / 3412 | 3099 / 3186 | 3043 / 3166 | 6278 / 6340 |
+| sapiens2-seg-0.4b | 1024x768 | 119 ms | 95.0 ms | 291 ms | 59.6 ms | 37.8 s | 47.4 s | 1055 / 1264 | 1044 / 1142 | 986 / 1160 | 1928 / 1958 |
+| sapiens2-seg-0.4b | 2048x1536 | 122 ms | 97.0 ms | 292 ms | 62.4 ms | 30.3 s | 48.9 s | 1082 / 1264 | 1069 / 1162 | 1013 / 1200 | 2252 / 2278 |
+| sapiens2-seg-1b | 1024x768 | 331 ms | 282 ms | 403 ms | 167 ms | 50.5 s | 122 s | 3084 / 3412 | 3074 / 3148 | 3016 / 3166 | 5974 / 6020 |
+| sapiens2-seg-1b | 2048x1536 | 333 ms | 284 ms | 405 ms | 170 ms | 44.3 s | 130 s | 3111 / 3412 | 3099 / 3186 | 3043 / 3166 | 6278 / 6340 |
 | segformer-b0-ade20k | 1024x2048 | 11.4 ms | 9.27 ms | 5.51 ms | 3.49 ms | 12.3 s | 60.9 s | 339 / 376 | 336 / 356 | 105 / 178 | 1480 / 1522 |
 | segformer-b2-clothes | 512x512 | 8.13 ms | 4.38 ms | 2.68 ms | 3.61 ms | 17.6 s | 63.1 s | 156 / 168 | 182 / 228 | 133 / 170 | 312 / 328 |
 | segformer-b2-clothes | 1024x2048 | 8.81 ms | 4.85 ms | 3.33 ms (full-resolution logits engine) | 3.85 ms | 19.6 s | 61.4 s | 205 / 270 | 204 / 228 | 156 / 214 | 459 / 508 |
@@ -2808,8 +2808,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | rtmw-x | 1080x1920 | 24.0 ms | 15.3 ms | 8.47 ms (network on person crops only) | 14.4 ms | 20.4 s | 27.0 s | 335 / 390 | 320 / 328 | 289 / 392 | 497 / 514 |
 | rtmw-x-384 | 1080x1920 | 51.7 ms | 35.8 ms | 19.3 ms (network on person crops only) | 49.1 ms | 31.1 s | 29.8 s | 466 / 552 | 361 / 388 | 496 / 612 | 581 / 624 |
 | sam-3d-body-dinov3-h | 512x512 | 343 ms | 329 ms (image encoder compiled; decoders eager) | 29.6 ms (image encoder on the body crop only; decoders, hand crops and MHR outside) | 223 ms | 21.5 s | 43.7 s | 2853 / 2910 | 2864 / 2896 | 2844 / 2890 | 4456 / 4486 |
-| sapiens2-pose-0.4b | 335x500 | 127 ms | 103 ms | 61.5 ms (network on person crops only) | 68.7 ms | 31.8 s | 58.9 s | 1093 / 1324 | 1034 / 1082 | 999 / 1080 | 2005 / 2052 |
-| sapiens2-pose-1b | 335x500 | 350 ms | 300 ms | 184 ms (network on person crops only) | 186 ms | 45.6 s | 123 s | 3228 / 3508 | 3168 / 3246 | 3090 / 3206 | 6246 / 6272 |
+| sapiens2-pose-0.4b | 335x500 | 127 ms | 103 ms | 61.5 ms (network on person crops only) | 64.8 ms | 31.8 s | 58.9 s | 1093 / 1324 | 1034 / 1082 | 999 / 1100 | 2005 / 2052 |
+| sapiens2-pose-1b | 335x500 | 350 ms | 300 ms | 184 ms (network on person crops only) | 178 ms | 45.6 s | 123 s | 3228 / 3508 | 3168 / 3246 | 3090 / 3206 | 6246 / 6272 |
 | vitpose-base | 1080x1920 | 17.8 ms | 16.4 ms | 8.88 ms (network on person crops only) | 12.0 ms | 10.5 s | 35.8 s | 299 / 322 | 597 / 622 | 274 / 364 | 473 / 516 |
 | vitpose-base-simple | 1080x1920 | 18.1 ms | 16.0 ms | 9.36 ms (network on person crops only) | 12.1 ms | 11.8 s | 35.0 s | 312 / 342 | 590 / 622 | 295 / 344 | 499 / 550 |
 | vitpose-plus-base | 1080x1920 | 17.9 ms | 16.4 ms | 8.87 ms (network on person crops only) | 11.9 ms | 10.6 s | 35.0 s | 299 / 322 | 597 / 622 | 274 / 344 | 473 / 516 |

@@ -39,6 +39,7 @@ convs = [64, 64]  # SegHead conv_out_channels
 num_classes = 29
 
 [modes.portable]
+mps_dtypes = ["float32", "float16"]
 cuda_dtype = "float16"
 mlx_dtypes = ["float32", "float16"]
 

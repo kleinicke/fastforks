@@ -40,7 +40,7 @@ there on MPS). The spring variants are faster by design: they halve the input fi
 | software | macOS 27, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-06 to 2026-12-03 |
-| rows | 2322 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
+| rows | 2335 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -137,6 +137,12 @@ Note: the original's adaptive pooling needs input sizes divisible by the output 
 
 Note: no Metal kernels for this family (card mps_kernels).
 
+### Depth, synthetic, 1024x768
+
+| model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|
+| [`sapiens2-normal-0.4b`](../models/depth.md#sapiens2_normal) | 1785 | 1579 | 2815 |
+
 ### Depth, synthetic, 994x1482
 
 | model | time (ms): original fp32 | portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels bf16 | kernels speed-up: vs original | vs portable | peak memory (MiB, process footprint, fastest dtype): original | portable | kernels |
@@ -185,6 +191,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`unik3d-vitl`](../models/depth.md#unik3d) | 1333 | 1217 | 1129 | – | unsupported | – | – | – | 5316 | 4036 | – |
 | [`video-depth-anything-metric-s`](../models/depth.md#video_depth_anything) | – | 836 | 780 | – | unsupported | – | – | – | – | 4581 | – |
 | [`video-depth-anything-s`](../models/depth.md#video_depth_anything) | – | 839 | 779 | – | unsupported | – | – | – | – | 4578 | – |
+| [`zipdepth-base`](../models/depth.md#zipdepth) | – | 15.2 | 17.4 | – | – | – | – | – | – | 1472 | – |
 | [`zoedepth-nk`](../models/depth.md#zoedepth) | 1268 | 778 | 785 | – | unsupported | – | – | – | 4223 | 3558 | – |
 
 Note: no Metal kernels for this family (card mps_kernels).
@@ -347,6 +354,12 @@ Note: no Metal kernels for this family (card mps_kernels).
 Note: the card has no kernels mode.
 Note: no local original adapter for this family in tools/_original.py (the authors' code was not run on this Mac).
 Note: no Metal kernels for this family (card mps_kernels).
+
+### Segmentation, synthetic, 1024x768
+
+| model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|
+| [`sapiens2-seg-0.4b`](../models/segmentation.md#sapiens2) | 1654 | 1460 | 2802 |
 
 ### Segmentation, synthetic, 1024x2048
 
@@ -542,6 +555,24 @@ Note: no Metal kernels for this family (card mps_kernels).
 
 ## Pose
 
+### Pose, synthetic, 256x256
+
+| model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|
+| [`mediapipe-face-landmarker`](../models/pose.md#mediapipe_face) | 25.4 | 25.0 | 380 |
+
+### Pose, synthetic, 335x500
+
+| model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|
+| [`sapiens2-pose-0.4b`](../models/pose.md#sapiens2_pose) | 5755 | 4716 | 3871 |
+
+### Pose, synthetic, 640x960
+
+| model | time (ms): portable fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|
+| [`mediapipe-hand-landmarker`](../models/pose.md#mediapipe_hand) | 13.3 | 377 |
+
 ### Pose, synthetic, 1080x1920
 
 | model | time (ms): original fp32 | portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels speed-up: vs original | vs portable | peak memory (MiB, process footprint, fastest dtype): original | portable | kernels |
@@ -664,6 +695,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`siglip2-so400m16-512`](../models/features.md#siglip2) | 118 | 65.5 | 57.2 | unsupported | – | – | 5580 | 3917 | – |
 | [`tipsv2-b14`](../models/features.md#tipsv2) | 31.7 | 25.9 | 24.0 | unsupported | – | – | 930 | 777 | – |
 | [`tipsv2-l14`](../models/features.md#tipsv2) | 78.5 | 72.3 | 61.7 | unsupported | – | – | 3149 | 1574 | – |
+| [`vjepa2-vitl-fpc64-256`](../models/features.md#vjepa2) | – | 56.3 | 48.8 | – | – | – | – | 1778 | – |
 
 Note: no Metal kernels for this family (card mps_kernels).
 
@@ -765,7 +797,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`memflow-kitti`](../models/flow.md#memflow) | OOM | 9826 | – | – | unsupported | – | – | – | 12656 | – |
 | [`memflow-sintel`](../models/flow.md#memflow) | OOM | 10075 | – | – | unsupported | – | – | – | 12787 | – |
 | [`memfof`](../models/flow.md#memfof) | 3625 | 3054 | – | – | unsupported | – | – | 5212 | 5038 | – |
-| [`memfof-kitti`](../models/flow.md#memfof) | – | OOM | – | – | unsupported | – | – | – | – | – |
+| [`memfof-kitti`](../models/flow.md#memfof) | – | 99026 | – | – | unsupported | – | – | – | 13211 | – |
 | [`memfof-sintel`](../models/flow.md#memfof) | – | OOM | – | – | unsupported | – | – | – | – | – |
 | [`memfof-spring`](../models/flow.md#memfof) | – | 3060 | – | – | unsupported | – | – | – | 5037 | – |
 | [`neuflow-v2`](../models/flow.md#neuflow_v2) | OOM | 761 | 702 | – | unsupported | – | – | – | 11081 | – |
