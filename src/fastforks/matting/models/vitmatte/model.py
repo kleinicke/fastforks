@@ -121,7 +121,8 @@ def _attend_rp(qkv: torch.Tensor, heads: int, rel: Rel, hw: tuple[int, int]) -> 
     rel_h = torch.einsum("bhwnc,hkc->bnhwk", r_q, rh).reshape(b, heads, n, h)
     rel_w = torch.einsum("bhwnc,wkc->bnhwk", r_q, rw).reshape(b, heads, n, w)
     try:
-        o = flash_hacc.attention_rp(q, k, v, rel_h, rel_w, w)
+        # fp16 scores: the LayerNorm'd ViT keeps |q.k| <= 165 at 1080p (vs SD2.1's 3e5); fp32 scores cost +3 %
+        o = flash_hacc.attention_rp(q, k, v, rel_h, rel_w, w, fp16_scores=True)
     except ValueError:  # an operand the kernel does not take (dtype, alignment): the SDPA route
         return None
     return o.transpose(1, 2).reshape(b, n, c3 // 3)

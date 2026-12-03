@@ -1,4 +1,9 @@
-"""Flash attention forward (head dim 64) with fp16-accumulate tensor-core products."""
+"""Flash attention forward (head dim 64) with fp16-accumulate tensor-core products.
+
+P V always accumulates in fp16 (P <= 1). The scores Q K^T accumulate in fp32 by default; `fp16_scores=True` takes the
+faster fp16-accumulate kernel, only for callers whose raw scores |q.k| stay far below the fp16 range (SD2.1 UNets reach
+3e5: inf/NaN in fp16).
+"""
 
 import math
 from pathlib import Path
@@ -8,15 +13,21 @@ import torch.nn.functional as F
 
 from fastforks._core.kernels import cubin_library
 
-SIGNATURES = {"flash64_m1": "pppp" + "l" * 12 + "iif", "flash64_m2": "pppp" + "l" * 12 + "iif"}
-SIGNATURES.update({f"flash64_rp_m{m}": "pppppp" + "l" * 18 + "iifi" for m in (1, 2)})
+SIGNATURES = {f"flash64{s}_m{m}": "pppp" + "l" * 12 + "iif" for s in ("", "s") for m in (1, 2)}
+SIGNATURES.update({f"flash64{s}_rp_m{m}": "pppppp" + "l" * 18 + "iifi" for s in ("", "s") for m in (1, 2)})
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 HEAD_DIM = 64
 _ROWS = 64  # query rows per block and m16 tile (4 warps)
 
 
-def attention(
-    q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, *, tiles: int = 2, scale_dim: int = HEAD_DIM
+def attention(  # noqa: PLR0913 - the kernel options
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    *,
+    tiles: int = 2,
+    scale_dim: int = HEAD_DIM,
+    fp16_scores: bool = False,
 ) -> torch.Tensor:
     """`softmax(q k^T / sqrt(d)) v` for fp16 `[B, H, N, d]` tensors (any batch/head/token strides, d contiguous).
 
@@ -29,7 +40,7 @@ def attention(
     if d < HEAD_DIM and d % 8 == 0 and d > 0:  # zero columns change neither the scores nor the used output columns
         pad = (0, HEAD_DIM - d)
         q, k, v = (F.pad(t, pad) for t in (q, k, v))
-        return attention(q, k, v, tiles=tiles, scale_dim=d)[..., :d]
+        return attention(q, k, v, tiles=tiles, scale_dim=d, fp16_scores=fp16_scores)[..., :d]
     if (
         d != HEAD_DIM
         or k.shape != (b, h, nk, d)
@@ -44,7 +55,17 @@ def attention(
     block_rows = 4 * 16 * tiles
     grid = (-(-nq // block_rows), h, b)
     load(q.device).launch(
-        f"flash64_m{tiles}", grid, (128, 1, 1), q, k, v, out, *strides, nq, nk, math.log2(math.e) / math.sqrt(scale_dim)
+        f"flash64{'' if fp16_scores else 's'}_m{tiles}",
+        grid,
+        (128, 1, 1),
+        q,
+        k,
+        v,
+        out,
+        *strides,
+        nq,
+        nk,
+        math.log2(math.e) / math.sqrt(scale_dim),
     )
     return out
 
@@ -58,6 +79,7 @@ def attention_rp(  # noqa: PLR0913, PLR0917
     kw: int,
     *,
     tiles: int = 2,
+    fp16_scores: bool = False,
 ) -> torch.Tensor:
     """`softmax(q k^T / sqrt(d) + rel_h[:, :, :, key // kw] + rel_w[:, :, :, key % kw]) v`, d = 64.
 
@@ -96,7 +118,7 @@ def attention_rp(  # noqa: PLR0913, PLR0917
     ]
     grid = (-(-nq // (4 * 16 * tiles)), h, b)
     load(q.device).launch(
-        f"flash64_rp_m{tiles}",
+        f"flash64{'' if fp16_scores else 's'}_rp_m{tiles}",
         grid,
         (128, 1, 1),
         q,
