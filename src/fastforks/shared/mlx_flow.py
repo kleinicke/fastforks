@@ -89,6 +89,31 @@ def put(shape: Sequence[int], dtype: mx.Dtype, make: Callable[[], np.ndarray]) -
     return mlx_port.tensor(SimpleNamespace(shape=tuple(int(n) for n in shape)), dtype, convert)
 
 
+def unit_rows(rows: mx.array) -> mx.array:
+    """Zero mean, unit variance (eps 1e-5) along the last axis of float32 `rows`.
+
+    `mx.fast.layer_norm`, not `mean` / `var` over image axes: compiled, those carry the element count as a constant of
+    the generated Metal code, so every new image size builds its kernels again (about 0.5 s per norm shape).
+    """
+    return mx.fast.layer_norm(rows, None, None, 1e-5)
+
+
+def instance_norm(x: mx.array) -> mx.array:
+    """`InstanceNorm2d` (no affine, eps 1e-5) of NHWC maps with float32 statistics."""
+    n, h, w, c = x.shape
+    f = unit_rows(x.astype(mx.float32).transpose(0, 3, 1, 2).reshape(n, c, h * w))
+    return f.reshape(n, c, h, w).transpose(0, 2, 3, 1).astype(x.dtype)
+
+
+def group_norm(x: mx.array, wb: tuple[mx.array, mx.array], groups: int = 8) -> mx.array:
+    """`GroupNorm(groups)` (eps 1e-5, affine) of NHWC maps with float32 statistics and affine, cast back."""
+    n, h, w, c = x.shape
+    f = x.astype(mx.float32).reshape(n, h * w, groups, c // groups).transpose(0, 2, 1, 3)
+    f = unit_rows(f.reshape(n, groups, h * w * (c // groups)))
+    f = f.reshape(n, groups, h * w, c // groups).transpose(0, 2, 1, 3).reshape(n, h, w, c)
+    return (f * wb[0] + wb[1]).astype(x.dtype)
+
+
 def relu(x: mx.array) -> mx.array:
     """ReLU."""
     return mx.maximum(x, 0)

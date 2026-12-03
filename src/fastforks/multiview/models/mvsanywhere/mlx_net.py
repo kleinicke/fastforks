@@ -315,14 +315,6 @@ def _edge(x: mx.array) -> mx.array:
     return mx.pad(x, [(0, 0), (1, 1), (1, 1), (0, 0)], mode="edge")
 
 
-def _instance(x: mx.array) -> mx.array:
-    """`InstanceNorm2d` (no affine, eps 1e-5) with float32 statistics."""
-    f = x.astype(mx.float32)
-    m = f.mean(axis=(1, 2), keepdims=True)
-    v = mx.var(f, axis=(1, 2), keepdims=True)
-    return ((f - m) * mx.rsqrt(v + 1e-5)).astype(x.dtype)
-
-
 def _maxpool(x: mx.array) -> mx.array:
     """`MaxPool2d(2, stride 1)` of NHWC maps."""
     return mx.maximum(mx.maximum(x[:, :-1, :-1], x[:, 1:, :-1]), mx.maximum(x[:, :-1, 1:], x[:, 1:, 1:]))
@@ -378,8 +370,8 @@ class _Matching:
         x = _blurpool(_maxpool(mf.relu(self.stem(x))))
         for b in self.blocks:
             x = b(x)
-        x = _leaky(_instance(self.c5(x)))
-        return _instance(self.c8(_edge(x)).astype(mx.float32))
+        x = _leaky(mf.instance_norm(self.c5(x)))
+        return mf.instance_norm(self.c8(_edge(x)).astype(mx.float32))
 
 
 def _dense(sd: Mapping[str, Any], name: str, dt: mx.Dtype) -> tuple[mx.array, mx.array]:

@@ -157,24 +157,6 @@ def _edge(x: mx.array) -> mx.array:
     return mx.pad(x, [(0, 0), (1, 1), (1, 1), (0, 0)], mode="edge")
 
 
-def _instance(x: mx.array) -> mx.array:
-    """`InstanceNorm2d` (no affine, eps 1e-5) with float32 statistics."""
-    f = x.astype(mx.float32)
-    m = f.mean(axis=(1, 2), keepdims=True)
-    v = mx.var(f, axis=(1, 2), keepdims=True)
-    return ((f - m) * mx.rsqrt(v + 1e-5)).astype(x.dtype)
-
-
-def _gn(x: mx.array, wb: tuple[mx.array, mx.array], groups: int = 8) -> mx.array:
-    """`GroupNorm(groups)` (eps 1e-5, affine) of NHWC maps with float32 statistics and affine, cast back."""
-    n, h, w, c = x.shape
-    f = x.astype(mx.float32).reshape(n, h * w, groups, c // groups)
-    m = f.mean(axis=(1, 3), keepdims=True)
-    v = mx.var(f, axis=(1, 3), keepdims=True)
-    f = ((f - m) * mx.rsqrt(v + 1e-5)).reshape(n, h, w, c)
-    return (f * wb[0] + wb[1]).astype(x.dtype)
-
-
 def _affine(sd: Mapping[str, Any], name: str) -> tuple[mx.array, mx.array]:
     """The (float32) weight and bias of a norm layer."""
     c = int(sd[f"{name}.weight"].shape[0])
@@ -234,10 +216,10 @@ class _Block:
 
     def __call__(self, x: mx.array) -> mx.array:
         """`relu(x' + relu(IN(conv2(relu(IN(conv1(x)))))))`, `x' = IN(downsample(x))` if there is a downsample."""
-        y = mf.relu(_instance(self.c1(x)))
-        y = mf.relu(_instance(self.c2(y)))
+        y = mf.relu(mf.instance_norm(self.c1(x)))
+        y = mf.relu(mf.instance_norm(self.c2(y)))
         if self.down is not None:
-            x = _instance(self.down(x))
+            x = mf.instance_norm(self.down(x))
         return mf.relu(x + y)
 
 
@@ -254,7 +236,7 @@ class _Cnn:
 
     def __call__(self, x: mx.array) -> tuple[mx.array, mx.array, mx.array]:
         """The three maps."""
-        x = mf.relu(_instance(self.conv1(x)))
+        x = mf.relu(mf.instance_norm(self.conv1(x)))
         outs = []
         for layer in self.layers:
             for blk in layer:
@@ -366,8 +348,8 @@ class _Res:
 
     def __call__(self, x: mx.array) -> mx.array:
         """The block."""
-        h = self.c1(_silu(_gn(x, self.n1)))
-        h = self.c2(_silu(_gn(h, self.n2)))
+        h = self.c1(_silu(mf.group_norm(x, self.n1)))
+        h = self.c2(_silu(mf.group_norm(h, self.n2)))
         return (x if self.skip is None else self.skip(x)) + h
 
 
@@ -384,7 +366,7 @@ class _Attn:
         """`x + proj_out(attention(qkv(norm(x))))` over the `V H W` tokens."""
         v, h, w, c = x.shape
         n = v * h * w
-        qkv = mx.addmm(self.qkv[1], _gn(x, self.norm).reshape(n, c), self.qkv[0])
+        qkv = mx.addmm(self.qkv[1], mf.group_norm(x, self.norm).reshape(n, c), self.qkv[0])
         q, k, val = (qkv.reshape(1, n, UNET_HEADS, 3, UNET_HEAD_CH)[:, :, :, i].transpose(0, 2, 1, 3) for i in range(3))
         a = mlx_core.attention(q, k, val, scale=UNET_HEAD_CH**-0.5)
         a = a.transpose(0, 2, 1, 3).reshape(n, c)
@@ -445,7 +427,7 @@ class _Unet:
             h = mx.concatenate([h, hs.pop()], axis=-1)
             for op in ops:
                 h = op(h)
-        return self.last(_silu(_gn(h, self.norm)))
+        return self.last(_silu(mf.group_norm(h, self.norm)))
 
 
 class _Match:
@@ -463,7 +445,7 @@ class _Match:
 
     def __call__(self, x: mx.array, inv: mx.array) -> tuple[mx.array, mx.array]:
         """`x` `[V, h, w, 768]`, the candidates' inverse depths `[V, D]` -> inverse depth, largest probability."""
-        y = mf.gelu(_gn(self.c0(x), self.n0))
+        y = mf.gelu(mf.group_norm(self.c0(x), self.n0))
         y = self.c4(self.unet(y)) + self.res(x)
         y = self.h2(_edge(mf.gelu(self.h0(_edge(y)))))
         prob = mx.softmax(y.astype(mx.float32), axis=-1, precise=True)
