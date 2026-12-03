@@ -8,14 +8,36 @@ from fastforks._core.kernels import cubin_library, linear
 
 SIGNATURES = {"tile_moments": "ppiili", "group_moments": "ppilf", "normalize_silu": "pppppiill"}
 SIGNATURES["affine_silu_h"] = "ppppilll"
+SIGNATURES["rows_moments"] = "ppiilii"
+SIGNATURES["rows_finish"] = "ppiiilf"
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 _TILE = 2048  # elements per statistics tile (TILE in group_silu.cu)
+_ROWS_MAX_CHANNELS, _ROWS_MAX_GROUPS = 2048, 256  # limits of rows_moments (shared memory, threads)
 
 
 def group_stats(x: torch.Tensor, groups: int, eps: float) -> torch.Tensor:
     """`[n * groups, 2]` fp32 (mean, rstd) of a channels-last fp16 map per (sample, group)."""
     n, c, h, w = x.shape
     width, spatial = c // groups, h * w
+    if (
+        c % 8 == 0
+        and c <= _ROWS_MAX_CHANNELS
+        and groups <= _ROWS_MAX_GROUPS
+        and x.data_ptr() % 16 == 0
+        and x.stride(0) == spatial * c
+    ):
+        # eight channels per thread, whole pixels per warp (the narrow group slices of `tile_moments` re-read every
+        # cache line once per group); any group width
+        v = c // 8
+        r = max(1, 256 // v)
+        rows = max(16 * r, 64)
+        blocks = -(-spatial // rows)
+        moments = x.new_empty((n * groups, blocks, 2), dtype=torch.float32)
+        stats = x.new_empty((n * groups, 2), dtype=torch.float32)
+        lib = load(x.device)
+        lib.launch("rows_moments", (blocks, n, 1), (v * r, 1, 1), x, moments, c, width, spatial, rows, blocks)
+        lib.launch("rows_finish", (n * groups, 1, 1), (256, 1, 1), moments, stats, blocks, rows, width, spatial, eps)
+        return stats
     tiles = -(-(width * spatial) // _TILE)
     moments = x.new_empty((n * groups, tiles, 2), dtype=torch.float32)
     stats = x.new_empty((n * groups, 2), dtype=torch.float32)

@@ -35,19 +35,11 @@ if TYPE_CHECKING:
     from .vae import AttentionBlock, AutoencoderKL
 
 
-_KERNEL_STATS_MAX = 32 << 20  # tile statistics beat var_mean below this size (not on the largest VAE maps)
-
-
 def _group_affine(x: torch.Tensor, m: torch.nn.GroupNorm) -> tuple[torch.Tensor, torch.Tensor]:
     """Compute channel-wise affine terms from the complete GroupNorm feature map."""
     n, c, h, w = x.shape
     g, cg = m.num_groups, c // m.num_groups
-    if (
-        x.dtype == torch.float16
-        and x.is_cuda
-        and x.numel() <= _KERNEL_STATS_MAX
-        and x.is_contiguous(memory_format=torch.channels_last)
-    ):
+    if x.dtype == torch.float16 and x.is_cuda and x.is_contiguous(memory_format=torch.channels_last):
         stats = group_silu.group_stats(x, g, m.eps)  # [n*g, 2] mean, rstd
         mean, rstd = stats[:, 0].view(n, g, 1), stats[:, 1].view(n, g, 1)
         scale = (rstd * m.weight.view(g, cg)).to(x.dtype)

@@ -64,6 +64,75 @@ extern "C" __global__ void group_moments(const float2* moments, float2* stats, i
     }
 }
 
+// Statistics from channels-last rows. Each thread owns eight consecutive channels (one 16-byte load per pixel), so a
+// warp reads whole pixels instead of one narrow group slice per block. Per block and group it stores the mean and
+// the centered sum of squares of `rows` pixels, centered on the group's first value in the block.
+extern "C" __global__ void rows_moments(const half* x, float2* moments, int channels, int width, int64_t spatial,
+                                        int rows, int blocks) {
+    __shared__ float sm[2][256 * 8];
+    const int V = channels / 8, R = blockDim.x / V, groups = channels / width;
+    const int vec = threadIdx.x % V, r = threadIdx.x / V;
+    const int64_t batch = blockIdx.y, p0 = (int64_t)blockIdx.x * rows, p1 = min(spatial, p0 + rows);
+    const half* base = x + batch * spatial * channels;
+    float anchor[8], s1[8], s2[8];
+    #pragma unroll
+    for (int j = 0; j < 8; ++j) {
+        anchor[j] = __half2float(base[p0 * channels + ((vec * 8 + j) / width) * width]);
+        s1[j] = 0.f;
+        s2[j] = 0.f;
+    }
+    for (int64_t p = p0 + r; p < p1; p += R) {
+        uint4 raw = *reinterpret_cast<const uint4*>(base + p * channels + vec * 8);
+        const half* h = reinterpret_cast<const half*>(&raw);
+        #pragma unroll
+        for (int j = 0; j < 8; ++j) {
+            float t = __half2float(h[j]) - anchor[j];
+            s1[j] += t;
+            s2[j] = fmaf(t, t, s2[j]);
+        }
+    }
+    #pragma unroll
+    for (int j = 0; j < 8; ++j) {
+        sm[0][threadIdx.x * 8 + j] = s1[j];
+        sm[1][threadIdx.x * 8 + j] = s2[j];
+    }
+    __syncthreads();
+    if (threadIdx.x < groups) {
+        const int G = threadIdx.x;
+        float t1 = 0.f, t2 = 0.f;
+        for (int c = G * width; c < (G + 1) * width; ++c)
+            for (int rr = 0; rr < R; ++rr) {
+                t1 += sm[0][(rr * V + (c >> 3)) * 8 + (c & 7)];
+                t2 += sm[1][(rr * V + (c >> 3)) * 8 + (c & 7)];
+            }
+        float a0 = __half2float(base[p0 * channels + G * width]);
+        float n = (float)((p1 - p0) * width), mean = t1 / n;
+        moments[((int64_t)batch * groups + G) * blocks + blockIdx.x] =
+            make_float2(a0 + mean, fmaxf(0.f, fmaf(-mean, t1, t2)));
+    }
+}
+
+extern "C" __global__ void rows_finish(const float2* moments, float2* stats, int blocks, int rows, int width,
+                                       int64_t spatial, float epsilon) {
+    __shared__ float2 partial[THREADS/32];
+    moments += (int64_t)blockIdx.x * blocks;
+    const int64_t count = spatial * width;
+    float anchor = moments[0].x;
+    float2 p = make_float2(0, 0);
+    for (int i = threadIdx.x; i < blocks; i += blockDim.x) {
+        int64_t len = min((int64_t)rows, spatial - (int64_t)i * rows) * width;
+        float2 tile = moments[i];
+        float delta = tile.x - anchor;
+        p.x += delta * len;
+        p.y += fmaf(delta, delta * len, tile.y);
+    }
+    p = reduce_pair(p, partial);
+    if (!threadIdx.x) {
+        float mean = p.x / count;
+        stats[blockIdx.x] = make_float2(anchor + mean, rsqrtf(fmaxf(0.f, fmaf(-mean, mean, p.y / count)) + epsilon));
+    }
+}
+
 extern "C" __global__ void normalize_silu(const half* x, half* out, const float2* stats, const half* weight,
                                           const half* bias, int channels, int width, int64_t spatial, int64_t count) {
     for (int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x; i < count; i += (int64_t)gridDim.x * blockDim.x) {

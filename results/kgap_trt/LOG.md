@@ -186,3 +186,10 @@ mvsplat-re10k 336x518 kernels: 133.7 -> 122.7 ms (peak 970 MB unchanged). Golden
 Local-only binary (CUDA 13.1 build, --cuda-home /usr/local/cuda; manifest id ad71533ac59b): rebuild with 13.0 + HF upload at release.
 Commit: see git log. Cmd: scratch/tmf.sh multiview mvsplat-re10k 336x518; GPU RTX 5060 Ti.
 ## 2026-12-03 no-change attempts: mvsplat fuse_bias (1%, reverted); gmflow re-profile (fp32 matching accuracy-bound, TF32 rejected by goldens); inspyrenet (real 77 vs TRT 51, already tuned)
+
+## 2026-12-03 group_silu: rows_moments/rows_finish GroupNorm statistics WIN
+Channels-last fp16 maps (c%8==0): 8 channels per thread, whole pixels per warp, any group width; replaces tile_moments for the SD2 fast path (removed the numel cap `_KERNEL_STATS_MAX` in fast.py).
+kernels: lotus 124.8 -> 118.2, marigold-normals 128.3 -> 122.1, depthfm 2539 -> 2451 ms. 7 SD2 kernels goldens pass (depthfm, lotus x2, marigold-depth, marigold-normals, marigold-v2, stablenormal-turbo).
+Local-only binary (CUDA 13.1, id d5a3861450a2): rebuild with 13.0 + HF upload at release. Cmd: scratch/tmf.sh <task> <ref> <HxW>; RTX 5060 Ti.
+
+## 2026-12-03 no-change: span/anycalib cudnn_hacc fuse_bias (span 11.99 -> 44.8 ms regression, anycalib 1%; both reverted); rt-monster and birefnet re-profile (copies spread thin, birefnet 102 vs TRT 87.8 tight)
