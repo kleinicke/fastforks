@@ -482,3 +482,15 @@ efficientformerv2_s0 224x224 fp16 kernels (scratch/kprof.py, GPU 5060 Ti, 2026-1
 Side effect: coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k golden failed by a hair (mean|diff| 0.002428 vs 0.0024), added to the coatnet `_NATIVE_CONVS` (native convs, like coatnet_2); all coatnet goldens pass (41 passed, 20 skipped).
 Checks: test_folds + test_optimize (44 passed), test_policy, test_linux_graph_defaults pass. GPU goldens (kernels+portable, first batch up to 41 %: fastvit, hrnet, inception, mobilenet, regnety, repvit; second batch efficientformer/resnet/efficientnet/convnext/ghostnet/densenet): no numeric regression. Not caused by this change: hrnet-w48-fcn-ade20k kernels (igev kernel 404 on HF) and 20 `test_kernels_validated` convnext/dinov3-convnext failures (`fs@f6f8de2cca1e` manifest tag not in the recorded validation; identical with fold.py reverted).
 Still open for efficientformerv2: 35 standalone GELU kernels, 18 layer-scale mul kernels.
+
+## Item 4d: fresh sweep after the BatchNormAct2d fold (2026-12-03, RTX 5060 Ti, torch 2.14.1+cu130, kernels mode, first-call protocol, median of 3x5)
+Rows: results/kgap_trt/final/sweep_fresh_2026-12-03c.jsonl (commit 893bef3b1).
+| model | before ms | after ms | peak MB |
+|---|---|---|---|
+| efficientformerv2_s0 | 1.302 | 0.923 (-29 %) | 44 |
+| efficientformerv2_l | 3.182 | 2.046 (-36 %) | 99 |
+| convnext_tiny | 1.158 | 1.143 | 93 |
+| fastvit_t8 | 0.826 | 0.816 | 45 |
+| mobilenetv4_conv_medium | 0.767 | 0.763 | 55 |
+| regnety_160 | n/a | 3.876 | 206 |
+Only models with BatchNormAct2d + act change (efficientformerv2); the others are within noise, as expected.
