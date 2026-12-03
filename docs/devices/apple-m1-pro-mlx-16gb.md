@@ -432,18 +432,18 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, process footprint, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|---|
-| [`deim-l-coco`](../models/detection.md#dfine) | 55.7 | 49.3 | – | – | – | 797 | – |
-| [`deim-m-coco`](../models/detection.md#dfine) | 40.4 | 35.0 | – | – | – | 649 | – |
-| [`deim-n-coco`](../models/detection.md#dfine) | 18.5 | 16.8 | unsupported | – | – | 413 | – |
-| [`deim-s-coco`](../models/detection.md#dfine) | 26.3 | 24.5 | – | – | – | 517 | – |
-| [`deim-x-coco`](../models/detection.md#dfine) | 90.8 | 77.7 | – | – | – | 1204 | – |
+| [`deim-l-coco`](../models/detection.md#dfine) | 55.8 | 46.8 | – | – | – | 648 | – |
+| [`deim-m-coco`](../models/detection.md#dfine) | 38.3 | 33.2 | – | – | – | 601 | – |
+| [`deim-n-coco`](../models/detection.md#dfine) | 18.9 | 17.1 | unsupported | – | – | 464 | – |
+| [`deim-s-coco`](../models/detection.md#dfine) | 26.0 | 23.4 | – | – | – | 546 | – |
+| [`deim-x-coco`](../models/detection.md#dfine) | 95.7 | 78.6 | – | – | – | 1208 | – |
 | [`detr-r101-coco`](../models/detection.md#detr) | 148 | 120 | – | – | – | 994 | – |
 | [`detr-r50-coco`](../models/detection.md#detr) | 102 | 79.8 | unsupported | – | – | 954 | – |
-| [`dfine-l-coco`](../models/detection.md#dfine) | 63.8 | 52.2 | unsupported | – | – | 785 | – |
-| [`dfine-m-coco`](../models/detection.md#dfine) | 42.1 | 37.0 | unsupported | – | – | 663 | – |
-| [`dfine-n-coco`](../models/detection.md#dfine) | 18.3 | 17.0 | unsupported | – | – | 406 | – |
-| [`dfine-s-coco`](../models/detection.md#dfine) | 30.7 | 29.4 | unsupported | – | – | 512 | – |
-| [`dfine-x-coco`](../models/detection.md#dfine) | 99.4 | 77.9 | unsupported | – | – | 1220 | – |
+| [`dfine-l-coco`](../models/detection.md#dfine) | 58.2 | 47.8 | unsupported | – | – | 811 | – |
+| [`dfine-m-coco`](../models/detection.md#dfine) | 40.3 | 33.1 | unsupported | – | – | 696 | – |
+| [`dfine-n-coco`](../models/detection.md#dfine) | 18.4 | 15.6 | unsupported | – | – | 464 | – |
+| [`dfine-s-coco`](../models/detection.md#dfine) | 25.9 | 21.8 | unsupported | – | – | 545 | – |
+| [`dfine-x-coco`](../models/detection.md#dfine) | 92.6 | 77.3 | unsupported | – | – | 780 | – |
 | [`faster-rcnn-r50-fpn-3x-coco`](../models/detection.md#rcnn) | 146 | 123 | unsupported | – | – | 1123 | – |
 | [`grounding-dino-base`](../models/detection.md#grounding_dino) | 689 | 606 | unsupported | – | – | 1645 | – |
 | [`grounding-dino-tiny`](../models/detection.md#grounding_dino) | 463 | 387 | unsupported | – | – | 1525 | – |
@@ -471,15 +471,15 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`rf-detr-seg-n-coco`](../models/detection.md#rfdetr) | 27.5 | 24.0 | unsupported | – | – | 626 | – |
 | [`rf-detr-seg-s-coco`](../models/detection.md#rfdetr) | 36.1 | 31.3 | unsupported | – | – | 667 | – |
 | [`rf-detr-seg-xl-coco`](../models/detection.md#rfdetr) | 108 | 85.1 | unsupported | – | – | 840 | – |
-| [`rtdetrv2-l-coco`](../models/detection.md#rtdetrv2) | 65.0 | 55.1 | unsupported | – | – | 831 | – |
-| [`rtdetrv2-m-coco`](../models/detection.md#rtdetrv2) | 53.1 | 44.4 | unsupported | – | – | 713 | – |
-| [`rtdetrv2-ms-coco`](../models/detection.md#rtdetrv2) | 53.9 | 46.2 | unsupported | – | – | 788 | – |
-| [`rtdetrv2-s-coco`](../models/detection.md#rtdetrv2) | 39.2 | 33.2 | unsupported | – | – | 631 | – |
-| [`rtdetrv2-x-coco`](../models/detection.md#rtdetrv2) | 104 | 88.6 | unsupported | – | – | 1115 | – |
-| [`rtdetrv4-l-coco`](../models/detection.md#dfine) | 98.8 | 89.1 | unsupported | – | – | 1140 | – |
-| [`rtdetrv4-m-coco`](../models/detection.md#dfine) | 81.4 | 75.0 | unsupported | – | – | 891 | – |
-| [`rtdetrv4-s-coco`](../models/detection.md#dfine) | 68.0 | 65.7 | unsupported | – | – | 664 | – |
-| [`rtdetrv4-x-coco`](../models/detection.md#dfine) | 132 | 120 | unsupported | – | – | 1745 | – |
+| [`rtdetrv2-l-coco`](../models/detection.md#rtdetrv2) | 68.4 | 57.7 | unsupported | – | – | 833 | – |
+| [`rtdetrv2-m-coco`](../models/detection.md#rtdetrv2) | 52.0 | 43.3 | unsupported | – | – | 748 | – |
+| [`rtdetrv2-ms-coco`](../models/detection.md#rtdetrv2) | 52.6 | 44.5 | unsupported | – | – | 650 | – |
+| [`rtdetrv2-s-coco`](../models/detection.md#rtdetrv2) | 35.7 | 32.0 | unsupported | – | – | 632 | – |
+| [`rtdetrv2-x-coco`](../models/detection.md#rtdetrv2) | 103 | 86.9 | unsupported | – | – | 796 | – |
+| [`rtdetrv4-l-coco`](../models/detection.md#dfine) | 55.6 | 47.7 | unsupported | – | – | 1159 | – |
+| [`rtdetrv4-m-coco`](../models/detection.md#dfine) | 40.1 | 33.2 | unsupported | – | – | 951 | – |
+| [`rtdetrv4-s-coco`](../models/detection.md#dfine) | 25.2 | 22.7 | unsupported | – | – | 686 | – |
+| [`rtdetrv4-x-coco`](../models/detection.md#dfine) | 95.6 | 78.2 | unsupported | – | – | 1755 | – |
 | [`rtmdet-l-coco`](../models/detection.md#rtmdet) | 77.2 | 63.9 | unsupported | – | – | 1096 | – |
 | [`rtmdet-m-coco`](../models/detection.md#rtmdet) | 51.2 | 43.7 | unsupported | – | – | 958 | – |
 | [`rtmdet-m-person`](../models/detection.md#rtmdet) | 51.1 | 41.5 | unsupported | – | – | 830 | – |

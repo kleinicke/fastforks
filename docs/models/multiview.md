@@ -12,10 +12,10 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`anysplat`](#anysplat) | no | 366, 2.0x | 4232, 0.45x |
+| [`anysplat`](#anysplat) | no | 337, 2.2x | 4214, 0.45x |
 | [`depthsplat-small-re10k`](#depthsplat) | yes | 91.4, 1.4x | 844, 0.14x |
 | [`lingbot-map`](#lingbot_map) | yes | 520, 1.9x | 5932, 0.77x |
-| [`mapanything-apache`](#mapanything) | yes | 525, 3.7x | 3652, 0.42x |
+| [`mapanything-apache`](#mapanything) | yes | 449, 4.4x | 3512, 0.4x |
 | [`mvsanywhere`](#mvsanywhere) | no | 35.2, 6.2x | 760, 0.51x |
 | [`mvsplat-re10k`](#mvsplat) | yes | 145, 1.9x | 1212, 0.29x |
 | [`patchmatchnet`](#patchmatchnet) | yes | 29.5, 7.4x | 772, 0.61x |
@@ -24,7 +24,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`resplat-small-dl3dv`](#resplat) | yes | 313, 1.6x | 1208, 0.22x |
 | [`triposr`](#triposr) | yes | 112 | 1046 |
 | [`vggt-1b`](#vggt) | no | 446, 2.2x | 3734, 0.51x |
-| [`vggt-omega-1b-512`](#vggt_omega) | no | 468, 1.9x | 3330, 0.56x |
+| [`vggt-omega-1b-512`](#vggt_omega) | no | 387, 2.3x | 3090, 0.52x |
 
 <a id="anysplat"></a>
 
@@ -36,7 +36,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `anysplat` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741<br>505<br>366<br>427<br>314 | 8931 / 9394<br>4032 / 4452<br>4039 / 4232<br>4137 / 4694<br>7629 / 7674 |
+| `anysplat` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741<br>505<br>337<br>427<br>314 | 8931 / 9394<br>4032 / 4452<br>4039 / 4214<br>4137 / 4694<br>7629 / 7674 |
 
 <details><summary>Details</summary>
 
@@ -50,14 +50,14 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - Licence note: AnySplat's code and checkpoint are MIT; its VGGT copy (net/) is under the VGGT License (commercial use allowed). The checkpoint was fine-tuned from VGGT-1B, whose own weights are CC-BY-NC-4.0: the AnySplat authors release theirs as MIT.
 - Licence note: Upstream's Gaussian head file (vggt_dpt_gs_head.py) carries a stale Naver CC BY-NC-SA header from DUSt3R although the class used here is new code on the VGGT DPT head; this family reimplements that head (GSHead in model.py) and vendors none of the Naver-headed files.
 - Options: `long_side` = 448 (>= 14), `voxel_size` = 0.002 (>= 0.0)
-- Kernel libraries: `fastbb`, `cudnn_hacc`, `rope_affine`
+- Kernel libraries: `fastbb`, `cudnn_hacc`, `rope_affine`, `dpt_fused`
 - Variants: `anysplat`
 - Outputs: depth, confidence, world_points, intrinsics, cam_to_world, gaussians; kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `anysplat` 3000x4000 (6.5 GiB peak allocated, 9.4 reserved)
 - `anysplat` 336x518, first call: portable + torch.compile 80 s (cold Inductor cache), TensorRT fp16 215 s (ONNX + engine).
 - `anysplat` original 336x518: the authors' mixed-precision option (bfloat16); InternRobotics/AnySplat@5f5e208a7dd5 EncoderAnySplat inference, long side 448, voxel_size 0.002
-- `anysplat` portable 336x518, kernels 336x518: Eight views at 336 x 518. Camera token and DPT workspace lifetimes are shorter. Maps and raw Gaussian values matched bitwise on synthetic inputs and three labeled DTU scenes.
+- `anysplat` portable 336x518: Eight views at 336 x 518. Camera token and DPT workspace lifetimes are shorter. Maps and raw Gaussian values matched bitwise on synthetic inputs and three labeled DTU scenes.
 - `anysplat` load / first call: original 8.32 s / 3.068 s (336x518), portable 4.71 s / 0.891 s (336x518), kernels 4.04 s / 0.708 s (336x518)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -209,7 +209,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mapanything-apache` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2875<br>1967<br>637<br>525<br>596<br>367 | 8064 / 8672<br>10227 / 10952<br>3252 / 3652<br>3252 / 3652<br>3347 / 3792<br>6220 / 6248 |
+| `mapanything-apache` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2875<br>1967<br>637<br>449<br>596<br>367 | 8064 / 8672<br>10227 / 10952<br>3252 / 3652<br>3152 / 3512<br>3347 / 3792<br>6220 / 6248 |
 
 <details><summary>Details</summary>
 
@@ -229,7 +229,7 @@ Commercial use: yes.
 - `mapanything-apache` 336x518, first call: portable + torch.compile 46 s (cold Inductor cache), TensorRT fp16 137 s (ONNX + engine).
 - `mapanything-apache` original (fp32) 336x518: float32 (the authors' autocast off)
 - `mapanything-apache` original 336x518: original default MapAnything.infer(use_amp=True, amp_dtype='bf16')
-- `mapanything-apache` portable 336x518, kernels 336x518: Nine-view standard benchmark. Eight-view paired synthetic and three DTU outputs remained bitwise identical.
+- `mapanything-apache` portable 336x518: Nine-view standard benchmark. Eight-view paired synthetic and three DTU outputs remained bitwise identical.
 - `mapanything-apache` load / first call: original 6.12 s / 2.619 s (336x518), portable 1.53 s / 1.033 s (336x518), kernels 0.92 s / 0.875 s (336x518)
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
@@ -693,7 +693,7 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `vggt-omega-1b-512` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2650<br>906<br>725<br>468<br>589<br>377 | 5765 / 5912<br>7495 / 7654<br>3130 / 3252<br>3130 / 3330<br>3082 / 3154<br>5657 / 5766 |
+| `vggt-omega-1b-512` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2650<br>906<br>725<br>387<br>589<br>377 | 5765 / 5912<br>7495 / 7654<br>3130 / 3252<br>2996 / 3090<br>3082 / 3154<br>5657 / 5766 |
 
 <details><summary>Details</summary>
 
@@ -712,7 +712,7 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 - `vggt-omega-1b-512` 336x518, first call: portable + torch.compile 66 s (cold Inductor cache), TensorRT fp16 187 s (ONNX + engine).
 - `vggt-omega-1b-512` original (fp32) 336x518: float32 (the authors' autocast off)
 - `vggt-omega-1b-512` original 336x518: original default VGGTOmega(autocast=True): bfloat16 aggregator, float32 heads
-- `vggt-omega-1b-512` portable 336x518, kernels 336x518: Eight views at 336 x 518. The dense head projects each scale when fusion uses it. All maps matched bitwise on the paired synthetic input and three DTU scenes.
+- `vggt-omega-1b-512` portable 336x518: Eight views at 336 x 518. The dense head projects each scale when fusion uses it. All maps matched bitwise on the paired synthetic input and three DTU scenes.
 - `vggt-omega-1b-512` load / first call: original 16.31 s / 1.1 s (336x518), portable 2.18 s / 0.947 s (336x518), kernels 5.24 s / 0.752 s (336x518)
 - Protocol, median of 9 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
