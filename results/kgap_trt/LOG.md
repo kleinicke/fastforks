@@ -473,3 +473,12 @@ Per-variant `fuse_convs` (native convs only for coatnet_2_rw_224.sw_in12k_ft_in1
 
 ## Item 4b (2026-12-03): fresh kernels sweep of the changed rows
 results/kgap_trt/final/sweep_fresh_2026-12-03c.jsonl (shipped runtime, floor inputs, median ms; TRT from gap_table_fresh_2026-12-03b): pe-core-t16-384 384 1.018 (was 4.077; TRT 0.432), pe-core-s16-384 1.433 (3.978; 0.581), pe-spatial-t16-512 1.678 (3.766; 0.426), pe-spatial-s16-512 2.495 (3.975; 0.580), docling 1543x679 0.926 (3.403; 0.537), zipdepth 518x770 1.089 (2.335; 0.669), shvit_s4 256 1.178 (1.886; 0.658), shvit_s3 1.012, s2 0.996, s1 0.902, coatnet_nano 1.424 (1.740; 0.709), coatnet_0 1.509, coatnet_1 2.327, coatnet_2 3.446. New ratios vs TRT: pe-core-t16 2.4, pe-core-s16 2.5, pe-spatial-t16 3.9, pe-spatial-s16 4.3, docling 1.7, zipdepth 1.6, shvit_s4 1.8, coatnet_nano 2.0.
+
+## Item 4c: BatchNormAct2d fold (efficientformerv2 and all timm BN+act models), 2026-12-03
+
+Cause: fold.flatten traced timm `BatchNormAct2d` (BN + GELU/act) inline as `F.batch_norm`, so `_fuse` (exact-type conv+BN pattern) never folded it: efficientformerv2_s0 kept 18 standalone BN nodes (2 kernels each) and blocked conv fusion.
+Fix (src/fastforks/_optimize/fold.py): BatchNormAct2d without dropout stays a leaf call in the flatten tracer; `_fuse` splits it into a plain `nn.BatchNorm2d` plus the act module, then the conv-BN fold applies.
+efficientformerv2_s0 224x224 fp16 kernels (scratch/kprof.py, GPU 5060 Ti, 2026-12-03): launches 289 -> 235, GPU kernel time 0.699 -> 0.592 ms (-15 %); optimized graph F.batch_norm nodes 18 -> 0.
+Side effect: coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k golden failed by a hair (mean|diff| 0.002428 vs 0.0024), added to the coatnet `_NATIVE_CONVS` (native convs, like coatnet_2); all coatnet goldens pass (41 passed, 20 skipped).
+Checks: test_folds + test_optimize (44 passed), test_policy, test_linux_graph_defaults pass. GPU goldens (kernels+portable, first batch up to 41 %: fastvit, hrnet, inception, mobilenet, regnety, repvit; second batch efficientformer/resnet/efficientnet/convnext/ghostnet/densenet): no numeric regression. Not caused by this change: hrnet-w48-fcn-ade20k kernels (igev kernel 404 on HF) and 20 `test_kernels_validated` convnext/dinov3-convnext failures (`fs@f6f8de2cca1e` manifest tag not in the recorded validation; identical with fold.py reverted).
+Still open for efficientformerv2: 35 standalone GELU kernels, 18 layer-scale mul kernels.

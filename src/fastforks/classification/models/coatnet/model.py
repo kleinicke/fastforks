@@ -15,7 +15,7 @@ _ARCH = "coatnet_0_rw_224.sw_in1k"
 
 
 # coatnet_2 (in12k) drifts past the golden tolerance (logits mean |diff| 0.008) with fused convs: keep its native convs.
-_NATIVE_CONVS = frozenset({"coatnet_2_rw_224.sw_in12k_ft_in1k"})
+_NATIVE_CONVS = frozenset({"coatnet_2_rw_224.sw_in12k_ft_in1k", "coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k"})
 
 
 class Kernels(libnet.CNNKernels):
