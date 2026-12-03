@@ -22,7 +22,7 @@ from fastforks._core.errors import KernelUnavailableError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import is_base, override
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc, flow_upsample, recover_motion, seg_conv
+from fastforks.kernels import cudnn_hacc, dpt_fused, flow_upsample, recover_motion, seg_conv
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
@@ -73,6 +73,45 @@ def _convnext_block(self: ConvNextBlock, x: torch.Tensor) -> torch.Tensor:
     y = self.dwconv(x).permute(0, 2, 3, 1)
     y = self.pwconv2(self.act(self.pwconv1(self.norm(y))))  # gamma folded into pwconv2 (`fold_layer_scales`)
     return self.final(x + y.permute(0, 3, 1, 2))
+
+
+_FUSED: list = []
+
+
+def _mlp_fused(x: torch.Tensor, y: torch.Tensor, fc1: nn.Linear, fc2: nn.Linear) -> torch.Tensor:
+    """`x + fc2(gelu(fc1(y)))` with `y` NHWC (rows contiguous) and `x` NCHW channels-last: two fused GEMMs."""
+    f = _FUSED[0]
+    b, h, w, c = y.shape
+    hid = f.gemm(y.reshape(-1, c), fc1.weight, fc1.bias, act=f.gelu)
+    res = x.permute(0, 2, 3, 1).reshape(-1, c)
+    return f.gemm(hid, fc2.weight, fc2.bias, res=res).view(b, h, w, c).permute(0, 3, 1, 2)
+
+
+def _cn_block_fused(self: CNBlock, x: torch.Tensor) -> torch.Tensor:
+    y = self.block[2](self.block[0](x).permute(0, 2, 3, 1))
+    return _mlp_fused(x, y, self.block[3], self.block[5])
+
+
+def _convnext_block_fused(self: ConvNextBlock, x: torch.Tensor) -> torch.Tensor:
+    y = self.norm(self.dwconv(x).permute(0, 2, 3, 1))
+    return self.final(_mlp_fused(x, y, self.pwconv1, self.pwconv2))
+
+
+def _fuse_mlps(net: nn.Module, device: torch.device) -> int:
+    """Route the ConvNeXt MLPs (Linear-GELU-Linear + residual) through `dpt_fused` GEMM epilogues."""
+    _FUSED[:] = [dpt_fused.load(device)]
+    n = 0
+    for m in net.modules():
+        if isinstance(m, CNBlock):
+            ok, fn = m.block[3].in_features % 8 == 0, _cn_block_fused
+        elif isinstance(m, ConvNextBlock):
+            ok, fn = m.pwconv1.in_features % 8 == 0 and m.pwconv1.out_features % 8 == 0, _convnext_block_fused
+        else:
+            continue
+        if ok:
+            override(m, fn)
+            n += 1
+    return n
 
 
 @torch.no_grad()
@@ -252,6 +291,8 @@ class Kernels(Portable):
             msg = "ReCoVEr kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
 
+        if ctx.dtype == "float16":
+            _fuse_mlps(self.net, ctx.device)
         if tag := _prepare_mn_depthwise(self.net, ctx):
             self.extra_kernel_tags = (tag,)
         encoder = self.net.update_block.encoder

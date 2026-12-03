@@ -104,3 +104,12 @@ those convs, ~3 % of total). Rule change would touch every fvm_conv family for <
 - No gain, not applied: swin2sr-x4 635.4 -> 637.3, dat-light-x4 176.5 = 176.5, anycalib-pinhole 28.60 -> 28.44 (noise).
 - WORSE, not applied: span-x4 12.77 -> 47.47 ms (cuDNN's conv+bias plan picks a slow engine): fuse_bias is per model, validated by A/B.
 - megaflow: needs two images (script limitation), not measured.
+
+## 2026-12-03 recover (flow, 1080x1920): ConvNeXt MLP through dpt_fused GEMM epilogues
+GELU fused in the fc1 epilogue, residual add fused in the fc2 epilogue (removes the separate GELU and add passes). Kernels mode, standard protocol, RTX 5060 Ti, `scratch/rc_ab.py`.
+| model | before ms | after ms | TRT ms | peak alloc MB before -> after |
+|---|---|---|---|---|
+| recover-cx | 82.24 | 68.00 | 47.5 | 740 -> 607 |
+| recover-rn | 43.24 | 40.82 | 28.9 | 466 -> 433 |
+| recover-mn | 34.49 | 32.01 | 21.2 | 420 -> 386 |
+Output max abs diff 0.008-0.012 on flow of mean magnitude 4.0; goldens (kernels) pass for cx/rn/mn. Accepted.
