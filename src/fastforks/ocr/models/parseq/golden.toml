@@ -25,8 +25,8 @@ settings = "CPU float32, read.py transform (PIL bicubic), refine 1, demo_images/
 kernels = ["pil_resample@a432ef0451fe:sm_120"]
 symbols = {"pil_resample" = {"resample_u8" = "8faf3417450dca7a"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.10.0+cu130"
-date = "2026-11-17"
+torch = "2.14.1+cu130"
+date = "2026-12-03"
 mean_px = 0.0
 p99_px = 0.0
 
@@ -43,8 +43,8 @@ p99_px = 0.0
 kernels = ["pil_resample@a432ef0451fe:sm_120"]
 symbols = {"pil_resample" = {"resample_u8" = "8faf3417450dca7a"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.10.0+cu130"
-date = "2026-11-17"
+torch = "2.14.1+cu130"
+date = "2026-12-03"
 mean_px = 0.0
 p99_px = 0.0
 

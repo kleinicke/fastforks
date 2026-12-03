@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import functools
 import math
+from typing import TYPE_CHECKING
 
 import torch
 
 from fastforks._core.model import eager_in_compile
 from fastforks.kernels import pil_resample
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 PIL_BITS = 22  # fixed: Pillow `PRECISION_BITS` of the 8-bit resampling (32 - 8 - 2)
 
@@ -80,15 +84,19 @@ def _pil_resize(x: torch.Tensor, size: tuple[int, int], *, cubic: bool) -> torch
     return x.float()
 
 
-def pil_bicubic_cuda(x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
-    """Pillow's two fixed-point passes with a single CUDA launch per resized axis."""
-    h, w = x.shape[-2:]
-    nh, nw = size
+def pil_passes(
+    shape: Sequence[int], size: tuple[int, int], device: torch.device, *, cubic: bool = False
+) -> list[tuple[bool, torch.Tensor, torch.Tensor]]:
+    """The resized axes of `shape[-2:]` -> `size` in Pillow's pass order: (vertical, source indices, int weights)."""
+    (h, w), (nh, nw) = shape[-2:], size
     passes = [(False, w, nw), (True, h, nh)]
     if h - nh > max(0, 2 * (w - nw)):
         passes.reverse()
-    for vertical, n_in, n_out in passes:
-        if n_in != n_out:
-            indices, weights = _pil_taps(n_in, n_out, x.device, cubic=True)
-            x = pil_resample.axis(x, indices, weights, vertical=vertical)
+    return [(v, *_pil_taps(n_in, n_out, device, cubic=cubic)) for v, n_in, n_out in passes if n_in != n_out]
+
+
+def pil_bicubic_cuda(x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+    """Pillow's two fixed-point passes with a single CUDA launch per resized axis."""
+    for vertical, indices, weights in pil_passes(x.shape, size, x.device, cubic=True):
+        x = pil_resample.axis(x, indices, weights, vertical=vertical)
     return x.float()

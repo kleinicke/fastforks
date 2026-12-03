@@ -61,7 +61,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "fvm_conv"]  # fp16-accumulating convolutions (+ cuDNN fused conv-ReLU), our depthwise kernel, fp16-accumulate GEMMs, CUDA graph
+kernels = ["cudnn_hacc", "detr_ops", "fvm_conv"]  # fp16-accumulating convolutions (+ cuDNN fused conv-ReLU), our depthwise kernel, fused deformable attention, fp16-accumulate GEMMs, CUDA graph
 
 [output]
 label_set = "coco-80"

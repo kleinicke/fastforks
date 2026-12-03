@@ -40,13 +40,13 @@ settings = "CPU float32, official deploy model + postprocessor, 640x640 PIL bili
 options = [["score_threshold", 0.5]]
 
 [validated."rtdetrv2-l-coco@1"]
-kernels = ["cudnn_hacc@cudnn92400"]
-symbols = {}
+kernels = ["cudnn_hacc@cudnn92400", "detr_ops@7cfd6c121e8f:sm_120"]
+symbols = {"detr_ops" = {"detr_deform" = "40efd48a5cafad5d", "prepare_pass1" = "f91ac69ac0860ea3", "prepare_pass2" = "dae4d95edddcd0f8"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-03"
-mean_px = 0.04387
-p99_px = 0.1019
+date = "2026-12-03"
+mean_px = 0.03429
+p99_px = 0.0871
 
 [validated."rtdetrv2-l-coco@1".windows]
 kernels = ["cudnn_hacc@cudnn92400"]
@@ -58,13 +58,13 @@ mean_px = 0.04637
 p99_px = 0.19106
 
 [validated."rtdetrv2-m-coco@1"]
-kernels = ["cudnn_hacc@cudnn92400"]
-symbols = {}
+kernels = ["cudnn_hacc@cudnn92400", "detr_ops@7cfd6c121e8f:sm_120"]
+symbols = {"detr_ops" = {"detr_deform" = "40efd48a5cafad5d", "prepare_pass1" = "f91ac69ac0860ea3", "prepare_pass2" = "dae4d95edddcd0f8"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-03"
-mean_px = 0.06517
-p99_px = 0.13434
+date = "2026-12-03"
+mean_px = 0.03318
+p99_px = 0.10641
 
 [validated."rtdetrv2-m-coco@1".windows]
 kernels = ["cudnn_hacc@cudnn92400"]
@@ -76,13 +76,13 @@ mean_px = 0.08413
 p99_px = 0.22338
 
 [validated."rtdetrv2-ms-coco@1"]
-kernels = ["cudnn_hacc@cudnn92400"]
-symbols = {}
+kernels = ["cudnn_hacc@cudnn92400", "detr_ops@7cfd6c121e8f:sm_120"]
+symbols = {"detr_ops" = {"detr_deform" = "40efd48a5cafad5d", "prepare_pass1" = "f91ac69ac0860ea3", "prepare_pass2" = "dae4d95edddcd0f8"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-03"
-mean_px = 0.06765
-p99_px = 0.17406
+date = "2026-12-03"
+mean_px = 0.03285
+p99_px = 0.06616
 
 [validated."rtdetrv2-ms-coco@1".windows]
 kernels = ["cudnn_hacc@cudnn92400"]
@@ -94,13 +94,13 @@ mean_px = 0.03798
 p99_px = 0.09097
 
 [validated."rtdetrv2-s-coco@1"]
-kernels = ["cudnn_hacc@cudnn92400"]
-symbols = {}
+kernels = ["cudnn_hacc@cudnn92400", "detr_ops@7cfd6c121e8f:sm_120"]
+symbols = {"detr_ops" = {"detr_deform" = "40efd48a5cafad5d", "prepare_pass1" = "f91ac69ac0860ea3", "prepare_pass2" = "dae4d95edddcd0f8"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-03"
-mean_px = 0.03739
-p99_px = 0.1098
+date = "2026-12-03"
+mean_px = 0.03384
+p99_px = 0.05768
 
 [validated."rtdetrv2-s-coco@1".windows]
 kernels = ["cudnn_hacc@cudnn92400"]
@@ -112,13 +112,13 @@ mean_px = 0.05148
 p99_px = 0.12536
 
 [validated."rtdetrv2-x-coco@1"]
-kernels = ["cudnn_hacc@cudnn92400"]
-symbols = {}
+kernels = ["cudnn_hacc@cudnn92400", "detr_ops@7cfd6c121e8f:sm_120"]
+symbols = {"detr_ops" = {"detr_deform" = "40efd48a5cafad5d", "prepare_pass1" = "f91ac69ac0860ea3", "prepare_pass2" = "dae4d95edddcd0f8"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-03"
-mean_px = 0.05571
-p99_px = 0.2201
+date = "2026-12-03"
+mean_px = 0.02811
+p99_px = 0.05135
 
 [validated."rtdetrv2-x-coco@1".windows]
 kernels = ["cudnn_hacc@cudnn92400"]

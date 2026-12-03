@@ -20,7 +20,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from fastforks.detection import _rtdetr_runner as base
-from fastforks.kernels import cudnn_hacc
+from fastforks.kernels import cudnn_hacc, detr_ops
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 
@@ -62,7 +62,14 @@ class Kernels(base.Kernels, Portable):
     """cuDNN fused conv + ReLU (+ residual), fp16-accumulate convs (`cudnn_hacc`) and GEMMs, CUDA graph replay."""
 
     cudnn_hacc = cudnn_hacc
+    detr_ops = detr_ops
     GraphCache = GraphCache
+
+    def __init__(self, ctx: Context) -> None:
+        """Deformable attention by `detr_ops`."""
+        super().__init__(ctx)
+        net: Any = self.net  # the RtDetr built by `build`
+        net.decoder.use_kernel(detr_ops)
 
 
 RUNNERS = {

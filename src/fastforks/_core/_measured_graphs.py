@@ -43,6 +43,7 @@ _FVM_BINARIES = (
     "fvm_r3@f54eb890e23c:sm_120",
 )
 _FVM_KERNELS = ("cudnn_hacc@cudnn92400", *_FVM_BINARIES)
+_DETR_OPS = "detr_ops@7cfd6c121e8f:sm_120"  # RT-DETR / D-FINE / DEIM / RT-DETRv4 (with cudnn_hacc, D-FINE: fvm_conv)
 _YUNET_KERNELS = ("box_nms@daa010d75e1a:sm_120", *_FVM_KERNELS)
 _TAPNEXT_KERNELS = ("fvm_conv@f1d064e539e1:sm_120", "tapnext_state@be3777b468c9:sm_120")
 _RIFE_KERNELS = ("cudnn_hacc@cudnn92400",)
@@ -559,7 +560,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Receipt SHA-256 f022e2098fe9f0a68d006a99f8fe963917cab52dddcde2d8137a49fa0d36f8b3.
     ("dfine-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (480, 640)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("5a53154fb87af91ad1ca3081599f21423a5681c46b613e15f2ff556837b02634",),
         ),
         _TORCH_214_NATIVE,
@@ -568,7 +569,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Receipt SHA-256 da7a6d0ba5994b545b2a45f1d3c933bc43153ae9a0f7be6ff3690fe9e3b9b9ab.
     ("dfine-n-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (480, 640)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("19e06bdc873da819920a8d373b879721a5b9759d822f8213220bb09abbdab58b",),
         ),
         _TORCH_214_NATIVE,
@@ -577,7 +578,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("dfine-n-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("19e06bdc873da819920a8d373b879721a5b9759d822f8213220bb09abbdab58b",),
         ),
         _TORCH_214_NATIVE,
@@ -586,7 +587,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("dfine-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("a144baff3a27bfd538fe37b11fa8d4fca5744b8c054b5301e7c699a1379cd18f",),
         ),
         _TORCH_214_NATIVE,
@@ -595,7 +596,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("dfine-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("5a53154fb87af91ad1ca3081599f21423a5681c46b613e15f2ff556837b02634",),
         ),
         _TORCH_214_NATIVE,
@@ -604,7 +605,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("dfine-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("4e9d77ba937ab6eb8537b183c1c05372262daaa552e7682d721417042e24a8dc",),
         ),
         _TORCH_214_NATIVE,
@@ -613,7 +614,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("dfine-x-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("3ac6ea37c6c995ed65a10beeda703249e97aac1bb40bda18cfaa1c2f6cdca4c5",),
         ),
         _TORCH_214_NATIVE,
@@ -622,7 +623,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("rtdetrv4-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("238a3f6537bf3b75b55e73f91f9d4cec8d21259b4908b3f21896f3e038b5a3ee",),
         ),
         _TORCH_214_NATIVE,
@@ -631,7 +632,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("rtdetrv4-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("8f1bd54437e9a227dc41ff3f65986f15097a4aab27e6a4e944c845e441f27501",),
         ),
         _TORCH_214_NATIVE,
@@ -640,7 +641,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("rtdetrv4-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("935c691dbd4f282a6a4ba59a57d77f13ad6963411dbb1b29615a72af2452f6e1",),
         ),
         _TORCH_214_NATIVE,
@@ -649,7 +650,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("rtdetrv4-x-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("2925ec2e53d48e6141db8601c8656566219e696cd63bf8d6955190cae6bfd3f9",),
         ),
         _TORCH_214_NATIVE,
@@ -658,7 +659,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Receipt SHA-256 6d951d0a21b91e1704b0daf5961f934b534ee9a226416a7f8a4e2827eb408ecc.
     ("deim-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (480, 640)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("2b6cd0582a4aa711f583982057b7fb0f3daebdd98e4dc168824714014c3219bc",),
         ),
         _TORCH_214_NATIVE,
@@ -667,7 +668,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("deim-n-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("8536a97a57bad2951cb4679e8578be225e4a19db678ab568a44e538f4f0fc917",),
         ),
         _TORCH_214_NATIVE,
@@ -676,7 +677,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("deim-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("a089c9eb798f8a0322e05f757fe8e8188eee34aa578788a35ec253bcec8a6b38",),
         ),
         _TORCH_214_NATIVE,
@@ -685,7 +686,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("deim-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("2b6cd0582a4aa711f583982057b7fb0f3daebdd98e4dc168824714014c3219bc",),
         ),
         _TORCH_214_NATIVE,
@@ -694,7 +695,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("deim-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("a9ac1f9bf51a41a7ec02c373c85e0109f84908dde11d80759b43248dcb638baa",),
         ),
         _TORCH_214_NATIVE,
@@ -703,7 +704,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("deim-x-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _FVM_BINARIES[0]),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("e729436f96d95e78dbf67452bf3fb654cd5bed37de43067f5cf0aafb24d0fc7a",),
         ),
         _TORCH_214_NATIVE,
@@ -712,7 +713,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("rtdetrv2-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400",),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS),
             ("2ace52184b620204004509b72752ac7bfe64aadaf7fc1d076b18df8ab5a5c77e",),
         ),
         _TORCH_214_NATIVE,
@@ -721,7 +722,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("rtdetrv2-ms-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400",),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS),
             ("f2df6de019052b6f8fff31f6c2258c2aebc0a24663a4a4e4e957dd8deb446d80",),
         ),
         _TORCH_214_NATIVE,
@@ -730,7 +731,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("rtdetrv2-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400",),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS),
             ("ff617569a0b78adb857b3e7aefe10186e4222cdbf9661135ee0eb864c3fdb03e",),
         ),
         _TORCH_214_NATIVE,
@@ -739,7 +740,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("rtdetrv2-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400",),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS),
             ("a1f30829515a5096702dbf2ab2e06b5b0c7c6cd96234c257d9862abe45f03641",),
         ),
         _TORCH_214_NATIVE,
@@ -748,7 +749,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("rtdetrv2-x-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400",),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS),
             ("790b95401eca78a3167a2a044aa95a076ba3395354f8ad1caf5c8152eb629cfc",),
         ),
         _TORCH_214_NATIVE,

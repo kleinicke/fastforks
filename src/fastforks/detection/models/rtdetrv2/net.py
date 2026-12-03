@@ -30,6 +30,8 @@ from fastforks.detection._rtdetr import (
 from fastforks.detection._rtdetr_consts import BN_EPS, HEADS, LN_EPS
 
 if TYPE_CHECKING:
+    from types import ModuleType
+
     from fastforks.detection._runner import Context
 
     from .arch import Arch
@@ -179,6 +181,13 @@ class DeformableAttention(nn.Module):
         self.value_proj = nn.Linear(EMB, EMB)
         self.output_proj = nn.Linear(EMB, EMB)
         self.register_buffer("num_points_scale", torch.full((n,), 1.0 / POINTS))
+        self.kernel: ModuleType | None = None  # `use_kernel`: `value` comes projected (`Decoder.value_w`)
+
+    def use_kernel(self, lib: ModuleType) -> None:
+        """Run the softmax, locations and sampling as one `detr_ops` kernel (both projections as one GEMM)."""
+        self.kernel = lib
+        self.proj_w = torch.cat([self.sampling_offsets.weight, self.attention_weights.weight])
+        self.proj_b = torch.cat([self.sampling_offsets.bias, self.attention_weights.bias])
 
     def forward(
         self, query: torch.Tensor, ref: torch.Tensor, value: torch.Tensor, shapes: list[tuple[int, int]]
@@ -186,13 +195,26 @@ class DeformableAttention(nn.Module):
         """`[B, Q, d]` queries with `[B, Q, 1, 4]` reference boxes over the flattened `[B, S, d]` value."""
         b, q = query.shape[:2]
         n = LEVELS * POINTS
-        value = self.value_proj(value).reshape(b, -1, HEADS, EMB // HEADS)
+        if self.kernel is not None:  # `value` is the projected one, a slice of all layers' projections
+            y = F.linear(query, self.proj_w, self.proj_b)
+            dh, tok, levels, start = EMB // HEADS, value.stride(1), [], 0
+            for h, w in shapes:
+                lvl = value[:, start : start + h * w]
+                levels.append(self.kernel.Level(lvl, h, w, POINTS, value.stride(0), dh, 1, w * tok, tok))
+                start += h * w
+            out = self.kernel.sample(
+                y[..., : 2 * HEADS * n], y[..., 2 * HEADS * n :], ref, self.num_points_scale, levels, 0.5, HEADS, dh
+            )
+            if out is not None:
+                return self.output_proj(out)
+        else:
+            value = self.value_proj(value)
         offsets = self.sampling_offsets(query).reshape(b, q, HEADS, n, 2)
         weights = F.softmax(self.attention_weights(query).reshape(b, q, HEADS, n), dim=-1)
         scale = self.num_points_scale.to(query.dtype).unsqueeze(-1)  # ty: ignore[call-non-callable]
         # reference boxes (cx, cy, w, h) in 0..1; the offset is a fraction of the box size
         loc = ref[:, :, None, :, :2] + offsets * scale * ref[:, :, None, :, 2:] * 0.5
-        out = deformable_sample(value, loc, weights, shapes, POINTS)
+        out = deformable_sample(value.reshape(b, -1, HEADS, EMB // HEADS), loc, weights, shapes, POINTS)
         return self.output_proj(out)
 
 
@@ -234,6 +256,16 @@ class Decoder(nn.Module):
         self.dec_score_head = nn.ModuleList(nn.Linear(EMB, a.num_classes) for _ in range(a.dec_layers))
         self.dec_bbox_head = nn.ModuleList(Mlp(EMB, EMB, 4, 3) for _ in range(a.dec_layers))
         self.queries, self.eval_layers = a.num_queries, a.eval_layers
+        self.value_w: torch.Tensor | None = None  # `use_kernel`
+        self.value_b: torch.Tensor | None = None
+
+    def use_kernel(self, lib: ModuleType) -> None:
+        """Deformable attention by `detr_ops`, the used layers' value projections joined into one GEMM."""
+        used = list(self.decoder.layers)[: self.eval_layers]  # ty: ignore[invalid-argument-type]
+        for layer in used:
+            layer.cross_attn.use_kernel(lib)
+        self.value_w = torch.cat([layer.cross_attn.value_proj.weight for layer in used])
+        self.value_b = torch.cat([layer.cross_attn.value_proj.bias for layer in used])
 
     def forward(self, feats: list[torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
         """Encoder maps -> class logits `[B, Q, classes]` and boxes `[B, Q, 4]` (centre x / y, width, height; 0..1)."""
@@ -245,15 +277,20 @@ class Decoder(nn.Module):
         sel = to_float32(valid.to(mem.dtype) * mem)
         out = self.enc_output.norm(self.enc_output.proj(sel))  # ty: ignore[call-non-callable]
         logits = self.enc_score_head(out)
-        coords = self.enc_bbox_head(out) + anc
         # fewer memory slots than queries below ~ 250 px
         idx = logits.max(-1).values.topk(min(self.queries, mem.shape[1]), dim=-1).indices
         pick = idx.unsqueeze(-1)
-        ref = F.sigmoid(coords.gather(1, pick.expand(-1, -1, 4)))
-        tgt = to_run_dtype(out.gather(1, pick.expand(-1, -1, EMB)), mem.dtype)
+        sel = out.gather(1, pick.expand(-1, -1, EMB))
+        # fastforks: the box head on the selected rows only (row-wise, so the same boxes)
+        ref = F.sigmoid(self.enc_bbox_head(sel) + anc.expand(sel.shape[0], -1, -1).gather(1, pick.expand(-1, -1, 4)))
+        tgt = to_run_dtype(sel, mem.dtype)
+        # `use_kernel`: the used layers' value projections as one GEMM
+        values = F.linear(mem, self.value_w, self.value_b).split(EMB, dim=-1) if self.value_w is not None else None
         for i, layer in enumerate(self.decoder.layers):  # ty: ignore[invalid-argument-type]
             qpos = to_run_dtype(self.query_pos_head(ref), mem.dtype)
-            tgt = layer(tgt, to_run_dtype(ref, mem.dtype).unsqueeze(2), mem, shapes, qpos)
+            tgt = layer(
+                tgt, to_run_dtype(ref, mem.dtype).unsqueeze(2), mem if values is None else values[i], shapes, qpos
+            )
             boxes = F.sigmoid(self.dec_bbox_head[i](to_float32(tgt)) + inverse_sigmoid(ref))
             if i == self.eval_layers - 1:
                 return self.dec_score_head[i](to_float32(tgt)), boxes

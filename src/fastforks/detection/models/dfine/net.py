@@ -31,6 +31,8 @@ from fastforks.detection._rtdetr import (
 from fastforks.detection._rtdetr_consts import BN_EPS, HEADS, LN_EPS
 
 if TYPE_CHECKING:
+    from types import ModuleType
+
     from fastforks.detection._runner import Context
 
     from .arch import Arch
@@ -261,10 +263,30 @@ class DeformableAttention(nn.Module):
         self.sampling_offsets = nn.Linear(d, HEADS * n * 2)
         self.attention_weights = nn.Linear(d, HEADS * n)
         self.register_buffer("num_points_scale", torch.tensor([1.0 / p for p in points for _ in range(p)]))
+        self.kernel: ModuleType | None = None  # `use_kernel`
+
+    def use_kernel(self, lib: ModuleType) -> None:
+        """Run the softmax, locations and sampling as one `detr_ops` kernel (both projections as one GEMM)."""
+        self.kernel = lib
+        self.proj_w = torch.cat([self.sampling_offsets.weight, self.attention_weights.weight])
+        self.proj_b = torch.cat([self.sampling_offsets.bias, self.attention_weights.bias])
 
     def forward(self, query: torch.Tensor, ref: torch.Tensor, maps: list[torch.Tensor]) -> torch.Tensor:
         """`[B, Q, d]` queries with `[B, Q, 1, 4]` reference boxes over the memory maps `[B * heads, dh, h, w]`."""
         b, q, _ = query.shape
+        if self.kernel is not None:
+            y = F.linear(query, self.proj_w, self.proj_b)
+            k = HEADS * sum(self.points) * 2
+            lv = self.kernel.Level
+            levels = [
+                lv(m, m.shape[2], m.shape[3], p, HEADS * m.stride(0), *m.stride())
+                for m, p in zip(maps, self.points, strict=True)
+            ]
+            out = self.kernel.sample(
+                y[..., :k], y[..., k:], ref, self.num_points_scale, levels, OFFSET_SCALE, HEADS, maps[0].shape[1]
+            )
+            if out is not None:
+                return out
         n = sum(self.points)
         offsets = self.sampling_offsets(query).reshape(b, q, HEADS, n, 2)
         weights = F.softmax(self.attention_weights(query).reshape(b, q, HEADS, n), dim=-1)
@@ -396,11 +418,12 @@ class DFine(nn.Module):
         anc, valid = anchors(shapes, mem.device)
         # query selection in float32 (the ranking decides which memory slots the decoder sees)
         out = self.enc_output(to_float32(valid.to(mem.dtype) * mem))
-        coords = self.enc_bbox_head(out) + anc
         idx = self.enc_score_head(out).max(-1).values.topk(min(self.queries, mem.shape[1]), dim=-1).indices
         pick = idx.unsqueeze(-1)
-        ref = F.sigmoid(coords.gather(1, pick.expand(-1, -1, 4)))
-        tgt = to_run_dtype(out.gather(1, pick.expand(-1, -1, self.dim)), mem.dtype)
+        sel = out.gather(1, pick.expand(-1, -1, self.dim))
+        # fastforks: the box head on the selected rows only (row-wise, so the same boxes)
+        ref = F.sigmoid(self.enc_bbox_head(sel) + anc.expand(sel.shape[0], -1, -1).gather(1, pick.expand(-1, -1, 4)))
+        tgt = to_run_dtype(sel, mem.dtype)
         # the decoder samples the maps themselves (a split of `mem` gave NaN in TensorRT 11.4 fp16 engines)
         maps = [f.reshape(f.shape[0] * HEADS, -1, *f.shape[2:]) for f in feats]
         return self.decoder(tgt, ref, maps)

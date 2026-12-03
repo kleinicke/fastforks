@@ -21,7 +21,7 @@ from fastforks.detection._rtdetr import ConvBn, RepVgg
 from fastforks.detection._runner import Forward, Runner, split_kept
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import graph_replay_allowed
-from fastforks.shared.pil_resize import pil_bilinear
+from fastforks.shared.pil_resize import pil_bilinear, pil_passes
 
 if TYPE_CHECKING:
     from types import ModuleType
@@ -89,8 +89,7 @@ class Portable(Runner):
         """Official postprocessor on every image of `images` `[B, 3, H, W]`, one network call."""
         p: Any = self.ctx.params
         h, w = images.shape[-2:]
-        x = prepare(images, p.size).to(self.dt).contiguous(memory_format=self.mf)
-        logits, boxes = self._forward(x)
+        logits, boxes = self._forward(self._input(images, p.size))
         scores, idx = logits.float().sigmoid().flatten(1).topk(p.num_queries)  # [B, num_queries]
         labels, query = idx % p.num_classes, idx // p.num_classes
         cx, cy, bw, bh = boxes.float().gather(1, query[..., None].expand(-1, -1, 4)).unbind(-1)
@@ -98,6 +97,10 @@ class Portable(Runner):
             [w, h, w, h], device=boxes.device, dtype=boxes.dtype
         )
         return split_kept(scores >= score_threshold, p.max_detections, boxes=out, scores=scores, labels=labels)
+
+    def _input(self, images: torch.Tensor, size: int) -> torch.Tensor:
+        """The network input: `prepare` in the compute dtype and memory format."""
+        return prepare(images, size).to(self.dt).contiguous(memory_format=self.mf)
 
     def _forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         return self.net(x)
@@ -119,11 +122,12 @@ def _quantise(x: torch.Tensor, label: str) -> torch.Tensor:
 
 
 class Kernels(Portable):
-    """cuDNN fused conv + ReLU (+ residual), fp16-accumulate convs (`cudnn_hacc`) and GEMMs, CUDA graph replay."""
+    """cuDNN fused convs (`cudnn_hacc`), fp16-accumulate GEMMs, CUDA graph replay, `detr_ops` input step + attention."""
 
     conv_modules: tuple[type, ...] = (ConvBn, RepVgg)  # modules whose `cv` runs their convolutions
     convs: type[FusedConvs] = FusedConvs  # how they run
-    cudnn_hacc: ModuleType  # the family's kernel library and graph cache (the family's file imports them: card checks)
+    cudnn_hacc: ModuleType  # the family's kernel libraries, graph cache (its file imports them: card checks)
+    detr_ops: ModuleType
     GraphCache: type[GraphCache]
 
     def __init__(self, ctx: Context) -> None:
@@ -146,6 +150,12 @@ class Kernels(Portable):
             else None
         )
         self._seen: dict[tuple, int] = {}  # calls per shape until its capture
+
+    def _input(self, images: torch.Tensor, size: int) -> torch.Tensor:
+        """`prepare` in two launches (bit-exact) when both axes are resized to float16; else the portable step."""
+        passes = pil_passes(images.shape, (size, size), images.device)
+        x = self.detr_ops.prepare(images, passes) if self.dt == torch.float16 else None
+        return super()._input(images, size) if x is None else x
 
     def _eager(self, x: torch.Tensor) -> torch.Tensor:
         """Class logits and boxes as one float32 `[B, Q, classes + 4]` tensor (one graph output)."""
