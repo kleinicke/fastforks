@@ -470,3 +470,6 @@ Rows results/kgap/ga_batch18.jsonl (CNNKernels) vs ga_batch19.jsonl (current Poo
 
 ## Item 3i (2026-12-03): coatnet fused convs except coatnet_2
 Per-variant `fuse_convs` (native convs only for coatnet_2_rw_224.sw_in12k_ft_in1k, `_NATIVE_CONVS` in coatnet/model.py). GPU goldens `-k coatnet`: 41 passed. 224x224 graph-admitted path (ga_batch18 vs ga_batch19): coatnet_nano 1.517 -> 1.419 ms, coatnet_0 1.769 -> 1.511 ms; coatnet_2 unchanged (3.449). Other variants pass their goldens with fused convs.
+
+## Item 4b (2026-12-03): fresh kernels sweep of the changed rows
+results/kgap_trt/final/sweep_fresh_2026-12-03c.jsonl (shipped runtime, floor inputs, median ms; TRT from gap_table_fresh_2026-12-03b): pe-core-t16-384 384 1.018 (was 4.077; TRT 0.432), pe-core-s16-384 1.433 (3.978; 0.581), pe-spatial-t16-512 1.678 (3.766; 0.426), pe-spatial-s16-512 2.495 (3.975; 0.580), docling 1543x679 0.926 (3.403; 0.537), zipdepth 518x770 1.089 (2.335; 0.669), shvit_s4 256 1.178 (1.886; 0.658), shvit_s3 1.012, s2 0.996, s1 0.902, coatnet_nano 1.424 (1.740; 0.709), coatnet_0 1.509, coatnet_1 2.327, coatnet_2 3.446. New ratios vs TRT: pe-core-t16 2.4, pe-core-s16 2.5, pe-spatial-t16 3.9, pe-spatial-s16 4.3, docling 1.7, zipdepth 1.6, shvit_s4 1.8, coatnet_nano 2.0.
