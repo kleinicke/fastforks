@@ -52,7 +52,15 @@ class Portable(Runner):
         net = PARSeq(p.dim, p.enc_heads, p.dec_heads)
         net.load_state_dict(ctx.state_dict())
         self.net = net.eval().to(ctx.device, self.dtype)
-        self._graphs = GraphCache(self._graph_ar, graphs=2) if p.cuda_graphs and ctx.device.type == "cuda" else None
+        graphed = p.cuda_graphs and ctx.device.type == "cuda"
+        self._graphs = GraphCache(self._graph_ar, graphs=2) if graphed else None
+        # the refinement: one graph per context length (the length follows the text, so a few lengths repeat)
+        self._refine_graphs = GraphCache(self._refine_float, graphs=12) if graphed else None
+
+    def _refine_float(
+        self, context: torch.Tensor, memory: torch.Tensor, queries: torch.Tensor, cloze: torch.Tensor
+    ) -> torch.Tensor:
+        return self.net._refine(context, memory, queries, cloze).float()  # noqa: SLF001 - PARSeq split path
 
     def _decode(self, x: torch.Tensor) -> torch.Tensor:
         """All 26 decoding steps, float32 logits, for the MLX port."""
@@ -72,12 +80,19 @@ class Portable(Runner):
         """Borrow the saved tensors within the graph lock and return freshly allocated logits."""
         memory, queries, cloze, tgt, stop = state
         context = tgt[:, : int(stop)].contiguous()
-        return self.net._refine(context, memory, queries, cloze).float()  # noqa: SLF001 - PARSeq split path
+        if self._refine_graphs is not None:
+            key = (context.device, context.dtype, tuple(context.shape), memory.dtype, tuple(memory.shape))
+            out = self._refine_graphs.run(key, context, memory, queries, cloze)
+            if out is not None:
+                return out
+        return self._refine_float(context, memory, queries, cloze)
 
     def release_graphs(self) -> None:
         """Free the CUDA graphs and their memory pool on the device."""
         if self._graphs is not None:
             self._graphs.release()
+        if self._refine_graphs is not None:
+            self._refine_graphs.release()
 
     def _logits(self, image: torch.Tensor) -> torch.Tensor:
         x = to_input(image, fused=self.fused_resize).to(self.dtype)

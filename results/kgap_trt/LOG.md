@@ -505,3 +505,8 @@ shufflenet_v2_x1_0: 32 launches, 19x `mbconv_kernel` = 0.55 of 0.60 ms GPU: alre
 yolox-tiny 800x1344: 0.99 ms GPU in 191 launches (convs 0.60, SPP max-pool 3x 0.089, scatter/cat/copy ~0.1, nms); graph admitted, wall 1.58 ms = ~0.6 ms graph-node latency over GPU time (191 nodes); TRT 0.561 ms is network-only: like-for-like gap, only the small postprocess nodes could go.
 parseq 32x128: 677 launches / 1.88 ms GPU vs 4.58 ms wall (decoder steps, no admitted graph); the fix is a decoder-step capture / fusion (open, see earlier items).
 yunet-s: kprof task name wrong (not profiled).
+
+## 2026-12-03 Item 4g: parseq refinement stage as per-length CUDA graphs
+Command: scratch/pq.py (parseq@1 kernels, 32x128, B=1, graph-replay host env, median of 7x100), gpulock-low, RTX 5060 Ti, commit on dev/v0.4.1.
+Profile: the encoder + 26 AR steps already replay as one graph; the refinement ran eagerly (one decoder layer + head, ~0.8 ms host-bound) after the `int(stop)` read. Change: `GraphCache` per context length (12 graphs) for `_refine`, input = the saved tensors (copied into static buffers); first call per length stays eager.
+Result: 3.98 -> 3.23 ms wall (GPU kernel time 1.88 ms; TRT 1.69). Goldens `-k parseq` (portable, kernels, validated) 7 passed. Left: the 677 graph nodes (about 1.9 ms of node latency) and one host sync for the context length; fusing the decoder step needs new kernels.
