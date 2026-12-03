@@ -203,7 +203,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `triposr_ops` | triposr |
 | `vggt_omega` | vggt_omega |
 | `vggt_rotary` | megaflow, vggt |
-| `vit_gemm` | dinov2, dinov3, gemx, sam3, sam3dbody, sapiens2, sapiens2_normal, sapiens2_pose |
+| `vit_gemm` | depthfm, dinov2, dinov3, gemx, lotus, marigold, marigold_normals, sam3, sam3dbody, sapiens2, sapiens2_normal, sapiens2_pose, stablenormal |
 | `vjepa2_ops` | vjepa2 |
 | `vol_norm` | lineart, nnfoundation, nninteractive, totalsegmentator |
 <!-- libraries:end -->

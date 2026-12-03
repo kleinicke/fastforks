@@ -20,7 +20,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.errors import BackendUnavailableError
-from fastforks._core.half import fp16_accumulate
+from fastforks._core.half import fp16_accumulate, fp32_accumulate
 from fastforks.kernels import cudnn_hacc, fastbb, sam3_fpn, sam3_tracker, vit_gemm
 from fastforks.kernels.dpt_fused import DptFused
 from fastforks.shared.host_blocks import HostBlocks
@@ -95,7 +95,8 @@ class FastEncoder:
 
             self.host = HostBlocks(specs, fill)
             self.layers.clear()
-        self.patch = vit.embeddings.patch_embeddings.projection.weight.detach().half().to(device)
+        patch = vit.embeddings.patch_embeddings.projection.weight.detach()
+        self.patch = patch.flatten(1).half().to(device)  # [C, 3 * 14 * 14]: the patch conv as a GEMM
         self.stride = int(vit.patch)
         self.pos = vit.embeddings.tiled(GRID, GRID).detach().half().to(device)  # [1, 72, 72, C]
         ln = vit.layer_norm
@@ -166,11 +167,16 @@ class FastEncoder:
 
     def trunk(self, image: torch.Tensor) -> torch.Tensor:
         """Normalised `[1, 3, 1008, 1008]` -> `[1, 72, 72, C]` fp16."""
-        x = F.conv2d(image.half(), self.patch, None, stride=self.stride).permute(0, 2, 3, 1)
-        _, h, w, c = x.shape
-        if (h, w) != (GRID, GRID):
-            msg = f"SAM 3 kernels encoder takes a {GRID * self.stride}-pixel square input, got {tuple(image.shape)}"
+        s = self.stride
+        if image.shape[0] != 1 or image.shape[2:] != (GRID * s, GRID * s):
+            msg = f"SAM 3 kernels encoder takes a {GRID * s}-pixel square input, got {tuple(image.shape)}"
             raise BackendUnavailableError(msg)
+        # The stride-14 patch conv as patchify + GEMM (cuDNN runs it as a slow fp32-accumulate conv: 0.60 -> 0.21 ms).
+        patches = image.half().reshape(-1, GRID, s, GRID, s).permute(1, 3, 0, 2, 4).reshape(GRID * GRID, -1)
+        with fp32_accumulate():
+            x = F.linear(patches, self.patch).view(1, GRID, GRID, -1)
+        h = w = GRID
+        c = x.shape[-1]
         x = F.layer_norm(x + self.pos, (c,), *self.ln_pre)
         s, k = self.window, GRID // self.window
 

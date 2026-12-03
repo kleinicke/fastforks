@@ -45,7 +45,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "flash_hacc", "group_silu"]
+kernels = ["cudnn_hacc", "flash_hacc", "group_silu", "vit_gemm"]
 
 [[papers]]
 title = "DepthFM: Fast Monocular Depth Estimation with Flow Matching"

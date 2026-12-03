@@ -1,8 +1,9 @@
-"""Fused fp16 GEMMs for ViT blocks with RoPE and SwiGLU epilogues (`vit_gemm.cu`; fp16 accumulation).
+"""Fused fp16 GEMMs for ViT blocks with RoPE and SwiGLU / GEGLU epilogues (`vit_gemm.cu`; fp16 accumulation).
 
-The `dpt_fused` GEMM (`(acc + bias) * scale + res`) plus two epilogues that finish a DINOv3 block's packed GEMMs
-in registers: `swiglu` (the gate / up GEMM writes `silu(gate) * up` directly) and `rope` (the qkv GEMM writes
-q / k already rotated, q also scaled). Both read weight rows in an interleaved order (`swiglu_rows`, `rope_rows`);
+The `dpt_fused` GEMM (`(acc + bias) * scale + res`) plus epilogues that finish a DINOv3 block's packed GEMMs
+in registers: `swiglu` (the gate / up GEMM writes `silu(gate) * up` directly; `geglu` with the exact GELU, the SD2
+UNet's feed-forward) and `rope` (the qkv GEMM writes q / k already rotated, q also scaled). Both read weight rows in an
+interleaved order (`swiglu_rows`, `rope_rows`);
 the results equal the separate `swiglu` and fastbb `rope_qk_h` kernels on the plain GEMM. A problem the kernels
 cannot run raises `ValueError` (no fallback).
 """
@@ -19,7 +20,7 @@ from fastforks._core.kernels import cuda_device, current_stream, half_rate_fp32_
 
 _P = ctypes.c_void_p
 _I = ctypes.c_int
-_PLAIN, _SWIGLU, _ROPE = 0, 1, 2
+_PLAIN, _SWIGLU, _ROPE, _GEGLU = 0, 1, 2, 3
 _HEAD = 64  # fixed: the RoPE epilogue's head size
 
 
@@ -125,11 +126,13 @@ class VitGemm:
         res: torch.Tensor | None = None,
         out: torch.Tensor | None = None,
         swiglu: bool = False,
+        geglu: bool = False,
         rope: tuple[torch.Tensor, int, int, float] | None = None,
     ) -> torch.Tensor:
         """`epilogue(x @ w^T)` for x `[..., K]` (rows contiguous) and w `[N, K]` (contiguous), fp16.
 
-        `swiglu`: w (and bias) in `swiglu_rows` order; the result is `[..., N / 2]`. `rope = (cs, tokens, prefix,
+        `swiglu`: w (and bias) in `swiglu_rows` order; the result is `[..., N / 2]`. `geglu`: the same with the exact
+        GELU (`[gate; up]` rows, GEGLU's `proj` halves swapped). `rope = (cs, tokens, prefix,
         q_scale)`: w (and bias) in `rope_rows` order for q | k | v of width N / 3; x rows are sequences of `tokens`
         tokens whose first `prefix` are not rotated; cs is fp32 `[tokens - prefix, 2, 32]` (cos | sin). `out`
         (optional, may alias `res`) gets the result.
@@ -141,7 +144,8 @@ class VitGemm:
         if w.dtype != torch.float16 or not w.is_contiguous() or w.shape[1] != k:
             msg = f"vit_gemm: weight must be contiguous fp16 [N, {k}], got {tuple(w.shape)}"
             raise ValueError(msg)
-        ny = n // 2 if swiglu else n
+        glu = swiglu or geglu
+        ny = n // 2 if glu else n
         y = out if out is not None else x.new_empty((*x.shape[:-1], ny))
         e = EpiArgs(
             _vector(bias, torch.float16, n, "bias"),
@@ -150,7 +154,7 @@ class VitGemm:
             0 if res is None else _rows(res, m, n, "res"),
             y.data_ptr(),
             _rows(y, m, ny, "out"),
-            _SWIGLU if swiglu else _PLAIN,
+            _SWIGLU if swiglu else _GEGLU if geglu else _PLAIN,
         )
         if rope is not None:
             cs, tokens, prefix, qs = rope

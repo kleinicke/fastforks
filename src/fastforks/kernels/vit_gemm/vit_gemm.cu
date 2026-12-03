@@ -10,6 +10,7 @@
 //   1 swiglu  the weight rows come in groups of 4 gate rows then the same 4 up rows (columns n .. n + 3 = gate,
 //             n + 4 .. n + 7 = up of outputs n / 2 .. n / 2 + 3):  y[p, n / 2 + k] = silu(g_k) * u_k
 //             (g, u rounded to fp16 first, silu in fp32 rounded to fp16, product in fp16: the fastforks swiglu kernel)
+//   3 geglu   as swiglu with the exact (erf) GELU: y[p, n / 2 + k] = gelu(g_k) * u_k
 //   2 rope    columns [0, 2 cw) are q | k heads of 64 dims with each head's rows permuted so that the 8 columns at
 //             8 j hold dims 4 j .. 4 j + 3 and 32 + 4 j .. 32 + 4 j + 3; the rest (v) is plain. Token t = p % ntok
 //             (np = t - npre): np >= 0 rotates the pair (x1, x2) of dims (d, 32 + d) by cs[np] (fp32 [ntok - npre, 2,
@@ -37,7 +38,7 @@ struct EpiArgs {
     int lres;
     __half* y;
     int ldy;
-    int mode;           // 0 plain, 1 swiglu, 2 rope
+    int mode;           // 0 plain, 1 swiglu, 2 rope, 3 geglu
     const float* cs;    // rope: fp32 [ntok - npre, 2, 32]
     int ntok, npre, cw;  // rope: tokens per sequence, prefix tokens, q (= k) width
     float qs;           // rope: q scale
@@ -50,7 +51,8 @@ static bool epi_ok(EpiArgs const& e, int N) {
     if (N % 8 || e.ldy % 8 || (e.res && e.lres % 8)) return false;
     switch (e.mode) {
         case 0: return e.ldy >= N;
-        case 1: return !e.res && e.ldy >= N / 2 && (e.ldy % 4) == 0;
+        case 1:
+        case 3: return !e.res && e.ldy >= N / 2 && (e.ldy % 4) == 0;
         case 2: return e.cs && al16(e.cs) && e.cw > 0 && e.cw % 64 == 0 && N >= 2 * e.cw && e.ntok > 0 && e.npre >= 0 &&
                        e.npre <= e.ntok && e.ldy >= N;
     }
@@ -116,12 +118,13 @@ struct Visitor {
             if (a.res) v += __half2float(rv[k]);
             o[k] = __float2half(v);
         }
-        if (a.mode == 1) {  // SwiGLU: o[0..3] gate, o[4..7] up
+        if (a.mode == 1 || a.mode == 3) {  // SwiGLU / GEGLU: o[0..3] gate, o[4..7] up
             __align__(8) __half g4[4];
 #pragma unroll
             for (int k = 0; k < 4; ++k) {
                 float g = __half2float(o[k]);
-                g4[k] = __hmul(__float2half_rn(g / (1.f + expf(-g))), o[k + 4]);
+                float act = a.mode == 1 ? g / (1.f + expf(-g)) : 0.5f * g * (1.f + erff(g * 0.70710678118654752f));
+                g4[k] = __hmul(__float2half_rn(act), o[k + 4]);
             }
             *reinterpret_cast<uint2*>(a.y + p * a.ldy + n / 2) = *reinterpret_cast<const uint2*>(g4);
             return;

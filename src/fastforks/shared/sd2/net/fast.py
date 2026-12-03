@@ -2,8 +2,9 @@
 """Max-mode forward passes of the SD2 UNet and VAE (fp16, channels-last).
 
 Same modules and weights as `unet.py` / `vae.py`, run functionally: convolutions as cuDNN fp16-accumulate graphs
-(`cudnn_hacc`; nearest 2x + conv as one transposed conv), GroupNorm (+ SiLU) on the channels-last map (`group_norm`), no layout copies around the
-transformers, the time-embedding projections of every resnet and
+(`cudnn_hacc`; nearest 2x + conv as one transposed conv), GroupNorm (+ SiLU) on the channels-last map (`group_norm`), no
+layout copies around the transformers, their linears as fp16-accumulate `vit_gemm` GEMMs with fused epilogues (packed
+q | k | v, bias + residual, GEGLU), the time-embedding projections of every resnet folded into its first conv's bias and
 the cross-attention keys / values of the (constant) empty prompt computed once at load.
 """
 
@@ -14,7 +15,7 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 
-from fastforks.kernels import cudnn_hacc, flash_hacc, group_silu
+from fastforks.kernels import cudnn_hacc, flash_hacc, group_silu, vit_gemm
 from fastforks.shared.up_deconv import up_deconv_weight
 
 from .unet import (
@@ -93,6 +94,41 @@ def _long_attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.
     return out
 
 
+class _PackedGEGLU(torch.nn.Module):
+    """`GEGLU` with its projection rows in the fused GEMM's `[gate; up]` `swiglu_rows` order (same function).
+
+    The block's modules keep working; the fused GEMM and the module share the weights (no second copy).
+    """
+
+    def __init__(self, g: torch.nn.Module) -> None:
+        super().__init__()
+        self.proj = proj = g.proj
+        half = proj.out_features // 2  # diffusers GEGLU: `u, gate = proj(x).chunk(2)`
+        for name in ("weight", "bias"):
+            t = getattr(proj, name).detach()
+            setattr(proj, name, torch.nn.Parameter(vit_gemm.swiglu_rows(torch.cat([t[half:], t[:half]])), False))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        gate, up = self.proj(x).unflatten(-1, (-1, 2, 4)).unbind(-2)
+        return up.flatten(-2) * F.gelu(gate.flatten(-2))
+
+
+def _pack(blk: BasicTransformerBlock) -> torch.Tensor:
+    """Pack `blk` for the fused GEMMs once (after any dtype / device conversion) and return its q | k | v weight.
+
+    The self-attention q / k / v linears get views of the packed weight, the feed-forward a `_PackedGEGLU`.
+    """
+    a = blk.attn1
+    if not isinstance(blk.ff.net[0], _PackedGEGLU):
+        lins = (a.to_q, a.to_k, a.to_v)
+        qkv = torch.cat([lin.weight.detach() for lin in lins])
+        for lin, w in zip(lins, qkv.chunk(3), strict=True):
+            lin.weight = torch.nn.Parameter(w, requires_grad=False)
+        a.register_buffer("qkv", qkv, persistent=False)
+        blk.ff.net[0] = _PackedGEGLU(blk.ff.net[0])
+    return a.qkv
+
+
 class Fast:
     """The fp16 channels-last network plus the per-timestep and per-prompt constants."""
 
@@ -116,12 +152,16 @@ class Fast:
         self.reuse_resnet_activation = reuse_resnet_activation
         self.up_weights: dict[torch.nn.Conv2d, torch.Tensor] = {}
         self.kv: dict[BasicTransformerBlock, tuple[torch.Tensor, torch.Tensor]] = {}
+        self.qkv: dict[BasicTransformerBlock, torch.Tensor] = {}
+        self.gemm = vit_gemm.load(text.device) if text.dtype == torch.float16 and text.is_cuda else None
         for m in unet.modules():
             if isinstance(m, BasicTransformerBlock):
                 a = m.attn2
                 k = a.to_k(text).view(1, text.shape[1], a.heads, -1).transpose(1, 2)
                 v = a.to_v(text).view(1, text.shape[1], a.heads, -1).transpose(1, 2)
                 self.kv[m] = (k, v)
+                if self.gemm is not None:
+                    self.qkv[m] = _pack(m)
         resnets = [m for m in unet.modules() if isinstance(m, ResnetBlock2D) and m.time_emb_proj is not None]
         self.temb: dict[float, dict[ResnetBlock2D, torch.Tensor]] = {}
         for t in timesteps:
@@ -130,13 +170,28 @@ class Fast:
             if unet.class_embedding is not None:
                 e = e + unet.class_embedding(labels.to(text.dtype))
             e = F.silu(e)
-            self.temb[t] = {r: r.time_emb_proj(e)[:, :, None, None] for r in resnets}
+            self.temb[t] = {r: r.conv1.bias + r.time_emb_proj(e)[0] for r in resnets}  # conv1 bias + projection
 
-    def conv(self, x: torch.Tensor, c: torch.nn.Conv2d) -> torch.Tensor:
-        """A 2-D conv as a cuDNN fp16-accumulate graph (bias in the same plan), channels-last out."""
+    def conv(self, x: torch.Tensor, c: torch.nn.Conv2d, bias: torch.Tensor | None = None) -> torch.Tensor:
+        """A 2-D conv as a cuDNN fp16-accumulate graph (bias, default `c.bias`, in the same plan), channels-last out."""
         return cudnn_hacc.conv_half_acc(
-            x, c.weight, c.bias, list(c.padding), list(c.stride), list(c.dilation), fuse_bias=True
+            x,
+            c.weight,
+            c.bias if bias is None else bias,
+            list(c.padding),
+            list(c.stride),
+            list(c.dilation),
+            fuse_bias=True,
         )
+
+    def linear(
+        self, x: torch.Tensor, lin: torch.nn.Linear, res: torch.Tensor | None = None, *, inplace: bool = False
+    ) -> torch.Tensor:
+        """`lin(x) (+ res)`: one fp16-accumulate `vit_gemm` (into `res` with `inplace`), else torch."""
+        if self.gemm is None:
+            y = lin(x)
+            return y if res is None else (res.add_(y) if inplace else y.add_(res))
+        return self.gemm.gemm(x, lin.weight, lin.bias, res=res, out=res if inplace else None)
 
     def _vae_rows(self, x: torch.Tensor, channels: int) -> int:
         """Return the stripe height when three or more stripes are needed."""
@@ -201,11 +256,9 @@ class Fast:
         y = cudnn_hacc.deconv_half_acc(x, w, (1, 1), (2, 2))
         return y if c.bias is None else y.add_(c.bias.view(1, -1, 1, 1))
 
-    def resnet(self, r: ResnetBlock2D, x: torch.Tensor, proj: torch.Tensor | None) -> torch.Tensor:
-        """`ResnetBlock2D.forward`."""
-        h = self.conv(group_norm(x, r.norm1, silu=True, fused=self.fuse_affine_silu), r.conv1)
-        if proj is not None:
-            h = h.add_(proj)
+    def resnet(self, r: ResnetBlock2D, x: torch.Tensor, bias: torch.Tensor | None) -> torch.Tensor:
+        """`ResnetBlock2D.forward`; `bias`: conv1's bias plus the time-embedding projection (`self.temb`)."""
+        h = self.conv(group_norm(x, r.norm1, silu=True, fused=self.fuse_affine_silu), r.conv1, bias)
         if self.reuse_resnet_activation:
             scale, shift = _group_affine(h, r.norm2)
             h = _affine_silu(h, scale, shift, fused=self.fuse_affine_silu, inplace=True)
@@ -216,29 +269,42 @@ class Fast:
             x = self.conv(x, r.conv_shortcut)
         return h.add_(x)
 
-    def self_attention(self, a: Attention, x: torch.Tensor) -> torch.Tensor:
-        """`Attention.forward` (self-attention); long fp16 head-dim-64 sequences use the fp16-accumulate flash kernel."""
+    def self_attention(self, blk: BasicTransformerBlock, x: torch.Tensor) -> torch.Tensor:
+        """The attention part of `blk.attn1(x)` (without `to_out`) as `[B, N, C]`.
+
+        Packed q | k | v GEMM; long fp16 head-dim-40/64 sequences use the fp16-accumulate flash kernel.
+        """
+        a = blk.attn1
         b, n, c = x.shape
-        if n < FLASH_MIN_TOKENS or c // a.heads not in (40, 64) or x.dtype != torch.float16:
-            return a(x)
-        q, k, v = (lin(x).view(b, n, a.heads, -1).transpose(1, 2) for lin in (a.to_q, a.to_k, a.to_v))
-        return a.to_out[0](flash_hacc.attention(q, k, v).transpose(1, 2).reshape(b, n, c))
+        if self.gemm is None:
+            q, k, v = (lin(x).view(b, n, a.heads, -1).transpose(1, 2) for lin in (a.to_q, a.to_k, a.to_v))
+        else:
+            qkv = self.gemm.gemm(x, self.qkv[blk]).view(b, n, 3, a.heads, -1)
+            q, k, v = (t.transpose(1, 2) for t in qkv.unbind(2))
+        flash = n >= FLASH_MIN_TOKENS and c // a.heads in (40, 64) and x.dtype == torch.float16
+        o = flash_hacc.attention(q, k, v) if flash else F.scaled_dot_product_attention(q, k, v)
+        return o.transpose(1, 2).reshape(b, n, c)
 
     def transformer(self, m: Transformer2DModel, x: torch.Tensor) -> torch.Tensor:
         """`Transformer2DModel.forward` on a channels-last map (the token views need no copies)."""
         b, c, h, w = x.shape
-        t = m.proj_in(group_norm(x, m.norm).permute(0, 2, 3, 1).reshape(b, h * w, c))
+        tokens = x.permute(0, 2, 3, 1).reshape(b, h * w, c)
+        t = self.linear(group_norm(x, m.norm).permute(0, 2, 3, 1).reshape(b, h * w, c), m.proj_in)
         blk = m.transformer_blocks[0]
-        t = t.add_(self.self_attention(blk.attn1, blk.norm1(t)))
+        t = self.linear(self.self_attention(blk, blk.norm1(t)), blk.attn1.to_out[0], t, inplace=True)
         a = blk.attn2
-        q = a.to_q(blk.norm2(t)).view(b, h * w, a.heads, -1).transpose(1, 2)
+        q = self.linear(blk.norm2(t), a.to_q).view(b, h * w, a.heads, -1).transpose(1, 2)
         k, v = self.kv[blk]
         o = F.scaled_dot_product_attention(q, k.expand(b, -1, -1, -1), v.expand(b, -1, -1, -1))
-        t = t.add_(a.to_out[0](o.transpose(1, 2).reshape(b, h * w, c)))
-        geglu, out = blk.ff.net[0], blk.ff.net[2]
-        u, gate = geglu.proj(blk.norm3(t)).chunk(2, dim=-1)
-        t = t.add_(out(F.gelu(gate).mul_(u)))
-        return m.proj_out(t).view(b, h, w, c).permute(0, 3, 1, 2).add_(x)
+        t = self.linear(o.transpose(1, 2).reshape(b, h * w, c), a.to_out[0], t, inplace=True)
+        out = blk.ff.net[2]
+        if self.gemm is None:
+            g = blk.ff.net[0](blk.norm3(t))
+        else:
+            p = blk.ff.net[0].proj
+            g = self.gemm.gemm(blk.norm3(t), p.weight, p.bias, geglu=True)
+        t = self.linear(g, out, t, inplace=True)
+        return self.linear(t, m.proj_out, tokens).view(b, h, w, c).permute(0, 3, 1, 2)
 
     def down(self, blk: DownBlock, x: torch.Tensor, temb: dict) -> tuple[torch.Tensor, list[torch.Tensor]]:
         """`DownBlock.forward`."""

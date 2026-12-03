@@ -30,16 +30,16 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`depth-anything-v2-metric-vkitti-s`](#depth_anything_v2) | yes | 0.1225 | 4.67 | 208 |
 | [`depth-anything-v2-s`](#depth_anything_v2) | yes | 0.0509 | 4.51, 9.1x | 248, 0.59x |
 | [`depth-pro`](#depth_pro) | no | 0.0425 | 277 | 3198 |
-| [`depthfm-v1`](#depthfm) | yes | – | 3555 | 5942 |
+| [`depthfm-v1`](#depthfm) | yes | – | 2443 | 4128 |
 | [`distill-any-depth-b`](#depth_anything_v2) | no | 0.0470 | 10.8 | 396 |
 | [`distill-any-depth-l`](#depth_anything_v2) | no | 0.0444 | 31.8 | 1034 |
 | [`distill-any-depth-s`](#depth_anything_v2) | yes | 0.0529 | 4.63 | 208 |
 | [`lingbot-depth`](#lingbot_depth) | yes | – | 161, 1.8x | 1590, 0.68x |
 | [`lingbot-depth-dc`](#lingbot_depth) | yes | – | 161, 1.8x | 1590, 0.68x |
-| [`lotus-normal-d-v1-1`](#lotus) | yes | – | 164, 2.1x | 2500, 0.64x |
-| [`lotus-normal-g-v1-1`](#lotus) | yes | – | 164, 2.1x | 2500, 0.64x |
-| [`marigold-depth-v1-1`](#marigold) | yes | 0.0561 | 261 | 2500 |
-| [`marigold-normals-lcm-v0-1`](#marigold_normals) | yes | – | 167, 1.7x | 2500, 0.69x |
+| [`lotus-normal-d-v1-1`](#lotus) | yes | – | 115, 3.0x | 2546, 0.65x |
+| [`lotus-normal-g-v1-1`](#lotus) | yes | – | 115, 3.0x | 2548, 0.65x |
+| [`marigold-depth-v1-1`](#marigold) | yes | 0.0561 | 188 | 2566 |
+| [`marigold-normals-lcm-v0-1`](#marigold_normals) | yes | – | 119, 2.4x | 2446, 0.67x |
 | [`marigold-v2-depth`](#marigold_v2) | yes | 0.0386 | 3805 | 1838 |
 | [`metric3d-vit-large`](#metric3d) | no | 0.0546 | 146 | 1486 |
 | [`midas-dpt-beit-large-512`](#midas) | yes | 0.0487 | 63.9, 5.2x | 1436, 0.5x |
@@ -54,7 +54,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`prompt-depth-anything-s`](#prompt_depth_anything) | yes | – | 12.0, 6.2x | 368, 0.42x |
 | [`sapiens2-normal-0.4b`](#sapiens2_normal) | unclear | – | 81.3 (2048x1536) | 1518 |
 | [`sapiens2-normal-1b`](#sapiens2_normal) | unclear | – | 192 (2048x1536) | 3546 |
-| [`stablenormal-turbo`](#stablenormal) | yes | – | 180, 1.7x | 3172, 0.73x |
+| [`stablenormal-turbo`](#stablenormal) | yes | – | 128, 2.3x | 3134, 0.72x |
 | [`unidepth-v2-vitl14`](#unidepth_v2) | no | 0.0355 | 63.0 | 1252 |
 | [`unik3d-vitl`](#unik3d) | no | 0.0346 | 62.8, 2.1x | 1066, 0.3x |
 | [`video-depth-anything-metric-s`](#video_depth_anything) | yes | – | 61.8, 23.3x | 1146, 0.14x |
@@ -481,7 +481,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `depthfm-v1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>4854<br>3555<br>3947<br>2235 | –<br>–<br>5422 / 7404<br>3768 / 5942<br>9240 / 10292<br>12696 / 12746 |
+| `depthfm-v1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>4854<br>2443<br>3947<br>2235 | –<br>–<br>5422 / 7404<br>3699 / 4128<br>9240 / 10292<br>12696 / 12746 |
 | `depthfm-v1` | synthetic (480x640) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>907<br>–<br>353 (fixed-shape exported depth network) | –<br>4430 / 7296<br>–<br>3479 / 3494 |
 
 <details><summary>Details</summary>
@@ -493,14 +493,13 @@ Commercial use: yes.
 - Training data: Stable Diffusion 2.1 (LAION-5B subsets) fine-tuned on the synthetic Hypersim and Virtual KITTI 2 datasets per the DepthFM paper (arXiv 2403.13788)
 - Licence note: The UNet is fine-tuned from Stable Diffusion 2.1 (OpenRAIL++-M) and runs with the Stable Diffusion 1.5 VAE (OpenRAIL-M): commercial use is allowed but with use restrictions that must be passed on; the training data terms are not checked.
 - Options: `steps` = 2 (1 to 1000; also `num_steps`), `ensemble` = 4 (>= 1; also `ensemble_size`), `long_side` = 0 (>= 0; also `processing_res`), `seed` = 2024
-- Kernel libraries: `cudnn_hacc`, `flash_hacc`, `group_silu`
+- Kernel libraries: `cudnn_hacc`, `flash_hacc`, `group_silu`, `vit_gemm`
 - Variants: `depthfm-v1`
 - Outputs: depth; kind: `affine_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `depthfm-v1` 1024x1024 (9.8 GiB peak allocated, 15.0 reserved)
 - `depthfm-v1` 994x1482, first call: portable + torch.compile 102 s (cold Inductor cache), TensorRT fp16 608 s (ONNX + engine).
 - `depthfm-v1` portable 994x1482: Default four-member ensemble with bounded VAE decoding. Prior portable was 5814.353 ms and 13671 MiB peak allocated. Relative AbsRel changes were below 0.000002 on three matched Middlebury inputs.
-- `depthfm-v1` kernels 994x1482: Default four-member ensemble with bounded VAE decoding. Prior kernels was 3578.895 ms and 9258 MiB peak allocated. Relative AbsRel changes were below 0.000002 on three matched Middlebury inputs.
 - `depthfm-v1` portable 480x640: Portable timing measured separately at the TensorRT comparison's input shape, precision and fixed-shape exported depth network scope.
 - `depthfm-v1` load / first call: portable 3.58 s / 6.004 s, kernels 4.59 s / 3.734 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
@@ -603,8 +602,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `lotus-normal-g-v1-1` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 344<br>267<br>164<br>222<br>107 | 3836 / 3898<br>2777 / 2940<br>2351 / 2500<br>2344 / 2416<br>4213 / 4240 |
-| `lotus-normal-d-v1-1` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 344<br>268<br>164<br>222<br>107 | 3835 / 3898<br>2777 / 2940<br>2351 / 2500<br>2344 / 2416<br>4215 / 4242 |
+| `lotus-normal-g-v1-1` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 344<br>267<br>115<br>222<br>107 | 3836 / 3898<br>2777 / 2940<br>2427 / 2548<br>2344 / 2416<br>4213 / 4240 |
+| `lotus-normal-d-v1-1` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 344<br>268<br>115<br>222<br>107 | 3835 / 3898<br>2777 / 2940<br>2427 / 2546<br>2344 / 2416<br>4215 / 4242 |
 
 <details><summary>Details</summary>
 
@@ -614,7 +613,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/EnVision-Research/Lotus/blob/b737e12238d2a41fc582ee8c6c6b1104d318d799/LICENSE (Apache-2.0); https://huggingface.co/jingheya/lotus-normal-g-v1-1/blob/92b42fd7f5c3f97f09a2af8e96263d87ea899bf1/README.md (license: apache-2.0)
 - Training data: Stable Diffusion 2 base (LAION-5B subsets) fine-tuned on the synthetic Hypersim and Virtual KITTI 2 per the Lotus paper (arXiv 2409.18124)
 - Options: `long_side` = 768 (>= 0; also `processing_res`), `seed` = 42
-- Kernel libraries: `cudnn_hacc`, `flash_hacc`, `group_silu`
+- Kernel libraries: `cudnn_hacc`, `flash_hacc`, `group_silu`, `vit_gemm`
 - Variants: `lotus-normal-g-v1-1`, `lotus-normal-d-v1-1`
 - Outputs: normals; kind: `none`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -666,7 +665,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `marigold-depth-v1-1` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 963<br>439<br>410<br>261<br>342<br>172 | 6406 / 6804<br>3414 / 3580<br>2776 / 2938<br>2343 / 2500<br>2341 / 2418<br>4263 / 4318 |
+| `marigold-depth-v1-1` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 963<br>439<br>410<br>188<br>342<br>172 | 6406 / 6804<br>3414 / 3580<br>2776 / 2938<br>2426 / 2566<br>2341 / 2418<br>4263 / 4318 |
 
 <details><summary>Details</summary>
 
@@ -677,7 +676,7 @@ Commercial use: yes.
 - Training data: Stable Diffusion 2 (LAION-5B subsets) fine-tuned on the synthetic Hypersim and Virtual KITTI 2 datasets per the Marigold papers (arXiv 2312.02145, 2505.09358)
 - Licence note: The weights use the OpenRAIL++-M licence: commercial use is allowed but with use restrictions that must be passed on; the training data terms are not checked.
 - Options: `steps` = 4 (1 to 1000), `long_side` = 768 (>= 0; also `processing_res`), `seed` = 2024
-- Kernel libraries: `cudnn_hacc`, `flash_hacc`, `group_silu`
+- Kernel libraries: `cudnn_hacc`, `flash_hacc`, `group_silu`, `vit_gemm`
 - Variants: `marigold-depth-v1-1`
 - Outputs: depth; kind: `affine_invariant`
 - Input size: any H x W >= 8, resized or padded inside the model
@@ -726,7 +725,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `marigold-normals-lcm-v0-1` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 280<br>272<br>167<br>223<br>109 | 3441 / 3640<br>2792 / 2960<br>2361 / 2500<br>2348 / 2436<br>4220 / 4250 |
+| `marigold-normals-lcm-v0-1` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 280<br>272<br>119<br>223<br>109 | 3441 / 3640<br>2792 / 2960<br>2322 / 2446<br>2348 / 2436<br>4220 / 4250 |
 
 <details><summary>Details</summary>
 
@@ -736,7 +735,7 @@ Commercial use: yes.
 - Licence evidence: https://huggingface.co/prs-eth/marigold-normals-lcm-v0-1/blob/28214f06633a6a73088b569d1d068c3e48ea7902/README.md (license: apache-2.0)
 - Training data: Stable Diffusion 2 (LAION-5B subsets) fine-tuned on the synthetic Hypersim, Virtual KITTI 2 and other synthetic datasets per the Marigold paper (arXiv 2505.09358), then LCM-distilled
 - Options: `steps` = 1 (1 to 50), `long_side` = 768 (>= 0; also `processing_res`), `seed` = 2024
-- Kernel libraries: `cudnn_hacc`, `flash_hacc`, `group_silu`
+- Kernel libraries: `cudnn_hacc`, `flash_hacc`, `group_silu`, `vit_gemm`
 - Variants: `marigold-normals-lcm-v0-1`
 - Outputs: normals; kind: `none`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -1349,7 +1348,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `stablenormal-turbo` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 299<br>291<br>180<br>238<br>118 | 4156 / 4374<br>3316 / 3626<br>3037 / 3172<br>3019 / 3106<br>5587 / 5626 |
+| `stablenormal-turbo` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 299<br>291<br>128<br>238<br>118 | 4156 / 4374<br>3316 / 3626<br>2998 / 3134<br>3019 / 3106<br>5587 / 5626 |
 
 <details><summary>Details</summary>
 
@@ -1359,7 +1358,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/Stable-X/StableNormal/blob/594b934630ab3bc71f35c77d14ec7feb98480cd0/LICENSE.txt (Apache-2.0); https://huggingface.co/Stable-X/yoso-normal-v0-3/blob/2202fcb69960d94b437e06c19c556a12ceeb57c0/README.md (license: apache-2.0)
 - Training data: Stable Diffusion 2 (LAION-5B subsets) fine-tuned on synthetic and real normals datasets (Hypersim, Replica, ScanNet and others per the StableNormal paper, arXiv 2406.16864)
 - Options: `long_side` = 768 (>= 0; also `processing_res`), `seed` = 0
-- Kernel libraries: `cudnn_hacc`, `flash_hacc`, `group_silu`
+- Kernel libraries: `cudnn_hacc`, `flash_hacc`, `group_silu`, `vit_gemm`
 - Variants: `stablenormal-turbo`
 - Outputs: normals; kind: `none`
 - Input size: any H x W >= 1, resized or padded inside the model
