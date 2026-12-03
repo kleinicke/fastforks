@@ -14,8 +14,9 @@ from fastforks._core.patch import override
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import dpt_fused, flow_upsample, flowseek_corr
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cnn_kernels import fold_bn
 
-from .net import ConvNextBlock, FlowSeek
+from .net import BasicBlock, ConvNextBlock, FlowSeek, ResNetFPN
 from .params import Params
 
 if TYPE_CHECKING:
@@ -104,12 +105,28 @@ def _refine_fused(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
         return block.final(out.view(b, h, w, c).permute(0, 3, 1, 2))
 
 
+def _fold_batchnorms(net: torch.nn.Module) -> None:
+    """Fold each ResNet BatchNorm of the motion-basis encoder into the convolution before it (the `bn` is then gone)."""
+    for m in net.modules():
+        if isinstance(m, ResNetFPN):
+            fold_bn(m.conv1, m.bn1)
+            m.bn1 = torch.nn.Identity()
+        elif isinstance(m, BasicBlock):
+            fold_bn(m.conv1, m.bn1)
+            fold_bn(m.conv2, m.bn2)
+            m.bn1 = m.bn2 = torch.nn.Identity()
+            if m.downsample is not None:
+                fold_bn(m.downsample[0], m.bn3)
+                m.bn3 = torch.nn.Identity()
+
+
 class Kernels(Portable):
     """Portable FP16 network with native-width on-demand correlation and fused convex flow upsampling."""
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and load the CUDA correlation kernel."""
         super().__init__(ctx)
+        _fold_batchnorms(self.net)
         half_weights(self.net)  # reuse cast weights across the depth encoder and recurrent updates
         self.k = flowseek_corr.load(ctx.device)
         _FUSED[:] = [dpt_fused.load(ctx.device)]

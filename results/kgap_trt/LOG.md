@@ -171,3 +171,7 @@ Remaining: bias adds of non-hacc convs, GMA einsum/softmax path, corr_lookup 29.
 ## waft-a1: Depth Anything ResidualConvUnit via conv_ep epilogues (2026-12-03, reverted)
 relu on conv1 epilogue + residual add on conv2 epilogue: 1080x1920 GPU time 411.1 -> 409.4 ms (launches 1543 -> 1459);
 affine_act8 grew by the same amount. 0.4 %, not worth the golden risk; reverted. flash64_r2_hh is 156 ms of 411 (already tuned).
+
+## flowseek-t: fold the motion-basis encoder BatchNorms into the convs (2026-12-03)
+Kernels mode `_fold_batchnorms` (as memfof): 1080x1920 224.1 -> 209.8 ms (launches 1107), peak 1161 MB, TRT 168. 3 flowseek kernels goldens pass.
+RTX 5060 Ti, scratch/tmf.sh flow flowseek-t 1080x1920.
