@@ -1,4 +1,4 @@
-"""PP-OCRv6: card, `inference.yml` dictionary parser, SAME-padded convolution and pooling."""
+"""PP-OCRv6: card, `inference.yml` dictionary parser, SAME-padded convolution and pooling, 1x1 convolution matmuls."""
 
 from __future__ import annotations
 
@@ -49,3 +49,9 @@ def test_same_max_pool_ignores_padding() -> None:
     y = net._pool(x, [3, 3], global_pooling=False, adaptive=False, ceil_mode=False, **kw)
     assert y.shape == (1, 1, 3, 3)
     assert bool((y == -1).all())  # zero padding would give 0
+
+
+def test_pointwise_matmul_matches_conv() -> None:
+    x, w, b = torch.randn(2, 8, 3, 5), torch.randn(4, 8, 1, 1), torch.randn(1, 4, 1, 1)
+    kw = {"strides": [1, 1], "paddings": [0, 0], "dilations": [1, 1], "groups": 1, "padding_algorithm": "EXPLICIT"}
+    torch.testing.assert_close(net._OPS["pointwise"](x, w, b, **kw), net._conv(x, w, b, **kw))

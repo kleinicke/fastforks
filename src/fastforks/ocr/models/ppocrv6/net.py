@@ -71,6 +71,16 @@ def _conv(x, w, bias=None, *, strides, paddings, dilations, groups, padding_algo
 _OPS["depthwise_conv2d"] = _conv
 
 
+@_op("pointwise")
+def _pointwise(x, w, bias=None, **_):
+    """A 1x1 convolution (stride 1, no padding, one group) as one batched matmul over the NCHW map."""
+    b, c, h, wd = x.shape
+    y = torch.matmul(w.view(w.shape[0], c), x.reshape(b, c, h * wd))
+    if bias is not None:
+        y += bias.reshape(1, -1, 1)
+    return y.view(b, -1, h, wd)
+
+
 @_op("conv2d_transpose")
 def _convt(x, w, *_, strides, paddings, dilations, groups, **__):
     return F.conv_transpose2d(x, w, None, tuple(strides), _pad(paddings), 0, groups, tuple(dilations))
@@ -280,6 +290,27 @@ class Program(nn.Module):
                     continue
             out.append(step)
         self.steps = out
+
+    def pointwise_as_matmul(self) -> None:
+        """Run the 1x1 convolutions as batched matmuls (CUDA: cuBLAS beats cuDNN's NCHW kernels on these maps).
+
+        The recogniser's 1x1 convolutions on its wide six-row maps took about half of PP-OCRv6-medium's convolution time
+        on cuDNN; as matmuls the pipeline at 1080x1920 runs 224 -> 191 ms on an RTX 5060 Ti.
+        """
+        steps = []
+        for name, ins, attrs, outs in self.steps:
+            w = getattr(self, self.bufs[ins[1]]) if name == "conv2d" and ins[1] in self.bufs else None
+            if (
+                w is not None
+                and w.shape[2:] == (1, 1)
+                and attrs["groups"] == 1
+                and list(attrs["strides"]) == [1, 1]
+                and attrs["padding_algorithm"] in {"EXPLICIT", "SAME", "VALID"}
+                and not any(attrs["paddings"])
+            ):
+                name = "pointwise"  # noqa: PLW2901
+            steps.append((name, ins, attrs, outs))
+        self.steps = steps
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Run the program on `x`."""

@@ -54,14 +54,16 @@ class Portable(v5.Portable):
 
 
 class Kernels(Portable):
-    """`Portable` with the image levels kernel and CUDA graphs of the networks."""
+    """`Portable` with the image levels kernel, 1x1 convolutions as matmuls and CUDA graphs of the networks."""
 
     module = Runner.module
     _levels = staticmethod(ocr_levels.levels)
 
     def __init__(self, ctx: Context) -> None:
-        """Capture graphs per input shape."""
+        """Route the 1x1 convolutions to cuBLAS and capture graphs per input shape."""
         super().__init__(ctx)
+        self.det.pointwise_as_matmul()
+        self.rec.pointwise_as_matmul()
         self.det_graphs = SmallShapeGraphs(super()._detect, pixels=_DET_GRAPH_PIXELS)
         self.rec_graphs = SmallShapeGraphs(super()._recognise, pixels=2**22)
 
