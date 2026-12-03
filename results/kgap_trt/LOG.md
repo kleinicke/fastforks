@@ -295,3 +295,10 @@ Re-keyed manifest, 7 golden.toml and `_measured_graphs.py`. Goldens (kernels): d
 
 ## 2026-12-03 ConvNeXt (classification + features) trunk: fs depthwise 7x7
 shared/convnext_trunk now runs the tiled `fs.dwconv7_nhwc` kernel for batch 1 (cuDNN branch for small maps dropped). 224x224 kernels, graph, ms (before -> after): convnext_small.fb_in1k 1.95 -> 1.74, base 2.19 -> 1.81, large 3.60 -> 3.08. 13 graph rows re-keyed (+fs tag), 17 convnext goldens pass, policy suite passes. Command: scratch tm harness (gpulock-low), RTX 5060 Ti, 2026-12-03.
+
+## 2026-12-03 profiles after the vit_gemm rebuild (no code change)
+- sam3 (103.5 vs TRT 89.5): GEMM-bound; only ~3-4 ms of small ops (layernorm 3.2 ms, adds 1.6 ms) left to fuse.
+- sapiens2-pose-0.4b (64.8 vs 61.5, 3 persons per call): ~3 % from TRT, GEMM-bound; fp32 decode elementwise ~2.7 ms per person is the only slack.
+- rt-monster (82 vs 44): ~18 ms copies at the fp32 regions, selective_px 11.7 ms; needs fp32-region copy fusion.
+- codeformer (23.7 vs 16.3): upsample 1.28 ms, copies 1.84 ms, affine_act 2.2 ms.
+- gem-x-body golden: npz sha mismatch vs golden.toml predates the rebuild; owner must regenerate.
