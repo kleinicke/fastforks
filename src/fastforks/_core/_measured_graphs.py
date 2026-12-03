@@ -246,7 +246,10 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Receipt SHA-256 c0e13510b384d70f2522f4033fab75d96fc7f1a58c42a0fb342a6735362bd446.
     # Receipt SHA-256 6f244a835b203a3063bc6790f09de10eea09fa7d05df3e5ca8f41401e8bd6812.
     ("coatnet_0_rw_224.sw_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_FVM_KERNELS, ("efe01c8c139a4b0c360f508d10ae1217f7e3f3431fd85824438ed1110773366c",)), _TORCH_214_ASYNC
+        (_FVM_KERNELS, ("efe01c8c139a4b0c360f508d10ae1217f7e3f3431fd85824438ed1110773366c",)),
+        _TORCH_214_ASYNC,
+        # Native allocator (the default). Deltas: -4.738 ms (6.592 -> 1.854; res 116 -> 136 MB), bit-identical.
+        _TORCH_214_NATIVE,
     ),
     ("mobilenet_v2.tv2_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
         _MOBILENET_V2,
@@ -2273,4 +2276,23 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
+    # rtmdet-l-coco@1 800x1344. Deltas: -0.962 ms (6.100 -> 5.138; res 308 -> 374 MB), bit-identical.
+    # Rows in the maintainers' log: kgap_trt/graph_admit_2026-12-03.jsonl
+    ("rtmdet-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (_FVM_KERNELS, ("5a0be7c4a8123d1e634ce09b08682af373f503de2040e1532d254791f9332cec",)), _TORCH_214_NATIVE
+    ),
+    # yolox-l@1 800x1344. Deltas: -0.540 ms (5.240 -> 4.700; res 260 -> 322 MB), bit-identical.
+    # Rows in the maintainers' log: kgap_trt/graph_admit_2026-12-03.jsonl
+    ("yolox-l@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (_FVM_KERNELS, ("1e6b7fa6240375370b2a8a8eab9066b3cdd43fd1d0bfa8d2027fd3a51def2917",)), _TORCH_214_NATIVE
+    ),
+    # retinaface-mobilenet0.25@1 1080x1920. Deltas: -0.910 ms (3.080 -> 2.170; res 130 -> 176 MB), bit-identical.
+    # Rows in the maintainers' log: kgap_trt/graph_admit_2026-12-03.jsonl
+    (
+        "retinaface-mobilenet0.25@1",
+        "kernels",
+        "float16",
+        "pose-image",
+        (("f32-chw-contiguous", (3, 1080, 1920)),),
+    ): _profiles(_RETINAFACE_MOBILENET, _TORCH_214_NATIVE),
 }

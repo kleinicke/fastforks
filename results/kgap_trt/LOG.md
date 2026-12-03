@@ -363,3 +363,14 @@ Not done: a fused hardswish + affine kernel (~0.9 ms more) and an NHWC rewrite w
 
 ## Item 5a: focalnet odd-channel modulation conv (2026-12-03)
 `_optimize/cnn.py::pad_split_convs`: Conv2d (out % 8 != 0) feeding only `torch.split(dim=1)` is zero-padded to a multiple of 8 (extra unread chunk). cuDNN no longer runs a layout transform per call. focalnet_tiny_srf 224 graph-env: 2.29 -> 1.63 ms (TRT 0.864). Generic for all focalnet refs. Kernels + portable GPU goldens (18) pass; unit test added in tests/test_optimize.py.
+
+## Item 5b: graph admissions, native allocator (2026-12-03)
+Rows: results/kgap_trt/graph_admit_2026-12-03.jsonl (scratch/ga_cls.py: eager vs admitted graph, same process, native allocator, OMP 4, 1 torch thread, outputs compared with torch.equal).
+| ref | size | eager ms | graph ms | identical |
+|---|---|---|---|---|
+| coatnet_0_rw_224 (native profile added to the existing async entry) | 224 | 6.59 | 1.85 | yes |
+| rtmdet-l-coco | 800x1344 | 6.10 | 5.14 | yes |
+| yolox-l | 800x1344 | 5.24 | 4.70 | yes |
+| retinaface-mobilenet0.25 | 1080x1920 | 3.08 | 2.17 | yes |
+Not admitted (no gain, GPU-bound): rtmdet-x, yolox-x (-1 %), yunet-n/s (+6 %/+4 %), isnet, hed (0 %), shufflenet_v2 (-7 %, 0.975 -> 0.908), tiny_vit_21m_512 (-10 %, candidate).
+Also: focalnet odd-channel conv pad (Item 5a, commit 1a769680f).
