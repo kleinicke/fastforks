@@ -282,3 +282,7 @@ Not done: padded weights to read the full buffer (changes fp16 accumulation orde
 Profile showed 40 stage-3 spatial-reduction convs running as cuDNN tf32 conv with half<->float converts (1.4 ms of 9.9).
 kernel == stride, so the Kernels path now patchifies and uses an fp16 linear. 1024x2048 graph 9.56 -> 8.03 ms (TRT 7.03). Goldens (4 segformer kernels) pass.
 Also GEM-X: the earlier 6% slowdown is expected fixed by f2784159a (not locally verifiable).
+
+## 2026-12-03 uvdoc, rtdetrv2-s profiles: no change
+uvdoc 512x512 graph 1.91 ms: GPU 1.63 ms, ~1.4 ms in 11+11 dilated-conv implicit-GEMM kernels (cuDNN 'indexed'); no cheaper dilated conv found without a custom kernel; TRT 0.85 fuses them.
+rtdetrv2-s 800x1344 (4.10 ms, GPU 3.77, TRT 1.8): fp32 query-selection GEMMs (magma/simt sgemm ~0.5 ms) plus 505 small launches. TF32 for enc_output.proj: 4.10 -> 4.06 ms only (1%), reverted. The rest is launch/elementwise count (44 half adds, 9 grid_sampler); a fused deformable-attention kernel would be the next angle.
