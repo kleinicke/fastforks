@@ -20,11 +20,11 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`isnet`](#isnet) | yes | – | 12.1, 3.2x | 522, 0.5x |
 | [`isnet-general-use`](#isnet) | yes | – | 12.1, 3.2x | 522, 0.5x |
 | [`matanyone`](#matanyone) | no | – | 911, 1.3x | 2706, 0.84x |
-| [`rmbg-2.0`](#birefnet) | no | – | 121, 1.2x | 1296, 0.65x |
+| [`rmbg-2.0`](#birefnet) | no | – | 103, 1.4x | 1116, 0.56x |
 | [`u2net`](#u2net) | yes | – | 5.18, 3.1x | 236, 0.47x |
 | [`u2net-human-seg`](#u2net) | yes | – | 5.14, 3.1x | 236, 0.47x |
 | [`u2netp`](#u2net) | yes | – | 2.92, 5.1x | 124, 0.39x |
-| [`vitmatte-b`](#vitmatte) | yes | – | 146, 1.8x | 832, 0.16x |
+| [`vitmatte-b`](#vitmatte) | yes | – | 83.9, 3.1x | 790, 0.15x |
 | [`vitmatte-s`](#vitmatte) | yes | – | 84.1, 1.7x | 1404, 0.54x |
 
 <a id="ben2"></a>
@@ -91,7 +91,7 @@ Commercial use: `birefnet`, `birefnet-lite`: yes; `rmbg-2.0`: **no** (weights: C
 |---|---|---|---|---|
 | `birefnet` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 234<br>133<br>103<br>138<br>87.8 | 1666 / 1930<br>1165 / 1288<br>1062 / 1116<br>1874 / 1932<br>1753 / 1814 |
 | `birefnet-lite` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 75.1<br>58.1<br>47.6<br>50.2<br>49.0 | 913 / 974<br>748 / 792<br>594 / 660<br>1469 / 1552<br>874 / 934 |
-| `rmbg-2.0` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 149<br>133<br>121<br>110<br>88.1 | 1672 / 1990<br>1165 / 1288<br>1145 / 1296<br>1874 / 1932<br>1723 / 1784 |
+| `rmbg-2.0` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 149<br>133<br>103<br>110<br>88.1 | 1672 / 1990<br>1165 / 1288<br>1062 / 1116<br>1874 / 1932<br>1723 / 1784 |
 
 <details><summary>Details</summary>
 
@@ -115,7 +115,7 @@ Commercial use: `birefnet`, `birefnet-lite`: yes; `rmbg-2.0`: **no** (weights: C
 - `birefnet-lite` original 1080x1920: the authors' float16 model option; HF ZhengPeng7/BiRefNet_lite@aa62cd87eafb birefnet.py, the card's resize / normalisation / sigmoid / resize back
 - `birefnet-lite` portable 1080x1920, kernels 1080x1920: The final eager CUDA FP16 decoder processes row strips with a two-row halo. One synthetic input and an odd-size two-image batch matched bitwise. Three labeled DIS-VD masks also matched bitwise.
 - `rmbg-2.0` original 1080x1920: the authors' float16 model option; HF briaai/RMBG-2.0@2fd7b4b0f239 birefnet.py, the card's resize / normalisation / sigmoid / resize back
-- `rmbg-2.0` portable 1080x1920, kernels 1080x1920: The final eager CUDA FP16 decoder processes row strips with a two-row halo. One synthetic input and an odd-size two-image batch matched bitwise.
+- `rmbg-2.0` portable 1080x1920: The final eager CUDA FP16 decoder processes row strips with a two-row halo. One synthetic input and an odd-size two-image batch matched bitwise.
 - `birefnet` load / first call: original 3.6 s / 0.387 s, portable 0.46 s / 0.556 s, kernels 13.58 s / 0.368 s
 - `birefnet-lite` load / first call: original 8.04 s / 1.104 s, portable 0.67 s / 0.42 s, kernels 0.2 s / 0.471 s
 - `rmbg-2.0` load / first call: original 6.42 s / 0.942 s, portable 0.94 s / 0.494 s, kernels 0.64 s / 0.471 s
@@ -394,7 +394,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `vitmatte-s` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 140<br>102<br>84.1<br>81.9<br>54.6 | 2536 / 2582<br>1401 / 1524<br>1305 / 1404<br>1025 / 1284<br>876 / 920 |
-| `vitmatte-b` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 257<br>180<br>146<br>157<br>108 | 5070 / 5128<br>891 / 1036<br>747 / 832<br>1166 / 1472<br>1233 / 1262 |
+| `vitmatte-b` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 257<br>180<br>83.9<br>157<br>108 | 5070 / 5128<br>891 / 1036<br>722 / 790<br>1166 / 1472<br>1233 / 1262 |
 
 <details><summary>Details</summary>
 
@@ -413,7 +413,7 @@ Commercial use: yes.
 - `vitmatte-b` 1080x1920, first call: portable + torch.compile 33 s (cold Inductor cache), TensorRT fp16 49 s (ONNX + engine).
 - `vitmatte-s` original 1080x1920: the authors' mixed-precision option (float16); transformers 5.19.0 VitMatteForImageMatting, normalise / trimap / pad 32 / crop
 - `vitmatte-b` original 1080x1920: the authors' mixed-precision option (float16); transformers 5.19.0 VitMatteForImageMatting, normalise / trimap / pad 32 / crop
-- `vitmatte-b` portable 1080x1920, kernels 1080x1920: The 1080p decoder changes reduce paired peak allocation by 657 MiB portable and 706 MiB kernels. All four standard and labeled alphas match in each mode. The odd-size two-image kernels stress test differs by at most 0.000453 alpha.
+- `vitmatte-b` portable 1080x1920: The 1080p decoder changes reduce paired peak allocation by 657 MiB portable and 706 MiB kernels. All four standard and labeled alphas match in each mode. The odd-size two-image kernels stress test differs by at most 0.000453 alpha.
 - `vitmatte-s` load / first call: original 2.85 s / 0.722 s, portable 0.16 s / 0.413 s, kernels 1.3 s / 0.202 s
 - `vitmatte-b` load / first call: original 0.21 s / 0.562 s, portable 0.52 s / 0.35 s, kernels 1.32 s / 0.249 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5

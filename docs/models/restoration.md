@@ -24,7 +24,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`hat-x4`](#hat) | yes | 822, 3.7x | 1284, 0.21x |
 | [`nafnet-gopro`](#nafnet) | yes | 31.3, 2.0x | 408, 0.67x |
 | [`nafnet-sidd`](#nafnet) | yes | 22.5, 3.2x | 536, 0.73x |
-| [`real-hat-gan-x4`](#hat) | yes | 1234, 2.5x | 1510, 0.25x |
+| [`real-hat-gan-x4`](#hat) | yes | 823, 3.7x | 1284, 0.21x |
 | [`realesr-general-x4v3`](#compact) | yes | 24.0, 1.8x | 164, 0.8x |
 | [`realesrgan-x2plus`](#realesrgan) | yes | 62.4, 2.1x | 214, 0.33x |
 | [`realesrgan-x4plus`](#realesrgan) | yes | 239, 2.6x | 314, 0.13x |
@@ -37,9 +37,9 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`seedvr2-7b`](#seedvr2) | yes | 2781 | 3814 |
 | [`span-x2`](#span) | yes | 14.9, 1.6x | 522, 0.81x |
 | [`span-x4`](#span) | yes | 14.6, 1.8x | 522, 0.81x |
-| [`swin2sr-x2`](#swin2sr) | yes | 721, 3.6x | 1636, 1.0x |
-| [`swin2sr-x4`](#swin2sr) | yes | 745, 3.9x | 1736, 0.8x |
-| [`swin2sr-x4-real`](#swin2sr) | yes | 751, 3.4x | 1734, 0.65x |
+| [`swin2sr-x2`](#swin2sr) | yes | 489, 5.2x | 1436, 0.91x |
+| [`swin2sr-x4`](#swin2sr) | yes | 514, 5.7x | 1736, 0.8x |
+| [`swin2sr-x4-real`](#swin2sr) | yes | 521, 4.8x | 1436, 0.54x |
 | [`swinir-l-x4-real`](#swinir) | yes | 896, 4.1x | 1794, 0.65x |
 | [`swinir-m-x2`](#swinir) | yes | 553, 5.9x | 1454, 0.8x |
 | [`swinir-m-x4`](#swinir) | yes | 576, 6.1x | 1456, 0.71x |
@@ -347,7 +347,7 @@ Commercial use: yes.
 | `hat-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>346<br>–<br>217 | –<br>658 / 1002<br>–<br>681 / 682 |
 | `hat-s-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2402<br>1072<br>595<br>750<br>604 | 5018 / 5644<br>1984 / 2148<br>818 / 988<br>2352 / 3068<br>1915 / 1940 |
 | `hat-s-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>233<br>–<br>141 | –<br>531 / 782<br>–<br>533 / 534 |
-| `real-hat-gan-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3038<br>1428<br>1234<br>1185<br>961 | 5318 / 6106<br>1430 / 2070<br>1312 / 1510<br>1811 / 2750<br>2515 / 2540 |
+| `real-hat-gan-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3038<br>1428<br>823<br>1185<br>961 | 5318 / 6106<br>1430 / 2070<br>1044 / 1284<br>1811 / 2750<br>2515 / 2540 |
 | `real-hat-gan-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>346<br>–<br>217 | –<br>658 / 1002<br>–<br>681 / 682 |
 
 <details><summary>Details</summary>
@@ -373,7 +373,7 @@ Commercial use: yes.
 - `hat-x4` original 512x512: .half() on 1 modules, fp16 inputs; upstream hat_model.py test, float32, no tile
 - `hat-s-x4` original 512x512: .half() on 1 modules, fp16 inputs; upstream hat_model.py test, float32, no tile
 - `real-hat-gan-x4` original 512x512: .half() on 1 modules, fp16 inputs; upstream hat_model.py test, float32, no tile
-- `real-hat-gan-x4` portable 512x512, kernels 512x512: Compact shifted-window labels and bounded overlapping key/value rows. Synthetic, three DIV2K outputs and an odd-sized two-image HAT-S batch matched exactly.
+- `real-hat-gan-x4` portable 512x512: Compact shifted-window labels and bounded overlapping key/value rows. Synthetic, three DIV2K outputs and an odd-sized two-image HAT-S batch matched exactly.
 - `hat-x4` load / first call: original 1.75 s / 5.422 s, portable 0.47 s / 1.809 s, kernels 1.36 s / 1.569 s
 - `hat-s-x4` load / first call: original 3.14 s / 4.407 s, portable 0.35 s / 1.268 s, kernels 1.58 s / 1.068 s
 - `real-hat-gan-x4` load / first call: original 1.96 s / 5.412 s, portable 1.24 s / 1.769 s, kernels 1.49 s / 1.562 s
@@ -848,9 +848,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `swin2sr-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2922<br>932<br>745<br>496<br>556 | 1488 / 2160<br>1463 / 2276<br>1459 / 1736<br>1308 / 1556<br>5410 / 5470 |
-| `swin2sr-x2` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2565<br>909<br>721<br>482<br>547 | 1488 / 1578<br>1459 / 1554<br>1459 / 1636<br>1308 / 1516<br>4941 / 4997 |
-| `swin2sr-x4-real` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2527<br>960<br>751<br>508<br>562 | 2321 / 2660<br>1459 / 1556<br>1459 / 1734<br>1308 / 1556<br>5409 / 5468 |
+| `swin2sr-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2922<br>932<br>514<br>496<br>556 | 1488 / 2160<br>1463 / 2276<br>1224 / 1736<br>1308 / 1556<br>5410 / 5470 |
+| `swin2sr-x2` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2565<br>909<br>489<br>482<br>547 | 1488 / 1578<br>1459 / 1554<br>1168 / 1436<br>1308 / 1516<br>4941 / 4997 |
+| `swin2sr-x4-real` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2527<br>960<br>521<br>508<br>562 | 2321 / 2660<br>1459 / 1556<br>1168 / 1436<br>1308 / 1556<br>5409 / 5468 |
 
 <details><summary>Details</summary>
 

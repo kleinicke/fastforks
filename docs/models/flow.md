@@ -15,9 +15,9 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`flowformer-small-chairs`](#flowformer) | yes | 11.031 | 3951 | 8822 |
 | [`flowformer-small-sintel`](#flowformer) | yes | 3.978 † | 3958 | 8822 |
 | [`flowformer-small-things`](#flowformer) | yes | 7.005 | 3950 | 8822 |
-| [`flowseek-t`](#flowseek) | yes | 1.348 † | 255, 1.8x | 1154, 0.12x |
-| [`flowseek-t-things`](#flowseek) | yes | 4.141 | 254, 1.8x | 1154, 0.12x |
-| [`flowseek-t-things-notartan`](#flowseek) | yes | 3.937 | 254, 1.8x | 1154, 0.12x |
+| [`flowseek-t`](#flowseek) | yes | 1.348 † | 171, 2.7x | 1260, 0.13x |
+| [`flowseek-t-things`](#flowseek) | yes | 4.141 | 171, 2.7x | 1260, 0.13x |
+| [`flowseek-t-things-notartan`](#flowseek) | yes | 3.937 | 171, 2.7x | 1260, 0.13x |
 | [`gmflow-scale1-mixdata`](#gmflow) | yes | 3.697 ? | 204, 3.7x | 682, 0.081x |
 | [`gmflow-scale1-things`](#gmflow) | yes | 10.346 | 204, 3.7x | 700, 0.083x |
 | [`gmflow-scale2-mixdata`](#gmflow) | yes | 2.389 ? | 915, 1.8x | 3204, 0.37x |
@@ -42,7 +42,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`raft-large-kitti`](#raft) | yes | 0.614 † | 84.2, 5.7x | 352, 0.032x |
 | [`raft-large-things`](#raft) | yes | 4.834 | 83.5, 5.8x | 352, 0.032x |
 | [`raft-small`](#raft) | yes | 7.834 | 36.5, 5.4x | 204, 0.019x |
-| [`recover-cx`](#recover) | yes | 1.043 † | 89.8, 2.0x | 892, 0.76x |
+| [`recover-cx`](#recover) | yes | 1.043 † | 68.6, 2.6x | 612, 0.52x |
 | [`recover-mn`](#recover) | yes | 1.681 † | 41.8, 2.5x | 676, 0.65x |
 | [`recover-rn`](#recover) | yes | 1.292 † | 51.3, 2.5x | 672, 0.64x |
 | [`sea-raft-m`](#sea_raft) | yes | 0.880 † | 73.4, 5.0x | 454, 0.053x |
@@ -53,8 +53,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`sea-raft-s-kitti`](#sea_raft) | yes | 0.935 † | 50.7, 5.9x | 432, 0.051x |
 | [`sea-raft-s-spring`](#sea_raft) | yes | 7.757 † | 16.2, 2.6x | 172, 0.23x |
 | [`waft-a1`](#waft) | yes | 2.621 | 390, 3.9x | 1664, 0.28x |
-| [`waft-a1-kitti`](#waft) | yes | 0.696 † | 519, 3.0x | 2264, 0.38x |
-| [`waft-a1-sintel`](#waft) | yes | 0.993 † | 519, 3.0x | 2264, 0.38x |
+| [`waft-a1-kitti`](#waft) | yes | 0.696 † | 390, 3.9x | 1664, 0.28x |
+| [`waft-a1-sintel`](#waft) | yes | 0.993 † | 390, 3.9x | 1664, 0.28x |
 
 † trained or fine-tuned on this dataset's public images; not a zero-shot result.
 
@@ -155,9 +155,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `flowseek-t` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 650<br>457<br>396<br>255<br>258<br>168 | 9902 / 10052<br>8693 / 9880<br>6123 / 6252<br>1100 / 1154<br>6126 / 6212<br>11328 / 11350 |
-| `flowseek-t-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 650<br>458<br>395<br>254<br>258<br>168 | 9902 / 10012<br>8693 / 9820<br>6123 / 6312<br>1100 / 1154<br>6126 / 6212<br>11330 / 11352 |
-| `flowseek-t-things-notartan` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 651<br>458<br>395<br>254<br>258<br>168 | 9902 / 10052<br>8693 / 9820<br>6123 / 6312<br>1100 / 1154<br>6126 / 6212<br>11328 / 11350 |
+| `flowseek-t` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 650<br>457<br>396<br>171<br>258<br>168 | 9902 / 10052<br>8693 / 9880<br>6123 / 6252<br>1100 / 1260<br>6126 / 6212<br>11328 / 11350 |
+| `flowseek-t-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 650<br>458<br>395<br>171<br>258<br>168 | 9902 / 10012<br>8693 / 9820<br>6123 / 6312<br>1100 / 1260<br>6126 / 6212<br>11330 / 11352 |
+| `flowseek-t-things-notartan` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 651<br>458<br>395<br>171<br>258<br>168 | 9902 / 10052<br>8693 / 9820<br>6123 / 6312<br>1100 / 1260<br>6126 / 6212<br>11328 / 11350 |
 
 <details><summary>Details</summary>
 
@@ -179,13 +179,13 @@ Commercial use: yes.
 - `flowseek-t-things-notartan` 1080x1920, first call: portable + torch.compile 54 s (cold Inductor cache), TensorRT fp16 98 s (ONNX + engine).
 - `flowseek-t` original (fp32) 1080x1920: upstream FlowSeek (flowseek-T.json), iters=4
 - `flowseek-t` original 1080x1920: torch.autocast(float16) around the call; upstream FlowSeek (flowseek-T.json), iters=4
-- `flowseek-t` portable 1080x1920, kernels 1080x1920: Releases consumed features and merges depth features per image in eager CUDA. Synthetic and three KITTI flows and an odd-size two-image batch match bitwise.
+- `flowseek-t` portable 1080x1920: Releases consumed features and merges depth features per image in eager CUDA. Synthetic and three KITTI flows and an odd-size two-image batch match bitwise.
 - `flowseek-t-things` original (fp32) 1080x1920: upstream FlowSeek (flowseek-T.json), iters=4
 - `flowseek-t-things` original 1080x1920: torch.autocast(float16) around the call; upstream FlowSeek (flowseek-T.json), iters=4
-- `flowseek-t-things` portable 1080x1920, kernels 1080x1920: Current correlation lifetimes and per-image depth-feature merging.
+- `flowseek-t-things` portable 1080x1920: Current correlation lifetimes and per-image depth-feature merging.
 - `flowseek-t-things-notartan` original (fp32) 1080x1920: upstream FlowSeek (flowseek-T.json), iters=4
 - `flowseek-t-things-notartan` original 1080x1920: torch.autocast(float16) around the call; upstream FlowSeek (flowseek-T.json), iters=4
-- `flowseek-t-things-notartan` portable 1080x1920, kernels 1080x1920: Current correlation lifetimes and per-image depth-feature merging.
+- `flowseek-t-things-notartan` portable 1080x1920: Current correlation lifetimes and per-image depth-feature merging.
 - `flowseek-t` load / first call: original 0.87 s / 0.629 s, portable 0.18 s / 0.458 s (375x1242), kernels 0.28 s / 0.382 s (375x1242)
 - `flowseek-t-things` load / first call: original 0.78 s / 0.459 s, portable 0.18 s / 0.469 s (375x1242), kernels 0.67 s / 0.404 s (375x1242)
 - `flowseek-t-things-notartan` load / first call: original 0.81 s / 0.459 s, portable 0.18 s / 0.46 s (375x1242), kernels 0.37 s / 0.383 s (375x1242)
@@ -782,7 +782,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `recover-cx` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 179<br>107<br>89.8<br>89.9<br>47.5 | 1066 / 1168<br>733 / 892<br>733 / 892<br>504 / 572<br>603 / 632 |
+| `recover-cx` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 179<br>107<br>68.6<br>89.9<br>47.5 | 1066 / 1168<br>733 / 892<br>559 / 612<br>504 / 572<br>603 / 632 |
 | `recover-rn` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 130<br>64.1<br>51.3<br>48.8<br>28.9 | 950 / 1046<br>590 / 672<br>590 / 672<br>375 / 432<br>419 / 466 |
 | `recover-mn` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 103<br>45.5<br>41.8<br>32.2<br>21.2 | 921 / 1036<br>580 / 676<br>580 / 676<br>365 / 416<br>425 / 466 |
 
@@ -950,8 +950,8 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `waft-a1` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1533<br>741<br>390<br>610<br>343 | 5537 / 5916<br>1832 / 2196<br>1410 / 1664<br>3479 / 3638<br>1625 / 1672 |
-| `waft-a1-kitti` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1533<br>741<br>519<br>610<br>343 | 5537 / 5936<br>1832 / 2196<br>1851 / 2264<br>3479 / 3758<br>1625 / 1672 |
-| `waft-a1-sintel` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1533<br>741<br>519<br>610<br>343 | 5537 / 5916<br>1832 / 2196<br>1851 / 2264<br>3479 / 3578<br>1625 / 1672 |
+| `waft-a1-kitti` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1533<br>741<br>390<br>610<br>343 | 5537 / 5936<br>1832 / 2196<br>1410 / 1664<br>3479 / 3758<br>1625 / 1672 |
+| `waft-a1-sintel` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1533<br>741<br>390<br>610<br>343 | 5537 / 5916<br>1832 / 2196<br>1410 / 1664<br>3479 / 3578<br>1625 / 1672 |
 
 <details><summary>Details</summary>
 

@@ -17,7 +17,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`lingbot-map`](#lingbot_map) | yes | 520, 1.9x | 5932, 0.77x |
 | [`mapanything-apache`](#mapanything) | yes | 449, 4.4x | 3512, 0.4x |
 | [`mvsanywhere`](#mvsanywhere) | no | 35.2, 6.2x | 760, 0.51x |
-| [`mvsplat-re10k`](#mvsplat) | yes | 145, 1.9x | 1212, 0.29x |
+| [`mvsplat-re10k`](#mvsplat) | yes | 124, 2.3x | 1056, 0.25x |
 | [`patchmatchnet`](#patchmatchnet) | yes | 29.5, 7.4x | 772, 0.61x |
 | [`pi3`](#pi3) | no | 560, 1.9x | 2296, 0.38x |
 | [`resplat-base-re10k`](#resplat) | no | 1169, 2.2x | 5546, 0.44x |
@@ -325,7 +325,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mvsplat-re10k` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 279<br>182<br>145<br>115<br>106 | 2889 / 4160<br>1134 / 1212<br>1134 / 1212<br>2762 / 2810<br>4953 / 4972 |
+| `mvsplat-re10k` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 279<br>182<br>124<br>115<br>106 | 2889 / 4160<br>1134 / 1212<br>925 / 1056<br>2762 / 2810<br>4953 / 4972 |
 
 <details><summary>Details</summary>
 
