@@ -30,13 +30,13 @@ upstream = "https://github.com/msu-video-group/memfof@a51de9fc59c6fe20ba08e07937
 settings = "CPU float32, upstream MEMFOF iters=8, frames (image1, image1, image2), forward flow, scale_and_forward_flow scale=0, skimage astronaut.png 384x512 crop + affine warp as raft_flow.py, torch 2.14.1+cu130"
 
 [validated."memfof-kitti@1"]
-kernels = ["flow_upsample@5eca8c1a6d3b:sm_120", "raft_flow@639b3b16ea48:sm_120"]
-symbols = {"flow_upsample" = {"convex" = "5b88fdc76d913071"}, "raft_flow" = {"corr_lookup_c1024_r4" = "7d05240c9a4093e7"}}
+kernels = ["cudnn_hacc@cudnn92400", "dpt_fused@48e0065bb7cf:sm_120", "flow_upsample@5eca8c1a6d3b:sm_120", "fs@f6f8de2cca1e:sm_120", "raft_flow@74e2660e23d2:sm_120"]
+symbols = {"dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a628bb6c93ea5c0", "dpt_gemm" = "9ae0a597c481165c", "dpt_head_dot" = "4e1fdc73e46c77bd", "dpt_patches" = "7879a4c7d44a30f9"}, "flow_upsample" = {"convex" = "5b88fdc76d913071"}, "fs" = {"dwconv7_nhwc" = "eeffb6aab31d61c3"}, "raft_flow" = {"affine_act" = "d1e58a324319fca9", "avgpool2" = "fdc07ac31850ce85", "bias_res_relu8" = "7b3f97fff4fb0590", "convflow1" = "f43537b49ebe993b", "corr_lookup_c1024_r4" = "7d05240c9a4093e7", "corr_lookup_c128_r3" = "b89a1401e3e4b023", "corr_lookup_c128_r4_l1" = "65fcd3e040b73d47", "corr_lookup_c256_r4" = "0daca3cb119feb1c", "corr_lookup_flowformer" = "94d41a7cc1fee2d9", "dwconv7_ln_384" = "0ca33eb3a73a9ae8", "flow_head_out_128" = "e8003b76dc88d231", "flow_head_out_256" = "7cd09dba2ae48979", "gru_update" = "b1e18eb0446282ba", "gru_zr" = "f8c5fa2323141b90", "in_apply" = "18e371b7ac12892e", "in_stats_final" = "acfba10da34207e6", "in_stats_partial" = "d14e85ebb90da864", "init_coords" = "74efe2628f9c0ba4", "prep_image" = "a7a15c0a03836669", "upsample_bilinear" = "2c6947da8c41602f", "upsample_convex" = "6727edbc08344c3a", "write_flow" = "076dd1934b9b2c0d"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-25"
-mean_px = 0.00037
-p99_px = 0.0016
+date = "2026-12-03"
+mean_px = 0.00052
+p99_px = 0.00245
 
 [validated."memfof-kitti@1".windows]
 kernels = ["flow_upsample@5eca8c1a6d3b:sm_120", "raft_flow@639b3b16ea48:sm_120"]
@@ -48,13 +48,13 @@ mean_px = 0.00037
 p99_px = 0.0016
 
 [validated."memfof-sintel@1"]
-kernels = ["flow_upsample@5eca8c1a6d3b:sm_120", "raft_flow@639b3b16ea48:sm_120"]
-symbols = {"flow_upsample" = {"convex" = "5b88fdc76d913071"}, "raft_flow" = {"corr_lookup_c1024_r4" = "7d05240c9a4093e7"}}
+kernels = ["cudnn_hacc@cudnn92400", "dpt_fused@48e0065bb7cf:sm_120", "flow_upsample@5eca8c1a6d3b:sm_120", "fs@f6f8de2cca1e:sm_120", "raft_flow@74e2660e23d2:sm_120"]
+symbols = {"dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a628bb6c93ea5c0", "dpt_gemm" = "9ae0a597c481165c", "dpt_head_dot" = "4e1fdc73e46c77bd", "dpt_patches" = "7879a4c7d44a30f9"}, "flow_upsample" = {"convex" = "5b88fdc76d913071"}, "fs" = {"dwconv7_nhwc" = "eeffb6aab31d61c3"}, "raft_flow" = {"affine_act" = "d1e58a324319fca9", "avgpool2" = "fdc07ac31850ce85", "bias_res_relu8" = "7b3f97fff4fb0590", "convflow1" = "f43537b49ebe993b", "corr_lookup_c1024_r4" = "7d05240c9a4093e7", "corr_lookup_c128_r3" = "b89a1401e3e4b023", "corr_lookup_c128_r4_l1" = "65fcd3e040b73d47", "corr_lookup_c256_r4" = "0daca3cb119feb1c", "corr_lookup_flowformer" = "94d41a7cc1fee2d9", "dwconv7_ln_384" = "0ca33eb3a73a9ae8", "flow_head_out_128" = "e8003b76dc88d231", "flow_head_out_256" = "7cd09dba2ae48979", "gru_update" = "b1e18eb0446282ba", "gru_zr" = "f8c5fa2323141b90", "in_apply" = "18e371b7ac12892e", "in_stats_final" = "acfba10da34207e6", "in_stats_partial" = "d14e85ebb90da864", "init_coords" = "74efe2628f9c0ba4", "prep_image" = "a7a15c0a03836669", "upsample_bilinear" = "2c6947da8c41602f", "upsample_convex" = "6727edbc08344c3a", "write_flow" = "076dd1934b9b2c0d"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-25"
-mean_px = 0.00042
-p99_px = 0.00214
+date = "2026-12-03"
+mean_px = 0.0006
+p99_px = 0.00264
 
 [validated."memfof-sintel@1".windows]
 kernels = ["flow_upsample@5eca8c1a6d3b:sm_120", "raft_flow@639b3b16ea48:sm_120"]
@@ -66,13 +66,13 @@ mean_px = 0.00042
 p99_px = 0.00214
 
 [validated."memfof-spring@1"]
-kernels = ["flow_upsample@5eca8c1a6d3b:sm_120", "raft_flow@639b3b16ea48:sm_120"]
-symbols = {"flow_upsample" = {"convex" = "5b88fdc76d913071"}, "raft_flow" = {"corr_lookup_c1024_r4" = "7d05240c9a4093e7"}}
+kernels = ["cudnn_hacc@cudnn92400", "dpt_fused@48e0065bb7cf:sm_120", "flow_upsample@5eca8c1a6d3b:sm_120", "fs@f6f8de2cca1e:sm_120", "raft_flow@74e2660e23d2:sm_120"]
+symbols = {"dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a628bb6c93ea5c0", "dpt_gemm" = "9ae0a597c481165c", "dpt_head_dot" = "4e1fdc73e46c77bd", "dpt_patches" = "7879a4c7d44a30f9"}, "flow_upsample" = {"convex" = "5b88fdc76d913071"}, "fs" = {"dwconv7_nhwc" = "eeffb6aab31d61c3"}, "raft_flow" = {"affine_act" = "d1e58a324319fca9", "avgpool2" = "fdc07ac31850ce85", "bias_res_relu8" = "7b3f97fff4fb0590", "convflow1" = "f43537b49ebe993b", "corr_lookup_c1024_r4" = "7d05240c9a4093e7", "corr_lookup_c128_r3" = "b89a1401e3e4b023", "corr_lookup_c128_r4_l1" = "65fcd3e040b73d47", "corr_lookup_c256_r4" = "0daca3cb119feb1c", "corr_lookup_flowformer" = "94d41a7cc1fee2d9", "dwconv7_ln_384" = "0ca33eb3a73a9ae8", "flow_head_out_128" = "e8003b76dc88d231", "flow_head_out_256" = "7cd09dba2ae48979", "gru_update" = "b1e18eb0446282ba", "gru_zr" = "f8c5fa2323141b90", "in_apply" = "18e371b7ac12892e", "in_stats_final" = "acfba10da34207e6", "in_stats_partial" = "d14e85ebb90da864", "init_coords" = "74efe2628f9c0ba4", "prep_image" = "a7a15c0a03836669", "upsample_bilinear" = "2c6947da8c41602f", "upsample_convex" = "6727edbc08344c3a", "write_flow" = "076dd1934b9b2c0d"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-25"
-mean_px = 0.00071
-p99_px = 0.00445
+date = "2026-12-03"
+mean_px = 0.00098
+p99_px = 0.00525
 
 [validated."memfof-spring@1".windows]
 kernels = ["flow_upsample@5eca8c1a6d3b:sm_120", "raft_flow@639b3b16ea48:sm_120"]
@@ -84,13 +84,13 @@ mean_px = 0.00071
 p99_px = 0.00445
 
 [validated."memfof@1"]
-kernels = ["flow_upsample@5eca8c1a6d3b:sm_120", "raft_flow@639b3b16ea48:sm_120"]
-symbols = {"flow_upsample" = {"convex" = "5b88fdc76d913071"}, "raft_flow" = {"corr_lookup_c1024_r4" = "7d05240c9a4093e7"}}
+kernels = ["cudnn_hacc@cudnn92400", "dpt_fused@48e0065bb7cf:sm_120", "flow_upsample@5eca8c1a6d3b:sm_120", "fs@f6f8de2cca1e:sm_120", "raft_flow@74e2660e23d2:sm_120"]
+symbols = {"dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a628bb6c93ea5c0", "dpt_gemm" = "9ae0a597c481165c", "dpt_head_dot" = "4e1fdc73e46c77bd", "dpt_patches" = "7879a4c7d44a30f9"}, "flow_upsample" = {"convex" = "5b88fdc76d913071"}, "fs" = {"dwconv7_nhwc" = "eeffb6aab31d61c3"}, "raft_flow" = {"affine_act" = "d1e58a324319fca9", "avgpool2" = "fdc07ac31850ce85", "bias_res_relu8" = "7b3f97fff4fb0590", "convflow1" = "f43537b49ebe993b", "corr_lookup_c1024_r4" = "7d05240c9a4093e7", "corr_lookup_c128_r3" = "b89a1401e3e4b023", "corr_lookup_c128_r4_l1" = "65fcd3e040b73d47", "corr_lookup_c256_r4" = "0daca3cb119feb1c", "corr_lookup_flowformer" = "94d41a7cc1fee2d9", "dwconv7_ln_384" = "0ca33eb3a73a9ae8", "flow_head_out_128" = "e8003b76dc88d231", "flow_head_out_256" = "7cd09dba2ae48979", "gru_update" = "b1e18eb0446282ba", "gru_zr" = "f8c5fa2323141b90", "in_apply" = "18e371b7ac12892e", "in_stats_final" = "acfba10da34207e6", "in_stats_partial" = "d14e85ebb90da864", "init_coords" = "74efe2628f9c0ba4", "prep_image" = "a7a15c0a03836669", "upsample_bilinear" = "2c6947da8c41602f", "upsample_convex" = "6727edbc08344c3a", "write_flow" = "076dd1934b9b2c0d"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-25"
-mean_px = 0.00057
-p99_px = 0.00266
+date = "2026-12-03"
+mean_px = 0.00081
+p99_px = 0.00318
 
 [validated."memfof@1".windows]
 kernels = ["flow_upsample@5eca8c1a6d3b:sm_120", "raft_flow@639b3b16ea48:sm_120"]

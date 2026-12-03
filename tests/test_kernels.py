@@ -551,6 +551,21 @@ def test_cubin_launch_checks_the_current_device(monkeypatch):
         module.prepare("example")((1, 1, 1), (1, 1, 1), None)
 
 
+@pytest.mark.parametrize("signature", ["p", "ppiiiiii", "ipfl", "ilpf" + "f" * 7, "ppppppppp" + "iii" + "f" * 1890])
+def test_prepared_launch_buffer_matches_the_packed_parameters(signature):
+    """`PreparedLaunch` slots fill one buffer laid out as `struct.pack("@...")`: by-value structs (spelled as their
+    field codes, e.g. mvsanywhere's `MlpWeights`) stay contiguous; per-parameter pointers split them (2026-12-03)."""
+    import struct  # noqa: PLC0415
+
+    fmt = "@" + "".join({"p": "P", "i": "i", "l": "q", "f": "f"}[c] for c in signature)
+    values = [(k * 4099 + 17) if c in "pil" else k * 0.5 - 3 for k, c in enumerate(signature)]
+    buf, slots, size = kernels.param_buffer(signature)
+    for slot, v in zip(slots, values, strict=True):
+        slot.value = v
+    assert size.value == struct.calcsize(fmt)
+    assert bytes(buf)[: size.value] == struct.pack(fmt, *values)
+
+
 def _h(*shape: int) -> torch.Tensor:
     return torch.zeros(shape, dtype=torch.float16)
 

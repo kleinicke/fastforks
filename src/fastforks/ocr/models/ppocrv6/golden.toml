@@ -27,11 +27,11 @@ upstream = "https://github.com/PaddlePaddle/PaddleOCR@dab3fe35379033fdcb2d0e9572
 settings = "CPU float32 (no oneDNN), pipeline without orientation / unwarping, tests/test_files/table.jpg, paddlepaddle 3.3.1, paddleocr 3.7.0, paddlex 3.7.2"
 
 [validated."ppocrv6-medium@1"]
-kernels = ["ocr_levels@3187ecc54497:sm_120"]
-symbols = {"ocr_levels" = {"bgr_bytes" = "0f29f6c0d2dbff5e"}}
+kernels = ["ocr_levels@144c48f68de2:sm_120"]
+symbols = {"ocr_levels" = {"bgr_bytes" = "00d2902c21325f7c", "dw_nchw_k9" = "c256bbf2b7517f0e"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-28"
+date = "2026-12-03"
 mean_px = 0.0
 p99_px = 0.0
 
@@ -45,11 +45,11 @@ mean_px = 0.0
 p99_px = 0.0
 
 [validated."ppocrv6-small@1"]
-kernels = ["ocr_levels@3187ecc54497:sm_120"]
-symbols = {"ocr_levels" = {"bgr_bytes" = "0f29f6c0d2dbff5e"}}
+kernels = ["ocr_levels@144c48f68de2:sm_120"]
+symbols = {"ocr_levels" = {"bgr_bytes" = "00d2902c21325f7c", "dw_nchw_k9" = "c256bbf2b7517f0e"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-28"
+date = "2026-12-03"
 mean_px = 0.0
 p99_px = 0.0
 
@@ -63,11 +63,11 @@ mean_px = 0.0
 p99_px = 0.0
 
 [validated."ppocrv6-tiny@1"]
-kernels = ["ocr_levels@3187ecc54497:sm_120"]
-symbols = {"ocr_levels" = {"bgr_bytes" = "0f29f6c0d2dbff5e"}}
+kernels = ["ocr_levels@144c48f68de2:sm_120"]
+symbols = {"ocr_levels" = {"bgr_bytes" = "00d2902c21325f7c", "dw_nchw_k9" = "c256bbf2b7517f0e"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-28"
+date = "2026-12-03"
 mean_px = 0.02083
 p99_px = 1.0
 

@@ -512,6 +512,22 @@ class CubinModule:
         prepared(grid, block, *args, smem=smem)
 
 
+def param_buffer(signature: str) -> tuple[ctypes.Array, list[ctypes._SimpleCData], ctypes.c_size_t]:
+    """One contiguous kernel-parameter buffer for `signature`, laid out as `struct.pack("@" + ...)` (natural alignment).
+
+    Returns the buffer, one ctypes view per signature code (writing `.value` fills the buffer) and its size. A launch
+    passes the buffer whole (`CU_LAUNCH_PARAM_BUFFER_POINTER`), so a by-value struct spelled as its field codes (e.g.
+    mvsanywhere's `MlpWeights`, 1890 floats) arrives contiguous; per-parameter pointers would split it.
+    """
+    offsets, end = [], 0
+    for c in signature:
+        align = ctypes.alignment(_CTYPES[c])
+        offsets.append(-(-end // align) * align)
+        end = offsets[-1] + ctypes.sizeof(_CTYPES[c])
+    buf = (ctypes.c_char * max(end, 1))()
+    return buf, [_CTYPES[c].from_buffer(buf, o) for c, o in zip(signature, offsets, strict=True)], ctypes.c_size_t(end)
+
+
 class PreparedLaunch:
     """`CubinModule.launch` of one kernel with its argument slots allocated once (~4 us host time instead of ~12 us).
 
@@ -527,8 +543,10 @@ class PreparedLaunch:
         self._func = module._funcs[kernel]  # noqa: SLF001 - the same class family
         self._cu = _libcuda().cuLaunchKernel
         self._get_device, self._get_stream, self._tensor = module._get_device, module._get_stream, module._tensor  # noqa: SLF001
-        self._slots = [(_CTYPES[c](), c == "p") for c in signature]
-        self._params = (ctypes.c_void_p * len(signature))(*(ctypes.addressof(s) for s, _ in self._slots))
+        self._buf, slots, self._size = param_buffer(signature)
+        self._slots = [(s, c == "p") for s, c in zip(slots, signature, strict=True)]
+        # CU_LAUNCH_PARAM_BUFFER_POINTER, buffer, CU_LAUNCH_PARAM_BUFFER_SIZE, &size, CU_LAUNCH_PARAM_END
+        self._extra = (ctypes.c_void_p * 5)(1, ctypes.addressof(self._buf), 2, ctypes.addressof(self._size), 0)
 
     def __call__(
         self, grid: tuple[int, int, int], block: tuple[int, int, int], *args: torch.Tensor | float | None, smem: int = 0
@@ -543,7 +561,7 @@ class PreparedLaunch:
             raise TypeError(msg)
         for (slot, pointer), a in zip(self._slots, args):  # noqa: B905 - length checked above
             slot.value = (a.data_ptr() if isinstance(a, self._tensor) else int(a or 0)) if pointer else a
-        if status := self._cu(self._func, *grid, *block, smem, self._get_stream(current), self._params, None):
+        if status := self._cu(self._func, *grid, *block, smem, self._get_stream(current), None, self._extra):
             _check(status, self._kernel)
 
 
