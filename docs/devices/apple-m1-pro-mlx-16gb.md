@@ -504,7 +504,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`dwpose-m`](../models/pose.md#rtmpose) | 57.8 | 53.4 | – | 915 |
 | [`dwpose-s`](../models/pose.md#rtmpose) | 30.6 | 29.6 | – | 647 |
 | [`dwpose-t`](../models/pose.md#rtmpose) | 28.7 | 27.7 | – | 591 |
-| [`gem-x-body`](../models/pose.md#gemx) | 2339 | 1915 | unsupported | 3185 |
+| [`gem-x-body`](../models/pose.md#gemx) | 2101 | 1706 | unsupported | 3261 |
 | [`hrnet-w32`](../models/pose.md#hrnet) | 118 | 97.0 | unsupported | 691 |
 | [`hrnet-w32-384`](../models/pose.md#hrnet) | 251 | 205 | – | 881 |
 | [`hrnet-w48`](../models/pose.md#hrnet) | 243 | 193 | – | 746 |

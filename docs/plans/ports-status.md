@@ -399,8 +399,11 @@ exist) and the MPS goldens, all passing. Still open:
 - After the table: MLX makes the person crops on the GPU (bit-exact): fp16, old and new alternating in one process,
   2045 -> 1919 ms. The rows are not re-measured: the machine was shared and warm times moved by up to 15 %. The same
   crop on MPS (`cuda.prepare`, bit-exact there) gave no gain (2174 / 2185 ms), so MPS keeps the NumPy crop.
-- Open: CUDA golden, speed rows and validation; Metal kernels (none). The weights are public (NVIDIA Open Model
-  License; backbone under the DINOv3 License).
+- MLX rows re-measured with the GPU crop and the DINOv3 RoPE / SwiGLU kernels (2026-12-03, same input, golden checks
+  pass): fp32 2.10 s, first call 2.40 s, peak 5.0 GB; fp16 1.71 s, first call 1.78 s, peak 3.3 GB. The golden mean
+  went 0.00045 -> 0.00052 in fp32 and 0.022 -> 0.014 in fp16.
+- Open: CUDA golden, speed rows and validation; Metal kernels of its own (only the DINOv3 ones). The weights are public
+  (NVIDIA Open Model License; backbone under the DINOv3 License).
 
 ## NLF-L (pose, 3D joints): registered, experimental
 
