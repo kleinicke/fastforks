@@ -85,6 +85,22 @@ FLASH_MIN_TOKENS = 1024
 """Tokens from which the flash kernel beats SDPA (361 tokens: slower; 5766: 1.7x)."""
 
 
+_ATTN_ROWS = (
+    512  # query rows per chunk: the 23k-token VAE maps keep 23 MB of scores instead of the memory-efficient kernel
+)
+
+
+def _long_attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+    """Single-head attention with a very wide head (512) as chunked GEMM + softmax + GEMM (2x the fused kernel)."""
+    out = torch.empty_like(q)
+    scale = q.shape[-1] ** -0.5
+    kt = k.transpose(1, 2)
+    for i in range(0, q.shape[1], _ATTN_ROWS):
+        s = torch.bmm(q[:, i : i + _ATTN_ROWS] * scale, kt)
+        torch.bmm(torch.softmax(s, -1), v, out=out[:, i : i + _ATTN_ROWS])
+    return out
+
+
 class Fast:
     """The fp16 channels-last network plus the per-timestep and per-prompt constants."""
 
@@ -303,7 +319,11 @@ class Fast:
         b, c, h, w = x.shape
         t = group_norm(x, m.group_norm).permute(0, 2, 3, 1).reshape(b, h * w, c)
         q, k, v = (lin(t)[:, None] for lin in (m.query, m.key, m.value))
-        o = F.scaled_dot_product_attention(q, k, v)[:, 0]
+        o = (
+            _long_attention(q[:, 0], k[:, 0], v[:, 0])
+            if h * w > FLASH_MIN_TOKENS
+            else F.scaled_dot_product_attention(q, k, v)[:, 0]
+        )
         return m.proj_attn(o).view(b, h, w, c).permute(0, 3, 1, 2).add_(x)
 
     def vae_mid(self, m: torch.nn.Module, x: torch.Tensor) -> torch.Tensor:
