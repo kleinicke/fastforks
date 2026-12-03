@@ -40,14 +40,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
+import numpy as np
+
 from fastforks._core import mlx_cache
 from fastforks._core.mlx import convert_cached, mx
 from fastforks.shared import mlx_skeleton
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
-
-    import numpy as np
 
     from fastforks._core.runner import Context
 
@@ -155,7 +155,9 @@ def recorded(  # noqa: PLR0913 - the builder, both networks and the cache key
     if frozen is not None:  # the structure stored with the arrays: no torch
         tape = _Tape(found.arrays)
         try:
-            out = _run(tape, make, mlx_skeleton.thaw(frozen))
+            # the skeleton's tensors are zeros: arithmetic on them (whose result the cache replaces) must not warn
+            with np.errstate(all="ignore"):
+                out = _run(tape, make, mlx_skeleton.thaw(frozen))
         except Exception:  # noqa: BLE001 - the builder reads what `freeze` does not capture (a value): the torch skeleton
             out = None
         if out is not None:
