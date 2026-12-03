@@ -1826,23 +1826,93 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ("efficientnet_b0.tv_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (_FVM_KERNELS, ("7f5810bc96def8f7552d5b7e68d53c4786f81167d28291b21c0d90e1fca14934",)), _TORCH_214_NATIVE
     ),
-    # dinov2-vits14@1 224x224. Deltas: -2.359 ms (3.304 -> 0.945; res 92 -> 120 MB).
-    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    # DINOv2 ViT-S/14 (vit_gemm). Measured deltas: native -2.116 ms (3.068 -> 0.952; reserved 92 -> 96 MB);
+    # cudaMallocAsync -2.418 ms (3.388 -> 0.970; reserved 96 -> 160 MB). Outputs identical.
+    # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
     ("dinov2-vits14@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120"),
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@7891e113246b:sm_120"),
             ("b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9",),
         ),
         _TORCH_214_NATIVE,
+        _TORCH_214_ASYNC,
     ),
-    # dinov2-vits14-reg@1 224x224. Deltas: -2.102 ms (3.050 -> 0.948; res 92 -> 120 MB).
-    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    # DINOv2 ViT-S/14 + registers. Measured deltas: native -2.121 ms (3.059 -> 0.938; reserved 92 -> 94 MB);
+    # cudaMallocAsync -2.415 ms (3.376 -> 0.961; reserved 96 -> 160 MB). Outputs identical.
+    # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
     ("dinov2-vits14-reg@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120"),
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@7891e113246b:sm_120"),
             ("f433177089a681826f849f194ece3bb48f4d63fb38d32fc837e3dc7a4e5641fb",),
         ),
         _TORCH_214_NATIVE,
+        _TORCH_214_ASYNC,
+    ),
+    # DINOv2 ViT-B/14 (vit_gemm). Measured deltas: native -1.418 ms (3.029 -> 1.611; reserved 218 -> 242 MB);
+    # cudaMallocAsync -1.682 ms (3.317 -> 1.635; reserved 224 -> 288 MB). Outputs identical.
+    # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
+    ("dinov2-vitb14@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@7891e113246b:sm_120"),
+            ("0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73",),
+        ),
+        _TORCH_214_NATIVE,
+        _TORCH_214_ASYNC,
+    ),
+    # DINOv2 ViT-B/14 + registers. Measured deltas: native -1.404 ms (3.031 -> 1.627; reserved 238 -> 242 MB);
+    # cudaMallocAsync -1.701 ms (3.353 -> 1.652; reserved 224 -> 288 MB). Outputs identical.
+    # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
+    ("dinov2-vitb14-reg@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@7891e113246b:sm_120"),
+            ("73182a088cf94833c94b1666d1c99e02fe87e2007bff57b564fb6206e25dba71",),
+        ),
+        _TORCH_214_NATIVE,
+        _TORCH_214_ASYNC,
+    ),
+    # DINOv2 ViT-L/14 (vit_gemm). Measured deltas: native -0.782 ms (5.510 -> 4.728; reserved 658 -> 680 MB);
+    # cudaMallocAsync -1.335 ms (6.081 -> 4.746; reserved 640 -> 704 MB). Outputs identical.
+    # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
+    ("dinov2-vitl14@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@7891e113246b:sm_120"),
+            ("d5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428",),
+        ),
+        _TORCH_214_NATIVE,
+        _TORCH_214_ASYNC,
+    ),
+    # DINOv2 ViT-L/14 + registers. Measured deltas: native -0.762 ms (5.468 -> 4.706; reserved 658 -> 680 MB);
+    # cudaMallocAsync -1.360 ms (6.092 -> 4.732; reserved 640 -> 704 MB). Outputs identical.
+    # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
+    ("dinov2-vitl14-reg@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@7891e113246b:sm_120"),
+            ("36e4deffbaef061a2576705b0c36f93621e2ae20bf6274694821b0b492551b51",),
+        ),
+        _TORCH_214_NATIVE,
+        _TORCH_214_ASYNC,
+    ),
+    # DINOv2 ViT-g/14 (vit_gemm). Measured deltas: native -0.196 ms (12.714 -> 12.518; reserved 2380 -> 2408 MB);
+    # cudaMallocAsync -0.219 ms (12.752 -> 12.533; reserved 2240 -> 2368 MB). Outputs identical.
+    # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
+    ("dinov2-vitg14@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@7891e113246b:sm_120"),
+            ("baf8467e50af277596bbbafa06887c177ee899ab46033649c383577d7e9309d3",),
+        ),
+        _TORCH_214_NATIVE,
+        _TORCH_214_ASYNC,
+    ),
+    # DINOv2 ViT-g/14 + registers. Measured deltas: native -0.242 ms (12.766 -> 12.524; reserved 2400 -> 2410 MB);
+    # cudaMallocAsync -0.244 ms (12.787 -> 12.543; reserved 2240 -> 2368 MB). Outputs identical.
+    # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
+    ("dinov2-vitg14-reg@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@7891e113246b:sm_120"),
+            ("746ecb8c6301c645c5c855be91687d274587d6e48fdaec4a729753160b34a283",),
+        ),
+        _TORCH_214_NATIVE,
+        _TORCH_214_ASYNC,
     ),
     # mobilenet_v3_large.tv2_in1k@1 224x224. Deltas: -1.747 ms (2.419 -> 0.672; res 66 -> 78 MB).
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl

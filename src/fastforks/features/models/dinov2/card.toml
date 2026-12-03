@@ -37,7 +37,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "dpt_fused"]
+kernels = ["fastbb", "dpt_fused", "vit_gemm"]
 
 [[papers]]
 title = "DINOv2: Learning Robust Visual Features without Supervision"
