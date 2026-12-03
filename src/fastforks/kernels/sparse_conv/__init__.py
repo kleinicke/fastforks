@@ -12,6 +12,7 @@ SIGNATURES = {
     "subm_conv_n64": "ppppppppiiiiii",
     "subm_conv_n64s3": "ppppppppiiiiii",
     "subm_conv_n128": "ppppppppiiiiii",
+    "subm_mma_n128": "ppppppppiiiiii",
     "grid_nbr": "pppiii",
     "sparse_nbr": "ppppiiii",
     "ln_silu": "ppppiif",
