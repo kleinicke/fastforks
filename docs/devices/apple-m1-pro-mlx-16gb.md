@@ -102,8 +102,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|---|
-| [`sapiens2-normal-0.4b`](../models/depth.md#sapiens2_normal) | 2012 | 1362 | – | 3472 |
-| [`sapiens2-normal-1b`](../models/depth.md#sapiens2_normal) | 4784 | 3350 | unsupported | 6667 |
+| [`sapiens2-normal-0.4b`](../models/depth.md#sapiens2_normal) | 1765 | 1240 | – | 2702 |
+| [`sapiens2-normal-1b`](../models/depth.md#sapiens2_normal) | 4784 | 3316 | unsupported | 4671 |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
 
