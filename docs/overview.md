@@ -601,8 +601,8 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`c-radio-v3-g`](models/features.md#c-radiov3--v4) | yes | 29.5 (224x224) | 14.6 | 10.7 | 2.8x vs original (224x224) | 2263 |
 | [`siglip2-g16-384`](models/features.md#siglip-2) | yes | 31.0 (224x224) | 14.7 | 10.7 | 2.9x vs original (224x224) | 2263 |
 | [`siglip2-g16-256`](models/features.md#siglip-2) | yes | 30.9 (224x224) | 14.7 | 10.7 | 2.9x vs original (224x224) | 2262 |
-| [`dinov2-vitg14-reg`](models/features.md#dinov2) | yes | 34.2 (224x224) | 18.7 | 12.7 | 2.7x vs original (224x224) | 2222 |
-| [`dinov2-vitg14`](models/features.md#dinov2) | yes | 33.9 (224x224) | 18.9 | 12.8 | 2.7x vs original (224x224) | 2222 |
+| [`dinov2-vitg14`](models/features.md#dinov2) | yes | 33.9 (224x224) | 18.9 | 12.7 | 2.7x vs original (224x224) | 2217 |
+| [`dinov2-vitg14-reg`](models/features.md#dinov2) | yes | 34.2 (224x224) | 18.7 | 12.8 | 2.7x vs original (224x224) | 2217 |
 | [`vjepa2-vitg-fpc64-256`](models/features.md#v-jepa-2) | yes | 103.8 (224x224) | 15.2 | 14.2 | 7.3x vs original (224x224) | 1969 |
 | [`pe-spatial-g14-448`](models/features.md#perception-encoder) | yes | 52.7 (224x224) | 25.7 | 16.9 | 3.1x vs original (224x224) | 3583 |
 | [`pe-core-g14-448`](models/features.md#perception-encoder) | yes | 52.4 (224x224) | 25.7 | 17.0 | 3.1x vs original (224x224) | 3640 |

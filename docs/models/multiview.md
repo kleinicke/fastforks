@@ -599,7 +599,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/VAST-AI-Research/TripoSR/blob/107cefdc244c39106fa830359024f6a2f1c78871/LICENSE and https://huggingface.co/stabilityai/TripoSR/blob/5b521936b01fbe1890f6f9baed0254ab6351c04a/README.md (license: mit)
 - Training data: Objaverse (Deitke et al. 2023): ~800K 3D objects from Sketchfab, rendered views (Per the report (arXiv 2403.02151): a curated subset of Objaverse rendered with varied lighting; the encoder is initialised from DINO ViT-B/16.)
 - Options: `resolution` = 256 (16 to 1024), `threshold` = 25.0 (>= 0.0)
-- Kernel libraries: `triposr_ops`
+- Kernel libraries: `dpt_fused`, `triposr_ops`
 - Variants: `triposr`
 - Outputs: mesh, triplane (in `extras`); kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -615,7 +615,7 @@ CPU, float32: max |diff| <= 0.05 vs the original. GPU, float16 (the default), po
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `triposr` | 0.00177 / 0.0112 | RTX 5060 Ti, torch 2.14.1+cu130 | `triposr_ops@2e820d86f19f:sm_120` |
+| `triposr` | 0.00404 / 0.02362 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `triposr_ops@2e820d86f19f:sm_120` |
 
 ### Limitations
 
