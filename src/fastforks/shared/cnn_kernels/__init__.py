@@ -12,7 +12,8 @@ our forks (v8, IGEV `cuda-kernels`, the stereo zoo `zoo_fastgen`):
   or faster on cuDNN + a separate pass); a geometry CUTLASS does not support falls back to cuDNN for that module
 
 Use: `load(device)` (raises if a library is unusable), compute BN affines with `bn_affine` while the model is fp32,
-then `prepare_convs(model)`; or `prepare_generic(model, device)` for plain `Sequential(conv, BN, act)` nets.
+then `prepare_convs(model)`; or `prepare_generic(model, device)` for plain `Sequential(conv, BN, act)` nets. `tune`
+(fixed-size models): the cuDNN convs, dilated ones included, run the fastest plan timed per geometry (`cudnn_hacc`).
 """
 
 from __future__ import annotations
@@ -217,7 +218,7 @@ def conv_ep_into(  # noqa: PLR0913 - conv module, input, destination and the epi
     if not plain:
         y.copy_(conv_ep(m, x, s, t, act, keep_pad=True))
         return
-    _HACC[x.device.index].conv_into(x, m.weight, y, pad[0], st[0])
+    _HACC[x.device.index].conv_into(x, m.weight, y, pad[0], st[0], tune=getattr(m, "_hacc_tune", False))
     if s is not None or t is not None or act:
         p, c = y.shape[2] * y.shape[3], dest.shape[1]
         name = "affine_act8" + ("x" if act > ACT["relu6"] else "")
@@ -227,7 +228,8 @@ def conv_ep_into(  # noqa: PLR0913 - conv module, input, destination and the epi
 def conv_raw(m: Patched, x: torch.Tensor) -> torch.Tensor:
     """The convolution of a prepared conv module without bias, channels-last (padded output channels included)."""
     if getattr(m, "_hacc", False):
-        return conv_half_acc(x, m.weight, None, list(m.padding), list(m.stride), list(m.dilation))
+        tune = getattr(m, "_hacc_tune", False)
+        return conv_half_acc(x, m.weight, None, list(m.padding), list(m.stride), list(m.dilation), tune=tune)
     if getattr(m, "_hacc_t", False):
         return deconv_half_acc(x, m.weight, list(m.padding), list(m.stride), list(m.output_padding))
     mf = memory_format(x.dim())
@@ -497,11 +499,12 @@ def hacc_padded_deconvs(model: nn.Module, max_in_channels: int = HACC_DECONV_CHA
     return n
 
 
-def _mark_hacc(model: Patched) -> None:
+def _mark_hacc(model: Patched, *, tune: bool = False) -> None:
     """Mark the fp16 convs cuDNN's fp16-accumulate graphs support.
 
-    Groups 1, dilation 1, zero padding, no output padding; conv output channels are zero-padded to a multiple of 8
-    (`conv_ep` drops them).
+    Groups 1, dilation 1 (any with `tune`: the first heuristic plan of a dilated conv can be several times slower than
+    torch's), zero padding, no output padding; conv output channels are zero-padded to a multiple of 8 (`conv_ep` drops
+    them).
     """
     for m in model.modules():
         if (
@@ -515,7 +518,7 @@ def _mark_hacc(model: Patched) -> None:
         if (
             base_type(m) in {nn.Conv2d, nn.Conv3d}
             and m.groups == 1
-            and all(d == 1 for d in m.dilation)
+            and (tune or all(d == 1 for d in m.dilation))
             and m.padding_mode == "zeros"
             and not isinstance(m.padding, str)
         ):
@@ -527,6 +530,7 @@ def _mark_hacc(model: Patched) -> None:
                     m._bias32 = torch.cat([m._bias32, m._bias32.new_zeros(pad.shape[0])]).contiguous()  # noqa: SLF001
             m.weight.data = w.contiguous(memory_format=memory_format(w.dim()))
             m._hacc = True  # noqa: SLF001
+            m._hacc_tune = tune  # noqa: SLF001
 
 
 def _fuse_rule(m: Patched, min_channels: int = FUSE_MIN_CHANNELS) -> bool:
@@ -543,18 +547,19 @@ def _fuse_rule(m: Patched, min_channels: int = FUSE_MIN_CHANNELS) -> bool:
     )
 
 
-def prepare_convs(model: Patched, *, fuse: bool = True) -> None:
+def prepare_convs(model: Patched, *, fuse: bool = True, tune: bool = False) -> None:
     """Cast `model` to fp16 and route every conv through `conv_ep`.
 
     Keeps an fp32 copy of each conv bias (`_bias32`), makes weights channels-last, marks the fp16-accumulate cuDNN
-    convs and (with `fuse`) the CUTLASS-fused ones. Convs with a padding mode other than zeros keep PyTorch.
+    convs (`tune`: see the module docstring) and (with `fuse`) the CUTLASS-fused ones. Convs with a padding mode other
+    than zeros keep PyTorch.
     """
     model.half()
     for m in model.modules():
         if isinstance(m, CONVS):
             m._bias32 = None if m.bias is None else m.bias.float().contiguous()  # noqa: SLF001
             m.weight.data = m.weight.data.contiguous(memory_format=memory_format(m.weight.dim()))
-    _mark_hacc(model)
+    _mark_hacc(model, tune=tune)
     for m in model.modules():
         if base_type(m) in CONVS and m.padding_mode == "zeros":
             override(m, _conv_forward)
@@ -772,7 +777,7 @@ def up_deconv(conv: nn.Conv2d) -> nn.ConvTranspose2d:
     return d
 
 
-def prepare_generic(model: Patched, device: torch.device, *, fuse: bool = True) -> int:
+def prepare_generic(model: Patched, device: torch.device, *, fuse: bool = True, tune: bool = False) -> int:
     """Kernels path for a plain CNN on `device` (fp32, eval): fused conv-BN-act runs, norm kernels, fp16 convs.
 
     The model code must then feed fp16 channels-last inputs and keep softmax / regression in fp32 itself. Returns the
@@ -785,5 +790,5 @@ def prepare_generic(model: Patched, device: torch.device, *, fuse: bool = True) 
     model.eval()
     n = fuse_sequentials(model)
     patch_norms(model)
-    prepare_convs(model, fuse=fuse)
+    prepare_convs(model, fuse=fuse, tune=tune)
     return n

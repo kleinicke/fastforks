@@ -50,3 +50,5 @@ easy win is a fused conv + SiLU / residual / squeeze-excite epilogue (a new Effi
 
 Files: `rows_*.jsonl` (raw speed_check rows), `upstream_rows.jsonl`, `floor_rows.jsonl`, `chain.log`, `prof.py`,
 `cl_test.py`, `profile_kernels.py`, `accuracy.py`.
+
+Update 2026-12-03: the synchronize() after the field upload hid the warm-up race (5a250e586, removed). Kernels mode: ../../../results/2026-12-03_nlf_kernels.md (13.6 / 35.1 ms).

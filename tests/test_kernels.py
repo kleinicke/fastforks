@@ -6,6 +6,7 @@ import importlib
 import os
 import re
 import sys
+import threading
 import time
 import tomllib
 from pathlib import Path
@@ -106,6 +107,12 @@ def _expand(src: str) -> str:
             return f"({_instantiate(body, names, m[1]) or m[0]})"
 
         src = re.sub(rf"\(\s*{name}\(([^()]*)\)\s*\)", inline, src)
+        # a parameter-list macro next to other parameters (`k(int n, ARGS(0), ARGS(1))`)
+        src = re.sub(
+            rf"(?<=[(,])(\s*){name}\(([^()]*)\)(?=\s*[,)])",
+            lambda m, body=body, names=names: m[1] + (_instantiate(body, names, m[2]) or m[0]),
+            src,
+        )
     out = [src]
     for name, names, body in macros:
         uses = re.findall(rf"^{name}\(([^)]*)\)\s*$", src, re.MULTILINE)
@@ -534,7 +541,8 @@ def test_cubin_launch_checks_the_current_device(monkeypatch):
     module = object.__new__(kernels.CubinModule)
     module.device = torch.device("cuda", 1)
     module.tag = "test"
-    module.signatures, module._funcs = {"example": "p"}, {"example": None}
+    module.signatures, module._funcs, module._smem = {"example": "p"}, {"example": None}, {}
+    module._local = threading.local()
     module._get_device, module._get_stream, module._tensor = (lambda: 0), (lambda _: 0), torch.Tensor
     monkeypatch.setattr(kernels, "_libcuda", type("Lib", (), {"cuLaunchKernel": None}))
     with pytest.raises(RuntimeError, match=r"cannot launch example on cuda:0; the module is bound to cuda:1"):
