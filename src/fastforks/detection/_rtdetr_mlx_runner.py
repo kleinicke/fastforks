@@ -1,10 +1,11 @@
 """The Apple MLX runner of the RT-DETR-style families (RT-DETRv2, D-FINE): NumPy in and out, no torch on a warm cache.
 
-An array runner (`Runner.arrays = "numpy"`): the image is NumPy `[B, 3, H, W]`, the resize to the network size is
-Pillow's bilinear in NumPy (`shared.pil_resize_host`, bit-exact as the torch runners' `pil_bilinear`), the network is
-`_rtdetr_mlx`, the postprocessor (top-k over queries x classes, box decoding, threshold) runs in NumPy. The network's
-MLX arrays come from the conversion cache with its stored structure (`mlx_port.recorded`, `mlx_skeleton`): torch is
-imported only by the first, converting load of a variant (it reads the checkpoint into the torch network).
+An array runner (`Runner.arrays = "numpy"`): the image is NumPy `[B, 3, H, W]` (uint8 stays uint8), the resize to the
+network size is Pillow's bilinear on the GPU (`shared.mlx_pil`, bit-exact as the torch runners' `pil_bilinear`), the
+network is `_rtdetr_mlx`, the postprocessor (top-k over queries x classes, box decoding, threshold) runs in NumPy.
+The network's MLX arrays come from the conversion cache with its stored structure (`mlx_port.recorded`,
+`mlx_skeleton`): torch is imported only by the first, converting load of a variant (it reads the checkpoint into the
+torch network).
 
 A family's `mlx.py` subclasses `MlxPortable` (its `Params`, `label`, `real`, `skeleton`, `sources`).
 """
@@ -16,11 +17,11 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks.detection._runner import Runner
-from fastforks.shared.pil_resize_host import pil_bilinear_host
 
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from fastforks._core.mlx import mx
     from fastforks.detection._runner import Context
 
 __all__ = ["MlxPortable", "prepare", "split_kept"]
@@ -28,12 +29,21 @@ __all__ = ["MlxPortable", "prepare", "split_kept"]
 _LAYOUT = "rtdetr-v4"  # the conversion cache's layout tag of `_rtdetr_mlx` (bump with its arrays)
 
 
-def prepare(image: np.ndarray, size: int) -> np.ndarray:
-    """`[B, 3, H, W]` RGB in `[0, 1]` -> `[B, 3, size, size]` (PIL bilinear on the uint8 image), as `_rtdetr_runner`."""
-    x = np.round(image * np.float32(255))
-    if tuple(image.shape[-2:]) != (size, size):
-        x = pil_bilinear_host(x, (size, size))
-    return x / np.float32(255)
+def prepare(image: np.ndarray, size: int) -> mx.array:
+    """`[B, 3, H, W]` RGB (uint8, or float in `[0, 1]`) -> the network input, float32 `[B, size, size, 3]` in `[0, 1]`.
+
+    PIL bilinear on the uint8 image, as `_rtdetr_runner`.
+    """
+    from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
+    from fastforks.shared.mlx_pil import pil_bilinear  # noqa: PLC0415
+
+    x = mx.array(np.ascontiguousarray(image)).transpose(0, 2, 3, 1)
+    if image.dtype != np.uint8:
+        x = mx.round(x * 255)
+    x = x.astype(mx.int32)
+    if x.shape[1:3] != (size, size):
+        x = pil_bilinear(x, (size, size))
+    return mx.take(mx.array(np.arange(256, dtype=np.float32) / np.float32(255)), x)  # exact levels
 
 
 def split_kept(keep: np.ndarray, max_detections: int, **outputs: np.ndarray) -> list[dict[str, np.ndarray]]:
@@ -49,6 +59,7 @@ class MlxPortable(Runner):
     """Apple MLX: the network written in MLX operations (`_rtdetr_mlx`), the rest in NumPy."""
 
     arrays = "numpy"
+    uint8_input = True
     dtypes = ("float32", "float16")
     batch = None  # `detect_batch`: a batch of images in one network call
     label: str  # the family, in messages
@@ -92,7 +103,7 @@ class MlxPortable(Runner):
         """Official postprocessor on every image of `images` `[B, 3, H, W]`, one network call."""
         p: Any = self.ctx.params
         h, w = images.shape[-2:]
-        logits, boxes = self.mlx(prepare(images, p.size))  # float32 `[B, Q, classes]`, `[B, Q, 4]`
+        logits, boxes = self.mlx.run(prepare(images, p.size))  # float32 `[B, Q, classes]`, `[B, Q, 4]`
         flat = logits.reshape(logits.shape[0], -1)
         idx = np.argsort(-flat, axis=1, kind="stable")[:, : p.num_queries]  # top-k, best first (sigmoid is monotonic)
         top = np.take_along_axis(flat, idx, axis=1)

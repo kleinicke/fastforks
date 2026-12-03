@@ -97,6 +97,17 @@ def _mlp(m: Any, dtype: mx.Dtype) -> Layer:
     return apply
 
 
+def _per_channel(x: mx.array, channels: int) -> mx.array:
+    """A learned scalar repeated per channel.
+
+    `mx.compile` writes a captured one-element array into the Metal source, so each checkpoint would compile its own
+    kernels on its first call (8 to 11 s for the HGNetv2 s / m detectors).
+    """
+    y = mx.contiguous(mx.broadcast_to(x, (channels,)))
+    mx.eval(y)
+    return y
+
+
 def _conv(m: Any, dtype: mx.Dtype) -> Callable[..., mx.array]:
     """`ConvBn` (and D-FINE's `HgConv` with its affine block): `act(conv(x))`, or `relu(conv(x) + res)`."""
     conv, act = csp.conv(m.conv, dtype, _GRAPH), _ACT[m.act]
@@ -104,7 +115,10 @@ def _conv(m: Any, dtype: mx.Dtype) -> Callable[..., mx.array]:
     affine = None
     if lab is not None:  # the two scalars go through the cache too (the skeleton has no values)
         affine = tuple(
-            mlx_port.tensor(t, dtype, lambda t=t: mx.array([float(t.detach())]).astype(dtype))
+            _per_channel(
+                mlx_port.tensor(t, dtype, lambda t=t: mx.array([float(t.detach())]).astype(dtype)),
+                int(m.conv.weight.shape[0]),
+            )
             for t in (lab.scale, lab.bias)
         )
 
@@ -227,8 +241,11 @@ class _Net:
 
     def __call__(self, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """`[B, 3, H, W]` images in 0..1 (float NumPy) -> float32 class logits `[B, Q, classes]`, boxes `[B, Q, 4]`."""
+        return self.run(mx.array(np.ascontiguousarray(x.transpose(0, 2, 3, 1), dtype=np.float32)))
+
+    def run(self, nhwc: mx.array) -> tuple[np.ndarray, np.ndarray]:
+        """`__call__` of float32 `[B, H, W, 3]` images already on the GPU."""
         csp.options(_GRAPH)
-        nhwc = mx.array(np.ascontiguousarray(x.transpose(0, 2, 3, 1), dtype=np.float32))
         logits, boxes = csp.steps(self.forward, nhwc)
         mx.eval(logits, boxes)
         return np.asarray(logits.astype(mx.float32)), np.asarray(boxes.astype(mx.float32))

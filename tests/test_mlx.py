@@ -3447,3 +3447,19 @@ def test_fused_vit_block_matches_mlx_ops(dtype, atol, case):
     assert err <= atol
     if dtype == "float16":  # float32: the MLX-ops block is the reference itself
         assert err <= 1.25 * old_err
+
+
+@pytest.mark.parametrize("shape", [(1, 800, 1344), (2, 333, 517), (1, 640, 1000), (1, 1500, 700), (1, 97, 2111)])
+def test_mlx_pil_bilinear_matches_host(shape):
+    """`shared.mlx_pil` (the RT-DETR / D-FINE input resize on the GPU) is `shared.pil_resize_host` bit for bit."""
+    mx = pytest.importorskip("mlx.core")
+    if not mx.metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks.detection._rtdetr_mlx_runner import prepare  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.shared.pil_resize_host import pil_bilinear_host  # noqa: PLC0415
+
+    n, h, w = shape
+    image = np.random.default_rng(h).integers(0, 256, (n, 3, h, w), dtype=np.uint8)
+    want = (pil_bilinear_host(image.astype(np.float32), (640, 640)) / np.float32(255)).transpose(0, 2, 3, 1)
+    for given in (image, image.astype(np.float32) / np.float32(255)):  # uint8 levels, floats in [0, 1]
+        np.testing.assert_array_equal(np.asarray(prepare(given, 640)), want)
