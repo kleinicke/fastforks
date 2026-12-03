@@ -98,3 +98,9 @@ those convs, ~3 % of total). Rule change would touch every fvm_conv family for <
 
 ## 2026-12-03 SD2 net: conv bias fused into the cuDNN plan (fuse_bias=True)
 - marigold-depth-v1-1 994x1482 kernels: 231.6 -> 225.2 ms (A/B in one process, repeated: 232.5 -> 225.7), peak alloc 2450 -> 2456 MB, reserved 2720 unchanged. The 437 non-vectorized broadcast `add_(bias)` passes (16 ms in the kernel profile; VAE maps 128 ch x 515 x 768 etc.) become part of the conv plan. Max output diff 0.0083 (output range 1.0). Goldens (GPU, kernels) pass: depthfm-v1, lotus-normal-d/g, marigold-depth-v1-1, marigold-normals-lcm, stablenormal-turbo. RTX 5060 Ti, scratch/fb_ab.py.
+
+## 2026-12-03 fuse_bias=True sweep over cudnn_hacc users (generic A/B, scratch/fbg.py)
+- realesrgan-x4plus 512x512: 379.7 -> 363.6 ms (repeat 380.2 -> 363.7), max diff 0.0088 (range 0.98); goldens realesrgan-x2plus / x4plus / anime-6b (kernels) pass. Applied (shared `_hacc_conv`).
+- No gain, not applied: swin2sr-x4 635.4 -> 637.3, dat-light-x4 176.5 = 176.5, anycalib-pinhole 28.60 -> 28.44 (noise).
+- WORSE, not applied: span-x4 12.77 -> 47.47 ms (cuDNN's conv+bias plan picks a slow engine): fuse_bias is per model, validated by A/B.
+- megaflow: needs two images (script limitation), not measured.

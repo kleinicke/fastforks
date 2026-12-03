@@ -126,7 +126,9 @@ class Portable(Runner):
 
 
 def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
+    return cudnn_hacc.conv_half_acc(  # ty: ignore[invalid-argument-type]
+        x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, fuse_bias=True
+    )
 
 
 def _dense(m: ResidualDenseBlock, x: torch.Tensor) -> torch.Tensor:
