@@ -548,3 +548,23 @@ Commit: see git log. `_core/image.py::_check_ranges`: late check for one image s
 
 ## Item 8: 1080p matting rows are inflated by the pageable H2D upload (2026-12-03)
 u2netp 1080p (4.80x), u2net 2.87x, u2net-human-seg 2.80x: wall ~8.8 ms vs GPU 3.7-5.7 ms. The difference is the pageable fp32 host-to-device upload of the 1080p input (~25 MB, ~4-6 ms), which library wall time includes and TRT numbers exclude; u2netp host ops are ~2.2 ms/call with graphs admitted. These rows are therefore not kernel gaps; with a device-resident input they land near the GPU time. Remaining top ratios are GPU-kernel-bound (shufflenet_v2: 89 % mbconv_kernel; resnet18: 73 % fused_conv_kernel).
+
+## Item 9: graph admission of classification CNNs/hybrids that were never approved (2026-12-03)
+Question: does the provider-guard fix (resnet152 4.22 -> 1.97 ms) help other refs? (1) The guard bug affected the 22 refs in `BUILDER_VERSIONS`; only resnet152 stayed eager at the time of the re-sweep (the others import timm/torchvision while loading). resnet18/resnet50 were already admitted and graphed; the zoo has no resnet34/101, resnext or wide_resnet. anycalib/geocalib are admitted at both sizes (28.5 -> 13.2 / 54 -> 24 ms, bit-identical).
+(2) The real gap was different: classification refs with no `APPROVED` entry at all run eager, although the speed_check table (graphs forced) shows the graphed number. Protocol: scratch/gc.py (eager = no entry; graph = live key registered, per-call synchronised, median of 5 x median of 20, graph env: native allocator, OMP 4, 1 torch thread, RTX 5060 Ti, kernels mode, float16, 224 px unless noted); output compared with torch.equal. Raw: results/kgap_trt/final/graph_admit_cls_2026-12-03.jsonl.
+| ref | eager ms | graphed ms | speedup | bit-identical | TRT ms | admitted |
+|---|---|---|---|---|---|---|
+| efficientnet_b4.tv_in1k | 6.90 | 2.12 | 3.25x | yes | 1.63 | yes |
+| regnety_160.tv2_in1k | 3.95 | 1.98 | 1.99x | yes | 1.78 | yes |
+| starnet_s1 | 2.82 | 0.78 | 3.62x | yes | - | yes |
+| starnet_s2 | 2.21 | 0.68 | 3.26x | yes | - | yes |
+| starnet_s3 | 2.99 | 0.83 | 3.62x | yes | - | yes |
+| starnet_s4 | 4.05 | 1.02 | 3.99x | yes | - | yes |
+| davit_tiny.msft_in1k | 5.96 | 1.27 | 4.71x | yes | 1.17 | yes |
+| davit_small.msft_in1k | 11.00 | 1.98 | 5.55x | yes | - | yes |
+| davit_base.msft_in1k | 10.93 | 2.19 | 4.98x | yes | - | yes |
+| dinov2_vitl14_lc | 6.72 | 5.13 | 1.31x | yes | 4.22 | yes (needs vit_gemm binary) |
+| tiny_vit_21m_512 | 3.62 | 3.24 | 1.12x | yes | - | no (< 1.15x) |
+| shufflenet_v2_x1_0 | 0.96 | 0.91 | 1.06x | yes | 0.33 | no |
+| vgg16, convnext_large_384, eva02-l-448, siglip-so400m-378, wd-vit/vit-large/eva02 taggers | | | 1.00x | yes | | no (GPU-bound) |
+(An earlier pipelined timing without per-call sync overstated shufflenet at 1.47x; the synchronised protocol above is the admission rule.) 10 entries added to `_measured_graphs.APPROVED` (13 key rows incl. profile; tests: test_classification_graphs, test_linux_graph_defaults, test_graph_cycle, test_policy pass: 2773 passed).

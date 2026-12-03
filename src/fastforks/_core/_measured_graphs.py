@@ -2448,4 +2448,157 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ("geocalib-pinhole@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
         (_GEOCALIB_KERNELS, ("86d6aeacd8bbd974c59ce39f61854e00d36911c732ad89be471476fd708722ac",)), _TORCH_214_NATIVE
     ),
+    # efficientnet_b4.tv_in1k@1 224x224. Deltas: 6.896 -> 2.121 ms (graphs 3.25x, bit-identical).
+    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 9)
+    ("efficientnet_b4.tv_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+            ),
+            ("23ab8bcd5bdbef61a7a43b91adcad81f622fd7f36fb4935a569828d77888c44e",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # regnety_160.tv2_in1k@1 224x224. Deltas: 3.948 -> 1.983 ms (graphs 1.99x, bit-identical).
+    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 9)
+    ("regnety_160.tv2_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+            ),
+            ("3e4a00f98762869a435ac7ad78bdb65a43e6b1e7724e7204565c05154e940e52",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # starnet_s1.in1k@1 224x224. Deltas: 2.817 -> 0.778 ms (graphs 3.62x, bit-identical).
+    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 9)
+    ("starnet_s1.in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+            ),
+            ("314e10df155cf83fc10ba60a936139c99dd21398a3ac44ab9d80933c402aaccd",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # starnet_s2.in1k@1 224x224. Deltas: 2.207 -> 0.678 ms (graphs 3.26x, bit-identical).
+    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 9)
+    ("starnet_s2.in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+            ),
+            ("dc73c27d1b714e2642fa78343a31f1d98e2013bd26d598b916394bfc0ea15999",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # starnet_s3.in1k@1 224x224. Deltas: 2.991 -> 0.826 ms (graphs 3.62x, bit-identical).
+    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 9)
+    ("starnet_s3.in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+            ),
+            ("7fbdee07ac6b324626b0998361fc194b565529beec8fe61bc0b1039954af0cec",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # starnet_s4.in1k@1 224x224. Deltas: 4.049 -> 1.015 ms (graphs 3.99x, bit-identical).
+    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 9)
+    ("starnet_s4.in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+            ),
+            ("6d75002d5e77457c6a2fb5cbfe6d32f3504fbe8085792e8b701448a246b65911",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # davit_tiny.msft_in1k@1 224x224. Deltas: 5.960 -> 1.266 ms (graphs 4.71x, bit-identical).
+    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 9)
+    ("davit_tiny.msft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+            ),
+            ("085937207d2e51c1d1e0a3ee5f3156994cce718dc02aef7fa8cec502784adda8",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # davit_small.msft_in1k@1 224x224. Deltas: 11.003 -> 1.983 ms (graphs 5.55x, bit-identical).
+    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 9)
+    ("davit_small.msft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+            ),
+            ("cef0f04c734989efdb4a76aef07a4cea8a968cdf74059d8bc15f38b74df25e8f",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # davit_base.msft_in1k@1 224x224. Deltas: 10.927 -> 2.194 ms (graphs 4.98x, bit-identical).
+    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 9)
+    ("davit_base.msft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+            ),
+            ("cd12f8bd194e17d9e7faa4d34a7634a185b2f2d20f8cdf543a2b83831a43ed84",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # dinov2_vitl14_lc@1 224x224. Deltas: 6.721 -> 5.125 ms (graphs 1.31x, bit-identical).
+    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 9)
+    ("dinov2_vitl14_lc@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+            ),
+            (
+                "0424a5d1b515278cba3c6640ccbeaacc41de59d3a93df0dd5e494285eea2b355",
+                "5b499079fe2c85b6b5d72cc01fe31f192e30302ef8e9c6d999a9513425abd5f1",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
 }
