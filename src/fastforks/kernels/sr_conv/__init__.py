@@ -2,7 +2,7 @@
 
 For the RRDB networks (Real-ESRGAN / ESRGAN): a growth conv reads the block's first channels in place and stores bias +
 LeakyReLU(0.2) into its own slice; conv5 adds the block's (and the RRDB's) scaled residual. Also any dense 3x3 conv +
-bias + LeakyReLU(0.2) (FILM): one pass instead of a cuDNN conv and a separate activation. fp16 accumulation, as the
+bias + LeakyReLU(0.2) (FILM) or per-channel PReLU (SRVGGNetCompact): one pass instead of a cuDNN conv and a separate activation. fp16 accumulation, as the
 `cudnn_hacc` convolutions it replaces. The problem size is a runtime argument: nothing is compiled or tuned per size;
 the tile shape follows a fixed rule of the output width and pixel count (`_tile`).
 """
@@ -92,11 +92,13 @@ class SrConvs:
         outer: torch.Tensor | None = None,
         outer_scale: float = 0.2,
         copy: torch.Tensor | None = None,
+        prelu: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        """`out = leaky(conv(x) + bias, scale)` (`scale` 0: ReLU), or a residual epilogue (with `residual`).
+        """`out = leaky(conv(x) + bias, scale)` (`scale` 0: ReLU), PReLU (with `prelu`) or a residual epilogue.
 
         With `residual`: `o = scale (conv(x) + bias) + residual`, then `outer_scale o + outer` with `outer`; `copy`: a
-        second destination of the result.
+        second destination of the result. `prelu`: `[K]` fp16 slopes; negative values are multiplied by their channel's
+        slope in fp16 (`sr_ops.bias_activation`'s rounding).
 
         `x`, `out`, `residual`, `outer`: fp16 NHWC views (channel slices of packed buffers allowed) of one batch and
         size; `weight` `[K, C, 3, 3]` fp16 channels-last, `bias` `[K]` fp16. `out` must not overlap `x`.
@@ -115,6 +117,8 @@ class SrConvs:
             or bias.dtype != x.dtype
             or out.shape != (n, k, h, w)
             or (copy is not None and copy.shape != out.shape)
+            or (prelu is not None and (residual is not None or prelu.shape != (k,) or prelu.dtype != x.dtype))
+            or (prelu is not None and (not prelu.is_contiguous() or prelu.data_ptr() % 16))
             or c % 8
             or k % 8
             or any(t.data_ptr() % 16 for t in (weight, bias))
@@ -126,6 +130,8 @@ class SrConvs:
             e.mode, e.r, e.rs = 1, residual.data_ptr(), _pixel_stride(residual)
             if outer is not None:
                 e.r2, e.r2s = outer.data_ptr(), _pixel_stride(outer)
+        if prelu is not None:
+            e.mode, e.r = 2, prelu.data_ptr()
         if copy is not None:
             e.d2, e.d2s = copy.data_ptr(), _pixel_stride(copy)
         cfg = _tile(k, n * h * w)
@@ -144,15 +150,15 @@ _WIDE_PIXELS = 128 * 128  # output pixels from which the 256-row tiles win
 def _tile(k: int, pixels: int) -> int:
     """The tile configuration of `sr_conv3x3` for `k` output channels and `pixels` output pixels (batch included).
 
-    RTX 5060 Ti, 3x3 convs: 192 -> 64 at 512 x 512 0.984 -> 0.879 ms (cfg 4 -> 7), 64 -> 32 0.391 -> 0.349 (1 -> 2),
-    128 -> 128 at 2 x 540 x 960 5.80 (4) -> 4.37 (8); at 64 x 64 the 128-row tiles are faster. cfg 4, 7 and 8
-    sum in the same order (bit-identical results); cfg 1 and 2 differ by fp16 rounding (K tile 64 vs 32).
+    RTX 5060 Ti, 3x3 convs: 64 -> 32 0.391 -> 0.349 ms (cfg 1 -> 2), 128 -> 128 at 2 x 540 x 960 5.80 (4) -> 4.37 (8);
+    64 output channels take cfg 9 at every size (tied or fastest; 64 -> 64 at 1080 x 1920 3.53 / 3.70 / 3.36 ms for
+    cfg 4 / 7 / 9, 192 -> 64 at 512 x 512 1.058 / 0.990 / 0.994). cfg 4, 7, 8 and 9 sum in the same order
+    (bit-identical results); cfg 1 and 2 differ by fp16 rounding (K tile 64 vs 32).
     """
-    wide = pixels >= _WIDE_PIXELS
     if k <= 32:  # noqa: PLR2004 - growth convs
-        return 2 if wide else 1
-    if k <= 64:  # noqa: PLR2004 - conv5, conv_body, FILM's 64-channel convs
-        return 7 if wide else 4
+        return 2 if pixels >= _WIDE_PIXELS else 1
+    if k <= 64:  # noqa: PLR2004 - conv5, conv_body, FILM's 64-channel convs, SRVGGNetCompact
+        return 9
     return 8
 
 

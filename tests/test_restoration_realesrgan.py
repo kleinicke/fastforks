@@ -138,6 +138,26 @@ def test_sr_conv_every_tile_matches_conv_leaky(k: int, side: int, slope: float) 
     torch.testing.assert_close(got.float(), want, rtol=0.01, atol=0.01)
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize(("c", "k", "side"), [(64, 64, 16), (64, 64, 128), (32, 48, 37), (64, 128, 128)])
+def test_sr_conv_prelu_matches_conv_prelu(c: int, k: int, side: int) -> None:
+    """The PReLU epilogue (SRVGGNetCompact) computes `prelu(conv(x) + bias, slopes)` with per-channel slopes."""
+    import torch.nn.functional as F  # noqa: PLC0415
+
+    from fastforks.kernels import sr_conv  # noqa: PLC0415
+
+    torch.manual_seed(c + k + side)
+    cl = torch.channels_last
+    x = torch.randn(2, c, side, side, device="cuda", dtype=torch.float16).to(memory_format=cl)
+    weight = (torch.randn(k, c, 3, 3, device="cuda") / 24).half().to(memory_format=cl)
+    bias = torch.randn(k, device="cuda", dtype=torch.float16)
+    slopes = torch.rand(k, device="cuda", dtype=torch.float16) - 0.25
+    out = torch.empty((2, k, side, side), device="cuda", dtype=torch.float16, memory_format=cl)
+    got = sr_conv.load(x.device).conv(x, weight, bias, out, prelu=slopes)
+    want = F.prelu(F.conv2d(x.float(), weight.float(), bias.float(), padding=1), slopes.float())
+    torch.testing.assert_close(got.float(), want, rtol=0.01, atol=0.01)
+
+
 def test_bounded_upsample_blends_exactly_at_stripe_edges(monkeypatch: pytest.MonkeyPatch) -> None:
     from fastforks.restoration.models.realesrgan import model  # noqa: PLC0415
 

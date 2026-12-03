@@ -16,7 +16,7 @@ from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import is_base, override
-from fastforks.kernels import cudnn_hacc, sr_ops
+from fastforks.kernels import cudnn_hacc, sr_conv, sr_ops
 from fastforks.restoration._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 
@@ -69,19 +69,29 @@ def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
 
 
 def _compact(m: SRVGGNetCompact, x: torch.Tensor) -> torch.Tensor:
-    """Convolve without bias, then apply bias and PReLU in one write. Fuse the concluding shuffle and skip."""
+    """Each conv + bias + PReLU in one pass: `sr_conv`'s PReLU epilogue (8-aligned channels), else a bias-free
+    cuDNN conv and `sr_ops.bias_activation` (the RGB input conv); the same fp16 rounding. Fuse the concluding shuffle
+    and skip.
+    """
     y = x
+    lib = sr_conv.load(x.device)
     for i in range(0, len(m.body) - 1, 2):
         conv = cast("torch.nn.Conv2d", m.body[i])
         prelu = cast("torch.nn.PReLU", m.body[i + 1])
-        y = cudnn_hacc.conv_half_acc(y, conv.weight, None, (1, 1), (1, 1))
-        y = sr_ops.bias_activation(y, conv.get_parameter("bias"), prelu.weight)
+        bias = conv.get_parameter("bias")
+        if y.shape[1] % 8 or conv.out_channels % 8 or prelu.weight.numel() != conv.out_channels:
+            y = cudnn_hacc.conv_half_acc(y, conv.weight, None, (1, 1), (1, 1))
+            y = sr_ops.bias_activation(y, bias, prelu.weight)
+            continue
+        n, _, h, w = y.shape
+        out = y.new_empty((n, h, w, conv.out_channels)).permute(0, 3, 1, 2)
+        y = lib.conv(y, conv.weight, bias, out, prelu=prelu.weight)
     y = m.body[-1](y)
     return sr_ops.shuffle_residual(y, x, m.upscale)
 
 
 class Kernels(Portable):
-    """float16, channels-last, fp16-accumulate convolutions (`cudnn_hacc`)."""
+    """float16, channels-last, fp16-accumulate convolutions (`sr_conv` with the PReLU fused, else `cudnn_hacc`)."""
 
     module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
 
@@ -90,6 +100,7 @@ class Kernels(Portable):
         super().__init__(ctx)
         cudnn_hacc.load(ctx.device)
         sr_ops.load(ctx.device)
+        sr_conv.load(ctx.device)
         override(self.net, _compact)
         for m in self.net.modules():
             if is_base(m, torch.nn.Conv2d):

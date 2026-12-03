@@ -16,7 +16,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`ema-vfi-small`](#ema_vfi) | yes | 54.2, 2.2x | 1292, 0.54x |
 | [`ema-vfi-small-t`](#ema_vfi) | yes | 54.2, 2.1x | 1292, 0.54x |
 | [`ema-vfi-t`](#ema_vfi) | yes | 139, 2.1x | 1924, 0.45x |
-| [`film`](#film) | yes | 205, 2.3x | 2616, 0.74x |
+| [`film`](#film) | yes | 201, 2.3x | 2616, 0.74x |
 | [`gimm-vfi-r`](#gimm_vfi) | no | 1521 | 5282 |
 | [`gimm-vfi-r-p`](#gimm_vfi) | no | 1520 | 5282 |
 | [`rife-4.25`](#rife) | yes | 21.9, 1.1x | 636, 0.55x |
@@ -85,10 +85,10 @@ CPU, float32: max |diff| <= 5e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `ema-vfi` | 0.00019 / 0.00066 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120` |
-| `ema-vfi-small` | 0.00018 / 0.00058 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120` |
-| `ema-vfi-t` | 0.00019 / 0.00073 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120` |
-| `ema-vfi-small-t` | 0.00018 / 0.0006 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120` |
+| `ema-vfi` | 0.00018 / 0.00061 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `ema-vfi-small` | 0.00018 / 0.00058 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `ema-vfi-t` | 0.0002 / 0.0008 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `ema-vfi-small-t` | 0.00019 / 0.00065 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
 
 ### Limitations
 
@@ -106,7 +106,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `film` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 464<br>412<br>205<br>332<br>189 | 2953 / 3556<br>2397 / 2702<br>1961 / 2616<br>2666 / 3192<br>2658 / 2658 |
+| `film` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 464<br>412<br>201<br>332<br>189 | 2953 / 3556<br>2397 / 2702<br>1961 / 2616<br>2666 / 3192<br>2658 / 2658 |
 
 <details><summary>Details</summary>
 

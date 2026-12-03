@@ -329,7 +329,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`isnet`](models/matting.md#is-net) | yes | – | 38.5 (1080x1920) | 21.0 | 12.1 | 3.2x vs original (1080x1920) | 487 |
 | [`inspyrenet-fast`](models/matting.md#inspyrenet) | yes | – | 71.1 (1080x1920) | 45.4 | 15.8 | 4.5x vs original (1080x1920) | 363 |
 | [`birefnet-lite`](models/matting.md#birefnet) | yes | – | 75.1 (1080x1920) | 58.1 | 47.6 | 1.6x vs original (1080x1920) | 594 |
-| [`inspyrenet`](models/matting.md#inspyrenet) | yes | – | 240.9 (1080x1920) | 107.5 | 58.2 | 4.1x vs original (1080x1920) | 1068 |
+| [`inspyrenet`](models/matting.md#inspyrenet) | yes | – | 240.9 (1080x1920) | 107.5 | 53.7 | 4.5x vs original (1080x1920) | 1068 |
 | [`ben2`](models/matting.md#ben2) | yes | 0.0403 | 200.6 (1080x1920) | 115.0 | 70.5 | 2.8x vs original (1080x1920) | 949 |
 | [`vitmatte-b`](models/matting.md#vitmatte) | yes | – | 257.3 (1080x1920) | 180.5 | 83.9 | 3.1x vs original (1080x1920) | 722 |
 | [`vitmatte-s`](models/matting.md#vitmatte) | yes | – | 140.2 (1080x1920) | 101.9 | 84.1 | 1.7x vs original (1080x1920) | 1305 |
@@ -787,7 +787,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`ema-vfi-small`](models/interpolation.md#ema-vfi) | yes | 121.4 (1080x1920) | 89.4 | 54.2 | 2.2x vs original (1080x1920) | 987 |
 | [`ema-vfi`](models/interpolation.md#ema-vfi) | yes | 296.2 (1080x1920) | 232.6 | 139.0 | 2.1x vs original (1080x1920) | 1611 |
 | [`ema-vfi-t`](models/interpolation.md#ema-vfi) | yes | 286.9 (1080x1920) | 233.5 | 139.1 | 2.1x vs original (1080x1920) | 1611 |
-| [`film`](models/interpolation.md#film) | yes | 463.8 (1080x1920) | 411.6 | 204.6 | 2.3x vs original (1080x1920) | 1961 |
+| [`film`](models/interpolation.md#film) | yes | 463.8 (1080x1920) | 411.6 | 200.8 | 2.3x vs original (1080x1920) | 1961 |
 | [`gimm-vfi-r-p`](models/interpolation.md#gimm-vfi) | no | OOM (1080x1920) | 2527.6 | 1520.0 | 1.7x vs portable | 4511 |
 | [`gimm-vfi-r`](models/interpolation.md#gimm-vfi) | no | OOM (1080x1920) | 2527.9 | 1520.8 | 1.7x vs portable | 4511 |
 
@@ -801,22 +801,22 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
 | [`uvdoc`](models/restoration.md#uvdoc) | yes | 9.5 (512x512) | 5.0 | 2.8 | 3.4x vs original (512x512) | 35 |
+| [`realesr-general-x4v3`](models/restoration.md#real-esrgan-compact) | yes | 42.1 (512x512) | 30.1 | 13.5 | 3.1x vs original (512x512) | 125 |
 | [`span-x4`](models/restoration.md#span) | yes | 26.9 (512x512) | 24.2 | 14.6 | 1.8x vs original (512x512) | 487 |
 | [`span-x2`](models/restoration.md#span) | yes | 24.6 (512x512) | 23.5 | 14.9 | 1.6x vs original (512x512) | 487 |
 | [`gfpgan-v1.4`](models/restoration.md#gfpgan) | yes | 21.9 (512x512) | 21.2 | 18.0 | 1.2x vs original (512x512) | 473 |
 | [`big-lama`](models/restoration.md#lama-big-lama-inpainting) | yes | 38.0 (512x512) | 26.0 | 21.2 | 1.8x vs original (512x512) | 219 |
 | [`nafnet-sidd`](models/restoration.md#nafnet) | yes | 71.6 (512x512) | 61.1 | 22.5 | 3.2x vs original (512x512) | 502 |
-| [`realesr-general-x4v3`](models/restoration.md#real-esrgan-compact) | yes | 42.1 (512x512) | 30.1 | 24.0 | 1.8x vs original (512x512) | 125 |
 | [`nafnet-gopro`](models/restoration.md#nafnet) | yes | 63.7 (512x512) | 60.4 | 31.3 | 2.0x vs original (512x512) | 376 |
 | [`codeformer`](models/restoration.md#codeformer) | no | 85.7 (512x512) | 48.6 | 40.4 | 2.1x vs original (512x512) | 432 |
-| [`realesrgan-x2plus`](models/restoration.md#real-esrgan) | yes | 128.2 (512x512) | 97.2 | 62.4 | 2.1x vs original (512x512) | 187 |
-| [`realesrgan-x4plus-anime-6b`](models/restoration.md#real-esrgan) | yes | 205.1 (512x512) | 156.3 | 78.3 | 2.6x vs original (512x512) | 269 |
+| [`realesrgan-x2plus`](models/restoration.md#real-esrgan) | yes | 128.2 (512x512) | 97.2 | 53.9 | 2.4x vs original (512x512) | 187 |
+| [`realesrgan-x4plus-anime-6b`](models/restoration.md#real-esrgan) | yes | 205.1 (512x512) | 156.3 | 72.1 | 2.8x vs original (512x512) | 269 |
 | [`dat-light-x4`](models/restoration.md#dat) | yes | 2203.5 (512x512) | 233.8 | 104.6 | 21.1x vs original (512x512) | 361 |
 | [`realplksr-nomoswebphoto-x4`](models/restoration.md#realplksr) | yes | 267.3 (512x512) | 181.8 | 129.8 | 2.1x vs original (512x512) | 179 |
 | [`restormer-deblur`](models/restoration.md#restormer) | yes | 233.9 (512x512) | 182.7 | 132.2 | 1.8x vs original (512x512) | 718 |
 | [`restormer-derain`](models/restoration.md#restormer) | yes | 233.8 (512x512) | 228.4 | 132.6 | 1.8x vs original (512x512) | 892 |
 | [`restormer-sidd`](models/restoration.md#restormer) | yes | 217.9 (512x512) | 181.4 | 132.6 | 1.6x vs original (512x512) | 892 |
-| [`realesrgan-x4plus`](models/restoration.md#real-esrgan) | yes | 631.1 (512x512) | 472.8 | 238.6 | 2.6x vs original (512x512) | 293 |
+| [`realesrgan-x4plus`](models/restoration.md#real-esrgan) | yes | 631.1 (512x512) | 472.8 | 216.4 | 2.9x vs original (512x512) | 293 |
 | [`swin2sr-x2`](models/restoration.md#swin2sr) | yes | 2565.1 (512x512) | 908.6 | 489.4 | 5.2x vs original (512x512) | 1168 |
 | [`swin2sr-x4`](models/restoration.md#swin2sr) | yes | 2921.9 (512x512) | 931.7 | 513.7 | 5.7x vs original (512x512) | 1224 |
 | [`swin2sr-x4-real`](models/restoration.md#swin2sr) | yes | 2527.2 (512x512) | 960.0 | 521.3 | 4.8x vs original (512x512) | 1168 |

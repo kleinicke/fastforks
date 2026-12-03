@@ -1,6 +1,6 @@
 // 3x3 implicit-GEMM convolutions over channel slices of a packed NHWC buffer (CUTLASS 2.x API, sm_80-style mma.sync,
 // fp16 accumulation) with the residual-dense-block epilogues fused, for the RRDB networks (Real-ESRGAN / ESRGAN), and
-// dense 3x3 conv + bias + LeakyReLU(0.2) (FILM) or ReLU (InSPyReNet).
+// dense 3x3 conv + bias + LeakyReLU(0.2) (FILM), ReLU (InSPyReNet) or PReLU (SRVGGNetCompact).
 // Problem size, pixel strides and batch are runtime arguments: nothing is compiled or tuned per size.
 //
 // A dense block's growth convolutions read the first c channels of a packed [N, H, W, Cp] buffer and write their 32
@@ -12,8 +12,9 @@
 //   mode 0: d[p*ds + n] = v < 0 ? fp16(scale v) : v      (growth conv + LeakyReLU(0.2); scale 0: ReLU, InSPyReNet)
 //   mode 1: o = fp16(scale * v) + r[p*rs + n]; if r2: o = fp16(scale2 * o) + r2[p*r2s + n]; d[p*ds + n] = o
 //           (conv5 + the block's scaled residual, and the RRDB's scaled residual for the last block)
+//   mode 2: d[p*ds + n] = v < 0 ? v * r[n] (fp16 multiply) : v   (conv + bias + per-channel PReLU, slopes r; rs 0)
 //   d2 != null: the result is also stored to d2[p*d2s + n] (the next RRDB's input, kept for its residual)
-// The rounding matches sr_ops.bias_leaky_store / scaled_residual applied to an fp16 conv output.
+// The rounding matches sr_ops.bias_leaky_store / scaled_residual / bias_activation applied to an fp16 conv output.
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
@@ -43,21 +44,26 @@ extern "C" struct SrArgs {
 
 #define H8(v) reinterpret_cast<const __half*>(&(v))
 
-__device__ __noinline__ uint4 epi8(uint4 acc, uint4 bv, SrArgs const& a, const __half* r, const __half* r2) {
+// mode / scales by value: read through a reference to the kernel parameters, every use was a separate load (+6 %
+// on realesrgan-x4plus when mode 0 read its slope per element)
+__device__ __noinline__ uint4 epi8(uint4 acc, uint4 bv, int mode, float scale, float scale2, const __half* r,
+                                   const __half* r2) {
     __align__(16) __half o[8];
     uint4 rv = make_uint4(0, 0, 0, 0), r2v = make_uint4(0, 0, 0, 0);
-    if (a.mode == 1) {
+    if (mode >= 1) {
         rv = *reinterpret_cast<const uint4*>(r);
         if (r2) r2v = *reinterpret_cast<const uint4*>(r2);
     }
 #pragma unroll
     for (int k = 0; k < 8; ++k) {
         __half v = __hadd_rn(H8(acc)[k], H8(bv)[k]);
-        if (a.mode == 0) {
-            if (__half2float(v) < 0.f) v = a.scale == 0.f ? __float2half_rn(0.f) : __float2half_rn(__half2float(v) * a.scale);
+        if (mode == 0) {
+            if (__half2float(v) < 0.f) v = __float2half_rn(__half2float(v) * scale);  // scale 0: ReLU (-0)
+        } else if (mode == 2) {
+            if (__half2float(v) < 0.f) v = __hmul_rn(v, H8(rv)[k]);
         } else {
-            v = __hadd_rn(__float2half_rn(__half2float(v) * a.scale), H8(rv)[k]);
-            if (r2) v = __hadd_rn(__float2half_rn(__half2float(v) * a.scale2), H8(r2v)[k]);
+            v = __hadd_rn(__float2half_rn(__half2float(v) * scale), H8(rv)[k]);
+            if (r2) v = __hadd_rn(__float2half_rn(__half2float(v) * scale2), H8(r2v)[k]);
         }
         o[k] = v;
     }
@@ -95,7 +101,8 @@ struct SrVisitor {
         int n = co.column();
         if (p >= M || n >= N) return;
         uint4 bv = __ldg(reinterpret_cast<const uint4*>(a.bias + n));
-        uint4 o = epi8(*reinterpret_cast<const uint4*>(&acc), bv, a, a.r ? a.r + p * a.rs + n : nullptr,
+        uint4 o = epi8(*reinterpret_cast<const uint4*>(&acc), bv, a.mode, a.scale, a.scale2,
+                       a.r ? a.r + p * a.rs + n : nullptr,
                        a.r2 ? a.r2 + p * a.r2s + n : nullptr);
         *reinterpret_cast<uint4*>(a.d + p * a.ds + n) = o;
         if (a.d2) *reinterpret_cast<uint4*>(a.d2 + p * a.d2s + n) = o;
@@ -202,6 +209,7 @@ extern "C" int sr_conv3x3(int cfg, const void* x, long long xs, const void* w, i
         case 5: return run<Fused<GS<128, 64, 64>, GS<64, 32, 64>, 3>>(x, xs, w, N, H, W, C, K, *e, s);
         case 6: return run<Fused<GS<64, 64, 64>, GS<32, 32, 64>, 4>>(x, xs, w, N, H, W, C, K, *e, s);
         case 7: return run<Fused<GS<256, 64, 32>, GS<64, 32, 32>, 3>>(x, xs, w, N, H, W, C, K, *e, s);
+        case 9: return run<Fused<GS<128, 64, 32>, GS<32, 64, 32>, 4>>(x, xs, w, N, H, W, C, K, *e, s);
         // K >= 128 (FILM's feature pyramid)
         case 8: return run<Fused<GS<256, 128, 32>, GS<64, 64, 32>, 3>>(x, xs, w, N, H, W, C, K, *e, s);
     }

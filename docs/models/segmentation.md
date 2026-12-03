@@ -88,7 +88,7 @@ CPU, float32: max |diff| <= 2.6e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `bisenet-face-parsing` | 0.00292 / 0.01313 | RTX 5060 Ti, torch 2.10.0+cu130 | `cudnn_hacc@cudnn91501`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120` |
+| `bisenet-face-parsing` | 0.00303 / 0.01389 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
 
 ### Limitations
 
@@ -161,11 +161,11 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `fcn-r101-d8-ade20k` | 0.00228 / 0.00975 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120`, `seg_conv@8eec95783e28:sm_120`, `seg_up@3e44e71200cd:sm_120` |
-| `pspnet-r101-d8-ade20k` | 0.00713 / 0.02575 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120`, `seg_conv@8eec95783e28:sm_120`, `seg_up@3e44e71200cd:sm_120` |
-| `deeplabv3-r101-d8-ade20k` | 0.00223 / 0.00945 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120`, `seg_conv@8eec95783e28:sm_120`, `seg_up@3e44e71200cd:sm_120` |
-| `deeplabv3plus-r101-d8-ade20k` | 0.00313 / 0.01297 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120`, `seg_conv@8eec95783e28:sm_120`, `seg_up@3e44e71200cd:sm_120` |
-| `hrnet-w48-fcn-ade20k` | 0.00175 / 0.00723 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120`, `seg_conv@8eec95783e28:sm_120`, `seg_up@3e44e71200cd:sm_120` |
+| `fcn-r101-d8-ade20k` | 0.00228 / 0.00975 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `seg_conv@8eec95783e28:sm_120`, `seg_up@3e44e71200cd:sm_120` |
+| `pspnet-r101-d8-ade20k` | 0.00713 / 0.02575 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `seg_conv@8eec95783e28:sm_120`, `seg_up@3e44e71200cd:sm_120` |
+| `deeplabv3-r101-d8-ade20k` | 0.00223 / 0.00945 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `seg_conv@8eec95783e28:sm_120`, `seg_up@3e44e71200cd:sm_120` |
+| `deeplabv3plus-r101-d8-ade20k` | 0.00313 / 0.01297 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `seg_conv@8eec95783e28:sm_120`, `seg_up@3e44e71200cd:sm_120` |
+| `hrnet-w48-fcn-ade20k` | 0.00175 / 0.00723 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `seg_conv@8eec95783e28:sm_120`, `seg_up@3e44e71200cd:sm_120` |
 
 </details>
 

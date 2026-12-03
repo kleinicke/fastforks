@@ -193,7 +193,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `shift_windows` | drct, hat, swin2sr, swinir |
 | `smish` | teed |
 | `sparse_conv` | moge |
-| `sr_conv` | realesrgan |
+| `sr_conv` | compact, realesrgan |
 | `sr_norm` | dat, drct, hat, swin2sr, swinir |
 | `sr_ops` | compact, ema_vfi, realesrgan, span |
 | `stereo_ops` | las2 |
