@@ -1261,7 +1261,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | efficientvit-sam-l2 | 34.4 | 34.4 | 17.8 | 6.54 | 5.3x | 2.7x | 313 / 344 | 209 / 240 | 219 / 292 |
 | efficientvit-sam-xl0 | 46.9 | 28.2 | 19.0 | 9.75 | 2.9x | 1.9x | 654 / 670 | 433 / 506 | 401 / 492 |
 | efficientvit-sam-xl1 | 72.6 | 40.9 | 28.9 | 15.3 | 2.7x | 1.9x | 984 / 1022 | 586 / 676 | 569 / 686 |
-| insid3-vitl16 | 1649 | 713 | 255 | 157 | 4.5x | 1.6x | 2148 / 2226 | 986 / 1228 | 987 / 1228 |
+| insid3-vitl16 | 1649 | 713 | 255 | 143 | 5.0x | 1.8x | 2148 / 2226 | 986 / 1228 | 986 / 1106 |
 | mobile-sam | 30.3 | 23.5 | 10.5 | 7.22 | 3.3x | 1.5x | 207 / 286 | 171 / 190 | 203 / 296 |
 | sam-hq-vit-b | 172 | 103 | 48.3 | 35.3 | 2.9x | 1.4x | 1704 / 1756 | 375 / 422 | 420 / 544 |
 | sam-hq-vit-h | 738 | 311 | 213 | 140 | 2.2x | 1.5x | 4266 / 4318 | 1488 / 1526 | 1528 / 1648 |
@@ -1573,8 +1573,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | flowseek-t | 650 | 457 | 396 | 255 | 1.8x | 1.6x | 8693 / 9880 | 6123 / 6252 | 1100 / 1154 |
 | flowseek-t-things | 650 | 458 | 395 | 254 | 1.8x | 1.6x | 8693 / 9820 | 6123 / 6312 | 1100 / 1154 |
 | flowseek-t-things-notartan | 651 | 458 | 395 | 254 | 1.8x | 1.6x | 8693 / 9820 | 6123 / 6312 | 1100 / 1154 |
-| gmflow-scale1-mixdata | 1246 | 750 | 448 | 446 | 1.7x | 1.0x | 8360 / 8448 | 1988 / 2142 | 1988 / 2142 |
-| gmflow-scale1-things | 1245 | 750 | 448 | 446 | 1.7x | 1.0x | 8360 / 8468 | 1988 / 2142 | 1988 / 2142 |
+| gmflow-scale1-mixdata | 1246 | 750 | 448 | 204 | 3.7x | 2.2x | 8360 / 8448 | 1988 / 2142 | 577 / 682 |
+| gmflow-scale1-things | 1245 | 750 | 448 | 204 | 3.7x | 2.2x | 8360 / 8468 | 1988 / 2142 | 577 / 700 |
 | gmflow-scale2-mixdata | 2544 | 1608 | 915 | 915 | 1.8x | 1.0x | 8425 / 8572 | 2995 / 3184 | 2995 / 3204 |
 | gmflow-scale2-regrefine6-kitti | 3255 | 2188 | 1383 | 1389 | 1.6x | 1.0x | 8537 / 8822 | 3005 / 3192 | 3005 / 3212 |
 | gmflow-scale2-regrefine6-mixdata | 3254 | 2188 | 1382 | 1383 | 1.6x | 1.0x | 8537 / 8822 | 3005 / 3192 | 3005 / 3212 |
@@ -1586,10 +1586,10 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | memflow | – | 3116 | 965 | 865 | 3.6x | 1.1x | 15061 / 15594 | 6001 / 6294 | 968 / 1022 |
 | memflow-kitti | – | 3247 | 964 | 865 | 3.8x | 1.1x | 15061 / 15594 | 5985 / 6102 | 968 / 1022 |
 | memflow-sintel | – | 3214 | 964 | 865 | 3.7x | 1.1x | 15061 / 15634 | 5985 / 6102 | 968 / 1022 |
-| memfof | – | 531 | 433 | 349 | 1.5x | 1.2x | 2003 / 2144 | 1911 / 2196 | 917 / 1016 |
+| memfof | – | 531 | 433 | 240 | 2.2x | 1.8x | 2003 / 2144 | 1911 / 2196 | 749 / 816 |
 | memfof-kitti | OOM | OOM | 2202 | 1565 | – | 1.4x | – | 14515 / 14918 | 3805 / 4038 |
 | memfof-sintel | – | OOM | 2177 | 1541 | – | 1.4x | – | 14156 / 14418 | 3805 / 4018 |
-| memfof-spring | – | 1035 | 433 | 349 | 3.0x | 1.2x | 2340 / 2676 | 1900 / 2196 | 917 / 1016 |
+| memfof-spring | – | 1035 | 433 | 240 | 4.3x | 1.8x | 2340 / 2676 | 1900 / 2196 | 749 / 836 |
 | neuflow-v2 | 171 | 75.6 | 72.0 | 59.8 | 1.3x | 1.2x | 4367 / 4556 | 2327 / 2398 | 490 / 636 |
 | neuflow-v2-sintel | 171 | 75.7 | 71.3 | 58.9 | 1.3x | 1.2x | 4367 / 4576 | 2366 / 2398 | 790 / 896 |
 | neuflow-v2-things | 172 | 75.8 | 71.4 | 58.9 | 1.3x | 1.2x | 4374 / 4720 | 2366 / 2398 | 779 / 896 |
@@ -1694,8 +1694,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | drct-l-x4 | – | 14651 | 1567 | 1314 | 11.2x | 1.2x | 5574 / 6926 | 1675 / 1950 | 1603 / 1790 |
 | drct-x4 | – | 7492 | 810 | 674 | 11.1x | 1.2x | 3359 / 3944 | 1608 / 1888 | 1560 / 1748 |
 | gfpgan-v1.4 | – | 21.9 | 21.2 | 18.0 | 1.2x | 1.2x | 563 / 670 | 505 / 528 | 473 / 530 |
-| hat-s-x4 | – | 2402 | 1072 | 956 | 2.5x | 1.1x | 5018 / 5644 | 1984 / 2148 | 1856 / 1888 |
-| hat-x4 | – | 3038 | 1596 | 1427 | 2.1x | 1.1x | 5318 / 6106 | 2426 / 2590 | 2298 / 2470 |
+| hat-s-x4 | – | 2402 | 1072 | 595 | 4.0x | 1.8x | 5018 / 5644 | 1984 / 2148 | 818 / 988 |
+| hat-x4 | – | 3038 | 1596 | 822 | 3.7x | 1.9x | 5318 / 6106 | 2426 / 2590 | 1044 / 1284 |
 | nafnet-gopro | – | 63.7 | 60.4 | 31.3 | 2.0x | 1.9x | 484 / 612 | 439 / 472 | 376 / 408 |
 | nafnet-sidd | – | 71.6 | 61.1 | 22.5 | 3.2x | 2.7x | 608 / 730 | 607 / 650 | 502 / 536 |
 | real-hat-gan-x4 | – | 3038 | 1428 | 1234 | 2.5x | 1.2x | 5318 / 6106 | 1430 / 2070 | 1312 / 1510 |
@@ -2695,7 +2695,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | efficientvit-sam-l2 | 1024x1024 | 17.8 ms | 10.8 ms | 9.65 ms, fp32 engine (image encoder only) | 6.54 ms | 26.1 s | 24.1 s | 209 / 240 | 238 / 278 | 219 / 292 | 633 / 690 |
 | efficientvit-sam-xl0 | 1024x1024 | 19.0 ms | 14.2 ms | 22.7 ms, fp32 engine (image encoder only) | 9.75 ms | 24.0 s | 29.8 s | 433 / 506 | 397 / 424 | 401 / 492 | 1288 / 1328 |
 | efficientvit-sam-xl1 | 1024x1024 | 28.9 ms | 22.9 ms | 38.4 ms, fp32 engine (image encoder only) | 15.3 ms | 26.7 s | 36.6 s | 586 / 676 | 562 / 616 | 569 / 686 | 1894 / 1960 |
-| insid3-vitl16 | 1024x1024 | 255 ms | 235 ms | 64.1 ms (image encoder only) | 157 ms | 17.2 s | 42.1 s | 986 / 1228 | 985 / 1206 | 987 / 1228 | 1339 / 1508 |
+| insid3-vitl16 | 1024x1024 | 255 ms | 235 ms | 64.1 ms (image encoder only) | 143 ms | 17.2 s | 42.1 s | 986 / 1228 | 985 / 1206 | 986 / 1106 | 1339 / 1508 |
 | mobile-sam | 1024x1024 | 10.5 ms | 6.22 ms | 4.99 ms (image encoder only) | 7.22 ms | 25.5 s | 60.9 s | 171 / 190 | 203 / 232 | 203 / 296 | 219 / 252 |
 | sam-hq-vit-b | 1024x1024 | 48.3 ms | 39.4 ms | 28.0 ms (image encoder only) | 35.3 ms | 32.8 s | 39.0 s | 375 / 422 | 372 / 422 | 420 / 544 | 609 / 642 |
 | sam-hq-vit-h | 1024x1024 | 213 ms | 187 ms | 125 ms (image encoder only) | 140 ms | 42.3 s | 69.1 s | 1488 / 1526 | 1476 / 1526 | 1528 / 1648 | 2790 / 2818 |
@@ -2940,9 +2940,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | flowseek-t | 1080x1920 | 396 ms | 258 ms | 168 ms | 255 ms | 54.2 s | 107 s | 6123 / 6252 | 6126 / 6212 | 1100 / 1154 | 11328 / 11350 |
 | flowseek-t-things | 1080x1920 | 395 ms | 258 ms | 168 ms | 254 ms | 54.6 s | 102 s | 6123 / 6312 | 6126 / 6212 | 1100 / 1154 | 11330 / 11352 |
 | flowseek-t-things-notartan | 1080x1920 | 395 ms | 258 ms | 168 ms | 254 ms | 54.3 s | 97.5 s | 6123 / 6312 | 6126 / 6212 | 1100 / 1154 | 11328 / 11350 |
-| gmflow-scale1-mixdata | 1080x1920 | 448 ms | 373 ms | 189 ms | 446 ms | 26.7 s | 76.0 s | 1988 / 2142 | 2289 / 2500 | 1988 / 2142 | 12419 / 12444 |
+| gmflow-scale1-mixdata | 1080x1920 | 448 ms | 373 ms | 189 ms | 204 ms | 26.7 s | 76.0 s | 1988 / 2142 | 2289 / 2500 | 577 / 682 | 12419 / 12444 |
 | gmflow-scale1-mixdata | 1088x1920 | – | – | 187 ms (fixed 1088x1920 source pair) | – | – | 67.3 s | – | – | – | 4333 / 4390 |
-| gmflow-scale1-things | 1080x1920 | 448 ms | 375 ms | 189 ms | 446 ms | 31.4 s | 77.4 s | 1988 / 2142 | 2289 / 2480 | 1988 / 2142 | 12419 / 12444 |
+| gmflow-scale1-things | 1080x1920 | 448 ms | 375 ms | 189 ms | 204 ms | 31.4 s | 77.4 s | 1988 / 2142 | 2289 / 2480 | 577 / 700 | 12419 / 12444 |
 | gmflow-scale1-things | 1088x1920 | – | – | 187 ms (fixed 1088x1920 source pair) | – | – | 69.3 s | – | – | – | 4333 / 4390 |
 | gmflow-scale2-mixdata | 1080x1920 | 915 ms | 765 ms | public API unavailable | 915 ms | 46.6 s | – | 2995 / 3184 | 10865 / 10904 | 2995 / 3204 | – |
 | gmflow-scale2-mixdata | 384x1248 | 210 ms | – | 212 ms, fp32 engine (standalone feature CNN, eager transformer and flow update) | – | – | 13.6 s | 1410 / 2272 | – | – | 1616 / 2560 |
@@ -2965,14 +2965,14 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | memflow-kitti | 384x1248 | 142 ms | – | 135 ms (full fixed-shape flow network, standalone engine build) | – | – | 330 s | 488 / 544 | – | – | 859 / 864 |
 | memflow-sintel | 1080x1920 | 964 ms | 1640 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 865 ms | 76.0 s | – | 5985 / 6102 | 6813 / 6946 | 968 / 1022 | – |
 | memflow-sintel | 384x1248 | 143 ms | – | 137 ms (full fixed-shape flow network, standalone trace export and build) | – | – | 140 s | 528 / 738 | – | – | 887 / 892 |
-| memfof | 1080x1920 | 433 ms | 291 ms | 160 ms | 349 ms | 50.5 s | 110 s | 1911 / 2196 | 2452 / 2666 | 917 / 1016 | 2070 / 2132 |
+| memfof | 1080x1920 | 433 ms | 291 ms | 160 ms | 240 ms | 50.5 s | 110 s | 1911 / 2196 | 2452 / 2666 | 749 / 816 | 2070 / 2132 |
 | memfof-kitti | 375x1242 | 386 ms | 258 ms | fails: unsupported: engine build needs more than the 16 GB of this  | 309 ms | 48.7 s | – | 1619 / 1856 | 2041 / 2226 | 786 / 916 | – |
 | memfof-kitti | 1080x1920 | 2202 ms | 1951 ms (full flow inference with expandable CUDA segments) | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 1565 ms | 57.8 s | – | 14515 / 14918 | 14294 / 14654 | 3805 / 4038 | – |
 | memfof-kitti | 384x1248 | 1526 ms | – | 1335 ms, fp32 engine (ResNet encoders with eager correlation, flow update and upsampling) | – | – | 32.0 s | 3285 / 5238 | – | – | 4252 / 5692 |
 | memfof-sintel | 1080x1920 | 2177 ms | 1949 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 1541 ms | 62.2 s | – | 14156 / 14418 | 14294 / 14636 | 3805 / 4018 | – |
 | memfof-sintel | 375x1242 | 385 ms | 258 ms | – | 309 ms | 45.0 s | – | 1619 / 1836 | 2041 / 2226 | 786 / 876 | – |
 | memfof-sintel | 384x1248 | 1528 ms | – | 1334 ms, fp32 engine (ResNet encoders with eager correlation, flow update and upsampling) | – | – | 31.6 s | 3285 / 5238 | – | – | 4252 / 5692 |
-| memfof-spring | 1080x1920 | 433 ms | 310 ms | 161 ms | 349 ms | 44.3 s | 91.0 s | 1900 / 2196 | 2452 / 2666 | 917 / 1016 | 2108 / 2162 |
+| memfof-spring | 1080x1920 | 433 ms | 310 ms | 161 ms | 240 ms | 44.3 s | 91.0 s | 1900 / 2196 | 2452 / 2666 | 749 / 836 | 2108 / 2162 |
 | memfof-spring | 1088x1920 | – | – | 160 ms (fixed 1088x1920 source pair) | – | – | 95.8 s | – | – | – | 2070 / 2112 |
 | neuflow-v2 | 1080x1920 | 72.0 ms | 91.4 ms | 65.0 ms | 59.8 ms | 28.5 s | 104 s | 2327 / 2398 | 4529 / 4558 | 490 / 636 | 8710 / 8748 |
 | neuflow-v2-sintel | 1080x1920 | 71.3 ms | 91.4 ms | 64.9 ms | 58.9 ms | 28.5 s | 102 s | 2366 / 2398 | 4529 / 4558 | 790 / 896 | 8710 / 8748 |
@@ -3058,9 +3058,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | drct-l-x4 | 256x256 | 384 ms | – | 289 ms | – | – | 222 s | 766 / 1204 | – | – | 559 / 560 |
 | drct-x4 | 512x512 | 810 ms | 618 ms | 731 ms | 674 ms | 40.5 s | 187 s | 1608 / 1888 | 1938 / 2348 | 1560 / 1748 | 9684 / 9728 |
 | gfpgan-v1.4 | 512x512 | 21.2 ms | 12.5 ms | 15.8 ms | 18.0 ms | 27.3 s | 115 s | 505 / 528 | 360 / 428 | 473 / 530 | 609 / 644 |
-| hat-s-x4 | 512x512 | 1072 ms | 750 ms | 604 ms | 956 ms | 41.9 s | 97.1 s | 1984 / 2148 | 2352 / 3068 | 1856 / 1888 | 1915 / 1940 |
+| hat-s-x4 | 512x512 | 1072 ms | 750 ms | 604 ms | 595 ms | 41.9 s | 97.1 s | 1984 / 2148 | 2352 / 3068 | 818 / 988 | 1915 / 1940 |
 | hat-s-x4 | 256x256 | 233 ms | – | 141 ms | – | – | 89.1 s | 531 / 782 | – | – | 533 / 534 |
-| hat-x4 | 512x512 | 1596 ms | 1185 ms | 962 ms | 1427 ms | 53.4 s | 93.3 s | 2426 / 2590 | 1811 / 2750 | 2298 / 2470 | 2515 / 2540 |
+| hat-x4 | 512x512 | 1596 ms | 1185 ms | 962 ms | 822 ms | 53.4 s | 93.3 s | 2426 / 2590 | 1811 / 2750 | 1044 / 1284 | 2515 / 2540 |
 | hat-x4 | 256x256 | 346 ms | – | 217 ms | – | – | 92.0 s | 658 / 1002 | – | – | 681 / 682 |
 | nafnet-gopro | 512x512 | 60.4 ms | 37.3 ms | 52.6 ms | 31.3 ms | 46.2 s | 66.5 s | 439 / 472 | 422 / 470 | 376 / 408 | 722 / 734 |
 | nafnet-sidd | 512x512 | 61.1 ms | 32.3 ms | 24.5 ms | 22.5 ms | 36.9 s | 33.8 s | 607 / 650 | 450 / 488 | 502 / 536 | 650 / 668 |

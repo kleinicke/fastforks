@@ -18,8 +18,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`flowseek-t`](#flowseek) | yes | 1.348 † | 255, 1.8x | 1154, 0.12x |
 | [`flowseek-t-things`](#flowseek) | yes | 4.141 | 254, 1.8x | 1154, 0.12x |
 | [`flowseek-t-things-notartan`](#flowseek) | yes | 3.937 | 254, 1.8x | 1154, 0.12x |
-| [`gmflow-scale1-mixdata`](#gmflow) | yes | 3.697 ? | 446, 1.7x | 2142, 0.25x |
-| [`gmflow-scale1-things`](#gmflow) | yes | 10.346 | 446, 1.7x | 2142, 0.25x |
+| [`gmflow-scale1-mixdata`](#gmflow) | yes | 3.697 ? | 204, 3.7x | 682, 0.081x |
+| [`gmflow-scale1-things`](#gmflow) | yes | 10.346 | 204, 3.7x | 700, 0.083x |
 | [`gmflow-scale2-mixdata`](#gmflow) | yes | 2.389 ? | 915, 1.8x | 3204, 0.37x |
 | [`gmflow-scale2-regrefine6-kitti`](#gmflow) | yes | 0.570 † | 1389, 1.6x | 3212, 0.37x |
 | [`gmflow-scale2-regrefine6-mixdata`](#gmflow) | yes | 1.314 ? | 1383, 1.6x | 3212, 0.37x |
@@ -31,10 +31,10 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`memflow`](#memflow) | yes | 4.103 | 865, 3.6x | 1022, 0.066x |
 | [`memflow-kitti`](#memflow) | yes | 0.600 † | 865, 3.8x | 1022, 0.066x |
 | [`memflow-sintel`](#memflow) | yes | 1.218 † | 865, 3.7x | 1022, 0.065x |
-| [`memfof`](#memfof) | yes | 10.891 † | 349, 1.5x | 1016, 0.47x |
+| [`memfof`](#memfof) | yes | 10.891 † | 240, 2.2x | 816, 0.38x |
 | [`memfof-kitti`](#memfof) | yes | 15.577 † | 1565 | 4038 |
 | [`memfof-sintel`](#memfof) | yes | 2.978 † | 1541 | 4018 |
-| [`memfof-spring`](#memfof) | yes | 10.780 † | 349, 3.0x | 1016, 0.38x |
+| [`memfof-spring`](#memfof) | yes | 10.780 † | 240, 4.3x | 836, 0.31x |
 | [`neuflow-v2`](#neuflow_v2) | yes | 1.577 † | 59.8, 1.3x | 636, 0.14x |
 | [`neuflow-v2-sintel`](#neuflow_v2) | yes | 1.566 † | 58.9, 1.3x | 896, 0.2x |
 | [`neuflow-v2-things`](#neuflow_v2) | yes | 4.095 | 58.9, 1.3x | 896, 0.19x |
@@ -225,9 +225,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `gmflow-scale1-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1245<br>750<br>448<br>446<br>375<br>189 | 8384 / 8458<br>8360 / 8468<br>1988 / 2142<br>1988 / 2142<br>2289 / 2480<br>12419 / 12444 |
+| `gmflow-scale1-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1245<br>750<br>448<br>204<br>375<br>189 | 8384 / 8458<br>8360 / 8468<br>1988 / 2142<br>577 / 700<br>2289 / 2480<br>12419 / 12444 |
 | `gmflow-scale1-things` | 1088x1920 | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>187 (fixed 1088x1920 source pair) | –<br>–<br>–<br>4333 / 4390 |
-| `gmflow-scale1-mixdata` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1246<br>750<br>448<br>446<br>373<br>189 | 8384 / 8538<br>8360 / 8448<br>1988 / 2142<br>1988 / 2142<br>2289 / 2500<br>12419 / 12444 |
+| `gmflow-scale1-mixdata` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1246<br>750<br>448<br>204<br>373<br>189 | 8384 / 8538<br>8360 / 8448<br>1988 / 2142<br>577 / 682<br>2289 / 2500<br>12419 / 12444 |
 | `gmflow-scale1-mixdata` | 1088x1920 | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>187 (fixed 1088x1920 source pair) | –<br>–<br>–<br>4333 / 4390 |
 | `gmflow-scale2-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2537<br>1599<br>914<br>916<br>765<br>public API unavailable | 8512 / 8742<br>8425 / 8552<br>2995 / 3184<br>2995 / 3204<br>10865 / 10904<br>– |
 | `gmflow-scale2-things` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>210<br>–<br>212 (standalone feature CNN, eager transformer and flow update) | –<br>1410 / 2272<br>–<br>1616 / 2560 |
@@ -286,10 +286,10 @@ Commercial use: yes.
 - `gmflow-scale2-regrefine6-mixdata` 384x1248, first call: TensorRT fp32 14 s (ONNX + engine).
 - `gmflow-scale1-things` original (fp32) 1080x1920: upstream UniMatch ({'num_scales': 1, 'upsample_factor': 8, 'reg_refine': False}, {'attn_type': 'swin', 'attn_splits_list': [2], 'corr_radius_list': [-1], 'prop_radius_list': [-1], 'num_reg_refine': 1, 'task': 'flow'}), padded to multiples of 16
 - `gmflow-scale1-things` original 1080x1920: torch.autocast(float16) around the call; upstream UniMatch ({'num_scales': 1, 'upsample_factor': 8, 'reg_refine': False}, {'attn_type': 'swin', 'attn_splits_list': [2], 'corr_radius_list': [-1], 'prop_radius_list': [-1], 'num_reg_refine': 1, 'task': 'flow'}), padded to multiples of 16
-- `gmflow-scale1-things` portable 1080x1920, kernels 1080x1920: One shifted-window mask is shared across the batch on large CUDA inputs. Paired flows matched bitwise.
+- `gmflow-scale1-things` portable 1080x1920: One shifted-window mask is shared across the batch on large CUDA inputs. Paired flows matched bitwise.
 - `gmflow-scale1-mixdata` original (fp32) 1080x1920: upstream UniMatch ({'num_scales': 1, 'upsample_factor': 8, 'reg_refine': False}, {'attn_type': 'swin', 'attn_splits_list': [2], 'corr_radius_list': [-1], 'prop_radius_list': [-1], 'num_reg_refine': 1, 'task': 'flow'}), padded to multiples of 16
 - `gmflow-scale1-mixdata` original 1080x1920: torch.autocast(float16) around the call; upstream UniMatch ({'num_scales': 1, 'upsample_factor': 8, 'reg_refine': False}, {'attn_type': 'swin', 'attn_splits_list': [2], 'corr_radius_list': [-1], 'prop_radius_list': [-1], 'num_reg_refine': 1, 'task': 'flow'}), padded to multiples of 16
-- `gmflow-scale1-mixdata` portable 1080x1920, kernels 1080x1920: Five full API calls on the same synthetic 1080p pair in both modes, using the current shared GMFlow workspace reductions.
+- `gmflow-scale1-mixdata` portable 1080x1920: Five full API calls on the same synthetic 1080p pair in both modes, using the current shared GMFlow workspace reductions.
 - `gmflow-scale2-things` original (fp32) 1080x1920: upstream UniMatch ({'num_scales': 2, 'upsample_factor': 4, 'reg_refine': False}, {'attn_type': 'swin', 'attn_splits_list': [2, 8], 'corr_radius_list': [-1, 4], 'prop_radius_list': [-1, 1], 'num_reg_refine': 1, 'task': 'flow'}), padded to multiples of 32
 - `gmflow-scale2-things` original 1080x1920: torch.autocast(float16) around the call; upstream UniMatch ({'num_scales': 2, 'upsample_factor': 4, 'reg_refine': False}, {'attn_type': 'swin', 'attn_splits_list': [2, 8], 'corr_radius_list': [-1, 4], 'prop_radius_list': [-1, 1], 'num_reg_refine': 1, 'task': 'flow'}), padded to multiples of 32
 - `gmflow-scale2-things` portable 1080x1920, kernels 1080x1920: Five full API calls on the same synthetic 1080p pair in both modes, using the current shared GMFlow workspace reductions.
@@ -525,14 +525,14 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `memfof` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 531<br>433<br>349<br>291<br>160 | 2003 / 2144<br>1911 / 2196<br>917 / 1016<br>2452 / 2666<br>2070 / 2132 |
+| `memfof` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 531<br>433<br>240<br>291<br>160 | 2003 / 2144<br>1911 / 2196<br>749 / 816<br>2452 / 2666<br>2070 / 2132 |
 | `memfof-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>2202<br>1565<br>1951 (full flow inference with expandable CUDA segments)<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | –<br>–<br>14515 / 14918<br>3805 / 4038<br>14294 / 14654<br>– |
 | `memfof-kitti` | synthetic (375x1242) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 927<br>386<br>309<br>258<br>fails: unsupported: engine build needs more than the 16 GB of this  | 1968 / 2276<br>1619 / 1856<br>786 / 916<br>2041 / 2226<br>– |
 | `memfof-kitti` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>1526<br>–<br>1335 (ResNet encoders with eager correlation, flow update and upsampling) | –<br>3285 / 5238<br>–<br>4252 / 5692 |
 | `memfof-sintel` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2177<br>1541<br>1949<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | –<br>14156 / 14418<br>3805 / 4018<br>14294 / 14636<br>– |
 | `memfof-sintel` | synthetic (375x1242) | original<br>portable<br>kernels<br>portable + torch.compile | 894<br>385<br>309<br>258 | 1968 / 2176<br>1619 / 1836<br>786 / 876<br>2041 / 2226 |
 | `memfof-sintel` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>1528<br>–<br>1334 (ResNet encoders with eager correlation, flow update and upsampling) | –<br>3285 / 5238<br>–<br>4252 / 5692 |
-| `memfof-spring` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1035<br>433<br>349<br>310<br>161 | 2340 / 2676<br>1900 / 2196<br>917 / 1016<br>2452 / 2666<br>2108 / 2162 |
+| `memfof-spring` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1035<br>433<br>240<br>310<br>161 | 2340 / 2676<br>1900 / 2196<br>749 / 836<br>2452 / 2666<br>2108 / 2162 |
 | `memfof-spring` | 1088x1920 | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>160 (fixed 1088x1920 source pair) | –<br>–<br>–<br>2070 / 2112 |
 
 <details><summary>Details</summary>

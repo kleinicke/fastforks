@@ -20,8 +20,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`drct-l-x4`](#drct) | yes | 1314, 11.2x | 1790, 0.26x |
 | [`drct-x4`](#drct) | yes | 674, 11.1x | 1748, 0.44x |
 | [`gfpgan-v1.4`](#gfpgan) | yes | 18.0, 1.2x | 530, 0.79x |
-| [`hat-s-x4`](#hat) | yes | 956, 2.5x | 1888, 0.33x |
-| [`hat-x4`](#hat) | yes | 1427, 2.1x | 2470, 0.4x |
+| [`hat-s-x4`](#hat) | yes | 595, 4.0x | 988, 0.18x |
+| [`hat-x4`](#hat) | yes | 822, 3.7x | 1284, 0.21x |
 | [`nafnet-gopro`](#nafnet) | yes | 31.3, 2.0x | 408, 0.67x |
 | [`nafnet-sidd`](#nafnet) | yes | 22.5, 3.2x | 536, 0.73x |
 | [`real-hat-gan-x4`](#hat) | yes | 1234, 2.5x | 1510, 0.25x |
@@ -343,9 +343,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `hat-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3038<br>1596<br>1427<br>1185<br>962 | 5318 / 6106<br>2426 / 2590<br>2298 / 2470<br>1811 / 2750<br>2515 / 2540 |
+| `hat-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3038<br>1596<br>822<br>1185<br>962 | 5318 / 6106<br>2426 / 2590<br>1044 / 1284<br>1811 / 2750<br>2515 / 2540 |
 | `hat-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>346<br>–<br>217 | –<br>658 / 1002<br>–<br>681 / 682 |
-| `hat-s-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2402<br>1072<br>956<br>750<br>604 | 5018 / 5644<br>1984 / 2148<br>1856 / 1888<br>2352 / 3068<br>1915 / 1940 |
+| `hat-s-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2402<br>1072<br>595<br>750<br>604 | 5018 / 5644<br>1984 / 2148<br>818 / 988<br>2352 / 3068<br>1915 / 1940 |
 | `hat-s-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>233<br>–<br>141 | –<br>531 / 782<br>–<br>533 / 534 |
 | `real-hat-gan-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3038<br>1428<br>1234<br>1185<br>961 | 5318 / 6106<br>1430 / 2070<br>1312 / 1510<br>1811 / 2750<br>2515 / 2540 |
 | `real-hat-gan-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>346<br>–<br>217 | –<br>658 / 1002<br>–<br>681 / 682 |

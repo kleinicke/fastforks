@@ -19,7 +19,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`efficientvit-sam-l2`](#efficientvit_sam) | yes | 6.54, 5.3x | 292, 0.85x |
 | [`efficientvit-sam-xl0`](#efficientvit_sam) | yes | 9.75, 2.9x | 492, 0.73x |
 | [`efficientvit-sam-xl1`](#efficientvit_sam) | yes | 15.3, 2.7x | 686, 0.67x |
-| [`insid3-vitl16`](#insid3) | yes | 157, 4.5x | 1228, 0.7x |
+| [`insid3-vitl16`](#insid3) | yes | 143, 5.0x | 1106, 0.63x |
 | [`mobile-sam`](#mobile_sam) | yes | 7.22, 3.3x | 296, 1.0x |
 | [`sam-hq-vit-b`](#sam_hq) | yes | 35.3, 2.9x | 544, 0.31x |
 | [`sam-hq-vit-h`](#sam_hq) | yes | 140, 2.2x | 1648, 0.38x |
@@ -241,7 +241,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `insid3-vitl16` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1649<br>713<br>255<br>157<br>235<br>64.1 (image encoder only) | 1665 / 1746<br>2148 / 2226<br>986 / 1228<br>987 / 1228<br>985 / 1206<br>1339 / 1508 |
+| `insid3-vitl16` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1649<br>713<br>255<br>143<br>235<br>64.1 (image encoder only) | 1665 / 1746<br>2148 / 2226<br>986 / 1228<br>986 / 1106<br>985 / 1206<br>1339 / 1508 |
 
 <details><summary>Details</summary>
 
