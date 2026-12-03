@@ -506,7 +506,7 @@ Note: the card has no kernels mode.
 
 | model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|
-| [`sapiens2-pose-0.4b`](../models/pose.md#sapiens2_pose) | 11596 | 6981 | 2987 |
+| [`sapiens2-pose-0.4b`](../models/pose.md#sapiens2_pose) | 3668 | 2876 | 2647 |
 
 ### Pose, synthetic, 640x960
 
