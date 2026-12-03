@@ -27,7 +27,7 @@ import torch.nn.functional as F
 
 from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.mps import fence
-from fastforks.kernels import cudnn_hacc
+from fastforks.kernels import cudnn_hacc, flash_hacc
 from fastforks.kernels.dpt_fused import ACT_GELU
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.matting._runner import Forward, Runner, scale
@@ -105,9 +105,34 @@ def _augmented(
     return qa, ka, va
 
 
-def _attend(qkv: torch.Tensor, heads: int, rel: Rel, hw: tuple[int, int], *, direct_pack: bool = False) -> torch.Tensor:
+_RP_MIN_TOKENS = 1024  # below it (the admitted 320x480 graph) the SDPA route stays, the graph receipt is bit-exact
+
+
+def _attend_rp(qkv: torch.Tensor, heads: int, rel: Rel, hw: tuple[int, int]) -> torch.Tensor | None:
+    """Global attention on `flash_hacc.attention_rp` (the relative-position terms added in the kernel, head dim 64)."""
+    b, n, c3 = qkv.shape
+    d, (h, w) = c3 // 3 // heads, hw
+    if not qkv.is_cuda or d != flash_hacc.HEAD_DIM or w % 2 or n < _RP_MIN_TOKENS or torch.is_grad_enabled():
+        return None
+    rh, rw, _ = rel
+    q, k, v = (t.transpose(1, 2) for t in qkv.view(b, n, 3, heads, d).unbind(2))
+    r_q = q.transpose(1, 2).reshape(b, h, w, heads, d)
+    rel_h = torch.einsum("bhwnc,hkc->bnhwk", r_q, rh).reshape(b, heads, n, h)
+    rel_w = torch.einsum("bhwnc,wkc->bnhwk", r_q, rw).reshape(b, heads, n, w)
+    try:
+        o = flash_hacc.attention_rp(q, k, v, rel_h, rel_w, w)
+    except ValueError:  # an operand the kernel does not take (dtype, alignment): the SDPA route
+        return None
+    return o.transpose(1, 2).reshape(b, n, c3 // 3)
+
+
+def _attend(  # noqa: PLR0913
+    qkv: torch.Tensor, heads: int, rel: Rel, hw: tuple[int, int], *, direct_pack: bool = False, rp: bool = False
+) -> torch.Tensor:
     """Attention of packed qkv `[B, N, 3C]` -> `[B, N, C]` (before the output projection)."""
     b, n, c3 = qkv.shape
+    if rp and (o := _attend_rp(qkv, heads, rel, hw)) is not None:
+        return o
     if sam_attention.use_biased(qkv, c3 // 3 // heads, hw):  # no flash: SDPA with a dense bias mask
         o = sam_attention.biased(qkv, heads, rel, hw)
     else:
@@ -334,7 +359,7 @@ class Kernels(_Matting):
         bw, h, w, c = x.shape
         qkv = self.k.gemm(x.reshape(-1, c), *b.qkv).view(bw, h * w, 3 * c)
         direct_pack = not b.ws and bw * h * w >= _DIRECT_PACK_ROWS
-        return _attend(qkv, b.heads, rel, (h, w), direct_pack=direct_pack).reshape(-1, c)
+        return _attend(qkv, b.heads, rel, (h, w), direct_pack=direct_pack, rp=not b.ws).reshape(-1, c)
 
     def _layer(self, b: _FusedLayer, x: torch.Tensor, rel: Rel) -> torch.Tensor:
         k = self.k

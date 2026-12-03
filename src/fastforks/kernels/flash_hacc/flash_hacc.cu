@@ -63,10 +63,19 @@ __device__ __forceinline__ __half* tile_ptr(__half* base, int row, int chunk) {
     return base + row * D + ((chunk ^ (row & 7)) << 3);
 }
 
-template <int MT>
+// RP: a decomposed relative-position bias is added to the scores, bias[i][j] = relh[i][j / kwid] + relw[i][j % kwid]
+// (rs: relh, relw (b, h, n) strides; both tables fp16 with the table width last; kwid and ww even).
+struct Rel {
+    const __half* h;
+    const __half* w;
+    const long* rs;
+    int kwid;
+};
+
+template <int MT, bool RP>
 __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half* __restrict__ k,
                                       const __half* __restrict__ v, __half* __restrict__ o, const long* st, int nq,
-                                      int nk, float scale_log2) {
+                                      int nk, float scale_log2, Rel rel = Rel{nullptr, nullptr, nullptr, 1}) {
     constexpr int BM = 4 * 16 * MT;
     __shared__ __align__(128) __half smem[2 * 2 * BN * D];  // 2 stages x (K, V); Q aliases it at the start
     const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
@@ -76,6 +85,15 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
     v += b * st[6] + h * st[7];
     o += b * st[9] + h * st[10];
     const long sq = st[2], sk = st[5], sv = st[8], so = st[11];
+    const __half* rh = rel.h;
+    const __half* rw = rel.w;
+    long rhn = 0, rwn = 0;
+    if (RP) {
+        rh += b * rel.rs[0] + h * rel.rs[1];
+        rw += b * rel.rs[3] + h * rel.rs[4];
+        rhn = rel.rs[2];
+        rwn = rel.rs[5];
+    }
 
     // Q tile -> smem (aliased) -> register fragments
     for (int i = tid; i < BM * 8; i += THREADS) {
@@ -159,6 +177,12 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
         for (int mt = 0; mt < MT; ++mt) {
             float mx[2] = {m[mt][0], m[mt][1]};
             float sv_[8][4];
+            long rowA = 0, rowB = 0;
+            if (RP) {
+                int ra = q0 + warp * 16 * MT + mt * 16 + (lane >> 2);
+                rowA = min(ra, nq - 1);
+                rowB = min(ra + 8, nq - 1);
+            }
 #pragma unroll
             for (int nt = 0; nt < 8; ++nt) {
                 float2 a = unpack_half2(s[mt][nt][0]), c = unpack_half2(s[mt][nt][1]);
@@ -166,6 +190,19 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
                 sv_[nt][1] = a.y * scale_log2;
                 sv_[nt][2] = c.x * scale_log2;
                 sv_[nt][3] = c.y * scale_log2;
+                if (RP) {
+                    int key = t * BN + nt * 8 + 2 * (lane & 3);
+                    key = key < nk ? key : 0;
+                    int kh = key / rel.kwid, kw = key - kh * rel.kwid;
+                    float2 wa = __half22float2(*reinterpret_cast<const __half2*>(rw + rowA * rwn + kw));
+                    float2 wb = __half22float2(*reinterpret_cast<const __half2*>(rw + rowB * rwn + kw));
+                    float ha = __half2float(rh[rowA * rhn + kh]), hb = __half2float(rh[rowB * rhn + kh]);
+                    constexpr float LOG2E = 1.4426950408889634f;
+                    sv_[nt][0] += (ha + wa.x) * LOG2E;
+                    sv_[nt][1] += (ha + wa.y) * LOG2E;
+                    sv_[nt][2] += (hb + wb.x) * LOG2E;
+                    sv_[nt][3] += (hb + wb.y) * LOG2E;
+                }
                 if (tail) {
                     int key = t * BN + nt * 8 + 2 * (lane & 3);
                     if (key >= nk) sv_[nt][0] = sv_[nt][2] = -1e30f;
@@ -268,12 +305,32 @@ extern "C" __global__ void __launch_bounds__(128)
     flash64_m1(const __half* q, const __half* k, const __half* v, __half* o, long qb, long qh, long qn, long kb, long kh,
                long kn, long vb, long vh, long vn, long ob, long oh, long on, int nq, int nk, float scale_log2) {
     const long st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
-    flash<1>(q, k, v, o, st, nq, nk, scale_log2);
+    flash<1, false>(q, k, v, o, st, nq, nk, scale_log2);
 }
 
 extern "C" __global__ void __launch_bounds__(128)
     flash64_m2(const __half* q, const __half* k, const __half* v, __half* o, long qb, long qh, long qn, long kb, long kh,
                long kn, long vb, long vh, long vn, long ob, long oh, long on, int nq, int nk, float scale_log2) {
     const long st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
-    flash<2>(q, k, v, o, st, nq, nk, scale_log2);
+    flash<2, false>(q, k, v, o, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash64_rp_m1(const __half* q, const __half* k, const __half* v, __half* o, const __half* relh, const __half* relw,
+                  long qb, long qh, long qn, long kb, long kh, long kn, long vb, long vh, long vn, long ob, long oh,
+                  long on, long hb, long hh_, long hn, long wb, long wh, long wn, int nq, int nk, float scale_log2,
+                  int kwid) {
+    const long st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    const long rs[6] = {hb, hh_, hn, wb, wh, wn};
+    flash<1, true>(q, k, v, o, st, nq, nk, scale_log2, Rel{relh, relw, rs, kwid});
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash64_rp_m2(const __half* q, const __half* k, const __half* v, __half* o, const __half* relh, const __half* relw,
+                  long qb, long qh, long qn, long kb, long kh, long kn, long vb, long vh, long vn, long ob, long oh,
+                  long on, long hb, long hh_, long hn, long wb, long wh, long wn, int nq, int nk, float scale_log2,
+                  int kwid) {
+    const long st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    const long rs[6] = {hb, hh_, hn, wb, wh, wn};
+    flash<2, true>(q, k, v, o, st, nq, nk, scale_log2, Rel{relh, relw, rs, kwid});
 }

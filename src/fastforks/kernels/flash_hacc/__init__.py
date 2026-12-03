@@ -9,6 +9,7 @@ import torch.nn.functional as F
 from fastforks._core.kernels import cubin_library
 
 SIGNATURES = {"flash64_m1": "pppp" + "l" * 12 + "iif", "flash64_m2": "pppp" + "l" * 12 + "iif"}
+SIGNATURES.update({f"flash64_rp_m{m}": "pppppp" + "l" * 18 + "iifi" for m in (1, 2)})
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 HEAD_DIM = 64
 _ROWS = 64  # query rows per block and m16 tile (4 warps)
@@ -44,5 +45,70 @@ def attention(
     grid = (-(-nq // block_rows), h, b)
     load(q.device).launch(
         f"flash64_m{tiles}", grid, (128, 1, 1), q, k, v, out, *strides, nq, nk, math.log2(math.e) / math.sqrt(scale_dim)
+    )
+    return out
+
+
+def attention_rp(  # noqa: PLR0913, PLR0917
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    rel_h: torch.Tensor,
+    rel_w: torch.Tensor,
+    kw: int,
+    *,
+    tiles: int = 2,
+) -> torch.Tensor:
+    """`softmax(q k^T / sqrt(d) + rel_h[:, :, :, key // kw] + rel_w[:, :, :, key % kw]) v`, d = 64.
+
+    `rel_h` / `rel_w` are fp16 `[B, H, Nq, table width]` (the decomposed relative-position terms, unscaled),
+    key `j` sits at row `j // kw`, column `j % kw` of the key grid; `kw` and the width of `rel_w` are even.
+    Returns the layout of `attention`.
+    """
+    b, h, nq, d = q.shape
+    nk = k.shape[2]
+    if (
+        d != HEAD_DIM
+        or kw % 2
+        or rel_w.shape[-1] % 2
+        or rel_h.shape[:3] != (b, h, nq)
+        or rel_w.shape[:3] != (b, h, nq)
+        or k.shape != (b, h, nk, d)
+        or v.shape != (b, h, nk, d)
+        or any(t.dtype != torch.float16 or t.stride(-1) != 1 or t.data_ptr() % 16 for t in (q, k, v))
+        or any(t.stride(i) % 8 for t in (q, k, v) for i in range(3))
+        or any(t.dtype != torch.float16 or t.stride(-1) != 1 or t.data_ptr() % 4 for t in (rel_h, rel_w))
+        or rel_w.stride(2) % 2
+        or any(s % 2 for s in rel_w.stride()[:2])
+    ):
+        msg = (
+            "Expected fp16 [B, H, N, 64] q/k/v and fp16 [B, H, Nq, width] relative-position tables with even key width"
+        )
+        raise ValueError(msg)
+    out = q.new_empty((b, nq, h, d)).transpose(1, 2)
+    strides = [
+        *q.stride()[:3],
+        *k.stride()[:3],
+        *v.stride()[:3],
+        *out.stride()[:3],
+        *rel_h.stride()[:3],
+        *rel_w.stride()[:3],
+    ]
+    grid = (-(-nq // (4 * 16 * tiles)), h, b)
+    load(q.device).launch(
+        f"flash64_rp_m{tiles}",
+        grid,
+        (128, 1, 1),
+        q,
+        k,
+        v,
+        out,
+        rel_h,
+        rel_w,
+        *strides,
+        nq,
+        nk,
+        math.log2(math.e) / math.sqrt(HEAD_DIM),
+        kw,
     )
     return out
