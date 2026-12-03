@@ -33,3 +33,9 @@ Not admitted (GPU-bound, ratio < 1.15): rcnn, detr-r50, rtmw/rtmpose-m/l, dwpose
 (empty detections on the random input: parity check vacuous, graph_admit now tolerates empty tensors; not admitted).
 Live check through the shipped APPROVED path: rtmpose-t, shvit_s4, rf-detr-n, efficientformerv2_s1 allowed.
 Tests: test_linux_graph_defaults, test_speed_floor, test_policy, test_docs pass (2797).
+
+## 2026-12-03 tapnext, ppocrv5-mobile: TRT rows not comparable, no graph gain
+tapnext (480x854, 24 frames): kernels 325.5 ms (graphenv), CUDA time ~321 ms at ~75 TFLOPs in the fused GEMMs: GPU-bound; graphs 323.6 vs 324.4 (no gain).
+TRT 69 ms is a network-only engine and not physically possible for the same workload. vit_gemm would give 10-20% on the GEMMs only (local-only kernel, not pursued).
+ppocrv5-mobile 1080x1920: pipeline split rec ~55 ms, text_boxes 14.7, line_crops 10.9, detect 7.4. TRT 2.68 ms is the detector only. Not comparable.
+Tracking patch of graph_admit.py (VideoQueries) and rows: results/kgap/ga_trk.jsonl, results/kgap_trt/prof_a.jsonl.

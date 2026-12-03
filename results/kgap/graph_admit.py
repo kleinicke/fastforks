@@ -49,8 +49,13 @@ def main() -> None:
         args, kw = importlib.import_module(f"fastforks.{a.task}._api").bench_inputs(model, size)
         image = args[0]
         call = lgd.PoseBoxes(image, kw["boxes"]) if a.task == "pose" and "boxes" in kw else image
+        if a.task == "tracking":
+            call = lgd.VideoQueries(args[0], args[1])
+            fn_args = args
         key = lgd._workload_key(model, call, model._device)  # noqa: SLF001
         fn = (lambda x, _m=model, _k=kw: _m(x, **_k)) if kw else model  # noqa: E731
+        if a.task == "tracking":
+            fn = lambda x, _m=model, _a=args: _m(*_a)  # noqa: E731
         runtime = (
             str(torch.__version__),
             torch.cuda.get_device_name(0),
