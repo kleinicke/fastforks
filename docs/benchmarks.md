@@ -45,7 +45,7 @@ These terms apply to every device:
 ## Other devices
 
 - [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 580 models, 2289 rows, measured 2026-11-06 to 2026-12-02.
-- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 590 models, 1775 rows, measured 2026-11-19 to 2026-12-02.
+- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 590 models, 1775 rows, measured 2026-11-19 to 2026-12-03.
 - [NVIDIA L4](devices/l4-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-29.
 - [NVIDIA L40S](devices/l40s-44gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
@@ -468,7 +468,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`rtmw-m`](models/pose.md#rtmpose) | 90.0 ms · portable fp16 | 88.6 ms · portable fp16 | 7.47 ms · kernels fp16 | 3.48 ms · kernels fp16 | 6.98 ms · kernels fp16 |
 | [`rtmw-x`](models/pose.md#rtmpose) | 184 ms · portable fp16 | 189 ms · portable fp16 | 17.1 ms · kernels fp16 | 6.25 ms · kernels fp16 | 14.7 ms · kernels fp16 |
 | [`rtmw-x-384`](models/pose.md#rtmpose) | 363 ms · portable fp16 | 354 ms · portable fp16 | 40.1 ms · kernels fp16 | 12.3 ms · kernels fp16 | 34.5 ms · kernels fp16 |
-| [`sam-3d-body-dinov3-h`](models/pose.md#sam3dbody) | 23718 ms · portable fp16 | 21891 ms · portable fp16 | – | – | – |
+| [`sam-3d-body-dinov3-h`](models/pose.md#sam3dbody) | 23718 ms · portable fp16 | 22799 ms · portable fp16 | – | – | – |
 | [`vitpose-base`](models/pose.md#vitpose) | 172 ms · kernels fp16 | 159 ms · portable fp16 | 17.3 ms · kernels fp16 | 6.39 ms · portable fp16 | 14.3 ms · kernels fp16 |
 | [`vitpose-base-simple`](models/pose.md#vitpose) | 160 ms · kernels fp16 | 155 ms · portable fp16 | 18.0 ms · kernels fp16 | 6.38 ms · portable fp16 | 14.6 ms · kernels fp16 |
 | [`vitpose-plus-base`](models/pose.md#vitpose) | 174 ms · kernels fp16 | 160 ms · portable fp16 | 17.7 ms · kernels fp16 | 6.40 ms · portable fp16 | 14.2 ms · kernels fp16 |

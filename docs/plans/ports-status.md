@@ -322,9 +322,13 @@ exist) and the MPS goldens, all passing. Still open:
   | fastforks MLX | fp32 | 29.4 s | 31.2 s | 6.1 GB |
   | fastforks MLX | fp16 | 21.9 s | 22.0 s | 5.9 GB |
 
-- The two MLX peaks above were taken while that run converted the weights (a one-time cost), and before the body model
-  stopped being held twice. A single-box load and call on a warm cache peaks at 3.2 GB in fp16. Re-measure the MLX rows
-  when the system disk has the survey's 15 GB free (2026-12-02: 9-11 GB).
+- MLX re-measured on a warm conversion cache (2026-12-03, M1 Pro 16 GB, shared machine, golden checks pass): fp32
+  32.4 s (fastest of 5: 28.6 s), first call 29.1 s, peak footprint 6.0 GB; fp16 22.8 s, first call 22.3 s, peak 4.0 GB
+  (these replace the MLX times and peaks of the table above; the time differences are within the machine's noise).
+- MLX fp16 profile of that call (2026-12-03, 23.2 s): 21.9 s in the six DINOv3 ViT-H+ backbone calls, 1.1 s in the
+  decoders, 0.4 s in the NumPy body model, crops and hand boxes. Only the backbone is worth optimising.
+- The speed floor now has this model at 512x512 with one person, which makes that the survey's default input; the Mac
+  files keep 1080x1920 (measure with the input overridden) until the MPS rows are redone at the floor's input.
 - Open: Meta's code on the survey input (not run: 11 GB internal disk free and swap nearly full), CUDA (unmeasured),
   Metal kernels (none), mask prompt and intrinsics input. The weights are gated: they come through the user's Hugging
   Face login.

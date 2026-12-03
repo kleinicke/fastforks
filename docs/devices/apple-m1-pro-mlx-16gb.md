@@ -10,7 +10,7 @@
 | hardware | 16-core GPU; the families with an MLX port (device="mlx") |
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
-| measured | 2026-11-19 to 2026-12-02 |
+| measured | 2026-11-19 to 2026-12-03 |
 | rows | 1775 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
@@ -540,7 +540,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`rtmw-m`](../models/pose.md#rtmpose) | 98.9 | 88.6 | – | 983 |
 | [`rtmw-x`](../models/pose.md#rtmpose) | 216 | 189 | – | 1531 |
 | [`rtmw-x-384`](../models/pose.md#rtmpose) | 408 | 354 | – | 1149 |
-| [`sam-3d-body-dinov3-h`](../models/pose.md#sam3dbody) | 29399 | 21891 | unsupported | 5898 |
+| [`sam-3d-body-dinov3-h`](../models/pose.md#sam3dbody) | 32427 | 22799 | unsupported | 4043 |
 | [`vitpose-base`](../models/pose.md#vitpose) | 176 | 159 | – | 740 |
 | [`vitpose-base-simple`](../models/pose.md#vitpose) | 170 | 155 | unsupported | 733 |
 | [`vitpose-plus-base`](../models/pose.md#vitpose) | 176 | 160 | – | 749 |
