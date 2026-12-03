@@ -277,3 +277,8 @@ Not done: padded weights to read the full buffer (changes fp16 accumulation orde
 - The "8-frame clip 17.4 vs compile 9.2" gap is outside the admitted workload: graph rows are keyed by the exact 24-frame bench shape. Measured here (threads 1, native allocator): 8 frames kernels 54.2 vs compile 29.2 ms (launch bound: 34.6 ms GPU time, 2937 launches, no graph row); 24 frames kernels 73.7 vs compile 78.1 vs TRT 65.8 ms.
 - 24-frame GPU time 72.6 ms: 480 relu GEMMs (64x64 tile) 13.6, sample_half_xy32 6.9, fused convs 6.9 + cuDNN convs 6.8, group_norm_relu 6.1, layout copies ~4.5 + nchw<->nhwc 4.1. No single kernel dominates; the gap to TRT is 12 %. Not changed.
 - `locotrack_sample` (local-only) rebuilt with nvcc 13.0.88: id 0a5bbd6a64de -> 729782bc6b15; golden.toml re-keyed, locotrack-b/-s kernels goldens pass. Same pass as the earlier eight libraries (vit_gemm rebuild changes its id to 42a629ce00e8, not applied).
+
+## segformer-b5-face-parsing: sr conv as patchify + GEMM (2026-12-03)
+Profile showed 40 stage-3 spatial-reduction convs running as cuDNN tf32 conv with half<->float converts (1.4 ms of 9.9).
+kernel == stride, so the Kernels path now patchifies and uses an fp16 linear. 1024x2048 graph 9.56 -> 8.03 ms (TRT 7.03). Goldens (4 segformer kernels) pass.
+Also GEM-X: the earlier 6% slowdown is expected fixed by f2784159a (not locally verifiable).

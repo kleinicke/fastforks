@@ -71,6 +71,12 @@ class _Net(torch.nn.Module):
                 if kernels:
                     dw = mlp.dwconv.dwconv.weight  # [C, 1, 3, 3] -> [3, 3, C]
                     bufs["_dw"] = dw.detach()[:, 0].permute(1, 2, 0).contiguous()
+                    if a.sequence_reduction_ratio > 1:
+                        sr = a.sequence_reduction.sequence_reduction
+                        a.register_buffer(
+                            "_sr_w", sr.weight.detach().permute(0, 2, 3, 1).flatten(1).contiguous(), persistent=False
+                        )
+                        a.register_buffer("_sr_b", sr.bias.detach(), persistent=False)
                 for k, v in bufs.items():
                     b.register_buffer(k, v.detach(), persistent=False)
                 if kernels:
@@ -97,11 +103,16 @@ class _Net(torch.nn.Module):
         self.register_buffer("cls_w", h.classifier.weight.detach().flatten(1).clone(), persistent=False)
         self.register_buffer("cls_b", h.classifier.bias.detach().clone(), persistent=False)
 
-    @staticmethod
-    def _reduce(a: _Hf, y: torch.Tensor, h: int, w: int) -> torch.Tensor:
+    def _reduce(self, a: _Hf, y: torch.Tensor, h: int, w: int) -> torch.Tensor:
         if a.sequence_reduction_ratio <= 1:
             return y
         r = a.sequence_reduction
+        if self.kernels:  # kernel == stride: patchify + GEMM (cuDNN picks a tf32 conv with dtype converts)
+            k = a.sequence_reduction_ratio
+            ho, wo = h // k, w // k
+            p = y.unflatten(1, (h, w))[:, : ho * k, : wo * k].unflatten(2, (wo, k)).unflatten(1, (ho, k))
+            p = p.permute(0, 1, 3, 2, 4, 5).reshape(y.shape[0], ho * wo, -1)  # [B, ho*wo, (kh, kw, C)]
+            return r.layer_norm(F.linear(p, a._sr_w, a._sr_b))  # noqa: SLF001
         yr = r.sequence_reduction(y.unflatten(1, (h, w)).permute(0, 3, 1, 2))  # channels-last view
         return r.layer_norm(yr.permute(0, 2, 3, 1).flatten(1, 2))
 
