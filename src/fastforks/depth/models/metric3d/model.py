@@ -22,7 +22,7 @@ from fastforks._core.half import fp16_accumulate, half_weights, pure_half
 from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
 from fastforks.depth._runner import Forward, NoParams, Runner, scale
-from fastforks.kernels import dpt_fused
+from fastforks.kernels import cudnn_hacc, dpt_fused
 from fastforks.kernels.fastbb import Flash64
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2.fast_vit import FastViT
@@ -273,9 +273,33 @@ def _decode(dec: Any, tokens: torch.Tensor, b: int, gh: int, gw: int) -> torch.T
     return torch.cat([depth, up[:, 1:2], norm_normalize(up[:, 2:])[:, :3]], 1)
 
 
+def _hacc_forward(self: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    return cudnn_hacc.conv_half_acc(x.half(), self.weight, self.bias, list(self.padding), list(self.stride))  # ty: ignore
+
+
+def _hacc_convs(module: nn.Module) -> int:
+    """Route the decoder's dense fp16 convs through cuDNN fp16-accumulate convs (`Conv2dLoRA` with `r = 0` is plain)."""
+    n = 0
+    for m in module.modules():
+        if (
+            isinstance(m, nn.Conv2d)
+            and getattr(m, "r", 0) == 0
+            and m.groups == 1
+            and m.dilation == (1, 1)
+            and m.padding_mode == "zeros"
+            and not isinstance(m.padding, str)
+            and m.weight.dtype == torch.float16
+        ):
+            m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
+            override(m, _hacc_forward)
+            n += 1
+    return n
+
+
 class Kernels(Runner):
     """fastbb ViT (flash attention, fp16-accumulating GEMMs) and the decoder under fp16 autocast.
 
+    The decoder's dense convs run as cuDNN fp16-accumulate convs.
     The decoder skips upstream's NaN-logging syncs and the upsampling of intermediate iterations.
     """
 
@@ -292,6 +316,12 @@ class Kernels(Runner):
         # autocast casts these weights to fp16 at every conv (bit-identical, ~700 copies per call: 151.6 -> 148.9 ms
         # at 994 x 1482); NCHW stays, the channels-last decoder ran slower (layout copies around its other ops)
         half_weights(self.net.decoder, channels_last=False)
+        # the 62 dense decoder convs (fp32-accumulating cuDNN kernels, ~55 ms) as fp16-accumulate convs: 144.4 ->
+        # 125.0 ms at 994 x 1482, depth mean rel diff 0.0006 (raw/2026-12-03_gap2/q3.log)
+        cudnn_hacc.load(ctx.device)
+        if _hacc_convs(self.net.decoder) == 0:
+            msg = "Metric3D kernels: no decoder conv routed through cudnn_hacc"
+            raise RuntimeError(msg)
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """Metric depth, normals and confidence of a batch."""
