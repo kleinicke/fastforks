@@ -129,3 +129,8 @@ Current kernels 227.0 ms (the 446 ms in the gap table is stale; TRT 188.5). Scop
 - `_refine_fused`: dwconv (fp16) -> fp16 LayerNorm -> `dpt_fused.gemm(act=gelu)` -> `gemm(scale=gamma, res=x)` -> final conv; no casts.
 - memfof 1080x1920 kernels: 342.9 -> 294.1 ms (TRT 160), peak alloc 956 -> 923 MB. Standard protocol, RTX 5060 Ti, scratch/tm.py, 2026-12-03. Goldens (GPU, kernels) pass: memfof, memfof-kitti, memfof-sintel, memfof-spring.
 - Left: corr_lookup 29 ms, GMA attention matrix fp32 -> fp16 cast per iteration (7.9 ms), fprop convs.
+
+## 2026-12-03 flowseek-t: ConvNeXt refine blocks fused (dpt_fused GEMM epilogues)
+- Same fp16-end-to-end fusion as memfof (LayerNorm fp16, GELU GEMM, layer scale + residual epilogue) in `update_block.refine`.
+- flow flowseek-t 1080x1920, kernels, RTX 5060 Ti, standard protocol: 252.9 -> 224.1 ms (TRT 168), peak alloc 1161 MB unchanged.
+- Goldens flowseek-t, flowseek-t-things pass; policy/contract/docs/kernel tests 2783 passed. Command: scratch/tmf.sh flow flowseek-t 1080x1920.

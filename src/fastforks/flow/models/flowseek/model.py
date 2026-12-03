@@ -10,11 +10,12 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
+from fastforks._core.patch import override
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import flow_upsample, flowseek_corr
+from fastforks.kernels import dpt_fused, flow_upsample, flowseek_corr
 from fastforks.shared import mlx_wrap
 
-from .net import FlowSeek
+from .net import ConvNextBlock, FlowSeek
 from .params import Params
 
 if TYPE_CHECKING:
@@ -81,6 +82,28 @@ def _lookup(k: CubinModule, f1: torch.Tensor, f2: torch.Tensor) -> Callable[[tor
     return lookup
 
 
+_FUSED: list = []
+
+
+def _refine_fused(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
+    """`ConvNextBlock.forward` in fp16 end to end: LayerNorm, GELU MLP, layer scale and residual in GEMM epilogues.
+
+    Autocast runs the LayerNorm in fp32 and casts its output, the MLP input and the residual sum back; here the tensors
+    stay fp16 and the hidden layer is one GEMM + GELU.
+    """
+    f = _FUSED[0]
+    ln_w, ln_b, gamma = block._fused  # noqa: SLF001 - fp16 LayerNorm parameters and fp32 layer scale
+    x = image if image.dtype == torch.float16 else image.half()
+    x = x.contiguous(memory_format=torch.channels_last)
+    b, c, h, w = x.shape
+    with torch.autocast("cuda", enabled=False):
+        y = F.layer_norm(block.dwconv(x).permute(0, 2, 3, 1), (c,), ln_w, ln_b, block.norm.eps)
+        hid = f.gemm(y.reshape(-1, c), block.pwconv1.weight, block.pwconv1.bias, act=f.gelu)
+        res = x.permute(0, 2, 3, 1).reshape(-1, c)
+        out = f.gemm(hid, block.pwconv2.weight, block.pwconv2.bias, scale=gamma, res=res)
+        return block.final(out.view(b, h, w, c).permute(0, 3, 1, 2))
+
+
 class Kernels(Portable):
     """Portable FP16 network with native-width on-demand correlation and fused convex flow upsampling."""
 
@@ -89,6 +112,15 @@ class Kernels(Portable):
         super().__init__(ctx)
         half_weights(self.net)  # reuse cast weights across the depth encoder and recurrent updates
         self.k = flowseek_corr.load(ctx.device)
+        _FUSED[:] = [dpt_fused.load(ctx.device)]
+        for block in self.net.update_block.refine:
+            if block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:
+                block._fused = (  # noqa: SLF001
+                    block.norm.weight.detach().half(),
+                    block.norm.bias.detach().half(),
+                    block.gamma.detach().float().contiguous(),
+                )
+                override(block, _refine_fused)
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a batch, with on-demand correlation."""
