@@ -302,3 +302,11 @@ shared/convnext_trunk now runs the tiled `fs.dwconv7_nhwc` kernel for batch 1 (c
 - rt-monster (82 vs 44): ~18 ms copies at the fp32 regions, selective_px 11.7 ms; needs fp32-region copy fusion.
 - codeformer (23.7 vs 16.3): upsample 1.28 ms, copies 1.84 ms, affine_act 2.2 ms.
 - gem-x-body golden: npz sha mismatch vs golden.toml predates the rebuild; owner must regenerate.
+
+## 2026-12-03 fresh sweep (kernels, preferred size + 1080x1920) and ConvNeXt size check
+- results/kgap_trt/fresh/sweep.jsonl (108 rows, scratch/sweep.py, RTX 5060 Ti, median protocol of tools.graph_profile._time), ranking with `tools/kernel_vs_trt.py DIR --fresh results/kgap_trt/fresh/pref.jsonl` -> ranking_2026-12-03.tsv. Site kernels ms were stale for many rows (gmflow 446 -> 227, tapnext 381 -> 330, memfof 349 -> 240, marigold 261 -> 204).
+- ConvNeXt-base fs depthwise vs old trunk (eager at larger sizes): 384x384 5.93 -> 5.20, 1024x1024 5.89 -> 5.19 ms; no regression.
+- 2 MP checks (kernels, ms @1080x1920 vs preferred size) scale as expected with pixels; no size-specific regression except rtmo-t/s (5.7 vs site 3.0/3.9: CPU-launch-bound, not graph-admittable, see rtmo note above).
+- Not comparable to the TRT row (different workload or launch-bound, no safe change found): tapir/bootstapir/cotracker/tapnext (24-frame whole-video vs TRT), cellpose-sam, ppocr* (local kernel binary unavailable: KernelUnavailableError), image_text encoders (tokenised input, no graph key), insid3 (GEMM + flash64 bound: 135 ms GPU time, flash 44 ms, GEMMs 66 ms).
+- tapir profile (133 ms GPU): fp32 grid_sample 18.8 ms, copies ~20 ms, mixer `.sum(-1)` reduce 10.9 ms (192 calls; four strided adds measured 129 -> 79 us per call at a guessed shape); not applied (~3 % total).
+- gem-x-body golden mismatch: golden.toml expects sha256 4193fed7...7ffe for gem-x-body@1.npz, the file in golden/ (dated 12-02) hashes to 50b7a26a...f62c.
