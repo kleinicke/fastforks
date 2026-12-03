@@ -284,9 +284,13 @@ def _vit_kernels(
     b, n, c = x.shape
     h = a.num_heads
     qkv = lin(self.norm1(x), self._w_qkv, a.qkv.bias).view(b, n, 3, h, c // h)
-    q, k, v = qkv.permute(2, 0, 3, 1, 4).unbind(0)
-    o = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, is_causal=is_causal, scale=a.scale)
-    o = o.transpose(1, 2).reshape(b, n, c)
+    flash = self.__dict__.get("_flash")  # a runner's (`fastbb.Flash64` (head dim 64), min tokens), set per block
+    if flash is not None and n >= flash[1] and attn_mask is None and not is_causal:
+        o = flash[0](*qkv.unbind(2), a.scale).view(b, n, c)  # views of the packed qkv, output in the proj layout
+    else:
+        q, k, v = qkv.permute(2, 0, 3, 1, 4).unbind(0)
+        o = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, is_causal=is_causal, scale=a.scale)
+        o = o.transpose(1, 2).reshape(b, n, c)
     x = lin(o, self._w_proj, self._b_proj, res=x)
     n2 = self.norm2
     h = n2(x) if self._ln2_w is None else F.layer_norm(x, n2.normalized_shape, self._ln2_w, self._ln2_b, n2.eps)

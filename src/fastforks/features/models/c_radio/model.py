@@ -28,6 +28,7 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import CheckpointMismatchError
+from fastforks.kernels.fastbb import Flash64
 from fastforks.shared.libnet import features, timm
 
 from .params import Params
@@ -40,6 +41,12 @@ _GRID = 128  # fixed: upstream position table side (cpe_max_size 2048 / 16)
 _LS_INIT = 1e-5  # fixed: upstream LayerScale init (B / L), overwritten by the checkpoint
 _PREFIX_KEY = "radio_model."
 _MODEL_KEY = "radio_model.model."
+_FLASH_DIM = 64  # fixed: the `fastbb` flash kernel's head dim
+# flash attention precision (fastbb `flash64_*`): "fh" = fp32 q k^T, fp16 64-key p v tiles; "hh" (fp16 q k^T) gives
+# NaN on v3-B / L (logits overflow fp16), "fh" matches SDPA's error: results/2026-12-03_cradio_flash.md
+_FLASH = "fh"
+# fewest tokens for the flash kernel: SDPA is faster at 224 px (~200 tokens), flash from 512 px (1032 tokens) on
+_FLASH_MIN_TOKENS = 1024  # fixed: measured kernel crossover, not an architecture number
 
 
 def _resample(pos: torch.Tensor, h: int, w: int, *, align_corners: bool) -> torch.Tensor:
@@ -164,7 +171,25 @@ class Portable(_Radio, features.Portable):
 
 
 class Kernels(_Radio, features.Kernels):
-    """Our kernels through `fastforks._optimize` (fused fp16 GEMMs with bias / GELU / residual epilogues)."""
+    """Our kernels through `fastforks._optimize` (fused fp16 GEMMs with bias / GELU / residual epilogues).
+
+    Head dim 64 (v3-B / L / g): the attention is the `fastbb` flash kernel on views of the packed qkv (`_FLASH`
+    precision, from `_FLASH_MIN_TOKENS` tokens on); SDPA's fp32-accumulate flash otherwise, and with
+    `fp32_accumulate` or `stream`.
+    """
+
+    def __init__(self, ctx: Context) -> None:
+        """Build and optimise the network; route the attention of head dim 64 through one `Flash64`."""
+        super().__init__(ctx)
+        p: Params = ctx.params
+        if (
+            p.embed_dim == _FLASH_DIM * p.num_heads
+            and ctx.device.type == "cuda"
+            and not (p.fp32_accumulate or self.stream)
+        ):
+            flash = (Flash64(_FLASH), _FLASH_MIN_TOKENS)
+            for blk in self.net.blocks:
+                blk._flash = flash  # noqa: SLF001 - read by `_optimize.transformer`'s kernels block
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}
