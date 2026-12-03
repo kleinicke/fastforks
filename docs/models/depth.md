@@ -1327,8 +1327,8 @@ CPU, float32: max |diff| <= 0.01 vs the original. GPU, float16 (the default), po
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sapiens2-normal-0.4b` | 0.00052 / 0.00234 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@7891e113246b:sm_120` |
-| `sapiens2-normal-1b` | 0.00047 / 0.00207 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@7891e113246b:sm_120` |
+| `sapiens2-normal-0.4b` | 0.00052 / 0.00234 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@42a629ce00e8:sm_120` |
+| `sapiens2-normal-1b` | 0.00047 / 0.00207 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@42a629ce00e8:sm_120` |
 
 ### Limitations
 

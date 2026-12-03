@@ -110,6 +110,7 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: https://github.com/facebookresearch/EdgeTAM/blob/7711e012a30a2402c4eaab637bdb00a521302c91/README.md (License section: the model checkpoints and code are under Apache 2.0); checkpoints/edgetam.pt is a file of that tree
 - Training data: distilled from SAM 2 on SA-1B and the SA-V video dataset per the paper; SA-V itself is under CC BY 4.0, SA-1B under its research licence
+- Options: `cuda_graphs` = True (speed only)
 - Kernel libraries: `cudnn_hacc`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`
 - Variants: `edgetam`
 - Outputs: pred_masks, iou_scores
@@ -616,7 +617,7 @@ CPU, float32: max |diff| <= 0.0005 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sam3` | 0.13545 / 0.76493 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `sam3_fpn@41c390d9b837:sm_120`, `sam3_resize@9fc75790cedf:sm_120`, `sam3_tracker@e8c0241b36fa:sm_120`, `vit_gemm@7891e113246b:sm_120` |
+| `sam3` | 0.13545 / 0.76493 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `sam3_fpn@41c390d9b837:sm_120`, `sam3_resize@9fc75790cedf:sm_120`, `sam3_tracker@e8c0241b36fa:sm_120`, `vit_gemm@42a629ce00e8:sm_120` |
 
 ### Limitations
 

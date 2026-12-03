@@ -40,7 +40,7 @@ there on MPS). The spring variants are faster by design: they halve the input fi
 | software | macOS 27, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-06 to 2026-12-03 |
-| rows | 2371 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
+| rows | 2386 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -445,7 +445,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | model | time (ms): original fp32 | portable fp32 | portable fp16 | kernels fp16 | peak memory (MiB, process footprint, fastest dtype): original | portable |
 |---|---|---|---|---|---|---|
 | [`clipseg`](../models/promptable_segmentation.md#clipseg) | 67.6 | 44.7 | 37.7 | unsupported | 1606 | 1561 |
-| [`edgetam`](../models/promptable_segmentation.md#edgetam) | – | unsupported | – | unsupported | – | – |
+| [`edgetam`](../models/promptable_segmentation.md#edgetam) | – | 57.0 | 54.7 | unsupported | – | 1576 |
 | [`efficientvit-sam-l0`](../models/promptable_segmentation.md#efficientvit_sam) | 70.5 | 50.6 | – | unsupported | 1959 | 1779 |
 | [`efficientvit-sam-l1`](../models/promptable_segmentation.md#efficientvit_sam) | 85.4 | 75.2 | – | unsupported | 2075 | 1783 |
 | [`efficientvit-sam-l2`](../models/promptable_segmentation.md#efficientvit_sam) | 102 | 91.2 | – | unsupported | 2144 | 2004 |
@@ -466,7 +466,6 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`sam3`](../models/promptable_segmentation.md#sam3) | 2203 | 3620 | 3688 | unsupported | 4842 | 5807 |
 
 Note: no Metal kernels for this family (card mps_kernels).
-Note: the family is not validated on MPS (card mps_dtypes).
 
 ## Detection
 
@@ -977,8 +976,13 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`nninteractive`](../models/volume.md#nninteractive) | – | 3525 | – | unsupported | 11439 |
 | [`totalsegmentator-total`](../models/volume.md#totalsegmentator) | unsupported | 27804 | 23070 | unsupported | 6058 |
 | [`totalsegmentator-total-3mm`](../models/volume.md#totalsegmentator) | unsupported | 593 | 522 | unsupported | 2588 |
+| [`totalsegmentator-total-6mm`](../models/volume.md#totalsegmentator) | – | 142 | 110 | unsupported | 1610 |
 | [`totalsegmentator-v3-total`](../models/volume.md#totalsegmentator) | – | 43447 | 38295 | – | 7984 |
+| [`totalsegmentator-v3-total-3mm`](../models/volume.md#totalsegmentator) | – | 1185 | 1130 | unsupported | 3756 |
+| [`totalsegmentator-v3-total-6mm`](../models/volume.md#totalsegmentator) | – | 573 | 560 | unsupported | 1587 |
+| [`totalsegmentator-v3-total-single`](../models/volume.md#totalsegmentator) | – | OOM | OOM | – | – |
 | [`totalsegmentator-v3-total-small`](../models/volume.md#totalsegmentator) | – | 42321 | 34866 | – | 8425 |
+| [`totalsegmentator-v3-total-small-3mm`](../models/volume.md#totalsegmentator) | – | 869 | 866 | unsupported | 2700 |
 
 Note: no local original adapter for this family in tools/_original.py (the authors' code was not run on this Mac).
 Note: no Metal kernels for this family (card mps_kernels).

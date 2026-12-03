@@ -24,7 +24,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`hrnet-w48-384`](#hrnet) | yes | 34.2, 7.1x | 360, 0.39x |
 | [`mediapipe-face-landmarker`](#mediapipe_face) | yes | no kernels | no kernels |
 | [`mediapipe-hand-landmarker`](#mediapipe_hand) | yes | no kernels | no kernels |
-| [`nlf-l`](#nlf) | no | no kernels | no kernels |
+| [`nlf-l`](#nlf) | no | 35.1, 3.1x | 482, 0.73x |
 | [`retinaface-mobilenet0.25`](#retinaface) | yes | 2.74, 27.7x | 128, 1.2x |
 | [`retinaface-resnet50`](#retinaface) | yes | 11.7, 6.8x | 464, 0.95x |
 | [`rf-detr-keypoint-preview`](#rfdetr_keypoint) | yes | 8.98, 2.1x | 224, 0.92x |
@@ -370,7 +370,7 @@ CPU, float32: max |diff| <= 0.004 vs the original. GPU, portable float32 and ker
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `gem-x-body` | 0.02258 / 0.08344 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `vit_gemm@7891e113246b:sm_120` |
+| `gem-x-body` | 0.02258 / 0.08344 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `vit_gemm@42a629ce00e8:sm_120` |
 
 ### Limitations
 
@@ -584,8 +584,8 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `nlf-l` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 107<br>151<br>no kernels<br>138<br>32.7 (network on person crops only) | 534 / 658<br>760 / 824<br>no kernels<br>724 / 764<br>732 / 776 |
-| `nlf-l` | synthetic (360x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 39.2<br>54.5<br>no kernels<br>69.5<br>28.2 (network on person crops only) | 359 / 438<br>636 / 684<br>no kernels<br>686 / 724<br>1086 / 1118 |
+| `nlf-l` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 107<br>151<br>35.1<br>138<br>32.7 (network on person crops only) | 534 / 658<br>760 / 824<br>412 / 482<br>724 / 764<br>732 / 776 |
+| `nlf-l` | synthetic (360x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 39.2<br>54.5<br>13.6<br>69.5<br>28.2 (network on person crops only) | 359 / 438<br>636 / 684<br>304 / 342<br>686 / 724<br>1086 / 1118 |
 
 <details><summary>Details</summary>
 
@@ -595,17 +595,16 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 - Licence evidence: https://github.com/isarandi/nlf/blob/29046738a8101c15dc366ab45945b45e40debf17/README.md ; https://github.com/isarandi/nlf/releases/tag/v0.3.2
 - Training data: the paper trains on a large mix of 3D human datasets (and 2D ones); the release does not list the set of this checkpoint
 - Licence note: The weights and the canonical body constants are offered for noncommercial research use only; the code is MIT. They are downloaded only with FASTFORKS_NONCOMMERCIAL=1 and are not mirrored.
-- Kernel libraries: none (No kernel library covers the network yet. Profile (float16, 5 crops, 19 ms, channels_last): 6.5 ms are elementwise adds, SiLU, scales and means around the convolutions (341 add launches), the rest cuDNN convolutions. Needs a fused conv + SiLU / residual / squeeze-excite epilogue for EfficientNetV2 (a convnet kernel), not an existing library.)
+- Kernel libraries: `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`
 - Variants: `nlf-l`
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, translation, focal, keypoint_uncertainties; label_set: `smpl-24`
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `nlf-l` not measured yet
-- no kernels: No kernel library covers the network yet. Profile (float16, 5 crops, 19 ms, channels_last): 6.5 ms are elementwise adds, SiLU, scales and means around the convolutions (341 add launches), the rest cuDNN convolutions. Needs a fused conv + SiLU / residual / squeeze-excite epilogue for EfficientNetV2 (a convnet kernel), not an existing library.
 - `nlf-l` 1080x1920, first call: portable + torch.compile 15 s (cold Inductor cache), TensorRT fp16 38 s (ONNX + engine).
 - `nlf-l` 360x640, first call: portable + torch.compile 23 s (cold Inductor cache), TensorRT fp16 37 s (ONNX + engine).
 - `nlf-l` original 1080x1920, original 360x640: the authors' mixed-precision option (float16); upstream crop warp + EfficientNetV2-L (float16 (network and field weights)) + decode + reconstruction (tools/reference/nlf.py), boxes given
 - `nlf-l` portable 1080x1920, portable 360x640: fp32 portable; the floor row is fp16
-- `nlf-l` load / first call: original 2.49 s / 0.229 s, portable 0.83 s / 0.378 s
+- `nlf-l` load / first call: original 2.49 s / 0.229 s, portable 0.83 s / 0.378 s, kernels 2.61 s / 0.04 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Parity
@@ -614,7 +613,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable float32 and ker
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `nlf-l` | no kernels backend | - | - |
+| `nlf-l` | 0.05991 / 0.29571 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
 
 ### Limitations
 
@@ -940,8 +939,8 @@ CPU, float32: max |diff| <= 0.006 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sapiens2-pose-0.4b` | 1.72026 / 0.15579 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@7891e113246b:sm_120` |
-| `sapiens2-pose-1b` | 0.02033 / 0.06932 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@7891e113246b:sm_120` |
+| `sapiens2-pose-0.4b` | 1.72026 / 0.15579 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@42a629ce00e8:sm_120` |
+| `sapiens2-pose-1b` | 0.02033 / 0.06932 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@42a629ce00e8:sm_120` |
 
 ### Limitations
 
@@ -1136,7 +1135,7 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`hrnet-w48-384`](#hrnet) | portable, kernels | Apache-2.0 | Apache-2.0 | coco, imagenet-1k | yes | keypoints, keypoint_scores, boxes, scores |
 | [`mediapipe-face-landmarker`](#mediapipe_face) | portable | Apache-2.0 | Apache-2.0 | unstated | yes | keypoints, keypoint_scores, boxes, scores |
 | [`mediapipe-hand-landmarker`](#mediapipe_hand) | portable | Apache-2.0 | Apache-2.0 | unstated | yes | keypoints, keypoint_scores, boxes, scores |
-| [`nlf-l`](#nlf) | portable | MIT AND BSD-3-Clause | LicenseRef-noncommercial | unstated | **no** (weights: LicenseRef-noncommercial) | keypoints, keypoint_scores, boxes, scores, keypoints_3d, translation, focal, keypoint_uncertainties |
+| [`nlf-l`](#nlf) | portable, kernels | MIT AND BSD-3-Clause | LicenseRef-noncommercial | unstated | **no** (weights: LicenseRef-noncommercial) | keypoints, keypoint_scores, boxes, scores, keypoints_3d, translation, focal, keypoint_uncertainties |
 | [`retinaface-mobilenet0.25`](#retinaface) | portable, kernels | MIT | MIT | wider-face | yes | keypoints, keypoint_scores, boxes, scores |
 | [`retinaface-resnet50`](#retinaface) | portable, kernels | MIT | MIT | wider-face | yes | keypoints, keypoint_scores, boxes, scores |
 | [`rf-detr-keypoint-preview`](#rfdetr_keypoint) | portable, kernels | Apache-2.0 | Apache-2.0 | coco, lvd-142m | yes | keypoints, keypoint_scores, boxes, scores |

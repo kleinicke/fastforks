@@ -443,8 +443,9 @@ def detect(a: argparse.Namespace) -> int:
 
 def _status(error: str) -> str:
     low = error.lower()
-    # MPS: "Invalid buffer size: N GiB" is one allocation above the device's maximum buffer length
-    oom = ("out of memory", "outofmemoryerror", "invalid buffer size")
+    # MPS: "Invalid buffer size: N GiB" is one allocation above the device's maximum buffer length; MLX: a Metal command
+    # buffer without memory is "Insufficient Memory"
+    oom = ("out of memory", "outofmemoryerror", "invalid buffer size", "insufficient memory")
     return "oom" if any(s in low for s in oom) else "failed"
 
 

@@ -11,7 +11,7 @@
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-19 to 2026-12-03 |
-| rows | 1838 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| rows | 1851 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -910,8 +910,13 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`nninteractive`](../models/volume.md#nninteractive) | 3656 | 1854 | – | 3564 |
 | [`totalsegmentator-total`](../models/volume.md#totalsegmentator) | 25905 | 19980 | – | 5853 |
 | [`totalsegmentator-total-3mm`](../models/volume.md#totalsegmentator) | 692 | 558 | unsupported | 2661 |
+| [`totalsegmentator-total-6mm`](../models/volume.md#totalsegmentator) | 122 | 92.3 | unsupported | 1182 |
 | [`totalsegmentator-v3-total`](../models/volume.md#totalsegmentator) | 25719 | 17868 | – | 5887 |
+| [`totalsegmentator-v3-total-3mm`](../models/volume.md#totalsegmentator) | 1903 | 1953 | unsupported | 6201 |
+| [`totalsegmentator-v3-total-6mm`](../models/volume.md#totalsegmentator) | 823 | 778 | unsupported | 2183 |
+| [`totalsegmentator-v3-total-single`](../models/volume.md#totalsegmentator) | failed | – | – | – |
 | [`totalsegmentator-v3-total-small`](../models/volume.md#totalsegmentator) | 39167 | 32329 | – | 8337 |
+| [`totalsegmentator-v3-total-small-3mm`](../models/volume.md#totalsegmentator) | 2304 | 3019 | unsupported | 7646 |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
 <!-- device:end -->

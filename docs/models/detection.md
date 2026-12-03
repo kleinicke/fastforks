@@ -182,7 +182,7 @@ Commercial use: yes.
   - `rtdetrv4-l-coco`: COCO 2017 (train, instance annotations), ImageNet-1k (ILSVRC 2012 classification) (COCO 2017 train; the HGNetV2 backbones start from ImageNet-1k pretraining; the training loss distils a DINOv3 ViT-B/16 teacher (LVD-1689M, not part of the released network))
   - `rtdetrv4-x-coco`: COCO 2017 (train, instance annotations), ImageNet-1k (ILSVRC 2012 classification) (COCO 2017 train; the HGNetV2 backbones start from ImageNet-1k pretraining; the training loss distils a DINOv3 ViT-B/16 teacher (LVD-1689M, not part of the released network))
 - Options: `score_threshold` = 0.05 (0.0 to 1.0), `max_detections` = 100 (>= 1), `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `fvm_conv`
+- Kernel libraries: `cudnn_hacc`, `detr_ops`, `fvm_conv`
 - Variants: `dfine-n-coco`, `dfine-s-coco`, `dfine-m-coco`, `dfine-l-coco`, `dfine-x-coco`, `deim-n-coco`, `deim-s-coco`, `deim-m-coco`, `deim-l-coco`, `deim-x-coco`, `rtdetrv4-s-coco`, `rtdetrv4-m-coco`, `rtdetrv4-l-coco`, `rtdetrv4-x-coco`
 - Outputs: boxes, scores, labels; label_set: `coco-80`
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -265,20 +265,20 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `dfine-n-coco` | 0.091 / 0.32514 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120` |
-| `dfine-s-coco` | 0.05359 / 0.148 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120` |
-| `dfine-m-coco` | 0.06031 / 0.24838 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120` |
-| `dfine-l-coco` | 0.03714 / 0.09859 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120` |
-| `dfine-x-coco` | 0.03798 / 0.08887 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120` |
-| `deim-n-coco` | 0.07347 / 0.36832 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120` |
-| `deim-s-coco` | 0.04567 / 0.27886 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120` |
-| `deim-m-coco` | 0.04894 / 0.17919 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120` |
-| `deim-l-coco` | 0.03909 / 0.0618 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120` |
-| `deim-x-coco` | 0.05634 / 0.13909 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120` |
-| `rtdetrv4-s-coco` | 0.09798 / 0.41148 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120` |
-| `rtdetrv4-m-coco` | 0.04521 / 0.12827 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120` |
-| `rtdetrv4-l-coco` | 0.05439 / 0.16169 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120` |
-| `rtdetrv4-x-coco` | 0.06078 / 0.21098 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120` |
+| `dfine-n-coco` | 0.05411 / 0.31521 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
+| `dfine-s-coco` | 0.05883 / 0.24703 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
+| `dfine-m-coco` | 0.05672 / 0.18478 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
+| `dfine-l-coco` | 0.03349 / 0.12909 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
+| `dfine-x-coco` | 0.04967 / 0.11737 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
+| `deim-n-coco` | 0.07676 / 0.308 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
+| `deim-s-coco` | 0.04829 / 0.21435 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
+| `deim-m-coco` | 0.04011 / 0.11677 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
+| `deim-l-coco` | 0.02215 / 0.05033 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
+| `deim-x-coco` | 0.04532 / 0.11495 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
+| `rtdetrv4-s-coco` | 0.07923 / 0.36486 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
+| `rtdetrv4-m-coco` | 0.04299 / 0.1741 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
+| `rtdetrv4-l-coco` | 0.03726 / 0.11263 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
+| `rtdetrv4-x-coco` | 0.04702 / 0.10173 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
 
 ### Limitations
 
@@ -823,7 +823,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/lyuwenyu/RT-DETR/blob/df2a96c8c3a098567a1149bf0248da6efe6d495d/LICENSE>
 - Training data: COCO 2017 (train, instance annotations), ImageNet-1k (ILSVRC 2012 classification) (COCO 2017 train (72 to 84 epochs); the ResNet-vd backbones start from ImageNet-1k (PaddleClas) pretraining)
 - Options: `score_threshold` = 0.05 (0.0 to 1.0), `max_detections` = 100 (>= 1), `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`
+- Kernel libraries: `cudnn_hacc`, `detr_ops`
 - Variants: `rtdetrv2-s-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-l-coco`, `rtdetrv2-x-coco`
 - Outputs: boxes, scores, labels; label_set: `coco-80`
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -870,11 +870,11 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `rtdetrv2-s-coco` | 0.03739 / 0.1098 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
-| `rtdetrv2-m-coco` | 0.06517 / 0.13434 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
-| `rtdetrv2-ms-coco` | 0.06765 / 0.17406 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
-| `rtdetrv2-l-coco` | 0.04387 / 0.1019 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
-| `rtdetrv2-x-coco` | 0.05571 / 0.2201 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
+| `rtdetrv2-s-coco` | 0.03384 / 0.05768 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120` |
+| `rtdetrv2-m-coco` | 0.03318 / 0.10641 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120` |
+| `rtdetrv2-ms-coco` | 0.03285 / 0.06616 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120` |
+| `rtdetrv2-l-coco` | 0.03429 / 0.0871 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120` |
+| `rtdetrv2-x-coco` | 0.02811 / 0.05135 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120` |
 
 ### Limitations
 

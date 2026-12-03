@@ -319,7 +319,7 @@ Commercial use: yes.
   - `convnext_small.fb_in1k`: ImageNet-1k (ILSVRC 2012 classification)
   - `convnext_base.fb_in1k`: ImageNet-1k (ILSVRC 2012 classification)
   - `convnext_large.fb_in1k`: ImageNet-1k (ILSVRC 2012 classification)
-- Kernel libraries: `fvm_conv`, `fvm_seg`
+- Kernel libraries: `fs`, `fvm_conv`, `fvm_seg`
 - Variants: `convnext_tiny.fb_in1k`, `convnext_small.fb_in1k`, `convnext_base.fb_in1k`, `convnext_large.fb_in1k`, `convnext_tiny.fb_in22k_ft_in1k`, `convnext_small.fb_in22k_ft_in1k`, `convnext_base.fb_in22k_ft_in1k` (default of `convnext_base`), `convnext_large.fb_in22k_ft_in1k` (default of `convnext_large`), `convnext_tiny.fb_in22k_ft_in1k_384`, `convnext_small.fb_in22k_ft_in1k_384`, `convnext_base.fb_in22k_ft_in1k_384`, `convnext_large.fb_in22k_ft_in1k_384`
 - Outputs: logits; label_set: `imagenet-1k`
 - Input size:

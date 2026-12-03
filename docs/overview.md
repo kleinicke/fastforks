@@ -529,10 +529,10 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`rtmw-l-384`](models/pose.md#rtmpose) | yes | 274.5 (1080x1920) | 31.8 | 20.6 | 13.3x vs original (1080x1920) | 276 |
 | [`vitpose-plus-large`](models/pose.md#vitpose--vitpose) | yes | 165.3 (1080x1920) | 53.7 | 33.2 | 5.0x vs original (1080x1920) | 706 |
 | [`hrnet-w48-384`](models/pose.md#hrnet) | yes | 244.5 (1080x1920) | 70.7 | 34.2 | 7.1x vs original (1080x1920) | 317 |
+| [`nlf-l`](models/pose.md#nlf) | no | 107.2 (1080x1920) | 151.1 | 35.1 | 3.1x vs original (1080x1920) | 412 |
 | [`rtmw-x-384`](models/pose.md#rtmpose) | yes | 290.6 (1080x1920) | 51.7 | 49.1 | 5.9x vs original (1080x1920) | 496 |
 | [`vitpose-plus-huge`](models/pose.md#vitpose--vitpose) | yes | 242.4 (1080x1920) | 101.7 | 62.5 | 3.9x vs original (1080x1920) | 1351 |
 | [`sapiens2-pose-0.4b`](models/pose.md#sapiens2-pose) | unclear | – | 127.0 | 64.8 (335x500) | 2.0x vs portable | 999 |
-| [`nlf-l`](models/pose.md#nlf) | no | 107.2 (1080x1920) | 151.1 | – | – | – |
 | [`gem-x-body`](models/pose.md#gem-x) | yes | – | 886.5 | 155.1 | 5.7x vs portable | 2156 |
 | [`sam-3d-body-dinov3-h`](models/pose.md#sam-3d-body) | yes | – | 343.4 | 162.8 (512x512) | 2.1x vs portable | 2836 |
 | [`sapiens2-pose-1b`](models/pose.md#sapiens2-pose) | unclear | – | 349.8 | 177.9 (335x500) | 2.0x vs portable | 3090 |

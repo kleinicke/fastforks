@@ -44,8 +44,8 @@ These terms apply to every device:
 
 ## Other devices
 
-- [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 612 models, 2371 rows, measured 2026-11-06 to 2026-12-03.
-- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 612 models, 1838 rows, measured 2026-11-19 to 2026-12-03.
+- [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 617 models, 2386 rows, measured 2026-11-06 to 2026-12-03.
+- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 617 models, 1851 rows, measured 2026-11-19 to 2026-12-03.
 - [NVIDIA L4](devices/l4-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-29.
 - [NVIDIA L40S](devices/l40s-44gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
@@ -341,7 +341,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | model | RTX 5060 Ti 16 GB | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX, fp16) | NVIDIA L4 | NVIDIA L40S | NVIDIA A10 | NVIDIA A100-SXM4-40GB | NVIDIA RTX PRO 6000 |
 |---|---|---|---|---|---|---|---|---|
 | [`clipseg`](models/promptable_segmentation.md#clipseg) | – | 37.7 ms · portable fp16 | 33.5 ms · portable fp16 | 3.37 ms · kernels fp16 | 1.95 ms · kernels fp16 | 3.00 ms · kernels fp16 | – | – |
-| [`edgetam`](models/promptable_segmentation.md#edgetam) | 6.94 ms · kernels | unsupported | 34.4 ms · portable fp16 | – | – | – | – | – |
+| [`edgetam`](models/promptable_segmentation.md#edgetam) | 6.94 ms · kernels | 54.7 ms · portable fp16 | 34.4 ms · portable fp16 | – | – | – | – | – |
 | [`efficientvit-sam-l0`](models/promptable_segmentation.md#efficientvit_sam) | – | 50.6 ms · portable fp32 | 46.9 ms · portable fp32 | 19.0 ms · portable fp16 | 2.81 ms · kernels fp16 | 5.46 ms · kernels fp16 | – | – |
 | [`efficientvit-sam-l1`](models/promptable_segmentation.md#efficientvit_sam) | – | 75.2 ms · portable fp32 | 57.3 ms · portable fp32 | 6.73 ms · kernels fp16 | 3.16 ms · kernels fp16 | 6.27 ms · kernels fp16 | – | – |
 | [`efficientvit-sam-l2`](models/promptable_segmentation.md#efficientvit_sam) | – | 91.2 ms · portable fp32 | 66.1 ms · portable fp32 | 8.00 ms · kernels fp16 | 20.6 ms · portable fp16 | 7.45 ms · kernels fp16 | – | – |
@@ -723,8 +723,13 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`nninteractive`](models/volume.md#nninteractive) | 3525 ms · portable fp32 | 1854 ms · portable fp16 | 207 ms · kernels fp16 | 64.7 ms · kernels fp16 | 143 ms · kernels fp16 |
 | [`totalsegmentator-total`](models/volume.md#totalsegmentator) | 23070 ms · portable fp16 | 19980 ms · portable fp16 | 1904 ms · kernels fp16 | 616 ms · kernels fp16 | 1300 ms · kernels fp16 |
 | [`totalsegmentator-total-3mm`](models/volume.md#totalsegmentator) | 522 ms · portable fp16 | 558 ms · portable fp16 | 91.0 ms · kernels fp16 | 42.4 ms · kernels fp16 | 54.9 ms · kernels fp16 |
+| [`totalsegmentator-total-6mm`](models/volume.md#totalsegmentator) | 110 ms · portable fp16 | 92.3 ms · portable fp16 | – | – | – |
 | [`totalsegmentator-v3-total`](models/volume.md#totalsegmentator) | 38295 ms · portable fp16 | 17868 ms · portable fp16 | – | – | – |
+| [`totalsegmentator-v3-total-3mm`](models/volume.md#totalsegmentator) | 1130 ms · portable fp16 | 1903 ms · portable fp32 | – | – | – |
+| [`totalsegmentator-v3-total-6mm`](models/volume.md#totalsegmentator) | 560 ms · portable fp16 | 778 ms · portable fp16 | – | – | – |
+| [`totalsegmentator-v3-total-single`](models/volume.md#totalsegmentator) | OOM | failed | – | – | – |
 | [`totalsegmentator-v3-total-small`](models/volume.md#totalsegmentator) | 34866 ms · portable fp16 | 32329 ms · portable fp16 | – | – | – |
+| [`totalsegmentator-v3-total-small-3mm`](models/volume.md#totalsegmentator) | 866 ms · portable fp16 | 2304 ms · portable fp32 | – | – | – |
 <!-- devices:end -->
 
 ## RTX 5060 Ti 16 GB (reference)
@@ -1370,7 +1375,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | hrnet-w32-384 | 216 | 190 | 39.2 | 19.7 | 9.7x | 2.0x | 653 / 760 | 341 / 414 | 250 / 294 |
 | hrnet-w48 | 200 | 206 | 32.0 | 15.6 | 12.8x | 2.1x | 440 / 462 | 262 / 302 | 222 / 262 |
 | hrnet-w48-384 | 276 | 245 | 70.7 | 34.2 | 7.1x | 2.1x | 1014 / 1082 | 408 / 458 | 317 / 360 |
-| nlf-l | – | 107 | 151 | – | – | – | 534 / 658 | 760 / 824 | – |
+| nlf-l | – | 107 | 151 | 35.1 | 3.1x | 4.3x | 534 / 658 | 760 / 824 | 412 / 482 |
 | retinaface-mobilenet0.25 | 75.9 | 77.4 | 3.44 | 2.74 | 27.7x | 1.3x | 87 / 110 | 86 / 108 | 105 / 128 |
 | retinaface-resnet50 | 81.0 | 79.4 | 24.3 | 11.7 | 6.8x | 2.1x | 371 / 490 | 405 / 504 | 379 / 464 |
 | rf-detr-keypoint-preview | 29.4 | 19.3 | 17.2 | 8.98 | 2.1x | 1.9x | 186 / 244 | 176 / 202 | 176 / 224 |
@@ -2104,7 +2109,7 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | hrnet-w48-384 | 0.53 | 0.39 | 2.16 | 0.24 | 0.35 | 0.21 |
 | mediapipe-face-landmarker | 0.04 | 0.35 | – | 0.01 | 0.00 | – |
 | mediapipe-hand-landmarker | 0.04 | 0.43 | – | 0.03 | 0.00 | – |
-| nlf-l | 2.49 | 0.83 | – | 0.23 | 0.38 | – |
+| nlf-l | 2.49 | 0.83 | 2.61 | 0.23 | 0.38 | 0.04 |
 | retinaface-mobilenet0.25 | 0.13 | 0.71 | 1.49 | 1.37 | 0.68 | 0.06 |
 | retinaface-resnet50 | 0.43 | 0.71 | 1.55 | 0.31 | 0.11 | 0.10 |
 | rf-detr-keypoint-preview | 1.49 | 2.66 | 2.70 | 0.08 | 0.39 | 0.38 |
@@ -2787,8 +2792,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | mediapipe-face-landmarker | 1080x1920 | 3.04 ms | 8.61 ms | 0.588 ms (network on person crops only) | – | 26.2 s | 46.3 s | 35 / 98 | 71 / 108 | – | 38 / 100 |
 | mediapipe-hand-landmarker | 640x960 | 3.07 ms | 1.18 ms | fails: unsupported: torch.export of the generic tflite executor fai | – | 8.55 s | – | 107 / 156 | 50 / 134 | – | – |
 | mediapipe-hand-landmarker | 1080x1920 | 3.10 ms | 4.89 ms | 0.263 ms (network on person crops only) | – | 23.8 s | 12.2 s | 106 / 180 | 117 / 130 | – | 108 / 138 |
-| nlf-l | 360x640 | 54.5 ms | 69.5 ms | 28.2 ms (network on person crops only) | – | 22.8 s | 37.2 s | 636 / 684 | 686 / 724 | – | 1086 / 1118 |
-| nlf-l | 1080x1920 | 151 ms | 138 ms | 32.7 ms (network on person crops only) | – | 15.0 s | 38.1 s | 760 / 824 | 724 / 764 | – | 732 / 776 |
+| nlf-l | 360x640 | 54.5 ms | 69.5 ms | 28.2 ms (network on person crops only) | 13.6 ms | 22.8 s | 37.2 s | 636 / 684 | 686 / 724 | 304 / 342 | 1086 / 1118 |
+| nlf-l | 1080x1920 | 151 ms | 138 ms | 32.7 ms (network on person crops only) | 35.1 ms | 15.0 s | 38.1 s | 760 / 824 | 724 / 764 | 412 / 482 | 732 / 776 |
 | retinaface-mobilenet0.25 | 1080x1920 | 3.44 ms | 2.16 ms | 0.982 ms (network only) | 2.74 ms | 8.87 s | 53.5 s | 86 / 108 | 125 / 148 | 105 / 128 | 133 / 144 |
 | retinaface-resnet50 | 1080x1920 | 24.3 ms | 16.5 ms | 9.10 ms (network only) | 11.7 ms | 9.56 s | 20.4 s | 405 / 504 | 374 / 444 | 379 / 464 | 451 / 462 |
 | rf-detr-keypoint-preview | 1080x1920 | 17.2 ms | 7.82 ms | 4.28 ms (network on person crops only) | 8.98 ms | – | 67.2 s | 176 / 202 | 160 / 180 | 176 / 224 | 264 / 294 |

@@ -50,7 +50,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - Licence note: AnySplat's code and checkpoint are MIT; its VGGT copy (net/) is under the VGGT License (commercial use allowed). The checkpoint was fine-tuned from VGGT-1B, whose own weights are CC-BY-NC-4.0: the AnySplat authors release theirs as MIT.
 - Licence note: Upstream's Gaussian head file (vggt_dpt_gs_head.py) carries a stale Naver CC BY-NC-SA header from DUSt3R although the class used here is new code on the VGGT DPT head; this family reimplements that head (GSHead in model.py) and vendors none of the Naver-headed files.
 - Options: `long_side` = 448 (>= 14), `voxel_size` = 0.002 (>= 0.0)
-- Kernel libraries: `fastbb`, `cudnn_hacc`
+- Kernel libraries: `fastbb`, `cudnn_hacc`, `rope_affine`
 - Variants: `anysplat`
 - Outputs: depth, confidence, world_points, intrinsics, cam_to_world, gaussians; kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -221,7 +221,7 @@ Commercial use: yes.
 - Licence note: The map-anything-apache weights are Apache-2.0, but the repository does not list the datasets they were trained on (the paper names the commercially usable subset), so their training-data terms are unclear here.
 - Licence note: The CC-BY-NC facebook/map-anything checkpoint is not packaged.
 - Options: `stream` = False (speed only), `long_side` = 518 (>= 14; also `resolution`)
-- Kernel libraries: `fastbb`, `swiglu`, `map_geometry`
+- Kernel libraries: `dpt_fused`, `fastbb`, `swiglu`, `map_geometry`
 - Variants: `mapanything-apache`
 - Outputs: depth, confidence, mask, world_points, intrinsics, cam_to_world, metric_scale (in `extras`); kind: `metric`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -599,7 +599,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/VAST-AI-Research/TripoSR/blob/107cefdc244c39106fa830359024f6a2f1c78871/LICENSE and https://huggingface.co/stabilityai/TripoSR/blob/5b521936b01fbe1890f6f9baed0254ab6351c04a/README.md (license: mit)
 - Training data: Objaverse (Deitke et al. 2023): ~800K 3D objects from Sketchfab, rendered views (Per the report (arXiv 2403.02151): a curated subset of Objaverse rendered with varied lighting; the encoder is initialised from DINO ViT-B/16.)
 - Options: `resolution` = 256 (16 to 1024), `threshold` = 25.0 (>= 0.0)
-- Kernel libraries: `dpt_fused`, `triposr_ops`
+- Kernel libraries: `dpt_fused`, `fastbb`, `triposr_ops`
 - Variants: `triposr`
 - Outputs: mesh, triplane (in `extras`); kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -704,7 +704,7 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 - Training data: Per the repository README: a mixture of public multi-view datasets (uCO3D annotations released); DINOv3 initialisation. The 512 checkpoint is recommended for in-the-wild use, not benchmarking (vggt_omega_1b_416_reproduce.pt is the benchmark reference).
 - Licence note: Code and weights are under the FAIR Noncommercial Research License; the checkpoint is gated on Hugging Face (accept the licence there) and not mirrored.
 - Options: `stream` = False (speed only), `area_side` = 512 (>= 16; also `resolution`)
-- Kernel libraries: `fastbb`, `vggt_omega`
+- Kernel libraries: `fastbb`, `vggt_omega`, `dpt_fused`
 - Variants: `vggt-omega-1b-512`
 - Outputs: depth, confidence, intrinsics, cam_to_world; kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model

@@ -293,8 +293,8 @@ CPU, float32: max |diff| <= 2.3e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `locotrack-b` | 0.00151 / 0.00628 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `locotrack_sample@0a5bbd6a64de:sm_120` |
-| `locotrack-s` | 0.00177 / 0.00677 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `locotrack_sample@0a5bbd6a64de:sm_120` |
+| `locotrack-b` | 0.00151 / 0.00628 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `locotrack_sample@729782bc6b15:sm_120` |
+| `locotrack-s` | 0.00177 / 0.00677 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `locotrack_sample@729782bc6b15:sm_120` |
 
 ### Limitations
 

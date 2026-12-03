@@ -404,7 +404,7 @@ Commercial use: yes.
 - Licence evidence: https://huggingface.co/hustvl/vitmatte-small-composition-1k/blob/6a58ad7646403c1df626fbd746900aec7361ea1d/README.md ; https://huggingface.co/hustvl/vitmatte-base-composition-1k/blob/bf486d01a7d9e3dbcc8400f7942835caf0eaf76e/README.md ; https://github.com/hustvl/ViTMatte/blob/8cd7ef068380977c3962c4cb733cb1fe7f2241a5/LICENSE
 - Training data: Composition-1k (Adobe Deep Image Matting) (The HF cards: "ViTMatte model trained on Composition-1k". Adobe Deep Image Matting (Composition-1k) is released for non-commercial research on request; only the weights licence (Apache-2.0) counts for the commercial flag.)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `dpt_fused`, `cudnn_hacc`, `igev`, `cutlass_conv`
+- Kernel libraries: `dpt_fused`, `cudnn_hacc`, `flash_hacc`, `igev`, `cutlass_conv`
 - Variants: `vitmatte-s`, `vitmatte-b`
 - Outputs: alpha
 - Input size: any H x W >= 32, padded to a multiple of 32
