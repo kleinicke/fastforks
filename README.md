@@ -2,10 +2,10 @@
 
 Faster versions of published vision models behind one API: stereo matching, monocular and multi-view depth, image
 classification, semantic and promptable segmentation (SAM), object detection and feature backbones (DINOv2, DINOv3).
-You load a model by its id and get the original network's output, faster, from Python or as
-[ComfyUI nodes](#comfyui).
+You load a model by its id and get the original network's output, faster.
 
-Docs, model tables and benchmarks: **[fastforks.dev](https://fastforks.dev)**.
+Docs, model tables and benchmarks: **[fastforks.dev](https://fastforks.dev)**. Also available as
+[ComfyUI nodes](#comfyui).
 
 Every model has two backends; kernels run only where the GPU and driver fit (otherwise `auto` uses portable):
 
