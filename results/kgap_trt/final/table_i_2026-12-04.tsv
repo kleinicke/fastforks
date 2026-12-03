@@ -1,0 +1,85 @@
+ref	input	before_ms	after_ms	compile_ms	trt_ms	after/trt	note	prev_after_ms
+anyline	1080x1920	35.03	22.02	24.60	23.67	0.93		35.03
+ben2	1080x1920	105.15	70.36	103.42	58.20	1.21		70.60
+codeformer	512x512	40.37	26.24	30.83	16.29	1.61		26.01
+deeplabv3-r101-d8-ade20k	1024x2048		20.17					
+deeplabv3plus-r101-d8-ade20k	1024x2048		17.98					
+deim-l-coco	800x1344	6.495	5.72		3.394	1.69		6.495
+deim-m-coco	800x1344	5.081	4.38		2.538	1.73		5.081
+deim-n-coco	800x1344	2.464	2.11		1.099	1.92		2.464
+deim-s-coco	800x1344	3.731	3.09		1.682	1.84		3.731
+deim-x-coco	800x1344	9.528	8.72		5.097	1.71		9.528
+depthfm-v1	994x1482	3555.372	2154.69					
+dfine-l-coco	800x1344	6.531	5.72		3.194	1.79		6.531
+dfine-m-coco	800x1344	5.074	4.38		2.492	1.76		5.074
+dfine-n-coco	800x1344	2.479	2.10		1.081	1.95		2.479
+dfine-s-coco	800x1344	3.752	3.09		1.646	1.88		3.752
+dfine-x-coco	800x1344	9.588	8.73		5.637	1.55		9.588
+dinov3-vitl16	224x224	3.260	3.19		2.985	1.07		3.076
+ema-vfi	1080x1920	184.95	138.91	164.57	124.12	1.12		139.17
+ema-vfi-small	1080x1920	84.44	54.05	59.61	43.67	1.24		54.13
+ema-vfi-small-t	1080x1920	84.26	54.04	59.77	43.40	1.25		54.10
+ema-vfi-t	1080x1920	206.859	138.90		124.579	1.11		139.240
+fcn-r101-d8-ade20k	1024x2048		16.54					
+film	1080x1920	327.74	199.40	332.25	189.47	1.05		204.65
+hed	1080x1920	8.25	8.14	8.25	4.96	1.64		8.16
+hrnet-w48-fcn-ade20k	1024x2048		11.42					
+inspyrenet	1080x1920	106.90	53.40	85.79	51.14	1.04		60.05
+inspyrenet-fast	1080x1920	15.85	11.12	17.73	6.99	1.59		11.16
+isnet	1080x1920	12.12	12.09	13.13	6.70	1.81		12.10
+isnet-general-use	1080x1920	12.104	12.09		6.660	1.81		12.097
+las2-h	994x1482		52.34					
+las2-l	994x1482	30.125	29.24		23.390	1.25		30.125
+las2-m	994x1482	18.10	17.24	28.59	13.22	1.30		17.17
+las2-s	994x1482	14.334	13.49		10.302	1.31		13.559
+lineart	1080x1920	15.53	9.90	10.86	9.35	1.06		15.53
+lineart-coarse	1080x1920	15.45	9.91	10.84	9.34	1.06		15.45
+lotus-normal-d-v1-1	994x1482	164.101	114.18		107.070	1.07		114.977
+lotus-normal-g-v1-1	994x1482	164.145	114.18		106.990	1.07		114.595
+mapanything-apache	336x518	524.99	385.32	596.49	366.86	1.05		449.23
+marigold-depth-v1-1	994x1482	261.36	186.67	341.96	171.82	1.09		188.25
+marigold-normals-lcm-v0-1	994x1482	167.137	118.62		108.729	1.09		118.547
+mlsd	1080x1920		6.76					
+moge-2-vitb-normal	994x1482	40.698	37.75		35.496	1.06	local build of a 12.8 lib, eager (graph rows keyed to committed id do not apply)	40.698
+moge-2-vitl-normal	994x1482		73.60					
+moge-2-vits-normal	994x1482	33.257	28.54		24.468	1.17		33.257
+moge-3-vitl	994x1482		141.27					
+ppocrv5-mobile	1080x1920	155.73	96.30	114.67	2.68	35.93		155.73
+ppocrv5-server	1080x1920	231.200	198.45		25.068	7.92		231.200
+ppocrv6-medium	1080x1920	223.798	172.41		17.370	9.93		172.915
+ppocrv6-small	1080x1920	87.956	79.16		4.487	17.64		78.908
+ppocrv6-tiny	1080x1920	47.868	45.47		1.996	22.78		44.823
+pspnet-r101-d8-ade20k	1024x2048		24.96					
+realesr-general-x4v3	512x512	24.00	13.24	22.63	11.91	1.11	local build of a 12.8 lib, eager (graph rows keyed to committed id do not apply)	24.00
+realesrgan-x2plus	512x512	81.40	53.34	85.21	59.73	0.89	local build of a 12.8 lib, eager (graph rows keyed to committed id do not apply)	62.41
+realesrgan-x4plus	512x512	389.655	213.04				local build of a 12.8 lib, eager (graph rows keyed to committed id do not apply)	
+realesrgan-x4plus-anime-6b	512x512	129.425	70.81				local build of a 12.8 lib, eager (graph rows keyed to committed id do not apply)	
+rt-monster-plusplus-mix-all	994x1482	93.76	74.94	77.00	44.11	1.70	local build of a 12.8 lib, eager (graph rows keyed to committed id do not apply)	93.76
+rtdetrv2-l-coco	800x1344	6.533	5.29		3.322	1.59		6.533
+rtdetrv2-m-coco	800x1344	5.189	3.84		2.418	1.59		5.189
+rtdetrv2-ms-coco	800x1344	5.404	4.47		2.617	1.71		5.404
+rtdetrv2-s-coco	800x1344	4.104	3.08		1.815	1.70		4.104
+rtdetrv2-x-coco	800x1344	9.167	7.92		5.228	1.52		9.167
+rtdetrv4-l-coco	800x1344	6.581	5.74		3.924	1.46		6.581
+rtdetrv4-m-coco	800x1344	5.108	4.39		2.942	1.49		5.108
+rtdetrv4-s-coco	800x1344	3.748	3.09		2.060	1.50		3.748
+rtdetrv4-x-coco	800x1344	9.514	8.73		5.687	1.53		9.514
+sam-3d-body-dinov3-h	512x512	223.072	402.57		29.627	13.59	not comparable to prev: speed_check bench gives one box per 128 px of width (4 people at 512, 2 at 335), the stored row is 1 person	162.830
+sam3	1024x1024	106.72	101.82	167.22	89.55	1.14		103.11
+sapiens2-pose-0.4b	335x500	106.51	172.41	102.61	61.46	2.81	not comparable to prev: speed_check bench gives one box per 128 px of width (4 people at 512, 2 at 335), the stored row is 1 person	64.82
+sapiens2-pose-1b	335x500	301.937	507.52					
+span-x2	512x512	14.95	11.97	13.25	7.98	1.50		14.95
+span-x4	512x512	14.61	12.74	13.23	8.28	1.54		14.61
+stablenormal-turbo	994x1482	180.30	127.93	237.52	117.83	1.09		128.12
+teed	1080x1920		1.30					
+u2net	1080x1920	5.18	8.65	9.09	3.07	2.82		8.79
+u2net-human-seg	1080x1920	5.14	8.76	6.18	3.08	2.84		8.63
+u2netp	1080x1920	2.92	8.88	5.73	1.87	4.75		8.98
+uvdoc	512x512	3.24	2.84	1.98	0.85	3.34		2.85
+vitmatte-b	1080x1920	145.53	83.49	156.51	107.74	0.77		145.53
+vitmatte-s	1080x1920	84.118	50.13		54.635	0.92		84.118
+waft-a1	1080x1920	518.74	388.95	609.64	342.93	1.13		389.75
+waft-a1-kitti	1080x1920	518.613	388.44		342.885	1.13		518.613
+waft-a1-sintel	1080x1920	518.535	388.51		343.279	1.13		518.535
+xfeat	768x1024	6.59	6.63	5.65	5.50	1.21		6.59
+xfeat-lighterglue	768x1024		19.93					
