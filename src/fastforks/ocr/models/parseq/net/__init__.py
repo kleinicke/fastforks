@@ -105,9 +105,25 @@ class DecoderLayer(nn.Module):
         self.norm_q = nn.LayerNorm(dim)
         self.norm_c = nn.LayerNorm(dim)
 
+    def memory_kv(self, memory: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Cross-attention keys and values of the image tokens: they do not change between decoding steps."""
+        d = memory.shape[-1]
+        k, v = F.linear(memory, self.cross_attn.in_proj_weight[d:], self.cross_attn.in_proj_bias[d:]).chunk(2, -1)
+        return k, v
+
+    def _cross(self, x: torch.Tensor, kv: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:
+        """`cross_attn(x, memory, memory)` with the keys and values of `memory_kv` (same math, projected once)."""
+        attn = self.cross_attn
+        d, h = x.shape[-1], attn.num_heads
+        q = F.linear(x, attn.in_proj_weight[:d], attn.in_proj_bias[:d])
+        b, n = q.shape[:2]
+        q, k, v = (t.view(b, -1, h, d // h).transpose(1, 2) for t in (q, *kv))
+        o = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, n, d)
+        return attn.out_proj(o)
+
     def forward(
         self, query: torch.Tensor, content: torch.Tensor, memory: torch.Tensor, query_mask: torch.Tensor,
-        padding: torch.Tensor | None,
+        padding: torch.Tensor | None, memory_kv: tuple[torch.Tensor, torch.Tensor] | None = None,
     ) -> torch.Tensor:  # fmt: skip
         kv = self.norm_c(content)
         x = (
@@ -116,7 +132,10 @@ class DecoderLayer(nn.Module):
                 self.norm_q(query), kv, kv, attn_mask=query_mask, key_padding_mask=padding, need_weights=False
             )[0]
         )
-        x = x + self.cross_attn(self.norm1(x), memory, memory, need_weights=False)[0]
+        if memory_kv is None:
+            x = x + self.cross_attn(self.norm1(x), memory, memory, need_weights=False)[0]
+        else:
+            x = x + self._cross(self.norm1(x), memory_kv)
         return x + self.linear2(F.gelu(self.linear1(self.norm2(x))))
 
 
@@ -130,9 +149,9 @@ class Decoder(nn.Module):
 
     def forward(
         self, query: torch.Tensor, content: torch.Tensor, memory: torch.Tensor, query_mask: torch.Tensor,
-        padding: torch.Tensor | None = None,
+        padding: torch.Tensor | None = None, memory_kv: tuple[torch.Tensor, torch.Tensor] | None = None,
     ) -> torch.Tensor:  # fmt: skip
-        return self.norm(self.layers[0](query, content, memory, query_mask, padding))
+        return self.norm(self.layers[0](query, content, memory, query_mask, padding, memory_kv))
 
 
 class TokenEmbedding(nn.Module):
@@ -165,11 +184,11 @@ class PARSeq(nn.Module):
 
     def _decode(
         self, tgt: torch.Tensor, memory: torch.Tensor, query: torch.Tensor, query_mask: torch.Tensor,
-        padding: torch.Tensor | None = None,
+        padding: torch.Tensor | None = None, memory_kv: tuple[torch.Tensor, torch.Tensor] | None = None,
     ) -> torch.Tensor:  # fmt: skip
         null = self.text_embed(tgt[:, :1])
         content = torch.cat((null, self.pos_queries[:, : tgt.shape[1] - 1] + self.text_embed(tgt[:, 1:])), 1)
-        return self.decoder(query, content, memory, query_mask, padding)
+        return self.decoder(query, content, memory, query_mask, padding, memory_kv)
 
     def _autoregressive(
         self, images: torch.Tensor, *, stop: bool
@@ -182,9 +201,10 @@ class PARSeq(nn.Module):
         tgt = torch.full((b, steps), self.pad, dtype=torch.long, device=images.device)
         tgt[:, 0] = self.bos
         logits = []
+        kv = self.decoder.layers[0].memory_kv(memory)
         for i in range(steps):
             j = i + 1  # one query at position i over the context up to it (the forward mask makes past outputs fixed)
-            p = self.head(self._decode(tgt[:, :j], memory, queries[:, i:j], mask[i:j, :j]))
+            p = self.head(self._decode(tgt[:, :j], memory, queries[:, i:j], mask[i:j, :j], None, kv))
             logits.append(p)
             if j < steps:
                 tgt[:, j] = p[:, 0].argmax(-1)
@@ -201,7 +221,8 @@ class PARSeq(nn.Module):
         self, context: torch.Tensor, memory: torch.Tensor, queries: torch.Tensor, cloze: torch.Tensor
     ) -> torch.Tensor:
         padding = (context == self.eos).int().cumsum(-1) > 0
-        return self.head(self._decode(context, memory, queries, cloze[:, : context.shape[1]], padding))
+        kv = self.decoder.layers[0].memory_kv(memory)
+        return self.head(self._decode(context, memory, queries, cloze[:, : context.shape[1]], padding, kv))
 
     def forward(self, images: torch.Tensor, refine_iters: int = 1, *, stop: bool = True) -> torch.Tensor:
         """Greedy autoregressive decoding, then cloze refinement over the decoded context.
