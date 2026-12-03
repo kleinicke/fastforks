@@ -322,3 +322,6 @@ rt-monster-plusplus-mix-all: 82.2 -> 77.6 ms (TRT 44.1), peak reserved 1442 -> 1
 Goldens monster-mix-all, monster-plusplus-mix-all, monster-sceneflow, rt-monster-plusplus: kernels + portable PASS;
 policy suite PASS; tests/test_stereo_monster_gwc.py needs a weights download (fails offline, unrelated).
 Commit: see git log (stereo: rt-monster fp32-region copies).
+
+## 2026-12-03 triposr: fastbb flash for the self-attention (512x512 kernels, RTX 5060 Ti)
+- 93.1 -> 86.9 ms (TRT 43.1). SDPA's `flash_fwd_kernel` (20 ms of 92 ms GPU) -> `fastbb.Flash64("hh")` (probe + fallback to fh/ff) for the head-dim-64 self-attention with >= 512 tokens (image ViT, triplane backbone); the cross-attention (k/v length differs) stays on SDPA. Golden (kernels) + test_multiview_triposr + policy pass. Remaining profile: grid_mlp 29 ms, fp16-acc GEMMs 27 ms.

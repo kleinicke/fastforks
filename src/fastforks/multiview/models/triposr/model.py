@@ -30,7 +30,7 @@ from torch import nn
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.patch import override
-from fastforks.kernels import dpt_fused, triposr_ops
+from fastforks.kernels import dpt_fused, fastbb, triposr_ops
 from fastforks.multiview._runner import Forward, Runner
 from fastforks.stereo.geometry.mesh import marching_cubes
 
@@ -66,6 +66,8 @@ def _linear(i: int, o: int, *, bias: bool = True) -> nn.Linear:
 
 def _attend(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, heads: int) -> torch.Tensor:
     b, n, c = q.shape
+    if _FLASH and q.dtype == torch.float16 and q.shape == k.shape and c == heads * 64 and n >= _FLASH_MIN:  # noqa: PLR2004
+        return _FLASH[0](*(t.reshape(b, n, heads, 64) for t in (q, k, v)), 0.125).reshape(b, n, c)
     q, k, v = (t.reshape(b, -1, heads, c // heads).transpose(1, 2) for t in (q, k, v))
     return F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, n, c)
 
@@ -351,6 +353,8 @@ class Portable(Runner):
 
 
 _FUSED: list = []
+_FLASH: list = []  # the kernels runner's `fastbb.Flash64` (self-attention, head dim 64)
+_FLASH_MIN = 512  # fixed: shorter sequences stay on SDPA
 
 
 def _linear_fused(m: nn.Linear, x: torch.Tensor) -> torch.Tensor:
@@ -370,6 +374,8 @@ class Kernels(Portable):
         super().__init__(ctx)
         self.ops = triposr_ops.load(ctx.device)
         _FUSED[:] = [dpt_fused.load(ctx.device)]
+        fastbb.load(ctx.device)
+        _FLASH[:] = [fastbb.Flash64("hh")]
         for m in (*self.net.image_tokenizer.modules(), *self.net.backbone.modules()):
             if isinstance(m, nn.Linear) and m.in_features % 8 == 0 and m.out_features % 8 == 0:
                 override(m, _linear_fused)

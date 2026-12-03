@@ -41,7 +41,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["dpt_fused", "triposr_ops"]
+kernels = ["dpt_fused", "fastbb", "triposr_ops"]
 
 [[papers]]
 title = "TripoSR: Fast 3D Object Reconstruction from a Single Image"
