@@ -213,3 +213,6 @@ Not done: padded weights to read the full buffer (changes fp16 accumulation orde
 
 ## 2026-12-03 memfof residual add+ReLU (raft_flow add_relu8)
 - ResNet BasicBlock `relu(out + identity)` (two elementwise passes) -> one uint4 kernel `raft_flow.add_relu_` (fp16 add rounds once, then max 0; same values). memfof 1080x1920 kernels 269.2 -> 263.6 ms (TRT 160), peak unchanged (924 MB). 4 memfof goldens pass. raft_flow rebuilt locally (CUDA 13.1, build 1eb80700fb1f): local-only until the 13.0 rebuild + HF upload at release. Commit: see git log. RTX 5060 Ti, 2026-12-03.
+
+## 2026-12-03 memfof attention matrix stays fp16
+- Under autocast the GMA softmax returned fp32 (266 MB) and each of the 8 updates cast it back to fp16 (copy_ 7.9 ms total). `softmax(dtype=float16)`: same values (rounded once either way). memfof 1080x1920 kernels 263.6 -> 255.3 ms (TRT 160), peak reserved 924 -> 792 MB. Kernels + portable goldens pass (4+4). RTX 5060 Ti, 2026-12-03.
