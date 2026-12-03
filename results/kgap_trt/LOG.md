@@ -167,3 +167,7 @@ cudnn_hacc on a subset of the 3x3 convs (init_conv, upsample_weight.0, flow_head
 `_hacc_conv` passes `fuse_bias=True` (no separate broadcast bias-add kernel). 1080x1920 kernels: 276.3 -> 269.5 ms,
 launches 952 -> 881, peak 923 -> 924 MB (TRT 160). All 4 memfof kernels goldens pass. RTX 5060 Ti, 540x960/1080x1920 via scratch/tmf.sh.
 Remaining: bias adds of non-hacc convs, GMA einsum/softmax path, corr_lookup 29.5 ms, fp16 copies 12.5 ms.
+
+## waft-a1: Depth Anything ResidualConvUnit via conv_ep epilogues (2026-12-03, reverted)
+relu on conv1 epilogue + residual add on conv2 epilogue: 1080x1920 GPU time 411.1 -> 409.4 ms (launches 1543 -> 1459);
+affine_act8 grew by the same amount. 0.4 %, not worth the golden risk; reverted. flash64_r2_hh is 156 ms of 411 (already tuned).
