@@ -82,9 +82,14 @@ _RAFT_SMALL_ALTERNATE: _Resources = (
     ("cudnn_hacc@cudnn92600", *_RAFT_CUDA_KERNELS),
     _RAFT_SMALL_WEIGHTS,
 )
+_DINOV3_VIT_KERNELS = ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@7891e113246b:sm_120")
 _DINOV3_VITS16: _Resources = (
-    ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "swiglu@25fe34a2d389:sm_120"),
+    _DINOV3_VIT_KERNELS,
     ("4610ad75edef83e75afdebf162d148dc628045ea6cbb83d67d4708c709c4f91d",),
+)
+_DINOV3_VITH16PLUS: _Resources = (
+    _DINOV3_VIT_KERNELS,
+    ("3e1d4d18b9bfa9f28fad8e9de6a783f1313532d3460efa4cd0b12521d81d1a4d",),
 )
 _DINOV3_CONVNEXT_BASE: _Resources = (
     _DINOV3_CONVNEXT_KERNELS,
@@ -376,14 +381,17 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         "stereo-pair",
         (("f32-bchw-contiguous", (1, 3, 384, 640)), ("f32-bchw-contiguous", (1, 3, 384, 640))),
     ): _profiles(_CRESTEREO_ETH3D, _TORCH_214_NATIVE),
-    # DINOv3 ViT-S/16. Request-15 deltas: -18.471, -24.501 ms.
-    # Receipt SHA-256 a5f13c681831cf0407ee9b1d2d6bd62c70699bdacc3fe5c59b6dff1145efa48c.
+    # DINOv3 ViT-S/16 (vit_gemm). Measured deltas: native -1.872 ms (2.748 -> 0.876; reserved 46 -> 50 MB);
+    # cudaMallocAsync -2.138 ms (3.029 -> 0.891; reserved 96 -> 96 MB). Outputs identical.
+    # Rows in the maintainers' log: raw/2026-12-03_dinov3h/graph_admit.jsonl
     ("dinov3-vits16@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        _DINOV3_VITS16,
-        _TORCH_214_NATIVE,
-        # cudaMallocAsync. Request-15 deltas: -14.922, -21.552 ms.
-        # Receipt SHA-256 31359d935b3f67dd20248390a424e6d5a53117f9756c3a1841f028c24166fc29.
-        _TORCH_214_ASYNC,
+        _DINOV3_VITS16, _TORCH_214_NATIVE, _TORCH_214_ASYNC
+    ),
+    # DINOv3 ViT-H+/16 (vit_gemm). Measured deltas: native -0.496 ms (8.268 -> 7.772; reserved 1664 -> 1670 MB);
+    # cudaMallocAsync -0.946 ms (8.759 -> 7.813; reserved 1696 -> 1696 MB). Outputs identical.
+    # Rows in the maintainers' log: raw/2026-12-03_dinov3h/graph_admit.jsonl
+    ("dinov3-vith16plus@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        _DINOV3_VITH16PLUS, _TORCH_214_NATIVE, _TORCH_214_ASYNC
     ),
     # DINOv3 ConvNeXt Base. Request-15 deltas: -17.271, -15.698 ms.
     # Receipt SHA-256 3f03004acd403c87509e50ed50e0e0959d115dbfa4958bd046c7ea31b72cfb2b.

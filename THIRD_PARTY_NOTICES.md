@@ -2,7 +2,7 @@
 
 ## CUTLASS (BSD-3-Clause)
 
-The `s2m2_cutlass`, `fs_cutlass`, `ffs_cutlass`, `cutlass_conv`, `hitnet_conv`, `dpt_fused`, `fvm_conv` and `seg_conv` kernel libraries (`src/fastforks/kernels/{s2m2_cutlass,fs_cutlass,ffs_cutlass,cutlass_conv,hitnet_conv,dpt_fused,fvm_conv,seg_conv}/`) are compiled against the CUTLASS v4.7.1
+The `s2m2_cutlass`, `fs_cutlass`, `ffs_cutlass`, `cutlass_conv`, `hitnet_conv`, `dpt_fused`, `vit_gemm`, `fvm_conv` and `seg_conv` kernel libraries (`src/fastforks/kernels/{s2m2_cutlass,fs_cutlass,ffs_cutlass,cutlass_conv,hitnet_conv,dpt_fused,vit_gemm,fvm_conv,seg_conv}/`) are compiled against the CUTLASS v4.7.1
 headers (https://github.com/NVIDIA/cutlass); their prebuilt binaries therefore contain CUTLASS code. This notice is
 published with every such binary.
 

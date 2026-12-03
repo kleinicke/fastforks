@@ -12,11 +12,11 @@ import torch
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.runner import host
-from fastforks.features.models.dinov3.model import _KERNELS_ATTN
+from fastforks.features.models.dinov3.model import _KERNELS_ATTN, epilogue_rows
 from fastforks.features.models.dinov3.model import Kernels as DinoKernels
 from fastforks.features.models.dinov3.native import backbone_periods, backbone_state
 from fastforks.features.models.dinov3.net import CONFIGS, DINOv3ViT, rope_table
-from fastforks.kernels import swiglu
+from fastforks.kernels import vit_gemm
 from fastforks.kernels.dpt_fused import DptFused
 from fastforks.kernels.fastbb import Flash64
 from fastforks.kernels.fastbb import load as load_kernels
@@ -38,11 +38,15 @@ _STREAM_SCALE = 8.0  # fixed: the fp16 residual stream of ViT-H+ runs past 65504
 _BACKBONE = "backbone."
 
 
-def _backbone(sd: dict[str, torch.Tensor], what: str, device: torch.device, dtype: torch.dtype) -> DINOv3ViT:
+def _backbone(
+    sd: dict[str, torch.Tensor], what: str, device: torch.device, dtype: torch.dtype, *, epilogues: bool = False
+) -> DINOv3ViT:
     with torch.device("meta"):
         vit = DINOv3ViT(CONFIGS[ARCH])
     scale = _STREAM_SCALE if dtype == torch.float16 else 1.0
     vit = vit.load(backbone_state(sd), scale, what, dtype).eval().pack()
+    if epilogues:
+        vit = epilogue_rows(vit)
     vit.periods = backbone_periods(sd)
     if device.type == "cuda":
         upload(vit, device)
@@ -115,7 +119,7 @@ class Portable(MeshRunner):
 
 
 class _FastBackbone(DinoKernels):
-    """The `features` DINOv3 ViT-H+ kernels network (fastbb flash attention, fused GEMMs, SwiGLU) on this checkpoint."""
+    """The `features` DINOv3 ViT-H+ kernels network (fastbb flash attention, fused GEMMs) on this checkpoint."""
 
     def __init__(self, sd: dict[str, torch.Tensor], what: str, device: torch.device) -> None:
         """Fold the checkpoint's backbone (scale 8, float16) and pack it; no Runner context (no graphs, no options)."""
@@ -128,12 +132,12 @@ class _FastBackbone(DinoKernels):
             )
             for i in range(cfg.num_layers)
         ]
-        self.net = _backbone(sd, what, device, torch.float16)
+        self.net = _backbone(sd, what, device, torch.float16, epilogues=True)
         self.periods = self.net.periods.to(device)
-        self.swiglu = swiglu.load(device)
         self.cfg, self.attn = cfg, Flash64(_KERNELS_ATTN[ARCH])
         self.kernels = load_kernels(device)
         self.k = DptFused(device)
+        self.vit = vit_gemm.load(device)
         self._rope: dict[tuple[int, int], torch.Tensor] = {}
 
     def _rope_table(self, h: int, w: int, device: torch.device) -> torch.Tensor:
@@ -153,7 +157,7 @@ class _FastBackbone(DinoKernels):
 
 
 class Kernels(Portable):
-    """float16 on CUDA: the backbone on the DINOv3 kernels (fastbb, dpt_fused, swiglu) and the MHR rig kernels.
+    """float16 on CUDA: the backbone on the DINOv3 kernels (fastbb, dpt_fused, vit_gemm) and the MHR rig kernels.
 
     The decoders stay float32 PyTorch as in portable.
     """

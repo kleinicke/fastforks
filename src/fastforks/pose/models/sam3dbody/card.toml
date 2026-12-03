@@ -46,7 +46,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "dpt_fused", "swiglu", "mhr_rig"]
+kernels = ["fastbb", "dpt_fused", "vit_gemm", "mhr_rig"]
 
 [output]
 label_set = "mhr-70"
