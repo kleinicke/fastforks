@@ -1444,6 +1444,23 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
+    # 1080x1920, bit-identical. Rows in the maintainers' log: kgap/ga_batch8.jsonl
+    # yolox-tiny@1 1080x1920: 3.820 -> 1.592 ms.
+    ("yolox-tiny@1", "kernels", "float16", "u8-chw-rgb-planar", (1080, 1920)): _profiles(
+        (_FVM_KERNELS, ("9de513de589ac98bb92d3bca53b5af7b9acfa9b0bacb831f7999d0f7afaee8f0",)), _TORCH_214_NATIVE
+    ),
+    # yolox-s@1 1080x1920: 3.826 -> 2.120 ms.
+    ("yolox-s@1", "kernels", "float16", "u8-chw-rgb-planar", (1080, 1920)): _profiles(
+        (_FVM_KERNELS, ("f55ded7181e1b0c13285c56e7790b8f0e8f8db590fe4edb37f0b7f345c913a30",)), _TORCH_214_NATIVE
+    ),
+    # rtmdet-tiny-coco@1 1080x1920: 4.067 -> 2.219 ms.
+    ("rtmdet-tiny-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (1080, 1920)): _profiles(
+        (_FVM_KERNELS, ("78e30dcce0c6f594eaff0d6977b84b4103688b4aff0ad1aa16008a8cc854a7fb",)), _TORCH_214_NATIVE
+    ),
+    # rtmdet-s-coco@1 1080x1920: 4.220 -> 2.403 ms.
+    ("rtmdet-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (1080, 1920)): _profiles(
+        (_FVM_KERNELS, ("387a891e157cf0ab57d76b3ffc17bf77247089d672532427930b3140f9e789d6",)), _TORCH_214_NATIVE
+    ),
     # shvit_s4.in1k@1 1080x1920. Delta: -6.857 ms (8.879 -> 2.020; res 162 -> 150 MB); bit-identical.
     # Rows in the maintainers' log: kgap/ga_batch5.jsonl
     ("shvit_s4.in1k@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(

@@ -1,0 +1,12 @@
+{"family": "convnext", "ref": "convnext_base.fb_in22k_ft_in1k_384", "size": "384x384", "onnx_s": 5.3, "build_s": 26.6, "trt_ms": 2.3067470028763637}
+{"family": "coatnet", "ref": "coatnet_2_rw_224.sw_in12k_ft_in1k", "size": "224x224", "onnx_s": 6.6, "build_s": 34.4, "trt_ms": 1.7858630017144606}
+{"family": "coatnet", "ref": "coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k", "size": "224x224", "onnx_s": 6.9, "build_s": 27.3, "trt_ms": 1.620670998818241}
+{"family": "coatnet", "ref": "coatnet_rmlp_2_rw_224.sw_in1k", "size": "224x224", "onnx_s": 6.9, "build_s": 37.3, "trt_ms": 1.6487739922013134}
+{"family": "coatnet", "ref": "coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k", "size": "384x384", "onnx_s": 7.3, "build_s": 33.7, "trt_ms": 3.3632420090725645}
+{"family": "efficientformerv2", "ref": "efficientformerv2_l.snap_dist_in1k", "size": "224x224", "onnx_s": 7.0, "build_s": 32.4, "trt_ms": 1.2371670018183067}
+{"family": "efficientformerv2", "ref": "efficientformerv2_s2.snap_dist_in1k", "size": "224x224", "onnx_s": 5.5, "build_s": 41.8, "trt_ms": 0.9284129919251427}
+{"family": "parseq", "ref": "parseq", "size": "32x128", "onnx_s": 37.8, "build_s": 68.8, "trt_ms": 1.6866660007508472}
+{"family": "yolox", "ref": "yolox-tiny", "size": "1088x1920", "onnx_s": 4.4, "build_s": 15.2, "trt_ms": 2.486597004462965}
+{"family": "yolox", "ref": "yolox-s", "size": "1088x1920", "onnx_s": 4.1, "build_s": 15.4, "trt_ms": 3.260629004216753}
+{"family": "rtmdet", "ref": "rtmdet-tiny-coco", "size": "1088x1920", "onnx_s": 4.6, "build_s": 18.3, "trt_ms": 3.0052969959797338}
+{"family": "rtmdet", "ref": "rtmdet-s-coco", "size": "1088x1920", "onnx_s": 4.4, "build_s": 19.4, "trt_ms": 4.162240991718136}
