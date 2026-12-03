@@ -486,9 +486,9 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 |---|---|---|---|---|
 | [`ppocrv5-mobile`](../models/ocr.md#ppocrv5) | 503 | 59.4 | – | 766 |
 | [`ppocrv5-server`](../models/ocr.md#ppocrv5) | 1725 | 1402 | – | 2345 |
-| [`ppocrv6-medium`](../models/ocr.md#ppocrv6) | 1732 | 1447 | unsupported | 2297 |
-| [`ppocrv6-small`](../models/ocr.md#ppocrv6) | 901 | 859 | unsupported | 1853 |
-| [`ppocrv6-tiny`](../models/ocr.md#ppocrv6) | 618 | 600 | unsupported | 1166 |
+| [`ppocrv6-medium`](../models/ocr.md#ppocrv6) | 1129 | 909 | unsupported | 1238 |
+| [`ppocrv6-small`](../models/ocr.md#ppocrv6) | 362 | 299 | unsupported | 809 |
+| [`ppocrv6-tiny`](../models/ocr.md#ppocrv6) | 152 | 135 | unsupported | 629 |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
 

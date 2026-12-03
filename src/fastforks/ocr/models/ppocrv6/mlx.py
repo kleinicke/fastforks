@@ -1,7 +1,8 @@
 """PP-OCRv6 on Apple MLX, NumPy in and out: imports no PyTorch.
 
-The pipeline is `ppocrv5.mlx`'s (`fastforks.ocr._host`); both networks are `mlx_net.Program`s over the Paddle programs
-read in NumPy (`prog.Program`), the weights from the checkpoints on every load.
+The pipeline is `ppocrv5.mlx`'s (`fastforks.ocr._host`), its pixel steps on the GPU (`fastforks.ocr._mlx_host`); both
+networks are `mlx_net.Program`s over the Paddle programs read in NumPy (`prog.Program`), the weights from the
+checkpoints on every load.
 """
 
 from __future__ import annotations
@@ -51,16 +52,13 @@ class MlxPortable(Runner):
         self.rec = net(rec_program, rec_params)
         request_cache(self, 128)
 
-    def _run(self, net: object, x: np.ndarray) -> np.ndarray:
-        from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
-
-        return np.array(net(mx.array(x)))  # ty: ignore[call-non-callable]
-
     def __call__(self, image: np.ndarray) -> dict[str, np.ndarray | list[str]]:  # ty: ignore[invalid-method-override] - an array runner
         """Text lines of a `[1, 3, H, W]` RGB image."""
+        from fastforks.ocr import _mlx_host as gpu  # noqa: PLC0415 - imports mlx
+
         p = self.ctx.params
         bgr = _host.levels(image)
-        pred = self._run(self.det, _host.det_input(bgr))[0, 0]
+        pred = np.array(self.det(gpu.det_input(bgr)))[0, 0]
         quads = _host.text_boxes(
             pred,
             (bgr.shape[-2], bgr.shape[-1]),
@@ -68,10 +66,10 @@ class MlxPortable(Runner):
             unclip_ratio=p.unclip_ratio,
             max_candidates=self.max_candidates,
         )
-        crops = _host.line_crops(bgr, quads)
+        crops = gpu.line_crops(bgr, quads)
         texts, scores = [""] * len(crops), np.zeros(len(crops), np.float32)
-        for ids, x in _host.rec_batches(crops, REC_BATCH):
-            t, s = _host.ctc_decode_best(*_host.ctc_best(self._run(self.rec, x)), self.chars)
+        for ids, x in gpu.rec_batches(crops, REC_BATCH):
+            t, s = _host.ctc_decode_best(*gpu.ctc_best(self.rec(x)), self.chars)
             for k, i in enumerate(ids):
                 texts[i], scores[i] = t[k], s[k]
         return {"boxes": quads.astype(np.float32), "texts": texts, "scores": scores}

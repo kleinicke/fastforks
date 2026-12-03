@@ -8,7 +8,8 @@ convolutions, pooling, resizes, the activations, the adds and the channel concat
 takes the logical layout first. What the build can compute is computed once: operators that depend on parameters only
 (`assign`, `unsqueeze` of a weight) are folded with the torch operators, every batch norm after a convolution goes into
 its weights (`mlx_conv.Conv`), a batch norm elsewhere becomes one scale and shift. The shape operators (`shape64`,
-`slice`, `stack`) run on numpy arrays at trace time. The program is compiled per input shape.
+`slice`, `stack`) run on numpy arrays at trace time. The program is compiled per input shape (`sized_compile`: only the
+last few are kept).
 """
 
 # ruff: noqa: ANN401 - the operators take the program's mixed arguments
@@ -20,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import mx, sized_compile
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_conv as mc
 from fastforks.shared.swin_sr import mlx_net as swin
@@ -65,8 +66,15 @@ def _pad2(p: list[int]) -> tuple[int, int]:
 
 
 def _mean(x: mx.array, axes: tuple[int, ...], *, keepdims: bool) -> mx.array:
-    """The mean over `axes`, summed in float32 (a float16 sum over a feature map overflows)."""
-    return x.astype(mx.float32).mean(axis=axes, keepdims=keepdims).astype(x.dtype)
+    """The mean over `axes`, summed in float32 (a float16 sum over a feature map overflows).
+
+    `x.mean` bit for bit, but the reciprocal count is an array: `mx.compile` writes a scalar constant into the Metal
+    source it generates, so a count that follows the image size compiled a new pipeline (0.2 s) for every new size.
+    """
+    total = x.astype(mx.float32).sum(axis=axes, keepdims=True)
+    count = x.size // total.size
+    y = (total * mx.full(total.shape, 1.0 / count, mx.float32)).astype(x.dtype)
+    return y if keepdims else y.squeeze(axes)
 
 
 def _gelu(x: mx.array, *, approximate: bool) -> mx.array:
@@ -88,7 +96,7 @@ def _bn_affine(bn: list[Any], eps: float) -> tuple[np.ndarray, np.ndarray]:
 
 
 class Program:
-    """The operators of a `net.Program` on MLX in `dtype` (a name): `[B, C, H, W]` float32 in -> its output, float32."""
+    """The operators of a `net.Program` on MLX in `dtype` (a name): `[B, H, W, C]` float32 in -> its output, float32."""
 
     def __init__(self, prog: tnet.Program, dtype: str) -> None:
         """Fold the constants and the batch norms of `prog`'s operators and keep the parameters as MLX arrays."""
@@ -136,7 +144,7 @@ class Program:
             elif hasattr(v, "numel"):
                 self.consts[i] = v.detach().numpy() if not v.is_floating_point() else self._const(v)
         mx.eval([c[0] for c in self.consts.values() if isinstance(c, tuple)])
-        self._run = mx.compile(self._forward)
+        self._run = sized_compile(self._forward)
 
     def _const(self, t: Any) -> _T:
         return swin.arr(t, self.dtype), False
@@ -401,9 +409,9 @@ class Program:
         return _nchw(y).astype(mx.float32)
 
     def __call__(self, x: mx.array) -> mx.array:
-        """Run on the NCHW float32 array `x`: the program's output as a float32 array."""
+        """Run on the NHWC float32 array `x`: the program's output as a float32 array in its own layout."""
         with mc.mode():
-            return self._run(x.transpose(*_NHWC).astype(self.dtype))
+            return self._run(x.astype(self.dtype))
 
 
 def _torch(a: np.ndarray) -> Any:

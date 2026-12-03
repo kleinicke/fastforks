@@ -23,6 +23,8 @@ _DW = metal_kernel(
         uint c4 = thread_position_in_grid.x, tile = thread_position_in_grid.y, n = thread_position_in_grid.z;
         if (c4 >= C / 4) return;
         int H = x_shape[1], W = x_shape[2];
+        // the output size is read from the input's, not a template: one pipeline serves every image size
+        int OHT = (H + 2 * PH - DH * (KH - 1) - 1) / SH + 1, OWT = (W + 2 * PW - DW * (KW - 1) - 1) / SW + 1;
         int tiles_w = (OWT + R - 1) / R;
         int oh = tile / tiles_w, ow0 = (tile % tiles_w) * R;
         const device vec<T, 4>* x4 = (const device vec<T, 4>*)x;
@@ -84,8 +86,7 @@ def depthwise(  # noqa: PLR0913
         inputs=[x, w, b],
         template=[
             ("T", x.dtype), ("C", c), ("KH", kh), ("KW", kw), ("SH", stride[0]), ("SW", stride[1]),
-            ("PH", padding[0]), ("PW", padding[1]), ("DH", dilation[0]), ("DW", dilation[1]),
-            ("OHT", oh), ("OWT", ow), ("R", r),
+            ("PH", padding[0]), ("PW", padding[1]), ("DH", dilation[0]), ("DW", dilation[1]), ("R", r),
         ],
         grid=(-(-c4 // tg) * tg, oh * -(-ow // r), n),
         threadgroup=(tg, 1, 1),
@@ -895,7 +896,9 @@ _ROW_LN = metal_kernel(
         // !CENTER: the row divided by its standard deviation, not centred (Restormer's BiasFree norm)
         uint lane = thread_index_in_simdgroup;
         size_t row = size_t(threadgroup_position_in_grid.x) * SG + simdgroup_index_in_threadgroup;
-        if (row >= size_t(ROWS)) return;
+        size_t rows = 1;  // from the input's shape, not a template: one pipeline serves every length
+        for (int d = 0; d + 1 < int(x_ndim); ++d) rows *= size_t(x_shape[d]);
+        if (row >= rows) return;
         const device T* xr = x + row * C;
         float v[NPL];
         float s = 0.0f;
@@ -945,7 +948,7 @@ def row_layer_norm(x: mx.array, w: mx.array | None, b: mx.array | None, eps: flo
     return _ROW_LN(
         inputs=[mx.contiguous(x), w if w is not None else dummy, b if b is not None else dummy,
                 mx.array([eps], mx.float32)],
-        template=[("T", x.dtype), ("C", c), ("NPL", -(-c // 32)), ("SG", sg), ("ROWS", rows),
+        template=[("T", x.dtype), ("C", c), ("NPL", -(-c // 32)), ("SG", sg),
                   ("HAS_W", w is not None), ("HAS_B", b is not None), ("CENTER", center)],
         grid=(-(-rows // sg) * 32 * sg, 1, 1), threadgroup=(32 * sg, 1, 1),
         output_shapes=[x.shape], output_dtypes=[x.dtype],

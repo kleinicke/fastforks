@@ -422,9 +422,9 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 |---|---|---|---|---|---|
 | [`ppocrv5-mobile`](models/ocr.md#ppocrv5) | 736 ms · portable fp16 | 59.4 ms · portable fp16 | 109 ms · kernels fp16 | 57.4 ms · kernels fp16 | 99.8 ms · kernels fp16 |
 | [`ppocrv5-server`](models/ocr.md#ppocrv5) | 1607 ms · portable fp16 | 1402 ms · portable fp16 | 254 ms · portable fp16 | 89.1 ms · portable fp16 | 217 ms · kernels fp16 |
-| [`ppocrv6-medium`](models/ocr.md#ppocrv6) | 1385 ms · portable fp16 | 1447 ms · portable fp16 | – | – | – |
-| [`ppocrv6-small`](models/ocr.md#ppocrv6) | 546 ms · portable fp16 | 859 ms · portable fp16 | – | – | – |
-| [`ppocrv6-tiny`](models/ocr.md#ppocrv6) | 288 ms · portable fp16 | 600 ms · portable fp16 | – | – | – |
+| [`ppocrv6-medium`](models/ocr.md#ppocrv6) | 1385 ms · portable fp16 | 909 ms · portable fp16 | – | – | – |
+| [`ppocrv6-small`](models/ocr.md#ppocrv6) | 546 ms · portable fp16 | 299 ms · portable fp16 | – | – | – |
+| [`ppocrv6-tiny`](models/ocr.md#ppocrv6) | 288 ms · portable fp16 | 135 ms · portable fp16 | – | – | – |
 
 #### Pose, 1080x1920
 
