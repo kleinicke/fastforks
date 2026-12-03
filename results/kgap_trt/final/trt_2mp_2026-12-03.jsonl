@@ -1,0 +1,56 @@
+{"family": "rcnn", "ref": "mask-rcnn-r50-fpn-3x-coco", "size": "1080x1920", "onnx_s": 2.5, "build_s": 15.4, "trt_ms": 10.805299010826275}
+{"family": "rcnn", "ref": "faster-rcnn-r50-fpn-3x-coco", "size": "1080x1920", "onnx_s": 2.5, "build_s": 15.6, "trt_ms": 10.815768007887527}
+{"family": "triposr", "ref": "triposr", "size": "1080x1920", "onnx_s": 14.4, "build_s": 51.6, "trt_ms": 43.56785998970736}
+{"family": "insid3", "ref": "insid3-vitl16", "size": "1080x1920", "onnx_s": 12.6, "build_s": 30.1, "trt_ms": 171.40444299730007}
+{"family": "coatnet", "ref": "coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k", "size": "1080x1920", "error": "RuntimeError('The expanded size of the tensor (8040) must match the existing size (576) at non-singleton dimension 3.  Target sizes: [1, 8, 8040, 8040].  Tensor sizes: [1, 8, 576, 576]')"}
+{"family": "rt_monster_plusplus", "ref": "rt-monster-plusplus-mix-all", "size": "1080x1920", "onnx_s": 37.8, "build_s": 108.9, "trt_ms": 63.86854300217237}
+{"family": "edgetam", "ref": "edgetam", "size": "1080x1920", "onnx_s": 3.4, "build_s": 37.8, "trt_ms": 2.553633996285498}
+{"family": "hat", "ref": "hat-s-x4", "size": "1080x1920", "onnx_s": 37.9, "build_s": 128.4, "trt_ms": 5343.505937998998}
+{"family": "waft_stereo", "ref": "waft-stereo-s", "size": "1080x1920", "onnx_s": 40.0, "build_s": 126.4, "trt_ms": 271.3720770116197}
+{"family": "hat", "ref": "hat-x4", "size": "1080x1920", "onnx_s": 41.5, "build_s": 144.0, "trt_ms": 5899.040671996772}
+{"family": "focalnet", "ref": "focalnet_base_srf.ms_in1k", "size": "1080x1920", "onnx_s": 7.6, "build_s": 67.7, "trt_ms": 36.27071100345347}
+{"family": "compact", "ref": "realesr-general-x4v3", "size": "1080x1920", "onnx_s": 3.1, "build_s": 15.3, "trt_ms": 95.14954598853365}
+{"family": "zipdepth", "ref": "zipdepth-base-npu", "size": "1080x1920", "onnx_s": 3.8, "build_s": 12.9, "trt_ms": 0.7266629982041195}
+{"family": "metric3d", "ref": "metric3d-vit-large", "size": "1080x1920", "onnx_s": 24.1, "build_s": 66.8, "trt_ms": 92.44308300549164}
+{"family": "focalnet", "ref": "focalnet_base_lrf.ms_in1k", "size": "1080x1920", "onnx_s": 8.9, "build_s": 65.9, "trt_ms": 41.40764399198815}
+{"family": "detr", "ref": "detr-r50-coco", "size": "1080x1920", "onnx_s": 8.2, "build_s": 26.6, "trt_ms": 8.926640992285684}
+{"family": "marigold", "ref": "marigold-depth-v1-1", "size": "1080x1920", "onnx_s": 89.2, "build_s": 219.9, "trt_ms": 147.3845610016724}
+{"family": "detr", "ref": "detr-r101-coco", "size": "1080x1920", "onnx_s": 9.2, "build_s": 28.7, "trt_ms": 13.399128991295584}
+{"family": "pplcnet", "ref": "pplcnet-doc-ori", "size": "1080x1920", "onnx_s": 2.4, "build_s": 32.0, "trt_ms": 1.120165004977025}
+{"family": "stablenormal", "ref": "stablenormal-turbo", "size": "1080x1920", "onnx_s": 30.5, "build_s": 143.7, "trt_ms": 97.02899400144815}
+{"family": "marigold_normals", "ref": "marigold-normals-lcm-v0-1", "size": "1080x1920", "onnx_s": 22.0, "build_s": 136.4, "trt_ms": 89.6397180040367}
+{"family": "lotus", "ref": "lotus-normal-g-v1-1", "size": "1080x1920", "onnx_s": 22.1, "build_s": 144.2, "trt_ms": 89.41505399707239}
+{"family": "lotus", "ref": "lotus-normal-d-v1-1", "size": "1080x1920", "onnx_s": 21.7, "build_s": 147.7, "trt_ms": 89.36680298938882}
+{"family": "zipdepth", "ref": "zipdepth-base", "size": "1080x1920", "onnx_s": 4.8, "build_s": 12.8, "trt_ms": 0.8028179872781038}
+{"family": "rfdetr", "ref": "rf-detr-seg-xl-coco", "size": "1080x1920", "onnx_s": 11.4, "build_s": 54.8, "trt_ms": 5.104216004838236}
+{"family": "focalnet", "ref": "focalnet_small_lrf.ms_in1k", "size": "1080x1920", "onnx_s": 8.9, "build_s": 67.5, "trt_ms": 28.43430700886529}
+{"family": "rfdetr", "ref": "rf-detr-seg-2xl-coco", "size": "1080x1920", "onnx_s": 11.4, "build_s": 53.4, "trt_ms": 8.544448006432503}
+{"family": "span", "ref": "span-x2", "size": "1080x1920", "onnx_s": 2.8, "build_s": 12.9, "trt_ms": 65.7310940005118}
+{"family": "swin2sr", "ref": "swin2sr-x4", "size": "1080x1920", "onnx_s": 75.6, "build_s": 122.5, "trt_ms": 4370.018292989698}
+{"family": "swin2sr", "ref": "swin2sr-x4-real", "size": "1080x1920", "onnx_s": 73.9, "build_s": 128.4, "trt_ms": 4504.5989170030225}
+{"family": "focalnet", "ref": "focalnet_small_srf.ms_in1k", "size": "1080x1920", "onnx_s": 7.3, "build_s": 66.5, "trt_ms": 24.840958009008318}
+{"family": "yolox", "ref": "yolox-tiny", "size": "1080x1920", "error": "InputError('YOLOX module() / export takes H and W that are multiples of 32 (it does not pad), got 1080x1920; the model call fits and pads any size')"}
+{"family": "efficientformerv2", "ref": "efficientformerv2_l.snap_dist_in1k", "size": "1080x1920", "error": "RuntimeError(\"shape '[1, 8, -1, 49]' is invalid for input of size 522240\")"}
+{"family": "swin2sr", "ref": "swin2sr-x2", "size": "1080x1920", "onnx_s": 74.5, "build_s": 100.2, "trt_ms": 4252.170332998503}
+{"family": "rfdetr", "ref": "rf-detr-seg-n-coco", "size": "1080x1920", "onnx_s": 9.0, "build_s": 40.7, "trt_ms": 1.5361709956778213}
+{"family": "hat", "ref": "real-hat-gan-x4", "size": "1080x1920", "onnx_s": 41.4, "build_s": 144.0, "trt_ms": 5897.407240001485}
+{"family": "coatnet", "ref": "coatnet_2_rw_224.sw_in12k_ft_in1k", "size": "1080x1920", "error": "RuntimeError('The expanded size of the tensor (8040) must match the existing size (196) at non-singleton dimension 3.  Target sizes: [1, 8, 8040, 8040].  Tensor sizes: [1, 8, 196, 196]')"}
+{"family": "coatnet", "ref": "coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k", "size": "1080x1920", "error": "RuntimeError('The expanded size of the tensor (8040) must match the existing size (196) at non-singleton dimension 3.  Target sizes: [1, 8, 8040, 8040].  Tensor sizes: [1, 8, 196, 196]')"}
+{"family": "span", "ref": "span-x4", "size": "1080x1920", "onnx_s": 2.8, "build_s": 12.5, "trt_ms": 67.81855699955486}
+{"family": "rfdetr", "ref": "rf-detr-seg-m-coco", "size": "1080x1920", "onnx_s": 10.2, "build_s": 51.6, "trt_ms": 2.4860380071913823}
+{"family": "rfdetr", "ref": "rf-detr-seg-l-coco", "size": "1080x1920", "onnx_s": 10.3, "build_s": 50.5, "trt_ms": 3.302199998870492}
+{"family": "coatnet", "ref": "coatnet_rmlp_2_rw_224.sw_in1k", "size": "1080x1920", "error": "RuntimeError('The expanded size of the tensor (8040) must match the existing size (196) at non-singleton dimension 3.  Target sizes: [1, 8, 8040, 8040].  Tensor sizes: [1, 8, 196, 196]')"}
+{"family": "rtmdet", "ref": "rtmdet-tiny-coco", "size": "1080x1920", "error": "InputError('RTMDet module() / export takes H and W that are multiples of 32 (it does not pad), got 1080x1920; the model call fits and pads any size')"}
+{"family": "shvit", "ref": "shvit_s4.in1k", "size": "1080x1920", "onnx_s": 4.3, "build_s": 22.7, "trt_ms": 2.7038690022891387}
+{"family": "mvsplat", "ref": "mvsplat-re10k", "size": "1080x1920", "onnx_s": 35.9, "build_s": 125.9, "trt_ms": 8.993233001092449}
+{"family": "focalnet", "ref": "focalnet_tiny_lrf.ms_in1k", "size": "1080x1920", "onnx_s": 5.2, "build_s": 70.9, "trt_ms": 17.026433008140884}
+{"family": "rfdetr", "ref": "rf-detr-seg-s-coco", "size": "1080x1920", "onnx_s": 9.3, "build_s": 52.9, "trt_ms": 2.0244149927748367}
+{"family": "parseq", "ref": "parseq", "size": "1080x1920", "error": "RuntimeError('The size of tensor a (64800) must match the size of tensor b (128) at non-singleton dimension 1')"}
+{"family": "focalnet", "ref": "focalnet_tiny_srf.ms_in1k", "size": "1080x1920", "onnx_s": 4.6, "build_s": 62.4, "trt_ms": 15.555482008494437}
+{"family": "cfnet", "ref": "cfnet-sceneflow", "size": "1080x1920", "onnx_s": 63.3, "build_s": 115.6, "trt_ms": 253.87827699887566}
+{"family": "rtmdet", "ref": "rtmdet-s-coco", "size": "1080x1920", "error": "InputError('RTMDet module() / export takes H and W that are multiples of 32 (it does not pad), got 1080x1920; the model call fits and pads any size')"}
+{"family": "yolox", "ref": "yolox-s", "size": "1080x1920", "error": "InputError('YOLOX module() / export takes H and W that are multiples of 32 (it does not pad), got 1080x1920; the model call fits and pads any size')"}
+{"family": "sam2", "ref": "sam2.1-hiera-base-plus", "size": "1080x1920", "onnx_s": 10.4, "build_s": 31.4, "trt_ms": 16.922563998377882}
+{"family": "sam2", "ref": "sam2.1-hiera-tiny", "size": "1080x1920", "onnx_s": 5.9, "build_s": 28.5, "trt_ms": 8.839867005008273}
+{"family": "efficientformerv2", "ref": "efficientformerv2_s2.snap_dist_in1k", "size": "1080x1920", "error": "RuntimeError(\"shape '[1, 8, -1, 49]' is invalid for input of size 522240\")"}
+{"family": "sam2", "ref": "sam2.1-hiera-small", "size": "1080x1920", "onnx_s": 7.3, "build_s": 29.8, "trt_ms": 10.18963599926792}
