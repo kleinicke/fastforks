@@ -3052,4 +3052,88 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
+    # clipseg 1024x1024 (image encoder). Deltas: 4.907 -> 2.825 ms for both graphs (1.6-1.75x, bit-identical).
+    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 13)
+    ("clipseg@1", "kernels", "float16", "f32-bchw-contiguous", (1024, 1024)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120",),
+            (
+                "c023375966d31b3b1392764f7bd91df47098ce19f62f11b0263d8eedcf708bcd",
+                "d00ca85d6b859f9d07b7cfb8ef26fe9771cb275b34c9368f2ecf603139307f55",
+                "e089ad92ba36837a0d31433e555c8f45fe601ab5c221d4f607ded32d9f7a4349",
+                "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # clipseg 1024x1024 (text-concept decode). Deltas: 4.907 -> 2.825 ms for both graphs (1.6-1.75x, bit-identical).
+    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 13)
+    ("clipseg@1", "kernels", "float16", "concept-text", (("image-size", (1024, 1024)),)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120",),
+            (
+                "c023375966d31b3b1392764f7bd91df47098ce19f62f11b0263d8eedcf708bcd",
+                "d00ca85d6b859f9d07b7cfb8ef26fe9771cb275b34c9368f2ecf603139307f55",
+                "e089ad92ba36837a0d31433e555c8f45fe601ab5c221d4f607ded32d9f7a4349",
+                "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # clipseg 512x512 (image encoder). Deltas: 4.915 -> 2.820 ms for both graphs (1.6-1.75x, bit-identical).
+    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 13)
+    ("clipseg@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120",),
+            (
+                "c023375966d31b3b1392764f7bd91df47098ce19f62f11b0263d8eedcf708bcd",
+                "d00ca85d6b859f9d07b7cfb8ef26fe9771cb275b34c9368f2ecf603139307f55",
+                "e089ad92ba36837a0d31433e555c8f45fe601ab5c221d4f607ded32d9f7a4349",
+                "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # clipseg 512x512 (text-concept decode). Deltas: 4.915 -> 2.820 ms for both graphs (1.6-1.75x, bit-identical).
+    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 13)
+    ("clipseg@1", "kernels", "float16", "concept-text", (("image-size", (512, 512)),)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120",),
+            (
+                "c023375966d31b3b1392764f7bd91df47098ce19f62f11b0263d8eedcf708bcd",
+                "d00ca85d6b859f9d07b7cfb8ef26fe9771cb275b34c9368f2ecf603139307f55",
+                "e089ad92ba36837a0d31433e555c8f45fe601ab5c221d4f607ded32d9f7a4349",
+                "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # clipseg 1080x1920 (image encoder). Deltas: 5.119 -> 3.220 ms for both graphs (1.6-1.75x, bit-identical).
+    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 13)
+    ("clipseg@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120",),
+            (
+                "c023375966d31b3b1392764f7bd91df47098ce19f62f11b0263d8eedcf708bcd",
+                "d00ca85d6b859f9d07b7cfb8ef26fe9771cb275b34c9368f2ecf603139307f55",
+                "e089ad92ba36837a0d31433e555c8f45fe601ab5c221d4f607ded32d9f7a4349",
+                "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # clipseg 1080x1920 (text-concept decode). Deltas: 5.119 -> 3.220 ms for both graphs (1.6-1.75x, bit-identical).
+    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 13)
+    ("clipseg@1", "kernels", "float16", "concept-text", (("image-size", (1080, 1920)),)): _profiles(
+        (
+            ("fvm_conv@f1d064e539e1:sm_120",),
+            (
+                "c023375966d31b3b1392764f7bd91df47098ce19f62f11b0263d8eedcf708bcd",
+                "d00ca85d6b859f9d07b7cfb8ef26fe9771cb275b34c9368f2ecf603139307f55",
+                "e089ad92ba36837a0d31433e555c8f45fe601ab5c221d4f607ded32d9f7a4349",
+                "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
 }

@@ -17,7 +17,7 @@ from fastforks._core.errors import InputError, ModelNotFoundError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
 from fastforks._core.instances import Instances
 from fastforks._core.lazy import lazy
-from fastforks._core.linux_graph_defaults import PromptDecode
+from fastforks._core.linux_graph_defaults import ConceptDecode, PromptDecode
 from fastforks._core.model import Backend, Dtype, ModeArg
 from fastforks._core.outputs import MapOutputs, NumpyOutputs
 from fastforks._core.upload import device_tensor, to_device
@@ -282,7 +282,7 @@ class PromptableSegmentationModel(core.Model):
         """The image encoder on a batch from `_to_batch`."""
         size = (int(x.shape[-2]), int(x.shape[-1]))
         b = max(1, self._runner.batch or x.shape[0])
-        with self._session():
+        with self._session(graph_input=x):
             parts = [self._runner.embed(x[i : i + b]) for i in range(0, x.shape[0], b)]
         features = parts[0] if len(parts) == 1 else {k: torch.cat([p[k] for p in parts]) for k in parts[0]}
         return ImageEmbeddings(features, size, self.variant.ref, self.backend, self.options)
@@ -553,7 +553,7 @@ class PromptableSegmentationModel(core.Model):
         ex_boxes = _normalised(ex_boxes, size)
         emb = self._embedding(image if x is None else self._embed_tensor(x))
         h, w = emb.image_size
-        with self._session():
+        with self._session(graph_input=ConceptDecode((h, w))):
             out = self._runner.selected_concepts(dict(emb.features), text, ex_boxes, ex_labels, threshold=threshold)
             boxes = out["boxes"] * device_tensor([w, h, w, h], device=self._device, dtype=torch.float32)
             if len(boxes):

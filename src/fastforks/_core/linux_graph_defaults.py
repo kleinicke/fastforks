@@ -164,6 +164,12 @@ class TextBatch(NamedTuple):
     count: int
 
 
+class ConceptDecode(NamedTuple):
+    """Text-concept decode of one image (the text condition is produced inside the request)."""
+
+    size: tuple[int, int]
+
+
 class PromptDecode(NamedTuple):
     """Point prompts of a promptable-segmentation decode (device tensors; boxes / masks are not admitted)."""
 
@@ -256,6 +262,8 @@ def _call_key(head: tuple[str, str, str], task: str, call: object, device: torch
         return (*head, "text-batch", (("text-count", (call.count,)),))
     if isinstance(call, PromptDecode):
         return _prompt_key(head, call, device) if task == "promptable_segmentation" else None
+    if isinstance(call, ConceptDecode):
+        return (*head, "concept-text", (("image-size", call.size),)) if task == "promptable_segmentation" else None
     return _pose_key(head, call, device)  # ty: ignore[invalid-argument-type]
 
 
@@ -275,7 +283,9 @@ def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredK
     if isinstance(call, MattingTrimap) and task == "matting":
         args = _matting_inputs(call, device)
         return None if args is None else (ref, mode, dtype, "matting-trimap", args)
-    if isinstance(call, TextBatch | PromptDecode) or (task == "pose" and isinstance(call, PoseBoxes | torch.Tensor)):
+    if isinstance(call, TextBatch | PromptDecode | ConceptDecode) or (
+        task == "pose" and isinstance(call, PoseBoxes | torch.Tensor)
+    ):
         return _call_key((ref, mode, dtype), task, call, device)
     image = (
         None if task in _PAIR_TASKS or task == "tracking" else _image_tensor(call, device, planar=task == "detection")

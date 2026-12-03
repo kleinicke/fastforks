@@ -488,3 +488,19 @@ def test_detector_800x1344_profiles_pin_the_card_checkpoint(ref: str) -> None:
     assert runtime[-1] == (digest,)
     assert runtime[-2] == ("cudnn_hacc@cudnn92400", "detr_ops@7cfd6c121e8f:sm_120", "fvm_conv@f1d064e539e1:sm_120")
     assert runtime[:3] == ("2.14.1+cu130", "NVIDIA GeForce RTX 5060 Ti", "native")
+
+
+def test_concept_decode_key_is_image_size_and_promptable_only() -> None:
+    model = SimpleNamespace(
+        variant=SimpleNamespace(ref="clipseg@1"),
+        backend=SimpleNamespace(mode="kernels", dtype="float16"),
+        card=SimpleNamespace(task="promptable_segmentation"),
+    )
+    device = torch.device("cpu")
+    key = linux_graph_defaults._workload_key(cast("Model", model), linux_graph_defaults.ConceptDecode((64, 96)), device)
+    assert key == ("clipseg@1", "kernels", "float16", "concept-text", (("image-size", (64, 96)),))
+    model.card.task = "detection"
+    assert (
+        linux_graph_defaults._workload_key(cast("Model", model), linux_graph_defaults.ConceptDecode((64, 96)), device)
+        is None
+    )
