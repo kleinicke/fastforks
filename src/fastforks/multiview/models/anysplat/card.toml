@@ -43,7 +43,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "cudnn_hacc"]
+kernels = ["fastbb", "cudnn_hacc", "rope_affine"]
 
 [[papers]]
 title = "AnySplat: Feed-forward 3D Gaussian Splatting from Unconstrained Views"

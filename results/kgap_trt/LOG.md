@@ -230,3 +230,8 @@ Not done: padded weights to read the full buffer (changes fp16 accumulation orde
 - ViTMatte's global layers folded the decomposed relative-position bias into q/k as one-hot columns, so the head dim became 256 and SDPA ran at 18.9 ms per layer (flash64 hacc: 2.7 ms for the same N=8160, H=12). New `flash64_rp_m{1,2}` / `flash_hacc.attention_rp`: head dim stays 64, the kernel adds `rel_h[key // w] + rel_w[key % w]` to the scores in the softmax stage. Used for N >= 1024 tokens only, so the admitted 320x480 graph (bit-exact receipt) is unchanged. Peak 766 MB (unchanged).
 - Tests: vitmatte-b/-s kernels goldens pass (card gains flash_hacc), tests/test_flash_hacc.py (new dense-bias test) and test_matting_vitmatte.py pass. flash_hacc binary local-only (CUDA 13.1, build id 0130922995a1).
 - Command: scratch/tmf.sh matting vitmatte-b 1080x1920, RTX 5060 Ti, 2026-12-03, protocol standard, commit c394404ab + this change.
+
+## 2026-12-03 win: rope_affine, fused qk RoPE + norm affine (anysplat 336x518: 372.8 -> 353.9 ms; TRT 313.9)
+- The VGGT-style block rotated q|k with 2 `index_select` swaps and 3 addcmul passes over the full [B, N, 2, H, 64] map (288 non-vectorized addcmul launches, 20.3 ms plus gathers). New `rope_affine` kernel (new local-only lib, build id 426b1dadfcd5): one pass, 8 elements per thread, the same fp16 roundings (bit-identical to the chain, tests/test_rope_affine.py uses torch.equal). Kernels mode only (`Kernels.rotate`); portable keeps the chain. Not applied to pi3 (no TRT row), vggt has `vggt_rotary`.
+- Goldens: anysplat kernels pass. Binary local-only (CUDA 13.1): rebuild with 13.0 and upload at release.
+- Command: scratch/tmf.sh multiview anysplat 336x518, RTX 5060 Ti, 2026-12-03, standard protocol.

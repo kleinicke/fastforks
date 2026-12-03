@@ -380,6 +380,13 @@ class _Fast(_Base):
         sin = torch.cat([F.embedding(q[..., 0], sc), F.embedding(q[..., 1], sc)], -1) * sgn
         return cos[:, :, None, None], sin[:, :, None, None]
 
+    @staticmethod
+    def rotate(
+        nrm: torch.Tensor, w: torch.Tensor, bb: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, /
+    ) -> torch.Tensor:
+        """Apply the query/key LayerNorm parameters and 2D rotary embeddings."""
+        return torch.addcmul(torch.addcmul(bb * cos, _swap(bb), sin), nrm, w * cos).addcmul_(_swap(nrm), _swap(w) * sin)
+
     def block(self, blk: Any, x: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - vendored Block
         """One aggregator block: q/k LayerNorm + RoPE as `n*(w*cos) + swap(n)*(swap(w)*sin) + (b*cos + swap(b)*sin)`."""
         a = blk.attn
@@ -391,7 +398,7 @@ class _Fast(_Base):
         v = F.linear(xn, a.qkv.weight[2 * c :], a.qkv.bias[2 * c :]).view(bsz, n, nh, d)
         nrm = F.group_norm(qk.view(bsz * n, 2 * nh, d), 2 * nh, None, None, a.q_norm.eps).view(bsz, n, 2, nh, d)
         w, bb = self.qk_affine(a)
-        qk = torch.addcmul(torch.addcmul(bb * cos, _swap(bb), sin), nrm, w * cos).addcmul_(_swap(nrm), _swap(w) * sin)
+        qk = self.rotate(nrm, w, bb, cos, sin)
         o = F.linear(self.attention(qk[:, :, 0], qk[:, :, 1], v, a.scale), a.proj.weight, a.proj.bias)
         x = torch.addcmul(x, o, blk.ls1.gamma)
         m = blk.mlp
@@ -559,6 +566,16 @@ class Kernels(_Fast):
         if sum(_hacc_convs(m) for m in convs) == 0:  # input_merger (3 input channels) stays on cuDNN's default
             msg = "AnySplat kernels: no DPT conv routed through cudnn_hacc"
             raise RuntimeError(msg)
+
+    @staticmethod
+    def rotate(
+        nrm: torch.Tensor, w: torch.Tensor, bb: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, /
+    ) -> torch.Tensor:
+        """`rope_affine`: the same four fp16 roundings in one pass (the chain when an operand is not supported)."""
+        from fastforks.kernels import rope_affine  # noqa: PLC0415 - kernels only
+
+        out = None if torch.is_grad_enabled() else rope_affine.apply(nrm, w, bb, cos, sin)
+        return _Fast.rotate(nrm, w, bb, cos, sin) if out is None else out
 
     def patch_tokens(self, x: torch.Tensor) -> torch.Tensor:
         """The shared fast DINOv2 (`FastViT`) on the aggregator's patch embed weights."""
