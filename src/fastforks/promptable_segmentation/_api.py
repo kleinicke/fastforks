@@ -17,6 +17,7 @@ from fastforks._core.errors import InputError, ModelNotFoundError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
 from fastforks._core.instances import Instances
 from fastforks._core.lazy import lazy
+from fastforks._core.linux_graph_defaults import PromptDecode
 from fastforks._core.model import Backend, Dtype, ModeArg
 from fastforks._core.outputs import MapOutputs, NumpyOutputs
 from fastforks._core.upload import device_tensor, to_device
@@ -389,7 +390,10 @@ class PromptableSegmentationModel(core.Model):
         p = next(iter(prompts.values())).shape[0]
         if p == 0:  # an empty prompt batch (e.g. a detector found nothing): an empty result, no model run
             return self._no_masks(emb, multimask_output)
-        with self._session():
+        points_only = set(prompts) == {"input_points", "input_labels"}
+        with self._session(
+            graph_input=PromptDecode(prompts["input_points"], prompts["input_labels"]) if points_only else None
+        ):
             out = self._runner.predict(
                 dict(emb.features),
                 emb.image_size,

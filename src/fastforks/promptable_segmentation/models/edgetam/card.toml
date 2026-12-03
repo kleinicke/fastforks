@@ -2,7 +2,7 @@ schema = 2
 name = "EdgeTAM"
 summary = "EdgeTAM (Zhou et al. 2025, Meta AI), image mode: SAM 2 with the Hiera image encoder replaced by a RepViT-M1 (a re-parameterised mobile CNN) feeding SAM 2's FPN neck, prompt encoder and mask decoder with high-resolution skip features; masks from points, boxes and mask logits, the same outputs as SAM 2.1. EdgeTAM's video predictor (the 2D spatial perceiver and the memory modules) is not ported: there is no `video`. The portable `module()` is the image encoder only."
 tier = "experimental"
-uses = ["libnet", "mlx_wrap"]  # fastforks.shared modules this family imports (SAM 2's own code is imported from the sam2 family)
+uses = ["cuda_graphs", "libnet", "mlx_wrap"]  # fastforks.shared modules this family imports (SAM 2's own code is imported from the sam2 family)
 outputs = ["pred_masks", "iou_scores"]
 limitations = [
   "Image mode only: EdgeTAM's video predictor (2D spatial perceiver, memory attention, memory encoder) is not ported, so `video` is not available; use the SAM 2.1 family for video.",
@@ -27,6 +27,9 @@ input = "imagenet"  # as SAM 2: ToTensor (/255), Resize to image_size x image_si
 image_size = 1024  # the encoder input is resized to image_size x image_size (no aspect-ratio padding)
 arch = "repvit_m1.dist_in1k"  # timm architecture of the image encoder (features at strides 4 / 8 / 16 / 32)
 library = "timm"  # the RepViT trunk is built by timm
+
+[options]
+cuda_graphs = { default = true, effect = "speed" }  # kernels: replay prompt decoding (up to 4 prompts)
 
 [modes.portable]
 cuda_dtype = "float16"  # image encoder; prompt encoder / mask decoder stay float32

@@ -52,6 +52,13 @@ def main() -> None:
         if a.task == "tracking":
             call = lgd.VideoQueries(args[0], args[1])
             fn_args = args
+        if a.task == "promptable_segmentation":
+            seen = []
+            real = lgd.allows
+            lgd.allows = lambda m, c=None, _r=real: (seen.append(c), _r(m, c))[1]
+            model(image, **kw)
+            lgd.allows = real
+            call = next(c for c in seen if c is not None)
         key = lgd._workload_key(model, call, model._device)  # noqa: SLF001
         fn = (lambda x, _m=model, _k=kw: _m(x, **_k)) if kw else model  # noqa: E731
         if a.task == "tracking":

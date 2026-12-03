@@ -2084,4 +2084,15 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
+    # edgetam@1 1024x1024. Deltas: -0.720 ms (7.602 -> 6.882; res 152 -> 272 MB).
+    # Rows in the maintainers' log: kgap/ga_edgetam.jsonl
+    (
+        "edgetam@1",
+        "kernels",
+        "float16",
+        "prompt-decode",
+        (("f32-pn2-cuda-contiguous", (1, 1, 2)), ("torch.int64-pn-cuda-contiguous", (1, 1))),
+    ): _profiles(
+        (_FVM_KERNELS, ("ed2d4850b8792c239689b043c47046ec239b6e808a3d9b6ae676c803fd8780df",)), _TORCH_214_NATIVE
+    ),
 }

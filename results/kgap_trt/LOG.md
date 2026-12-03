@@ -342,3 +342,8 @@ Cause of the 5.7-8.1 ms: the dense network and DCC graphs (SmallShapeGraphs, alr
 | rtmo-m | 6.448 | 4.445 | 2.032 | 0.0 |
 | rtmo-l | 8.106 | 6.113 | 2.902 | 0.0 |
 Parity on 12 real COCO val images (rtmo-t 98 people, rtmo-l 72 people, 480x640, eager vs admitted): max diff 0. Reserved memory -16 / +34 / +36 / +98 MB. Tests: policy suite 2859 passed, tests/test_linux_graph_defaults.py 28 passed.
+
+## 2026-12-03 item 2b: edgetam prompt-decode graphs (shared GraphedDecode)
+- sam2 `_decode`/`_graph_decode` moved to the `GraphedDecode` mixin; edgetam `Kernels` uses it (card option `cuda_graphs`, default on). New admission key "prompt-decode" (`PromptDecode` points+labels, passed from `promptable_segmentation._api.predict`), so sam2 family graphs can now be admitted by measurement too.
+- edgetam 1024x1024 point prompt: 7.60 -> 6.88 ms (1.10x), bit-identical (masks/iou/pred_masks diff 0.0); peak reserved 152 -> 272 MB. Row: results/kgap/ga_edgetam.jsonl. Remaining 6.9 ms = encoder 3.7 ms (eager) + f32 decoder 2.3 GPU ms (mem-efficient f32 attention 1.1 ms); next lever: decoder attention precision, not launch overhead.
+- Tests: policy/contract/docs/cards suites 2859 pass; sam2 graphs + edgetam GPU tests pass.

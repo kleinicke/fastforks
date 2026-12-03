@@ -349,35 +349,13 @@ class Portable(_Sam2):
         return (self.trunk, self.net)
 
 
-class Kernels(_Sam2):
-    """dpt_fused kernels: fused-epilogue CUTLASS GEMMs (fp16 accumulation); SDPA flash attention.
+class GraphedDecode(_Sam2):
+    """The prompt decoder from one CUDA graph per prompt layout up to `GRAPH_PROMPTS` prompts (kernels).
 
-    With `cuda_graphs` the decoder replays one CUDA graph per prompt layout up to `GRAPH_PROMPTS` prompts.
-    `cuda_graphs_encoder` also enables an encoder graph, for workloads that benefit from keeping its workspace.
+    `decode_graphs` is a `GraphCache(self._graph_decode, graphs=GRAPHS, share_inputs=(0, 1, 2))` or None (graphs off).
     """
 
-    def __init__(self, ctx: Context) -> None:
-        """Build on the CPU, convert the encoder, move the float32 prompt side to the device."""
-        super().__init__(ctx)
-        net = _net(ctx)
-        n = Neck.build(net.image_encoder, net.sam_mask_decoder, net.no_mem_embed)
-        k = load_dpt_fused(ctx.device)
-        self.encoder = FusedEncoder(net.image_encoder, n, ctx.params.image_size, ctx.device, k)
-        self.no_mem = n.no_mem.to(ctx.device)
-        del net.image_encoder
-        self.net = net.to(ctx.device)
-        on = ctx.params.cuda_graphs
-        self.encoder_graph = GraphCache(self._encode, graphs=1) if on and ctx.params.cuda_graphs_encoder else None
-        self.decode_graphs = GraphCache(self._graph_decode, graphs=GRAPHS, share_inputs=(0, 1, 2)) if on else None
-
-    def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Image embedding `[1, 256, 64, 64]` and the projected high-resolution maps, float32."""
-        x = prepare(image, self.ctx.io, self.ctx.params.image_size)
-        out = None if self.encoder_graph is None or not x.is_cuda else self.encoder_graph.run((x.device,), x)
-        return self.encoder(x) if out is None else out
-
-    def _encode(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
-        return self.encoder(x)
+    decode_graphs: GraphCache | None = None
 
     def _decode(
         self,
@@ -423,6 +401,37 @@ class Kernels(_Sam2):
         )[:2]
         single = dec._dynamic_multimask_via_stability(low, iou)  # noqa: SLF001 - upstream forward's single-mask choice
         return low[:, 1:], iou[:, 1:], *single
+
+
+class Kernels(GraphedDecode):
+    """dpt_fused kernels: fused-epilogue CUTLASS GEMMs (fp16 accumulation); SDPA flash attention.
+
+    With `cuda_graphs` the decoder replays one CUDA graph per prompt layout up to `GRAPH_PROMPTS` prompts.
+    `cuda_graphs_encoder` also enables an encoder graph, for workloads that benefit from keeping its workspace.
+    """
+
+    def __init__(self, ctx: Context) -> None:
+        """Build on the CPU, convert the encoder, move the float32 prompt side to the device."""
+        super().__init__(ctx)
+        net = _net(ctx)
+        n = Neck.build(net.image_encoder, net.sam_mask_decoder, net.no_mem_embed)
+        k = load_dpt_fused(ctx.device)
+        self.encoder = FusedEncoder(net.image_encoder, n, ctx.params.image_size, ctx.device, k)
+        self.no_mem = n.no_mem.to(ctx.device)
+        del net.image_encoder
+        self.net = net.to(ctx.device)
+        on = ctx.params.cuda_graphs
+        self.encoder_graph = GraphCache(self._encode, graphs=1) if on and ctx.params.cuda_graphs_encoder else None
+        self.decode_graphs = GraphCache(self._graph_decode, graphs=GRAPHS, share_inputs=(0, 1, 2)) if on else None
+
+    def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Image embedding `[1, 256, 64, 64]` and the projected high-resolution maps, float32."""
+        x = prepare(image, self.ctx.io, self.ctx.params.image_size)
+        out = None if self.encoder_graph is None or not x.is_cuda else self.encoder_graph.run((x.device,), x)
+        return self.encoder(x) if out is None else out
+
+    def _encode(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+        return self.encoder(x)
 
     def release_graphs(self) -> None:
         """Free the encoder and prompt-decode CUDA graphs and their memory pools (they are captured again)."""

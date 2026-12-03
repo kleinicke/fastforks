@@ -157,6 +157,36 @@ def _tracking_inputs(call: VideoQueries, device: torch.device) -> tuple[TensorSi
     )
 
 
+class PromptDecode(NamedTuple):
+    """Point prompts of a promptable-segmentation decode (device tensors; boxes / masks are not admitted)."""
+
+    points: object
+    labels: object
+
+
+def _prompt_inputs(call: PromptDecode, device: torch.device) -> tuple[TensorSignature, TensorSignature] | None:
+    points, labels = call
+    if (
+        not isinstance(points, torch.Tensor)
+        or points.device != device
+        or points.dtype != torch.float32
+        or points.ndim != _BCHW - 1
+        or not points.is_contiguous()
+        or points.storage_offset() != 0
+    ):
+        return None
+    if (
+        not isinstance(labels, torch.Tensor)
+        or labels.device != device
+        or labels.ndim != _BCHW - 2
+        or labels.shape != points.shape[:2]
+        or not labels.is_contiguous()
+        or labels.storage_offset() != 0
+    ):
+        return None
+    return ("f32-pn2-cuda-contiguous", tuple(points.shape)), (f"{labels.dtype}-pn-cuda-contiguous", tuple(labels.shape))
+
+
 def _pose_inputs(call: PoseBoxes, device: torch.device) -> tuple[TensorSignature, TensorSignature] | None:
     image, boxes = call
     if (
@@ -208,6 +238,11 @@ def _pose_key(head: tuple[str, str, str], call: PoseBoxes | torch.Tensor, device
     return (*head, "pose-boxes", args) if boxed else (*head, "pose-image", (args[0],))
 
 
+def _prompt_key(head: tuple[str, str, str], call: PromptDecode, device: torch.device) -> MeasuredKey | None:
+    args = _prompt_inputs(call, device)
+    return None if args is None else (*head, "prompt-decode", args)
+
+
 def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredKey | None:
     ref, mode, dtype, task = model.variant.ref, model.backend.mode, model.backend.dtype, model.card.task
     if isinstance(call, ImagePair) and task in _PAIR_TASKS:
@@ -224,8 +259,10 @@ def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredK
     if isinstance(call, MattingTrimap) and task == "matting":
         args = _matting_inputs(call, device)
         return None if args is None else (ref, mode, dtype, "matting-trimap", args)
-    if task == "pose" and isinstance(call, PoseBoxes | torch.Tensor):
-        return _pose_key((ref, mode, dtype), call, device)
+    if (task == "pose" and isinstance(call, PoseBoxes | torch.Tensor)) or (
+        task == "promptable_segmentation" and isinstance(call, PromptDecode)
+    ):
+        return (_pose_key if task == "pose" else _prompt_key)((ref, mode, dtype), call, device)
     image = (
         None if task in _PAIR_TASKS or task == "tracking" else _image_tensor(call, device, planar=task == "detection")
     )
