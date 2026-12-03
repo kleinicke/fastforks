@@ -329,9 +329,12 @@ class _Tiled(Runner):
     net: Callable[[torch.Tensor], torch.Tensor]
     taper: torch.Tensor
 
-    def flows(self, image: torch.Tensor) -> torch.Tensor:
-        """`[1, 3, H, W]` in `[0, 1]` -> flows `[3, H, W]` float32 (`dy, dx`, cell-probability logit): `run_net`."""
-        x = normalize(image[0])
+    def flows(self, image: torch.Tensor, *, normalized: bool = False) -> torch.Tensor:
+        """`[1, 3, H, W]` in `[0, 1]` -> flows `[3, H, W]` float32 (`dy, dx`, cell-probability logit): `run_net`.
+
+        `normalized`: the image is already percentile-normalised (`normalize`).
+        """
+        x = image[0].float() if normalized else normalize(image[0])
         h, w = x.shape[-2:]
         (t, b), (left, right) = pads(h), pads(w)
         x = F.pad(x, (left, right, t, b))
@@ -373,8 +376,11 @@ class Portable(_Tiled):
         self.taper = taper(ctx.device)
 
     def module(self) -> torch.nn.Module:
-        """Normalisation, tiling and the network: `[1, 3, H, W]` in `[0, 1]` -> flows `[1, 3, H, W]`."""
-        return Forward(self.net, lambda _net, image: self.flows(image)[None], output_names=("flows",))
+        """Tiling and the network: percentile-normalised `[1, 3, H, W]` (`normalize`) -> flows `[1, 3, H, W]`.
+
+        The normalisation (a sort of the image) is not part of the module: it does not export to TensorRT (TopK).
+        """
+        return Forward(self.net, lambda _net, image: self.flows(image, normalized=True)[None], output_names=("flows",))
 
 
 class Kernels(Portable):

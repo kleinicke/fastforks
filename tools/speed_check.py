@@ -95,6 +95,10 @@ SCENES = {  # floor scene prefix -> left image (right: image_3 / im1; flow: the 
     "KITTI": _scene_path(DATA, "KITTI/training/image_2/000000_10.png"),
     "Middlebury": _scene_path(DATA, "Middlebury/MiddEval3/trainingH/Motorcycle/im0.png"),
 }
+PHOTOS = {  # floor scene prefix -> a mediapipe-assets photo (a synthetic image has no hand / face: the call would time nothing)
+    "hand photo": _scene_path(DATA, "mediapipe/woman_hands.jpg"),
+    "face photo": _scene_path(DATA, "mediapipe/portrait.jpg"),
+}
 VIEWS = {"mapanything-apache": 9, "patchmatchnet": 5}  # multi-view scenes of the floor (other models: 8 views)
 SWAPPED = {"patchmatchnet"}  # floor input label is WxH
 STANDARD = {  # the task's standard input of docs/benchmarks.md (tools/gen_docs.py `_STD_SIZE`): compile / tensorrt rows
@@ -116,6 +120,7 @@ STANDARD = {  # the task's standard input of docs/benchmarks.md (tools/gen_docs.
     "ocr": "1080x1920",
     "edges": "1080x1920",
 }
+STD_DEFAULT = "1080x1920"  # tools/gen_docs.py `_STD_DEFAULT`: the standard input of tasks without an entry
 PROFILE_INPUT = {
     "stereo": "994x1482",
     "depth": "994x1482",
@@ -174,7 +179,10 @@ def jobs(only: Iterable[str] = (), modes: Iterable[str] = MODES) -> list[dict[st
         if j["mode"] in want:
             found.append(j)
         if j["mode"] == "portable":
-            std = next((i for i in j["inputs"] if i["label"] == STANDARD.get(j["task"])), j["inputs"][0])
+            # the input the site shows first (tools/site_data.py `preferred`): the task's standard, else the largest
+            std = next(
+                (i for i in j["inputs"] if i["label"] == STANDARD.get(j["task"], STD_DEFAULT)), j["inputs"][-1]
+            )
             found += [{**j, "mode": m, "inputs": [std]} for m in NEW_MODES if m in want]
     return found
 
@@ -230,6 +238,27 @@ def _image(path: Path) -> Any:  # noqa: ANN401 - torch tensor (torch is imported
     return torch.from_numpy(np.asarray(Image.open(path).convert("RGB")).copy()).permute(2, 0, 1).cuda()
 
 
+def _photo(path: Path, h: int, w: int) -> Any:  # noqa: ANN401 - torch tensor
+    """The photo as a uint8 CUDA tensor `[3, h, w]`: 1080x1920 = scaled to 1080 high on a mid-grey canvas, a square
+    label = resized to it, else as taken."""
+    import numpy as np  # noqa: PLC0415
+    import torch  # noqa: PLC0415
+    from PIL import Image  # noqa: PLC0415
+
+    img = Image.open(path).convert("RGB")
+    if (h, w) == (1080, 1920):
+        big = img.resize((round(img.width * 1080 / img.height), 1080), Image.Resampling.BOX)
+        canvas = np.full((1080, 1920, 3), 127, np.uint8)
+        x0 = (1920 - big.width) // 2
+        canvas[:, x0 : x0 + big.width] = np.asarray(big)
+        arr = canvas
+    elif h == w:
+        arr = np.asarray(img.resize((w, h), Image.Resampling.BOX))
+    else:
+        arr = np.asarray(img)
+    return torch.from_numpy(arr.copy()).permute(2, 0, 1).cuda()
+
+
 def lib_inputs(model: Any, task: str, ref: str, inp: dict[str, str]) -> tuple[tuple[Any, ...], dict[str, Any]]:  # noqa: ANN401
     """The call arguments of a floor row: the real scene image(s) it names, else the task's synthetic bench_inputs."""
     from fastforks._core.bench import BenchSize, bench_inputs  # noqa: PLC0415
@@ -238,6 +267,8 @@ def lib_inputs(model: Any, task: str, ref: str, inp: dict[str, str]) -> tuple[tu
     if ref in SWAPPED:
         h, w = w, h
     args, kw = bench_inputs(model, BenchSize(h, w, VIEWS.get(ref, 8)))
+    if (photo := next((p for k, p in PHOTOS.items() if inp["scene"].startswith(k)), None)) is not None and photo.exists():
+        return (_photo(photo, h, w),), kw  # the floor row's photo, as tools/bench_mediapipe_{hand,face}.py `inputs`
     scene = next((p for k, p in SCENES.items() if inp["scene"].startswith(k)), None)
     if scene is not None and not scene.exists():  # the row is "synthetic" then and is compared to synthetic rows only
         print(f"note: {scene} missing ($FASTFORKS_DATA={DATA}): {ref} {inp['label']} on synthetic inputs", flush=True)
@@ -540,6 +571,9 @@ def _net_input(model: Any, task: str, full: Callable[[], Any], label: str) -> tu
     if task == "flow":
         height, width = (int(side) for side in label.split("x"))
         return 1, height, width
+
+    if size := getattr(model._runner, "landmark_size", None):  # noqa: SLF001 - two-stage landmarkers: `module()` = crop net
+        return 1, size, size
 
     import torch  # noqa: PLC0415
 

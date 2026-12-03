@@ -99,6 +99,8 @@ class TfliteNet(nn.Module):
         On CUDA the first calls of an input shape capture a CUDA graph (the graphs are ~150 small kernels, launch
         bound); later calls replay it and return copies. At most `MAX_GRAPHS` shapes are captured, others run eagerly.
         """
+        if torch.compiler.is_exporting() or torch.compiler.is_compiling():  # export / compile trace the operators
+            return self._eager(x)
         if x.is_cuda and not torch.cuda.is_current_stream_capturing() and not torch.is_grad_enabled():
             key = (tuple(x.shape), x.dtype)
             if key not in self._graphs and len(self._graphs) < MAX_GRAPHS:
