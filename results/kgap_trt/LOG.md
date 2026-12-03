@@ -240,3 +240,16 @@ Not done: padded weights to read the full buffer (changes fp16 accumulation orde
 - The 16 refine ConvNeXt depthwise 7x7 convs (2048 ch, 68x120) took ~2 ms each in cuDNN (aten conv + nhwc kernel). The fs lib's NHWC fp16 kernel (fp32 accumulate, bias fused) replaces them in `_refine_fused` (Kernels mode only; falls back to the conv for other shapes).
 - Goldens: memfof kitti/sintel/spring/base kernels pass (4 passed); policy/kernel tests pass. No new binary (fs already published).
 - Command: scratch/tmf.sh flow memfof 1080x1920, RTX 5060 Ti, 2026-12-03, standard protocol.
+
+## 2026-12-03 rebuild-readiness pass: the 8 local-only kernel binaries rebuilt with the CUDA 13.0 toolchain (no HF upload)
+- flash_hacc, qk_cosine, mvsplat_corr, group_silu, sr_ops, raft_flow, monster_gwc, rope_affine rebuilt with `tools/build_kernels.py <libs> --cuda-home <exp-001 cu13>` (nvcc 13.0.88; the 13.1 builds were backed up outside the tree); manifests carry the new build ids.
+- Graph admissions tagged by build id: the codeformer key now `group_silu@235de3003a5f` (graph_admit: digest unchanged, so the admitted row stays valid) and `_RAFT_CUDA_KERNELS` carries `raft_flow@74e2660e23d2`; no other admitted key carried a tag of the 8 libraries.
+- Goldens (kernels mode, bit-for-bit as before): anysplat, codeformer, depthfm, flowseek-t x3, gimm-vfi-r x2, lineart x3, lotus x2, mapanything-apache, marigold-depth, marigold-normals, monster x2, mvsplat, realesrgan-x4, vitmatte and the flash_hacc unit tests pass; policy / contract / docs / card / kernel-declaration tests pass (2857 passed).
+- Command: scratch/gold_all.sh + scratch/gold_rest.sh (capped unit, gpulock-low), RTX 5060 Ti.
+
+## 2026-12-03 win: flash80, flash attention for head dims 80 / 72 (c-radio-v4-h 1088x1920: 436.7 -> 325.0 ms; TRT 336)
+- Profile of c-radio-v4-h at 1088x1920: 294.7 of 436.7 ms were SDPA's `flash_fwd_kernel<96,...>` (head dim 80 padded to 96, the generic kernel), the 128 fused convs 135 ms.
+- New library `flash80` (own cubin, fastbb not rebuilt: ~20 admitted graphs carry its id): the `flash64_*` schedule with 80-dim rows (10 x 16 B chunks, rows padded to 88 halves instead of a swizzle; dim 72 as 9 chunks + a zero chunk), Q smem aliased over the second K / V buffer so a CTA needs 45 KB (two per SM); `hh` / `fh` / `ff` x 1 / 2 query tiles; launcher `Flash80(Flash64)` keeps the overflow probe and fallback. c-radio uses `fh` (as for head dim 64), from 1024 tokens on.
+- Numbers (median, TRT in parentheses): v4-h 1088x1920 436.7 -> 325.0 (336); v3-h 1088x1920 325 (same head dim, same kernel); v4-so400m (head dim 72) 1088x1920 344.0 -> 246.2; v4-h 512x512 27.0 -> 25.3 (no regression at small size; below 1024 tokens SDPA stays). Peak memory unchanged (1543 MB alloc / 1714 reserved for v4-h 1088x1920).
+- Tests: `tests/test_flash80.py` (d 80 / 72, N 77 / 1000 / 2049, batch 1 / 2, hh / fh / ff vs SDPA < 5e-3, overflow fallback): 37 passed; c-radio goldens (v3-b / l / g / h, v4-h, v4-so400m kernels) pass; policy tests pass.
+- Command: scratch/tmf.sh features c-radio-v4-h 1088x1920, RTX 5060 Ti, 2026-12-03, standard protocol.

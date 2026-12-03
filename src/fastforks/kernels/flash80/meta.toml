@@ -1,0 +1,2 @@
+licence = "Apache-2.0"
+derived_from = "FastForks flash attention forward for head dims 72 and 80 (online softmax; the schedule of fastbb flash64, our code)"

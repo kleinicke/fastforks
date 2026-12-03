@@ -29,6 +29,7 @@ import torch.nn.functional as F
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import CheckpointMismatchError
 from fastforks.kernels.fastbb import Flash64
+from fastforks.kernels.flash80 import Flash80
 from fastforks.shared.libnet import features, timm
 
 from .params import Params
@@ -41,7 +42,7 @@ _GRID = 128  # fixed: upstream position table side (cpe_max_size 2048 / 16)
 _LS_INIT = 1e-5  # fixed: upstream LayerScale init (B / L), overwritten by the checkpoint
 _PREFIX_KEY = "radio_model."
 _MODEL_KEY = "radio_model.model."
-_FLASH_DIM = 64  # fixed: the `fastbb` flash kernel's head dim
+_FLASH_DIMS = {64: Flash64, 72: Flash80, 80: Flash80}  # fixed: head dims of the flash kernels (`fastbb`, `flash80`)
 # flash attention precision (fastbb `flash64_*`): "fh" = fp32 q k^T, fp16 64-key p v tiles; "hh" (fp16 q k^T) gives
 # NaN on v3-B / L (logits overflow fp16), "fh" matches SDPA's error: results/2026-12-03_cradio_flash.md
 _FLASH = "fh"
@@ -173,21 +174,23 @@ class Portable(_Radio, features.Portable):
 class Kernels(_Radio, features.Kernels):
     """Our kernels through `fastforks._optimize` (fused fp16 GEMMs with bias / GELU / residual epilogues).
 
-    Head dim 64 (v3-B / L / g): the attention is the `fastbb` flash kernel on views of the packed qkv (`_FLASH`
-    precision, from `_FLASH_MIN_TOKENS` tokens on); SDPA's fp32-accumulate flash otherwise, and with
+    Head dim 64 (v3-B / L / g), 72 (SO400M) or 80 (v3-H / v4-H): the attention is the `fastbb` / `flash80` flash
+    kernel on views of the packed qkv (`_FLASH` precision, from `_FLASH_MIN_TOKENS` tokens on); SDPA's
+    fp32-accumulate flash otherwise, and with
     `fp32_accumulate` or `stream`.
     """
 
     def __init__(self, ctx: Context) -> None:
-        """Build and optimise the network; route the attention of head dim 64 through one `Flash64`."""
+        """Build and optimise the network; route the attention of head dim 64 / 72 / 80 through one flash launcher."""
         super().__init__(ctx)
         p: Params = ctx.params
         if (
-            p.embed_dim == _FLASH_DIM * p.num_heads
+            p.embed_dim // p.num_heads in _FLASH_DIMS
+            and p.embed_dim % p.num_heads == 0
             and ctx.device.type == "cuda"
             and not (p.fp32_accumulate or self.stream)
         ):
-            flash = (Flash64(_FLASH), _FLASH_MIN_TOKENS)
+            flash = (_FLASH_DIMS[p.embed_dim // p.num_heads](_FLASH), _FLASH_MIN_TOKENS)
             for blk in self.net.blocks:
                 blk._flash = flash  # noqa: SLF001 - read by `_optimize.transformer`'s kernels block
 
