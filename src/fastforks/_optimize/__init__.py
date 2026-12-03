@@ -480,10 +480,14 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
     if is_kernels and "_DenseBlock" in names:
         report["densenet_blocks"] = blocks.patch_densenet(model)
     net: nn.Module = model
+    if "RelPosMlp" in names:  # before the FX trace: the bias becomes a constant instead of an MLP + gather per call
+        report["relpos_cached"] = blocks.cache_relpos_bias(model)
     if conv_like:
         net, rep = fold.fold_bn(model, probe=probe_batchnorm)
         net.to(dev)  # timm's re-parameterization (TinyViT `ConvNorm.fuse`) builds its fused convs on the CPU
         report.update(rep)
+        if report.get("relpos_cached") and net is not model:
+            blocks.uncache_relpos_bias(model)  # the traced net holds the table as a constant
         if isinstance(net, fx.GraphModule):  # before `.half()`: the LayerScale gammas fold into float32 weights
             from . import cnn  # noqa: PLC0415
 
@@ -495,6 +499,8 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
     cpu_cl = dev.type == "cpu" and conv_like and platform.machine().lower() in {"x86_64", "amd64"}
     if cuda or cpu_cl:
         net = net.to(memory_format=torch.channels_last)
+        if report.get("relpos_cached"):
+            blocks.relpos_mask_layout(net)
     report["fp16"] = half
     report["channels_last"] = cuda or cpu_cl
     report["fp16_accumulate"] = half and cuda

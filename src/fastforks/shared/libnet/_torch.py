@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import gc
 import re
 import sys
 import threading
@@ -253,6 +254,7 @@ class _LibRunner(Runner):
             probe_batchnorm=self._probe_batchnorm(net),
         )
         if ctx.device.type == "cuda":  # the fp32 weights and the BatchNorm-fold probe stay cached otherwise
+            gc.collect()  # fold / probe copies are reference cycles: free them before the cache is released
             torch.cuda.empty_cache()
 
     def _probe_batchnorm(self, _net: torch.nn.Module, /) -> bool:

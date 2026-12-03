@@ -403,3 +403,61 @@ def patch_litemla(gm: fx.GraphModule) -> int:
     gm.graph.lint()
     recompile(gm)
     return n
+
+
+_CACHED_RELPOS: dict[type, type] = {}
+
+
+def cache_relpos_bias(net: nn.Module) -> int:
+    """timm `RelPosMlp` (CoAtNet rmlp): the bias depends only on the weights, so it is computed once at load.
+
+    Upstream recomputes the MLP and gathers the `[1, heads, N, N]` table in every attention call. It becomes a buffer
+    (follows `.to` / `.half()`), computed in the weights' own dtype before the cast, and `get_bias` returns it.
+    """
+    n = 0
+    for m in net.modules():
+        if type(m).__name__ != "RelPosMlp" or not hasattr(m, "get_bias"):
+            continue
+        with torch.no_grad():
+            m.register_buffer("rel_bias_cached", m.get_bias().detach().clone(), persistent=False)
+        cls = type(m)
+        m.__class__ = _CACHED_RELPOS.setdefault(
+            cls, type(cls.__name__, (cls,), {"get_bias": lambda self: self.rel_bias_cached})
+        )
+        n += 1
+    return n
+
+
+def uncache_relpos_bias(model: nn.Module) -> None:
+    """Undo `cache_relpos_bias` on a module the FX trace copied the bias out of (frees the duplicate table)."""
+    for m in model.modules():
+        if "rel_bias_cached" in m._buffers:
+            del m._buffers["rel_bias_cached"]
+            m.__class__ = m.__class__.__mro__[1]
+
+
+def relpos_mask_layout(net: nn.Module) -> None:
+    """Make the cached attention masks of a traced net contiguous again after `.to(memory_format=channels_last)`.
+
+    The trace freezes the cached `[1, heads, N, N]` bias as a 4-D constant that `channels_last` permutes; fused SDPA
+    needs a mask with last-dim stride 1.
+    """
+    if not isinstance(net, fx.GraphModule):
+        for b in net.modules():
+            t = getattr(b, "rel_bias_cached", None)
+            if t is not None:
+                b.rel_bias_cached = t.contiguous()
+        return
+    for node in net.graph.nodes:
+        mask = node.kwargs.get("attn_mask") if node.op == "call_function" else None
+        if isinstance(mask, fx.Node) and mask.op == "get_attr":
+            obj = net
+            *path, last = str(mask.target).split(".")
+            for part in path:
+                obj = getattr(obj, part)
+            t = getattr(obj, last)
+            if isinstance(t, torch.Tensor) and t.dim() == 4 and not t.is_contiguous():
+                if isinstance(t, nn.Parameter) or last in obj._buffers:
+                    obj._buffers[last] = t.contiguous()
+                else:
+                    setattr(obj, last, t.contiguous())

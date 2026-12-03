@@ -506,3 +506,23 @@ def test_fold_layer_scale_recompiles_after_dropping_dropouts():
     assert max(i for i in gm._lineno_map.values() if i is not None) < len(gm.graph.nodes)
     x = torch.randn(1, 3, 8, 8)
     assert torch._dynamo.explain(gm)(x).graph_break_count == 0
+
+
+def test_relpos_mlp_bias_is_cached_and_equal():
+    """timm `RelPosMlp` (CoAtNet rmlp): the cached bias equals the recomputed one and survives the FX trace."""
+    timm = pytest.importorskip("timm")
+    from fastforks._optimize import blocks  # noqa: PLC0415
+
+    net = timm.create_model("coatnet_rmlp_nano_rw_224", pretrained=False, num_classes=3).eval()
+    x = torch.randn(1, 3, 224, 224)
+    with torch.no_grad():
+        ref = net(x)
+        before = [m.get_bias() for m in net.modules() if type(m).__name__ == "RelPosMlp"]
+        n = blocks.cache_relpos_bias(net)
+        after = [m.get_bias() for m in net.modules() if type(m).__name__ == "RelPosMlp"]
+        assert n == len(before) > 0
+        assert all(torch.equal(a, b) for a, b in zip(before, after, strict=True))
+        assert torch.equal(net(x), ref)
+        blocks.uncache_relpos_bias(net)
+        assert not any("rel_bias_cached" in m._buffers for m in net.modules())
+        assert torch.equal(net(x), ref)
