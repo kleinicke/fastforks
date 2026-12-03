@@ -1,0 +1,81 @@
+COLD sam-vit-l import 0.02 load 2.61 first 0.34 second 75ms newsize 0.08 newsize2 76ms
+P         1    0.066    0.066    0.092    0.092 /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/promptable_segmentation/models/sa
+P         2    0.061    0.030    0.061    0.030 {built-in method torch.conv_transpose2d}
+P         1    0.042    0.042    0.042    0.042 {method 'pow' of 'torch._C.TensorBase' objects}
+P         1    0.021    0.021    0.021    0.021 {built-in method torch.sqrt}
+P         1    0.014    0.014    0.014    0.014 /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/preprocess.py:94(scale)
+P         3    0.013    0.004    0.013    0.004 {built-in method torch.where}
+P 
+P 
+COLD metric3d-vit-large import 0.02 load 1.46 first 0.46 second 125ms newsize 0.12 newsize2 125ms
+P        32    0.083    0.003    0.083    0.003 {built-in method torch._C._nn.linear}
+P       225    0.075    0.000    0.075    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/kernels/cudnn_hacc/_backend.py:45
+P         1    0.044    0.044    0.044    0.044 {built-in method torch._C._linalg.linalg_vector_norm}
+P         6    0.042    0.007    0.042    0.007 {method 'pow' of 'torch._C.TensorBase' objects}
+P         1    0.026    0.026    0.026    0.026 /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/preprocess.py:94(scale)
+P         1    0.025    0.025    0.025    0.025 {built-in method torch._C._nn.im2col}
+P 
+P 
+COLD nmrf-sceneflow import 0.02 load 0.38 first 0.87 second 164ms newsize 0.15 newsize2 147ms
+P        44    0.254    0.006    0.254    0.006 {built-in method torch.conv2d}
+P        28    0.081    0.003    0.081    0.003 {method 'masked_fill' of 'torch._C.TensorBase' objects}
+P         3    0.064    0.021    0.064    0.021 {built-in method torch.conv1d}
+P        12    0.058    0.005    0.139    0.012 /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/stereo/models/nmrf/net/nmp.py:204
+P         1    0.047    0.047    0.047    0.047 {method 'max' of 'torch._C.TensorBase' objects}
+P         1    0.046    0.046    0.620    0.620 /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/stereo/models/nmrf/net/dpn.py:76(
+P 
+P 
+COLD mvsplat-re10k import 0.02 load 0.78 first 0.62 second 36ms newsize 0.03 newsize2 33ms
+P        40    0.111    0.003    0.111    0.003 /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/torch/_nativ
+P       116    0.071    0.001    0.072    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/kernels/cudnn_hacc/_backend.py:45
+P         3    0.043    0.014    0.043    0.014 {built-in method torch._C._linalg.linalg_vector_norm}
+P         1    0.042    0.042    0.042    0.042 {built-in method torch.pow}
+P        45    0.034    0.001    0.035    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/kernels/cudnn_hacc/_backend.py:39
+P        66    0.027    0.000    0.027    0.000 {built-in method torch.group_norm}
+P 
+P 
+COLD rmbg-2.0 import 0.02 load 2.11 first 0.37 second 83ms newsize 0.08 newsize2 83ms
+P        72    0.155    0.002    0.155    0.002 {built-in method torch.conv2d}
+P        10    0.027    0.003    0.052    0.005 /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/shared/swin_v1/fast.py:64(__init_
+P       102    0.026    0.000    0.026    0.000 {built-in method torch._C._nn.linear}
+P        61    0.023    0.000    0.023    0.000 {method 'to' of 'torch._C.TensorBase' objects}
+P        23    0.020    0.001    0.020    0.001 {built-in method torch.batch_norm}
+P        48    0.018    0.000    0.018    0.000 {method 'index_fill_' of 'torch._C.TensorBase' objects}
+P 
+P 
+COLD oneformer-swinl-ade20k import 0.02 load 4.53 first 0.39 second 101ms newsize 0.11 newsize2 102ms
+P       285    0.055    0.000    0.055    0.000 {built-in method torch._C._nn.linear}
+P         7    0.042    0.006    0.042    0.006 {built-in method torch.pow}
+P         1    0.024    0.024    0.024    0.024 /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/preprocess.py:94(scale)
+P         3    0.022    0.007    0.037    0.012 /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/transformers
+P         9    0.020    0.002    0.042    0.005 /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/shared/maskformer/__init__.py:252
+P         5    0.020    0.004    0.020    0.004 {built-in method torch.group_norm}
+P 
+P 
+COLD zoedepth-nk import 0.02 load 1.01 first 0.31 second 69ms newsize 0.07 newsize2 69ms
+P        25    0.046    0.002    0.046    0.002 {built-in method torch.conv2d}
+P       118    0.032    0.000    0.032    0.000 {built-in method torch._C._nn.linear}
+P         2    0.027    0.013    0.027    0.013 {method 'flip' of 'torch._C.TensorBase' objects}
+P        31    0.026    0.001    0.026    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/kernels/cudnn_hacc/_backend.py:45
+P         1    0.024    0.024    0.082    0.082 /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/shared/midas_beit/net/beit.py:178
+P         1    0.021    0.021    0.021    0.021 {built-in method torch.exp}
+P 
+P 
+COLD midas-dpt-beit-large-512 import 0.02 load 1.59 first 0.20 second 50ms newsize 0.05 newsize2 50ms
+P        31    0.040    0.001    0.040    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/kernels/cudnn_hacc/_backend.py:45
+P       100    0.031    0.000    0.031    0.000 {built-in method torch._C._nn.linear}
+P        24    0.028    0.001    0.078    0.003 /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/shared/midas_beit/_torch.py:63(_r
+P         1    0.024    0.024    0.024    0.024 /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/preprocess.py:94(scale)
+P         2    0.016    0.008    0.016    0.008 {built-in method torch.conv2d}
+P         1    0.015    0.015    0.015    0.015 {method 'sum' of 'torch._C.TensorBase' objects}
+P 
+P 
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 404: Not Found
+    raise WeightsDownloadError(msg) from e
+fastforks._core.errors.WeightsDownloadError: download of https://huggingface.co/fastforks/kernels/resolve/main/smish/smish-255046f9f723-sm_120.fatbin failed: HTTP Error 404: Not Found
+fastforks._core.errors.WeightsDownloadError: smish: cannot download smish-255046f9f723-sm_120.fatbin, 166 KB (download of https://huggingface.co/fastforks/kernels/resolve/main/smish/smish-255046f9f723-sm_120.fatbin failed: HTTP Error 404: Not Found). the host has no such file (HTTP 404: missing build or moved); fetch it by hand from https://huggingface.co/fastforks/kernels/resolve/main/smish/smish-255046f9f723-sm_120.fatbin and put it in a directory listed in FASTFORKS_KERNEL_PATH (as <dir>/smish/smish-255046f9f723-sm_120.fatbin; its SHA-256 is checked)
+    raise KernelUnavailableError(name, f"{e}{advice}") from e
+fastforks._core.errors.KernelUnavailableError: kernel library 'smish' unavailable: smish: cannot download smish-255046f9f723-sm_120.fatbin, 166 KB (download of https://huggingface.co/fastforks/kernels/resolve/main/smish/smish-255046f9f723-sm_120.fatbin failed: HTTP Error 404: Not Found). the host has no such file (HTTP 404: missing build or moved); fetch it by hand from https://huggingface.co/fastforks/kernels/resolve/main/smish/smish-255046f9f723-sm_120.fatbin and put it in a directory listed in FASTFORKS_KERNEL_PATH (as <dir>/smish/smish-255046f9f723-sm_120.fatbin; its SHA-256 is checked) (run `fastforks download --kernels` or set FASTFORKS_KERNEL_PATH); use mode='auto' to fall back to portable
+fastforks._core.errors.ModelNotFoundError: unknown model 'clipseg-rd64-refined' (no task has it; tasks: stereo, depth, classification, segmentation, matting, edges, promptable_segmentation, detection, ocr, pose, features, retrieval, calibration, multiview, flow, matching, tracking, interpolation, restoration, volume) (625 installed models; fastforks list '*clipseg*')
+DONE

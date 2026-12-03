@@ -664,3 +664,12 @@ anyline 1080x1920 kernels: the net ran 12 x (sigmoid, add, log, tanh, mul) chain
 - hrnet-w32-384: conv-bound; the upsample is 2 ms of the total, no shared cheap fix. No change.
 - sam-vit-l 1024x1024 forced graph: 75.927 vs eager 75.962 ms (1.00x), host is not the limit; graph not admitted.
 - origin/dev/v0.4.1 has no detr_ops commits yet (checked 2026-12-03); re-sweep deferred.
+
+## Item 23: scan m..z, cold-start top-10, table h (2026-12-04)
+- Scan m..z (33 refs, kernels_ms 12-200, raw final/scan_copy_elem_mz_2026-12-03.txt; 11 refs FAIL in the harness = smish/other 404 or input errors, not re-run): copy+elementwise share > 25 %: mvsplat-re10k 47 % (17 ms GPU, plane_sweep already vectorized), rife-4.25 46 %, zoedepth-nk 42 % (attractors done this mandate), pidinet 41 %, metric3d-vit-large 29 %, nmrf-sceneflow 26 %, oneformer 25 %.
+- pidinet 1080x1920 (GPU 12.1 ms): 27 residual adds 2.7 ms + 23 relu (clamp) 1.7 ms of 12.1; fusing add+relu needs a new kernel binary, and local CUDA 13.0 rebuilds do not reproduce committed ids (owner item); gap to TRT 3.3 ms. No change.
+- metric3d-vit-large 994x1482 (GPU 124 ms, 1982 launches): conv 23 ms, flash 14 ms, 92 autocast fp32->fp16 activation casts 6.2 ms, 87 copies 9.3 ms, 376 adds 6.8 ms; the fp32 decoder activations are required by the depth golden (fp16 decoder misses it), so the casts stay. No change.
+- Cold start (final/cold_start_top10_2026-12-04.txt; import / load / first call / new size first call, seconds): sam-vit-l 0.02/2.61/0.34/0.08, metric3d 0.02/1.46/0.46/0.12, nmrf 0.02/0.38/0.87/0.15, mvsplat 0.02/0.78/0.62/0.03, rmbg-2.0 0.02/2.11/0.37/0.08, oneformer 0.02/4.53/0.39/0.11, zoedepth 0.02/1.01/0.31/0.07, midas-beit 0.02/1.59/0.20/0.05. anyline failed (smish 404, owner item); clipseg id differs (not a ref name).
+- Shared causes: oneformer load 4.5 s = 2.3 s torch.library custom-op registration in torch/transformers imports + 1.0 s lazy transformers import inside maskformer __init__; nmrf first call 0.87 s = 0.25 s cuDNN conv first use + 0.08 s masked_fill + lazy cubin loads. No fastforks-level weight load, plan building or cubin load dominates; no code change.
+- detr_ops re-sweep: origin/dev/v0.4.1 has no detr_ops commits (only 4e65dde0a birefnet vit_gemm from another worker); deferred.
+- Table h: results/kgap_trt/final/table_h_2026-12-04.tsv, 165 refs named in this log (before = gap_table_2026-12-03, after = sweep g in the graph host env, compile from docs/data/speed_compile.jsonl, TRT from table g); 74 changed by more than 5 %.
