@@ -38,7 +38,7 @@ mlx_dtypes = ["float32", "float16"]
 [modes.kernels]
 mlx_kernels = ["conv_mlx"]
 mlx_dtypes = ["float32", "float16"]
-kernels = ["cudnn_hacc", "sr_ops"]  # fp16-accumulate convolutions, channels-last
+kernels = ["cudnn_hacc", "sr_ops", "sr_conv"]  # fp16-accumulate convolutions, channels-last; RRDB trunk on sr_conv
 
 [[papers]]
 title = "Real-ESRGAN: Training Real-World Blind Super-Resolution with Pure Synthetic Data"

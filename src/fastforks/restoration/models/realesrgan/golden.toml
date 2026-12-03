@@ -25,13 +25,13 @@ upstream = "https://github.com/xinntao/Real-ESRGAN@a4abfb2979a7bbff3f69f58f58ae3
 settings = "CPU float32, upstream RealESRGANer pre_pad 0 no tile (BasicSR RRDBNet @8d56e3a0) on float RGB, clamped, no uint8 rounding; tests/synth.py image(101, 151); torch 2.14.1+cu130"
 
 [validated."realesrgan-x2plus@1"]
-kernels = ["cudnn_hacc@cudnn92400", "sr_ops@b9c2dca763d0:sm_120"]
-symbols = {"sr_ops" = {"bias_activation" = "ead2feb980a2eee5", "scaled_residual" = "fbdf4ec6fef7c446", "shuffle_residual" = "e2be8530b7961a7a", "span_gate" = "73ca848c90eb00bc"}}
+kernels = ["cudnn_hacc@cudnn92400", "sr_conv@efdef3f76b5b:sm_120", "sr_ops@6a0770baf3e5:sm_120"]
+symbols = {"sr_conv" = {"sr_conv3x3" = "5aae25b8981d345c"}, "sr_ops" = {"bias_activation" = "f8427395a3dfa2bf", "bias_activation8" = "a8402d6542926e20", "bias_activation_store8" = "0d92852b165222fd", "scaled_residual" = "4dcc44822d6dbf1c", "shuffle_residual" = "4e8d89654172d380", "span_gate" = "91062f185e577bb5"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-18"
-mean_px = 0.00359
-p99_px = 0.01713
+date = "2026-12-03"
+mean_px = 0.00293
+p99_px = 0.01326
 
 [validated."realesrgan-x2plus@1".windows]
 kernels = ["cudnn_hacc@cudnn92400", "sr_ops@b9c2dca763d0:sm_120"]
@@ -43,13 +43,13 @@ mean_px = 0.00359
 p99_px = 0.01713
 
 [validated."realesrgan-x4plus-anime-6b@1"]
-kernels = ["cudnn_hacc@cudnn92400", "sr_ops@b9c2dca763d0:sm_120"]
-symbols = {"sr_ops" = {"bias_activation" = "ead2feb980a2eee5", "scaled_residual" = "fbdf4ec6fef7c446", "shuffle_residual" = "e2be8530b7961a7a", "span_gate" = "73ca848c90eb00bc"}}
+kernels = ["cudnn_hacc@cudnn92400", "sr_conv@efdef3f76b5b:sm_120", "sr_ops@6a0770baf3e5:sm_120"]
+symbols = {"sr_conv" = {"sr_conv3x3" = "5aae25b8981d345c"}, "sr_ops" = {"bias_activation" = "f8427395a3dfa2bf", "bias_activation8" = "a8402d6542926e20", "bias_activation_store8" = "0d92852b165222fd", "scaled_residual" = "4dcc44822d6dbf1c", "shuffle_residual" = "4e8d89654172d380", "span_gate" = "91062f185e577bb5"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-18"
-mean_px = 0.001
-p99_px = 0.0078
+date = "2026-12-03"
+mean_px = 0.00109
+p99_px = 0.00871
 
 [validated."realesrgan-x4plus-anime-6b@1".windows]
 kernels = ["cudnn_hacc@cudnn92400", "sr_ops@b9c2dca763d0:sm_120"]
@@ -61,13 +61,13 @@ mean_px = 0.001
 p99_px = 0.0078
 
 [validated."realesrgan-x4plus@1"]
-kernels = ["cudnn_hacc@cudnn92400", "sr_ops@b9c2dca763d0:sm_120"]
-symbols = {"sr_ops" = {"bias_activation" = "ead2feb980a2eee5", "scaled_residual" = "fbdf4ec6fef7c446", "shuffle_residual" = "e2be8530b7961a7a", "span_gate" = "73ca848c90eb00bc"}}
+kernels = ["cudnn_hacc@cudnn92400", "sr_conv@efdef3f76b5b:sm_120", "sr_ops@6a0770baf3e5:sm_120"]
+symbols = {"sr_conv" = {"sr_conv3x3" = "5aae25b8981d345c"}, "sr_ops" = {"bias_activation" = "f8427395a3dfa2bf", "bias_activation8" = "a8402d6542926e20", "bias_activation_store8" = "0d92852b165222fd", "scaled_residual" = "4dcc44822d6dbf1c", "shuffle_residual" = "4e8d89654172d380", "span_gate" = "91062f185e577bb5"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-18"
-mean_px = 0.00112
-p99_px = 0.00681
+date = "2026-12-03"
+mean_px = 0.0012
+p99_px = 0.00752
 
 [validated."realesrgan-x4plus@1".windows]
 kernels = ["cudnn_hacc@cudnn92400", "sr_ops@b9c2dca763d0:sm_120"]

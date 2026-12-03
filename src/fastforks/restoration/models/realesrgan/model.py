@@ -17,7 +17,7 @@ from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import is_base, override
-from fastforks.kernels import cudnn_hacc, sr_ops
+from fastforks.kernels import cudnn_hacc, sr_conv, sr_ops
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
@@ -70,10 +70,10 @@ def _upsample_stripes(m: RRDBNet, feature: torch.Tensor, ups: _Ups | None = None
     return out
 
 
-def _stripe_forward(m: RRDBNet, x: torch.Tensor, ups: _Ups | None = None) -> torch.Tensor:
+def _stripe_forward(m: RRDBNet, x: torch.Tensor, ups: _Ups | None = None, *, fused: bool = False) -> torch.Tensor:
     feature = F.pixel_unshuffle(x, 4 // m.scale) if m.scale in (1, 2) else x
     feature = m.conv_first(feature)
-    feature = feature + m.conv_body(m.body(feature))
+    feature = _fused_trunk(m, feature) if fused else feature + m.conv_body(m.body(feature))
     return _upsample_stripes(m, feature, ups)
 
 
@@ -155,6 +155,63 @@ def _rrdb(m: RRDB, x: torch.Tensor) -> torch.Tensor:
     return sr_ops.residual(m.rdb3(m.rdb2(m.rdb1(x))), x)
 
 
+def _fused_trunk(m: RRDBNet, feature: torch.Tensor) -> torch.Tensor:
+    """`feature + conv_body(body(feature))` on `sr_conv`: every dense block in one packed buffer, no copies.
+
+    Two packed buffers take turns: a block reads its input from the first channels of one, its growth convs append to
+    it, and conv5 writes the block output (with the scaled residuals) into the other. `start` keeps each RRDB's input
+    for its residual; the RRDB's last conv5 also writes its output there (each element read right before).
+    """
+    lib = sr_conv.load(feature.device)
+    b, c, h, w = feature.shape
+    width = m.body[0].rdb1.conv5.in_channels
+    pair = [
+        torch.empty((b, width, h, w), device=feature.device, dtype=feature.dtype, memory_format=torch.channels_last)
+        for _ in range(2)
+    ]
+    pair[0][:, :c].copy_(feature)
+    start = feature.clone(memory_format=torch.channels_last)
+    i = 0
+    for rrdb in m.body:
+        for j, rdb in enumerate((rrdb.rdb1, rrdb.rdb2, rrdb.rdb3)):
+            packed, k = pair[i], c
+            for conv in (rdb.conv1, rdb.conv2, rdb.conv3, rdb.conv4):
+                lib.conv(packed[:, :k], conv.weight, conv.bias, packed[:, k : k + conv.out_channels])
+                k += conv.out_channels
+            i = 1 - i
+            last = j == 2  # noqa: PLR2004 - the RRDB's last block
+            lib.conv(
+                packed,
+                rdb.conv5.weight,
+                rdb.conv5.bias,
+                pair[i][:, :c],
+                residual=packed[:, :c],
+                outer=start if last else None,
+                copy=start if last else None,
+            )
+    last_out = pair[i][:, :c]
+    del start, pair, packed  # free the other buffer before the output is allocated
+    out = torch.empty_like(feature, memory_format=torch.channels_last)
+    return lib.conv(last_out, m.conv_body.weight, m.conv_body.bias, out, residual=feature, scale=1.0)
+
+
+def _fusable(m: RRDBNet) -> bool:
+    """`_fused_trunk` takes 3x3 convolutions with channel counts in multiples of 8 (the 16-byte vector loads)."""
+    convs = [m.conv_body, *(cv for blk in m.body for rdb in (blk.rdb1, blk.rdb2, blk.rdb3) for cv in rdb.children())]
+    return all(
+        cv.kernel_size == (3, 3)
+        and cv.padding == (1, 1)
+        and cv.stride == (1, 1)
+        and cv.dilation == (1, 1)
+        and cv.groups == 1
+        and cv.bias is not None
+        and cv.in_channels % 8 == 0
+        and cv.out_channels % 8 == 0
+        for cv in convs
+        if isinstance(cv, torch.nn.Conv2d)
+    )
+
+
 class Kernels(Portable):
     """float16, channels-last, fp16-accumulate convolutions (`cudnn_hacc`)."""
 
@@ -167,6 +224,11 @@ class Kernels(Portable):
         super().__init__(ctx)
         cudnn_hacc.load(ctx.device)
         sr_ops.load(ctx.device)
+        # the dense blocks on sr_conv: growth convs read their packed input in place (cuDNN copied it first) with bias +
+        # LeakyReLU, conv5 with both residuals in the epilogue (x4plus 512^2: 324.9 -> 255.4 ms)
+        self.fused = _fusable(self.net)
+        if self.fused:
+            sr_conv.load(ctx.device)
         # 4 instead of 9 multiply-adds per pixel and no upsampled maps (anime-6b 512^2: 129.7 -> 119.9 ms,
         # error against float32 unchanged)
         self.ups: _Ups = [
@@ -190,7 +252,7 @@ class Kernels(Portable):
 
     def _upscale(self, image: torch.Tensor) -> torch.Tensor:
         with fp16_accumulate():
-            return _stripe_forward(self.net, image, self.ups)
+            return _stripe_forward(self.net, image, self.ups, fused=self.fused)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
