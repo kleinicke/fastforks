@@ -1,4 +1,4 @@
-"""Flash attention forward (head dim 64) with fp16-accumulate tensor-core products.
+"""Flash attention forward (head dim 64 or 40) with fp16-accumulate tensor-core products.
 
 P V always accumulates in fp16 (P <= 1). The scores Q K^T accumulate in fp32 by default; `fp16_scores=True` takes the
 faster fp16-accumulate kernel, only for callers whose raw scores |q.k| stay far below the fp16 range (SD2.1 UNets reach
@@ -13,10 +13,11 @@ import torch.nn.functional as F
 
 from fastforks._core.kernels import cubin_library
 
-SIGNATURES = {f"flash64{s}_m{m}": "pppp" + "l" * 12 + "iif" for s in ("", "s") for m in (1, 2)}
+SIGNATURES = {f"flash{d}{s}_m{m}": "pppp" + "l" * 12 + "iif" for d in (64, 40) for s in ("", "s") for m in (1, 2)}
 SIGNATURES.update({f"flash64{s}_rp_m{m}": "pppppp" + "l" * 18 + "iifi" for s in ("", "s") for m in (1, 2)})
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 HEAD_DIM = 64
+NATIVE_DIMS = (64, 40)  # head dims with their own kernels; other multiples of 8 below 64 are zero-padded to 64
 _ROWS = 64  # query rows per block and m16 tile (4 warps)
 
 
@@ -26,36 +27,36 @@ def attention(  # noqa: PLR0913 - the kernel options
     v: torch.Tensor,
     *,
     tiles: int = 2,
-    scale_dim: int = HEAD_DIM,
+    scale_dim: int | None = None,
     fp16_scores: bool = False,
 ) -> torch.Tensor:
     """`softmax(q k^T / sqrt(d)) v` for fp16 `[B, H, N, d]` tensors (any batch/head/token strides, d contiguous).
 
-    d = 64, or a multiple of 8 below it (zero-padded to 64).
+    d = 64 or 40, or another multiple of 8 below 64 (zero-padded to 64).
     Returns a new `[B, H, Nq, d]` tensor laid out `[B, Nq, H, d]` in memory (a transposed view), as the caller's
     `[B, Nq, H * d]` output projection wants.
     """
     b, h, nq, d = q.shape
     nk = k.shape[2]
-    if d < HEAD_DIM and d % 8 == 0 and d > 0:  # zero columns change neither the scores nor the used output columns
+    if d not in NATIVE_DIMS and 0 < d < HEAD_DIM and d % 8 == 0:  # zero columns change no score or used output
         pad = (0, HEAD_DIM - d)
         q, k, v = (F.pad(t, pad) for t in (q, k, v))
         return attention(q, k, v, tiles=tiles, scale_dim=d, fp16_scores=fp16_scores)[..., :d]
     if (
-        d != HEAD_DIM
+        d not in NATIVE_DIMS
         or k.shape != (b, h, nk, d)
         or v.shape != (b, h, nk, d)
         or any(t.dtype != torch.float16 or t.stride(-1) != 1 or t.data_ptr() % 16 for t in (q, k, v))
         or any(t.stride(i) % 8 for t in (q, k, v) for i in range(3))
     ):
-        msg = "Expected fp16 [B, H, N, 64] tensors with unit head-dim stride and 16-byte aligned rows"
+        msg = "Expected fp16 [B, H, N, 64 or 40] tensors with unit head-dim stride and 16-byte aligned rows"
         raise ValueError(msg)
     out = q.new_empty((b, nq, h, d)).transpose(1, 2)
     strides = [*q.stride()[:3], *k.stride()[:3], *v.stride()[:3], *out.stride()[:3]]
     block_rows = 4 * 16 * tiles
     grid = (-(-nq // block_rows), h, b)
     load(q.device).launch(
-        f"flash64{'' if fp16_scores else 's'}_m{tiles}",
+        f"flash{d}{'' if fp16_scores else 's'}_m{tiles}",
         grid,
         (128, 1, 1),
         q,
@@ -65,7 +66,7 @@ def attention(  # noqa: PLR0913 - the kernel options
         *strides,
         nq,
         nk,
-        math.log2(math.e) / math.sqrt(scale_dim),
+        math.log2(math.e) / math.sqrt(scale_dim or d),
     )
     return out
 

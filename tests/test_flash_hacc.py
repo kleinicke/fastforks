@@ -1,10 +1,12 @@
-"""flash_hacc: fp16-accumulate flash attention agrees with SDPA (head dims 64 and zero-padded 40, ragged lengths).
+"""flash_hacc: fp16-accumulate flash attention agrees with SDPA (head dims 64, 40 and padded 32, ragged lengths).
 
 The default kernels accumulate the scores in fp32: raw scores beyond the fp16 range (SD2.1 UNets: |q.k| ~ 3e5) must
 stay exact, there and in every caller.
 """
 
 from __future__ import annotations
+
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -16,7 +18,7 @@ from fastforks.kernels import flash_hacc
 pytestmark = pytest.mark.gpu
 
 
-@pytest.mark.parametrize("d", [64, 40])
+@pytest.mark.parametrize("d", [64, 40, 32])
 @pytest.mark.parametrize(("nq", "nk"), [(1000, 1000), (333, 77)])
 @pytest.mark.parametrize("tiles", [1, 2])
 @pytest.mark.parametrize("scores", ["fp32", "fp16"])
@@ -97,7 +99,8 @@ def test_sd2_self_attention_large_scores() -> None:
     x = torch.randn(2, fast.FLASH_MIN_TOKENS + 512, 320, device="cuda").half()
     try:
         with torch.inference_mode():
-            o, ref = fast.Fast.self_attention(None, a, x), a(x)
+            o = fast.Fast.self_attention(SimpleNamespace(gemm=None), SimpleNamespace(attn1=a), x)
+            o, ref = a.to_out[0](o), a(x)
     except KernelUnavailableError as e:
         pytest.skip(str(e))
     assert torch.isfinite(o).all()

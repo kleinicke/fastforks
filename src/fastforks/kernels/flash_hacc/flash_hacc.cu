@@ -1,16 +1,17 @@
-// Flash attention forward for head dimension 64 with fp16-accumulate tensor-core products (FastForks).
+// Flash attention forward for head dimension 64 or 40 with fp16-accumulate tensor-core products (FastForks).
 // Each 64-key partial P V accumulates in fp16 (mma.m16n8k16.f16, twice the fp32-accumulate rate on GeForce; P <= 1);
 // S = Q K^T accumulates in fp32 (flash64s_*) or in fp16 (flash64_*: only for inputs whose raw scores stay far below
 // the fp16 range: SD2.1 UNets reach |q.k| ~ 3e5, which overflows to inf/NaN, and the fp16 spacing of large scores is
 // already coarse in softmax units). The running maximum, the softmax sums and the output O stay fp32 (O gets the
-// partial after every 64-key tile). Layout [batch, head, token, 64] with arbitrary batch/head/token strides, head dim
-// contiguous.
+// partial after every 64-key tile). Layout [batch, head, token, DH] with arbitrary batch/head/token strides, head dim
+// contiguous. Head dim 40 (SD1/2 UNets' first level) runs natively: Q K^T over 48 (3 k-steps, the 8 padding columns
+// zero in shared memory), P V over 5 n8 tiles, no padded copies in global memory.
 #include <cuda_fp16.h>
 #include <stdint.h>
 
 namespace {
 
-constexpr int D = 64;
+constexpr int D = 64;       // shared-memory row width (halves); head dims below 64 use the first columns
 constexpr int BN = 64;      // keys per tile
 constexpr int THREADS = 128;  // 4 warps
 
@@ -29,6 +30,16 @@ __device__ __forceinline__ void cp_wait_all() { asm volatile("cp.async.wait_grou
 __device__ __forceinline__ void ldmatrix_x4(uint32_t& r0, uint32_t& r1, uint32_t& r2, uint32_t& r3, const void* p) {
     asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0,%1,%2,%3}, [%4];\n"
                  : "=r"(r0), "=r"(r1), "=r"(r2), "=r"(r3)
+                 : "r"(smem_addr(p)));
+}
+
+__device__ __forceinline__ void ldmatrix_x2(uint32_t& r0, uint32_t& r1, const void* p) {
+    asm volatile("ldmatrix.sync.aligned.m8n8.x2.shared.b16 {%0,%1}, [%2];\n" : "=r"(r0), "=r"(r1) : "r"(smem_addr(p)));
+}
+
+__device__ __forceinline__ void ldmatrix_x2_t(uint32_t& r0, uint32_t& r1, const void* p) {
+    asm volatile("ldmatrix.sync.aligned.m8n8.x2.trans.shared.b16 {%0,%1}, [%2];\n"
+                 : "=r"(r0), "=r"(r1)
                  : "r"(smem_addr(p)));
 }
 
@@ -83,11 +94,15 @@ struct Rel {
     int kwid;
 };
 
-template <int MT, bool RP, bool S32>
+template <int DH, int MT, bool RP, bool S32>
 __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half* __restrict__ k,
                                       const __half* __restrict__ v, __half* __restrict__ o, const int64_t* st, int nq,
                                       int nk, float scale_log2, Rel rel = Rel{nullptr, nullptr, nullptr, 1}) {
     constexpr int BM = 4 * 16 * MT;
+    static_assert(DH % 8 == 0 && DH <= D, "head dim: multiple of 8, at most 64");
+    constexpr int KS = (DH + 15) / 16;  // Q K^T k-steps of 16
+    constexpr int CQ = 2 * KS;          // Q / K chunks of 8 halves read by the k-steps (the ones past DH are zero)
+    constexpr int CV = DH / 8;          // chunks per row in global memory (= P V n8 tiles)
     __shared__ __align__(128) __half smem[2 * 2 * BN * D];  // 2 stages x (K, V); Q aliases it at the start
     const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
     const int b = blockIdx.z, h = blockIdx.y, q0 = blockIdx.x * BM;
@@ -107,30 +122,35 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
     }
 
     // Q tile -> smem (aliased) -> register fragments
-    for (int i = tid; i < BM * 8; i += THREADS) {
-        int r = i >> 3, c = i & 7;
-        bool ok = q0 + r < nq;
-        cp_async16(tile_ptr(smem, r, c), q + (int64_t)(ok ? q0 + r : 0) * sq + c * 8, ok);
+    for (int i = tid; i < BM * CQ; i += THREADS) {
+        int r = i / CQ, c = i - r * CQ;
+        bool ok = q0 + r < nq && c < CV;
+        cp_async16(tile_ptr(smem, r, c), q + (int64_t)(ok ? q0 + r : 0) * sq + (ok ? c : 0) * 8, ok);
     }
     cp_commit();
     cp_wait_all();
     __syncthreads();
-    uint32_t qf[MT][4][4];
+    uint32_t qf[MT][KS][4];
 #pragma unroll
     for (int mt = 0; mt < MT; ++mt)
 #pragma unroll
-        for (int ks = 0; ks < 4; ++ks) {
+        for (int ks = 0; ks < KS; ++ks) {
             int row = warp * 16 * MT + mt * 16 + (lane & 15);
             ldmatrix_x4(qf[mt][ks][0], qf[mt][ks][1], qf[mt][ks][2], qf[mt][ks][3],
                         tile_ptr(smem, row, ks * 2 + (lane >> 4)));
         }
     __syncthreads();
+    if constexpr (CQ > CV)  // K columns DH..16 * KS of both stages stay zero (the loads below never write them)
+        for (int i = tid; i < 2 * BN * (CQ - CV); i += THREADS) {
+            int r = i / (CQ - CV), c = CV + i - r * (CQ - CV);
+            *reinterpret_cast<uint4*>(tile_ptr(smem + (r / BN) * 2 * BN * D, r % BN, c)) = make_uint4(0, 0, 0, 0);
+        }
 
     auto load_kv = [&](int tile, int stage) {
         __half* ks_ = smem + stage * 2 * BN * D;
         __half* vs_ = ks_ + BN * D;
-        for (int i = tid; i < BN * 8; i += THREADS) {
-            int r = i >> 3, c = i & 7;
+        for (int i = tid; i < BN * CV; i += THREADS) {
+            int r = i / CV, c = i - r * CV;
             int key = tile * BN + r;
             bool ok = key < nk;
             int64_t kk = ok ? key : 0;
@@ -140,14 +160,14 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
         cp_commit();
     };
 
-    float oacc[MT][8][4];
+    float oacc[MT][CV][4];
     float m[MT][2], l[MT][2];
 #pragma unroll
     for (int mt = 0; mt < MT; ++mt) {
         m[mt][0] = m[mt][1] = -1e30f;
         l[mt][0] = l[mt][1] = 0.f;
 #pragma unroll
-        for (int dn = 0; dn < 8; ++dn)
+        for (int dn = 0; dn < CV; ++dn)
             oacc[mt][dn][0] = oacc[mt][dn][1] = oacc[mt][dn][2] = oacc[mt][dn][3] = 0.f;
     }
 
@@ -172,7 +192,7 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
 #pragma unroll
         for (int nt = 0; nt < 8; ++nt) {
 #pragma unroll
-            for (int j = 0; j < 2; ++j) {
+            for (int j = 0; j < KS / 2; ++j) {
                 uint32_t b0, b1, b2, b3;
                 int row = nt * 8 + (lane & 7);
                 ldmatrix_x4(b0, b1, b2, b3, tile_ptr(const_cast<__half*>(ks_), row, 4 * j + (lane >> 3)));
@@ -185,6 +205,18 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
                         mma16816(s[mt][nt][0], s[mt][nt][1], qf[mt][2 * j], b0, b1, s[mt][nt][0], s[mt][nt][1]);
                         mma16816(s[mt][nt][0], s[mt][nt][1], qf[mt][2 * j + 1], b2, b3, s[mt][nt][0], s[mt][nt][1]);
                     }
+                }
+            }
+            if constexpr (KS & 1) {  // last k-step alone (head dim 40: columns 32..47)
+                uint32_t b0, b1;
+                int row = nt * 8 + (lane & 7);
+                ldmatrix_x2(b0, b1, tile_ptr(const_cast<__half*>(ks_), row, 2 * (KS - 1) + ((lane >> 3) & 1)));
+#pragma unroll
+                for (int mt = 0; mt < MT; ++mt) {
+                    if constexpr (S32)
+                        mma16816_f32(s32[mt][nt], qf[mt][KS - 1], b0, b1);
+                    else
+                        mma16816(s[mt][nt][0], s[mt][nt][1], qf[mt][KS - 1], b0, b1, s[mt][nt][0], s[mt][nt][1]);
                 }
             }
         }
@@ -261,14 +293,14 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
 #pragma unroll
         for (int mt = 0; mt < MT; ++mt)
 #pragma unroll
-            for (int dn = 0; dn < 8; ++dn) {
+            for (int dn = 0; dn < CV; ++dn) {
                 oacc[mt][dn][0] *= alpha[mt][0];
                 oacc[mt][dn][1] *= alpha[mt][0];
                 oacc[mt][dn][2] *= alpha[mt][1];
                 oacc[mt][dn][3] *= alpha[mt][1];
             }
 #pragma unroll
-        for (int j = 0; j < 4; ++j) {  // pairs of d n-tiles
+        for (int j = 0; j < CV / 2; ++j) {  // pairs of d n-tiles
             uint32_t part[MT][2][2];
 #pragma unroll
             for (int mt = 0; mt < MT; ++mt) part[mt][0][0] = part[mt][0][1] = part[mt][1][0] = part[mt][1][1] = 0;
@@ -298,6 +330,32 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
                     oa[3] += c.y;
                 }
         }
+        if constexpr (CV & 1) {  // last d n-tile alone (head dim 40: columns 32..39)
+            uint32_t part[MT][2];
+#pragma unroll
+            for (int mt = 0; mt < MT; ++mt) part[mt][0] = part[mt][1] = 0;
+#pragma unroll
+            for (int kk = 0; kk < 4; ++kk) {
+                uint32_t b0, b1;
+                int row = kk * 16 + ((lane >> 3) & 1) * 8 + (lane & 7);
+                ldmatrix_x2_t(b0, b1, tile_ptr(const_cast<__half*>(vs_), row, CV - 1));
+#pragma unroll
+                for (int mt = 0; mt < MT; ++mt) {
+                    uint32_t a[4] = {pf[mt][2 * kk][0], pf[mt][2 * kk][1], pf[mt][2 * kk + 1][0],
+                                     pf[mt][2 * kk + 1][1]};
+                    mma16816(part[mt][0], part[mt][1], a, b0, b1, part[mt][0], part[mt][1]);
+                }
+            }
+#pragma unroll
+            for (int mt = 0; mt < MT; ++mt) {
+                float2 a = unpack_half2(part[mt][0]), c = unpack_half2(part[mt][1]);
+                float* oa = oacc[mt][CV - 1];
+                oa[0] += a.x;
+                oa[1] += a.y;
+                oa[2] += c.x;
+                oa[3] += c.y;
+            }
+        }
     }
 
     // finalize
@@ -313,7 +371,7 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
         }
         int row0 = q0 + warp * 16 * MT + mt * 16 + (lane >> 2);
 #pragma unroll
-        for (int dn = 0; dn < 8; ++dn) {
+        for (int dn = 0; dn < CV; ++dn) {
             int col = dn * 8 + 2 * (lane & 3);
             if (row0 < nq)
                 *reinterpret_cast<uint32_t*>(o + (int64_t)row0 * so + col) =
@@ -327,13 +385,13 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
 
 }  // namespace
 
-// st: q (b, h, n), k (b, h, n), v (b, h, n), o (b, h, n) strides in elements; flash64s_*: fp32 scores
+// st: q (b, h, n), k (b, h, n), v (b, h, n), o (b, h, n) strides in elements; flash64s_* / flash40s_*: fp32 scores
 extern "C" __global__ void __launch_bounds__(128)
     flash64_m1(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
                int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
                int64_t on, int nq, int nk, float scale_log2) {
     const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
-    flash<1, false, false>(q, k, v, o, st, nq, nk, scale_log2);
+    flash<64, 1, false, false>(q, k, v, o, st, nq, nk, scale_log2);
 }
 
 extern "C" __global__ void __launch_bounds__(128)
@@ -341,7 +399,7 @@ extern "C" __global__ void __launch_bounds__(128)
                int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
                int64_t on, int nq, int nk, float scale_log2) {
     const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
-    flash<2, false, false>(q, k, v, o, st, nq, nk, scale_log2);
+    flash<64, 2, false, false>(q, k, v, o, st, nq, nk, scale_log2);
 }
 
 extern "C" __global__ void __launch_bounds__(128)
@@ -349,7 +407,7 @@ extern "C" __global__ void __launch_bounds__(128)
                int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
                int64_t on, int nq, int nk, float scale_log2) {
     const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
-    flash<1, false, true>(q, k, v, o, st, nq, nk, scale_log2);
+    flash<64, 1, false, true>(q, k, v, o, st, nq, nk, scale_log2);
 }
 
 extern "C" __global__ void __launch_bounds__(128)
@@ -357,7 +415,7 @@ extern "C" __global__ void __launch_bounds__(128)
                int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
                int64_t on, int nq, int nk, float scale_log2) {
     const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
-    flash<2, false, true>(q, k, v, o, st, nq, nk, scale_log2);
+    flash<64, 2, false, true>(q, k, v, o, st, nq, nk, scale_log2);
 }
 
 extern "C" __global__ void __launch_bounds__(128)
@@ -367,7 +425,7 @@ extern "C" __global__ void __launch_bounds__(128)
                   int64_t wh, int64_t wn, int nq, int nk, float scale_log2, int kwid) {
     const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
     const int64_t rs[6] = {hb, hh_, hn, wb, wh, wn};
-    flash<1, true, false>(q, k, v, o, st, nq, nk, scale_log2, Rel{relh, relw, rs, kwid});
+    flash<64, 1, true, false>(q, k, v, o, st, nq, nk, scale_log2, Rel{relh, relw, rs, kwid});
 }
 
 extern "C" __global__ void __launch_bounds__(128)
@@ -377,7 +435,7 @@ extern "C" __global__ void __launch_bounds__(128)
                   int64_t wh, int64_t wn, int nq, int nk, float scale_log2, int kwid) {
     const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
     const int64_t rs[6] = {hb, hh_, hn, wb, wh, wn};
-    flash<2, true, false>(q, k, v, o, st, nq, nk, scale_log2, Rel{relh, relw, rs, kwid});
+    flash<64, 2, true, false>(q, k, v, o, st, nq, nk, scale_log2, Rel{relh, relw, rs, kwid});
 }
 
 extern "C" __global__ void __launch_bounds__(128)
@@ -387,7 +445,7 @@ extern "C" __global__ void __launch_bounds__(128)
                   int64_t wh, int64_t wn, int nq, int nk, float scale_log2, int kwid) {
     const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
     const int64_t rs[6] = {hb, hh_, hn, wb, wh, wn};
-    flash<1, true, true>(q, k, v, o, st, nq, nk, scale_log2, Rel{relh, relw, rs, kwid});
+    flash<64, 1, true, true>(q, k, v, o, st, nq, nk, scale_log2, Rel{relh, relw, rs, kwid});
 }
 
 extern "C" __global__ void __launch_bounds__(128)
@@ -397,5 +455,37 @@ extern "C" __global__ void __launch_bounds__(128)
                   int64_t wh, int64_t wn, int nq, int nk, float scale_log2, int kwid) {
     const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
     const int64_t rs[6] = {hb, hh_, hn, wb, wh, wn};
-    flash<2, true, true>(q, k, v, o, st, nq, nk, scale_log2, Rel{relh, relw, rs, kwid});
+    flash<64, 2, true, true>(q, k, v, o, st, nq, nk, scale_log2, Rel{relh, relw, rs, kwid});
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash40_m1(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
+               int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
+               int64_t on, int nq, int nk, float scale_log2) {
+    const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<40, 1, false, false>(q, k, v, o, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash40s_m1(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
+               int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
+               int64_t on, int nq, int nk, float scale_log2) {
+    const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<40, 1, false, true>(q, k, v, o, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash40_m2(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
+               int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
+               int64_t on, int nq, int nk, float scale_log2) {
+    const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<40, 2, false, false>(q, k, v, o, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash40s_m2(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
+               int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
+               int64_t on, int nq, int nk, float scale_log2) {
+    const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<40, 2, false, true>(q, k, v, o, st, nq, nk, scale_log2);
 }
