@@ -7,7 +7,7 @@ Cells checked per model id: original (fp16 or fp32), portable, kernels (only whe
 
 78 cells not "ok": compile 7, original16 12, tensorrt 59
 
-## never measured (20)
+## never measured (20) - state BEFORE the fill; the 4 mediapipe cells (face/hand compile + tensorrt @ 1080x1920), cellpose-sam, 5 flow tensorrt and sapiens2-seg cells are measured since, see 'After the fill' and the mediapipe table below
 
 - `cellpose-sam` compile @ 2048x2048
 - `cellpose-sam` tensorrt @ 2048x2048
