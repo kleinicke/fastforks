@@ -60,7 +60,7 @@ def _lookup(geo, disp, coords, ndisps=None):
         x0 = dx + disp.reshape(b * h * w, 1, 1, 1)
     g = _sample(geo.geo_volume, x0).view(b, h, w, -1)
     c = _sample(geo.init_corr, coords.reshape(b * h * w, 1, 1, 1) - disp.reshape(b * h * w, 1, 1, 1) + dx)
-    return torch.cat([g, c.view(b, h, w, -1)], -1).permute(0, 3, 1, 2).contiguous().float()
+    return torch.cat([g, c.view(b, h, w, -1)], -1).permute(0, 3, 1, 2).float()  # a channels-last view: no NCHW copy
 
 
 def _nchw32(x):
@@ -185,9 +185,11 @@ def _forward(self, image1, image2, selective):
                       iter04=(self.args.n_gru_layers >= 1 and i >= 2))
             if i == 2 and itr == iters_list[2] - 1:  # last 1/4 iteration: dual-branch update (its mono half is unused)
                 with _f32(dev):
-                    fr, fl = _nchw32(feat_right), feat_left.float()
-                    flaw_mono = warp(fr, disp_mono_list[i]) - fl
-                    flaw_stereo = warp(fr, disp) - fl
+                    fr, fl = _nchw32(feat_right), feat_left
+                    # fp32 subtraction written straight to fl's layout / dtype (no fp32 copy of the 288-channel map;
+                    # the update block's convs round it to fp16 anyway)
+                    flaw_mono = torch.sub(warp(fr, disp_mono_list[i]), fl, out=torch.empty_like(fl))
+                    flaw_stereo = torch.sub(warp(fr, disp), fl, out=torch.empty_like(fl))
                     geo_feat_mono = _lookup(geo_fn, disp_mono_list[i], coords, nd)
                 net_list, mask_feat, delta_disp = self.update_block_mix_stereo(
                     net_list, inp_list, flaw_stereo, disp, geo_feat, flaw_mono, disp_mono_list[i], geo_feat_mono,

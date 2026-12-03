@@ -32,7 +32,7 @@ class ConvGRU(nn.Module):
 
     def forward(self, h, cz, cr, cq, *x_list):
 
-        x = torch.cat(x_list, dim=1)
+        x = torch.cat([t.to(h.dtype) for t in x_list], dim=1)  # a mixed fp16 / fp32 list: the convs round it to fp16 anyway
         hx = torch.cat([h, x], dim=1)
         z = torch.sigmoid(self.convz(hx) + cz)
         r = torch.sigmoid(self.convr(hx) + cr)
@@ -239,9 +239,9 @@ class BasicMotionEncoder_mix(nn.Module):
 
 
     def forward(self, disp, corr, flaw_stereo, disp_mono, corr_mono, flaw_mono):
-        cor = F.relu(self.convc1(torch.cat([corr, flaw_stereo], dim=1)))
+        cor = F.relu(self.convc1(torch.cat([corr.to(flaw_stereo.dtype), flaw_stereo], dim=1)))
         cor = F.relu(self.convc2(cor))
-        cor_mono = F.relu(self.convc1_mono(torch.cat([corr_mono, flaw_mono], dim=1)))
+        cor_mono = F.relu(self.convc1_mono(torch.cat([corr_mono.to(flaw_mono.dtype), flaw_mono], dim=1)))
         cor_mono = F.relu(self.convc2_mono(cor_mono))
 
         disp_ = F.relu(self.convd1(disp))
@@ -324,7 +324,7 @@ class BasicMotionEncoder_2(nn.Module):
     def forward(self, disp, corr, flaw_stereo, disp_mono, corr_mono, flaw_mono, confidence):
         cor = F.relu(self.convc1(torch.cat([corr, flaw_stereo, confidence], dim=1)))
         cor = F.relu(self.convc2(cor))
-        cor_mono = F.relu(self.convc1_mono(torch.cat([corr_mono, flaw_mono], dim=1)))
+        cor_mono = F.relu(self.convc1_mono(torch.cat([corr_mono.to(flaw_mono.dtype), flaw_mono], dim=1)))
         cor_mono = F.relu(self.convc2_mono(cor_mono))
 
         disp_ = F.relu(self.convd1(disp))
@@ -566,9 +566,9 @@ class BasicMotionEncoder_mix2(nn.Module):
 
 
     def forward(self, disp, corr, flaw_stereo, disp_mono, corr_mono, flaw_mono):
-        cor = F.relu(self.convc1(torch.cat([corr, flaw_stereo], dim=1)))
+        cor = F.relu(self.convc1(torch.cat([corr.to(flaw_stereo.dtype), flaw_stereo], dim=1)))
         cor = F.relu(self.convc2(cor))
-        cor_mono = F.relu(self.convc1_mono(torch.cat([corr_mono, flaw_mono], dim=1)))
+        cor_mono = F.relu(self.convc1_mono(torch.cat([corr_mono.to(flaw_mono.dtype), flaw_mono], dim=1)))
         cor_mono = F.relu(self.convc2_mono(cor_mono))
 
         disp_ = F.relu(self.convd1(disp))

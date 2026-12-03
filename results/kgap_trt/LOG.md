@@ -311,3 +311,14 @@ shared/convnext_trunk now runs the tiled `fs.dwconv7_nhwc` kernel for batch 1 (c
 - tapir profile (133 ms GPU): fp32 grid_sample 18.8 ms, copies ~20 ms, mixer `.sum(-1)` reduce 10.9 ms (192 calls; four strided adds measured 129 -> 79 us per call at a guessed shape); not applied (~3 % total).
 - gem-x-body golden mismatch: golden.toml expects sha256 4193fed7...7ffe for gem-x-body@1.npz, the file in golden/ (dated 12-02) hashes to 50b7a26a...f62c.
 - 2026-12-03 detr_ops (rtdetrv2 / dfine / deim / rtdetrv4): fused deformable cross-attention (softmax, locations, bilinear gather, sum in one launch) + Pillow-exact input step in 2 launches (was ~20 host launches outside the graph). Admitted graphs 800x1344: deim-m 5.08 -> 4.40, rtdetrv2-s 4.12 -> 3.42, dfine-n 2.50 -> 2.11 ms; graph parity 0; goldens re-recorded (rtdetrv2-l mean 0.044 -> 0.034 px). ../results/2026-12-03_detr_ops.md
+
+
+## 2026-12-03 rt-monster++ fp32-region copies (994x1482, kernels, RTX 5060 Ti)
+Source of the 288-channel / mixed-dtype copies: ConvGRU `cat([h fp16, x fp32])` promoted to fp32 and the convs re-cast it
+(update.py), the last-iteration flaw maps (`fl.float()` fp32 copy), `_lookup`'s NCHW `.contiguous()`.
+Fix: cast x_list / corr to the hidden / flaw dtype before the cat, write flaw = warp - fl straight into fl's dtype/layout,
+return the lookup as a channels-last view. Numerics unchanged (the convs rounded to fp16 anyway).
+rt-monster-plusplus-mix-all: 82.2 -> 77.6 ms (TRT 44.1), peak reserved 1442 -> 1224 MB.
+Goldens monster-mix-all, monster-plusplus-mix-all, monster-sceneflow, rt-monster-plusplus: kernels + portable PASS;
+policy suite PASS; tests/test_stereo_monster_gwc.py needs a weights download (fails offline, unrelated).
+Commit: see git log (stereo: rt-monster fp32-region copies).
