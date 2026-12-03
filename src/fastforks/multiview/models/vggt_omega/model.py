@@ -12,9 +12,10 @@ embed (24 blocks) and aggregator (24 frame + 24 inter-frame blocks) with fp16 we
 residual stream (upstream runs them under bf16 autocast with fp32 LayerNorms and RoPE), the k-bias mask folded into the
 qkv bias, LayerScale + residual as addcmul into the fp32 stream; DPT dense head fp16 channels-last with the two final
 1x1 convs (depth / confidence) as one fp32 linear; camera head fp32 as upstream. Kernels = `kernels`: the `fastbb`
-head-dim-64 flash kernel with fp16 accumulation, fp16-accumulate GEMMs except the MLP fc2, and the Triton fusions as
-the `vggt_omega` CUDA kernels (LayerNorm fp32 -> fp16, residual add + LayerNorm, in-place q / k LayerNorm + RoPE with
-the softmax scale folded into q: the flash kernel accumulates q k^T in fp16, unscaled q overflows on real views).
+head-dim-64 flash kernel with fp16 accumulation, fp16-accumulate `dpt_fused` GEMMs (fc1 with its GELU epilogue), and
+the Triton fusions as the `vggt_omega` CUDA kernels (LayerNorm fp32 -> fp16, residual add + LayerNorm, in-place q / k
+LayerNorm + RoPE with the softmax scale folded into q: the flash kernel accumulates q k^T in fp16, unscaled q
+overflows on real views).
 """
 
 from __future__ import annotations
@@ -468,7 +469,7 @@ class Portable(_Fast):
 
 
 class Kernels(_Fast):
-    """kernels: `fastbb` flash attention (fp16 accumulation), fp16-acc GEMMs (not fc2), `vggt_omega` fusions."""
+    """kernels: `fastbb` flash attention (fp16 accumulation), fp16-acc `dpt_fused` GEMMs, `vggt_omega` fusions."""
 
     gacc = True
     dense_chunk = 2  # bound full-resolution features while refining multiple views
@@ -551,8 +552,8 @@ class Kernels(_Fast):
         if not x.is_contiguous():
             msg = "VGGT-Omega kernels: the residual stream must be contiguous"
             raise ValueError(msg)
-        qkv = F.linear(self.ln(x, p.n1, p.eps1), p.wqkv, p.bqkv).view(b, n, 3, p.heads, c // p.heads)
-        o = F.linear(self._qk_attn(p, qkv, rope, pre), p.wp, p.bp)
+        qkv = self.dpt.gemm(self.ln(x, p.n1, p.eps1), p.wqkv, p.bqkv).view(b, n, 3, p.heads, c // p.heads)
+        o = self.dpt.gemm(self._qk_attn(p, qkv, rope, pre), p.wp, p.bp)
         del qkv
         x1 = torch.empty_like(x)
         y = torch.empty(b * n, c, device=x.device, dtype=torch.float16)
@@ -560,9 +561,8 @@ class Kernels(_Fast):
         del o
         hdn = self.dpt.gemm(y, p.w1, p.b1, act=self.dpt.gelu)  # fc1 + bias + erf GELU in one epilogue
         del y
-        torch.backends.cuda.matmul.allow_fp16_accumulation = False  # fc2 accumulates in fp32 (`nofc2`)
-        o = F.linear(hdn, p.w2, p.b2)
-        torch.backends.cuda.matmul.allow_fp16_accumulation = True
+        # fc2 accumulates in fp16 too: ETH3D (13 sets) AbsRel / a2 / a5 / a10 as with fp32 accumulation, -13 % runtime
+        o = self.dpt.gemm(hdn, p.w2, p.b2)
         return x1.addcmul_(o.view(b, n, c), p.g2)
 
     def attention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:

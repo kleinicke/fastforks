@@ -11,8 +11,8 @@ stay at the network resolution; their means are upstream's points (pixel index `
 
 The fp16 and kernels paths are VGGT's (`../vggt/model.py`, copied: families do not import each other): fp16
 aggregator with fused q/k-norm + RoPE, fp16 channels-last DPT heads with the last 1x1 conv in fp32, camera head fp32;
-kernels: `fastbb` flash attention, fp16-accumulate GEMMs, cuDNN fp16-accumulate convs. Upstream runs the aggregator
-under bf16 autocast and the heads in fp32.
+kernels: `fastbb` flash attention, fp16-accumulate `dpt_fused` GEMMs (fc1 + GELU, LayerScale residuals fused), cuDNN
+fp16-accumulate convs. Upstream runs the aggregator under bf16 autocast and the heads in fp32.
 """
 
 from __future__ import annotations
@@ -547,15 +547,17 @@ def _hacc_convs(module: nn.Module) -> int:
 
 
 class Kernels(_Fast):
-    """`fastbb` flash attention (fp16 accumulation), fp16-accumulate GEMMs, cuDNN half-acc DPT convs."""
+    """`fastbb` flash attention (fp16 accumulation), fp16-accumulate `dpt_fused` GEMMs, cuDNN half-acc DPT convs."""
 
     gacc = True
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc, fastbb  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import cudnn_hacc, dpt_fused, fastbb  # noqa: PLC0415 - kernels only
 
         fastbb.load(ctx.device)
+        self.dpt = dpt_fused.load(ctx.device)
+        self._scales: dict[int, torch.Tensor] = {}
         self.flash, self.check_flash64 = fastbb.Flash64("hh"), fastbb.check_flash64
         cudnn_hacc.load(ctx.device)
         agg: Any = self.net.aggregator
@@ -590,6 +592,31 @@ class Kernels(_Fast):
         b, n, h, d = q.shape
         self.check_flash64(q, k, v)
         return self.flash(q, k, v, scale).view(b, n, h * d)
+
+    def block(self, blk: Any, x: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - vendored Block
+        """`_Fast.block` on `dpt_fused` GEMMs: fc1 + GELU and both LayerScale residuals in the epilogues (fp16 acc)."""
+        if torch.is_grad_enabled() or not self._use_fp16_gemm():
+            return super().block(blk, x, tab)
+        k, a, m = self.dpt, blk.attn, blk.mlp
+        bsz, n, c = x.shape
+        nh, d = a.num_heads, c // a.num_heads
+        xn = blk.norm1(x)
+        qk = k.gemm(xn, a.qkv.weight[: 2 * c], a.qkv.bias[: 2 * c])  # contiguous q|k: no copy for group_norm
+        v = k.gemm(xn, a.qkv.weight[2 * c :], a.qkv.bias[2 * c :]).view(bsz, n, nh, d)
+        nrm = F.group_norm(qk.view(bsz * n, 2 * nh, d), 2 * nh, None, None, a.q_norm.eps).view(bsz, n, 2, nh, d)
+        w, bb = self.qk_affine(a)
+        qk = self.rotate(nrm, w, bb, *tab)
+        o = self.attention(qk[:, :, 0], qk[:, :, 1], v, a.scale)
+        x = k.gemm(o, a.proj.weight, a.proj.bias, scale=self._scale(blk.ls1), res=x)
+        hid = k.gemm(blk.norm2(x), m.fc1.weight, m.fc1.bias, act=k.gelu)
+        return k.gemm(hid, m.fc2.weight, m.fc2.bias, scale=self._scale(blk.ls2), res=x, out=x)
+
+    def _scale(self, ls: Any) -> torch.Tensor:  # noqa: ANN401 - vendored LayerScale
+        """The LayerScale `gamma` in fp32 (the epilogue scales in fp32), cached per module."""
+        s = self._scales.get(id(ls))
+        if s is None:
+            s = self._scales[id(ls)] = ls.gamma.detach().float().contiguous()
+        return s
 
 
 class _Upstream(Portable):

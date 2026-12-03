@@ -22,7 +22,7 @@ The fp16 and kernels paths are `mapanything/fast.py` (`FastMapAnything`): encode
 fp16 (weights, stream, attention); info sharing fp16 GEMMs / attention with an fp32 residual stream, LayerScale and
 final norm (upstream: bf16 autocast); DPT fp16 channels-last with the last 1x1 conv fp32; pose / scale heads fp32 (as
 upstream). Kernels: the `fastbb` head-dim-64 flash kernel (fp16 accumulation) in every attention, fp16-accumulate
-GEMMs in the encoder except the SwiGLU down projection (`kernels`: info sharing keeps fp32 accumulation).
+GEMMs in the encoder and info sharing except the SwiGLU down projection.
 """
 
 from __future__ import annotations
@@ -490,7 +490,7 @@ class _Common(Runner):
 
 
 class _Base(_Common):
-    gacc = False  # fp16-accumulate GEMMs in the encoder (except the SwiGLU w3)
+    gacc = False  # fp16-accumulate GEMMs in the encoder and info sharing (except the SwiGLU w3)
     dense_chunk = 8  # views per DPT chunk
     compact_dense_features = False
 
@@ -615,11 +615,12 @@ class _Base(_Common):
         x = torch.cat([t.view(1, v * (n + 1), c), self.net.scale_token.view(1, 1, c)], 1)
         outs = []
         for i, p in enumerate(blocks):
-            if i % 2 == 0:  # global: all views + the scale token
-                x = self.block(p, x)
-            else:  # per view: the scale token sits out
-                y = self.block(p, x[:, :-1].reshape(v, n + 1, c))
-                x = torch.cat([y.view(1, -1, c), x[:, -1:]], 1)
+            with _fp16_accumulate(on=self.gacc):  # ETH3D AbsRel / d1.25 as with fp32 accumulation, -10 % runtime
+                if i % 2 == 0:  # global: all views + the scale token
+                    x = self.block(p, x, w3_fp32acc=self.gacc)
+                else:  # per view: the scale token sits out
+                    y = self.block(p, x[:, :-1].reshape(v, n + 1, c), w3_fp32acc=self.gacc)
+                    x = torch.cat([y.view(1, -1, c), x[:, -1:]], 1)
             if i == self.info_count - 1 or i in INTERMEDIATE:
                 normalized = info.norm(x)
                 if i != self.info_count - 1 and self.compact_dense_features:
@@ -756,7 +757,7 @@ class Portable(_Base):
 
 
 class Kernels(_Base):
-    """`fastbb` flash attention (fp16 accumulation) everywhere, fp16-accumulate encoder GEMMs, not w3."""
+    """`fastbb` flash attention (fp16 accumulation) everywhere, fp16-accumulate encoder / info-sharing GEMMs, not w3."""
 
     gacc = True
 
