@@ -189,6 +189,24 @@ def _profiles(resources: _Resources, *runtimes: _HostRuntime) -> tuple[tuple[obj
 BUILDER_VERSIONS: dict[str, tuple[str, str]] = {
     "coatnet_0_rw_224.sw_in1k@1": ("timm", "1.0.30"),
     "coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k@1": ("timm", "1.0.30"),
+    "focalnet_base_srf.ms_in1k@1": ("timm", "1.0.30"),
+    "focalnet_base_lrf.ms_in1k@1": ("timm", "1.0.30"),
+    "focalnet_small_lrf.ms_in1k@1": ("timm", "1.0.30"),
+    "focalnet_small_srf.ms_in1k@1": ("timm", "1.0.30"),
+    "coatnet_2_rw_224.sw_in12k_ft_in1k@1": ("timm", "1.0.30"),
+    "coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k@1": ("timm", "1.0.30"),
+    "coatnet_rmlp_2_rw_224.sw_in1k@1": ("timm", "1.0.30"),
+    "shvit_s4.in1k@1": ("timm", "1.0.30"),
+    "focalnet_tiny_lrf.ms_in1k@1": ("timm", "1.0.30"),
+    "focalnet_tiny_srf.ms_in1k@1": ("timm", "1.0.30"),
+    "efficientformerv2_s2.snap_dist_in1k@1": ("timm", "1.0.30"),
+    "coatnet_1_rw_224.sw_in1k@1": ("timm", "1.0.30"),
+    "coatnet_rmlp_1_rw_224.sw_in1k@1": ("timm", "1.0.30"),
+    "coatnet_rmlp_1_rw2_224.sw_in12k_ft_in1k@1": ("timm", "1.0.30"),
+    "coatnet_nano_rw_224.sw_in1k@1": ("timm", "1.0.30"),
+    "efficientformerv2_s1.snap_dist_in1k@1": ("timm", "1.0.30"),
+    "coatnet_rmlp_nano_rw_224.sw_in1k@1": ("timm", "1.0.30"),
+    "resnet152.tv2_in1k@1": ("timm", "1.0.30"),
     "mobilenet_v2.tv2_in1k@1": ("torchvision", "0.29.1+cu130"),
     "efficientformerv2_l.snap_dist_in1k@1": ("timm", "1.0.30"),
 }
@@ -645,7 +663,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # deim-n-coco@1 native planar 800x1344. Measured deltas: -8.473 ms (10.955 -> 2.482 ms; reserved 124 -> 160 MB).
+    # deim-n-coco@1 native planar 800x1344. Deltas: -8.473 ms (10.955 -> 2.482; res 124 -> 160 MB).
     # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("deim-n-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
@@ -654,7 +672,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # deim-s-coco@1 native planar 800x1344. Measured deltas: -8.734 ms (12.451 -> 3.717 ms; reserved 138 -> 194 MB).
+    # deim-s-coco@1 native planar 800x1344. Deltas: -8.734 ms (12.451 -> 3.717; res 138 -> 194 MB).
     # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("deim-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
@@ -663,7 +681,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # deim-m-coco@1 native planar 800x1344. Measured deltas: -10.049 ms (15.118 -> 5.069 ms; reserved 156 -> 218 MB).
+    # deim-m-coco@1 native planar 800x1344. Deltas: -10.049 ms (15.118 -> 5.069; res 156 -> 218 MB).
     # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("deim-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
@@ -672,7 +690,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # deim-l-coco@1 native planar 800x1344. Measured deltas: -12.192 ms (18.684 -> 6.492 ms; reserved 194 -> 222 MB).
+    # deim-l-coco@1 native planar 800x1344. Deltas: -12.192 ms (18.684 -> 6.492; res 194 -> 222 MB).
     # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("deim-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
@@ -681,7 +699,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # deim-x-coco@1 native planar 800x1344. Measured deltas: -11.517 ms (21.029 -> 9.512 ms; reserved 260 -> 314 MB).
+    # deim-x-coco@1 native planar 800x1344. Deltas: -11.517 ms (21.029 -> 9.512; res 260 -> 314 MB).
     # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("deim-x-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
@@ -690,7 +708,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # rtdetrv2-s-coco@1 native planar 800x1344. Measured deltas: -4.849 ms (8.957 -> 4.108 ms; reserved 162 -> 236 MB).
+    # rtdetrv2-s-coco@1 native planar 800x1344. Deltas: -4.849 ms (8.957 -> 4.108; res 162 -> 236 MB).
     # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("rtdetrv2-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
@@ -699,7 +717,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # rtdetrv2-ms-coco@1 native planar 800x1344. Measured deltas: -4.164 ms (9.568 -> 5.404 ms; reserved 202 -> 244 MB).
+    # rtdetrv2-ms-coco@1 native planar 800x1344. Deltas: -4.164 ms (9.568 -> 5.404; res 202 -> 244 MB).
     # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("rtdetrv2-ms-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
@@ -708,7 +726,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # rtdetrv2-m-coco@1 native planar 800x1344. Measured deltas: -5.042 ms (10.245 -> 5.203 ms; reserved 184 -> 260 MB).
+    # rtdetrv2-m-coco@1 native planar 800x1344. Deltas: -5.042 ms (10.245 -> 5.203; res 184 -> 260 MB).
     # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("rtdetrv2-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
@@ -717,7 +735,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # rtdetrv2-l-coco@1 native planar 800x1344. Measured deltas: -6.045 ms (12.567 -> 6.522 ms; reserved 216 -> 270 MB).
+    # rtdetrv2-l-coco@1 native planar 800x1344. Deltas: -6.045 ms (12.567 -> 6.522; res 216 -> 270 MB).
     # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("rtdetrv2-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
@@ -726,7 +744,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # rtdetrv2-x-coco@1 native planar 800x1344. Measured deltas: -4.632 ms (13.789 -> 9.157 ms; reserved 278 -> 342 MB).
+    # rtdetrv2-x-coco@1 native planar 800x1344. Deltas: -4.632 ms (13.789 -> 9.157; res 278 -> 342 MB).
     # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("rtdetrv2-x-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
@@ -734,6 +752,458 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
             ("790b95401eca78a3167a2a044aa95a076ba3395354f8ad1caf5c8152eb629cfc",),
         ),
         _TORCH_214_NATIVE,
+    ),
+    # docling-figure-classifier-v2.5@1 224x224. Deltas: -2.467 ms (3.335 -> 0.868; res 68 -> 90 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("docling-figure-classifier-v2.5@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("6bf1e44d6bce316dcade6eb9929d8f8d23b6e8d9d29062b3b4011cff87c7c3cd",)), _TORCH_214_NATIVE
+    ),
+    # rtmpose-t-face6@1 1080x1920. Deltas: -0.503 ms (2.879 -> 2.376; res 184 -> 212 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    (
+        "rtmpose-t-face6@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+                "pose_warp@1589e39c4cb2:sm_120",
+            ),
+            ("df79d9a59eeec3583350bea89d4b59667ed4445d9eb6586344b143ab26f02147",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # focalnet_base_srf.ms_in1k@1 224x224. Deltas: -6.368 ms (11.467 -> 5.099; res 298 -> 460 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("focalnet_base_srf.ms_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("05a7ff7cda7eeb0e9d37f4949fea9dbda64f754ed55bb7465b929c49b32fb155",)), _TORCH_214_NATIVE
+    ),
+    # rtmpose-t-halpe26@1 1080x1920. Deltas: -0.984 ms (2.863 -> 1.879; res 154 -> 186 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    (
+        "rtmpose-t-halpe26@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+                "pose_warp@1589e39c4cb2:sm_120",
+            ),
+            ("6020f8a6746639c0144eb979df0be0baa707af428d0e20a2db8991cf7452e5d6",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # zipdepth-base-npu@1 994x1482. Deltas: -1.131 ms (2.340 -> 1.209; res 118 -> 146 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("zipdepth-base-npu@1", "kernels", "float16", "f32-bchw-contiguous", (994, 1482)): _profiles(
+        (("fvm_conv@f1d064e539e1:sm_120",), ("627c04fda584133ead4310074884a4a037061b4c01ba86e73e492ea30fab570d",)),
+        _TORCH_214_NATIVE,
+    ),
+    # rtmpose-s-face6@1 1080x1920. Deltas: -0.561 ms (3.066 -> 2.505; res 216 -> 250 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    (
+        "rtmpose-s-face6@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+                "pose_warp@1589e39c4cb2:sm_120",
+            ),
+            ("d779fdefe9e74ce87aa0bccbc57954067cb789ef591c956a15d630a7887774c8",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # focalnet_base_lrf.ms_in1k@1 224x224. Deltas: -6.740 ms (12.290 -> 5.550; res 300 -> 464 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("focalnet_base_lrf.ms_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("e1c36016eaef14dc7e4eca4bdb1b23720c56278e593cbdb4e2a34a1b23915962",)), _TORCH_214_NATIVE
+    ),
+    # pplcnet-doc-ori@1 224x224. Deltas: -0.846 ms (1.330 -> 0.484; res 58 -> 64 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("pplcnet-doc-ori@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            _FVM_KERNELS,
+            (
+                "3580978602f309c3554508dd85d4fe09b73a7e0d80d7f9e63258f5b72c390c69",
+                "e8d6e7c5d264507e40e58a655779059d616b20d7441ea22047d829eb3931989c",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # dwpose-s@1 1080x1920. Deltas: -0.774 ms (3.042 -> 2.268; res 176 -> 198 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    (
+        "dwpose-s@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+                "pose_warp@1589e39c4cb2:sm_120",
+            ),
+            ("3fd922c87ac2fb1f3b5045d73c6c697843922ecae6088002752e1cd48779a5fc",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # rtmpose-s@1 1080x1920. Deltas: -1.030 ms (3.044 -> 2.014; res 160 -> 210 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    (
+        "rtmpose-s@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+                "pose_warp@1589e39c4cb2:sm_120",
+            ),
+            ("acd4a1efd8f01669cadd699ce0cceeebfc0f57a008074858e0d3063110c73c94",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # rtmpose-s-halpe26@1 1080x1920. Deltas: -1.022 ms (3.036 -> 2.014; res 166 -> 210 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    (
+        "rtmpose-s-halpe26@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+                "pose_warp@1589e39c4cb2:sm_120",
+            ),
+            ("7f1341650e9360d737dc7cb29193296625f2e93f9fba40850b13407b0d1e817c",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # focalnet_small_lrf.ms_in1k@1 224x224. Deltas: -8.062 ms (12.351 -> 4.289; res 184 -> 312 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("focalnet_small_lrf.ms_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("c7d963802b47606d77fd3bc197e15192d98329c838d3ec967ad455baa56e7058",)), _TORCH_214_NATIVE
+    ),
+    # focalnet_small_srf.ms_in1k@1 224x224. Deltas: -7.609 ms (11.469 -> 3.860; res 184 -> 310 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("focalnet_small_srf.ms_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("2590faabe2cd764757c514e1624ec0db271e2faec3f07f5210a07e696032ad6b",)), _TORCH_214_NATIVE
+    ),
+    # yolox-tiny@1 800x1344. Deltas: -2.049 ms (3.822 -> 1.773; res 74 -> 100 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("yolox-tiny@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (_FVM_KERNELS, ("9de513de589ac98bb92d3bca53b5af7b9acfa9b0bacb831f7999d0f7afaee8f0",)), _TORCH_214_NATIVE
+    ),
+    # rf-detr-seg-n-coco@1 800x1344. Deltas: -8.039 ms (11.570 -> 3.531; res 164 -> 194 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("rf-detr-seg-n-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            (
+                "fastbb@7d058322634d:sm_120",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "rfdetr_input@fc544cee4666:sm_120",
+            ),
+            ("a44613a4ecd6b5ba61a62002c600b0b6cb7a9da2936a45317ec4b62c635fb99b",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # dwpose-t@1 1080x1920. Deltas: -0.707 ms (2.814 -> 2.107; res 154 -> 180 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    (
+        "dwpose-t@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+                "pose_warp@1589e39c4cb2:sm_120",
+            ),
+            ("dcf277bf6ba4563d5ce7b1bede0f78fd5fcd518128b8f38cdf3d74e100addc51",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # coatnet_2_rw_224.sw_in12k_ft_in1k@1 224x224. Deltas: -6.223 ms (10.347 -> 4.124; res 232 -> 436 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("coatnet_2_rw_224.sw_in12k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("0a7274e508fc2f2a778ca7abfeadc31544b61424dd1c02624406747ce6caca15",)), _TORCH_214_NATIVE
+    ),
+    # coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k@1 224x224. Deltas: -6.752 ms (10.279 -> 3.527; res 264 -> 494 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("8558fd38c0c67be0425f3ca19752a7baa4356314940fa4954633a6395a97d973",)), _TORCH_214_NATIVE
+    ),
+    # rf-detr-seg-m-coco@1 800x1344. Deltas: -7.723 ms (12.938 -> 5.215; res 176 -> 242 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("rf-detr-seg-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            (
+                "fastbb@7d058322634d:sm_120",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "rfdetr_input@fc544cee4666:sm_120",
+            ),
+            ("3ad325094735f431aee9962a8d204d68eb5bfc393d53e7e836e70998fef5ea58",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # rf-detr-seg-l-coco@1 800x1344. Deltas: -6.161 ms (12.584 -> 6.423; res 184 -> 216 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("rf-detr-seg-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            (
+                "fastbb@7d058322634d:sm_120",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "rfdetr_input@fc544cee4666:sm_120",
+            ),
+            ("ca7b7c630ba22496067cc4f034c4e70c8e47fd7adcea04c3a49aa8c1755cbe6b",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # coatnet_rmlp_2_rw_224.sw_in1k@1 224x224. Deltas: -6.905 ms (10.423 -> 3.518; res 264 -> 494 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("coatnet_rmlp_2_rw_224.sw_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("8509ce832ab69f94347fcf5ae641313d153ea3bd3ff039f51aaee9cb55c95941",)), _TORCH_214_NATIVE
+    ),
+    # rtmdet-tiny-coco@1 800x1344. Deltas: -1.599 ms (4.021 -> 2.422; res 74 -> 102 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("rtmdet-tiny-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (_FVM_KERNELS, ("78e30dcce0c6f594eaff0d6977b84b4103688b4aff0ad1aa16008a8cc854a7fb",)), _TORCH_214_NATIVE
+    ),
+    # shvit_s4.in1k@1 256x256. Deltas: -6.952 ms (8.835 -> 1.883; res 90 -> 126 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("shvit_s4.in1k@1", "kernels", "float16", "f32-bchw-contiguous", (256, 256)): _profiles(
+        (_FVM_KERNELS, ("5be4002f0bb6bde3bd57774b91357d5687f43b4dd780c71fd59c1523938f1b47",)), _TORCH_214_NATIVE
+    ),
+    # rtmpose-t@1 1080x1920. Deltas: -0.969 ms (2.841 -> 1.872; res 154 -> 186 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    (
+        "rtmpose-t@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+                "pose_warp@1589e39c4cb2:sm_120",
+            ),
+            ("026a1439c5695f74f2e6e744427fc8190b57d630923eb772c1e9b4409a036f2f",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # focalnet_tiny_lrf.ms_in1k@1 224x224. Deltas: -3.999 ms (6.510 -> 2.511; res 130 -> 204 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("focalnet_tiny_lrf.ms_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("f5f73a0b0430482a825f5b035925eef88df92f3ffe6ae4a0e81e71cf504c0a53",)), _TORCH_214_NATIVE
+    ),
+    # rf-detr-seg-s-coco@1 800x1344. Deltas: -7.477 ms (11.615 -> 4.138; res 176 -> 202 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("rf-detr-seg-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            (
+                "fastbb@7d058322634d:sm_120",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "rfdetr_input@fc544cee4666:sm_120",
+            ),
+            ("6de3da31b2572cac214a1c76cce4a92a13966d56390ac2b3a3de9a8dc2b2bca3",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # focalnet_tiny_srf.ms_in1k@1 224x224. Deltas: -3.839 ms (6.133 -> 2.294; res 130 -> 202 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("focalnet_tiny_srf.ms_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("fc5ae22ca9759f171412c54b6a866c0ca704946c5a92a011638fa6d2a052ce62",)), _TORCH_214_NATIVE
+    ),
+    # rtmdet-s-coco@1 800x1344. Deltas: -1.502 ms (4.195 -> 2.693; res 106 -> 160 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("rtmdet-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (_FVM_KERNELS, ("387a891e157cf0ab57d76b3ffc17bf77247089d672532427930b3140f9e789d6",)), _TORCH_214_NATIVE
+    ),
+    # yolox-s@1 800x1344. Deltas: -1.440 ms (3.857 -> 2.417; res 118 -> 158 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("yolox-s@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (_FVM_KERNELS, ("f55ded7181e1b0c13285c56e7790b8f0e8f8db590fe4edb37f0b7f345c913a30",)), _TORCH_214_NATIVE
+    ),
+    # efficientformerv2_s2.snap_dist_in1k@1 224x224. Deltas: -8.753 ms (11.039 -> 2.286; res 104 -> 128 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("efficientformerv2_s2.snap_dist_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("c46c28768173ee0e518b7cd94af1e832cb88d2115068a81386c08650cc22a24f",)), _TORCH_214_NATIVE
+    ),
+    # rf-detr-l-coco@1 800x1344. Deltas: -5.694 ms (10.784 -> 5.090; res 182 -> 216 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("rf-detr-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            (
+                "fastbb@7d058322634d:sm_120",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "rfdetr_input@fc544cee4666:sm_120",
+            ),
+            ("0f4e20e19a99c0f8a62b5685f57f6c8b5c371c59081feda6752a0561a79ccf38",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # coatnet_1_rw_224.sw_in1k@1 224x224. Deltas: -7.511 ms (10.507 -> 2.996; res 198 -> 324 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("coatnet_1_rw_224.sw_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("ef617b9c8bfdb3e054e42f9681ccb4023b7be33fb76e69e6388a4ae22b135fbc",)), _TORCH_214_NATIVE
+    ),
+    # coatnet_rmlp_1_rw_224.sw_in1k@1 224x224. Deltas: -7.174 ms (10.022 -> 2.848; res 204 -> 348 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("coatnet_rmlp_1_rw_224.sw_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("22cca9389ecf8b34b9200ef924eb9d69aa3056b67b29d7aaa565da2f8fe94456",)), _TORCH_214_NATIVE
+    ),
+    # rtmdet-nano-person@1 800x1344. Deltas: -3.574 ms (5.248 -> 1.674; res 50 -> 50 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("rtmdet-nano-person@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (_FVM_KERNELS, ("05d8511e7b3fabc62e27d2f624179e004ad14ee63a86ca9d9d22c88f3db0eee1",)), _TORCH_214_NATIVE
+    ),
+    # lw-detr-small-coco@1 800x1344. Deltas: -6.306 ms (9.117 -> 2.811; res 132 -> 166 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("lw-detr-small-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400",),
+            (
+                "0fda7252545d44e6b4f0ab10a8388f1565e3411e6c70cd38a137dcb866a0bbf2",
+                "152597c899b33e07f929e501d2f3d9c87825b17170031632e33dceed172673b0",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # lw-detr-tiny-coco@1 800x1344. Deltas: -5.424 ms (7.631 -> 2.207; res 120 -> 160 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("lw-detr-tiny-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn92400",),
+            (
+                "71b79e99f9bf606fc4085ae9df856aa81d452ddce4266942256f98106b4e3552",
+                "42dece9592febf9a340a660014710507cbfa50d04b5dd9b67c5514a9978813e6",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # rf-detr-n-coco@1 800x1344. Deltas: -7.217 ms (9.400 -> 2.183; res 156 -> 206 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("rf-detr-n-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            (
+                "fastbb@7d058322634d:sm_120",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "rfdetr_input@fc544cee4666:sm_120",
+            ),
+            ("d8d6b9ee57d4d0ed2b1f305163624712a0532cb7bce0c747317984fc5457440d",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # coatnet_rmlp_1_rw2_224.sw_in12k_ft_in1k@1 224x224. Deltas: -7.017 ms (9.842 -> 2.825; res 230 -> 338 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("coatnet_rmlp_1_rw2_224.sw_in12k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("12e9f7a9707028b2125f03c389f80d8d3202dd830b381f309a9f28c7a3eeb59f",)), _TORCH_214_NATIVE
+    ),
+    # rf-detr-m-coco@1 800x1344. Deltas: -7.062 ms (10.682 -> 3.620; res 174 -> 218 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("rf-detr-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            (
+                "fastbb@7d058322634d:sm_120",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "rfdetr_input@fc544cee4666:sm_120",
+            ),
+            ("749ff6071828aaffac63e204c4f4135ed3d6cdae4d702e086c360edc3b5768c8",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # coatnet_nano_rw_224.sw_in1k@1 224x224. Deltas: -5.371 ms (7.119 -> 1.748; res 94 -> 154 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("coatnet_nano_rw_224.sw_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("555f9ea6286c8c2aed425a96fd6f2b00308e3974e318b6daf3918e81c1838a6e",)), _TORCH_214_NATIVE
+    ),
+    # rtmdet-m-coco@1 800x1344. Deltas: -0.746 ms (4.943 -> 4.197; res 158 -> 328 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("rtmdet-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (_FVM_KERNELS, ("229f527ca88498e8894a778a62a878a322b4a3ea2cae09ea537d34b7e907792b",)), _TORCH_214_NATIVE
+    ),
+    # rf-detr-s-coco@1 800x1344. Deltas: -6.835 ms (9.946 -> 3.111; res 168 -> 216 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("rf-detr-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            (
+                "fastbb@7d058322634d:sm_120",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "rfdetr_input@fc544cee4666:sm_120",
+            ),
+            ("d81979a9213a2109345158ce9232668df4c1ae52e9b8db3f2ec0a8cbad959b33",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # efficientformerv2_s1.snap_dist_in1k@1 224x224. Deltas: -6.146 ms (7.661 -> 1.515; res 82 -> 110 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("efficientformerv2_s1.snap_dist_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("3ef67aa25321c2a3d145e12ef4823e5f7da4356ed1656f9f1bd6b9af339e5655",)), _TORCH_214_NATIVE
+    ),
+    # coatnet_rmlp_nano_rw_224.sw_in1k@1 224x224. Deltas: -5.296 ms (6.846 -> 1.550; res 114 -> 156 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("coatnet_rmlp_nano_rw_224.sw_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("2cabe244f5200a5149d0b486bdd44ea7a512d874f0bec9c73c01e2866e156cac",)), _TORCH_214_NATIVE
+    ),
+    # yolox-m@1 800x1344. Deltas: -0.749 ms (4.187 -> 3.438; res 160 -> 332 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("yolox-m@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (_FVM_KERNELS, ("60076992b32da82951c90cfa7bd6ab70eba9eda243e08b940a396f60ac2d19b6",)), _TORCH_214_NATIVE
+    ),
+    # resnet152.tv2_in1k@1 224x224. Deltas: -2.240 ms (4.198 -> 1.958; res 192 -> 366 MB).
+    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    ("resnet152.tv2_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_FVM_KERNELS, ("f82ba2614b9f35a7e1b8a26c229c30845634c5921dbc66621c5a1a524f926e44",)), _TORCH_214_NATIVE
     ),
     # EfficientFormerV2-L. Request-15 deltas: -124.620, -127.783 ms.
     # Receipt SHA-256 c378bf2ebe5d41ea90ec7c2210cf7ac90bbf4d7c89e6737c450a2cb040e37241.
@@ -836,12 +1306,12 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ("bisenet-face-parsing@1", "kernels", "float16", "f32-bchw-contiguous", (512, 768)): _profiles(
         _BISENET_FACE_PARSING, _TORCH_214_NATIVE
     ),
-    # coatnet_rmlp_2_rw_384 native 384x384. Measured deltas: -3.268 ms (10.038 -> 6.770 ms; reserved 792 -> 904 MB).
+    # coatnet_rmlp_2_rw_384 native 384x384. Deltas: -3.268 ms (10.038 -> 6.770; res 792 -> 904 MB).
     # Rows in the maintainers' log: kgap/graph_admit.jsonl
     ("coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (384, 384)): _profiles(
         (_FVM_KERNELS, ("91570c7af10fea0af03c1b0a49be3e4775596239890eb4193c75129b3045623e",)), _TORCH_214_NATIVE
     ),
-    # uvdoc@1 native 512x512. Measured deltas: -1.511 ms (3.418 -> 1.907 ms; reserved 42 -> 66 MB).
+    # uvdoc@1 native 512x512. Deltas: -1.511 ms (3.418 -> 1.907; res 42 -> 66 MB).
     # Rows in the maintainers' log: kgap/graph_admit.jsonl
     ("uvdoc@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
         (_IGEV_KERNELS, ("7e90861b8a516eb4bc51f84bd889cb77275743d2d1d3ca8091951ec9f2b7da23",)), _TORCH_214_NATIVE

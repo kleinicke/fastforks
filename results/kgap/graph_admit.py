@@ -46,8 +46,11 @@ def main() -> None:
             model = api.load(a.ref, mode="kernels", device="cuda", cuda_graphs=graphs)
         except Exception:  # noqa: BLE001 - cards without the option are admitted by the key alone
             model = api.load(a.ref, mode="kernels", device="cuda")
-        image = importlib.import_module(f"fastforks.{a.task}._api").bench_inputs(model, size)[0][0]
-        key = lgd._workload_key(model, image, model._device)  # noqa: SLF001
+        args, kw = importlib.import_module(f"fastforks.{a.task}._api").bench_inputs(model, size)
+        image = args[0]
+        call = lgd.PoseBoxes(image, kw["boxes"]) if a.task == "pose" and "boxes" in kw else image
+        key = lgd._workload_key(model, call, model._device)  # noqa: SLF001
+        fn = (lambda x, _m=model, _k=kw: _m(x, **_k)) if kw else model  # noqa: E731
         runtime = (
             str(torch.__version__),
             torch.cuda.get_device_name(0),
@@ -62,21 +65,21 @@ def main() -> None:
         if graphs:
             mg.APPROVED[key] = ((*runtime, *resources),)
         t = time.perf_counter()
-        model(image)
+        fn(image)
         torch.cuda.synchronize()
         first = time.perf_counter() - t
-        ms, alloc, reserved = _time(model, image)
-        outs[graphs] = _tensors(model(image))
+        ms, alloc, reserved = _time(fn, image)
+        outs[graphs] = _tensors(fn(image))
         rows[graphs] = {
             "ms": round(ms, 3),
             "first_s": round(first, 3),
             "peak_alloc_mb": alloc,
             "peak_reserved_mb": reserved,
-            "admitted": lgd.allows(model, image),
+            "admitted": lgd.allows(model, call),
         }
         del model
         torch.cuda.empty_cache()
-    diff = {k: float((outs[True][k] - v).abs().max()) for k, v in outs[False].items()}
+    diff = {k: (float((outs[True][k] - v).abs().max()) if v.numel() else (0.0 if outs[True][k].shape == v.shape else float('inf'))) for k, v in outs[False].items()}
     commit = subprocess.run(
         ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=False
     ).stdout.strip()

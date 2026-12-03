@@ -20,3 +20,16 @@ deim-n 10.96 -> 2.48 | deim-s 12.45 -> 3.72 | deim-m 15.12 -> 5.07 | deim-l 18.6
 rtdetrv2-s 8.96 -> 4.11 | -ms 9.57 -> 5.40 | -m 10.25 -> 5.20 | -l 12.57 -> 6.52 | -x 13.79 -> 9.16 (TRT 1.1-5.6 ms; still ~2x).
 Rows: results/kgap/ga_det.jsonl; keys added to APPROVED. Tests (linux_graph_defaults, speed_floor, policy, docs) pass. Reserved memory +36..+76 MB (graph pool).
 Remaining 2x TRT gap of these families is GPU time (fp32 sgemm/magma 0.4+0.3 ms, 75 add + 41 addcmul + 69 silu elementwise kernels): next target.
+
+## 2026-12-03 batch graph admission (host-bound pattern, 81 candidates)
+Tool results/kgap/graph_admit.py, rows results/kgap/ga_batch.jsonl, native allocator, OMP 4, RTX 5060 Ti, torch 2.14.1+cu130.
+Root cause as for deim/coatnet: without an admitted key the default is eager and host-bound. 46 models admitted (output
+bit-identical, speedup >= 1.15x): eager -> graph ms, e.g. shvit_s4 8.84 -> 1.88, efficientformerv2_s1/s2 7.66 -> 1.51 /
+11.04 -> 2.29, coatnet family 6.8-10.5 -> 1.5-4.1, focalnet 6.1-12.3 -> 2.3-5.5, rf-detr(-seg) 9.4-12.9 -> 2.2-6.4,
+lw-detr 7.6/9.1 -> 2.2/2.8, yolox/rtmdet 3.8-5.2 -> 1.7-3.4, rtmpose-t/s/halpe26/face6 2.9-3.1 -> 1.9-2.5,
+docling-figure 3.33 -> 0.87, pplcnet-doc-ori 1.33 -> 0.48, zipdepth 2.34 -> 1.21, resnet152.tv2 4.20 -> 1.96.
+Not admitted (GPU-bound, ratio < 1.15): rcnn, detr-r50, rtmw/rtmpose-m/l, dwpose-m/l, hrnet, span, realesr, vitpose, lineart-anime
+(diff 3e-4). Peak reserved memory rises by 10-230 MB (graph pool). Failures: rtmo-*, detr-r101-coco, rf-detr-keypoint/seg-xl/2xl
+(empty detections on the random input: parity check vacuous, graph_admit now tolerates empty tensors; not admitted).
+Live check through the shipped APPROVED path: rtmpose-t, shvit_s4, rf-detr-n, efficientformerv2_s1 allowed.
+Tests: test_linux_graph_defaults, test_speed_floor, test_policy, test_docs pass (2797).
