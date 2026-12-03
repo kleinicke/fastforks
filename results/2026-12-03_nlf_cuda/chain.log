@@ -1,0 +1,77 @@
+Running as unit: run-p418179-i407229.service; invocation ID: bb55d17b8cd04cb3b403f7813e5ea4c5
+== lib nlf-l portable 01:44:00
+{"side": "lib", "ref": "nlf-l", "task": "pose", "mode": "portable", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-03", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.96, "cuda_init_s": 0.24, "commi
+USDT:2026-12-03 01:44:09 418217:418217 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-03 01:44:10 418217:418217 SyncActivityProfilerHandler.cpp:46] profiler_stop
+{"side": "lib", "ref": "nlf-l", "task": "pose", "mode": "portable", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-03", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.96, "cuda_init_s": 0.24, "commi
+== lib nlf-l portable 01:44:12
+nlf: portable float16 is not the validated dtype (float32)
+{"side": "lib", "ref": "nlf-l", "task": "pose", "mode": "portable", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-03", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.97, "cuda_init_s": 0.25, "commi
+USDT:2026-12-03 01:44:18 418447:418447 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-03 01:44:18 418447:418447 SyncActivityProfilerHandler.cpp:46] profiler_stop
+{"side": "lib", "ref": "nlf-l", "task": "pose", "mode": "portable", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-03", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.97, "cuda_init_s": 0.25, "commi
+          Finished with result: success
+Main processes terminated with: code=exited, status=0/SUCCESS
+               Service runtime: 20.052s
+             CPU time consumed: 26.385s
+                   Memory peak: 1.9G (swap: 0B)
+Running as unit: run-p418609-i407246.service; invocation ID: 0d6d533b3b8c4c6db0b40d9730663c2f
+== lib nlf-l compile 01:44:20
+nlf: portable float16 is not the validated dtype (float32)
+W1203 01:44:33.372000 418634 torch/_inductor/utils.py:1806] [0/0] Not enough SMs to use max_autotune_gemm mode
+In file included from /home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/include/python3.13/Python.h:14,
+                 from /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/triton/backends/nvidia/driver.c:9:
+/home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/include/python3.13/pyconfig.h:1988:9: warning: ‘_POSIX_C_SOURCE’ redefined
+ 1988 | #define _POSIX_C_SOURCE 200809L
+      |         ^~~~~~~~~~~~~~~
+In file included from /usr/include/x86_64-linux-gnu/bits/libc-header-start.h:33,
+                 from /usr/include/stdlib.h:26,
+                 from /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/triton/backends/nvidia/include/cuda.h:56,
+                 from /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/triton/backends/nvidia/driver.c:1:
+/usr/include/features.h:319:10: note: this is the location of the previous definition
+  319 | # define _POSIX_C_SOURCE        202405L
+      |          ^~~~~~~~~~~~~~~
+{"side": "lib", "ref": "nlf-l", "task": "pose", "mode": "compile", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-03", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 1.04, "cuda_init_s": 0.19, "commit
+{"side": "lib", "ref": "nlf-l", "task": "pose", "mode": "compile", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-03", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 1.04, "cuda_init_s": 0.19, "commit
+== lib nlf-l compile 01:45:19
+W1203 01:45:30.573000 420038 torch/_inductor/utils.py:1806] [0/0] Not enough SMs to use max_autotune_gemm mode
+In file included from /home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/include/python3.13/Python.h:14,
+                 from /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/triton/backends/nvidia/driver.c:9:
+/home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/include/python3.13/pyconfig.h:1988:9: warning: ‘_POSIX_C_SOURCE’ redefined
+ 1988 | #define _POSIX_C_SOURCE 200809L
+      |         ^~~~~~~~~~~~~~~
+In file included from /usr/include/x86_64-linux-gnu/bits/libc-header-start.h:33,
+                 from /usr/include/stdlib.h:26,
+                 from /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/triton/backends/nvidia/include/cuda.h:56,
+                 from /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/triton/backends/nvidia/driver.c:1:
+/usr/include/features.h:319:10: note: this is the location of the previous definition
+  319 | # define _POSIX_C_SOURCE        202405L
+      |          ^~~~~~~~~~~~~~~
+{"side": "lib", "ref": "nlf-l", "task": "pose", "mode": "compile", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-03", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.95, "cuda_init_s": 0.19, "commit
+{"side": "lib", "ref": "nlf-l", "task": "pose", "mode": "compile", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-03", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.95, "cuda_init_s": 0.19, "commit
+          Finished with result: success
+Main processes terminated with: code=exited, status=0/SUCCESS
+               Service runtime: 1min 49.494s
+             CPU time consumed: 3min 71ms
+                   Memory peak: 4.7G (swap: 0B)
+Running as unit: run-p420590-i407321.service; invocation ID: 61715f0687fa4600ae382e3766e1d2d1
+== lib nlf-l tensorrt 01:46:09
+nlf: portable float16 is not the validated dtype (float32)
+[TRT] [W] Using default stream in enqueueV3() may lead to performance issues due to additional calls to cudaStreamSynchronize() by TensorRT to ensure correct synchronization. Please use non-default stream instead.
+[TRT] [W] Using default stream in enqueueV3() may lead to performance issues due to additional calls to cudaStreamSynchronize() by TensorRT to ensure correct synchronization. Please use non-default stream instead.
+{"side": "lib", "ref": "nlf-l", "task": "pose", "mode": "tensorrt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-03", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 1.24, "cuda_init_s": 0.24, "commi
+== lib nlf-l tensorrt 01:46:54
+nlf: portable float16 is not the validated dtype (float32)
+[TRT] [W] Using default stream in enqueueV3() may lead to performance issues due to additional calls to cudaStreamSynchronize() by TensorRT to ensure correct synchronization. Please use non-default stream instead.
+[TRT] [W] Using default stream in enqueueV3() may lead to performance issues due to additional calls to cudaStreamSynchronize() by TensorRT to ensure correct synchronization. Please use non-default stream instead.
+{"side": "lib", "ref": "nlf-l", "task": "pose", "mode": "tensorrt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-03", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 1.0, "cuda_init_s": 0.19, "commit
+== lib nlf-l tensorrt 01:47:37
+[TRT] [W] Using default stream in enqueueV3() may lead to performance issues due to additional calls to cudaStreamSynchronize() by TensorRT to ensure correct synchronization. Please use non-default stream instead.
+[TRT] [W] Using default stream in enqueueV3() may lead to performance issues due to additional calls to cudaStreamSynchronize() by TensorRT to ensure correct synchronization. Please use non-default stream instead.
+{"side": "lib", "ref": "nlf-l", "task": "pose", "mode": "tensorrt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-03", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 1.01, "cuda_init_s": 0.19, "commi
+          Finished with result: success
+Main processes terminated with: code=exited, status=0/SUCCESS
+               Service runtime: 2min 10.879s
+             CPU time consumed: 2min 15.889s
+                   Memory peak: 6G (swap: 0B)
+ALLDONE

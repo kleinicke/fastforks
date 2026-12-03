@@ -1351,6 +1351,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | hrnet-w32-384 | 216 | 190 | 39.2 | 19.7 | 9.7x | 2.0x | 653 / 760 | 341 / 414 | 250 / 294 |
 | hrnet-w48 | 200 | 206 | 32.0 | 15.6 | 12.8x | 2.1x | 440 / 462 | 262 / 302 | 222 / 262 |
 | hrnet-w48-384 | 276 | 245 | 70.7 | 34.2 | 7.1x | 2.1x | 1014 / 1082 | 408 / 458 | 317 / 360 |
+| nlf-l | – | 107 | 151 | – | – | – | 534 / 658 | 760 / 824 | – |
 | retinaface-mobilenet0.25 | 75.9 | 77.4 | 3.44 | 2.74 | 27.7x | 1.3x | 87 / 110 | 86 / 108 | 105 / 128 |
 | retinaface-resnet50 | 81.0 | 79.4 | 24.3 | 11.7 | 6.8x | 2.1x | 371 / 490 | 405 / 504 | 379 / 464 |
 | rf-detr-keypoint-preview | 29.4 | 19.3 | 17.2 | 8.98 | 2.1x | 1.9x | 186 / 244 | 176 / 202 | 176 / 224 |
@@ -2084,6 +2085,7 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | hrnet-w48-384 | 0.53 | 0.39 | 2.16 | 0.24 | 0.35 | 0.21 |
 | mediapipe-face-landmarker | 0.04 | 0.35 | – | 0.01 | 0.00 | – |
 | mediapipe-hand-landmarker | 0.04 | 0.43 | – | 0.03 | 0.00 | – |
+| nlf-l | 2.49 | 0.83 | – | 0.23 | 0.38 | – |
 | retinaface-mobilenet0.25 | 0.13 | 0.71 | 1.49 | 1.37 | 0.68 | 0.06 |
 | retinaface-resnet50 | 0.43 | 0.71 | 1.55 | 0.31 | 0.11 | 0.10 |
 | rf-detr-keypoint-preview | 1.49 | 2.66 | 2.70 | 0.08 | 0.39 | 0.38 |
@@ -2759,6 +2761,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | hrnet-w48-384 | 1080x1920 | 70.7 ms | 46.0 ms | 22.3 ms (network on person crops only) | 34.2 ms | 22.6 s | 28.3 s | 408 / 458 | 278 / 300 | 317 / 360 | 427 / 454 |
 | mediapipe-face-landmarker | 256x256 | 3.00 ms | 2.54 ms | fails: unsupported: the ONNX export traces the 128x128 net input to | – | 12.4 s | – | 28 / 74 | 38 / 94 | – | – |
 | mediapipe-hand-landmarker | 640x960 | 3.07 ms | 1.18 ms | fails: unsupported: torch.export of the generic tflite executor fai | – | 8.55 s | – | 107 / 156 | 50 / 134 | – | – |
+| nlf-l | 360x640 | 54.5 ms | 69.5 ms | 28.2 ms (network on person crops only) | – | 22.8 s | 37.2 s | 636 / 684 | 686 / 724 | – | 1086 / 1118 |
+| nlf-l | 1080x1920 | 151 ms | 138 ms | 32.7 ms (network on person crops only) | – | 15.0 s | 38.1 s | 760 / 824 | 724 / 764 | – | 732 / 776 |
 | retinaface-mobilenet0.25 | 1080x1920 | 3.44 ms | 2.16 ms | 0.982 ms (network only) | 2.74 ms | 8.87 s | 53.5 s | 86 / 108 | 125 / 148 | 105 / 128 | 133 / 144 |
 | retinaface-resnet50 | 1080x1920 | 24.3 ms | 16.5 ms | 9.10 ms (network only) | 11.7 ms | 9.56 s | 20.4 s | 405 / 504 | 374 / 444 | 379 / 464 | 451 / 462 |
 | rf-detr-keypoint-preview | 1080x1920 | 17.2 ms | 7.82 ms | 4.28 ms (network on person crops only) | 8.98 ms | – | 67.2 s | 176 / 202 | 160 / 180 | 176 / 224 | 264 / 294 |

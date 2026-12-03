@@ -399,6 +399,22 @@ exist) and the MPS goldens, all passing. Still open:
 
 - `nlf-l@1`: `pose/models/nlf` (PyTorch portable and a hand-written MLX `portable_mlx`, fp32 / fp16; the 24 SMPL
   joints), golden from the author's code (`tools/golden/nlf.py`: CPU, network float32). Noncommercial weights.
+- CUDA (RTX 5060 Ti, 2026-12-03, [results](../../results/2026-12-03_nlf_cuda/summary.md)): deviation from the CPU fp32
+  run on the golden input: fp32 0.13 px / 0.32 mm max, fp16 0.33 px / 0.8 mm. Synthetic 360x640 (5 people) / 1080x1920
+  (15), warm ms, peak alloc MB:
+
+| | dtype | 360x640 ms | MB | 1080x1920 ms | MB |
+| --- | --- | --- | --- | --- | --- |
+| author's code | float32 | 71.7 | 671 | 225.7 | 995 |
+| author's code (half network) | float16 | 39.2 | 359 | 107.2 | 534 |
+| portable | float32 | 54.5 | 636 | 151.1 | 760 |
+| portable | float16 | 22.0 | 313 | 59.2 | 441 |
+| compile | float16 | 23.5 | 384 | 46.0 | 429 |
+| TensorRT, network only | float16 | 9.7 | 582 | 32.7 | 732 |
+
+- No kernels yet: 6.5 of 18.7 ms (fp16 network) are elementwise ops around the convolutions; a fused EfficientNetV2
+  conv + SiLU / residual / SE epilogue is the open kernel task (profile in the results folder).
+- Open: Mac golden file not re-checked on CUDA (reference is our CPU run).
 - Against that reference (scikit-image `camera.png`, one box, M1 Pro), max over the 2D joints: fp32 CPU 0.008 px, MPS
   0.047 px, MLX 0.033 px; fp16 MPS 0.57 px, MLX 0.15 px (3D joints 0.6 mm, translation 0.2 mm). MLX imports no torch.
 - M1 Pro 16 GB, synthetic 1080x1920 frame with 15 boxes, warm median (`tools/speed_survey.py`), process footprint.

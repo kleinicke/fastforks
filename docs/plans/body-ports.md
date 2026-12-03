@@ -85,6 +85,7 @@ model and the data files were downloaded the same day (kept on the Mac under `/V
   never loads its pickle.
 - The weights' only stated terms are the `v0.1.0` note "noncommercial research use only".
 - Done 2026-12-02: `nlf-l@1` in PyTorch and MLX (parity in [ports-status.md](ports-status.md)). Mac speed rows recorded.
+- Done 2026-12-03: CUDA golden-level check, speed rows (portable, compile, TensorRT, author's code) in `docs/data`; kernels open ([ports-status.md](ports-status.md)).
   Open: CUDA, kernels.
 
 ## Dropped: Multi-HMR 2

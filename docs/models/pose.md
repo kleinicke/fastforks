@@ -580,7 +580,10 @@ NLF-L (Neural Localizer Fields, Sárándi and Pons-Moll, 2024): 3D human pose fr
 
 Commercial use: **no** (weights: LicenseRef-noncommercial).
 
-Speed and memory not measured for: `nlf-l`.
+| variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
+|---|---|---|---|---|
+| `nlf-l` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 107<br>151<br>no kernels<br>138<br>32.7 (network on person crops only) | 534 / 658<br>760 / 824<br>no kernels<br>724 / 764<br>732 / 776 |
+| `nlf-l` | synthetic (360x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 39.2<br>54.5<br>no kernels<br>69.5<br>28.2 (network on person crops only) | 359 / 438<br>636 / 684<br>no kernels<br>686 / 724<br>1086 / 1118 |
 
 <details><summary>Details</summary>
 
@@ -595,6 +598,13 @@ Speed and memory not measured for: `nlf-l`.
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, translation, focal, keypoint_uncertainties; label_set: `smpl-24`
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `nlf-l` not measured yet
+- no kernels: Not added yet: portable only in this first port, and no CUDA measurement to start from.
+- `nlf-l` 1080x1920, first call: portable + torch.compile 15 s (cold Inductor cache), TensorRT fp16 38 s (ONNX + engine).
+- `nlf-l` 360x640, first call: portable + torch.compile 23 s (cold Inductor cache), TensorRT fp16 37 s (ONNX + engine).
+- `nlf-l` original 1080x1920, original 360x640: the authors' mixed-precision option (float16); upstream crop warp + EfficientNetV2-L (float16 (network and field weights)) + decode + reconstruction (tools/reference/nlf.py), boxes given
+- `nlf-l` portable 1080x1920, portable 360x640: fp32 portable; the floor row is fp16
+- `nlf-l` load / first call: original 2.49 s / 0.229 s, portable 0.83 s / 0.378 s
+- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Parity
 
