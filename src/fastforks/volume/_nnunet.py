@@ -908,16 +908,28 @@ class Predictor:
         ):
             seg = self._stream_resampled(x, keep, cropped)
         else:
-            logits = self._accumulate(x, full=resample or p.dims == _2D)
-            if logits.dim() == 3:  # noqa: PLR2004 - already labels
-                seg = logits[keep]
-            else:
-                inner = logits[(slice(None), *keep)]
-                del logits
-                seg = self._decide_resampled(inner, cropped, current, sp)
+            seg = self._segment(x, keep, cropped, current, sp, full=resample or p.dims == _2D)
         out = torch.zeros(tuple(full[t] for t in p.transpose_forward), dtype=_labels_dtype(p.n_labels), device=x.device)
         out[box] = seg.to(out.dtype)
         return out.permute(*p.transpose_backward)
+
+    def _segment(  # noqa: PLR0913 - `__call__`'s geometry
+        self,
+        x: torch.Tensor,
+        keep: Sequence[slice],
+        shape: Sequence[int],
+        current: Sequence[float],
+        new: Sequence[float],
+        *,
+        full: bool,
+    ) -> torch.Tensor:
+        """Labels of the preprocessed, padded `x`, cut to `keep`; `full`: through the logits resampled to `shape`."""
+        logits = self._accumulate(x, full=full)
+        if logits.dim() == 3:  # noqa: PLR2004 - already labels
+            return logits[tuple(keep)]
+        inner = logits[(slice(None), *keep)]
+        del logits
+        return self._decide_resampled(inner, shape, current, new)
 
     def decide(self, logits: torch.Tensor, c0: int = 0, seg: torch.Tensor | None = None) -> torch.Tensor:
         """Labels of logits `[heads, ...]` (argmax; regions: sigmoid > 0.5 in class order, later wins)."""

@@ -1,4 +1,4 @@
-"""nnU-Net v2's `PlainConvUNet` (3D, 3x3x3 kernels) in `mlx.core` operations (Apple MLX; `volume._mlx`).
+"""nnU-Net v2's `PlainConvUNet` and `ResidualEncoderUNet` (3D, 3x3x3 kernels) in `mlx.core` operations (Apple MLX).
 
 Written out instead of replayed from an export (`shared/mlx_graph`), channels-last (NDHWC) throughout:
 
@@ -11,7 +11,9 @@ Written out instead of replayed from an export (`shared/mlx_graph`), channels-la
 - every instance norm takes float32 statistics in one pass (`graph_mlx.channel_stats`); the float32 scale and shift
   are rounded to the activation dtype and applied with the LeakyReLU in one compiled elementwise kernel (`_norm_act`);
 - the stride-2 transposed convolutions (kernel 2) are one GEMM to the eight output phases and an interleave;
-- only the last segmentation head runs (no deep supervision), as a GEMM.
+- the residual encoder's `BasicBlockD`: the skip is the 2x2x2 mean (in float32) and a 1x1x1 GEMM with its norm;
+- only the last segmentation head runs (no deep supervision), as a GEMM; the predictor applies it to a few depth
+  planes at a time (`features` / `head`), so the logits of a window with 100+ heads are never held at once.
 
 The window is one lazy graph, not compiled and not evaluated layer by layer. Its cost beyond the arithmetic is fresh
 Metal allocations (zero-filled pages) for the transients; the runner asks for a 2 GB buffer cache (`volume._mlx`).
@@ -26,13 +28,15 @@ Dataset291, one 128^3 window, float16 (ms):
 `mx.compile` of the whole forward ran 806 ms.
 
 `MlxUNet.logits` is the window forward the predictor's MLX loop calls (`[1, D, H, W, C]` -> `[1, D, H, W, heads]` in the
-run dtype); `__call__` is the `UNet` call on torch tensors for `Predictor`'s general path.
+run dtype; `features` and `head` are its two halves); `__call__` is the `UNet` call on torch tensors for `Predictor`'s
+general path.
 """
 
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING
+from functools import cache
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import torch
@@ -44,7 +48,7 @@ from fastforks.kernels.graph_mlx import ops
 from fastforks.shared.mlx_port import tap
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Iterator, Mapping
 
     from fastforks.volume._nnunet import Plan
 
@@ -69,9 +73,15 @@ def params(sd: Mapping[str, torch.Tensor], plan: Plan) -> dict[str, mx.array]:
         out[f"{dst}.g"], out[f"{dst}.b"] = f32(sd[f"{src}.norm.weight"]), f32(sd[f"{src}.norm.bias"])
 
     n = len(plan.features)
-    for i in range(n):
-        for j in range(plan.n_conv_encoder[i]):
-            block(f"e{i}.{j}", f"encoder.stages.{i}.0.convs.{j}")
+    if plan.network == "resenc":
+        block("es", "encoder.stem.convs.0")
+        for name, src, *_ in _res_blocks(plan):
+            block(f"{name}a", f"{src}.conv1")
+            block(f"{name}b", f"{src}.conv2")
+        out.update(_skip_params(sd, plan))
+    else:
+        for name, src in ((f"e{i}.{j}", f"encoder.stages.{i}.0.convs.{j}") for i, j in _plain_blocks(plan)):
+            block(name, src)
     for s in range(n - 1):
         w = sd[f"decoder.transpconvs.{s}.weight"].detach().float()  # [Cin, Cout, 2, 2, 2]
         out[f"t{s}.w"] = to_mx(w.permute(0, 2, 3, 4, 1).reshape(w.shape[0], -1).contiguous())  # [Cin, 8 * Cout]
@@ -82,27 +92,66 @@ def params(sd: Mapping[str, torch.Tensor], plan: Plan) -> dict[str, mx.array]:
     head = sd[f"decoder.seg_layers.{n - 2}.weight"].detach().float()  # [heads, C, 1, 1, 1]
     out["head.w"] = to_mx(head.reshape(head.shape[0], -1).T.contiguous())
     out["head.b"] = f32(sd[f"decoder.seg_layers.{n - 2}.bias"])
+    _check_read(sd)
+    return out
+
+
+def _check_read(sd: Mapping[str, torch.Tensor]) -> None:
+    """Raise `WeightsError` for a parameter `params` neither reads nor leaves out on purpose."""
     # read or left out on purpose: the biases in front of a norm, the deep-supervision heads
     unread = {k for k in sd if not k.endswith(".conv.bias") and not k.startswith("decoder.seg_layers.")}
-    unread -= {k for k in unread if k.startswith(("encoder.stages.", "decoder.stages.")) and ".norm." in k}
-    unread -= {k for k in unread if k.startswith(("encoder.stages.", "decoder.stages.")) and k.endswith(".conv.weight")}
+    layers = ("encoder.stem.", "encoder.stages.", "decoder.stages.")
+    unread -= {k for k in unread if k.startswith(layers) and (".norm." in k or k.endswith(".conv.weight"))}
     unread -= {k for k in unread if k.startswith("decoder.transpconvs.")}
     if unread:
         msg = f"nnU-Net checkpoint: parameters the MLX U-Net does not read: {sorted(unread)[:5]}"
         raise WeightsError(msg)
+
+
+def _skip_params(sd: Mapping[str, torch.Tensor], plan: Plan) -> dict[str, mx.array]:
+    """The residual encoder's projected skips: the 1x1x1 convolutions as GEMMs `[Cin, Cout]` and their norms."""
+    out: dict[str, mx.array] = {}
+    for name, src, cin, cout, stride in _res_blocks(plan):
+        if cin != cout:
+            at = f"{src}.skip.{int(stride != 1)}"  # behind the average pool of a stride-2 block
+            w = sd[f"{at}.conv.weight"].detach().float()  # [Cout, Cin, 1, 1, 1]
+            out[f"{name}k.w"] = to_mx(w.reshape(cout, cin).T.contiguous())
+            for k, key in (("g", "weight"), ("b", "bias")):
+                out[f"{name}k.{k}"] = to_mx(sd[f"{at}.norm.{key}"].detach().float().contiguous())
     return out
 
 
 def supported(plan: Plan) -> bool:
-    """Whether `MlxUNet` runs `plan`: a plain 3D U-Net, 3x3x3 kernels, strides 1 (first stage) or 2, LeakyReLU."""
+    """Whether `MlxUNet` runs `plan`: a 3D U-Net (plain or residual encoder), 3x3x3 kernels, strides 1 then 2."""
     return (
-        plan.network != "resenc"
-        and plan.dims == 3  # noqa: PLR2004
+        plan.dims == 3  # noqa: PLR2004
         and all(tuple(k) == (3, 3, 3) for k in plan.kernel_sizes)
         and tuple(plan.strides[0]) == (1, 1, 1)
         and all(tuple(s) == (2, 2, 2) for s in plan.strides[1:])
         and all(n % 2 ** (len(plan.features) - 1) == 0 for n in plan.patch_size)
     )
+
+
+def _plain_blocks(plan: Plan) -> list[tuple[int, int]]:
+    """`(stage, conv)` of the plain encoder's convolutions, in order."""
+    return [(i, j) for i in range(len(plan.features)) for j in range(plan.n_conv_encoder[i])]
+
+
+def _res_blocks(plan: Plan) -> Iterator[tuple[str, str, int, int, int]]:
+    """`(name, state dict prefix, channels in, channels out, stride)` of the residual encoder's blocks, in order."""
+    cin = plan.stem or plan.features[0]
+    for i, cout in enumerate(plan.features):
+        for j in range(plan.n_conv_encoder[i]):
+            stride = plan.strides[i][0] if j == 0 else 1
+            yield f"e{i}.{j}", f"encoder.stages.{i}.blocks.{j}", cin, cout, stride
+            cin = cout
+
+
+def _pool(x: mx.array) -> mx.array:
+    """`AvgPool3d(2, 2)` of `[N, D, H, W, C]`, summed in float32."""
+    n, d, h, w, c = x.shape
+    y = x.astype(mx.float32).reshape(n, d // 2, 2, h // 2, 2, w // 2, 2, c)
+    return y.mean(axis=(2, 4, 6)).astype(x.dtype)
 
 
 def _band_conv(x: mx.array, u: mx.array) -> mx.array:
@@ -144,19 +193,32 @@ class MlxUNet:
         self.n = n = len(plan.features)
         self._convs: dict[str, tuple[Callable[[mx.array], mx.array], mx.array, mx.array]] = {}
         size = plan.patch_size[0] * plan.patch_size[1] * plan.patch_size[2]
-        for i in range(n):
-            for j in range(plan.n_conv_encoder[i]):
-                stride = 2 if i and j == 0 else 1
-                self._block(f"e{i}.{j}", p, stride, size // 8**i)
+        self.residual = plan.network == "resenc"
+        self._skips: dict[str, tuple[mx.array, mx.array, mx.array]] = {}
+        if self.residual:
+            self._block("es", p, 1, size)
+            for name, _, cin, cout, stride in _res_blocks(plan):
+                voxels = size // 8 ** int(name[1 : name.index(".")])
+                self._block(f"{name}a", p, stride, voxels)
+                self._block(f"{name}b", p, 1, voxels)
+                if cin != cout:
+                    self._skips[name] = (p[f"{name}k.w"].astype(dt), p[f"{name}k.g"], p[f"{name}k.b"])
+        else:
+            for i in range(n):
+                for j in range(plan.n_conv_encoder[i]):
+                    stride = 2 if i and j == 0 else 1
+                    self._block(f"e{i}.{j}", p, stride, size // 8**i)
         for s in range(n - 1):
             for j in range(plan.n_conv_decoder[s]):
                 self._block(f"d{s}.{j}", p, 1, size // 8 ** (n - 2 - s))
         self._up = [(p[f"t{s}.w"].astype(dt), p.get(f"t{s}.b")) for s in range(n - 1)]
         self._up = [(w, None if b is None else b.astype(dt)) for w, b in self._up]
         self._head = (p["head.w"].astype(dt), p["head.b"].astype(dt))
-        mx.eval(self._convs, self._up, self._head)
+        mx.eval(self._convs, self._skips, self._up, self._head)
         slope = plan.slope
         self._norm_act = mx.compile(lambda y, scale, shift: mx.maximum(v := y * scale + shift, v * slope))
+        self._affine = mx.compile(lambda y, scale, shift: y * scale + shift)
+        self._add_act = mx.compile(lambda y, res: mx.maximum(v := y + res, v * slope))
 
     def _block(self, name: str, p: Mapping[str, mx.array], stride: int, voxels: int) -> None:
         dt = self.dtype
@@ -173,16 +235,19 @@ class MlxUNet:
             wd = w.astype(dt)
             self._convs[name] = (lambda x, wd=wd, s=stride: mx.conv3d(x, wd, stride=s, padding=1), *norm)
 
-    def _conv_norm_act(self, name: str, x: mx.array) -> mx.array:
+    def _conv_norm_act(self, name: str, x: mx.array, *, act: bool = True) -> mx.array:
         conv, g, b = self._convs[name]
-        y = conv(x)
+        return self._norm(conv(x), g, b, self._norm_act if act else self._affine)
+
+    def _norm(self, y: mx.array, g: mx.array, b: mx.array, apply: Callable[..., mx.array]) -> mx.array:
+        """Instance norm of `y` with scale `g` and shift `b`, applied by the compiled `apply`."""
         n, c = y.shape[0], y.shape[-1]
         out = []
         for i in range(n):  # instance norm: statistics per sample
             mean, var = ops.channel_stats(y[i].reshape(-1, c))
             scale = g * mx.rsqrt(var + self.eps)
             shift = b - mean * scale
-            out.append(self._norm_act(y[i], scale.astype(y.dtype), shift.astype(y.dtype)))
+            out.append(apply(y[i], scale.astype(y.dtype), shift.astype(y.dtype)))
         return out[0][None] if n == 1 else mx.stack(out)
 
     def _upsample(self, s: int, x: mx.array) -> mx.array:
@@ -194,25 +259,139 @@ class MlxUNet:
             y = y + b
         return y.transpose(0, 1, 4, 2, 5, 3, 6, 7).reshape(n, 2 * d, 2 * h, 2 * wd, co)
 
-    def _forward(self, x: mx.array) -> mx.array:
+    def _basic_block(self, name: str, x: mx.array, stride: int) -> mx.array:
+        res = x if stride == 1 else _pool(x)
+        if name in self._skips:
+            w, g, b = self._skips[name]
+            y = (res.reshape(-1, res.shape[-1]) @ w).reshape(*res.shape[:-1], w.shape[1])
+            res = self._norm(y, g, b, self._affine)
+        y = self._conv_norm_act(f"{name}b", self._conv_norm_act(f"{name}a", x), act=False)
+        return self._add_act(y, res)
+
+    def _encode(self, x: mx.array) -> list[mx.array]:
         plan, skips = self.plan, []
+        if self.residual:
+            x = tap("encoder.stem.convs.0", self._conv_norm_act("es", x))
+            for name, src, _, _, stride in _res_blocks(plan):
+                x = tap(src, self._basic_block(name, x, stride))
+                if int(name.split(".")[1]) == plan.n_conv_encoder[len(skips)] - 1:
+                    skips.append(x)
+            return skips
         for i in range(self.n):
             for j in range(plan.n_conv_encoder[i]):
                 x = tap(f"encoder.stages.{i}.0.convs.{j}", self._conv_norm_act(f"e{i}.{j}", x))
             skips.append(x)
+        return skips
+
+    def _decode(self, x: mx.array) -> mx.array:
+        plan, skips = self.plan, self._encode(x)
         x = skips.pop()
         for s in range(self.n - 1):
             x = mx.concatenate([self._upsample(s, x), skips.pop()], axis=-1)
             for j in range(plan.n_conv_decoder[s]):
                 x = tap(f"decoder.stages.{s}.convs.{j}", self._conv_norm_act(f"d{s}.{j}", x))
+        return x
+
+    def features(self, x: mx.array) -> mx.array:
+        """The decoder's output `[N, D, H, W, features]` (run dtype) of windows `[N, D, H, W, C]` (any float)."""
+        return self._decode(x.astype(self.dtype))
+
+    def head(self, x: mx.array) -> mx.array:
+        """Logits `[..., heads]` of `features(...)` `[..., features]`."""
         w, b = self._head
         return (x.reshape(-1, x.shape[-1]) @ w + b).reshape(*x.shape[:-1], w.shape[1])
 
     def logits(self, x: mx.array) -> mx.array:
         """Logits `[N, D, H, W, heads]` (run dtype) of windows `[N, D, H, W, C]` (any float dtype)."""
-        return self._forward(x.astype(self.dtype))
+        return self.head(self.features(x))
 
     def __call__(self, x: torch.Tensor) -> torch.Tensor:
         """`UNet.forward` on torch tensors: float32 logits `[B, heads, *patch]` of `[B, C, *patch]`."""
         y = self.logits(to_mx(x.float().permute(0, 2, 3, 4, 1).contiguous())).astype(mx.float32)
         return torch.from_numpy(np.array(y)).permute(0, 4, 1, 2, 3).to(x.device)
+
+
+def linear_table(n: int, m: int) -> tuple[np.ndarray, np.ndarray]:
+    """PyTorch's linear interpolation (`align_corners=False`) from `n` to `m`: `[m, 2]` source indices, weights."""
+    x = np.maximum(np.float32(n / m) * (np.arange(m, dtype=np.float32) + np.float32(0.5)) - np.float32(0.5), 0)
+    i0 = np.minimum(x.astype(np.int32), n - 1)
+    return np.stack([i0, np.minimum(i0 + 1, n - 1)], 1).astype(np.int32), (x - i0).astype(np.float32)
+
+
+_ARGMAX_SOURCE = """
+const uint3 g = thread_position_in_grid;
+const size_t H = src_shape[1], W = src_shape[2];
+const int C = src_shape[3];
+const float tz = zt[g.z], ty = yt[g.y], tx = xt[g.x];
+const size_t z0 = size_t(zi[2 * g.z]) * H, z1 = size_t(zi[2 * g.z + 1]) * H;
+const size_t y0 = yi[2 * g.y], y1 = yi[2 * g.y + 1];
+const size_t x0 = xi[2 * g.x], x1 = xi[2 * g.x + 1];
+const device half* p000 = src + ((z0 + y0) * W + x0) * C;
+const device half* p001 = src + ((z0 + y0) * W + x1) * C;
+const device half* p010 = src + ((z0 + y1) * W + x0) * C;
+const device half* p011 = src + ((z0 + y1) * W + x1) * C;
+const device half* p100 = src + ((z1 + y0) * W + x0) * C;
+const device half* p101 = src + ((z1 + y0) * W + x1) * C;
+const device half* p110 = src + ((z1 + y1) * W + x0) * C;
+const device half* p111 = src + ((z1 + y1) * W + x1) * C;
+const float w000 = (1 - tz) * (1 - ty) * (1 - tx), w001 = (1 - tz) * (1 - ty) * tx;
+const float w010 = (1 - tz) * ty * (1 - tx), w011 = (1 - tz) * ty * tx;
+const float w100 = tz * (1 - ty) * (1 - tx), w101 = tz * (1 - ty) * tx;
+const float w110 = tz * ty * (1 - tx), w111 = tz * ty * tx;
+float best = -MAXFLOAT;
+int label = 0;
+int c = 0;
+#define HEADS4(p) float4(half4(*(const device packed_half4*)(p + c)))
+for (; c + 4 <= C; c += 4) {
+    const float4 v = w000 * HEADS4(p000) + w001 * HEADS4(p001) + w010 * HEADS4(p010) + w011 * HEADS4(p011) +
+                     w100 * HEADS4(p100) + w101 * HEADS4(p101) + w110 * HEADS4(p110) + w111 * HEADS4(p111);
+    if (any(v > best)) {
+        for (int k = 0; k < 4; ++k) {
+            if (v[k] > best) {
+                best = v[k];
+                label = c + k;
+            }
+        }
+    }
+}
+for (; c < C; ++c) {
+    const float v = w000 * float(p000[c]) + w001 * float(p001[c]) + w010 * float(p010[c]) + w011 * float(p011[c]) +
+                    w100 * float(p100[c]) + w101 * float(p101[c]) + w110 * float(p110[c]) + w111 * float(p111[c]);
+    if (v > best) {
+        best = v;
+        label = c;
+    }
+}
+#undef HEADS4
+out[(size_t(g.z) * yt_shape[0] + g.y) * xt_shape[0] + g.x] = ushort(label);
+"""
+
+
+@cache
+def _argmax_kernel() -> Any:  # noqa: ANN401 - an `mx.fast` kernel
+    return mx.fast.metal_kernel(
+        name="vol_trilinear_argmax",
+        input_names=["src", "zi", "zt", "yi", "yt", "xi", "xt"],
+        output_names=["out"],
+        header="",
+        source=_ARGMAX_SOURCE,
+    )
+
+
+def trilinear_argmax(
+    src: mx.array, z: tuple[np.ndarray, np.ndarray], y: tuple[np.ndarray, np.ndarray], x: tuple[np.ndarray, np.ndarray]
+) -> mx.array:
+    """Argmax over the heads of float16 `[D, H, W, heads]` logits interpolated at the axes' `linear_table`s.
+
+    The labels `[len z, len y, len x]` (uint16; ties: the first head). One thread per output voxel reads its eight
+    neighbours' heads, so no resampled logits are ever held.
+    """
+    tables = [mx.array(a) for pair in (z, y, x) for a in pair]
+    shape = (len(z[1]), len(y[1]), len(x[1]))
+    return _argmax_kernel()(
+        inputs=[mx.contiguous(src), *tables],
+        grid=(shape[2], shape[1], shape[0]),
+        threadgroup=(32, 8, 1),
+        output_shapes=[shape],
+        output_dtypes=[mx.uint16],
+    )[0]

@@ -1122,9 +1122,12 @@ def test_a_model_routed_from_mps_reports_the_device_of_its_results(monkeypatch):
     assert (m.backend.device, m.backend.mode, m.backend.kernels) == ("mlx", "portable", ())
 
 
-@pytest.mark.parametrize(("features", "patch"), [((4, 8), 16), ((16, 32, 32), 32)])
-def test_mlx_unet_matches_torch(features, patch):
-    """`volume.mlx_net.MlxUNet` (direct and banded Winograd 3x3x3 convs) against the PyTorch `UNet` in float32."""
+@pytest.mark.parametrize(
+    ("features", "patch", "stem"), [((4, 8), 16, None), ((16, 32, 32), 32, None), ((16, 32, 32), 32, "resenc")]
+)
+def test_mlx_unet_matches_torch(features, patch, stem):
+    """`volume.mlx_net.MlxUNet` (direct and banded Winograd 3x3x3 convs; plain and residual encoder) against the
+    PyTorch `UNet` in float32."""
     pytest.importorskip("mlx.core")
     from fastforks.volume import _nnunet, mlx_net  # noqa: PLC0415 - optional (the mlx extra)
 
@@ -1139,6 +1142,11 @@ def test_mlx_unet_matches_torch(features, patch):
             "nonlin": "torch.nn.LeakyReLU", "nonlin_kwargs": {"inplace": True},
         },
     }  # fmt: skip
+    if stem:  # a narrower stem: projected skips at stride 1 and 2, and a pooled identity skip (stage 2)
+        arch["network_class_name"] = "dynamic_network_architectures.architectures.unet.ResidualEncoderUNet"
+        a = arch["arch_kwargs"]
+        a["n_blocks_per_stage"], a["stem_channels"] = a.pop("n_conv_per_stage"), 8
+        a["block"] = "dynamic_network_architectures.building_blocks.residual.BasicBlockD"
     conf = {"patch_size": [patch] * 3, "spacing": [1.5] * 3, "normalization_schemes": ["CTNormalization"],
             "use_mask_for_norm": [False], "architecture": arch}  # fmt: skip
     props = {"0": {"mean": 50.0, "std": 200.0, "percentile_00_5": -900.0, "percentile_99_5": 1200.0}}
@@ -1157,6 +1165,21 @@ def test_mlx_unet_matches_torch(features, patch):
     with torch.no_grad():
         want = net(x)
     torch.testing.assert_close(mnet(x), want, atol=2e-3, rtol=2e-3)
+
+
+def test_mlx_trilinear_argmax_matches_torch():
+    """`volume.mlx_net.trilinear_argmax` against `F.interpolate` + argmax; 7 heads: the vectorized and scalar loops."""
+    mx = pytest.importorskip("mlx.core")
+    if not mx.metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks.volume import mlx_net  # noqa: PLC0415 - optional (the mlx extra)
+
+    x = torch.randn(5, 6, 7, 7, generator=torch.Generator().manual_seed(0)).half()  # [D, H, W, heads]
+    shape = (9, 4, 11)
+    z, y, w = (mlx_net.linear_table(n, m) for n, m in zip(x.shape[:3], shape, strict=True))
+    got = np.array(mlx_net.trilinear_argmax(mx.array(x.numpy()), z, y, w))
+    full = torch.nn.functional.interpolate(x.permute(3, 0, 1, 2)[None].float(), size=shape, mode="trilinear")[0]
+    np.testing.assert_array_equal(got, full.argmax(0).numpy())
 
 
 def test_mlx_rfdetr_keypoint_matches_torch():
