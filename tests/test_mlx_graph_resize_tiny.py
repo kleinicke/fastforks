@@ -1,4 +1,4 @@
-"""`graph_mlx` resizes of inputs of a few values, which MLX binds as `constant` (no `device` pointer into them)."""
+"""`graph_mlx` resizes and sampling of inputs of a few values, which MLX binds as `constant` (no `device` pointers)."""
 
 import numpy as np
 import pytest
@@ -43,3 +43,14 @@ def test_up2_skip_of_a_tiny_map(skip: str) -> None:
     else:
         got = ops.up2_skip(mx.array(x.transpose(0, 2, 3, 1)), mx.zeros((1, 2, 4, 1)), relu=True)
     np.testing.assert_allclose(np.asarray(got), want, atol=1e-6)
+
+
+@pytest.mark.parametrize("shape", [(1, 1, 1, 3), (1, 1, 2, 1), (1, 1, 1, 4)])
+def test_grid_sample_of_a_tiny_map(shape: tuple[int, ...]) -> None:
+    x = np.random.default_rng(2).random(shape, dtype=np.float32)
+    grid = np.random.default_rng(3).uniform(-1.5, 1.5, (1, 2, 5, 2)).astype(np.float32)
+    want = torch.nn.functional.grid_sample(
+        torch.from_numpy(x).permute(0, 3, 1, 2), torch.from_numpy(grid), align_corners=True
+    )
+    got = ops.grid_sample(mx.array(x), mx.array(grid), align_corners=True, border=False)
+    np.testing.assert_allclose(np.asarray(got), want.permute(0, 2, 3, 1).numpy(), atol=1e-6)

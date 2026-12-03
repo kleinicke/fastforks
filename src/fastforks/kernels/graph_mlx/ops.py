@@ -199,6 +199,8 @@ def grid_sample(x: mx.array, grid: mx.array, *, align_corners: bool, border: boo
     vec = 4 if c % 4 == 0 else 2 if c % 2 == 0 else 1
     cv = c // vec
     tg = min(cv, 32)
+    if x.size < 8:  # bound as `constant`, which the vector pointer cannot take: spare zero images
+        x = mx.concatenate([x, mx.zeros((8, h, w, c), x.dtype)])
     return _GRID(
         inputs=[mx.contiguous(x), mx.contiguous(grid)],
         template=[("T", x.dtype), ("C", c), ("H", h), ("W", w), ("HO", ho), ("WO", wo), ("VEC", vec),
