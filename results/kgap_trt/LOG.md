@@ -210,3 +210,6 @@ Local-only binary (CUDA 13.1, id 87f7e96a6e72). Cmd: scratch/tmf.sh restoration 
 cuDNN copied every strided destination (nhwcSliceC, 552 calls, 121 ms of 353). conv_into now writes a 32-channel contiguous temporary and one sr_ops kernel adds bias + LeakyReLU while storing into the packed slice; the strided input slice copy remains (about 60 ms).
 512x512 kernels: realesrgan-x4plus 364 (323.8 with bias_activation8 included; was 389.7 in the gap table) -> 323.8 ms (TRT 272.8), anime-6b 107.6 -> 100.6 ms (TRT 83). Goldens pass (7). Local-only sr_ops binary id 2ef814dbadcc.
 Not done: padded weights to read the full buffer (changes fp16 accumulation order, +38% conv FLOPs) and per-prefix buffers (about 7%).
+
+## 2026-12-03 memfof residual add+ReLU (raft_flow add_relu8)
+- ResNet BasicBlock `relu(out + identity)` (two elementwise passes) -> one uint4 kernel `raft_flow.add_relu_` (fp16 add rounds once, then max 0; same values). memfof 1080x1920 kernels 269.2 -> 263.6 ms (TRT 160), peak unchanged (924 MB). 4 memfof goldens pass. raft_flow rebuilt locally (CUDA 13.1, build 1eb80700fb1f): local-only until the 13.0 rebuild + HF upload at release. Commit: see git log. RTX 5060 Ti, 2026-12-03.

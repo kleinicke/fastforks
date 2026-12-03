@@ -9,7 +9,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastforks._core.kernels import cubin_library
+import torch
+
+from fastforks._core.kernels import cubin_library, linear
 
 # p: pointer, i: int32, l: int64, f: float32 (must match the extern "C" kernels in raft_flow_kernels.cu)
 SIGNATURES = {
@@ -34,6 +36,26 @@ SIGNATURES = {
     "upsample_convex": "ppiip",
     "upsample_bilinear": "piip",
     "dwconv7_ln_384": "piiippppfp",
+    "add_relu8": "ppl",
 }
 
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+
+
+def add_relu_(x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
+    """`relu_(x + y)` for same-layout fp16 maps (eight channels per thread); other inputs take PyTorch's ops."""
+    if (
+        x.dtype != torch.float16
+        or y.dtype != torch.float16
+        or x.shape != y.shape
+        or x.stride() != y.stride()
+        or x.numel() % 8
+        or x.data_ptr() % 16
+        or y.data_ptr() % 16
+        or not (x.is_contiguous() or x.is_contiguous(memory_format=torch.channels_last))
+        or not x.is_cuda
+    ):
+        return torch.relu_(x.add_(y))
+    n8 = x.numel() // 8
+    load(x.device).launch("add_relu8", *linear(n8), x, y, n8)
+    return x

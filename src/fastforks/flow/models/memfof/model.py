@@ -14,7 +14,7 @@ from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks._core.volume_ops import corr_windows
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc, dpt_fused
+from fastforks.kernels import cudnn_hacc, dpt_fused, raft_flow
 from fastforks.kernels.flow_upsample import convex
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels import fold_bn
@@ -22,6 +22,7 @@ from fastforks.shared.cnn_kernels import fold_bn
 from .net.gma import Aggregate, Attention, rearrange
 from .net.layer import ConvNextBlock
 from .net.model import MEMFOF
+from .net.resnet import BasicBlock
 from .params import Params
 
 if TYPE_CHECKING:
@@ -95,6 +96,14 @@ def _refine_fused(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
         res = x.permute(0, 2, 3, 1).reshape(-1, c)
         out = f.gemm(hid, block.pwconv2.weight, block.pwconv2.bias, scale=gamma, res=res)
         return block.final(out.view(b, h, w, c).permute(0, 3, 1, 2))
+
+
+def _basic_block(block: BasicBlock, x: torch.Tensor) -> torch.Tensor:
+    """ResNet block with the residual add and the final ReLU in one kernel (the BatchNorms are folded)."""
+    out = block.relu(block.bn1(block.conv1(x)))
+    out = block.bn2(block.conv2(out))
+    identity = x if block.downsample is None else block.downsample(x)
+    return raft_flow.add_relu_(out, identity)
 
 
 def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
@@ -247,8 +256,9 @@ class Kernels(Portable):
                     block.gamma.detach().float().contiguous(),
                 )
                 override(block, _refine_fused)
-        from fastforks.kernels import raft_flow  # noqa: PLC0415 - needs the kernel library
-
+        for m in self.net.modules():
+            if isinstance(m, BasicBlock):
+                override(m, _basic_block)
         self.lookup = functools.partial(_kernel_lookup, raft_flow.load(ctx.device))
         head = self.net.upsample_weight[-1]
         # Only the second 9 x 16² logits produce the forward flow returned by this task.

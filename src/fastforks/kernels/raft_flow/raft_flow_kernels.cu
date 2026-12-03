@@ -674,3 +674,16 @@ extern "C" __global__ void __launch_bounds__(384 / 8 * DW_ROWS) dwconv7_ln_384(
     __half* out) {
     dwconv7_ln_body<384>(x, xs, H, W, w, b, g, be, eps, out);
 }
+
+// relu(x + y) in place on x, eight fp16 channels per thread (the fp16 add rounds once, as the unfused pair does).
+extern "C" __global__ void add_relu8(__half* __restrict__ x, const __half* __restrict__ y, long long n8) {
+    GRID_STRIDE(i, n8) {
+        uint4 a = reinterpret_cast<const uint4*>(x)[i];
+        const uint4 b = reinterpret_cast<const uint4*>(y)[i];
+        __half2* ah = reinterpret_cast<__half2*>(&a);
+        const __half2* bh = reinterpret_cast<const __half2*>(&b);
+#pragma unroll
+        for (int k = 0; k < 4; ++k) ah[k] = __hmax2(__hadd2(ah[k], bh[k]), __float2half2_rn(0.f));
+        reinterpret_cast<uint4*>(x)[i] = a;
+    }
+}
