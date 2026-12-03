@@ -162,6 +162,7 @@ def _kernels_layer(blk: _Layer, dev: torch.device) -> tuple[torch.Tensor, ...]:
     """Depthwise `[7, 7, C]` + bias, LayerNorm, fc1, fc2 with the LayerScale folded in (fp32 product, then fp16)."""
     g = blk.gamma.detach().float()
     fc2 = blk.pointwise_conv2
+    dw = blk.depthwise_conv.weight[:, 0].permute(1, 2, 0).reshape(49, -1)  # [(ky, kx), C]: the `fs` kernel's weights
     return (
         _h(blk.depthwise_conv.weight[:, 0].permute(1, 2, 0).contiguous(), dev),
         _h(blk.depthwise_conv.bias, dev),
@@ -171,6 +172,8 @@ def _kernels_layer(blk: _Layer, dev: torch.device) -> tuple[torch.Tensor, ...]:
         _h(blk.pointwise_conv1.bias, dev),
         _w4(fc2.weight.detach().float() * g[:, None], dev),
         _h(fc2.bias.detach().float() * g, dev),
+        dw.detach().half().float().contiguous().to(dev),
+        blk.depthwise_conv.bias.detach().half().float().contiguous().to(dev),
     )
 
 
@@ -191,10 +194,11 @@ class Kernels(Runner):
         """Load the checkpoint, fold LayerScale into the second MLP GEMM, keep fp16 channels-last weights."""
         super().__init__(ctx)
         from fastforks._optimize import conv_ops  # noqa: PLC0415 - fvm_conv only (not `ops`: all fvm_* libraries)
-        from fastforks.kernels import fvm_seg  # noqa: PLC0415
+        from fastforks.kernels import fs, fvm_seg  # noqa: PLC0415
 
         self.ops, self.lin = conv_ops, conv_ops.lin
         self.seg = fvm_seg.load(ctx.device)
+        self.fs = fs.load(ctx.device)
         self._idx = torch.arange(0, dtype=torch.int32, device=ctx.device)  # identity row index of `ln_gather_h`
         self._old: list[torch.Tensor] = []  # outgrown index buffers a captured graph may still read
         with torch.device("meta"):  # every tensor is assigned
@@ -229,6 +233,18 @@ class Kernels(Runner):
         self.seg.launch("ln_gather_h", grid, (32 * _LN_ROWS, 1, 1), x, self._idx, wb[0], wb[1], y, m, c, EPS)
         return y
 
+    def _dw(
+        self, x: torch.Tensor, dw: torch.Tensor, dwb: torch.Tensor, dwf: torch.Tensor, dbf: torch.Tensor
+    ) -> torch.Tensor:
+        """Depthwise 7 x 7 conv + bias of a channels-last fp16 map: the tiled `fs` kernel for one image."""
+        b, c, h, w = x.shape
+        if b != 1:
+            return self.ops.dwconv(x, dw, dwb, [1, 1], [3, 3], 0)
+        x = x.contiguous(memory_format=torch.channels_last)
+        y = torch.empty_like(x)
+        self.fs.launch("dwconv7_nhwc", ((w + 31) // 32, (h + 15) // 16, c // 8), (8, 16, 1), x, dwf, dbf, y, h, w, c)
+        return y
+
     def _forward(self, image: torch.Tensor) -> torch.Tensor:
         """fp16 channels-last forward: `[B, 3, H, W]` float32 -> `last_hidden_state` float32."""
         ops, lin = self.ops, self.lin
@@ -241,8 +257,8 @@ class Kernels(Runner):
                 x = self._ln(x.permute(0, 2, 3, 1), (lw, lb)).permute(0, 3, 1, 2)
                 x = ops.conv_fused(x, wd, bd, None, [0, 0], sd, 0)
             c = x.shape[1]
-            for dw, dwb, nw, nb, w1, b1, w2, b2 in layers:
-                h = ops.dwconv(x, dw, dwb, [1, 1], [3, 3], 0).permute(0, 2, 3, 1)
+            for dw, dwb, nw, nb, w1, b1, w2, b2, dwf, dbf in layers:
+                h = self._dw(x, dw, dwb, dwf, dbf).permute(0, 2, 3, 1)
                 h = lin(self._ln(h, (nw, nb)), w1, b1, act=_GELU)
                 r = x.permute(0, 2, 3, 1)
                 if w2.shape[1] >= _FP32_ACC_K:

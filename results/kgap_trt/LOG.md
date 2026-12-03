@@ -253,3 +253,11 @@ Not done: padded weights to read the full buffer (changes fp16 accumulation orde
 - Numbers (median, TRT in parentheses): v4-h 1088x1920 436.7 -> 325.0 (336); v3-h 1088x1920 325 (same head dim, same kernel); v4-so400m (head dim 72) 1088x1920 344.0 -> 246.2; v4-h 512x512 27.0 -> 25.3 (no regression at small size; below 1024 tokens SDPA stays). Peak memory unchanged (1543 MB alloc / 1714 reserved for v4-h 1088x1920).
 - Tests: `tests/test_flash80.py` (d 80 / 72, N 77 / 1000 / 2049, batch 1 / 2, hh / fh / ff vs SDPA < 5e-3, overflow fallback): 37 passed; c-radio goldens (v3-b / l / g / h, v4-h, v4-so400m kernels) pass; policy tests pass.
 - Command: scratch/tmf.sh features c-radio-v4-h 1088x1920, RTX 5060 Ti, 2026-12-03, standard protocol.
+
+## 2026-12-03 DINOv3 ConvNeXt: fs dwconv7 kernel (commit pending, RTX 5060 Ti)
+- Kernels mode now runs the 7x7 depthwise conv with `fs.dwconv7_nhwc` (b == 1; cuDNN fallback otherwise). GPU time of small @224: 1.766 -> 1.369 ms.
+- The card gains `fs`, so the graph rows were re-keyed (`_DINOV3_CONVNEXT_KERNELS` + `fs@f6f8de2cca1e`); graph_admit small: eager 1.692 / graph 1.687 ms, max_abs_diff 0.0.
+- Timings (ms, graph, 224x224, threads=1; before -> after; TRT): tiny 1.22 -> 1.11 (0.68), small 1.98 -> 1.69 (1.17), base 2.19 -> 1.91 (1.45), large 3.6 -> 3.24 (2.50). Peak alloc MB 57/102/172/414.
+- Goldens (kernels) 4 passed, policy/contract/docs/cards tests pass.
+- Note: harness runs without `torch.set_num_threads(1)` are not admitted to graphs (runtime key has threads=1) and read about 2x slower.
+- Remaining gap: ln_gather_h (0.14 ms / 41 launches) and the fc GEMMs; a fused dwconv+LN kernel is the next angle.
