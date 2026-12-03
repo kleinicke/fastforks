@@ -78,14 +78,17 @@ def _rel_pos_bias(attn: Attention, window: tuple[int, int]) -> torch.Tensor:
         # a real tensor also under a fake mode (non-strict torch.export); dynamo cannot trace `unset_fake_temporarily`
         real = contextlib.nullcontext() if torch.compiler.is_dynamo_compiling() else unset_fake_temporarily()
         with torch.inference_mode(False), real:  # noqa: FBT003 - positional: dynamo rejects the keyword
-            index = gen_relative_position_index(window, device=tab.device).view(-1)
+            index = gen_relative_position_index(window, device=tab.device)
+            # rows padded to a multiple of 8 so SDPA's efficient-attention kernel takes the mask as is (no per-call
+            # pad copy); the pad columns gather entry 0 and callers slice them off
+            index = F.pad(index, (0, -index.shape[1] % 8)).reshape(-1)
         # not a fake one: the MLX export's FakeTensorMode run (a plain mode, not unset above) made one
         if type(index) is torch.Tensor:
             if len(_INDEX) >= _INDEX_SIZES:  # int64, 18 MB at 994x1482: drop the oldest size instead of growing forever
                 del _INDEX[next(iter(_INDEX))]
             _INDEX[key] = index
     n = window[0] * window[1] + 1
-    return table[:, index].view(1, -1, n, n)
+    return table[:, index].view(1, -1, n, -(-n // 8) * 8)[..., :n]
 
 
 _INDEX: dict[tuple[tuple[int, int], torch.device], torch.Tensor] = {}
