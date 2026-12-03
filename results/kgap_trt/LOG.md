@@ -157,3 +157,8 @@ cudnn_hacc on a subset of the 3x3 convs (init_conv, upsample_weight.0, flow_head
 - `Fast.vae_attention` (shared sd2: marigold, marigold-normals, lotus, stablenormal, depthfm): above 1024 tokens, 512 query rows per chunk as bmm + softmax + bmm (23 MB of scores) instead of SDPA's fmha_cutlassF (70 ms per 23k-token call; standalone 64 -> 31 ms, fp16-accumulate would be 22 ms but is not used: fp32 accumulation kept).
 - depthfm-v1 994x1482 kernels: 2734 -> 2539 ms (TRT 2235); marigold-depth-v1-1: 214.8 -> 210.5 ms. Peak alloc unchanged (3899 / 2563.5 MB). Standard protocol, scratch/tmf.sh, RTX 5060 Ti, date 2026-12-03.
 - Goldens (GPU, kernels) pass: depthfm-v1, lotus-normal-d/g, marigold-depth-v1-1, marigold-normals-lcm, marigold-v2-depth, stablenormal-turbo (scratch/gold_sd.sh).
+
+## 2026-12-03 mapanything: dpt_fused GEMMs for the encoder blocks (qkv, fc1 + fused proj/fc2 layer-scale residual)
+- `Kernels.linear` / `residual_linear`: the CUTLASS GEMM (isolated 8-15 % faster than cuBLAS fp16-accumulate on 7112x1536x{8192,4608,1536}) replaces F.linear for qkv, proj and SwiGLU fc1; proj and the fc2 (acc32, as before) also fold `x + g * (.)` into the epilogue (no addcmul pass). Only for fp16 streams; the fp32 info-sharing blocks keep cuBLAS. card kernels += dpt_fused.
+- mapanything-apache 336x518 kernels: 458.9 -> 435.4 ms (TRT 366.9), peak alloc 3306 MB unchanged (first step alone, linear only: 444.2). Standard protocol, scratch/tmf.sh, RTX 5060 Ti, 2026-12-03.
+- Golden (GPU, kernels) mapanything-apache passes. Remaining: the 7113-row global blocks use misaligned (align2) cuBLAS tiles for w3 (acc32 dpt equal), GEMM-bound otherwise.

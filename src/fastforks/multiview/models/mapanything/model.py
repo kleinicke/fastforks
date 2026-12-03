@@ -532,6 +532,30 @@ class _Base(_Common):
         o = F.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2))
         return o.transpose(1, 2).reshape(b, n, h * d)
 
+    @staticmethod
+    def linear(x: torch.Tensor, w: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        """`F.linear` (cuBLAS)."""
+        return F.linear(x, w, b)
+
+    def residual_linear(  # noqa: PLR0913 - the block's two residual projections
+        self,
+        x: torch.Tensor,
+        a: torch.Tensor,
+        w: torch.Tensor,
+        b: torch.Tensor,
+        g: torch.Tensor,
+        *,
+        acc32: bool = False,
+        inplace: bool = False,
+    ) -> torch.Tensor:
+        """`x + g * (a @ w^T + b)` (in place on `x` if allowed and not differentiating); `acc32`: fp32 accumulation."""
+        if acc32:
+            torch.backends.cuda.matmul.allow_fp16_accumulation = False
+        o = F.linear(a, w, b)
+        if acc32:
+            torch.backends.cuda.matmul.allow_fp16_accumulation = True
+        return torch.addcmul(x, o, g) if inplace is False or torch.is_grad_enabled() else x.addcmul_(o, g)
+
     def gate(self, packed: torch.Tensor) -> torch.Tensor:
         """SwiGLU with the SiLU rounded in the projection dtype before multiplication."""
         x1, x2 = packed.chunk(2, -1)
@@ -541,17 +565,12 @@ class _Base(_Common):
         """One block on `x` `[B, N, C]` (stream dtype: `dt` in the encoder, fp32 in info sharing) -> a new tensor."""
         b, n, c = x.shape
         y = F.layer_norm(x.to(self.dt), (c,), *p.n1, 1e-6)
-        q, k, v = F.linear(y, p.wqkv, p.bqkv).view(b, n, 3, HEADS, c // HEADS).unbind(2)
-        x = torch.addcmul(x, F.linear(self.attention(q, k, v), p.wp, p.bp), p.g1)
+        q, k, v = self.linear(y, p.wqkv, p.bqkv).view(b, n, 3, HEADS, c // HEADS).unbind(2)
+        x = self.residual_linear(x, self.attention(q, k, v), p.wp, p.bp, p.g1)
         del q, k, v, y
-        h = self.gate(F.linear(F.layer_norm(x.to(self.dt), (c,), *p.n2, 1e-6), p.w12, p.b12))
-        if w3_fp32acc:  # "now3": the K = 4096 down projection accumulates in fp32
-            torch.backends.cuda.matmul.allow_fp16_accumulation = False
-            o = F.linear(h, p.w3, p.b3)
-            torch.backends.cuda.matmul.allow_fp16_accumulation = True
-        else:
-            o = F.linear(h, p.w3, p.b3)
-        return torch.addcmul(x, o, p.g2) if torch.is_grad_enabled() else x.addcmul_(o, p.g2)
+        h = self.gate(self.linear(F.layer_norm(x.to(self.dt), (c,), *p.n2, 1e-6), p.w12, p.b12))
+        # "now3": the K = 4096 down projection accumulates in fp32
+        return self.residual_linear(x, h, p.w3, p.b3, p.g2, acc32=w3_fp32acc, inplace=True)
 
     def pos_embed(self, gh: int, gw: int) -> torch.Tensor:
         """DINOv2 `interpolate_pos_encoding` (bicubic on the fp32 37 x 37 table, offset 0.1) in `dt`."""
@@ -745,9 +764,11 @@ class Kernels(_Base):
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import fastbb  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import dpt_fused, fastbb  # noqa: PLC0415 - kernels only
 
         fastbb.load(ctx.device)
+        self.dpt = dpt_fused.load(ctx.device)
+        self._scales: dict[int, torch.Tensor] = {}
         self.activation = swiglu.load(ctx.device)
         map_geometry.load(ctx.device)
         self.flash, self.check_flash64 = fastbb.Flash64("hh"), fastbb.check_flash64
@@ -760,6 +781,32 @@ class Kernels(_Base):
     def project_head(self, y: torch.Tensor) -> torch.Tensor:
         """Accumulate the six prediction channels in FP32 directly from channels-last FP16 DPT features."""
         return map_geometry.project(y, self.head_w, self.head_b)
+
+    def linear(self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        """The fp16-accumulate CUTLASS GEMM (8-15 % faster than cuBLAS) where cuBLAS would accumulate in fp16."""
+        if x.dtype == torch.float16 and torch.backends.cuda.matmul.allow_fp16_accumulation:
+            return self.dpt.gemm(x, w, b)
+        return F.linear(x, w, b)
+
+    def residual_linear(  # noqa: PLR0913 - the block's two residual projections
+        self,
+        x: torch.Tensor,
+        a: torch.Tensor,
+        w: torch.Tensor,
+        b: torch.Tensor,
+        g: torch.Tensor,
+        *,
+        acc32: bool = False,
+        inplace: bool = False,
+    ) -> torch.Tensor:
+        """The projection, layer scale and residual add in one GEMM epilogue (fp16 stream)."""
+        if x.dtype != torch.float16 or a.dtype != torch.float16 or torch.is_grad_enabled():
+            return super().residual_linear(x, a, w, b, g, acc32=acc32, inplace=inplace)
+        acc32 = acc32 or not torch.backends.cuda.matmul.allow_fp16_accumulation
+        g32 = self._scales.get(id(g))
+        if g32 is None:
+            g32 = self._scales[id(g)] = g.float().contiguous()  # the epilogue wants fp32 [N]
+        return self.dpt.gemm(a, w, b, scale=g32, res=x, out=x if inplace else None, acc32=acc32)
 
     def gate(self, packed: torch.Tensor) -> torch.Tensor:
         """Apply both half-precision gate operations in one kernel and discard the packed projection."""

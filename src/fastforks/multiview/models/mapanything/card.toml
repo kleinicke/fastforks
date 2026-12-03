@@ -40,7 +40,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "swiglu", "map_geometry"]
+kernels = ["dpt_fused", "fastbb", "swiglu", "map_geometry"]
 
 [[papers]]
 title = "MapAnything: Universal Feed-Forward Metric 3D Reconstruction"
