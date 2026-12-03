@@ -1976,4 +1976,29 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
+    # sam-3d-body-dinov3-h@1 512x512, 1 box (the decoder passes). Deltas: -26.426 ms (163.238 -> 136.812; res 2874 ->
+    # 3032 MB); async -34.661 ms (172.250 -> 137.589; res 2880 -> 3072 MB).
+    # Rows in the maintainers' log: raw/2026-12-03_vitfam/s3d_graph.jsonl
+    (
+        "sam-3d-body-dinov3-h@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 512, 512)), ("f32-p4-cuda-contiguous", (1, 4))),
+    ): _profiles(
+        (
+            (
+                "dpt_fused@48e0065bb7cf:sm_120",
+                "fastbb@7d058322634d:sm_120",
+                "mhr_rig@a66141ba5dd3:sm_120",
+                "vit_gemm@7891e113246b:sm_120",
+            ),
+            (
+                "b5a2f9d305dd02626b967aa2e86021fba07065df66ce7a7e00ffb9664f150abf",
+                "352e271a6c42729c68554ceaea0c955e866970160c31e35506d782dc0f7377bc",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+        _TORCH_214_ASYNC,
+    ),
 }

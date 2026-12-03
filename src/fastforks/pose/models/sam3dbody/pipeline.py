@@ -17,6 +17,7 @@ other hand's crop size; that is reproduced here.
 
 from __future__ import annotations
 
+import functools
 import math
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -24,6 +25,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
+from fastforks._core.upload import to_device
 from fastforks.shared.topdown import crop
 
 from . import body
@@ -58,6 +60,8 @@ from .params import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from fastforks.shared.cuda_graphs import GraphCache
+
     from .mhr import MHR
     from .net import SAM3DBody
 
@@ -82,11 +86,18 @@ def region(boxes: torch.Tensor, padding: float) -> Region:
     return Region(centre, side, affine)
 
 
+@functools.cache
+def _cells(device: torch.device) -> torch.Tensor:
+    """The crop pixel at each feature cell `[1, GRID]` (an antialiased resize of the pixel ramp), made once."""
+    ramp = torch.arange(SIZE, dtype=torch.float32).view(1, 1, 1, SIZE)
+    with torch.inference_mode(mode=False):  # a cached tensor also serves calls outside inference mode
+        cells = F.interpolate(ramp, size=(1, GRID), mode="bilinear", antialias=True, align_corners=False)
+        return to_device(cells.view(1, GRID), device)
+
+
 def rays(intrinsics: torch.Tensor, where: Region) -> tuple[torch.Tensor, torch.Tensor]:
     """(viewing rays `[P, 2, 32, 32]` at the feature cells, the box condition `[P, 3]`) of crops."""
-    ramp = torch.arange(SIZE, dtype=torch.float32).view(1, 1, 1, SIZE)
-    cells = F.interpolate(ramp, size=(1, GRID), mode="bilinear", antialias=True, align_corners=False)
-    cells = cells.view(1, GRID).to(where.affine.device)
+    cells = _cells(where.affine.device)
     out = []
     for axis in (0, 1):
         pixel = (cells - where.affine[:, axis, 2:]) / where.affine[:, axis, axis, None]
@@ -118,6 +129,8 @@ class Estimator:
         self.rigs = {hand: body.Rig(net.pose_head(hand=hand), mhr, hand=hand) for hand in (False, True)}
         self.mean = torch.tensor(IMAGENET_MEAN, device=device).view(1, 3, 1, 1)
         self.std = torch.tensor(IMAGENET_STD, device=device).view(1, 3, 1, 1)
+        # CUDA graphs of a decoder pass, body and hand branch (set by a runner); replays only in admitted calls
+        self.graphs: dict[bool, GraphCache] | None = None
 
     def embed(self, x: torch.Tensor) -> torch.Tensor:
         """Backbone features plus the "no mask" embedding `[B, 1280, 32, 32]` of normalised crops `[B, 3, 512, 512]`."""
@@ -145,14 +158,42 @@ class Estimator:
 
         Without `keypoints` the prompt is the reference's dummy (a single invalid point).
         """
-        net = self.net
-        rig = self.rigs[hand]
         p = embeddings.shape[0]
         if keypoints is None:
             keypoints = embeddings.new_zeros(p, 1, 3)
             keypoints[..., 2] = INVALID
         view, condition = rays(intrinsics, where)
-        intr = intrinsics.expand(p, 3, 3)
+        inputs = (embeddings, view, condition, keypoints, intrinsics.expand(p, 3, 3), *where)
+        inputs += () if previous is None else (previous,)
+        if self.graphs is not None:
+            out = self.graphs[hand].run(tuple(t.shape for t in inputs), *inputs)
+            if out is not None:
+                return out
+        return (self._hand if hand else self._body)(*inputs)
+
+    def _body(self, *inputs: torch.Tensor) -> dict[str, torch.Tensor]:
+        return self._pass(*inputs, hand=False)
+
+    def _hand(self, *inputs: torch.Tensor) -> dict[str, torch.Tensor]:
+        return self._pass(*inputs, hand=True)
+
+    def _pass(  # noqa: PLR0913, PLR0917 - `decode`'s tensors (the inputs of a CUDA graph)
+        self,
+        embeddings: torch.Tensor,
+        view: torch.Tensor,
+        condition: torch.Tensor,
+        keypoints: torch.Tensor,
+        intr: torch.Tensor,
+        centre: torch.Tensor,
+        side: torch.Tensor,
+        affine: torch.Tensor,
+        previous: torch.Tensor | None = None,
+        *,
+        hand: bool,
+    ) -> dict[str, torch.Tensor]:
+        """`decode` past its host-side inputs: device work only, no host sync."""
+        net = self.net
+        rig = self.rigs[hand]
         head = net.pose_head(hand=hand)
         camera = net.camera_head(hand=hand)
 
@@ -165,9 +206,9 @@ class Estimator:
                 posed["keypoints_3d"],
                 cam,
                 intr,
-                where.centre,
-                where.side,
-                where.affine,
+                centre,
+                side,
+                affine,
                 factor=HAND_FACTOR if hand else 1.0,
                 crop=SIZE,
             )

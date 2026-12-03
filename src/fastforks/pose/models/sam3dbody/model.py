@@ -22,6 +22,7 @@ from fastforks.kernels.fastbb import Flash64
 from fastforks.kernels.fastbb import load as load_kernels
 from fastforks.pose._runner import Forward, MeshRunner
 from fastforks.shared.arena import upload
+from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.depth_anything_v2.fast_vit import _fp16_accumulate
 
 from . import net
@@ -159,8 +160,17 @@ class _FastBackbone(DinoKernels):
 class Kernels(Portable):
     """float16 on CUDA: the backbone on the DINOv3 kernels (fastbb, dpt_fused, vit_gemm) and the MHR rig kernels.
 
-    The decoders stay float32 PyTorch as in portable.
+    The decoders stay float32 PyTorch as in portable; in admitted calls each decoder pass replays a CUDA graph (the
+    passes launch thousands of small kernels: graphs cut a one-person call by about a third).
     """
+
+    def __init__(self, ctx: Context) -> None:
+        """Portable's build with the kernels; CUDA graphs of the decoder passes."""
+        super().__init__(ctx)
+        if ctx.device.type == "cuda":
+            est = self.estimator
+            # body: the first pass and the prompted one (1-4 prompts for one person); hand: both crops share a shape
+            est.graphs = {False: GraphCache(est._body, graphs=5), True: GraphCache(est._hand, graphs=1)}  # noqa: SLF001
 
     def _make_mhr(self, sd: dict[str, torch.Tensor], device: torch.device) -> MHR:
         return FastMHR(sd, device)

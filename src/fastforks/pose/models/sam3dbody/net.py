@@ -21,6 +21,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from .body import constant
 from .params import (
     BEHIND,
     CAMERA,
@@ -397,7 +398,7 @@ class SAM3DBody(nn.Module):
             valid = valid[..., None]
             sampled = F.grid_sample(features, (crop * 2)[:, :, None], align_corners=False)[..., 0].transpose(1, 2)
             points = read["keypoints_3d"]
-            points = points - points[:, list(PELVIS)].mean(1, keepdim=True)
+            points = points - points[:, constant(PELVIS, points.device)].mean(1, keepdim=True)
             tokens, position = tokens.clone(), position.clone()
             tokens[:, at_2d] += get("keypoint_feat_linear")(sampled * valid)
             position[:, at_2d] = get("keypoint_posemb_linear")(crop) * valid

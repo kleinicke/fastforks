@@ -11,11 +11,14 @@ are `Rz(c) Ry(b) Rx(a)`, `"XZY"` angles are `Rx(a) Rz(b) Ry(c)`. Metres; the cam
 
 from __future__ import annotations
 
+import functools
 import math
 from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
+
+from fastforks._core.upload import device_tensor
 
 from .params import (
     BODY_CONT,
@@ -120,6 +123,21 @@ def matrix_from_quaternion(q: torch.Tensor) -> torch.Tensor:
     ).reshape(*q.shape[:-1], 3, 3)  # fmt: skip
 
 
+# hashable index tuples for `constant`
+_TRIPLE_PARAMS = sum(TRIPLES, ())
+_HAND_SIX, _HAND_THREE, _HAND_PAIRS, _HAND_ONE = (tuple(i) for i in (HAND_SIX, HAND_THREE, HAND_PAIRS, HAND_ONE))
+
+
+@functools.cache
+def constant(values: tuple[float, ...], device: torch.device, dtype: torch.dtype | None = None) -> torch.Tensor:
+    """`values` on `device`, uploaded once (indices, signs).
+
+    Indexing with a list or `new_tensor` copies from the host on every call: a sync, and no CUDA graph capture.
+    """
+    with torch.inference_mode(mode=False):  # a cached tensor also serves calls outside inference mode
+        return device_tensor(values, device=device, dtype=dtype)
+
+
 def euler_from_6d(x: torch.Tensor) -> torch.Tensor:
     """The angles `(x, y, z)` MHR's 3-axis joints take, of their 6D form `[..., 6]` (`Rz Ry Rx`)."""
     first = F.normalize(x[..., :3], dim=-1)
@@ -138,19 +156,21 @@ def body_parameters(cont: torch.Tensor) -> torch.Tensor:
     split = 6 * len(TRIPLES)
     pairs = cont[:, split : split + 2 * len(SINGLES)].reshape(b, -1, 2)
     out = cont.new_zeros(b, 133)
-    out[:, [i for t in TRIPLES for i in t]] = euler_from_6d(cont[:, :split].reshape(b, -1, 6)).flatten(1)
-    out[:, list(SINGLES)] = torch.atan2(pairs[..., 0], pairs[..., 1])
-    out[:, list(TRANSLATIONS)] = cont[:, split + 2 * len(SINGLES) :]
+    at = cont.device
+    out[:, constant(_TRIPLE_PARAMS, at)] = euler_from_6d(cont[:, :split].reshape(b, -1, 6)).flatten(1)
+    out[:, constant(SINGLES, at)] = torch.atan2(pairs[..., 0], pairs[..., 1])
+    out[:, constant(TRANSLATIONS, at)] = cont[:, split + 2 * len(SINGLES) :]
     return out
 
 
 def hand_parameters(cont: torch.Tensor) -> torch.Tensor:
     """The 27 parameters of one hand from its continuous form `[B, 54]`."""
     b = cont.shape[0]
-    pairs = cont[:, HAND_PAIRS].reshape(b, -1, 2)
+    at = cont.device
+    pairs = cont[:, constant(_HAND_PAIRS, at)].reshape(b, -1, 2)
     out = cont.new_zeros(b, 27)
-    out[:, HAND_THREE] = euler_from_6d(cont[:, HAND_SIX].reshape(b, -1, 6)).flatten(1)
-    out[:, HAND_ONE] = torch.atan2(pairs[..., 0], pairs[..., 1])
+    out[:, constant(_HAND_THREE, at)] = euler_from_6d(cont[:, constant(_HAND_SIX, at)].reshape(b, -1, 6)).flatten(1)
+    out[:, constant(_HAND_ONE, at)] = torch.atan2(pairs[..., 0], pairs[..., 1])
     return out
 
 
@@ -223,7 +243,7 @@ class Rig:
             full[:, joints] = hand_parameters(head.hand_pose_mean + values @ head.hand_pose_comps)
         model = torch.cat((full, head.scale_mean + p["scale"] @ head.scale_comps), 1)
         if self.hand:
-            model[:, head.nonhand_param_idxs] = 0
+            model = model.index_fill(1, head.nonhand_param_idxs, 0)  # `model[:, idx] = 0` copies the 0 from the host
         mhr, mapping = (self.mhr, self.mapping) if mesh else (self.sparse, self.sparse_mapping)
         vertices, state = mhr(p["shape"], model, p["face"])
         vertices, joints = vertices / 100, state[..., :3] / 100
@@ -233,7 +253,7 @@ class Rig:
             keypoints = keypoints.clone()
             keypoints[:, : RIGHT_HAND.start] = 0
             keypoints[:, RIGHT_HAND.stop :] = 0
-        flip = keypoints.new_tensor((1.0, -1.0, -1.0))  # MHR is y up, z towards the viewer
+        flip = constant((1.0, -1.0, -1.0), keypoints.device, keypoints.dtype)  # MHR is y up, z towards the viewer
         out = {
             "keypoints_3d": keypoints * flip,
             "joint_rotations": matrix_from_quaternion(state[..., 3:7]),
@@ -272,7 +292,7 @@ def project(  # noqa: PLR0913, PLR0917 - the camera's inputs
         `translation` `[B, 3]`, `focal` `[B]`, `keypoints_2d` (image pixels), `keypoints_crop` (-0.5 .. 0.5) and
         `depth` `[B, K]`.
     """
-    s, tx, ty = (camera * camera.new_tensor((-1.0, 1.0, -1.0))).unbind(-1)
+    s, tx, ty = (camera * constant((-1.0, 1.0, -1.0), camera.device, camera.dtype)).unbind(-1)
     scaled = size * s * factor + 1e-8
     focal = intrinsics[:, 0, 0]
     principal = intrinsics[:, :2, 2]
