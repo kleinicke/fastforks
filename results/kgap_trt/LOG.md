@@ -197,3 +197,6 @@ Local-only binary (CUDA 13.1, id d5a3861450a2): rebuild with 13.0 + HF upload at
 ## 2026-12-03 group_silu: normalize_silu8 (8 channels per thread) WIN
 Same per-element arithmetic as normalize_silu, uint4 loads, no int64 div per element. codeformer 512x512 kernels 31.4 -> 29.06 ms (TRT 16.3); goldens codeformer + depthfm pass.
 Local-only binary (CUDA 13.1, id c92edb06b16d). Cmd: scratch/tmf.sh restoration codeformer 512x512; RTX 5060 Ti.
+
+## 2026-12-03 codeformer 512x512: graphs admitted
+graph_admit.py: eager 29.105 -> graph 23.748 ms (TRT 16.3), image max diff 0.0, peak alloc 414 -> 233 MB, reserved 496 -> 592 MB. Row results/kgap/ga_kg4.jsonl. Key carries group_silu@c92edb06b16d (local-only build): re-run emit.py after the release rebuild.

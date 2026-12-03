@@ -2001,4 +2001,18 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
+    # codeformer@1 512x512. Deltas: -5.357 ms (29.105 -> 23.748; res 496 -> 592 MB).
+    # Rows in the maintainers' log: kgap/ga_kg4.jsonl
+    ("codeformer@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "cutlass_conv@988138e042cb:sm_120",
+                "group_silu@c92edb06b16d:sm_120",
+                "igev@f075827d68c6:sm_120",
+            ),
+            ("1009e537e0c2a07d4cabce6355f53cb66767cd4b4297ec7a4a64ca4b8a5684b7",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
 }
