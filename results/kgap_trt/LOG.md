@@ -355,3 +355,8 @@ Parity on 12 real COCO val images (rtmo-t 98 people, rtmo-l 72 people, 480x640, 
 
 ## Item 3: gem-x-body 1080x1920 (2026-12-03, Sonnet agent)
 GPU-bound: ~119 ms GPU of 130 ms wall (TRT 59 ms covers the backbone only). vit_gemm cfg 0 runs the ViT-H+ GEMMs (M=2088) at 78-84 TFLOP/s, the best of cfgs 0-4 (scratch/vg1.py); torch fp16-accumulate matmul reaches only 72-77 TFLOP/s (fp32-accumulate 48), so no better GEMM exists. Remaining non-backbone costs: fp32-accumulate cutlass 21.5 ms (half-rate peak), fp64 SVD 7 ms, magma sgemm 5 ms. Outcome: no further cut found beyond the SOMA covariance fix (153 -> 130 ms); 1.3x TRT (77 ms) not reachable without a new GEMM design.
+
+## Item 4: ppocrv5-mobile detector (2026-12-03, Sonnet agent)
+Detector alone 1088x1920 fp16, 7.27 ms (TRT 2.68; kernels 316 launches, GPU 7.4 ms): elementwise 2.6 ms (hardswish + unfolded affine mul/add + adds), conv 1.9, depthwise 1.5 (native), NCHW<->NHWC layout 1.1. channels_last is slower (9.6 ms; native depthwise is NCHW).
+Change: `fold_head_bn` folds the DB head's two BatchNorms (full-resolution passes) into the (transposed) convs: 7.27 -> 6.95 ms (-4.4 %); bench page (22 lines): texts and boxes identical (max box diff 0). New test test_fold_head_bn_keeps_the_output.
+Not done: a fused hardswish + affine kernel (~0.9 ms more) and an NHWC rewrite would be needed for 2.68; TRT row is detector-only, the pipeline (155 ms) is dominated by rec/text_boxes/line_crops, not comparable. Local ocr_levels binary build id (fe358...) differs from the committed manifest (144c...); manifest reverted, binaries only local.

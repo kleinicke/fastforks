@@ -45,6 +45,7 @@ from fastforks.shared.paddle_params import read, state_dict
 
 from .net import build
 from .net.backbones import _LCBlock, _RepLayer
+from .net.heads import _DBBranch
 from .net.layers import LearnableAffineBlock, freeze_affine
 from .params import Params
 
@@ -187,6 +188,30 @@ def fold_affine(net: torch.nn.Module) -> None:
             block.dw_conv.act_lab.consts = (1.0, 0.0)
 
 
+@torch.no_grad()
+def fold_head_bn(net: torch.nn.Module) -> None:
+    """Fold the DB head's BatchNorms into the (transposed) convolutions before them, in place (float32 maths).
+
+    `bn(conv(x))` with running statistics is `conv` with its weights scaled and a bias per output channel, so the
+    two full-resolution BatchNorm passes of the head vanish.
+    """
+    for branch in net.modules():
+        if not isinstance(branch, _DBBranch):
+            continue
+        for conv_name, bn_name in (("conv1", "conv_bn1"), ("conv2", "conv_bn2")):
+            conv, bn = getattr(branch, conv_name), getattr(branch, bn_name)
+            scale = bn.weight.float() * (bn.running_var.float() + bn.eps).rsqrt()
+            shift = bn.bias.float() - bn.running_mean.float() * scale
+            w = conv.weight.float()
+            out_axis = 1 if isinstance(conv, torch.nn.ConvTranspose2d) else 0
+            shape = [1] * w.ndim
+            shape[out_axis] = -1
+            b = conv.bias.float() * scale + shift if conv.bias is not None else shift
+            conv.weight.copy_(w * scale.view(shape))
+            conv.bias = torch.nn.Parameter(b.to(conv.weight.dtype), requires_grad=False)
+            setattr(branch, bn_name, torch.nn.Identity())
+
+
 class Kernels(Portable):
     """Run the convolution blocks with fused CUDA kernels; the mobile networks' affine blocks folded (`fold_affine`).
 
@@ -206,6 +231,7 @@ class Kernels(Portable):
         else:
             fold_affine(self.det)
             fold_affine(self.rec)
+            fold_head_bn(self.det)
             # cuDNN's first float16 call of each depthwise layer costs ~0.1 s (2.2 -> 1.2 s first page). Only the
             # detector: in the recogniser's thin 48-pixel crops PyTorch's kernel is ~10 ms per page slower.
             if self.dtype == torch.float16:
