@@ -113,6 +113,25 @@ def test_packed_dense_block_matches_concatenation() -> None:
     torch.testing.assert_close(got, want, rtol=0.002, atol=0.0005)
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize(("k", "side"), [(32, 16), (32, 128), (64, 16), (64, 128), (128, 16), (256, 128)])
+def test_sr_conv_every_tile_matches_conv_leaky(k: int, side: int) -> None:
+    """Each `_tile` configuration (narrow / wide, 32 to 256 output channels) computes `leaky(conv(x) + bias, 0.2)`."""
+    import torch.nn.functional as F  # noqa: PLC0415
+
+    from fastforks.kernels import sr_conv  # noqa: PLC0415
+
+    torch.manual_seed(k + side)
+    cl = torch.channels_last
+    x = torch.randn(1, 64, side, side, device="cuda", dtype=torch.float16).to(memory_format=cl)
+    weight = (torch.randn(k, 64, 3, 3, device="cuda") / 24).half().to(memory_format=cl)
+    bias = torch.randn(k, device="cuda", dtype=torch.float16)
+    out = torch.empty((1, k, side, side), device="cuda", dtype=torch.float16, memory_format=cl)
+    got = sr_conv.load(x.device).conv(x, weight, bias, out)
+    want = F.leaky_relu(F.conv2d(x.float(), weight.float(), bias.float(), padding=1), 0.2)
+    torch.testing.assert_close(got.float(), want, rtol=0.01, atol=0.01)
+
+
 def test_bounded_upsample_blends_exactly_at_stripe_edges(monkeypatch: pytest.MonkeyPatch) -> None:
     from fastforks.restoration.models.realesrgan import model  # noqa: PLC0415
 

@@ -1903,8 +1903,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `waft-stereo-s` | 0.0014 / 0.00415 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@f075827d68c6:sm_120`, `stereo_warp@5da764f89213:sm_120` |
-| `waft-stereo-b` | 0.0013 / 0.0043 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@f075827d68c6:sm_120`, `stereo_warp@5da764f89213:sm_120` |
+| `waft-stereo-s` | 0.00111 / 0.0032 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `group_silu@235de3003a5f:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_warp@5da764f89213:sm_120` |
+| `waft-stereo-b` | 0.00124 / 0.00402 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `group_silu@235de3003a5f:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_warp@5da764f89213:sm_120` |
 
 ### Limitations
 

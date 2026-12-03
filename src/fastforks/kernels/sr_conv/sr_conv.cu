@@ -1,5 +1,6 @@
 // 3x3 implicit-GEMM convolutions over channel slices of a packed NHWC buffer (CUTLASS 2.x API, sm_80-style mma.sync,
-// fp16 accumulation) with the residual-dense-block epilogues fused, for the RRDB networks (Real-ESRGAN / ESRGAN).
+// fp16 accumulation) with the residual-dense-block epilogues fused, for the RRDB networks (Real-ESRGAN / ESRGAN), and
+// dense 3x3 conv + bias + LeakyReLU(0.2) (FILM).
 // Problem size, pixel strides and batch are runtime arguments: nothing is compiled or tuned per size.
 //
 // A dense block's growth convolutions read the first c channels of a packed [N, H, W, Cp] buffer and write their 32
@@ -185,7 +186,7 @@ static int run(const void* x, long long xs, const void* w, int N, int H, int W, 
 template <int M, int N, int K>
 using GS = cutlass::gemm::GemmShape<M, N, K>;
 
-// tile configurations (compiled once; the caller picks one from the output width K by a fixed rule).
+// tile configurations (compiled once; the caller picks one from the output width K and pixel count by a fixed rule).
 // 0 = -1 (no launch) is kept free so a zeroed config never runs by accident.
 extern "C" int sr_conv3x3(int cfg, const void* x, long long xs, const void* w, int N, int H, int W, int C, int K,
                           const SrArgs* e, void* stream) {
@@ -201,6 +202,8 @@ extern "C" int sr_conv3x3(int cfg, const void* x, long long xs, const void* w, i
         case 5: return run<Fused<GS<128, 64, 64>, GS<64, 32, 64>, 3>>(x, xs, w, N, H, W, C, K, *e, s);
         case 6: return run<Fused<GS<64, 64, 64>, GS<32, 32, 64>, 4>>(x, xs, w, N, H, W, C, K, *e, s);
         case 7: return run<Fused<GS<256, 64, 32>, GS<64, 32, 32>, 3>>(x, xs, w, N, H, W, C, K, *e, s);
+        // K >= 128 (FILM's feature pyramid)
+        case 8: return run<Fused<GS<256, 128, 32>, GS<64, 64, 32>, 3>>(x, xs, w, N, H, W, C, K, *e, s);
     }
     return -1;
 }

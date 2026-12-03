@@ -1675,7 +1675,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | ema-vfi-small | 121 | 89.4 | 54.2 | 2.2x | 1.7x | 2272 / 2384 | 1614 / 1792 | 987 / 1292 |
 | ema-vfi-small-t | 114 | 89.4 | 54.2 | 2.1x | 1.7x | 2272 / 2384 | 1614 / 1792 | 987 / 1292 |
 | ema-vfi-t | 287 | 233 | 139 | 2.1x | 1.7x | 3940 / 4290 | 2827 / 3184 | 1611 / 1924 |
-| film | 464 | 412 | 328 | 1.4x | 1.3x | 2953 / 3556 | 2397 / 2702 | 2397 / 2942 |
+| film | 464 | 412 | 205 | 2.3x | 2.0x | 2953 / 3556 | 2397 / 2702 | 1961 / 2616 |
 | gimm-vfi-r | OOM | 2528 | 1521 | – | 1.7x | – | 5394 / 6518 | 4511 / 5282 |
 | gimm-vfi-r-p | OOM | 2528 | 1520 | – | 1.7x | – | 5394 / 6518 | 4511 / 5282 |
 | rife-4.25 | 24.5 | 25.0 | 21.9 | 1.1x | 1.1x | 987 / 1154 | 570 / 616 | 561 / 636 |
@@ -1700,9 +1700,9 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | nafnet-sidd | – | 71.6 | 61.1 | 22.5 | 3.2x | 2.7x | 608 / 730 | 607 / 650 | 502 / 536 |
 | real-hat-gan-x4 | – | 3038 | 1428 | 1234 | 2.5x | 1.2x | 5318 / 6106 | 1430 / 2070 | 1312 / 1510 |
 | realesr-general-x4v3 | – | 42.1 | 30.1 | 24.0 | 1.8x | 1.3x | 157 / 206 | 125 / 164 | 125 / 164 |
-| realesrgan-x2plus | – | 128 | 97.2 | 65.2 | 2.0x | 1.5x | 592 / 656 | 200 / 234 | 187 / 214 |
-| realesrgan-x4plus | – | 631 | 473 | 255 | 2.5x | 1.9x | 2266 / 2496 | 292 / 354 | 293 / 314 |
-| realesrgan-x4plus-anime-6b | – | 205 | 156 | 82.6 | 2.5x | 1.9x | 2243 / 2472 | 269 / 330 | 269 / 290 |
+| realesrgan-x2plus | – | 128 | 97.2 | 62.4 | 2.1x | 1.6x | 592 / 656 | 200 / 234 | 187 / 214 |
+| realesrgan-x4plus | – | 631 | 473 | 239 | 2.6x | 2.0x | 2266 / 2496 | 292 / 354 | 293 / 314 |
+| realesrgan-x4plus-anime-6b | – | 205 | 156 | 78.3 | 2.6x | 2.0x | 2243 / 2472 | 269 / 330 | 269 / 290 |
 | realplksr-nomoswebphoto-x4 | – | 267 | 182 | 130 | 2.1x | 1.4x | 244 / 320 | 179 / 216 | 179 / 216 |
 | restormer-deblur | – | 234 | 183 | 132 | 1.8x | 1.4x | 1221 / 1418 | 724 / 740 | 718 / 740 |
 | restormer-derain | – | 234 | 228 | 133 | 1.8x | 1.7x | 1221 / 1418 | 850 / 1000 | 892 / 980 |
@@ -3041,7 +3041,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | ema-vfi-small | 1080x1920 | 89.4 ms | 59.6 ms | 43.7 ms | 54.2 ms | 78.5 s | 67.6 s | 1614 / 1792 | 1809 / 1890 | 987 / 1292 | 1018 / 1110 |
 | ema-vfi-small-t | 1080x1920 | 89.4 ms | 59.8 ms | 43.4 ms | 54.2 ms | 77.9 s | 68.8 s | 1614 / 1792 | 1809 / 1890 | 987 / 1292 | 1018 / 1110 |
 | ema-vfi-t | 1080x1920 | 233 ms | 165 ms | 125 ms | 139 ms | 84.6 s | 91.5 s | 2827 / 3184 | 3325 / 3702 | 1611 / 1924 | 1719 / 1766 |
-| film | 1080x1920 | 412 ms | 332 ms | 189 ms | 328 ms | 41.1 s | 203 s | 2397 / 2702 | 2666 / 3192 | 2397 / 2942 | 2658 / 2658 |
+| film | 1080x1920 | 412 ms | 332 ms | 189 ms | 205 ms | 41.1 s | 203 s | 2397 / 2702 | 2666 / 3192 | 1961 / 2616 | 2658 / 2658 |
 | gimm-vfi-r | 1080x1920 | 2528 ms | 1498 ms | public API unavailable | 1521 ms | 307 s | – | 5394 / 6518 | 12051 / 12880 | 4511 / 5282 | – |
 | gimm-vfi-r | 480x854 | 468 ms | – | fails: unsupported: the TensorRT 11 ONNX parser rejects the node_sc | 289 ms | – | – | 1574 / 1674 | – | 1388 / 1618 | – |
 | gimm-vfi-r-p | 1080x1920 | 2528 ms | 1498 ms | fails: unsupported: the exported graph has a scatter_add node (redu | 1520 ms | 307 s | – | 5394 / 6518 | 12051 / 12880 | 4511 / 5282 | – |
@@ -3067,9 +3067,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | real-hat-gan-x4 | 512x512 | 1428 ms | 1185 ms | 961 ms | 1234 ms | 54.3 s | 92.6 s | 1430 / 2070 | 1811 / 2750 | 1312 / 1510 | 2515 / 2540 |
 | real-hat-gan-x4 | 256x256 | 346 ms | – | 217 ms | – | – | 98.7 s | 658 / 1002 | – | – | 681 / 682 |
 | realesr-general-x4v3 | 512x512 | 30.1 ms | 22.6 ms | 11.9 ms | 24.0 ms | 3.89 s | 15.3 s | 125 / 164 | 125 / 144 | 125 / 164 | 220 / 228 |
-| realesrgan-x2plus | 512x512 | 97.2 ms | 85.2 ms | 59.7 ms | 65.2 ms | 33.2 s | 40.3 s | 200 / 234 | 323 / 394 | 187 / 214 | 476 / 500 |
-| realesrgan-x4plus | 512x512 | 473 ms | 354 ms | 273 ms | 255 ms | 29.9 s | 55.2 s | 292 / 354 | 1091 / 1394 | 293 / 314 | 1546 / 1594 |
-| realesrgan-x4plus-anime-6b | 512x512 | 156 ms | 114 ms | 83.1 ms | 82.6 ms | 10.0 s | 36.7 s | 269 / 330 | 1068 / 1370 | 269 / 290 | 1505 / 1552 |
+| realesrgan-x2plus | 512x512 | 97.2 ms | 85.2 ms | 59.7 ms | 62.4 ms | 33.2 s | 40.3 s | 200 / 234 | 323 / 394 | 187 / 214 | 476 / 500 |
+| realesrgan-x4plus | 512x512 | 473 ms | 354 ms | 273 ms | 239 ms | 29.9 s | 55.2 s | 292 / 354 | 1091 / 1394 | 293 / 314 | 1546 / 1594 |
+| realesrgan-x4plus-anime-6b | 512x512 | 156 ms | 114 ms | 83.1 ms | 78.3 ms | 10.0 s | 36.7 s | 269 / 330 | 1068 / 1370 | 269 / 290 | 1505 / 1552 |
 | realplksr-nomoswebphoto-x4 | 512x512 | 182 ms | 154 ms | 247 ms | 130 ms | 15.2 s | 26.2 s | 179 / 216 | 179 / 196 | 179 / 216 | 358 / 366 |
 | restormer-deblur | 512x512 | 183 ms | 143 ms | 162 ms | 132 ms | 44.1 s | 58.3 s | 724 / 740 | 660 / 778 | 718 / 740 | 757 / 774 |
 | restormer-derain | 512x512 | 228 ms | 144 ms | 162 ms | 133 ms | 41.5 s | 55.3 s | 850 / 1000 | 660 / 778 | 892 / 980 | 757 / 774 |

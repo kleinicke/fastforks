@@ -907,7 +907,7 @@ Commercial use: unclear (treat as no) (weights: other).
 - Training data: Pretraining on Humans-1B (Meta-internal, not released); pose fine-tuning on Shutterstock, Goliath and 3PO keypoint annotations (Meta, not released).
 - Licence note: Sapiens2 License (custom, Meta): commercial use allowed, but with use restrictions (no surveillance, biometric identification, deepfakes, inferring sensitive attributes, military use); redistribution must include the licence. https://github.com/facebookresearch/sapiens2/blob/main/LICENSE.md
 - Options: `flip_test` = False
-- Kernel libraries: `sapiens2_ops`, `vit_gemm`, `fastbb`, `cudnn_hacc`
+- Kernel libraries: `sapiens2_ops`, `pose_heatmap`, `vit_gemm`, `fastbb`, `cudnn_hacc`
 - Variants: `sapiens2-pose-0.4b`, `sapiens2-pose-1b`
 - Outputs: keypoints, keypoint_scores, boxes, scores; label_set: `goliath-308`
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -939,8 +939,8 @@ CPU, float32: max |diff| <= 0.006 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sapiens2-pose-0.4b` | 1.72026 / 0.15579 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@42a629ce00e8:sm_120` |
-| `sapiens2-pose-1b` | 0.02033 / 0.06932 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@42a629ce00e8:sm_120` |
+| `sapiens2-pose-0.4b` | 1.72167 / 0.21508 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `pose_heatmap@c5019a53e1fb:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@f7a8a08e554c:sm_120` |
+| `sapiens2-pose-1b` | 0.02085 / 0.07437 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `pose_heatmap@c5019a53e1fb:sm_120`, `sapiens2_ops@20cfca7e340c:sm_120`, `vit_gemm@f7a8a08e554c:sm_120` |
 
 ### Limitations
 

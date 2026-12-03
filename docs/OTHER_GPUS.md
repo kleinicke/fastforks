@@ -132,7 +132,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `dual_softmax` | dedode, loftr |
 | `edge_components` | anyline |
 | `ema_warp` | ema_vfi, film, gimm_vfi |
-| `fastbb` | any2full, anycalib, anysplat, boq, bridgedepth, c_foundationstereo, c_radio, crestereo, defom_stereo, depth_anything_3, depth_anything_v2, depth_pro, depthsplat, dinov2, dinov2_linear, dinov3, dlnr, eomt, flowformer, foundationstereo, gemx, insid3, lingbot_depth, lingbot_map, mapanything, megaflow, megaloc, metric3d, moge, monster, monster_plusplus, mvsanywhere, nmrf, omni_dc, pi3, pointdit, prompt_depth_anything, resplat, restormer, rfdetr, rfdetr_keypoint, romav1, rt_monster_plusplus, sam3, sam3dbody, sapiens, sapiens2, sapiens2_normal, sapiens2_pose, tipsv2, track_on, triposr, unidepth_v2, unik3d, vggt, vggt_omega, video_depth_anything, vjepa2, waft, waft_stereo |
+| `fastbb` | any2full, anycalib, anysplat, boq, bridgedepth, c_foundationstereo, c_radio, crestereo, defom_stereo, depth_anything_3, depth_anything_v2, depth_pro, depthsplat, dinov2, dinov2_linear, dinov3, dlnr, eomt, flowformer, foundationstereo, gemx, gmflow, insid3, lingbot_depth, lingbot_map, mapanything, megaflow, megaloc, metric3d, moge, monster, monster_plusplus, mvsanywhere, nmrf, omni_dc, pi3, pointdit, prompt_depth_anything, resplat, restormer, rfdetr, rfdetr_keypoint, romav1, rt_monster_plusplus, sam3, sam3dbody, sapiens, sapiens2, sapiens2_normal, sapiens2_pose, tipsv2, track_on, triposr, unidepth_v2, unik3d, vggt, vggt_omega, video_depth_anything, vjepa2, waft, waft_stereo |
 | `ffs_cutlass` | c_foundationstereo |
 | `flash80` | c_radio |
 | `flash_hacc` | depthfm, lotus, marigold, marigold_normals, stablenormal, vitmatte |
@@ -172,6 +172,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `patchmatchnet` | patchmatchnet |
 | `pil_resample` | parseq |
 | `pointdit_norm` | pointdit |
+| `pose_heatmap` | sapiens2_pose |
 | `pose_warp` | hrnet, rtmo, rtmpose |
 | `qk_cosine` | swin2sr |
 | `raft` | dlnr, raft_stereo |
@@ -180,7 +181,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `resize_cat` | u2net |
 | `rfdetr_input` | rfdetr, rfdetr_keypoint |
 | `romav2` | romav1, romav2 |
-| `rope_affine` | anysplat |
+| `rope_affine` | anysplat, lingbot_map, megaflow, pi3, vggt |
 | `s2m2` | s2m2 |
 | `s2m2_cutlass` | s2m2 |
 | `sam3_fpn` | sam3 |
@@ -198,12 +199,11 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `stereo_ops` | las2 |
 | `stereo_warp` | monster, monster_plusplus, waft_stereo |
 | `style_weights` | gfpgan |
-| `swiglu` | mapanything |
 | `tapnext_state` | tapnext |
 | `triposr_ops` | triposr |
 | `vggt_omega` | vggt_omega |
 | `vggt_rotary` | megaflow, vggt |
-| `vit_gemm` | depthfm, dinov2, dinov3, gemx, lotus, marigold, marigold_normals, sam3, sam3dbody, sapiens2, sapiens2_normal, sapiens2_pose, stablenormal |
+| `vit_gemm` | depthfm, dinov2, dinov3, gemx, lotus, mapanything, marigold, marigold_normals, sam3, sam3dbody, sapiens2, sapiens2_normal, sapiens2_pose, stablenormal |
 | `vjepa2_ops` | vjepa2 |
 | `vol_norm` | lineart, nnfoundation, nninteractive, totalsegmentator |
 <!-- libraries:end -->

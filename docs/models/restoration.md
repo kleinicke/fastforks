@@ -26,9 +26,9 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`nafnet-sidd`](#nafnet) | yes | 22.5, 3.2x | 536, 0.73x |
 | [`real-hat-gan-x4`](#hat) | yes | 1234, 2.5x | 1510, 0.25x |
 | [`realesr-general-x4v3`](#compact) | yes | 24.0, 1.8x | 164, 0.8x |
-| [`realesrgan-x2plus`](#realesrgan) | yes | 65.2, 2.0x | 214, 0.33x |
-| [`realesrgan-x4plus`](#realesrgan) | yes | 255, 2.5x | 314, 0.13x |
-| [`realesrgan-x4plus-anime-6b`](#realesrgan) | yes | 82.6, 2.5x | 290, 0.12x |
+| [`realesrgan-x2plus`](#realesrgan) | yes | 62.4, 2.1x | 214, 0.33x |
+| [`realesrgan-x4plus`](#realesrgan) | yes | 239, 2.6x | 314, 0.13x |
+| [`realesrgan-x4plus-anime-6b`](#realesrgan) | yes | 78.3, 2.6x | 290, 0.12x |
 | [`realplksr-nomoswebphoto-x4`](#realplksr) | yes | 130, 2.1x | 216, 0.68x |
 | [`restormer-deblur`](#restormer) | yes | 132, 1.8x | 740, 0.52x |
 | [`restormer-derain`](#restormer) | yes | 133, 1.8x | 980, 0.69x |
@@ -523,9 +523,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `realesrgan-x4plus` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 631<br>473<br>255<br>354<br>273 | 2266 / 2496<br>292 / 354<br>293 / 314<br>1091 / 1394<br>1546 / 1594 |
-| `realesrgan-x2plus` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 128<br>97.2<br>65.2<br>85.2<br>59.7 | 592 / 656<br>200 / 234<br>187 / 214<br>323 / 394<br>476 / 500 |
-| `realesrgan-x4plus-anime-6b` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 205<br>156<br>82.6<br>114<br>83.1 | 2243 / 2472<br>269 / 330<br>269 / 290<br>1068 / 1370<br>1505 / 1552 |
+| `realesrgan-x4plus` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 631<br>473<br>239<br>354<br>273 | 2266 / 2496<br>292 / 354<br>293 / 314<br>1091 / 1394<br>1546 / 1594 |
+| `realesrgan-x2plus` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 128<br>97.2<br>62.4<br>85.2<br>59.7 | 592 / 656<br>200 / 234<br>187 / 214<br>323 / 394<br>476 / 500 |
+| `realesrgan-x4plus-anime-6b` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 205<br>156<br>78.3<br>114<br>83.1 | 2243 / 2472<br>269 / 330<br>269 / 290<br>1068 / 1370<br>1505 / 1552 |
 
 <details><summary>Details</summary>
 
