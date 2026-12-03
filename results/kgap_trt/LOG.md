@@ -539,3 +539,9 @@ Findings: the clip/siglip text rows and the rtmo rows were stale eager numbers (
 
 ## Item 6a: range check of a single image without the nested stack (shared image path)
 Commit: see git log. `_core/image.py::_check_ranges`: late check for one image stacks (min, max) once instead of twice (one launch less per call). mobilenetv1_100 224, harness scratch/mv.py (median of 7 x 200 calls, graph host env, RTX 5060 Ti): 0.389 -> 0.373/0.378 ms (-3 to -4 %), identical outputs (tests/test_image.py passes). The remaining host-side cost of the small classification rows is the image path itself (aminmax, pinned copy, antialiased resize, clamp, normalise), not the network.
+
+## Item 7: refs with 404 binaries, measured with local builds (sweeps f, g; 2026-12-03)
+- vit_gemm@e24d9aff88e4 and group_silu@235de3003a5f built locally with tools/build_kernels.py (exp 001 pip nvcc 13.0.88, CUTLASS v4.7.1 from 002 third_party): same build ids as the manifests; used through FASTFORKS_KERNEL_PATH=build/kernels. Sweep f: 14 of 52 refs measured (dinov2, dinov3).
+- igev, sr_ops, sr_conv: the 12.8 toolchain of igev clashes with glibc 2.43 (needs a patched copy), so they were built with /usr/local/cuda 13.1 (different build ids, manifests changed temporarily and reverted with git checkout; nothing committed). Sweep g: 28 rows for 19 refs (las2, waft-stereo-s, ben2, u2net family, isnet, ema-vfi, codeformer, inspyrenet, bisenet, hed). These are measurements with a 13.1 build, not of the published binary.
+- Not measured: detr_ops refs (rtdetrv2, dfine, deim; library owned by the Opus agent) and any ref needing it.
+- Table: results/kgap_trt/gap_table_fresh_2026-12-03g.tsv (d+e+f+g). Large-image rows are GPU-bound at 1.1-1.3x (waft-stereo-s 1.21, ema-vfi 1.12, ben2 1.21, inspyrenet 1.17, las2-m 1.30, dinov2-vitb14 1.22); outliers u2net 2.87x, hed 1.64x, codeformer 1.60x.
