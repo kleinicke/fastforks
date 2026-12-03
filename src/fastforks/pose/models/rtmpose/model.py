@@ -18,6 +18,7 @@ score says they were not found.
 from __future__ import annotations
 
 import copy
+import weakref
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -201,6 +202,9 @@ class MetalKernels(Portable):
         return pose_metal.warp_crop(self.lib, image, x, y)
 
 
+_SHIFTS: dict[int, tuple[weakref.ref[torch.Tensor], torch.Tensor, torch.Tensor]] = {}  # id(bias) -> (ref, ones, float32 bias)
+
+
 def _precise_conv(  # noqa: PLR0913, PLR0917 - fused kernel signature
     x: torch.Tensor,
     w: torch.Tensor,
@@ -220,6 +224,13 @@ def _precise_conv(  # noqa: PLR0913, PLR0917 - fused kernel signature
     """
     if w.shape[1] < channels:
         return conv_ops.conv_fused(x, w, b, residual, padding, stride, act, cfg)
+    if residual is None and b is not None and w.shape[0] % 8 == 0:
+        # bias and activation in one pass over the float32-accumulated conv output (one rounding to half)
+        shift = _SHIFTS.get(id(b))
+        if shift is None or shift[0]() is not b:
+            shift = _SHIFTS[id(b)] = (weakref.ref(b), torch.ones_like(b, dtype=torch.float32), b.float())
+        y = F.conv2d(x, w, None, stride, padding).contiguous(memory_format=torch.channels_last)
+        return conv_ops.affine_act(y, shift[1], shift[2], act)
     y = F.conv2d(x, w, b, stride, padding)
     if residual is not None:
         y = y.add_(residual)
