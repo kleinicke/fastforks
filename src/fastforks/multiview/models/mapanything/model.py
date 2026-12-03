@@ -22,7 +22,7 @@ The fp16 and kernels paths are `mapanything/fast.py` (`FastMapAnything`): encode
 fp16 (weights, stream, attention); info sharing fp16 GEMMs / attention with an fp32 residual stream, LayerScale and
 final norm (upstream: bf16 autocast); DPT fp16 channels-last with the last 1x1 conv fp32; pose / scale heads fp32 (as
 upstream). Kernels: the `fastbb` head-dim-64 flash kernel (fp16 accumulation) in every attention, fp16-accumulate
-GEMMs in the encoder and info sharing except the SwiGLU down projection.
+GEMMs in the encoder and info sharing (the SwiGLU in the gate / up GEMM epilogue) except the SwiGLU down projection.
 """
 
 from __future__ import annotations
@@ -37,12 +37,11 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core import kernels
 from fastforks._core.errors import OptionsError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import map_geometry, swiglu
+from fastforks.kernels import map_geometry, vit_gemm
 from fastforks.multiview._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.host_blocks import HostBlocks
@@ -406,14 +405,24 @@ def _block_dtype(name: str, dtype: torch.dtype, *, info: bool) -> torch.dtype:
     return torch.float32 if info and name.endswith(".gamma") else dtype
 
 
-def _resident(blocks: nn.ModuleList, dt: torch.dtype, dev: torch.device, *, info: bool) -> list[_Blk]:
+def _w12_order(name: str, value: torch.Tensor, *, glu_rows: bool) -> torch.Tensor:
+    """The packed SwiGLU projection in `vit_gemm.swiglu_rows` order if `glu_rows` (the fused epilogue), else as is."""
+    return vit_gemm.swiglu_rows(value) if glu_rows and name.endswith(("mlp.w12.weight", "mlp.w12.bias")) else value
+
+
+def _resident(blocks: nn.ModuleList, dt: torch.dtype, dev: torch.device, *, info: bool, glu_rows: bool) -> list[_Blk]:
     return [
-        _Blk({k: v.to(dev, _block_dtype(k, dt, info=info)).contiguous() for k, v in block.state_dict().items()})
+        _Blk(
+            {
+                k: _w12_order(k, v, glu_rows=glu_rows).to(dev, _block_dtype(k, dt, info=info)).contiguous()
+                for k, v in block.state_dict().items()
+            }
+        )
         for block in blocks
     ]
 
 
-def _host_blocks(encoder: nn.ModuleList, info: nn.ModuleList, dtype: torch.dtype) -> HostBlocks:
+def _host_blocks(encoder: nn.ModuleList, info: nn.ModuleList, dtype: torch.dtype, *, glu_rows: bool) -> HostBlocks:
     sources = {}
     layout = []
     for i, block in enumerate(itertools.chain(encoder, info)):
@@ -425,7 +434,7 @@ def _host_blocks(encoder: nn.ModuleList, info: nn.ModuleList, dtype: torch.dtype
         layout.append(spec)
 
     def fill(key: str, dst: torch.Tensor) -> None:
-        dst.copy_(sources.pop(key))
+        dst.copy_(_w12_order(key, sources.pop(key), glu_rows=glu_rows))
 
     return HostBlocks(layout, fill)
 
@@ -493,6 +502,7 @@ class _Base(_Common):
     gacc = False  # fp16-accumulate GEMMs in the encoder and info sharing (except the SwiGLU w3)
     dense_chunk = 8  # views per DPT chunk
     compact_dense_features = False
+    glu_rows = False  # w12 / b12 in `vit_gemm.swiglu_rows` order (`swiglu_in` with the fused epilogue)
 
     def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
@@ -506,9 +516,10 @@ class _Base(_Common):
         vit: Any = net.encoder.model
         info = net.info_sharing.self_attention_blocks
         self.enc_count, self.info_count = len(vit.blocks), len(info)
-        self.host = _host_blocks(vit.blocks, info, self.dt) if ctx.params.stream else None
-        self.enc = [] if self.host is not None else _resident(vit.blocks, self.dt, dev, info=False)
-        self.info = [] if self.host is not None else _resident(info, self.dt, dev, info=True)
+        rows = self.glu_rows
+        self.host = _host_blocks(vit.blocks, info, self.dt, glu_rows=rows) if ctx.params.stream else None
+        self.enc = [] if self.host is not None else _resident(vit.blocks, self.dt, dev, info=False, glu_rows=rows)
+        self.info = [] if self.host is not None else _resident(info, self.dt, dev, info=True, glu_rows=rows)
         for mod in (vit.blocks, net.info_sharing.self_attention_blocks):  # the prepared copies replace them
             for p in mod.parameters():
                 p.data = torch.empty(0, dtype=p.dtype)
@@ -561,6 +572,10 @@ class _Base(_Common):
         x1, x2 = packed.chunk(2, -1)
         return F.silu(x1).mul_(x2)
 
+    def swiglu_in(self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        """The packed gate / up projection and its SwiGLU."""
+        return self.gate(self.linear(x, w, b))
+
     def block(self, p: _Blk, x: torch.Tensor, *, w3_fp32acc: bool = False) -> torch.Tensor:
         """One block on `x` `[B, N, C]` (stream dtype: `dt` in the encoder, fp32 in info sharing) -> a new tensor."""
         b, n, c = x.shape
@@ -568,7 +583,7 @@ class _Base(_Common):
         q, k, v = self.linear(y, p.wqkv, p.bqkv).view(b, n, 3, HEADS, c // HEADS).unbind(2)
         x = self.residual_linear(x, self.attention(q, k, v), p.wp, p.bp, p.g1)
         del q, k, v, y
-        h = self.gate(self.linear(F.layer_norm(x.to(self.dt), (c,), *p.n2, 1e-6), p.w12, p.b12))
+        h = self.swiglu_in(F.layer_norm(x.to(self.dt), (c,), *p.n2, 1e-6), p.w12, p.b12)
         # "now3": the K = 4096 down projection accumulates in fp32
         return self.residual_linear(x, h, p.w3, p.b3, p.g2, acc32=w3_fp32acc, inplace=True)
 
@@ -760,6 +775,7 @@ class Kernels(_Base):
     """`fastbb` flash attention (fp16 accumulation) everywhere, fp16-accumulate encoder / info-sharing GEMMs, not w3."""
 
     gacc = True
+    glu_rows = True
 
     compact_dense_features = True
 
@@ -770,7 +786,7 @@ class Kernels(_Base):
         fastbb.load(ctx.device)
         self.dpt = dpt_fused.load(ctx.device)
         self._scales: dict[int, torch.Tensor] = {}
-        self.activation = swiglu.load(ctx.device)
+        self.glu = vit_gemm.load(ctx.device)
         map_geometry.load(ctx.device)
         self.flash, self.check_flash64 = fastbb.Flash64("hh"), fastbb.check_flash64
 
@@ -809,13 +825,12 @@ class Kernels(_Base):
             g32 = self._scales[id(g)] = g.float().contiguous()  # the epilogue wants fp32 [N]
         return self.dpt.gemm(a, w, b, scale=g32, res=x, out=x if inplace else None, acc32=acc32)
 
-    def gate(self, packed: torch.Tensor) -> torch.Tensor:
-        """Apply both half-precision gate operations in one kernel and discard the packed projection."""
-        width = packed.shape[-1] // 2
-        out = packed.new_empty((*packed.shape[:-1], width))
-        pairs = out.numel() // 2
-        self.activation.launch("swiglu", *kernels.linear(pairs), packed, out, width // 2, pairs)
-        return out
+    def swiglu_in(self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        """The gate / up GEMM with the SwiGLU in its epilogue (`vit_gemm`, fp16 accumulation; `swiglu_rows` order)."""
+        if x.dtype == torch.float16 and torch.backends.cuda.matmul.allow_fp16_accumulation:
+            return self.glu.gemm(x, w, b, swiglu=True)
+        o = F.linear(x, w, b).unflatten(-1, (-1, 2, 4))  # groups of 4 gate then 4 up columns
+        return F.silu(o[..., 0, :]).mul_(o[..., 1, :]).flatten(-2)
 
     def attention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
         """`fastbb` flash64 (fp16, fp16 P.V accumulation) on strided `[B, N, heads, 64]` views; SDPA if small."""
