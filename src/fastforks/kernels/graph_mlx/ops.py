@@ -1076,6 +1076,8 @@ _HIT_INIT = metal_kernel(
     source="""
         // one thread per tile: cost(d) = sum_c |lt(x) - rt(max(0, 4x + 1 - d))| over d < D, each difference rounded to
         // T (as the half-precision subtraction of the graph), fp32 sums; the first minimizing d and its cost. NHWC.
+        // image sizes come from the shapes, not from template constants: one pipeline for every size
+        const uint H = lt_shape[1], W = lt_shape[2], WR = rt_shape[2];
         uint x = thread_position_in_grid.x, y = thread_position_in_grid.y, n = thread_position_in_grid.z;
         if (x >= W || y >= H) return;
         const device vec<T, VEC>* lp = (const device vec<T, VEC>*)lt + ((size_t(n) * H + y) * W + x) * (C / VEC);
@@ -1108,7 +1110,7 @@ def hitnet_init_cost(lt: mx.array, rt: mx.array, max_disp: int) -> tuple[mx.arra
     vec = _hit_vec(c)
     d, cost = _HIT_INIT(
         inputs=[mx.contiguous(lt.astype(t)), mx.contiguous(rt.astype(t))],
-        template=[("T", t), ("C", c), ("H", h), ("W", w), ("WR", rt.shape[2]), ("D", max_disp), ("VEC", vec)],
+        template=[("T", t), ("C", c), ("D", max_disp), ("VEC", vec)],
         grid=(w, h, n), threadgroup=(16, 16, 1),
         output_shapes=[(n, 1, h, w), (n, 1, h, w)], output_dtypes=[mx.float32, mx.float32],
     )  # fmt: skip
@@ -1144,6 +1146,7 @@ _HIT_TILE = metal_kernel(
         // e = d + (bx - 1.5) dx + (by - 1.5) dy, [sum_c |fl|, SAD at X - e + 1, X - e, X - e - 1] into channels
         // (4 by + bx) * 4 + k of the NHWC output. hyp: fp32 [N, 16, h, w]; fl / fr: NHWC.
         #define WSAD hit_warp_sad<vec<T, VEC>, vec<float, VEC>>
+        const uint TH = hyp_shape[2], TW = hyp_shape[3], WR = fr_shape[2];
         uint X = thread_position_in_grid.x, Y = thread_position_in_grid.y, n = thread_position_in_grid.z;
         if (X >= 4 * TW || Y >= 4 * TH) return;
         uint x = X / 4, y = Y / 4, bx = X % 4, by = Y % 4;
@@ -1178,7 +1181,7 @@ def hitnet_tile_sad(hyp: mx.array, fl: mx.array, fr: mx.array) -> mx.array:
     vec = _hit_vec(c)
     return _HIT_TILE(
         inputs=[mx.contiguous(hyp.astype(mx.float32)), mx.contiguous(fl.astype(t)), mx.contiguous(fr.astype(t))],
-        template=[("T", t), ("C", c), ("TH", h), ("TW", w), ("WR", fr.shape[2]), ("HC", hc), ("VEC", vec)],
+        template=[("T", t), ("C", c), ("HC", hc), ("VEC", vec)],
         grid=(4 * w, 4 * h, n), threadgroup=(16, 16, 1),
         output_shapes=[(n, h, w, 64)], output_dtypes=[mx.float32],
     )[0]  # fmt: skip
@@ -1193,6 +1196,7 @@ _HIT_REFINE = metal_kernel(
         // one thread per pixel: the SADs at X - d, X - (d + 1), X - (d - 1). disp: fp32 [N, 1, H, W]; fl / fr: NHWC;
         // out: NHWC [N, H, W, 3] in O.
         #define WSAD hit_warp_sad<vec<T, VEC>, vec<float, VEC>>
+        const uint H = fl_shape[1], W = fl_shape[2], WR = fr_shape[2];
         uint X = thread_position_in_grid.x, Y = thread_position_in_grid.y, n = thread_position_in_grid.z;
         if (X >= W || Y >= H) return;
         size_t p = (size_t(n) * H + Y) * W + X;
@@ -1216,7 +1220,7 @@ def hitnet_refine_sad(d: mx.array, fl: mx.array, fr: mx.array, out: mx.Dtype = m
     vec = _hit_vec(c)
     return _HIT_REFINE(
         inputs=[mx.contiguous(d.astype(mx.float32)), mx.contiguous(fl.astype(t)), mx.contiguous(fr.astype(t))],
-        template=[("T", t), ("O", out), ("C", c), ("H", h), ("W", w), ("WR", fr.shape[2]), ("VEC", vec)],
+        template=[("T", t), ("O", out), ("C", c), ("VEC", vec)],
         grid=(w, h, n), threadgroup=(16, 16, 1),
         output_shapes=[(n, h, w, 3)], output_dtypes=[out],
     )[0]  # fmt: skip
@@ -1229,6 +1233,7 @@ _HIT_UP = metal_kernel(
     source="""
         // one thread per output element (k: dmul, coef): hyp fp32 NHWC [N, H, W, C] -> [N, 2H, 2W, C]. Channel 0 is the
         // the child, k[0] d + k[1] (+-dx +- dy) (the sign by the child's column / row); the rest repeats the parent.
+        const uint H = hyp_shape[1], W = hyp_shape[2];
         uint c = thread_position_in_grid.x, ox = thread_position_in_grid.y, oyn = thread_position_in_grid.z;
         if (c >= C || ox >= 2 * W) return;
         uint n = oyn / (2 * H), oy = oyn % (2 * H);
@@ -1248,7 +1253,7 @@ def hitnet_upsample(hyp: mx.array, dmul: float, coef: float) -> mx.array:
     n, h, w, c = hyp.shape
     return _HIT_UP(
         inputs=[mx.contiguous(hyp.astype(mx.float32)), mx.array([dmul, coef], dtype=mx.float32)],
-        template=[("C", c), ("H", h), ("W", w)],
+        template=[("C", c)],
         grid=(c, 2 * w, 2 * h * n), threadgroup=(c, 8, 4),
         output_shapes=[(n, 2 * h, 2 * w, c)], output_dtypes=[mx.float32],
     )[0]  # fmt: skip

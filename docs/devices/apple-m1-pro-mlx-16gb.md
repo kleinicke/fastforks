@@ -53,8 +53,8 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`great-igev-sceneflow`](../models/stereo.md#great_igev) | 7503 | 5741 | – | – | – | 2865 | – |
 | [`gwcnet-g-sceneflow`](../models/stereo.md#gwcnet) | 2777 | 1769 | – | – | – | 2965 | – |
 | [`gwcnet-gc-sceneflow`](../models/stereo.md#gwcnet) | 3083 | 1991 | unsupported | – | – | 3015 | – |
-| [`hitnet-eth3d`](../models/stereo.md#hitnet) | 261 | 144 | unsupported | – | – | 1216 | – |
-| [`hitnet-middlebury-d400`](../models/stereo.md#hitnet) | 729 | 407 | unsupported | – | – | 1822 | – |
+| [`hitnet-eth3d`](../models/stereo.md#hitnet) | 246 | 139 | unsupported | – | – | 1277 | – |
+| [`hitnet-middlebury-d400`](../models/stereo.md#hitnet) | 734 | 405 | unsupported | – | – | 1929 | – |
 | [`igev-plusplus-eth3d`](../models/stereo.md#igev_plusplus) | 7874 | 5853 | 7868 | 5726 | 1.0x | 2953 | 2959 |
 | [`igev-plusplus-kitti12`](../models/stereo.md#igev_plusplus) | 7956 | 5685 | 7821 | 5705 | 1.0x | 3016 | 2963 |
 | [`igev-plusplus-kitti15`](../models/stereo.md#igev_plusplus) | 7788 | 5768 | 7862 | 5701 | 1.0x | 2962 | 2962 |
@@ -612,10 +612,10 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`dinov3-convnext-large`](../models/features.md#dinov3_convnext) | 34.2 | 28.2 | 33.2 | 28.2 | 1.0x | 841 | 842 |
 | [`dinov3-convnext-small`](../models/features.md#dinov3_convnext) | 13.8 | 11.8 | 14.4 | 11.9 | 1.0x | 407 | 408 |
 | [`dinov3-convnext-tiny`](../models/features.md#dinov3_convnext) | 9.13 | 7.23 | 8.38 | 7.71 | 0.9x | 333 | 331 |
-| [`dinov3-vitb16`](../models/features.md#dinov3) | 17.2 | 14.0 | unsupported | – | – | 400 | – |
+| [`dinov3-vitb16`](../models/features.md#dinov3) | 16.1 | 14.1 | unsupported | – | – | 409 | – |
 | [`dinov3-vith16plus`](../models/features.md#dinov3) | 135 | 115 | unsupported | – | – | 1862 | – |
 | [`dinov3-vitl16`](../models/features.md#dinov3) | 57.9 | 43.6 | unsupported | – | – | 817 | – |
-| [`dinov3-vits16`](../models/features.md#dinov3) | 6.53 | 5.74 | unsupported | – | – | 265 | – |
+| [`dinov3-vits16`](../models/features.md#dinov3) | 6.26 | 5.48 | unsupported | – | – | 274 | – |
 | [`pe-core-b16-224`](../models/features.md#perception_encoder) | 17.6 | 15.2 | unsupported | – | – | 607 | – |
 | [`pe-core-g14-448`](../models/features.md#perception_encoder) | 293 | 250 | unsupported | – | – | 4082 | – |
 | [`pe-core-l14-336`](../models/features.md#perception_encoder) | 66.9 | 57.3 | unsupported | – | – | 1080 | – |
