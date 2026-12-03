@@ -571,3 +571,39 @@ Question: does the provider-guard fix (resnet152 4.22 -> 1.97 ms) help other ref
 
 ## Item 10: shufflenet_v2 mbconv_kernel attempt, 3x3 depthwise taps prefetched (2026-12-03, reverted)
 Profile (batch 1, 224 px, RTX 5060 Ti, scratch/kp1.py): 599 us GPU over 31 launches, 19 `mbconv_kernel` launches = 552 us (15-49 us each; 7x7 stages run on 1 CTA of 36 SMs). Change: 9 depthwise tap loads (uint4 per thread) issued before the expand GEMM of each chunk, 3x3 loops fully unrolled, same accumulation order. Result (fvm_mb@8b88f67813b1 local build): mbconv 552 -> 510 us, total 599 -> 557 us (-7 %), below the 15 % keep threshold, and a new build id would invalidate every APPROVED entry listing fvm_mb@720dd3f29bf7. Reverted (fvm_mb.cu, manifest.toml). The remaining time is latency of the serial chunk loop (3 syncs per 32-channel chunk) on 1-16 CTAs; a real fix needs split-Ep across CTAs or a persistent multi-stage pipeline, not a tap prefetch.
+
+## Item 11: graph admission of non-classification families with no APPROVED entry (2026-12-03)
+Sweep over 104 gap-table refs below 20 ms that had no entry (scratch/gc2.py, same protocol as Item 9: synchronised per-call medians, eager = no entry, graph = key registered, torch.equal on all outputs, native allocator, OMP 4). Raw: results/kgap_trt/final/graph_admit_sweep2_2026-12-03.jsonl. 30 refs are >= 1.15x and bit-identical; entries added to `_measured_graphs.APPROVED` (tests: graphs, policy, contract: 2846 passed, 76 skipped with local kernel builds).
+| ref | input | eager ms | graphed ms | speedup | TRT ms |
+|---|---|---|---|---|---|
+| convnext_base.fb_in22k | 224x224 | 4.57 | 1.73 | 2.63x | 1.513 |
+| pe-core-b16-224 | 224x224 | 3.98 | 1.56 | 2.55x | 1.170 |
+| pe-spatial-b16-512 | 224x224 | 3.80 | 1.49 | 2.55x | 1.197 |
+| siglip2-b16-512 | 224x224 | 3.53 | 1.53 | 2.31x | 1.137 |
+| siglip2-b16-256 | 224x224 | 3.48 | 1.53 | 2.27x | 1.133 |
+| clip-b16-laion2b | 224x224 | 3.22 | 1.46 | 2.21x | 1.121 |
+| clip-b16-openai | 224x224 | 3.17 | 1.45 | 2.18x | 1.113 |
+| c-radio-v3-b | 224x224 | 3.19 | 1.46 | 2.18x | 1.193 |
+| tipsv2-b14 | 224x224 | 2.91 | 1.58 | 1.84x | 1.329 |
+| segformer-b2-clothes | 1024x2048 | 6.37 | 3.51 | 1.81x | 3.325 |
+| siglip2-l16-512 | 224x224 | 6.10 | 3.42 | 1.78x | 2.913 |
+| siglip2-l16-256 | 224x224 | 6.12 | 3.43 | 1.78x | 2.926 |
+| siglip2-so400m14-224 | 224x224 | 7.67 | 4.47 | 1.72x | 3.769 |
+| c-radio-v3-l | 224x224 | 5.80 | 3.38 | 1.72x | 3.061 |
+| convnext_large.fb_in22k | 224x224 | 4.93 | 3.02 | 1.64x | 2.497 |
+| siglip2-so400m16-256 | 224x224 | 6.85 | 4.32 | 1.59x | 3.602 |
+| siglip2-so400m16-512 | 224x224 | 6.78 | 4.31 | 1.57x | 3.606 |
+| c-radio-v4-so400m | 224x224 | 6.54 | 4.25 | 1.54x | 3.747 |
+| siglip2-so400m14-378 | 224x224 | 6.87 | 4.48 | 1.53x | 3.789 |
+| pe-core-l14-336 | 224x224 | 7.12 | 5.09 | 1.40x | 4.342 |
+| pe-spatial-l14-448 | 224x224 | 6.81 | 4.99 | 1.36x | 4.347 |
+| boq-dinov2 | 480x640 | 3.74 | 2.97 | 1.26x | 2.733 |
+| clip-l14-datacompxl | 224x224 | 5.93 | 4.89 | 1.21x | 4.194 |
+| clip-l14-laion2b | 224x224 | 5.86 | 4.89 | 1.20x | 4.188 |
+| clip-l14-dfn2b | 224x224 | 5.82 | 4.88 | 1.19x | 4.140 |
+| clip-l14-336-openai | 224x224 | 5.82 | 4.91 | 1.19x | 4.250 |
+| clip-l14-openai | 224x224 | 5.78 | 4.88 | 1.18x | 4.141 |
+| gfpgan-v1.4 | 512x512 | 16.30 | 13.98 | 1.17x | 15.833 |
+| c-radio-v3-h | 224x224 | 8.79 | 7.55 | 1.17x | 6.616 |
+| c-radio-v4-h | 224x224 | 8.73 | 7.52 | 1.16x | 6.644 |
+Not admitted (below 1.15x or GPU-bound, ratio about 1.00): clip-h14, siglip2-g16, c-radio-v3-g, pe-*-g14, yolox-x, rtmdet-x, vjepa2, all rtmpose/rtmw/dwpose/vitpose/hrnet (already graphed or GPU-bound), depth-anything-v2-s, da3, any2full, prompt-depth-anything, retinaface, pidinet, faster-rcnn, tipsv2-l14 (1.14x), tiny_vit (1.11x), shufflenet (1.06x). Not measurable here (kernel binary 404 on HF until release upload): xfeat (keypoint_nms), hed/isnet/lineart (igev), span (sr_ops). sam2 and sea-raft rows were not admitted by the live rules. detr/rfdetr skipped (Opus-owned).
