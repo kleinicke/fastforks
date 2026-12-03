@@ -81,14 +81,15 @@ class Backbone(nn.Module):
         self.model3 = Block(64, 64)
         self.model4 = Block(64, 64)
         self.model5 = Block(64, 64)
+        self.pool = nn.MaxPool2d(2)  # a module: the kernels pass swaps it for the NHWC fp16 pooling kernel
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Stride 8, 16, 32 maps."""
-        x = F.max_pool2d(self.model0(x), 2)
-        x = F.max_pool2d(self.model2(self.model1(x)), 2)
+        x = self.pool(self.model0(x))
+        x = self.pool(self.model2(self.model1(x)))
         c3 = self.model3(x)
-        c4 = self.model4(F.max_pool2d(c3, 2))
-        c5 = self.model5(F.max_pool2d(c4, 2))
+        c4 = self.model4(self.pool(c3))
+        c5 = self.model5(self.pool(c4))
         return c3, c4, c5
 
 

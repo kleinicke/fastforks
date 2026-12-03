@@ -520,3 +520,7 @@ Result: yunet-s 1.77 -> 1.55 ms, yunet-n 2.00 -> 1.78 ms (TRT 0.68 / 0.79). Gold
 Command: scratch/rw.py (1080x1920, B=1, graph-replay host env, median of 9x10), gpulock-low, RTX 5060 Ti. Profile (rtmw-x-384): 95 non-vectorised bias adds 2.4 ms + 89 SiLU 1.2 ms after the cuDNN fp32-accumulate convs (`_precise_conv`).
 Change: with no residual, conv without bias, then `conv_ops.affine_act` (bias + act, fp32 math, one rounding to half).
 Result: rtmw-x-384 38.67 -> 36.91 ms (-4.6 %), rtmw-l 8.87 -> 8.84 ms. Goldens `-k rtmw` 16 passed (the accumulate precision recipe is unchanged). TRT 19.3 ms: still GPU-bound on cuDNN convs.
+
+## 2026-12-03 Item 4j: yunet max-pools through the NHWC fp16 pool kernel
+Command: scratch/yu.py (1080x1920, B=1, graph-replay host env), gpulock-low, RTX 5060 Ti. The 4 `F.max_pool2d` calls were functional, so `replace_maxpool` (which only swaps `nn.MaxPool2d` modules) skipped them: 4 torch pools 0.255 ms. Change: yunet's net uses one `nn.MaxPool2d(2)` module (no parameters).
+Result: yunet-s 1.55 -> 1.34 ms, yunet-n 1.78 -> 1.53 ms (TRT 0.68 / 0.79). Goldens `-k yunet` 7 passed. Not changed: making `replace_maxpool` handle functional `F.max_pool2d` everywhere (about 25 files use it; needs per-family goldens). The fp32 pad copy (0.126 ms) remains.
