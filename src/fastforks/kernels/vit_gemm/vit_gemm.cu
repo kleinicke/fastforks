@@ -11,6 +11,7 @@
 //             n + 4 .. n + 7 = up of outputs n / 2 .. n / 2 + 3):  y[p, n / 2 + k] = silu(g_k) * u_k
 //             (g, u rounded to fp16 first, silu in fp32 rounded to fp16, product in fp16: the fastforks swiglu kernel)
 //   3 geglu   as swiglu with the exact (erf) GELU: y[p, n / 2 + k] = gelu(g_k) * u_k
+//   4 gelu    y[p, n] = gelu(v) (v rounded to fp16 first, the exact GELU in fp32: a Linear then nn.GELU in fp16)
 //   2 rope    columns [0, 2 cw) are q | k heads of 64 dims with each head's rows permuted so that the 8 columns at
 //             8 j hold dims 4 j .. 4 j + 3 and 32 + 4 j .. 32 + 4 j + 3; the rest (v) is plain. Token t = p % ntok
 //             (np = t - npre): np >= 0 rotates the pair (x1, x2) of dims (d, 32 + d) by cs[np] (fp32 [ntok - npre, 2,
@@ -38,7 +39,7 @@ struct EpiArgs {
     int lres;
     __half* y;
     int ldy;
-    int mode;           // 0 plain, 1 swiglu, 2 rope, 3 geglu
+    int mode;           // 0 plain, 1 swiglu, 2 rope, 3 geglu, 4 gelu
     const float* cs;    // rope: fp32 [ntok - npre, 2, 32]
     int ntok, npre, cw;  // rope: tokens per sequence, prefix tokens, q (= k) width
     float qs;           // rope: q scale
@@ -51,6 +52,7 @@ static bool epi_ok(EpiArgs const& e, int N) {
     if (N % 8 || e.ldy % 8 || (e.res && e.lres % 8)) return false;
     switch (e.mode) {
         case 0: return e.ldy >= N;
+        case 4: return !e.res && e.ldy >= N;
         case 1:
         case 3: return !e.res && e.ldy >= N / 2 && (e.ldy % 4) == 0;
         case 2: return e.cs && al16(e.cs) && e.cw > 0 && e.cw % 64 == 0 && N >= 2 * e.cw && e.ntok > 0 && e.npre >= 0 &&
@@ -117,6 +119,13 @@ struct Visitor {
             if (a.scale) v *= sv[k];
             if (a.res) v += __half2float(rv[k]);
             o[k] = __float2half(v);
+        }
+        if (a.mode == 4) {
+#pragma unroll
+            for (int k = 0; k < 8; ++k) {
+                float g = __half2float(o[k]);
+                o[k] = __float2half_rn(0.5f * g * (1.f + erff(g * 0.70710678118654752f)));
+            }
         }
         if (a.mode == 1 || a.mode == 3) {  // SwiGLU / GEGLU: o[0..3] gate, o[4..7] up
             __align__(8) __half g4[4];

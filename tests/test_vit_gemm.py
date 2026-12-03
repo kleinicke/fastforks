@@ -1,4 +1,4 @@
-"""vit_gemm: the fused epilogues agree with torch (bias + residual in place, SwiGLU, GEGLU); the SD2 `Fast` packing.
+"""vit_gemm: the fused epilogues agree with torch (bias + residual in place, SwiGLU, GEGLU, GELU); SD2 packing.
 
 The packing test runs on the CPU: the packed block's modules must still compute the original function.
 """
@@ -37,6 +37,16 @@ def test_bias_residual_in_place(m: int) -> None:
     b, res = torch.randn(320, device="cuda", generator=gen).half(), torch.randn(1, m, 320, device="cuda").half()
     want = x.float() @ w.float().T + b.float() + res.float()
     _close(g.gemm(x, w, b, res=res, out=res), want)
+
+
+@pytest.mark.gpu
+def test_gelu_epilogue() -> None:
+    g = _gemm()
+    gen = torch.Generator("cuda").manual_seed(2)
+    x = torch.randn(1, 333, 256, device="cuda", generator=gen).half()
+    w = (torch.randn(1024, 256, device="cuda", generator=gen) / 8).half()
+    b = torch.randn(1024, device="cuda", generator=gen).half()
+    _close(g.gemm(x, w, b, gelu=True), F.gelu(x.float() @ w.float().T + b.float()))
 
 
 @pytest.mark.gpu
