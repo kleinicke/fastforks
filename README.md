@@ -2,7 +2,8 @@
 
 Faster versions of published vision models behind one API: stereo matching, monocular and multi-view depth, image
 classification, semantic and promptable segmentation (SAM), object detection and feature backbones (DINOv2, DINOv3).
-You load a model by its id and get the original network's output, faster.
+You load a model by its id and get the original network's output, faster, from Python or as
+[ComfyUI nodes](#comfyui).
 
 Docs, model tables and benchmarks: **[fastforks.dev](https://fastforks.dev)**.
 
@@ -46,8 +47,6 @@ The task links go to the model pages, which list every model of the task with it
 memory. Not sure which model to use? The
 [overview](https://fastforks.dev/models) compares them per task and names the
 fastest, the most accurate and the best commercially usable ones.
-
-ComfyUI: all of this is also a [node pack](https://github.com/kleinicke/fastforks/tree/main/integrations/comfyui) with example workflows.
 
 ```python
 from fastforks import stereo
@@ -140,6 +139,22 @@ capability 8.0 or newer (RTX 30 series, A100 and later) and a driver >= 570. So 
 RTX 5060 Ti: `fastforks env` shows what your GPU would use, and
 [Other GPUs](https://fastforks.dev/other-gpus) explains how to measure it and send
 us the numbers.
+
+## ComfyUI
+
+The `fastforks` node pack brings these models to ComfyUI: one node per task with a model dropdown and automatic weight
+download, on Windows, Linux and macOS. Install it with ComfyUI-Manager (search for `fastforks`) or with
+
+```
+comfy node install fastforks
+```
+
+then restart ComfyUI; example workflows are among its templates. The same models run up to 29x faster than in popular
+nodes, with less VRAM (RTX 5060 Ti: Metric3D v2 normals 29x, Depth Anything V2 6x). Unlike the Python package,
+installing the pack allows downloading non-commercial weights (tagged `[non-commercial]`); set
+`FASTFORKS_COMMERCIAL_ONLY=1` to refuse every model not cleared for commercial use. See the
+[nodes and models](https://github.com/kleinicke/fastforks/tree/main/integrations/comfyui) and the
+[node reference](https://github.com/kleinicke/fastforks/blob/main/docs/comfyui.md).
 
 ## Models and licences
 
