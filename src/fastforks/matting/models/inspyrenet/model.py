@@ -26,7 +26,7 @@ from fastforks._core.half import fp16_accumulate, fp32_accumulate
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.patch import override
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
-from fastforks.kernels import image_normalize, sr_conv
+from fastforks.kernels import image_normalize, sr_conv, vit_gemm
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap, swin_v1
 from fastforks.shared.cnn_kernels import fold_bn
@@ -268,9 +268,9 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Prepare the accelerated inference path on the model device."""
         super().__init__(ctx)
-        swin_v1.fast(self.net.backbone)
+        sr_size = self.dtype == torch.float16 and ctx.device.type == "cuda" and ctx.params.size >= SR_MIN_SIZE
+        swin_v1.fast(self.net.backbone, gemm=vit_gemm.load(ctx.device) if sr_size else None)
         if self.dtype == torch.float16:
-            sr_size = ctx.device.type == "cuda" and ctx.params.size >= SR_MIN_SIZE
             for m in self.net.modules():
                 if isinstance(m, SICA):
                     for conv in (m.conv_query, m.conv_out1, m.conv_out2, m.conv_out3, m.conv_out4):

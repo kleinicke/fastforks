@@ -19,7 +19,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import sys
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
@@ -28,19 +28,24 @@ from fastforks._core.patch import override
 from fastforks._core.upload import capture_uploads_active, retain_for_cuda_graph
 from fastforks.shared import sdpa
 
+if TYPE_CHECKING:
+    from fastforks.kernels import vit_gemm
+
 __all__ = ["fast"]
 
 _INFERENCE_ONLY = "swin_v1.fast is inference only (run it under torch.inference_mode or torch.no_grad)"
 _GEOMETRY_GENERATION = object()
 
 
-def fast(backbone: Any, *, sdpa_auto: str | None = None) -> None:  # noqa: ANN401 - the vendored SwinTransformer
+def fast(backbone: Any, *, sdpa_auto: str | None = None, gemm: vit_gemm.VitGemm | None = None) -> None:  # noqa: ANN401 - the vendored SwinTransformer
     """Swap the layer and block forwards of `backbone` (in place) for the gather-based ones.
 
     Args:
         backbone: A `SwinTransformer`.
         sdpa_auto: The window attention's own `fastforks.shared.sdpa` priority list under `FASTFORKS_SDPA=auto`
             (`Runner.sdpa_auto`, for a model whose other attention keeps the runner's order); None: the runner's.
+        gemm: fp16 MLPs as two `vit_gemm` GEMMs (fp16 accumulation, as cuBLAS under `fp16_accumulate`): fc1 with the
+            GELU in its epilogue, fc2 adding the residual in place. None: the module's own MLP.
     """
     for layer in backbone.layers:
         override(layer, _layer_forward)
@@ -48,6 +53,9 @@ def fast(backbone: Any, *, sdpa_auto: str | None = None) -> None:  # noqa: ANN40
             override(blk, _block_forward)
             blk._fast_sdpa = sdpa_auto  # noqa: SLF001
             blk.attn._fast_bias = None  # noqa: SLF001 - its cached [nH, N, N] bias
+            act = blk.mlp.act
+            exact_gelu = isinstance(act, torch.nn.GELU) and act.approximate == "none"
+            blk._fast_gemm = gemm if exact_gelu else None  # noqa: SLF001
 
 
 class _Geometry:
@@ -146,7 +154,11 @@ def _block_forward(self: Any, x: torch.Tensor, mask_matrix: object = None) -> to
     o = attn.proj(o.reshape(b, g.windows * n, c))  # o: [.., N, nH, Dh], the fused kernels' output layout
     x = x + o.index_select(1, g.to_image)
     del o
-    return x + self.mlp(self.norm2(x))
+    gemm, mlp = self._fast_gemm, self.mlp
+    if gemm is None or x.dtype != torch.float16:
+        return x + mlp(self.norm2(x))
+    h = gemm.gemm(self.norm2(x), mlp.fc1.weight, mlp.fc1.bias, gelu=True)
+    return gemm.gemm(h, mlp.fc2.weight, mlp.fc2.bias, res=x, out=x)  # x: this block's own sum
 
 
 def _attention(
