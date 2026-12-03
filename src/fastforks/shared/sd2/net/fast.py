@@ -120,8 +120,10 @@ class Fast:
             self.temb[t] = {r: r.time_emb_proj(e)[:, :, None, None] for r in resnets}
 
     def conv(self, x: torch.Tensor, c: torch.nn.Conv2d) -> torch.Tensor:
-        """A 2-D conv as a cuDNN fp16-accumulate graph, channels-last out."""
-        return cudnn_hacc.conv_half_acc(x, c.weight, c.bias, list(c.padding), list(c.stride), list(c.dilation))
+        """A 2-D conv as a cuDNN fp16-accumulate graph (bias in the same plan), channels-last out."""
+        return cudnn_hacc.conv_half_acc(
+            x, c.weight, c.bias, list(c.padding), list(c.stride), list(c.dilation), fuse_bias=True
+        )
 
     def _vae_rows(self, x: torch.Tensor, channels: int) -> int:
         """Return the stripe height when three or more stripes are needed."""
