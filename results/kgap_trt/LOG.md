@@ -80,3 +80,12 @@ those convs, ~3 % of total). Rule change would touch every fvm_conv family for <
 - Before/after kernels: 237.8 -> 231.8 ms (x2 rounds: 237.78/238.13 vs 231.80/232.01), peak alloc 2450 -> 2456 MB, reserved 2720 unchanged. TRT not compared for this family (gap ~1.5x remains: convs + residual adds).
 - Kernels GPU goldens pass (depthfm-v1, lotus-normal-d/g, marigold-depth-v1-1, marigold-normals-lcm, stablenormal-turbo). GTX: RTX 5060 Ti, scratch/gn_ab.py, date 2026-12-03.
 - Test hang (2026-12-03): the pytest runs of test_group_norm/test_kernels_structure/test_policy without CUDA_VISIBLE_DEVICES= created CUDA contexts and hung 14-27 min (GPU-marked tests waiting on the GPU/lock), blocking gpulock waiters. Killed. Rule: tests of CPU-only scope run with CUDA_VISIBLE_DEVICES= and `timeout`; GPU goldens only under gpulock-low. CPU rerun of test_group_norm + test_kernels_structure passed (4 s).
+
+## 2026-12-03 ema-vfi-small-t 1080x1920 aten profile (kernels 84 ms, TRT 43 ms)
+- Non-conv aten device time ~35 ms: copy_ 7.1 (106x), _prelu_kernel 6.5 (26x), cat 6.1 (23x), add_ 3.2, addmm 2.6, layer_norm 2.0. Rest is the custom conv kernels (GPU-bound). Fusing PReLU into the conv epilogue / cat-free decoders could give <= 5 ms (6 %); not attempted (no root fix across families). No change.
+
+## 2026-12-03 cudnn_hacc conv + bias + leaky-ReLU epilogue (film: leaky_relu 26 ms of 328 ms at 1080p)
+- Tried: pointwise RELU_FWD (lower-clip slope 0.2) node after the bias add in the cuDNN backend graph (`_backend.op_graph`, `leaky=`), plan = first precompiled config in mode A.
+- Result (scratch/leaky_ab.py, RTX 5060 Ti, fused vs conv+bias then in-place `leaky_relu_`, ms): 64ch 270x480 0.220 vs 0.162; 128ch 135x240 0.169 vs 0.144; 32ch 540x960 0.435 vs 0.342; 256ch 68x120 0.139 vs 0.127; 1x1 48->64 0.092 vs 0.048. Max abs diff 0 to 0.023 (fp16 rounding). The fused plans pick slower engines: reverted, nothing committed.
+- Profile also shows film: avg_pool2d 11.4 ms (21x), copy_ 14.3 ms (49x), cat 5.2 ms.
+- gem-x-body / insid3 profile attempts failed to load (kernel download / load error in this sandbox); not profiled.
