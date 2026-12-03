@@ -133,7 +133,7 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Build the network, route its convs through `cudnn_hacc` / cuDNN fused calls."""
         super().__init__(ctx)
-        cv = self.convs(self.cudnn_hacc.load(ctx.device))
+        cv = self.convs(self.cudnn_hacc.load(ctx.device), ctx.device)
         for m in self.net.modules():
             if isinstance(m, self.conv_modules):
                 m.cv = cv  # ty: ignore[invalid-assignment]

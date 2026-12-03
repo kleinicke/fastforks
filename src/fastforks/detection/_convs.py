@@ -37,25 +37,56 @@ def _padding(c: nn.Conv2d) -> tuple[int, ...]:
     return c.padding
 
 
-class FusedConvs(Convs):
-    """Kernels: cuDNN fused conv + bias + ReLU (+ residual); other large convs with fp16 accumulation (`cudnn_hacc`)."""
+def _fvm_ok(c: nn.Conv2d) -> bool:
+    """Whether `fvm_conv`'s implicit-GEMM conv runs `c`: dense, undilated, channels in multiples of 8."""
+    return c.groups == 1 and c.dilation == (1, 1) and c.in_channels % 8 == 0 and c.out_channels % 8 == 0
 
-    def __init__(self, hacc: cudnn_hacc.CudnnHalfConv) -> None:
-        """Use `hacc` for the convs without a ReLU."""
+
+class FusedConvs(Convs):
+    """Kernels: dense 8-aligned convs by `fvm_conv` (fused bias / residual / ReLU), the others by cuDNN / `cudnn_hacc`.
+
+    `fvm_conv` accumulates in fp16; the other convs run as cuDNN fused conv + bias + ReLU (+ residual) or as
+    `cudnn_hacc` fp16-accumulate convs.
+
+    DETR-R50 800 x 1344 (RTX 5060 Ti): 9.75 -> 7.01 ms against cuDNN's fused calls, which accumulate in fp32 and run
+    conv + residual + ReLU as a GEMM plus a separate epilogue pass; RT-DETRv2-S (CUDA graph) 3.43 -> 3.07 ms.
+    `dense_fvm = False` keeps the dense convs on cuDNN.
+    """
+
+    dense_fvm = True
+
+    def __init__(self, hacc: cudnn_hacc.CudnnHalfConv, device: torch.device) -> None:
+        """Use `hacc` for the convs without a ReLU that `fvm_conv` does not run; load `fvm_conv` now.
+
+        A module load inside a CUDA graph capture fails.
+        """
+        from fastforks._optimize.conv_ops import (  # noqa: PLC0415 - lazy: only on the kernels path
+            conv_fused,
+        )
+        from fastforks.kernels import fvm_conv  # noqa: PLC0415
+
+        fvm_conv.load(device)
         self.hacc = hacc
+        self._fvm = conv_fused
 
     def conv(self, c: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
         """`c(x)`, fp16 accumulation (grouped convolutions run as PyTorch's)."""
+        if self.dense_fvm and _fvm_ok(c):
+            return self._fvm(x, c.weight, c.bias, None, _padding(c), c.stride, 0)
         if c.groups != 1:
             return super().conv(c, x)
         return self.hacc.conv(x, c.weight, c.bias, _padding(c), c.stride, c.dilation)
 
     def conv_relu(self, c: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-        """`relu(c(x))`, one cuDNN call."""
+        """`relu(c(x))`, one call."""
+        if self.dense_fvm and _fvm_ok(c):
+            return self._fvm(x, c.weight, c.bias, None, _padding(c), c.stride, 1)
         return torch.cudnn_convolution_relu(x, c.weight, c.bias, c.stride, _padding(c), c.dilation, c.groups)
 
     def conv_add_relu(self, c: nn.Conv2d, x: torch.Tensor, res: torch.Tensor) -> torch.Tensor:
-        """`relu(c(x) + res)`, one cuDNN call."""
+        """`relu(c(x) + res)`, one call."""
+        if self.dense_fvm and _fvm_ok(c):
+            return self._fvm(x, c.weight, c.bias, res, _padding(c), c.stride, 1)
         return torch.cudnn_convolution_add_relu(
             x, c.weight, res, 1.0, c.bias, c.stride, _padding(c), c.dilation, c.groups
         )
@@ -65,8 +96,11 @@ class DepthwiseConvs(FusedConvs):
     """`FusedConvs` with the depthwise convolutions (channels % 8 == 0) through the fvm_conv kernel.
 
     cuDNN runs a grouped fp16 convolution with its direct kernel, well behind ours (fp32 accumulation both; D-FINE:
-    -8 to -32 % per call).
+    -8 to -32 % per call). The dense HGNetv2 convs stay on cuDNN: through fvm_conv D-FINE-N went 2.10 -> 2.30 ms and
+    RT-DETRv4-S 3.10 -> 3.21 ms (800 x 1344, CUDA graph).
     """
+
+    dense_fvm = False
 
     def _dw(self, c: nn.Conv2d, x: torch.Tensor, act: int) -> torch.Tensor | None:
         """`act(c(x))` through the kernel (`act`: `conv_ops` code), or None if `c` is not such a depthwise conv."""

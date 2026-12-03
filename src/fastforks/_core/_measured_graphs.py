@@ -43,7 +43,7 @@ _FVM_BINARIES = (
     "fvm_r3@f54eb890e23c:sm_120",
 )
 _FVM_KERNELS = ("cudnn_hacc@cudnn92400", *_FVM_BINARIES)
-_DETR_OPS = "detr_ops@7cfd6c121e8f:sm_120"  # RT-DETR / D-FINE / DEIM / RT-DETRv4 (with cudnn_hacc, D-FINE: fvm_conv)
+_DETR_OPS = "detr_ops@7cfd6c121e8f:sm_120"  # RT-DETR / D-FINE / DEIM / RT-DETRv4 (with cudnn_hacc and fvm_conv)
 _YUNET_KERNELS = ("box_nms@daa010d75e1a:sm_120", *_FVM_KERNELS)
 _TAPNEXT_KERNELS = ("fvm_conv@f1d064e539e1:sm_120", "tapnext_state@be3777b468c9:sm_120")
 _RIFE_KERNELS = ("cudnn_hacc@cudnn92400",)
@@ -714,47 +714,47 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # rtdetrv2-s-coco@1 native planar 800x1344. Deltas: -4.849 ms (8.957 -> 4.108; res 162 -> 236 MB).
-    # Rows in the maintainers' log: kgap/ga_det.jsonl
+    # rtdetrv2-s-coco@1 native planar 800x1344. Deltas: -3.583 ms (6.655 -> 3.072; res 176 -> 200 MB).
+    # Rows in the maintainers' log: raw/2026-12-03_detr/ab3.jsonl
     ("rtdetrv2-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("2ace52184b620204004509b72752ac7bfe64aadaf7fc1d076b18df8ab5a5c77e",),
         ),
         _TORCH_214_NATIVE,
     ),
-    # rtdetrv2-ms-coco@1 native planar 800x1344. Deltas: -4.164 ms (9.568 -> 5.404; res 202 -> 244 MB).
-    # Rows in the maintainers' log: kgap/ga_det.jsonl
+    # rtdetrv2-ms-coco@1 native planar 800x1344. Deltas: -3.073 ms (7.468 -> 4.395; res 198 -> 222 MB).
+    # Rows in the maintainers' log: raw/2026-12-03_detr/ab5.jsonl
     ("rtdetrv2-ms-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("f2df6de019052b6f8fff31f6c2258c2aebc0a24663a4a4e4e957dd8deb446d80",),
         ),
         _TORCH_214_NATIVE,
     ),
-    # rtdetrv2-m-coco@1 native planar 800x1344. Deltas: -5.042 ms (10.245 -> 5.203; res 184 -> 260 MB).
-    # Rows in the maintainers' log: kgap/ga_det.jsonl
+    # rtdetrv2-m-coco@1 native planar 800x1344. Deltas: -3.968 ms (7.824 -> 3.856; res 204 -> 264 MB).
+    # Rows in the maintainers' log: raw/2026-12-03_detr/ab5.jsonl
     ("rtdetrv2-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("ff617569a0b78adb857b3e7aefe10186e4222cdbf9661135ee0eb864c3fdb03e",),
         ),
         _TORCH_214_NATIVE,
     ),
-    # rtdetrv2-l-coco@1 native planar 800x1344. Deltas: -6.045 ms (12.567 -> 6.522; res 216 -> 270 MB).
-    # Rows in the maintainers' log: kgap/ga_det.jsonl
+    # rtdetrv2-l-coco@1 native planar 800x1344. Deltas: -4.214 ms (9.522 -> 5.308; res 238 -> 276 MB).
+    # Rows in the maintainers' log: raw/2026-12-03_detr/ab3.jsonl
     ("rtdetrv2-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("a1f30829515a5096702dbf2ab2e06b5b0c7c6cd96234c257d9862abe45f03641",),
         ),
         _TORCH_214_NATIVE,
     ),
-    # rtdetrv2-x-coco@1 native planar 800x1344. Deltas: -4.632 ms (13.789 -> 9.157; res 278 -> 342 MB).
-    # Rows in the maintainers' log: kgap/ga_det.jsonl
+    # rtdetrv2-x-coco@1 native planar 800x1344. Deltas: -2.804 ms (10.764 -> 7.960; res 300 -> 400 MB).
+    # Rows in the maintainers' log: raw/2026-12-03_detr/ab5.jsonl
     ("rtdetrv2-x-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS),
+            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
             ("790b95401eca78a3167a2a044aa95a076ba3395354f8ad1caf5c8152eb629cfc",),
         ),
         _TORCH_214_NATIVE,

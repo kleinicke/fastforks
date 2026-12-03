@@ -59,7 +59,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc"]  # fp16-accumulating convolutions (+ cuDNN fused conv-ReLU / conv-add-ReLU)
+kernels = ["cudnn_hacc", "fvm_conv"]  # fp16-accumulate convs with fused bias / residual / ReLU (fvm_conv; cuDNN for the RGB stem)
 
 [output]
 label_set = "coco-80"

@@ -18,14 +18,14 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`deim-n-coco`](#dfine) | yes | 2.46, 10.0x | 118, 0.95x |
 | [`deim-s-coco`](#dfine) | yes | 3.73, 7.1x | 170, 0.94x |
 | [`deim-x-coco`](#dfine) | yes | 9.53, 4.3x | 298, 0.59x |
-| [`detr-r101-coco`](#detr) | yes | 13.7, 5.8x | 328, 0.52x |
-| [`detr-r50-coco`](#detr) | yes | 9.93, 5.6x | 272, 0.5x |
+| [`detr-r101-coco`](#detr) | yes | 9.71, 8.1x | 310, 0.49x |
+| [`detr-r50-coco`](#detr) | yes | 7.25, 7.7x | 272, 0.5x |
 | [`dfine-l-coco`](#dfine) | yes | 6.53, 5.7x | 216, 0.66x |
 | [`dfine-m-coco`](#dfine) | yes | 5.07, 6.1x | 184, 0.72x |
 | [`dfine-n-coco`](#dfine) | yes | 2.48, 9.8x | 118, 0.97x |
 | [`dfine-s-coco`](#dfine) | yes | 3.75, 6.8x | 170, 0.92x |
 | [`dfine-x-coco`](#dfine) | yes | 9.59, 4.7x | 298, 0.61x |
-| [`faster-rcnn-r50-fpn-3x-coco`](#rcnn) | yes | 19.5, 2.1x | 450, 0.64x |
+| [`faster-rcnn-r50-fpn-3x-coco`](#rcnn) | yes | 15.0, 2.8x | 442, 0.62x |
 | [`grounding-dino-base`](#grounding_dino) | yes | 109, 2.1x | 1322, 0.43x |
 | [`grounding-dino-tiny`](#grounding_dino) | yes | 86.9, 2.3x | 1106, 0.41x |
 | [`llmdet-base`](#grounding_dino) | yes | 103, 2.2x | 1324, 0.43x |
@@ -36,7 +36,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`lw-detr-small-coco`](#lwdetr) | yes | 2.80, 7.1x | 140, 0.84x |
 | [`lw-detr-tiny-coco`](#lwdetr) | yes | 2.20, 7.5x | 134, 1.0x |
 | [`lw-detr-xlarge-coco`](#lwdetr) | yes | 9.39, 2.7x | 382, 0.45x |
-| [`mask-rcnn-r50-fpn-3x-coco`](#rcnn) | yes | 21.0, 2.1x | 400, 0.62x |
+| [`mask-rcnn-r50-fpn-3x-coco`](#rcnn) | yes | 16.4, 2.7x | 422, 0.65x |
 | [`mm-grounding-dino-base`](#grounding_dino) | yes | 110, 2.1x | 1324, 0.43x |
 | [`mm-grounding-dino-large`](#grounding_dino) | yes | 344, 2.5x | 3148, 0.32x |
 | [`mm-grounding-dino-tiny`](#grounding_dino) | yes | 87.2, 2.3x | 1108, 0.41x |
@@ -298,8 +298,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `detr-r50-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 55.5<br>62.0<br>12.4<br>9.93<br>9.27<br>4.40 | 491 / 540<br>459 / 558<br>280 / 332<br>218 / 272<br>233 / 292<br>318 / 350 |
-| `detr-r101-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 78.9<br>80.8<br>18.7<br>13.7<br>14.7<br>6.60 | 564 / 634<br>531 / 650<br>316 / 368<br>254 / 328<br>272 / 330<br>377 / 440 |
+| `detr-r50-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 55.5<br>62.0<br>12.4<br>7.25<br>9.27<br>4.40 | 491 / 540<br>459 / 558<br>280 / 332<br>220 / 272<br>233 / 292<br>318 / 350 |
+| `detr-r101-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 78.9<br>80.8<br>18.7<br>9.71<br>14.7<br>6.60 | 564 / 634<br>531 / 650<br>316 / 368<br>256 / 310<br>272 / 330<br>377 / 440 |
 
 <details><summary>Details</summary>
 
@@ -309,7 +309,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/facebookresearch/detr/blob/29901c51d7fe8712168b8d0d64351170bc0f83e0/README.md (License section)
 - Training data: COCO 2017 (train, instance annotations), ImageNet-1k (ILSVRC 2012 classification) (COCO 2017 train (500 epochs); the ResNet backbone was initialised from torchvision's ImageNet-1k model)
 - Options: `score_threshold` = 0.05 (0.0 to 1.0), `max_detections` = 100 (>= 1), `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`
 - Variants: `detr-r50-coco`, `detr-r101-coco`
 - Outputs: boxes, scores, labels; label_set: `coco-80`
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -320,9 +320,8 @@ Commercial use: yes.
 - `detr-r50-coco` original 800x1344: torch.autocast(fp16) around the forward; incl. CPU resize + host copy (official pipeline)
 - `detr-r101-coco` original (fp32) 800x1344: incl. CPU resize + host copy (official pipeline)
 - `detr-r101-coco` original 800x1344: torch.autocast(fp16) around the forward; incl. CPU resize + host copy (official pipeline)
-- `detr-r50-coco` load / first call: original 2.55 s / 0.827 s, portable 0.7 s / 0.439 s, kernels 0.28† s / 0.032 s
-- `detr-r101-coco` load / first call: original 0.95 s / 0.063 s, portable 0.81 s / 0.019 s, kernels 0.22† s / 0.014 s
-- † measured after the portable load or an earlier input in the same process.
+- `detr-r50-coco` load / first call: original 2.55 s / 0.827 s, portable 0.7 s / 0.439 s, kernels 0.99 s / 0.21 s
+- `detr-r101-coco` load / first call: original 0.95 s / 0.063 s, portable 0.81 s / 0.019 s, kernels 0.78 s / 0.131 s
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
 ### Measured
@@ -342,8 +341,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `detr-r50-coco` | 0.02003 / 0.04454 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
-| `detr-r101-coco` | 0.03227 / 0.07451 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
+| `detr-r50-coco` | 0.01989 / 0.05374 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120` |
+| `detr-r101-coco` | 0.03073 / 0.09455 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120` |
 
 </details>
 
@@ -357,8 +356,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mask-rcnn-r50-fpn-3x-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 85.4<br>43.5<br>24.6<br>21.0<br>21.5<br>5.34 (backbone + FPN only) | 1601 / 1918<br>604 / 650<br>352 / 440<br>353 / 400<br>333 / 358<br>444 / 496 |
-| `faster-rcnn-r50-fpn-3x-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 83.6<br>41.4<br>22.8<br>19.5<br>18.9<br>5.35 (backbone + FPN only) | 1591 / 1898<br>626 / 708<br>390 / 490<br>391 / 450<br>413 / 438<br>439 / 494 |
+| `mask-rcnn-r50-fpn-3x-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 85.4<br>43.5<br>24.6<br>16.4<br>21.5<br>5.34 (backbone + FPN only) | 1601 / 1918<br>604 / 650<br>352 / 440<br>360 / 422<br>333 / 358<br>444 / 496 |
+| `faster-rcnn-r50-fpn-3x-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 83.6<br>41.4<br>22.8<br>15.0<br>18.9<br>5.35 (backbone + FPN only) | 1591 / 1898<br>626 / 708<br>390 / 490<br>350 / 442<br>413 / 438<br>439 / 494 |
 
 <details><summary>Details</summary>
 
@@ -369,7 +368,7 @@ Commercial use: yes.
 - Training data: COCO 2017 (train, instance annotations) (COCO 2017 train (3x schedule); the ResNet-50 backbone was initialised from MSRA's ImageNet-1k model)
 - Licence note: The detectron2 model-zoo weights are CC-BY-SA-3.0 (share-alike), and the COCO images carry their own licences.
 - Options: `score_threshold` = 0.05 (0.0 to 1.0), `max_detections` = 100 (>= 1)
-- Kernel libraries: `cudnn_hacc`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`
 - Variants: `mask-rcnn-r50-fpn-3x-coco`, `faster-rcnn-r50-fpn-3x-coco`
 - Outputs: boxes, scores, labels, masks; label_set: `coco-80`
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -378,9 +377,8 @@ Commercial use: yes.
 - `faster-rcnn-r50-fpn-3x-coco` 800x1344, first call: portable + torch.compile 26 s (cold Inductor cache), TensorRT fp16 16 s (ONNX + engine).
 - `mask-rcnn-r50-fpn-3x-coco` original 800x1344: torch.autocast(fp16) around the forward
 - `faster-rcnn-r50-fpn-3x-coco` original 800x1344: torch.autocast(fp16) around the forward
-- `mask-rcnn-r50-fpn-3x-coco` load / first call: original 0.97 s / 0.836 s, portable 1.5 s / 0.417 s, kernels 0.22† s / 0.043 s
-- `faster-rcnn-r50-fpn-3x-coco` load / first call: original 0.73 s / 0.045 s, portable 0.53 s / 0.247 s, kernels 0.14† s / 0.04 s
-- † measured after the portable load or an earlier input in the same process.
+- `mask-rcnn-r50-fpn-3x-coco` load / first call: original 0.97 s / 0.836 s, portable 1.5 s / 0.417 s, kernels 1.49 s / 0.4 s
+- `faster-rcnn-r50-fpn-3x-coco` load / first call: original 0.73 s / 0.045 s, portable 0.53 s / 0.247 s, kernels 1.63 s / 0.377 s
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
 ### Measured
@@ -400,8 +398,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `mask-rcnn-r50-fpn-3x-coco` | 0.09391 / 0.46488 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
-| `faster-rcnn-r50-fpn-3x-coco` | 0.49736 / 2.92376 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
+| `mask-rcnn-r50-fpn-3x-coco` | 0.08192 / 0.53359 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120` |
+| `faster-rcnn-r50-fpn-3x-coco` | 0.47162 / 2.61575 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120` |
 
 </details>
 
@@ -823,7 +821,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/lyuwenyu/RT-DETR/blob/df2a96c8c3a098567a1149bf0248da6efe6d495d/LICENSE>
 - Training data: COCO 2017 (train, instance annotations), ImageNet-1k (ILSVRC 2012 classification) (COCO 2017 train (72 to 84 epochs); the ResNet-vd backbones start from ImageNet-1k (PaddleClas) pretraining)
 - Options: `score_threshold` = 0.05 (0.0 to 1.0), `max_detections` = 100 (>= 1), `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `detr_ops`
+- Kernel libraries: `cudnn_hacc`, `detr_ops`, `fvm_conv`
 - Variants: `rtdetrv2-s-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-l-coco`, `rtdetrv2-x-coco`
 - Outputs: boxes, scores, labels; label_set: `coco-80`
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -870,11 +868,11 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `rtdetrv2-s-coco` | 0.03384 / 0.05768 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120` |
-| `rtdetrv2-m-coco` | 0.03318 / 0.10641 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120` |
-| `rtdetrv2-ms-coco` | 0.03285 / 0.06616 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120` |
-| `rtdetrv2-l-coco` | 0.03429 / 0.0871 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120` |
-| `rtdetrv2-x-coco` | 0.02811 / 0.05135 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120` |
+| `rtdetrv2-s-coco` | 0.03776 / 0.09547 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
+| `rtdetrv2-m-coco` | 0.03364 / 0.08355 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
+| `rtdetrv2-ms-coco` | 0.02889 / 0.08303 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
+| `rtdetrv2-l-coco` | 0.03746 / 0.11516 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
+| `rtdetrv2-x-coco` | 0.03272 / 0.07343 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `detr_ops@7cfd6c121e8f:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
 
 ### Limitations
 

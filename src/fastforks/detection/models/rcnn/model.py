@@ -14,11 +14,11 @@ Both follow upstream `DefaultPredictor` + `GeneralizedRCNN.inference` (model-zoo
   (`grid_sample`) and thresholded at 0.5 (CPU: per box, CUDA: whole image in 1 GB chunks, as upstream)
 
 Portable runs the convolutions and FCs in float16 on CUDA (channels-last; FrozenBatchNorm folded); ROIAlign, box
-decoding, NMS and mask pasting stay float32 (box coordinates need float32). Kernels adds cuDNN fused conv + bias + ReLU
-(+ residual) for the ResNet, RPN and mask-head convs, fp16-accumulate cuDNN convs (`cudnn_hacc`) for the shortcut and
-FPN convs and fp16-accumulate GEMMs for the box head (kernels path). On Apple MLX (`MlxPortable`) the network, ROIAlign
-(one Metal kernel over the levels) and the heads are `mlx_net`'s; the selection between them (`_Select`: top-k, box
-decoding, NMS, mask pasting) is the same PyTorch code on the CPU.
+decoding, NMS and mask pasting stay float32 (box coordinates need float32). Kernels runs the 8-aligned dense convs
+(ResNet, FPN, RPN, mask head) as `fvm_conv` implicit GEMMs with bias / residual / ReLU in the epilogue, the 3-channel
+stem as an fp16-accumulate cuDNN conv (`cudnn_hacc`) and the box head with fp16-accumulate GEMMs. On Apple MLX
+(`MlxPortable`) the network, ROIAlign (one Metal kernel over the levels) and the heads are `mlx_net`'s; the selection
+between them (`_Select`: top-k, box decoding, NMS, mask pasting) is the same PyTorch code on the CPU.
 """
 
 from __future__ import annotations
@@ -407,9 +407,9 @@ class Kernels(_Rcnn):
     """cuDNN fused conv + ReLU (+ residual), fp16-accumulate convs (`cudnn_hacc`) and GEMMs."""
 
     def __init__(self, ctx: Context) -> None:
-        """Build the network, load `cudnn_hacc`."""
+        """Build the network, load `cudnn_hacc` and `fvm_conv`."""
         super().__init__(ctx)
-        self.cv = FusedConvs(cudnn_hacc.load(ctx.device))
+        self.cv = FusedConvs(cudnn_hacc.load(ctx.device), ctx.device)
 
     def __call__(self, image: torch.Tensor, score_threshold: float) -> dict[str, torch.Tensor]:
         """As portable, with fp16-accumulate cuBLAS GEMMs for the box head."""

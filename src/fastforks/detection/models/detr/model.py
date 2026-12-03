@@ -11,8 +11,8 @@ Follows the official repo's COCO evaluation (`main.py --eval`, batch size 1, so 
   others are mapped to the 80 contiguous `coco-80` labels, then `score_threshold` and `max_detections` apply.
 
 Portable runs the backbone and transformer in float16 on CUDA (channels-last); the heads, softmax and box decoding
-stay float32. Kernels runs the ResNet convs as cuDNN fused conv + bias + ReLU (+ residual) or fp16-accumulate convs
-(`cudnn_hacc`) and the transformer GEMMs with fp16 accumulation.
+stay float32. Kernels runs the dense ResNet convs as `fvm_conv` implicit GEMMs with bias / residual / ReLU in the
+epilogue (the 3-channel stem as a `cudnn_hacc` conv) and the transformer GEMMs with fp16 accumulation.
 """
 
 from __future__ import annotations
@@ -132,16 +132,16 @@ _GRAPH_PIXELS = 1_100_000  # fixed: batch x H x W, a speed threshold (not the ar
 
 
 class Kernels(Portable):
-    """cuDNN fused conv + ReLU (+ residual), fp16-accumulate convs (`cudnn_hacc`) and GEMMs.
+    """`fvm_conv` convs with fused bias / residual / ReLU, the stem on `cudnn_hacc`, fp16-accumulate GEMMs.
 
     A repeated network input shape up to `_GRAPH_PIXELS` replays the network from a CUDA graph
     (`fastforks.shared.cuda_graphs`); resizing and the post-processing stay eager.
     """
 
     def __init__(self, ctx: Context) -> None:
-        """Build the network, load `cudnn_hacc`, with a CUDA graph cache for the network."""
+        """Build the network, load `cudnn_hacc` and `fvm_conv`, with a CUDA graph cache for the network."""
         super().__init__(ctx)
-        self.cv = FusedConvs(cudnn_hacc.load(ctx.device))
+        self.cv = FusedConvs(cudnn_hacc.load(ctx.device), ctx.device)
         self.graphs = SmallShapeGraphs(
             self._network,
             pixels=_GRAPH_PIXELS,
