@@ -639,3 +639,8 @@ No code change.
 ## Item 17: MiDaS/ZoeDepth BEiT relative-position bias, aligned mask (2026-12-03)
 Profile midas-dpt-beit-large-512 994x1482 kernels: GPU 63.8 ms; index gather 11.7 + direct_copy 10.4 + fill 3.7 ms (24 layers). Cause: N = 5705 tokens is not a multiple of 8, so SDPA's efficient-attention kernel pads the [1,nH,N,N] mask (fill + copy) every layer. Fix (shared/midas_beit/_torch.py): the cached gather index has rows padded to a multiple of 8, the bias is a [..., :N] view of the padded gather. Eager 64.23 -> 50.14 ms (1.28x), same code path for zoedepth. Output sha256 identical before/after for midas-dpt-beit-large-512 and zoedepth-nk (scratch/bit.py); depth/mlx tests pass. No kernel-library change, APPROVED graph entries unaffected. Table-g gap midas-beit 11.7 ms -> ~0 ms net of TRT (50.1 vs 52.2 ms TRT).
 Not measured here: ben2 (igev 404 blocks local kernels run).
+
+## Item 18: table-g gaps pointdit-l-512, sam-vit-l (2026-12-03)
+- pointdit-l-512 994x1482: GPU 53.5 ms of ~61 ms; 144+192 fused_gemm_kernel launches 29 ms, flash 6 ms, 291 small elementwise 2.2 ms. GEMM-bound, no launch-overhead part; gap to TRT (49.1 ms) is GEMM kernel quality. No change.
+- sam-vit-l 1024x1024: GPU 75.2 ms; 325 direct_copy kernels 11.4 ms (15 %) come from the augmented-operand construction of shared/sam_attention.py (q/k/v plane copies, window partition) which is already hand-tuned (see its docstring); removing them needs a fused qkv-to-augmented kernel (new binary id). Logged as a candidate (about 5 ms of 75), not done.
+- recover-cx: the ConvNeXt dw7x7+LN kernel (ad6d4c94e) is already in; not re-profiled.
