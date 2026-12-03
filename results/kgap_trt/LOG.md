@@ -116,3 +116,10 @@ Output max abs diff 0.008-0.012 on flow of mean magnitude 4.0; goldens (kernels)
 
 ## 2026-12-03 gmflow-scale1-things (1080x1920): TF32 for the fp32 matching GEMMs - rejected
 Current kernels 227.0 ms (the 446 ms in the gap table is stale; TRT 188.5). Scoped `allow_tf32` in `_chunked`: 211.0 ms, flow max diff 3e-3 px (mean 3e-4), but 6 of 9 gmflow kernels goldens fail (tolerances are tuned to the fp32 matching). Reverted; accuracy rule wins.
+
+## 2026-12-03 flash_hacc: fp16-accumulate flash attention for SD2 self-attention (marigold, depthfm and family)
+- New kernel library `kernels/flash_hacc` (head dim 64, d<64 zero-padded; m16n8k16 fp16-accumulate S and P*V products, fp32 online softmax). Isolated 23064 tokens x 5 heads: SDPA 14.9 ms (45.6 TF) -> 9.0 ms (75.7 TF); 5766 x 10 heads 2.05 -> 1.23 ms; 361 tokens slower (hence `FLASH_MIN_TOKENS = 1024`). Max error vs SDPA 2e-4 to 4e-4.
+- Hooked into `Fast.self_attention` (max mode of marigold, marigold-normals, lotus, stablenormal, depthfm).
+- marigold-depth-v1-1 994x1482 kernels: 224.8 -> 214.8 ms (TRT 172), peak alloc 2563.5 MB unchanged. depthfm-v1 994x1482: 3128 -> 2734 ms (TRT 2235; its 40-wide heads are padded to 64), peak alloc 3899 MB unchanged. Standard protocol, RTX 5060 Ti, scratch/tm.py, date 2026-12-03.
+- Goldens (GPU, kernels) pass: depthfm-v1, lotus-normal-d/g, marigold-depth-v1-1 (see below for the rest).
+- Binary built locally with CUDA 13.1 (`build/kernels/flash_hacc`, local-only: no HF upload before release; rebuild with the 13.0 pip toolchain for release). Open: d=80 and d=160 heads of depthfm (flash 96 ms + others), VAE d=512 (fmha 348 ms).

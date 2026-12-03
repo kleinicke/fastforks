@@ -1,0 +1,279 @@
+// Flash attention forward for head dimension 64 with fp16-accumulate tensor-core products (FastForks).
+// S = Q K^T and each 64-key partial P V accumulate in fp16 (mma.m16n8k16.f16, twice the fp32-accumulate rate on
+// GeForce); the running maximum, the softmax sums and the output O stay fp32 (O gets the partial after every
+// 64-key tile). Layout [batch, head, token, 64] with arbitrary batch/head/token strides, head dim contiguous.
+#include <cuda_fp16.h>
+#include <stdint.h>
+
+namespace {
+
+constexpr int D = 64;
+constexpr int BN = 64;      // keys per tile
+constexpr int THREADS = 128;  // 4 warps
+
+__device__ __forceinline__ uint32_t smem_addr(const void* p) {
+    return static_cast<uint32_t>(__cvta_generic_to_shared(p));
+}
+
+__device__ __forceinline__ void cp_async16(void* dst, const void* src, bool valid) {
+    int n = valid ? 16 : 0;
+    asm volatile("cp.async.cg.shared.global [%0], [%1], 16, %2;\n" ::"r"(smem_addr(dst)), "l"(src), "r"(n));
+}
+
+__device__ __forceinline__ void cp_commit() { asm volatile("cp.async.commit_group;\n" ::); }
+__device__ __forceinline__ void cp_wait_all() { asm volatile("cp.async.wait_group 0;\n" ::); }
+
+__device__ __forceinline__ void ldmatrix_x4(uint32_t& r0, uint32_t& r1, uint32_t& r2, uint32_t& r3, const void* p) {
+    asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0,%1,%2,%3}, [%4];\n"
+                 : "=r"(r0), "=r"(r1), "=r"(r2), "=r"(r3)
+                 : "r"(smem_addr(p)));
+}
+
+__device__ __forceinline__ void ldmatrix_x4_t(uint32_t& r0, uint32_t& r1, uint32_t& r2, uint32_t& r3, const void* p) {
+    asm volatile("ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%0,%1,%2,%3}, [%4];\n"
+                 : "=r"(r0), "=r"(r1), "=r"(r2), "=r"(r3)
+                 : "r"(smem_addr(p)));
+}
+
+// D(fp16) = A(16x16) * B(16x8) + C(fp16)
+__device__ __forceinline__ void mma16816(uint32_t& d0, uint32_t& d1, const uint32_t a[4], uint32_t b0, uint32_t b1,
+                                         uint32_t c0, uint32_t c1) {
+    asm volatile("mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16 {%0,%1}, {%2,%3,%4,%5}, {%6,%7}, {%8,%9};\n"
+                 : "=r"(d0), "=r"(d1)
+                 : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1), "r"(c0), "r"(c1));
+}
+
+__device__ __forceinline__ float ex2(float x) {
+    float y;
+    asm("ex2.approx.ftz.f32 %0, %1;\n" : "=f"(y) : "f"(x));
+    return y;
+}
+
+__device__ __forceinline__ uint32_t pack_half2(float a, float b) {
+    __half2 h = __floats2half2_rn(a, b);
+    return *reinterpret_cast<uint32_t*>(&h);
+}
+
+__device__ __forceinline__ float2 unpack_half2(uint32_t v) {
+    return __half22float2(*reinterpret_cast<__half2*>(&v));
+}
+
+// 64-row x 64-half tile, 16-byte chunks XOR-swizzled by row so ldmatrix is conflict free.
+__device__ __forceinline__ __half* tile_ptr(__half* base, int row, int chunk) {
+    return base + row * D + ((chunk ^ (row & 7)) << 3);
+}
+
+template <int MT>
+__device__ __forceinline__ void flash(const __half* __restrict__ q, const __half* __restrict__ k,
+                                      const __half* __restrict__ v, __half* __restrict__ o, const long* st, int nq,
+                                      int nk, float scale_log2) {
+    constexpr int BM = 4 * 16 * MT;
+    __shared__ __align__(128) __half smem[2 * 2 * BN * D];  // 2 stages x (K, V); Q aliases it at the start
+    const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
+    const int b = blockIdx.z, h = blockIdx.y, q0 = blockIdx.x * BM;
+    q += b * st[0] + h * st[1];
+    k += b * st[3] + h * st[4];
+    v += b * st[6] + h * st[7];
+    o += b * st[9] + h * st[10];
+    const long sq = st[2], sk = st[5], sv = st[8], so = st[11];
+
+    // Q tile -> smem (aliased) -> register fragments
+    for (int i = tid; i < BM * 8; i += THREADS) {
+        int r = i >> 3, c = i & 7;
+        bool ok = q0 + r < nq;
+        cp_async16(tile_ptr(smem, r, c), q + (long)(ok ? q0 + r : 0) * sq + c * 8, ok);
+    }
+    cp_commit();
+    cp_wait_all();
+    __syncthreads();
+    uint32_t qf[MT][4][4];
+#pragma unroll
+    for (int mt = 0; mt < MT; ++mt)
+#pragma unroll
+        for (int ks = 0; ks < 4; ++ks) {
+            int row = warp * 16 * MT + mt * 16 + (lane & 15);
+            ldmatrix_x4(qf[mt][ks][0], qf[mt][ks][1], qf[mt][ks][2], qf[mt][ks][3],
+                        tile_ptr(smem, row, ks * 2 + (lane >> 4)));
+        }
+    __syncthreads();
+
+    auto load_kv = [&](int tile, int stage) {
+        __half* ks_ = smem + stage * 2 * BN * D;
+        __half* vs_ = ks_ + BN * D;
+        for (int i = tid; i < BN * 8; i += THREADS) {
+            int r = i >> 3, c = i & 7;
+            int key = tile * BN + r;
+            bool ok = key < nk;
+            long kk = ok ? key : 0;
+            cp_async16(tile_ptr(ks_, r, c), k + kk * sk + c * 8, ok);
+            cp_async16(tile_ptr(vs_, r, c), v + kk * sv + c * 8, ok);
+        }
+        cp_commit();
+    };
+
+    float oacc[MT][8][4];
+    float m[MT][2], l[MT][2];
+#pragma unroll
+    for (int mt = 0; mt < MT; ++mt) {
+        m[mt][0] = m[mt][1] = -1e30f;
+        l[mt][0] = l[mt][1] = 0.f;
+#pragma unroll
+        for (int dn = 0; dn < 8; ++dn)
+            oacc[mt][dn][0] = oacc[mt][dn][1] = oacc[mt][dn][2] = oacc[mt][dn][3] = 0.f;
+    }
+
+    const int ntiles = (nk + BN - 1) / BN;
+    load_kv(0, 0);
+    for (int t = 0; t < ntiles; ++t) {
+        cp_wait_all();
+        __syncthreads();
+        if (t + 1 < ntiles) load_kv(t + 1, (t + 1) & 1);
+        const __half* ks_ = smem + (t & 1) * 2 * BN * D;
+        const __half* vs_ = ks_ + BN * D;
+
+        uint32_t s[MT][8][2];
+#pragma unroll
+        for (int mt = 0; mt < MT; ++mt)
+#pragma unroll
+            for (int nt = 0; nt < 8; ++nt) s[mt][nt][0] = s[mt][nt][1] = 0;
+#pragma unroll
+        for (int nt = 0; nt < 8; ++nt) {
+#pragma unroll
+            for (int j = 0; j < 2; ++j) {
+                uint32_t b0, b1, b2, b3;
+                int row = nt * 8 + (lane & 7);
+                ldmatrix_x4(b0, b1, b2, b3, tile_ptr(const_cast<__half*>(ks_), row, 4 * j + (lane >> 3)));
+#pragma unroll
+                for (int mt = 0; mt < MT; ++mt) {
+                    mma16816(s[mt][nt][0], s[mt][nt][1], qf[mt][2 * j], b0, b1, s[mt][nt][0], s[mt][nt][1]);
+                    mma16816(s[mt][nt][0], s[mt][nt][1], qf[mt][2 * j + 1], b2, b3, s[mt][nt][0], s[mt][nt][1]);
+                }
+            }
+        }
+
+        // online softmax in fp32
+        uint32_t pf[MT][8][2];
+        float alpha[MT][2];
+        const bool tail = (t + 1) * BN > nk;
+#pragma unroll
+        for (int mt = 0; mt < MT; ++mt) {
+            float mx[2] = {m[mt][0], m[mt][1]};
+            float sv_[8][4];
+#pragma unroll
+            for (int nt = 0; nt < 8; ++nt) {
+                float2 a = unpack_half2(s[mt][nt][0]), c = unpack_half2(s[mt][nt][1]);
+                sv_[nt][0] = a.x * scale_log2;
+                sv_[nt][1] = a.y * scale_log2;
+                sv_[nt][2] = c.x * scale_log2;
+                sv_[nt][3] = c.y * scale_log2;
+                if (tail) {
+                    int key = t * BN + nt * 8 + 2 * (lane & 3);
+                    if (key >= nk) sv_[nt][0] = sv_[nt][2] = -1e30f;
+                    if (key + 1 >= nk) sv_[nt][1] = sv_[nt][3] = -1e30f;
+                }
+                mx[0] = fmaxf(mx[0], fmaxf(sv_[nt][0], sv_[nt][1]));
+                mx[1] = fmaxf(mx[1], fmaxf(sv_[nt][2], sv_[nt][3]));
+            }
+#pragma unroll
+            for (int r = 0; r < 2; ++r) {
+                mx[r] = fmaxf(mx[r], __shfl_xor_sync(0xffffffffu, mx[r], 1));
+                mx[r] = fmaxf(mx[r], __shfl_xor_sync(0xffffffffu, mx[r], 2));
+                alpha[mt][r] = ex2(m[mt][r] - mx[r]);
+                m[mt][r] = mx[r];
+                l[mt][r] *= alpha[mt][r];
+            }
+#pragma unroll
+            for (int nt = 0; nt < 8; ++nt) {
+                float p0 = ex2(sv_[nt][0] - mx[0]), p1 = ex2(sv_[nt][1] - mx[0]);
+                float p2 = ex2(sv_[nt][2] - mx[1]), p3 = ex2(sv_[nt][3] - mx[1]);
+                l[mt][0] += p0 + p1;
+                l[mt][1] += p2 + p3;
+                pf[mt][nt][0] = pack_half2(p0, p1);
+                pf[mt][nt][1] = pack_half2(p2, p3);
+            }
+        }
+
+        // O = O * alpha + P V (fp16 partial over this tile)
+#pragma unroll
+        for (int mt = 0; mt < MT; ++mt)
+#pragma unroll
+            for (int dn = 0; dn < 8; ++dn) {
+                oacc[mt][dn][0] *= alpha[mt][0];
+                oacc[mt][dn][1] *= alpha[mt][0];
+                oacc[mt][dn][2] *= alpha[mt][1];
+                oacc[mt][dn][3] *= alpha[mt][1];
+            }
+#pragma unroll
+        for (int j = 0; j < 4; ++j) {  // pairs of d n-tiles
+            uint32_t part[MT][2][2];
+#pragma unroll
+            for (int mt = 0; mt < MT; ++mt) part[mt][0][0] = part[mt][0][1] = part[mt][1][0] = part[mt][1][1] = 0;
+#pragma unroll
+            for (int kk = 0; kk < 4; ++kk) {
+                uint32_t b0, b1, b2, b3;
+                int mat = lane >> 3;
+                int row = kk * 16 + (mat & 1) * 8 + (lane & 7);
+                ldmatrix_x4_t(b0, b1, b2, b3, tile_ptr(const_cast<__half*>(vs_), row, 2 * j + (mat >> 1)));
+#pragma unroll
+                for (int mt = 0; mt < MT; ++mt) {
+                    uint32_t a[4] = {pf[mt][2 * kk][0], pf[mt][2 * kk][1], pf[mt][2 * kk + 1][0],
+                                     pf[mt][2 * kk + 1][1]};
+                    mma16816(part[mt][0][0], part[mt][0][1], a, b0, b1, part[mt][0][0], part[mt][0][1]);
+                    mma16816(part[mt][1][0], part[mt][1][1], a, b2, b3, part[mt][1][0], part[mt][1][1]);
+                }
+            }
+#pragma unroll
+            for (int mt = 0; mt < MT; ++mt)
+#pragma unroll
+                for (int u = 0; u < 2; ++u) {
+                    float2 a = unpack_half2(part[mt][u][0]), c = unpack_half2(part[mt][u][1]);
+                    float* oa = oacc[mt][2 * j + u];
+                    oa[0] += a.x;
+                    oa[1] += a.y;
+                    oa[2] += c.x;
+                    oa[3] += c.y;
+                }
+        }
+    }
+
+    // finalize
+#pragma unroll
+    for (int mt = 0; mt < MT; ++mt) {
+        float inv[2];
+#pragma unroll
+        for (int r = 0; r < 2; ++r) {
+            float sum = l[mt][r];
+            sum += __shfl_xor_sync(0xffffffffu, sum, 1);
+            sum += __shfl_xor_sync(0xffffffffu, sum, 2);
+            inv[r] = 1.f / sum;
+        }
+        int row0 = q0 + warp * 16 * MT + mt * 16 + (lane >> 2);
+#pragma unroll
+        for (int dn = 0; dn < 8; ++dn) {
+            int col = dn * 8 + 2 * (lane & 3);
+            if (row0 < nq)
+                *reinterpret_cast<uint32_t*>(o + (long)row0 * so + col) =
+                    pack_half2(oacc[mt][dn][0] * inv[0], oacc[mt][dn][1] * inv[0]);
+            if (row0 + 8 < nq)
+                *reinterpret_cast<uint32_t*>(o + (long)(row0 + 8) * so + col) =
+                    pack_half2(oacc[mt][dn][2] * inv[1], oacc[mt][dn][3] * inv[1]);
+        }
+    }
+}
+
+}  // namespace
+
+// st: q (b, h, n), k (b, h, n), v (b, h, n), o (b, h, n) strides in elements
+extern "C" __global__ void __launch_bounds__(128)
+    flash64_m1(const __half* q, const __half* k, const __half* v, __half* o, long qb, long qh, long qn, long kb, long kh,
+               long kn, long vb, long vh, long vn, long ob, long oh, long on, int nq, int nk, float scale_log2) {
+    const long st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<1>(q, k, v, o, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash64_m2(const __half* q, const __half* k, const __half* v, __half* o, long qb, long qh, long qn, long kb, long kh,
+               long kn, long vb, long vh, long vn, long ob, long oh, long on, int nq, int nk, float scale_log2) {
+    const long st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<2>(q, k, v, o, st, nq, nk, scale_log2);
+}

@@ -14,10 +14,11 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 
-from fastforks.kernels import cudnn_hacc, group_silu
+from fastforks.kernels import cudnn_hacc, flash_hacc, group_silu
 from fastforks.shared.up_deconv import up_deconv_weight
 
 from .unet import (
+    Attention,
     BasicTransformerBlock,
     DownBlock,
     MidBlock,
@@ -78,6 +79,10 @@ def group_norm(x: torch.Tensor, m: torch.nn.GroupNorm, *, silu: bool = False, fu
     """
     scale, shift = _group_affine(x, m)
     return _affine_silu(x, scale, shift, fused=fused) if silu else torch.addcmul(shift, x, scale)
+
+
+FLASH_MIN_TOKENS = 1024
+"""Tokens from which the flash kernel beats SDPA (361 tokens: slower; 5766: 1.7x)."""
 
 
 class Fast:
@@ -203,12 +208,20 @@ class Fast:
             x = self.conv(x, r.conv_shortcut)
         return h.add_(x)
 
+    def self_attention(self, a: Attention, x: torch.Tensor) -> torch.Tensor:
+        """`Attention.forward` (self-attention); long fp16 head-dim-64 sequences use the fp16-accumulate flash kernel."""
+        b, n, c = x.shape
+        if n < FLASH_MIN_TOKENS or c // a.heads not in (40, 64) or x.dtype != torch.float16:
+            return a(x)
+        q, k, v = (lin(x).view(b, n, a.heads, -1).transpose(1, 2) for lin in (a.to_q, a.to_k, a.to_v))
+        return a.to_out[0](flash_hacc.attention(q, k, v).transpose(1, 2).reshape(b, n, c))
+
     def transformer(self, m: Transformer2DModel, x: torch.Tensor) -> torch.Tensor:
         """`Transformer2DModel.forward` on a channels-last map (the token views need no copies)."""
         b, c, h, w = x.shape
         t = m.proj_in(group_norm(x, m.norm).permute(0, 2, 3, 1).reshape(b, h * w, c))
         blk = m.transformer_blocks[0]
-        t = t.add_(blk.attn1(blk.norm1(t)))
+        t = t.add_(self.self_attention(blk.attn1, blk.norm1(t)))
         a = blk.attn2
         q = a.to_q(blk.norm2(t)).view(b, h * w, a.heads, -1).transpose(1, 2)
         k, v = self.kv[blk]
