@@ -354,7 +354,7 @@ Commercial use: yes.
 - Training data: the model card: synthetic human-motion video rendered from NVIDIA's in-house motion capture and real-world visual data under licences permitting commercial use; the datasets are not named
 - Licence note: The weights use the NVIDIA Open Model License (commercial use allowed, conditions apply); read it before commercial use. The repository's LICENSE file holds the Apache License 2.0, the model card names the NVIDIA licence.
 - Licence note: The checkpoint holds a DINOv3 ViT-H+ backbone: the DINOv3 License (Meta: attribution and conditions apply) is taken to cover it as well; upstream does not mention it.
-- Kernel libraries: `fastbb`, `dpt_fused`, `swiglu`
+- Kernel libraries: `fastbb`, `dpt_fused`, `vit_gemm`
 - Variants: `gem-x-body`
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, local_rotations, shape_params, scale_params; label_set: `soma-77`
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -370,7 +370,7 @@ CPU, float32: max |diff| <= 0.004 vs the original. GPU, portable float32 and ker
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `gem-x-body` | 0.02258 / 0.08344 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `swiglu@25fe34a2d389:sm_120` |
+| `gem-x-body` | 0.02258 / 0.08344 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `vit_gemm@7891e113246b:sm_120` |
 
 ### Limitations
 
@@ -466,7 +466,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mediapipe-face-landmarker` | face photo (mediapipe-assets portrait.jpg) (1080x1920) | original<br>portable<br>kernels | 7.86<br>3.04<br>no kernels | –<br>35 / 98<br>no kernels |
+| `mediapipe-face-landmarker` | face photo (mediapipe-assets portrait.jpg) (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.86<br>3.04<br>no kernels<br>8.61<br>0.588 (network on person crops only) | –<br>35 / 98<br>no kernels<br>71 / 108<br>38 / 100 |
 | `mediapipe-face-landmarker` | face photo (mediapipe-assets portrait.jpg) (256x256) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.60<br>3.00<br>no kernels<br>2.54<br>fails: unsupported: the ONNX export traces the 128x128 net input to | –<br>28 / 74<br>no kernels<br>38 / 94<br>– |
 
 <details><summary>Details</summary>
@@ -483,6 +483,7 @@ Commercial use: yes.
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mediapipe-face-landmarker` 3000x4000 (0.4 GiB peak allocated, 0.4 reserved)
 - no kernels: Not needed: two small depthwise-separable graphs (128 px detector, 256 px mesh) run as CUDA graphs in the portable path. RTX 5060 Ti, 512 px image with one face: 5.5 ms per call, of which the detector net is 0.3 ms and the mesh net 1.0 ms; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by over 40 %, and its convolutions already take 1 to 3 us each.
+- `mediapipe-face-landmarker` 1080x1920, first call: portable + torch.compile 26 s (cold Inductor cache), TensorRT fp16 46 s (ONNX + engine).
 - `mediapipe-face-landmarker` 256x256, first call: portable + torch.compile 12 s (cold Inductor cache).
 - `mediapipe-face-landmarker` original 1080x1920, original 256x256: CPU run on all 16 cores of the host (the GPU is unused): memory columns are the process peak RSS above the idle process, not GPU memory
 - `mediapipe-face-landmarker` load / first call: original 0.04 s / 0.008 s, portable 0.35 s / 0.003 s
@@ -524,7 +525,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mediapipe-hand-landmarker` | hand photo (mediapipe-assets woman_hands.jpg (1080x1920) | original<br>portable<br>kernels | 27.8<br>3.10<br>no kernels | –<br>106 / 180<br>no kernels |
+| `mediapipe-hand-landmarker` | hand photo (mediapipe-assets woman_hands.jpg (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 27.8<br>3.10<br>no kernels<br>4.89<br>0.263 (network on person crops only) | –<br>106 / 180<br>no kernels<br>117 / 130<br>108 / 138 |
 | `mediapipe-hand-landmarker` | hand photo (mediapipe-assets woman_hands.jpg (640x960) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 28.4<br>3.07<br>no kernels<br>1.18<br>fails: unsupported: torch.export of the generic tflite executor fai | –<br>107 / 156<br>no kernels<br>50 / 134<br>– |
 
 <details><summary>Details</summary>
@@ -541,6 +542,7 @@ Commercial use: yes.
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mediapipe-hand-landmarker` 3000x4000 (0.4 GiB peak allocated, 0.4 reserved)
 - no kernels: Not needed: two small depthwise-separable graphs (192 px palm detector, 224 px landmark net) run as CUDA graphs in the portable path. RTX 5060 Ti, 960 x 640 image with two hands: 5.5 ms per call, of which the palm net is 0.7 ms and the landmark net 0.7 ms for both hands; the rest is host-side pre- and post-processing. To be 10 % faster, a kernel build would need to cut the network time by about 40 %, and its kernels already take 1 to 10 us each.
+- `mediapipe-hand-landmarker` 1080x1920, first call: portable + torch.compile 24 s (cold Inductor cache), TensorRT fp16 12 s (ONNX + engine).
 - `mediapipe-hand-landmarker` 640x960, first call: portable + torch.compile 9 s (cold Inductor cache).
 - `mediapipe-hand-landmarker` original 1080x1920, original 640x960: CPU run on all 16 cores of the host (the GPU is unused): memory columns are the process peak RSS above the idle process, not GPU memory
 - `mediapipe-hand-landmarker` load / first call: original 0.04 s / 0.028 s, portable 0.43 s / 0.003 s
@@ -851,7 +853,7 @@ Commercial use: yes.
 - Training data: images with body mesh annotations from the paper's data engine and public datasets; not released as one dataset
 - Licence note: Code and weights use Meta's SAM License (conditions apply); read it before commercial use.
 - Licence note: The image backbone runs on fastforks' DINOv3 module with the weights of this checkpoint.
-- Kernel libraries: `fastbb`, `dpt_fused`, `swiglu`, `mhr_rig`
+- Kernel libraries: `fastbb`, `dpt_fused`, `vit_gemm`, `mhr_rig`
 - Variants: `sam-3d-body-dinov3-h`
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, global_rot, body_pose, hand_pose, scale_params, shape_params, expression_params, model_params, joint_coords, joint_rotations, hand_boxes, hands_used; label_set: `mhr-70`
 - Input size: any H x W >= 32, padded to a multiple of 32

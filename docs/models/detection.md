@@ -84,7 +84,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `cellpose-sam` | Cellpose test images (2048x2048) | original (fp32)<br>original<br>portable<br>kernels | 9313<br>5948<br>3534<br>2127 | 3072 / 5315<br>1577 / 2939<br>6922 / 8428<br>1425 / 1558 |
+| `cellpose-sam` | Cellpose test images (2048x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9313<br>5948<br>3534<br>2127<br>2319<br>55.4 | 3072 / 5315<br>1577 / 2939<br>6922 / 8428<br>1425 / 1558<br>1443 / 1572<br>1372 / 1384 |
 | `cellpose-sam` | Cellpose test images (383x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 492<br>294<br>186<br>146<br>144<br>fails: unsupported: torch.export stops at a data-dependent tensor c | 2570 / 5315<br>1300 / 2683<br>799 / 1690<br>746 / 760<br>803 / 832<br>– |
 
 <details><summary>Details</summary>
@@ -101,6 +101,7 @@ Commercial use: yes.
 - Outputs: boxes, scores, labels, masks; label_set: `cell-1`
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `cellpose-sam` 3000x4000 (4.1 GiB peak allocated, 5.4 reserved)
+- `cellpose-sam` 2048x2048, first call: portable + torch.compile 500 s (cold Inductor cache), TensorRT fp16 39 s (ONNX + engine).
 - `cellpose-sam` 383x512, first call: portable + torch.compile 199 s (cold Inductor cache).
 - `cellpose-sam` original (fp32) 2048x2048, original (fp32) 383x512: MouseLand/cellpose@a54cb48849b7 CellposeModel(use_bfloat16=False).eval, TF32 on (cellpose's own setting)
 - `cellpose-sam` original 2048x2048, original 383x512: the authors' use_bfloat16 option (their default); MouseLand/cellpose@a54cb48849b7 CellposeModel.eval

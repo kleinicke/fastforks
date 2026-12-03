@@ -1278,9 +1278,9 @@ Commercial use: unclear (treat as no) (weights: other).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sapiens2-normal-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels | 659<br>178<br>152<br>131 | 3991 / 4306<br>3234 / 4306<br>1423 / 1500<br>1422 / 1518 |
+| `sapiens2-normal-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 659<br>178<br>152<br>131<br>127<br>fails: ONNX export: conversion failed | 3991 / 4306<br>3234 / 4306<br>1423 / 1500<br>1422 / 1518<br>1349 / 1500<br>– |
 | `sapiens2-normal-0.4b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 658<br>177<br>151<br>130<br>127<br>280 | 3991 / 4290<br>3235 / 4306<br>1396 / 1460<br>1396 / 1498<br>1322 / 1360<br>2324 / 2360 |
-| `sapiens2-normal-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels | 1753<br>440<br>370<br>320 | 8578 / 9914<br>9461 / 9914<br>3494 / 3564<br>3494 / 3586 |
+| `sapiens2-normal-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (2048x1536) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1753<br>440<br>370<br>320<br>318<br>fails: ONNX export: conversion failed | 8578 / 9914<br>9461 / 9914<br>3494 / 3564<br>3494 / 3586<br>3421 / 3544<br>– |
 | `sapiens2-normal-1b` | COCO val2017 000000003156.jpg (one person) resized to the input size (1024x768) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1752<br>439<br>368<br>319<br>318<br>394 | 8578 / 9276<br>9461 / 9914<br>3467 / 3524<br>3467 / 3546<br>3394 / 3524<br>6444 / 6492 |
 
 <details><summary>Details</summary>
@@ -1296,7 +1296,9 @@ Commercial use: unclear (treat as no) (weights: other).
 - Outputs: normals; kind: `none`
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `sapiens2-normal-0.4b` 3000x4000 (1.5 GiB peak allocated, 1.9 reserved); `sapiens2-normal-1b` 3000x4000 (3.5 GiB peak allocated, 4.0 reserved)
+- `sapiens2-normal-0.4b` 2048x1536, first call: portable + torch.compile 27 s (cold Inductor cache).
 - `sapiens2-normal-0.4b` 1024x768, first call: portable + torch.compile 26 s (cold Inductor cache), TensorRT fp16 66 s (ONNX + engine).
+- `sapiens2-normal-1b` 2048x1536, first call: portable + torch.compile 39 s (cold Inductor cache).
 - `sapiens2-normal-1b` 1024x768, first call: portable + torch.compile 38 s (cold Inductor cache), TensorRT fp16 120 s (ONNX + engine).
 - `sapiens2-normal-0.4b` original (fp32) 2048x1536, original (fp32) 1024x768: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build), fp32, TF32 off
 - `sapiens2-normal-0.4b` original 2048x1536, original 1024x768: facebookresearch/sapiens2@7e5bae88456a config model under torch.autocast bfloat16 (no authors' flag)

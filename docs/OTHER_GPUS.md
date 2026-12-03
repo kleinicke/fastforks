@@ -193,11 +193,12 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `stereo_ops` | las2 |
 | `stereo_warp` | monster, monster_plusplus, waft_stereo |
 | `style_weights` | gfpgan |
-| `swiglu` | dinov3, gemx, mapanything, sam3dbody, sapiens2, sapiens2_normal, sapiens2_pose |
+| `swiglu` | mapanything, sapiens2, sapiens2_normal, sapiens2_pose |
 | `tapnext_state` | tapnext |
 | `triposr_ops` | triposr |
 | `vggt_omega` | vggt_omega |
 | `vggt_rotary` | megaflow, vggt |
+| `vit_gemm` | dinov3, gemx, sam3dbody |
 | `vjepa2_ops` | vjepa2 |
 | `vol_norm` | lineart, nnfoundation, nninteractive, totalsegmentator |
 <!-- libraries:end -->
