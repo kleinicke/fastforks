@@ -385,3 +385,12 @@ Also: focalnet odd-channel conv pad (Item 5a, commit 1a769680f).
 - `CalibrationModel.__call__` did not pass `graph_input` to `_batched`, so `linux_graph_defaults.allows` was never asked: anycalib's own GraphCache (net + ~2,600 Gauss-Newton launches, host-bound) and geocalib's never replayed on Linux. Fix: `graph_input=image`; admitted anycalib-pinhole and geocalib-pinhole at 1080x1920 and 480x640 (bit-identical).
 - anycalib-pinhole 1080x1920: 28.46 -> 13.25 ms (graph env; TRT 11.98, ratio 2.38 -> 1.11); 480x640 28.29 -> 13.79; geocalib-pinhole 1080x1920 54.34 -> 30.49 ms, 480x640 51.02 -> 24.09. Rows: `results/kgap_trt/final/sweep_calib.jsonl`, `graph_admit_2026-12-03.jsonl`.
 - Audit of every APPROVED key (scratch audit: load each ref, call twice, record `allows`): all 190 loadable refs are admitted; the deim/dfine/rtdetr refs (Opus-owned families) were not loadable by the audit's task guess and are unchecked.
+
+## 2026-12-03 Item 5e: kernel-time profile of the 164 remaining rows (gap > 1.4x and > 0.25 ms)
+Raw: results/kgap_trt/final/kernel_time_profile_2026-12-03.txt (GPU kernel time per call and launch count, graph env, RTX 5060 Ti, 2026-12-03).
+- Every large-gap row is GPU-kernel-bound (kernel time / wall >= 0.9 for all top-30 gap rows, e.g. waft-stereo-s 255 vs 254 ms, metric3d-vit-large 145 vs 144, triposr 86 vs 87, inspyrenet 78 vs 77, recover-cx 68 vs 69, ema-vfi 65 vs 65, rtmw-x-384 38 vs 38). More graphs cannot help; only faster kernels can.
+- Small classifiers (shufflenet, mobilenetv1, resnet18, efficientformerv2, shvit): kernel time 0.17-2.8 ms, 32-700 launches, already at 55-90 % of wall; the rest is kernel-count bound (no cheap cut left after graph admission).
+- triposr: `grid_mlp` is 29 of 86 ms; already an mma kernel. 16.7 M points x 9 SiLU x 64 = 9.6 G SiLU, each ex2 + rcp on the SFU (~14 ms floor); only tanh.approx would cut it, which changes the fp16 roundings (not bit-identical), so not taken.
+- rtmw / hrnet / vitpose at 1080p: `torch.backends.cudnn.benchmark=True` changes nothing (hrnet-w48-384 33.39 vs 33.41 ms, rtmw-l 8.90 vs 8.93, vitpose-plus-small 6.04 vs 6.02). The rtmw wide convs run cuDNN fp32-accumulate + separate add/SiLU on purpose (`_precise_conv`: half accumulation moved wrist/elbow peaks by > 100 px), so no epilogue fusion there.
+- recover: already ConvNeXt-MLP-fused (item above); the remaining time is the dpt_fused GEMM + cuDNN 1x1 conv.
+- parseq: AR loop already graph-cached; remaining 1.3 ms wall over kernel time is the refine-stage `int(stop)` and `tolist` host syncs (3.67 per call).
