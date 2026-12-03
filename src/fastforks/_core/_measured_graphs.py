@@ -1386,6 +1386,64 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         (("fvm_conv@f1d064e539e1:sm_120",), ("627c04fda584133ead4310074884a4a037061b4c01ba86e73e492ea30fab570d",)),
         _TORCH_214_NATIVE,
     ),
+    # rf-detr-seg-{n,s,m,l,xl}-coco@1 1080x1920. Deltas: n -8.071 ms (11.586 -> 3.515), s -7.401 (11.519 -> 4.118),
+    # m -7.576 (12.759 -> 5.183), l -5.929 (12.307 -> 6.378), xl -4.087 (14.242 -> 10.155); bit-identical.
+    # Rows in the maintainers' log: kgap/ga_batch6.jsonl
+    ("rf-detr-seg-n-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (1080, 1920)): _profiles(
+        (
+            (
+                "fastbb@7d058322634d:sm_120",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "rfdetr_input@fc544cee4666:sm_120",
+            ),
+            ("a44613a4ecd6b5ba61a62002c600b0b6cb7a9da2936a45317ec4b62c635fb99b",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    ("rf-detr-seg-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (1080, 1920)): _profiles(
+        (
+            (
+                "fastbb@7d058322634d:sm_120",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "rfdetr_input@fc544cee4666:sm_120",
+            ),
+            ("6de3da31b2572cac214a1c76cce4a92a13966d56390ac2b3a3de9a8dc2b2bca3",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    ("rf-detr-seg-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (1080, 1920)): _profiles(
+        (
+            (
+                "fastbb@7d058322634d:sm_120",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "rfdetr_input@fc544cee4666:sm_120",
+            ),
+            ("3ad325094735f431aee9962a8d204d68eb5bfc393d53e7e836e70998fef5ea58",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    ("rf-detr-seg-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (1080, 1920)): _profiles(
+        (
+            (
+                "fastbb@7d058322634d:sm_120",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "rfdetr_input@fc544cee4666:sm_120",
+            ),
+            ("ca7b7c630ba22496067cc4f034c4e70c8e47fd7adcea04c3a49aa8c1755cbe6b",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    ("rf-detr-seg-xl-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (1080, 1920)): _profiles(
+        (
+            (
+                "fastbb@7d058322634d:sm_120",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "rfdetr_input@fc544cee4666:sm_120",
+            ),
+            ("77d67f2b8033fbb25e23f29c22c02a8f677b3939687e9a1a5fdde3765f33f423",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
     # shvit_s4.in1k@1 1080x1920. Delta: -6.857 ms (8.879 -> 2.020; res 162 -> 150 MB); bit-identical.
     # Rows in the maintainers' log: kgap/ga_batch5.jsonl
     ("shvit_s4.in1k@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
