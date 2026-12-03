@@ -540,7 +540,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`rtmw-m`](../models/pose.md#rtmpose) | 98.9 | 88.6 | – | 983 |
 | [`rtmw-x`](../models/pose.md#rtmpose) | 216 | 189 | – | 1531 |
 | [`rtmw-x-384`](../models/pose.md#rtmpose) | 408 | 354 | – | 1149 |
-| [`sam-3d-body-dinov3-h`](../models/pose.md#sam3dbody) | 32427 | 22799 | unsupported | 4043 |
+| [`sam-3d-body-dinov3-h`](../models/pose.md#sam3dbody) | 27970 | 20666 | unsupported | 4160 |
 | [`vitpose-base`](../models/pose.md#vitpose) | 176 | 159 | – | 740 |
 | [`vitpose-base-simple`](../models/pose.md#vitpose) | 170 | 155 | unsupported | 733 |
 | [`vitpose-plus-base`](../models/pose.md#vitpose) | 176 | 160 | – | 749 |
@@ -591,10 +591,10 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`dinov3-convnext-large`](../models/features.md#dinov3_convnext) | 34.2 | 28.2 | 33.2 | 28.2 | 1.0x | 841 | 842 |
 | [`dinov3-convnext-small`](../models/features.md#dinov3_convnext) | 13.8 | 11.8 | 14.4 | 11.9 | 1.0x | 407 | 408 |
 | [`dinov3-convnext-tiny`](../models/features.md#dinov3_convnext) | 9.13 | 7.23 | 8.38 | 7.71 | 0.9x | 333 | 331 |
-| [`dinov3-vitb16`](../models/features.md#dinov3) | 17.6 | 15.1 | unsupported | – | – | 438 | – |
-| [`dinov3-vith16plus`](../models/features.md#dinov3) | 139 | 116 | unsupported | – | – | 1949 | – |
-| [`dinov3-vitl16`](../models/features.md#dinov3) | 54.7 | 46.4 | unsupported | – | – | 909 | – |
-| [`dinov3-vits16`](../models/features.md#dinov3) | 7.33 | 6.41 | unsupported | – | – | 261 | – |
+| [`dinov3-vitb16`](../models/features.md#dinov3) | 17.2 | 14.0 | unsupported | – | – | 400 | – |
+| [`dinov3-vith16plus`](../models/features.md#dinov3) | 135 | 115 | unsupported | – | – | 1862 | – |
+| [`dinov3-vitl16`](../models/features.md#dinov3) | 57.9 | 43.6 | unsupported | – | – | 817 | – |
+| [`dinov3-vits16`](../models/features.md#dinov3) | 6.53 | 5.74 | unsupported | – | – | 265 | – |
 | [`pe-core-b16-224`](../models/features.md#perception_encoder) | 17.6 | 15.2 | unsupported | – | – | 607 | – |
 | [`pe-core-g14-448`](../models/features.md#perception_encoder) | 293 | 250 | unsupported | – | – | 4082 | – |
 | [`pe-core-l14-336`](../models/features.md#perception_encoder) | 66.9 | 57.3 | unsupported | – | – | 1080 | – |

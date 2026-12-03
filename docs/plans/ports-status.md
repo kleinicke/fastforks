@@ -320,6 +320,9 @@ exist) and the MPS goldens, all passing. Still open:
   that kernel also writing the next bias and moving the residual into the `addmm` epilogue (block 118.6 vs 116.1 ms);
   `mx.compile` of the SwiGLU ops (1.8 ms, still rounding in fp16). Not attempted: own GEMM or flash attention, since
   the GEMMs already run at the square-matmul rate and attention is a tenth of the block.
+- At 224 px (single image, old and new alternated in one process): ViT-L fp32 58.8 -> 55.8 ms, fp16 45.7 -> 43.6 ms;
+  ViT-H+ fp32 152.4 -> 145.1 ms, fp16 118.2 -> 112.2 ms. The `dinov3-vit*` MLX survey rows are re-measured with the
+  kernels (golden checks pass).
 - Side effect: editing `mlx_vit.py` and `dinov3/mlx_net.py` changes the source hashes of the converted-weight caches
   of SAM 3D Body and of the families that hash `mlx_vit.py` (EoMT, PARSeq, Sapiens 2, DeDoDe, ViTPose, OWLv2,
   RoMa v1); each converts once more on its next load.
@@ -357,16 +360,20 @@ exist) and the MPS goldens, all passing. Still open:
   | fastforks MLX | fp32 | 29.4 s | 31.2 s | 6.1 GB |
   | fastforks MLX | fp16 | 21.9 s | 22.0 s | 5.9 GB |
 
-- MLX re-measured on a warm conversion cache (2026-12-03, M1 Pro 16 GB, shared machine, golden checks pass): fp32
-  32.4 s (fastest of 5: 28.6 s), first call 29.1 s, peak footprint 6.0 GB; fp16 22.8 s, first call 22.3 s, peak 4.0 GB
-  (these replace the MLX times and peaks of the table above; the time differences are within the machine's noise).
+- MLX re-measured on a warm conversion cache with the RoPE and SwiGLU kernels (2026-12-03, M1 Pro 16 GB, shared
+  machine, golden checks pass): fp32 28.0 s (fastest of 5: 26.8 s), first call 28.0 s, peak footprint 6.4 GB; fp16
+  20.7 s, first call 21.1 s, peak 4.2 GB (these replace the MLX times and peaks of the table above).
+- Accuracy with the kernels, MLX ops -> kernels against the same reference, one box: fp32 keypoints mean 0.005 ->
+  0.008 px, max 0.019 -> 0.032 px, vertices mean 8 -> 14 um, max 48 -> 78 um (slightly farther from Meta's MPS fp32);
+  fp16 keypoints mean 0.103 -> 0.093 px, max 0.31 -> 0.31 px, vertices mean 0.16 -> 0.15 mm, max 0.82 -> 0.85 mm. The
+  fp32 MLX figures in the accuracy bullet above are from before the kernels.
 - MLX fp16 profile of that call (2026-12-03, 23.2 s): 21.9 s in the six DINOv3 ViT-H+ backbone calls, 1.1 s in the
   decoders, 0.4 s in the NumPy body model, crops and hand boxes. Only the backbone is worth optimising.
 - The speed floor now has this model at 512x512 with one person, which makes that the survey's default input; the Mac
   files keep 1080x1920 (measure with the input overridden) until the MPS rows are redone at the floor's input.
 - Open: Meta's code on the survey input (not run: 11 GB internal disk free and swap nearly full), CUDA (unmeasured),
-  Metal kernels (none), mask prompt and intrinsics input. The weights are gated: they come through the user's Hugging
-  Face login.
+  Metal kernels of its own (only the DINOv3 ones), mask prompt and intrinsics input. The weights are gated: they come
+  through the user's Hugging Face login.
 
 ## GEM-X Body Pose (pose, body mesh recovery): registered, experimental
 
