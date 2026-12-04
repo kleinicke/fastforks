@@ -223,25 +223,28 @@ def antialias_weights(n_in: int, n_out: int, mode: Literal["bilinear", "bicubic"
     support = half * scale if scale >= 1 else half
     inv = f(1) / scale if scale >= 1 else f(1)
     w = np.zeros((n_out, n_in), np.float32)
-    for i in range(n_out):
-        center = scale * (f(i) + f(0.5))
-        # torch's `0.5` is a double literal: the window ends and each filter argument are rounded to float32 only once
-        lo = max(int(float(center - support) + 0.5), 0)
-        hi = min(int(float(center + support) + 0.5), n_in)
-        near = np.arange(lo, hi, dtype=np.float32) - center
+    center = scale * (np.arange(n_out, dtype=f) + f(0.5))
+    # torch's `0.5` is a double literal: the window ends and each filter argument are rounded to float32 only once
+    lo = np.maximum((np.float64(center - support) + 0.5).astype(np.int64), 0)
+    hi = np.minimum((np.float64(center + support) + 0.5).astype(np.int64), n_in)
+    # the output pixels of one window length together (a loop over the pixels cost 50 ms at a new RoMa v2 input size)
+    for n in np.unique(hi - lo):
+        rows = np.flatnonzero(hi - lo == n)
+        cols = lo[rows, None] + np.arange(n)
+        near = cols.astype(np.float32) - center[rows, None]
         t = np.abs(((np.asarray(near, np.float64) + 0.5) * float(inv)).astype(np.float32))
         if mode == "bilinear":
             k = np.where(t < f(1), f(1) - t, f(0))
-            w[i, lo:hi] = k / k.sum(dtype=np.float32)
+            total = k.sum(axis=1, dtype=np.float32)
         else:  # the polynomials as torch's compiled kernel evaluates them: fused multiply-adds, summed in order
             a = f(-0.5)
             k1 = _fma(_fma(a + f(2), t, -(a + f(3))) * t, t, f(1))
             k2 = _fma(_fma(_fma(a, t, -f(5) * a), t, f(8) * a), t, -f(4) * a)
             k = np.where(t < f(1), k1, np.where(t < f(2), k2, f(0))).astype(np.float32)
-            total = f(0)
-            for v in k:
-                total = f(total + v)
-            w[i, lo:hi] = k / total
+            total = np.zeros(len(rows), np.float32)
+            for j in range(n):
+                total += k[:, j]
+        w[rows[:, None], cols] = k / total[:, None]
     w.flags.writeable = False
     return w
 

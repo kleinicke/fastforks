@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX: the filter weights of antialiased resizes are computed about 50 times faster on an image size not seen before (M1 Pro, `romav2` in its default `kernels` mode: extra time of a new size over a repeated one 0.09 to 0.15 s, now at most about 0.01 s; the other models that downscale their input this way gain up to some tens of ms); outputs are bit for bit unchanged, warm speed and peak memory the same.
 - MLX: OMNI-DC stalls less on an image size it has not seen: its position table is resized over the two taps only instead of through a dense matrix (M1 Pro, `omni-dc`, together with the faster bicubic resize: extra time of a new size over a repeated one about 0.15 s to 0.045 s); outputs are bit for bit unchanged, warm speed and peak memory the same.
 - MLX: the position tables of the DINOv2 and DINOv3-style depth, stereo and matching models are resized faster on an image size they have not seen (M1 Pro, extra time of a new size over a repeated one: `lingbot-depth` about 0.15 s to 0.065 s, `unik3d-vitl` 0.12 s to 0.045 s, `bridgedepth-sf` 0.07 to 0.12 s to about 0.05 s); outputs are bit for bit unchanged, warm speed and peak memory the same.
 - MLX: DAT, HAT and the other Swin super-resolution models build the masks of their shifted windows much faster on a new image size (M1 Pro, inputs around 450 to 550 x 600 to 780: extra time of a new size over a repeated one, `dat-light-x4` 240 to 470 ms to at most 70 ms, `hat-s-x4` 135 to 200 ms to 25 to 55 ms); outputs are bit for bit unchanged, warm speed and peak memory the same.
