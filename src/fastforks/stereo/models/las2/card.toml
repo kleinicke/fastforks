@@ -84,7 +84,7 @@ weights = [{ name = "LAS2_L.pth", size = 109270797, sha256 = "12f86f758b0aa6cd59
 
 [[variants]]
 id = "las2-h"
-planned = { tensorrt = "TensorRT 11.4 fails the Myelin tactic check at 994 x 1482. The 375 x 1242 standalone build passed the 15-pair Middlebury check." }
+planned = { tensorrt = "TensorRT 11.4 fails the Myelin tactic check (Error 9, \"Must have costs\") at the cat followed by the 1x1 conv of the motion encoder for input heights of 768 and above. 512 x 1504 and 384 x 1248 build, and the 375 x 1242 standalone build passed the 15-pair Middlebury check. Optimization levels 1 and 3, a 4 GiB workspace, no aux streams, no tactic sources and split convolutions did not change it." }
 revision = 1
 params = { size = "h" }
 weights = [{ name = "LAS2_H.pth", size = 46698761, sha256 = "758585a25c3a332711f92a28ad1437e08080fb714ad1146de7cf2c01ce8479f4", url = "https://huggingface.co/tomtomtommi/LiteAnyStereoV2/resolve/17788d91618646fa781a14462e2926a034b9f49d/LAS2_H.pth" }]

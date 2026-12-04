@@ -1202,7 +1202,7 @@ Commercial use: yes.
 - Options: `cuda_graphs` = True (speed only)
 - Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `stereo_ops`
 - Variants: `las2-s`, `las2-m`, `las2-l`, `las2-h`
-- Public TensorRT export is unavailable for `las2-h` (TensorRT 11.4 fails the Myelin tactic check at 994 x 1482. The 375 x 1242 standalone build passed the 15-pair Middlebury check).
+- Public TensorRT export is unavailable for `las2-h` (TensorRT 11.4 fails the Myelin tactic check (Error 9, "Must have costs") at the cat followed by the 1x1 conv of the motion encoder for input heights of 768 and above. 512 x 1504 and 384 x 1248 build, and the 375 x 1242 standalone build passed the 15-pair Middlebury check. Optimization levels 1 and 3, a 4 GiB workspace, no aux streams, no tactic sources and split convolutions did not change it).
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `las2-s` 3000x4000 (7.0 GiB peak allocated, 7.4 reserved); `las2-m` 3000x4000 (7.0 GiB peak allocated, 7.4 reserved); `las2-l` 3000x4000 (7.0 GiB peak allocated, 7.4 reserved); `las2-h` 3000x4000 (8.5 GiB peak allocated, 11.7 reserved)

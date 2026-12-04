@@ -555,7 +555,8 @@ Commercial use: yes.
 - Options: `max_keypoints` = 4096 (>= 1), `long_side` = 0 (>= 0)
 - Kernel libraries: `keypoint_nms`
 - Variants: `xfeat`, `xfeat-lighterglue`
-- Public ONNX / TensorRT export is unavailable for `xfeat`, `xfeat-lighterglue` (torch.export stops at a data-dependent branch (NMS / keypoint selection)).
+- Public ONNX / TensorRT export is unavailable for `xfeat` (torch.export stops at a data-dependent branch (NMS / keypoint selection)).
+- Public ONNX / TensorRT export is unavailable for `xfeat-lighterglue` (torch.export stops at the data-dependent torch.nonzero keypoint selection (net/xfeat.py lines 90 and 214, model.py line 209); a fixed-k masked selection would change the output semantics).
 - Outputs: keypoints1, keypoints2, pairs, scores
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `xfeat` 3000x4000 (1.0 GiB peak allocated, 1.2 reserved); `xfeat-lighterglue` 3000x4000 (1.0 GiB peak allocated, 1.2 reserved)
