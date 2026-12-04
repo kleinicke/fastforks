@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from fastforks._core.mlx import metal_kernel, mx, tuning
+from fastforks._core.mlx import metal_kernel, mx, runtime_scalar, tuning
 
 GROUPS = 4  # correlation groups (upstream AGCL)
 SEARCH = 9  # window positions: 3x3 or 1x9
@@ -397,7 +397,7 @@ _APPLY = metal_kernel(
 def instance_norm_relu(x, add=None, eps=1e-5):
     n, h, w, c = x.shape
     s = _STATS(inputs=[x], template=[("T", x.dtype)], grid=(n * h * c, 1, 1), threadgroup=_tg(),
-               output_shapes=[(n, h, c, 2)], output_dtypes=[mx.float32])[0].sum(axis=1) / (h * w)  # fmt: skip
+               output_shapes=[(n, h, c, 2)], output_dtypes=[mx.float32])[0].sum(axis=1) / runtime_scalar(h * w, mx.float32)  # fmt: skip
     mean = s[..., 0]
     rstd = mx.rsqrt(mx.maximum(s[..., 1] - mean * mean, 0) + eps)
     return _APPLY(inputs=[x, mean, rstd, x if add is None else add], template=[("T", x.dtype), ("ADD", add is not None)],

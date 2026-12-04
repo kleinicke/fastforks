@@ -92,6 +92,7 @@ __all__ = [
     "mx",
     "per_thread_cache",
     "request_cache",
+    "runtime_scalar",
     "setup",
     "source_tag",
     "to_mx",
@@ -349,8 +350,18 @@ def _shared_streams() -> tuple[Any, Any]:
     return mx.new_thread_unsafe_stream(mx.cpu), mx.new_thread_unsafe_stream(mx.gpu)
 
 
+def runtime_scalar(value: float, dtype: mx.Dtype) -> mx.array:
+    """A number that depends on the image size as a shape-(1,) array of `dtype`, safe inside `mx.compile`.
+
+    A compiled trace writes scalar constants into the generated Metal code, also those of `mx.array([value])`, so every
+    new size builds its kernels again (about 0.25 s each). The result of `mx.full` stays a runtime input of the kernel.
+    Give the dtype the Python number would take (that of the array next to it): the same bits.
+    """
+    return mx.full((1,), value, dtype)
+
+
 def fixed_mean(x: mx.array, axes: tuple[int, ...]) -> mx.array:
-    """`x.mean(axes, keepdims=True)` of a float32 array, safe inside `mx.compile` over any image size.
+    """`x.mean(axes, keepdims=True)` of a floating array, safe inside `mx.compile` over any image size.
 
     A compiled trace writes `mean`'s reciprocal element count into the generated Metal code, so every new size builds
     its kernels again (about 0.25 s each). Here the sum is multiplied by the count as an array: the same bits.

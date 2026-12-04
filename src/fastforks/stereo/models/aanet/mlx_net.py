@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import mx, runtime_scalar
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc, grid_sample, gwc_volume
 from fastforks.shared import mlx_port
 
@@ -182,7 +182,8 @@ class MlxAANet:
             mask = (2.0 * mx.sigmoid(om[..., dg * 2 * k :])).reshape(n, ho * wo, dg, k, 1).astype(x.dtype)
             py = mx.arange(ho, dtype=mx.float32)[:, None, None] * stride + ty  # [ho, 1, k]
             px = mx.arange(wo, dtype=mx.float32)[None, :, None] * stride + tx  # [1, wo, k]
-            sy, sx = 2.0 / max(h - 1, 1), 2.0 / max(wd - 1, 1)  # align_corners: the grid is in pixels
+            # align_corners: the grid is in pixels
+            sy, sx = (runtime_scalar(2.0 / max(n_ - 1, 1), mx.float32) for n_ in (h, wd))
             y = bias
             for g in range(dg):
                 gx = (px + off[:, :, :, g, :, 1]) * sx - 1.0
@@ -301,8 +302,9 @@ class MlxAANet:
                 disp = bilinear_nhwc(disp, (height, width), (h / height, w / width), align=False) * (width / w)
             # the right image warped to the left view: upstream's grid (`2 x / (W - 1) - 1`, sampled without
             # align_corners), border padding
-            gx = (mx.arange(width, dtype=mx.float32)[None, :] - disp[0, :, :, 0]) * (2.0 / (width - 1)) - 1.0
-            gy = mx.arange(height, dtype=mx.float32)[:, None] * (2.0 / (height - 1)) - 1.0
+            sx, sy = (runtime_scalar(2.0 / (n - 1), mx.float32) for n in (width, height))
+            gx = (mx.arange(width, dtype=mx.float32)[None, :] - disp[0, :, :, 0]) * sx - 1.0
+            gy = mx.arange(height, dtype=mx.float32)[:, None] * sy - 1.0
             grid = mx.stack([gx, mx.broadcast_to(gy, gx.shape)], axis=-1)[None]
             error = grid_sample(right, grid, align_corners=False, border=True) - left
             a = conv1(mx.concatenate([error, left], axis=-1).astype(self.dtype))

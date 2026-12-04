@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import mx, runtime_scalar
 from fastforks.kernels.graph_mlx.ops import trilinear
 from fastforks.shared import mlx_stereo, mlx_strips
 from fastforks.shared.mlx_seg import resize
@@ -215,6 +215,8 @@ class MlxCasGwcNet:
         b, h, wd, _ = xc.shape
         xs = mx.arange(wd, dtype=mx.float32)[None, None, :]
         yf = y.reshape(-1, y.shape[-1])
+        width = runtime_scalar(wd, mx.int32)
+        last, second = (runtime_scalar(wd - n, mx.float32) for n in (1, 2))
         planes = []
         for j in range(low.shape[1]):
             dj = mx.broadcast_to(low[:, j], (b, h, wd))
@@ -223,11 +225,11 @@ class MlxCasGwcNet:
             a = p - x0
             # Row-major flat indices into `y` as [b h w, C]: a gather with one index per pixel (`take_along_axis` would
             # broadcast the indices over every channel, an int32 copy as big as the features, per tap and plane).
-            base = (mx.arange(b * h, dtype=mx.int32) * wd).reshape(b, h, 1)
-            i0 = (base + mx.clip(x0, 0, wd - 1).astype(mx.int32)).reshape(-1)
-            i1 = (base + mx.clip(x0 + 1, 0, wd - 1).astype(mx.int32)).reshape(-1)
-            m0 = (((x0 >= 0) & (x0 <= wd - 1)).astype(mx.float32) * (1.0 - a))[..., None]
-            m1 = (((x0 >= -1) & (x0 <= wd - 2)).astype(mx.float32) * a)[..., None]
+            base = (mx.arange(b * h, dtype=mx.int32) * width).reshape(b, h, 1)
+            i0 = (base + mx.clip(x0, 0, last).astype(mx.int32)).reshape(-1)
+            i1 = (base + mx.clip(x0 + 1, 0, last).astype(mx.int32)).reshape(-1)
+            m0 = (((x0 >= 0) & (x0 <= last)).astype(mx.float32) * (1.0 - a))[..., None]
+            m1 = (((x0 >= -1) & (x0 <= second)).astype(mx.float32) * a)[..., None]
             warped = _blend(mx.take(yf, i0, axis=0), mx.take(yf, i1, axis=0), m0.reshape(-1, 1), m1.reshape(-1, 1))
             warped = warped.reshape(b, h, wd, -1)
             if self.gc:

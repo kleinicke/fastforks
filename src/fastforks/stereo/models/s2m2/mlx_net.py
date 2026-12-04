@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import attention, mx
+from fastforks._core.mlx import attention, mx, runtime_scalar
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_stereo
 from fastforks.shared.mlx_seg import resize
@@ -363,7 +363,7 @@ def _group_norm(x: mx.array, groups: int, weight: mx.array, bias: mx.array) -> m
     """`GroupNorm(groups, C)` of an NHWC map, float32 statistics."""
     b, h, w, c = x.shape
     g = c // groups
-    n = h * w * g
+    n = runtime_scalar(h * w * g, mx.float32)
     strips = 4 if h % 4 == 0 else 1
     s1 = s2 = 0.0
     for part in mx.split(x.reshape(b, strips, h * w // strips, groups, g), strips, axis=1):  # fp32 cast per strip
@@ -540,7 +540,7 @@ class MlxS2M2:
         for _ in range(self.ot_iter - 1):
             v = log_m - lse(s + u[..., None], axis=2)
             u = log_m - lse(s + v[:, :, None, :], axis=3)
-        prob = mx.exp(s[:, :, :-1, :-1] + u[:, :, :-1, None] + v[:, :, None, :-1] + float(np.log(2 * w)))
+        prob = mx.exp(s[:, :, :-1, :-1] + u[:, :, :-1, None] + v[:, :, None, :-1] + runtime_scalar(np.log(2 * w), f32))
         if self.positive:
             prob = mx.where(mx.triu(mx.ones((w, w), dtype=mx.bool_), k=1), 0.0, prob)
         ind = mx.argmax(prob, axis=3, keepdims=True)  # [1, h, w, 1]
@@ -572,14 +572,15 @@ class MlxS2M2:
         `x0` `[1, h, w, 9]` float32: the lookup's x coordinates; `y` unused (row `i` of the pixel itself).
         """
         del y
-        p = x0[0] * (width / (width - 1.0)) - 0.5
+        p = x0[0] * runtime_scalar(width / (width - 1.0), mx.float32) - 0.5
         f = mx.floor(p)
         a = p - f
         i0, i1 = f.astype(mx.int32), f.astype(mx.int32) + 1
         out = mx.zeros(p.shape, mx.float32)
+        last = runtime_scalar(width - 1, mx.int32)
         for idx, wgt in ((i0, 1.0 - a), (i1, a)):
-            ok = (idx >= 0) & (idx <= width - 1)
-            v = mx.take_along_axis(cv, mx.clip(idx, 0, width - 1), axis=2).astype(mx.float32)
+            ok = (idx >= 0) & (idx <= last)
+            v = mx.take_along_axis(cv, mx.clip(idx, 0, last), axis=2).astype(mx.float32)
             out = out + mx.where(ok, v, 0.0) * wgt
         return out[None]
 

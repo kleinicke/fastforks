@@ -20,7 +20,7 @@ from typing import Any
 
 import numpy as np
 
-from fastforks._core.mlx import attention, mx
+from fastforks._core.mlx import attention, mx, runtime_scalar
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm, gwc_volume
 from fastforks.shared.igev_blocks import mlx_blocks as bl
 from fastforks.shared.igev_blocks.mlx_blocks import Conv, Weights
@@ -517,9 +517,10 @@ class MlxNmrf:
         w1 = src - x0
         i0 = x0.astype(mx.int32)
         out = mx.zeros((b, h, w, n, c), dtype=mx.float32)
+        last = runtime_scalar(w - 1, mx.int32)
         for i, wt in ((i0, 1.0 - w1), (i0 + 1, w1)):
-            ok = (i >= 0) & (i <= w - 1)
-            g = mx.take_along_axis(f2, mx.clip(i, 0, w - 1).reshape(b, h, w * n, 1), axis=2)
+            ok = (i >= 0) & (i <= last)
+            g = mx.take_along_axis(f2, mx.clip(i, 0, last).reshape(b, h, w * n, 1), axis=2)
             t = g.reshape(b, h, w, n, c).astype(mx.float32) * mx.where(ok, wt, 0.0)[..., None]
             out = out + t
         return out.astype(f2.dtype)

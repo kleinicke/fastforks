@@ -20,7 +20,7 @@ from typing import Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import fixed_mean, mx
 from fastforks.kernels.graph_mlx.ops import depthwise, gwc_volume
 from fastforks.shared.igev_blocks import mlx_blocks as bl
 from fastforks.shared.igev_blocks.mlx_blocks import Conv, Weights
@@ -371,7 +371,7 @@ class MlxLas2:
         disp = self._regress(self._aggregate(cost, fl))
         h = mx.tanh(_c(fl[0], self.cnet[0]))
         inp = bl.relu(_c(fl[0], self.cnet[1]))
-        avg = _c(inp.astype(mx.float32).mean(axis=(1, 2), keepdims=True).astype(inp.dtype), self.cam[0])
+        avg = _c(fixed_mean(inp.astype(mx.float32), (1, 2)).astype(inp.dtype), self.cam[0])
         mxp = _c(inp.max(axis=(1, 2), keepdims=True), self.cam[0])
         fc = lambda t: _c(bl.relu(t), self.cam[1])  # noqa: E731 - the shared second convolution
         inp = mx.sigmoid(fc(avg) + fc(mxp)) * inp

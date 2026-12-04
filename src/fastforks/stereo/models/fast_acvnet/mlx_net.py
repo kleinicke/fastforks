@@ -24,7 +24,7 @@ import functools
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import mx, runtime_scalar
 from fastforks.kernels.graph_mlx.ops import depthwise, gwc_volume, trilinear, warp_dot
 from fastforks.shared import mlx_stereo
 from fastforks.shared.mlx_stereo import Conv as _Conv
@@ -263,8 +263,9 @@ class MlxFastACV:
         variance = mx.concatenate(_shifts(var), axis=-1)
         xs = mx.arange(w4, dtype=mx.float32)[None, :, None]
         ys = mx.broadcast_to(mx.arange(h4, dtype=mx.float32)[:, None, None], samples.shape)
-        gx = (xs - samples) / ((w4 - 1.0) / 2.0) - 1.0
-        gy = ys / ((h4 - 1.0) / 2.0) - 1.0
+        half_w, half_h = (runtime_scalar((n - 1.0) / 2.0, mx.float32) for n in (w4, h4))
+        gx = (xs - samples) / half_w - 1.0
+        gy = ys / half_h - 1.0
         grid = mx.stack([gx, gy], axis=-1).transpose(2, 0, 1, 3).reshape(1, 5, h4 * w4, 2)
         strength = warp_dot(stem_4[:1], stem_4[1:], grid)[0].transpose(1, 2, 0) / stem_4.shape[-1]  # [H, W, 5]
         strength = mx.softmax(strength * variance, axis=-1)

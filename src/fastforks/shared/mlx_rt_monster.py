@@ -24,7 +24,7 @@ from typing import Any, cast
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import mx, runtime_scalar
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc, gwc_volume, gwc_warp, linear_sample
 from fastforks.shared import mlx_convcore as cc
 from fastforks.shared import mlx_strips as st
@@ -92,6 +92,7 @@ def _inorm(x: mx.array) -> mx.array:
     rows = flat.shape[0]
     step = max(1, (st.STATS_CHUNK_MB << 20) // (4 * c))
     blocks = [flat[i : i + step].astype(mx.float32) for i in range(0, rows, step)]
+    rows = runtime_scalar(rows, mx.float32)
     mean = sum(mx.sum(f, axis=0) for f in blocks) / rows
     var = sum(mx.sum(mx.square(f - mean), axis=0) for f in blocks) / rows
     scale = mx.rsqrt(mx.maximum(var, 0) + bl.IN_EPS)
@@ -134,7 +135,7 @@ def _fit(mono: mx.array, gt: mx.array) -> mx.array:
 
 def _samples(disp: mx.array, nd: int, interval: int) -> mx.array:
     """`get_cur_disp_range_samples` of `[1, H, W, 1]`: the `nd` sampling disparities `[1, nd, H, W]` (float32)."""
-    w = float(disp.shape[2])
+    w = runtime_scalar(disp.shape[2], mx.float32)
     lo = mx.maximum(disp[..., 0] - nd / 2 * interval, 0.0)
     hi = mx.minimum(lo + (nd - 1) * interval, w)
     step = (hi - lo) / (nd - 1)
@@ -154,7 +155,8 @@ def _geo_look(geo: mx.array, disp: mx.array | None, dx: mx.array, nd: int | None
 
 def _corr_look(corr: mx.array, coords: mx.array, disp: mx.array, dx: mx.array) -> mx.array:
     """The row correlation `[P, W]` at `x - disp + dx`, border-padded."""
-    return linear_sample(corr, mx.clip(coords - disp.reshape(-1, 1) + dx, 0, corr.shape[-1] - 1))
+    x = coords - disp.reshape(-1, 1) + dx
+    return linear_sample(corr, mx.clip(x, 0, runtime_scalar(corr.shape[-1] - 1, x.dtype)))
 
 
 def _context_up(disp: mx.array, prob: mx.array, s: int) -> mx.array:

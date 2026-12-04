@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import fixed_mean, mx
 
 GROUPS = 4  # correlation groups (upstream AGCL)
 SEARCH = 9  # window positions: 3x3 or 1x9
@@ -21,8 +21,8 @@ def instance_norm_relu(x, add=None, eps=1e-5):
     cast of the map), the normalisation itself one multiply-add in the map's dtype.
     """
     xf = x.astype(mx.float32)
-    mean = mx.mean(xf, axis=(1, 2), keepdims=True)
-    var = mx.maximum(mx.mean(xf * xf, axis=(1, 2), keepdims=True) - mean * mean, 0)
+    mean = fixed_mean(xf, (1, 2))
+    var = mx.maximum(fixed_mean(xf * xf, (1, 2)) - mean * mean, 0)
     scale = mx.rsqrt(var + eps)
     y = x * scale.astype(x.dtype) - (mean * scale).astype(x.dtype)
     return mx.maximum(y if add is None else y + add, 0)

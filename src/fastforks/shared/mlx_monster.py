@@ -24,7 +24,7 @@ from typing import Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import fixed_mean, mx, runtime_scalar
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc, grid_sample, gwc_volume
 from fastforks.shared.depth_anything_v2 import mlx_net as dav2
 from fastforks.shared.igev_blocks import mlx_blocks as bl
@@ -79,8 +79,9 @@ def _grid(disp: mx.array) -> mx.array:
     """The `disp_warp` sampling grid `[1, H, W, 2]` (`align_corners=False` coordinates) of a `[1, H, W, 1]` map."""
     h, w = disp.shape[1:3]
     xs = mx.arange(w, dtype=mx.float32)[None, None, :]
-    gx = 2 * ((xs - disp[..., 0]) / (w - 1)) - 1
-    gy = mx.broadcast_to((2 * (mx.arange(h, dtype=mx.float32) / (h - 1)) - 1)[None, :, None], gx.shape)
+    gx = 2 * ((xs - disp[..., 0]) / runtime_scalar(w - 1, mx.float32)) - 1
+    ys = mx.arange(h, dtype=mx.float32) / runtime_scalar(h - 1, mx.float32)
+    gy = mx.broadcast_to((2 * ys - 1)[None, :, None], gx.shape)
     return mx.stack([gx, gy], axis=-1)
 
 
@@ -374,7 +375,7 @@ class MlxMonster:
         del fm, fs
         x = _now_apply(x, r["start"])
         x = self._unet_apply(x)
-        low = x.astype(mx.float32).mean(axis=(1, 2), keepdims=True).astype(dt)
+        low = fixed_mean(x.astype(mx.float32), (1, 2)).astype(dt)
         low = mx.sigmoid(bl.conv(bl.relu(bl.conv(low, r["lfe"][0])), r["lfe"][1]))
         motif = bl.conv(bl.conv(x, r["lmc"][0]), r["lmc"][1])
         motif = mx.sigmoid(bl.conv(bl.relu(motif), r["lmc"][2]))

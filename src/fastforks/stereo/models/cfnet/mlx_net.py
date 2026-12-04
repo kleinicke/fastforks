@@ -18,7 +18,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import fixed_mean, mx, runtime_scalar
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc, gwc_volume, mish
 from fastforks.shared import mlx_stereo
 from fastforks.shared.mlx_seg import resize
@@ -48,7 +48,8 @@ def _pool(x: mx.array, kh: int, kw: int) -> mx.array:
     """`avg_pool2d(k, stride=k)` of NHWC `x` (partial cells at the border dropped)."""
     n, h, w, c = x.shape
     x = x[:, : h // kh * kh, : w // kw * kw]
-    return x.reshape(n, h // kh, kh, w // kw, kw, c).mean(axis=(2, 4))
+    cells = fixed_mean(x.reshape(n, h // kh, kh, w // kw, kw, c), (2, 4))
+    return cells.reshape(n, h // kh, w // kw, c)
 
 
 def _up2(x: mx.array) -> mx.array:
@@ -263,8 +264,9 @@ class MlxCFNet:
         ds = ds.astype(mx.int32).astype(mx.float32)  # [1, D, h, W]
         d, h, wd = ds.shape[1:]
         x = mx.arange(wd, dtype=mx.float32) - ds
-        idx = mx.clip(x, 0, wd - 1).astype(mx.int32)[..., None]
-        mask = ((x >= 0) & (x <= wd - 1)).astype(mx.float32)[..., None]
+        last = runtime_scalar(wd - 1, mx.float32)
+        idx = mx.clip(x, 0, last).astype(mx.int32)[..., None]
+        mask = ((x >= 0) & (x <= last)).astype(mx.float32)[..., None]
 
         def warp(f: mx.array) -> mx.array:
             return mx.take_along_axis(f[:, None], idx, axis=3) * mask

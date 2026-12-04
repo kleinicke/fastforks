@@ -26,7 +26,7 @@ from typing import Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import mx, runtime_scalar
 from fastforks.kernels.graph_mlx.ops import linear_sample
 from fastforks.shared.depth_anything_v2 import mlx_net as dav2
 from fastforks.shared.igev_blocks import mlx_blocks as bl
@@ -237,7 +237,7 @@ class MlxDefom:
         x = dav2.resize(conv(x, self.cv["head.out1"]), oh, ow)
         x = mx.maximum(conv(x, self.cv["head.out2"]), 0).astype(mx.float32)
         idepth = mx.maximum((x @ p["head.out3.weight"] + p["head.out3.bias"]), 0)  # [1, oh, ow, 1]
-        return idepth / (idepth.max() + 1e-8) * IDEPTH_SCALE * ow + 0.01
+        return idepth / (idepth.max() + 1e-8) * IDEPTH_SCALE * runtime_scalar(ow, mx.float32) + 0.01
 
     def _feat_left(
         self,

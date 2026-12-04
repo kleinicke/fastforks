@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from fastforks._core.mlx import metal_kernel, mx
+from fastforks._core.mlx import metal_kernel, mx, runtime_scalar
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -148,7 +148,7 @@ def channel_stats(x: mx.array) -> tuple[mx.array, mx.array]:
         inputs=[x], template=[("T", x.dtype), ("C", c), ("P", p), ("G", g)], grid=(-(-c // 32) * 32, g, 1),
         threadgroup=(32, 1, 1), output_shapes=[(g, c, 2)], output_dtypes=[mx.float32],
     )[0]  # fmt: skip
-    tot = part.sum(axis=0) / p  # [C, 2]: mean and mean of squares of the shifted values
+    tot = part.sum(axis=0) / runtime_scalar(p, mx.float32)  # [C, 2]: mean and mean of squares of the shifted values
     piv = x[0].astype(mx.float32)
     return piv + tot[:, 0], mx.maximum(tot[:, 1] - mx.square(tot[:, 0]), 0)
 

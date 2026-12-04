@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import fixed_mean, mx
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc, depthwise, linear_sample
 from fastforks.shared import mlx_port, mlx_skeleton
 from fastforks.shared.mlx_strips import _conv_transpose3d_phases
@@ -85,8 +85,8 @@ def inorm(x: mx.array) -> mx.array:
     """`nn.InstanceNorm2d/3d(affine=False)` of a channels-last map: float32 statistics, one rounding."""
     xf = x.astype(mx.float32)
     axes = tuple(range(1, x.ndim - 1))  # every spatial axis (3D volumes: D, H, W)
-    mean = xf.mean(axis=axes, keepdims=True)
-    var = mx.square(xf - mean).mean(axis=axes, keepdims=True)
+    mean = fixed_mean(xf, axes)
+    var = fixed_mean(mx.square(xf - mean), axes)
     return ((xf - mean) * mx.rsqrt(var + IN_EPS)).astype(x.dtype)
 
 

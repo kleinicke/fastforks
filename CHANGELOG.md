@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX: the stereo models stall much less on image sizes they have not seen, because numbers that depend on the size are no longer written into the compiled Metal code (M1 Pro, extra time of a new size over a repeated one: `las2-s` about 1.1 s to 0.05 s, `igev-plusplus` 5.5 s to 0.3 s, `fast-foundationstereo` 4.3 s to 0.3 s, `rt-monster-plusplus` 3.4 to 5 s to 1 s); outputs are bit for bit the same.
 - MLX: HitNet no longer stalls for 1.5 to 4.5 s on every image size it has not seen (M1 Pro: about 5 to 25 ms over a repeated size now), and other convolution models that use the same two Metal kernels (3x3 fused Winograd and direct) compile less on new sizes; outputs are bit for bit the same.
 - MLX: XFeat no longer stalls for about 0.6 s on every image size it has not seen (M1 Pro: about 0.06 to 0.17 s over a repeated size now); results are bit for bit the same.
 - MLX: MemFlow and FlowFormer no longer stall for about 3 s on every image size they have not seen, NeuFlow v2 and ReCoVEr-MN for 0.3 to 0.9 s (M1 Pro: at most about 0.16 s over a repeated size now); outputs are bit for bit the same.
