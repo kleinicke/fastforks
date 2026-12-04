@@ -6,7 +6,7 @@ comes from the MHR body model (`mhr`).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 
@@ -160,15 +160,19 @@ class _FastBackbone(DinoKernels):
 class Kernels(Portable):
     """float16 on CUDA: the backbone on the DINOv3 kernels (fastbb, dpt_fused, vit_gemm) and the MHR rig kernels.
 
-    The decoders stay float32 PyTorch as in portable; in admitted calls each decoder pass replays a CUDA graph (the
-    passes launch thousands of small kernels: graphs cut a one-person call by about a third).
+    The decoders stay float32 PyTorch as in portable, except the cross-attention key / value projections of the 1024
+    image tokens (float16: -7 ms a person, keypoints move 0.01 px mean); in admitted calls each decoder pass replays
+    a CUDA graph (the passes launch thousands of small kernels: graphs cut a one-person call by about a third).
     """
 
     def __init__(self, ctx: Context) -> None:
-        """Portable's build with the kernels; CUDA graphs of the decoder passes."""
+        """Portable's build with the kernels; float16 image key / values; CUDA graphs of the decoder passes."""
         super().__init__(ctx)
         if ctx.device.type == "cuda":
             est = self.estimator
+            for hand in (False, True):
+                for layer in cast("net.Decoder", est.net.branch("decoder", hand=hand)).layers:
+                    cast("net.DecoderLayer", layer).cross_attn.half_context_()
             # body: the first pass and the prompted one (1-4 prompts for one person); hand: both crops share a shape
             est.graphs = {False: GraphCache(est._body, graphs=5), True: GraphCache(est._hand, graphs=1)}  # noqa: SLF001
 

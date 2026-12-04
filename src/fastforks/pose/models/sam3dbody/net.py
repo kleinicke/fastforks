@@ -179,6 +179,13 @@ class Attention(nn.Module):
         self.k_proj = nn.Linear(context, inner)
         self.v_proj = nn.Linear(context, inner)
         self.proj = nn.Linear(inner, DIM)
+        self.half_context = False  # float16 key / value projections (`half_context_`)
+
+    def half_context_(self) -> None:
+        """Project keys and values in float16 (fp32 accumulate), in place; the attention stays float32."""
+        self.k_proj.half()
+        self.v_proj.half()
+        self.half_context = True
 
     def forward(self, query: torch.Tensor, key: torch.Tensor, value: torch.Tensor) -> torch.Tensor:
         """`[B, N, DIM]`."""
@@ -187,9 +194,11 @@ class Attention(nn.Module):
         def split(x: torch.Tensor) -> torch.Tensor:
             return x.reshape(x.shape[0], x.shape[1], HEADS, HEAD_DIM).transpose(1, 2)
 
-        out = F.scaled_dot_product_attention(
-            split(self.q_proj(query)), split(self.k_proj(key)), split(self.v_proj(value))
-        )
+        if self.half_context:
+            key, value = self.k_proj(key.half()).float(), self.v_proj(value.half()).float()
+        else:
+            key, value = self.k_proj(key), self.v_proj(value)
+        out = F.scaled_dot_product_attention(split(self.q_proj(query)), split(key), split(value))
         return self.proj(out.transpose(1, 2).reshape(b, n, -1))
 
 

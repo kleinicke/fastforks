@@ -1,0 +1,38 @@
+L4L {
+ "ref": "sam-3d-body-dinov3-h",
+ "scene": "skimage camera.png (512x512 grey as RGB)",
+ "people": 1,
+ "call_ms_graphs": 136.28,
+ "call_ms_numpy_eager": 161.53,
+ "graphs_admitted_natively": false,
+ "runtime": {
+  "kernels": [
+   "dpt_fused@48e0065bb7cf:sm_120",
+   "fastbb@7d058322634d:sm_120",
+   "mhr_rig@a66141ba5dd3:sm_120",
+   "vit_gemm@e24d9aff88e4:sm_120"
+  ],
+  "omp": null,
+  "threads": 8
+ },
+ "peak_alloc_mb": 2875,
+ "peak_reserved_mb": 3044,
+ "backbone_embed_1crop_ms": 29.48,
+ "backbone_tokens_1crop_ms": 29.48,
+ "trt_ms_module_1crop": 29.627,
+ "stages_ms_per_call": {
+  "features (backbone on crops)": 87.63,
+  "decode passes": 44.74,
+  "prompted pass (incl. its decode)": 11.45,
+  "final body pose (mesh)": 4.67
+ },
+ "stage_calls_per_call": {
+  "features (backbone on crops)": 3,
+  "decode passes": 4,
+  "prompted pass (incl. its decode)": 1,
+  "final body pose (mesh)": 2
+ },
+ "date": "2026-12-04",
+ "gpu": "NVIDIA GeForce RTX 5060 Ti"
+}
+rc=0

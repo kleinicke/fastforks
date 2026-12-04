@@ -1,0 +1,48 @@
+RANGE S_features: device 23.53 ms/call, cpu 39.44 ms/call, n 3
+RANGE S_features: device 89.66 ms/call, cpu 0.00 ms/call, n 3
+RANGE S_decode: device 41.88 ms/call, cpu 188.59 ms/call, n 4
+RANGE S_decode: device 138.14 ms/call, cpu 0.00 ms/call, n 4
+ALL device self time 425.75 ms/call
+ 138.143 ms  n=    4  S_decode
+  89.661 ms  n=    3  S_features
+  45.354 ms  n=  192  void vit_gemm_kernel<FusedGemm<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm::GemmShape<32, 64, 32>, 3
+  40.543 ms  n=  536  aten::addmm
+  18.835 ms  n=   96  void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x128_64x3_tn_align8>(cutlass_80_tensorop_h16816gemm_12
+  10.362 ms  n=   96  void cutlass::Kernel2<cutlass_80_simt_sgemm_128x64_8x5_tn_align1>(cutlass_80_simt_sgemm_128x64_8x5_tn_align1::
+   9.662 ms  n=   96  flash64_r1_hh
+   6.141 ms  n=  136  void sgemm_largek_lds64<true, false, 5, 5, 4, 4, 4, 34>(float*, float const*, float const*, int, int, int, int
+   5.313 ms  n=   96  void fused_gemm_kernel<FusedGemm<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm::GemmShape<32, 64, 32>,
+   4.505 ms  n=  196  aten::mm
+   3.227 ms  n=  367  aten::native_layer_norm
+   3.133 ms  n=   48  aten::_efficient_attention_forward
+   3.133 ms  n=   48  fmha_cutlassF_f32_aligned_64x64_rf_sm80(PyTorchMemEffAttention::AttentionKernel<float, cutlass::arch::Sm80, tr
+   2.980 ms  n=   20  aten::grid_sampler_2d
+   2.980 ms  n=   20  void at::native::(anonymous namespace)::grid_sampler_2d_kernel<float, int>(int, at::cuda::detail::TensorInfo<f
+   2.969 ms  n=  136  void cutlass::Kernel2<cutlass_80_simt_sgemm_64x64_8x5_tn_align1>(cutlass_80_simt_sgemm_64x64_8x5_tn_align1::Pa
+   2.486 ms  n=  120  std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, float, float, float, float, false, true
+   1.933 ms  n=   26  skeleton
+   1.893 ms  n=  195  void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, float, c10:
+   1.882 ms  n=    4  aten::cudnn_convolution
+   1.571 ms  n=    1  void gemv2T_kernel_val<int, int, float, float, float, float, 128, 16, 4, 4, false, false, cublasGemvParamsEx<i
+   1.550 ms  n=   96  aten::addcmul_
+   1.550 ms  n=   96  void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::addcmul_cuda_kernel
+   1.533 ms  n= 1450  aten::mul
+   1.333 ms  n=  172  void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<float, float, false>(int, float, float co
+   1.131 ms  n=  862  void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<float>, std::array<char*, 3ul>, 
+   1.072 ms  n=  788  aten::add
+   0.929 ms  n=    8  void cudnn::engines_precompiled::nchwToNhwcKernel<float, float, float, false, true, (cudnnKernelDataType_t)2>(
+   0.923 ms  n=  948  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<float
+   0.879 ms  n=    4  sm80_xmma_fprop_implicit_gemm_indexed_tf32f32_tf32f32_f32_nhwckrsc_nhwc_tilesize128x128x16_stage4_warpsize2x2x
+   0.820 ms  n=  517  aten::cat
+   0.789 ms  n=   20  void cutlass::Kernel2<cutlass_80_simt_sgemm_128x128_8x4_tt_align1>(cutlass_80_simt_sgemm_128x128_8x4_tt_align1
+   0.750 ms  n=  518  aten::copy_
+   0.690 ms  n=   26  std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, float, float, float, float, false, true
+   0.604 ms  n=  181  aten::bmm
+   0.513 ms  n=  494  aten::atan2
+   0.454 ms  n=  411  aten::div
+   0.442 ms  n=  573  aten::fill_
+   0.427 ms  n=  420  aten::sub
+   0.424 ms  n=  424  Memcpy DtoD (Device -> Device)
+date 2026-12-04 NVIDIA GeForce RTX 5060 Ti
+rc=0
+rc=0
