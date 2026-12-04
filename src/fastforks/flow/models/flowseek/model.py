@@ -12,7 +12,7 @@ from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc, dpt_fused, flow_upsample, flowseek_corr
+from fastforks.kernels import cudnn_hacc, dpt_fused, flow_upsample, flowseek_corr, raft_flow
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels import fold_bn
 
@@ -50,6 +50,9 @@ class Portable(Runner):
             # channels-last weights: cuDNN's fp16 kernels skip the NCHW<->NHWC conversion around each conv
             # (375x1242 85.3 -> 77.8 ms, peak 688 -> 629 MB RTX 5060 Ti, Windows); float32 stays NCHW
             self.net.to(memory_format=torch.channels_last)
+            # fp16 resize of the DPT feature to the image size: no fp32 full-resolution map and cast (1080x1920
+            # 166.1 -> 161.9 ms, peak 939 -> 602 MB over resident, kernels, RTX 5060 Ti; results/kgap_trt/flowseek_epi)
+            self.net.half_resize = True
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a batch."""
@@ -113,6 +116,14 @@ def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
     )
 
 
+def _basic_block(block: BasicBlock, x: torch.Tensor) -> torch.Tensor:
+    """`BasicBlock.forward` (BatchNorms folded) with the residual add and the last ReLU in one in-place pass."""
+    y = block.relu(block.conv2(block.relu(block.conv1(x))))
+    if block.downsample is not None:
+        x = block.downsample(x)
+    return raft_flow.bias_res_relu_(y, None, x)  # relu(y + x): the fp16 sum of `relu(x + y)`
+
+
 def _fold_batchnorms(net: torch.nn.Module) -> None:
     """Fold each ResNet BatchNorm of the motion-basis encoder into the convolution before it (the `bn` is then gone)."""
     for m in net.modules():
@@ -135,6 +146,9 @@ class Kernels(Portable):
         """Build the network and load the CUDA correlation kernel."""
         super().__init__(ctx)
         _fold_batchnorms(self.net)
+        for m in self.net.modules():
+            if isinstance(m, BasicBlock):
+                override(m, _basic_block)
         half_weights(self.net)  # reuse cast weights across the depth encoder and recurrent updates
         cudnn_hacc.load(ctx.device)
         for m in self.net.modules():

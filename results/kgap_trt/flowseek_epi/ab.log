@@ -1,0 +1,7 @@
+RESIZE equal False 0.001953125
+AB {"ref": "flowseek-t", "part": "both", "input": "1080x1920", "res": {"base_ms": [170.462, 170.646], "base_peak_over_resident_mb": [939, 939], "new_ms": [161.8, 161.87], "new_peak_over_resident_mb": [602, 602]}, "maxdiff_new_vs_base": {"flow": 0.009134292602539062}, "commit": "2dde180cf+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+RESIZE equal False 0.001953125
+AB {"ref": "flowseek-t", "part": "resize", "input": "1080x1920", "res": {"base_ms": [166.215, 166.313], "base_peak_over_resident_mb": [602, 602], "new_ms": [161.867, 161.866], "new_peak_over_resident_mb": [602, 602]}, "maxdiff_new_vs_base": {"flow": 0.0}, "commit": "2dde180cf+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+AB {"ref": "flowseek-t", "part": "block", "input": "1080x1920", "res": {"base_ms": [166.146, 166.123], "base_peak_over_resident_mb": [939, 939], "new_ms": [161.884, 161.956], "new_peak_over_resident_mb": [601, 601]}, "maxdiff_new_vs_base": {"flow": 0.009134292602539062}, "commit": "2dde180cf+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+RESIZE equal False 0.001953125
+AB {"ref": "flowseek-t", "mode": "portable", "part": "block", "input": "1080x1920", "res": {"base_ms": [409.745, 410.476], "base_peak_over_resident_mb": [5803, 5803], "new_ms": [405.767, 405.472], "new_peak_over_resident_mb": [5803, 5803]}, "maxdiff_new_vs_base": {"flow": 0.006749153137207031}, "commit": "2dde180cf+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}

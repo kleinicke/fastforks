@@ -31,7 +31,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "dpt_fused", "flowseek_corr", "flow_upsample"]
+kernels = ["cudnn_hacc", "dpt_fused", "flowseek_corr", "flow_upsample", "raft_flow"]
 
 [[papers]]
 title = "FlowSeek: Optical Flow Made Easier with Depth Foundation Models and Motion Bases"
