@@ -1,0 +1,28 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 12 items
+
+tests/test_multiview_triposr.py::test_object_view_matches_upstream[40-60-0.85] PASSED [  8%]
+tests/test_multiview_triposr.py::test_object_view_matches_upstream[37-23-0.5] PASSED [ 16%]
+tests/test_multiview_triposr.py::test_object_view_matches_upstream[32-32-1.0] PASSED [ 25%]
+tests/test_multiview_triposr.py::test_object_view_errors PASSED          [ 33%]
+tests/test_multiview_triposr.py::test_density_grid_is_the_pointwise_query PASSED [ 41%]
+tests/test_multiview_triposr.py::test_extract_mesh_iso_surface PASSED    [ 50%]
+tests/test_multiview_triposr.py::test_bench_inputs_clamp_the_view_count[1-1-1] PASSED [ 58%]
+tests/test_multiview_triposr.py::test_bench_inputs_clamp_the_view_count[2-None-8] PASSED [ 66%]
+tests/test_multiview_triposr.py::test_bench_inputs_clamp_the_view_count[1-4-4] PASSED [ 75%]
+tests/test_multiview_triposr.py::test_bench_inputs_clamp_the_view_count[12-None-12] PASSED [ 83%]
+tests/test_triposr_fused.py::test_fused_forward_matches_plain[vit_layer] PASSED [ 91%]
+tests/test_triposr_fused.py::test_fused_forward_matches_plain[block] PASSED [100%]
+
+============================= slowest 5 durations ==============================
+4.13s call     tests/test_triposr_fused.py::test_fused_forward_matches_plain[vit_layer]
+0.32s call     tests/test_multiview_triposr.py::test_density_grid_is_the_pointwise_query
+0.09s call     tests/test_multiview_triposr.py::test_extract_mesh_iso_surface
+0.08s call     tests/test_multiview_triposr.py::test_object_view_matches_upstream[40-60-0.85]
+0.05s setup    tests/test_multiview_triposr.py::test_object_view_matches_upstream[40-60-0.85]
+============================== 12 passed in 5.88s ==============================
+rc=0

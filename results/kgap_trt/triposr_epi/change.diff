@@ -1,0 +1,82 @@
+diff --git a/src/fastforks/multiview/models/triposr/model.py b/src/fastforks/multiview/models/triposr/model.py
+index 149696526..068ba99be 100644
+--- a/src/fastforks/multiview/models/triposr/model.py
++++ b/src/fastforks/multiview/models/triposr/model.py
+@@ -30,7 +30,7 @@ from torch import nn
+ 
+ from fastforks._core.checkpoint import load_strict
+ from fastforks._core.patch import override
+-from fastforks.kernels import dpt_fused, fastbb, triposr_ops
++from fastforks.kernels import dpt_fused, fastbb, triposr_ops, vit_gemm
+ from fastforks.multiview._runner import Forward, Runner
+ from fastforks.stereo.geometry.mesh import marching_cubes
+ 
+@@ -361,8 +361,52 @@ def _linear_fused(m: nn.Linear, x: torch.Tensor) -> torch.Tensor:
+     return _FUSED[0].gemm(x.contiguous(), m.weight, m.bias)
+ 
+ 
++def _residual(m: nn.Linear, x: torch.Tensor, res: torch.Tensor) -> torch.Tensor:
++    """`res + m(x)`, the residual in the GEMM epilogue."""
++    return _FUSED[0].gemm(x.contiguous(), m.weight, m.bias, res=res)
++
++
++def _attention_core(a: _Attention, x: torch.Tensor, context: torch.Tensor) -> torch.Tensor:
++    return _attend(a.to_q(x), a.to_k(context), a.to_v(context), a.heads)
++
++
++def _block_fused(m: _Block, x: torch.Tensor, context: torch.Tensor) -> torch.Tensor:
++    """`_Block.forward` with the residuals and the GEGLU in GEMM epilogues (`geglu_rows_` order of `ff.net[0]`)."""
++    h = m.norm1(x)
++    x = _residual(m.attn1.to_out[0], _attention_core(m.attn1, h, h), x)
++    x = _residual(m.attn2.to_out[0], _attention_core(m.attn2, m.norm2(x), context), x)
++    p = m.ff.net[0].proj
++    return _residual(m.ff.net[2], _FUSED[1].gemm(m.norm3(x), p.weight, p.bias, geglu=True), x)
++
++
++def _vit_layer_fused(m: _ViTLayer, x: torch.Tensor) -> torch.Tensor:
++    """`_ViTLayer.forward` with the residuals and the exact GELU in GEMM epilogues."""
++    a, i = m.attention.attention, m.intermediate.dense
++    h = m.layernorm_before(x)
++    x = _residual(m.attention.output.dense, _attend(a.query(h), a.key(h), a.value(h), m.heads), x)
++    return _residual(m.output.dense, _FUSED[1].gemm(m.layernorm_after(x), i.weight, i.bias, gelu=True), x)
++
++
++def geglu_rows_(proj: nn.Linear) -> None:
++    """GEGLU's `[h; gate]` projection rows in place, in the `vit_gemm` epilogue's `[gate; up]` `swiglu_rows` order."""
++    for name in ("weight", "bias"):
++        t = getattr(proj, name)
++        half = t.shape[0] // 2
++        setattr(proj, name, nn.Parameter(vit_gemm.swiglu_rows(torch.cat([t[half:], t[:half]])), requires_grad=False))
++
++
++def fuse_epilogues(net: TripoSRNet) -> None:
++    """Route the ViT layers and the backbone blocks through the epilogue-fused forwards (`_FUSED` loaded)."""
++    for layer in net.image_tokenizer.model.encoder.layer:
++        override(layer, _vit_layer_fused)
++    for blk in net.backbone.transformer_blocks:
++        geglu_rows_(blk.ff.net[0].proj)
++        override(blk, _block_fused)
++
++
+ class Kernels(Portable):
+-    """fp16: portable's triplane network; the grid decoder as one fused kernel (`kernels.triposr_ops.grid_mlp`).
++    """fp16: portable's triplane network on fused GEMMs (`dpt_fused`, `vit_gemm`: the residuals, the ViT's GELU and
++    the blocks' GEGLU in the GEMM epilogues); the grid decoder as one fused kernel (`kernels.triposr_ops.grid_mlp`).
+ 
+     The per-plane first layer stays `plane_maps` (fp32); the SiLU, the eight 64 x 64 hidden layers and the density
+     row of every grid point run in registers on the tensor cores instead of eight memory-bound GEMM + SiLU passes over
+@@ -373,12 +417,13 @@ class Kernels(Portable):
+         """Portable's fp16 network, the kernel library and the hidden weights in the kernel's fragment order."""
+         super().__init__(ctx)
+         self.ops = triposr_ops.load(ctx.device)
+-        _FUSED[:] = [dpt_fused.load(ctx.device)]
++        _FUSED[:] = [dpt_fused.load(ctx.device), vit_gemm.load(ctx.device)]
+         fastbb.load(ctx.device)
+         _FLASH[:] = [fastbb.Flash64("hh")]
+         for m in (*self.net.image_tokenizer.modules(), *self.net.backbone.modules()):
+             if isinstance(m, nn.Linear) and m.in_features % 8 == 0 and m.out_features % 8 == 0:
+                 override(m, _linear_fused)
++        fuse_epilogues(self.net)
+         _, hidden, last = linears(self.net.decoder.layers)
+         self.frag, self.bias = triposr_ops.fragments(hidden)
+         self.w_last = last.weight[0].float().contiguous()
