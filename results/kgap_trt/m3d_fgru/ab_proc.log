@@ -1,0 +1,36 @@
+AB {
+ "ref": "metric3d-vit-large",
+ "input": "994x1482",
+ "res": {
+  "base_ms": [
+   104.028,
+   104.754
+  ],
+  "base_peak_over_resident_mb": [
+   318,
+   318
+  ],
+  "new_ms": [
+   95.71,
+   95.752
+  ],
+  "new_peak_over_resident_mb": [
+   400,
+   402
+  ]
+ },
+ "resident_mb": 803,
+ "depth_rel_new_vs_base": {
+  "mean": 5.566536401602207e-06,
+  "p99": 2.091828173433896e-05,
+  "max": 6.617703184019774e-05
+ },
+ "normal_deg_new_vs_base": {
+  "mean": 0.0022637194488197565,
+  "p99": 0.02797645516693592
+ },
+ "commit": "66ee0efde+wt",
+ "gpu": "NVIDIA GeForce RTX 5060 Ti",
+ "date": "2026-12-04"
+}
+rc=0

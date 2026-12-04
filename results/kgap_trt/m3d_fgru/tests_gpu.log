@@ -1,0 +1,13 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3 items
+
+tests/test_metric3d_fused_gru.py::test_fused_gru_matches_convgru[inputs0] PASSED [ 33%]
+tests/test_metric3d_fused_gru.py::test_fused_gru_matches_convgru[inputs1] PASSED [ 66%]
+tests/test_metric3d_fused_gru.py::test_fused_gru_matches_convgru[inputs2] PASSED [100%]
+
+============================== 3 passed in 13.95s ==============================
+rc=0

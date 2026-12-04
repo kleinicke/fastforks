@@ -1,0 +1,42 @@
+### metric3d-vit-large 994x1482: 226 calls, 1864 MB moved
+   320.0 MB  16x aten::copy_            (1, 128, 154, 266) float16  depth/models/metric3d/model.py:115 <- depth/models/metric3d/model.py:124 <- depth/models/metric3d/model.py:91
+   313.5 MB  48x aten::copy_            (1, 128, 88, 152) float16  depth/models/metric3d/model.py:115 <- depth/models/metric3d/model.py:124 <- depth/models/metric3d/model.py:91
+   130.6 MB   5x aten::contiguous       (1, 512, 88, 152) float16  kernels/cudnn_hacc/__init__.py:444 <- kernels/cudnn_hacc/__init__.py:755 <- depth/models/metric3d/model.py:384
+   104.5 MB   8x aten::contiguous       (1, 1024, 44, 76) float16  kernels/cudnn_hacc/__init__.py:444 <- kernels/cudnn_hacc/__init__.py:755 <- depth/models/metric3d/model.py:384
+    80.0 MB   2x aten::contiguous       (1, 256, 154, 266) float16  kernels/cudnn_hacc/__init__.py:444 <- kernels/cudnn_hacc/__init__.py:755 <- depth/models/metric3d/model.py:384
+    80.0 MB   2x aten::contiguous       (1, 128, 154, 266) float32  depth/models/metric3d/net/raft_depth_normal_dpt5.py:421 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:474 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:537
+    80.0 MB   4x aten::contiguous       (1, 128, 154, 266) float16  kernels/cudnn_hacc/__init__.py:444 <- kernels/cudnn_hacc/__init__.py:755 <- depth/models/metric3d/model.py:384
+    80.0 MB   2x aten::contiguous       (1, 128, 154, 266) float32  depth/models/metric3d/net/raft_depth_normal_dpt5.py:421 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:477 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:537
+    80.0 MB   2x aten::contiguous       (1, 128, 154, 266) float32  depth/models/metric3d/net/raft_depth_normal_dpt5.py:421 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:481 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:537
+    78.4 MB  48x aten::copy_            (1, 128, 44, 76) float16  depth/models/metric3d/model.py:115 <- depth/models/metric3d/model.py:124 <- depth/models/metric3d/model.py:91
+    40.0 MB   1x aten::contiguous       (1, 256, 154, 266) float16  depth/models/metric3d/model.py:379 <- depth/models/metric3d/model.py:324 <- depth/models/metric3d/model.py:441
+    40.0 MB   8x aten::avg_pool2d       (1, 128, 77, 133) float16  depth/models/metric3d/model.py:362 <- depth/models/metric3d/model.py:328 <- depth/models/metric3d/model.py:441
+    30.0 MB   6x aten::copy_            (1, 1, 616, 1064) float32  depth/models/metric3d/model.py:175 <- depth/models/metric3d/model.py:330 <- depth/models/metric3d/model.py:441
+    26.1 MB   2x aten::contiguous       (1, 128, 88, 152) float32  depth/models/metric3d/net/raft_depth_normal_dpt5.py:421 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:474 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:538
+    26.1 MB   4x aten::contiguous       (1, 128, 88, 152) float16  kernels/cudnn_hacc/__init__.py:444 <- kernels/cudnn_hacc/__init__.py:755 <- depth/models/metric3d/model.py:384
+    26.1 MB   2x aten::contiguous       (1, 128, 88, 152) float32  depth/models/metric3d/net/raft_depth_normal_dpt5.py:421 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:477 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:538
+    26.1 MB   2x aten::contiguous       (1, 128, 88, 152) float32  depth/models/metric3d/net/raft_depth_normal_dpt5.py:421 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:481 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:538
+    25.0 MB   1x aten::cat              (1, 5, 616, 1064) float32  depth/models/metric3d/model.py:332 <- depth/models/metric3d/model.py:441 <- _core/kernels.py:848
+    20.0 MB   1x aten::contiguous       (1, 128, 154, 266) float16  depth/models/metric3d/model.py:379 <- depth/models/metric3d/model.py:324 <- depth/models/metric3d/model.py:441
+    20.0 MB   1x aten::cat              (1, 4, 616, 1064) float32  depth/models/metric3d/net/raft_depth_normal_dpt5.py:243 <- depth/models/metric3d/model.py:332 <- depth/models/metric3d/model.py:441
+    13.1 MB   1x aten::cat              (1, 3349, 1024) float16  shared/depth_anything_v2/fast_vit.py:191 <- depth/models/metric3d/model.py:297 <- depth/models/metric3d/model.py:439
+    13.1 MB   1x aten::cat              (1, 3345, 1024) float16  shared/depth_anything_v2/fast_vit.py:188 <- depth/models/metric3d/model.py:297 <- depth/models/metric3d/model.py:439
+    13.1 MB   1x aten::contiguous       (1, 44, 76, 1024) float16  depth/models/metric3d/net/raft_depth_normal_dpt5.py:626 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:675 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:695
+    13.1 MB   1x aten::contiguous       (1, 1024, 44, 76) float16  depth/models/metric3d/net/raft_depth_normal_dpt5.py:677 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:695 <- depth/models/metric3d/model.py:311
+    13.1 MB   1x aten::contiguous       (1, 44, 76, 1024) float16  depth/models/metric3d/net/raft_depth_normal_dpt5.py:626 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:675 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:696
+    13.1 MB   1x aten::contiguous       (1, 1024, 44, 76) float16  depth/models/metric3d/net/raft_depth_normal_dpt5.py:677 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:696 <- depth/models/metric3d/model.py:311
+    13.1 MB   1x aten::contiguous       (1, 44, 76, 1024) float16  depth/models/metric3d/net/raft_depth_normal_dpt5.py:626 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:675 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:697
+    13.1 MB   1x aten::contiguous       (1, 1024, 44, 76) float16  depth/models/metric3d/net/raft_depth_normal_dpt5.py:677 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:697 <- depth/models/metric3d/model.py:311
+    13.1 MB   1x aten::contiguous       (1, 44, 76, 1024) float16  depth/models/metric3d/net/raft_depth_normal_dpt5.py:626 <- depth/models/metric3d/model.py:158 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:698
+    13.1 MB   1x aten::contiguous       (1, 1024, 44, 76) float16  depth/models/metric3d/model.py:158 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:698 <- depth/models/metric3d/model.py:311
+    13.1 MB   1x aten::contiguous       (1, 256, 88, 152) float16  depth/models/metric3d/model.py:379 <- depth/models/metric3d/model.py:324 <- depth/models/metric3d/model.py:441
+    13.1 MB   8x aten::avg_pool2d       (1, 128, 44, 76) float16  depth/models/metric3d/model.py:359 <- depth/models/metric3d/model.py:328 <- depth/models/metric3d/model.py:441
+    13.1 MB   8x aten::avg_pool2d       (1, 128, 44, 76) float16  depth/models/metric3d/model.py:364 <- depth/models/metric3d/model.py:328 <- depth/models/metric3d/model.py:441
+    11.2 MB   1x aten::clamp            (1, 994, 1482) float32  depth/models/metric3d/model.py:215 <- depth/models/metric3d/model.py:442 <- _core/kernels.py:848
+     7.5 MB   8x aten::copy_            (1, 6, 154, 266) float16  depth/models/metric3d/model.py:115 <- depth/models/metric3d/model.py:124 <- depth/models/metric3d/model.py:91
+     7.5 MB   8x aten::cat              (1, 6, 154, 266) float16  depth/models/metric3d/net/raft_depth_normal_dpt5.py:328 <- depth/models/metric3d/model.py:368 <- depth/models/metric3d/model.py:328
+     6.5 MB   2x aten::contiguous       (1, 128, 44, 76) float32  depth/models/metric3d/net/raft_depth_normal_dpt5.py:421 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:474 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:539
+     6.5 MB   4x aten::contiguous       (1, 128, 44, 76) float16  kernels/cudnn_hacc/__init__.py:444 <- kernels/cudnn_hacc/__init__.py:755 <- depth/models/metric3d/model.py:384
+     6.5 MB   2x aten::contiguous       (1, 128, 44, 76) float32  depth/models/metric3d/net/raft_depth_normal_dpt5.py:421 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:477 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:539
+     6.5 MB   2x aten::contiguous       (1, 128, 44, 76) float32  depth/models/metric3d/net/raft_depth_normal_dpt5.py:421 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:481 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:539
+rc=0
