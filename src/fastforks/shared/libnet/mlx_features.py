@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import convert_cached, mx
+from fastforks._core.mlx import convert_cached, fixed_mean, mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_vit import _putter, blocks, gelu, gelu_tanh, patches, rope_tables, transformer_params
 
@@ -364,7 +364,7 @@ def forward(  # noqa: PLR0913 - the network's inputs
     if cfg.pool_heads is not None:
         pooled = _pool(p, cfg, last.astype(table.dtype))
     elif cfg.avg_pool:
-        pooled = mx.mean(last[:, prefix:].astype(mx.float32), axis=1)
+        pooled = fixed_mean(last[:, prefix:].astype(mx.float32), (1,))[:, 0]
     else:
         pooled = last[:, 0]
     return tuple(a.astype(mx.float32) for a in (last, pooled, *hs))

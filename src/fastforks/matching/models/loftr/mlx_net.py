@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import metal_kernel, mx
+from fastforks._core.mlx import fixed_mean, metal_kernel, mx, runtime_scalar
 from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc
 
@@ -280,22 +280,20 @@ def _dual_softmax(a: mx.array, b: mx.array) -> tuple[mx.array, mx.array, mx.arra
         col = mx.logsumexp(s, axis=0)
         lse_s = col if lse_s is None else mx.logaddexp(lse_s, col)
     assert lse_s is not None  # noqa: S101 - at least one block
-    js, confs = [], []
-    best = arg = None
-    for i, lse_l in zip(starts, lse_rows, strict=True):  # pass 2: the rows' maxima, the columns' running maxima
-        ai = a[i : i + rows] if best is None else mx.depends(a[i : i + rows], best)
+    js, confs, tops, ats = [], [], [], []
+    for i, lse_l in zip(starts, lse_rows, strict=True):  # pass 2: the rows' maxima, each block's column maxima
+        ai = a[i : i + rows] if not tops else mx.depends(a[i : i + rows], [tops[-1], ats[-1]])
         s = ai @ b.T
         r = 2 * s - lse_s
         js.append(mx.argmax(r, axis=-1))
         confs.append(mx.exp(mx.max(r, axis=-1) - lse_l))
         v = 2 * s - lse_l[:, None]
-        top, at = mx.max(v, axis=0), mx.argmax(v, axis=0) + i
-        if best is None or arg is None:
-            best, arg = top, at
-        else:  # the first maximum wins, as one argmax over the whole column does
-            arg = mx.where(top > best, at, arg)
-            best = mx.maximum(best, top)
-    assert arg is not None  # noqa: S101 - at least one block
+        tops.append(mx.max(v, axis=0))
+        ats.append(mx.argmax(v, axis=0) + runtime_scalar(i, mx.uint32))
+    # the columns' maxima over the blocks, the first maximum winning as one argmax over a whole column does (one
+    # `argmax` of the stack: a running `where` chain is a new fused kernel for every number of blocks)
+    block = mx.argmax(mx.stack(tops), axis=0)
+    arg = mx.take_along_axis(mx.stack(ats), block[None], axis=0)[0]
     j = mx.concatenate(js)
     return j, mx.concatenate(confs), arg[j]
 
@@ -381,10 +379,12 @@ class MlxLoFTR:
         dt = q.dtype
         q = mx.where(q > 0, q + 1, mx.exp(q))  # `elu(q) + 1`
         k = mx.where(k > 0, k + 1, mx.exp(k)).astype(mx.float32)
-        kv = (mx.swapaxes(k, -1, -2) @ (v.astype(mx.float32) / s)) * _head_mask(c, mx.float32)  # [..., C, C]
-        k_mean = k.mean(axis=-2, keepdims=True)  # [..., 1, C]
+        count = runtime_scalar(s, mx.float32)
+        kv = (mx.swapaxes(k, -1, -2) @ (v.astype(mx.float32) / count)) * _head_mask(c, mx.float32)  # [..., C, C]
+        k_mean = fixed_mean(k, (-2,))  # [..., 1, C]
         z = (q.astype(mx.float32) * k_mean).reshape(*q.shape[:-1], _HEADS, c // _HEADS).sum(axis=-1, keepdims=True)
-        z = mx.broadcast_to(z + _ATT_EPS / s, (*q.shape[:-1], _HEADS, c // _HEADS)).reshape(q.shape)
+        eps = runtime_scalar(_ATT_EPS / s, mx.float32)
+        z = mx.broadcast_to(z + eps, (*q.shape[:-1], _HEADS, c // _HEADS)).reshape(q.shape)
         return ((q @ kv.astype(dt)).astype(mx.float32) / z).astype(dt)
 
     def _layer(self, x: mx.array, source: mx.array, name: str) -> mx.array:

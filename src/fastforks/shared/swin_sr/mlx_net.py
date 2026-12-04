@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core import mlx as mlx_core
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import fixed_mean, mx
 from fastforks.kernels.graph_mlx import ops
 from fastforks.shared import mlx_convcore as cc
 from fastforks.shared import mlx_port
@@ -545,7 +545,7 @@ def _conv3(x: mx.array, w: mx.array, b: mx.array) -> mx.array:
 def _cab(y: mx.array, p: dict[str, mx.array]) -> mx.array:
     """HAT's `CAB`: conv, GELU, conv, channel attention (`x * sigmoid(fc(relu(fc(mean(x)))))`)."""
     y = _conv3(gelu(_conv3(y, p["c1_w"], p["c1_b"])), p["c2_w"], p["c2_b"])
-    a = mx.mean(y.astype(mx.float32), axis=(1, 2), keepdims=True).astype(y.dtype)
+    a = fixed_mean(y.astype(mx.float32), (1, 2)).astype(y.dtype)
     a = mx.sigmoid(dense(mx.maximum(dense(a, p["a1_w"], p["a1_b"]), 0), p["a2_w"], p["a2_b"]))
     return y * a
 

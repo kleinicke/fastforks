@@ -15,7 +15,7 @@ import math
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import mx, runtime_scalar
 from fastforks.shared import mlx_conv
 from fastforks.shared.mlx_skeleton import class_name
 
@@ -43,7 +43,8 @@ class _Spectral:
         s = mx.maximum(self.conv1(x), 0)
         b, h, w, c = s.shape
         norm = 1 / math.sqrt(h * w)
-        spec = mx.fft.rfft2(s.astype(mx.float32), axes=[1, 2]) * norm  # [B, h, w / 2 + 1, c]
+        forward, back = (runtime_scalar(v, mx.float32) for v in (norm, 1 / norm))
+        spec = mx.fft.rfft2(s.astype(mx.float32), axes=[1, 2]) * forward  # [B, h, w / 2 + 1, c]
         z = mx.stack([mx.real(spec), mx.imag(spec)], axis=-1).reshape(
             b, h, w // 2 + 1, 2 * c
         )  # channel c * 2 + re / im
@@ -51,7 +52,7 @@ class _Spectral:
         z = mx.maximum(mx.matmul(z, wt) + cast("mx.array", self.fu.b).astype(mx.float32), 0).reshape(
             b, h, w // 2 + 1, c, 2
         )
-        out = mx.fft.irfft2(z[..., 0] + 1j * z[..., 1], s=(h, w), axes=[1, 2]) * (1 / norm)
+        out = mx.fft.irfft2(z[..., 0] + 1j * z[..., 1], s=(h, w), axes=[1, 2]) * back
         return self.conv2(s + out.astype(s.dtype))
 
 

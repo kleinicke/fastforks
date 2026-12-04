@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import attention, mx
+from fastforks._core.mlx import attention, fixed_mean, mx
 from fastforks.shared import mlx_conv
 from fastforks.shared.mlx_skeleton import class_name
 from fastforks.shared.swin_sr import mlx_net as swin
@@ -171,7 +171,7 @@ def _se(layer: Any, dtype: mx.Dtype) -> Callable[[mx.array], mx.array]:  # noqa:
     c1, c2, slope = _Conv(layer.conv1, dtype), _Conv(layer.conv2, dtype), float(layer.slope)
 
     def run(x: mx.array) -> mx.array:
-        s = c2(_relu(c1(mx.mean(x, axis=(1, 2), keepdims=True))))
+        s = c2(_relu(c1(fixed_mean(x, (1, 2)))))
         return x * _hardsigmoid(s, slope)
 
     return run

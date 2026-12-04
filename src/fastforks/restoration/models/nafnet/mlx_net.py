@@ -23,7 +23,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import fixed_mean, mx, runtime_scalar
 from fastforks.kernels.graph_mlx import ops
 from fastforks.shared.mlx_swin_net import arr, np64
 
@@ -91,14 +91,14 @@ def _box_mean(x: mx.array, k1: int, k2: int) -> mx.array:
     s = s[:, k1 - 1 :] - mx.pad(s[:, : s.shape[1] - k1], [(0, 0), (1, 0), (0, 0), (0, 0)])
     s = mx.cumsum(s, axis=2)
     s = s[:, :, k2 - 1 :] - mx.pad(s[:, :, : s.shape[2] - k2], [(0, 0), (0, 0), (1, 0), (0, 0)])
-    return s * (1 / (k1 * k2))
+    return s * runtime_scalar(1 / (k1 * k2), s.dtype)  # k: the map's side below the window
 
 
 def _attention_scale(g: mx.array, ws: mx.array, bs: mx.array, window: int) -> mx.array:
     """The simplified channel attention's scores of the gated map `g` (global, or the TLC window's local means)."""
     h, w = g.shape[1], g.shape[2]
     if window >= h and window >= w:
-        mean = mx.mean(g.astype(mx.float32), axis=(1, 2), keepdims=True).astype(g.dtype)
+        mean = fixed_mean(g.astype(mx.float32), (1, 2)).astype(g.dtype)
         return mx.addmm(bs, mean.reshape(g.shape[0], -1), ws)[:, None, None]
     k1, k2 = min(h, window), min(w, window)
     scores = mx.addmm(bs, _box_mean(g, k1, k2).astype(g.dtype), ws)

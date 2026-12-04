@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import fixed_mean, mx
 from fastforks.kernels.graph_mlx import ops
 from fastforks.shared import mlx_skeleton
 from fastforks.shared.swin_sr import mlx_net as swin
@@ -79,7 +79,7 @@ def _depthwise(x: mx.array, w: mx.array, b: mx.array) -> mx.array:
 
 def _channel_map(x: mx.array, p: dict[str, mx.array]) -> mx.array:
     """`channel_interaction`: `[B, H, W, C]` -> `[B, 1, 1, C]` (before the sigmoid)."""
-    a = mx.mean(x.astype(mx.float32), axis=(1, 2), keepdims=True).astype(x.dtype)
+    a = fixed_mean(x.astype(mx.float32), (1, 2)).astype(x.dtype)
     return swin.dense(swin.gelu(swin.dense(a, p["c1_w"], p["c1_b"])), p["c2_w"], p["c2_b"])
 
 

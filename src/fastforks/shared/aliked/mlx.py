@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import mx, runtime_scalar
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc, grid_sample
 from fastforks.shared import mlx_port
 
@@ -110,12 +110,14 @@ class _Deform:
         kh, kw = self.kernel
         k = kh * kw
         limit = max(h, w) / 4.0
-        off = mx.clip(_run(x, self.offset), -limit, limit)[0].reshape(h, w, k, 2)  # (dy, dx) per tap
+        off = _run(x, self.offset)
+        low, high = (runtime_scalar(v, off.dtype) for v in (-limit, limit))
+        off = mx.clip(off, low, high)[0].reshape(h, w, k, 2)  # (dy, dx) per tap
         tap = np.arange(k)
         ty, tx = mx.array((tap // kw).astype(_F)), mx.array((tap % kw).astype(_F))
         gy = mx.array(np.arange(h, dtype=_F) - self.padding)[:, None, None]
         gx = mx.array(np.arange(w, dtype=_F) - self.padding)[None, :, None]
-        sy, sx = 2.0 / max(h - 1, 1), 2.0 / max(w - 1, 1)
+        sy, sx = (runtime_scalar(2.0 / max(n - 1, 1), mx.float32) for n in (h, w))
         grid = mx.stack(((gx + tx + off[..., 1]) * sx - 1.0, (gy + ty + off[..., 0]) * sy - 1.0), axis=-1)
         grid = grid.transpose(2, 0, 1, 3).reshape(1, k * h, w, 2)  # tap-major rows
         cols = grid_sample(x, grid, align_corners=True, border=False).reshape(k, h * w, c)
