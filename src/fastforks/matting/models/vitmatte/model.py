@@ -172,17 +172,21 @@ class _Geometry:
     def __call__(self, h: int, w: int) -> tuple[torch.Tensor, list[Rel]]:
         found = self.cache.get((h, w))
         if found is None:
-            # Cache regular tensors even when the first call runs in inference mode;
-            # later traced or autograd-enabled calls may need to save them.
-            with torch.inference_mode(mode=False), torch.no_grad():
-                emb = self.net.backbone.embeddings
-                pos = emb.get_absolute_positions(emb.position_embeddings.float(), True, h, w)  # noqa: FBT003
-                onehot: dict[tuple[int, int], torch.Tensor] = {}
-                rel = [self._rel(layer, h, w, onehot) for layer in self.net.backbone.encoder.layer]
-                found = to_run_dtype(pos.to(self.device), self.dtype).contiguous(), rel  # float32 in the MLX twin
+            found = self._build(h, w)
             if type(found[0]) is torch.Tensor:  # not a traced one (an MLX export's fake tensor)
                 self.cache[h, w] = found
         return found
+
+    @torch.compiler.disable  # torch.compile cannot trace inference_mode(mode=False)
+    def _build(self, h: int, w: int) -> tuple[torch.Tensor, list[Rel]]:
+        # Cache regular tensors even when the first call runs in inference mode;
+        # later traced or autograd-enabled calls may need to save them.
+        with torch.inference_mode(mode=False), torch.no_grad():
+            emb = self.net.backbone.embeddings
+            pos = emb.get_absolute_positions(emb.position_embeddings.float(), True, h, w)  # noqa: FBT003
+            onehot: dict[tuple[int, int], torch.Tensor] = {}
+            rel = [self._rel(layer, h, w, onehot) for layer in self.net.backbone.encoder.layer]
+            return to_run_dtype(pos.to(self.device), self.dtype).contiguous(), rel  # float32 in the MLX twin
 
     def _rel(self, layer: Any, h: int, w: int, onehot: dict[tuple[int, int], torch.Tensor]) -> Rel:  # noqa: ANN401 - upstream VitDetLayer
         a, ws = layer.attention, int(layer.window_size)
