@@ -1,0 +1,70 @@
+Traceback (most recent call last):
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/results/kgap_trt/prof_1204/ops.py", line 11, in <module>
+    m = fastforks.load(ref, mode="kernels", device="cuda", cuda_graphs=False)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/arguments.py", line 139, in load
+    return fn(*args, **kwargs)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/__init__.py", line 205, in load
+    return task.load(model, mode=mode, device=device, dtype=dtype, weights=weights, **extra, **options)
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/arguments.py", line 139, in load
+    return fn(*args, **kwargs)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/api.py", line 186, in load
+    return core.load_model(
+           ~~~~~~~~~~~~~~~^
+        task, model, model_cls, mode=mode, device=device, dtype=dtype, options=options, weights=weights
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 1149, in load_model
+    return load_variant(
+        task, card, variant, cls, mode=mode, device=device, dtype=dtype, options=options, weights=weights
+    )
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 1182, in load_variant
+    opts = check_options(card, {} if options is None else options, variant.ref)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 1598, in check_options
+    raise UnknownOptionError(msg)
+fastforks._core.errors.UnknownOptionError: unknown option(s) 'cuda_graphs' for metric3d-vit-large@1; valid options: none (defaults {})
+rc=1 m3d
+### rt-monster-plusplus-mix-all 994x1482: 106 calls, 2200 MB moved
+   119.0 MB   2x aten::cat              (1, 256, 376, 81) float32  stereo/models/rt_monster_plusplus/net/inference.py:63 <- stereo/models/rt_monster_plusplus/net/inference.py:189 <- stereo/models/rt_monster_plusplus/net/inference.py:115
+    94.0 MB   1x aten::leaky_relu       (2, 32, 512, 752) float16  stereo/models/rt_monster_plusplus/net/submodule.py:108 <- stereo/models/rt_monster_plusplus/net/inference.py:133 <- stereo/models/rt_monster_plusplus/net/inference.py:115
+    94.0 MB   1x aten::cat              (1, 128, 256, 376) float32  stereo/models/rt_monster_plusplus/net/update.py:127 <- stereo/models/rt_monster_plusplus/net/update.py:182 <- stereo/models/rt_monster_plusplus/net/inference.py:206
+    94.0 MB   1x aten::cat              (1, 128, 256, 376) float32  stereo/models/rt_monster_plusplus/net/update.py:603 <- stereo/models/rt_monster_plusplus/net/update.py:551 <- stereo/models/rt_monster_plusplus/net/inference.py:201
+    94.0 MB   1x aten::cat              (1, 64, 512, 752) float16  stereo/models/rt_monster_plusplus/net/submodule.py:76 <- stereo/models/rt_monster_plusplus/net/inference.py:96 <- stereo/models/rt_monster_plusplus/net/inference.py:214
+    94.0 MB   1x aten::leaky_relu       (1, 64, 512, 752) float16  stereo/models/rt_monster_plusplus/net/submodule.py:37 <- stereo/models/rt_monster_plusplus/net/submodule.py:79 <- stereo/models/rt_monster_plusplus/net/inference.py:96
+    70.5 MB   1x aten::cat              (2, 3, 1024, 1504) float32  stereo/models/rt_monster_plusplus/net/monster.py:321 <- stereo/models/rt_monster_plusplus/net/inference.py:121 <- stereo/models/rt_monster_plusplus/net/inference.py:115
+    70.5 MB   1x aten::cat              (2, 3, 1024, 1504) float32  stereo/models/rt_monster_plusplus/net/inference.py:132 <- stereo/models/rt_monster_plusplus/net/inference.py:115 <- stereo/models/rt_monster_plusplus/kernels/inference.py:59
+    70.5 MB   1x aten::cat              (1, 192, 256, 376) float16  stereo/models/rt_monster_plusplus/net/update.py:125 <- stereo/models/rt_monster_plusplus/net/update.py:182 <- stereo/models/rt_monster_plusplus/net/inference.py:206
+    65.0 MB   1x aten::cat              (1, 177, 256, 376) float16  stereo/models/rt_monster_plusplus/net/update.py:586 <- stereo/models/rt_monster_plusplus/net/update.py:551 <- stereo/models/rt_monster_plusplus/net/inference.py:201
+    65.0 MB   1x aten::cat              (1, 177, 256, 376) float16  stereo/models/rt_monster_plusplus/net/update.py:588 <- stereo/models/rt_monster_plusplus/net/update.py:551 <- stereo/models/rt_monster_plusplus/net/inference.py:201
+    59.5 MB   1x aten::cat              (1, 256, 376, 81) float32  stereo/models/rt_monster_plusplus/net/inference.py:63 <- stereo/models/rt_monster_plusplus/net/inference.py:200 <- stereo/models/rt_monster_plusplus/net/inference.py:115
+    47.0 MB   1x aten::copy_            (1, 128, 256, 376) float16  stereo/models/rt_monster_plusplus/net/update.py:45 <- stereo/models/rt_monster_plusplus/net/update.py:185 <- stereo/models/rt_monster_plusplus/net/inference.py:206
+    47.0 MB   1x aten::cat              (1, 128, 256, 376) float16  stereo/models/rt_monster_plusplus/net/update.py:597 <- stereo/models/rt_monster_plusplus/net/update.py:551 <- stereo/models/rt_monster_plusplus/net/inference.py:201
+    47.0 MB   1x aten::cat              (1, 128, 256, 376) float16  stereo/models/rt_monster_plusplus/net/update.py:598 <- stereo/models/rt_monster_plusplus/net/update.py:551 <- stereo/models/rt_monster_plusplus/net/inference.py:201
+    47.0 MB   1x aten::copy_            (1, 128, 256, 376) float16  stereo/models/rt_monster_plusplus/net/update.py:45 <- stereo/models/rt_monster_plusplus/net/update.py:553 <- stereo/models/rt_monster_plusplus/net/inference.py:201
+    47.0 MB   1x aten::leaky_relu       (1, 32, 512, 752) float16  stereo/models/rt_monster_plusplus/net/submodule.py:37 <- stereo/models/rt_monster_plusplus/net/submodule.py:69 <- stereo/models/rt_monster_plusplus/net/inference.py:96
+    41.1 MB   1x aten::cat              (1, 112, 256, 376) float16  stereo/models/rt_monster_plusplus/net/monster.py:202 <- stereo/models/rt_monster_plusplus/net/inference.py:130 <- stereo/models/rt_monster_plusplus/net/inference.py:115
+    41.1 MB   1x aten::cat              (1, 112, 256, 376) float16  stereo/models/rt_monster_plusplus/net/monster.py:202 <- stereo/models/rt_monster_plusplus/net/inference.py:131 <- stereo/models/rt_monster_plusplus/net/inference.py:115
+    41.1 MB   1x aten::cat              (1, 112, 256, 376) float16  stereo/models/rt_monster_plusplus/net/monster.py:149 <- stereo/models/rt_monster_plusplus/net/inference.py:146 <- stereo/models/rt_monster_plusplus/net/inference.py:115
+    38.2 MB   1x aten::leaky_relu       (1, 8, 13, 256, 376) float16  stereo/models/rt_monster_plusplus/net/submodule.py:37 <- stereo/models/rt_monster_plusplus/net/inference.py:174 <- stereo/models/rt_monster_plusplus/net/inference.py:115
+    38.2 MB   1x aten::leaky_relu       (1, 8, 13, 256, 376) float16  stereo/models/rt_monster_plusplus/net/submodule.py:37 <- stereo/models/rt_monster_plusplus/net/monster.py:106 <- stereo/models/rt_monster_plusplus/net/inference.py:176
+    35.2 MB   1x aten::leaky_relu       (2, 48, 256, 376) float16  stereo/models/rt_monster_plusplus/net/submodule.py:108 <- stereo/models/rt_monster_plusplus/net/inference.py:135 <- stereo/models/rt_monster_plusplus/net/inference.py:115
+    35.2 MB   1x aten::cat              (1, 96, 256, 376) float16  stereo/models/rt_monster_plusplus/net/submodule.py:76 <- stereo/models/rt_monster_plusplus/net/inference.py:100 <- stereo/models/rt_monster_plusplus/net/inference.py:211
+    35.2 MB   1x aten::cat              (1, 96, 256, 376) float16  stereo/models/rt_monster_plusplus/net/inference.py:155 <- stereo/models/rt_monster_plusplus/net/inference.py:115 <- stereo/models/rt_monster_plusplus/kernels/inference.py:59
+    35.2 MB   1x aten::cat              (1, 96, 256, 376) float16  stereo/models/rt_monster_plusplus/net/inference.py:156 <- stereo/models/rt_monster_plusplus/net/inference.py:115 <- stereo/models/rt_monster_plusplus/kernels/inference.py:59
+    35.2 MB   1x aten::leaky_relu       (1, 96, 256, 376) float16  stereo/models/rt_monster_plusplus/net/submodule.py:108 <- stereo/models/rt_monster_plusplus/net/inference.py:157 <- stereo/models/rt_monster_plusplus/net/inference.py:115
+    35.2 MB   1x aten::leaky_relu       (1, 96, 256, 376) float16  stereo/models/rt_monster_plusplus/net/submodule.py:108 <- stereo/models/rt_monster_plusplus/net/inference.py:158 <- stereo/models/rt_monster_plusplus/net/inference.py:115
+    35.2 MB   1x aten::copy_            (1, 96, 256, 376) float16  stereo/models/rt_monster_plusplus/net/update.py:42 <- stereo/models/rt_monster_plusplus/net/update.py:185 <- stereo/models/rt_monster_plusplus/net/inference.py:206
+    35.2 MB   1x aten::copy_            (1, 96, 256, 376) float16  stereo/models/rt_monster_plusplus/net/update.py:42 <- stereo/models/rt_monster_plusplus/net/update.py:553 <- stereo/models/rt_monster_plusplus/net/inference.py:201
+    26.4 MB   2x aten::cat              (96256, 1, 9, 2) float32  stereo/models/rt_monster_plusplus/net/inference.py:49 <- stereo/models/rt_monster_plusplus/net/inference.py:61 <- stereo/models/rt_monster_plusplus/net/inference.py:189
+    26.4 MB   2x aten::cat              (96256, 1, 9, 2) float32  stereo/models/rt_monster_plusplus/net/inference.py:49 <- stereo/models/rt_monster_plusplus/net/inference.py:62 <- stereo/models/rt_monster_plusplus/net/inference.py:189
+    23.5 MB   1x aten::cat              (1, 128, 128, 188) float32  stereo/models/rt_monster_plusplus/net/update.py:127 <- stereo/models/rt_monster_plusplus/net/update.py:176 <- stereo/models/rt_monster_plusplus/net/inference.py:206
+    23.5 MB   1x aten::copy_            (1, 64, 256, 376) float16  stereo/models/rt_monster_plusplus/net/update.py:45 <- stereo/models/rt_monster_plusplus/net/update.py:185 <- stereo/models/rt_monster_plusplus/net/inference.py:206
+    23.5 MB   1x aten::copy_            (1, 64, 256, 376) float16  stereo/models/rt_monster_plusplus/net/update.py:45 <- stereo/models/rt_monster_plusplus/net/update.py:553 <- stereo/models/rt_monster_plusplus/net/inference.py:201
+    17.6 MB   1x aten::leaky_relu       (2, 96, 128, 188) float16  stereo/models/rt_monster_plusplus/net/submodule.py:108 <- stereo/models/rt_monster_plusplus/net/inference.py:136 <- stereo/models/rt_monster_plusplus/net/inference.py:115
+    17.6 MB   1x aten::cat              (1, 192, 128, 188) float16  stereo/models/rt_monster_plusplus/net/submodule.py:76 <- stereo/models/rt_monster_plusplus/net/inference.py:100 <- stereo/models/rt_monster_plusplus/net/inference.py:211
+    17.6 MB   1x aten::cat              (1, 192, 128, 188) float16  stereo/models/rt_monster_plusplus/net/update.py:125 <- stereo/models/rt_monster_plusplus/net/update.py:176 <- stereo/models/rt_monster_plusplus/net/inference.py:206
+    17.6 MB   1x aten::leaky_relu       (1, 48, 256, 376) float16  stereo/models/rt_monster_plusplus/net/submodule.py:37 <- stereo/models/rt_monster_plusplus/net/submodule.py:69 <- stereo/models/rt_monster_plusplus/net/inference.py:100
+    17.6 MB   1x aten::leaky_relu       (1, 48, 256, 376) float16  stereo/models/rt_monster_plusplus/net/submodule.py:37 <- stereo/models/rt_monster_plusplus/net/submodule.py:79 <- stereo/models/rt_monster_plusplus/net/inference.py:100
+rc=0 rtm
+QUEUE DONE

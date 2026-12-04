@@ -1,0 +1,85 @@
+### ema-vfi 1080x1920: 116 copies, 5311 MB moved
+   510.0 MB   1x aten::cat              (1, 256, 544, 960) float16  interpolation/models/ema_vfi/model.py:285 <- interpolation/models/ema_vfi/model.py:337 <- interpolation/models/ema_vfi/model.py:374
+   335.0 MB   4x aten::cat              (1400, 8, 49, 40) float16  interpolation/models/ema_vfi/model.py:144 <- interpolation/models/ema_vfi/model.py:165 <- interpolation/models/ema_vfi/model.py:211
+   268.0 MB   4x aten::contiguous       (2, 20, 35, 7, 7, 256) float16  interpolation/models/ema_vfi/net/feature_extractor.py:17 <- interpolation/models/ema_vfi/model.py:163 <- interpolation/models/ema_vfi/model.py:211
+   268.0 MB   4x aten::cat              (1400, 49, 256) float16  interpolation/models/ema_vfi/model.py:165 <- interpolation/models/ema_vfi/model.py:211 <- interpolation/models/ema_vfi/model.py:313
+   268.0 MB   4x aten::contiguous       (2, 20, 7, 35, 7, 256) float16  interpolation/models/ema_vfi/net/feature_extractor.py:29 <- interpolation/models/ema_vfi/model.py:168 <- interpolation/models/ema_vfi/model.py:211
+   255.0 MB   1x aten::copy_            (1, 128, 544, 960) float16  kernels/ema_warp/__init__.py:145 <- interpolation/models/ema_vfi/model.py:277 <- interpolation/models/ema_vfi/model.py:337
+   255.0 MB   1x aten::cat              (1, 512, 272, 480) float16  interpolation/models/ema_vfi/model.py:285 <- interpolation/models/ema_vfi/model.py:337 <- interpolation/models/ema_vfi/model.py:374
+   191.2 MB   1x aten::cat              (1, 24, 1088, 1920) float16  kernels/ema_warp/__init__.py:147 <- interpolation/models/ema_vfi/model.py:277 <- interpolation/models/ema_vfi/model.py:337
+   191.2 MB   1x aten::copy_            (1, 24, 1088, 1920) float16  kernels/ema_warp/__init__.py:147 <- interpolation/models/ema_vfi/model.py:277 <- interpolation/models/ema_vfi/model.py:337
+   175.3 MB   1x aten::cat              (1, 88, 544, 960) float16  interpolation/models/ema_vfi/model.py:252 <- interpolation/models/ema_vfi/model.py:326 <- interpolation/models/ema_vfi/model.py:374
+   175.3 MB   1x aten::contiguous       (1, 88, 544, 960) float16  kernels/cudnn_hacc/__init__.py:444 <- kernels/cudnn_hacc/__init__.py:755 <- interpolation/models/ema_vfi/model.py:452
+   172.3 MB   4x aten::cat              (360, 16, 49, 40) float16  interpolation/models/ema_vfi/model.py:144 <- interpolation/models/ema_vfi/model.py:165 <- interpolation/models/ema_vfi/model.py:211
+   137.8 MB   4x aten::contiguous       (2, 10, 18, 7, 7, 512) float16  interpolation/models/ema_vfi/net/feature_extractor.py:17 <- interpolation/models/ema_vfi/model.py:163 <- interpolation/models/ema_vfi/model.py:211
+   137.8 MB   4x aten::cat              (360, 49, 512) float16  interpolation/models/ema_vfi/model.py:165 <- interpolation/models/ema_vfi/model.py:211 <- interpolation/models/ema_vfi/model.py:313
+   137.8 MB   4x aten::contiguous       (2, 10, 7, 18, 7, 512) float16  interpolation/models/ema_vfi/net/feature_extractor.py:29 <- interpolation/models/ema_vfi/model.py:168 <- interpolation/models/ema_vfi/model.py:211
+   129.5 MB   2x aten::copy_            (2, 137, 242, 256) float16  shared/swin_sr/_torch.py:101 <- interpolation/models/ema_vfi/model.py:115 <- interpolation/models/ema_vfi/model.py:161
+   129.5 MB   2x aten::copy_            (2, 137, 242, 256) float16  shared/swin_sr/_torch.py:101 <- interpolation/models/ema_vfi/model.py:115 <- interpolation/models/ema_vfi/model.py:168
+   127.5 MB   1x aten::cat              (1, 1024, 136, 240) float16  interpolation/models/ema_vfi/model.py:321 <- interpolation/models/ema_vfi/model.py:374 <- interpolation/models/ema_vfi/model.py:561
+   127.5 MB   1x aten::copy_            (1, 256, 272, 480) float16  kernels/ema_warp/__init__.py:145 <- interpolation/models/ema_vfi/model.py:277 <- interpolation/models/ema_vfi/model.py:337
+   127.5 MB   1x aten::cat              (1, 1024, 136, 240) float16  interpolation/models/ema_vfi/model.py:285 <- interpolation/models/ema_vfi/model.py:337 <- interpolation/models/ema_vfi/model.py:374
+    95.6 MB   2x aten::flip             (1, 3, 1088, 1920) float32  interpolation/models/ema_vfi/model.py:372 <- interpolation/models/ema_vfi/model.py:561 <- interpolation/models/ema_vfi/model.py:568
+    95.6 MB   2x aten::contiguous       (1, 3, 1088, 1920) float32  interpolation/models/ema_vfi/model.py:312 <- interpolation/models/ema_vfi/model.py:312 <- interpolation/models/ema_vfi/model.py:374
+    67.7 MB   1x aten::cat              (1, 136, 272, 480) float16  interpolation/models/ema_vfi/model.py:252 <- interpolation/models/ema_vfi/model.py:324 <- interpolation/models/ema_vfi/model.py:374
+    67.7 MB   1x aten::contiguous       (1, 136, 272, 480) float16  kernels/cudnn_hacc/__init__.py:444 <- kernels/cudnn_hacc/__init__.py:755 <- interpolation/models/ema_vfi/model.py:452
+    67.0 MB   4x aten::contiguous       (2, 20, 7, 35, 7, 64) float16  interpolation/models/ema_vfi/net/feature_extractor.py:29 <- interpolation/models/ema_vfi/model.py:169 <- interpolation/models/ema_vfi/model.py:211
+    64.4 MB   2x aten::copy_            (2, 67, 123, 512) float16  shared/swin_sr/_torch.py:101 <- interpolation/models/ema_vfi/model.py:115 <- interpolation/models/ema_vfi/model.py:161
+    64.4 MB   2x aten::copy_            (2, 67, 123, 512) float16  shared/swin_sr/_torch.py:101 <- interpolation/models/ema_vfi/model.py:115 <- interpolation/models/ema_vfi/model.py:168
+    63.8 MB   1x aten::contiguous       (2, 256, 136, 240) float16  interpolation/models/ema_vfi/model.py:213 <- interpolation/models/ema_vfi/model.py:313 <- interpolation/models/ema_vfi/model.py:374
+    63.8 MB   1x aten::cat              (2, 256, 136, 240) float16  interpolation/models/ema_vfi/model.py:214 <- interpolation/models/ema_vfi/model.py:313 <- interpolation/models/ema_vfi/model.py:374
+    63.8 MB   1x aten::contiguous       (2, 256, 136, 240) float16  kernels/cudnn_hacc/__init__.py:444 <- kernels/cudnn_hacc/__init__.py:755 <- interpolation/models/ema_vfi/model.py:432
+    63.8 MB   1x aten::cat              (1, 2048, 68, 120) float16  interpolation/models/ema_vfi/model.py:321 <- interpolation/models/ema_vfi/model.py:374 <- interpolation/models/ema_vfi/model.py:561
+    63.8 MB   1x aten::copy_            (1, 512, 136, 240) float16  kernels/ema_warp/__init__.py:145 <- interpolation/models/ema_vfi/model.py:277 <- interpolation/models/ema_vfi/model.py:337
+    55.8 MB   1x aten::cat              (2, 224, 136, 240) float16  interpolation/models/ema_vfi/net/feature_extractor.py:386 <- interpolation/models/ema_vfi/model.py:207 <- interpolation/models/ema_vfi/model.py:313
+    47.8 MB   1x aten::cat              (2, 3, 1088, 1920) float16  interpolation/models/ema_vfi/model.py:194 <- interpolation/models/ema_vfi/model.py:313 <- interpolation/models/ema_vfi/model.py:374
+    47.8 MB   1x aten::flip             (1, 3, 1088, 1920) float32  interpolation/models/ema_vfi/model.py:374 <- interpolation/models/ema_vfi/model.py:561 <- interpolation/models/ema_vfi/model.py:568
+    34.5 MB   4x aten::contiguous       (2, 10, 7, 18, 7, 128) float16  interpolation/models/ema_vfi/net/feature_extractor.py:29 <- interpolation/models/ema_vfi/model.py:169 <- interpolation/models/ema_vfi/model.py:211
+    32.4 MB   2x aten::copy_            (2, 137, 242, 64) float16  shared/swin_sr/_torch.py:101 <- interpolation/models/ema_vfi/model.py:115 <- interpolation/models/ema_vfi/model.py:169
+    31.9 MB   1x aten::contiguous       (2, 512, 68, 120) float16  interpolation/models/ema_vfi/model.py:213 <- interpolation/models/ema_vfi/model.py:313 <- interpolation/models/ema_vfi/model.py:374
+    31.9 MB   1x aten::cat              (2, 512, 68, 120) float16  interpolation/models/ema_vfi/model.py:214 <- interpolation/models/ema_vfi/model.py:313 <- interpolation/models/ema_vfi/model.py:374
+    31.9 MB   1x aten::copy_            (1, 1024, 68, 120) float16  kernels/ema_warp/__init__.py:145 <- interpolation/models/ema_vfi/model.py:277 <- interpolation/models/ema_vfi/model.py:337
+rc=0 ema-vfi
+### ema-vfi-small 1080x1920: 72 copies, 2535 MB moved
+   255.0 MB   1x aten::cat              (1, 128, 544, 960) float16  interpolation/models/ema_vfi/model.py:285 <- interpolation/models/ema_vfi/model.py:337 <- interpolation/models/ema_vfi/model.py:374
+   191.2 MB   1x aten::cat              (1, 24, 1088, 1920) float16  kernels/ema_warp/__init__.py:147 <- interpolation/models/ema_vfi/model.py:277 <- interpolation/models/ema_vfi/model.py:337
+   191.2 MB   1x aten::copy_            (1, 24, 1088, 1920) float16  kernels/ema_warp/__init__.py:147 <- interpolation/models/ema_vfi/model.py:277 <- interpolation/models/ema_vfi/model.py:337
+   127.5 MB   1x aten::copy_            (1, 64, 544, 960) float16  kernels/ema_warp/__init__.py:145 <- interpolation/models/ema_vfi/model.py:277 <- interpolation/models/ema_vfi/model.py:337
+   127.5 MB   1x aten::cat              (1, 256, 272, 480) float16  interpolation/models/ema_vfi/model.py:285 <- interpolation/models/ema_vfi/model.py:337 <- interpolation/models/ema_vfi/model.py:374
+   111.6 MB   1x aten::cat              (1, 56, 544, 960) float16  interpolation/models/ema_vfi/model.py:252 <- interpolation/models/ema_vfi/model.py:326 <- interpolation/models/ema_vfi/model.py:374
+   111.6 MB   1x aten::contiguous       (1, 56, 544, 960) float16  kernels/cudnn_hacc/__init__.py:444 <- kernels/cudnn_hacc/__init__.py:755 <- interpolation/models/ema_vfi/model.py:452
+   100.5 MB   2x aten::cat              (1400, 4, 49, 48) float16  interpolation/models/ema_vfi/model.py:144 <- interpolation/models/ema_vfi/model.py:165 <- interpolation/models/ema_vfi/model.py:211
+    95.6 MB   2x aten::flip             (1, 3, 1088, 1920) float32  interpolation/models/ema_vfi/model.py:372 <- interpolation/models/ema_vfi/model.py:561 <- interpolation/models/ema_vfi/model.py:568
+    95.6 MB   2x aten::contiguous       (1, 3, 1088, 1920) float32  interpolation/models/ema_vfi/model.py:312 <- interpolation/models/ema_vfi/model.py:312 <- interpolation/models/ema_vfi/model.py:374
+    67.0 MB   2x aten::contiguous       (2, 20, 35, 7, 7, 128) float16  interpolation/models/ema_vfi/net/feature_extractor.py:17 <- interpolation/models/ema_vfi/model.py:163 <- interpolation/models/ema_vfi/model.py:211
+    67.0 MB   2x aten::cat              (1400, 49, 128) float16  interpolation/models/ema_vfi/model.py:165 <- interpolation/models/ema_vfi/model.py:211 <- interpolation/models/ema_vfi/model.py:313
+    67.0 MB   2x aten::contiguous       (2, 20, 7, 35, 7, 128) float16  interpolation/models/ema_vfi/net/feature_extractor.py:29 <- interpolation/models/ema_vfi/model.py:168 <- interpolation/models/ema_vfi/model.py:211
+    63.8 MB   1x aten::cat              (1, 512, 136, 240) float16  interpolation/models/ema_vfi/model.py:321 <- interpolation/models/ema_vfi/model.py:374 <- interpolation/models/ema_vfi/model.py:561
+    63.8 MB   1x aten::copy_            (1, 128, 272, 480) float16  kernels/ema_warp/__init__.py:145 <- interpolation/models/ema_vfi/model.py:277 <- interpolation/models/ema_vfi/model.py:337
+    63.8 MB   1x aten::cat              (1, 512, 136, 240) float16  interpolation/models/ema_vfi/model.py:285 <- interpolation/models/ema_vfi/model.py:337 <- interpolation/models/ema_vfi/model.py:374
+    51.7 MB   2x aten::cat              (360, 8, 49, 48) float16  interpolation/models/ema_vfi/model.py:144 <- interpolation/models/ema_vfi/model.py:165 <- interpolation/models/ema_vfi/model.py:211
+    47.8 MB   1x aten::cat              (2, 3, 1088, 1920) float16  interpolation/models/ema_vfi/model.py:194 <- interpolation/models/ema_vfi/model.py:313 <- interpolation/models/ema_vfi/model.py:374
+    47.8 MB   1x aten::flip             (1, 3, 1088, 1920) float32  interpolation/models/ema_vfi/model.py:374 <- interpolation/models/ema_vfi/model.py:561 <- interpolation/models/ema_vfi/model.py:568
+    35.9 MB   1x aten::cat              (1, 72, 272, 480) float16  interpolation/models/ema_vfi/model.py:252 <- interpolation/models/ema_vfi/model.py:324 <- interpolation/models/ema_vfi/model.py:374
+    35.9 MB   1x aten::contiguous       (1, 72, 272, 480) float16  kernels/cudnn_hacc/__init__.py:444 <- kernels/cudnn_hacc/__init__.py:755 <- interpolation/models/ema_vfi/model.py:452
+    34.5 MB   2x aten::contiguous       (2, 10, 18, 7, 7, 256) float16  interpolation/models/ema_vfi/net/feature_extractor.py:17 <- interpolation/models/ema_vfi/model.py:163 <- interpolation/models/ema_vfi/model.py:211
+    34.5 MB   2x aten::cat              (360, 49, 256) float16  interpolation/models/ema_vfi/model.py:165 <- interpolation/models/ema_vfi/model.py:211 <- interpolation/models/ema_vfi/model.py:313
+    34.5 MB   2x aten::contiguous       (2, 10, 7, 18, 7, 256) float16  interpolation/models/ema_vfi/net/feature_extractor.py:29 <- interpolation/models/ema_vfi/model.py:168 <- interpolation/models/ema_vfi/model.py:211
+    33.5 MB   2x aten::contiguous       (2, 20, 7, 35, 7, 64) float16  interpolation/models/ema_vfi/net/feature_extractor.py:29 <- interpolation/models/ema_vfi/model.py:169 <- interpolation/models/ema_vfi/model.py:211
+    32.4 MB   1x aten::copy_            (2, 137, 242, 128) float16  shared/swin_sr/_torch.py:101 <- interpolation/models/ema_vfi/model.py:115 <- interpolation/models/ema_vfi/model.py:161
+    32.4 MB   1x aten::copy_            (2, 137, 242, 128) float16  shared/swin_sr/_torch.py:101 <- interpolation/models/ema_vfi/model.py:115 <- interpolation/models/ema_vfi/model.py:168
+    31.9 MB   1x aten::contiguous       (2, 128, 136, 240) float16  interpolation/models/ema_vfi/model.py:213 <- interpolation/models/ema_vfi/model.py:313 <- interpolation/models/ema_vfi/model.py:374
+    31.9 MB   1x aten::cat              (2, 128, 136, 240) float16  interpolation/models/ema_vfi/model.py:214 <- interpolation/models/ema_vfi/model.py:313 <- interpolation/models/ema_vfi/model.py:374
+    31.9 MB   1x aten::contiguous       (2, 128, 136, 240) float16  kernels/cudnn_hacc/__init__.py:444 <- kernels/cudnn_hacc/__init__.py:755 <- interpolation/models/ema_vfi/model.py:432
+    31.9 MB   1x aten::cat              (1, 1024, 68, 120) float16  interpolation/models/ema_vfi/model.py:321 <- interpolation/models/ema_vfi/model.py:374 <- interpolation/models/ema_vfi/model.py:561
+    31.9 MB   1x aten::copy_            (1, 256, 136, 240) float16  kernels/ema_warp/__init__.py:145 <- interpolation/models/ema_vfi/model.py:277 <- interpolation/models/ema_vfi/model.py:337
+    27.9 MB   1x aten::cat              (2, 112, 136, 240) float16  interpolation/models/ema_vfi/net/feature_extractor.py:386 <- interpolation/models/ema_vfi/model.py:207 <- interpolation/models/ema_vfi/model.py:313
+    17.2 MB   2x aten::contiguous       (2, 10, 7, 18, 7, 128) float16  interpolation/models/ema_vfi/net/feature_extractor.py:29 <- interpolation/models/ema_vfi/model.py:169 <- interpolation/models/ema_vfi/model.py:211
+    16.2 MB   1x aten::copy_            (2, 137, 242, 64) float16  shared/swin_sr/_torch.py:101 <- interpolation/models/ema_vfi/model.py:115 <- interpolation/models/ema_vfi/model.py:169
+    16.1 MB   1x aten::copy_            (2, 67, 123, 256) float16  shared/swin_sr/_torch.py:101 <- interpolation/models/ema_vfi/model.py:115 <- interpolation/models/ema_vfi/model.py:161
+    16.1 MB   1x aten::copy_            (2, 67, 123, 256) float16  shared/swin_sr/_torch.py:101 <- interpolation/models/ema_vfi/model.py:115 <- interpolation/models/ema_vfi/model.py:168
+    15.9 MB   1x aten::contiguous       (2, 256, 68, 120) float16  interpolation/models/ema_vfi/model.py:213 <- interpolation/models/ema_vfi/model.py:313 <- interpolation/models/ema_vfi/model.py:374
+    15.9 MB   1x aten::cat              (2, 256, 68, 120) float16  interpolation/models/ema_vfi/model.py:214 <- interpolation/models/ema_vfi/model.py:313 <- interpolation/models/ema_vfi/model.py:374
+    15.9 MB   1x aten::copy_            (1, 512, 68, 120) float16  kernels/ema_warp/__init__.py:145 <- interpolation/models/ema_vfi/model.py:277 <- interpolation/models/ema_vfi/model.py:337
+rc=0 ema-vfi-small
+QUEUE DONE
