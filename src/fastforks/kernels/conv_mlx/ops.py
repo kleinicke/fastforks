@@ -51,6 +51,7 @@ _MATS = {
     },
 }
 TILES = tuple(_MATS)
+_G_SCALE = {2: 2, 4: 24}  # the least factor that makes `G` integral
 CV = 2  # channels per thread: the transform keeps (m+2)^2 vectors of this width in registers
 _TG = 256  # threads per threadgroup
 _MIN_C = 16  # fewer channels: the transforms cost more than they save
@@ -248,12 +249,18 @@ def _kernels(m: int) -> tuple[Callable[..., list[mx.array]], Callable[..., list[
 
 
 def weights(w: mx.array, m: int, dtype: mx.Dtype) -> mx.array:
-    """Winograd-domain weights `[(m+2)^2, Cin, Cout]` from an OHWI 3x3 kernel (`G g G^T` in float64, then rounded)."""
+    """Winograd-domain weights `[(m+2)^2, Cin, Cout]` from an OHWI 3x3 kernel (`G g G^T` in float64, then rounded).
+
+    One float64 GEMM with `G` scaled to integers: its sums are exact, so each value is rounded once whatever order the
+    BLAS adds in, and it is several times faster than a three-operand `einsum` (a large share of a first load).
+    """
     g = np.array(w.astype(mx.float32), dtype=np.float64)
-    gm = np.array(_MATS[m]["G"], dtype=np.float64)
-    u = np.einsum("ai,oijc,bj->abco", gm, g, gm)
+    scale = _G_SCALE[m]
+    gm = np.rint(np.array(_MATS[m]["G"], dtype=np.float64) * scale)
+    o, kh, kw, c = g.shape
+    u = np.kron(gm, gm) @ g.transpose(1, 2, 3, 0).reshape(kh * kw, c * o) / (scale * scale)
     a = m + 2
-    out = mx.array(u.reshape(a * a, g.shape[3], g.shape[0]).astype(np.float32)).astype(dtype)
+    out = mx.array(u.reshape(a * a, c, o).astype(np.float32)).astype(dtype)
     mx.eval(out)
     return out
 
