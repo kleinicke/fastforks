@@ -1,0 +1,5 @@
+rtdetrv2-s-coco 800 1344 1
+rtdetrv2-l-coco 800 1344 1
+rtdetrv2-x-coco 800 1344 1
+dfine-l-coco 800 1344 1
+dfine-n-coco 800 1344 1

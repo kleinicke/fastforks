@@ -315,6 +315,27 @@ def test_upsample2x_equals_nearest_interpolate(hw: tuple[int, int], channels_las
         assert y.is_contiguous(memory_format=torch.channels_last)
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize("depthwise", [False, True])
+@pytest.mark.parametrize(("k", "stride"), [(1, 1), (3, 1), (3, 2)])
+def test_conv_silu_matches_conv_then_silu(depthwise: bool, k: int, stride: int) -> None:  # noqa: FBT001 - parametrized
+    """`conv_silu` (fvm epilogue / depthwise kernel; RT-DETR, D-FINE) = `silu(conv(x))` of the same convs in fp16."""
+    _cuda("cuda")
+    from fastforks.detection._convs import Convs, DepthwiseConvs, FusedConvs  # noqa: PLC0415
+    from fastforks.kernels import cudnn_hacc  # noqa: PLC0415
+
+    dev = torch.device("cuda")
+    cv = (DepthwiseConvs if depthwise else FusedConvs)(cudnn_hacc.load(dev), dev)
+    torch.manual_seed(k + stride)
+    conv = torch.nn.Conv2d(64, 64, k, stride, k // 2, groups=64 if depthwise else 1)
+    conv = conv.to(dev, torch.float16, memory_format=torch.channels_last)  # as the runners prepare it
+    x = torch.randn(1, 64, 37, 50, device=dev, dtype=torch.float16).contiguous(memory_format=torch.channels_last)
+    with torch.inference_mode():
+        got, want = cv.conv_silu(conv, x), Convs.conv_silu(cv, conv, x)
+    assert got.shape == want.shape
+    torch.testing.assert_close(got, want, rtol=2e-3, atol=2e-3)
+
+
 def test_conv_add_equals_conv_plus_residual() -> None:
     from fastforks.detection._convs import Convs  # noqa: PLC0415
 

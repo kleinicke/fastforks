@@ -37,6 +37,10 @@ class Convs:
         """`relu(c(x))`."""
         return F.relu_(F.conv2d(x, c.weight, c.bias, c.stride, c.padding, c.dilation, c.groups))
 
+    def conv_silu(self, c: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+        """`silu(c(x))`."""
+        return F.silu(self.conv(c, x))
+
     def conv_add(self, c: nn.Conv2d, x: torch.Tensor, res: torch.Tensor) -> torch.Tensor:
         """`c(x) + res`."""
         return F.conv2d(x, c.weight, c.bias, c.stride, c.padding, c.dilation, c.groups).add_(res)
@@ -104,6 +108,12 @@ class FusedConvs(Convs):
             return self._fvm(x, c.weight, c.bias, None, _padding(c), c.stride, 1)
         return torch.cudnn_convolution_relu(x, c.weight, c.bias, c.stride, _padding(c), c.dilation, c.groups)
 
+    def conv_silu(self, c: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+        """`silu(c(x))`, one call where `fvm_conv` runs `c` (SiLU of the fp32 epilogue value, then rounded)."""
+        if self.dense_fvm and _fvm_ok(c):
+            return self._fvm(x, c.weight, c.bias, None, _padding(c), c.stride, 3)
+        return super().conv_silu(c, x)
+
     def conv_add(self, c: nn.Conv2d, x: torch.Tensor, res: torch.Tensor) -> torch.Tensor:
         """`c(x) + res`, one call where `fvm_conv` runs `c`."""
         if self.dense_fvm and _fvm_ok(c):
@@ -163,3 +173,8 @@ class DepthwiseConvs(FusedConvs):
         """`relu(c(x))`."""
         y = self._dw(c, x, 1)
         return super().conv_relu(c, x) if y is None else y
+
+    def conv_silu(self, c: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+        """`silu(c(x))`."""
+        y = self._dw(c, x, 3)
+        return super().conv_silu(c, x) if y is None else y

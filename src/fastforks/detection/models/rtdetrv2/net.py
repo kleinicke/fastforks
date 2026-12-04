@@ -17,6 +17,7 @@ from torch import nn
 from fastforks._core.errors import CheckpointMismatchError
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks.detection._attention import Attention, deformable_sample
+from fastforks.detection._convs import upsample2x
 from fastforks.detection._fold import fold_bn_into, merge_repvgg
 from fastforks.detection._rtdetr import (
     AifiLayer,
@@ -160,7 +161,7 @@ class HybridEncoder(nn.Module):
         for idx in (2, 1):
             high = self.lateral_convs[2 - idx](inner[0])
             inner[0] = high
-            up = F.interpolate(high, scale_factor=2.0, mode="nearest")
+            up = upsample2x(high)
             inner.insert(0, self.fpn_blocks[2 - idx](torch.cat([up, proj[idx - 1]], dim=1)))
         outs = [inner[0]]
         for i in range(2):
