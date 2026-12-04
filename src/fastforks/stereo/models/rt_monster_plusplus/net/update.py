@@ -124,7 +124,7 @@ class BasicMotionEncoder(nn.Module):
 
         cor_disp = torch.cat([cor, disp_, disp_mono_], dim=1) 
         out = F.relu(self.conv(cor_disp))
-        return torch.cat([out, disp], dim=1)
+        return torch.cat([out, disp.to(out.dtype)], dim=1)  # fastforks: no fp32 promotion (the GRU convs round to fp16)
 
 def pool2x(x):
     return F.avg_pool2d(x, 3, stride=2, padding=1)
@@ -600,4 +600,4 @@ class BasicMotionEncoder_mix2(nn.Module):
         out = F.relu(self.conv(cor_disp))
         out_mono = F.relu(self.conv_mono(cor_disp_mono))
 
-        return torch.cat([out, disp, out_mono, disp_mono], dim=1)
+        return torch.cat([out, disp.to(out.dtype), out_mono, disp_mono.to(out.dtype)], dim=1)  # fastforks: as above

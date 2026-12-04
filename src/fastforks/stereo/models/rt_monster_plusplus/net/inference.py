@@ -49,8 +49,9 @@ def _sample(vol, x):
     return F.grid_sample(vol, torch.cat([gx, torch.zeros_like(gx)], -1), padding_mode='border', align_corners=True)
 
 
-def _lookup(geo, disp, coords, ndisps=None):
-    """Combined_Geo_Encoding_Volume.__call__ (same maths, without the per-call host-side unique() check)."""
+def _lookup(geo, disp, coords, ndisps=None, dtype=torch.float32):
+    """Combined_Geo_Encoding_Volume.__call__ (same maths, without the per-call host-side unique() check), written in
+    `dtype`: the update blocks' convs read it (they round it to fp16 under autocast anyway)."""
     r = geo.radius
     b, _, h, w = disp.shape
     dx = torch.linspace(-r, r, 2 * r + 1, device=disp.device).view(1, 1, 2 * r + 1, 1)
@@ -60,7 +61,8 @@ def _lookup(geo, disp, coords, ndisps=None):
         x0 = dx + disp.reshape(b * h * w, 1, 1, 1)
     g = _sample(geo.geo_volume, x0).view(b, h, w, -1)
     c = _sample(geo.init_corr, coords.reshape(b * h * w, 1, 1, 1) - disp.reshape(b * h * w, 1, 1, 1) + dx)
-    return torch.cat([g, c.view(b, h, w, -1)], -1).permute(0, 3, 1, 2).float()  # a channels-last view: no NCHW copy
+    out = g.new_empty((b, h, w, g.shape[-1] + c.shape[-1]), dtype=dtype)
+    return torch.cat([g, c.view(b, h, w, -1)], -1, out=out).permute(0, 3, 1, 2)  # a channels-last view: no NCHW copy
 
 
 def _nchw32(x):
@@ -180,13 +182,14 @@ def _forward(self, image1, image2, selective, upsample):
             geo_fn = Combined_Geo_Encoding_Volume(match_left, match_right, geo_encoding_volume.float(),  # fp16 on CUDA: fp32 sums
                                                   radius=self.args.corr_radius[i])
         b, c, h, w = match_left.shape
+        fdt = match_left.dtype  # the lookups' dtype: what the update convs read
         coords = torch.arange(w, device=match_left.device, dtype=torch.float32).reshape(1, 1, w, 1).expand(b, h, w, 1)
         del match_left, match_right, geo_encoding_volume
         nd = self.ndisps[i - 1] if i > 0 else None
         disp = cur_disp.float()
         for itr in range(iters_list[i]):
             with _f32(dev):
-                geo_feat = _lookup(geo_fn, disp, coords, nd)
+                geo_feat = _lookup(geo_fn, disp, coords, nd, fdt)
                 disp_mono_list[i] = _fit(disp_mono_list[i].float(), disp)
             kw = dict(iter16=(self.args.n_gru_layers == 3), iter08=(self.args.n_gru_layers >= 2 and i >= 1),
                       iter04=(self.args.n_gru_layers >= 1 and i >= 2))
@@ -197,7 +200,7 @@ def _forward(self, image1, image2, selective, upsample):
                     # the update block's convs round it to fp16 anyway)
                     flaw_mono = torch.sub(warp(fr, disp_mono_list[i]), fl, out=torch.empty_like(fl))
                     flaw_stereo = torch.sub(warp(fr, disp), fl, out=torch.empty_like(fl))
-                    geo_feat_mono = _lookup(geo_fn, disp_mono_list[i], coords, nd)
+                    geo_feat_mono = _lookup(geo_fn, disp_mono_list[i], coords, nd, fdt)
                 net_list, mask_feat, delta_disp = self.update_block_mix_stereo(
                     net_list, inp_list, flaw_stereo, disp, geo_feat, flaw_mono, disp_mono_list[i], geo_feat_mono,
                     iter16=False, iter08=False)

@@ -1,0 +1,33 @@
+{"in": [1, 32, 178, 122], "k": 5, "d": 3, "out_c": 32, "dilated_us": 26.9, "phase_us": 116.6, "phase_pack_conv_us": 80.1, "rel_err": "0.00e+00"}
+{"in": [1, 32, 178, 122], "k": 5, "d": 3, "out_c": 32, "dilated_us": 27.8, "phase_us": 116.1, "phase_pack_conv_us": 80.7, "rel_err": "0.00e+00"}
+{"in": [1, 32, 178, 122], "k": 5, "d": 3, "out_c": 32, "dilated_us": 27.9, "phase_us": 114.1, "phase_pack_conv_us": 79.8, "rel_err": "0.00e+00"}
+{"in": [1, 32, 178, 122], "k": 5, "d": 3, "out_c": 32, "dilated_us": 27.3, "phase_us": 116.1, "phase_pack_conv_us": 81.4, "rel_err": "0.00e+00"}
+{"in": [1, 64, 89, 61], "k": 5, "d": 3, "out_c": 64, "dilated_us": 27.3, "phase_us": 118.3, "phase_pack_conv_us": 78.4, "rel_err": "0.00e+00"}
+{"in": [1, 64, 89, 61], "k": 5, "d": 3, "out_c": 64, "dilated_us": 25.7, "phase_us": 116.4, "phase_pack_conv_us": 81.0, "rel_err": "0.00e+00"}
+{"in": [1, 64, 89, 61], "k": 5, "d": 3, "out_c": 64, "dilated_us": 25.8, "phase_us": 116.0, "phase_pack_conv_us": 79.6, "rel_err": "0.00e+00"}
+{"in": [1, 64, 89, 61], "k": 5, "d": 3, "out_c": 64, "dilated_us": 26.2, "phase_us": 116.4, "phase_pack_conv_us": 81.1, "rel_err": "0.00e+00"}
+{"in": [1, 64, 89, 61], "k": 5, "d": 3, "out_c": 64, "dilated_us": 26.0, "phase_us": 120.6, "phase_pack_conv_us": 81.7, "rel_err": "0.00e+00"}
+{"in": [1, 64, 89, 61], "k": 5, "d": 3, "out_c": 64, "dilated_us": 23.3, "phase_us": 102.6, "phase_pack_conv_us": 70.9, "rel_err": "0.00e+00"}
+{"in": [1, 128, 45, 31], "k": 5, "d": 3, "out_c": 128, "dilated_us": 23.6, "phase_us": 101.6, "phase_pack_conv_us": 71.0, "rel_err": "0.00e+00"}
+{"in": [1, 128, 45, 31], "k": 5, "d": 3, "out_c": 128, "dilated_us": 23.9, "phase_us": 101.1, "phase_pack_conv_us": 70.7, "rel_err": "0.00e+00"}
+{"in": [1, 128, 45, 31], "k": 5, "d": 3, "out_c": 128, "dilated_us": 23.9, "phase_us": 102.1, "phase_pack_conv_us": 70.7, "rel_err": "0.00e+00"}
+{"in": [1, 128, 45, 31], "k": 5, "d": 3, "out_c": 128, "dilated_us": 23.7, "phase_us": 102.8, "phase_pack_conv_us": 72.7, "rel_err": "0.00e+00"}
+{"in": [1, 128, 45, 31], "k": 5, "d": 3, "out_c": 128, "dilated_us": 23.8, "phase_us": 102.9, "phase_pack_conv_us": 71.9, "rel_err": "0.00e+00"}
+{"in": [1, 128, 45, 31], "k": 5, "d": 3, "out_c": 128, "dilated_us": 23.7, "phase_us": 102.2, "phase_pack_conv_us": 70.6, "rel_err": "0.00e+00"}
+{"in": [1, 128, 45, 31], "k": 5, "d": 3, "out_c": 128, "dilated_us": 24.2, "phase_us": 103.0, "phase_pack_conv_us": 71.4, "rel_err": "0.00e+00"}
+{"in": [1, 128, 45, 31], "k": 5, "d": 3, "out_c": 128, "dilated_us": 24.1, "phase_us": 103.3, "phase_pack_conv_us": 72.0, "rel_err": "0.00e+00"}
+{"in": [1, 128, 45, 31], "k": 5, "d": 3, "out_c": 128, "dilated_us": 23.8, "phase_us": 102.3, "phase_pack_conv_us": 70.8, "rel_err": "0.00e+00"}
+{"in": [1, 128, 45, 31], "k": 5, "d": 3, "out_c": 128, "dilated_us": 24.2, "phase_us": 103.2, "phase_pack_conv_us": 72.1, "rel_err": "0.00e+00"}
+{"in": [1, 128, 45, 31], "k": 3, "d": 2, "out_c": 128, "dilated_us": 24.4, "phase_us": 103.1, "phase_pack_conv_us": 71.0, "rel_err": "2.16e-03"}
+{"in": [1, 128, 45, 31], "k": 3, "d": 5, "out_c": 128, "dilated_us": 24.6, "phase_us": 105.9, "phase_pack_conv_us": 74.6, "rel_err": "0.00e+00"}
+{"in": [1, 128, 45, 31], "k": 3, "d": 8, "out_c": 128, "dilated_us": 30.1, "phase_us": 130.4, "phase_pack_conv_us": 72.6, "rel_err": "0.00e+00"}
+{"in": [1, 128, 45, 31], "k": 3, "d": 3, "out_c": 128, "dilated_us": 25.8, "phase_us": 105.0, "phase_pack_conv_us": 74.4, "rel_err": "0.00e+00"}
+{"in": [1, 128, 45, 31], "k": 3, "d": 2, "out_c": 128, "dilated_us": 24.6, "phase_us": 102.7, "phase_pack_conv_us": 70.7, "rel_err": "2.67e-03"}
+{"in": [1, 128, 45, 31], "k": 3, "d": 12, "out_c": 128, "dilated_us": 24.5, "phase_us": 102.2, "phase_pack_conv_us": 70.1, "rel_err": "2.91e-03"}
+{"in": [1, 128, 45, 31], "k": 3, "d": 7, "out_c": 128, "dilated_us": 25.6, "phase_us": 102.2, "phase_pack_conv_us": 70.7, "rel_err": "2.14e-03"}
+{"in": [1, 128, 45, 31], "k": 3, "d": 4, "out_c": 128, "dilated_us": 22.8, "phase_us": 106.3, "phase_pack_conv_us": 74.4, "rel_err": "2.20e-03"}
+{"in": [1, 128, 45, 31], "k": 3, "d": 18, "out_c": 128, "dilated_us": 24.7, "phase_us": 104.7, "phase_pack_conv_us": 72.8, "rel_err": "0.00e+00"}
+{"in": [1, 128, 45, 31], "k": 3, "d": 12, "out_c": 128, "dilated_us": 24.3, "phase_us": 102.1, "phase_pack_conv_us": 70.7, "rel_err": "2.05e-03"}
+{"in": [1, 128, 45, 31], "k": 3, "d": 6, "out_c": 128, "dilated_us": 22.6, "phase_us": 106.0, "phase_pack_conv_us": 74.7, "rel_err": "2.72e-03"}
+TOTAL {"convs": 31, "dilated_us": 777.4, "phase_us": 3348.4, "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+rc=0

@@ -1,0 +1,11 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 227 items / 226 deselected / 1 selected
+
+tests/test_kernels_structure.py::test_kernels_passes_convert_as_before[rt-monster-plusplus-mix-all@1] PASSED [100%]
+
+====================== 1 passed, 226 deselected in 2.91s =======================
+rc=0

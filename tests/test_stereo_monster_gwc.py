@@ -1,9 +1,12 @@
 """Selective RT-MonSter++ stereo warps, including the upstream grid convention and zero border."""
 
+from types import SimpleNamespace
+
 import pytest
 import torch
 
 from fastforks.kernels import monster_gwc
+from fastforks.stereo.models.rt_monster_plusplus.net.inference import _lookup
 from fastforks.stereo.models.rt_monster_plusplus.net.submodule import build_gwc_volume_selective
 
 
@@ -41,3 +44,20 @@ def test_selective_channels_last_matches_nchw(batch: int, channels: int, groups:
     cl = monster_gwc.volume(left, right, samples, depth, groups)
     nchw = monster_gwc.volume(left.contiguous(), right.contiguous(), samples, depth, groups)
     assert torch.equal(cl, nchw)
+
+
+@pytest.mark.parametrize("ndisps", [None, 8])
+def test_lookup_in_fp16_matches_fp32_cast(ndisps) -> None:
+    """`_lookup(..., dtype=fp16)` (the kernels/portable fp16 path) writes the fp32 lookup rounded to fp16."""
+    torch.manual_seed(0)
+    b, h, w, r, c = 1, 5, 11, 2, 3
+    geo = SimpleNamespace(
+        radius=r, geo_volume=torch.randn(b * h * w, c, 1, ndisps or w), init_corr=torch.randn(b * h * w, 1, 1, w)
+    )
+    disp = torch.rand(b, 1, h, w) * (w - 1)
+    coords = torch.arange(w, dtype=torch.float32).reshape(1, 1, w, 1).expand(b, h, w, 1)
+    ref = _lookup(geo, disp, coords, ndisps)
+    out = _lookup(geo, disp, coords, ndisps, torch.float16)
+    assert out.dtype == torch.float16
+    assert out.is_contiguous(memory_format=torch.channels_last)
+    assert torch.equal(out, ref.half())

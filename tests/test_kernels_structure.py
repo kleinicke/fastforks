@@ -286,10 +286,12 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
         },
     ),
     "psmnet-sceneflow@1": (475, 133, {"Conv2d.forward": 61, "Conv3d.forward": 22, "ConvTranspose3d.forward": 6}),
-    "rt-monster-plusplus-mix-all@1": (
+    "rt-monster-plusplus-mix-all@1": (  # BasicConv(_IN): fused LeakyReLU epilogue (2026-12-04)
         759,
         53,
         {
+            "BasicConv.forward": 13,
+            "BasicConv_IN.forward": 11,
             "BatchNorm2d.forward": 9,
             "BatchNorm3d.forward": 4,
             "Conv2d.forward": 262,
