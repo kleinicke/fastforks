@@ -336,7 +336,9 @@ def forward(m: Any, ref: str, want: dict[str, np.ndarray] | None) -> tuple[dict[
             boxes, labels = m._check_exemplars(p.get("input_boxes"), p.get("input_boxes_labels"), p.get("text"))
             boxes = _normalised(boxes, emb.image_size)
             with m._session():
-                out = m._runner.segment_concept(dict(emb.features), p.get("text"), boxes, labels)
+                out = m._runner.segment_concept(m._features(emb), p.get("text"), boxes, labels)
+            if isinstance(out["scores"], np.ndarray):  # an array runner (MLX)
+                out = {k: torch.from_numpy(np.ascontiguousarray(v)).to(m.device) for k, v in out.items()}
             q = torch.from_numpy(want[f"{prefix}mask_query"]).long().to(m.device)
             maps |= {f"{prefix}{k}": out[k] for k in ("scores", "boxes")} | {
                 f"{prefix}pred_masks": out["pred_masks"][q]

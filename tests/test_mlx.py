@@ -3534,3 +3534,16 @@ def test_mlx_pil_bilinear_matches_host(shape):
     want = (pil_bilinear_host(image.astype(np.float32), (640, 640)) / np.float32(255)).transpose(0, 2, 3, 1)
     for given in (image, image.astype(np.float32) / np.float32(255)):  # uint8 levels, floats in [0, 1]
         np.testing.assert_array_equal(np.asarray(prepare(given, 640)), want)
+
+
+@pytest.mark.parametrize("shape", [(480, 640), (1080, 1920), (97, 2111), (352, 500), (600, 352), (1, 1)])
+def test_mlx_torch_u8_bilinear_matches_torch(shape):
+    """`shared.mlx_pil.torch_u8_bilinear` (the CLIPSeg input resize) is torch's CPU antialiased uint8 resize."""
+    mx = pytest.importorskip("mlx.core")
+    if not mx.metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks.shared.mlx_pil import torch_u8_bilinear  # noqa: PLC0415 - optional (the mlx extra)
+
+    image = np.random.default_rng(shape[1]).integers(0, 256, (1, 3, *shape), dtype=np.uint8)
+    want = torch.nn.functional.interpolate(torch.from_numpy(image), (352, 352), mode="bilinear", antialias=True)
+    np.testing.assert_array_equal(np.asarray(torch_u8_bilinear(mx.array(image), (352, 352))), want.numpy())

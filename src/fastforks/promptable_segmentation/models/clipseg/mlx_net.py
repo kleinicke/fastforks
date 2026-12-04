@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core import mlx as mlx_core
-from fastforks._core.mlx import mx, to_mx, to_torch
+from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_vit
 
@@ -212,12 +212,15 @@ class MlxClipSeg:
         y = mx.maximum(_up(p, "dec.up1", y), 0)
         return _up(p, "dec.up2", y)[..., 0].astype(mx.float32)
 
-    # the runner's torch boundary: the features stay float32 CPU tensors between the two calls (the task API's)
-    def embed(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
-        """The extracted activations `layer3`, `layer6`, `layer9` of a normalised `[B, 3, 352, 352]` tensor."""
-        hs = self.encode(to_mx(x))
-        return {f"layer{i}": to_torch(h) for i, h in zip(EXTRACT, hs, strict=True)}
+    # the runner's NumPy boundary: the features stay float32 host arrays between the two calls (the task API's)
+    def embed(self, x: mx.array) -> dict[str, np.ndarray]:
+        """The extracted activations `layer3`, `layer6`, `layer9` (float32) of a normalised `[B, 3, 352, 352]` array."""
+        hs = [h.astype(mx.float32) for h in self.encode(x)]
+        mx.eval(*hs)
+        return {f"layer{i}": np.array(h) for i, h in zip(EXTRACT, hs, strict=True)}
 
-    def segment(self, features: dict[str, torch.Tensor], cond: mx.array) -> torch.Tensor:
-        """`features` of `embed` and the text embedding -> the logits `[B, 352, 352]` (float32 CPU tensor)."""
-        return to_torch(self.decode(tuple(to_mx(features[f"layer{i}"]) for i in EXTRACT), cond))
+    def segment(self, features: dict[str, np.ndarray], cond: mx.array) -> np.ndarray:
+        """`features` of `embed` and the text embedding -> the logits `[B, 352, 352]` float32."""
+        y = self.decode(tuple(mx.array(features[f"layer{i}"]) for i in EXTRACT), cond).astype(mx.float32)
+        mx.eval(y)
+        return np.array(y)
