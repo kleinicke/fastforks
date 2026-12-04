@@ -1,5 +1,6 @@
 """RT-MonSter++ kernels: ReLUs in the conv / InstanceNorm epilogues and the motion encoders' in-place cat slices give
-the bits of the standalone ReLU passes and `torch.cat` (`prepare_part(fuse_relu=False)`)."""
+the bits of the standalone ReLU passes and `torch.cat` (`prepare_part(fuse_relu=False)`); the fused ConvGRU (merged z|r
+conv, fp32 gate kernels) stays within fp16 rounding of the upstream one (`fuse_gru=False`)."""
 
 import copy
 
@@ -50,3 +51,26 @@ def test_relu_fusion_is_exact(kind: str, batch: int) -> None:
     expected, actual = ref(*inputs), new(*inputs)
     assert actual.shape == expected.shape
     assert torch.equal(actual.float(), expected.float())
+
+
+@pytest.mark.gpu
+@pytest.mark.slow
+@pytest.mark.parametrize("batch", [1, 2])
+@pytest.mark.parametrize("hd", [32, 96])
+@torch.no_grad()
+def test_gru_fusion_matches_upstream(hd: int, batch: int) -> None:
+    torch.manual_seed(0)
+    mod = update.ConvGRU(hd, 128 + 64).cuda().eval().half()
+    for m in mod.modules():
+        if isinstance(m, nn.Conv2d):
+            m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
+    ref, new = copy.deepcopy(mod), copy.deepcopy(mod)
+    dev = torch.device("cuda")
+    prepare_part(ref, dev, fuse_gru=False)
+    prepare_part(new, dev)
+    h = torch.tanh(_x(batch, hd))
+    ctx = _x(batch, 3 * hd).split(hd, 1)  # channel slices of the context conv output, as upstream
+    xs = (_x(batch, 128), _x(batch, 64).contiguous())  # channels-last motion features, an NCHW interpolated state
+    expected = ref(h.clone(), *ctx, *xs).float()
+    actual = new(h.clone(), *ctx, *xs).float()
+    assert (actual - expected).abs().max().item() < 4e-3

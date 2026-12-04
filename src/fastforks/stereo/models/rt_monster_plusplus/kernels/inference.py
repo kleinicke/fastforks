@@ -11,12 +11,14 @@ The portable path (`net/inference.py` `forward_fast`: fp16 weights, fp16 autocas
   - every other ReLU joins the epilogue of the conv / InstanceNorm before it (`Sequential(conv | InstanceNorm, ReLU)`,
     the disparity heads, the motion encoders; exact: ReLU commutes with the fp16 rounding); the motion encoders' convs
     write their channel slices of the concatenated outputs directly (`conv_ep_into`, no `torch.cat`)
+  - the ConvGRUs as one z|r conv + the q conv, the gates in two kernels (`gru_zr` / `gru_update`, fp32 gate math)
 The disparity states, the lookups, the mono scale / shift fit, the warps and the upsampling stay fp32 as portable.
 """
 
 import torch
 from torch import nn
 
+from fastforks._core.kernels import linear
 from fastforks._core.patch import base_type, override
 from fastforks.kernels import monster_gwc, stereo_ops
 from fastforks.shared import cnn_kernels
@@ -115,6 +117,37 @@ def _motion_mix2_forward(
     return out
 
 
+def _gru_forward(
+    self: nn.Module, h: torch.Tensor, cz: torch.Tensor, cr: torch.Tensor, cq: torch.Tensor, *x_list: torch.Tensor
+) -> torch.Tensor:
+    """ConvGRU: one z|r conv (`convzr`, biases in the epilogue), the gates as two `igev` kernels with fp32 math.
+
+    `gru_zr`: z = sigmoid(zr + cz), r * h written over h's slice of [h | x] (the q conv's input); `gru_update`:
+    h = (1 - z) h + z tanh(q + cq) in place (h is the update block's own state). Upstream: 10 elementwise passes.
+    """
+    h = h.contiguous(memory_format=torch.channels_last)
+    hd = h.shape[1]
+    hx = _cat16([h, *x_list])
+    zr = conv_ep(self.convzr, hx)
+    czr, cq = _cat16([cz, cr]), cq.contiguous(memory_format=torch.channels_last)
+    p = h.numel() // hd
+    k = cnn_kernels.kernels(h.device)
+    k.launch("gru_zr", *linear(p * hd), zr, czr, h, hd, hx, hx.shape[1], p, hd)
+    k.launch("gru_update", *linear(p * hd), conv_ep(self.convq, hx), cq, zr, h, hd, p, hd)
+    return h
+
+
+def _merge_gru_convs(part: nn.Module) -> None:
+    """Give every ConvGRU of `part` its merged z|r conv (before `prepare_generic`, which then routes it)."""
+    for g in [m for m in part.modules() if base_type(m) is update.ConvGRU]:
+        z, r = g.convz, g.convr
+        zr = nn.Conv2d(z.in_channels, 2 * z.out_channels, z.kernel_size, padding=z.padding)
+        zr.weight.data = torch.cat([z.weight.data, r.weight.data]).contiguous(memory_format=torch.channels_last)
+        zr.bias.data = torch.cat([z.bias.data, r.bias.data])
+        g.convzr = zr
+        override(g, _gru_forward)
+
+
 def _fuse_relus(model: nn.Module) -> int:
     """`Sequential(.., conv | InstanceNorm, ReLU)`: the ReLU joins the kernel before it (its slot becomes Identity)."""
     n = 0
@@ -155,11 +188,14 @@ _MODULE_FORWARDS = {
 }
 
 
-def prepare_part(part: nn.Module, device: torch.device, *, fuse_relu: bool = True) -> int:
+def prepare_part(part: nn.Module, device: torch.device, *, fuse_relu: bool = True, fuse_gru: bool = True) -> int:
     """Route the convs / norms of an fp16 channels-last `part` through the kernels; returns the number of convs.
 
-    `fuse_relu=False` keeps the standalone ReLU passes and the upstream motion encoder / head forwards (A/B, tests).
+    `fuse_relu=False` keeps the standalone ReLU passes and the upstream motion encoder / head forwards, `fuse_gru=False`
+    the upstream ConvGRU (A/B, tests).
     """
+    if fuse_gru:
+        _merge_gru_convs(part)
     cnn_kernels.prepare_generic(part, device)
     n = 0
     for m in part.modules():
