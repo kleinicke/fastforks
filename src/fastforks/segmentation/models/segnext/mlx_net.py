@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import metal_kernel, mx
+from fastforks._core.mlx import fixed_mean, metal_kernel, mx
 from fastforks.kernels.graph_mlx.ops import _ERF4, auto_layer_norm
 from fastforks.shared import mlx_port
 from fastforks.shared.mlx_convcore import conv1x1, conv1x1_ok
@@ -351,8 +351,8 @@ class MlxSegNeXt:
         w, b, eps = norm
         n, h, wd, c = x.shape
         g = x.astype(mx.float32).reshape(n, h * wd, GROUPS, c // GROUPS)
-        mean = mx.mean(g, axis=(1, 3), keepdims=True)
-        var = mx.mean(mx.square(g - mean), axis=(1, 3), keepdims=True)
+        mean = fixed_mean(g, (1, 3))
+        var = fixed_mean(mx.square(g - mean), (1, 3))
         return (((g - mean) * mx.rsqrt(var + eps)).reshape(x.shape) * w + b).astype(self.dtype)
 
     def _conv_module(self, x: mx.array, m: tuple[_Pointwise, tuple[mx.array, mx.array, float] | None]) -> mx.array:
