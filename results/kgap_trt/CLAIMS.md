@@ -7,3 +7,4 @@ CLAIM opus-a3abd159 memfof, metric3d-vit-large, rt-monster-plusplus (TRT-gap pro
 CLAIM opus-a3abd159 detr/rcnn/rtdetrv2 input step + ResNet stem pool (detection, kernels) 2026-12-04
 CLAIM opus-a3abd159 swin2sr, hat (swin_sr shared: TRT/compile-gap profile + kernel fixes) 2026-12-04
 CLAIM opus-a3abd159 fvm_conv tile rule (shared conv_ops, bit-exact) + rtdetr/dfine SiLU epilogue 2026-12-04
+CLAIM opus-a3abd159 new kernel: fused residual add + LayerNorm with window gather/scatter (sr_norm `sr_addnorm*`; sam2 Hiera blocks, post-norm decoders) 2026-12-04
