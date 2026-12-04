@@ -32,6 +32,23 @@ class ConvGRU(nn.Module):
 
     def forward(self, h, cz, cr, cq, *x_list):
 
+        if h.dim() == 4 and h.is_contiguous(memory_format=torch.channels_last) and not torch.is_grad_enabled():
+            # channels-last h with NCHW x: torch.cat would make a slow permuting copy per call (2 x 0.7 ms at 1/4 res);
+            # fill one channels-last [h, x] buffer instead and overwrite its h slice with r*h for the q conv (same values)
+            parts = [t.to(h.dtype) for t in x_list]
+            hd = h.shape[1]
+            hx = torch.empty((h.shape[0], hd + sum(t.shape[1] for t in parts), *h.shape[2:]), dtype=h.dtype,
+                             device=h.device, memory_format=torch.channels_last)
+            hx[:, :hd].copy_(h)
+            start = hd
+            for t in parts:
+                hx[:, start:start + t.shape[1]].copy_(t)
+                start += t.shape[1]
+            z = torch.sigmoid(self.convz(hx) + cz)
+            r = torch.sigmoid(self.convr(hx) + cr)
+            torch.mul(r, h, out=hx[:, :hd])
+            q = torch.tanh(self.convq(hx) + cq)
+            return (1-z) * h + z * q
         x = torch.cat([t.to(h.dtype) for t in x_list], dim=1)  # a mixed fp16 / fp32 list: the convs round it to fp16 anyway
         hx = torch.cat([h, x], dim=1)
         z = torch.sigmoid(self.convz(hx) + cz)
