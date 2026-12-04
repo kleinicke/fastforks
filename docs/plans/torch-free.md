@@ -55,6 +55,8 @@ Torch-free (warm cache, NumPy or torch outputs):
 | Stereo: all families but the rig path (GREAT-IGEV, BridgeDepth, CAS-GWCNet, CFNet, GWCNet, HITNet, NMRF, PSMNet, MonSter and ++, DEFOM, WAFT, FoundationStereo, IGEV / selective / ++, AANet, DLNR, RAFT-Stereo, CREStereo) (`stereo/models/*`) | one ref each (`TORCH_FREE["stereo"]`) | portable (+ kernels where the family has them) | plain (uncalibrated) calls only; `stereo/_mlx.py` (`MlxStereo`, `twin_context`) builds the net from the skeleton, `Params` live in `params.py`, weights go through `mlx_port.tensor`; calibrated (`rig`) calls and `run_many` still bridge through CPU torch |
 | Interpolation: RIFE, FILM, EMA-VFI, GIMM-VFI (`interpolation/models/*`) | one ref each (`TORCH_FREE["interpolation"]`) | portable | `mlx.py` array runners (`batch` as before), `Params` in `params.py`; the task scales and pads in NumPy (`scale_host`, `pad_to_host`); EMA-VFI's window constants in `_host.py` (bit-exact to the torch ones) |
 | Restoration: NAFNet, Compact, SPAN, Real-ESRGAN, Restormer, RealPLKSR, CodeFormer, GFPGAN, LaMa, DAT, DRCT, HAT, Swin2SR, SwinIR, UVDoc (`restoration/models/*`) | one ref each (`TORCH_FREE["restoration"]`) | portable (+ kernels where the family has them) | `mlx.py` array runners, `Params` in `params.py`; the task pads in NumPy (`restoration/_host.py`: reflect / mirror to a multiple); position biases and the Swin V2 logit scale computed once through `swin.derived` / `swin.relative_bias`; module types checked with `mlx_skeleton.is_a`. LaMa's mask goes through the NumPy call. SeedVR2 (`params.py`, `mlx.py`, `mlx_net.py` moved out of `net/`; NumPy plans and RoPE, `shared/torch_rng` emulates torch's CPU `randn`, bit-exact bicubic-antialias resize) |
+| Promptable segmentation: CLIPSeg (`promptable_segmentation/models/clipseg`) | `clipseg` | portable | `mlx.py` array runner, `params.py`; the processor's uint8 antialiased resize is `mlx_pil.torch_u8_bilinear`; `_api.py` has the NumPy path for text prompts (embeddings stay tensors with torch outputs) |
+| Promptable segmentation: InsID3 (`promptable_segmentation/models/insid3`) | `insid3-vitl16` | portable | `mlx.py` array runner, `params.py`; `match.py` is the matching and clustering in NumPy, in the summation order of PyTorch's CPU kernels; `_api.py` has the NumPy path for reference images and masks |
 
 Not yet, by kind of MLX port (`fastforks.shared.mlx_port`, `mlx_wrap`):
 
@@ -249,18 +251,32 @@ Left in multiview: `anysplat`, `depthsplat`, `mapanything`, `mvsanywhere`, `mvsp
 `triposr`. All but the image-to-3D `triposr` take or require cameras, so the camera checks of `_api.py` have to move to
 NumPy first; the splatting families also need `Gaussians` as arrays.
 
+## Done 2026-12-04: promptable segmentation, CLIPSeg
+
+The text-prompt path of the task API takes array runners (`Runner.select_concepts`, `ConceptSegmentationModel`,
+`ImageEmbeddings`); point / box / mask prompts, video and the in-context API still compute in torch. M1 Pro cold start
+to the first mask: about 1.1 to 0.55 s; outputs bit for bit those of the torch-boundary runner.
+
+## Done 2026-12-04: promptable segmentation, InsID3
+
+The in-context call (`InContextSegmentationModel`) takes array runners. The matching and clustering moved to NumPy
+(`match.py`): the matrix products are the same Accelerate calls, but torch's CPU reductions (normalisation, means,
+quantile) had to be reproduced in their own summation order to keep the outputs bit for bit. The cluster merge rounds
+update the distance matrix in blocks of rows on four threads (torch ran them multi-threaded). One case differs by single
+ulps: a 1-row matrix times a vector when the whole target falls into one cluster.
+
 ## Remaining task areas (scan 2026-12-02)
 
 A scan with a torch-blocking import finder (the `tests/test_torch_free.py` method) over every task package: the tasks
 with no ref in `TORCH_FREE` are `multiview`, `promptable_segmentation` and `volume`; every other task has array runners
-(`multiview` has four families since 2026-12-04, above). Their remaining model modules import torch eagerly, and the
+(`multiview` has four families and `promptable_segmentation` CLIPSeg and InsID3 since 2026-12-04, above). Their remaining model modules import torch eagerly, and the
 task API itself uses torch tensors as the data model, so each is a task-level port like the depth one (array path in the
 API, lazy torch, array runners), not a per-family one:
 
 | Task | Size of the torch surface | What has to move |
 |---|---|---|
 | multiview (`patchmatchnet`, `mvsanywhere`, `mvsplat`, `depthsplat`, `resplat`, `anysplat`, `mapanything`, `triposr`) | `_api.py` 580 lines (52 torch lines), `_fuse.py`, `_video.py`, `_gaussians.py`, per-family `model.py` | `Scene` result fields as arrays, `unproject` / `extrinsics` / fusion in NumPy, camera checks, `_rig`, per-family `model.py` split (torch module vs `Params` + array runner) |
-| promptable_segmentation (SAM, SAM-HQ, MobileSAM, EfficientViT-SAM, SAM 2/3, EdgeTAM, CLIPSeg, InsID3) | `_api.py` 1061 lines (62 torch lines), `_runner.py`, `video_instances.py`, `_sam_mlx.py` | prompt checks and scaling in NumPy, `ImageEmbeddings` (saved with `torch.load`) as arrays, masks resized in MLX, video tracker state |
+| promptable_segmentation (SAM, SAM-HQ, MobileSAM, EfficientViT-SAM, SAM 2/3, EdgeTAM) | `_api.py` 1061 lines (62 torch lines), `_runner.py`, `video_instances.py`, `_sam_mlx.py` | prompt checks and scaling in NumPy, `ImageEmbeddings` (saved with `torch.load`) as arrays, masks resized in MLX, video tracker state |
 | volume (TotalSegmentator, nnInteractive, nnFoundation) | `_nnunet.py` 1327 lines, `_api.py`, `_post.py`, `_resample.py` | nnU-Net planning / sliding window / resampling / post-processing in NumPy (`volume/_mlx.py` already runs the net on MLX) |
 
 The "151 graph modules" count above is stale: 208 files now mention `mlx_graph`, `mlx_wrap.port` or `GRAPH_RUNNERS`

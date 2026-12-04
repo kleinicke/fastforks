@@ -202,6 +202,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
     ),
     "edges": ("anyline@1", "mlsd@1", "hed@1", "lineart@1", "lineart-anime@1", "pidinet@1", "teed@1"),
     "matting": ("u2net@1", "isnet@1", "ben2@1", "birefnet@1", "inspyrenet@1", "vitmatte-s@1"),
+    "promptable_segmentation": ("clipseg@1", "insid3-vitl16@1"),
     "stereo": (
         "great-igev-kitti@1",
         "bridgedepth-sf@1",
@@ -394,6 +395,20 @@ m = getattr(fastforks, spec["task"]).load(
     spec["ref"], device="mlx", mode=spec["mode"], dtype=spec["dtype"], **spec["options"]
 )
 assert m.backend.device == "mlx" and m.backend.mode == spec["mode"], m.backend
+if "concepts" in spec:  # concept goldens: each text prompt's raw output (as `test_golden.forward`), and a full call
+    fastforks.set_outputs("numpy")
+    r = m(args[0], text=spec["concepts"][0][1], score_threshold=0.0)
+    assert len(r.masks) == len(r.scores) > 0 and isinstance(r.masks, np.ndarray)
+    emb, got = m.get_image_embeddings(args[0]), {}
+    for prefix, text in spec["concepts"]:
+        with m._session():
+            out = m._runner.segment_concept(m._features(emb), text)
+        got |= {f"{prefix}{k}": out[k] for k in ("scores", "boxes")}
+        got[f"{prefix}pred_masks"] = out["pred_masks"][guide[f"{prefix}mask_query"]]
+    assert all(isinstance(v, np.ndarray) for v in got.values()), {k: type(v) for k, v in got.items()}
+    np.savez(spec["outputs"], **got)
+    done()
+    sys.exit()
 r = m(*args, outputs="numpy", **spec["kwargs"], **guide)
 extras = dict(getattr(r, "extras", {}) or {})
 def read(k):
@@ -443,6 +458,7 @@ def _inputs(task: str, want: dict[str, np.ndarray], model: Any) -> list[np.ndarr
         "pose",
         "ocr",
         "calibration",
+        "promptable_segmentation",
     }:
         return [img]
     msg = f"no torch-free golden call for task {task!r} yet"
@@ -456,7 +472,7 @@ def test_mlx_without_torch(ref, tmp_path):
     import torch  # noqa: PLC0415 - the parent compares in torch, the child never imports it
 
     from synth import prompt_kwargs  # noqa: PLC0415
-    from test_golden import API, TASK, _check, golden, options, outputs  # noqa: PLC0415
+    from test_golden import API, TASK, _check, concepts, golden, options, outputs  # noqa: PLC0415
 
     if importlib.util.find_spec("mlx") is None:
         pytest.skip("no mlx")
@@ -475,6 +491,14 @@ def test_mlx_without_torch(ref, tmp_path):
             }
             if task == "depth":  # the depth prompt of a prompted model, as the golden test builds it
                 guide |= {f"kw_{k}": v for k, v in prompt_kwargs(m).items()}
+            prompted: dict[str, Any] = {}
+            if task == "promptable_segmentation" and "text" in m.prompts:  # text-only concept models
+                texts = [(k, p["text"]) for k, p in concepts().items() if "input_boxes" not in p]
+                prompted["concepts"] = texts
+                guide |= {f"kw_{k}mask_query": want[f"{k}mask_query"].astype(np.int64) for k, _ in texts}
+            if task == "promptable_segmentation" and "reference" in m.prompts:  # in-context: the golden's reference
+                guide["kw_reference_images"] = want["reference"].round().astype(np.uint8)
+                guide["kw_reference_masks"] = want["reference_mask"] > 0.5
             if task == "pose" and m.needs_boxes:  # the golden's person boxes
                 guide["kw_boxes"] = np.asarray(want["boxes"], np.float32)
             np.savez(tmp_path / "in.npz", **{f"arg{i}": a for i, a in enumerate(_inputs(task, want, m))}, **guide)
@@ -492,7 +516,7 @@ def test_mlx_without_torch(ref, tmp_path):
                 "keys": keys,
                 "inputs": str(tmp_path / "in.npz"),
                 "outputs": str(tmp_path / "out.npz"),
-            }
+            } | prompted
             _ok(_blocked(CHILD, json.dumps(spec)))
             with np.load(tmp_path / "out.npz") as z:
                 got = {k: torch.from_numpy(z[k]).float() for k in z.files}
