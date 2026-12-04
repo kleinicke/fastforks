@@ -279,6 +279,20 @@ def conv(x: mx.array, c: Conv) -> mx.array:
     return mx.conv2d(x, w, stride=stride, padding=padding) + b
 
 
+def wide_conv(x: mx.array, c: Conv, run: Callable[[mx.array, Conv], mx.array] = conv) -> mx.array:
+    """`run(x, c)` of a context convolution on unnormalised features: float32, saturated to `x`'s dtype's finite range.
+
+    MLX's float16 Winograd overflows in its transforms on inputs in the hundreds (even for outputs near 1) and on
+    large outputs, and the NaNs it makes spread over the whole disparity map. Context convolutions run once per pair.
+    """
+    if x.dtype == mx.float32:
+        return run(x, c)
+    w, b, stride, padding = c
+    y = run(x.astype(mx.float32), (w.astype(mx.float32), b.astype(mx.float32), stride, padding))
+    top = mx.finfo(x.dtype).max
+    return mx.clip(y, -top, top).astype(x.dtype)
+
+
 def deconv(x: mx.array, c: Conv) -> mx.array:
     """A transposed 2-D convolution (`[Cout, kh, kw, Cin]`) or 3-D one (`[Cin, Cout, kd, kh, kw]`, stride 2)."""
     w, b, stride, padding = c

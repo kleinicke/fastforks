@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX `monster-plusplus-mix-all` (and the MonSter context convolutions) and `defom-stereo-vitl-sceneflow` in float16 (the default) returned an all-NaN disparity on large pairs (1024x1536; MonSter++ also on a white pair): MLX's float16 Winograd convolution overflows in the context encoder. Those convolutions run in float32 now, saturated to the float16 range (M1 Pro 1024x1536: mean difference from the float32 run 0.002 px DEFOM, 0.004 px MonSter++; warm time 8.31 -> 8.30 s and 9.50 -> 9.45 s, peak memory unchanged at 5.25 and 3.85 GB).
 - MLX: the shared graph executor's `torch.var` / `torch.std` form without a correction mode accumulates float16 in float32 (MLX's float16 sum of squares is inf past 65504; a 300x300 map of +-4 gave NaN). No shipped model was seen to reach it in float16.
 - MLX PP-OCRv5 mobile in float16 (the default) found no text on larger images: the squeeze-excitation means overflowed
   float16 and the detector map became NaN. They are summed in float32 now (the table page at 1.5x to 8x: 0 -> 12-13

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
@@ -143,3 +144,20 @@ def test_soft_argmax_needs_disparities(dev):
     k = las2_kernels.stereo_ops.load(dev)
     with pytest.raises(RuntimeError, match="D >= 1"):
         las2_kernels.stereo_ops.soft_argmax(k, torch.zeros(1, 0, 2, 2, device=dev, dtype=torch.float16))
+
+
+def test_mlx_wide_conv_on_large_unnormalised_features() -> None:
+    """MLX's float16 Winograd overflows on inputs in the hundreds: DEFOM-Stereo and MonSter++ disparities were NaN."""
+    mx = pytest.importorskip("mlx.core")
+    from fastforks.shared.igev_blocks import mlx_blocks as bl  # noqa: PLC0415 - needs mlx
+
+    mx.random.seed(0)
+    x = (mx.random.uniform(shape=(1, 64, 96, 256)) * 1000).astype(mx.float16)
+    w = ((mx.random.uniform(shape=(128, 3, 3, 256)) - 0.5) * 2e-4).astype(mx.float16)
+    zero = mx.zeros((128,), mx.float16)
+    want = bl.conv(x.astype(mx.float32), (w.astype(mx.float32), zero.astype(mx.float32), 1, 1))
+    got = bl.wide_conv(x, (w, zero, 1, 1))
+    assert got.dtype == mx.float16
+    np.testing.assert_allclose(np.array(got.astype(mx.float32)), np.array(want), rtol=0, atol=0.01)
+    huge = bl.wide_conv(x, (w * 1e6, zero, 1, 1))  # past float16: saturated, never inf or NaN
+    assert np.isfinite(np.array(huge.astype(mx.float32))).all()
