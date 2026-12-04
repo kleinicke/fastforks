@@ -381,10 +381,17 @@ def _pad(x: torch.Tensor, *, relu: bool) -> torch.Tensor:
         torch.clamp_min(x, 0, out=inner)
     else:
         inner.copy_(x)
-    p[:, 0] = p[:, 1]
-    p[:, -1] = p[:, -2]
-    p[:, :, 0] = p[:, :, 1]
-    p[:, :, -1] = p[:, :, -2]
+    # both borders of an axis in one strided copy (rows 0, h+1 <- 1, h); rows first, so the corners follow
+    if h > 1:
+        p[:, :: h + 1] = p[:, 1 : h + 1 : h - 1]
+    else:
+        p[:, 0] = p[:, 1]
+        p[:, -1] = p[:, -2]
+    if w > 1:
+        p[:, :, :: w + 1] = p[:, :, 1 : w + 1 : w - 1]
+    else:
+        p[:, :, 0] = p[:, :, 1]
+        p[:, :, -1] = p[:, :, -2]
     return p
 
 
