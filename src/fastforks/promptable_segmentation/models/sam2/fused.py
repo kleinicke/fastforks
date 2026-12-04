@@ -21,7 +21,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.errors import BackendUnavailableError
-from fastforks.kernels import flash_hacc
+from fastforks.kernels import flash_hacc, sr_norm
 from fastforks.kernels.dpt_fused import ACT_GELU
 
 from .fast import Neck, neck, pos_embed
@@ -58,9 +58,22 @@ def _pad_heads(t: torch.Tensor, heads: int, d: int, dp: int, dim: int) -> torch.
     return F.pad(t, pad).reshape(*shape[:dim], -1, *shape[dim + 1 :])
 
 
+def _f32(t: torch.Tensor, device: torch.device) -> torch.Tensor:
+    return t.detach().float().contiguous().to(device)
+
+
 def _pool(x: torch.Tensor) -> torch.Tensor:
-    """2 x 2 stride-2 max pooling of a channels-last `[B, H, W, C]` map (upstream `do_pool`, floor)."""
-    return F.max_pool2d(x.permute(0, 3, 1, 2), 2, 2).permute(0, 2, 3, 1)
+    """2 x 2 stride-2 max pooling of a channels-last `[B, H, W, C]` map (upstream `do_pool`, floor).
+
+    One reduction over the strided view: no layout copy of a strided input (the pooled query), no pooling indices.
+    """
+    h, w = x.shape[1] // 2, x.shape[2] // 2
+    return x[:, : 2 * h, : 2 * w].unflatten(2, (w, 2)).unflatten(1, (h, 2)).amax((2, 4))
+
+
+def _ln(x: torch.Tensor, n: _Ln) -> torch.Tensor:
+    """Channel LayerNorm (fp32 statistics) as `sr_norm` rows: PyTorch's row kernel is slow at Hiera's widths."""
+    return sr_norm.layer_norm(x, *n)
 
 
 class _Block:
@@ -76,14 +89,17 @@ class _Block:
         ):
             msg = "dpt_fused SAM 2: expected 2 x 2 query pooling exactly at the width changes and a GELU MLP"
             raise BackendUnavailableError(msg)  # mode="auto" falls back to portable
+        if not (sr_norm.supported(int(blk.dim)) and sr_norm.supported(int(blk.dim_out))):
+            msg = f"sr_norm SAM 2: unsupported LayerNorm width {blk.dim} / {blk.dim_out}"
+            raise BackendUnavailableError(msg)
         self.ws, self.heads, self.pooled, self.dim_out = (
             int(blk.window_size),
             int(a.num_heads),
             pooled,
             int(blk.dim_out),
         )
-        self.n1 = (_half(blk.norm1.weight, device), _half(blk.norm1.bias, device), float(blk.norm1.eps))
-        self.n2 = (_half(blk.norm2.weight, device), _half(blk.norm2.bias, device), float(blk.norm2.eps))
+        self.n1 = (_f32(blk.norm1.weight, device), _f32(blk.norm1.bias, device), float(blk.norm1.eps))
+        self.n2 = (_f32(blk.norm2.weight, device), _f32(blk.norm2.bias, device), float(blk.norm2.eps))
         d = self.dim_out // self.heads
         self.dp = _padded_dim(d) if pad and device.type == "cuda" else None
         if self.dp is None:
@@ -110,6 +126,7 @@ class FusedEncoder:
         t = image_encoder.trunk
         conv = t.patch_embed.proj
         self.k, self.size = k, size
+        sr_norm.load(device)
         self.pos = _half(pos_embed(t, size // int(conv.stride[0])), device)
         self.patch = conv.to(device, torch.float16).to(memory_format=torch.channels_last)
         self.stage_ends = set(t.stage_ends)
@@ -139,8 +156,8 @@ class FusedEncoder:
 
     def _block(self, b: _Block, x: torch.Tensor) -> torch.Tensor:
         k = self.k
-        c, co = x.shape[-1], b.dim_out
-        y = F.layer_norm(x, (c,), *b.n1[:2], b.n1[2])
+        co = b.dim_out
+        y = _ln(x, b.n1)
         shortcut = x if b.short is None else _pool(k.gemm(y, *b.short)).contiguous()
         h, w = shortcut.shape[1:3]
         if b.ws:
@@ -152,7 +169,7 @@ class FusedEncoder:
         else:
             x = k.gemm(self._attention(b, y), *b.proj, res=shortcut)
         rows = x.view(-1, co)
-        hid = k.gemm(F.layer_norm(rows, (co,), *b.n2[:2], b.n2[2]), *b.fc1, act=ACT_GELU)
+        hid = k.gemm(_ln(rows, b.n2), *b.fc1, act=ACT_GELU)
         return k.gemm(hid, *b.fc2, res=rows, out=rows).view(x.shape)
 
     def __call__(self, x: torch.Tensor) -> dict[str, torch.Tensor]:

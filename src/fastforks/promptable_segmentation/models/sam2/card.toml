@@ -40,7 +40,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["dpt_fused", "flash_hacc"]
+kernels = ["dpt_fused", "flash_hacc", "sr_norm"]
 
 [[papers]]
 title = "SAM 2: Segment Anything in Images and Videos"

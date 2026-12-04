@@ -20,6 +20,7 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.deferred_init import skipped_init
+from fastforks._core.patch import override
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from fastforks._core.runner import host
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
@@ -34,7 +35,7 @@ from .net.image_encoder import FpnNeck, ImageEncoder
 from .net.mask_decoder import MaskDecoder
 from .net.position_encoding import PositionEmbeddingSine
 from .net.prompt_encoder import PromptEncoder
-from .net.transformer import TwoWayTransformer
+from .net.transformer import Attention, TwoWayTransformer
 from .video import VIDEO_KEYS, HostCopies, Tracker, VideoModules, prefetch, resize_frame
 
 if TYPE_CHECKING:
@@ -349,6 +350,19 @@ class Portable(_Sam2):
         return (self.trunk, self.net)
 
 
+def _attention_math(self: Attention, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+    """Upstream `Attention.forward` (eval) with plain matmul + softmax attention.
+
+    The prompt decoder attends 8 prompt tokens to 4096 image tokens in float32, where SDPA's memory-efficient kernel
+    takes ~1.1 ms per call and the small matmuls ~0.2 ms (sam2.1-hiera-tiny kernels: 11.8 -> 11.0 ms).
+    """
+    q = self._separate_heads(self.q_proj(q), self.num_heads)
+    k = self._separate_heads(self.k_proj(k), self.num_heads)
+    v = self._separate_heads(self.v_proj(v), self.num_heads)
+    attn = torch.softmax((q * q.shape[-1] ** -0.5) @ k.transpose(-2, -1), dim=-1)
+    return self.out_proj(self._recombine_heads(attn @ v))
+
+
 class GraphedDecode(_Sam2):
     """The prompt decoder from one CUDA graph per prompt layout up to `GRAPH_PROMPTS` prompts (kernels).
 
@@ -420,6 +434,9 @@ class Kernels(GraphedDecode):
         self.no_mem = n.no_mem.to(ctx.device)
         del net.image_encoder
         self.net = net.to(ctx.device)
+        for m in self.net.sam_mask_decoder.modules():
+            if type(m) is Attention:  # not in EdgeTAM (host-bound there: 7.4 -> 8.1 ms, results/kgap_trt/sam2_gap)
+                override(m, _attention_math)
         on = ctx.params.cuda_graphs
         self.encoder_graph = GraphCache(self._encode, graphs=1) if on and ctx.params.cuda_graphs_encoder else None
         self.decode_graphs = GraphCache(self._graph_decode, graphs=GRAPHS, share_inputs=(0, 1, 2)) if on else None

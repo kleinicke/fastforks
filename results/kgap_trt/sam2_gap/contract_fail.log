@@ -1,0 +1,14 @@
+3:_________________ test_every_contract_resolves_without_weights _________________
+46:    import weakref
+68:src/fastforks/_core/mlx.py:61: ModuleNotFoundError
+81:tests/test_contract.py:26: 
+83:src/fastforks/_core/cards.py:388: in contract
+86:src/fastforks/_core/contract.py:117: in resolve
+89:src/fastforks/_core/model.py:1704: in runner_class
+92:src/fastforks/_core/registry.py:470: in import_model
+110:src/fastforks/promptable_segmentation/models/insid3/model.py:37: in <module>
+112:src/fastforks/promptable_segmentation/models/insid3/match.py:18: in <module>
+114:src/fastforks/shared/mlx_resize.py:31: in <module>
+159:    import weakref
+184:src/fastforks/_core/mlx.py:64: MissingDependencyError
+186:FAILED tests/test_contract.py::test_every_contract_resolves_without_weights
