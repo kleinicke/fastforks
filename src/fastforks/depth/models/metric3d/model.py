@@ -29,7 +29,14 @@ from fastforks.kernels.fastbb import Flash64
 from fastforks.shared import cnn_kernels, mlx_wrap
 from fastforks.shared.depth_anything_v2.fast_vit import FastViT
 
-from .net.raft_depth_normal_dpt5 import ConvGRU, LayerNorm2d, RAFTDepthNormalDPT5, Token2Feature, norm_normalize
+from .net.raft_depth_normal_dpt5 import (
+    ConvGRU,
+    LayerNorm2d,
+    RAFTDepthNormalDPT5,
+    Readout,
+    Token2Feature,
+    norm_normalize,
+)
 from .net.vit_dino_reg import Attention, Mlp, vit_large_reg
 from .params import CANONICAL_FOCAL, MAX_DEPTH, geometry
 
@@ -528,6 +535,23 @@ def _layer_norm_nhwc(self: LayerNorm2d, x: torch.Tensor) -> torch.Tensor:
     return y.permute(0, 3, 1, 2)
 
 
+def _readout_broadcast(self: Readout, x: list[torch.Tensor]) -> torch.Tensor:
+    """Upstream `Readout` (class-token path) with a broadcast add instead of adding an expanded copy."""
+    return self.act(self.project_patch(x[0]) + self.project_learn(x[1]))
+
+
+def _token2feature_nhwc(self: Token2Feature, x: list[torch.Tensor]) -> torch.Tensor:
+    """Upstream `Token2Feature` on the channels-last view of the token grid, without its NCHW copy.
+
+    The fp16-accumulate convs read channels-last, so the NCHW copy cost a second copy back. A fractional scale
+    projects before the nearest-neighbor replication (`_project_fine_features`).
+    """
+    x = self.readoper(x).permute(0, 3, 1, 2)
+    if isinstance(self.scale_factor, float):
+        return F.interpolate(self.sample(x), scale_factor=self.scale_factor, mode="nearest")
+    return self.sample(x)
+
+
 def _hacc_convs(module: nn.Module) -> int:
     """Route the decoder's dense fp16 convs through cuDNN fp16-accumulate convs (`Conv2dLoRA` with `r = 0` is plain)."""
     n = 0
@@ -584,6 +608,11 @@ class Kernels(Runner):
             if isinstance(m, LayerNorm2d):
                 m.half()  # the fp16 input's dtype (the statistics stay fp32)
                 override(m, _layer_norm_nhwc)
+        for m in self.net.decoder.token2feature.modules():
+            if isinstance(m, Readout) and m.use_cls_token:
+                override(m, _readout_broadcast)
+            elif isinstance(m, Token2Feature):
+                override(m, _token2feature_nhwc)
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """Metric depth, normals and confidence of a batch."""
