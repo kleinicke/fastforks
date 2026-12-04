@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import attention, fixed_mean, mx
+from fastforks._core.mlx import attention, fixed_mean, mx, runtime_scalar
 from fastforks.shared import mlx_conv
 from fastforks.shared.mlx_skeleton import class_name
 from fastforks.shared.swin_sr import mlx_net as swin
@@ -161,9 +161,14 @@ class _Affine:
     def __init__(self, lab: Any, dtype: mx.Dtype) -> None:  # noqa: ANN401 - torch module
         self.s = _scalar(lambda: float(lab.scale.detach()), dtype)
         self.b = _scalar(lambda: float(lab.bias.detach()), dtype)
+        self.values: tuple[float, float] | None = None  # `s`, `b` read back, on the first call
 
     def __call__(self, x: mx.array) -> mx.array:
-        return x * self.s + self.b
+        # as captured arrays `mx.compile` writes them into the Metal code: one library per block instead of one for all
+        if self.values is None:
+            self.values = (self.s.item(), self.b.item())
+        s, b = self.values
+        return x * runtime_scalar(s, self.s.dtype) + runtime_scalar(b, self.b.dtype)
 
 
 def _se(layer: Any, dtype: mx.Dtype) -> Callable[[mx.array], mx.array]:  # noqa: ANN401 - torch module
