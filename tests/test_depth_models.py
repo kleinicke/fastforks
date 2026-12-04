@@ -13,6 +13,8 @@ from fastforks import BackendUnavailableError, InputError, WeightsError, depth
 from fastforks._core import registry
 from fastforks.depth.models.depth_anything_v2 import model as dav2_model
 from fastforks.depth.models.depth_anything_v2.model import network_size
+from fastforks.depth.models.metric3d import model as metric3d_model
+from fastforks.depth.models.metric3d.net.raft_depth_normal_dpt5 import ConvGRU
 from fastforks.depth.models.moge import model as moge_model
 from fastforks.depth.models.unidepth_v2.model import _prepare, _restore
 from fastforks.depth.models.unidepth_v2.net.utils import PinholeCamera
@@ -238,6 +240,26 @@ def test_metric3d_depth_scales_with_fx():
     one = _map(model(x, intrinsics=k))
     k[0, 0] *= 2
     torch.testing.assert_close(_map(model(x, intrinsics=k)), 2 * one, rtol=1e-5, atol=0)
+
+
+@pytest.mark.parametrize("channels_last", [False, True])
+def test_metric3d_merged_gate_convs_share_weights(channels_last):
+    """convz / convr become views of one conv's weights (no second copy) that computes both gates."""
+    torch.manual_seed(0)
+    gru = ConvGRU(8, 4)
+    for p in gru.parameters():  # the vendored convs are not initialised (the checkpoint fills them)
+        torch.nn.init.normal_(p, std=0.1)
+    hx = torch.randn(1, 12, 5, 7)
+    want = torch.cat([gru.convz(hx), gru.convr(hx)], 1)
+    holder = torch.nn.Sequential(gru)
+    metric3d_model._merge_gate_convs(holder, channels_last=channels_last)
+    merged = gru.convzr.weight
+    assert merged.is_contiguous(memory_format=torch.channels_last if channels_last else torch.contiguous_format)
+    for conv in (gru.convz, gru.convr):
+        assert conv.weight.untyped_storage().data_ptr() == merged.untyped_storage().data_ptr()
+        assert conv.bias.untyped_storage().data_ptr() == gru.convzr.bias.untyped_storage().data_ptr()
+    torch.testing.assert_close(gru.convzr(hx), want)
+    torch.testing.assert_close(torch.cat([gru.convz(hx), gru.convr(hx)], 1), want)
 
 
 @pytest.mark.slow

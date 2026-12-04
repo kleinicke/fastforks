@@ -79,7 +79,7 @@ def _eager_cuda(x: torch.Tensor) -> bool:
 def _inference_gru(
     gru: ConvGRU, hidden: torch.Tensor, cz: torch.Tensor, cr: torch.Tensor, cq: torch.Tensor, *inputs: torch.Tensor
 ) -> torch.Tensor:
-    """Reuse the input channel buffer after its update and reset convolutions."""
+    """Reuse the input channel buffer after the merged update + reset convolution (`_merge_gate_convs`)."""
     if not _eager_cuda(hidden):
         return ConvGRU.forward(gru, hidden, cz, cr, cq, *inputs)
     parts = (hidden, *inputs)  # channels-last buffer filled slice by slice: one layout copy, not one per conv
@@ -89,13 +89,39 @@ def _inference_gru(
     for part in parts:
         packed[:, start : start + part.shape[1]].copy_(part)
         start += part.shape[1]
-    update = torch.sigmoid(gru.convz(packed) + cz)
-    reset = torch.sigmoid(gru.convr(packed) + cr)
-    packed[:, : hidden.shape[1]].copy_(reset * hidden)
+    hc = hidden.shape[1]
+    gates = gru.convzr(packed)
+    update = torch.sigmoid(gates[:, :hc] + cz)
+    reset = torch.sigmoid(gates[:, hc:] + cr)
+    del gates
+    torch.mul(reset, hidden, out=packed[:, :hc])
     del reset
     candidate = torch.tanh(gru.convq(packed) + cq)
     del packed
+    if update.dtype == hidden.dtype == candidate.dtype:
+        return torch.lerp(hidden, candidate, update)  # (1 - z) h + z q in one pass
     return (1 - update) * hidden + update * candidate
+
+
+def _merge_gate_convs(decoder: nn.Module, *, channels_last: bool) -> None:
+    """Give each ConvGRU one conv for its update and reset gates (same input: one pass over it, one launch).
+
+    Call after the weights' dtype is final. `convz` / `convr` keep their weights as views of the merged ones (no
+    second copy) for the non-eager path; `channels_last` must match the layout the convs run in.
+    """
+    fmt = torch.channels_last if channels_last else torch.contiguous_format
+    for gru in decoder.modules():
+        if isinstance(gru, ConvGRU):
+            z, r = gru.convz, gru.convr
+            w = z.weight
+            merged = nn.Conv2d(
+                z.in_channels, 2 * z.out_channels, z.kernel_size, padding=z.padding, device=w.device, dtype=w.dtype
+            )
+            merged.weight.data = torch.cat([z.weight.data, r.weight.data]).contiguous(memory_format=fmt)
+            merged.bias.data = torch.cat([z.bias.data, r.bias.data])
+            z.weight.data, r.weight.data = merged.weight.data.split(z.out_channels)
+            z.bias.data, r.bias.data = merged.bias.data.split(z.out_channels)
+            gru.convzr = merged
 
 
 def _project_fine_features(readout: Token2Feature, tokens: list[torch.Tensor]) -> torch.Tensor:
@@ -193,6 +219,8 @@ class Portable(Runner):
         if self.half:  # the ViT in plain fp16, the decoder under autocast with fp16 weights (identical to fp32 weights)
             pure_half(self.net.encoder, channels_last=False)
             half_weights(self.net.decoder)
+        if ctx.device.type == "cuda":
+            _merge_gate_convs(self.net.decoder, channels_last=self.half)
 
     def _run(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
         x, s, pad = _prepare(self.ctx, image)
@@ -322,6 +350,8 @@ class Kernels(Runner):
         # autocast casts these weights to fp16 at every conv (bit-identical, ~700 copies per call: 151.6 -> 148.9 ms
         # at 994 x 1482); NCHW stays, the channels-last decoder ran slower (layout copies around its other ops)
         half_weights(self.net.decoder, channels_last=False)
+        _merge_gate_convs(self.net.decoder, channels_last=True)  # before _hacc_convs: routed, its layout (110.8 ->
+        # 109.7 ms at 994 x 1482 with the lerp epilogue, results/kgap_trt/metric3d_gru/)
         # the 62 dense decoder convs (fp32-accumulating cuDNN kernels, ~55 ms) as fp16-accumulate convs: 144.4 ->
         # 125.0 ms at 994 x 1482, depth mean rel diff 0.0006 (raw/2026-12-03_gap2/q3.log)
         cudnn_hacc.load(ctx.device)
