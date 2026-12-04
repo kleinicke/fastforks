@@ -262,6 +262,28 @@ def test_metric3d_merged_gate_convs_share_weights(channels_last):
     torch.testing.assert_close(torch.cat([gru.convz(hx), gru.convr(hx)], 1), want)
 
 
+@pytest.mark.parametrize("path", ["joint", "fallback"])
+def test_metric3d_joint_gate_context_matches_convgru(path):
+    """`_gate_context` + the GRU with `cr=None` (one contiguous gate context) equals the vendored ConvGRU."""
+    torch.manual_seed(0)
+    gru = ConvGRU(8, 6)
+    for p in gru.parameters():
+        torch.nn.init.normal_(p, std=0.1)
+    metric3d_model._merge_gate_convs(torch.nn.Sequential(gru), channels_last=True)
+    h, x = torch.randn(1, 8, 5, 7), torch.randn(1, 6, 5, 7)
+    c = torch.randn(1, 24, 5, 7).contiguous(memory_format=torch.channels_last)
+    want = ConvGRU.forward(gru, h, *c.split(8, dim=1), x)
+    czr, cr, cq = metric3d_model._gate_context(c)
+    assert cr is None
+    assert czr.is_contiguous(memory_format=torch.channels_last)
+    with torch.no_grad():  # the joint path writes into its buffer with out= (inference only)
+        if path == "joint":
+            got = metric3d_model._gru_joint_context(gru, h, czr, cq, (x,))
+        else:  # not eager CUDA: the context is split again for the vendored forward
+            got = metric3d_model._inference_gru(gru, h, czr, None, cq, x)
+    torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-6)
+
+
 @pytest.mark.slow
 @pytest.mark.model
 @pytest.mark.filterwarnings("ignore:.*without intrinsics")

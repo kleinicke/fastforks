@@ -1,0 +1,95 @@
+diff --git a/src/fastforks/depth/models/metric3d/model.py b/src/fastforks/depth/models/metric3d/model.py
+index 453695327..03ef7c2d5 100644
+--- a/src/fastforks/depth/models/metric3d/model.py
++++ b/src/fastforks/depth/models/metric3d/model.py
+@@ -79,16 +79,19 @@ def _eager_cuda(x: torch.Tensor) -> bool:
+ def _inference_gru(
+     gru: ConvGRU, hidden: torch.Tensor, cz: torch.Tensor, cr: torch.Tensor, cq: torch.Tensor, *inputs: torch.Tensor
+ ) -> torch.Tensor:
+-    """Reuse the input channel buffer after the merged update + reset convolution (`_merge_gate_convs`)."""
++    """Reuse the input channel buffer after the merged update + reset convolution (`_merge_gate_convs`).
++
++    `cr=None` marks `cz` as the update and reset context in one buffer laid out like the merged gates (`_decode`): one
++    contiguous add over both gates instead of two strided ones.
++    """
++    if cr is None:
++        if not _eager_cuda(hidden):
++            cz, cr = cz.chunk(2, dim=1)
++        else:
++            return _gru_joint_context(gru, hidden, cz, cq, inputs)
+     if not _eager_cuda(hidden):
+         return ConvGRU.forward(gru, hidden, cz, cr, cq, *inputs)
+-    parts = (hidden, *inputs)  # channels-last buffer filled slice by slice: one layout copy, not one per conv
+-    shape = (hidden.shape[0], sum(p.shape[1] for p in parts), *hidden.shape[2:])
+-    packed = torch.empty(shape, dtype=hidden.dtype, device=hidden.device, memory_format=torch.channels_last)
+-    start = 0
+-    for part in parts:
+-        packed[:, start : start + part.shape[1]].copy_(part)
+-        start += part.shape[1]
++    packed = _pack(hidden, inputs)
+     hc = hidden.shape[1]
+     gates = gru.convzr(packed)
+     update = torch.sigmoid(gates[:, :hc] + cz)
+@@ -103,6 +106,30 @@ def _inference_gru(
+     return (1 - update) * hidden + update * candidate
+ 
+ 
++def _pack(hidden: torch.Tensor, inputs: tuple[torch.Tensor, ...]) -> torch.Tensor:
++    parts = (hidden, *inputs)  # channels-last buffer filled slice by slice: one layout copy, not one per conv
++    shape = (hidden.shape[0], sum(p.shape[1] for p in parts), *hidden.shape[2:])
++    packed = torch.empty(shape, dtype=hidden.dtype, device=hidden.device, memory_format=torch.channels_last)
++    start = 0
++    for part in parts:
++        packed[:, start : start + part.shape[1]].copy_(part)
++        start += part.shape[1]
++    return packed
++
++
++def _gru_joint_context(
++    gru: ConvGRU, hidden: torch.Tensor, czr: torch.Tensor, cq: torch.Tensor, inputs: tuple[torch.Tensor, ...]
++) -> torch.Tensor:
++    """`_inference_gru` with the gate context in one buffer; bit-equal (the same adds, in place and contiguous)."""
++    packed = _pack(hidden, inputs)
++    hc = hidden.shape[1]
++    gates = gru.convzr(packed).add_(czr).sigmoid_()
++    torch.mul(gates[:, hc:], hidden, out=packed[:, :hc])
++    candidate = gru.convq(packed).add_(cq).tanh_()
++    del packed
++    return torch.lerp(hidden, candidate, gates[:, :hc])
++
++
+ def _merge_gate_convs(decoder: nn.Module, *, channels_last: bool) -> None:
+     """Give each ConvGRU one conv for its update and reset gates (same input: one pass over it, one launch).
+ 
+@@ -294,7 +321,7 @@ def _decode(dec: Any, tokens: torch.Tensor, b: int, gh: int, gw: int) -> torch.T
+     net = [torch.tanh(x[0]) for x in cnet]
+     inp = [torch.relu(x[1]) for x in cnet]
+     zqr = dec.context_zqr_convs
+-    inp = [list(conv(i).split(conv.out_channels // 3, dim=1)) for i, conv in zip(inp, zqr, strict=False)]
++    inp = [_gate_context(conv(i)) for i, conv in zip(inp, zqr, strict=False)]
+     ub = dec.update_block
+     mask = None
+     for i in range(dec.iters):
+@@ -307,8 +334,21 @@ def _decode(dec: Any, tokens: torch.Tensor, b: int, gh: int, gw: int) -> torch.T
+     return torch.cat([depth, up[:, 1:2], norm_normalize(up[:, 2:])[:, :3]], 1)
+ 
+ 
++def _gate_context(c: torch.Tensor) -> list[torch.Tensor | None]:
++    """[update + reset, None, candidate] context, each contiguous like the gate convs' outputs (`_gru_joint_context`).
++
++    Upstream splits one conv output into three strided channel slices; the GRU then adds them with slow strided
++    kernels in every iteration. Made contiguous once here, before the loop.
++    """
++    n = c.shape[1] // 3
++    fmt = torch.channels_last if c.is_contiguous(memory_format=torch.channels_last) else torch.contiguous_format
++    return [c[:, : 2 * n].contiguous(memory_format=fmt), None, c[:, 2 * n :].contiguous(memory_format=fmt)]
++
++
+ def _hacc_forward(self: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+-    return cudnn_hacc.conv_half_acc(x.half(), self.weight, self.bias, list(self.padding), list(self.stride))  # ty: ignore
++    return cudnn_hacc.conv_half_acc(  # ty: ignore[invalid-argument-type]
++        x.half(), self.weight, self.bias, list(self.padding), list(self.stride), fuse_bias=True
++    )
+ 
+ 
+ def _hacc_convs(module: nn.Module) -> int:
