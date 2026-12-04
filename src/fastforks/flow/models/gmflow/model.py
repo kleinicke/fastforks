@@ -25,7 +25,7 @@ from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks._core.patch import override
 from fastforks._core.upload import retain_for_cuda_graph
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import flow_upsample, gmflow
+from fastforks.kernels import flow_upsample, gmflow, gmflow_match
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels import CL
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
@@ -64,6 +64,29 @@ _FUSED_EXPECTATION_TOKENS = 16_384  # fixed: global CUDA matching starts to bene
 _MATCH_SCORES = 128 << 20  # fixed: bytes of one chunk of float32 matching scores (61 vs 80 ms fused at 1080p)
 
 
+FUSED_MATCH = False  # fixed: implementation switch, not an architecture constant
+"""Global matching and propagation in one `gmflow_match` kernel (float32 scores in registers, online softmax) instead
+of chunked score GEMMs + `expectation2`: 1080p gmflow-scale1 204.1 -> 171.5 ms, scale2 530.7 -> 450.6 ms, peak
+unchanged, 9 goldens pass (results/kgap_trt/gmflow_match). Off until the `gmflow_match` binary is published."""
+
+
+def _fused_match(query: torch.Tensor, key: torch.Tensor, value: torch.Tensor) -> torch.Tensor | None:
+    """`attend` in one `gmflow_match` pass for 128-channel float32 features and 2-channel values, else None."""
+    if not FUSED_MATCH or query.shape[-1] != gmflow_match.CHANNELS or value.shape[-1] != 2:  # noqa: PLR2004
+        return None
+    library = gmflow_match.load(query.device)
+    if library is None:
+        return None
+    b, n, m = query.shape[0], query.shape[1], key.shape[1]
+    qt = query.transpose(1, 2).contiguous()  # a view for the matching's own [B, C, H*W] features
+    kt = (key * key.shape[-1] ** -0.5).transpose(1, 2).contiguous()
+    value = value.contiguous()
+    out = value.new_empty((b, n, 2))
+    grid = (-(-n // gmflow_match.ROWS), b, 1)
+    library.launch("match_fused", grid, (256, 1, 1), qt, kt, value, out, n, m, smem=gmflow_match.SMEM)
+    return out
+
+
 def _chunked(
     query: torch.Tensor, key: torch.Tensor, value: torch.Tensor, *, fused_expectation: bool = False
 ) -> torch.Tensor:
@@ -73,6 +96,9 @@ def _chunked(
     (`_MATCH_SCORES`, not the whole `[N, M]` matrix) costs less and sums the softmax exactly (max error 5e-5 vs
     3.5e-4 px against float64 at 1080p).
     """
+    fused = _fused_match(query, key, value)
+    if fused is not None:
+        return fused
     b, n, m = query.shape[0], query.shape[1], key.shape[1]
     library = gmflow.load(query.device) if fused_expectation and m >= _FUSED_EXPECTATION_TOKENS else None
     if library is not None:

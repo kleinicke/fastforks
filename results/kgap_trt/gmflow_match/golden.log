@@ -1,0 +1,27 @@
+tests/test_golden.py::test_gpu[gmflow-scale1-things@1-kernels] PASSED    [100%]
+============================== 1 passed in 1.36s ===============================
+rc=0 gmflow-scale1-things
+tests/test_golden.py::test_gpu[gmflow-scale1-mixdata@1-kernels] PASSED   [100%]
+============================== 1 passed in 1.33s ===============================
+rc=0 gmflow-scale1-mixdata
+tests/test_golden.py::test_gpu[gmflow-scale2-things@1-kernels] PASSED    [100%]
+============================== 1 passed in 1.44s ===============================
+rc=0 gmflow-scale2-things
+tests/test_golden.py::test_gpu[gmflow-scale2-sintel@1-kernels] PASSED    [100%]
+============================== 1 passed in 1.47s ===============================
+rc=0 gmflow-scale2-sintel
+tests/test_golden.py::test_gpu[gmflow-scale2-mixdata@1-kernels] PASSED   [100%]
+============================== 1 passed in 1.48s ===============================
+rc=0 gmflow-scale2-mixdata
+tests/test_golden.py::test_gpu[gmflow-scale2-regrefine6-things@1-kernels] PASSED [100%]
+============================== 1 passed in 1.65s ===============================
+rc=0 gmflow-scale2-regrefine6-things
+tests/test_golden.py::test_gpu[gmflow-scale2-regrefine6-sintelft@1-kernels] PASSED [100%]
+============================== 1 passed in 1.65s ===============================
+rc=0 gmflow-scale2-regrefine6-sintelft
+tests/test_golden.py::test_gpu[gmflow-scale2-regrefine6-kitti@1-kernels] PASSED [100%]
+============================== 1 passed in 1.60s ===============================
+rc=0 gmflow-scale2-regrefine6-kitti
+tests/test_golden.py::test_gpu[gmflow-scale2-regrefine6-mixdata@1-kernels] PASSED [100%]
+============================== 1 passed in 1.65s ===============================
+rc=0 gmflow-scale2-regrefine6-mixdata

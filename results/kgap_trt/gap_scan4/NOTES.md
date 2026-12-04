@@ -32,4 +32,5 @@ C = 128 in registers/shared), keeps the running max / sum / two weighted sums pe
 scores. The GEMM part is 2 x 268 GFLOP = 23 ms at the fp32 peak; at the current ~50 % SIMT efficiency it stays ~45 ms,
 so the expected gain is the `expectation2` time plus the score writes: ~30-35 ms of 204 (15-17 %). Bit-exactness is not
 possible (different summation order); the gate is the 9 gmflow/unimatch goldens and the float64 check in the
-`_chunked` docstring (max error 5e-5 px). Not started for lack of time before the 2026-12-06 deadline; no CLAIM made.
+`_chunked` docstring (max error 5e-5 px). Done as O40 (gated `gmflow_match`, results/kgap_trt/gmflow_match/NOTES.md):
+the attention alone 37.5 -> 23.7 ms, scale1 204.1 -> 171.5 ms.
