@@ -80,12 +80,16 @@ __device__ __forceinline__ float2 unpack_half2(uint32_t v) {
     return __half22float2(*reinterpret_cast<__half2*>(&v));
 }
 
-// Tile rows of RS halves. RS = 64: 16-byte chunks XOR-swizzled by row so ldmatrix is conflict free. Wider head dims
-// (80): rows padded to an odd number of chunks (88 halves = 11), which spreads 8 rows of one chunk over all banks.
+// Tile rows of RS halves. RS = 64: 16-byte chunks XOR-swizzled by row so ldmatrix is conflict free. RS = 96 (12
+// chunks, a row stride of 16 banks): rows r and r + 1 sit 16 banks apart, so XOR-ing (r >> 1) & 3 into the chunk's
+// place within its group of 4 spreads 8 rows of one chunk over all banks (and fills the 48 KiB of static shared memory
+// exactly). Other wide head dims (72, 80): rows padded to an odd number of chunks (88 halves = 11).
 template <int RS>
 __device__ __forceinline__ __half* tile_ptr(__half* base, int row, int chunk) {
     if constexpr (RS == D)
         return base + row * D + ((chunk ^ (row & 7)) << 3);
+    else if constexpr (RS == 96)
+        return base + row * RS + ((chunk ^ ((row >> 1) & 3)) << 3);
     else
         return base + row * RS + (chunk << 3);
 }
@@ -104,11 +108,11 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
                                       const __half* __restrict__ v, __half* __restrict__ o, const int64_t* st, int nq,
                                       int nk, float scale_log2, Rel rel = Rel{nullptr, nullptr, nullptr, 1}) {
     constexpr int BM = 4 * 16 * MT;
-    constexpr int RS = DH <= D ? D : DH + 8;  // shared-memory row stride (halves)
-    static_assert(DH % 8 == 0 && (DH <= D || (RS / 8) % 2 == 1), "head dim: multiple of 8; above 64 a multiple of 16");
-    static_assert(2 * 2 * BN * RS * 2 <= 48 * 1024, "K/V stages fit the static shared memory");
     constexpr int KS = (DH + 15) / 16;  // Q K^T k-steps of 16
     constexpr int CQ = 2 * KS;          // Q / K chunks of 8 halves read by the k-steps (the ones past DH are zero)
+    constexpr int RS = DH <= D ? D : DH == 96 ? 96 : 8 * (CQ | 1);  // shared-memory row stride (halves)
+    static_assert(DH % 8 == 0 && RS >= 8 * CQ, "head dim: multiple of 8");
+    static_assert(2 * 2 * BN * RS * 2 <= 48 * 1024, "K/V stages fit the static shared memory");
     constexpr int CV = DH / 8;          // chunks per row in global memory (= P V n8 tiles)
     __shared__ __align__(128) __half smem[2 * 2 * BN * RS];  // 2 stages x (K, V); Q aliases it at the start
     const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
@@ -392,7 +396,7 @@ __device__ __forceinline__ void flash(const __half* __restrict__ q, const __half
 
 }  // namespace
 
-// st: q (b, h, n), k (b, h, n), v (b, h, n), o (b, h, n) strides in elements; flash64s_* / flash40s_* / flash80s_*: fp32 scores
+// st: q (b, h, n), k (b, h, n), v (b, h, n), o (b, h, n) strides in elements; flash{d}s_*: fp32 scores
 extern "C" __global__ void __launch_bounds__(128)
     flash64_m1(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
                int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
@@ -527,4 +531,100 @@ extern "C" __global__ void __launch_bounds__(128)
                int64_t on, int nq, int nk, float scale_log2) {
     const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
     flash<80, 2, false, true>(q, k, v, o, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash72_m1(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
+               int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
+               int64_t on, int nq, int nk, float scale_log2) {
+    const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<72, 1, false, false>(q, k, v, o, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash72s_m1(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
+               int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
+               int64_t on, int nq, int nk, float scale_log2) {
+    const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<72, 1, false, true>(q, k, v, o, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash72_m2(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
+               int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
+               int64_t on, int nq, int nk, float scale_log2) {
+    const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<72, 2, false, false>(q, k, v, o, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash72s_m2(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
+               int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
+               int64_t on, int nq, int nk, float scale_log2) {
+    const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<72, 2, false, true>(q, k, v, o, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash96_m1(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
+               int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
+               int64_t on, int nq, int nk, float scale_log2) {
+    const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<96, 1, false, false>(q, k, v, o, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash96s_m1(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
+               int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
+               int64_t on, int nq, int nk, float scale_log2) {
+    const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<96, 1, false, true>(q, k, v, o, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash96_m2(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
+               int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
+               int64_t on, int nq, int nk, float scale_log2) {
+    const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<96, 2, false, false>(q, k, v, o, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash96s_m2(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
+               int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
+               int64_t on, int nq, int nk, float scale_log2) {
+    const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<96, 2, false, true>(q, k, v, o, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash56_m1(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
+               int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
+               int64_t on, int nq, int nk, float scale_log2) {
+    const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<56, 1, false, false>(q, k, v, o, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash56s_m1(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
+               int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
+               int64_t on, int nq, int nk, float scale_log2) {
+    const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<56, 1, false, true>(q, k, v, o, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash56_m2(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
+               int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
+               int64_t on, int nq, int nk, float scale_log2) {
+    const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<56, 2, false, false>(q, k, v, o, st, nq, nk, scale_log2);
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+    flash56s_m2(const __half* q, const __half* k, const __half* v, __half* o, int64_t qb, int64_t qh, int64_t qn,
+               int64_t kb, int64_t kh, int64_t kn, int64_t vb, int64_t vh, int64_t vn, int64_t ob, int64_t oh,
+               int64_t on, int nq, int nk, float scale_log2) {
+    const int64_t st[12] = {qb, qh, qn, kb, kh, kn, vb, vh, vn, ob, oh, on};
+    flash<56, 2, false, true>(q, k, v, o, st, nq, nk, scale_log2);
 }

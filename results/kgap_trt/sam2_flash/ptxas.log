@@ -1,0 +1,142 @@
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function 'flash56s_m2' for 'sm_120'
+ptxas info    : Function properties for flash56s_m2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 208 registers, used 1 barriers, 32768 bytes smem
+ptxas info    : Compile time = 98.658 ms
+ptxas info    : Compiling entry function 'flash56_m2' for 'sm_120'
+ptxas info    : Function properties for flash56_m2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 168 registers, used 1 barriers, 32768 bytes smem
+ptxas info    : Compile time = 96.415 ms
+ptxas info    : Compiling entry function 'flash56s_m1' for 'sm_120'
+ptxas info    : Function properties for flash56s_m1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 124 registers, used 1 barriers, 32768 bytes smem
+ptxas info    : Compile time = 47.528 ms
+ptxas info    : Compiling entry function 'flash56_m1' for 'sm_120'
+ptxas info    : Function properties for flash56_m1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 125 registers, used 1 barriers, 32768 bytes smem
+ptxas info    : Compile time = 47.844 ms
+ptxas info    : Compiling entry function 'flash96s_m2' for 'sm_120'
+ptxas info    : Function properties for flash96s_m2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers, 49152 bytes smem
+ptxas info    : Compile time = 145.470 ms
+ptxas info    : Compiling entry function 'flash96_m2' for 'sm_120'
+ptxas info    : Function properties for flash96_m2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers, 49152 bytes smem
+ptxas info    : Compile time = 141.731 ms
+ptxas info    : Compiling entry function 'flash96s_m1' for 'sm_120'
+ptxas info    : Function properties for flash96s_m1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 174 registers, used 1 barriers, 49152 bytes smem
+ptxas info    : Compile time = 58.827 ms
+ptxas info    : Compiling entry function 'flash96_m1' for 'sm_120'
+ptxas info    : Function properties for flash96_m1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 174 registers, used 1 barriers, 49152 bytes smem
+ptxas info    : Compile time = 59.951 ms
+ptxas info    : Compiling entry function 'flash72s_m2' for 'sm_120'
+ptxas info    : Function properties for flash72s_m2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 241 registers, used 1 barriers, 45056 bytes smem
+ptxas info    : Compile time = 97.537 ms
+ptxas info    : Compiling entry function 'flash72_m2' for 'sm_120'
+ptxas info    : Function properties for flash72_m2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 239 registers, used 1 barriers, 45056 bytes smem
+ptxas info    : Compile time = 99.841 ms
+ptxas info    : Compiling entry function 'flash72s_m1' for 'sm_120'
+ptxas info    : Function properties for flash72s_m1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 150 registers, used 1 barriers, 45056 bytes smem
+ptxas info    : Compile time = 49.493 ms
+ptxas info    : Compiling entry function 'flash72_m1' for 'sm_120'
+ptxas info    : Function properties for flash72_m1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 152 registers, used 1 barriers, 45056 bytes smem
+ptxas info    : Compile time = 49.414 ms
+ptxas info    : Compiling entry function 'flash80s_m2' for 'sm_120'
+ptxas info    : Function properties for flash80s_m2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 251 registers, used 1 barriers, 45056 bytes smem
+ptxas info    : Compile time = 101.940 ms
+ptxas info    : Compiling entry function 'flash80_m2' for 'sm_120'
+ptxas info    : Function properties for flash80_m2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 246 registers, used 1 barriers, 45056 bytes smem
+ptxas info    : Compile time = 100.753 ms
+ptxas info    : Compiling entry function 'flash80s_m1' for 'sm_120'
+ptxas info    : Function properties for flash80s_m1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 156 registers, used 1 barriers, 45056 bytes smem
+ptxas info    : Compile time = 49.840 ms
+ptxas info    : Compiling entry function 'flash80_m1' for 'sm_120'
+ptxas info    : Function properties for flash80_m1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 152 registers, used 1 barriers, 45056 bytes smem
+ptxas info    : Compile time = 48.328 ms
+ptxas info    : Compiling entry function 'flash40s_m2' for 'sm_120'
+ptxas info    : Function properties for flash40s_m2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 168 registers, used 1 barriers, 32768 bytes smem
+ptxas info    : Compile time = 76.085 ms
+ptxas info    : Compiling entry function 'flash40_m2' for 'sm_120'
+ptxas info    : Function properties for flash40_m2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 166 registers, used 1 barriers, 32768 bytes smem
+ptxas info    : Compile time = 80.982 ms
+ptxas info    : Compiling entry function 'flash40s_m1' for 'sm_120'
+ptxas info    : Function properties for flash40s_m1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 110 registers, used 1 barriers, 32768 bytes smem
+ptxas info    : Compile time = 39.981 ms
+ptxas info    : Compiling entry function 'flash40_m1' for 'sm_120'
+ptxas info    : Function properties for flash40_m1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 109 registers, used 1 barriers, 32768 bytes smem
+ptxas info    : Compile time = 40.273 ms
+ptxas info    : Compiling entry function 'flash64s_rp_m2' for 'sm_120'
+ptxas info    : Function properties for flash64s_rp_m2
+    104 bytes stack frame, 208 bytes spill stores, 208 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers, 104 bytes cumulative stack size, 32768 bytes smem
+ptxas info    : Compile time = 180.206 ms
+ptxas info    : Compiling entry function 'flash64s_rp_m1' for 'sm_120'
+ptxas info    : Function properties for flash64s_rp_m1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 162 registers, used 1 barriers, 32768 bytes smem
+ptxas info    : Compile time = 81.892 ms
+ptxas info    : Compiling entry function 'flash64_rp_m2' for 'sm_120'
+ptxas info    : Function properties for flash64_rp_m2
+    40 bytes stack frame, 52 bytes spill stores, 52 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers, 40 bytes cumulative stack size, 32768 bytes smem
+ptxas info    : Compile time = 202.085 ms
+ptxas info    : Compiling entry function 'flash64_rp_m1' for 'sm_120'
+ptxas info    : Function properties for flash64_rp_m1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 154 registers, used 1 barriers, 32768 bytes smem
+ptxas info    : Compile time = 82.574 ms
+ptxas info    : Compiling entry function 'flash64s_m2' for 'sm_120'
+ptxas info    : Function properties for flash64s_m2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 224 registers, used 1 barriers, 32768 bytes smem
+ptxas info    : Compile time = 96.383 ms
+ptxas info    : Compiling entry function 'flash64s_m1' for 'sm_120'
+ptxas info    : Function properties for flash64s_m1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 133 registers, used 1 barriers, 32768 bytes smem
+ptxas info    : Compile time = 48.454 ms
+ptxas info    : Compiling entry function 'flash64_m2' for 'sm_120'
+ptxas info    : Function properties for flash64_m2
+    8 bytes stack frame, 8 bytes spill stores, 8 bytes spill loads
+ptxas info    : Used 168 registers, used 1 barriers, 8 bytes cumulative stack size, 32768 bytes smem
+ptxas info    : Compile time = 110.349 ms
+ptxas info    : Compiling entry function 'flash64_m1' for 'sm_120'
+ptxas info    : Function properties for flash64_m1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 133 registers, used 1 barriers, 32768 bytes smem
+ptxas info    : Compile time = 48.220 ms
+ptxas rc=0

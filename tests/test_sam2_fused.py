@@ -1,32 +1,22 @@
-"""SAM 2 kernels: zero-padded attention heads keep the qkv and proj maths; the strided-view pool and the prompt
-decoder's matmul attention match upstream."""
+"""SAM 2 kernels: every variant's head dim has a flash_hacc kernel; the strided-view pool and the prompt decoder's
+matmul attention match upstream."""
+
+from typing import Any
 
 import pytest
 import torch
 
-from fastforks.promptable_segmentation.models.sam2.fused import _pad_heads, _padded_dim, _pool
+from fastforks import model_card
+from fastforks.kernels import flash_hacc
+from fastforks.promptable_segmentation.models.sam2.fused import _pool
 from fastforks.promptable_segmentation.models.sam2.model import _attention_math
 from fastforks.promptable_segmentation.models.sam2.net.transformer import Attention
 
 
-@pytest.mark.parametrize(("heads", "d"), [(2, 56), (4, 56), (8, 40)])
-def test_padded_heads_keep_qkv_and_proj(heads: int, d: int) -> None:
-    torch.manual_seed(0)
-    c, dp = 3 * heads * d // 2, 64
-    qkv, proj = torch.nn.Linear(c, 3 * heads * d), torch.nn.Linear(heads * d, c)
-    x = torch.randn(5, c)
-    w, b = _pad_heads(qkv.weight.detach(), heads, d, dp, 0), _pad_heads(qkv.bias.detach(), heads, d, dp, 0)
-    padded = (x @ w.T + b).view(5, 3, heads, dp)
-    assert torch.allclose(padded[..., :d], qkv(x).view(5, 3, heads, d), atol=1e-5)
-    assert not padded[..., d:].any()
-    o = torch.randn(5, heads, d)
-    o_padded = torch.nn.functional.pad(o, (0, dp - d)).reshape(5, -1)
-    pw = _pad_heads(proj.weight.detach(), heads, d, dp, 1)
-    assert torch.allclose(o_padded @ pw.T + proj.bias, proj(o.reshape(5, -1)), atol=1e-5)
-
-
-def test_padded_dim() -> None:
-    assert [_padded_dim(d) for d in (56, 48, 64, 72, 96, 60)] == [64, 64, None, None, None, None]
+@pytest.mark.parametrize("variant", model_card("sam2.1-hiera-tiny").variants, ids=lambda v: v.id)
+def test_head_dims_are_native(variant: Any) -> None:
+    """Every Hiera stage doubles the width and the heads: one head dim per variant, a native flash_hacc one."""
+    assert variant.params["embed_dim"] // variant.params["num_heads"] in flash_hacc.NATIVE_DIMS
 
 
 @pytest.mark.parametrize(("h", "w"), [(8, 8), (7, 9), (3, 5)])

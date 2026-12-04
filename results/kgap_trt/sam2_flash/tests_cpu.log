@@ -1,0 +1,20 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 10 items
+
+tests/test_sam2_fused.py::test_head_dims_are_native[sam2.1-hiera-tiny] PASSED [ 10%]
+tests/test_sam2_fused.py::test_head_dims_are_native[sam2.1-hiera-small] PASSED [ 20%]
+tests/test_sam2_fused.py::test_head_dims_are_native[sam2.1-hiera-base-plus] PASSED [ 30%]
+tests/test_sam2_fused.py::test_head_dims_are_native[sam2.1-hiera-large] PASSED [ 40%]
+tests/test_sam2_fused.py::test_pool_is_floor_max_pool[8-8] PASSED        [ 50%]
+tests/test_sam2_fused.py::test_pool_is_floor_max_pool[7-9] PASSED        [ 60%]
+tests/test_sam2_fused.py::test_pool_is_floor_max_pool[3-5] PASSED        [ 70%]
+tests/test_sam2_fused.py::test_attention_math_matches_upstream[8-64-2] PASSED [ 80%]
+tests/test_sam2_fused.py::test_attention_math_matches_upstream[64-8-2] PASSED [ 90%]
+tests/test_sam2_fused.py::test_attention_math_matches_upstream[8-8-1] PASSED [100%]
+
+============================== 10 passed in 1.16s ==============================
+rc=0

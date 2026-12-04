@@ -1,4 +1,4 @@
-"""flash_hacc: fp16-accumulate flash attention agrees with SDPA (head dims 64, 40, 80, padded 32; ragged).
+"""flash_hacc: fp16-accumulate flash attention agrees with SDPA (head dims 64, 40, 80, 72, 96, 56, padded 32; ragged).
 
 The default kernels accumulate the scores in fp32: raw scores beyond the fp16 range (SD2.1 UNets: |q.k| ~ 3e5) must
 stay exact, there and in every caller.
@@ -18,7 +18,7 @@ from fastforks.kernels import flash_hacc
 pytestmark = pytest.mark.gpu
 
 
-@pytest.mark.parametrize("d", [64, 40, 80, 32])
+@pytest.mark.parametrize("d", [64, 40, 80, 72, 96, 56, 32])
 @pytest.mark.parametrize(("nq", "nk"), [(1000, 1000), (333, 77)])
 @pytest.mark.parametrize("tiles", [1, 2])
 @pytest.mark.parametrize("scores", ["fp32", "fp16"])
