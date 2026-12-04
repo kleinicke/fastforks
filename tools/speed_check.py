@@ -633,24 +633,31 @@ def trt_output_diagnostics(model: Any, inputs: tuple[Any, ...], actual: dict[str
             unequal = (got != want).sum().item()
             result[name] = {"unequal": unequal, "elements": want.numel()}
             continue
-        w, g = want.float(), got.float()
-        bad = (~torch.isfinite(g) & torch.isfinite(w)).sum().item()
+        # in chunks of 2**24 elements: whole-tensor masks and copies of a 1.2 GiB logit map needed > 14 GiB
+        w, g = want.float().flatten(), got.float().flatten()
+        bad = mismatch = n_finite = 0
+        max_abs = sum_abs = ref_max = 0.0
+        for lo in range(0, w.numel(), 2**24):
+            wc, gc_ = w[lo : lo + 2**24], g[lo : lo + 2**24]
+            bad += (~torch.isfinite(gc_) & torch.isfinite(wc)).sum().item()
+            mismatch += ((~torch.isfinite(wc)) & ~((wc == gc_) | (torch.isnan(wc) & torch.isnan(gc_)))).sum().item()
+            finite = torch.isfinite(wc) & torch.isfinite(gc_)
+            if finite.any():
+                d = (gc_[finite] - wc[finite]).abs()
+                n_finite += d.numel()
+                max_abs = max(max_abs, d.max().item())
+                sum_abs += d.sum(dtype=torch.float64).item()
+                ref_max = max(ref_max, wc[finite].abs().max().item())
         if bad:
             msg = f"TensorRT output {name} has {bad} nonfinite values where eager is finite"
             raise ValueError(msg)
-        if ((~torch.isfinite(w)) & ~((w == g) | (torch.isnan(w) & torch.isnan(g)))).any():
+        if mismatch:
             msg = f"TensorRT output {name} does not match eager's nonfinite values"
             raise ValueError(msg)
-        finite = torch.isfinite(w) & torch.isfinite(g)
-        if not finite.any():
+        if not n_finite:
             msg = f"TensorRT output {name} has no finite values to compare"
             raise ValueError(msg)
-        diff = (g[finite] - w[finite]).abs()
-        result[name] = {
-            "max_abs": diff.max().item(),
-            "mean_abs": diff.mean().item(),
-            "ref_max_abs": w[finite].abs().max().item(),
-        }
+        result[name] = {"max_abs": max_abs, "mean_abs": sum_abs / n_finite, "ref_max_abs": ref_max}
     return {"status": "recorded; task accuracy not yet validated", "outputs": result}
 
 
@@ -697,12 +704,17 @@ def trt_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls: li
                 row[f"torch_peak_{k}_mb"] = row[f"peak_{k}_mb"]
                 row[f"peak_{k}_mb"] += row["device_mb"]
             outputs = engine.run(*inputs)
+            # free the engine's activation memory (TensorRT allocates outside torch) before the eager reference run:
+            # at 1024x2048 the fp32 reference needs > 1 GiB with only ~0.4 GiB left beside the resident engine
+            del engine
+            gc.collect()
+            torch.cuda.empty_cache()
             if all_nan(outputs) is not None:
                 _fail(row, spec, "wrong output: an engine output is all NaN")
             else:
                 row["numeric_check"] = trt_output_diagnostics(model, inputs, outputs)
             # start with an already built engine: load the engine file + the first call (cold = onnx export + build)
-            del engine
+            del outputs
             gc.collect()
             torch.cuda.empty_cache()
             t0 = time.perf_counter()
