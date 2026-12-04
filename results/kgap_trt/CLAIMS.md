@@ -10,3 +10,4 @@ CLAIM opus-a3abd159 fvm_conv tile rule (shared conv_ops, bit-exact) + rtdetr/dfi
 CLAIM opus-a3abd159 new kernel: fused residual add + LayerNorm with window gather/scatter (sr_norm `sr_addnorm*`; sam2 Hiera blocks, post-norm decoders) 2026-12-04
 CLAIM opus-a3abd159 new kernel lib `pad_conv` (dpt_fused conv/GEMM/bilinear with replicate-padded outputs: MoGe ConvStack `_pad` copies removed) + moge kernels wiring 2026-12-04
 CLAIM opus-a3abd159 rtmo neck (input_proj + CSPRep FPN/PAN) and head conv stacks on the fused cnn kernels via `optimize` (pose, kernels mode) 2026-12-04
+CLAIM opus-a3abd159 rtmw-x-384 fp32-accumulate fused conv (pad_conv cfg 6/7 with bias + SiLU/hardswish epilogue, stride 2; replaces cuDNN conv + affine_act in _precise_conv) 2026-12-04
