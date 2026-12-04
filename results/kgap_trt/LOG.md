@@ -721,3 +721,10 @@ RTX 5060 Ti, 2026-12-04, commit see git log. All three refs were already profile
 | to_rgb_batch numpy uint8 HWC | 0.81 |
 
 Finding: the shared path costs 0.1 ms over the raw copy. A pinned staging buffer is slower (an extra 25 MB host memcpy, +2 ms) unless the caller already holds pinned memory, whose gain is only 0.1 ms. The range check is already one async aminmax plus a pinned event copy (`_check_ranges`, late mode), never a second sync. No code change; bit-identity trivially holds.
+
+## Item 29 (2026-12-04): `lin()` direct-rows fast path (shared root fix for host-bound eager kernels)
+Per-call host cost (`scratch/hostlin.py`, 197x768 fp16, 2000 calls, RTX 5060 Ti): `lin` 32.9 us vs `F.linear` 19.9 us. cProfile put the cost in `_conv_impl` (strides/slice checks, `_need_half` kwargs dict, permutes/reshapes to a [1,K,M,1] view).
+- Change (`_optimize/conv_ops.py`): `lin` calls the fused conv on the rows directly when x is contiguous fp16, the weight channels-last fp16 `[N,K,1,1]`, bias/residual fp16 (residual contiguous, same numel) and K != 8 (the stem kernel stays on the generic route). Otherwise unchanged. `conv_fused`: dtype check inlined (`_need_half` only on failure): 17.9 -> 17.2 us per call.
+- Result: `lin` 32.9 -> 20.4 us per call (equal to `F.linear`). Same kernel, same cfg, same output memory layout: bit-identical.
+- Test: `tests/test_lin_fast_path.py` (56 cases: shapes, bias, residual, act 0/1/3/5; `torch.equal` against the conv route), plus goldens: `scratch/vgrun.sh` over 109 refs, kernels mode, all pass except the known anyline smish record (Item 26).
+- A/B, eager kernels at 216x216 (no graph), median ms, before -> after: clipseg 4.97 -> 4.55, vitpose-plus-small 5.15 -> 4.64, segformer-b2-clothes 6.28 -> 6.26, davit_tiny 6.01 -> 5.97, boq-dinov2 3.82 -> 3.79, pe-core-s16-384 4.07 -> 4.04, dinov3-vits16 2.72 -> 2.70, dinov2-vits14 3.01 -> 3.01, siglip2-b16-256 3.60 -> 3.59, clip-b16-openai 3.26 -> 3.28. The two host-bound nets gain 8-10 %, the rest are GPU bound (no change, no regression).

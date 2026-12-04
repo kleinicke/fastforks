@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 _CL = torch.channels_last
 _HALF = torch.float16
 _MAX_DEVICES = 64
+_C8 = 8  # the 8-channel stem kernel's input width: `lin` leaves it to `conv_fused`
 
 _LIBS: list[FvmLibrary | None] = [None] * _MAX_DEVICES
 
@@ -147,8 +148,10 @@ def _conv_impl(
     if not w.is_contiguous(memory_format=_CL):
         msg = "conv_fused: weight must be channels-last"
         raise ValueError(msg)
-    _need_half("conv_fused", x=x, weight=w, bias=bias, residual=res)
+    if x.dtype is not _HALF or w.dtype is not _HALF or (bias is not None and bias.dtype is not _HALF):
+        _need_half("conv_fused", x=x, weight=w, bias=bias)
     if res is not None:
+        _need_half("conv_fused", residual=res)
         res = res.contiguous(memory_format=_CL)
     n, c, h, wd = x.shape
     k, _, r, s = w.shape
@@ -406,6 +409,43 @@ def lin(
         # cuBLAS: faster there (coarse fused tile grid; no launch cost in a graph), or asked for; accumulates as
         # the cuBLAS flag says (fp16 inside `fp16_accumulate`). A dispatch, not a fallback.
         return _lin_cublas(x, w4, b, res, act)
+    kk = w4.shape[0]
+    if (  # the common case (contiguous fp16 rows, channels-last 1x1 weight): the fused conv on the rows directly
+        k != _C8
+        and x2.dtype is _HALF
+        and w4.dtype is _HALF
+        and x2.is_contiguous()
+        and w4.is_contiguous(memory_format=_CL)
+        and w4.shape[1] == k
+        and (b is None or b.dtype is _HALF)
+        and (res is None or (res.dtype is _HALF and res.is_contiguous() and res.numel() == m * kk))
+    ):
+        y = torch.empty((m, kk), dtype=_HALF, device=x.device)
+        rc = _conv(x).conv_fused(
+            -1,
+            x2.data_ptr(),
+            w4.data_ptr(),
+            _p(b),
+            _p(res),
+            y.data_ptr(),
+            1,
+            m,
+            1,
+            k,
+            kk,
+            1,
+            1,
+            0,
+            0,
+            1,
+            1,
+            act,
+            0,
+            kk,
+            current_stream(),
+        )
+        _check(rc, f"fvm_conv conv_fused cfg -1 x {(1, k, m, 1)} w {tuple(w4.shape)}")
+        return y.view(*sh[:-1], kk)
     r = None if res is None else res.reshape(m, -1).view(1, m, 1, -1).permute(0, 3, 1, 2)
     y = conv_fused(x2.view(1, m, 1, k).permute(0, 3, 1, 2), w4, b, r, [0, 0], [1, 1], act)
     return y.permute(0, 2, 3, 1).reshape(*sh[:-1], -1)
