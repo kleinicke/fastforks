@@ -751,8 +751,8 @@ OPS[aten.any.dim] = lambda x, d, keep=False: mx.any(x, axis=d, keepdims=keep)
 OPS[aten.all.dim] = lambda x, d, keep=False: mx.all(x, axis=d, keepdims=keep)
 OPS[aten.argmax.default] = lambda x, d=None, keep=False: mx.argmax(x, axis=d, keepdims=keep)
 OPS[aten.argmin.default] = lambda x, d=None, keep=False: mx.argmin(x, axis=d, keepdims=keep)
-OPS[aten.var.correction] = lambda x, d=None, correction=None, keepdim=False: mx.var(
-    x, axis=tuple(d) if d else None, keepdims=keepdim, ddof=_ddof(correction)
+OPS[aten.var.correction] = lambda x, d=None, correction=None, keepdim=False: _wide(
+    x, lambda y: mx.var(y, axis=tuple(d) if d else None, keepdims=keepdim, ddof=_ddof(correction))
 )
 
 

@@ -500,6 +500,20 @@ def test_logsumexp_runs_natively_and_matches_torch(keep):
     torch.testing.assert_close(MlxModule(Lse(), "float32")(x), Lse()(x), atol=1e-4, rtol=1e-5)
 
 
+def test_mlx_graph_var_in_float16_on_a_large_map():
+    """`torch.var` accumulates float16 in float32; MLX's float16 sum of squares is inf past 65504."""
+    pytest.importorskip("mlx.core")
+    from fastforks.shared.mlx_graph import MlxModule  # noqa: PLC0415 - optional (the mlx extra)
+
+    class Var(torch.nn.Module):
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            return x.var(dim=(2, 3))
+
+    x = torch.full((1, 3, 300, 300), 4.0, dtype=torch.float16)
+    x[..., ::2] = -4.0
+    torch.testing.assert_close(MlxModule(Var(), "float16")(x).float(), x.float().var(dim=(2, 3)), rtol=2e-3, atol=0)
+
+
 @pytest.mark.parametrize("chunk_mb", [128, 4])
 def test_conv_padded_into_winograd_matches_torch(monkeypatch, chunk_mb):
     """A float32 3x3 with 163 -> 168 channels (padded to 192 -> 192: MLX's Winograd), whole and per-sample chunked."""

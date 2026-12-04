@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX: the shared graph executor's `torch.var` / `torch.std` form without a correction mode accumulates float16 in float32 (MLX's float16 sum of squares is inf past 65504; a 300x300 map of +-4 gave NaN). No shipped model was seen to reach it in float16.
 - MLX PP-OCRv5 mobile in float16 (the default) found no text on larger images: the squeeze-excitation means overflowed
   float16 and the detector map became NaN. They are summed in float32 now (the table page at 1.5x to 8x: 0 -> 12-13
   lines, the counts MPS finds).
