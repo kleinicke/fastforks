@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import numbers
 import warnings
 from dataclasses import dataclass, field, replace
@@ -814,12 +815,12 @@ class InContextSegmentationModel(PromptableSegmentationModel):
         refs, sizes = self._references(reference_images)
         masks = _reference_masks(reference_masks, sizes, self._device)
         with self._session():
-            out = self._runner.segment_reference(emb.features["features"], refs, masks)
+            out = self._runner.segment_reference(self._features(emb)["features"], refs, masks)
             h, w = out["similarity"].shape
             self._check_outputs(out, {"masks": (h, w), "similarity": (h, w)})
             mask = self._runner.upsample(out["masks"], emb.image_size)
         return InContextSegmentationResult(
-            mask, out["similarity"].float(), self.variant.ref, self.backend, self.options
+            mask, arrays.float32(out["similarity"]), self.variant.ref, self.backend, self.options
         )
 
     def _references(
@@ -833,12 +834,13 @@ class InContextSegmentationModel(PromptableSegmentationModel):
                 msg = "reference_images is empty: pass at least one reference image"
                 raise InputError(msg)
             embs = [
-                self._checked(i) if isinstance(i, ImageEmbeddings) else self.get_image_embeddings(i) for i in images
+                self._checked(i) if isinstance(i, ImageEmbeddings) else self._embed_tensor(self._to_batch(i))
+                for i in images
             ]
         else:
-            embs = [self.get_image_embeddings(cast("ImageLike", images))]
+            embs = [self._embed_tensor(self._to_batch(cast("ImageLike", images)))]
         sizes = [e.image_size for e in embs for _ in range(len(e))]
-        return torch.cat([e.features["features"] for e in embs]), sizes
+        return arrays.cat([self._features(e)["features"] for e in embs]), sizes
 
     def _checked(self, emb: ImageEmbeddings) -> ImageEmbeddings:
         """Embeddings of this model (any count)."""
@@ -851,15 +853,16 @@ class InContextSegmentationModel(PromptableSegmentationModel):
 def _reference_masks(
     masks: PromptLike | Sequence[PromptLike], sizes: list[tuple[int, int]], device: torch.device
 ) -> list[torch.Tensor]:
-    """One `[H, W]` bool mask per reference on `device`.
+    """One `[H, W]` bool mask per reference on `device` (an array runner: NumPy).
 
     Raises:
         InputError: Not one mask per reference, or a mask not at its reference's size.
     """
+    numeric: Any = _host_numeric if device is arrays.HOST else functools.partial(_numeric, dtype="float32")
     if isinstance(masks, list | tuple) and len(masks) == len(sizes) and not all(np.isscalar(m) for m in masks):
-        items = [_numeric("reference_masks", m, "float32") for m in masks]
+        items = [numeric("reference_masks", m) for m in masks]
     else:
-        t = _numeric("reference_masks", cast("PromptLike", masks), "float32")
+        t = numeric("reference_masks", cast("PromptLike", masks))
         items = [t] if t.ndim == 2 else list(t)  # noqa: PLR2004 - [H, W]
     if len(items) != len(sizes):
         msg = f"reference_masks: {len(items)} mask(s) for {len(sizes)} reference image(s)"
@@ -868,7 +871,34 @@ def _reference_masks(
         if tuple(m.shape) != size:
             msg = f"reference_masks[{i}] must be [H, W] at its reference's size {size}, got {tuple(m.shape)}"
             raise InputError(msg)
+    if device is arrays.HOST:
+        return [np.asarray(m) != 0 for m in items]
     return [m.to(device).ne(0) for m in items]
+
+
+def _host_numeric(name: str, value: PromptLike) -> np.ndarray:
+    """`_numeric(name, value, "float32")` as NumPy, without torch (a tensor is copied to the host).
+
+    Raises:
+        InputError: Not numeric, complex, or not finite.
+    """
+    try:
+        a = arrays.to_numpy(value) if arrays.is_tensor(value) else np.asarray(value)
+    except (TypeError, ValueError, RuntimeError) as e:
+        msg = f"{name}: not a numeric array ({e})"
+        raise InputError(msg) from e
+    if a.dtype.kind == "c":
+        msg = f"{name} must be real, got {a.dtype}"
+        raise InputError(msg)
+    if a.dtype.kind not in "biuf":
+        msg = f"{name}: not a numeric array (dtype {a.dtype})"
+        raise InputError(msg)
+    with np.errstate(over="ignore"):  # a float64 beyond float32: reported as non-finite below
+        a = a.astype(np.float32, copy=False)
+    if not np.isfinite(a).all():
+        msg = f"{name} has non-finite values"
+        raise InputError(msg)
+    return a
 
 
 def _model_class(model: str) -> type[PromptableSegmentationModel]:

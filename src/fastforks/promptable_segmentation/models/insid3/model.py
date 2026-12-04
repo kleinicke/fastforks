@@ -10,17 +10,15 @@ ViT), and the clustering runs on the device (`average_linkage`: reciprocal-neare
 dendrogram as upstream's scikit-learn on the CPU) until at most `HOST_TAIL` clusters remain, then on the host. The
 per-cluster loops are scatter reductions.
 
-`portable_mlx`: the backbone's patch features (resize, normalisation, the `features` DINOv3 MLX engine, unit length) are
-written in MLX (`mlx_net`); the matching and the clustering stay on the host as above. `FASTFORKS_MLX_GRAPH=1` builds
-the graph translation of `portable` (`GRAPH_RUNNERS`) instead.
+`portable_mlx` is `mlx.py` (no PyTorch: the features in MLX, the matching in NumPy, `match.py`, whose merge rounds
+this module shares). `FASTFORKS_MLX_GRAPH=1` builds the graph translation of `portable` (`GRAPH_RUNNERS`) instead.
 """
 
 from __future__ import annotations
 
 import functools
 import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 import numpy as np
 import torch
@@ -30,35 +28,23 @@ from fastforks._core import registry
 from fastforks._core.image import checked_ranges
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.model import load_variant
-from fastforks._core.preprocess import mean_std
 from fastforks._core.runner import host
 from fastforks._core.upload import to_device
 from fastforks.features._api import TASK, FeaturesModel
 from fastforks.promptable_segmentation._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 
+from .match import merge_plan, merge_rounds, merged
+from .params import PREFIX, Params
+
 if TYPE_CHECKING:
-    from fastforks._core.cards import Dtype
     from fastforks.promptable_segmentation._runner import Context
 
-PREFIX = 5  # fixed: DINOv3 cls + 4 register tokens in front of the patch grid
 HALF = 0.5  # fixed: upstream's threshold of resized binary masks
 # Clusters below which the merge rounds continue in numpy: a GPU round costs about 15 launches, a host sync and an
 # upload whatever its size, a numpy round on a 256 x 256 float64 matrix a fraction of a millisecond (4096 patches:
 # 34 rounds; RTX 5060 Ti, Windows: 43.5 -> 21.7 ms). The labels do not depend on it.
 HOST_TAIL = 256  # fixed: a speed threshold, not the architecture
-MLX_CACHE_MB = 256  # fixed: MLX buffer cache the hand network asks for (warm embed, 512 px: fp32 128 MB +7%, 256 +2.7%)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params`."""
-
-    encoder: str  # fastforks.features DINOv3 id
-    image_size: int  # square network input (upstream 1024)
-    svd_components: int  # positional subspace size (upstream 500)
-    tau: float  # clustering similarity threshold (upstream 0.6)
-    merge_threshold: float  # cluster aggregation threshold (upstream 0.2)
 
 
 def average_linkage(x: torch.Tensor, threshold: float) -> torch.Tensor:
@@ -83,11 +69,11 @@ def average_linkage(x: torch.Tensor, threshold: float) -> torch.Tensor:
     while d.shape[0] > 1:
         m = d.shape[0]
         if m <= HOST_TAIL:  # small: the rest of the rounds in numpy
-            owner = _merge_rounds(d.cpu().numpy(), ids, size, owner, threshold)
+            owner = merge_rounds(d.cpu().numpy(), ids, size, owner, threshold)
             break
         nn_d, nn = d.min(1)
         host = torch.cat((nn_d, nn.double())).cpu().numpy()  # one host sync; indices < 2**53 are exact in float64
-        merge = _merge_plan(host[:m], host[m:].astype(np.int64), size, threshold)
+        merge = merge_plan(host[:m], host[m:].astype(np.int64), size, threshold)
         if merge is None:
             break
         i, j, a, b = merge
@@ -100,55 +86,8 @@ def average_linkage(x: torch.Tensor, threshold: float) -> torch.Tensor:
         d.index_copy_(0, ti, ta[:, None] * d.index_select(0, ti) + tb[:, None] * d.index_select(0, tj))
         d.index_copy_(1, ti, d.index_select(1, ti) * ta + d.index_select(1, tj) * tb)
         d = d.index_select(0, rows).index_select(1, rows)
-        ids, size, owner = _merged((ids, size, owner), i, j, keep)
+        ids, size, owner = merged((ids, size, owner), i, j, keep)
     return torch.unique(torch.from_numpy(owner), return_inverse=True)[1].to(dev)
-
-
-def _merge_plan(
-    nn_d: np.ndarray, nn: np.ndarray, size: np.ndarray, threshold: float
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
-    """The merges of a round: mutual nearest-neighbour rows `i < j` closer than `threshold`, and their row weights."""
-    r = np.arange(nn.shape[0])
-    i = np.flatnonzero((nn[nn] == r) & (r < nn) & (nn_d < threshold))
-    if i.size == 0:
-        return None
-    j = nn[i]
-    a = size[i] / (size[i] + size[j])
-    return i, j, a, 1.0 - a
-
-
-_State = tuple[np.ndarray, np.ndarray, np.ndarray]  # ids, size, owner
-
-
-def _merged(state: _State, i: np.ndarray, j: np.ndarray, keep: np.ndarray) -> _State:
-    """The bookkeeping after merging rows `j` into rows `i`: `ids` and `size` of the rows kept, `owner` relabelled."""
-    ids, size, owner = state
-    size = size.copy()
-    size[i] += size[j]
-    remap = np.arange(owner.shape[0])
-    remap[ids[j]] = ids[i]
-    return ids[keep], size[keep], remap[owner]
-
-
-def _merge_rounds(d: np.ndarray, ids: np.ndarray, size: np.ndarray, owner: np.ndarray, threshold: float) -> np.ndarray:
-    """`average_linkage`'s merge rounds in numpy, from a state of its loop; returns `owner`.
-
-    The same float64 operations, so the same merges (argmin returns the first minimum, as torch's `min`).
-    """
-    while d.shape[0] > 1:
-        m = d.shape[0]
-        nn = d.argmin(1)
-        merge = _merge_plan(d[np.arange(m), nn], nn, size, threshold)
-        if merge is None:
-            break
-        i, j, a, b = merge
-        d[i] = a[:, None] * d[i] + b[:, None] * d[j]
-        d[:, i] = d[:, i] * a + d[:, j] * b
-        keep = np.ones(m, dtype=bool)
-        keep[j] = False
-        d = d[np.ix_(keep, keep)]
-        ids, size, owner = _merged((ids, size, owner), i, j, keep)
-    return owner
 
 
 def _downsample_mask(mask: torch.Tensor, h: int, w: int) -> torch.Tensor:
@@ -319,64 +258,9 @@ class Kernels(Portable):
         raise NotImplementedError
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the DINOv3 patch features in MLX (`mlx_net`); the matching and the clustering as `Portable` (host).
-
-    The backbone is the `features` family's DINOv3 MLX engine (its own conversion cache entry); the positional
-    projector comes from this family's cache entry (float32 in both run dtypes), so a warm load builds nothing: no
-    float32 backbone, no SVD, no PyTorch network.
-    """
-
-    module = Runner.module  # the MLX network is not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """The features engine in the run dtype, the cached positional projector (a miss: float32 engine + SVD)."""
-        Runner.__init__(self, ctx)
-        from fastforks._core.mlx import converted, mx, request_cache  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        p = ctx.params
-        self.size = (p.image_size, p.image_size)
-        card, variant = registry.resolve(TASK, p.encoder)
-        norm = mean_std(variant.io)
-        if norm is None:
-            msg = f"insid3: the MLX runner normalises with a mean / std, the backbone's card has {variant.io.input!r}"
-            raise ValueError(msg)
-
-        def backbone(dtype: Dtype) -> mlx_net.MlxInsid3:
-            enc = load_variant(TASK, card, variant, FeaturesModel, mode="portable", device="mlx", dtype=dtype)
-            return mlx_net.MlxInsid3(enc._runner.engine, self.size, norm, variant.io.interpolation)  # noqa: SLF001  # ty: ignore[unresolved-attribute] - the features MLX runner's
-
-        self.mlx = backbone(ctx.dtype)
-
-        def build() -> dict[str, Any]:
-            net = self.mlx if ctx.dtype == "float32" else backbone("float32")
-            return {"p_perp": mx.array(mlx_net.positional_projector(net, p.svd_components))}
-
-        layout = f"{mlx_net.LAYOUT}-k{p.svd_components}-s{p.image_size}"
-        arrays = converted(ctx, layout, build, dtype=ctx.dtype, fp32=("p_perp",))
-        self.p_perp = torch.from_numpy(np.array(arrays["p_perp"], dtype=np.float32))
-        request_cache(self, MLX_CACHE_MB)
-
-    def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Unit last-layer patch features `[B, C, h, w]` at `image_size` x `image_size`."""
-        return {"features": self.mlx.embed(image)}
-
-    @property
-    def hidden(self) -> int:
-        """Backbone width."""
-        return self.mlx.engine.cfg.hidden_size
-
-    def networks(self) -> tuple[torch.nn.Module, ...]:
-        """No PyTorch network: every weight lives on MLX."""
-        return ()
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaces
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("embed",), net_attr="encoder")}

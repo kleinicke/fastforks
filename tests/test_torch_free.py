@@ -202,7 +202,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
     ),
     "edges": ("anyline@1", "mlsd@1", "hed@1", "lineart@1", "lineart-anime@1", "pidinet@1", "teed@1"),
     "matting": ("u2net@1", "isnet@1", "ben2@1", "birefnet@1", "inspyrenet@1", "vitmatte-s@1"),
-    "promptable_segmentation": ("clipseg@1",),
+    "promptable_segmentation": ("clipseg@1", "insid3-vitl16@1"),
     "stereo": (
         "great-igev-kitti@1",
         "bridgedepth-sf@1",
@@ -496,6 +496,9 @@ def test_mlx_without_torch(ref, tmp_path):
                 texts = [(k, p["text"]) for k, p in concepts().items() if "input_boxes" not in p]
                 prompted["concepts"] = texts
                 guide |= {f"kw_{k}mask_query": want[f"{k}mask_query"].astype(np.int64) for k, _ in texts}
+            if task == "promptable_segmentation" and "reference" in m.prompts:  # in-context: the golden's reference
+                guide["kw_reference_images"] = want["reference"].round().astype(np.uint8)
+                guide["kw_reference_masks"] = want["reference_mask"] > 0.5
             if task == "pose" and m.needs_boxes:  # the golden's person boxes
                 guide["kw_boxes"] = np.asarray(want["boxes"], np.float32)
             np.savez(tmp_path / "in.npz", **{f"arg{i}": a for i, a in enumerate(_inputs(task, want, m))}, **guide)

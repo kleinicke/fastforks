@@ -2,7 +2,7 @@
 
 The backbone is `fastforks.features` DINOv3 on its MLX engine (`features.models.dinov3.mlx_net`: blocks of
 `shared.mlx_vit`, RoPE tables per grid size, the fp16 stream scale): this module adds what the runner's `embed` did
-around it, all in MLX and torch-free until the features cross to the host matching:
+around it, all in MLX, NumPy in and out:
 
 - the resize to `image_size` x `image_size` (antialiased bilinear, `shared.mlx_resize`) and the ImageNet
   normalisation (`[io]` of the backbone's card), in float32;
@@ -13,22 +13,17 @@ The positional subspace (`positional_projector`) is a property of the backbone a
 top `svd_components` left singular vectors of the float32 features of a black image. It is computed once, from the
 float32 engine, in NumPy, and kept in the conversion cache (float32 in both run dtypes: its trailing singular vectors
 are nearly degenerate, fp16 features of the black image rotate them). The clustering and the matching stay on the host
-(`model.py`): data-dependent float64 work on a few thousand rows, not a network.
+(`match.py`): data-dependent float64 work on a few thousand rows, not a network.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 import numpy as np
 
-from fastforks._core.mlx import mx, to_mx, to_torch
+from fastforks._core.mlx import mx
 from fastforks.features.models.dinov3 import mlx_net as dino
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_resize, mlx_vit
-
-if TYPE_CHECKING:
-    import torch
 
 LAYOUT = "insid3-v1"  # version of the cached arrays' layout (the positional projector); size and rank are added
 PATCH = dino.PATCH  # fixed: DINOv3's patch size
@@ -93,9 +88,9 @@ class MlxInsid3:
             mx.eval(t)
         return auto_layer_norm(t, p["norm.weight"], p["norm.bias"], eps).astype(mx.float32)
 
-    def embed(self, image: torch.Tensor) -> torch.Tensor:
-        """`[B, 3, H, W]` in `[0, 1]` -> the unit patch features `[B, C, h, w]` (float32 CPU tensor)."""
-        return to_torch(self.features(self._input(to_mx(image.float()))))
+    def embed(self, image: np.ndarray) -> np.ndarray:
+        """`[B, 3, H, W]` float32 in `[0, 1]` -> the unit patch features `[B, C, h, w]` float32."""
+        return np.array(self.features(self._input(mx.array(np.ascontiguousarray(image, np.float32)))))
 
 
 def positional_projector(model: MlxInsid3, components: int) -> np.ndarray:
