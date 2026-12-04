@@ -5,7 +5,7 @@ from __future__ import annotations
 import numbers
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 
@@ -272,9 +272,8 @@ class FeaturesModel(core.Model):
                 f"{self.variant.ref} is an image model: call it with an image or a batch, `video` is for video encoders"
             )
             raise InputError(msg)
-        x: Any  # torch, or NumPy for an array (MLX) runner
         if hasattr(frames, "ndim"):  # a numpy or torch frame batch
-            x = to_rgb_batch(frames, self._device)
+            x = to_rgb_batch(cast("torch.Tensor", frames), self._device)
         elif isinstance(frames, str | bytes) or not hasattr(frames, "__len__"):
             msg = f"frames must be a sequence of frames or a [T, ...] frame batch, got {type(frames).__name__}"
             raise InputError(msg)
@@ -287,7 +286,9 @@ class FeaturesModel(core.Model):
             if not parts:
                 msg = f"{self.variant.ref}: a clip has a multiple of {r.tubelet} frames, got 0"
                 raise InputError(msg)
-            x = np.concatenate(parts) if isinstance(parts[0], np.ndarray) else torch.cat(parts)
+            # an array (MLX) runner's frames are NumPy where the types say torch
+            joined: Any = np.concatenate(parts) if isinstance(parts[0], np.ndarray) else torch.cat(parts)
+            x = joined
         t = x.shape[0]
         if t == 0 or t % r.tubelet:
             msg = f"{self.variant.ref}: a clip has a multiple of {r.tubelet} frames, got {t}"
