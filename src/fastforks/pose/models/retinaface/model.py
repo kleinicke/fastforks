@@ -151,14 +151,16 @@ class Portable(Runner):
         super().__init__(ctx)
         net = RetinaFace(ctx.params)
         net.load_state_dict(convert(ctx.state_dict()))
+        first = next(m for m in net.modules() if isinstance(m, torch.nn.Conv2d))
+        first.weight.data = first.weight.data.flip(1)  # the net reads RGB: the BGR flip of the input moves into the weights
         self.net = optimize(net.eval(), mode=ctx.mode, device=ctx.device, fp16=ctx.dtype == "float16", family="cnn")
-        self.mean = torch.tensor(MEAN_BGR, device=ctx.device).view(1, 3, 1, 1)
+        self.mean = -torch.tensor(MEAN_BGR[::-1], device=ctx.device).view(1, 3, 1, 1)  # RGB, negated
         if ctx.device.type == "cuda":  # the fp32 weights of the optimise passes stay cached otherwise
             torch.cuda.empty_cache()
 
     def dense(self, image: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """float32 head maps of `image` `[B, 3, H, W]` RGB in [0, 1]."""
-        return tuple(self.net(image.flip(1) * 255 - self.mean))
+        return tuple(self.net(torch.add(self.mean, image, alpha=255)))
 
     def decoded(self, image: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Every anchor of `image` `[B, 3, H, W]` decoded (`decode`): scores, boxes, landmarks."""
