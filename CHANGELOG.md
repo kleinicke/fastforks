@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX: `gem-x-body` loads faster (M1 Pro, warm file cache: load 1.4 to 0.43 s, cold start to the first result 1.8 to 0.8 s): the body model's joint regressor is solved once and read from the conversion cache.
 - MLX: loading `uvdoc` from a warm conversion cache no longer imports PyTorch (M1 Pro cold start to the first result 0.73 to 0.25 s, NumPy outputs); the cache converts once more. Outputs are bit for bit unchanged.
 - `import fastforks` is about 10 ms faster (M1 Pro: 87 to 77 ms): the download opener, which loads the system certificates, is built on the first download.
 - MLX: `video()` of the video encoders (V-JEPA 2) works again; it failed with an `AttributeError` on the NumPy batch (a list of frames and a `[T, ...]` batch alike).

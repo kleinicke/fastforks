@@ -124,8 +124,8 @@ def _rbf(points: np.ndarray, query: np.ndarray) -> np.ndarray:
 class Fitter:
     """A rig's precomputed parts of `prepare`."""
 
-    def __init__(self, rig: Rig) -> None:
-        """Solve the radial basis systems of the joint positions once."""
+    def __init__(self, rig: Rig, regressor: np.ndarray | None = None) -> None:
+        """Solve the radial basis systems of the joint positions once; `regressor`: an earlier `self.regressor`."""
         self.rig = rig
         parents = rig.public_parents
         joints = len(parents)
@@ -134,14 +134,18 @@ class Fitter:
         self.shape = rig.shape.astype(np.float64)
         weights = rig.public_weights
         self.near = [np.flatnonzero(weights[:, j] > _NEAR) for j in range(joints)]
-        mask = self._support(weights, parents)
-        # joint positions are linear in the mesh; the virtual root's row stays 0
-        self.regressor = np.zeros((joints, len(self.shape)), np.float32)
-        for j in range(1, joints):
-            used = np.flatnonzero(mask[:, j])
-            self.regressor[j, used] = _rbf(self.shape[used], self.bind[j, :3, 3])
+        self.regressor = self._regressor(weights, parents) if regressor is None else regressor
         self.weights = top_weights(rig.weights)
         self.public_weights = top_weights(weights)
+
+    def _regressor(self, weights: np.ndarray, parents: np.ndarray) -> np.ndarray:
+        """The float32 `[J, V]` matrix taking a mesh to the joint positions (the virtual root's row stays 0)."""
+        mask = self._support(weights, parents)
+        out = np.zeros((len(parents), len(self.shape)), np.float32)
+        for j in range(1, len(parents)):
+            used = np.flatnonzero(mask[:, j])
+            out[j, used] = _rbf(self.shape[used], self.bind[j, :3, 3])
+        return out
 
     def _support(self, weights: np.ndarray, parents: np.ndarray) -> np.ndarray:
         """The vertices `[V, J]` each joint's position is interpolated from: those it shares with its parent."""

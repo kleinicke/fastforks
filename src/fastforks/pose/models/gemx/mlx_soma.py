@@ -47,10 +47,10 @@ def correctives(p: Mapping[str, mx.array], rotations: mx.array, vertices: int) -
 class Body:
     """A rig and its correctives, ready to pose people."""
 
-    def __init__(self, rig: Rig, converted: Mapping[str, mx.array]) -> None:
-        """`rig`: `soma_rig.load`; `converted`: `correctives_arrays`."""
+    def __init__(self, rig: Rig, converted: Mapping[str, mx.array], regressor: np.ndarray | None = None) -> None:
+        """`rig`: `soma_rig.load`; `converted`: `correctives_arrays`; `regressor`: `Fitter`'s, if stored."""
         self.rig = rig
-        self.fit = Fitter(rig)
+        self.fit = Fitter(rig, regressor)
         self.weights = mx.array(self.fit.weights)
         self.correctives = dict(converted)
 

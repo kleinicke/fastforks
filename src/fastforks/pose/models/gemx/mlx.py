@@ -6,6 +6,7 @@ The networks are the DINOv3 ViT-H+ of `features.models.dinov3.mlx_net` and `mlx_
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -16,7 +17,8 @@ from fastforks.features.models.dinov3.config import CONFIGS, PATCH, REGISTERS, r
 from fastforks.pose._runner import MeshRunner
 from fastforks.shared.mlx_vit import rope_tables
 
-from . import host, mlx_net, mlx_soma, soma_rig
+from . import host, mlx_net, mlx_soma, soma_fit, soma_rig
+from .soma_fit import Fitter
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -31,6 +33,7 @@ VIT = "vit."  # the backbone's arrays (run dtype); everything else is stored flo
 PERIODS = "rope_periods"  # the checkpoint's RoPE periods (float32)
 LAYOUT = "gemx-v1"
 CORRECTIVES_LAYOUT = "soma-correctives-v1"
+REGRESSOR_LAYOUT = "soma-regressor-v1"
 _HEAD = "soma_head."
 
 
@@ -103,6 +106,19 @@ class BodyPose:
         return out
 
 
+def regressor(ctx: Context, rig: soma_rig.Rig) -> np.ndarray:
+    """`soma_fit.Fitter`'s joint regressor from the conversion cache: its solves take about 1 s of every load."""
+    others = "-".join(f.sha256[:8] for f in ctx.variant.weights[3:5])  # the rig's other two files
+    stored = convert_cached(
+        ctx,
+        f"{REGRESSOR_LAYOUT}-{others}",
+        lambda: ({"regressor": mx.array(Fitter(rig).regressor)}, {}),
+        weights=2,
+        sources=(Path(soma_fit.__file__), Path(soma_rig.__file__)),
+    )
+    return np.array(stored.arrays["regressor"])
+
+
 class MlxPortable(MeshRunner):
     """Apple MLX. float16: the backbone's weights and activations; the head and the body model stay float32."""
 
@@ -124,7 +140,7 @@ class MlxPortable(MeshRunner):
         def correctives() -> dict[str, mx.array]:
             return mlx_soma.correctives_arrays(ctx.state_dict(1, strip=""))  # converting imports torch
 
-        self.body = mlx_soma.Body(rig, converted(ctx, CORRECTIVES_LAYOUT, correctives, weights=1))
+        self.body = mlx_soma.Body(rig, converted(ctx, CORRECTIVES_LAYOUT, correctives, weights=1), regressor(ctx, rig))
         self.faces = rig.faces.astype(np.int64)  # ty: ignore[invalid-assignment] - an array runner: NumPy
         self.extra_shapes = host.mesh_shapes(len(rig.shape))
 
