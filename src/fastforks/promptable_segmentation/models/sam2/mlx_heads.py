@@ -24,8 +24,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import mx
-from fastforks._core.patch import base_type
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
+from fastforks.shared.mlx_skeleton import class_name
 from fastforks.shared.mlx_vit import gelu
 
 from .mlx_net import arr, layer_norm, linear
@@ -49,7 +49,7 @@ SOURCES = tuple(Path(__file__).with_name(n) for n in ("mlx_net.py", "mlx_heads.p
 
 def _is(module: Any, name: str) -> bool:
     """`module` is a `torch.nn` class called `name` (by name: this file does not import PyTorch)."""
-    return type(module).__name__ == name
+    return class_name(module) == name
 
 
 def _conv1x1(conv: Any, dtype: mx.Dtype) -> Callable[[mx.array], mx.array]:
@@ -61,7 +61,7 @@ def _conv1x1(conv: Any, dtype: mx.Dtype) -> Callable[[mx.array], mx.array]:
 def _mlp(mlp: Any, dtype: mx.Dtype) -> Callable[[mx.array], mx.array]:
     """Upstream `MLP` (ReLU between the layers, an optional sigmoid at the end)."""
     if not _is(mlp.act, "ReLU"):
-        msg = f"SAM 2 on MLX: MLP activation {type(mlp.act).__name__} is not written"
+        msg = f"SAM 2 on MLX: MLP activation {class_name(mlp.act)} is not written"
         raise NotImplementedError(msg)
     layers = [linear(layer, dtype) for layer in mlp.layers]
     sigmoid = bool(mlp.sigmoid_output)  # a plain value: the closure must not keep the torch module alive
@@ -117,7 +117,7 @@ class MlxPrompts:
     def __init__(self, pe: Any) -> None:
         """Copy the tables (the point encodings to numpy) and the mask downscaling's weights."""
         down = pe.mask_downscaling
-        kinds = [base_type(m).__name__ for m in down]
+        kinds = [class_name(m) for m in down]
         if kinds != ["Conv2d", "LayerNorm2d", "GELU", "Conv2d", "LayerNorm2d", "GELU", "Conv2d"]:
             msg = f"SAM 2 on MLX: this mask downscaling is not written ({kinds})"
             raise NotImplementedError(msg)

@@ -32,9 +32,9 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import attention, mx, to_mx, to_torch
-from fastforks._core.patch import base_type
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_port
+from fastforks.shared.mlx_skeleton import class_name
 from fastforks.shared.mlx_vit import gelu
 
 if TYPE_CHECKING:
@@ -106,7 +106,7 @@ def layer_norm(norm: Any, dtype: mx.Dtype = F32) -> Callable[[mx.array], mx.arra
 
 def _is(module: Any, name: str) -> bool:
     """`module` is a `torch.nn` class called `name` (by name: this file does not import PyTorch)."""
-    return type(module).__name__ == name
+    return class_name(module) == name
 
 
 def _mlp(mlp: Any) -> Callable[[mx.array], mx.array]:
@@ -163,7 +163,7 @@ def _conv3(conv: Any) -> Callable[[mx.array], mx.array]:
 
 def _upscaler(seq: Any, what: str) -> Callable[[mx.array], mx.array]:
     """`ConvTranspose2d, LayerNorm2d, GELU, ConvTranspose2d` (and a closing GELU if `seq` has one), channels last."""
-    kinds = [base_type(m).__name__ for m in seq]
+    kinds = [class_name(m) for m in seq]
     ok = kinds[:3] == ["ConvTranspose2d", "LayerNorm2d", "GELU"] and kinds[3:] in (
         ["ConvTranspose2d"],
         ["ConvTranspose2d", "GELU"],
@@ -187,7 +187,7 @@ class MlxPrompts:
     def __init__(self, pe: Any) -> None:
         """Copy the tables (the point encodings to numpy) and the mask downscaling's weights."""
         down = pe.mask_downscaling
-        kinds = [base_type(m).__name__ for m in down]
+        kinds = [class_name(m) for m in down]
         if kinds != ["Conv2d", "LayerNorm2d", "GELU", "Conv2d", "LayerNorm2d", "GELU", "Conv2d"]:
             msg = f"SAM on MLX: this mask downscaling is not written ({kinds})"
             raise NotImplementedError(msg)
@@ -255,7 +255,7 @@ class MlxPrompts:
 
 def _maskfeature(seq: Any) -> Callable[[mx.array], mx.array]:
     """`MaskDecoderHQ.embedding_maskfeature`: `Conv2d 3x3, LayerNorm2d, GELU, Conv2d 3x3`, channels last."""
-    kinds = [base_type(m).__name__ for m in seq]
+    kinds = [class_name(m) for m in seq]
     if kinds != ["Conv2d", "LayerNorm2d", "GELU", "Conv2d"]:
         msg = f"SAM on MLX: this HQ mask feature head ({kinds}) is not written"
         raise NotImplementedError(msg)
@@ -273,7 +273,7 @@ class MlxDecoder:
         tr: Any = dec.transformer
         for blk in tr.layers:
             if not _is(blk.mlp.act, "ReLU"):
-                msg = f"SAM on MLX: a two-way block MLP with {type(blk.mlp.act).__name__} is not written"
+                msg = f"SAM on MLX: a two-way block MLP with {class_name(blk.mlp.act)} is not written"
                 raise NotImplementedError(msg)
         self.pe = pe
         self.hq = hasattr(dec, "hf_token")  # sam_hq: one more output token, its own hypernetwork and mask features

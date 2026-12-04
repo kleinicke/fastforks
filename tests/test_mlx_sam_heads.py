@@ -157,6 +157,28 @@ def test_cache_hit_reads_no_weight_values(ref: str, tmp_path: Any, monkeypatch: 
         np.testing.assert_array_equal(a, b)
 
 
+@pytest.mark.parametrize("ref", [*REFS, "edgetam", "sam2.1-hiera-tiny"])
+def test_cache_hit_needs_no_torch_network(ref: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A cache hit builds from the stored structure: no network on the meta device (EdgeTAM's needs timm)."""
+    from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
+    from fastforks.shared.mlx_skeleton import Node  # noqa: PLC0415
+
+    _load(ref, monkeypatch)  # converts if needed
+    gc.collect()
+    real = mlx_port._run  # noqa: SLF001
+    replayed: list[bool] = []
+
+    def run(tape: Any, make: Any, net: Any) -> Any:
+        if tape.replay is not None:
+            replayed.append(isinstance(net, Node))
+        return real(tape, make, net)
+
+    monkeypatch.setattr(mlx_port, "_run", run)
+    _load(ref, monkeypatch)
+    assert replayed
+    assert all(replayed), replayed
+
+
 @pytest.mark.parametrize(("side", "length"), [(14, 27), (64, 127), (14, 31), (8, 27), (20, 13), (17, 33)])
 def test_rel_table_matches_get_rel_pos(side: int, length: int) -> None:
     """The numpy gather behind SAM's relative-position tables, with and without the interpolation of a table of

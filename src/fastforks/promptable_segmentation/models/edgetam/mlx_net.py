@@ -18,6 +18,7 @@ from fastforks._core.mlx import mx, to_mx, to_torch
 from fastforks.promptable_segmentation.models.sam2.mlx_net import Twins, arr
 from fastforks.shared import libnet
 from fastforks.shared.libnet import mlx_cnn
+from fastforks.shared.mlx_skeleton import Node, class_name
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -39,7 +40,7 @@ def _stage(stage: Any, dtype: mx.Dtype) -> list[Callable[[mx.array], mx.array]]:
     """A fused `RepVitStage` (downsample, then blocks) as compiled functions of `CHUNK` ops on channels-last maps."""
     ops = []
     down = stage.downsample
-    if type(down).__name__ != "Identity":
+    if class_name(down) != "Identity":
         ops += [
             _rep_block(down.pre_block, dtype),
             mlx_cnn._conv(down.spatial_downsample, None, dtype, dw_kernel=True),  # noqa: SLF001
@@ -55,7 +56,8 @@ class MlxEncoder:
 
     def __init__(self, body: Any, neck: Neck, dtype_name: str, twins: Twins | None = None) -> None:  # noqa: ANN401
         """Fold and copy the weights of timm's `FeatureListNet` `body` and the neck."""
-        libnet.timm().models.repvit.RepVit.fuse(body)  # the trunk's own fuse, on the `FeatureListNet`
+        if not isinstance(body, Node):  # a `Node` is the structure as stored: already fused
+            libnet.timm().models.repvit.RepVit.fuse(body)  # the trunk's own fuse, on the `FeatureListNet`
         dtype = getattr(mx, dtype_name)
         self.twins, self.dtype = twins, dtype
         self.stem = mlx_cnn._chain(  # noqa: SLF001

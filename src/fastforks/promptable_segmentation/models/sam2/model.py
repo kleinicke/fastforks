@@ -24,7 +24,7 @@ from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from fastforks._core.runner import host
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.promptable_segmentation._runner import Forward, Runner
-from fastforks.shared import mlx_wrap
+from fastforks.shared import mlx_skeleton, mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 
 from .fast import Neck, neck, pos_embed, prepare, trunk
@@ -523,7 +523,7 @@ class _MlxPortable(Portable):
         from . import mlx_net  # noqa: PLC0415 - imports mlx
 
         t = net.image_encoder.trunk
-        if t.pos_embed.is_meta:  # a replay reads shapes only
+        if isinstance(t.pos_embed, mlx_skeleton.Shape) or t.pos_embed.is_meta:  # a replay reads shapes only
             n, pos = _replay_shapes(net, tokens)
         else:
             n = Neck.build(net.image_encoder, net.sam_mask_decoder, net.no_mem_embed)

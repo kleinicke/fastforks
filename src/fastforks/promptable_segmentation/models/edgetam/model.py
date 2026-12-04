@@ -38,7 +38,7 @@ from fastforks.promptable_segmentation.models.sam2.net.mask_decoder import MaskD
 from fastforks.promptable_segmentation.models.sam2.net.position_encoding import PositionEmbeddingSine
 from fastforks.promptable_segmentation.models.sam2.net.prompt_encoder import PromptEncoder
 from fastforks.promptable_segmentation.models.sam2.net.transformer import TwoWayTransformer
-from fastforks.shared import libnet, mlx_wrap
+from fastforks.shared import libnet, mlx_skeleton, mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 
 if TYPE_CHECKING:
@@ -222,7 +222,8 @@ class MlxPortable(_MlxPortable):
         from . import mlx_net  # noqa: PLC0415 - imports mlx
 
         body: Any = net.image_encoder.trunk.body
-        if body.stem.conv1.c.weight.is_meta:  # a replay reads shapes only
+        # a replay reads shapes only: a `Node` of the stored structure, or timm's network on the meta device
+        if isinstance(body, mlx_skeleton.Node) or body.stem.conv1.c.weight.is_meta:
             n = _replay_neck(net)
         else:
             n = Neck.build(net.image_encoder, net.sam_mask_decoder, net.no_mem_embed)
