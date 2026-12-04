@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
 import torch
 import torch.nn.functional as F
 
@@ -55,3 +56,16 @@ def test_pointwise_matmul_matches_conv() -> None:
     x, w, b = torch.randn(2, 8, 3, 5), torch.randn(4, 8, 1, 1), torch.randn(1, 4, 1, 1)
     kw = {"strides": [1, 1], "paddings": [0, 0], "dilations": [1, 1], "groups": 1, "padding_algorithm": "EXPLICIT"}
     torch.testing.assert_close(net._OPS["pointwise"](x, w, b, **kw), net._conv(x, w, b, **kw))
+
+
+@pytest.mark.parametrize("act", ["none", "relu", "gelu", "residual"])
+def test_pointwise_channels_last_matches_conv(act: str) -> None:
+    """The channels-last 1x1 matmul path (`Program.channels_last`) equals conv + activation, channels-last out."""
+    x, w, b = torch.randn(2, 8, 3, 5), torch.randn(4, 8, 1, 1), torch.randn(1, 4, 1, 1)
+    res = torch.randn(2, 4, 3, 5).contiguous(memory_format=torch.channels_last)
+    kw = {"strides": [1, 1], "paddings": [0, 0], "dilations": [1, 1], "groups": 1, "padding_algorithm": "EXPLICIT"}
+    ref = net._conv(x, w, b, **kw)
+    ref = {"none": ref, "relu": ref.relu(), "gelu": F.gelu(ref), "residual": ref + res}[act]
+    y = net._OPS["pointwise_act"](x.contiguous(memory_format=torch.channels_last), w, b, res, act=act)
+    assert y.is_contiguous(memory_format=torch.channels_last)
+    torch.testing.assert_close(y, ref)

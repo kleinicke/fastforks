@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from fastforks._core.half import fp16_accumulate
 from fastforks.kernels import ocr_levels
+from fastforks.ocr import _crop
 from fastforks.ocr._runner import Runner
 from fastforks.ocr.models.ppocrv5 import model as v5
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
@@ -62,13 +63,18 @@ class Kernels(Portable):
 
     module = Runner.module
     _levels = staticmethod(ocr_levels.levels)
+    _crop_quads = staticmethod(_crop.crop_quads_kernel)
+    _labels = staticmethod(ocr_levels.min_labels)
+    _rec_lines = staticmethod(ocr_levels.rec_lines)
 
     def __init__(self, ctx: Context) -> None:
         """Route the 1x1 convolutions to cuBLAS and capture graphs per input shape."""
         super().__init__(ctx)
-        self.det.pointwise_as_matmul()
+        for net in (self.det, self.rec):
+            net.pointwise_as_matmul()
+            net.pointwise_epilogues()
         self.det.depthwise9_kernel()
-        self.rec.pointwise_as_matmul()
+        self.rec.channels_last()
         self.det_graphs = SmallShapeGraphs(super()._detect, pixels=_DET_GRAPH_PIXELS)
         self.rec_graphs = SmallShapeGraphs(self._recognise_fp16, pixels=2**22)
 

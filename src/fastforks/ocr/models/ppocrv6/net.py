@@ -74,14 +74,48 @@ _OPS["depthwise_conv2d"] = _conv
 _CONV_OPS = ("conv2d", "depthwise_conv2d")
 
 
+def _nhwc(x: torch.Tensor) -> bool:
+    """Whether `x` is a channels-last (not also plain contiguous) 4D map."""
+    return x.dim() == 4 and not x.is_contiguous() and x.is_contiguous(memory_format=torch.channels_last)  # noqa: PLR2004
+
+
 @_op("pointwise")
 def _pointwise(x, w, bias=None, **_):
-    """A 1x1 convolution (stride 1, no padding, one group) as one batched matmul over the NCHW map."""
+    """A 1x1 convolution (stride 1, no padding, one group) as one batched matmul over the NCHW map.
+
+    On a channels-last map: one `[N * H * W, C] @ W^T + bias` (cuBLAS bias epilogue), channels-last out.
+    """
     b, c, h, wd = x.shape
+    if _nhwc(x):
+        bias = None if bias is None else bias.reshape(-1)
+        y = F.linear(x.permute(0, 2, 3, 1).reshape(-1, c), w.view(w.shape[0], c), bias)
+        return y.view(b, h, wd, -1).permute(0, 3, 1, 2)
     y = torch.matmul(w.view(w.shape[0], c), x.reshape(b, c, h * wd))
     if bias is not None:
         y += bias.reshape(1, -1, 1)
     return y.view(b, -1, h, wd)
+
+
+@_op("pointwise_act")
+def _pointwise_act(x, w, bias, residual=None, *, act):
+    """`_pointwise` with the bias and the following activation (or residual add) in one `ocr_levels` epilogue.
+
+    On a channels-last map the bias rides cuBLAS' epilogue and the activation runs in place.
+    """
+    if _nhwc(x):
+        y = _pointwise(x, w, bias)
+        if act == "relu":
+            return y.relu_()
+        if act == "gelu":
+            return F.gelu(y)
+        if act == "residual" and residual is not None:
+            return y.add_(residual) if residual.shape == y.shape else y + residual
+        return y
+    b, c, h, wd = x.shape
+    y = torch.matmul(w.view(w.shape[0], c), x.reshape(b, c, h * wd))
+    if residual is not None and not (residual.is_contiguous() and residual.shape == (b, y.shape[1], h, wd)):
+        return (y.view(b, -1, h, wd) + bias.reshape(1, -1, 1, 1)) + residual
+    return ocr_levels.bias_act(y, bias, act, residual).view(b, -1, h, wd)
 
 
 @_op("depthwise9")
@@ -321,6 +355,38 @@ class Program(nn.Module):
             steps.append((name, ins, attrs, outs))
         self.steps = steps
 
+    def pointwise_epilogues(self) -> None:
+        """Fuse each biased fp16 CUDA `pointwise` with its single consumer relu / exact gelu / residual add.
+
+        Run after `pointwise_as_matmul`. PyTorch's broadcast bias add after the matmul is not vectorised; with the
+        activation as a second pass both took ~40 of PP-OCRv6-medium's 163 ms GPU time at 1080x1920 (RTX 5060 Ti).
+        """
+        uses: dict[int, int] = {}
+        for _, ins, _, _ in self.steps:
+            for i in ins:
+                uses[i] = uses.get(i, 0) + 1
+        steps: list[tuple[str, list[int], dict[str, Any], list[int]]] = []
+        for step in self.steps:
+            name, ins, attrs, outs = step
+            prev = steps[-1] if steps else None
+            if prev is not None and prev[0] == "pointwise" and len(prev[1]) == 3 and prev[3][0] in ins:  # noqa: PLR2004
+                w = getattr(self, self.bufs[prev[1][1]])
+                ok = w.dtype == torch.float16 and w.is_cuda and uses[prev[3][0]] == 1 and prev[3][0] != self.output_id
+                gelu = None if attrs.get("approximate") else "gelu"
+                act = {"relu": "relu", "gelu": gelu, "add": "residual"}.get(name)
+                other = [i for i in ins if i != prev[3][0]]
+                if act == "residual" and (len(other) != 1 or other[0] in self.bufs or other[0] in self.consts):
+                    act = None
+                if ok and act is not None:
+                    steps[-1] = ("pointwise_act", prev[1] + other, {"act": act}, outs)
+                    continue
+            steps.append(step)
+        for i, (name, ins, _, outs) in enumerate(steps):  # the rest: the bias alone, vectorised
+            w = getattr(self, self.bufs[ins[1]]) if name == "pointwise" and len(ins) == 3 else None  # noqa: PLR2004
+            if w is not None and w.dtype == torch.float16 and w.is_cuda:
+                steps[i] = ("pointwise_act", ins, {"act": "none"}, outs)
+        self.steps = steps
+
     def depthwise9_kernel(self) -> None:
         """Run the depthwise 9x9 convolutions on `ocr_levels.depthwise9` (CUDA fp16; ~6x PyTorch's generic kernel).
 
@@ -344,8 +410,26 @@ class Program(nn.Module):
             steps.append((name, ins, attrs, outs))
         self.steps = steps
 
+    def channels_last(self) -> None:
+        """Run the program channels-last (cuDNN NHWC convolutions, the 1x1 convolutions as plain `[NHW, C]` matmuls).
+
+        Run after `pointwise_as_matmul`. PP-OCRv6-medium's recogniser batch (6 x 48 x 2674, fp16, RTX 5060 Ti) runs
+        32.3 -> 22.2 ms; its detector at 1088x1920 runs slower (27.9 -> 77 ms: cuDNN's NHWC depthwise 9x9).
+        """
+        for name in self.bufs.values():
+            t = getattr(self, name)
+            if t.dim() == 4 and t.shape[2:] != (1, 1):  # noqa: PLR2004 - the convolution weights
+                setattr(self, name, t.contiguous(memory_format=torch.channels_last))
+        self.memory_format = torch.channels_last
+
+    memory_format = torch.contiguous_format
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Run the program on `x`."""
+        out = self._run(x.contiguous(memory_format=self.memory_format))
+        return out if self.memory_format == torch.contiguous_format else out.contiguous()
+
+    def _run(self, x: torch.Tensor) -> torch.Tensor:
         env: dict[int, Any] = {self.input_id: x}
         for name, ins, attrs, outs in self.steps:
             args = [
