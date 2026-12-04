@@ -5,6 +5,7 @@ tier = "experimental"
 outputs = ["flow"]
 uses = ["cspnext", "cuda_graphs", "cuda_softmax", "mlx_flow", "mlx_port", "mlx_wrap"]  # fastforks.shared modules this family imports
 limitations = [
+  "TensorRT 11.4 cannot build a 1080x1920 engine: Myelin autotuning asks for a 20.97 GB buffer in the all-pairs correlation lookup (more than the 16 GB of an RTX 5060 Ti), whatever the optimization level, workspace or aux streams.",
   "Pairs only: the video memory (the keys and values of earlier frames that upstream's inference keeps) is not exposed; each pair runs as the first frame of a video.",
   "The MemFlow-T checkpoints (Twins-SVT encoders) and MemFlow-P (flow prediction) are not ported.",
   "At 384 x 1248, the first MemFlow-KITTI FP16 TensorRT plan gave 4.672 px EPE versus 0.413 px portable on ten pairs. A separate plan with export-only gather sampling matched portable across all 200 KITTI pairs.",

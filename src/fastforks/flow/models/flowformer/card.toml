@@ -5,6 +5,7 @@ tier = "experimental"
 outputs = ["flow"]
 uses = ["cspnext", "cuda_graphs", "cuda_softmax", "instance_norm", "libnet", "mlx_convcore", "mlx_flow", "mlx_twins", "mlx_wrap"]
 limitations = [
+  "TensorRT 11.4 cannot build a 1080x1920 engine: Myelin finds no implementation for the attention / cost-memory node within 16 GB, whatever the optimization level, workspace or aux streams; 375x1242 builds.",
   "Only the Small architecture is included.",
   "Default CUDA inference uses the validated float32 precision. The optional float16 portable path requires separate accuracy validation.",
   "Full-frame cost memory grows quadratically with input area. The measured Small Chairs checkpoint uses less than 9 GiB of reserved CUDA memory at 1080p float32 in both native modes on the RTX 5060 Ti.",

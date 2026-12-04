@@ -139,6 +139,7 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float32 (the default), 
 
 ### Limitations
 
+- TensorRT 11.4 cannot build a 1080x1920 engine: Myelin finds no implementation for the attention / cost-memory node within 16 GB, whatever the optimization level, workspace or aux streams; 375x1242 builds.
 - Only the Small architecture is included.
 - Default CUDA inference uses the validated float32 precision. The optional float16 portable path requires separate accuracy validation.
 - Full-frame cost memory grows quadratically with input area. The measured Small Chairs checkpoint uses less than 9 GiB of reserved CUDA memory at 1080p float32 in both native modes on the RTX 5060 Ti.
@@ -508,6 +509,7 @@ CPU, float32: max |diff| <= 4.2e-05 vs the original. GPU, float16 (the default),
 
 ### Limitations
 
+- TensorRT 11.4 cannot build a 1080x1920 engine: Myelin autotuning asks for a 20.97 GB buffer in the all-pairs correlation lookup (more than the 16 GB of an RTX 5060 Ti), whatever the optimization level, workspace or aux streams.
 - Pairs only: the video memory (the keys and values of earlier frames that upstream's inference keeps) is not exposed; each pair runs as the first frame of a video.
 - The MemFlow-T checkpoints (Twins-SVT encoders) and MemFlow-P (flow prediction) are not ported.
 - At 384 x 1248, the first MemFlow-KITTI FP16 TensorRT plan gave 4.672 px EPE versus 0.413 px portable on ten pairs. A separate plan with export-only gather sampling matched portable across all 200 KITTI pairs.
@@ -769,6 +771,10 @@ CPU, float32: max |diff| <= 0.00012 vs the original. GPU, float16 (the default),
 | `raft-large-things` | 0.00108 / 0.00469 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@65ccfc926459:sm_120` |
 | `raft-large-kitti` | 0.00095 / 0.00437 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@65ccfc926459:sm_120` |
 | `raft-small` | 0.00228 / 0.00957 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `raft_flow@65ccfc926459:sm_120` |
+
+### Limitations
+
+- TensorRT 11.4 cannot build a 1080x1920 engine: Myelin autotuning asks for a 20.97 GB buffer in the all-pairs correlation lookup (more than the 16 GB of an RTX 5060 Ti), whatever the optimization level, workspace or aux streams.
 
 </details>
 
