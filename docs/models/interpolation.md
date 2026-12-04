@@ -172,7 +172,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - Options: `cuda_graphs` = True (speed only)
 - Kernel libraries: `raft_flow`, `cudnn_hacc`, `ema_warp`, `gimm_splat`
 - Variants: `gimm-vfi-r`, `gimm-vfi-r-p`
-- Public TensorRT export is unavailable for `gimm-vfi-r` (the full FP32 engine diverges on pixels; the fixed RAFT encoder stage also loses 0.094 dB PSNR on one of 172 DAVIS triplets).
+- Public TensorRT export is unavailable for `gimm-vfi-r` (the full FP32 engine diverges on pixels; the fixed RAFT encoder stage also loses 0.094 dB PSNR on one of 172 DAVIS triplets. TensorRT 11.4 parses the scatter-add splat and builds at 512 x 960, but at 1080 x 1920 the Myelin autotuner asks for a 21.3 GB buffer (Error 9, User allocator error allocating 21309161472-byte buffer) and no implementation is found for the ForeignNode; optimization levels 1 and 3, workspaces of 1 to 4 GiB and no aux streams did not change it).
 - Outputs: frame
 - Input size: any H x W >= 128, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `gimm-vfi-r` 1024x2048 (13.4 GiB peak allocated, 14.5 reserved); `gimm-vfi-r-p` 1024x2048 (13.0 GiB peak allocated, 14.2 reserved)
