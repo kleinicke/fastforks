@@ -40,7 +40,7 @@ OPTIONAL = {
         "shared/rfdetr/net/models/backbone/dinov2.py",
         "shared/rfdetr/net/models/backbone/dinov2_with_windowed_attn.py",
     },
-    "tokenizers": {"retrieval/models/image_text/model.py"},  # a dependency of transformers: the SigLIP 2 tokenizer.json
+    "tokenizers": {"retrieval/models/image_text/common.py"},  # a dependency of transformers: the SigLIP 2 tokenizer.json
     "laspy": {"stereo/geometry/ply.py"},  # .las / .laz point clouds (dependencies, imported in this module only)
     "lazrs": {"stereo/geometry/ply.py"},
     "pycolmap": {"matching/sfm.py"},  # `sfm.reconstruct` (the `sfm` extra)
