@@ -1,0 +1,123 @@
+### sea-raft-m-spring wall 21.495 ms, GPU 21.286 ms/call, 196 launches
+    10.755 ms    78x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<64, 128, 64>, cutlass::gemm::GemmShape<32, 64, 64>, 4, 8> >(Fused<
+     4.002 ms    21x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 4, 4> >(Fused<
+     3.641 ms    27x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm::GemmShape<64, 64, 32>, 3, 8> >(Fused
+     0.740 ms     8x dwconv7_ln_384
+     0.609 ms     4x corr_tile_c256_r4
+     0.306 ms     3x void at::native::(anonymous namespace)::upsample_bilinear2d_out_frame<float, float>(int, float, float, bool, torch::head
+     0.230 ms     2x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<float, float, f
+     0.207 ms     2x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<float> >(at::
+     0.128 ms     4x convflow1
+     0.128 ms     2x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MinMaxOps<float, float, int>, unsigned in
+     0.102 ms     4x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<64, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 5, 1> >(Fused<c
+     0.099 ms     4x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::float16_copy_kernel_cuda(at::
+     0.096 ms     3x void at::native::(anonymous namespace)::replication_pad_forward_kernel2d<float>(torch::headeronly::detail::GenericPacked
+     0.090 ms     5x flow_head_out_256
+     0.056 ms     9x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::T
+     0.029 ms     1x upsample_convex
+     0.026 ms     1x void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<float, float, float, at::native::binary_inte
+     0.022 ms     3x void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<c10::Half>, std::array<char*, 1ul>, false>(int
+     0.006 ms     3x avgpool2
+     0.005 ms     1x Memcpy DtoD (Device -> Device)
+     0.005 ms     4x write_flow
+     0.003 ms     3x void at::native::(anonymous namespace)::CatArrayBatchedCopy_alignedK_contig<at::native::(anonymous namespace)::OpaqueTyp
+     0.001 ms     2x Memset (Device)
+     0.001 ms     1x init_coords
+     0.000 ms     1x Memcpy DtoH (Device -> Pinned)
+{"gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+### gmflow-scale1-things wall 203.788 ms, GPU 203.733 ms/call, 631 launches
+    62.230 ms    24x void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<128, 128, 64, 4, false, false, cutlass::half_t, Flash_kerne
+    34.694 ms    64x expectation2
+    25.523 ms    32x void magma_sgemmEx_kernel<float, float, float, true, false, 6, 4, 6, 3, 4>(int, int, int, BatchedTensor, int, BatchedTen
+    19.817 ms    32x void cutlass::Kernel2<cutlass_80_simt_sgemm_128x64_8x5_nt_align1>(cutlass_80_simt_sgemm_128x64_8x5_nt_align1::Params)
+     7.396 ms     4x sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize256x64x32_stage3_warpsize4x1x1_g1_tensor16
+     5.471 ms    24x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<float, float, false>(int, float, float const*, floa
+     5.436 ms    15x in_apply_h
+     5.254 ms    12x void cutlass::Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_128x256_32x3_tn_align8>(cutlass_80_tensorop_f16_s16816
+     4.930 ms     7x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_f16_s16816fprop_optimized_f16_128x128_32x3_nhwc_align8>(cutlass_tensorop
+     4.087 ms    48x void cutlass::Kernel2<cutlass_80_wmma_tensorop_f16_s161616gemm_f16_32x32_64x1_tn_align8>(cutlass_80_wmma_tensorop_f16_s1
+     3.932 ms    12x void at::native::vectorized_elementwise_kernel<4, at::native::GeluCUDAKernelImpl(at::TensorIteratorBase&, at::native::Ge
+     2.629 ms    12x void cutlass::Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_tn_align8>(cutlass_80_tensorop_f16_s16816ge
+     2.556 ms   121x void at::native::vectorized_elementwise_kernel<4, at::native::float16_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda
+     2.498 ms    13x void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::OpaqueType<4u>, unsigned 
+     2.283 ms    27x void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}:
+     2.229 ms    15x in_stats_h
+     2.028 ms     4x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_f16_s16816fprop_optimized_f16_128x64_64x3_nhwc_align8>(cutlass_tensorop_
+     1.516 ms    18x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<float> >(at::
+     1.412 ms     6x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<float>, std::array<char*, 3ul>, false>(int
+     1.222 ms     7x void at::native::_scatter_gather_elementwise_kernel<128, 8, at::native::_cuda_scatter_gather_internal_kernel<false, at::
+     1.211 ms    23x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::T
+     1.117 ms     1x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x32x16_stage1_warpsize4x1x1_g1_
+     0.679 ms     5x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10::Half> >(
+     0.478 ms     3x void at::native::(anonymous namespace)::CatArrayBatchedCopy_vectorized<at::native::(anonymous namespace)::OpaqueType<4u>
+     0.435 ms    19x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::T
+     0.370 ms     6x void at::native::(anonymous namespace)::CatArrayBatchedCopy_vectorized<at::native::(anonymous namespace)::OpaqueType<2u>
+     0.349 ms     1x sm80_xmma_fprop_implicit_gemm_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x128x32_stage4_warpsize2x2x1_g1_tensor16x8x16_t
+     0.272 ms    12x Memcpy DtoD (Device -> Device)
+     0.267 ms     2x void at::native::(anonymous namespace)::replication_pad_forward_kernel2d<float>(torch::headeronly::detail::GenericPacked
+     0.259 ms     6x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<float, float, f
+{"gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+### flowseek-t wall 161.470 ms, GPU 162.360 ms/call, 865 launches
+    18.570 ms    24x sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize256x64x32_stage3_warpsize4x1x1_g1_tensor16
+    14.657 ms     4x lookup
+    12.256 ms    86x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_scalar(at::TensorItera
+    11.976 ms    23x sm80_xmma_fprop_implicit_gemm_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x128x32_stage4_warpsize2x2x1_g1_tensor16x8x16_e
+     9.286 ms     8x conv2d_c1_k1_nhwc
+     8.149 ms    57x void at::native::vectorized_elementwise_kernel<4, at::native::float16_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda
+     7.483 ms     2x void at::native::(anonymous namespace)::upsample_bilinear2d_nhwc_out_frame<c10::Half, float, int>(float, float, bool, in
+     6.905 ms    49x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10::Half> >(
+     6.633 ms    18x bias_res_relu8
+     5.984 ms     8x void fused_gemm_kernel<FusedGemm<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 4, 8, cutl
+     5.917 ms    13x sm80_xmma_fprop_implicit_gemm_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x128x32_stage4_warpsize2x2x1_g1_tensor16x8x16_t
+     5.255 ms     8x void fused_gemm_kernel<FusedGemm<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm::GemmShape<32, 64, 32>, 3, 8, cut
+     4.442 ms     1x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_f16_s16816fprop_optimized_f16_128x64_64x3_nhwc_align8>(cutlass_tensorop_
+     4.377 ms    19x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::T
+     4.366 ms    12x void (anonymous namespace)::softmax_warp_forward<c10::Half, float, float, 11, false, false, 32>(float*, c10::Half const*
+     2.833 ms    48x void cutlass::Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_tn_align8>(cutlass_80_tensorop_f16_s16816ge
+     2.674 ms     3x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x32x64_stage1_warpsize4x1x1_g1_
+     2.557 ms     8x sm80_xmma_fprop_implicit_gemm_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x128x64_stage3_warpsize2x2x1_g1_tensor16x8x16_e
+     2.518 ms    14x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_f16_s16816fprop_optimized_f16_128x128_32x3_nhwc_align8>(cutlass_tensorop
+     2.104 ms    22x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl<at::native::direct_copy_kernel_cuda(at::TensorIt
+     2.063 ms     8x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, float, c10::Half cons
+     1.884 ms    12x void cutlass::Kernel2<cutlass_80_tensorop_f16_s16816gemm_f16_64x64_32x6_nn_align2>(cutlass_80_tensorop_f16_s16816gemm_f1
+     1.793 ms    12x void cutlass::Kernel2<cutlass_80_tensorop_f16_s16816gemm_f16_256x128_32x3_nn_align2>(cutlass_80_tensorop_f16_s16816gemm_
+     1.725 ms    11x void at::native::(anonymous namespace)::CatArrayBatchedCopy_vectorized<at::native::(anonymous namespace)::OpaqueType<4u>
+     1.647 ms     6x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x32x16_stage1_warpsize4x1x1_g1_
+     1.619 ms    56x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::T
+     1.325 ms    31x void nhwcAddPaddingKernel<__half, __half, float, true, (cudnnKernelDataType_t)0>(int, int, int, int, int, int, int, int,
+     1.065 ms     5x void at::native::(anonymous namespace)::upsample_bilinear2d_nhwc_out_frame<float, float, int>(float, float, bool, int, i
+     1.021 ms     5x sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize64x128x32_stage5_warpsize2x2x1_g1_tensor16
+     0.966 ms     9x void at::native::(anonymous namespace)::CatArrayBatchedCopy_alignedK_contig<at::native::(anonymous namespace)::OpaqueTyp
+{"gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+### mvsplat-re10k wall 32.189 ms, GPU 17.354 ms/call, 2047 launches
+     1.701 ms   145x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::T
+     1.201 ms     2x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_h16816fprop_optimized_128x128_32x3_nhwc_align8>(cutlass_tensorop_h16816f
+     1.103 ms    94x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::T
+     0.951 ms   154x void at::native::vectorized_elementwise_kernel<4, at::native::float16_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda
+     0.767 ms    66x void at::native::(anonymous namespace)::RowwiseMomentsCUDAKernel<float, float>(long, float, float const*, float*, float*
+     0.723 ms   117x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10::Half> >(
+     0.681 ms     1x plane_sweep
+     0.656 ms   266x void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}:
+     0.640 ms    18x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_h16816fprop_optimized_64x64_64x5_nhwc_align8>(cutlass_tensorop_h16816fpr
+     0.536 ms    54x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_64x1_tn_align8>(cutlass_80_wmma_tensorop_h161616gemm_32
+     0.439 ms    12x void at::native::vectorized_elementwise_kernel<4, at::native::GeluCUDAKernelImpl(at::TensorIteratorBase&, at::native::Ge
+     0.430 ms    48x void at::native::roll_cuda_kernel<c10::Half>(c10::Half const*, c10::Half*, long, long, long, long, long, long)
+     0.428 ms     3x fmha_cutlassF_f16_aligned_64x128_rf_sm80(PyTorchMemEffAttention::AttentionKernel<cutlass::half_t, cutlass::arch::Sm80, t
+     0.404 ms    18x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<float, float, false>(int, float, float const*, floa
+     0.371 ms     5x void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::OpaqueType<4u>, unsigned 
+     0.355 ms    26x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl<at::native::CUDAFunctor_add<float> >(at::TensorI
+     0.342 ms     4x sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x32x32_stage4_warpsize4x1x1_g1_tensor16
+     0.322 ms     6x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_128x256_32x3
+     0.301 ms     1x void at::native::(anonymous namespace)::upsample_bilinear2d_nhwc_out_frame<float, float, int>(float, float, bool, int, i
+     0.284 ms    11x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x32x64_stage1_warpsize4x1x1_g1_
+     0.282 ms    21x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl<at::native::direct_copy_kernel_cuda(at::TensorIt
+     0.278 ms    66x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespace)::GroupN
+     0.263 ms     6x void nhwcAddPaddingKernel<__half, __half, float, true, (cudnnKernelDataType_t)0>(int, int, int, int, int, int, int, int,
+     0.221 ms     3x void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<128, 128, 64, 4, false, false, cutlass::half_t, Flash_kerne
+     0.212 ms     3x void cutlass::Kernel2<cutlass_80_simt_sgemm_64x64_8x5_tn_align1>(cutlass_80_simt_sgemm_64x64_8x5_tn_align1::Params)
+     0.198 ms    76x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<float, float, f
+     0.187 ms     6x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_64x1_nn_align8>(cutlass_80_wmma_tensorop_h161616gemm_32
+     0.187 ms    58x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::silu_kernel(at::TensorIteratorBase&
+     0.172 ms    19x sm80_xmma_fprop_implicit_gemm_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x32x32_stage4_warpsize4x1x1_g1_tensor16x8x16_t1
+     0.170 ms     6x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x64_64x4_tn_align8>(cutlass_80_tensorop_h16816gemm_128x64_64x4_t
+{"gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
