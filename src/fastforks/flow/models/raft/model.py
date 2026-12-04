@@ -55,7 +55,7 @@ _GRAPHS = 2  # fixed: graph cache policy
 
 
 class Kernels(Runner):
-    """Our CUDA engine (`kernels/engine.py`): no correlation volume, fused GRU and conv epilogues.
+    """Our CUDA engine (`fastforks.shared.raft_engine`): no correlation volume, fused GRU and conv epilogues.
 
     The lookup computes the correlation on the fly from a pooled fmap2 pyramid (O(HW) memory); fp16 activations with
     fp16-accumulate convolutions, fp32 correlation sums and flow state. A repeated input shape up to `_GRAPH_PIXELS`
@@ -68,8 +68,7 @@ class Kernels(Runner):
         """Build the engine."""
         super().__init__(ctx)
         from fastforks.kernels import cudnn_hacc, cutlass_conv, raft_flow  # noqa: PLC0415 - needs the kernel libraries
-
-        from .kernels.engine import Engine  # noqa: PLC0415
+        from fastforks.shared.raft_engine import Engine  # noqa: PLC0415
 
         d = ctx.device
         sd = ctx.state_dict()

@@ -47,6 +47,7 @@ if TYPE_CHECKING:
 
     from fastforks._core.kernels import CubinModule
     from fastforks.interpolation._runner import Context
+    from fastforks.shared.raft_engine import Engine
 
     from .net.modules.fi_components import NewMultiFlowDecoder
     from .net.modules.hyponet import HypoNet
@@ -184,9 +185,17 @@ def _bidir(make: Callable[[torch.Tensor, torch.Tensor], Callable[[torch.Tensor],
 def _raft(
     raft: RAFT, image1: torch.Tensor, maps: tuple[torch.Tensor, torch.Tensor], iters: int, make: Callable
 ) -> tuple:
-    """Refine one direction using the already encoded features of both input frames."""
-    corr_fn = make(*maps)
+    """Refine one direction using the already encoded features of both input frames.
+
+    Kernels (`RAFT_ENGINE`): the update loop and the upsampling on the RAFT kernels engine (`Engine.refine`).
+    """
     cnet, feats = raft.cnet(image1, return_feature=True)
+    engine = _ENGINES.get(raft)
+    if engine is not None and min(cnet.shape[-2:]) >= _ENGINE_MIN_CELLS:
+        f1, f2, ctx = (x.half().permute(0, 2, 3, 1).contiguous() for x in (*maps, cnet))
+        flow = torch.stack([engine.refine(f1[i], f2[i], ctx[i], iters) for i in range(len(ctx))])
+        return flow, feats[1:]
+    corr_fn = make(*maps)
     net, inp = torch.split(cnet, [raft.hidden_dim, raft.context_dim], dim=1)
     net, inp = torch.tanh(net), torch.relu(inp)
     if getattr(raft.update_block, "_nhwc", False):  # kernels: a channels-last update block
@@ -200,6 +209,33 @@ def _raft(
         coords1 = coords1 + delta
     del corr_fn
     return raft.upsample_flow(coords1 - coords0, up_mask), feats[1:]
+
+
+RAFT_ENGINE = True  # fixed: the kernels A/B switch (`results/kgap_trt/gimm_raft/ab.py`), not a model parameter
+"""Kernels: RAFT's update loop on `fastforks.shared.raft_engine` (cutlass_conv fused GRU / conv epilogues, float16
+accumulation as the RAFT family's kernels) instead of the float16 update block with cuDNN convs."""
+_ENGINE_MIN_CELLS = 16  # fixed: the engine's `MIN_CELLS` (its 4-level pyramid); smaller 1/8 maps take the module path
+_ENGINES: weakref.WeakKeyDictionary[torch.nn.Module, Engine] = weakref.WeakKeyDictionary()
+
+
+def _engine_state(raft: RAFT) -> dict[str, torch.Tensor]:
+    """The update block and the mask head of `raft` under torchvision's RAFT names (`Weights(encoders=False)`)."""
+    names = {
+        "encoder.convc1": "update_block.motion_encoder.convcorr1.0",
+        "encoder.convc2": "update_block.motion_encoder.convcorr2.0",
+        "encoder.convf1": "update_block.motion_encoder.convflow1.0",
+        "encoder.convf2": "update_block.motion_encoder.convflow2.0",
+        "encoder.conv": "update_block.motion_encoder.conv.0",
+        "flow_head.conv1": "update_block.flow_head.conv1",
+        "flow_head.conv2": "update_block.flow_head.conv2",
+        "mask.0": "mask_predictor.convrelu.0",
+        "mask.2": "mask_predictor.conv",
+    }
+    for i in (1, 2):
+        for g in "zrq":
+            names[f"gru.conv{g}{i}"] = f"update_block.recurrent_block.convgru{i}.conv{g}"
+    sd = raft.update_block.state_dict()
+    return {f"{names[k.rsplit('.', 1)[0]]}.{k.rsplit('.', 1)[1]}": v for k, v in sd.items()}
 
 
 def _compute_dtype(x: torch.Tensor) -> torch.dtype:
@@ -747,7 +783,8 @@ class Kernels(Portable):
     """The portable float16 pass with the correlation windows computed on the fly (`raft_flow`): no volumes.
 
     The full-size decoder's convs (most of the time) run with float16 accumulation, channels-last: `convblock` on
-    `sr_conv` with its PReLU and residual epilogues (`SR_DECODER`), the rest on `cudnn_hacc`.
+    `sr_conv` with its PReLU and residual epilogues (`SR_DECODER`), the rest on `cudnn_hacc`. RAFT's update loop runs
+    on the RAFT kernels engine (`RAFT_ENGINE`).
     """
 
     module = Runner.module  # the lookup is a kernel launch, not an exportable operator
@@ -771,7 +808,16 @@ class Kernels(Portable):
         if SR_DECODER:
             _bind_sr(self.net.amt_final_decoder.convblock, ctx.device)
             override(self.net.amt_final_decoder.convblock, _sr_convblock)
-        update = self.net.flow_estimator.update_block
+        if RAFT_ENGINE:
+            from fastforks.kernels import cutlass_conv  # noqa: PLC0415 - needs the kernel library
+            from fastforks.shared.raft_engine import Engine  # noqa: PLC0415 - imports the kernel libraries
+
+            raft, d = self.net.flow_estimator, ctx.device
+            sd = _engine_state(raft)
+            _ENGINES[raft] = Engine(
+                sd, d, k, cutlass_conv.load(d), cudnn_hacc.load(d), ctx.params.iters, large=True, encoders=False
+            )
+        update = self.net.flow_estimator.update_block  # the module path of small inputs
         update.to(memory_format=torch.channels_last)  # its 2 x 20 steps at 1/8 then skip cuDNN's layout transposes
         update._nhwc = True  # noqa: SLF001 - read by `_raft` and `_update`
         # thousands of small launches (RAFT's 2 x 20 lookups and updates at 1/8): one graph replay for small inputs;

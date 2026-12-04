@@ -42,7 +42,7 @@ def _pair(height: int, width: int, shift: int = 8, batch: int = 1) -> tuple[torc
 )
 def test_engine_refuses_bad_inputs(shape1: tuple, shape2: tuple, dtype: torch.dtype, match: str) -> None:
     """The kernels trust the shapes they are given: the engine checks them before the first launch."""
-    engine = pytest.importorskip("fastforks.flow.models.raft.kernels.engine")
+    engine = pytest.importorskip("fastforks.shared.raft_engine")
     with pytest.raises(ValueError, match=match):
         engine.check(torch.zeros(shape1, dtype=dtype), torch.zeros(shape2, dtype=dtype))
     engine.check(torch.zeros(2, 3, 128, 136), torch.zeros(2, 3, 128, 136))  # the smallest pair passes
