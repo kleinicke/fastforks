@@ -10,7 +10,7 @@ from fastforks._core import registry
 from fastforks.ocr import _crop, _db, _runner
 from fastforks.ocr._api import text_page
 from fastforks.ocr.models.ppocrv5.model import fold_affine, fold_head_bn
-from fastforks.ocr.models.ppocrv5.net import Detector, Recognizer
+from fastforks.ocr.models.ppocrv5.net import Detector, Recognizer, heads
 from fastforks.ocr.models.ppocrv5.net.heads import DBHead
 from fastforks.ocr.models.ppocrv5.net.layers import LearnableAffineBlock, up
 
@@ -167,6 +167,22 @@ def test_local_detector_strips_preserve_halos() -> None:
         full = head.last_1(head.last_3(torch.cat((shrink, up(half_res, 2)), dim=1))).sigmoid()
         strips = head._local_strips(shrink, half_res)
     torch.testing.assert_close(strips, full, rtol=0.0, atol=1e-6)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_local_detector_uses_strips_in_every_dtype(dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch) -> None:
+    head = DBHead(16, local=True).eval().to(dtype)
+    x = torch.randn(1, 16, 70, 5, generator=torch.Generator().manual_seed(7)).to(dtype)
+    monkeypatch.setattr(heads, "_LOCAL_STRIP_PIXELS", 0)  # 128-row strips at any width
+    calls = []
+    strips = DBHead._local_strips
+    monkeypatch.setattr(DBHead, "_local_strips", lambda self, *a: calls.append(1) or strips(self, *a))
+    with torch.inference_mode():
+        got = head(x)
+        shrink, f = head.binarize(x)
+        want = 0.5 * (shrink + head.last_1(head.last_3(torch.cat((shrink, up(f, 2)), dim=1))).sigmoid())
+    assert calls == [1]
+    torch.testing.assert_close(got, want, rtol=0.0, atol=1e-6)
 
 
 def _reference_line(mask: np.ndarray, p: tuple[int, int], q: tuple[int, int]) -> None:

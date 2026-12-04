@@ -18,6 +18,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks.kernels import ocr_levels
+from fastforks.shared.liveness import release_after
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -251,9 +252,9 @@ class Program(nn.Module):
         """Read the operator list, fold the static operators and keep the parameters as buffers."""
         super().__init__()
         ops = json.loads(program.read_text(encoding="utf-8"))["program"]["regions"][0]["blocks"][0]["ops"]
-        self.steps: list[tuple[str, list[int], dict[str, Any], list[int]]] = []
         self.param_ids: dict[int, str] = {}
         self.input_id = self.output_id = -1
+        self.steps = []
         for o in ops:
             kind = o["#"]
             if kind == "p":
@@ -431,12 +432,24 @@ class Program(nn.Module):
 
     def _run(self, x: torch.Tensor) -> torch.Tensor:
         env: dict[int, Any] = {self.input_id: x}
-        for name, ins, attrs, outs in self.steps:
+        for (name, ins, attrs, outs), drop in zip(self.steps, self._release, strict=True):
             args = [
                 env[i] if i in env else getattr(self, self.bufs[i]) if i in self.bufs else self.consts[i] for i in ins
             ]
             env[outs[0]] = _OPS[name](*args, **attrs)
+            for i in drop:  # each activation is freed after its last use: the peak, not the sum of all activations
+                env.pop(i, None)
         return env[self.output_id]
+
+    @property
+    def steps(self) -> list[tuple[str, list[int], dict[str, Any], list[int]]]:
+        """The operators `(name, inputs, attributes, outputs)`; assigning a new list recomputes the liveness."""
+        return self._steps
+
+    @steps.setter
+    def steps(self, steps: list[tuple[str, list[int], dict[str, Any], list[int]]]) -> None:
+        self._steps = steps
+        self._release = release_after(((ins, outs) for _, ins, _, outs in steps), {self.output_id})
 
 
 def _kw(name: str, attrs: dict[str, Any]) -> dict[str, Any]:

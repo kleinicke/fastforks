@@ -17,6 +17,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks.shared.liveness import release_after
 from fastforks.shared.tflite_parse import (
     ADD,
     AVERAGE_POOL_2D,
@@ -71,6 +72,7 @@ class TfliteNet(nn.Module):
             if op.code == DEQUANTIZE and op.inputs[0] in graph.consts:
                 self._dequant[op.outputs[0]] = op.inputs[0]
         self.ops = [op for op in graph.ops if op.code != DEQUANTIZE or op.inputs[0] not in graph.consts]
+        self._release = release_after(((op.inputs, op.outputs) for op in self.ops), set(graph.outputs))
         for op in self.ops:
             if op.opts is not None:
                 op.opts.prefetch()
@@ -128,8 +130,10 @@ class TfliteNet(nn.Module):
     def _eager(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         g = self.graph
         env: dict[int, torch.Tensor] = {g.inputs[0]: x}
-        for op in self.ops:
+        for op, drop in zip(self.ops, self._release, strict=True):
             env[op.outputs[0]] = self._run(op, env)
+            for i in drop:  # each activation is freed after its last use
+                env.pop(i, None)
         return tuple(env[o] for o in g.outputs)
 
     def _get(self, env: dict[int, torch.Tensor], tid: int) -> torch.Tensor:

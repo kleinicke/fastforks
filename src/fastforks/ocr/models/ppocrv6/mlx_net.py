@@ -24,6 +24,7 @@ import numpy as np
 from fastforks._core.mlx import mx, sized_compile
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_conv as mc
+from fastforks.shared.liveness import release_after
 from fastforks.shared.swin_sr import mlx_net as swin
 
 from .prog import Arr
@@ -144,6 +145,7 @@ class Program:
             elif hasattr(v, "numel"):
                 self.consts[i] = v.detach().numpy() if not v.is_floating_point() else self._const(v)
         mx.eval([c[0] for c in self.consts.values() if isinstance(c, tuple)])
+        self._release = release_after(((ins, (out,)) for _, ins, out in self.steps), {self.output_id})
         self._run = sized_compile(self._forward)
 
     def _const(self, t: Any) -> _T:
@@ -403,8 +405,10 @@ class Program:
     def _forward(self, x: mx.array) -> mx.array:
         env: dict[int, Any] = dict(self.consts)
         env[self.input_id] = (x, True)
-        for fn, ins, out in self.steps:
+        for (fn, ins, out), drop in zip(self.steps, self._release, strict=True):
             env[out] = fn(*[env[i] for i in ins])
+            for i in drop:  # each value is freed after its last use
+                env.pop(i, None)
         y = env[self.output_id]
         return _nchw(y).astype(mx.float32)
 
