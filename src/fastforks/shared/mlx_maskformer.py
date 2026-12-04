@@ -365,39 +365,43 @@ class MlxMaskFormer:
         self.mask_mlp = [_lin(getattr(blk, "0").weight, getattr(blk, "0").bias, dt) for blk in blocks]
         self.cls = _lin(cls.weight, cls.bias, dt)
 
-    def _sine(self, h: int, w: int) -> np.ndarray:
-        """The sine position table `[h * w, E]` (float32) of an `h x w` map (normalised, as every table here)."""
+    def _sine(self, h: int, w: int) -> mx.array:
+        """The sine position table `[h * w, E]` (float32) of an `h x w` map (normalised, as every table here).
+
+        Its y half depends on the row only and its x half on the column only: NumPy computes the two `[side, E / 2]`
+        tables and MLX repeats them (the whole table in NumPy took 25 to 60 ms on every new input size).
+        """
         n, temperature, normalize, scale = self.sine
         eps = np.float32(1e-6)
-        y = np.broadcast_to(np.arange(1, h + 1, dtype=np.float32)[:, None], (h, w))
-        x = np.broadcast_to(np.arange(1, w + 1, dtype=np.float32)[None, :], (h, w))
-        if normalize:
-            y = (y - np.float32(0.5)) / (y[-1:, :] + eps) * np.float32(scale)
-            x = (x - np.float32(0.5)) / (x[:, -1:] + eps) * np.float32(scale)
         dim = np.arange(n, dtype=np.float32)
         dim = np.float32(temperature) ** (np.float32(2) * np.floor(dim / np.float32(2)) / np.float32(n))
-        out = []
-        for c in (y, x):  # sin on the even channels, cos on the odd ones, interleaved
-            v = c[:, :, None] / dim
-            out.append(np.stack([np.sin(v[:, :, 0::2]), np.cos(v[:, :, 1::2])], axis=3).reshape(h, w, n))
-        return np.concatenate(out, axis=2).reshape(h * w, -1).astype(np.float32)
+
+        def axis(size: int) -> mx.array:  # sin on the even channels, cos on the odd ones, interleaved
+            p = np.arange(1, size + 1, dtype=np.float32)
+            if normalize:
+                p = (p - np.float32(0.5)) / (p[-1:] + eps) * np.float32(scale)
+            v = p[:, None] / dim
+            return mx.array(np.stack([np.sin(v[:, 0::2]), np.cos(v[:, 1::2])], axis=2).reshape(size, n))
+
+        y = mx.broadcast_to(axis(h)[:, None], (h, w, n))
+        x = mx.broadcast_to(axis(w)[None], (h, w, n))
+        return mx.concatenate([y, x], axis=2).reshape(h * w, -1)
 
     def _table(self, shapes: tuple[tuple[int, int], ...]) -> dict[str, Any]:
         """Per input size: position tables, reference points, offset normalisers (pixel decoder levels `shapes`)."""
         if shapes not in self._tables:
             sines = [self._sine(h, w) for h, w in shapes]
-            le = np.asarray(self.level_embed)
-            pos = np.concatenate([s + le[i] for i, s in enumerate(sines)])
+            pos = mx.concatenate([s + self.level_embed[i] for i, s in enumerate(sines)])
             ref = np.concatenate([
                 np.stack(np.meshgrid((np.arange(w) + 0.5) / w, (np.arange(h) + 0.5) / h), -1).reshape(-1, 2)
                 for h, w in shapes
             ]).astype(np.float32)  # fmt: skip
             norm = np.asarray([[w, h] for h, w in shapes], np.float32)
             tab = {
-                "pos": mx.array(pos).astype(self.dtype),
+                "pos": pos.astype(self.dtype),
                 "ref": mx.array(ref).reshape(1, -1, 1, 1, 1, 2),
                 "norm": mx.array(norm).reshape(1, 1, 1, len(shapes), 1, 2),
-                "dec_pos": [mx.array(s).astype(self.dtype) for s in sines],
+                "dec_pos": [s.astype(self.dtype) for s in sines],
             }
             mx.eval(tab)
             self._tables = {shapes: tab}  # the last input size only
@@ -508,7 +512,7 @@ class MlxMaskFormer:
     def _qt_memory(self, h: int, w: int) -> mx.array:
         """The query transformer's memory: the float32 sine table of the 1/4-resolution map (cached per size)."""
         if (h, w) not in self._memory:
-            t = mx.array(self._sine(h, w))
+            t = self._sine(h, w)
             mx.eval(t)
             self._memory = {(h, w): t}  # the last input size only
         return self._memory[(h, w)]

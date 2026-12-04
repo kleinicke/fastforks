@@ -3,9 +3,9 @@
 The MLX ports that resized their inputs and outputs with torch on the CPU run these instead, so an MLX call needs no
 torch and gives the same numbers. Taps and weights are computed on the host as torch computes them (float32 with
 fused multiply-adds: arm64 builds of torch contract `a * b + c`), the sums run in the same order with fused
-multiply-adds: in a Metal kernel for images and maps (`bicubic`, `bilinear_aligned`), in NumPy for small tables
-(`bicubic_host`). The NumPy fused multiply-add rounds twice (exact float64 product + sum, then float32), which
-differs from one rounding only in rare halfway cases (none in the tests).
+multiply-adds: in a Metal kernel for images, maps and tables (`bicubic`, `bilinear_aligned`, `bicubic_host`), in
+NumPy for `antialias_host`. The NumPy fused multiply-add rounds twice (exact float64 product + sum, then float32),
+which differs from one rounding only in rare halfway cases (none in the tests).
 
 - `bicubic`: `F.interpolate(x, size, mode="bicubic", align_corners=False)` (a = -0.75, borders replicated), optionally
   followed by `(x - mean) / std` per channel (`fastforks._core.preprocess.scale`).
@@ -14,7 +14,8 @@ differs from one rounding only in rare halfway cases (none in the tests).
 - `bilinear`: `F.interpolate(x, size, mode="bilinear", align_corners=False)`.
 - `antialias_bicubic`: `F.interpolate(x, size, mode="bicubic", align_corners=False, antialias=True)` bit for bit (two
   passes of one Metal kernel, each output summing its taps in torch's order).
-- `bicubic_host`: `bicubic` by size or by scale factors (`scale_factor=`, as DINOv2's `interpolate_pos_encoding`).
+- `bicubic_host`: `bicubic` of a NumPy array, by size or by scale factors (`scale_factor=`, as DINOv2's
+  `interpolate_pos_encoding`).
 - `antialias`: `F.interpolate(x, size, mode="bilinear" | "bicubic", align_corners=False, antialias=True)` (torch's
   PIL-style filter, widened when downscaling) as two matrix products with cached weight matrices; `antialias_host`
   is the NumPy twin. Float32 rounding order differs from torch's (max error about 1e-6 on `[0, 1]` images; use
@@ -87,24 +88,6 @@ def linear_taps(n_in: int, n_out: int) -> tuple[np.ndarray, np.ndarray]:
     i0 = np.minimum(np.floor(real).astype(np.int64), n_in - 1)
     l1 = (real - i0).astype(np.float32)
     return np.stack([i0, np.minimum(i0 + 1, n_in - 1)]), np.stack([_F32(1) - l1, l1])
-
-
-def bicubic_host(x: np.ndarray, size: Sequence[int], scale: Sequence[float] | None = None) -> np.ndarray:
-    """`F.interpolate(x, size, mode="bicubic")` of a float32 `[..., H, W]` array (`scale`: the scale factors)."""
-    sy, sx = scale if scale is not None else (None, None)
-    iy, wy = cubic_taps(x.shape[-2], size[0], sy)
-    ix, wx = cubic_taps(x.shape[-1], size[1], sx)
-    # the x taps once per source row that is read, not once per output row (each reads four), then the y taps
-    used, row = np.unique(iy, return_inverse=True)
-    row = row.reshape(iy.shape)
-    r = x[..., used, :]
-    acc = r[..., ix[0]] * wx[0]
-    for k in range(1, 4):
-        acc = _fma(r[..., ix[k]], wx[k], acc)
-    out = acc[..., row[0], :] * wy[0][:, None]
-    for j in range(1, 4):
-        out = _fma(acc[..., row[j], :], wy[j][:, None], out)
-    return out
 
 
 # one thread per output value of `[N * C, OH, OW]`; rows summed first (x taps), then the rows (y taps), as torch
@@ -192,6 +175,20 @@ def bicubic(
     m = mx.array(np.asarray(mean if norm else [0.0], dtype=np.float32))
     s = mx.array(np.asarray(std if norm else [1.0], dtype=np.float32))
     return _run(_BICUBIC, x, size, taps, [m, s], [("NORM", norm)])
+
+
+def bicubic_host(x: np.ndarray, size: Sequence[int], scale: Sequence[float] | None = None) -> np.ndarray:
+    """`F.interpolate(x, size, mode="bicubic")` of a float32 `[..., H, W]` NumPy array (`scale`: the scale factors).
+
+    For the small tables a port builds per input size (position embeddings): the same kernel as `bicubic`, one
+    pipeline for every size. In NumPy a ViT-L table cost 20 to 50 ms of every new input size, the kernel 2 to 4 ms.
+    """
+    sy, sx = scale if scale is not None else (None, None)
+    taps = (cubic_taps(x.shape[-2], int(size[0]), sy), cubic_taps(x.shape[-1], int(size[1]), sx))
+    maps = mx.array(np.ascontiguousarray(x.reshape(1, -1, *x.shape[-2:]), np.float32))
+    plain = [mx.array([0.0]), mx.array([1.0])]  # the unused mean and std
+    out = _run(_BICUBIC, maps, size, taps, plain, [("NORM", False)])
+    return np.array(out).reshape(*x.shape[:-2], int(size[0]), int(size[1]))
 
 
 def bilinear(x: mx.array, size: Sequence[int]) -> mx.array:
