@@ -8,6 +8,9 @@ The portable path (`net/inference.py` `forward_fast`: fp16 weights, fp16 autocas
     runs as one kernel). Inputs arrive as autocast would pass them to a conv (fp32 disparity / lookup features are
     cast to fp16; no conv runs in the fp32 regions); `BasicConv` / `BasicConv_IN` run conv -> BatchNorm / InstanceNorm
     -> LeakyReLU(0.01) with the norm and the activation in one epilogue (upstream: a separate LeakyReLU pass)
+  - every other ReLU joins the epilogue of the conv / InstanceNorm before it (`Sequential(conv | InstanceNorm, ReLU)`,
+    the disparity heads, the motion encoders; exact: ReLU commutes with the fp16 rounding); the motion encoders' convs
+    write their channel slices of the concatenated outputs directly (`conv_ep_into`, no `torch.cat`)
 The disparity states, the lookups, the mono scale / shift fit, the warps and the upsampling stay fp32 as portable.
 """
 
@@ -17,10 +20,10 @@ from torch import nn
 from fastforks._core.patch import base_type, override
 from fastforks.kernels import monster_gwc, stereo_ops
 from fastforks.shared import cnn_kernels
-from fastforks.shared.cnn_kernels import ACT, conv_ep, epilogue
+from fastforks.shared.cnn_kernels import ACT, conv_ep, conv_ep_into, epilogue
 from fastforks.shared.depth_anything_v2 import use_fast_vit
 
-from ..net import submodule
+from ..net import submodule, update
 from ..net.inference import forward_fast, prepare
 from ..net.monster import Monster
 
@@ -32,6 +35,101 @@ def _h16(x: torch.Tensor) -> torch.Tensor:
 def _conv_forward(self: nn.Module, x: torch.Tensor) -> torch.Tensor:
     """cnn_kernels conv with autocast's input cast (fp16, channels-last)."""
     return conv_ep(self, _h16(x))
+
+
+_RELU = ACT["relu"]
+
+
+def _relu_conv(conv: nn.Module, x: torch.Tensor) -> torch.Tensor:
+    return conv_ep(conv, _h16(x), None, None, _RELU)
+
+
+def _conv_relu_forward(self: nn.Module, x: torch.Tensor) -> torch.Tensor:  # conv of a Sequential(conv, ReLU)
+    return _relu_conv(self, x)
+
+
+def _in_relu_forward(self: nn.Module, x: torch.Tensor) -> torch.Tensor:  # InstanceNorm of a Sequential(.., IN, ReLU)
+    return cnn_kernels.instance_norm(x.contiguous(memory_format=cnn_kernels.memory_format(x.dim())), self.eps, _RELU)
+
+
+def _empty(like: torch.Tensor, channels: int) -> torch.Tensor:
+    n, _, h, w = like.shape
+    return torch.empty((n, channels, h, w), device=like.device, dtype=torch.float16, memory_format=torch.channels_last)
+
+
+def _cat16(parts: list[torch.Tensor]) -> torch.Tensor:
+    """`torch.cat(parts, 1)` as a channels-last fp16 buffer (the parts in any dtype / layout: one copy each)."""
+    y = _empty(parts[0], sum(p.shape[1] for p in parts))
+    c0 = 0
+    for p in parts:
+        y[:, c0 : c0 + p.shape[1]].copy_(p)
+        c0 += p.shape[1]
+    return y
+
+
+def _relu_into(conv: nn.Module, x: torch.Tensor, dest: torch.Tensor, c0: int) -> None:
+    conv_ep_into(conv, _h16(x), dest, c0, act=_RELU)
+
+
+def _disp_head_forward(self: nn.Module, x: torch.Tensor) -> torch.Tensor:  # DispHead: conv2(relu(conv1(x)))
+    return self.conv2(_relu_conv(self.conv1, x))
+
+
+def _motion_forward(self: nn.Module, disp: torch.Tensor, disp_mono: torch.Tensor, corr: torch.Tensor) -> torch.Tensor:
+    """`BasicMotionEncoder`: [relu(conv(cat(cor, disp_, disp_mono_))), disp], every conv writing its slice."""
+    cd = _empty(disp, 192)  # [cor 64 | disp_ 64 | disp_mono_ 64]
+    _relu_into(self.convc2, _relu_conv(self.convc1, corr), cd, 0)
+    _relu_into(self.convd2, _relu_conv(self.convd1, disp), cd, 64)
+    _relu_into(self.convd2_mono, _relu_conv(self.convd1_mono, disp_mono), cd, 128)
+    out = _empty(disp, 128)  # [out 127 | disp]
+    _relu_into(self.conv, cd, out, 0)
+    out[:, 127:].copy_(disp)  # after the conv: its padded 128th output channel lands there
+    return out
+
+
+def _mix2_branch(convs: list[nn.Module], disp: torch.Tensor, cor: torch.Tensor, out: torch.Tensor, c0: int) -> None:
+    """One half of `BasicMotionEncoder_mix2`: [relu(conv(cat(cor, disp_))) 63 | disp] into `out[:, c0 : c0 + 64]`."""
+    c1, c2, d1, d2, conv = convs
+    cd = _empty(disp, 128)  # [cor 64 | disp_ 64]
+    _relu_into(c2, _relu_conv(c1, cor), cd, 0)
+    _relu_into(d2, _relu_conv(d1, disp), cd, 64)
+    _relu_into(conv, cd, out, c0)
+    out[:, c0 + 63 : c0 + 64].copy_(disp)  # after the conv (its padded output channel)
+
+
+def _motion_mix2_forward(
+    self: nn.Module,
+    disp: torch.Tensor,
+    corr: torch.Tensor,
+    flaw_stereo: torch.Tensor,
+    disp_mono: torch.Tensor,
+    corr_mono: torch.Tensor,
+    flaw_mono: torch.Tensor,
+) -> torch.Tensor:
+    """`BasicMotionEncoder_mix2`: [out 63 | disp | out_mono 63 | disp_mono], the slices written in place."""
+    out = _empty(disp, 128)
+    s = self
+    _mix2_branch([s.convc1, s.convc2, s.convd1, s.convd2, s.conv], disp, _cat16([corr, flaw_stereo]), out, 0)
+    mono = [s.convc1_mono, s.convc2_mono, s.convd1_mono, s.convd2_mono, s.conv_mono]
+    _mix2_branch(mono, disp_mono, _cat16([corr_mono, flaw_mono]), out, 64)
+    return out
+
+
+def _fuse_relus(model: nn.Module) -> int:
+    """`Sequential(.., conv | InstanceNorm, ReLU)`: the ReLU joins the kernel before it (its slot becomes Identity)."""
+    n = 0
+    for seq in model.modules():
+        if not isinstance(seq, nn.Sequential):
+            continue
+        kids = list(seq._modules.items())
+        for (_, m), (name, nxt) in zip(kids, kids[1:], strict=False):
+            f = getattr(m.forward, "__func__", None)
+            if base_type(nxt) is not nn.ReLU or f not in _RELU_FORWARDS:
+                continue
+            override(m, _RELU_FORWARDS[f])
+            seq._modules[name] = nn.Identity()
+            n += 1
+    return n
 
 
 def _basic_conv_forward(self: nn.Module, x: torch.Tensor) -> torch.Tensor:  # BasicConv: conv -> BN -> LeakyReLU(0.01)
@@ -49,6 +147,38 @@ def _basic_conv_in_forward(self: nn.Module, x: torch.Tensor) -> torch.Tensor:  #
     return cnn_kernels.instance_norm(y, self.IN.eps, act)
 
 
+_RELU_FORWARDS = {_conv_forward: _conv_relu_forward, cnn_kernels._instance_norm_forward: _in_relu_forward}
+_MODULE_FORWARDS = {
+    update.DispHead: _disp_head_forward,
+    update.BasicMotionEncoder: _motion_forward,
+    update.BasicMotionEncoder_mix2: _motion_mix2_forward,
+}
+
+
+def prepare_part(part: nn.Module, device: torch.device, *, fuse_relu: bool = True) -> int:
+    """Route the convs / norms of an fp16 channels-last `part` through the kernels; returns the number of convs.
+
+    `fuse_relu=False` keeps the standalone ReLU passes and the upstream motion encoder / head forwards (A/B, tests).
+    """
+    cnn_kernels.prepare_generic(part, device)
+    n = 0
+    for m in part.modules():
+        if getattr(m.forward, "__func__", None) is cnn_kernels._conv_forward:
+            override(m, _conv_forward)  # replaces cnn_kernels's override
+            n += 1
+    for m in part.modules():
+        t = base_type(m)
+        if t is submodule.BasicConv:
+            override(m, _basic_conv_forward)
+        elif t is submodule.BasicConv_IN:
+            override(m, _basic_conv_in_forward)
+        elif t in _MODULE_FORWARDS and fuse_relu:
+            override(m, _MODULE_FORWARDS[t])
+    if fuse_relu:
+        _fuse_relus(part)
+    return n
+
+
 @torch.no_grad()
 def prepare_kernels(model: Monster, device: torch.device) -> Monster:
     """The portable fp16 preparation, the fp16 DINOv2 and the convs on the fp16-accumulate kernels.
@@ -61,20 +191,7 @@ def prepare_kernels(model: Monster, device: torch.device) -> Monster:
     stereo_ops.load(device)
     prepare(model, half=True, channels_last=True)
     use_fast_vit(model.mono_encoder)
-    for name, child in model.named_children():
-        if name != "mono_encoder":
-            cnn_kernels.prepare_generic(child, device)
-    n = 0
-    for m in model.modules():
-        if getattr(m.forward, "__func__", None) is cnn_kernels._conv_forward:
-            override(m, _conv_forward)  # replaces cnn_kernels's override
-            n += 1
-    for m in model.modules():
-        t = base_type(m)
-        if t is submodule.BasicConv:
-            override(m, _basic_conv_forward)
-        elif t is submodule.BasicConv_IN:
-            override(m, _basic_conv_in_forward)
+    n = sum(prepare_part(child, device) for name, child in model.named_children() if name != "mono_encoder")
     if not n or not any(getattr(m, "_hacc", False) for m in model.modules()):
         msg = "RT-MonSter++ kernels: no conv was routed through the fp16-accumulate kernels"
         raise RuntimeError(msg)

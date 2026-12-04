@@ -1,0 +1,38 @@
+identity slots base / new 53 74
+USDT:2026-12-04 21:35:49 353641:353641 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 21:35:49 353641:353641 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x994x1482", "var": "base", "ms": 52.575, "gpu_ms": 52.229, "peak_alloc_mb": 745, "peak_reserved_mb": 1084, "commit": "e40422890", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+TOP base {"void cutlass__5x_cudnn::Kernel<cutlass_tensorop_h1": 1.537, "void fused_conv_kernel<Fused<cutlass::gemm::GemmSh": 2.952, "flash64_r1_hh": 2.854, "sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f1": 2.054, "affine_act8": 2.045, "void at::native::(anonymous namespace)::CatArrayBa": 1.983, "void cutlass::Kernel2<cutlass_80_tensorop_h16816ge": 1.895, "void at::native::(anonymous namespace)::upsample_b": 1.825, "selective_cl": 1.693, "sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f": 1.682}
+USDT:2026-12-04 21:35:51 353641:353641 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 21:35:51 353641:353641 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x994x1482", "var": "new", "ms": 50.267, "gpu_ms": 50.473, "peak_alloc_mb": 745, "peak_reserved_mb": 1148, "commit": "e40422890", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+TOP new {"void cutlass__5x_cudnn::Kernel<cutlass_tensorop_h1": 1.558, "void fused_conv_kernel<Fused<cutlass::gemm::GemmSh": 3.056, "flash64_r1_hh": 2.885, "sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f1": 2.093, "affine_act8": 2.076, "void cutlass::Kernel2<cutlass_80_tensorop_h16816ge": 1.918, "void at::native::(anonymous namespace)::upsample_b": 1.86, "void at::native::elementwise_kernel<128, 4, at::na": 1.844, "selective_cl": 1.716, "sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f": 1.714}
+USDT:2026-12-04 21:35:53 353641:353641 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 21:35:53 353641:353641 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x994x1482", "var": "base", "ms": 52.772, "gpu_ms": 52.72, "peak_alloc_mb": 746, "peak_reserved_mb": 1114, "commit": "e40422890", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+TOP base {"void cutlass__5x_cudnn::Kernel<cutlass_tensorop_h1": 1.52, "void fused_conv_kernel<Fused<cutlass::gemm::GemmSh": 2.984, "flash64_r1_hh": 2.918, "sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f1": 2.094, "affine_act8": 2.06, "void at::native::(anonymous namespace)::CatArrayBa": 1.987, "void cutlass::Kernel2<cutlass_80_tensorop_h16816ge": 1.933, "void at::native::(anonymous namespace)::upsample_b": 1.861, "selective_cl": 1.704, "sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f": 1.695}
+USDT:2026-12-04 21:35:55 353641:353641 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 21:35:55 353641:353641 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x994x1482", "var": "new", "ms": 50.328, "gpu_ms": 50.346, "peak_alloc_mb": 744, "peak_reserved_mb": 1160, "commit": "e40422890", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+TOP new {"void cutlass__5x_cudnn::Kernel<cutlass_tensorop_h1": 1.552, "void fused_conv_kernel<Fused<cutlass::gemm::GemmSh": 3.029, "flash64_r1_hh": 2.917, "sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f1": 2.095, "affine_act8": 2.068, "void cutlass::Kernel2<cutlass_80_tensorop_h16816ge": 1.935, "void at::native::(anonymous namespace)::upsample_b": 1.864, "void at::native::elementwise_kernel<128, 4, at::na": 1.845, "sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f": 1.705, "selective_cl": 1.696}
+OUT {"ref": "rt-monster-plusplus-mix-all", "input": "1x994x1482", "equal": true, "max_px": 0.0, "mean_px": 0.0}
+rc=0
+identity slots base / new 53 74
+USDT:2026-12-04 21:36:03 353724:353724 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 21:36:03 353724:353724 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x1080x1920", "var": "base", "ms": 79.41, "gpu_ms": 79.177, "peak_alloc_mb": 1055, "peak_reserved_mb": 1514, "commit": "e40422890", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+TOP base {"void cutlass__5x_cudnn::Kernel<cutlass_tensorop_h1": 2.087, "flash64_r2_hh": 6.404, "void fused_conv_kernel<Fused<cutlass::gemm::GemmSh": 4.315, "affine_act8": 3.399, "void at::native::(anonymous namespace)::CatArrayBa": 2.873, "void at::native::(anonymous namespace)::upsample_b": 2.864, "sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f1": 2.844, "selective_cl": 2.324, "sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f": 2.282, "void at::native::vectorized_elementwise_kernel<4, ": 2.078}
+USDT:2026-12-04 21:36:06 353724:353724 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 21:36:06 353724:353724 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x1080x1920", "var": "new", "ms": 76.029, "gpu_ms": 76.544, "peak_alloc_mb": 1055, "peak_reserved_mb": 1466, "commit": "e40422890", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+TOP new {"void cutlass__5x_cudnn::Kernel<cutlass_tensorop_h1": 2.127, "flash64_r2_hh": 6.526, "void fused_conv_kernel<Fused<cutlass::gemm::GemmSh": 4.442, "affine_act8": 3.388, "void at::native::(anonymous namespace)::upsample_b": 2.904, "sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f1": 2.875, "void at::native::elementwise_kernel<128, 4, at::na": 2.697, "selective_cl": 2.341, "sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f": 2.309, "void at::native::vectorized_elementwise_kernel<4, ": 2.041}
+USDT:2026-12-04 21:36:09 353724:353724 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 21:36:09 353724:353724 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x1080x1920", "var": "base", "ms": 79.347, "gpu_ms": 79.617, "peak_alloc_mb": 1055, "peak_reserved_mb": 1536, "commit": "e40422890", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+TOP base {"void cutlass__5x_cudnn::Kernel<cutlass_tensorop_h1": 2.092, "flash64_r2_hh": 6.455, "void fused_conv_kernel<Fused<cutlass::gemm::GemmSh": 4.368, "affine_act8": 3.413, "void at::native::(anonymous namespace)::CatArrayBa": 2.905, "void at::native::(anonymous namespace)::upsample_b": 2.888, "sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f1": 2.874, "selective_cl": 2.339, "sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f": 2.314, "void at::native::vectorized_elementwise_kernel<4, ": 2.07}
+USDT:2026-12-04 21:36:13 353724:353724 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 21:36:13 353724:353724 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "rt-monster-plusplus-mix-all", "input": "1x1080x1920", "var": "new", "ms": 76.027, "gpu_ms": 76.272, "peak_alloc_mb": 1056, "peak_reserved_mb": 1514, "commit": "e40422890", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+TOP new {"void cutlass__5x_cudnn::Kernel<cutlass_tensorop_h1": 2.103, "flash64_r2_hh": 6.454, "void fused_conv_kernel<Fused<cutlass::gemm::GemmSh": 4.441, "affine_act8": 3.398, "void at::native::(anonymous namespace)::upsample_b": 2.893, "sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f1": 2.867, "void at::native::elementwise_kernel<128, 4, at::na": 2.67, "selective_cl": 2.344, "sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f": 2.313, "void at::native::vectorized_elementwise_kernel<4, ": 2.024}
+OUT {"ref": "rt-monster-plusplus-mix-all", "input": "1x1080x1920", "equal": true, "max_px": 0.0, "mean_px": 0.0}
+rc=0
