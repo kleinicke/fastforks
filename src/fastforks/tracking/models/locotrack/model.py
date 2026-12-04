@@ -20,7 +20,7 @@ from fastforks._core.half import fp16_accumulate, fp32_accumulate, half_weights
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.patch import override
 from fastforks._core.tracing import exporting_for_mlx
-from fastforks.kernels.locotrack_sample import group_norm_relu, initial_heat, neighborhood
+from fastforks.kernels.locotrack_sample import group_norm_relu, initial_heat, instance_norm_relu, neighborhood
 from fastforks.tracking._mlx import port as mlx_port
 from fastforks.tracking._mlx import scale_xy
 from fastforks.tracking._runner import Forward, NoParams, Runner
@@ -28,6 +28,7 @@ from fastforks.tracking._runner import Forward, NoParams, Runner
 from .net.locotrack import (
     SIZE,
     SUPPORT,
+    BlockV2,
     CMDTop,
     Conv2dSamePadding,
     Features,
@@ -337,6 +338,28 @@ def _same_conv(conv: Conv2dSamePadding, x: torch.Tensor) -> torch.Tensor:
     return F.conv2d(x, conv.weight, conv.bias, conv.stride, (ph // 2, pw // 2))
 
 
+def _norm_relu(norm: torch.nn.InstanceNorm2d, x: torch.Tensor, *, inplace: bool = False) -> torch.Tensor:
+    """`relu(norm(x))`: the channels-last fp16 kernel (float32 statistics) where it applies.
+
+    `F.instance_norm` copies a channels-last map to NCHW and back (516 copies, 12.9 ms of 72 ms at 480 x 854).
+    """
+    if x.dtype == torch.float16 and x.shape[1] % 8 == 0 and x.shape[1] <= 256:  # noqa: PLR2004
+        return instance_norm_relu(
+            x, cast("torch.Tensor", norm.weight), cast("torch.Tensor", norm.bias), norm.eps, inplace=inplace
+        )
+    return torch.relu(norm(x))
+
+
+def _block(block: BlockV2, x: torch.Tensor) -> torch.Tensor:
+    """`BlockV2.forward` on channels-last fp16 maps (the shortcut and the group outputs are never overwritten)."""
+    shortcut = x
+    x = _norm_relu(block.bn_0, x)
+    if block.proj_conv is not None:
+        shortcut = block.proj_conv(x)
+    x = _norm_relu(block.bn_1, block.conv_0(x), inplace=True)
+    return block.conv_1(x) + shortcut
+
+
 def _frame_features(net: LocoTrack, frames: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """`LocoTrack.frame_features` stored in fp16: the unit features are normalised in fp32 and rounded once.
 
@@ -344,7 +367,7 @@ def _frame_features(net: LocoTrack, frames: torch.Tensor) -> tuple[torch.Tensor,
     cast again per query chunk and held 176 MiB at 24 frames (fp16: 88 MiB).
     """
     out = []
-    for f in net.resnet_torch(frames):
+    for f in net.resnet_torch(frames.contiguous(memory_format=torch.channels_last)):
         x = f.permute(0, 2, 3, 1)
         norm = torch.sqrt(torch.clamp(torch.sum(torch.square(x), -1, keepdim=True), min=1e-12))
         out.append(torch.div(x, norm, out=torch.empty_like(x, dtype=torch.float16)))
@@ -392,6 +415,10 @@ class Kernels(Portable):
             # frame chunk and per refinement; stored in fp16 the outputs are bit-identical (480 x 854: 118 -> 116 ms,
             # 80 MiB less reserved)
             half_weights(self.net, channels_last=False)
+            self.net.resnet_torch.to(memory_format=torch.channels_last)
+            for layer in self.net.resnet_torch.modules():
+                if isinstance(layer, BlockV2):
+                    override(layer, _block)
             conv = self.net.cost_conv
             heat = [conv.weight.detach().float().flatten(), cast("torch.Tensor", conv.bias).detach().float()]
             self.net.heat_weight = torch.cat(heat)  # the fp16 weights as the kernel reads them

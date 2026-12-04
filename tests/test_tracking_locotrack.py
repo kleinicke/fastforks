@@ -6,7 +6,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from fastforks.kernels.locotrack_sample import group_norm_relu, initial_heat, neighborhood
+from fastforks.kernels.locotrack_sample import group_norm_relu, initial_heat, instance_norm_relu, neighborhood
 from fastforks.tracking.models.locotrack.model import CORR_PAD, _cmdtop
 from fastforks.tracking.models.locotrack.net.locotrack import (
     SIZE,
@@ -147,3 +147,24 @@ def test_cmdtop_gemms_match_module(config: tuple[tuple[int, ...], ...]) -> None:
     with torch.no_grad():
         want = m(x.half().float())
     torch.testing.assert_close(got.float(), want, rtol=0, atol=2e-2)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("n", "c", "hw"), [(2, 64, (33, 47)), (3, 128, (128, 128)), (1, 256, (9, 7)), (2, 8, (5, 5))])
+def test_instance_norm_relu_matches_torch(n: int, c: int, hw: tuple[int, int]) -> None:
+    g = torch.Generator(device="cuda").manual_seed(0)
+    x = (torch.randn(n, c, *hw, device="cuda", generator=g) * 3 + 5).half()
+    x = x.contiguous(memory_format=torch.channels_last)
+        (torch.randn(n, c, *hw, device="cuda", generator=g) * 3 + 5)
+        .half()
+        .contiguous(memory_format=torch.channels_last)
+    )
+    gamma = torch.randn(c, device="cuda", generator=g)
+    beta = torch.randn(c, device="cuda", generator=g)
+    want = F.relu(F.instance_norm(x.float(), weight=gamma, bias=beta, eps=1e-5))
+    got = instance_norm_relu(x, gamma, beta, 1e-5)
+    assert got.is_contiguous(memory_format=torch.channels_last)
+    assert (got.float() - want).abs().max() < 4e-3 * max(1.0, want.abs().max().item())
+    inplace = x.clone()
+    assert instance_norm_relu(inplace, gamma, beta, 1e-5, inplace=True).data_ptr() == inplace.data_ptr()
+    assert torch.equal(inplace, got)

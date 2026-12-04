@@ -12,6 +12,9 @@ SIGNATURES = {
     "sample_half_xy32": "pppiiiiillllll",
     "initial_heat": "pppppii",
     "group_norm_relu": "ppppliiiif",
+    "in_partial": "ppiiii",
+    "in_finish": "ppppp" + "iiif",
+    "in_apply": "pppiil",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
@@ -88,6 +91,45 @@ def initial_heat(
             maps // t,
         )
     return points, stats
+
+
+def instance_norm_relu(
+    x: torch.Tensor, gamma: torch.Tensor, beta: torch.Tensor, eps: float, *, inplace: bool = False
+) -> torch.Tensor:
+    """`relu(instance_norm(x))` of a channels-last fp16 map `[N, C, H, W]` (C % 8 == 0, C <= 256), float32 statistics.
+
+    `gamma` / `beta` are contiguous float32 `[C]`. `inplace` overwrites `x` (only when the caller owns it).
+    """
+    n, c, h, w = x.shape
+    spatial = h * w
+    if (
+        x.dtype != torch.float16
+        or c % 8
+        or c > 256  # noqa: PLR2004 - 256 threads, one uint4 of channels each
+        or gamma.shape != (c,)
+        or beta.shape != (c,)
+        or gamma.dtype != torch.float32
+        or beta.dtype != torch.float32
+        or not x.is_contiguous(memory_format=torch.channels_last)
+        or x.data_ptr() % 16
+    ):
+        msg = "Expected a channels-last fp16 map with C % 8 == 0, C <= 256 and float32 gamma / beta [C]"
+        raise ValueError(msg)
+    out = x if inplace else torch.empty_like(x)
+    if not x.numel():
+        return out
+    v = c // 8
+    r = 256 // v
+    rows = max(16 * r, 64)
+    blocks = -(-spatial // rows)
+    part = x.new_empty((n, blocks, c * 2), dtype=torch.float32)
+    ss = x.new_empty((n, c * 2), dtype=torch.float32)
+    lib = load(x.device)
+    lib.launch("in_partial", (blocks, n, 1), (256, 1, 1), x, part, c, spatial, rows, blocks, smem=r * c * 8)
+    lib.launch("in_finish", (n, 1, 1), (c, 1, 1), part, x, gamma, beta, ss, c, spatial, blocks, eps)
+    count = n * spatial * v
+    lib.launch("in_apply", ((count + 255) // 256, 1, 1), (256, 1, 1), x, ss, out, c, spatial, count)
+    return out
 
 
 Norm = tuple[int, torch.Tensor, torch.Tensor, float]  # GroupNorm (groups, gamma, beta, eps)

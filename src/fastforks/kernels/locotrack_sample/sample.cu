@@ -230,3 +230,90 @@ extern "C" __global__ void __launch_bounds__(256) group_norm_relu(
         y[at[k]] = __float2half_rn(fmaxf(v[k] * scale + shift, 0.f));
     }
 }
+
+// InstanceNorm2d + ReLU of a channels-last fp16 map [n, h * w, c] (c % 8 == 0, c <= 256), three launches:
+// in_partial (per block of pixel rows: per-channel sum and sum of squares, shifted by pixel 0 for stability),
+// in_finish (per (sample, channel): scale and shift in float32) and in_apply (y = relu(x * scale + shift), `y` may be `x`).
+extern "C" __global__ void __launch_bounds__(256) in_partial(
+        const half* x, float* part, int c, int spatial, int rows, int blocks) {
+    const int v = c / 8, r = 256 / v;
+    const int lane = threadIdx.x % v, ry = threadIdx.x / v;
+    const int64_t sample = blockIdx.y;
+    const half* xs = x + sample * spatial * c;
+    float k[8], s1[8], s2[8];
+    {
+        const uint4 u = *reinterpret_cast<const uint4*>(xs + lane * 8);
+        const half2* h2 = reinterpret_cast<const half2*>(&u);
+        #pragma unroll
+        for (int i = 0; i < 4; ++i) {
+            const float2 f = __half22float2(h2[i]);
+            k[2 * i] = f.x; k[2 * i + 1] = f.y;
+        }
+    }
+    #pragma unroll
+    for (int i = 0; i < 8; ++i) { s1[i] = 0.f; s2[i] = 0.f; }
+    const int p0 = blockIdx.x * rows;
+    const int p1 = min(p0 + rows, spatial);
+    for (int p = p0 + ry; p < p1; p += r) {
+        const uint4 u = *reinterpret_cast<const uint4*>(xs + int64_t(p) * c + lane * 8);
+        const half2* h2 = reinterpret_cast<const half2*>(&u);
+        #pragma unroll
+        for (int i = 0; i < 4; ++i) {
+            const float2 f = __half22float2(h2[i]);
+            const float a = f.x - k[2 * i], b = f.y - k[2 * i + 1];
+            s1[2 * i] += a; s2[2 * i] += a * a;
+            s1[2 * i + 1] += b; s2[2 * i + 1] += b * b;
+        }
+    }
+    extern __shared__ float sh[];  // [r][c * 2]
+    #pragma unroll
+    for (int i = 0; i < 8; ++i) {
+        sh[ry * c * 2 + (lane * 8 + i) * 2] = s1[i];
+        sh[ry * c * 2 + (lane * 8 + i) * 2 + 1] = s2[i];
+    }
+    __syncthreads();
+    for (int j = threadIdx.x; j < c * 2; j += 256) {
+        float t = 0.f;
+        for (int y = 0; y < r; ++y) t += sh[y * c * 2 + j];
+        part[(sample * blocks + blockIdx.x) * c * 2 + j] = t;
+    }
+}
+
+extern "C" __global__ void in_finish(
+        const float* part, const half* x, const float* gamma, const float* beta, float* ss,
+        int c, int spatial, int blocks, float eps) {
+    const int ch = threadIdx.x;
+    if (ch >= c) return;
+    const int64_t sample = blockIdx.x;
+    float a = 0.f, b = 0.f;
+    for (int i = 0; i < blocks; ++i) {
+        a += part[(sample * blocks + i) * c * 2 + ch * 2];
+        b += part[(sample * blocks + i) * c * 2 + ch * 2 + 1];
+    }
+    const float k = __half2float(x[sample * spatial * c + ch]);
+    const float m = a / spatial;
+    const float var = fmaxf(b / spatial - m * m, 0.f);
+    const float scale = rsqrtf(var + eps) * gamma[ch];
+    ss[(sample * c + ch) * 2] = scale;
+    ss[(sample * c + ch) * 2 + 1] = beta[ch] - (m + k) * scale;
+}
+
+extern "C" __global__ void in_apply(const half* x, const float* ss, half* y, int c, int spatial, int64_t count) {
+    const int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= count) return;
+    const int v = c / 8;
+    const int64_t pix = i / v;
+    const int ch = (i % v) * 8;
+    const int64_t sample = pix / spatial;
+    const uint4 u = *reinterpret_cast<const uint4*>(x + i * 8);
+    const half2* h2 = reinterpret_cast<const half2*>(&u);
+    uint4 o;
+    half2* o2 = reinterpret_cast<half2*>(&o);
+    const float* s = ss + (sample * c + ch) * 2;
+    #pragma unroll
+    for (int j = 0; j < 4; ++j) {
+        const float2 f = __half22float2(h2[j]);
+        o2[j] = __floats2half2_rn(fmaxf(f.x * s[4 * j] + s[4 * j + 1], 0.f), fmaxf(f.y * s[4 * j + 2] + s[4 * j + 3], 0.f));
+    }
+    *reinterpret_cast<uint4*>(y + i * 8) = o;
+}
