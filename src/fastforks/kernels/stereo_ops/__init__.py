@@ -154,6 +154,15 @@ def spx_upsample(k: CubinModule, low: torch.Tensor, logits: torch.Tensor, scale:
     return out
 
 
+def convex_upsample(disp: torch.Tensor, logits: torch.Tensor, scale: float = 4.0) -> torch.Tensor:
+    """IGEV-style final upsampling `context_upsample(disp * scale, softmax(logits, 1))` as one `spx_upsample`.
+
+    `disp` `[N, 1, h, w]` (cast to float32), `logits` `[N, 9, h f, w f]` (cast to fp16); returns float32
+    `[N, 1, h f, w f]`. The library is loaded for `disp`'s device.
+    """
+    return spx_upsample(load(disp.device), disp.float(), logits.half(), scale).unsqueeze(1)
+
+
 def norm_pad_pair(  # noqa: PLR0913 - images, statistics, padding and scale
     k: CubinModule,
     left: torch.Tensor,

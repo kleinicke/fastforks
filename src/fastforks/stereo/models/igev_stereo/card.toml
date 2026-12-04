@@ -35,7 +35,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["igev", "cutlass_conv", "cudnn_hacc"]
+kernels = ["igev", "cutlass_conv", "cudnn_hacc", "stereo_ops"]
 mps_kernels = ["stereo_metal"]
 
 # Upstream also publishes dtu.ckpt (IGEV-MVS, another architecture): not part of this family.

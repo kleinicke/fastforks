@@ -143,3 +143,29 @@ def test_soft_argmax_needs_disparities(dev):
     k = las2_kernels.stereo_ops.load(dev)
     with pytest.raises(RuntimeError, match="D >= 1"):
         las2_kernels.stereo_ops.soft_argmax(k, torch.zeros(1, 0, 2, 2, device=dev, dtype=torch.float16))
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        "fastforks.shared.igev_blocks.net.submodule",  # IGEV-Stereo, Selective-IGEV, GREAT-IGEV
+        "fastforks.stereo.models.igev_plusplus.net.submodule",
+        "fastforks.stereo.models.monster.net.submodule",  # MonSter, MonSter++ (same code)
+        "fastforks.stereo.models.mocha_stereo.net.inference",
+        "fastforks.stereo.models.foundationstereo.net.core.submodule",
+        "fastforks.stereo.models.c_foundationstereo.net.foundation_stereo.utils",
+    ],
+)
+def test_convex_upsample_matches_family_context_upsample(dev, ref):
+    """`stereo_ops.convex_upsample` (the kernels paths' final upsampling) equals each family's own
+    `context_upsample(disp * 4, softmax(logits))`."""
+    import importlib  # noqa: PLC0415
+
+    from fastforks.kernels import stereo_ops  # noqa: PLC0415
+
+    context_upsample = importlib.import_module(ref).context_upsample
+    gen = torch.Generator(dev).manual_seed(7)
+    disp = torch.randn(2, 1, 6, 11, device=dev, generator=gen) * 20
+    logits = torch.randn(2, 9, 24, 44, device=dev, generator=gen).half().contiguous(memory_format=CL)
+    want = context_upsample(disp * 4.0, F.softmax(logits.float(), 1)).reshape(2, 1, 24, 44)
+    torch.testing.assert_close(stereo_ops.convex_upsample(disp, logits), want, atol=1e-4, rtol=1e-5)

@@ -261,7 +261,7 @@ Commercial use: `c-foundationstereo-s`, `c-fast-foundationstereo`: yes; `fast-fo
 - Licence note: Trained on NVIDIA's FSD dataset, whose terms for commercial use of trained models are unclear; the status does not depend on the training data.
 - Licence note: c-fast-foundationstereo: the weights are governed by the NVIDIA Open Model Agreement, which allows commercial use; the model card's description also calls the model 'for research and evaluation purposes only', which contradicts it. We follow the governing terms.
 - Options: `iters` = 0 (>= 0)
-- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `fastbb`, `fs`, `fs_cutlass`, `cfs`, `ffs_cutlass`
+- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `fastbb`, `fs`, `fs_cutlass`, `cfs`, `ffs_cutlass`, `stereo_ops`
 - Variants: `c-foundationstereo-s`, `c-fast-foundationstereo`, `fast-foundationstereo`
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -298,9 +298,9 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `c-foundationstereo-s` | 0.00044 / 0.00143 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfs@ef8fd8e49913:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `ffs_cutlass@645e15d6e6ee:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `c-fast-foundationstereo` | 0.001 / 0.00212 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfs@ef8fd8e49913:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `ffs_cutlass@645e15d6e6ee:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `fast-foundationstereo` | 0.00072 / 0.002 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfs@ef8fd8e49913:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `ffs_cutlass@645e15d6e6ee:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `c-foundationstereo-s` | 0.00044 / 0.00143 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfs@ef8fd8e49913:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `ffs_cutlass@645e15d6e6ee:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `c-fast-foundationstereo` | 0.001 / 0.00212 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfs@ef8fd8e49913:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `ffs_cutlass@645e15d6e6ee:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `fast-foundationstereo` | 0.00072 / 0.002 | RTX 5060 Ti, torch 2.14.1+cu130 | `cfs@ef8fd8e49913:sm_120`, `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `ffs_cutlass@645e15d6e6ee:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
 
 ### Limitations
 
@@ -745,7 +745,7 @@ Commercial use: **no** (code: LicenseRef-NVIDIA-Source-Code-License-NC AND Apach
 - Training data: Foundation Stereo Dataset (FSD, synthetic, NVIDIA) plus SceneFlow, Falling Things, Sintel, CREStereo, InStereo2K and others; no per-dataset terms checked
 - Licence note: Code and weights are under the NVIDIA Source Code License-NC (non-commercial research use only). Our kernels for this family count as derived work and inherit the NC limit; the family ships in fastforks-nc.
 - Options: `iters` = 32 (>= 1)
-- Kernel libraries: `fs`, `fs_cutlass`, `cudnn_hacc`, `fastbb`
+- Kernel libraries: `fs`, `fs_cutlass`, `cudnn_hacc`, `fastbb`, `stereo_ops`
 - Variants: `foundationstereo-vit-l`, `foundationstereo-vit-s`
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -776,8 +776,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `foundationstereo-vit-l` | 0.00035 / 0.00121 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120` |
-| `foundationstereo-vit-s` | 0.00029 / 0.0009 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120` |
+| `foundationstereo-vit-l` | 0.00035 / 0.00121 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `foundationstereo-vit-s` | 0.00029 / 0.00094 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `fs@f6f8de2cca1e:sm_120`, `fs_cutlass@de5f3c10aa1b:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
 
 ### Limitations
 
@@ -812,7 +812,7 @@ Commercial use: yes.
   - `great-igev-eth3d`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), CREStereo synthetic stereo dataset (Megvii), InStereo2K, ETH3D two-view stereo, not stated by the authors (ETH3D submission model; original recipe (launchers, utils/stereo_matching/data_utils/data_fetchers.py): SceneFlow model fine-tuned on eth3d_finetune (ETH3D, InStereo2K, CREStereo); whether the eth3d_train mixture (+ TartanAir, Sintel) ran first is not stated)
   - `great-igev-middlebury`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), CREStereo synthetic stereo dataset (Megvii), InStereo2K, HR-VS (high-resolution virtual stereo, Yang et al. CVPR 2019), Middlebury stereo (2014), NVIDIA Falling Things (FAT), not stated by the authors (Middlebury submission model; original recipe (launchers, utils/stereo_matching/data_utils/data_fetchers.py): SceneFlow model fine-tuned on middlebury_finetune (CREStereo, InStereo2K, HR-VS, Middlebury 2005 / 2006 / 2014 / 2021 / MiddEval3 H + F, Falling Things); whether the middlebury_train mixture (+ TartanAir) ran first is not stated)
 - Options: `iters` = 32 (>= 1), `cuda_graphs` = False (speed only)
-- Kernel libraries: `igev`, `igevpp`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `igev`, `igevpp`, `cutlass_conv`, `cudnn_hacc`, `stereo_ops`
 - Variants: `great-igev-sceneflow`, `great-igev-kitti`, `great-igev-eth3d`, `great-igev-middlebury`
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -856,10 +856,10 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `great-igev-sceneflow` | 0.0016 / 0.02777 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120` |
-| `great-igev-kitti` | 0.00224 / 0.02036 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120` |
-| `great-igev-eth3d` | 0.00209 / 0.02 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120` |
-| `great-igev-middlebury` | 0.00189 / 0.00939 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120` |
+| `great-igev-sceneflow` | 0.0016 / 0.02777 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `great-igev-kitti` | 0.00224 / 0.02036 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `great-igev-eth3d` | 0.00209 / 0.02 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `great-igev-middlebury` | 0.00189 / 0.00939 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
 
 ### Limitations
 
@@ -1031,7 +1031,7 @@ Commercial use: yes.
   - `igev-plusplus-middlebury`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), TartanAir, NVIDIA Falling Things (FAT), CREStereo synthetic stereo dataset (Megvii), InStereo2K, Middlebury stereo (2014), not stated by the authors (Middlebury submission model; original recipe (README, core/stereo_datasets.py): SceneFlow model, then TartanAir, SceneFlow, Falling Things, InStereo2K, CARLA, CREStereo and Middlebury 2005 / 2006 / 2014 / 2021 / MiddEval3, then a fine-tune on CREStereo, InStereo2K, CARLA, Falling Things and Middlebury)
   - `igev-plusplus-eth3d`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), TartanAir, MPI Sintel stereo, CREStereo synthetic stereo dataset (Megvii), InStereo2K, ETH3D two-view stereo (ETH3D submission model; original recipe (README, core/stereo_datasets.py): SceneFlow model, then TartanAir, SceneFlow, Sintel, CREStereo, InStereo2K and ETH3D, then a fine-tune on CREStereo, InStereo2K and ETH3D)
 - Options: `iters` = 32 (>= 1), `cuda_graphs` = True (speed only)
-- Kernel libraries: `igev`, `igevpp`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `igev`, `igevpp`, `cutlass_conv`, `cudnn_hacc`, `stereo_ops`
 - Variants: `igev-plusplus-sceneflow`, `igev-plusplus-kitti12`, `igev-plusplus-kitti15`, `igev-plusplus-middlebury`, `igev-plusplus-eth3d`
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -1081,11 +1081,11 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `igev-plusplus-sceneflow` | 0.00095 / 0.01359 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120` |
-| `igev-plusplus-kitti12` | 0.0011 / 0.00272 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120` |
-| `igev-plusplus-kitti15` | 0.00184 / 0.00373 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120` |
-| `igev-plusplus-middlebury` | 0.0006 / 0.00223 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120` |
-| `igev-plusplus-eth3d` | 0.00079 / 0.00306 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120` |
+| `igev-plusplus-sceneflow` | 0.00095 / 0.01359 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `igev-plusplus-kitti12` | 0.0011 / 0.00272 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `igev-plusplus-kitti15` | 0.00184 / 0.00373 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `igev-plusplus-middlebury` | 0.0006 / 0.00223 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `igev-plusplus-eth3d` | 0.00079 / 0.00306 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
 
 ### Limitations
 
@@ -1118,7 +1118,7 @@ Commercial use: yes.
   - `igev-stereo-kitti12`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), KITTI stereo / optical flow 2012 / 2015 (SceneFlow, then fine-tuned on KITTI (KITTI 2012 submission model))
   - `igev-stereo-kitti15`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), KITTI stereo / optical flow 2012 / 2015 (SceneFlow, then fine-tuned on KITTI (KITTI 2015 submission model))
 - Options: `cuda_graphs` = True (speed only), `iters` = 32 (>= 1)
-- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `stereo_ops`
 - Variants: `igev-stereo-sceneflow`, `igev-stereo-middlebury`, `igev-stereo-eth3d`, `igev-stereo-kitti12`, `igev-stereo-kitti15`
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -1163,11 +1163,11 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `igev-stereo-sceneflow` | 0.00372 / 0.06601 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `igev-stereo-middlebury` | 0.00109 / 0.00519 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `igev-stereo-eth3d` | 0.00176 / 0.00733 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `igev-stereo-kitti12` | 0.0011 / 0.00359 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `igev-stereo-kitti15` | 0.00087 / 0.0029 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `igev-stereo-sceneflow` | 0.00372 / 0.06601 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `igev-stereo-middlebury` | 0.00109 / 0.00519 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `igev-stereo-eth3d` | 0.00176 / 0.00733 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `igev-stereo-kitti12` | 0.0011 / 0.00359 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `igev-stereo-kitti15` | 0.00087 / 0.0029 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
 
 ### Limitations
 
@@ -1279,7 +1279,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/ZYangChen/MoCha-Stereo/blob/78c5889c467fe31414c9425f1280afc0a8f6c1a0/README.md#L69>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
 - Options: `iters` = 32 (>= 1), `cuda_graphs` = True (speed only)
-- Kernel libraries: `igev`, `mocha`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `igev`, `mocha`, `cutlass_conv`, `cudnn_hacc`, `stereo_ops`
 - Variants: `mocha-v1-sceneflow`, `mocha-v2-sceneflow`
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -1310,8 +1310,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `mocha-v1-sceneflow` | 0.0009 / 0.00608 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `mocha@757b90f1dbe1:sm_120` |
-| `mocha-v2-sceneflow` | 0.00092 / 0.00288 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `mocha@757b90f1dbe1:sm_120` |
+| `mocha-v1-sceneflow` | 0.0009 / 0.00608 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `mocha@757b90f1dbe1:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `mocha-v2-sceneflow` | 0.00092 / 0.00288 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `mocha@757b90f1dbe1:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
 
 </details>
 
@@ -1337,7 +1337,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
   - `monster-mix-all`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), KITTI stereo / optical flow 2012 / 2015, ETH3D two-view stereo, Middlebury stereo (2014), TartanAir, CREStereo synthetic stereo dataset (Megvii), NVIDIA Falling Things (FAT), InStereo2K, MPI Sintel stereo, HR-VS (high-resolution virtual stereo, Yang et al. CVPR 2019) (mix of all the datasets the README lists; the README recommends it for zero-shot use)
 - Options: `iters` = 32 (>= 1)
-- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `fastbb`, `dpt_fused`, `stereo_warp`
+- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `fastbb`, `dpt_fused`, `stereo_warp`, `stereo_ops`
 - Variants: `monster-sceneflow`, `monster-mix-all`
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -1369,8 +1369,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `monster-sceneflow` | 0.00099 / 0.00811 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_warp@5da764f89213:sm_120` |
-| `monster-mix-all` | 0.00115 / 0.00597 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_warp@5da764f89213:sm_120` |
+| `monster-sceneflow` | 0.001 / 0.00823 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120`, `stereo_warp@5da764f89213:sm_120` |
+| `monster-mix-all` | 0.00115 / 0.006 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120`, `stereo_warp@5da764f89213:sm_120` |
 
 ### Limitations
 
@@ -1398,7 +1398,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - Licence evidence: <https://github.com/Junda24/MonSter-plusplus/blob/9167101af8fbe93c706707daa7a8181089c8b1b4/LICENSE#L34>
 - Training data: mix_all: 'all the datasets we collect over 2M image pairs' (README), not listed
 - Options: `iters` = 32 (>= 1)
-- Kernel libraries: `igev`, `igevpp`, `cutlass_conv`, `cudnn_hacc`, `fastbb`, `dpt_fused`, `stereo_warp`
+- Kernel libraries: `igev`, `igevpp`, `cutlass_conv`, `cudnn_hacc`, `fastbb`, `dpt_fused`, `stereo_warp`, `stereo_ops`
 - Variants: `monster-plusplus-mix-all`
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -1425,7 +1425,7 @@ CPU, float32: max |diff| <= 0.2 vs the original. GPU, float16 (the default), por
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `monster-plusplus-mix-all` | 0.02361 / 0.12412 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_warp@5da764f89213:sm_120` |
+| `monster-plusplus-mix-all` | 0.02361 / 0.12412 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `igevpp@df1bb4dbe09a:sm_120`, `stereo_ops@899b54f4a755:sm_120`, `stereo_warp@5da764f89213:sm_120` |
 
 </details>
 
@@ -1772,7 +1772,7 @@ Commercial use: yes.
   - `selective-igev-eth3d-finetune`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), ETH3D two-view stereo (SceneFlow, then fine-tuned on ETH3D (final fine-tune stage; Selective-Stereo README training commands, 'eth3d_finetune' stage))
   - `selective-igev-eth3d-train`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), ETH3D two-view stereo (SceneFlow, then fine-tuned on ETH3D (first fine-tune stage; Selective-Stereo README training commands, 'eth3d_train' stage))
 - Options: `cuda_graphs` = True (speed only), `iters` = 32 (>= 1)
-- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `stereo_ops`
 - Variants: `selective-igev-sceneflow`, `selective-igev-kitti12`, `selective-igev-kitti15`, `selective-igev-middlebury-finetune`, `selective-igev-middlebury-train`, `selective-igev-eth3d-finetune`, `selective-igev-eth3d-train`
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -1825,13 +1825,13 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `selective-igev-sceneflow` | 0.00276 / 0.04625 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `selective-igev-kitti12` | 0.00069 / 0.00238 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `selective-igev-kitti15` | 0.00047 / 0.00185 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `selective-igev-middlebury-finetune` | 0.00105 / 0.00549 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `selective-igev-middlebury-train` | 0.00259 / 0.02138 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `selective-igev-eth3d-finetune` | 0.00117 / 0.00475 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `selective-igev-eth3d-train` | 0.00116 / 0.00555 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `selective-igev-sceneflow` | 0.00276 / 0.04625 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `selective-igev-kitti12` | 0.00069 / 0.00238 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `selective-igev-kitti15` | 0.00047 / 0.00185 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `selective-igev-middlebury-finetune` | 0.00105 / 0.00549 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `selective-igev-middlebury-train` | 0.00259 / 0.02138 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `selective-igev-eth3d-finetune` | 0.00117 / 0.00475 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `selective-igev-eth3d-train` | 0.00116 / 0.00555 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
 
 ### Limitations
 

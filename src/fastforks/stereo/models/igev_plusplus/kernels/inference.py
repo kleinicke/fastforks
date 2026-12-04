@@ -30,6 +30,7 @@ from torch import nn
 from fastforks._core.kernels import linear
 from fastforks._core.patch import base_type, override
 from fastforks.kernels import igevpp as igevpp_kernels
+from fastforks.kernels import stereo_ops
 from fastforks.kernels.cutlass_conv import ConvEpiArgs
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import ACT, CL, bn_affine, conv_ep, conv_fused, cutlass, epilogue, fuse_ok, fused_cfg
@@ -37,7 +38,7 @@ from fastforks.shared.igev_blocks.net import extractor
 from fastforks.shared.igev_blocks.net import submodule as shared_submodule
 
 from ..net import submodule
-from ..net.submodule import build_gwc_volume_fast, context_upsample, disparity_regression
+from ..net.submodule import build_gwc_volume_fast, disparity_regression
 
 _TAIL = 3  # cutlass_conv affine act 3: relu(res + relu(conv * s + t))
 STRIP_PIXELS = 640_000  # keep the full-resolution context workspace bounded above the small-graph range
@@ -404,8 +405,7 @@ def forward_kernels(self: nn.Module, image1: torch.Tensor, image2: torch.Tensor,
         disp = disp + delta_disp.float()
 
     xspx = self.spx_2_gru(mask_feat_4, stem_2x)
-    spx_pred = F.softmax(self.spx_gru(xspx).float(), 1)
-    return context_upsample(disp * 4.0, spx_pred)
+    return stereo_ops.convex_upsample(disp, self.spx_gru(xspx))
 
 
 # ------------------------------------------------------------------------------------------------ prepare
@@ -422,6 +422,7 @@ def _scatter_in(m: nn.Module, n_in: int, spans: list[torch.Tensor]) -> None:
 def prepare_kernels(model: nn.Module, device: torch.device) -> None:
     """Load the kernel libraries for `device` and patch `model` (on `device`, eval) for forward_kernels."""
     cnn_kernels.load(device)  # raises if a library or cuDNN is unusable: no silent fallback to PyTorch convs
+    stereo_ops.load(device)
     igevpp_kernels.load(device)
     model.eval()
     ub = model.update_block

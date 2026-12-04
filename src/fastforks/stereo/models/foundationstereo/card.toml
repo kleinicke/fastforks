@@ -39,7 +39,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fs", "fs_cutlass", "cudnn_hacc", "fastbb"]
+kernels = ["fs", "fs_cutlass", "cudnn_hacc", "fastbb", "stereo_ops"]
 mps_kernels = ["stereo_metal"]
 mlx_kernels = ["graph_mlx"]  # the network written in MLX (`shared.mlx_foundationstereo`, both modes): the depthwise convs and the group-wise correlation volume Metal kernels
 mlx_dtypes = ["float32", "float16"]

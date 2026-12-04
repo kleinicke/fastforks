@@ -31,7 +31,7 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.kernels import linear
 from fastforks._core.patch import base_type, is_base, override
-from fastforks.kernels import cudnn_hacc, fs, fs_cutlass
+from fastforks.kernels import cudnn_hacc, fs, fs_cutlass, stereo_ops
 from fastforks.kernels.cudnn_hacc import conv_half_acc
 from fastforks.kernels.fs_cutlass import FsEpiArgs as EpiArgs
 from fastforks.shared.depth_anything_v2 import use_fast_vit
@@ -148,6 +148,7 @@ def prepare_kernels(model: nn.Module, device: torch.device) -> None:
     _LIBS["fs"] = fs.load(device)  # raises if a library or cuDNN is unusable: no silent fallback
     _LIBS["cutlass"] = _Cutlass(fs_cutlass.load(device))
     cudnn_hacc.load(device)
+    stereo_ops.load(device)
     model.eval()
     fold_batchnorms(model)
     for m in model.modules():
@@ -1263,8 +1264,7 @@ class FusedGRU:
 def upsample_fast(model: nn.Module, disp: torch.Tensor, net0: torch.Tensor, stem_2x: torch.Tensor) -> torch.Tensor:
     mask = 0.25 * model.update_block.mask(net0)
     xspx = model.spx_2_gru(mask, stem_2x)
-    spx = F.softmax(model.spx_gru(xspx).float(), 1)
-    return submodule.context_upsample(disp * 4.0, spx).unsqueeze(1)
+    return stereo_ops.convex_upsample(disp, model.spx_gru(xspx))
 
 
 # ------------------------------------------------------------------------------------------------ forward

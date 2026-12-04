@@ -31,7 +31,7 @@ from torch import nn
 
 from fastforks._core.kernels import linear
 from fastforks._core.patch import base_type, override
-from fastforks.kernels import dpt_fused, igevpp, stereo_warp
+from fastforks.kernels import dpt_fused, igevpp, stereo_ops, stereo_warp
 from fastforks.kernels.cutlass_conv import ConvEpiArgs
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import ACT, CL, bn_affine, conv_ep, conv_fused, cutlass, epilogue, fused_cfg
@@ -40,7 +40,7 @@ from fastforks.shared.depth_anything_v2 import use_fast_vit
 from ..net import submodule
 from ..net.inference import warp
 from ..net.monster import compute_scale_shift
-from ..net.submodule import build_gwc_volume_fast, context_upsample, disparity_regression
+from ..net.submodule import build_gwc_volume_fast, disparity_regression
 
 
 def _h16(x: torch.Tensor) -> torch.Tensor:
@@ -417,7 +417,7 @@ def forward_kernels(self: nn.Module, image1: torch.Tensor, image2: torch.Tensor,
 
     def up(dl: torch.Tensor, mask: torch.Tensor, stem: torch.Tensor) -> torch.Tensor:
         xspx = self.spx_2_gru(mask, stem)
-        return context_upsample(dl * 4.0, F.softmax(self.spx_gru(xspx).float(), 1)).unsqueeze(1)
+        return stereo_ops.convex_upsample(dl, self.spx_gru(xspx))
 
     disp_up = up(disp, mask_feat_4, stem_2x)
     disp_mono_up = up(disp_mono_4x, mask_mono, stem_2x)
@@ -429,6 +429,7 @@ def forward_kernels(self: nn.Module, image1: torch.Tensor, image2: torch.Tensor,
 def prepare_kernels(model: nn.Module, device: torch.device) -> None:
     """Load the kernel libraries for `device` and patch `model` (on `device`, eval) for forward_kernels."""
     cnn_kernels.load(device)  # raises if a library or cuDNN is unusable: no silent fallback to PyTorch convs
+    stereo_ops.load(device)
     model.eval()
     a = model.args
     if a.n_gru_layers != 3 or a.corr_levels != 2 or list(a.hidden_dims) != [128] * 3:

@@ -54,12 +54,6 @@ def prepare_kernels(model: Monster, device: torch.device) -> Monster:
     return model
 
 
-def _spx_up(disp: torch.Tensor, logits: torch.Tensor, scale: float) -> torch.Tensor:
-    """`net.inference._spx_up` (softmax + convex upsampling) as one `stereo_ops` kernel: no fp32 logits / unfolded
-    disparity intermediates at the output size."""
-    return stereo_ops.spx_upsample(stereo_ops.load(disp.device), disp.float(), logits.half(), scale).unsqueeze(1)
-
-
 def forward_kernels(model: Monster, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     """The portable test-mode forward; returns the disparity [B, H, W] (fp32)."""
-    return forward_fast(model, left, right, selective=monster_gwc.volume, upsample=_spx_up)[:, 0]
+    return forward_fast(model, left, right, selective=monster_gwc.volume, upsample=stereo_ops.convex_upsample)[:, 0]

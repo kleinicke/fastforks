@@ -32,7 +32,7 @@ from fastforks._core.kernels import linear
 from fastforks._core.patch import override
 from fastforks.kernels import cfs as cfs_kernels
 from fastforks.kernels import fs as fs_kernels
-from fastforks.kernels import fs_cutlass
+from fastforks.kernels import fs_cutlass, stereo_ops
 from fastforks.kernels.fs_cutlass import FsEpiArgs
 from fastforks.shared import cnn_kernels, sdpa
 from fastforks.shared.depth_anything_v2.fast_vit import use_fast_vit
@@ -209,6 +209,7 @@ class _Convs:
 
     def __init__(self, device: torch.device) -> None:
         cnn_kernels.load(device)
+        stereo_ops.load(device)
         self.ep = _Epilogue(cnn_kernels.kernels(device))
         self.cutlass = fs_cutlass.load(device)
 
@@ -1107,5 +1108,4 @@ class KernelsForward:
             for _ in range(iters):
                 hidden, mask, delta = net.update_block(hidden, inp, geo(disp), disp.half(), att)
                 disp = disp + delta.float()
-        spx = F.softmax(net.spx_gru(net.spx_2_gru(mask, stem_2x)).float(), 1)
-        return utils.context_upsample(disp * 4.0, spx)
+        return stereo_ops.convex_upsample(disp, net.spx_gru(net.spx_2_gru(mask, stem_2x)))[:, 0]

@@ -23,11 +23,12 @@ from torch import nn
 from fastforks._core.kernels import linear
 from fastforks._core.patch import base_type, override
 from fastforks.kernels import mocha as mocha_kernels
+from fastforks.kernels import stereo_ops
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import ACT, CL, bn_affine, conv_ep, conv_fused, epilogue
 
 from ..net import extractor, feature, submodule
-from ..net.inference import context_upsample, mccv, remp
+from ..net.inference import mccv, remp
 from ..net.mccv import Mca_Camp
 from ..net.submodule import build_gwc_volume_fast, disparity_regression
 from ..net.update import pool2x
@@ -241,8 +242,7 @@ def forward_kernels(self: nn.Module, image1: torch.Tensor, image2: torch.Tensor,
         disp = disp + delta.float()
 
     xspx = self.spx_2_gru(mask_feat_4, stem_2x)
-    spx_pred = F.softmax(self.spx_gru(xspx).float(), 1)
-    disp_up = context_upsample(disp * 4.0, spx_pred).unsqueeze(1)
+    disp_up = stereo_ops.convex_upsample(disp, self.spx_gru(xspx))
     return disp_up + remp(self.REMP, disp_up, im1, im2, torch.float16, CL)
 
 
@@ -250,6 +250,7 @@ def forward_kernels(self: nn.Module, image1: torch.Tensor, image2: torch.Tensor,
 def prepare_kernels(model: nn.Module, device: torch.device) -> None:
     """Load the kernel libraries for `device` and patch `model` (fp32, on `device`, eval) for forward_kernels."""
     cnn_kernels.load(device)  # raises if a library or cuDNN is unusable: no silent fallback to PyTorch convs
+    stereo_ops.load(device)
     mocha_kernels.load(device)
     model.eval()
     for g, conv in zip(

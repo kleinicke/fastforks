@@ -1,0 +1,609 @@
+== tests/test_golden.py::test_gpu[cellpose-sam@1-kernels] --record 18:42:52
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[cellpose-sam@1-kernels] PASSED            [100%]
+
+============================= slowest 3 durations ==============================
+1.73s call     tests/test_golden.py::test_gpu[cellpose-sam@1-kernels]
+0.12s setup    tests/test_golden.py::test_gpu[cellpose-sam@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 3.48s ===============================
+== tests/test_golden.py::test_gpu[igev-stereo-eth3d@1-kernels] --record 18:42:56
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[igev-stereo-eth3d@1-kernels] PASSED       [100%]
+
+============================= slowest 3 durations ==============================
+1.24s call     tests/test_golden.py::test_gpu[igev-stereo-eth3d@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[igev-stereo-eth3d@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 2.88s ===============================
+== tests/test_golden.py::test_gpu[igev-stereo-kitti12@1-kernels] --record 18:43:00
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[igev-stereo-kitti12@1-kernels] PASSED     [100%]
+
+============================= slowest 3 durations ==============================
+1.26s call     tests/test_golden.py::test_gpu[igev-stereo-kitti12@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[igev-stereo-kitti12@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 2.92s ===============================
+== tests/test_golden.py::test_gpu[igev-stereo-kitti15@1-kernels] --record 18:43:04
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[igev-stereo-kitti15@1-kernels] PASSED     [100%]
+
+============================= slowest 3 durations ==============================
+1.26s call     tests/test_golden.py::test_gpu[igev-stereo-kitti15@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[igev-stereo-kitti15@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 2.93s ===============================
+== tests/test_golden.py::test_gpu[igev-stereo-middlebury@1-kernels] --record 18:43:08
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[igev-stereo-middlebury@1-kernels] PASSED  [100%]
+
+============================= slowest 3 durations ==============================
+1.24s call     tests/test_golden.py::test_gpu[igev-stereo-middlebury@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[igev-stereo-middlebury@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 2.91s ===============================
+== tests/test_golden.py::test_gpu[igev-stereo-sceneflow@1-kernels] --record 18:43:12
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[igev-stereo-sceneflow@1-kernels] PASSED   [100%]
+
+============================= slowest 3 durations ==============================
+1.27s call     tests/test_golden.py::test_gpu[igev-stereo-sceneflow@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[igev-stereo-sceneflow@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 2.88s ===============================
+== tests/test_golden.py::test_gpu[selective-igev-eth3d-finetune@1-kernels] --record 18:43:16
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[selective-igev-eth3d-finetune@1-kernels] PASSED [100%]
+
+============================= slowest 3 durations ==============================
+1.38s call     tests/test_golden.py::test_gpu[selective-igev-eth3d-finetune@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[selective-igev-eth3d-finetune@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 3.04s ===============================
+== tests/test_golden.py::test_gpu[selective-igev-eth3d-train@1-kernels] --record 18:43:19
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[selective-igev-eth3d-train@1-kernels] PASSED [100%]
+
+============================= slowest 3 durations ==============================
+1.30s call     tests/test_golden.py::test_gpu[selective-igev-eth3d-train@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[selective-igev-eth3d-train@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 2.97s ===============================
+== tests/test_golden.py::test_gpu[selective-igev-kitti12@1-kernels] --record 18:43:23
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[selective-igev-kitti12@1-kernels] PASSED  [100%]
+
+============================= slowest 3 durations ==============================
+1.28s call     tests/test_golden.py::test_gpu[selective-igev-kitti12@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[selective-igev-kitti12@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 2.94s ===============================
+== tests/test_golden.py::test_gpu[selective-igev-kitti15@1-kernels] --record 18:43:27
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[selective-igev-kitti15@1-kernels] PASSED  [100%]
+
+============================= slowest 3 durations ==============================
+1.28s call     tests/test_golden.py::test_gpu[selective-igev-kitti15@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[selective-igev-kitti15@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 2.94s ===============================
+== tests/test_golden.py::test_gpu[selective-igev-middlebury-finetune@1-kernels] --record 18:43:31
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[selective-igev-middlebury-finetune@1-kernels] PASSED [100%]
+
+============================= slowest 3 durations ==============================
+1.28s call     tests/test_golden.py::test_gpu[selective-igev-middlebury-finetune@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[selective-igev-middlebury-finetune@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 2.95s ===============================
+== tests/test_golden.py::test_gpu[selective-igev-middlebury-train@1-kernels] --record 18:43:35
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[selective-igev-middlebury-train@1-kernels] PASSED [100%]
+
+============================= slowest 3 durations ==============================
+1.28s call     tests/test_golden.py::test_gpu[selective-igev-middlebury-train@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[selective-igev-middlebury-train@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 2.94s ===============================
+== tests/test_golden.py::test_gpu[selective-igev-sceneflow@1-kernels] --record 18:43:39
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[selective-igev-sceneflow@1-kernels] PASSED [100%]
+
+============================= slowest 3 durations ==============================
+1.28s call     tests/test_golden.py::test_gpu[selective-igev-sceneflow@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[selective-igev-sceneflow@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 2.94s ===============================
+== tests/test_golden.py::test_gpu[great-igev-eth3d@1-kernels] --record 18:43:43
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[great-igev-eth3d@1-kernels] PASSED        [100%]
+
+============================= slowest 3 durations ==============================
+1.50s call     tests/test_golden.py::test_gpu[great-igev-eth3d@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[great-igev-eth3d@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 3.10s ===============================
+== tests/test_golden.py::test_gpu[great-igev-kitti@1-kernels] --record 18:43:47
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[great-igev-kitti@1-kernels] PASSED        [100%]
+
+============================= slowest 3 durations ==============================
+1.47s call     tests/test_golden.py::test_gpu[great-igev-kitti@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[great-igev-kitti@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 3.09s ===============================
+== tests/test_golden.py::test_gpu[great-igev-middlebury@1-kernels] --record 18:43:51
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[great-igev-middlebury@1-kernels] PASSED   [100%]
+
+============================= slowest 3 durations ==============================
+1.49s call     tests/test_golden.py::test_gpu[great-igev-middlebury@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[great-igev-middlebury@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 3.12s ===============================
+== tests/test_golden.py::test_gpu[great-igev-sceneflow@1-kernels] --record 18:43:55
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[great-igev-sceneflow@1-kernels] PASSED    [100%]
+
+============================= slowest 3 durations ==============================
+1.49s call     tests/test_golden.py::test_gpu[great-igev-sceneflow@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[great-igev-sceneflow@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 3.14s ===============================
+== tests/test_golden.py::test_gpu[igev-plusplus-eth3d@1-kernels] --record 18:43:59
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[igev-plusplus-eth3d@1-kernels] PASSED     [100%]
+
+============================= slowest 3 durations ==============================
+1.35s call     tests/test_golden.py::test_gpu[igev-plusplus-eth3d@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[igev-plusplus-eth3d@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 3.03s ===============================
+== tests/test_golden.py::test_gpu[igev-plusplus-kitti12@1-kernels] --record 18:44:03
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[igev-plusplus-kitti12@1-kernels] PASSED   [100%]
+
+============================= slowest 3 durations ==============================
+1.24s call     tests/test_golden.py::test_gpu[igev-plusplus-kitti12@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[igev-plusplus-kitti12@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 2.90s ===============================
+== tests/test_golden.py::test_gpu[igev-plusplus-kitti15@1-kernels] --record 18:44:07
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[igev-plusplus-kitti15@1-kernels] PASSED   [100%]
+
+============================= slowest 3 durations ==============================
+1.23s call     tests/test_golden.py::test_gpu[igev-plusplus-kitti15@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[igev-plusplus-kitti15@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 2.85s ===============================
+== tests/test_golden.py::test_gpu[igev-plusplus-middlebury@1-kernels] --record 18:44:10
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[igev-plusplus-middlebury@1-kernels] PASSED [100%]
+
+============================= slowest 3 durations ==============================
+1.24s call     tests/test_golden.py::test_gpu[igev-plusplus-middlebury@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[igev-plusplus-middlebury@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 2.89s ===============================
+== tests/test_golden.py::test_gpu[igev-plusplus-sceneflow@1-kernels] --record 18:44:14
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[igev-plusplus-sceneflow@1-kernels] PASSED [100%]
+
+============================= slowest 3 durations ==============================
+1.28s call     tests/test_golden.py::test_gpu[igev-plusplus-sceneflow@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[igev-plusplus-sceneflow@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 2.98s ===============================
+== tests/test_golden.py::test_gpu[monster-mix-all@1-kernels] --record 18:44:18
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[monster-mix-all@1-kernels] PASSED         [100%]
+
+============================= slowest 3 durations ==============================
+2.60s call     tests/test_golden.py::test_gpu[monster-mix-all@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[monster-mix-all@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 4.27s ===============================
+== tests/test_golden.py::test_gpu[monster-sceneflow@1-kernels] --record 18:44:23
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[monster-sceneflow@1-kernels] PASSED       [100%]
+
+============================= slowest 3 durations ==============================
+4.46s call     tests/test_golden.py::test_gpu[monster-sceneflow@1-kernels]
+0.19s setup    tests/test_golden.py::test_gpu[monster-sceneflow@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 6.26s ===============================
+== tests/test_golden.py::test_gpu[monster-plusplus-mix-all@1-kernels] --record 18:44:31
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[monster-plusplus-mix-all@1-kernels] PASSED [100%]
+
+============================= slowest 3 durations ==============================
+4.41s call     tests/test_golden.py::test_gpu[monster-plusplus-mix-all@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[monster-plusplus-mix-all@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 6.06s ===============================
+== tests/test_golden.py::test_gpu[mocha-v1-sceneflow@1-kernels] --record 18:44:38
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[mocha-v1-sceneflow@1-kernels] PASSED      [100%]
+
+============================= slowest 3 durations ==============================
+2.40s call     tests/test_golden.py::test_gpu[mocha-v1-sceneflow@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[mocha-v1-sceneflow@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 4.05s ===============================
+== tests/test_golden.py::test_gpu[mocha-v2-sceneflow@1-kernels] --record 18:44:43
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[mocha-v2-sceneflow@1-kernels] PASSED      [100%]
+
+============================= slowest 3 durations ==============================
+2.48s call     tests/test_golden.py::test_gpu[mocha-v2-sceneflow@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[mocha-v2-sceneflow@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 4.14s ===============================
+== tests/test_golden.py::test_gpu[foundationstereo-vit-l@1-kernels] --record 18:44:48
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[foundationstereo-vit-l@1-kernels] PASSED  [100%]
+
+============================= slowest 3 durations ==============================
+7.66s call     tests/test_golden.py::test_gpu[foundationstereo-vit-l@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[foundationstereo-vit-l@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 9.32s ===============================
+== tests/test_golden.py::test_gpu[foundationstereo-vit-s@1-kernels] --record 18:44:59
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[foundationstereo-vit-s@1-kernels] PASSED  [100%]
+
+============================= slowest 3 durations ==============================
+3.74s call     tests/test_golden.py::test_gpu[foundationstereo-vit-s@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[foundationstereo-vit-s@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 5.46s ===============================
+== tests/test_golden.py::test_gpu[c-fast-foundationstereo@1-kernels] --record 18:45:05
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[c-fast-foundationstereo@1-kernels] PASSED [100%]
+
+============================= slowest 3 durations ==============================
+1.22s call     tests/test_golden.py::test_gpu[c-fast-foundationstereo@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[c-fast-foundationstereo@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 2.87s ===============================
+== tests/test_golden.py::test_gpu[c-foundationstereo-s@1-kernels] --record 18:45:09
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[c-foundationstereo-s@1-kernels] PASSED    [100%]
+
+============================= slowest 3 durations ==============================
+3.75s call     tests/test_golden.py::test_gpu[c-foundationstereo-s@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[c-foundationstereo-s@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 5.42s ===============================
+== tests/test_golden.py::test_gpu[fast-foundationstereo@1-kernels] --record 18:45:15
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[fast-foundationstereo@1-kernels] PASSED   [100%]
+
+============================= slowest 3 durations ==============================
+1.31s call     tests/test_golden.py::test_gpu[fast-foundationstereo@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[fast-foundationstereo@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 2.97s ===============================
+== tests/test_golden.py::test_gpu[ppocrv5-mobile@1-kernels] --record 18:45:19
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[ppocrv5-mobile@1-kernels] PASSED          [100%]
+
+============================= slowest 3 durations ==============================
+1.86s call     tests/test_golden.py::test_gpu[ppocrv5-mobile@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[ppocrv5-mobile@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 3.53s ===============================
+== tests/test_golden.py::test_gpu[ppocrv5-server@1-kernels] --record 18:45:24
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[ppocrv5-server@1-kernels] PASSED          [100%]
+
+============================= slowest 3 durations ==============================
+1.77s call     tests/test_golden.py::test_gpu[ppocrv5-server@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[ppocrv5-server@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 3.39s ===============================
+== tests/test_golden.py::test_gpu[ppocrv6-tiny@1-kernels] --record 18:45:28
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[ppocrv6-tiny@1-kernels] PASSED            [100%]
+
+============================= slowest 3 durations ==============================
+2.18s call     tests/test_golden.py::test_gpu[ppocrv6-tiny@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[ppocrv6-tiny@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 3.85s ===============================
+== tests/test_golden.py::test_gpu[ppocrv6-small@1-kernels] --record 18:45:33
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[ppocrv6-small@1-kernels] PASSED           [100%]
+
+============================= slowest 3 durations ==============================
+1.64s call     tests/test_golden.py::test_gpu[ppocrv6-small@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[ppocrv6-small@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 3.26s ===============================
+== tests/test_golden.py::test_gpu[ppocrv6-medium@1-kernels] --record 18:45:37
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[ppocrv6-medium@1-kernels] PASSED          [100%]
+
+============================= slowest 3 durations ==============================
+1.98s call     tests/test_golden.py::test_gpu[ppocrv6-medium@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[ppocrv6-medium@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+============================== 1 passed in 3.64s ===============================
+== tests/test_golden.py::test_gpu[sam-3d-body-dinov3-h@1-kernels] --record 18:45:42
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[sam-3d-body-dinov3-h@1-kernels] SKIPPED   [100%]
+
+============================= slowest 3 durations ==============================
+0.05s setup    tests/test_golden.py::test_gpu[sam-3d-body-dinov3-h@1-kernels]
+
+(2 durations < 0.005s hidden.  Use -vv to show these durations.)
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_golden.py:476: golden sam-3d-body-dinov3-h@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+============================== 1 skipped in 1.66s ==============================
