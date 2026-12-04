@@ -14,7 +14,7 @@ import torch
 from torch import nn
 
 from fastforks._core.patch import override
-from fastforks.kernels import monster_gwc
+from fastforks.kernels import monster_gwc, stereo_ops
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import conv_ep
 from fastforks.shared.depth_anything_v2 import use_fast_vit
@@ -37,6 +37,7 @@ def prepare_kernels(model: Monster, device: torch.device) -> Monster:
         RuntimeError: No conv was routed through the kernels (the module tree changed).
     """
     cnn_kernels.load(device)
+    stereo_ops.load(device)
     prepare(model, half=True, channels_last=True)
     use_fast_vit(model.mono_encoder)
     for name, child in model.named_children():
@@ -53,6 +54,12 @@ def prepare_kernels(model: Monster, device: torch.device) -> Monster:
     return model
 
 
+def _spx_up(disp: torch.Tensor, logits: torch.Tensor, scale: float) -> torch.Tensor:
+    """`net.inference._spx_up` (softmax + convex upsampling) as one `stereo_ops` kernel: no fp32 logits / unfolded
+    disparity intermediates at the output size."""
+    return stereo_ops.spx_upsample(stereo_ops.load(disp.device), disp.float(), logits.half(), scale).unsqueeze(1)
+
+
 def forward_kernels(model: Monster, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     """The portable test-mode forward; returns the disparity [B, H, W] (fp32)."""
-    return forward_fast(model, left, right, selective=monster_gwc.volume)[:, 0]
+    return forward_fast(model, left, right, selective=monster_gwc.volume, upsample=_spx_up)[:, 0]

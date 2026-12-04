@@ -83,18 +83,21 @@ def _f32(dev):
     return torch.autocast(dev, enabled=False)
 
 
-def _up4(self, disp, mask_feat, stem_2x):
-    xspx = self.spx_2_gru(mask_feat, stem_2x)
-    spx = F.softmax(self.spx_gru(xspx).float(), 1)
+def _spx_up(disp, logits, scale):
+    """`context_upsample(_2x)(disp * scale, softmax(logits))` in fp32: disp [B, 1, h, w], logits [B, 9, f h, f w]
+    (f = 4 or 2) -> [B, 1, f h, f w]."""
+    spx = F.softmax(logits.float(), 1)
+    up = context_upsample if logits.shape[-1] == 4 * disp.shape[-1] else context_upsample_2x
     with _f32(disp.device.type):
-        return context_upsample(disp.float() * 4., spx).unsqueeze(1)
+        return up(disp.float() * scale, spx).unsqueeze(1)
 
 
-def _up2(self, disp, mask_feat, stem, i):
-    xspx = self.spx_gru_2x[i](mask_feat, stem)
-    spx = F.softmax(self.spx_gru_list[i](xspx).float(), 1)
-    with _f32(disp.device.type):
-        return context_upsample_2x(disp.float() * 2., spx).unsqueeze(1)
+def _up4(self, disp, mask_feat, stem_2x, up):
+    return up(disp, self.spx_gru(self.spx_2_gru(mask_feat, stem_2x)), 4.)
+
+
+def _up2(self, disp, mask_feat, stem, i, up):
+    return up(disp, self.spx_gru_list[i](self.spx_gru_2x[i](mask_feat, stem)), 2.)
 
 
 def _selective(left, right, samples, depth, groups):
@@ -102,14 +105,18 @@ def _selective(left, right, samples, depth, groups):
 
 
 @torch.no_grad()
-def forward_fast(self, image1, image2, selective=_selective):
-    """Test-mode forward after `prepare` (see the module docstring); returns the disparity [B, 1, H, W] (fp32)."""
+def forward_fast(self, image1, image2, selective=_selective, upsample=_spx_up):
+    """Test-mode forward after `prepare` (see the module docstring); returns the disparity [B, 1, H, W] (fp32).
+
+    `selective` builds the local group-wise volumes, `upsample(disp, logits, scale)` is `_spx_up` (the kernels path
+    passes fused versions)."""
     mf = torch.channels_last if self.inf_cl else torch.contiguous_format
     with torch.autocast(image1.device.type, dtype=torch.float16, enabled=self.inf_half):
-        return _forward(self, image1.contiguous(memory_format=mf), image2.contiguous(memory_format=mf), selective)
+        return _forward(self, image1.contiguous(memory_format=mf), image2.contiguous(memory_format=mf), selective,
+                        upsample)
 
 
-def _forward(self, image1, image2, selective):
+def _forward(self, image1, image2, selective, upsample):
     dev = image1.device.type
     depth_mono, features_mono_left, features_mono_right = self.infer_mono(image1, image2)
     depth_mono = depth_mono.float()
@@ -170,7 +177,7 @@ def _forward(self, image1, image2, selective):
             cur_disp = disp_next
         del gwc_volume
         with _f32(dev):
-            geo_fn = Combined_Geo_Encoding_Volume(match_left.float(), match_right.float(), geo_encoding_volume.float(),
+            geo_fn = Combined_Geo_Encoding_Volume(match_left, match_right, geo_encoding_volume.float(),  # fp16 on CUDA: fp32 sums
                                                   radius=self.args.corr_radius[i])
         b, c, h, w = match_left.shape
         coords = torch.arange(w, device=match_left.device, dtype=torch.float32).reshape(1, 1, w, 1).expand(b, h, w, 1)
@@ -201,7 +208,7 @@ def _forward(self, image1, image2, selective):
             disp = disp + delta_disp.float()
             del geo_feat, delta_disp
         del geo_fn, feat_left, feat_right
-        disp_next = _up2(self, disp, mask_feat, stem_x_list[i + 1], i) if i < 2 else None
+        disp_next = _up2(self, disp, mask_feat, stem_x_list[i + 1], i, upsample) if i < 2 else None
         fence(disp)  # MPS: the scale's temporaries become reusable (fewer 1 GB heaps)
     del net_list, inp_list
-    return _up4(self, disp, mask_feat, stem_2x)
+    return _up4(self, disp, mask_feat, stem_2x, upsample)

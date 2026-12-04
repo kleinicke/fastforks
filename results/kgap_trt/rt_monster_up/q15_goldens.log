@@ -1,0 +1,21 @@
+== tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-kernels] --record 18:20:27
+rc=1 18:21:47
+tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-kernels] FAILED [100%]
+            msg = f"download of {url} failed: {e}"
+E           fastforks._core.errors.WeightsDownloadError: download of https://huggingface.co/fastforks/kernels/resolve/main/stereo_ops/stereo_ops-899b54f4a755-sm_120.fatbin failed: <urlopen error [Errno -3] Temporary failure in name resolution>
+E               fastforks._core.errors.WeightsDownloadError: stereo_ops: cannot download stereo_ops-899b54f4a755-sm_120.fatbin, 160 KB (download of https://huggingface.co/fastforks/kernels/resolve/main/stereo_ops/stereo_ops-899b54f4a755-sm_120.fatbin failed: <urlopen error [Errno -3] Temporary failu
+E           fastforks._core.errors.KernelUnavailableError: kernel library 'stereo_ops' unavailable: stereo_ops: cannot download stereo_ops-899b54f4a755-sm_120.fatbin, 160 KB (download of https://huggingface.co/fastforks/kernels/resolve/main/stereo_ops/stereo_ops-899b54f4a755-sm_120.fatbin failed: <u
+E           fastforks._core.errors.KernelUnavailableError: rt-monster-plusplus-mix-all@1 (mode='kernels'): kernel library 'stereo_ops' unavailable: stereo_ops: cannot download stereo_ops-899b54f4a755-sm_120.fatbin, 160 KB (download of https://huggingface.co/fastforks/kernels/resolve/main/stereo_ops/
+30.45s call     tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-kernels]
+FAILED tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-kernels]
+============================== 1 failed in 32.54s ==============================
+== tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-portable]  18:21:47
+rc=124 18:24:43
+== tests/test_golden.py::test_gpu[memfof@1-kernels] --record 18:24:43
+rc=0 18:27:06
+tests/test_golden.py::test_gpu[memfof@1-kernels] PASSED                  [100%]
+140.05s call     tests/test_golden.py::test_gpu[memfof@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[memfof@1-kernels]
+======================== 1 passed in 141.76s (0:02:21) =========================
+QUEUE DONE

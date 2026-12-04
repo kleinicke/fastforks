@@ -1,0 +1,390 @@
+== tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-kernels] --record 18:20:27
+             through `hub_url`.
+            dest: Target path.
+            spec: The file (`spec.member` set: `url` is a zip or tar.gz archive holding it).
+            burst: Downloads sharing this id (kernel files of one model call or load) log one line, not one per file.
+            also: More `(spec, dest)` members of the same archive to extract from the same fetch; one that is missing
+                or does not verify is logged and skipped (it fails again when it is requested itself).
+    
+        Raises:
+            WeightsDownloadError: Network or HTTP failure, or the archive has no such member.
+            WeightsHashError: The downloaded bytes do not match `spec` (size or SHA-256).
+        """
+        url = hub_url(url)
+        if not _scheme_allowed(url):
+            msg = f"refusing URL scheme of {url!r}"
+            raise WeightsDownloadError(msg)
+        try:
+            _mkdir_private(dest.parent)
+            _sweep_stale_downloads(dest.parent)
+            tmp = Path(tempfile.mkdtemp(dir=dest.parent, prefix=".download."))
+        except OSError as e:  # read-only file system, no permission, disk full
+            msg = (
+                f"cannot write to the cache {dest.parent} ({e}); point FASTFORKS_CACHE at a writable directory, or"
+                f" provide the files in FASTFORKS_WEIGHTS_PATH and set FASTFORKS_OFFLINE=1 to never download"
+            )
+            raise WeightsDownloadError(msg) from e
+        n = spec.archive_size if spec.member else spec.size  # what goes over the wire: the whole archive (TM-8)
+        size = f", {_human_size(n)}" if n else ""
+        if _announce(burst):
+            what = f"{url}{f' ({spec.member})' if spec.member else ''}{size}"
+            what = (
+                f"kernel files, starting with {what} (a model has several kernel libraries: more files follow)"
+                if burst is not None
+                else what
+            )
+            log.warning("downloading %s (once; cached in %s)", what, dest.parent)
+        else:
+            log.debug("downloading %s%s (part of the kernel download above)", url, size)
+        try:
+            _check_space(dest.parent, n)
+            if spec.member is None:
+                _place(tmp / "file", _fetch(url, tmp / "file", _limit(spec.size), spec.size), spec, dest, url)
+                return
+            _from_archive(url, tmp, spec, dest, also)
+        except (OSError, zipfile.BadZipFile, tarfile.TarError) as e:  # URLError and HTTPError are OSErrors
+            msg = f"download of {url} failed: {e}"
+>           raise WeightsDownloadError(msg) from e
+E           fastforks._core.errors.WeightsDownloadError: download of https://huggingface.co/fastforks/kernels/resolve/main/stereo_ops/stereo_ops-899b54f4a755-sm_120.fatbin failed: <urlopen error [Errno -3] Temporary failure in name resolution>
+
+src/fastforks/_core/files.py:530: WeightsDownloadError
+
+The above exception was the direct cause of the following exception:
+
+manifest = KernelManifest(name='stereo_ops', build_id='899b54f4a755', toolkit=(12, 8), kind='cubin', files={'sm_80': FileSpec(nam...120b256c81c9fe7e', 'soft_argmax': '90128a2a6a5aff6a', 'spx_upsample': '00261574ae32ef2e'}, compat=None, system='linux')
+device = device(type='cuda', index=0)
+
+    def binary(manifest: KernelManifest, device: torch.device) -> tuple[Path, str]:
+        """Return the verified binary of `manifest` for `device` and its target.
+    
+        Raises:
+            KernelUnavailableError: CPU device, ROCm or CPU-only torch, an OS / CPU without builds (`platform_reason`),
+                no or too old NVIDIA driver,
+                unsupported arch or missing binary;
+                the message names the reason and the remedy.
+        """
+        name = manifest.name
+        if device.type != "cuda":
+            raise KernelUnavailableError(name, f"needs a CUDA device, got {device}")
+        if torch.version.hip:
+            raise KernelUnavailableError(name, f"the kernels are NVIDIA CUDA only; torch {torch.__version__} is ROCm/HIP")
+        if reason := platform_reason(manifest):
+            raise KernelUnavailableError(name, reason)
+        if not torch.cuda.is_available():
+            raise KernelUnavailableError(name, f"torch {torch.__version__} has no usable CUDA")
+        try:
+            drv = driver_version()
+        except OSError as e:
+            raise KernelUnavailableError(name, f"cannot load the NVIDIA driver library {DRIVER_LIB} ({e})") from e
+        if drv < manifest.toolkit:
+            need = ".".join(map(str, manifest.toolkit))
+            driver = _MIN_DRIVER.get(manifest.toolkit) if sys.platform == "linux" else None
+            minimum = f">= {driver}" if driver else f"a version that supports CUDA {need}"
+            remedy = f"; update the NVIDIA driver to {minimum}"
+            msg = f"driver supports CUDA {drv[0]}.{drv[1]}, kernels need >= {need}{remedy}"
+            raise KernelUnavailableError(name, msg)
+        arch = torch.cuda.get_device_capability(device)
+        target = select_target(manifest.files, arch)
+        if target is None:
+            have = ", ".join(sorted(manifest.files))
+            raise KernelUnavailableError(name, f"no binary for sm_{arch[0]}{arch[1]} (built: {have})")
+        try:
+            hint = f"fastforks download MODEL --kernels --arch sm_{arch[0]}{arch[1]}"
+>           path = locate(manifest.files[target], group=name, env_var=KERNEL_PATH_ENV, hint=hint, burst=_call)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+src/fastforks/_core/kernels.py:349: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/fastforks/_core/files.py:814: in locate
+    path = _download_or_mirror(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+spec = FileSpec(name='stereo_ops-899b54f4a755-sm_120.fatbin', sha256='7be832d278c8128f43a29bf52d75ce959ce1557b34fa50033a2b176...in/stereo_ops/stereo_ops-899b54f4a755-sm_120.fatbin', member=None, archive_sha256=None, archive_size=None, mirror=None)
+url = 'https://huggingface.co/fastforks/kernels/resolve/main/stereo_ops/stereo_ops-899b54f4a755-sm_120.fatbin'
+cached = PosixPath('/home/florian/.cache/ff_r5_tmp/tmp_q15/pytest-of-florian/pytest-0/test_gpu_rt_monster_plusplus_m0/cache/blobs/sha256/7b/7be832d278c8128f43a29bf52d75ce959ce1557b34fa50033a2b1767a2961eb0')
+group = 'stereo_ops', env_var = 'FASTFORKS_KERNEL_PATH', siblings = ()
+mismatched = [], burst = 0
+
+    def _download_or_mirror(  # noqa: PLR0913 - the arguments of `locate`
+        spec: FileSpec,
+        url: str,
+        cached: Path,
+        *,
+        group: str,
+        env_var: str,
+        siblings: Sequence[FileSpec],
+        mismatched: Sequence[str] = (),
+        burst: int | None = None,
+    ) -> Path:
+        """Download `spec` to `cached` from its URL, else from its mirror; a failure says what to do about it.
+    
+        Returns the verified file: `cached`, or (a gated Hugging Face file) the copy `huggingface_hub` put in its cache.
+        """
+        try:
+            download(url, cached, spec, also=_uncached_siblings(spec, siblings), burst=burst)
+        except (WeightsDownloadError, WeightsHashError) as e:
+            if spec.mirror is None:
+                if isinstance(e, WeightsHashError):
+                    raise
+                if e.__cause__ is not None and _denied(e.__cause__):  # refused: the user's login may have access
+                    path = _via_huggingface_hub(spec, group, env_var, mismatched)
+                    if path is not None:
+                        return path
+>               raise _unavailable(spec, group, env_var, str(e), cause=e.__cause__, mismatched=mismatched) from e
+E               fastforks._core.errors.WeightsDownloadError: stereo_ops: cannot download stereo_ops-899b54f4a755-sm_120.fatbin, 160 KB (download of https://huggingface.co/fastforks/kernels/resolve/main/stereo_ops/stereo_ops-899b54f4a755-sm_120.fatbin failed: <urlopen error [Errno -3] Temporary failure in name resolution>). Retry later, or fetch it by hand from https://huggingface.co/fastforks/kernels/resolve/main/stereo_ops/stereo_ops-899b54f4a755-sm_120.fatbin and put it in a directory listed in FASTFORKS_KERNEL_PATH (as <dir>/stereo_ops/stereo_ops-899b54f4a755-sm_120.fatbin; its SHA-256 is checked)
+
+src/fastforks/_core/files.py:917: WeightsDownloadError
+
+The above exception was the direct cause of the following exception:
+
+card = ModelCard(stereo/rt_monster_plusplus, tier=stable, variants=['rt-monster-plusplus-mix-all'])
+variant = Variant(id='rt-monster-plusplus-mix-all', revision=1, weights=(FileSpec(name='Zero_shot.pth', sha256='0741dd6f622bf772...olation='bilinear'), outputs=('disparity',), output_info=mappingproxy({}), default_tag=False, planned=mappingproxy({}))
+device = device(type='cuda', index=0)
+
+    def _kernel_tags(card: ModelCard, variant: Variant, device: torch.device) -> tuple[str, ...]:
+        """Load the kernel libraries of the kernels backend on `device`; their tags."""
+        libs = card.kernel_libs_on(device)
+        if not libs:  # a family with CUDA kernels only, on MPS
+            msg = f"{variant.ref} (mode='kernels'): no Metal kernels for Apple MPS; use {_mps_alternatives(card)}"
+            raise BackendUnavailableError(msg)
+        try:
+>           return tuple(importlib.import_module(f"fastforks.kernels.{n}").load(device).tag for n in libs)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+src/fastforks/_core/model.py:1737: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/fastforks/_core/model.py:1737: in <genexpr>
+    return tuple(importlib.import_module(f"fastforks.kernels.{n}").load(device).tag for n in libs)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/fastforks/_core/kernels.py:596: in load
+    return _load(cuda_device(device))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/fastforks/_core/kernels.py:588: in _load
+    return CubinModule(read_manifest(platform_manifest(manifest)), device, signatures)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/fastforks/_core/kernels.py:453: in __init__
+    image, path, target = verified_binary(manifest, device)
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/fastforks/_core/kernels.py:419: in verified_binary
+    path, target = binary(manifest, device)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+manifest = KernelManifest(name='stereo_ops', build_id='899b54f4a755', toolkit=(12, 8), kind='cubin', files={'sm_80': FileSpec(nam...120b256c81c9fe7e', 'soft_argmax': '90128a2a6a5aff6a', 'spx_upsample': '00261574ae32ef2e'}, compat=None, system='linux')
+device = device(type='cuda', index=0)
+
+    def binary(manifest: KernelManifest, device: torch.device) -> tuple[Path, str]:
+        """Return the verified binary of `manifest` for `device` and its target.
+    
+        Raises:
+            KernelUnavailableError: CPU device, ROCm or CPU-only torch, an OS / CPU without builds (`platform_reason`),
+                no or too old NVIDIA driver,
+                unsupported arch or missing binary;
+                the message names the reason and the remedy.
+        """
+        name = manifest.name
+        if device.type != "cuda":
+            raise KernelUnavailableError(name, f"needs a CUDA device, got {device}")
+        if torch.version.hip:
+            raise KernelUnavailableError(name, f"the kernels are NVIDIA CUDA only; torch {torch.__version__} is ROCm/HIP")
+        if reason := platform_reason(manifest):
+            raise KernelUnavailableError(name, reason)
+        if not torch.cuda.is_available():
+            raise KernelUnavailableError(name, f"torch {torch.__version__} has no usable CUDA")
+        try:
+            drv = driver_version()
+        except OSError as e:
+            raise KernelUnavailableError(name, f"cannot load the NVIDIA driver library {DRIVER_LIB} ({e})") from e
+        if drv < manifest.toolkit:
+            need = ".".join(map(str, manifest.toolkit))
+            driver = _MIN_DRIVER.get(manifest.toolkit) if sys.platform == "linux" else None
+            minimum = f">= {driver}" if driver else f"a version that supports CUDA {need}"
+            remedy = f"; update the NVIDIA driver to {minimum}"
+            msg = f"driver supports CUDA {drv[0]}.{drv[1]}, kernels need >= {need}{remedy}"
+            raise KernelUnavailableError(name, msg)
+        arch = torch.cuda.get_device_capability(device)
+        target = select_target(manifest.files, arch)
+        if target is None:
+            have = ", ".join(sorted(manifest.files))
+            raise KernelUnavailableError(name, f"no binary for sm_{arch[0]}{arch[1]} (built: {have})")
+        try:
+            hint = f"fastforks download MODEL --kernels --arch sm_{arch[0]}{arch[1]}"
+            path = locate(manifest.files[target], group=name, env_var=KERNEL_PATH_ENV, hint=hint, burst=_call)
+        except WeightsError as e:
+            advice = "" if "offline mode" in str(e) else f" (run `fastforks download --kernels` or set {KERNEL_PATH_ENV})"
+>           raise KernelUnavailableError(name, f"{e}{advice}") from e
+E           fastforks._core.errors.KernelUnavailableError: kernel library 'stereo_ops' unavailable: stereo_ops: cannot download stereo_ops-899b54f4a755-sm_120.fatbin, 160 KB (download of https://huggingface.co/fastforks/kernels/resolve/main/stereo_ops/stereo_ops-899b54f4a755-sm_120.fatbin failed: <urlopen error [Errno -3] Temporary failure in name resolution>). Retry later, or fetch it by hand from https://huggingface.co/fastforks/kernels/resolve/main/stereo_ops/stereo_ops-899b54f4a755-sm_120.fatbin and put it in a directory listed in FASTFORKS_KERNEL_PATH (as <dir>/stereo_ops/stereo_ops-899b54f4a755-sm_120.fatbin; its SHA-256 is checked) (run `fastforks download --kernels` or set FASTFORKS_KERNEL_PATH); use mode='auto' to fall back to portable
+
+src/fastforks/_core/kernels.py:352: KernelUnavailableError
+
+The above exception was the direct cause of the following exception:
+
+ref = 'rt-monster-plusplus-mix-all@1', mode = 'kernels'
+request = <FixtureRequest for <Function test_gpu[rt-monster-plusplus-mix-all@1-kernels]>>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x75c25d9d6190>
+
+    @pytest.mark.model
+    @pytest.mark.gpu
+    @pytest.mark.parametrize("mode", ["portable", "kernels"])
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_gpu(ref, mode, request, monkeypatch):
+        if not torch.cuda.is_available():
+            pytest.skip("no CUDA")
+        want = golden(ref)
+        if mode not in API[TASK[ref]].model_card(ref).modes:
+            pytest.skip(f"{ref} has no {mode}")
+        kernels.reset_fallbacks()
+        launched: set[str] = set()
+        used_libraries: set[str] = set()
+        record = mode == "kernels" and request.config.getoption("--record")
+        if mode == "kernels":  # test-only hooks: actual calls, including model loading and CUDA graph capture
+            from fastforks.kernels.cudnn_hacc import _backend  # noqa: PLC0415 - cuDNN is not a CubinModule
+    
+            real = kernels.CubinModule.launch
+            execute = _backend.execute
+    
+            def spy(self, kernel, *a, **kw):
+                library = self.tag.split("@")[0]
+                launched.add(f"{library}:{kernel}")
+                used_libraries.add(library)
+                return real(self, kernel, *a, **kw)
+    
+            def spy_cudnn(*a, **kw):
+                used_libraries.add("cudnn_hacc")
+                return execute(*a, **kw)
+    
+            monkeypatch.setattr(kernels.CubinModule, "launch", spy)
+            monkeypatch.setattr(_backend, "execute", spy_cudnn)
+>       calls, backend = run_or_skip(
+            ref, mode=mode, device="cuda", opts=options(ref, want), want=want, built=gpu_built(ref, mode)
+        )
+
+tests/test_golden.py:766: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_golden.py:501: in run_or_skip
+    return run(ref, **kw)
+           ^^^^^^^^^^^^^^
+tests/test_golden.py:251: in run
+    m = API[TASK[ref]].load(ref, mode=mode, device=device, dtype=dtype, **(opts or {}))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/fastforks/_core/arguments.py:139: in load
+    return fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^
+src/fastforks/_core/api.py:186: in load
+    return core.load_model(
+src/fastforks/_core/model.py:1149: in load_model
+    return load_variant(
+src/fastforks/_core/model.py:1271: in load_variant
+    return _build(
+src/fastforks/_core/model.py:1767: in _build
+    tags = _kernel_tags(card, variant, device) if mode == "kernels" else ()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+card = ModelCard(stereo/rt_monster_plusplus, tier=stable, variants=['rt-monster-plusplus-mix-all'])
+variant = Variant(id='rt-monster-plusplus-mix-all', revision=1, weights=(FileSpec(name='Zero_shot.pth', sha256='0741dd6f622bf772...olation='bilinear'), outputs=('disparity',), output_info=mappingproxy({}), default_tag=False, planned=mappingproxy({}))
+device = device(type='cuda', index=0)
+
+    def _kernel_tags(card: ModelCard, variant: Variant, device: torch.device) -> tuple[str, ...]:
+        """Load the kernel libraries of the kernels backend on `device`; their tags."""
+        libs = card.kernel_libs_on(device)
+        if not libs:  # a family with CUDA kernels only, on MPS
+            msg = f"{variant.ref} (mode='kernels'): no Metal kernels for Apple MPS; use {_mps_alternatives(card)}"
+            raise BackendUnavailableError(msg)
+        try:
+            return tuple(importlib.import_module(f"fastforks.kernels.{n}").load(device).tag for n in libs)
+        except KernelUnavailableError as e:
+>           raise KernelUnavailableError(e.library, e.reason, model=variant.ref) from e
+E           fastforks._core.errors.KernelUnavailableError: rt-monster-plusplus-mix-all@1 (mode='kernels'): kernel library 'stereo_ops' unavailable: stereo_ops: cannot download stereo_ops-899b54f4a755-sm_120.fatbin, 160 KB (download of https://huggingface.co/fastforks/kernels/resolve/main/stereo_ops/stereo_ops-899b54f4a755-sm_120.fatbin failed: <urlopen error [Errno -3] Temporary failure in name resolution>). Retry later, or fetch it by hand from https://huggingface.co/fastforks/kernels/resolve/main/stereo_ops/stereo_ops-899b54f4a755-sm_120.fatbin and put it in a directory listed in FASTFORKS_KERNEL_PATH (as <dir>/stereo_ops/stereo_ops-899b54f4a755-sm_120.fatbin; its SHA-256 is checked) (run `fastforks download --kernels` or set FASTFORKS_KERNEL_PATH); use mode='auto' to fall back to portable
+
+src/fastforks/_core/model.py:1739: KernelUnavailableError
+------------------------------ Captured log call -------------------------------
+WARNING  fastforks._core.files:files.py:519 downloading kernel files, starting with https://huggingface.co/fastforks/kernels/resolve/main/stereo_ops/stereo_ops-899b54f4a755-sm_120.fatbin, 160 KB (a model has several kernel libraries: more files follow) (once; cached in /home/florian/.cache/ff_r5_tmp/tmp_q15/pytest-of-florian/pytest-0/test_gpu_rt_monster_plusplus_m0/cache/blobs/sha256/7b)
+============================= slowest 3 durations ==============================
+30.45s call     tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-kernels]
+
+(1 durations < 0.005s hidden.  Use -vv to show these durations.)
+=========================== short test summary info ============================
+FAILED tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-kernels]
+============================== 1 failed in 32.54s ==============================
+== tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-portable]  18:21:47
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-portable] Timeout (0:02:40)!
+Thread 0x0000796558782780 (most recent call first):
+  File "/home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/ssl.py", line 1161 in read
+  File "/home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/ssl.py", line 1327 in recv_into
+  File "/home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/socket.py", line 723 in readinto
+  File "/home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/http/client.py", line 494 in read
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/files.py", line 644 in _copy
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/files.py", line 683 in _fetch
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/files.py", line 525 in download
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/files.py", line 908 in _download_or_mirror
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/files.py", line 814 in locate
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/registry.py", line 501 in weights
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/runner.py", line 99 in weights
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/runner.py", line 159 in state_dict
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/stereo/models/rt_monster_plusplus/model.py", line 38 in _net
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/stereo/models/rt_monster_plusplus/model.py", line 58 in __init__
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 1803 in _construct
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 1772 in _build
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 1271 in load_variant
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 1149 in load_model
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/api.py", line 186 in load
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/arguments.py", line 139 in load
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/tests/test_golden.py", line 251 in run
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/tests/test_golden.py", line 501 in run_or_skip
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/tests/test_golden.py", line 766 in test_gpu
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/_pytest/python.py", line 167 in pytest_pyfunc_call
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/pluggy/_execution.py", line 147 in _multicall
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/pluggy/_manager.py", line 183 in _hookexec
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/pluggy/_caller.py", line 197 in __call__
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/_pytest/python.py", line 1707 in runtest
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/_pytest/runner.py", line 184 in pytest_runtest_call
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/pluggy/_execution.py", line 147 in _multicall
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/pluggy/_manager.py", line 183 in _hookexec
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/pluggy/_caller.py", line 197 in __call__
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/_pytest/runner.py", line 250 in <lambda>
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/_pytest/runner.py", line 361 in from_call
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/_pytest/runner.py", line 249 in call_and_report
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/_pytest/runner.py", line 139 in runtestprotocol
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/_pytest/runner.py", line 118 in pytest_runtest_protocol
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/pluggy/_execution.py", line 147 in _multicall
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/pluggy/_manager.py", line 183 in _hookexec
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/pluggy/_caller.py", line 197 in __call__
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/_pytest/main.py", line 408 in pytest_runtestloop
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/pluggy/_execution.py", line 147 in _multicall
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/pluggy/_manager.py", line 183 in _hookexec
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/pluggy/_caller.py", line 197 in __call__
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/_pytest/main.py", line 384 in _main
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/_pytest/main.py", line 330 in wrap_session
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/_pytest/main.py", line 377 in pytest_cmdline_main
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/pluggy/_execution.py", line 147 in _multicall
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/pluggy/_manager.py", line 183 in _hookexec
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/pluggy/_caller.py", line 197 in __call__
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/_pytest/config/__init__.py", line 229 in _main
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/_pytest/config/__init__.py", line 253 in _console_main
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/pytest/__main__.py", line 9 in <module>
+  File "<frozen runpy>", line 88 in _run_code
+  File "<frozen runpy>", line 203 in _run_module_as_main
+== tests/test_golden.py::test_gpu[memfof@1-kernels] --record 18:24:43
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[memfof@1-kernels] PASSED                  [100%]
+
+============================= slowest 3 durations ==============================
+140.05s call     tests/test_golden.py::test_gpu[memfof@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[memfof@1-kernels]
+0.02s teardown tests/test_golden.py::test_gpu[memfof@1-kernels]
+======================== 1 passed in 141.76s (0:02:21) =========================

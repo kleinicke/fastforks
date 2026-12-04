@@ -53,7 +53,12 @@ class Combined_Geo_Encoding_Volume:
         B, D, H, W1 = fmap1.shape
         _, _, _, W2 = fmap2.shape
         fmap1 = fmap1.view(B, D, H, W1)
-        fmap2 = fmap2.view(B, D, H, W2)
+        if fmap1.is_cuda and fmap1.dtype == fmap2.dtype == torch.float16:  # fastforks: fp16 GEMM with fp32 sums and
+            # output (fp16 products are exact in fp32: the einsum of the float32 maps up to the summation order)
+            corr = torch.bmm(fmap1.permute(0, 2, 3, 1).reshape(B * H, W1, D), fmap2.permute(0, 2, 1, 3).reshape(B * H, D, W2),
+                             out_dtype=torch.float32)
+            return corr.view(B, H, W1, 1, W2)
+        fmap1, fmap2 = fmap1.float(), fmap2.view(B, D, H, W2).float()  # fastforks: .float() (callers pass fp16 maps)
         corr = torch.einsum('aijk,aijh->ajkh', fmap1, fmap2)
         corr = corr.reshape(B, H, W1, 1, W2).contiguous()
         return corr

@@ -1,0 +1,43 @@
+== tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-kernels] --record 18:27:50
+rc=0 18:27:54
+tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-kernels] PASSED [100%]
+1.09s call     tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-kernels]
+============================== 1 passed in 2.79s ===============================
+== tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-portable]  18:27:54
+rc=0 18:27:58
+tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-portable] PASSED [100%]
+1.01s call     tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-portable]
+0.05s setup    tests/test_golden.py::test_gpu[rt-monster-plusplus-mix-all@1-portable]
+============================== 1 passed in 2.69s ===============================
+== tests/test_golden.py::test_gpu[sea-raft-m-spring@1-kernels] --record 18:27:58
+rc=0 18:28:02
+tests/test_golden.py::test_gpu[sea-raft-m-spring@1-kernels] PASSED       [100%]
+1.31s call     tests/test_golden.py::test_gpu[sea-raft-m-spring@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[sea-raft-m-spring@1-kernels]
+============================== 1 passed in 2.99s ===============================
+== tests/test_golden.py::test_gpu[memfof-spring@1-kernels] --record 18:28:02
+rc=0 18:28:06
+tests/test_golden.py::test_gpu[memfof-spring@1-kernels] PASSED           [100%]
+1.44s call     tests/test_golden.py::test_gpu[memfof-spring@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[memfof-spring@1-kernels]
+============================== 1 passed in 3.08s ===============================
+== tests/test_golden.py::test_gpu[megaflow@1-kernels] --record 18:28:06
+rc=0 18:28:18
+tests/test_golden.py::test_gpu[megaflow@1-kernels] PASSED                [100%]
+9.77s call     tests/test_golden.py::test_gpu[megaflow@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[megaflow@1-kernels]
+============================== 1 passed in 11.40s ==============================
+== tests/test_golden.py::test_gpu[metric3d-vit-large@1-kernels]  18:28:18
+rc=0 18:28:23
+tests/test_golden.py::test_gpu[metric3d-vit-large@1-kernels] PASSED      [100%]
+2.25s call     tests/test_golden.py::test_gpu[metric3d-vit-large@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[metric3d-vit-large@1-kernels]
+============================== 1 passed in 3.91s ===============================
+== tests/test_golden.py::test_gpu[metric3d-vit-large@1-portable]  18:28:23
+rc=0 18:28:28
+tests/test_golden.py::test_gpu[metric3d-vit-large@1-portable] PASSED     [100%]
+2.02s call     tests/test_golden.py::test_gpu[metric3d-vit-large@1-portable]
+0.05s setup    tests/test_golden.py::test_gpu[metric3d-vit-large@1-portable]
+============================== 1 passed in 3.69s ===============================
+QUEUE DONE
