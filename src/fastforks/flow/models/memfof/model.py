@@ -16,7 +16,7 @@ from fastforks._core.volume_ops import corr_windows
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, dpt_fused, fs, raft_flow
 from fastforks.kernels.flow_upsample import convex
-from fastforks.shared import mlx_wrap
+from fastforks.shared import mlx_wrap, precise_conv
 from fastforks.shared.cnn_kernels import fold_bn
 
 from .net.gma import Aggregate, Attention, rearrange
@@ -128,7 +128,13 @@ def _hacc_block_conv(
 
 
 def _conv_bias_act(conv: torch.nn.Conv2d, x: torch.Tensor, res: torch.Tensor | None = None) -> torch.Tensor:
-    """`relu(conv(x) + bias [+ res])`: the conv without its bias, then the rest in one kernel (same fp16 roundings)."""
+    """`relu(conv(x) + bias [+ res])`: the conv without its bias, then the rest in one kernel (same fp16 roundings).
+
+    With `FUSED_PRECISE` (marked per conv at build): one fp32-accumulating fused conv with the bias, residual and ReLU
+    on the fp32 sum (one rounding instead of two).
+    """
+    if getattr(conv, "_precise", False):
+        return precise_conv.conv(x, conv.weight, conv.bias, res, conv.padding, conv.stride, 1)  # ty: ignore[invalid-argument-type]
     out = F.conv2d(x, conv.weight, None, conv.stride, conv.padding, conv.dilation, conv.groups)
     return raft_flow.bias_res_relu_(out, conv.bias, res)
 
@@ -167,6 +173,11 @@ def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
         x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, fuse_bias=True
     )
 
+
+FUSED_PRECISE = False  # fixed: implementation switch, not an architecture constant
+"""The fp32-accumulate block convs on `pad_conv`'s fused conv (`shared.precise_conv`) instead of a cuDNN conv + the
+`bias_res_relu_` pass, when that binary loads. Off until the `pad_conv` binary is published
+(results/kgap_trt/memfof_precise)."""
 
 # 3 x 3 convolutions run with fp16 accumulation: the head convolutions and the first two feature-encoder stages. Each
 # further one (fnet stage 3, the context encoder, the update block) pushes memfof-spring over its golden tolerance
@@ -301,9 +312,12 @@ class Kernels(Portable):
                     block.gamma.detach().float().contiguous(),
                 )
                 override(block, _refine_fused)
+        precise = FUSED_PRECISE and precise_conv.available(ctx.device)
         for m in self.net.modules():
             if isinstance(m, BasicBlock):
                 override(m, _basic_block)
+                for conv in (m.conv1, m.conv2):
+                    conv._precise = precise and conv.dilation == (1, 1) and conv.groups == 1  # noqa: SLF001
         self.lookup = functools.partial(_kernel_lookup, raft_flow.load(ctx.device))
         head = self.net.upsample_weight[-1]
         # Only the second 9 x 16² logits produce the forward flow returned by this task.
