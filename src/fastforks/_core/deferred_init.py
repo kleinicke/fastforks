@@ -130,7 +130,7 @@ def deferred_init() -> Generator[None]:
     _install()
     _local.pending = pending
     try:
-        with torch.inference_mode(mode=False):
+        with torch.inference_mode(False):
             yield
     finally:
         del _local.pending

@@ -90,7 +90,7 @@ def region(boxes: torch.Tensor, padding: float) -> Region:
 def _cells(device: torch.device) -> torch.Tensor:
     """The crop pixel at each feature cell `[1, GRID]` (an antialiased resize of the pixel ramp), made once."""
     ramp = torch.arange(SIZE, dtype=torch.float32).view(1, 1, 1, SIZE)
-    with torch.inference_mode(mode=False):  # a cached tensor also serves calls outside inference mode
+    with torch.inference_mode(False):  # a cached tensor also serves calls outside inference mode
         cells = F.interpolate(ramp, size=(1, GRID), mode="bilinear", antialias=True, align_corners=False)
         return to_device(cells.view(1, GRID), device)
 

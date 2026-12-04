@@ -63,7 +63,7 @@ class Noise:
     def __call__(self, size: tuple[int, int, int], device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
         """The two noises of latent size `(t, h, w)` on `device`."""
         if (size, device) != self.key:
-            with torch.inference_mode(mode=False):
+            with torch.inference_mode(False):
                 g = torch.Generator().manual_seed(self.seed)
                 self.eps = torch.randn(1, LATENT, *size, generator=g).to(device, BF)
                 self.z = torch.randn(*size, LATENT, generator=g).to(device, BF)

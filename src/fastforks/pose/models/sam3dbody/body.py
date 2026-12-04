@@ -134,7 +134,7 @@ def constant(values: tuple[float, ...], device: torch.device, dtype: torch.dtype
 
     Indexing with a list or `new_tensor` copies from the host on every call: a sync, and no CUDA graph capture.
     """
-    with torch.inference_mode(mode=False):  # a cached tensor also serves calls outside inference mode
+    with torch.inference_mode(False):  # a cached tensor also serves calls outside inference mode
         return device_tensor(values, device=device, dtype=dtype)
 
 

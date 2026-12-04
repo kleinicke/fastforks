@@ -115,7 +115,7 @@ class Portable(Runner):
         self.dtype = torch.float16 if ctx.dtype == "float16" else torch.float32
         self.net.to(self.dtype)
         self.noise = Noise(ctx.params.seed, draws=ctx.params.steps)
-        with torch.inference_mode(mode=False):  # constants of the traced module()
+        with torch.inference_mode(False):  # constants of the traced module()
             self.lcm = LCM(ctx.params.steps)
 
     def _run(self, image: torch.Tensor) -> torch.Tensor:

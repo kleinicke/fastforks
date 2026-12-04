@@ -177,11 +177,11 @@ class _Geometry:
                 self.cache[h, w] = found
         return found
 
-    @torch.compiler.disable  # torch.compile cannot trace inference_mode(mode=False)
+    @torch.compiler.disable  # torch.compile cannot trace inference_mode(False)
     def _build(self, h: int, w: int) -> tuple[torch.Tensor, list[Rel]]:
         # Cache regular tensors even when the first call runs in inference mode;
         # later traced or autograd-enabled calls may need to save them.
-        with torch.inference_mode(mode=False), torch.no_grad():
+        with torch.inference_mode(False), torch.no_grad():
             emb = self.net.backbone.embeddings
             pos = emb.get_absolute_positions(emb.position_embeddings.float(), True, h, w)  # noqa: FBT003
             onehot: dict[tuple[int, int], torch.Tensor] = {}
