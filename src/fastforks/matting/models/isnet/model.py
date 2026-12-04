@@ -18,6 +18,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.patch import override
+from fastforks.matting._decoder import fuse_resize_cat, tracer
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels import ACT, CL, conv_ep, fold_bn, prepare_generic
@@ -83,6 +84,20 @@ class Portable(_Matting):
             self.net.to(memory_format=torch.channels_last)
 
 
+def _d1_only(net: torch.nn.Module) -> torch.fx.GraphModule:
+    """Fuse resize followed by concatenation and drop the five auxiliary side maps (only `d1` is read)."""
+    graph = tracer(REBNCONV).trace(net)
+    for node in graph.nodes:
+        if node.op == "output":
+            node.args = (((node.args[0][0][0],),),)  # ([d1..d6], [features]) -> ([d1],)
+    fuse_resize_cat(graph)
+    traced = torch.fx.GraphModule(net, graph)
+    graph.eliminate_dead_code()
+    graph.lint()
+    traced.recompile()
+    return traced
+
+
 def _rebnconv(m: REBNCONV, x: torch.Tensor) -> torch.Tensor:
     """`relu(bn(conv(x)))` as one conv (the BatchNorm folded in) with an fp32 bias + ReLU epilogue."""
     return conv_ep(m.conv_s1, x, act=ACT["relu"])
@@ -96,7 +111,7 @@ class Kernels(_Matting):
     def __init__(self, ctx: Context) -> None:
         """Build the network, fold each BatchNorm into its conv and the ReLU into the conv's epilogue."""
         super().__init__(ctx)
-        net = _cpu_net(ctx, fold=True).to(ctx.device)
+        net = _d1_only(_cpu_net(ctx, fold=True)).to(ctx.device)
         for m in net.modules():
             if isinstance(m, REBNCONV):
                 override(m, _rebnconv)
