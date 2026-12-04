@@ -256,21 +256,30 @@ def unwindows(y: mx.array, size: tuple[int, int, int], window: Size, shift: Size
     return mx.roll(y, (sh, sw), axis=(1, 2)) if sh or sw else y
 
 
+def _shift_regions(h: int, w: int, window: tuple[int, int], shift: tuple[int, int]) -> np.ndarray:
+    """`[nW, N]` region numbers (0 to 8) of every token of the shifted windows of an `h` x `w` map."""
+    (wh, ww), (sh, sw) = window, shift
+    img = np.zeros((h, w), np.int8)
+    cnt = 0
+    for hs in (slice(0, -wh), slice(-wh, -sh), slice(-sh, None)):
+        for ws in (slice(0, -ww), slice(-ww, -sw), slice(-sw, None)):
+            img[hs, ws] = cnt
+            cnt += 1
+    return img.reshape(h // wh, wh, w // ww, ww).transpose(0, 2, 1, 3).reshape(-1, wh * ww)
+
+
+def _region_mask(regions: np.ndarray) -> np.ndarray:
+    """`[n, N, N]` float32 masks of `[n, N]` region numbers: 0 within a region, -100 across regions."""
+    return np.where(regions[:, None, :] != regions[:, :, None], np.float32(-100.0), np.float32(0.0))
+
+
 @functools.lru_cache(maxsize=16)
 def _shift_mask(h: int, w: int, window: tuple[int, int], shift: tuple[int, int]) -> np.ndarray:
     """`SwinTransformerBlock.calculate_mask` (DAT's for its rectangles) of an `h` x `w` map.
 
     `[nW, N, N]`: 0 within a shifted window's region, -100 across regions.
     """
-    (wh, ww), (sh, sw) = window, shift
-    img = np.zeros((h, w), np.float32)
-    cnt = 0
-    for hs in (slice(0, -wh), slice(-wh, -sh), slice(-sh, None)):
-        for ws in (slice(0, -ww), slice(-ww, -sw), slice(-sw, None)):
-            img[hs, ws] = cnt
-            cnt += 1
-    m = img.reshape(h // wh, wh, w // ww, ww).transpose(0, 2, 1, 3).reshape(-1, wh * ww)
-    return np.where(m[:, None, :] != m[:, :, None], -100.0, 0.0).astype(np.float32)
+    return _region_mask(_shift_regions(h, w, window, shift))
 
 
 @functools.lru_cache(maxsize=8)
@@ -295,10 +304,14 @@ def _border_mask(
     size: tuple[int, int, int], window: tuple[int, int], shift: tuple[int, int], dtype: mx.Dtype
 ) -> Border:
     batch, h, w = size
-    m = _shift_mask(h, w, window, shift)
-    border = np.flatnonzero(m.any(axis=(1, 2)))
-    index = (np.arange(batch)[:, None] * m.shape[0] + border[None]).reshape(-1).astype(np.int32)
-    out = mx.array(index), mx.array(np.tile(m[border][:, None], (batch, 1, 1, 1))).astype(dtype)
+    regions = _shift_regions(h, w, window, shift)
+    border = np.flatnonzero(regions.min(axis=1) != regions.max(axis=1))
+    index = (np.arange(batch)[:, None] * regions.shape[0] + border[None]).reshape(-1).astype(np.int32)
+    # the border windows repeat a few patterns (last row, last column, the corner): each mask built once, then
+    # gathered, instead of every window's `N` x `N` mask in NumPy on each new size
+    patterns, which = np.unique(regions[border], axis=0, return_inverse=True)
+    masks = mx.array(_region_mask(patterns)[:, None]).astype(dtype)
+    out = mx.array(index), mx.take(masks, mx.array(np.tile(which.reshape(-1), batch).astype(np.int32)), axis=0)
     mx.eval(*out)
     return out
 
@@ -577,7 +590,9 @@ def _window_order(size: tuple[int, int, int], window: int, shift: int) -> tuple[
     b, h, w = size
     order = np.array(windows(mx.array(np.arange(b * h * w, dtype=np.int32).reshape(b, h, w, 1)), window, shift))
     order = order.reshape(-1)
-    out = mx.array(order), mx.array(np.argsort(order).astype(np.int32))
+    inverse = np.empty_like(order)
+    inverse[order] = np.arange(order.size, dtype=np.int32)  # a permutation: its inverse without a sort
+    out = mx.array(order), mx.array(inverse)
     mx.eval(*out)
     return out
 
