@@ -3797,4 +3797,72 @@ size is outside the model's range).
 | yunet-s | portable | 2.5 ms / 14 / 24 | - | 2.6 ms / 96 / 110 | - |
 | yunet-s | kernels | 1.3 ms / 12 / 24 | - | 1.4 ms / 80 / 94 | - |
 
+| flowformer-small-chairs | portable | 184.5 ms / 727 / 1054 | - | 3953.2 ms (n=3) / 8783 / 11020 | - |
+| flowformer-small-chairs | kernels | 85.2 ms / 190 / 284 | - | 1362.7 ms / 1212 / 1754 | - |
+| flowseek-t-things | portable | 54.2 ms / 411 / 602 | - | 410.2 ms / 6051 / 6418 | - |
+| flowseek-t-things | kernels | 39.8 ms / 332 / 500 | - | 170.5 ms / 1107 / 1402 | - |
+| gmflow-scale1-mixdata | portable | 20.2 ms / 185 / 218 | - | 442.1 ms / 1957 / 2530 | - |
+| gmflow-scale1-mixdata | kernels | 12.4 ms / 254 / 348 | - | 203.9 ms / 580 / 746 | - |
+| megaflow | portable | 709.2 ms / 2306 / 2818 | - | 1111.9 ms / 2632 / 3070 | - |
+| megaflow | kernels | 433.6 ms / 2318 / 2512 | - | 700.4 ms / 2642 / 3086 | - |
+| memflow-sintel | portable | 93.1 ms / 269 / 300 | - | 964.0 ms / 5988 / 6218 | - |
+| memflow-sintel | kernels | 91.1 ms / 215 / 288 | - | 530.4 ms / 1779 / 2220 | - |
+| memfof | portable | 52.0 ms / 415 / 498 | - | 365.3 ms / 1570 / 1956 | - |
+| memfof | kernels | 35.0 ms / 253 / 288 | - | 240.0 ms / 755 / 960 | - |
+| neuflow-v2-sintel | portable | 13.9 ms / 138 / 180 | - | 67.7 ms / 2330 / 2682 | - |
+| neuflow-v2-sintel | kernels | 11.1 ms / 105 / 136 | - | 54.9 ms / 491 / 646 | - |
+| raft-small | portable | 24.5 ms / 193 / 244 | - | 140.4 ms / 5604 / 5876 | - |
+| raft-small | kernels | 9.9 ms / 31 / 46 | - | 36.5 ms / 198 / 220 | - |
+| recover-rn | portable | 8.9 ms / 135 / 176 | - | 62.6 ms / 594 / 864 | - |
+| recover-rn | kernels | 5.9 ms / 77 / 104 | - | 37.1 ms / 398 / 550 | - |
+| sea-raft-s-spring | portable | 12.3 ms / 103 / 134 | - | 32.4 ms / 547 / 712 | - |
+| sea-raft-s-spring | kernels | 3.9 ms / 33 / 58 | - | 16.0 ms / 128 / 144 | - |
+| waft-a1-sintel | portable | 80.7 ms / 536 / 714 | - | 741.3 ms / 1837 / 2916 | - |
+| waft-a1-sintel | kernels | 40.7 ms / 346 / 464 | - | 389.6 ms / 1419 / 2270 | - |
+| ema-vfi-small-t | portable | 13.1 ms / 193 / 296 | - | 86.6 ms / 1019 / 1880 | - |
+| ema-vfi-small-t | kernels | 8.8 ms / 203 / 266 | - | 49.3 ms / 1003 / 1614 | - |
+| film | portable | 57.3 ms / 457 / 736 | - | 382.0 ms / 2401 / 4094 | - |
+| film | kernels | 31.1 ms / 447 / 710 | - | 200.6 ms / 1966 / 3452 | - |
+| gimm-vfi-r | portable | 289.0 ms / 1008 / 1526 | - | 2508.9 ms (n=3) / 5396 / 6142 | - |
+| gimm-vfi-r | kernels | 174.8 ms / 1031 / 1340 | - | 1261.2 ms / 3476 / 5334 | - |
+| rife-4.25-lite | portable | 5.8 ms / 96 / 114 | - | 19.4 ms / 576 / 646 | - |
+| rife-4.25-lite | kernels | 7.5 ms / 94 / 112 | - | 15.9 ms / 564 / 648 | - |
+| anysplat | portable | 589.6 ms / 4238 / 5346 | - | 422.6 ms / 4030 / 5074 | - |
+| anysplat | kernels | 370.7 ms / 4246 / 5344 | - | 273.0 ms / 4035 / 5076 | - |
+| depthsplat-small-re10k | portable | 146.3 ms / 907 / 1520 | - | 105.5 ms / 878 / 1330 | - |
+| depthsplat-small-re10k | kernels | 104.7 ms / 642 / 1124 | - | 74.5 ms / 679 / 1106 | - |
+| lingbot-map | portable | 733.4 ms / 3902 / 5222 | - | 514.0 ms / 3758 / 4868 | - |
+| lingbot-map | kernels | 457.4 ms / 3879 / 5222 | - | 320.8 ms / 3743 / 4874 | - |
+| mvsplat-re10k | portable | 211.0 ms / 1109 / 1938 | - | 152.6 ms / 1015 / 1692 | - |
+| mvsplat-re10k | kernels | 152.7 ms / 1109 / 1938 | - | 109.0 ms / 1015 / 1690 | - |
+| pi3 | portable | 810.0 ms / 2221 / 2428 | - | 839.4 ms / 2477 / 3002 | - |
+| pi3 | kernels | 505.1 ms / 2230 / 2328 | - | 531.0 ms / 2485 / 2832 | - |
+| resplat-small-dl3dv | portable | 1673.4 ms / 1111 / 1928 | - | 1190.6 ms / 1090 / 1740 | - |
+| resplat-small-dl3dv | kernels | 299.9 ms / 1101 / 2084 | - | 239.3 ms / 1081 / 1938 | - |
+| triposr | portable | 359.3 ms / 1627 / 1908 | - | 360.0 ms / 1647 / 1918 | - |
+| triposr | kernels | 86.8 ms / 1043 / 1204 | - | 87.5 ms / 1076 / 1214 | - |
+| alltracker | portable | 400.5 ms / 858 / 1632 | - | 405.1 ms / 1344 / 2244 | - |
+| alltracker | kernels | 228.9 ms / 973 / 1372 | - | 233.0 ms / 1458 / 2004 | - |
+| cotracker3-offline | portable | 160.4 ms / 728 / 1004 | - | 164.6 ms / 1213 / 1492 | - |
+| cotracker3-offline | kernels | 164.0 ms / 731 / 994 | - | 168.2 ms / 1216 / 1482 | - |
+| locotrack-s | portable | 141.6 ms / 496 / 642 | - | 148.5 ms / 1025 / 1638 | - |
+| locotrack-s | kernels | 49.8 ms / 365 / 592 | - | 56.9 ms / 1023 / 1470 | - |
+| tapir | portable | 174.6 ms / 427 / 636 | - | 181.4 ms / 1055 / 1536 | - |
+| tapir | kernels | 132.2 ms / 428 / 636 | - | 140.0 ms / 1055 / 1536 | - |
+| tapnext | portable | 519.6 ms / 1046 / 1102 | - | 524.7 ms / 1531 / 1604 | - |
+| tapnext | kernels | 325.7 ms / 776 / 830 | - | 329.1 ms / 1261 / 1312 | - |
+| track-on-r | portable | 1093.8 ms / 996 / 1234 | - | 1103.9 ms / 1642 / 1920 | - |
+| track-on-r | kernels | 800.0 ms / 878 / 1122 | - | 813.5 ms / 1364 / 1630 | - |
 <!-- sizes:end -->
+
+Volume models (added 2026-12-04, RTX 5060 Ti), cube side 128 and 256 voxels, median ms / peak allocated MiB / peak reserved MiB:
+
+| model | mode | 128^3 | 256^3 |
+|---|---|---|---|
+| nnfoundation-cnn | portable | 45.7 ms / 613 / 872 | 433.2 ms / 3653 / 4612 |
+| nnfoundation-cnn | kernels | 37.8 ms / 613 / 872 | 379.5 ms / 3653 / 4612 |
+| nninteractive | portable | 210.9 ms / 1896 / 2348 | 212.4 ms / 2217 / 2638 |
+| nninteractive | kernels | 179.9 ms / 1868 / 2348 | 181.4 ms / 2189 / 2610 |
+| totalsegmentator-v3-total-6mm | portable | 19.0 ms / 232 / 356 | 101.7 ms / 974 / 1188 |
+| totalsegmentator-v3-total-6mm | kernels | 10.4 ms / 213 / 286 | 34.4 ms / 283 / 410 |
+
