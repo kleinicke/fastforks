@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import metal_kernel, mx, to_mx
+from fastforks._core.mlx import metal_kernel, mx, runtime_sizes, to_mx
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc
 
 if TYPE_CHECKING:
@@ -81,6 +81,7 @@ _ARGMAX = metal_kernel(
     source="""
         // one thread per output pixel: the last bilinear step's four taps of every class, running first-wins maximum
         uint ox = thread_position_in_grid.x, oy = thread_position_in_grid.y, n = thread_position_in_grid.z;
+        uint OH = y0_shape[0], OW = x0_shape[0];  // not template values: those compile a kernel per image size
         if (ox >= OW || oy >= OH) return;
         int H = x_shape[1], W = x_shape[2];
         const device float* base = x + size_t(n) * H * W * C;
@@ -110,6 +111,7 @@ _ARGMAX2 = metal_kernel(
         // both bilinear steps and the argmax in one pass: each of the last step's four taps is itself a step-one
         // resize (rows then columns, as `_resize`) of the low-resolution scores, so the intermediate never exists
         uint ox = thread_position_in_grid.x, oy = thread_position_in_grid.y, n = thread_position_in_grid.z;
+        uint OH = y0_shape[0], OW = x0_shape[0];  // not template values: those compile a kernel per image size
         if (ox >= OW || oy >= OH) return;
         int H = x_shape[1], W = x_shape[2];
         const device float* base = x + size_t(n) * H * W * C;
@@ -158,6 +160,7 @@ _MASK_ROWS = metal_kernel(
         // rows of the mask logits after both bilinear steps (as `seg_resize2_argmax`), then the sigmoid: one thread
         // per output pixel walks the queries, so neither resized grid exists
         uint ox = thread_position_in_grid.x, oy = thread_position_in_grid.y;
+        uint OW = x0_shape[0];
         if (ox >= OW || oy >= uint(y0_shape[0])) return;
         int W = x_shape[1];
         int ty[2] = {int(y0[oy]), int(y1[oy])}, tx[2] = {int(x0[ox]), int(x1[ox])};
@@ -211,7 +214,7 @@ def mask_sigmoid_rows(x: mx.array, sizes: Sequence[Sequence[int]], rows: tuple[i
     n = rows[1] - rows[0]
     (out,) = _MASK_ROWS(
         inputs=[x, my0, my1, mwy, mx0, mx1, mwx, y0, y1, wy, x0, x1, wx],
-        template=[("T", dtype), ("C", c), ("OW", size[1])],
+        template=[("T", dtype), ("C", c)],
         grid=(size[1], n, 1),
         threadgroup=(32, 8, 1),
         output_shapes=[(n * size[1], c)],
@@ -269,7 +272,7 @@ def resize_argmax_np(x: mx.array, size: Sequence[int]) -> np.ndarray:
     x0, x1, wx = _taps(w, ow)
     (out,) = _ARGMAX(
         inputs=[x, y0, y1, wy, x0, x1, wx],
-        template=[("C", c), ("OH", oh), ("OW", ow)],
+        template=[("C", c)],
         grid=(ow, oh, b),
         threadgroup=(32, 8, 1),
         output_shapes=[(b, oh, ow)],
@@ -281,12 +284,13 @@ def resize_argmax_np(x: mx.array, size: Sequence[int]) -> np.ndarray:
 
 _SLIDE = metal_kernel(
     name="seg_slide_resize",
-    input_names=["x", "oy", "ox", "y0", "y1", "wy", "x0", "x1", "wx"],
+    input_names=["x", "oy", "ox", "y0", "y1", "wy", "x0", "x1", "wx", "dims"],
     output_names=["out"],
     source="""
         // one thread per pixel of the sliding-window scores: each window that covers it resized there, then the mean
         uint px = thread_position_in_grid.x, py = thread_position_in_grid.y, n = thread_position_in_grid.z;
-        if (px >= OW || py >= OH) return;
+        int OH = dims[0], OW = dims[1], B = dims[2], K = dims[3];  // image-size dependent: runtime values
+        if (px >= uint(OW) || py >= uint(OH)) return;
         int H = x_shape[1], W = x_shape[2];
         device float* o = out + ((size_t(n) * OH + py) * OW + px) * C;
         for (int c = 0; c < C; ++c) o[c] = 0.0f;
@@ -337,11 +341,12 @@ def slide_scores(
     low = [logits(cat([x[:, :, y : y + ch, x1 : x1 + cw] for x1 in xs])).astype(mx.float32) for y in ys]
     lows = mx.concatenate(low) if len(low) > 1 else low[0]
     _, gh, gw, c = lows.shape
-    oy = mx.array(np.repeat(np.array(ys, np.int32), len(xs)))
-    ox = mx.array(np.tile(np.array(xs, np.int32), len(ys)))
+    k = len(ys) * len(xs)  # one spare entry: MLX binds a one-element input as a reference, not as an array
+    oy = mx.array(np.pad(np.repeat(np.array(ys, np.int32), len(xs)), (0, 1)))
+    ox = mx.array(np.pad(np.tile(np.array(xs, np.int32), len(ys)), (0, 1)))
     (out,) = _SLIDE(
-        inputs=[lows, oy, ox, *_taps(gh, ch), *_taps(gw, cw)],
-        template=[("C", c), ("OH", h), ("OW", w), ("CH", ch), ("CW", cw), ("K", len(ys) * len(xs)), ("B", b)],
+        inputs=[lows, oy, ox, *_taps(gh, ch), *_taps(gw, cw), runtime_sizes(h, w, b, k)],
+        template=[("C", c), ("CH", ch), ("CW", cw)],
         grid=(w, h, b),
         threadgroup=(32, 8, 1),
         output_shapes=[(b, h, w, c)],
@@ -359,7 +364,7 @@ def _fused2(x: mx.array, sizes: Sequence[Sequence[int]]) -> np.ndarray:
     x0, x1, wx = _taps(mw, ow)
     (out,) = _ARGMAX2(
         inputs=[x, my0, my1, mwy, mx0, mx1, mwx, y0, y1, wy, x0, x1, wx],
-        template=[("C", c), ("OH", oh), ("OW", ow)],
+        template=[("C", c)],
         grid=(ow, oh, b),
         threadgroup=(32, 8, 1),
         output_shapes=[(b, oh, ow)],

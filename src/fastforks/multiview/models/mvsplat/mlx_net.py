@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import attention, metal_kernel, mx
+from fastforks._core.mlx import attention, metal_kernel, mx, runtime_sizes
 from fastforks.kernels.graph_mlx import ops
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_flow as mf
@@ -122,11 +122,13 @@ def _normalize(x: mx.array, scale: mx.array, shift: mx.array) -> mx.array:
 
 _STATS = metal_kernel(
     name="mvsplat_view_stats",
-    input_names=["x"],
+    input_names=["x", "dims"],
     output_names=["out"],
     source="""
         // partial sums of 4 channels over every G-th row of a view, shifted by the view's first row (no cancellation)
         uint cv = thread_position_in_grid.x, g = thread_position_in_grid.y, n = thread_position_in_grid.z;
+        size_t P = dims[0];  // pixels and row groups: runtime values (template values compile per image size)
+        uint G = dims[1];
         const device vec<T, 4>* x4 = (const device vec<T, 4>*)x + size_t(n) * P * (C / 4);
         float4 piv = float4(x4[cv]);
         float4 s = float4(0.0f), q = float4(0.0f);
@@ -149,7 +151,7 @@ def _view_stats(x: mx.array) -> tuple[mx.array, mx.array]:
     g = max(1, min(1024, p // 16))
     lanes = c // 4
     part = _STATS(
-        inputs=[x], template=[("T", x.dtype), ("C", c), ("P", p), ("G", g)], grid=(lanes, g, n),
+        inputs=[x, runtime_sizes(p, g)], template=[("T", x.dtype), ("C", c)], grid=(lanes, g, n),
         threadgroup=(lanes, max(1, min(g, 256 // lanes)), 1), output_shapes=[(n, g, lanes, 2, 4)],
         output_dtypes=[mx.float32],
     )[0]  # fmt: skip
@@ -486,6 +488,8 @@ _SWEEP = metal_kernel(
         // depth (`pix = A * depth + t`, float32), its bilinear taps (zeros outside) of that view's features and the
         // dot with this view's features, summed over the views. No sampling grid and no warped volume.
         uint pix = thread_position_in_grid.x, d = thread_position_in_grid.y, n = thread_position_in_grid.z;
+        int H = f_shape[1], W = f_shape[2];  // not template values: those compile a kernel per image size
+        uint P = H * W;
         if (pix >= P) return;
         float dep = depth[n * D + d];
         const device vec<T, 4>* f4 = (const device vec<T, 4>*)f;
@@ -533,7 +537,7 @@ def _plane_sweep(feat: mx.array, a: mx.array, t: mx.array, depth: mx.array) -> m
     d = depth.shape[1]
     return _SWEEP(
         inputs=[feat, a, t, depth],
-        template=[("T", feat.dtype), ("C", c), ("H", h), ("W", w), ("P", h * w), ("D", d), ("NV", v)],
+        template=[("T", feat.dtype), ("C", c), ("D", d), ("NV", v)],
         grid=(h * w, d, v), threadgroup=(32, 8, 1), output_shapes=[(v, d, h, w)], output_dtypes=[mx.float32],
     )[0]  # fmt: skip
 

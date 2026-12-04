@@ -137,10 +137,13 @@ _ROPE_QKV = mlx_core.metal_kernel(
     input_names=["qkv", "cos", "sin"],
     output_names=["q", "k", "v"],
     source="""
-        // One thread per (token row r, head h, pair j < D / 2): elements j and j + D / 2 of q, k (rotated) and v.
+        // One thread per (token n, batch b, head h, pair j < D / 2): elements j and j + D / 2 of q, k (rotated) and v.
+        // The token count is a shape, not a template value (that compiles a kernel per image size); batch and token
+        // are grid axes of their own, so no thread divides by it.
         constexpr uint HALF = D / 2;
-        uint j = thread_position_in_grid.x, h = thread_position_in_grid.y, r = thread_position_in_grid.z;
-        uint i = r * 3 * C + h * D + j, o = r * C + h * D + j, t = (r % N) * D + j;
+        uint x = thread_position_in_grid.x, n = thread_position_in_grid.y, batch = thread_position_in_grid.z;
+        uint j = x % HALF, h = x / HALF, r = batch * uint(cos_shape[0]) + n;
+        uint i = r * 3 * C + h * D + j, o = r * C + h * D + j, t = n * D + j;
         float c0 = cos[t], c1 = cos[t + HALF], s0 = sin[t], s1 = sin[t + HALF];
         float a = qkv[i], b = qkv[i + HALF];
         q[o] = T(a * c0 - b * s0);
@@ -173,9 +176,9 @@ def rope_qkv(qkv: mx.array, cos: mx.array, sin: mx.array, heads: int) -> tuple[m
     tx = d // 2
     outs = _ROPE_QKV(
         inputs=[mx.contiguous(qkv), cos, sin],
-        template=[("T", qkv.dtype), ("N", n), ("C", c), ("D", d)],
-        grid=(tx, heads, b * n),
-        threadgroup=(tx, max(1, min(heads, 256 // tx)), 1),
+        template=[("T", qkv.dtype), ("C", c), ("D", d)],
+        grid=(tx * heads, n, b),
+        threadgroup=(tx * max(1, min(heads, 256 // tx)), 1, 1),
         output_shapes=[(b, n, heads, d)] * 3,
         output_dtypes=[qkv.dtype] * 3,
     )

@@ -100,6 +100,7 @@ _CV = metal_kernel(
         for (uint i = tid; i < K * 16; i += TGS) sgeo[i] = geo[i];
         for (uint i = tid; i < K * NH; i += TGS) sB[i] = Bk[i];
         threadgroup_barrier(mem_flags::mem_threadgroup);
+        const int HH = src_shape[1], WW = src_shape[2];  // not template values: those compile a kernel per image size
         const int hw = HH * WW;
         const int p = thread_position_in_grid.x;
         if (p >= hw) return;
@@ -606,8 +607,6 @@ class MlxMvsAnywhere:
             template=[
                 ("T", mx.float32),
                 ("K", k),
-                ("HH", h),
-                ("WW", w),
                 ("NH", NH),
                 ("NDYN", NDYN),
                 ("MLPF", MLP_FLOATS),

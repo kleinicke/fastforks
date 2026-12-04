@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import attention, metal_kernel, mx, tuning
+from fastforks._core.mlx import attention, metal_kernel, mx, runtime_scalar, runtime_sizes, tuning
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 
 if TYPE_CHECKING:
@@ -256,12 +256,14 @@ def prepare_vae(sd: Mapping[str, Any], prefix: str = "vae.") -> _Out:
 
 _STATS = metal_kernel(
     name="sd2_channel_stats",
-    input_names=["x"],
+    input_names=["x", "dims"],
     output_names=["out"],
     source="""
         // partial float32 sums of one channel of one image over every G-th pixel, shifted by its first pixel
         uint c = thread_position_in_grid.x, g = thread_position_in_grid.y, b = thread_position_in_grid.z;
         if (c >= C) return;
+        size_t P = dims[0];  // pixels and row groups: runtime values (template values compile per image size)
+        uint G = dims[1];
         size_t base = size_t(b) * P * C + c;
         float piv = float(x[base]);
         float s = 0, q = 0;
@@ -284,10 +286,10 @@ def group_stats(x: mx.array, eps: float, groups: int = GROUPS) -> tuple[mx.array
     p = h * w
     g = max(1, min(256, p // 256))
     part = _STATS(
-        inputs=[x], template=[("T", x.dtype), ("C", c), ("P", p), ("G", g)],
+        inputs=[x, runtime_sizes(p, g)], template=[("T", x.dtype), ("C", c)],
         grid=(-(-c // 32) * 32, g, b), threadgroup=(32, 1, 1), output_shapes=[(b, g, c, 3)], output_dtypes=[_F32],
     )[0]  # fmt: skip
-    tot = part[..., :2].sum(axis=1) / p  # [B, C, 2]: mean and mean square of the shifted values
+    tot = part[..., :2].sum(axis=1) / runtime_scalar(p, _F32)  # [B, C, 2]: mean and mean square, shifted
     piv = part[:, 0, :, 2]
     mean_c = piv + tot[..., 0]
     var_c = mx.maximum(tot[..., 1] - mx.square(tot[..., 0]), 0)

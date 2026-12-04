@@ -61,7 +61,7 @@ class CostVolume:
         srcl = mx.transpose(f32(src), (0, 2, 3, 1))  # [K, h, w, 16]
         out = _CV(
             inputs=[f32(g.ray), a, curf, mx.contiguous(srcl), geo, bk, f32(planes), f32(rng), self.wt],
-            template=[("T", mx.float32), ("K", k), ("HH", h), ("WW", w), ("NH", NH), ("NDYN", NDYN),
+            template=[("T", mx.float32), ("K", k), ("NH", NH), ("NDYN", NDYN),
                       ("MLPF", MLP_FLOATS), ("TGS", TG)],
             grid=(-(-hw // TG) * TG, planes.shape[0], 1), threadgroup=(TG, 1, 1),
             output_shapes=[(planes.shape[0], hw)], output_dtypes=[mx.float32],
