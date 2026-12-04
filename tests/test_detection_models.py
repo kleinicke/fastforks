@@ -229,3 +229,26 @@ def test_split_kept_takes_each_images_rows_in_query_order() -> None:
     assert torch.equal(out[2]["boxes"], boxes[2, [1, 3]])
     one = split_kept(keep[:1], 5, scores=scores[:1])  # one image: the same rows
     assert one[0]["scores"].tolist() == [0.0, 2.0, 3.0]
+
+
+@pytest.mark.parametrize("channels_last", [False, True])
+@pytest.mark.parametrize("hw", [(1, 1), (3, 5), (25, 42)])
+def test_upsample2x_equals_nearest_interpolate(hw: tuple[int, int], channels_last: bool) -> None:  # noqa: FBT001 - parametrized
+    from fastforks.detection._convs import upsample2x  # noqa: PLC0415
+
+    x = torch.randn(2, 16, *hw)
+    if channels_last:
+        x = x.contiguous(memory_format=torch.channels_last)
+    y = upsample2x(x)
+    assert torch.equal(y, torch.nn.functional.interpolate(x, scale_factor=2.0, mode="nearest"))
+    if channels_last and hw != (1, 1):
+        assert y.is_contiguous(memory_format=torch.channels_last)
+
+
+def test_conv_add_equals_conv_plus_residual() -> None:
+    from fastforks.detection._convs import Convs  # noqa: PLC0415
+
+    c = torch.nn.Conv2d(8, 16, 3, padding=1)
+    x, res = torch.randn(1, 8, 6, 7), torch.randn(1, 16, 6, 7)
+    with torch.no_grad():
+        assert torch.equal(Convs().conv_add(c, x, res), c(x) + res)

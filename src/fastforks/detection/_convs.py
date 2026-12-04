@@ -13,6 +13,19 @@ if TYPE_CHECKING:
     from fastforks.kernels import cudnn_hacc
 
 
+def upsample2x(x: torch.Tensor) -> torch.Tensor:
+    """`F.interpolate(x, scale_factor=2.0, mode="nearest")` of `[N, C, H, W]` as one broadcast copy (bit-equal).
+
+    The output keeps a channels-last input's layout. PyTorch's channels-last nearest kernel is ~3x slower than the
+    copy (RTX 5060 Ti, fp16, 256 channels: 100 x 168 0.47 -> 0.16 ms, 50 x 84 0.11 -> 0.06 ms).
+    """
+    n, c, h, w = x.shape
+    if not x.is_contiguous() and x.is_contiguous(memory_format=torch.channels_last):
+        y = x.permute(0, 2, 3, 1)[:, :, None, :, None].expand(n, h, 2, w, 2, c).reshape(n, 2 * h, 2 * w, c)
+        return y.permute(0, 3, 1, 2)
+    return F.interpolate(x, scale_factor=2.0, mode="nearest")
+
+
 class Convs:
     """How the convolutions run: portable = PyTorch conv (+ bias, + residual, + ReLU)."""
 
@@ -23,6 +36,10 @@ class Convs:
     def conv_relu(self, c: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
         """`relu(c(x))`."""
         return F.relu_(F.conv2d(x, c.weight, c.bias, c.stride, c.padding, c.dilation, c.groups))
+
+    def conv_add(self, c: nn.Conv2d, x: torch.Tensor, res: torch.Tensor) -> torch.Tensor:
+        """`c(x) + res`."""
+        return F.conv2d(x, c.weight, c.bias, c.stride, c.padding, c.dilation, c.groups).add_(res)
 
     def conv_add_relu(self, c: nn.Conv2d, x: torch.Tensor, res: torch.Tensor) -> torch.Tensor:
         """`relu(c(x) + res)`."""
@@ -82,6 +99,12 @@ class FusedConvs(Convs):
         if self.dense_fvm and _fvm_ok(c):
             return self._fvm(x, c.weight, c.bias, None, _padding(c), c.stride, 1)
         return torch.cudnn_convolution_relu(x, c.weight, c.bias, c.stride, _padding(c), c.dilation, c.groups)
+
+    def conv_add(self, c: nn.Conv2d, x: torch.Tensor, res: torch.Tensor) -> torch.Tensor:
+        """`c(x) + res`, one call where `fvm_conv` runs `c`."""
+        if self.dense_fvm and _fvm_ok(c):
+            return self._fvm(x, c.weight, c.bias, res, _padding(c), c.stride, 0)
+        return self.conv(c, x).add_(res)
 
     def conv_add_relu(self, c: nn.Conv2d, x: torch.Tensor, res: torch.Tensor) -> torch.Tensor:
         """`relu(c(x) + res)`, one call."""

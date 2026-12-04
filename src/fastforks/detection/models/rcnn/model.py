@@ -32,7 +32,7 @@ import torch.nn.functional as F
 from fastforks._core.checkpoint import NUMPY_ARRAYS
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.upload import device_tensor
-from fastforks.detection._convs import Convs, FusedConvs
+from fastforks.detection._convs import Convs, FusedConvs, upsample2x
 from fastforks.detection._ops import ops
 from fastforks.detection._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc
@@ -196,7 +196,7 @@ def features(net: Rcnn, x: torch.Tensor, cv: Convs) -> list[torch.Tensor]:
     prev = cv.conv(fpn[-1][0], stages[-1])
     levels = [cv.conv(fpn[-1][1], prev)]
     for (lat, outc), f in zip(reversed(fpn[:-1]), reversed(stages[:-1]), strict=True):
-        prev = cv.conv(lat, f) + F.interpolate(prev, scale_factor=2.0, mode="nearest")
+        prev = cv.conv_add(lat, f, upsample2x(prev))
         levels.insert(0, cv.conv(outc, prev))
     levels.append(F.max_pool2d(levels[-1], kernel_size=1, stride=2, padding=0))
     return levels
