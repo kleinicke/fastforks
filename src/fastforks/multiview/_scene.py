@@ -44,7 +44,8 @@ def save_scene(
     image = result.__dict__.get("_image")  # the input images of the views, as for cloud colours
     names = _names(result.views, image is not None, image_names)
     points, units = result._cloud_points(slice(None))  # noqa: SLF001 - the class's own helper
-    xyz, rgb = _finite(points, None if image is None else image.movedim(-3, -1), dtype=np.float64)
+    colors = None if image is None else np.moveaxis(_array(image), -3, -1)  # [V, H, W, 3]
+    xyz, rgb = _finite(points, colors, dtype=np.float64)
     if rgb is None:
         rgb = np.full_like(xyz, 128, np.uint8)
     if max_points is not None and len(xyz) > max_points:
@@ -57,7 +58,7 @@ def save_scene(
         from PIL import Image  # noqa: PLC0415 - only for writing images
 
         (folder / "images").mkdir(exist_ok=True)
-        for name, px in zip(names, _array((image.clamp(0, 1) * 255).round().byte().movedim(-3, -1)), strict=True):
+        for name, px in zip(names, np.rint(np.clip(colors, 0, 1) * np.float32(255)).astype(np.uint8), strict=True):
             Image.fromarray(px).save(folder / name)
     k = _array(result.intrinsics).astype(np.float64)
     c2w = _array(result.cam_to_world).astype(np.float64)

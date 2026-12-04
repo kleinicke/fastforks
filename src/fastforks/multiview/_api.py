@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, TypeAlias
 
 import numpy as np
 
-from fastforks._core import cameras
+from fastforks._core import arrays, cameras
 from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
@@ -19,12 +19,13 @@ from fastforks._core.image import ImageLike, to_rgb_batch, to_rgb_batches
 from fastforks._core.io import MAP_SUFFIXES, check_suffix, write_map
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
-from fastforks._core.outputs import MapOutputs, _array
+from fastforks._core.outputs import MapOutputs, _array, _is_out
 from fastforks._core.save import CLOUD_SUFFIXES
 from fastforks._core.tasks import spec
 from fastforks._core.tasks.multiview import MultiViewKind
 from fastforks._core.upload import device_tensor, to_device
 from fastforks.multiview._gaussians import Gaussians, pop_gaussians
+from fastforks.multiview._mlx import matmul32
 from fastforks.multiview._runner import Runner
 from fastforks.multiview._scene import SceneFormat, save_scene
 from fastforks.stereo.geometry.mesh import Mesh
@@ -165,7 +166,7 @@ class MultiViewResult(MapOutputs):
         else:
             tensors = self._tensors()
             t = tensors.get(key or "depth")
-            if not isinstance(t, torch.Tensor):
+            if t is None or not _is_out(t):
                 msg = f"no output {key or 'depth'!r} to save (available: {sorted(tensors)})"
                 raise InputError(msg)
             write_map(os.fspath(path), _array(t[self.views.index(view)]), bits, self._description(key or "depth"))
@@ -185,9 +186,9 @@ class MultiViewResult(MapOutputs):
             if self.depth is None:
                 msg = "max_depth= needs the result's depth"
                 raise InputError(msg)
-            points = points.masked_fill((self.depth[i] > max_depth).to(points.device)[..., None], float("nan"))
+            points = _drop(points, self.depth[i] > max_depth)
         image = self.__dict__.get("_image")
-        colors = None if image is None else image[i].movedim(-3, -1)
+        colors = None if image is None else np.moveaxis(_array(image[i]), -3, -1)
         write_cloud(os.fspath(path), points, colors, axes=axes, frame="world", units=units)
 
     def _cloud_points(self, i: slice) -> tuple[torch.Tensor, str]:
@@ -205,7 +206,7 @@ class MultiViewResult(MapOutputs):
             )
             raise InputError(msg)
         if self.mask is not None:
-            points = points.masked_fill(~self.mask[i, ..., None].to(points.device), float("nan"))  # float64: CPU points
+            points = _drop(points, ~self.mask[i])
         return points, units
 
     def save_scene(
@@ -245,20 +246,29 @@ class MultiViewResult(MapOutputs):
     @property
     def extrinsics(self) -> torch.Tensor | None:
         """World-to-camera matrices `[V, 3, 4]` (`[R | t]`, the VGGT / COLMAP convention), from `cam_to_world`."""
-        if self.cam_to_world is None:
+        c2w = self.cam_to_world
+        if c2w is None:
             return None
-        rt = self.cam_to_world[:, :3, :3].transpose(1, 2)  # rigid: inverse rotation = transpose
-        return torch.cat([rt, -rt @ self.cam_to_world[:, :3, 3:]], dim=2)
+        if isinstance(c2w, np.ndarray):
+            rt = c2w[:, :3, :3].transpose(0, 2, 1)
+            product = matmul32 if c2w.dtype == np.float32 else np.matmul  # float32: summed as torch sums it
+            return np.concatenate([rt, product(-rt, c2w[:, :3, 3:])], axis=2)  # ty: ignore[invalid-return-type]
+        rt = c2w[:, :3, :3].transpose(1, 2)  # rigid: inverse rotation = transpose
+        return torch.cat([rt, -rt @ c2w[:, :3, 3:]], dim=2)
 
 
 def unproject(depth: torch.Tensor, intrinsics: torch.Tensor, cam_to_world: torch.Tensor | None = None) -> torch.Tensor:
     """World points `[V, H, W, 3]` of depth maps `[V, H, W]` (camera-frame points if `cam_to_world` is `None`).
+
+    NumPy depth maps give NumPy points (without PyTorch).
 
     Args:
         depth: z-depth per view.
         intrinsics: `[V, 3, 3]` (or `[3, 3]`) OpenCV pixel matrices (pixel centres at integer coordinates).
         cam_to_world: `[V, 4, 4]` camera-to-world matrices, or `None`.
     """
+    if isinstance(depth, np.ndarray):
+        return _unproject_host(depth, intrinsics, cam_to_world)  # ty: ignore[invalid-return-type] - NumPy in and out
     v, h, w = depth.shape
     k = intrinsics.to(depth).expand(v, 3, 3)
     ys, xs = torch.meshgrid(
@@ -274,6 +284,41 @@ def unproject(depth: torch.Tensor, intrinsics: torch.Tensor, cam_to_world: torch
         # to the CPU before float64 (MPS has no float64)
         pts = pts.to(c2w.device).to(c2w.dtype) @ c2w[:, :3, :3].transpose(1, 2) + c2w[:, None, :3, 3]
     return pts.reshape(v, h, w, 3)
+
+
+def _unproject_host(depth: np.ndarray, intrinsics: Any, cam_to_world: Any) -> np.ndarray:  # noqa: ANN401 - arrays
+    """`unproject` in NumPy, in the same dtypes (float64 `cam_to_world`: float64 points)."""
+    v, h, w = depth.shape
+    k = np.broadcast_to(arrays.to_numpy(intrinsics).astype(depth.dtype, copy=False), (v, 3, 3))
+    ys, xs = np.meshgrid(np.arange(h, dtype=depth.dtype), np.arange(w, dtype=depth.dtype), indexing="ij")
+    pix = np.stack([xs, ys, np.ones_like(xs)], axis=-1).reshape(1, -1, 3)  # [1, HW, 3]
+    rays = pix @ _inverse_k(k).transpose(0, 2, 1)  # [V, HW, 3], z = 1
+    pts = rays * depth.reshape(v, -1, 1)
+    if cam_to_world is not None:
+        c2w = arrays.to_numpy(cam_to_world)
+        c2w = c2w if c2w.dtype == np.float64 else c2w.astype(depth.dtype, copy=False)
+        pts = pts.astype(c2w.dtype, copy=False) @ c2w[:, :3, :3].transpose(0, 2, 1) + c2w[:, None, :3, 3]
+    return pts.reshape(v, h, w, 3)
+
+
+def _inverse_k(k: np.ndarray) -> np.ndarray:
+    """Inverse of pixel matrices `[V, 3, 3]`, rounded as `torch.linalg.inv` rounds an upper-triangular one."""
+    if k[:, 1, 0].any() or k[:, 2, :2].any() or (k[:, 2, 2] != 1).any() or not (k[:, 0, 0] * k[:, 1, 1]).all():
+        return np.linalg.inv(k)
+    out = np.zeros_like(k)
+    rx, ry = 1 / k[:, 0, 0], 1 / k[:, 1, 1]  # LAPACK multiplies by the pivot's reciprocal; a division differs
+    cy = -k[:, 1, 2] * ry
+    out[:, 0, 0], out[:, 1, 1], out[:, 2, 2], out[:, 1, 2] = rx, ry, 1, cy
+    out[:, 0, 1] = -(k[:, 0, 1] * ry) * rx
+    out[:, 0, 2] = (-k[:, 0, 2] - k[:, 0, 1] * cy) * rx
+    return out
+
+
+def _drop(points: Any, where: Any) -> Any:  # noqa: ANN401 - tensors or arrays
+    """`points` `[..., 3]` with NaN where `where` `[...]` is true (tensors, or NumPy arrays)."""
+    if isinstance(points, np.ndarray):
+        return np.where(arrays.to_numpy(where)[..., None], points.dtype.type(np.nan), points)
+    return points.masked_fill(where[..., None].to(points.device), float("nan"))  # float64: CPU points
 
 
 class MultiViewModel(core.Model):
@@ -333,19 +378,19 @@ class MultiViewModel(core.Model):
             outs = []
             gaussians = mesh = None
             for ref in refs:
-                order = None if ref == 0 else torch.tensor([ref, *(i for i in range(n) if i != ref)], device=x.device)
+                order = None if ref == 0 else _order(ref, n, x)
                 maps = predict(order)
                 gaussians, mesh = self._gaussians(maps), self._mesh(maps)
                 if order is None:  # input order: no gather
                     outs.append(maps)
                     continue
                 if r.per_view:
-                    maps = {name: v[torch.argsort(order).to(v.device)] for name, v in maps.items()}
+                    maps = {name: _restore(v, order) for name, v in maps.items()}
                 outs.append(maps)
-        maps = outs[0] if len(outs) == 1 else {name: torch.cat([o[name] for o in outs]) for name in outs[0]}
+        maps = outs[0] if len(outs) == 1 else {name: arrays.cat([o[name] for o in outs]) for name in outs[0]}
         views = tuple(range(n)) if r.per_view else refs
         out = self._check(maps, len(views), (x.shape[-2], x.shape[-1]), () if mesh is None else ("mesh",))
-        idx = device_tensor(views, device=x.device)
+        idx: Any = np.asarray(views) if isinstance(x, np.ndarray) else device_tensor(views, device=x.device)
         for name, given in (("intrinsics", k), ("cam_to_world", c2w)):
             if given is not None and name not in out:
                 out[name] = given[idx.to(given.device)]
@@ -377,7 +422,7 @@ class MultiViewModel(core.Model):
 
         height, width = resolve_size(self, height, width)
         r = self._runner
-        rig = _rig(height, width, max(batch, r.min_views), self._device)
+        rig = _rig(height, width, max(batch, r.min_views), input_device(self))
         need = [getattr(r, name) == "required" for name in _CAMERAS]
         if need != sorted(need, reverse=True):
             msg = f"{self.variant.ref}: required inputs {_CAMERAS} are not a prefix of module()'s arguments"
@@ -385,7 +430,7 @@ class MultiViewModel(core.Model):
         return (rig["images"], *(rig[name] for name, req in zip(_CAMERAS, need, strict=True) if req))
 
     def _images(self, images: Images) -> torch.Tensor:
-        if isinstance(images, (np.ndarray, torch.Tensor)):
+        if isinstance(images, np.ndarray) or arrays.is_tensor(images):
             if images.ndim != _BATCH_DIMS:
                 msg = f"a scene is a sequence of images or a [N, H, W, 3] / [N, 3, H, W] batch, got {images.ndim} dims"
                 raise InputError(msg)
@@ -402,7 +447,7 @@ class MultiViewModel(core.Model):
             if any(v.shape[0] != 1 for v in views) or len(sizes) != 1:
                 msg = f"the views of a scene must be single images of one size, got {[tuple(v.shape) for v in views]}"
                 raise InputError(msg)
-            x = torch.cat(views)
+            x = arrays.cat(views)
         self._check_size(x)
         return x
 
@@ -518,6 +563,19 @@ class MultiViewModel(core.Model):
         }
         shapes = {name: fixed.get(name, (v, *t.shape[1:])) for name, t in maps.items()}
         return self._check_outputs(maps, shapes, produced=produced)
+
+
+def _order(ref: int, n: int, x: Any) -> Any:  # noqa: ANN401 - tensor or array
+    """The view indices with `ref` first, where the views `x` live."""
+    order = [ref, *(i for i in range(n) if i != ref)]
+    return np.asarray(order) if isinstance(x, np.ndarray) else torch.tensor(order, device=x.device)
+
+
+def _restore(v: Any, order: Any) -> Any:  # noqa: ANN401 - tensors or arrays
+    """Per-view maps of the views in `order`, back in the input order."""
+    if isinstance(order, np.ndarray):
+        return v[np.argsort(order)]
+    return v[torch.argsort(order).to(v.device)]
 
 
 def _rig(h: int, w: int, n: int, device: torch.device) -> dict[str, torch.Tensor]:

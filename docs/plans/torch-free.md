@@ -235,16 +235,31 @@ runner gets NumPy queries. `tracking/models/tapir/mlx.py` is the torch-free runn
 `params.py`; TAPNext's JAX/Lightning conversion imports torch on a cache miss only). The exported-graph ports stay as
 GRAPH_RUNNERS diagnostics.
 
+## Done 2026-12-04: multiview without camera inputs (VGGT, VGGT-Omega, Pi3, LingBot-Map)
+
+`multiview/_mlx.py` holds the shared array runner (`UnposedRunner`: resize to the network size with the bit-exact
+`mlx_resize.antialias_bicubic`, pose decoding in NumPy); each family has `params.py` (shared with the torch
+`model.py`) and `mlx.py`. The task API, `unproject`, `extrinsics`, `save`, `save_scene` and point clouds take NumPy
+results. Still torch: `intrinsics` / `cam_to_world` / `depth_range` inputs, `example_inputs` / `bench_inputs`, and the
+`_video`, `_fuse`, `_gaussians` and `_object` helpers. Against the previous torch-output route the maps are bit for bit
+the same except `intrinsics` (NumPy's `tan` differs by one rounding: up to 1.2e-4 px) and what is derived from them,
+and Pi3's `confidence` (6e-8).
+
+Left in multiview: `anysplat`, `depthsplat`, `mapanything`, `mvsanywhere`, `mvsplat`, `patchmatchnet`, `resplat` and
+`triposr`. All but the image-to-3D `triposr` take or require cameras, so the camera checks of `_api.py` have to move to
+NumPy first; the splatting families also need `Gaussians` as arrays.
+
 ## Remaining task areas (scan 2026-12-02)
 
 A scan with a torch-blocking import finder (the `tests/test_torch_free.py` method) over every task package: the tasks
-with no ref in `TORCH_FREE` are `multiview`, `promptable_segmentation` and `volume`; every other task has array runners.
-Their model modules import torch eagerly, and the task API itself uses torch tensors as the data model, so each is a
-task-level port like the depth one (array path in the API, lazy torch, array runners), not a per-family one:
+with no ref in `TORCH_FREE` are `multiview`, `promptable_segmentation` and `volume`; every other task has array runners
+(`multiview` has four families since 2026-12-04, above). Their remaining model modules import torch eagerly, and the
+task API itself uses torch tensors as the data model, so each is a task-level port like the depth one (array path in the
+API, lazy torch, array runners), not a per-family one:
 
 | Task | Size of the torch surface | What has to move |
 |---|---|---|
-| multiview (`patchmatchnet`, `mvsanywhere`, `mvsplat`, `depthsplat`, `resplat`, `anysplat`, `pi3`, `vggt`, `vggt_omega`, `mapanything`, `lingbot_map`, `triposr`) | `_api.py` 580 lines (52 torch lines), `_fuse.py`, `_video.py`, `_gaussians.py`, per-family `model.py` | `Scene` result fields as arrays, `unproject` / `extrinsics` / fusion in NumPy, camera checks, `_rig`, per-family `model.py` split (torch module vs `Params` + array runner) |
+| multiview (`patchmatchnet`, `mvsanywhere`, `mvsplat`, `depthsplat`, `resplat`, `anysplat`, `mapanything`, `triposr`) | `_api.py` 580 lines (52 torch lines), `_fuse.py`, `_video.py`, `_gaussians.py`, per-family `model.py` | `Scene` result fields as arrays, `unproject` / `extrinsics` / fusion in NumPy, camera checks, `_rig`, per-family `model.py` split (torch module vs `Params` + array runner) |
 | promptable_segmentation (SAM, SAM-HQ, MobileSAM, EfficientViT-SAM, SAM 2/3, EdgeTAM, CLIPSeg, InsID3) | `_api.py` 1061 lines (62 torch lines), `_runner.py`, `video_instances.py`, `_sam_mlx.py` | prompt checks and scaling in NumPy, `ImageEmbeddings` (saved with `torch.load`) as arrays, masks resized in MLX, video tracker state |
 | volume (TotalSegmentator, nnInteractive, nnFoundation) | `_nnunet.py` 1327 lines, `_api.py`, `_post.py`, `_resample.py` | nnU-Net planning / sliding window / resampling / post-processing in NumPy (`volume/_mlx.py` already runs the net on MLX) |
 

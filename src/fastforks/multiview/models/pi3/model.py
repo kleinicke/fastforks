@@ -19,8 +19,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
@@ -40,33 +39,12 @@ from fastforks.shared.rope2d import rope_forward
 
 from .net.layers.rope import RotaryPositionEmbedding2D
 from .net.pi3 import Pi3
+from .params import PATCH, Params, network_size
 
 if TYPE_CHECKING:
     from fastforks.multiview._runner import Context
 
-PATCH = 14  # fixed: the ViT patch size
 ROPE_FREQ = 100.0  # fixed: upstream pos_type "rope100"
-
-
-@dataclass(frozen=True)
-class Params:
-    """Load options."""
-
-    pixel_limit: int  # network pixel budget (upstream PIXEL_LIMIT)
-    stream: bool = False  # stage the alternating frame/global decoder blocks from the host
-
-
-def network_size(h: int, w: int, pixel_limit: int) -> tuple[int, int]:
-    """Upstream `load_images_as_tensor`: the largest multiple-of-14 size of about `pixel_limit` pixels."""
-    s = math.sqrt(pixel_limit / (w * h))
-    wt, ht = w * s, h * s
-    k, m = round(wt / PATCH), round(ht / PATCH)
-    while (k * PATCH) * (m * PATCH) > pixel_limit:
-        if k / m > wt / ht:
-            k -= 1
-        else:
-            m -= 1
-    return max(1, m) * PATCH, max(1, k) * PATCH
 
 
 def _net(ctx: Context) -> Pi3:
@@ -418,41 +396,6 @@ class _Upstream(Portable):
         return self.net(x)
 
 
-class _MlxPortable(_Common):
-    """Apple MLX: the network written in MLX operations (`mlx_net`) from the checkpoint's tensors."""
-
-    dtypes = ("float32", "float16")
-    module = Runner.module  # the MLX network is not exportable
-    CACHE_MB: ClassVar[dict[str, int]] = {"*": 128}  # the buffer cache this mode asks for, by variant ('*': all)
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        super().__init__(ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        path = ctx.weights()[0]
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda sd: mlx_net.MlxPi3(sd, ctx.dtype),
-            real=ctx.state_dict,
-            skeleton=lambda: mlx_port.header_skeleton(path),
-            sources=mlx_net.SOURCES,
-        )
-        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
-            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
-
-            request_cache(self, mb)
-
-    def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Images `[1, S, 3, hn, wn]` in `[0, 1]` -> upstream prediction dict (`[1, S, ...]`)."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {k: to_torch(v)[None] for k, v in self.mlx(to_mx(x[0].float())).items()}
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Upstream)}

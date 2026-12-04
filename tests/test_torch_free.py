@@ -79,6 +79,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "siglip2-l16-256-text@1",
     ),
     "calibration": ("anycalib-pinhole@1", "geocalib-pinhole@1"),
+    "multiview": ("vggt-1b@1", "vggt-omega-1b-512@1", "pi3@1", "lingbot-map@1"),
     "features": (
         "dinov2-vitb14@1",
         "dinov2-vitb14-reg@1",
@@ -418,6 +419,10 @@ def _inputs(task: str, want: dict[str, np.ndarray], model: Any) -> list[np.ndarr
     img = want["input"].round().astype(np.uint8) if "input" in want else image()
     if task == "features":
         return [img]
+    if task == "multiview":  # the golden's views (tests/synth.py scene())
+        from synth import scene  # noqa: PLC0415
+
+        return [scene()["images"]]
     if task == "stereo":  # the golden's pair, as NumPy
         return list(pair(*size(model.variant.io.min_size)))
     if task == "tracking":  # tests/synth.py clip() and the golden's queries

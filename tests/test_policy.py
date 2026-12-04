@@ -88,7 +88,7 @@ CROSS_FAMILY_IMPORTS |= {
 }
 # LingBot-Map is VGGT's code with a streaming aggregator: it reuses VGGT's modules and fast path.
 CROSS_FAMILY_IMPORTS |= {
-    f"multiview/models/lingbot_map/{file}.py": "fastforks.multiview.models.vggt" for file in ("model", "net")
+    f"multiview/models/lingbot_map/{file}.py": "fastforks.multiview.models.vggt" for file in ("mlx", "model", "net")
 }
 # ReSplat builds on DepthSplat's code (same authors): it reuses its depth network modules and kernels-mode helpers.
 CROSS_FAMILY_IMPORTS |= {
