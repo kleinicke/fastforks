@@ -349,7 +349,7 @@ def _refs() -> list[str]:
 
 @pytest.mark.parametrize("ref", _refs())
 def test_model_module_without_torch(ref):
-    """The model module imports torch-free and its MLX runners compute on NumPy arrays."""
+    """The model module and its `mlx_net` import torch-free, and its MLX runners compute on NumPy arrays."""
     pytest.importorskip("mlx.core")  # the MLX modules import it at the top
     task = next(t for t, refs in TORCH_FREE.items() if ref in refs)
     _card, _ = registry.resolve(task, ref)
@@ -360,6 +360,9 @@ def test_model_module_without_torch(ref):
         "mlx = {k: v for k, v in m.RUNNERS.items() if k.endswith('_mlx')}\n"
         "assert mlx, 'no MLX runner'\n"
         "assert all(v.arrays == 'numpy' for v in mlx.values()), {k: v.arrays for k, v in mlx.items()}\n"
+        "import importlib, importlib.util\n"
+        "net = m.__name__.rpartition('.')[0] + '.mlx_net'  # imported by the runners at load\n"
+        "if importlib.util.find_spec(net): importlib.import_module(net)\n"
         "done()\n"
     )
     _ok(_blocked(code, task, ref))
