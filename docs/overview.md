@@ -136,8 +136,8 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`moge-2-vitb-normal`](models/depth.md#moge) | yes | 0.0404 | 102.2 (994x1482) | 79.1 | 40.7 | 1.9x vs portable | 1093 |
 | [`any2full-l`](models/depth.md#any2full) | no | – | 268.8 (994x1482) | 67.7 | 42.3 | 6.4x vs original (994x1482) | 1115 |
 | [`da3-giant-1.1`](models/depth.md#depth-anything-3) | no | 0.0397 | 227.1 (994x1482) | 71.5 | 45.2 | 1.6x vs portable | 2535 |
+| [`pointdit-l-512`](models/depth.md#pointdit) | yes | 0.0410 | 112.0 (994x1482) | 94.6 | 56.2 | 1.7x vs portable | 1314 |
 | [`da3nested-giant-large-1.1`](models/depth.md#depth-anything-3) | no | 0.0387 | 308.2 (994x1482) | 92.5 | 59.5 | 1.6x vs portable | 3120 |
-| [`pointdit-l-512`](models/depth.md#pointdit) | yes | 0.0410 | 112.0 (994x1482) | 94.6 | 61.3 | 1.5x vs portable | 1310 |
 | [`video-depth-anything-metric-s`](models/depth.md#video-depth-anything) | yes | – | 1437.5 (994x1482) | 160.7 | 61.8 | 23.3x vs original (994x1482) | 852 |
 | [`video-depth-anything-s`](models/depth.md#video-depth-anything) | yes | – | 1440.9 (994x1482) | 161.4 | 62.2 | 23.2x vs original (994x1482) | 852 |
 | [`unik3d-vitl`](models/depth.md#unik3d) | no | 0.0346 | 133.7 (994x1482) | 106.7 | 62.8 | 2.1x vs original (994x1482) | 985 |
@@ -374,10 +374,10 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`sam2.1-hiera-tiny`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 38.0 (1024x1024) | 16.6 | 13.9 | 2.7x vs original (1024x1024) | 316 |
 | [`efficientvit-sam-xl1`](models/promptable_segmentation.md#efficientvit-sam) | yes | 40.9 (1024x1024) | 28.9 | 15.3 | 2.7x vs original (1024x1024) | 569 |
 | [`sam2.1-hiera-small`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 41.8 (1024x1024) | 18.8 | 15.6 | 2.7x vs original (1024x1024) | 330 |
-| [`sam2.1-hiera-base-plus`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 47.2 (1024x1024) | 31.9 | 25.4 | 1.9x vs original (1024x1024) | 414 |
+| [`sam2.1-hiera-base-plus`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 47.2 (1024x1024) | 31.9 | 24.8 | 1.9x vs original (1024x1024) | 414 |
 | [`sam-vit-b`](models/promptable_segmentation.md#segment-anything-sam) | yes | 98.2 (1024x1024) | 46.6 | 31.9 | 3.1x vs original (1024x1024) | 359 |
 | [`sam-hq-vit-b`](models/promptable_segmentation.md#hq-sam) | yes | 102.9 (1024x1024) | 48.3 | 34.2 | 3.0x vs original (1024x1024) | 369 |
-| [`sam2.1-hiera-large`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 86.4 (1024x1024) | 68.0 | 49.1 | 1.8x vs original (1024x1024) | 748 |
+| [`sam2.1-hiera-large`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 86.4 (1024x1024) | 68.0 | 48.6 | 1.8x vs original (1024x1024) | 748 |
 | [`sam-vit-l`](models/promptable_segmentation.md#segment-anything-sam) | yes | 197.2 (1024x1024) | 112.9 | 70.3 | 2.8x vs original (1024x1024) | 811 |
 | [`sam-hq-vit-l`](models/promptable_segmentation.md#hq-sam) | yes | 201.9 (1024x1024) | 114.4 | 72.7 | 2.8x vs original (1024x1024) | 824 |
 | [`sam3`](models/promptable_segmentation.md#segment-anything-3-sam-3-image--video-tracker) | yes | 253.5 (1024x1024) | 172.8 | 103.1 | 2.5x vs original (1024x1024) | 1868 |
@@ -653,7 +653,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`mvsanywhere`](models/multiview.md#mvsanywhere) | no | 218.7 (448x672) | 93.8 | 35.2 | 6.2x vs original (448x672) | 702 |
 | [`depthsplat-small-re10k`](models/multiview.md#depthsplat) | yes | 126.5 (336x518) | 122.5 | 91.4 | 1.4x vs original (336x518) | 766 |
 | [`triposr`](models/multiview.md#triposr) | yes | 1628.1 (512x512) | 358.1 | 112.0 | – | 1025 |
-| [`mvsplat-re10k`](models/multiview.md#mvsplat) | yes | 279.3 (336x518) | 182.1 | 123.7 | 2.3x vs original (336x518) | 925 |
+| [`mvsplat-re10k`](models/multiview.md#mvsplat) | yes | 279.3 (336x518) | 182.1 | 123.5 | 2.3x vs original (336x518) | 925 |
 | [`resplat-small-dl3dv`](models/multiview.md#resplat) | yes | 493.4 (480x640) | 1679.9 | 313.0 | 1.6x vs original (480x640) | 1089 |
 | [`anysplat`](models/multiview.md#anysplat) | no | 741.2 (336x518) | 504.6 | 319.7 | 2.3x vs original (336x518) | 4039 |
 | [`mapanything-apache`](models/multiview.md#mapanything) | yes | 1966.8 (336x518) | 637.0 | 387.4 | 5.1x vs original (336x518) | 3152 |
@@ -783,7 +783,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`rife-4.25-lite`](models/interpolation.md#rife) | yes | 21.3 (1080x1920) | 21.1 | 19.4 | 1.1x vs original (1080x1920) | 545 |
 | [`rife-4.25`](models/interpolation.md#rife) | yes | 24.5 (1080x1920) | 25.0 | 21.9 | 1.1x vs original (1080x1920) | 561 |
 | [`rife-4.26`](models/interpolation.md#rife) | yes | 24.2 (1080x1920) | 25.0 | 22.0 | 1.1x vs original (1080x1920) | 561 |
-| [`ema-vfi-small-t`](models/interpolation.md#ema-vfi) | yes | 113.9 (1080x1920) | 89.4 | 54.2 | 2.1x vs original (1080x1920) | 987 |
+| [`ema-vfi-small-t`](models/interpolation.md#ema-vfi) | yes | 113.9 (1080x1920) | 89.4 | 54.1 | 2.1x vs original (1080x1920) | 987 |
 | [`ema-vfi-small`](models/interpolation.md#ema-vfi) | yes | 121.4 (1080x1920) | 89.4 | 54.2 | 2.2x vs original (1080x1920) | 987 |
 | [`ema-vfi`](models/interpolation.md#ema-vfi) | yes | 296.2 (1080x1920) | 232.6 | 139.0 | 2.1x vs original (1080x1920) | 1611 |
 | [`ema-vfi-t`](models/interpolation.md#ema-vfi) | yes | 286.9 (1080x1920) | 233.5 | 139.1 | 2.1x vs original (1080x1920) | 1611 |

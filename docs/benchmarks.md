@@ -983,7 +983,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | moge-3-vitl | 994x1482 | – | – | 328 | 142 | – | 2.3x | – | 1493 / 1684 | 1416 / 1502 |
 | omni-dc | 994x1482 | – | 875 | 558 | 512 | 1.7x | 1.1x | 5966 / 6732 | 3849 / 5044 | 3873 / 4566 |
 | pointdit-b-512 | 994x1482 | – | – | 31.1 | 20.5 | – | 1.5x | – | 446 / 504 | 462 / 630 |
-| pointdit-l-512 | 994x1482 | – | – | 94.6 | 61.3 | – | 1.5x | – | 1297 / 1430 | 1310 / 1676 |
+| pointdit-l-512 | 994x1482 | – | – | 94.6 | 56.2 | – | 1.7x | – | 1297 / 1430 | 1314 / 1508 |
 | prompt-depth-anything-l | 994x1482 | 572 | 381 | 112 | 63.4 | 6.0x | 1.8x | 2544 / 3268 | 1091 / 1390 | 1075 / 1298 |
 | prompt-depth-anything-s | 994x1482 | 81.4 | 74.2 | 17.5 | 12.0 | 6.2x | 1.5x | 592 / 878 | 306 / 408 | 247 / 368 |
 | sapiens2-normal-0.4b | 2048x1536 | – | – | 152 | 81.3 | – | 1.9x | – | 1423 / 1500 | 1391 / 1518 |
@@ -1269,8 +1269,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | sam-vit-b | 168 | 98.2 | 46.6 | 31.9 | 3.1x | 1.5x | 1769 / 1802 | 365 / 400 | 359 / 380 |
 | sam-vit-h | 734 | 306 | 211 | 124 | 2.5x | 1.7x | 5295 / 5404 | 1472 / 1504 | 1457 / 1524 |
 | sam-vit-l | 406 | 197 | 113 | 70.3 | 2.8x | 1.6x | 3411 / 3464 | 821 / 882 | 811 / 842 |
-| sam2.1-hiera-base-plus | 107 | 47.2 | 31.9 | 25.4 | 1.9x | 1.3x | 823 / 870 | 400 / 444 | 414 / 464 |
-| sam2.1-hiera-large | 242 | 86.4 | 68.0 | 49.1 | 1.8x | 1.4x | 1656 / 1724 | 730 / 768 | 748 / 808 |
+| sam2.1-hiera-base-plus | 107 | 47.2 | 31.9 | 24.8 | 1.9x | 1.3x | 823 / 870 | 400 / 444 | 414 / 464 |
+| sam2.1-hiera-large | 242 | 86.4 | 68.0 | 48.6 | 1.8x | 1.4x | 1656 / 1724 | 730 / 768 | 748 / 768 |
 | sam2.1-hiera-small | 74.8 | 41.8 | 18.8 | 15.6 | 2.7x | 1.2x | 618 / 662 | 318 / 366 | 330 / 386 |
 | sam2.1-hiera-tiny | 66.3 | 38.0 | 16.6 | 13.9 | 2.7x | 1.2x | 577 / 636 | 304 / 382 | 316 / 362 |
 | sam3 | 695 | 254 | 173 | 103 | 2.5x | 1.7x | 2052 / 2124 | 1822 / 1904 | 1868 / 1922 |
@@ -1548,7 +1548,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | lingbot-map | 480x640 | – | 993 | 733 | 456 | 2.2x | 1.6x | 7141 / 7672 | 3910 / 5734 | 3868 / 4050 |
 | mapanything-apache | 336x518 | 2875 | 1967 | 637 | 387 | 5.1x | 1.6x | 10227 / 10952 | 3252 / 3652 | 3152 / 3512 |
 | mvsanywhere | 448x672 | 273 | 219 | 93.8 | 35.2 | 6.2x | 2.7x | 1504 / 1576 | 712 / 868 | 702 / 760 |
-| mvsplat-re10k | 336x518 | – | 279 | 182 | 124 | 2.3x | 1.5x | 2889 / 4160 | 1134 / 1212 | 925 / 1056 |
+| mvsplat-re10k | 336x518 | – | 279 | 182 | 123 | 2.3x | 1.5x | 2889 / 4160 | 1134 / 1212 | 925 / 1056 |
 | patchmatchnet | 1536x1024 | 248 | 220 | 201 | 29.5 | 7.4x | 6.8x | 1228 / 1272 | 1039 / 1212 | 648 / 772 |
 | pi3 | 336x518 | – | 1057 | 822 | 511 | 2.1x | 1.6x | 5926 / 6016 | 2209 / 2254 | 2217 / 2294 |
 | resplat-base-re10k | 480x640 | – | 2521 | 6868 | 1169 | 2.2x | 5.9x | 10139 / 12684 | 4336 / 5596 | 4348 / 5546 |
@@ -1673,7 +1673,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 |---|---|---|---|---|---|---|---|---|
 | ema-vfi | 296 | 233 | 139 | 2.1x | 1.7x | 3940 / 4290 | 1659 / 2082 | 1611 / 1924 |
 | ema-vfi-small | 121 | 89.4 | 54.2 | 2.2x | 1.7x | 2272 / 2384 | 1614 / 1792 | 987 / 1292 |
-| ema-vfi-small-t | 114 | 89.4 | 54.2 | 2.1x | 1.7x | 2272 / 2384 | 1614 / 1792 | 987 / 1292 |
+| ema-vfi-small-t | 114 | 89.4 | 54.1 | 2.1x | 1.7x | 2272 / 2384 | 1614 / 1792 | 987 / 1292 |
 | ema-vfi-t | 287 | 233 | 139 | 2.1x | 1.7x | 3940 / 4290 | 2827 / 3184 | 1611 / 1924 |
 | film | 464 | 412 | 201 | 2.3x | 2.1x | 2953 / 3556 | 2397 / 2702 | 1961 / 2616 |
 | gimm-vfi-r | OOM | 2528 | 1521 | – | 1.7x | – | 5394 / 6518 | 4511 / 5282 |
@@ -2501,7 +2501,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | omni-dc | 994x1482 | 558 ms | 411 ms | public API unavailable | 512 ms | 137 s | – | 3849 / 5044 | 4201 / 5932 | 3873 / 4566 | – |
 | omni-dc | 480x640 | 300 ms | – | fails: unsupported: torch.export stops at the data-dependent conver | – | – | – | 2453 / 3296 | – | – | – |
 | pointdit-b-512 | 994x1482 | 31.1 ms | 23.7 ms | 15.5 ms | 20.5 ms | 33.6 s | 86.5 s | 446 / 504 | 465 / 524 | 462 / 630 | 795 / 898 |
-| pointdit-l-512 | 994x1482 | 94.6 ms | 76.0 ms | 49.1 ms | 61.3 ms | 57.3 s | 150 s | 1297 / 1430 | 1316 / 1430 | 1310 / 1676 | 2474 / 2626 |
+| pointdit-l-512 | 994x1482 | 94.6 ms | 76.0 ms | 49.1 ms | 56.2 ms | 57.3 s | 150 s | 1297 / 1430 | 1316 / 1430 | 1314 / 1508 | 2474 / 2626 |
 | prompt-depth-anything-l | 756x1008 | 125 ms | 117 ms | 75.3 ms | 69.3 ms | 21.2 s | 52.5 s | 1318 / 1488 | 968 / 1148 | 1179 / 1348 | 1649 / 1714 |
 | prompt-depth-anything-l | 994x1482 | 112 ms | 104 ms (single-image call, CUDA tensor input) | 67.9 ms (single-image engine) | 63.4 ms | 23.4 s | 55.6 s | 1091 / 1390 | 950 / 1108 | 1075 / 1298 | 1631 / 1714 |
 | prompt-depth-anything-s | 756x1008 | 18.4 ms | 16.3 ms | 10.5 ms | 11.4 ms | 14.7 s | 46.6 s | 363 / 442 | 260 / 322 | 297 / 384 | 368 / 410 |
@@ -2703,8 +2703,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | sam-vit-b | 1024x1024 | 46.6 ms | 40.9 ms | 27.3 ms (image encoder only) | 31.9 ms | 14.5 s | 36.4 s | 365 / 400 | 362 / 400 | 359 / 380 | 545 / 582 |
 | sam-vit-h | 1024x1024 | 211 ms | 188 ms | 124 ms (image encoder only) | 124 ms | 42.6 s | 69.7 s | 1472 / 1504 | 1436 / 1484 | 1457 / 1524 | 2744 / 2784 |
 | sam-vit-l | 1024x1024 | 113 ms | 97.2 ms | 67.5 ms (image encoder only) | 70.3 ms | 32.9 s | 53.4 s | 821 / 882 | 793 / 862 | 811 / 842 | 1453 / 1520 |
-| sam2.1-hiera-base-plus | 1024x1024 | 31.9 ms | 26.4 ms | 16.7 ms (image encoder only) | 25.4 ms | 28.3 s | 43.7 s | 400 / 444 | 365 / 404 | 414 / 464 | 588 / 620 |
-| sam2.1-hiera-large | 1024x1024 | 68.0 ms | 59.5 ms | 38.1 ms (image encoder only) | 49.1 ms | 38.9 s | 55.3 s | 730 / 768 | 678 / 748 | 748 / 808 | 1212 / 1232 |
+| sam2.1-hiera-base-plus | 1024x1024 | 31.9 ms | 26.4 ms | 16.7 ms (image encoder only) | 24.8 ms | 28.3 s | 43.7 s | 400 / 444 | 365 / 404 | 414 / 464 | 588 / 620 |
+| sam2.1-hiera-large | 1024x1024 | 68.0 ms | 59.5 ms | 38.1 ms (image encoder only) | 48.6 ms | 38.9 s | 55.3 s | 730 / 768 | 678 / 748 | 748 / 768 | 1212 / 1232 |
 | sam2.1-hiera-small | 1024x1024 | 18.8 ms | 14.9 ms | 9.93 ms (image encoder only) | 15.6 ms | 24.5 s | 40.2 s | 318 / 366 | 283 / 326 | 330 / 386 | 429 / 452 |
 | sam2.1-hiera-tiny | 1024x1024 | 16.6 ms | 14.2 ms | 8.56 ms (image encoder only) | 13.9 ms | 13.4 s | 34.1 s | 304 / 382 | 270 / 322 | 316 / 362 | 414 / 446 |
 | sam3 | 1024x1024 | 173 ms | 167 ms | 89.5 ms (image encoder only) | 103 ms | 66.6 s | 54.2 s | 1822 / 1904 | 1863 / 1944 | 1868 / 1922 | 2926 / 2944 |
@@ -2919,7 +2919,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | lingbot-map | 480x640 | 733 ms | 657 ms | 489 ms | 456 ms | 71.0 s | 181 s | 3910 / 5734 | 3339 / 3468 | 3868 / 4050 | 6280 / 6338 |
 | mapanything-apache | 336x518 | 637 ms | 596 ms | 367 ms | 387 ms | 46.2 s | 137 s | 3252 / 3652 | 3347 / 3792 | 3152 / 3512 | 6220 / 6248 |
 | mvsanywhere | 448x672 | 93.8 ms | 70.8 ms | 75.4 ms (standalone build) | 35.2 ms | 153 s | 217 s | 712 / 868 | 818 / 860 | 702 / 760 | 1581 / 1658 |
-| mvsplat-re10k | 336x518 | 182 ms | 115 ms | 106 ms | 124 ms | 102 s | 241 s | 1134 / 1212 | 2762 / 2810 | 925 / 1056 | 4953 / 4972 |
+| mvsplat-re10k | 336x518 | 182 ms | 115 ms | 106 ms | 123 ms | 102 s | 241 s | 1134 / 1212 | 2762 / 2810 | 925 / 1056 | 4953 / 4972 |
 | patchmatchnet | 1536x1024 | 201 ms | 175 ms | 51.0 ms | 29.5 ms | 29.4 s | 82.1 s | 1039 / 1212 | 1798 / 1888 | 648 / 772 | 1073 / 1106 |
 | pi3 | 336x518 | 822 ms | 752 ms | public API unavailable | 511 ms | 55.6 s | – | 2209 / 2254 | 2205 / 2334 | 2217 / 2294 | – |
 | pi3 | 8x512x640 | – | – | 735 ms (DINOv2 encoder with eager scene decoding, 8 views) | – | – | 53.8 s | – | – | – | 2586 / 2976 |
@@ -3039,7 +3039,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | track-on2 | 16x256x256 | 1092 ms | – | 961 ms, fp32 engine (eight-frame encoder chunks with eager recurrent decoder, 16-frame clip) | – | – | 46.3 s | 1607 / 1930 | – | – | 1979 / 2288 |
 | ema-vfi | 1080x1920 | 233 ms | 165 ms | 124 ms | 139 ms | 90.6 s | 90.9 s | 1659 / 2082 | 3325 / 3542 | 1611 / 1924 | 1719 / 1786 |
 | ema-vfi-small | 1080x1920 | 89.4 ms | 59.6 ms | 43.7 ms | 54.2 ms | 78.5 s | 67.6 s | 1614 / 1792 | 1809 / 1890 | 987 / 1292 | 1018 / 1110 |
-| ema-vfi-small-t | 1080x1920 | 89.4 ms | 59.8 ms | 43.4 ms | 54.2 ms | 77.9 s | 68.8 s | 1614 / 1792 | 1809 / 1890 | 987 / 1292 | 1018 / 1110 |
+| ema-vfi-small-t | 1080x1920 | 89.4 ms | 59.8 ms | 43.4 ms | 54.1 ms | 77.9 s | 68.8 s | 1614 / 1792 | 1809 / 1890 | 987 / 1292 | 1018 / 1110 |
 | ema-vfi-t | 1080x1920 | 233 ms | 165 ms | 125 ms | 139 ms | 84.6 s | 91.5 s | 2827 / 3184 | 3325 / 3702 | 1611 / 1924 | 1719 / 1766 |
 | film | 1080x1920 | 412 ms | 332 ms | 189 ms | 201 ms | 41.1 s | 203 s | 2397 / 2702 | 2666 / 3192 | 1961 / 2616 | 2658 / 2658 |
 | gimm-vfi-r | 1080x1920 | 2528 ms | 1498 ms | public API unavailable | 1521 ms | 307 s | – | 5394 / 6518 | 12051 / 12880 | 4511 / 5282 | – |

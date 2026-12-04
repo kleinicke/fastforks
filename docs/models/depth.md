@@ -49,7 +49,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`moge-3-vitl`](#moge) | yes | 0.0356 | 142 | 1502 |
 | [`omni-dc`](#omni_dc) | no | – | 512, 1.7x | 4566, 0.68x |
 | [`pointdit-b-512`](#pointdit) | yes | 0.0453 | 20.5 | 630 |
-| [`pointdit-l-512`](#pointdit) | yes | 0.0410 | 61.3 | 1676 |
+| [`pointdit-l-512`](#pointdit) | yes | 0.0410 | 56.2 | 1508 |
 | [`prompt-depth-anything-l`](#prompt_depth_anything) | no | – | 63.4, 6.0x | 1298, 0.4x |
 | [`prompt-depth-anything-s`](#prompt_depth_anything) | yes | – | 12.0, 6.2x | 368, 0.42x |
 | [`sapiens2-normal-0.4b`](#sapiens2_normal) | unclear | – | 81.3 (2048x1536) | 1518 |
@@ -1132,7 +1132,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `pointdit-b-512` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 105<br>48.7<br>31.1<br>20.5<br>23.7<br>15.5 | 977 / 1006<br>1214 / 1246<br>446 / 504<br>462 / 630<br>465 / 524<br>795 / 898 |
-| `pointdit-l-512` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 335<br>112<br>94.6<br>61.3<br>76.0<br>49.1 | 3092 / 3148<br>3953 / 4010<br>1297 / 1430<br>1310 / 1676<br>1316 / 1430<br>2474 / 2626 |
+| `pointdit-l-512` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 335<br>112<br>94.6<br>56.2<br>76.0<br>49.1 | 3092 / 3148<br>3953 / 4010<br>1297 / 1430<br>1314 / 1508<br>1316 / 1430<br>2474 / 2626 |
 
 <details><summary>Details</summary>
 

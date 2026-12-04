@@ -73,7 +73,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `anyline` | 8e-05 / 2e-05 | RTX 5060 Ti, torch 2.10.0+cu130 | `edge_components@d6becc089ab3:sm_120` |
+| `anyline` | 8e-05 / 2e-05 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@969307ab22a7:sm_120`, `edge_components@d6becc089ab3:sm_120`, `smish@255046f9f723:sm_120` |
 
 ### Limitations
 

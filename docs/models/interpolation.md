@@ -14,7 +14,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 |---|---|---|---|
 | [`ema-vfi`](#ema_vfi) | yes | 139, 2.1x | 1924, 0.45x |
 | [`ema-vfi-small`](#ema_vfi) | yes | 54.2, 2.2x | 1292, 0.54x |
-| [`ema-vfi-small-t`](#ema_vfi) | yes | 54.2, 2.1x | 1292, 0.54x |
+| [`ema-vfi-small-t`](#ema_vfi) | yes | 54.1, 2.1x | 1292, 0.54x |
 | [`ema-vfi-t`](#ema_vfi) | yes | 139, 2.1x | 1924, 0.45x |
 | [`film`](#film) | yes | 201, 2.3x | 2616, 0.74x |
 | [`gimm-vfi-r`](#gimm_vfi) | no | 1521 | 5282 |
@@ -36,7 +36,7 @@ Commercial use: yes.
 | `ema-vfi` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 296<br>233<br>139<br>165<br>124 | 3940 / 4290<br>1659 / 2082<br>1611 / 1924<br>3325 / 3542<br>1719 / 1786 |
 | `ema-vfi-small` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 121<br>89.4<br>54.2<br>59.6<br>43.7 | 2272 / 2384<br>1614 / 1792<br>987 / 1292<br>1809 / 1890<br>1018 / 1110 |
 | `ema-vfi-t` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 287<br>233<br>139<br>165<br>125 | 3940 / 4290<br>2827 / 3184<br>1611 / 1924<br>3325 / 3702<br>1719 / 1766 |
-| `ema-vfi-small-t` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 114<br>89.4<br>54.2<br>59.8<br>43.4 | 2272 / 2384<br>1614 / 1792<br>987 / 1292<br>1809 / 1890<br>1018 / 1110 |
+| `ema-vfi-small-t` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 114<br>89.4<br>54.1<br>59.8<br>43.4 | 2272 / 2384<br>1614 / 1792<br>987 / 1292<br>1809 / 1890<br>1018 / 1110 |
 
 <details><summary>Details</summary>
 

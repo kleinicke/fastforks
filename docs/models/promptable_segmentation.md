@@ -27,8 +27,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`sam-vit-b`](#sam) | yes | 31.9, 3.1x | 380, 0.21x |
 | [`sam-vit-h`](#sam) | yes | 124, 2.5x | 1524, 0.28x |
 | [`sam-vit-l`](#sam) | yes | 70.3, 2.8x | 842, 0.24x |
-| [`sam2.1-hiera-base-plus`](#sam2) | yes | 25.4, 1.9x | 464, 0.53x |
-| [`sam2.1-hiera-large`](#sam2) | yes | 49.1, 1.8x | 808, 0.53x |
+| [`sam2.1-hiera-base-plus`](#sam2) | yes | 24.8, 1.9x | 464, 0.53x |
+| [`sam2.1-hiera-large`](#sam2) | yes | 48.6, 1.8x | 768, 0.51x |
 | [`sam2.1-hiera-small`](#sam2) | yes | 15.6, 2.7x | 386, 0.58x |
 | [`sam2.1-hiera-tiny`](#sam2) | yes | 13.9, 2.7x | 362, 0.57x |
 | [`sam3`](#sam3) | yes | 103, 2.5x | 1922, 0.9x |
@@ -492,8 +492,8 @@ Commercial use: yes.
 |---|---|---|---|---|
 | `sam2.1-hiera-tiny` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 66.3<br>38.0<br>16.6<br>13.9<br>14.2<br>8.56 (image encoder only) | 622 / 676<br>577 / 636<br>304 / 382<br>316 / 362<br>270 / 322<br>414 / 446 |
 | `sam2.1-hiera-small` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 74.8<br>41.8<br>18.8<br>15.6<br>14.9<br>9.93 (image encoder only) | 649 / 698<br>618 / 662<br>318 / 366<br>330 / 386<br>283 / 326<br>429 / 452 |
-| `sam2.1-hiera-base-plus` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 107<br>47.2<br>31.9<br>25.4<br>26.4<br>16.7 (image encoder only) | 830 / 868<br>823 / 870<br>400 / 444<br>414 / 464<br>365 / 404<br>588 / 620 |
-| `sam2.1-hiera-large` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 242<br>86.4<br>68.0<br>49.1<br>59.5<br>38.1 (image encoder only) | 1474 / 1518<br>1656 / 1724<br>730 / 768<br>748 / 808<br>678 / 748<br>1212 / 1232 |
+| `sam2.1-hiera-base-plus` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 107<br>47.2<br>31.9<br>24.8<br>26.4<br>16.7 (image encoder only) | 830 / 868<br>823 / 870<br>400 / 444<br>414 / 464<br>365 / 404<br>588 / 620 |
+| `sam2.1-hiera-large` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 242<br>86.4<br>68.0<br>48.6<br>59.5<br>38.1 (image encoder only) | 1474 / 1518<br>1656 / 1724<br>730 / 768<br>748 / 768<br>678 / 748<br>1212 / 1232 |
 
 <details><summary>Details</summary>
 
