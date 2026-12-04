@@ -1,4 +1,4 @@
-"""`shared.mlx_resize.antialias` / `antialias_host` against torch's `F.interpolate(..., antialias=True)`."""
+"""`shared.mlx_resize`: the antialiased resizes and `bilinear` against torch's `F.interpolate`."""
 
 import numpy as np
 import pytest
@@ -56,3 +56,33 @@ def test_mlx_bilinear_aligned_of_a_tiny_map_matches_torch(src: tuple[int, int], 
     want = torch.nn.functional.interpolate(torch.from_numpy(x), dst, mode="bilinear", align_corners=True)
     got = np.asarray(mlx_resize.bilinear_aligned(mx.array(x), dst))
     np.testing.assert_array_equal(got, want.numpy())
+
+
+@pytest.mark.mlx
+@pytest.mark.parametrize(("src", "dst"), [*SIZES, ((3000, 400), (518, 70)), ((37, 37), (37, 53)), ((2, 3), (28, 42))])
+def test_mlx_antialias_bicubic_is_torch_bit_for_bit(src: tuple[int, int], dst: tuple[int, int]) -> None:
+    mx = pytest.importorskip("mlx.core")
+    x = np.random.default_rng(4).random((2, 3, *src), dtype=np.float32) * 7 - 2
+    want = torch.nn.functional.interpolate(
+        torch.from_numpy(x), dst, mode="bicubic", align_corners=False, antialias=True
+    )
+    np.testing.assert_array_equal(np.asarray(mlx_resize.antialias_bicubic(mx.array(x), dst)), want.numpy())
+
+
+@pytest.mark.mlx
+@pytest.mark.parametrize("channels", [1, 3, 5])
+@pytest.mark.parametrize(("src", "dst"), [*SIZES, ((2, 3), (28, 42)), ((37, 53), (200, 300))])  # torch's two kernels
+def test_mlx_bilinear_is_torch_bit_for_bit(src: tuple[int, int], dst: tuple[int, int], channels: int) -> None:
+    mx = pytest.importorskip("mlx.core")
+    x = np.random.default_rng(5).random((2, channels, *src), dtype=np.float32) * 7 - 2
+    want = torch.nn.functional.interpolate(torch.from_numpy(x), dst, mode="bilinear", align_corners=False)
+    np.testing.assert_array_equal(np.asarray(mlx_resize.bilinear(mx.array(x), dst)), want.numpy())
+
+
+@pytest.mark.parametrize(("n_in", "n_out"), [(97, 40), (131, 56), (97, 41), (700, 518)])
+def test_host_bicubic_is_torch_bit_for_bit(n_in: int, n_out: int) -> None:
+    x = np.random.default_rng(6).random((1, 1, n_in, 5), dtype=np.float32) * 7 - 2
+    want = torch.nn.functional.interpolate(
+        torch.from_numpy(x), (n_out, 5), mode="bicubic", align_corners=False, antialias=True
+    )
+    np.testing.assert_array_equal(mlx_resize.antialias_host(x, (n_out, 5), "bicubic"), want.numpy())

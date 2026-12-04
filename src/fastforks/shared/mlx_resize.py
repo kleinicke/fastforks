@@ -1,4 +1,4 @@
-"""PyTorch's CPU `F.interpolate` bit for bit, without torch: bicubic and bilinear (`align_corners=True`), NCHW float32.
+"""PyTorch's CPU `F.interpolate` bit for bit, without torch: bicubic and bilinear resizes, NCHW float32.
 
 The MLX ports that resized their inputs and outputs with torch on the CPU run these instead, so an MLX call needs no
 torch and gives the same numbers. Taps and weights are computed on the host as torch computes them (float32 with
@@ -11,10 +11,14 @@ differs from one rounding only in rare halfway cases (none in the tests).
   followed by `(x - mean) / std` per channel (`fastforks._core.preprocess.scale`).
 - `bilinear_aligned`: `F.interpolate(x, size, mode="bilinear", align_corners=True)` (both of torch's CPU kernels; not
   its single-thread 3-channel case, `torch.get_num_threads() == 1`).
+- `bilinear`: `F.interpolate(x, size, mode="bilinear", align_corners=False)`.
+- `antialias_bicubic`: `F.interpolate(x, size, mode="bicubic", align_corners=False, antialias=True)` bit for bit (two
+  passes of one Metal kernel, each output summing its taps in torch's order).
 - `bicubic_host`: `bicubic` by size or by scale factors (`scale_factor=`, as DINOv2's `interpolate_pos_encoding`).
 - `antialias`: `F.interpolate(x, size, mode="bilinear" | "bicubic", align_corners=False, antialias=True)` (torch's
   PIL-style filter, widened when downscaling) as two matrix products with cached weight matrices; `antialias_host`
-  is the NumPy twin. Float32 rounding order differs from torch's (max error about 1e-6 on `[0, 1]` images).
+  is the NumPy twin. Float32 rounding order differs from torch's (max error about 1e-6 on `[0, 1]` images; use
+  `antialias_bicubic` where exact bicubic output matters).
 """
 
 from __future__ import annotations
@@ -69,6 +73,16 @@ def linear_taps_aligned(n_in: int, n_out: int) -> tuple[np.ndarray, np.ndarray]:
     """Bilinear (`align_corners=True`) taps of one axis: source indices `[2, n_out]` and their float32 weights."""
     s = _F32(n_in - 1) / _F32(n_out - 1) if n_out > 1 else _F32(0)
     real = s * np.arange(n_out, dtype=np.float32)
+    i0 = np.minimum(np.floor(real).astype(np.int64), n_in - 1)
+    l1 = (real - i0).astype(np.float32)
+    return np.stack([i0, np.minimum(i0 + 1, n_in - 1)]), np.stack([_F32(1) - l1, l1])
+
+
+def linear_taps(n_in: int, n_out: int) -> tuple[np.ndarray, np.ndarray]:
+    """Bilinear (`align_corners=False`) taps of one axis: source indices `[2, n_out]` and their float32 weights."""
+    s = _F32(n_in) / _F32(n_out)
+    real = _fma(np.full(n_out, s), np.arange(n_out, dtype=np.float32) + _F32(0.5), _F32(-0.5))
+    real = np.maximum(real, _F32(0))
     i0 = np.minimum(np.floor(real).astype(np.int64), n_in - 1)
     l1 = (real - i0).astype(np.float32)
     return np.stack([i0, np.minimum(i0 + 1, n_in - 1)]), np.stack([_F32(1) - l1, l1])
@@ -177,6 +191,12 @@ def bicubic(
     return _run(_BICUBIC, x, size, taps, [m, s], [("NORM", norm)])
 
 
+def bilinear(x: mx.array, size: Sequence[int]) -> mx.array:
+    """`F.interpolate(x, size, mode="bilinear", align_corners=False)` of `[N, C, H, W]` (float32)."""
+    taps = (linear_taps(x.shape[2], int(size[0])), linear_taps(x.shape[3], int(size[1])))
+    return _run(_BILINEAR, x, size, taps, [], [("SMALL", int(size[0]) + int(size[1]) <= _SMALL)])
+
+
 def bilinear_aligned(x: mx.array, size: Sequence[int]) -> mx.array:
     """`F.interpolate(x, size, mode="bilinear", align_corners=True)` of `[N, C, H, W]` (float32)."""
     taps = (linear_taps_aligned(x.shape[2], int(size[0])), linear_taps_aligned(x.shape[3], int(size[1])))
@@ -203,9 +223,11 @@ def antialias_weights(n_in: int, n_out: int, mode: Literal["bilinear", "bicubic"
     w = np.zeros((n_out, n_in), np.float32)
     for i in range(n_out):
         center = scale * (f(i) + f(0.5))
-        lo = max(int(center - support + f(0.5)), 0)
-        hi = min(int(center + support + f(0.5)), n_in)
-        t = np.abs((np.arange(lo, hi, dtype=np.float32) - center + f(0.5)) * inv)
+        # torch's `0.5` is a double literal: the window ends and each filter argument are rounded to float32 only once
+        lo = max(int(float(center - support) + 0.5), 0)
+        hi = min(int(float(center + support) + 0.5), n_in)
+        near = np.arange(lo, hi, dtype=np.float32) - center
+        t = np.abs(((np.asarray(near, np.float64) + 0.5) * float(inv)).astype(np.float32))
         if mode == "bilinear":
             k = np.where(t < f(1), f(1) - t, f(0))
             w[i, lo:hi] = k / k.sum(dtype=np.float32)
@@ -249,6 +271,49 @@ def antialias_host(x: np.ndarray, size: Sequence[int], mode: Literal["bilinear",
             acc = _fma(y[..., idx[:, j]], wt[:, j], 0 if acc is None else acc)  # ty: ignore[invalid-argument-type] - `0` seeds the first tap
         x = np.moveaxis(acc, -1, axis)  # ty: ignore[invalid-argument-type] - `acc` is set by the first tap
     return np.ascontiguousarray(x, np.float32)
+
+
+# one pass of the antialiased filter along the middle axis of `[A, L, B]`: the taps summed in window order with fused
+# multiply-adds, as torch's CPU kernel and `antialias_host`
+_AA_PASS = metal_kernel(
+    name="torch_antialias_pass",
+    input_names=["x", "idx", "wt"],
+    output_names=["out"],
+    source="""
+        uint L = x_shape[1], B = x_shape[2], O = idx_shape[0], T = idx_shape[1];
+        uint pix = thread_position_in_grid.x;
+        if (pix >= x_shape[0] * O * B) return;
+        uint b = pix % B, o = (pix / B) % O, a = pix / (B * O);
+        size_t row = size_t(a) * L;
+        float v = x[(row + idx[o * T]) * B + b] * wt[o * T];
+        for (uint j = 1; j < T; ++j) v = metal::precise::fma(x[(row + idx[o * T + j]) * B + b], wt[o * T + j], v);
+        out[pix] = v;
+    """,
+)
+
+
+def _aa_pass(x: mx.array, weights: np.ndarray) -> mx.array:
+    """`[A, L, B]` float32 filtered along `L` with an `antialias_weights` matrix `[O, L]`."""
+    idx, wt = _taps(weights)
+    a, _, b = x.shape
+    tg = tuning().threadgroup
+    total = a * len(idx) * b
+    return _AA_PASS(
+        inputs=[x, mx.array(idx.astype(np.uint32)), mx.array(np.ascontiguousarray(wt, np.float32))],
+        grid=(-(-total // tg) * tg, 1, 1),
+        threadgroup=(tg, 1, 1),
+        output_shapes=[(a, len(idx), b)],
+        output_dtypes=[mx.float32],
+    )[0]
+
+
+def antialias_bicubic(x: mx.array, size: Sequence[int]) -> mx.array:
+    """`F.interpolate(x, size, mode="bicubic", align_corners=False, antialias=True)` of `[N, C, H, W]`, bit for bit."""
+    n, c, h, w = x.shape
+    oh, ow = int(size[0]), int(size[1])
+    y = _aa_pass(x.astype(mx.float32).reshape(n * c * h, w, 1), antialias_weights(w, ow, "bicubic"))  # columns
+    y = _aa_pass(y.reshape(n * c, h, ow), antialias_weights(h, oh, "bicubic"))  # then rows
+    return y.reshape(n, c, oh, ow)
 
 
 def antialias(
