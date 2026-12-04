@@ -14,3 +14,4 @@ CLAIM opus-a3abd159 rtmw-x-384 fp32-accumulate fused conv (pad_conv cfg 6/7 with
 CLAIM opus-a3abd159 memfof fp32-accumulate convs + bias/residual/ReLU on pad_conv's precise fused conv (shared.precise_conv; replaces cuDNN conv + raft_flow.bias_res_relu_, gated off until pad_conv is published) 2026-12-04
 CLAIM opus-a3abd159 rtmpose/dwpose/rtmw SimCC head 7x7 convs (out channels 17/26/106/133 zero-padded to x8, channels-last weights; the head-conv candidate of the coordinator list) 2026-12-04
 CLAIM opus-a3abd159 rtmo neck/head portable fp16 convs: channels-last weights + odd output channels (1/4/17/vec) zero-padded to x8 via shared/padded_conv (cuDNN layout transforms) 2026-12-04
+CLAIM opus-a3abd159 shared ops.conv_tc routing: gconv2 K%32==16 (48/80..) KxK convs to CUTLASS conv_fused above a work threshold (hrnet-w48*, *-t cspnext pose nets) 2026-12-04
