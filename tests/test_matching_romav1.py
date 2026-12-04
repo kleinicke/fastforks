@@ -89,3 +89,27 @@ def test_cuda_refiner_correlation(channels: int, radius: int) -> None:
         expected = local_correlation(left, right, radius, warp)
         actual = correlate_roma1(left, right, radius, warp)
     torch.testing.assert_close(actual, expected, rtol=3e-5, atol=1e-5)
+
+
+def test_padded_refiner_width_is_exact() -> None:
+    """Zero channels pad the refiner to a multiple of 8 without changing its output (cuDNN pads odd widths per call)."""
+    from fastforks.matching.models.romav1.net.roma import ConvRefiner
+
+    torch.manual_seed(0)
+    refiner = ConvRefiner(2 * 6 + 5, 5, None, hidden_blocks=2).eval()  # width 17
+    for m in refiner.modules():
+        if isinstance(m, torch.nn.BatchNorm2d):
+            m.running_mean.normal_()
+            m.running_var.uniform_(0.5, 2)
+    for m in list(refiner.modules()):
+        if isinstance(m, torch.nn.Sequential):
+            family._fold(m)
+    x, y = torch.randn(2, 6, 8, 8), torch.randn(2, 6, 8, 8)
+    warp = torch.rand(2, 2, 8, 8) * 2 - 1
+    want = refiner(x, y, warp, 1.0)
+    family.pad_refiner_width(refiner)
+    assert refiner.pad == 7
+    assert refiner.block1[0].in_channels == 24
+    got = refiner(x, y, warp, 1.0)
+    for a, b in zip(want, got, strict=True):
+        torch.testing.assert_close(b, a, rtol=1e-5, atol=1e-5)

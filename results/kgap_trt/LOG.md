@@ -767,3 +767,8 @@ Per-call host cost (`scratch/hostlin.py`, 197x768 fp16, 2000 calls, RTX 5060 Ti)
 - sam-vit-l (1.17x): already analysed in Items 18/20 (copies ~5 ms of 75 would need a fused qkv-to-augmented kernel on dpt_fused, which invalidates the sam graph entries; below keep threshold). No change.
 - pe-core/pe-spatial: Items 4e/4f measured the add+LN epilogue fusion (fused vit_gemm epilogue 0.802 vs cuBLAS + epilogue 0.734 ms, +9 % slower). No change.
 - cotracker: whole-video 24-frame workload vs TRT per-frame, not comparable (Item 30 table); no change.
+
+## Item 36 (2026-12-04): C % 8 zero-padding scan (sonnet; romav1, vitmatte)
+- Scan: `scratch/padscan.sh` / `padreport.py` (results/kgap_trt/final/trace_pad_2026-12-04.jsonl, 380 rows): cuDNN `nhwcAddPadding` kernels are >= 3 % of kernel time only in romav1 (6.1 %), vitmatte-s (5.1 %), vitmatte-b (3.2 %); every other row < 2.2 %.
+- romav1 768x1024 (kernels, RTX 5060 Ti, `scratch/vmab.sh`, 2 runs each, speed_check median): refiner widths 1377 / 1137 / 569 zero-padded to a multiple of 8 (`pad_refiner_width`, zero depthwise / 1x1 / out_conv weights, ReLU(0)=0, exact): **216.8 -> 201.1 ms (-7.2 %)**, peak alloc 1597 -> 1601 MB, reserved 1738 MB unchanged. Goldens `-k romav1` 14 passed (portable, kernels, validated); test `test_padded_refiner_width_is_exact` (CPU). Files padab_roma_{new,old}.jsonl.
+- vitmatte-s/b 1080x1920: padding the first convs gave no gain (50.53 vs 50.26 ms, 84.1 vs 83.9 ms) and +16 MB, reverted (padab_vitmatte_{new,old}.jsonl).

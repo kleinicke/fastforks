@@ -106,6 +106,43 @@ def cast_autocast_weights(net: RoMa, dtype: torch.dtype) -> None:
                 m.to(dtype)
 
 
+def pad_refiner_width(refiner: ConvRefiner) -> None:
+    """Zero-pad the refiner's width to a multiple of 8 (BatchNorms already folded).
+
+    1377 / 1137 / 569 channels make cuDNN pad every depthwise and 1x1 conv input on each call (nhwcAddPaddingKernel,
+    6 % of the 768x1024 time); the extra channels stay zero (zero weights and biases, ReLU(0) = 0), so the output
+    is unchanged.
+    """
+    width = refiner.block1[0].in_channels
+    pad = -width % 8
+    if not pad:
+        return
+    refiner.pad = pad
+    w = width + pad
+
+    def widen(conv: nn.Conv2d, *, rows: int | None = None, cols: int | None = None) -> None:
+        wt = conv.weight.detach()
+        out = rows if rows is not None else wt.shape[0]
+        inn = cols if cols is not None else wt.shape[1]
+        new = wt.new_zeros((out, inn, *wt.shape[2:]))
+        new[: wt.shape[0], : wt.shape[1]] = wt
+        conv.weight = nn.Parameter(new.contiguous(memory_format=torch.channels_last), requires_grad=False)
+        if conv.bias is not None and rows is not None:
+            bias = conv.bias.detach().new_zeros(out)
+            bias[: conv.bias.shape[0]] = conv.bias.detach()
+            conv.bias = nn.Parameter(bias, requires_grad=False)
+        conv.in_channels = conv.weight.shape[1] * conv.groups
+        conv.out_channels = out
+
+    for block in (refiner.block1, *refiner.hidden_blocks):
+        dw, pw = block[0], block[3]
+        widen(dw, rows=w)
+        dw.groups = w
+        dw.in_channels = w
+        widen(pw, rows=w, cols=w)
+    widen(refiner.out_conv, cols=w)
+
+
 class Portable(Runner):
     """Plain PyTorch; see the module docstring for the fp16 regions on CUDA."""
 
@@ -163,6 +200,9 @@ class Kernels(Portable):
         for refiner in self.net.decoder.conv_refiner.values():
             if isinstance(refiner, ConvRefiner) and refiner.local_corr_radius:
                 refiner.correlate = correlate_roma1
+        if ctx.device.type == "cuda":
+            for refiner in self.net.decoder.conv_refiner.values():
+                pad_refiner_width(refiner)
         vit = cast("DinoVisionTransformer", self.net.encoder.dinov2)
         use_fast_vit(vit, attn="hh", cache_pos=False)  # upstream: the fp16 table
 

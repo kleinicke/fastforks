@@ -182,6 +182,7 @@ class ConvRefiner(nn.Module):
         self.out_conv = nn.Conv2d(dim, 3, 1, 1, 0)
         self.disp_emb = nn.Conv2d(2, emb_dim, 1, 1, 0)
         self.local_corr_radius = local_corr_radius
+        self.pad = 0  # zero channels appended to the input (the Kernels runner pads the widths to a multiple of 8)
         self.correlate = local_correlation  # `(f_a, f_b, radius, warp [B, H, W, 2])` -> `[B, K, H, W]`
 
     def forward(
@@ -194,6 +195,8 @@ class ConvRefiner(nn.Module):
             parts = [x, x_hat, emb]
             if self.local_corr_radius:
                 parts.append(self.correlate(x, y, self.local_corr_radius, warp.permute(0, 2, 3, 1)))
+            if self.pad:
+                parts.append(x.new_zeros((1, 1, 1, 1)).expand(b, self.pad, hs, ws))
             d = torch.cat(parts, dim=1)
             del parts, x, x_hat, emb, y
             d = self.hidden_blocks(self.block1(d))
