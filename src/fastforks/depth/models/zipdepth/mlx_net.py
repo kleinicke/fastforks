@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import fixed_mean, mx
 from fastforks.kernels.graph_mlx import ops
 from fastforks.shared import mlx_conv
 from fastforks.shared.mlx_convcore import conv1x1, conv1x1_ok
@@ -130,7 +130,7 @@ def _strip_pooling(m: Any, dtype: mx.Dtype) -> Callable[[mx.array], mx.array]:
     shift = swin.arr(conv.bias, dtype)
 
     def apply(x: mx.array) -> mx.array:
-        g = x.mean(axis=2, keepdims=True) + x.mean(axis=1, keepdims=True)
+        g = fixed_mean(x, (2,)) + fixed_mean(x, (1,))
         return x * mx.sigmoid(g * scale + shift)
 
     return apply
@@ -141,7 +141,7 @@ def _channel_attention(m: Any, dtype: mx.Dtype) -> Callable[[mx.array], mx.array
     w1, w2 = _matrix(first, dtype), _matrix(second, dtype)
 
     def apply(x: mx.array) -> mx.array:
-        g = mx.sigmoid(_relu(x.mean(axis=(1, 2)) @ w1) @ w2)
+        g = mx.sigmoid(_relu(fixed_mean(x, (1, 2))[:, 0, 0] @ w1) @ w2)
         return x * g[:, None, None, :]
 
     return apply
