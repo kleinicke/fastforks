@@ -152,21 +152,78 @@ def _sizes(blk: MotionFormerBlock) -> tuple[tuple[int, int], tuple[int, int]]:
     return cast("tuple[int, int]", blk.window_size), cast("tuple[int, int]", blk.shift_size)
 
 
+def _window_index(
+    h: int, w: int, window: tuple[int, int], shift: tuple[int, int]
+) -> tuple[torch.Tensor, torch.Tensor | None, torch.Tensor]:
+    """Token gathers of a block's windows: `(src, pad, inv)` over the flattened `H*W` pixels.
+
+    The windows (`window_partition` of the padded image rolled by `-shift`, every batch alike) are `x[:, src]` with
+    the `pad` tokens zeroed; the image back (`window_reverse`, rolled by `shift`, cropped) is `windows[:, inv]`.
+    """
+    (wh, ww), (ph, pw) = window, (-h % window[0], -w % window[1])
+    hp, wp = h + ph, w + pw
+    rows = ((torch.arange(hp) + shift[0]) % hp - ph // 2).view(hp // wh, 1, wh, 1)
+    cols = ((torch.arange(wp) + shift[1]) % wp - pw // 2).view(1, wp // ww, 1, ww)
+    valid = ((rows >= 0) & (rows < h) & (cols >= 0) & (cols < w)).flatten()
+    src = (rows.clamp(0, h - 1) * w + cols.clamp(0, w - 1)).flatten()
+    inv = torch.empty(h * w, dtype=torch.long)
+    inv[src[valid]] = torch.arange(src.numel())[valid]
+    pad = (~valid).nonzero().flatten()
+    return src, pad if pad.numel() else None, inv
+
+
+def _gathers(blk: MotionFormerBlock, h: int, w: int, x: torch.Tensor, cache: Cache | None) -> tuple:
+    """`_window_index` on `x`'s device, per `(H, W)` and block geometry."""
+    win, shift = _sizes(blk)
+    key = ("gather", h, w, win, shift, x.device)
+    if cache is not None and key in cache:
+        return cache[key]
+    out = tuple(None if t is None else t.to(x.device) for t in _window_index(h, w, win, shift))
+    if cache is not None:
+        cache[key] = out
+    return out
+
+
 def _former_block(  # noqa: PLR0913, PLR0917 - upstream's arguments + the per-shape constants
-    blk: MotionFormerBlock, x: torch.Tensor, cor_win: torch.Tensor, mask: torch.Tensor | None, h: int, w: int
+    blk: MotionFormerBlock,
+    x: torch.Tensor,
+    cor_win: torch.Tensor,
+    mask: torch.Tensor | None,
+    h: int,
+    w: int,
+    cache: Cache | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """`MotionFormerBlock.forward` with the shape's mask and position windows given (`[2B, H*W, C]` in and out)."""
+    """`MotionFormerBlock.forward` with the shape's mask and position windows given (`[2B, H*W, C]` in and out).
+
+    CUDA inference moves the tokens into and out of the windows with one gather each (`_window_index`, the same
+    values); padding, rolling and (un)partitioning cost three copies each way (ema-vfi 1080p: 131.4 -> 127.9 ms).
+    """
     win, shift = _sizes(blk)
     b2, _, c = x.shape
-    xp = _rolled(_padded(x.view(b2, h, w, c), win), shift, -1)
-    hp, wp = xp.shape[1:3]
-    xn = blk.norm1(window_partition(xp, win))
+    gather = _gathers(blk, h, w, x, cache) if _eager_cuda(x) else None
+    if gather is not None:
+        src, pad, _ = gather
+        xw = x.index_select(1, src)
+        if pad is not None:
+            xw.index_fill_(1, pad, 0)
+        xn = blk.norm1(xw.view(-1, win[0] * win[1], c))
+        del xw
+        hp = wp = 0
+    else:
+        xp = _rolled(_padded(x.view(b2, h, w, c), win), shift, -1)
+        hp, wp = xp.shape[1:3]
+        xn = blk.norm1(window_partition(xp, win))
+        del xp
     half = xn.shape[0] // 2
     app, motion = _attention(blk.attn, xn, torch.cat((xn[half:], xn[:half])), cor_win, mask)
     xn = xn.add_(app) if _eager_cuda(xn) else xn + app  # upstream: the residual on the normed tokens
-    del app, xp
-    back = _depadded(_rolled(window_reverse(xn, win, hp, wp), shift, 1), h, w, win).reshape(b2, h * w, c)
-    motion = _depadded(_rolled(window_reverse(motion, win, hp, wp), shift, 1), h, w, win).reshape(b2, h * w, -1)
+    del app
+    if gather is not None:
+        back = xn.view(b2, -1, c).index_select(1, gather[2])
+        motion = motion.view(b2, -1, motion.shape[-1]).index_select(1, gather[2])
+    else:
+        back = _depadded(_rolled(window_reverse(xn, win, hp, wp), shift, 1), h, w, win).reshape(b2, h * w, c)
+        motion = _depadded(_rolled(window_reverse(motion, win, hp, wp), shift, 1), h, w, win).reshape(b2, h * w, -1)
     return back + blk.mlp(blk.norm2(back), h, w), motion
 
 
@@ -208,7 +265,7 @@ def _backbone(
             motions = []
             for blk in block:
                 cor_win, mask = _constants(blk, (b2, h, w), x, cache)
-                x, xm = _former_block(blk, x, cor_win, mask, h, w)
+                x, xm = _former_block(blk, x, cor_win, mask, h, w, cache)
                 motions.append(xm.reshape(b2, h, w, -1).permute(0, 3, 1, 2))
             x = getattr(m, f"norm{i + 1}")(x).reshape(b2, h, w, -1).permute(0, 3, 1, 2).contiguous()
             mf.append(torch.cat(motions, 1))

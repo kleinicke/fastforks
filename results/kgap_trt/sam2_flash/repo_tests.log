@@ -1,0 +1,15 @@
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_docs.py:26: slow (> 1 s): --slow runs it
+SKIPPED [1] tests/test_kernels.py:428: Windows DLL loader
+SKIPPED [1] tests/test_kernels.py:443: Windows DLL loader
+SKIPPED [1] tests/test_kernels.py:453: Windows DLL loader
+SKIPPED [1] tests/test_kernels.py:498: Windows cmd environment
+SKIPPED [20] tests/test_policy.py:246: slow (> 1 s): --slow runs it
+SKIPPED [20] tests/test_policy.py:308: slow (> 1 s): --slow runs it
+SKIPPED [20] tests/test_policy.py:413: slow (> 1 s): --slow runs it
+SKIPPED [1] tests/test_policy.py:508: slow (> 1 s): --slow runs it
+FAILED tests/test_contract.py::test_every_contract_resolves_without_weights
+FAILED tests/test_contract.py::test_contract_lists_every_result_field - fastf...
+FAILED tests/test_kernels.py::test_signatures_match_sources[lib18] - Assertio...
+FAILED tests/test_kernels.py::test_every_export_has_a_manifest_hash[flash80]
+4 failed, 3408 passed, 66 skipped, 369 deselected in 33.89s

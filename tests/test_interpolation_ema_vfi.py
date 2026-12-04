@@ -15,15 +15,20 @@ from fastforks.interpolation.models.ema_vfi.model import (
     Kernels,
     Params,
     _config,
+    _depadded,
     _frame,
     _head,
     _interpolate,
     _pad_input,
+    _padded,
+    _rolled,
     _staged_inputs,
     _warp,
     _warp_pair,
+    _window_index,
 )
 from fastforks.interpolation.models.ema_vfi.net import MotionFormer, MultiScaleFlow
+from fastforks.interpolation.models.ema_vfi.net.feature_extractor import window_partition, window_reverse
 from fastforks.interpolation.models.ema_vfi.net.flow_estimation import Head
 from fastforks.kernels import ema_warp
 
@@ -202,3 +207,28 @@ def test_staged_inputs_append_zero_channels_after_the_mask() -> None:
     ins = _staged_inputs(unet, parts, torch.float32, torch.contiguous_format)
     assert [x.shape[1] for x in ins] == [3, 3, 3, 3, 8, 4]
     assert not ins[4][:, 1:].any()
+
+
+@pytest.mark.parametrize(
+    ("h", "w", "window", "shift"),
+    [
+        (14, 21, (7, 7), (0, 0)),
+        (14, 21, (7, 7), (3, 3)),
+        (9, 12, (7, 7), (3, 3)),
+        (4, 6, (7, 7), (0, 0)),
+        (10, 13, (4, 4), (2, 2)),
+    ],
+)
+def test_window_gathers_match_partition(h: int, w: int, window: tuple[int, int], shift: tuple[int, int]) -> None:
+    """The CUDA path's token gathers equal pad + roll + window_partition and window_reverse + roll + crop."""
+    x = torch.randn(2, h, w, 5)
+    src, pad, inv = _window_index(h, w, window, shift)
+    got = x.view(2, h * w, 5).index_select(1, src)
+    if pad is not None:
+        got.index_fill_(1, pad, 0)
+    xp = _rolled(_padded(x, window), shift, -1)
+    want = window_partition(xp, window)
+    assert torch.equal(got.view(want.shape), want)
+    back = _depadded(_rolled(window_reverse(want, window, *xp.shape[1:3]), shift, 1), h, w, window)
+    assert torch.equal(got.view(2, -1, 5).index_select(1, inv).view(x.shape), back)
+    assert torch.equal(back, x)

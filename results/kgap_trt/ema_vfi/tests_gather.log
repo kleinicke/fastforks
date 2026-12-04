@@ -1,0 +1,132 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 24 items / 6 deselected / 18 selected
+
+tests/test_interpolation_ema_vfi.py::test_card_variants PASSED           [  5%]
+tests/test_interpolation_ema_vfi.py::test_forward_matches_upstream[size0] PASSED [ 11%]
+tests/test_interpolation_ema_vfi.py::test_forward_matches_upstream[size1] PASSED [ 16%]
+tests/test_interpolation_ema_vfi.py::test_tta_is_upstream_fast_tta PASSED [ 22%]
+tests/test_interpolation_ema_vfi.py::test_odd_size_is_padded_and_exports PASSED [ 27%]
+tests/test_interpolation_ema_vfi.py::test_padded_head_input_keeps_output[64-17-4] PASSED [ 33%]
+tests/test_interpolation_ema_vfi.py::test_padded_head_input_keeps_output[128-6-0] PASSED [ 38%]
+tests/test_interpolation_ema_vfi.py::test_padded_head_input_keeps_output[128-17-4] PASSED [ 44%]
+tests/test_interpolation_ema_vfi.py::test_pad_input_inserts_zero_channels[49-13] PASSED [ 50%]
+tests/test_interpolation_ema_vfi.py::test_pad_input_inserts_zero_channels[49-49] PASSED [ 55%]
+tests/test_interpolation_ema_vfi.py::test_pad_input_inserts_zero_channels[70-0] PASSED [ 61%]
+tests/test_interpolation_ema_vfi.py::test_pad_input_inserts_zero_channels[64-5] PASSED [ 66%]
+tests/test_interpolation_ema_vfi.py::test_staged_inputs_append_zero_channels_after_the_mask PASSED [ 72%]
+tests/test_interpolation_ema_vfi.py::test_window_gathers_match_partition[14-21-window0-shift0] PASSED [ 77%]
+tests/test_interpolation_ema_vfi.py::test_window_gathers_match_partition[14-21-window1-shift1] PASSED [ 83%]
+tests/test_interpolation_ema_vfi.py::test_window_gathers_match_partition[9-12-window2-shift2] PASSED [ 88%]
+tests/test_interpolation_ema_vfi.py::test_window_gathers_match_partition[4-6-window3-shift3] PASSED [ 94%]
+tests/test_interpolation_ema_vfi.py::test_window_gathers_match_partition[10-13-window4-shift4] PASSED [100%]
+
+======================= 18 passed, 6 deselected in 2.39s =======================
+rc=0 cpu
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[ema-vfi-small@1-kernels] PASSED           [100%]
+
+============================== 1 passed in 2.66s ===============================
+rc=0 ema-vfi-small kernels
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[ema-vfi-small@1-portable] PASSED          [100%]
+
+============================== 1 passed in 2.62s ===============================
+rc=0 ema-vfi-small portable
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[ema-vfi-small-t@1-kernels] PASSED         [100%]
+
+============================== 1 passed in 2.67s ===============================
+rc=0 ema-vfi-small-t kernels
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[ema-vfi-small-t@1-portable] PASSED        [100%]
+
+============================== 1 passed in 2.44s ===============================
+rc=0 ema-vfi-small-t portable
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[ema-vfi@1-kernels] PASSED                 [100%]
+
+============================== 1 passed in 2.91s ===============================
+rc=0 ema-vfi kernels
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[ema-vfi@1-portable] PASSED                [100%]
+
+============================== 1 passed in 2.80s ===============================
+rc=0 ema-vfi portable
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[ema-vfi-t@1-kernels] PASSED               [100%]
+
+============================== 1 passed in 3.47s ===============================
+rc=0 ema-vfi-t kernels
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[ema-vfi-t@1-portable] PASSED              [100%]
+
+============================== 1 passed in 2.78s ===============================
+rc=0 ema-vfi-t portable
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 24 items / 18 deselected / 6 selected
+
+tests/test_interpolation_ema_vfi.py::test_paired_warps_match_grid_sample[dtype0-3-31] PASSED [ 16%]
+tests/test_interpolation_ema_vfi.py::test_paired_warps_match_grid_sample[dtype1-16-4099] PASSED [ 33%]
+tests/test_interpolation_ema_vfi.py::test_warp_into_output_rows[dtype0-32-4] PASSED [ 50%]
+tests/test_interpolation_ema_vfi.py::test_warp_into_output_rows[dtype1-16-2] PASSED [ 66%]
+tests/test_interpolation_ema_vfi.py::test_warp_into_output_rows[dtype2-7-1] PASSED [ 83%]
+tests/test_interpolation_ema_vfi.py::test_refine_warped_tta_replay_matches_staged PASSED [100%]
+
+======================= 6 passed, 18 deselected in 2.41s =======================
+rc=0 gpu
