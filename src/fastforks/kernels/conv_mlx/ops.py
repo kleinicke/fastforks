@@ -145,6 +145,14 @@ _OUT_SRC = """
 _K: dict[int, tuple[Callable[..., list[mx.array]], Callable[..., list[mx.array]]]] = {}
 
 
+def _sizes(*values: int) -> mx.array:
+    """The image-dependent sizes of a kernel as its `sz` input (at least two values: MLX binds one as a reference).
+
+    As template parameters every new image size compiled each kernel anew (about 0.25 s per fused Winograd conv).
+    """
+    return mx.array(values, mx.int32)
+
+
 def _scale(m: int, dtype: mx.Dtype) -> int:
     """Float16 range guard: `v` and the GEMM output are stored divided by this, the output transform multiplies it back.
 
@@ -458,6 +466,7 @@ def conv3x3(  # noqa: PLR0913
 # PX output pixels of a row x COB output channels per thread, reads each input row segment once per (kh, channel
 # block) and the weights as uniform loads, accumulating in float32.
 _DIRECT_SRC = """
+    const int H = sz[0], W = sz[1], OH = sz[2], OW = sz[3];
     constexpr int XW = (PX - 1) * SW + (KW - 1) * DW + 1;
     constexpr int CB = C / CV, QB = COB / 4;
     uint cob = thread_position_in_grid.x, oxb = thread_position_in_grid.y, nh = thread_position_in_grid.z;
@@ -549,7 +558,7 @@ def direct(  # noqa: PLR0913
         _DIRECT.append(
             metal_kernel(
                 name="conv_direct",
-                input_names=["x", "w", "b", "a", "r"],
+                input_names=["x", "w", "b", "a", "r", "sz"],
                 output_names=["out"],
                 source=_DIRECT_SRC,
                 header='#define UR _Pragma("clang loop unroll(full)")\n',
@@ -576,9 +585,10 @@ def direct(  # noqa: PLR0913
             _wide(_as(bias, x.dtype) if bias is not None else zero),
             _wide(_as(slope, x.dtype) if slope is not None else zero),
             _wide(_as(residual, x.dtype) if residual is not None else zero),
+            _sizes(h, wd, oh, ow),
         ],
         template=[
-            ("T", x.dtype), ("C", c), ("CO", co), ("H", h), ("W", wd), ("OH", oh), ("OW", ow), ("KH", kh), ("KW", kw),
+            ("T", x.dtype), ("C", c), ("CO", co), ("KH", kh), ("KW", kw),
             ("SH", stride[0]), ("SW", stride[1]), ("PH", padding[0]), ("PW", padding[1]), ("DH", dilation[0]),
             ("DW", dilation[1]), ("PX", px), ("COB", cob), ("CV", 4 if c % 4 == 0 else 2), ("HASB", bias is not None),
             ("ACT", act), ("RES", residual is not None),
@@ -596,6 +606,7 @@ def direct(  # noqa: PLR0913
 # but the input and the output touches device memory. A dilation `D` is a plain conv on each of the D x D interleaved
 # sub-images.
 _WINO_SRC = """
+    const int H = sz[0], W = sz[1], TYS = sz[2], TXS = sz[3];
     constexpr int NB = COP / 8, KC = C / 8, CSV = C;
     uint lane = thread_index_in_simdgroup, sgi = simdgroup_index_in_threadgroup;
     uint tile0 = (threadgroup_position_in_grid.x * SGS + sgi) * 8;
@@ -715,7 +726,7 @@ def wino(  # noqa: PLR0913
         _WINO.append(
             metal_kernel(
                 name="conv_wino_fused",
-                input_names=["x", "u", "b", "a", "r"],
+                input_names=["x", "u", "b", "a", "r", "sz"],
                 output_names=["out"],
                 source=_WINO_SRC,
                 header="#include <metal_simdgroup_matrix>\n" + _header(2),
@@ -735,10 +746,10 @@ def wino(  # noqa: PLR0913
             _wide(_as(bias, x.dtype) if bias is not None else zero),
             _wide(_as(slope, x.dtype) if slope is not None else zero),
             _wide(_as(residual, x.dtype) if residual is not None else zero),
+            _sizes(h, wd, tys, txs),
         ],
         template=[
-            ("T", x.dtype), ("C", c), ("CO", co), ("COP", cop), ("H", h), ("W", wd), ("D", d), ("TYS", tys),
-            ("TXS", txs),
+            ("T", x.dtype), ("C", c), ("CO", co), ("COP", cop), ("D", d),
             ("SGS", sgs), ("SC", _scale(2, x.dtype)), ("MA", x.dtype if c >= _WINO_HALF_C else mx.float32),
             ("HASB", bias is not None), ("ACT", act),
             ("RES", residual is not None),

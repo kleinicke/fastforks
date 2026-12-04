@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX: HitNet no longer stalls for 1.5 to 4.5 s on every image size it has not seen (M1 Pro: about 5 to 25 ms over a repeated size now), and other convolution models that use the same two Metal kernels (3x3 fused Winograd and direct) compile less on new sizes; outputs are bit for bit the same.
 - MLX: XFeat no longer stalls for about 0.6 s on every image size it has not seen (M1 Pro: about 0.06 to 0.17 s over a repeated size now); results are bit for bit the same.
 - MLX: MemFlow and FlowFormer no longer stall for about 3 s on every image size they have not seen, NeuFlow v2 and ReCoVEr-MN for 0.3 to 0.9 s (M1 Pro: at most about 0.16 s over a repeated size now); outputs are bit for bit the same.
 - MLX: TotalSegmentator 3 runs 2.5 to 6 times faster at 3 and 6 mm on an M1 Pro: the resampled logits are interpolated and decided on the GPU, and the residual-encoder (`-small`) networks are hand-written instead of exported graphs.
