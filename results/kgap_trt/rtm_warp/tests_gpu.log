@@ -1,0 +1,46 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 32 items / 2 deselected / 30 selected
+
+tests/test_stereo_monster_gwc.py::test_selective_groupwise_volume[1-32-8] PASSED [  3%]
+tests/test_stereo_monster_gwc.py::test_selective_groupwise_volume[2-96-8] PASSED [  6%]
+tests/test_stereo_monster_gwc.py::test_selective_channels_last_matches_nchw[1-96-8-13-29] PASSED [ 10%]
+tests/test_stereo_monster_gwc.py::test_selective_channels_last_matches_nchw[2-32-8-7-33] PASSED [ 13%]
+tests/test_stereo_monster_gwc.py::test_selective_channels_last_matches_nchw[1-64-2-5-17] PASSED [ 16%]
+tests/test_stereo_monster_gwc.py::test_warp_sub_matches_torch[1-96-13-29] PASSED [ 20%]
+tests/test_stereo_monster_gwc.py::test_warp_sub_matches_torch[2-48-7-33] PASSED [ 23%]
+tests/test_stereo_monster_gwc.py::test_warp_sub_matches_torch[1-8-2-2] PASSED [ 26%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[disp_head-1] PASSED [ 30%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[disp_head-2] PASSED [ 33%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[motion-1] PASSED [ 36%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[motion-2] PASSED [ 40%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[motion_mix2-1] PASSED [ 43%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[motion_mix2-2] PASSED [ 46%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[conv_in_relu-1] PASSED [ 50%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[conv_in_relu-2] PASSED [ 53%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[conv_relu-1] PASSED [ 56%]
+tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[conv_relu-2] PASSED [ 60%]
+tests/test_rt_monster_relu_fusion.py::test_gru_fusion_matches_upstream[32-1] PASSED [ 63%]
+tests/test_rt_monster_relu_fusion.py::test_gru_fusion_matches_upstream[32-2] PASSED [ 66%]
+tests/test_rt_monster_relu_fusion.py::test_gru_fusion_matches_upstream[96-1] PASSED [ 70%]
+tests/test_rt_monster_relu_fusion.py::test_gru_fusion_matches_upstream[96-2] PASSED [ 73%]
+tests/test_rt_monster_relu_fusion.py::test_update_block_fill_matches_upstream[16-1] PASSED [ 76%]
+tests/test_rt_monster_relu_fusion.py::test_update_block_fill_matches_upstream[16-2] PASSED [ 80%]
+tests/test_rt_monster_relu_fusion.py::test_update_block_fill_matches_upstream[08-1] PASSED [ 83%]
+tests/test_rt_monster_relu_fusion.py::test_update_block_fill_matches_upstream[08-2] PASSED [ 86%]
+tests/test_rt_monster_relu_fusion.py::test_update_block_fill_matches_upstream[04-1] PASSED [ 90%]
+tests/test_rt_monster_relu_fusion.py::test_update_block_fill_matches_upstream[04-2] PASSED [ 93%]
+tests/test_rt_monster_relu_fusion.py::test_update_block_fill_matches_upstream[mix2-1] PASSED [ 96%]
+tests/test_rt_monster_relu_fusion.py::test_update_block_fill_matches_upstream[mix2-2] PASSED [100%]
+
+============================= slowest 5 durations ==============================
+98.84s call     tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[disp_head-1]
+0.58s call     tests/test_stereo_monster_gwc.py::test_selective_groupwise_volume[1-32-8]
+0.11s call     tests/test_rt_monster_relu_fusion.py::test_relu_fusion_is_exact[motion-1]
+0.05s call     tests/test_rt_monster_relu_fusion.py::test_update_block_fill_matches_upstream[16-1]
+0.05s setup    tests/test_stereo_monster_gwc.py::test_selective_groupwise_volume[1-32-8]
+================= 30 passed, 2 deselected in 101.34s (0:01:41) =================
+rc=0

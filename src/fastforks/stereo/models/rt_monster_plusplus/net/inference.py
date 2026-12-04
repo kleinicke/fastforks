@@ -106,19 +106,27 @@ def _selective(left, right, samples, depth, groups):
     return build_gwc_volume_selective(_nchw32(left), _nchw32(right), samples, depth, groups)
 
 
+def _flaws(feat_right, feat_left, disps):
+    """`warp(feat_right, d) - feat_left` per disparity: the update block's feature errors."""
+    fr, fl = _nchw32(feat_right), feat_left
+    # fp32 subtraction written straight to fl's layout / dtype (no fp32 copy of the 288-channel map; the update
+    # block's convs round it to fp16 anyway)
+    return [torch.sub(warp(fr, d), fl, out=torch.empty_like(fl)) for d in disps]
+
+
 @torch.no_grad()
-def forward_fast(self, image1, image2, selective=_selective, upsample=_spx_up):
+def forward_fast(self, image1, image2, selective=_selective, upsample=_spx_up, flaws=_flaws):
     """Test-mode forward after `prepare` (see the module docstring); returns the disparity [B, 1, H, W] (fp32).
 
-    `selective` builds the local group-wise volumes, `upsample(disp, logits, scale)` is `_spx_up` (the kernels path
-    passes fused versions)."""
+    `selective` builds the local group-wise volumes, `upsample(disp, logits, scale)` is `_spx_up`, `flaws` the warped
+    feature errors (the kernels path passes fused versions)."""
     mf = torch.channels_last if self.inf_cl else torch.contiguous_format
     with torch.autocast(image1.device.type, dtype=torch.float16, enabled=self.inf_half):
         return _forward(self, image1.contiguous(memory_format=mf), image2.contiguous(memory_format=mf), selective,
-                        upsample)
+                        upsample, flaws)
 
 
-def _forward(self, image1, image2, selective, upsample):
+def _forward(self, image1, image2, selective, upsample, flaws):
     dev = image1.device.type
     depth_mono, features_mono_left, features_mono_right = self.infer_mono(image1, image2)
     depth_mono = depth_mono.float()
@@ -195,16 +203,12 @@ def _forward(self, image1, image2, selective, upsample):
                       iter04=(self.args.n_gru_layers >= 1 and i >= 2))
             if i == 2 and itr == iters_list[2] - 1:  # last 1/4 iteration: dual-branch update (its mono half is unused)
                 with _f32(dev):
-                    fr, fl = _nchw32(feat_right), feat_left
-                    # fp32 subtraction written straight to fl's layout / dtype (no fp32 copy of the 288-channel map;
-                    # the update block's convs round it to fp16 anyway)
-                    flaw_mono = torch.sub(warp(fr, disp_mono_list[i]), fl, out=torch.empty_like(fl))
-                    flaw_stereo = torch.sub(warp(fr, disp), fl, out=torch.empty_like(fl))
+                    flaw_mono, flaw_stereo = flaws(feat_right, feat_left, (disp_mono_list[i], disp))
                     geo_feat_mono = _lookup(geo_fn, disp_mono_list[i], coords, nd, fdt)
                 net_list, mask_feat, delta_disp = self.update_block_mix_stereo(
                     net_list, inp_list, flaw_stereo, disp, geo_feat, flaw_mono, disp_mono_list[i], geo_feat_mono,
                     iter16=False, iter08=False)
-                del flaw_mono, flaw_stereo, geo_feat_mono, fr, fl
+                del flaw_mono, flaw_stereo, geo_feat_mono
             else:
                 net_list, mask_feat, delta_disp = self.update_block_list[i](net_list, inp_list, geo_feat, disp,
                                                                             disp_mono_list[i], **kw)

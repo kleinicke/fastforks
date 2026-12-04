@@ -1,4 +1,5 @@
-"""Selective RT-MonSter++ stereo warps, including the upstream grid convention and zero border."""
+"""Selective RT-MonSter++ stereo warps, including the upstream grid convention and zero border; the warped feature
+error (`warp_sub`) against the PyTorch `warp` - left."""
 
 from types import SimpleNamespace
 
@@ -6,7 +7,7 @@ import pytest
 import torch
 
 from fastforks.kernels import monster_gwc
-from fastforks.stereo.models.rt_monster_plusplus.net.inference import _lookup
+from fastforks.stereo.models.rt_monster_plusplus.net.inference import _flaws, _lookup
 from fastforks.stereo.models.rt_monster_plusplus.net.submodule import build_gwc_volume_selective
 
 
@@ -61,3 +62,27 @@ def test_lookup_in_fp16_matches_fp32_cast(ndisps) -> None:
     assert out.dtype == torch.float16
     assert out.is_contiguous(memory_format=torch.channels_last)
     assert torch.equal(out, ref.half())
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("batch", "channels", "h", "w"), [(1, 96, 13, 29), (2, 48, 7, 33), (1, 8, 2, 2)])
+def test_warp_sub_matches_torch(batch: int, channels: int, h: int, w: int) -> None:
+    """One fp16 channels-last pass = the fp32 border-padded `warp` minus left, rounded to fp16 (also into a slice)."""
+    torch.manual_seed(0)
+    left = torch.randn(batch, channels, h, w, device="cuda", dtype=torch.float16).contiguous(
+        memory_format=torch.channels_last
+    )
+    right = torch.randn_like(left)
+    disp = torch.rand(batch, 1, h, w, device="cuda") * (w + 8) - 4  # out of range on both sides
+    disp[:, :, 0, :2] = torch.tensor([0.0, float(w - 1)], device="cuda")
+    expected = _flaws(right, left, [disp])[0]
+    actual = monster_gwc.warp_sub(right, left, disp)
+    assert actual is not None
+    torch.testing.assert_close(actual, expected, rtol=1e-3, atol=1e-3)
+    buf = torch.zeros(batch, channels + 16, h, w, device="cuda", dtype=torch.float16).contiguous(
+        memory_format=torch.channels_last
+    )
+    monster_gwc.warp_sub(right, left, disp, buf, 8)
+    assert torch.equal(buf[:, 8 : 8 + channels], actual)
+    assert buf[:, :8].count_nonzero().item() == buf[:, 8 + channels :].count_nonzero().item() == 0
+    assert monster_gwc.warp_sub(right.contiguous(), left.contiguous(), disp) is None  # NCHW: caller's PyTorch path

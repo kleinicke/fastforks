@@ -29,7 +29,7 @@ from fastforks.shared.cnn_kernels import ACT, conv_ep, conv_ep_into, epilogue
 from fastforks.shared.depth_anything_v2 import use_fast_vit
 
 from ..net import submodule, update
-from ..net.inference import forward_fast, prepare
+from ..net.inference import _flaws, forward_fast, prepare
 from ..net.monster import Monster
 
 
@@ -359,6 +359,15 @@ def prepare_kernels(model: Monster, device: torch.device) -> Monster:
     return model
 
 
+def _flaws_kernels(feat_right: torch.Tensor, feat_left: torch.Tensor, disps: Sequence[torch.Tensor]) -> list:
+    """`monster_gwc.warp_sub` per disparity (one pass from the fp16 channels-last maps: no fp32 NCHW copy of the
+    right features, no fp32 warp output); the PyTorch path when the layout does not fit."""
+    out = [monster_gwc.warp_sub(feat_right, feat_left, d) for d in disps]
+    return out if all(o is not None for o in out) else _flaws(feat_right, feat_left, disps)
+
+
 def forward_kernels(model: Monster, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     """The portable test-mode forward; returns the disparity [B, H, W] (fp32)."""
-    return forward_fast(model, left, right, selective=monster_gwc.volume, upsample=stereo_ops.convex_upsample)[:, 0]
+    return forward_fast(
+        model, left, right, selective=monster_gwc.volume, upsample=stereo_ops.convex_upsample, flaws=_flaws_kernels
+    )[:, 0]

@@ -160,3 +160,57 @@ extern "C" __global__ void selective_cl(const half* left, const half* right, con
         }
     }
 }
+
+// RT-MonSter++ feature error: out = warp(right, disp) - left, written as fp16 into a channels-last slice. Same
+// arithmetic as the fp32 path (`warp`: grid x = 2 ((x - disp) / (w - 1)) - 1, y = 2 (y / (h - 1)) - 1, grid_sample
+// bilinear, border padding, align_corners=false; then the fp32 subtraction rounded to fp16). right / left: fp16
+// channels-last contiguous [B, H, W, C]; disp fp32 [B, 1, H, W]; out: pixel stride ostride (elements); one thread
+// per (pixel, 8 channels), C % 8 == 0.
+__device__ __forceinline__ void add8(float* acc, const half* p, bool ok, float wgt) {
+    if (!ok) return;
+    uint4 u = *reinterpret_cast<const uint4*>(p);
+    const __half2* h2 = reinterpret_cast<const __half2*>(&u);
+    #pragma unroll
+    for (int t = 0; t < 4; t++) {
+        float2 f = __half22float2(h2[t]);
+        acc[2*t] = fmaf(f.x, wgt, acc[2*t]);
+        acc[2*t+1] = fmaf(f.y, wgt, acc[2*t+1]);
+    }
+}
+
+extern "C" __global__ void warp_sub(const half* __restrict__ right, const half* __restrict__ left,
+        const float* __restrict__ disp, half* out, int ostride, int C, int h, int w, int64_t count) {
+    int c8 = C / 8;
+    for (int64_t i = int64_t(blockIdx.x)*blockDim.x+threadIdx.x; i < count; i += int64_t(gridDim.x)*blockDim.x) {
+        int q = int(i % c8);
+        int64_t p = i / c8;
+        int x = int(p % w), y = int((p / w) % h);
+        int64_t b = p / (int64_t(w) * h);
+        float gx = __fsub_rn(__fmul_rn(2.f, __fdiv_rn(__fsub_rn(float(x), disp[p]), float(w - 1))), 1.f);
+        float gy = __fsub_rn(__fmul_rn(2.f, __fdiv_rn(float(y), float(h - 1))), 1.f);
+        float ix = ((gx + 1.f) * w - 1.f) / 2.f, iy = ((gy + 1.f) * h - 1.f) / 2.f;
+        ix = fminf(float(w - 1), fmaxf(ix, 0.f));
+        iy = fminf(float(h - 1), fmaxf(iy, 0.f));
+        int x0 = int(floorf(ix)), y0 = int(floorf(iy)), x1 = x0 + 1, y1 = y0 + 1;
+        float nw = (x1 - ix) * (y1 - iy), ne = (ix - x0) * (y1 - iy), sw = (x1 - ix) * (iy - y0),
+              se = (ix - x0) * (iy - y0);
+        bool bx1 = x1 < w, by1 = y1 < h;
+        const half* r0 = right + ((b * h + y0) * w + x0) * C + q * 8;
+        int64_t ry = int64_t(w) * C;
+        float acc[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+        add8(acc, r0, true, nw);
+        add8(acc, r0 + C, bx1, ne);
+        add8(acc, r0 + ry, by1, sw);
+        add8(acc, r0 + ry + C, bx1 && by1, se);
+        uint4 lu = *reinterpret_cast<const uint4*>(left + p * C + q * 8);
+        const __half2* l2 = reinterpret_cast<const __half2*>(&lu);
+        uint4 o;
+        __half2* o2 = reinterpret_cast<__half2*>(&o);
+        #pragma unroll
+        for (int t = 0; t < 4; t++) {
+            float2 l = __half22float2(l2[t]);
+            o2[t] = __floats2half2_rn(acc[2*t] - l.x, acc[2*t+1] - l.y);
+        }
+        *reinterpret_cast<uint4*>(out + p * ostride + q * 8) = o;
+    }
+}
