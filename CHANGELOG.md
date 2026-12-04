@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- MLX PP-OCRv5 mobile in float16 (the default) found no text on larger images: the squeeze-excitation means overflowed
+  float16 and the detector map became NaN. They are summed in float32 now (the table page at 1.5x to 8x: 0 -> 12-13
+  lines, the counts MPS finds).
 - MLX PP-OCRv5 mobile: the learnable affine scales and biases are runtime inputs of the compiled kernels, so the blocks share Metal libraries (first call with detector and recogniser: 62 -> 33 libraries, 10.9 -> 4.3 s when the shader cache misses; M1 Pro; warm time, peak memory and outputs unchanged).
 - MLX DEFOM-Stereo: the scale lookups' factors are runtime inputs too (57 -> 50 libraries, 13.1 -> 11.3 s of library compilation on a shader cache miss; warm time and outputs unchanged).
 - MLX: DEFOM-Stereo stalls less at the first image size whose feature maps need a second partial sum in its instance norms (M1 Pro, `defom-stereo-vitl-sceneflow` 384x512 then 512x640: extra time of that call over a repeated one about 0.55 s to 0.025 s); outputs are bit for bit unchanged, warm speed and peak memory the same.

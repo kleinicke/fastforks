@@ -211,3 +211,18 @@ def test_line_matches_the_stepped_line() -> None:
         _db._line(got, p, q)
         _reference_line(want, p, q)
         assert np.array_equal(got, want), (p, q)
+
+
+def test_mlx_se_in_float16_on_a_large_map() -> None:
+    """MLX accumulates a float16 mean in float16: on a large map the squeeze-excitation gate became NaN."""
+    mx = pytest.importorskip("mlx.core")
+    from fastforks.ocr.models.ppocrv5 import mlx_net  # noqa: PLC0415 - needs mlx
+    from fastforks.ocr.models.ppocrv5.net.backbones import _SE  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    layer = _SE(8).eval()
+    x = torch.full((1, 8, 200, 200), 8.0)  # the float16 sum is 320000, past float16
+    with torch.no_grad():
+        want = layer(x).permute(0, 2, 3, 1).numpy()
+    got = mlx_net._se(layer, mx.float16)(mx.full((1, 200, 200, 8), 8.0, mx.float16))
+    np.testing.assert_allclose(np.array(got.astype(mx.float32)), want, rtol=2e-3, atol=2e-3)

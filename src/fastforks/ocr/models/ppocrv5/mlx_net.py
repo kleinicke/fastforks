@@ -176,7 +176,8 @@ def _se(layer: Any, dtype: mx.Dtype) -> Callable[[mx.array], mx.array]:  # noqa:
     c1, c2, slope = _Conv(layer.conv1, dtype), _Conv(layer.conv2, dtype), float(layer.slope)
 
     def run(x: mx.array) -> mx.array:
-        s = c2(_relu(c1(fixed_mean(x, (1, 2)))))
+        # summed in float32: MLX accumulates a float16 mean in float16, which overflows on larger images (NaN maps)
+        s = c2(_relu(c1(fixed_mean(x.astype(mx.float32), (1, 2)).astype(x.dtype))))
         return x * _hardsigmoid(s, slope)
 
     return run
