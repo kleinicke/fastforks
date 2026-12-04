@@ -1,0 +1,69 @@
+diff --git a/src/fastforks/depth/models/metric3d/model.py b/src/fastforks/depth/models/metric3d/model.py
+index 03ef7c2d5..fb329a11e 100644
+--- a/src/fastforks/depth/models/metric3d/model.py
++++ b/src/fastforks/depth/models/metric3d/model.py
+@@ -325,15 +325,49 @@ def _decode(dec: Any, tokens: torch.Tensor, b: int, gh: int, gw: int) -> torch.T
+     ub = dec.update_block
+     mask = None
+     for i in range(dec.iters):
+-        net = ub(net, inp, iter32=True, iter16=False, iter08=False, update=False)
+-        net = ub(net, inp, iter32=True, iter16=True, iter08=False, update=False)
+-        net, mask, delta = ub(net, inp, None, flow, iter32=True, iter16=True, return_mask=i + 1 == dec.iters)
++        mask, delta = _iteration(ub, net, inp, flow, return_mask=i + 1 == dec.iters)
+         flow = flow + delta
+     up = dec.upsample_flow(flow, mask)
+     depth = dec.clamp(up[:, :1] * dec.regress_scale + dec.max_val)
+     return torch.cat([depth, up[:, 1:2], norm_normalize(up[:, 2:])[:, :3]], 1)
+ 
+ 
++def _resample(x: torch.Tensor, dest: torch.Tensor) -> torch.Tensor:
++    """Upstream `interp` without its float32 round trip (bit-equal).
++
++    The CUDA bilinear kernel computes fp16 inputs in float32 and rounds once on store, as the cast of upstream's
++    float32 result does.
++    """
++    with torch.autocast("cuda", enabled=False):
++        return F.interpolate(x, dest.shape[2:], mode="bilinear", align_corners=True)
++
++
++def _iteration(
++    ub: Any,  # noqa: ANN401 - the vendored BasicMultiUpdateBlock
++    net: list[torch.Tensor],
++    inp: list[list[torch.Tensor | None]],
++    flow: torch.Tensor,
++    *,
++    return_mask: bool,
++) -> tuple[torch.Tensor | None, torch.Tensor]:
++    """One decoder iteration, `net` updated in place: upstream's three update-block calls (gru32; gru32 + gru16; all).
++
++    A pooled or resampled state is computed once while its source is unchanged: 3 pools and 4 resamples instead of 5
++    and 5.
++    """
++    pool = F.avg_pool2d  # upstream pool2x: 3x3, stride 2, padding 1
++    p1 = pool(net[1], 3, stride=2, padding=1)
++    net[2] = ub.gru32(net[2], *inp[2], p1)
++    net[2] = ub.gru32(net[2], *inp[2], p1)  # net[1] unchanged
++    p0 = _resample(pool(net[0], 3, stride=2, padding=1), net[1])
++    net[1] = ub.gru16(net[1], *inp[1], p0, _resample(net[2], net[1]))
++    net[2] = ub.gru32(net[2], *inp[2], pool(net[1], 3, stride=2, padding=1))
++    net[1] = ub.gru16(net[1], *inp[1], p0, _resample(net[2], net[1]))  # net[0] unchanged
++    net[0] = ub.gru08(net[0], *inp[0], flow, _resample(net[1], net[0]))
++    mask = 0.25 * ub.mask(net[0]) if return_mask else None
++    return mask, ub.flow_head(net[0])
++
++
+ def _gate_context(c: torch.Tensor) -> list[torch.Tensor | None]:
+     """[update + reset, None, candidate] context, each contiguous like the gate convs' outputs (`_gru_joint_context`).
+ 
+@@ -346,9 +380,8 @@ def _gate_context(c: torch.Tensor) -> list[torch.Tensor | None]:
+ 
+ 
+ def _hacc_forward(self: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+-    return cudnn_hacc.conv_half_acc(  # ty: ignore[invalid-argument-type]
+-        x.half(), self.weight, self.bias, list(self.padding), list(self.stride), fuse_bias=True
+-    )
++    pad, stride = list(self.padding), list(self.stride)
++    return cudnn_hacc.conv_half_acc(x.half(), self.weight, self.bias, pad, stride, fuse_bias=True)  # ty: ignore
+ 
+ 
+ def _hacc_convs(module: nn.Module) -> int:

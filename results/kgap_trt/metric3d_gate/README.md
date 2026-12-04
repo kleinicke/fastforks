@@ -40,3 +40,28 @@ The outputs differ by fp16 rounding.
 - `test_golden.py::test_gpu[metric3d-vit-large@1-kernels]`.
 
 `tests.log` also passes the `@1-portable` golden.
+
+## 3. `_iteration`: one decoder step without the update block's re-pools (not bit-equal, golden passes)
+
+On commit 8d2f0654c plus `change_iter.diff`. `_decode` calls `BasicMultiUpdateBlock` three times per step
+(iter32 / iter16 / iter08). Each call re-pools and re-interpolates its neighbours, and `interp` round-trips through
+float32. `_iteration` runs the same GRU sequence and keeps two things:
+- `pool2x(net[1])` is reused for the two leading gru32 calls, since net[1] does not change between them;
+- `interp(pool2x(net[0]))` is reused for both gru16 calls, since net[0] does not change between them.
+
+The resample runs in the input dtype (`_resample`). `resample_eq.py` / `resample_eq.log` show it is bit-equal for
+NCHW inputs, but the channels-last fp16 kernel differs by 1 fp16 ulp on about 0.01 % of values. The mask head only
+runs on the last step, as before.
+
+`ab_iter.py` / `ab_iter.log`, with changes 1 and 2 in both variants:
+
+| input | base ms | new ms | peak alloc / reserved |
+|---|---|---|---|
+| 994x1482 | 107.0 / 107.5 | 105.36 / 105.73 | within +-30 MB |
+| 518x770 | 106.83 / 107.25 | 105.14 / 105.27 | within +-30 MB |
+
+`tests_iter.log` passes:
+- the new CPU fp32 bit-exact test against the three update-block calls,
+  `test_metric3d_iteration_matches_update_block_calls[False|True]`;
+- all other metric3d unit tests;
+- `test_golden.py::test_gpu[metric3d-vit-large@1-kernels]`.

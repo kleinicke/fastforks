@@ -14,7 +14,7 @@ from fastforks._core import registry
 from fastforks.depth.models.depth_anything_v2 import model as dav2_model
 from fastforks.depth.models.depth_anything_v2.model import network_size
 from fastforks.depth.models.metric3d import model as metric3d_model
-from fastforks.depth.models.metric3d.net.raft_depth_normal_dpt5 import ConvGRU
+from fastforks.depth.models.metric3d.net.raft_depth_normal_dpt5 import BasicMultiUpdateBlock, ConvGRU
 from fastforks.depth.models.moge import model as moge_model
 from fastforks.depth.models.unidepth_v2.model import _prepare, _restore
 from fastforks.depth.models.unidepth_v2.net.utils import PinholeCamera
@@ -282,6 +282,30 @@ def test_metric3d_joint_gate_context_matches_convgru(path):
         else:  # not eager CUDA: the context is split again for the vendored forward
             got = metric3d_model._inference_gru(gru, h, czr, None, cq, x)
     torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-6)
+
+
+@pytest.mark.parametrize("return_mask", [False, True])
+def test_metric3d_iteration_matches_update_block_calls(return_mask):
+    """`_iteration` (pools / resamples reused, resampled in the input dtype) equals the three update-block calls."""
+    torch.manual_seed(0)
+    ub = BasicMultiUpdateBlock(metric3d_model._config(), hidden_dims=[4, 6, 8], out_dims=6)
+    for p in ub.parameters():
+        torch.nn.init.normal_(p, std=0.1)
+    net = [torch.randn(1, c, h, w) for c, (h, w) in zip((8, 6, 4), ((12, 20), (7, 11), (4, 6)), strict=True)]
+    inp = [list(torch.randn(1, 3 * n.shape[1], *n.shape[2:]).chunk(3, dim=1)) for n in net]
+    flow = torch.randn(1, 6, 12, 20)
+    want = list(net)
+    want = ub(want, inp, iter32=True, iter16=False, iter08=False, update=False)
+    want = ub(want, inp, iter32=True, iter16=True, iter08=False, update=False)
+    want, want_mask, want_delta = ub(want, inp, None, flow, iter32=True, iter16=True, return_mask=return_mask)
+    got = list(net)
+    mask, delta = metric3d_model._iteration(ub, got, inp, flow, return_mask=return_mask)
+    for a, b in zip([*got, delta], [*want, want_delta], strict=True):
+        torch.testing.assert_close(a, b, rtol=0, atol=0)
+    if return_mask:
+        torch.testing.assert_close(mask, want_mask, rtol=0, atol=0)
+    else:
+        assert mask is None
 
 
 @pytest.mark.slow
