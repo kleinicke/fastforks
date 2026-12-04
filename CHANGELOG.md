@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX: DEFOM-Stereo stalls less at the first image size whose feature maps need a second partial sum in its instance norms (M1 Pro, `defom-stereo-vitl-sceneflow` 384x512 then 512x640: extra time of that call over a repeated one about 0.55 s to 0.025 s); outputs are bit for bit unchanged, warm speed and peak memory the same.
 - MLX: NeuFlow v2 and MemFlow stall less at the first image size of a process that is large enough for MLX's Winograd convolutions after a smaller one (float16, M1 Pro, 384x512 then 512x640: extra time of that call over a repeated one `neuflow-v2-sintel` up to about 0.7 s to 0.01 s, `memflow-kitti` about 0.5 s to 0.02 s); outputs are bit for bit unchanged, warm speed and peak memory the same.
 - MLX: the filter weights of antialiased resizes are computed about 50 times faster on an image size not seen before (M1 Pro, `romav2` in its default `kernels` mode: extra time of a new size over a repeated one 0.09 to 0.15 s, now at most about 0.01 s; the other models that downscale their input this way gain up to some tens of ms); outputs are bit for bit unchanged, warm speed and peak memory the same.
 - MLX: OMNI-DC stalls less on an image size it has not seen: its position table is resized over the two taps only instead of through a dense matrix (M1 Pro, `omni-dc`, together with the faster bicubic resize: extra time of a new size over a repeated one about 0.15 s to 0.045 s); outputs are bit for bit unchanged, warm speed and peak memory the same.

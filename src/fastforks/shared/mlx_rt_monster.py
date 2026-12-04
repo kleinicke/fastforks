@@ -85,16 +85,29 @@ def _conv_bands(x: mx.array, c: bl.Conv) -> mx.array:
     return mx.concatenate(outs, axis=1)
 
 
+def _total(parts: list[mx.array]) -> mx.array:
+    """The sum of the block sums, left to right, each addition outside a compiled caller's fused kernels.
+
+    Their number follows the map size: fused in, every new number built further kernels (about 0.25 s each).
+    """
+    total = parts[0]
+    for part in parts[1:]:
+        total = cc.unfused(total + part)
+    return total
+
+
 def _inorm(x: mx.array) -> mx.array:
     """`bl.inorm` of one sample without float32 copies of the map: float32 block sums, one fused normalise-and-cast."""
     c = x.shape[-1]
     flat = x.reshape(-1, c)
     rows = flat.shape[0]
     step = max(1, (st.STATS_CHUNK_MB << 20) // (4 * c))
-    blocks = [flat[i : i + step].astype(mx.float32) for i in range(0, rows, step)]
+    # `unfused`: a single block's float32 copy is not merged with the cast of the pass below, whose kernel is then the
+    # same one for any number of blocks
+    blocks = [cc.unfused(flat[i : i + step]).astype(mx.float32) for i in range(0, rows, step)]
     rows = runtime_scalar(rows, mx.float32)
-    mean = sum(mx.sum(f, axis=0) for f in blocks) / rows
-    var = sum(mx.sum(mx.square(f - mean), axis=0) for f in blocks) / rows
+    mean = _total([mx.sum(f, axis=0) for f in blocks]) / rows
+    var = _total([mx.sum(mx.square(f - mean), axis=0) for f in blocks]) / rows
     scale = mx.rsqrt(mx.maximum(var, 0) + bl.IN_EPS)
     return st._affine_cast(flat, scale, -mean * scale).reshape(x.shape)  # noqa: SLF001
 

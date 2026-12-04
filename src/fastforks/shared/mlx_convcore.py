@@ -28,7 +28,7 @@ _KERNELS: bool = (
 # `GraphNet` option: half Winograd 3x3 convs run in float32
 _HALF_WINO_F32: bool | str | tuple[tuple[int, int], ...] = False
 
-# `_HALF_WINO_F32` value: every such conv, its two casts kept out of a compiled caller's fused kernels (`_unfused`)
+# `_HALF_WINO_F32` value: every such conv, its two casts kept out of a compiled caller's fused kernels (`unfused`)
 UNFUSED_CASTS = "unfused-casts"
 
 
@@ -272,7 +272,7 @@ def _wino_bytes(positions: int, cin: int, cout: int, dtype: mx.Dtype) -> int:
     return 4 * positions * (cin + cout) * dtype.size
 
 
-def _unfused(x: mx.array) -> mx.array:
+def unfused(x: mx.array) -> mx.array:
     """`x` itself (no copy) behind a primitive `mx.compile` does not fuse across (`stop_gradient` is fused through)."""
     return mx.depends(x, x)
 
@@ -307,8 +307,8 @@ def _conv2d(
             return f32.astype(xl.dtype)
         # Fused into the caller's chains, the casts make the maps that reach MLX's Winograd build other kernels than
         # smaller maps (about 0.2 s each at the first such size in a process). Not free for every net: opt-in.
-        f32 = _conv2d(_unfused(xl).astype(mx.float32), wl.astype(mx.float32), stride, padding, dilation, groups)
-        return _unfused(f32.astype(xl.dtype))
+        f32 = _conv2d(unfused(xl).astype(mx.float32), wl.astype(mx.float32), stride, padding, dilation, groups)
+        return unfused(f32.astype(xl.dtype))
     if ALIGN_OFF:
         return mx.conv2d(xl, wl, stride=stride, padding=padding, dilation=dilation, groups=groups)
     if (
