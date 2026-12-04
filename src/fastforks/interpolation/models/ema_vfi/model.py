@@ -33,6 +33,7 @@ from fastforks.shared.up_deconv import parity_weight
 
 from .net import MotionFormer, MultiScaleFlow
 from .net.feature_extractor import Mlp, window_partition, window_reverse
+from .net.flow_estimation import Head
 from .params import Params
 
 if TYPE_CHECKING:
@@ -41,7 +42,6 @@ if TYPE_CHECKING:
     from fastforks.interpolation._runner import Context
 
     from .net.feature_extractor import InterFrameAttention, MotionFormerBlock
-    from .net.flow_estimation import Head
 
 Cache = dict[tuple[Any, ...], Any]
 
@@ -246,7 +246,10 @@ def _head(
         if s != 4:  # noqa: PLR2004
             flow = F.interpolate(flow, scale_factor=4.0 / s, mode="bilinear", align_corners=False) * 4.0 / s
         xs = (*xs, flow)
-    y = hd.conv(torch.cat((motion, *(x.to(motion.dtype, memory_format=fmt) for x in xs)), 1)).float()
+    pieces = [motion, *(x.to(motion.dtype, memory_format=fmt) for x in xs)]
+    if pad := getattr(hd, "pad_in", 0):  # Kernels: zero channels up to the padded first conv's multiple of 8
+        pieces.append(motion.new_zeros((motion.shape[0], pad, *motion.shape[2:])).to(memory_format=fmt))
+    y = hd.conv(torch.cat(pieces, 1)).float()
     if s != 4:  # noqa: PLR2004
         y = F.interpolate(y, scale_factor=s // 4, mode="bilinear", align_corners=False)
         return y[:, :4] * (s // 4), y[:, 4:5]
@@ -464,6 +467,22 @@ def _fusable(m: torch.nn.Module, act: torch.nn.Module) -> bool:
     )
 
 
+def _pad_head_input(hd: Head) -> None:
+    """Zero-pad the head's first conv to a multiple of 8 input channels; `_head` appends the zero channels.
+
+    cuDNN otherwise pads the 49/70-channel NHWC input itself on every call (a full extra copy at the head's size).
+    """
+    conv = hd.conv[0][0]
+    pad = -conv.in_channels % 8
+    if pad:
+        w = conv.weight.detach()
+        fmt = torch.channels_last if w.is_contiguous(memory_format=torch.channels_last) else torch.contiguous_format
+        w = F.pad(w, (0, 0, 0, 0, 0, pad)).contiguous(memory_format=fmt)
+        conv.weight = torch.nn.Parameter(w, requires_grad=False)
+        conv.in_channels += pad
+        hd.pad_in = pad
+
+
 def _sequential(seq: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
     """The Sequential with each (conv, PReLU) pair as one conv + epilogue."""
     mods = list(seq)
@@ -513,6 +532,9 @@ class Kernels(Portable):
                 dw = m.dwconv.dwconv
                 dw.register_buffer("w_rsc", dw.weight.detach()[:, 0].permute(1, 2, 0).contiguous(), persistent=False)
                 override(m, _mlp)
+        for hd in self.net.modules():
+            if base_type(hd) is Head:
+                _pad_head_input(hd)
         after = cudnn_hacc.capture_after()
         self.graphs = (
             GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)

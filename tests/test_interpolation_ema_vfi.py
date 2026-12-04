@@ -16,11 +16,14 @@ from fastforks.interpolation.models.ema_vfi.model import (
     Params,
     _config,
     _frame,
+    _head,
     _interpolate,
+    _pad_head_input,
     _warp,
     _warp_pair,
 )
 from fastforks.interpolation.models.ema_vfi.net import MotionFormer, MultiScaleFlow
+from fastforks.interpolation.models.ema_vfi.net.flow_estimation import Head
 from fastforks.kernels import ema_warp
 
 if TYPE_CHECKING:
@@ -147,3 +150,21 @@ def test_refine_warped_tta_replay_matches_staged(weights: Path) -> None:
         with fp16_accumulate():
             reference = _frame(runner.net, (b, a), t, runner.cache, tta=True)
     torch.testing.assert_close(actual, reference, atol=0, rtol=0)
+
+
+@pytest.mark.parametrize(("in_planes", "in_else", "flow"), [(64, 17, 4), (128, 6, 0), (128, 17, 4)])
+def test_padded_head_input_keeps_output(in_planes: int, in_else: int, flow: int) -> None:
+    """The head's first conv zero-padded to a multiple of 8 inputs, fed zero channels, gives the same flow and mask."""
+    torch.manual_seed(0)
+    hd = Head(in_planes, 8, 16, in_else).eval()
+    motion = torch.randn(1, in_planes * 2, 6, 5)
+    xs = (torch.randn(1, in_else - flow, 48, 40),)
+    f = torch.randn(1, 4, 48, 40) if flow else None
+    fmt = torch.contiguous_format
+    with torch.no_grad():
+        want = _head(hd, motion, xs, f, fmt)
+        _pad_head_input(hd)
+        got = _head(hd, motion, xs, f, fmt)
+    assert hd.conv[0][0].in_channels % 8 == 0
+    for a, b in zip(got, want, strict=True):
+        torch.testing.assert_close(a, b, rtol=1e-5, atol=1e-5)

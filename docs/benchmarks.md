@@ -1671,10 +1671,10 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | time (ms): original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|
-| ema-vfi | 296 | 233 | 139 | 2.1x | 1.7x | 3940 / 4290 | 1659 / 2082 | 1611 / 1924 |
-| ema-vfi-small | 121 | 89.4 | 54.2 | 2.2x | 1.7x | 2272 / 2384 | 1614 / 1792 | 987 / 1292 |
-| ema-vfi-small-t | 114 | 89.4 | 54.1 | 2.1x | 1.7x | 2272 / 2384 | 1614 / 1792 | 987 / 1292 |
-| ema-vfi-t | 287 | 233 | 139 | 2.1x | 1.7x | 3940 / 4290 | 2827 / 3184 | 1611 / 1924 |
+| ema-vfi | 296 | 233 | 138 | 2.1x | 1.7x | 3940 / 4290 | 1659 / 2082 | 1601 / 1924 |
+| ema-vfi-small | 121 | 89.4 | 53.6 | 2.3x | 1.7x | 2272 / 2384 | 1614 / 1792 | 977 / 1292 |
+| ema-vfi-small-t | 114 | 89.4 | 53.5 | 2.1x | 1.7x | 2272 / 2384 | 1614 / 1792 | 977 / 1292 |
+| ema-vfi-t | 287 | 233 | 138 | 2.1x | 1.7x | 3940 / 4290 | 2827 / 3184 | 1601 / 1924 |
 | film | 464 | 412 | 201 | 2.3x | 2.1x | 2953 / 3556 | 2397 / 2702 | 1961 / 2616 |
 | gimm-vfi-r | OOM | 2528 | 1521 | – | 1.7x | – | 5394 / 6518 | 4511 / 5282 |
 | gimm-vfi-r-p | OOM | 2528 | 1520 | – | 1.7x | – | 5394 / 6518 | 4511 / 5282 |
@@ -3037,10 +3037,10 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | track-on-r | 16x256x256 | 1086 ms | – | fails: unsupported: torch.export stops at the data-dependent query  | – | – | – | 1607 / 1930 | – | – | – |
 | track-on2 | 480x854 | 1159 ms | 1075 ms | public API unavailable | 1073 ms | 60.0 s | – | 1030 / 1190 | 1340 / 1454 | 975 / 1158 | – |
 | track-on2 | 16x256x256 | 1092 ms | – | 961 ms, fp32 engine (eight-frame encoder chunks with eager recurrent decoder, 16-frame clip) | – | – | 46.3 s | 1607 / 1930 | – | – | 1979 / 2288 |
-| ema-vfi | 1080x1920 | 233 ms | 165 ms | 124 ms | 139 ms | 90.6 s | 90.9 s | 1659 / 2082 | 3325 / 3542 | 1611 / 1924 | 1719 / 1786 |
-| ema-vfi-small | 1080x1920 | 89.4 ms | 59.6 ms | 43.7 ms | 54.2 ms | 78.5 s | 67.6 s | 1614 / 1792 | 1809 / 1890 | 987 / 1292 | 1018 / 1110 |
-| ema-vfi-small-t | 1080x1920 | 89.4 ms | 59.8 ms | 43.4 ms | 54.1 ms | 77.9 s | 68.8 s | 1614 / 1792 | 1809 / 1890 | 987 / 1292 | 1018 / 1110 |
-| ema-vfi-t | 1080x1920 | 233 ms | 165 ms | 125 ms | 139 ms | 84.6 s | 91.5 s | 2827 / 3184 | 3325 / 3702 | 1611 / 1924 | 1719 / 1766 |
+| ema-vfi | 1080x1920 | 233 ms | 165 ms | 124 ms | 138 ms | 90.6 s | 90.9 s | 1659 / 2082 | 3325 / 3542 | 1601 / 1924 | 1719 / 1786 |
+| ema-vfi-small | 1080x1920 | 89.4 ms | 59.6 ms | 43.7 ms | 53.6 ms | 78.5 s | 67.6 s | 1614 / 1792 | 1809 / 1890 | 977 / 1292 | 1018 / 1110 |
+| ema-vfi-small-t | 1080x1920 | 89.4 ms | 59.8 ms | 43.4 ms | 53.5 ms | 77.9 s | 68.8 s | 1614 / 1792 | 1809 / 1890 | 977 / 1292 | 1018 / 1110 |
+| ema-vfi-t | 1080x1920 | 233 ms | 165 ms | 125 ms | 138 ms | 84.6 s | 91.5 s | 2827 / 3184 | 3325 / 3702 | 1601 / 1924 | 1719 / 1766 |
 | film | 1080x1920 | 412 ms | 332 ms | 189 ms | 201 ms | 41.1 s | 203 s | 2397 / 2702 | 2666 / 3192 | 1961 / 2616 | 2658 / 2658 |
 | gimm-vfi-r | 1080x1920 | 2528 ms | 1498 ms | public API unavailable | 1521 ms | 307 s | – | 5394 / 6518 | 12051 / 12880 | 4511 / 5282 | – |
 | gimm-vfi-r | 480x854 | 468 ms | – | fails: unsupported: the TensorRT 11 ONNX parser rejects the node_sc | 289 ms | – | – | 1574 / 1674 | – | 1388 / 1618 | – |
