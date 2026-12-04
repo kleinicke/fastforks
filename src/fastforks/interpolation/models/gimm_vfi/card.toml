@@ -40,7 +40,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["raft_flow", "cudnn_hacc", "ema_warp", "gimm_splat"]  # correlation windows, half-accumulating convolutions, decoder warps and packed linear splats
+kernels = ["raft_flow", "cudnn_hacc", "ema_warp", "gimm_splat", "sr_conv", "sr_ops"]  # correlation windows, half-accumulating convolutions, decoder warps, packed linear splats and the decoder convs with fused PReLU / residual epilogues
 
 [[papers]]
 title = "Generalizable Implicit Motion Modeling for Video Frame Interpolation"
