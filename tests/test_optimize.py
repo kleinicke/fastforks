@@ -13,7 +13,7 @@ from torch import fx, nn
 
 from fastforks._core.deferred_init import deferred_init
 from fastforks._core.errors import BackendUnavailableError, OptionsError
-from fastforks._optimize import COVERED, FastModel, _family, cnn, fold, optimize, patch
+from fastforks._optimize import COVERED, FastModel, _family, cnn, fold, ops, optimize, patch
 
 
 class _Tiny(nn.Module):
@@ -642,3 +642,20 @@ def test_replace_maxpool_functional():
     assert targets.count(conv_ops.maxpool) == 2
     x = torch.randn(1, 8, 9, 9)
     assert torch.equal(gm(x), net(x))
+
+
+@pytest.mark.parametrize(
+    ("c", "k", "hw", "stride", "narrow"),
+    [
+        (48, 48, (540, 960), 1, True),  # hrnet-w48 branch: 16-wide gconv2 tiles, big -> CUTLASS
+        (32, 48, (540, 960), 2, True),
+        (48, 48, (4, 64), 1, False),  # tiny: gconv2 wins
+        (48, 32, (540, 960), 1, False),  # K % 32 == 0: wide tiles
+        (48, 64, (540, 960), 1, False),
+        (32, 16, (540, 960), 1, False),  # one 16-channel tile
+    ],
+)
+def test_conv_tc_routes_narrow_tiles_to_cutlass(c, k, hw, stride, narrow) -> None:
+    x = torch.empty(1, c, *hw, device="meta")
+    w = torch.empty(k, c, 3, 3, device="meta")
+    assert ops._tc_narrow(x, w, (stride, stride)) is narrow
