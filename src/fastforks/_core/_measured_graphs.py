@@ -54,10 +54,10 @@ _CRESTEREO_KERNELS = (
     "cudnn_hacc@cudnn92400",
     "cutlass_conv@988138e042cb:sm_120",
     "fastbb@7d058322634d:sm_120",
-    "igev@f075827d68c6:sm_120",
+    "igev@9e0975f1e04d:sm_120",
 )
 _DINOV3_CONVNEXT_KERNELS = ("fs@f6f8de2cca1e:sm_120", "fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120")
-_IGEV_KERNELS = ("cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "igev@f075827d68c6:sm_120")
+_IGEV_KERNELS = ("cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "igev@9e0975f1e04d:sm_120")
 # u2net-class nets launch only igev's affine/act kernels; their pins follow the shipped igev build (9e0975f1e04d).
 _U2NET_KERNELS = (
     "cudnn_hacc@cudnn92400",
@@ -1534,7 +1534,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch3.jsonl
     ("bisenet-face-parsing@1", "kernels", "float16", "f32-bchw-contiguous", (1024, 2048)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "igev@f075827d68c6:sm_120"),
+            ("cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "igev@9e0975f1e04d:sm_120"),
             ("468e13ca13a9b43cc0881a9f99083a430e9c0a38abd935431d1c28ee94b26567",),
         ),
         _TORCH_214_NATIVE,
@@ -2110,7 +2110,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
                 "cudnn_hacc@cudnn92400",
                 "cutlass_conv@988138e042cb:sm_120",
                 "group_silu@235de3003a5f:sm_120",
-                "igev@f075827d68c6:sm_120",
+                "igev@9e0975f1e04d:sm_120",
             ),
             ("1009e537e0c2a07d4cabce6355f53cb66767cd4b4297ec7a4a64ca4b8a5684b7",),
         ),
