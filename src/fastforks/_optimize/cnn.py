@@ -126,10 +126,23 @@ def pad_stem(gm: fx.GraphModule) -> bool:
 # --- conv fusion ------------------------------------------------------------------------------------------------
 
 
-def fold_layer_scale(gm: fx.GraphModule) -> int:
-    """Conv2d -> mul(per-channel constant gamma)  ==>  gamma folded into the conv (timm LayerScale2d).
+def _gamma(other: object) -> object:
+    """The parameter node of a per-channel constant: `get_attr`, or its `reshape` / `view` (timm's `LayerScale2d`)."""
+    if (
+        isinstance(other, fx.Node)
+        and other.op == "call_method"
+        and other.target in {"reshape", "view"}
+        and isinstance(other.args[0], fx.Node)
+    ):
+        return other.args[0]
+    return other
 
-    Lets the following residual add fuse into the conv epilogue. Dropout calls (eval: identity) are dropped first.
+
+def fold_layer_scale(gm: fx.GraphModule) -> int:
+    """Conv2d / BatchNorm2d -> mul(per-channel constant gamma)  ==>  gamma folded into the conv / the norm's affine.
+
+    Lets the following residual add fuse into the conv epilogue (a BatchNorm2d folds into its conv later). Dropout
+    calls (eval: identity) are dropped first.
     """
     mods = _mods(gm)
     g = gm.graph
@@ -142,22 +155,25 @@ def fold_layer_scale(gm: fx.GraphModule) -> int:
     n = 0
     for node in list(g.nodes):
         m = _module(mods, node)
-        if not is_base(m, nn.Conv2d) or len(node.users) != 1:
+        conv = is_base(m, nn.Conv2d)
+        if not (conv or (is_base(m, nn.BatchNorm2d) and m.affine)) or len(node.users) != 1:
             continue
         u = next(iter(node.users))
         if not (
             u.op == "call_function" and u.target in {operator.mul, torch.mul} and len(u.args) == _BIN and not u.kwargs
         ):
             continue
-        other = u.args[1] if u.args[0] is node else u.args[0]
+        other = _gamma(u.args[1] if u.args[0] is node else u.args[0])
         if not (isinstance(other, fx.Node) and other.op == "get_attr"):
             continue
         gam = params.get(str(other.target))
-        if gam is None or gam.numel() != m.out_channels or uses[str(node.target)] != 1:
+        channels = m.out_channels if conv else m.num_features
+        if gam is None or gam.numel() != channels or uses[str(node.target)] != 1:
             continue
         with torch.no_grad():
             gv = gam.detach().reshape(-1).float()
-            m.weight.data = (m.weight.float() * gv.view(-1, 1, 1, 1)).to(m.weight.dtype)
+            scale = gv.view(-1, 1, 1, 1) if conv else gv
+            m.weight.data = (m.weight.float() * scale).to(m.weight.dtype)
             if m.bias is not None:
                 m.bias.data = (m.bias.float() * gv).to(m.bias.dtype)
         u.replace_all_uses_with(node)

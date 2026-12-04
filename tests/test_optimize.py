@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import operator
 import platform
 
 import pytest
@@ -421,6 +422,32 @@ def test_kernel_passes_leave_a_conv_with_a_second_use_alone(second_use):
     gm = fx.symbolic_trace(_Stem(second_use=second_use))
     assert cnn.pad_stem(gm) is not second_use
     assert gm.stem.weight.shape[1] == (3 if second_use else 8)
+
+
+class _ScaledBn(nn.Module):
+    """timm's ConvNorm + LayerScale2d: the gamma reaches the multiply through a `reshape`."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.conv = nn.Conv2d(4, 6, 1)
+        self.bn = nn.BatchNorm2d(6)
+        self.gamma = nn.Parameter(torch.randn(6) + 2)
+
+    def forward(self, x):
+        return self.gamma.reshape(1, -1, 1, 1) * self.bn(self.conv(x))
+
+
+def test_fold_layer_scale_into_a_batchnorm() -> None:
+    torch.manual_seed(0)
+    m = _ScaledBn().eval()
+    m.bn.running_mean.normal_()
+    m.bn.running_var.uniform_(0.5, 2)
+    gm = fx.symbolic_trace(copy.deepcopy(m))
+    x = torch.randn(2, 4, 5, 5)
+    with torch.inference_mode():
+        assert cnn.fold_layer_scale(gm) == 1
+        assert not any(n.target in {operator.mul, torch.mul} for n in gm.graph.nodes)
+        assert (gm(x) - m(x)).abs().max() < 1e-5
 
 
 @pytest.mark.slow
