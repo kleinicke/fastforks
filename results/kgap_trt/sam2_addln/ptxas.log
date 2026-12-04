@@ -1,0 +1,42 @@
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function 'window_norm4_v8' for 'sm_120'
+ptxas info    : Function properties for window_norm4_v8
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 64 registers, used 0 barriers
+ptxas info    : Compile time = 58.746 ms
+ptxas info    : Compiling entry function 'window_norm4_v4' for 'sm_120'
+ptxas info    : Function properties for window_norm4_v4
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 45 registers, used 0 barriers
+ptxas info    : Compile time = 36.683 ms
+ptxas info    : Compiling entry function 'window_norm4_v2' for 'sm_120'
+ptxas info    : Function properties for window_norm4_v2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 34 registers, used 0 barriers
+ptxas info    : Compile time = 26.064 ms
+ptxas info    : Compiling entry function 'window_norm4_v1' for 'sm_120'
+ptxas info    : Function properties for window_norm4_v1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 29 registers, used 0 barriers
+ptxas info    : Compile time = 21.856 ms
+ptxas info    : Compiling entry function 'window_norm8_v8' for 'sm_120'
+ptxas info    : Function properties for window_norm8_v8
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 107 registers, used 0 barriers
+ptxas info    : Compile time = 81.661 ms
+ptxas info    : Compiling entry function 'window_norm8_v4' for 'sm_120'
+ptxas info    : Function properties for window_norm8_v4
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 61 registers, used 0 barriers
+ptxas info    : Compile time = 46.338 ms
+ptxas info    : Compiling entry function 'window_norm8_v2' for 'sm_120'
+ptxas info    : Function properties for window_norm8_v2
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 32.383 ms
+ptxas info    : Compiling entry function 'window_norm8_v1' for 'sm_120'
+ptxas info    : Function properties for window_norm8_v1
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers
+ptxas info    : Compile time = 24.167 ms
+rc=0

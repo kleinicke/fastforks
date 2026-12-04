@@ -1,0 +1,69 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[sam2.1-hiera-tiny@1-kernels] PASSED       [100%]
+
+============================== 1 passed in 4.72s ===============================
+rc=0
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[sam2.1-hiera-small@1-kernels] PASSED      [100%]
+
+============================== 1 passed in 4.14s ===============================
+rc=0
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[sam2.1-hiera-base-plus@1-kernels] PASSED  [100%]
+
+============================== 1 passed in 4.75s ===============================
+rc=0
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[sam2.1-hiera-large@1-kernels] PASSED      [100%]
+
+============================== 1 passed in 5.99s ===============================
+rc=0
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[sam2.1-hiera-tiny@1-portable] PASSED      [100%]
+
+============================== 1 passed in 4.32s ===============================
+rc=0
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3460 items / 3456 deselected / 4 selected
+
+tests/test_golden.py::test_kernels_validated[sam2.1-hiera-base-plus@1] PASSED [ 25%]
+tests/test_golden.py::test_kernels_validated[sam2.1-hiera-large@1] PASSED [ 50%]
+tests/test_golden.py::test_kernels_validated[sam2.1-hiera-small@1] PASSED [ 75%]
+tests/test_golden.py::test_kernels_validated[sam2.1-hiera-tiny@1] PASSED [100%]
+
+====================== 4 passed, 3456 deselected in 1.78s ======================
+rc=0
