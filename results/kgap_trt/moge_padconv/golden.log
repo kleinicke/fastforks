@@ -1,0 +1,176 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[moge-2-vits-normal@1-kernels] PASSED      [100%]
+
+============================== 1 passed in 2.53s ===============================
+rc=0
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[moge-2-vitb-normal@1-kernels] PASSED      [100%]
+
+============================== 1 passed in 5.43s ===============================
+rc=0
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[moge-2-vitl-normal@1-kernels] PASSED      [100%]
+
+============================== 1 passed in 5.77s ===============================
+rc=0
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[moge-3-vitl@1-kernels] PASSED             [100%]
+
+============================== 1 passed in 4.17s ===============================
+rc=0
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3460 items / 3452 deselected / 8 selected
+
+tests/test_golden.py::test_kernels_validated[moge-2-vitb-normal@1] FAILED [ 12%]
+tests/test_golden.py::test_kernels_validated[moge-2-vitl-normal@1] FAILED [ 25%]
+tests/test_golden.py::test_kernels_validated[moge-2-vits-normal@1] FAILED [ 37%]
+tests/test_golden.py::test_kernels_validated[moge-3-vitl@1] FAILED       [ 50%]
+tests/test_golden.py::test_kernels_validated[rtmo-l@1] PASSED            [ 62%]
+tests/test_golden.py::test_kernels_validated[rtmo-m@1] PASSED            [ 75%]
+tests/test_golden.py::test_kernels_validated[rtmo-s@1] PASSED            [ 87%]
+tests/test_golden.py::test_kernels_validated[rtmo-t@1] PASSED            [100%]
+
+=================================== FAILURES ===================================
+_________________ test_kernels_validated[moge-2-vitb-normal@1] _________________
+
+ref = 'moge-2-vitb-normal@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: moge-2-vitb-normal@1: pad_conv@6d27aa6984f1 not validated (recorded ['dpt_fused@48e0065bb7cf', 'fastbb@7d058322634d', 'sparse_conv@baf29b5ad5fd']); rerun GPU goldens --record; moge-2-vitb-normal@1: pad_conv@6d27aa6984f1 not validated (recorded ['dpt_fused@2d01fadafb47', 'fastbb@7d058322634d', 'sparse_conv@2feb2d5e0877']); rerun GPU goldens --record
+E           assert None in ["moge-2-vitb-normal@1: pad_conv@6d27aa6984f1 not validated (recorded ['dpt_fused@48e0065bb7cf', 'fastbb@7d058322634d', 'sparse_conv@baf29b5ad5fd']); rerun GPU goldens --record", "moge-2-vitb-normal@1: pad_conv@6d27aa6984f1 not validated (recorded ['dpt_fused@2d01fadafb47', 'fastbb@7d058322634d', 'sparse_conv@2feb2d5e0877']); rerun GPU goldens --record"]
+
+tests/test_golden.py:963: AssertionError
+_________________ test_kernels_validated[moge-2-vitl-normal@1] _________________
+
+ref = 'moge-2-vitl-normal@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: moge-2-vitl-normal@1: pad_conv@6d27aa6984f1 not validated (recorded ['dpt_fused@48e0065bb7cf', 'fastbb@7d058322634d', 'sparse_conv@baf29b5ad5fd']); rerun GPU goldens --record; moge-2-vitl-normal@1: pad_conv@6d27aa6984f1 not validated (recorded ['dpt_fused@2d01fadafb47', 'fastbb@7d058322634d', 'sparse_conv@2feb2d5e0877']); rerun GPU goldens --record
+E           assert None in ["moge-2-vitl-normal@1: pad_conv@6d27aa6984f1 not validated (recorded ['dpt_fused@48e0065bb7cf', 'fastbb@7d058322634d', 'sparse_conv@baf29b5ad5fd']); rerun GPU goldens --record", "moge-2-vitl-normal@1: pad_conv@6d27aa6984f1 not validated (recorded ['dpt_fused@2d01fadafb47', 'fastbb@7d058322634d', 'sparse_conv@2feb2d5e0877']); rerun GPU goldens --record"]
+
+tests/test_golden.py:963: AssertionError
+_________________ test_kernels_validated[moge-2-vits-normal@1] _________________
+
+ref = 'moge-2-vits-normal@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: moge-2-vits-normal@1: pad_conv@6d27aa6984f1 not validated (recorded ['dpt_fused@48e0065bb7cf', 'fastbb@7d058322634d', 'sparse_conv@baf29b5ad5fd']); rerun GPU goldens --record; moge-2-vits-normal@1: pad_conv@6d27aa6984f1 not validated (recorded ['dpt_fused@2d01fadafb47', 'fastbb@7d058322634d', 'sparse_conv@2feb2d5e0877']); rerun GPU goldens --record
+E           assert None in ["moge-2-vits-normal@1: pad_conv@6d27aa6984f1 not validated (recorded ['dpt_fused@48e0065bb7cf', 'fastbb@7d058322634d', 'sparse_conv@baf29b5ad5fd']); rerun GPU goldens --record", "moge-2-vits-normal@1: pad_conv@6d27aa6984f1 not validated (recorded ['dpt_fused@2d01fadafb47', 'fastbb@7d058322634d', 'sparse_conv@2feb2d5e0877']); rerun GPU goldens --record"]
+
+tests/test_golden.py:963: AssertionError
+____________________ test_kernels_validated[moge-3-vitl@1] _____________________
+
+ref = 'moge-3-vitl@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: moge-3-vitl@1: pad_conv@6d27aa6984f1 not validated (recorded ['dpt_fused@48e0065bb7cf', 'fastbb@7d058322634d', 'sparse_conv@baf29b5ad5fd']); rerun GPU goldens --record; moge-3-vitl@1: pad_conv@6d27aa6984f1 not validated (recorded ['dpt_fused@2d01fadafb47', 'fastbb@7d058322634d', 'sparse_conv@2feb2d5e0877']); rerun GPU goldens --record
+E           assert None in ["moge-3-vitl@1: pad_conv@6d27aa6984f1 not validated (recorded ['dpt_fused@48e0065bb7cf', 'fastbb@7d058322634d', 'sparse_conv@baf29b5ad5fd']); rerun GPU goldens --record", "moge-3-vitl@1: pad_conv@6d27aa6984f1 not validated (recorded ['dpt_fused@2d01fadafb47', 'fastbb@7d058322634d', 'sparse_conv@2feb2d5e0877']); rerun GPU goldens --record"]
+
+tests/test_golden.py:963: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_golden.py::test_kernels_validated[moge-2-vitb-normal@1] - A...
+FAILED tests/test_golden.py::test_kernels_validated[moge-2-vitl-normal@1] - A...
+FAILED tests/test_golden.py::test_kernels_validated[moge-2-vits-normal@1] - A...
+FAILED tests/test_golden.py::test_kernels_validated[moge-3-vitl@1] - Assertio...
+================= 4 failed, 4 passed, 3452 deselected in 2.19s =================
+rc=1

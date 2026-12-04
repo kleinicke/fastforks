@@ -20,6 +20,7 @@ The estimated intrinsics have the principal point at the image centre and square
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
@@ -361,13 +362,15 @@ class Portable(Runner):
 
 # ------------------------------------------------------------------------------------------------ kernels
 # kernels-only dependencies (after the portable part)
+from fastforks._core.errors import KernelUnavailableError  # noqa: E402
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD  # noqa: E402
 from fastforks.depth.models.depth_anything_v2.fused import (  # noqa: E402 - shared DPT conversions
     FusedViT,
     _linear_1x1,
     _resize,
 )
-from fastforks.kernels.dpt_fused import DptFused  # noqa: E402
+from fastforks.kernels import pad_conv  # noqa: E402
+from fastforks.kernels.dpt_fused import ACT_RELU, DptFused  # noqa: E402
 from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
 from fastforks.shared.depth_anything_v2.fast_vit import _flash  # noqa: E402
 
@@ -418,12 +421,33 @@ def _fp32_1x1(m: nn.Conv2d, device: torch.device) -> tuple[torch.Tensor, torch.T
     return w.detach().float()[:, :, 0, 0].t().contiguous().to(device), b.detach().float().to(device)
 
 
-class _FusedStack:
-    """A ConvStack in NHWC fp16 on dpt_fused: 3x3 replicate convs as `_pad` + conv, level inputs in the epilogues."""
+PAD_EPILOGUE = False  # fixed: implementation switch, not an architecture constant
+"""MoGe's stacks write the replicate-padded (and ReLU'd) conv inputs from the producing kernels' epilogues
+(`pad_conv`), instead of separate `_pad` copy passes; bit-equal, -2.9 to -3.1 ms at 720x1280
+(results/kgap_trt/moge_padconv). Off until the `pad_conv` binary is published: then set True and add `pad_conv` to
+the card's kernels. Without a `pad_conv` binary (e.g. no Windows build yet) the `_pad` path runs."""
 
-    def __init__(self, cs: ConvStack, k: DptFused, device: torch.device) -> None:
+
+def _pad_conv(device: torch.device) -> pad_conv.PadConv | None:
+    if not PAD_EPILOGUE:
+        return None
+    try:
+        return pad_conv.load(device)
+    except KernelUnavailableError as exc:
+        logging.getLogger(__name__).info("MoGe keeps the separate replicate-pad passes: %s", exc.reason)
+        return None
+
+
+class _FusedStack:
+    """A ConvStack in NHWC fp16 on dpt_fused: 3x3 replicate convs as `_pad` + conv, level inputs in the epilogues.
+
+    With `pk` (`pad_conv`), the producers of the conv inputs write them replicate-padded (bit-equal).
+    """
+
+    def __init__(self, cs: ConvStack, k: DptFused, device: torch.device, pk: pad_conv.PadConv | None = None) -> None:
         """Convert the stack's weights."""
         self.k = k
+        self.pk = pk
         self.inp = [_linear_1x1(m, device) for m in cs.input_blocks]
         self.res = [
             [
@@ -453,6 +477,8 @@ class _FusedStack:
         outputs: list[torch.Tensor] | None,
     ) -> torch.Tensor:
         """Decode from the level-0 projection, keeping all levels only for the neck."""
+        if self.pk is not None:
+            return self._run_levels_padded(x, adds, outputs)
         k = self.k
         n = len(self.res)
         for i in range(n):
@@ -473,6 +499,40 @@ class _FusedStack:
                 res = next(adds)
                 # A head owns its projections and can overwrite them. The neck reads cached tables.
                 x = self._conv(padded, c, res=res, out=res if outputs is None else None)
+                del padded, res
+        return x
+
+    def _run_levels_padded(
+        self,
+        x: torch.Tensor,
+        adds: Iterator[torch.Tensor | None],
+        outputs: list[torch.Tensor] | None,
+    ) -> torch.Tensor:
+        """`_run_levels` with padded epilogue stores: `px` = pad(relu(x)), the input of the next block."""
+        pk = self.pk
+        assert pk is not None  # noqa: S101 - caller checked
+        n = len(self.res)
+        px = _pad(x, relu=True)
+        for i in range(n):
+            blocks = self.res[i]
+            for j, (c1, c2) in enumerate(blocks):
+                py = pk.conv(px, *c1, act=ACT_RELU, padded=True)
+                x = pk.conv(py, *c2, res=x, out=x, y2=px if j < len(blocks) - 1 else None)
+                del py
+            px = x.new_empty(0)  # free level i's padded input; the resampler conv writes level i + 1's
+            if outputs is not None:
+                outputs.append(x)
+            if i < n - 1:
+                pre, c = self.up[i]
+                _, h, w, _ = x.shape
+                if pre is None:
+                    padded = pk.bilinear(x, (2 * h, 2 * w), align_corners=False)
+                else:
+                    _, wg, bg, s = pre
+                    padded = pk.gemm(x, wg, bg, shuffle=(h, w, s, s))
+                res = next(adds)
+                px = padded.new_empty((*padded.shape[:3], c[0].shape[0]))
+                x = pk.conv(padded, *c, res=res, out=res if outputs is None else None, y2=px)
                 del padded, res
         return x
 
@@ -614,8 +674,9 @@ class Kernels(Runner):
         ]
         self.proj_b = sum(p.get_parameter("bias").detach().float() for p in enc.output_projections).half().to(dev)  # ty: ignore[unresolved-attribute] - sum of tensors
         self.neck_wf, self.neck_uv = neck_inputs(net.neck, dev)
-        self.neck = _FusedStack(net.neck, k, dev)
-        self.heads = {n: _FusedStack(getattr(net, n), k, dev) for n in ("points_head", "mask_head", "normal_head")}
+        pk = _pad_conv(dev)
+        self.neck = _FusedStack(net.neck, k, dev, pk)
+        self.heads = {n: _FusedStack(getattr(net, n), k, dev, pk) for n in ("points_head", "mask_head", "normal_head")}
         self.scale_head = net.scale_head.float().to(dev)
         self.refiner = net.refiner.half().to(dev) if net.refiner is not None else None
         if self.refiner is not None:
