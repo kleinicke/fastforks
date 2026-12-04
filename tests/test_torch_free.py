@@ -202,7 +202,14 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
     ),
     "edges": ("anyline@1", "mlsd@1", "hed@1", "lineart@1", "lineart-anime@1", "pidinet@1", "teed@1"),
     "matting": ("u2net@1", "isnet@1", "ben2@1", "birefnet@1", "inspyrenet@1", "vitmatte-s@1"),
-    "promptable_segmentation": ("clipseg@1", "insid3-vitl16@1"),
+    "promptable_segmentation": (
+        "clipseg@1",
+        "insid3-vitl16@1",
+        "sam-vit-b@1",
+        "sam-hq-vit-b@1",
+        "mobile-sam@1",
+        "efficientvit-sam-l0@1",
+    ),
     "stereo": (
         "great-igev-kitti@1",
         "bridgedepth-sf@1",
@@ -409,6 +416,16 @@ if "concepts" in spec:  # concept goldens: each text prompt's raw output (as `te
     np.savez(spec["outputs"], **got)
     done()
     sys.exit()
+if "prompts" in spec:  # point / box goldens: one embedding, each prompt (as `test_golden.forward`)
+    fastforks.set_outputs("numpy")
+    emb, got = m.get_image_embeddings(args[0]), {}
+    for prefix, p in spec["prompts"].items():
+        r = m(emb, **p)
+        got |= {f"{prefix}pred_masks": r.pred_masks, f"{prefix}iou_scores": r.iou_scores}
+    assert all(isinstance(v, np.ndarray) for v in [*emb.features.values(), *got.values(), r.masks])
+    np.savez(spec["outputs"], **got)
+    done()
+    sys.exit()
 r = m(*args, outputs="numpy", **spec["kwargs"], **guide)
 extras = dict(getattr(r, "extras", {}) or {})
 def read(k):
@@ -471,7 +488,7 @@ def _inputs(task: str, want: dict[str, np.ndarray], model: Any) -> list[np.ndarr
 def test_mlx_without_torch(ref, tmp_path):
     import torch  # noqa: PLC0415 - the parent compares in torch, the child never imports it
 
-    from synth import prompt_kwargs  # noqa: PLC0415
+    from synth import prompt_kwargs, prompts  # noqa: PLC0415
     from test_golden import API, TASK, _check, concepts, golden, options, outputs  # noqa: PLC0415
 
     if importlib.util.find_spec("mlx") is None:
@@ -496,6 +513,8 @@ def test_mlx_without_torch(ref, tmp_path):
                 texts = [(k, p["text"]) for k, p in concepts().items() if "input_boxes" not in p]
                 prompted["concepts"] = texts
                 guide |= {f"kw_{k}mask_query": want[f"{k}mask_query"].astype(np.int64) for k, _ in texts}
+            if task == "promptable_segmentation" and "points" in m.prompts:
+                prompted["prompts"] = prompts()
             if task == "promptable_segmentation" and "reference" in m.prompts:  # in-context: the golden's reference
                 guide["kw_reference_images"] = want["reference"].round().astype(np.uint8)
                 guide["kw_reference_masks"] = want["reference_mask"] > 0.5

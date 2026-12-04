@@ -12,7 +12,6 @@ LiteMLA kernels in `kernels`. Its last `LayerNorm2d` runs in float32 on the floa
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 from weakref import ReferenceType, ref
 
@@ -25,7 +24,6 @@ from fastforks._core.mlx_cast import to_float32
 from fastforks._core.upload import device_tensor
 from fastforks._optimize import optimize
 from fastforks.promptable_segmentation._runner import Forward, Runner
-from fastforks.promptable_segmentation._sam_mlx import PromptSide
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache, SmallShapeGraphs
 
@@ -37,6 +35,7 @@ from .net.sam import EfficientViTSamImageEncoder, SamNeck
 from .net.segment_anything.mask_decoder import MaskDecoder
 from .net.segment_anything.prompt_encoder import PromptEncoder
 from .net.segment_anything.transformer import TwoWayTransformer
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks._optimize import FastModel
@@ -70,16 +69,6 @@ ARCHS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
     "xl0": ({**_XL, "depth_list": [0, 1, 1, 2, 3, 3]}, {**_XL_NECK, "head_depth": 6, "expand_ratio": 4}),
     "xl1": ({**_XL, "depth_list": [1, 2, 2, 4, 6, 6]}, {**_XL_NECK, "head_depth": 12, "expand_ratio": 4}),
 }
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params`."""
-
-    image_size: int  # SAM's prompt frame (longest image side for prompt coordinates and mask upsampling)
-    arch: str  # key of `ARCHS`
-    input_size: int  # encoder input side (longest image side, padded to a square)
-    cuda_graphs: bool  # kernels: replay CUDA graphs of the image encoder and the prompt decode (option)
 
 
 class Sam(torch.nn.Module):
@@ -321,45 +310,9 @@ class Kernels(_Sam):
             self.cache.release()
 
 
-class _MlxPortable(PromptSide, Portable):
-    """Apple MLX: the image encoder (`mlx_net`), the prompt encoder, mask decoder and mask resize (`mlx_sam_heads`)."""
-
-    module = Runner.module  # the MLX encoder is not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX networks from the checkpoint (no PyTorch network is kept)."""
-        Runner.__init__(self, ctx)  # not `_Sam`'s: no `fastforks._optimize` pass over a trunk MLX replaces
-        from fastforks.shared import mlx_sam_heads  # noqa: PLC0415 - imports mlx
-
-        from .mlx_net import MlxEncoder  # noqa: PLC0415 - imports mlx
-
-        sam = _sam(ctx)
-        enc = sam.image_encoder
-        self.mlx = MlxEncoder(
-            Trunk(enc, ctx.params.input_size), cast("torch.nn.Module", enc.norm), mlx_wrap.run_dtype(ctx)
-        )
-        self.twins = mlx_sam_heads.Twins()
-        self.mlx_prompts = mlx_sam_heads.MlxPrompts(sam.prompt_encoder)
-        self.mlx_decoder = mlx_sam_heads.MlxDecoder(sam.mask_decoder, self.mlx_prompts.dense_pe)
-        del sam, enc
-        self.net = None
-
-    def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Image embedding `[1, 256, 64, 64]` float32 (the resize and normalisation in PyTorch, as upstream's)."""
-        from fastforks._core.mlx import to_mx  # noqa: PLC0415 - imports mlx
-
-        x = prepare(image, self.ctx.io, self.ctx.params.input_size, exact=image.device.type == "cpu")
-        return {"image_embeddings": self.twins.tensor(self.mlx(to_mx(x.float().permute(0, 2, 3, 1))))}
-
-    def networks(self) -> tuple[torch.nn.Module, ...]:
-        """No PyTorch network."""
-        return ()
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_enc",), net_attr="trunk", compile=False)}
