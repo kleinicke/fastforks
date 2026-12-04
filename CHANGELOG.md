@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX: OMNI-DC stalls less on an image size it has not seen: its position table is resized over the two taps only instead of through a dense matrix (M1 Pro, `omni-dc`, together with the faster bicubic resize: extra time of a new size over a repeated one about 0.15 s to 0.045 s); outputs are bit for bit unchanged, warm speed and peak memory the same.
 - MLX: the position tables of the DINOv2 and DINOv3-style depth, stereo and matching models are resized faster on an image size they have not seen (M1 Pro, extra time of a new size over a repeated one: `lingbot-depth` about 0.15 s to 0.065 s, `unik3d-vitl` 0.12 s to 0.045 s, `bridgedepth-sf` 0.07 to 0.12 s to about 0.05 s); outputs are bit for bit unchanged, warm speed and peak memory the same.
 - MLX: DAT, HAT and the other Swin super-resolution models build the masks of their shifted windows much faster on a new image size (M1 Pro, inputs around 450 to 550 x 600 to 780: extra time of a new size over a repeated one, `dat-light-x4` 240 to 470 ms to at most 70 ms, `hat-s-x4` 135 to 200 ms to 25 to 55 ms); outputs are bit for bit unchanged, warm speed and peak memory the same.
 - MLX: CREStereo's portable mode no longer builds its correlation kernels again on image sizes it has not seen (M1 Pro, `crestereo-eth3d` in `mode="portable"`: a new size cost 2.3 to 3.7 s over a repeated one, now about 0.02 s); outputs, warm speed and peak memory are unchanged.

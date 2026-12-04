@@ -199,17 +199,16 @@ def bilinear_matrix(n_in: int, n_out: int) -> np.ndarray:
 
 
 @functools.lru_cache(maxsize=64)
-def _taps(n_in: int, n_out: int) -> np.ndarray:
-    """Bilinear (`align_corners=False`) dense `[n_out, n_in]` matrix, torch's taps (fp32)."""
+def _taps(n_in: int, n_out: int) -> tuple[np.ndarray, np.ndarray]:
+    """Bilinear (`align_corners=False`) taps of one axis, torch's (fp32): source indices and weights `[n_out, 2]`."""
     scale = np.float32(n_in) / np.float32(n_out)
     src = np.maximum((np.arange(n_out, dtype=np.float32) + np.float32(0.5)) * scale - np.float32(0.5), np.float32(0))
     i0 = np.minimum(np.floor(src).astype(np.int64), n_in - 1)
+    i1 = np.minimum(i0 + 1, n_in - 1)
     t = (src - i0).astype(np.float32)
-    m = np.zeros((n_out, n_in), np.float32)
-    rows = np.arange(n_out)
-    np.add.at(m, (rows, i0), 1 - t)
-    np.add.at(m, (rows, np.minimum(i0 + 1, n_in - 1)), t)
-    return m
+    first = 1 - t
+    one = i0 == i1  # the last sample: both weights on it, the second tap empty
+    return np.stack([i0, i1], 1), np.stack([np.where(one, first + t, first), np.where(one, np.float32(0), t)], 1)
 
 
 def pos_table(grid: np.ndarray, h: int, w: int) -> np.ndarray:
@@ -218,8 +217,11 @@ def pos_table(grid: np.ndarray, h: int, w: int) -> np.ndarray:
     if h * w == GRIDS[0] ** 2:  # upstream compares every stage with the first one's patch count
         return grid
     t = grid.reshape(g, g, -1)
-    t = np.einsum("hg,gkc->hkc", _taps(g, h), t)
-    return np.ascontiguousarray(np.einsum("wk,hkc->hwc", _taps(g, w), t).reshape(h * w, -1), dtype=np.float32)
+    # over the two taps only: a dense `[n_out, g]` matrix cost 50 ms at every new size (the same bits for C > 1)
+    iy, wy = _taps(g, h)
+    t = np.einsum("hj,hjkc->hkc", wy, t[iy])
+    ix, wx = _taps(g, w)
+    return np.ascontiguousarray(np.einsum("wj,hwjc->hwc", wx, t[:, ix]).reshape(h * w, -1), dtype=np.float32)
 
 
 def enc_index(n: int) -> np.ndarray:
