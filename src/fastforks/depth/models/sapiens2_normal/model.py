@@ -38,7 +38,7 @@ def _prepare(image: torch.Tensor, ctx: Context) -> tuple[torch.Tensor, tuple[int
     nh, nw, top, left = fit(*image.shape[-2:], gh, gw)
     x = image.float()
     if (nh, nw) != tuple(x.shape[-2:]):
-        x = F.interpolate(x * LEVELS, (nh, nw), mode="bilinear").round_().clamp_(0, LEVELS) / LEVELS
+        x = F.interpolate(x * LEVELS, (nh, nw), mode="bilinear").round_().clamp_(0.0, LEVELS) / LEVELS
     x = F.pad(x, (left, gw * PATCH - nw - left, top, gh * PATCH - nh - top))  # 0 before the normalisation
     return scale(x, ctx.io), (top, left, nh, nw)
 

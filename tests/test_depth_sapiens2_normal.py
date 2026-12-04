@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+from typing import TYPE_CHECKING
+
 import pytest
 import torch
 
-from fastforks.depth.models.sapiens2_normal.model import finish
+from fastforks.depth.models.sapiens2_normal.model import _prepare, finish
 from fastforks.depth.models.sapiens2_normal.net import Arch, Sapiens2
 from fastforks.depth.models.sapiens2_normal.params import fit
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 TINY = Arch(embed_dim=64, depth=18, num_heads=4, grid=(4, 3), upsample=(16, 8, 8, 4), convs=(4, 4, 2))
 
@@ -46,3 +52,18 @@ def test_network_shapes_and_state_dict_names() -> None:
         y = net(torch.randn(1, 3, 64, 48))
     assert y.shape == (1, 3, 64, 48)
     assert bool(torch.isfinite(y).all())
+
+
+def test_prepare_resize_branch_exports(tmp_path: Path) -> None:
+    """The resize + round + clamp branch (input off the grid size) must pass the ONNX exporter's decomposition.
+
+    It failed on `clamp(Tensor min, float max)` when `clamp_` got an int minimum with a float maximum.
+    """
+    pytest.importorskip("onnxscript")
+    ctx = SimpleNamespace(params=SimpleNamespace(grid=TINY.grid), io=SimpleNamespace(input="0-1"))
+
+    class Prep(torch.nn.Module):
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            return _prepare(x, ctx)[0]  # ty: ignore[invalid-argument-type]
+
+    torch.onnx.export(Prep().eval(), (torch.rand(1, 3, 100, 150),), str(tmp_path / "prep.onnx"), dynamo=True)
