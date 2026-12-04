@@ -372,7 +372,7 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 ### Limitations
 
-- TensorRT builds at 1080x1920 fail for scale2 variants with a Myelin CHECK(is_const()) error on RTX 5060 Ti; scale1 variants build.
+- TensorRT 11.4 builds scale2 variants at 384x1248 but not at 544x960 and above: Myelin stops with CHECK(is_const()) whatever the optimization level, workspace, aux streams or tactic sources. scale1 variants build at 1080x1920.
 
 </details>
 
