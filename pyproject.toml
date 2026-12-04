@@ -186,6 +186,7 @@ runtime-evaluated-base-classes = []
   "ARG001",  # fixtures requested only for their side effects
   "S603",    # subprocess runs sys.executable with a literal script
 ]
+"tools/trt_debug/*.py" = ["ALL"]  # one-off TensorRT build/export debugging scripts, run by hand
 "src/fastforks/_core/cli.py" = ["T201"]  # the command line prints its output
 "integrations/comfyui/example_workflows/*.py" = ["T201", "INP001"]  # the example generator: a script that prints
 "tools/**" = [
