@@ -1,0 +1,53 @@
+### metric3d-vit-large 994x1482: wall median 104.27 ms, GPU 103.44 ms, 1325 kernels, peak 1616 MB
+   28.15 ms   88x sm80_xmma_fprop_implicit_gemm_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x128x32_stage4_warpsize2x2x1_g1_tenso
+   14.37 ms   24x flash64_r2_hh
+    9.25 ms   24x void fused_gemm_kernel<FusedGemm<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 
+    8.28 ms   29x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x128_64x3_tn_align8>(cutlass_80_tensorop_h16816gemm_12
+    8.22 ms   48x void fused_gemm_kernel<FusedGemm<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm::GemmShape<32, 64, 32>,
+    5.12 ms  157x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_
+    2.50 ms   52x sm80_xmma_fprop_implicit_gemm_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize64x64x64_stage4_warpsize2x1x2_g1_tensor1
+    2.30 ms   32x void at::native::(anonymous namespace)::upsample_bilinear2d_nhwc_out_frame<c10::Half, float, int>(float, float
+    2.19 ms   56x void nhwcAddPaddingKernel<__half, __half, float, true, (cudnnKernelDataType_t)0>(int, int, int, int, int, int,
+    1.85 ms  103x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3u
+    1.59 ms   18x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<float, float, false>(int, float, float co
+    1.45 ms   24x void at::native::(anonymous namespace)::avg_pool2d_out_cuda_frame_nhwc<c10::Half, float>(int, c10::Half const*
+    1.30 ms   29x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_
+    1.27 ms   49x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, float, c10:
+    1.18 ms    2x void at::native::(anonymous namespace)::upsample_bilinear2d_nhwc_out_frame<float, float, int>(float, float, bo
+    1.14 ms   20x void at::native::vectorized_elementwise_kernel<4, at::native::float16_copy_kernel_cuda(at::TensorIteratorBase&
+    1.09 ms   48x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<c10::
+    0.95 ms    9x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<float
+    0.94 ms   49x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespac
+    0.91 ms   24x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::addcmul_cuda_kernel
+    0.86 ms   91x Memset (Device)
+    0.79 ms   57x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_scalar(at::T
+    0.69 ms    7x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10
+    0.62 ms    4x void cutlass::Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_tn_align8>(cutlass_80_tensorop_f1
+    0.50 ms    2x void at::native::(anonymous namespace)::cunn_SpatialSoftMaxForward<c10::Half, float, float, int, at::native::(
+### mask-rcnn-r50-fpn-3x-coco 800x1344: wall median 15.38 ms, GPU 12.63 ms, 653 kernels, peak 357 MB
+    3.39 ms   12x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm::GemmShape<32, 64, 32>, 3, 
+    2.71 ms   43x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<64, 128, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 4, 4
+    1.04 ms    5x void vision::ops::(anonymous namespace)::roi_align_forward_kernel_impl<float>(int, float const*, float, int, i
+    0.66 ms    4x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl<at::native::direct_copy_kernel_cuda(at
+    0.50 ms    2x vision::ops::(anonymous namespace)::gather_keep_from_mask(bool*, unsigned long long const*, int)
+    0.49 ms    6x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 4, 4
+    0.35 ms    1x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x128_64x3_tn_align8>(cutlass_80_tensorop_h16816gemm_12
+    0.30 ms    1x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x32x16_stage1_warpsiz
+    0.29 ms    1x void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::OpaqueType<4u>,
+    0.26 ms    6x void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_put_kernel_im
+    0.25 ms    1x void at::native::(anonymous namespace)::grid_sampler_2d_kernel<float, int>(int, at::cuda::detail::TensorInfo<f
+    0.18 ms    4x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_
+    0.18 ms    9x void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<float>, std::array<char*, 1ul>, fals
+    0.16 ms    8x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<64, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 5, 1,
+    0.14 ms    4x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x16x64_stage1_warpsiz
+    0.14 ms    2x void at::native::vectorized_elementwise_kernel<4, at::native::float16_copy_kernel_cuda(at::TensorIteratorBase&
+    0.09 ms   20x void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{la
+    0.09 ms    1x prepare_pass2
+    0.08 ms    1x void cutlass::Kernel2<cutlass_80_simt_sgemm_128x256_8x4_tn_align1>(cutlass_80_simt_sgemm_128x256_8x4_tn_align1
+    0.08 ms    2x void vision::ops::(anonymous namespace)::nms_kernel_impl<float>(int, double, float const*, unsigned long long*
+    0.08 ms    1x maxpool_nhwc8(__half const*, __half*, int, int, int, int, int, int, int, int, int, int, int, int)
+    0.06 ms    3x void at::native::sbtopk::gatherTopK<float, unsigned int, 1, false>(at::cuda::detail::TensorInfo<float const, u
+    0.06 ms    1x prepare_pass1
+    0.05 ms   45x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<flo
+    0.05 ms    5x void at::native::radixSortKVInPlace<-2, -1, 32, 32, float, long, unsigned int>(at::cuda::detail::TensorInfo<fl
+rc=0
