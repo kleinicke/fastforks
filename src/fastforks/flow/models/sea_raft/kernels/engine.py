@@ -2,7 +2,8 @@
 
 - No correlation volume: SEA-RAFT's pyramid halves fmap2 bilinearly (align_corners=False, scale 0.5), which is 2 x 2
   average pooling, and pooling commutes with the dot product, so only the pooled fmap2 pyramid is kept (fp16, O(HW)
-  memory) and `corr_lookup_c256_r4` takes the dot products of each pixel's window on the fly (fp32 accumulation).
+  memory) and `corr_tile_c256_r4` takes the dot products of each 8 x 4 pixel tile's windows on the fly as tensor-core
+  GEMMs (fp32 accumulation).
 - Encoders: ResNet stages with BatchNorm folded into the convolutions; CUTLASS implicit-GEMM convs with bias,
   activation and the residual ReLU fused into the epilogue (`cutlass_conv`), cuDNN fp16-accumulate convs
   (`cudnn_hacc`) where CUTLASS does not take the operands.
@@ -23,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from fastforks._core.kernels import linear
+from fastforks.kernels import raft_flow
 from fastforks.kernels.cutlass_conv import ConvEpiArgs, narrow_cfg
 
 if TYPE_CHECKING:
@@ -270,8 +272,8 @@ class Engine:
         k, W = self.k, self.W
         h8, w8, p = L["h8"], L["w8"], L["p8"]
         A, M = L["A"], L["M"]
-        k.launch("corr_lookup_c256_r4", ((p + 7) // 8, 1, 1), (256, 1, 1), L["f1"], *L["pyr"], h8, w8, L["coords"],
-                 L["look"], W.look, 1.0 / math.sqrt(self.fdim))  # fmt: skip
+        raft_flow.corr_lookup(k, "corr_tile_c256_r4", L["f1"], L["pyr"], h8, w8, L["coords"], L["look"], W.look,
+                              1.0 / math.sqrt(self.fdim))  # fmt: skip
         c1 = self.conv_act(S(L["look"]), "convc1", 1, out=S(L["c1"]))
         nc = W.w["convc2"].shape[0]
         self.conv_act(c1, "convc2", 1, out=S(M, 0, nc))

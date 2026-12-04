@@ -251,24 +251,13 @@ def _kernel_lookup(k: CubinModule, f1: torch.Tensor, f2: torch.Tensor) -> Callab
         x = F.avg_pool2d(x, 2)
         pyr.append(x.permute(0, 2, 3, 1))
     side = 4 * 81
+    scale = 1 / math.sqrt(c)
 
     def lookup(coords: torch.Tensor) -> torch.Tensor:
         xy = coords.permute(0, 2, 3, 1).contiguous()
         out = torch.empty(b, h, w, side, dtype=torch.float16, device=coords.device)
-        for i in range(b):  # one warp per pixel, 8 warps per block
-            k.launch(
-                "corr_lookup_c1024_r4",
-                (-(-h * w // 8), 1, 1),
-                (256, 1, 1),
-                a[i],
-                *(p[i] for p in pyr),
-                h,
-                w,
-                xy[i],
-                out[i],
-                side,
-                1 / math.sqrt(c),
-            )
+        for i in range(b):
+            raft_flow.corr_lookup(k, "corr_tile_c1024_r4", a[i], [p[i] for p in pyr], h, w, xy[i], out[i], side, scale)
         return out.permute(0, 3, 1, 2)
 
     return lookup

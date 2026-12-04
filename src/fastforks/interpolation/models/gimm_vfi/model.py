@@ -615,15 +615,15 @@ def _kernel_corr(k: CubinModule, f1: torch.Tensor, f2: torch.Tensor) -> Callable
         pyr.append(x.permute(0, 2, 3, 1).contiguous())
         x = F.avg_pool2d(x, 2)
     side = LEVELS * (2 * RADIUS + 1) ** 2
+    scale = 1 / math.sqrt(c)
+
+    from fastforks.kernels import raft_flow  # noqa: PLC0415 - needs the kernel library
 
     def lookup(coords: torch.Tensor) -> torch.Tensor:
         xy = coords.float().permute(0, 2, 3, 1).contiguous()
         out = torch.empty(b, h, w, side, dtype=torch.float16, device=coords.device)
-        for i in range(b):  # one warp per pixel, 8 warps per block
-            k.launch(
-                "corr_lookup_c256_r4", (-(-h * w // 8), 1, 1), (256, 1, 1),
-                a[i], *(p[i] for p in pyr), h, w, xy[i], out[i], side, 1 / math.sqrt(c),
-            )  # fmt: skip
+        for i in range(b):
+            raft_flow.corr_lookup(k, "corr_tile_c256_r4", a[i], [p[i] for p in pyr], h, w, xy[i], out[i], side, scale)
         return out.permute(0, 3, 1, 2).float()
 
     return lookup

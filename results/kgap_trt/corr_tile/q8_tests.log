@@ -1,0 +1,106 @@
+== --record tests/test_golden.py::test_gpu[raft-large@1-kernels] tests/test_golden.py::test_gpu[raft-large-kitti@1-kernels] tests/test_golden.py::test_gpu[raft-large-things@1-kernels] tests/test_golden.py::test_gpu[raft-small@1-kernels] 16:06:05
+tests/test_golden.py::test_gpu[raft-large@1-kernels] SKIPPED (golden...) [ 25%]
+tests/test_golden.py::test_gpu[raft-large-kitti@1-kernels] SKIPPED (...) [ 50%]
+tests/test_golden.py::test_gpu[raft-large-things@1-kernels] SKIPPED      [ 75%]
+tests/test_golden.py::test_gpu[raft-small@1-kernels] SKIPPED (golden...) [100%]
+SKIPPED [1] tests/test_golden.py:476: golden raft-large@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:476: golden raft-large-kitti@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:476: golden raft-large-things@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:476: golden raft-small@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+== --record tests/test_golden.py::test_gpu[sea-raft-m@1-kernels] tests/test_golden.py::test_gpu[sea-raft-m-kitti@1-kernels] tests/test_golden.py::test_gpu[sea-raft-m-spring@1-kernels] tests/test_golden.py::test_gpu[sea-raft-m-things@1-kernels] 16:11:33
+tests/test_golden.py::test_gpu[sea-raft-m@1-kernels] SKIPPED (golden...) [ 25%]
+tests/test_golden.py::test_gpu[sea-raft-m-kitti@1-kernels] SKIPPED (...) [ 50%]
+tests/test_golden.py::test_gpu[sea-raft-m-spring@1-kernels] SKIPPED      [ 75%]
+tests/test_golden.py::test_gpu[sea-raft-m-things@1-kernels] SKIPPED      [100%]
+SKIPPED [1] tests/test_golden.py:476: golden sea-raft-m@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:476: golden sea-raft-m-kitti@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:476: golden sea-raft-m-spring@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:476: golden sea-raft-m-things@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+== --record tests/test_golden.py::test_gpu[sea-raft-s@1-kernels] tests/test_golden.py::test_gpu[sea-raft-s-kitti@1-kernels] tests/test_golden.py::test_gpu[sea-raft-s-spring@1-kernels] 16:11:36
+tests/test_golden.py::test_gpu[sea-raft-s@1-kernels] SKIPPED (golden...) [ 33%]
+tests/test_golden.py::test_gpu[sea-raft-s-kitti@1-kernels] SKIPPED (...) [ 66%]
+tests/test_golden.py::test_gpu[sea-raft-s-spring@1-kernels] SKIPPED      [100%]
+SKIPPED [1] tests/test_golden.py:476: golden sea-raft-s@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:476: golden sea-raft-s-kitti@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:476: golden sea-raft-s-spring@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+== --record tests/test_golden.py::test_gpu[memflow@1-kernels] tests/test_golden.py::test_gpu[memflow-kitti@1-kernels] tests/test_golden.py::test_gpu[memflow-sintel@1-kernels] 16:11:39
+tests/test_golden.py::test_gpu[memflow@1-kernels] SKIPPED (golden me...) [ 33%]
+tests/test_golden.py::test_gpu[memflow-kitti@1-kernels] SKIPPED (gol...) [ 66%]
+tests/test_golden.py::test_gpu[memflow-sintel@1-kernels] SKIPPED (go...) [100%]
+SKIPPED [1] tests/test_golden.py:476: golden memflow@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:476: golden memflow-kitti@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:476: golden memflow-sintel@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+== --record tests/test_golden.py::test_gpu[memfof@1-kernels] tests/test_golden.py::test_gpu[memfof-kitti@1-kernels] 16:11:41
+tests/test_golden.py::test_gpu[memfof@1-kernels] SKIPPED (golden mem...) [ 50%]
+tests/test_golden.py::test_gpu[memfof-kitti@1-kernels] SKIPPED (gold...) [100%]
+SKIPPED [1] tests/test_golden.py:476: golden memfof@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:476: golden memfof-kitti@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+== --record tests/test_golden.py::test_gpu[memfof-sintel@1-kernels] tests/test_golden.py::test_gpu[memfof-spring@1-kernels] 16:11:44
+tests/test_golden.py::test_gpu[memfof-sintel@1-kernels] SKIPPED (gol...) [ 50%]
+tests/test_golden.py::test_gpu[memfof-spring@1-kernels] SKIPPED (gol...) [100%]
+SKIPPED [1] tests/test_golden.py:476: golden memfof-sintel@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:476: golden memfof-spring@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+== --record tests/test_golden.py::test_gpu[gimm-vfi-r@1-kernels] tests/test_golden.py::test_gpu[gimm-vfi-r-p@1-kernels] 16:11:46
+tests/test_golden.py::test_gpu[gimm-vfi-r@1-kernels] SKIPPED (golden...) [ 50%]
+tests/test_golden.py::test_gpu[gimm-vfi-r-p@1-kernels] SKIPPED (gold...) [100%]
+SKIPPED [1] tests/test_golden.py:476: golden gimm-vfi-r@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:476: golden gimm-vfi-r-p@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+== --record tests/test_golden.py::test_gpu[neuflow-v2@1-kernels] tests/test_golden.py::test_gpu[neuflow-v2-sintel@1-kernels] tests/test_golden.py::test_gpu[neuflow-v2-things@1-kernels] tests/test_golden.py::test_gpu[megaflow@1-kernels] 16:11:49
+tests/test_golden.py::test_gpu[neuflow-v2@1-kernels] SKIPPED (golden...) [ 25%]
+tests/test_golden.py::test_gpu[neuflow-v2-sintel@1-kernels] SKIPPED      [ 50%]
+tests/test_golden.py::test_gpu[neuflow-v2-things@1-kernels] SKIPPED      [ 75%]
+tests/test_golden.py::test_gpu[megaflow@1-kernels] SKIPPED (golden m...) [100%]
+SKIPPED [1] tests/test_golden.py:476: golden neuflow-v2@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:476: golden neuflow-v2-sintel@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:476: golden neuflow-v2-things@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:476: golden megaflow@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+== --record tests/test_golden.py::test_gpu[flowformer-small-chairs@1-kernels] tests/test_golden.py::test_gpu[flowformer-small-sintel@1-kernels] tests/test_golden.py::test_gpu[flowformer-small-things@1-kernels] 16:11:51
+tests/test_golden.py::test_gpu[flowformer-small-chairs@1-kernels] SKIPPED [ 33%]
+tests/test_golden.py::test_gpu[flowformer-small-sintel@1-kernels] SKIPPED [ 66%]
+tests/test_golden.py::test_gpu[flowformer-small-things@1-kernels] SKIPPED [100%]
+SKIPPED [1] tests/test_golden.py:476: golden flowformer-small-chairs@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:476: golden flowformer-small-sintel@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:476: golden flowformer-small-things@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+== tests/test_golden.py::test_gpu[metric3d-vit-large@1-kernels] tests/test_golden.py::test_gpu[metric3d-vit-large@1-portable] 16:11:54
+tests/test_golden.py::test_gpu[metric3d-vit-large@1-kernels] SKIPPED     [ 50%]
+tests/test_golden.py::test_gpu[metric3d-vit-large@1-portable] SKIPPED    [100%]
+SKIPPED [2] tests/test_golden.py:476: golden metric3d-vit-large@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+== tests/test_kernel_fuzz.py tests/test_flow_memfof.py tests/test_flow_memflow.py -k raft_flow or kernel_lookup 16:11:56
+tests/test_kernel_fuzz.py::test_raft_flow[0-True] PASSED                 [  6%]
+tests/test_kernel_fuzz.py::test_raft_flow[0-False] PASSED                [ 12%]
+tests/test_kernel_fuzz.py::test_raft_flow[1-True] PASSED                 [ 18%]
+tests/test_kernel_fuzz.py::test_raft_flow[1-False] PASSED                [ 25%]
+tests/test_kernel_fuzz.py::test_raft_flow[2-True] PASSED                 [ 31%]
+tests/test_kernel_fuzz.py::test_raft_flow[2-False] PASSED                [ 37%]
+tests/test_kernel_fuzz.py::test_raft_flow_corr_tile_matches_warp[256-smooth] PASSED [ 43%]
+tests/test_kernel_fuzz.py::test_raft_flow_corr_tile_matches_warp[256-random] PASSED [ 50%]
+tests/test_kernel_fuzz.py::test_raft_flow_corr_tile_matches_warp[256-border] PASSED [ 56%]
+tests/test_kernel_fuzz.py::test_raft_flow_corr_tile_matches_warp[1024-smooth] PASSED [ 62%]
+tests/test_kernel_fuzz.py::test_raft_flow_corr_tile_matches_warp[1024-random] PASSED [ 68%]
+tests/test_kernel_fuzz.py::test_raft_flow_corr_tile_matches_warp[1024-border] PASSED [ 75%]
+tests/test_flow_memfof.py::test_kernel_lookup_matches_portable[17-21-2] PASSED [ 81%]
+tests/test_flow_memfof.py::test_kernel_lookup_matches_portable[68-120-1] PASSED [ 87%]
+tests/test_flow_memflow.py::test_kernel_lookup_matches_portable[17-21-2] PASSED [ 93%]
+tests/test_flow_memflow.py::test_kernel_lookup_matches_portable[135-240-1] PASSED [100%]
+====================== 16 passed, 112 deselected in 2.75s ======================
+== lib metric3d-vit-large kernels 17:12:00
+/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/tools/speed_check.py:478: UserWarning: metric3d-vit-large@1 was called without intrinsics: its metres assume the canonical camera (focal length 1000 px at the network input), wrong for a real camera; pass intrinsics=K (3 x 3, pixels)
+  return m(*a, **k)
+{"side": "lib", "ref": "metric3d-vit-large", "task": "depth", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-04", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.93, "cuda_init_s":
+USDT:2026-12-04 17:12:21 176874:176874 SyncActivityProfilerHandler.cpp:39] profiler_start
+/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/tools/speed_check.py:478: UserWarning: metric3d-vit-large@1 was called without intrinsics: its metres assume the canonical camera (focal length 1000 px at the network input), wrong for a real camera; pass intrinsics=K (3 x 3, pixels)
+  return m(*a, **k)
+USDT:2026-12-04 17:12:22 176874:176874 SyncActivityProfilerHandler.cpp:46] profiler_stop
+{"side": "lib", "ref": "metric3d-vit-large", "task": "depth", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-04", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.93, "cuda_init_s":
+0 regressions, 0 error rows
+== lib metric3d-vit-large portable 17:12:24
+/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/tools/speed_check.py:478: UserWarning: metric3d-vit-large@1 was called without intrinsics: its metres assume the canonical camera (focal length 1000 px at the network input), wrong for a real camera; pass intrinsics=K (3 x 3, pixels)
+  return m(*a, **k)
+{"side": "lib", "ref": "metric3d-vit-large", "task": "depth", "mode": "portable", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-04", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.93, "cuda_init_s"
+USDT:2026-12-04 17:12:36 177066:177066 SyncActivityProfilerHandler.cpp:39] profiler_start
+/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/tools/speed_check.py:478: UserWarning: metric3d-vit-large@1 was called without intrinsics: its metres assume the canonical camera (focal length 1000 px at the network input), wrong for a real camera; pass intrinsics=K (3 x 3, pixels)
+  return m(*a, **k)
+USDT:2026-12-04 17:12:37 177066:177066 SyncActivityProfilerHandler.cpp:46] profiler_stop
+{"side": "lib", "ref": "metric3d-vit-large", "task": "depth", "mode": "portable", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-04", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.93, "cuda_init_s"
+0 regressions, 0 error rows
+QUEUE DONE

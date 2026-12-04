@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from fastforks._core.kernels import linear
+from fastforks.kernels import raft_flow
 from fastforks.kernels.cutlass_conv import ConvEpiArgs, narrow_cfg
 
 if TYPE_CHECKING:
@@ -365,9 +366,9 @@ class Engine:
         h8, w8, p = L["h8"], L["w8"], L["p8"]
         A, B, M = L["A"], L["B"], L["M"]
         cx = self.hd + self.cc  # motion features start here in A / B
-        kname = "corr_lookup_c256_r4" if self.large else "corr_lookup_c128_r3"
-        k.launch(kname, ((p + 7) // 8, 1, 1), (256, 1, 1), L["f1"], *L["pyr"], h8, w8, L["coords"], L["look"],
-                 W.look, 1.0 / math.sqrt(self.fdim))  # fmt: skip
+        kname = "corr_tile_c256_r4" if self.large else "corr_lookup_c128_r3"
+        raft_flow.corr_lookup(k, kname, L["f1"], L["pyr"], h8, w8, L["coords"], L["look"], W.look,
+                              1.0 / math.sqrt(self.fdim))  # fmt: skip
         nc = 192 if self.large else 96
         if self.large:
             c1 = self.conv_act(S(L["look"]), "convc1", 1, out=S(L["c1"]))

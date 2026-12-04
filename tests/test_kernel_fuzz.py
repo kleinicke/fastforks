@@ -742,8 +742,8 @@ def test_raft_flow(dev, seed, large, record_property):
     n = 4 * (2 * radius + 1) ** 2
     stride = (n + 7) // 8 * 8 + 8 * rng.randint(0, 1)
     look = torch.full((h, w, stride), float("nan"), device=dev, dtype=torch.half)
-    name = "corr_lookup_c256_r4" if large else "corr_lookup_c128_r3"
-    k.launch(name, ((p + 7) // 8, 1, 1), (256, 1, 1), f1, *pyr, h, w, coords, look, stride, 1.0 / math.sqrt(c))
+    name = "corr_tile_c256_r4" if large else "corr_lookup_c128_r3"  # what the engines launch
+    raft_flow.corr_lookup(k, name, f1, pyr, h, w, coords, look, stride, 1.0 / math.sqrt(c))
     f1n, f2n = (t.permute(2, 0, 1)[None].float() for t in (f1, f2))
     ref = net._lookup(net._pyramid(f1n, f2n, 4), nchw(coords), radius)
     info = {"mag": mag, "shape": [h, w, c], "move": move}
@@ -765,6 +765,39 @@ def test_raft_flow(dev, seed, large, record_property):
         4.7e-7,
         **info,
     )
+
+
+@pytest.mark.parametrize("move", ["smooth", "random", "border"])
+@pytest.mark.parametrize("c", [256, 1024])
+def test_raft_flow_corr_tile_matches_warp(dev, c, move):
+    """`corr_tile` (tensor-core tiles, per-level warp fallback) equals the warp-per-pixel `corr_lookup` up to fp32
+    summation order: smooth flow (the GEMM path), random windows (the fallback), windows over the border; sizes off
+    the 8 x 4 tile, output stride with zero padding."""
+    from fastforks.kernels import raft_flow  # noqa: PLC0415
+
+    g = torch.Generator(device=dev).manual_seed(c + len(move))
+    h, w = 29, 43
+    f1 = torch.randn(h, w, c, device=dev, generator=g).half()
+    x = torch.randn(1, c, h, w, device=dev, generator=g).half()
+    pyr = [x[0].permute(1, 2, 0).contiguous()]
+    for _ in range(3):
+        x = F.avg_pool2d(x, 2)
+        pyr.append(x[0].permute(1, 2, 0).contiguous())
+    yy, xx = torch.meshgrid(torch.arange(h, device=dev), torch.arange(w, device=dev), indexing="ij")
+    if move == "smooth":
+        xy = torch.stack((xx + 3 * torch.sin(yy / 5.0) + 0.3, yy + 0.1 * xx - 1.7), -1)
+    elif move == "random":
+        xy = torch.rand(h, w, 2, device=dev, generator=g) * torch.tensor([w, h], device=dev)
+    else:
+        xy = torch.stack((xx + 0.9 * w, yy - 0.7 * h), -1).float()
+    xy = xy.float().contiguous()
+    stride = 4 * 81 + 4
+    got, want = (torch.full((h, w, stride), float("nan"), device=dev, dtype=torch.half) for _ in range(2))
+    k, scale = raft_flow.load(dev), 1 / math.sqrt(c)
+    raft_flow.corr_lookup(k, f"corr_tile_c{c}_r4", f1, pyr, h, w, xy, got, stride, scale)
+    raft_flow.corr_lookup(k, f"corr_lookup_c{c}_r4", f1, pyr, h, w, xy, want, stride, scale)
+    assert not got[..., 4 * 81 :].any()
+    torch.testing.assert_close(got, want, rtol=2e-3, atol=2e-3)  # one fp16 rounding step of |corr| < 8
 
 
 @pytest.mark.gpu

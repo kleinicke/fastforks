@@ -47,7 +47,7 @@ _DETR_OPS = "detr_ops@7cfd6c121e8f:sm_120"  # RT-DETR / D-FINE / DEIM / RT-DETRv
 _YUNET_KERNELS = ("box_nms@daa010d75e1a:sm_120", *_FVM_KERNELS)
 _TAPNEXT_KERNELS = ("fvm_conv@f1d064e539e1:sm_120", "tapnext_state@be3777b468c9:sm_120")
 _RIFE_KERNELS = ("cudnn_hacc@cudnn92400",)
-_RAFT_CUDA_KERNELS = ("cutlass_conv@988138e042cb:sm_120", "raft_flow@74e2660e23d2:sm_120")
+_RAFT_CUDA_KERNELS = ("cutlass_conv@988138e042cb:sm_120", "raft_flow@65ccfc926459:sm_120")
 _RAFT_KERNELS = ("cudnn_hacc@cudnn92400", *_RAFT_CUDA_KERNELS)
 _CRESTEREO_KERNELS = (
     "crestereo@4e3c00b2d395:sm_120",
@@ -121,7 +121,7 @@ _SEGNEXT_S: _Resources = (
     ("ae9f7baa30817e62e36c9058ea3eeab0952baa3ce7ce52afef01423f68cbe1d8",),
 )
 _NEUFLOW_V2_SINTEL: _Resources = (
-    ("raft_flow@74e2660e23d2:sm_120",),
+    ("raft_flow@65ccfc926459:sm_120",),
     ("9bc12c9ef8298e3cca08a33a04bf99b63dc989e16808daca0c10ac5be4291eb1",),
 )
 _NEUFLOW_V2_THINGS: _Resources = (

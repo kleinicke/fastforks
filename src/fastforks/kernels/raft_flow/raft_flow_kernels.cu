@@ -4,6 +4,7 @@
 // Numerics follow the portable fp16 runner (fp16 autocast for the convolutions, fp32 correlation, lookup and coords).
 #include <cuda_fp16.h>
 #include <stdint.h>
+#include <limits.h>
 
 #define GRID_STRIDE(i, n) for (long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x; i < (n); i += (long long)blockDim.x * gridDim.x)
 
@@ -184,99 +185,298 @@ extern "C" __global__ void avgpool2(const __half* __restrict__ src, int Hs, int 
 // butterfly reduce-scatter (31 shuffles), after which lane k holds the dot product of position k.
 // Output channel l*(2R+1)^2 + i*(2R+1) + j samples x offset i - R and y offset j - R (torchvision's order); channels
 // up to ostride are zero padding. Level l of the L-level pyramid is [h0 >> l, w0 >> l, C].
+// The query features of pixel p for one warp: lane k holds channels [k*V, k*V+V) times `scale`, in fp32.
+template <int C>
+__device__ __forceinline__ void corr_query(const __half* __restrict__ f1, long long p, float scale, float (&a)[C / 32]) {
+    constexpr int V = C / 32;
+    const int lane = threadIdx.x & 31;
+    const __half* src = f1 + p * C + lane * V;
+    __align__(16) __half v[V];
+    if constexpr (V % 8 == 0) {
+#pragma unroll
+        for (int u = 0; u < V / 8; ++u)
+            reinterpret_cast<uint4*>(v)[u] = reinterpret_cast<const uint4*>(src)[u];
+    } else {
+        *reinterpret_cast<uint2*>(v) = *reinterpret_cast<const uint2*>(src);
+    }
+#pragma unroll
+    for (int k = 0; k < V; ++k) a[k] = __half2float(v[k]) * scale;
+}
+
+// One level of one pixel, one warp: the (2R+2)^2 integer-window dot products into the warp's scratch `d`, then the
+// (2R+1)^2 bilinear samples around (cx, cy) (already divided by 2^l) into o[0 .. (2R+1)^2).
+template <int C, int R, typename Output, bool RoundDots>
+__device__ __forceinline__ void corr_level_warp(const float (&a)[C / 32], const __half* __restrict__ lvl, int hl, int wl,
+                                                float cx, float cy, float* d, Output* __restrict__ o) {
+    constexpr int V = C / 32, S = 2 * R + 2, N = S * S, SIDE = 2 * R + 1, NC = (N + 31) / 32;
+    const int lane = threadIdx.x & 31;
+    const float fx = floorf(cx), fy = floorf(cy);
+    const float wx = cx - fx, wy = cy - fy;
+    const int x0 = (int)fx - R, y0 = (int)fy - R;
+    const __half* base = lvl + lane * V;
+#pragma unroll
+    for (int ch = 0; ch < NC; ++ch) {
+        float part[32];
+#pragma unroll
+        for (int k = 0; k < 32; ++k) {
+            const int pos = ch * 32 + k;
+            part[k] = 0.f;
+            if (pos < N) {
+                const int gx = x0 + pos % S, gy = y0 + pos / S;
+                if (gx >= 0 && gx < wl && gy >= 0 && gy < hl) {
+                    const __half* src = base + ((long long)gy * wl + gx) * C;
+                    __align__(16) __half v[V];
+                    if constexpr (V % 8 == 0) {
+#pragma unroll
+                        for (int u = 0; u < V / 8; ++u)
+                            reinterpret_cast<uint4*>(v)[u] = __ldg(reinterpret_cast<const uint4*>(src) + u);
+                    } else {
+                        *reinterpret_cast<uint2*>(v) = __ldg(reinterpret_cast<const uint2*>(src));
+                    }
+                    float acc = 0.f;
+#pragma unroll
+                    for (int c = 0; c < V; ++c) acc = fmaf(a[c], __half2float(v[c]), acc);
+                    part[k] = acc;
+                }
+            }
+        }
+#pragma unroll
+        for (int s = 16; s >= 1; s >>= 1) {
+            const bool up = (lane & s) != 0;
+#pragma unroll
+            for (int k = 0; k < s; ++k) {
+                const float send = up ? part[k] : part[k + s];
+                const float keep = up ? part[k + s] : part[k];
+                part[k] = keep + __shfl_xor_sync(0xffffffffu, send, s);
+            }
+        }
+        d[ch * 32 + lane] = RoundDots ? __half2float(__float2half_rn(part[0])) : part[0];
+    }
+    __syncwarp();
+    for (int e = lane; e < SIDE * SIDE; e += 32) {
+        const int i = e / SIDE, j = e % SIDE;  // x offset i, y offset j
+        const float* q = d + j * S + i;
+        if constexpr (RoundDots) {
+            const float lo = __fadd_rn(__fmul_rn(1.f - wx, q[0]), __fmul_rn(wx, q[1]));
+            const float hi = __fadd_rn(__fmul_rn(1.f - wx, q[S]), __fmul_rn(wx, q[S + 1]));
+            o[e] = __fadd_rn(__fmul_rn(1.f - wy, lo), __fmul_rn(wy, hi));
+        } else {
+            const float v = (1.f - wy) * ((1.f - wx) * q[0] + wx * q[1]) + wy * ((1.f - wx) * q[S] + wx * q[S + 1]);
+            o[e] = __float2half(v);
+        }
+    }
+    __syncwarp();
+}
+
 template <int C, int R, int L, typename Output, bool RoundDots>
 __device__ __forceinline__ void corr_lookup_body(const __half* __restrict__ f1, const __half* __restrict__ l0,
                                                  const __half* __restrict__ l1, const __half* __restrict__ l2,
                                                  const __half* __restrict__ l3, int h0, int w0,
                                                  const float* __restrict__ coords, Output* __restrict__ out,
                                                  int ostride, float scale) {
-    constexpr int V = C / 32, S = 2 * R + 2, N = S * S, SIDE = 2 * R + 1, NC = (N + 31) / 32;
+    constexpr int S = 2 * R + 2, N = S * S, SIDE = 2 * R + 1, NC = (N + 31) / 32;
     __shared__ float sd[8][NC * 32];
     const int lane = threadIdx.x & 31, wid = threadIdx.x >> 5;
     const long long P = (long long)h0 * w0;
     const long long p = (long long)blockIdx.x * (blockDim.x >> 5) + wid;
     if (p >= P) return;  // whole warps
-    float a[V];
-    {
-        const __half* src = f1 + p * C + lane * V;
-        __align__(16) __half v[V];
-        if constexpr (V % 8 == 0) {
-#pragma unroll
-            for (int u = 0; u < V / 8; ++u)
-                reinterpret_cast<uint4*>(v)[u] = reinterpret_cast<const uint4*>(src)[u];
-        } else {
-            *reinterpret_cast<uint2*>(v) = *reinterpret_cast<const uint2*>(src);
-        }
-#pragma unroll
-        for (int k = 0; k < V; ++k) a[k] = __half2float(v[k]) * scale;
-    }
+    float a[C / 32];
+    corr_query<C>(f1, p, scale, a);
     const float cx0 = coords[2 * p], cy0 = coords[2 * p + 1];
     const __half* lv[4] = {l0, l1, l2, l3};
-    float* d = sd[wid];
+#pragma unroll 1
+    for (int l = 0; l < L; ++l) {
+        const float inv = 1.f / (float)(1 << l);
+        corr_level_warp<C, R, Output, RoundDots>(a, lv[l], h0 >> l, w0 >> l, cx0 * inv, cy0 * inv, sd[wid],
+                                                 out + p * ostride + l * SIDE * SIDE);
+    }
+    for (int c = L * SIDE * SIDE + lane; c < ostride; c += 32) out[p * ostride + c] = (Output)0.f;
+}
+
+// Tiled lookup on tensor cores: one block (256 threads) takes an 8 x 4 tile of query pixels. Per level, when the union
+// of the tile's integer windows fits CORR_TILE_N positions (smooth flow), the block computes all their dot products as
+// one [32 x C] x [C x positions] fp16 GEMM (mma.sync m16n8k16, fp32 accumulation) from shared memory, instead of each
+// warp streaming its own window from L2; otherwise (flow discontinuity, the window straddles far apart pixels) the
+// level falls back to one warp per pixel (corr_level_warp). Same outputs as corr_lookup_body up to the fp32 summation
+// order. Dynamic shared memory: CORR_TILE_SMEM bytes. Grid: (ceil(w0 / 8), ceil(h0 / 4)).
+#define CORR_TILE_N 256
+#define CORR_TILE_KC 32
+#define CORR_TILE_LD (CORR_TILE_KC + 8)
+#define CORR_TILE_SMEM (2 * (32 + CORR_TILE_N) * CORR_TILE_LD * 2)
+
+__device__ __forceinline__ void cp_async16(void* dst, const void* src, bool valid) {
+    const unsigned s = (unsigned)__cvta_generic_to_shared(dst);
+    asm volatile("cp.async.cg.shared.global [%0], [%1], 16, %2;\n" ::"r"(s), "l"(src), "r"(valid ? 16 : 0));
+}
+__device__ __forceinline__ void cp_async_commit() { asm volatile("cp.async.commit_group;\n" ::); }
+template <int N>
+__device__ __forceinline__ void cp_async_wait() { asm volatile("cp.async.wait_group %0;\n" ::"n"(N)); }
+__device__ __forceinline__ void ldsm_x4(unsigned (&r)[4], const __half* p) {
+    const unsigned s = (unsigned)__cvta_generic_to_shared(p);
+    asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0, %1, %2, %3}, [%4];\n"
+                 : "=r"(r[0]), "=r"(r[1]), "=r"(r[2]), "=r"(r[3])
+                 : "r"(s));
+}
+__device__ __forceinline__ void mma16816(float (&c)[4], const unsigned (&a)[4], unsigned b0, unsigned b1) {
+    asm volatile(
+        "mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0, %1, %2, %3}, {%4, %5, %6, %7}, {%8, %9}, "
+        "{%0, %1, %2, %3};\n"
+        : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
+        : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
+}
+
+template <int C, int R, int L>
+__device__ __forceinline__ void corr_tile_body(const __half* __restrict__ f1, const __half* __restrict__ l0,
+                                               const __half* __restrict__ l1, const __half* __restrict__ l2,
+                                               const __half* __restrict__ l3, int h0, int w0,
+                                               const float* __restrict__ coords, __half* __restrict__ out, int ostride,
+                                               float scale) {
+    constexpr int TW = 8, TP = 32, S = 2 * R + 2, SIDE = 2 * R + 1, NC = (S * S + 31) / 32;
+    constexpr int NMAX = CORR_TILE_N, KC = CORR_TILE_KC, LD = CORR_TILE_LD, Q = KC / 8;
+    constexpr int STAGE = (TP + NMAX) * LD;
+    static_assert(C % KC == 0, "channels");
+    static_assert(TP * NMAX * 4 <= CORR_TILE_SMEM && 8 * NC * 32 * 4 <= CORR_TILE_SMEM, "shared memory");
+    extern __shared__ __align__(16) unsigned char corr_smem[];
+    __half* stage = reinterpret_cast<__half*>(corr_smem);
+    float* D = reinterpret_cast<float*>(corr_smem);  // after the GEMM: [TP][NMAX] dot products
+    __shared__ int px0[TP], py0[TP], box[4];
+    __shared__ float pwx[TP], pwy[TP];
+    const int tid = threadIdx.x, lane = tid & 31, wid = tid >> 5;
+    const int tx0 = blockIdx.x * TW, ty0 = blockIdx.y * (TP / TW);
+    const __half* lv[4] = {l0, l1, l2, l3};
 #pragma unroll 1
     for (int l = 0; l < L; ++l) {
         const int hl = h0 >> l, wl = w0 >> l;
-        const float inv = 1.f / (float)(1 << l);
-        const float cx = cx0 * inv, cy = cy0 * inv;
-        const float fx = floorf(cx), fy = floorf(cy);
-        const float wx = cx - fx, wy = cy - fy;
-        const int x0 = (int)fx - R, y0 = (int)fy - R;
-        const __half* base = lv[l] + lane * V;
-#pragma unroll
-        for (int ch = 0; ch < NC; ++ch) {
-            float part[32];
-#pragma unroll
-            for (int k = 0; k < 32; ++k) {
-                const int pos = ch * 32 + k;
-                part[k] = 0.f;
-                if (pos < N) {
-                    const int gx = x0 + pos % S, gy = y0 + pos / S;
-                    if (gx >= 0 && gx < wl && gy >= 0 && gy < hl) {
-                        const __half* src = base + ((long long)gy * wl + gx) * C;
-                        __align__(16) __half v[V];
-                        if constexpr (V % 8 == 0) {
-#pragma unroll
-                            for (int u = 0; u < V / 8; ++u)
-                                reinterpret_cast<uint4*>(v)[u] = __ldg(reinterpret_cast<const uint4*>(src) + u);
-                        } else {
-                            *reinterpret_cast<uint2*>(v) = __ldg(reinterpret_cast<const uint2*>(src));
-                        }
-                        float acc = 0.f;
-#pragma unroll
-                        for (int c = 0; c < V; ++c) acc = fmaf(a[c], __half2float(v[c]), acc);
-                        part[k] = acc;
-                    }
-                }
+        if (wid == 0) {
+            const int y = ty0 + lane / TW, x = tx0 + lane % TW;
+            const bool valid = y < h0 && x < w0;
+            int x0 = 0, y0 = 0;
+            if (valid) {
+                const long long p = (long long)y * w0 + x;
+                const float inv = 1.f / (float)(1 << l);
+                const float cx = coords[2 * p] * inv, cy = coords[2 * p + 1] * inv;
+                const float fx = floorf(cx), fy = floorf(cy);
+                x0 = (int)fx - R, y0 = (int)fy - R;
+                px0[lane] = x0, py0[lane] = y0, pwx[lane] = cx - fx, pwy[lane] = cy - fy;
             }
+            int mnx = valid ? x0 : INT_MAX, mny = valid ? y0 : INT_MAX;
+            int mxx = valid ? x0 : INT_MIN, mxy = valid ? y0 : INT_MIN;
 #pragma unroll
             for (int s = 16; s >= 1; s >>= 1) {
-                const bool up = (lane & s) != 0;
-#pragma unroll
-                for (int k = 0; k < s; ++k) {
-                    const float send = up ? part[k] : part[k + s];
-                    const float keep = up ? part[k + s] : part[k];
-                    part[k] = keep + __shfl_xor_sync(0xffffffffu, send, s);
+                mnx = min(mnx, __shfl_xor_sync(0xffffffffu, mnx, s));
+                mny = min(mny, __shfl_xor_sync(0xffffffffu, mny, s));
+                mxx = max(mxx, __shfl_xor_sync(0xffffffffu, mxx, s));
+                mxy = max(mxy, __shfl_xor_sync(0xffffffffu, mxy, s));
+            }
+            if (lane == 0) {
+                const long long bw = (long long)mxx - mnx + S, bh = (long long)mxy - mny + S;
+                box[0] = mnx, box[1] = mny;
+                box[2] = bw * bh <= NMAX ? (int)bw : 0;  // 0: fall back to one warp per pixel
+                box[3] = (int)min(bh, (long long)NMAX);
+            }
+        }
+        __syncthreads();
+        const int bx = box[0], by = box[1], bw = box[2], np = bw * box[3];
+        if (bw) {
+            const __half* lvl = lv[l];
+            auto load = [&](int buf, int k0) {
+                __half* A = stage + buf * STAGE;
+                __half* B = A + TP * LD;
+                for (int c = tid; c < TP * Q; c += 256) {
+                    const int r = c / Q, q = c % Q, y = ty0 + r / TW, x = tx0 + r % TW;
+                    const bool v = y < h0 && x < w0;
+                    cp_async16(A + r * LD + q * 8, f1 + (v ? (long long)y * w0 + x : 0) * C + k0 + q * 8, v);
                 }
+                for (int c = tid; c < np * Q; c += 256) {
+                    const int n = c / Q, q = c % Q, gx = bx + n % bw, gy = by + n / bw;
+                    const bool v = gx >= 0 && gx < wl && gy >= 0 && gy < hl;
+                    cp_async16(B + n * LD + q * 8, lvl + (v ? (long long)gy * wl + gx : 0) * C + k0 + q * 8, v);
+                }
+                cp_async_commit();
+            };
+            float acc[2][4][4];
+#pragma unroll
+            for (int m = 0; m < 2; ++m)
+#pragma unroll
+                for (int n = 0; n < 4; ++n)
+#pragma unroll
+                    for (int e = 0; e < 4; ++e) acc[m][n][e] = 0.f;
+            const bool active = wid * 32 < np;  // warp w: positions [32 w, 32 w + 32)
+            load(0, 0);
+#pragma unroll 1
+            for (int kc = 0; kc < C / KC; ++kc) {
+                if (kc + 1 < C / KC) {
+                    load((kc + 1) & 1, (kc + 1) * KC);
+                    cp_async_wait<1>();
+                } else {
+                    cp_async_wait<0>();
+                }
+                __syncthreads();
+                if (active) {
+                    const __half* A = stage + (kc & 1) * STAGE;
+                    const __half* B = A + TP * LD;
+#pragma unroll
+                    for (int ks = 0; ks < KC; ks += 16) {
+                        unsigned a[2][4];
+#pragma unroll
+                        for (int m = 0; m < 2; ++m) ldsm_x4(a[m], A + (m * 16 + (lane & 15)) * LD + ks + (lane >> 4) * 8);
+#pragma unroll
+                        for (int n = 0; n < 4; n += 2) {
+                            unsigned b[4];
+                            ldsm_x4(b, B + (wid * 32 + n * 8 + (lane & 7) + ((lane >> 4) << 3)) * LD + ks +
+                                           ((lane >> 3) & 1) * 8);
+#pragma unroll
+                            for (int m = 0; m < 2; ++m) {
+                                mma16816(acc[m][n], a[m], b[0], b[1]);
+                                mma16816(acc[m][n + 1], a[m], b[2], b[3]);
+                            }
+                        }
+                    }
+                }
+                __syncthreads();
             }
-            d[ch * 32 + lane] = RoundDots ? __half2float(__float2half_rn(part[0])) : part[0];
-        }
-        __syncwarp();
-        Output* o = out + p * ostride + l * SIDE * SIDE;
-        for (int e = lane; e < SIDE * SIDE; e += 32) {
-            const int i = e / SIDE, j = e % SIDE;  // x offset i, y offset j
-            const float* q = d + j * S + i;
-            if constexpr (RoundDots) {
-                const float lo = __fadd_rn(__fmul_rn(1.f - wx, q[0]), __fmul_rn(wx, q[1]));
-                const float hi = __fadd_rn(__fmul_rn(1.f - wx, q[S]), __fmul_rn(wx, q[S + 1]));
-                o[e] = __fadd_rn(__fmul_rn(1.f - wy, lo), __fmul_rn(wy, hi));
-            } else {
-                const float v = (1.f - wy) * ((1.f - wx) * q[0] + wx * q[1]) + wy * ((1.f - wx) * q[S] + wx * q[S + 1]);
-                o[e] = __float2half(v);
+            if (active) {
+#pragma unroll
+                for (int m = 0; m < 2; ++m)
+#pragma unroll
+                    for (int n = 0; n < 4; ++n) {
+                        const int row = m * 16 + (lane >> 2), col = wid * 32 + n * 8 + (lane & 3) * 2;
+                        D[row * NMAX + col] = acc[m][n][0] * scale;
+                        D[row * NMAX + col + 1] = acc[m][n][1] * scale;
+                        D[(row + 8) * NMAX + col] = acc[m][n][2] * scale;
+                        D[(row + 8) * NMAX + col + 1] = acc[m][n][3] * scale;
+                    }
+            }
+            __syncthreads();
+            for (int e = tid; e < TP * SIDE * SIDE; e += 256) {
+                const int t = e / (SIDE * SIDE), r = e % (SIDE * SIDE), i = r / SIDE, j = r % SIDE;
+                const int y = ty0 + t / TW, x = tx0 + t % TW;
+                if (y >= h0 || x >= w0) continue;
+                const float* q = D + t * NMAX + (py0[t] - by + j) * bw + (px0[t] - bx + i);
+                const float wx = pwx[t], wy = pwy[t];
+                const float v = (1.f - wy) * ((1.f - wx) * q[0] + wx * q[1]) + wy * ((1.f - wx) * q[bw] + wx * q[bw + 1]);
+                out[((long long)y * w0 + x) * ostride + l * SIDE * SIDE + r] = __float2half(v);
+            }
+        } else {
+            float* d = reinterpret_cast<float*>(corr_smem) + wid * NC * 32;
+            const float inv = 1.f / (float)(1 << l);
+#pragma unroll 1
+            for (int t = wid; t < TP; t += 8) {
+                const int y = ty0 + t / TW, x = tx0 + t % TW;
+                if (y >= h0 || x >= w0) continue;  // whole warps
+                const long long p = (long long)y * w0 + x;
+                float a[C / 32];
+                corr_query<C>(f1, p, scale, a);
+                corr_level_warp<C, R, __half, false>(a, lv[l], hl, wl, coords[2 * p] * inv, coords[2 * p + 1] * inv, d,
+                                                     out + p * ostride + l * SIDE * SIDE);
             }
         }
-        __syncwarp();
+        __syncthreads();  // px0 / box / shared memory are rewritten by the next level
     }
-    for (int c = L * SIDE * SIDE + lane; c < ostride; c += 32) out[p * ostride + c] = (Output)0.f;
+    for (int e = tid; e < TP * (ostride - L * SIDE * SIDE); e += 256) {
+        const int t = e / (ostride - L * SIDE * SIDE), y = ty0 + t / TW, x = tx0 + t % TW;
+        if (y < h0 && x < w0) out[((long long)y * w0 + x) * ostride + L * SIDE * SIDE + e % (ostride - L * SIDE * SIDE)] = __float2half(0.f);
+    }
 }
 
 // raft-large: C = 256, radius 4 (324 channels); raft-small: C = 128, radius 3 (196 channels). blockDim = 256.
@@ -298,6 +498,20 @@ extern "C" __global__ void __launch_bounds__(256) corr_lookup_c1024_r4(const __h
                                                                        const float* coords, __half* out, int ostride,
                                                                        float scale) {
     corr_lookup_body<1024, 4, 4, __half, false>(f1, l0, l1, l2, l3, h0, w0, coords, out, ostride, scale);
+}
+// Tiled (tensor-core) variants of the two pyramid lookups above: grid (ceil(w0 / 8), ceil(h0 / 4)), 256 threads,
+// CORR_TILE_SMEM bytes of dynamic shared memory.
+extern "C" __global__ void __launch_bounds__(256, 2) corr_tile_c1024_r4(const __half* f1, const __half* l0, const __half* l1,
+                                                                      const __half* l2, const __half* l3, int h0, int w0,
+                                                                      const float* coords, __half* out, int ostride,
+                                                                      float scale) {
+    corr_tile_body<1024, 4, 4>(f1, l0, l1, l2, l3, h0, w0, coords, out, ostride, scale);
+}
+extern "C" __global__ void __launch_bounds__(256, 2) corr_tile_c256_r4(const __half* f1, const __half* l0, const __half* l1,
+                                                                     const __half* l2, const __half* l3, int h0, int w0,
+                                                                     const float* coords, __half* out, int ostride,
+                                                                     float scale) {
+    corr_tile_body<256, 4, 4>(f1, l0, l1, l2, l3, h0, w0, coords, out, ostride, scale);
 }
 // NeuFlow v2: one level, C = 128, radius 4 (81 channels); f1 is the query image's features, l0 the other image's.
 extern "C" __global__ void __launch_bounds__(256) corr_lookup_c128_r4_l1(const __half* f1, const __half* l0, int h0, int w0,

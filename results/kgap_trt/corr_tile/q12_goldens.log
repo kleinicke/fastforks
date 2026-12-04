@@ -1,0 +1,16 @@
+== tests/test_golden.py::test_gpu[sea-raft-m-spring@1-kernels] 17:56:54
+== tests/test_golden.py::test_gpu[sea-raft-m-things@1-kernels] 17:59:49
+tests/test_golden.py::test_gpu[sea-raft-m-things@1-kernels] PASSED       [100%]
+============================== 1 passed in 46.10s ==============================
+== tests/test_golden.py::test_gpu[memfof@1-kernels] 18:00:36
+== tests/test_golden.py::test_gpu[memfof-kitti@1-kernels] 18:03:31
+tests/test_golden.py::test_gpu[memfof-kitti@1-kernels] PASSED            [100%]
+======================== 1 passed in 100.81s (0:01:40) =========================
+== tests/test_golden.py::test_gpu[memfof-spring@1-kernels] 18:05:13
+== tests/test_golden.py::test_gpu[gimm-vfi-r-p@1-kernels] 18:08:09
+tests/test_golden.py::test_gpu[gimm-vfi-r-p@1-kernels] PASSED            [100%]
+========================= 1 passed in 86.71s (0:01:26) =========================
+== tests/test_golden.py::test_gpu[megaflow@1-kernels] 18:09:36
+== tests/test_golden.py::test_gpu[metric3d-vit-large@1-kernels] 18:12:32
+== tests/test_golden.py::test_gpu[metric3d-vit-large@1-portable] 18:15:27
+QUEUE DONE

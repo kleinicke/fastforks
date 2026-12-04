@@ -8,10 +8,16 @@ lookup of MEMFOF.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import torch
 
 from fastforks._core.kernels import cubin_library, linear
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from fastforks._core.kernels import CubinModule
 
 # p: pointer, i: int32, l: int64, f: float32 (must match the extern "C" kernels in raft_flow_kernels.cu)
 SIGNATURES = {
@@ -24,6 +30,8 @@ SIGNATURES = {
     "corr_lookup_c256_r4": "pppppiippif",
     "corr_lookup_c128_r3": "pppppiippif",
     "corr_lookup_c1024_r4": "pppppiippif",
+    "corr_tile_c256_r4": "pppppiippif",
+    "corr_tile_c1024_r4": "pppppiippif",
     "corr_lookup_flowformer": "ppiipp",
     "corr_lookup_c128_r4_l1": "ppiippif",
     "init_coords": "pil",
@@ -40,6 +48,35 @@ SIGNATURES = {
 }
 
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+
+# fixed: corr_tile's two cp.async stages of [32 query + 256 window] rows x 40 fp16 (CORR_TILE_* in the .cu)
+CORR_TILE_SMEM = 2 * (32 + 256) * 40 * 2
+
+
+def corr_lookup(  # noqa: PLR0913, PLR0917 - the kernels' own arguments
+    k: CubinModule,
+    kernel: str,
+    f1: torch.Tensor,
+    pyr: Iterable[torch.Tensor],
+    h: int,
+    w: int,
+    coords: torch.Tensor,
+    out: torch.Tensor,
+    ostride: int,
+    scale: float,
+) -> None:
+    """Launch a 4-level window lookup of one item (fp16 HWC features, fp32 `[h, w, 2]` coords) with its grid.
+
+    `corr_tile_c{256,1024}_r4`: 8 x 4 pixels per block share each level's window rows as one tensor-core GEMM (fp32
+    accumulation), falling back per level to one warp per pixel when the windows spread over more than 256 positions;
+    3.5-4.5x faster than `corr_lookup_*` on smooth flow (RTX 5060 Ti), equal up to fp32 summation order.
+    `corr_lookup_*`: one warp per pixel.
+    """
+    if kernel.startswith("corr_tile"):
+        grid, smem = (-(-w // 8), -(-h // 4), 1), CORR_TILE_SMEM
+    else:
+        grid, smem = (-(-h * w // 8), 1, 1), 0
+    k.launch(kernel, grid, (256, 1, 1), f1, *pyr, h, w, coords, out, ostride, scale, smem=smem)
 
 
 def bias_res_relu_(
