@@ -272,7 +272,8 @@ class FeaturesModel(core.Model):
                 f"{self.variant.ref} is an image model: call it with an image or a batch, `video` is for video encoders"
             )
             raise InputError(msg)
-        if isinstance(frames, np.ndarray | torch.Tensor):
+        x: Any  # torch, or NumPy for an array (MLX) runner
+        if hasattr(frames, "ndim"):  # a numpy or torch frame batch
             x = to_rgb_batch(frames, self._device)
         elif isinstance(frames, str | bytes) or not hasattr(frames, "__len__"):
             msg = f"frames must be a sequence of frames or a [T, ...] frame batch, got {type(frames).__name__}"
@@ -283,7 +284,10 @@ class FeaturesModel(core.Model):
                 if f.shape[0] != 1 or f.shape[-2:] != parts[0].shape[-2:]:
                     msg = f"video frame {t} has shape {tuple(f.shape)}; frames must be single images of one size"
                     raise InputError(msg)
-            x = torch.cat(parts) if parts else torch.empty(0, 3, 0, 0, device=self._device)
+            if not parts:
+                msg = f"{self.variant.ref}: a clip has a multiple of {r.tubelet} frames, got 0"
+                raise InputError(msg)
+            x = np.concatenate(parts) if isinstance(parts[0], np.ndarray) else torch.cat(parts)
         t = x.shape[0]
         if t == 0 or t % r.tubelet:
             msg = f"{self.variant.ref}: a clip has a multiple of {r.tubelet} frames, got {t}"
@@ -295,7 +299,7 @@ class FeaturesModel(core.Model):
             msg = f"{self.variant.ref} has no per-block hidden states; call it without layers="
             raise InputError(msg)
         with self._session():
-            out = r(prepare(x, hw, self.variant.io).unsqueeze(0), idx)
+            out = r(prepare(x, hw, self.variant.io)[None], idx)
         return self._features(out, None, idx, hw, grid_t=t // r.tubelet)
 
     def _features(
