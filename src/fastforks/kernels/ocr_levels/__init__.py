@@ -1,12 +1,23 @@
-"""OCR kernels: RGB image tensors to BGR bytes, depthwise 9x9 convolution on NCHW fp16 maps."""
+"""OCR kernels: BGR bytes, depthwise 9x9, 1x1-conv epilogues (NCHW fp16), line crops, components, recogniser input."""
 
 from pathlib import Path
 
 import torch
 
 from fastforks._core.kernels import cubin_library, linear
+from fastforks._core.upload import device_tensor
 
-SIGNATURES = {"bgr_bytes": "ppll", "dw_nchw_k9": "ppppiii"}
+_WAVE = 2048  # bias_act blocks per launch (planes x HW blocks)
+_EPILOGUES = ("none", "relu", "gelu", "residual")
+SIGNATURES = {
+    "bgr_bytes": "ppll",
+    "dw_nchw_k9": "ppppiii",
+    "warp_crops": "pppppiiii",
+    "cc_runs": "ppii",
+    "cc_merge8": "ppii",
+    "cc_flatten": "pppi",
+    "rec_lines": "ppi",
+} | {f"bias_{e}": "ppppiii" for e in _EPILOGUES}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -28,4 +39,76 @@ def depthwise9(x: torch.Tensor, w: torch.Tensor, bias: torch.Tensor | None = Non
     grid = ((wd + 63) // 64, (h + 31) // 32, n * c)
     b = None if bias is None else bias.reshape(c).contiguous()
     load(x.device).launch("dw_nchw_k9", grid, (256, 1, 1), x, w.contiguous(), b, out, c, h, wd)
+    return out
+
+
+def bias_act(
+    y: torch.Tensor, bias: torch.Tensor, act: str = "none", residual: torch.Tensor | None = None
+) -> torch.Tensor:
+    """`act(y + bias[c])` in place on a contiguous fp16 `y` `[N, C, ...]` (act: none, relu, exact gelu, residual).
+
+    Bit-equal to PyTorch's fp16 `y + bias.reshape(1, C, 1, ...)` followed by the activation (or `+ residual`, a
+    contiguous tensor of `y`'s shape): the sum is rounded to fp16 first.
+    """
+    n, c = y.shape[:2]
+    hw = y[0, 0].numel()
+    planes = n * c
+    blocks = min(max((hw // (8 if hw % 8 == 0 else 1) + 255) // 256, 1), max(1, _WAVE // planes))
+    args = (y, bias.reshape(c), y if residual is None else residual, y, c, hw, planes)
+    load(y.device).launch(f"bias_{act}", (blocks, min(planes, 65535), 1), (256, 1, 1), *args)
+    return y
+
+
+def warp_crops(  # noqa: PLR0913, PLR0917 - the image, the per-crop tables and the output size
+    image: torch.Tensor, mats: torch.Tensor, meta: torch.Tensor, table: torch.Tensor, total: int, pixels: int
+) -> torch.Tensor:
+    """OpenCV `warpPerspective` (cubic, replicate) crops of a contiguous uint8 `[C, H, W]` image in one launch.
+
+    Args:
+        image: Source image.
+        mats: `[N, 9]` float64 crop-to-source maps (`fastforks.ocr._crop.perspective`).
+        meta: `[N, 4]` int32 per crop: height, width, coordinate block width, first output pixel.
+        table: `[1024, 16]` int16 bicubic weights (`fastforks.ocr._crop._cubic_table`).
+        total: Output pixels (all crops).
+        pixels: The largest crop's pixel count.
+
+    Returns:
+        `[C, total]` uint8: the crops concatenated, each row-major.
+    """
+    c, h, w = image.shape
+    out = torch.empty(c, total, dtype=torch.uint8, device=image.device)
+    grid = (min(max((pixels + 255) // 256, 1), 1024), mats.shape[0], 1)
+    load(image.device).launch("warp_crops", grid, (256, 1, 1), image, mats, meta, table, out, c, h, w, total)
+    return out
+
+
+def min_labels(mask: torch.Tensor) -> torch.Tensor:
+    """8-connected component labels of a `[h, w]` bool map, by union-find (three launches, no host sync).
+
+    Returns:
+        int64 `[h, w]`: each set pixel its component's smallest pixel index (raster order), `h * w` elsewhere.
+    """
+    h, w = mask.shape
+    n = h * w
+    mask = mask.contiguous()
+    parent = torch.empty(n, dtype=torch.int32, device=mask.device)
+    label = torch.empty(h, w, dtype=torch.int64, device=mask.device)
+    lib, grid, block = load(mask.device), (min(max((n + 255) // 256, 1), 4096), 1, 1), (256, 1, 1)
+    lib.launch("cc_runs", ((h + 7) // 8, 1, 1), block, mask, parent, h, w)
+    lib.launch("cc_merge8", grid, block, mask, parent, h, w)
+    lib.launch("cc_flatten", grid, block, mask, parent, label, n)
+    return label
+
+
+def rec_lines(lines: list[torch.Tensor], widths: list[int], width: int) -> torch.Tensor:
+    """`fastforks.ocr._runner.rec_batches`' input of uint8 `[3, h, w]` CUDA lines (any strides) in one launch.
+
+    Each line resized to `48 x widths[i]` (OpenCV linear, bit-equal), scaled to [-1, 1], zero-padded to `width`:
+    float32 `[len(lines), 3, 48, width]`.
+    """
+    dev = lines[0].device
+    meta = [(t.data_ptr(), *t.stride(), *t.shape[1:], rw) for t, rw in zip(lines, widths, strict=True)]
+    out = torch.empty(len(lines), 3, 48, width, dtype=torch.float32, device=dev)
+    grid = (min(max((3 * 48 * width + 255) // 256, 1), 1024), len(lines), 1)
+    load(dev).launch("rec_lines", grid, (256, 1, 1), device_tensor(meta, dtype=torch.int64, device=dev), out, width)
     return out

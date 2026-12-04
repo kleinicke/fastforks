@@ -62,3 +62,224 @@ extern "C" __global__ void __launch_bounds__(256) dw_nchw_k9(const __half* x, co
                                                              __half* out, int C, int H, int W) {
     dw_nchw<9>(x, w, bias, out, C, H, W);
 }
+
+// Epilogue of a 1x1 convolution run as a matmul on NCHW fp16 maps: out = act(y + bias[c]) with act none / relu / exact
+// GELU / + residual. The sum is rounded to fp16 before the activation, so the result equals PyTorch's separate add and
+// activation bit for bit; one read and one write instead of PyTorch's broadcast add (not vectorised) plus the activation.
+template <int MODE>
+__device__ __forceinline__ float epilogue(float t, float r) {
+    if (MODE == 1) return t < 0.f ? 0.f : t;
+    if (MODE == 2) return t * 0.5f * (1.f + erff(t * 0.70710678118654752440f));
+    if (MODE == 3) return t + r;
+    return t;
+}
+template <int MODE>
+__device__ __forceinline__ __half bias_act1(__half y, float b, __half r) {
+    const float t = __half2float(__float2half_rn(__half2float(y) + b));
+    return __float2half_rn(epilogue<MODE>(t, MODE == 3 ? __half2float(r) : 0.f));
+}
+template <int MODE>
+__device__ __forceinline__ void bias_act(const __half* __restrict__ y, const __half* __restrict__ bias,
+                                         const __half* __restrict__ res, __half* __restrict__ out, int C, int HW,
+                                         int planes) {
+    const int stride = gridDim.x * blockDim.x;
+    for (int p = blockIdx.y; p < planes; p += gridDim.y) {
+        const float b = __half2float(bias[p % C]);
+        const long long base = (long long)p * HW;
+        if ((HW & 7) == 0) {
+            const uint4* yv = reinterpret_cast<const uint4*>(y + base);
+            const uint4* rv = reinterpret_cast<const uint4*>(MODE == 3 ? res + base : y + base);
+            uint4* ov = reinterpret_cast<uint4*>(out + base);
+            for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < (HW >> 3); i += stride) {
+                uint4 v = yv[i];
+                uint4 r = MODE == 3 ? rv[i] : v;
+                __half* hv = reinterpret_cast<__half*>(&v);
+                const __half* hr = reinterpret_cast<const __half*>(&r);
+#pragma unroll
+                for (int k = 0; k < 8; ++k) hv[k] = bias_act1<MODE>(hv[k], b, hr[k]);
+                ov[i] = v;
+            }
+        } else {
+            for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < HW; i += stride)
+                out[base + i] = bias_act1<MODE>(y[base + i], b, MODE == 3 ? res[base + i] : y[base + i]);
+        }
+    }
+}
+extern "C" __global__ void __launch_bounds__(256) bias_none(const __half* y, const __half* bias, const __half* res,
+                                                            __half* out, int C, int HW, int planes) {
+    bias_act<0>(y, bias, res, out, C, HW, planes);
+}
+extern "C" __global__ void __launch_bounds__(256) bias_relu(const __half* y, const __half* bias, const __half* res,
+                                                            __half* out, int C, int HW, int planes) {
+    bias_act<1>(y, bias, res, out, C, HW, planes);
+}
+extern "C" __global__ void __launch_bounds__(256) bias_gelu(const __half* y, const __half* bias, const __half* res,
+                                                            __half* out, int C, int HW, int planes) {
+    bias_act<2>(y, bias, res, out, C, HW, planes);
+}
+extern "C" __global__ void __launch_bounds__(256) bias_residual(const __half* y, const __half* bias, const __half* res,
+                                                            __half* out, int C, int HW, int planes) {
+    bias_act<3>(y, bias, res, out, C, HW, planes);
+}
+
+// Text-line crops as OpenCV warpPerspective (INTER_CUBIC, BORDER_REPLICATE) cuts them, bit-exact, all crops in one
+// launch: per crop pixel the float64 coordinate sums of WarpPerspectiveInvoker (block rows of `bw` pixels, no FMA
+// contraction: the same roundings as `fastforks.ocr._crop._coords`), 1/32-pixel fractions, the int16 bicubic table and
+// the fixed-point sum of remapBicubic. meta per crop: (h, w, bw, first output pixel); out `[C, total]` concatenated.
+extern "C" __global__ void __launch_bounds__(256) warp_crops(const uint8_t* __restrict__ img, const double* __restrict__ mats,
+                                                             const int* __restrict__ meta, const short* __restrict__ tab,
+                                                             uint8_t* __restrict__ out, int C, int H, int W, int total) {
+    const int n = blockIdx.y;
+    const int h = meta[4 * n], w = meta[4 * n + 1], bw = meta[4 * n + 2], first = meta[4 * n + 3];
+    const double* m = mats + 9 * n;
+    const double r0 = m[0], r1 = m[1], r2 = m[2], r3 = m[3], r4 = m[4], r5 = m[5], r6 = m[6], r7 = m[7], r8 = m[8];
+    const long long plane = (long long)H * W;
+    for (int pos = blockIdx.x * blockDim.x + threadIdx.x; pos < h * w; pos += gridDim.x * blockDim.x) {
+        const int row = pos / w, col = pos % w;
+        const double start = (double)(col / bw * bw), x1 = (double)(col % bw), y = (double)row;
+        const double x0 = __dadd_rn(__dadd_rn(__dmul_rn(r0, start), __dmul_rn(r1, y)), r2);
+        const double y0 = __dadd_rn(__dadd_rn(__dmul_rn(r3, start), __dmul_rn(r4, y)), r5);
+        double ww = __dadd_rn(__dadd_rn(__dadd_rn(__dmul_rn(r6, start), __dmul_rn(r7, y)), r8), __dmul_rn(r6, x1));
+        ww = ww != 0.0 ? __ddiv_rn(32.0, ww) : 0.0;
+        const double lim = 2147483647.0;
+        const double fx = __dmul_rn(__dadd_rn(x0, __dmul_rn(r0, x1)), ww);
+        const double fy = __dmul_rn(__dadd_rn(y0, __dmul_rn(r3, x1)), ww);
+        const long long ix = (long long)rint(fmin(fmax(fx, -lim - 1.0), lim));
+        const long long iy = (long long)rint(fmin(fmax(fy, -lim - 1.0), lim));
+        const int alpha = (int)((iy & 31) * 32 + (ix & 31));
+        const int sx = (int)max(min(ix >> 5, 32767LL), -32768LL), sy = (int)max(min(iy >> 5, 32767LL), -32768LL);
+        const short* t = tab + 16 * alpha;
+        int xs[4];
+#pragma unroll
+        for (int k = 0; k < 4; ++k) xs[k] = min(max(sx + k - 1, 0), W - 1);
+        for (int c = 0; c < C; ++c) {
+            const uint8_t* p = img + c * plane;
+            int acc = 0;
+#pragma unroll
+            for (int k1 = 0; k1 < 4; ++k1) {
+                const uint8_t* r = p + (long long)min(max(sy + k1 - 1, 0), H - 1) * W;
+#pragma unroll
+                for (int k2 = 0; k2 < 4; ++k2) acc += int(r[xs[k2]]) * int(t[k1 * 4 + k2]);
+            }
+            out[(long long)c * total + first + pos] = (uint8_t)min(max((acc + 16384) >> 15, 0), 255);
+        }
+    }
+}
+
+// 8-connected components of a [h, w] bool map by lock-free union-find (Komura 2015, Playne-Hawick 2018): rows are
+// split into runs (each pixel's parent is its run's first pixel), then one union per contact of a run with a run in
+// the row above links the larger root to the smaller one (atomicMin). Each component's root is so its smallest pixel
+// index, the fixed point of `fastforks.ocr._runner.components`' min-label passes, in three launches, no host syncs.
+__device__ __forceinline__ int cc_find(const int* parent, int a) {
+    int p = __ldcg(parent + a);
+    while (p != a) {
+        a = p;
+        p = __ldcg(parent + a);
+    }
+    return a;
+}
+
+__device__ __forceinline__ void cc_union(int* parent, int a, int b) {
+    for (;;) {
+        a = cc_find(parent, a);
+        b = cc_find(parent, b);
+        if (a == b) return;
+        if (a > b) { const int t = a; a = b; b = t; }  // link root b (larger) under a
+        const int old = atomicMin(parent + b, a);
+        if (old == b) return;
+        b = old;  // b was relinked meanwhile: retry from its new parent
+    }
+}
+
+// one warp per row, 32 pixels per step: each set pixel's parent is the first pixel of its run (unset pixels: unused)
+extern "C" __global__ void __launch_bounds__(256) cc_runs(const bool* __restrict__ mask, int* __restrict__ parent, int h,
+                                                          int w) {
+    const int lane = threadIdx.x & 31, y = blockIdx.x * 8 + (threadIdx.x >> 5);
+    if (y >= h) return;
+    const bool* row = mask + (long long)y * w;
+    int* out = parent + (long long)y * w;
+    int carry = 0;
+    for (int x0 = 0; x0 < w; x0 += 32) {
+        const int x = x0 + lane;
+        const bool m = x < w && row[x];
+        const unsigned starts = __ballot_sync(0xffffffffu, m && (x == 0 || !row[x - 1]));
+        const unsigned upto = starts & (0xffffffffu >> (31 - lane));
+        if (m) out[x] = upto ? y * w + x0 + 31 - __clz(upto) : carry;
+        if (starts) carry = y * w + x0 + 31 - __clz(starts);
+    }
+}
+
+// one union per (run, run above) contact: a run start takes the run above it or above-left, every other contact is
+// the start of an upper run at the up-right of a run pixel (the other neighbours are covered by the pixel to the left)
+extern "C" __global__ void __launch_bounds__(256) cc_merge8(const bool* __restrict__ mask, int* parent, int h, int w) {
+    for (int i = blockIdx.x * blockDim.x + threadIdx.x + w; i < h * w; i += gridDim.x * blockDim.x) {
+        if (!mask[i]) continue;
+        const int x = i % w, u = i - w;
+        if (x == 0 || !mask[i - 1]) {
+            if (mask[u]) cc_union(parent, i, u);
+            else if (x > 0 && mask[u - 1]) cc_union(parent, i, u - 1);
+        }
+        if (x + 1 < w && mask[u + 1] && !mask[u]) cc_union(parent, i, u + 1);
+    }
+}
+
+extern "C" __global__ void __launch_bounds__(256) cc_flatten(const bool* __restrict__ mask, const int* parent,
+                                                             long long* __restrict__ label, int n) {
+    for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < n; i += gridDim.x * blockDim.x)
+        label[i] = mask[i] ? (long long)cc_find(parent, i) : (long long)n;
+}
+
+// OpenCV INTER_LINEAR taps of output index d (`fastforks.detection._cv2_host.taps`): source position in double, then
+// float32, 11-bit weights rounded to nearest even; columns outside the image take the border pixel with weight one.
+__device__ __forceinline__ void lin_taps(int n_in, int n_out, int d, bool rows, int& i0, int& i1, int& w0, int& w1) {
+    const double scale = __ddiv_rn((double)n_in, (double)n_out);
+    float f = (float)__dadd_rn(__dmul_rn((double)d + 0.5, scale), -0.5);
+    int s = (int)floorf(f);
+    f = __fsub_rn(f, (float)s);
+    if (!rows && (s < 0 || s >= n_in - 1)) {
+        f = 0.f;
+        s = s < 0 ? 0 : n_in - 1;
+    }
+    w0 = __float2int_rn(__fmul_rn(__fsub_rn(1.f, f), 2048.f));
+    w1 = __float2int_rn(__fmul_rn(f, 2048.f));
+    i0 = min(max(s, 0), n_in - 1);
+    i1 = min(max(s + 1, 0), n_in - 1);
+}
+
+// The recogniser batch of `fastforks.ocr._runner.rec_batches` in one launch: blockIdx.y = line, each line (uint8
+// [3, h, w], any strides) resized to height 48 x its width with OpenCV's linear resize (8-bit fixed point; identity
+// and the exact 2x shrink as OpenCV), then `(x / 255 - 0.5) / 0.5` in float32 as PyTorch CUDA; zeros right of the line.
+// meta per line (int64): data pointer, channel / row / column strides, h, w, resized width.
+extern "C" __global__ void __launch_bounds__(256) rec_lines(const long long* __restrict__ meta, float* __restrict__ out,
+                                                            int width) {
+    const long long* m = meta + 7 * blockIdx.y;
+    const unsigned char* src = reinterpret_cast<const unsigned char*>(m[0]);
+    const long long cs = m[1], ys = m[2], xs = m[3];
+    const int h = (int)m[4], w = (int)m[5], rw = (int)m[6], n = 3 * 48 * width;
+    float* o = out + (long long)blockIdx.y * n;
+    for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < n; i += gridDim.x * blockDim.x) {
+        const int x = i % width, y = (i / width) % 48, c = i / (48 * width);
+        if (x >= rw) {
+            o[i] = 0.f;
+            continue;
+        }
+        const unsigned char* p = src + c * cs;
+        int level;
+        if (h == 48 && w == rw) {
+            level = p[y * ys + x * xs];
+        } else if (h == 96 && w == 2 * rw) {
+            const unsigned char* q = p + 2 * y * ys + 2 * x * xs;
+            level = (q[0] + q[xs] + q[ys] + q[ys + xs] + 2) >> 2;
+        } else {
+            int x0, x1, a0, a1, y0, y1, b0, b1;
+            lin_taps(w, rw, x, false, x0, x1, a0, a1);
+            lin_taps(h, 48, y, true, y0, y1, b0, b1);
+            const unsigned char *r0 = p + y0 * ys, *r1 = p + y1 * ys;
+            const int t0 = (((r0[x0 * xs] * a0 + r0[x1 * xs] * a1) >> 4) * b0) >> 16;
+            const int t1 = (((r1[x0 * xs] * a0 + r1[x1 * xs] * a1) >> 4) * b1) >> 16;
+            level = (t0 + t1 + 2) >> 2;
+        }
+        // PyTorch CUDA divides by a scalar as a product with its float reciprocal (`x / 255` = `x * (1 / 255)`)
+        o[i] = __fmul_rn(__fsub_rn(__fmul_rn((float)(level & 255), 1.f / 255.f), 0.5f), 2.f);
+    }
+}

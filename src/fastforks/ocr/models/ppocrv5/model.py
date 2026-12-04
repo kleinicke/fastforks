@@ -23,6 +23,7 @@ from fastforks._core.checkpoint import load_strict
 from fastforks._core.runner import host
 from fastforks._core.upload import to_device
 from fastforks.kernels import ocr_levels
+from fastforks.ocr import _crop
 from fastforks.ocr._runner import (
     DET_MEAN,
     DET_STD,
@@ -74,6 +75,9 @@ class Portable(Runner):
     Params = Params
     dtypes = ("float32", "float16")
     _levels = staticmethod(levels)
+    _crop_quads = staticmethod(_crop.crop_quads)
+    _labels = None  # components' own labelling
+    _rec_lines = None  # rec_batches' own resize
     compiled_methods = ("_detect", "_recognise")  # the networks; boxes, crops and decoding stay eager
     max_candidates = MAX_CANDIDATES  # DB contours scored per page
 
@@ -110,11 +114,12 @@ class Portable(Runner):
             box_threshold=p.box_threshold,
             unclip_ratio=p.unclip_ratio,
             max_candidates=self.max_candidates,
+            labels=self._labels,
         )
-        crops = line_crops(bgr, quads)
+        crops = line_crops(bgr, quads, self._crop_quads)
         texts, scores = [""] * len(crops), np.zeros(len(crops), np.float32)
         # every batch queued before the first is read back: decoding one batch on the host would idle the device
-        best = [(ids, ctc_best(recognise(x))) for ids, x in rec_batches(crops, REC_BATCH)]
+        best = [(ids, ctc_best(recognise(x))) for ids, x in rec_batches(crops, REC_BATCH, self._rec_lines)]
         for ids, (bp, bk) in best:
             t, s = ctc_decode_best(bp, bk, self.chars)
             for k, i in enumerate(ids):
@@ -240,6 +245,9 @@ class Kernels(Portable):
         self.rec_graphs = SmallShapeGraphs(super()._recognise, pixels=2**22)
 
     _levels = staticmethod(ocr_levels.levels)
+    _crop_quads = staticmethod(_crop.crop_quads_kernel)
+    _labels = staticmethod(ocr_levels.min_labels)
+    _rec_lines = staticmethod(ocr_levels.rec_lines)
 
     def _detect(self, x: torch.Tensor) -> torch.Tensor:
         return self.det_graphs(x)

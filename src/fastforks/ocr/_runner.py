@@ -30,7 +30,7 @@ from fastforks._core.runner import Context, NoParams
 from fastforks.ocr import _crop, _db
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
 
     import torch
 
@@ -93,24 +93,41 @@ def det_input(bgr: torch.Tensor) -> torch.Tensor:
     return x
 
 
-def components(mask: torch.Tensor) -> list[_db.Rows]:
+def components(mask: torch.Tensor, labels: Callable | None = None) -> list[_db.Rows]:
     """8-connected components of a `[h, w]` bool map, in OpenCV's label order (raster order of the first pixel).
 
     Each component as its rows: `(y ascending, leftmost x, rightmost x)` (`fastforks.ocr._db.Rows`). The labelling
     runs on the device: every pixel takes the smallest pixel index among its 3 x 3 neighbours, then the smallest
     of its horizontal and of its vertical run, then follows its label's label (pointer jumping), until nothing
     changes. The fixed point is each component's smallest pixel index whatever the passes; the run passes make
-    a long text line converge in a few rounds instead of one per pixel of its length.
+    a long text line converge in a few rounds instead of one per pixel of its length. `labels` replaces that
+    labelling (`ocr_levels.min_labels`: the same labels by union-find, without the per-round host syncs).
     """
     import torch  # noqa: PLC0415 - the torch detectors only
 
     if mask.device.type == "mps":  # int64 scatter_reduce atomics do not compile on Apple GPUs
         mask = mask.cpu()
     h, w = mask.shape
-    big = h * w
-    idx = torch.arange(big, device=mask.device).view(h, w)
-    label = torch.where(mask, idx, big)
     ys, xs = mask.nonzero(as_tuple=True)
+    label = _min_labels(mask, ys, xs) if labels is None else labels(mask)
+    keys, inverse = torch.unique(label[ys, xs] * h + ys, return_inverse=True)
+    big = h * w
+    x0 = torch.full_like(keys, big).scatter_reduce_(0, inverse, xs, "amin")
+    x1 = torch.full_like(keys, -1).scatter_reduce_(0, inverse, xs, "amax")
+    keys, x0, x1 = (t.cpu().numpy() for t in (keys, x0, x1))
+    comp, row = keys // h, keys % h
+    starts = np.flatnonzero(np.diff(comp, prepend=-1))
+    ends = [*starts[1:], len(comp)][: len(starts)]  # none for an empty map
+    return [(row[a:b], x0[a:b], x1[a:b]) for a, b in zip(starts, ends, strict=True)]
+
+
+def _min_labels(mask: torch.Tensor, ys: torch.Tensor, xs: torch.Tensor) -> torch.Tensor:
+    """`components`' labelling: each set pixel of `mask` its component's smallest pixel index, `h * w` elsewhere."""
+    import torch  # noqa: PLC0415 - the torch detectors only
+
+    h, w = mask.shape
+    big = h * w
+    label = torch.where(mask, torch.arange(big, device=mask.device).view(h, w), big)
     flat_pos = ys * w + xs
     left = torch.nn.functional.pad(mask[:, :-1], (1, 0), value=False)
     up = torch.nn.functional.pad(mask[:-1], (0, 0, 1, 0), value=False)
@@ -132,26 +149,23 @@ def components(mask: torch.Tensor) -> list[_db.Rows]:
         if torch.equal(new, label):
             break
         label = new
-    keys, inverse = torch.unique(label[ys, xs] * h + ys, return_inverse=True)
-    x0 = torch.full_like(keys, big).scatter_reduce_(0, inverse, xs, "amin")
-    x1 = torch.full_like(keys, -1).scatter_reduce_(0, inverse, xs, "amax")
-    keys, x0, x1 = (t.cpu().numpy() for t in (keys, x0, x1))
-    comp, row = keys // h, keys % h
-    starts = np.flatnonzero(np.diff(comp, prepend=-1))
-    ends = [*starts[1:], len(comp)][: len(starts)]  # none for an empty map
-    return [(row[a:b], x0[a:b], x1[a:b]) for a, b in zip(starts, ends, strict=True)]
+    return label
 
 
-def text_boxes(
+def text_boxes(  # noqa: PLR0913 - DBPostProcess settings
     pred: torch.Tensor,
     size: tuple[int, int],
     *,
     box_threshold: float,
     unclip_ratio: float,
     max_candidates: int = MAX_CANDIDATES,
+    labels: Callable | None = None,
 ) -> np.ndarray:
-    """PaddleX `DBPostProcess` + `SortQuadBoxes`: int32 quads `[N, 4, 2]` in `size` (h, w) pixels, reading order."""
-    comps = components(pred > DET_THRESH)
+    """PaddleX `DBPostProcess` + `SortQuadBoxes`: int32 quads `[N, 4, 2]` in `size` (h, w) pixels, reading order.
+
+    `labels`: the component labelling (`components`).
+    """
+    comps = components(pred > DET_THRESH, labels)
     quads, _ = _db.boxes_from_rows(
         pred.float().cpu().numpy(),
         comps,
@@ -163,10 +177,13 @@ def text_boxes(
     return quads[_crop.sort_quads(quads)].astype(np.int32)
 
 
-def line_crops(bgr: torch.Tensor, quads: np.ndarray) -> list[torch.Tensor]:
-    """PaddleX `CropByPolys` (quad): `[3, h, w]` uint8 crops of `[1, 3, H, W]` uint8 per quad, tall ones rotated."""
+def line_crops(bgr: torch.Tensor, quads: np.ndarray, crop: Callable = _crop.crop_quads) -> list[torch.Tensor]:
+    """PaddleX `CropByPolys` (quad): `[3, h, w]` uint8 crops of `[1, 3, H, W]` uint8 per quad, tall ones rotated.
+
+    `crop` is `_crop.crop_quads` or its kernel twin `_crop.crop_quads_kernel` (bit-equal).
+    """
     src, sizes = _crop.crop_sources(quads)
-    return [_crop.rotate_tall(c) for c in _crop.crop_quads(bgr[0], src, sizes)]
+    return [_crop.rotate_tall(c) for c in crop(bgr[0], src, sizes)]
 
 
 def rec_width(h: int, w: int) -> tuple[int, int]:
@@ -177,7 +194,9 @@ def rec_width(h: int, w: int) -> tuple[int, int]:
     return (min(math.ceil(REC_HEIGHT * (w / float(h))), width)), width
 
 
-def rec_batches(crops: Sequence[torch.Tensor], batch: int) -> Iterator[tuple[list[int], torch.Tensor]]:
+def rec_batches(
+    crops: Sequence[torch.Tensor], batch: int, lines: Callable | None = None
+) -> Iterator[tuple[list[int], torch.Tensor]]:
     """PaddleX's recogniser batches: crops sorted by aspect ratio, `batch` at a time, each zero-padded to the widest.
 
     Yields:
@@ -192,6 +211,9 @@ def rec_batches(crops: Sequence[torch.Tensor], batch: int) -> Iterator[tuple[lis
     for start in range(0, len(order), batch):
         ids = order[start : start + batch]
         sizes = [rec_width(*crops[i].shape[1:]) for i in ids]
+        if lines is not None:  # one batch in one call (`ocr_levels.rec_lines`)
+            yield ids, lines([crops[i] for i in ids], [rw for rw, _ in sizes], max(p for _, p in sizes))
+            continue
         x = crops[ids[0]].new_zeros((len(ids), 3, REC_HEIGHT, max(p for _, p in sizes)), dtype=torch.float32)
         for k, (i, (rw, _)) in enumerate(zip(ids, sizes, strict=True)):
             line = cv2_linear(crops[i][None], REC_HEIGHT, rw)[0].float()
@@ -208,8 +230,13 @@ def ctc_decode(probs: torch.Tensor, chars: Sequence[str]) -> tuple[list[str], np
 
 
 def ctc_best(probs: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """The greedy step probabilities and classes `[B, T]` of `ctc_decode`, on the probabilities' device."""
-    return probs.float().max(-1)
+    """The greedy step probabilities and classes `[B, T]` of `ctc_decode`, on the probabilities' device.
+
+    The maximum in the probabilities' dtype (exact; float32 values and classes as of `probs.float().max(-1)`):
+    no float32 copy of the `[B, T, classes]` map (~300 MB for six 2700-pixel lines of an 18k-class recogniser).
+    """
+    p, k = probs.max(-1)
+    return p.float(), k
 
 
 def ctc_decode_best(p: torch.Tensor, k: torch.Tensor, chars: Sequence[str]) -> tuple[list[str], np.ndarray]:

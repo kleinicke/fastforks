@@ -238,6 +238,33 @@ def crop_quads(image: torch.Tensor, src: np.ndarray, sizes: list[tuple[int, int]
     return [c.view(-1, h, w) for c, (h, w) in zip(crops, sizes, strict=True)]
 
 
+def crop_quads_kernel(image: torch.Tensor, src: np.ndarray, sizes: list[tuple[int, int]]) -> list[torch.Tensor]:
+    """`crop_quads` on a CUDA image with the `ocr_levels.warp_crops` kernel (one launch for all crops, bit-equal)."""
+    from fastforks.kernels import ocr_levels  # noqa: PLC0415 - the kernels runners only
+
+    if not sizes:
+        return []
+    mats = [perspective(p, *s) for p, s in zip(src, sizes, strict=True)]
+    first = np.cumsum([0] + [h * w for h, w in sizes])
+    starts = first[:-1].tolist()
+    meta = [(h, w, min(BLOCK * BLOCK // min(BLOCK // 2, h), w), f) for (h, w), f in zip(sizes, starts, strict=True)]
+    dev = image.device
+    out = ocr_levels.warp_crops(
+        image.contiguous(),
+        device_tensor(mats, dtype=torch.float64, device=dev),
+        device_tensor(meta, dtype=torch.int32, device=dev),
+        _cubic_table_on(dev),
+        int(first[-1]),
+        max(h * w for h, w in sizes),
+    )
+    return [c.view(-1, h, w) for c, (h, w) in zip(out.split([h * w for h, w in sizes], 1), sizes, strict=True)]
+
+
+@functools.cache
+def _cubic_table_on(device: torch.device) -> torch.Tensor:
+    return torch.from_numpy(_cubic_table()).to(device)
+
+
 def rotate_tall(crop: torch.Tensor) -> torch.Tensor:
     """`np.rot90` (counter-clockwise) of a `[C, h, w]` crop with `h / w >= 1.5`, as `get_rotate_crop_image`."""
     h, w = crop.shape[-2:]

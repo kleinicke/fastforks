@@ -15,6 +15,7 @@ import math
 import os
 import random
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
@@ -22,6 +23,7 @@ import torch.nn.functional as F
 from fastforks._core.half import cublas_gemms
 from fastforks._optimize import conv_ops
 from fastforks.kernels import affine_silu, cudnn_hacc, fastbb, nf4, ocr_levels, seg_up, sr_norm, vol_norm
+from fastforks.ocr import _crop, _runner
 from fastforks.shared import cnn_kernels
 from fastforks.stereo.models.las2 import kernels as las2_kernels
 
@@ -114,6 +116,77 @@ def test_depthwise9(dev, seed, record_property):
     for bias in (None, b):
         ref = F.conv2d(x.float(), wt.float(), None if bias is None else bias.float(), padding=4, groups=c)
         _cmp(record_property, "depthwise9", ocr_levels.depthwise9(x, wt, bias), ref, 2e-3, shape=[n, c, h, w])
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+@pytest.mark.parametrize("act", ["none", "relu", "gelu", "residual"])
+def test_ocr_bias_act(dev, seed, act):
+    """The 1x1-conv epilogues act(y + bias[c]) equal PyTorch's fp16 add + activation bit for bit (vector and odd HW)."""
+    r, g, mag = _rng(seed, f"bias_{act}"), _gen(seed), MAGS[seed % 3]
+    for hw in (8 * r.randint(1, 300), r.randint(1, 999)):
+        n, c = r.choice((1, 6)), r.randint(1, 70)
+        y, b = _randn(g, n, c, 1, hw, mag=mag).to(dev).half(), _randn(g, c, mag=mag).to(dev).half()
+        res = _randn(g, n, c, 1, hw, mag=mag).to(dev).half()
+        ref = y + b.reshape(1, c, 1, 1)
+        ref = {"none": ref, "relu": F.relu(ref), "gelu": F.gelu(ref), "residual": ref + res}[act]
+        got = ocr_levels.bias_act(y.clone(), b, act, res if act == "residual" else None)
+        assert torch.equal(got, ref), (act, n, c, hw)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_ocr_warp_crops(dev, seed):
+    """The one-launch text-line crops equal `_crop.crop_quads` (OpenCV warpPerspective cubic) bit for bit.
+
+    Rotated, skewed, tall and border-crossing quads (BORDER_REPLICATE), 1 and 3 channels.
+    """
+    r, g = _rng(seed, "warp_crops"), _gen(seed)
+    hgt, wid = r.randint(20, 300), r.randint(20, 500)
+    quads = []
+    for _ in range(r.randint(1, 12)):
+        cx, cy, a = r.uniform(-10, wid + 10), r.uniform(-10, hgt + 10), r.uniform(-0.6, 0.6) + r.choice((0, 1.57))
+        lw, lh = r.uniform(4, wid / 2), r.uniform(3, 40)
+        d = [(-lw, -lh), (lw, -lh), (lw, lh), (-lw, lh)]
+        ca, sa = np.cos(a), np.sin(a)
+        quads.append([(cx + x * ca - y * sa + r.uniform(-2, 2), cy + x * sa + y * ca) for x, y in d])
+    src, sizes = _crop.crop_sources(np.asarray(quads, np.float32))
+    keep = [i for i, (h, w) in enumerate(sizes) if h > 0 and w > 0]
+    src, sizes = src[keep], [sizes[i] for i in keep]
+    for c in (3, 1):
+        img = torch.randint(0, 256, (c, hgt, wid), generator=g, dtype=torch.uint8).to(dev)
+        ref, got = _crop.crop_quads(img, src, sizes), _crop.crop_quads_kernel(img, src, sizes)
+        assert len(ref) == len(got)
+        for a, b in zip(ref, got, strict=True):
+            assert torch.equal(a, b), (c, a.shape)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_ocr_min_labels(dev, seed):
+    """Union-find component labels equal `components`' min-label passes (8-connected; noise, blobs, thin lines)."""
+    r, g = _rng(seed, "min_labels"), _gen(seed)
+    h, w = r.randint(1, 200), r.randint(1, 300)
+    noise = torch.rand(h, w, generator=g) < r.choice((0.05, 0.4, 0.6))  # 0.6: one huge maze-like component
+    blobs = F.max_pool2d((torch.rand(1, 1, h, w, generator=g) < 0.01).float(), 7, 1, 3)[0, 0] > 0
+    for m in (noise, blobs | noise & (torch.rand(h, w, generator=g) < 0.3)):
+        mask = m.to(dev)
+        ys, xs = mask.nonzero(as_tuple=True)
+        assert torch.equal(ocr_levels.min_labels(mask), _runner._min_labels(mask, ys, xs)), (h, w)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_ocr_rec_lines(dev, seed):
+    """Recogniser batches in one launch equal `rec_batches`' per-line OpenCV resize (identity, 2x, any strides)."""
+    r, g = _rng(seed, "rec_lines"), _gen(seed)
+    sizes = [(48, 300), (96, 600), (1, 1), (5, 900), (300, 40)]
+    sizes += [(r.randint(1, 120), r.randint(1, 3000)) for _ in range(9)]
+    flat = torch.randint(0, 256, (3, sum(h * w for h, w in sizes)), generator=g, dtype=torch.uint8).to(dev)
+    crops = [c.view(3, h, w) for c, (h, w) in zip(flat.split([h * w for h, w in sizes], 1), sizes, strict=True)]
+    crops += [crops[3].transpose(1, 2), crops[5].flip(2)]  # strided views
+    for batch in (6, 16):
+        want = list(_runner.rec_batches(crops, batch))
+        got = list(_runner.rec_batches(crops, batch, ocr_levels.rec_lines))
+        for (i, a), (j, b) in zip(want, got, strict=True):
+            assert i == j
+            assert torch.equal(a, b), i
 
 
 @pytest.mark.parametrize("seed", SEEDS)
