@@ -1,0 +1,146 @@
+TIMING {"ref": "swin2sr-x2", "input": "512x512", "full_ms": 488.588, "peak_alloc_mb": 1171, "commit": "34ecdffcc", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:14:00 256006:256006 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:14:01 256006:256006 SyncActivityProfilerHandler.cpp:46] profiler_stop
+### swin2sr-x2 total 490.928 ms GPU, 633 launches
+ 145.821 ms  108x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_128x256_32x3
+  48.821 ms   36x fmha_cutlassF_f16_aligned_64x64_rf_sm80(PyTorchMemEffAttention::AttentionKernel<cutlass::half_t, cutlass::arch::Sm80, tr
+  43.655 ms   61x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3ul>, false>
+  43.449 ms   74x sr_norm_torch_180
+  39.977 ms   36x qk_cosine
+  35.598 ms   36x void at::native::vectorized_elementwise_kernel<4, at::native::GeluCUDAKernelImpl(at::TensorIteratorBase&, at::native::Ge
+  24.626 ms   32x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10::Half> >(
+  23.009 ms   39x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::T
+  21.846 ms   37x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x128_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_256x128_32x3
+  19.624 ms    8x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_h16816fprop_optimized_128x128_32x3_nhwc_align8>(cutlass_tensorop_h16816f
+  16.293 ms   18x window2
+  13.022 ms   18x reverse_add4
+  10.680 ms   23x void nhwcAddPaddingKernel<__half, __half, float, true, (cudnnKernelDataType_t)0>(int, int, int, int, int, int, int, int,
+   1.849 ms   17x Memset (Device)
+   0.914 ms    1x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_h16816fprop_optimized_128x64_64x3_nhwc_align8>(cutlass_tensorop_h16816fp
+   0.618 ms    1x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x16x64_stage1_warpsize4x1x1_g1_
+   0.483 ms    2x void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<c10::Half, c10::Half, c10::Half, at::native:
+   0.320 ms    1x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x16x32_stage1_warpsize4x1x1_g1_
+   0.113 ms    1x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::leaky_relu_kernel(at::TensorIterato
+   0.088 ms   72x void at::native::vectorized_elementwise_kernel<2, at::native::FillFunctor<long>, std::array<char*, 1ul>, false>(int, at:
+   0.027 ms    1x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl<at::native::direct_copy_kernel_cuda(at::TensorIt
+   0.024 ms    1x void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::OpaqueType<4u>, unsigned 
+   0.016 ms    1x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_scalar(at::TensorItera
+   0.012 ms    1x void at::native::(anonymous namespace)::reflection_pad2d_out_kernel<c10::Half>(c10::Half const*, c10::Half*, long, long,
+   0.012 ms    2x void at::native::index_elementwise_kernel<128, 4, at::native::flip_kernel_impl<at::native::OpaqueType<4> >(at::TensorIte
+   0.011 ms    1x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MinMaxOps<float, float, int>, unsigned in
+   0.007 ms    1x void at::native::(anonymous namespace)::CatArrayBatchedCopy_vectorized<at::native::(anonymous namespace)::OpaqueType<4u>
+   0.007 ms    1x void at::native::vectorized_elementwise_kernel<4, at::native::BUnaryFunctor<c10::Half, c10::Half, c10::Half, at::native:
+   0.005 ms    1x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::float16_copy_kernel_cuda(at::
+   0.001 ms    1x void at::native::(anonymous namespace)::CatArrayBatchedCopy_alignedK_contig<at::native::(anonymous namespace)::OpaqueTyp
+   0.001 ms    1x Memcpy DtoH (Device -> Pinned)
+------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                        Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                 aten::addmm         0.62%       2.979ms         0.83%       4.002ms      27.790us     166.975ms        34.01%     166.975ms       1.160ms           144  
+void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x...         0.00%       0.000us         0.00%       0.000us       0.000us     145.821ms        29.70%     145.821ms       1.350ms           108  
+                                                   aten::add         0.13%     632.649us         0.21%       1.023ms      16.496us      49.529ms        10.09%      49.529ms     798.851us            62  
+                          aten::_efficient_attention_forward         0.07%     316.577us         0.40%       1.923ms      53.409us      48.821ms         9.94%      48.909ms       1.359ms            36  
+fmha_cutlassF_f16_aligned_64x64_rf_sm80(PyTorchMemEffAtte...         0.00%       0.000us         0.00%       0.000us       0.000us      48.821ms         9.94%      48.821ms       1.356ms            36  
+void at::native::vectorized_elementwise_kernel<4, at::nat...         0.00%       0.000us         0.00%       0.000us       0.000us      43.655ms         8.89%      43.655ms     715.663us            61  
+                                           sr_norm_torch_180         0.00%       0.000us         0.00%       0.000us       0.000us      43.449ms         8.85%      43.449ms     587.148us            74  
+                                                   qk_cosine         0.00%       0.000us         0.00%       0.000us       0.000us      39.977ms         8.14%      39.977ms       1.110ms            36  
+                                                  aten::gelu         0.07%     316.331us         0.11%     531.236us      14.757us      35.598ms         7.25%      35.598ms     988.834us            36  
+void at::native::vectorized_elementwise_kernel<4, at::nat...         0.00%       0.000us         0.00%       0.000us       0.000us      35.598ms         7.25%      35.598ms     988.834us            36  
+void at::native::elementwise_kernel<128, 4, at::native::g...         0.00%       0.000us         0.00%       0.000us       0.000us      24.626ms         5.02%      24.626ms     769.568us            32  
+                                                 aten::copy_         0.07%     323.734us         0.13%     627.955us      14.951us      23.042ms         4.69%      23.042ms     548.619us            42  
+void at::native::elementwise_kernel<128, 4, at::native::g...         0.00%       0.000us         0.00%       0.000us       0.000us      23.009ms         4.69%      23.009ms     589.970us            39  
+void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x...         0.00%       0.000us         0.00%       0.000us       0.000us      21.846ms         4.45%      21.846ms     590.422us            37  
+void cutlass__5x_cudnn::Kernel<cutlass_tensorop_h16816fpr...         0.00%       0.000us         0.00%       0.000us       0.000us      19.624ms         4.00%      19.624ms       2.453ms             8  
+                                                  aten::add_         0.05%     253.478us         0.09%     423.909us      14.130us      18.747ms         3.82%      18.747ms     624.897us            30  
+                                                     window2         0.00%       0.000us         0.00%       0.000us       0.000us      16.293ms         3.32%      16.293ms     905.154us            18  
+                                                reverse_add4         0.00%       0.000us         0.00%       0.000us       0.000us      13.022ms         2.65%      13.022ms     723.427us            18  
+void nhwcAddPaddingKernel<__half, __half, float, true, (c...         0.00%       0.000us         0.00%       0.000us       0.000us      10.680ms         2.18%      10.680ms     464.328us            23  
+                                              cuLaunchKernel         0.38%       1.854ms         0.38%       1.854ms       6.372us       9.134ms         1.86%       9.134ms      31.389us           291  
+      cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags         0.02%      85.554us         0.02%      85.554us       0.413us       6.434ms         1.31%       6.434ms      31.081us           207  
+                                             Memset (Device)         0.00%       0.000us         0.00%       0.000us       0.000us       1.849ms         0.38%       1.849ms     108.756us            17  
+                                      cudaDeviceGetAttribute         0.02%      87.375us         0.02%      87.375us       0.369us       1.679ms         0.34%       1.679ms       7.084us           237  
+                                         cudaPeekAtLastError         0.00%       2.301us         0.00%       2.301us       0.105us       1.515ms         0.31%       1.515ms      68.862us            22  
+                                            cudaLaunchKernel         0.40%       1.921ms         0.40%       1.921ms       5.966us     987.421us         0.20%     987.421us       3.067us           322  
+------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 482.537ms
+Self CUDA time total: 490.928ms
+
+rc=0 swin2sr-x2 512 512
+TIMING {"ref": "real-hat-gan-x4", "input": "512x512", "full_ms": 822.243, "peak_alloc_mb": 1043, "commit": "34ecdffcc", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:14:16 256140:256140 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:14:17 256140:256140 SyncActivityProfilerHandler.cpp:46] profiler_stop
+### real-hat-gan-x4 total 825.564 ms GPU, 1671 launches
+ 200.450 ms  102x fmha_cutlassF_f16_aligned_64x64_rf_sm80(PyTorchMemEffAttention::AttentionKernel<cutlass::half_t, cutlass::arch::Sm80, tr
+ 165.123 ms  126x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_128x256_32x3
+  62.088 ms   59x sm80_xmma_fprop_implicit_gemm_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x128x32_stage4_warpsize2x2x1_g1_tensor16x8x16_e
+  49.695 ms   86x sr_norm_torch_180
+  45.079 ms   78x void at::native::vectorized_elementwise_kernel<4, at::native::GeluCUDAKernelImpl(at::TensorIteratorBase&, at::native::Ge
+  44.565 ms  102x void nhwcAddPaddingKernel<__half, __half, float, true, (cudnnKernelDataType_t)0>(int, int, int, int, int, int, int, int,
+  39.654 ms   99x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::T
+  37.774 ms   55x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3ul>, false>
+  36.442 ms   37x sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize256x64x32_stage3_warpsize4x1x1_g1_tensor16
+  33.517 ms   36x reverse_add4
+  31.595 ms   36x window2
+  23.914 ms   42x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x128_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_256x128_32x3
+  18.123 ms   36x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<c10::Half, c10:
+  10.991 ms  139x Memset (Device)
+   8.975 ms   36x void at::native::reduce_kernel<128, 4, at::native::ReduceOp<c10::Half, at::native::MeanOps<c10::Half, float, float, c10:
+   3.586 ms   20x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10::Half> >(
+   2.798 ms    6x void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<c10::Half>, std::array<char*, 1ul>, false>(int
+   2.623 ms    8x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x16x64_stage1_warpsize4x1x1_g1_
+   2.259 ms   54x void at::native::_scatter_gather_elementwise_kernel<128, 8, at::native::_cuda_scatter_gather_internal_kernel<false, at::
+   1.747 ms    1x void implicit_convolve_hhgemm<__half, int, 0, 6, 6, 5, 4, 4, false, 1, true>(int, int, int, __half const*, int, __half*,
+   1.208 ms   56x Memcpy DtoD (Device -> Device)
+   0.699 ms   19x void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}:
+   0.548 ms    2x void at::native::vectorized_elementwise_kernel<4, at::native::BUnaryFunctor<c10::Half, c10::Half, c10::Half, at::native:
+   0.509 ms   18x void at::native::index_elementwise_kernel<128, 4, at::native::index_copy_kernel_impl<at::native::OpaqueType<2> >(at::Ten
+   0.496 ms   18x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<unsigned char, 
+   0.281 ms   37x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_scalar(at::TensorItera
+   0.237 ms  204x void at::native::vectorized_elementwise_kernel<2, at::native::FillFunctor<long>, std::array<char*, 1ul>, false>(int, at:
+   0.156 ms   19x void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<c10::Half, c10::Half, c10::Half, at::native:
+   0.134 ms    1x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::leaky_relu_kernel(at::TensorIterato
+   0.103 ms   36x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_64x1_tn_align2>(cutlass_80_wmma_tensorop_h161616gemm_32
+   0.074 ms   36x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_128x2_tn_align2>(cutlass_80_wmma_tensorop_h161616gemm_3
+   0.050 ms   36x void at::native::vectorized_elementwise_kernel<4, at::native::sigmoid_kernel_cuda(at::TensorIteratorBase&)::{lambda()#2}
+   0.028 ms   18x void at::native::vectorized_gather_kernel<16, long>(char*, char*, long*, int, long, long, long, long, bool)
+   0.012 ms    1x void at::native::(anonymous namespace)::reflection_pad2d_out_kernel<float>(float const*, float*, long, long, int, int, i
+   0.011 ms    7x void cudnn::engines_precompiled::nchwToNhwcKernel<__half, __half, float, false, true, (cudnnKernelDataType_t)0>(cudnn::e
+   0.011 ms    1x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MinMaxOps<float, float, int>, unsigned in
+   0.002 ms    1x void at::native::vectorized_elementwise_kernel<4, at::native::float16_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda
+   0.002 ms    1x void cudnn::engines_precompiled::nhwcToNchwKernel<__half, __half, float, true, false, (cudnnKernelDataType_t)0>(cudnn::e
+   0.001 ms    1x void at::native::(anonymous namespace)::CatArrayBatchedCopy_alignedK_contig<at::native::(anonymous namespace)::OpaqueTyp
+   0.001 ms    1x Memcpy DtoH (Device -> Pinned)
+------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                        Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                          aten::_efficient_attention_forward         0.13%       1.003ms         6.38%      50.926ms     499.271us     200.450ms        24.28%     200.688ms       1.968ms           102  
+fmha_cutlassF_f16_aligned_64x64_rf_sm80(PyTorchMemEffAtte...         0.00%       0.000us         0.00%       0.000us       0.000us     200.450ms        24.28%     200.450ms       1.965ms           102  
+                                                 aten::addmm         0.47%       3.719ms         3.69%      29.432ms     175.189us     189.037ms        22.90%     189.037ms       1.125ms           168  
+void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x...         0.00%       0.000us         0.00%       0.000us       0.000us     165.123ms        20.00%     165.123ms       1.310ms           126  
+sm80_xmma_fprop_implicit_gemm_f16f16_f16f16_f16_nhwckrsc_...         0.00%       0.000us         0.00%       0.000us       0.000us      62.088ms         7.52%      62.088ms       1.052ms            59  
+                                           sr_norm_torch_180         0.00%       0.000us         0.00%       0.000us       0.000us      49.695ms         6.02%      49.695ms     577.851us            86  
+                                                  aten::gelu         0.11%     855.548us         1.45%      11.590ms     148.594us      45.079ms         5.46%      45.079ms     577.941us            78  
+void at::native::vectorized_elementwise_kernel<4, at::nat...         0.00%       0.000us         0.00%       0.000us       0.000us      45.079ms         5.46%      45.079ms     577.941us            78  
+void nhwcAddPaddingKernel<__half, __half, float, true, (c...         0.00%       0.000us         0.00%       0.000us       0.000us      44.565ms         5.40%      44.565ms     436.915us           102  
+                                                 aten::copy_         0.13%       1.062ms         5.33%      42.580ms     241.933us      41.564ms         5.03%      41.564ms     236.159us           176  
+void at::native::elementwise_kernel<128, 4, at::native::g...         0.00%       0.000us         0.00%       0.000us       0.000us      39.654ms         4.80%      39.654ms     400.545us            99  
+void at::native::vectorized_elementwise_kernel<4, at::nat...         0.00%       0.000us         0.00%       0.000us       0.000us      37.774ms         4.58%      37.774ms     686.803us            55  
+sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f16_f16_n...         0.00%       0.000us         0.00%       0.000us       0.000us      36.442ms         4.41%      36.442ms     984.932us            37  
+                                                reverse_add4         0.00%       0.000us         0.00%       0.000us       0.000us      33.517ms         4.06%      33.517ms     931.033us            36  
+                                                     window2         0.00%       0.000us         0.00%       0.000us       0.000us      31.595ms         3.83%      31.595ms     877.643us            36  
+                                                  aten::add_         0.03%     260.953us         2.60%      20.794ms     577.617us      24.599ms         2.98%      24.599ms     683.293us            36  
+void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x...         0.00%       0.000us         0.00%       0.000us       0.000us      23.914ms         2.90%      23.914ms     569.392us            42  
+      cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags         0.05%     393.063us         0.05%     393.063us       0.428us      21.826ms         2.64%      21.826ms      23.775us           918  
+                                                   aten::mul         0.06%     496.491us         0.11%     881.548us      16.028us      18.278ms         2.21%      18.278ms     332.336us            55  
+void at::native::elementwise_kernel<128, 4, at::native::g...         0.00%       0.000us         0.00%       0.000us       0.000us      18.123ms         2.20%      18.123ms     503.405us            36  
+                                                   aten::add         0.04%     343.828us         0.51%       4.047ms     106.511us      16.755ms         2.03%      16.755ms     440.931us            38  
+                                             Memset (Device)         0.00%       0.000us         0.00%       0.000us       0.000us      10.991ms         1.33%      10.991ms      79.074us           139  
+                                                  aten::mean         0.08%     659.813us         1.98%      15.825ms     439.589us       9.002ms         1.09%       9.002ms     250.047us            36  
+void at::native::reduce_kernel<128, 4, at::native::Reduce...         0.00%       0.000us         0.00%       0.000us       0.000us       8.975ms         1.09%       8.975ms     249.319us            36  
+                                              cuLaunchKernel         0.34%       2.750ms         4.08%      32.536ms      81.749us       6.552ms         0.79%       6.552ms      16.462us           398  
+------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 798.261ms
+Self CUDA time total: 825.564ms
+
+rc=0 real-hat-gan-x4 512 512
+QUEUE DONE

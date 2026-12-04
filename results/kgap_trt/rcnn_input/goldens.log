@@ -1,0 +1,20 @@
+== tests/test_golden.py::test_gpu[faster-rcnn-r50-fpn-3x-coco@1-kernels] --record
+rc=0
+tests/test_golden.py::test_gpu[faster-rcnn-r50-fpn-3x-coco@1-kernels] PASSED [100%]
+============================== 1 passed in 3.48s ===============================
+== tests/test_golden.py::test_gpu[mask-rcnn-r50-fpn-3x-coco@1-kernels] --record
+rc=0
+tests/test_golden.py::test_gpu[mask-rcnn-r50-fpn-3x-coco@1-kernels] PASSED [100%]
+============================== 1 passed in 3.45s ===============================
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3460 items / 3458 deselected / 2 selected
+
+tests/test_golden.py::test_kernels_validated[faster-rcnn-r50-fpn-3x-coco@1] PASSED [ 50%]
+tests/test_golden.py::test_kernels_validated[mask-rcnn-r50-fpn-3x-coco@1] PASSED [100%]
+
+====================== 2 passed, 3458 deselected in 1.75s ======================
+rc=0 validated

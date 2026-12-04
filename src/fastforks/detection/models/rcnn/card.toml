@@ -59,7 +59,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "fvm_conv"]  # fp16-accumulate convs with fused bias / residual / ReLU (fvm_conv; cuDNN for the RGB stem)
+kernels = ["cudnn_hacc", "detr_ops", "fvm_conv"]  # fp16-accumulate convs with fused bias / residual / ReLU (fvm_conv; cuDNN for the RGB stem); detr_ops: the Pillow resize
 
 [output]
 label_set = "coco-80"

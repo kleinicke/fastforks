@@ -100,6 +100,28 @@ def test_detr_kernels_input_matches_prepare(size: tuple[int, int]) -> None:
     torch.testing.assert_close(got.float(), want, rtol=0, atol=4e-3)  # fp16 x / 255, then fp16 output rounding
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize("size", [(480, 640), (1080, 1920), (600, 1333), (800, 1333), (799, 1001)])
+def test_rcnn_kernels_input_is_bit_exact(size: tuple[int, int]) -> None:
+    """R-CNN kernels input (`detr_ops.prepare` rounded back to 0..255, BGR minus mean, padded) = portable, exactly."""
+    _cuda("cuda")
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fastforks.detection.models.rcnn.model import Kernels, prepare  # noqa: PLC0415
+
+    runner = object.__new__(Kernels)
+    p = SimpleNamespace(min_size=800, max_size=1333, size_divisibility=32)
+    runner.ctx = SimpleNamespace(params=p)  # ty: ignore[invalid-assignment]
+    runner.dt, runner.mf = torch.float16, torch.channels_last
+    gen = torch.Generator().manual_seed(size[0])
+    img = (torch.randint(0, 256, (1, 3, *size), generator=gen) / 255).cuda()
+    x, want_size = prepare(img, p)  # ty: ignore[invalid-argument-type]
+    got, got_size = runner._network_input(img)
+    assert got_size == want_size
+    assert got.is_contiguous(memory_format=torch.channels_last)
+    torch.testing.assert_close(got, x.to(torch.float16), rtol=0, atol=0)
+
+
 def _load(ref: str, device: str, mode: Mode, **options: object) -> detection.DetectionModel:
     card, variant = registry.resolve("detection", ref)
     try:
