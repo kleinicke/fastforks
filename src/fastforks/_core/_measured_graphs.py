@@ -58,7 +58,13 @@ _CRESTEREO_KERNELS = (
 )
 _DINOV3_CONVNEXT_KERNELS = ("fs@f6f8de2cca1e:sm_120", "fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120")
 _IGEV_KERNELS = ("cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "igev@f075827d68c6:sm_120")
-_U2NET_KERNELS = (*_IGEV_KERNELS, "resize_cat@60f9273249a3:sm_120")
+# u2net-class nets launch only igev's affine/act kernels; their pins follow the shipped igev build (9e0975f1e04d).
+_U2NET_KERNELS = (
+    "cudnn_hacc@cudnn92400",
+    "cutlass_conv@988138e042cb:sm_120",
+    "igev@9e0975f1e04d:sm_120",
+    "resize_cat@60f9273249a3:sm_120",
+)
 
 _MOBILENET_V2: _Resources = (_FVM_KERNELS, ("7ebf99e03e254b273379b23edca7ec0da9f48273b23a332b93c1c99d49e86e8f",))
 _YUNET_N: _Resources = (_YUNET_KERNELS, ("9c7c9e14a4d60e57491d77e4d8b0d451bd834f300e05c0dea7fd1f6533817b06",))
