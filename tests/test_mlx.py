@@ -514,6 +514,40 @@ def test_mlx_graph_var_in_float16_on_a_large_map():
     torch.testing.assert_close(MlxModule(Var(), "float16")(x).float(), x.float().var(dim=(2, 3)), rtol=2e-3, atol=0)
 
 
+def test_mlx_wide_conv_on_large_unnormalised_features():
+    """MLX's float16 Winograd overflows on inputs in the hundreds: DEFOM-Stereo and MonSter++ disparities were NaN."""
+    mx = pytest.importorskip("mlx.core")
+    from fastforks.shared.igev_blocks import mlx_blocks as bl  # noqa: PLC0415 - needs mlx
+
+    mx.random.seed(0)
+    x = (mx.random.uniform(shape=(1, 64, 96, 256)) * 1000).astype(mx.float16)
+    w = ((mx.random.uniform(shape=(128, 3, 3, 256)) - 0.5) * 2e-4).astype(mx.float16)
+    zero = mx.zeros((128,), mx.float16)
+    want = bl.conv(x.astype(mx.float32), (w.astype(mx.float32), zero.astype(mx.float32), 1, 1))
+    got = bl.wide_conv(x, (w, zero, 1, 1))
+    assert got.dtype == mx.float16
+    np.testing.assert_allclose(np.array(got.astype(mx.float32)), np.array(want), rtol=0, atol=0.01)
+    huge = bl.wide_conv(
+        x, ((w.astype(mx.float32) * 1e6).astype(mx.float16), zero, 1, 1)
+    )  # past float16: saturated, never inf or NaN
+    assert np.isfinite(np.array(huge.astype(mx.float32))).all()
+
+
+def test_mlx_foundationstereo_vit_convolutions_on_large_features():
+    """The convolutions with the unnormalised ViT features: `foundationstereo-vit-l` at 1024x1536 was all NaN."""
+    mx = pytest.importorskip("mlx.core")
+    from fastforks.shared import mlx_foundationstereo as fs  # noqa: PLC0415 - needs mlx
+
+    mx.random.seed(0)
+    x = (mx.random.uniform(shape=(1, 64, 96, 256)) * 1000).astype(mx.float16)
+    w = ((mx.random.uniform(shape=(128, 3, 3, 256)) - 0.5) * 2e-4).astype(mx.float16)
+    p = {"c.w": w, "c.b": mx.zeros((128,), mx.float16)}
+    want = fs.apply({k: v.astype(mx.float32) for k, v in p.items()}, "c", x.astype(mx.float32))
+    got = fs._apply_wide(p, "c", x)  # the helper under test
+    assert got.dtype == mx.float16
+    np.testing.assert_allclose(np.array(got.astype(mx.float32)), np.array(want), rtol=0, atol=0.01)
+
+
 @pytest.mark.parametrize("chunk_mb", [128, 4])
 def test_conv_padded_into_winograd_matches_torch(monkeypatch, chunk_mb):
     """A float32 3x3 with 163 -> 168 channels (padded to 192 -> 192: MLX's Winograd), whole and per-sample chunked."""
