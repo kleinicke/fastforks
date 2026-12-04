@@ -130,6 +130,8 @@ class Kernels(Portable):
             fused = FUSED_PRECISE and precise_conv.available(ctx.device)
             _precise_backbone(self.backbone, ctx.params.conv_accumulation_channels, fused=fused)
         self.head = net.head.half()
+        if PAD_HEAD:
+            _pad_head(self.head)
         del net.backbone  # the optimized copy replaces it
         net.neck = None
         a: Params = ctx.params
@@ -262,6 +264,39 @@ def _precise_backbone(backbone: torch.nn.Module, channels: int, *, fused: bool =
                 if node.op == "call_function" and node.target is ops.dwconv2:
                     node.target = ops.dwconv
             module.recompile()
+
+
+PAD_HEAD = True  # fixed: implementation switch, not an architecture constant
+"""The fp16 head's 7 x 7 keypoint-map convs with channels-last weights, output channels zero-padded to a multiple of 8
+and sliced back: cuDNN's NHWC tensor-core kernels instead of its indexed fallback for 17 / 26 / 106 / 133 maps plus a
+layout transform (rtmw-l 1080p 8.33 -> 7.4 ms; results/kgap_trt/rtmw_head)."""
+
+
+def _pad_head(head: torch.nn.Module) -> None:
+    """The head's keypoint-map convs (output channels not a multiple of 8): channels-last weights zero-padded to one.
+
+    The parameters stay views of the padded weights. RTMW's `conv_dec` (320 / 256 channels) keeps its NCHW weights:
+    channels-last moved its cuDNN algorithm and an rtmw-l golden keypoint past the p99 bound.
+    """
+    for m in head.modules():
+        if not isinstance(m, torch.nn.Conv2d) or m.out_channels % 8 == 0:
+            continue
+        k = m.out_channels
+        w = F.pad(m.weight.detach(), (0, 0, 0, 0, 0, 0, 0, -k % 8)).contiguous(memory_format=torch.channels_last)
+        m.register_buffer("padded_weight", w, persistent=False)
+        m.weight = torch.nn.Parameter(w[:k], requires_grad=False)  # same storage: no second copy
+        if m.bias is not None:
+            b = F.pad(m.bias.detach(), (0, -k % 8))
+            m.register_buffer("padded_bias", b, persistent=False)
+            m.bias = torch.nn.Parameter(b[:k], requires_grad=False)
+        override(m, _padded_conv)
+
+
+def _padded_conv(self: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    """The conv on the padded weights, sliced back to its output channels."""
+    bias = self.get_buffer("padded_bias") if self.bias is not None else None
+    y = self._conv_forward(x, self.get_buffer("padded_weight"), bias)
+    return y if y.shape[1] == self.out_channels else y[:, : self.out_channels]
 
 
 def _attention_mps(self: Attention, x: torch.Tensor) -> torch.Tensor:
