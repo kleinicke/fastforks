@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
+import numpy as np
+
+from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
@@ -117,9 +120,11 @@ class RetrievalModel(core.Model):
             msg = f"texts must be a string or a non-empty list of strings, got {texts!r:.80}"
             raise InputError(msg)
         with self._session(graph_input=TextBatch(len(items))):
-            out = self._runner.encode_text(items)
+            out: Any = self._runner.encode_text(items)  # an array from an array runner
         self._check_outputs({"descriptor": out}, {"descriptor": (len(items), self.dim)})
-        return out[0] if one else out
+        if arrays.is_array(out):  # an array runner: the container `fastforks.set_outputs` chose
+            out = self._finish(out, arrays.get_outputs())
+        return cast("torch.Tensor", out[0] if one else out)  # an array under NumPy outputs
 
     def zero_shot(self, image: ImageLike, labels: Sequence[str], template: str = "a photo of a {}.") -> torch.Tensor:
         """Label probabilities of an image (batch) from the texts `template.format(label)` (zero-shot classification).
@@ -146,9 +151,13 @@ class RetrievalModel(core.Model):
             raise InputError(msg)
         r = self._runner
         sim = self.encode_image(image).reshape(-1, self.dim) @ self.encode_text([template.format(x) for x in labels]).T
-        logits = sim * r.scale + r.bias
-        p = logits.sigmoid() if r.sigmoid else logits.softmax(-1)
-        return p if is_batch(image) else p[0]
+        logits: Any = sim * r.scale + r.bias
+        p: Any
+        if arrays.is_array(logits):
+            p = _probabilities(logits, sigmoid=r.sigmoid)
+        else:
+            p = logits.sigmoid() if r.sigmoid else logits.softmax(-1)
+        return cast("torch.Tensor", p if is_batch(image) else p[0])
 
     def search(
         self, text: str | Sequence[str], images: torch.Tensor | RetrievalResult, k: int = 10
@@ -170,18 +179,49 @@ class RetrievalModel(core.Model):
         return (s[0], i[0]) if isinstance(text, str) else (s, i)
 
 
-def _matrix(x: torch.Tensor | RetrievalResult, name: str) -> torch.Tensor:
-    t = x.descriptor if isinstance(x, RetrievalResult) else x
-    if not isinstance(t, torch.Tensor) or t.ndim not in {1, 2} or not t.is_floating_point() or t.numel() == 0:
+def _probabilities(logits: np.ndarray, *, sigmoid: bool) -> np.ndarray:
+    """`logits.sigmoid()` / `logits.softmax(-1)` of a float32 array (overflow-free forms)."""
+    if sigmoid:
+        e = np.exp(-np.abs(logits))
+        return np.where(logits >= 0, 1 / (1 + e), e / (1 + e)).astype(np.float32)
+    e = np.exp(logits - logits.max(-1, keepdims=True))
+    return (e / e.sum(-1, keepdims=True)).astype(np.float32)
+
+
+def _matrix(x: torch.Tensor | RetrievalResult, name: str) -> Any:  # noqa: ANN401 - a tensor or an array
+    t: Any = x.descriptor if isinstance(x, RetrievalResult) else x
+    if arrays.is_array(t):
+        floating = bool(np.issubdtype(t.dtype, np.floating)) and t.size > 0
+    else:
+        floating = arrays.is_tensor(t) and t.is_floating_point() and t.numel() > 0
+    if not floating or t.ndim not in {1, 2}:
         msg = f"{name} must be a non-empty float tensor [dim] or [N, dim] (or a RetrievalResult), got {t!r:.80}"
         raise InputError(msg)
     return t.reshape(-1, t.shape[-1])
+
+
+def _top_k_arrays(q: Any, db: Any, k: int, *, own: bool) -> tuple[np.ndarray, np.ndarray]:  # noqa: ANN401 - arrays
+    """`top_k` of float32 matrices in NumPy (ties: the lower row first)."""
+    scores, index = [], []
+    rows = max(1, _CHUNK // db.shape[0])
+    db = db.astype(np.float32, copy=False)
+    for i in range(0, q.shape[0], rows):
+        s = q[i : i + rows].astype(np.float32, copy=False) @ db.T
+        if own:  # never the query itself
+            s[np.arange(s.shape[0]), np.arange(i, i + s.shape[0])] = -np.inf
+        j = np.argsort(-s, axis=1, kind="stable")[:, :k]
+        scores.append(np.take_along_axis(s, j, 1))
+        index.append(j.astype(np.int64))
+    return np.concatenate(scores), np.concatenate(index)
 
 
 def top_k(
     query: torch.Tensor | RetrievalResult, database: torch.Tensor | RetrievalResult | None = None, k: int = 10
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """The `k` most similar database descriptors of each query (exact search: matmul + top-k on their device).
+
+    NumPy descriptors (`fastforks.set_outputs("numpy")`) are searched in NumPy and give arrays; a tensor on either side
+    makes it a torch search.
 
     Args:
         query: Descriptors `[Q, dim]` (or one `[dim]`), e.g. `RetrievalResult.descriptor`.
@@ -197,13 +237,19 @@ def top_k(
     """
     q = _matrix(query, "query")
     db = q if database is None else _matrix(database, "database")
-    if db.shape[1] != q.shape[1] or db.device != q.device:
-        msg = f"query [{q.shape[1]}] on {q.device} and database [{db.shape[1]}] on {db.device} do not match"
+    host = arrays.is_array(q) and arrays.is_array(db)
+    if not host and (arrays.is_array(q) or arrays.is_array(db)):  # one tensor, one array: search where the tensor is
+        q, db = (arrays.to_torch(x, other.device) if arrays.is_array(x) else x for x, other in ((q, db), (db, q)))
+    if db.shape[1] != q.shape[1] or (not host and db.device != q.device):
+        where = "" if host else f" ({q.device} / {db.device})"
+        msg = f"query [{q.shape[1]}] and database [{db.shape[1]}]{where} do not match"
         raise InputError(msg)
     n = db.shape[0] - (database is None)
     if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= n:
         msg = f"k must be an integer in [1, {n}], got {k!r}"
         raise InputError(msg)
+    if host:
+        return cast("tuple[torch.Tensor, torch.Tensor]", _top_k_arrays(q, db, k, own=database is None))
     scores, index = [], []
     rows = max(1, _CHUNK // db.shape[0])
     for i in range(0, q.shape[0], rows):
@@ -231,7 +277,11 @@ def pairs(descriptors: torch.Tensor | RetrievalResult, k: int = 20) -> torch.Ten
     Raises:
         InputError: As `top_k`.
     """
-    _, j = top_k(descriptors, None, k)
+    j: Any = top_k(descriptors, None, k)[1]
+    if arrays.is_array(j):
+        i = np.broadcast_to(np.arange(j.shape[0])[:, None], j.shape)
+        edges = np.stack((np.minimum(i, j), np.maximum(i, j)), -1).reshape(-1, 2)
+        return cast("torch.Tensor", np.unique(edges, axis=0))
     i = torch.arange(j.shape[0], device=j.device)[:, None].expand_as(j)
     p = torch.stack((torch.minimum(i, j), torch.maximum(i, j)), -1).reshape(-1, 2)
     return torch.unique(p, dim=0)

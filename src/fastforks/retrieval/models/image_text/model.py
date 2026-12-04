@@ -19,7 +19,6 @@ As the Hugging Face processors + models (transformers 5.19), on `[B, 3, H, W]` f
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -30,44 +29,22 @@ from fastforks._core.patch import override
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks.retrieval._runner import Forward, Runner, scale
-from fastforks.shared.clip_tokenizer import ClipTokenizer
 from fastforks.shared.cuda_graphs import GraphCache, graph_replay_allowed
 from fastforks.shared.seginfer import pretrained
 
-if TYPE_CHECKING:
-    from collections.abc import Callable
+from .common import TEXT_BATCH, Params, Texts
 
+if TYPE_CHECKING:
     from fastforks.retrieval._runner import Context
 
 _TEXT_LENGTHS = (16, 32)  # fixed: token widths a text batch is padded to for graph replay (then the context)
-_TEXT_BATCH = 256  # fixed: texts per forward (bounds the activations of a long label list)
-_SIGLIP_EOS = 1  # fixed: the SigLIP 2 tokenizer's end-of-sequence id (`tokenizer.json`)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params`.
-
-    Attributes:
-        arch: transformers class.
-        kind: `"clip"` or `"siglip"` (pre-processing and tokenizer).
-        size: Network input side.
-        context: Text context length.
-        dim: Embedding size.
-    """
-
-    arch: str
-    kind: str
-    size: int
-    context: int
-    dim: int
 
 
 def _tensor(x: Any) -> torch.Tensor:  # noqa: ANN401 - a tensor or a transformers output holding the pooled features
     return x if isinstance(x, torch.Tensor) else x.pooler_output
 
 
-class Portable(Runner):
+class Portable(Texts, Runner):
     """transformers' network in the compute dtype (SDPA attention)."""
 
     Params = Params
@@ -83,20 +60,6 @@ class Portable(Runner):
         self._tokenizer()
         self.scale = float(self.net.logit_scale.exp())
         self.bias = float(self.net.logit_bias) if self.sigmoid else 0.0
-
-    def _tokenizer(self) -> None:
-        """The text encoder of the checkpoint's vocabulary files (`self._encode`, `self.sigmoid`)."""
-        ctx = self.ctx
-        paths = ctx.weights()
-        self.sigmoid = ctx.params.kind == "siglip"  # ty: ignore[invalid-attribute-access]
-        self._encode: Callable[[str], list[int]]
-        if self.sigmoid:
-            from tokenizers import Tokenizer  # noqa: PLC0415  # ty: ignore[unresolved-import] - a dependency of transformers
-
-            tok = Tokenizer.from_file(str(paths[2]))
-            self._encode = lambda s: tok.encode(s.lower()).ids
-        else:
-            self._encode = ClipTokenizer(paths[2], paths[3], context=ctx.params.context)
 
     def pixels(self, image: torch.Tensor) -> torch.Tensor:
         """`[B, 3, H, W]` in [0, 1] -> the normalised network input `[B, 3, size, size]` (module docstring)."""
@@ -125,16 +88,6 @@ class Portable(Runner):
         """Descriptors `[B, dim]` float32 of `[B, 3, H, W]` RGB in `[0, 1]`."""
         return {"descriptor": self._features(image)}
 
-    def rows(self, texts: list[str]) -> list[list[int]]:
-        """Token ids of `texts`, one padded row each (`tokens`)."""
-        n = self.ctx.params.context
-        rows = [self._encode(t) for t in texts]
-        if self.sigmoid:
-            rows = [[*ids[: n - 1], _SIGLIP_EOS] if len(ids) > n else ids for ids in rows]
-        else:
-            n = max(len(ids) for ids in rows)
-        return [ids + [0] * (n - len(ids)) for ids in rows]
-
     def tokens(self, texts: list[str]) -> torch.Tensor:
         """Token ids `[N, L]` int64 on the device (module docstring).
 
@@ -150,80 +103,12 @@ class Portable(Runner):
     def encode_text(self, texts: list[str]) -> torch.Tensor:
         """Unit text embeddings `[N, dim]` float32 of `texts`."""
         return torch.cat(
-            [self._text_features(self.tokens(texts[i : i + _TEXT_BATCH])) for i in range(0, len(texts), _TEXT_BATCH)]
+            [self._text_features(self.tokens(texts[i : i + TEXT_BATCH])) for i in range(0, len(texts), TEXT_BATCH)]
         )
 
     def module(self) -> torch.nn.Module:
         """The image tower with its pre-processing: `[B, 3, H, W]` in `[0, 1]` -> descriptors `[B, dim]`."""
         return Forward(self.net, lambda _net, image: self._features(image))
-
-
-class _MlxPortable(Portable):
-    """Apple MLX (`device="mlx"`): both towers in MLX array operations (`mlx_net`), float32 or fp16.
-
-    CPU torch tensors in and out (the retrieval API's `zero_shot` / `search` are torch operations). The resize, crop and
-    normalisation run on the GPU as two matrix products (`fastforks.shared.mlx_resize.antialias`, torch's
-    `F.interpolate(..., antialias=True)` to about 1e-6); the text tower reads its weights at the first `encode_text`.
-    """
-
-    compiled_methods = ()
-    module = Runner.module  # the MLX networks are not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """Convert or read the cached weights; no PyTorch network is built."""
-        Runner.__init__(self, ctx)
-        from fastforks._core.mlx import request_cache  # noqa: PLC0415 - needs the mlx extra
-        from fastforks._core.preprocess import mean_std  # noqa: PLC0415
-
-        from . import mlx_net  # noqa: PLC0415
-
-        self._tokenizer()
-        self.engine = mlx_net.Engine(ctx)
-        self.scale, self.bias = self.engine.scale, self.engine.bias
-        norm = mean_std(ctx.io)
-        if norm is None:
-            msg = "image_text: the MLX runner normalises with a mean / std, the card has input = " + repr(ctx.io.input)
-            raise ValueError(msg)
-        self.norm = norm
-        request_cache(self, 64)
-
-    def _mlx_pixels(self, image: torch.Tensor) -> Any:  # noqa: ANN401 - an mx.array
-        from fastforks._core.mlx import mx, to_mx  # noqa: PLC0415
-        from fastforks.shared import mlx_resize  # noqa: PLC0415
-
-        s = self.ctx.params.size
-        h, w = image.shape[-2:]
-        if self.sigmoid:
-            size, mode = (s, s), "bilinear"
-        else:
-            short = min(h, w)
-            size, mode = (max(s, int(s * h / short)), max(s, int(s * w / short))), "bicubic"
-        u = (to_mx(image.float()) * 255).round()
-        x = mlx_resize.antialias(u, size, mode).round()
-        if not self.sigmoid:  # centre crop
-            top, left = (size[0] - s) // 2, (size[1] - s) // 2
-            x = x[..., top : top + s, left : left + s]
-        mean = mx.array(self.norm[0]).reshape(1, -1, 1, 1)
-        std = mx.array(self.norm[1]).reshape(1, -1, 1, 1)
-        return (mx.clip(x, 0, 255) / 255 - mean) / std
-
-    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Descriptors `[B, dim]` float32 of `[B, 3, H, W]` RGB in `[0, 1]`."""
-        from fastforks._core.mlx import to_torch  # noqa: PLC0415
-
-        return {"descriptor": to_torch(self.engine.image(self._mlx_pixels(image)))}
-
-    def encode_text(self, texts: list[str]) -> torch.Tensor:
-        """Unit text embeddings `[N, dim]` float32 of `texts`."""
-        import numpy as np  # noqa: PLC0415
-
-        from fastforks._core.mlx import to_torch  # noqa: PLC0415
-
-        out = [
-            to_torch(self.engine.text(np.asarray(self.rows(texts[i : i + _TEXT_BATCH]), dtype=np.int64)))
-            for i in range(0, len(texts), _TEXT_BATCH)
-        ]
-        return torch.cat(out)
 
 
 _QUICK_GELU = 1.702  # fixed: CLIP's quick_gelu, y * sigmoid(1.702 y) = silu(1.702 y) / 1.702
@@ -323,7 +208,7 @@ class Kernels(Portable):
         raise NotImplementedError(msg)
 
 
-RUNNERS = {"portable": Portable, "portable_mlx": _MlxPortable, "kernels": Kernels}
+RUNNERS = {"portable": Portable, "kernels": Kernels}  # Apple MLX: `mlx.py`
 
 
 class _Graph(Portable):

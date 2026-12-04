@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX: the CLIP and SigLIP 2 image-text models (`clip-*-openai-text`, `siglip2-*-text`) no longer import PyTorch on a warm conversion cache with NumPy outputs (M1 Pro, cold start to the first `encode_text`: `clip-b32-openai-text` 0.80 to 0.30 s, `siglip2-b16-256-text` 1.28 to 0.79 s); `encode_text`, `zero_shot`, `search`, `retrieval.top_k` and `retrieval.pairs` take and give NumPy arrays there (before, `encode_text` returned tensors even with NumPy outputs). Descriptors and torch outputs are bit for bit unchanged; NumPy `zero_shot` / `top_k` scores differ from the torch ones by at most about 1e-6.
 - MLX: Winograd convolution models load and warm up faster: their transformed weights are computed 3 to 8 times faster (M1 Pro: `raft-stereo` first result about 0.23 s earlier, `cas-gwcnet-gc-sceneflow` 0.1 to 0.3 s); float16 outputs of the three stereo models compared are bit for bit the same (in float32 about 0.6 % of the F(4,3) weights differ by one unit in the last place, now correctly rounded).
 - MLX: `gem-x-body` loads faster (M1 Pro, warm file cache: load 1.4 to 0.43 s, cold start to the first result 1.8 to 0.8 s): the body model's joint regressor is solved once and read from the conversion cache.
 - MLX: loading `uvdoc` from a warm conversion cache no longer imports PyTorch (M1 Pro cold start to the first result 0.73 to 0.25 s, NumPy outputs); the cache converts once more. Outputs are bit for bit unchanged.
