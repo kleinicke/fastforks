@@ -19,6 +19,7 @@ from fastforks.interpolation.models.ema_vfi.model import (
     _head,
     _interpolate,
     _pad_input,
+    _staged_inputs,
     _warp,
     _warp_pair,
 )
@@ -183,3 +184,21 @@ def test_pad_input_inserts_zero_channels(channels: int, at: int) -> None:
     assert conv.in_channels == channels + pad
     assert conv.in_channels % 8 == 0
     torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)
+
+
+def test_staged_inputs_append_zero_channels_after_the_mask() -> None:
+    """The staged U-Net path feeds the padded down0 its zero channels between the mask and the flow."""
+    unet = torch.nn.Module()
+    parts = tuple(torch.ones(1, c, 4, 5) for c in (3, 3, 3, 3, 1, 4))
+    assert [x.shape[1] for x in _staged_inputs(unet, parts, torch.float32, torch.contiguous_format)] == [
+        3,
+        3,
+        3,
+        3,
+        1,
+        4,
+    ]
+    unet.pad_in = 7
+    ins = _staged_inputs(unet, parts, torch.float32, torch.contiguous_format)
+    assert [x.shape[1] for x in ins] == [3, 3, 3, 3, 8, 4]
+    assert not ins[4][:, 1:].any()

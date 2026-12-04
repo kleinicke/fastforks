@@ -266,6 +266,8 @@ def _refine_warped(
     unet = net.unet
     flow = parts[-1]
     inputs = parts
+    if pad := getattr(unet, "pad_in", 0):  # Kernels: down0's zero input channels, before the flow
+        inputs = (*parts[:-1], features[0].new_zeros((1, 1, 1, 1)).expand(flow.shape[0], pad, *flow.shape[2:]), flow)
     skips = []
     decoder = (unet.up1, unet.up2, unet.up3)
     features.reverse()  # pop in fine-to-coarse order so already consumed backbone activations can be freed
@@ -284,20 +286,12 @@ def _refine_warped(
     return torch.sigmoid(unet.conv(y))
 
 
-def _padded_stack(
-    inputs: tuple[torch.Tensor, ...], features: torch.Tensor, flow: torch.Tensor, *, pad: int
-) -> torch.Tensor:
-    """`ema_warp.stack` for the U-Net's first block with `pad` zero channels at the end (Kernels' padded down0)."""
-    if not pad or len(inputs) == 1:
-        return ema_warp.stack(inputs, features, flow)
-    n, c, h, w = features.shape
-    prefix = sum(x.shape[1] for x in inputs)
-    shape = (n // 2, prefix + 2 * c + pad, h, w)
-    out = torch.empty(shape, dtype=features.dtype, device=features.device, memory_format=torch.channels_last)
-    out[:, :prefix].copy_(torch.cat([x.to(out.dtype) for x in inputs], 1))
-    ema_warp._sample(features[: n // 2], features[n // 2 :], flow, out[:, prefix : prefix + 2 * c], c)  # noqa: SLF001
-    out[:, prefix + 2 * c :].zero_()
-    return out
+def _staged_inputs(unet: torch.nn.Module, parts: tuple[torch.Tensor, ...], dtype: torch.dtype, fmt: object) -> list:
+    """The U-Net's leading inputs; Kernels' padded down0 gets zero channels appended to the mask (before the flow)."""
+    ins = [p.to(dtype, memory_format=fmt) for p in parts]
+    if pad := getattr(unet, "pad_in", 0):
+        ins[4] = torch.cat((ins[4], ins[4].new_zeros((ins[4].shape[0], pad, *ins[4].shape[2:]))), 1)
+    return ins
 
 
 def _interpolate(  # noqa: PLR0913
@@ -340,7 +334,7 @@ def _interpolate(  # noqa: PLR0913
     parts = (img0, img1, warped0, warped1, mask, flow)
     if fused:
         del mf
-        tmp = _refine_warped(net, parts, af, partial(_padded_stack, pad=getattr(net.unet, "pad_in", 0)))
+        tmp = _refine_warped(net, parts, af, ema_warp.stack)
     elif stream_warps:
         del mf
 
@@ -358,7 +352,7 @@ def _interpolate(  # noqa: PLR0913
                 fl = F.interpolate(fl, scale_factor=0.5, mode="bilinear", align_corners=False) * 0.5
             c0.append(_warp(x[:b], fl[:, :2]).to(dtype, memory_format=fmt))
             c1.append(_warp(x[b:], fl[:, 2:4]).to(dtype, memory_format=fmt))
-        tmp = net.unet(*(p.to(dtype, memory_format=fmt) for p in parts), c0, c1)
+        tmp = net.unet(*_staged_inputs(net.unet, parts, dtype, fmt), c0, c1)
     res = tmp[:, :3].float() * 2 - 1
     merged = torch.lerp(warped1, warped0, torch.sigmoid(mask))  # warped0 * mask + warped1 * (1 - mask)
     return torch.clamp(merged + res, 0, 1)
@@ -483,6 +477,9 @@ def _fusable(m: torch.nn.Module, act: torch.nn.Module) -> bool:
     )
 
 
+_UNET_ZEROS_AT = 13  # fixed: after img0, img1, warped0, warped1 (3 channels each) and mask, before the flow (4)
+
+
 def _pad_input(conv: torch.nn.Conv2d, at: int) -> int:
     """Insert zero input channels at `at` so the conv has a multiple of 8 inputs; returns how many.
 
@@ -551,7 +548,7 @@ class Kernels(Portable):
         for hd in self.net.modules():
             if base_type(hd) is Head:
                 hd.pad_in = _pad_input(hd.conv[0][0], hd.conv[0][0].in_channels)
-        self.net.unet.pad_in = _pad_input(self.net.unet.down0.conv1[0], self.net.unet.down0.conv1[0].in_channels)
+        self.net.unet.pad_in = _pad_input(self.net.unet.down0.conv1[0], _UNET_ZEROS_AT)
         after = cudnn_hacc.capture_after()
         self.graphs = (
             GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)
