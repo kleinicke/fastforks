@@ -209,6 +209,8 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "sam-hq-vit-b@1",
         "mobile-sam@1",
         "efficientvit-sam-l0@1",
+        "sam2.1-hiera-tiny@1",
+        "edgetam@1",
     ),
     "stereo": (
         "great-igev-kitti@1",
@@ -482,6 +484,13 @@ def _inputs(task: str, want: dict[str, np.ndarray], model: Any) -> list[np.ndarr
     raise NotImplementedError(msg)
 
 
+def _compared(task: str, maps: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """The golden maps the torch-free child computes: not SAM 2.1's video ones (`video` still imports torch)."""
+    if task != "promptable_segmentation":
+        return maps
+    return {k: v for k, v in maps.items() if not k.startswith(("video_", "samurai_"))}
+
+
 @pytest.mark.model
 @pytest.mark.mlx
 @pytest.mark.parametrize("ref", _refs())
@@ -497,7 +506,8 @@ def test_mlx_without_torch(ref, tmp_path):
     card = API[task].model_card(ref)
     want = golden(ref)
     opts = options(ref, want)
-    keys = sorted(outputs(ref, want))
+    compare = _compared(task, outputs(ref, want))
+    keys = sorted(compare)
     for mode in ("portable", "kernels"):
         for dtype in card.mlx_dtypes(mode):
             m = API[task].load(ref, device="mlx", mode=mode, dtype=dtype, **opts)  # warms the conversion cache
@@ -541,4 +551,4 @@ def test_mlx_without_torch(ref, tmp_path):
                 got = {k: torch.from_numpy(z[k]).float() for k in z.files}
             if task == "segmentation" and m._runner.probabilities:  # the golden holds the probabilities
                 got["logits"] = got["logits"].exp()
-            _check(ref, mode, outputs(ref, want), got, f"{mode} {dtype} without torch: ")
+            _check(ref, mode, compare, got, f"{mode} {dtype} without torch: ")

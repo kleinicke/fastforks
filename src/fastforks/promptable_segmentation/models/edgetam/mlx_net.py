@@ -2,20 +2,17 @@
 
 The trunk is timm's `repvit_m1` with its parallel branches and BatchNorms folded (`fuse`, then `conv + BN` into one
 convolution), written out channels-last with the shared CNN blocks (`libnet.mlx_cnn`: depthwise kernel, pointwise
-convolutions as one GEMM, squeeze-excitation gates). The four stage outputs feed `fast.Neck` exactly as in the torch
-runner: the deepest level's lateral is upsampled (nearest, 2x) into level 2's, the two shallow levels' laterals are
-folded with the decoder's `conv_s1` / `conv_s0`. The prompt side is SAM 2's (`sam2.mlx_heads`).
-
-The builder reads every weight through `mlx_port.tensor` (`mlx_cnn._mx`, `sam2.mlx_net.arr`), so a load replays the
-conversion cache without a PyTorch network.
+convolutions as one GEMM, squeeze-excitation gates). The four stage outputs feed SAM 2's neck (`sam2.mlx_net.neck_of`)
+as in the torch runner: the deepest level's lateral is upsampled (nearest, 2x) into level 2's, the two shallow levels'
+laterals are folded with the decoder's `conv_s1` / `conv_s0`. The prompt side is SAM 2's (`sam2.mlx_heads`).
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from fastforks._core.mlx import mx, to_mx, to_torch
-from fastforks.promptable_segmentation.models.sam2.mlx_net import Twins, arr
+from fastforks._core.mlx import mx
+from fastforks.promptable_segmentation.models.sam2.mlx_net import arr
 from fastforks.shared import libnet
 from fastforks.shared.libnet import mlx_cnn
 from fastforks.shared.mlx_skeleton import Node, class_name
@@ -23,9 +20,7 @@ from fastforks.shared.mlx_skeleton import Node, class_name
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import torch
-
-    from fastforks.promptable_segmentation.models.sam2.fast import Lin, Neck
+    from fastforks.promptable_segmentation.models.sam2.mlx_net import Lin, Neck
 
 
 def _rep_block(block: Any, dtype: mx.Dtype) -> Callable[[mx.array], mx.array]:  # noqa: ANN401 - a timm `RepViTBlock`
@@ -54,12 +49,12 @@ def _stage(stage: Any, dtype: mx.Dtype) -> list[Callable[[mx.array], mx.array]]:
 class MlxEncoder:
     """The RepViT trunk and the folded neck of one loaded EdgeTAM on MLX (as `sam2.mlx_net.MlxEncoder`)."""
 
-    def __init__(self, body: Any, neck: Neck, dtype_name: str, twins: Twins | None = None) -> None:  # noqa: ANN401
+    def __init__(self, body: Any, neck: Neck, dtype_name: str) -> None:  # noqa: ANN401
         """Fold and copy the weights of timm's `FeatureListNet` `body` and the neck."""
         if not isinstance(body, Node):  # a `Node` is the structure as stored: already fused
             libnet.timm().models.repvit.RepVit.fuse(body)  # the trunk's own fuse, on the `FeatureListNet`
         dtype = getattr(mx, dtype_name)
-        self.twins, self.dtype = twins, dtype
+        self.dtype = dtype
         self.stem = mlx_cnn._chain(  # noqa: SLF001
             mlx_cnn._conv(body.stem.conv1, None, dtype),  # noqa: SLF001
             mlx_cnn._gelu,  # noqa: SLF001
@@ -88,12 +83,3 @@ class MlxEncoder:
         b, h, w, c = top.shape
         up = mx.broadcast_to(top[:, :, None, :, None], (b, h, 2, w, 2, c)).reshape(b, 2 * h, 2 * w, c)
         return self.mid(f2) + up + self.no_mem, self.s1(f1), self.s0(f0)
-
-    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Normalised NCHW `[B, 3, S, S]` -> float32 NCHW `image_embed`, `feat_s1`, `feat_s0` (as `fast.neck`)."""
-        out = self.features(to_mx(image.float().permute(0, 2, 3, 1)))
-        mx.eval(*out)
-        keys = ("image_embed", "feat_s1", "feat_s0")
-        if self.twins is not None:  # views of the channels-last copies; the MLX arrays are found again by them
-            return {k: self.twins.tensor(a) for k, a in zip(keys, out, strict=True)}
-        return {k: to_torch(a).permute(0, 3, 1, 2).contiguous() for k, a in zip(keys, out, strict=True)}

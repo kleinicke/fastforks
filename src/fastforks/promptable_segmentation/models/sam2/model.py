@@ -11,21 +11,18 @@ it is unstable (upstream `dynamic_multimask_via_stability`).
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any
+from dataclasses import replace
+from typing import TYPE_CHECKING
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
-from fastforks._core.deferred_init import skipped_init
 from fastforks._core.patch import override
-from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from fastforks._core.runner import host
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.promptable_segmentation._runner import Forward, Runner
-from fastforks.shared import mlx_skeleton, mlx_wrap
+from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 
 from .fast import Neck, neck, pos_embed, prepare, trunk
@@ -36,6 +33,7 @@ from .net.mask_decoder import MaskDecoder
 from .net.position_encoding import PositionEmbeddingSine
 from .net.prompt_encoder import PromptEncoder
 from .net.transformer import Attention, TwoWayTransformer
+from .params import LOGIT_CLAMP, PATCH_STRIDE, PROMPT_DIM, STABILITY, STRIDE, Params
 from .video import VIDEO_KEYS, HostCopies, Tracker, VideoModules, prefetch, resize_frame
 
 if TYPE_CHECKING:
@@ -44,34 +42,11 @@ if TYPE_CHECKING:
     from fastforks.promptable_segmentation._runner import Context
 
     from .fast import Lin
-    from .mlx_video import MlxTracker
 
-PROMPT_DIM = 256  # fixed: SAM 2's FPN / prompt / mask-decoder width (all released checkpoints)
-PATCH_STRIDE = 4  # fixed: Hiera's patch-embedding stride (all released checkpoints)
-STRIDE = 16  # fixed: SAM 2's image-embedding stride (all released checkpoints)
-STABILITY = (0.05, 0.98)  # fixed: upstream build_sam2 post-processing (stability delta, threshold)
-LOGIT_CLAMP = 32.0  # fixed: upstream SAM2ImagePredictor clamps the returned low-resolution logits
 GRAPH_PROMPTS = 4  # fixed: kernels replays the prompt decode of up to this many prompts (as HQ-SAM / EfficientViT-SAM)
 GRAPHS = 4  # fixed: prompt layouts with a decode graph at a time (points, a box, both, with a mask)
 # The video-memory modules of the checkpoint (image mode does not use them); every other tensor must fit.
 VIDEO = (*VIDEO_KEYS, "no_mem_pos_enc")  # `video` loads VIDEO_KEYS on first use; no_mem_pos_enc is never used
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params`."""
-
-    image_size: int  # square encoder input side
-    embed_dim: int  # Hiera stage-1 width (doubles per stage)
-    num_heads: int  # Hiera stage-1 heads (double per stage)
-    stages: list[int]  # blocks per Hiera stage
-    global_att_blocks: list[int]  # blocks with global attention
-    window_spec: list[int]  # attention window per stage
-    pos_embed_size: list[int]  # background position-embedding grid (upstream window_pos_embed_bkg_spatial_size)
-    kf_score_weight: float  # SAMURAI motion weight
-    samurai: bool  # option: `video` as SAMURAI
-    cuda_graphs: bool  # replay the prompt decoder on CUDA
-    cuda_graphs_encoder: bool  # also replay the image encoder when CUDA graphs are enabled
 
 
 class Sam2Image(torch.nn.Module):
@@ -457,217 +432,6 @@ class Kernels(GraphedDecode):
                 graphs.release()
 
 
-def _replay_neck(net: Any) -> Neck:  # noqa: ANN401 - a SAM 2 style network
-    """The shapes of `fast.Neck.build` for a cache replay's meta skeleton, without computing.
-
-    A matmul, a sum or an interpolation of meta tensors runs PyTorch's Python decomposition, which imports
-    `torch._dynamo` (about 1 s of a load); `torch.empty` does not.
-    """
-
-    def empty(*shape: int) -> torch.Tensor:
-        return torch.empty(shape, device="meta")
-
-    def lin(conv: Any, last: Any = None) -> tuple[torch.Tensor, torch.Tensor]:  # noqa: ANN401 - `Conv2d`
-        out = int((last or conv).out_channels)
-        return empty(out, int(conv.in_channels)), empty(out)
-
-    c, dec = net.image_encoder.neck.convs, net.sam_mask_decoder
-    return Neck(
-        lin(c[0].conv),
-        lin(c[1].conv),
-        lin(c[2].conv, dec.conv_s1),
-        lin(c[3].conv, dec.conv_s0),
-        empty(net.no_mem_embed.numel()),
-    )
-
-
-def _replay_shapes(net: Sam2Image, tokens: int) -> tuple[Neck, torch.Tensor]:
-    """`_replay_neck` and the shape of `fast.pos_embed` for a cache replay's meta skeleton."""
-    trunk: Any = net.image_encoder.trunk
-    dim = int(trunk.pos_embed.shape[1])
-    return _replay_neck(net), torch.empty((1, tokens, tokens, dim), device="meta")
-
-
-class _MlxPortable(Portable):
-    """Apple MLX: the image encoder (`mlx_net`), the prompt side (`mlx_heads`) and the video tracker (`mlx_video`).
-
-    Nothing computes in PyTorch: the weights come from the conversion cache (no PyTorch network is built on a cache
-    hit), the prompts are prepared in numpy. Only the task's tensors in and out are PyTorch's.
-    """
-
-    module = Runner.module  # the MLX encoder is not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX networks from the conversion cache (the first load converts the checkpoint's weights)."""
-        Runner.__init__(self, ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_heads, mlx_net  # noqa: PLC0415 - imports mlx
-
-        self.twins = mlx_net.Twins()
-
-        def make(net: Sam2Image) -> tuple[Any, mlx_heads.MlxPrompts, mlx_heads.MlxDecoder]:
-            encoder = self._mlx_encoder(net, ctx.params.image_size // PATCH_STRIDE)
-            prompts = mlx_heads.MlxPrompts(net.sam_prompt_encoder)
-            return encoder, prompts, mlx_heads.MlxDecoder(net.sam_mask_decoder, prompts.dense_pe)
-
-        self.mlx, self.mlx_prompts, self.mlx_decoder = mlx_port.recorded(
-            ctx,
-            self.mlx_layout,
-            make,
-            real=lambda: self._real_net(ctx),
-            skeleton=lambda: self._skeleton_net(ctx),
-            sources=self._mlx_sources(),
-        )
-        self.net = None  # ty: ignore[invalid-assignment] - no PyTorch network on MLX
-        self._mlx_video: MlxTracker | None = None
-
-    mlx_layout = "sam2-mlx-v1"  # the conversion cache's layout tag (see `mlx_heads.LAYOUT`)
-
-    def _mlx_sources(self) -> tuple[Any, ...]:
-        from . import mlx_heads  # noqa: PLC0415 - imports mlx
-
-        return mlx_heads.SOURCES
-
-    def _real_net(self, ctx: Context) -> Any:  # noqa: ANN401 - the upstream network with its weights
-        return _net(ctx)
-
-    def _skeleton_net(self, ctx: Context) -> Any:  # noqa: ANN401 - the same network, no weights
-        return Sam2Image(ctx.params)
-
-    def _mlx_encoder(self, net: Sam2Image, tokens: int) -> Any:  # noqa: ANN401 - the MLX image encoder
-        """The Hiera trunk and the folded neck of `net` on MLX (`mlx_net.MlxEncoder`)."""
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        t = net.image_encoder.trunk
-        if isinstance(t.pos_embed, mlx_skeleton.Shape) or t.pos_embed.is_meta:  # a replay reads shapes only
-            n, pos = _replay_shapes(net, tokens)
-        else:
-            n = Neck.build(net.image_encoder, net.sam_mask_decoder, net.no_mem_embed)
-            pos = pos_embed(t, tokens)
-        return mlx_net.MlxEncoder(t, n, pos, self.ctx.dtype, twins=self.twins)
-
-    def _encode(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        return self.mlx(prepare(image, self.ctx.io, self.ctx.params.image_size))
-
-    def _prompts(
-        self,
-        size: tuple[int, int],
-        points: torch.Tensor | None,
-        labels: torch.Tensor | None,
-        boxes: torch.Tensor | None,
-    ) -> tuple[np.ndarray, np.ndarray] | None:
-        """`_Sam2._points` in numpy: the box corners (labels 2 / 3) then the points, in encoder-input pixels."""
-        (h, w), s = size, self.ctx.params.image_size
-        wh = np.array([w, h], dtype=np.float32)
-        coords, labs = [], []
-        if boxes is not None:
-            b = boxes.float().cpu().numpy().reshape(-1, 2, 2)
-            coords.append(b / wh * s)
-            labs.append(np.broadcast_to(np.array([[2, 3]]), (len(b), 2)))
-        if points is not None and labels is not None:
-            coords.append(points.float().cpu().numpy() / wh * s)
-            labs.append(labels.cpu().numpy())
-        return (np.concatenate(coords, 1), np.concatenate(labs, 1).astype(np.int32)) if coords else None
-
-    def predict(  # noqa: PLR0913 - one argument per prompt kind
-        self,
-        features: dict[str, torch.Tensor],
-        size: tuple[int, int],
-        *,
-        points: torch.Tensor | None,
-        labels: torch.Tensor | None,
-        boxes: torch.Tensor | None,
-        masks: torch.Tensor | None,
-        multimask: bool,
-    ) -> dict[str, torch.Tensor]:
-        """As `_Sam2.predict`: the prompt encoder and the mask decoder on MLX, one graph."""
-        from fastforks._core.mlx import mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        pts, a = self._prompts(size, points, labels, boxes), self.twins.array
-        p = pts[0].shape[0] if pts is not None else 1 if masks is None else masks.shape[0]  # upstream's batch
-        sparse = None if pts is None else self.mlx_prompts.sparse(*pts)
-        dense = self.mlx_prompts.no_mask
-        if masks is not None:
-            dense = self.mlx_prompts.dense(mx.array(masks.float().cpu().numpy()[:, 0]))
-        embed, s0, s1 = a(features["image_embed"]), a(features["feat_s0"]), a(features["feat_s1"])
-        low, iou = self.mlx_decoder.predict(embed, dense, sparse, s0, s1, p, multimask=multimask)
-        mx.eval(low, iou)
-        return {"pred_masks": to_torch(low), "iou_scores": to_torch(iou)}
-
-    def _mlx_tracker(self) -> MlxTracker:
-        """The video modules on MLX, built on the first `video` call (from the conversion cache, as the image side)."""
-        if self._mlx_video is None:
-            from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-            from . import mlx_heads, mlx_video  # noqa: PLC0415 - imports mlx
-
-            ctx = self.ctx
-            tokens = ctx.params.image_size // STRIDE
-
-            def skeleton() -> VideoModules:
-                # Unfilled CPU tensors (6 M parameters), not the meta device: the vendored modules' `torch.arange`
-                # and products there, and the layer-scale fold, would import `torch._dynamo` (about 1 s).
-                with torch.device("cpu"), skipped_init():
-                    return VideoModules(tokens)
-
-            self._mlx_video = mlx_port.recorded(
-                ctx,
-                mlx_heads.VIDEO_LAYOUT,
-                lambda mods: mlx_video.MlxTracker(
-                    mods, self.mlx, self.mlx_prompts, self.mlx_decoder, ctx.dtype, ctx.params.image_size
-                ),
-                real=lambda: VideoModules.load(ctx.state_dict(key="model"), tokens, f"{ctx.variant.ref} checkpoint"),
-                skeleton=skeleton,
-                sources=mlx_heads.SOURCES,
-            )
-        return self._mlx_video
-
-    @host
-    def track(  # noqa: PLR0913 - one argument per prompt kind
-        self,
-        frames: Callable[[int], torch.Tensor],
-        n_frames: int,
-        size: tuple[int, int],
-        *,
-        points: torch.Tensor | None,
-        labels: torch.Tensor | None,
-        boxes: torch.Tensor | None,
-        masks: torch.Tensor | None,
-    ) -> dict[str, torch.Tensor]:
-        """As `_Sam2.track`, the whole loop on MLX (`mlx_video.MlxTracker.track`); the frames are prepared in numpy."""
-        from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
-
-        from .mlx_video import frame  # noqa: PLC0415 - imports mlx
-
-        tracker, ctx = self._mlx_tracker(), self.ctx
-        s, io = ctx.params.image_size, ctx.io
-        coords = labs = mask = None
-        if masks is not None:
-            mask = tracker.prompt_mask(mx.array(masks.float().cpu().numpy()))
-            p = mask.shape[0]
-        else:
-            pts = self._prompts(size, points, labels, boxes)
-            if pts is None:
-                msg = "SAM 2 video: no point / box prompt"
-                raise ValueError(msg)
-            coords, labs = pts
-            p = coords.shape[0]
-        mean, std = (IMAGENET_MEAN, IMAGENET_STD) if io.input == "imagenet" else (io.mean, io.std)
-        feed = prefetch(lambda t: frame(frames(t).float().cpu().numpy(), s, mean, std), n_frames)
-        kf = ctx.params.kf_score_weight if ctx.params.samurai else None
-        out = tracker.track(feed, n_frames, size, p, coords=coords, labels=labs, mask=mask, kf_weight=kf)
-        return {k: torch.from_numpy(v) for k, v in out.items()}
-
-    def networks(self) -> tuple[torch.nn.Module, ...]:
-        """No PyTorch network: every weight lives on MLX."""
-        return ()
-
-
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
-}
+RUNNERS = {"portable": Portable, "kernels": Kernels}  # MLX: `mlx.py`
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("embed",), net_attr="trunk")}

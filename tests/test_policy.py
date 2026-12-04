@@ -101,9 +101,11 @@ CROSS_FAMILY_IMPORTS["pose/models/yunet/model.py"] = "fastforks.pose.models.reti
 CROSS_FAMILY_IMPORTS["promptable_segmentation/models/edgetam/model.py"] = (
     "fastforks.promptable_segmentation.models.sam2"
 )
-CROSS_FAMILY_IMPORTS["promptable_segmentation/models/edgetam/mlx_net.py"] = (
-    "fastforks.promptable_segmentation.models.sam2"  # ... and its MLX port reuses SAM2's
-)
+CROSS_FAMILY_IMPORTS |= {
+    # ... and its MLX port reuses SAM2's
+    f"promptable_segmentation/models/edgetam/{file}.py": "fastforks.promptable_segmentation.models.sam2"
+    for file in ("mlx", "mlx_net")
+}
 # PP-OCRv6 is PP-OCRv5's pipeline with a new recogniser; MediaPipe Hand runs the face family's BlazeBlock landmarker.
 CROSS_FAMILY_IMPORTS["ocr/models/ppocrv6/model.py"] = "fastforks.ocr.models.ppocrv5"
 CROSS_FAMILY_IMPORTS |= {

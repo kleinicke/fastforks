@@ -20,7 +20,6 @@ if TYPE_CHECKING:
     from fastforks._core.cards import Io
     from fastforks._core.mlx import mx
     from fastforks.promptable_segmentation._runner import Context
-    from fastforks.shared.mlx_sam_heads import MlxDecoder, MlxPrompts
 
 __all__ = ["MASK_RESIZE_PIXELS", "SamArrays", "encoder_input"]
 
@@ -70,8 +69,8 @@ class SamArrays(Runner):
     uint8_input = True  # the resize is of the 8-bit levels: uint8 images need no float32 copy
     batch = 1
     dtypes = ("float32", "float16")
-    mlx_prompts: MlxPrompts
-    mlx_decoder: MlxDecoder
+    mlx_prompts: Any  # `mlx_sam_heads.MlxPrompts`, or SAM 2's own (`sam2.mlx_heads`: a family that overrides `predict`)
+    mlx_decoder: Any  # `mlx_sam_heads.MlxDecoder`, or SAM 2's own
 
     def __init__(self, ctx: Context) -> None:
         """The memory of the latest embeddings."""

@@ -484,12 +484,16 @@ class PromptableSegmentationModel(core.Model):
             if any(v is not None for v in (input_points, input_labels, input_boxes)):
                 msg = "video takes input_masks or input_points / input_boxes, not both"
                 raise InputError(msg)
-            m = _numeric("input_masks", input_masks, "float32")
+            m = self._numeric("input_masks", input_masks, "float32")
             batched = m.ndim == 3  # noqa: PLR2004 - [P, H, W]
             if m.ndim not in {2, 3} or tuple(m.shape[-2:]) != size:
                 msg = f"input_masks must be [P, H, W] (or [H, W]) at the frame size {size}, got {tuple(m.shape)}"
                 raise InputError(msg)
-            prompts = {"input_masks": (m if batched else m[None]).ne(0).float().to(self._device)}
+            m = m if batched else m[None]
+            if self._device is arrays.HOST:
+                prompts = {"input_masks": (m != 0).astype(np.float32)}
+            else:
+                prompts = {"input_masks": m.ne(0).float().to(self._device)}
         else:
             given = {"input_points": input_points, "input_labels": input_labels, "input_boxes": input_boxes}
             kinds = self._runner.video_prompts or self.prompts
@@ -523,7 +527,8 @@ class PromptableSegmentationModel(core.Model):
     def _frame(self, video: Sequence[ImageLike] | np.ndarray | torch.Tensor, t: int) -> torch.Tensor:
         """Frame `t` as a checked `[1, 3, H, W]` batch on the device."""
         v = video[t]
-        if isinstance(v, torch.Tensor):  # a host frame: pinned and async, not a copy that waits for the GPU
+        # a host tensor frame: pinned and async, not a copy that waits for the GPU
+        if self._device is not arrays.HOST and isinstance(v, torch.Tensor):
             v = to_device(v, self._device)
         x = self._to_batch(cast("ImageLike", v))
         if x.shape[0] != 1:
