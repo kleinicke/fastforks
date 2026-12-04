@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import torch
 
+from fastforks.promptable_segmentation.models.edgetam import mlx as et_mlx
 from fastforks.promptable_segmentation.models.edgetam import model as et
 
 ARCH = "repvit_m1.dist_in1k"
@@ -23,5 +24,6 @@ def test_skipped_keys_are_video_only() -> None:
 
 
 def test_runners_are_image_only() -> None:
-    assert set(et.RUNNERS) == {"portable", "kernels", "portable_mlx"}
-    assert all(not r.video for r in et.RUNNERS.values())
+    assert set(et.RUNNERS) == {"portable", "kernels"}
+    assert set(et_mlx.RUNNERS) == {"portable_mlx"}  # the hand-written MLX runner, which loads without PyTorch
+    assert not any(r.video for r in (*et.RUNNERS.values(), *et_mlx.RUNNERS.values()))

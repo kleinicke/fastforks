@@ -2489,7 +2489,7 @@ def test_mlx_sam2_encoder_matches_torch(dtype, tol, pad_to):
     and the three stage transitions with pooled queries (the last one from padded windows). `pad_to` runs the
     stages with head dim 16 and 32 through the fused attention kernel, as Base Plus's 56 is.
     """
-    pytest.importorskip("mlx.core")
+    mx = pytest.importorskip("mlx.core")
     from fastforks.promptable_segmentation.models.sam2 import fast, mlx_net  # noqa: PLC0415 - optional (mlx extra)
     from fastforks.promptable_segmentation.models.sam2.net.hieradet import Hiera  # noqa: PLC0415
 
@@ -2508,7 +2508,10 @@ def test_mlx_sam2_encoder_matches_torch(dtype, tol, pad_to):
     x = torch.randn(1, 3, 128, 128)
     with torch.no_grad():
         want = fast.neck(neck, fast.trunk(trunk, x, pos))
-    got = mlx_net.MlxEncoder(trunk, neck, pos, dtype, pad_to=pad_to)(x)
+    encoder = mlx_net.MlxEncoder(trunk, neck, pos, dtype, pad_to=pad_to)
+    nhwc = encoder.features(mx.array(x.permute(0, 2, 3, 1).contiguous().numpy()))
+    names = ("image_embed", "feat_s1", "feat_s0")
+    got = {k: torch.from_numpy(np.array(a)).permute(0, 3, 1, 2) for k, a in zip(names, nhwc, strict=True)}
     assert set(got) == set(want)
     for k, w in want.items():
         torch.testing.assert_close(got[k], w, atol=tol, rtol=tol)
@@ -2550,7 +2553,8 @@ def test_mlx_sam2_prompt_side_matches_torch(prompts, points, mask_prompt, multim
     single one (mask 0, or the best of the others where it is unstable).
     """
     pytest.importorskip("mlx.core")
-    from fastforks.promptable_segmentation.models.sam2 import mlx_heads, mlx_net  # noqa: PLC0415 - optional (mlx extra)
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (mlx extra)
+    from fastforks.promptable_segmentation.models.sam2 import mlx_heads  # noqa: PLC0415 - optional (mlx extra)
 
     if not points and not mask_prompt:
         pytest.skip("no prompt")
@@ -2572,13 +2576,13 @@ def test_mlx_sam2_prompt_side_matches_torch(prompts, points, mask_prompt, multim
     run = mlx_heads.MlxDecoder(dec, mp.dense_pe)
     sp = None if pts is None else mp.sparse(pts[0].numpy(), pts[1].numpy())
     if pts is not None:
-        torch.testing.assert_close(mlx_net.to_torch(sp), sparse, atol=1e-5, rtol=1e-5)
-    dn = mp.no_mask if masks is None else mp.dense(mlx_net.to_mx(masks[:, 0]))
+        torch.testing.assert_close(to_torch(sp), sparse, atol=1e-5, rtol=1e-5)
+    dn = mp.no_mask if masks is None else mp.dense(to_mx(masks[:, 0]))
     got = run.predict(
         _channels_last(embed), dn, sp, _channels_last(s0), _channels_last(s1), prompts, multimask=multimask
     )
     for g, w in zip(got, want, strict=True):
-        torch.testing.assert_close(mlx_net.to_torch(g), w, atol=2e-3, rtol=2e-3)
+        torch.testing.assert_close(to_torch(g), w, atol=2e-3, rtol=2e-3)
 
 
 @pytest.mark.parametrize(("dtype", "tol"), [("float32", 2e-3), ("float16", 3e-2)])
@@ -2591,7 +2595,8 @@ def test_mlx_sam2_memory_matches_torch(dtype, tol):
     pytest.importorskip("mlx.core")
     import mlx.core as mx  # noqa: PLC0415
 
-    from fastforks.promptable_segmentation.models.sam2 import mlx_heads, mlx_net, video  # noqa: PLC0415 - optional
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (mlx extra)
+    from fastforks.promptable_segmentation.models.sam2 import mlx_heads, video  # noqa: PLC0415 - optional
 
     t, p, plain = 8, 2, 12
     mods = _randomise(video.VideoModules(t))
@@ -2608,27 +2613,26 @@ def test_mlx_sam2_memory_matches_torch(dtype, tol):
         want_mem = mods.memory_encoder(pix, mask, skip_mask_sigmoid=True)["vision_features"]
 
     def batch_first(x: torch.Tensor) -> mx.array:
-        return mlx_net.to_mx(x.permute(1, 0, 2).contiguous())
+        return to_mx(x.permute(1, 0, 2).contiguous())
 
     att = mlx_heads.MlxMemoryAttention(mods.memory_attention, getattr(mx, dtype))
-    got = att(batch_first(curr), mlx_net.to_mx(pos[:, 0]), batch_first(memory), mlx_net.to_mx(memory_pos[:, 0]), plain)
-    torch.testing.assert_close(mlx_net.to_torch(got).permute(1, 0, 2), want, atol=tol, rtol=tol)
+    got = att(batch_first(curr), to_mx(pos[:, 0]), batch_first(memory), to_mx(memory_pos[:, 0]), plain)
+    torch.testing.assert_close(to_torch(got).permute(1, 0, 2), want, atol=tol, rtol=tol)
     enc = mlx_heads.MlxMemoryEncoder(mods.memory_encoder, getattr(mx, dtype))
-    got = enc(mlx_net.to_mx(pix.permute(0, 2, 3, 1)), mlx_net.to_mx(mask.permute(0, 2, 3, 1)))
-    torch.testing.assert_close(
-        mlx_net.to_torch(got.astype(mx.float32)).permute(0, 3, 1, 2), want_mem, atol=tol, rtol=tol
-    )
+    got = enc(to_mx(pix.permute(0, 2, 3, 1)), to_mx(mask.permute(0, 2, 3, 1)))
+    torch.testing.assert_close(to_torch(got.astype(mx.float32)).permute(0, 3, 1, 2), want_mem, atol=tol, rtol=tol)
 
 
 @pytest.mark.parametrize("p_bg", [0.02, 0.3, 0.6, 0.97])
 def test_mlx_sam2_fill_holes_matches_torch(p_bg):
     """`sam2.mlx_heads.fill_holes` gives exactly `video.fill_holes`, from sparse to mostly-background masks."""
     pytest.importorskip("mlx.core")
-    from fastforks.promptable_segmentation.models.sam2 import mlx_heads, mlx_net, video  # noqa: PLC0415 - optional
+    from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - optional (mlx extra)
+    from fastforks.promptable_segmentation.models.sam2 import mlx_heads, video  # noqa: PLC0415 - optional
 
     torch.manual_seed(4)
     low = torch.where(torch.rand(3, 1, 48, 40) < p_bg, -1.0, 1.0) * (torch.rand(3, 1, 48, 40) + 0.5)
-    got = mlx_net.to_torch(mlx_heads.fill_holes(mlx_net.to_mx(low[:, 0])))[:, None]
+    got = to_torch(mlx_heads.fill_holes(to_mx(low[:, 0])))[:, None]
     assert torch.equal(got, video.fill_holes(low))
     assert (got != low).any() or p_bg > 0.9
 
@@ -2660,7 +2664,8 @@ def test_mlx_sam2_tracker_matches_torch(prompt, kf_weight, frames, monkeypatch):
     pytest.importorskip("mlx.core")
     import numpy as np  # noqa: PLC0415
 
-    from fastforks.promptable_segmentation.models.sam2 import mlx_heads, mlx_net, mlx_video, video  # noqa: PLC0415
+    from fastforks._core.mlx import to_mx  # noqa: PLC0415 - optional (mlx extra)
+    from fastforks.promptable_segmentation.models.sam2 import mlx_heads, mlx_video, video  # noqa: PLC0415
 
     t, p = 8, 2
     s = 16 * t
@@ -2696,7 +2701,7 @@ def test_mlx_sam2_tracker_matches_torch(prompt, kf_weight, frames, monkeypatch):
     got = tracker.track(
         (np.array(i) for i in range(frames)), frames, (40, 56), p,
         coords=None if coords is None else coords.numpy(), labels=None if labels is None else labels.numpy(),
-        mask=None if mask is None else mlx_net.to_mx(mask[:, 0]), kf_weight=kf_weight,
+        mask=None if mask is None else to_mx(mask[:, 0]), kf_weight=kf_weight,
     )  # fmt: skip
     for i, (low, obj) in enumerate(want):
         torch.testing.assert_close(torch.from_numpy(got["object_score_logits"][i]), obj[:, 0], atol=5e-3, rtol=5e-3)

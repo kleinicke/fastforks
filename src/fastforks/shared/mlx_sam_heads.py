@@ -16,7 +16,7 @@ it costs about 12 MB of resident weights (4 M parameters).
   for (the three multimask outputs, or the single one) meet the upscaled map: one product per output, not four.
 - `postprocess` is `Sam.postprocess_masks`: two bilinear resizes with a crop between them, folded into one matrix
   product per axis (the matrices are computed in float64 once per size).
-- `Twins` keeps the MLX arrays behind the float32 tensors a runner hands the core, so a prompt call finds the image
+- `Twins` keeps the MLX arrays behind the float32 arrays a runner hands the core, so a prompt call finds the image
   embedding again without copying it back to MLX.
 """
 
@@ -31,7 +31,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import attention, mx, to_mx, to_torch
+from fastforks._core.arrays import to_numpy
+from fastforks._core.mlx import attention, mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_port
 from fastforks.shared.mlx_skeleton import class_name
@@ -451,27 +452,31 @@ def postprocess(masks: mx.array, size: tuple[int, int], side: int) -> mx.array:
 
 
 class Twins:
-    """MLX arrays `[B, H, W, C]` and the float32 NCHW tensors made of them, found again by the tensor's memory."""
+    """MLX arrays `[B, H, W, C]` and the float32 NCHW arrays made of them, found again by the array's memory.
+
+    A torch tensor made of such an array (the task's embeddings as torch results) shares its memory, so it is found
+    too.
+    """
 
     def __init__(self, keep: int = 8) -> None:
         """Remember the last `keep` maps."""
-        self.items: deque[tuple[torch.Tensor, mx.array]] = deque(maxlen=keep)
+        self.items: deque[tuple[np.ndarray, mx.array]] = deque(maxlen=keep)
 
-    def tensor(self, a: mx.array) -> torch.Tensor:
-        """`a` as a float32 NCHW tensor (a view of the channels-last copy), remembered."""
-        t = to_torch(a).permute(0, 3, 1, 2)
-        self.items.append((t, a))
-        return t
+    def host(self, a: mx.array) -> np.ndarray:
+        """`a` as a float32 NCHW array (a view of the channels-last copy), remembered."""
+        x = np.array(a.astype(F32)).transpose(0, 3, 1, 2)
+        self.items.append((x, a))
+        return x
 
-    def array(self, t: torch.Tensor) -> mx.array:
-        """The float32 channels-last MLX array of NCHW `t`: the remembered one if `t` is such a tensor."""
+    def array(self, x: np.ndarray | torch.Tensor) -> mx.array:
+        """The float32 channels-last MLX array of NCHW `x`: the remembered one if `x` is such an array."""
+        v = to_numpy(x)
         for c, a in self.items:
-            same = (
-                t.untyped_storage().data_ptr() == c.untyped_storage().data_ptr()
-                and t.storage_offset() == c.storage_offset()
-                and t.shape == c.shape
-                and t.stride() == c.stride()
-            )
-            if same:
+            if _address(v) == _address(c) and v.shape == c.shape and v.strides == c.strides and v.dtype == c.dtype:
                 return a
-        return to_mx(t.float().permute(0, 2, 3, 1))
+        return mx.array(np.ascontiguousarray(v.transpose(0, 2, 3, 1), np.float32))
+
+
+def _address(x: np.ndarray) -> int:
+    """The memory address of `x`'s first element."""
+    return x.__array_interface__["data"][0]

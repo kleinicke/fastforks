@@ -57,6 +57,8 @@ Torch-free (warm cache, NumPy or torch outputs):
 | Restoration: NAFNet, Compact, SPAN, Real-ESRGAN, Restormer, RealPLKSR, CodeFormer, GFPGAN, LaMa, DAT, DRCT, HAT, Swin2SR, SwinIR, UVDoc (`restoration/models/*`) | one ref each (`TORCH_FREE["restoration"]`) | portable (+ kernels where the family has them) | `mlx.py` array runners, `Params` in `params.py`; the task pads in NumPy (`restoration/_host.py`: reflect / mirror to a multiple); position biases and the Swin V2 logit scale computed once through `swin.derived` / `swin.relative_bias`; module types checked with `mlx_skeleton.is_a`. LaMa's mask goes through the NumPy call. SeedVR2 (`params.py`, `mlx.py`, `mlx_net.py` moved out of `net/`; NumPy plans and RoPE, `shared/torch_rng` emulates torch's CPU `randn`, bit-exact bicubic-antialias resize) |
 | Promptable segmentation: CLIPSeg (`promptable_segmentation/models/clipseg`) | `clipseg` | portable | `mlx.py` array runner, `params.py`; the processor's uint8 antialiased resize is `mlx_pil.torch_u8_bilinear`; `_api.py` has the NumPy path for text prompts (embeddings stay tensors with torch outputs) |
 | Promptable segmentation: InsID3 (`promptable_segmentation/models/insid3`) | `insid3-vitl16` | portable | `mlx.py` array runner, `params.py`; `match.py` is the matching and clustering in NumPy, in the summation order of PyTorch's CPU kernels; `_api.py` has the NumPy path for reference images and masks |
+| Promptable segmentation: SAM, SAM-HQ, MobileSAM, EfficientViT-SAM (`promptable_segmentation/models/{sam,sam_hq,mobile_sam,efficientvit_sam}`) | `sam-vit-b`, `sam-hq-vit-b`, `mobile-sam`, `efficientvit-sam-l0` | portable | `mlx.py` array runners on `_sam_mlx.SamArrays`, `params.py`; point / box / mask prompts; preprocessing and prompt scaling in NumPy; `mlx_sam_heads.Twins` finds the encoder maps again by their NumPy memory |
+| Promptable segmentation: SAM 2.1, EdgeTAM (`promptable_segmentation/models/{sam2,edgetam}`) | `sam2.1-hiera-tiny`, `edgetam` | portable | `mlx.py` array runners, `params.py`; point / box / mask prompts; antialiased input resize in `mlx_resize.antialias_bilinear`; weight-derived arrays (folded neck, position map, padded attention) cached through `sam2.mlx_net.Later`; `video` still imports torch |
 
 Not yet, by kind of MLX port (`fastforks.shared.mlx_port`, `mlx_wrap`):
 
@@ -254,7 +256,7 @@ NumPy first; the splatting families also need `Gaussians` as arrays.
 ## Done 2026-12-04: promptable segmentation, CLIPSeg
 
 The text-prompt path of the task API takes array runners (`Runner.select_concepts`, `ConceptSegmentationModel`,
-`ImageEmbeddings`); point / box / mask prompts, video and the in-context API still compute in torch. M1 Pro cold start
+`ImageEmbeddings`); video still computes in torch. M1 Pro cold start
 to the first mask: about 1.1 to 0.55 s; outputs bit for bit those of the torch-boundary runner.
 
 ## Done 2026-12-04: promptable segmentation, InsID3
@@ -265,18 +267,36 @@ quantile) had to be reproduced in their own summation order to keep the outputs 
 update the distance matrix in blocks of rows on four threads (torch ran them multi-threaded). One case differs by single
 ulps: a 1-row matrix times a vector when the whole target falls into one cluster.
 
+## Done 2026-12-04: promptable segmentation, SAM v1 families
+
+Point / box / mask prompts of SAM, SAM-HQ, MobileSAM and EfficientViT-SAM: `_api.py` checks and holds the prompts as
+NumPy arrays for an array runner (`ImageEmbeddings.features` are then NumPy with NumPy outputs, tensors with torch
+outputs; torch-saved embeddings still work). Outputs are bit for bit those of the torch-boundary runners. Cold start to
+the first mask (M1 Pro): about 1.7 to 1.05 s (`sam-vit-b` float32), 1.2 to 0.65 s (`mobile-sam`), 1.9 to 0.8 s
+(`efficientvit-sam-xl0`). Wording of two `InputError`s for non-numeric prompts (string, complex) differs with NumPy
+outputs. SAM 2.1 and EdgeTAM followed (below); left: SAM 3 and video tracking.
+
+## Done 2026-12-04: promptable segmentation, SAM 2.1 and EdgeTAM
+
+Image prompts as for the SAM v1 families (`sam2/mlx.py`, `edgetam/mlx.py`). The encoder input is upstream's
+antialiased bilinear resize, reproduced bit for bit on MLX (`mlx_resize.antialias_bilinear`; PyTorch sums the weights
+in order). It is about as fast as PyTorch's CPU resize up to 1080x1920 and slower on large images (input stage about
+20 vs 10 ms at 3000x4000, 110 vs 23 ms at 4501x9001, M1 Pro). Everything computed from weight values goes through `sam2.mlx_net.Later`. `video` runs the MLX
+tracker as before but imports PyTorch (video module skeleton, result tensors); its mask prompts are NumPy now.
+
 ## Remaining task areas (scan 2026-12-02)
 
 A scan with a torch-blocking import finder (the `tests/test_torch_free.py` method) over every task package: the tasks
 with no ref in `TORCH_FREE` are `multiview`, `promptable_segmentation` and `volume`; every other task has array runners
-(`multiview` has four families and `promptable_segmentation` CLIPSeg and InsID3 since 2026-12-04, above). Their remaining model modules import torch eagerly, and the
+(`multiview` has four families and `promptable_segmentation` every image path but SAM 3's since 2026-12-04,
+above). Their remaining model modules import torch eagerly, and the
 task API itself uses torch tensors as the data model, so each is a task-level port like the depth one (array path in the
 API, lazy torch, array runners), not a per-family one:
 
 | Task | Size of the torch surface | What has to move |
 |---|---|---|
 | multiview (`patchmatchnet`, `mvsanywhere`, `mvsplat`, `depthsplat`, `resplat`, `anysplat`, `mapanything`, `triposr`) | `_api.py` 580 lines (52 torch lines), `_fuse.py`, `_video.py`, `_gaussians.py`, per-family `model.py` | `Scene` result fields as arrays, `unproject` / `extrinsics` / fusion in NumPy, camera checks, `_rig`, per-family `model.py` split (torch module vs `Params` + array runner) |
-| promptable_segmentation (SAM, SAM-HQ, MobileSAM, EfficientViT-SAM, SAM 2/3, EdgeTAM) | `_api.py` 1061 lines (62 torch lines), `_runner.py`, `video_instances.py`, `_sam_mlx.py` | prompt checks and scaling in NumPy, `ImageEmbeddings` (saved with `torch.load`) as arrays, masks resized in MLX, video tracker state |
+| promptable_segmentation (SAM 3, video) | `_runner.py`, `video_instances.py`, the SAM 3 model modules, `sam2/video.py` | SAM 3 concept path, video tracker state |
 | volume (TotalSegmentator, nnInteractive, nnFoundation) | `_nnunet.py` 1327 lines, `_api.py`, `_post.py`, `_resample.py` | nnU-Net planning / sliding window / resampling / post-processing in NumPy (`volume/_mlx.py` already runs the net on MLX) |
 
 The "151 graph modules" count above is stale: 208 files now mention `mlx_graph`, `mlx_wrap.port` or `GRAPH_RUNNERS`
