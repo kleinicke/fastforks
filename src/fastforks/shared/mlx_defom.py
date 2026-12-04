@@ -346,7 +346,8 @@ class MlxDefom:
         d = disp.reshape(-1, 1)
         if scaling:
             dx = mx.arange(-SCALE_RADIUS, SCALE_RADIUS + 1, dtype=mx.float32)[None]
-            x = mx.concatenate([dx + coords - s * d for s in SCALES], axis=1)
+            # a Python factor is written into the compiled Metal code: one library per scale instead of one for all
+            x = mx.concatenate([dx + coords - runtime_scalar(s, mx.float32) * d for s in SCALES], axis=1)
             out = linear_sample(corr[0], x)
         else:
             dx = mx.arange(-RADIUS, RADIUS + 1, dtype=mx.float32)[None]
