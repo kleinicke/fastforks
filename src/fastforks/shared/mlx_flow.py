@@ -42,6 +42,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "DTYPES",
+    "UNFUSED_CASTS",
     "Conv",
     "ConvNext",
     "Depthwise",
@@ -119,8 +120,14 @@ def relu(x: mx.array) -> mx.array:
     return mx.maximum(x, 0)
 
 
-def options(*, half_wino_f32: bool) -> None:
-    """Set the translator's module options `Conv` reads for a call (portable mode, 1 x 1 GEMMs)."""
+UNFUSED_CASTS = cc.UNFUSED_CASTS
+
+
+def options(*, half_wino_f32: bool | str) -> None:
+    """Set the translator's module options `Conv` reads for a call (portable mode, 1 x 1 GEMMs).
+
+    `half_wino_f32`: see `mlx_conv.mode`; `UNFUSED_CASTS` is True with the casts kept out of fused kernels.
+    """
     cc._KERNELS, cc._GEMM1X1 = False, True  # noqa: SLF001
     cc._HALF_WINO_F32, cc._HALF_WINO_PAD = half_wino_f32, False  # noqa: SLF001
 

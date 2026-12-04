@@ -244,5 +244,5 @@ class MlxNeuFlow:
 
     def __call__(self, image1: mx.array, image2: mx.array) -> mx.array:
         """Flow `[1, 2, H, W]` (float32) of a padded float32 pair `[1, 3, H, W]` in [0, 1]."""
-        mf.options(half_wino_f32=self.dtype == mx.float16)
+        mf.options(half_wino_f32=mf.UNFUSED_CASTS if self.dtype == mx.float16 else False)
         return steps(self._run, image1, image2)
