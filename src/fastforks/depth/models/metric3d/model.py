@@ -82,7 +82,13 @@ def _inference_gru(
     """Reuse the input channel buffer after its update and reset convolutions."""
     if not _eager_cuda(hidden):
         return ConvGRU.forward(gru, hidden, cz, cr, cq, *inputs)
-    packed = torch.cat((hidden, *inputs), dim=1)
+    parts = (hidden, *inputs)  # channels-last buffer filled slice by slice: one layout copy, not one per conv
+    shape = (hidden.shape[0], sum(p.shape[1] for p in parts), *hidden.shape[2:])
+    packed = torch.empty(shape, dtype=hidden.dtype, device=hidden.device, memory_format=torch.channels_last)
+    start = 0
+    for part in parts:
+        packed[:, start : start + part.shape[1]].copy_(part)
+        start += part.shape[1]
     update = torch.sigmoid(gru.convz(packed) + cz)
     reset = torch.sigmoid(gru.convr(packed) + cr)
     packed[:, : hidden.shape[1]].copy_(reset * hidden)
