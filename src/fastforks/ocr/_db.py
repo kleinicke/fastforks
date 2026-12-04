@@ -137,28 +137,29 @@ def min_area_rect(  # noqa: PLR0915 - OpenCV rotatingCalipers, step by step
     right = np.where(valid, p[..., 0], -big).argmax(1)
     top = np.where(valid, p[..., 1], -big).argmax(1)
     seq = np.stack([bottom, right, top, left], 1)
+    # caliper j's edge vector rotated by -90 deg * j, and its unit base vector, for every hull edge (exact: only
+    # sign flips and swaps of the same float32 values the loop would gather)
+    vx, vy = vect[..., 0], vect[..., 1]
+    rot = np.stack([vect, np.stack([vy, -vx], -1), -vect, np.stack([-vy, vx], -1)], 2)  # [m, n, 4, 2]
+    with np.errstate(invalid="ignore"):  # padding edges: 0 * inf, never gathered
+        lx, ly = vx * inv_len, vy * inv_len
+    base = np.stack([np.stack([lx, ly], -1), np.stack([ly, -lx], -1), -np.stack([lx, ly], -1)], 2)
+    base = np.concatenate([base, np.stack([-ly, lx], -1)[:, :, None]], 2)  # [m, n, 4, 2]
+    quad = np.arange(4)[None]
     minarea = np.full(m, np.finfo(F32).max, F32)
     best = np.zeros((m, 6), F32)  # base_a, base_b, width, height and the left / bottom point indices
     for k in range(n):
         live = k < count
-        v = vect[rows[:, None], seq]  # [m, 4, 2]
-        rot = np.stack(
-            [v[:, 0], np.stack([v[:, 1, 1], -v[:, 1, 0]], 1), -v[:, 2], np.stack([-v[:, 3, 1], v[:, 3, 0]], 1)], 1
-        )
+        rv = rot[rows[:, None], seq, quad]  # [m, 4, 2]
         main = np.zeros(m, np.int64)
         for j in (1, 2, 3):
-            cur = rot[rows, main]
-            right_of = rot[:, j, 1] * cur[:, 0] + -rot[:, j, 0] * cur[:, 1] < 0  # firstVecIsRight(rot[j], rot[main])
+            cur = rv[rows, main]
+            right_of = rv[:, j, 1] * cur[:, 0] + -rv[:, j, 0] * cur[:, 1] < 0  # firstVecIsRight(rot[j], rot[main])
             main = np.where(right_of, j, main)
         pindex = seq[rows, main]
-        lead_x = vect[rows, pindex, 0] * inv_len[rows, pindex]
-        lead_y = vect[rows, pindex, 1] * inv_len[rows, pindex]
-        base_a = np.choose(main, [lead_x, lead_y, -lead_x, -lead_y])
-        base_b = np.choose(main, [lead_y, -lead_x, -lead_y, lead_x])
-        bumped = seq[rows, main] + 1
-        seq = np.where(
-            live[:, None] & (np.arange(4)[None] == main[:, None]), np.where(bumped == count, 0, bumped)[:, None], seq
-        )
+        base_a, base_b = base[rows, pindex, main].T
+        bumped = pindex + 1
+        seq = np.where(live[:, None] & (quad == main[:, None]), np.where(bumped == count, 0, bumped)[:, None], seq)
         q = p[rows[:, None], seq]
         width = (q[:, 1, 0] - q[:, 3, 0]) * base_a + (q[:, 1, 1] - q[:, 3, 1]) * base_b
         height = -(q[:, 2, 0] - q[:, 0, 0]) * base_b + (q[:, 2, 1] - q[:, 0, 1]) * base_a
