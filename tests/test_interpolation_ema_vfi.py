@@ -18,7 +18,7 @@ from fastforks.interpolation.models.ema_vfi.model import (
     _frame,
     _head,
     _interpolate,
-    _pad_head_input,
+    _pad_input,
     _warp,
     _warp_pair,
 )
@@ -163,8 +163,23 @@ def test_padded_head_input_keeps_output(in_planes: int, in_else: int, flow: int)
     fmt = torch.contiguous_format
     with torch.no_grad():
         want = _head(hd, motion, xs, f, fmt)
-        _pad_head_input(hd)
+        hd.pad_in = _pad_input(hd.conv[0][0], hd.conv[0][0].in_channels)
         got = _head(hd, motion, xs, f, fmt)
     assert hd.conv[0][0].in_channels % 8 == 0
     for a, b in zip(got, want, strict=True):
         torch.testing.assert_close(a, b, rtol=1e-5, atol=1e-5)
+
+
+@pytest.mark.parametrize(("channels", "at"), [(49, 13), (49, 49), (70, 0), (64, 5)])
+def test_pad_input_inserts_zero_channels(channels: int, at: int) -> None:
+    """A conv padded at `at` on an input with zeros inserted there gives the original conv's output."""
+    torch.manual_seed(0)
+    conv = torch.nn.Conv2d(channels, 16, 3, 2, 1)
+    x = torch.randn(1, channels, 12, 10)
+    with torch.no_grad():
+        want = conv(x)
+        pad = _pad_input(conv, at)
+        got = conv(torch.cat((x[:, :at], x.new_zeros(1, pad, 12, 10), x[:, at:]), 1))
+    assert conv.in_channels == channels + pad
+    assert conv.in_channels % 8 == 0
+    torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)

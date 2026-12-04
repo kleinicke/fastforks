@@ -284,6 +284,22 @@ def _refine_warped(
     return torch.sigmoid(unet.conv(y))
 
 
+def _padded_stack(
+    inputs: tuple[torch.Tensor, ...], features: torch.Tensor, flow: torch.Tensor, *, pad: int
+) -> torch.Tensor:
+    """`ema_warp.stack` for the U-Net's first block with `pad` zero channels at the end (Kernels' padded down0)."""
+    if not pad or len(inputs) == 1:
+        return ema_warp.stack(inputs, features, flow)
+    n, c, h, w = features.shape
+    prefix = sum(x.shape[1] for x in inputs)
+    shape = (n // 2, prefix + 2 * c + pad, h, w)
+    out = torch.empty(shape, dtype=features.dtype, device=features.device, memory_format=torch.channels_last)
+    out[:, :prefix].copy_(torch.cat([x.to(out.dtype) for x in inputs], 1))
+    ema_warp._sample(features[: n // 2], features[n // 2 :], flow, out[:, prefix : prefix + 2 * c], c)  # noqa: SLF001
+    out[:, prefix + 2 * c :].zero_()
+    return out
+
+
 def _interpolate(  # noqa: PLR0913
     net: MultiScaleFlow,
     img0: torch.Tensor,
@@ -324,7 +340,7 @@ def _interpolate(  # noqa: PLR0913
     parts = (img0, img1, warped0, warped1, mask, flow)
     if fused:
         del mf
-        tmp = _refine_warped(net, parts, af, ema_warp.stack)
+        tmp = _refine_warped(net, parts, af, partial(_padded_stack, pad=getattr(net.unet, "pad_in", 0)))
     elif stream_warps:
         del mf
 
@@ -467,20 +483,20 @@ def _fusable(m: torch.nn.Module, act: torch.nn.Module) -> bool:
     )
 
 
-def _pad_head_input(hd: Head) -> None:
-    """Zero-pad the head's first conv to a multiple of 8 input channels; `_head` appends the zero channels.
+def _pad_input(conv: torch.nn.Conv2d, at: int) -> int:
+    """Insert zero input channels at `at` so the conv has a multiple of 8 inputs; returns how many.
 
-    cuDNN otherwise pads the 49/70-channel NHWC input itself on every call (a full extra copy at the head's size).
+    cuDNN otherwise pads the 49/70-channel NHWC input itself on every call (a full extra copy at the input's size).
+    The caller feeds zero channels at the same place.
     """
-    conv = hd.conv[0][0]
     pad = -conv.in_channels % 8
     if pad:
         w = conv.weight.detach()
         fmt = torch.channels_last if w.is_contiguous(memory_format=torch.channels_last) else torch.contiguous_format
-        w = F.pad(w, (0, 0, 0, 0, 0, pad)).contiguous(memory_format=fmt)
-        conv.weight = torch.nn.Parameter(w, requires_grad=False)
+        w = torch.cat((w[:, :at], w.new_zeros((w.shape[0], pad, *w.shape[2:])), w[:, at:]), 1)
+        conv.weight = torch.nn.Parameter(w.contiguous(memory_format=fmt), requires_grad=False)
         conv.in_channels += pad
-        hd.pad_in = pad
+    return pad
 
 
 def _sequential(seq: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
@@ -534,7 +550,8 @@ class Kernels(Portable):
                 override(m, _mlp)
         for hd in self.net.modules():
             if base_type(hd) is Head:
-                _pad_head_input(hd)
+                hd.pad_in = _pad_input(hd.conv[0][0], hd.conv[0][0].in_channels)
+        self.net.unet.pad_in = _pad_input(self.net.unet.down0.conv1[0], self.net.unet.down0.conv1[0].in_channels)
         after = cudnn_hacc.capture_after()
         self.graphs = (
             GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)
