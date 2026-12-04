@@ -39,6 +39,28 @@ def _conv(t: torch.Tensor) -> FvmLibrary:
     return lib
 
 
+_SMS = [0] * _MAX_DEVICES
+
+
+def tile_cfg(m: int, k: int, c: int, taps: int, device: torch.device) -> int:
+    """The `conv_fused` tile config of an M x K output, C input channels, `taps` = R * S (-1: the library's rule).
+
+    Measured on 567 conv shapes of 17 CNNs (results/kgap_trt/fvm_tiles): when K fits 128-wide tiles, 128x128 tiles
+    (cfg 8) only pay off from 12 waves on, 64x128 (cfg 7) from 1.25 waves (1x1) or 1.5 waves (3x3 and larger), else
+    64x64 with 5 stages (cfg 2); the library picks 128x128 from 1 wave. Every 32-deep K-tile config sums in the same
+    order, so the choice is bit-exact.
+    """
+    t = -(-k // 128)
+    if c == _C8 or t * 128 > 1.1 * k:
+        return -1
+    d = device.index or 0
+    sms = _SMS[d] or torch.cuda.get_device_properties(d).multi_processor_count
+    _SMS[d] = sms
+    if -(-m // 128) * t >= 12 * sms:
+        return 8
+    return 7 if -(-m // 64) * t >= (1.25 if taps == 1 else 1.5) * sms else 2
+
+
 def _check(rc: int, what: str) -> None:
     if rc:
         msg = f"{what} failed (rc {rc})"
@@ -173,6 +195,8 @@ def _conv_impl(
     if res is not None and res.shape != y.shape:
         msg = f"conv_fused: residual {tuple(res.shape)} vs output {tuple(y.shape)}"
         raise ValueError(msg)
+    if cfg < 0:
+        cfg = tile_cfg(n * p * q, k, c, r * s, x.device)
     rc = _conv(x).conv_fused(
         cfg,
         x.data_ptr(),

@@ -3,5 +3,7 @@
 CLAIM opus-a3abd159 ppocrv5/ppocrv6 (TRT-gap analysis + fixes, ocr pipeline) 2026-12-04
 CLAIM sonnet romav1,vitmatte-s (C%8 pad scan, other families) 2026-12-04
 CLAIM opus-a3abd159 sam-3d-body, cellpose-sam, faster/mask-rcnn, uvdoc (TRT-gap analysis: pipeline vs kernel gap) 2026-12-04
+CLAIM opus-a3abd159 memfof, metric3d-vit-large, rt-monster-plusplus (TRT-gap profile + kernel fixes) 2026-12-04
 CLAIM opus-a3abd159 detr/rcnn/rtdetrv2 input step + ResNet stem pool (detection, kernels) 2026-12-04
 CLAIM opus-a3abd159 swin2sr, hat (swin_sr shared: TRT/compile-gap profile + kernel fixes) 2026-12-04
+CLAIM opus-a3abd159 fvm_conv tile rule (shared conv_ops, bit-exact) + rtdetr/dfine SiLU epilogue 2026-12-04

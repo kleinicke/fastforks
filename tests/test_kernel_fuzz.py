@@ -223,6 +223,32 @@ def test_fvm_conv_fused(dev, seed, record_property):
         )
 
 
+@pytest.mark.parametrize(
+    ("case", "want"),
+    [
+        ((64, 128, 240, 3, False), 8),
+        ((128, 128, 80, 3, True), 7),
+        ((256, 256, 40, 3, False), 2),
+        ((256, 128, 56, 1, False), 7),
+        ((256, 1024, 40, 1, True), 7),
+        ((96, 72, 33, 1, False), -1),
+    ],
+)
+def test_fvm_conv_tile_rule_is_bit_exact(dev, case, want):
+    """The shape rule's tile config (`conv_ops.tile_cfg`) gives the same bits as another 32-deep K-tile config."""
+    c, k, hw, r, res = case
+    if torch.cuda.get_device_properties(dev).multi_processor_count == 36:  # the measured GPU
+        assert conv_ops.tile_cfg(hw * hw, k, c, r * r, dev) == want
+    g = _gen(c + k)
+    x = _half_cl(_randn(g, 1, c, hw, hw), dev)
+    wt = _half_cl(_randn(g, k, c, r, r) / math.sqrt(c * r * r), dev)
+    b = _randn(g, k).to(dev).half()
+    rr = _half_cl(_randn(g, 1, k, hw, hw), dev) if res else None
+    pad = [r // 2] * 2
+    got = conv_ops.conv_fused(x, wt, b, rr, pad, [1, 1], 1)
+    assert torch.equal(got, conv_ops.conv_fused(x, wt, b, rr, pad, [1, 1], 1, cfg=9))
+
+
 @pytest.mark.parametrize("seed", SEEDS)
 def test_fvm_conv_fused_into_slice(dev, seed, record_property):
     """`conv_fused_into` writes a channel slice of a wider buffer and leaves the other channels alone."""
