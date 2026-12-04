@@ -18,3 +18,4 @@ CLAIM opus-a3abd159 shared ops.conv_tc routing: gconv2 K%32==16 (48/80..) KxK co
 CLAIM opus-a3abd159 flowseek-t: fp16 merge-head resize + BasicBlock residual add+ReLU in one pass (raft_flow.bias_res_relu_) (1080p 170 vs TRT 168 ms) 2026-12-05
 CLAIM opus-a3abd159 gmflow/unimatch global matching: fused fp32 flash-style match+expectation kernel (new lib gmflow_match, gated) 2026-12-05
 CLAIM opus-a3abd159 gimm-vfi kernels: decoder convblock on sr_conv/sr_ops (PReLU / residual epilogues fused, 1080p 1182 ms, no TRT row) 2026-12-05
+CLAIM opus-a3abd159 gimm-vfi kernels: RAFT update loop on the RAFT kernels engine (moved to shared/raft_engine.py; cutlass_conv fused GRU epilogues, 2 x 20 steps 240 ms at 1080p) 2026-12-05
