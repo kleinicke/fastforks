@@ -27,11 +27,11 @@ upstream = "https://github.com/PaddlePaddle/PaddleOCR@dab3fe35379033fdcb2d0e9572
 settings = "CPU float32 (no oneDNN), pipeline without orientation / unwarping, tests/test_files/table.jpg, paddlepaddle 3.3.1, paddleocr 3.7.0, paddlex 3.7.2"
 
 [validated."ppocrv6-medium@1"]
-kernels = ["ocr_levels@144c48f68de2:sm_120"]
-symbols = {"ocr_levels" = {"bgr_bytes" = "00d2902c21325f7c", "dw_nchw_k9" = "c256bbf2b7517f0e"}}
+kernels = ["ocr_levels@95ced47eaa13:sm_120"]
+symbols = {"ocr_levels" = {"bgr_bytes" = "17ec597ed3190e0d", "bias_gelu" = "d90b48da9a0d1161", "bias_none" = "c39f116f7be09269", "bias_relu" = "98e663b8fa022130", "bias_residual" = "642d759e46ced8cf", "cc_flatten" = "a66ca2a93f6b5a15", "cc_merge8" = "d28f13c3e00eabdd", "cc_runs" = "2bff7ffa5b56025f", "dw_nchw_k9" = "5923041f9aa50a7e", "rec_lines" = "dfab9c775259c3b1", "warp_crops" = "83be1dc9c062b48b"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-12-03"
+date = "2026-12-04"
 mean_px = 0.0
 p99_px = 0.0
 
@@ -45,11 +45,11 @@ mean_px = 0.0
 p99_px = 0.0
 
 [validated."ppocrv6-small@1"]
-kernels = ["ocr_levels@144c48f68de2:sm_120"]
-symbols = {"ocr_levels" = {"bgr_bytes" = "00d2902c21325f7c", "dw_nchw_k9" = "c256bbf2b7517f0e"}}
+kernels = ["ocr_levels@95ced47eaa13:sm_120"]
+symbols = {"ocr_levels" = {"bgr_bytes" = "17ec597ed3190e0d", "bias_gelu" = "d90b48da9a0d1161", "bias_none" = "c39f116f7be09269", "bias_relu" = "98e663b8fa022130", "bias_residual" = "642d759e46ced8cf", "cc_flatten" = "a66ca2a93f6b5a15", "cc_merge8" = "d28f13c3e00eabdd", "cc_runs" = "2bff7ffa5b56025f", "dw_nchw_k9" = "5923041f9aa50a7e", "rec_lines" = "dfab9c775259c3b1", "warp_crops" = "83be1dc9c062b48b"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-12-03"
+date = "2026-12-04"
 mean_px = 0.0
 p99_px = 0.0
 
@@ -63,11 +63,11 @@ mean_px = 0.0
 p99_px = 0.0
 
 [validated."ppocrv6-tiny@1"]
-kernels = ["ocr_levels@144c48f68de2:sm_120"]
-symbols = {"ocr_levels" = {"bgr_bytes" = "00d2902c21325f7c", "dw_nchw_k9" = "c256bbf2b7517f0e"}}
+kernels = ["ocr_levels@95ced47eaa13:sm_120"]
+symbols = {"ocr_levels" = {"bgr_bytes" = "17ec597ed3190e0d", "bias_gelu" = "d90b48da9a0d1161", "bias_none" = "c39f116f7be09269", "bias_relu" = "98e663b8fa022130", "bias_residual" = "642d759e46ced8cf", "cc_flatten" = "a66ca2a93f6b5a15", "cc_merge8" = "d28f13c3e00eabdd", "cc_runs" = "2bff7ffa5b56025f", "dw_nchw_k9" = "5923041f9aa50a7e", "rec_lines" = "dfab9c775259c3b1", "warp_crops" = "83be1dc9c062b48b"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-12-03"
+date = "2026-12-04"
 mean_px = 0.02083
 p99_px = 1.0
 
