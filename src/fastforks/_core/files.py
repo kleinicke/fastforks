@@ -39,6 +39,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import errno
+import functools
 import hashlib
 import http
 import json
@@ -174,7 +175,10 @@ class _HttpsRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_OPENER = urllib.request.build_opener(_HttpsRedirects)
+@functools.cache
+def _opener() -> urllib.request.OpenerDirector:
+    """The download opener, built on first use: building it loads the system certificates (~12 ms of an import)."""
+    return urllib.request.build_opener(_HttpsRedirects)
 
 
 def _mkdir_private(path: Path) -> None:
@@ -668,7 +672,7 @@ def _request(url: str) -> urllib.request.Request:
 def _fetch(url: str, out: Path, limit: int | None, total: int | None) -> str:
     """Stream `url` into `out`, at most `limit` bytes (`total`: the recorded size); returns the SHA-256 of the bytes."""
     try:
-        resp = _OPENER.open(_request(url), timeout=60)
+        resp = _opener().open(_request(url), timeout=60)
     except urllib.error.HTTPError as e:
         # The error holds its response (also one ending a redirect chain) open; the exception often lives on in a
         # reference cycle (a skipped test, the mirror fallback), and gc may then finalize the socket first:

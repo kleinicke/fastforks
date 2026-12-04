@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `import fastforks` is about 10 ms faster (M1 Pro: 87 to 77 ms): the download opener, which loads the system certificates, is built on the first download.
 - MLX: `video()` of the video encoders (V-JEPA 2) works again; it failed with an `AttributeError` on the NumPy batch (a list of frames and a `[T, ...]` batch alike).
 - MLX: Video Depth Anything no longer builds the kernels of its temporal group norms again on image sizes it has not seen (M1 Pro, `video-depth-anything-s` 1.6 to 2 s to about 0.07 s); outputs are bit for bit the same.
 - MLX: ZipDepth no longer builds kernels again for the element counts of its pooled means on image sizes it has not seen (M1 Pro, `zipdepth-base-npu` up to about 0.5 s to a few ms); outputs are bit for bit the same.
