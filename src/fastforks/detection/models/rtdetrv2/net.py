@@ -123,7 +123,7 @@ class PResNet(nn.Module):
     def forward(self, x: torch.Tensor) -> list[torch.Tensor]:
         """Image -> stride 8, 16, 32 features."""
         x = self.conv1.conv1_3(self.conv1.conv1_2(self.conv1.conv1_1(x)))  # ty: ignore[call-non-callable]
-        x = F.max_pool2d(x, 3, 2, 1)
+        x = self.conv1.conv1_3.cv.max_pool(x, 3, 2, 1)  # ty: ignore[unresolved-attribute, call-non-callable]
         outs = []
         for i, stage in enumerate(self.res_layers):
             x = stage(x)

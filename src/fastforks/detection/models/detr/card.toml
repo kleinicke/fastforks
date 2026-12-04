@@ -44,7 +44,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "fvm_conv"]  # fp16-accumulate convs with fused bias / residual / ReLU (fvm_conv; cuDNN for the RGB stem), fp16-accumulate GEMMs
+kernels = ["cudnn_hacc", "detr_ops", "fvm_conv"]  # fp16-accumulate convs with fused bias / residual / ReLU (fvm_conv; cuDNN for the RGB stem), fp16-accumulate GEMMs, the input resize in two launches (detr_ops)
 
 [output]
 label_set = "coco-80"

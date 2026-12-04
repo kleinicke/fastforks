@@ -1,0 +1,155 @@
+TIMING {"ref": "detr-r50-coco", "input": "800x1344", "full_ms": 7.096, "peak_alloc_mb": 219, "commit": "8d393e7e5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 18:51:55 235587:235587 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 18:51:55 235587:235587 SyncActivityProfilerHandler.cpp:46] profiler_stop
+### detr-r50-coco total 6.621 ms GPU, 419 launches
+   3.441 ms   46x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm::GemmShape<32, 64, 32>, 3, 4, (cutlas
+   0.485 ms    6x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 4, 4, (cutlass
+   0.362 ms    1x void at::native::(anonymous namespace)::max_pool_forward_nhwc<c10::Half, int>(c10::Half const*, int, int, int, int, int,
+   0.294 ms    1x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x32x16_stage1_warpsize4x1x1_g1_
+   0.289 ms   48x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x64_64x4_tn_align8>(cutlass_80_tensorop_h16816gemm_128x64_64x4_t
+   0.246 ms    6x void at::native::_scatter_gather_elementwise_kernel<128, 8, at::native::_cuda_scatter_gather_internal_kernel<false, at::
+   0.224 ms   12x void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<32, 128, 128, 4, false, false, cutlass::half_t, Flash_kerne
+   0.215 ms    4x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::addcmul_cuda_kernel(at::Tenso
+   0.139 ms    6x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x128_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_256x128_32x3
+   0.106 ms   31x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, float, c10::Half cons
+   0.085 ms    5x void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}:
+   0.085 ms   36x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_128x1_tn_align8>(cutlass_80_wmma_tensorop_h161616gemm_3
+   0.064 ms   16x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_scalar(at::TensorItera
+   0.059 ms   54x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3ul>, false>
+   0.058 ms   42x void cublasLt::splitKreduce_kernel<32, 16, int, __half, __half, __half, __half, false, __half, __half, __half, true, tru
+   0.056 ms    6x void pytorch_flash::flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<32, 64, 256, 4, false, false, cutlass::half_t, Flas
+   0.048 ms    2x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<int, int, int, 
+   0.043 ms    6x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_32x1_tn_align8>(cutlass_80_wmma_tensorop_h161616gemm_32
+   0.036 ms    5x void at::native::vectorized_elementwise_kernel<4, at::native::BUnaryFunctor<float, float, float, at::native::binary_inte
+   0.031 ms    4x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<float, float, f
+   0.029 ms    5x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<float> >(at::
+   0.029 ms    2x void at::native::vectorized_elementwise_kernel<4, at::native::BUnaryFunctor<int, int, int, at::native::binary_internal::
+   0.026 ms    2x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctorOnSelf_add<int>, std::array<char*, 2ul>, false>
+   0.023 ms    1x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<64, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 5, 1, (cutlass:
+   0.018 ms    1x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::T
+   0.016 ms    4x void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<float, float, float, at::native::binary_inte
+   0.014 ms    6x void pytorch_flash::flash_fwd_splitkv_combine_kernel<Flash_fwd_kernel_traits<32, 64, 256, 4, false, false, cutlass::half
+   0.013 ms    1x void at::native::vectorized_elementwise_kernel<4, at::native::round_kernel_cuda(at::TensorIteratorBase&)::{lambda()#1}::
+   0.013 ms    3x void cutlass::Kernel2<cutlass_80_simt_sgemm_64x64_8x5_tn_align1>(cutlass_80_simt_sgemm_64x64_8x5_tn_align1::Params)
+   0.012 ms    2x void at::native::vectorized_elementwise_kernel<4, at::native::float16_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda
+   0.009 ms    6x void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_kernel_impl<at::native:
+   0.006 ms    4x void cublasLt::splitKreduce_kernel<32, 16, int, float, float, float, float, false, float, float, float, true, true, fals
+   0.004 ms    1x void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::OpaqueType<4u>, unsigned 
+   0.004 ms    3x void at_cuda_detail::cub::detail::select::DeviceSelectSweepKernel<at_cuda_detail::cub::detail::select::policy_hub<long, 
+   0.003 ms    4x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BUnaryFunctor<float, float, f
+   0.003 ms    3x void at_cuda_detail::cub::detail::reduce::DeviceReduceSingleTileKernel<at_cuda_detail::cub::detail::reduce::policy_hub<i
+   0.003 ms    1x void cutlass::Kernel2<cutlass_80_simt_sgemm_32x128_8x5_tn_align1>(cutlass_80_simt_sgemm_32x128_8x5_tn_align1::Params)
+   0.003 ms    3x void at::native::(anonymous namespace)::CatArrayBatchedCopy_alignedK_contig<at::native::(anonymous namespace)::OpaqueTyp
+   0.003 ms    1x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MaxOps<float>, unsigned int, float, 4, 4>
+   0.003 ms    4x void (anonymous namespace)::elementwise_kernel_with_index<int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scal
+------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                        Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128...         0.00%       0.000us         0.00%       0.000us       0.000us       3.441ms        51.96%       3.441ms      74.799us            46  
+                                                 aten::addmm        12.90%       1.836ms        19.11%       2.721ms      27.208us     635.261us         9.59%     635.261us       6.353us           100  
+void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128...         0.00%       0.000us         0.00%       0.000us       0.000us     485.373us         7.33%     485.373us      80.896us             6  
+                               aten::max_pool2d_with_indices         0.12%      17.553us         0.18%      25.558us      25.558us     362.206us         5.47%     362.206us     362.206us             1  
+void at::native::(anonymous namespace)::max_pool_forward_...         0.00%       0.000us         0.00%       0.000us       0.000us     362.206us         5.47%     362.206us     362.206us             1  
+                              aten::_flash_attention_forward         1.39%     197.250us         4.87%     692.847us      38.492us     294.303us         4.44%     294.303us      16.350us            18  
+                                aten::cudnn_convolution_relu         0.52%      74.001us         0.62%      88.678us      88.678us     293.822us         4.44%     293.822us     293.822us             1  
+sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f...         0.00%       0.000us         0.00%       0.000us       0.000us     293.822us         4.44%     293.822us     293.822us             1  
+void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x...         0.00%       0.000us         0.00%       0.000us       0.000us     288.833us         4.36%     288.833us       6.017us            48  
+                                                aten::gather         0.33%      47.058us         0.65%      92.775us      15.463us     245.918us         3.71%     245.918us      40.986us             6  
+void at::native::_scatter_gather_elementwise_kernel<128, ...         0.00%       0.000us         0.00%       0.000us       0.000us     245.918us         3.71%     245.918us      40.986us             6  
+void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_tra...         0.00%       0.000us         0.00%       0.000us       0.000us     224.479us         3.39%     224.479us      18.707us            12  
+                                              aten::addcmul_         0.20%      28.102us         0.35%      49.513us      12.378us     215.104us         3.25%     215.104us      53.776us             4  
+void at::native::elementwise_kernel<128, 2, at::native::g...         0.00%       0.000us         0.00%       0.000us       0.000us     215.104us         3.25%     215.104us      53.776us             4  
+void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x...         0.00%       0.000us         0.00%       0.000us       0.000us     139.134us         2.10%     139.134us      23.189us             6  
+                                                 aten::copy_         0.70%     100.062us        13.94%       1.985ms     141.780us     118.784us         1.79%     118.784us       8.485us            14  
+                                     aten::native_layer_norm         1.82%     258.876us         5.03%     715.431us      23.078us     106.016us         1.60%     106.016us       3.420us            31  
+void at::native::(anonymous namespace)::vectorized_layer_...         0.00%       0.000us         0.00%       0.000us       0.000us     106.016us         1.60%     106.016us       3.420us            31  
+void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gem...         0.00%       0.000us         0.00%       0.000us       0.000us      84.797us         1.28%      84.797us       2.355us            36  
+                                            cudaLaunchKernel        11.12%       1.584ms        11.12%       1.584ms       6.021us      78.560us         1.19%      78.560us       0.299us           263  
+void at::native::unrolled_elementwise_kernel<at::native::...         0.00%       0.000us         0.00%       0.000us       0.000us      63.007us         0.95%      63.007us      15.752us             4  
+                                                   aten::add         2.93%     416.581us         4.95%     705.111us      12.591us      60.928us         0.92%      60.928us       1.088us            56  
+void at::native::vectorized_elementwise_kernel<4, at::nat...         0.00%       0.000us         0.00%       0.000us       0.000us      59.232us         0.89%      59.232us       1.097us            54  
+void cublasLt::splitKreduce_kernel<32, 16, int, __half, _...         0.00%       0.000us         0.00%       0.000us       0.000us      57.890us         0.87%      57.890us       1.378us            42  
+void pytorch_flash::flash_fwd_splitkv_kernel<Flash_fwd_ke...         0.00%       0.000us         0.00%       0.000us       0.000us      55.840us         0.84%      55.840us       9.307us             6  
+------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 14.235ms
+Self CUDA time total: 6.621ms
+
+rc=0 detr-r50-coco
+TIMING {"ref": "detr-r101-coco", "input": "800x1344", "full_ms": 9.706, "peak_alloc_mb": 257, "commit": "e2a43929c", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 18:51:59 235787:235787 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 18:51:59 235787:235787 SyncActivityProfilerHandler.cpp:46] profiler_stop
+### detr-r101-coco total 9.373 ms GPU, 460 launches
+   6.230 ms   97x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm::GemmShape<32, 64, 32>, 3, 4, (cutlas
+   0.481 ms    6x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 4, 4, (cutlass
+   0.362 ms    1x void at::native::(anonymous namespace)::max_pool_forward_nhwc<c10::Half, int>(c10::Half const*, int, int, int, int, int,
+   0.293 ms    1x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x32x16_stage1_warpsize4x1x1_g1_
+   0.282 ms   48x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x64_64x4_tn_align8>(cutlass_80_tensorop_h16816gemm_128x64_64x4_t
+   0.247 ms    6x void at::native::_scatter_gather_elementwise_kernel<128, 8, at::native::_cuda_scatter_gather_internal_kernel<false, at::
+   0.219 ms   12x void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<32, 128, 128, 4, false, false, cutlass::half_t, Flash_kerne
+   0.216 ms    4x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::addcmul_cuda_kernel(at::Tenso
+   0.136 ms    6x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x128_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_256x128_32x3
+   0.105 ms   31x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, float, c10::Half cons
+   0.084 ms   36x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_128x1_tn_align8>(cutlass_80_wmma_tensorop_h161616gemm_3
+   0.083 ms    4x void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}:
+   0.063 ms   16x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_scalar(at::TensorItera
+   0.058 ms   54x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3ul>, false>
+   0.058 ms   42x void cublasLt::splitKreduce_kernel<32, 16, int, __half, __half, __half, __half, false, __half, __half, __half, true, tru
+   0.056 ms    6x void pytorch_flash::flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<32, 64, 256, 4, false, false, cutlass::half_t, Flas
+   0.047 ms    2x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<int, int, int, 
+   0.043 ms    6x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_32x1_tn_align8>(cutlass_80_wmma_tensorop_h161616gemm_32
+   0.035 ms    5x void at::native::vectorized_elementwise_kernel<4, at::native::BUnaryFunctor<float, float, float, at::native::binary_inte
+   0.030 ms    5x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<float> >(at::
+   0.029 ms    4x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<float, float, f
+   0.029 ms    2x void at::native::vectorized_elementwise_kernel<4, at::native::BUnaryFunctor<int, int, int, at::native::binary_internal::
+   0.026 ms    2x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctorOnSelf_add<int>, std::array<char*, 2ul>, false>
+   0.023 ms    1x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<64, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 5, 1, (cutlass:
+   0.018 ms    1x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::T
+   0.016 ms    4x void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<float, float, float, at::native::binary_inte
+   0.014 ms    6x void pytorch_flash::flash_fwd_splitkv_combine_kernel<Flash_fwd_kernel_traits<32, 64, 256, 4, false, false, cutlass::half
+   0.013 ms    3x void cutlass::Kernel2<cutlass_80_simt_sgemm_64x64_8x5_tn_align1>(cutlass_80_simt_sgemm_64x64_8x5_tn_align1::Params)
+   0.013 ms    1x void at::native::vectorized_elementwise_kernel<4, at::native::round_kernel_cuda(at::TensorIteratorBase&)::{lambda()#1}::
+   0.012 ms    2x void at::native::vectorized_elementwise_kernel<4, at::native::float16_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda
+   0.005 ms    4x void cublasLt::splitKreduce_kernel<32, 16, int, float, float, float, float, false, float, float, float, true, true, fals
+   0.004 ms    1x void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::OpaqueType<4u>, unsigned 
+   0.004 ms    3x void at_cuda_detail::cub::detail::select::DeviceSelectSweepKernel<at_cuda_detail::cub::detail::select::policy_hub<long, 
+   0.003 ms    4x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BUnaryFunctor<float, float, f
+   0.003 ms    3x void at_cuda_detail::cub::detail::reduce::DeviceReduceSingleTileKernel<at_cuda_detail::cub::detail::reduce::policy_hub<i
+   0.003 ms    1x void cutlass::Kernel2<cutlass_80_simt_sgemm_32x128_8x5_tn_align1>(cutlass_80_simt_sgemm_32x128_8x5_tn_align1::Params)
+   0.003 ms    3x void at::native::(anonymous namespace)::CatArrayBatchedCopy_alignedK_contig<at::native::(anonymous namespace)::OpaqueTyp
+   0.003 ms    1x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MaxOps<float>, unsigned int, float, 4, 4>
+   0.002 ms    2x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::sin_kernel_cuda(at::TensorIte
+   0.002 ms    2x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::cos_kernel_cuda(at::TensorIte
+------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                        Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128...         0.00%       0.000us         0.00%       0.000us       0.000us       6.230ms        66.46%       6.230ms      64.223us            97  
+                                                 aten::addmm        16.14%       1.961ms        23.98%       2.913ms      29.135us     624.505us         6.66%     624.505us       6.245us           100  
+void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128...         0.00%       0.000us         0.00%       0.000us       0.000us     481.213us         5.13%     481.213us      80.202us             6  
+                               aten::max_pool2d_with_indices         0.14%      17.382us         0.21%      25.638us      25.638us     362.206us         3.86%     362.206us     362.206us             1  
+void at::native::(anonymous namespace)::max_pool_forward_...         0.00%       0.000us         0.00%       0.000us       0.000us     362.206us         3.86%     362.206us     362.206us             1  
+                                aten::cudnn_convolution_relu         0.56%      67.608us         0.68%      82.266us      82.266us     293.054us         3.13%     293.054us     293.054us             1  
+sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f...         0.00%       0.000us         0.00%       0.000us       0.000us     293.054us         3.13%     293.054us     293.054us             1  
+                              aten::_flash_attention_forward         1.88%     228.093us         6.39%     776.578us      43.143us     289.183us         3.09%     289.183us      16.066us            18  
+void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x...         0.00%       0.000us         0.00%       0.000us       0.000us     281.953us         3.01%     281.953us       5.874us            48  
+                                                aten::gather         0.40%      48.993us         0.83%     100.521us      16.754us     246.524us         2.63%     246.524us      41.087us             6  
+void at::native::_scatter_gather_elementwise_kernel<128, ...         0.00%       0.000us         0.00%       0.000us       0.000us     246.524us         2.63%     246.524us      41.087us             6  
+void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_tra...         0.00%       0.000us         0.00%       0.000us       0.000us     219.487us         2.34%     219.487us      18.291us            12  
+                                              aten::addcmul_         0.23%      27.672us         0.42%      50.706us      12.677us     215.583us         2.30%     215.583us      53.896us             4  
+void at::native::elementwise_kernel<128, 2, at::native::g...         0.00%       0.000us         0.00%       0.000us       0.000us     215.583us         2.30%     215.583us      53.896us             4  
+void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x...         0.00%       0.000us         0.00%       0.000us       0.000us     135.646us         1.45%     135.646us      22.608us             6  
+                                                 aten::copy_         0.78%      94.878us        16.82%       2.043ms     157.178us     114.497us         1.22%     114.497us       8.807us            13  
+                                     aten::native_layer_norm         2.36%     287.171us         6.67%     811.000us      26.161us     105.117us         1.12%     105.117us       3.391us            31  
+void at::native::(anonymous namespace)::vectorized_layer_...         0.00%       0.000us         0.00%       0.000us       0.000us     105.117us         1.12%     105.117us       3.391us            31  
+void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gem...         0.00%       0.000us         0.00%       0.000us       0.000us      84.319us         0.90%      84.319us       2.342us            36  
+void at::native::unrolled_elementwise_kernel<at::native::...         0.00%       0.000us         0.00%       0.000us       0.000us      61.056us         0.65%      61.056us      20.352us             3  
+                                                   aten::add         3.63%     441.573us         6.40%     777.314us      13.881us      59.968us         0.64%      59.968us       1.071us            56  
+void at::native::vectorized_elementwise_kernel<4, at::nat...         0.00%       0.000us         0.00%       0.000us       0.000us      58.144us         0.62%      58.144us       1.077us            54  
+void cublasLt::splitKreduce_kernel<32, 16, int, __half, _...         0.00%       0.000us         0.00%       0.000us       0.000us      58.044us         0.62%      58.044us       1.382us            42  
+void pytorch_flash::flash_fwd_splitkv_kernel<Flash_fwd_ke...         0.00%       0.000us         0.00%       0.000us       0.000us      55.744us         0.59%      55.744us       9.291us             6  
+                                                   aten::div         0.70%      85.305us         1.21%     147.351us      13.396us      53.407us         0.57%      53.407us       4.855us            11  
+------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 12.151ms
+Self CUDA time total: 9.373ms
+
+rc=0 detr-r101-coco
+QUEUE DONE

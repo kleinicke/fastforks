@@ -1,0 +1,31 @@
+== tests/test_golden.py::test_gpu[detr-r50-coco@1-kernels] --record 19:00:36
+rc=0 19:00:40
+tests/test_golden.py::test_gpu[detr-r50-coco@1-kernels] PASSED           [100%]
+1.29s call     tests/test_golden.py::test_gpu[detr-r50-coco@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[detr-r50-coco@1-kernels]
+============================== 1 passed in 2.97s ===============================
+== tests/test_golden.py::test_gpu[detr-r101-coco@1-kernels] --record 19:00:40
+rc=0 19:00:44
+tests/test_golden.py::test_gpu[detr-r101-coco@1-kernels] PASSED          [100%]
+1.36s call     tests/test_golden.py::test_gpu[detr-r101-coco@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[detr-r101-coco@1-kernels]
+============================== 1 passed in 3.03s ===============================
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3460 items / 3451 deselected / 9 selected
+
+tests/test_golden.py::test_kernels_validated[detr-r101-coco@1] PASSED    [ 11%]
+tests/test_golden.py::test_kernels_validated[detr-r50-coco@1] PASSED     [ 22%]
+tests/test_golden.py::test_kernels_validated[faster-rcnn-r50-fpn-3x-coco@1] PASSED [ 33%]
+tests/test_golden.py::test_kernels_validated[mask-rcnn-r50-fpn-3x-coco@1] PASSED [ 44%]
+tests/test_golden.py::test_kernels_validated[rtdetrv2-l-coco@1] PASSED   [ 55%]
+tests/test_golden.py::test_kernels_validated[rtdetrv2-m-coco@1] PASSED   [ 66%]
+tests/test_golden.py::test_kernels_validated[rtdetrv2-ms-coco@1] PASSED  [ 77%]
+tests/test_golden.py::test_kernels_validated[rtdetrv2-s-coco@1] PASSED   [ 88%]
+tests/test_golden.py::test_kernels_validated[rtdetrv2-x-coco@1] PASSED   [100%]
+
+====================== 9 passed, 3451 deselected in 1.93s ======================
+rc=0 validated

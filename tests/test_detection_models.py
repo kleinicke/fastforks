@@ -52,6 +52,54 @@ def test_pil_resize_is_bit_exact(size: tuple[int, int], out: tuple[int, int], de
     np.testing.assert_array_equal(got[0].permute(1, 2, 0).cpu().numpy(), want)
 
 
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize(
+    ("channels", "dtype", "size"),
+    [
+        (64, torch.float16, (75, 101)),
+        (64, torch.float16, (400, 667)),
+        (3, torch.float16, (31, 40)),
+        (64, torch.float32, (31, 40)),
+    ],
+)
+def test_stem_max_pool_matches_pytorch(device: str, channels: int, dtype: torch.dtype, size: tuple[int, int]) -> None:
+    """`Convs.max_pool` (3 / 2 / 1, the stems of DETR, R-CNN, RT-DETRv2): `fvm_conv` on CUDA fp16, exact."""
+    _cuda(device)
+    from fastforks.detection._convs import Convs, FusedConvs  # noqa: PLC0415
+
+    gen = torch.Generator().manual_seed(channels + size[0])
+    x = torch.randn(2, channels, *size, generator=gen).to(device, dtype).contiguous(memory_format=torch.channels_last)
+    cv = object.__new__(FusedConvs) if device == "cuda" else Convs()  # only the pool: no conv libraries needed
+    got = cv.max_pool(x, 3, 2, 1)
+    assert got.dtype == dtype
+    torch.testing.assert_close(got, torch.nn.functional.max_pool2d(x, 3, 2, 1), rtol=0, atol=0)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("size", [(480, 640), (1080, 1920), (600, 1333), (800, 1333), (800, 1100)])
+def test_detr_kernels_input_matches_prepare(size: tuple[int, int]) -> None:
+    """DETR kernels input (`detr_ops.prepare` + one normalising launch) = the portable `prepare` cast to float16."""
+    _cuda("cuda")
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fastforks.detection.models.detr.model import Kernels, prepare  # noqa: PLC0415
+
+    runner = object.__new__(Kernels)
+    runner.ctx = SimpleNamespace(params=SimpleNamespace(min_size=800, max_size=1333))  # ty: ignore[invalid-assignment]
+    runner.dt = torch.float16
+    gen = torch.Generator().manual_seed(size[0])
+    img = (torch.randint(0, 256, (1, 3, *size), generator=gen) / 255).cuda()
+    want = prepare(img, runner.ctx.params)
+    got = runner._input(img)
+    assert got.shape == want.shape
+    if got.dtype == torch.float32:  # not resized on both axes: the portable step
+        torch.testing.assert_close(got, want, rtol=0, atol=0)
+        return
+    assert got.dtype == torch.float16
+    assert got.is_contiguous(memory_format=torch.channels_last)
+    torch.testing.assert_close(got.float(), want, rtol=0, atol=4e-3)  # fp16 x / 255, then fp16 output rounding
+
+
 def _load(ref: str, device: str, mode: Mode, **options: object) -> detection.DetectionModel:
     card, variant = registry.resolve("detection", ref)
     try:

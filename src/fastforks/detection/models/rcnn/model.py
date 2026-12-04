@@ -185,7 +185,7 @@ def paste_masks(masks: torch.Tensor, boxes: torch.Tensor, size: tuple[int, int])
 def features(net: Rcnn, x: torch.Tensor, cv: Convs) -> list[torch.Tensor]:
     """ResNet + FPN: the network input -> P2..P6 (detectron2 `FPN.forward`, `sum` fusion, `LastLevelMaxPool`)."""
     bu = net.backbone.bottom_up
-    x = F.max_pool2d(cv.conv_relu(bu.stem.conv1, x), kernel_size=3, stride=2, padding=1)
+    x = cv.max_pool(cv.conv_relu(bu.stem.conv1, x), 3, 2, 1)
     stages = []
     for stage in bu.stages():
         for b in stage:

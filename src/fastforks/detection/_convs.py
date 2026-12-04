@@ -45,6 +45,10 @@ class Convs:
         """`relu(c(x) + res)`."""
         return F.relu_(F.conv2d(x, c.weight, c.bias, c.stride, c.padding, c.dilation, c.groups).add_(res))
 
+    def max_pool(self, x: torch.Tensor, k: int, stride: int, pad: int) -> torch.Tensor:
+        """`F.max_pool2d(x, k, stride, pad)`."""
+        return F.max_pool2d(x, k, stride, pad)
+
 
 def _padding(c: nn.Conv2d) -> tuple[int, ...]:
     """`c.padding` (always numeric here: `net.py` builds every conv with integer padding)."""
@@ -113,6 +117,17 @@ class FusedConvs(Convs):
         return torch.cudnn_convolution_add_relu(
             x, c.weight, res, 1.0, c.bias, c.stride, _padding(c), c.dilation, c.groups
         )
+
+    def max_pool(self, x: torch.Tensor, k: int, stride: int, pad: int) -> torch.Tensor:
+        """`F.max_pool2d(x, k, stride, pad)` as `fvm_conv`'s NHWC fp16 pool (no int64 indices; PyTorch's otherwise).
+
+        DETR-R50 stem (64 x 400 x 667): 0.36 ms for PyTorch's NHWC pool with indices.
+        """
+        from fastforks._optimize.conv_ops import maxpool  # noqa: PLC0415 - lazy: only on the kernels path
+
+        if not x.is_cuda or x.dtype != torch.float16 or x.shape[1] % 8:
+            return super().max_pool(x, k, stride, pad)
+        return maxpool(x, (k, k), (stride, stride), (pad, pad))
 
 
 class DepthwiseConvs(FusedConvs):

@@ -20,17 +20,16 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import torch
-import torch.nn.functional as F
 
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import keep_float32
 from fastforks._core.upload import device_tensor
 from fastforks.detection._convs import Convs, FusedConvs
 from fastforks.detection._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc
+from fastforks.kernels import cudnn_hacc, detr_ops
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
-from fastforks.shared.pil_resize import pil_bilinear
+from fastforks.shared.pil_resize import pil_bilinear, pil_passes
 
 from .net import Detr, fold_frozen_bn
 from .params import MEAN, STD, Params, class_ids, resized_size
@@ -96,11 +95,14 @@ class Portable(Runner):
             query_scores=lambda logits: logits.softmax(-1)[..., :-1].amax(-1),
         )
 
+    def _input(self, image: torch.Tensor) -> torch.Tensor:
+        return prepare(image, self.ctx.params)
+
     def __call__(self, image: torch.Tensor, score_threshold: float) -> dict[str, torch.Tensor]:
         """Official `PostProcess` on one image, with the `coco-80` label mapping."""
         p: Params = self.ctx.params
         h, w = image.shape[-2:]
-        logits, boxes = self._logits(prepare(image, p))
+        logits, boxes = self._logits(self._input(image))
         scores, ids = logits.float().softmax(-1)[0, :, :-1].max(-1)
         cx, cy, bw, bh = boxes[0].float().unbind(-1)
         boxes = torch.stack((cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2), -1) * device_tensor(
@@ -117,7 +119,7 @@ class Portable(Runner):
 def features(net: Detr, x: torch.Tensor, cv: Convs) -> torch.Tensor:
     """`net.input_proj(net.backbone(x))` with the convs run by `cv`."""
     bb = net.backbone
-    x = F.max_pool2d(cv.conv_relu(bb.conv1, x), 3, 2, 1)
+    x = cv.max_pool(cv.conv_relu(bb.conv1, x), 3, 2, 1)
     for layer in (bb.layer1, bb.layer2, bb.layer3, bb.layer4):
         for b in layer:
             out = cv.conv_relu(b.conv2, cv.conv_relu(b.conv1, x))
@@ -149,6 +151,23 @@ class Kernels(Portable):
             capture_after=cudnn_hacc.capture_after(),
             capture_warmup=cudnn_hacc.BUILD_AFTER > 0,
         )
+
+    def _input(self, image: torch.Tensor) -> torch.Tensor:
+        """`prepare` in three launches when both axes are resized to float16; else the portable step.
+
+        `detr_ops.prepare` (round, Pillow's two passes, / 255 to float16 channels-last), then one normalising launch
+        (float32 math).
+        """
+        p: Params = self.ctx.params
+        size = resized_size(*image.shape[-2:], p.min_size, p.max_size)
+        x = None
+        if self.dt == torch.float16:
+            x = detr_ops.prepare(image.contiguous(), pil_passes(image.shape, size, image.device))
+        if x is None:
+            return super()._input(image)
+        std = device_tensor(STD, device=x.device, dtype=torch.float32).view(1, 3, 1, 1)
+        mean = device_tensor(MEAN, device=x.device, dtype=torch.float32).view(1, 3, 1, 1)
+        return torch.addcmul(-mean / std, x, 1 / std, out=torch.empty_like(x))
 
     def _network(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         with fp16_accumulate():

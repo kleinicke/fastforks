@@ -1,0 +1,36 @@
+== tests/test_golden.py::test_gpu[detr-r50-coco@1-kernels]  18:58:34
+rc=0 18:58:39
+tests/test_golden.py::test_gpu[detr-r50-coco@1-kernels] PASSED           [100%]
+1.01s call     tests/test_golden.py::test_gpu[detr-r50-coco@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[detr-r50-coco@1-kernels]
+============================== 1 passed in 2.77s ===============================
+== tests/test_golden.py::test_gpu[detr-r101-coco@1-kernels]  18:58:39
+rc=0 18:58:44
+tests/test_golden.py::test_gpu[detr-r101-coco@1-kernels] PASSED          [100%]
+1.44s call     tests/test_golden.py::test_gpu[detr-r101-coco@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[detr-r101-coco@1-kernels]
+============================== 1 passed in 3.37s ===============================
+== tests/test_golden.py::test_gpu[faster-rcnn-r50-fpn-3x-coco@1-kernels]  18:58:44
+rc=0 18:58:50
+tests/test_golden.py::test_gpu[faster-rcnn-r50-fpn-3x-coco@1-kernels] PASSED [100%]
+2.36s call     tests/test_golden.py::test_gpu[faster-rcnn-r50-fpn-3x-coco@1-kernels]
+0.06s setup    tests/test_golden.py::test_gpu[faster-rcnn-r50-fpn-3x-coco@1-kernels]
+============================== 1 passed in 4.85s ===============================
+== tests/test_golden.py::test_gpu[mask-rcnn-r50-fpn-3x-coco@1-kernels]  18:58:50
+rc=0 18:58:55
+tests/test_golden.py::test_gpu[mask-rcnn-r50-fpn-3x-coco@1-kernels] PASSED [100%]
+2.33s call     tests/test_golden.py::test_gpu[mask-rcnn-r50-fpn-3x-coco@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[mask-rcnn-r50-fpn-3x-coco@1-kernels]
+============================== 1 passed in 3.98s ===============================
+== tests/test_golden.py::test_gpu[rtdetrv2-s-coco@1-kernels]  18:58:55
+rc=0 18:58:59
+tests/test_golden.py::test_gpu[rtdetrv2-s-coco@1-kernels] PASSED         [100%]
+1.00s call     tests/test_golden.py::test_gpu[rtdetrv2-s-coco@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[rtdetrv2-s-coco@1-kernels]
+============================== 1 passed in 2.68s ===============================
+== tests/test_golden.py::test_gpu[rtdetrv2-l-coco@1-kernels]  18:58:59
+rc=0 18:59:02
+tests/test_golden.py::test_gpu[rtdetrv2-l-coco@1-kernels] PASSED         [100%]
+1.05s call     tests/test_golden.py::test_gpu[rtdetrv2-l-coco@1-kernels]
+0.05s setup    tests/test_golden.py::test_gpu[rtdetrv2-l-coco@1-kernels]
+============================== 1 passed in 2.73s ===============================
