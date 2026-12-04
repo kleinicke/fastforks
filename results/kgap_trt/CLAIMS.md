@@ -17,3 +17,4 @@ CLAIM opus-a3abd159 rtmo neck/head portable fp16 convs: channels-last weights + 
 CLAIM opus-a3abd159 shared ops.conv_tc routing: gconv2 K%32==16 (48/80..) KxK convs to CUTLASS conv_fused above a work threshold (hrnet-w48*, *-t cspnext pose nets) 2026-12-04
 CLAIM opus-a3abd159 flowseek-t: fp16 merge-head resize + BasicBlock residual add+ReLU in one pass (raft_flow.bias_res_relu_) (1080p 170 vs TRT 168 ms) 2026-12-05
 CLAIM opus-a3abd159 gmflow/unimatch global matching: fused fp32 flash-style match+expectation kernel (new lib gmflow_match, gated) 2026-12-05
+CLAIM opus-a3abd159 gimm-vfi kernels: decoder convblock on sr_conv/sr_ops (PReLU / residual epilogues fused, 1080p 1182 ms, no TRT row) 2026-12-05
