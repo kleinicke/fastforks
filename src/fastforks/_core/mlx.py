@@ -93,6 +93,7 @@ __all__ = [
     "per_thread_cache",
     "request_cache",
     "runtime_scalar",
+    "runtime_sizes",
     "setup",
     "source_tag",
     "to_mx",
@@ -475,6 +476,14 @@ def source_tag(name: str, *files: Path) -> str:
 def metal_kernel(**spec: Any) -> Callable[..., list[mx.array]]:  # noqa: ANN401 - `mx.fast.metal_kernel`'s arguments
     """`mx.fast.metal_kernel(**spec)`, typed: MLX's stubs declare the kernel object as `object`."""
     return cast("Callable[..., list[mx.array]]", mx.fast.metal_kernel(**spec))
+
+
+def runtime_sizes(*values: int) -> mx.array:
+    """The image-dependent sizes of a custom kernel as an int32 input (at least two: MLX binds one as a reference).
+
+    As template parameters every new image size compiled the kernel anew (about 0.25 s per fused Winograd conv).
+    """
+    return mx.array(values, mx.int32)
 
 
 def to_mx(t: torch.Tensor) -> mx.array:

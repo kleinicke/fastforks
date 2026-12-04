@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from fastforks._core.mlx import metal_kernel, mx
+from fastforks._core.mlx import metal_kernel, mx, runtime_sizes
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -71,6 +71,7 @@ def _header(m: int) -> str:
 
 
 _IN_SRC = """
+    const int H = sz[0], W = sz[1], TH = sz[2], TW = sz[3], NT = sz[4];
     constexpr int A = MO + 2, CC = C / CV, NK = K3 ? 3 : 1;
     uint cv = thread_position_in_grid.x, tx = thread_position_in_grid.y, tyn = thread_position_in_grid.z;
     if (cv >= NK * CC) return;
@@ -83,11 +84,17 @@ _IN_SRC = """
     int ih0 = int(ty + r0[0]) * MO - 1, iw0 = int(tx) * MO - 1;
     typedef vec<float, CV> F;
     F d[A][A];
-    const device vec<T, CV>* xv = (const device vec<T, CV>*)x;
-    UR for (int i = 0; i < A; ++i) UR for (int j = 0; j < A; ++j) {
-        int ih = ih0 + i, iw = iw0 + j;
-        bool ok = dok && ih >= 0 && ih < H && iw >= 0 && iw < W;
-        d[i][j] = ok ? F(xv[((size_t(n) * (H / UP) + ih / UP) * (W / UP) + iw / UP) * CC + cc]) : F(0);
+    // the sizes are runtime values: step pointers by row / tap strides (indexing every tap by them was 10 % slower)
+    const int rs = (W / UP) * CC;
+    const device vec<T, CV>* xv = (const device vec<T, CV>*)x + (size_t(n) * (H / UP) * rs + cc);
+    UR for (int i = 0; i < A; ++i) {
+        int ih = ih0 + i;
+        bool okh = dok && ih >= 0 && ih < H;
+        const device vec<T, CV>* row = xv + ih / UP * rs;
+        UR for (int j = 0; j < A; ++j) {
+            int iw = iw0 + j;
+            d[i][j] = okh && iw >= 0 && iw < W ? F(row[iw / UP * CC]) : F(0);
+        }
     }
     F t[A][A];
     UR for (int i = 0; i < A; ++i) UR for (int j = 0; j < A; ++j) {
@@ -96,24 +103,28 @@ _IN_SRC = """
         t[i][j] = s;
     }
     size_t tile = (size_t(nd) * TH + ty) * TW + tx;
-    device vec<T, CV>* vv = (device vec<T, CV>*)v;
+    const uint fs = uint(NT) * (NK * CC);
+    device vec<T, CV>* vv = (device vec<T, CV>*)v + (tile * (NK * CC) + cv);
     UR for (int i = 0; i < A; ++i) UR for (int j = 0; j < A; ++j) {
         F s = F(0);
         UR for (int k = 0; k < A; ++k) s += BT[j * A + k] * t[i][k];
-        vv[(size_t(i * A + j) * NT + tile) * (NK * CC) + cv] = vec<T, CV>(s * (1.0f / float(SC)));
+        *vv = vec<T, CV>(s * (1.0f / float(SC)));
+        vv += fs;
     }
 """
 
 _OUT_SRC = """
+    const int H = sz[0], W = sz[1], TH = sz[2], TW = sz[3], NT = sz[4], BH = sz[5];
     constexpr int A = MO + 2;
     uint cv = thread_position_in_grid.x, tx = thread_position_in_grid.y, tyn = thread_position_in_grid.z;
     if (cv >= CO / CV) return;
     uint ty = tyn % TH, n = tyn / TH;
     size_t tile = (size_t(n) * TH + ty) * TW + tx;
     typedef vec<float, CV> F;
-    const device vec<T, CV>* mv = (const device vec<T, CV>*)m;
+    const device vec<T, CV>* mv = (const device vec<T, CV>*)m + (tile * (CO / CV) + cv);
+    const size_t fs = size_t(NT) * (CO / CV);
     F mm[A][A];
-    UR for (int f = 0; f < A * A; ++f) mm[f / A][f % A] = F(mv[(size_t(f) * NT + tile) * (CO / CV) + cv]) * float(SC);
+    UR for (int f = 0; f < A * A; ++f, mv += fs) mm[f / A][f % A] = F(*mv) * float(SC);
     F t[MO][A];
     UR for (int i = 0; i < MO; ++i) UR for (int j = 0; j < A; ++j) {
         F s = F(0);
@@ -133,24 +144,16 @@ _OUT_SRC = """
             if (ow >= W) continue;
             F s = bias;
             UR for (int k = 0; k < A; ++k) s += AT[j * A + k] * t[i][k];
-            size_t at = ((size_t(n) * H + oh) * W + ow) * (CO / CV) + cv;
+            size_t at = (size_t(n) * H + oh) * (W * (CO / CV)) + ow * (CO / CV) + cv;
             if (ACT == 1) s = max(s, F(0));
             else if (ACT == 2) s = select(s * slope, s, s > F(0));
             if (RES) s += F(rv[at]);
-            ov[((size_t(n) * BH + ol) * W + ow) * (CO / CV) + cv] = vec<T, CV>(s);
+            ov[(size_t(n) * BH + ol) * (W * (CO / CV)) + ow * (CO / CV) + cv] = vec<T, CV>(s);
         }
     }
 """
 
 _K: dict[int, tuple[Callable[..., list[mx.array]], Callable[..., list[mx.array]]]] = {}
-
-
-def _sizes(*values: int) -> mx.array:
-    """The image-dependent sizes of a kernel as its `sz` input (at least two values: MLX binds one as a reference).
-
-    As template parameters every new image size compiled each kernel anew (about 0.25 s per fused Winograd conv).
-    """
-    return mx.array(values, mx.int32)
 
 
 def _scale(m: int, dtype: mx.Dtype) -> int:
@@ -167,6 +170,7 @@ def _scale(m: int, dtype: mx.Dtype) -> int:
 _GEMM_SRC = """
     // one simdgroup per RB * 8 rows of A and all N columns: 8x8 MMA with float32 accumulators, operands straight from
     // device memory (B is small and cached)
+    const int NT = sz[0];
     uint f = threadgroup_position_in_grid.z;
     uint row0 = (threadgroup_position_in_grid.x * SGS + simdgroup_index_in_threadgroup) * RB * 8;
     const device T* ap = a + (size_t(f) * NT + row0) * K;
@@ -206,15 +210,15 @@ def _matmul(v: mx.array, u: mx.array) -> mx.array:
         _gemm_kernel.append(
             metal_kernel(
                 name="conv_wino_gemm32",
-                input_names=["a", "b"],
+                input_names=["a", "b", "sz"],
                 output_names=["out"],
                 source=_GEMM_SRC,
                 header="#include <metal_simdgroup_matrix>\n",
             )
         )
     return _gemm_kernel[0](
-        inputs=[v, u],
-        template=[("T", v.dtype), ("NT", nt), ("K", k), ("N", n), ("RB", _GEMM_RB), ("SGS", _GEMM_SGS)],
+        inputs=[v, u, runtime_sizes(nt, f)],
+        template=[("T", v.dtype), ("K", k), ("N", n), ("RB", _GEMM_RB), ("SGS", _GEMM_SGS)],
         grid=(nt // (_GEMM_RB * 8 * _GEMM_SGS) * _GEMM_SGS * 32, 1, f),
         threadgroup=(_GEMM_SGS * 32, 1, 1),
         output_shapes=[(f, nt, n)],
@@ -226,11 +230,15 @@ def _kernels(m: int) -> tuple[Callable[..., list[mx.array]], Callable[..., list[
     if m not in _K:
         _K[m] = (
             metal_kernel(
-                name=f"conv_wino{m}_in", input_names=["x", "r0"], output_names=["v"], source=_IN_SRC, header=_header(m)
+                name=f"conv_wino{m}_in",
+                input_names=["x", "r0", "sz"],
+                output_names=["v"],
+                source=_IN_SRC,
+                header=_header(m),
             ),
             metal_kernel(
                 name=f"conv_wino{m}_out",
-                input_names=["m", "b", "a", "r", "r0"],
+                input_names=["m", "b", "a", "r", "r0", "sz"],
                 output_names=["out"],
                 source=_OUT_SRC,
                 header=_header(m),
@@ -323,15 +331,10 @@ def _band(x: mx.array, u: mx.array, bias, m, act, slope, residual, r0: int, bth:
     off = mx.array([r0], dtype=mx.uint32)
     tx = min(_TG // (c // CV), tw) if c // CV < _TG else 1
     v = k_in(
-        inputs=[x, off],
+        inputs=[x, off, runtime_sizes(h, wd, bth, tw, nt)],
         template=[
             ("T", x.dtype),
             ("C", c),
-            ("H", h),
-            ("W", wd),
-            ("TH", bth),
-            ("TW", tw),
-            ("NT", nt),
             ("MO", m),
             ("SC", _scale(m, x.dtype)),
             ("CV", CV),
@@ -354,10 +357,11 @@ def _band(x: mx.array, u: mx.array, bias, m, act, slope, residual, r0: int, bth:
             _as(slope, x.dtype) if slope is not None else zero,
             _as(residual, x.dtype) if residual is not None else zero,
             off,
+            runtime_sizes(h, wd, bth, tw, nt, bh),
         ],
         template=[
-            ("T", x.dtype), ("CO", co), ("H", h), ("W", wd), ("TH", bth), ("TW", tw), ("NT", nt),
-            ("MO", m), ("SC", _scale(m, x.dtype)), ("CV", CV), ("ACT", act), ("RES", residual is not None), ("BH", bh),
+            ("T", x.dtype), ("CO", co), ("MO", m), ("SC", _scale(m, x.dtype)), ("CV", CV), ("ACT", act),
+            ("RES", residual is not None),
         ],
         grid=(co // CV, tw, n * bth),
         threadgroup=(min(co // CV, 256), max(1, txo), 1),
@@ -395,10 +399,9 @@ def conv3d(
     c3 = 3 * c
     tx = min(_TG // (c3 // CV), tw) if c3 // CV < _TG else 1
     v = k_in(
-        inputs=[x.reshape(n * d, h, wd, c), off],
+        inputs=[x.reshape(n * d, h, wd, c), off, runtime_sizes(h, wd, th, tw, nt)],
         template=[
-            ("T", x.dtype), ("C", c), ("H", h), ("W", wd), ("TH", th), ("TW", tw), ("NT", nt),
-            ("MO", m), ("SC", _scale(m, x.dtype)), ("CV", CV), ("K3", 1), ("D", d), ("UP", 1),
+            ("T", x.dtype), ("C", c), ("MO", m), ("SC", _scale(m, x.dtype)), ("CV", CV), ("K3", 1), ("D", d), ("UP", 1),
         ],
         grid=(c3 // CV, tw, n * d * th),
         threadgroup=(min(c3 // CV, 256), max(1, tx), 1),
@@ -415,10 +418,10 @@ def conv3d(
             _as(slope, x.dtype) if slope is not None else zero,
             zero,
             off,
+            runtime_sizes(h, wd, th, tw, nt, h),
         ],
         template=[
-            ("T", x.dtype), ("CO", co), ("H", h), ("W", wd), ("TH", th), ("TW", tw), ("NT", nt),
-            ("MO", m), ("SC", _scale(m, x.dtype)), ("CV", CV), ("ACT", act), ("RES", False), ("BH", h),
+            ("T", x.dtype), ("CO", co), ("MO", m), ("SC", _scale(m, x.dtype)), ("CV", CV), ("ACT", act), ("RES", False),
         ],
         grid=(co // CV, tw, n * d * th),
         threadgroup=(min(co // CV, 256), max(1, txo), 1),
@@ -585,7 +588,7 @@ def direct(  # noqa: PLR0913
             _wide(_as(bias, x.dtype) if bias is not None else zero),
             _wide(_as(slope, x.dtype) if slope is not None else zero),
             _wide(_as(residual, x.dtype) if residual is not None else zero),
-            _sizes(h, wd, oh, ow),
+            runtime_sizes(h, wd, oh, ow),
         ],
         template=[
             ("T", x.dtype), ("C", c), ("CO", co), ("KH", kh), ("KW", kw),
@@ -746,7 +749,7 @@ def wino(  # noqa: PLR0913
             _wide(_as(bias, x.dtype) if bias is not None else zero),
             _wide(_as(slope, x.dtype) if slope is not None else zero),
             _wide(_as(residual, x.dtype) if residual is not None else zero),
-            _sizes(h, wd, tys, txs),
+            runtime_sizes(h, wd, tys, txs),
         ],
         template=[
             ("T", x.dtype), ("C", c), ("CO", co), ("COP", cop), ("D", d),

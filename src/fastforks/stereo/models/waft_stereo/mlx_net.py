@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import metal_kernel, mx
+from fastforks._core.mlx import metal_kernel, mx, runtime_sizes
 from fastforks.kernels.graph_mlx import ops
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm, bilinear_nhwc
 from fastforks.shared.depth_anything_v2 import mlx_net as dav2
@@ -91,14 +91,15 @@ def prepare_dino(state: dict[str, Any]) -> dict[str, mx.array]:
 
 _IN_SILU = metal_kernel(
     name="waft_in_silu",
-    input_names=["x", "a", "b"],
+    input_names=["x", "a", "b", "sz"],
     output_names=["out"],
     source="""
         // silu(x * a[n, c] + b[n, c]) of a channels-last batch (PIX elements per image), float32, rounded once
-        uint i = thread_position_in_grid.x;
-        uint nc = (i / PIX) * C + i % C;
-        float v = float(x[i]) * a[nc] + b[nc];
-        out[i] = T(v / (1.0f + exp(-v)));
+        uint i = thread_position_in_grid.x, n = thread_position_in_grid.y;
+        uint nc = n * C + i % C;
+        size_t at = size_t(n) * uint(sz[0]) + i;
+        float v = float(x[at]) * a[nc] + b[nc];
+        out[at] = T(v / (1.0f + exp(-v)));
     """,
 )
 
@@ -115,7 +116,7 @@ def _in_silu(x: mx.array) -> mx.array:
         shift.append(-mean * a)
     a, b = (v[0] if n == 1 else mx.concatenate(v) for v in (scale, shift))
     return _IN_SILU(
-        inputs=[x, a, b], template=[("T", x.dtype), ("C", c), ("PIX", h * w * c)], grid=(x.size, 1, 1),
+        inputs=[x, a, b, runtime_sizes(h * w * c, 0)], template=[("T", x.dtype), ("C", c)], grid=(h * w * c, n, 1),
         threadgroup=(256, 1, 1), output_shapes=[x.shape], output_dtypes=[x.dtype],
     )[0]  # fmt: skip
 
