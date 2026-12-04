@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX: Video Depth Anything no longer builds the kernels of its temporal group norms again on image sizes it has not seen (M1 Pro, `video-depth-anything-s` 1.6 to 2 s to about 0.07 s); outputs are bit for bit the same.
 - MLX: ZipDepth no longer builds kernels again for the element counts of its pooled means on image sizes it has not seen (M1 Pro, `zipdepth-base-npu` up to about 0.5 s to a few ms); outputs are bit for bit the same.
 - MLX: SegNeXt no longer builds kernels again for its head's group norms on image sizes it has not seen (M1 Pro, `segnext-mscan-t-ade20k` up to about 0.5 s to 0.01 to 0.06 s); outputs are bit for bit the same.
 - MLX: Marigold, Lotus, StableNormal and DepthFM, the segmentation label maps (SegFormer, SegNeXt, DINOv2 linear, Mask2Former, OneFormer and the others that share them), the Swin backbones (Grounding DINO, BiRefNet and others), DINOv3 ViTs, PointDiT, MVSplat, ReSplat, MVSAnywhere and Any2Full stall much less on image sizes they have not seen (M1 Pro, extra time of a new size over a repeated one: `marigold-depth-v1-1` 2 to 3 s to 0.01 to 0.06 s, `mask2former-swinl-ade20k` about 0.4 to 0.5 s to 0.02 to 0.3 s, `grounding-dino-tiny` 0.56 s to 0.03 s, `mvsplat-re10k` 0.6 to 0.7 s to 0.1 s at most, `segnext-mscan-t-ade20k` 0.57 s on every new size to the first one only, `any2full-s` 0.2 to 0.3 s to 0.06 to 0.1 s, `resplat-small-dl3dv` 0.23 s to 0.02 s); outputs are bit for bit the same.
