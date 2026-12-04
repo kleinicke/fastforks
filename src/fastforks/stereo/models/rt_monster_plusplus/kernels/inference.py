@@ -11,9 +11,12 @@ The portable path (`net/inference.py` `forward_fast`: fp16 weights, fp16 autocas
   - every other ReLU joins the epilogue of the conv / InstanceNorm before it (`Sequential(conv | InstanceNorm, ReLU)`,
     the disparity heads, the motion encoders; exact: ReLU commutes with the fp16 rounding); the motion encoders' convs
     write their channel slices of the concatenated outputs directly (`conv_ep_into`, no `torch.cat`)
-  - the ConvGRUs as one z|r conv + the q conv, the gates in two kernels (`gru_zr` / `gru_update`, fp32 gate math)
+  - the ConvGRUs as one z|r conv + the q conv, the gates in two kernels (`gru_zr` / `gru_update`, fp32 gate math);
+    the motion encoder and the coarser state's interpolation (`interp_into`) write straight into the GRU input
 The disparity states, the lookups, the mono scale / shift fit, the warps and the upsampling stay fp32 as portable.
 """
+
+from collections.abc import Callable, Sequence
 
 import torch
 from torch import nn
@@ -77,15 +80,22 @@ def _disp_head_forward(self: nn.Module, x: torch.Tensor) -> torch.Tensor:  # Dis
     return self.conv2(_relu_conv(self.conv1, x))
 
 
-def _motion_forward(self: nn.Module, disp: torch.Tensor, disp_mono: torch.Tensor, corr: torch.Tensor) -> torch.Tensor:
-    """`BasicMotionEncoder`: [relu(conv(cat(cor, disp_, disp_mono_))), disp], every conv writing its slice."""
+def _motion_into(
+    self: nn.Module, disp: torch.Tensor, disp_mono: torch.Tensor, corr: torch.Tensor, out: torch.Tensor, c0: int
+) -> None:
+    """`BasicMotionEncoder` into `out[:, c0 : c0 + 128]`: [relu(conv(cat(cor, disp_, disp_mono_))) 127 | disp]."""
     cd = _empty(disp, 192)  # [cor 64 | disp_ 64 | disp_mono_ 64]
     _relu_into(self.convc2, _relu_conv(self.convc1, corr), cd, 0)
     _relu_into(self.convd2, _relu_conv(self.convd1, disp), cd, 64)
     _relu_into(self.convd2_mono, _relu_conv(self.convd1_mono, disp_mono), cd, 128)
-    out = _empty(disp, 128)  # [out 127 | disp]
-    _relu_into(self.conv, cd, out, 0)
-    out[:, 127:].copy_(disp)  # after the conv: its padded 128th output channel lands there
+    _relu_into(self.conv, cd, out, c0)
+    out[:, c0 + 127 : c0 + 128].copy_(disp)  # after the conv: its padded 128th output channel lands there
+
+
+def _motion_forward(self: nn.Module, disp: torch.Tensor, disp_mono: torch.Tensor, corr: torch.Tensor) -> torch.Tensor:
+    """`BasicMotionEncoder`: [relu(conv(cat(cor, disp_, disp_mono_))), disp], every conv writing its slice."""
+    out = _empty(disp, 128)
+    _motion_into(self, disp, disp_mono, corr, out, 0)
     return out
 
 
@@ -110,24 +120,28 @@ def _motion_mix2_forward(
 ) -> torch.Tensor:
     """`BasicMotionEncoder_mix2`: [out 63 | disp | out_mono 63 | disp_mono], the slices written in place."""
     out = _empty(disp, 128)
-    s = self
-    _mix2_branch([s.convc1, s.convc2, s.convd1, s.convd2, s.conv], disp, _cat16([corr, flaw_stereo]), out, 0)
-    mono = [s.convc1_mono, s.convc2_mono, s.convd1_mono, s.convd2_mono, s.conv_mono]
-    _mix2_branch(mono, disp_mono, _cat16([corr_mono, flaw_mono]), out, 64)
+    _motion_mix2_into(self, (disp, corr, flaw_stereo, disp_mono, corr_mono, flaw_mono), out, 0)
     return out
 
 
-def _gru_forward(
-    self: nn.Module, h: torch.Tensor, cz: torch.Tensor, cr: torch.Tensor, cq: torch.Tensor, *x_list: torch.Tensor
-) -> torch.Tensor:
-    """ConvGRU: one z|r conv (`convzr`, biases in the epilogue), the gates as two `igev` kernels with fp32 math.
+def _motion_mix2_into(self: nn.Module, args: tuple[torch.Tensor, ...], out: torch.Tensor, c0: int) -> None:
+    """`BasicMotionEncoder_mix2(*args)` into `out[:, c0 : c0 + 128]`."""
+    disp, corr, flaw_stereo, disp_mono, corr_mono, flaw_mono = args
+    s = self
+    _mix2_branch([s.convc1, s.convc2, s.convd1, s.convd2, s.conv], disp, _cat16([corr, flaw_stereo]), out, c0)
+    mono = [s.convc1_mono, s.convc2_mono, s.convd1_mono, s.convd2_mono, s.conv_mono]
+    _mix2_branch(mono, disp_mono, _cat16([corr_mono, flaw_mono]), out, c0 + 64)
 
-    `gru_zr`: z = sigmoid(zr + cz), r * h written over h's slice of [h | x] (the q conv's input); `gru_update`:
-    h = (1 - z) h + z tanh(q + cq) in place (h is the update block's own state). Upstream: 10 elementwise passes.
+
+def _gru(self: nn.Module, h: torch.Tensor, ctx: Sequence[torch.Tensor], hx: torch.Tensor) -> torch.Tensor:
+    """ConvGRU on a filled [h | x] buffer: one z|r conv (`convzr`, biases in its epilogue), the gates as two `igev`
+    kernels with fp32 math (upstream: 3 convs + 10 elementwise passes).
+
+    `gru_zr`: z = sigmoid(zr + cz), r * h written over h's slice of `hx` (the q conv's input); `gru_update`:
+    h = (1 - z) h + z tanh(q + cq) in place (h: the update block's own channels-last state).
     """
-    h = h.contiguous(memory_format=torch.channels_last)
+    cz, cr, cq = ctx
     hd = h.shape[1]
-    hx = _cat16([h, *x_list])
     zr = conv_ep(self.convzr, hx)
     czr, cq = _cat16([cz, cr]), cq.contiguous(memory_format=torch.channels_last)
     p = h.numel() // hd
@@ -137,8 +151,116 @@ def _gru_forward(
     return h
 
 
+def _gru_forward(
+    self: nn.Module, h: torch.Tensor, cz: torch.Tensor, cr: torch.Tensor, cq: torch.Tensor, *x_list: torch.Tensor
+) -> torch.Tensor:
+    h = h.contiguous(memory_format=torch.channels_last)
+    return _gru(self, h, (cz, cr, cq), _cat16([h, *x_list]))
+
+
+def _gru_into(
+    gru: nn.Module, h: torch.Tensor, ctx: Sequence[torch.Tensor], fill: Callable[[torch.Tensor, int], None]
+) -> torch.Tensor:
+    """`gru(h, *ctx, *x)` with `fill(hx, c0)` writing x into the [h | x] buffer from channel c0 (no cat, no copy)."""
+    h = h.contiguous(memory_format=torch.channels_last)
+    hx = _empty(h, gru.convq.in_channels)
+    hx[:, : h.shape[1]].copy_(h)
+    fill(hx, h.shape[1])
+    return _gru(gru, h, ctx, hx)
+
+
+def _interp_into(src: torch.Tensor, dest: torch.Tensor, c0: int) -> None:
+    """`update.interp(src, dest)` (bilinear, align_corners) into `dest[:, c0 : c0 + C]`: `interp_into` (batch 1)."""
+    c = src.shape[1]
+    if dest.shape[0] != 1 or c % 8:
+        dest[:, c0 : c0 + c].copy_(update.interp(src, dest))
+        return
+    src = _h16(src)
+    hd, wd = dest.shape[2:]
+    cnn_kernels.kernels(dest.device).launch(
+        "interp_into", *linear(hd * wd * c // 8), src, c, src.shape[2], src.shape[3], dest.data_ptr() + 2 * c0,
+        dest.shape[1], hd, wd, c,
+    )  # fmt: skip
+
+
+def _update_forward(
+    self: nn.Module,
+    net: list,
+    inp: list,
+    corr: torch.Tensor | None = None,
+    disp: torch.Tensor | None = None,
+    disp_mono: torch.Tensor | None = None,
+    iter04: bool = True,
+    iter08: bool = True,
+    iter16: bool = True,
+    update: bool = True,
+) -> list | tuple:
+    """`BasicMultiUpdateBlock`: the motion encoder and the coarser state's interpolation write into the GRU input."""
+    if not iter16 or (iter04 and not iter08):  # upstream updates nothing then
+        return base_type(self).forward(self, net, inp, corr, disp, disp_mono, iter04, iter08, iter16, update)
+    i = 0 if iter04 else 1 if iter08 else 2
+    s = self
+    enc, gru, head, mask = (
+        (s.encoder4, s.gru04, s.disp_head_4x, s.mask_feat_4),
+        (s.encoder8, s.gru08_m, s.disp_head_8x, s.mask_feat_8),
+        (s.encoder16, s.gru16_m, s.disp_head_16x, s.mask_feat_16),
+    )[i]
+
+    def fill(hx: torch.Tensor, c0: int) -> None:
+        _motion_into(enc, disp, disp_mono, corr, hx, c0)
+        if i < 2:
+            _interp_into(net[i + 1], hx, c0 + 128)
+
+    net[i] = _gru_into(gru, net[i], inp[i], fill)
+    if not update:
+        return net
+    delta = head(net[i])
+    return net, mask(net[i]), delta
+
+
+def _update_mix2_forward(
+    self: nn.Module,
+    net: list,
+    inp: list,
+    flaw_stereo: torch.Tensor | None = None,
+    disp: torch.Tensor | None = None,
+    corr: torch.Tensor | None = None,
+    flaw_mono: torch.Tensor | None = None,
+    disp_mono: torch.Tensor | None = None,
+    corr_mono: torch.Tensor | None = None,
+    iter04: bool = True,
+    iter08: bool = True,
+    iter16: bool = True,
+    update: bool = True,
+) -> list | tuple:
+    """`BasicMultiUpdateBlock_mix2`; the 1/4 GRU's input filled in place as in `_update_forward`."""
+    if iter16 or iter08:  # not in the test-mode schedule
+        return base_type(self).forward(self, net, inp, flaw_stereo, disp, corr, flaw_mono, disp_mono, corr_mono,
+                                       iter04, iter08, iter16, update)  # fmt: skip
+    if iter04:
+        layers = self.args.n_gru_layers
+
+        def fill(hx: torch.Tensor, c0: int) -> None:
+            _motion_mix2_into(self.encoder, (disp, corr, flaw_stereo, disp_mono, corr_mono, flaw_mono), hx, c0)
+            if layers > 1:
+                _interp_into(net[1], hx, c0 + 128)
+
+        net[0] = _gru_into(self.gru04, net[0], inp[0], fill)
+    if not update:
+        return net
+    delta = self.disp_head(net[0])
+    return net, self.mask_feat_4(net[0]), delta
+
+
+_BLOCK_FORWARDS = {
+    update.BasicMultiUpdateBlock: _update_forward,
+    update.BasicMultiUpdateBlock_mix2: _update_mix2_forward,
+}
+
+
 def _merge_gru_convs(part: nn.Module) -> None:
-    """Give every ConvGRU of `part` its merged z|r conv (before `prepare_generic`, which then routes it)."""
+    """Give every ConvGRU of `part` its merged z|r conv (before `prepare_generic`, which then routes it); the update
+    blocks fill the GRU inputs in place."""
     for g in [m for m in part.modules() if base_type(m) is update.ConvGRU]:
         z, r = g.convz, g.convr
         zr = nn.Conv2d(z.in_channels, 2 * z.out_channels, z.kernel_size, padding=z.padding)
@@ -146,6 +268,9 @@ def _merge_gru_convs(part: nn.Module) -> None:
         zr.bias.data = torch.cat([z.bias.data, r.bias.data])
         g.convzr = zr
         override(g, _gru_forward)
+    for b in part.modules():
+        if base_type(b) in _BLOCK_FORWARDS:
+            override(b, _BLOCK_FORWARDS[base_type(b)])
 
 
 def _fuse_relus(model: nn.Module) -> int:

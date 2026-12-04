@@ -1,8 +1,10 @@
 """RT-MonSter++ kernels: ReLUs in the conv / InstanceNorm epilogues and the motion encoders' in-place cat slices give
 the bits of the standalone ReLU passes and `torch.cat` (`prepare_part(fuse_relu=False)`); the fused ConvGRU (merged z|r
-conv, fp32 gate kernels) stays within fp16 rounding of the upstream one (`fuse_gru=False`)."""
+conv, fp32 gate kernels) and the update blocks filling the GRU input in place stay within fp16 rounding of the upstream
+ones (`fuse_gru=False`)."""
 
 import copy
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -74,3 +76,49 @@ def test_gru_fusion_matches_upstream(hd: int, batch: int) -> None:
     expected = ref(h.clone(), *ctx, *xs).float()
     actual = new(h.clone(), *ctx, *xs).float()
     assert (actual - expected).abs().max().item() < 4e-3
+
+
+def _block_inputs(b: int) -> tuple[list, list, list]:
+    hw = [(H, W), (H // 2, W // 2), (H // 4, W // 4)]
+    xs = [lambda c, s=s: torch.randn(b, c, *s, device="cuda").half().contiguous(memory_format=torch.channels_last)
+          for s in hw]  # fmt: skip
+    net = [torch.tanh(xs[i](c)) for i, c in enumerate((96, 64, 32))]
+    inp = [xs[i](3 * c).split(c, 1) for i, c in enumerate((96, 64, 32))]
+    return net, inp, xs
+
+
+@pytest.mark.gpu
+@pytest.mark.slow
+@pytest.mark.parametrize("batch", [1, 2])
+@pytest.mark.parametrize("case", ["16", "08", "04", "mix2"])
+@torch.no_grad()
+def test_update_block_fill_matches_upstream(case: str, batch: int) -> None:
+    """The update blocks' motion encoder + coarser-state interpolation written into the GRU input buffer."""
+    torch.manual_seed(0)
+    args = SimpleNamespace(corr_radius=[R, R, R], n_gru_layers=3, n_downsample=2)
+    mix2 = case == "mix2"
+    cls = update.BasicMultiUpdateBlock_mix2 if mix2 else update.BasicMultiUpdateBlock
+    mod = cls(args, hidden_dims=[32, 64, 96], ndisps=[8, 8, 8]).cuda().eval().half()
+    for m in mod.modules():
+        if isinstance(m, nn.Conv2d):
+            m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
+    ref, new = copy.deepcopy(mod), copy.deepcopy(mod)
+    dev = torch.device("cuda")
+    prepare_part(ref, dev, fuse_gru=False)
+    prepare_part(new, dev)
+    net, inp, xs = _block_inputs(batch)
+    i = {"16": 2, "08": 1}.get(case, 0)
+    f32 = torch.float32
+    disp, corr = xs[i](1).to(f32) * 4, xs[i](PLANES).to(f32)
+    if mix2:
+        args_ = (disp, corr, xs[0](96), disp * 0.7, corr.flip(1), xs[0](96))  # flaw_stereo / mono: 96 channels
+        call = lambda blk, n: blk(n, inp, args_[2], args_[0], args_[1], args_[5], args_[3], args_[4],  # noqa: E731
+                                  iter16=False, iter08=False)  # fmt: skip
+    else:
+        flags = {"iter04": i == 0, "iter08": i <= 1, "iter16": True}
+        call = lambda blk, n: blk(n, inp, corr, disp, disp * 0.7, **flags)  # noqa: E731
+    expected = call(ref, [t.clone() for t in net])
+    actual = call(new, [t.clone() for t in net])
+    for e, a in zip([*expected[0], *expected[1:]], [*actual[0], *actual[1:]], strict=True):
+        assert a.shape == e.shape
+        assert (a.float() - e.float()).abs().max().item() < 1e-2
