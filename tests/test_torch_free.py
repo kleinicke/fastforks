@@ -56,6 +56,8 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "moge-2-vitb-normal@1",
         "moge-3-vitl@1",
         "marigold-v2-depth@1",
+        "zipdepth-base@1",
+        "sapiens2-normal-0.4b@1",
     ),
     "ocr": (
         "parseq@1",
@@ -89,6 +91,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "pe-spatial-t16-512@1",
         "convnext_tiny.fb_in22k@1",
         "dinov3-convnext-tiny@1",
+        "vjepa2-vitl-fpc64-256@1",
     ),
     "matching": (
         "loftr-indoor@1",
