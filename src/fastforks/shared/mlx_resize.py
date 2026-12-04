@@ -93,14 +93,16 @@ def bicubic_host(x: np.ndarray, size: Sequence[int], scale: Sequence[float] | No
     sy, sx = scale if scale is not None else (None, None)
     iy, wy = cubic_taps(x.shape[-2], size[0], sy)
     ix, wx = cubic_taps(x.shape[-1], size[1], sx)
-    out = None
-    for j in range(4):
-        r = x[..., iy[j], :]
-        acc = r[..., ix[0]] * wx[0]
-        for k in range(1, 4):
-            acc = _fma(r[..., ix[k]], wx[k], acc)
-        out = acc * wy[j][:, None] if out is None else _fma(acc, wy[j][:, None], out)
-    assert out is not None  # noqa: S101 - four taps
+    # the x taps once per source row that is read, not once per output row (each reads four), then the y taps
+    used, row = np.unique(iy, return_inverse=True)
+    row = row.reshape(iy.shape)
+    r = x[..., used, :]
+    acc = r[..., ix[0]] * wx[0]
+    for k in range(1, 4):
+        acc = _fma(r[..., ix[k]], wx[k], acc)
+    out = acc[..., row[0], :] * wy[0][:, None]
+    for j in range(1, 4):
+        out = _fma(acc[..., row[j], :], wy[j][:, None], out)
     return out
 
 
