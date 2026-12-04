@@ -307,18 +307,19 @@ class MlxDefom:
     ) -> tuple[list[mx.array], list[list[mx.array]]]:
         """The context encoder of the left image and `context_zqr_convs`: the hidden states and GRU constants."""
         c = self.cnet
+        wide = partial(bl.wide_conv, run=conv)  # on the unnormalised depth maps (values in the thousands)
         x = ((raw - mx.array(MEAN)) / mx.array(STD)).astype(self.dtype)
         x = bl.relu(conv(x, c["conv1"]))
         for layer in c["layers"][:3]:
             for b in layer:
                 x = _res(x, b, conv)
-        outs = [[conv(_res(x + bl.relu(conv(d[0], c["d"][0])), r, conv), cv) for r, cv in c["out08"]]]
+        outs = [[conv(_res(x + bl.relu(wide(d[0], c["d"][0])), r, conv), cv) for r, cv in c["out08"]]]
         for b in c["layers"][3]:
             x = _res(x, b, conv)
-        outs.append([conv(_res(x + bl.relu(conv(d[1], c["d"][1])), r, conv), cv) for r, cv in c["out16"]])
+        outs.append([conv(_res(x + bl.relu(wide(d[1], c["d"][1])), r, conv), cv) for r, cv in c["out16"]])
         for b in c["layers"][4]:
             x = _res(x, b, conv)
-        outs.append([conv(x + bl.relu(conv(d[2], c["d"][2])), cv) for cv in c["out32"]])
+        outs.append([conv(x + bl.relu(wide(d[2], c["d"][2])), cv) for cv in c["out32"]])
         nets, ctx = [], []
         for (net, inp), zqr in zip(outs, self.zqr, strict=True):
             z = conv(bl.relu(inp), zqr)

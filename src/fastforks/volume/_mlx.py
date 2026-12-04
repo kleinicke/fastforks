@@ -319,14 +319,12 @@ def port(portable: type[Runner], *, hand: bool = True) -> type[Runner]:
             from fastforks._core.mlx import converted  # noqa: PLC0415 - MLX only
             from fastforks.volume import mlx_net  # noqa: PLC0415 - MLX only
             from fastforks.volume._nnunet import UNet  # noqa: PLC0415 - import cycle
-            from fastforks.volume._nnunet_runner import CHECKPOINT_GLOBALS  # noqa: PLC0415 - import cycle
 
             if not hand or not mlx_net.supported(plan):
                 return super()._net(index, plan, channels)
 
             def build() -> dict[str, Any]:
-                sd = self.ctx.state_dict(index, key="network_weights", strip="", extra=CHECKPOINT_GLOBALS)
-                return mlx_net.params(UNet.state_dict_of(sd, plan.dims), plan)
+                return mlx_net.params(UNet.state_dict_of(self._network_state(index), plan.dims), plan)
 
             dtype = mlx_wrap.run_dtype(self.ctx)
             arrays = converted(self.ctx, mlx_net.LAYOUT, build, weights=index, dtype=dtype, fp32=mlx_net.fp32)

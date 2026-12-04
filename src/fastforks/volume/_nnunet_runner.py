@@ -182,18 +182,22 @@ class Portable(Runner):
     def _net(self, index: int, plan: Plan, channels: int) -> torch.nn.Module:
         """The network of weight file `index` (a fold checkpoint)."""
         net = UNet(plan, channels)
-        if self.ctx.params.checkpoint.lower().endswith(".safetensors"):
-            sd = self.ctx.state_dict(index, strip="")
-            # nnU-Net 2.9 stores training state separately from the flat network tensors.
-            sd.pop("__nnunet_checkpoint_state__", None)
-        else:
-            sd = self.ctx.state_dict(index, key="network_weights", strip="", extra=CHECKPOINT_GLOBALS)
+        sd = self._network_state(index)
         load_strict(net, UNet.state_dict_of(sd, plan.dims), f"{self.ctx.variant.ref} checkpoint")
         device = torch.device("cpu") if self.ctx.params.stream else self.ctx.device
         net.eval().requires_grad_(requires_grad=False).to(device, self._dtype_of())
         if self.ctx.device.type == "cuda":
             net = net.to(memory_format=torch.channels_last_3d)
         return net
+
+    def _network_state(self, index: int) -> dict[str, torch.Tensor]:
+        """The network tensors of weight file `index`: nnU-Net's pickled checkpoint or its safetensors export."""
+        if self.ctx.params.checkpoint.lower().endswith(".safetensors"):
+            sd = self.ctx.state_dict(index, strip="")
+            # nnU-Net 2.9 stores training state separately from the flat network tensors.
+            sd.pop("__nnunet_checkpoint_state__", None)
+            return sd
+        return self.ctx.state_dict(index, key="network_weights", strip="", extra=CHECKPOINT_GLOBALS)
 
     def _dtype_of(self) -> torch.dtype:
         return torch.float16 if self.ctx.dtype == "float16" else torch.float32

@@ -269,9 +269,9 @@ class MlxMonster:
         """`feat_transfer_cnet` and `context_zqr_convs`: the initial hidden states (1/4 first) and the GRU constants."""
         nets, ctx = [], []
         for i, (c, zqr) in enumerate(zip(self.cnet, self.zqr, strict=True)):
-            f = bl.conv(mx.concatenate([fml[i], stems[i]], axis=-1), c)
+            f = bl.wide_conv(mx.concatenate([fml[i], stems[i]], axis=-1), c)
             nets.append(mx.tanh(f))
-            z = bl.conv(bl.relu(bl.relu(f)), zqr)
+            z = bl.wide_conv(bl.relu(bl.relu(f)), zqr)
             k = z.shape[-1] // 3
             ctx += [z[..., : 2 * k], z[..., 2 * k :]]
         return nets, ctx
