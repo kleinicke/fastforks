@@ -19,7 +19,7 @@ kernels = ["cellpose_ops@a099e7658cdc:sm_120", "dpt_fused@48e0065bb7cf:sm_120"]
 symbols = {"cellpose_ops" = {"aug_prep" = "a9dd4c0f993b07f1"}, "dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a628bb6c93ea5c0", "dpt_gemm" = "9ae0a597c481165c", "dpt_head_dot" = "4e1fdc73e46c77bd", "dpt_patches" = "7879a4c7d44a30f9"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-12-02"
+date = "2026-12-04"
 mean_px = 0.0
 p99_px = 0.0
 

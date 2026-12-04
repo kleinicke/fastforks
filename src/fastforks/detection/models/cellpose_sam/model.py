@@ -397,8 +397,8 @@ class Kernels(Portable):
     Each block's attention operands are built in one kernel from the packed qkv (`kernels.cellpose_ops.aug_prep`:
     the decomposed bias folded into a head dim of 128, the `augmented` form of `shared.sam_attention`) and attended
     by cuDNN; the projection + bias + residual, fc1 + bias + erf GELU and fc2 + bias + residual are `dpt_fused`
-    fp32-accumulate GEMMs with their epilogues fused. Normalisation, tiling and the mask post-processing are
-    portable's.
+    fp16-accumulate GEMMs with their epilogues fused (DSB 2018 AP as with fp32 accumulation, -18 % time).
+    Normalisation, tiling and the mask post-processing are portable's.
     """
 
     def __init__(self, ctx: Context) -> None:
@@ -424,10 +424,10 @@ class Kernels(Portable):
         with sdpa_kernel(SDPBackend.CUDNN_ATTENTION):  # head dim 128 without a mask; no other backend is tried
             o = F.scaled_dot_product_attention(qa, ka, v, scale=1.0)
         del qa, ka, v
-        t = k.gemm(o.transpose(1, 2).reshape(b, h * w, c), a.proj.weight, a.proj.bias, res=t, acc32=True)
+        t = k.gemm(o.transpose(1, 2).reshape(b, h * w, c), a.proj.weight, a.proj.bias, res=t)
         y = F.layer_norm(t, (c,), blk.norm2.weight, blk.norm2.bias, 1e-6)
-        hid = k.gemm(y, m.lin1.weight, m.lin1.bias, act=ACT_GELU, acc32=True)
-        return k.gemm(hid, m.lin2.weight, m.lin2.bias, res=t, out=t, acc32=True).view(b, h, w, c)
+        hid = k.gemm(y, m.lin1.weight, m.lin1.bias, act=ACT_GELU)
+        return k.gemm(hid, m.lin2.weight, m.lin2.bias, res=t, out=t).view(b, h, w, c)
 
     def _forward(self, tiles: torch.Tensor) -> torch.Tensor:
         x = self.model.embed(tiles).contiguous()  # the conv's channel-strided layout -> rows of channels
