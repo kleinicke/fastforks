@@ -41,3 +41,36 @@ def test_fused_once_matches_upstream_eval(tmp_path: Path, ref: str) -> None:
     got = m(img).image
     assert got.shape == (1, 3, 17 * VARIANTS[ref], 23 * VARIANTS[ref])
     torch.testing.assert_close(exported, got, rtol=0, atol=1e-6)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("c", "side"), [(48, 16), (48, 37), (64, 128)])
+def test_sr_conv_silu_and_gate_match_unfused(c: int, side: int) -> None:
+    """SPAN's conv epilogues: `silu=` equals conv + bias then SiLU; `gate=` equals sr_ops' span_gate residual."""
+    import torch.nn.functional as F  # noqa: PLC0415
+
+    from fastforks.kernels import sr_conv, sr_ops  # noqa: PLC0415
+
+    torch.manual_seed(c + side)
+    cl = torch.channels_last
+    dev = torch.device("cuda")
+    lib = sr_conv.load(dev)
+    sr_ops.load(dev)
+    x = torch.randn(2, c, side, side, device=dev, dtype=torch.float16).to(memory_format=cl)
+    skip = torch.randn_like(x)
+    weight = (torch.randn(c, c, 3, 3, device=dev) / 24).half().to(memory_format=cl)
+    bias = torch.randn(c, device=dev, dtype=torch.float16)
+
+    def out() -> torch.Tensor:
+        return torch.empty_like(x)
+
+    plain = lib.conv(x, weight, bias, out(), scale=1.0)
+    torch.testing.assert_close(lib.conv(x, weight, bias, out(), silu=True), F.silu(plain), rtol=0.002, atol=0.002)
+    torch.testing.assert_close(
+        lib.conv(x, weight, bias, out(), gate=skip),
+        sr_ops.residual(plain, skip, attention=True),
+        rtol=0.002,
+        atol=0.002,
+    )
+    with pytest.raises(ValueError, match=r"."):
+        lib.conv(x, weight, bias, out(), silu=True, gate=skip)

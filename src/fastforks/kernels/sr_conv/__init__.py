@@ -2,9 +2,10 @@
 
 For the RRDB networks (Real-ESRGAN / ESRGAN): a growth conv reads the block's first channels in place and stores bias +
 LeakyReLU(0.2) into its own slice; conv5 adds the block's (and the RRDB's) scaled residual. Also any dense 3x3 conv +
-bias + LeakyReLU(0.2) (FILM) or per-channel PReLU (SRVGGNetCompact): one pass instead of a cuDNN conv and a separate activation. fp16 accumulation, as the
-`cudnn_hacc` convolutions it replaces. The problem size is a runtime argument: nothing is compiled or tuned per size;
-the tile shape follows a fixed rule of the output width and pixel count (`_tile`).
+bias + LeakyReLU(0.2) (FILM), per-channel PReLU (SRVGGNetCompact), SiLU or SPAN's gated residual: one pass instead of
+a cuDNN conv and a separate activation. fp16 accumulation, as the `cudnn_hacc` convolutions it replaces. The problem
+size is a runtime argument: nothing is compiled or tuned per size; the tile shape follows a fixed rule of the output
+width and pixel count (`_tile`).
 """
 
 from __future__ import annotations
@@ -93,12 +94,15 @@ class SrConvs:
         outer_scale: float = 0.2,
         copy: torch.Tensor | None = None,
         prelu: torch.Tensor | None = None,
+        silu: bool = False,
+        gate: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """`out = leaky(conv(x) + bias, scale)` (`scale` 0: ReLU), PReLU (with `prelu`) or a residual epilogue.
 
         With `residual`: `o = scale (conv(x) + bias) + residual`, then `outer_scale o + outer` with `outer`; `copy`: a
         second destination of the result. `prelu`: `[K]` fp16 slopes; negative values are multiplied by their channel's
-        slope in fp16 (`sr_ops.bias_activation`'s rounding).
+        slope in fp16 (`sr_ops.bias_activation`'s rounding). `silu`: SiLU instead of the leaky ReLU; `gate`: SPAN's
+        gated residual `(v + gate) * (sigmoid(v) - 0.5)` (`sr_ops.residual(attention=True)`'s rounding).
 
         `x`, `out`, `residual`, `outer`: fp16 NHWC views (channel slices of packed buffers allowed) of one batch and
         size; `weight` `[K, C, 3, 3]` fp16 channels-last, `bias` `[K]` fp16. `out` must not overlap `x`.
@@ -119,6 +123,8 @@ class SrConvs:
             or (copy is not None and copy.shape != out.shape)
             or (prelu is not None and (residual is not None or prelu.shape != (k,) or prelu.dtype != x.dtype))
             or (prelu is not None and (not prelu.is_contiguous() or prelu.data_ptr() % 16))
+            or sum((residual is not None, prelu is not None, silu, gate is not None)) > 1
+            or (gate is not None and gate.shape != out.shape)
             or c % 8
             or k % 8
             or any(t.data_ptr() % 16 for t in (weight, bias))
@@ -132,6 +138,10 @@ class SrConvs:
                 e.r2, e.r2s = outer.data_ptr(), _pixel_stride(outer)
         if prelu is not None:
             e.mode, e.r = 2, prelu.data_ptr()
+        if silu:
+            e.mode = 3
+        if gate is not None:
+            e.mode, e.r, e.rs = 4, gate.data_ptr(), _pixel_stride(gate)
         if copy is not None:
             e.d2, e.d2s = copy.data_ptr(), _pixel_stride(copy)
         cfg = _tile(k, n * h * w)

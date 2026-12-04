@@ -1,6 +1,7 @@
 // 3x3 implicit-GEMM convolutions over channel slices of a packed NHWC buffer (CUTLASS 2.x API, sm_80-style mma.sync,
 // fp16 accumulation) with the residual-dense-block epilogues fused, for the RRDB networks (Real-ESRGAN / ESRGAN), and
-// dense 3x3 conv + bias + LeakyReLU(0.2) (FILM), ReLU (InSPyReNet) or PReLU (SRVGGNetCompact).
+// dense 3x3 conv + bias + LeakyReLU(0.2) (FILM), ReLU (InSPyReNet), PReLU (SRVGGNetCompact) or SiLU / the gated
+// residual (SPAN).
 // Problem size, pixel strides and batch are runtime arguments: nothing is compiled or tuned per size.
 //
 // A dense block's growth convolutions read the first c channels of a packed [N, H, W, Cp] buffer and write their 32
@@ -13,6 +14,8 @@
 //   mode 1: o = fp16(scale * v) + r[p*rs + n]; if r2: o = fp16(scale2 * o) + r2[p*r2s + n]; d[p*ds + n] = o
 //           (conv5 + the block's scaled residual, and the RRDB's scaled residual for the last block)
 //   mode 2: d[p*ds + n] = v < 0 ? v * r[n] (fp16 multiply) : v   (conv + bias + per-channel PReLU, slopes r; rs 0)
+//   mode 3: d[p*ds + n] = fp16(v / (1 + exp(-v)))   (conv + bias + SiLU, SPAN; PyTorch's fp16 silu rounding)
+//   mode 4: d[p*ds + n] = (v + r[p*rs + n]) * (fp16(sigmoid(v)) - 0.5)   (SPAN's gated residual, sr_ops.span_gate)
 //   d2 != null: the result is also stored to d2[p*d2s + n] (the next RRDB's input, kept for its residual)
 // The rounding matches sr_ops.bias_leaky_store / scaled_residual / bias_activation applied to an fp16 conv output.
 #include <cuda_fp16.h>
@@ -46,8 +49,30 @@ extern "C" struct SrArgs {
 
 // mode / scales by value: read through a reference to the kernel parameters, every use was a separate load (+6 %
 // on realesrgan-x4plus when mode 0 read its slope per element)
+// SPAN's modes 3 / 4 in their own function: inlined into epi8's per-element loop they cost the RRDB modes 7 %
+// (realesrgan-x4plus 512^2: 214.8 -> 229.1 ms)
+__device__ __noinline__ uint4 epi8_span(uint4 acc, uint4 bv, bool gated, const __half* r) {
+    __align__(16) __half o[8];
+    uint4 rv = make_uint4(0, 0, 0, 0);
+    if (gated) rv = *reinterpret_cast<const uint4*>(r);
+#pragma unroll
+    for (int k = 0; k < 8; ++k) {
+        __half v = __hadd_rn(H8(acc)[k], H8(bv)[k]);
+        float f = __half2float(v);
+        if (gated) {
+            __half gate = __hsub_rn(__float2half_rn(1.f / (1.f + expf(-f))), __float2half_rn(.5f));
+            v = __hmul_rn(__hadd_rn(v, H8(rv)[k]), gate);
+        } else {
+            v = __float2half_rn(f / (1.f + expf(-f)));
+        }
+        o[k] = v;
+    }
+    return *reinterpret_cast<const uint4*>(o);
+}
+
 __device__ __noinline__ uint4 epi8(uint4 acc, uint4 bv, int mode, float scale, float scale2, const __half* r,
                                    const __half* r2) {
+    if (mode >= 3) return epi8_span(acc, bv, mode == 4, r);
     __align__(16) __half o[8];
     uint4 rv = make_uint4(0, 0, 0, 0), r2v = make_uint4(0, 0, 0, 0);
     if (mode >= 1) {
