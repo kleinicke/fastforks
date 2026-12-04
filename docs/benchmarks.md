@@ -1269,7 +1269,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | sam-vit-b | 168 | 98.2 | 46.6 | 31.9 | 3.1x | 1.5x | 1769 / 1802 | 365 / 400 | 359 / 380 |
 | sam-vit-h | 734 | 306 | 211 | 124 | 2.5x | 1.7x | 5295 / 5404 | 1472 / 1504 | 1457 / 1524 |
 | sam-vit-l | 406 | 197 | 113 | 70.3 | 2.8x | 1.6x | 3411 / 3464 | 821 / 882 | 811 / 842 |
-| sam2.1-hiera-base-plus | 107 | 47.2 | 31.9 | 24.8 | 1.9x | 1.3x | 823 / 870 | 400 / 444 | 414 / 464 |
+| sam2.1-hiera-base-plus | 107 | 47.2 | 31.9 | 22.6 | 2.1x | 1.4x | 823 / 870 | 400 / 444 | 420 / 464 |
 | sam2.1-hiera-large | 242 | 86.4 | 68.0 | 48.6 | 1.8x | 1.4x | 1656 / 1724 | 730 / 768 | 748 / 768 |
 | sam2.1-hiera-small | 74.8 | 41.8 | 18.8 | 15.6 | 2.7x | 1.2x | 618 / 662 | 318 / 366 | 330 / 386 |
 | sam2.1-hiera-tiny | 66.3 | 38.0 | 16.6 | 13.9 | 2.7x | 1.2x | 577 / 636 | 304 / 382 | 316 / 362 |
@@ -2703,7 +2703,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | sam-vit-b | 1024x1024 | 46.6 ms | 40.9 ms | 27.3 ms (image encoder only) | 31.9 ms | 14.5 s | 36.4 s | 365 / 400 | 362 / 400 | 359 / 380 | 545 / 582 |
 | sam-vit-h | 1024x1024 | 211 ms | 188 ms | 124 ms (image encoder only) | 124 ms | 42.6 s | 69.7 s | 1472 / 1504 | 1436 / 1484 | 1457 / 1524 | 2744 / 2784 |
 | sam-vit-l | 1024x1024 | 113 ms | 97.2 ms | 67.5 ms (image encoder only) | 70.3 ms | 32.9 s | 53.4 s | 821 / 882 | 793 / 862 | 811 / 842 | 1453 / 1520 |
-| sam2.1-hiera-base-plus | 1024x1024 | 31.9 ms | 26.4 ms | 16.7 ms (image encoder only) | 24.8 ms | 28.3 s | 43.7 s | 400 / 444 | 365 / 404 | 414 / 464 | 588 / 620 |
+| sam2.1-hiera-base-plus | 1024x1024 | 31.9 ms | 26.4 ms | 16.7 ms (image encoder only) | 22.6 ms | 28.3 s | 43.7 s | 400 / 444 | 365 / 404 | 420 / 464 | 588 / 620 |
 | sam2.1-hiera-large | 1024x1024 | 68.0 ms | 59.5 ms | 38.1 ms (image encoder only) | 48.6 ms | 38.9 s | 55.3 s | 730 / 768 | 678 / 748 | 748 / 768 | 1212 / 1232 |
 | sam2.1-hiera-small | 1024x1024 | 18.8 ms | 14.9 ms | 9.93 ms (image encoder only) | 15.6 ms | 24.5 s | 40.2 s | 318 / 366 | 283 / 326 | 330 / 386 | 429 / 452 |
 | sam2.1-hiera-tiny | 1024x1024 | 16.6 ms | 14.2 ms | 8.56 ms (image encoder only) | 13.9 ms | 13.4 s | 34.1 s | 304 / 382 | 270 / 322 | 316 / 362 | 414 / 446 |
