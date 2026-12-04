@@ -3117,6 +3117,8 @@ Every model, `portable` and `kernels`, on a synthetic input of the size in the c
 on the 16 GB GPU. Fixed-input models (classification, DINO features) run only at their native size: see their speed table above. The 12 MP column probes the largest size
 that fits. Depth-anything-v2, midas-dpt-beit-large-512 and zoedepth-nk resize to their working resolution: time depends on the aspect ratio, not the input pixels (12 MP is 4:3, so it is faster than 1080p at 16:9). Measured 2026-10/11 on main at the time; the fixed-input table and the GREAT-IGEV and IGEV++ rows are from 2026-11-03, and the other columns have not been re-measured since.
 
+Rows at the end of the table (added 2026-12-04, RTX 5060 Ti) were measured only at 480x640 and 1080x1920 (`-` = not run).
+
 <!-- sizes:begin (tools/bench_sizes.py docs) -->
 Cells: median ms / peak allocated MiB / peak reserved MiB (incl. weights). OOM = out of memory; SKIPPED =
 a smaller size already failed; TIMEOUT = the call did not finish in a 170 s GPU-lock step; - = not run (the
@@ -3408,5 +3410,391 @@ size is outside the model's range).
 | igev-plusplus-middlebury | kernels | 88.7 ms / 357 / 1092 | 240.5 ms / 830 / 1210 | 535.0 ms / 1799 / 2464 | 3140.6 ms (n=3) / 8419 / 9752 |
 | igev-plusplus-sceneflow | portable | 201.0 ms / 354 / 612 | 606.2 ms / 987 / 1662 | 1534.9 ms / 2172 / 3496 | OOM |
 | igev-plusplus-sceneflow | kernels | 88.6 ms / 357 / 1092 | 240.6 ms / 830 / 1210 | 535.4 ms / 1799 / 2464 | 3143.9 ms (n=3) / 8419 / 9752 |
+| aliked-flexglue | portable | 123.6 ms / 1452 / 1554 | - | 117.0 ms / 1272 / 1320 | - |
+| aliked-flexglue | kernels | 114.1 ms / 539 / 1004 | - | 108.9 ms / 522 / 766 | - |
+| aliked-lightglue | portable | 47.5 ms / 1291 / 1454 | - | 34.7 ms / 1030 / 1124 | - |
+| aliked-lightglue | kernels | 29.7 ms / 401 / 506 | - | 23.4 ms / 351 / 410 | - |
+| any2full-b | portable | 23.3 ms / 520 / 640 | - | 32.6 ms / 606 / 762 | - |
+| any2full-b | kernels | 15.4 ms / 408 / 520 | - | 21.3 ms / 462 / 566 | - |
+| any2full-l | portable | 59.0 ms / 1134 / 1286 | - | 83.0 ms / 1262 / 1456 | - |
+| any2full-l | kernels | 36.9 ms / 1004 / 1202 | - | 50.3 ms / 1092 / 1308 | - |
+| any2full-s | portable | 12.1 ms / 250 / 298 | - | 14.6 ms / 318 / 358 | - |
+| any2full-s | kernels | 9.4 ms / 157 / 232 | - | 10.4 ms / 195 / 276 | - |
+| anycalib-pinhole | portable | 28.2 ms / 693 / 704 | - | 28.6 ms / 712 / 746 | - |
+| anycalib-pinhole | kernels | 27.9 ms / 692 / 718 | - | 27.7 ms / 710 / 768 | - |
+| ben2 | portable | 108.5 ms / 1157 / 1814 | - | 108.9 ms / 1177 / 1822 | - |
+| ben2 | kernels | 70.4 ms / 937 / 1092 | - | 70.6 ms / 958 / 1124 | - |
+| big-lama | portable | 32.2 ms / 238 / 314 | - | 213.1 ms / 988 / 1328 | - |
+| big-lama | kernels | 29.1 ms / 238 / 316 | - | 169.4 ms / 988 / 1328 | - |
+| birefnet | portable | 119.0 ms / 989 / 1260 | - | 119.2 ms / 1009 / 1260 | - |
+| birefnet | kernels | 83.3 ms / 1055 / 1280 | - | 83.5 ms / 1075 / 1292 | - |
+| birefnet-lite | portable | 50.8 ms / 563 / 756 | - | 50.9 ms / 584 / 792 | - |
+| birefnet-lite | kernels | 36.8 ms / 589 / 664 | - | 37.0 ms / 608 / 688 | - |
+| clip-b16-laion2b | portable | 7.2 ms / 245 / 336 | - | 91.8 ms / 458 / 564 | - |
+| clip-b16-laion2b | kernels | 5.6 ms / 239 / 256 | - | 77.0 ms / 399 / 412 | - |
+| clip-b16-openai | portable | 7.5 ms / 252 / 336 | - | 99.6 ms / 506 / 612 | - |
+| clip-b16-openai | kernels | 5.6 ms / 240 / 256 | - | 76.8 ms / 399 / 412 | - |
+| clip-h14-dfn5b | portable | 62.1 ms / 1350 / 1614 | - | 851.2 ms / 1842 / 2208 | - |
+| clip-h14-dfn5b | kernels | 41.9 ms / 1308 / 1434 | - | 672.7 ms / 1631 / 1788 | - |
+| clip-h14-laion2b | portable | 58.6 ms / 1334 / 1598 | - | 808.2 ms / 1738 / 2104 | - |
+| clip-h14-laion2b | kernels | 42.2 ms / 1307 / 1436 | - | 674.8 ms / 1630 / 1790 | - |
+| clip-l14-datacompxl | portable | 29.3 ms / 676 / 768 | - | 395.6 ms / 1004 / 1152 | - |
+| clip-l14-datacompxl | kernels | 21.1 ms / 670 / 690 | - | 328.1 ms / 931 / 994 | - |
+| clip-l14-dfn2b | portable | 31.2 ms / 689 / 782 | - | 421.9 ms / 1087 / 1236 | - |
+| clip-l14-dfn2b | kernels | 20.9 ms / 671 / 690 | - | 327.1 ms / 931 / 994 | - |
+| clip-l14-laion2b | portable | 29.3 ms / 676 / 768 | - | 395.4 ms / 1004 / 1152 | - |
+| clip-l14-laion2b | kernels | 21.0 ms / 670 / 690 | - | 327.6 ms / 931 / 994 | - |
+| clip-l14-openai | portable | 31.1 ms / 689 / 782 | - | 421.8 ms / 1087 / 1236 | - |
+| clip-l14-openai | kernels | 20.9 ms / 671 / 690 | - | 327.1 ms / 931 / 994 | - |
+| codeformer | portable | - | - | input error | - |
+| codeformer | kernels | - | - | input error | - |
+| convnext_base.fb_in22k | portable | 7.1 ms / 258 / 324 | - | 45.7 ms / 599 / 828 | - |
+| convnext_base.fb_in22k | kernels | 5.6 ms / 243 / 266 | - | 31.1 ms / 475 / 640 | - |
+| convnext_large.fb_in22k | portable | 11.9 ms / 496 / 562 | - | 79.3 ms / 987 / 1244 | - |
+| convnext_large.fb_in22k | kernels | 9.1 ms / 468 / 524 | - | 59.1 ms / 796 / 884 | - |
+| convnext_small.fb_in22k | portable | 5.8 ms / 181 / 242 | - | 32.3 ms / 446 / 648 | - |
+| convnext_small.fb_in22k | kernels | 4.3 ms / 164 / 178 | - | 22.9 ms / 349 / 428 | - |
+| convnext_tiny.fb_in22k | portable | 3.4 ms / 135 / 162 | - | 20.9 ms / 401 / 568 | - |
+| convnext_tiny.fb_in22k | kernels | 2.4 ms / 119 / 136 | - | 15.1 ms / 304 / 386 | - |
+| dat-2-x4 | portable | 1195.4 ms / 1374 / 2992 | - | 8932.5 ms (n=3) / 9523 / 12132 | - |
+| dat-2-x4 | kernels | 832.2 ms / 1167 / 1190 | - | 6170.4 ms (n=3) / 7280 / 9468 | - |
+| dat-light-x4 | portable | 256.0 ms / 460 / 712 | - | 1792.9 ms / 3481 / 4566 | - |
+| dat-light-x4 | kernels | 124.2 ms / 420 / 498 | - | 884.1 ms / 2476 / 3234 | - |
+| dat-x4 | portable | 1429.8 ms / 1488 / 3370 | - | 10303.9 ms (n=3) / 9530 / 14562 | - |
+| dat-x4 | kernels | 1019.7 ms / 1174 / 1516 | - | 7443.2 ms (n=3) / 7287 / 9476 | - |
+| dedode-v2-b | portable | 236.1 ms / 1152 / 2282 | - | 236.1 ms / 1193 / 2308 | - |
+| dedode-v2-b | kernels | 159.7 ms / 965 / 1470 | - | 159.7 ms / 1006 / 1560 | - |
+| dedode-v2-g | portable | 380.1 ms / 1754 / 2954 | - | 380.0 ms / 1794 / 3012 | - |
+| dedode-v2-g | kernels | 303.1 ms / 1556 / 2148 | - | 303.3 ms / 1596 / 2314 | - |
+| deim-l-coco | portable | 16.2 ms / 145 / 172 | - | 16.3 ms / 187 / 242 | - |
+| deim-l-coco | kernels | 15.9 ms / 146 / 172 | - | 15.7 ms / 172 / 224 | - |
+| deim-m-coco | portable | 13.5 ms / 119 / 134 | - | 14.2 ms / 165 / 186 | - |
+| deim-m-coco | kernels | 13.5 ms / 120 / 136 | - | 13.5 ms / 145 / 166 | - |
+| deim-n-coco | portable | 10.2 ms / 68 / 82 | - | 10.2 ms / 134 / 144 | - |
+| deim-n-coco | kernels | 10.0 ms / 69 / 82 | - | 9.8 ms / 94 / 120 | - |
+| deim-s-coco | portable | 11.1 ms / 97 / 116 | - | 11.3 ms / 147 / 156 | - |
+| deim-s-coco | kernels | 11.2 ms / 97 / 116 | - | 10.9 ms / 124 / 134 | - |
+| deim-x-coco | portable | 18.5 ms / 221 / 254 | - | 18.8 ms / 248 / 294 | - |
+| deim-x-coco | kernels | 18.4 ms / 223 / 254 | - | 18.4 ms / 248 / 270 | - |
+| depthfm-v1 | portable | 910.8 ms / 4428 / 6978 | - | 7564.5 ms (n=3) / 6020 / 8156 | - |
+| depthfm-v1 | kernels | 354.6 ms / 3669 / 3954 | - | 3406.3 ms (n=3) / 4311 / 5106 | - |
+| dfine-l-coco | portable | 16.3 ms / 145 / 172 | - | 16.4 ms / 187 / 242 | - |
+| dfine-l-coco | kernels | 15.9 ms / 146 / 172 | - | 15.8 ms / 172 / 224 | - |
+| dfine-m-coco | portable | 13.5 ms / 119 / 134 | - | 13.8 ms / 165 / 186 | - |
+| dfine-m-coco | kernels | 13.4 ms / 120 / 136 | - | 13.2 ms / 145 / 166 | - |
+| dfine-n-coco | portable | 10.1 ms / 68 / 82 | - | 10.4 ms / 134 / 144 | - |
+| dfine-n-coco | kernels | 10.0 ms / 69 / 82 | - | 9.8 ms / 94 / 120 | - |
+| dfine-s-coco | portable | 11.1 ms / 97 / 116 | - | 11.2 ms / 147 / 156 | - |
+| dfine-s-coco | kernels | 11.2 ms / 97 / 116 | - | 11.1 ms / 124 / 134 | - |
+| dfine-x-coco | portable | 18.6 ms / 221 / 254 | - | 18.7 ms / 248 / 294 | - |
+| dfine-x-coco | kernels | 19.0 ms / 223 / 256 | - | 18.6 ms / 248 / 270 | - |
+| disk-lightglue | portable | 116.2 ms / 1942 / 2654 | - | 90.4 ms / 1518 / 2052 | - |
+| disk-lightglue | kernels | 45.0 ms / 726 / 844 | - | 37.2 ms / 608 / 834 | - |
+| drct-l-x4 | portable | 1807.2 ms / 1957 / 4234 | - | OOM | - |
+| drct-l-x4 | kernels | 1378.6 ms / 1824 / 3444 | - | 7979.5 ms (n=3) / 3800 / 4552 | - |
+| drct-x4 | portable | 927.3 ms / 1890 / 4150 | - | OOM | - |
+| drct-x4 | kernels | 708.2 ms / 1781 / 3400 | - | 4137.0 ms (n=3) / 3757 / 4508 | - |
+| dwpose-l | portable | 6.7 ms / 134 / 166 | - | 7.7 ms / 206 / 274 | - |
+| dwpose-l | kernels | 4.0 ms / 145 / 218 | - | 4.9 ms / 190 / 292 | - |
+| dwpose-l-384 | portable | 6.6 ms / 172 / 228 | - | 16.2 ms / 303 / 440 | - |
+| dwpose-l-384 | kernels | 5.0 ms / 171 / 238 | - | 9.5 ms / 265 / 444 | - |
+| dwpose-m | portable | 5.7 ms / 98 / 120 | - | 5.6 ms / 164 / 222 | - |
+| dwpose-m | kernels | 3.5 ms / 106 / 130 | - | 3.6 ms / 155 / 230 | - |
+| dwpose-s | portable | 4.8 ms / 71 / 104 | - | 4.8 ms / 130 / 176 | - |
+| dwpose-s | kernels | 3.0 ms / 79 / 102 | - | 3.0 ms / 129 / 174 | - |
+| dwpose-t | portable | 4.5 ms / 62 / 84 | - | 4.5 ms / 113 / 156 | - |
+| dwpose-t | kernels | 2.8 ms / 70 / 104 | - | 2.8 ms / 116 / 154 | - |
+| geocalib-pinhole | portable | 47.8 ms / 251 / 294 | - | 52.4 ms / 321 / 366 | - |
+| geocalib-pinhole | kernels | 49.7 ms / 219 / 276 | - | 53.1 ms / 282 / 328 | - |
+| gfpgan-v1.4 | portable | - | - | input error | - |
+| gfpgan-v1.4 | kernels | - | - | input error | - |
+| grounding-dino-base | portable | 102.4 ms / 1020 / 1320 | - | 114.8 ms / 1101 / 1486 | - |
+| grounding-dino-base | kernels | 83.4 ms / 1020 / 1318 | - | 93.1 ms / 1101 / 1484 | - |
+| hat-s-x4 | portable | 982.5 ms / 1364 / 2792 | - | 6649.5 ms (n=3) / 8757 / 14180 | - |
+| hat-s-x4 | kernels | 694.7 ms / 944 / 1658 | - | 4733.1 ms (n=3) / 2604 / 2816 | - |
+| hat-x4 | portable | 1414.0 ms / 1599 / 3278 | - | 9934.9 ms (n=3) / 10217 / 13588 | - |
+| hat-x4 | kernels | 963.9 ms / 1207 / 1576 | - | 6588.8 ms (n=3) / 3806 / 5070 | - |
+| hrnet-w32 | portable | 17.7 ms / 99 / 142 | - | 16.7 ms / 196 / 248 | - |
+| hrnet-w32 | kernels | 9.4 ms / 101 / 132 | - | 9.5 ms / 162 / 206 | - |
+| hrnet-w32-384 | portable | 17.0 ms / 147 / 188 | - | 29.6 ms / 342 / 396 | - |
+| hrnet-w32-384 | kernels | 9.1 ms / 151 / 218 | - | 16.7 ms / 262 / 388 | - |
+| hrnet-w48 | portable | 17.8 ms / 165 / 208 | - | 25.9 ms / 262 / 312 | - |
+| hrnet-w48 | kernels | 9.4 ms / 167 / 204 | - | 14.7 ms / 227 / 274 | - |
+| hrnet-w48-384 | portable | 18.7 ms / 213 / 262 | - | 58.4 ms / 408 / 512 | - |
+| hrnet-w48-384 | kernels | 16.5 ms / 215 / 258 | - | 31.0 ms / 327 / 426 | - |
+| insid3-vitl16 | portable | 243.5 ms / 968 / 1776 | - | 245.4 ms / 1001 / 1776 | - |
+| insid3-vitl16 | kernels | 142.7 ms / 968 / 1776 | - | 144.0 ms / 1001 / 1776 | - |
+| inspyrenet | portable | 107.4 ms / 1139 / 1852 | - | 107.5 ms / 1159 / 1898 | - |
+| inspyrenet | kernels | 53.7 ms / 1054 / 1530 | - | 53.7 ms / 1075 / 1528 | - |
+| inspyrenet-fast | portable | 39.7 ms / 349 / 474 | - | 38.9 ms / 369 / 524 | - |
+| inspyrenet-fast | kernels | 27.9 ms / 350 / 422 | - | 28.7 ms / 369 / 458 | - |
+| isnet | portable | 17.4 ms / 479 / 498 | - | 17.6 ms / 500 / 514 | - |
+| isnet | kernels | 11.9 ms / 472 / 508 | - | 12.1 ms / 492 / 536 | - |
+| isnet-general-use | portable | 17.4 ms / 479 / 498 | - | 17.6 ms / 500 / 514 | - |
+| isnet-general-use | kernels | 11.9 ms / 472 / 508 | - | 12.1 ms / 492 / 538 | - |
+| lingbot-depth | portable | 283.8 ms / 1502 / 1804 | - | 284.2 ms / 1524 / 1766 | - |
+| lingbot-depth | kernels | 164.9 ms / 1231 / 1344 | - | 165.3 ms / 1253 / 1364 | - |
+| lingbot-depth-dc | portable | 283.9 ms / 1502 / 1804 | - | 284.1 ms / 1524 / 1766 | - |
+| lingbot-depth-dc | kernels | 164.8 ms / 1231 / 1344 | - | 165.2 ms / 1253 / 1364 | - |
+| llmdet-base | portable | 102.2 ms / 1021 / 1322 | - | 114.7 ms / 1103 / 1486 | - |
+| llmdet-base | kernels | 83.7 ms / 1021 / 1320 | - | 93.1 ms / 1103 / 1486 | - |
+| llmdet-large | portable | 363.3 ms / 2190 / 3144 | - | 410.8 ms / 2433 / 3504 | - |
+| llmdet-large | kernels | 276.5 ms / 2190 / 3142 | - | 310.8 ms / 2433 / 3504 | - |
+| llmdet-tiny | portable | 83.3 ms / 901 / 1188 | - | 95.2 ms / 986 / 1280 | - |
+| llmdet-tiny | kernels | 64.7 ms / 902 / 1188 | - | 74.0 ms / 986 / 1280 | - |
+| loftr-indoor | portable | 84.3 ms / 656 / 1374 | - | 79.7 ms / 600 / 892 | - |
+| loftr-indoor | kernels | 60.3 ms / 523 / 954 | - | 63.0 ms / 600 / 770 | - |
+| loftr-outdoor | portable | 109.7 ms / 723 / 1376 | - | 79.2 ms / 591 / 892 | - |
+| loftr-outdoor | kernels | 85.8 ms / 723 / 956 | - | 62.5 ms / 591 / 770 | - |
+| loma-b | portable | 308.1 ms / 1535 / 2430 | - | 291.7 ms / 1575 / 2310 | - |
+| loma-b | kernels | 260.2 ms / 1128 / 1510 | - | 246.1 ms / 1169 / 1668 | - |
+| loma-b128 | portable | 149.5 ms / 868 / 1232 | - | 132.8 ms / 733 / 1160 | - |
+| loma-b128 | kernels | 112.8 ms / 472 / 708 | - | 98.5 ms / 499 / 864 | - |
+| loma-b64 | portable | 128.7 ms / 845 / 1190 | - | 112.4 ms / 708 / 984 | - |
+| loma-b64 | kernels | 102.2 ms / 459 / 686 | - | 88.0 ms / 457 / 766 | - |
+| loma-g | portable | 357.8 ms / 2213 / 3106 | - | 341.5 ms / 2253 / 2966 | - |
+| loma-g | kernels | 306.0 ms / 1468 / 1842 | - | 292.1 ms / 1510 / 1916 | - |
+| loma-l | portable | 318.6 ms / 1674 / 2562 | - | 302.1 ms / 1715 / 2424 | - |
+| loma-l | kernels | 270.5 ms / 1197 / 1578 | - | 256.7 ms / 1238 / 1752 | - |
+| loma-r | portable | 308.1 ms / 1535 / 2430 | - | 291.6 ms / 1575 / 2310 | - |
+| loma-r | kernels | 260.0 ms / 1128 / 1510 | - | 246.1 ms / 1169 / 1664 | - |
+| lotus-normal-d-v1-1 | portable | 299.7 ms / 2733 / 3228 | - | 226.3 ms / 2539 / 2964 | - |
+| lotus-normal-d-v1-1 | kernels | 128.8 ms / 2482 / 3028 | - | 96.6 ms / 2283 / 2432 | - |
+| lotus-normal-g-v1-1 | portable | 299.9 ms / 2733 / 3228 | - | 226.4 ms / 2539 / 2964 | - |
+| lotus-normal-g-v1-1 | kernels | 128.7 ms / 2482 / 3028 | - | 96.8 ms / 2283 / 2432 | - |
+| lw-detr-large-coco | portable | 10.2 ms / 203 / 230 | - | 10.0 ms / 229 / 262 | - |
+| lw-detr-large-coco | kernels | 10.4 ms / 190 / 224 | - | 10.4 ms / 218 / 246 | - |
+| lw-detr-medium-coco | portable | 8.9 ms / 126 / 150 | - | 8.8 ms / 165 / 180 | - |
+| lw-detr-medium-coco | kernels | 8.8 ms / 126 / 150 | - | 8.8 ms / 165 / 182 | - |
+| lw-detr-small-coco | portable | 8.8 ms / 85 / 112 | - | 8.8 ms / 138 / 162 | - |
+| lw-detr-small-coco | kernels | 8.9 ms / 85 / 112 | - | 8.9 ms / 138 / 162 | - |
+| lw-detr-tiny-coco | portable | 7.4 ms / 78 / 106 | - | 7.4 ms / 133 / 160 | - |
+| lw-detr-tiny-coco | kernels | 7.5 ms / 78 / 106 | - | 7.5 ms / 133 / 160 | - |
+| lw-detr-xlarge-coco | portable | 12.1 ms / 349 / 386 | - | 12.4 ms / 375 / 398 | - |
+| lw-detr-xlarge-coco | kernels | 10.6 ms / 337 / 370 | - | 10.7 ms / 363 / 382 | - |
+| marigold-normals-lcm-v0-1 | portable | 300.0 ms / 2734 / 3222 | - | 226.1 ms / 2538 / 2958 | - |
+| marigold-normals-lcm-v0-1 | kernels | 128.9 ms / 2485 / 3002 | - | 96.8 ms / 2286 / 2406 | - |
+| matanyone | portable | 159.8 ms / 453 / 558 | - | 844.3 ms / 2083 / 2712 | - |
+| matanyone | kernels | 153.7 ms / 362 / 408 | - | 601.5 ms / 1480 / 1600 | - |
+| mm-grounding-dino-base | portable | 102.0 ms / 1021 / 1322 | - | 114.4 ms / 1103 / 1486 | - |
+| mm-grounding-dino-base | kernels | 83.4 ms / 1021 / 1320 | - | 93.1 ms / 1103 / 1486 | - |
+| mm-grounding-dino-large | portable | 363.4 ms / 2190 / 3144 | - | 411.4 ms / 2433 / 3504 | - |
+| mm-grounding-dino-large | kernels | 276.5 ms / 2190 / 3142 | - | 310.8 ms / 2433 / 3504 | - |
+| nafnet-sidd | portable | 72.7 ms / 628 / 704 | - | 568.8 ms / 2951 / 3384 | - |
+| nafnet-sidd | kernels | 26.6 ms / 476 / 552 | - | 192.9 ms / 1421 / 1756 | - |
+| omni-dc | portable | 167.4 ms / 1644 / 2578 | - | 780.4 ms / 4978 / 9354 | - |
+| omni-dc | kernels | 125.1 ms / 1647 / 2406 | - | 729.2 ms / 4880 / 6606 | - |
+| owlv2-b16 | portable | 30.3 ms / 417 / 458 | - | 31.8 ms / 451 / 528 | - |
+| owlv2-b16 | kernels | 23.1 ms / 416 / 472 | - | 24.9 ms / 451 / 568 | - |
+| owlv2-l14 | portable | 155.0 ms / 1026 / 1184 | - | 156.8 ms / 1050 / 1190 | - |
+| owlv2-l14 | kernels | 109.0 ms / 1026 / 1168 | - | 110.8 ms / 1051 / 1170 | - |
+| pe-core-b16-224 | portable | 8.5 ms / 267 / 356 | - | 110.6 ms / 526 / 634 | - |
+| pe-core-b16-224 | kernels | 5.9 ms / 257 / 274 | - | 78.8 ms / 463 / 528 | - |
+| real-hat-gan-x4 | portable | 1413.3 ms / 1599 / 3278 | - | 9934.1 ms (n=3) / 10217 / 13588 | - |
+| real-hat-gan-x4 | kernels | 964.3 ms / 1207 / 1576 | - | 6589.9 ms (n=3) / 3806 / 5070 | - |
+| realesr-general-x4v3 | portable | 34.2 ms / 146 / 246 | - | 224.0 ms / 976 / 1534 | - |
+| realesr-general-x4v3 | kernels | 15.0 ms / 146 / 246 | - | 101.2 ms / 976 / 1534 | - |
+| realesrgan-x2plus | portable | 115.5 ms / 206 / 436 | - | 968.5 ms / 576 / 998 | - |
+| realesrgan-x2plus | kernels | 62.0 ms / 193 / 402 | - | 424.2 ms / 576 / 614 | - |
+| realesrgan-x4plus | portable | 560.0 ms / 339 / 588 | - | 4032.4 ms (n=3) / 2096 / 3658 | - |
+| realesrgan-x4plus | kernels | 252.2 ms / 339 / 358 | - | 1693.0 ms / 2096 / 2134 | - |
+| realesrgan-x4plus-anime-6b | portable | 185.4 ms / 316 / 564 | - | 1357.3 ms / 2072 / 3634 | - |
+| realesrgan-x4plus-anime-6b | kernels | 83.7 ms / 315 / 334 | - | 578.1 ms / 2073 / 2110 | - |
+| realplksr-nomoswebphoto-x4 | portable | 214.3 ms / 209 / 302 | - | 1440.0 ms / 1317 / 1866 | - |
+| realplksr-nomoswebphoto-x4 | kernels | 128.0 ms / 209 / 302 | - | 854.0 ms / 1317 / 1866 | - |
+| restormer-derain | portable | 215.3 ms / 832 / 1188 | - | 1543.2 ms / 5089 / 6550 | - |
+| restormer-derain | kernels | 117.5 ms / 827 / 1264 | - | 833.2 ms / 3946 / 5662 | - |
+| restormer-sidd | portable | 214.2 ms / 832 / 1180 | - | 1547.2 ms / 5089 / 7500 | - |
+| restormer-sidd | kernels | 117.6 ms / 827 / 1264 | - | 833.1 ms / 3946 / 5662 | - |
+| retinaface-mobilenet0.25 | portable | 3.6 ms / 15 / 28 | - | 3.6 ms / 86 / 118 | - |
+| retinaface-mobilenet0.25 | kernels | 3.0 ms / 18 / 28 | - | 3.0 ms / 106 / 130 | - |
+| retinaface-resnet50 | portable | 5.0 ms / 198 / 224 | - | 23.9 ms / 413 / 466 | - |
+| retinaface-resnet50 | kernels | 3.2 ms / 195 / 224 | - | 11.2 ms / 386 / 482 | - |
+| rf-detr-keypoint-preview | portable | 16.3 ms / 157 / 200 | - | 15.8 ms / 178 / 212 | - |
+| rf-detr-keypoint-preview | kernels | 16.7 ms / 157 / 200 | - | 16.5 ms / 178 / 212 | - |
+| rf-detr-l-coco | portable | 10.7 ms / 140 / 158 | - | 10.7 ms / 165 / 188 | - |
+| rf-detr-l-coco | kernels | 10.6 ms / 140 / 162 | - | 10.5 ms / 165 / 192 | - |
+| rf-detr-m-coco | portable | 10.7 ms / 126 / 148 | - | 10.7 ms / 151 / 200 | - |
+| rf-detr-m-coco | kernels | 10.7 ms / 126 / 152 | - | 10.6 ms / 151 / 204 | - |
+| rf-detr-n-coco | portable | 9.7 ms / 106 / 114 | - | 9.6 ms / 131 / 186 | - |
+| rf-detr-n-coco | kernels | 9.1 ms / 106 / 116 | - | 9.2 ms / 131 / 186 | - |
+| rf-detr-s-coco | portable | 10.0 ms / 117 / 144 | - | 10.1 ms / 143 / 196 | - |
+| rf-detr-s-coco | kernels | 9.8 ms / 117 / 148 | - | 10.0 ms / 143 / 198 | - |
+| rf-detr-seg-2xl-coco | portable | 20.4 ms / 199 / 360 | - | 20.3 ms / 224 / 384 | - |
+| rf-detr-seg-2xl-coco | kernels | 16.0 ms / 199 / 364 | - | 16.0 ms / 223 / 386 | - |
+| rf-detr-seg-l-coco | portable | 13.9 ms / 140 / 160 | - | 13.9 ms / 166 / 192 | - |
+| rf-detr-seg-l-coco | kernels | 12.3 ms / 140 / 162 | - | 12.4 ms / 165 / 194 | - |
+| rf-detr-seg-m-coco | portable | 13.5 ms / 131 / 152 | - | 13.6 ms / 156 / 204 | - |
+| rf-detr-seg-m-coco | kernels | 12.7 ms / 131 / 156 | - | 12.6 ms / 156 / 206 | - |
+| rf-detr-seg-n-coco | portable | 11.7 ms / 115 / 140 | - | 11.7 ms / 140 / 192 | - |
+| rf-detr-seg-n-coco | kernels | 11.1 ms / 115 / 142 | - | 11.3 ms / 140 / 194 | - |
+| rf-detr-seg-s-coco | portable | 11.7 ms / 122 / 152 | - | 11.7 ms / 147 / 202 | - |
+| rf-detr-seg-s-coco | kernels | 11.4 ms / 122 / 156 | - | 11.3 ms / 147 / 206 | - |
+| rf-detr-seg-xl-coco | portable | 16.9 ms / 167 / 220 | - | 16.9 ms / 193 / 254 | - |
+| rf-detr-seg-xl-coco | kernels | 14.1 ms / 167 / 236 | - | 14.2 ms / 194 / 254 | - |
+| rmbg-2.0 | portable | 119.0 ms / 989 / 1260 | - | 119.2 ms / 1009 / 1260 | - |
+| rmbg-2.0 | kernels | 83.3 ms / 1055 / 1280 | - | 83.5 ms / 1075 / 1292 | - |
+| romav1 | portable | 377.7 ms / 1598 / 1884 | - | 371.6 ms / 1638 / 1936 | - |
+| romav1 | kernels | 201.9 ms / 1601 / 1888 | - | 202.7 ms / 1641 / 1940 | - |
+| romav2 | portable | 544.4 ms / 1993 / 3370 | - | 546.3 ms / 2034 / 3404 | - |
+| romav2 | kernels | 343.6 ms / 1592 / 2524 | - | 344.4 ms / 1632 / 2558 | - |
+| rtdetrv4-l-coco | portable | 16.1 ms / 145 / 172 | - | 16.4 ms / 187 / 242 | - |
+| rtdetrv4-l-coco | kernels | 15.9 ms / 146 / 172 | - | 15.7 ms / 172 / 224 | - |
+| rtdetrv4-m-coco | portable | 13.7 ms / 119 / 134 | - | 13.6 ms / 165 / 186 | - |
+| rtdetrv4-m-coco | kernels | 13.6 ms / 120 / 136 | - | 13.3 ms / 145 / 166 | - |
+| rtdetrv4-s-coco | portable | 11.3 ms / 97 / 116 | - | 11.3 ms / 147 / 158 | - |
+| rtdetrv4-s-coco | kernels | 11.2 ms / 97 / 116 | - | 11.1 ms / 124 / 134 | - |
+| rtdetrv4-x-coco | portable | 18.6 ms / 221 / 254 | - | 18.9 ms / 248 / 294 | - |
+| rtdetrv4-x-coco | kernels | 18.6 ms / 223 / 254 | - | 18.3 ms / 248 / 270 | - |
+| rtmdet-l-coco | portable | 9.2 ms / 171 / 218 | - | 9.4 ms / 183 / 228 | - |
+| rtmdet-l-coco | kernels | 5.7 ms / 156 / 306 | - | 5.9 ms / 189 / 376 | - |
+| rtmdet-m-coco | portable | 7.3 ms / 91 / 112 | - | 7.5 ms / 124 / 144 | - |
+| rtmdet-m-coco | kernels | 4.7 ms / 74 / 158 | - | 4.9 ms / 125 / 230 | - |
+| rtmdet-m-person | portable | 7.3 ms / 90 / 112 | - | 7.6 ms / 124 / 144 | - |
+| rtmdet-m-person | kernels | 4.8 ms / 74 / 158 | - | 5.1 ms / 125 / 230 | - |
+| rtmdet-nano-person | portable | 7.3 ms / 13 / 28 | - | 7.4 ms / 74 / 80 | - |
+| rtmdet-nano-person | kernels | 4.8 ms / 13 / 30 | - | 5.0 ms / 74 / 82 | - |
+| rtmdet-s-coco | portable | 5.9 ms / 47 / 62 | - | 6.0 ms / 91 / 112 | - |
+| rtmdet-s-coco | kernels | 3.9 ms / 38 / 80 | - | 4.2 ms / 93 / 152 | - |
+| rtmdet-tiny-coco | portable | 5.5 ms / 34 / 56 | - | 5.8 ms / 83 / 108 | - |
+| rtmdet-tiny-coco | kernels | 3.7 ms / 25 / 46 | - | 4.3 ms / 83 / 118 | - |
+| rtmdet-x-coco | portable | 12.6 ms / 257 / 290 | - | 12.9 ms / 271 / 304 | - |
+| rtmdet-x-coco | kernels | 7.9 ms / 240 / 396 | - | 8.1 ms / 279 / 468 | - |
+| rtmo-l | portable | 9.8 ms / 169 / 192 | - | 9.9 ms / 211 / 242 | - |
+| rtmo-l | kernels | 7.9 ms / 164 / 194 | - | 7.9 ms / 184 / 232 | - |
+| rtmo-m | portable | 7.4 ms / 116 / 144 | - | 7.3 ms / 168 / 192 | - |
+| rtmo-m | kernels | 6.2 ms / 115 / 148 | - | 6.3 ms / 135 / 200 | - |
+| rtmo-s | portable | 7.4 ms / 85 / 112 | - | 6.4 ms / 142 / 176 | - |
+| rtmo-s | kernels | 6.5 ms / 86 / 112 | - | 5.6 ms / 107 / 144 | - |
+| rtmo-t | portable | 7.4 ms / 63 / 88 | - | 6.5 ms / 122 / 140 | - |
+| rtmo-t | kernels | 6.6 ms / 73 / 88 | - | 5.7 ms / 86 / 138 | - |
+| rtmpose-l | portable | 6.6 ms / 123 / 148 | - | 7.2 ms / 195 / 284 | - |
+| rtmpose-l | kernels | 4.1 ms / 134 / 178 | - | 4.4 ms / 178 / 256 | - |
+| rtmpose-l-384 | portable | 6.5 ms / 160 / 196 | - | 14.9 ms / 292 / 422 | - |
+| rtmpose-l-384 | kernels | 4.6 ms / 160 / 208 | - | 8.3 ms / 253 / 404 | - |
+| rtmpose-l-halpe26 | portable | 6.5 ms / 126 / 148 | - | 7.2 ms / 196 / 284 | - |
+| rtmpose-l-halpe26 | kernels | 4.0 ms / 134 / 218 | - | 4.4 ms / 179 / 294 | - |
+| rtmpose-l-halpe26-384 | portable | 6.5 ms / 161 / 196 | - | 14.9 ms / 293 / 422 | - |
+| rtmpose-l-halpe26-384 | kernels | 4.6 ms / 161 / 224 | - | 8.3 ms / 254 / 444 | - |
+| rtmpose-m | portable | 5.7 ms / 90 / 120 | - | 5.6 ms / 155 / 220 | - |
+| rtmpose-m | kernels | 3.4 ms / 98 / 128 | - | 3.5 ms / 146 / 228 | - |
+| rtmpose-m-384 | portable | 5.7 ms / 124 / 162 | - | 10.5 ms / 225 / 280 | - |
+| rtmpose-m-384 | kernels | 3.5 ms / 127 / 184 | - | 6.3 ms / 203 / 300 | - |
+| rtmpose-m-ap10k | portable | 5.7 ms / 100 / 126 | - | 6.3 ms / 170 / 234 | - |
+| rtmpose-m-ap10k | kernels | 3.5 ms / 108 / 146 | - | 3.9 ms / 159 / 234 | - |
+| rtmpose-m-face6 | portable | 5.7 ms / 105 / 146 | - | 6.7 ms / 177 / 256 | - |
+| rtmpose-m-face6 | kernels | 3.5 ms / 116 / 154 | - | 4.2 ms / 165 / 236 | - |
+| rtmpose-m-halpe26 | portable | 5.6 ms / 91 / 108 | - | 5.7 ms / 156 / 220 | - |
+| rtmpose-m-halpe26 | kernels | 3.5 ms / 99 / 130 | - | 3.5 ms / 148 / 210 | - |
+| rtmpose-m-halpe26-384 | portable | 5.8 ms / 124 / 188 | - | 10.5 ms / 226 / 280 | - |
+| rtmpose-m-halpe26-384 | kernels | 3.5 ms / 129 / 184 | - | 6.3 ms / 205 / 300 | - |
+| rtmpose-m-hand5 | portable | 5.7 ms / 100 / 126 | - | 6.3 ms / 170 / 234 | - |
+| rtmpose-m-hand5 | kernels | 3.5 ms / 109 / 146 | - | 3.9 ms / 159 / 234 | - |
+| rtmpose-s | portable | 4.8 ms / 66 / 86 | - | 4.8 ms / 124 / 162 | - |
+| rtmpose-s | kernels | 3.0 ms / 74 / 98 | - | 3.0 ms / 123 / 158 | - |
+| rtmpose-s-face6 | portable | 4.9 ms / 77 / 94 | - | 4.8 ms / 146 / 196 | - |
+| rtmpose-s-face6 | kernels | 3.0 ms / 87 / 116 | - | 3.0 ms / 143 / 216 | - |
+| rtmpose-s-halpe26 | portable | 4.8 ms / 66 / 86 | - | 4.8 ms / 125 / 162 | - |
+| rtmpose-s-halpe26 | kernels | 3.0 ms / 74 / 100 | - | 3.0 ms / 123 / 164 | - |
+| rtmpose-t | portable | 4.5 ms / 58 / 84 | - | 4.5 ms / 109 / 134 | - |
+| rtmpose-t | kernels | 2.8 ms / 65 / 84 | - | 2.8 ms / 111 / 154 | - |
+| rtmpose-t-face6 | portable | 4.5 ms / 66 / 84 | - | 4.5 ms / 128 / 160 | - |
+| rtmpose-t-face6 | kernels | 2.8 ms / 77 / 104 | - | 2.8 ms / 131 / 182 | - |
+| rtmpose-t-halpe26 | portable | 4.4 ms / 58 / 84 | - | 4.4 ms / 110 / 134 | - |
+| rtmpose-t-halpe26 | kernels | 2.8 ms / 65 / 84 | - | 2.8 ms / 112 / 154 | - |
+| rtmpose-x-halpe26-384 | portable | 9.7 ms / 209 / 278 | - | 26.4 ms / 374 / 532 | - |
+| rtmpose-x-halpe26-384 | kernels | 8.1 ms / 210 / 302 | - | 15.7 ms / 315 / 518 | - |
+| rtmw-l | portable | 11.4 ms / 177 / 210 | - | 15.3 ms / 258 / 322 | - |
+| rtmw-l | kernels | 6.3 ms / 190 / 262 | - | 8.8 ms / 236 / 338 | - |
+| rtmw-l-384 | portable | 12.3 ms / 215 / 280 | - | 31.6 ms / 374 / 622 | - |
+| rtmw-l-384 | kernels | 9.2 ms / 218 / 288 | - | 17.5 ms / 311 / 510 | - |
+| rtmw-m | portable | 9.7 ms / 120 / 140 | - | 10.9 ms / 182 / 260 | - |
+| rtmw-m | kernels | 5.4 ms / 132 / 194 | - | 6.4 ms / 181 / 274 | - |
+| rtmw-x | portable | 12.7 ms / 248 / 300 | - | 23.9 ms / 338 / 416 | - |
+| rtmw-x | kernels | 7.9 ms / 264 / 362 | - | 13.2 ms / 306 / 436 | - |
+| rtmw-x-384 | portable | 19.1 ms / 293 / 354 | - | 50.4 ms / 469 / 692 | - |
+| rtmw-x-384 | kernels | 19.3 ms / 310 / 402 | - | 36.5 ms / 430 / 616 | - |
+| sam-3d-body-dinov3-h | portable | 3716.8 ms (n=3) / 4930 / 5244 | - | 10925.8 ms (n=3) / 5367 / 5664 | - |
+| sam-3d-body-dinov3-h | kernels | 495.0 ms / 2970 / 3074 | - | 1437.7 ms / 3351 / 3530 | - |
+| sapiens2-pose-0.4b | portable | 666.3 ms / 1782 / 2880 | - | 1941.9 ms / 2421 / 4272 | - |
+| sapiens2-pose-0.4b | kernels | 289.2 ms / 1511 / 2094 | - | 867.1 ms / 2007 / 2938 | - |
+| sapiens2-pose-1b | portable | 1836.4 ms / 4228 / 5310 | - | 5468.5 ms (n=3) / 5084 / 7092 | - |
+| sapiens2-pose-1b | kernels | 855.0 ms / 3839 / 4636 | - | 2557.5 ms (n=3) / 4479 / 6064 | - |
+| seedvr2-3b | portable | 2561.2 ms (n=3) / 3739 / 7712 | - | 21326.3 ms (n=3) / 14257 / 15444 | - |
+| seedvr2-3b | kernels | 1589.4 ms / 3247 / 4942 | - | 16040.0 ms (n=3) / 12507 / 14790 | - |
+| seedvr2-7b | portable | 2986.1 ms (n=3) / 4001 / 7712 | - | OOM | - |
+| seedvr2-7b | kernels | 2015.3 ms (n=3) / 3508 / 5304 | - | 18964.3 ms (n=3) / 14535 / 14776 | - |
+| siglip2-so400m14-224 | portable | 41.6 ms / 929 / 1090 | - | 627.2 ms / 1287 / 1514 | - |
+| siglip2-so400m14-224 | kernels | 31.9 ms / 920 / 954 | - | 536.8 ms / 1242 / 1286 | - |
+| span-x2 | portable | 20.4 ms / 570 / 676 | - | 146.9 ms / 3849 / 4254 | - |
+| span-x2 | kernels | 10.1 ms / 273 / 306 | - | 66.3 ms / 1843 / 1880 | - |
+| span-x4 | portable | 21.5 ms / 570 / 676 | - | 153.3 ms / 3849 / 4254 | - |
+| span-x4 | kernels | 11.0 ms / 316 / 346 | - | 72.2 ms / 2127 / 2164 | - |
+| stablenormal-turbo | portable | 319.2 ms / 3413 / 3924 | - | 241.7 ms / 3218 / 3642 | - |
+| stablenormal-turbo | kernels | 139.4 ms / 3168 / 3722 | - | 104.7 ms / 2969 / 3126 | - |
+| swin2sr-x2 | portable | 986.9 ms / 1697 / 2002 | - | 6947.8 ms (n=3) / 10872 / 12932 | - |
+| swin2sr-x2 | kernels | 572.2 ms / 1357 / 1796 | - | 3645.4 ms (n=3) / 4503 / 5740 | - |
+| swin2sr-x4 | portable | 1015.5 ms / 1698 / 3238 | - | 7139.4 ms (n=3) / 10873 / 12932 | - |
+| swin2sr-x4 | kernels | 598.0 ms / 1421 / 3032 | - | 3840.1 ms (n=3) / 8794 / 13936 | - |
+| swin2sr-x4-real | portable | 1033.5 ms / 1697 / 2002 | - | 7304.3 ms (n=3) / 10872 / 12932 | - |
+| swin2sr-x4-real | kernels | 610.2 ms / 1357 / 1796 | - | 3940.2 ms (n=3) / 4503 / 4714 | - |
+| swinir-l-x4-real | portable | 1256.8 ms / 1854 / 2252 | - | 8412.4 ms (n=3) / 11713 / 14148 | - |
+| swinir-l-x4-real | kernels | 941.8 ms / 1854 / 2252 | - | 6438.7 ms (n=3) / 4989 / 5208 | - |
+| swinir-m-x2 | portable | 763.1 ms / 1382 / 1688 | - | 5206.6 ms (n=3) / 8794 / 10638 | - |
+| swinir-m-x2 | kernels | 496.2 ms / 1382 / 1688 | - | 3330.1 ms (n=3) / 4503 / 4724 | - |
+| swinir-m-x4 | portable | 794.0 ms / 1382 / 2924 | - | 5395.6 ms (n=3) / 8796 / 14736 | - |
+| swinir-m-x4 | kernels | 519.1 ms / 1382 / 1688 | - | 3519.2 ms (n=3) / 4504 / 4724 | - |
+| swinir-m-x4-real | portable | 810.0 ms / 1382 / 1688 | - | 5562.1 ms (n=3) / 8794 / 10638 | - |
+| swinir-m-x4-real | kernels | 535.6 ms / 1382 / 1688 | - | 3637.5 ms (n=3) / 4503 / 4724 | - |
+| tipsv2-b14 | portable | 10.0 ms / 236 / 254 | - | 139.3 ms / 422 / 536 | - |
+| tipsv2-b14 | kernels | 7.0 ms / 206 / 222 | - | 87.4 ms / 392 / 474 | - |
+| tipsv2-l14 | portable | 29.9 ms / 659 / 688 | - | 399.1 ms / 891 / 1042 | - |
+| tipsv2-l14 | kernels | 19.1 ms / 664 / 674 | - | 239.4 ms / 914 / 990 | - |
+| u2net | portable | 8.6 ms / 220 / 246 | - | 8.7 ms / 240 / 278 | - |
+| u2net | kernels | 8.3 ms / 140 / 178 | - | 8.6 ms / 161 / 236 | - |
+| u2net-human-seg | portable | 8.6 ms / 220 / 246 | - | 8.6 ms / 240 / 278 | - |
+| u2net-human-seg | kernels | 8.6 ms / 140 / 178 | - | 8.6 ms / 161 / 236 | - |
+| u2netp | portable | 8.4 ms / 118 / 148 | - | 8.3 ms / 139 / 180 | - |
+| u2netp | kernels | 8.8 ms / 51 / 90 | - | 8.8 ms / 75 / 148 | - |
+| uvdoc | portable | 5.0 ms / 35 / 62 | - | 5.3 ms / 99 / 118 | - |
+| uvdoc | kernels | 2.8 ms / 37 / 62 | - | 3.1 ms / 87 / 94 | - |
+| vitmatte-b | portable | 16.4 ms / 391 / 486 | - | 178.1 ms / 715 / 1240 | - |
+| vitmatte-b | kernels | 11.4 ms / 353 / 446 | - | 83.6 ms / 731 / 1134 | - |
+| vitmatte-s | portable | 13.4 ms / 247 / 362 | - | 97.8 ms / 564 / 898 | - |
+| vitmatte-s | kernels | 11.2 ms / 212 / 322 | - | 50.2 ms / 595 / 860 | - |
+| vitpose-base | portable | 7.2 ms / 238 / 256 | - | 17.8 ms / 305 / 424 | - |
+| vitpose-base | kernels | 6.6 ms / 254 / 286 | - | 11.8 ms / 281 / 352 | - |
+| vitpose-base-simple | portable | 7.2 ms / 239 / 280 | - | 17.9 ms / 320 / 390 | - |
+| vitpose-base-simple | kernels | 6.7 ms / 259 / 292 | - | 12.0 ms / 302 / 364 | - |
+| vitpose-plus-base | portable | 7.2 ms / 238 / 256 | - | 17.8 ms / 305 / 424 | - |
+| vitpose-plus-base | kernels | 6.6 ms / 254 / 286 | - | 11.8 ms / 281 / 352 | - |
+| vitpose-plus-huge | portable | 34.7 ms / 1289 / 1428 | - | 101.3 ms / 1383 / 1574 | - |
+| vitpose-plus-huge | kernels | 32.7 ms / 1307 / 1442 | - | 62.5 ms / 1352 / 1536 | - |
+| vitpose-plus-large | portable | 18.7 ms / 657 / 678 | - | 51.8 ms / 736 / 828 | - |
+| vitpose-plus-large | kernels | 17.4 ms / 674 / 706 | - | 33.0 ms / 707 / 774 | - |
+| vitpose-plus-small | portable | 5.1 ms / 103 / 132 | - | 7.8 ms / 166 / 218 | - |
+| vitpose-plus-small | kernels | 4.9 ms / 122 / 140 | - | 6.0 ms / 147 / 208 | - |
+| vjepa2-vitg-fpc64-256 | portable | 69.1 ms / 2042 / 2208 | - | 787.5 ms / 2421 / 2624 | - |
+| vjepa2-vitg-fpc64-256 | kernels | 61.8 ms / 2019 / 2188 | - | 586.3 ms / 2258 / 2460 | - |
+| vjepa2-vitl-fpc64-256 | portable | 23.9 ms / 664 / 696 | - | 290.0 ms / 951 / 1024 | - |
+| vjepa2-vitl-fpc64-256 | kernels | 20.1 ms / 648 / 676 | - | 204.9 ms / 838 / 912 | - |
+| xfeat | portable | 8.1 ms / 111 / 148 | - | 16.6 ms / 189 / 256 | - |
+| xfeat | kernels | no kernels | - | no kernels | - |
+| xfeat-lighterglue | portable | 21.9 ms / 455 / 502 | - | 29.7 ms / 454 / 548 | - |
+| xfeat-lighterglue | kernels | no kernels | - | no kernels | - |
+| yolox-l | portable | 7.7 ms / 155 / 180 | - | 7.9 ms / 177 / 202 | - |
+| yolox-l | kernels | 4.9 ms / 149 / 262 | - | 5.1 ms / 181 / 334 | - |
+| yolox-m | portable | 5.9 ms / 85 / 112 | - | 6.1 ms / 121 / 144 | - |
+| yolox-m | kernels | 3.9 ms / 76 / 162 | - | 4.1 ms / 121 / 232 | - |
+| yolox-s | portable | 4.8 ms / 44 / 62 | - | 5.3 ms / 89 / 112 | - |
+| yolox-s | kernels | 3.2 ms / 39 / 74 | - | 3.8 ms / 89 / 146 | - |
+| yolox-tiny | portable | 4.9 ms / 20 / 36 | - | 5.4 ms / 82 / 108 | - |
+| yolox-tiny | kernels | 3.4 ms / 20 / 46 | - | 3.8 ms / 82 / 118 | - |
+| yolox-x | portable | 11.1 ms / 248 / 272 | - | 11.3 ms / 264 / 308 | - |
+| yolox-x | kernels | 6.9 ms / 238 / 392 | - | 7.1 ms / 270 / 462 | - |
+| yunet-n | portable | 2.7 ms / 14 / 24 | - | 2.9 ms / 96 / 110 | - |
+| yunet-n | kernels | 1.4 ms / 12 / 24 | - | 1.5 ms / 80 / 94 | - |
+| yunet-s | portable | 2.5 ms / 14 / 24 | - | 2.6 ms / 96 / 110 | - |
+| yunet-s | kernels | 1.3 ms / 12 / 24 | - | 1.4 ms / 80 / 94 | - |
 
 <!-- sizes:end -->
