@@ -1,0 +1,20 @@
+## HEAD_LAYOUT=3
+tests/test_golden.py::test_gpu[rtmo-l@1-portable] PASSED                 [ 12%]
+tests/test_golden.py::test_gpu[rtmo-l@1-kernels] PASSED                  [ 25%]
+tests/test_golden.py::test_gpu[rtmo-m@1-portable] PASSED                 [ 37%]
+tests/test_golden.py::test_gpu[rtmo-m@1-kernels] PASSED                  [ 50%]
+tests/test_golden.py::test_gpu[rtmo-s@1-portable] PASSED                 [ 62%]
+tests/test_golden.py::test_gpu[rtmo-s@1-kernels] PASSED                  [ 75%]
+tests/test_golden.py::test_gpu[rtmo-t@1-portable] PASSED                 [ 87%]
+tests/test_golden.py::test_gpu[rtmo-t@1-kernels] PASSED                  [100%]
+====================== 8 passed, 1242 deselected in 3.40s ======================
+## HEAD_LAYOUT=2
+tests/test_golden.py::test_gpu[rtmo-l@1-portable] PASSED                 [ 12%]
+tests/test_golden.py::test_gpu[rtmo-l@1-kernels] PASSED                  [ 25%]
+tests/test_golden.py::test_gpu[rtmo-m@1-portable] PASSED                 [ 37%]
+tests/test_golden.py::test_gpu[rtmo-m@1-kernels] PASSED                  [ 50%]
+tests/test_golden.py::test_gpu[rtmo-s@1-portable] PASSED                 [ 62%]
+tests/test_golden.py::test_gpu[rtmo-s@1-kernels] PASSED                  [ 75%]
+tests/test_golden.py::test_gpu[rtmo-t@1-portable] PASSED                 [ 87%]
+tests/test_golden.py::test_gpu[rtmo-t@1-kernels] PASSED                  [100%]
+====================== 8 passed, 1242 deselected in 3.42s ======================

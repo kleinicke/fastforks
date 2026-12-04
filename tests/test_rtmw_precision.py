@@ -3,7 +3,8 @@
 import torch
 
 from fastforks._optimize import ops
-from fastforks.pose.models.rtmpose.model import _pad_head, _precise_backbone, _precise_conv
+from fastforks.pose.models.rtmpose.model import _precise_backbone, _precise_conv
+from fastforks.shared.padded_conv import pad_out_channels
 
 
 def test_precise_conv_residual_precedes_activation() -> None:
@@ -35,7 +36,7 @@ def test_padded_head_convs_match_and_keep_parameters() -> None:
     x = torch.randn(2, 16, 9, 12)
     want = head(x)
     shapes = {k: v.shape for k, v in head.state_dict().items()}
-    _pad_head(head)
+    pad_out_channels(head)
     assert {k: v.shape for k, v in head.state_dict().items()} == shapes  # same checkpoint keys and shapes
     odd, even = head
     assert odd.get_buffer("padded_weight").shape[0] == 24  # 17 -> 24 output channels
