@@ -122,7 +122,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `crestereo` | crestereo |
 | `cudnn_hacc` | aanet, alexnet, anycalib, anysplat, ben2, bisenet, c_foundationstereo, c_radio, cas_gwcnet, cfnet, clip, coatnet, codeformer, compact, convnextv2, crestereo, dat, davit, dedode, defom_stereo, deit, densenet, depthfm, depthsplat, detr, dfine, dinov2_linear_cls, dlnr, document_figure, drct, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, ema_vfi, eva02, fast_acvnet, fastvit, film, flowseek, focalnet, foundationstereo, geocalib, gfpgan, gimm_vfi, great_igev, gwcnet, hat, hed, hgnetv2, hrnet, igev_plusplus, igev_stereo, inception_v3, isnet, lama, las2, lightglue, lineart, lingbot_map, loftr, loma, lotus, lwdetr, marigold, marigold_normals, megaflow, memfof, metric3d, midas, mlsd, mmseg, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, mocha_stereo, monster, monster_plusplus, mvsanywhere, mvsplat, nafnet, nsfw_vit, perception_encoder, pplcnet, ppocrv5, psmnet, raft, raft_stereo, rcnn, realesrgan, realplksr, recover, regnet, repvit, resnet, resplat, restormer, retinaface, rife, rt_monster_plusplus, rtdetrv2, rtmdet, rtmo, rtmpose, s2m2, sam3, sapiens, sapiens2, sapiens2_normal, sapiens2_pose, sea_raft, segformer, selective_igev, shufflenetv2, shvit, siglip, siglip2, span, squeezenet, stablenormal, starnet, swin, swin2sr, swinir, u2net, unidepth_v2, uvdoc, vgg, vggt, vit, vitmatte, waft, waft_stereo, wd_tagger, yolox, yunet, zoedepth |
 | `cutlass_conv` | aanet, ben2, bisenet, c_foundationstereo, cas_gwcnet, cfnet, codeformer, crestereo, dedode, defom_stereo, dlnr, fast_acvnet, great_igev, gwcnet, hed, igev_plusplus, igev_stereo, isnet, las2, lightglue, lineart, loftr, loma, mlsd, mmseg, mocha_stereo, monster, monster_plusplus, mvsanywhere, ppocrv5, psmnet, raft, raft_stereo, rt_monster_plusplus, sea_raft, selective_igev, u2net, uvdoc, vitmatte, waft, waft_stereo |
-| `cv_resample` | lineart_anime, pidinet, teed |
+| `cv_resample` | anyline, lineart_anime, pidinet, teed |
 | `dat_interaction` | dat |
 | `deform_conv` | aanet, birefnet |
 | `depthsplat_corr` | depthsplat, resplat |
@@ -192,7 +192,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `seg_conv` | mmseg, segnext |
 | `seg_up` | dinov2_linear, eomt, mask2former, matanyone, mmseg, oneformer, sapiens, segformer, segnext |
 | `shift_windows` | drct, hat, swin2sr, swinir |
-| `smish` | teed |
+| `smish` | anyline, teed |
 | `sparse_conv` | moge |
 | `sr_conv` | compact, realesrgan, span |
 | `sr_norm` | dat, drct, hat, swin2sr, swinir |

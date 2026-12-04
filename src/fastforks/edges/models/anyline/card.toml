@@ -35,7 +35,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["edge_components"]
+kernels = ["cv_resample", "edge_components", "smish"]
 mlx_kernels = ["conv_mlx"]  # the direct few-channel conv, Winograd 3x3s
 mlx_dtypes = ["float32", "float16"]
 

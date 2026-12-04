@@ -1241,14 +1241,14 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | time (ms): original | portable | kernels | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|
-| anyline | 585 | 45.2 | 35.0 | 1.3x | 909 / 1002 | 648 / 702 | 648 / 702 |
+| anyline | 585 | 45.2 | 13.6 | 3.3x | 909 / 1002 | 648 / 702 | 249 / 282 |
 | hed | 38.5 | 11.3 | 8.25 | 1.4x | 300 / 324 | 187 / 224 | 193 / 264 |
 | lineart | 29.8 | 18.3 | 15.5 | 1.2x | 221 / 264 | 222 / 284 | 217 / 284 |
 | lineart-anime | 25.2 | 8.36 | 6.50 | 1.3x | 407 / 448 | 241 / 284 | 217 / 244 |
 | lineart-coarse | 30.4 | 18.3 | 15.4 | 1.2x | 221 / 264 | 222 / 284 | 217 / 284 |
 | mlsd | 35.6 | 9.33 | 7.73 | 1.2x | 185 / 212 | 127 / 170 | 127 / 148 |
 | pidinet | 35.9 | 13.1 | 12.3 | 1.1x | 339 / 368 | 328 / 372 | 328 / 392 |
-| teed | 29.6 | 3.95 | 1.31 | 3.0x | 149 / 184 | 122 / 146 | 59 / 84 |
+| teed | 29.6 | 3.95 | 1.26 | 3.1x | 149 / 184 | 122 / 146 | 59 / 84 |
 
 ### Promptable segmentation, synthetic, 1024x1024
 
@@ -2672,8 +2672,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | u2netp | 1080x1920 | 15.1 ms | 5.73 ms | 1.87 ms | 2.92 ms | – | 26.1 s | 139 / 180 | 129 / 144 | 72 / 124 | 206 / 236 |
 | vitmatte-b | 1080x1920 | 180 ms | 157 ms | 108 ms | 83.9 ms | 32.6 s | 48.8 s | 891 / 1036 | 1166 / 1472 | 722 / 790 | 1233 / 1262 |
 | vitmatte-s | 1080x1920 | 102 ms | 81.9 ms | 54.6 ms | 50.2 ms | 31.5 s | 51.3 s | 1401 / 1524 | 1025 / 1284 | 591 / 664 | 876 / 920 |
-| anyline | 1024x1024 | 21.0 ms | 11.6 ms | 12.9 ms (full line map only; memory estimated) | 18.8 ms | 40.0 s | 29.6 s | 362 / 384 | 306 / 346 | 362 / 384 | 528 / 542 |
-| anyline | 1080x1920 | 45.2 ms | 24.6 ms | 23.7 ms (full line map only; memory estimated) | 35.0 ms | 33.3 s | 29.3 s | 648 / 702 | 508 / 548 | 648 / 702 | 625 / 632 |
+| anyline | 1024x1024 | 21.0 ms | 11.6 ms | 12.9 ms (full line map only; memory estimated) | 7.02 ms | 40.0 s | 29.6 s | 362 / 384 | 306 / 346 | 137 / 162 | 528 / 542 |
+| anyline | 1080x1920 | 45.2 ms | 24.6 ms | 23.7 ms (full line map only; memory estimated) | 13.6 ms | 33.3 s | 29.3 s | 648 / 702 | 508 / 548 | 249 / 282 | 625 / 632 |
 | hed | 1024x1024 | 6.02 ms | 4.81 ms | 2.57 ms | 4.44 ms | 9.37 s | 11.6 s | 117 / 146 | 137 / 166 | 121 / 146 | 170 / 178 |
 | hed | 1080x1920 | 11.3 ms | 8.25 ms | 4.96 ms | 8.25 ms | 11.7 s | 13.9 s | 187 / 224 | 197 / 224 | 193 / 264 | 259 / 280 |
 | lineart | 1024x1024 | 9.93 ms | 6.49 ms | 4.80 ms | 8.49 ms | 9.92 s | 10.3 s | 129 / 164 | 117 / 164 | 126 / 186 | 150 / 176 |
@@ -2686,8 +2686,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | mlsd | 1080x1920 | 9.33 ms | 5.18 ms | – | 7.73 ms | 12.2 s | – | 127 / 170 | 159 / 208 | 127 / 148 | – |
 | pidinet | 1024x1024 | 6.59 ms | 5.66 ms | 4.50 ms | 6.37 ms | 12.4 s | 20.4 s | 186 / 228 | 166 / 190 | 186 / 228 | 187 / 200 |
 | pidinet | 1080x1920 | 13.1 ms | 10.6 ms | 9.04 ms | 12.3 ms | 16.1 s | 22.6 s | 328 / 372 | 216 / 246 | 328 / 392 | 307 / 312 |
-| teed | 1024x1024 | 2.47 ms | 1.10 ms | 0.799 ms | 1.22 ms | 9.06 s | 12.5 s | 68 / 88 | 71 / 104 | 32 / 46 | 106 / 120 |
-| teed | 1080x1920 | 3.95 ms | 1.58 ms | 1.95 ms | 1.31 ms | 13.7 s | 13.7 s | 122 / 146 | 103 / 146 | 59 / 84 | 180 / 186 |
+| teed | 1024x1024 | 2.47 ms | 1.10 ms | 0.799 ms | 1.21 ms | 9.06 s | 12.5 s | 68 / 88 | 71 / 104 | 32 / 46 | 106 / 120 |
+| teed | 1080x1920 | 3.95 ms | 1.58 ms | 1.95 ms | 1.26 ms | 13.7 s | 13.7 s | 122 / 146 | 103 / 146 | 59 / 84 | 180 / 186 |
 | clipseg | 1024x1024 | 4.46 ms | 3.19 ms | 1.75 ms (segmentation network on a normalized 352x352 image and precomputed text embedding only) | 2.76 ms | 9.92 s | 39.9 s | 328 / 356 | 348 / 374 | 335 / 362 | 464 / 480 |
 | edgetam | 1024x1024 | 9.33 ms | 6.16 ms | 2.27 ms (image encoder only) | 6.94 ms | 16.9 s | 43.6 s | 126 / 158 | 139 / 162 | 126 / 156 | 165 / 190 |
 | efficientvit-sam-l0 | 1024x1024 | 11.1 ms | 6.44 ms | 5.56 ms, fp32 engine (image encoder only) | 4.55 ms | 25.2 s | 19.9 s | 158 / 190 | 188 / 228 | 164 / 236 | 404 / 428 |

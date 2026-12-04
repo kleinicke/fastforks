@@ -12,14 +12,14 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`anyline`](#anyline) | yes | 35.0 | 702 |
+| [`anyline`](#anyline) | yes | 13.6 | 282 |
 | [`hed`](#hed) | yes | 8.25 | 264 |
 | [`lineart`](#lineart) | no | 15.5 | 284 |
 | [`lineart-anime`](#lineart_anime) | no | 6.50 | 244 |
 | [`lineart-coarse`](#lineart) | no | 15.4 | 284 |
 | [`mlsd`](#mlsd) | yes | 7.73 | 148 |
 | [`pidinet`](#pidinet) | no | 12.3 | 392 |
-| [`teed`](#teed) | yes | 1.31 | 84 |
+| [`teed`](#teed) | yes | 1.26 | 84 |
 
 <a id="anyline"></a>
 
@@ -31,8 +31,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `anyline` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 585<br>45.2<br>35.0<br>24.6<br>23.7 (full line map only; memory estimated) | 909 / 1002<br>648 / 702<br>648 / 702<br>508 / 548<br>625 / 632 |
-| `anyline` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 299<br>21.0<br>18.8<br>11.6<br>12.9 (full line map only; memory estimated) | 509 / 562<br>362 / 384<br>362 / 384<br>306 / 346<br>528 / 542 |
+| `anyline` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 585<br>45.2<br>13.6<br>24.6<br>23.7 (full line map only; memory estimated) | 909 / 1002<br>648 / 702<br>249 / 282<br>508 / 548<br>625 / 632 |
+| `anyline` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 299<br>21.0<br>7.02<br>11.6<br>12.9 (full line map only; memory estimated) | 509 / 562<br>362 / 384<br>137 / 162<br>306 / 346<br>528 / 542 |
 
 <details><summary>Details</summary>
 
@@ -43,7 +43,7 @@ Commercial use: yes.
 - Training data: Not stated for MTEED (TheMistoAI/MistoLine `Anyline/MTEED.pth`, the TEED network).
 - Licence note: The MTEED weights use the OpenRAIL++-M licence: commercial use is allowed but with use restrictions that must be passed on; the training data terms are not checked.
 - Options: `short_side` = 1280 (>= 64; also `resolution`; also `detect_resolution`)
-- Kernel libraries: `edge_components`
+- Kernel libraries: `cv_resample`, `edge_components`, `smish`
 - Variants: `anyline`
 - Outputs: edges
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -51,9 +51,8 @@ Commercial use: yes.
 - `anyline` 1080x1920, first call: portable + torch.compile 33 s (cold Inductor cache), TensorRT fp16 29 s (ONNX + engine).
 - `anyline` 1024x1024, first call: portable + torch.compile 40 s (cold Inductor cache), TensorRT fp16 30 s (ONNX + engine).
 - `anyline` original 1080x1920, original 1024x1024: torch.autocast(float16) around the call; huggingface/controlnet_aux@b1aac318b15c anyline, host OpenCV resize, float post-processing
-- `anyline` portable 1080x1920, kernels 1080x1920: Current native CUDA FP16 latency with reused fusion scratch; exact edge maps on two synthetic and three labeled BSDS inputs in each mode.
+- `anyline` portable 1080x1920: Current native CUDA FP16 latency with reused fusion scratch; exact edge maps on two synthetic and three labeled BSDS inputs in each mode.
 - `anyline` portable 1024x1024: Eager foreground-component filtering reuses its label buffer. FP16 and FP32 outputs match bitwise on the synthetic input and eight BSDS500 images.
-- `anyline` kernels 1024x1024: Existing CUDA kernel mode on one fixed input with five warm calls.
 - `anyline` load / first call: original 0.11 s / 0.622 s, portable 0.17 s / 0.053 s, kernels 0.15 s / 0.515 s (1024x1024)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -382,8 +381,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `teed` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 29.6<br>3.95<br>1.31<br>1.58<br>1.95 | 149 / 184<br>122 / 146<br>59 / 84<br>103 / 146<br>180 / 186 |
-| `teed` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.8<br>2.47<br>1.22<br>1.10<br>0.799 | 89 / 110<br>68 / 88<br>32 / 46<br>71 / 104<br>106 / 120 |
+| `teed` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 29.6<br>3.95<br>1.26<br>1.58<br>1.95 | 149 / 184<br>122 / 146<br>59 / 84<br>103 / 146<br>180 / 186 |
+| `teed` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.8<br>2.47<br>1.21<br>1.10<br>0.799 | 89 / 110<br>68 / 88<br>32 / 46<br>71 / 104<br>106 / 120 |
 
 <details><summary>Details</summary>
 

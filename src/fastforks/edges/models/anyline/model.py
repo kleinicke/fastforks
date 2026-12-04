@@ -24,14 +24,14 @@ import torch.nn.functional as F
 from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import to_device
-from fastforks.edges._runner import Forward, Runner, safe_step, to_detect, to_input
-from fastforks.kernels import edge_components, smish
+from fastforks.edges._runner import Forward, Runner, safe_step, to_detect, to_detect_cuda, to_input
+from fastforks.kernels import edge_components
 from fastforks.shared import mlx_wrap
 from fastforks.shared.quantile import kth_smallest
 from fastforks.shared.teed import TED, edge_map
+from fastforks.shared.teed.fused import FusedTED
 from fastforks.shared.teed.net.Fsmish import smish as smish_fn
-from fastforks.shared.teed.net.ted import DoubleFusion, _DenseLayer
-from fastforks.shared.teed.net.Xsmish import Smish
+from fastforks.shared.teed.net.ted import DoubleFusion
 
 from .params import Params
 
@@ -154,15 +154,6 @@ def _fuse_heads(
     return (smish_fn if act is _activation else act)(second.add_(first).sum(1, keepdim=True))
 
 
-def _dense_layer(
-    layer: _DenseLayer, x: tuple[torch.Tensor, torch.Tensor], act: Callable[[torch.Tensor], torch.Tensor]
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """`_DenseLayer.forward` with the fused Smish in place of the functional one."""
-    x1, x2 = x
-    new_features = torch.nn.Sequential.forward(layer, act(x1))
-    return 0.5 * (new_features + x2), x2
-
-
 class Portable(Runner):
     """Upstream's network in plain PyTorch, float32 or float16 (NCHW); the line art in float32."""
 
@@ -195,23 +186,32 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """Apply the bounded foreground-component kernel to the original network output."""
+    """MTEED on the shared fused TED kernels (`shared.teed.fused`), the CUDA detector input, the fused components.
+
+    1080 x 1920 fp16, RTX 5060 Ti: 22.1 -> 13.6 ms (TensorRT 23.7) (results/2026-12-04_anyline_fused.md).
+    """
 
     fused_components = True
     module = Runner.module
 
     def __init__(self, ctx: Context) -> None:
-        """Portable's network with the fused fp16 Smish kernel (the same fp16 roundings) for its activations."""
+        """Portable's network on the fused fp16 Smish / head kernels (the same fp16 roundings)."""
         super().__init__(ctx)
-        if ctx.device.type == "cuda" and self.dtype == torch.float16:
-            act = smish.Activation(ctx.device)
-            for name, module in list(self.net.named_modules(remove_duplicate=False)):
-                if isinstance(module, Smish):
-                    self.net.set_submodule(name, act)
-                elif isinstance(module, _DenseLayer):
-                    override(module, lambda layer, x: _dense_layer(layer, x, act))
-            self.act = act
-            override(self.net.block_cat, lambda fusion, x: _fuse_heads(fusion, x, act))
+        self.fused = (
+            FusedTED(self.net, ctx.device) if ctx.device.type == "cuda" and self.dtype == torch.float16 else None
+        )
+
+    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
+        """`Portable.__call__` with the CUDA detector input and the fused network."""
+        if self.fused is None:
+            return super().__call__(image)
+        x = to_detect_cuda(image, self.ctx.params.short_side)
+        if x.shape[-2] % 4 or x.shape[-1] % 4:  # the fused head needs sides multiples of 4
+            base = safe_step(edge_map(self.net(x.to(self.dtype).contiguous(memory_format=torch.channels_last))), 2)
+        else:
+            base = self.fused(x, 2)
+        top = line_art(x, fused=True)
+        return {"edges": to_input(torch.where(top > 0, 1 - (1 - top) * (1 - base), base), image)}
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

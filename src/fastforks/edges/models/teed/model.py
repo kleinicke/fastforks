@@ -13,14 +13,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import torch
-import torch.nn.functional as F
 
 from fastforks.edges._runner import Forward, Runner, safe_step, to_detect, to_detect_cuda, to_input
 from fastforks.kernels import smish
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.teed import TED, edge_map
-from fastforks.shared.teed.net.Xsmish import Smish
+from fastforks.shared.teed.fused import FusedTED
 
 from .params import Params
 
@@ -82,13 +81,7 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Channels-last weights (cuDNN's fp16 convs run NHWC) and the fused kernels."""
         super().__init__(ctx)
-        for name, module in list(self.net.named_modules(remove_duplicate=False)):
-            if isinstance(module, Smish):  # the fallback path for sides not multiples of 4
-                self.net.set_submodule(name, smish.Activation(ctx.device))
-        self.net.to(memory_format=torch.channels_last)
-        self.head = smish.Head(self.net.block_cat, ctx.device)
-        ups = (self.net.up_block_1, self.net.up_block_2, self.net.up_block_3)
-        self.out_bias = torch.cat([u.features[-1].bias.detach() for u in ups])
+        self.fused = FusedTED(self.net, ctx.device)
         self.graphs = SmallShapeGraphs(self._run, pixels=GRAPH_PIXELS, enabled=ctx.params.cuda_graphs)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
@@ -109,42 +102,7 @@ class Kernels(Portable):
         """`TED.forward` + `Portable._edges`, fused."""
         if x.shape[-2] % 4 or x.shape[-1] % 4:  # the outputs need portable's resizes
             return Portable._edges(self, x.contiguous(memory_format=torch.channels_last))  # noqa: SLF001
-        n = self.net
-        x = x.to(self.dtype, memory_format=torch.channels_last)
-        block_1 = smish.bias_act(
-            _conv(n.block_1.conv2, smish.bias_act(_conv(n.block_1.conv1, x), n.block_1.conv1.bias, mode=1)),
-            n.block_1.conv2.bias,
-            mode=1,
-        )
-        block_2 = _conv(n.block_2.conv1, block_1)
-        block_2 = smish.bias_act(
-            _conv(n.block_2.conv2, smish.bias_act(block_2, n.block_2.conv1.bias, mode=1)), n.block_2.conv2.bias
-        )
-        block_2_down, add = smish.pool_add_smish(block_2, _conv(n.side_1.conv, block_1), n.side_1.conv.bias)
-        dense = n.dblock_3.denselayer1
-        new = _conv(dense.conv2, smish.bias_act(_conv(dense.conv1, add), dense.conv1.bias, mode=1))
-        pre = n.pre_dense_3.conv
-        block_3 = smish.bias_act(new, dense.conv2.bias, _conv(pre, block_2_down), pre.bias, mode=2)
-        outputs = [_up(n.up_block_1, block_1), _up(n.up_block_2, block_2), _up(n.up_block_3, block_3)]
-        return self.head(outputs, self.out_bias, self.ctx.params.safe_steps)
-
-
-def _conv(m: torch.nn.Conv2d | torch.nn.ConvTranspose2d, x: torch.Tensor) -> torch.Tensor:
-    """`m(x)` without its bias."""
-    if isinstance(m, torch.nn.ConvTranspose2d):
-        return F.conv_transpose2d(x, m.weight, None, m.stride, m.padding, m.output_padding, m.groups, m.dilation)
-    return F.conv2d(x, m.weight, None, m.stride, m.padding, m.dilation, m.groups)
-
-
-def _up(block: torch.nn.Module, x: torch.Tensor) -> torch.Tensor:
-    """`UpConvBlock` (1 x 1 conv, Smish, transposed conv per step) without the last bias (the head adds it)."""
-    layers = list(block.features)
-    for i in range(0, len(layers), 3):
-        conv, _, up = layers[i : i + 3]
-        if i:
-            x = smish.bias_act(x, layers[i - 1].bias)
-        x = _conv(up, smish.bias_act(_conv(conv, x), conv.bias, mode=1))
-    return x
+        return self.fused(x, self.ctx.params.safe_steps)
 
 
 class _OneImage(Portable):
