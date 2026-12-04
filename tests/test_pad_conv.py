@@ -1,14 +1,17 @@
 """`pad_conv`: dpt_fused's conv / deconvolution GEMM / bilinear writing replicate-padded (and ReLU'd) maps are
 bit-equal to the `dpt_fused` result + MoGe's `_pad` copy pass, per kernel and for whole MoGe ConvStacks (neck levels
-and head, residual blocks, both resamplers, a level without blocks, 1-pixel-wide grids)."""
+and head, residual blocks, both resamplers, a level without blocks, 1-pixel-wide grids). The fp32-accumulating precise
+convs (`shared.precise_conv`, RTMW-X / RTMO) match a float32 reference to the fp16 output rounding."""
 
 import pytest
 import torch
+import torch.nn.functional as F
 
 from fastforks.depth.models.moge.model import _FusedStack, _pad
 from fastforks.depth.models.moge.net import ConvStack
 from fastforks.kernels import dpt_fused, pad_conv
 from fastforks.kernels.dpt_fused import ACT_RELU
+from fastforks.shared import precise_conv
 
 pytestmark = pytest.mark.gpu
 GRIDS = [(1, 9, 13), (2, 1, 5), (1, 6, 1), (1, 37, 49)]
@@ -70,3 +73,29 @@ def test_moge_stack_is_bit_equal(b: int, h: int, w: int) -> None:
         assert torch.equal(a, e)
     levels = [_randn(b, h << i, w << i, c) for i, c in enumerate((64, 32, 16))]
     assert torch.equal(new.head(levels), old.head(levels))
+
+
+_ACTS = {0: lambda y: y, 3: F.silu, 4: F.hardswish}
+
+
+@pytest.mark.parametrize(("k", "r", "stride"), [(64, 3, 1), (64, 3, 2), (192, 3, 2), (192, 1, 1), (96, 1, 1)])
+@pytest.mark.parametrize("act", sorted(_ACTS))
+@pytest.mark.parametrize("residual", [False, True])
+@torch.inference_mode()
+def test_precise_conv_matches_float32(k: int, r: int, stride: int, act: int, *, residual: bool) -> None:
+    torch.manual_seed(k + r + stride + act)
+    cl = torch.channels_last
+    x = torch.randn(2, 48, 19, 23, device="cuda").half().contiguous(memory_format=cl)
+    w = (torch.randn(k, 48, r, r, device="cuda") * 0.1).half().contiguous(memory_format=cl)
+    b = torch.randn(k, device="cuda").half()
+    pad = r // 2
+    ref = F.conv2d(x.float(), w.float(), b.float(), stride, pad)
+    res = torch.randn_like(ref).half().contiguous(memory_format=cl) if residual else None
+    ref = _ACTS[act](ref if res is None else ref + res.float())
+    y = precise_conv.conv(x, w, b, res, (pad, pad), (stride, stride), act)
+    torch.testing.assert_close(y.float(), ref, rtol=1e-3, atol=2e-3)  # one fp16 rounding
+    buf = torch.zeros(2, k + 16, *y.shape[2:], device="cuda", dtype=torch.half).contiguous(memory_format=cl)
+    out = precise_conv.conv(x, w, b, res, (pad, pad), (stride, stride), act, out=buf[:, 8 : 8 + k])
+    assert torch.equal(out, y)  # a channel slice of a channels-last buffer, as `conv_fused_into`
+    assert not buf[:, :8].any()
+    assert not buf[:, 8 + k :].any()

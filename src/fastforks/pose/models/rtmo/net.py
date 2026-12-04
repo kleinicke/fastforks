@@ -219,13 +219,21 @@ class Neck(nn.Module):
 
     def forward(self, feats: tuple[torch.Tensor, torch.Tensor, torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
         """The two projected maps (strides 16, 32) of the backbone's three."""
-        p3, p4, p5 = (proj(f) for proj, f in zip(self.input_proj, feats, strict=True))
+        return self.fuse(feats[0], feats[1], self.encoded(feats[2]))
+
+    def encoded(self, f5: torch.Tensor) -> torch.Tensor:
+        """The projected stride-32 map after the encoder layer."""
+        p5 = self.input_proj[2](f5)
         b, c, h, w = p5.shape
-        p5 = (
+        return (
             self.encoder(p5.flatten(2).transpose(1, 2), self.positions(h, w).to(p5.dtype))
             .transpose(1, 2)
             .reshape(b, c, h, w)
         )
+
+    def fuse(self, f3: torch.Tensor, f4: torch.Tensor, p5: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """The conv part: projections of the stride-8 / 16 maps, top-down and bottom-up passes, output projections."""
+        p3, p4 = self.input_proj[0](f3), self.input_proj[1](f4)
         t5 = self.lateral_convs[0](p5)
         t4 = self.lateral_convs[1](self.fpn_blocks[0](torch.cat([F.interpolate(t5, scale_factor=2.0), p4], 1)))
         t3 = self.fpn_blocks[1](torch.cat([F.interpolate(t4, scale_factor=2.0), p3], 1))
@@ -255,22 +263,27 @@ class Head(nn.Module):
 
     def forward(self, feats: tuple[torch.Tensor, torch.Tensor]) -> tuple[torch.Tensor, ...]:
         """Per grid cell (the maps row by row, stride 16 first): `[B, N]`, `[B, N, 4]`, `[B, N, K]`, `[B, N, C]`."""
-        outs: list[list[torch.Tensor]] = [[], [], [], []]
-        for i, f in enumerate(feats):
-            cls, reg = f.chunk(2, 1)
-            pose = self.conv_pose[i](reg)
-            o, logit = cast("nn.Conv2d", self.out_cls[i]), self.conv_cls[i](cls)
-            if exporting_for_mlx() or logit.device.type == "mps":
-                # the person score logit in float32 (one channel): a float16 logit near 3 rounds by 2e-3, ~1e-4 of
-                # score. MLX and MPS only: their float16 runs need it for the limits; CUDA keeps the module's conv
-                logit = F.conv2d(to_float32(logit), to_float32(o.weight), to_float32(cast("torch.Tensor", o.bias)))
-            else:
-                logit = o(logit)
-            maps = (logit, self.out_bbox[i](pose))
-            for out, m in zip(outs, (*maps, self.out_kpt_vis[i](pose), self.out_pose[i](pose)), strict=True):
-                out.append(m.flatten(2).transpose(1, 2))
-        cls, box, vis, vec = (torch.cat(o, 1) for o in outs)
-        return cls[..., 0], box, vis, vec
+        f32 = exporting_for_mlx() or feats[0].device.type == "mps"
+        return cells([self.maps(i, f, f32_logit=f32) for i, f in enumerate(feats)])
+
+    def maps(self, i: int, f: torch.Tensor, *, f32_logit: bool = False) -> tuple[torch.Tensor, ...]:
+        """Map `i`'s person logit, box, keypoint visibility and pose vector maps `[B, *, h, w]`."""
+        cls, reg = f.chunk(2, 1)
+        pose = self.conv_pose[i](reg)
+        o, logit = cast("nn.Conv2d", self.out_cls[i]), self.conv_cls[i](cls)
+        if f32_logit:
+            # the person score logit in float32 (one channel): a float16 logit near 3 rounds by 2e-3, ~1e-4 of
+            # score. MLX and MPS only: their float16 runs need it for the limits; CUDA keeps the module's conv
+            logit = F.conv2d(to_float32(logit), to_float32(o.weight), to_float32(cast("torch.Tensor", o.bias)))
+        else:
+            logit = o(logit)
+        return logit, self.out_bbox[i](pose), self.out_kpt_vis[i](pose), self.out_pose[i](pose)
+
+
+def cells(maps: list[tuple[torch.Tensor, ...]]) -> tuple[torch.Tensor, ...]:
+    """`Head.forward`'s per-cell outputs of the per-map `Head.maps`: the maps row by row, stride 16 first."""
+    cls, box, vis, vec = (torch.cat([m.flatten(2).transpose(1, 2) for m in ms], 1) for ms in zip(*maps, strict=True))
+    return cls[..., 0], box, vis, vec
 
 
 class DCC(nn.Module):

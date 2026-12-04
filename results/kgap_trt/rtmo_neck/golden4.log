@@ -1,0 +1,7 @@
+VARIANT neck/head 1 0 (precise neck)
+tests/test_golden.py::test_gpu[rtmo-t@1-kernels] PASSED                  [ 25%]
+tests/test_golden.py::test_gpu[rtmo-s@1-kernels] PASSED                  [ 50%]
+tests/test_golden.py::test_gpu[rtmo-m@1-kernels] PASSED                  [ 75%]
+tests/test_golden.py::test_gpu[rtmo-l@1-kernels] PASSED                  [100%]
+============================== 4 passed in 3.06s ===============================
+rc=0

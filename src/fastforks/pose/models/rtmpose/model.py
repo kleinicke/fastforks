@@ -30,7 +30,7 @@ from fastforks._core.patch import override
 from fastforks._optimize import conv_ops, ops, optimize
 from fastforks.kernels import pose_warp
 from fastforks.pose._runner import BUCKETS, Forward, Runner, TopDown, in_buckets
-from fastforks.shared import mlx_wrap
+from fastforks.shared import mlx_wrap, precise_conv
 from fastforks.shared.cspnext import Attention, fold_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.topdown import FLIP, MEAN, STD, crop, crop_boxes, fixed
@@ -127,7 +127,8 @@ class Kernels(Portable):
         trunk = Trunk(net.backbone, net.neck)
         self.backbone = optimize(copy.deepcopy(trunk), mode="kernels", device=ctx.device, family="cnn")
         if ctx.params.conv_accumulation_channels:
-            _precise_backbone(self.backbone, ctx.params.conv_accumulation_channels)
+            fused = FUSED_PRECISE and precise_conv.available(ctx.device)
+            _precise_backbone(self.backbone, ctx.params.conv_accumulation_channels, fused=fused)
         self.head = net.head.half()
         del net.backbone  # the optimized copy replaces it
         net.neck = None
@@ -202,7 +203,13 @@ class MetalKernels(Portable):
         return pose_metal.warp_crop(self.lib, image, x, y)
 
 
-_SHIFTS: dict[int, tuple[weakref.ref[torch.Tensor], torch.Tensor, torch.Tensor]] = {}  # id(bias) -> (ref, ones, float32 bias)
+FUSED_PRECISE = False  # fixed: implementation switch, not an architecture constant
+"""Wide convs on `pad_conv`'s fp32-accumulating fused conv (bias / residual / activation in the epilogue, one rounding)
+instead of a cuDNN conv + a bias / activation pass: RTMW-X 1080p conv sum 22.5 -> 17.8 ms
+(results/kgap_trt/rtmw_f32conv). Off until the `pad_conv` binary with these activations is published."""
+
+# id(bias) -> (ref, ones, float32 bias)
+_SHIFTS: dict[int, tuple[weakref.ref[torch.Tensor], torch.Tensor, torch.Tensor]] = {}
 
 
 def _precise_conv(  # noqa: PLR0913, PLR0917 - fused kernel signature
@@ -216,6 +223,7 @@ def _precise_conv(  # noqa: PLR0913, PLR0917 - fused kernel signature
     cfg: int = -1,
     *,
     channels: int,
+    fused: bool = False,
 ) -> torch.Tensor:
     """Wide half-input convolutions with cuDNN (float32) accumulation, then the half residual add and activation.
 
@@ -224,6 +232,8 @@ def _precise_conv(  # noqa: PLR0913, PLR0917 - fused kernel signature
     """
     if w.shape[1] < channels:
         return conv_ops.conv_fused(x, w, b, residual, padding, stride, act, cfg)
+    if fused:  # `FUSED_PRECISE` with a `pad_conv` binary
+        return precise_conv.conv(x, w, b, residual, padding, stride, act)
     if residual is None and b is not None and w.shape[0] % 8 == 0:
         # bias and activation in one pass over the float32-accumulated conv output (one rounding to half)
         shift = _SHIFTS.get(id(b))
@@ -237,7 +247,7 @@ def _precise_conv(  # noqa: PLR0913, PLR0917 - fused kernel signature
     return conv_ops._ACTS[act](y).contiguous(memory_format=torch.channels_last)  # noqa: SLF001 - shared fused-op activation codes
 
 
-def _precise_backbone(backbone: torch.nn.Module, channels: int) -> None:
+def _precise_backbone(backbone: torch.nn.Module, channels: int, *, fused: bool = False) -> None:
     """Apply the measured RTMW-X384 recipe before CUDA graph capture.
 
     Half accumulation moved confident wrist/elbow peaks by >100 px. Wide cuDNN convolutions and the
@@ -248,7 +258,7 @@ def _precise_backbone(backbone: torch.nn.Module, channels: int) -> None:
             for node in module.graph.nodes:
                 if node.op == "call_function" and node.target is ops.conv_fused:
                     node.target = _precise_conv
-                    node.kwargs = {**node.kwargs, "channels": channels}
+                    node.kwargs = {**node.kwargs, "channels": channels, "fused": fused}
                 if node.op == "call_function" and node.target is ops.dwconv2:
                     node.target = ops.dwconv
             module.recompile()

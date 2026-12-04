@@ -24,6 +24,6 @@ def test_precision_recipe_selects_accumulators() -> None:
     module = torch.fx.GraphModule(torch.nn.Module(), graph)
     _precise_backbone(module, 64)
     assert conv.target is _precise_conv
-    assert conv.kwargs == {"channels": 64}
+    assert conv.kwargs == {"channels": 64, "fused": False}
     assert depthwise.target is ops.dwconv
     graph.lint()

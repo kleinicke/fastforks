@@ -1,0 +1,8 @@
+VARIANT FUSED_PRECISE 0
+tests/test_golden.py::test_gpu[rtmw-x-384@1-kernels] PASSED              [100%]
+============================== 1 passed in 2.28s ===============================
+rc=0
+VARIANT FUSED_PRECISE 1
+tests/test_golden.py::test_gpu[rtmw-x-384@1-kernels] PASSED              [100%]
+============================== 1 passed in 2.27s ===============================
+rc=0

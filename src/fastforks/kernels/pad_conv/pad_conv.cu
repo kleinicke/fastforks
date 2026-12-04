@@ -2,6 +2,8 @@
 // with replicate-padded outputs: `pad` bit 0 writes y, bit 1 writes y2 = relu(v) into a [B, ph + 2, pw + 2, ld] map
 // whose 1-pixel border replicates the edge (PyTorch padding_mode="replicate"); border pixels store 2 or 4 copies.
 // This removes the separate pad / relu copy passes in front of replicate-padded 3x3 convs (MoGe / LingBot ConvStacks).
+// The fp32-accumulating conv configurations (6, 7) with a bias + activation epilogue also serve as one-rounding precise
+// convs (RTMW-X: instead of a cuDNN fp32-accumulate conv + a separate affine / activation pass).
 // Build needs CUTLASS v4.7.1 (cb42473) headers (tools/build_kernels.py --cutlass).
 //
 // CUTLASS 2.x threadblock GEMM / implicit-GEMM fprop (sm_80-style mma.sync, fp16 accumulation), compiled once: the
@@ -10,8 +12,9 @@
 //
 //   v = act((acc + bias[n]) * scale[n] + res[p, n] + res2[p, n])      (every term optional)
 //   y[p, n] = v;  y2[p, n] = relu(v) if y2                            (row strides ldy / ldy2 / lres / lres2)
-//   act: 0 none, 1 relu, 5 gelu (erf), 6 gelu (tanh form with tanh.approx.f32: far fewer instructions than erff, which
-//   matters on power-capped cards; its error is below the fp16 output rounding)
+//   act: 0 none, 1 relu, 2 relu6, 3 silu, 4 hardswish (conv_ops' codes), 5 gelu (erf), 6 gelu (tanh form with
+//   tanh.approx.f32: far fewer instructions than erff, which matters on power-capped cards; its error is below the
+//   fp16 output rounding)
 //   shuffle (sh > 0): deconvolution with kernel == stride as a GEMM: row p = (b, h, w) of a [B, H, W] grid, column
 //   n = (a, c, k) with a < sh, c < sw, k < cout -> y[((b * H + h) * sh + a) * (W * sw) + w * sw + c, k] (NHWC, ldy)
 //
@@ -69,6 +72,9 @@ __device__ __forceinline__ void store_pad(__half* base, long long q, int c, int 
 __device__ __forceinline__ float act_f(float v, int act) {
     switch (act) {
         case 1: return fmaxf(v, 0.f);
+        case 2: return fminf(fmaxf(v, 0.f), 6.f);
+        case 3: return v / (1.f + __expf(-v));
+        case 4: return v * fminf(fmaxf(v + 3.f, 0.f), 6.f) * (1.f / 6.f);
         case 5: return 0.5f * v * (1.f + erff(v * 0.70710678118654752f));
         case 6: {
             float t, u = 0.7978845608028654f * v * (1.f + 0.044715f * v * v);  // sqrt(2 / pi) (v + 0.044715 v^3)

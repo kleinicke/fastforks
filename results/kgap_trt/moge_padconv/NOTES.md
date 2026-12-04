@@ -1,7 +1,8 @@
 # pad_conv: replicate-padded epilogue stores (MoGe ConvStacks)
 
 Status (2026-12-04, opus-a3abd159): code + build script + bit-exactness tests committed on dev/v0.4.1; the binary is
-built locally only (build/kernels/pad_conv, `pad_conv@6d27aa6984f1`), NOT published. MoGe has it gated off
+built locally only (build/kernels/pad_conv, `pad_conv@257900c10f53` since q97: + relu6 / SiLU / hardswish, stride,
+fp32-accumulate precise cfgs for shared/precise_conv.py), NOT published. MoGe has it gated off
 (`PAD_EPILOGUE = False` in src/fastforks/depth/models/moge/model.py) and the card does not list it.
 
 What: `pad_conv` = a copy of `dpt_fused`'s conv / GEMM / bilinear kernels (same math, same tiles) whose epilogue can

@@ -1,0 +1,31 @@
+VARIANT neck/head 1 0
+tests/test_golden.py::test_gpu[rtmo-t@1-kernels] FAILED                  [ 25%]
+tests/test_golden.py::test_gpu[rtmo-s@1-kernels] PASSED                  [ 50%]
+tests/test_golden.py::test_gpu[rtmo-m@1-kernels] PASSED                  [ 75%]
+tests/test_golden.py::test_gpu[rtmo-l@1-kernels] PASSED                  [100%]
+        for k, (mean, p99, bound_mean, bound_p99) in q["rows"].items():
+>           assert p99 < bound_p99, f"{what}{k}: p99 |diff| {p99:.4f}"
+E           AssertionError: call 1: keypoints: p99 |diff| 0.2247
+tests/test_golden.py:711: AssertionError
+FAILED tests/test_golden.py::test_gpu[rtmo-t@1-kernels] - AssertionError: cal...
+========================= 1 failed, 3 passed in 3.06s ==========================
+rc=1
+VARIANT neck/head 0 1
+tests/test_golden.py::test_gpu[rtmo-t@1-kernels] PASSED                  [ 25%]
+tests/test_golden.py::test_gpu[rtmo-s@1-kernels] PASSED                  [ 50%]
+tests/test_golden.py::test_gpu[rtmo-m@1-kernels] PASSED                  [ 75%]
+tests/test_golden.py::test_gpu[rtmo-l@1-kernels] PASSED                  [100%]
+============================== 4 passed in 3.02s ===============================
+rc=0
+VARIANT neck/head 1 1
+tests/test_golden.py::test_gpu[rtmo-t@1-kernels] PASSED                  [ 25%]
+tests/test_golden.py::test_gpu[rtmo-s@1-kernels] FAILED                  [ 50%]
+tests/test_golden.py::test_gpu[rtmo-m@1-kernels] PASSED                  [ 75%]
+tests/test_golden.py::test_gpu[rtmo-l@1-kernels] PASSED                  [100%]
+        for k, (mean, p99, bound_mean, bound_p99) in q["rows"].items():
+>           assert p99 < bound_p99, f"{what}{k}: p99 |diff| {p99:.4f}"
+E           AssertionError: call 1: keypoints: p99 |diff| 0.2258
+tests/test_golden.py:711: AssertionError
+FAILED tests/test_golden.py::test_gpu[rtmo-s@1-kernels] - AssertionError: cal...
+========================= 1 failed, 3 passed in 3.16s ==========================
+rc=1
