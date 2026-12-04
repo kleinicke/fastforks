@@ -29,7 +29,7 @@ from fastforks.kernels.fastbb import Flash64
 from fastforks.shared import cnn_kernels, mlx_wrap
 from fastforks.shared.depth_anything_v2.fast_vit import FastViT
 
-from .net.raft_depth_normal_dpt5 import ConvGRU, RAFTDepthNormalDPT5, Token2Feature, norm_normalize
+from .net.raft_depth_normal_dpt5 import ConvGRU, LayerNorm2d, RAFTDepthNormalDPT5, Token2Feature, norm_normalize
 from .net.vit_dino_reg import Attention, Mlp, vit_large_reg
 from .params import CANONICAL_FOCAL, MAX_DEPTH, geometry
 
@@ -518,6 +518,16 @@ def _hacc_forward(self: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
     return cudnn_hacc.conv_half_acc(x.half(), self.weight, self.bias, pad, stride, fuse_bias=True)  # ty: ignore
 
 
+def _layer_norm_nhwc(self: LayerNorm2d, x: torch.Tensor) -> torch.Tensor:
+    """Upstream `LayerNorm2d` in fp16 (fp32 statistics) on the channels-last view, without its two layout copies.
+
+    The result stays channels-last, the layout the fp16-accumulate convs read.
+    """
+    with torch.autocast("cuda", enabled=False):
+        y = F.layer_norm(x.half().permute(0, 2, 3, 1), self.normalized_shape, self.weight, self.bias, self.eps)
+    return y.permute(0, 3, 1, 2)
+
+
 def _hacc_convs(module: nn.Module) -> int:
     """Route the decoder's dense fp16 convs through cuDNN fp16-accumulate convs (`Conv2dLoRA` with `r = 0` is plain)."""
     n = 0
@@ -570,6 +580,10 @@ class Kernels(Runner):
         for gru in self.net.decoder.update_block.modules():
             if isinstance(gru, ConvGRU):
                 _fused_gru_weights(gru)
+        for m in self.net.decoder.modules():
+            if isinstance(m, LayerNorm2d):
+                m.half()  # the fp16 input's dtype (the statistics stay fp32)
+                override(m, _layer_norm_nhwc)
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """Metric depth, normals and confidence of a batch."""
