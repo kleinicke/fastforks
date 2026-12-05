@@ -239,3 +239,21 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
     0.5 s (alone 154 MB footprint against 41 MB without it), other imports 0.12 s, load 0.1-0.2 s, first call 0.05-0.15 s
     over warm with the kernels cached. Torch stays: `volume._nnunet`, `volume._mlx` and the TotalSegmentator model
     module are written on it, so removing it is a port of the volume glue, not a contained change.
+- New-input-size sweep (2026-12-05, M1 Pro 16 GB; first call at a new size minus a warm call at it, kernel libraries
+  cached). Surveys of about 100-200 refs (one variant per family, weights up to 2.6 GB); most extras are 50 ms or less.
+  Fixed: antialiased bicubic in NumPy (`antialias_host`) and `grounding-dino` host tables (CHANGELOG). What is left:
+  - Measurement: on small models any idle gap of 20 ms or more before a call costs it up to 40-50 ms (`hrnet-w32`: 80-90
+    instead of 39 ms at a repeated size), so keep the GPU busy right before the new-size call; single-sample extras of
+    +/-60 ms are mostly this.
+  - Allocation-bound (a size seen before pays the same after another one): `sea-raft-s` 32 / 29 ms new / revisited
+    (revisit 24-28), `nafnet-gopro` 19-22 (18), `raft-stereo-eth3d` (revisit 65-89). Not changed.
+  - First time on the machine only (a second process at the same never-seen sizes does not pay it):
+    `monster-mix-all` 176 ms against -3, `loftr-outdoor` once up to +500 ms at a wide size (392x872: 773 against 275
+    warm; the next process 284, and other never-seen wide sizes no stall). No custom Metal kernel key is new at those
+    sizes (both models), so it is inferred to be MLX's own pipelines in the system's shader cache. Not changed.
+  - `mx.compile` retraces per shape: `nmrf` (28-66 ms; retrace of `__call__` about 22, NumPy shift / self masks about
+    13, `_window_scores` about 8), `big-lama` (18-47 ms over 18 compiled blocks), `ppocrv5-mobile` (37-92 ms at
+    480x640-720p, NumPy host work and the recognizer's trace). Not changed (shapeless compile would need the Python
+    shape arithmetic of these networks to go). Rejected: caching `mlx_conv.reflect_pad`'s index arrays (40 pads in one
+    compiled function, new sizes: 27.6 -> 25.1 ms; at most about 5 ms on `big-lama`).
+  - `_aa_taps` (antialiased resize weights in NumPy) still costs 1-4 ms per new size.
