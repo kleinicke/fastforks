@@ -108,14 +108,15 @@ class DptFused:
     def gemm_cfg(self, m: int, n: int, k: int, act: int) -> int:
         """Fixed tile rule (sustained sweeps of ViT-L blocks, `tools/kernel_lab.py`).
 
-        erf GELU: 128x64. tanh GELU and the rest: on full-rate cards 128x256 for deep (K >= 1024) GEMMs of >= 4 waves
-        of such tiles (the ViT blocks of many patches; slower on GeForce), else 128x128 for >= 2 waves, else narrower.
+        On full-rate cards erf GELU 128x64, the rest 128x256 for deep (K >= 1024) GEMMs of >= 4 waves of such tiles (the
+        ViT blocks of many patches; slower on GeForce). Else 128x128 for >= 2 waves (erf GELU on GeForce too: 8-13 %
+        faster than 128x64 at >= 6 waves, equal at 4, bit-identical output), else narrower.
         """
 
         def tiles(tm: int, tn: int) -> int:
             return -(-m // tm) * -(-n // tn)
 
-        if act == ACT_GELU:
+        if act == ACT_GELU and self.full_rate:
             return 2
         if self.full_rate and act != ACT_GELU_TANH and k >= 1024 and tiles(128, 256) >= 4 * self.sms:  # noqa: PLR2004
             return 4
