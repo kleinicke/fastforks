@@ -140,7 +140,8 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
 - First-call cost, diagnosis (2026-12-05, M1 Pro, MLX 0.32.4): the slow calls are `mx.compile`'s fused elementwise
   kernels, built from source (`Compiled::eval_gpu` -> `newLibraryWithSource`, about 0.25 s per library of a few ops;
   the process waits). The same model run again and again stays fast; after other fused libraries were added the OS had
-  often dropped them, while custom `metal_kernel` sources and metallib pipelines stayed fast. Weight reads and imports
+  often dropped them (see "Source libraries lost from the Metal cache" below), while custom `metal_kernel` sources and
+  metallib pipelines stayed fast. Weight reads and imports
   cost the same cold and warm. Fresh process cold / repeated: gwcnet-gc 6.5-9 / 0.8 s, s2m2-s 7 / 0.9 s, inspyrenet
   5-7 / 1.3 s. `mx.disable_compile()` removes it (0.9-1.35 s cold) but costs warm time (+4% gwcnet, +15% inspyrenet,
   +42% s2m2) and peak (s2m2, inspyrenet +26-35%), so the lever is fewer distinct sources: Python floats and size-1
@@ -290,9 +291,19 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
     division in Metal (emulated, 4x the rest of the kernel; 32-bit long division steps instead). float32 and bfloat16
     kernels stay in NumPy (their sums do not fit int64). Not measured: the kernel's first compile on an empty shader
     cache.
-  - Fused `mx.compile` libraries dropped by the OS (see "First-call cost, diagnosis") also hit small models, and a sweep
-    that runs each ref twice back to back hides it: `parseq-tiny` and `ppocrv5-mobile` first call 0.09 s right after a
-    run of itself, 0.57-0.6 s after runs of other models, 0.35-0.37 s (`parseq-tiny`) after a process that only built
-    one new fused library. `mx.disable_compile()` gives 0.095 s there but slower warm calls (`parseq-tiny` 13 -> 17 ms,
-    `ppocrv5-mobile` 10 -> 13 ms), so it was not used. Which of their fused libraries are dropped was not isolated.
-    `yolox-tiny` also slows down after such a process (0.11 -> 0.19 s), not through `mx.compile`.
+  - Source libraries lost from the Metal cache also hit small models, and a sweep that runs each ref twice back to back
+    hides it: `parseq-tiny` and `ppocrv5-mobile` first call 0.09 s right after a run of itself, 0.35 s after a process
+    that built one new library, 0.57-1.1 s after more of them. Cause found, nothing changed in fastforks: it is the
+    state of this Mac's Metal cache. Non-bundled processes (every uv / venv Python) share
+    `$(getconf DARWIN_USER_CACHE_DIR)com.apple.metal`, whose `32024/libraries.data` holds 1.1 GB after the port work
+    (probably at its size limit; inferred from the sizes of the file and its predecessor). Seen there: a process that
+    adds N new source libraries loses about N of those added last by earlier processes (`parseq-tiny`: always its last
+    fused library, an int / bool one of the refine pass; replacing it would only make another one the last). The same
+    Python under a bundle id of its own (a launcher with an embedded `Info.plist`, so an empty cache), M1 Pro, fp16,
+    first call, shared -> own cache: `parseq-tiny` 0.09 -> 0.044 s, `ppocrv5-mobile` 0.09 -> 0.038 s, `yolox-tiny`
+    0.094 -> 0.052 s, `vgg16` 0.093 -> 0.052 s, and nothing was lost after another process added a library. So the
+    cold-start numbers measured with the shared cache here carry about 40-50 ms of it. Not checked: an own cache that
+    has grown large. Rejected: `mx.disable_compile()` (0.095 s after a loss, but warm `parseq-tiny` 13 -> 17 ms,
+    `ppocrv5-mobile` 10 -> 13 ms). Method: interpose `-[MTLDevice newLibraryWithSource:options:error:]` with
+    `DYLD_INSERT_LIBRARIES` and time each call. The earlier `yolox-tiny` 0.11 -> 0.19 s after such a process did not
+    show again after one new library (0.093 s).
