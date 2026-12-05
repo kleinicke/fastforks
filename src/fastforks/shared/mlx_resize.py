@@ -279,10 +279,20 @@ def antialias_host(x: np.ndarray, size: Sequence[int], mode: Literal["bilinear",
         wh = antialias_weights(x.shape[-2], int(size[0]), mode)
         ww = antialias_weights(x.shape[-1], int(size[1]), mode)
         return np.asarray(wh @ (x @ ww.T), np.float32)
-    maps = mx.array(np.ascontiguousarray(x.reshape(1, -1, *x.shape[-2:]), np.float32))
-    out = np.array(antialias_bicubic(maps, size))
-    return out.reshape(*x.shape[:-2], int(size[0]), int(size[1]))
+    h, w = x.shape[-2:]
+    oh, ow = int(size[0]), int(size[1])
+    maps = x.reshape(-1, h, w)
+    rows = max(1, _AA_BAND // (len(maps) * w))
+    parts = []
+    for top in range(0, h, rows):  # the columns pass in bands of rows: a large image is never on the GPU as a whole
+        band = mx.array(np.ascontiguousarray(maps[:, top : top + rows], np.float32))
+        parts.append(_aa_pass(band.reshape(-1, w, 1), ow, "bicubic").reshape(len(maps), -1, ow))
+        mx.eval(parts[-1])
+    y = parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=1)
+    return np.array(_aa_pass(y, oh, "bicubic")).reshape(*x.shape[:-2], oh, ow)
 
+
+_AA_BAND = 1 << 22  # fixed: input values per band of `antialias_host`'s columns pass (16 MB)
 
 # one pass of the antialiased filter along the middle axis of `[A, L, B]`: the taps summed in window order with fused
 # multiply-adds, as torch's CPU kernel

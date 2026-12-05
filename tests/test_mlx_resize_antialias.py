@@ -88,3 +88,14 @@ def test_host_bicubic_is_torch_bit_for_bit(n_in: int, n_out: int) -> None:
         torch.from_numpy(x), (n_out, 5), mode="bicubic", align_corners=False, antialias=True
     )
     np.testing.assert_array_equal(mlx_resize.antialias_host(x, (n_out, 5), "bicubic"), want.numpy())
+
+
+@pytest.mark.mlx
+@pytest.mark.parametrize("band", [1, 800, 1 << 22])
+def test_host_bicubic_in_bands(band: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mlx_resize, "_AA_BAND", band)
+    x = np.random.default_rng(7).random((2, 3, 97, 131), dtype=np.float32) * 7 - 2
+    want = torch.nn.functional.interpolate(
+        torch.from_numpy(x), (40, 56), mode="bicubic", align_corners=False, antialias=True
+    )
+    np.testing.assert_array_equal(mlx_resize.antialias_host(x, (40, 56), "bicubic"), want.numpy())
