@@ -77,3 +77,36 @@ Rejected (mb_rn_stem.py, 7x7 s2 stem 6 -> 64 of the 1080p pair): hacc + relu 852
 677 us (cat with an expanded zero) vs 402 us (6 channels): no net gain.
 Remaining residual adds (11x, 2.45 ms): `x + relu(conv2)` needs ReLU before the add, which `conv_fused`'s epilogue
 (`act(conv + bias + res)`) cannot express.
+
+## dpt_fused erf-GELU tile rule (recover-cx and every erf-GELU dpt_fused user; d99fe05aa)
+
+RTX 5060 Ti (36 SMs), 2026-12-05. `DptFused.gemm_cfg` ran every erf-GELU GEMM on 128x64 tiles (cfg 2). On GeForce erf
+GELU now follows the general rule (128x128 for >= 2 waves of such tiles, else narrower); full-rate cards keep 128x64
+(their `f.gelu` is tanh; no measurements there).
+
+Microbench (mb_cx_gemm.py, mb_gelu_rule.py: 7 x 30 sustained calls, us; c0 = 128x128, c2 = 128x64):
+
+| GEMM (M x K -> N, erf GELU) | c2 | c0 |
+|---|---|---|
+| recover-cx 32400 x 768 -> 3072 | 2313 | 2146 |
+| recover-cx 32400 x 384 -> 1536 | 728 | 640 |
+| recover-cx 129600 x 96 -> 384 | 457 | 411 |
+
+c0 / c2 over ViT-L (K 1024 -> 4096, M 1025 .. 37000), ViT-H (1280 -> 5120) and ConvNeXt shapes: 0.87 - 0.94 at >= 6
+waves, 0.998 at 4.4 waves, 1.278 at 1.3 waves (M 197 x 768 -> 3072; the rule keeps c2 there). eq_gelu_cfg.py: cfgs 0, 2
+and 3 give bit-identical outputs (GELU and residual epilogues).
+
+A/B (ab_gelu_c0.jsonl; before 738cc5311, after = d99fe05aa; `D=... PY=results/kgap_trt/waft/ab.py TAG=gelu_c0 bash
+results/kgap_trt/lineart/ab.sh REF H W ...`; first call, 3 warm-ups, median of 3 x median of 5):
+
+| ref | input | ms before -> after | peak over resident MiB | output |
+|---|---|---|---|---|
+| recover-cx | 1080x1920 | 54.36 -> 52.18 | 469.3 (unchanged) | bit-equal |
+| sam-vit-h | 1024x1024 | 124.63 -> 122.55 | 208.3 (unchanged) | bit-equal |
+| sapiens-seg-1b-goliath | 1024x768 | 172.05 -> 168.90 | 614.5 (unchanged) | bit-equal |
+| dinov3-vitl16 | 1024x1024 | 59.90 -> 58.81 | 125.1 (unchanged) | bit-equal |
+| depth-anything-v2-l | 518x518 | 20.62 -> 20.21 | 144.2 (unchanged) | bit-equal |
+| depth-anything-v2-s | 518x518 | 3.709 -> 3.692 | 39.9 (unchanged) | bit-equal |
+
+First calls unchanged (within 0.01 s). Tests: test_kernel_fuzz -k dpt (--slow) pass; policy / contract / docs pass
+except the 2 known test_contract failures.

@@ -1,0 +1,6 @@
+/home/florian/.cache/ff_r5_tmp/la_out/recover-cx_1080x1920_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/recover-cx_1080x1920_after.pt: max 0.000e+00 mean 0.000e+00 p99 0.000e+00
+/home/florian/.cache/ff_r5_tmp/la_out/depth-anything-v2-l_518x518_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/depth-anything-v2-l_518x518_after.pt: max 0.000e+00 mean 0.000e+00 p99 0.000e+00
+/home/florian/.cache/ff_r5_tmp/la_out/depth-anything-v2-s_518x518_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/depth-anything-v2-s_518x518_after.pt: max 0.000e+00 mean 0.000e+00 p99 0.000e+00
+/home/florian/.cache/ff_r5_tmp/la_out/sapiens-seg-1b-goliath_1024x768_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/sapiens-seg-1b-goliath_1024x768_after.pt: max 0.000e+00 mean 0.000e+00 p99 0.000e+00
+/home/florian/.cache/ff_r5_tmp/la_out/sam-vit-h_1024x1024_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/sam-vit-h_1024x1024_after.pt: max 0.000e+00 mean 0.000e+00 p99 0.000e+00
+/home/florian/.cache/ff_r5_tmp/la_out/dinov3-vitl16_1024x1024_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/dinov3-vitl16_1024x1024_after.pt: max 0.000e+00 mean 0.000e+00 p99 0.000e+00
