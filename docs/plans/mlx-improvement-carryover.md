@@ -29,7 +29,7 @@ shvit-s4 fp16 1.04: GroupNorm1 in fp32 on tiny maps, noise-level, accepted.
 
 ## Still to do
 
-segformer-b0 fp32 transient 1.29x; totalsegmentator-total-3mm peak 1.64x vs MPS; heavier-peak group left (igev-stereo,
+segformer-b0 fp32 transient 1.29x; heavier-peak group left (igev-stereo,
 mobile-sam fp32, efficientvit-sam, rtmw-l, raft-stereo, retinaface, loma-b128; any2full-l still 443 vs graph 231 MB); siglip2 (features task); defom, da3.
 
 ## Tried and rejected
@@ -132,7 +132,7 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
     sam2.1-tiny, sam-hq-vit-b, grounding-dino-tiny, owlv2, nninteractive, matanyone (no duplicate sources). Small and
     left: nlf-l (2 of 22), rtmo-t (1 of 13), s2m2's remaining constant pairs.
   - Not swept then: lingbot-map, depthfm, lotus, marigold, megaflow, seedvr2, stablenormal, vggt-omega (next
-    bullet); totalsegmentator-v3-total-small-3mm failed in the sweep script (not investigated). CodeFormer's
+    bullet); totalsegmentator-v3-total-small-3mm failed in the sweep script (followed up below). CodeFormer's
     other-size cost was not measured. CUDA was not run.
 - Second sweep (2026-12-05, M1 Pro, float16): the SD2 networks (marigold, marigold normals, lotus, depthfm,
   stablenormal) built a group-norm library per channel width and epsilon; fixed in `shared/sd2/mlx_net.py` (never-built
@@ -154,3 +154,19 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
   - Torch still imported on MLX: sam3, nnfoundation, nninteractive, totalsegmentator. The
     splat families (mvsplat, depthsplat, resplat, anysplat), triposr, mapanything and matanyone no longer do (2026-12-05).
   - CUDA was not run for any of the run's changes.
+- TotalSegmentator follow-up (2026-12-05, M1 Pro):
+  - `v3-total-small-3mm` runs on MLX (float16 and float32; five volumes of different shapes and spacings). No v3 ref
+    has a local golden file, and `test_golden.forward(m, ref, None)` asserts "volume goldens store their volume and
+    spacing": a sweep that takes its input from the golden fails there (inferred; the sweep script is not in the
+    repo). `mode="kernels"` raises BackendUnavailableError by design.
+  - `total-3mm` peak: the "1.64x" was stale (before this follow-up, 200^3 noise: footprint fp16 2774 vs MPS 2738 MB,
+    fp32 3570 vs 4819). Still reduced: `_band_conv` kept all bands of a convolution in one graph; `mx.async_eval` every
+    second band gives 1889 MB and 467 instead of 523 ms (sync `mx.eval`: 1.89 GB, no faster; head in depth slabs in
+    `_accumulate`: 0.1 GB less for 7-25 % more time, rejected).
+  - TotalSegmentator 3: the peak was `_Sums.add`'s float32 temporaries (fused now, CHANGELOG). Not enabled (trade-off):
+    `_SUMMED` 32 / 16 depth planes (before the fused add, `v3-total-small-3mm`: 488 -> 535 / 603 ms, footprint
+    3.15 -> 2.45 / 2.16 GB).
+  - First call: no extra cost for a new input size (the first call at a new size equals warm). New process: torch import
+    0.5 s (alone 154 MB footprint against 41 MB without it), other imports 0.12 s, load 0.1-0.2 s, first call 0.05-0.15 s
+    over warm with the kernels cached. Torch stays: `volume._nnunet`, `volume._mlx` and the TotalSegmentator model
+    module are written on it, so removing it is a port of the volume glue, not a contained change.
