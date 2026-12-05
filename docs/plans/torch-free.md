@@ -232,6 +232,8 @@ MVSplat followed (2026-12-05): `params.py`, `harmonics.py` and `mlx.py`; the spl
 
 DepthSplat followed (2026-12-05) in the same way (`params.py`, `harmonics.py`, `mlx.py`): process start to first NumPy result 1.06-1.13 -> 0.57-0.70 s. Its Gaussian scales go through softplus, which torch evaluates with its own vectorised routine even on slices; NumPy's is within one float32 step (about 11 % of the values), everything else float32 is bit for bit. `Gaussians` is converted with its result from NumPy fields too (`_holds_outputs`), so torch results of array runners hold tensors.
 
+ReSplat followed (2026-12-05; `params.py`, `harmonics.py`, `mlx.py`): process start to first NumPy result 1.3-1.5 -> 0.82-0.88 s (small) and 2.1-2.7 -> 1.6-1.9 s (base, float32), outputs bit for bit on the golden inputs. The middle-frame cameras and the world rotation run in NumPy float64; against torch's batched matmul only entries that should be zero differ (below 5e-13).
+
 ## Status 2026-12-01: what is left
 
 Every task whose API takes images or arrays has torch-free MLX runners in `TORCH_FREE` except: `multiview`, `volume`,

@@ -17,6 +17,8 @@ import torch
 from fastforks._core.upload import device_tensor
 from fastforks.multiview._runner import invert
 
+from .harmonics import basis
+
 TILE = 16  # fixed: gsplat's tile size
 CHUNK = 64  # Gaussians per tile composited per step (memory: tiles x 256 x CHUNK floats)
 EPS2D = 0.1  # fixed: upstream's eps2d
@@ -29,23 +31,7 @@ MIN_COMPENSATION = 0.005  # fixed: gsplat MIN_COMPENSATION
 
 def sh_basis(d: torch.Tensor) -> torch.Tensor:
     """The degree-3 real SH basis of gsplat (`_eval_sh_bases_fast`) of unit directions `[..., 3]` -> `[..., 16]`."""
-    x, y, z = d.unbind(-1)
-    z2 = z * z
-    c1, s1 = x * x - y * y, 2 * x * y
-    c2, s2 = x * c1 - y * s1, x * s1 + y * c1
-    a, b, c = -0.48860251190292, -1.092548430592079 * z, -2.285228997322329 * z2 + 0.4570457994644658
-    e = 1.445305721320277 * z
-    return torch.stack(
-        (
-            torch.full_like(x, 0.2820947917738781),
-            a * y, -a * z, a * x,
-            0.5462742152960395 * s1, b * y, 0.9461746957575601 * z2 - 0.3153915652525201, b * x,
-            0.5462742152960395 * c1,
-            -0.5900435899266435 * s2, e * s1, c * y, z * (1.865881662950577 * z2 - 1.119528997770346), c * x, e * c1,
-            -0.5900435899266435 * c2,
-        ),
-        -1,
-    )  # fmt: skip
+    return basis(*d.unbind(-1), torch)
 
 
 def _project(
