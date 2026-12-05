@@ -20,7 +20,7 @@ from typing import Any
 
 import numpy as np
 
-from fastforks._core.mlx import attention, mx, runtime_scalar
+from fastforks._core.mlx import attention, fixed_mean, mx, runtime_scalar
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm, gwc_volume
 from fastforks.shared.igev_blocks import mlx_blocks as bl
 from fastforks.shared.igev_blocks.mlx_blocks import Conv, Weights
@@ -213,9 +213,17 @@ def _conv(x: mx.array, c: Conv) -> mx.array:
     return bl.conv(x, c)
 
 
+def _times(x: mx.array, factor: float) -> mx.array:
+    """`x * factor` with the factor an array.
+
+    A Python number is written into the compiled Metal code: one library per factor instead of one for all.
+    """
+    return x * mx.full(x.shape, factor, x.dtype)
+
+
 def _fourier(coord: mx.array, norm: float) -> mx.array:
     """`fourier_coord_embed(coord[..., None], 15, norm)`: `[..., 31]` (sin, cos, the scaled coordinate), float32."""
-    c = coord.astype(mx.float32)[..., None] * norm
+    c = _times(coord.astype(mx.float32)[..., None], norm)
     freq = 2.0 ** mx.arange(FREQS, dtype=mx.float32)
     f = c * freq
     return mx.concatenate([mx.sin(f), mx.cos(f), c], axis=-1)
@@ -313,7 +321,8 @@ class MlxNmrf:
             x = tap("backbone.layer3", x)
         x = _conv(x, self.conv2)
         n, h, w, c = x.shape
-        pooled = x.reshape(n, h // 2, 2, w // 2, 2, c).astype(mx.float32).mean(axis=(2, 4)).astype(x.dtype)
+        quads = x.reshape(n, h // 2, 2, w // 2, 2, c).astype(mx.float32)
+        pooled = fixed_mean(quads, (2, 4)).reshape(n, h // 2, w // 2, c).astype(x.dtype)
         return pooled, x
 
     def _features(self, im: mx.array) -> tuple[mx.array, mx.array]:
@@ -432,7 +441,7 @@ class MlxNmrf:
         heads = m["heads"]
         d = c // heads
         # a handful of labels per pixel: elementwise products beat tiny batched matrix products
-        q = qk[..., :c].reshape(b, h, w, n, heads, d) * d**-0.5
+        q = _times(qk[..., :c].reshape(b, h, w, n, heads, d), d**-0.5)
         k = qk[..., c:].reshape(b, h, w, n, heads, d)
         vh = v.reshape(b, h, w, n, heads, d)
         s = mx.stack([(q * k[..., j : j + 1, :, :]).sum(axis=-1) for j in range(n)], axis=-1)  # [b, h, w, n, heads, n']
@@ -490,7 +499,7 @@ class MlxNmrf:
         p, n = pn
         nw, heads, d = t.shape[1], t.shape[2], t.shape[-1]
         length = p * n
-        qs = t[0] * scale
+        qs = _times(t[0], scale)
         k, v = t[1], t[2]
         s = qs.reshape(nw, heads, length, d) @ k.reshape(nw, heads, length, d).swapaxes(-1, -2)
         s = s.reshape(nw, heads, p, n, p, n)
@@ -534,7 +543,8 @@ class MlxNmrf:
         warped = self._warp(mx.concatenate([f2, f2gw], axis=-1), labels)
         wf, wg = warped[..., : f2.shape[-1]], warped[..., f2.shape[-1] :]
         g = GROUPS_GW
-        corr = (f1gw.reshape(b, h, w, 1, g, -1) * wg.reshape(b, h, w, n, g, -1)).astype(mx.float32).mean(axis=-1)
+        prod = (f1gw.reshape(b, h, w, 1, g, -1) * wg.reshape(b, h, w, n, g, -1)).astype(mx.float32)
+        corr = fixed_mean(prod, (-1,))[..., 0]
         x = mx.concatenate(
             [mx.broadcast_to(f1[:, :, :, None], (b, h, w, n, f1.shape[-1])), wf, corr.astype(f1.dtype)], axis=-1
         )
@@ -603,9 +613,9 @@ class MlxNmrf:
         x = tap("inference", x.reshape(b, h8 * w8, 4, -1)).reshape(x.shape)
         delta = _plain_mlp(x, self.infer_head).astype(mx.float32)  # [1, h, w, 4, 64]
         coarse = mx.maximum(labels[..., None] + delta, 0)
-        score = 0.25 * _lin(x, self.score_head)
+        score = _times(_lin(x, self.score_head), 0.25)
         pick = mx.argmax(score, axis=3, keepdims=True)
-        disp = mx.take_along_axis(coarse, pick, axis=3)[:, :, :, 0] * 2  # [1, h, w, 64]: an 8 x 8 cell each
+        disp = _times(mx.take_along_axis(coarse, pick, axis=3)[:, :, :, 0], 2)  # [1, h, w, 64]: an 8 x 8 cell each
         d = disp.reshape(b, h8, w8, 2, 4, 2, 4).transpose(0, 1, 3, 2, 5, 4, 6).reshape(b, h8 * 2, w8 * 2, 16)
         disp_curr = mx.sort(d, axis=-1)[..., 7]  # the lower median of 16
         # refinement at 1/4
@@ -624,7 +634,7 @@ class MlxNmrf:
         delta = _plain_mlp(x[:, :, :, 0], self.refine_head).astype(mx.float32)  # [1, h4, w4, 16]
         pred = mx.maximum(disp_curr[..., None] + delta, 0)
         pred = pred.reshape(b, h4, w4, 4, 4).transpose(0, 1, 3, 2, 4).reshape(b, h4 * 4, w4 * 4)
-        return pred * 4
+        return _times(pred, 4)
 
     def __call__(self, left: mx.array, right: mx.array) -> mx.array:
         """Disparity `[1, H, W]` (float32) of a padded 0-255 float32 pair `[1, 3, H, W]` (multiples of 8)."""
