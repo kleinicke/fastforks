@@ -547,10 +547,12 @@ class MlxS2M2:
         padded = mx.pad(prob, [(0, 0), (0, 0), (0, 0), (2, 2)])
         conf = mx.zeros(ind.shape, f32)
         corr = mx.zeros(ind.shape, f32)
+        near = ind + mx.arange(5, dtype=ind.dtype)  # one array: a `+ k` per neighbour is a kernel each
+        weights = mx.take_along_axis(padded, near, axis=3)
         for k in range(5):
-            weight_k = mx.take_along_axis(padded, ind + k, axis=3)
+            weight_k = weights[..., k : k + 1]
             conf = conf + weight_k
-            corr = corr + weight_k * (ind + k - 2).astype(f32)
+            corr = corr + weight_k * (near[..., k : k + 1] - 2).astype(f32)
         corr = (corr + 1e-4) / (conf + 1e-4)
         disp = mx.arange(w, dtype=f32).reshape(1, 1, w, 1) - corr
         occ = prob.sum(axis=3)[..., None]
