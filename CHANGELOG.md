@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX RAFT-Stereo and DLNR: the correlation pyramid levels share the lookup coordinate kernel (shared fused libraries 38 to 35 and 33 to 30). Never-built first call, float16, M1 Pro: RAFT-Stereo 6.4-6.5 to 5.7-5.8 s, DLNR 4.2-4.3 to 3.5-3.6 s. Outputs bit-identical in float16 and float32; warm time and MLX peak unchanged.
 - MLX Cas-GwcNet: the pyramid pooling cells, the stage scales and the min / max pooling share their compiled kernels (cas-gwcnet-c: shared fused libraries 48 to 42). Never-built first call, float16, M1 Pro: 9.7-9.8 to 8.2 s. Outputs bit-identical in float16 and float32 (also above 1 MP, stage by stage); warm time and MLX peak unchanged.
 - MLX S2M2: the five neighbours of the disparity mode are taken with one index array, not one integer offset each (shared fused libraries: 63 to 59). Never-built first call, float16, M1 Pro: 14.9-15.1 to 13.7-14.2 s (every library forced new). Outputs bit-identical in float16 and float32; warm time and MLX peak unchanged.
 - MLX ConvNeXt V2, FocalNet, SHViT and EfficientFormer: stage widths and map sizes share their compiled mean and border-count kernels (shared fused libraries: 14 to 11, 11 to 8, 17 to 13, 14 to 12). Never-built first call, float16, M1 Pro: ConvNeXt V2 base 2.16-2.22 to 1.35-1.42 s, FocalNet tiny 2.21-2.26 to 1.36-1.37 s, SHViT-S1 3.31-3.32 to 2.29-2.44 s, EfficientFormer-L1 3.33-3.39 to 2.83-2.84 s. Outputs bit-identical in float16 and float32; warm time and MLX peak unchanged.

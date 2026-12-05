@@ -291,7 +291,10 @@ class MlxRAFTStereo:
         """The correlation lookup at `flow` and the motion encoder."""
         _, h, w, _ = flow.shape
         x = (mx.arange(w, dtype=mx.float32)[None, :, None] + flow[0]).reshape(h * w, 1)
-        corr = [ops.linear_sample(vol, x / 2**i + self.taps) for i, vol in enumerate(pyramid)]
+        # the level's factor as an array: as a Python number it is written into the Metal source, a kernel per level
+        corr = [
+            ops.linear_sample(vol, x / mx.full(x.shape, 2**i, x.dtype) + self.taps) for i, vol in enumerate(pyramid)
+        ]
         corr = mx.concatenate(corr, axis=-1).reshape(1, h, w, -1).astype(self.dtype)
         cor = self.convc2(_relu(corr @ self.convc1[0] + self.convc1[1]), relu=True)
         half = flow.astype(self.dtype)
