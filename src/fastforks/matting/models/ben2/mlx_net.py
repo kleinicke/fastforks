@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import fixed_mean, mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_matting, mlx_rsu, mlx_swin_net
 from fastforks.shared.cspnext import mlx_net as csp
@@ -55,8 +55,8 @@ def _gelu(x: mx.array) -> mx.array:
 def _stats(x: mx.array) -> tuple[mx.array, mx.array]:
     """Per-image, per-channel mean and `1 / sqrt(var + eps)` of NHWC `x`, float32 `[N, 1, 1, C]`."""
     y = x.astype(mx.float32)
-    mean = y.mean(axis=(1, 2), keepdims=True)
-    var = mx.square(y - mean).mean(axis=(1, 2), keepdims=True)
+    mean = fixed_mean(y, (1, 2))
+    var = fixed_mean(mx.square(y - mean), (1, 2))
     return mean, mx.rsqrt(var + IN_EPS)
 
 
@@ -131,7 +131,8 @@ def _pool(x: mx.array, out: tuple[int, int]) -> mx.array:
         raise ValueError(msg)
     if (h, w) == out:
         return x
-    return x.astype(mx.float32).reshape(n, oh, h // oh, ow, w // ow, c).mean(axis=(2, 4)).astype(x.dtype)
+    y = x.astype(mx.float32).reshape(n, oh, h // oh, ow, w // ow, c)
+    return fixed_mean(y, (2, 4)).reshape(n, oh, ow, c).astype(x.dtype)
 
 
 def sine(h: int, w: int, feats: int) -> np.ndarray:

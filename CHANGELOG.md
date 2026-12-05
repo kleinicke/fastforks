@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX BEN2: instance norm and pooling means take their 1/count factor as an array, so the map sizes share kernels: 45 -> 34 Metal libraries and a first-ever call (M1 Pro, fp16, never-built kernels, two runs each) of 7.68/7.75 -> 5.01/4.98 s. Outputs bit-identical (fp16 and fp32), warm time and MLX peak memory unchanged.
 - MLX CodeFormer: the group norm means no longer write their 1/count factor into the kernel source, so the channel widths share kernels: 47 -> 40 Metal libraries and a first-ever call (M1 Pro, fp16, never-built kernels, two runs each) of 9.36/9.21 -> 7.47/7.33 s. Output bit-identical (fp16 and fp32), warm time and MLX peak memory unchanged.
 - MLX DRCT: the attention scale is a kernel input, so the layers' growing widths share one kernel: 21 -> 17 Metal libraries and a first-ever call (M1 Pro, drct-x4 fp16, never-built kernels, two runs each) of 4.75/4.73 -> 3.72/3.57 s. Outputs bit-identical (drct-x4, swinir-m-x4-real, hat-s-x4; fp16 and fp32), warm time and MLX peak memory unchanged.
 - MLX U2Net (u2netp): the one-channel side convolutions take their bias as a kernel input instead of a constant in the source: 13 -> 8 Metal libraries and a first-ever call (M1 Pro, fp16, never-built kernels, two runs each) of 2.73/2.70 -> 1.41/1.42 s. Outputs bit-identical (u2netp and IS-Net, fp16 and fp32), warm time and MLX peak memory unchanged.
