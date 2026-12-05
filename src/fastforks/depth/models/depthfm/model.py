@@ -29,7 +29,6 @@ from fastforks._core.lazy import lazy
 from fastforks._core.mps import release
 from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Runner
-from fastforks.shared.pil_resize_host import pil_bilinear_host
 from fastforks.shared.sd2 import LATENT_SCALE, old_attention_names
 
 if TYPE_CHECKING:
@@ -309,15 +308,15 @@ class MlxPortable(Runner):
     ) -> dict[str, np.ndarray]:
         """Affine-invariant depth `[1, H, W]` of a `[1, 3, H, W]` float32 image in `[0, 1]`."""
         from fastforks._core.mlx import mx  # noqa: PLC0415 - needs the mlx extra
-        from fastforks.shared import mlx_resize  # noqa: PLC0415 - MLX resizes
+        from fastforks.shared import mlx_pil, mlx_resize  # noqa: PLC0415 - MLX resizes
         from fastforks.shared.sd2 import mlx_net  # noqa: PLC0415
 
         p, dt = self.ctx.params, self.unet.dtype
         size = tuple(image.shape[-2:])
         rgb = np.round(image * np.float32(255))  # upstream reads 8-bit images
         target = network_size(*size, p.long_side)
-        if target != size:
-            rgb = pil_bilinear_host(rgb, target)
+        if target != size:  # Pillow's bilinear on the GPU: the NumPy one takes 0.55 s for a 3000x4000 image
+            rgb = mlx_pil.pil_bilinear_planes(rgb, target)
         x = (mx.array(rgb) / 127.5 - 1.0).transpose(0, 2, 3, 1).astype(dt)
         z = self.vae.encode_mean(x).astype(mx.float32) * LATENT_SCALE
         mx.eval(z)
