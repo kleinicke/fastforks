@@ -69,6 +69,7 @@ MULTIPLE = 16  # the network size is a multiple of the ViT stride (16 after the 
 PATCH = 14
 VIT_DEPTH, VIT_HEADS, VIT_EPS = 12, 12, 1e-6
 MAX_SOURCES = 128  # the cost-volume kernel keeps the per-view terms of all sources in threadgroup memory
+MIN_SOURCE_SLOTS = 8  # smallest threadgroup-memory bucket of the kernel: up to 8 sources share one pipeline
 STEM_VIEWS = 4  # views per matching-encoder step (instance norms are per image: the chunks are exact)
 TABLES = 16  # host tables kept (several per size, least recently used dropped)
 MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)  # ImageNet statistics
@@ -93,8 +94,10 @@ _CV = metal_kernel(
     source="""
         // wt: w1 [NH][NDYN], w1pn [NH], w2 [NH][NH], b2 [NH], w3 [2][NH], b3 [2] (the CUDA kernel's MlpWeights)
         threadgroup float sw[MLPF];
-        threadgroup float sgeo[K * 16];
-        threadgroup float sB[K * NH];
+        threadgroup float sgeo[KMAX * 16];
+        threadgroup float sB[KMAX * NH];
+        // KMAX is a bucket (a template count compiles a pipeline per number of sources); one source stays constant
+        const int K = KMAX == 1 ? 1 : src_shape[0];
         uint tid = thread_position_in_threadgroup.x;
         for (uint i = tid; i < MLPF; i += TGS) sw[i] = wt[i];
         for (uint i = tid; i < K * 16; i += TGS) sgeo[i] = geo[i];
@@ -189,6 +192,11 @@ _CV = metal_kernel(
         out[size_t(di) * hw + p] = acc / s;
     """,
 )
+
+
+def _source_slots(k: int) -> int:
+    """The kernel's threadgroup slots for `k` sources: 1, else the next power of two from `MIN_SOURCE_SLOTS`."""
+    return 1 if k == 1 else max(MIN_SOURCE_SLOTS, 1 << (k - 1).bit_length())
 
 
 def network_size(h: int, w: int, long_side: int) -> tuple[int, int]:
@@ -606,7 +614,7 @@ class MlxMvsAnywhere:
             inputs=[ray, a, curf, src, geo, bk, planes, rng, self.wt],
             template=[
                 ("T", mx.float32),
-                ("K", k),
+                ("KMAX", _source_slots(k)),
                 ("NH", NH),
                 ("NDYN", NDYN),
                 ("MLPF", MLP_FLOATS),
