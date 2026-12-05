@@ -24,6 +24,7 @@ with torch.inference_mode():
     res = m(img)
     y = getattr(res, "edges", None)
     y = getattr(res, "alpha", None) if y is None else y
+    y = getattr(res, "labels", None) if y is None else y
     y = res.image if y is None else y
     torch.cuda.synchronize()
     first = time.perf_counter() - t
