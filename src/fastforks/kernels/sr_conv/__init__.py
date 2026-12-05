@@ -105,7 +105,8 @@ class SrConvs:
         gated residual `(v + gate) * (sigmoid(v) - 0.5)` (`sr_ops.residual(attention=True)`'s rounding).
 
         `x`, `out`, `residual`, `outer`: fp16 NHWC views (channel slices of packed buffers allowed) of one batch and
-        size; `weight` `[K, C, 3, 3]` fp16 channels-last, `bias` `[K]` fp16. `out` must not overlap `x`.
+        size; `weight` `[K, C, 3, 3]` fp16 channels-last, `bias` `[K]` fp16. `out` must not overlap `x`; it may be
+        `gate` itself (each element is read before it is written, by the same thread).
 
         Raises:
             ValueError: Unsupported layout or shape.
