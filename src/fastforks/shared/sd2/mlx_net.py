@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import attention, metal_kernel, mx, runtime_scalar, runtime_sizes, tuning
+from fastforks._core.mlx import attention, fixed_mean, metal_kernel, mx, runtime_scalar, runtime_sizes, tuning
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 
 if TYPE_CHECKING:
@@ -294,9 +294,10 @@ def group_stats(x: mx.array, eps: float, groups: int = GROUPS) -> tuple[mx.array
     mean_c = piv + tot[..., 0]
     var_c = mx.maximum(tot[..., 1] - mx.square(tot[..., 0]), 0)
     mean_c, var_c = mean_c.reshape(b, groups, c // groups), var_c.reshape(b, groups, c // groups)
-    mean = mean_c.mean(axis=-1, keepdims=True)
-    var = (var_c + mx.square(mean_c - mean)).mean(axis=-1, keepdims=True)
-    scale = mx.broadcast_to(mx.rsqrt(var + eps), mean_c.shape)
+    # the channels per group and eps as runtime values: constants would build a kernel per width and norm
+    mean = fixed_mean(mean_c, (-1,))
+    var = fixed_mean(var_c + mx.square(mean_c - mean), (-1,))
+    scale = mx.broadcast_to(mx.rsqrt(var + runtime_scalar(eps, _F32)), mean_c.shape)
     shift = -mean * scale
     return scale.reshape(b, 1, 1, c), shift.reshape(b, 1, 1, c)
 
