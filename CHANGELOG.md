@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX PSMNet: the pyramid pooling cell sizes share one mean kernel (shared fused libraries 26 to 22). Never-built first call, float16, M1 Pro: 4.1-4.2 to 3.2-3.3 s. Outputs bit-identical in float16 and float32; warm time and MLX peak unchanged.
 - MLX RAFT-Stereo and DLNR: the correlation pyramid levels share the lookup coordinate kernel (shared fused libraries 38 to 35 and 33 to 30). Never-built first call, float16, M1 Pro: RAFT-Stereo 6.4-6.5 to 5.7-5.8 s, DLNR 4.2-4.3 to 3.5-3.6 s. Outputs bit-identical in float16 and float32; warm time and MLX peak unchanged.
 - MLX Cas-GwcNet: the pyramid pooling cells, the stage scales and the min / max pooling share their compiled kernels (cas-gwcnet-c: shared fused libraries 48 to 42). Never-built first call, float16, M1 Pro: 9.7-9.8 to 8.2 s. Outputs bit-identical in float16 and float32 (also above 1 MP, stage by stage); warm time and MLX peak unchanged.
 - MLX S2M2: the five neighbours of the disparity mode are taken with one index array, not one integer offset each (shared fused libraries: 63 to 59). Never-built first call, float16, M1 Pro: 14.9-15.1 to 13.7-14.2 s (every library forced new). Outputs bit-identical in float16 and float32; warm time and MLX peak unchanged.
