@@ -101,12 +101,12 @@ def test_instance_norm_statistics_are_float32() -> None:
     if importlib.util.find_spec("mlx") is None:
         pytest.skip("no mlx")
     from fastforks._core.mlx import mx  # noqa: PLC0415
-    from fastforks.multiview.models.mvsanywhere.mlx_net import _instance  # noqa: PLC0415
+    from fastforks.multiview.models.mvsanywhere.mlx_net import mf  # noqa: PLC0415
 
     x = (200 + np.random.default_rng(0).normal(size=(1, 24, 40, 8))).astype(np.float16)
     exact = x.astype(np.float64)
     exact = (exact - exact.mean(axis=(1, 2), keepdims=True)) / np.sqrt(exact.var(axis=(1, 2), keepdims=True) + 1e-5)
-    got = np.asarray(_instance(mx.array(x)).astype(mx.float32))
+    got = np.asarray(mf.instance_norm(mx.array(x)).astype(mx.float32))
     h = mx.array(x)
     naive = np.asarray(
         ((h - h.mean(axis=(1, 2), keepdims=True)) * mx.rsqrt(mx.var(h, axis=(1, 2), keepdims=True) + 1e-5)).astype(
