@@ -98,3 +98,5 @@ FAILED tests/test_golden.py::test_gpu[deim-m-coco@1-kernels] - UserWarning: C...
 ===================== 28 passed, 3432 deselected in 13.14s =====================
 ## q153 re-record deim-m-coco after the Lab fold detach fix
 ====================== 2 passed, 3458 deselected in 2.38s ======================
+## q157 goldens check (TF32 heads)
+===================== 38 passed, 3422 deselected in 17.32s =====================

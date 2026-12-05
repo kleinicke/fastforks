@@ -78,6 +78,33 @@ def fp32_accumulate() -> Generator[None]:
                 _set_flag()
 
 
+_TF32_LOCK = threading.Lock()
+_tf32 = [0, False]  # threads inside `tf32_matmul`, the flag before the first one entered
+
+
+@contextlib.contextmanager
+def tf32_matmul() -> Generator[None]:
+    """float32 cuBLAS GEMMs as TF32 tensor-core GEMMs (fp32 range and sums, 10-bit mantissa inputs) in the block.
+
+    For the float32 heads of an otherwise float16 network (kernels only). Process-wide and refcounted like
+    `fp16_accumulate`: another thread's float32 GEMMs inside the window also run as TF32. A CUDA graph captured inside
+    the block keeps the TF32 kernels, and the flag is back to its old value outside (graph admission reads it there).
+    """
+    m = torch.backends.cuda.matmul
+    with _TF32_LOCK:
+        if _tf32[0] == 0:
+            _tf32[1] = m.allow_tf32
+            m.allow_tf32 = True
+        _tf32[0] += 1
+    try:
+        yield
+    finally:
+        with _TF32_LOCK:
+            _tf32[0] -= 1
+            if _tf32[0] == 0:
+                m.allow_tf32 = _tf32[1]
+
+
 _CUBLAS = contextvars.ContextVar("cublas_gemms", default=False)
 
 

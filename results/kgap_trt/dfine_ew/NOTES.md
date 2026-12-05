@@ -60,3 +60,39 @@ Use the goldens and mAP below instead.
   0.104, `[8400,256]x[256,80]` 0.053). Candidate: an fp16 hi/lo weight split with fp32-out mm.
 - 32 cats, 0.173 ms: `fvm_conv` can write into a channel slice (`ldy`), so the HG block outputs could go straight
   into the concat buffer.
+
+# O48: float32 DETR heads as TF32 GEMMs (2026-12-05, Opus)
+
+`_rtdetr_runner.Kernels.tf32_heads = True`: `_eager` runs the forward inside `_core.half.tf32_matmul()`, a
+refcounted, lock-guarded scope that sets `torch.backends.cuda.matmul.allow_tf32` only during the forward. A global
+`allow_tf32` would make `linux_graph_defaults` refuse CUDA graphs, which need float32 matmul precision "highest";
+the scoped flag keeps graphs. It covers the float32 heads (enc_output, enc/dec score and bbox heads, query_pos_head,
+pre_bbox_head, lqe) of rtdetrv2 and dfine/deim/rtdetrv4. No new binary.
+
+Speed (`tf32.py`, `q157.sh`, `tf32.log`; 800 x 1344, wall ms, CUDA graph, two processes each):
+
+| ref | off | on (shipped) |
+|---|---|---|
+| dfine-n | 1.946 | 1.857 |
+| dfine-s | 2.793 | 2.544 |
+| rtdetrv4-s | 2.801 | 2.550 |
+| deim-m | 3.949 | 3.639 |
+| dfine-x | 8.237 | 7.850 |
+| rtdetrv2-s | 2.830 | 2.620 |
+| rtdetrv2-m | 3.534 | 3.289 |
+| rtdetrv2-x | 7.212 | 6.902 |
+
+Peak memory is unchanged: the same buffers are used, only the GEMM precision changes.
+
+Accuracy:
+- COCO val2017 every 10th image (500 images), box mAP (`evrun.py` with `TF32_HEADS=0/1`, `coco.log`):
+
+  | ref | off | on |
+  |---|---|---|
+  | dfine-s | 49.86 | 49.87 |
+  | deim-m | 52.43 | 52.42 |
+  | rtdetrv2-s | 49.29 | 49.30 |
+
+- Goldens (`golden.log`): 38/38 pass without a re-record.
+- CPU checks (`cpu_tests_o48.log`): 5 failures, all pre-existing (test_contract mlx x2, `test_kernels_validated`
+  isnet x2, sam-3d-body-dinov3-h).

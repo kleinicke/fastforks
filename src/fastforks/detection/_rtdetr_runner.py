@@ -7,13 +7,14 @@ A family subclasses `Portable` (its `Params`, `label`, `build`, `float_heads`) a
 
 from __future__ import annotations
 
+import contextlib
 import sys
 from typing import TYPE_CHECKING, Any
 
 import torch
 
 from fastforks._core.errors import InputError
-from fastforks._core.half import fp16_accumulate
+from fastforks._core.half import fp16_accumulate, tf32_matmul
 from fastforks._core.mlx_cast import keep_float32
 from fastforks._core.upload import device_tensor
 from fastforks.detection._convs import FusedConvs
@@ -129,6 +130,8 @@ class Kernels(Portable):
     cudnn_hacc: ModuleType  # the family's kernel libraries, graph cache (its file imports them: card checks)
     detr_ops: ModuleType
     GraphCache: type[GraphCache]
+    # float32 heads as TF32 GEMMs: D-FINE-S 800 x 1344 2.79 -> 2.55 ms, COCO-500 mAP same (results/kgap_trt/dfine_ew)
+    tf32_heads = True
 
     def __init__(self, ctx: Context) -> None:
         """Build the network, route its convs through `cudnn_hacc` / cuDNN fused calls."""
@@ -158,8 +161,11 @@ class Kernels(Portable):
         return super()._input(images, size) if x is None else x
 
     def _eager(self, x: torch.Tensor) -> torch.Tensor:
-        """Class logits and boxes as one float32 `[B, Q, classes + 4]` tensor (one graph output)."""
-        with fp16_accumulate():
+        """Class logits and boxes as one float32 `[B, Q, classes + 4]` tensor (one graph output).
+
+        The float32 heads' GEMMs run as TF32 when `tf32_heads` (the rest of the network is float16).
+        """
+        with fp16_accumulate(), tf32_matmul() if self.tf32_heads else contextlib.nullcontext():
             return torch.cat(self.net(x), dim=-1)
 
     def _forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:

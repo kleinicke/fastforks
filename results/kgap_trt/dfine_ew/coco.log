@@ -279,3 +279,21 @@ DONE (t=0.54s).
 | detection | deim-m-coco | kernels | box mAP 52.43 | 11.5 | 117 / 136 | 500 |
 | detection | dfine-s-coco | kernels | box mAP 49.86 | 9.6 | 96 / 124 | 500 |
 | detection | rtdetrv4-s-coco | kernels | box mAP 51.32 | 9.8 | 96 / 124 | 500 |
+## q156 TF32 heads COCO-500
+| task | model | tier | metric | ms/image | MiB alloc / reserved | images |
+|---|---|---|---|---|---|---|
+| detection | deim-m-coco | kernels | box mAP 52.42 | 11.5 | 117 / 136 | 500 |
+| detection | dfine-s-coco | kernels | box mAP 49.87 | 9.7 | 96 / 124 | 500 |
+## q156 TF32 heads COCO-500
+| task | model | tier | metric | ms/image | MiB alloc / reserved | images |
+|---|---|---|---|---|---|---|
+| detection | deim-m-coco | kernels | box mAP 52.42 | 11.6 | 121 / 138 | 500 |
+| detection | dfine-s-coco | kernels | box mAP 49.87 | 9.7 | 96 / 124 | 500 |
+## q157 COCO-500 TF32_HEADS=0
+| detection | deim-m-coco | kernels | box mAP 52.43 | 11.5 | 117 / 136 | 500 |
+| detection | dfine-s-coco | kernels | box mAP 49.86 | 9.7 | 96 / 124 | 500 |
+| detection | rtdetrv2-s-coco | kernels | box mAP 49.29 | 7.0 | 118 / 156 | 500 |
+## q157 COCO-500 TF32_HEADS=1
+| detection | deim-m-coco | kernels | box mAP 52.42 | 11.5 | 117 / 136 | 500 |
+| detection | dfine-s-coco | kernels | box mAP 49.87 | 9.7 | 96 / 124 | 500 |
+| detection | rtdetrv2-s-coco | kernels | box mAP 49.3 | 6.9 | 118 / 156 | 500 |
