@@ -16,13 +16,14 @@ from torch import nn
 from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 from fastforks._core.mlx_cast import float32_call, to_float32, to_run_dtype
+from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
 from fastforks.kernels import cfnet_volume, cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.stereo._runner import Forward, Runner
 
-from .net.cfnet import cfnet
+from .net.cfnet import cfnet, hourglass, hourglassup
 from .net.submodule import (
     build_concat_volume,
     build_gwc_volume,
@@ -201,7 +202,7 @@ def _stage(  # noqa: PLR0913 - one refinement stage of upstream's forward
         a, b = max(0, r0 - halo), min(rows, r1 + halo)
         ds = to_float32(net.generate_disparity_samples(lo[:, :, a:b], hi[:, :, a:b], count))
         cost = c0(volume(net, feats, ds, level=level, a=a, groups=groups))
-        cost = c1(cost) + cost
+        cost = _plus_input(c1, cost)
         cost = classif(c3(c2(cost)))
         p = F.softmax(to_float32(cost.squeeze(1)), dim=1)
         pred = torch.sum(p * ds, dim=1, keepdim=True)
@@ -230,7 +231,7 @@ def forward(
     fl, fr = net.feature_extraction(left), net.feature_extraction(right)
     md, g = net.maxdisp, net.num_groups
     c4 = net.dres0(to_run_dtype(coarse(fl, fr, 4, md // 8, g), dt))
-    c4 = net.dres1(c4) + c4
+    c4 = _plus_input(net.dres1, c4)
     c5 = float32_call(net.dres0_5, coarse(fl, fr, 5, md // 16, g))
     c5 = float32_call(net.dres1_5, c5) + c5
     c6 = float32_call(net.dres0_6, coarse(fl, fr, 6, md // 32, g))
@@ -277,6 +278,34 @@ class Portable(Runner):
         return Forward(self.net, forward)
 
 
+def _plus_input(m: nn.Module, x: torch.Tensor) -> torch.Tensor:
+    """`m(x) + x`; kernels (`_adds_input`): `m` adds its input in its last conv epilogue."""
+    return m(x) if getattr(m, "_adds_input", False) else m(x) + x
+
+
+def _adds_input_forward(m: nn.Module, x: torch.Tensor) -> torch.Tensor:
+    from fastforks.shared.cnn_kernels import conv_residual  # noqa: PLC0415 - kernels only
+
+    return conv_residual(m, x, x)
+
+
+def _hourglass_forward(hg: nn.Module, x: torch.Tensor, *up_feats: torch.Tensor) -> torch.Tensor:
+    """`hourglass` / `hourglassup` with both skip adds in the upsampling convs' BatchNorm epilogues, Mish in place."""
+    from fastforks.shared.cnn_kernels import conv_residual  # noqa: PLC0415 - kernels only
+
+    if up_feats:  # hourglassup: the 1/8 and 1/16 volumes join after each stride-2 conv
+        low = hg.conv2(hg.combine1(torch.cat((hg.conv1(x), up_feats[0]), dim=1)))
+        mid = hg.conv4(hg.combine2(torch.cat((hg.conv3(low), up_feats[1]), dim=1)))
+        up5, up6 = hg.conv8, hg.conv9
+    else:
+        low = hg.conv2(hg.conv1(x))
+        mid = hg.conv4(hg.conv3(low))
+        up5, up6 = hg.conv5, hg.conv6
+    up = F.mish(conv_residual(up5, mid, hg.redir2(low)), inplace=True)
+    del low, mid
+    return F.mish(conv_residual(up6, up, hg.redir1(x)), inplace=True)
+
+
 def _cuda_coarse(fl: Features, fr: Features, level: int, disps: int, groups: int) -> torch.Tensor:
     feats = (fl[f"gw{level}"], fr[f"gw{level}"], fl[f"concat_feature{level}"], fr[f"concat_feature{level}"])
     # The two coarsest volume filters stay FP32 to preserve their dynamic range.
@@ -315,6 +344,12 @@ class Kernels(Runner):
             msg = "kernels: no conv + BatchNorm run was fused (the module tree changed)"
             raise RuntimeError(msg)
         hacc_padded_deconvs(self.net)  # the hourglasses' upsampling convs
+        for m in self.net.modules():  # residual adds in the conv epilogues (one fp16 rounding instead of two)
+            if isinstance(m, (hourglass, hourglassup)):
+                override(m, _hourglass_forward)
+        for m in (self.net.dres1, self.net.confidence1_s3, self.net.confidence1_s2):
+            override(m, _adds_input_forward)
+            m._adds_input = True  # noqa: SLF001
         for name, m in keep.items():
             setattr(self.net, name, m)
         self._graphs = SmallShapeGraphs(
