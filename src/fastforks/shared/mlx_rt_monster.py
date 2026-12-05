@@ -149,9 +149,12 @@ def _fit(mono: mx.array, gt: mx.array) -> mx.array:
 def _samples(disp: mx.array, nd: int, interval: int) -> mx.array:
     """`get_cur_disp_range_samples` of `[1, H, W, 1]`: the `nd` sampling disparities `[1, nd, H, W]` (float32)."""
     w = runtime_scalar(disp.shape[2], mx.float32)
-    lo = mx.maximum(disp[..., 0] - nd / 2 * interval, 0.0)
-    hi = mx.minimum(lo + (nd - 1) * interval, w)
-    step = (hi - lo) / (nd - 1)
+    d = disp[..., 0]
+    # the stage's bin counts as arrays: Python numbers are written into the compiled Metal code (one library per stage)
+    below, span, steps = (mx.full(d.shape, v, mx.float32) for v in (nd / 2 * interval, (nd - 1) * interval, nd - 1))
+    lo = mx.maximum(d - below, 0.0)
+    hi = mx.minimum(lo + span, w)
+    step = (hi - lo) / steps
     return lo[:, None] + mx.arange(nd, dtype=mx.float32).reshape(1, -1, 1, 1) * step[:, None]
 
 
@@ -162,14 +165,19 @@ def _geo_look(geo: mx.array, disp: mx.array | None, dx: mx.array, nd: int | None
         assert disp is not None  # noqa: S101 - the full volume is looked up at a disparity
         x = dx + disp.reshape(-1, 1)
     else:
-        x = mx.broadcast_to(dx + float(nd // 2), (p, dx.shape[-1]))
-    return linear_sample(geo, mx.clip(x, 0, d - 1))
+        x = mx.broadcast_to(dx + mx.full(dx.shape, nd // 2, mx.float32), (p, dx.shape[-1]))
+    return linear_sample(geo, mx.clip(x, 0, mx.full(x.shape, d - 1, x.dtype)))
 
 
 def _corr_look(corr: mx.array, coords: mx.array, disp: mx.array, dx: mx.array) -> mx.array:
     """The row correlation `[P, W]` at `x - disp + dx`, border-padded."""
     x = coords - disp.reshape(-1, 1) + dx
     return linear_sample(corr, mx.clip(x, 0, runtime_scalar(corr.shape[-1] - 1, x.dtype)))
+
+
+def _times(x: mx.array, factor: float) -> mx.array:
+    """`x * factor` with the factor an array: a Python float is written into the compiled Metal code."""
+    return x * mx.full(x.shape, factor, x.dtype)
 
 
 def _context_up(disp: mx.array, prob: mx.array, s: int) -> mx.array:
@@ -406,14 +414,15 @@ class MlxRtMonster:
 
     @staticmethod
     def _delta(st: _Stage | _Mix, net: mx.array) -> mx.array:
-        return _conv(bl.relu(_conv(net, st.head[0])), st.head[1]).astype(mx.float32)
+        y = bl.relu(_conv(net, st.head[0]))
+        return _conv(y, bl.column_bias(st.head[1], y.shape[2])).astype(mx.float32)
 
     def _up2(self, i: int, disp: mx.array, mask_feat: mx.array, stem: mx.array) -> mx.array:
         """`_up2`: the next stage's start, `[1, 2H, 2W, 1]` of the convex up-sampling of `2 * disp`."""
         (c1, c2), head = self.up2[i]
         x = _basic(mx.concatenate([bl.basic(mask_feat, c1, transposed=True), stem], axis=-1), c2)
         prob = mx.softmax(_conv(x, head).astype(mx.float32), axis=-1)
-        return _context_up(disp[0, :, :, 0] * 2.0, prob, 2)
+        return _context_up(_times(disp[0, :, :, 0], 2.0), prob, 2)
 
     def _stage0(
         self, match_l: mx.array, match_r: mx.array, fl: mx.array, n2: mx.array, c4: mx.array, c5: mx.array,
@@ -546,7 +555,7 @@ class MlxRtMonster:
         """The convex up-sampling of a 1/4 disparity `[1, H, W, 1]` to full size."""
         x = _basic(mx.concatenate([bl.basic(mask_feat, self.spx2[0], transposed=True), stem2], axis=-1), self.spx2[1])
         prob = mx.softmax(bl.deconv(x, self.spx).astype(mx.float32), axis=-1)
-        return _context_up(disp[0, :, :, 0] * 4.0, prob, 4)
+        return _context_up(_times(disp[0, :, :, 0], 4.0), prob, 4)
 
     # the forward ----------------------------------------------------------------------------------------------------
 

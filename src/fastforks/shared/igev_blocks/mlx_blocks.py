@@ -279,6 +279,15 @@ def conv(x: mx.array, c: Conv) -> mx.array:
     return mx.conv2d(x, w, stride=stride, padding=padding) + b
 
 
+def column_bias(c: Conv, width: int) -> Conv:
+    """`c` of one output channel with its bias repeated over a `width` wide output map (the same bits).
+
+    A size-1 bias is written into the compiled Metal code: one library per head instead of one for all.
+    """
+    w, b, stride, padding = c
+    return w, mx.full((width, 1), b.item(), b.dtype), stride, padding
+
+
 def wide_conv(x: mx.array, c: Conv, run: Callable[[mx.array, Conv], mx.array] = conv) -> mx.array:
     """`run(x, c)` of a context convolution on unnormalised features: float32, saturated to `x`'s dtype's finite range.
 

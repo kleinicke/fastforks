@@ -293,7 +293,8 @@ class MlxMonster:
         return bl.gru(n0, list(ctx[0:2]), x, blk.grus[0]), n1, n2
 
     def _delta(self, blk: _Block, net0: mx.array) -> mx.array:
-        return bl.conv(bl.relu(bl.conv(net0, blk.head[0])), blk.head[1]).astype(mx.float32)
+        y = bl.relu(bl.conv(net0, blk.head[0]))
+        return bl.conv(y, bl.column_bias(blk.head[1], y.shape[2])).astype(mx.float32)
 
     def _iter_std(self, *state: mx.array) -> tuple[mx.array, ...]:
         """`(*nets, disp, *ctx, *lookups)` -> `(*nets, disp)`: one IGEV update."""
