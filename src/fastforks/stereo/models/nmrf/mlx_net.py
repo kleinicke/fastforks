@@ -15,6 +15,7 @@ in the run dtype.
 
 from __future__ import annotations
 
+import functools
 from pathlib import Path
 from typing import Any
 
@@ -229,6 +230,7 @@ def _fourier(coord: mx.array, norm: float) -> mx.array:
     return mx.concatenate([mx.sin(f), mx.cos(f), c], axis=-1)
 
 
+@functools.lru_cache(maxsize=16)
 def _self_mask(positions: int, n: int) -> np.ndarray:
     """`gen_window_attn_mask`: a token sees every other position's and its own token, not its pixel's other labels."""
     pos = np.repeat(np.arange(positions), n)
@@ -237,8 +239,8 @@ def _self_mask(positions: int, n: int) -> np.ndarray:
     return m
 
 
-def _shift_mask(h: int, w: int, ws: tuple[int, int], shift: int, n: int) -> np.ndarray:
-    """The shifted-window mask `[windows, P * n, P * n]` (the self-edge mask added when `n > 1`)."""
+def _region_mask(h: int, w: int, ws: tuple[int, int], shift: int, n: int) -> np.ndarray:
+    """The shifted-window mask `[windows, P * n, P * n]` (the self-edge mask added when `n > 1`) from the regions."""
     img = np.zeros((h, w), np.float32)
     cnt = 0
     for hs in (slice(0, -ws[0]), slice(-ws[0], -shift), slice(-shift, None)):
@@ -252,6 +254,19 @@ def _shift_mask(h: int, w: int, ws: tuple[int, int], shift: int, n: int) -> np.n
     return m
 
 
+@functools.lru_cache(maxsize=8)
+def _window_types(ws: tuple[int, int], shift: int, n: int, dtype: str) -> np.ndarray:
+    """The four different windows of `_region_mask`: (in the last row or not) x (in the last column or not)."""
+    return _region_mask(2 * ws[0], 2 * ws[1], ws, shift, n).astype(dtype)
+
+
+def _shift_mask(h: int, w: int, ws: tuple[int, int], shift: int, n: int, dtype: str) -> np.ndarray:  # noqa: PLR0913, PLR0917 - the mask's shape
+    """`_region_mask` of an `h` x `w` map in `dtype`, copied from its four window types (a new size: 4-16 ms less)."""
+    ni, nj = h // ws[0], w // ws[1]
+    kind = 2 * (np.arange(ni) == ni - 1)[:, None] + (np.arange(nj) == nj - 1)[None, :]
+    return _window_types(ws, shift, n, dtype)[kind.reshape(-1)]
+
+
 def _stripe_mask(length: int, n: int) -> np.ndarray:
     return _self_mask(length, n)
 
@@ -261,7 +276,7 @@ class MlxNmrf:
 
     def __init__(self, net: Any, dtype: str, max_disp: int) -> None:  # noqa: ANN401 - NMRF
         """Copy the weights of `net` to MLX."""
-        self.dtype = getattr(mx, dtype)
+        self.dtype, self.dtype_name = getattr(mx, dtype), dtype
         self.depth = max_disp // 8
         rd = _Reader(self.dtype)
         w = rd.w
@@ -606,7 +621,7 @@ class MlxNmrf:
         hp, wp = h8 + pad[0] + pad[1], w8 + pad[2] + pad[3]
         masks = [
             mx.array(_self_mask(ws[0] * ws[1], 4))[None].astype(dt),
-            mx.array(_shift_mask(hp, wp, ws, self.infer[1][1]["shift"], 4)).astype(dt),
+            mx.array(_shift_mask(hp, wp, ws, self.infer[1][1]["shift"], 4, self.dtype_name)),
         ]
         x = self._layers(x, abs_enc, self.infer, masks, pad)
         x = _ln(x, self.infer_norm)
@@ -627,7 +642,7 @@ class MlxNmrf:
         ws = self.refine[0]["ws"]
         pad = self._pads(h4, w4, ws[0])
         hp, wp = h4 + pad[0] + pad[1], w4 + pad[2] + pad[3]
-        masks = [None, mx.array(_shift_mask(hp, wp, ws, self.refine[1]["shift"], 1)).astype(dt)]
+        masks = [None, mx.array(_shift_mask(hp, wp, ws, self.refine[1]["shift"], 1, self.dtype_name))]
         x = self._layers(x, abs_enc, self.refine, masks, pad)
         x = _ln(x, self.refine_norm)
         x = tap("refinement", x.reshape(b, h4 * w4, -1)).reshape(x.shape)

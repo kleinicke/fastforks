@@ -636,6 +636,25 @@ def test_winograd_weights_of_float16_kernels_have_the_float64_bits(m, dtype):
         np.testing.assert_array_equal(a[~nan], b[~nan])
 
 
+@pytest.mark.parametrize("kernel", ["float32", "float16"])
+def test_winograd_float16_weights_are_rounded_once(kernel):
+    """A transformed value just above a float16 midpoint goes up: rounding it to float32 first lands on the midpoint.
+
+    F(2,3) has the row `(g0 + g1 + g2) / 2`; `1 + 2^-11 + 2^-24` is a float32 tie of `1 + 2^-11`, itself a float16 tie.
+    Both routes: the host's (float32 kernel) and the Metal one (float16 kernel).
+    """
+    mx = pytest.importorskip("mlx.core")
+    from fastforks.kernels.conv_mlx import ops  # noqa: PLC0415 - needs mlx
+
+    g = np.zeros((16, 3, 3, 16), np.float32)
+    g[:, 0] = np.array([1.0, 2.0**-11, 2.0**-24], np.float32)[:, None]
+    got = np.array(ops.weights(mx.array(g).astype(getattr(mx, kernel)), 2, mx.float16).astype(mx.float32))
+    gm = np.array(ops._MATS[2]["G"], np.float64)  # all sums below are exact
+    want = np.einsum("ai,oijc,bj->abco", gm, g.astype(np.float64), gm).reshape(16, 16, 16)
+    assert (want.astype(np.float16) != want.astype(np.float32).astype(np.float16)).any()
+    np.testing.assert_array_equal(got, want.astype(np.float16).astype(np.float32))
+
+
 @pytest.mark.parametrize("chunk_mb", [128, 4])
 def test_conv_padded_into_winograd_matches_torch(monkeypatch, chunk_mb):
     """A float32 3x3 with 163 -> 168 channels (padded to 192 -> 192: MLX's Winograd), whole and per-sample chunked."""
