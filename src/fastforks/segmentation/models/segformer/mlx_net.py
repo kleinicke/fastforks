@@ -4,15 +4,17 @@
 last. Written out instead of replayed from an exported graph: the export, translation and segment tuning were most of
 a 1-6 s first call whose network runs in 0.04-0.35 s.
 
-- each block is one `mx.compile`d function per stage (its weights arguments, so a stage's blocks share one trace):
+- each block is `mx.compile`d once per stage (its weights arguments, so a stage's blocks share one trace; the first two
+  stages as two functions, attention and Mix-FFN):
   pre-norm efficient attention (the spatial reduction a space-to-depth reshape and one GEMM, MLX's fused attention
   through `mlx.attention`: the 32-wide heads zero-padded to a fused head size, no materialised scores),
   pre-norm Mix-FFN (the depthwise 3 x 3 the shared depthwise kernel, the exact GELU in float32);
 - the head: per stage one GEMM at the stage's resolution (projection, fuse slice and batch norm folded by `_Net`),
   the torch-identical bilinear resize (`mlx_seg.resize`), the sum, ReLU and the classifier.
 
-Each block is evaluated as it is scheduled, one in flight (`_step`): MLX frees a command buffer's transients only
-when it completes, and one lazy graph of the whole encoder holds far more than its live set.
+Each block (in the first two stages each half) is evaluated as it is scheduled, one in flight (`_step`): MLX frees a
+command buffer's transients only when it completes, and one lazy graph of the whole encoder holds far more than its
+live set.
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ LAYOUT = "segformer-v1"
 SOURCES = (Path(__file__), Path(__file__).with_name("model.py"))  # the folds (`_Net`) shape the arrays
 
 ONE = (1, 1)
+PARTS_STAGES = 2  # the stages whose blocks run in two steps (1/4 and 1/8: the largest maps)
 
 
 def _gelu(x: mx.array) -> mx.array:
@@ -70,12 +73,18 @@ def _space_to_depth(x: mx.array, r: int) -> mx.array:
     return x.reshape(b, h, w, r * r * c)
 
 
-def _block_fn(heads: int, sr: int, eps: tuple[float, float, float], scale: float) -> Callable[..., mx.array]:
-    """`_Net._block` on `[B, H, W, C]` tokens, compiled."""
+def _block_fn(
+    heads: int, sr: int, eps: tuple[float, float, float], scale: float, *, parts: bool
+) -> Callable[..., mx.array]:
+    """`_Net._block` on `[B, H, W, C]` tokens, compiled.
+
+    `parts`: the attention and the Mix-FFN compiled apart, a `_step` between them, so the step in flight is never a
+    second whole block (the high-resolution stages' transients).
+    """
     e1, e2, er = eps
 
-    def block(x: mx.array, *w: mx.array) -> mx.array:
-        n1w, n1b, wq, bq, wkv, bkv, wo, bo, n2w, n2b, w1, b1, wd, bd, w2, b2, *red = w
+    def attend(x: mx.array, *w: mx.array) -> mx.array:
+        n1w, n1b, wq, bq, wkv, bkv, wo, bo, *red = w
         b, h, wd_, c = x.shape
         y = _layer_norm(x, n1w, n1b, e1)
         q = mx.addmm(bq, y, wq).reshape(b, h * wd_, heads, -1).transpose(0, 2, 1, 3)
@@ -84,12 +93,18 @@ def _block_fn(heads: int, sr: int, eps: tuple[float, float, float], scale: float
             y = _layer_norm(mx.addmm(br, _space_to_depth(y, sr), wr), nrw, nrb, er)
         kv = mx.addmm(bkv, y.reshape(b, -1, c), wkv).reshape(b, -1, 2, heads, c // heads).transpose(2, 0, 3, 1, 4)
         o = attention(q, kv[0], kv[1], scale=scale)
-        x = x + mx.addmm(bo, o.transpose(0, 2, 1, 3).reshape(b, h, wd_, c), wo)
+        return x + mx.addmm(bo, o.transpose(0, 2, 1, 3).reshape(b, h, wd_, c), wo)
+
+    def feed(x: mx.array, *w: mx.array) -> mx.array:
+        n2w, n2b, w1, b1, wd, bd, w2, b2 = w
         y = mx.addmm(b1, _layer_norm(x, n2w, n2b, e2), w1)
         y = _gelu(ops.depthwise(y, wd, bd, ONE, ONE, ONE))
         return x + mx.addmm(b2, y, w2)
 
-    return mx.compile(block)
+    if not parts:
+        return mx.compile(lambda x, *w: feed(attend(x, *w[:8], *w[16:]), *w[8:16]))
+    first, second = mx.compile(attend), mx.compile(feed)
+    return lambda x, *w: second(_step(first(x, *w[:8], *w[16:])), *w[8:16])
 
 
 _PENDING: list[mx.array] = []  # the step in flight (`_step`)
@@ -123,7 +138,7 @@ class MlxSegFormer:
         self.dtype = getattr(mx, dtype)
         self.stages = []
         fns: dict[tuple, Callable[..., mx.array]] = {}
-        for st in net.stages:
+        for i, st in enumerate(net.stages):
             pe = st.patch_embeddings
             embed = (self._a(pe.proj.weight.permute(0, 2, 3, 1)), self._a(pe.proj.bias), *self._ln(pe.layer_norm))
             conv = (pe.proj.stride[0], pe.proj.padding[0], pe.layer_norm.eps)
@@ -145,9 +160,10 @@ class MlxSegFormer:
                     wr = r.sequence_reduction.weight.permute(2, 3, 1, 0).reshape(-1, r.sequence_reduction.out_channels)
                     w += [self._a(wr), self._a(r.sequence_reduction.bias), *self._ln(r.layer_norm)]
                     er = r.layer_norm.eps
-                key = (a.num_attention_heads, sr, b.layernorm_before.eps, b.layernorm_after.eps, er, a.scaling)
+                parts = i < PARTS_STAGES
+                key = (a.num_attention_heads, sr, b.layernorm_before.eps, b.layernorm_after.eps, er, a.scaling, parts)
                 if key not in fns:
-                    fns[key] = _block_fn(key[0], sr, key[2:5], a.scaling)
+                    fns[key] = _block_fn(key[0], sr, key[2:5], a.scaling, parts=parts)
                 mx.eval(w)
                 blocks.append((fns[key], w))
             norm = (*self._ln(st.layer_norm), st.layer_norm.eps)

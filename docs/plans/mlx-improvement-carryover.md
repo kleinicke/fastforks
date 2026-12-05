@@ -30,11 +30,18 @@ shvit-s4 fp16 1.04: GroupNorm1 in fp32 on tiny maps, noise-level, accepted.
 
 ## Still to do
 
-segformer-b0 fp32 transient 1.29x; heavier-peak group left (
+heavier-peak group left (
 mobile-sam fp32, efficientvit-sam, rtmw-l, raft-stereo, retinaface, loma-b128; any2full-l still 443 vs graph 231 MB); siglip2 (features task); defom, da3.
 
 ## Tried and rejected
 
+- SegFormer-b0 fp32, what set the peak (2026-12-05, M1 Pro, 512x512 net input): with a wait after every step the net
+  peaked at 60 MiB (107 at a 1024x2048 image; a stage-1 block), unwaited at 99-108 (180-202): the one step in flight
+  and the next were two whole high-resolution blocks. Applied (CHANGELOG): the blocks of the first two stages as two
+  compiled functions, attention and Mix-FFN, with a `_step` between (`PARTS_STAGES = 2`); same fused and custom kernel
+  names (gputrace, 11 and 11). Net alone 74-85 MiB, 0.92x time. Rejected: a lower `SYNC_BYTES` (1024x2048 fp32 net
+  125-152 MiB, but 4-11 % more net time). The `logits=True` call peak is the full-resolution logits (1.5 GiB at
+  1024x2048), unchanged.
 - igev-stereo fp32 994x1482, what holds the peak (2026-12-05, M1 Pro): one evaluation keeps all its transients, and the
   compiled iteration was one evaluation, so the Winograd temporaries of the 1/4 GRU's two wide 3x3 convs (384 -> 256,
   384 -> 128 channels), the motion encoder and the disparity head were alive together (3.8 GB); the context encoder,
@@ -77,8 +84,8 @@ mobile-sam fp32, efficientvit-sam, rtmw-l, raft-stereo, retinaface, loma-b128; a
 All are within 1.1-1.3x of the graph's peak with the hand port equal or faster in time, or tiny in absolute terms:
 mobile-sam fp32 (348 vs 284 MB; the convolutional stage's 336 MB compiled is the floor), efficientvit-sam fp32
 (0.81x time, peak 2375 MB at 1024^2 after the per-block change), igev-stereo fp32 (above, still over the graph's), igev-plusplus fp32
-(4170 vs 3729 MB, 0.89-0.93x), segformer-b0 (small absolute), defom (1.03 fp16 / 1.07 fp32 time at 994x1482: banded uncompiled iteration), c-fast-foundationstereo.
-Fixed or checked since: loma fp32 (row 14), disk-lightglue fp16 (re-measured 0.40x time, peak 826 vs graph 974 MB: the
+(4170 vs 3729 MB, 0.89-0.93x), defom (1.03 fp16 / 1.07 fp32 time at 994x1482: banded uncompiled iteration), c-fast-foundationstereo.
+Fixed or checked since: segformer-b0 fp32 (below, 2026-12-05), loma fp32 (row 14), disk-lightglue fp16 (re-measured 0.40x time, peak 826 vs graph 974 MB: the
 survey row was drift), totalsegmentator-total-3mm (256 MB cache: first call 2.9 -> 0.5 s, warm 492 vs MPS 522 ms; its
 route in `apple_mlx.json` is only updated by the next survey).
 
