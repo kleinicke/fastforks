@@ -1,0 +1,2 @@
+{"side": "before", "ref": "tapir", "input": "480x854", "ms": 101.776, "rounds": [101.759, 101.776, 101.937], "first_call_s": 0.537, "load_s": 0.49, "resident_mib": 174, "peak_over_resident_mib": 282.2}
+{"side": "after", "ref": "tapir", "input": "480x854", "ms": 95.785, "rounds": [95.748, 95.785, 95.801], "first_call_s": 0.516, "load_s": 0.38, "resident_mib": 174, "peak_over_resident_mib": 730.0}

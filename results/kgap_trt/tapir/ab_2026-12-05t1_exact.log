@@ -1,0 +1,2 @@
+/home/florian/.cache/ff_r5_tmp/la_out/tapir_480x854_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/tapir_480x854_after.pt: max 2.252e+00 mean 8.878e-03 p99 8.179e-02
+/home/florian/.cache/ff_r5_tmp/la_out/bootstapir_480x854_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/bootstapir_480x854_after.pt: max 5.522e-01 mean 2.174e-02 p99 9.528e-02
