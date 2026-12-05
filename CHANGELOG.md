@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX LocoTrack starts slightly faster when the system's Metal shader cache misses: its group norm's mean factor is an array (M1 Pro, `locotrack-s`, float16, never-built first call: 36 -> 34 Metal libraries, 7.6-7.8 -> 6.9-7.4 s; outputs bit-identical, warm time and peak memory unchanged).
 - MLX RTMDet, RTMPose and RTMW start faster when the system's Metal shader cache misses: the channel attention's mean factor, RTMPose's ScaleNorm constants and the bias of one-channel 1 x 1 convs are runtime inputs of their compiled kernels (M1 Pro, float16, never-built first call: `rtmdet-nano-person` 26 -> 20 Metal libraries, 4.0 -> 2.5 s; `rtmpose-t` 26 -> 22, 4.9 -> 3.9 s; outputs bit-identical, warm time and peak memory unchanged).
 - MLX CoTracker3 starts much faster when the system's Metal shader cache misses: the correlation lookup passes each level's map size to its compiled kernel as arrays (M1 Pro, `cotracker3-online`, float16, never-built first call: 34 -> 21 Metal libraries, 8.3 -> 4.7-5.0 s; outputs bit-identical, warm time and peak memory unchanged).
 - MLX AllTracker starts faster when the system's Metal shader cache misses: the encoder's instance norms pass their mean factor as an array, so the levels share compiled Metal libraries (M1 Pro, `alltracker-tiny`, float16, never-built first call: 35 -> 27 libraries, 9.0-9.5 -> 7.2-7.5 s; outputs bit-identical, warm time and peak memory unchanged).

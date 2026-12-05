@@ -206,9 +206,11 @@ def _gn_relu(y: mx.array, bias: mx.array, g: mx.array, b: mx.array) -> mx.array:
     """The conv bias, `nn.GroupNorm(c // 16, c)` (eps 1e-5, float32 statistics) and the ReLU of an NHWC map."""
     n, h, w, c = y.shape
     z = (y.astype(mx.float32) + bias).reshape(n, h * w, c // GN_GROUP, GN_GROUP)
-    mean = z.mean((1, 3), keepdims=True)
-    d = z - mean
-    z = d * mx.rsqrt((d * d).mean((1, 3), keepdims=True) + 1e-5)
+    # the means as MLX computes them (sum times 1 / count), the factor an array: a scalar is written into the fused
+    # kernel's source (one Metal library per map size, each about 0.25 s of a first-ever call)
+    inv = mx.full((c // GN_GROUP, 1), 1.0 / (h * w * GN_GROUP), mx.float32)
+    d = z - z.sum((1, 3), keepdims=True) * inv
+    z = d * mx.rsqrt((d * d).sum((1, 3), keepdims=True) * inv + 1e-5)
     return mx.maximum(z.reshape(n, h, w, c) * g + b, 0).astype(y.dtype)
 
 
