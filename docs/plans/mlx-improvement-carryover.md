@@ -96,3 +96,13 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
   (`COLD_MPS_COLD`, `COLD_MPS_WARM`) blocks ~20 refs where MLX is 10-70 % faster warm (deim-*, parseq, lingbot-depth, resplat-small,
   mm-grounding-dino, omni-dc, gfpgan, rmbg, pidinet, prompt-depth-s...). Open: why the cache is evicted, and whether to relax the rule.
   Also: `import torch` still happens at load for families whose `model.py` imports it at top level (dfine): ~0.5 s of the load.
+- First-call cost, diagnosis (2026-12-05, M1 Pro, MLX 0.32.4): the slow calls are `mx.compile`'s fused elementwise
+  kernels, built from source (`Compiled::eval_gpu` -> `newLibraryWithSource`, about 0.25 s per library of a few ops;
+  the process waits). The same model run again and again stays fast; after other fused libraries were added the OS had
+  often dropped them, while custom `metal_kernel` sources and metallib pipelines stayed fast. Weight reads and imports
+  cost the same cold and warm. Fresh process cold / repeated: gwcnet-gc 6.5-9 / 0.8 s, s2m2-s 7 / 0.9 s, inspyrenet
+  5-7 / 1.3 s. `mx.disable_compile()` removes it (0.9-1.35 s cold) but costs warm time (+4% gwcnet, +15% inspyrenet,
+  +42% s2m2) and peak (s2m2, inspyrenet +26-35%), so the lever is fewer distinct sources: Python floats and size-1
+  arrays from outside the trace are written into the source (one library per value); shapes and larger captured arrays
+  are not. Open: count the distinct libraries per model and find other per-block constants (HGNetV2 and PP-OCRv5 affine
+  blocks are done).
