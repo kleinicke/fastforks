@@ -2,7 +2,7 @@
 
 The exported-graph translation took 0.7-8 s of the first call (export, translation, segment tuning); written out,
 the first call is `mx.compile`'s trace and the shader builds only. Every batch norm folds into the convolution it
-follows; the learnable affine blocks (B0-B3: one scale and shift after each ReLU) stay scalar multiply-adds, which
+follows; the learnable affine blocks (B0-B3: one scale and shift after each ReLU) stay multiply-adds, which
 `mx.compile` fuses into the convolution's epilogue.
 """
 
@@ -20,12 +20,18 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-def _lab(layer: Any) -> Callable | None:
-    """`LearnableAffineBlock` -> `scale * x + bias` (Python scalars: weakly typed, the activations' dtype stays)."""
+def _lab(layer: Any, channels: int, dtype: mx.Dtype) -> Callable | None:
+    """`LearnableAffineBlock` -> `scale * x + bias`, the two scalars repeated over the channels.
+
+    `mx.compile` writes a Python float (or a size-1 array captured from outside the trace) into the fused kernel's
+    source: one Metal library per block, each about 0.25 s to build (hgnetv2_b0: 7 s of a first-ever call). Arrays of
+    the channel count are kernel inputs, so the blocks share the libraries: the same bits and speed.
+    """
     if is_a(layer, "Identity"):
         return None
-    scale = _mx(layer.scale.detach(), mx.float32).item()  # through the conversion cache, like every weight
-    bias = _mx(layer.bias.detach(), mx.float32).item()
+    # `.item()` through the conversion cache, like every weight
+    scale, bias = (mx.full((channels,), _mx(v.detach(), mx.float32).item(), dtype) for v in (layer.scale, layer.bias))
+    mx.eval(scale, bias)
     return lambda x: x * scale + bias
 
 
@@ -34,7 +40,7 @@ def _conv_bn_act(layer: Any, dtype: mx.Dtype) -> Callable:
     ops = [_conv(layer.conv, layer.bn, dtype)]
     if not is_a(layer.act, "Identity"):
         ops.append(lambda x: mx.maximum(x, 0))
-    if (lab := _lab(layer.lab)) is not None:
+    if (lab := _lab(layer.lab, layer.conv.out_channels, dtype)) is not None:
         ops.append(lab)
     return _chain(*ops)
 
@@ -83,14 +89,16 @@ def _stem(stem: Any, dtype: mx.Dtype) -> Callable:
 def _head(head: Any, dtype: mx.Dtype) -> Callable:
     """After the global pool: the 1x1 `last_conv` (no bias) as a matmul, ReLU, the affine block, the classifier."""
     ops: list[Callable] = []
+    channels = 0  # of the last convolution: the affine block follows it
     for layer in head.last_conv if is_a(head.last_conv, "Sequential") else ():
         if is_a(layer, "Conv2d"):
             w = _mx(layer.weight.detach().flatten(1).T, dtype)
             mx.eval(w)
+            channels = w.shape[1]
             ops.append(lambda x, w=w: x @ w)
         elif is_a(layer, "ReLU"):
             ops.append(lambda x: mx.maximum(x, 0))
-        elif (lab := _lab(layer)) is not None:
+        elif (lab := _lab(layer, channels, dtype)) is not None:
             ops.append(lab)
     return _chain(*ops, _linear(head.fc, dtype))
 
