@@ -15,7 +15,6 @@ import numpy as np
 
 from fastforks._core.errors import InputError
 from fastforks._core.outputs import short_repr
-from fastforks.stereo.geometry.calib_formats import _colmap_cameras, _quat_to_rot
 
 if TYPE_CHECKING:
     from fastforks.stereo.geometry.cameras import Camera
@@ -114,6 +113,8 @@ def read_colmap_model(path: str | Path) -> ColmapModel:
     Raises:
         InputError: No model there, a file missing or malformed, an unsupported camera model.
     """
+    from fastforks.stereo.geometry.calib_formats import _colmap_cameras  # noqa: PLC0415 - imports the stereo task
+
     folder = model_folder(path)
     ext = ".bin" if (folder / "cameras.bin").is_file() else ".txt"
     cameras = _colmap_cameras(folder, ext)
@@ -136,6 +137,8 @@ def _read(path: Path) -> bytes:
 
 
 def _image(name: str, q: tuple[float, ...], t: tuple[float, ...], cid: int, obs: np.ndarray) -> ColmapImage:
+    from fastforks.stereo.geometry.calib_formats import _quat_to_rot  # noqa: PLC0415 - imports the stereo task
+
     x = np.eye(4)
     x[:3, :3] = _quat_to_rot(q)  # ty: ignore[invalid-argument-type]
     x[:3, 3] = t

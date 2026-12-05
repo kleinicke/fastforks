@@ -167,12 +167,25 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
   file, `urllib.request` and Pillow are lazy (11-24 ms; xfeat 0). No repeated weight or source hashing showed in the
   load profiles, and none of the nine imports torch. Not changed:
   - first call over warm (about 95-120 ms): the first `mx.eval` starts the Metal device (about 38 ms) and each cached
-    custom kernel pipeline is loaded then (about 33 ms for the first). Starting the device on a thread during `load`
-    would overlap part of it: a trade-off (threads in `load`), not tried in the library.
+    custom kernel pipeline is loaded then (about 33 ms for the first).
   - default torch outputs add about 0.5 s (importing torch for the result tensors): 0.78-0.85 s in total.
-  - `matching` imports `stereo` through `colmap` (about 20 ms, Pillow in `stereo.pipeline` included): lazy
-    re-exports would need a module `__getattr__`.
   - a first run after source changes converts the weights again (0.75-1 s load, torch imported).
+- Cold start follow-up (2026-12-05, M1 Pro, MLX 0.32.4, same nine refs; CHANGELOG):
+  - Done: `runtime.warm_device()` evaluates one addition on a thread during the first MLX load: 14-36 ms less to the
+    first result (medians of 9). `colmap` imports the stereo geometry at use (xfeat load 112 -> 88 ms).
+  - Not enabled: also warming the second one-off, about 37 ms at the first matrix product (the first custom kernel
+    pays about 35 ms too, and after a matrix product under 1 ms). Adding a 16 x 16 product to the thread: it ran
+    60-87 ms, past the end of most loads, and totals were equal or up to 6 ms worse than with the addition alone
+    (medians of 7). It could pay off where loads are long.
+  - `mx.clear_streams()` on a second thread breaks other threads' `new_thread_unsafe_stream` streams in MLX 0.32.4
+    ("There is no Stream(gpu, 2) in current thread"): never call it from a helper thread.
+  - Stress, no crash and no changed output: 20 s each of new warm-up threads in a loop (about 5000-15000 per run)
+    beside repeated calls (rtdetrv2-s, span-x4, xfeat, rtmpose-t, dav2-s) and repeated loads (rtdetrv2-s, span-x4,
+    xfeat).
+  - Seen on the way, the same with and without the thread, not fixed: calling a loaded MLX model in a forked child
+    segfaults; a first `fastforks.load` inside an `atexit` handler raises "can't register atexit after shutdown"
+    (`concurrent.futures` import in `_core.image`).
+  - Not run: other Mac generations, MLX 0.31, CUDA.
 - TotalSegmentator follow-up (2026-12-05, M1 Pro):
   - `v3-total-small-3mm` runs on MLX (float16 and float32; five volumes of different shapes and spacings). No v3 ref
     has a local golden file, and `test_golden.forward(m, ref, None)` asserts "volume goldens store their volume and

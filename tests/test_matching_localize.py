@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib
 import struct
+import subprocess
+import sys
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -276,3 +278,15 @@ def test_localizer_turned_query(tmp_path: Path) -> None:
     inl = pose.inliers  # the 2D points are pixels of the turned photo
     proj = pose.points3d[inl] @ pose.R.T + pose.t
     np.testing.assert_allclose(proj[:, :2] / proj[:, 2:] * F + k_rot[:2, 2], pose.points2d[inl], atol=2.0)
+
+
+def test_importing_matching_leaves_stereo_and_pillow_unimported():
+    script = (
+        "import sys, fastforks\n"
+        "from fastforks.matching import ColmapModel, read_colmap_model\n"
+        "loaded = [m for m in ('fastforks.stereo', 'PIL') if m in sys.modules]\n"
+        "assert not loaded, loaded\n"
+        "assert fastforks.stereo.geometry.cameras  # still reachable as attributes afterwards\n"
+    )
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=120, check=False)
+    assert done.returncode == 0, done.stderr
