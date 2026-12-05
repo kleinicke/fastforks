@@ -3583,11 +3583,13 @@ def test_fused_vit_block_matches_mlx_ops(dtype, atol, case):
 
 @pytest.mark.parametrize("shape", [(1, 800, 1344), (2, 333, 517), (1, 640, 1000), (1, 1500, 700), (1, 97, 2111)])
 def test_mlx_pil_bilinear_matches_host(shape):
-    """`shared.mlx_pil` (the RT-DETR / D-FINE input resize on the GPU) is `shared.pil_resize_host` bit for bit."""
+    """`shared.mlx_pil` (the RT-DETR / D-FINE / DETR / R-CNN input resize on the GPU) is `shared.pil_resize_host`
+    bit for bit."""
     mx = pytest.importorskip("mlx.core")
     if not mx.metal.is_available():
         pytest.skip("needs Apple Metal")
     from fastforks.detection._rtdetr_mlx_runner import prepare  # noqa: PLC0415 - optional (the mlx extra)
+    from fastforks.shared.mlx_pil import pil_bilinear_planes  # noqa: PLC0415
     from fastforks.shared.pil_resize_host import pil_bilinear_host  # noqa: PLC0415
 
     n, h, w = shape
@@ -3595,6 +3597,10 @@ def test_mlx_pil_bilinear_matches_host(shape):
     want = (pil_bilinear_host(image.astype(np.float32), (640, 640)) / np.float32(255)).transpose(0, 2, 3, 1)
     for given in (image, image.astype(np.float32) / np.float32(255)):  # uint8 levels, floats in [0, 1]
         np.testing.assert_array_equal(np.asarray(prepare(given, 640)), want)
+    for size in ((800, 1066), (640, w), (h, 640)):  # both axes, one axis
+        got = pil_bilinear_planes(image.astype(np.float32), size)
+        assert got.dtype == np.float32
+        np.testing.assert_array_equal(got, pil_bilinear_host(image.astype(np.float32), size))
 
 
 @pytest.mark.parametrize("shape", [(480, 640), (1080, 1920), (97, 2111), (352, 500), (600, 352), (1, 1)])
