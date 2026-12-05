@@ -13,6 +13,7 @@ are bit-exact to OpenCV / pyclipper.
 
 from __future__ import annotations
 
+import itertools
 import json
 from typing import TYPE_CHECKING, cast
 
@@ -461,10 +462,11 @@ class _FvmLKPAN(torch.nn.Module):
         return out
 
 
-def _shuffle2(g: torch.Tensor, k: int) -> torch.Tensor:
+def _shuffle2(g: torch.Tensor, k: int, out: torch.Tensor | None = None) -> torch.Tensor:
     """`[N, (i, j, k), h, w]` channels-last (a 2 x 2 stride-2 transposed conv as a GEMM) -> `[N, k, 2h, 2w]`."""
     n, _, h, w = g.shape
-    out = torch.empty((n, k, 2 * h, 2 * w), dtype=g.dtype, device=g.device, memory_format=_CL)
+    if out is None:
+        out = torch.empty((n, k, 2 * h, 2 * w), dtype=g.dtype, device=g.device, memory_format=_CL)
     out.permute(0, 2, 3, 1).view(n, h, 2, w, 2, k).copy_(g.permute(0, 2, 3, 1).view(n, h, w, 2, 2, k).transpose(2, 3))
     return out
 
@@ -481,11 +483,14 @@ def _convt_gemm(convt: torch.nn.ConvTranspose2d, bn: torch.nn.Module) -> tuple[t
 class _FvmDBHead(torch.nn.Module):
     """The server `DBHead` (with PFHeadLocal) on fvm_conv, channels-last.
 
-    The BatchNorms are folded, the 2 x 2 transposed convs run as GEMMs + pixel-shuffle copies, and the local 3 x 3
-    refinement runs in row strips over one buffer `[shrink, up(f), 0]` (65 -> 72 channels).
+    The BatchNorms are folded and the 2 x 2 stride-2 transposed convs run as GEMMs (+ pixel-shuffle copy for `f`). The
+    local 3 x 3 refinement over `[shrink, up(f)]` runs at `f`'s resolution: the shrink map stays split in its four
+    2 x 2 phases (the conv3 GEMM's output), and each output phase is a 2 x 2 conv over `[f, shrink phases]` (the
+    3 x 3 taps that hit the same source pixel summed), so one 2 x 2 conv with 4 x the channels replaces the
+    full-resolution 3 x 3 conv (2.25 x fewer products, no upsampled copy).
     """
 
-    rows = 256  # fixed: row strip of the local refinement (fp16 1088 x 1920: 5 strips, ~70 MB buffer)
+    rows = 128  # fixed: `f` rows per strip of the local refinement (fp16 544 x 960 f: 5 strips, ~63 MB per strip)
 
     @torch.no_grad()
     def __init__(self, head: DBHead) -> None:
@@ -502,46 +507,50 @@ class _FvmDBHead(torch.nn.Module):
         self.conv3 = (w3.permute(0, 2, 3, 1).reshape(w3.shape[0], 4).half(), cast("torch.Tensor", br.conv3.bias).half())
         last3 = head.last_3
         s, t = _bn_scale_shift(last3.bn, last3.conv.weight)
-        w = last3.conv.weight.float() * s.view(-1, 1, 1, 1)
-        w = F.pad(w, (0, 0, 0, 0, 0, (-w.shape[1]) % 8))
-        self.last3 = (w.half().contiguous(memory_format=_CL), t.half())
-        self.last1 = (head.last_1.weight.view(1, -1).t().half(), cast("torch.Tensor", head.last_1.bias).half())
+        w = last3.conv.weight.float() * s.view(-1, 1, 1, 1)  # [q, 1 + q, 3, 3]: input 0 the shrink map, then up(f)
+        q = w.shape[0]
+        wp = w.new_zeros(4 * q, q + 4 + (-(q + 4)) % 8, 2, 2)  # [(phase, q), (f, shrink phases, 0), 2, 2]
+        for a, b, u, v in itertools.product((0, 1), (0, 1), (-1, 0, 1), (-1, 0, 1)):
+            # output pixel (2i + a, 2j + b), tap (u, v): full-res row 2i + a + u = f row i + (a + u) // 2, phase
+            # (a + u) % 2; the 2 x 2 conv (padding 1) at output row i + a reads f rows i + a - 1 + dr
+            dr, dc = (a + u) // 2 + 1 - a, (b + v) // 2 + 1 - b
+            o = slice((2 * a + b) * q, (2 * a + b + 1) * q)
+            wp[o, :q, dr, dc] += w[:, 1:, u + 1, v + 1]
+            wp[o, q + 2 * ((a + u) % 2) + (b + v) % 2, dr, dc] += w[:, 0, u + 1, v + 1]
+        self.local = (wp.half().contiguous(memory_format=_CL), t.repeat(4).half())
+        w1 = torch.block_diag(*[head.last_1.weight.float().view(-1, 1)] * 4)  # [(phase, q), 4]
+        self.last1 = (w1.half(), cast("torch.Tensor", head.last_1.bias).float().repeat(4).half())
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         h1 = conv_ops.conv_fused(x, *self.conv1, None, (1, 1), (1, 1), 1)
         g = conv_ops.conv_fused(h1, *self.conv2, None, (0, 0), (1, 1), 1)
         del h1
-        q = g.shape[1] // 4
-        f = _shuffle2(g, q)
+        n, q4, h, w = g.shape
+        q = q4 // 4
+        wl, bl = self.local
+        buf = torch.empty((n, wl.shape[1], 2 * h, 2 * w), dtype=g.dtype, device=g.device, memory_format=_CL)
+        f = _shuffle2(g, q, buf[:, :q])
         del g
-        n, _, h, w = f.shape
+        h, w = 2 * h, 2 * w
         w3, b3 = self.conv3
-        z = torch.addmm(b3, f.permute(0, 2, 3, 1).reshape(-1, q), w3)
-        shrink = _shuffle2(z.view(n, h, w, 4).permute(0, 3, 1, 2), 1).sigmoid_()  # [n, 1, 2h, 2w]
-        hh, ww = 2 * h, 2 * w
-        wl, bl = self.last3
-        buf = torch.empty(
-            (n, wl.shape[1], min(self.rows + 2, hh), ww), dtype=f.dtype, device=f.device, memory_format=_CL
-        )
-        buf[:, 1 + q :].zero_()  # the channels padded to 8 (zero weights; no NaN from uninitialised memory)
-        cbn = torch.empty_like(shrink)
+        z = torch.addmm(b3, f.permute(0, 2, 3, 1).reshape(-1, q), w3)  # shrink logits by 2 x 2 phase
+        buf[:, q : q + 4].permute(0, 2, 3, 1).copy_(z.view(n, h, w, 4)).sigmoid_()
+        del z
+        buf[:, q + 4 :].zero_()  # the channels padded to 8 (zero weights; no NaN from uninitialised memory)
+        pl = torch.empty((n, h + 1, w + 1, 4), dtype=buf.dtype, device=buf.device)  # last_1 logits, output row i + a
         w1, b1 = self.last1
-        for start in range(0, hh, self.rows):
-            end = min(start + self.rows, hh)
-            top, bottom = max(0, start - 1), min(end + 1, hh)
-            rows = bottom - top
-            loc = buf[:, :, :rows]
-            loc[:, :1].copy_(shrink[..., top:bottom, :])
-            # nearest 2x of f over rows top..bottom: f rows top // 2 .. (bottom + 1) // 2, then the odd offset
-            ft, fb = top // 2, (bottom + 1) // 2
-            if top % 2 == 0 and rows % 2 == 0:
-                _up(f[..., ft:fb, :], 2, loc[:, 1 : 1 + q])
-            else:
-                loc[:, 1 : 1 + q].copy_(_up(f[..., ft:fb, :], 2)[..., top - 2 * ft : top - 2 * ft + rows, :])
-            y = conv_ops.conv_fused(loc, wl, bl, None, (1, 1), (1, 1), 1)
-            p = torch.addmm(b1, y.permute(0, 2, 3, 1).reshape(-1, y.shape[1]), w1).view(n, rows, ww)
-            cbn[:, 0, start:end] = p[:, start - top : end - top].sigmoid()
-        return shrink.add_(cbn).mul_(0.5)
+        for start in range(0, h, self.rows):
+            end = min(start + self.rows, h)
+            top = max(0, start - 1)
+            y = conv_ops.conv_fused(buf[:, :, top : min(end + 1, h)], wl, bl, None, (1, 1), (1, 1), 1)
+            p = torch.addmm(b1, y.permute(0, 2, 3, 1).reshape(-1, y.shape[1]), w1).view(n, -1, w + 1, 4)
+            pl[:, start : end + 1] = p[:, start - top : end + 1 - top]
+        out = torch.empty((n, 1, 2 * h, 2 * w), dtype=buf.dtype, device=buf.device)
+        ov = out.view(n, h, 2, w, 2)
+        for a, b in itertools.product((0, 1), (0, 1)):
+            torch.sigmoid(pl[:, a : a + h, b : b + w, 2 * a + b], out=ov[:, :, a, :, b])
+            ov[:, :, a, :, b].add_(buf[:, q + 2 * a + b]).mul_(0.5)
+        return out
 
 
 class Kernels(Portable):

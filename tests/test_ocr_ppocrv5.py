@@ -182,7 +182,7 @@ def test_fvm_conv_bns_keep_the_output(kind: str) -> None:
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize("rows", [256, 7])  # one strip; strips starting on odd rows (the shifted upsampling copy)
+@pytest.mark.parametrize("rows", [256, 7])  # one strip; several strips (odd row halos)
 def test_fvm_server_neck_and_head_keep_the_output(rows: int, monkeypatch: pytest.MonkeyPatch) -> None:
     """`_FvmLKPAN` + `_FvmDBHead` on the server detector: the float16 map of the PyTorch neck and head."""
     if not torch.cuda.is_available():

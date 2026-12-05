@@ -25,3 +25,24 @@ Det part times after (`parts.py`, median of 9): backbone 9.30, neck 9.96, head 1
 Profile after (`prof_v5s_det1.log`, 219 launches, was 419): fused_conv 128x64 15.5 ms, elementwise copies 6.4 ms
 (upsampling / pixel shuffle / strip copies / HGBlock slices), other convs 3.2 ms.
 Peak is unchanged: it is set by the recogniser batch, not the detector.
+
+## O55 local refinement in the 2 x 2 phase domain (2026-12-05, base a18af43c5)
+
+`_FvmDBHead`: a 3 x 3 conv over a nearest-2x-upsampled map is, per output phase (a, b), a 2 x 2 conv at the source
+resolution (taps that hit the same source pixel summed). The shrink map stays in its four phases (the conv3 GEMM's output
+`z`, sigmoid applied in place) next to `f` in one `[f, shrink phases, 0]` 72-channel buffer at 544 x 960; one 2 x 2 conv
+(padding 1) with 4 x 64 outputs gives all phases (77 vs 173 GFLOP, no full-resolution upsampled copy), last_1 is one GEMM
+with a block-diagonal `[256, 4]` weight, and the final mean is written phase by phase. Strips of 128 `f` rows
+(rows 64 / 128 / 272 / 544: head 5.35 / 5.25 / 5.19 / 5.15 ms, kept 128 for large pages).
+Command: `OLD=model_a18af43c5.py TAG=2026-12-05b bash results/kgap_trt/ocr_v5det/ab_queue.sh ppocrv5-server@1`
+(raw `ab_2026-12-05b.jsonl`); parts: `parts.py`.
+
+| model | side | full ms | det ms | rec ms | peak over resident MiB | first call s | texts md5 |
+|---|---|---|---|---|---|---|---|
+| ppocrv5-server | before (a18af43c5) | 109.18 | 29.64 | 62.90 | 375 | 0.230 | aca7407014 |
+| ppocrv5-server | after | 104.17 | 24.53 | 62.92 | 375 | 0.227 | aca7407014 |
+
+Head 10.29 -> 5.23 ms; det now below the TRT det engine (25.07 ms). Goldens 4/4, texts identical.
+Neck pieces after (`neckparts.py`): inp0 9x9 (256 -> 64 at 272 x 480, 346 GFLOP) 4.34 ms = 80 TFLOP/s, inp1 1.23, lat0 1.13,
+incl0 0.80 ms; the neck is compute bound. Not done: composing ins0 (1x1) into inp0 + the up(in3) term as a 5 x 5 phase
+conv (~1 ms estimate): the composed weights of the 1/256-scaled neck would be fp16 subnormals.
