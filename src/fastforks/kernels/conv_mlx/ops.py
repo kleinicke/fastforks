@@ -248,19 +248,115 @@ def _kernels(m: int) -> tuple[Callable[..., list[mx.array]], Callable[..., list[
     return _K[m]
 
 
+# The transform of a float16 kernel on the GPU, exact: with `kron(G, G)` scaled to integers and the float16 weights as
+# integer multiples of 2^-24, each sum fits 64 bits; the quotient by `_G_SCALE^2` is rounded to float32 once (half to
+# even), which is what the float64 route of `weights` gives (its sums are exact too, and a quotient by 9 below 2^53 is
+# never close enough to a float32 midpoint for the two roundings to differ).
+_WEIGHTS_SRC = """
+    constexpr int A = MO + 2;
+    const int C = sz[0], O = sz[1];
+    uint i = thread_position_in_grid.x;
+    uint c = i / O, o = i % O;
+    long v[9];
+    ushort special = 0, minus = 0;
+    UR for (int j = 0; j < 9; ++j) {
+        ushort h = as_type<ushort>(w[(size_t(o) * 9 + j) * C + c]);
+        int e = (h >> 10) & 31;
+        long a = e ? long(1024 + (h & 1023)) << (e - 1) : long(h & 1023);
+        v[j] = (h & 0x8000) ? -a : a;
+        special |= ushort(e == 31);
+        minus |= ushort((h >> 15) << j);
+    }
+    const size_t fs = size_t(C) * O;
+    UR for (int f = 0; f < A * A; ++f) {
+        long s = 0;
+        UR for (int j = 0; j < 9; ++j) s += long(GG[f * 9 + j]) * v[j];
+        // an all-zero sum keeps the float sum's sign: -0 only if all nine products are -0
+        float r = (minus ^ NEG[f]) == 511 ? -0.0f : 0.0f;
+        if (s != 0) {
+            ulong n = ulong(s < 0 ? -s : s);
+            uint hi = uint(n >> 32);
+            int bits = hi ? 64 - int(clz(hi)) : 32 - int(clz(uint(n)));
+            int up = max(0, 36 - bits);  // at least 32 quotient bits: 24 kept, the rest and the remainder round
+            n <<= up;
+            // n / ODD in 32-bit steps (ODD is 1 or 9): a 64-bit division is emulated and took 4x the whole kernel
+            uint nh = uint(n >> 32), nl = uint(n);
+            uint qh = nh / ODD;
+            uint x1 = ((nh - qh * ODD) << 16) | (nl >> 16), q1 = x1 / ODD;
+            uint x0 = ((x1 - q1 * ODD) << 16) | (nl & 0xffff), q0 = x0 / ODD;
+            ulong q = (ulong(qh) << 32) | (ulong(q1) << 16) | ulong(q0);
+            bool sticky = x0 != q0 * ODD;
+            hi = uint(q >> 32);
+            int drop = (hi ? 64 - int(clz(hi)) : 32 - int(clz(uint(q)))) - 24;
+            uint kept = uint(q >> drop);
+            ulong rest = q & ((1ul << drop) - 1), half_ = 1ul << (drop - 1);
+            if (rest > half_ || (rest == half_ && (sticky || (kept & 1)))) ++kept;
+            r = ldexp(float(kept), drop - up - 24 - TWOS);
+            if (s < 0) r = -r;
+        }
+        if (special) {  // infinities and NaNs: as the float arithmetic spreads them
+            r = 0.0f;
+            UR for (int j = 0; j < 9; ++j) r += float(GG[f * 9 + j]) * float(w[(size_t(o) * 9 + j) * C + c]);
+            r /= float(ODD << TWOS);
+        }
+        u[f * fs + i] = U(r);
+    }
+"""
+_WK: dict[int, Callable[..., list[mx.array]]] = {}
+
+
+def _integer_kron(m: int) -> np.ndarray:
+    """`kron(G, G) * _G_SCALE^2`, `[(m+2)^2, 9]`: integers."""
+    gm = np.rint(np.array(_MATS[m]["G"], dtype=np.float64) * _G_SCALE[m])
+    return np.kron(gm, gm)
+
+
+def _weights_half(w: mx.array, m: int, dtype: mx.Dtype) -> mx.array:
+    """`weights` of a float16 kernel by `_WEIGHTS_SRC` (the same bits, without the float64 host copies)."""
+    twos = ((_G_SCALE[m] ** 2) & -(_G_SCALE[m] ** 2)).bit_length() - 1
+    if m not in _WK:
+        kron = _integer_kron(m)
+        table = ",".join(str(int(v)) for v in kron.ravel())
+        signs = ",".join(str(sum(1 << j for j, v in enumerate(row) if np.signbit(v))) for row in kron)
+        _WK[m] = metal_kernel(
+            name=f"conv_wino{m}_weights",
+            input_names=["w", "sz"],
+            output_names=["u"],
+            source=_WEIGHTS_SRC,
+            header=(
+                '#define UR _Pragma("clang loop unroll(full)")\n'
+                f"constant constexpr int GG[] = {{{table}}};\nconstant constexpr ushort NEG[] = {{{signs}}};\n"
+            ),
+        )
+    o, _, _, c = w.shape
+    a = m + 2
+    return _WK[m](
+        inputs=[w, runtime_sizes(c, o)],
+        template=[("U", dtype), ("MO", m), ("TWOS", twos), ("ODD", _G_SCALE[m] ** 2 >> twos)],
+        grid=(c * o, 1, 1),
+        threadgroup=(min(c * o, 256), 1, 1),
+        output_shapes=[(a * a, c, o)],
+        output_dtypes=[dtype],
+    )[0]
+
+
 def weights(w: mx.array, m: int, dtype: mx.Dtype) -> mx.array:
     """Winograd-domain weights `[(m+2)^2, Cin, Cout]` from an OHWI 3x3 kernel (`G g G^T` in float64, then rounded).
 
-    One float64 GEMM with `G` scaled to integers: its sums are exact, so each value is rounded once whatever order the
-    BLAS adds in, and it is several times faster than a three-operand `einsum` (a large share of a first load).
+    A float16 kernel is transformed on the GPU (`_weights_half`, bit-identical): this runs at the first call, and the
+    host route took about 0.1 s for VGG-16. Otherwise one float64 GEMM with `G` scaled to integers: its sums are exact,
+    so each value is rounded once whatever order the BLAS adds in, and it is several times faster than a three-operand
+    `einsum` (a large share of a first load).
     """
-    g = np.array(w.astype(mx.float32), dtype=np.float64)
-    scale = _G_SCALE[m]
-    gm = np.rint(np.array(_MATS[m]["G"], dtype=np.float64) * scale)
-    o, kh, kw, c = g.shape
-    u = np.kron(gm, gm) @ g.transpose(1, 2, 3, 0).reshape(kh * kw, c * o) / (scale * scale)
-    a = m + 2
-    out = mx.array(u.reshape(a * a, c, o).astype(np.float32)).astype(dtype)
+    o, kh, kw, c = w.shape
+    if w.dtype == mx.float16 and (kh, kw) == (3, 3) and c * o >= _MIN_C * _MIN_C:
+        out = _weights_half(w, m, dtype)
+    else:
+        g = np.array(w.astype(mx.float32), dtype=np.float64)
+        scale = _G_SCALE[m]
+        u = _integer_kron(m) @ g.transpose(1, 2, 3, 0).reshape(kh * kw, c * o) / (scale * scale)
+        a = m + 2
+        out = mx.array(u.reshape(a * a, c, o).astype(np.float32)).astype(dtype)
     mx.eval(out)
     return out
 
