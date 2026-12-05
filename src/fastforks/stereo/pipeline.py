@@ -14,12 +14,11 @@ from typing import TYPE_CHECKING, Any, TypeAlias, cast
 from urllib.parse import urlparse
 
 import numpy as np
-from PIL import Image
 
 from fastforks._core import arrays
 from fastforks._core.arguments import renamed_attributes
 from fastforks._core.errors import InputError
-from fastforks._core.image import _as_tensor, image_size, is_batch, is_url
+from fastforks._core.image import _as_tensor, _is_pil, image_size, is_batch, is_url
 from fastforks._core.io import atomic_write, write_map
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Model
@@ -43,6 +42,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
 
     import torch
+    from PIL import Image
 
     from fastforks._core.image import ImageLike
     from fastforks._core.pipeline import Copies
@@ -51,6 +51,7 @@ if TYPE_CHECKING:
     from fastforks.stereo.geometry.rig import RectifiedRig
 else:
     torch = lazy("torch")
+    Image = lazy("PIL.Image")  # files and PIL inputs only: array inputs never import Pillow
 
 
 Images: TypeAlias = "str | os.PathLike[str] | Iterable[ImageLike] | np.ndarray | torch.Tensor"
@@ -148,7 +149,7 @@ def _side(spec: Images, what: str) -> tuple[Iterable[tuple[ImageLike, str | None
             msg = f"{what} is one array of shape {tuple(spec.shape)}: pass a list of images (or a 4-D batch)"
             raise InputError(msg)
         return ((img, None) for img in spec), len(spec), spec[0] if len(spec) else None
-    if isinstance(spec, (Image.Image, bytes, bytearray, io.BytesIO)):
+    if _is_pil(spec) or isinstance(spec, (bytes, bytearray, io.BytesIO)):
         msg = f"{what} is one image: pass a list of images"
         raise InputError(msg)
     try:

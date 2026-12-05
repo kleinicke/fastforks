@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
+
 import pytest
 
 from fastforks._core.lazy import lazy
@@ -12,6 +15,13 @@ def test_missing_module_names_the_fix() -> None:
     standin = lazy("fastforks_no_such_module")
     with pytest.raises(ImportError, match="not installed"):
         standin.anything  # noqa: B018
+
+
+def test_importing_ocr_and_stereo_leaves_pillow_unimported() -> None:
+    """Array inputs never need Pillow, so importing these task APIs must not pay for it."""
+    script = "import sys, fastforks.ocr, fastforks.stereo; assert 'PIL' not in sys.modules"
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=120, check=False)
+    assert done.returncode == 0, done.stderr
 
 
 def test_every_contract_resolves_without_mlx() -> None:
