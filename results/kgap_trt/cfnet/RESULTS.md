@@ -1,0 +1,22 @@
+# CFNet kernels: residual adds in the conv epilogues (2026-12-05)
+
+RTX 5060 Ti 16 GB, torch 2.14.1+cu130, Linux; capped `gpulock-low` units. Bench input 994x1482 (padded 1024x1536),
+median of 3 rounds x median of 5 after first call + 3 warm-ups, peak reset before the rounds. Command:
+`D=results/kgap_trt/cfnet PY=results/kgap_trt/waft/ab.py TAG=2026-12-05f1 bash results/kgap_trt/lineart/ab.sh
+cfnet-sceneflow 994 1482` (before = HEAD de7afaaa5, after = the working tree, i.e. commit 43728c050).
+Table reference (table_h_2026-12-04, other session): kernels 225.28 / compile 249.18 / TensorRT 170.89 ms.
+
+Profile (bprof.py, kernels, before, this session 165.6 ms): kernel sum 165.4 ms, 816 launches; BatchNorm affine pass
+after the cuDNN fp16-accumulate 3D convs (affine_act8) 104x 17.9 ms, PyTorch Mish 126x 15.5 ms, fp16 adds 38x 9.0 ms,
+copies 4.5, nearest upsampling 4.2, the 3D convs / deconvs the rest.
+
+| commit | change | ms | first call s | peak over resident MiB | file |
+|---|---|---|---|---|---|
+| 43728c050 | hourglass / hourglassup skip adds and the dres1 / confidence1 residuals in the last conv's BatchNorm epilogue (`cnn_kernels.conv_residual`, as psmnet / cas_gwcnet), Mish after them in place | 165.504 -> 160.069 | 0.327 -> 0.315 | 1028.9 -> 1028.9 | ab_2026-12-05f1.jsonl |
+
+Not bit-exact (one fp16 rounding of conv + skip instead of two): before vs after mean 1.0e-3 px, p99 5.6e-3 px, max
+7.9 px at a single ambiguous pixel (`ab_2026-12-05f1_exact.log`). Goldens (portable + kernels) pass; test_cfnet_volume,
+test_stereo_graphs, test_stereo_small_graphs, policy/contract/docs pass except the 2 pre-existing mlx contract failures.
+
+Owner decision: a Mish code in the `igev` lib's affine_act8x epilogue (new binary) would fold the 126 Mish passes
+(~15 ms, ~9 %) into the BatchNorm pass that already runs after every cuDNN 3D conv.
