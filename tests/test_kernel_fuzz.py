@@ -226,7 +226,7 @@ def test_ocr_db_head(dev, seed):
 @pytest.mark.parametrize("seed", SEEDS)
 def test_ocr_cat_nhwc(dev, seed):
     """The channels-last concat equals `torch.cat` of nearest-upsampled (or 2 x 2 SAME max-pooled) maps bit for bit
-    (cropped views, C % 8 != 0)."""
+    (cropped views, C % 8 != 0, extra free channels)."""
     r, g = _rng(seed, "cat_nhwc"), _gen(seed)
     n, hgt, wid = r.choice((1, 2)), 8 * r.randint(1, 12), 8 * r.randint(1, 12)
     xs, shifts = [], []
@@ -244,8 +244,10 @@ def test_ocr_cat_nhwc(dev, seed):
         ],
         1,
     )
-    got = ocr_levels.cat_nhwc(xs, shifts)
-    assert torch.equal(got, ref), (n, hgt, wid, shifts, [x.shape for x in xs])
+    extra = r.choice((0, 0, 16))
+    got = ocr_levels.cat_nhwc(xs, shifts, extra)
+    assert torch.equal(got[:, : ref.shape[1]], ref), (n, hgt, wid, shifts, extra, [x.shape for x in xs])
+    assert got.shape[1] == ref.shape[1] + extra
     assert got.is_contiguous(memory_format=torch.channels_last)
 
 

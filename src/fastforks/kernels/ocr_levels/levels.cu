@@ -388,8 +388,9 @@ extern "C" __global__ void se_scale_f16(const uint4* __restrict__ x, const __hal
 // (y >> s_k, x >> s_k) (nearest upsampling by 2^s_k folded in). A pure copy: bit-equal to `torch.cat`. PyTorch's cat of
 // channels-last maps runs a strided generic copy (PP-OCRv6-small detector stem: 0.8 ms for 50 MB). s_k = -1: the 2 x 2
 // stride-1 SAME max pool of source k (window (y..y+1, x..x+1), out-of-range taps skipped, fvm_conv's tap order and
-// __hmax2 from -inf), so the detector stem's pool output is never written.
-extern "C" __global__ void cat_nhwc_f16(uint4* __restrict__ out, int H, int W, int C, int64_t vecs,
+// __hmax2 from -inf), so the detector stem's pool output is never written. out's pixel stride is ldo >= C channels: the
+// first C channels of a wider buffer whose last channels a convolution writes in place (the stem's last source).
+extern "C" __global__ void cat_nhwc_f16(uint4* __restrict__ out, int H, int W, int C, int ldo, int64_t vecs,
                                         const __half* p0, int c0, int64_t n0, int64_t h0, int64_t w0, int s0,
                                         const __half* p1, int c1, int64_t n1, int64_t h1, int64_t w1, int s1,
                                         const __half* p2, int c2, int64_t n2, int64_t h2, int64_t w2, int s2,
@@ -398,6 +399,7 @@ extern "C" __global__ void cat_nhwc_f16(uint4* __restrict__ out, int H, int W, i
     for (int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x; i < vecs; i += int64_t(blockDim.x) * gridDim.x) {
         const int64_t px = i / cv;
         int ch = int(i - px * cv) << 3;
+        uint4* o = out + px * (ldo >> 3) + (ch >> 3);
         const int x = int(px % W), y = int(px / W % H);
         const int64_t b = px / (int64_t(H) * W);
         const __half* p;
@@ -414,7 +416,7 @@ extern "C" __global__ void cat_nhwc_f16(uint4* __restrict__ out, int H, int W, i
             p = p3 + b * n3, s = s3, hs = h3, ws = w3;
         }
         if (s >= 0) {
-            out[i] = *reinterpret_cast<const uint4*>(p + (y >> s) * hs + (x >> s) * ws + ch);
+            *o = *reinterpret_cast<const uint4*>(p + (y >> s) * hs + (x >> s) * ws + ch);
             continue;
         }
         __half2 m[4];
@@ -426,7 +428,7 @@ extern "C" __global__ void cat_nhwc_f16(uint4* __restrict__ out, int H, int W, i
                 for (int k = 0; k < 4; ++k) m[k] = __hmax2(m[k], hv[k]);
             }
         }
-        out[i] = *reinterpret_cast<const uint4*>(m);
+        *o = *reinterpret_cast<const uint4*>(m);
     }
 }
 

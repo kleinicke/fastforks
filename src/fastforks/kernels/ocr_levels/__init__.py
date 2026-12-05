@@ -26,7 +26,7 @@ SIGNATURES = (
         "det_page_f32": "plllii" + "p" * 9 + "ii" + "f" * 6,
         "se_fc_f16": "ppppiiiff",
         "se_scale_f16": "ppppliliii",
-        "cat_nhwc_f16": "piiil" + "pillli" * 4,
+        "cat_nhwc_f16": "piiiil" + "pillli" * 4,
         "conv_small_f16": "pppp" + "i" * 14,
         "db_head_f16": "pppppp" + "i" * 4,
     }
@@ -209,16 +209,17 @@ def db_head(
     return y
 
 
-def cat_nhwc(xs: list[torch.Tensor], shifts: list[int]) -> torch.Tensor:
+def cat_nhwc(xs: list[torch.Tensor], shifts: list[int], extra: int = 0) -> torch.Tensor:
     """`torch.cat` of fp16 maps along channels into a channels-last map, source k nearest-upsampled by `2**shifts[k]`.
 
     `shifts[k] == -1` takes source k's 2 x 2 stride-1 SAME max pool instead (the PP-HGNetV2 stem). One launch for up
     to 4 sources whose channel stride is 1 (channels-last, also views such as a cropped pool output) with 8-aligned
-    channels and strides; otherwise PyTorch's upsampling and cat.
+    channels and strides; otherwise PyTorch's upsampling and cat. `extra` more channels are left unwritten at the end
+    (for a convolution to write in place).
     """
     up = [max(s, 0) for s in shifts]  # -1: 2 x 2 stride-1 SAME max pool (window right / down), same size
     b, h, w = xs[0].shape[0], xs[0].shape[2] << up[0], xs[0].shape[3] << up[0]
-    ok = len(xs) <= 4 and all(  # noqa: PLR2004 - kernel arguments
+    ok = len(xs) <= 4 and extra % 8 == 0 and all(  # noqa: PLR2004 - kernel arguments
         x.is_cuda and x.dtype == torch.float16 and x.shape[0] == b and (x.shape[2] << s, x.shape[3] << s) == (h, w)
         and x.stride(1) == 1 and x.shape[1] % 8 == 0 and x.data_ptr() % 16 == 0
         and all(d % 8 == 0 for d in (x.stride(0), x.stride(2), x.stride(3)))
@@ -230,14 +231,20 @@ def cat_nhwc(xs: list[torch.Tensor], shifts: list[int]) -> torch.Tensor:
             else x.repeat_interleave(1 << s, 2).repeat_interleave(1 << s, 3) if s else x
             for x, s in zip(xs, shifts, strict=True)
         ]  # fmt: skip
-        return torch.cat(ys, 1).contiguous(memory_format=torch.channels_last)
+        y = torch.cat(ys, 1)
+        cl = torch.channels_last
+        out = torch.empty(b, y.shape[1] + extra, h, w, dtype=y.dtype, device=y.device, memory_format=cl)
+        out[:, : y.shape[1]] = y
+        return out
     c = sum(x.shape[1] for x in xs)
-    out = torch.empty(b, c, h, w, dtype=xs[0].dtype, device=xs[0].device, memory_format=torch.channels_last)
+    ldo = c + extra
+    out = torch.empty(b, ldo, h, w, dtype=xs[0].dtype, device=xs[0].device, memory_format=torch.channels_last)
     args = [
         a for x, s in zip(xs, shifts, strict=True) for a in (x, x.shape[1], x.stride(0), x.stride(2), x.stride(3), s)
     ]
     args += [xs[0], 0, 0, 0, 0, 0] * (4 - len(xs))
-    load(out.device).launch("cat_nhwc_f16", *linear(out.numel() // 8), out, h, w, c, out.numel() // 8, *args)
+    vecs = b * h * w * c // 8
+    load(out.device).launch("cat_nhwc_f16", *linear(vecs), out, h, w, c, ldo, vecs, *args)
     return out
 
 

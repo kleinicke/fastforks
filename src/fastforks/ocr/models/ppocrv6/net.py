@@ -160,15 +160,26 @@ def _add_up(x, r, *, shift):
 
 
 @_op("cat_nhwc")
-def _cat_nhwc(*xs, shifts):
-    """A channel concat into a channels-last map, nearest power-of-two upsampling folded in (`ocr_levels`)."""
-    return ocr_levels.cat_nhwc(list(xs), shifts)
+def _cat_nhwc(*xs, shifts, extra=0):
+    """A channel concat into a channels-last map, nearest power-of-two upsampling folded in (`ocr_levels`).
+
+    `extra` channels are left free at the end for an `fvm_conv_into`.
+    """
+    return ocr_levels.cat_nhwc(list(xs), shifts, extra)
 
 
 @_op("fvm_conv")
 def _fvm_conv(x, w, bias=None, *, strides, padding, act):
     """A k x k convolution (one group) on fvm_conv, channels-last, the activation (code) in its epilogue."""
     return conv_ops.conv_fused(x, w, None if bias is None else bias.reshape(-1), None, padding, strides, act)
+
+
+@_op("fvm_conv_into")
+def _fvm_conv_into(x, buf, w, bias=None, *, strides, padding, act):
+    """`fvm_conv` written into the last channels of a concat buffer `buf`; returns `buf`."""
+    out = buf[:, buf.shape[1] - w.shape[0] :]
+    conv_ops.conv_fused_into(x, w, None if bias is None else bias.reshape(-1), None, padding, strides, act, out)
+    return buf
 
 
 @_op("fvm_depthwise")
@@ -872,7 +883,38 @@ class Program(nn.Module):
                 drop.update(folded)
                 new[outs[0]] = ("cat_nhwc", srcs, {"shifts": shifts}, outs)
         self.steps = [new.get(s[3][0], s) for s in self.steps if s[3][0] not in drop]
-        return len(new)
+        return len(new) + self._concat_convs_in_place()
+
+    def _concat_convs_in_place(self) -> int:
+        """Let each `cat_nhwc` whose last source is a once-used `fvm_conv` have that conv write into its buffer.
+
+        The other sources are concatenated first, the conv's channels left free; returns how many moved. The
+        PP-HGNetV2 stem's concat (2 x 2 pool + conv) copied the conv output again (v6-medium's detector: 0.7 ms).
+        """
+        uses: dict[int, int] = {}
+        for _, ins, _, _ in self.steps:
+            for i in ins:
+                uses[i] = uses.get(i, 0) + 1
+        at = {outs[0]: k for k, (_, _, _, outs) in enumerate(self.steps)}
+        ids = [i for _, ins, _, outs in self.steps for i in (*ins, *outs)]
+        free = max([*ids, *self.bufs, *self.consts, self.input_id, self.output_id]) + 1
+        steps: list[list[_Step]] = [[s] for s in self.steps]
+        for k, (name, ins, attrs, outs) in enumerate(self.steps):
+            j = at.get(ins[-1], -1) if name == "cat_nhwc" and len(ins) > 1 and attrs["shifts"][-1] == 0 else -1
+            if j < 0 or self.steps[j][0] != "fvm_conv" or uses[ins[-1]] != 1 or any(at.get(i, -1) > j for i in ins):
+                continue
+            _, c_ins, c_attrs, _ = self.steps[j]
+            w = getattr(self, self.bufs[c_ins[1]])
+            if w.shape[1] == 8 and w.shape[0] <= 16:  # noqa: PLR2004 - fvm_conv's direct 8-channel stem kernel
+                continue
+            cat = ("cat_nhwc", ins[:-1], {"shifts": attrs["shifts"][:-1], "extra": w.shape[0]}, [free])
+            steps[j] = [cat, ("fvm_conv_into", [c_ins[0], free, *c_ins[1:]], c_attrs, outs)]
+            steps[k] = []
+            free += 1
+        moved = sum(not s for s in steps)
+        if moved:
+            self.steps = [s for group in steps for s in group]
+        return moved
 
     def residual_adds(self) -> int:
         """Fold each 2-input `add` into its once-used `se_scale` or power-of-two `nearest_interp` input.

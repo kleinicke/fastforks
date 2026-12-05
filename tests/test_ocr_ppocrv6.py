@@ -145,6 +145,42 @@ def test_fvm_convs_keep_the_detector_head_and_stem() -> None:
 
 
 @pytest.mark.gpu
+def test_stem_concat_conv_writes_in_place() -> None:
+    """`Program.nhwc_concats` lets the stem's last concat source (a conv) write into the concat buffer: bit-equal."""
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA")
+    g = torch.Generator().manual_seed(0)
+
+    def rnd(*s: int) -> torch.Tensor:
+        return (torch.randn(*s, generator=g) * 0.2).cuda().half()
+
+    p = net.Program.__new__(net.Program)
+    torch.nn.Module.__init__(p)
+    weights = {2: rnd(16, 16, 3, 3), 3: rnd(16), 4: rnd(24, 16, 3, 3), 5: rnd(24)}
+    p.bufs, p.consts, p.input_id, p.output_id = {}, {8: 1, 9: [2, 2]}, 1, 15
+    for i, t in weights.items():
+        p.register_buffer(f"p{i}", t)
+        p.bufs[i] = f"p{i}"
+    conv = {"strides": [1, 1], "paddings": [1, 1], "dilations": [1, 1], "groups": 1, "padding_algorithm": "EXPLICIT"}
+    pool = {"strides": [1, 1], "paddings": [0, 0], "pooling_type": "max", "padding_algorithm": "SAME"}
+    pool |= {"global_pooling": False, "adaptive": False, "ceil_mode": False}
+    p.steps = [
+        ("conv2d", [1, 2, 3], conv, [10]),
+        ("pool2d", [10, 9], pool, [11]),
+        ("conv2d", [10, 4, 5], conv, [12]),
+        ("combine", [11, 12], {}, [13]),
+        ("concat", [13, 8], {}, [15]),
+    ]
+    x = rnd(2, 16, 10, 14) * 5
+    p.channels_last()
+    p.fvm_convs()
+    ref = p(x)
+    assert p.nhwc_concats() == 2
+    assert [s[0] for s in p.steps] == ["fvm_conv", "cat_nhwc", "fvm_conv_into"]
+    assert torch.equal(p(x), ref)
+
+
+@pytest.mark.gpu
 def test_fvm_convs_fold_batch_norm_and_gelu() -> None:
     """`Program.fvm_convs` folds the tiny recogniser stem (conv 3 -> 24, batch norm, exact gelu) into one conv_small."""
     if not torch.cuda.is_available():

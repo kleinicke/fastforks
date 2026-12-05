@@ -291,3 +291,25 @@ Command: `TAG=2026-12-05p bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny
 (tiny det +0.08 ms is noise: its 5x5 steps got faster in the step profile, 0.151 -> 0.108 ms at C64 272x480, its
 3x3 steps are unchanged on fvm_conv.) Exactness: `test_ocr_depthwise_nhwc` (torch.equal, odd sizes) + ppocrv6 + ocr
 fuzz tests 77 passed. GPU RTX 5060 Ti, 2026-12-05.
+
+## Stem concat: the conv writes into the concat buffer (O70)
+
+The PP-HGNetV2 stem concatenates a 2 x 2 SAME max pool (folded into `cat_nhwc`, shift -1) with a conv output, and the
+cat copied that conv output a second time (v6-medium det: 0.74 ms for the cat, 134 MB written at 1088x1920). Now
+`Program.nhwc_concats` moves the cat of the other sources before the conv, with the conv's channels left free
+(`ocr_levels.cat_nhwc(..., extra)`, kernel `cat_nhwc_f16` gets an output pixel stride `ldo`), and the conv runs as
+`fvm_conv_into` (fvm_conv's `conv_fused_into` writes a channel slice). Applies where the last source is a once-used
+`fvm_conv` that is not fvm_conv's direct 8-channel stem kernel: v6-medium det + rec, v6-small rec (tiny det's 8->16
+conv and small det's conv_small are left as they were). New unpublished ocr_levels id ae9083df7a29.
+
+Command: `TAG=2026-12-05q bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv6-small@1 ppocrv6-medium@1`
+(before = commit c9433704d; raw `../ocr_host/ab_2026-12-05q.jsonl`)
+
+| model | full before | full after | det before | det after | rec before | rec after | peak before/after | texts |
+|---|---|---|---|---|---|---|---|---|
+| ppocrv6-tiny | 22.99 | 22.95 | 3.50 | 3.49 | 7.06 | 7.07 | 96 / 96 | identical |
+| ppocrv6-small | 40.21 | 39.88 | 4.45 | 4.45 | 22.11 | 21.80 | 181 / 181 | identical |
+| ppocrv6-medium | 78.56 | 77.63 | 13.31 | 12.93 | 53.54 | 52.83 | 286 / 254 | identical |
+
+Exactness: `test_stem_concat_conv_writes_in_place` (torch.equal with the copy), `test_ocr_cat_nhwc` with extra
+channels; ppocrv5/v6 + ocr fuzz tests 99 passed. GPU RTX 5060 Ti, 2026-12-05.
