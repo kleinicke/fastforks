@@ -21,3 +21,4 @@ CLAIM opus-a3abd159 gimm-vfi kernels: decoder convblock on sr_conv/sr_ops (PReLU
 CLAIM opus-a3abd159 gimm-vfi kernels: RAFT update loop on the RAFT kernels engine (moved to shared/raft_engine.py; cutlass_conv fused GRU epilogues, 2 x 20 steps 240 ms at 1080p) 2026-12-05
 CLAIM opus-a3abd159 gimm-vfi kernels: RAFT fnet/cnet + latent encoders channels-last on cudnn_hacc (O43, done 5037f7617); next: gimm-vfi re-profile, decoder band halo / remaining full-size convs 2026-12-05
 CLAIM opus-a3abd159 parseq / parseq-tiny decoder: lean AR step (precomputed position/token K/V tables, no mask/MHA overhead) + encoder/decoder residual add + LayerNorm on the published window_norm (the fused LN+residual candidate; no new binary needed) 2026-12-05
+CLAIM opus-a3abd159 swin_v1 shared (birefnet/rmbg-2.0, ben2, inspyrenet): LayerNorm into windows + residual add inside norm2 on the published window_norm (no new binary) 2026-12-05
