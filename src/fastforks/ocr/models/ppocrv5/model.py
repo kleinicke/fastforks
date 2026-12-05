@@ -385,6 +385,19 @@ def _copy_cl(out: torch.Tensor, src: torch.Tensor) -> None:
         out.copy_(src)
 
 
+def _fvm_same_max_pool2(x: torch.Tensor) -> torch.Tensor:
+    """`same_max_pool2` on fvm_conv: the symmetric pad's output minus its first row and column (358 -> 25 us per batch).
+
+    fvm_conv pads with -inf; the HGNet stem's input is >= 0, so that equals the zero padding.
+    """
+    return conv_ops.maxpool(x, (2, 2), (1, 1), (1, 1))[:, :, 1:, 1:]
+
+
+def _fvm_rec_pool(x: torch.Tensor) -> torch.Tensor:
+    """`rec_pool` on fvm_conv (bitwise as PyTorch's; 384 -> 125 us per rec batch)."""
+    return conv_ops.avgpool(x, (3, 2), (3, 2), (0, 0))
+
+
 def _out_channels(layer: torch.nn.Module) -> int:
     return layer.conv2.out_channels if isinstance(layer, _LightConvBN) else layer.out_channels
 
@@ -734,6 +747,8 @@ class Kernels(Portable):
                 fvm_conv.load(ctx.device)
                 fvm_conv_bns(self.det)
                 fvm_conv_bns(self.rec)
+                self.det.backbone.stem.max_pool = self.rec.backbone.stem.max_pool = _fvm_same_max_pool2
+                self.rec.backbone.pool = _fvm_rec_pool
                 self.det.neck = _FvmLKPAN(self.det.neck)  # ty: ignore[invalid-assignment] - same call signature
                 self.det.head = _FvmDBHead(self.det.head)  # ty: ignore[invalid-assignment]
             prepare_generic(self.det, ctx.device)

@@ -34,9 +34,20 @@ class _LightConvBN(nn.Module):
         return self.conv2(self.conv1(x))
 
 
+def same_max_pool2(x: torch.Tensor) -> torch.Tensor:
+    """2 x 2 stride-1 max pool, Paddle SAME (pad right / bottom, ceil); x >= 0 after ReLU, so zero padding is exact."""
+    return F.max_pool2d(F.pad(x, (0, 1, 0, 1)), 2, 1)
+
+
+def rec_pool(x: torch.Tensor) -> torch.Tensor:
+    """The recognition feature's 3 x 2 average pool."""
+    return F.avg_pool2d(x, (3, 2))
+
+
 class _Stem(nn.Module):
     def __init__(self, cin: int, mid: int, cout: int, text_rec: bool) -> None:
         super().__init__()
+        self.max_pool = same_max_pool2  # swappable (kernels mode: fvm_conv)
         self.stem1 = ConvBN(cin, mid, 3, 2, act=nn.ReLU())
         self.stem2a = ConvBN(mid, mid // 2, 2, act=nn.ReLU(), padding=0)  # Paddle "SAME": pad right / bottom by 1
         self.stem2b = ConvBN(mid // 2, mid, 2, act=nn.ReLU(), padding=0)
@@ -46,7 +57,7 @@ class _Stem(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = self.stem1(x)
         x2 = self.stem2b(F.pad(self.stem2a(F.pad(x, (0, 1, 0, 1))), (0, 1, 0, 1)))
-        x1 = F.max_pool2d(F.pad(x, (0, 1, 0, 1)), 2, 1)  # SAME, ceil; x >= 0 after ReLU, so zero padding is exact
+        x1 = self.max_pool(x)
         return self.stem4(self.stem3(torch.cat([x1, x2], 1)))
 
 
@@ -93,6 +104,7 @@ class PPHGNetV2B4(nn.Module):
         self.det = det
         self.stem = _Stem(3, 32, 48, text_rec=not det)
         self.stages = nn.ModuleList(_HGStage(*c) for c in (HGNET_DET if det else HGNET_REC))
+        self.pool = rec_pool  # swappable (kernels mode: fvm_conv)
         if not det:  # upstream creates (unused) fc layers here; the exported model drops them
             self.out_channels = 2048
 
@@ -102,7 +114,7 @@ class PPHGNetV2B4(nn.Module):
         for stage in self.stages:
             x = stage(x)
             outs.append(x)
-        return outs if self.det else F.avg_pool2d(x, (3, 2))
+        return outs if self.det else self.pool(x)
 
 
 def make_divisible(v: float, divisor: int = 16) -> int:

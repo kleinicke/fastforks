@@ -1,0 +1,2 @@
+maxpool stem: torch 357.5 us, fvm 25.2 us, bitwise True, shape (6, 32, 24, 1344)
+avgpool: torch 384.1 us, fvm 124.6 us, bitwise True, maxdiff 0, ndiff 0
