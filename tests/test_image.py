@@ -174,7 +174,7 @@ def test_16bit_gray_files_opened_as_mode_i(tmp_path, monkeypatch):
             out.tag_v2 = im.tag_v2  # TIFF only
         return out
 
-    monkeypatch.setattr(image_mod.Image, "open", old_pillow_open)
+    monkeypatch.setattr(Image, "open", old_pillow_open)
     for ext in ("png", "tif"):
         Image.fromarray(gray16).save(tmp_path / f"g16.{ext}")
         with Image.open(tmp_path / f"g16.{ext}") as im:

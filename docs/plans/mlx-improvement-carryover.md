@@ -160,6 +160,19 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
   - Torch still imported on MLX: sam3, nnfoundation, nninteractive, totalsegmentator. The
     splat families (mvsplat, depthsplat, resplat, anysplat), triposr, mapanything and matanyone no longer do (2026-12-05).
   - CUDA was not run for any of the run's changes.
+- Cold start outside Metal compilation (2026-12-05, M1 Pro, new process, warm conversion and shader caches, compiled
+  bytecode, NumPy outputs; nine small refs: dav2-s, rtdetrv2-s, yolox-s, segformer-b0, u2netp, dinov2-s, rtmpose-t,
+  span-x4, xfeat): 0.27-0.31 s to the first result. Interpreter 20 ms, numpy 30, `import fastforks` 28, task 11-19
+  (matching 41), `mlx.core` 43, load 15-24, first call 106-155 (warm 4-56). Done (CHANGELOG): `load` parses one card
+  file, `urllib.request` and Pillow are lazy (11-24 ms; xfeat 0). No repeated weight or source hashing showed in the
+  load profiles, and none of the nine imports torch. Not changed:
+  - first call over warm (about 95-120 ms): the first `mx.eval` starts the Metal device (about 38 ms) and each cached
+    custom kernel pipeline is loaded then (about 33 ms for the first). Starting the device on a thread during `load`
+    would overlap part of it: a trade-off (threads in `load`), not tried in the library.
+  - default torch outputs add about 0.5 s (importing torch for the result tensors): 0.78-0.85 s in total.
+  - `matching` imports `stereo` through `colmap` (about 20 ms, Pillow in `stereo.pipeline` included): lazy
+    re-exports would need a module `__getattr__`.
+  - a first run after source changes converts the weights again (0.75-1 s load, torch imported).
 - TotalSegmentator follow-up (2026-12-05, M1 Pro):
   - `v3-total-small-3mm` runs on MLX (float16 and float32; five volumes of different shapes and spacings). No v3 ref
     has a local golden file, and `test_golden.forward(m, ref, None)` asserts "volume goldens store their volume and

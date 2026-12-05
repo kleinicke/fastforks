@@ -60,7 +60,7 @@ def cards(task: str) -> Mapping[str, tuple[ModelCard, Variant]]:
         card_file = entry / "card.toml"
         if not card_file.is_file():
             continue
-        card = read_card(Path(str(card_file)), task=task)
+        card = _family_card(Path(str(card_file)), task)
         for v in card.variants:
             if v.id in found:
                 msg = f"model id {v.id!r} declared by {found[v.id][0].family} and {card.family}"
@@ -68,6 +68,12 @@ def cards(task: str) -> Mapping[str, tuple[ModelCard, Variant]]:
             found[v.id] = (card, v)
     _parsed.add(task)
     return MappingProxyType(dict(sorted(found.items())))  # cached: read-only for callers
+
+
+@functools.cache
+def _family_card(path: Path, task: str) -> ModelCard:
+    """One parsed card file, shared by `cards` and `_named`."""
+    return read_card(path, task=task)
 
 
 def _models_dir(task: str) -> Traversable:
@@ -312,11 +318,36 @@ def known(task: str, model: object) -> bool:
 
 
 @functools.cache
-def _card_text(task: str) -> str | None:
+def _card_texts(task: str) -> tuple[tuple[Path, str], ...] | None:
+    """`(path, lower-case text)` of every card file of `task`."""
     root = Path(__file__).resolve().parents[1] / task / "models"
     if not root.is_dir():  # not installed as files (e.g. zipped): no shortcut
         return None
-    return "\0".join(f.read_text(encoding="utf-8").lower() for f in sorted(root.glob("*/card.toml")))
+    return tuple((f, f.read_text(encoding="utf-8").lower()) for f in sorted(root.glob("*/card.toml")))
+
+
+@functools.cache
+def _card_text(task: str) -> str | None:
+    texts = _card_texts(task)
+    return None if texts is None else "\0".join(text for _, text in texts)
+
+
+def _named(task: str, model_id: str) -> tuple[ModelCard, Variant] | None:
+    """The variant with the id `model_id`, parsing only the card files that quote it; `None`: ask `cards`.
+
+    A `load` in a fresh process then parses one card file, not every card of the task (10-20 ms). `None` too for
+    anything but exactly one declaring card (default tags, unknown ids, an id declared twice).
+    """
+    quoted = f'"{model_id.lower()}"'
+    hits = [
+        (card, v)
+        for path, text in _card_texts(task) or ()
+        if quoted in text
+        for card in (_family_card(path, task),)
+        for v in card.variants
+        if v.id in (model_id, model_id.lower())
+    ]
+    return hits[0] if len(hits) == 1 else None
 
 
 def _split(model: object) -> tuple[str, str, str]:
@@ -376,6 +407,8 @@ def task_of(model: str) -> str | None:
 
 
 def _lookup(task: str, model_id: str) -> tuple[ModelCard, Variant] | None:
+    if task not in _parsed and (entry := _named(task, model_id)) is not None:
+        return entry
     found = cards(task)
     return found.get(model_id) or found.get(model_id.lower()) or default_tags(task).get(model_id.lower())
 

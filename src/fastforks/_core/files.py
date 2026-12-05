@@ -52,7 +52,6 @@ import tempfile
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -64,7 +63,6 @@ from fastforks._core.errors import OptionsError, WeightsDownloadError, WeightsHa
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Sequence
-    from http.client import HTTPMessage
 
 log = logging.getLogger(__name__)
 
@@ -164,21 +162,14 @@ def _scheme_allowed(url: str) -> bool:
     return _INSECURE_OK or (bool(endpoint) and url.startswith(endpoint.rstrip("/") + "/"))
 
 
-class _HttpsRedirects(urllib.request.HTTPRedirectHandler):
-    """Follows redirects, but never from `https://` to another scheme."""
-
-    def redirect_request(  # noqa: PLR0913, PLR0917 - urllib API
-        self, req: urllib.request.Request, fp: IO[bytes], code: int, msg: str, headers: HTTPMessage, newurl: str
-    ) -> urllib.request.Request | None:
-        if req.full_url.startswith("https://") and not newurl.startswith("https://"):
-            raise urllib.error.HTTPError(req.full_url, code, f"redirect from https to {newurl!r} refused", headers, fp)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
 @functools.cache
 def _opener() -> urllib.request.OpenerDirector:
     """The download opener, built on first use: building it loads the system certificates (~12 ms of an import)."""
-    return urllib.request.build_opener(_HttpsRedirects)
+    import urllib.request  # noqa: PLC0415 - downloads only (http.client, email and ssl: ~7 ms of an import)
+
+    from fastforks._core.redirects import HttpsRedirects  # noqa: PLC0415 - imports urllib.request
+
+    return urllib.request.build_opener(HttpsRedirects)
 
 
 def _mkdir_private(path: Path) -> None:
@@ -662,6 +653,8 @@ def _limit(size: int | None) -> int:
 
 def _request(url: str) -> urllib.request.Request:
     """A GET of `url`; with `HF_TOKEN` set, our Hugging Face repos get it as a bearer token (not on redirects)."""
+    import urllib.request  # noqa: PLC0415 - downloads only
+
     req = urllib.request.Request(url)  # noqa: S310 - scheme checked by caller
     token = os.environ.get("HF_TOKEN")
     if token and _OUR_HF.fullmatch(url):

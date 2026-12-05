@@ -24,15 +24,13 @@ import contextlib
 import io
 import itertools
 import os
-import urllib.error
-import urllib.request
+import sys
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeAlias, TypeGuard, cast
 
 import numpy as np
-from PIL import Image
 
 from fastforks._core import arrays
 from fastforks._core.errors import InputError
@@ -42,8 +40,10 @@ if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Iterator, Sequence
 
     import torch
+    from PIL import Image
 else:
     torch = lazy("torch")
+    Image = lazy("PIL.Image")  # files and PIL inputs only: array inputs never import Pillow
 
 ImageLike: TypeAlias = (  # a string: importing this module does not import torch (as `depth.ArrayLike`)
     "str | os.PathLike[str] | bytes | bytearray | io.BytesIO | Image.Image | np.ndarray | torch.Tensor"
@@ -77,6 +77,12 @@ _DECODERS = 8  # threads at most for the files of one call
 _pool: tuple[int, ThreadPoolExecutor] | None = None  # (pid, pool): a forked child starts its own threads
 
 
+def _is_pil(img: object) -> TypeGuard[Image.Image]:
+    """Whether `img` is a PIL image (never imports Pillow: without it nothing is one)."""
+    pil = sys.modules.get("PIL.Image")
+    return pil is not None and isinstance(img, pil.Image)
+
+
 def _as_tensor(img: ImageLike, *, host: bool = False) -> Any:  # noqa: ANN401, C901 - tensor, or array with `host`
     """Channel-first tensor `[B, C, H, W]` in the input dtype, except float64 -> float32.
 
@@ -89,7 +95,7 @@ def _as_tensor(img: ImageLike, *, host: bool = False) -> Any:  # noqa: ANN401, C
     if isinstance(img, _FILE):
         return _as_tensor(decode_image(img), host=host)
     shape = tuple(getattr(img, "shape", ()))  # as the caller passed it, for the error messages
-    if isinstance(img, Image.Image):
+    if _is_pil(img):
         img = _pil_image(img)
     if type(img).__module__.partition(".")[0] == "mlx":  # an `mx.array`, without importing mlx: laid out as numpy
         img = np.array(img)
@@ -140,6 +146,9 @@ def is_url(source: object) -> TypeGuard[str]:
 
 def _download(url: str) -> bytes:
     """The body of `url` (30 s timeout, at most 100 MB); `InputError` naming the URL on any HTTP / network error."""
+    import urllib.error  # noqa: PLC0415 - URL inputs only
+    import urllib.request  # noqa: PLC0415
+
     try:
         with urllib.request.urlopen(url, timeout=_URL_TIMEOUT_S) as r:  # noqa: S310 - http(s) only, checked by is_url
             data = r.read(_URL_MAX_BYTES + 1)
