@@ -19,6 +19,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.patch import override
+from fastforks._optimize.cnn import replace_maxpool
 from fastforks.kernels import cudnn_hacc
 from fastforks.matting._decoder import fuse_resize_cat, tracer
 from fastforks.matting._runner import Forward, Runner, scale
@@ -110,13 +111,14 @@ def _rebnconv(m: REBNCONV, x: torch.Tensor) -> torch.Tensor:
 
 
 def _alpha_only(net: torch.nn.Module) -> torch.fx.GraphModule:
-    """Fuse resize followed by concatenation and discard the six auxiliary side-map sigmoids."""
+    """Fuse resize followed by concatenation, discard the six auxiliary side-map sigmoids, max pools on `fvm_conv`."""
     graph = tracer(REBNCONV).trace(net)
     for node in graph.nodes:
         if node.op == "output":
             node.args = (node.args[0][0],)  # U2NET and U2NETP return seven maps
     fuse_resize_cat(graph)
     traced = torch.fx.GraphModule(net, graph)
+    replace_maxpool(traced)
     graph.eliminate_dead_code()
     graph.lint()
     traced.recompile()

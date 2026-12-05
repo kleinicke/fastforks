@@ -47,7 +47,8 @@ def test_matches_u2net_test(tmp_path: Path, ref: str, cls: type) -> None:
 
 
 def test_alpha_graph_fuses_decoder_skips() -> None:
-    from fastforks.matting.models.u2net.model import _alpha_only, resize_cat  # noqa: PLC0415
+    from fastforks.kernels.resize_cat import resize_cat  # noqa: PLC0415
+    from fastforks.matting.models.u2net.model import _alpha_only  # noqa: PLC0415
 
     graph = _alpha_only(U2NETP(3, 1)).graph
     assert sum(n.target is resize_cat for n in graph.nodes) == 33

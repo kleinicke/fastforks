@@ -58,10 +58,11 @@ _CRESTEREO_KERNELS = (
 )
 _DINOV3_CONVNEXT_KERNELS = ("fs@f6f8de2cca1e:sm_120", "fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120")
 _IGEV_KERNELS = ("cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "igev@9e0975f1e04d:sm_120")
-# u2net-class nets launch only igev's affine/act kernels; their pins follow the shipped igev build (9e0975f1e04d).
+# u2net-class nets launch igev's affine/act kernels (shipped build 9e0975f1e04d) and fvm_conv max pools.
 _U2NET_KERNELS = (
     "cudnn_hacc@cudnn92400",
     "cutlass_conv@988138e042cb:sm_120",
+    "fvm_conv@f1d064e539e1:sm_120",
     "igev@9e0975f1e04d:sm_120",
     "resize_cat@60f9273249a3:sm_120",
 )
