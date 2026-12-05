@@ -58,10 +58,23 @@ class Lab(nn.Module):
         super().__init__()
         self.scale = nn.Parameter(torch.ones(1))
         self.bias = nn.Parameter(torch.zeros(1))
+        self.shift: float | None = None  # set by `fold`: the scale is in the convolution, only the bias is left
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """`scale * x + bias`."""
+        if self.shift is not None:
+            return x.add_(self.shift)
         return torch.addcmul(self.bias, x, self.scale)
+
+    def fold(self, conv: nn.Conv2d) -> None:
+        """Move a positive scale into the preceding `conv` (`s * relu(z) == relu(s * z)`); one scalar add is left."""
+        s = float(self.scale.detach())
+        if s <= 0 or conv.bias is None:
+            return
+        with torch.no_grad():
+            conv.weight.copy_(conv.weight.float() * s)
+            conv.bias.copy_(conv.bias.float() * s)
+        self.shift = float(self.bias.detach())
 
 
 class HgConv(ConvBn):
@@ -160,7 +173,7 @@ class Embedder(nn.Module):
         """Image -> stride-4 features."""
         x = F.pad(self.stem1(x), (0, 1, 0, 1))
         y = self.stem2b(F.pad(self.stem2a(x), (0, 1, 0, 1)))
-        x = torch.cat([F.max_pool2d(x, 2, 1, 0, ceil_mode=True), y], dim=1)
+        x = torch.cat([self.stem1.cv.max_pool(x, 2, 1, 0), y], dim=1)  # stride 1: `ceil_mode` changes nothing
         return self.stem4(self.stem3(x))
 
 

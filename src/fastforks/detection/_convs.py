@@ -149,6 +149,21 @@ class DepthwiseConvs(FusedConvs):
     """
 
     dense_fvm = False
+    dense_fvm_no_relu = True  # dense convs without ReLU (plain, SiLU, + residual) through fvm_conv: one launch each
+
+    def _dense(self, c: nn.Conv2d, x: torch.Tensor, res: torch.Tensor | None, act: int) -> torch.Tensor | None:
+        """`act(c(x) + res)` through fvm_conv when `dense_fvm_no_relu` and `c` qualifies, else None.
+
+        cuDNN runs these as an fp16-accumulate conv, a bias add and the SiLU / residual add (three launches).
+        """
+        if not (self.dense_fvm_no_relu and _fvm_ok(c)):
+            return None
+        return self._fvm(x, c.weight, c.bias, res, _padding(c), c.stride, act)
+
+    def conv_add(self, c: nn.Conv2d, x: torch.Tensor, res: torch.Tensor) -> torch.Tensor:
+        """`c(x) + res`."""
+        y = self._dense(c, x, res, 0)
+        return super().conv_add(c, x, res) if y is None else y
 
     def _dw(self, c: nn.Conv2d, x: torch.Tensor, act: int) -> torch.Tensor | None:
         """`act(c(x))` through the kernel (`act`: `conv_ops` code), or None if `c` is not such a depthwise conv."""
@@ -167,6 +182,8 @@ class DepthwiseConvs(FusedConvs):
     def conv(self, c: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
         """`c(x)`."""
         y = self._dw(c, x, 0)
+        if y is None:
+            y = self._dense(c, x, None, 0)
         return super().conv(c, x) if y is None else y
 
     def conv_relu(self, c: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
@@ -177,4 +194,6 @@ class DepthwiseConvs(FusedConvs):
     def conv_silu(self, c: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
         """`silu(c(x))`."""
         y = self._dw(c, x, 3)
+        if y is None:
+            y = self._dense(c, x, None, 3)
         return super().conv_silu(c, x) if y is None else y

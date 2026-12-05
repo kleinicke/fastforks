@@ -1,0 +1,186 @@
+### dfine-s-coco scopes (GPU ms, device total)
+   6.790   1x encoder
+   1.421   1x backbone.stage2
+   0.968   1x dec.layer0
+   0.955   1x dec.layer1
+   0.927   1x dec.layer2
+   0.685   1x backbone.stage3
+   0.609   1x backbone.embedder
+   0.449   1x backbone.stage1
+   0.432   1x encoder
+   0.392   1x backbone.stage0
+   0.281   3x dec.query_pos_head
+   0.199   1x backbone.embedder
+   0.170   1x enc_bbox_head
+   0.163   1x dec.pre_bbox_head
+   0.160   1x dec.bbox_embed.2
+   0.159   1x dec.bbox_embed.1
+   0.157   1x dec.bbox_embed.0
+   0.147   1x enc_output
+   0.147   1x enc_output
+   0.130   1x backbone.stage2
+   0.092   1x dec.lqe
+   0.083   1x backbone.stage0
+   0.082   1x backbone.stage1
+   0.074   3x dec.query_pos_head
+   0.066   1x dec.layer1
+   0.065   1x dec.layer2
+   0.065   1x dec.layer0
+   0.053   1x enc_score_head
+   0.053   1x enc_score_head
+   0.049   1x backbone.stage3
+   0.044   1x dec.bbox_embed.0
+   0.044   1x dec.bbox_embed.1
+   0.043   1x dec.bbox_embed.2
+   0.041   1x encoder_input_proj.0
+   0.035   1x enc_bbox_head
+   0.034   1x dec.pre_bbox_head
+   0.031   1x encoder_input_proj.1
+   0.029   1x encoder_input_proj.2
+   0.012   1x encoder_input_proj.0
+   0.008   1x dec.class_embed
+   0.008   1x dec.class_embed
+   0.007   1x dec.lqe
+   0.007   1x encoder_input_proj.1
+   0.002   1x encoder_input_proj.2
+### dfine-s-coco aten ops by shape (self GPU ms)
+   0.178  22x aten::addmm                  [[256], [300, 256], [256, 256], [], []]
+   0.173  32x aten::cat                    [[], []]
+   0.104   1x aten::addmm                  [[256], [8400, 256], [256, 256], [], []]
+   0.079   1x aten::max_pool2d_with_indices [[1, 16, 321, 321], [], [], [], [], []]
+   0.061   3x aten::addmm                  [[256], [300, 512], [512, 256], [], []]
+   0.053   1x aten::addmm                  [[80], [8400, 256], [256, 80], [], []]
+   0.043   1x aten::native_layer_norm      [[1, 8400, 256], [], [256], [256], []]
+   0.042   1x aten::copy_                  [[1, 3, 800, 1344], [1, 3, 800, 1344], []]
+   0.041   3x aten::addmm                  [[132], [300, 256], [256, 132], [], []]
+   0.041   1x aten::topk                   [[1, 8400], [], [], [], []]
+   0.039  22x aten::add_                   [[1, 64, 40, 40], [1, 64, 1, 1], []]
+   0.039   1x aten::topk                   [[1, 24000], [], [], [], []]
+   0.033   3x aten::add_                   [[1, 256, 80, 80], [1, 256, 1, 1], []]
+   0.031   2x aten::cudnn_convolution_relu [[1, 256, 40, 40], [512, 256, 1, 1], [512], [], [], [], []]
+   0.029   8x aten::add_                   [[1, 64, 80, 80], [1, 64, 1, 1], []]
+   0.025   3x aten::addmm                  [[1024], [300, 256], [256, 1024], [], []]
+   0.022   3x aten::addmm                  [[512], [300, 512], [512, 512], [], []]
+   0.022   3x aten::_flash_attention_forward [[1, 300, 8, 32], [1, 300, 8, 32], [1, 300, 8, 32], [], [], [], [], [], [], [], [], [], [], [], [], [], []]
+   0.022   3x aten::cudnn_convolution_relu [[1, 16, 160, 160], [16, 16, 3, 3], [16], [], [], [], []]
+   0.021   1x aten::add_                   [[1, 512, 80, 80], [1, 512, 1, 1], []]
+   0.020   9x aten::native_layer_norm      [[1, 300, 256], [], [256], [256], []]
+   0.020  16x aten::silu                   [[1, 64, 40, 40]]
+   0.020   2x aten::addcmul                [[1], [1, 16, 320, 320], [1], []]
+   0.019   5x aten::add_                   [[1, 256, 40, 40], [1, 256, 1, 1], []]
+   0.018   2x aten::copy_                  [[1, 256, 80, 80], [1, 256, 80, 80], []]
+   0.018   1x aten::cudnn_convolution_relu [[1, 704, 40, 40], [256, 704, 1, 1], [256], [], [], [], []]
+   0.018   3x aten::addmm                  [[256], [300, 1024], [1024, 256], [], []]
+   0.017   5x aten::addcmul                [[1], [1, 16, 160, 160], [1], []]
+   0.017  17x aten::add                    [[1, 300, 256], [1, 300, 256], []]
+   0.017   8x aten::silu                   [[1, 64, 80, 80]]
+   0.017   1x aten::cudnn_convolution_relu [[1, 128, 80, 80], [256, 128, 1, 1], [256], [], [], [], []]
+   0.016   1x aten::topk                   [[1, 300, 4, 33], [], [], [], []]
+   0.015   1x aten::copy_                  [[1, 8400, 256], [1, 8400, 256], []]
+   0.015   1x aten::cudnn_convolution_relu [[1, 512, 20, 20], [1024, 512, 1, 1], [1024], [], [], [], []]
+   0.015   1x aten::cudnn_convolution_relu [[1, 3, 640, 640], [16, 3, 3, 3], [16], [], [], [], []]
+   0.014   4x aten::addmm                  [[256], [400, 256], [256, 256], [], []]
+   0.014   2x aten::add_                   [[1, 512, 40, 40], [1, 512, 1, 1], []]
+   0.014   1x aten::copy_                  [[1, 40, 2, 40, 2, 256], [1, 40, 2, 40, 2, 256], []]
+   0.014   1x aten::mul                    [[1, 8400, 1], [1, 8400, 256]]
+   0.013   1x aten::cudnn_convolution_relu [[1, 448, 40, 40], [256, 448, 1, 1], [256], [], [], [], []]
+   0.013   1x aten::div_                   [[1, 3, 800, 1344], []]
+   0.013   1x aten::cudnn_convolution_relu [[1, 32, 320, 320], [16, 32, 3, 3], [16], [], [], [], []]
+   0.013   1x aten::cudnn_convolution_relu [[1, 896, 20, 20], [512, 896, 1, 1], [512], [], [], [], []]
+   0.013   8x aten::add_                   [[1, 64, 20, 20], [1, 64, 1, 1], []]
+   0.012   4x aten::copy_                  [[1, 256, 40, 40], [1, 256, 40, 40], []]
+### deim-m-coco scopes (GPU ms, device total)
+   7.658   1x encoder
+   2.596   1x backbone.stage2
+   0.960   1x dec.layer0
+   0.907   1x dec.layer1
+   0.903   1x dec.layer2
+   0.893   1x dec.layer3
+   0.853   1x backbone.stage3
+   0.615   1x backbone.embedder
+   0.536   1x backbone.stage1
+   0.517   1x encoder
+   0.481   1x backbone.stage0
+   0.395   1x backbone.stage2
+   0.366   4x dec.query_pos_head
+   0.305   1x backbone.embedder
+   0.170   1x backbone.stage1
+   0.167   1x backbone.stage0
+   0.158   1x enc_bbox_head
+   0.157   1x dec.bbox_embed.2
+   0.155   1x dec.bbox_embed.0
+   0.155   1x dec.bbox_embed.1
+   0.154   1x dec.bbox_embed.3
+   0.148   1x enc_output
+   0.148   1x enc_output
+   0.147   1x dec.pre_bbox_head
+   0.102   4x dec.query_pos_head
+   0.101   1x dec.lqe
+   0.091   1x backbone.stage3
+   0.067   1x dec.layer0
+   0.066   1x dec.layer2
+   0.066   1x dec.layer3
+   0.066   1x dec.layer1
+   0.054   1x enc_score_head
+   0.054   1x enc_score_head
+   0.046   1x dec.bbox_embed.2
+   0.045   1x dec.bbox_embed.3
+   0.044   1x dec.bbox_embed.0
+   0.044   1x dec.bbox_embed.1
+   0.041   1x encoder_input_proj.0
+   0.035   1x enc_bbox_head
+   0.035   1x dec.pre_bbox_head
+   0.031   1x encoder_input_proj.1
+   0.029   1x encoder_input_proj.2
+   0.011   1x encoder_input_proj.0
+   0.008   1x dec.class_embed
+   0.008   1x dec.class_embed
+   0.007   1x dec.lqe
+   0.006   1x encoder_input_proj.1
+   0.003   1x encoder_input_proj.2
+### deim-m-coco aten ops by shape (self GPU ms)
+   0.246  35x aten::cat                    [[], []]
+   0.221  28x aten::addmm                  [[256], [300, 256], [256, 256], [], []]
+   0.109   1x aten::max_pool2d_with_indices [[1, 24, 321, 321], [], [], [], [], []]
+   0.105   1x aten::addmm                  [[256], [8400, 256], [256, 256], [], []]
+   0.097   3x aten::cudnn_convolution_relu [[1, 384, 40, 40], [768, 384, 1, 1], [768], [], [], [], []]
+   0.084   2x aten::cudnn_convolution_relu [[1, 1280, 40, 40], [384, 1280, 1, 1], [384], [], [], [], []]
+   0.083   4x aten::addmm                  [[256], [300, 512], [512, 256], [], []]
+   0.073  32x aten::add_                   [[1, 128, 40, 40], [1, 128, 1, 1], []]
+   0.064   4x aten::cudnn_convolution_relu [[1, 32, 160, 160], [32, 32, 3, 3], [32], [], [], [], []]
+   0.059  10x aten::add_                   [[1, 128, 80, 80], [1, 128, 1, 1], []]
+   0.056   4x aten::addmm                  [[132], [300, 256], [256, 132], [], []]
+   0.054   1x aten::addmm                  [[80], [8400, 256], [256, 80], [], []]
+   0.048   1x aten::cudnn_convolution_relu [[1, 896, 40, 40], [384, 896, 1, 1], [384], [], [], [], []]
+   0.043   1x aten::native_layer_norm      [[1, 8400, 256], [], [256], [256], []]
+   0.043   3x aten::cudnn_convolution_relu [[1, 64, 80, 80], [64, 64, 3, 3], [64], [], [], [], []]
+   0.041   1x aten::copy_                  [[1, 3, 800, 1344], [1, 3, 800, 1344], []]
+   0.039   1x aten::topk                   [[1, 24000], [], [], [], []]
+   0.035   1x aten::topk                   [[1, 8400], [], [], [], []]
+   0.034   1x aten::cudnn_convolution_relu [[1, 192, 80, 80], [384, 192, 1, 1], [384], [], [], [], []]
+   0.033   4x aten::addmm                  [[1024], [300, 256], [256, 1024], [], []]
+   0.033   3x aten::add_                   [[1, 256, 80, 80], [1, 256, 1, 1], []]
+   0.032   1x aten::cudnn_convolution_relu [[1, 1792, 20, 20], [768, 1792, 1, 1], [768], [], [], [], []]
+   0.031  10x aten::silu                   [[1, 128, 80, 80]]
+   0.031  20x aten::silu                   [[1, 128, 40, 40]]
+   0.030   4x aten::addmm                  [[512], [300, 512], [512, 512], [], []]
+   0.029   4x aten::_flash_attention_forward [[1, 300, 8, 32], [1, 300, 8, 32], [1, 300, 8, 32], [], [], [], [], [], [], [], [], [], [], [], [], [], []]
+   0.029   2x aten::addcmul                [[1], [1, 24, 320, 320], [1], []]
+   0.028   5x aten::addcmul                [[1], [1, 32, 160, 160], [1], []]
+   0.027  12x aten::native_layer_norm      [[1, 300, 256], [], [256], [256], []]
+   0.026  12x aten::addcmul                [[1], [1, 128, 40, 40], [1], []]
+   0.026   1x aten::cudnn_convolution_relu [[1, 768, 20, 20], [1536, 768, 1, 1], [1536], [], [], [], []]
+   0.024   1x aten::cudnn_convolution_relu [[1, 48, 320, 320], [24, 48, 3, 3], [24], [], [], [], []]
+   0.024   4x aten::addmm                  [[256], [300, 1024], [1024, 256], [], []]
+   0.023   3x aten::addcmul                [[1], [1, 768, 40, 40], [1], []]
+   0.023  23x aten::add                    [[1, 300, 256], [1, 300, 256], []]
+   0.023   1x aten::cudnn_convolution_relu [[1, 352, 80, 80], [192, 352, 1, 1], [192], [], [], [], []]
+   0.022   1x aten::cudnn_convolution_relu [[1, 3, 640, 640], [24, 3, 3, 3], [24], [], [], [], []]
+   0.021   1x aten::add_                   [[1, 512, 80, 80], [1, 512, 1, 1], []]
+   0.021   1x aten::cudnn_convolution_relu [[1, 160, 160, 160], [48, 160, 1, 1], [48], [], [], [], []]
+   0.020   1x aten::cudnn_convolution_relu [[1, 96, 80, 80], [64, 96, 3, 3], [64], [], [], [], []]
+   0.019   2x aten::copy_                  [[1, 256, 80, 80], [1, 256, 80, 80], []]
+   0.018   5x aten::add_                   [[1, 256, 40, 40], [1, 256, 1, 1], []]
+   0.016  10x aten::add_                   [[1, 128, 20, 20], [1, 128, 1, 1], []]
+   0.016  12x aten::silu                   [[1, 300, 256]]
+   0.016   1x aten::topk                   [[1, 300, 4, 33], [], [], [], []]

@@ -24,7 +24,7 @@ from fastforks.shared.cuda_graphs import GraphCache
 
 from .arch import Params
 from .mlx import MlxPortable
-from .net import DeformableAttention, load_network
+from .net import DeformableAttention, HgConv, load_network
 
 if TYPE_CHECKING:
     import torch
@@ -69,6 +69,7 @@ class Kernels(base.Kernels, Portable):
     detr_ops = detr_ops
     GraphCache = GraphCache
     convs = DepthwiseConvs
+    fold_lab = True  # HGNetV2's affine blocks: scale into the convolution, the bias as one scalar add
 
     def __init__(self, ctx: Context) -> None:
         """Use wider accumulation at the Nano checkpoint's sensitive encoder projection."""
@@ -76,6 +77,8 @@ class Kernels(base.Kernels, Portable):
         for m in self.net.modules():
             if isinstance(m, DeformableAttention):
                 m.use_kernel(detr_ops)
+            if self.fold_lab and isinstance(m, HgConv) and m.lab is not None:
+                m.lab.fold(m.conv)
         if ctx.variant.ref == "dfine-n-coco@1":
             net: Any = self.net
             override(net.encoder.aifi.linear1, _aifi_linear_float_accumulate)
