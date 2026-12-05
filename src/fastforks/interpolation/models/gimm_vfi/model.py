@@ -15,6 +15,7 @@ computes every iteration's and keeps the last), and the correlation lookups go t
 from __future__ import annotations
 
 import contextlib
+import itertools
 import math
 import sys
 import weakref
@@ -783,8 +784,8 @@ class Kernels(Portable):
     """The portable float16 pass with the correlation windows computed on the fly (`raft_flow`): no volumes.
 
     The full-size decoder's convs (most of the time) run with float16 accumulation, channels-last: `convblock` on
-    `sr_conv` with its PReLU and residual epilogues (`SR_DECODER`), the rest on `cudnn_hacc`. RAFT's update loop runs
-    on the RAFT kernels engine (`RAFT_ENGINE`).
+    `sr_conv` with its PReLU and residual epilogues (`SR_DECODER`), the rest on `cudnn_hacc`, as the convs of RAFT's
+    encoders and the latent encoders. RAFT's update loop runs on the RAFT kernels engine (`RAFT_ENGINE`).
     """
 
     module = Runner.module  # the lookup is a kernel launch, not an exportable operator
@@ -799,10 +800,19 @@ class Kernels(Portable):
         cudnn_hacc.load(ctx.device)
         ema_warp.load(ctx.device)
         gimm_splat.load(ctx.device)
-        for m in self.net.amt_final_decoder.modules():
-            if isinstance(m, torch.nn.Conv2d) and base_type(m) is torch.nn.Conv2d:
+        raft = self.net.flow_estimator
+        encoders = (raft.fnet, raft.cnet, self.net.cnn_encoder, self.net.res_conv)
+        for enc in encoders:  # channels-last: the `cudnn_hacc` convs below skip cuDNN's layout transposes
+            enc.to(memory_format=torch.channels_last)
+        for m in itertools.chain(self.net.amt_final_decoder.modules(), *(enc.modules() for enc in encoders)):
+            if (
+                isinstance(m, torch.nn.Conv2d)
+                and base_type(m) is torch.nn.Conv2d
+                and m.padding_mode == "zeros"  # the reflect-padded output convs of the latent encoders stay on cuDNN
+                and m.bias is not None
+            ):
                 m.w16 = m.weight.detach().half().contiguous(memory_format=torch.channels_last)
-                m.b16 = m.bias.detach().half()  # ty: ignore[unresolved-attribute]  # every decoder conv has a bias
+                m.b16 = m.bias.detach().half()
                 override(m, _hacc_conv)
         override(self.net.amt_final_decoder, _kernels_decoder)
         if SR_DECODER:

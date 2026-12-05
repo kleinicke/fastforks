@@ -1,0 +1,458 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 4062 items / 5 deselected / 4057 selected
+
+tests/test_contract.py::test_every_contract_resolves_without_weights FAILED [ 70%]
+tests/test_contract.py::test_contract_lists_every_result_field FAILED    [ 70%]
+tests/test_golden.py::test_kernels_validated[isnet-general-use@1] FAILED [ 77%]
+tests/test_golden.py::test_kernels_validated[isnet@1] FAILED             [ 78%]
+tests/test_golden.py::test_kernels_validated[sam-3d-body-dinov3-h@1] FAILED [ 83%]
+
+=================================== FAILURES ===================================
+_________________ test_every_contract_resolves_without_weights _________________
+
+    """Apple MLX backend (`load(..., device="mlx")`): the one module that imports `mlx`.
+    
+    MLX is an optional extra (`pip install 'fastforks[mlx]'`, Apple silicon only). Importing this module without it raises
+    `MissingDependencyError`; the families' MLX code imports `mx` from here, and only when a model is loaded on `"mlx"`.
+    
+    What lives here:
+    - `mx`: `mlx.core`.
+    - `gpu()`: the Metal device (architecture string, generation, memory), from `mx.device_info()`.
+    - `TUNING` / `tuning()`: every per-GPU-generation tunable of the MLX ports in one table (the M1 values are the
+      default); `FASTFORKS_MLX_TUNING` and `tuned()` override single fields for `tools/mlx_tune.py`.
+    - `graph_switch()`: `FASTFORKS_MLX_GRAPH=1` (diagnostics only) builds every hand-written MLX network as the
+      exported-graph translation of its PyTorch network instead, as before its hand port (`tools/mlx_core_ab.py`).
+    - `setup()`: caps MLX's buffer cache (unbounded by default: 10.7 GB and swap on a 16 GB Mac).
+    - `convert_cached()` / `converted()`: the arrays of a variant in the port's layout and run dtype, converted once and
+      cached as safetensors with their provenance (`fastforks._core.mlx_cache`); a hit needs neither torch nor the
+      checkpoint.
+      `FASTFORKS_MLX_CACHE_SRC=0` (development) leaves the port sources' hash out of the file name, so editing a
+      converter does not convert again (bump the layout tag, or delete the file, when the stored arrays change).
+    - `dtype_audit()`: `FASTFORKS_MLX_DTYPE_AUDIT=1` lists, after each float16 / bfloat16 load, the float32 arrays over
+      1 MB the runner holds (the fp32 islands; on stderr).
+    - `to_mx()` / `to_torch()`: the host <-> MLX hand-over (one copy each way; the memory is unified). torch is imported
+      by `to_torch` only: this module itself does not import it.
+    - `metal_kernel()` / `source_tag()`: for the MLX kernel libraries (`fastforks.kernels.*_mlx`).
+    
+    The task APIs stay as they are: images are converted, scaled, padded and cropped by the same PyTorch code as for every
+    other device, on the CPU; a runner turns its prepared CPU tensors into `mx.array`s, runs, and returns CPU tensors.
+    """
+    
+    from __future__ import annotations
+    
+    import contextlib
+    import dataclasses
+    import functools
+    import hashlib
+    import itertools
+    import json
+    import logging
+    import os
+    import platform
+    import re
+    import threading
+    import weakref
+    from dataclasses import dataclass
+    from datetime import UTC, datetime
+    from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar, cast
+    
+    import numpy as np
+    
+    from fastforks._core import mlx_cache
+    from fastforks._core.errors import MissingDependencyError, OptionsError, install_hint
+    
+    _P = ParamSpec("_P")
+    _R = TypeVar("_R")
+    
+    # MLX frees a command buffer's intermediates only when the buffer completes: with its default size (40-50 MB of
+    # inputs per buffer on an M1) a deep convolutional trunk holds every activation at once. Smaller buffers cost no speed
+    # (a 32-layer 64-channel trunk at 512^2: 1.06 GB -> 0.26 GB peak). MLX reads this when it is imported.
+    os.environ.setdefault("MLX_MAX_MB_PER_BUFFER", "8")
+    
+    try:
+>       import mlx.core as mx
+E       ModuleNotFoundError: No module named 'mlx'
+
+src/fastforks/_core/mlx.py:61: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+    def test_every_contract_resolves_without_weights():
+        """Every installed id has a JSON-ready contract whose outputs are the variant's and whose options are the card's."""
+        n = 0
+        for task in registry.TASKS:
+            for mid in registry.cards(task):
+                card = model_card(task, mid)
+>               c = card.contract()
+                    ^^^^^^^^^^^^^^^
+
+tests/test_contract.py:26: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/fastforks/_core/cards.py:388: in contract
+    return resolve(self)
+           ^^^^^^^^^^^^^
+src/fastforks/_core/contract.py:117: in resolve
+    rcls = runner_class(card, mode)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+src/fastforks/_core/model.py:1704: in runner_class
+    return registry.import_model(card).RUNNERS[key]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/fastforks/_core/registry.py:470: in import_model
+    return importlib.import_module(card.module)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<frozen importlib._bootstrap>:1404: in _gcd_import
+    ???
+<frozen importlib._bootstrap>:1369: in _find_and_load
+    ???
+<frozen importlib._bootstrap>:1340: in _find_and_load_unlocked
+    ???
+<frozen importlib._bootstrap>:935: in _load_unlocked
+    ???
+<frozen importlib._bootstrap_external>:1027: in exec_module
+    ???
+<frozen importlib._bootstrap>:488: in _call_with_frames_removed
+    ???
+src/fastforks/promptable_segmentation/models/insid3/model.py:37: in <module>
+    from .match import merge_plan, merge_rounds, merged
+src/fastforks/promptable_segmentation/models/insid3/match.py:18: in <module>
+    from fastforks.shared.mlx_resize import linear_taps
+src/fastforks/shared/mlx_resize.py:33: in <module>
+    from fastforks._core.mlx import metal_kernel, mx, tuning
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    """Apple MLX backend (`load(..., device="mlx")`): the one module that imports `mlx`.
+    
+    MLX is an optional extra (`pip install 'fastforks[mlx]'`, Apple silicon only). Importing this module without it raises
+    `MissingDependencyError`; the families' MLX code imports `mx` from here, and only when a model is loaded on `"mlx"`.
+    
+    What lives here:
+    - `mx`: `mlx.core`.
+    - `gpu()`: the Metal device (architecture string, generation, memory), from `mx.device_info()`.
+    - `TUNING` / `tuning()`: every per-GPU-generation tunable of the MLX ports in one table (the M1 values are the
+      default); `FASTFORKS_MLX_TUNING` and `tuned()` override single fields for `tools/mlx_tune.py`.
+    - `graph_switch()`: `FASTFORKS_MLX_GRAPH=1` (diagnostics only) builds every hand-written MLX network as the
+      exported-graph translation of its PyTorch network instead, as before its hand port (`tools/mlx_core_ab.py`).
+    - `setup()`: caps MLX's buffer cache (unbounded by default: 10.7 GB and swap on a 16 GB Mac).
+    - `convert_cached()` / `converted()`: the arrays of a variant in the port's layout and run dtype, converted once and
+      cached as safetensors with their provenance (`fastforks._core.mlx_cache`); a hit needs neither torch nor the
+      checkpoint.
+      `FASTFORKS_MLX_CACHE_SRC=0` (development) leaves the port sources' hash out of the file name, so editing a
+      converter does not convert again (bump the layout tag, or delete the file, when the stored arrays change).
+    - `dtype_audit()`: `FASTFORKS_MLX_DTYPE_AUDIT=1` lists, after each float16 / bfloat16 load, the float32 arrays over
+      1 MB the runner holds (the fp32 islands; on stderr).
+    - `to_mx()` / `to_torch()`: the host <-> MLX hand-over (one copy each way; the memory is unified). torch is imported
+      by `to_torch` only: this module itself does not import it.
+    - `metal_kernel()` / `source_tag()`: for the MLX kernel libraries (`fastforks.kernels.*_mlx`).
+    
+    The task APIs stay as they are: images are converted, scaled, padded and cropped by the same PyTorch code as for every
+    other device, on the CPU; a runner turns its prepared CPU tensors into `mx.array`s, runs, and returns CPU tensors.
+    """
+    
+    from __future__ import annotations
+    
+    import contextlib
+    import dataclasses
+    import functools
+    import hashlib
+    import itertools
+    import json
+    import logging
+    import os
+    import platform
+    import re
+    import threading
+    import weakref
+    from dataclasses import dataclass
+    from datetime import UTC, datetime
+    from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar, cast
+    
+    import numpy as np
+    
+    from fastforks._core import mlx_cache
+    from fastforks._core.errors import MissingDependencyError, OptionsError, install_hint
+    
+    _P = ParamSpec("_P")
+    _R = TypeVar("_R")
+    
+    # MLX frees a command buffer's intermediates only when the buffer completes: with its default size (40-50 MB of
+    # inputs per buffer on an M1) a deep convolutional trunk holds every activation at once. Smaller buffers cost no speed
+    # (a 32-layer 64-channel trunk at 512^2: 1.06 GB -> 0.26 GB peak). MLX reads this when it is imported.
+    os.environ.setdefault("MLX_MAX_MB_PER_BUFFER", "8")
+    
+    try:
+        import mlx.core as mx
+    except ImportError as e:  # not installed, or not Apple silicon (the wheel exists only there)
+        msg = f"device='mlx' needs Apple silicon and the mlx package: {install_hint('mlx')}"
+>       raise MissingDependencyError(msg) from e
+E       fastforks._core.errors.MissingDependencyError: device='mlx' needs Apple silicon and the mlx package: pip install 'fastforks-core[mlx]' (or 'pip install fastforks' for everything; from a git checkout: pip install -e '.[mlx]')
+
+src/fastforks/_core/mlx.py:64: MissingDependencyError
+____________________ test_contract_lists_every_result_field ____________________
+
+    """Apple MLX backend (`load(..., device="mlx")`): the one module that imports `mlx`.
+    
+    MLX is an optional extra (`pip install 'fastforks[mlx]'`, Apple silicon only). Importing this module without it raises
+    `MissingDependencyError`; the families' MLX code imports `mx` from here, and only when a model is loaded on `"mlx"`.
+    
+    What lives here:
+    - `mx`: `mlx.core`.
+    - `gpu()`: the Metal device (architecture string, generation, memory), from `mx.device_info()`.
+    - `TUNING` / `tuning()`: every per-GPU-generation tunable of the MLX ports in one table (the M1 values are the
+      default); `FASTFORKS_MLX_TUNING` and `tuned()` override single fields for `tools/mlx_tune.py`.
+    - `graph_switch()`: `FASTFORKS_MLX_GRAPH=1` (diagnostics only) builds every hand-written MLX network as the
+      exported-graph translation of its PyTorch network instead, as before its hand port (`tools/mlx_core_ab.py`).
+    - `setup()`: caps MLX's buffer cache (unbounded by default: 10.7 GB and swap on a 16 GB Mac).
+    - `convert_cached()` / `converted()`: the arrays of a variant in the port's layout and run dtype, converted once and
+      cached as safetensors with their provenance (`fastforks._core.mlx_cache`); a hit needs neither torch nor the
+      checkpoint.
+      `FASTFORKS_MLX_CACHE_SRC=0` (development) leaves the port sources' hash out of the file name, so editing a
+      converter does not convert again (bump the layout tag, or delete the file, when the stored arrays change).
+    - `dtype_audit()`: `FASTFORKS_MLX_DTYPE_AUDIT=1` lists, after each float16 / bfloat16 load, the float32 arrays over
+      1 MB the runner holds (the fp32 islands; on stderr).
+    - `to_mx()` / `to_torch()`: the host <-> MLX hand-over (one copy each way; the memory is unified). torch is imported
+      by `to_torch` only: this module itself does not import it.
+    - `metal_kernel()` / `source_tag()`: for the MLX kernel libraries (`fastforks.kernels.*_mlx`).
+    
+    The task APIs stay as they are: images are converted, scaled, padded and cropped by the same PyTorch code as for every
+    other device, on the CPU; a runner turns its prepared CPU tensors into `mx.array`s, runs, and returns CPU tensors.
+    """
+    
+    from __future__ import annotations
+    
+    import contextlib
+    import dataclasses
+    import functools
+    import hashlib
+    import itertools
+    import json
+    import logging
+    import os
+    import platform
+    import re
+    import threading
+    import weakref
+    from dataclasses import dataclass
+    from datetime import UTC, datetime
+    from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar, cast
+    
+    import numpy as np
+    
+    from fastforks._core import mlx_cache
+    from fastforks._core.errors import MissingDependencyError, OptionsError, install_hint
+    
+    _P = ParamSpec("_P")
+    _R = TypeVar("_R")
+    
+    # MLX frees a command buffer's intermediates only when the buffer completes: with its default size (40-50 MB of
+    # inputs per buffer on an M1) a deep convolutional trunk holds every activation at once. Smaller buffers cost no speed
+    # (a 32-layer 64-channel trunk at 512^2: 1.06 GB -> 0.26 GB peak). MLX reads this when it is imported.
+    os.environ.setdefault("MLX_MAX_MB_PER_BUFFER", "8")
+    
+    try:
+>       import mlx.core as mx
+E       ModuleNotFoundError: No module named 'mlx'
+
+src/fastforks/_core/mlx.py:61: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+    def test_contract_lists_every_result_field():
+        """Every output field (and derived property / method) of each task's result is in some contract of the task."""
+        import importlib  # noqa: PLC0415
+    
+        for task, name in ((t, n) for t, names in _RESULTS.items() for n in names.split()):
+            cls = getattr(importlib.import_module(f"fastforks.{task}._api"), name)
+            names = {f.name for f in dataclasses.fields(cls) if not f.name.startswith("_")} | {
+                n for n, v in vars(cls).items() if not n.startswith("_") and (isinstance(v, property) or callable(v))
+            }
+>           listed = {k for mid in registry.cards(task) for k in model_card(task, mid).contract().outputs}
+                                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_contract.py:267: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/fastforks/_core/cards.py:388: in contract
+    return resolve(self)
+           ^^^^^^^^^^^^^
+src/fastforks/_core/contract.py:117: in resolve
+    rcls = runner_class(card, mode)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+src/fastforks/_core/model.py:1704: in runner_class
+    return registry.import_model(card).RUNNERS[key]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/fastforks/_core/registry.py:470: in import_model
+    return importlib.import_module(card.module)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<frozen importlib._bootstrap>:1404: in _gcd_import
+    ???
+<frozen importlib._bootstrap>:1369: in _find_and_load
+    ???
+<frozen importlib._bootstrap>:1340: in _find_and_load_unlocked
+    ???
+<frozen importlib._bootstrap>:935: in _load_unlocked
+    ???
+<frozen importlib._bootstrap_external>:1027: in exec_module
+    ???
+<frozen importlib._bootstrap>:488: in _call_with_frames_removed
+    ???
+src/fastforks/promptable_segmentation/models/insid3/model.py:37: in <module>
+    from .match import merge_plan, merge_rounds, merged
+src/fastforks/promptable_segmentation/models/insid3/match.py:18: in <module>
+    from fastforks.shared.mlx_resize import linear_taps
+src/fastforks/shared/mlx_resize.py:33: in <module>
+    from fastforks._core.mlx import metal_kernel, mx, tuning
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    """Apple MLX backend (`load(..., device="mlx")`): the one module that imports `mlx`.
+    
+    MLX is an optional extra (`pip install 'fastforks[mlx]'`, Apple silicon only). Importing this module without it raises
+    `MissingDependencyError`; the families' MLX code imports `mx` from here, and only when a model is loaded on `"mlx"`.
+    
+    What lives here:
+    - `mx`: `mlx.core`.
+    - `gpu()`: the Metal device (architecture string, generation, memory), from `mx.device_info()`.
+    - `TUNING` / `tuning()`: every per-GPU-generation tunable of the MLX ports in one table (the M1 values are the
+      default); `FASTFORKS_MLX_TUNING` and `tuned()` override single fields for `tools/mlx_tune.py`.
+    - `graph_switch()`: `FASTFORKS_MLX_GRAPH=1` (diagnostics only) builds every hand-written MLX network as the
+      exported-graph translation of its PyTorch network instead, as before its hand port (`tools/mlx_core_ab.py`).
+    - `setup()`: caps MLX's buffer cache (unbounded by default: 10.7 GB and swap on a 16 GB Mac).
+    - `convert_cached()` / `converted()`: the arrays of a variant in the port's layout and run dtype, converted once and
+      cached as safetensors with their provenance (`fastforks._core.mlx_cache`); a hit needs neither torch nor the
+      checkpoint.
+      `FASTFORKS_MLX_CACHE_SRC=0` (development) leaves the port sources' hash out of the file name, so editing a
+      converter does not convert again (bump the layout tag, or delete the file, when the stored arrays change).
+    - `dtype_audit()`: `FASTFORKS_MLX_DTYPE_AUDIT=1` lists, after each float16 / bfloat16 load, the float32 arrays over
+      1 MB the runner holds (the fp32 islands; on stderr).
+    - `to_mx()` / `to_torch()`: the host <-> MLX hand-over (one copy each way; the memory is unified). torch is imported
+      by `to_torch` only: this module itself does not import it.
+    - `metal_kernel()` / `source_tag()`: for the MLX kernel libraries (`fastforks.kernels.*_mlx`).
+    
+    The task APIs stay as they are: images are converted, scaled, padded and cropped by the same PyTorch code as for every
+    other device, on the CPU; a runner turns its prepared CPU tensors into `mx.array`s, runs, and returns CPU tensors.
+    """
+    
+    from __future__ import annotations
+    
+    import contextlib
+    import dataclasses
+    import functools
+    import hashlib
+    import itertools
+    import json
+    import logging
+    import os
+    import platform
+    import re
+    import threading
+    import weakref
+    from dataclasses import dataclass
+    from datetime import UTC, datetime
+    from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar, cast
+    
+    import numpy as np
+    
+    from fastforks._core import mlx_cache
+    from fastforks._core.errors import MissingDependencyError, OptionsError, install_hint
+    
+    _P = ParamSpec("_P")
+    _R = TypeVar("_R")
+    
+    # MLX frees a command buffer's intermediates only when the buffer completes: with its default size (40-50 MB of
+    # inputs per buffer on an M1) a deep convolutional trunk holds every activation at once. Smaller buffers cost no speed
+    # (a 32-layer 64-channel trunk at 512^2: 1.06 GB -> 0.26 GB peak). MLX reads this when it is imported.
+    os.environ.setdefault("MLX_MAX_MB_PER_BUFFER", "8")
+    
+    try:
+        import mlx.core as mx
+    except ImportError as e:  # not installed, or not Apple silicon (the wheel exists only there)
+        msg = f"device='mlx' needs Apple silicon and the mlx package: {install_hint('mlx')}"
+>       raise MissingDependencyError(msg) from e
+E       fastforks._core.errors.MissingDependencyError: device='mlx' needs Apple silicon and the mlx package: pip install 'fastforks-core[mlx]' (or 'pip install fastforks' for everything; from a git checkout: pip install -e '.[mlx]')
+
+src/fastforks/_core/mlx.py:64: MissingDependencyError
+_________________ test_kernels_validated[isnet-general-use@1] __________________
+
+ref = 'isnet-general-use@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: isnet-general-use@1: resize_cat@60f9273249a3 not validated (recorded ['cudnn_hacc@cudnn92400', 'cutlass_conv@988138e042cb', 'igev@9e0975f1e04d']); rerun GPU goldens --record; isnet-general-use@1: resize_cat@60f9273249a3 not validated (recorded ['cudnn_hacc@cudnn92400', 'cutlass_conv@5f1e101619ed', 'igev@f075827d68c6']); rerun GPU goldens --record
+E           assert None in ["isnet-general-use@1: resize_cat@60f9273249a3 not validated (recorded ['cudnn_hacc@cudnn92400', 'cutlass_conv@988138e042cb', 'igev@9e0975f1e04d']); rerun GPU goldens --record", "isnet-general-use@1: resize_cat@60f9273249a3 not validated (recorded ['cudnn_hacc@cudnn92400', 'cutlass_conv@5f1e101619ed', 'igev@f075827d68c6']); rerun GPU goldens --record"]
+
+tests/test_golden.py:963: AssertionError
+_______________________ test_kernels_validated[isnet@1] ________________________
+
+ref = 'isnet@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+        assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+        manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
+        if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
+            return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate
+        current = _used_symbols(ref)
+        for lib, manifest in manifests.items():
+            if manifest is None:
+                continue
+            problems = [_unvalidated(ref, lib, manifest.tag, current, rec) for rec in records]  # either OS's record
+            if None not in problems:
+                _skip_unrecordable_on_windows(ref, card)
+>           assert None in problems, "; ".join(p for p in problems if p)
+E           AssertionError: isnet@1: resize_cat@60f9273249a3 not validated (recorded ['cudnn_hacc@cudnn92400', 'cutlass_conv@988138e042cb', 'igev@9e0975f1e04d']); rerun GPU goldens --record; isnet@1: resize_cat@60f9273249a3 not validated (recorded ['cudnn_hacc@cudnn92400', 'cutlass_conv@5f1e101619ed', 'igev@f075827d68c6']); rerun GPU goldens --record
+E           assert None in ["isnet@1: resize_cat@60f9273249a3 not validated (recorded ['cudnn_hacc@cudnn92400', 'cutlass_conv@988138e042cb', 'igev@9e0975f1e04d']); rerun GPU goldens --record", "isnet@1: resize_cat@60f9273249a3 not validated (recorded ['cudnn_hacc@cudnn92400', 'cutlass_conv@5f1e101619ed', 'igev@f075827d68c6']); rerun GPU goldens --record"]
+
+tests/test_golden.py:963: AssertionError
+________________ test_kernels_validated[sam-3d-body-dinov3-h@1] ________________
+
+ref = 'sam-3d-body-dinov3-h@1'
+
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_kernels_validated(ref):
+        """Every kernels variant was GPU-validated with the kernel builds in the current manifests (no GPU needed)."""
+        card = API[TASK[ref]].model_card(ref)
+        if "kernels" not in card.modes:
+            return
+        records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
+>       assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+E       AssertionError: sam-3d-body-dinov3-h@1: max never validated; run the GPU goldens with --record
+E       assert []
+
+tests/test_golden.py:952: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_contract.py::test_every_contract_resolves_without_weights
+FAILED tests/test_contract.py::test_contract_lists_every_result_field - fastf...
+FAILED tests/test_golden.py::test_kernels_validated[isnet-general-use@1] - As...
+FAILED tests/test_golden.py::test_kernels_validated[isnet@1] - AssertionError...
+FAILED tests/test_golden.py::test_kernels_validated[sam-3d-body-dinov3-h@1]
+========== 5 failed, 3460 passed, 592 skipped, 5 deselected in 45.70s ==========
