@@ -21,7 +21,9 @@ from fastforks.pose.models.hrnet import model as hrnet
 from fastforks.pose.models.hrnet.params import STRIDE
 from fastforks.pose.models.sapiens2_pose import model as sapiens2_pose
 from fastforks.pose.models.vitpose import model as vitpose
+from fastforks.pose.models.vitpose.params import CLIP, RADIUS, SIGMA
 from fastforks.shared import topdown
+from fastforks.shared.topdown.host import dark
 
 # family: (decode, output units per heatmap pixel, refines with the DARK step)
 FAMILIES = {"hrnet": (hrnet.decode, STRIDE, False), "sapiens2_pose": (sapiens2_pose.decode, 1, True),
@@ -99,3 +101,17 @@ def test_dark_step_bounds_singular_and_keeps_nan() -> None:
 def test_the_bound_is_the_blur_radius() -> None:
     """The 3 x 3 stencil of the blurred log map sees the heatmap only within the blur radius of the argmax."""
     assert vitpose.RADIUS == sapiens2_pose.BLUR // 2 == topdown.DARK_BOUND
+
+
+def test_vitpose_decode_matches_the_full_blur() -> None:
+    """ViTPose blurs only the nine values DARK reads: as the whole map blurred (host `dark`), borders included."""
+
+    g = torch.Generator().manual_seed(0)
+    hm = torch.rand(4, 17, 64, 48, generator=g) * 0.2
+    peaks = [(0, 0), (63, 47), (0, 20), (30, 47), (1, 1), (62, 46), (5, 3), (40, 0)]  # corners, edges, near them
+    for j, (y, x) in enumerate(peaks):
+        hm[:, j, y, x] = 1.0
+    coords, score = vitpose.decode(hm)
+    ref, ref_score = dark(hm.numpy(), SIGMA, RADIUS, CLIP)
+    assert torch.equal(score, torch.from_numpy(ref_score))
+    torch.testing.assert_close(coords, torch.from_numpy(ref), atol=1e-4, rtol=0)

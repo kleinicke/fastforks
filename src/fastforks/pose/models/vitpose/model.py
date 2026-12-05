@@ -79,18 +79,27 @@ def crop(image: torch.Tensor, centre: torch.Tensor, size: torch.Tensor, height: 
     return out * inside[:, None].to(out.dtype)
 
 
-def _blur(hm: torch.Tensor) -> torch.Tensor:
-    """Scipy `gaussian_filter(sigma=SIGMA, radius=RADIUS)` over the last two axes, `reflect` (half-sample) border."""
-    t = torch.arange(-RADIUS, RADIUS + 1, device=hm.device, dtype=hm.dtype)  # on the device: no copy in a graph
-    k = torch.exp(-0.5 * (t / SIGMA) ** 2)
+def _blurred_around(hm: torch.Tensor, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
+    """The 3 x 3 pixels `[P, K, 3, 3]` around `(x, y)` `[P, K]` of the blurred heatmaps `[P, K, h, w]` (decode).
+
+    Scipy `gaussian_filter(sigma=SIGMA, radius=RADIUS)`, `reflect` (half-sample) border, rows first; a neighbour outside
+    the map is the border pixel. Only the nine values DARK reads (`shared.topdown.host.blurred_around`).
+    """
+    h, w = hm.shape[-2:]
+    t = torch.arange(-RADIUS, RADIUS + 1, device=hm.device)  # on the device: no copy in a graph
+    k = torch.exp(-0.5 * (t.float() / SIGMA) ** 2)
     k = k / k.sum()
-    for axis in (-1, -2):
-        n = hm.shape[axis]
-        i = torch.arange(-RADIUS, n + RADIUS, device=hm.device)
-        i = torch.where(i < 0, -i - 1, torch.where(i >= n, 2 * n - 1 - i, i))
-        x = hm.index_select(axis, i).unfold(axis, 2 * RADIUS + 1, 1)  # [..., n, 11] windows along `axis`
-        hm = (x * k).sum(-1)
-    return hm
+    step = torch.arange(-1, 2, device=hm.device)
+
+    def taps(c: torch.Tensor, n: int) -> torch.Tensor:  # [P, K, 3, taps]: reflected source of each neighbour's taps
+        i = (c[..., None] + step).clamp(0, n - 1)[..., None] + t
+        return torch.where(i < 0, -i - 1, torch.where(i >= n, 2 * n - 1 - i, i))
+
+    maps = torch.arange(x.numel(), device=hm.device).view(*x.shape, 1, 1, 1, 1) * (h * w)
+    ys, xs = taps(y, h), taps(x, w)
+    idx = maps + ys[..., None, None] * w + xs[:, :, None, None]  # [P, K, dy, ty, dx, tx]
+    rows = (hm.flatten()[idx] * k).sum(-1)  # [P, K, dy, ty, dx]
+    return (rows.transpose(-1, -2) * k).sum(-1)  # [P, K, dy, dx]
 
 
 def decode(hm: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -98,12 +107,10 @@ def decode(hm: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     w = hm.shape[-1]
     score, idx = hm.flatten(2).max(-1)
     xi, yi = idx % w, idx // w
-    lg = F.pad(_blur(hm).clamp(*CLIP).log(), (1, 1, 1, 1), mode="replicate").flatten(2)  # [P, K, (h + 2)(w + 2)]
-    wp = w + 2
-    c = (xi + 1) + (yi + 1) * wp
+    lg = _blurred_around(hm, xi, yi).clamp(*CLIP).log()
 
     def at(dx: int, dy: int) -> torch.Tensor:
-        return lg.gather(2, (c + dx + dy * wp)[..., None])[..., 0]
+        return lg[:, :, dy + 1, dx + 1]
 
     i0 = at(0, 0)
     dx = 0.5 * (at(1, 0) - at(-1, 0))
