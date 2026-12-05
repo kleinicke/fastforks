@@ -8,10 +8,12 @@ median of 5. Start: graph 21.96 ms vs TRT 16.29 ms (table_i_2026-12-04).
 |---|---|---|---|---|---|
 | multiple-of-8 convs on fvm_conv (bias / residual in the epilogue) | c558fd1ef | 21.936 -> 19.515 | 186 -> 186 | 47 -> 47 | 0.00198 / 0.02295 -> 0.00185 / 0.02255 |
 | Upsample = one sub-pixel 2x2 conv + interleaving copy, 3x3 weights freed | 3df96429c | 19.492 -> 17.969 | 186 -> 195 | 47 -> 47 | 0.00185 / 0.02255 -> 0.00182 / 0.0226 |
+| the same via the shared helpers: `shared.up_deconv` parity weight (taps summed in float64) + `sr_ops.deconv_gather` (interleave + bias in one pass) | 33b0daf1b | 17.896 -> 17.797 | 195 -> 193 | 47 -> 47 | 0.00182 / 0.0226 -> 0.00182 / 0.02264 |
 
 Commands: `D=$PWD/results/kgap_trt/codeformer PY=results/kgap_trt/waft/ab.py TAG=fvm bash results/kgap_trt/lineart/ab.sh codeformer 512 512`
 (before 738cc5311 + d99fe05aa state, HEAD 1497f1304), `TAG=up2` (before c558fd1ef). `ab_up.jsonl`: the same step with the 3x3
-weights kept (17.976 ms, resident 200 MiB). Graph-on vs eager identical for both (scratch/graph_parity.py, 4 admitted
+weights kept (17.976 ms, resident 200 MiB). `TAG=gather` (before 28f20a52d): the shared-helper step; sr_ops@bdc1ebcdeb83
+(published) added to the card and the APPROVED pin. Graph-on vs eager identical for both (scratch/graph_parity.py, 4 admitted
 calls); the APPROVED pin lists fvm_conv@f1d064e539e1:sm_120. The bench input is noise, so code-index flips make the
 before/after max diff large (ab_*_exact.log); the golden face is the accuracy check (re-recorded, tolerance mean 0.02 /
 p99 0.25).
@@ -43,6 +45,9 @@ p99 0.25).
 | 256, 64 -> 128 | 359 | 155 (122) | 0.0235 / 0.0141 |
 | 128, 128 -> 256 | 477 | 202 (125) | 0.0171 / 0.0120 |
 | 128, 256 -> 512 | 1847 | 868 (476) | 0.0168 / 0.0131 |
+
+Second run with the shared helpers (`parity_weight(up_deconv_weight(w))` + `sr_ops.deconv_gather`, the same max error as
+the sub-pixel form): 48 / 43 / 132 / 163 / 806 us vs the strided copy 52 / 47 / 155 / 202 / 866 us (same rows).
 
 Profile after both steps (`bprof.py codeformer kernels 512 512`, before the sub-pixel step): 19.50 ms, kernel sum 19.17,
 650 launches; fvm convs 11.9 ms, normalize_silu8 2.26, upsample_nearest 1.28 (now gone), rows_moments 1.12, copies 0.46,

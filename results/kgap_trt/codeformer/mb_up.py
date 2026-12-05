@@ -10,7 +10,8 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._optimize.conv_ops import conv_fused
-from fastforks.kernels import fvm_conv
+from fastforks.kernels import fvm_conv, sr_ops
+from fastforks.shared.up_deconv import parity_weight, up_deconv_weight
 
 dev = torch.device("cuda")
 fvm_conv.load(dev)
@@ -66,7 +67,13 @@ for c, h in [(512, 16), (256, 32), (256, 64), (128, 128), (128, 256)]:
     ref = F.conv2d(F.interpolate(x.float(), scale_factor=2.0, mode="nearest"), w.float(), b.float(), padding=1)
     e1 = (cur().float() - ref).abs().max().item()
     e2 = (up_conv(x, w4, b4, c).float() - ref).abs().max().item()
-    tc, tn = t(cur), t(lambda: up_conv(x, w4, b4, c))
+    wp = parity_weight(up_deconv_weight(w32)).half().contiguous(memory_format=CL)  # the shared helpers' weight
+
+    def gat():
+        return sr_ops.deconv_gather(conv_fused(x, wp, None, None, (1, 1), (1, 1), 0), b)
+
+    e3 = (gat().float() - ref).abs().max().item()
+    tc, tn, tg = t(cur), t(lambda: up_conv(x, w4, b4, c)), t(gat)
     tconv = t(lambda: conv_fused(x, w4, b4, None, (1, 1), (1, 1), 0))
-    print(f"up {c} {h}->{2 * h}: current {tc:.0f} subpixel {tn:.0f} (conv {tconv:.0f}) us | maxerr cur {e1:.4f} sub {e2:.4f}",
-          flush=True)
+    print(f"up {c} {h}->{2 * h}: current {tc:.0f} subpixel {tn:.0f} (conv {tconv:.0f}) parity+deconv_gather {tg:.0f} us"
+          f" | maxerr cur {e1:.4f} sub {e2:.4f} gather {e3:.4f} | weights equal {torch.equal(wp, w4)}", flush=True)
