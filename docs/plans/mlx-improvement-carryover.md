@@ -20,7 +20,7 @@ interleaved hand/graph bench (min of N), not `mlx_core_ab.py quick`, which drift
 | 12 | Staged head: `sync` hook in the shared Depth Anything head, `mx.eval` after trunk, each branch and fuse stage, out1, resize | any2full-l | fp16 994x1482 transient 1343 -> 443 MB, ~1.05x | any2full | Depth Anything V2 / Video / BridgeDepth users of the shared head (default `sync` is a no-op, so unchanged); try passing `sync=mx.eval` when not compiled. |
 | 13 | Eval each wide head convolution on its own instead of all queued in one evaluation (im2col transients add up) | raft-stereo | fp32 994x1482 call peak 2982 -> 1958 MB, 0.98x | raft_stereo context heads | Any hand port ending in several wide 3x3 heads under one `mx.eval`. |
 | 14 | Eval a big float32 VGG map per stage and band its full-resolution 3x3 convs (im2col bound 256 MB) | loma (shared dedode) | b128 fp32 768x1024 call peak 2855 -> 1778 MB, 0.89x | dedode `_Vgg` / `_Conv3` (eager only) | DeDoDe, DaD, romav2 users of the shared VGG. |
-| 15 | One compiled iteration is one evaluation and keeps all its transients: compile it in parts and `async_eval` each, waiting only for the part before (`mlx_stereo._queue`); run the context encoder before the volume exists | igev-stereo | 1024x1504 MLX peak fp32 3851 -> 3142, fp16 2114 -> 1616 MB; warm 0 to +0.8 %; same fused kernel libraries (gputrace names); bit-identical | `igev_blocks.mlx_stereo.MlxIgevUpdate` (IGEV-Stereo, GREAT-IGEV: fp32 3859 -> 3224-3301, fp16 2118 -> 1648-1671; 480x640 fp32 +49 MB) | Selective-IGEV (loop holds the peak): parts tried and not enabled, see "Tried and rejected". IGEV++: the geometry stage held it; the medium / large volume merges now run before the hourglasses and the full volume is dropped after the small range (2026-12-05); its update in parts not enabled (see "Tried and rejected"). MoCha: not measured stage by stage (own loop, already context first). Monster family: not tried. |
+| 15 | One compiled iteration is one evaluation and keeps all its transients: compile it in parts and `async_eval` each, waiting only for the part before (`mlx_stereo._queue`); run the context encoder before the volume exists | igev-stereo | 1024x1504 MLX peak fp32 3851 -> 3142, fp16 2114 -> 1616 MB; warm 0 to +0.8 %; same fused kernel libraries (gputrace names); bit-identical | `igev_blocks.mlx_stereo.MlxIgevUpdate` (IGEV-Stereo, GREAT-IGEV: fp32 3859 -> 3224-3301, fp16 2118 -> 1648-1671; 480x640 fp32 +49 MB) | Selective-IGEV (loop holds the peak): parts tried and not enabled, see "Tried and rejected". IGEV++: the geometry stage held it; the medium / large volume merges now run before the hourglasses and the full volume is dropped after the small range (2026-12-05); its update in parts not enabled (see "Tried and rejected"). MoCha: not measured stage by stage (own loop, already context first). Monster family: applied (2026-12-05): MonSter's head and mixed update queued in parts, RT-MonSter++'s stages queued below 600k pixels. |
 
 ## Checked, no action (in-process interleaved, hand/graph min)
 
@@ -56,6 +56,21 @@ mobile-sam fp32, efficientvit-sam, rtmw-l, raft-stereo, retinaface, loma-b128; a
   separate processes 480x640 1980 -> 1513 and 1198 -> 764; bit-identical, same fused kernel names. Not enabled: warm
   median +2.4 % float32 and +2.6 % float16 against the original. The code is the subclass change alone: move the
   selective weights from the constants to the lookups and override `_fine`.
+- MonSter family, what holds the peak (2026-12-05, M1 Pro, `monster-mix-all`, original code, MiB per stage at 1024x1504
+  float16 / float32: DINO 1798 / 3525, right features + monocular head 3451 / 6601, left features 2829 / 5658, volume
+  2152 / 4108, loop 3370 / 6367, up-sampling + REMP 3118 / 5864). Applied: head queued stage by stage (unbanded: the
+  banded head differs by up to 2e-2 px and costs 3.2 %), mixed update in two queued parts, wait after the loop (the
+  last part was still in flight under the up-sampling: 2014 -> 1709 MiB at 480x640 float16, free). The two parts
+  raise 736x960 a little (without them float16 2287, float32 4402 MiB) and help 480x640 float16 (1971 -> 1748) and
+  1024x1504 float16 (3307 -> 2996, 0.97x). What is left is mostly the DINO trunk (1798 / 3525 MiB at 1024x1504, 3137
+  at 480x640 float32) and the update loop.
+- Not enabled for MonSter (trade-off): float32 480x640 with the queued head and split update 3755 -> 3351 MiB at +1.8 %
+  (hence the 600k-pixel floor; with the monocular map evaluated first 3137, the DINO floor, at +2.7 %); `mx.eval`
+  instead of the queue in the head, or after each split update, 1690 MiB (float16 480x640) at +1.3-1.4 %.
+- RT-MonSter++ (same day): below the sync thresholds the whole network up to the 1/4 lookups was one evaluation.
+  Waiting at every stage for all sizes: float16 480x640 524 -> 297 MiB at +9 %, float32 855 -> 448 at +10 %,
+  float16 1024x1504 1286 -> 1241 at +6 %. Queueing float16 1024x1504 raises the peak (1286 -> 1503), so it stays one
+  evaluation between 600k and 3M pixels.
 
 ## Left as measured exceptions (2026-11-30)
 

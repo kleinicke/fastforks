@@ -20,7 +20,7 @@ DINOv2 trunk and the DPT heads (`mlx_monster.prepare_dino`) and the rest (`mlx_p
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
@@ -30,8 +30,12 @@ from fastforks.shared import mlx_convcore as cc
 from fastforks.shared import mlx_strips as st
 from fastforks.shared.depth_anything_v2 import mlx_net as dav2
 from fastforks.shared.igev_blocks import mlx_blocks as bl
+from fastforks.shared.igev_blocks.mlx_stereo import _queue
 from fastforks.shared.mlx_monster import HOST, warp
 from fastforks.shared.mlx_vit import dinov2_layers, dinov2_table
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 __all__ = ["LAYOUT", "SOURCES", "MlxRtMonster"]
 
@@ -45,6 +49,10 @@ STD = (0.229, 0.224, 0.225)
 NDISPS = (15, 13)  # the local volumes' bins (stage 1, 2) ...
 INTERVALS = (2, 1)  # ... and their spacing in pixels
 FIRST = 16  # the first stage's volume is full: `max_disp // FIRST` bins
+
+
+def _lazy(*_: object) -> None:
+    """Leave the arrays in the graph."""
 
 
 def _conv(x: mx.array, c: bl.Conv) -> mx.array:
@@ -568,33 +576,29 @@ class MlxRtMonster:
         big = h * w >= (
             SYNC_PIXELS_FP16 if self.dtype == mx.float16 else SYNC_PIXELS
         )  # a sync per step bounds the peak (MLX holds a command buffer's temporaries)
+        # the stages up to the 1/4 loop: waited for when big, queued one behind the other when small; in float16
+        # between the two one evaluation holds less than two queued stages
+        sync: Callable[..., object] = mx.eval if big else _queue()[0] if h * w < SYNC_PIXELS else _lazy
         feats = self._dino(raw, self.table(h0, w0))
-        if big:
-            mx.eval(feats)
+        sync(feats)
         # monocular depth of the left image, at 1/2 (up to the full size and back, as upstream), then 1/16, 1/8, 1/4
         monos = self._mono_c([t[:1] for t in feats], h0, w0, h, w)
-        if big:
-            mx.eval(monos)
+        sync(monos)
         # right view first: only its matching features (and the 1/4 ones as float32) are kept
         match_r, fr2 = self._right_c([t[1:] for t in feats], raw[1:], h0, w0, h, w)
-        if big:
-            mx.eval(match_r, fr2)
+        sync(match_r, fr2)
         match_l, fl, fml, stem2, stem4, stem8, stem16 = self._left_c([t[:1] for t in feats], raw[:1], h0, w0, h, w)
         del feats
-        if big:
-            mx.eval(match_l, fl, fml, stem2, stem4, stem8, stem16)
+        sync(match_l, fl, fml, stem2, stem4, stem8, stem16)
         nets, ctx = (
             self._context(fml, [stem4, stem8, stem16], _conv_bands) if big else self._ctx_c(fml, [stem4, stem8, stem16])
         )
         del fml, stem16
-        if big:
-            mx.eval(nets, ctx)
+        sync(nets, ctx)
         n2, disp = self._stage[0](match_l[0], match_r[0], fl[0], nets[2], ctx[4], ctx[5], monos[0], stem8)
-        if big:
-            mx.eval(n2, disp)
+        sync(n2, disp)
         n1, disp = self._stage[1](match_l[1], match_r[1], fl[1], nets[1], n2, ctx[2], ctx[3], monos[1], disp, stem4)
-        if big:
-            mx.eval(n1, disp)
+        sync(n1, disp)
         del n2, stem4, stem8
         geo_part, corr = self._s2[0](match_l[2], match_r[2], fl[2], disp)
         mono2, fl2, ctx0, n_0 = monos[2], fl[2], ctx[0:2], nets[0]

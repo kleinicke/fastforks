@@ -197,13 +197,15 @@ def head_features(  # noqa: PLR0913 - the head's pieces
     *,
     up: Resize = resize,
     sync: Callable[[mx.array], object] = _NOOP,
+    band: bool | None = None,
 ) -> mx.array:
     """Normed patch tokens `[B, h0 * w0, K]` of the four layers -> `output_conv1`'s features `[B, 14 h0, 14 w0, F / 2]`.
 
     The part of the head that stereo networks (FoundationStereo) use as a feature extractor. `sync(x)` is called after
-    each stage: `mx.eval` there bounds a big map's transients (not inside `mx.compile`).
+    each stage: `mx.eval` there bounds a big map's transients (not inside `mx.compile`). `band`: the wide
+    convolutions in row bands (default: with a `sync`); False keeps the unsynchronised head's values to the bit.
     """
-    band = sync is not _NOOP
+    band = sync is not _NOOP if band is None else band
     maps = levels(p, feats, h0, w0)
     x = tap("refinenet4", _fuse(p, "head.fuse3", maps[3], None, (maps[2].shape[1], maps[2].shape[2]), up, band=band))
     sync(x)
@@ -233,13 +235,15 @@ def head(  # noqa: PLR0913 - the head's pieces
     sigmoid: bool,
     up: Resize = resize,
     sync: Callable[[mx.array], object] = _NOOP,
+    band: bool | None = None,
 ) -> mx.array:
     """Normed patch tokens `[B, h0 * w0, K]` of the four layers -> float32 `[B, 14 h0, 14 w0]`.
 
-    `up`: the bilinear resize (`resize`, or the `dpt_mlx` kernel).
+    `up`: the bilinear resize (`resize`, or the `dpt_mlx` kernel); `sync`, `band`: `head_features`.
     """
-    x = head_features(p, feats, h0, w0, up=up, sync=sync)
-    x = mx.maximum(_conv(p, "head.out2", x, band=sync is not _NOOP), 0)
+    band = sync is not _NOOP if band is None else band
+    x = head_features(p, feats, h0, w0, up=up, sync=sync, band=band)
+    x = mx.maximum(_conv(p, "head.out2", x, band=band), 0)
     sync(x)
     x = x.astype(mx.float32)
     x = (x @ p["head.out3.weight"] + p["head.out3.bias"])[..., 0]
