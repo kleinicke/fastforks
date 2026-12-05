@@ -245,7 +245,7 @@ def _constants(blk: MotionFormerBlock, shape: tuple[int, int, int], x: torch.Ten
 
 
 def _backbone(
-    m: MotionFormer, x1: torch.Tensor, x2: torch.Tensor, cache: Cache | None
+    m: MotionFormer, x1: torch.Tensor, x2: torch.Tensor, cache: Cache | None, *, channels_last: bool = False
 ) -> tuple[list[torch.Tensor], list[torch.Tensor | None]]:
     """`MotionFormer.forward`: appearance features of all 5 stages and motion features of the attention stages."""
     x = torch.cat((x1, x2), 0)
@@ -267,7 +267,8 @@ def _backbone(
                 cor_win, mask = _constants(blk, (b2, h, w), x, cache)
                 x, xm = _former_block(blk, x, cor_win, mask, h, w, cache)
                 motions.append(xm.reshape(b2, h, w, -1).permute(0, 3, 1, 2))
-            x = getattr(m, f"norm{i + 1}")(x).reshape(b2, h, w, -1).permute(0, 3, 1, 2).contiguous()
+            x = getattr(m, f"norm{i + 1}")(x).reshape(b2, h, w, -1).permute(0, 3, 1, 2)
+            x = x if channels_last and _eager_cuda(x) else x.contiguous()  # kept NHWC for the convs and warps
             mf.append(torch.cat(motions, 1))
         af.append(x)
     return af, mf
@@ -367,7 +368,7 @@ def _interpolate(  # noqa: PLR0913
     cl = net.unet.conv.weight.is_contiguous(memory_format=torch.channels_last) and img0.is_cuda
     fmt = torch.channels_last if cl else torch.contiguous_format  # the convolutions' inputs in NHWC on CUDA
     img0, img1 = (x.contiguous(memory_format=fmt) for x in (img0, img1))
-    af, mf = _backbone(net.feature_bone, img0.to(dtype), img1.to(dtype), cache)
+    af, mf = _backbone(net.feature_bone, img0.to(dtype), img1.to(dtype), cache, channels_last=cl)
     flow = mask = warped0 = warped1 = None
     for i in range(net.flow_num_stage):
         m = mf[-1 - i]
