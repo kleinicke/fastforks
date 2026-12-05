@@ -43,6 +43,7 @@ from .net import (
     CBAMBlock,
     CGState,
     OmniDCNet,
+    PatchEmbed,
     _cat,
     mono_size,
     quantile_normalise,
@@ -121,6 +122,24 @@ def _decoder_cbam(block: CBAMBlock, x: torch.Tensor) -> torch.Tensor:
     return F.relu(out + x)
 
 
+def _patch_embed_float(embed: PatchEmbed, x: torch.Tensor) -> tuple[torch.Tensor, int, int]:
+    return PatchEmbed.forward(embed, x.float())
+
+
+def _half_cnn(net: Backbone) -> None:
+    """Channels-last backbone; its full- and half-resolution CNN parts in float16, the PVT stages float32.
+
+    The stem, the ResNet stages, the last decoder stage and the guidance / DySPN confidence heads stay below 1e3 (max
+    |activation| on Middlebury and NYUv2 images: range_probe.log); the PVT stages and the decoders they feed reach 3e7.
+    """
+    net.to(memory_format=torch.channels_last)
+    for m in (net.conv1_rgb, net.conv1_dep, net.conv1, net.former.embed_layer1, net.former.embed_layer2, net.dec2):
+        pure_half(m)
+    for m in (net.gd_dec1, net.gd_dec0, net.cf_dec1, net.cf_dec0):
+        pure_half(m)
+    override(net.former.patch_embed1, _patch_embed_float)
+
+
 def _net(ctx: Context) -> OmniDCNet:
     net = OmniDCNet()
     net.load_state_dict(net.checkpoint_keys(ctx.state_dict()))
@@ -171,7 +190,8 @@ def _forward(
 class Portable(Runner):
     """Plain PyTorch with fused SDPA attention; BatchNorms folded. float32, or on CUDA fp16 networks without autocast.
 
-    In fp16 the RGB-D backbone (its PVT features exceed the fp16 range; upstream's fp16 autocast overflows there),
+    In fp16 the RGB-D backbone's PVT stages and the decoders they feed (their features exceed the fp16 range;
+    upstream's fp16 autocast overflows there; on CUDA the rest of the backbone runs fp16, elsewhere all of it fp32),
     the convex upsampling, the DySPN propagation and the conjugate-gradient solve stay float32, as does the Depth
     Anything V2 head's last conv.
     """
@@ -191,7 +211,9 @@ class Portable(Runner):
         if ctx.dtype == "float16":
             head = net.depth_module.depth_head
             pure_half(net.depth_module, fp32=[head.scratch.output_conv2[2]])
-            pure_half(net.update_block)  # the RGB-D backbone stays fp32: its PVT features reach ~1e6
+            pure_half(net.update_block)
+            if torch.device(ctx.device).type == "cuda":
+                _half_cnn(net.backbone)
             net.prop_layer.float()
         elif mlx_wrap.twin_dtype() == "float16":  # the twin of a float16 MLX replay: the same conv stays float32
             keep_float32(net.depth_module.depth_head.scratch.output_conv2[2])
@@ -218,7 +240,7 @@ class Portable(Runner):
         return self.net.mono(x)
 
     def _backbone(self, x: torch.Tensor, dep: torch.Tensor, dav2: torch.Tensor) -> tuple[torch.Tensor, ...]:
-        """The RGB-D backbone (float32 in a float16 run: its PVT features reach ~1e6)."""
+        """The RGB-D backbone (its PVT stages float32 in a float16 run: their features reach ~1e7)."""
         net_in, _, _ = sparse_inputs(dep)
         return self.net.backbone(x, torch.cat([net_in, dav2], 1))
 
@@ -304,7 +326,7 @@ class GraphCG(_KernelCG):
 class Kernels(Runner):
     """dpt_fused kernels for Depth Anything V2 Large (fused-epilogue GEMMs, flash attention, NHWC fp16 DPT head).
 
-    The GRU step is the portable fp16 module, the RGB-D backbone float32 (its PVT features exceed the fp16 range); the
+    The GRU step is the portable fp16 module, the RGB-D backbone as in the portable fp16 run (`_half_cnn`); the
     conjugate-gradient solve is float32 replayed as CUDA graphs of 16 steps. The input resize for Depth Anything V2 is
     PyTorch's (bicubic, align_corners, as upstream), so the kernels' patch resize is the identity.
     """
@@ -329,7 +351,8 @@ class Kernels(Runner):
         for m in net.backbone.modules():
             if isinstance(m, torch.nn.ReLU):
                 m.inplace = True
-        pure_half(net.update_block)  # the RGB-D backbone stays fp32: its PVT features reach ~1e6
+        pure_half(net.update_block)
+        _half_cnn(net.backbone)
         self.net = net
         self.cg: GraphCG | None = None
         self._cg_seen: torch.Size | None = None
@@ -390,7 +413,9 @@ class Kernels(Runner):
             x = scale(x01, self.ctx.io)
             net = self.net
             net_in, small, mask = sparse_inputs(dep)
-            guide, conf_spn, context, conf_in = net.backbone(x, torch.cat([net_in, dav2], 1))
+            cl = torch.channels_last
+            rgbd = torch.cat([net_in, dav2], 1).contiguous(memory_format=cl)
+            guide, conf_spn, context, conf_in = net.backbone(x.contiguous(memory_format=cl), rgbd)
             grad, up = net.update_block(context)
             d, b = system(grad.float(), small, mask, conf_in.float())
             log_depth = self._solve(d, b)
