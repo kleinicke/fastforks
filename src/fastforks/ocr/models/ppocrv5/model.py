@@ -614,6 +614,7 @@ class _FvmDBHead(torch.nn.Module):
         self.local = None
         if not head.local:  # [(i, j, q), (i, j, c, d)]: conv2 phase (i, j), conv3 phase (c, d)
             self.conv3 = (torch.block_diag(*[w3] * 4).half(), b3.repeat(16).half())
+            self.tail = (br.conv3.weight.half().contiguous(), b3.half())  # ocr_levels.db_head's
             return
         self.conv3 = (w3.half(), b3.half())
         last3 = head.last_3
@@ -643,6 +644,8 @@ class _FvmDBHead(torch.nn.Module):
                 conv_ops.conv_fused_into(x[i : i + 1], wi, self.conv1[1], None, (1, 1), (1, 1), 1, h1[i : i + 1])
         else:
             h1 = conv_ops.conv_fused(x, *self.conv1, None, (1, 1), (1, 1), 1)
+        if self.local is None and (out := ocr_levels.db_head(h1, *self.conv2, *self.tail)) is not None:
+            return out  # conv2 + relu, conv3 + sigmoid in one launch
         g = conv_ops.conv_fused(h1, *self.conv2, None, (0, 0), (1, 1), 1)
         del h1
         n, q4, h, w = g.shape

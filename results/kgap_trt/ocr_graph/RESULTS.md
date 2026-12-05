@@ -239,3 +239,19 @@ Command: `TAG=2026-12-05n bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny
 Exactness: new `test_ocr_db_head` (C 16 / 24 / 32 / 64 vs an fp32 conv_transpose reference with the middle map
 rounded to fp16, atol 2e-3; None for unsupported C); ppocrv6 tests + ocr fuzz tests 77 passed, texts identical.
 GPU RTX 5060 Ti, 2026-12-05.
+
+## v5-mobile DB head on db_head (O68)
+
+`_FvmDBHead` without the local refinement (ppocrv5-mobile, C 24) now calls `ocr_levels.db_head` for conv2 (+ folded
+batch norm, relu) -> conv3 + sigmoid instead of the conv2 GEMM, the block-diagonal conv3 addmm and the shuffled
+sigmoid (falls back to them when unsupported). The server head (local 3x3 refinement) is unchanged.
+
+Command: `TAG=2026-12-05o bash results/kgap_trt/ocr_host/ab_host.sh ppocrv5-mobile@1` (before = commit 5312265d3;
+raw `../ocr_host/ab_2026-12-05o.jsonl`)
+
+| model | full before | full after | det before | det after | rec before | rec after | peak before/after | texts |
+|---|---|---|---|---|---|---|---|---|
+| ppocrv5-mobile | 41.12 | 40.93 | 3.14 | 3.00 | 23.93 | 24.05 | 186 / 186 | identical |
+
+Exactness: `test_fvm_mobile_neck_and_head_keep_the_output` (now through db_head) + ppocrv5 + ocr fuzz tests 63
+passed. GPU RTX 5060 Ti, 2026-12-05.
