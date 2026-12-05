@@ -1080,10 +1080,9 @@ class Program(nn.Module):
 
     def _run(self, x: torch.Tensor) -> torch.Tensor:
         env: dict[int, Any] = {self.input_id: x}
+        buffers, bufs, consts = self._buffers, self.bufs, self.consts  # the dict, not nn.Module.__getattr__ per input
         for (name, ins, attrs, outs), drop in zip(self.steps, self._release, strict=True):
-            args = [
-                env[i] if i in env else getattr(self, self.bufs[i]) if i in self.bufs else self.consts[i] for i in ins
-            ]
+            args = [env[i] if i in env else buffers[bufs[i]] if i in bufs else consts[i] for i in ins]
             env[outs[0]] = _OPS[name](*args, **attrs)
             for i in drop:  # each activation is freed after its last use: the peak, not the sum of all activations
                 env.pop(i, None)

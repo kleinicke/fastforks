@@ -243,11 +243,11 @@ def ctc_decode_best(p: torch.Tensor, k: torch.Tensor, chars: Sequence[str]) -> t
     """`ctc_decode` of the output of `ctc_best`."""
     p, k = p.cpu().numpy(), k.cpu().numpy()
     texts, scores = [], np.zeros(len(k), np.float32)
-    for b in range(len(k)):
-        keep = np.ones(k.shape[1], bool)
-        keep[1:] = k[b, 1:] != k[b, :-1]
-        keep &= k[b] != 0
-        texts.append("".join(chars[c] for c in k[b, keep]))
+    keeps = np.ones(k.shape, bool)
+    keeps[:, 1:] = k[:, 1:] != k[:, :-1]
+    keeps &= k != 0
+    for b, keep in enumerate(keeps):
+        texts.append("".join([chars[c] for c in k[b, keep].tolist()]))  # Python ints: ~3x faster list indexing
         if keep.any():
             scores[b] = np.mean(p[b, keep])
     return texts, scores

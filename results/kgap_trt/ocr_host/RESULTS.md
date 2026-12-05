@@ -120,3 +120,20 @@ First call unchanged or lower (0.37-0.51 s). v6-tiny gains less (-0.4 ms): its d
 | ppocrv5-mobile | 38.23 | 37.84 | 177 = | identical |
 
 CPU bench boxes_from_rows (old O75 code -> now, ms): v6-tiny 1080x1920 6.01 -> 4.26, v5-mobile 1080x1920 6.83 -> 5.10, v5-mobile 1920x1080 10.65 -> 8.35; bad 0 (all outputs bit-equal). Tests: OCR tests + slow goldens + OCR fuzz 103 passed.
+
+# ppocr host: CTC decode and v6 program buffer lookups (O78), 2026-12-05
+
+- Base commit: 3946ac88c; command `TAG=2026-12-05y bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv6-small@1 ppocrv6-medium@1 ppocrv5-mobile@1`
+  (raw `ab_2026-12-05y.jsonl`; same GPU, image and protocol as above). Found with `hostprof.py` (cProfile of 20 kernels calls, v6-tiny).
+- `_runner.ctc_decode_best` (all ppocr families): keep mask for the whole batch at once, characters looked up with Python ints
+  (`tolist`); CPU bench `o78_ctc_bench.py`: 300 random batches identical to the old code, 6 x 240 steps 0.185 -> 0.118 ms.
+- ppocrv6 `Program._run`: buffer inputs read from `self._buffers` instead of `nn.Module.__getattr__` per input.
+
+| model | full before | full after | det | rec | peak | texts |
+|---|---|---|---|---|---|---|
+| ppocrv6-tiny | 19.88 | 19.39 | 3.52 -> 3.38 | 5.63 -> 5.46 | 82 = | identical |
+| ppocrv6-small | 34.47 | 34.15 | 4.22 -> 4.21 | 18.38 = | 114 = | identical |
+| ppocrv6-medium | 72.35 | 72.19 | 12.77 = | 49.72 = | 242 = | identical |
+| ppocrv5-mobile | 37.76 | 37.50 | 3.01 = | 22.5-22.6 | 177 = | identical |
+
+Tests: OCR tests + slow goldens + OCR fuzz 103 passed.
