@@ -160,15 +160,17 @@ _WIDE_PIXELS = 128 * 128  # output pixels from which the 256-row tiles win
 def _tile(k: int, pixels: int) -> int:
     """The tile configuration of `sr_conv3x3` for `k` output channels and `pixels` output pixels (batch included).
 
-    RTX 5060 Ti, 3x3 convs: 64 -> 32 0.391 -> 0.349 ms (cfg 1 -> 2), 128 -> 128 at 2 x 540 x 960 5.80 (4) -> 4.37 (8);
-    64 output channels take cfg 9 at every size (tied or fastest; 64 -> 64 at 1080 x 1920 3.53 / 3.70 / 3.36 ms for
-    cfg 4 / 7 / 9, 192 -> 64 at 512 x 512 1.058 / 0.990 / 0.994). cfg 4, 7, 8 and 9 sum in the same order
-    (bit-identical results); cfg 1 and 2 differ by fp16 rounding (K tile 64 vs 32).
+    RTX 5060 Ti, 3x3 convs: 64 -> 32 0.391 -> 0.349 ms (cfg 1 -> 2), 128 -> 128 at 2 x 540 x 960 5.80 (4) -> 4.37 (8).
+    33 to 64 output channels take cfg 4 (its 32 x 32 warp tiles carry the PReLU / SiLU / gate epilogues better than
+    cfg 9's 32 x 64: 48 -> 48 at 512 x 512 gate 0.449 -> 0.343 ms, SiLU 0.360 -> 0.302; whole models span-x4 512 x 512
+    9.28 -> 7.88 ms, realesr-general-x4v3 13.25 -> 12.03, realesrgan-x4plus 256 x 256 53.5 -> 53.0, FILM / GIMM-VFI /
+    InSPyReNet tied; results/kgap_trt/span/RESULTS.md). cfg 4, 7, 8 and 9 sum in the same order (bit-identical
+    results); cfg 1 and 2 differ by fp16 rounding (K tile 64 vs 32).
     """
     if k <= 32:  # noqa: PLR2004 - growth convs
         return 2 if pixels >= _WIDE_PIXELS else 1
-    if k <= 64:  # noqa: PLR2004 - conv5, conv_body, FILM's 64-channel convs, SRVGGNetCompact
-        return 9
+    if k <= 64:  # noqa: PLR2004 - conv5, conv_body, FILM's 64-channel convs, SRVGGNetCompact, SPAN
+        return 4
     return 8
 
 
