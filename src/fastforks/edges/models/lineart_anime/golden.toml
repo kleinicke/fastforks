@@ -15,13 +15,13 @@ upstream = "https://github.com/huggingface/controlnet_aux@b1aac318b15c4e65a21bc5
 settings = "CPU float32, controlnet_aux lineart_anime in float (cv2 resize_image, no 8-bit rounding), resolution 512, coffee.png, torch 2.14.1+cu130"
 
 [validated."lineart-anime@1"]
-kernels = ["cv_resample@969307ab22a7:sm_120"]
-symbols = {"cv_resample" = {"cv_area" = "93e9afa2e2469981", "cv_cubic" = "276a4219ccdf6169", "name" = "e3e109716600954f", "u8_levels" = "e3e109716600954f"}}
+kernels = ["cv_resample@969307ab22a7:sm_120", "sr_ops@bdc1ebcdeb83:sm_120", "vol_norm@a4dcb5f2cf0e:sm_120"]
+symbols = {"cv_resample" = {"cv_area" = "93e9afa2e2469981", "cv_cubic" = "276a4219ccdf6169", "name" = "e3e109716600954f", "u8_levels" = "e3e109716600954f"}, "sr_ops" = {"bias_activation" = "4e51bd02f67a465f", "bias_activation8" = "b7f1cae13de29f88", "bias_activation_store8" = "a557b6a07aba76ee", "deconv_gather8" = "978f3a72d45687b3", "scaled_residual" = "523a27fe7039ff74", "shuffle_residual" = "60b193f935c59eee", "span_gate" = "f291bd3863d48a7c"}, "vol_norm" = {"in_apply_h" = "86131efaf25da7dc", "in_apply_residual_h" = "35a4d42e51fcbd38", "in_final_h" = "aece8dac53ada5e3", "in_stats_h" = "82a997d14c583546", "vol_accum_h" = "bc538c3da033f796", "vol_ct_norm_f" = "28503b7e05028a92", "vol_ct_norm_h" = "10adeb528bef26ef", "vol_gaussian_fix_h" = "81bb90e77029a874", "vol_gaussian_h" = "29ecd7a90abe1219", "vol_merge_u8" = "af535658b1fddaaa", "vol_residual_act_h" = "ab2099bd993bdcba", "vol_resize_labels_h" = "1a42df990c7a88dd", "vol_rotary_padded66_h" = "479cf4d19fa02f80"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-25"
+date = "2026-12-05"
 mean_px = 6e-05
-p99_px = 0.00051
+p99_px = 0.00052
 
 [validated."lineart-anime@1".windows]
 kernels = ["cv_resample@969307ab22a7:sm_120"]
