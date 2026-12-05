@@ -66,3 +66,24 @@ ppocrv6 tests + ocr fuzz tests 44 passed, texts identical.
 Next (per-step profile `det_stem.py`, logs in the next section): the stem concat of the strided SAME max-pool view
 and the conv branch runs PyTorch's generic cat (v6-small 0.81 ms, medium 0.73); the neck concat of 4 nearest-upsampled
 maps 0.35 / 0.38 ms plus 0.16 / 0.29 ms upsample copies.
+
+## NHWC concat (O61)
+
+`Program.nhwc_concats` (channels-last fp16 CUDA only) turns each 2-input channel `concat` whose first input is a
+once-used `combine` into one `cat_nhwc` step; once-used nearest upsamples by a power-of-two integer scale inside the
+combine are folded into the gather as shifts. `ocr_levels.cat_nhwc_f16`: up to 4 sources (strided views allowed, e.g.
+the stem's SAME max-pool crop), 8 fp16 per thread, pure copy (bit-equal); other shapes fall back to
+`repeat_interleave` + `torch.cat`. New unpublished ocr_levels id d3e069c33d27 (pip CUDA 13.0). GPU (`det_kernels.py`,
+v6-small det): stem + neck concats and their upsample copies ~1.5 ms -> 0.317 ms (2 launches); det kernels 5.74 ms total.
+
+Command: `TAG=2026-12-05g bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv6-small@1 ppocrv6-medium@1`
+(before = `git archive b95116b4f src`, after = working tree; raw `../ocr_host/ab_2026-12-05g.jsonl`)
+
+| model | full before | full after | det before | det after | rec before | rec after | peak before/after | texts |
+|---|---|---|---|---|---|---|---|---|
+| ppocrv6-tiny | 23.56 | 23.41 | 4.05 | 3.95 | 7.10 | 7.12 | 94 / 94 | identical |
+| ppocrv6-small | 42.82 | 41.84 | 6.64 | 5.82 | 22.60 | 22.44 | 181 / 181 | identical |
+| ppocrv6-medium | 83.57 | 83.09 | 17.95 | 17.60 | 53.87 | 53.84 | 286 / 286 | identical |
+
+Exactness: `test_ocr_cat_nhwc` (torch.equal vs cat of F.interpolate nearest; 1-4 sources, shifts 0-3, cropped views,
+a C % 8 != 0 fallback, channels-last out), ppocrv6 tests + ocr fuzz tests 47 passed, texts identical.

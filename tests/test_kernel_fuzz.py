@@ -160,6 +160,23 @@ def test_ocr_se_scale(dev, seed):
 
 
 @pytest.mark.parametrize("seed", SEEDS)
+def test_ocr_cat_nhwc(dev, seed):
+    """The channels-last concat equals `torch.cat` of nearest-upsampled maps bit for bit (cropped views, C % 8 != 0)."""
+    r, g = _rng(seed, "cat_nhwc"), _gen(seed)
+    n, hgt, wid = r.choice((1, 2)), 8 * r.randint(1, 12), 8 * r.randint(1, 12)
+    xs, shifts = [], []
+    for k in range(r.randint(1, 4)):
+        c, s = r.choice((8, 24, 64, 12 if k == 3 else 16)), r.randint(0, 3)
+        x = _randn(g, n, c, (hgt >> s) + 1, (wid >> s) + 1).to(dev).half().contiguous(memory_format=torch.channels_last)
+        xs.append(x[:, :, : hgt >> s, : wid >> s] if r.random() < 0.5 else x[:, :, 1:, 1:])
+        shifts.append(s)
+    ref = torch.cat([F.interpolate(x, scale_factor=1 << s, mode="nearest") for x, s in zip(xs, shifts, strict=True)], 1)
+    got = ocr_levels.cat_nhwc(xs, shifts)
+    assert torch.equal(got, ref), (n, hgt, wid, shifts, [x.shape for x in xs])
+    assert got.is_contiguous(memory_format=torch.channels_last)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
 def test_ocr_warp_crops(dev, seed):
     """The one-launch text-line crops equal `_crop.crop_quads` (OpenCV warpPerspective cubic) bit for bit.
 

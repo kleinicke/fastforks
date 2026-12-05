@@ -153,6 +153,12 @@ def _se_scale(x, s):
     return ocr_levels.se_scale(x, s)
 
 
+@_op("cat_nhwc")
+def _cat_nhwc(*xs, shifts):
+    """A channel concat into a channels-last map, nearest power-of-two upsampling folded in (`ocr_levels`)."""
+    return ocr_levels.cat_nhwc(list(xs), shifts)
+
+
 @_op("fvm_conv")
 def _fvm_conv(x, w, bias=None, *, strides, padding, act):
     """A k x k convolution (one group) on fvm_conv, channels-last, the activation (code) in its epilogue."""
@@ -654,6 +660,50 @@ class Program(nn.Module):
             for name, ins, attrs, outs in steps
         ]
         return n
+
+    def nhwc_concats(self) -> int:
+        """Run each channel concat of a float16 channels-last program as one `cat_nhwc`; returns how many moved.
+
+        Inputs made only for it by a power-of-two `nearest_interp` are read at the lower resolution instead. PyTorch's
+        cat of channels-last maps is a strided generic copy (PP-OCRv6-small's detector stem 0.8 ms, its neck 0.35 ms
+        plus 0.16 ms of upsampling).
+        """
+        if self.memory_format != _CL:
+            return 0
+        uses: dict[int, int] = {}
+        for _, ins, _, _ in self.steps:
+            for i in ins:
+                uses[i] = uses.get(i, 0) + 1
+        made = {outs[0]: (name, ins, attrs) for name, ins, attrs, outs in self.steps}
+        drop: set[int] = set()
+        new: dict[int, _Step] = {}
+        for name, ins, _, outs in self.steps:
+            parts = made.get(ins[0], ("",))
+            if name != "concat" or len(ins) != 2 or self.consts.get(ins[1]) not in (1, [1]) or parts[0] != "combine":  # noqa: PLR2004 - list, axis
+                continue
+            srcs, shifts, folded = [], [], [ins[0]]
+            for i in parts[1]:
+                shift = self._nearest_shift(made.get(i), uses[i])
+                srcs.append(made[i][1][0] if shift else i)
+                shifts.append(shift)
+                folded += [i] if shift else []
+            if uses[ins[0]] == 1 and len(srcs) <= 4:  # noqa: PLR2004 - kernel arguments
+                drop.update(folded)
+                new[outs[0]] = ("cat_nhwc", srcs, {"shifts": shifts}, outs)
+        self.steps = [new.get(s[3][0], s) for s in self.steps if s[3][0] not in drop]
+        return len(new)
+
+    @staticmethod
+    def _nearest_shift(step: tuple[str, list[int], dict[str, Any]] | None, uses: int) -> int:
+        """log2 of a `nearest_interp` step's integer power-of-two scale (used once), else 0."""
+        if step is None or step[0] != "nearest_interp" or uses != 1:
+            return 0
+        a = step[2]
+        s = a["scale"]
+        if a["out_h"] > 0 or a["align_corners"] or len(s) != 2 or s[0] != s[1] or s[0] != int(s[0]):  # noqa: PLR2004 - h, w
+            return 0
+        k = int(s[0])
+        return k.bit_length() - 1 if k > 1 and not k & (k - 1) else 0
 
     def _se_gate(self, window: list[_Step], uses: dict[int, int]) -> bool:
         (f1, i1, a1, o1), (f2, i2, a2, o2), (hs, i3, _, _) = window
