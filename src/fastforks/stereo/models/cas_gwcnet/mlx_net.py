@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
-from fastforks._core.mlx import mx, runtime_scalar
+from fastforks._core.mlx import fixed_mean, mx, runtime_scalar
 from fastforks.kernels.graph_mlx.ops import trilinear
 from fastforks.shared import mlx_stereo, mlx_strips
 from fastforks.shared.mlx_seg import resize
@@ -62,7 +62,8 @@ def _pool(x: mx.array, k: int) -> mx.array:
     """`AvgPool2d(k, stride=k)` of NHWC `x` (partial cells at the border dropped)."""
     n, h, w, c = x.shape
     x = x[:, : h // k * k, : w // k * k]
-    return x.reshape(n, h // k, k, w // k, k, c).mean(axis=(2, 4))
+    cells = fixed_mean(x.reshape(n, h // k, k, w // k, k, c), (2, 4))  # the cell sizes share one kernel
+    return cells.reshape(n, h // k, w // k, c)
 
 
 def _up2(x: mx.array) -> mx.array:
@@ -88,7 +89,8 @@ def _lerp(x: mx.array, size: int, axis: int) -> mx.array:
 def _pool3(x: mx.array, *, sign: float) -> mx.array:
     """`max_pool2d(sign * x, kernel_size=3, stride=1, padding=1)` of `[B, H, W, 1]` (the border padded with -inf)."""
     h, w = x.shape[1:3]
-    xp = mx.pad(sign * x, [(0, 0), (1, 1), (1, 1), (0, 0)], constant_values=-float("inf"))
+    x = mx.negative(x) if sign < 0 else x  # `sign * x` is a kernel per sign
+    xp = mx.pad(x, [(0, 0), (1, 1), (1, 1), (0, 0)], constant_values=-float("inf"))
     taps = [xp[:, i : i + h, j : j + w] for i in range(3) for j in range(3)]
     return mx.max(mx.stack(taps), axis=0)
 
@@ -181,7 +183,7 @@ class MlxCasGwcNet:
         lo = max(0.0, -nd / 2 * self.intervals[0])
         hi = min(lo + (nd - 1) * self.intervals[0], float(self.max_disp))
         full = lo + mx.arange(nd, dtype=mx.float32).reshape(1, nd, 1, 1) * ((hi - lo) / (nd - 1))
-        return full, _lerp(full / scale, nd // scale, 1)
+        return full, _lerp(full / mx.full(full.shape[1:], scale, mx.float32), nd // scale, 1)
 
     def _next_hypotheses(self, pred: mx.array, stage: int) -> tuple[mx.array, mx.array]:
         """Later-stage hypotheses `[B, nd, H, W]` from the previous disparity and their volume-resolution version."""
@@ -199,7 +201,7 @@ class MlxCasGwcNet:
         full = quarter
         for axis, size in ((1, nd), (2, h), (3, w)):
             full = _lerp(full, size, axis)
-        low = full / scale
+        low = full / mx.full(full.shape[1:], scale, mx.float32)  # an array: the stages share one kernel
         for axis, size in ((1, nd // scale), (2, h // scale), (3, w // scale)):
             low = _lerp(low, size, axis)
         return full, low

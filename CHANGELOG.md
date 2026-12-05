@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX Cas-GwcNet: the pyramid pooling cells, the stage scales and the min / max pooling share their compiled kernels (cas-gwcnet-c: shared fused libraries 48 to 42). Never-built first call, float16, M1 Pro: 9.7-9.8 to 8.2 s. Outputs bit-identical in float16 and float32 (also above 1 MP, stage by stage); warm time and MLX peak unchanged.
 - MLX S2M2: the five neighbours of the disparity mode are taken with one index array, not one integer offset each (shared fused libraries: 63 to 59). Never-built first call, float16, M1 Pro: 14.9-15.1 to 13.7-14.2 s (every library forced new). Outputs bit-identical in float16 and float32; warm time and MLX peak unchanged.
 - MLX ConvNeXt V2, FocalNet, SHViT and EfficientFormer: stage widths and map sizes share their compiled mean and border-count kernels (shared fused libraries: 14 to 11, 11 to 8, 17 to 13, 14 to 12). Never-built first call, float16, M1 Pro: ConvNeXt V2 base 2.16-2.22 to 1.35-1.42 s, FocalNet tiny 2.21-2.26 to 1.36-1.37 s, SHViT-S1 3.31-3.32 to 2.29-2.44 s, EfficientFormer-L1 3.33-3.39 to 2.83-2.84 s. Outputs bit-identical in float16 and float32; warm time and MLX peak unchanged.
 - MLX BEN2: instance norm and pooling means take their 1/count factor as an array, so the map sizes share kernels: 45 -> 34 Metal libraries and a first-ever call (M1 Pro, fp16, never-built kernels, two runs each) of 7.68/7.75 -> 5.01/4.98 s. Outputs bit-identical (fp16 and fp32), warm time and MLX peak memory unchanged.
