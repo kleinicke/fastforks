@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Apple MLX RetinaFace and YuNet: faster calls, most on large images, results bit-identical: only the anchors / cells above the score threshold are decoded (a 12 MP image has half a million), and YuNet pads its input in one buffer. M1 Pro, uint8 NumPy input, warm, new processes interleaved, medians: `retinaface-mobilenet0.25` 3000x4000 160 -> 104 ms, 720x1280 15.9 -> 11.0; `yunet-n` 3000x4000 125 -> 107 (122 -> 105 in a second series), 720x1280 11.5 -> 10.5; MLX peak unchanged, process peak equal or lower.
 - Apple MLX: faster calls on large integer images in the models that take float images (and so for every model on MLX that converts uint8 or uint16 input), results unchanged: the conversion to float32 on the host runs in row bands on up to 4 threads. M1 Pro, 3000x4000 uint8 NumPy input, warm, new processes interleaved, medians: `zipdepth-base` 69 -> 33 ms, `segformer-b0-ade20k` 123 -> 85, `moge-2-vits-normal` 439 -> 407 (451 -> 412 in a second series), `unidepth-v2-vitl14` 1062 -> 1025 (3 runs); MLX peak memory unchanged; 720x1280 about 1 ms faster or unchanged.
 - Apple MLX PP-OCRv6: faster calls on large pages, results unchanged: the coordinates of the text-line crops are
   computed on up to 4 threads for large pages and written into one int16 buffer. M1 Pro, `ppocrv6-tiny`, rendered

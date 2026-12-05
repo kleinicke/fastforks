@@ -455,3 +455,13 @@ components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of th
   estimate of 100 MiB no longer holds. It would also have needed uint8 handling in `DepthResult.save`, multiview and
   fusion.
 
+## Face detectors on large images (2026-12-06)
+
+- `retinaface/mlx.decode`, `yunet/mlx.decode`: per image, only the anchors / cells passing the score threshold
+  (numbers: CHANGELOG). Compared with the full decoding on real and random head maps at 5 sizes: bit-identical.
+- Left at 3000x4000 (about 105 ms): the networks at the image's own size (about 80 ms) and the host input. MLX peak
+  (527 / 803 MiB) is the network's.
+- Survey of the same day (720x1280 -> 3000x4000, warm ms, MLX peak MiB), nothing else changed: `u2netp` 26 -> 69,
+  127 -> 228; `lineart` 87 -> 124; `teed` 15 -> 50, 156 -> 324; `pidinet` 89 -> 126; `mlsd` 40 -> 81; `yolox-tiny`
+  18 -> 51 and `rtmdet-tiny-coco` 24 -> 62, peaks unchanged (all with the threaded host conversion in).
+

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
@@ -12,6 +13,7 @@ from fastforks import pose
 from fastforks._core import registry
 from fastforks._core.errors import WeightsError
 from fastforks.kernels import cudnn_hacc
+from fastforks.pose.models.yunet import mlx as host
 from fastforks.pose.models.yunet import model as yn
 from fastforks.pose.models.yunet.net import HEAD, LEVELS, PARTS, Arch, YuNet, convert
 
@@ -90,6 +92,24 @@ def test_decoding_all_cells_then_selecting_matches_the_selected_cells():
     out = yn.select((score[0], boxes[0], kp[0]), 0.3, 0.3)
     assert out["boxes"].shape[0] > 0
     assert (out["scores"][:-1] >= out["scores"][1:]).all()
+
+
+def test_numpy_decoding_of_the_cells_above_a_threshold_is_the_full_decoding_filtered():
+    g = torch.Generator().manual_seed(1)
+    maps = tuple(torch.randn(2, HEAD, 64 // s, 96 // s, generator=g) for s in yn.STRIDES)
+    arrays = tuple(m.numpy() for m in maps)
+    want = yn.decode(maps)
+    for i in range(2):
+        every = host.decode(arrays, i, -1.0)
+        for got, full in zip(every, want, strict=True):  # the torch decoding of all of them, to float rounding
+            torch.testing.assert_close(torch.from_numpy(got), full[i], rtol=1e-5, atol=1e-4)
+        threshold = float(np.median(every[0]))
+        keep = every[0] >= threshold
+        assert 0 < keep.sum() < len(keep)
+        for got, full in zip(host.decode(arrays, i, threshold), every, strict=True):
+            assert got.dtype == np.float32
+            assert np.array_equal(got, full[keep])
+        assert [len(v) for v in host.decode(arrays, i, 2.0)] == [0, 0, 0]
 
 
 @pytest.mark.gpu
