@@ -37,13 +37,12 @@ def prepare(image: np.ndarray, size: int) -> mx.array:
     from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
     from fastforks.shared.mlx_pil import pil_bilinear  # noqa: PLC0415
 
-    x = mx.array(np.ascontiguousarray(image)).transpose(0, 2, 3, 1)
+    x = mx.array(np.ascontiguousarray(image))
     if image.dtype != np.uint8:
-        x = mx.round(x * 255)
-    x = x.astype(mx.int32)
-    if x.shape[1:3] != (size, size):
+        x = mx.round(x * 255).astype(mx.uint8)
+    if x.shape[2:] != (size, size):
         x = pil_bilinear(x, (size, size))
-    return mx.take(mx.array(np.arange(256, dtype=np.float32) / np.float32(255)), x)  # exact levels
+    return mx.take(mx.array(np.arange(256, dtype=np.float32) / np.float32(255)), x.transpose(0, 2, 3, 1))  # exact
 
 
 def split_kept(keep: np.ndarray, max_detections: int, **outputs: np.ndarray) -> list[dict[str, np.ndarray]]:

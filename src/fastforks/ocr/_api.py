@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
 
 from fastforks._core import model as core
 from fastforks._core.api import task_api
@@ -140,6 +139,8 @@ def text_page(height: int, width: int) -> np.ndarray:
 
     The OCR bench input: a texture without text would leave the detector nothing to box and the recogniser idle.
     """
+    from PIL import Image, ImageDraw, ImageFont  # noqa: PLC0415 - bench input only: array inputs never import Pillow
+
     size = max(8, round(min(0.6 * height, max(height / 36, 16))))
     font = ImageFont.load_default(size=size)
     page = Image.new("RGB", (width, height), "white")

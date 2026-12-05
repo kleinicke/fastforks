@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks.detection._runner import Runner
-from fastforks.shared.pil_resize_host import pil_bilinear_host
 
 from .params import Params, class_map
 
@@ -28,10 +27,13 @@ _LAYOUT = "lwdetr-v1"  # the conversion cache's layout tag of `mlx_net` (bump wi
 
 def square(image: np.ndarray, size: int) -> np.ndarray:
     """`[B, 3, H, W]` in [0, 1] -> `[B, 3, size, size]` uint8 values as float32 (the processor's resize)."""
-    x = np.clip(np.round(image.astype(np.float32) * np.float32(255)), 0, 255)
+    from fastforks.shared.mlx_pil import pil_bilinear_planes  # noqa: PLC0415 - imports mlx
+
+    x = np.multiply(image, np.float32(255), dtype=np.float32)  # a new array: rounded and clipped in place
+    np.clip(np.round(x, out=x), 0, 255, out=x)
     if tuple(x.shape[-2:]) != (size, size):
-        x = pil_bilinear_host(x, (size, size))
-    return x.astype(np.float32)
+        x = pil_bilinear_planes(x, (size, size))
+    return x
 
 
 class MlxPortable(Runner):

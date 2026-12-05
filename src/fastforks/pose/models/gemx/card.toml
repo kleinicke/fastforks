@@ -3,7 +3,7 @@ name = "GEM-X"
 summary = "GEM-X Body Pose (NVIDIA, 2026): body mesh recovery from one image. Takes person boxes (e.g. from `fastforks.detection`) and returns, per person, 77 keypoints in 2D and 3D (body and hands), the 18056-vertex mesh of the SOMA body model with its joint rotations and shape parameters, and the camera translation. A DINOv3 ViT-H+ backbone on a 256x256 person crop and a six-layer decoder."
 tier = "experimental"
 outputs = ["keypoints", "keypoint_scores", "boxes", "scores", "keypoints_3d", "vertices", "translation", "focal", "local_rotations", "shape_params", "scale_params"]
-uses = ["arena", "cuda_graphs", "depth_anything_v2", "host_blocks", "mlx_vit"]  # fastforks.shared modules this family imports
+uses = ["arena", "mlx_vit"]  # fastforks.shared modules this family imports
 licence_notes = [
   "The weights use the NVIDIA Open Model License (commercial use allowed, conditions apply); read it before commercial use. The repository's LICENSE file holds the Apache License 2.0, the model card names the NVIDIA licence.",
   "The checkpoint holds a DINOv3 ViT-H+ backbone: the DINOv3 License (Meta: attribution and conditions apply) is taken to cover it as well; upstream does not mention it.",

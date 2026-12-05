@@ -257,3 +257,36 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
     shape arithmetic of these networks to go). Rejected: caching `mlx_conv.reflect_pad`'s index arrays (40 pads in one
     compiled function, new sizes: 27.6 -> 25.1 ms; at most about 5 ms on `big-lama`).
   - `_aa_taps` (antialiased resize weights in NumPy) still costs 1-4 ms per new size.
+- Large-input sweep (2026-12-05, M1 Pro 16 GB, uint8 NumPy images, 3000x4000 against 720x1280, warm calls; features,
+  classification, retrieval, detection, depth, segmentation, pose, promptable segmentation, matting, OCR). Fixed
+  (CHANGELOG): Pillow's input resize (NumPy loop / gather per tap), OWLv2's blur, Grounding DINO's input resize. Checked,
+  not changed:
+  - `features` with `size=None` (the default) keeps the image resolution: `siglip2-b16-256` takes 22.5 s at 3000x4000
+    (grid 188x250 = 47000 tokens, 20.5 s of it in the blocks, MLX peak 1759 MiB) against 0.28 s at 720x1280 (3600
+    tokens) and 0.10 s with `size=256`. Global attention is quadratic in the tokens; MLX's fused attention already runs
+    at 3.8-3.9 TFLOP/s (GEMM 4.7), a chunked softmax and matmul by hand was slower (18 against 11 ms at 3600 tokens,
+    205 against 120 at 12288). MPS not measured.
+  - Networks that run at the image's own size by design: `yunet-n` 12 -> 121 ms (MLX peak 101 -> 1194 MiB),
+    `retinaface-mobilenet0.25` 14 -> 142 ms (47 -> 527), `ppocrv6-tiny` 21 -> 843 ms (387 -> 2352; on a noise image,
+    whose 11500 components cost 0.73 s of Python in `ocr._host.components`; a real document was not measured).
+  - Outputs at the image's size: `segformer-b0` labels 34 -> 234 ms (176 ms is the fused resize + argmax of 150
+    classes), `moge-2-vits-normal` 276 -> 652 ms (resize of its maps and the NumPy post-processing at 12 MP).
+  - The other refs: at most about 130 ms more than at 720p, mostly the NumPy float conversion of the image and the
+    resize (process footprint up to about 1 GB higher). DepthFM's Pillow resize stays in NumPy (the resize alone about
+    0.4 s from 3000x4000 to 640x640; its whole call was not measured): changing `depthfm/model.py`, a conversion
+    source, would convert its SD2 weights again.
+- Cold start with warm caches (2026-12-05, M1 Pro, fp16, new process, NumPy outputs, about 190 refs: the smallest cached
+  variant per family under 700 MB, each run twice, the second counted): no swept ref imported torch, torchvision,
+  transformers, timm, scipy or diffusers. Import 0.12-0.15 s, load mostly 0.02-0.1 s, first call about 0.05-0.2 s over
+  the warm call; the long totals are warm-dominated (`cellpose-sam` 3.4 s, warm 3.2) except `sam-3d-body` (load 0.9 s,
+  weights on the external disk). Not covered: volume, refs over 700 MB, gated or missing weights, `depthsplat` and
+  `mvsplat` (need `depth_range`). Fixed: Pillow was imported with the OCR and stereo APIs. Checked, not changed:
+  - The Winograd weight transform (`kernels/conv_mlx/ops.py` `weights`, float64 NumPy) runs at the first call: `vgg16`
+    12 convolutions 117 ms, `raft-stereo-eth3d` 49 / 90 ms, `codeformer` 44 / 81 ms. Removing it needs the transformed
+    weights in the conversion cache (a layout change).
+  - Fused `mx.compile` libraries dropped by the OS (see "First-call cost, diagnosis") also hit small models, and a sweep
+    that runs each ref twice back to back hides it: `parseq-tiny` and `ppocrv5-mobile` first call 0.09 s right after a
+    run of itself, 0.57-0.6 s after runs of other models, 0.35-0.37 s (`parseq-tiny`) after a process that only built
+    one new fused library. `mx.disable_compile()` gives 0.095 s there but slower warm calls (`parseq-tiny` 13 -> 17 ms,
+    `ppocrv5-mobile` 10 -> 13 ms), so it was not used. Which of their fused libraries are dropped was not isolated.
+    `yolox-tiny` also slows down after such a process (0.11 -> 0.19 s), not through `mx.compile`.

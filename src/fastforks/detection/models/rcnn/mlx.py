@@ -17,7 +17,6 @@ import numpy as np
 
 from fastforks.detection._nms_host import batched_nms
 from fastforks.detection._runner import Runner
-from fastforks.shared.pil_resize_host import pil_bilinear_host
 
 from .params import (
     BOX_WEIGHTS,
@@ -39,10 +38,13 @@ __all__ = ["RUNNERS", "MlxPortable"]
 
 def prepare(image: np.ndarray, p: Params) -> tuple[np.ndarray, tuple[int, int]]:
     """`[1, 3, H, W]` RGB in `[0, 1]` -> the padded BGR network input (float32) and the resized `(h, w)`."""
+    from fastforks.shared.mlx_pil import pil_bilinear_planes  # noqa: PLC0415 - imports mlx
+
     size = resized_size(*image.shape[-2:], p.min_size, p.max_size)
-    x = np.round(image.astype(np.float32) * np.float32(255))
+    x = np.multiply(image, np.float32(255), dtype=np.float32)  # a new array: rounded in place
+    np.round(x, out=x)
     if size != tuple(image.shape[-2:]):
-        x = pil_bilinear_host(x, size).astype(np.float32)
+        x = pil_bilinear_planes(x, size)
     x = x[:, ::-1] - np.array(PIXEL_MEAN_BGR, np.float32).reshape(1, 3, 1, 1)
     d = p.size_divisibility
     return np.pad(x, ((0, 0), (0, 0), (0, -x.shape[-2] % d), (0, -x.shape[-1] % d))).astype(np.float32), size
