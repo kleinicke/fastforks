@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import ctypes
+import functools
 import io
 import itertools
 import os
@@ -37,7 +39,7 @@ from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterable, Iterator, Sequence
+    from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
 
     import torch
     from PIL import Image
@@ -601,6 +603,55 @@ def _to_rgb(
     return t.contiguous(), c, bounds
 
 
+class _VImageBuffer(ctypes.Structure):
+    _fields_ = (
+        ("data", ctypes.c_void_p),
+        ("height", ctypes.c_ulong),
+        ("width", ctypes.c_ulong),
+        ("row_bytes", ctypes.c_size_t),
+    )
+
+
+_VIMAGE_NO_TILE = 16  # `kvImageDoNotTile`: on the calling thread only
+
+
+@functools.lru_cache(maxsize=1)
+def _vimage_deinterleave() -> Callable[..., int] | None:
+    """Accelerate's `vImageConvert_RGB888toPlanar8` (every Mac has it), else `None`."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        f = ctypes.CDLL("/System/Library/Frameworks/Accelerate.framework/Accelerate").vImageConvert_RGB888toPlanar8
+    except (OSError, AttributeError):
+        return None
+    f.restype = ctypes.c_ssize_t
+    f.argtypes = (*(ctypes.POINTER(_VImageBuffer),) * 4, ctypes.c_uint32)
+    return f
+
+
+def _planar_rgb8(a: np.ndarray) -> np.ndarray | None:
+    """A contiguous copy of uint8 `[B, 3, H, W]` that views interleaved RGB rows, by Accelerate; else `None`.
+
+    NumPy's strided copy takes about 12 ms for a 12 MP photo, Accelerate's deinterleave under 2.
+    """
+    if a.ndim != _BATCH_DIMS or a.shape[1] != _RGB or not a.size:
+        return None
+    b, _, h, w = a.shape
+    row = a.strides[2]
+    if a.strides[1] != 1 or a.strides[3] != _RGB or row < _RGB * w:
+        return None
+    f = _vimage_deinterleave()
+    if f is None:
+        return None
+    out = np.empty(a.shape, np.uint8)
+    for i in range(b):
+        src = _VImageBuffer(a[i, 0].ctypes.data, h, w, row)
+        planes = [_VImageBuffer(out[i, c].ctypes.data, h, w, w) for c in range(_RGB)]
+        if f(src, *planes, _VIMAGE_NO_TILE):
+            return None
+    return out
+
+
 def _to_rgb_host(img: ImageLike, *, keep_uint8: bool = False) -> tuple[np.ndarray, int, tuple[float, float] | None]:
     """`_to_rgb` as NumPy (`arrays.HOST`): the same float32 values as the tensor path, computed on the host."""
     a = _as_tensor(img, host=True)
@@ -622,7 +673,8 @@ def _to_rgb_host(img: ImageLike, *, keep_uint8: bool = False) -> tuple[np.ndarra
         a /= np.float32(scale)  # in float32, as the tensor path's `div_`
     if a.shape[1] == 1:
         a = np.broadcast_to(a, (a.shape[0], _RGB, *a.shape[2:]))
-    return np.ascontiguousarray(a), c, bounds
+    planar = _planar_rgb8(a) if a.dtype == np.uint8 else None
+    return np.ascontiguousarray(a) if planar is None else planar, c, bounds
 
 
 def is_batch(img: ImageLike) -> bool:

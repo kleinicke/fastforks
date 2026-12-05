@@ -286,6 +286,19 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
     resize (process footprint up to about 1 GB higher). DepthFM's Pillow resize stays in NumPy (the resize alone about
     0.4 s from 3000x4000 to 640x640; its whole call was not measured): changing `depthfm/model.py`, a conversion
     source, would convert its SD2 weights again.
+- Large-input follow-up (2026-12-05, the refs left over; 3000x4000 uint8 NumPy). Fixed (CHANGELOG): top-down pose
+  (crops from the uint8 levels), IS-Net (the full-size upload freed before the network), UniDepth V2 / UniK3D (one
+  kernel for the input rows and for the output resize), and the uint8 deinterleave of interleaved RGB images through
+  Accelerate. `metric3d-vit-large` (+67 ms, MLX peak +660 MiB): rejected evaluating the stages of `restore` and the
+  normals (separate processes: peak 2698 -> 2451 MiB but 1493 -> 1508 ms, the sync costs about 23 ms; async variants
+  saved no peak). UniDepth: rejected `lerp2` per map (peak 1535 -> 1902 MiB, the slices copy the maps) and evaluating
+  the input early (higher peak). `lingbot-depth` (at one aspect ratio: +65 ms, MLX peak +100 MiB, process footprint
+  +650 MB): not changed; no evaluation point lowered the peak, the output resize is a dense matmul of 23 ms, the rest
+  is the float32 conversion (17-23 ms), upload and input resize. The depth task converts uint8 images to float32 because
+  its results keep the image for point-cloud colours (also used by multiview and fusion): keeping uint8 would save
+  about 100 MiB of MLX peak and 20 ms on a 1 s UniDepth call, not done.
+- The float32 conversion of uint8 images stays in NumPy: Accelerate's `vImageConvert_Planar8toPlanarF` multiplies by
+  1/255 and is not bit for bit (378 of the 768 values of a 256-level test).
 - Cold start with warm caches (2026-12-05, M1 Pro, fp16, new process, NumPy outputs, about 190 refs: the smallest cached
   variant per family under 700 MB, each run twice, the second counted): no swept ref imported torch, torchvision,
   transformers, timm, scipy or diffusers. Import 0.12-0.15 s, load mostly 0.02-0.1 s, first call about 0.05-0.2 s over
