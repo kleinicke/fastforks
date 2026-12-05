@@ -21,7 +21,9 @@ load_s = time.perf_counter() - t
 resident = torch.cuda.memory_allocated()
 with torch.inference_mode():
     t = time.perf_counter()
-    y = m(img).edges
+    res = m(img)
+    y = getattr(res, "edges", None)
+    y = res.alpha if y is None else y
     torch.cuda.synchronize()
     first = time.perf_counter() - t
     torch.save(y.cpu(), out)
