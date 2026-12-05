@@ -17,6 +17,7 @@ SIZES = [
 ]
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("mode", ["bilinear", "bicubic"])
 @pytest.mark.parametrize(("src", "dst"), SIZES)
 def test_host_matches_torch(src: tuple[int, int], dst: tuple[int, int], mode: str) -> None:
@@ -79,10 +80,22 @@ def test_mlx_bilinear_is_torch_bit_for_bit(src: tuple[int, int], dst: tuple[int,
     np.testing.assert_array_equal(np.asarray(mlx_resize.bilinear(mx.array(x), dst)), want.numpy())
 
 
-@pytest.mark.parametrize(("n_in", "n_out"), [(97, 40), (131, 56), (97, 41), (700, 518)])
+@pytest.mark.mlx
+@pytest.mark.parametrize(("n_in", "n_out"), [(97, 40), (131, 56), (97, 41), (700, 518), (24, 32), (37, 53)])
 def test_host_bicubic_is_torch_bit_for_bit(n_in: int, n_out: int) -> None:
     x = np.random.default_rng(6).random((1, 1, n_in, 5), dtype=np.float32) * 7 - 2
     want = torch.nn.functional.interpolate(
         torch.from_numpy(x), (n_out, 5), mode="bicubic", align_corners=False, antialias=True
     )
     np.testing.assert_array_equal(mlx_resize.antialias_host(x, (n_out, 5), "bicubic"), want.numpy())
+
+
+@pytest.mark.mlx
+@pytest.mark.parametrize("band", [1, 800, 1 << 22])
+def test_host_bicubic_in_bands(band: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mlx_resize, "_AA_BAND", band)
+    x = np.random.default_rng(7).random((2, 3, 97, 131), dtype=np.float32) * 7 - 2
+    want = torch.nn.functional.interpolate(
+        torch.from_numpy(x), (40, 56), mode="bicubic", align_corners=False, antialias=True
+    )
+    np.testing.assert_array_equal(mlx_resize.antialias_host(x, (40, 56), "bicubic"), want.numpy())

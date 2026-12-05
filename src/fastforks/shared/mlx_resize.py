@@ -3,9 +3,9 @@
 The MLX ports that resized their inputs and outputs with torch on the CPU run these instead, so an MLX call needs no
 torch and gives the same numbers. Taps and weights are computed on the host as torch computes them (float32 with
 fused multiply-adds: arm64 builds of torch contract `a * b + c`), the sums run in the same order with fused
-multiply-adds: in a Metal kernel for images, maps and tables (`bicubic`, `bilinear_aligned`, `bicubic_host`), in
-NumPy for `antialias_host`. The NumPy fused multiply-add rounds twice (exact float64 product + sum, then float32),
-which differs from one rounding only in rare halfway cases (none in the tests).
+multiply-adds in Metal kernels. The host's own fused multiply-adds (the bicubic antialias weights) are NumPy's, which
+round twice (exact float64 product + sum, then float32): that differs from one rounding only in rare halfway cases
+(none in the tests).
 
 - `bicubic`: `F.interpolate(x, size, mode="bicubic", align_corners=False)` (a = -0.75, borders replicated), optionally
   followed by `(x - mean) / std` per channel (`fastforks._core.preprocess.scale`).
@@ -17,10 +17,12 @@ which differs from one rounding only in rare halfway cases (none in the tests).
 - `bicubic_host`: `bicubic` of a NumPy array, by size or by scale factors (`scale_factor=`, as DINOv2's
   `interpolate_pos_encoding`).
 - `antialias`: `F.interpolate(x, size, mode="bilinear" | "bicubic", align_corners=False, antialias=True)` (torch's
-  PIL-style filter, widened when downscaling) as two matrix products with cached weight matrices; `antialias_host`
-  is the NumPy twin. Float32 rounding order differs from torch's (max error about 1e-6 on `[0, 1]` images; use
-  `antialias_bicubic` / `antialias_bilinear` where exact output matters).
+  PIL-style filter, widened when downscaling) as two matrix products with cached weight matrices. Float32 rounding
+  order differs from torch's (max error about 1e-6 on `[0, 1]` images; use `antialias_bicubic` / `antialias_bilinear`
+  where exact output matters).
 - `antialias_bilinear`: the bilinear twin of `antialias_bicubic`.
+- `antialias_host`: the same filter of a NumPy array: bicubic through `antialias_bicubic`'s kernel, bilinear as two
+  matrix products in NumPy.
 """
 
 from __future__ import annotations
@@ -267,27 +269,33 @@ def _taps(w: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def antialias_host(x: np.ndarray, size: Sequence[int], mode: Literal["bilinear", "bicubic"]) -> np.ndarray:
-    """`F.interpolate(x, size, mode=mode, align_corners=False, antialias=True)` of `[..., H, W]` float32 in NumPy.
+    """`F.interpolate(x, size, mode=mode, align_corners=False, antialias=True)` of a `[..., H, W]` float32 array.
 
-    Bicubic is bit-identical to torch's CPU kernel (columns then rows, fused multiply-adds in window order);
+    NumPy in, NumPy out. Bicubic runs `antialias_bicubic`'s kernel, bit-identical to torch's CPU kernel (as fused
+    multiply-adds in NumPy it cost a position table 10 to 30 ms of every new input size, the kernel 2 to 3 ms);
     bilinear is two matrix products.
     """
-    wh = antialias_weights(x.shape[-2], int(size[0]), mode)
-    ww = antialias_weights(x.shape[-1], int(size[1]), mode)
     if mode == "bilinear":
+        wh = antialias_weights(x.shape[-2], int(size[0]), mode)
+        ww = antialias_weights(x.shape[-1], int(size[1]), mode)
         return np.asarray(wh @ (x @ ww.T), np.float32)
-    for axis, w in ((-1, ww), (-2, wh)):
-        idx, wt = _taps(w)
-        y = np.moveaxis(x, axis, -1)
-        acc = None
-        for j in range(idx.shape[1]):
-            acc = _fma(y[..., idx[:, j]], wt[:, j], 0 if acc is None else acc)  # ty: ignore[invalid-argument-type] - `0` seeds the first tap
-        x = np.moveaxis(acc, -1, axis)  # ty: ignore[invalid-argument-type] - `acc` is set by the first tap
-    return np.ascontiguousarray(x, np.float32)
+    h, w = x.shape[-2:]
+    oh, ow = int(size[0]), int(size[1])
+    maps = x.reshape(-1, h, w)
+    rows = max(1, _AA_BAND // (len(maps) * w))
+    parts = []
+    for top in range(0, h, rows):  # the columns pass in bands of rows: a large image is never on the GPU as a whole
+        band = mx.array(np.ascontiguousarray(maps[:, top : top + rows], np.float32))
+        parts.append(_aa_pass(band.reshape(-1, w, 1), ow, "bicubic").reshape(len(maps), -1, ow))
+        mx.eval(parts[-1])
+    y = parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=1)
+    return np.array(_aa_pass(y, oh, "bicubic")).reshape(*x.shape[:-2], oh, ow)
 
+
+_AA_BAND = 1 << 22  # fixed: input values per band of `antialias_host`'s columns pass (16 MB)
 
 # one pass of the antialiased filter along the middle axis of `[A, L, B]`: the taps summed in window order with fused
-# multiply-adds, as torch's CPU kernel and `antialias_host`
+# multiply-adds, as torch's CPU kernel
 _AA_PASS = metal_kernel(
     name="torch_antialias_pass",
     input_names=["x", "idx", "wt"],
