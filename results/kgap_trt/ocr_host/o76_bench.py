@@ -82,4 +82,17 @@ for trial in range(20000):  # axis-aligned rectangles (all corner orders), degen
         box = box[::-1].copy()
     if old.box_score(pm, box) != new.box_score(pm, box):
         bad += 1; print("rect box_score DIFF", trial, box.tolist())
+# component hulls: random row spans (single pixels, single rows / columns, equal ends, wide and narrow)
+for trial in range(20000):
+    r = int(rng.integers(1, 40)); sc = int(rng.choice([1, 3, 20, 2000]))
+    y = np.arange(r) + int(rng.integers(0, 500))
+    a = rng.integers(0, sc, r) + (np.arange(r) * int(rng.integers(-3, 4)) if trial % 3 else 0)
+    w = rng.integers(0, sc, r) if trial % 5 else np.zeros(r, np.int64)
+    c = (y, a, a + w)
+    if old._component_hull(c) != new._component_hull(c):
+        bad += 1; print("comp hull DIFF", trial, c)
+for ref, hw, size, pn, comps, bt, ur, mc in data:
+    if [old._component_hull(c) for c in comps] != [new._component_hull(c) for c in comps]:
+        bad += 1; print("comp hull DIFF page", ref, hw)
+    print(ref, hw, "comp hulls %.3f -> %.3f" % (med(lambda: [old._component_hull(c) for c in comps]), med(lambda: [new._component_hull(c) for c in comps])))
 print("bad", bad)

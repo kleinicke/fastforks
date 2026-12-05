@@ -29,6 +29,21 @@ F32 = np.float32
 _RUNS = 16  # `_line`: slice writes up to this many minor-axis steps, an index array above
 Rows = tuple[np.ndarray, np.ndarray, np.ndarray]  # one component: rows y (ascending), leftmost x, rightmost x
 ARC_TOLERANCE = 0.25  # fixed: pyclipper's default (Clipper def_arc_tolerance)
+# `min_area_rect`: bit b of a code is `right[j, i]` of the b-th pair (j, i) below (flat j * 4 + i); `_MAIN[code]` is
+# OpenCV's choice `main = 1 if right[1, 0]`, then `2 if right[2, main]`, then `3 if right[3, main]`
+_PAIRS = ((1, 0), (2, 0), (2, 1), (3, 0), (3, 1), (3, 2))
+_PAIR_BITS = np.zeros(16, np.int64)
+_PAIR_BITS[[j * 4 + i for j, i in _PAIRS]] = 1 << np.arange(len(_PAIRS))
+
+
+def _main_caliper(code: int) -> int:
+    bit = {pair: code >> b & 1 for b, pair in enumerate(_PAIRS)}
+    main = bit[1, 0]
+    main = 2 if bit[2, main] else main
+    return 3 if bit[3, main] else main
+
+
+_MAIN = np.array([_main_caliper(c) for c in range(1 << len(_PAIRS))], np.int64)
 
 
 def _chain(pts: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
@@ -92,9 +107,14 @@ def _component_hull(rows: Rows) -> list[tuple[int, int]]:
     at that first pixel.
     """
     y, x0, x1 = (v.tolist() for v in rows)
-    hull = _hull([*zip(x0, y, strict=True), *zip(x1, y, strict=True)])
-    if len(hull) < 3:
-        return hull[::-1]  # a segment comes out from its last point
+    # monotone chain over (y, x): rows are sorted, so the left chain needs only the left ends (and the bottom-right
+    # pixel), the right chain only the right ends (and the top-left one); the strict hull is unique, so this is
+    # `_hull` of all ends, clockwise in (x, y) until swapped back and reversed
+    left = _chain([*zip(y, x0, strict=True), (y[-1], x1[-1])])
+    right = _chain([*zip(reversed(y), reversed(x1), strict=True), (y[0], x0[0])])
+    hull = [(x, yy) for yy, x in left[:-1] + right[:-1]][::-1]
+    if len(hull) < 3:  # a segment: `_hull` order, from its last point
+        return _hull([*zip(x0, y, strict=True), *zip(x1, y, strict=True)])[::-1]
     k = hull.index((x0[0], y[0])) + 1
     return hull[k:] + hull[:k]
 
@@ -146,28 +166,29 @@ def min_area_rect(  # noqa: PLR0915 - OpenCV rotatingCalipers, step by step
         lx, ly = vx * inv_len, vy * inv_len
     base = np.stack([np.stack([lx, ly], -1), np.stack([ly, -lx], -1), -np.stack([lx, ly], -1)], 2)
     base = np.concatenate([base, np.stack([-ly, lx], -1)[:, :, None]], 2)  # [m, n, 4, 2]
-    rx, ry, bx, by = rot[..., 0].ravel(), rot[..., 1].ravel(), base[..., 0].ravel(), base[..., 1].ravel()
-    flat_x, flat_y = p[..., 0].ravel(), p[..., 1].ravel()
-    quad = np.arange(4)[None]
-    row0 = rows[:, None] * n
-    steps = np.empty((n, m, 4), np.int64)  # the calipers' points after each step (steps past a hull's size: unused)
-    base = np.empty((2, n, m), F32)  # the main caliper's unit vector of each step
+    rot, base = rot.reshape(-1, 2), base.reshape(-1, 2)
+    row0 = rows * n
+    g = ((row0[:, None] + seq) * 4 + np.arange(4)).ravel()  # each caliper's edge, flat index into rot / base
+    end, span = (row0 + count) * 4, count * 4
+    pick = rows * 4
+    steps = np.empty((n, m * 4), np.int64)  # g after each step (steps past a hull's size: unused)
+    unit = np.empty((n, m, 2), F32)  # the main caliper's unit vector of each step
     for k in range(n):
-        g = (row0 + seq) * 4 + quad
-        rvx, rvy = rx[g], ry[g]  # [m, 4]
-        # firstVecIsRight(rot[j], rot[i]) for all pairs, then OpenCV's main-caliper choice over j = 1, 2, 3
-        right = rvy[:, :, None] * rvx[:, None] + -rvx[:, :, None] * rvy[:, None] < 0  # [m, j, i]
-        main = right[:, 1, 0].astype(np.int64)
-        main = np.where(right[rows, 2, main], 2, main)
-        main = np.where(right[rows, 3, main], 3, main)
-        gm = g[rows, main]
-        base[0, k], base[1, k] = bx[gm], by[gm]
-        bumped = gm // 4 - row0[:, 0] + 1
-        seq = np.where(quad == main[:, None], np.where(bumped == count, 0, bumped)[:, None], seq)
-        steps[k] = seq
-    qi = row0 + steps  # every step's rectangle at once, the same float32 operations as OpenCV's loop
+        rv = rot[g].reshape(m, 4, 2)
+        rvx, rvy = rv[..., 0], rv[..., 1]
+        # firstVecIsRight(rot[j], rot[i]) for all pairs (`a < b` is OpenCV's `a + -b < 0` in float32), then its
+        # main-caliper choice over j = 1, 2, 3, looked up from the six pairs it can read
+        right = rvy[:, :, None] * rvx[:, None] < rvx[:, :, None] * rvy[:, None]  # [m, j, i]
+        main = pick + _MAIN[right.reshape(m, 16) @ _PAIR_BITS]
+        gm = g[main]
+        unit[k] = base[gm]
+        gm += 4
+        g[main] = np.where(gm >= end, gm - span, gm)
+        steps[k] = g
+    qi = steps.reshape(n, m, 4) >> 2  # every step's rectangle at once, the same float32 operations as OpenCV's loop
+    flat_x, flat_y = p[..., 0].ravel(), p[..., 1].ravel()
     qx, qy = flat_x[qi], flat_y[qi]
-    base_a, base_b = base
+    base_a, base_b = unit[..., 0], unit[..., 1]
     width = (qx[..., 1] - qx[..., 3]) * base_a + (qy[..., 1] - qy[..., 3]) * base_b
     height = -(qx[..., 2] - qx[..., 0]) * base_b + (qy[..., 2] - qy[..., 0]) * base_a
     area = width * height
@@ -178,8 +199,9 @@ def min_area_rect(  # noqa: PLR0915 - OpenCV rotatingCalipers, step by step
     a1, b1 = np.where(found, base_a[last, rows], F32(0)), np.where(found, base_b[last, rows], F32(0))
     width, height = np.where(found, width[last, rows], F32(0)), np.where(found, height[last, rows], F32(0))
     a2, b2 = -b1, a1
-    pl = p[rows, np.where(found, steps[last, rows, 3], 0)]
-    pb = p[rows, np.where(found, steps[last, rows, 0], 0)]
+    p = p.reshape(-1, 2)
+    pl = p[np.where(found, qi[last, rows, 3], row0)]
+    pb = p[np.where(found, qi[last, rows, 0], row0)]
     c1 = a1 * pl[:, 0] + pl[:, 1] * b1
     c2 = a2 * pb[:, 0] + pb[:, 1] * b2
     idet = F32(1) / (a1 * b2 - a2 * b1)

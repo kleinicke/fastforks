@@ -137,3 +137,25 @@ CPU bench boxes_from_rows (old O75 code -> now, ms): v6-tiny 1080x1920 6.01 -> 4
 | ppocrv5-mobile | 37.76 | 37.50 | 3.01 = | 22.5-22.6 | 177 = | identical |
 
 Tests: OCR tests + slow goldens + OCR fuzz 103 passed.
+
+# ppocr host: caliper loop and component hulls (O79), 2026-12-05
+
+- Base commit: 65d484e61; command `TAG=2026-12-05z bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv6-small@1 ppocrv6-medium@1 ppocrv5-mobile@1`
+  (raw `ab_2026-12-05z.jsonl`; same GPU, image and protocol as above).
+- `min_area_rect` step loop: calipers kept as flat edge indices (advanced by +4 with wrap), the main-caliper choice
+  looked up from the six pair bits (`_MAIN`), `a < b` instead of `a + -b < 0` (equal in float32); ~half the numpy ops
+  per step.
+- `_component_hull`: monotone chain over (y, x), left ends for one chain and right ends for the other (half the
+  points); the strict hull is unique, so the output equals `_hull` of all ends (segments still go through `_hull`).
+- CPU bench `o76_bench.py` (old = base commit): 12 dumped pages, 300 random hull sets, 20000 random row-span
+  components: all bit-equal; `boxes_from_rows` per page 4.28 -> 3.70 ms (tiny 1080x1920), mar 0.72 -> 0.56 ms per call,
+  component hulls 0.44 -> 0.23 ms (`o79_bench_2026-12-05.log`).
+
+| model | full before | full after | det | rec | peak | texts |
+|---|---|---|---|---|---|---|
+| ppocrv6-tiny | 19.37 | 18.65 | 3.37 -> 3.34 | 5.33 -> 5.36 | 82 = | identical |
+| ppocrv6-small | 34.13 | 33.35 | 4.21 = | 18.37 = | 114 = | identical |
+| ppocrv6-medium | 72.58 | 71.65 | 12.76 = | 49.92 -> 49.72 | 242 = | identical |
+| ppocrv5-mobile | 37.58 | 36.84 | 3.01 = | 22.62 -> 22.52 | 177 = | identical |
+
+Tests: OCR tests + slow goldens + OCR fuzz 103 passed; policy/contract/docs 2856 passed, 2 pre-existing mlx failures.
