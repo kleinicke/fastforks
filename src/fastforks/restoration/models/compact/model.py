@@ -69,9 +69,10 @@ def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
 
 
 def _compact(m: SRVGGNetCompact, x: torch.Tensor) -> torch.Tensor:
-    """Each conv + bias + PReLU in one pass: `sr_conv`'s PReLU epilogue (8-aligned channels), else a bias-free
-    cuDNN conv and `sr_ops.bias_activation` (the RGB input conv); the same fp16 rounding. Fuse the concluding shuffle
-    and skip.
+    """The network with each conv + bias (+ PReLU) in one pass and the concluding shuffle and skip fused.
+
+    `sr_conv` with the PReLU (or for the last conv an identity) epilogue on 8-aligned channels, else a bias-free cuDNN
+    conv and `sr_ops.bias_activation` (the RGB input conv); the same fp16 rounding.
     """
     y = x
     lib = sr_conv.load(x.device)
@@ -86,7 +87,13 @@ def _compact(m: SRVGGNetCompact, x: torch.Tensor) -> torch.Tensor:
         n, _, h, w = y.shape
         out = y.new_empty((n, h, w, conv.out_channels)).permute(0, 3, 1, 2)
         y = lib.conv(y, conv.weight, bias, out, prelu=prelu.weight)
-    y = m.body[-1](y)
+    last = cast("torch.nn.Conv2d", m.body[-1])
+    if y.shape[1] % 8 or last.out_channels % 8:
+        y = last(y)
+    else:  # the bias in the epilogue (identity: slope 1)
+        n, _, h, w = y.shape
+        out = y.new_empty((n, h, w, last.out_channels)).permute(0, 3, 1, 2)
+        y = lib.conv(y, last.weight, last.get_parameter("bias"), out, scale=1.0)
     return sr_ops.shuffle_residual(y, x, m.upscale)
 
 

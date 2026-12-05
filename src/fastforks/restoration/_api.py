@@ -223,8 +223,10 @@ class RestorationModel(core.Model):
 
         def finish(output: torch.Tensor) -> torch.Tensor:
             out = crop(output, output_region)
-            out = self._check_outputs({"image": out}, {"image": shape})["image"]
-            return np.clip(out, 0, 1) if isinstance(out, np.ndarray) else out.clamp(0, 1)
+            out = self._check_outputs({"image": out}, {"image": shape}, cast=False)["image"]
+            if isinstance(out, np.ndarray):
+                return np.clip(out.astype(np.float32, copy=False), 0, 1)
+            return torch.clamp(out, *_unit_bounds(out.device))  # float32 bounds: cast and clamp in one pass
 
         return r.run_with_post(padded, finish)
 
@@ -269,6 +271,12 @@ def _cat_channels(parts: list[torch.Tensor]) -> torch.Tensor:
     if isinstance(parts[0], np.ndarray):
         return np.concatenate(parts, 1)  # ty: ignore[invalid-return-type]
     return torch.cat(parts, 1)
+
+
+@functools.cache
+def _unit_bounds(device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
+    """0 and 1 as one-element float32 tensors: a float16 map clamped to them comes out float32."""
+    return torch.zeros(1, device=device), torch.ones(1, device=device)
 
 
 def _scale(x: torch.Tensor, io: Io) -> torch.Tensor:
