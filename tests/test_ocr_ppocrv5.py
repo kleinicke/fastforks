@@ -9,7 +9,7 @@ import torch
 from fastforks._core import registry
 from fastforks.ocr import _crop, _db, _runner
 from fastforks.ocr._api import text_page
-from fastforks.ocr.models.ppocrv5.model import fold_affine, fold_head_bn
+from fastforks.ocr.models.ppocrv5.model import fold_affine, fold_head_bn, fvm_rep_layers
 from fastforks.ocr.models.ppocrv5.net import Detector, Recognizer, heads
 from fastforks.ocr.models.ppocrv5.net.heads import DBHead
 from fastforks.ocr.models.ppocrv5.net.layers import LearnableAffineBlock, up
@@ -129,6 +129,31 @@ def test_fold_affine_keeps_the_output(kind: str) -> None:
     folded = [m.consts == (1.0, 0.0) for m in net.modules() if isinstance(m, LearnableAffineBlock)]
     assert sum(folded) > len(folded) / 2  # every `lab`, and the depthwise `act_lab`s before a 1 x 1 conv
     torch.testing.assert_close(got, want, rtol=1e-4, atol=1e-4)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("kind", ["det", "rec"])
+def test_fvm_rep_layers_keep_the_output(kind: str) -> None:
+    """The folded mobile networks with their rep layers on fvm_conv: the float16 output of the PyTorch layers."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    torch.manual_seed(0)
+    net = (Detector(server=False) if kind == "det" else Recognizer(server=False, classes=11)).eval()
+    with torch.no_grad():
+        for m in net.modules():
+            for name in ("scale", "bias"):
+                t = getattr(m, name, None)
+                if isinstance(t, torch.nn.Parameter) and t.numel() == 1:
+                    t.uniform_(0.5, 1.5) if name == "scale" else t.uniform_(-0.5, 0.5)
+        fold_affine(net)
+        net = net.cuda().half()
+        # odd widths: the recogniser's (2, 1) / (1, 2) strides and the detector's stride-2 layers at their borders
+        x = (torch.randn(3, 3, 48, 200) if kind == "rec" else torch.randn(1, 3, 96, 160)).cuda().half()
+        want = net(x)
+        fvm_rep_layers(net)
+        got = net(x)
+    assert not any(type(m).__name__ == "_RepLayer" for m in net.modules())
+    torch.testing.assert_close(got.float(), want.float(), rtol=2e-2, atol=2e-2)
 
 
 def test_fold_head_bn_keeps_the_output() -> None:

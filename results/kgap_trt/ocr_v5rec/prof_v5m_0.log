@@ -1,0 +1,63 @@
+ppocrv5-mobile kernels: full 80.43 ms (peak over resident 263 MiB), det 7.14 ms, rec 4 batches 55.57 ms [(6, 3, 48, 2465), (6, 3, 48, 2577), (6, 3, 48, 2689), (4, 3, 48, 2839)], lines 22
+== rec: kernel sum 55.82 ms, 940 launches
+   10.705   32x void precomputed_convolve_sgemm<__half, int, 128, 5, 5, 3, 3, 3, 1, false>(int, int, int, __half const*, int, 
+    9.272  128x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10
+    5.646   36x conv2d_c1_k1_nchw_shmem_tiling
+    3.569   64x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctorOnSelf_add<c10::Half>, std::array<cha
+    3.534   64x void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<c10::Half, c10::Half, c10::Half, a
+    3.510  112x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::hardswish_kernel(at::Tens
+    2.866    8x void at::native::(anonymous namespace)::conv_depthwise2d_forward_kernel<5, c10::Half, int>(torch::headeronly::
+    2.514   12x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_f16_s16816fprop_optimized_f16_128x64_64x3_nhwc_align8>(cutlass
+    2.434   12x void at::native::(anonymous namespace)::conv_depthwise2d_forward_kernel<3, c10::Half, int>(torch::headeronly::
+    2.073   40x void cudnn::engines_precompiled::nhwcToNchwKernel<__half, __half, float, true, false, (cudnnKernelDataType_t)0
+    1.785   40x void cudnn::engines_precompiled::nchwToNhwcKernel<__half, __half, float, false, true, (cudnnKernelDataType_t)0
+    1.488   32x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x32x64_stage1_warpsiz
+    1.416    4x void at::native::(anonymous namespace)::cunn_SoftMaxForward<8, c10::Half, float, c10::Half, at::native::(anony
+    1.079    2x void cutlass::Kernel2<cutlass_75_tensorop_f16_s1688gemm_f16_64x64_tn_align1>(cutlass_75_tensorop_f16_s1688gemm
+    0.821    2x void cutlass::Kernel2<cutlass_75_tensorop_f16_s1688gemm_f16_128x64_tn_align1>(cutlass_75_tensorop_f16_s1688gem
+    0.526    4x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_f16_s16816fprop_optimized_f16_128x128_32x3_nhwc_align8>(cutlas
+    0.423    8x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<c10::
+    0.240    4x void implicit_convolve_sgemm<__half, __half, int, 1024, 5, 5, 3, 3, 3, 1, false, false, true>(int, int, int, _
+    0.233   56x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_
+    0.188   32x void cutlass::Kernel2<cutlass_80_wmma_tensorop_f16_s161616gemm_f16_32x32_64x1_tn_align8>(cutlass_80_wmma_tenso
+    0.178    8x void tensorTransformGeneric<__half, __half, float, true, false, false, (cudnnKernelDataType_t)0>(cudnnTensorTr
+    0.176    8x void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<32, 128, 128, 4, false, false, cutlass::half_t, F
+    0.168    4x void at::native::(anonymous namespace)::avg_pool2d_out_cuda_frame<c10::Half, float>(int, c10::Half const*, lon
+    0.164   20x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, float, c10:
+    0.150    8x sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize64x32x64_stage5_warpsize2x2x1_g1
+    0.121    4x void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::OpaqueType<2u>,
+    0.087    8x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<c10::Half, at::native::MeanOps<c10::Half, float, f
+    0.087    4x void at::native::vectorized_elementwise_kernel<4, at::native::float16_copy_kernel_cuda(at::TensorIteratorBase&
+    0.085   20x void at::native::batch_norm_transform_input_kernel<c10::Half, c10::Half, float, true, int>(torch::headeronly::
+    0.053    4x sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize256x64x32_stage3_warpsize4x1x1_g
+== det: kernel sum 7.16 ms, 311 launches
+    0.981    6x void at::native::(anonymous namespace)::conv_depthwise2d_forward_kernel<3, c10::Half, int>(torch::headeronly::
+    0.626   33x void cudnn::engines_precompiled::nchwToNhwcKernel<__half, __half, float, false, true, (cudnnKernelDataType_t)0
+    0.578   24x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x32x64_stage1_warpsiz
+    0.557    8x void at::native::(anonymous namespace)::conv_depthwise2d_forward_kernel<5, c10::Half, int>(torch::headeronly::
+    0.491   21x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10
+    0.383    1x void cudnn::detail::dgrad_engine<__half, 128, 6, 7, 3, 3, 5, false>(int, int, int, __half const*, int, __half 
+    0.360   31x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3u
+    0.311    1x void at::native::batch_norm_transform_input_kernel<c10::Half, c10::Half, float, true, int>(torch::headeronly::
+    0.289   24x void cudnn::engines_precompiled::nhwcToNchwKernel<__half, __half, float, true, false, (cudnnKernelDataType_t)0
+    0.283   23x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctorOnSelf_add<c10::Half>, std::array<cha
+    0.279   24x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::hardswish_kernel(at::Tens
+    0.266   23x void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<c10::Half, c10::Half, c10::Half, a
+    0.265    3x void precomputed_convolve_sgemm<__half, int, 128, 5, 5, 3, 3, 3, 1, false>(int, int, int, __half const*, int, 
+    0.181    1x void implicit_convolve_sgemm<__half, __half, int, 1024, 5, 5, 3, 3, 3, 1, false, false, true>(int, int, int, _
+    0.174    1x void foldedNhwcToNchwKernel<__half, __half, float, true, (cudnnKernelDataType_t)0>(int, int, int, int, int, in
+    0.157   10x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<c10::
+    0.153    6x void at::native::(anonymous namespace)::upsample_nearest2d_out_frame<c10::Half, &at::native::nearest_neighbor_
+    0.147    5x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_f16_s16816fprop_optimized_f16_64x64_64x5_nhwc_align8>(cutlass_
+    0.099   20x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_scalar(at::T
+    0.098    2x sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize256x64x32_stage3_warpsize4x1x1_g
+    0.088    6x sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x32x32_stage4_warpsize4x1x1_g
+    0.078    1x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_f16_s16816dgrad_optimized_f16_256x64_32x4_nhwc_unity_stride_al
+    0.075    1x void at::native::vectorized_elementwise_kernel<4, at::native::float16_copy_kernel_cuda(at::TensorIteratorBase&
+    0.070   10x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<c10::Half, at::native::MeanOps<c10::Half, float, f
+    0.063    1x void at::native::(anonymous namespace)::CatArrayBatchedCopy_vectorized<at::native::(anonymous namespace)::Opaq
+    0.035    3x sm80_xmma_fprop_implicit_gemm_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize64x32x64_stage5_warpsize2x2x1_g1_tensor1
+    0.028    4x sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize64x32x64_stage5_warpsize2x2x1_g1
+    0.018    1x void cudnn::engines_precompiled::scalePackedTensor_kernel<__half, float>(long, __half*, float)
+    0.012    7x Memset (Device)
+    0.006    1x void at::native::vectorized_elementwise_kernel<4, at::native::sigmoid_kernel_cuda(at::TensorIteratorBase&)::{l

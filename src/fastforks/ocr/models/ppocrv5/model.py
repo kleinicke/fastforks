@@ -22,7 +22,8 @@ import torch
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.runner import host
 from fastforks._core.upload import to_device
-from fastforks.kernels import ocr_levels
+from fastforks._optimize import conv_ops
+from fastforks.kernels import fvm_conv, ocr_levels
 from fastforks.ocr import _crop
 from fastforks.ocr._runner import (
     DET_MEAN,
@@ -41,7 +42,6 @@ from fastforks.ocr._runner import (
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels import prepare_generic
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
-from fastforks.shared.native_depthwise import native_depthwise
 from fastforks.shared.paddle_params import read, state_dict
 
 from .net import build
@@ -217,12 +217,56 @@ def fold_head_bn(net: torch.nn.Module) -> None:
             setattr(branch, bn_name, torch.nn.Identity())
 
 
+_HARDSWISH = 4  # fixed: fvm_conv's epilogue code of hardswish
+_CL = torch.channels_last
+
+
+class _FvmRep(torch.nn.Module):
+    """A folded `_RepLayer` (`fold_affine`) on fvm_conv, float16 channels-last: conv + bias + hardswish in one kernel.
+
+    Depthwise layers run `dwconv` (float32 accumulation, as PyTorch's kernel), the 1 x 1 layers `conv_fused`; an
+    `act_lab` that is still there is one `affine_act` pass. 1080p page (22 lines): recogniser 55.7 -> 23.9 ms, detector
+    7.1 -> 5.9 ms; texts as before and the recogniser's argmax as close to float32 (3 vs 5 of 7.4k positions differ).
+    """
+
+    def __init__(self, layer: _RepLayer) -> None:
+        super().__init__()
+        conv = layer.conv
+        if _affine(layer.lab) != (1.0, 0.0) or conv.bias is None:
+            msg = "_FvmRep: fold_affine first"
+            raise ValueError(msg)
+        self.depthwise = conv.groups == conv.in_channels > 1
+        self.stride, self.padding = conv.stride, conv.padding
+        self.act = _HARDSWISH if layer.act else 0
+        w = conv.weight.detach()
+        self.weight = w[:, 0].permute(1, 2, 0).contiguous() if self.depthwise else w.contiguous(memory_format=_CL)
+        self.bias = conv.bias.detach()
+        a, c = _affine(layer.act_lab) if layer.act_lab is not None else (1.0, 0.0)
+        k = conv.out_channels
+        self.affine = None
+        if (a, c) != (1.0, 0.0):
+            self.affine = (w.new_full((k,), a, dtype=torch.float32), w.new_full((k,), c, dtype=torch.float32))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if self.depthwise:
+            y = conv_ops.dwconv(x, self.weight, self.bias, self.stride, self.padding, self.act)
+        else:
+            y = conv_ops.conv_fused(x, self.weight, self.bias, None, self.padding, self.stride, self.act)
+        return y if self.affine is None else conv_ops.affine_act(y, *self.affine, 0)
+
+
+def fvm_rep_layers(net: torch.nn.Module) -> None:
+    """Swap every (folded) `_RepLayer` of a float16 CUDA PP-LCNetV3 for `_FvmRep`, in place."""
+    for block in net.modules():
+        if isinstance(block, _LCBlock):
+            block.dw_conv = _FvmRep(block.dw_conv)  # ty: ignore[invalid-assignment] - same call signature
+            block.pw_conv = _FvmRep(block.pw_conv)  # ty: ignore[invalid-assignment]
+
+
 class Kernels(Portable):
     """Run the convolution blocks with fused CUDA kernels; the mobile networks' affine blocks folded (`fold_affine`).
 
-    The mobile detector's depthwise convolutions run on PyTorch's own kernel (`native_depthwise`): its first page
-    takes 1.2 instead of 2.2 s at 1080p, warm pages as fast, and its boxes as close to float32 or closer (bench
-    page: mean 0.011 vs 0.068 px, same texts).
+    In float16 the mobile networks' rep layers run on fvm_conv (`_FvmRep`).
     """
 
     module = Runner.module
@@ -237,10 +281,10 @@ class Kernels(Portable):
             fold_affine(self.det)
             fold_affine(self.rec)
             fold_head_bn(self.det)
-            # cuDNN's first float16 call of each depthwise layer costs ~0.1 s (2.2 -> 1.2 s first page). Only the
-            # detector: in the recogniser's thin 48-pixel crops PyTorch's kernel is ~10 ms per page slower.
-            if self.dtype == torch.float16:
-                native_depthwise(self.det)
+            if self.dtype == torch.float16 and ctx.device.type == "cuda":
+                fvm_conv.load(ctx.device)
+                fvm_rep_layers(self.det)
+                fvm_rep_layers(self.rec)
         self.det_graphs = SmallShapeGraphs(super()._detect, pixels=_DETECTOR_GRAPH_PIXELS)
         self.rec_graphs = SmallShapeGraphs(super()._recognise, pixels=2**22)
 

@@ -25,3 +25,4 @@ CLAIM opus-a3abd159 swin_v1 shared (birefnet/rmbg-2.0, ben2, inspyrenet): LayerN
 CLAIM opus-a3abd159 dfine/deim/rtdetrv4 (shared dfine net) + rtdetrv2: HGNetv2 Lab scale folded into conv weights, residual/CSP adds into conv epilogues, fp32 head GEMMs (published libs) 2026-12-05
 CLAIM opus-a3abd159 inspyrenet context (PAA_e) + decoder (PAA_d): channels-last convs with fused bias / residual, 1x1 convs as one GEMM, no layout transposes (fused NHWC conv+add candidate) 2026-12-05
 CLAIM opus-a3abd159 las2 FasterNet PartialConv3 / FasterNet blocks: no split copy / cat (strided-input / in-place channel-slice partial conv), profile-led las2 kernels work 2026-12-05
+CLAIM opus ppocrv5/v6 continued (kernels: v5 recogniser + detector gap, like-for-like TRT pipeline row) 2026-12-05

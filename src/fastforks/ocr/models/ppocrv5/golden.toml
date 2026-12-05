@@ -22,11 +22,11 @@ upstream = "https://github.com/PaddlePaddle/PaddleOCR@dab3fe35379033fdcb2d0e9572
 settings = "CPU float32 (no oneDNN), pipeline without orientation / unwarping, tests/test_files/table.jpg, paddlepaddle 3.3.1, paddleocr 3.3.3, paddlex 3.3.13"
 
 [validated."ppocrv5-mobile@1"]
-kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "igev@9e0975f1e04d:sm_120", "ocr_levels@95ced47eaa13:sm_120"]
-symbols = {"cutlass_conv" = {"fused_conv_rs" = "d627bca7d222a0d6"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73", "in_finish" = "0ca080f5736686b3", "in_stats8" = "1d30bf6d243cfb74"}, "ocr_levels" = {"bgr_bytes" = "17ec597ed3190e0d", "bias_gelu" = "d90b48da9a0d1161", "bias_none" = "c39f116f7be09269", "bias_relu" = "98e663b8fa022130", "bias_residual" = "642d759e46ced8cf", "cc_flatten" = "a66ca2a93f6b5a15", "cc_merge8" = "d28f13c3e00eabdd", "cc_runs" = "2bff7ffa5b56025f", "dw_nchw_k9" = "5923041f9aa50a7e", "rec_lines" = "dfab9c775259c3b1", "warp_crops" = "83be1dc9c062b48b"}}
+kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "fvm_conv@f1d064e539e1:sm_120", "igev@9e0975f1e04d:sm_120", "ocr_levels@95ced47eaa13:sm_120"]
+symbols = {"cutlass_conv" = {"fused_conv_rs" = "d627bca7d222a0d6"}, "fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73", "in_finish" = "0ca080f5736686b3", "in_stats8" = "1d30bf6d243cfb74"}, "ocr_levels" = {"bgr_bytes" = "17ec597ed3190e0d", "bias_gelu" = "d90b48da9a0d1161", "bias_none" = "c39f116f7be09269", "bias_relu" = "98e663b8fa022130", "bias_residual" = "642d759e46ced8cf", "cc_flatten" = "a66ca2a93f6b5a15", "cc_merge8" = "d28f13c3e00eabdd", "cc_runs" = "2bff7ffa5b56025f", "dw_nchw_k9" = "5923041f9aa50a7e", "rec_lines" = "dfab9c775259c3b1", "warp_crops" = "83be1dc9c062b48b"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-12-04"
+date = "2026-12-05"
 mean_px = 0.0
 p99_px = 0.0
 
@@ -40,11 +40,11 @@ mean_px = 0.0625
 p99_px = 1.0
 
 [validated."ppocrv5-server@1"]
-kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "igev@9e0975f1e04d:sm_120", "ocr_levels@95ced47eaa13:sm_120"]
-symbols = {"cutlass_conv" = {"fused_conv_rs" = "d627bca7d222a0d6"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73", "in_finish" = "0ca080f5736686b3", "in_stats8" = "1d30bf6d243cfb74"}, "ocr_levels" = {"bgr_bytes" = "17ec597ed3190e0d", "bias_gelu" = "d90b48da9a0d1161", "bias_none" = "c39f116f7be09269", "bias_relu" = "98e663b8fa022130", "bias_residual" = "642d759e46ced8cf", "cc_flatten" = "a66ca2a93f6b5a15", "cc_merge8" = "d28f13c3e00eabdd", "cc_runs" = "2bff7ffa5b56025f", "dw_nchw_k9" = "5923041f9aa50a7e", "rec_lines" = "dfab9c775259c3b1", "warp_crops" = "83be1dc9c062b48b"}}
+kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "fvm_conv@f1d064e539e1:sm_120", "igev@9e0975f1e04d:sm_120", "ocr_levels@95ced47eaa13:sm_120"]
+symbols = {"cutlass_conv" = {"fused_conv_rs" = "d627bca7d222a0d6"}, "fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73", "in_finish" = "0ca080f5736686b3", "in_stats8" = "1d30bf6d243cfb74"}, "ocr_levels" = {"bgr_bytes" = "17ec597ed3190e0d", "bias_gelu" = "d90b48da9a0d1161", "bias_none" = "c39f116f7be09269", "bias_relu" = "98e663b8fa022130", "bias_residual" = "642d759e46ced8cf", "cc_flatten" = "a66ca2a93f6b5a15", "cc_merge8" = "d28f13c3e00eabdd", "cc_runs" = "2bff7ffa5b56025f", "dw_nchw_k9" = "5923041f9aa50a7e", "rec_lines" = "dfab9c775259c3b1", "warp_crops" = "83be1dc9c062b48b"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-12-04"
+date = "2026-12-05"
 mean_px = 0.0
 p99_px = 0.0
 
