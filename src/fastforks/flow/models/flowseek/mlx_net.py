@@ -214,5 +214,7 @@ class MlxFlowSeek:
 
     def __call__(self, image1: mx.array, image2: mx.array) -> mx.array:
         """Flow `[1, 2, H, W]` (float32) of an unpadded float32 pair `[1, 3, H, W]` in [0, 1]."""
-        mf.options(half_wino_f32=self.dtype == mx.float16)
+        # unfused casts: the first size large enough for MLX's Winograd builds no further Metal libraries (about 0.8 s
+        # on an M1 Pro) for 0.5-2 % slower warm calls
+        mf.options(half_wino_f32=mf.UNFUSED_CASTS if self.dtype == mx.float16 else False)
         return steps(self._run, image1, image2)
