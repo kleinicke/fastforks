@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from fastforks._core.mlx import attention, mx
+from fastforks._core.mlx import attention, fixed_mean, mx
 from fastforks.shared.libnet.mlx_cnn import _chain, _linear, _mx
 from fastforks.shared.libnet.mlx_cnn import _conv_k as _conv
 from fastforks.shared.mlx_skeleton import Node, Shape, class_name, is_a
@@ -37,7 +37,7 @@ def _se(se: Any, dtype: mx.Dtype) -> Callable:
     fc1, fc2 = _linear(se.fc1, dtype), _linear(se.fc2, dtype)
 
     def apply(x: mx.array) -> mx.array:
-        s = mx.mean(x.astype(mx.float32), axis=(1, 2)).astype(x.dtype)
+        s = fixed_mean(x.astype(mx.float32), (1, 2))[:, 0, 0].astype(x.dtype)  # the map sizes share one kernel
         return x * mx.sigmoid(fc2(_relu(fc1(s))))[:, None, None]
 
     return apply
@@ -57,8 +57,8 @@ def _group_norm1(layer: Any, dtype: mx.Dtype) -> Callable:
 
     def apply(x: mx.array) -> mx.array:
         y = x.astype(mx.float32)
-        mean = mx.mean(y, axis=(1, 2, 3), keepdims=True)
-        var = mx.var(y, axis=(1, 2, 3), keepdims=True)
+        mean = fixed_mean(y, (1, 2, 3))  # `mx.mean` / `mx.var`, the element count an array (stages share kernels)
+        var = fixed_mean(mx.square(y - mean), (1, 2, 3))
         return ((y - mean) * mx.rsqrt(var + eps) * w + b).astype(dtype)
 
     return apply

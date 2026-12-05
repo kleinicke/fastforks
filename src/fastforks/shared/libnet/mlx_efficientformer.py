@@ -36,8 +36,9 @@ def _avg3(x: mx.array) -> mx.array:
     y = mx.pad(x, [(0, 0), (1, 1), (1, 1), (0, 0)])
     y = y[:, :h] + y[:, 1 : h + 1] + y[:, 2 : h + 2]
     y = y[:, :, :w] + y[:, :, 1 : w + 1] + y[:, :, 2 : w + 2]
-    rows = 3 - (mx.arange(h) == 0) - (mx.arange(h) == h - 1)  # 2 at the borders, 3 inside (1 for a single row)
-    cols = 3 - (mx.arange(w) == 0) - (mx.arange(w) == w - 1)
+    top, left = mx.arange(h) == 0, mx.arange(w) == 0
+    rows = 3 - top - top[::-1]  # 2 at the borders, 3 inside (1 for a single row); no `h - 1` in the kernel source
+    cols = 3 - left - left[::-1]
     inv = (1 / (rows[:, None] * cols[None, :]).astype(mx.float32)).astype(x.dtype)
     return y * inv[None, :, :, None]
 

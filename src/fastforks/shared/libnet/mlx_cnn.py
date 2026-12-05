@@ -285,7 +285,7 @@ def _grn(layer: Any, dtype: mx.Dtype) -> Callable:
     def apply(x: mx.array) -> mx.array:
         value = x.astype(mx.float32)
         norm = mx.sqrt(mx.sum(value * value, axis=(1, 2), keepdims=True))
-        scale = norm / (mx.mean(norm, axis=-1, keepdims=True) + eps)
+        scale = norm / (fixed_mean(norm, (-1,)) + eps)  # the stages' widths share one kernel
         return (value + bias + weight * value * scale).astype(dtype)
 
     return apply
