@@ -2,21 +2,19 @@
 
 One thread per output pixel: its four taps and the three channels, instead of a gather per tap over the whole batch
 (RTMPose, 15 people at 256 x 256, M1 Pro: 8.4 ms -> 1.5 ms). Image and coordinate sizes are read from buffers, so one
-pipeline serves every image, crop and batch size.
+pipeline serves every image, crop and batch size. The image is float32 in `[0, 1]` or the uint8 levels
+(`Runner.uint8_input`: a quarter of the upload and no full-size float32 host copy), with the same output bits.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import numpy as np
 
 from fastforks._core.mlx import metal_kernel, mx
 
-if TYPE_CHECKING:
-    import numpy as np
-
 __all__ = ["affine", "unbiased"]
 
-# `dims`: image height, image width, crop width, crop height, 1 for NHWC output (else NCHW)
+# `dims`: image height, image width, crop width, crop height, 1 for NHWC output (else NCHW), 1 for uint8 `pix`
 _HEAD = """
     #pragma METAL fp contract(off)  // the same ulps as separate array operations
     uint u = thread_position_in_grid.x, v = thread_position_in_grid.y, p = thread_position_in_grid.z;
@@ -33,6 +31,7 @@ _AFFINE = metal_kernel(
     output_names=["out"],
     source=_HEAD
     + """
+    float gain = dims[5] ? 1.0f : 255.0f;  // to 0..255 levels
     float xs = x[p * w + u], ys = y[p * h + v];
     float x0 = floor(xs), y0 = floor(ys);
     float fx = xs - x0, fy = ys - y0;
@@ -46,7 +45,7 @@ _AFFINE = metal_kernel(
             float wx = (dx ? fx : 1.0f - fx) * float(cx >= 0.0f && cx < float(W));
             size_t i = row + size_t(clamp(cx, 0.0f, float(W - 1)));
             float3 tap = float3(pix[i], pix[plane + i], pix[2 * plane + i]);
-            acc += rint(tap * 255.0f) * (wy * wx);
+            acc += rint(tap * gain) * (wy * wx);
         }
     }
     float3 res = floor(acc + 0.5f);
@@ -56,7 +55,7 @@ _AFFINE = metal_kernel(
 
 _UNBIASED = metal_kernel(
     name="topdown_unbiased_crop",
-    input_names=["pix", "x", "y", "inx", "iny", "dims"],
+    input_names=["pix", "x", "y", "inx", "iny", "unit", "dims"],
     output_names=["out"],
     source=_HEAD
     + """
@@ -70,24 +69,27 @@ _UNBIASED = metal_kernel(
     float keep = float(inx[p * w + u] && iny[p * h + v]);
     for (int c = 0; c < 3; ++c) {
         size_t b = c * plane;
-        float s = pix[b + i00] * w00;
-        s += pix[b + i01] * w01;
-        s += pix[b + i10] * w10;
-        s += pix[b + i11] * w11;
+        // uint8 levels through the host's float32 `level / 255` table (a Metal division may round differently)
+        float4 t = float4(pix[b + i00], pix[b + i01], pix[b + i10], pix[b + i11]);
+        if (dims[5]) t = float4(unit[uint(t.x)], unit[uint(t.y)], unit[uint(t.z)], unit[uint(t.w)]);
+        float s = t.x * w00;
+        s += t.y * w01;
+        s += t.z * w10;
+        s += t.w * w11;
         out[o + c * step] = s * keep;
     }
 """,
 )
 
 
-def _run(kernel: object, image: np.ndarray, inputs: list[np.ndarray], *, nhwc: bool) -> mx.array:
+def _run(kernel: object, image: np.ndarray, inputs: list[np.ndarray], extra: list[mx.array], *, nhwc: bool) -> mx.array:
     """`kernel` over the crops of `image` `[1, 3, H, W]` at `inputs[0]` (x `[P, w]`) and `inputs[1]` (y `[P, h]`)."""
     ih, iw = image.shape[-2:]
     (p, w), h = inputs[0].shape, inputs[1].shape[1]
-    dims = mx.array([ih, iw, w, h, int(nhwc)], mx.uint32)
+    dims = mx.array([ih, iw, w, h, int(nhwc), int(image.dtype == np.uint8)], mx.uint32)
     shape = (p, h, w, 3) if nhwc else (p, 3, h, w)
     return kernel(  # ty: ignore[call-non-callable]
-        inputs=[mx.array(image[0]), *(mx.array(a) for a in inputs), dims],
+        inputs=[mx.array(image[0]), *(mx.array(a) for a in inputs), *extra, dims],
         grid=(w, h, p),
         threadgroup=(min(w, 32), min(h, 8), 1),
         output_shapes=[shape],
@@ -97,9 +99,10 @@ def _run(kernel: object, image: np.ndarray, inputs: list[np.ndarray], *, nhwc: b
 
 def affine(image: np.ndarray, x: np.ndarray, y: np.ndarray, *, nhwc: bool) -> mx.array:
     """The affine crop of mmpose (0..255 integers, float32) at coordinates `x` `[P, w]`, `y` `[P, h]` (`host.fixed`)."""
-    return _run(_AFFINE, image, [x, y], nhwc=nhwc)
+    return _run(_AFFINE, image, [x, y], [], nhwc=nhwc)
 
 
 def unbiased(image: np.ndarray, x: np.ndarray, y: np.ndarray, inx: np.ndarray, iny: np.ndarray) -> mx.array:
     """The unbiased bilinear crop `[P, 3, h, w]` at clipped coordinates; pixels where `inx` / `iny` is False are 0."""
-    return _run(_UNBIASED, image, [x, y, inx, iny], nhwc=False)
+    unit = mx.array(np.arange(256, dtype=np.float32) / np.float32(255))
+    return _run(_UNBIASED, image, [x, y, inx, iny], [unit], nhwc=False)

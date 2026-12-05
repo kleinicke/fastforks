@@ -93,6 +93,20 @@ def test_mlx_crop_and_decode_match_numpy() -> None:
     np.testing.assert_allclose(got, coords, atol=0.01)
 
 
+@pytest.mark.mlx
+def test_mlx_crops_of_uint8_images_equal_the_float_ones() -> None:
+    """`Runner.uint8_input` of the MLX top-down runners: the three crop kernels give the same bits from the levels."""
+    pytest.importorskip("mlx.core")
+    from fastforks.pose.models.vitpose.mlx import unbiased_crop_mlx  # noqa: PLC0415 - MLX only
+
+    levels = np.random.default_rng(1).integers(0, 256, (1, 3, 40, 50)).astype(np.uint8)
+    levels[0, :, 0, :] = np.arange(150).reshape(3, 50) + 106  # every level occurs
+    image = levels.astype(np.float32) / np.float32(255)
+    centre, size = host.crop_boxes(np.array([[2, 3, 20, 30], [-9, -9, 90, 80]], np.float32), 32, 24)
+    for crop in (host.crop_mlx, host.udp_crop_mlx, lambda *a: np.array(unbiased_crop_mlx(*a))):
+        np.testing.assert_array_equal(crop(levels, centre, size, 32, 24), crop(image, centre, size, 32, 24))
+
+
 @pytest.mark.gpu
 def test_kernel_crop_and_decode_match_portable() -> None:
     """`pose_heatmap.udp_gather` is bit-identical to the tap loop; `heatmap_decode` (fp16 channels-last and strided
