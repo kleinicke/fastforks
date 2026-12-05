@@ -26,8 +26,8 @@ symbols = {"cotracker_corr" = {"gather" = "e3fbf83da9c46f2a", "interpolate" = "d
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
 date = "2026-12-05"
-mean_px = 0.0014
-p99_px = 0.00692
+mean_px = 0.00146
+p99_px = 0.00792
 
 [validated."cotracker3-offline@1".windows]
 kernels = ["cotracker_corr@c06c3b3f1cd6:sm_120", "fvm_conv@4ab8391e0d66:sm_120"]
@@ -44,8 +44,8 @@ symbols = {"cotracker_corr" = {"gather" = "e3fbf83da9c46f2a", "interpolate" = "d
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
 date = "2026-12-05"
-mean_px = 0.00183
-p99_px = 0.01287
+mean_px = 0.00172
+p99_px = 0.01147
 
 [validated."cotracker3-online@1".windows]
 kernels = ["cotracker_corr@c06c3b3f1cd6:sm_120", "fvm_conv@4ab8391e0d66:sm_120"]

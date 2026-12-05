@@ -160,8 +160,8 @@ class Core:
         x = (video * 2 - 1).to(self.dt)
         if self.dt == torch.float16:
             x = x.contiguous(memory_format=torch.channels_last)
-        fm = self.net.fnet(x).float()
-        fm = fm * fm.square().sum(1, keepdim=True).clamp_min(1e-12).rsqrt()
+        fm = self.net.fnet(x)
+        fm = fm / torch.linalg.vector_norm(fm, dim=1, keepdim=True, dtype=torch.float32).clamp_min(1e-6)  # float32
         levels = [fm]
         for _ in range(self.net.corr_levels - 1):
             levels.append(F.avg_pool2d(levels[-1], 2, stride=2))
@@ -507,9 +507,9 @@ def _encoder(enc: BasicEncoder) -> Callable[[torch.Tensor], torch.Tensor]:
     def block(blk: nn.Module, x: torch.Tensor) -> torch.Tensor:
         blk = cast("ResidualBlock", blk)
         y = norm_relu(conv(blk.conv2, norm_relu(conv(blk.conv1, x))))
-        if blk.downsample is not None:
-            x = _inorm(conv(blk.downsample[0], x))
-        return y.add_(x).relu_()
+        if blk.downsample is None:  # x is a ReLU output: the sum of two non-negative maps needs no ReLU
+            return y.add_(x)
+        return y.add_(_inorm(conv(blk.downsample[0], x))).relu_()
 
     def forward(x: torch.Tensor) -> torch.Tensor:
         size = (x.shape[2] // enc.stride, x.shape[3] // enc.stride)
