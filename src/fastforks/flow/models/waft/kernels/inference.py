@@ -26,8 +26,10 @@ from fastforks._core.patch import override
 from fastforks._core.sampling import grid_sample
 from fastforks.kernels import dpt_fused
 from fastforks.shared import cnn_kernels
-from fastforks.shared.cnn_kernels import ACT, CL, conv_ep
-from fastforks.shared.depth_anything_v2 import use_fast_vit, use_fused_bilinear
+from fastforks.shared.cnn_kernels import ACT, CL, conv_ep, fold_bn
+from fastforks.shared.depth_anything_v2 import fused_bilinear, use_fast_vit, use_fused_bilinear
+from fastforks.shared.depth_anything_v2.net.util.blocks import ResidualConvUnit
+from fastforks.shared.timm_blocks import BasicBlock
 from fastforks.shared.timm_blocks.flash import use_flash_attention
 
 from ..net.utils import Padder, coords_grid
@@ -61,6 +63,33 @@ def _stem_resconv_forward(self: nn.Module, x: torch.Tensor) -> torch.Tensor:
     return _resconv_forward(self, x, consume_input=True)
 
 
+def _rcu_forward(self: ResidualConvUnit, x: torch.Tensor) -> torch.Tensor:
+    """The DPT fusion blocks' ReLU -> conv -> ReLU -> conv, + x; the inner ReLU and the residual in the epilogues."""
+    y = conv_ep(self.conv1, F.relu(x), act=ACT["relu"])
+    return conv_ep(self.conv2, y, r=x.contiguous(memory_format=CL))
+
+
+def _basic_block_forward(self: BasicBlock, x: torch.Tensor) -> torch.Tensor:
+    """conv + BN + ReLU, conv + BN + shortcut + ReLU; the BatchNorms folded into the convs, the rest in the epilogues."""
+    shortcut = x if self.downsample is None else self.downsample(x)
+    y = conv_ep(self.conv1, x, act=ACT["relu"])
+    return conv_ep(self.conv2, y, act=ACT["relu"], r=shortcut.contiguous(memory_format=CL))
+
+
+def _features(net: ViTWarpV8, x: list[torch.Tensor]) -> torch.Tensor:
+    """`net.fnet(x.pop())[0]`; the input freed after the stem, the coarse levels after use, the up-convolutions add
+    their skip in the epilogue."""
+    f = net.fnet
+    out_1 = f.ds1(x.pop())
+    out_1 = f.conv1(out_1)
+    out_2 = f.conv2(out_1)
+    out_3 = f.conv3(out_2)
+    out_3 = f.proj_3(conv_ep(f.up_4, f.conv4(out_3), r=out_3))
+    out_2 = f.proj_2(conv_ep(f.up_3, out_3, r=out_2))
+    del out_3
+    return f.proj_1(conv_ep(f.up_2, out_2, r=out_1))
+
+
 def prepare_kernels(net: ViTWarpV8, device: torch.device) -> None:
     """Switch `net` (fp32, eval, on `device`) to the kernels path in place.
 
@@ -74,15 +103,27 @@ def prepare_kernels(net: ViTWarpV8, device: torch.device) -> None:
     for m in net.modules():
         if isinstance(m, resconv):
             override(m, _stem_resconv_forward if m is net.fnet.ds1 else _resconv_forward)
+        elif isinstance(m, ResidualConvUnit) and not m.bn and m.groups == 1 and isinstance(m.activation, nn.ReLU):
+            override(m, _rcu_forward)
+        elif isinstance(m, BasicBlock):
+            fold_bn(m.conv1, m.bn1)
+            fold_bn(m.conv2, m.bn2)
+            override(m, _basic_block_forward)
     use_flash_attention(net.refine_net, fused=fused)  # its blocks' GEMMs on dpt_fused, epilogues fused
-    # The 3 C + 2 channel input of the warp's 1 x 1 conv gets zero channels up to a multiple of 8: 16-byte pixels, so
-    # each iteration's writes into it are vectorized copies (1080p: 194 channels, 3.6 ms of copies per iteration).
-    lin = net.warp_linear
-    if pad := -lin.in_channels % 8:
-        wide = nn.Conv2d(lin.in_channels + pad, lin.out_channels, 1, device=lin.weight.device)
-        wide.weight.data = F.pad(lin.weight.data, (0, 0, 0, 0, 0, pad))
-        wide.bias.data = lin.bias.data.clone()
-        net.warp_linear = wide
+    # The inputs written part by part get zero channels (and the convs reading them zero weights) up to a multiple of
+    # 8: 16-byte pixels, so the writes are vectorized copies (the warp's 3 C + 2 channel input at 1080p: 194 channels,
+    # 3.6 ms of copies per iteration) and cuDNN does not pad the stem's C + 3 channel input (3.2 ms per conv at 1080p).
+    for conv in (net.warp_linear, net.fnet.ds1.conv[1], net.fnet.ds1.skip_conv):
+        if pad := -conv.in_channels % 8:
+            conv.weight = nn.Parameter(F.pad(conv.weight.data, (0, 0, 0, 0, 0, pad)), requires_grad=False)
+            conv.in_channels += pad
+    # The Depth Anything features get the stem's 3 + pad input channels as zero outputs: the stem input is written
+    # into them (no concatenated copy held next to the features; 1080p peak -43 MiB).
+    out_conv = net.da_feature.depth_anything.depth_head.scratch.output_conv1
+    extra = net.fnet.ds1.skip_conv.in_channels - out_conv.out_channels
+    out_conv.weight = nn.Parameter(F.pad(out_conv.weight.data, (0, 0, 0, 0, 0, 0, 0, extra)), requires_grad=False)
+    out_conv.bias = nn.Parameter(F.pad(out_conv.bias.data, (0, extra)), requires_grad=False)
+    out_conv.out_channels += extra
     cnn_kernels.prepare_generic(net, device)
 
 
@@ -115,12 +156,18 @@ def forward_kernels(net: ViTWarpV8, image1: torch.Tensor, image2: torch.Tensor, 
     device = image1.device
     both = torch.cat([image1, image2], dim=0).half().contiguous(memory_format=CL)
     del image1, image2
-    da = net.da_feature(both)["out"]
-    da_2x = F.interpolate(da, scale_factor=0.5, mode="bilinear", align_corners=True)
-    feature_inputs = torch.cat([da, both], dim=1).contiguous(memory_format=CL)
-    del da, both
-    features = net.fnet(feature_inputs)[0]
+    # The features, then `prepare_kernels`' zero channels: the stem input once the image is written into them.
+    feature_inputs = net.da_feature(both)["out"]
+    c = net.da_feature.depth_anything.depth_head.scratch.output_conv2[0].in_channels
+    fused = dpt_fused.load(device)
+    da_2x = fused_bilinear(fused, feature_inputs, (h // 2, w // 2), align_corners=True)[:, :c].contiguous(
+        memory_format=CL
+    )
+    feature_inputs[:, c : c + 3] = both
+    del both
+    inputs = [feature_inputs]
     del feature_inputs
+    features = _features(net, inputs)
     fmap1, fmap2 = net.fmap_conv(torch.cat([features, da_2x], dim=1).contiguous(memory_format=CL)).split(n)
     del features, da_2x
     hidden = net.hidden_conv(torch.cat([fmap1, fmap2], dim=1).contiguous(memory_format=CL))
