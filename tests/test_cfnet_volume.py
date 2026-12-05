@@ -28,9 +28,12 @@ def test_cfnet_volumes() -> None:
         torch.testing.assert_close(result, expected)
     net = cfnet(64, use_concat_volume=True)
     samples = torch.rand(2, 5, 3, 11, device="cuda") * 19 - 4
-    got = _cuda_stage(net, (left, right), samples, level=4, a=2, groups=4)
+    got = _cuda_stage(net, (left, right), samples, level=4, a=2, groups=4)  # channels zero-padded to 8k
     expected = stage_volume(net, (left, right), samples, level=4, a=2, groups=4)
-    torch.testing.assert_close(got, expected)
+    c = expected.shape[1]
+    assert got.shape[1] == -(-c // 8) * 8
+    torch.testing.assert_close(got[:, :c], expected)
+    assert not got[:, c:].any()
 
 
 @pytest.mark.gpu

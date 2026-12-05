@@ -16,7 +16,7 @@ from torch import nn
 from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 from fastforks._core.mlx_cast import float32_call, to_float32, to_run_dtype
-from fastforks._core.patch import override
+from fastforks._core.patch import is_base, override
 from fastforks._core.tracing import in_onnx_export
 from fastforks.kernels import cfnet_volume, cudnn_hacc
 from fastforks.shared import mlx_wrap
@@ -321,7 +321,7 @@ def _cuda_stage(  # noqa: PLR0913 - matches StageVolume
     left, right = feats
     gw, concat = f"gw{level}", f"concat_feature{level}"
     planes = (left[gw][:, :, rows], right[gw][:, :, rows], left[concat][:, :, rows], right[concat][:, :, rows])
-    return cfnet_volume.volume(planes, groups, ds.shape[1], torch.float16, ds)
+    return cfnet_volume.volume(planes, groups, ds.shape[1], torch.float16, ds, align=8)  # Kernels: c0 takes 8k channels
 
 
 class Kernels(Runner):
@@ -347,6 +347,12 @@ class Kernels(Runner):
             msg = "kernels: no conv + BatchNorm run was fused (the module tree changed)"
             raise RuntimeError(msg)
         hacc_padded_deconvs(self.net)  # the hourglasses' upsampling convs
+        for c0 in (self.net.confidence0_s3, self.net.confidence0_s2):  # zero inputs for the padded stage volumes
+            conv = next(m for m in c0.modules() if is_base(m, nn.Conv3d))
+            w = conv.weight.data
+            conv.weight.data = F.pad(w, (0, 0, 0, 0, 0, 0, 0, -w.shape[1] % 8)).contiguous(
+                memory_format=torch.channels_last_3d
+            )
         for m in self.net.modules():  # residual adds in the conv epilogues (one fp16 rounding instead of two)
             if isinstance(m, (hourglass, hourglassup)):
                 override(m, _hourglass_forward)

@@ -12,14 +12,19 @@ SIGNATURES["cascade_half"] = "ppppppiiiiiilllllfff"
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
-def volume(
+def volume(  # noqa: PLR0913 - planes, geometry, samples and the channel alignment
     features: tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor],
     groups: int,
     depth: int,
     dtype: torch.dtype,
     samples: torch.Tensor | None = None,
+    *,
+    align: int = 1,
 ) -> torch.Tensor:
-    """Form one NCDHW volume from four fp16 feature planes; samples are optional for uniform disparities."""
+    """Form one NCDHW volume from four fp16 feature planes; samples are optional for uniform disparities.
+
+    `align`: zero channels appended up to a multiple of it (cuDNN's fast fp16 conv engines need 8).
+    """
     gl, gr, cl, cr = features
     b, cg, h, w = gl.shape
     cc = cl.shape[1]
@@ -44,22 +49,28 @@ def volume(
             raise ValueError(msg)
         name = "refinement"
         samples = samples.contiguous()
-    out = gl.new_empty((b, groups + 2 * cc + int(samples is not None), depth, h, w), dtype=dtype)
-    load(gl.device).launch(
-        name,
-        *linear(out.numel()),
-        *(nchw(v) for v in features),
-        samples,
-        out,
-        groups,
-        cg,
-        cc,
-        depth,
-        h,
-        w,
-        out.numel(),
-    )
-    return out
+    c = groups + 2 * cc + int(samples is not None)
+    full = gl.new_empty((b, -(-c // align) * align, depth, h, w), dtype=dtype)
+    full[:, c:].zero_()
+    planes = [nchw(v) for v in features]
+    one = full.shape[1] == c or b == 1  # else per sample: the kernel writes [B, c, D, H, W] linearly
+    for s in [slice(None)] if one else [slice(i, i + 1) for i in range(b)]:
+        out = full[s, :c]
+        load(gl.device).launch(
+            name,
+            *linear(out.numel()),
+            *(v[s] for v in planes),
+            None if samples is None else samples[s],
+            out,
+            groups,
+            cg,
+            cc,
+            depth,
+            h,
+            w,
+            out.numel(),
+        )
+    return full
 
 
 def cascade(
