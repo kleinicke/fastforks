@@ -1,0 +1,10 @@
+{"side": "before", "ref": "u2netp", "input": "1080x1920", "ms": 2.877, "rounds": [2.878, 2.877, 2.877], "first_call_s": 0.118, "load_s": 0.6, "resident_mib": 27, "peak_over_resident_mib": 18.2}
+{"side": "after", "ref": "u2netp", "input": "1080x1920", "ms": 2.58, "rounds": [2.573, 2.581, 2.58], "first_call_s": 0.121, "load_s": 0.55, "resident_mib": 27, "peak_over_resident_mib": 18.2}
+{"side": "before", "ref": "u2netp", "input": "512x768", "ms": 2.757, "rounds": [2.759, 2.757, 2.755], "first_call_s": 0.118, "load_s": 0.55, "resident_mib": 7, "peak_over_resident_mib": 6.5}
+{"side": "after", "ref": "u2netp", "input": "512x768", "ms": 2.461, "rounds": [2.461, 2.463, 2.455], "first_call_s": 0.121, "load_s": 0.55, "resident_mib": 7, "peak_over_resident_mib": 6.5}
+{"side": "before", "ref": "u2net", "input": "1080x1920", "ms": 4.957, "rounds": [4.967, 4.956, 4.957], "first_call_s": 0.078, "load_s": 0.61, "resident_mib": 111, "peak_over_resident_mib": 18.2}
+{"side": "after", "ref": "u2net", "input": "1080x1920", "ms": 4.525, "rounds": [4.518, 4.527, 4.525], "first_call_s": 0.066, "load_s": 0.61, "resident_mib": 111, "peak_over_resident_mib": 18.2}
+{"side": "before", "ref": "u2net", "input": "512x768", "ms": 4.849, "rounds": [4.838, 4.855, 4.849], "first_call_s": 0.099, "load_s": 0.6, "resident_mib": 93, "peak_over_resident_mib": 6.5}
+{"side": "after", "ref": "u2net", "input": "512x768", "ms": 4.414, "rounds": [4.411, 4.414, 4.418], "first_call_s": 0.102, "load_s": 0.62, "resident_mib": 93, "peak_over_resident_mib": 6.5}
+{"side": "before", "ref": "u2net-human-seg", "input": "1080x1920", "ms": 4.971, "rounds": [4.949, 4.971, 4.974], "first_call_s": 0.065, "load_s": 0.62, "resident_mib": 111, "peak_over_resident_mib": 18.2}
+{"side": "after", "ref": "u2net-human-seg", "input": "1080x1920", "ms": 4.533, "rounds": [4.525, 4.534, 4.533], "first_call_s": 0.067, "load_s": 0.62, "resident_mib": 111, "peak_over_resident_mib": 18.2}
