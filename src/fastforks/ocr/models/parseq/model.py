@@ -22,6 +22,7 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.pil_resize import pil_bicubic, pil_bicubic_cuda
 
+from .lean import AddLN, LeanDecoding, torch_add_ln, window_norm_add_ln
 from .net import IMAGE, PARSeq
 from .params import CHARSET, Params
 
@@ -53,9 +54,14 @@ class Portable(Runner):
         net.load_state_dict(ctx.state_dict())
         self.net = net.eval().to(ctx.device, self.dtype)
         graphed = p.cuda_graphs and ctx.device.type == "cuda"
+        # CUDA: decoding with precomputed position / token tables (`lean`, same math, fewer launches)
+        self._lean = LeanDecoding(self.net, self._add_ln()) if ctx.device.type == "cuda" and LEAN else None
         self._graphs = GraphCache(self._graph_ar, graphs=2) if graphed else None
         # the refinement: one graph per context length (the length follows the text, so a few lengths repeat)
         self._refine_graphs = GraphCache(self._refine_float, graphs=12) if graphed else None
+
+    def _add_ln(self) -> AddLN:
+        return torch_add_ln
 
     def _refine_float(
         self, context: torch.Tensor, memory: torch.Tensor, queries: torch.Tensor, cloze: torch.Tensor
@@ -68,11 +74,17 @@ class Portable(Runner):
 
     def _graph_ar(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         """Run the AR loop and save the original batch-wide early-stop length for refinement."""
-        memory, queries, mask, tgt, _ = self.net._autoregressive(x, stop=False)  # noqa: SLF001 - PARSeq split path
+        if self._lean is not None:
+            memory, tgt, _ = self._lean(x, stop=False)
+            queries = self.net.pos_queries[:, : tgt.shape[1]].expand(x.shape[0], -1, -1)
+            cloze = self._lean.cloze
+        else:
+            memory, queries, mask, tgt, _ = self.net._autoregressive(x, stop=False)  # noqa: SLF001 - PARSeq split path
+            cloze = self.net._cloze_mask(mask)  # noqa: SLF001
         first = (tgt == self.net.eos).int().argmax(-1)
         # Index zero is BOS, so argmax returns zero only if this item has no EOS in the saved targets.
         stop = torch.where(first > 0, first, tgt.shape[1]).amax()
-        return memory, queries, self.net._cloze_mask(mask), tgt, stop  # noqa: SLF001
+        return memory, queries, cloze, tgt, stop
 
     def _refine_graph(
         self, state: tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]
@@ -100,7 +112,7 @@ class Portable(Runner):
             out = self._graphs.run((x.device, x.dtype, tuple(x.shape)), x, post=self._refine_graph)
             if out is not None:
                 return out
-        return self.net(x).float()
+        return (self._lean.forward(x) if self._lean is not None else self.net(x)).float()
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor | list[str]]:
         """The text of a `[1, 3, H, W]` RGB crop (one line), as one quad over the whole image."""
@@ -124,10 +136,13 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """Use fixed-point CUDA resampling before the original encoder and decoder."""
+    """Fixed-point CUDA resampling; the residual add + LayerNorm pairs of the CUDA decoding on `window_norm` (fp16)."""
 
     fused_resize = True
     module = Runner.module
+
+    def _add_ln(self) -> AddLN:
+        return window_norm_add_ln() if self.dtype == torch.float16 else torch_add_ln
 
 
 class _Decoding(Portable):
@@ -137,6 +152,7 @@ class _Decoding(Portable):
         return self._decode(to_input(image).to(self.dtype))
 
 
+LEAN = True  # fixed: A/B switch (`results/kgap_trt/parseq_lean/ab.py`): CUDA decoding on `lean.LeanDecoding`
 RUNNERS = {"portable": Portable, "kernels": Kernels}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Decoding, attrs=(), methods=("_decode",))}

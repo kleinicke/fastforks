@@ -1,0 +1,58 @@
+## q140 goldens
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3460 items / 3456 deselected / 4 selected
+tests/test_golden.py::test_gpu[parseq-tiny@1-portable] PASSED            [ 25%]
+tests/test_golden.py::test_gpu[parseq-tiny@1-kernels] PASSED             [ 50%]
+tests/test_golden.py::test_gpu[parseq@1-portable] PASSED                 [ 75%]
+tests/test_golden.py::test_gpu[parseq@1-kernels] PASSED                  [100%]
+====================== 4 passed, 3456 deselected in 3.68s ======================
+## q140 goldens
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3460 items / 3456 deselected / 4 selected
+tests/test_golden.py::test_gpu[parseq-tiny@1-portable] PASSED            [ 25%]
+tests/test_golden.py::test_gpu[parseq-tiny@1-kernels] PASSED             [ 50%]
+tests/test_golden.py::test_gpu[parseq@1-portable] PASSED                 [ 75%]
+tests/test_golden.py::test_gpu[parseq@1-kernels] PASSED                  [100%]
+====================== 4 passed, 3456 deselected in 3.17s ======================
+## q142 goldens
+ref = 'parseq@1', declared = {'pil_resample'}
+observed = {'pil_resample', 'window_norm'}
+    def _declared_launches(ref: str, declared: set[str], observed: set[str]) -> None:
+        """Reject executed libraries that the card cannot fetch or validate."""
+>       assert observed <= declared, f"{ref}: launched undeclared kernel libraries: {sorted(observed - declared)}"
+E       AssertionError: parseq@1: launched undeclared kernel libraries: ['window_norm']
+E       assert {'pil_resampl...'window_norm'} <= {'pil_resample'}
+E         
+E         Extra items in the left set:
+E         'window_norm'
+tests/test_golden.py:805: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_golden.py::test_gpu[parseq-tiny@1-kernels] - AssertionError...
+FAILED tests/test_golden.py::test_gpu[parseq@1-kernels] - AssertionError: par...
+================= 2 failed, 2 passed, 3456 deselected in 2.33s =================
+## q143 record
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3460 items / 3456 deselected / 4 selected
+tests/test_golden.py::test_gpu[parseq-tiny@1-portable] PASSED            [ 25%]
+tests/test_golden.py::test_gpu[parseq-tiny@1-kernels] PASSED             [ 50%]
+tests/test_golden.py::test_gpu[parseq@1-portable] PASSED                 [ 75%]
+tests/test_golden.py::test_gpu[parseq@1-kernels] PASSED                  [100%]
+====================== 4 passed, 3456 deselected in 3.20s ======================
+## q143 check
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3460 items / 3456 deselected / 4 selected
+tests/test_golden.py::test_gpu[parseq-tiny@1-portable] PASSED            [ 25%]
+tests/test_golden.py::test_gpu[parseq-tiny@1-kernels] PASSED             [ 50%]
+tests/test_golden.py::test_gpu[parseq@1-portable] PASSED                 [ 75%]
+tests/test_golden.py::test_gpu[parseq@1-kernels] PASSED                  [100%]
+====================== 4 passed, 3456 deselected in 3.14s ======================
