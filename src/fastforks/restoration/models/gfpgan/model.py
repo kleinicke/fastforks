@@ -83,8 +83,10 @@ def _modconv(  # noqa: PLR0913, PLR0917 - style, convolution and the selected we
     w = pack(m, m.modulation(style), gain)
     if m.sample_mode == "upsample":
         x = F.interpolate(x, scale_factor=2, mode="bilinear", align_corners=False)
+    if b == 1:  # no reshape: it would give the batch a stride of C, which sends the upsampling to its NCHW kernel
+        return conv(x, w, None if bias is None else bias.to(x.dtype), m.padding, 1)
     h, wd = x.shape[-2:]
-    bias = None if bias is None else (bias.to(x.dtype) if b == 1 else bias.to(x.dtype).repeat(b))
+    bias = None if bias is None else bias.to(x.dtype).repeat(b)
     out = conv(x.reshape(1, b * c, h, wd), w, bias, m.padding, b)
     return out.reshape(b, m.out_channels, *out.shape[-2:])
 
