@@ -421,3 +421,15 @@ components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of th
   2.4 ms).
 - Left on a 3000x4000 `segformer-b0` call (about 113 ms): the NumPy float32 conversion of the uint8 image and its
   upload (about 40-50 ms), the network, the kernel (about 20 ms) and the int64 labels.
+
+## MoGe on large images (2026-12-06)
+
+- `mlx_bilinear.resize_pixels` (MoGe's output maps) and `params.finish` in row bands (numbers: CHANGELOG). At 4 and 7
+  channels the kernel was `mlx_bilinear.resize` bit for bit on every MoGe network size tried (resolution levels 0, 5,
+  9, 12 image shapes, M1 Pro); one channel differs (matrix-vector rounding, up to a few ulp), and so did a 200 x 200
+  to 700 x 900 resize at several channels (not a MoGe size). Other callers of `resize` were left alone for that reason.
+- Resize alone, 720 x 960 x 7 maps: 3000x4000 143 -> 5.5 ms, 720x1280 33 -> 1.1 ms.
+- First call with a never-built kernel and new input sizes in the same process: as fast or faster than before.
+- Left on a 3000x4000 call (about 407 ms; 274 ms at 720x1280): the NumPy float32 conversion of the image (about 45 ms),
+  its upload and the dense antialias matrices of the input resize (about 40 ms more than at 720p), and `finish`. A
+  sparse input-resize kernel would round differently from the dense matrices: not done.
