@@ -8,7 +8,7 @@ from fastforks.kernels import ocr_levels
 dev = torch.device("cuda")
 torch.manual_seed(0)
 for c, h, w, k, act in [(256, 272, 480, 9, 0), (256, 136, 240, 9, 0), (64, 272, 480, 9, 0), (96, 272, 480, 7, 0),
-                        (96, 136, 240, 7, 1), (48, 37, 33, 5, 0), (24, 11, 9, 9, 1)]:
+                        (96, 136, 240, 7, 1), (48, 37, 33, 5, 0), (24, 11, 9, 9, 1), (64, 272, 480, 5, 0), (96, 136, 240, 5, 0)]:
     x = torch.randn(1, c, h, w, device=dev).half().contiguous(memory_format=torch.channels_last)
     wt = (torch.randn(k, k, c, device=dev) * 0.1).half()
     b = torch.randn(c, device=dev).half()

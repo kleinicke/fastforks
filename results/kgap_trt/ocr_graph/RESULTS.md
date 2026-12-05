@@ -255,3 +255,39 @@ raw `../ocr_host/ab_2026-12-05o.jsonl`)
 
 Exactness: `test_fvm_mobile_neck_and_head_keep_the_output` (now through db_head) + ppocrv5 + ocr fuzz tests 63
 passed. GPU RTX 5060 Ti, 2026-12-05.
+
+## Depthwise: two / three output rows per thread (O69)
+
+`ocr_levels.dw_nhwc{5,7,9}_f16` now computes R output rows x 8 columns x 2 channels per thread (R 3 for 5x5, 2 for
+7x7 / 9x9; `__launch_bounds__(128, 4)`, 128 registers, no spills): each loaded input row segment feeds all R rows, taps
+still summed in row-major order per output (input rows ascending), so still bit-equal to fvm_conv's `dwconv`. Variant
+sweep on C256 272x480 k9 (GPU ms): 1 row 1.375, 2 rows 0.914 (0.970 without the 4-block register cap), 3 rows 1.058,
+4 rows x 4 columns 1.286; 5x5: 3 rows 0.073 vs 2 rows 0.081 / 0.092 (C64 272x480). A 3x3 variant (4 rows) was no faster
+than fvm_conv's dwconv on the tiny/small 3x3 shapes (0.029 vs 0.028 ms at C64 68x120, equal at C96 272x480; only
+C256 136x240 0.041 vs 0.074) and was dropped. New unpublished ocr_levels id 7e951f78f814.
+
+`dw_bench.py` (GPU ms, all `torch.equal` with fvm_conv):
+
+| shape | fvm_conv | 1 row (O63) | R rows (O69) |
+|---|---|---|---|
+| C256 272x480 k9 | 1.774 | 1.375 | 0.921 |
+| C256 136x240 k9 | 0.436 | 0.329 | 0.215 |
+| C64 272x480 k9 | 0.448 | 0.307 | 0.210 |
+| C96 272x480 k7 | 0.434 | 0.268 | 0.213 |
+| C96 136x240 k7 relu | 0.116 | 0.071 | 0.054 |
+| C64 272x480 k5 | 0.163 | 0.112 | 0.073 |
+| C96 136x240 k5 | 0.065 | 0.046 | 0.037 |
+| C48 37x33 k5 | 0.027 | 0.029 | 0.029 |
+
+Command: `TAG=2026-12-05p bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv6-small@1 ppocrv6-medium@1`
+(before = commit 54f9f4a0c; raw `../ocr_host/ab_2026-12-05p.jsonl`)
+
+| model | full before | full after | det before | det after | rec before | rec after | peak before/after | texts |
+|---|---|---|---|---|---|---|---|---|
+| ppocrv6-tiny | 22.97 | 22.90 | 3.47 | 3.55 | 7.05 | 7.09 | 96 / 96 | identical |
+| ppocrv6-small | 40.29 | 40.16 | 4.52 | 4.45 | 22.11 | 22.11 | 181 / 181 | identical |
+| ppocrv6-medium | 79.22 | 78.44 | 14.04 | 13.31 | 53.58 | 53.28 | 286 / 286 | identical |
+
+(tiny det +0.08 ms is noise: its 5x5 steps got faster in the step profile, 0.151 -> 0.108 ms at C64 272x480, its
+3x3 steps are unchanged on fvm_conv.) Exactness: `test_ocr_depthwise_nhwc` (torch.equal, odd sizes) + ppocrv6 + ocr
+fuzz tests 77 passed. GPU RTX 5060 Ti, 2026-12-05.

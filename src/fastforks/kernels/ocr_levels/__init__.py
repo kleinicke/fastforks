@@ -11,6 +11,7 @@ from fastforks._core.upload import device_tensor
 
 _WAVE = 2048  # bias_act blocks per launch (planes x HW blocks)
 _EPILOGUES = ("none", "relu", "gelu", "residual")
+_DW_ROWS = {5: 3, 7: 2, 9: 2}  # dw_nhwc{K}_f16: output rows per thread (levels.cu DW_NHWC)
 _SMALL_W = 4096  # conv_small_f16's shared-memory weight (floats)
 SIGNATURES = (
     {
@@ -133,14 +134,14 @@ def depthwise_nhwc(
     k = w.shape[0]
     ph, pw = padding
     if not (
-        k in {5, 7, 9} and w.shape == (k, k, c) and c % 2 == 0 and act in {0, 1} and x.is_cuda
+        k in _DW_ROWS and w.shape == (k, k, c) and c % 2 == 0 and act in {0, 1} and x.is_cuda
         and x.dtype == w.dtype == torch.float16 and x.is_contiguous(memory_format=torch.channels_last)
         and w.is_contiguous() and (bias is None or (bias.dtype == torch.float16 and bias.is_contiguous()))
     ):  # fmt: skip
         return None
     p, q = h + 2 * ph - k + 1, wd + 2 * pw - k + 1
     y = torch.empty(b, c, p, q, dtype=x.dtype, device=x.device, memory_format=torch.channels_last)
-    total = b * p * ((q + 7) // 8) * (c // 2)
+    total = b * -(-p // _DW_ROWS[k]) * ((q + 7) // 8) * (c // 2)
     load(x.device).launch(
         f"dw_nhwc{k}_f16", *linear(total, 128), x, w, bias, y, h, wd, c // 2, p, q, ph, pw, act, total
     )
