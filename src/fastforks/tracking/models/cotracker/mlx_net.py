@@ -263,13 +263,17 @@ def _calibrate(p: mx.array, thr: float) -> mx.array:
 
 
 @mx.compile
-def _index(frame: mx.array, c: mx.array, h: int, w: int) -> tuple[mx.array, mx.array]:
-    """Flat row indices `[..., 8 (x), 8 (y)]` of the 8 x 8 windows around `c` `[..., 2]` and the fractional offsets."""
+def _index(frame: mx.array, c: mx.array, size: mx.array) -> tuple[mx.array, mx.array]:
+    """Flat row indices `[..., 8 (x), 8 (y)]` of the 8 x 8 windows around `c` `[..., 2]` and the fractional offsets.
+
+    `size` `[4, 8]` int32: the level's w - 1, h - 1, w and h * w, each repeated. Arrays, because a Python int is
+    written into the fused kernel's source (one Metal library per level, each about 0.25 s of a first-ever call).
+    """
     c0 = mx.floor(c)
     k = mx.arange(-RADIUS, RADIUS + 2, dtype=mx.int32)
-    xs = mx.clip(c0[..., 0:1].astype(mx.int32) + k, 0, w - 1)
-    ys = mx.clip(c0[..., 1:2].astype(mx.int32) + k, 0, h - 1)
-    idx = (frame * (h * w))[..., None, None] + ys[..., None, :] * w + xs[..., :, None]
+    xs = mx.clip(c0[..., 0:1].astype(mx.int32) + k, 0, size[0])
+    ys = mx.clip(c0[..., 1:2].astype(mx.int32) + k, 0, size[1])
+    idx = frame[..., None, None] * size[3] + ys[..., None, :] * size[2] + xs[..., :, None]
     return idx, c - c0
 
 
@@ -438,7 +442,8 @@ class MlxCotracker:
     def _window(self, lvl: mx.array, i: int, frame: mx.array, c: mx.array) -> tuple[mx.array, mx.array]:
         """The 8 x 8 windows of level `i` `lvl` (flat) at `frame` around `c` (level 0): `[..., 8, 8, 128]`, offsets."""
         h, w = self.shapes[i]
-        idx, fr = _index(frame, c / 2**i, h, w)
+        size = mx.broadcast_to(mx.array([w - 1, h - 1, w, h * w], mx.int32)[:, None], (4, 2 * RADIUS + 2))
+        idx, fr = _index(frame, c / 2**i, size)
         return lvl[idx], fr
 
     def support(self, levels: list[mx.array], qf: mx.array, qxy: mx.array) -> list[mx.array]:
