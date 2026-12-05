@@ -142,7 +142,9 @@ def _block(m: PIPsConvBlock) -> Callable[[torch.Tensor], torch.Tensor]:
         n, t, c = x.shape
         y = ln0(x).half().repeat_interleave(4, -1).view(n, t, 1, 4 * c).permute(0, 3, 1, 2)
         y = dwconv(dwconv(y, w1, b1, [1, 1], [1, 0], GELU_TANH), w2, b2, [1, 1], [1, 0], 0)
-        x = x + y.permute(0, 2, 3, 1).view(n, t, c, 4).sum(-1)
+        # the 4 channels of each input channel summed as a 4-wide mean x 4 (the mean rounded to fp16; half the time of
+        # `.sum(-1)`)
+        x = torch.add(x, F.avg_pool1d(y.permute(0, 2, 3, 1).view(n * t, 1, 4 * c), 4, 4).view(n, t, c), alpha=4)
         return x + lin(lin(ln1(x).half(), wu, bu, act=GELU_TANH), wd, bd)  # fp32 residual stream
 
     return forward
