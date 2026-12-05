@@ -2110,6 +2110,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
             (
                 "cudnn_hacc@cudnn92400",
                 "cutlass_conv@988138e042cb:sm_120",
+                "fvm_conv@f1d064e539e1:sm_120",
                 "group_silu@235de3003a5f:sm_120",
                 "igev@9e0975f1e04d:sm_120",
             ),

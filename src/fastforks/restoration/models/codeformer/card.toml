@@ -39,7 +39,7 @@ mlx_dtypes = ["float32", "float16"]
 [modes.kernels]
 mlx_kernels = ["conv_mlx", "graph_mlx"]  # the hand-written MLX network (both modes): Winograd F(4,3) 3x3 convolutions (kernels, float16), GroupNorm statistics
 mlx_dtypes = ["float32", "float16"]
-kernels = ["igev", "cutlass_conv", "cudnn_hacc", "group_silu"]
+kernels = ["igev", "cutlass_conv", "cudnn_hacc", "group_silu", "fvm_conv"]
 
 [[papers]]
 title = "Towards Robust Blind Face Restoration with Codebook Lookup Transformer"

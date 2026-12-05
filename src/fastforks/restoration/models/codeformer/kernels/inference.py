@@ -1,10 +1,11 @@
 """Kernels inference path for CodeFormer (general: any batch, the aligned 512 x 512 crop; no per-size compilation).
 
 `prepare_kernels(net, device)` (fp32 network on `device`), then `forward_kernels(net, x, w)` (`x` in [-1, 1], fp16):
-  - pure fp16 weights and NHWC activations; every convolution of the VQGAN encoder / generator and the fusion blocks
-    through `cnn_kernels.conv_ep` (fp16-accumulate cuDNN graphs, or CUTLASS for >= 128 output channels)
+  - pure fp16 weights and NHWC activations; every convolution with multiple-of-8 input and output channels as one
+    fvm_conv implicit GEMM with its bias (and residual) in the epilogue, the 3-channel first / last convs through
+    `cnn_kernels.conv_ep` (fp16-accumulate cuDNN graphs)
   - the pre-activation `ResBlock`s as GroupNorm + SiLU, conv + bias, conv + bias + residual (the skip added in the
-    epilogue); the fusion blocks' conv + LeakyReLU runs as one epilogue each
+    epilogue)
   - the 16 x 16 transformer as in portable (one SDPA call per attention); logits head, code lookup and the adaptive
     instance normalisation of the quantised features in float32
 """
@@ -17,7 +18,9 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.patch import override
+from fastforks._core.patch import is_base, override
+from fastforks._optimize.conv_ops import conv_fused
+from fastforks.kernels import fvm_conv
 from fastforks.kernels.group_silu import group_silu, group_stats
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import CL, conv_ep, epilogue
@@ -29,15 +32,26 @@ if TYPE_CHECKING:
     from ..net import CodeFormer
 
 
+def _conv(m: nn.Conv2d, x: torch.Tensor, r: torch.Tensor | None = None) -> torch.Tensor:
+    """conv + bias (+ `r`) of a prepared conv: fvm_conv when `prepare_kernels` marked it, else `conv_ep`."""
+    if getattr(m, "_fvm", False):
+        return conv_fused(x, m.weight, m.bias, r, m.padding, m.stride, 0)
+    return conv_ep(m, x, r=r)
+
+
+def _fvm_forward(self: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    return conv_fused(x, self.weight, self.bias, None, self.padding, self.stride, 0)
+
+
 def _resblock_forward(self: ResBlock, x_in: torch.Tensor) -> torch.Tensor:
     """GroupNorm -> SiLU -> conv -> GroupNorm -> SiLU -> conv, + skip (1 x 1 conv or identity), the sum in the epilogue."""
-    skip = x_in if self.in_channels == self.out_channels else conv_ep(self.conv_out, x_in)
-    x = conv_ep(self.conv1, group_silu(self.norm1, x_in, inplace=False))
-    return conv_ep(self.conv2, group_silu(self.norm2, x, inplace=True), r=skip.contiguous(memory_format=CL))
+    skip = x_in if self.in_channels == self.out_channels else _conv(self.conv_out, x_in)
+    x = _conv(self.conv1, group_silu(self.norm1, x_in, inplace=False))
+    return _conv(self.conv2, group_silu(self.norm2, x, inplace=True), skip.contiguous(memory_format=CL))
 
 
 def _downsample_forward(self: Downsample, x: torch.Tensor) -> torch.Tensor:
-    return conv_ep(self.conv, F.pad(x, (0, 1, 0, 1)).contiguous(memory_format=CL))
+    return _conv(self.conv, F.pad(x, (0, 1, 0, 1)).contiguous(memory_format=CL))
 
 
 def _groupnorm_forward(self: nn.GroupNorm, x: torch.Tensor) -> torch.Tensor:
@@ -64,6 +78,19 @@ def prepare_kernels(net: CodeFormer, device: torch.device) -> None:
             override(m, _downsample_forward)
     override(net.generator.blocks[-2], _groupnorm_forward)
     cnn_kernels.prepare_generic(net, device)
+    fvm_conv.load(device)
+    for m in net.modules():
+        if (
+            is_base(m, nn.Conv2d)
+            and m.groups == 1
+            and tuple(m.dilation) == (1, 1)
+            and m.in_channels % 8 == 0
+            and m.out_channels % 8 == 0  # no padded output channels
+            and isinstance(m.padding, tuple)
+            and m.padding_mode == "zeros"
+        ):
+            m._fvm = True
+            override(m, _fvm_forward)
 
 
 def _adain(content: torch.Tensor, style: torch.Tensor) -> torch.Tensor:
