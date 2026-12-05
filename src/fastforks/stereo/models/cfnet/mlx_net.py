@@ -244,8 +244,9 @@ class MlxCFNet:
     def _range(self, s: str, lo: mx.array, hi: mx.array) -> tuple[mx.array, mx.array]:
         """Upstream `generate_search_range` of stage `s` (`[1, h, w, 1]` in and out)."""
         _, scale, count, _ = _STAGES[s]
-        top = self.max_disp // 2**scale - 1
-        extra = mx.maximum(count + 1 - hi + lo, 0) / 2.0
+        # the stage's limits as arrays: as Python numbers they are written into the Metal source, a kernel per stage
+        top = mx.full(lo.shape, self.max_disp // 2**scale - 1, lo.dtype)
+        extra = mx.maximum(mx.full(lo.shape, count + 1, lo.dtype) - hi + lo, 0) / 2.0
         return mx.clip(lo - extra, 0, top), mx.clip(hi + extra, 0, top)
 
     def _strip(self, s: str, feats: tuple[mx.array, ...], lo: mx.array, hi: mx.array) -> tuple[mx.array, mx.array]:
@@ -258,7 +259,7 @@ class MlxCFNet:
         _, _, count, groups = _STAGES[s]
         m = self.stages[s]
         lo, hi = lo[..., 0], hi[..., 0]
-        mult = (hi - lo) / (count + 1)
+        mult = (hi - lo) / mx.full(hi.shape, count + 1, hi.dtype)
         steps = mx.arange(1, count + 1, dtype=mx.float32)[None, :, None, None]
         ds = mx.concatenate([mx.floor(lo)[:, None], lo[:, None] + mult[:, None] * steps, mx.ceil(hi)[:, None]], axis=1)
         ds = ds.astype(mx.int32).astype(mx.float32)  # [1, D, h, W]

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX CFNet: the cascade stages share their search range kernels (shared fused libraries 46 to 42). Never-built first call, float16, M1 Pro: 9.2-9.4 to 8.2-8.4 s. Outputs bit-identical in float16 and float32; warm time and MLX peak unchanged.
 - MLX EMA-VFI: the flow scales share their downsampling kernels (shared fused libraries 28 to 24). Never-built first call, float16, M1 Pro: 4.7 to 3.8-3.9 s. Outputs bit-identical in float16 and float32; warm time and MLX peak unchanged.
 - MLX PSMNet: the pyramid pooling cell sizes share one mean kernel (shared fused libraries 26 to 22). Never-built first call, float16, M1 Pro: 4.1-4.2 to 3.2-3.3 s. Outputs bit-identical in float16 and float32; warm time and MLX peak unchanged.
 - MLX RAFT-Stereo and DLNR: the correlation pyramid levels share the lookup coordinate kernel (shared fused libraries 38 to 35 and 33 to 30). Never-built first call, float16, M1 Pro: RAFT-Stereo 6.4-6.5 to 5.7-5.8 s, DLNR 4.2-4.3 to 3.5-3.6 s. Outputs bit-identical in float16 and float32; warm time and MLX peak unchanged.
