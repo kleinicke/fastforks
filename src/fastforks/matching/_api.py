@@ -408,7 +408,7 @@ class MatchingModel(core.Model):
         lazy = self.sparse and not self._runner.match_reads_images
         with DecodedImages(images, pairs, int(DECODED_MB * 2**20), lambda i: lazy and i in cache.kept) as decoded:
             for result in self._match_pairs(images, pairs, cache, decoded, lazy=lazy):
-                yield self._move_result(result)
+                yield self._finish(result, arrays.get_outputs())
 
     def _match_pairs(
         self,

@@ -161,8 +161,7 @@ class MattingModel(core.Model):
         with self._session(), deferred_ranges():  # one range check for all frames, not one sync per frame
             out = self._runner.track(frame, n, size, m[0, 0])
         result = VideoMattingResult(out["alpha"], self.variant.ref, self.backend, self.options)
-        # an array runner's NumPy alpha in the chosen container, as a call's result (`fastforks.set_outputs`)
-        return self._finish(result, arrays.get_outputs()) if self._arrays else self._move_result(result)
+        return self._finish(result, arrays.get_outputs())
 
     def _frame(self, video: Sequence[ImageLike] | np.ndarray | torch.Tensor, t: int) -> torch.Tensor:
         """Frame `t` as a checked `[1, 3, H, W]` batch on the device."""

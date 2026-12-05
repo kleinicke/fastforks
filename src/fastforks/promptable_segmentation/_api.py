@@ -513,16 +513,10 @@ class PromptableSegmentationModel(core.Model):
             )
         if not batched:
             out = {k: v[:, 0] for k, v in out.items()}
-        return self._move_result(
-            VideoSegmentationResult(
-                out["masks"],
-                out["pred_masks"],
-                out["object_score_logits"],
-                self.variant.ref,
-                self.backend,
-                self.options,
-            )
+        result = VideoSegmentationResult(
+            out["masks"], out["pred_masks"], out["object_score_logits"], self.variant.ref, self.backend, self.options
         )
+        return self._finish(result, arrays.get_outputs())
 
     def _frame(self, video: Sequence[ImageLike] | np.ndarray | torch.Tensor, t: int) -> torch.Tensor:
         """Frame `t` as a checked `[1, 3, H, W]` batch on the device."""

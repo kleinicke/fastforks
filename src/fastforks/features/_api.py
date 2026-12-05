@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 
+from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core import runner as _core_runner
 from fastforks._core.api import task_api
@@ -301,7 +302,7 @@ class FeaturesModel(core.Model):
             raise InputError(msg)
         with self._session():
             out = r(prepare(x, hw, self.variant.io)[None], idx)
-        return self._features(out, None, idx, hw, grid_t=t // r.tubelet)
+        return self._finish(self._features(out, None, idx, hw, grid_t=t // r.tubelet), arrays.get_outputs())
 
     def _features(
         self,

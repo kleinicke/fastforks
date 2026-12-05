@@ -225,7 +225,7 @@ def _masks(  # noqa: PLR0913 - the prompt, the models and where they run
     else:
         pts = torch.as_tensor(value, dtype=torch.float32).reshape(-1, 1, 2)
         res = seg.video(frames, input_points=pts, input_labels=torch.ones(len(pts), 1))
-    out = res.masks
+    out = torch.as_tensor(res.masks)  # an array under `fastforks.set_outputs("numpy")`
     return (out.any(1) if out.dim() == 4 else out).cpu()  # noqa: PLR2004 - [T, P, H, W]: any object
 
 
