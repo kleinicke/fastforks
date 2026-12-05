@@ -1,0 +1,201 @@
+diff --git a/src/fastforks/kernels/cudnn_hacc/__init__.py b/src/fastforks/kernels/cudnn_hacc/__init__.py
+index e8adb7ed7..b65756070 100644
+--- a/src/fastforks/kernels/cudnn_hacc/__init__.py
++++ b/src/fastforks/kernels/cudnn_hacc/__init__.py
+@@ -22,12 +22,12 @@ is the same as with the full list. The weight tensor and conv descriptors are re
+ knob choices are read only for its `name`. (Building in threads does not help: cuDNN's heuristic queries do not run
+ concurrently, and a build from a stored engine + knobs costs more than the query.)
+ 
+-Tuned plans (`tune=True`, a model's choice for fixed-size inputs): the precompiled plans of all of cuDNN's heuristic
+-configs (mode A) are timed on the call's tensors and the first one in heuristic order within `TUNE_SLACK` of the
+-fastest is kept (near-ties keep the heuristic's order: reruns mostly pick the same plan). The first heuristic plan
+-can be several times slower than the fastest on small images: a 128-channel 5x5 conv at 45 x 31 runs 137 us with it,
+-22 us with the fastest (torch fp32-accumulate: 38 us; RTX 5060 Ti). A tuned geometry costs ~20-60 ms on its first
+-call; in a CUDA graph capture (no timing) it gets the first plan.
++Tuned plans (`tune=True`, a model's choice for fixed-size inputs): the precompiled plans (with `fuse_bias`: conv + bias
++plans) of all of cuDNN's heuristic configs (mode A) are timed on the call's tensors and the first one in heuristic order
++within `TUNE_SLACK` of the fastest is kept (near-ties keep the heuristic's order: reruns mostly pick the same plan). The
++first heuristic plan can be several times slower than the fastest on small images: a 128-channel 5x5 conv at 45 x 31
++runs 137 us with it, 22 us with the fastest (torch fp32-accumulate: 38 us; RTX 5060 Ti). A tuned geometry costs ~20-60
++ms on its first call; in a CUDA graph capture (no timing) it gets the first plan.
+ 
+ Per-shape dispatch: by default (`BUILD_AFTER = 0`) a geometry (shapes + strides) gets its plan on its first call, so
+ every call of a model returns the same output, the first call at a new size included (it pays the plan builds: ~1-13
+@@ -196,16 +196,16 @@ class CudnnHalfConv:
+         y_shape: Sequence[int] | None = None,
+         bias: bool = False,
+         output_padding: Sequence[int] | None = None,
+-        tune: tuple[torch.Tensor, torch.Tensor] | None = None,
++        tune: tuple[torch.Tensor, torch.Tensor, torch.Tensor | None] | None = None,
+     ) -> _Plan | None:
+         """The half-compute plan of one geometry, None if cuDNN has none.
+ 
+-        `bias`: the first precompiled conv + bias plan, else the conv's plan (`_Plan.bias` says which). `tune`: `(x, y)`
+-        of the call, to time the plans on (`_tuned`).
++        `bias`: the first precompiled conv + bias plan (with `tune`: the timed one), else the conv's plan (`_Plan.bias`
++        says which). `tune`: `(x, y, b)` of the call, to time the plans on (`_tuned`).
+         """
+         if bias:
+             base = self._build(x, w, y_stride, padding, stride, dgrad=dgrad, dilation=dilation, y_shape=y_shape)
+-            return None if base is None else self._with_bias(base, x, w, padding, stride, dilation)
++            return None if base is None else self._with_bias(base, x, w, padding, stride, dilation, tune)
+         dil = list(dilation or [1] * (w.dim() - 2))
+         _check_geometry(x, w, padding, stride, dil, dgrad=dgrad, output_padding=output_padding)  # once per geometry
+         yshape = _out_shape(x, w, padding, stride, dgrad=dgrad, dilation=dil, output_padding=output_padding)
+@@ -251,11 +251,20 @@ class CudnnHalfConv:
+             return self._tuned(g, yshape, tune[0], w, tune[1]) or self._query(g, yshape)
+         return self._query(g, yshape)
+ 
+-    def _tuned(
+-        self, g: _backend.Desc, yshape: list[int], x: torch.Tensor, w: torch.Tensor, y: torch.Tensor
++    def _tuned(  # noqa: PLR0913 - the graph and the call's tensors
++        self,
++        g: _backend.Desc,
++        yshape: list[int],
++        x: torch.Tensor,
++        w: torch.Tensor,
++        y: torch.Tensor,
++        *,
++        b: torch.Tensor | None = None,
+     ) -> _Plan | None:
+         """The first plan in heuristic order (mode A) within `TUNE_SLACK` of the fastest, timed writing `y`.
+ 
++        `b`: the bias of a conv + bias graph (`_backend.op_graph`'s `bias`).
++
+         Candidates needing more workspace than the heuristic's first plan are skipped (tuning does not raise the
+         first call's peak memory). Runs inside `_plan` (the caller holds the instance lock).
+         """
+@@ -280,9 +289,10 @@ class CudnnHalfConv:
+             limit = ws if limit is None else limit
+             if ws > limit:
+                 continue
+-            e = _Plan(p, ws, yshape, cfg, engine)
++            e = _Plan(p, ws, yshape, cfg, engine, bias=b is not None)
+             work = torch.empty(max(ws, 1), device=x.device, dtype=torch.uint8)
+-            pointers = (x.data_ptr(), w.data_ptr(), y.data_ptr(), work.data_ptr())
++            data = (x, w, y) if b is None else (x, w, y, b)
++            pointers = (*(t.data_ptr() for t in data), work.data_ptr())
+             start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+             e.run(self.handle, pointers)  # warm-up
+             start.record(stream)
+@@ -306,8 +316,9 @@ class CudnnHalfConv:
+         padding: Sequence[int],
+         stride: Sequence[int],
+         dilation: Sequence[int] | None,
++        tune: tuple[torch.Tensor, torch.Tensor, torch.Tensor | None] | None = None,
+     ) -> _Plan:
+-        """The first precompiled conv + bias plan in heuristic order (mode A), else `base` (the conv's plan)."""
++        """The first precompiled conv + bias plan in heuristic order (mode A; `tune`: `_tuned`), else `base`."""
+         dil = list(dilation or [1] * (w.dim() - 2))
+         try:
+             g = _backend.op_graph(
+@@ -323,6 +334,10 @@ class CudnnHalfConv:
+                 cache=self._descs,
+                 bias=(_B, _V),
+             )
++            if tune is not None and tune[2] is not None and not torch.cuda.is_current_stream_capturing():
++                e = self._tuned(g, base.out_shape, tune[0], w, tune[1], b=tune[2])
++                if e is not None:
++                    return e
+             for cfg in _bias_configs(g):
+                 engine, notes = _backend.engine_info(cfg)
+                 if engine in _SKIP_ENGINES or _backend.RUNTIME_COMPILATION in notes:
+@@ -438,22 +453,22 @@ class CudnnHalfConv:
+         from the unfused call's by fp16 rounding (the plans are faster as well: 9.3 -> 8.3 ms for a 256 -> 256 3x3
+         conv at 307 x 1920, 1.44 -> 0.71 ms for 32 -> 32 at 1088 x 1920 on an RTX 5060 Ti).
+ 
+-        `tune`: the geometry's plan is the fastest one timed on its first call (module docstring; no bias plan).
++        `tune`: the geometry's plan (with `fuse_bias`: its conv + bias plan) is the fastest one timed on its first call
++        (module docstring).
+         """
+         mf = _memory_format(x.dim())
+         x = x.contiguous(memory_format=mf)
+         dil = tuple(dilation or (1,) * (w.dim() - 2))
+         _check_inputs(x, w)
+ 
+-        def scratch() -> tuple[torch.Tensor, torch.Tensor] | None:  # a tuned plan's timing output
++        def scratch() -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None] | None:  # a tuned plan's timing output
+             if not tune:
+                 return None
+             shape = _out_shape(x, w, padding, stride, dgrad=False, dilation=dil)
+-            return x, torch.empty(shape, device=x.device, dtype=x.dtype, memory_format=mf)
++            return x, torch.empty(shape, device=x.device, dtype=x.dtype, memory_format=mf), b if fuse else None
+ 
+         fuse = (
+             fuse_bias
+-            and not tune
+             and b is not None
+             and b.dtype == torch.float16
+             and b.dim() == 1
+@@ -462,8 +477,10 @@ class CudnnHalfConv:
+             and b.data_ptr() % 16 == 0
+         )
+         geometry = (x.shape, w.shape, w.stride(), tuple(padding), tuple(stride), dil, x.device.index)
+-        key = ("conv_bias" if fuse else "conv_tuned" if tune else "conv", *geometry)
+-        e = self._plan(key, lambda: self._build(x, w, None, padding, stride, dilation=dil, bias=fuse, tune=scratch()))
++        key = ("conv_bias" if fuse else "conv") + ("_tuned" if tune else "")
++        e = self._plan(
++            (key, *geometry), lambda: self._build(x, w, None, padding, stride, dilation=dil, bias=fuse, tune=scratch())
++        )
+         if not isinstance(e, _Plan):
+             y = _torch_conv(x, w, b, padding, stride, dil).contiguous(memory_format=mf)
+             if epilogue is not None:
+diff --git a/src/fastforks/shared/sd2/net/fast.py b/src/fastforks/shared/sd2/net/fast.py
+index 24b6d2846..e76c7495f 100644
+--- a/src/fastforks/shared/sd2/net/fast.py
++++ b/src/fastforks/shared/sd2/net/fast.py
+@@ -74,6 +74,11 @@ def group_norm(x: torch.Tensor, m: torch.nn.GroupNorm, *, silu: bool = False, fu
+     return _affine_silu(x, scale, shift, fused=fused) if silu else torch.addcmul(shift, x, scale)
+ 
+ 
++TUNE_FLOPS = 20e9
++"""Convs below this many FLOPs time their conv + bias plans on first use: cuDNN's first plan is up to 1.4x slower on the
++UNet's small maps (64 x 96, 320 -> 320: 0.228 vs 0.167 ms) and 5x on the 3-channel VAE stem; the larger VAE convs are
++within 1 %. Marigold 994 x 1482: 186.3 -> 180.1 ms, first call +0.34 s (all convs: 178.5 ms, +2.2 s; RTX 5060 Ti)."""
++
+ FLASH_MIN_TOKENS = 1024
+ """Tokens from which the flash kernel beats SDPA (361 tokens: slower; 5766: 1.7x)."""
+ 
+@@ -173,7 +178,10 @@ class Fast:
+             self.temb[t] = {r: r.conv1.bias + r.time_emb_proj(e)[0] for r in resnets}  # conv1 bias + projection
+ 
+     def conv(self, x: torch.Tensor, c: torch.nn.Conv2d, bias: torch.Tensor | None = None) -> torch.Tensor:
+-        """A 2-D conv as a cuDNN fp16-accumulate graph (bias, default `c.bias`, in the same plan), channels-last out."""
++        """A 2-D conv as a cuDNN fp16-accumulate graph (bias, default `c.bias`, in the same plan), channels-last out.
++
++        Below `TUNE_FLOPS` the plan is the fastest one timed on the geometry's first call (`tune`).
++        """
+         return cudnn_hacc.conv_half_acc(
+             x,
+             c.weight,
+@@ -182,6 +190,7 @@ class Fast:
+             list(c.stride),
+             list(c.dilation),
+             fuse_bias=True,
++            tune=2 * x[:, 0].numel() * c.weight.numel() < TUNE_FLOPS * c.stride[0] * c.stride[1],
+         )
+ 
+     def linear(
+diff --git a/tests/test_cudnn_hacc.py b/tests/test_cudnn_hacc.py
+index c0084ca77..f4e3df18a 100644
+--- a/tests/test_cudnn_hacc.py
++++ b/tests/test_cudnn_hacc.py
+@@ -305,6 +305,18 @@ def test_tuned_plan_matches_torch(conv: cudnn_hacc.CudnnHalfConv, dil: tuple[int
+         assert not buf[..., 40:].any()
+ 
+ 
++def test_tuned_bias_plan_matches_torch(conv: cudnn_hacc.CudnnHalfConv) -> None:
++    """`tune` + `fuse_bias`: the timed plan is a conv + bias plan (its own cache entry), ~ torch."""
++    x, wt = _xw(64, 80, c=32, k=5)
++    b = torch.randn(32, device="cuda", generator=torch.Generator("cuda").manual_seed(2)).half()
++    want = F.conv2d(x.float(), wt.float(), b.float(), 1, 2)
++    for _ in range(2):
++        y = conv.conv(x, wt, b, (2, 2), (1, 1), (1, 1), tune=True, fuse_bias=True)
++        torch.testing.assert_close(y.float(), want, rtol=0, atol=0.02 * float(want.abs().max()))
++    assert [k[0] for k in conv._plans] == ["conv_bias_tuned"]
++    assert next(iter(conv._plans.values())).bias
++
++
+ @pytest.mark.parametrize(
+     ("x", "k", "pad", "stride", "out_pad"),
+     [
