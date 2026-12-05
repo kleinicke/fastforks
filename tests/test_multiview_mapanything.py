@@ -3,13 +3,14 @@
 import math
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 
 from fastforks._core.errors import OptionsError
 from fastforks._core.kernels import linear
 from fastforks.kernels import map_geometry
-from fastforks.multiview.models.mapanything import model
+from fastforks.multiview.models.mapanything import mlx, model
 
 
 def test_stream_requires_cuda_before_checkpoint_load() -> None:
@@ -27,6 +28,14 @@ def test_glu_rows_fallback_matches_packed_swiglu() -> None:
     got = model.Kernels.swiglu_in(None, x, rows, model._w12_order("mlp.w12.bias", b, glu_rows=True))  # ty: ignore[invalid-argument-type]
     gate, up = torch.nn.functional.linear(x, w, b).chunk(2, -1)
     torch.testing.assert_close(got, torch.nn.functional.silu(gate) * up, atol=1e-6, rtol=1e-6)
+
+
+@pytest.mark.parametrize(("src", "dst"), [((392, 518), (120, 160)), ((518, 350), (301, 203)), ((14, 28), (97, 211))])
+def test_mlx_nearest_matches_torch(src: tuple[int, int], dst: tuple[int, int]) -> None:
+    # the MLX runner resizes the mask back to the input size on the host, picking torch's pixels
+    a = np.arange(2 * math.prod(src), dtype=np.float32).reshape(2, *src)
+    want = torch.nn.functional.interpolate(torch.from_numpy(a)[:, None], dst, mode="nearest")[:, 0]
+    np.testing.assert_array_equal(mlx.nearest(a, dst), want.numpy())
 
 
 @pytest.mark.gpu

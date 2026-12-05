@@ -92,6 +92,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "resplat-base-re10k@1",
         "anysplat@1",
         "triposr@1",
+        "mapanything-apache@1",
     ),
     "features": (
         "dinov2-vitb14@1",

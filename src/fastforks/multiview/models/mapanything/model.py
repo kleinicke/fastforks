@@ -30,8 +30,7 @@ from __future__ import annotations
 import contextlib
 import itertools
 import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
@@ -46,12 +45,13 @@ from fastforks.multiview._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.host_blocks import HostBlocks
 
+from .params import PATCH, Params, network_size
+
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable
 
     from fastforks.multiview._runner import Context
 
-PATCH = 14  # fixed: the DINOv2 ViT-g patch size
 DIM = 1536  # fixed: the DINOv2 ViT-g width (one checkpoint)
 HEADS = 24  # fixed: the DINOv2 ViT-g heads (one checkpoint)
 MEAN = (0.485, 0.456, 0.406)  # DINOv2 input normalisation
@@ -64,21 +64,6 @@ EDGE_NORMAL_DEG = 5.0  # fixed: upstream infer() default
 EDGE_DEPTH_RTOL = 0.03  # fixed: upstream infer() default
 HIGH_RES = 1_000_000  # fixed: upstream recovers intrinsics from 5 rays above this many pixels
 SMALL_WORK = 2.2e5  # fixed: B * N * C below this: torch SDPA (fastbb's threshold)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Load options."""
-
-    long_side: int  # network long side (rounded to a multiple of 14)
-    stream: bool = False
-
-
-def network_size(h: int, w: int, long_side: int) -> tuple[int, int]:
-    """Network input size for an `h x w` image: long side `long_side`, both sides multiples of 14."""
-    f = long_side / max(h, w)
-    hn, wn = (max(PATCH, round(v * f / PATCH) * PATCH) for v in (h, w))
-    return hn, wn
 
 
 # ------------------------------------------------------------------------------------- weights (checkpoint names)
@@ -835,43 +820,7 @@ class Kernels(_Base):
         return self.flash(q, k, v, d**-0.5).view(b, n, h * d)
 
 
-class _MlxPortable(_Common):
-    """Apple MLX: the network written in MLX operations (`mlx_net`) from the checkpoint's tensors."""
-
-    dtypes = ("float32", "float16")
-    module = Runner.module  # the MLX network is not exportable
-    CACHE_MB: ClassVar[dict[str, int]] = {"*": 128}  # the buffer cache this mode asks for, by variant ('*': all)
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        super().__init__(ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        path = ctx.weights()[0]
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda sd: mlx_net.MlxMapAnything(sd, ctx.dtype),
-            real=ctx.state_dict,
-            skeleton=lambda: mlx_port.header_skeleton(path),
-            sources=mlx_net.SOURCES,
-        )
-        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
-            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
-
-            request_cache(self, mb)
-
-    def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Images `[V, 3, h, w]` in [0, 1] (network size) -> the maps at the network size."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        out = {k: to_torch(v) for k, v in self.mlx(to_mx(x.float())).items()}
-        out["mask"] = out["mask"] > 0.5  # noqa: PLR2004 - 0 / 1
-        return out
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+# MLX: `mlx.RUNNERS` (torch-free)
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("predict",))}

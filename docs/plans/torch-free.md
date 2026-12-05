@@ -238,6 +238,8 @@ AnySplat followed (2026-12-05; `params.py`, `mlx.py` on `UnposedRunner`, which t
 
 TripoSR followed (2026-12-05; `params.py`, `mlx.py`): the antialiased resize is `mlx_resize.antialias_bilinear`, and `stereo/geometry/mesh_mlx.py` is `marching_cubes` for an MLX field (cube cases in a Metal kernel, edge numbering with MLX's GPU sort, faces and interpolation in NumPy; vertices and faces bit for bit, about twice as fast as torch's CPU one on a 256^3 field: 41-42 -> 22 ms; GPU scatter has no int64, hence NumPy after the sort). `Mesh` holds NumPy fields under NumPy outputs (`smooth` / `remove_islands` go through torch). Process start to first NumPy result 2.44-2.45 -> 1.82-1.83 s (float16) and 2.90-2.91 -> 2.27 s (float32); warm 1.47 -> 1.45-1.46 s and 1.86-1.87 -> 1.83-1.85 s, peak +3 MiB; outputs bit for bit. No `triposr@1` golden on this Mac.
 
+MapAnything followed (2026-12-05; `params.py`, `mlx.py` on `UnposedRunner`; `mlx_net` already had no torch): the host steps are the shared resizes plus a NumPy nearest resize of the mask with torch's pixel choice. All outputs bit for bit (float16 and float32; 4 views of 120x160, 2 at the network size 392x518, 3 of 480x640, 1 of 301x203); warm time and MLX peak unchanged. Process start to first NumPy result on the golden input 4.6-5.0 -> 3.4 s (float16, files cached; 7.1 -> 6.2 s when they are read again) and 10.4-10.9 -> 8.5-9.8 s (float32, mostly reading the weights).
+
 ## Status 2026-12-01: what is left
 
 Every task whose API takes images or arrays has torch-free MLX runners in `TORCH_FREE` except: `multiview`, `volume`,
