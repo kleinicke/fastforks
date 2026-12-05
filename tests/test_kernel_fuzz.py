@@ -226,6 +226,21 @@ def test_ocr_db_head(dev, seed):
 
 
 @pytest.mark.parametrize("seed", SEEDS)
+def test_ocr_softmax_best(dev, seed):
+    """The fused CTC tail matches `softmax(x + bias).max(-1)`: same index (first of ties), value within one fp16 ulp."""
+    r, g = _rng(seed, "softmax_best"), _gen(seed)
+    c, rows = r.choice((5, 37, 1001, 6906)), r.randint(1, 9)
+    x = (_randn(g, 2, rows, c) * 4).to(dev).half()
+    x[0, 0, 1::3] = x[0, 0].max()  # exact ties: the first one wins
+    x = x[..., r.randint(0, 1) :]  # an unaligned row start
+    b = None if r.random() < 0.5 else _randn(g, x.shape[-1]).to(dev).half()
+    p, k = ocr_levels.softmax_best(x, b)
+    ref_p, ref_k = F.softmax(x if b is None else x + b, -1).max(-1)
+    assert torch.equal(k, ref_k)
+    torch.testing.assert_close(p, ref_p.float(), rtol=1e-3, atol=0)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
 def test_ocr_cat_nhwc(dev, seed):
     """The channels-last concat equals `torch.cat` of nearest-upsampled (or 2 x 2 SAME max-pooled) maps bit for bit
     (cropped views, C % 8 != 0, extra free channels)."""

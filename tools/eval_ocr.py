@@ -55,12 +55,12 @@ def samples(every: int) -> list[tuple[Path, str]]:
 
 @torch.no_grad()
 def recognise(model, bgr: torch.Tensor) -> str:  # noqa: ANN001
-    from fastforks.ocr._runner import ctc_decode, rec_batches  # noqa: PLC0415
+    from fastforks.ocr._runner import ctc_decode_best, rec_batches  # noqa: PLC0415
 
     r = model._runner
     out = []
     for _, x in rec_batches([bgr], 8):
-        out += ctc_decode(r._recognise(x), r.chars)[0]
+        out += ctc_decode_best(*r._ctc_best(r._recognise(x)), r.chars)[0]
     return out[0]
 
 

@@ -714,3 +714,65 @@ extern "C" __global__ void __launch_bounds__(256)
     else
         db_head_tc<64>(x, w1s, w2s, b1s, bias2, y, H, W, npix);
 }
+
+// The greedy CTC step of fp16 logits rows [rows, C] (+ an fp16 bias [C], null: none, rounded to fp16 as PyTorch's add),
+// `F.softmax(x + b, -1).max(-1)` without the probability map: p = the largest fp16 probability (as float32), k its first
+// index. One block per row, read from DRAM once (the exp sum and the ties again from L2). PyTorch's probabilities are
+// fp16(exp(x_i - m) / s) with m the row maximum and s the float32 sum of exp(x_j - m), so the largest is fp16(1 / s) and
+// k the first i whose probability rounds to it (near-equal logits tie in fp16). s is summed in another order than
+// PyTorch's: p may differ in the last fp16 bit.
+__device__ __forceinline__ float block_reduce(float v, bool is_max, float* red) {
+    for (int o = 16; o; o >>= 1) {
+        const float u = __shfl_xor_sync(0xffffffffu, v, o);
+        v = is_max ? fmaxf(v, u) : v + u;
+    }
+    __syncthreads();
+    if ((threadIdx.x & 31) == 0) red[threadIdx.x >> 5] = v;
+    __syncthreads();
+    v = red[0];
+    for (int w = 1; w < int(blockDim.x >> 5); ++w) v = is_max ? fmaxf(v, red[w]) : v + red[w];
+    return v;
+}
+
+template <typename F>
+__device__ __forceinline__ void row_each(const __half* __restrict__ row, const __half* __restrict__ b, int C, F f) {
+    const auto at = [&](__half h, int i) {
+        f(b ? __half2float(__float2half_rn(__half2float(h) + __half2float(b[i]))) : __half2float(h), i);
+    };
+    const int head = min(C, int((16 - (reinterpret_cast<uintptr_t>(row) & 15)) & 15) >> 1);
+    const int vecs = (C - head) >> 3;
+    for (int i = threadIdx.x; i < head; i += blockDim.x) at(row[i], i);
+    const uint4* v = reinterpret_cast<const uint4*>(row + head);
+    for (int j = threadIdx.x; j < vecs; j += blockDim.x) {
+        const uint4 u = v[j];
+        const __half* h = reinterpret_cast<const __half*>(&u);
+#pragma unroll
+        for (int t = 0; t < 8; ++t) at(h[t], head + j * 8 + t);
+    }
+    for (int i = head + vecs * 8 + threadIdx.x; i < C; i += blockDim.x) at(row[i], i);
+}
+
+extern "C" __global__ void __launch_bounds__(256) softmax_best_f16(const __half* __restrict__ x, const __half* __restrict__ b,
+                                                                   float* __restrict__ p, int64_t* __restrict__ k, int C) {
+    __shared__ float red[8];
+    __shared__ int first;
+    const __half* row = x + int64_t(blockIdx.x) * C;
+    float m = -INFINITY, s = 0.f;
+    row_each(row, b, C, [&](float v, int) { m = fmaxf(m, v); });
+    m = block_reduce(m, true, red);
+    row_each(row, b, C, [&](float v, int) { s += expf(v - m); });
+    s = block_reduce(s, false, red);
+    const __half q = __float2half_rn(1.f / s);
+    if (threadIdx.x == 0) first = C;
+    __syncthreads();
+    int at = C;
+    row_each(row, b, C, [&](float v, int i) {
+        if (i < at && v >= m - 0.01f && __heq(__float2half_rn(expf(v - m) / s), q)) at = i;
+    });
+    atomicMin(&first, at);
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        p[blockIdx.x] = __half2float(q);
+        k[blockIdx.x] = first;
+    }
+}

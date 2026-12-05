@@ -30,6 +30,7 @@ SIGNATURES = (
         "cat_nhwc_f16": "piiiil" + "pillli" * 4,
         "conv_small_f16": "pppp" + "i" * 15,
         "db_head_f16": "pppppp" + "i" * 4,
+        "softmax_best_f16": "ppppi",
     }
     | {f"dw_nhwc{k}_f16": "ppppiiiiiiiil" for k in (5, 7, 9)}
     | {f"bias_{e}": "ppppiii" for e in _EPILOGUES}
@@ -209,6 +210,23 @@ def db_head(
     grid = (min(-(-npix // 128), 144), 1, 1)  # 8 warps x 16 pixels per block; each block stages the weights once
     load(x.device).launch("db_head_f16", grid, (256, 1, 1), x, w1, b1, w2, b2, y, h, wd, cin, npix)
     return y
+
+
+def softmax_best(x: torch.Tensor, bias: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor]:
+    """`F.softmax(x + bias, -1).max(-1)` of logits `[..., C]` (bias `[C]` or None), the values as float32.
+
+    fp16 CUDA: one launch, no `[..., C]` map stored; a value may differ from PyTorch's in the last fp16 bit (another
+    float32 sum order).
+    """
+    if x.dtype != torch.float16 or not x.is_cuda or (bias is not None and bias.dtype != x.dtype):
+        p, k = F.softmax(x if bias is None else x + bias, -1).max(-1)
+        return p.float(), k
+    x = x.contiguous()
+    p = torch.empty(x.shape[:-1], dtype=torch.float32, device=x.device)
+    k = torch.empty(x.shape[:-1], dtype=torch.int64, device=x.device)
+    b = None if bias is None else bias.contiguous()
+    load(x.device).launch("softmax_best_f16", (p.numel(), 1, 1), (256, 1, 1), x, b, p, k, x.shape[-1])
+    return p, k
 
 
 def cat_nhwc(xs: list[torch.Tensor], shifts: list[int], extra: int = 0) -> torch.Tensor:

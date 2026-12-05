@@ -130,7 +130,7 @@ class Portable(Runner):
         crops = line_crops(bgr, quads, self._crop_quads)
         texts, scores = [""] * len(crops), np.zeros(len(crops), np.float32)
         # every batch queued before the first is read back: decoding one batch on the host would idle the device
-        best = [(ids, ctc_best(recognise(x))) for ids, x in rec_batches(crops, REC_BATCH, self._rec_lines)]
+        best = [(ids, self._ctc_best(recognise(x))) for ids, x in rec_batches(crops, REC_BATCH, self._rec_lines)]
         for ids, (bp, bk) in best:
             t, s = ctc_decode_best(bp, bk, self.chars)
             for k, i in enumerate(ids):
@@ -151,8 +151,12 @@ class Portable(Runner):
         return self.det(x.to(self.dtype))[0]
 
     def _recognise(self, x: torch.Tensor) -> torch.Tensor:
-        """Class probabilities `[b, T, classes]` of a recogniser batch `[b, 3, 48, W]`."""
+        """Class probabilities `[b, T, classes]` of a recogniser batch `[b, 3, 48, W]` (`Kernels`: logits)."""
         return self.rec(x.to(self.dtype))
+
+    def _ctc_best(self, out: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """`ctc_best` of a `_recognise` output."""
+        return ctc_best(out)
 
     def _page_recogniser(self, _page: torch.Tensor, /) -> Callable[[torch.Tensor], torch.Tensor]:
         return self._recognise
@@ -717,6 +721,7 @@ class Kernels(Portable):
                 bb.layer_list = torch.nn.ModuleList(torch.nn.Identity() for _ in bb.layer_list)
                 self.det.head = _FvmDBHead(self.det.head)  # ty: ignore[invalid-assignment]
         self.det_graphs = SmallShapeGraphs(super()._detect, pixels=_DETECTOR_GRAPH_PIXELS)
+        self.rec.head.logits = True  # the softmax and the greedy step in one pass (`_ctc_best`)
         self.rec_graphs = SmallShapeGraphs(super()._recognise, pixels=2**22)
 
     _levels = staticmethod(ocr_levels.levels)
@@ -732,6 +737,9 @@ class Kernels(Portable):
 
     def _recognise(self, x: torch.Tensor) -> torch.Tensor:
         return self.rec_graphs(x)
+
+    def _ctc_best(self, out: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        return ocr_levels.softmax_best(out)
 
     def _page_recogniser(self, page: torch.Tensor, /) -> Callable[[torch.Tensor], torch.Tensor]:
         if page.shape[0] * page.shape[-2] * page.shape[-1] <= _DETECTOR_GRAPH_PIXELS:

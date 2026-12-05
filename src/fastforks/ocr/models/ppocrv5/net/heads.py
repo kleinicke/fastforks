@@ -112,6 +112,8 @@ class _Block(nn.Module):
 class CTCHead(nn.Module):
     """`EncoderWithSVTR` (dims 120, depth 2, kernel 1x3) + `Im2Seq` + `CTCHead`: `[B, C, 1, T]` -> probs `[B, T, K]`."""
 
+    logits = False  # True: the logits, without the softmax
+
     def __init__(self, cin: int, classes: int, dims: int = 120, hidden: int = 120, depth: int = 2) -> None:
         super().__init__()
         r = cin // 8
@@ -132,4 +134,5 @@ class CTCHead(nn.Module):
             t = blk(t)
         z = self.norm(t).reshape(b, h, w, c).permute(0, 3, 1, 2)
         z = self.conv1x1(self.conv4(torch.cat([x, self.conv3(z)], 1)))
-        return self.fc(z.squeeze(2).transpose(1, 2)).softmax(-1)
+        y = self.fc(z.squeeze(2).transpose(1, 2))
+        return y if self.logits else y.softmax(-1)

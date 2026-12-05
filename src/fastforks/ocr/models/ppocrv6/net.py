@@ -821,6 +821,23 @@ class Program(nn.Module):
         new = {"strides": list(attrs["strides"]), "padding": pads, "act": 0}
         return ("fvm_depthwise" if depthwise else "fvm_conv", ins, new, outs)
 
+    def logits_head(self) -> torch.Tensor | None:
+        """End the recogniser at its classifier's matmul: drop the trailing bias `add` and class `softmax`.
+
+        Returns the bias (None: no such tail, the program unchanged); `ocr_levels.softmax_best(out, bias)` gives the
+        decoding's `ctc_best`. Each of the two passes over the `[B, T, classes]` maps took ~0.4 ms per PP-OCRv6-medium
+        line batch.
+        """
+        (add, (x, b), _, (y,)), (soft, ins, attrs, outs) = self.steps[-2:]
+        if not (add == "add" and soft == "softmax" and ins == [y] and outs == [self.output_id] and b in self.bufs):
+            return None
+        bias = getattr(self, self.bufs[b])
+        if attrs["axis"] not in {-1, 2} or bias.dim() != 1:
+            return None
+        self.output_id = x
+        self.steps = self.steps[:-2]
+        return bias
+
     def se_gates(self) -> int:
         """Run each fp16 CUDA squeeze-excitation gate (1x1 relu, 1x1, hardsigmoid of a pooled map) as one `se_gate`.
 

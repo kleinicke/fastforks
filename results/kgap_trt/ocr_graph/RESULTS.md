@@ -346,3 +346,37 @@ Command: `TAG=2026-12-05r bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny
 
 Exactness: `test_ocr_conv_small` (now also Co 48 / 16 / 8) 40 seeds passed; ppocrv5/v6 + ocr fuzz tests 99 passed.
 GPU RTX 5060 Ti, 2026-12-05.
+
+## O72 fused CTC tail (2026-12-05)
+
+The recogniser ended with `add` (classifier bias) -> `softmax` over 6906 / 18710 classes -> `max(-1)` in the host
+decode: three passes over [B, T, C] fp16 plus two stored maps. `ocr_levels.softmax_best(x, bias)` does bias add (the
+fp16 rounding of PyTorch's half add), max, exp-sum and the first index whose fp16 probability equals the maximum one
+in one launch per row; `Program.logits_head` drops the trailing `add` + `softmax` of the ppocrv6 program, ppocrv5's
+`CTCHead.logits` drops its softmax (Kernels only; Portable unchanged). New unpublished ocr_levels id 6f3a0294ae75.
+
+`sb_bench.py` (GPU ms, median of 3 x 20; real logits of the text_page rec batches via `logits_head`):
+
+| input | add + softmax + max (before) | softmax_best (after) | exactness |
+|---|---|---|---|
+| random 6x337x18385 (+-bias) | 0.595 | 0.192 | bit-equal |
+| v6-medium batches 6x334..347x18710 | 1.00-1.04 | 0.247-0.253 | bit-equal |
+| v6-small batches | 1.00-1.05 | 0.245-0.254 | bit-equal |
+| v6-tiny batches 6x357..391x6906 | 0.39-0.43 | 0.080-0.089 | bit-equal |
+| v6-tiny batch 4x400 | 0.292 | 0.061 | k equal, one p 1 fp16 ulp off (sum order) |
+
+Command: `TAG=2026-12-05s bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv6-small@1 ppocrv6-medium@1
+ppocrv5-mobile@1 ppocrv5-server@1` (before = commit 8f4b142de; raw `../ocr_host/ab_2026-12-05s.jsonl`)
+
+| model | full before | full after | det | rec before | rec after | peak before/after MiB | first call s | texts |
+|---|---|---|---|---|---|---|---|---|
+| ppocrv6-tiny | 22.96 | 21.85 | 3.50 / 3.47 | 7.01 | 6.32 | 96 / 94 | 0.44 / 0.40 | identical |
+| ppocrv6-small | 39.38 | 36.41 | 4.21 / 4.22 | 21.54 | 18.54 | 181 / 126 | 0.25 / 0.24 | identical |
+| ppocrv6-medium | 77.12 | 74.17 | 12.76 / 12.77 | 52.90 | 49.84 | 254 / 254 | 0.27 / 0.25 | identical |
+| ppocrv5-mobile | 40.95 | 39.59 | 3.00 / 3.01 | 23.90 | 22.66 | 186 / 186 | 0.36 / 0.35 | identical |
+| ppocrv5-server | 100.64 | 99.19 | 24.56 / 24.57 | 62.98 | 61.52 | 376 / 376 | 0.21 / 0.20 | identical |
+
+v6-small and v6-medium full calls are now below the TRT pipeline estimate (38 / 83 ms); tiny 21.85 vs 20.
+Exactness: new `test_ocr_softmax_best` (ties, unaligned rows, +-bias; k equal, p within 1e-3 rel); ppocrv5/v6 tests
+incl. slow goldens + ocr fuzz 158 passed; policy/contract/docs: only the 2 known mlx contract failures.
+GPU RTX 5060 Ti, 2026-12-05.

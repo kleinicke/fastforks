@@ -89,6 +89,7 @@ class Kernels(Portable):
                 net.residual_adds()
         else:
             self.det.depthwise9_kernel()
+        self._rec_bias = self.rec.logits_head()  # the bias, softmax and greedy step in one pass (`_ctc_best`)
         self.det_graphs = SmallShapeGraphs(super()._detect, pixels=_DET_GRAPH_PIXELS)
         self.rec_graphs = SmallShapeGraphs(self._recognise_fp16, pixels=2**22)
 
@@ -97,6 +98,9 @@ class Kernels(Portable):
 
     def _recognise(self, x: torch.Tensor) -> torch.Tensor:
         return self.rec_graphs(x)
+
+    def _ctc_best(self, out: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        return super()._ctc_best(out) if self._rec_bias is None else ocr_levels.softmax_best(out, self._rec_bias)
 
     def _page_recogniser(self, page: torch.Tensor, /) -> Callable[[torch.Tensor], torch.Tensor]:
         if page.shape[0] * page.shape[-2] * page.shape[-1] <= _DET_GRAPH_PIXELS:
