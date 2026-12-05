@@ -207,3 +207,35 @@ Command: `TAG=2026-12-05m bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny
 (tiny full +0.17 ms is noise: same program, det and rec unchanged.) Exactness: new
 `test_fvm_convs_merge_parallel_convs` (5x5 + 5x1 + 1x5 group, two adds -> one fvm_conv, close to the unmerged
 reference); ppocrv6 tests + ocr fuzz tests 74 passed, texts identical. GPU RTX 5060 Ti, 2026-12-05.
+
+## DB head in one kernel (O67)
+
+New `ocr_levels.db_head_f16` (unpublished ocr_levels id d9b3d8955aa0): the DB head tail of the v6 detectors,
+conv transpose 2x2/2 (C -> C, bias, relu) -> conv transpose 2x2/2 (C -> 1) + bias -> sigmoid, in one launch; the
+2x middle map (C x 2H x 2W fp16) is never stored. One warp = 16 input pixels; both stages on tensor cores (mma
+m16n8k16, fp32 sums), the first stage's accumulator tile (+ bias, relu, rounded to fp16 as when stored) is the A
+operand of the second; weights staged once per block (grid capped at 144 blocks: 72 / 288 / 1152 measured, 144 or
+72 best). `Program._db_heads` matches fvm_convt (2x2, relu) -> conv2d_transpose (C,1,2,2) -> add (1 value) ->
+sigmoid, each output used once (C 16 / 24 / 32 / 64, else the unfused ops). A first CUDA-core version (one thread
+= one pixel x one tap) was compute bound on v6-medium (0.575 ms); the mma version replaced it.
+
+Step GPU time (`det_stem.py REF 400`, 1080x1920 text_page, sum of the replaced steps before):
+
+| model | before (fvm_convt + convt + add + sigmoid) | CUDA-core db_head | mma db_head |
+|---|---|---|---|
+| ppocrv6-tiny | ~0.33 ms | 0.079 | 0.064 |
+| ppocrv6-small | ~0.46 ms | 0.115 | 0.076 |
+| ppocrv6-medium | ~0.96 ms | 0.575 | 0.170 |
+
+Command: `TAG=2026-12-05n bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv6-small@1 ppocrv6-medium@1`
+(before = commit 781bd5174, after = working tree; raw `../ocr_host/ab_2026-12-05n.jsonl`)
+
+| model | full before | full after | det before | det after | rec before | rec after | peak before/after | texts |
+|---|---|---|---|---|---|---|---|---|
+| ppocrv6-tiny | 23.19 | 22.98 | 3.71 | 3.50 | 7.08 | 7.10 | 96 / 96 | identical |
+| ppocrv6-small | 40.57 | 40.20 | 4.83 | 4.51 | 22.08 | 22.11 | 181 / 181 | identical |
+| ppocrv6-medium | 79.99 | 79.24 | 14.75 | 14.05 | 53.58 | 53.34 | 286 / 286 | identical |
+
+Exactness: new `test_ocr_db_head` (C 16 / 24 / 32 / 64 vs an fp32 conv_transpose reference with the middle map
+rounded to fp16, atol 2e-3; None for unsupported C); ppocrv6 tests + ocr fuzz tests 77 passed, texts identical.
+GPU RTX 5060 Ti, 2026-12-05.

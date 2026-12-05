@@ -27,6 +27,7 @@ SIGNATURES = (
         "se_scale_f16": "ppppliliii",
         "cat_nhwc_f16": "piiil" + "pillli" * 4,
         "conv_small_f16": "pppp" + "i" * 14,
+        "db_head_f16": "pppppp" + "i" * 4,
     }
     | {f"dw_nhwc{k}_f16": "ppppiiiiiiiil" for k in (5, 7, 9)}
     | {f"bias_{e}": "ppppiii" for e in _EPILOGUES}
@@ -179,6 +180,31 @@ def conv_small(  # noqa: PLR0913 - the conv's operands and geometry
     load(x.device).launch(
         "conv_small_f16", grid, (256, 1, 1), x, wt, bias, y, h, wd, ci, co, r, s, *stride, *pad, p, q, act, total
     )
+    return y
+
+
+def db_head(
+    x: torch.Tensor, w1: torch.Tensor, b1: torch.Tensor, w2: torch.Tensor, b2: torch.Tensor
+) -> torch.Tensor | None:
+    """PP-OCR's DB head tail in one launch, the 2x middle map never stored.
+
+    Conv transpose 2x2/2 + bias + relu, conv transpose 2x2/2 to one map + bias, sigmoid. `x` channels-last fp16
+    `[N, C, H, W]` (C 16 / 24 / 32 / 64), `w1` `[(i, j, m), C, 1, 1]` and `b1` `[(i, j, m)]` (`fvm_convt`'s), `w2`
+    the second conv transpose's `[C, 1, 2, 2]`, `b2` one value. Returns `[N, 1, 4H, 4W]` (None if unsupported).
+    """
+    n, cin, h, wd = x.shape
+    cmid = w1.shape[0] // 4
+    if not (
+        cin in {16, 24, 32, 64} and cmid == cin and w1.shape == (4 * cmid, cin, 1, 1)
+        and w2.shape == (cmid, 1, 2, 2) and b1.numel() == 4 * cmid and b2.numel() == 1 and n * h * wd * 16 < 2**31
+        and x.is_cuda and all(t.dtype == torch.float16 and t.is_contiguous() for t in (w1, b1, w2, b2))
+        and x.dtype == torch.float16 and x.is_contiguous(memory_format=torch.channels_last)
+    ):  # fmt: skip
+        return None
+    y = torch.empty(n, 1, 4 * h, 4 * wd, dtype=x.dtype, device=x.device)
+    npix = n * h * wd
+    grid = (min(-(-npix // 128), 144), 1, 1)  # 8 warps x 16 pixels per block; each block stages the weights once
+    load(x.device).launch("db_head_f16", grid, (256, 1, 1), x, w1, b1, w2, b2, y, h, wd, cin, npix)
     return y
 
 

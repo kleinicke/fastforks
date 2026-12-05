@@ -207,6 +207,23 @@ def test_ocr_conv_small(dev, seed):
 
 
 @pytest.mark.parametrize("seed", SEEDS)
+def test_ocr_db_head(dev, seed):
+    """The fused DB head tail matches fp32 conv transposes (2x2/2 + bias + relu, 2x2/2 to one map + bias, sigmoid)."""
+    r, g = _rng(seed, "db_head"), _gen(seed)
+    c = m = r.choice((16, 24, 32, 64))
+    n, hgt, wid = r.choice((1, 2)), r.randint(1, 37), r.randint(1, 53)
+    x = _randn(g, n, c, hgt, wid).to(dev).half().contiguous(memory_format=CL)
+    wt1, b1 = (_randn(g, c, m, 2, 2) / c**0.5).to(dev).half(), _randn(g, m).to(dev).half()
+    wt2, b2 = (_randn(g, m, 1, 2, 2) / m**0.5).to(dev).half(), _randn(g, 1, 1, 1, 1).to(dev).half()
+    w1 = wt1.permute(2, 3, 1, 0).reshape(4 * m, c, 1, 1).contiguous()  # `fvm_convt`'s [(i, j, m), C, 1, 1]
+    got = ocr_levels.db_head(x, w1, b1.repeat(4), wt2, b2)
+    mid = F.conv_transpose2d(x.float(), wt1.float(), b1.float(), 2).relu().half().float()
+    ref = torch.sigmoid(F.conv_transpose2d(mid, wt2.float(), None, 2) + b2.float())
+    torch.testing.assert_close(got.float(), ref, rtol=0, atol=2e-3)
+    assert ocr_levels.db_head(x[:, :12].contiguous(memory_format=CL), w1[:, :12], b1.repeat(4), wt2, b2) is None
+
+
+@pytest.mark.parametrize("seed", SEEDS)
 def test_ocr_cat_nhwc(dev, seed):
     """The channels-last concat equals `torch.cat` of nearest-upsampled (or 2 x 2 SAME max-pooled) maps bit for bit
     (cropped views, C % 8 != 0)."""

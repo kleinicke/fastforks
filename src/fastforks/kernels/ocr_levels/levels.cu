@@ -566,3 +566,107 @@ extern "C" __global__ void __launch_bounds__(256)
     else
         conv_small_body<0, 0, 0>(x, ws, bias, y, H, W, Ci, Co, R, S, sh, sw, ph, pw, P, Q, act, total);
 }
+
+// PP-OCR's DB head tail: conv transpose 2x2/2 (C -> C, bias, relu) -> conv transpose 2x2/2 (C -> 1) + bias -> sigmoid,
+// the 2x middle map never stored. One warp = 16 input pixels, both stages on tensor cores (mma m16n8k16, fp32 sums):
+// [16 px, C] x [C, C] per first-stage tap s, the middle tile (+ bias, relu, rounded to fp16 as when it is stored) is
+// the A operand of [16 px, C] x [C, 4 (pad 8)]. x channels-last [N, H, W, C], w1 [(s, m), C], w2 [m, (e, f)].
+__device__ __forceinline__ void mma16816(float* c, const uint32_t* a, uint32_t b0, uint32_t b1) {
+    asm volatile(
+        "mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
+        : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
+        : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
+}
+
+__device__ __forceinline__ uint32_t relu_h2(float a, float b) {
+    const __half2 h = __floats2half2_rn(fmaxf(a, 0.f), fmaxf(b, 0.f));
+    return *reinterpret_cast<const uint32_t*>(&h);
+}
+
+template <int C>
+__device__ __forceinline__ void db_head_tc(const __half* __restrict__ x, const __half* w1s, const __half* w2s,
+                                           const float* b1s, float b2, __half* __restrict__ y, int H, int W, int npix) {
+    constexpr int KS = (C + 15) / 16, NT = C / 8, KS2 = (NT + 1) / 2, LD = KS * 16 + 8, LD2 = KS2 * 16 + 8;
+    const int lane = threadIdx.x & 31, g = lane >> 2, t = lane & 3;
+    const int warps = gridDim.x * (blockDim.x >> 5);
+    const auto ld = [&](int p, int k) -> uint32_t {
+        return p < npix && k < C ? *reinterpret_cast<const uint32_t*>(x + (size_t)p * C + k) : 0u;
+    };
+    for (int tile = blockIdx.x * (blockDim.x >> 5) + (threadIdx.x >> 5); tile * 16 < npix; tile += warps) {
+        const int p0 = tile * 16 + g, p1 = p0 + 8;
+        uint32_t a[KS][4];
+#pragma unroll
+        for (int ks = 0; ks < KS; ++ks) {
+            const int k = ks * 16 + 2 * t;
+            a[ks][0] = ld(p0, k), a[ks][1] = ld(p1, k), a[ks][2] = ld(p0, k + 8), a[ks][3] = ld(p1, k + 8);
+        }
+#pragma unroll
+        for (int s = 0; s < 4; ++s) {
+            float c[NT][4];
+#pragma unroll
+            for (int nt = 0; nt < NT; ++nt) {
+                c[nt][0] = c[nt][1] = c[nt][2] = c[nt][3] = 0.f;
+                const __half* wr = w1s + (s * C + nt * 8 + g) * LD + 2 * t;
+#pragma unroll
+                for (int ks = 0; ks < KS; ++ks)
+                    mma16816(c[nt], a[ks], *reinterpret_cast<const uint32_t*>(wr + ks * 16),
+                             *reinterpret_cast<const uint32_t*>(wr + ks * 16 + 8));
+            }
+            uint32_t m[KS2][4];
+#pragma unroll
+            for (int nt = 0; nt < NT; ++nt) {
+                const float bb0 = b1s[s * C + nt * 8 + 2 * t], bb1 = b1s[s * C + nt * 8 + 2 * t + 1];
+                m[nt / 2][(nt & 1) * 2] = relu_h2(c[nt][0] + bb0, c[nt][1] + bb1);
+                m[nt / 2][(nt & 1) * 2 + 1] = relu_h2(c[nt][2] + bb0, c[nt][3] + bb1);
+            }
+            if (NT & 1) m[KS2 - 1][2] = m[KS2 - 1][3] = 0u;
+            float o[4] = {0.f, 0.f, 0.f, 0.f};
+            const __half* wr = w2s + g * LD2 + 2 * t;
+#pragma unroll
+            for (int ks = 0; ks < KS2; ++ks)
+                mma16816(o, m[ks], *reinterpret_cast<const uint32_t*>(wr + ks * 16),
+                         *reinterpret_cast<const uint32_t*>(wr + ks * 16 + 8));
+            if (t < 2) {  // columns e = 2t, 2t + 1: output row 2 (2h + i) + t, columns 2 (2w + j) + (0, 1)
+                const int OW = 4 * W;
+#pragma unroll
+                for (int r = 0; r < 2; ++r) {
+                    const int p = r ? p1 : p0;
+                    if (p >= npix) continue;
+                    const int hw = H * W, n = p / hw, q = p - n * hw, h = q / W, w = q - h * W;
+                    const int row = 2 * (2 * h + (s >> 1)) + t, col = 2 * (2 * w + (s & 1));
+                    const float v0 = 1.f / (1.f + __expf(-(o[2 * r] + b2))), v1 = 1.f / (1.f + __expf(-(o[2 * r + 1] + b2)));
+                    *reinterpret_cast<__half2*>(y + (size_t)n * hw * 16 + (size_t)row * OW + col) = __floats2half2_rn(v0, v1);
+                }
+            }
+        }
+    }
+}
+
+extern "C" __global__ void __launch_bounds__(256)
+    db_head_f16(const __half* __restrict__ x, const __half* __restrict__ w1, const __half* __restrict__ b1,
+                const __half* __restrict__ w2, const __half* __restrict__ b2, __half* __restrict__ y, int H, int W,
+                int C, int npix) {
+    __shared__ __align__(16) __half w1s[4 * 64 * 72];
+    __shared__ __align__(16) __half w2s[8 * 72];
+    __shared__ float b1s[256];
+    const int ks = (C + 15) / 16, ld = ks * 16 + 8, ld2 = ((C / 8 + 1) / 2) * 16 + 8;
+    for (int j = threadIdx.x; j < 4 * C * ld; j += blockDim.x) {
+        const int row = j / ld, k = j - row * ld;
+        w1s[j] = k < C ? w1[row * C + k] : __float2half(0.f);
+    }
+    for (int j = threadIdx.x; j < 8 * ld2; j += blockDim.x) {
+        const int e = j / ld2, k = j - e * ld2;
+        w2s[j] = e < 4 && k < C ? w2[k * 4 + e] : __float2half(0.f);
+    }
+    for (int j = threadIdx.x; j < 4 * C; j += blockDim.x) b1s[j] = __half2float(b1[j]);
+    __syncthreads();
+    const float bias2 = __half2float(*b2);
+    if (C == 16)
+        db_head_tc<16>(x, w1s, w2s, b1s, bias2, y, H, W, npix);
+    else if (C == 24)
+        db_head_tc<24>(x, w1s, w2s, b1s, bias2, y, H, W, npix);
+    else if (C == 32)
+        db_head_tc<32>(x, w1s, w2s, b1s, bias2, y, H, W, npix);
+    else
+        db_head_tc<64>(x, w1s, w2s, b1s, bias2, y, H, W, npix);
+}

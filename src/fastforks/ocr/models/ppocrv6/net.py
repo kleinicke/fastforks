@@ -263,6 +263,19 @@ def _fvm_convt(x, w, bias, *, kernel, act):
     return out.permute(0, 3, 1, 2)
 
 
+@_op("db_head")
+def _db_head(x, w1, b1, w2, b2):
+    """`fvm_convt` (relu), a 2x2 stride-2 conv transpose to one map, its bias and a sigmoid in one `ocr_levels` launch.
+
+    PP-OCR's DB head tail; the 2x middle map (64 channels at 544x960 for PP-OCRv6-medium) is never stored.
+    """
+    y = ocr_levels.db_head(x, w1, b1, w2, b2)
+    if y is None:
+        mid = _fvm_convt(x, w1, b1, kernel=[2, 2], act=1)
+        y = torch.sigmoid(_convt(mid, w2, strides=[2, 2], paddings=[0, 0], dilations=[1, 1], groups=1) + b2)
+    return y
+
+
 @_op("depthwise9")
 def _depthwise9(x, w, bias=None, **_):
     """A depthwise 9x9 convolution (stride 1, padding 4) on the `ocr_levels` CUDA kernel."""
@@ -642,8 +655,33 @@ class Program(nn.Module):
                 continue
             steps.append(fused or (name, ins, attrs, outs))
             n, skip = n + (fused is not None), 2 * (fused is not None and fused[0] == "fvm_convt")
-        self.steps = _relu_epilogues(steps, uses, self.output_id)
+        self.steps = self._db_heads(_relu_epilogues(steps, uses, self.output_id), uses)
         return n
+
+    def _db_heads(self, steps: list[_Step], uses: dict[int, int]) -> list[_Step]:
+        """Fold PP-OCR's DB head tail into one `db_head`, each step the sole user of the one before.
+
+        `fvm_convt` (relu), a 2x2 stride-2 conv transpose to one map, a scalar bias add, a sigmoid.
+        """
+        out: list[_Step] = []
+        for step in steps:
+            name, ins, _, outs = step
+            if name == "sigmoid" and len(out) >= 3:  # noqa: PLR2004
+                (a, a_ins, a_at, a_outs), (t, t_ins, t_at, t_outs), (d, d_ins, _, d_outs) = out[-3:]
+                b = [i for i in d_ins if i != t_outs[0]]
+                w2 = getattr(self, self.bufs[t_ins[1]]) if t == "conv2d_transpose" and t_ins[1] in self.bufs else None
+                if (
+                    a == "fvm_convt" and a_at == {"kernel": [2, 2], "act": 1} and w2 is not None
+                    and w2.shape[1:] == (1, 2, 2) and list(t_at["strides"]) == [2, 2]
+                    and _pad(t_at["paddings"]) == (0, 0) and t_at["groups"] == 1 and list(t_at["dilations"]) == [1, 1]
+                    and t_ins[0] == a_outs[0] and d == "add" and len(b) == 1 and b[0] in self.bufs
+                    and getattr(self, self.bufs[b[0]]).numel() == 1 and ins == d_outs
+                    and uses[a_outs[0]] == uses[t_outs[0]] == uses[d_outs[0]] == 1
+                ):  # fmt: skip
+                    out[-3:] = [("db_head", [*a_ins, t_ins[1], b[0]], {}, outs)]
+                    continue
+            out.append(step)
+        return out
 
     def _centred_conv(self, ins: list[int], attrs: dict[str, Any], uses: dict[int, int]) -> bool:
         """A stride-1 biased convolution with odd kernel sizes and centred zero padding, its weight used once."""
