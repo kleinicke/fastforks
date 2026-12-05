@@ -61,3 +61,25 @@ Goldens 4/4 (no record change). Pitfall found: folding with autograd on kept the
 Remaining det (45.7 ms): cuDNN 9x9 LKPAN convs 11.0 ms (near the fp16 tensor peak for their FLOPs), nearest upsample
 5.7, cat 6.8, cuDNN padding 2.3, ConvTranspose dgrad 2.2, affine_act8 2.2 (IntraCL / head BN), clamp 1.9.
 Remaining rec (63 ms): fvm convs 37, dwconv 8.7, slice copies 6.2, identity adds 2.7, CTC fc GEMM (align1) 1.8, softmax 1.5.
+
+# O83 ppocrv5-server: HGNet blocks chained through their buffers, int64 slice copies (2026-12-05)
+
+- GPU RTX 5060 Ti, before = 7031e81ca, after = working tree of that commit + this change (commit in LOG 92). Page 1080x1920 `text_page`, fp16 kernels.
+- Command: `TAG=2026-12-05zf bash results/kgap_trt/ocr_host/ab_host.sh ppocrv5-server@1` (raw `../ocr_host/ab_2026-12-05zf.jsonl`;
+  first try without the in-place add: `ab_2026-12-05ze.jsonl`, peak 397 MiB, rejected).
+- Exactness: `o83_dump.py` before (SRC = `git archive 7031e81ca`) and after, `o83_cmp.py`: det map, rec logits (graph path 6x48x2688 and eager 4x48x1200) bitwise equal.
+  Copy micro-bench: `o83_copy_bench.py` -> `o83_copy_bench_2026-12-05.log`.
+
+| | before | after |
+|---|---|---|
+| full call (ms) | 95.98 | 93.27 |
+| detector (ms) | 24.55 | 24.40 |
+| recogniser, 4 batches (ms) | 61.43 | 59.03 |
+| peak over resident (MiB) | 366 | 348 |
+| texts md5 | aca7407014 | aca7407014 |
+
+Change (`_FvmHGBlock`): a block followed by another block of its stage writes its excitation conv straight into the first
+channels of the next block's concat buffer (`conv_fused_into`, identity added in place), so the next block skips its
+input copy (rec stage 3: 2 x 266 us per batch). The light layers' dwconv outputs are copied into their slices as int64 words
+(192 channels: 22.4 -> 10.2 us per copy, 24 per batch). The excitation's packed temporary is gone, so peak drops too.
+Rec batch vs TRT: 16.16 -> ~15.5 ms (TRT 13.44); the rest is the post-activation identity adds (gated fused conv+add binary) and fvm conv tiles.

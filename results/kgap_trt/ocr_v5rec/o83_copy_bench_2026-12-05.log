@@ -1,0 +1,5 @@
+n6 c512 k192 h6 w672: slice k fp16 22.4 us int64 10.3 us | x copy fp16 133.6 int64 126.6 | equal True
+n6 c1024 k192 h6 w672: slice k fp16 22.4 us int64 10.2 us | x copy fp16 265.8 int64 260.8 | equal True
+n6 c1024 k384 h3 w672: slice k fp16 22.4 us int64 10.2 us | x copy fp16 134.6 int64 126.4 | equal True
+add c1024 h6: packed 374.6 us, into slice 375.2 us, slice copy 265.6 us
+add c2048 h3: packed 375.1 us, into slice 376.3 us, slice copy 267.2 us

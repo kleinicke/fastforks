@@ -339,7 +339,8 @@ class _FvmHGBlock(torch.nn.Module):
     """A `_HGBlock` on `_FvmConvBN` layers without the concatenation: the same values, written in place.
 
     Each layer writes its output into its channel slice of one channels-last buffer (`conv_fused_into`; a light
-    layer's output is copied there) and the next layer reads the slice in place.
+    layer's output is copied there) and the next layer reads the slice in place. With `next_mid` set (the next block of
+    the stage) the output goes straight into the first channels of the next block's buffer, which then skips its copy.
     """
 
     def __init__(self, block: _HGBlock) -> None:
@@ -347,11 +348,16 @@ class _FvmHGBlock(torch.nn.Module):
         self.layers, self.squeeze, self.excitation = block.layers, block.squeeze, block.excitation
         self.identity = block.identity
         self.mid = sum(_out_channels(m) for m in block.layers)
+        self.next_mid = 0
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         n, c, h, w = x.shape
-        buf = torch.empty((n, c + self.mid, h, w), dtype=x.dtype, device=x.device, memory_format=_CL)
-        buf[:, :c].copy_(x)
+        wide = c + self.mid
+        if x.stride() == (wide * h * w, 1, wide * w, wide):  # the previous block wrote x into this block's buffer
+            buf = x.as_strided((n, wide, h, w), x.stride())
+        else:
+            buf = torch.empty((n, wide, h, w), dtype=x.dtype, device=x.device, memory_format=_CL)
+            _copy_cl(buf[:, :c], x)
         y, o = x, c
         for layer in self.layers:
             k = _out_channels(layer)
@@ -359,10 +365,24 @@ class _FvmHGBlock(torch.nn.Module):
             if isinstance(layer, _FvmConvBN):
                 conv_ops.conv_fused_into(y, layer.weight, layer.bias, None, layer.padding, layer.stride, layer.act, out)
             else:
-                out.copy_(layer(y))
+                _copy_cl(out, layer(y))
             y, o = out, o + k
-        y = self.excitation(self.squeeze(buf))
-        return y + x if self.identity else y
+        y, e = self.squeeze(buf), self.excitation
+        if not self.next_mid:
+            y = e(y)
+            return y + x if self.identity else y
+        k = e.out_channels
+        out = torch.empty((n, k + self.next_mid, h, w), dtype=x.dtype, device=x.device, memory_format=_CL)[:, :k]
+        conv_ops.conv_fused_into(y, e.weight, e.bias, None, e.padding, e.stride, e.act, out)
+        return out.add_(x) if self.identity else out
+
+
+def _copy_cl(out: torch.Tensor, src: torch.Tensor) -> None:
+    """`out.copy_(src)` into a channel slice of a channels-last fp16 buffer, as int64 words (22 -> 10 us at 192 ch)."""
+    if src.is_contiguous(memory_format=_CL) and src.shape[1] % 4 == 0 and out.storage_offset() % 4 == 0:
+        out.permute(0, 2, 3, 1).view(torch.int64).copy_(src.permute(0, 2, 3, 1).view(torch.int64))
+    else:
+        out.copy_(src)
 
 
 def _out_channels(layer: torch.nn.Module) -> int:
@@ -385,7 +405,17 @@ def fvm_conv_bns(net: torch.nn.Module) -> int:
             convs = [m for m in child.modules() if isinstance(m, (ConvBN, _FvmConvBN))]
             if isinstance(child, _HGBlock) and all(isinstance(m, _FvmConvBN) for m in convs):
                 setattr(parent, name, _FvmHGBlock(child))
+    _chain_hg_blocks(net)
     return n
+
+
+def _chain_hg_blocks(net: torch.nn.Module) -> None:
+    """Let each `_FvmHGBlock` followed by another one in a stage write its output into that block's buffer."""
+    for stage in net.modules():
+        if isinstance(stage, torch.nn.Sequential):
+            for a, b in itertools.pairwise(stage):
+                if isinstance(a, _FvmHGBlock) and isinstance(b, _FvmHGBlock):
+                    a.next_mid = b.mid
 
 
 def fvm_rep_layers(net: torch.nn.Module) -> None:
