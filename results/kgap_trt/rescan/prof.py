@@ -35,7 +35,7 @@ with torch.inference_mode():
     torch.cuda.synchronize()
     first = time.perf_counter() - t
     if len(sys.argv) > 6:  # every output tensor, flattened into one float32 vector (cmp.py)
-        y = next((getattr(out, k) for k in ("labels", "mask", "features", "depth", "flow", "image") if hasattr(out, k)), out)
+        y = next((getattr(out, k) for k in ("labels", "mask", "features", "depth", "flow", "image") if getattr(out, k, None) is not None), out)
         ts = [y] if isinstance(y, torch.Tensor) else list(y)
         torch.save(torch.cat([t.float().flatten().cpu() for t in ts if isinstance(t, torch.Tensor)]), sys.argv[6])
     for _ in range(3):
