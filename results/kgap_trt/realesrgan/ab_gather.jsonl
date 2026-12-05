@@ -1,0 +1,6 @@
+{"side": "before", "ref": "realesrgan-x4plus", "input": "512x512", "ms": 213.402, "rounds": [213.045, 213.402, 213.834], "first_call_s": 0.273, "load_s": 1.01, "resident_mib": 35, "peak_over_resident_mib": 305.5}
+{"side": "after", "ref": "realesrgan-x4plus", "input": "512x512", "ms": 210.294, "rounds": [209.5, 210.294, 211.121], "first_call_s": 0.274, "load_s": 0.71, "resident_mib": 35, "peak_over_resident_mib": 305.5}
+{"side": "before", "ref": "realesrgan-x4plus-anime-6b", "input": "512x512", "ms": 70.972, "rounds": [70.932, 70.972, 70.979], "first_call_s": 0.134, "load_s": 0.69, "resident_mib": 12, "peak_over_resident_mib": 305.5}
+{"side": "after", "ref": "realesrgan-x4plus-anime-6b", "input": "512x512", "ms": 67.426, "rounds": [67.185, 67.426, 67.5], "first_call_s": 0.131, "load_s": 0.57, "resident_mib": 12, "peak_over_resident_mib": 305.5}
+{"side": "before", "ref": "realesrgan-x2plus", "input": "512x512", "ms": 53.523, "rounds": [53.518, 53.523, 53.543], "first_call_s": 0.076, "load_s": 1.14, "resident_mib": 35, "peak_over_resident_mib": 165.6}
+{"side": "after", "ref": "realesrgan-x2plus", "input": "512x512", "ms": 52.577, "rounds": [52.575, 52.577, 52.743], "first_call_s": 0.076, "load_s": 0.74, "resident_mib": 35, "peak_over_resident_mib": 178.8}
