@@ -367,6 +367,10 @@ class ReCoVEr(nn.Module):
 
     upsample = staticmethod(_upsample)
 
+    def mask(self, net: torch.Tensor) -> torch.Tensor:
+        """The convex upsampling logits."""
+        return 0.25 * self.upsample_weight(net)
+
     def forward(self, image1: torch.Tensor, image2: torch.Tensor, iters: int) -> torch.Tensor:
         """Flow after `iters` updates, float32 `[B, 2, H, W]`; runs in the dtype of the weights."""
         dt = self.init_conv.weight.dtype
@@ -377,5 +381,4 @@ class ReCoVEr(nn.Module):
         for _ in range(iters):
             net = self.update_block(net, context, corr_term, to_run_dtype(flow, dt))
             flow = flow + to_float32(self.delta(net))
-        mask = 0.25 * self.upsample_weight(net)
-        return self.upsample(flow, to_float32(mask))
+        return self.upsample(flow, to_float32(self.mask(net)))
