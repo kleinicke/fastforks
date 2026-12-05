@@ -178,3 +178,21 @@ Tests: OCR tests + slow goldens + OCR fuzz 103 passed; policy/contract/docs 2856
 | ppocrv5-mobile | 36.82 | 36.43 | 3.01 = | 22.51 -> 22.53 | 177 = | identical |
 
 Tests: OCR tests + slow goldens + OCR fuzz 103 passed (MLX host test skipped: no mlx here).
+
+# ppocr host: unclip area, perimeter and paths of all boxes at once (O81), 2026-12-05
+
+- Base commit: 490907590; command `TAG=2026-12-05zb bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv6-small@1 ppocrv6-medium@1 ppocrv5-mobile@1`
+  (raw `ab_2026-12-05zb.jsonl`; same GPU, image and protocol as above).
+- `_contour_area` / `_arc_length` per box (NumPy scalar ops) -> `_area_length` over all candidate boxes: float32 sides
+  and lengths, exact float64 cross products, the same corner-by-corner float64 sums; integer paths by one truncating cast.
+- CPU bench `o81_area_bench.py` (old = base commit): 12 dumped pages (box_thresh as set, 0.0 and 0.9) and 20000 random
+  quad batches bitwise equal; boxes_from_rows -0.26 to -0.39 ms per page (`o81_area_bench_2026-12-05.log`).
+
+| model | full before | full after | det | rec | peak | texts |
+|---|---|---|---|---|---|---|
+| ppocrv6-tiny | 18.35 | 18.21 | 3.34 -> 3.39 | 5.36 -> 5.38 | 82 = | identical |
+| ppocrv6-small | 33.14 | 32.76 | 4.21 = | 18.37 -> 18.38 | 114 = | identical |
+| ppocrv6-medium | 71.24 | 70.88 | 12.77 = | 49.69 -> 49.72 | 242 = | identical |
+| ppocrv5-mobile | 36.41 | 36.17 | 3.01 = | 22.65 = | 177 = | identical |
+
+Tests: OCR tests + slow goldens + OCR fuzz 103 passed (MLX host test skipped: no mlx here).

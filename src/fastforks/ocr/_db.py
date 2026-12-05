@@ -446,23 +446,15 @@ def offset_round(  # noqa: C901 - Clipper ClipperOffset.DoOffset (round joins), 
     return out
 
 
-def _contour_area(box: np.ndarray) -> float:
-    prev = box[-1]
-    a = 0.0
-    for p in box:
-        a += float(prev[0]) * float(p[1]) - float(prev[1]) * float(p[0])
-        prev = p
-    return abs(a * 0.5)
-
-
-def _arc_length(box: np.ndarray) -> float:
-    prev = box[-1]
-    total = 0.0
-    for p in box:
-        d = p - prev  # float32
-        total += float(np.sqrt(d[0] * d[0] + d[1] * d[1]))
-        prev = p
-    return total
+def _area_length(box: np.ndarray) -> tuple[list[float], list[float]]:
+    """`cv2.contourArea` and closed `cv2.arcLength` of `[N, 4, 2]` float32 quads, each summed corner by corner."""
+    prev = np.roll(box, 1, 1)
+    d = box - prev  # float32 sides, float32 lengths
+    side = np.sqrt(d[..., 0] * d[..., 0] + d[..., 1] * d[..., 1]).astype(np.float64)
+    b, p = box.astype(np.float64), prev.astype(np.float64)
+    t = p[..., 0] * b[..., 1] - p[..., 1] * b[..., 0]  # exact float32 products
+    area = np.abs((((t[:, 0] + t[:, 1]) + t[:, 2]) + t[:, 3]) * 0.5)
+    return area.tolist(), (((side[:, 0] + side[:, 1]) + side[:, 2]) + side[:, 3]).tolist()
 
 
 def boxes_from_rows(  # noqa: PLR0913 - DBPostProcess settings
@@ -481,14 +473,15 @@ def boxes_from_rows(  # noqa: PLR0913 - DBPostProcess settings
         return np.zeros((0, 4, 2), np.int16), np.zeros(0)
     box, sside = mini_boxes(min_area_rect([_component_hull(c) for c in comps]))
     keep, scores, grown = [], [], []
-    for i in np.flatnonzero(sside >= min_size):
+    cand = np.flatnonzero(sside >= min_size)
+    area, length = _area_length(box[cand])
+    paths = box[cand].astype(np.int64).tolist()  # pyclipper truncates float coordinates
+    for j, i in enumerate(cand.tolist()):
         score = box_score(pred, box[i])
         if box_thresh > score:
             continue
-        b = box[i]
-        distance = _contour_area(b) * unclip_ratio / _arc_length(b)
-        path = [(int(x), int(y)) for x, y in b]  # pyclipper truncates float coordinates
-        grown.append(_union_hull(offset_round(path, distance)))
+        distance = area[j] * unclip_ratio / length[j]
+        grown.append(_union_hull(offset_round([(x, y) for x, y in paths[j]], distance)))
         keep.append(i)
         scores.append(score)
     if not keep:
