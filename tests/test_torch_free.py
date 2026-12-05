@@ -87,6 +87,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "patchmatchnet@1",
         "mvsanywhere@1",
         "mvsplat-re10k@1",
+        "depthsplat-small-re10k@1",
     ),
     "features": (
         "dinov2-vitb14@1",

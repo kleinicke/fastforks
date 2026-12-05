@@ -230,6 +230,8 @@ Posed models as array runners: `multiview/_api._host_camera` / `_host_depth_rang
 
 MVSplat followed (2026-12-05): `params.py`, `harmonics.py` and `mlx.py`; the splat families' NumPy host steps are in `multiview/_splat.py` (cameras, sigmoids and 3-vector norms with torch's CPU arithmetic, the decode run view by view on threads so warm calls stay at the torch decode's time), the antialiased bicubic resize is `mlx_resize.antialias_bicubic`, and `Gaussians.save` works on NumPy fields. M1 Pro, 4 views of 120x160, process start to first NumPy result 1.0-1.2 -> 0.57-0.69 s; float32 outputs bit for bit.
 
+DepthSplat followed (2026-12-05) in the same way (`params.py`, `harmonics.py`, `mlx.py`): process start to first NumPy result 1.06-1.13 -> 0.57-0.70 s. Its Gaussian scales go through softplus, which torch evaluates with its own vectorised routine even on slices; NumPy's is within one float32 step (about 11 % of the values), everything else float32 is bit for bit. `Gaussians` is converted with its result from NumPy fields too (`_holds_outputs`), so torch results of array runners hold tensors.
+
 ## Status 2026-12-01: what is left
 
 Every task whose API takes images or arrays has torch-free MLX runners in `TORCH_FREE` except: `multiview`, `volume`,
