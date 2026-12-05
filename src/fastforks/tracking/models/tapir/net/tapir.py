@@ -206,6 +206,19 @@ def map_coordinates_2d(feats: torch.Tensor, coords: torch.Tensor) -> torch.Tenso
     return out.permute(0, 2, 3, 1).reshape(n, t, p, s, -1).permute(0, 2, 1, 3, 4)
 
 
+def correlate(grid: torch.Tensor, coords: torch.Tensor, q: torch.Tensor) -> torch.Tensor:
+    """Correlations `[B, P, T, S]` of the query features `q` `[B, P, C]` (or per frame `[B, P, T, C]`) with `grid`
+    `[B, T, H, W, C]` sampled at `coords` `[B, P, T, S, 2]` (`map_coordinates_2d`)."""
+    neighborhood = map_coordinates_2d(grid, coords)
+    # fastforks: on MPS the correlations of the fp32 neighbourhoods run in fp32 outside autocast (its fp16 casts of
+    # the strided neighbourhoods ran 4x slower than the fp32 product)
+    mps = grid.device.type == "mps"
+    with torch.autocast("mps", enabled=False) if mps else contextlib.nullcontext():
+        if mps:
+            neighborhood, q = neighborhood.float(), q.float()
+        return torch.einsum("bnfsc,bnc->bnfs" if q.ndim == 3 else "bnfsc,bnfc->bnfs", neighborhood, q)
+
+
 def soft_argmax(heat: torch.Tensor, threshold: float = 5) -> torch.Tensor:
     """`(x, y)` `[B, N, T, 2]` (grid cells, centres at +0.5): the mean of `heat` within `threshold` of its argmax."""
     b, n, t, h, w = heat.shape
@@ -239,6 +252,7 @@ class TAPIR(nn.Module):
         dim = 4 + HIRES + LOWRES
         self.torch_pips_mixer = PIPSMLPMixer(dim + (pyramid_level + 2) * 49, dim)
         self.extra_convs = ExtraConvs() if extra_convs else None
+        self.correlate = correlate  # fastforks: `(grid, coords, q)` -> the local correlations; the kernels runner swaps it
 
     def frame_features(self, frames: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Unit-normalised (hires, lowres) NHWC features of frames `[N, 3, 256, 256]` in `[-1, 1]`."""
@@ -294,20 +308,10 @@ class TAPIR(nn.Module):
             torch.meshgrid(torch.arange(-3, 4, device=points.device), torch.arange(-3, 4, device=points.device), indexing="ij"), -1
         ).reshape(-1, 2)  # fastforks: made on the device (was made on the CPU, then uploaded: a host sync)
         corrs = []
-        # fastforks: on MPS the correlations of the fp32 neighbourhoods run in fp32 outside autocast (its fp16 casts of
-        # the strided neighbourhoods ran 4x slower than the fp32 product)
-        mps = points.device.type == "mps"
-        region = torch.autocast("mps", enabled=False) if mps else contextlib.nullcontext()
         for i, (query, grid) in enumerate(zip(queries, pyramid, strict=True)):
             yx = (points * device_tensor([grid.shape[3] / SIZE, grid.shape[2] / SIZE], device=points.device)).flip(-1)  # fastforks: no host sync (a pageable upload syncs the host)
-            neighborhood = map_coordinates_2d(grid, yx[:, :, :, None] + ctx)
             q = query if last is None else last[..., :HIRES] if i == 0 else last[..., HIRES:]
-            with region:
-                if mps:
-                    neighborhood, q = neighborhood.float(), q.float()
-                eq = "bnfsc,bnc->bnfs" if last is None else "bnfsc,bnfc->bnfs"
-                corrs.append(torch.einsum(eq, neighborhood, q))
-            del neighborhood
+            corrs.append(self.correlate(grid, yx[:, :, :, None] + ctx, q))
         if last is None:
             feats = torch.cat([queries[0], queries[1]], -1)[:, :, None].expand(-1, -1, points.shape[2], -1)
         else:

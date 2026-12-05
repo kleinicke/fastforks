@@ -148,12 +148,32 @@ def _block(m: PIPsConvBlock) -> Callable[[torch.Tensor], torch.Tensor]:
     return forward
 
 
+def _cost_correlate(grid: torch.Tensor, coords: torch.Tensor, q: torch.Tensor) -> torch.Tensor:
+    """`net.tapir.correlate` from cost volumes (bilinear sampling is linear, zero outside: commutes with the product).
+
+    Each query's dot products with its frames' grids in one batched GEMM, then samples of that one-channel map, instead
+    of samples of the whole fp32 feature grid at every neighbour.
+    """
+    b, t, h, w, c = grid.shape
+    _, p, _, s, _ = coords.shape
+    qt = q.transpose(1, 2) if q.ndim == coords.ndim - 1 else q[:, None].expand(b, t, p, c)  # [B, T, P, C]
+    cost = torch.matmul(qt.reshape(b * t, p, c), grid.reshape(b * t, h * w, c).transpose(1, 2))  # [B * T, P, H * W]
+    y = coords.transpose(1, 2).reshape(b * t * p, 1, s, 2)
+    y = (2 * (y / h) - 1).flip(-1).to(grid.dtype)  # as `map_coordinates_2d` (normalised by the height, grid dtype)
+    out = F.grid_sample(cost.view(b * t * p, 1, h, w), y, mode="bilinear", align_corners=False, padding_mode="zeros")
+    return out.view(b, t, p, s).transpose(1, 2)
+
+
 class Kernels(Portable):
-    """The fp16 portable pass with the PIPs mixer blocks on depthwise / fused-GEMM kernels and fp16 accumulation."""
+    """The fp16 portable pass, fp16 accumulation, the PIPs mixer blocks on depthwise / fused-GEMM kernels.
+
+    The refinement's local correlations come from cost volumes (`_cost_correlate`).
+    """
 
     def __init__(self, ctx: Context) -> None:
         """The portable network with the kernel forwards of the mixer blocks (fp16 filters captured in closures)."""
         super().__init__(ctx)
+        self.net.correlate = _cost_correlate
         for m in self.net.modules():
             if isinstance(m, PIPsConvBlock):
                 m.forward = _block(m)  # ty: ignore[invalid-assignment]  # per-instance override
