@@ -148,9 +148,15 @@ def _se_gate(m, w1, b1, w2, b2, *, slope, offset):
 
 
 @_op("se_scale")
-def _se_scale(x, s):
-    """A squeeze-excitation gate's multiply, vectorized on channels-last maps (`ocr_levels`)."""
-    return ocr_levels.se_scale(x, s)
+def _se_scale(x, s, r=None):
+    """A squeeze-excitation gate's multiply (and a residual add), vectorized on channels-last maps (`ocr_levels`)."""
+    return ocr_levels.se_scale(x, s, r)
+
+
+@_op("add_up")
+def _add_up(x, r, *, shift):
+    """`x + r` with `r` nearest-upsampled by `2**shift`, one channels-last pass (`ocr_levels`)."""
+    return ocr_levels.se_scale(x, None, r, shift)
 
 
 @_op("cat_nhwc")
@@ -690,6 +696,36 @@ class Program(nn.Module):
             if uses[ins[0]] == 1 and len(srcs) <= 4:  # noqa: PLR2004 - kernel arguments
                 drop.update(folded)
                 new[outs[0]] = ("cat_nhwc", srcs, {"shifts": shifts}, outs)
+        self.steps = [new.get(s[3][0], s) for s in self.steps if s[3][0] not in drop]
+        return len(new)
+
+    def residual_adds(self) -> int:
+        """Fold each 2-input `add` into its once-used `se_scale` or power-of-two `nearest_interp` input.
+
+        Either becomes one channels-last pass (`se_scale` with a residual, `add_up`); returns how many moved. The adds
+        and upsampling copies of PP-OCRv6-medium's FPN at 1088x1920 took ~1 ms.
+        """
+        uses: dict[int, int] = {}
+        for _, ins, _, _ in self.steps:
+            for i in ins:
+                uses[i] = uses.get(i, 0) + 1
+        made = {outs[0]: (name, ins, attrs) for name, ins, attrs, outs in self.steps}
+        drop: set[int] = set()
+        new: dict[int, _Step] = {}
+        for name, ins, _, outs in self.steps:
+            if name != "add" or len(ins) != 2 or any(i in self.bufs or i in self.consts for i in ins):  # noqa: PLR2004
+                continue
+            for a, b in (ins, ins[::-1]):
+                step = made.get(a, ("",))
+                if step[0] == "se_scale" and len(step[1]) == 2 and uses[a] == 1:  # noqa: PLR2004 - map, gate
+                    new[outs[0]] = ("se_scale", [*step[1], b], {}, outs)
+                    drop.add(a)
+                    break
+                shift = self._nearest_shift(made.get(a), uses[a])
+                if shift:
+                    new[outs[0]] = ("add_up", [b, step[1][0]], {"shift": shift}, outs)
+                    drop.add(a)
+                    break
         self.steps = [new.get(s[3][0], s) for s in self.steps if s[3][0] not in drop]
         return len(new)
 

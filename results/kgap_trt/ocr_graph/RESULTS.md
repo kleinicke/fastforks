@@ -87,3 +87,24 @@ Command: `TAG=2026-12-05g bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny
 
 Exactness: `test_ocr_cat_nhwc` (torch.equal vs cat of F.interpolate nearest; 1-4 sources, shifts 0-3, cropped views,
 a C % 8 != 0 fallback, channels-last out), ppocrv6 tests + ocr fuzz tests 47 passed, texts identical.
+
+## Residual adds folded (O62)
+
+`Program.residual_adds` folds each 2-input `add` into its once-used `se_scale` (RSE blocks: `x * s + r`) or its once-used
+power-of-two `nearest_interp` (FPN top-down path: `add_up`, the low-resolution map read at `(y >> k, x >> k)`).
+`ocr_levels.se_scale_f16` gained an optional gate and an optional (upsampled) channels-last residual; every step rounded
+to fp16 as PyTorch's separate ops (bit-equal). New unpublished ocr_levels id 410064f07a0a (pip CUDA 13.0). Fires on det
+(`step_count.py`): tiny/small 8 se_scale+r + 3 add_up, medium 3 add_up. Medium FPN (`det_stem.py`): nearest 0.303 + add
+0.512 ms -> add_up 0.405 ms at 272x480.
+
+Command: `TAG=2026-12-05h bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv6-small@1 ppocrv6-medium@1`
+(before = `git archive e3000c94c src`, after = working tree; raw `../ocr_host/ab_2026-12-05h.jsonl`)
+
+| model | full before | full after | det before | det after | rec before | rec after | peak before/after | texts |
+|---|---|---|---|---|---|---|---|---|
+| ppocrv6-tiny | 23.34 | 23.17 | 3.85 | 3.78 | 7.07 | 7.08 | 94 / 94 | identical |
+| ppocrv6-small | 41.89 | 41.46 | 5.82 | 5.46 | 22.43 | 22.46 | 181 / 181 | identical |
+| ppocrv6-medium | 83.14 | 82.77 | 17.59 | 17.16 | 54.03 | 53.86 | 286 / 286 | identical |
+
+Exactness: `test_ocr_se_scale` extended (residual, residual at 1/2^k resolution vs F.interpolate nearest + add,
+torch.equal), ppocrv6 tests + ocr fuzz tests 47 passed, texts identical.

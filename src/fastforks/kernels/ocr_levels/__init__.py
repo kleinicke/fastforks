@@ -20,7 +20,7 @@ SIGNATURES = {
     "det_page_f16": "plllii" + "p" * 9 + "ii" + "f" * 6,
     "det_page_f32": "plllii" + "p" * 9 + "ii" + "f" * 6,
     "se_fc_f16": "ppppiiiff",
-    "se_scale_f16": "ppplili",
+    "se_scale_f16": "ppppliliii",
     "cat_nhwc_f16": "piiil" + "pillli" * 4,
 } | {f"bias_{e}": "ppppiii" for e in _EPILOGUES}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
@@ -82,18 +82,34 @@ def se_gate(  # noqa: PLR0913, PLR0917 - the pooled map, both layers and the har
     return s
 
 
-def se_scale(x: torch.Tensor, s: torch.Tensor) -> torch.Tensor:
-    """`x * s` of an fp16 map `[B, C, H, W]` and its gate `[B, C, 1, 1]`, bit-equal; PyTorch's where unsupported."""
+def se_scale(x: torch.Tensor, s: torch.Tensor | None, r: torch.Tensor | None = None, shift: int = 0) -> torch.Tensor:
+    """`x * s + r` of an fp16 map `[B, C, H, W]`, its gate `[B, C, 1, 1]` and a residual, both optional; bit-equal.
+
+    `r` is read nearest-upsampled by `2**shift` (PyTorch's `nearest_interp` by a power of two, then the add). One launch
+    for channels-last maps (C % 8 == 0) or a gate alone on NCHW maps; PyTorch's ops otherwise.
+    """
     b, c, h, w = x.shape
     nhwc = x.is_contiguous(memory_format=torch.channels_last) and c % 8 == 0
-    if (
-        not (x.is_cuda and x.dtype == s.dtype == torch.float16 and s.shape == (b, c, 1, 1) and s.is_contiguous())
-        or x.data_ptr() % 16
-        or not (nhwc or (x.is_contiguous() and h * w % 8 == 0))
-    ):
-        return x * s
+    ok = (
+        x.is_cuda
+        and x.dtype == torch.float16
+        and not x.data_ptr() % 16
+        and (nhwc or (x.is_contiguous() and h * w % 8 == 0))
+    )
+    if s is not None:
+        ok = ok and s.dtype == torch.float16 and s.shape == (b, c, 1, 1) and s.is_contiguous()
+    if r is not None:
+        ok = ok and nhwc and r.dtype == torch.float16 and r.shape == (b, c, h >> shift, w >> shift)
+        ok = ok and (h, w) == (r.shape[2] << shift, r.shape[3] << shift) and not r.data_ptr() % 16
+        ok = ok and r.is_contiguous(memory_format=torch.channels_last)
+    if not ok:
+        y = x if s is None else x * s
+        if r is None:
+            return y
+        return y + (r.repeat_interleave(1 << shift, 2).repeat_interleave(1 << shift, 3) if shift else r)
     y = torch.empty_like(x)
-    load(x.device).launch("se_scale_f16", *linear(x.numel() // 8), x, s, y, x.numel() // 8, c, h * w, int(nhwc))
+    n = x.numel() // 8
+    load(x.device).launch("se_scale_f16", *linear(n), x, s, r, y, n, c, h * w, w, shift, int(nhwc))
     return y
 
 

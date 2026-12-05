@@ -86,6 +86,7 @@ class Kernels(Portable):
                 net.fvm_convs()
                 net.se_gates()
                 net.nhwc_concats()
+                net.residual_adds()
         else:
             self.det.depthwise9_kernel()
         self.det_graphs = SmallShapeGraphs(super()._detect, pixels=_DET_GRAPH_PIXELS)

@@ -149,7 +149,7 @@ def test_ocr_se_gate(dev, seed):
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_ocr_se_scale(dev, seed):
-    """The SE scale equals PyTorch's `x * s` bit for bit: channels-last, NCHW and fallback (C or H * W not % 8) maps."""
+    """The SE scale (+ residual) equals `x * s + r` bit for bit: channels-last, NCHW, fallback, upsampled r."""
     r, g = _rng(seed, "se_scale"), _gen(seed)
     n, c, hgt, wid = r.choice((1, 3)), r.choice((8, 24, 96, 7)), r.randint(1, 40), r.choice((8, 16, 33))
     x, s = _randn(g, n, c, hgt, wid).to(dev).half(), _randn(g, n, c, 1, 1).to(dev).half()
@@ -157,6 +157,13 @@ def test_ocr_se_scale(dev, seed):
         got = ocr_levels.se_scale(m, s)
         assert torch.equal(got, m * s), (n, c, hgt, wid)
         assert got.stride() == m.stride()
+    m, k = x.contiguous(memory_format=torch.channels_last), r.randint(0, 2) if hgt >= 4 else 0  # r at 1 / 2**k
+    res = _randn(g, n, c, hgt, wid).to(dev).half().contiguous(memory_format=torch.channels_last)
+    low = res[:, :, : hgt >> k, : wid >> k].contiguous(memory_format=torch.channels_last)
+    up = F.interpolate(low, scale_factor=1 << k, mode="nearest") if k else low
+    full = m[:, :, : up.shape[2], : up.shape[3]].contiguous(memory_format=torch.channels_last)
+    assert torch.equal(ocr_levels.se_scale(m, s, res), m * s + res)
+    assert torch.equal(ocr_levels.se_scale(full, None, low, k), full + up), (n, c, hgt, wid, k)
 
 
 @pytest.mark.parametrize("seed", SEEDS)
