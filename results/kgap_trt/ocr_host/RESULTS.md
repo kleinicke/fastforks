@@ -196,3 +196,12 @@ Tests: OCR tests + slow goldens + OCR fuzz 103 passed (MLX host test skipped: no
 | ppocrv5-mobile | 36.41 | 36.17 | 3.01 = | 22.65 = | 177 = | identical |
 
 Tests: OCR tests + slow goldens + OCR fuzz 103 passed (MLX host test skipped: no mlx here).
+
+# ppocr host: batched round-join offsets (O82, rejected), 2026-12-05
+
+- Base commit: 614becbc2; tried `offset_rounds` (all convex box offsets of a page at once in NumPy, non-convex paths through
+  `offset_round`), ~60 added lines. Bitwise equal (12 pages x 5 settings, 20000 random path batches;
+  `o82_offset_bench.py`, log `o82_offset_bench_2026-12-05.log`); boxes_from_rows -0.35 to -0.69 ms per page on the CPU.
+- End to end (`TAG=2026-12-05zc bash results/kgap_trt/ocr_host/ab_host.sh ...`, raw `ab_2026-12-05zc.jsonl`): full ms
+  v6 tiny/small/medium 18.15/32.81/70.91 -> 17.91/32.69/70.83, v5-mobile 36.11 -> 36.02; peak and texts equal.
+  Only tiny moves beyond run-to-run noise (~0.1-0.2 ms): not worth the code, reverted.
