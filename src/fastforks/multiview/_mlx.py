@@ -88,7 +88,7 @@ def matmul32(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 
 def invert(m: np.ndarray) -> np.ndarray:
-    """`multiview._runner.invert` of float32 affine `[V, 4, 4]` matrices in NumPy (same closed form)."""
+    """`multiview._runner.invert` of float32 `[V, 3, 3]` or affine `[V, 4, 4]` matrices in NumPy (same closed form)."""
     a, b, c = m[:, 0, :3], m[:, 1, :3], m[:, 2, :3]  # rows
 
     def cross(u: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -98,6 +98,8 @@ def invert(m: np.ndarray) -> np.ndarray:
     bc = cross(b, c)
     d = a * bc
     r = np.stack((bc, cross(c, a), cross(a, b)), -1) / (d[:, 0] + d[:, 1] + d[:, 2])[:, None, None]
+    if m.shape[-1] == 3:  # noqa: PLR2004 - 3 x 3
+        return r
     out = m.copy()
     out[:, :3, :3], out[:, :3, 3:] = r, matmul32(-r, m[:, :3, 3:])
     return out

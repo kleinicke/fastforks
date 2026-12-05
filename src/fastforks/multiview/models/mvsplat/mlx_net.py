@@ -31,8 +31,8 @@ import numpy as np
 from fastforks._core.mlx import attention, metal_kernel, mx, runtime_sizes
 from fastforks.kernels.graph_mlx import ops
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
+from fastforks.shared import mlx_convcore as cc
 from fastforks.shared import mlx_flow as mf
-from fastforks.shared import mlx_graph as mg
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -631,7 +631,7 @@ class MlxMvsplat:
         """
         mf.options(half_wino_f32=False)
         # float16 3x3 convs may pad into MLX's Winograd path (about 2x faster on the 163 / 168-channel Gaussian head)
-        mg._HALF_WINO_PAD = True  # noqa: SLF001  # ty: ignore[unresolved-attribute] - sets the module attribute, as written
+        cc._HALF_WINO_PAD = True  # noqa: SLF001
         x = images.transpose(0, 2, 3, 1)
         v, hh, ww, _ = x.shape
         feat, cnn = self.backbone(x)

@@ -226,7 +226,9 @@ person batching), the API takes and returns arrays, and `rtmpose` is the pilot (
 
 ## Done 2026-12-05: multi-view `patchmatchnet`, `mvsanywhere`
 
-Posed models as array runners: `multiview/_api._host_camera` / `_host_depth_range` and `_core/cameras.host_problem` are the camera checks in NumPy (no torch for `device="mlx"`); `params.py` + `mlx.py` per family, shared host steps in `multiview/_mlx.py`. M1 Pro cold start with NumPy outputs to the first result (4 views, 240x320): 0.8 to 0.28 s (PatchmatchNet), 1.25 to 0.75 s (MVSAnywhere); outputs bit for bit as before. Still on torch in `multiview`: `mvsplat`, `depthsplat`, `resplat` (torch host resize and Gaussian decode), `anysplat`, `mapanything`, `triposr`.
+Posed models as array runners: `multiview/_api._host_camera` / `_host_depth_range` and `_core/cameras.host_problem` are the camera checks in NumPy (no torch for `device="mlx"`); `params.py` + `mlx.py` per family, shared host steps in `multiview/_mlx.py`. M1 Pro cold start with NumPy outputs to the first result (4 views, 240x320): 0.8 to 0.28 s (PatchmatchNet), 1.25 to 0.75 s (MVSAnywhere); outputs bit for bit as before. Still on torch in `multiview` then: `mvsplat`, `depthsplat`, `resplat` (torch host resize and Gaussian decode), `anysplat`, `mapanything`, `triposr`.
+
+MVSplat followed (2026-12-05): `params.py`, `harmonics.py` and `mlx.py`; the splat families' NumPy host steps are in `multiview/_splat.py` (cameras, sigmoids and 3-vector norms with torch's CPU arithmetic, the decode run view by view on threads so warm calls stay at the torch decode's time), the antialiased bicubic resize is `mlx_resize.antialias_bicubic`, and `Gaussians.save` works on NumPy fields. M1 Pro, 4 views of 120x160, process start to first NumPy result 1.0-1.2 -> 0.57-0.69 s; float32 outputs bit for bit.
 
 ## Status 2026-12-01: what is left
 

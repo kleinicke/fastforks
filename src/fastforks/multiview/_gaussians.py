@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from fastforks._core import arrays
 from fastforks._core.errors import InputError
 from fastforks._core.lazy import after_import, lazy
 
@@ -31,6 +32,8 @@ FIELDS = ("means", "scales", "rotations", "harmonics", "opacities")
 @dataclass(frozen=True)
 class Gaussians:
     """A 3D Gaussian splatting scene: `G` Gaussians in the result's world frame (OpenCV axes), on the model's device.
+
+    The attributes are tensors, or NumPy arrays where the result holds NumPy outputs.
 
     Attributes:
         means: Centres `[G, 3]` float32, in the units of the result's `depth` / `cam_to_world`.
@@ -72,30 +75,44 @@ class Gaussians:
         if p.suffix.lower() != ".ply":
             msg = f"Gaussians are written as .ply, got {p.name!r}"
             raise InputError(msg)
-        g = len(self)
+        cols, rest = self._columns()
+        names = ["x", "y", "z", "nx", "ny", "nz", "f_dc_0", "f_dc_1", "f_dc_2"]
+        names += [f"f_rest_{i}" for i in range(rest.shape[1])]
+        names += ["opacity", "scale_0", "scale_1", "scale_2", "rot_0", "rot_1", "rot_2", "rot_3"]
+        data = np.concatenate(cols, 1).astype("<f4")
+        header = ["ply", "format binary_little_endian 1.0", f"element vertex {len(self)}"]
+        header += [f"property float {n}" for n in names] + ["end_header", ""]
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("wb") as f:
+            f.write("\n".join(header).encode("ascii"))
+            f.write(np.ascontiguousarray(data).tobytes())
+
+    def _columns(self) -> tuple[list[np.ndarray], np.ndarray]:
+        """The PLY's vertex columns in file order (host arrays) and the `f_rest` block among them."""
+        if isinstance(self.means, np.ndarray):
+            eps = np.finfo(np.float32).eps
+            sh = np.asarray(self.harmonics, np.float32)[..., :MAX_PLY_SH]
+            op = np.clip(np.asarray(self.opacities, np.float32), eps, 1 - eps)
+            rest = sh[..., 1:].reshape(len(self), -1)
+            logit = np.log(op / (1 - op))[:, None]
+            log_scales = np.log(np.maximum(np.asarray(self.scales, np.float32), np.float32(1e-30)))
+            zeros = np.zeros((len(self), 3), np.float32)
+            means, rotations = np.asarray(self.means), np.asarray(self.rotations)
+            return [means, zeros, sh[..., 0], rest, logit, log_scales, rotations], rest
         sh = self.harmonics.detach().float().cpu()[..., :MAX_PLY_SH]
         rest = sh[..., 1:].flatten(1)
         eps = torch.finfo(torch.float32).eps
         op = self.opacities.detach().float().cpu().clamp(eps, 1 - eps)
         cols = [
             self.means.detach().float().cpu(),
-            torch.zeros(g, 3),
+            torch.zeros(len(self), 3),
             sh[..., 0],
             rest,
             torch.logit(op)[:, None],
             self.scales.detach().float().cpu().clamp_min(1e-30).log(),
             self.rotations.detach().float().cpu(),
         ]
-        names = ["x", "y", "z", "nx", "ny", "nz", "f_dc_0", "f_dc_1", "f_dc_2"]
-        names += [f"f_rest_{i}" for i in range(rest.shape[1])]
-        names += ["opacity", "scale_0", "scale_1", "scale_2", "rot_0", "rot_1", "rot_2", "rot_3"]
-        data = torch.cat(cols, 1).numpy().astype("<f4")
-        header = ["ply", "format binary_little_endian 1.0", f"element vertex {g}"]
-        header += [f"property float {n}" for n in names] + ["end_header", ""]
-        p.parent.mkdir(parents=True, exist_ok=True)
-        with p.open("wb") as f:
-            f.write("\n".join(header).encode("ascii"))
-            f.write(np.ascontiguousarray(data).tobytes())
+        return [c.numpy() for c in cols], rest.numpy()
 
 
 def pop_gaussians(maps: dict[str, torch.Tensor]) -> Gaussians | None:
@@ -114,10 +131,10 @@ def pop_gaussians(maps: dict[str, torch.Tensor]) -> Gaussians | None:
         msg = f"runner gaussians: expected {FIELDS} with leading dim G, got {found}"
         raise RuntimeError(msg)
     h = got["harmonics"]
-    if h.dim() != 3 or h.shape[:2] != (g, 3):  # noqa: PLR2004 - [G, 3, K]
+    if h.ndim != 3 or h.shape[:2] != (g, 3):  # noqa: PLR2004 - [G, 3, K]
         msg = f"runner gaussians: harmonics must be [G, 3, K], got {tuple(h.shape)}"
         raise RuntimeError(msg)
-    return Gaussians(**{k: got[k].float() for k in FIELDS})
+    return Gaussians(**{k: arrays.float32(got[k]) for k in FIELDS})
 
 
 after_import(

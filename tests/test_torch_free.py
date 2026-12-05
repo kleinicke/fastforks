@@ -79,7 +79,15 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "siglip2-l16-256-text@1",
     ),
     "calibration": ("anycalib-pinhole@1", "geocalib-pinhole@1"),
-    "multiview": ("vggt-1b@1", "vggt-omega-1b-512@1", "pi3@1", "lingbot-map@1", "patchmatchnet@1", "mvsanywhere@1"),
+    "multiview": (
+        "vggt-1b@1",
+        "vggt-omega-1b-512@1",
+        "pi3@1",
+        "lingbot-map@1",
+        "patchmatchnet@1",
+        "mvsanywhere@1",
+        "mvsplat-re10k@1",
+    ),
     "features": (
         "dinov2-vitb14@1",
         "dinov2-vitb14-reg@1",
@@ -438,6 +446,8 @@ def read(k):
         for n, t in enumerate(v):
             out[n, : len(t)] = [ord(c) for c in t]
         return out
+    if name == "gaussians":  # splat goldens: "gaussians.<field>"
+        return getattr(r.gaussians, i)
     return v[int(i)] if i and v is not None else v if v is not None else extras.get(k)
 got = {k: read(k) for k in spec["keys"]}
 got = {k: np.asarray(v) for k, v in got.items() if v is not None}
