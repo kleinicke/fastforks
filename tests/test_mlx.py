@@ -1135,6 +1135,41 @@ def test_seg_resize_matches_torch_in_its_dtype(dtype):
         torch.testing.assert_close(to_torch(got.astype(mx.float32)), want, atol=tol, rtol=tol)
 
 
+@pytest.mark.parametrize("classes", [1, 19, 150, 3000])  # 3000: past the tile's candidate list, every class
+@pytest.mark.parametrize("kind", ["noise", "smooth", "ties", "offset", "nonfinite"])
+def test_seg_argmax_kernels_walk_only_candidates_with_the_labels_of_all(monkeypatch, classes, kind):
+    """`mlx_seg`'s argmax kernels skip classes per output tile: the labels are those of walking all of them."""
+    pytest.importorskip("mlx.core")
+    import mlx.core as mx  # noqa: PLC0415 - optional (the mlx extra)
+
+    from fastforks.shared import mlx_seg  # noqa: PLC0415
+
+    rng = np.random.default_rng(classes)
+    a = rng.standard_normal((2, 12, 15, classes)).astype(np.float32)
+    if kind == "smooth":  # few candidates per tile
+        a = 0.01 * a + np.linspace(0, 3, classes, dtype=np.float32) * rng.random((2, 12, 15, 1), np.float32)
+    elif kind == "ties":
+        a = np.round(a)
+    elif kind == "offset":  # classes a few float32 steps apart
+        a = np.float32(1000) + np.float32(1e-4) * a
+    elif kind == "nonfinite":
+        for value in (np.nan, np.inf, -np.inf, 3e38, -3e38):
+            a[rng.random(a.shape) < 0.003] = value
+        a[:, :3, :3] = -np.inf
+    x = mx.array(a)
+    # one and two resize steps, up and down, sizes that are no multiple of the 16 x 16 tile
+    for sizes in (((37, 53),), ((7, 5),), ((48, 60), (101, 77)), ((17, 19), (40, 9)), ((48, 60), (7, 5))):
+        got = mlx_seg.steps_argmax_np(x, sizes)
+        with monkeypatch.context() as m:
+            m.setattr(mlx_seg, "_PRUNE_CLASSES", 0)
+            np.testing.assert_array_equal(got, mlx_seg.steps_argmax_np(x, sizes), err_msg=str(sizes))
+        if kind == "noise":  # and an argmax of the materialised resize (equal but for ties in the last bits)
+            full = x
+            for size in sizes:
+                full = mlx_seg._resize(full, size)
+            assert (got != np.array(full).argmax(-1)).mean() < 1e-3
+
+
 def test_signature_caches_keep_the_most_recent_shapes(caplog):
     """`MlxModule` holds one exported graph per input signature, at most `SIGNATURES`; an evicted one exports again."""
     pytest.importorskip("mlx.core")

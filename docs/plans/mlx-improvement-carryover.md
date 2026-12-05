@@ -409,3 +409,15 @@ components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of th
   detector, and `line_crops` (about 76 ms: float64 crop coordinates on the CPU, which Metal lacks, plus the GPU
   sampling). The torch / CUDA route's labelling (`ocr._runner.components`) was not touched.
 
+
+## Segmentation labels at large sizes (2026-12-06)
+
+- `mlx_seg` resize-and-argmax: candidate classes per 16 x 16 output tile (numbers: CHANGELOG). Kernel alone on
+  `segformer-b0` logits, M1 Pro, two steps: 3000x4000 170 -> 20 ms, 720x1280 13.3 -> 2.2 ms; one step: 12.3 -> 6.8,
+  1.75 -> 1.08 ms. 32 x 8 tiles were equal on real logits and worse when the output is smaller than the scores. Noise
+  logits (every class a candidate): two steps +7-13 %, one step 150 classes 1.5 -> 2.5 ms. Past 2048 classes every class
+  is walked (threadgroup memory).
+- Rejected: returning the labels through a NumPy view of the int32 output before the int64 conversion (12 MP: 3.3 ->
+  2.4 ms).
+- Left on a 3000x4000 `segformer-b0` call (about 113 ms): the NumPy float32 conversion of the uint8 image and its
+  upload (about 40-50 ms), the network, the kernel (about 20 ms) and the int64 labels.

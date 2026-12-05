@@ -74,17 +74,81 @@ def _steps(x: mx.array, sizes: Sequence[Sequence[int]]) -> mx.array:
     return x
 
 
+_TILE = (16, 16, 1)  # the argmax kernels' threadgroup: one list of candidate classes per tile of output pixels
+_PRUNE_CLASSES = 2048  # the kernels' `LIMIT`: longer class lists do not fit the 32 KB of threadgroup memory
+
+# The classes a tile of output pixels can pick, found once per threadgroup. Every output is a bilinear mix of the
+# source scores in the window the tile's taps reach, so it lies between that window's minimum and maximum up to a few
+# float32 steps (`slack`, far above the rounding of two nested lerps): a class whose maximum stays below another
+# class's minimum cannot win, nor tie, anywhere in the tile. The pixels then walk only the classes left, in class
+# order with the same arithmetic, so the labels are those of walking all of them (which `C > LIMIT` does). Classes
+# with a non-finite (or near-overflow) value in the window are always kept. `SRC_*`: the window's first and last
+# source row and column.
+_CANDIDATES = """
+        constexpr bool PRUNE = C <= LIMIT;
+        uint ox = thread_position_in_grid.x, oy = thread_position_in_grid.y, n = thread_position_in_grid.z;
+        uint OH = y0_shape[0], OW = x0_shape[0];  // not template values: those compile a kernel per image size
+        int H = x_shape[1], W = x_shape[2];
+        const device float* base = x + size_t(n) * H * W * C;
+        device int* o = out + (size_t(n) * OH + oy) * OW + ox;
+        threadgroup float upper[PRUNE ? C : 1];
+        threadgroup float lower[PRUNE ? C : 1];
+        threadgroup ushort kept[PRUNE ? C : 1];
+        threadgroup int count;
+        int K = C;
+        if (PRUNE) {
+            uint gx = ox - thread_position_in_threadgroup.x, gy = oy - thread_position_in_threadgroup.y;
+            uint ex = min(gx + threads_per_threadgroup.x, OW) - 1, ey = min(gy + threads_per_threadgroup.y, OH) - 1;
+            int r0 = SRC_R0, r1 = SRC_R1, c0 = SRC_C0, c1 = SRC_C1;
+            int step = threads_per_threadgroup.x * threads_per_threadgroup.y;
+            for (int c = thread_index_in_threadgroup; c < C; c += step) {
+                float lo = INFINITY, hi = -INFINITY;
+                bool wild = false;
+                for (int r = r0; r <= r1; ++r) {
+                    const device float* p = base + (size_t(r) * W + c0) * C + c;
+                    for (int k = c0; k <= c1; ++k, p += C) {
+                        float v = *p;
+                        wild = wild || !(fabs(v) < 1e30f);
+                        lo = min(lo, v);
+                        hi = max(hi, v);
+                    }
+                }
+                float slack = 4e-6f * max(fabs(lo), fabs(hi)) + 1e-30f;
+                upper[c] = wild ? INFINITY : hi + slack;
+                lower[c] = wild ? -INFINITY : lo - slack;
+            }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+            if (thread_index_in_threadgroup == 0) {
+                float floor_ = -INFINITY;
+                for (int c = 0; c < C; ++c) floor_ = max(floor_, lower[c]);
+                int k = 0;
+                for (int c = 0; c < C; ++c)
+                    if (upper[c] >= floor_) kept[k++] = c;
+                count = k;
+            }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+            K = count;
+            if (K == 1) { *o = kept[0]; return; }
+        }
+"""
+
+
+def _argmax_source(window: tuple[str, str, str, str], pixel: str) -> str:
+    """`_CANDIDATES` over the source window `(r0, r1, c0, c1)` of the tile, then the per-pixel code."""
+    head = _CANDIDATES
+    for name, expr in zip(("SRC_R0", "SRC_R1", "SRC_C0", "SRC_C1"), window, strict=True):
+        head = head.replace(name, expr)
+    return head + pixel
+
+
 _ARGMAX = metal_kernel(
     name="seg_resize_argmax",
     input_names=["x", "y0", "y1", "wy", "x0", "x1", "wx"],
     output_names=["out"],
-    source="""
-        // one thread per output pixel: the last bilinear step's four taps of every class, running first-wins maximum
-        uint ox = thread_position_in_grid.x, oy = thread_position_in_grid.y, n = thread_position_in_grid.z;
-        uint OH = y0_shape[0], OW = x0_shape[0];  // not template values: those compile a kernel per image size
-        if (ox >= OW || oy >= OH) return;
-        int H = x_shape[1], W = x_shape[2];
-        const device float* base = x + size_t(n) * H * W * C;
+    source=_argmax_source(
+        ("y0[gy]", "y1[ey]", "x0[gx]", "x1[ex]"),
+        """
+        // per output pixel: the last bilinear step's four taps of every candidate, running first-wins maximum
         const device float* p00 = base + (size_t(y0[oy]) * W + x0[ox]) * C;
         const device float* p01 = base + (size_t(y0[oy]) * W + x1[ox]) * C;
         const device float* p10 = base + (size_t(y1[oy]) * W + x0[ox]) * C;
@@ -92,14 +156,16 @@ _ARGMAX = metal_kernel(
         float fx = wx[ox], fy = wy[oy];
         float best = -INFINITY;
         int arg = 0;
-        for (int c = 0; c < C; ++c) {
+        for (int k = 0; k < K; ++k) {
+            int c = PRUNE ? int(kept[k]) : k;
             float top = p00[c] + (p01[c] - p00[c]) * fx;
             float bot = p10[c] + (p11[c] - p10[c]) * fx;
             float v = top + (bot - top) * fy;
             if (v > best || (v != v && best == best)) { best = v; arg = c; }
         }
-        out[(size_t(n) * OH + oy) * OW + ox] = arg;
+        *o = arg;
     """,
+    ),
 )
 
 
@@ -107,14 +173,11 @@ _ARGMAX2 = metal_kernel(
     name="seg_resize2_argmax",
     input_names=["x", "my0", "my1", "mwy", "mx0", "mx1", "mwx", "y0", "y1", "wy", "x0", "x1", "wx"],
     output_names=["out"],
-    source="""
+    source=_argmax_source(
+        ("my0[y0[gy]]", "my1[y1[ey]]", "mx0[x0[gx]]", "mx1[x1[ex]]"),
+        """
         // both bilinear steps and the argmax in one pass: each of the last step's four taps is itself a step-one
         // resize (rows then columns, as `_resize`) of the low-resolution scores, so the intermediate never exists
-        uint ox = thread_position_in_grid.x, oy = thread_position_in_grid.y, n = thread_position_in_grid.z;
-        uint OH = y0_shape[0], OW = x0_shape[0];  // not template values: those compile a kernel per image size
-        if (ox >= OW || oy >= OH) return;
-        int H = x_shape[1], W = x_shape[2];
-        const device float* base = x + size_t(n) * H * W * C;
         int ty[2] = {int(y0[oy]), int(y1[oy])}, tx[2] = {int(x0[ox]), int(x1[ox])};
         const device float* q[2][2][2][2];  // [mid row][mid col][source row][source col]
         float cy[2][2], cx[2][2];
@@ -133,7 +196,8 @@ _ARGMAX2 = metal_kernel(
         float fx = wx[ox], fy = wy[oy];
         float best = -INFINITY;
         int arg = 0;
-        for (int c = 0; c < C; ++c) {
+        for (int k = 0; k < K; ++k) {
+            int c = PRUNE ? int(kept[k]) : k;
             float m[2][2];
             for (int i = 0; i < 2; ++i) {
                 for (int j = 0; j < 2; ++j) {
@@ -147,8 +211,9 @@ _ARGMAX2 = metal_kernel(
             float v = top + (bot - top) * fy;
             if (v > best || (v != v && best == best)) { best = v; arg = c; }
         }
-        out[(size_t(n) * OH + oy) * OW + ox] = arg;
+        *o = arg;
     """,
+    ),
 )
 
 
@@ -272,9 +337,9 @@ def resize_argmax_np(x: mx.array, size: Sequence[int]) -> np.ndarray:
     x0, x1, wx = _taps(w, ow)
     (out,) = _ARGMAX(
         inputs=[x, y0, y1, wy, x0, x1, wx],
-        template=[("C", c)],
+        template=[("C", c), ("LIMIT", _PRUNE_CLASSES)],
         grid=(ow, oh, b),
-        threadgroup=(32, 8, 1),
+        threadgroup=_TILE,
         output_shapes=[(b, oh, ow)],
         output_dtypes=[mx.int32],
     )
@@ -364,9 +429,9 @@ def _fused2(x: mx.array, sizes: Sequence[Sequence[int]]) -> np.ndarray:
     x0, x1, wx = _taps(mw, ow)
     (out,) = _ARGMAX2(
         inputs=[x, my0, my1, mwy, mx0, mx1, mwx, y0, y1, wy, x0, x1, wx],
-        template=[("C", c)],
+        template=[("C", c), ("LIMIT", _PRUNE_CLASSES)],
         grid=(ow, oh, b),
-        threadgroup=(32, 8, 1),
+        threadgroup=_TILE,
         output_shapes=[(b, oh, ow)],
         output_dtypes=[mx.int32],
     )
