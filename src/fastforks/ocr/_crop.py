@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 else:
     torch = lazy("torch")
 
-__all__ = ["crop_quads", "crop_sources", "perspective", "rotate_tall", "sort_quads"]
+__all__ = ["crop_quads", "crop_sources", "perspectives", "rotate_tall", "sort_quads"]
 
 TAB = 32  # fixed: OpenCV INTER_TAB_SIZE (1/32 pixel)
 SCALE = 1 << 15  # fixed: OpenCV INTER_REMAP_COEF_SCALE
@@ -65,62 +65,68 @@ def crop_sources(quads: np.ndarray) -> tuple[np.ndarray, list[tuple[int, int]]]:
     return src, sizes
 
 
-def _lu_solve(a: list[list[float]], b: list[float]) -> list[float]:
-    """OpenCV `LUImpl` (partial pivoting, float64) of `a x = b`."""
-    m = len(a)
+def _lu_solve(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """OpenCV `LUImpl` (partial pivoting, float64) of `a x = b` for a batch: `a` `[N, M, M]`, `b` `[N, M]`.
+
+    Both are overwritten; every element sees the same float64 operations in the same order as OpenCV's loops.
+    """
+    rows, m = np.arange(len(a)), a.shape[1]
     for i in range(m):
-        k = max(range(i, m), key=lambda j: (abs(a[j][i]), -j))  # first row with the largest |pivot|
-        if k != i:
-            a[i], a[k] = a[k], a[i]
-            b[i], b[k] = b[k], b[i]
-        d = -1 / a[i][i]
-        for j in range(i + 1, m):
-            alpha = a[j][i] * d
-            for c in range(i + 1, m):
-                a[j][c] += alpha * a[i][c]
-            b[j] += alpha * b[i]
+        k = i + np.abs(a[:, i:, i]).argmax(1)  # first row with the largest |pivot|
+        ak, bk = a[rows, k], b[rows, k]
+        a[rows, k], b[rows, k] = a[:, i], b[:, i]
+        a[:, i], b[:, i] = ak, bk
+        d = -1 / a[:, i, i]
+        alpha = a[:, i + 1 :, i] * d[:, None]
+        a[:, i + 1 :, i + 1 :] += alpha[..., None] * a[:, i, None, i + 1 :]
+        b[:, i + 1 :] += alpha * b[:, i, None]
     for i in range(m - 1, -1, -1):
-        s = b[i]
+        s = b[:, i].copy()
         for c in range(i + 1, m):
-            s -= a[i][c] * b[c]
-        b[i] = s / a[i][i]
+            s -= a[:, i, c] * b[:, c]
+        b[:, i] = s / a[:, i, i]
     return b
 
 
-def perspective(src: np.ndarray, h: int, w: int) -> list[float]:
-    """Row-major 3 x 3 map from crop pixels to `src` pixels, as `warpPerspective` inverts `getPerspectiveTransform`."""
-    dst = np.array([[0, 0], [w, 0], [w, h], [0, h]], np.float32)
-    a = [[0.0] * 8 for _ in range(8)]
-    b = [0.0] * 8
+def perspectives(src: np.ndarray, sizes: list[tuple[int, int]]) -> list[list[float]]:
+    """Row-major 3 x 3 maps from crop pixels to `src` pixels, as `warpPerspective` inverts `getPerspectiveTransform`.
+
+    One map per crop: `src` `[N, 4, 2]` float32 corners, `sizes` `(h, w)`; computed for all crops at once.
+    """
+    n = len(sizes)
+    hw = np.array(sizes, np.float32).reshape(n, 2)
+    zero, h, w = np.zeros(n, np.float32), hw[:, 0], hw[:, 1]
+    dst = np.stack([np.stack(c, 1) for c in ((zero, zero), (w, zero), (w, h), (zero, h))], 1)
+    a = np.zeros((n, 8, 8))
+    b = np.zeros((n, 8))
     for i in range(4):
-        sx, sy, dx, dy = src[i, 0], src[i, 1], dst[i, 0], dst[i, 1]  # float32: OpenCV's Point2f products
-        a[i][0] = a[i + 4][3] = float(sx)
-        a[i][1] = a[i + 4][4] = float(sy)
-        a[i][2] = a[i + 4][5] = 1.0
-        a[i][6] = float(-(sx * dx))
-        a[i][7] = float(-(sy * dx))
-        a[i + 4][6] = float(-(sx * dy))
-        a[i + 4][7] = float(-(sy * dy))
-        b[i], b[i + 4] = float(dx), float(dy)
-    m = [*_lu_solve(a, b), 1.0]
-    s = [m[0:3], m[3:6], m[6:9]]
-    det = (
-        s[0][0] * (s[1][1] * s[2][2] - s[1][2] * s[2][1])
-        - s[0][1] * (s[1][0] * s[2][2] - s[1][2] * s[2][0])
-        + s[0][2] * (s[1][0] * s[2][1] - s[1][1] * s[2][0])
-    )
+        sx, sy, dx, dy = src[:, i, 0], src[:, i, 1], dst[:, i, 0], dst[:, i, 1]  # float32: OpenCV's Point2f products
+        a[:, i, 0] = a[:, i + 4, 3] = sx
+        a[:, i, 1] = a[:, i + 4, 4] = sy
+        a[:, i, 2] = a[:, i + 4, 5] = 1.0
+        a[:, i, 6] = -(sx * dx)
+        a[:, i, 7] = -(sy * dx)
+        a[:, i + 4, 6] = -(sx * dy)
+        a[:, i + 4, 7] = -(sy * dy)
+        b[:, i], b[:, i + 4] = dx, dy
+    m = _lu_solve(a, b)
+    (s00, s01, s02, s10, s11, s12, s20, s21), s22 = m.T, 1.0
+    det = s00 * (s11 * s22 - s12 * s21) - s01 * (s10 * s22 - s12 * s20) + s02 * (s10 * s21 - s11 * s20)
     d = 1.0 / det
-    return [
-        (s[1][1] * s[2][2] - s[1][2] * s[2][1]) * d,
-        (s[0][2] * s[2][1] - s[0][1] * s[2][2]) * d,
-        (s[0][1] * s[1][2] - s[0][2] * s[1][1]) * d,
-        (s[1][2] * s[2][0] - s[1][0] * s[2][2]) * d,
-        (s[0][0] * s[2][2] - s[0][2] * s[2][0]) * d,
-        (s[0][2] * s[1][0] - s[0][0] * s[1][2]) * d,
-        (s[1][0] * s[2][1] - s[1][1] * s[2][0]) * d,
-        (s[0][1] * s[2][0] - s[0][0] * s[2][1]) * d,
-        (s[0][0] * s[1][1] - s[0][1] * s[1][0]) * d,
-    ]
+    return np.stack(
+        [
+            (s11 * s22 - s12 * s21) * d,
+            (s02 * s21 - s01 * s22) * d,
+            (s01 * s12 - s02 * s11) * d,
+            (s12 * s20 - s10 * s22) * d,
+            (s00 * s22 - s02 * s20) * d,
+            (s02 * s10 - s00 * s12) * d,
+            (s10 * s21 - s11 * s20) * d,
+            (s01 * s20 - s00 * s21) * d,
+            (s00 * s11 - s01 * s10) * d,
+        ],
+        1,
+    ).tolist()
 
 
 @functools.cache
@@ -220,7 +226,7 @@ def crop_quads(image: torch.Tensor, src: np.ndarray, sizes: list[tuple[int, int]
     if not sizes:
         return []
     dev = image.device if image.device.type != "mps" else torch.device("cpu")  # MPS has no float64
-    mats = [perspective(p, *s) for p, s in zip(src, sizes, strict=True)]
+    mats = perspectives(src, sizes)
     sx, sy, alpha = (t.to(image.device) for t in _coords(mats, sizes, dev))
     hgt, wid = image.shape[-2:]
     # [16, P]: tap k's weights contiguous (a `[P, 16]` column is a stride-16 read the vectorized kernels skip)
@@ -244,7 +250,7 @@ def crop_quads_kernel(image: torch.Tensor, src: np.ndarray, sizes: list[tuple[in
 
     if not sizes:
         return []
-    mats = [perspective(p, *s) for p, s in zip(src, sizes, strict=True)]
+    mats = perspectives(src, sizes)
     first = np.cumsum([0] + [h * w for h, w in sizes])
     starts = first[:-1].tolist()
     meta = [(h, w, min(BLOCK * BLOCK // min(BLOCK // 2, h), w), f) for (h, w), f in zip(sizes, starts, strict=True)]

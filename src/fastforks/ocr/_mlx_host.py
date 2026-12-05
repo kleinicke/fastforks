@@ -176,8 +176,8 @@ def line_crops(bgr: np.ndarray, quads: np.ndarray) -> Crops:
     """`_host.line_crops` of `[1, 3, H, W]` uint8: every quad's crop, tall ones rotated, in one GPU buffer."""
     src, sizes = _crop.crop_sources(quads)
     parts, shapes, offsets, total = [], [], [], 0
-    for p, (h, w) in zip(src, sizes, strict=True):
-        c = _coords(_crop.perspective(p, h, w), h, w)
+    for mat, (h, w) in zip(_crop.perspectives(src, sizes), sizes, strict=True):
+        c = _coords(mat, h, w)
         if h * 1.0 / w >= _crop.TALL:
             c = np.rot90(c, 1, (0, 1))
         parts.append(c.reshape(-1, 3))

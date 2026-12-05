@@ -159,3 +159,22 @@ Tests: OCR tests + slow goldens + OCR fuzz 103 passed.
 | ppocrv5-mobile | 37.58 | 36.84 | 3.01 = | 22.62 -> 22.52 | 177 = | identical |
 
 Tests: OCR tests + slow goldens + OCR fuzz 103 passed; policy/contract/docs 2856 passed, 2 pre-existing mlx failures.
+
+# ppocr host: perspective maps of all crops at once (O80), 2026-12-05
+
+- Base commit: 3d451410b; command `TAG=2026-12-05za bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv6-small@1 ppocrv6-medium@1 ppocrv5-mobile@1`
+  (raw `ab_2026-12-05za.jsonl`; same GPU, image and protocol as above).
+- `_crop.perspective` (per crop, Python 8 x 8 LU) -> `_crop.perspectives` (all crops at once in NumPy float64, the same
+  operations in the same order per element; pivot = first largest |a|). Used by the torch, kernels, NumPy and MLX hosts.
+- CPU bench `o80_persp_bench.py` (old = base commit): 12 dumped pages and 2980 random quad batches bitwise equal (20
+  random batches with an exact zero pivot skipped: the old code raises there); 22 crops 0.66 -> 0.33 ms
+  (`o80_persp_bench_2026-12-05.log`).
+
+| model | full before | full after | det | rec | peak | texts |
+|---|---|---|---|---|---|---|
+| ppocrv6-tiny | 18.66 | 18.27 | 3.30 -> 3.31 | 5.30 -> 5.34 | 82 = | identical |
+| ppocrv6-small | 33.35 | 33.03 | 4.21 = | 18.38 = | 114 = | identical |
+| ppocrv6-medium | 71.51 | 71.22 | 12.77 = | 49.74 -> 49.73 | 242 = | identical |
+| ppocrv5-mobile | 36.82 | 36.43 | 3.01 = | 22.51 -> 22.53 | 177 = | identical |
+
+Tests: OCR tests + slow goldens + OCR fuzz 103 passed (MLX host test skipped: no mlx here).

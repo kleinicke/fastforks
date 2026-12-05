@@ -145,8 +145,8 @@ def crop_quads(image: np.ndarray, src: np.ndarray, sizes: list[tuple[int, int]])
     flat = image.reshape(image.shape[0], -1)
     table = _crop._cubic_table().T.astype(np.int32)  # noqa: SLF001 - the shared OpenCV weight table
     out = []
-    for p, (h, w) in zip(src, sizes, strict=True):
-        sx, sy, alpha = _coords(_crop.perspective(p, h, w), h, w)
+    for mat, (h, w) in zip(_crop.perspectives(src, sizes), sizes, strict=True):
+        sx, sy, alpha = _coords(mat, h, w)
         tab = table[:, alpha]
         acc = np.zeros((image.shape[0], sx.shape[0]), np.int32)
         cols = [np.clip(sx + (k2 - 1), 0, wid - 1) for k2 in range(4)]  # BORDER_REPLICATE

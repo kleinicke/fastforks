@@ -1,0 +1,14 @@
+ppocrv6-tiny@1 (1080, 1920) 22 equal 0.645 -> 0.333 ms
+ppocrv6-tiny@1 (720, 1280) 22 equal 0.647 -> 0.330 ms
+ppocrv6-tiny@1 (1920, 1080) 22 equal 0.648 -> 0.332 ms
+ppocrv6-tiny@1 (1500, 1100) 22 equal 0.645 -> 0.333 ms
+ppocrv5-mobile@1 (1080, 1920) 22 equal 0.650 -> 0.334 ms
+ppocrv5-mobile@1 (720, 1280) 22 equal 0.651 -> 0.332 ms
+ppocrv5-mobile@1 (1920, 1080) 30 equal 0.885 -> 0.350 ms
+ppocrv5-mobile@1 (1500, 1100) 22 equal 0.656 -> 0.333 ms
+ppocrv6-medium@1 (1080, 1920) 22 equal 0.652 -> 0.332 ms
+ppocrv6-medium@1 (720, 1280) 22 equal 0.652 -> 0.333 ms
+ppocrv6-medium@1 (1920, 1080) 22 equal 0.648 -> 0.334 ms
+ppocrv6-medium@1 (1500, 1100) 22 equal 0.648 -> 0.336 ms
+empty []
+skipped 20 bad 0
