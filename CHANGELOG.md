@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX HED: the projections' scaled bias is computed before the trace, not as a constant kernel per block: 9 -> 4 Metal libraries and a first-ever call (M1 Pro, fp16, never-built kernels, two runs each) of 2.30/2.26 -> 1.01/1.01 s. Outputs bit-identical (fp16 and fp32), warm time and MLX peak memory unchanged.
 - MLX MVSplat: the group norm means of the cost volume no longer write their 1/count factor into the kernel source, so the channel widths share kernels: 27 -> 22 Metal libraries and a first-ever call (M1 Pro, fp16, never-built kernels, two runs each) of 5.66/5.68 -> 4.16/4.30 s. Outputs bit-identical (fp16 and fp32), warm time and MLX peak memory unchanged.
 - MLX LocoTrack starts slightly faster when the system's Metal shader cache misses: its group norm's mean factor is an array (M1 Pro, `locotrack-s`, float16, never-built first call: 36 -> 34 Metal libraries, 7.6-7.8 -> 6.9-7.4 s; outputs bit-identical, warm time and peak memory unchanged).
 - MLX RTMDet, RTMPose and RTMW start faster when the system's Metal shader cache misses: the channel attention's mean factor, RTMPose's ScaleNorm constants and the bias of one-channel 1 x 1 convs are runtime inputs of their compiled kernels (M1 Pro, float16, never-built first call: `rtmdet-nano-person` 26 -> 20 Metal libraries, 4.0 -> 2.5 s; `rtmpose-t` 26 -> 22, 4.9 -> 3.9 s; outputs bit-identical, warm time and peak memory unchanged).
