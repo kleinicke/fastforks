@@ -351,11 +351,19 @@ def box_score(pred: np.ndarray, box: np.ndarray) -> float:
     xmax = max(0, min(math.ceil(max(xs)), w - 1))
     ymin = max(0, min(math.floor(min(ys)), h - 1))
     ymax = max(0, min(math.ceil(max(ys)), h - 1))
-    mask = np.zeros((ymax - ymin + 1, xmax - xmin + 1), np.uint8)
     # upstream's float32 `box - [xmin, ymin]` truncated: exact in float64 too (an integer xmin <= x, or 0)
-    fill_poly(mask, [(int(x - xmin), int(y - ymin)) for x, y in zip(xs, ys, strict=True)])
-    n = np.count_nonzero(mask)
-    return float(pred[ymin : ymax + 1, xmin : xmax + 1][mask.view(bool)].sum(dtype=np.float64) / n) if n else 0.0
+    poly = [(int(x - xmin), int(y - ymin)) for x, y in zip(xs, ys, strict=True)]
+    (x0, y0), (x1, y1), (x2, y2), (x3, y3) = poly
+    rect = (y0 == y1 and x1 == x2 and y2 == y3 and x3 == x0) or (x0 == x1 and y1 == y2 and x2 == x3 and y3 == y0)
+    if rect and min(x0, x2, y0, y2) >= 0 and max(x0, x2) <= xmax - xmin and max(y0, y2) <= ymax - ymin:
+        # axis-aligned rectangle inside the mask: its fill is the closed box, gathered in the masked gather's order
+        left, top = min(x0, x2) + xmin, min(y0, y2) + ymin
+        sel = pred[top : max(y0, y2) + ymin + 1, left : max(x0, x2) + xmin + 1].ravel()
+    else:
+        mask = np.zeros((ymax - ymin + 1, xmax - xmin + 1), np.uint8)
+        fill_poly(mask, poly)
+        sel = pred[ymin : ymax + 1, xmin : xmax + 1][mask.view(bool)]
+    return float(sel.sum(dtype=np.float64) / sel.size) if sel.size else 0.0
 
 
 def _round(v: float) -> int:

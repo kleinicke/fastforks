@@ -103,3 +103,20 @@ First call unchanged or lower (0.37-0.51 s). v6-tiny gains less (-0.4 ms): its d
 ## Exactness
 - `o76_bench.py`: boxes_from_rows and min_area_rect bit-equal on all 12 dumped pages, 300 random hull sets, 3000 random `_hull` point sets and 3000 random boxes for `box_score` (partly off the map, fractional and integer corners): bad 0.
 - ppocrv5/v6 tests + slow goldens + OCR kernel fuzz: 103 passed; policy/contract/docs: only the 2 known mlx failures.
+
+# ppocr box_score: axis-aligned boxes without fill_poly (O77), 2026-12-05
+
+- Base commit: 3652c09e8; command `TAG=2026-12-05x bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv6-small@1 ppocrv6-medium@1 ppocrv5-mobile@1`
+  (raw `ab_2026-12-05x.jsonl`; same GPU, image and protocol as above); CPU bench `o76_bench.py` (now with 20000 axis-aligned boxes), log `o77_bench_2026-12-05.log`
+- Change: `box_score` takes the closed box directly when the truncated quad is an axis-aligned rectangle inside the mask
+  (OpenCV fills exactly that box; the same elements in the same order as the masked gather, so the float64 sum is bit-equal).
+  Other quads (rotated, or clipped at the map border, where OpenCV clamps its spans) keep `fill_poly`. 167 of 303 boxes of the dumped pages take the fast path.
+
+| model | full before | full after | peak | texts |
+|---|---|---|---|---|
+| ppocrv6-tiny | 20.52 | 19.85 | 82 = | identical |
+| ppocrv6-small | 35.09 | 34.38 | 114 = | identical |
+| ppocrv6-medium | 73.22 | 72.29 | 242 = | identical |
+| ppocrv5-mobile | 38.23 | 37.84 | 177 = | identical |
+
+CPU bench boxes_from_rows (old O75 code -> now, ms): v6-tiny 1080x1920 6.01 -> 4.26, v5-mobile 1080x1920 6.83 -> 5.10, v5-mobile 1920x1080 10.65 -> 8.35; bad 0 (all outputs bit-equal). Tests: OCR tests + slow goldens + OCR fuzz 103 passed.

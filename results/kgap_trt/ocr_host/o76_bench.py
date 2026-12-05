@@ -70,4 +70,16 @@ for trial in range(3000):
         box = np.round(box).astype(np.float32)
     if old.box_score(pred, box) != new.box_score(pred, box):
         bad += 1; print("box_score DIFF", trial)
+for trial in range(20000):  # axis-aligned rectangles (all corner orders), degenerate, off the map, fp16-valued maps
+    pm = pred if trial % 2 else pred.astype(np.float16).astype(np.float32)
+    x = np.sort(rng.uniform(-30, 430, 2)) if trial % 4 else np.sort(rng.integers(-30, 430, 2)).astype(float)
+    y = np.sort(rng.uniform(-30, 330, 2)) if trial % 5 else np.repeat(rng.uniform(-30, 330), 2)
+    if trial % 7 == 0:
+        x = np.repeat(x[0], 2)
+    box = np.array([[x[0], y[0]], [x[1], y[0]], [x[1], y[1]], [x[0], y[1]]], np.float32)
+    box = np.roll(box, int(rng.integers(0, 4)), 0)
+    if trial % 3 == 0:
+        box = box[::-1].copy()
+    if old.box_score(pm, box) != new.box_score(pm, box):
+        bad += 1; print("rect box_score DIFF", trial, box.tolist())
 print("bad", bad)
