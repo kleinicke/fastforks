@@ -39,3 +39,41 @@ Golden (recover-mn kernels vs fp32 reference): mean 0.0079 -> 0.0066 px, p99 0.0
 ## Remaining (1080p, recover-mn 22.7 ms, kernel sum 22.5 ms)
 dwconv_tw 3.06 ms (15x), dwln7_8 2.70 (update block), fvm conv 2.74 + 1.34, fused_gemm 3.81, cuDNN 1.89 + 0.63,
 pair cat 0.40 (fp32 images -> fp16 6-channel), SE means 0.60 (8x, near bandwidth).
+
+# recover-rn: ResNet blocks on fvm_conv (commit a78fb0727, before = 31476079f), RTX 5060 Ti, 2026-12-05
+
+Command: `D=$PWD/results/kgap_trt/recover PY=results/kgap_trt/waft/ab.py TAG=rn_fvm bash results/kgap_trt/lineart/ab.sh
+recover-rn 1080 1920 recover-rn 544 960` (run twice, both rows in ab_rn_fvm.jsonl; first call, 3 warm-ups, peak reset,
+median of 3 rounds x median of 5). Torch 2.14.1+cu130.
+
+| model | input | ms before | ms after | first call s | peak over resident MiB | before vs after max / mean px |
+|---|---|---|---|---|---|---|
+| recover-rn | 1080x1920 | 35.72 / 35.81 | **30.82 / 30.84** | 0.093 -> 0.082 | 343.1 -> 343.1 | 1.1e-2 / 8.1e-4 |
+| recover-rn | 544x960 | 7.94 / 7.96 | **7.85 / 7.84** | 0.078 -> 0.077 | 86.0 -> 86.0 | 8.3e-3 / 8.5e-4 |
+
+TRT (table_i, 1080p): recover-rn 28.87 ms -> gap 1.24x -> 1.07x. Golden (kernels vs fp32 reference, re-recorded):
+mean 0.00205 -> 0.00229 px, p99 0.00879 -> 0.00957 px (tolerance passes).
+
+Change: `_basic_block` (rn only): conv1 and conv2 as `fvm_conv.conv_fused` with the ReLU in the epilogue; without a
+projection the residual is one in-place add (the block input is a ReLU output, so `relu(x + y)` = `x + y`); with a
+projection the 1x1 projection conv takes `y` as its residual and the ReLU (one kernel instead of conv + add + relu).
+Profile 1080p: 223 -> 182 launches, clamps 5.50 -> 0.49 ms, half adds 2.97 -> 2.45 ms.
+
+Microbench (mb_rn.py, us; hacc = cudnn_hacc conv with fused bias, the current path):
+
+| conv | hacc | hacc + relu | fvm act 0 | fvm relu |
+|---|---|---|---|---|
+| 64->64 540x960 3x3 | 563 | 902 | 634 | 611 |
+| 64->128 540x960 3x3 s2 | 289 | 441 | 293 | 303 |
+| 128->128 270x480 3x3 | 486 | 640 | 497 | 482 |
+| 128->256 270x480 3x3 s2 | 244 | 272 | 256 | 258 |
+| 256->256 135x240 3x3 | 463 | 477 | 479 | 483 |
+
+Whole stride-1 block (relu, relu, add, relu): 64 ch 2647 -> 1724 us, 128 ch 1659 -> 1210, 256 ch 1045 -> 1028
+(hacc with a `bias_res_relu_` epilogue: 2306 / 1492 / 1006); outputs bit-equal to the hacc path in the microbench.
+
+Rejected (mb_rn_stem.py, 7x7 s2 stem 6 -> 64 of the 1080p pair): hacc + relu 852 us, `torch.cudnn_convolution_relu`
+799 us (-0.05 ms, not worth a code path), fvm on an 8-channel zero-padded pair 600 us but the 8-channel pair costs
+677 us (cat with an expanded zero) vs 402 us (6 channels): no net gain.
+Remaining residual adds (11x, 2.45 ms): `x + relu(conv2)` needs ReLU before the add, which `conv_fused`'s epilogue
+(`act(conv + bias + res)`) cannot express.
