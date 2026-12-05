@@ -49,8 +49,28 @@ def test_input_taps_match_pad_and_resize(size: tuple[int, int]) -> None:
     (pl, pr, pt, pb), (nh, nw) = g.paddings, g.net
     rows = mlx_net.resize_taps(h, nh, pad=pt, outer=h + pt + pb)
     cols = mlx_net.resize_taps(w, nw, pad=pl, outer=w + pl + pr)
-    got = mlx_net.lerp(mlx_net.lerp(mx.array(x.permute(0, 2, 3, 1).numpy()), rows, 1), cols, 2)
+    got = mlx_net.lerp2(mx.array(x.permute(0, 2, 3, 1).numpy()), rows, cols)
     np.testing.assert_allclose(np.asarray(got), want.permute(0, 2, 3, 1).numpy(), rtol=1e-5, atol=2e-6)
+
+
+@pytest.mark.parametrize("size", _SIZES)
+def test_one_kernel_resizes_equal_the_lerps(size: tuple[int, int]) -> None:
+    """`net_input` (rows gathered, then normalised) and `lerp2` give the bits of the normalise-then-`lerp` chain."""
+    from fastforks.shared import mlx_resample as r  # noqa: PLC0415 - needs the mlx extra
+
+    mx = _mx()
+    (h, w), g = size, model.geometry(*size)
+    (pl, pr, pt, pb), (nh, nw), (hp, wp) = g.paddings, g.net, g.padded
+    rows, cols = r.resize_taps(h, nh, pad=pt, outer=h + pt + pb), r.resize_taps(w, nw, pad=pl, outer=w + pl + pr)
+    image = np.random.default_rng(0).random((2, 3, h, w), np.float32)
+    mean, std = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
+    x = (mx.array(image).transpose(0, 2, 3, 1) - mx.array(mean)) / mx.array(std)
+    np.testing.assert_array_equal(r.net_input(image, mean, std, rows, cols), r.lerp(r.lerp(x, rows, 1), cols, 2))
+    back_rows = r.resize_taps(nh, hp, lo=pt, size=hp - pt - pb)
+    back_cols = r.resize_taps(nw, wp, lo=pl, size=wp - pl - pr)
+    maps = mx.array(np.random.default_rng(1).random((2, nh, nw, 4), np.float32) * 100)
+    want = r.lerp(r.lerp(maps, back_rows, 1), back_cols, 2)
+    np.testing.assert_array_equal(r.lerp2(maps, back_rows, back_cols), want)
 
 
 @pytest.mark.parametrize("size", _SIZES)
@@ -64,7 +84,7 @@ def test_output_taps_match_postprocess(size: tuple[int, int]) -> None:
     want = _postprocess(x, g.padded, g.paddings)
     rows = mlx_net.resize_taps(nh, hp, lo=pt, size=hp - pt - pb)
     cols = mlx_net.resize_taps(nw, wp, lo=pl, size=wp - pl - pr)
-    got = mlx_net.lerp(mlx_net.lerp(mx.array(x.permute(0, 2, 3, 1).numpy()), rows, 1), cols, 2)
+    got = mlx_net.lerp2(mx.array(x.permute(0, 2, 3, 1).numpy()), rows, cols)
     assert tuple(got.shape[1:3]) == (h, w)
     np.testing.assert_allclose(np.asarray(got), want.permute(0, 2, 3, 1).numpy(), rtol=1e-5, atol=2e-6)
 
