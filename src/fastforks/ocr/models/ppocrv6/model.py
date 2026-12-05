@@ -67,7 +67,11 @@ class Kernels(Portable):
     _levels = staticmethod(ocr_levels.levels)
     _crop_quads = staticmethod(_crop.crop_quads_kernel)
     _labels = staticmethod(ocr_levels.min_labels)
-    _rec_lines = staticmethod(ocr_levels.rec_lines)
+
+    def _rec_lines(self, lines: list[torch.Tensor], widths: list[int], width: int) -> torch.Tensor:
+        # float16 lines straight in the channels-last recogniser's layout: no cast or layout pass per batch
+        half = self.dtype == torch.float16
+        return ocr_levels.rec_lines(lines, widths, width, self.dtype, channels_last=half)
 
     def _det_input(self, bgr: torch.Tensor) -> torch.Tensor:
         return v5.det_page(bgr, self.dtype)

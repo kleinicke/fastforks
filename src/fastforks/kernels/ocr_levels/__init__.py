@@ -23,6 +23,8 @@ SIGNATURES = (
         "cc_merge8": "ppii",
         "cc_flatten": "pppi",
         "rec_lines": "ppi",
+        "rec_lines_f16": "ppi",
+        "rec_lines_nhwc_f16": "ppi",
         "det_page_f16": "plllii" + "p" * 9 + "ii" + "f" * 6,
         "det_page_f32": "plllii" + "p" * 9 + "ii" + "f" * 6,
         "se_fc_f16": "ppppiiiff",
@@ -309,17 +311,34 @@ def min_labels(mask: torch.Tensor) -> torch.Tensor:
     return label
 
 
-def rec_lines(lines: list[torch.Tensor], widths: list[int], width: int) -> torch.Tensor:
+def rec_lines(
+    lines: list[torch.Tensor],
+    widths: list[int],
+    width: int,
+    dtype: torch.dtype = torch.float32,
+    *,
+    channels_last: bool = False,
+) -> torch.Tensor:
     """`fastforks.ocr._runner.rec_batches`' input of uint8 `[3, h, w]` CUDA lines (any strides) in one launch.
 
     Each line resized to `48 x widths[i]` (OpenCV linear, bit-equal), scaled to [-1, 1], zero-padded to `width`:
-    float32 `[len(lines), 3, 48, width]`.
+    `[len(lines), 3, 48, width]` as `dtype` (float32, or float16 = `.to(torch.float16)` of the float32 result), in
+    `channels_last` memory format if set (float16 only).
     """
+    if channels_last and dtype != torch.float16:
+        msg = f"channels-last recogniser lines are float16 only, not {dtype}"
+        raise ValueError(msg)
     dev = lines[0].device
     meta = [(t.data_ptr(), *t.stride(), *t.shape[1:], rw) for t, rw in zip(lines, widths, strict=True)]
-    out = torch.empty(len(lines), 3, 48, width, dtype=torch.float32, device=dev)
-    grid = (min(max((3 * 48 * width + 255) // 256, 1), 1024), len(lines), 1)
-    load(dev).launch("rec_lines", grid, (256, 1, 1), device_tensor(meta, dtype=torch.int64, device=dev), out, width)
+    b = len(lines)
+    if channels_last:
+        out = torch.empty(b, 48, width, 3, dtype=dtype, device=dev).permute(0, 3, 1, 2)
+        name = "rec_lines_nhwc_f16"
+    else:
+        out = torch.empty(b, 3, 48, width, dtype=dtype, device=dev)
+        name = "rec_lines_f16" if dtype == torch.float16 else "rec_lines"
+    grid = (min(max((3 * 48 * width + 255) // 256, 1), 1024), b, 1)
+    load(dev).launch(name, grid, (256, 1, 1), device_tensor(meta, dtype=torch.int64, device=dev), out, width)
     return out
 
 

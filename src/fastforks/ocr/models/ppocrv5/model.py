@@ -727,7 +727,9 @@ class Kernels(Portable):
     _levels = staticmethod(ocr_levels.levels)
     _crop_quads = staticmethod(_crop.crop_quads_kernel)
     _labels = staticmethod(ocr_levels.min_labels)
-    _rec_lines = staticmethod(ocr_levels.rec_lines)
+
+    def _rec_lines(self, lines: list[torch.Tensor], widths: list[int], width: int) -> torch.Tensor:
+        return ocr_levels.rec_lines(lines, widths, width, self.dtype)  # float16 lines: no cast pass per batch
 
     def _det_input(self, bgr: torch.Tensor) -> torch.Tensor:
         return det_page(bgr, self.dtype)

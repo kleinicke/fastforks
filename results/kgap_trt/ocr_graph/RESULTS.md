@@ -380,3 +380,31 @@ v6-small and v6-medium full calls are now below the TRT pipeline estimate (38 / 
 Exactness: new `test_ocr_softmax_best` (ties, unaligned rows, +-bias; k equal, p within 1e-3 rel); ppocrv5/v6 tests
 incl. slow goldens + ocr fuzz 158 passed; policy/contract/docs: only the 2 known mlx contract failures.
 GPU RTX 5060 Ti, 2026-12-05.
+
+### O72b rejected: softmax_best with the row in registers
+
+Each thread kept its <= 10 uint4 of `x + b` in registers (one global read instead of three). `sb_bench.py` (GPU ms):
+v6-medium batches 0.247-0.253 -> 0.233-0.242, but v6-tiny 0.080-0.089 -> 0.091-0.100 (lower occupancy; the re-reads
+hit L1/L2). Net ~0, reverted (build 8b1c0a6363d2 deleted). 2026-12-05, RTX 5060 Ti.
+
+## O73 recogniser lines straight to float16 (2026-12-05)
+
+`ocr_levels.rec_lines` writes the recogniser batch as float16 (`rec_lines_f16`, NCHW, PP-OCRv5 Kernels) or float16
+channels-last (`rec_lines_nhwc_f16`, the PP-OCRv6 Kernels recogniser's layout); `__float2half_rn` of the same float32
+value = `.to(torch.float16)`, so the batch is bit-equal (test_ocr_rec_lines checks both layouts). This drops the
+per-batch cast and channels-last copy passes and the float32 batch. New unpublished ocr_levels id 33af2bc16949
+(pip CUDA 13.0 toolchain), base commit 0bbc194fe, RTX 5060 Ti 16 GB, fp16 kernels, 1 image, 22 lines.
+
+Command: `TAG=2026-12-05t bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv6-small@1 ppocrv6-medium@1
+ppocrv5-mobile@1 ppocrv5-server@1` (protocol of ab_host.sh: first call, 3 warm-ups, peak reset, median of 3 x 5).
+
+| model | full ms | rec ms | peak MiB | texts |
+|---|---|---|---|---|
+| v6-tiny | 21.74 -> 21.90 | 6.27 -> 6.19 | 94 = | equal |
+| v6-small | 36.47 -> 36.27 | 18.51 -> 18.41 | 126 = | equal |
+| v6-medium | 74.25 -> 74.27 | 50.11 -> 49.79 | 254 = | equal |
+| v5-mobile | 39.66 -> 39.64 | 22.53 -> 22.64 | 186 -> 177 | equal |
+| v5-server | 99.13 -> 99.25 | 61.53 -> 61.50 | 376 -> 366 | equal |
+
+Full-call times are flat within noise; v6 rec -0.1 to -0.3 ms, v5 peak -9 / -10 MiB (the float32 batch). Kept
+(no cost). Raw: results/kgap_trt/ocr_host/ab_2026-12-05t.jsonl.

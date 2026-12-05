@@ -309,7 +309,10 @@ def test_ocr_min_labels(dev, seed):
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_ocr_rec_lines(dev, seed):
-    """Recogniser batches in one launch equal `rec_batches`' per-line OpenCV resize (identity, 2x, any strides)."""
+    """Recogniser batches in one launch equal `rec_batches`' per-line OpenCV resize (identity, 2x, any strides).
+
+    The float16 outputs (NCHW and channels-last) equal `.to(torch.float16)` of the float32 batch.
+    """
     r, g = _rng(seed, "rec_lines"), _gen(seed)
     sizes = [(48, 300), (96, 600), (1, 1), (5, 900), (300, 40)]
     sizes += [(r.randint(1, 120), r.randint(1, 3000)) for _ in range(9)]
@@ -322,6 +325,12 @@ def test_ocr_rec_lines(dev, seed):
         for (i, a), (j, b) in zip(want, got, strict=True):
             assert i == j
             assert torch.equal(a, b), i
+            ws = [_runner.rec_width(*crops[k].shape[1:])[0] for k in i]
+            half = a.half()
+            assert torch.equal(ocr_levels.rec_lines([crops[k] for k in i], ws, a.shape[-1], torch.float16), half), i
+            cl = ocr_levels.rec_lines([crops[k] for k in i], ws, a.shape[-1], torch.float16, channels_last=True)
+            assert cl.is_contiguous(memory_format=torch.channels_last), i
+            assert torch.equal(cl, half), i
 
 
 @pytest.mark.parametrize("seed", SEEDS)

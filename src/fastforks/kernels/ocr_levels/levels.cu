@@ -249,18 +249,20 @@ __device__ __forceinline__ void lin_taps(int n_in, int n_out, int d, bool rows, 
 // The recogniser batch of `fastforks.ocr._runner.rec_batches` in one launch: blockIdx.y = line, each line (uint8
 // [3, h, w], any strides) resized to height 48 x its width with OpenCV's linear resize (8-bit fixed point; identity
 // and the exact 2x shrink as OpenCV), then `(x / 255 - 0.5) / 0.5` in float32 as PyTorch CUDA; zeros right of the line.
-// meta per line (int64): data pointer, channel / row / column strides, h, w, resized width.
-extern "C" __global__ void __launch_bounds__(256) rec_lines(const long long* __restrict__ meta, float* __restrict__ out,
-                                                            int width) {
+// meta per line (int64): data pointer, channel / row / column strides, h, w, resized width. Stored as T, NCHW or
+// NHWC (the channels-last recogniser's layout; fp16 = PyTorch's `.to(half)` of the float32 value).
+template <typename T, bool NHWC>
+__device__ __forceinline__ void rec_lines(const long long* __restrict__ meta, T* __restrict__ out, int width) {
     const long long* m = meta + 7 * blockIdx.y;
     const unsigned char* src = reinterpret_cast<const unsigned char*>(m[0]);
     const long long cs = m[1], ys = m[2], xs = m[3];
     const int h = (int)m[4], w = (int)m[5], rw = (int)m[6], n = 3 * 48 * width;
-    float* o = out + (long long)blockIdx.y * n;
+    T* o = out + (long long)blockIdx.y * n;
     for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < n; i += gridDim.x * blockDim.x) {
-        const int x = i % width, y = (i / width) % 48, c = i / (48 * width);
+        const int x = NHWC ? (i / 3) % width : i % width, y = NHWC ? i / (3 * width) : (i / width) % 48,
+                  c = NHWC ? i % 3 : i / (48 * width);
         if (x >= rw) {
-            o[i] = 0.f;
+            o[i] = T(0.f);
             continue;
         }
         const unsigned char* p = src + c * cs;
@@ -280,9 +282,22 @@ extern "C" __global__ void __launch_bounds__(256) rec_lines(const long long* __r
             level = (t0 + t1 + 2) >> 2;
         }
         // PyTorch CUDA divides by a scalar as a product with its float reciprocal (`x / 255` = `x * (1 / 255)`)
-        o[i] = __fmul_rn(__fsub_rn(__fmul_rn((float)(level & 255), 1.f / 255.f), 0.5f), 2.f);
+        const float v = __fmul_rn(__fsub_rn(__fmul_rn((float)(level & 255), 1.f / 255.f), 0.5f), 2.f);
+        if constexpr (sizeof(T) == 2) {
+            o[i] = __float2half_rn(v);
+        } else {
+            o[i] = v;
+        }
     }
 }
+
+#define REC_LINES(name, T, NHWC)                                                                                        \
+    extern "C" __global__ void __launch_bounds__(256) name(const long long* meta, T* out, int width) {                  \
+        rec_lines<T, NHWC>(meta, out, width);                                                                           \
+    }
+REC_LINES(rec_lines, float, false)
+REC_LINES(rec_lines_f16, __half, false)
+REC_LINES(rec_lines_nhwc_f16, __half, true)
 
 // The detector input of `fastforks.ocr._runner.det_input` in one launch: a uint8 BGR page [3, H, W] (any strides)
 // resized to h x w with OpenCV's linear resize (identity and the exact 2x shrink as OpenCV; taps from
