@@ -19,7 +19,7 @@ import contextlib
 import sys
 import threading
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
@@ -31,6 +31,7 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 
 from .net.net import PatchmatchNet
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -132,13 +133,6 @@ def _mlp2d_rows(x: torch.Tensor, convs: list[Conv]) -> torch.Tensor:
     y = F.relu_(F.conv2d(x, *convs[0]))  # in place: the conv outputs are fresh (peak memory)
     y = F.relu_(F.conv2d(y, *convs[1]))
     return F.conv2d(y, *convs[2])
-
-
-@dataclass(frozen=True)
-class Params:
-    """Load options."""
-
-    cuda_graphs: bool  # kernels: replay the features and PatchMatch stages from a CUDA graph per input shape
 
 
 @dataclass
@@ -793,70 +787,6 @@ class _Traceable(Portable):
         return super().random_init(dmin, dmax, h, w)
 
 
-class _MlxPortable(Runner):
-    """Apple MLX: the network written in MLX operations and Metal kernels (`mlx_net`) from the checkpoint's tensors."""
-
-    intrinsics = "required"
-    cam_to_world = "required"
-    depth_range = "required"
-    per_view = False
-    min_views = 2
-    batch = None
-    Params = Params
-    dtypes = ("float32", "float16")
-    module = Runner.module  # the MLX network is not exportable
-    CACHE_MB: ClassVar[dict[str, int]] = {"*": 256}  # the buffer cache this mode asks for, by variant ('*': all)
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        super().__init__(ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda sd: mlx_net.MlxPatchmatchNet(sd, ctx.dtype),
-            real=lambda: ctx.state_dict(key="model"),
-            skeleton=lambda: ctx.state_dict(key="model"),  # a ~1 MB checkpoint (shapes only are used)
-            sources=mlx_net.SOURCES,
-        )
-        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
-            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
-
-            request_cache(self, mb)
-
-    def scene(
-        self,
-        images: torch.Tensor,
-        intrinsics: torch.Tensor | None,
-        cam_to_world: torch.Tensor | None,
-        depth_range: torch.Tensor | None,
-    ) -> Callable[[torch.Tensor | None], dict[str, torch.Tensor]]:
-        """See `Runner.scene`: the features of every view once, the PatchMatch stages per reference."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        k, c2w, rng = _Base._required(intrinsics, cam_to_world, depth_range)  # noqa: SLF001
-        predict = self.mlx.scene(to_mx(images.float()), k.double().numpy(), c2w.double().numpy(), rng.float().numpy())
-
-        def run(order: torch.Tensor | None) -> dict[str, torch.Tensor]:
-            out = predict(None if order is None else [int(i) for i in order.tolist()])
-            return {name: to_torch(a) for name, a in out.items()}
-
-        return run
-
-    def __call__(
-        self,
-        images: torch.Tensor,
-        intrinsics: torch.Tensor | None,
-        cam_to_world: torch.Tensor | None,
-        depth_range: torch.Tensor | None,
-    ) -> dict[str, torch.Tensor]:
-        """Depth and confidence of `images[0]` from the other views."""
-        return self.scene(images, intrinsics, cam_to_world, depth_range)(None)
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}  # MLX: `mlx.RUNNERS` (torch-free)
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Traceable, attrs=(), methods=("prepare", "predict"), net_attr="ref")}

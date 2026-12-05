@@ -79,7 +79,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "siglip2-l16-256-text@1",
     ),
     "calibration": ("anycalib-pinhole@1", "geocalib-pinhole@1"),
-    "multiview": ("vggt-1b@1", "vggt-omega-1b-512@1", "pi3@1", "lingbot-map@1"),
+    "multiview": ("vggt-1b@1", "vggt-omega-1b-512@1", "pi3@1", "lingbot-map@1", "patchmatchnet@1", "mvsanywhere@1"),
     "features": (
         "dinov2-vitb14@1",
         "dinov2-vitb14-reg@1",
@@ -484,6 +484,16 @@ def _inputs(task: str, want: dict[str, np.ndarray], model: Any) -> list[np.ndarr
     raise NotImplementedError(msg)
 
 
+def _scene_kwargs(task: str, model: Any) -> dict[str, np.ndarray]:
+    """The cameras / depth range a multi-view model requires, as the golden test passes them (`kw_` entries)."""
+    if task != "multiview":
+        return {}
+    from synth import scene  # noqa: PLC0415
+    from test_golden import SCENE_INPUTS  # noqa: PLC0415 - test_golden imports torch: GPU runs only
+
+    return {f"kw_{k}": scene()[k] for k in SCENE_INPUTS if getattr(model._runner, k) == "required"}
+
+
 def _compared(task: str, maps: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     """The golden maps the torch-free child computes: not SAM 2.1's video ones (`video` still imports torch)."""
     if task != "promptable_segmentation":
@@ -518,6 +528,7 @@ def test_mlx_without_torch(ref, tmp_path):
             }
             if task == "depth":  # the depth prompt of a prompted model, as the golden test builds it
                 guide |= {f"kw_{k}": v for k, v in prompt_kwargs(m).items()}
+            guide |= _scene_kwargs(task, m)
             prompted: dict[str, Any] = {}
             if task == "promptable_segmentation" and "text" in m.prompts:  # text-only concept models
                 texts = [(k, p["text"]) for k, p in concepts().items() if "input_boxes" not in p]

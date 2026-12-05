@@ -6,7 +6,7 @@ import os
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import partial
-from typing import TYPE_CHECKING, Any, TypeAlias
+from typing import TYPE_CHECKING, Any, TypeAlias, cast
 
 import numpy as np
 
@@ -366,7 +366,7 @@ class MultiViewModel(core.Model):
         k = self._camera("intrinsics", r.intrinsics, intrinsics, n, (3, 3), size=(x.shape[-2], x.shape[-1]))
         c2w = self._camera("cam_to_world", r.cam_to_world, cam_to_world, n, (4, 4))
         run_c2w = c2w
-        if c2w is not None and c2w.device.type != self._device.type:  # float64 on MPS (kept on the CPU): float32
+        if arrays.is_tensor(c2w) and c2w.device.type != self._device.type:  # float64 on MPS (kept on the CPU): float32
             run_c2w = c2w.clone()  # relative to the first camera, so float32 keeps the precision
             run_c2w[:, :3, 3] -= c2w[0, :3, 3]
             run_c2w = run_c2w.to(self._device, torch.float32)
@@ -393,7 +393,7 @@ class MultiViewModel(core.Model):
         idx: Any = np.asarray(views) if isinstance(x, np.ndarray) else device_tensor(views, device=x.device)
         for name, given in (("intrinsics", k), ("cam_to_world", c2w)):
             if given is not None and name not in out:
-                out[name] = given[idx.to(given.device)]
+                out[name] = given[idx] if isinstance(given, np.ndarray) else given[idx.to(given.device)]
         result = MultiViewResult(
             **{name: out.pop(name, None) for name in _STANDARD if name not in {"gaussians", "mesh"}},
             extras=out,
@@ -469,6 +469,8 @@ class MultiViewModel(core.Model):
         if use == "unused":
             msg = f"{self.variant.ref} does not use {name}; call it without them"
             raise InputError(msg)
+        if self._device is arrays.HOST:  # an array runner (MLX): NumPy throughout, no torch
+            return cast("torch.Tensor", _host_camera(name, value, n, shape, size))
         try:  # where the input lives (numpy / lists: checked on the CPU, no GPU sync)
             t = torch.as_tensor(value)
             # float64 poses stay float64 (large world offsets); the models form relative poses before any float32 cast
@@ -500,6 +502,8 @@ class MultiViewModel(core.Model):
         if use == "unused":
             msg = f"{self.variant.ref} does not use a depth range; call it without one"
             raise InputError(msg)
+        if self._device is arrays.HOST:
+            return cast("torch.Tensor", _host_depth_range(value))
         try:
             t = torch.as_tensor(value, dtype=torch.float32).reshape(-1)
         except (TypeError, ValueError, RuntimeError) as e:
@@ -623,7 +627,65 @@ def _check_camera(t: torch.Tensor, name: str, size: tuple[int, int] | None) -> N
         _check_principal_point(host, *size)
 
 
-def _check_principal_point(k: torch.Tensor, h: int, w: int) -> None:
+def _host_array(value: ArrayLike) -> np.ndarray:
+    """A camera input as a NumPy array of numbers (tensors copied to the host; torch is not imported)."""
+    a = arrays.to_numpy(value) if arrays.is_tensor(value) else np.asarray(value)
+    if a.dtype.kind not in "biuf":
+        msg = f"not numbers: dtype {a.dtype}"
+        raise TypeError(msg)
+    return a
+
+
+def _is_double(value: object) -> bool:
+    """Whether `torch.as_tensor(value)` would be float64: float64 arrays / tensors (or a list of them), not floats."""
+    if isinstance(value, (list, tuple)):
+        return bool(value) and _is_double(value[0])
+    return str(getattr(value, "dtype", "")).endswith("float64")
+
+
+def _host_camera(
+    name: str, value: ArrayLike, n: int, shape: tuple[int, int], size: tuple[int, int] | None
+) -> np.ndarray:
+    """`MultiViewModel._camera` of a given matrix input for an array runner: the checked `[n, *shape]` NumPy array."""
+    try:
+        a = _host_array(value)
+        # float64 poses stay float64 (large world offsets), as the torch path keeps them
+        with np.errstate(over="ignore"):  # beyond float32: inf, refused below
+            a = a.astype(np.float64 if name == "cam_to_world" and _is_double(value) else np.float32, copy=False)
+    except (TypeError, ValueError, RuntimeError) as e:
+        msg = f"{name} must be a [N, {shape[0]}, {shape[1]}] array: {e}"
+        raise InputError(msg) from e
+    if tuple(a.shape[-2:]) != shape or a.ndim not in {2, 3} or (a.ndim == 2 and name != "intrinsics"):  # noqa: PLR2004
+        msg = f"{name} must be a [N, {shape[0]}, {shape[1]}] array, got shape {tuple(a.shape)}"
+        raise InputError(msg)
+    a = a.reshape(-1, *shape)
+    if a.shape[0] == 1 and name == "intrinsics":
+        a = np.broadcast_to(a, (n, *shape))
+    if a.shape[0] != n:
+        msg = f"{name}: expected {n} matrices, got shape {tuple(a.shape)}"
+        raise InputError(msg)
+    if problem := cameras.host_problem(a, name):
+        msg = f"{name}: {problem}"
+        raise InputError(msg)
+    if size is not None:
+        _check_principal_point(a, *size)
+    return np.ascontiguousarray(a)
+
+
+def _host_depth_range(value: ArrayLike) -> np.ndarray:
+    """`MultiViewModel._depth_range` of a given range for an array runner: float32 `[near, far]`."""
+    try:
+        a = _host_array(value).astype(np.float32).reshape(-1)
+    except (TypeError, ValueError, RuntimeError) as e:
+        msg = f"depth_range must be (near, far): {e}"
+        raise InputError(msg) from e
+    if a.size != 2 or not np.isfinite(a).all() or not 0 < a[0] < a[1]:  # noqa: PLR2004
+        msg = f"depth_range must be finite (near, far) with 0 < near < far, got {value}"
+        raise InputError(msg)
+    return a
+
+
+def _check_principal_point(k: torch.Tensor | np.ndarray, h: int, w: int) -> None:
     """Normalised or identity matrices (principal point near the corner) are not pixel intrinsics: refuse them.
 
     Garbage geometry gave NaN points and a device-side assert in a kernel (the CUDA context is dead afterwards).

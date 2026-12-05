@@ -1,9 +1,10 @@
-"""MLX runners of the multi-view models that take images only (VGGT, VGGT-Omega, Pi3, LingBot-Map): NumPy in and out.
+"""MLX runners of the multi-view models: shared host steps, NumPy in and out.
 
-A call imports no PyTorch from a warm conversion cache. Around the family's network (`mlx_net`) they do what the torch
-runners do: the antialiased bicubic resize to the network size and the bilinear resize back (both bit for bit,
-`shared.mlx_resize`) and the camera decoding in NumPy float32 in torch's order of operations (focal lengths can differ
-in the last place, where NumPy's `tan` differs from torch's).
+A call imports no PyTorch from a warm conversion cache. Around the networks (`mlx_net`) of the models that take images
+only (VGGT, VGGT-Omega, Pi3, LingBot-Map: `UnposedRunner`) they do what the torch runners do: the antialiased bicubic
+resize to the network size and the bilinear resize back (both bit for bit, `shared.mlx_resize`) and the camera
+decoding in NumPy float32 in torch's order of operations (focal lengths can differ in the last place, where NumPy's
+`tan` differs from torch's).
 """
 
 from __future__ import annotations
@@ -100,6 +101,19 @@ def invert(m: np.ndarray) -> np.ndarray:
     out = m.copy()
     out[:, :3, :3], out[:, :3, 3:] = r, matmul32(-r, m[:, :3, 3:])
     return out
+
+
+def view_order(order: np.ndarray | None) -> list[int] | None:
+    """A `Runner.scene` view order as the list the calibrated networks take."""
+    return None if order is None else [int(i) for i in order]
+
+
+def host_maps(out: dict[str, mx.array]) -> dict[str, np.ndarray]:
+    """A calibrated network's maps as NumPy arrays, computed one at a time; `"mask"` as bool."""
+    maps = {name: np.array(a) for name, a in out.items()}
+    if "mask" in maps:
+        maps["mask"] = maps["mask"].astype(np.bool_)
+    return maps
 
 
 class UnposedRunner(Runner):

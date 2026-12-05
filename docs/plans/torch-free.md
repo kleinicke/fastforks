@@ -224,6 +224,10 @@ person batching), the API takes and returns arrays, and `rtmpose` is the pilot (
 
 `mlx.py` is the array runner, `common.py` (`Params`, tokenizer, token rows) is shared with the torch `model.py`; `encode_text`, `zero_shot`, `search`, `top_k` and `pairs` work on NumPy arrays (a tensor on either side of a search keeps it in torch). M1 Pro cold start to the first `encode_text`: 0.80 to 0.30 s (CLIP B/32), 1.28 to 0.79 s (SigLIP 2 B/16). No goldens on this Mac: checked old against new on all five checkpoints, both dtypes.
 
+## Done 2026-12-05: multi-view `patchmatchnet`, `mvsanywhere`
+
+Posed models as array runners: `multiview/_api._host_camera` / `_host_depth_range` and `_core/cameras.host_problem` are the camera checks in NumPy (no torch for `device="mlx"`); `params.py` + `mlx.py` per family, shared host steps in `multiview/_mlx.py`. M1 Pro cold start with NumPy outputs to the first result (4 views, 240x320): 0.8 to 0.28 s (PatchmatchNet), 1.25 to 0.75 s (MVSAnywhere); outputs bit for bit as before. Still on torch in `multiview`: `mvsplat`, `depthsplat`, `resplat` (torch host resize and Gaussian decode), `anysplat`, `mapanything`, `triposr`.
+
 ## Status 2026-12-01: what is left
 
 Every task whose API takes images or arrays has torch-free MLX runners in `TORCH_FREE` except: `multiview`, `volume`,
