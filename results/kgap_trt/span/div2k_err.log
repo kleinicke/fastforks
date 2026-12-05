@@ -1,0 +1,6 @@
+before span-x2 DIV2K 0801-0820 kernels vs portable32: mean 0.000284 p99 0.00118 max 0.0220
+before span-x4 DIV2K 0801-0820 kernels vs portable32: mean 0.000308 p99 0.00143 max 0.0351
+c1cudnn span-x2 DIV2K 0801-0820 kernels vs portable32: mean 0.000284 p99 0.00118 max 0.0220
+c1cudnn span-x4 DIV2K 0801-0820 kernels vs portable32: mean 0.000308 p99 0.00143 max 0.0351
+keep span-x2 DIV2K 0801-0820 kernels vs portable32: mean 0.000291 p99 0.00123 max 0.0230
+keep span-x4 DIV2K 0801-0820 kernels vs portable32: mean 0.000316 p99 0.00147 max 0.0339

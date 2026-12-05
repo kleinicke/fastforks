@@ -39,3 +39,37 @@ Tests: goldens (kernels) film, gimm-vfi-r/-r-p, inspyrenet/-fast, realesr-genera
 x2/x4 pass (--record; FILM and InSPyReNet records gained their missing sr_conv entry); restoration / interpolation /
 matting + policy/contract/docs 3083 passed (2 pre-existing test_contract failures); --slow realesrgan / span / compact /
 sr_ops / film / inspyrenet 55 passed.
+
+# span kernels tail: conv_1 into its slice, conv_cat bias fused, x4 upsampler on sr_conv, fewer buffers (2026-12-05)
+
+Before = d2c17f215, after = 5b5d4a5b1 (same GPU / torch). Command:
+`D=results/kgap_trt/span TAG=tail5 bash results/kgap_trt/lineart/ab.sh span-x4 512 512 span-x2 512 512 span-x4 1080 1920`
+(ab.py protocol: first call, 3 warm-ups, peak reset, median of 3 rounds x median of 5).
+
+| model | input | before ms | after ms | peak over resident MiB before -> after | max |diff| |
+|---|---|---|---|---|---|
+| span-x4 | 512x512 | 7.892 | 7.565 | 313.5 -> 217.5 | 0 |
+| span-x2 | 512x512 | 7.332 | 7.131 | 241.5 -> 181.5 | 0 |
+| span-x4 | 1080x1920 | 62.249 | 59.123 | 2481.7 -> 1721.7 | 0 |
+
+TRT fp16 (table_i, 512): span-x4 8.28 ms / 319 MiB, span-x2 7.98 ms / 243 MiB: kernels now faster and smaller.
+
+Steps, all bit-identical (ab_tail*.jsonl, *_exact.log, ab_tail{2,3}_vs_tail.log):
+- conv_1 (3 -> 48, cuDNN) stores its bias add straight into the base slice of the packed buffer (cudnn_hacc
+  `epilogue`), no copy; conv_cat's bias fused (`fuse_bias`; the same output here); the x4 upsampler conv (48 -> 48) on
+  sr_conv (scale 1: bias only) + pixel_shuffle; x2 (12 channels) keeps cuDNN.
+- The gated residual in place from block 3 on (sr_conv mode 4 reads each element's gate before the same thread writes
+  it), so the blocks need 3 dense scratch buffers instead of 4; the packed buffer and conv_cat's output freed once read.
+- Rejected: tap / mid slices of the packed buffer as the scratch (peak 169.5 MiB at 512, 1342 at 1080p) costs
+  +0.45 ms / +3 ms (pixel stride 192 reads / writes; ab_tail2.jsonl).
+- Rejected: conv_1 on sr_conv with the input zero-padded to 8 channels (ab_tail.jsonl: 7.52 ms, 0.04 ms faster than
+  the adopted step) changes the fp16 sums: span-x2 golden mean 0.00159 -> 0.00193, p99 0.0166 -> 0.0232, and on
+  DIV2K 0801-0820 vs portable float32 (div2k_err.py, div2k_err.log) mean 0.000284 -> 0.000291, p99 0.00118 -> 0.00123
+  (span-x4 0.000308 -> 0.000316); DIV2K-val every-2 PSNR / SSIM unchanged (acc/, 36.01 / 0.9408, 30.30 / 0.8275).
+
+Note: on the bench's synthetic image span-x2 (all float16 tiers, portable too: diag2.py) has ~400-950 output pixels
+with |error| > 0.1 vs float32: an fp16 property of the x2 weights on that image, not of the kernels; real images
+(DIV2K) show max 0.022.
+
+Tests: goldens span-x2 / span-x4 kernels pass (records unchanged); test_restoration_span, test_kernel_sr_ops, policy /
+contract / docs 2877 passed (2 pre-existing test_contract failures); --slow span 6 passed.
