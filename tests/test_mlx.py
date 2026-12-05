@@ -3156,6 +3156,28 @@ def test_mlx_yunet_matches_torch(stage1, shared):
         torch.testing.assert_close(to_torch(g), w, atol=1e-2, rtol=1e-3)
 
 
+@pytest.mark.parametrize(("shape", "taps"), [((1, 40, 57, 3), 3), ((2, 31, 18, 3), 11)])
+def test_mlx_owlv2_blur(shape, taps):
+    """`owlv2.mlx_net.blur` (a Metal kernel) is the taps summed in order over the reflect-padded map, bit for bit."""
+    mx = pytest.importorskip("mlx.core")
+    if not mx.metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks.detection.models.owlv2 import mlx_net  # noqa: PLC0415 - optional (the mlx extra)
+
+    rng = np.random.default_rng(taps)
+    x = rng.random(shape, np.float32)
+    g = rng.random(taps, np.float32) / np.float32(taps)
+    want, r = x, taps // 2
+    for axis in (1, 2):
+        pads = [(r, r) if a == axis else (0, 0) for a in range(4)]
+        y = np.moveaxis(np.pad(want, pads, mode="reflect"), axis, 0)
+        out = y[: shape[axis]] * g[0]
+        for i in range(1, taps):
+            out += y[i : i + shape[axis]] * g[i]
+        want = np.moveaxis(out, 0, axis)
+    np.testing.assert_array_equal(np.asarray(mlx_net.blur(mx.array(x), [float(v) for v in g])), want)
+
+
 def test_mlx_owlv2_matches_torch():
     """The hand-written OWLv2 (`owlv2/mlx_net.py`) against transformers' network as the portable runner calls it,
     float32: the processor's blur and resize, the image tower and heads, the causal text tower and its pooling."""
