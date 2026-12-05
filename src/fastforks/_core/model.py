@@ -29,7 +29,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeVar, cast, get_args
 
-from fastforks._core import arrays, linux_graph_defaults, mps, registry, warmup
+from fastforks._core import arrays, forked, linux_graph_defaults, mps, registry, warmup
 from fastforks._core.arguments import bind_error, warn_renamed
 from fastforks._core.cards import Dtype, planned_reason, require_available
 from fastforks._core.checkpoint import mismatch_details, torch_mismatch
@@ -224,6 +224,8 @@ def _typo_checked(fn: Callable[..., Any]) -> Callable[..., Any]:
 
     @functools.wraps(fn)
     def call(self: Model, *args: Any, outputs: arrays.Outputs | None = None, **kwargs: Any) -> Any:  # noqa: ANN401
+        if forked.mlx_lost and self.backend.device == MLX:  # before anything can touch Metal (a segfault there)
+            forked.check_mlx(self.variant.ref)
         kind = arrays.resolve_outputs(outputs)
         try:
             with late_ranges():
@@ -863,7 +865,9 @@ class Model:
             yield
 
     def _warn_if_forked(self) -> None:
-        """Once per model: it was loaded in the parent of this `fork()`ed process (TF-3)."""
+        """Once per model: it was loaded in the parent of this `fork()`ed process (TF-3). An MLX model raises."""
+        if self.backend.device == MLX:
+            forked.check_mlx(self.variant.ref)
         if self._pid == os.getpid() or self._fork_warned:
             return
         self._fork_warned = True
@@ -1360,6 +1364,7 @@ def _load_mlx(  # noqa: PLR0913 - the resolved arguments of `load_model`
         MissingDependencyError: The `mlx` package is not installed (it exists for Apple silicon only).
         OptionsError: The port does not run in `dtype`.
     """
+    forked.check_mlx(variant.ref)
     if not card.portable_mlx_dtypes:
         msg = f"{variant.ref} has no Apple MLX port (device='mlx'); use device='mps' or 'cpu'"
         raise BackendUnavailableError(msg)

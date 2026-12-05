@@ -378,3 +378,8 @@ CHANGELOG. The conversion sources changed, so `sam3` reconverts once.
   began, so `fastforks/__init__.py` imports it (about 0.9 ms under `-X importtime`; every load imported it before).
   Pools take no `submit` then: `read_images`, `_decoded` and `write_tiff` fall back to the calling thread. Rejected:
   importing the pool lazily at each use, because torch itself imports `ThreadPoolExecutor`, so torch outputs still failed.
+- `fork`: MLX cannot be made to work in a child of a process that had imported `mlx.core` (raw MLX segfaults the same
+  way, even after only the import), so `_core/forked.py` records it in an at-fork hook and model loads / calls raise.
+  Not detected: a fork before `import fastforks` ran. Not guarded: MLX entry points that are not models (e.g. matching
+  geometry on MLX). Seen, not fastforks': in such a child PyTorch CPU can segfault too (parent only
+  `import mlx.core`, child `Conv2d(3, 64, 3)` on 1x3x640x640: signal 11; with only NumPy imported it runs). Use `spawn`.

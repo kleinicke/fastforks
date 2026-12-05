@@ -17,6 +17,7 @@ import importlib
 import importlib.metadata
 from typing import TYPE_CHECKING, Any
 
+from fastforks._core import forked as _forked  # noqa: F401 - registers the fork hook
 from fastforks._core import registry
 from fastforks._core.arguments import legacy_labels, typo_checked_load
 from fastforks._core.arrays import get_outputs, set_outputs

@@ -1,7 +1,8 @@
-"""Process edges: a first load / file work inside an `atexit` handler."""
+"""Process edges: a first load / file work inside an `atexit` handler, and MLX in a `fork()`ed child."""
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import textwrap
@@ -53,3 +54,62 @@ def test_atexit_files_and_load(tmp_path):
     )
     assert out.split()[-1] == "done"
     assert len(out.split()) == 2, out  # the load reached the registry's own error
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="no fork()")
+@pytest.mark.parametrize("had_mlx", [True, False])
+def test_fork_refuses_mlx(had_mlx):
+    out = _run(
+        """
+        import os, sys, types
+        import fastforks
+        from fastforks._core import forked
+
+        sys.modules.pop("mlx.core", None)
+        if sys.argv[1] == "True":
+            sys.modules["mlx.core"] = types.ModuleType("mlx.core")  # the hook only looks for the import
+        pid = os.fork()
+        if pid == 0:
+            try:
+                forked.check_mlx("some-model@1")
+                print("runs", flush=True)
+            except fastforks.BackendUnavailableError as e:
+                print("refused" if "spawn" in str(e) else str(e), flush=True)
+            os._exit(0)
+        assert os.waitpid(pid, 0)[1] == 0
+        forked.check_mlx("some-model@1")  # the parent is never affected
+        """,
+        str(had_mlx),
+    )
+    assert out.split() == ["refused" if had_mlx else "runs"]
+
+
+@pytest.mark.model
+@pytest.mark.mlx
+@pytest.mark.slow
+def test_mlx_model_in_forked_child():
+    out = _run(
+        """
+        import os
+        import numpy as np
+        import fastforks
+
+        fastforks.set_outputs("numpy")
+        img = np.zeros((224, 224, 3), np.uint8)
+        m = fastforks.load("yolox-tiny", device="mlx")
+        m(img)
+        pid = os.fork()
+        if pid == 0:
+            for call in (lambda: m(img), lambda: fastforks.load("yolox-tiny", device="mlx")):
+                try:
+                    call()
+                    print("ran", flush=True)
+                except fastforks.BackendUnavailableError:
+                    print("refused", flush=True)
+            os._exit(0)
+        assert os.waitpid(pid, 0)[1] == 0
+        m(img)
+        print("parent")
+        """
+    )
+    assert out.split() == ["refused", "refused", "parent"]
